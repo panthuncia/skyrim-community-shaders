@@ -563,6 +563,27 @@ namespace
 		Require(scene.Read()->lights.empty(), "the index doesn't have it");
 	}
 
+	void ADetachedLightIsNoDifference()
+	{
+		g_case = "check of a detached light";
+		Lights scene;
+		int light = 0, cell = 0, other = 0;
+		std::array<int, 3> nodes{};  // the light's own node, a reference, the node above, in the order the keys are sorted by
+		const std::array<const void*, 3> attached{ &nodes[0], &nodes[1], &nodes[2] };
+		scene.Take(LightAdded{ &light, &nodes[0], 1 });
+		scene.Take(LightRead<int>{ &light, 5, 7, &cell, 2, true }, attached);
+		const auto differs = [&](const void* a_cell, std::uint32_t a_keys, std::span<const void* const> a_places) {
+			const LightRead<int> read{ &light, 6, 7, a_cell, a_keys, true };
+			Require(!*scene.Unfound(read, a_places) == !scene.Differs(read, a_places), "a difference has a name");
+			return scene.Differs(read, a_places);
+		};
+		Require(!differs(&cell, 2, attached), "nothing changed");
+		Require(!differs(nullptr, 1, std::span(attached).first(1)), "a light that left the graph and still waits for its removal keeps what it had");
+		Require(differs(&other, 2, attached) == 5, "another cell is a difference");
+		Require(differs(&cell, 3, attached) == 5, "so is a key it can't be found by");
+		Require(differs(&cell, 1, std::array<const void*, 2>{ &nodes[0], &nodes[1] }) == 5, "and an object above it that it doesn't know");
+	}
+
 	void ALightWrittenWithNoHookIsFollowed()
 	{
 		g_case = "doubted lights";
@@ -608,6 +629,7 @@ int main()
 	EachKeyHasOneFirstAndOneLast();
 	AKeyIsSetOnce();
 	ASweptLightLeaves();
+	ADetachedLightIsNoDifference();
 	ALightWrittenWithNoHookIsFollowed();
 	LightsEndWithWhatTheEngineHolds();
 	std::puts("HookStateTests: passed");

@@ -308,7 +308,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 				const auto* held = scene.Find(light);
 				const auto& live = found.read.value;
 				if (g_counts.unreported.fetch_add(1, std::memory_order_relaxed) < 16)
-					logger::error("[SimPub] light check: '{}' changed with no hook: {}", light->light->name.c_str(), *held == live ? "its keys or its cell" : fmt::format("position ({} {} {}) / ({} {} {}), radius {}/{}, fade {}/{}, diffuse ({} {} {}) / ({} {} {}), hidden {}/{}, the main thread's {}/{}", held->position[0], held->position[1], held->position[2], live.position[0], live.position[1], live.position[2], held->radius, live.radius, held->fade, live.fade, held->diffuse[0], held->diffuse[1], held->diffuse[2], live.diffuse[0], live.diffuse[1], live.diffuse[2], held->hidden, live.hidden, held->mainOwned, live.mainOwned));
+					logger::error("[SimPub] light check: '{}' changed with no hook: {}", light->light->name.c_str(), *held == live ? fmt::format("its {}", scene.Unfound(found.read, found.keys)) : fmt::format("position ({} {} {}) / ({} {} {}), radius {}/{}, fade {}/{}, diffuse ({} {} {}) / ({} {} {}), hidden {}/{}, the main thread's {}/{}", held->position[0], held->position[1], held->position[2], live.position[0], live.position[1], live.position[2], held->radius, live.radius, held->fade, live.fade, held->diffuse[0], held->diffuse[1], held->diffuse[2], live.diffuse[0], live.diffuse[1], live.diffuse[2], held->hidden, live.hidden, held->mainOwned, live.mainOwned));
 			}
 		differing.clear();
 		if (!a_read)
