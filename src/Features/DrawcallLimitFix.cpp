@@ -220,6 +220,11 @@ DrawcallLimitFix::DrawCounts DrawcallLimitFix::GetDrawCounts()
 	return counts;
 }
 
+bool DrawcallLimitFix::LoadHeld() const
+{
+	return installed && SceneRenderer::LoadHold::Active();
+}
+
 bool DrawcallLimitFix::WantsWideBackground() const
 {
 	return installed && (SceneRenderer::LoadHold::PresentsHeld() || SceneRenderer::GetForegroundBuildProgress().active);

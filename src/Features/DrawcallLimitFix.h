@@ -172,6 +172,8 @@ struct DrawcallLimitFix : Feature
 	void OcclusionView(OcclusionMap a_map);
 	/** @brief Render thread, at Present. Whether to skip the present and keep the last frame, during a load without a loading menu. */
 	bool LoadHoldsPresents() const;
+	/** @brief Any thread. Whether the loading screen, or the last picture, stays up until the world is ready to show. */
+	bool LoadHeld() const;
 	/** @brief Before the shadow maps. Without Skylighting, sets up the precipitation mask DCLF draws this frame. */
 	void RenderPrecipitationAtShadowMaps();
 
