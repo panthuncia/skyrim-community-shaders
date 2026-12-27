@@ -786,7 +786,8 @@ namespace SceneRenderer::LoadHold
 			}
 			return;
 		}
-		if (now.menu && !MenuOpenInFrame()) {
+		// A snapshot from before the load does not show its menu yet.
+		if (now.menu && !MenuOpenInFrame() && Snapshot::Current() && Snapshot::Current()->loadEpoch == hold.begun.loadEpoch) {
 			Release(now, "the loading menu closed by itself", true);
 			return;
 		}

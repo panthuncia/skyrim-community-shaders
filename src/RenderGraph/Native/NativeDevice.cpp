@@ -616,6 +616,8 @@ namespace RenderGraph::Engine::Native
 		::RenderGraph::ExternalWork::Start(state->graphRuntime, state->Rhi());
 		if (!state->immediate.Init(state->Rhi()))
 			Fail("the native device", "the context's timeline or descriptor heaps could not be made");
+		if (!state->creations.Init(state->Rhi(), state->graphics))
+			Fail("the native device", "the timeline of new resources' contents could not be made");
 
 		// Native never takes exclusive fullscreen.
 		state->window = a_desc->OutputWindow;

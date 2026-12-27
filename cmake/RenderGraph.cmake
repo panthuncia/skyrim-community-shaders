@@ -68,6 +68,8 @@ set(BASICRHI_ENABLE_MEMORY_TAP ${CS_GPU_LEDGER} CACHE BOOL "" FORCE)
 # Pass captures for offline replay (src/RenderGraph/PassCapture.h), in the same development builds.
 set(BASICRHI_ENABLE_PASS_CAPTURE ${CS_GPU_LEDGER} CACHE BOOL "" FORCE)
 set(OPENRENDERGRAPH_ENABLE_GPU_LEDGER ${CS_GPU_LEDGER} CACHE BOOL "" FORCE)
+# The check of the frame's waits (org::runtime::NoteLateWait), in the builds that stop on a mismatch.
+set(OPENRENDERGRAPH_ENABLE_WAIT_ORDER_CHECK ${CS_STOP_ON_MISMATCH} CACHE BOOL "" FORCE)
 # CS links the compiled spdlog library (SPDLOG_COMPILED_LIB); header-only copies would collide.
 set(BASICRHI_SPDLOG_TARGET spdlog::spdlog CACHE STRING "" FORCE)
 set(OPENRENDERGRAPH_SPDLOG_TARGET spdlog::spdlog CACHE STRING "" FORCE)

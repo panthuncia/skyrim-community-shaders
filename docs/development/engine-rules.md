@@ -14,6 +14,7 @@ graph only.
 | Game (main) thread    | Game logic, the snapshot capture, the frame's game half, every write to engine state | Engine memory inside its write hooks and capture scopes, `Snapshot::Building()`. [One exception](#the-one-exception-to-rule-6) | The update cap, and a park of the render thread at a route change                          |
 | Render thread         | Adopts the newest snapshot, writes the run's latches and gates, submits, presents    | `Snapshot::Current()`, the ticket and payload it adopted, its own state                                                        | **The GPU finishing a frame** (`PacePresent`), and the frame limiter's sleep. Nothing else |
 | ORG submission thread | Admits epochs, records late batches, submits to the queues                           | The epoch it was handed                                                                                                        | Its next epoch, GPU timelines and its own late recorders                                   |
+| Engine job            | An entry of one of Skyrim's job lists, on a host thread. The snapshot starts only when the update's jobs up to the render-safe barrier have run | Engine state its job owns                                                                                                    | Other engine jobs. Never the render or submission thread, a late recording or the GPU      |
 | Simulation lane       | NPCs, Havok and the world at their own rate                                          | Engine state it owns during a step                                                                                             | Its schedule                                                                               |
 | Input thread          | Raw Input and XInput, added to running totals                                        | Its devices                                                                                                                    | Its poll timer                                                                             |
 | Shared executor       | Scene lanes, frame values, culling, program and graph builds, streaming              | The immutable input each job was given                                                                                         | Nothing on a frame-critical lane. Blocking file work goes to the streaming class           |
@@ -49,6 +50,19 @@ Notes:
    `ORGModuleServices/Async/ArtifactIdentity.h`). Don't write callback lists, pending lists or polls.
 5. **No frame counts or time windows as a fix.** "Wait three frames" and "ignore this for 100 ms" hide an ordering fault. Find the hook, event
    or completion that says the thing happened.
+
+#### The order of waits
+
+**Wait only for a stage before your own, and never while you hold something an earlier stage takes.** A frame goes one way: engine jobs,
+the snapshot, culls and late recordings, the submission thread, the GPU. The GPU's queue can hold work that waits for a value those jobs
+lead to. So a job that waits for the GPU, or for a lock whose holder waits for a late recording, stops the game for good. Two cases
+to know:
+
+- ORG's sequencer is taken by every thread that submits. Nobody waits for a recording, a submission or the GPU while holding it.
+- The engine and plugins make textures and buffers on any thread. Making one submits its first contents (`Creations` in
+  `src/RenderGraph/Native/NativeDeviceInternal.h`) and never waits for them. The code that hands the resource to a graph checks that they are in.
+
+Development builds stop at a wait that breaks this (`org::runtime::NoteLateWait`). Call it ahead of a new blocking wait of this kind.
 
 ### Reading and writing the game
 

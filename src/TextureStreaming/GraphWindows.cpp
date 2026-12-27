@@ -222,7 +222,7 @@ namespace TextureStreaming::GraphWindows
 		}
 
 		/**
-		* @brief The wrap uploads the mips and waits for them, so no graph pass copies them and the graph never rebuilds. Without mips
+		* @brief The wrap submits the mips' upload, so no graph pass copies them and the graph never rebuilds. Without mips
 		* (a re-version) the image is left Undefined for the relocation batch's copy to discard. Any thread. The import is safe off the render thread, the same path
 		* engine textures take.
 		*/
@@ -250,8 +250,9 @@ namespace TextureStreaming::GraphWindows
 			window->shell = std::move(a_shell);
 			// From here on the wrap's work may touch the image, so it goes only through the window's release.
 			window->image = std::move(a_image);
-			// A wrap without data would zero the image and wait for it; the copy gives it its contents instead.
-			const auto flags = !a_mips ? RenderGraph::Engine::Native::WrapFlags::DeferInitialize : RenderGraph::Engine::Native::WrapFlags::None;
+			// A wrap without data would zero the image; the copy gives it its contents instead. With mips, FrameTick shows the window once
+			// they are in.
+			const auto flags = !a_mips ? RenderGraph::Engine::Native::WrapFlags::DeferInitialize : RenderGraph::Engine::Native::WrapFlags::ReadyLater;
 			window->d3d11 = runtime.WrapTexture(window->image->Resource(), wrap, info, a_path.c_str(), a_mips ? a_mips->data() : nullptr, flags);
 			if (!window->d3d11)
 				return nullptr;
@@ -393,17 +394,21 @@ namespace TextureStreaming::GraphWindows
 		}
 		std::vector<std::shared_ptr<Staged>> staged;
 		{
+			// The others stay for a later tick: a window is read by its index on any queue, so its mips must be in.
 			std::scoped_lock lock(state.mutex);
-			staged.swap(state.staged);
+			const auto waiting = std::ranges::stable_partition(state.staged,
+				[](const auto& a_item) { return !a_item->window || !RenderGraph::Engine::Native::ContentsReady(a_item->window->d3d11.get()); });
+			staged.assign(std::make_move_iterator(waiting.begin()), std::make_move_iterator(waiting.end()));
+			state.staged.erase(waiting.begin(), waiting.end());
 		}
 		if (staged.empty())
 			return;
 		const auto start = std::chrono::steady_clock::now();
-		// Their mips were uploaded as they were made, so the shells may name them now.
+		// Their mips are in, so the shells may name them now.
 		for (const auto& item : staged) {
 			if (item->install)
 				item->install(item->window);
-			// The mips are in, so nothing writes it again.
+			// Nothing writes it again.
 			if (item->window)
 				item->window->Seal();
 			item->completion->Finish();

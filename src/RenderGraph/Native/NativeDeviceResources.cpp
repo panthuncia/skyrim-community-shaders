@@ -973,6 +973,113 @@ namespace RenderGraph::Engine::Native
 			});
 		}
 
+		bool Creations::Init(rhi::Device a_device, rhi::Queue a_queue)
+		{
+			device = a_device;
+			queue = a_queue;
+			lists = std::make_unique<org::CommandListPool>(device, rhi::QueueKind::Graphics);
+			return device.CreateTimeline(timeline, 0, "CS native creations") == rhi::Result::Ok && timeline;
+		}
+
+		std::unique_ptr<Creations::ClearHeaps> Creations::TakeHeaps()
+		{
+			{
+				std::lock_guard guard(lock);
+				if (!freeHeaps.empty()) {
+					auto heaps = std::move(freeHeaps.back());
+					freeHeaps.pop_back();
+					return heaps;
+				}
+			}
+			auto heaps = std::make_unique<ClearHeaps>();
+			const auto make = [&](rhi::DescriptorHeapType a_type, uint32_t a_capacity, bool a_shaderVisible, const char* a_name, rhi::DescriptorHeapPtr& a_out) {
+				return device.CreateDescriptorHeap(rhi::DescriptorHeapDesc{ a_type, a_capacity, a_shaderVisible, a_name }, a_out) == rhi::Result::Ok && a_out;
+			};
+			const bool made = make(rhi::DescriptorHeapType::RTV, 1, false, "CS native creation RTV", heaps->rtv) &&
+			                  make(rhi::DescriptorHeapType::DSV, 1, false, "CS native creation DSV", heaps->dsv) &&
+			                  make(rhi::DescriptorHeapType::CbvSrvUav, Immediate::kUavsPerSlot, true, "CS native creation UAVs", heaps->uav) &&
+			                  make(rhi::DescriptorHeapType::CbvSrvUav, Immediate::kUavsPerSlot, false, "CS native creation UAVs (CPU)", heaps->uavCpu);
+			return made ? std::move(heaps) : nullptr;
+		}
+
+		uint64_t Creations::Submit(const std::string& a_label, bool a_clears,
+			const std::function<void(rhi::CommandList&, const Immediate::Descriptors&)>& a_record, std::vector<std::shared_ptr<const void>> a_keep)
+		{
+			ReleaseDone();
+			Submitted work;
+			Immediate::Descriptors descriptors{};
+			if (a_clears) {
+				work.heaps = TakeHeaps();
+				if (!work.heaps) {
+					logger::error("[ORG native] {}: no descriptor heaps for its clear", a_label);
+					return 0;
+				}
+				descriptors.rtv = { work.heaps->rtv->GetHandle(), 0 };
+				descriptors.dsv = { work.heaps->dsv->GetHandle(), 0 };
+				descriptors.uavShaderVisible = { work.heaps->uav->GetHandle(), 0 };
+				descriptors.uavCpu = { work.heaps->uavCpu->GetHandle(), 0 };
+			}
+			work.keep = std::move(a_keep);
+			work.list = lists->Request();
+			auto list = work.list.list.Get();
+			AnnotateUpload(list, a_label);
+			BeginLabel(list, a_label);
+			if (work.heaps)
+				list.SetDescriptorHeaps(work.heaps->uav->GetHandle(), std::nullopt);
+			a_record(list, descriptors);
+			EndLabel(list);
+			const bool closed = list.EndChecked() == rhi::Result::Ok;
+			work.list.EndRecording();
+			if (!closed) {
+				logger::error("[ORG native] {}: its command list could not be closed", a_label);
+				return 0;
+			}
+			std::lock_guard guard(lock);
+			const rhi::TimelinePoint signal{ timeline->GetHandle(), value + 1 };
+			rhi::SubmitDesc submit{};
+			submit.signals = { &signal, 1u };
+			if (const auto result = queue.Submit({ &list, 1u }, submit); result != rhi::Result::Ok) {
+				logger::error("[ORG native] {}: the queue refused it ({})", a_label, rhi::ResultName(result));
+				return 0;
+			}
+			work.value = ++value;
+			submitted.push_back(std::move(work));
+			return value;
+		}
+
+		bool Creations::Wait(uint64_t a_value)
+		{
+			if (Done(a_value))
+				return true;
+			org::runtime::NoteLateWait("the GPU (a new resource's contents)");
+			return timeline->HostWait(a_value) == rhi::Result::Ok;
+		}
+
+		void Creations::ReleaseDone()
+		{
+			std::vector<Submitted> done;
+			{
+				std::lock_guard guard(lock);
+				const uint64_t completed = timeline->GetCompletedValue();
+				while (!submitted.empty() && submitted.front().value <= completed) {
+					done.push_back(std::move(submitted.front()));
+					submitted.pop_front();
+					if (done.back().heaps)
+						freeHeaps.push_back(std::move(done.back().heaps));
+				}
+			}
+			if (done.empty())
+				return;
+			std::vector<std::shared_ptr<const void>> kept;
+			for (auto& work : done) {
+				lists->Recycle(std::move(work.list), 0);
+				std::move(work.keep.begin(), work.keep.end(), std::back_inserter(kept));
+			}
+			// The kept objects' driver frees run on the runtime's deleter thread.
+			if (auto* runtime = org::Runtime::Current())
+				runtime->DestroyDetached(std::make_shared<std::vector<std::shared_ptr<const void>>>(std::move(kept)), "native creations");
+		}
+
 		bool NativeState::StageInitialData(rhi::ResourceHandle a_texture, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers,
 			uint32_t a_depth, std::shared_ptr<rhi::ResourcePtr>& a_upload, std::vector<InitialCopy>& a_copies, rhi::TextureSubresourceRange& a_all)
 		{
@@ -1080,19 +1187,18 @@ namespace RenderGraph::Engine::Native
 			if (!a_request.data && !PrepareZero(a_record, handle, zero))
 				return false;
 			const std::string label = (copies.empty() ? "initial zeros " : "initial contents ") + a_request.name;
-			// Waited for, so a graph that imports it later on another queue finds it written.
-			const uint64_t value = immediate.RunUntracked(
-				label,
+			a_record.readyValue = creations.Submit(
+				label, !a_request.data,
 				[&](rhi::CommandList& a_list, const Immediate::Descriptors& a_descriptors) {
 					const rhi::ResourcePtr none;
 					RecordInitialize(a_list, handle, all, upload ? *upload : none, copies, rhi::ResourceLayout::Common, rhi::ResourceAccessType::Common);
 					if (!a_request.data)
 						RecordZero(a_list, a_descriptors, a_record, a_texture, zero, rhi::ResourceAccessType::Common, rhi::ResourceSyncState::All);
 				},
-				{ upload, zero.source }, {});
+				{ upload, zero.source });
 			if (!a_request.data)
 				NoteZeroed(zero);
-			return value && immediate.Wait(value);
+			return a_record.readyValue != 0;
 		}
 
 		bool NativeState::InitializeTracked(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth)
@@ -1289,13 +1395,12 @@ namespace RenderGraph::Engine::Native
 			rhi::TextureSubresourceRange all{};
 			if (!StageInitialData(texture, a_request, a_format, a_mips, a_layers, a_depth, upload, copies, all) || copies.empty())
 				return 0;
-			NativeResource* const used[] = { &a_record };
-			return immediate.RunUntracked(
-				"exempt transfer " + a_request.name,
+			return creations.Submit(
+				"exempt transfer " + a_request.name, false,
 				[&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
 					RecordInitialize(a_list, texture, all, *upload, copies, rhi::ResourceLayout::ShaderResource, rhi::ResourceAccessType::ShaderResource);
 				},
-				{ upload }, used);
+				{ upload });
 		}
 
 		HRESULT NativeState::MakeBuffer(const D3D11_BUFFER_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, std::shared_ptr<NativeResource>& a_out)
@@ -1339,17 +1444,15 @@ namespace RenderGraph::Engine::Native
 					const std::array both{ barrier(*upload, rhi::ResourceAccessType::CopySource, a_leave), barrier(*record, rhi::ResourceAccessType::CopyDest, a_leave) };
 					a_list.Barriers({ {}, { both.data(), static_cast<uint32_t>(both.size()) }, {} });
 				};
-				NativeResource* const used[] = { upload.get(), record.get() };
-				const uint64_t value = immediate.RunUntracked(
-					"initial contents " + record->name,
+				record->readyValue = creations.Submit(
+					"initial contents " + record->name, false,
 					[&](rhi::CommandList& a_list, const Immediate::Descriptors&) {
 						barriers(a_list, false);
 						a_list.CopyBufferRegion(record->resource->GetHandle(), 0, upload->resource->GetHandle(), 0, a_desc.ByteWidth);
 						barriers(a_list, true);
 					},
-					{ upload, record }, used);
-				// Waited for, as an image's contents are: a graph may read it on another queue.
-				if (!value || !immediate.Wait(value))
+					{ upload, record });
+				if (!record->readyValue)
 					return E_FAIL;
 			}
 			if (contents && hostVisible) {

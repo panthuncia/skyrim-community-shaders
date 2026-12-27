@@ -375,8 +375,10 @@ namespace RenderGraph::Engine::Native
 			if (a_flags & DXGI_PRESENT_TEST)
 				return S_OK;
 			// Once a frame, what finished context work kept goes.
-			if (g_device)
+			if (g_device) {
 				g_device->immediate.ReleaseDone();
+				g_device->creations.ReleaseDone();
+			}
 			if (RenderGraphRuntime::Get().QueuesPresent())
 				return QueuePresent(a_syncInterval);
 			// The render owner's epochs must reach the queue before this present, and so must what they wait for. Nothing is queued

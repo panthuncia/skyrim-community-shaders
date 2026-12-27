@@ -406,6 +406,11 @@ namespace SceneRenderer::Scene
 	{
 		// Nothing may walk the scene graph while a load screen is up. A load tears down and rebuilds TES::objRoot, so a live walk
 		// gives a stale or garbage pointer. No table is written while the load is up.
+		// A load that one of the update's jobs runs begins and ends between two frames, so no frame sees its screen. It tore the world
+		// down all the same: note it as begun, then as ended.
+		const auto epoch = Snapshot::LoadEpoch();
+		if (std::exchange(loadEpochNoted, epoch) != epoch && !a_loading && !loadingPosted)
+			(void)NoteLoadingScreen(true);
 		if (!a_loading) {
 			if (std::exchange(loadingPosted, false)) {
 				channels.loadingSeen.store(false, std::memory_order_release);

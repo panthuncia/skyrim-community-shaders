@@ -43,6 +43,9 @@ namespace Scheduling::EngineJobs
 		std::atomic<RenderSafeFn> g_renderSafeFn{ nullptr };
 		std::uint64_t g_barrierChecks = 0;
 
+		// The test runner's call for the next entry the barrier waits for (RunBeforeRenderSafe). The entry that takes it owns it.
+		std::atomic<std::function<void()>*> g_beforeRenderSafe{ nullptr };
+
 		// The runs of a list's entries that this thread is in.
 		thread_local std::uint32_t t_depth = 0;
 
@@ -102,12 +105,17 @@ namespace Scheduling::EngineJobs
 		{
 			EngineTrace::EntryEnds(a_entry->list, a_entry->round, a_entry->function, a_entry->depth, a_entry->marker != 0);
 			// The render-safe barrier: the last of list 4's entries before its shadow-culling wait. Each runs once per round.
-			if (a_entry->engineList == g_sceneList.load(std::memory_order_relaxed) && a_entry->index < g_barrierEntries &&
-				g_barrierRan.fetch_add(1, std::memory_order_acq_rel) + 1 == g_barrierEntries && g_barrierOpen.exchange(false, std::memory_order_acq_rel)) {
-				const auto barrier = g_renderSafeRounds.fetch_add(1, std::memory_order_acq_rel) + 1;
-				StallProbe::OnLookHop(StallProbe::LookHop::Barrier, static_cast<float>(barrier));
-				if (const auto fn = g_renderSafeFn.load(std::memory_order_acquire))
-					fn(barrier);
+			if (a_entry->engineList == g_sceneList.load(std::memory_order_relaxed) && a_entry->index < g_barrierEntries) {
+				// Before this entry counts, so the barrier waits for the call.
+				if (g_beforeRenderSafe.load(std::memory_order_relaxed))
+					if (const std::unique_ptr<std::function<void()>> call{ g_beforeRenderSafe.exchange(nullptr, std::memory_order_acq_rel) })
+						(*call)();
+				if (g_barrierRan.fetch_add(1, std::memory_order_acq_rel) + 1 == g_barrierEntries && g_barrierOpen.exchange(false, std::memory_order_acq_rel)) {
+					const auto barrier = g_renderSafeRounds.fetch_add(1, std::memory_order_acq_rel) + 1;
+					StallProbe::OnLookHop(StallProbe::LookHop::Barrier, static_cast<float>(barrier));
+					if (const auto fn = g_renderSafeFn.load(std::memory_order_acquire))
+						fn(barrier);
+				}
 			}
 			for (std::uint32_t i = 0, n = g_watchedCount.load(std::memory_order_acquire); i < n; ++i)
 				if (g_watched[i].thunk == a_entry->function) {
@@ -294,6 +302,21 @@ namespace Scheduling::EngineJobs
 	void SetRenderSafeCallback(RenderSafeFn a_fn) noexcept { g_renderSafeFn.store(a_fn, std::memory_order_release); }
 
 	std::uint64_t FrameRounds() noexcept { return g_frameRounds.load(std::memory_order_acquire); }
+
+	bool BeforeRenderSafe() noexcept
+	{
+		return t_depth > 0 && g_renderSafeRounds.load(std::memory_order_acquire) < g_frameRounds.load(std::memory_order_acquire);
+	}
+
+	bool RunBeforeRenderSafe(std::function<void()> a_fn)
+	{
+		auto call = std::make_unique<std::function<void()>>(std::move(a_fn));
+		std::function<void()>* none = nullptr;
+		if (!Installed() || !g_beforeRenderSafe.compare_exchange_strong(none, call.get(), std::memory_order_acq_rel))
+			return false;
+		(void)call.release();
+		return true;
+	}
 
 	std::uint64_t RenderSafeRounds() noexcept { return g_renderSafeRounds.load(std::memory_order_acquire); }
 

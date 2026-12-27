@@ -58,7 +58,9 @@
 
 #include <OpenRenderGraph/DeviceMemory.h>
 #include <OpenRenderGraph/Runtime.h>
+#include <Render/CommandListPool.h>
 #include <Render/Runtime/IUploadService.h>
+#include <Render/Runtime/WaitOrder.h>
 
 #if defined(CS_ORG_HAS_D3D12)
 #	include <d3d12.h>
@@ -191,6 +193,7 @@ namespace RenderGraph::Engine::Native
 			const uint64_t serial;
 			// Exempt texture state. The immediate context moves it out of shader-read and back around its own work.
 			std::atomic<bool> restsShaderRead{ false };
+			// When its first contents are in (Creations). 0: they were there when it was made.
 			uint64_t readyValue = 0;
 			std::atomic<bool> promoted{ false };
 			std::mutex graphLock;
@@ -228,6 +231,18 @@ namespace RenderGraph::Engine::Native
 		// Defined in NativeDevicePresent.cpp. Labels name the work in crash markers.
 		void BeginLabel(rhi::CommandList& a_list, const std::string& a_label);
 		void EndLabel(rhi::CommandList& a_list);
+
+		/** @brief Memcheck: names a list that writes a resource's first contents, or work that declares no accesses, as an upload. */
+		inline void AnnotateUpload(rhi::CommandList& a_list, const std::string& a_label)
+		{
+			const auto* memcheck = rhi::memcheck::Active();
+			if (!memcheck)
+				return;
+			auto annotation = std::make_shared<rhi::memcheck::ListAnnotation>();
+			annotation->kind = rhi::memcheck::ListKind::Upload;
+			annotation->label = a_label;
+			memcheck->annotate(a_list, std::move(annotation));
+		}
 
 		/**
 		 * @brief Native's one way to submit work outside the graphs: the immediate context's operations, the commands a thread
@@ -294,13 +309,9 @@ namespace RenderGraph::Engine::Native
 				const bool submitted = ::RenderGraph::ExternalWork::Submit(
 					a_label, a_work.accesses,
 					[&](rhi::CommandList& a_list) {
-						// Memcheck: work that declares no accesses (initial contents, zeroing, transfers) is named as an upload by its label.
-						if (const auto* memcheck = rhi::memcheck::Active(); memcheck && a_work.accesses.empty()) {
-							auto annotation = std::make_shared<rhi::memcheck::ListAnnotation>();
-							annotation->kind = rhi::memcheck::ListKind::Upload;
-							annotation->label = a_label;
-							memcheck->annotate(a_list, std::move(annotation));
-						}
+						// Memcheck: work that declares no accesses is named as an upload by its label.
+						if (a_work.accesses.empty())
+							AnnotateUpload(a_list, a_label);
 						BeginLabel(a_list, a_label);
 						if (a_work.bindHeaps)
 							BindHeaps(a_list);
@@ -342,7 +353,13 @@ namespace RenderGraph::Engine::Native
 				ReleaseDoneLocked();
 			}
 
-			bool Wait(uint64_t a_value) { return Done(a_value) || timeline->HostWait(a_value) == rhi::Result::Ok; }
+			bool Wait(uint64_t a_value)
+			{
+				if (Done(a_value))
+					return true;
+				org::runtime::NoteLateWait("the GPU (the native context's work)");
+				return timeline->HostWait(a_value) == rhi::Result::Ok;
+			}
 
 		private:
 			// Enough that a reuse never waits on recent work.
@@ -379,8 +396,8 @@ namespace RenderGraph::Engine::Native
 				ReleaseDoneLocked();
 				const uint32_t index = static_cast<uint32_t>(next++ % kSlots);
 				auto& slot = slots[index];
-				if (slot.value && timeline->GetCompletedValue() < slot.value)
-					(void)timeline->HostWait(slot.value);
+				if (slot.value)
+					(void)Wait(slot.value);
 				slot.keep.clear();
 				return index;
 			}
@@ -431,6 +448,59 @@ namespace RenderGraph::Engine::Native
 			uint64_t next = 0;
 			rhi::TimelinePtr timeline;
 			uint64_t value = 0;
+		};
+
+		/**
+		 * @brief The first contents of new textures and buffers that no ledger follows. A resource can be made on any thread, also in
+		 * an engine job that the frame's snapshot waits for, while the queue holds work that waits for that snapshot. So this neither
+		 * waits for the GPU nor takes a lock that another submission holds: the work goes straight to the graphics queue. Nothing
+		 * submitted before could use the resource, so its order against other work needs no ledger. What uses the resource later on
+		 * the graphics queue comes after its contents. A reader on another queue must first see it Done.
+		 */
+		class Creations
+		{
+		public:
+			bool Init(rhi::Device a_device, rhi::Queue a_queue);
+
+			/**
+			 * @brief Records a_record on this thread and submits it. a_clears: it uses the descriptors. a_keep is held until the GPU is
+			 * done. Returns the value its contents are in at, or 0 when it could not be submitted.
+			 */
+			uint64_t Submit(const std::string& a_label, bool a_clears, const std::function<void(rhi::CommandList&, const Immediate::Descriptors&)>& a_record,
+				std::vector<std::shared_ptr<const void>> a_keep);
+
+			bool Done(uint64_t a_value) { return !a_value || timeline->GetCompletedValue() >= a_value; }
+			/** @brief Blocks until the contents are in. For a thread that hands the resource to a graph, never for one that makes it. */
+			bool Wait(uint64_t a_value);
+			/** @brief Releases what finished work kept. */
+			void ReleaseDone();
+
+		private:
+			/** @brief The descriptors of one submission's clears. */
+			struct ClearHeaps
+			{
+				rhi::DescriptorHeapPtr rtv, dsv, uav, uavCpu;
+			};
+
+			struct Submitted
+			{
+				uint64_t value = 0;
+				org::CommandListPair list;
+				std::unique_ptr<ClearHeaps> heaps;
+				std::vector<std::shared_ptr<const void>> keep;
+			};
+
+			std::unique_ptr<ClearHeaps> TakeHeaps();
+
+			rhi::Device device;
+			rhi::Queue queue;
+			rhi::TimelinePtr timeline;
+			std::unique_ptr<org::CommandListPool> lists;
+			// Held for the queue's submission, so the values rise in its order. Never around a wait or another lock of CS's or ORG's.
+			std::mutex lock;
+			uint64_t value = 0;
+			std::deque<Submitted> submitted;
+			std::vector<std::unique_ptr<ClearHeaps>> freeHeaps;
 		};
 
 		// Defined in NativeDeviceResources.cpp.
@@ -493,6 +563,7 @@ namespace RenderGraph::Engine::Native
 			std::shared_ptr<rhi::DevicePtr> device;
 			rhi::Queue graphics;
 			Immediate immediate;
+			Creations creations;
 			// GenerateMips' compute programs for 2D and for arrays and cubes. Loaded once the graph is up.
 			std::shared_ptr<const ComputeProgram> mips2D, mipsArray;
 			// ORG's runtime, made with the device for the external client. RenderGraphRuntime::Initialize takes it (TakeGraphRuntime).
@@ -755,7 +826,7 @@ namespace RenderGraph::Engine::Native
 			bool CopyTracked(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth);
 
 			/**
-			 * @brief Uploads an exempt texture and leaves it in shader-read. No wait. Returns the timeline value it is ready at, or 0.
+			 * @brief Uploads an exempt texture and leaves it in shader-read. No wait. Returns the value of Creations it is ready at, or 0.
 			 * ImmutableTextureOf waits for that value before handing the texture to a graph.
 			 */
 			uint64_t InitializeShaderRead(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers,

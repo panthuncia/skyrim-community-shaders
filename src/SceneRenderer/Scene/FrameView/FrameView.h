@@ -391,8 +391,9 @@ namespace SceneRenderer::Scene
 		std::shared_ptr<const Lookups> frameLookups;
 		std::shared_ptr<const PipelineCatalog> frameCatalog;
 		std::shared_ptr<const Tables> acceptedTables;
-		bool loadingPosted = false;     // the load's marker is posted
-		bool loadSinceCapture = false;  // a load came since the last category capture (the next one is full)
+		bool loadingPosted = false;        // the load's marker is posted
+		std::uint64_t loadEpochNoted = 0;  // Snapshot::LoadEpoch at the last NoteLoadingScreen
+		bool loadSinceCapture = false;     // a load came since the last category capture (the next one is full)
 		std::vector<std::vector<std::shared_ptr<const void>>> frameComponentDeltas;
 		std::shared_ptr<const ScenePublication> installed;
 		// Render side (native): the installed frame its ticket carried, and its claims for FrameClaims from any thread.
