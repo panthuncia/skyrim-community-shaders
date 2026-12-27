@@ -1214,6 +1214,20 @@ void SceneSettingsManager::OnDataLoaded()
 	gameDataReady = true;
 }
 
+void SceneSettingsManager::DropForms()
+{
+	// Written under the new load order's IDs, these settings would go to other weathers.
+	if (deferredSceneChangesPending)
+		WriteUserSettings();
+	gameDataReady = false;
+	weatherDataLoaded = false;
+	weatherSceneConfigs.clear();
+	unresolvedWeatherUserSettings = json::object();
+	cachedLocationCatalog.reset();
+	locationTargetsCached = false;
+	MarkEntriesLoaded();
+}
+
 bool SceneSettingsManager::TryEnsureLocationDataLoaded()
 {
 	if (locationDataLoaded)
@@ -1244,7 +1258,7 @@ bool SceneSettingsManager::TryEnsureWeatherDataLoaded()
 	if (weatherDataLoaded)
 		return true;
 	const auto* context = CapturedContext();
-	if (!context || !context->skyReady || !context->dataReady)
+	if (!gameDataReady || !context || !context->skyReady || !context->dataReady)
 		return false;
 	if (!userSettingsDocumentLoaded)
 		LoadAllUserSettings();

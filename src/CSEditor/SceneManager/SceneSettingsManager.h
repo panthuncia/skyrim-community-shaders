@@ -883,6 +883,11 @@ public:
 
 	/// Enables location discovery once Skyrim form data is guaranteed to be available.
 	void OnDataLoaded();
+	/**
+	 * @brief Main thread, render thread parked, before the game frees its forms: writes a waiting save, and forgets the weathers'
+	 * settings, which are kept by form ID. They are read again once OnDataLoaded says the new forms are there.
+	 */
+	void DropForms();
 
 	/// Current and outgoing weather with the sky's blend factor. Ids are 0 when no weather is active.
 	struct WeatherBlend
@@ -1085,7 +1090,7 @@ private:
 	static const LocationSceneConfig kEmptyLocationConfig;
 	json unresolvedLocationUserSettings = json::object();
 	bool locationDataLoaded = false;
-	std::atomic<bool> gameDataReady = false;  // Set on the SKSE thread, read by the render thread
+	std::atomic<bool> gameDataReady = false;  // Set on the main thread, read by the render thread
 
 	using SettingAddress = SettingIdentity;
 	/** @brief One value pushed into a feature through its catalog-backed settings document. */
