@@ -492,6 +492,7 @@ namespace
 			// PerformClearShaderCache and the ShaderCache invalidation path).
 			task->AddTask([cache]() {
 				cache->DeleteDiskCache();
+				cache->DeletePipelineCaches();
 				cache->RequestClear();
 			});
 			return json{ { "action", "deleteDisk" }, { "queued", true }, { "enqueued_at_frame", frame }, { "note", "on-disk + in-memory shader cache cleared; a full recompile follows (cold-compile benchmark)" } };

@@ -839,6 +839,8 @@ namespace Util
 			if (shaderCache->IsDiskCache()) {
 				shaderCache->DeleteDiskCache();
 			}
+			// Written whether the disk cache is on or not.
+			shaderCache->DeletePipelineCaches();
 			shaderCache->SetRecachePending(true);
 		}
 	}

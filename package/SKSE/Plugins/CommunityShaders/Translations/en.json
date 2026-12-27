@@ -5267,6 +5267,8 @@
     "menu.advanced.parallelism_header": "Parallelism (derived from %zu compiled tasks)",
     "menu.advanced.parallelism_tooltip_1": "Computed lazily from the last completed build.",
     "menu.advanced.parallelism_tooltip_2": "Only evaluated when this Statistics section is open.",
+    "menu.advanced.pipeline_cache_usage": "Graphics driver pipeline caches: {count} files, {size} MB",
+    "menu.advanced.pipeline_cache_usage_tooltip": "Pipelines the graphics driver has already compiled, for each graphics card and setup this game ran with. Files that were not used for a month of play are deleted by themselves. Clear Shader Cache deletes all of them.",
     "menu.advanced.queue_wait_metric": "Queue wait (avg/max): %s / %s",
     "menu.advanced.queue_wait_tooltip_1": "Time spent waiting in the ready queue before a worker started compilation.",
     "menu.advanced.queue_wait_tooltip_2": "Useful for identifying scheduler-induced delay separate from compile cost.",

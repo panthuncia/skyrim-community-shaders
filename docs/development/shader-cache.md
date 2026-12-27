@@ -70,6 +70,12 @@ A start without changes should show only hits and nothing preprocessed. If shade
 **Size.** At startup, a store over `Shader Store Max MB` (4 GB by default) drops shaders nothing refers to, then the longest unused. What the last
 three starts used stays, or every start would compile it again. Packs that are mostly dead are then rewritten without the dropped shaders.
 
+**Pipeline caches.** The graphics driver's compiled pipelines sit beside the store, in `pipelines-vulkan.dev<hash>.bin` (one set per combination of card,
+extensions and features) and `pipelines-d3d12.bin`. A file over its cap (1 GB, on D3D12 512 MB) is not read, and the next save replaces it. Vulkan
+sets not used for 30 days are deleted at a start, counted from the last start of any set, and so are the longest unused ones over 3 GB in all. A
+`.used` file per set holds its last use and stays open while a game uses the set, so a second game never deletes it. **Clear Shader Cache** deletes all of
+them.
+
 **Other builds.** `Data/ShaderCache` belongs to builds of Community Shaders without the render graph, which delete what they don't know there. That is
 why this store has a folder of its own, and switching between builds keeps both.
 

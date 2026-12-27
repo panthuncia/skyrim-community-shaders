@@ -75,7 +75,7 @@ namespace
 	constexpr double kStoreUsageRefreshSeconds = 5.0;
 	constexpr double kBytesPerMB = 1024.0 * 1024.0;
 
-	/// Location and size of the shader store, with its size limit.
+	/// Location and size of the shader store and the pipeline caches beside it, with the store's size limit.
 	void DrawShaderStoreDetails(SIE::ShaderCache* a_cache)
 	{
 		// Measuring walks the whole store, so it runs on the blocking lane every few seconds instead of in the frame.
@@ -103,6 +103,14 @@ namespace
 															  { "cap", std::format("{:.0f}", static_cast<double>(usage.maxBytes) / kBytesPerMB) } },
 														  "Stored: {count} shaders, {size} MB (limit {cap} MB)")
 									  .c_str());
+		ImGui::TextDisabled("%s", I18n::GetSingleton()->Format("menu.advanced.pipeline_cache_usage",
+														  { { "count", std::to_string(usage.pipelineFiles) },
+															  { "size", std::format("{:.0f}", static_cast<double>(usage.pipelineBytes) / kBytesPerMB) } },
+														  "Graphics driver pipeline caches: {count} files, {size} MB")
+									  .c_str());
+		Util::HoverTip(T("menu.advanced.pipeline_cache_usage_tooltip",
+			"Pipelines the graphics driver has already compiled, for each graphics card and setup this game ran with. "
+			"Files that were not used for a month of play are deleted by themselves. Clear Shader Cache deletes all of them."));
 
 		auto limitMB = static_cast<int>(globals::state->shaderStoreMaxMB.load(std::memory_order_relaxed));
 		if (ImGui::SliderInt(T("menu.advanced.shader_store_limit", "Shader Store Size Limit"), &limitMB,
