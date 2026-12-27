@@ -32,12 +32,6 @@ namespace CameraLatency::LateLook
 		constexpr float kDegrees = 180.0f / kPi;
 		// The elevation a render turns the camera to at most: the game's own limit (Actor::SetLooking).
 		constexpr float kMaxElevation = kPi * 0.5f;
-		// The heading's speed for a look vector of 1, radians a second: the player's movement type turns at 180 degrees a second, and
-		// the movement agent integrates the look vector's x (counts * sensitivity * x scale over the poll's delta) over the update.
-		constexpr float kHeadingSpeed = kPi;
-		// PlayerCamera::ApplyPitchInput: the pitch moves by 0.1 of the look vector's y, scaled down by the world FOV below 80 degrees.
-		constexpr float kPitchGain = 0.1f;
-		constexpr float kPitchFullFov = 80.0f;
 
 		using LookMath::Wrap;
 
@@ -302,6 +296,9 @@ namespace CameraLatency::LateLook
 			RE::Setting* yScale = nullptr;
 			RE::Setting* horseMult = nullptr;
 			RE::Setting* invertY = nullptr;
+			RE::Setting* lookingSpeed = nullptr;
+			RE::Setting* defaultFov = nullptr;
+			RE::Setting* freeRotationSpeed = nullptr;
 		};
 
 		RE::Setting* FindSetting(std::string_view a_name)
@@ -318,7 +315,8 @@ namespace CameraLatency::LateLook
 		const SettingRefs& Settings()
 		{
 			static const SettingRefs refs{ FindSetting("fMouseHeadingSensitivity:Controls"), FindSetting("fMouseHeadingXScale:Controls"),
-				FindSetting("fMouseHeadingYScale:Controls"), FindSetting("fHorseHeadingMovementMult:Controls"), FindSetting("bInvertYValues:Controls") };
+				FindSetting("fMouseHeadingYScale:Controls"), FindSetting("fHorseHeadingMovementMult:Controls"), FindSetting("bInvertYValues:Controls"),
+				FindSetting("fLookingSpeed:Camera"), FindSetting("fDefaultWorldFOV:Display"), FindSetting("fFreeRotationSpeed:Camera") };
 			return refs;
 		}
 
@@ -333,10 +331,12 @@ namespace CameraLatency::LateLook
 		void Gains(const LookGains& a_gains, float& a_yawPerCount, float& a_pitchPerCount)
 		{
 			const float horse = a_gains.mounted ? a_gains.horseMult : 1.0f;
-			const float fov = a_gains.fov > 0.0f && a_gains.fov < kPitchFullFov ? a_gains.fov / kPitchFullFov : 1.0f;
-			a_yawPerCount = a_gains.sensitivity * a_gains.xScale * horse * kHeadingSpeed;
+			// PlayerCamera::ApplyPitchInput: the pitch moves by the looking speed times the look vector's y, less while zoomed in.
+			const float fov = a_gains.fov > 0.0f && a_gains.fov < a_gains.defaultFov ? a_gains.fov / a_gains.defaultFov : 1.0f;
+			// The look vector's x is counts * sensitivity * x scale over the poll's delta, and the game integrates it over the update.
+			a_yawPerCount = a_gains.sensitivity * a_gains.xScale * horse * a_gains.headingSpeed;
 			// Mouse down raises the pitch angle (looks down) unless inverted; elevation is up.
-			a_pitchPerCount = -(a_gains.invertY ? -1.0f : 1.0f) * a_gains.sensitivity * a_gains.yScale * horse * kPitchGain * fov;
+			a_pitchPerCount = -(a_gains.invertY ? -1.0f : 1.0f) * a_gains.sensitivity * a_gains.yScale * horse * a_gains.lookingSpeed * fov;
 		}
 
 		/** @brief What look input turns now: the camera, its state and the actor it follows. */
@@ -350,6 +350,24 @@ namespace CameraLatency::LateLook
 			bool Mounted() const { return actor && actor.get() != player; }
 			bool Free() const { return third && third->freeRotationEnabled; }
 		};
+
+		/** @brief ReadGains with the horizontal speed of what look input turns now. Game thread. */
+		LookGains ReadGains(const LookTarget& a_target)
+		{
+			auto gains = LateLook::ReadGains();
+			gains.mounted = a_target.Mounted();
+			if (a_target.third && (a_target.Free() || gains.mounted)) {
+				// ThirdPersonState's and HorseCameraState's HandleLookInput: the camera turns around its target.
+				gains.headingSpeed = gains.freeRotationSpeed;
+			} else {
+				// The player controls' movement agent turns the player at the current movement type's speed (rotate in place, run), also
+				// while moving: a drawn bow, an attack, a sprint and the beast forms each have their own.
+				RE::Movement::MaxSpeeds speeds{};
+				a_target.player->AsActorState()->DoGetCurrentMaxSpeeds(speeds);
+				gains.headingSpeed = speeds.speeds[RE::Movement::SPEED_DIRECTIONS::kRotations][RE::Movement::MaxSpeeds::kRun];
+			}
+			return gains;
+		}
 
 		/** @brief MovementControllerNPC::movementMode's values in which the player's controls turn the player. */
 		enum MovementMode : std::uint32_t
@@ -586,9 +604,7 @@ namespace CameraLatency::LateLook
 				block.freeRotation = target.Free();
 				block.yawUnlocked = block.thirdPerson && YawUnlocked();
 				block.consumed = game.applied;
-				auto gains = ReadGains();
-				gains.mounted = block.mounted;
-				Gains(gains, block.yawPerCount, block.pitchPerCount);
+				Gains(ReadGains(target), block.yawPerCount, block.pitchPerCount);
 				TargetAngles(target, block.yaw, block.elevation);
 				block.cameraYaw = Util::CameraAngles::Heading(view.rotation.entry);
 				block.cameraElevation = Util::CameraAngles::Elevation(view.rotation.entry);
@@ -662,6 +678,12 @@ namespace CameraLatency::LateLook
 			gains.horseMult = refs.horseMult->GetFloat();
 		if (refs.invertY)
 			gains.invertY = refs.invertY->GetBool();
+		if (refs.lookingSpeed)
+			gains.lookingSpeed = refs.lookingSpeed->GetFloat();
+		if (refs.defaultFov)
+			gains.defaultFov = refs.defaultFov->GetFloat();
+		if (refs.freeRotationSpeed)
+			gains.freeRotationSpeed = refs.freeRotationSpeed->GetFloat();
 		if (auto* camera = RE::PlayerCamera::GetSingleton())
 			gains.fov = camera->GetRuntimeData2().worldFOV;
 		const auto* player = RE::PlayerCharacter::GetSingleton();
@@ -733,8 +755,7 @@ namespace CameraLatency::LateLook
 			// True Directional Movement keeps it on by itself, so then it is not CS's to turn off.
 			game.yawUnlocked = !TrueDirectionalMovementLoaded();
 		}
-		auto gains = ReadGains();
-		gains.mounted = mounted;
+		const auto gains = ReadGains(target);
 		{
 			auto& diagnostics = GameDiagnostics();
 			std::scoped_lock lock(diagnostics.mutex);
@@ -1123,8 +1144,8 @@ namespace CameraLatency::LateLook
 				Gains(g, yawPerCount, pitchPerCount);
 				line(fmt::format(
 					"fMouseHeadingSensitivity {:.5f}, fMouseHeadingXScale {:.5f}, fMouseHeadingYScale {:.5f}, fHorseHeadingMovementMult {:.3f}, "
-					"bInvertYValues {}, world FOV {:.1f}, mounted {}: yaw {:.8f}, pitch {:.8f} rad a count",
-					g.sensitivity, g.xScale, g.yScale, g.horseMult, g.invertY, g.fov, g.mounted, yawPerCount, pitchPerCount));
+					"bInvertYValues {}, fLookingSpeed {:.3f}, world FOV {:.1f} of {:.1f}, turning speed {:.3f} rad/s, mounted {}: yaw {:.8f}, pitch {:.8f} rad a count",
+					g.sensitivity, g.xScale, g.yScale, g.horseMult, g.invertY, g.lookingSpeed, g.fov, g.defaultFov, g.headingSpeed, g.mounted, yawPerCount, pitchPerCount));
 			}
 		}
 

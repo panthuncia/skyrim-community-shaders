@@ -110,6 +110,9 @@ namespace CameraLatency::LateLook
 	struct LookGains
 	{
 		float sensitivity = 0.0125f, xScale = 0.02f, yScale = 0.85f, horseMult = 1.0f, fov = 70.0f;
+		float lookingSpeed = 0.1f, defaultFov = 80.0f, freeRotationSpeed = 3.0f;
+		// Radians a second a look vector of 1 turns the camera's target or, in free rotation, the camera. ReadGains leaves the default.
+		float headingSpeed = 3.14159265f;
 		bool invertY = false;
 		bool mounted = false;
 	};
