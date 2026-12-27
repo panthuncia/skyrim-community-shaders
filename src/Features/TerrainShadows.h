@@ -77,6 +77,8 @@ public:
 		std::string landWorldspace;        // the editor ID of the worldspace that provides the land data, empty for none
 		bool sunLight = false;             // the shadow scene node has a directional sun light
 		RE::NiPoint3 sunLightDirection{};  // its world direction (NiDirectionalLight::GetWorldDirection)
+		// How many jumps of the sky's time were complete, so that a refresh for one uses the direction after it.
+		std::uint32_t timeJumps = 0;
 		bool operator==(const Block&) const = default;
 	};
 
