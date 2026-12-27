@@ -398,7 +398,7 @@ namespace DCLF::Features::Water::Port
 		GeometryRows out;
 		const auto object = ObjectMatrix(a_object.world, a_frame.posAdjust);
 		const auto viewProj = LoadMatrix(a_frame.viewProj);
-		// D3DXMatrixMultiplyTranspose and D3DXMatrixTranspose, which CS replaces with DirectXMath's (D3DX9MathUpgrade.cpp).
+		// D3DXMatrixMultiplyTranspose and D3DXMatrixTranspose.
 		const auto worldViewProj = Store(XMMatrixMultiplyTranspose(XMLoadFloat4x4(&object), XMLoadFloat4x4(&viewProj)));
 		out.worldViewProj = Rows(worldViewProj);
 		out.world = Rows(Store(XMMatrixTranspose(XMLoadFloat4x4(&object))));

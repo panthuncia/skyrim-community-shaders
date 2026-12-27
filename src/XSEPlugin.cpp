@@ -4,7 +4,6 @@
 #include "Compat/LocalMapUpgrade.h"
 #include "Compat/SimpleDualSheath.h"
 #include "CrashDump.h"
-#include "D3DX9MathUpgrade.h"
 #include "Deferred.h"
 #include "Diagnostics/Sections/IntelPanel.h"
 #include "Diagnostics/Sections/RadeonPanel.h"
@@ -285,8 +284,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 			}
 
 			if (errors.empty()) {
-				// Catch d3dx9 math importers that loaded after our plugin-load sweep.
-				D3DX9MathUpgrade::Sweep("data loaded");
 				RenderGraph::Engine::Native::ReportEngineFields("game data loaded");
 				// Code off the main thread reads which menus are open from these flags, never the UI's menu map.
 				Util::MenuState::Watch();
