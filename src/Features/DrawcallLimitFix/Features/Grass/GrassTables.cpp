@@ -27,6 +27,7 @@
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
+#include "SceneRenderer/Shading/LightingConstants.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/PresentationClock.h"
 #include "TextureStreaming/Streamer.h"
@@ -378,6 +379,7 @@ namespace DCLF::Features::Grass
 		{
 			OwnedRow<BucketRow> row = a_bucket.row;
 			auto& plain = row.Plain();
+			plain.pbrParams1[2] *= a_tables.emissiveScale;
 			constexpr std::array<std::uint32_t, kTiers> kTierFlags{ 0u, kBucketTierOne, kBucketTierTwo };
 			for (std::uint32_t t = 0; t < kTiers; ++t) {
 				const auto& tier = a_bucket.tiers[t];
@@ -423,6 +425,17 @@ namespace DCLF::Features::Grass
 				if (moves)
 					a_mirror.MarkBucket(slot);
 			}
+		}
+
+		// Linear Lighting's emissive multiplier is in the rows, so a change sends the True PBR ones again.
+		void FollowEmissiveScale(GrassTables& a_tables, Mirror& a_mirror)
+		{
+			const float scale = EmissiveUnitsOf(FrameGlobals::Current().material.contributors).scale;
+			if (std::exchange(a_tables.emissiveScale, scale) == scale)
+				return;
+			for (std::uint32_t slot = 0; slot < a_mirror.BucketSlots(); ++slot)
+				if (const auto* bucket = a_mirror.SlotBucket(slot); bucket && bucket->key.pbr)
+					a_mirror.MarkBucket(slot);
 		}
 
 		const SetupPrograms::Compute kCullProgram{ "DCLF grass cull", [] {
@@ -605,6 +618,7 @@ namespace DCLF::Features::Grass
 			for (const std::uint32_t slot : std::exchange(a_tables.unbound, {}))
 				a_mirror.MarkBucket(slot);
 			FollowRelocatedTextures(a_tables, a_mirror);
+			FollowEmissiveScale(a_tables, a_mirror);
 			Mirror::Changes changes;
 			a_mirror.TakeChanges(changes, ArenaIndices(a_sealed, a_tables));
 			if (const auto waiting = a_mirror.IndexArenaMisses(); waiting != std::exchange(a_tables.arenaWaiting, waiting) && waiting)

@@ -9,7 +9,6 @@
 #include "TruePBR/BSLightingShaderMaterialPBRLandscape.h"
 #include "TruePBR/GlintsNoise.h"
 
-#include "Features/LinearLighting.h"
 #include "I18n/I18n.h"
 #include "ShaderCache.h"
 #include "State.h"
@@ -1075,10 +1074,9 @@ TruePBR::GrassPBRConstants TruePBR::GetGrassPBRConstants(const BSLightingShaderM
 	const auto& subsurfaceColor = material->GetSubsurfaceColor();
 	const auto& fuzzColor = material->GetFuzzColor();
 	const auto& thinSurfaceParams = material->GetThinSurfaceParameters();
-	const auto& linearLighting = globals::features::linearLighting;
 	return {
 		shaderFlags.underlying(),
-		{ material->GetRoughnessScale(), material->GetSpecularLevel(), linearLighting.IsLinearLightingActive() ? linearLighting.settings.emitColorMult : 1.0f },
+		{ material->GetRoughnessScale(), material->GetSpecularLevel(), 1.0f },
 		{ hasSubsurface ? subsurfaceColor.red : 0.0f, hasSubsurface ? subsurfaceColor.green : 0.0f,
 			hasSubsurface ? subsurfaceColor.blue : 0.0f, hasSubsurface ? material->GetSubsurfaceOpacity() : 1.0f },
 		{ hasFuzz ? fuzzColor.red : 0.0f, hasFuzz ? fuzzColor.green : 0.0f,

@@ -239,7 +239,10 @@ namespace SceneRenderer::Direct
 			if (view.target >= Draws::kShadowDepthTargets || !targets.depth[view.target] ||
 				view.slice >= std::max(1u, targets.layers[view.target]))
 				continue;
-			if (slot->set->List(latched.type).empty())
+			const bool occlusion = IsOcclusionView(latched.type);
+			const bool clears = occlusion && Draws::IsOcclusionTarget(view.target) && Extensions::ClearsOcclusionMap(view.target - Draws::kFirstOcclusionTarget);
+			// Without a caster the map still has to be cleared, or it keeps those of the last place.
+			if (slot->set->List(latched.type).empty() && !clears)
 				continue;
 			auto& mapRow = state->mapRows.emplace_back();
 			MapRowOf((*shape.rows)[latched.index], mapRow);
@@ -263,7 +266,6 @@ namespace SceneRenderer::Direct
 				push[kShadowPushFeatureData + 1] = 0;
 			}
 			bindings.shadowMapRow = mapRow;
-			const bool occlusion = IsOcclusionView(latched.type);
 			CullView cull = occlusion ? CullViewOfLatch(latched.type, latched.slot, latched.latch) :
 			                            ShadowCullView(latched.type, latched.slot, latched.latch, state->sunEntry);
 			cull.strict = state->strict.get();
@@ -282,7 +284,7 @@ namespace SceneRenderer::Direct
 			pass.minDepth = view.minDepth;
 			pass.maxDepth = view.maxDepth;
 			pass.occlusion = occlusion;
-			pass.clear = occlusion && Draws::IsOcclusionTarget(view.target) && Extensions::ClearsOcclusionMap(view.target - Draws::kFirstOcclusionTarget);
+			pass.clear = clears;
 			state->passes.push_back(pass);
 		}
 		if (check)

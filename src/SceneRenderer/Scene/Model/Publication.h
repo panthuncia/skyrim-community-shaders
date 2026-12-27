@@ -18,6 +18,7 @@
 #include "SceneRenderer/Scene/Model/SceneSet.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Settings/Toggles.h"
+#include "SceneRenderer/Shading/LightingConstants.h"
 
 namespace SceneRenderer
 {
@@ -175,9 +176,10 @@ namespace SceneRenderer
 		RE::NiPointer<RE::BSShaderProperty> property;  // a BSLightingShaderProperty (the layer's for a layer's slot), or an effect property
 		RE::NiPointer<RE::BSGeometry> geometry;        // the slot's geometry
 		std::uint32_t slot = kNoObjectSlot;
-		std::uint32_t pass = 0;      // its pipeline's pass descriptor
-		bool member = false;         // a resident record's (SampleShading's a_member)
-		float emissiveScale = 1.0f;  // Extensions::EmissiveScale of the slot's feature bits
+		std::uint32_t pass = 0;  // its pipeline's pass descriptor
+		bool member = false;     // a resident record's (SampleShading's a_member)
+		// As of the pass that named the slot, and not read again by the sample: a pass that sees other units names every slot again.
+		EmissiveUnits emissive;
 		// A shading contribution's derive input: a copy of the property's fade node, taken on the main thread (FrameValues::
 		// CaptureDeriveNodes). Null when its flags have no contribution or it has no fade node.
 		std::shared_ptr<const std::array<std::byte, kDeriveNodeBytes>> fadeNodeCopy;

@@ -83,6 +83,7 @@ namespace DCLF
 		/**
 		 * @brief The point light table used without Light Limit Fix, in SetupGeometry's order (FUN_1414df650): shadow lights first, then
 		 * the adopted plain lights, blended to the render's presentation time. Without adopted ones they are read here, except on the render thread.
+		 * When a_capacity is too small, the plain lights nearest to the eye are kept.
 		 * Render thread, after the lights have accumulated.
 		 */
 		static std::uint32_t SamplePointLights(Api::PointLight* a_out, std::uint32_t a_capacity);

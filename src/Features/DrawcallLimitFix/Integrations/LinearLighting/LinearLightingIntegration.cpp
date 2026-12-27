@@ -38,7 +38,7 @@ namespace DCLF::Integrations::LinearLighting
 			return a_acescg ? acescg : srgb;
 		}
 
-		// Active while Linear Lighting is on. The word is the space, so a change re-evaluates every record.
+		// Active while Linear Lighting is on. The word is the space, so a change of either evaluates every record again.
 		void Sample(Api::MaterialContributorFrame& a_frame)
 		{
 			const auto* space = LiveWorkingSpace();

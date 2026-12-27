@@ -295,20 +295,34 @@ namespace SceneRenderer
 		return in;
 	}
 
+	namespace
+	{
+		EmissiveUnits UnitsIn(const DCLF::Integrations::LinearLighting::WorkingSpace* a_space)
+		{
+			return { a_space, a_space ? globals::features::linearLighting.settings.emitColorMult : 1.0f };
+		}
+	}
+
+	EmissiveUnits EmissiveUnitsOf(const Extensions::MaterialContributorSamples& a_samples)
+	{
+		return UnitsIn(DCLF::Integrations::LinearLighting::FrameWorkingSpace(a_samples));
+	}
+
 	void SampleShading(const RE::BSGeometry* a_geometry, const RE::BSShaderProperty& a_base, std::uint32_t a_pass, bool a_member, BindlessShading& a_out,
 		bool a_engineUnits)
 	{
+		const EmissiveUnits units = a_engineUnits ? EmissiveUnits{} : UnitsIn(DCLF::Integrations::LinearLighting::LiveWorkingSpace());
 		// A material port's property gets the port's shading row.
 		if (const std::uint8_t port = Extensions::PortOfRtti(a_base.GetRTTI())) {
-			Extensions::SamplePortShading(port, a_base, a_pass, a_member, a_out);
+			Extensions::SamplePortShading(port, a_base, a_pass, a_member, a_out, units);
 			return;
 		}
 		const auto& property = static_cast<const RE::BSLightingShaderProperty&>(a_base);
-		SampleShadingFrom(ReadShadingInputs(property), property, a_geometry ? Engine::Lifetime::FadeNodeOf(*a_geometry, &property) : nullptr, a_pass, a_member, a_out, a_engineUnits);
+		SampleShadingFrom(ReadShadingInputs(property), property, a_geometry ? Engine::Lifetime::FadeNodeOf(*a_geometry, &property) : nullptr, a_pass, a_member, a_out, units);
 	}
 
 	void SampleShadingFrom(const LightingShadingInputs& a_inputs, const RE::BSShaderProperty& a_property, const RE::BSFadeNode* a_fadeNode,
-		std::uint32_t a_pass, bool a_member, BindlessShading& a_out, bool a_engineUnits)
+		std::uint32_t a_pass, bool a_member, BindlessShading& a_out, const EmissiveUnits& a_units)
 	{
 		using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
 		// Which components SetupGeometry writes depends on the pass.
@@ -328,16 +342,13 @@ namespace SceneRenderer
 		shading.materialData[3] = refraction && a_inputs.hasMaterial ? a_inputs.refractionPower : 0.0f;
 		const bool hasEmissive = a_inputs.hasEmissive;
 		a_out.written = (envmap ? 1u : 0u) | (specular ? 2u : 0u) | 4u | (hasEmissive ? 0x70u : 0u) | 0x80u;
-		float mult = a_inputs.emissiveMult;
 		for (std::size_t c = 0; c < 3; ++c)
 			shading.emitColor[c] = hasEmissive ? a_inputs.emissive[c] : 0.0f;
 		// Linear Lighting's LightingGeometryUpload: the colour in the working space, times its emissive multiplier too.
-		if (const auto* space = DCLF::Integrations::LinearLighting::LiveWorkingSpace(); space && hasEmissive && !a_engineUnits) {
-			DCLF::Integrations::LinearLighting::ToWorking(*space, shading.emitColor);
-			mult *= globals::features::linearLighting.settings.emitColorMult;
-		}
+		if (a_units.space && hasEmissive)
+			DCLF::Integrations::LinearLighting::ToWorking(*a_units.space, shading.emitColor);
 		for (float& c : shading.emitColor)
-			c *= mult;
+			c *= a_inputs.emissiveMult * a_units.scale;
 		shading.ssrSpecular = specular ? a_inputs.specularLODFade : 0.0f;
 		a_out.padding = 0u;
 		// The feature block as its contribution derives it now. The rest is zero.
