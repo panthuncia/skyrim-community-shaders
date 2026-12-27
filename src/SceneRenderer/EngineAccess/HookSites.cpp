@@ -2,13 +2,8 @@
 
 #include "EnginePorts/CodeCheck.h"
 
-#include <algorithm>
-#include <cstdlib>
 #include <cstring>
-#include <tuple>
 #include <vector>
-
-#include <tlhelp32.h>
 
 namespace SceneRenderer::HookSites
 {
@@ -126,164 +121,6 @@ namespace SceneRenderer::HookSites
 			return {};
 		}
 
-		// Plugins usually name a patch site by Address Library id plus offset, or by address. A patch can start before the site, so allow
-		// kNameReach either way. A module offset must match exactly, since 32 bits that wide turn up by chance in a large module.
-		constexpr std::int64_t kNameReach = 32;
-		struct SiteNames
-		{
-			std::uint32_t id = 0;  // 0: no function near the site in the Address Library
-			std::int64_t offset = 0;
-			std::uint32_t moduleOffset = 0;
-			std::uint64_t preferredAddress = 0;
-		};
-		struct NameHits
-		{
-			std::uint32_t ids = 0, idsWithOffset = 0, addresses = 0;
-			std::int64_t offsetSeen = -1;
-		};
-
-		SiteNames NamesOf(std::uintptr_t a_site)
-		{
-			constexpr std::uint64_t kImagePreferredBase = 0x140000000;
-			constexpr std::int64_t kLongestFunction = 0x4000;
-			SiteNames names;
-			const auto moduleOffset = a_site - REL::Module::get().base();
-			names.moduleOffset = static_cast<std::uint32_t>(moduleOffset);
-			names.preferredAddress = kImagePreferredBase + moduleOffset;
-			static const REL::Offset2ID table;
-			auto after = std::upper_bound(table.begin(), table.end(), moduleOffset, [](std::uint64_t a_offset, const auto& a_entry) { return a_offset < a_entry.offset; });
-			if (after != table.begin()) {
-				--after;
-				const auto offset = static_cast<std::int64_t>(moduleOffset - after->offset);
-				if (offset < kLongestFunction && after->id < (1ull << 32)) {
-					names.id = static_cast<std::uint32_t>(after->id);
-					names.offset = offset;
-				}
-			}
-			return names;
-		}
-
-		// Not inlined: Clang's __try in CountNamesGuarded catches only faults inside a call.
-		__declspec(noinline) void CountNames(const std::uint8_t* a_bytes, std::size_t a_size, const SiteNames& a_names, NameHits& a_hits)
-		{
-			if (a_size < sizeof(std::uint64_t))
-				return;
-			constexpr std::size_t kPairReach = 48;
-			const auto lowPreferred = a_names.preferredAddress - static_cast<std::uint64_t>(kNameReach);
-			for (std::size_t at = 0; at + sizeof(std::uint64_t) <= a_size; ++at) {
-				std::uint32_t value = 0;
-				std::memcpy(&value, a_bytes + at, sizeof(value));
-				if (value == a_names.moduleOffset) {
-					++a_hits.addresses;
-					continue;
-				}
-				std::uint64_t wide = 0;
-				std::memcpy(&wide, a_bytes + at, sizeof(wide));
-				if (wide - lowPreferred <= 2 * kNameReach) {
-					++a_hits.addresses;
-					continue;
-				}
-				if (!a_names.id || value != a_names.id)
-					continue;
-				++a_hits.ids;
-				const auto first = at > kPairReach ? at - kPairReach : 0;
-				const auto last = (std::min)(a_size - sizeof(std::uint16_t), at + kPairReach);
-				for (auto probe = first; probe <= last; ++probe) {
-					if (probe + sizeof(std::uint16_t) > at && probe < at + sizeof(value))
-						continue;
-					std::uint16_t offset = 0;
-					std::memcpy(&offset, a_bytes + probe, sizeof(offset));
-					if (std::abs(static_cast<std::int64_t>(offset) - a_names.offset) <= kNameReach) {
-						++a_hits.idsWithOffset;
-						a_hits.offsetSeen = offset;
-						break;
-					}
-				}
-			}
-		}
-
-		// A module can be unloaded under the scan, which only explains a failure, so reading must not add a crash.
-		void CountNamesGuarded(const std::uint8_t* a_bytes, std::size_t a_size, const SiteNames& a_names, NameHits& a_hits)
-		{
-			__try {
-				CountNames(a_bytes, a_size, a_names, a_hits);
-			} __except (EXCEPTION_EXECUTE_HANDLER) {
-			}
-		}
-
-		NameHits ScanImage(std::uintptr_t a_base, std::size_t a_size, const SiteNames& a_names)
-		{
-			NameHits hits;
-			for (auto address = a_base; address < a_base + a_size;) {
-				MEMORY_BASIC_INFORMATION info{};
-				if (!VirtualQuery(reinterpret_cast<LPCVOID>(address), &info, sizeof(info)))
-					break;
-				const auto regionEnd = (std::min)(a_base + a_size, reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize);
-				if (info.State == MEM_COMMIT && !(info.Protect & PAGE_GUARD) && (info.Protect & kReadable))
-					CountNamesGuarded(reinterpret_cast<const std::uint8_t*>(address), regionEnd - address, a_names, hits);
-				address = regionEnd;
-			}
-			return hits;
-		}
-
-		// Loaded plugins whose image names the site. A lead, not proof, and a plugin that finds its place by byte signature names nothing.
-		void LogModulesNaming(std::uintptr_t a_site)
-		{
-			constexpr int kMostScans = 4;
-			constexpr std::size_t kMostLines = 8;
-			constexpr std::uint32_t kNoisyIds = 16;  // a bare id this common is just a small number in the module's data
-			static int scans = 0;
-			if (++scans > kMostScans) {
-				if (scans == kMostScans + 1)
-					logger::error("[DCLF]   the loaded modules were scanned for the first {} conflicts only", kMostScans);
-				return;
-			}
-			const auto names = NamesOf(a_site);
-			if (names.id)
-				logger::error("[DCLF]   the site is Address Library id {} + {:#x}", names.id, names.offset);
-			const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, GetCurrentProcessId());
-			if (snapshot == INVALID_HANDLE_VALUE) {
-				logger::error("[DCLF]   the loaded modules could not be listed (error {})", GetLastError());
-				return;
-			}
-			wchar_t system[MAX_PATH]{};
-			const auto systemLength = GetWindowsDirectoryW(system, MAX_PATH);
-			const auto self = ModuleAt(&scans);
-			const auto game = reinterpret_cast<HMODULE>(REL::Module::get().base());
-			struct Lead
-			{
-				HMODULE module;
-				NameHits hits;
-			};
-			std::vector<Lead> leads;
-			MODULEENTRY32W entry{};
-			entry.dwSize = sizeof(entry);
-			if (Module32FirstW(snapshot, &entry)) {
-				do {
-					if (entry.hModule == self || entry.hModule == game || (systemLength && _wcsnicmp(entry.szExePath, system, systemLength) == 0))
-						continue;
-					const auto hits = ScanImage(reinterpret_cast<std::uintptr_t>(entry.modBaseAddr), entry.modBaseSize, names);
-					if (hits.idsWithOffset || hits.addresses || (hits.ids && hits.ids <= kNoisyIds))
-						leads.push_back({ entry.hModule, hits });
-				} while (Module32NextW(snapshot, &entry));
-			}
-			CloseHandle(snapshot);
-			std::ranges::stable_sort(leads, [](const Lead& a_left, const Lead& a_right) {
-				return std::tuple(a_left.hits.idsWithOffset, a_left.hits.addresses) > std::tuple(a_right.hits.idsWithOffset, a_right.hits.addresses);
-			});
-			if (leads.empty())
-				logger::error("[DCLF]   no other loaded module names this code (one that finds it by a byte signature would not show here)");
-			else
-				logger::error("[DCLF]   loaded modules that name this code (leads, not proof):");
-			for (std::size_t i = 0; i < leads.size() && i < kMostLines; ++i) {
-				const auto& hits = leads[i].hits;
-				logger::error("[DCLF]     {}: id x{}, id beside an offset x{}{}, address x{}", ModuleOf(reinterpret_cast<std::uintptr_t>(leads[i].module)), hits.ids, hits.idsWithOffset,
-					hits.offsetSeen >= 0 ? fmt::format(" ({:#x})", hits.offsetSeen) : std::string{}, hits.addresses);
-			}
-			if (leads.size() > kMostLines)
-				logger::error("[DCLF]     and {} more", leads.size() - kMostLines);
-		}
-
 		// Log what a person needs to tell a patch from a wrong address: the game version, the site's address and bytes, and each branch
 		// around it that leaves the game's code. The site can sit inside a patch that starts before it.
 		void LogSite(std::string_view a_name, std::uintptr_t a_site)
@@ -307,7 +144,6 @@ namespace SceneRenderer::HookSites
 			}
 			if (!jumps)
 				logger::error("[DCLF]   no call or jump near the site leaves the game's code");
-			LogModulesNaming(a_site);
 		}
 
 		void SiteConflict(std::string_view a_name, std::uintptr_t a_site, std::string a_why)
