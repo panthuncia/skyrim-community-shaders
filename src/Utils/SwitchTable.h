@@ -122,7 +122,6 @@ namespace SwitchRegistry
 		{ .name = "CS_ORG_DROP_COMMIT_TEST", .kind = Kind::Test, .description = "<n>: development builds: every nth commit of a CS stage is dropped, to test that work which must happen once is done in a later frame. Use a prime, so that every stage has its turn" },
 		{ .name = "CS_ORG_ENGINE_CENSUS_TAP", .kind = Kind::Diagnostic, .description = "0: a game draw outside the engine's draw functions is logged, not a tap error" },
 		{ .name = "CS_ORG_ENGINE_DRAW_TAP", .kind = Kind::Diagnostic, .description = "1: an engine draw that no port takes (it is dropped) is a tap error, not a log line" },
-		{ .name = "CS_ORG_FOG_DEBUG", .kind = Kind::Diagnostic, .description = "<n>: a debug mode of Exponential Height Fog's graph path (1, 2 or 7 to 9; docs/development/render-graph.md)" },
 		{ .name = "CS_ORG_GRAPH_RESOURCES_FRAME", .kind = Kind::Diagnostic, .description = "<n>: at frame n, log which pass writes what another epoch reads" },
 		{ .name = "CS_ORG_LATE_RECORD_STRICT", .kind = Kind::Test, .description = "0 lets an inline late batch be recorded on the render thread or at its submission (a pass that does not opt in to late recording workers, or a job not done in time); it is then counted (ORG.LateRecord.Fallbacks) and logged once. Unset: such a batch ends the game wherever a frame mismatch does (every build but the Release profile)" },
 		{ .name = "CS_ORG_MISMATCH_FATAL", .description = "0/1: whether a frame that does not match its declaration stops the game (by default only in Dev-Fast, lab and Debug builds)" },

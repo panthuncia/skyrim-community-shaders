@@ -17,8 +17,7 @@ namespace DCLF::Integrations::ExponentialHeightFog
 		// The shared data turns the volumetric fog off when there are none, so no shader samples the null texture then.
 		bool Reads()
 		{
-			// CS_ORG_FOG_DEBUG=2: the scene renderer's draws get no volume.
-			return ExponentialHeightFogPasses::Debug() != 2 && ExponentialHeightFogPasses::Get().Readable();
+			return ExponentialHeightFogPasses::Get().Readable();
 		}
 
 		std::string_view LightScatteringId() { return Reads() ? ExponentialHeightFogPasses::kNearIntegratedId : std::string_view{}; }

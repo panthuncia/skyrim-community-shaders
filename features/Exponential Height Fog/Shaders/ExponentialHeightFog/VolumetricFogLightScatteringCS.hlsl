@@ -235,8 +235,8 @@ float2 FixupHistoryUV(float2 uv, float previousCellDepth, out bool validHistory)
 	{
 		float4 history = LightScatteringHistory.SampleLevel(LinearSampler, historyUV, 0);
 		// A texel that is not finite or is too large is not history. It can only be memory no pass wrote, and the blend
-		// would keep it for thousands of frames. HistoryParameters.w turns this check off for CS_ORG_FOG_DEBUG 9.
-		const bool usable = (all(isfinite(history)) && all(abs(history) <= kMaxHistoryValue)) || VolumetricFog.HistoryParameters.w > 0.5f;
+		// would keep it for thousands of frames.
+		const bool usable = all(isfinite(history)) && all(abs(history) <= kMaxHistoryValue);
 		// Sanitize history to prevent NaN/Inf propagation in the temporal chain. An unusable texel then has weight 0.
 		history = MakePositiveFinite(history);
 		scatteringAndExtinction = lerp(scatteringAndExtinction, history, usable ? historyAlpha : 0.0f);

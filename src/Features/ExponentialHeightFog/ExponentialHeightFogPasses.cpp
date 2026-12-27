@@ -7,22 +7,6 @@
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameClock.h"
-#include "Utils/Switches.h"
-
-std::uint32_t ExponentialHeightFogPasses::Debug()
-{
-	static const std::uint32_t s_mode = [] {
-		const auto mode = Switches::Number("CS_ORG_FOG_DEBUG", 0);
-		if (mode > 9 || (mode >= 3 && mode <= 6)) {
-			logger::warn("[ORG] Exponential Height Fog: CS_ORG_FOG_DEBUG={} is not a mode (1, 2 or 7 to 9); it is off", mode);
-			return 0u;
-		}
-		if (mode)
-			logger::info("[ORG] Exponential Height Fog: debug mode {}", mode);
-		return static_cast<std::uint32_t>(mode);
-	}();
-	return s_mode;
-}
 
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
@@ -88,9 +72,6 @@ namespace
 	constexpr const char* kShaderDir = "ExponentialHeightFog/";
 	// After IBL and Skylighting at the Prepass anchor. The graph orders the reads of their outputs anyway.
 	constexpr std::int32_t kOrder = 300;
-
-	/** @brief Mode 9 clears the histories. It also turns off the scattering's history guard, so the symptom shows as it was. */
-	bool ClearsHistories() { return ExponentialHeightFogPasses::Debug() == 9; }
 
 	using ShaderBindings::Handle;
 
@@ -243,12 +224,6 @@ namespace
 			integrated->Register(a_graph);
 			conservativeDepth->Register(a_graph);
 			conservativeDepthHistory->Register(a_graph);
-		}
-
-		/** @brief What the debug clears cover: the histories and the textures copied into them. */
-		std::array<const GraphResources::Resource*, 4> Cleared() const
-		{
-			return { scattering.Get(), scatteringHistory.Get(), conservativeDepth.Get(), conservativeDepthHistory.Get() };
 		}
 
 		/** @brief The extent the frame's passes, group counts and constants use: the adopted versions'. All six share it. */
@@ -610,7 +585,7 @@ namespace
 	FogSeen FirstObservation()
 	{
 		FogSeen first;
-		first.temporal = Util::GetTemporal() && ExponentialHeightFogPasses::Debug() != 8;
+		first.temporal = Util::GetTemporal();
 		first.inputs[kDepth] = { FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY)), {} };
 		if (!first.inputs[kDepth])
 			RenderGraph::Fatal(ExponentialHeightFogPasses::kName, "the engine's depth cannot be imported for the first client");
@@ -678,7 +653,6 @@ struct ExponentialHeightFogPasses::Impl
 	RenderGraph::Frame::TemporalHistory nearHistory, farHistory;
 	bool hasDepthHistory = false, hasDepthHistoryFar = false;
 	bool ranLastFrame = false;
-	bool reportedConstants = false;             // the first graph frame's constants are logged once
 	const FogState* reportedUnbound = nullptr;  // the last state Commit turned flags off for, logged once each
 	// The versions the last commit read, near then far. Its run's executed callback marks them written (Frame::NoteWritten).
 	// DCLF's draws get a volume only once a run wrote its bound version, so they never read an unwritten one.
@@ -923,21 +897,6 @@ struct ExponentialHeightFogPasses::Impl
 		hasDepthHistoryFar = temporalFar && static_cast<bool>(observedShape.inputs[kDepth]);
 	}
 
-	/** @brief Mode 9's clears of each volume's histories and the textures copied into them, to zero, every run. Nothing gates them. */
-	static void AddClears(RenderGraph::AnchorPasses::Builder& a_passes, const std::shared_ptr<const FogState>& a_state)
-	{
-		constexpr std::array<const char*, 4> names{ "scattering", "scattering-history", "depth", "depth-history" };
-		for (const bool isFar : { false, true }) {
-			if (isFar && !a_state->shape.observed.farEnabled)
-				continue;
-			for (std::uint32_t i = 0; i < names.size(); ++i)
-				a_passes.Add(std::format("{}debug-clear-{}", isFar ? "far." : "near.", names[i]), FrameAnchors::PassKind::Compute, [a_state, isFar, i] {
-					const auto& textures = isFar ? a_state->textures->farVolume : a_state->textures->nearVolume;
-					return RenderGraph::AnchorPasses::MakeClear(RenderGraph::AnchorPasses::ClearOf("debug-clear", *textures.Cleared()[i]));
-				});
-		}
-	}
-
 	/** @brief The registration for a new key, at the start of the revision that adopts it. A new extent alone is a version, never this. */
 	bool MakeClient(const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
 	{
@@ -961,8 +920,6 @@ struct ExponentialHeightFogPasses::Impl
 				{ { shared->textures->directionalShadowLights->Graph(), offsetof(LatchData, directionalShadow), sizeof(Deferred::DirectionalShadowLightData) } }, shared->fixed->latch);
 		});
 		const auto& observedShape = a_shape.observed;
-		if (observedShape.temporal && ExponentialHeightFogPasses::Debug() == 9)
-			AddClears(passes, shared);
 		const auto addVolume = [&](bool a_far) {
 			const std::string volume = a_far ? "far." : "near.";
 			constexpr std::array<std::pair<Step, const char*>, 4> steps{ { { Step::Depth, "depth" }, { Step::Material, "material" },
@@ -992,8 +949,6 @@ struct ExponentialHeightFogPasses::Impl
 		client.active = [this] { return pending.has_value(); };
 		client.sharedConstants = true;
 		client.gates = { fixed->gate };
-		if (observedShape.temporal && ClearsHistories())
-			logger::info("[ORG] Exponential Height Fog: debug mode 9 clears the histories every run, and the scattering's history guard is off");
 		this->state = std::move(built);
 		const auto nearSize = textures->nearVolume.Size();
 		const auto farSize = textures->farVolume.Size();
@@ -1056,8 +1011,7 @@ bool ExponentialHeightFogPasses::Prepass()
 	// An input the graph should always have is fatal when missing. An input that is not
 	// there yet (another feature's first output) is left out: the client binds nothing for it and its flag is off.
 	FogSeen seen;
-	// Mode 8 runs without history, so no froxel reads a history texture.
-	seen.temporal = Util::GetTemporal() && Debug() != 8;
+	seen.temporal = Util::GetTemporal();
 
 	ExponentialHeightFog::ConstantInputs inputs;
 	inputs.sizes.nearSize = impl->textures->nearVolume.Size();
@@ -1133,8 +1087,7 @@ bool ExponentialHeightFogPasses::Prepass()
 	// The far extent depends only on the settings and near plane.
 	bool farEnabled = false;
 	fog.BuildConstants(inputs, farEnabled);
-	// Mode 7 keeps the far volume cleared to no fog, so every reader sees only the near volume.
-	seen.farEnabled = farEnabled && Debug() != 7;
+	seen.farEnabled = farEnabled;
 
 	// New inputs make a new client, registered when the next revision starts. This frame runs the client it has.
 	impl->observed.Observe(seen);
@@ -1154,28 +1107,7 @@ bool ExponentialHeightFogPasses::Prepass()
 	inputs.depthHistory = impl->hasDepthHistory && impl->textures->nearVolume.HistoryWritten();
 	inputs.depthHistoryFar = impl->hasDepthHistoryFar && impl->textures->farVolume.HistoryWritten();
 	data.fog = fog.BuildConstants(inputs, farEnabled);
-	if (ClearsHistories())
-		data.fog.historyParameters.w = 1.0f;
-	if (Debug() == 1) {
-		// No conservative depth and no previous one, so no froxel is culled by the scene depth.
-		data.fog.gridSizeAndFlags.w &= ~(2u | 16u);
-		data.fog.farGridSizeAndFlags.w &= ~(2u | 16u);
-	}
 	impl->pending = data;
-	if (!std::exchange(impl->reportedConstants, true)) {
-		const auto& f = data.fog;
-		const auto& s = fog.settings;
-		const auto camera = Util::GetCameraData();
-		logger::info(
-			"[ORG] Exponential Height Fog: the first graph frame: density {:.4f}/{:.4f}, extinction scale {:.3f}, albedo a {:.3f}; "
-			"near {}x{}x{} flags {:#x} z ({:.6g}, {:.6g}, {:.6g}); far {}x{}x{} flags {:#x} z ({:.6g}, {:.6g}, {:.6g}) range {:.0f}-{:.0f}{}; "
-			"camera data ({:.1f}, {:.2f}, {:.1f}, {:.1f}); depth from {}",
-			s.fogDensity.Get(), s.fogDensity2.Get(), s.volumetricFogExtinctionScale.Get(), s.volumetricFogAlbedo.w, f.gridSizeAndFlags.x, f.gridSizeAndFlags.y,
-			f.gridSizeAndFlags.z, f.gridSizeAndFlags.w, f.gridZParams.x, f.gridZParams.y, f.gridZParams.z, f.farGridSizeAndFlags.x,
-			f.farGridSizeAndFlags.y, f.farGridSizeAndFlags.z, f.farGridSizeAndFlags.w, f.farGridZParams.x, f.farGridZParams.y, f.farGridZParams.z,
-			f.farRange.x, f.farRange.y, farEnabled ? "" : " (off)", camera.x, camera.y, camera.z, camera.w,
-			seen.inputs[kDepth].resource ? "the engine's depth" : seen.inputs[kDepth].name);
-	}
 
 	// The commit marks the histories, for the state the run executes.
 	impl->ranLastFrame = true;
