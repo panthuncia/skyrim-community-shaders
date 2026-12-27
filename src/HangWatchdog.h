@@ -9,7 +9,8 @@
 // that neither presents nor makes progress still does. In a test run a hang ends the run with the outcome hang (src/Testing).
 //
 // A game that stops rendering because it lost focus is not a hang: while the engine is deactivated (a tab-out without bAlwaysActive)
-// the watchdog waits, and a stall counts from when it is active again. It also waits while a debugger is attached. One report is
+// the watchdog waits, and a stall counts from when it is active again. It also waits while a debugger is attached or a file dialog
+// is open (PlayerWaitScope). One report is
 // written per stall, at most three a session; a stall that ends is logged with its length.
 //
 // The render thread presents on while the main thread stands still, so the same thread also watches the game's updates. When none has
@@ -22,6 +23,16 @@ namespace HangWatchdog
 
 	/** @brief Any thread: no more reports, for an error box that holds the render thread until the player closes the game. */
 	void Ignore();
+
+	/** @brief Any thread: while one lives, the thread waits for the player in a dialog, and a missing Present or update is no hang. */
+	class PlayerWaitScope
+	{
+	public:
+		PlayerWaitScope() noexcept;
+		~PlayerWaitScope();
+		PlayerWaitScope(const PlayerWaitScope&) = delete;
+		PlayerWaitScope& operator=(const PlayerWaitScope&) = delete;
+	};
 
 	/** @brief Render thread, every Present: the beat. */
 	void OnPresent();

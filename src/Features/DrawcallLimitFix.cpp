@@ -779,11 +779,33 @@ void DrawcallLimitFix::DrawSettings()
 	ImGui::TreePop();
 }
 
+namespace
+{
+	/**
+	 * @brief Every setting SaveSettings writes, at the code's default. State takes the defaults before DCLF installs, so they come from
+	 * the code. The seeded toggles won't do: a switch may have set them for this run.
+	 */
+	json DefaultSettings()
+	{
+		const auto defaults = SceneRenderer::DefaultToggles();
+		json toggles = json::object();
+		for (const auto& toggle : SceneRenderer::ToggleTable())
+			toggles[std::string(toggle.name)] = SceneRenderer::ToggleValue(defaults, toggle);
+		json settings = json::object();
+		settings["Toggles"] = std::move(toggles);
+		settings["CullMode"] = defaults.cullMode;
+		settings["Pipeline"] = std::string(SceneRenderer::PipelineName(defaults.pipeline));
+		if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt)
+			settings["CompatibilityMonitor"] = false;
+		return settings;
+	}
+}
+
 void DrawcallLimitFix::SaveSettings(json& o_json)
 {
-	// Not installed yet, so nothing was seeded and what was loaded is kept as is.
+	// Not installed yet, so there are no toggles to read: what was loaded, or the defaults before the first load.
 	if (!installed) {
-		o_json = savedSettings;
+		o_json = savedSettings.is_null() ? DefaultSettings() : savedSettings;
 		return;
 	}
 	const auto requested = SceneRenderer::Toggles::Get().Requested();
@@ -806,9 +828,6 @@ void DrawcallLimitFix::SaveSettings(json& o_json)
 	}
 	o_json["Toggles"] = std::move(toggles);
 	write(o_json, saved, "CullMode", SceneRenderer::Switch::Cull, requested.cullMode == seeded.cullMode, requested.cullMode);
-	// Save the cull mode only when not the default, so a later default reaches settings saved before it.
-	if (const auto cull = o_json.find("CullMode"); cull != o_json.end() && *cull == json(SceneRenderer::DefaultCullMode()))
-		o_json.erase(cull);
 	write(o_json, saved, "Pipeline", SceneRenderer::Switch::CpuPipeline, requested.pipeline == seeded.pipeline, std::string(SceneRenderer::PipelineName(requested.pipeline)));
 	o_json.erase("InteriorPipeline");
 	o_json.erase("ExteriorPipeline");

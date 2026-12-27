@@ -5118,7 +5118,7 @@
     "menu.settings.desc_header_effects": "Ikony i układ nagłówka, pasek stanu oraz zanikanie menu.",
     "menu.settings.desc_keybindings": "Klawisze, które otwierają menu i edytory, przełączają overlaye, robią zrzuty ekranu i obsługują debugowanie.",
     "menu.settings.desc_language": "Język menu Community Shaders.",
-    "menu.settings.desc_shaders_cache": "Jak skompilowane shadery są buforowane i ile wątków je kompiluje.",
+    "menu.settings.desc_shaders_cache": "Jak skompilowane shadery są buforowane.",
     "menu.settings.desc_styling": "Animacje, układ, odstępy i zaokrąglenia oraz powierzchnie za kartami, powiadomieniami i panelami.",
     "menu.settings.desc_theme": "Wybierz preset motywu albo zapisz obecny wygląd jako własny motyw.",
     "menu.settings.description": "Opis",

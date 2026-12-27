@@ -61,6 +61,7 @@
 #include "Features/WetnessEffects.h"
 #include "Features/WindFeature.h"
 #include "Menu.h"
+#include "NativeMenu/NativeMenu.h"
 #include "ShaderCache.h"
 #include "State.h"
 #include "TerrainHeightMap.h"
@@ -294,6 +295,7 @@ namespace globals
 	{
 		game::quitGame = true;
 		Diagnostics::Sections::Recovery::Closing();
+		NativeMenu::FinishSaves();
 		RenderGraph::Engine::Tripwire::Stop();
 		RenderGraph::Engine::Native::Shutdown();
 		if (shaderCache)

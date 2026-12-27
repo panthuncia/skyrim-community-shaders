@@ -131,7 +131,7 @@ namespace
 	const char* GetSectionDescription(std::string_view id)
 	{
 		if (id == Ids::kShadersCache)
-			return T("menu.settings.desc_shaders_cache", "How compiled shaders are cached, and how many threads compile them.");
+			return T("menu.settings.desc_shaders_cache", "How compiled shaders are cached.");
 		if (id == Ids::kKeybindings)
 			return T("menu.settings.desc_keybindings", "Keys that open the menu and editors, toggle overlays, take screenshots and drive debugging.");
 		if (id == Ids::kLanguage)

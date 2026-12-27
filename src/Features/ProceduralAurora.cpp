@@ -230,11 +230,11 @@ namespace
 	}
 }
 
-int ProceduralAurora::MatchPreset() const
+int ProceduralAurora::MatchPreset(const Settings& a_settings)
 {
 	for (size_t i = 0; i < kColorPresets.size(); i++) {
 		const auto& preset = kColorPresets[i];
-		if (SameColor(settings.FringeColor, preset.fringe) && SameColor(settings.BodyColor, preset.body) && SameColor(settings.CrownColor, preset.crown))
+		if (SameColor(a_settings.FringeColor, preset.fringe) && SameColor(a_settings.BodyColor, preset.body) && SameColor(a_settings.CrownColor, preset.crown))
 			return static_cast<int>(i);
 	}
 	return -1;
@@ -279,7 +279,7 @@ void ProceduralAurora::DrawTonight(const Night& night)
 	ImGui::SameLine();
 	Util::Badge(strength, night.storm >= 0.8f ? Util::Colors::GetWarning() : Util::Colors::GetSecondary());
 	ImGui::SameLine();
-	Util::Badge(ShortName(PresetName(night.colorPreset >= 0 ? night.colorPreset : MatchPreset())).c_str(), Util::Colors::GetSecondary());
+	Util::Badge(ShortName(PresetName(night.colorPreset >= 0 ? night.colorPreset : MatchPreset(settings))).c_str(), Util::Colors::GetSecondary());
 	if (GetCoronaAmount(night.storm) > 0.3f) {
 		ImGui::SameLine();
 		Util::Badge(T(TKEY("tonight_corona"), "Corona"), Util::Colors::GetInfo());
@@ -299,7 +299,8 @@ void ProceduralAurora::DrawSettings()
 	const bool managedByEffects11 = globals::features::effects11.OwnsFeature(E11Handoff::Feature::ProceduralAurora);
 	const Util::LockedSection enbLock(managedByEffects11,
 		T("common.settings_managed_by_enb", "This setting is managed by Effects 11."));
-	const Util::DefaultsWhileActive<Settings> shownDefaults(settings, managedByEffects11);
+	Util::DefaultsWhileActive<Settings> shownSettings(settings, managedByEffects11);
+	auto& settings = shownSettings.Shown();  // hides the member, which the page must not touch while it is managed
 	// A scene page binds only the sliders, so it shows them all and skips the choices that write several at once
 	const bool scenePage = SceneWidgetInterceptor::IsArmed();
 	if (!scenePage)
@@ -312,7 +313,7 @@ void ProceduralAurora::DrawSettings()
 
 	Util::SeparatorTextWithFont(T(TKEY("section_look"), "Look"), Menu::FontRole::Subheading);
 	// Colors: the preset list, then the three colors as swatches; editing one makes the colors Custom
-	const int matched = MatchPreset();
+	const int matched = MatchPreset(settings);
 	const char* colorsTip = T(TKEY("preset_tooltip"), "The aurora's colors. Click a swatch to change it, or pick Surprise Me for a new preset each night.");
 	const float swatches = 3.0f * (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x);
 	if (!scenePage) {

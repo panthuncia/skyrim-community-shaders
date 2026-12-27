@@ -46,29 +46,28 @@ namespace SceneRenderer
 
 		ToggleSet FromSwitches()
 		{
-			ToggleSet set;
+			ToggleSet set = DefaultToggles();
 			const auto& cull = SwitchValue(Switch::Cull);
 			set.cullMode = cull == "occlusion" ? 2 :
 			               cull == "frustum"   ? 1 :
 			               cull == "off"       ? 0 :
-			                                     DefaultCullMode();
+			                                     set.cullMode;
 			if (!cull.empty() && cull != "occlusion" && cull != "frustum" && cull != "off")
 				logger::warn("[DCLF] CS_DCLF_CULL={}: not a cull mode (occlusion, frustum, off); the default", cull);
 			if (const auto& name = SwitchValue(Switch::CpuPipeline); !name.empty()) {
 				const auto pipeline = PipelineOf(name);
 				if (!pipeline)
 					logger::warn("[DCLF] CS_DCLF_PIPELINE={}: not a pipeline (auto, gpu, cpu); auto", name);
-				set.pipeline = pipeline.value_or(Pipeline::Auto);
+				set.pipeline = pipeline.value_or(set.pipeline);
 			}
 			const auto& record = SwitchValue(Switch::CpuRecord);
-			set.cpuRecord = static_cast<std::uint8_t>(record == "serial"   ? Direct::RecordMode::Serial :
-													  record == "indirect" ? Direct::RecordMode::Indirect :
-																			 DefaultRecordMode());
+			if (record == "serial" || record == "indirect")
+				set.cpuRecord = static_cast<std::uint8_t>(record == "serial" ? Direct::RecordMode::Serial : Direct::RecordMode::Indirect);
 			if (!record.empty() && record != "serial" && record != "indirect")
 				logger::warn("[DCLF] CS_DCLF_CPU_RECORD={}: not a record mode (serial, indirect); the default", record);
 			for (const auto& toggle : kToggles) {
-				const auto& value = SwitchValue(toggle.seed);
-				SetToggleValue(set, toggle, value.empty() || value == toggle.onValue);
+				if (const auto& value = SwitchValue(toggle.seed); !value.empty())
+					SetToggleValue(set, toggle, value == toggle.onValue);
 			}
 			return set;
 		}
@@ -82,9 +81,15 @@ namespace SceneRenderer
 		}
 	}
 
-	std::uint8_t DefaultCullMode()
+	ToggleSet DefaultToggles()
 	{
-		return 2;
+		ToggleSet set;
+		set.cullMode = 2;  // frustum and occlusion, on every GPU
+		set.pipeline = Pipeline::Auto;
+		set.cpuRecord = static_cast<std::uint8_t>(DefaultRecordMode());
+		for (const auto& toggle : kToggles)
+			SetToggleValue(set, toggle, true);
+		return set;
 	}
 
 	Direct::Mode ModeOf(const ToggleSet& a_set)

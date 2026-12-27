@@ -385,39 +385,41 @@ namespace Util
 	/** @brief Number of live DefaultsWhileActive scopes, across all settings types. */
 	inline int g_activeDefaultsScopes = 0;
 
-	/** @brief True while some feature's settings show defaults, so saving them would not yield the saved values. */
+	/** @brief True while a page shows defaults in place of a feature's settings, so its controls lead to no setting. */
 	inline bool AreSettingsShowingDefaults()
 	{
 		return g_activeDefaultsScopes > 0;
 	}
 
-	/** @brief While active, shows a default-constructed copy in place of the saved settings until the scope ends. */
+	/**
+	 * @brief The settings a page draws: the feature's own, or while active a default-constructed copy. The feature's settings are never
+	 * touched, since each write to a bound one raises its frame variable. An edit made while active is lost, so lock the page.
+	 */
 	template <class Settings>
 	class DefaultsWhileActive
 	{
 	public:
 		DefaultsWhileActive(Settings& a_settings, bool a_active) :
-			m_settings(a_settings), m_active(a_active)
+			m_shown(a_active ? m_defaults : a_settings), m_active(a_active)
 		{
-			if (m_active) {
-				std::swap(m_settings, m_saved);
+			if (m_active)
 				++g_activeDefaultsScopes;
-			}
 		}
 		~DefaultsWhileActive()
 		{
-			if (m_active) {
+			if (m_active)
 				--g_activeDefaultsScopes;
-				std::swap(m_settings, m_saved);
-			}
 		}
 
 		DefaultsWhileActive(const DefaultsWhileActive&) = delete;
 		DefaultsWhileActive& operator=(const DefaultsWhileActive&) = delete;
 
+		/** @brief What the page's controls bind. */
+		Settings& Shown() { return m_shown; }
+
 	private:
-		Settings& m_settings;
-		Settings m_saved{};
+		Settings m_defaults{};
+		Settings& m_shown;
 		bool m_active;
 	};
 

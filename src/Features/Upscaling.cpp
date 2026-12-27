@@ -212,8 +212,9 @@ void Upscaling::DrawSettings()
 			if (divisorOptions[i] == effective)
 				sel = i;
 		}
-		DrawStepper(T(TKEY("frame_rate"), "Frame Rate"), &sel, fpsLabels);
-		settings.frameRateLimitDivisor = divisorOptions[std::clamp(sel, 0, maxSel)];
+		// Only an edit is stored: a slower display may not offer the saved divisor, and shows another in its place.
+		if (DrawStepper(T(TKEY("frame_rate"), "Frame Rate"), &sel, fpsLabels))
+			settings.frameRateLimitDivisor = divisorOptions[std::clamp(sel, 0, maxSel)];
 	}
 
 	ImGui::SeparatorText(T(TKEY("upscaling_header"), "Upscaling"));
