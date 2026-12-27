@@ -681,7 +681,6 @@ void SettingsTabRenderer::RenderShadersSection()
 	// Status: the last build at a glance and the cache actions
 	{
 		Util::SectionCard card("##ShaderCacheStatus", MenuIcons::kShaders, T("menu.settings.card_shader_cache", "Shader Cache"));
-		const uint64_t failed = shaderCache->GetFailedTasks();
 		if (shaderCache->IsCompiling()) {
 			ImGui::TextColored(Util::Colors::GetInfo(), "%s",
 				i18n->Format("menu.status.compiling",
@@ -694,12 +693,6 @@ void SettingsTabRenderer::RenderShadersSection()
 			ImGui::TextUnformatted(i18n->Format("menu.home.shaders_build_time",
 										   { { "time", shaderCache->GetShaderStatsString(true) } }, "Last build: {time}")
 					.c_str());
-			ImGui::SameLine();
-			if (failed > 0)
-				ImGui::TextColored(Util::Colors::GetError(), "%s",
-					i18n->Format("menu.status.failed_shaders", { { "count", std::to_string(failed) } }, "Failed shaders: {count}").c_str());
-			else
-				Util::Text::Success("%s", T("menu.home.shaders_no_failures", "No failed shaders"));
 		}
 
 		if (shaderCache->GetTotalTasks() > 0) {

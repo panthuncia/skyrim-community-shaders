@@ -368,7 +368,7 @@ namespace Testing
 	{
 		CompileProgress progress;
 		if (auto* cache = globals::shaderCache) {
-			progress.done = cache->GetCompletedTasks() + cache->GetFailedTasks();
+			progress.done = cache->GetCompletedTasks();
 			progress.total = cache->GetTotalTasks();
 			progress.compiling = cache->IsCompiling();
 		}
