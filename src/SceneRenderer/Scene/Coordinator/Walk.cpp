@@ -11,6 +11,7 @@
 #include "SceneRenderer/Extensions/PaletteRows.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
+#include "SceneRenderer/Scene/Model/LodEnds.h"
 #include "Utils/Zones.h"
 
 #include <atomic>
@@ -873,7 +874,6 @@ namespace SceneRenderer::Scene
 			record.vertexCount = a_source.vertexCount;
 			record.indexCount = a_source.indexCount;
 			record.firstIndex = a_source.firstIndex;
-			record.lodEnds = a_source.lodEnds;
 			if (!vertexLease->buffer.ref || !indexLease->buffer.ref) {
 				static std::atomic<bool> logged{ false };
 				if (!logged.exchange(true))
@@ -891,6 +891,7 @@ namespace SceneRenderer::Scene
 				if (record.indexCount != a_source.indexCount)
 					NoteClampedIndices(a_source, record.indexCount, record.indexBytes);
 			}
+			record.lodEnds = ClampLodEnds(a_source.lodEnds, record.indexCount);
 			const std::uint32_t slot = staleGeometry ? geometryIt->second : AllocateGeometrySlot();
 			// Other objects' draws copied the old record, so the delta walk re-evaluates the ones it kept.
 			if (staleGeometry) {
