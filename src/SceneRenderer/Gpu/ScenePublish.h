@@ -304,7 +304,7 @@ namespace SceneRenderer::ScenePublish
 	void NoteUpdate(const SceneCapture::Update& a_update);
 
 	/**
-	* @brief A particle system's update after it wrote (ParticleSnapshots' capture): the bounds above it change. Inside the Particles job
+	* @brief A particle system's update after it wrote (ParticleSnapshots' hook, for every system): the bounds above it change. Inside the Particles job
 	* the keys wait for the job's end (SWF_HOOK_PARTICLES_JOB), when every system and the bounds above it are written; outside it they
 	* publish now.
 	*/

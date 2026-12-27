@@ -237,7 +237,8 @@ namespace SceneRenderer::ScenePublish
 		}
 		/**
 		* @brief For a check: 0 when a_read's light has its value and can be found by all its keys, or isn't here. Else the order of the newest read it has. a_read was
-		* made with keys, sorted ones, and not taken. A light that was detached with what is above it keeps the keys it had in the world.
+		* made with keys, sorted ones, and not taken. A light that was detached with what is above it keeps the keys and the cell it had in the world:
+		* the engine may drop it later without a call, and until the owner sweeps it, its writers find it by more than it has.
 		*/
 		std::uint64_t Differs(const LightRead<Value>& a_read, std::span<const void* const> a_keys) const
 		{
@@ -245,9 +246,19 @@ namespace SceneRenderer::ScenePublish
 			if (it == states.end())
 				return 0;
 			const auto& state = it->second;
-			const bool same = state.value == a_read.value && state.cell == a_read.cell && std::ranges::includes(state.keys, a_keys.first(a_read.keys)) &&
-			                  std::ranges::equal(state.above | std::views::take(a_keys.size() - a_read.keys), a_keys.subspan(a_read.keys));
-			return same ? 0 : state.order;
+			return state.value == a_read.value && !*Unfound(a_read, a_keys) ? 0 : state.order;
+		}
+		/** @brief For a check: which of a_read's places a writer looks in and doesn't find its light. Empty when there is none. */
+		const char* Unfound(const LightRead<Value>& a_read, std::span<const void* const> a_keys) const
+		{
+			const auto it = states.find(a_read.light);
+			if (it == states.end())
+				return "";
+			const auto& state = it->second;
+			return a_read.cell && state.cell != a_read.cell                                                                      ? "cell" :
+			       !std::ranges::includes(state.keys, a_keys.first(a_read.keys))                                                 ? "keys" :
+			       !std::ranges::equal(state.above | std::views::take(a_keys.size() - a_read.keys), a_keys.subspan(a_read.keys)) ? "objects above it" :
+			                                                                                                                       "";
 		}
 		/** @brief a_visit(light, node, value). */
 		template <class Visit>

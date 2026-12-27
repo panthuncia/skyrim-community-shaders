@@ -375,6 +375,7 @@ namespace DCLF::Features::Particles
 				record->captured && time == record->capturedTime && std::memcmp(&a_system.world, &record->capturedWorld, sizeof(RE::NiTransform)) == 0) {
 				record->writing.store(false, std::memory_order_release);
 				unchanged.fetch_add(1, std::memory_order_relaxed);
+				return;
 			} else {
 				record->captured = true;
 				record->capturedTime = time;
@@ -390,8 +391,6 @@ namespace DCLF::Features::Particles
 				if (Extensions::GeometryTypeOn(static_cast<std::uint8_t>(a_system.GetType().get()))) {
 					Extensions::PushReservedMove(moveWriter, &a_system, Api::MoveReach::ScenePass);
 				}
-				// The simulation publication's scene family: the bounds above the system.
-				ScenePublish::NoteParticleSystem(&a_system);
 				// The update moves the nearest BSOrderedNode's bound, which the blended leaves beside it sort by. Fires and waterfalls rely on this.
 				static const REL::Relocation<const RE::NiRTTI*> orderedRtti{ RE::BSOrderedNode::Ni_RTTI };
 				for (const auto* node = a_system.parent; node; node = node->parent)
@@ -401,6 +400,9 @@ namespace DCLF::Features::Particles
 					}
 			}
 		}
+		// The simulation publication's scene family: the bounds above the system. Also of one that nobody follows: it isn't drawn yet, or not
+		// in view, and the bound this update wrote decides whether it is.
+		ScenePublish::NoteParticleSystem(&a_system);
 	}
 
 	ParticleSnapshots::Record* ParticleSnapshots::Follow(const void* a_geometry)

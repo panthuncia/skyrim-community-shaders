@@ -694,6 +694,8 @@ namespace RenderGraph::Engine::Native
 		services.resizeBuffers = &SwapChainResizeBuffers;
 		services.getDesc = &SwapChainGetDesc;
 		services.getContainingOutput = &SwapChainGetContainingOutput;
+		services.getFactory = &SwapChainGetFactory;
+		services.lastPresentCount = &SwapChainLastPresentCount;
 		services.checkFeatureSupport = &CheckFeatureSupport;
 		services.checkFormatSupport = &CheckFormatSupport;
 		services.map = &ContextMap;

@@ -939,6 +939,8 @@ namespace RenderGraph::Engine::Native
 		HRESULT SwapChainResizeBuffers(UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT);
 		HRESULT SwapChainGetDesc(DXGI_SWAP_CHAIN_DESC* a_out);
 		HRESULT SwapChainGetContainingOutput(IDXGIOutput** a_out);
+		HRESULT SwapChainGetFactory(REFIID a_riid, void** a_out);
+		UINT SwapChainLastPresentCount();
 	}
 
 	using namespace detail;

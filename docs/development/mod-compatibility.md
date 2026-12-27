@@ -49,7 +49,10 @@ What a plugin sees:
 - **Render targets.** An engine render target that the plugin binds is replaced by the overlay. The swap chain's `GetBuffer` gives it the overlay too.
   State getters answer with the plugin's own state.
 - **Reading the scene.** A plugin may read engine textures (depth, the main colour). It gets a copy, made at the present that runs its list. A CPU
-  read of one gives the last finished contents without a wait.
+  read of one gives the last finished contents without a wait. A staging resource whose first copy has not run yet has none and reads zeros, so a
+  plugin that copies and maps once, such as a screenshot of its own, gets a black picture. It has to keep the staging resource and map it a few
+  frames later, or map it with `D3D11_MAP_FLAG_DO_NOT_WAIT` until that succeeds. The map can't wait instead: the copy runs at a present, which may
+  itself wait for the calling thread.
 - **Writing the scene does not work.** A plugin's copy, update or clear into an engine texture is dropped: outside the render graph it would run at
   the wrong point of the frame. An effect that writes its result into the engine's main target therefore does not show.
 - **Reading a draw back in the same frame does not work** when the draw goes through the engine. It runs later in the frame.
@@ -57,7 +60,12 @@ What a plugin sees:
   overlay and not on the scene.
 - **Queries around draws measure nothing.** An occlusion, statistics or timestamp query is answered at once, and the draws between its begin and end
   run at the present, so an occlusion query finds no samples.
-- `CreateDeferredContext` fails on D3D12, where D3D11On12 faulted with such lists. It works on Vulkan.
+- `CreateDeferredContext` fails on D3D12, where D3D11On12 faulted with such lists. It works on Vulkan
+  for the plugin's own objects and the texture from the swap chain's `GetBuffer`. Engine objects are not translated there, and binding one crashes.
+  The log names each plugin that makes such a context.
+- **Constant, vertex and index buffers keep their order.** An `UpdateSubresource` between two draws acts between them. An update of a texture runs
+  before all of the frame's draws on the overlay.
+- The swap chain's frame statistics fail with `DXGI_ERROR_INVALID_CALL`.
 - The swap chain is always borderless, and `ResizeBuffers` to another size from a Present hook is refused.
 
 The log lists what a plugin asked for and did not get (`PluginGaps.h`). `CS_FOREIGN_DRAWS=0` drops all these draws, which shows whether a problem

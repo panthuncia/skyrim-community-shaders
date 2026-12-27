@@ -608,30 +608,51 @@ namespace RenderGraph::Engine::Native
 			return S_OK;
 		}
 
+		namespace
+		{
+			/** @brief a_adapter's output that shows a_monitor, null when it has none. a_first gets its first output when it is empty. */
+			winrt::com_ptr<IDXGIOutput> OutputOf(IDXGIAdapter& a_adapter, HMONITOR a_monitor, winrt::com_ptr<IDXGIOutput>& a_first)
+			{
+				winrt::com_ptr<IDXGIOutput> output;
+				for (UINT i = 0; SUCCEEDED(a_adapter.EnumOutputs(i, output.put())); ++i, output = nullptr) {
+					DXGI_OUTPUT_DESC desc{};
+					if (SUCCEEDED(output->GetDesc(&desc)) && desc.Monitor == a_monitor)
+						return output;
+					if (!a_first)
+						a_first = output;
+				}
+				return nullptr;
+			}
+		}
+
 		HRESULT SwapChainGetContainingOutput(IDXGIOutput** a_out)
 		{
 			if (!a_out)
 				return E_POINTER;
 			*a_out = nullptr;
-			if (!g_device->adapter)
-				return DXGI_ERROR_NOT_FOUND;
 			// Prefer the output whose monitor holds most of the window.
 			const HMONITOR monitor = ::MonitorFromWindow(g_device->window, MONITOR_DEFAULTTONEAREST);
 			winrt::com_ptr<IDXGIOutput> first;
-			for (UINT i = 0;; ++i) {
-				winrt::com_ptr<IDXGIOutput> output;
-				if (FAILED(g_device->adapter->EnumOutputs(i, output.put())))
-					break;
-				DXGI_OUTPUT_DESC desc{};
-				if (SUCCEEDED(output->GetDesc(&desc)) && desc.Monitor == monitor) {
+			if (g_device->adapter)
+				if (auto output = OutputOf(*g_device->adapter, monitor, first)) {
 					*a_out = output.detach();
 					return S_OK;
 				}
-				if (!first)
-					first = output;
+			// Laptops and PCs with several GPUs: the monitor hangs on another one, and Windows copies the frames there. Its size, refresh rate
+			// and HDR state are what counts. A new factory also lists what was plugged in since the start.
+			winrt::com_ptr<IDXGIFactory1> factory;
+			if (SUCCEEDED(::CreateDXGIFactory1(IID_PPV_ARGS(factory.put())))) {
+				winrt::com_ptr<IDXGIAdapter> adapter;
+				for (UINT i = 0; SUCCEEDED(factory->EnumAdapters(i, adapter.put())); ++i, adapter = nullptr) {
+					winrt::com_ptr<IDXGIOutput> other;
+					if (auto output = OutputOf(*adapter, monitor, other)) {
+						*a_out = output.detach();
+						return S_OK;
+					}
+				}
 			}
-			// The window is on a monitor of another GPU, or of none: the caller gets one of this GPU's, whose size, refresh rate and HDR
-			// state may differ. Logged once per monitor.
+			// No GPU lists the window's monitor: the caller gets one of this GPU's, whose size, refresh rate and HDR state may differ. Logged
+			// once per monitor.
 			static std::atomic<HMONITOR> logged{ nullptr };
 			if (logged.exchange(monitor, std::memory_order_relaxed) != monitor)
 				logger::warn("[Display] the game asked for the window's output, and got {}: {}",
@@ -641,6 +662,17 @@ namespace RenderGraph::Engine::Native
 			*a_out = first.detach();
 			return S_OK;
 		}
+
+		HRESULT SwapChainGetFactory(REFIID a_riid, void** a_out)
+		{
+			if (!a_out)
+				return E_POINTER;
+			*a_out = nullptr;
+			return g_device->adapter ? g_device->adapter->GetParent(a_riid, a_out) : DXGI_ERROR_NOT_FOUND;
+		}
+
+		// Wraps as DXGI's does.
+		UINT SwapChainLastPresentCount() { return static_cast<UINT>(g_device->queuedPresents.load(std::memory_order_relaxed)); }
 	}
 
 	std::shared_ptr<org::VersionedTexture> BackBufferSlot()
