@@ -205,13 +205,6 @@ def summary(capture):
     if recovered:
         return summary_text(about, findings, notes)
 
-    pictures = capture.json("screen/surface/surface.json", {}).get("pictures", [])
-    bad = [f"{p['buffer']} before {p['before']}: {p['nonFinite']} texels ({p['file']})" for p in pictures if p.get("nonFinite")]
-    if bad:
-        findings.append(("NaN or infinity in the frame's buffers:", grouped(bad)))
-    if pictures:
-        about.append(f"pictures looked through for NaN and infinity: {', '.join(p['buffer'] for p in pictures)}")
-
     frame = capture.frame
     if not frame:
         notes.append(("There is no frame/, so nothing is known of the frame's passes: " + sections.get("frame/", "the capture is from a version without one."), []))
@@ -220,8 +213,8 @@ def summary(capture):
     rows = capture.lines("frame/contents.jsonl")
     contents_summary(rows, findings, notes, about)
     looked = values_summary(rows, capture.copied, compute_passes(frame) if frame else set(), findings, notes, about)
-    if not pictures and not looked:
-        notes.append(("Nothing was looked through for NaN and infinity: the capture has no screen/surface and no copies.", []))
+    if not looked:
+        notes.append(("Nothing was looked through for NaN and infinity: the capture has no copies.", []))
     return summary_text(about, findings, notes)
 
 

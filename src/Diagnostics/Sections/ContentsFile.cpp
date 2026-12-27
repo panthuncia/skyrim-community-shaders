@@ -25,11 +25,7 @@ namespace Diagnostics::Sections
 		{
 			if (a_copy.what != Record::What::Full)
 				return {};
-			if (a_copy.input && a_copy.pass == Anchor::kComposite && std::ranges::find(Anchor::kSurface, a_copy.name) != Anchor::kSurface.end())
-				return "screen/surface";
-			if (a_copy.name == Anchor::kObjectPicture)
-				return "mesh/object-picture.bin";
-			return {};
+			return a_copy.name == Anchor::kObjectPicture ? "mesh/object-picture.bin" : "";
 		}
 
 		struct Layout
