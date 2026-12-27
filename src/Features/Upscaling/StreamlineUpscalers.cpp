@@ -14,6 +14,7 @@
 #include "../../RenderGraph/RenderGraphRuntime.h"
 #include "../../State.h"
 #include "../../Utils/Game.h"
+#include "../../Utils/RefusalLog.h"
 #include "UpscalerMemory.h"
 #include "UpscalingPasses.h"
 
@@ -50,11 +51,32 @@ namespace
 		                                                                                                    UpscalerMemory::Kind::FSR;
 	}
 
+	const char* NameOf(UpscalerMemory::Kind a_kind)
+	{
+		return a_kind == UpscalerMemory::Kind::DLSS ? "DLSS" : a_kind == UpscalerMemory::Kind::XeSS ? "XeSS" :
+		                                                                                              "FSR";
+	}
+
+	/** @brief What was logged about an upscaler's refused frames. Never destroyed: a late recording may use it while the process ends. */
+	Util::RefusalLog& Refusals(UpscalerMemory::Kind a_kind)
+	{
+		static auto* logs = new std::array<Util::RefusalLog, static_cast<std::size_t>(UpscalerMemory::Kind::Count)>;
+		return (*logs)[static_cast<std::size_t>(a_kind)];
+	}
+
+	/** @brief One of the frame's calls to an upscaler failed. A driver or a card that cannot run it fails in every frame. */
+	void NoteRefused(sl::Feature a_feature, const char* a_call, sl::Result a_result)
+	{
+		const auto kind = KindOf(a_feature);
+		const auto cause = fmt::format("{} failed (result {})", a_call, static_cast<int>(a_result));
+		if (Refusals(kind).Refused(cause))
+			logger::error("[Streamline] {}: {}. Frames have no newly upscaled picture while this lasts (logged once)", NameOf(kind), cause);
+	}
+
 	/** @brief Frees what an upscaler made for its viewport. Frame generation's plugins have features of their own, which this leaves alone. */
 	void FreeUpscaler(UpscalerMemory::Kind a_kind)
 	{
-		const char* name = a_kind == UpscalerMemory::Kind::DLSS ? "DLSS" : a_kind == UpscalerMemory::Kind::XeSS ? "XeSS" :
-		                                                                                                          "FSR";
+		const char* name = NameOf(a_kind);
 		const sl::Result result = g_sl.slFreeResources(FeatureOf(a_kind), g_sl.viewport);
 		if (result == sl::Result::eOk)
 			logger::info("[Streamline] {} was switched off and the GPU is done with it: its memory is freed", name);
@@ -238,7 +260,7 @@ namespace StreamlineDetail
 		if (!cs_BuildConstants(consts, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY, reset != nullptr))
 			return skip("the constants could not be built");
 		if (const sl::Result constantsRes = g_sl.slSetConstants(consts, *token, a_viewport); constantsRes != sl::Result::eOk) {
-			logger::error("[Streamline] slSetConstants failed for viewport {} (result {})", vpId, static_cast<int>(constantsRes));
+			NoteRefused(a_feature, "slSetConstants", constantsRes);
 			return constantsRes;
 		}
 		if (vpId == 0)
@@ -253,8 +275,7 @@ namespace StreamlineDetail
 		const auto evaluate = [=](void* a_list, std::span<const ExternalImageInfo> a_infos) {
 			if (a_options) {
 				if (const sl::Result optionsRes = a_options(); optionsRes != sl::Result::eOk) {
-					logger::error("[Streamline] the options of feature {} viewport {} failed (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
-						static_cast<int>(optionsRes));
+					NoteRefused(a_feature, "setting its options", optionsRes);
 					return false;
 				}
 			}
@@ -295,17 +316,17 @@ namespace StreamlineDetail
 			const auto tagCount = static_cast<uint32_t>(a_feature == sl::kFeatureFSR ? tags.size() : tags.size() - 1);
 			auto* commandBuffer = static_cast<sl::CommandBuffer*>(a_list);
 			if (const sl::Result tagRes = g_sl.slSetTagForFrame(*token, viewport, tags.data(), tagCount, commandBuffer); tagRes != sl::Result::eOk) {
-				logger::error("[Streamline] slSetTagForFrame failed for feature {} viewport {} (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
-					static_cast<int>(tagRes));
+				NoteRefused(a_feature, "slSetTagForFrame", tagRes);
 				return false;
 			}
 			const sl::BaseStructure* inputs[] = { &viewport };
 			const sl::Result evalRes = g_sl.slEvaluateFeature(a_feature, *token, inputs, static_cast<uint32_t>(std::size(inputs)), commandBuffer);
 			if (evalRes != sl::Result::eOk && evalRes != sl::Result::eWarnOutOfVRAM) {
-				logger::error("[Streamline] slEvaluateFeature failed for feature {} viewport {} (result {})", static_cast<uint32_t>(a_feature), static_cast<uint32_t>(viewport),
-					static_cast<int>(evalRes));
+				NoteRefused(a_feature, "slEvaluateFeature", evalRes);
 				return false;
 			}
+			if (const auto refused = Refusals(KindOf(a_feature)).Accepted())
+				logger::info("[Streamline] {} works again after {} refused frames", NameOf(KindOf(a_feature)), refused);
 			if (reset)
 				reset->Served();
 			return true;

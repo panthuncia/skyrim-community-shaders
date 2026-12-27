@@ -65,12 +65,19 @@ namespace
 		return false;
 	}
 
-	// Streamline repeats most warnings every frame. Emit each distinct message once so a real
-	// diagnostic is visible without the log turning into a per-frame stream.
-	bool ShouldLogSLWarningOnce(const char* a_msg)
+	// Streamline repeats most warnings every frame, and the errors of a feature that keeps failing. Emit each distinct message once so a
+	// real diagnostic is visible without the log turning into a per-frame stream.
+	bool ShouldLogSLMessageOnce(std::string_view a_msg)
 	{
 		static std::mutex s_mutex;
 		static std::unordered_set<size_t> s_seen;
+		// The thread and the time in front ("[tid:45188][5s:008ms:167us]") differ in each repeat.
+		if (const auto thread = a_msg.find("[tid:"); thread != std::string_view::npos) {
+			if (const auto time = a_msg.find("][", thread); time != std::string_view::npos) {
+				if (const auto end = a_msg.find(']', time + 1); end != std::string_view::npos)
+					a_msg.remove_prefix(end + 1);
+			}
+		}
 		const size_t key = std::hash<std::string_view>{}(a_msg);
 		std::lock_guard<std::mutex> lock(s_mutex);
 		return s_seen.insert(key).second;
@@ -87,10 +94,8 @@ namespace
 			return;
 		switch (a_type) {
 		case sl::LogType::eError:
-			logger::warn("[Streamline/SL] {}", a_msg);
-			break;
 		case sl::LogType::eWarn:
-			if (ShouldLogSLWarningOnce(a_msg))
+			if (ShouldLogSLMessageOnce(a_msg))
 				logger::warn("[Streamline/SL] {}", a_msg);
 			break;
 		default:
