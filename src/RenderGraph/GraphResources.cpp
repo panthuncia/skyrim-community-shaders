@@ -14,6 +14,7 @@
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
+#include "RenderGraph/MemoryWait.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Relocation/Holders.h"
@@ -177,7 +178,9 @@ namespace GraphResources
 					}
 				}
 			}
-			auto texture = a_aliasable && !a_ownMemory ? org::PixelBuffer::CreateSharedUnmaterialized(desc) : org::PixelBuffer::CreateShared(desc);
+			// On a full card a thread that may wait does: the textures and meshes of a load are still settling into their budget.
+			auto texture = a_aliasable && !a_ownMemory ? org::PixelBuffer::CreateSharedUnmaterialized(desc) :
+			                                             RenderGraph::WithMemory(a_name, RenderGraph::MemoryNeed::Must, [&] { return org::PixelBuffer::CreateShared(desc); });
 			texture->SetName(a_name);
 			// Set before any graph plans with it, since frame placement reads it when it places the version.
 			if (a_acrossRuns)

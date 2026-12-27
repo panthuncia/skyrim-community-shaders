@@ -135,6 +135,10 @@ namespace
 	constexpr auto kFirstHold = 2s;
 	constexpr auto kLongestHold = 128s;
 
+	// A load needs room for the new place while the old one still has its own. Above this share of the target, the engine is told to
+	// unload the old place first.
+	constexpr double kLoadShare = 0.75;
+
 	/** @brief The cell's spin-lock count: non-zero while some code holds the cell (the engine's purges skip those). */
 	std::uint32_t LockCount(const RE::TESObjectCELL* a_cell)
 	{
@@ -313,6 +317,28 @@ std::string VRAMBudget::Where(const RE::TESObjectCELL* a_cell) const
 	return std::format("{:+},{:+} from the player ({:.1f} cells, {})", dx, dy, distance, heading);
 }
 
+void VRAMBudget::SetUnloadBeforeLoads(bool a_tight)
+{
+	auto* preempt = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bPreemptivelyUnloadCells:General"));
+	auto* references = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("iLargeIntRefCount:General"));
+	if (!preempt || !references) {
+		static bool s_logged = false;
+		if (!std::exchange(s_logged, true))
+			logger::warn("[VRAM Budget] the engine's settings for unloading cells before a load are missing: loads keep the old place's cells");
+		return;
+	}
+	if (!iniLoadSettings)
+		iniLoadSettings = { preempt->data.b, references->data.i };
+	if (a_tight == unloadsBeforeLoads)
+		return;
+	unloadsBeforeLoads = a_tight;
+	preempt->data.b = a_tight || iniLoadSettings->preempt;
+	// Any interior counts as a large one.
+	references->data.i = a_tight ? -1 : iniLoadSettings->references;
+	logger::info("[VRAM Budget] {:.0f} of {:.0f} MiB: a load {}", usage.load() / kMiB, budget.load() / kMiB,
+		a_tight ? "unloads the place the player leaves before it brings in the new one" : "keeps the cells the player leaves, as the game's settings say");
+}
+
 void VRAMBudget::Purge()
 {
 	char state[2]{};
@@ -367,9 +393,12 @@ void VRAMBudget::Tick()
 	}
 
 	// At 100% the cells are the game's own business; the target still holds for the rest.
+	const double targetMiB = Vram::Target().Aim(budget.load()) / kMiB;
+	// With a gap between the two edges, so that use around one of them doesn't switch it back and forth.
+	const double loadLimitMiB = targetMiB * (unloadsBeforeLoads ? kLoadShare - 0.05 : kLoadShare);
+	SetUnloadBeforeLoads(threshold < 100.0f && usageMiB > loadLimitMiB);
 	if (threshold >= 100.0f)
 		return;
-	const double targetMiB = Vram::Target().Aim(budget.load()) / kMiB;
 	if (usageMiB <= targetMiB)
 		hold = holdUntil = 0;
 	if (usage.load() <= Vram::Target().Limit(budget.load())) {

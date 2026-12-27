@@ -26,6 +26,8 @@ namespace TextureStreaming::GraphWindows
 {
 	/** @brief Render thread, after each Present. Releases let-go windows and installs new ones. */
 	void FrameTick();
+	/** @brief Any thread. How many FrameTicks could show windows so far. A window that is made shows only at the next one. */
+	std::uint64_t FrameTicks();
 
 	/** @brief Any thread. Requested, and the graph is up. */
 	bool Available();

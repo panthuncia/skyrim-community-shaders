@@ -54,7 +54,7 @@ namespace TextureStreaming
 		// The same for windows that give memory back. A change of worldspace wants hundreds at once, and the new place's base windows would
 		// queue behind them. They are short jobs: this many hold a base window up for well under a tick.
 		constexpr std::uint32_t kMaxDowngradesInFlight = 32;
-		// A window asked for and not there after this many ticks is asked for again: its job failed, or a later one replaced it.
+		// A window asked for and not there after this many ticks with frames is asked for again: its job failed, or a later one replaced it.
 		constexpr std::uint32_t kAskAgainTicks = 40;
 		// The same for a base window whose load failed, which its objects are drawn without: about a second.
 		constexpr std::uint32_t kBaseAskAgainTicks = 4;
@@ -841,6 +841,7 @@ namespace TextureStreaming
 			std::uint64_t otherBytes = 0;    // what is not windows, smoothed
 			const void* world = nullptr;     // an identity: the worldspace last seen
 			std::uint32_t worldChangeTicks = 0;
+			std::uint64_t frameTicks = 0;  // GraphWindows::FrameTicks at the last tick
 			bool measured = false;
 			std::uint64_t reportedBytes = 0;  // the highest use a report was written for
 			bool reportedOver = false;        // use has been over the target since the last report of it
@@ -1200,7 +1201,11 @@ namespace TextureStreaming
 			const bool noRoom = g_noRoom.load(std::memory_order_relaxed);
 			std::vector<Texture*> failedBases;                            // to ask for again
 			std::vector<std::pair<Texture*, std::uint32_t>> brokenFiles;  // to try again, with the window to ask for
-			std::uint32_t releasesInFlight = 0;                           // downgrades asked for and not there yet (kMaxDowngradesInFlight)
+			// Made windows are shown by frames, and a game without the focus draws next to none. A window that no frame could show is not lost:
+			// asked for again and again, its copies would fill the memory.
+			const auto frameTicks = GraphWindows::FrameTicks();
+			const bool framesRan = std::exchange(a_controller.frameTicks, frameTicks) != frameTicks || !GraphWindows::Available();
+			std::uint32_t releasesInFlight = 0;  // downgrades asked for and not there yet (kMaxDowngradesInFlight)
 			for (auto& texture : textures) {
 				auto& t = *texture;
 				if (!hasWindow(t)) {
@@ -1235,7 +1240,8 @@ namespace TextureStreaming
 
 				// What was asked for and not there yet stays asked for, unless it takes too long (the job failed or was replaced).
 				if (t.pendingTop != Policy::kNoWindow) {
-					if (t.pendingTop != resident && ++t.pendingTicks < kAskAgainTicks) {
+					t.pendingTicks += framesRan ? 1u : 0u;
+					if (t.pendingTop != resident && t.pendingTicks < kAskAgainTicks) {
 						const bool late = t.pendingTicks >= kInFlightTicks;
 						if (t.pendingTop < resident) {
 							committed += t.bytesFrom[t.pendingTop] - t.bytesFrom[resident];

@@ -110,6 +110,7 @@ namespace TextureStreaming::GraphWindows
 			std::atomic<bool> ready{ false };
 			std::atomic<std::uint64_t> serial{ 0 };
 			std::atomic<std::uint64_t> made{ 0 }, installFrames{ 0 }, installMicros{ 0 }, installMaxMicros{ 0 };
+			std::atomic<std::uint64_t> frameTicks{ 0 };
 			// Re-versions (Window::PrepareReversion, the relocation mover): prepared, shown in place of their window, refused for a
 			// window no texture shows, and the bytes shown.
 			std::atomic<std::uint64_t> movesPrepared{ 0 }, movesShown{ 0 }, movesUnshown{ 0 }, movedBytes{ 0 };
@@ -384,6 +385,7 @@ namespace TextureStreaming::GraphWindows
 		if (!FrameAnchors::IsRenderOwner())
 			return;
 		auto& state = S();
+		state.frameTicks.fetch_add(1, std::memory_order_relaxed);
 		ServiceRetired();
 		auto& runtime = RenderGraphRuntime::Get();
 		const bool up = TextureStreaming::Enabled() && !TextureStreaming::FullMode() && runtime.IsActive();
@@ -419,6 +421,11 @@ namespace TextureStreaming::GraphWindows
 		state.installMicros.fetch_add(micros, std::memory_order_relaxed);
 		if (micros > state.installMaxMicros.load(std::memory_order_relaxed))
 			state.installMaxMicros.store(micros, std::memory_order_relaxed);
+	}
+
+	std::uint64_t FrameTicks()
+	{
+		return S().frameTicks.load(std::memory_order_relaxed);
 	}
 
 	bool Available()

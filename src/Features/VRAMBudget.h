@@ -69,6 +69,13 @@ private:
 	/** @brief The driver's VRAM use and budget into usage and budget; false without them. */
 	bool Sample();
 
+	/**
+	 * @brief Main thread: whether the engine unloads the place the player leaves before a load brings in the next one. It does so itself,
+	 * after the old cells are detached and before the new ones attach, with bPreemptivelyUnloadCells on and for interiors with more
+	 * references than iLargeIntRefCount. Off, both settings are as the game's files say.
+	 */
+	void SetUnloadBeforeLoads(bool a_tight);
+
 	/** @brief Main thread: pcb's purge (garbage, the model DB, then the texture DB), with IO paused. */
 	void Purge();
 
@@ -100,6 +107,15 @@ private:
 	};
 	std::vector<Unloaded> unloadedCells;
 	std::int64_t lastFrame = 0;
+
+	/** @brief The two engine settings as the game's files have them. */
+	struct IniLoadSettings
+	{
+		bool preempt;
+		std::int32_t references;
+	};
+	std::optional<IniLoadSettings> iniLoadSettings;
+	bool unloadsBeforeLoads = false;
 
 	// The controller (main thread).
 	std::int64_t nextTick = 0;  // steady_clock ticks
