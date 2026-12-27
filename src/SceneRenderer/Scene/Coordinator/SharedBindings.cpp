@@ -24,13 +24,14 @@ namespace SceneRenderer::Scene
 	{
 		DCLF_ZONE("CS.DCLF.Scene.SharedBindings");
 		auto& sb = sharedBindings;
+		const auto relocated = TakeRelocated(sb.relocationCursor);
 		const std::uint32_t answeredKinds = DrainSharedReplies();
 		// An answer for a texture the index let go of meanwhile is dropped.
 		if (answeredKinds & (1u << SharedBindings::kShadow))
 			for (const auto& answer : sb.arrived)
 				ResolveShadowTextureBinding(answer.first);
 		TakeFixedBindings();
-		FollowRelocatedSharedTextures();
+		FollowRelocatedSharedTextures(relocated);
 		if (auto capture = channels.projectedPosted.Load(); capture != sb.projectedSeen) {
 			sb.projectedSeen = std::move(capture);
 			++sb.stats.projectedCaptures;
@@ -38,7 +39,7 @@ namespace SceneRenderer::Scene
 		} else if (sb.projectedPending && (answeredKinds & (1u << SharedBindings::kProjected))) {
 			ResolveProjectedBindings(sb.projectedPending);
 		}
-		ResolveMaskBindings();
+		ResolveMaskBindings(relocated);
 		std::vector<std::pair<ID3D11ShaderResourceView*, bool>> changes;
 		tables.TakeShadowTextureChanges(changes);
 		ApplyShadowTextureChanges(changes);
@@ -49,7 +50,7 @@ namespace SceneRenderer::Scene
 		TracyPlot("CS.DCLF.ShadowTextureOwners", static_cast<std::int64_t>(sb.shadowTextures.size() - sb.shadowPending));
 	}
 
-	void Coordinator::FollowRelocatedSharedTextures()
+	void Coordinator::FollowRelocatedSharedTextures(const RelocatedTextures& a_relocated)
 	{
 		auto& sb = sharedBindings;
 		// A superseded import holds its old storage while held here. Each asks for the new import and draws with the old one until answered.
@@ -57,6 +58,16 @@ namespace SceneRenderer::Scene
 		for (const auto& [view, owner] : lookups.shadowTextureOwners)
 			if (DCLF::GpuTextures::Superseded(owner.get()))
 				moved.push_back(view);
+		// A rejected view has no owner to say so. The log names it once its texture loads after all.
+		auto reopened = [&](ID3D11ShaderResourceView* a_view) { return !a_relocated.complete || std::ranges::find(a_relocated.views, a_view) != a_relocated.views.end(); };
+		if (!a_relocated.complete || !a_relocated.views.empty()) {
+			for (const auto& [view, entry] : sb.shadowTextures)
+				if (!entry.pending && !lookups.shadowTextureOwners.contains(view) && reopened(view))
+					moved.push_back(view);
+			// This pass's answer to it may be the rejection.
+			for (auto it = sb.arrived.begin(); it != sb.arrived.end();)
+				it = !it->second.owner && reopened(it->first) ? sb.arrived.erase(it) : std::next(it);
+		}
 		for (auto* view : moved) {
 			const auto it = sb.shadowTextures.find(view);
 			if (it == sb.shadowTextures.end() || it->second.pending)
@@ -66,9 +77,12 @@ namespace SceneRenderer::Scene
 			ResolveShadowTextureBinding(view);
 		}
 		std::uint32_t projected = 0;
-		for (std::uint32_t i = 0; i < lookups.projectedTextures.size(); ++i)
-			if (DCLF::GpuTextures::Superseded(lookups.projectedOwners[i].get()))
+		for (std::uint32_t i = 0; i < lookups.projectedTextures.size(); ++i) {
+			const auto* owner = lookups.projectedOwners[i].get();
+			auto* view = sb.projectedSeen ? sb.projectedSeen->views[i].get() : nullptr;
+			if (owner ? DCLF::GpuTextures::Superseded(owner) : view && reopened(view))
 				projected |= 1u << i;
+		}
 		if (projected)
 			ResolveProjectedBindings(projected);
 	}
@@ -144,7 +158,7 @@ namespace SceneRenderer::Scene
 		}
 	}
 
-	void Coordinator::ResolveMaskBindings()
+	void Coordinator::ResolveMaskBindings(const RelocatedTextures& a_relocated)
 	{
 		auto& sb = sharedBindings;
 		// The row's view is the frame's shadow mask target, which the frame's capture holds.
@@ -158,11 +172,7 @@ namespace SceneRenderer::Scene
 			auto& w = sb.work;
 			bool sweep = false;
 			// The shadow mask's view names a new image after a resize (GpuTextures::NoteViewChanged), so its import was superseded.
-			{
-				std::vector<ID3D11ShaderResourceView*> moved;
-				const bool complete = DCLF::GpuTextures::Get().RelocatedViews(sb.relocationCursor, moved);
-				sweep |= !complete || (frameMask && std::ranges::find(moved, frameMask) != moved.end());
-			}
+			sweep |= !a_relocated.complete || (frameMask && std::ranges::find(a_relocated.views, frameMask) != a_relocated.views.end());
 			const std::size_t rowsSeen = sb.techniqueSeen.size();
 			sb.techniqueSeen.resize(tables.techniqueConstants.size(), 0);
 			for (std::size_t r = 0; r < tables.techniqueConstants.size(); ++r) {
@@ -384,7 +394,7 @@ namespace SceneRenderer::Scene
 		auto binding = SharedViewBinding(a_view, kShadowSourceTag, SharedBindings::kShadow);
 		if (binding.pending)
 			return;  // not in the lookups' table until answered, so its casters wait
-		// A rejection is permanent, so neither outcome is asked again.
+		// A rejection is an answer too: FollowRelocatedSharedTextures asks again if the texture loads after all.
 		it->second.pending = false;
 		--sb.shadowPending;
 		auto [slot, inserted] = lookups.shadowTextures.try_emplace(a_view, binding.index);

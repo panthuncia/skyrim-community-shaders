@@ -770,8 +770,15 @@ namespace SceneRenderer
 
 		void UpdateMaterialBindings();
 		void ResolveMaterialBinding(std::uint32_t a_slot, bool a_force = false);
+		/** @brief What GpuTextures::RelocatedViews named since the last pass. Read before the replies: a rejection it reopens is among them. */
+		struct RelocatedTextures
+		{
+			std::vector<ID3D11ShaderResourceView*> views;
+			bool complete = true;  // false: the log overran, so any view may have moved
+		};
+		static RelocatedTextures TakeRelocated(std::uint64_t& a_cursor);
 		/** @brief A binding superseded by a texture move is never kept or cached. It is held until the new one is answered. */
-		void FollowRelocatedTextures();
+		void FollowRelocatedTextures(const RelocatedTextures& a_relocated);
 		struct MaterialTextureBinder;
 		/** @brief Reuses a block another slot of a_material sealed for the same owners. Null when none is held. */
 		std::shared_ptr<const Lookups::MaterialOwners> SealMaterialOwners(const RE::BSShaderMaterial* a_material, const Lookups::MaterialOwners* a_held,
@@ -791,10 +798,10 @@ namespace SceneRenderer
 		/** @brief An answer to an earlier request is stale after this. */
 		void ResetMaterialBindings();
 		void UpdateSharedBindings();
-		void FollowRelocatedSharedTextures();
+		void FollowRelocatedSharedTextures(const RelocatedTextures& a_relocated);
 		std::uint32_t DrainSharedReplies();
 		void TakeFixedBindings();
-		void ResolveMaskBindings();
+		void ResolveMaskBindings(const RelocatedTextures& a_relocated);
 		void ApplyShadowTextureChanges(const std::vector<std::pair<ID3D11ShaderResourceView*, bool>>& a_changes);
 		void SealSharedBindingBlock();
 		DCLF::GpuTextures::Binding SharedViewBinding(ID3D11ShaderResourceView* a_view, std::uint32_t a_sourceTag, SharedBindings::Kind a_kind);
