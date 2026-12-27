@@ -123,9 +123,10 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	Testing::InstallPageHeapReads();
 #ifdef CS_RELEASE_PROFILE
 	// Release builds turn crash diagnostics on unless something already set DXVK_DEBUG: device faults, GPU checkpoints and CS's
-	// crash markers name the GPU work that was running when a device is lost.
+	// crash markers name the GPU work that was running when a device is lost. For CS alone: a DXVK that is the system's d3d11.dll (Proton)
+	// would read it from the environment, and its own hang mode crashes on AMD cards when a plugin makes a D3D11 device there.
 	if (!Switches::IsSet("DXVK_DEBUG"))
-		Switches::Set("DXVK_DEBUG", "hang");
+		Switches::SetForCS("DXVK_DEBUG", "hang");
 #endif
 	// The graphics API (Vulkan or DirectX 12): sets CS_ORG_NATIVE_BACKEND for it.
 	GraphicsAPI::ApplyAtBoot();

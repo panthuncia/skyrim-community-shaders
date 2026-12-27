@@ -185,7 +185,7 @@ namespace SwitchRegistry
 		{ .name = "CS_VRAM_BUDGET_MIB", .kind = Kind::Test, .description = "<MiB>: the video memory target is a share of this budget where it is under the driver's, so a 1080p run reaches it" },
 		{ .name = "CS_WINDOW_BACKGROUND", .kind = Kind::Other, .description = "1: the game's window opens behind the others without taking the focus, and stays there until it is clicked or chosen in the task bar or with Alt+Tab (background test runs; src/Input/CursorGate.h)" },
 		{ .name = "DXVK_CONFIG", .kind = Kind::Other, .description = "DXVK's own options, for the device of other plugins' overlays; with RenderDoc loaded and this unset, CS sets the options its replay needs" },
-		{ .name = "DXVK_DEBUG", .description = "hang: BasicRHI's crash markers and fault reports (DRED on D3D12); DXVK reads it too, for the device of other plugins' overlays" },
+		{ .name = "DXVK_DEBUG", .description = "hang: BasicRHI's crash markers and fault reports (DRED on D3D12); from the environment DXVK reads it too, for other plugins' devices" },
 		{ .name = "DXVK_DEVICE_MEMORY_REPORT", .kind = Kind::Diagnostic, .description = "DXVK's own: 1 logs the driver's own memory by object type every 10 s" },
 		{ .name = "DXVK_FILTER_DEVICE_NAME", .description = "DXVK uses only the adapter whose name contains this" },
 		{ .name = "DXVK_HUD", .kind = Kind::Diagnostic, .description = "DXVK's own: its HUD" },

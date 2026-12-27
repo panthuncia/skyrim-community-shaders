@@ -22,7 +22,7 @@
  *
  * Release builds (CS_RELEASE_PROFILE) read a switch the table marks as a lab test (SwitchRegistry::Kind::Test) as unset.
  *
- * Each switch keeps the value it had when first read; only Set changes it later. Any thread. Each call takes a lock, so keep a
+ * Each switch keeps the value it had when first read; only Set and SetForCS change it later. Any thread. Each call takes a lock, so keep a
  * hot-path switch in a local static.
  */
 namespace Switches
@@ -60,6 +60,11 @@ namespace Switches
 	 * the cache, so later reads return a_value. The test configuration's [env] and the graphics API's boot choice use it.
 	 */
 	void Set(std::string_view a_name, std::string_view a_value);
+
+	/**
+	 * @brief Sets a switch for CS's own readers only. The environment keeps what it had, so no other library in the process sees it.
+	 */
+	void SetForCS(std::string_view a_name, std::string_view a_value);
 
 	/** @brief Set, unless the real environment already has the variable (it wins): false then. */
 	bool SetUnlessInEnvironment(std::string_view a_name, std::string_view a_value);
