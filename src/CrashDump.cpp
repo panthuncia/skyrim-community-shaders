@@ -3,6 +3,7 @@
 #include "HangWatchdog.h"
 #include "I18n/I18n.h"
 #include "Testing/Testing.h"
+#include "Utils/CppException.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Switches.h"
 
@@ -180,6 +181,26 @@ namespace CrashDump
 				GetCurrentThreadId());
 		}
 
+		/** @brief For a C++ exception, its type and message, which its code and address don't tell. Empty for another one. */
+		std::string DescribeCpp(const EXCEPTION_RECORD& a_record)
+		{
+			if (a_record.ExceptionCode != Util::CppException::kCode)
+				return {};
+			struct Reading
+			{
+				const EXCEPTION_RECORD& record;
+				Util::CppException::Text text;
+			} reading{ a_record, {} };
+			const bool whole = GuardedWalk([](void* a_data) {
+				auto& data = *static_cast<Reading*>(a_data);
+				Util::CppException::Describe(data.record, data.text);
+			},
+				&reading);
+			if (!whole)
+				return ". A C++ exception whose message can't be read";
+			return fmt::format(". C++ exception {}: {}", reading.text.type, *reading.text.what ? reading.text.what : "it has no message");
+		}
+
 		void WriteCrashDump(EXCEPTION_POINTERS* a_exception);
 
 		/**
@@ -277,7 +298,7 @@ namespace CrashDump
 				if (overflow)
 					logger::critical("[CRASH] unhandled stack overflow on thread {}", self);
 				else
-					logger::critical("[CRASH] unhandled exception {}{}", Describe(record), helper.shared ? "" : ". No dump: the helper is not running");
+					logger::critical("[CRASH] unhandled exception {}{}{}", Describe(record), DescribeCpp(record), helper.shared ? "" : ". No dump: the helper is not running");
 				spdlog::default_logger()->flush();
 			}
 			static std::atomic<bool> passedOn{ false };

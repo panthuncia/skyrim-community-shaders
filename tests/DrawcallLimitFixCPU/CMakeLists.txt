@@ -35,6 +35,7 @@ dclf_test(DclfWadingStampsTests WadingStampsTests.cpp)
 dclf_test(DclfPortalProgramModelTests PortalProgramModelTests.cpp)
 dclf_test(DclfPortalBytecodeTests PortalBytecodeTests.cpp)
 dclf_test(DclfStreamingPolicyTests StreamingPolicyTests.cpp)
+dclf_test(DclfCppExceptionTests CppExceptionTests.cpp)
 # A skin's one index list, against the engine's rule for each of its partitions.
 dclf_test(DclfSkinIndicesTests SkinIndicesTests.cpp)
 # A graph program's own defines and the common ones, at each of its builds.
