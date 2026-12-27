@@ -52,9 +52,6 @@ except Deferred.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/NativeC
 except Deferred.cpp -> Features/DrawcallLimitFix/Native/RenderDepth.h: see above
 except Deferred.cpp -> Features/DrawcallLimitFix/Native/RenderWorld.h: see above
 
-# subscribes to SceneWriterFramework through DCLF's SceneWriter: needs an Api/ wrapper.
-except Compat/SimpleDualSheath.cpp -> SceneRenderer/EngineAccess/Capture/SceneWriter.h: see above
-
 # Core's Lighting constant port converts colours to Linear Lighting's working space: needs an Extensions hook the LinearLighting integration fills.
 except SceneRenderer/Scene/Coordinator/AccumulatePhase.cpp -> Features/LinearLighting.h: see above
 except SceneRenderer/Shading/GeometryPort.cpp -> Features/LinearLighting.h: see above

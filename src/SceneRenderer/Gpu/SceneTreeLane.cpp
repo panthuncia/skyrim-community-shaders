@@ -142,16 +142,17 @@ namespace SceneRenderer::ScenePublish::TreeLane
 	void Slots(const RE::NiNode& a_node)
 	{
 		// It names a parent, as an attach.
-		const SceneCapture::SequenceHold hold;
-		Edit edit;
-		edit.message.kind = TreeMessage::Kind::Slots;
-		edit.message.number = SceneCapture::NextSequence();
-		edit.message.root = edit.message.parent = &a_node;
-		const auto children = Engine::Children(a_node);
-		for (std::uint32_t slot = 0; slot < children.size(); ++slot)
-			if (const auto* child = children[slot].get(); child && child->parent == &a_node)  // lifetime-ok: in the writer's hook
-				edit.message.objects.push_back({ .key = child, .slot = slot });
-		Send(std::move(edit));
+		SceneCapture::HoldSequence("a child list's capture", &a_node, [&] {
+			Edit edit;
+			edit.message.kind = TreeMessage::Kind::Slots;
+			edit.message.number = SceneCapture::NextSequence();
+			edit.message.root = edit.message.parent = &a_node;
+			const auto children = Engine::Children(a_node);
+			for (std::uint32_t slot = 0; slot < children.size(); ++slot)
+				if (const auto* child = children[slot].get(); child && child->parent == &a_node)  // lifetime-ok: in the writer's hook
+					edit.message.objects.push_back({ .key = child, .slot = slot });
+			Send(std::move(edit));
+		});
 	}
 
 	std::shared_ptr<SceneCapture::Records> Share(std::unique_ptr<SceneCapture::Records> a_records)

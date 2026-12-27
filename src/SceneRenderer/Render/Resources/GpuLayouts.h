@@ -429,25 +429,24 @@ namespace SceneRenderer::Draws
 		std::uint32_t animatedRowsCount = 0;
 		// Under kCullMinProjected: the least projected radius in pixels, and the projection's pixels per unit at unit distance.
 		float minPixels = 0.0f, pixelScale = 0.0f;
-		// A view set face that culls in two passes, at byte 416. Its previous camera's GpuFaceRecord, bytes into the latch block, or
-		// 0 when its pyramid layer holds no depth to test against. Then its layer of the set's depth pyramid, and the capacity of
-		// the set's retest list in entries.
-		std::uint32_t faceRecordOffset = 0;
-		std::uint32_t faceSlot = 0;
-		std::uint32_t retestCapacity = 0;
-		// A sun view's excluded feature bits, at byte 428: it drops each shadow input whose DrawInput::sunCasterExclusion meets them.
+		// Depth phase 1, at byte 416: the camera that drew the depth pyramid (GpuPyramidCamera), bytes into the latch block, or 0 when
+		// the pyramid holds no depth to test against.
+		std::uint32_t pyramidCameraOffset = 0;
+		// A sun view's excluded feature bits, at byte 420: it drops each shadow input whose DrawInput::sunCasterExclusion meets them.
 		// 0 for every other view. The frame sets them (ShadowViewSet::excludedFeatureBits), such as Interior Sun's panes while their
 		// window entries are drawn.
 		std::uint32_t viewExcludedFeatureBits = 0;
+		// Up to a multiple of 16 bytes: the latches follow each other, and the regions of a latch block follow them.
+		std::uint32_t pad[2] = {};
 	};
-	/** @brief The camera that drew a depth pyramid layer, as BuildDrawsCS's first face phase reads it. */
-	struct GpuFaceRecord
+	/** @brief The camera that drew the depth pyramid, as BuildDrawsCS's depth phase 1 reads it. */
+	struct GpuPyramidCamera
 	{
 		float viewProj[16];  // row-major and relative to eye, as BuildDrawsLatch::viewProj
 		float eye[3];
 		float pad = 0.0f;
 	};
-	static_assert(sizeof(GpuFaceRecord) == 80, "BuildDrawsCS reads the record's eye at byte 64");
+	static_assert(sizeof(GpuPyramidCamera) == 80, "BuildDrawsCS reads the eye at byte 64");
 	// focusRoot for a target that is not a listed root, so no input matches.
 	constexpr std::uint32_t kFocusRootNone = 0xFFFFFFFFu;
 	// Byte offset that BuildDrawsCS, FadeStateCS and PortalBatchCS read as kLatchPortalPrograms.
@@ -457,8 +456,8 @@ namespace SceneRenderer::Draws
 	// Byte offset that CullEye.hlsli reads as kLatchCullEye.
 	constexpr std::uint32_t kLatchCullEyeOffset = 368;
 	static_assert(offsetof(BuildDrawsLatch, minPixels) == 408, "BuildDrawsCS reads minPixels and pixelScale at byte 408");
-	static_assert(offsetof(BuildDrawsLatch, faceRecordOffset) == 416, "BuildDrawsCS reads the face words at byte 416");
-	static_assert(offsetof(BuildDrawsLatch, viewExcludedFeatureBits) == 428, "BuildDrawsCS reads viewExcludedFeatureBits at byte 428");
+	static_assert(offsetof(BuildDrawsLatch, pyramidCameraOffset) == 416, "BuildDrawsCS reads pyramidCameraOffset at byte 416");
+	static_assert(offsetof(BuildDrawsLatch, viewExcludedFeatureBits) == 420, "BuildDrawsCS reads viewExcludedFeatureBits at byte 420");
 	static_assert(sizeof(BuildDrawsLatch) == 432 && offsetof(BuildDrawsLatch, previousVisibilityStamp) == 400 && offsetof(BuildDrawsLatch, animatedRowsCount) == 404 && offsetof(BuildDrawsLatch, materialRowsRef) == 384 && offsetof(BuildDrawsLatch, animatedRowsRef) == 392 &&
 				  offsetof(BuildDrawsLatch, cullEye) == kLatchCullEyeOffset && offsetof(BuildDrawsLatch, animatedRowsLo) == 348 && offsetof(BuildDrawsLatch, frameRowsRef) == 356 && offsetof(BuildDrawsLatch, fadeRootBoundsIndex) == kLatchFadeRootBoundsOffset && offsetof(BuildDrawsLatch, slotLayoutsOffset) == 336 && offsetof(BuildDrawsLatch, portalProgramsIndex) == kLatchPortalProgramsOffset &&
 				  offsetof(BuildDrawsLatch, lightContextsIndex) == 324 && offsetof(BuildDrawsLatch, strictContext) == 332 && offsetof(BuildDrawsLatch, terrainNear) == 304 && offsetof(BuildDrawsLatch, classTableOffset) == 292 &&
@@ -685,7 +684,7 @@ namespace SceneRenderer::Draws
 		{
 			return (ClassMapOffset() + (kClassHeaderWords + classMapWords) * static_cast<std::uint32_t>(sizeof(std::uint32_t)) + 15u) & ~15u;
 		}
-		std::uint32_t Bytes() const { return PreviousCameraOffset() + static_cast<std::uint32_t>(sizeof(GpuFaceRecord)); }
+		std::uint32_t Bytes() const { return PreviousCameraOffset() + static_cast<std::uint32_t>(sizeof(GpuPyramidCamera)); }
 		bool operator==(const MainLatchLayout&) const = default;
 	};
 	// A view set's reach: cullPlanes[5] holds a world sphere (centre, radius) a bound must touch, and cullPlaneMask leaves plane 5 out.

@@ -109,7 +109,7 @@ namespace SceneRenderer
 		// A DepthTarget view imports kPOST_ZPREPASS_COPY. Otherwise it is the engine's colour target with DCLF's own depth.
 		if (Extensions::ViewEntryOf(a_view).targetImport == Api::ViewTargetImport::DepthTarget)
 			return impl->ImportViewDepthTarget(a_view);
-		if (const auto import = Extensions::ViewEntryOf(a_view).targetImport; import == Api::ViewTargetImport::Owned || import == Api::ViewTargetImport::OwnedDepth)
+		if (Extensions::ViewEntryOf(a_view).targetImport == Api::ViewTargetImport::Owned)
 			return impl->ImportViewOwnedTarget(a_view);
 		return impl->ImportViewColourTarget(a_view, a_texture);
 	}

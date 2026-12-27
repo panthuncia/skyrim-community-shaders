@@ -705,14 +705,13 @@ namespace DCLF::Features::MenuViews::Scenes
 		/** @brief At install: the ticket part of RequestLocalMap and its draw at the UI stage's start. */
 		void RegisterLocalMapRequests();
 
-		/** @brief The plugins' maps since start, and what their halves cost. */
-		struct LocalMapCosts
+		/** @brief The plugins' maps since the start. */
+		struct LocalMapCounts
 		{
 			std::uint64_t asked = 0, drawn = 0;
-			std::uint64_t gameUs = 0, renderUs = 0;  // sums over the drawn ones
 		};
 		/** @brief Any thread. */
-		LocalMapCosts PluginLocalMapCosts();
+		LocalMapCounts PluginLocalMapCounts();
 		/** @brief Render thread, at setup: queues the programs the local map's draws take, so its first render draws them all. */
 		void QueueLocalMapPrograms();
 

@@ -25,18 +25,7 @@ namespace SceneRenderer
 	struct IndirectState
 	{
 		rhi::PipelineLayoutHandle layout{};
-		/**
-		 * @brief A state class's execution set and signature per variant. Each device-generated call draws one class's sub-range,
-		 * naming pipelines by their index in that class.
-		 */
-		struct Class
-		{
-			std::array<rhi::IndirectPipelineSetHandle, kVariantCount> sets{};
-			std::array<rhi::CommandSignatureHandle, kVariantCount> signatures{};
-			std::uint32_t pipelines = 0;
-			bool operator==(const Class&) const = default;
-		};
-		std::vector<Class> classes;  // in creation order, which is the calls' order within a range
+		std::vector<std::uint32_t> classes;  // each state class's positions, in creation order
 		// By set index: class << kSetClassShift | index in the class. BuildDraws routes colour draws by it.
 		std::vector<std::uint32_t> classOf;
 		// Z-prepass groups by set index, each group's pulled depth pipeline, and the plain draw layout and signature.
@@ -75,7 +64,7 @@ namespace SceneRenderer
 		DXGI_FORMAT refractionFormat = DXGI_FORMAT_UNKNOWN;
 		rhi::PipelineLayoutHandle refractionLayout{};
 		rhi::CommandSignatureHandle refractionDrawSignature{};
-		// While any copy of this state lives, the version's sets are not written. Hold it for as long as the handles are recorded with.
+		// While any copy of this state lives, the version's pipelines do. Hold it for as long as the handles are recorded with.
 		std::shared_ptr<const void> version;
 		bool valid = false;
 

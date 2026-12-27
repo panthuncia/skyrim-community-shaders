@@ -190,12 +190,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{ Effects::ISSAOCompositeSAO, "ISSAOCompositeSAO", "ISSAOComposite.hlsl", 7, 0b1001111, 7, 0, false, 1, true },
 		{ Effects::ISSAOCompositeFog, "ISSAOCompositeFog", "ISSAOComposite.hlsl", 7, 0b1001101, 7, 0, false, 1, true },
 		{ Effects::ISSAOCompositeSAOFog, "ISSAOCompositeSAOFog", "ISSAOComposite.hlsl", 7, 0b1001111, 7, 0, false, 1, true },
-		// The compute SAO (Main::Draw, SE 100526 / AE 107252). Depth to the first three camera Z mips (u0 to u2), the raw AO from
-		// t0 camera Z, t1 the other history and t2 motion vectors, then the two blur passes.
-		{ Effects::ISSAOCameraZAndMipsCS, "ISSAOCameraZAndMipsCS", "ISSAOCameraZAndMipsCS.hlsl", 1, 0b1, 0, 0, true, 3 },
-		{ Effects::ISSAORawAOCS, "ISSAORawAOCS", "ISSAORawAOCS.hlsl", 3, 0b111, 3, 0, true },
-		{ Effects::ISSAOBlurHCS, "ISSAOBlurHCS", "ISSAOBlurCS.hlsl", 1, 0b1, 0, 0, true },
-		{ Effects::ISSAOBlurVCS, "ISSAOBlurVCS", "ISSAOBlurCS.hlsl", 1, 0b1, 0, 0, true },
 		// SSR: mask downsample, ray march (t4 is the cubemap CS binds), then the compute blur.
 		{ Effects::ISDownsampleIgnoreBrightest, "ISDownsampleIgnoreBrightest", "ISDownsample.hlsl", 3, 0b001, 3 },
 		{ Effects::ISReflectionsRayTracing, "ISReflectionsRayTracing", "ISReflectionsRayTracing.hlsl", 5, 0b11111, 4, 0b10000 },
@@ -259,7 +253,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t effect = 0;
 		std::int32_t output = -1;
 		std::int32_t output1 = -1;
-		std::int32_t output2 = -1;  // a dispatch's third UAV
+		std::int32_t output2 = -1;
 		std::array<std::int32_t, kMaxSlots> inputs = NoInputs();
 		std::array<std::uint32_t, kMaxSlots> address{};
 		std::array<std::uint32_t, kMaxSlots> filter{};
@@ -392,8 +386,6 @@ namespace RenderGraph::Engine::ImageSpace
 		bool tapped = false;  // the anchor's run reached a part's commit
 		// The engine has made its ImageSpace manager, effects and blend states. Until then each Begin raises the shape (RaiseShape).
 		bool shapeMade = false;
-		// The compute SAO has run, so its textures stay for the session (ImageSpaceShape::saoCs).
-		bool saoCsRan = false;
 		std::array<PostClient, 11> post{};
 		std::vector<std::shared_ptr<const void>> postKeep;
 		std::uint64_t taken = 0, batches = 0;

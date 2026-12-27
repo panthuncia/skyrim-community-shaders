@@ -8,7 +8,6 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
-#include "SceneRenderer/Gpu/MeshDetail.h"
 #include "SceneRenderer/Gpu/Pipelines/ProgramFamilySlots.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Direct/Direct.h"
@@ -20,7 +19,6 @@
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "State.h"
-#include "TextureStreaming/MeshChunks.h"
 #include "TextureStreaming/Policy.h"
 #include "TextureStreaming/Streamer.h"
 
@@ -183,13 +181,9 @@ namespace DCLF::Features::Streaming
 			}
 		}
 
-		constexpr std::chrono::milliseconds kMeshTime{ 100 };  // a tick's most time for new meshes' chunks, under half its period
-
 		// The finest footprint of each material's objects: measured by the shaders, else estimated. Off the frame's path, from immutable tables.
 		void Demand(TextureStreaming::DemandSink& a_sink)
 		{
-			if (MeshDetail::Enabled())
-				MeshDetail::BuildWaiting(kMeshTime);
 			auto& values = FrameValues::Get();
 			if (auto taken = values.TakeSpheres(FrameValues::SphereReader::Streaming))
 				spheres = std::move(taken);
@@ -239,18 +233,7 @@ namespace DCLF::Features::Streaming
 					continue;
 				// What only an estimate covers in view counts as on screen. An estimate for what reports is a hint until it does.
 				const bool blind = !useFeedback || !Reports(tables, tables.objects[slot]);
-				const auto geometry = tables.objects[slot].geometryIndex;
-				const auto* chunks = slot < spheres->world.size() && geometry < tables.geometryImports.size() ? MeshDetail::ChunksOf(tables.geometryImports[geometry].detail.get()) : nullptr;
 				const auto& [eye, forward, cosine, k] = tables.objects[slot].flags & kObjectMapHidden ? world : shown;
-				TextureStreaming::MeshChunks::View view;
-				if (chunks && TextureStreaming::MeshChunks::ToModel(spheres->world[slot], eye, forward, cosine, view)) {
-					const auto footprints = TextureStreaming::MeshChunks::FootprintsOf(*chunks, view, k, distanceScale);
-					if (footprints.any != std::numeric_limits<float>::infinity())
-						touch(materialFootprint, material, footprints.any);
-					if (blind && footprints.inView != std::numeric_limits<float>::infinity())
-						touch(visibleFootprint, material, footprints.inView);
-					continue;
-				}
 				const float dx = sphere[0] - eye[0], dy = sphere[1] - eye[1], dz = sphere[2] - eye[2];
 				const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
 				// With feedback off nothing else would ever ask for it.
@@ -327,7 +310,7 @@ namespace DCLF::Features::Streaming
 			return set;
 		}
 
-		bool Streams() { return TextureStreaming::Enabled() && !TextureStreaming::FullMode(); }
+		bool Streams() { return TextureStreaming::Enabled(); }
 
 		// The colour epoch's copy of the feedback words to the host, after its draws.
 		std::shared_ptr<org::RenderPass> MakeFeedbackReadback(const Api::PassContext&)
@@ -342,16 +325,14 @@ namespace DCLF::Features::Streaming
 		{
 			a_context.RegisterPass({ .key = "texture-streaming.feedback-readback", .passName = "cs.dclf.texture-feedback-readback", .kind = Api::PassKind::Copy, .make = &MakeFeedbackReadback, .cpuPipeline = true });
 			const auto master = a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM", .kind = Api::SwitchKind::Feature, .reduced = Api::SwitchReduced::Zero, .description = "0: the game's textures stay whole, not shells with streamed mip windows; read at the first texture load", .after = "CS_DCLF_PLAIN_SNOW_SPARKLE" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_FULL", .kind = Api::SwitchKind::Test, .reduced = Api::SwitchReduced::Never, .description = "1: every window the full chain, made as the texture loads (the baseline)", .after = "CS_DCLF_TEX_STREAM" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_BASE", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "the base window's largest side (default 128)", .after = "CS_DCLF_TEX_STREAM_FULL" });
+			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_BASE", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "the base window's largest side (default 128)", .after = "CS_DCLF_TEX_STREAM" });
 			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_BUDGET_MB", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "a limit on memory use under the video memory target, in MiB, that streaming keeps to (default: none)", .after = "CS_DCLF_TEX_STREAM_BASE" });
 			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_RATE_MB", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "upgrades started per second, in MiB (default 256)", .after = "CS_DCLF_TEX_STREAM_BUDGET_MB" });
 			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_VISIBLE_OFFSET", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "over the budget, how many mips what is on screen may step down (default 1; 0 loads what it asks for)", .after = "CS_DCLF_TEX_STREAM_RATE_MB" });
 			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_DISTANCE_SCALE", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "the distance estimate's sharpness: above 1 finer mips (default 1)", .after = "CS_DCLF_TEX_STREAM_RATE_MB" });
 			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_DISTANCE", .kind = Api::SwitchKind::Feature, .reduced = Api::SwitchReduced::Never, .description = "0: no distance estimate (over the menu's setting)", .after = "CS_DCLF_TEX_STREAM_DISTANCE_SCALE" });
 			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_FEEDBACK", .kind = Api::SwitchKind::Feature, .reduced = Api::SwitchReduced::Never, .description = "0: no shader feedback (over the menu's setting)", .after = "CS_DCLF_TEX_DISTANCE" });
-			const auto meshChunks = a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_MESH_CHUNKS", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "1: the distance estimate uses each mesh's own UV density and the nearest part of it, from a copy of its vertices; read at start (default 0: the bounding sphere, with one UV repeat across it)", .after = "CS_DCLF_TEX_FEEDBACK" });
-			if (!TextureStreaming::Enabled() || TextureStreaming::FullMode() || !master)
+			if (!TextureStreaming::Enabled() || !master)
 				return;
 			a_context.RegisterCommitHook({ .name = "texture-streaming", .commit = &Commit });
 
@@ -373,8 +354,6 @@ namespace DCLF::Features::Streaming
 											},
 				[](TextureStreaming::TextureId a_id) { SceneScheduler::Graph().RetireTextureWindow(a_id); } });
 			TextureStreaming::SetWindowListener([](const ID3D11ShaderResourceView* a_shell) { GpuTextures::Get().NoteViewChanged(a_shell); });
-			if (SwitchEnabled(meshChunks))
-				MeshDetail::Enable();
 			TextureStreaming::SetDemandSource(&Demand);
 		}
 	}

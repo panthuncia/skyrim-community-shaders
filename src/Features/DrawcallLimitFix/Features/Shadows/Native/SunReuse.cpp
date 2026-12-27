@@ -5,7 +5,6 @@
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/ShadowCameras.h"
-#include "Utils/Switches.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -65,12 +64,6 @@ namespace DCLF::Features::Shadows::Native
 		{
 			static State state;
 			return state;
-		}
-
-		bool On()
-		{
-			static const bool on = !::Switches::Off("CS_DCLF_SUN_REUSE");
-			return on;
 		}
 
 		/** @brief The view slice between a_near and a_far in the light's axes. */
@@ -200,9 +193,7 @@ namespace DCLF::Features::Shadows::Native
 		auto& state = Maps();
 		const auto& fit = a_board.fit;
 		const auto& snapshot = Snapshot::Current();
-		// A shot set of the sun trace marks the maps' casters with bits that change every frame.
-		if (!On() || !snapshot || snapshot->interior || !a_drawn.valid || a_drawn.frustum.bOrtho || !fit.valid || !fit.resolution ||
-			SceneRenderer::IndirectDraws::ShadowTraceBits() != 0) {
+		if (!snapshot || snapshot->interior || !a_drawn.valid || a_drawn.frustum.bOrtho || !fit.valid || !fit.resolution) {
 			ForgetSunMaps();
 			return result;
 		}

@@ -1,8 +1,10 @@
 // What the write hooks share without a lock: the numbers they hold open (NumberHolds.h), the listed objects (KeyCounts.h) and the scene's lights (SceneLights.h).
 
+#include "SceneRenderer/EngineAccess/Capture/ChangeOrder.h"
 #include "SceneRenderer/EngineAccess/Capture/KeyCounts.h"
 #include "SceneRenderer/EngineAccess/Capture/NumberHolds.h"
 #include "SceneRenderer/Gpu/SceneLights.h"
+#include "Utils/WhileHeld.h"
 
 #ifndef NOMINMAX
 #	define NOMINMAX
@@ -82,6 +84,92 @@ namespace
 		Require(Holds::Floor() == done.size(), "a thread that ended holds a number");
 		for (auto before = checked + 1; before < Holds::Floor(); ++before)
 			Require(done[before].load(), "a number was never done");
+	}
+
+	/** @brief a_body(), and whether a structured exception came out of it. */
+	template <class Body>
+	__declspec(noinline) bool Faults(Body& a_body)
+	{
+		bool caught = false;
+		__try {
+			Util::Detail::CallBody(a_body);
+		} __except (EXCEPTION_EXECUTE_HANDLER) {
+			caught = true;
+		}
+		return caught;
+	}
+	__declspec(noinline) int ReadNothing() { return *reinterpret_cast<const volatile int*>(std::uintptr_t{ 0x38 }); }
+
+	void AnEndedThreadHoldsNothing()
+	{
+		g_case = "ended thread";
+		struct Tag;
+		using Holds = NumberHolds<Tag>;
+		std::thread([] {
+			Holds::Open();
+			const auto number = Holds::Next();
+			Require(Holds::Held() && Holds::Floor() <= number, "an open hold keeps the floor");
+			const auto lowest = Holds::Lowest();
+			Require(lowest.number && lowest.number <= number && lowest.thread == ::GetCurrentThreadId(), "the lowest hold names its thread");
+		}).join();
+		Require(Holds::Floor() == 2 && !Holds::Lowest().number, "a thread that ended with an open hold keeps the floor");
+		std::thread([] {
+			Require(!Holds::Held(), "a new thread has the ended one's hold");
+			Holds::Open();
+			(void)Holds::Next();
+			Holds::Close();
+		}).join();
+		Require(Holds::Floor() == 3, "a later thread at the ended one's place keeps the floor");
+	}
+
+	void ACaughtExceptionClosesTheHold()
+	{
+		g_case = "caught exception";
+		struct Tag;
+		using Holds = NumberHolds<Tag>;
+		struct Hold
+		{
+			Hold() { Holds::Open(); }
+			~Hold() { Holds::Close(); }
+		};
+		int abandoned = 0;
+		std::uint64_t number = 0;
+		const auto held = [&](auto&& a_end) {
+			Util::WhileHeld([] { return Hold(); },
+				[&](const Hold&) {
+					number = Holds::Next();
+					Require(Holds::Floor() <= number, "the hold is not open in its body");
+					a_end();
+				},
+				[&] { ++abandoned; });
+		};
+		const auto closed = [&](int a_abandoned) { return !Holds::Held() && Holds::Floor() > number && !Holds::Lowest().number && abandoned == a_abandoned; };
+
+		held([] {});
+		Require(closed(0), "a body that ends leaves its hold open");
+
+		auto fault = [&] { held([] { (void)ReadNothing(); }); };
+		Require(Faults(fault), "the fault was swallowed");
+		Require(closed(1), "a caught fault leaves the hold open");
+
+		auto nested = [&] { held([&] { held([] { (void)ReadNothing(); }); }); };
+		Require(Faults(nested), "the nested fault was swallowed");
+		Require(closed(3), "a caught fault leaves one of two holds open");
+
+		bool thrown = false;
+		try {
+			held([] { throw 1; });
+		} catch (int) {
+			thrown = true;
+		}
+		Require(thrown && closed(4), "a C++ exception closes the hold once");
+
+		int pushed = 0;
+		auto change = [&] {
+			ChangeOrder::PushNumbered<Hold>(&Holds::Next, [&] { number = Holds::Floor(); return ReadNothing(); }, [&](int, std::uint64_t) { ++pushed; }, [&] { ++abandoned; });
+		};
+		Require(Faults(change) && !pushed, "a change whose read faults is pushed");
+		Require(closed(5), "a change whose read faults keeps its number");
 	}
 
 	// ---- KeyCounts ----
@@ -626,6 +714,8 @@ namespace
 int main()
 {
 	NumbersBelowTheFloorAreDone();
+	AnEndedThreadHoldsNothing();
+	ACaughtExceptionClosesTheHold();
 	EachKeyHasOneFirstAndOneLast();
 	AKeyIsSetOnce();
 	ASweptLightLeaves();

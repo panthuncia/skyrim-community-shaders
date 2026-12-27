@@ -82,24 +82,6 @@ namespace SceneRenderer::Draws
 	/** @brief Declares the late-bound buffers of the installed payload's parts that the pass reads. DeclareFrameBuffers does this too. */
 	void DeclarePayloadReads(org::PassBuilder& a_builder);
 
-	/** @brief One device-generated call of a draw pass, drawing one state class's sub-range of a range. */
-	struct IndirectCall
-	{
-		rhi::CommandSignatureHandle signature{};
-		std::uint64_t argumentsOffset = 0;
-		rhi::ResourceHandle counts{};
-		std::uint64_t countOffset = 0;
-		std::uint32_t capacity = 0;
-		const char* range = nullptr;            // the nvperf range around its execution when a capture selects it
-		const char* preprocessRange = nullptr;  // and around its preprocess
-		std::uint32_t stateClass = UINT32_MAX;  // the state class it draws, for its debug label
-	};
-	/**
-	 * @brief Whether a_call's class has a signature. Without device-generated commands plain buckets draw every range, so a
-	 * call reaching a recording is a defect. It is logged once and its draws are lost.
-	 */
-	bool CallDrawable(const IndirectCall& a_call);
-
 	/** @brief The frame push words of the main frame constants, for draw passes outside IndirectDraws. */
 	std::array<std::uint32_t, kFramePushWords> MainFramePushWords(std::uint64_t a_frameConstants, RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews* a_blocks);
 	/** @brief The frame push block in the shadow views' layout for the main camera, with the zeroed shared light block as the zero block. */

@@ -10,43 +10,9 @@ namespace SceneRenderer::Api
 {
 	std::span<const std::string_view> ViewPipelineStages(const ViewPipeline& a_pipeline)
 	{
-		// Every config's list, made once: two culls (TwoPass or not) by three depths by two colours.
-		constexpr std::size_t kMost = 6;
-		struct Stages
-		{
-			std::array<std::string_view, kMost> keys{};
-			std::size_t count = 0;
-		};
-		static const auto kStages = [] {
-			std::array<Stages, 2 * 3 * 2> all{};
-			for (std::size_t c = 0; c < all.size(); ++c) {
-				const bool twoPass = c / 6 != 0;
-				const auto depth = static_cast<ViewPipeline::Depth>((c / 2) % 3);
-				const auto colour = static_cast<ViewPipeline::Colour>(c % 2);
-				auto& stages = all[c];
-				const auto add = [&](std::string_view a_key) { stages.keys[stages.count++] = a_key; };
-				const bool depthStage = depth != ViewPipeline::Depth::None, colourStage = colour != ViewPipeline::Colour::None;
-				add("view.build-draws");
-				if (depthStage)
-					add("view.depth");
-				else if (colourStage)
-					add("view.faces");
-				if (twoPass) {
-					add("view.hzb");
-					add("view.retest");
-					if (depthStage)
-						add("view.depth-phase2");
-					else if (colourStage)
-						add("view.faces-phase2");
-				}
-				if (depthStage && colourStage)
-					add("view.colour");
-			}
-			return all;
-		}();
-		const std::size_t c = (a_pipeline.cull == ViewPipeline::Cull::TwoPass ? 6u : 0u) + static_cast<std::size_t>(a_pipeline.depth) % 3 * 2 +
-		                      static_cast<std::size_t>(a_pipeline.colour) % 2;
-		return std::span(kStages[c].keys.data(), kStages[c].count);
+		static constexpr std::string_view kFaces[] = { "view.build-draws", "view.faces" };
+		static constexpr std::string_view kDepthThenColour[] = { "view.build-draws", "view.depth", "view.colour" };
+		return a_pipeline.depth == ViewPipeline::Depth::None ? std::span<const std::string_view>(kFaces) : std::span<const std::string_view>(kDepthThenColour);
 	}
 }
 

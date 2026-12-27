@@ -651,16 +651,12 @@ namespace SceneRenderer::Scene
 					return a_record->formID;
 			return std::uint32_t{ 0 };
 		};
-		std::uint32_t unknown = 0, outranked = 0;
 		// Every event numbered below the floor is applied by now, so a store that a hook reported is never taken for one that nobody saw.
 		while (auto* batch = HiddenSweep::Take(a_floor)) {
 			std::uint32_t differ = 0;
 			for (const auto& sample : batch->Samples()) {
 				const auto* record = mirror.Node(sample.Key());
-				const auto verdict = HiddenSweep::Judge(record, sample.Hidden(), batch->sequence);
-				unknown += verdict == HiddenSweep::Verdict::Unknown;
-				outranked += verdict == HiddenSweep::Verdict::Outranked;
-				if (verdict != HiddenSweep::Verdict::Differs)
+				if (HiddenSweep::Judge(record, sample.Hidden(), batch->sequence) != HiddenSweep::Verdict::Differs)
 					continue;
 				++differ;
 				HiddenSweep::NoteMismatch({ .key = sample.Key(), .hidden = sample.Hidden(), .name = record->name.c_str(), .form = formOf(record) });
@@ -677,7 +673,6 @@ namespace SceneRenderer::Scene
 			HiddenSweep::NoteShare(differ, batch->count);
 			HiddenSweep::Return(batch);
 		}
-		HiddenSweep::NoteJudged(unknown, outranked);
 	}
 
 	void Coordinator::ResolveUnparented(const EventBatch& a_batch)

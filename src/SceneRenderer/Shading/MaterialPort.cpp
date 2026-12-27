@@ -156,8 +156,7 @@ namespace SceneRenderer::MaterialPort
 	{
 		if (!a_referenced)
 			return;
-		const SceneCapture::SequenceHold hold;
-		captures.Push(HoldSnapshot(a_referenced, SceneCapture::NextSequence()));
+		SceneCapture::HoldSequence("a material's capture", nullptr, [&] { captures.Push(HoldSnapshot(a_referenced, SceneCapture::NextSequence())); });
 	}
 
 	std::unique_ptr<HeldSnapshot> HoldSnapshot(RE::BSShaderMaterial* a_referenced, std::uint64_t a_sequence)
@@ -220,8 +219,8 @@ namespace SceneRenderer::MaterialPort
 			static auto* lock = reinterpret_cast<RE::BSSpinLock*>(REL::Offset(Engine::Address::kMaterialDatabaseLock).address());  // lifetime-ok: the engine's global lock
 			TakenMaterial taken;
 			const void* vtable = nullptr;
-			{
-				RE::BSSpinLockGuard guard(*lock);
+			// Every thread that makes or frees a material takes this lock.
+			Util::WhileHeld([] { return RE::BSSpinLockGuard(*lock); }, [&](const RE::BSSpinLockGuard&) {
 				taken.material = a_property.material;
 				if (taken.material && (!a_expected || taken.material == a_expected)) {
 					// A freed material is detected before its count is touched, never by writing to it.
@@ -230,8 +229,7 @@ namespace SceneRenderer::MaterialPort
 						vtable = *reinterpret_cast<const void* const*>(taken.material);
 					else
 						taken.referenced = TakeCount(taken.material);
-				}
-			}
+				} });
 			if (taken.freed)
 				NoteFreed(taken.material, vtable);
 			return taken;

@@ -96,6 +96,12 @@ struct RenderGraphRuntime::Impl
 	// ReleaseAtFrameEnd's owners, from any thread.
 	std::mutex frameEndLock;
 	std::vector<std::shared_ptr<const void>> frameEndReleases;
+	bool uploadQueueChecked = false;
+	/**
+	 * @brief Stops the game on a device without a queue of its own for uploads. DCLF builds its payload, view batches and frame values on
+	 * that queue, and nothing else draws the world. Does nothing before the host has its uploader, which comes with its first graph.
+	 */
+	void CheckUploadQueue();
 	// ReleaseAfterGpu: an owner is freed once every graph submission made before its release completes.
 	// Work on the graphics queue that the host does not number must also finish before the owner goes.
 	struct NativeRelease

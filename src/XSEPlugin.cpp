@@ -2,9 +2,7 @@
 #include "Compat/ImprovedCamera.h"
 #include "Compat/LocalMapEnhanced.h"
 #include "Compat/LocalMapUpgrade.h"
-#include "Compat/SimpleDualSheath.h"
 #include "CrashDump.h"
-#include "D3DX9MathUpgrade.h"
 #include "Deferred.h"
 #include "Diagnostics/Sections/IntelPanel.h"
 #include "Diagnostics/Sections/RadeonPanel.h"
@@ -244,9 +242,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				Feature::ForEachLoadedFeature("PostPostLoad", [](Feature* feature) { feature->PostPostLoad(); });
 				RenderGraph::Engine::Native::RenderThread::InstallFrameCamera();
 				Compat::ImprovedCamera::Install();
-				// Mods whose scene writes DCLF's mirror would miss, once DCLF subscribed to SceneWriterFramework.
-				if (globals::features::drawcallLimitFix.loaded)
-					Compat::SimpleDualSheath::Install();
 				// DCLF draws the world, so a DCLF that did not load is a startup error.
 				if (!globals::features::drawcallLimitFix.loaded)
 					RenderGraph::Engine::Native::RequireDclf("its feature did not load (see its line above)");
@@ -266,8 +261,6 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 			}
 
 			if (errors.empty()) {
-				// Catch d3dx9 math importers that loaded after our plugin-load sweep.
-				D3DX9MathUpgrade::Sweep("data loaded");
 				RenderGraph::Engine::Native::ReportEngineFields("game data loaded");
 				// Code off the main thread reads which menus are open from these flags, never the UI's menu map.
 				Util::MenuState::Watch();

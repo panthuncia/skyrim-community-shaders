@@ -258,10 +258,6 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 		if (indirect.stateClasses)
 			logger::info("[DCLF] state classes (sampled frame): {} colour draws without a class sub-range, {} past their sub-range's capacity{}", draws.classUnplanned,
 				draws.classOverflow, draws.classUnplanned || draws.classOverflow ? " <- SET CLASS DROP" : " <- OK");
-		// Cumulative class checks of every published set version. Each failure was logged when found.
-		if (indirect.classParityChecks)
-			logger::info("[DCLF] set classes (CPU, published versions so far): {} checks, {} failed{}", indirect.classParityChecks, indirect.classParityMismatches,
-				indirect.classParityMismatches ? " <- SET CLASS" : " <- OK");
 		// Printed only while a deferred range has inputs.
 		if (draws.deferredTested || draws.deferredDropped)
 			logger::info("[DCLF] deferred ranges (sampled frame): {} inputs tested, {} in the frustum, {} occluded, {} draws dropped (no bucket or no room){}",

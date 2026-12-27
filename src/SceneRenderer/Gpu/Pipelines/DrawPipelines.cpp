@@ -108,8 +108,7 @@ namespace SceneRenderer
 		d3d12 = ::RenderGraph::Backend::IsD3D12();
 		instanceWord = ::RenderGraph::Backend::D3D12InstanceWord();
 
-		// Device-generated commands with pipeline sets draw the GPU path's colour classes. Without them (RDNA2 and older AMD, most Intel)
-		// colour uses a counted plain draw per pipeline bucket. Without counted draws every cell draws CPU-driven.
+		// The GPU path draws with a counted plain draw per pipeline bucket. Without counted draws every cell draws CPU-driven.
 		::IndirectCommandsFeatureInfo indirect{};
 		supported = device.QueryFeatureInfo(&indirect.header) == rhi::Result::Ok && (d3d12 ? indirect.countedDraws : indirect.indirectBindings);
 		if (!supported) {
@@ -121,31 +120,12 @@ namespace SceneRenderer
 			logger::info(
 				"[DCLF] D3D12: layouts of root constants and the pass's tables; the pulled stages read their rows and the pass's frame record "
 				"themselves, and only plain indirect draws are recorded");
-		deviceGenerated = indirect.pipelineSets && indirect.indexBufferArguments && indirect.maxPipelineSetCount >= kMaxPipelines;
-		// CS_ORG_DEVICE_GENERATED=0: Vulkan's GPU-assisted validation turns itself off at the first pipeline made for
-		// device-generated commands, so it draws colour with plain indirect draws as a device without pipeline sets does.
-		if (deviceGenerated && Switches::Off("CS_ORG_DEVICE_GENERATED")) {
-			logger::info("[DCLF] Device-generated commands off (CS_ORG_DEVICE_GENERATED=0): the GPU path draws colour with plain indirect draws");
-			deviceGenerated = false;
-		}
 		gpuDriven = indirect.countedDraws;
 		if (!gpuDriven)
 			logger::warn("[DCLF] Counted indirect draws unavailable (drawIndirectCount): every cell draws CPU-driven");
-		else if (!deviceGenerated)
-			logger::info(
-				"[DCLF] Device-generated commands with pipeline sets unavailable (pipeline sets {}, index buffers {}, up to {} pipelines): "
-				"the GPU path draws colour with plain indirect draws",
-				indirect.pipelineSets, indirect.indexBufferArguments, indirect.maxPipelineSetCount);
 		// On descriptor buffers BasicRHI pushes only the device's push constant size (128 to 256 B) and spills the rest to memory.
-		// The draw's 96 B are declared first so they stay pushed at 128 B. Device-generated commands write only pushed bytes.
+		// The draw's 96 B are declared first so they stay pushed at 128 B.
 		constexpr std::uint32_t kPushBytes = 4 * (kDrawPushWords + kFramePushWords);
-		if (deviceGenerated && indirect.constantArgumentBytes && indirect.constantArgumentBytes < 4 * kDrawPushArgumentWords) {
-			logger::warn(
-				"[DCLF] Device-generated commands unavailable: a draw's Constant argument is {} B, and they may write {} B of push data; "
-				"the GPU path draws colour with plain indirect draws",
-				4 * kDrawPushArgumentWords, indirect.constantArgumentBytes);
-			deviceGenerated = false;
-		}
 
 		rhi::PushConstantRangeDesc drawPush{};
 		drawPush.visibility = rhi::ShaderStage::AllGraphics;
@@ -332,19 +312,9 @@ namespace SceneRenderer
 		return impl->Initialize() && impl->supported;
 	}
 
-	bool DrawPipelines::DeviceGenerated() const
-	{
-		return Enabled() && impl->deviceGenerated;
-	}
-
 	bool DrawPipelines::GpuDriven() const
 	{
 		return Enabled() && impl->gpuDriven;
-	}
-
-	bool DrawPipelines::IndirectBindable() const
-	{
-		return impl->deviceGenerated;
 	}
 
 	void DrawPipelines::InitTargetFormats(const TargetFormats& a_formats, DXGI_FORMAT a_taaMask)
@@ -388,8 +358,6 @@ namespace SceneRenderer
 		result.zDepthOnly = counters.zDepthOnly.load(std::memory_order_relaxed);
 		result.stateClasses = impl->lane.stateClasses.load(std::memory_order_relaxed);
 		result.largestClass = impl->lane.largestClass.load(std::memory_order_relaxed);
-		result.classParityChecks = impl->lane.classParityChecks.load(std::memory_order_relaxed);
-		result.classParityMismatches = impl->lane.classParityMismatches.load(std::memory_order_relaxed);
 		result.setPublishes = counters.setPublishes.load(std::memory_order_relaxed);
 		result.setWaits = counters.setWaits.load(std::memory_order_relaxed);
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {

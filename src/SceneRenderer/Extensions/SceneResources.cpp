@@ -22,11 +22,11 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	SceneResourceStates SetUpSceneResources(rhi::Device a_device, bool a_smallStart)
+	SceneResourceStates SetUpSceneResources(rhi::Device a_device)
 	{
 		const auto registered = RegisteredSceneResources();
 		SceneResourceStates states(registered.size());
-		const Api::SceneResourcesSetup setup{ a_device, a_smallStart };
+		const Api::SceneResourcesSetup setup{ a_device };
 		// The vertex stream's first. Without its buffer the scene's tables are not made and nothing else is set up.
 		for (const std::uint32_t i : SceneResourcesOrder()) {
 			states[i] = registered[i].setup(setup);

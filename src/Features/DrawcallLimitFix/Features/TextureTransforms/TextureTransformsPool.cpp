@@ -28,7 +28,6 @@
 #include <ORGModuleServices/Async/PublishedValue.h>
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <bit>
 #include <cstring>
 #include <functional>
@@ -255,16 +254,13 @@ namespace DCLF::Features::TextureTransforms
 			// frame start finds them.
 			const std::size_t buffer = a_start.globals ? a_start.globals->material.vanilla.textureTransformBuffer & 1u : 0u;
 			const auto* space = Integrations::LinearLighting::LiveWorkingSpace();
-			TextureTransformStats::frameStarts.fetch_add(1, std::memory_order_relaxed);
 			// The controllers and the frame variables' writers run in the simulation lane's step, and the buffer flips once a step when it
 			// is decoupled: between two steps every entry reads the same, so the last values are kept. A plugin can write a material at any
 			// time, and in a paused game no step follows, so a written record is read at once.
 			LastRead now{ list, space, buffer, Simulation::TextureFlips(), nullptr };
 			if (now.list == lastRead.list && now.space == lastRead.space && now.buffer == lastRead.buffer && now.step == lastRead.step &&
-				lastRead.values && !follower.Written(WriterPublish::FollowedTexcoords())) {
-				TextureTransformStats::frameStartsKept.fetch_add(1, std::memory_order_relaxed);
+				lastRead.values && !follower.Written(WriterPublish::FollowedTexcoords()))
 				return;
-			}
 			std::shared_ptr<Values> values;
 			for (auto& spare : spares) {
 				if (!spare)
@@ -290,7 +286,6 @@ namespace DCLF::Features::TextureTransforms
 				ReadVariable(list->entries[i], space, variable);
 				values->values[i] = { variable[0], variable[1], variable[2], variable[3] };
 			}
-			TextureTransformStats::entriesRead.fetch_add(read + list->index.variables.size(), std::memory_order_relaxed);
 			if (checkEvery && values->read % checkEvery == 0)
 				CheckKept(*values, static_cast<std::uint32_t>(buffer), flips);
 			if (const auto& building = Snapshot::Building(); building && building->sim)
@@ -398,7 +393,7 @@ namespace DCLF::Features::TextureTransforms
 
 		/** @brief Writes and marks the rows whose values the blend changed. The rows' places and masks move only with the list, or with what no read has. */
 		void PutRows(const TextureTransformList& a_list, const LinedView& a_newest, bool a_relisted, std::uint32_t a_unread, std::vector<TextureTransformRow>& a_rows,
-			std::uint64_t& a_changed, std::uint64_t& a_variablesChanged)
+			std::uint64_t& a_changed)
 		{
 			for (std::size_t w = 0; w < built.changed.size(); ++w)
 				for (std::uint64_t left = built.changed[w]; left; left &= left - 1) {
@@ -406,7 +401,6 @@ namespace DCLF::Features::TextureTransforms
 					std::memcpy(a_rows[i + 1].values, built.values[i].data(), sizeof(a_rows[i + 1].values));
 					transforms.Mark(i + 1);
 					++a_changed;
-					a_variablesChanged += a_list.entries[i].components ? 1u : 0u;
 				}
 			if (a_relisted || a_unread || built.unread)
 				for (std::size_t i = 0; i < a_list.entries.size(); ++i) {
@@ -460,8 +454,8 @@ namespace DCLF::Features::TextureTransforms
 			const auto pair = PairAround(ring.get(), values, input);
 			if (relisted)
 				Relist(list, out);
-			std::uint64_t changed = 0, lerped = 0, variablesChanged = 0;
-			std::uint32_t unread = 0, jumps = 0;
+			std::uint64_t changed = 0, lerped = 0;
+			std::uint32_t unread = 0;
 			if (count) {
 				const auto newest = LineUp(values.get(), list);
 				const auto first = LineUp(pair.from, list), second = LineUp(pair.to, list);
@@ -484,11 +478,10 @@ namespace DCLF::Features::TextureTransforms
 					b = built.to.data();
 				}
 				// A scroll's loop back by whole units is no jump: it lerps by the step left over. A frame variable's components have no such period.
-				jumps = ::SceneRenderer::Blend::Active().transforms({ .a = a->data(), .b = b->data(), .wraps = built.wraps.data(), .alpha = pair.alpha, .jump = kTransformJump, .entries = static_cast<std::uint32_t>(count), .values = built.values.front().data(), .changed = built.changed.data() });
-				lerped -= jumps;
-				PutRows(*list, newest, relisted, unread, out, changed, variablesChanged);
+				lerped -= ::SceneRenderer::Blend::Active().transforms({ .a = a->data(), .b = b->data(), .wraps = built.wraps.data(), .alpha = pair.alpha, .jump = kTransformJump, .entries = static_cast<std::uint32_t>(count), .values = built.values.front().data(), .changed = built.changed.data() });
+				PutRows(*list, newest, relisted, unread, out, changed);
 			}
-			CountPoolLine(count, changed, unread, list ? list->variables : 0u, variablesChanged);
+			CountPoolLine(count, changed, unread);
 			Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::TextureTransforms, lerped);
 		}
 
@@ -523,12 +516,6 @@ namespace DCLF::Features::TextureTransforms
 	void InstallList(std::shared_ptr<const void> a_list)
 	{
 		auto list = std::static_pointer_cast<const TextureTransformList>(std::move(a_list));
-		if (list) {
-			TextureTransformStats::adopted.fetch_add(1, std::memory_order_relaxed);
-			TextureTransformStats::adoptedEntries.fetch_add(list->entries.size(), std::memory_order_relaxed);
-		} else {
-			TextureTransformStats::adoptedNone.fetch_add(1, std::memory_order_relaxed);
-		}
 		gameList.Publish(list);
 		installed = std::move(list);
 	}

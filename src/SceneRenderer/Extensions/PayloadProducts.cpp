@@ -24,14 +24,6 @@ namespace SceneRenderer::Extensions
 		}
 	}
 
-	void CarryPayloadProducts(const PayloadProducts& a_main)
-	{
-		const auto products = RegisteredProducts();
-		for (std::size_t i = 0; i < products.size(); ++i)
-			if (products[i].carried)
-				products[i].carried(ProductAt(&a_main, i));
-	}
-
 	void InstallPayloadProducts(const PayloadProducts* a_installed)
 	{
 		const auto products = RegisteredProducts();

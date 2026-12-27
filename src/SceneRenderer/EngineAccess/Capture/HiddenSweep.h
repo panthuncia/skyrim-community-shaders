@@ -15,7 +15,6 @@
 #include <array>
 #include <cstdint>
 #include <span>
-#include <string>
 #include <string_view>
 
 namespace SceneRenderer::HiddenSweep
@@ -72,29 +71,6 @@ namespace SceneRenderer::HiddenSweep
 		std::uint32_t form = 0;  // of the nearest reference above it, 0 for none
 	};
 	void NoteMismatch(const Mismatch& a_mismatch);
-	void NoteJudged(std::uint32_t a_unknown, std::uint32_t a_outranked);
 	/** @brief Once for each batch: how many of its a_count bits differed. It sets how much the next updates read. */
 	void NoteShare(std::uint32_t a_differ, std::uint32_t a_count);
-
-	// ---- Reports ----
-
-	struct RoundStats
-	{
-		std::uint64_t ended = 0;
-		double milliseconds = 0.0, longestMilliseconds = 0.0;  // of those that ended. The first is their sum
-	};
-	struct Stats
-	{
-		std::uint64_t updates = 0;  // with a read
-		std::uint64_t slots = 0, objects = 0;
-		double microseconds = 0.0, medianMicroseconds = 0.0, longestMicroseconds = 0.0;  // the first is a sum
-		double longestGapMilliseconds = 0.0;                                             // between two updates that read, in the world
-		std::uint64_t noBatch = 0;                                                       // updates that read nothing, since the lane had all the batches
-		std::uint64_t mismatches = 0, unknown = 0, outranked = 0;
-		RoundStats player, actors, world;
-	};
-	/** @brief Any thread. The sums since the game started. */
-	Stats Totals();
-	/** @brief One line for the log. */
-	std::string Describe(const Stats& a_now, const Stats& a_before);
 }

@@ -134,7 +134,6 @@ namespace RenderGraph::Engine::Native
 		{
 			VkPhysicalDeviceFeatures core{};
 			VkPhysicalDeviceRobustness2FeaturesEXT robustness2{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT };
-			VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT generatedCommands{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEVICE_GENERATED_COMMANDS_FEATURES_EXT };
 			VkPhysicalDeviceDepthClipEnableFeaturesEXT depthClip{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_ENABLE_FEATURES_EXT };
 			VkPhysicalDevicePerformanceQueryFeaturesKHR performanceQuery{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR };
 			std::vector<const char*> extensions;
@@ -238,28 +237,6 @@ namespace RenderGraph::Engine::Native
 					nullDescriptor = true;
 				}
 
-				// DCLF's GPU-driven draws need device-generated commands. BasicRHI reads them from the create info.
-				bool generated = false;
-				// CS_ORG_DEVICE_GENERATED=0 leaves the extension off, for GPU-assisted validation; DCLF then draws with plain indirect draws.
-				if (has(VK_EXT_DEVICE_GENERATED_COMMANDS_EXTENSION_NAME) && !Switches::Off("CS_ORG_DEVICE_GENERATED")) {
-					VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT supportedGenerated{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEVICE_GENERATED_COMMANDS_FEATURES_EXT };
-					VkPhysicalDeviceFeatures2 query{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
-					query.pNext = &supportedGenerated;
-					getFeatures2(physical, &query);
-					if (supportedGenerated.deviceGeneratedCommands) {
-						auto* chainGenerated = reinterpret_cast<VkPhysicalDeviceDeviceGeneratedCommandsFeaturesEXT*>(
-							FindStruct(info->pNext, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEVICE_GENERATED_COMMANDS_FEATURES_EXT));
-						if (!chainGenerated) {
-							self->generatedCommands.pNext = const_cast<void*>(info->pNext);
-							info->pNext = &self->generatedCommands;
-							chainGenerated = &self->generatedCommands;
-						}
-						chainGenerated->deviceGeneratedCommands = VK_TRUE;
-						chainGenerated->dynamicGeneratedPipelineLayout |= supportedGenerated.dynamicGeneratedPipelineLayout;
-						addExtension(VK_EXT_DEVICE_GENERATED_COMMANDS_EXTENSION_NAME);
-						generated = true;
-					}
-				}
 				// The Intel GPU capture's counters. Only for a session that asks for them, so that others run the driver as shipped.
 				if (GpuCounters::DriverCountersRequested() && has(VK_KHR_PERFORMANCE_QUERY_EXTENSION_NAME)) {
 					VkPhysicalDevicePerformanceQueryFeaturesKHR supportedQuery{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PERFORMANCE_QUERY_FEATURES_KHR };
@@ -288,8 +265,8 @@ namespace RenderGraph::Engine::Native
 				}
 				RecordForDxvk(*info);
 
-				self->summary = chain12 ? fmt::format("every supported core and Vulkan 1.1-1.3 feature, null descriptors {}, device-generated commands {}, memory model device scope {}, separate depth/stencil layouts {}, indirect count {}",
-											  nullDescriptor, generated, static_cast<bool>(chain12->vulkanMemoryModelDeviceScope), static_cast<bool>(chain12->separateDepthStencilLayouts),
+				self->summary = chain12 ? fmt::format("every supported core and Vulkan 1.1-1.3 feature, null descriptors {}, memory model device scope {}, separate depth/stencil layouts {}, indirect count {}",
+											  nullDescriptor, static_cast<bool>(chain12->vulkanMemoryModelDeviceScope), static_cast<bool>(chain12->separateDepthStencilLayouts),
 											  static_cast<bool>(chain12->drawIndirectCount)) :
 				                          fmt::format("every supported core feature, null descriptors {}; BasicRHI's chain has no Vulkan 1.2 struct, so its own 1.2 features", nullDescriptor);
 				return true;
@@ -378,7 +355,8 @@ namespace RenderGraph::Engine::Native
 			// A transfer family with one queue (the RX 9070 XT's) goes to ORG's uploader, and the graph's copies fold into the graphics
 			// queue. Without a transfer-only family (RADV's default) the uploader gets a spare compute queue, or the only one, and the
 			// graph's compute passes then run on the graphics queue. DCLF's payload, view batches and frame values need the uploader's
-			// own queue; on the primary copy queue they wait for it forever and DCLF never draws.
+			// own queue; on the primary copy queue they wait for it forever and DCLF never draws. On a device with one queue in all
+			// (Apple's GPUs), the uploader shares it and BasicRHI orders the submissions.
 			ci.vulkanSpareSingleCopyQueue = true;
 			ci.vulkanCreateHooks = &hooks;
 			const auto pipelineCache = PipelineCache::PathFor(rhi::Backend::Vulkan);

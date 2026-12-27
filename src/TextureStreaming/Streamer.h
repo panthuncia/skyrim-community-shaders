@@ -42,9 +42,6 @@ namespace TextureStreaming
 	/** @brief Any thread: what applies now, switches included. */
 	Settings GetSettings();
 
-	/** @brief Whether every window is the full chain, made as the texture loads (CS_DCLF_TEX_STREAM_FULL=1): the baseline to compare with. */
-	bool FullMode();
-
 	/**
 	* @brief The DDS loader's hook (EngineTextureHooks.cpp) asks for the file a_name as a shell. Null: the engine loads it. a_plain: the
 	* load has none of the loader's extra arguments. Loader threads.
@@ -146,7 +143,7 @@ namespace TextureStreaming
 	 */
 	std::shared_ptr<PendingWindow> BuildWindowAsync(TextureId a_id, std::uint32_t a_top);
 
-	/** @brief Where window builds run. Without one, the worker runs them itself, and new loads stay the engine's (FullMode aside). Empty to stop. */
+	/** @brief Where window builds run. Without one, the worker runs them itself, and new loads stay the engine's. Empty to stop. */
 	struct Scheduler
 	{
 		std::function<void(TextureId a_id, std::uint64_t a_revision, std::uint32_t a_top)> post;  // any thread, never blocks; later runs BuildWindowAsync

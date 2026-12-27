@@ -1211,7 +1211,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ZoneScopedN("CS.PostNative.Stage");
 			StepSource::SetRows(a_step.rows);
-			const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect), a_step.compute);
+			const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect));
 			return WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.compute, a_step.groups) :
 			                                  StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.compute, a_step.groups);
 		}

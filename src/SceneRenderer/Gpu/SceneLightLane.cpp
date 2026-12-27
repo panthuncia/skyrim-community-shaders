@@ -213,10 +213,11 @@ namespace SceneRenderer::ScenePublish::LightLane
 		const auto* node = a_light ? a_light->light.get() : nullptr;
 		if (!node)
 			return;
-		const SceneCapture::SequenceHold hold;
-		a_light->IncRefCount();  // the log's (Adopt)
-		(void)Logs::Append(LightAdded{ a_light, node, SceneCapture::NextSequence() });
-		LogLight(*a_light, true);
+		SceneCapture::HoldSequence("a light's capture", node, [&] {
+			a_light->IncRefCount();  // the log's (Adopt)
+			(void)Logs::Append(LightAdded{ a_light, node, SceneCapture::NextSequence() });
+			LogLight(*a_light, true);
+		});
 	}
 
 	void Forget(const void* a_light)
@@ -225,44 +226,59 @@ namespace SceneRenderer::ScenePublish::LightLane
 		(void)Logs::Append(LightRemoved{ a_light, SceneCapture::NextSequence() });
 	}
 
+	namespace
+	{
+		/** @brief a_body(index) for a hook that reads the lights it finds there. The index's pin ends on every way out. */
+		template <class Body>
+		void WithIndex(Body&& a_body)
+		{
+			Util::WhileHeld([] { return Scene().Read(); },
+				[&](const auto& a_index) {
+					if (a_index)
+						a_body(*a_index);
+				});
+		}
+	}
+
 	void Refresh(const void* a_key)
 	{
-		if (const auto index = Scene().Read())
-			index->In(index->keys, a_key, [](const Lights::Light& a_light) { LogLight(At(a_light), false); });
+		WithIndex([&](const auto& a_index) { a_index.In(a_index.keys, a_key, [](const Lights::Light& a_light) { LogLight(At(a_light), false); }); });
 	}
 
 	void Rekey(const void* a_node)
 	{
-		if (const auto index = Scene().Read())
-			index->In(index->above, a_node, [](const Lights::Light& a_light) { LogLight(At(a_light), true); });
+		WithIndex([&](const auto& a_index) { a_index.In(a_index.above, a_node, [](const Lights::Light& a_light) { LogLight(At(a_light), true); }); });
 	}
 
 	void Written(const void* a_light)
 	{
-		if (const auto index = Scene().Read())
-			index->In(index->keys, a_light, [&](const Lights::Light& a_one) {
+		WithIndex([&](const auto& a_index) {
+			a_index.In(a_index.keys, a_light, [&](const Lights::Light& a_one) {
 				if (a_one.node == a_light)
 					LogLight(At(a_one), false);
 			});
+		});
 	}
 
 	void Recheck(const RE::NiAVObject& a_object, bool a_hidden)
 	{
-		if (const auto index = Scene().Read())
-			index->In(index->keys, &a_object, [&](const Lights::Light& a_one) {
+		WithIndex([&](const auto& a_index) {
+			a_index.In(a_index.keys, &a_object, [&](const Lights::Light& a_one) {
 				if (a_one.node != &a_object)
 					return;
 				if (const auto* held = Scene().Find(a_one.light); held && held->hidden != a_hidden)
 					LogLight(At(a_one), false);
 			});
+		});
 	}
 
 	void CellColours(const void* a_cell)
 	{
-		if (const auto index = Scene().Read())
-			for (const auto& light : index->lights)
+		WithIndex([&](const auto& a_index) {
+			for (const auto& light : a_index.lights)
 				if (light.cell == a_cell)
 					LogLight(At(light), false);
+		});
 	}
 
 	void QueuesApplied()

@@ -130,15 +130,4 @@ namespace SceneRenderer::Draws
 	{
 		PayloadPools::DeclareReads(a_builder);
 	}
-
-	bool CallDrawable(const IndirectCall& a_call)
-	{
-		if (a_call.signature.valid())
-			return true;
-		static std::atomic<std::uint32_t> logged{ 0 };
-		if (logged.fetch_add(1) < 4)
-			logger::error("[DCLF] a device-generated call without a signature (capacity {}): skipped, its draws are not drawn", a_call.capacity);
-		return false;
-	}
-
 }

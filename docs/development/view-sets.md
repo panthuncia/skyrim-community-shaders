@@ -63,7 +63,6 @@ A rule can only choose among Lighting's permutations.
 | `ColourWithOwnDepth` | An engine colour texture given to `ImportViewTarget`, with a depth DCLF makes. The colour is loaded, not cleared, because the engine's sky is already in it |
 | `DepthTarget`        | The main depth and colour targets                                                                                                                           |
 | `Owned`              | A colour array with a layer per face and a depth, each cleared by its face. DCLF makes the array, or the feature does and gives it to `SetViewOwnedTarget`  |
-| `OwnedDepth`         | A depth array with a layer per face, drawn with the depth prepass's pipelines. Only for a query set without trees                                           |
 
 Later passes read an array DCLF made as the graph resource `"<prefix>.<target>"`, with `shape.target` as the last part.
 
@@ -71,17 +70,12 @@ Later passes read an array DCLF made as the graph resource `"<prefix>.<target>"`
 
 `shape.pipeline` (`Api::ViewPipeline`) gives the stages:
 
-| Field    | Values                                                                                                                     |
-| -------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `cull`   | `None`: every member is drawn. `Frustum`: each face's frustum and cull shape. `TwoPass`: also the face's depth pyramid     |
-| `depth`  | `None`: the colour pass writes depth. `Own`: a depth stage for a depth-only set. `Main`: a depth stage into the main depth |
-| `colour` | `Direct`, or `None` for a depth-only set                                                                                   |
+| Field   | Values                                                                                             |
+| ------- | -------------------------------------------------------------------------------------------------- |
+| `cull`  | `None`: every member is drawn. `Frustum`: each face's frustum and cull shape                       |
+| `depth` | `None`: the colour pass writes depth. `Main`: a depth stage into the main depth, before the colour |
 
-`TwoPass` keeps a depth pyramid per face. The first cull tests against last frame's pyramid, and what passes is drawn. A new pyramid is made from that
-depth, the rejected objects are tested against it, and the rescued ones are drawn. It pays off when faces are large and much is hidden. First person
-uses `None`: the bounds of a skinned weapon are not exact, and at some angles a frustum test dropped it.
-
-`CS_DCLF_VIEW_OCCLUSION=<set>:twopass` or `<set>:frustum` overrides `cull`, to compare them.
+First person's `cull` is `None`: the bounds of a skinned weapon are not exact, and at some angles a frustum test drops it. No set tests occlusion.
 
 ## Scheduling
 
@@ -98,12 +92,10 @@ A set's epochs are rows of shape `View` in `src/Features/DrawcallLimitFix/Schedu
 
 The pass lists must name each stage of the set once, in this order (`Api::ViewPipelineStages`), or the install fails:
 
-| Pipeline           | Stages                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------------------ |
-| Colour only        | `view.build-draws`, `view.faces`                                                                       |
-| Depth only         | `view.build-draws`, `view.depth`                                                                       |
-| Depth, then colour | `view.build-draws`, `view.depth`, `view.colour`                                                        |
-| With `TwoPass`     | after the first draw stage: `view.hzb`, `view.retest`, then `view.faces-phase2` or `view.depth-phase2` |
+| Pipeline           | Stages                                          |
+| ------------------ | ----------------------------------------------- |
+| Colour only        | `view.build-draws`, `view.faces`                |
+| Depth, then colour | `view.build-draws`, `view.depth`, `view.colour` |
 
 Extra names do no harm. A set may split its stages over two epochs, as first person does with `.sharesWith`.
 

@@ -25,11 +25,10 @@ namespace ShaderCacheStatusWidget
 		};
 
 		/** @brief The last build's tasks split by outcome, in bar order. */
-		std::array<Segment, 5> GetSegments()
+		std::array<Segment, 4> GetSegments()
 		{
 			auto* shaderCache = globals::shaderCache;
 			const uint64_t completed = shaderCache->GetCompletedTasks();
-			const uint64_t failed = shaderCache->GetFailedTasks();
 			const uint64_t diskHits = shaderCache->GetDiskHitTasks();
 			const uint64_t slow = shaderCache->GetSlowTasks();
 			const uint64_t verySlow = shaderCache->GetVerySlowTasks();
@@ -42,7 +41,6 @@ namespace ShaderCacheStatusWidget
 				{ fast, ThemeManager::Constants::SHADER_BAR_FAST, T("menu.settings.shader_fast", "Fast (<2s)") },
 				{ medium, ThemeManager::Constants::SHADER_BAR_SLOW, T("menu.settings.shader_slow", "Slow (2-8s)") },
 				{ verySlow, ThemeManager::Constants::SHADER_BAR_VERY_SLOW, T("menu.settings.shader_very_slow", "Very slow (>=8s)") },
-				{ failed, ThemeManager::Constants::SHADER_BAR_FAILED, T("menu.settings.shader_failed", "Failed") },
 			} };
 		}
 	}

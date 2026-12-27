@@ -115,8 +115,6 @@ namespace SceneRenderer
 		*/
 		static PlacementRows::Turn SampleRow(const RE::BSGeometry& a_geometry, const RE::NiAVObject* a_listedRoot, const RE::BSShaderProperty* a_fadeProperty,
 			BindlessPlacement& a_out);
-		/** @brief Diagnostics, render thread. A slot's row read from the engine now. False for a free slot and under a billboard. */
-		static bool SampleSlot(const SceneTables& a_tables, std::uint32_t a_slot, BindlessPlacement& a_out);
 
 		/**
 		 * @brief Main thread, at the frame values' inputs, after the frame's tree and fade updates and before its draws: the write point of
@@ -263,12 +261,6 @@ namespace SceneRenderer
 		 * upload job's thread before it sends them, so a_then has to be short. The calls come in the order of the uploads. Nothing waits.
 		 */
 		void AfterValues(std::function<void(const DrawnChanges&)> a_then);
-		/**
-		 * @brief Diagnostics, render thread, once RowsIfDone gave rows. A slot the render's upload drew blended (presentation interpolation):
-		 * its newest sample's world (3x4, row-major), which is what the engine holds; null for a slot drawn as sampled. The first call asks
-		 * the uploads to keep these, so the first render after it may answer null.
-		 */
-		const float* NewestWorld(std::uint32_t a_slot) const;
 		/** @brief The producer's counts since the last take: atomics where they are counted, plain numbers in Counters. Only T members. */
 		template <class T>
 		struct Counts

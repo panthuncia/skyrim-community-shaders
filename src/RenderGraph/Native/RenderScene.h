@@ -40,13 +40,12 @@ namespace RenderGraph::Engine::Native::Scene
 {
 	/**
 	* @brief What the driver's game half leaves for its render half: the branches, the values the
-	* points read of the game, the shadow light set, and the first-person camera as the shift placed it. Values only, apart from the SAO
-	* helper, which only goes back to the engine's RenderSaoCs. The game half runs first, on the game thread; the render half reads this, not the game.
+	* points read of the game, the shadow light set, and the first-person camera as the shift placed it. Values only. The game half runs
+	* first, on the game thread; the render half reads this, not the game.
 	*/
 	struct Prepared
 	{
-		bool valid = false;              // a world frame's game half ran
-		RE::NiCamera* camera = nullptr;  // the world camera, only for the engine's RenderSaoCs
+		bool valid = false;  // a world frame's game half ran
 		// A routed update's DCLF frame ticket (a SceneRenderer::FrameTicket): its render renders it. Null when both halves run at once.
 		std::shared_ptr<const void> sceneTicket;
 		bool firstPerson = false;      // the first-person view is drawn
@@ -57,10 +56,8 @@ namespace RenderGraph::Engine::Native::Scene
 		float normalsClear = 0.0f;
 		std::int32_t normalsTarget = 4;  // the normals target this frame (WorldPass::NormalsTarget's rule)
 		std::array<float, 3> mainClear{};
-		// The end-of-frame ImageSpace runs (414573 and gEnableEOFImageSpace); the compute SAO's helper and flag; the screen splatter.
+		// The end-of-frame ImageSpace runs (414573 and gEnableEOFImageSpace); the screen splatter.
 		bool endOfFrame = false;
-		void* saoHelper = nullptr;
-		bool saoCompute = false;
 		bool splatter = false;
 		// The first-person camera's near and far after the shift back, which the depth of field takes (415007 +0x160, +0x164).
 		bool dofCamera = false;

@@ -43,7 +43,6 @@ namespace SceneRenderer
 		renderRows.reset();
 		renderPalettes.reset();
 		renderShading.reset();
-		renderNewest.reset();
 		drawnChanges.rows = nullptr;
 		// It reads only sampled rows and render-side state, never the engine.
 		// The last upload's sends are in the versions only if an epoch took its scatter. Otherwise they are sent again.
@@ -118,7 +117,6 @@ namespace SceneRenderer
 		renderRows = drawn.rows.Shared();
 		renderPalettes = drawn.palettes.Shared();
 		renderShading = drawn.shading.Shared();
-		renderNewest = std::exchange(newest, nullptr);
 		done.store(a_job.seq, std::memory_order_release);
 		EndTurn(a_job.chain);
 	}

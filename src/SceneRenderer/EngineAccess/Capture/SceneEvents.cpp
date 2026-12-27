@@ -503,12 +503,13 @@ namespace SceneRenderer::Scene
 			if (reinterpret_cast<std::uintptr_t>(property->material) != a_scratch[0]) {
 				// The new material's capture first, so it is drained before the update that names it is applied. The hold keeps it until
 				// that update is pushed.
-				const SceneCapture::SequenceHold hold;
-				if (netimmerse_cast<const RE::BSLightingShaderProperty*>(property) || Extensions::PortOn(Extensions::PortOfRtti(property->GetRTTI())))
-					MaterialPort::PushCaptureOf(*property, property->material);
-				ScenePublish::PublishShading(property);
-				PushPropertyChange(property, SceneCapture::PropertyRecord::kMaterial | SceneCapture::PropertyRecord::kMaterialAlpha |
-												 SceneCapture::PropertyRecord::kMaterialOther);
+				SceneCapture::HoldSequence("a material swap's capture", nullptr, [&] {
+					if (netimmerse_cast<const RE::BSLightingShaderProperty*>(property) || Extensions::PortOn(Extensions::PortOfRtti(property->GetRTTI())))
+						MaterialPort::PushCaptureOf(*property, property->material);
+					ScenePublish::PublishShading(property);
+					PushPropertyChange(property, SceneCapture::PropertyRecord::kMaterial | SceneCapture::PropertyRecord::kMaterialAlpha |
+													 SceneCapture::PropertyRecord::kMaterialOther);
+				});
 			}
 			// The engine keeps a material that equals the new one, and its caller may still store into it.
 			MaterialWrites::NoteSetterWrite(property, property->material);
@@ -576,13 +577,14 @@ namespace SceneRenderer::Scene
 			if (!a_property)
 				return;
 			// The record may be the first to name the material, whose capture is let go unless the hold spans both pushes.
-			const SceneCapture::SequenceHold hold;
-			if ((a_fields & SWF_FIELD_MATERIAL) && a_property->material) {
-				MaterialWrites::NoteWritten(a_property->material);
-				MaterialWrites::NoteShading(a_property);
-			}
-			ScenePublish::PublishShading(a_property);
-			PushPropertyChange(a_property, (1u << SceneCapture::PropertyRecord::kFieldCount) - 1);
+			SceneCapture::HoldSequence("a reported property's capture", nullptr, [&] {
+				if ((a_fields & SWF_FIELD_MATERIAL) && a_property->material) {
+					MaterialWrites::NoteWritten(a_property->material);
+					MaterialWrites::NoteShading(a_property);
+				}
+				ScenePublish::PublishShading(a_property);
+				PushPropertyChange(a_property, (1u << SceneCapture::PropertyRecord::kFieldCount) - 1);
+			});
 		}
 
 		// An NiSwitchNode's index changed. Under a hold, the node is pushed once when the hold ends.

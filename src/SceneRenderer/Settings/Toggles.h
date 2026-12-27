@@ -12,11 +12,6 @@
 #include <string_view>
 #include <utility>
 
-namespace SceneRenderer::Direct
-{
-	struct Mode;
-}
-
 namespace SceneRenderer
 {
 	/** @brief Which pipeline draws a cell (Draws::CpuPipelineForCell). A device without counted indirect draws always takes Cpu. */
@@ -28,9 +23,8 @@ namespace SceneRenderer
 	};
 
 	/**
-	 * @brief The settings that can change while the game runs: the cull mode, the pipeline, the CPU pipeline's options and plain snow's
-	 * sparkle. Each is seeded from its CS_DCLF_* switch and then edited from the menu. Unset, they default to the tested configuration.
-	 * kToggles describes every flag. cullMode and the CPU pipeline's state are not table flags and are handled beside it.
+	 * @brief The settings that can change while the game runs: the cull mode, the pipeline and plain snow's sparkle. Each is seeded from its CS_DCLF_* switch and then edited from the menu. Unset, they default to the tested configuration.
+	 * kToggles describes every flag. cullMode and pipeline are not table flags and are handled beside it.
 	 * What DCLF draws is not a toggle: every object class a feature takes is DCLF's.
 	 */
 	struct ToggleSet
@@ -41,8 +35,6 @@ namespace SceneRenderer
 		// The pipeline. CPU-driven means draws culled on the CPU and recorded as direct draws into the epochs' command lists.
 		// Changing it changes the graph's conditions at the Begin that adopts it.
 		Pipeline pipeline = Pipeline::Auto;
-		// The per-frame views' Direct::RecordMode, 0 Serial, 2 Indirect. Anything else reads as Indirect.
-		std::uint8_t cpuRecord = 2;
 
 		// A multi-index snow layer with the plain material class, as on vanilla glaciers, where SetupMaterial reads SparkleParams past the material's end.
 		// On, it sparkles with the Snow class's default. Off, it draws without sparkle.
@@ -53,9 +45,6 @@ namespace SceneRenderer
 
 	/** @brief Any thread. The set with no CS_DCLF_* switch, no saved settings and no edits. It needs nothing installed. */
 	ToggleSet DefaultToggles();
-
-	/** @brief The CPU pipeline's state in a_set. Main is always per frame. */
-	Direct::Mode ModeOf(const ToggleSet& a_set);
 
 	/** @brief A pipeline's name in settings, test commands and reports: "auto", "gpu" or "cpu". */
 	std::string_view PipelineName(Pipeline a_pipeline);
@@ -93,7 +82,7 @@ namespace SceneRenderer
 	 * its next publication under the active set, and the graph conditions follow it. The frame set is the installed publication's, set
 	 * with the scene DCLF adopted, so a toggle never changes under a running frame and takes effect with the scene, the builds and the
 	 * conditions made for it. The active and frame sets are packed 64-bit words behind relaxed atomics, because hooks on engine and DCLF
-	 * threads read them with a single load. The active one is the adopted setting normalised, kept so those reads normalise nothing.
+	 * threads read them with a single load. The active one is the adopted setting.
 	 */
 	class Toggles
 	{
@@ -133,14 +122,14 @@ namespace SceneRenderer
 	private:
 		Toggles();
 
-		/** @brief Inside the adoption point of a revision that changed the requested setting. a_word, normalised, becomes the active set. */
+		/** @brief Inside the adoption point of a revision that changed the requested setting. a_word becomes the active set. */
 		void ApplyAdopted(std::uint64_t a_word);
 
 		static std::uint64_t Pack(const ToggleSet& a_set);
 		static ToggleSet Unpack(std::uint64_t a_word);
 
 		const ToggleSet seeded;
-		CS::Setting<std::uint64_t> requested;  // the packed requested set, as writers left it (not normalised)
+		CS::Setting<std::uint64_t> requested;  // the packed requested set
 		std::atomic<std::uint64_t> active{ 0 };
 		std::atomic<std::uint64_t> frame{ 0 };
 		std::atomic<std::uint64_t> gameFrame{ 0 };  // native's game half

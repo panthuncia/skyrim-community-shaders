@@ -158,16 +158,6 @@ namespace SceneRenderer
 		return turn;
 	}
 
-	bool FrameValues::SampleSlot(const SceneTables& a_tables, std::uint32_t a_slot, BindlessPlacement& a_out)
-	{
-		const auto* geometry = a_slot < a_tables.objectGeometry.size() ? a_tables.objectGeometry[a_slot] : nullptr;
-		if (!geometry)
-			return false;
-		const RE::BSShaderProperty* fadeProperty = a_tables.IsLayer(a_slot) ? LayerPropertyOf(*geometry) : geometry->GetGeometryRuntimeData().shaderProperty.get();
-		// The engine holds no row to compare with under a billboard: its worlds there are the last cull's.
-		return !SampleRow(*geometry, a_slot < a_tables.listedRoot.size() ? a_tables.listedRoot[a_slot] : nullptr, fadeProperty, a_out);
-	}
-
 	FrameValues::Impl::Impl()
 	{
 		MakeRegistered();
@@ -849,7 +839,6 @@ namespace SceneRenderer
 			s.renderRows.reset();
 			s.renderPalettes.reset();
 			s.renderShading.reset();
-			s.renderNewest.reset();
 			s.drawnChanges.rows = nullptr;
 		}
 		s.RetireFieldOwners();
@@ -864,16 +853,6 @@ namespace SceneRenderer
 	}
 
 	org::async::KeptElements<BindlessPlacement> FrameValues::SharedRowsIfDone() const { return RowsIfDone() ? impl->renderRows : nullptr; }
-
-	const float* FrameValues::NewestWorld(std::uint32_t a_slot) const
-	{
-		auto& s = *impl;
-		s.newestWanted.store(true, std::memory_order_relaxed);
-		if (!s.seq || s.done.load(std::memory_order_acquire) < s.seq || !s.renderNewest)
-			return nullptr;
-		const auto it = s.renderNewest->worlds.find(a_slot);
-		return it != s.renderNewest->worlds.end() ? it->second.data() : nullptr;
-	}
 
 	const org::async::KeptChunks<FrameValues::PaletteRow>* FrameValues::PalettesIfDone() const
 	{

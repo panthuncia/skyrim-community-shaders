@@ -27,7 +27,6 @@ The ones to know first:
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CS_DCLF_PARITY=1`          | [Parity checks](#parity-checks)                                                                                                                                  |
 | `CS_DCLF_STATS=1`           | The full report every 300 frames. `CS_DCLF_PASS_STATS` adds counts per pass, `CS_DCLF_PROFILE` times of the scene phases (and slows them)                        |
-| `CS_DCLF_TABLE_START=small` | GPU tables start with a few rows, so they grow early and often                                                                                                   |
 | `CS_DCLF_RELEASE_GUARD=1`   | Counts engine objects whose last reference is dropped on DCLF's threads. Their destructors can take a collision object out of Havok's world, which crashes there |
 | `CS_DCLF_STAGE_DUMP=<dir>`  | The compile inputs of every shader stage, to compile them outside the game                                                                                       |
 | `CS_DCLF_PORTAL_DUMP=1`     | The lines below                                                                                                                                                  |
@@ -58,7 +57,6 @@ in, and the lines say so.
 | `CS_DISABLE_FEATURES=<short name>,...` | Those features are off for this run. The saved settings stay. Shaders compile on demand then, so wait before you judge a picture. Set it in the environment, not in a file that stays |
 | `CS_DCLF_PIPELINE=gpu` or `cpu`        | Draws are culled and recorded by the GPU, or by the CPU, in every cell. The default takes the GPU outdoors and the CPU indoors                                                        |
 | `CS_DCLF_CULL=off` or `frustum`        | GPU culling off, or without occlusion                                                                                                                                                 |
-| `CS_DCLF_TEX_STREAM_FULL=1`            | [Texture streaming](./texture-streaming.md#switches): every texture at full size                                                                                                      |
 
 ## Parity checks
 
@@ -68,12 +66,12 @@ harmless.
 
 `CS_DCLF_PARITY=1` runs these:
 
-| Check                                   | Compares                                                                                                                                                                 | A fault's tag                                                                                                                                                                                       |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Set parity (`SetParity.cpp`)            | The set of objects with what the GPU drew, read back some frames later                                                                                                   | `<- SET PARITY`: drawn by nobody, drawn outside the set, or in only one of depth and colour. `<- FADE`: rejected by the fade test while the engine shows it. `<- CLAIMS`: claims and members differ |
-| Set classes (`SetClassParity.cpp`)      | Each generated draw's pipeline with the class it was drawn in. Pipelines of one execution set must share their fixed-function state, so DCLF has one set per state class | `<- SET CLASS`; `<- SET CLASS DROP`: a draw was dropped                                                                                                                                             |
-| Kept stores (`KeptChecks.cpp`)          | Records, draws and bounds that are kept, with ones computed again. Every 60 frames                                                                                       | `<- DIFFER`; `<- UNSAMPLED`: an object whose shading row nobody wrote                                                                                                                               |
-| Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame                                                                                                  | `<- MIRROR`: a change that no hook reported                                                                                                                                                         |
+| Check                                   | Compares                                                                           | A fault's tag                                                                                                                                                                                       |
+| --------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Set parity (`SetParity.cpp`)            | The set of objects with what the GPU drew, read back some frames later             | `<- SET PARITY`: drawn by nobody, drawn outside the set, or in only one of depth and colour. `<- FADE`: rejected by the fade test while the engine shows it. `<- CLAIMS`: claims and members differ |
+| Set classes (`SetClassParity.cpp`)      | Each drawn sequence's pipeline with the bucket and the state class it was drawn in | `<- SET CLASS`; `<- SET CLASS DROP`: a draw was dropped                                                                                                                                             |
+| Kept stores (`KeptChecks.cpp`)          | Records, draws and bounds that are kept, with ones computed again. Every 60 frames | `<- DIFFER`; `<- UNSAMPLED`: an object whose shading row nobody wrote                                                                                                                               |
+| Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame            | `<- MIRROR`: a change that no hook reported                                                                                                                                                         |
 
 Reading a log:
 
@@ -147,9 +145,8 @@ layer reads its own settings from the environment:
   synchronization and GPU-assisted validation.
 - It stops after 10 reports of one id, which hides how many places have the fault. `VK_KHRONOS_VALIDATION_DUPLICATE_MESSAGE_LIMIT=400` raises that.
 
-Core validation must be clean. The run `native-vulkan+core-validation` covers the menus, upscalers, frame generation, a resize and cell loads. The
-other two don't check DCLF's main passes: GPU-assisted validation can't instrument pipelines in an indirect execution set (`CS_ORG_DEVICE_GENERATED=0`
-turns those off), and synchronization validation doesn't see reads through descriptor heaps.
+Core validation must be clean. The run `native-vulkan+core-validation` covers the menus, upscalers, frame generation, a resize and cell loads. Synchronization
+validation doesn't check DCLF's main passes, because it doesn't see reads through descriptor heaps.
 
 **Messages that are not ours.** They come from the vendors' SDKs:
 
@@ -167,7 +164,9 @@ turns those off), and synchronization validation doesn't see reads through descr
   game can deadlock on the heap's lock. It is for the exception that ends the game, and is also written at once for a first fault in DXVK, `ntdll` or
   Engine Fixes, after which the process may end without calling any handler (`src/CrashDump.cpp`). Open it in WinDbg.
 - **`[CRASH]` lines** in the log name the exception, module and offset. `first-chance exception` lines may be harmless: a handler can still catch
-  them. Only the first 16 are logged.
+  them. Only the first 16 are logged. A fault in our own DLL is followed by its callers (`[CRASH] stack`), as module and offset.
+- **`an exception ended ... on thread`** means that a plugin or the game caught a fault in one of our write hooks. The scene lacks what that hook would
+  have captured. `STUCK` in a `[SimPub]` line names a thread that never let go of its numbers: the scene's lists then grow without limit.
 - **A crash logger plugin** writes its own file beside the log. It may end the process before our handler runs, so there may be no dump. It labels an
   address by the nearest known symbol, which can be wrong: look at the function itself first.
 - **Heap corruption** faults later, somewhere else. In DCLF look for an engine object that is read while nothing holds it, and for a last release on

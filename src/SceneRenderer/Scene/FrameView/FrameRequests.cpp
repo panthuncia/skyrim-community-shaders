@@ -403,11 +403,10 @@ namespace SceneRenderer::Scene
 		 * @brief Pushes new parentless roots and detaches gone ones onto the tracker's stack, mirror-only. Each is read and pushed at once,
 		 * since other threads attach and detach while the copy group runs. A gone unheld root is left to its own hooked detach.
 		 */
-		void PushCategoryRoots(const CategoryCapture& a_capture, const CategoryCapture* a_previous, std::uint64_t& a_records, std::uint64_t& a_captures)
+		void PushCategoryRootsHeld(const CategoryCapture& a_capture, const CategoryCapture* a_previous, std::uint64_t& a_records, std::uint64_t& a_captures)
 		{
 			const auto& currentRoots = a_capture.roots;
 			auto& tracker = SceneTracker::Get();
-			const SceneCapture::SequenceHold hold;  // until the captures' pushes
 			std::vector<const void*> roots;
 			roots.reserve(currentRoots.size());
 			const auto followed = [&](const RE::NiAVObject* a_root) {
@@ -440,6 +439,11 @@ namespace SceneRenderer::Scene
 						tracker.PushCaptured(event, root);
 					}
 		}
+		void PushCategoryRoots(const CategoryCapture& a_capture, const CategoryCapture* a_previous, std::uint64_t& a_records, std::uint64_t& a_captures)
+		{
+			// Until the captures' pushes.
+			SceneCapture::HoldSequence("the parentless roots' capture", nullptr, [&] { PushCategoryRootsHeld(a_capture, a_previous, a_records, a_captures); });
+		}
 	}
 
 	void FrameView::ServeFrameRequests()
@@ -457,19 +461,20 @@ namespace SceneRenderer::Scene
 				CatchUpSwitches(*request);
 		}
 		channels.attachRetakes.Drain([](AttachRetake&& a_retake) {
-			const SceneCapture::SequenceHold hold;
-			auto* node = a_retake.root.get();
-			if (SceneCapture::InWorld(node))
-				for (RE::NiAVObject* at = node; at; at = at->parent)  // lifetime-ok: in the world, under the held root
-					if (at == a_retake.missing) {
-						node = at;
-						break;
-					}
-			// Out of the world, the root's event carries no capture and the mirror lets go of its records.
-			SceneTracker::Get().PushAttached(node, node->parent);  // lifetime-ok: as above
-			// The game may have taken it out since the test above, and its detach found no geometry root to take out then.
-			if (!SceneCapture::InWorld(node))
-				GeometryRoots::Leaving(*node);
+			SceneCapture::HoldSequence("an attach's second capture", a_retake.root.get(), [&] {
+				auto* node = a_retake.root.get();
+				if (SceneCapture::InWorld(node))
+					for (RE::NiAVObject* at = node; at; at = at->parent)  // lifetime-ok: in the world, under the held root
+						if (at == a_retake.missing) {
+							node = at;
+							break;
+						}
+				// Out of the world, the root's event carries no capture and the mirror lets go of its records.
+				SceneTracker::Get().PushAttached(node, node->parent);  // lifetime-ok: as above
+				// The game may have taken it out since the test above, and its detach found no geometry root to take out then.
+				if (!SceneCapture::InWorld(node))
+					GeometryRoots::Leaving(*node);
+			});
 		});
 		{
 			// Forced after a detach, which can take a category node before the signature sees its cell go, or after a load.

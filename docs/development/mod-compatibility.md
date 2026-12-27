@@ -24,7 +24,6 @@ stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and t
 
 | File               | What it does                                                                                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `SimpleDualSheath` | Reports the weapons the mod shows with a store of its own                                                                        |
 | `ImprovedCamera`   | Keeps the player's last character controllers referenced, so that a new one never has an address the mod knows                   |
 | `Precision`        | Keeps the mod's main update and hit jobs from running beside the simulation lane's Havok step, and follows its trails' materials |
 | `LocalMapUpgrade`  | Reads the look the mod asks for, since CS draws the local map with its own shader                                                |
@@ -181,8 +180,7 @@ Rules:
 **A hidden bit that is not reported comes late.** CommonLib's `SetAppCulled` is compiled into the plugin, so nothing can hook it. DCLF reads some
 hidden bits of the world back in every update ([engine-rules.md](./engine-rules.md#the-one-exception-to-rule-6)), the player's most often. It finds
 such a store when it comes to the object, and misses a bit that was changed back before that. Of a scene object no other field is read back. The log names what was
-found, once per object: `[DCLF] hidden sweep: '<object>' of reference <form id> was shown by a store that no hook saw`. `CS_DCLF_HIDDEN_SWEEP=0` turns
-the reads off, which shows whether a problem is such a store.
+found, once per object: `[DCLF] hidden sweep: '<object>' of reference <form id> was shown by a store that no hook saw`.
 
 **A light's radius, fade and diffuse colour need no report.** Any plugin may store them straight into the `NiLight` of a light in the scene, as Light
 Placer does for keyframes, pulses and region colours, and light editors do from their menus. CS compares each active light with its record where it gathers the lights of a frame. A light that

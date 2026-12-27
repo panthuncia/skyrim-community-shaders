@@ -235,7 +235,7 @@ namespace RenderGraph::Engine::Textures
 		stl::detour_thunk<CreateD3DResources>(REL::RelocationID(75724, 77538));
 		stl::detour_thunk<CreateTexture2D>(REL::RelocationID(75511, 77303));
 		if (TextureStreaming::Enabled())
-			logger::info("[TextureStreaming] On{}", TextureStreaming::FullMode() ? ", every window the full chain" : "");
+			logger::info("[TextureStreaming] On");
 		logger::info("[ORG] engine textures: on; file and DEFAULT textures are made on render graph images");
 	}
 }

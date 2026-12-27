@@ -93,16 +93,6 @@ namespace SceneRenderer::Direct
 	 */
 	bool DrawsOwnTarget(ViewType a_type);
 
-	/** @brief How per-frame views are recorded (ToggleSet::cpuRecord, whose values these are). Any other value reads as Indirect. */
-	enum class RecordMode : std::uint8_t
-	{
-		// Culled in parallel. The site's late pass drains the batches and records them in list order.
-		Serial = 0,
-		// Cull jobs write draws into the slot's draw buffer, and the late pass records one indirect draw per pipeline run.
-		// Decals, forward, refraction and first person stay direct.
-		Indirect = 2
-	};
-
 	enum LaneFlags : std::uint32_t
 	{
 		kLaneFadeTest = 1u << 0,    // the fade distance test (kObjectFadeTest)
@@ -291,7 +281,6 @@ namespace SceneRenderer::Direct
 		std::vector<std::array<float, 4>> sphere;
 		std::vector<const void*> owner;
 		std::vector<std::uint8_t> moving;
-		std::vector<std::array<float, 12>> world;  // the streaming table's alone, while meshes have chunks: each slot's transform, 3x4 by rows
 	};
 
 	/** @brief One view's culling inputs, the CPU equivalent of BuildDrawsLatch. */
@@ -346,7 +335,7 @@ namespace SceneRenderer::Direct
 		const std::uint32_t* objectWords = nullptr;  // index, local shadow mask, cross-fade copy, sun miss
 		// Per kept lane: bits 0-15 the sequences drawn, bits 16-31 those drawn as the LOD cross-fade copy. Null draws every sequence.
 		const std::uint32_t* drawMasks = nullptr;
-		// Indirect mode's runs by part: 0 the pass's draws, 1 and 2 main colour's terrain groups. Null means the lanes draw directly.
+		// The indirect runs by part: 0 the pass's draws, 1 and 2 main colour's terrain groups. Null means the lanes draw directly.
 		const IndirectRun* runs = nullptr;
 		std::array<std::uint32_t, 4> runStart{};
 		bool hasRuns = false;
@@ -366,15 +355,6 @@ namespace SceneRenderer::Direct
 		WaterMask,     // the water mask batch: deferred range 0
 		WaterSurface,  // the water batch: deferred range 1
 		kCount
-	};
-
-	/** @brief The live mode (ToggleSet::pipeline, ToggleSet::cpuRecord). */
-	struct Mode
-	{
-		bool cpu = false;
-		RecordMode record = RecordMode::Serial;
-
-		bool operator==(const Mode&) const = default;
 	};
 
 	/** @brief One frame's counters for the [CPU] report line. */

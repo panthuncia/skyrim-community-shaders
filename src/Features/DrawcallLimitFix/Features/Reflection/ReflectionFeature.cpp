@@ -42,8 +42,6 @@ namespace DCLF::Features::Reflection
 					.target = "cube",
 					.labels = { "reflection bucket map", "reflection bucket tables", "reflection culling latches", "reflection face per-frame data",
 						"reflection tree rows" },
-					// The frustum only: two passes cost more than they save on six small faces of LOD.
-					// CS_DCLF_VIEW_OCCLUSION=reflection:twopass turns them on.
 					.pipeline = { .cull = Api::ViewPipeline::Cull::Frustum } },
 				.life = Api::ViewShapeLife::KeepLast,
 				.area = Api::ViewArea::Target,

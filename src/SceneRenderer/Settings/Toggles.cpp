@@ -26,23 +26,13 @@ namespace SceneRenderer
 		// The packed word's low 32 bits: cullMode in the low two, then each flag in kToggles order.
 		constexpr std::uint32_t kFirstFlagBit = 2;
 		static_assert(kFirstFlagBit + std::size(kToggles) <= 32);
-		// The high word holds the pipeline and cpuRecord, two bits each.
-		constexpr std::uint32_t kPipelineBit = 32, kCpuRecordBit = 34;
+		// The high word holds the pipeline, in two bits.
+		constexpr std::uint32_t kPipelineBit = 32;
 		constexpr std::string_view kPipelineNames[] = { "auto", "gpu", "cpu" };
 
 		// The fixed lists' names. A view set's list takes its set's name.
 		constexpr std::string_view kCpuViewNames[] = { "main", "decal", "forward", "refraction", "sun", "spot", "point", "sky", "precipitation" };
 		static_assert(std::size(kCpuViewNames) == static_cast<std::size_t>(Direct::ViewType::ViewSetFirst));
-
-		/**
-		 * @brief The record mode with no CS_DCLF_CPU_RECORD: indirect, which moves the driver's per-draw cost off the CPU.
-		 * Its pulled pipelines find each draw through a chain of dependent loads that AMD's driver makes none of scalar.
-		 * CS_DCLF_CPU_RECORD=serial records direct draws again.
-		 */
-		Direct::RecordMode DefaultRecordMode()
-		{
-			return Direct::RecordMode::Indirect;
-		}
 
 		ToggleSet FromSwitches()
 		{
@@ -60,24 +50,11 @@ namespace SceneRenderer
 					logger::warn("[DCLF] CS_DCLF_PIPELINE={}: not a pipeline (auto, gpu, cpu); auto", name);
 				set.pipeline = pipeline.value_or(set.pipeline);
 			}
-			const auto& record = SwitchValue(Switch::CpuRecord);
-			if (record == "serial" || record == "indirect")
-				set.cpuRecord = static_cast<std::uint8_t>(record == "serial" ? Direct::RecordMode::Serial : Direct::RecordMode::Indirect);
-			if (!record.empty() && record != "serial" && record != "indirect")
-				logger::warn("[DCLF] CS_DCLF_CPU_RECORD={}: not a record mode (serial, indirect); the default", record);
 			for (const auto& toggle : kToggles) {
 				if (const auto& value = SwitchValue(toggle.seed); !value.empty())
 					SetToggleValue(set, toggle, value == toggle.onValue);
 			}
 			return set;
-		}
-
-		/** @brief Clamps the CPU pipeline's state to what it can be. */
-		ToggleSet Normalised(ToggleSet a_set)
-		{
-			// Only Serial and Indirect exist. Anything else is Indirect.
-			a_set.cpuRecord = a_set.cpuRecord == static_cast<std::uint8_t>(Direct::RecordMode::Serial) ? a_set.cpuRecord : static_cast<std::uint8_t>(Direct::RecordMode::Indirect);
-			return a_set;
 		}
 	}
 
@@ -86,17 +63,9 @@ namespace SceneRenderer
 		ToggleSet set;
 		set.cullMode = 2;  // frustum and occlusion, on every GPU
 		set.pipeline = Pipeline::Auto;
-		set.cpuRecord = static_cast<std::uint8_t>(DefaultRecordMode());
 		for (const auto& toggle : kToggles)
 			SetToggleValue(set, toggle, true);
 		return set;
-	}
-
-	Direct::Mode ModeOf(const ToggleSet& a_set)
-	{
-		Direct::Mode mode;
-		mode.record = a_set.cpuRecord == static_cast<std::uint8_t>(Direct::RecordMode::Serial) ? Direct::RecordMode::Serial : Direct::RecordMode::Indirect;
-		return mode;
 	}
 
 	std::string_view PipelineName(Pipeline a_pipeline)
@@ -136,7 +105,7 @@ namespace SceneRenderer
 	{
 		requested = Pack(seeded);
 		requested.Bind(CS::SettingRegistry::Declare("DCLF.Toggles"));
-		active.store(Pack(Normalised(seeded)), std::memory_order_relaxed);
+		active.store(Pack(seeded), std::memory_order_relaxed);
 		frame.store(active.load(std::memory_order_relaxed), std::memory_order_relaxed);
 		gameFrame.store(active.load(std::memory_order_relaxed), std::memory_order_relaxed);
 		// The revision that carries a new requested set makes it the active one at its adoption.
@@ -151,7 +120,6 @@ namespace SceneRenderer
 			bits |= (a_set.*kToggles[i].member ? 1u : 0u) << (kFirstFlagBit + i);
 		std::uint64_t word = bits;
 		word |= static_cast<std::uint64_t>(a_set.pipeline) << kPipelineBit;
-		word |= static_cast<std::uint64_t>(a_set.cpuRecord & 3u) << kCpuRecordBit;
 		return word;
 	}
 
@@ -163,7 +131,6 @@ namespace SceneRenderer
 		for (std::uint32_t i = 0; i < std::size(kToggles); ++i)
 			set.*kToggles[i].member = ((bits >> (kFirstFlagBit + i)) & 1u) != 0;
 		set.pipeline = static_cast<Pipeline>((a_word >> kPipelineBit) & 3u);
-		set.cpuRecord = static_cast<std::uint8_t>((a_word >> kCpuRecordBit) & 3u);
 		return set;
 	}
 
@@ -188,7 +155,7 @@ namespace SceneRenderer
 
 	void Toggles::ApplyAdopted(std::uint64_t a_word)
 	{
-		const auto next = Normalised(Unpack(a_word));
+		const auto next = Unpack(a_word);
 		const auto current = Active();
 		if (next == current)
 			return;

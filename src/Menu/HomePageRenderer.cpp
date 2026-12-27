@@ -31,6 +31,7 @@
 #include "Menu/MenuIcons.h"
 #include "Menu/MenuLinks.h"
 #include "Menu/MenuShortcuts.h"
+#include "Menu/OverlayRenderer.h"
 #include "Menu/PresetsPageRenderer.h"
 #include "Menu/SettingsTabRenderer.h"
 #include "Menu/ShaderCacheStatusWidget.h"
@@ -345,14 +346,13 @@ namespace
 			Util::RequestClearShaderCacheConfirmation();
 	}
 
-	/** @brief The last shader build: compile breakdown, duration and failures. */
+	/** @brief The last shader build: compile breakdown and duration. */
 	void RenderShadersCard()
 	{
 		Card card("##HomeShaders", Icons::TI(MenuIcons::kShaders), T("menu.home.shaders_title", "Shaders"));
 
 		auto* shaderCache = globals::shaderCache;
 		auto* i18n = I18n::GetSingleton();
-		const uint64_t failed = shaderCache->GetFailedTasks();
 		if (shaderCache->IsCompiling()) {
 			ImGui::TextColored(Util::Colors::GetInfo(), "%s",
 				i18n->Format("menu.status.compiling",
@@ -367,25 +367,18 @@ namespace
 					.c_str());
 		}
 		DrawClearCacheButton();
-		if (failed > 0)
-			ImGui::TextColored(Util::Colors::GetError(), "%s",
-				i18n->Format("menu.status.failed_shaders", { { "count", std::to_string(failed) } }, "Failed shaders: {count}").c_str());
-		else if (shaderCache->GetTotalTasks() > 0)
-			Util::Text::Success("%s", T("menu.home.shaders_no_failures", "No failed shaders"));
 
 		ShaderCacheStatusWidget::DrawBreakdownBar();
 
-		if (failed > 0) {
+		// Effects 11's error message over the game.
+		if (OverlayRenderer::HasEffectErrors()) {
 			BeginActions();
 			const char* errorsLabel = shaderCache->IsHideErrors() ? T("menu.home.show_errors", "Show Errors") :
 			                                                        T("menu.home.hide_errors", "Hide Errors");
 			if (Action("##HomeShaderErrors", Icons::TI(ICON_TI_EYE), errorsLabel, true))
 				shaderCache->ToggleErrorMessages();
-			Util::AddTooltip(T("menu.toggle_error_message_tooltip",
-				"Hide or show the shader failure message. "
-				"Your installation is broken and will likely see errors in game. "
-				"Please double check you have updated all features and that your load order is correct. "
-				"See CommunityShaders.log for details and check the Nexus Mods page or Discord server."));
+			Util::AddTooltip(T("menu.home.toggle_effect_errors_tooltip",
+				"Hide or show the message about Effects 11 files that failed to load. The Effects 11 editor keeps listing them."));
 		}
 	}
 

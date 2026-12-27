@@ -14,7 +14,7 @@ std::vector<std::string> DCLF::Reports::FrameSummary()
 	std::vector<std::string> lines;
 	const auto active = SceneRenderer::ActiveToggles();
 	const auto& stats = SceneRenderer::Scene::Coordinator::Get().GetStats();
-	const auto pipelineOf = [&](bool a_interior) { return SceneRenderer::Draws::CpuPipelineForCell(active, a_interior) ? (active.cpuRecord == 0 ? "cpu serial" : "cpu indirect") : "gpu"; };
+	const auto pipelineOf = [&](bool a_interior) { return SceneRenderer::Draws::CpuPipelineForCell(active, a_interior) ? "cpu" : "gpu"; };
 	std::string flags = fmt::format("Active: cull {}, pipeline {} (interiors {}, exteriors {})", active.cullMode,
 		SceneRenderer::PipelineName(active.pipeline), pipelineOf(true), pipelineOf(false));
 	for (const auto& toggle : SceneRenderer::ToggleTable())

@@ -17,13 +17,9 @@
 #include "SceneRenderer/EngineAccess/Capture/NodeKinds.h"
 #include "SceneRenderer/EngineAccess/SkinMesh.h"
 #include "SceneRenderer/Shading/VertexInput.h"
+#include "Utils/WhileHeld.h"
 
 struct ID3D11Buffer;
-
-namespace SceneRenderer::MeshDetail
-{
-	class Detail;
-}
 
 namespace SceneRenderer::SceneCapture
 {
@@ -178,7 +174,6 @@ namespace SceneRenderer::SceneCapture
 		// Compared by triangles, since object LOD's rebuild moves run starts but not triangles.
 		std::vector<Api::EntryRange> ranges;
 		std::shared_ptr<const Api::GeometryCopy> copy;  // the type's feature's, of the renderer data (kRenderer)
-		std::shared_ptr<MeshDetail::Detail> detail;     // the renderer data's, for texture streaming (kRenderer). Not compared: its vertex buffer is
 		bool copyTaken = true;                          // false: a capture that skipped the copy, so copy is not compared
 		/** @brief A particle geometry's inputs to PaletteItemClassOf. */
 		struct Particles
@@ -377,7 +372,8 @@ namespace SceneRenderer::SceneCapture
 
 	/**
 	 * @brief Open from before a hook takes its numbers (a capture, a material's capture) until after it pushes its event, so
-	 * SequenceFloor stays at or below every number the hook takes. Nests on a thread.
+	 * SequenceFloor stays at or below every number the hook takes. Nests on a thread. A body that reads engine memory goes through
+	 * HoldSequence: a hold that a caught fault leaves open keeps SequenceFloor down for good. A local is for a body that can't fault.
 	 */
 	class SequenceHold
 	{
@@ -394,6 +390,24 @@ namespace SceneRenderer::SceneCapture
 	 * it only takes out records older than its number, however late it comes. Any thread.
 	 */
 	std::uint64_t SequenceFloor();
+	/** @brief The lowest number a SequenceHold keeps open, 0 for none, and its thread's id. For reports only. */
+	struct OpenHold
+	{
+		std::uint64_t number = 0;
+		std::uint32_t thread = 0;
+	};
+	OpenHold LowestHold();
+	/**
+	 * @brief After an exception ended a held body and its hold is closed: an error line with a_what, a_object's name if it can be read, and
+	 * the thread. Only the outermost hold's, whose object the hook was for. a_object may be null or freed.
+	 */
+	void NoteAbandoned(const char* a_what, const RE::NiAVObject* a_object);
+	/** @brief a_body() inside a SequenceHold, which closes on every way out, a structured exception's too. The exception goes on. */
+	template <class Body>
+	void HoldSequence(const char* a_what, const RE::NiAVObject* a_object, Body&& a_body)
+	{
+		Util::WhileHeld([] { return SequenceHold(); }, [&](const SequenceHold&) { a_body(); }, [&] { NoteAbandoned(a_what, a_object); });
+	}
 
 	NodeRecord CaptureNode(const RE::NiAVObject& a_object);
 	/** @brief Only a_fields of a node, for a hook's update. A fade field needs a BSFadeNode. */

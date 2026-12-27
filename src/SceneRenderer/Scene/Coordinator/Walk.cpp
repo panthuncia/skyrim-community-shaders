@@ -762,7 +762,6 @@ namespace SceneRenderer::Scene
 		source.vertexCount = a_geometry.vertexCount;
 		source.indexCount = a_geometry.triangleCount * (LineGeometryType(a_geometry.type) ? 2u : 3u);
 		source.lodEnds = { a_geometry.levelEnds[0][0] * 3u, a_geometry.levelEnds[0][1] * 3u };
-		source.detail = a_geometry.detail;
 		return ResolveGeometrySource(source, a_timer);
 	}
 
@@ -782,7 +781,6 @@ namespace SceneRenderer::Scene
 			source.vertexCount = a_geometry.vertexCount;
 			source.indexCount = range.indexCount;
 			source.firstIndex = range.firstIndex;
-			source.detail = a_geometry.detail;
 			const std::uint32_t slot = range.key ? ResolveGeometrySource(source, a_timer) : Tables::kSlotFree;
 			if (slot == Tables::kSlotFree)
 				return Tables::kSlotFree;
@@ -822,7 +820,6 @@ namespace SceneRenderer::Scene
 		source.vertexCount = a_geometry.vertexCount;
 		source.indexCount = a_geometry.altPrimCount * 3;
 		source.lodEnds = { a_geometry.levelEnds[1][0] * 3u, a_geometry.levelEnds[1][1] * 3u };
-		source.detail = a_geometry.detail;
 		source.layer = true;
 		return ResolveGeometrySource(source, a_timer);
 	}
@@ -906,7 +903,7 @@ namespace SceneRenderer::Scene
 			for (auto* owner : { &tables.geometryImports[slot].vertexOwner, &tables.geometryImports[slot].indexOwner })
 				if (*owner)
 					retirement.Open().imports.push_back(std::move(*owner));
-			tables.geometryImports[slot] = { vertexLease->generation, indexLease->generation, vertexLease->owner, indexLease->owner, a_source.detail };
+			tables.geometryImports[slot] = { vertexLease->generation, indexLease->generation, vertexLease->owner, indexLease->owner };
 			tables.NoteGeometry(slot);
 			tables.geometrySlotKey[slot] = slotKey;
 			tables.geometryLayerKey[slot] = a_source.layer ? 1 : 0;

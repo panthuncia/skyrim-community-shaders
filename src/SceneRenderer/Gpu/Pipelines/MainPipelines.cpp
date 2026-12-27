@@ -422,7 +422,7 @@ namespace SceneRenderer
 		l.residency.resident.store(ResidentMain(), std::memory_order_relaxed);
 		if (l.setSerial == 0)
 			return;
-		const auto published = PublishAdmitted(l, l.versions, l.setSerial, [&](SetVersion& a_version) {
+		PublishAdmitted(l, l.versions, l.setSerial, [&](SetVersion& a_version) {
 			ApplyClasses(a_version);
 			a_version.pipelines = l.setPipelines;
 			a_version.zGroupOf = l.zGroupOf;
@@ -442,10 +442,6 @@ namespace SceneRenderer
 				if (micros > r.longestWaitMicros.load(std::memory_order_relaxed))
 					r.longestWaitMicros.store(micros, std::memory_order_relaxed);
 			} });
-		if (published == Versions<SetVersion>::PublishResult::Published && DCLF::Diagnostics::Observe().parity)
-			if (const auto version = l.versions.published.Load())
-				if (deviceGenerated)
-					CheckClasses(*version);
 	}
 
 	std::uint32_t DrawPipelines::Impl::ResidentMain() const
@@ -674,151 +670,14 @@ namespace SceneRenderer
 	void DrawPipelines::Impl::ApplyClasses(SetVersion& a_version)
 	{
 		auto& l = lane;
-		// Each state class gets its own sets and signatures, since a set's pipelines may differ only in their shaders.
-		// Without device-generated commands the classes only count positions.
 		a_version.classes.resize(l.classMembers.size());
 		for (std::size_t c = 0; c < l.classMembers.size(); ++c) {
 			const auto& members = l.classMembers[c];
-			auto& sets = a_version.classes[c];
-			const auto live = std::ranges::find_if(members, [](std::uint32_t a_member) { return a_member != kFreeMember; });
-			// Every member left. No draw names the class, so its sets go with this version.
-			if (live == members.end()) {
-				sets = {};
-				continue;
-			}
-			const auto count = static_cast<std::uint32_t>(members.size());
-			// A free position draws nothing. It holds a live member, so the set never names a destroyed pipeline.
-			const auto memberAt = [&](std::uint32_t a_position) { return members[a_position] != kFreeMember ? members[a_position] : *live; };
-			for (std::uint32_t variant = 0; deviceGenerated && variant < kVariantCount; ++variant) {
-				const auto handleOf = [&](std::uint32_t a_position) {
-					return static_cast<const Built*>(l.setPipelines[memberAt(a_position)].get())->pipelines[variant]->GetHandle();
-				};
-				const auto name = fmt::format("DCLF indirect pipelines class {}{}", c, variant == kDepthVariant ? " (depth)" : "");
-				// Most classes hold few pipelines, so sets are sized to fit. Nothing else references this version, so an outgrown set is just remade.
-				if (sets.sets[variant] && count > sets.capacity[variant]) {
-					sets.signatures[variant] = {};
-					sets.sets[variant] = {};
-				}
-				if (!sets.sets[variant]) {
-					sets.capacity[variant] = std::min(std::bit_ceil(std::max(count, kFirstClassSetPipelines)), kMaxPipelines);
-					sets.initial[variant] = l.setPipelines[memberAt(0)];
-				}
-				if (const auto applied = ApplyToSet(sets.sets[variant], sets.written[variant], count, sets.capacity[variant], name.c_str(), handleOf,
-						[&] { return CreateSignature(sets, variant); });
-					applied != rhi::Result::Ok)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} with {} pipelines could not be made (result {})", name, count, static_cast<std::uint32_t>(applied)));
-			}
-			sets.applied = count;
+			const bool live = std::ranges::any_of(members, [](std::uint32_t a_member) { return a_member != kFreeMember; });
+			a_version.classes[c] = live ? static_cast<std::uint32_t>(members.size()) : 0u;
 		}
 		a_version.classOf = l.classOf;
 		a_version.classOf.resize(l.setPipelines.size(), kNoSetClass);
-	}
-
-	template <class Check>
-	void DrawPipelines::Impl::CheckClassMembers(const SetVersion& a_version, std::uint32_t a_class, const std::vector<std::uint32_t>& a_members,
-		std::vector<std::uint8_t>& a_seen, Check&& a_check)
-	{
-		const auto& sets = a_version.classes[a_class];
-		const auto pipelines = static_cast<std::uint32_t>(a_version.pipelines.size());
-		auto builtOf = [&](std::uint32_t a_index) {
-			return a_index < pipelines ? static_cast<const Built*>(a_version.pipelines[a_index].get()) : nullptr;
-		};
-		// Every position is checked against the set's initial pipeline, which free positions also hold.
-		const Built* initial = static_cast<const Built*>(sets.initial[0].get());
-		for (std::uint32_t i = 0; i < sets.applied && i < a_members.size(); ++i) {
-			const std::uint32_t member = a_members[i];
-			if (member == kFreeMember)
-				continue;
-			const Built* built = builtOf(member);
-			a_check(built != nullptr, [&] { return fmt::format("class {} index {}: member {} is not among the version's {} pipelines", a_class, i, member, pipelines); });
-			if (!built)
-				continue;
-			++a_seen[member];
-			const std::uint32_t word = (a_class << kSetClassShift) | i;
-			const std::uint32_t stored = member < a_version.classOf.size() ? a_version.classOf[member] : kNoSetClass;
-			a_check(stored == word, [&] {
-				return fmt::format("pipeline {} at class {} index {}: class word {:#x}, expected {:#x}", member, a_class, i, stored, word);
-			});
-			// A set's pipelines must have its initial pipeline's fixed-function state.
-			if (initial && initial != built) {
-				KeyDifference fields;
-				a_check(SameState(built->stateClass, initial->stateClass, &fields), [&] {
-					return fmt::format("pipeline {} (class {} index {}) differs from the class's initial pipeline: {}", member, a_class, i, fields.fields);
-				});
-			}
-			for (std::uint32_t v = 0; v < kVariantCount; ++v) {
-				if (i >= sets.written[v].size() || !built->pipelines[v])
-					continue;
-				const auto expected = built->pipelines[v]->GetHandle();
-				const auto& written = sets.written[v][i];
-				a_check(written.index == expected.index && written.generation == expected.generation, [&] {
-					return fmt::format("class {} variant {} index {}: handle {}/{} written, pipeline {}'s is {}/{}", a_class, v, i, written.index, written.generation,
-						member, expected.index, expected.generation);
-				});
-			}
-		}
-	}
-
-	void DrawPipelines::Impl::CheckClasses(const SetVersion& a_version)
-	{
-		auto& l = lane;
-		auto& parity = l.classParity;
-		const auto pipelines = static_cast<std::uint32_t>(a_version.pipelines.size());
-		std::uint32_t logged = 0;
-		auto check = [&](bool a_equal, auto&& a_describe) {
-			if (a_equal) {
-				parity.Check(true);
-				return;
-			}
-			const std::string text = a_describe();
-			parity.Check(false, [&] { return text; });
-			if (logged++ < kMaxLoggedFailures)
-				logger::warn("[DCLF] set class parity (version of {} indices, {} classes): {} <- SET CLASS", pipelines, a_version.classes.size(), text);
-		};
-		check(a_version.classOf.size() == pipelines && a_version.classes.size() <= l.classMembers.size(),
-			[&] { return fmt::format("the version holds {} class words for {} indices, {} classes of the lane's {}", a_version.classOf.size(), pipelines,
-					  a_version.classes.size(), l.classMembers.size()); });
-		std::vector<std::uint8_t> seen(pipelines, 0);
-		// Deferred keys and free indices are in no class.
-		std::vector<std::uint8_t> classless(pipelines, 0);
-		std::uint64_t expected = 0;
-		for (std::uint32_t g = 0; g < pipelines; ++g) {
-			const auto* built = static_cast<const Built*>(a_version.pipelines[g].get());
-			classless[g] = !built || built->deferredOnly ? 1 : 0;
-			expected += classless[g] ? 0u : 1u;
-		}
-		std::uint64_t members = 0;
-		ankerl::unordered_dense::map<StateClassKey, std::uint32_t, StateClassHash, StateClassEqual> initials;
-		for (std::uint32_t c = 0; c < a_version.classes.size() && c < l.classMembers.size(); ++c) {
-			const auto& sets = a_version.classes[c];
-			const auto& classMembers = l.classMembers[c];
-			const auto live = static_cast<std::uint32_t>(std::ranges::count_if(classMembers, [](std::uint32_t a_member) { return a_member != kFreeMember; }));
-			members += live;
-			if (!live) {
-				check(sets.applied == 0 && !sets.sets[0] && !sets.sets[1], [&] { return fmt::format("class {} has no members and still has sets", c); });
-				continue;
-			}
-			check(sets.applied == classMembers.size(), [&] {
-				return fmt::format("class {} applies {} positions of its {}", c, sets.applied, classMembers.size());
-			});
-			for (std::uint32_t v = 0; v < kVariantCount; ++v)
-				check(sets.written[v].size() == sets.applied && sets.sets[v] && sets.signatures[v] && sets.initial[v], [&] {
-					return fmt::format("class {} variant {}: {} handles written for {} applied, set {}, signature {}, initial {}", c, v, sets.written[v].size(), sets.applied,
-						sets.sets[v] ? "made" : "missing", sets.signatures[v] ? "made" : "missing", sets.initial[v] ? "held" : "missing");
-				});
-			if (const auto* initial = static_cast<const Built*>(sets.initial[0].get())) {
-				const auto inserted = initials.try_emplace(initial->stateClass, c);
-				check(inserted.second, [&] { return fmt::format("classes {} and {} have equal state", inserted.first->second, c); });
-			}
-			CheckClassMembers(a_version, c, classMembers, seen, check);
-		}
-		check(members == expected, [&] { return fmt::format("the classes hold {} pipelines in all, the version {}", members, expected); });
-		for (std::uint32_t g = 0; g < pipelines; ++g)
-			check(seen[g] == (classless[g] ? 0 : 1), [&] {
-				return fmt::format("pipeline {} is in {} classes (class word {:#x})", g, seen[g], g < a_version.classOf.size() ? a_version.classOf[g] : kNoSetClass);
-			});
-		l.classParityChecks.store(parity.checks, std::memory_order_relaxed);
-		l.classParityMismatches.store(parity.mismatches, std::memory_order_relaxed);
 	}
 
 	void DrawPipelines::Impl::BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, std::span<const std::byte> a_vertex,
@@ -865,7 +724,6 @@ namespace SceneRenderer
 		for (std::uint32_t variant = 0; variant < kVariantCount; ++variant) {
 			const bool depthOnly = variant == kDepthVariant;
 			PipelineDesc desc(a_layout, a_program->vertex, a_program->pixel, a_targets.depth);
-			desc.flags.flags = DrawPipelines::Get().IndirectBindable() ? rhi::PipelineFlags_IndirectBindable : rhi::PipelineFlags_None;
 			desc.raster.rs.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : rhi::CullMode::Back;
 			desc.raster.rs.fill = RasterWireframe(a_key.rasterFlags) ? rhi::FillMode::Wireframe : rhi::FillMode::Solid;
 			desc.Lines(RasterLines(a_key.rasterFlags));
@@ -1055,11 +913,9 @@ namespace SceneRenderer
 		for (std::uint32_t variant = 0; variant < kVariantCount; ++variant) {
 			const bool depthOnly = variant == kDepthVariant;
 			PipelineDesc desc(a_layout, a_program->vertex, depthOnly ? a_program->depthPixel : a_program->pixel, a_targets.depth);
-			desc.flags.flags = DrawPipelines::Get().IndirectBindable() ? rhi::PipelineFlags_IndirectBindable : rhi::PipelineFlags_None;
 			desc.Lines(RasterLines(a_key.rasterFlags));
 			auto& raster = desc.raster.rs;
 			raster.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : rhi::CullMode::Back;
-			// An execution set's pipelines must share depth bias, so a biased decal gets its own state class.
 			if (a_key.rasterFlags & kRasterDecalNudge) {
 				raster.depthBias = a_state.depthBias;
 				raster.depthBiasClamp = a_state.depthBiasClamp;
@@ -1358,7 +1214,7 @@ namespace SceneRenderer
 				CheckPulledBindings(pulledVertex, false);
 				CheckPulledBindings(pulledPixel, true);
 				CheckVertexAttributes(a_from.vertexAttributes, a_key.vertexLayout);
-				// The device-generated stages bind the registers the pulled ones read, so the commit resolves them for both.
+				// The unpulled stages bind the registers the pulled ones read, so the commit resolves them for both.
 				for (const auto variant : { kColorVariant, kDepthVariant }) {
 					AddUsage(vertex, false, built->usage[variant]);
 					AddUsage(pixel, true, built->usage[variant]);
@@ -1389,26 +1245,6 @@ namespace SceneRenderer
 		return built;
 	}
 
-	rhi::Result DrawPipelines::Impl::CreateSignature(SetVersion::ClassSets& a_class, std::uint32_t a_variant)
-	{
-		// No vertex buffer arguments, since the vertex stages pull their attributes
-		// (VUID-VkGeneratedCommandsInfoEXT-indirectCommandsLayout-11079).
-		rhi::IndirectArg args[4]{};
-		args[0].kind = rhi::IndirectArgKind::PipelineIndex;
-		args[1].kind = rhi::IndirectArgKind::Constant;
-		// DrawSequence bytes 4-99 go to the push data.
-		args[1].u.rootConstants = { 0, 0, kDrawPushArgumentWords };
-		args[2].kind = rhi::IndirectArgKind::IndexBuffer;
-		args[3].kind = rhi::IndirectArgKind::DrawIndexed;
-		rhi::CommandSignatureDesc desc{};
-		desc.args = { args, 4 };
-		desc.byteStride = sizeof(DrawSequence);
-		// One per state class and variant, so a call selects only from its class's set.
-		desc.pipelineSet = a_class.sets[a_variant]->GetHandle();
-		desc.explicitPreprocess = true;
-		return device.CreateCommandSignature(desc, layout->GetHandle(), a_class.signatures[a_variant]);
-	}
-
 	IndirectState GetIndirectState(const PipelineCatalog& a_catalog)
 	{
 		const auto& pipelines = DrawPipelines::Get();
@@ -1417,17 +1253,7 @@ namespace SceneRenderer
 		if (!IndirectStateValid(a_catalog))
 			return state;
 		auto version = std::static_pointer_cast<const DrawPipelines::Impl::SetVersion>(a_catalog.setVersion);
-		state.classes.resize(version->classes.size());
-		for (std::size_t c = 0; c < version->classes.size(); ++c) {
-			const auto& sets = version->classes[c];
-			for (std::uint32_t variant = 0; variant < kVariantCount; ++variant) {
-				if (sets.sets[variant])
-					state.classes[c].sets[variant] = sets.sets[variant]->GetHandle();
-				if (sets.signatures[variant])
-					state.classes[c].signatures[variant] = sets.signatures[variant]->GetHandle();
-			}
-			state.classes[c].pipelines = sets.applied;
-		}
+		state.classes = version->classes;
 		state.classOf = version->classOf;
 		state.zGroups = version->zGroupOf;
 		state.zPipelines.reserve(version->zGroupFirst.size());

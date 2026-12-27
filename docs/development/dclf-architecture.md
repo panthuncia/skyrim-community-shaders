@@ -433,7 +433,6 @@ No table has a fixed capacity. All buffers that recordings bind are one set (`Sc
 3. The **sealed set** names one version of every buffer. Recordings are made against it, and the frame adopts it with them.
 
 The sequence buffers can hold every draw the scene can produce. A bound past the device's limits is a hard failure, never a silent drop.
-`CS_DCLF_TABLE_START=small` starts all tables small, to test growth.
 
 ## Epochs and the graph
 
@@ -456,20 +455,12 @@ draws nothing.
 Fade state and tree wind run on the async compute queue in the depth epoch. They compute the **next** frame's values: two buffers alternate, and the
 draws read the one from the frame before. If a consumer followed in the same frame, the graphics queue would have to wait for the compute queue.
 
-### Device-generated commands and buckets
+### Buckets
 
-A draw needs its pipeline bound. There are two ways to do it from the GPU, and the device decides (`DrawPipelines::DeviceGenerated`):
+A draw needs its pipeline bound. The GPU path records one counted indirect draw per pipeline, a **bucket**, in every pass and view. A device without
+counted indirect draws uses the [CPU-driven pipeline](#the-cpu-driven-pipeline) for every cell.
 
-- **Device-generated commands** (`VK_EXT_device_generated_commands` with pipeline sets: NVIDIA). A draw's data names its pipeline. DCLF uses them for the colour draws.
-- **Buckets.** One counted indirect draw per pipeline. DCLF uses them for the depth prepass, the shadows and the other views everywhere, and for colour on devices without pipeline sets.
-
-A device without counted indirect draws uses the [CPU-driven pipeline](#the-cpu-driven-pipeline) for every cell.
-
-Rules for device-generated commands:
-
-- **One pipeline set per state class.** All pipelines of a set must share every fixed-function state, output interface, and use of depth export. Otherwise draws get another pipeline's state.
-- **Preprocessing is explicit**, because implicit preprocessing leaves the GPU idle before each call on NVIDIA.
-- **New pipelines go into a set version that no recording holds** (`SetVersion`).
+A recording holds the version of the main pipeline set it was made with (`SetVersion`), so its pipelines live as long as it does.
 
 ## GPU culling
 
@@ -659,8 +650,8 @@ three as structured buffers, indexed by the draw's object word.
 
 ### Vertex pulling and identical positions
 
-Every DCLF vertex stage reads its vertices from buffers itself. No pipeline has vertex input state. Why: with device-generated commands, all pipelines of
-one set must share fixed state, and the scene's pipelines span every vertex layout.
+Every DCLF vertex stage reads its vertices from buffers itself. No pipeline has vertex input state. Why: the scene's pipelines
+span every vertex layout, and one bucket can then draw objects of different layouts.
 
 - The layout comes from the pipeline row. An attribute the layout lacks reads (0, 0, 0, 1), as the input assembler gives (`DCLFHasAttribute`).
 - What a stage reads is a mask kept by hand beside its defines (`VertexAttributesOf` in `ShaderPrograms.cpp`, `DCLFPulledInput` in the shaders). The two
@@ -1027,7 +1018,7 @@ line lists. Its reasons are the values of `ShadowReject`. A fade does not count,
 
 #### Shadow draws
 
-- One indirect draw per pipeline and view. These are plain indirect draws and not device-generated commands, which cost more here.
+- One indirect draw per pipeline and view.
 - Pipelines whose pixel stage can discard are kept apart from depth-only ones (`FragmentFactsOf`). On NVIDIA, mixing them in one set puts the whole set on
   late depth testing.
 - Each view draws with its own raster state: bias, slope and cull mode. In a sunlit interior, Interior Sun can draw casters double-sided.
@@ -1110,8 +1101,8 @@ the legacy binding model, `auto` uses the CPU in exteriors too. Without counted 
   the same verdicts, bit for bit, so none uses fused multiply-add.
 - **Sites** (`Sites.cpp`) replace the draw epochs at the same points of the frame: shadow, depth, colour, forward, first person, water mask and water. The render thread records each
   site's draws into the epoch's command list.
-- **Recording** (`CS_DCLF_CPU_RECORD`). With `indirect`, the default, the cull jobs write the draws into a buffer, and the render thread records one indirect
-  draw per run of a pipeline. With `serial` it records each draw. Decals, forward and refraction are always recorded one by one, as one ordered stream.
+- **Recording.** The cull jobs write the draws into a buffer, and the render thread records one indirect draw per run of a pipeline. Decals, forward and
+  refraction are recorded one by one, as one ordered stream.
 - **Stale geometry.** A list can name a geometry slot that was given away since. Such a draw is left out (`ViewBatchSet::indexContents`).
 - **Fades and visibility** come from the CPU fade stage and the CPU cull's verdicts.
 - **Frame state** is kept per slot. A slot is reused once the GPU has finished the frame that used it.

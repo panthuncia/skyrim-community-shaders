@@ -10,9 +10,12 @@
 // while holding the heap's lock would hang the game in the dump. The crash handler writes the faulting thread and its exception
 // pointers into a shared section (CrashDumpShared.h), signals the helper and waits for it.
 
+#include <array>
 #include <csignal>
 #include <cstring>
 #include <mutex>
+
+extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace CrashDump
 {
@@ -144,6 +147,102 @@ namespace CrashDump
 			return whole && walk.found;
 		}
 
+		// The stacks logged for faults in this DLL, and what one takes at most.
+		constexpr std::uint32_t kStackLimit = 8;
+		constexpr std::size_t kStackFrames = 24;
+
+		struct StackFrame
+		{
+			std::uintptr_t base = 0;    // of the image, 0 outside every image (a hook's trampoline)
+			std::uintptr_t offset = 0;  // from base
+			char module[32]{};
+		};
+		struct FaultStack
+		{
+			const CONTEXT* context = nullptr;
+			std::array<StackFrame, kStackFrames> frames;
+			std::size_t count = 0;
+		};
+
+		/** @brief The base of the image a_address is in, or 0. It asks the system and not the loader, whose lock another thread may hold. */
+		std::uintptr_t ImageOf(std::uintptr_t a_address)
+		{
+			MEMORY_BASIC_INFORMATION info{};
+			if (!VirtualQuery(reinterpret_cast<LPCVOID>(a_address), &info, sizeof(info)) || info.State != MEM_COMMIT || info.Type != MEM_IMAGE)
+				return 0;
+			return reinterpret_cast<std::uintptr_t>(info.AllocationBase);
+		}
+
+		/** @brief An image's name from its own export table, empty for one with none. */
+		void NameImage(std::uintptr_t a_base, char (&a_out)[32])
+		{
+			const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(a_base);
+			const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(a_base + dos->e_lfanew);
+			const auto& directory = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
+			if (!directory.VirtualAddress || !directory.Size)
+				return;
+			const auto* name = reinterpret_cast<const char*>(a_base + reinterpret_cast<const IMAGE_EXPORT_DIRECTORY*>(a_base + directory.VirtualAddress)->Name);
+			for (std::size_t at = 0; at + 1 < sizeof(a_out) && name[at] > ' ' && name[at] <= '~'; ++at)
+				a_out[at] = name[at];
+		}
+
+		/** @brief GuardedWalk's: the faulting thread's frames, the fault's own first. No allocation and no loader call. What it has when a fault ends it stays. */
+		void WalkFaultStack(void* a_data)
+		{
+			auto& stack = *static_cast<FaultStack*>(a_data);
+			CONTEXT walk = *stack.context;
+			while (walk.Rip && stack.count < stack.frames.size()) {
+				auto& frame = stack.frames[stack.count];
+				frame.base = ImageOf(walk.Rip);
+				frame.offset = walk.Rip - frame.base;
+				++stack.count;
+				if (frame.base)
+					NameImage(frame.base, frame.module);
+				DWORD64 base = 0;
+				if (auto* function = RtlLookupFunctionEntry(walk.Rip, &base, nullptr)) {
+					void* handlerData = nullptr;
+					DWORD64 establisher = 0;
+					RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, walk.Rip, function, &walk, &handlerData, &establisher, nullptr);
+				} else {
+					walk.Rip = *reinterpret_cast<const volatile DWORD64*>(walk.Rsp);
+					walk.Rsp += sizeof(DWORD64);
+				}
+			}
+		}
+
+		/**
+		 * @brief The callers of a fault in this DLL, as module+offset, so a report names the hook and the plugin that led to it. The text is made on
+		 * the stack, in lines short enough for the logger's own buffer. Called after the fault's own line, so the logger is known to work here.
+		 */
+		void LogFaultStack(const EXCEPTION_POINTERS& a_exception)
+		{
+			const auto self = reinterpret_cast<std::uintptr_t>(&__ImageBase);
+			if (!a_exception.ContextRecord || ImageOf(reinterpret_cast<std::uintptr_t>(a_exception.ExceptionRecord->ExceptionAddress)) != self)
+				return;
+			static std::atomic<std::uint32_t> logged{ 0 };
+			if (logged.fetch_add(1, std::memory_order_relaxed) >= kStackLimit)
+				return;
+			FaultStack stack{ .context = a_exception.ContextRecord };
+			(void)GuardedWalk(&WalkFaultStack, &stack);
+			const auto game = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+			constexpr std::size_t kPerLine = 3;
+			for (std::size_t first = 0; first < stack.count; first += kPerLine) {
+				char line[192];
+				char* to = line;
+				const auto room = [&] { return static_cast<std::size_t>(std::end(line) - to); };
+				to = fmt::format_to_n(to, room(), "[CRASH] stack {}:", first).out;
+				for (std::size_t at = first; at < (std::min)(first + kPerLine, stack.count); ++at) {
+					const auto& frame = stack.frames[at];
+					const char* const name = frame.base == game ? "game" : static_cast<const char*>(frame.module);
+					if (*name)
+						to = fmt::format_to_n(to, room(), " {}+{:#x}", name, frame.offset).out;
+					else
+						to = fmt::format_to_n(to, room(), " {:#x}+{:#x}", frame.base, frame.offset).out;
+				}
+				spdlog::default_logger_raw()->log(spdlog::level::warn, spdlog::string_view_t(line, static_cast<std::size_t>(to - line)));
+			}
+		}
+
 		/**
 		 * @brief Logs what a player can try when a fault is in the driver's present, where other programs hook in. It runs at first chance
 		 * because the first presents come before KeepFilter: a crash logger's filter may take such a crash without calling OnUnhandled.
@@ -244,6 +343,7 @@ namespace CrashDump
 			logger::warn("[CRASH] first-chance exception {}; a handler may still catch it{}", Describe(*a_exception->ExceptionRecord),
 				index + 1 == kFirstChanceLogLimit ? " (later first-chance faults are not logged)" : "");
 			spdlog::default_logger()->flush();
+			LogFaultStack(*a_exception);
 			LogPresentAdvice(*a_exception);
 			spdlog::default_logger()->flush();
 			return EXCEPTION_CONTINUE_SEARCH;

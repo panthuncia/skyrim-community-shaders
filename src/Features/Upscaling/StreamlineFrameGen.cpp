@@ -408,8 +408,7 @@ bool Streamline::SetDLSSGMode(bool a_enable, uint32_t a_renderWidth, uint32_t a_
 	return succeeded;
 }
 
-bool Streamline::SetFSRFrameGen(bool a_enable, bool a_hdr,
-	bool a_debugView, bool a_debugTearLines, bool a_debugPacingLines, bool a_onlyPresentGenerated)
+bool Streamline::SetFSRFrameGen(bool a_enable, bool a_hdr)
 {
 	// The caller retries until the runtime-loaded plugin accepts the option.
 	if (!initialized || !featureFSRFG || !g_sl.slFSRFrameGenerationSetOptions)
@@ -421,10 +420,6 @@ bool Streamline::SetFSRFrameGen(bool a_enable, bool a_hdr,
 	sl::FSRFrameGenOptions options{};
 	options.enabled = a_enable ? sl::Boolean::eTrue : sl::Boolean::eFalse;
 	options.colorBuffersHDR = a_hdr ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-	options.debugView = a_debugView ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-	options.debugTearLines = a_debugTearLines ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-	options.debugPacingLines = a_debugPacingLines ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-	options.onlyPresentGenerated = a_onlyPresentGenerated ? sl::Boolean::eTrue : sl::Boolean::eFalse;
 	// FFX places its interpolated frame at (average frametime - variance * varianceFactor -
 	// safetyMarginInMs), not at the midpoint. Cutting that subtraction gives fewer visible hitches
 	// when a frame cap is in force, and costs next to nothing uncapped.

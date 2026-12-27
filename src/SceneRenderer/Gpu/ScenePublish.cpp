@@ -1472,10 +1472,11 @@ namespace SceneRenderer::ScenePublish
 			TreeLane::Leaving(a_root, false);
 			return;
 		}
-		const SceneCapture::SequenceHold hold;
-		const auto ticket = SceneCapture::NextSequence();
-		const auto records = TreeLane::Capture(a_root);
-		TreeLane::Attached(a_root, TreeLane::Root::Listed, ticket, records, ValueLane::ReadAttached(a_root, ticket, records));
+		SceneCapture::HoldSequence("a listed root's capture", &a_root, [&] {
+			const auto ticket = SceneCapture::NextSequence();
+			const auto records = TreeLane::Capture(a_root);
+			TreeLane::Attached(a_root, TreeLane::Root::Listed, ticket, records, ValueLane::ReadAttached(a_root, ticket, records));
+		});
 	}
 
 	bool ReadLight(const RE::BSLight& a_light, LightRecord& a_out)

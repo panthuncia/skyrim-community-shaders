@@ -435,6 +435,7 @@ void RenderGraphRuntime::MakeBuildManager(std::unique_ptr<Impl>& state)
 void RenderGraphRuntime::Activate(std::unique_ptr<Impl>& state)
 {
 	impl = std::move(state);
+	impl->CheckUploadQueue();
 	logger::info("[ORG] Render graph runs natively on BasicRHI's {} device; submissions go to its queues directly",
 		RenderGraph::Backend::Name(RenderGraph::Backend::Active()));
 	// Nsight Perf's Vulkan backend on the native device: frame boundaries under the native queue lock, the graph's passes as ranges.

@@ -253,7 +253,6 @@ namespace SceneRenderer::Direct::detail
 	{
 		auto& run = a_slot.runs.emplace_back();
 		run.site = a_site;
-		run.record = FrameMode().record;
 		run.slot = &a_slot;
 		run.device = S().device;
 		return run;
@@ -278,7 +277,7 @@ namespace SceneRenderer::Direct::detail
 
 	void ArriveColour(FrameSlot& a_slot);
 
-	/** @brief A culled batch for the queue, with its indirect draws written in Indirect mode. */
+	/** @brief A culled batch for the queue, with its indirect draws written if its view draws them. */
 	CulledBatch* FinishCulled(FrameSlot& a_slot, SiteRun& a_run, SiteView& a_view, CullArena& a_arena, const CulledBatch& a_culled,
 		const RecordBindings& a_bindings)
 	{
@@ -551,18 +550,11 @@ namespace SceneRenderer::Direct::detail
 		if (DrawsIndirect(a_run, a_view))
 			context.indirect = &slot.indirect;
 		const bool valid = BeginList(context);
-		// Draw casters nearest the light first. Fewer depth writes survive and HiZ rejects more tiles.
-		if (a_run.site == Site::Shadow && !context.indirect) {
-			batches = AwaitAll(a_run, a_view);
-			if (valid)
-				RecordSortedBatches(context, batches, a_view.view.clipPlanes[4]);
-		} else {
-			for (std::size_t i = 0; i < a_view.list->size(); ++i) {
-				const auto& batch = Await(a_run, a_view, i);
-				batches.push_back(&batch);
-				if (valid && batch.count)
-					RecordBatch(context, batch);
-			}
+		for (std::size_t i = 0; i < a_view.list->size(); ++i) {
+			const auto& batch = Await(a_run, a_view, i);
+			batches.push_back(&batch);
+			if (valid && batch.count)
+				RecordBatch(context, batch);
 		}
 		a_list.EndPass();
 		return batches;
@@ -1112,16 +1104,11 @@ namespace SceneRenderer::Direct::detail
 			return true;
 		}
 
-		/** @brief Render thread. Grows the slot's draw buffer to what its last frame used plus slack. None outside Indirect mode. */
+		/** @brief Render thread. Grows the slot's draw buffer to what its last frame used plus slack. */
 		void EnsureDrawBuffer(FrameSlot& a_slot)
 		{
 			auto& s = S();
 			const std::uint32_t reserved = a_slot.drawCursor.exchange(0, std::memory_order_relaxed);
-			if (FrameMode().record != RecordMode::Indirect) {
-				a_slot.indirect = {};
-				a_slot.drawBuffer.reset();
-				return;
-			}
 			if (!s.indirectSignature) {
 				rhi::IndirectArg draw{};
 				draw.kind = rhi::IndirectArgKind::DrawIndexed;
@@ -1305,13 +1292,6 @@ namespace SceneRenderer::Direct
 		if (auto* slot = S().current)
 			slot->refractionBegun = false;
 		S().handedOff = nullptr;
-	}
-
-	Mode FrameMode()
-	{
-		Mode mode = ModeOf(FrameToggles());
-		mode.cpu = CpuFrame();
-		return mode;
 	}
 
 	namespace

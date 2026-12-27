@@ -21,7 +21,6 @@ namespace SceneRenderer::Api
 	{
 		std::string_view name;
 		std::shared_ptr<const void> (*build)(const PayloadProductBuild& a_build) = nullptr;
-		void (*carried)(const std::shared_ptr<const void>& a_product) = nullptr;
 		void (*install)(std::shared_ptr<const void> a_product) = nullptr;
 	};
 }

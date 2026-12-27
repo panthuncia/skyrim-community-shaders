@@ -133,38 +133,6 @@ namespace DCLF::Features::Shadows::Native
 		std::array<float, 3> start{}, end{};
 		// The sun's descriptors after the maps' bookkeeping, kept or not (CaptureSet only): Deferred's cascade record reads them.
 		std::vector<MapValues> descriptors;
-		// The render side: which cascades' boxes the refit to the drawn camera moved, and their light transforms as the game
-		// half made them (the sun trace's reference).
-		std::array<bool, 3> refit{};
-		std::array<std::array<float, 16>, 3> fitted{};
-		// Which cascades' maps keep an earlier frame's draw. Their light transforms are that draw's.
-		std::array<bool, 3> reused{};
-	};
-
-	/**
-	 * @brief What the sun's camera update was given and what it left, read on the game side right after it (the sun trace's record;
-	 * SunWatch.cpp). The cascades are fitted to this view camera; the frame is drawn with the render side's.
-	 */
-	struct SunFit
-	{
-		bool valid = false;
-		std::uint64_t serial = 0;  // counts the game half's sun updates
-		// The view camera the cascades cover: its place, its axes (forward, up, right) and its frustum.
-		std::array<float, 3> eye{}, lastEye{}, dir{}, up{}, right{};
-		RE::NiFrustum frustum{};
-		// The light's direction, the smoothed direction the cameras took, and the smoothing's state.
-		std::array<float, 3> lightDir{}, sunDir{};
-		float sunUpdate = 0.0f;
-		std::uint32_t sunUpdateMode = 0;
-		float viewShadowDistance = 0.0f;
-		struct Cascade
-		{
-			std::array<float, 3> eye{};  // the cascade camera's place
-			RE::NiFrustum frustum{};
-			std::array<std::int32_t, 4> port{};  // the descriptor's: left, right, top, bottom
-			float unitsPerTexel = 0.0f;
-		};
-		std::array<Cascade, 3> cascades{};
 	};
 
 	/**
@@ -191,21 +159,11 @@ namespace DCLF::Features::Shadows::Native
 		SunSplits sun;
 		MaskSettings mask;
 		CasterBoards boards;
-		SunFit fit;                    // while the sun trace is on
 		std::uint32_t freeSlices = 0;  // kSHADOWMAPS's slices free for the local lights, a bit each
 
 		/** @brief The light a_light keys, or null. */
 		const ShadowLight* Find(const RE::BSShadowLight* a_light) const;
 	};
-
-	/** @brief Whether the sun trace runs (a capture's session or CS_DCLF_SHADOW_TRACE=1; SunWatch.cpp). Any thread. */
-	bool SunTraceActive();
-
-	/**
-	 * @brief The sun trace, render side at the end of the shadow maps: keeps the values of the views the frame captured, for the
-	 * row the world masks write.
-	 */
-	void TraceSunMaps();
 
 	/** @brief a_light's values (no maps' bookkeeping): for a scene drawn where it is read (a menu scene). */
 	ShadowLight ReadLight(const RE::BSShadowLight& a_light);

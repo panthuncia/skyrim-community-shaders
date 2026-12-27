@@ -63,7 +63,6 @@ namespace SceneRenderer::Api
 	{
 	public:
 		rhi::Device device;
-		bool smallStart = false;  // CS_DCLF_TABLE_START=small starts growable tables tiny, so growth runs early and often
 
 		/** @brief A named, materialized structured buffer. Shaders read it through its SRV. */
 		std::shared_ptr<org::Buffer> StructuredBuffer(std::uint32_t a_elements, std::uint32_t a_stride, const char* a_name, bool a_unorderedAccess = false) const;
@@ -157,7 +156,7 @@ namespace SceneRenderer::Extensions
 	// Every call below except PostSceneResourceInputs runs the vertex stream's resources first, then the rest in registration order.
 
 	/** @brief Render thread. Every setup. If the vertex stream's gives no state, the rest are skipped. */
-	SceneResourceStates SetUpSceneResources(rhi::Device a_device, bool a_smallStart);
+	SceneResourceStates SetUpSceneResources(rhi::Device a_device);
 	/** @brief Render thread. Registers every state's buffers with a_graph. */
 	void RegisterSceneResources(org::RenderGraph& a_graph, const SceneResourceStates& a_states);
 	/** @brief Snapshot builder. Every state's requirements. */

@@ -24,6 +24,7 @@
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <rhi.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -57,13 +58,10 @@ namespace SceneRenderer::Draws
 			const PassFrame& frame;
 			rhi::CommandList& commands;
 			rhi::ResourceHandle sequences;
-			rhi::ResourceHandle count;
-			rhi::ResourceHandle classCounts;
 			const rhi::PassBeginInfo& begin;  // depth attached, no colours
 			const rhi::DepthAttachment& depth;
 			PassStats* stats;
 			std::uint32_t statsSlot;  // the run's statistics range (PassStats::RangeOf)
-			org::RunRef run;          // the run being recorded: its preprocess state list
 		};
 
 		/**
@@ -156,129 +154,20 @@ namespace SceneRenderer::Draws
 				stats->Resolve(commands, statsSlot, depthKind);
 		}
 
-		/** @brief Begins a draw pass identically on the command list and on a preprocess state list. */
-		void BeginDrawPass(rhi::CommandList& a_list, const rhi::PassBeginInfo& a_begin, const PassFrame& a_frame, const PreparedDraws& a_prepared, const org::RunRef& a_run)
-		{
-			a_list.BeginPass(a_begin);
-			a_list.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
-			a_list.BindLayout(a_frame.indirect.layout);
-			PushFrameWords(a_list, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_run);
-		}
-
-		/**
-		 * @brief The colour segment's passes and calls, one call per state class with a sub-range.
-		 * Each call uses its class's signature, so an execution set holds pipelines of one fixed-function state only.
-		 */
+		/** @brief The colour segment's passes, whose plain bucket draws share one layout, push data and index buffer. */
 		struct ColourPasses
 		{
-			const PassFrame& frame;
 			rhi::PassBeginInfo mainBegin;
 			rhi::PassBeginInfo decalBegin;
 			rhi::PassBeginInfo decalDepthBegin;
-			rhi::ResourceHandle count, classCounts;  // the decal groups' count words; every other sub-range's (ClassCountWord)
-			// Plain bucket draws replace the classes' main calls.
-			bool plainMain = false;
-			// Plain bucket draws replace the terrain groups' calls.
-			bool plainTerrain = false;
-			// Plain bucket draws replace the decal groups' calls.
-			bool plainDecals = false;
 			bool anyDecals = false;      // any range of the second pass drawn
 			bool anyDecalDepth = false;  // any depth-prepass range drawn
-
-			/** @brief Class a_class's call of range a_range with a_variant's signature. A decal group's classes share one count word. */
-			IndirectCall Call(std::uint32_t a_class, std::uint32_t a_range, std::uint32_t a_variant) const
-			{
-				const auto& range = frame.classes[a_class].ranges[a_range];
-				const bool decal = a_range >= ClassRangeOfSlot(0) && a_range < ClassRangeOfSlot(kDecalGroups);
-				const std::uint32_t word = decal ? DecalCountWord(a_range - ClassRangeOfSlot(0)) : ClassCountWord(a_class, a_range);
-				IndirectCall call{ frame.indirect.classes[a_class].signatures[a_variant], std::uint64_t(range.first) * sizeof(DrawSequence), decal ? count : classCounts,
-					std::uint64_t(word) * sizeof(std::uint32_t), range.capacity };
-				call.stateClass = a_class;
-				return call;
-			}
-			template <class Each>
-			void RangeCalls(std::uint32_t a_range, std::uint32_t a_variant, Each&& a_each) const
-			{
-				for (std::uint32_t c = 0; c < frame.classes.size() && c < frame.indirect.classes.size(); ++c)
-					if (frame.classes[c].ranges[a_range].capacity)
-						a_each(Call(c, a_range, a_variant));
-			}
-			bool RangeDrawn(std::uint32_t a_slot) const
-			{
-				bool drawn = false;
-				RangeCalls(ClassRangeOfSlot(a_slot), kColorVariant, [&](const IndirectCall&) { drawn = true; });
-				return drawn;
-			}
-			template <class Each>
-			void MainDraws(Each&& a_each) const
-			{
-				if (!plainMain)
-					RangeCalls(kClassRangeMain, kColorVariant, a_each);
-			}
-			// The second pass's ranges are in Extensions::MainRanges order. Terrain Blending's replay follows the engine's opaque groups.
-			bool Plain(std::uint32_t a_slot) const { return a_slot >= kDecalGroups ? plainTerrain : plainDecals; }
-			template <class Each, class PlainDraws>
-			void SecondPass(Each&& a_each, PlainDraws&& a_plain) const
-			{
-				for (const auto& range : Extensions::MainRanges().drawn) {
-					if (Plain(range.slot)) {
-						a_plain(range.slot, range.colourRange.c_str());
-						continue;
-					}
-					RangeCalls(ClassRangeOfSlot(range.slot), kColorVariant, [&](const IndirectCall& a_call) { a_each(a_call, range.colourRange.c_str()); });
-				}
-			}
-			template <class Each, class PlainDraws>
-			void DepthPrepass(Each&& a_each, PlainDraws&& a_plain) const
-			{
-				for (const auto& range : Extensions::MainRanges().drawn)
-					if (range.depthPrepass) {
-						if (Plain(range.slot))
-							a_plain(range.slot);
-						else
-							RangeCalls(ClassRangeOfSlot(range.slot), kDepthVariant, a_each);
-					}
-			}
 		};
 
-		void PreprocessCall(rhi::CommandList& a_commands, rhi::CommandList& a_state, rhi::ResourceHandle a_sequences, const IndirectCall& a_call)
+		/** @brief Whether any state class draws the second pass's range a_slot. */
+		bool RangeDrawn(const PassFrame& a_frame, std::uint32_t a_slot)
 		{
-			if (CallDrawable(a_call))
-				a_commands.PreprocessIndirect(a_state, a_call.signature, a_sequences, a_call.argumentsOffset, a_call.counts, a_call.countOffset, a_call.capacity);
-		}
-		void ExecuteCall(rhi::CommandList& a_commands, rhi::ResourceHandle a_sequences, const IndirectCall& a_call)
-		{
-			if (CallDrawable(a_call))
-				a_commands.ExecuteIndirect(a_call.signature, a_sequences, a_call.argumentsOffset, a_call.counts, a_call.countOffset, a_call.capacity);
-		}
-
-		/**
-		 * @brief Preprocesses every colour call before the first pass. NVIDIA's driver otherwise idles the GPU per call in these
-		 * eight-target passes. The state list must match the execution exactly, with the same pass setup and heaps.
-		 */
-		void RecordColourPreprocess(const PreparedDraws& a_prepared, const MainRecording& a_pass, const ColourPasses& a_passes)
-		{
-			if (!a_prepared.preprocess)
-				return;
-			const auto& frame = a_pass.frame;
-			auto& commands = a_pass.commands;
-			const auto sequences = a_pass.sequences;
-			auto& state = a_prepared.preprocess->Begin(a_pass.run);
-			state.SetDescriptorHeaps(frame.resourceHeap, frame.samplerHeap);
-			if (a_passes.anyDecalDepth) {
-				BeginDrawPass(state, a_passes.decalDepthBegin, frame, a_prepared, a_pass.run);
-				a_passes.DepthPrepass([&](const IndirectCall& a_call) { PreprocessCall(commands, state, sequences, a_call); }, [](std::uint32_t) {});
-				state.EndPass();
-			}
-			BeginDrawPass(state, a_passes.mainBegin, frame, a_prepared, a_pass.run);
-			a_passes.MainDraws([&](const IndirectCall& a_call) { PreprocessCall(commands, state, sequences, a_call); });
-			state.EndPass();
-			if (a_passes.anyDecals) {
-				BeginDrawPass(state, a_passes.decalBegin, frame, a_prepared, a_pass.run);
-				a_passes.SecondPass([&](const IndirectCall& a_call, const char*) { PreprocessCall(commands, state, sequences, a_call); }, [](std::uint32_t, const char*) {});
-				state.EndPass();
-			}
-			state.End();
+			return std::ranges::any_of(a_frame.classes, [&](const SetClassRanges& a_class) { return a_class.ranges[ClassRangeOfSlot(a_slot)].capacity != 0; });
 		}
 
 		/** @brief Records the colour passes: decal depth, main draws and families, then the second pass. */
@@ -287,7 +176,6 @@ namespace SceneRenderer::Draws
 		{
 			const auto& frame = a_pass.frame;
 			auto& commands = a_pass.commands;
-			const auto sequences = a_pass.sequences;
 			auto* stats = a_pass.stats;
 			const std::uint32_t statsSlot = a_pass.statsSlot;
 			// The recording's own sub-range timestamps need no Vulkan command buffer, so D3D12 records them too. Each range is also a
@@ -305,79 +193,59 @@ namespace SceneRenderer::Draws
 				if (labels)
 					commands.vt->endDebugLabel(&commands);
 			};
-			auto plainDraws = [&](auto&& a_buckets) {
+			const auto& plan = *frame.classPlan;
+			const RenderGraph::BufferRef sequencesRef = SceneRenderer::Draws::RecordingBufferRef(a_recording, a_bindings.sequences);
+			const auto counts = a_recording.Resolve(a_bindings.classCounts).GetHandle();
+			auto beginPass = [&](const rhi::PassBeginInfo& a_begin) {
+				commands.BeginPass(a_begin);
+				commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 				commands.BindLayout(frame.indirect.zLayout);
 				PushFrameWords(commands, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_recording.Run());
 				commands.SetIndexBuffer(rhi::IndexBufferView{ a_recording.Resolve(a_bindings.pool).GetHandle(), 0, 0, rhi::Format::R16_UInt });
-				const RenderGraph::BufferRef sequencesRef = SceneRenderer::Draws::RecordingBufferRef(a_recording, a_bindings.sequences);
-				const auto counts = a_recording.Resolve(a_bindings.classCounts).GetHandle();
-				a_buckets([&](std::uint32_t a_first, rhi::PipelineHandle a_pipeline, std::uint32_t a_countWord, std::uint32_t a_capacity) {
-					RecordBucketDraw(commands, PlainColourDraws(frame.indirect), sequences, sequencesRef, a_first, a_pipeline, counts, a_countWord, a_capacity);
-				});
 			};
-			// Plain draws in a pass of device-generated calls need their layout and frame push data set again.
-			auto restoreLayout = [&] {
-				commands.BindLayout(frame.indirect.layout);
-				PushFrameWords(commands, a_prepared.framePushWords, a_prepared.frameTextures.get(), a_recording.Run());
+			auto draw = [&](std::uint32_t a_first, rhi::PipelineHandle a_pipeline, std::uint32_t a_countWord, std::uint32_t a_capacity) {
+				RecordBucketDraw(commands, PlainColourDraws(frame.indirect), a_pass.sequences, sequencesRef, a_first, a_pipeline, counts, a_countWord, a_capacity);
 			};
 			auto decalDraws = [&](std::uint32_t a_slot, bool a_depth) {
-				plainDraws([&](const auto& a_draw) {
-					const auto& plan = *frame.classPlan;
-					for (std::size_t b = 0; b < plan.decals.size(); ++b) {
-						const auto& bucket = plan.decals[b];
-						if (bucket.group != a_slot + 1)
-							continue;
-						a_draw(bucket.first + bucket.capacity, a_depth ? frame.indirect.plainDepth[bucket.set] : frame.indirect.plainColour[bucket.set],
-							plan.DecalCountWord(b), bucket.capacity);
-					}
-				});
-				restoreLayout();
+				for (std::size_t b = 0; b < plan.decals.size(); ++b) {
+					const auto& bucket = plan.decals[b];
+					if (bucket.group == a_slot + 1)
+						draw(bucket.first + bucket.capacity, a_depth ? frame.indirect.plainDepth[bucket.set] : frame.indirect.plainColour[bucket.set], plan.DecalCountWord(b),
+							bucket.capacity);
+				}
 			};
 			if (a_passes.anyDecalDepth) {
 				const bool part = subRange("cs.dclf.colour.decal-depth");
-				BeginDrawPass(commands, a_passes.decalDepthBegin, frame, a_prepared, a_recording.Run());
-				a_passes.DepthPrepass([&](const IndirectCall& a_call) { ExecuteCall(commands, sequences, a_call); }, [&](std::uint32_t a_slot) { decalDraws(a_slot, true); });
+				beginPass(a_passes.decalDepthBegin);
+				for (const auto& range : Extensions::MainRanges().drawn)
+					if (range.depthPrepass)
+						decalDraws(range.slot, true);
 				commands.EndPass();
 				endSubRange(part);
 			}
 			if (stats)
 				stats->Start(commands, statsSlot, PassStats::kColour);
 			const bool mainPart = subRange("cs.dclf.colour.main");
-			BeginDrawPass(commands, a_passes.mainBegin, frame, a_prepared, a_recording.Run());
+			beginPass(a_passes.mainBegin);
 			if (stats)
 				stats->Begin(commands, statsSlot, PassStats::kColour);
 			{
 				const bool drawPart = subRange("cs.dclf.colour.main-draws");
-				// Each state class's call and each plain bucket are labelled too, a bucket by its pipeline's name in the capture's
-				// pipelines.csv, so a profile splits the main draws by pipeline. Labels only: no timestamp range of their own.
+				// Each bucket is labelled too, by its pipeline's name in the capture's pipelines.csv, so a profile splits the main draws
+				// by pipeline. Labels only: no timestamp range of their own.
 				static constexpr float kSlate[4] = { 0.45f, 0.55f, 0.75f, 1.0f };
-				auto drawLabel = [&](const std::string& a_name) {
-					if (labels)
-						commands.vt->beginDebugLabel(&commands, kSlate, a_name.c_str());
-				};
-				auto endDrawLabel = [&] {
+				// The main buckets use the same pulled vertex stage as the Z-prepass, so the EQUAL depth test holds.
+				for (std::size_t b = 0; b < plan.main.size(); ++b) {
+					const auto& bucket = plan.main[b];
+					const auto pipeline = frame.indirect.plainColour[bucket.set];
+					if (labels) {
+						const auto name = PipelineCensus::Census().NameOf((std::uint64_t(pipeline.index) << 32) | pipeline.generation);
+						commands.vt->beginDebugLabel(&commands, kSlate, fmt::format("cs.dclf.colour.bucket {}: {}", b, name.empty() ? std::string("unnamed pipeline") : name).c_str());
+					}
+					draw(bucket.first, pipeline, plan.MainCountWord(b), bucket.capacity);
 					if (labels)
 						commands.vt->endDebugLabel(&commands);
-				};
-				a_passes.MainDraws([&](const IndirectCall& a_call) {
-					drawLabel(labels ? fmt::format("cs.dclf.colour.class {}", a_call.stateClass) : std::string{});
-					ExecuteCall(commands, sequences, a_call);
-					endDrawLabel();
-				});
-				// The main buckets use the same pulled vertex stage as the Z-prepass, so the EQUAL depth test holds.
-				if (a_passes.plainMain)
-					plainDraws([&](const auto& a_draw) {
-						for (std::size_t b = 0; b < frame.classPlan->main.size(); ++b) {
-							const auto& bucket = frame.classPlan->main[b];
-							const auto pipeline = frame.indirect.plainColour[bucket.set];
-							if (labels) {
-								const auto name = PipelineCensus::Census().NameOf((std::uint64_t(pipeline.index) << 32) | pipeline.generation);
-								drawLabel(fmt::format("cs.dclf.colour.bucket {}: {}", b, name.empty() ? std::string("unnamed pipeline") : name));
-							}
-							a_draw(bucket.first, pipeline, frame.classPlan->MainCountWord(b), bucket.capacity);
-							endDrawLabel();
-						}
-					});
+				}
 				endSubRange(drawPart);
 			}
 			// A draw family's colour tests EQUAL against its Z-prepass draw, under the Z-prepass layout.
@@ -402,32 +270,20 @@ namespace SceneRenderer::Draws
 				const bool decalPart = subRange("cs.dclf.colour.decals");
 				if (stats)
 					stats->Start(commands, statsSlot, PassStats::kDecals);
-				BeginDrawPass(commands, a_passes.decalBegin, frame, a_prepared, a_recording.Run());
+				beginPass(a_passes.decalBegin);
 				if (stats)
 					stats->Begin(commands, statsSlot, PassStats::kDecals);
-				a_passes.SecondPass(
-					[&](const IndirectCall& a_call, const char* a_name) {
-						const bool groupPart = subRange(a_name);
-						ExecuteCall(commands, sequences, a_call);
-						endSubRange(groupPart);
-					},
-					// Terrain groups are unsorted, so their buckets draw in any order.
-					[&](std::uint32_t a_slot, const char* a_name) {
-						const bool groupPart = subRange(a_name);
-						if (a_slot < kDecalGroups) {
-							decalDraws(a_slot, false);
-						} else {
-							const std::uint32_t group = a_slot - kDecalGroups + 1;
-							plainDraws([&](const auto& a_draw) {
-								const auto& plan = *frame.classPlan;
-								for (std::size_t b = 0; b < plan.terrain.size(); ++b)
-									if (plan.terrain[b].group == group)
-										a_draw(plan.terrain[b].first, frame.indirect.plainColour[plan.terrain[b].set], plan.TerrainCountWord(b), plan.terrain[b].capacity);
-							});
-							restoreLayout();
-						}
-						endSubRange(groupPart);
-					});
+				// The ranges are in Extensions::MainRanges order. Terrain groups are unsorted, so their buckets draw in any order.
+				for (const auto& range : Extensions::MainRanges().drawn) {
+					const bool groupPart = subRange(range.colourRange.c_str());
+					if (range.slot < kDecalGroups)
+						decalDraws(range.slot, false);
+					else
+						for (std::size_t b = 0; b < plan.terrain.size(); ++b)
+							if (plan.terrain[b].group == range.slot - kDecalGroups + 1)
+								draw(plan.terrain[b].first, frame.indirect.plainColour[plan.terrain[b].set], plan.TerrainCountWord(b), plan.terrain[b].capacity);
+					endSubRange(groupPart);
+				}
 				if (stats)
 					stats->End(commands, statsSlot, PassStats::kDecals);
 				commands.EndPass();
@@ -444,29 +300,18 @@ namespace SceneRenderer::Draws
 		void RecordColourDraws(const PassBindings& a_bindings, const PreparedDraws& a_prepared, org::PassRecordContext& a_recording, const MainRecording& a_pass,
 			std::array<rhi::ColorAttachment, kColorTargets>& a_colors)
 		{
-			const auto& frame = a_pass.frame;
 			void* const nvCommands = GpuCounters::CommandBufferRangesActive() ? rhi::vulkan::get_cmd_list(a_pass.commands) : nullptr;
-			ColourPasses passes{ .frame = frame, .mainBegin = a_pass.begin, .decalBegin = a_pass.begin, .decalDepthBegin = a_pass.begin, .count = a_pass.count, .classCounts = a_pass.classCounts };
+			ColourPasses passes{ .mainBegin = a_pass.begin, .decalBegin = a_pass.begin, .decalDepthBegin = a_pass.begin };
 			passes.mainBegin.colors = { a_colors.data(), a_prepared.targetCount };
 			passes.mainBegin.debugName = "DCLF main opaque";
 			passes.decalBegin.colors = { a_colors.data(), a_prepared.targetCount };
 			passes.decalBegin.debugName = "DCLF decals";
 			passes.decalDepthBegin.debugName = "DCLF decal depth";  // depth only
-			passes.plainMain = frame.classPlan && !frame.classPlan->main.empty() && a_bindings.pool.globalResourceID != 0;
-			passes.plainTerrain = frame.classPlan && !frame.classPlan->terrain.empty() && a_bindings.pool.globalResourceID != 0;
-			passes.plainDecals = frame.classPlan && !frame.classPlan->decals.empty() && a_bindings.pool.globalResourceID != 0;
 			for (const auto& range : Extensions::MainRanges().drawn)
-				if (passes.RangeDrawn(range.slot)) {
+				if (RangeDrawn(a_pass.frame, range.slot)) {
 					passes.anyDecals = true;
 					passes.anyDecalDepth = passes.anyDecalDepth || range.depthPrepass;
 				}
-
-			{
-				const bool preprocessPart = nvCommands && GpuCounters::PushCommandBufferRange(nvCommands, "cs.dclf.colour.preprocess");
-				RecordColourPreprocess(a_prepared, a_pass, passes);
-				if (nvCommands)
-					GpuCounters::PopCommandBufferRange(nvCommands, preprocessPart);
-			}
 			RecordColourExecution(a_bindings, a_prepared, a_recording, a_pass, passes, nvCommands);
 		}
 	}
@@ -491,7 +336,6 @@ namespace SceneRenderer::Draws
 			if (!depth && resources->shadowMask)
 				a_builder.ShaderResource(resources->shadowMask, noViews);
 			bindings.sequences = a_builder.IndirectArguments(*resources->sequences).Resource();
-			bindings.count = a_builder.IndirectArguments(resources->count);
 			if (depth) {
 				a_builder.ShaderResource(*resources->sequences, noViews);
 				if (resources->scene->vertexStream)
@@ -502,10 +346,8 @@ namespace SceneRenderer::Draws
 					bindings.terrainDepth = a_builder.DepthReadWrite(resources->terrainDepth).View();
 			} else {
 				bindings.classCounts = a_builder.IndirectArguments(*resources->classCounts).Resource();
-				if (resources->pool) {
-					a_builder.ShaderResource(*resources->sequences, noViews);
-					bindings.pool = a_builder.IndexBuffer(*resources->pool->indices);
-				}
+				a_builder.ShaderResource(*resources->sequences, noViews);
+				bindings.pool = a_builder.IndexBuffer(*resources->pool->indices);
 				if (resources->scene->vertexStream)
 					a_builder.ShaderResource(*resources->scene->vertexStream, noViews);
 			}
@@ -549,8 +391,6 @@ namespace SceneRenderer::Draws
 			prepared.phaseTwo = phaseTwo;
 			prepared.zPrepass = depth;
 			prepared.stats = PassStats::Active() ? resources->passStats.get() : nullptr;
-			if (!prepared.zPrepass)
-				prepared.preprocess = resources->preprocessMain.get();
 			prepared.framePushWords = MainFramePushWords(resources->frameConstantsAddress, resources->frameConstantsRef, resources->frameBlocks.get());
 			prepared.frameTextures = resources->frameBlocks ? resources->frameBlocks->textures : nullptr;
 			for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f)
@@ -578,8 +418,6 @@ namespace SceneRenderer::Draws
 			if (a_prepared.phaseTwo && !zPrepass)
 				return;
 			const auto sequences = a_recording.Resolve(a_bindings.sequences).GetHandle();
-			const auto count = a_recording.Resolve(a_bindings.count).GetHandle();
-			const auto classCounts = zPrepass ? rhi::ResourceHandle{} : a_recording.Resolve(a_bindings.classCounts).GetHandle();
 			rhi::PassBeginInfo begin{};
 			begin.width = frame.width;
 			begin.height = frame.height;
@@ -590,9 +428,8 @@ namespace SceneRenderer::Draws
 			auto depth = LoadedDepth(a_recording, a_bindings.depth);
 			begin.depth = &depth;
 			begin.debugName = "DCLF depth";
-			const auto run = a_recording.Run();
-			const MainRecording pass{ frame, commands, sequences, count, classCounts, begin, depth, a_prepared.stats,
-				a_prepared.stats ? a_prepared.stats->RangeOf(run) : UINT32_MAX, run };
+			const MainRecording pass{ frame, commands, sequences, begin, depth, a_prepared.stats,
+				a_prepared.stats ? a_prepared.stats->RangeOf(a_recording.Run()) : UINT32_MAX };
 			if (zPrepass) {
 				RecordDepthDraws(a_bindings, a_prepared, a_recording, pass);
 				return;

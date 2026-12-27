@@ -7,23 +7,17 @@
 #include "Snapshot/Publication.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Hash.h"
-#include "Utils/Modules.h"
-#include "Utils/Switches.h"
 
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <chrono>
-#include <condition_variable>
 #include <cstring>
 #include <deque>
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
-
-#include <TlHelp32.h>
 
 namespace PoseCapture
 {
@@ -49,9 +43,6 @@ namespace PoseCapture
 			kBlock = 7,
 			kRender = 8,
 			kUpdate = 9,
-			kWatchSlot = 10,
-			kWatchHit = 11,
-			kFrameName = 12,
 			kSummary = 14,
 		};
 		// A sample's stage: the record sources in WriterPublish::ActorSource's order, then the snapshot's capture.
@@ -63,7 +54,6 @@ namespace PoseCapture
 		constexpr std::uint32_t kFloatsPerBone = 13;  // NiTransform: rotation rows, translation, scale
 		constexpr std::uint32_t kPlayer = 0x14;
 		constexpr std::size_t kRecentHashes = 16;
-		constexpr std::uint32_t kRearmUpdates = 120;
 
 		/** @brief A palette block of a recorded skin. */
 		struct Block
@@ -100,7 +90,6 @@ namespace PoseCapture
 			std::vector<std::array<std::uint32_t, kFloatsPerBone>> last;  // each bone's last written words, which the next sample XORs with
 			std::vector<std::uint32_t> stamp;                             // the sample that took each bone last
 			std::uint32_t stamps = 0;
-			ankerl::unordered_dense::map<std::string, std::uint32_t> named;  // bone name -> id, once resolved
 			bool pendingNames = false;
 		};
 		struct SkinKey
@@ -132,38 +121,6 @@ namespace PoseCapture
 		struct MeshKeyHash
 		{
 			std::size_t operator()(const MeshKey& a_key) const noexcept { return static_cast<std::size_t>(Util::Fnv1a{}.Mix(a_key.partition).Mix(a_key.data).Value()); }
-		};
-
-		// The hardware watch of the player's named bones.
-		constexpr std::size_t kSlots = 4;
-		constexpr std::size_t kFrames = 6;
-		constexpr std::size_t kMaxHits = 1u << 16;
-		struct Hit
-		{
-			std::uint32_t update = 0;
-			std::uint32_t slot = 0;
-			std::uint32_t thread = 0;
-			float value = 0.0f;
-			std::array<std::uint64_t, kFrames> frames{};
-		};
-		struct Watch
-		{
-			std::vector<std::string> names;  // the bones to watch, from CS_CAPTURE_BONE_WATCH
-			std::array<std::atomic<std::uintptr_t>, kSlots> address{};
-			std::array<std::uint32_t, kSlots> bone{};
-			std::array<std::uint8_t, kSlots> local{};
-			std::atomic<bool> active{ false };   // hits are kept
-			std::atomic<bool> handler{ false };  // the vectored handler is installed (never removed)
-			std::atomic<std::uint32_t> hits{ 0 };
-			std::vector<Hit> ring;  // kMaxHits, allocated at Begin
-			std::uint32_t armedUpdate = 0;
-			std::array<std::uintptr_t, kSlots> armed{};
-			std::mutex armLock;
-			std::condition_variable armWake;
-			bool armRequested = false;
-			std::array<std::uintptr_t, kSlots> armTo{};
-			std::optional<std::thread> armer;
-			std::atomic<std::uint64_t> arms{ 0 }, armedThreads{ 0 };
 		};
 
 		struct State
@@ -198,11 +155,6 @@ namespace PoseCapture
 		{
 			static State state;
 			return state;
-		}
-		Watch& W()
-		{
-			static Watch watch;
-			return watch;
 		}
 
 		/** @brief Times a hook into a total and a maximum. */
@@ -538,8 +490,6 @@ namespace PoseCapture
 				std::int32_t parent = -1;
 				if (found.parent && a_found.contains(found.parent))
 					parent = static_cast<std::int32_t>(BoneOf(a_s, a_actor, found.parent));
-				if (!found.name.empty())
-					a_actor.named.insert_or_assign(found.name, id);
 				auto& out = a_s.out;
 				const auto at = Open(out, kBoneName);
 				Put(out, a_actor.id);
@@ -550,182 +500,6 @@ namespace PoseCapture
 				Close(out, at);
 			}
 			a_actor.pendingNames = false;
-		}
-
-		// ---- The hardware watch. ----
-
-		LONG CALLBACK OnTrap(EXCEPTION_POINTERS* a_info)
-		{
-			if (a_info->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP)
-				return EXCEPTION_CONTINUE_SEARCH;
-			auto& w = W();
-			auto* context = a_info->ContextRecord;
-			const auto which = context->Dr6 & 0xF;
-			if (!which)
-				return EXCEPTION_CONTINUE_SEARCH;
-			context->Dr6 = 0;
-			if (!w.active.load(std::memory_order_acquire))
-				return EXCEPTION_CONTINUE_EXECUTION;
-			const std::size_t slot = static_cast<std::size_t>(std::countr_zero(which | 8u));
-			const auto index = w.hits.fetch_add(1, std::memory_order_relaxed);
-			if (index >= w.ring.size())
-				return EXCEPTION_CONTINUE_EXECUTION;
-			auto& hit = w.ring[index];
-			hit.update = S().update;
-			hit.slot = static_cast<std::uint32_t>(slot);
-			hit.thread = GetCurrentThreadId();
-			if (const auto address = w.address[slot].load(std::memory_order_relaxed))
-				std::memcpy(&hit.value, reinterpret_cast<const void*>(address), sizeof(float));
-			// The writer's own frames: the faulting instruction, then a walk from the trap's context.
-			CONTEXT walk = *context;
-			hit.frames[0] = walk.Rip;
-			for (std::size_t i = 1; i < kFrames; ++i) {
-				DWORD64 imageBase = 0;
-				auto* function = RtlLookupFunctionEntry(walk.Rip, &imageBase, nullptr);
-				if (!function) {
-					walk.Rip = *reinterpret_cast<DWORD64*>(walk.Rsp);
-					walk.Rsp += 8;
-				} else {
-					void* handlerData = nullptr;
-					DWORD64 establisher = 0;
-					RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, walk.Rip, function, &walk, &handlerData, &establisher, nullptr);
-				}
-				if (!walk.Rip)
-					break;
-				hit.frames[i] = walk.Rip;
-			}
-			return EXCEPTION_CONTINUE_EXECUTION;
-		}
-
-		/** @brief Sets DR0-DR3 to a_addresses (4-byte writes) on every thread but this one; all zero clears them. The arming thread. */
-		void ArmAll(const std::array<std::uintptr_t, kSlots>& a_addresses)
-		{
-			DWORD64 dr7 = 0;
-			for (std::size_t i = 0; i < kSlots; ++i)
-				if (a_addresses[i])
-					dr7 |= (1ull << (2 * i)) | (0xDull << (16 + 4 * i));  // local enable; RW 01 (write), LEN 11 (4 bytes)
-			std::vector<DWORD> threads;
-			threads.reserve(512);
-			const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
-			if (snapshot == INVALID_HANDLE_VALUE)
-				return;
-			THREADENTRY32 entry{ .dwSize = sizeof(entry) };
-			const DWORD process = GetCurrentProcessId(), self = GetCurrentThreadId();
-			for (BOOL ok = Thread32First(snapshot, &entry); ok; ok = Thread32Next(snapshot, &entry))
-				if (entry.th32OwnerProcessID == process && entry.th32ThreadID != self)
-					threads.push_back(entry.th32ThreadID);
-			CloseHandle(snapshot);
-			std::uint64_t armed = 0;
-			for (const auto id : threads) {
-				const HANDLE thread = OpenThread(THREAD_GET_CONTEXT | THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME, FALSE, id);
-				if (!thread)
-					continue;
-				// Nothing between the suspend and the resume allocates or locks.
-				if (SuspendThread(thread) != static_cast<DWORD>(-1)) {
-					CONTEXT context{};
-					context.ContextFlags = CONTEXT_DEBUG_REGISTERS;
-					if (GetThreadContext(thread, &context)) {
-						context.Dr0 = a_addresses[0];
-						context.Dr1 = a_addresses[1];
-						context.Dr2 = a_addresses[2];
-						context.Dr3 = a_addresses[3];
-						context.Dr7 = dr7;
-						if (SetThreadContext(thread, &context))
-							++armed;
-					}
-					ResumeThread(thread);
-				}
-				CloseHandle(thread);
-			}
-			auto& w = W();
-			w.arms.fetch_add(1, std::memory_order_relaxed);
-			w.armedThreads.store(armed, std::memory_order_relaxed);
-		}
-
-		/** @brief Asks the arming thread to set a_addresses on every thread. Any thread. */
-		void RequestArm(const std::array<std::uintptr_t, kSlots>& a_addresses)
-		{
-			auto& w = W();
-			{
-				std::scoped_lock lock(w.armLock);
-				w.armTo = a_addresses;
-				w.armRequested = true;
-				if (!w.armer)
-					w.armer.emplace([] {
-						auto& w = W();
-						for (;;) {
-							std::unique_lock lock(w.armLock);
-							w.armWake.wait(lock, [&] { return w.armRequested; });
-							w.armRequested = false;
-							const auto to = w.armTo;
-							lock.unlock();
-							ArmAll(to);
-						}
-					});
-			}
-			w.armWake.notify_one();
-		}
-
-		/** @brief Where a_rip is: the game's address as the address library gives it, else module+offset. */
-		std::string FrameName(std::uintptr_t a_rip)
-		{
-			if (reinterpret_cast<std::uintptr_t>(Util::ModuleAt(a_rip)) == REL::Module::get().base())
-				return fmt::format("game {:#x}", a_rip - REL::Module::get().base() + 0x140000000);
-			return Util::ModuleOffset(a_rip);
-		}
-
-		/** @brief Points the watch at the player's named bones (re-armed when they move, and now and then for new threads). Under the lock. */
-		void UpdateWatch(State& a_s)
-		{
-			auto& w = W();
-			if (w.names.empty() || !w.handler.load(std::memory_order_relaxed))
-				return;
-			const auto player = std::ranges::find_if(a_s.actors, [](const auto& a_entry) { return a_entry.second.formID == kPlayer; });
-			if (player == a_s.actors.end())
-				return;
-			const auto& actor = player->second;
-			// World translation x of each named bone, then its local translation x while slots last. Both sit 0x34 apart in a tree entry
-			// (BoneEntry) and in a node (NiAVObject::local, NiAVObject::world).
-			std::array<std::uintptr_t, kSlots> to{};
-			std::array<std::uint32_t, kSlots> bone{};
-			std::array<std::uint8_t, kSlots> local{};
-			std::size_t used = 0;
-			for (int pass = 0; pass < 2; ++pass)
-				for (const auto& name : w.names) {
-					const auto it = actor.named.find(name);
-					if (it == actor.named.end() || used == kSlots)
-						continue;
-					const auto world = actor.bones[it->second].world;
-					to[used] = (pass ? world - 0x34 : world) + offsetof(RE::NiTransform, translate);
-					bone[used] = it->second;
-					local[used] = static_cast<std::uint8_t>(pass);
-					++used;
-				}
-			if (!used)
-				return;
-			const bool moved = to != w.armed;
-			if (!moved && a_s.update - w.armedUpdate < kRearmUpdates)
-				return;
-			w.armed = to;
-			w.armedUpdate = a_s.update;
-			for (std::size_t i = 0; i < kSlots; ++i) {
-				w.address[i].store(to[i], std::memory_order_relaxed);
-				w.bone[i] = bone[i];
-				w.local[i] = local[i];
-			}
-			w.active.store(true, std::memory_order_release);
-			RequestArm(to);
-			if (!moved)
-				return;
-			for (std::size_t i = 0; i < used; ++i) {
-				const auto at = Open(a_s.out, kWatchSlot);
-				Put(a_s.out, a_s.update);
-				Put(a_s.out, static_cast<std::uint32_t>(i));
-				Put(a_s.out, actor.id);
-				Put(a_s.out, bone[i]);
-				Put(a_s.out, local[i]);
-				Close(a_s.out, at);
-			}
 		}
 
 		void Reset(State& a_s)
@@ -746,18 +520,6 @@ namespace PoseCapture
 			a_s.refused.clear();
 			for (auto* counter : { &a_s.recordNs, &a_s.captureNs, &a_s.blockNs, &a_s.renderNs, &a_s.recordMaxNs, &a_s.captureMaxNs, &a_s.renderMaxNs, &a_s.recordCalls, &a_s.renderCalls })
 				counter->store(0, std::memory_order_relaxed);
-		}
-
-		/** @brief Stops the watch: hits after this are dropped, and every thread's breakpoints are cleared. Under the lock, after the recording is off. */
-		void StopWatch()
-		{
-			auto& w = W();
-			if (!w.active.exchange(false, std::memory_order_acq_rel))
-				return;
-			w.armed = {};
-			for (auto& address : w.address)
-				address.store(0, std::memory_order_relaxed);
-			RequestArm({});
 		}
 
 		/** @brief The hash poses.bin keys palettes by: FNV-1a over 64-bit words. */
@@ -825,7 +587,7 @@ namespace PoseCapture
 			WriteSample(s, *actor, static_cast<std::uint8_t>(a_record.source), a_record.seq, static_cast<std::uint8_t>(a_record.clock), a_record.vitals.position, t_skins);
 		}
 
-		/** @brief At the snapshot's capture: the update's last pose of every recorded actor, the bone names, the watch. Main thread. */
+		/** @brief At the snapshot's capture: the update's last pose of every recorded actor, and the bone names. Main thread. */
 		void OnCapture(Snapshot::Builder& a_builder)
 		{
 			if (!Recording())
@@ -883,11 +645,6 @@ namespace PoseCapture
 				if (auto* actor = ActorOf(s, *ref, position, false))
 					NameBones(s, *actor, found);
 			}
-			std::scoped_lock lock(s.lock);
-			// The recording may have ended since the start, and its end stopped the watch.
-			if (!Recording())
-				return;
-			UpdateWatch(s);
 		}
 
 		/** @brief Which recorded skin a palette block holds. Sampling jobs. */
@@ -1014,26 +771,6 @@ namespace PoseCapture
 			Put(s.out, kVersion);
 			Put(s.out, std::uint32_t{ 0 });
 		}
-		auto& w = W();
-		w.names.clear();
-		if (const auto names = Switches::Value("CS_CAPTURE_BONE_WATCH"); !names.empty() && names != "0") {
-			if (names == "1")
-				w.names = { "NPC R Finger21 [RF21]", "NPC R Hand [RHnd]" };
-			else
-				for (const auto& name : Switches::List("CS_CAPTURE_BONE_WATCH"))
-					w.names.push_back(name);
-			if (!w.handler.load(std::memory_order_relaxed)) {
-				if (AddVectoredExceptionHandler(1, &OnTrap))
-					w.handler.store(true, std::memory_order_relaxed);
-				else
-					logger::warn("[PoseCapture] no vectored handler; the bone watch is off");
-			}
-			if (w.ring.size() != kMaxHits)
-				w.ring.assign(kMaxHits, Hit{});
-			w.hits.store(0, std::memory_order_relaxed);
-			w.armed = {};
-			w.armedUpdate = 0;
-		}
 		SetRecording(true);
 	}
 
@@ -1042,7 +779,6 @@ namespace PoseCapture
 		SetRecording(false);
 		auto& s = S();
 		std::scoped_lock lock(s.lock);
-		StopWatch();
 		Reset(s);
 	}
 
@@ -1050,41 +786,17 @@ namespace PoseCapture
 	{
 		SetRecording(false);
 		auto& s = S();
-		auto& w = W();
 		std::vector<std::byte> out;
 		std::string summary;
 		{
 			std::scoped_lock lock(s.lock);
-			StopWatch();
-			// The watch's hits, then where their frames are.
-			const auto hits = std::min<std::size_t>(w.hits.load(std::memory_order_acquire), w.ring.size());
-			ankerl::unordered_dense::set<std::uint64_t> frames;
-			for (std::size_t i = 0; i < hits; ++i) {
-				const auto& hit = w.ring[i];
-				const auto at = Open(s.out, kWatchHit);
-				Put(s.out, hit.update);
-				Put(s.out, hit.slot);
-				Put(s.out, hit.thread);
-				Put(s.out, hit.value);
-				Put(s.out, hit.frames);
-				Close(s.out, at);
-				for (const auto frame : hit.frames)
-					if (frame)
-						frames.insert(frame);
-			}
-			for (const auto frame : frames) {
-				const auto at = Open(s.out, kFrameName);
-				Put(s.out, frame);
-				PutString(s.out, FrameName(static_cast<std::uintptr_t>(frame)));
-				Close(s.out, at);
-			}
 			const auto ms = [](const std::atomic<std::uint64_t>& a_ns) { return static_cast<double>(a_ns.load(std::memory_order_relaxed)) / 1e6; };
 			summary = fmt::format(
 				"updates {}, actors {} ({} others refused at some record), skins {}, meshes {} ({} without CPU vertices), samples: actor-job {}, player-3d {}, republish {}, foreign {}, "
-				"capture {}; renders {}, render blocks {}, rows stored {}; watch hits {} ({} arms, {} threads){}; hook time: records {:.1f} ms over {} (max {:.3f}), "
+				"capture {}; renders {}, render blocks {}, rows stored {}{}; hook time: records {:.1f} ms over {} (max {:.3f}), "
 				"captures {:.1f} ms (max {:.3f}), blocks {:.1f} ms, renders {:.1f} ms over {} (max {:.3f}); {:.1f} MB before the zip",
 				s.update, s.actors.size(), s.refused.size(), s.skins.size(), s.meshes.size(), s.missingVertices, s.samples[0], s.samples[1], s.samples[2], s.samples[3],
-				s.samples[4], s.renders, s.renderBlocksTotal, s.rowsStored, hits, w.arms.load(), w.armedThreads.load(), s.full ? "; STOPPED at the size cap" : "",
+				s.samples[4], s.renders, s.renderBlocksTotal, s.rowsStored, s.full ? "; STOPPED at the size cap" : "",
 				ms(s.recordNs), s.recordCalls.load(), ms(s.recordMaxNs), ms(s.captureNs), ms(s.captureMaxNs), ms(s.blockNs), ms(s.renderNs), s.renderCalls.load(),
 				ms(s.renderMaxNs), static_cast<double>(s.out.size()) / (1 << 20));
 			const auto at = Open(s.out, kSummary);

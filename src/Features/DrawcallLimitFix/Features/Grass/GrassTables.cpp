@@ -477,9 +477,7 @@ namespace DCLF::Features::Grass
 			tables->args = kArgsProgram.Get();
 			tables->copyIndices = kIndicesProgram.Get();
 			tables->lighting = kLightingProgram.Get();
-			const bool smallStart = a_setup.smallStart;
-			tables->smallStart = smallStart;
-			const std::uint32_t instances = smallStart ? 4u : kInitialInstances;
+			const std::uint32_t instances = kInitialInstances;
 			// Instance tables grow by a quarter, not to a power of two. Large lists reach millions of instances at 72 bytes each.
 			auto make = [](std::uint32_t a_units, std::uint32_t a_unitBytes, bool a_uav, const char* a_name, org::services::GrowthPolicy a_policy = {}) {
 				return Draws::MakeVersioned(Draws::CreateWords(std::uint64_t(a_units) * a_unitBytes / 4, a_uav, a_name), { .extent = { 0, a_unitBytes, 4 }, .policy = a_policy });
@@ -489,13 +487,13 @@ namespace DCLF::Features::Grass
 			tables->owners = make(instances, 4, false, "cs.dclf.grass-owners", instanceGrowth);
 			tables->frame = make(instances, sizeof(InstanceFrame), true, "cs.dclf.grass-frame", instanceGrowth);
 			tables->visible = make(instances, kVisibleUnitBytes, true, "cs.dclf.grass-visible", instanceGrowth);
-			tables->shapes = make(smallStart ? 4u : kInitialShapes, sizeof(ShapeRow), false, "cs.dclf.grass-shapes");
-			tables->buckets = make(smallStart ? 4u : kMaxBuckets, sizeof(BucketEntry), false, "cs.dclf.grass-buckets");
-			tables->meshes = make(smallStart ? 4u : kInitialMeshes, sizeof(MeshRow), false, "cs.dclf.grass-meshes");
+			tables->shapes = make(kInitialShapes, sizeof(ShapeRow), false, "cs.dclf.grass-shapes");
+			tables->buckets = make(kMaxBuckets, sizeof(BucketEntry), false, "cs.dclf.grass-buckets");
+			tables->meshes = make(kInitialMeshes, sizeof(MeshRow), false, "cs.dclf.grass-meshes");
 			tables->draw = Draws::CreateWords(sizeof(DrawRow) / 4, false, "cs.dclf.grass-draw");
 			tables->draws = Draws::CreateWords(kDrawsBytes / 4, true, "cs.dclf.grass-draws");
 			tables->light = Draws::CreateWords(kLightTableBytes / 4, true, "cs.dclf.grass-light");
-			tables->indexArena = make(smallStart ? 4u : kInitialArenaIndices / kArenaUnitIndices, 4, true, "cs.dclf.grass-indices");
+			tables->indexArena = make(kInitialArenaIndices / kArenaUnitIndices, 4, true, "cs.dclf.grass-indices");
 			auto device = a_setup.device;
 			// The versioned tables' refs are made here only to check that refs can be made. Each frame's draw row carries the real ones.
 			auto refOf = [&](org::Buffer& a_buffer) { return RenderGraph::DeclaredRefOf(device, a_buffer); };
@@ -539,7 +537,7 @@ namespace DCLF::Features::Grass
 			const auto& tables = a_requirements.State<GrassTables>();
 			const auto& inputs = a_requirements.inputs;
 			auto& set = Draws::SceneBufferSet::Get();
-			const auto floor = [&](std::uint32_t a_input, std::uint32_t a_initial) { return std::max<std::uint64_t>(inputs[a_input], tables.smallStart ? 0u : a_initial); };
+			const auto floor = [&](std::uint32_t a_input, std::uint32_t a_initial) { return std::max<std::uint64_t>(inputs[a_input], a_initial); };
 			Draws::UnitGroup{}.Add(tables.instances).Add(tables.owners).Add(tables.frame).Add(tables.visible).Require(a_requirements.build, floor(kInstanceSlotsInput, kInitialInstances));
 			set.Require(a_requirements.build, tables.shapes, floor(kShapeSlotsInput, kInitialShapes));
 			set.Require(a_requirements.build, tables.buckets, kMaxBuckets);

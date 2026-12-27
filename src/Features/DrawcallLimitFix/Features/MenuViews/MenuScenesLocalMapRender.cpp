@@ -23,8 +23,6 @@
 
 #include <array>
 #include <atomic>
-#include <bit>
-#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -37,12 +35,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	namespace
 	{
 		using MapMemory = ::RenderGraph::Frame::MemoryDemand::Use;
-		using MapClock = std::chrono::steady_clock;
-
-		std::uint64_t MicrosecondsSince(MapClock::time_point a_start)
-		{
-			return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(MapClock::now() - a_start).count());
-		}
 
 		/**
 		 * @brief One local map, copied from the scene. It is not changed once made, and it holds every buffer and texture it names, so its
@@ -103,7 +95,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			std::vector<winrt::com_ptr<ID3D11ShaderResourceView>> views;  // holds the views the facts name
 			std::string names{ "?", 2 };                                  // each ends with a zero
 			std::size_t visible = 0;
-			std::uint64_t copyUs = 0;
 
 			const char* NameAt(std::uint32_t a_at) const { return names.c_str() + a_at; }
 
@@ -202,7 +193,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		std::shared_ptr<LocalMapRequest> CopyLocalMap(const void* a_renderer, const Compat::LocalMapLook& a_look)
 		{
 			ZoneScopedN("CS.LocalMap.Copy");
-			const auto start = MapClock::now();
 			CS_ENGINE_READ_MARK(Scene, CapturePoint);
 			const auto scene = CollectLocalMap(a_renderer);
 			if (!scene.camera)
@@ -259,7 +249,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 						CopyObject(fogView, *geometry, *out);
 			}
 			visible.clear();
-			out->copyUs = MicrosecondsSince(start);
 			return out;
 		}
 
@@ -400,15 +389,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return asked;
 		}
 
-		struct MapCostCounters
-		{
-			std::atomic<std::uint64_t> asked{ 0 }, drawn{ 0 }, gameUs{ 0 }, renderUs{ 0 };
-		};
-		MapCostCounters& MapCosts()
-		{
-			static MapCostCounters counters;
-			return counters;
-		}
+		std::atomic<std::uint64_t> g_mapsAsked{ 0 }, g_mapsDrawn{ 0 };  // plugins' maps since the start
 
 		std::shared_ptr<const void> TakeMapRequest()
 		{
@@ -438,7 +419,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (!state.waiting || a_mapMenu || !CanDrawLocalMap())
 				return;
 			ZoneScopedN("CS.LocalMap.Requested");
-			const auto start = MapClock::now();
 			const auto request = state.waiting;
 			// The entry the last try stopped at, alone: until it can be drawn, the rest need not be tried.
 			if (state.blockedBy != ~0u && !state.repeated) {
@@ -457,15 +437,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// Once nothing waits, maps are drawn whole again.
 			state.repeated = state.repeated && state.blockedBy != ~0u;
 			state.waiting = nullptr;
-			const auto renderUs = MicrosecondsSince(start);
-			auto& costs = MapCosts();
-			const auto gameUs = costs.gameUs.fetch_add(request->copyUs, std::memory_order_relaxed) + request->copyUs;
-			const auto allRenderUs = costs.renderUs.fetch_add(renderUs, std::memory_order_relaxed) + renderUs;
-			const auto drawn = costs.drawn.fetch_add(1, std::memory_order_relaxed) + 1;
-			// The first ones, then each doubling.
-			if (drawn <= 4 || std::has_single_bit(drawn))
-				logger::info("[DCLF] local map: a plugin's map {} drawn ({} of {} asked for): {} visible, {} draws copied, game thread {} us, render thread {} us; average {} us and {} us",
-					request->id, drawn, costs.asked.load(std::memory_order_relaxed), request->visible, request->order.size(), request->copyUs, renderUs, gameUs / drawn, allRenderUs / drawn);
+			if (g_mapsDrawn.fetch_add(1, std::memory_order_relaxed) == 0)
+				logger::info("[DCLF] local map: a plugin's first map drawn: {} visible, {} draws copied", request->visible, request->order.size());
 		}
 	}
 
@@ -490,7 +463,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return;
 		static std::uint64_t s_id = 0;
 		request->id = ++s_id;
-		MapCosts().asked.fetch_add(1, std::memory_order_relaxed);
+		g_mapsAsked.fetch_add(1, std::memory_order_relaxed);
 		AskedMap() = std::move(request);
 	}
 
@@ -500,11 +473,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		::RenderGraph::Engine::Scaleform::SetOffscreenDraw(&DrawRequestedMap);
 	}
 
-	LocalMapCosts PluginLocalMapCosts()
+	LocalMapCounts PluginLocalMapCounts()
 	{
-		const auto& costs = MapCosts();
-		return { costs.asked.load(std::memory_order_relaxed), costs.drawn.load(std::memory_order_relaxed), costs.gameUs.load(std::memory_order_relaxed),
-			costs.renderUs.load(std::memory_order_relaxed) };
+		return { g_mapsAsked.load(std::memory_order_relaxed), g_mapsDrawn.load(std::memory_order_relaxed) };
 	}
 
 	namespace

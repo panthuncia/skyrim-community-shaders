@@ -38,6 +38,9 @@ public:
 		float& cachedFontSize,
 		float currentFontSize);
 
+	/** @brief Whether an Effects 11 file failed to load or cannot run, also while Hide Errors keeps the message off the screen. */
+	static bool HasEffectErrors();
+
 private:
 	static bool ShouldSkipRendering();
 	static void HandleFontReload(Menu& menu, float& cachedFontSize, float currentFontSize);

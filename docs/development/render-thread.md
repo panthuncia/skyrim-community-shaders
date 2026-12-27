@@ -161,4 +161,4 @@ When you add a feature:
 | `Current()` off the render thread | always                   | names the call site                                                                                                               |
 | `ThreadSide`                      | always                   | one line per site that touches state from the wrong thread                                                                        |
 | A revision that is never adopted  | always                   | what it waits for                                                                                                                 |
-| Render thread statistics          | always                   | `[ORG native] routed updates:` lines: renders, repeats and waits by kind                                                          |
+| Render thread statistics          | always                   | `[ORG native] routed updates:` lines: updates, renders, repeats and the longest wait by kind                                      |

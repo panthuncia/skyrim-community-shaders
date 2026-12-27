@@ -5,7 +5,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/WriteStamps.h"
 
-#include <atomic>
 #include <cstdint>
 #include <variant>
 
@@ -23,7 +22,6 @@ namespace SceneRenderer::LoadedCapture
 	namespace Detail
 	{
 		inline WriteStamps<> stamps;
-		inline std::atomic<bool> on{ false };
 	}
 
 	/**
@@ -49,7 +47,6 @@ namespace SceneRenderer::LoadedCapture
 
 	/** @brief Subscribes to the loaded event. Fatal with a SceneWriterFramework that has none. */
 	void Install();
-	inline bool On() { return Detail::on.load(std::memory_order_relaxed); }
 
 	/**
 	 * @brief In the attach hook, inside its SequenceHold and after a_out.sequence was taken. The subtree's records, references and material

@@ -28,7 +28,7 @@ namespace SceneRenderer::Draws
 	// compute queue, or the graphics queue where the device has none for it.
 	inline constexpr org::QueueKind AsyncComputeQueue() { return org::QueueKind::Compute; }
 
-	// A power of two that only grows, so the recording settles while preprocess memory stays near what the frame draws.
+	// A power of two that only grows, so the recording settles while the draw ranges stay near what the frame draws.
 	// Never past a_limit, even when the buffer shrinks under the current count.
 	inline std::uint32_t GrowCapacity(std::uint32_t a_current, std::uint32_t a_needed, std::uint32_t a_limit)
 	{

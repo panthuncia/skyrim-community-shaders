@@ -166,7 +166,6 @@ namespace SceneRenderer::Direct::detail
 	struct SiteRun
 	{
 		Site site = Site::Depth;
-		RecordMode record = RecordMode::Serial;
 		FrameSlot* slot = nullptr;
 		rhi::Device device;
 		std::shared_ptr<const Draws::PassFrame> shape;
@@ -330,7 +329,7 @@ namespace SceneRenderer::Direct::detail
 	/** @brief Whether a_run draws a_view from indirect runs. */
 	inline bool DrawsIndirect(const SiteRun& a_run, const SiteView& a_view)
 	{
-		if (a_run.record != RecordMode::Indirect || !a_run.slot->indirect.mapped)
+		if (!a_run.slot->indirect.mapped)
 			return false;
 		switch (a_view.type) {
 		case ViewType::Main:

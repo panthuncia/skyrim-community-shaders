@@ -118,7 +118,7 @@ namespace SceneRenderer
 				for (std::size_t c = 0; c < classes.size(); ++c) {
 					auto& ranges = classes[c].ranges;
 					classes[c].keyBase = keys;
-					classes[c].size = a_indirect.classes[c].pipelines;
+					classes[c].size = a_indirect.classes[c];
 					keys += classes[c].size;
 					ranges[kClassRangeMain].first = main;
 					main += ranges[kClassRangeMain].capacity;
@@ -637,12 +637,11 @@ namespace SceneRenderer
 				handles.viewZeros[v] = buffers.RegisterLatch(fmt::format("{}.zeros", TraitsOf(slot.view).prefix), shared);
 			}
 		}
-		const bool smallTables = SwitchValue(Switch::TableStart) == "small";
 		// The main latch outlives any one set of main resources, so it starts at their first sizes.
 		if (!latches.mainLaidOut && inputs.main) {
 			latches.main = {};
-			latches.main.cascades = smallTables ? 1u : kInitialSunCascades;
-			latches.main.shadowVolumes = smallTables ? 1u : kInitialShadowVolumes;
+			latches.main.cascades = kInitialSunCascades;
+			latches.main.shadowVolumes = kInitialShadowVolumes;
 			latches.mainLaidOut = true;
 		}
 		if (!latches.shadowLaidOut && inputs.shadow) {
@@ -938,10 +937,6 @@ namespace SceneRenderer
 			in.width = view.width;
 			in.height = view.height;
 			in.depthRange = view.depthRange;
-			// Two passes need the set's pyramid, room for the second tables and the face records, and the occlusion cull mode.
-			if (traits.pipeline.cull == Api::ViewPipeline::Cull::TwoPass && view.pyramid && viewLatches.layout.phases > 1 && producer.toggles.cullMode >= 2 &&
-				view.resources->retests && view.resources->retestDispatch)
-				in.pyramid = view.pyramid;
 			in.sequenceDraws = static_cast<std::uint32_t>(std::min<std::uint64_t>(a_sealed.Of(view.resources->sequences).units, UINT32_MAX));
 			for (std::size_t d = 0; traits.trees && d < Extensions::kDrawFamilies; ++d)
 				if (viewRevisionFaces[d].valid() && a_make.familyOn[d] && familyUnits[d])
@@ -1041,7 +1036,6 @@ namespace SceneRenderer
 			if (!view.resources)
 				continue;
 			a_mixer.Ptr(view.resources.get());
-			a_mixer.Ptr(view.pyramid.get());
 			// The view's latched copies name these buffers, which are remade when the main frame buffers change shape.
 			if (const auto frameBuffers = view.resources->frameBuffers.Load())
 				a_mixer.Ptr(frameBuffers.get());

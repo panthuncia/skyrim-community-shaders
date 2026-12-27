@@ -13,7 +13,6 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Utils/AtomicStats.h"
-#include "Utils/Switches.h"
 
 #include <algorithm>
 #include <chrono>
@@ -187,7 +186,7 @@ namespace SceneRenderer::LoadedCapture
 		{
 			const auto* root = static_cast<const RE::NiAVObject*>(reinterpret_cast<const SWF_Loaded3DEvent*>(a_event)->object);  // lifetime-ok: in the event, which holds it
 			// A root that is a geometry is written by the attach itself, so nothing of it would hold.
-			if (!On() || root->parent || const_cast<RE::NiAVObject*>(root)->AsGeometry())  // lifetime-ok: as above
+			if (root->parent || const_cast<RE::NiAVObject*>(root)->AsGeometry())  // lifetime-ok: as above
 				return;
 			auto entry = Capture(*root);
 			const auto bytes = BytesOf(*entry);
@@ -250,15 +249,10 @@ namespace SceneRenderer::LoadedCapture
 	void Install()
 	{
 		SceneWriter::Follow(SWF_EVENT_3D_LOADED, &OnLoaded);
-		const bool on = !Switches::Off("CS_DCLF_LOADED_CAPTURE");
-		Detail::on.store(on, std::memory_order_relaxed);
-		logger::info("[DCLF] loaded capture: {}", on ? "references are captured on their loader threads" : "off; every attach captures its subtree");
 	}
 
 	bool TakeOver(const RE::NiAVObject& a_root, Records& a_out)
 	{
-		if (!On())
-			return false;
 		auto entry = Waiting().Take(&a_root);
 		if (!entry)
 			return false;

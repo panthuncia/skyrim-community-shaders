@@ -64,18 +64,19 @@ namespace SceneRenderer::Scene
 		if (!SceneCapture::InWorld(&a_geometry))
 			return;
 		using G = SceneCapture::GeometryRecord;
-		const SceneCapture::SequenceHold hold;
-		// A capture too, numbered at its start.
-		const auto sequence = SceneCapture::NextSequence();
-		SceneCapture::Update update{ G::kProperty | G::kAlpha | G::kLayer, SceneCapture::CaptureGeometry(a_geometry, false) };
-		auto leaf = std::make_shared<SceneCapture::Records>();
-		// Its properties, held by the event.
-		std::vector<RE::NiPointer<RE::NiRefObject>> pins;
-		SceneCapture::CaptureLeaf(a_geometry, *leaf, &pins);
-		leaf->sequence = sequence;
-		update.leaf = std::move(leaf);
-		update.sequence = sequence;
-		SceneTracker::Get().PushUpdate(std::move(update), std::move(pins));
+		SceneCapture::HoldSequence("a geometry's capture", &a_geometry, [&] {
+			// A capture too, numbered at its start.
+			const auto sequence = SceneCapture::NextSequence();
+			SceneCapture::Update update{ G::kProperty | G::kAlpha | G::kLayer, SceneCapture::CaptureGeometry(a_geometry, false) };
+			auto leaf = std::make_shared<SceneCapture::Records>();
+			// Its properties, held by the event.
+			std::vector<RE::NiPointer<RE::NiRefObject>> pins;
+			SceneCapture::CaptureLeaf(a_geometry, *leaf, &pins);
+			leaf->sequence = sequence;
+			update.leaf = std::move(leaf);
+			update.sequence = sequence;
+			SceneTracker::Get().PushUpdate(std::move(update), std::move(pins));
+		});
 	}
 
 	// A fade node's statics: near, far, +0x109 and the LOD type.

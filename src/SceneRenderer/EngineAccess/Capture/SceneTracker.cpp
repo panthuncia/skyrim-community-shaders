@@ -284,7 +284,17 @@ namespace SceneRenderer
 		// Relaxed: the numbers order this capture among the others, so a second thread need not wait for it.
 		if (!root || pushed.load(std::memory_order_relaxed) == root || pushed.exchange(root, std::memory_order_relaxed) == root)
 			return;
-		const SceneCapture::SequenceHold hold;
+		Util::RunToEnd([&] { CaptureWorldRoot(*root); },
+			[&](bool a_abnormal) {
+				// The next attach takes it.
+				if (a_abnormal)
+					pushed.store(nullptr, std::memory_order_relaxed);
+			});
+	}
+
+	void SceneTracker::CaptureWorldRoot(RE::NiAVObject& a_root)
+	{
+		auto* const root = &a_root;
 		auto records = SceneCapture::CaptureAttached(*root);
 		if (!records)
 			return;
@@ -303,7 +313,26 @@ namespace SceneRenderer
 		if (!a_child)
 			return;
 		// Until the push: the capture names materials whose captures it pushes on their own queue.
-		const SceneCapture::SequenceHold hold;
+		Util::WhileHeld([] { return SceneCapture::SequenceHold(); }, [&](const SceneCapture::SequenceHold&) { PushAttachedHeld(a_child, a_parent); },
+			[&] {
+				// The attach's reads come before its message to the tree and its event, so a fault in them leaves neither. The mirror then goes
+				// without the subtree, and a detach that waited for this attach takes out what it had of it.
+				AbandonMove(a_child);
+				SceneCapture::NoteAbandoned("an attach's capture", a_child);
+			});
+	}
+
+	void SceneTracker::AbandonMove(const RE::NiAVObject* a_child)
+	{
+		if (t_move.child != a_child)
+			return;
+		const MoveGroup move = std::exchange(t_move, {});
+		if (move.oldest)
+			PushChain(move.oldest, move.newest, move.wakes);
+	}
+
+	void SceneTracker::PushAttachedHeld(RE::NiAVObject* a_child, const RE::NiAVObject* a_parent)
+	{
 		// The parent's list alone: its child is either below the same waiting root or that root, which an attach reads again.
 		LoadedCapture::NoteWrite(a_parent ? a_parent : a_child->parent);  // lifetime-ok: in its hook
 		auto* event = new Event{};
@@ -356,6 +385,16 @@ namespace SceneRenderer
 	{
 		if (!a_child)
 			return;
+		Util::RunToEnd([&] { PushDetachedInHook(a_child, a_parent); },
+			[&](bool a_abnormal) {
+				// The engine's part of the move doesn't run either.
+				if (a_abnormal)
+					AbandonMove(a_child);
+			});
+	}
+
+	void SceneTracker::PushDetachedInHook(RE::NiAVObject* a_child, const RE::NiAVObject* a_parent)
+	{
 		// Before the engine's store, unlike every other write. Only a capture being taken now could miss it, and no other thread reaches
 		// a subtree that is still on its loader's.
 		LoadedCapture::NoteWrite(a_parent ? a_parent : a_child->parent);  // lifetime-ok: in its hook
@@ -376,6 +415,7 @@ namespace SceneRenderer
 		event->unheldExit = unheldExit;
 		event->detachedRoot = a_child;
 		CollectAncestors(a_child, event->ancestors);
+		// A local will do: from here on only the scene's own memory is written, and the child's count, which the hook's caller keeps alive.
 		const SceneCapture::SequenceHold hold;
 		// Numbered at the hook, so a capture of the subtree back in the world outranks it however late a held detach is pushed. Numbered last,
 		// since another thread's capture still finds the subtree in place until the hook returns, and one numbered later than this would keep it.

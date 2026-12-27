@@ -468,13 +468,10 @@ namespace DCLF::Features::Shadows::Native
 					for (std::uint32_t i = 0; i < transforms; ++i) {
 						if (!moved[i] && !reuse.placed[i] && !reuse.reused[i])
 							continue;
-						set->sun.refit[i] = true;
-						set->sun.fitted[i] = fitted[i];
 						set->sun.descriptors[i].lightTransform = refitted[i];
 						if (sunLight != set->lights.end() && i < sunLight->descriptors.size())
 							sunLight->descriptors[i].lightTransform = refitted[i];
 					}
-					set->sun.reused = reuse.reused;
 					if (sunLight != set->lights.end())
 						for (auto& draw : sunLight->draws)
 							draw.reused = (draw.target == T::kSHADOWMAPS_ESRAM || draw.target == T::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM) &&

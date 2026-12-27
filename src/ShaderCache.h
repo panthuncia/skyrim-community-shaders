@@ -207,7 +207,6 @@ namespace SIE
 		std::string GetStatsString(bool a_timeOnly = false);
 		std::atomic<uint64_t> completedTasks = 0;
 		std::atomic<uint64_t> totalTasks = 0;
-		std::atomic<uint64_t> failedTasks = 0;
 		std::atomic<uint32_t> dispatchedTasksInFlight = 0;  // compile jobs queued or running: at most the background arena's width
 		uint32_t jobsNotStarted = 0;                        // of those, the ones queued; under compilationMutex
 		std::atomic<uint64_t> diskHitTasks = 0;             // tasks resolved from disk cache rather than compiled
@@ -416,14 +415,6 @@ namespace SIE
 		static std::vector<std::pair<std::string, std::string>> GetCompileDefines(RE::BSShader::Type type, ShaderClass shaderClass, uint32_t descriptor);
 
 		uint64_t GetCompletedTasks();
-		uint64_t GetFailedTasks();
-		/**
-		 * @brief Count currently failed shader entries in the shader map.
-		 *
-		 * This inspects the `shaderMap` under lock and returns the number of
-		 * entries whose status is `ShaderCompilationTask::Status::Failed`.
-		 */
-		uint64_t GetCurrentFailedCount();
 		uint64_t GetTotalTasks();
 		uint64_t GetDiskHitTasks();
 		/** @brief Where the shader store lives and how much it holds. */
@@ -704,12 +695,7 @@ namespace SIE
 		org::async::Scope compileScope;
 		bool compilationStopped = false;
 		ankerl::unordered_dense::map<std::string, ShaderCacheResult> shaderMap{};
-		std::mutex mapMutex;  // guard for shaderMap
-		// Under mapMutex: bumped by every change of shaderMap, and the failed count as of the last GetCurrentFailedCount, which the
-		// overlay asks every frame.
-		std::uint64_t shaderMapChanges = 0;
-		std::uint64_t failedCountChanges = UINT64_MAX;
-		std::uint64_t failedCount = 0;
+		std::mutex mapMutex;                                                                      // guard for shaderMap
 		ankerl::unordered_dense::map<std::string, system_clock::time_point> modifiedShaderMap{};  // hashmap when a shader source file last modified
 		std::mutex modifiedMapMutex;                                                              // guard for modifiedShaderMap
 		ankerl::unordered_dense::map<std::string, std::set<std::string>> hlslToShaderMap{};       // hashmap linking specific hlsl files to shader keys in shaderMap

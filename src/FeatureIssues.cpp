@@ -131,15 +131,6 @@ namespace FeatureIssues
 			});
 	}
 
-	bool HasPotentialShaderModifyingFeatures()
-	{
-		return std::any_of(s_featureIssues.begin(), s_featureIssues.end(),
-			[](const auto& issue) {
-				return (issue.issueType == FeatureIssueInfo::IssueType::OBSOLETE && issue.ModifiedShaderDirectory()) ||
-				       issue.issueType == FeatureIssueInfo::IssueType::UNKNOWN;
-			});
-	}
-
 	FeatureFileInfo GetFeatureFileInfo(const std::string& featureName)
 	{
 		FeatureFileInfo info;

@@ -347,11 +347,10 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		std::uint32_t own = 0, keysLeftOut = 0;
 		// Before the version is read: what goes here is in it.
 		DropTaken(&held);
-		{
-			const bool whole = g_attaching.None(TreeLane::Applied());
-			const auto tree = TreeLane::Read();
+		const bool whole = g_attaching.None(TreeLane::Applied());
+		Util::WhileHeld([] { return TreeLane::Read(); }, [&](const TreeLane::Tree::Reader& a_tree) {
 			const auto write = ScenePublish::PublishKey(
-				a_key, a_under, reads.number, ThreadNumber(), tree ? &*tree : nullptr,
+				a_key, a_under, reads.number, ThreadNumber(), a_tree ? &*a_tree : nullptr,
 				[&](auto&& a_visit) {
 					for (const auto& attach : t_attaches)
 						a_visit(attach.objects), ++own;
@@ -360,8 +359,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			// The lane needs no wake for a key, until many wait.
 			if (!whole && Logs::Append(write))
 				g_wake();
-			keysLeftOut += whole;
-		}
+			keysLeftOut += whole; });
 		held.clear();
 		(a_under ? g_stats.under : g_stats.keys).fetch_add(1, std::memory_order_relaxed);
 		if (!keysLeftOut)
@@ -373,29 +371,27 @@ namespace SceneRenderer::ScenePublish::ValueLane
 	void PublishNode(const RE::NiAVObject& a_node) { HookReads(SceneCapture::NextSequence()).Node(a_node); }
 	void PublishObject(const void* a_object)
 	{
-		{
-			const auto tree = TreeLane::Read();
-			if (const auto* entry = tree ? tree->Find(a_object) : nullptr; entry && !entry->gone) {
-				if (tree->Kept(*entry))
-					HookReads(SceneCapture::NextSequence()).Object(a_object, entry->Geometry(), tree->Watched(*entry), a_object);
-				return;
-			}
-		}
-		PublishKey(a_object, false);
+		bool found = false;
+		Util::WhileHeld([] { return TreeLane::Read(); }, [&](const TreeLane::Tree::Reader& a_tree) {
+			const auto* entry = a_tree ? a_tree->Find(a_object) : nullptr;
+			found = entry && !entry->gone;
+			if (found && a_tree->Kept(*entry))
+				HookReads(SceneCapture::NextSequence()).Object(a_object, entry->Geometry(), a_tree->Watched(*entry), a_object); });
+		if (!found)
+			PublishKey(a_object, false);
 	}
 	void PublishIfFade(const void* a_object)
 	{
 		// Only the tree may say what it is: a flag write's address can be something else than a scene object.
-		{
-			const auto tree = TreeLane::Read();
-			if (const auto* entry = tree ? tree->Find(a_object) : nullptr; entry && !entry->gone) {
-				if (entry->kind & SceneCapture::kKindFadeNode)
-					PublishNode(At(a_object));
-				return;
-			}
-		}
+		bool found = false;
+		Util::WhileHeld([] { return TreeLane::Read(); }, [&](const TreeLane::Tree::Reader& a_tree) {
+			const auto* entry = a_tree ? a_tree->Find(a_object) : nullptr;
+			found = entry && !entry->gone;
+			if (found && (entry->kind & SceneCapture::kKindFadeNode))
+				PublishNode(At(a_object)); });
 		// One that is on its way there is found by its key.
-		PublishKey(a_object, false);
+		if (!found)
+			PublishKey(a_object, false);
 	}
 	void PublishFlags(const RE::BSShaderProperty& a_property)
 	{
@@ -417,18 +413,19 @@ namespace SceneRenderer::ScenePublish::ValueLane
 	void PublishPointers(const RE::BSGeometry& a_geometry)
 	{
 		// Until the pointers are logged: the lane keeps the values of a property that nothing names yet while the floor is below their number.
-		const SceneCapture::SequenceHold hold;
-		HookReads reads(SceneCapture::NextSequence(), true);
-		const auto now = ReadPointers(a_geometry);
-		for (const void* key : { now.property, now.layer })
-			if (key) {
-				const auto& property = *static_cast<const RE::BSShaderProperty*>(key);  // lifetime-ok: in its swap's hook, the geometry holds it
-				reads.Flags(property), reads.Alpha(property), reads.Shading(property);
-			}
-		if (now.alpha)
-			reads.Blend(*static_cast<const RE::NiAlphaProperty*>(now.alpha));  // lifetime-ok: as above
-		// Read again: another swap may have come since, and that one's hook logs what it brought.
-		reads.logged += Log(&a_geometry, reads.number, false, [&](Bytes&) { return ReadPointers(a_geometry); });
+		SceneCapture::HoldSequence("a geometry's properties", &a_geometry, [&] {
+			HookReads reads(SceneCapture::NextSequence(), true);
+			const auto now = ReadPointers(a_geometry);
+			for (const void* key : { now.property, now.layer })
+				if (key) {
+					const auto& property = *static_cast<const RE::BSShaderProperty*>(key);  // lifetime-ok: in its swap's hook, the geometry holds it
+					reads.Flags(property), reads.Alpha(property), reads.Shading(property);
+				}
+			if (now.alpha)
+				reads.Blend(*static_cast<const RE::NiAlphaProperty*>(now.alpha));  // lifetime-ok: as above
+			// Read again: another swap may have come since, and that one's hook logs what it brought.
+			reads.logged += Log(&a_geometry, reads.number, false, [&](Bytes&) { return ReadPointers(a_geometry); });
+		});
 	}
 
 	std::shared_ptr<const AttachValues> ReadAttached(const RE::NiAVObject& a_root, std::uint64_t a_number, const std::shared_ptr<const SceneCapture::Records>& a_records)
@@ -510,17 +507,17 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		// For the hook that could not: the object is held by the tree's version.
 		const Engine::LiveReads::HookScope hook;
 		HookReads reads(SceneCapture::NextSequence(), true);
-		const auto tree = TreeLane::Read();
 		std::uint64_t gone = 0;
-		for (const auto& [key, place] : owed)
-			// The tree holds a kept entry's object. One that ended since it was owed may be freed.
-			if (const auto* entry = tree->Find(key); entry && tree->Kept(*entry) && (!place || entry->Geometry()) && SceneCapture::InWorld(&At(key))) {
-				if (place)
-					reads.Place(static_cast<const RE::BSGeometry&>(At(key)));
-				else
-					reads.Node(At(key));
-			} else
-				++gone;
+		Util::WhileHeld([] { return TreeLane::Read(); }, [&](const TreeLane::Tree::Reader& a_tree) {
+			for (const auto& [key, place] : owed)
+				// The tree holds a kept entry's object. One that ended since it was owed may be freed.
+				if (const auto* entry = a_tree->Find(key); entry && a_tree->Kept(*entry) && (!place || entry->Geometry()) && SceneCapture::InWorld(&At(key))) {
+					if (place)
+						reads.Place(static_cast<const RE::BSGeometry&>(At(key)));
+					else
+						reads.Node(At(key));
+				} else
+					++gone; });
 		g_stats.owedRead.fetch_add(owed.size() - gone, std::memory_order_relaxed);
 		g_stats.owedGone.fetch_add(gone, std::memory_order_relaxed);
 	}
@@ -748,6 +745,11 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			load(g_stats.beforeUpdate));
 		if (const auto checks = load(g_stats.checks))
 			out += fmt::format("; value checks: {} ({} values), {} changed with no hook, {} missing", checks, load(g_stats.checked), load(g_stats.unreported), load(g_stats.missing));
+		// A hook holds its numbers for microseconds, so one that is held from report to report is stuck, and nothing that waits can go.
+		static std::atomic<std::uint64_t> heldBefore{ 0 };
+		const auto hold = SceneCapture::LowestHold();
+		if (heldBefore.exchange(hold.number, std::memory_order_relaxed) == hold.number && hold.number && load(g_stats.waits))
+			out += fmt::format("; STUCK: thread {} has held number {} since the last report, and {} wait for it", hold.thread, hold.number, load(g_stats.waits));
 		return out;
 	}
 }

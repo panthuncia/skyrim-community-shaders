@@ -378,7 +378,7 @@ namespace TextureStreaming::GraphWindows
 		state.frameTicks.fetch_add(1, std::memory_order_relaxed);
 		ServiceRetired();
 		auto& runtime = RenderGraphRuntime::Get();
-		const bool up = TextureStreaming::Enabled() && !TextureStreaming::FullMode() && runtime.IsActive();
+		const bool up = TextureStreaming::Enabled() && runtime.IsActive();
 		if (up != state.ready.load(std::memory_order_acquire)) {
 			state.ready.store(up, std::memory_order_release);
 			if (up)

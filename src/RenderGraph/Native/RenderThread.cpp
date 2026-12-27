@@ -91,10 +91,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 			bool inDialog = false;   // the render thread waits for the player in a dialog, inside a frame
 			bool closing = false;    // StopForClose's work runs: the render thread stays in the dialog
 			std::atomic<bool> running{ false };
-			// Parks by producer since the last line, and the producers' wait.
-			std::uint64_t parks = 0;
-			std::array<std::uint64_t, static_cast<std::size_t>(ParkReason::Count)> parksBy{};
-			double parkWaitMs = 0.0, parkWaitMaxMs = 0.0;
 		};
 
 		/** @brief The real presents, for the threads in ServeForeignPresent. */
@@ -387,7 +383,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		{
 			static void thunk(RE::Main* a_main)
 			{
-				Park(ParkReason::DrawFrame);
+				Park();
 				func(a_main);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -416,58 +412,12 @@ namespace RenderGraph::Engine::Native::RenderThread
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief a_reason's name in the stats line. */
-		const char* ParkReasonName(ParkReason a_reason)
-		{
-			switch (a_reason) {
-			case ParkReason::DrawFrame:
-				return "Main::DrawFrame";
-			case ParkReason::LoadingScreen:
-				return "loading screen";
-			case ParkReason::MovieTick:
-				return "movie";
-			case ParkReason::Interface:
-				return "interface";
-			case ParkReason::Closing:
-				return "closing";
-			case ParkReason::FormReload:
-				return "form reload";
-			default:
-				return "unknown";
-			}
-		}
-
-		/** @brief Why a render runs engine code and takes Renderer::Lock. */
-		enum class EngineReason : std::uint8_t
-		{
-			VolumetricLighting,  // the console's TVL flags
-			Interface,           // the interface drawn inline, on the producer
-			Count
-		};
-
+		/** @brief Counts since the last stats line. */
 		struct Stats
 		{
-			std::atomic<std::uint64_t> routed{ 0 }, unrouted{ 0 }, interfaceInline{ 0 }, renders{ 0 };
-			// Renders of a snapshot no render took before (fresh), and the time from its publish to that render's adoption and end, in us.
-			std::atomic<std::uint64_t> fresh{ 0 }, adoptUs{ 0 }, adoptMaxUs{ 0 }, endUs{ 0 }, endMaxUs{ 0 };
-			// The render halves' own time, and each wait's total and longest, in us.
-			std::atomic<std::uint64_t> renderUs{ 0 };
-			// How long a render half holds Renderer::Lock at a time: game-thread engine code that takes it waits up to that.
-			std::atomic<std::uint64_t> heldUs{ 0 }, heldMaxUs{ 0 };
-			std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(EngineReason::Count)> engineRenders{};
-			std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(Wait::Count)> waitUs{}, waitMaxUs{};
+			std::atomic<std::uint64_t> routed{ 0 }, unrouted{ 0 }, renders{ 0 }, repeats{ 0 };
+			std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(Wait::Count)> waitMaxUs{};
 		} g_stats;
-
-		std::uint64_t Micros(std::chrono::steady_clock::duration a_duration)
-		{
-			return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(a_duration).count());
-		}
-
-		void AddMax(std::atomic<std::uint64_t>& a_total, std::atomic<std::uint64_t>& a_max, std::uint64_t a_us)
-		{
-			a_total.fetch_add(a_us, std::memory_order_relaxed);
-			Util::AtomicMax(a_max, a_us);
-		}
 
 		/** @brief The thread's scrap heap (MemoryManager::GetThreadScrapHeap), marked before the world and released after it. */
 		struct ScrapHeapScope
@@ -612,7 +562,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 			}
 		} else {
 			payload->interfaceInline = true;
-			g_stats.interfaceInline.fetch_add(1, std::memory_order_relaxed);
 		}
 		// The save screenshot request (SE 35888, AE 36859), with the player's 3D. No menu freezes the background, so the frozen frame's
 		// requests (36858, 36857) are not asked.
@@ -641,17 +590,11 @@ namespace RenderGraph::Engine::Native::RenderThread
 		using Lock = void (*)(RE::BSGraphics::Renderer*);
 		static REL::Relocation<Lock> engineLock{ REL::RelocationID(75458, 77243) };
 		static REL::Relocation<Lock> unlock{ REL::RelocationID(75459, 77244) };
-		std::chrono::steady_clock::time_point locked{};
 		const auto lock = [&](RE::BSGraphics::Renderer* a_renderer) {
 			ZoneScopedN("CS.Native.RenderLock");
 			const auto asked = std::chrono::steady_clock::now();
 			engineLock(a_renderer);
-			locked = std::chrono::steady_clock::now();
-			CountWait(Wait::RenderLock, locked - asked);
-		};
-		const auto release = [&](RE::BSGraphics::Renderer* a_renderer) {
-			unlock(a_renderer);
-			AddMax(g_stats.heldUs, g_stats.heldMaxUs, Micros(std::chrono::steady_clock::now() - locked));
+			CountWait(Wait::RenderLock, std::chrono::steady_clock::now() - asked);
 		};
 		// The present's pacing waits for the GPU (the previous present, the frame latency's work). It runs before the adoption, so the
 		// render takes the newest snapshot once the GPU has room for it, and before any lock, so game-thread engine code that takes the
@@ -696,36 +639,28 @@ namespace RenderGraph::Engine::Native::RenderThread
 					::Sleep(static_cast<DWORD>(rest));
 			}
 		}
-		const auto start = std::chrono::steady_clock::now();
 		using End = void (*)(RE::BSGraphics::Renderer*);
 		static REL::Relocation<End> end{ REL::RelocationID(75461, 77246) };
 		// CS's frame start: claim, adoption, OnAdopted, OnBegin. No lock is needed: the other producers park the render thread
 		// before they begin a frame, so Begins never overlap.
 		Frame::Driver::StartRendererFrame();
-		const auto adopted = std::chrono::steady_clock::now();
 		const auto& snapshot = Snapshot::Current();
 		const auto* payload = snapshot ? PayloadOf(*snapshot) : nullptr;
 		if (!payload)
 			RenderGraph::Fatal("native render half", fmt::format("the adopted snapshot {} has no routed frame payload", snapshot ? snapshot->id : 0));
-		const auto engineReason = payload->volumetricLighting ? EngineReason::VolumetricLighting :
-		                          payload->interfaceInline    ? EngineReason::Interface :
-		                                                        EngineReason::Count;
-		const bool engineCode = engineReason != EngineReason::Count;
+		// The render runs engine code (the console's TVL flags, or the interface drawn inline) and takes Renderer::Lock for it.
+		const bool engineCode = payload->volumetricLighting || payload->interfaceInline;
 		if (engineCode) {
-			g_stats.engineRenders[static_cast<std::size_t>(engineReason)].fetch_add(1, std::memory_order_relaxed);
 			lock(renderer);
 			Frame::Driver::EngineBegin(renderer, 0);
-			release(renderer);
+			unlock(renderer);
 		} else
 			Bodies::Begin();
 		// Native: the face tint bakes' render half, where Main::DrawFrame called FaceGen::UpdatePending.
 		Snapshot::FaceTint::RenderFrame();
 		g_stats.renders.fetch_add(1, std::memory_order_relaxed);
-		const bool fresh = !Snapshot::Render().repeat;
-		if (fresh) {
-			g_stats.fresh.fetch_add(1, std::memory_order_relaxed);
-			AddMax(g_stats.adoptUs, g_stats.adoptMaxUs, Micros(adopted - snapshot->published));
-		}
+		if (Snapshot::Render().repeat)
+			g_stats.repeats.fetch_add(1, std::memory_order_relaxed);
 		Scene::RecordRouted(payload->prepared);
 		// The interface's target: a routed frame is a world frame, whose chain ends in kFRAMEBUFFER. So does volumetric lighting's copy.
 		constexpr auto uiTarget = RE::RENDER_TARGET::kFRAMEBUFFER;
@@ -747,7 +682,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			AdoptPluginHooks();
 			EndWait::Entered();
 			end(renderer);
-			release(renderer);
+			unlock(renderer);
 		} else {
 			Scaleform::ReplaySnapshotUi(*snapshot, uiTarget);
 			AdoptPluginHooks();
@@ -758,10 +693,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 			end(renderer);
 		}
 		PluginPresents::EndRender();
-		const auto ended = std::chrono::steady_clock::now();
-		g_stats.renderUs.fetch_add(Micros(ended - start), std::memory_order_relaxed);
-		if (fresh)
-			AddMax(g_stats.endUs, g_stats.endMaxUs, Micros(ended - snapshot->published));
 		t_routedRender = outer;
 	}
 
@@ -871,7 +802,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		}
 	}
 
-	void Park(ParkReason a_reason)
+	void Park()
 	{
 		if (t_renderThread)
 			return;
@@ -884,11 +815,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		thread.changed.wait(lock, [&] { return thread.parked; });
 		// Another thread presents meanwhile: the render thread's waits are measured again once it resumes.
 		FreeSlice::ResetHistory();
-		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-		++thread.parks;
-		thread.parkWaitMs += ms;
-		thread.parkWaitMaxMs = (std::max)(thread.parkWaitMaxMs, ms);
-		++thread.parksBy[static_cast<std::size_t>(a_reason)];
+		CountWait(Wait::Park, std::chrono::steady_clock::now() - start);
 	}
 
 	void StopForClose(const std::function<void()>& a_work)
@@ -897,8 +824,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		std::unique_lock lock(thread.mutex);
 		if (thread.started) {
 			// Another producer may have asked already, and the frame may still run.
-			if (!std::exchange(thread.parkAsked, true))
-				++thread.parksBy[static_cast<std::size_t>(ParkReason::Closing)];
+			thread.parkAsked = true;
 			thread.changed.wait(lock, [&] { return thread.parked || thread.inDialog; });
 		}
 		thread.closing = true;
@@ -936,8 +862,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	void CountWait(Wait a_wait, std::chrono::steady_clock::duration a_duration)
 	{
-		const auto i = static_cast<std::size_t>(a_wait);
-		AddMax(g_stats.waitUs[i], g_stats.waitMaxUs[i], Micros(a_duration));
+		Util::AtomicMax(g_stats.waitMaxUs[static_cast<std::size_t>(a_wait)],
+			static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(a_duration).count()));
 	}
 
 	bool OnRenderThread()
@@ -999,43 +925,12 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	std::string TakeStatsLine()
 	{
-		auto& thread = Get();
-		std::uint64_t parks = 0;
-		std::array<std::uint64_t, static_cast<std::size_t>(ParkReason::Count)> parksBy{};
-		double waitMs = 0.0, maxMs = 0.0;
-		{
-			const std::lock_guard lock(thread.mutex);
-			parks = std::exchange(thread.parks, 0);
-			parksBy = std::exchange(thread.parksBy, {});
-			waitMs = std::exchange(thread.parkWaitMs, 0.0);
-			maxMs = std::exchange(thread.parkWaitMaxMs, 0.0);
-		}
-		std::string byReason;
-		for (std::size_t i = 0; i < parksBy.size(); ++i)
-			byReason += fmt::format("{}{} {}", i ? ", " : "", ParkReasonName(static_cast<ParkReason>(i)), parksBy[i]);
-		const auto fresh = g_stats.fresh.exchange(0);
-		const auto perFresh = [&](std::atomic<std::uint64_t>& a_us) { return fresh ? static_cast<double>(a_us.exchange(0)) / 1000.0 / static_cast<double>(fresh) : 0.0; };
-		const double adoptMs = perFresh(g_stats.adoptUs), endMs = perFresh(g_stats.endUs);
-		std::string waits;
 		static constexpr std::array<const char*, static_cast<std::size_t>(Wait::Count)> kWaitNames{ "update cap", "frame jobs", "Reflex sleep",
-			"Renderer::Lock" };
+			"Renderer::Lock", "render thread's park" };
+		std::string waits;
 		for (std::size_t i = 0; i < kWaitNames.size(); ++i)
-			waits += fmt::format("{}{} {:.1f} ms (at most {:.2f})", i ? ", " : "", kWaitNames[i], static_cast<double>(g_stats.waitUs[i].exchange(0)) / 1000.0,
-				static_cast<double>(g_stats.waitMaxUs[i].exchange(0)) / 1000.0);
-		const auto renders = g_stats.renders.exchange(0);
-		std::uint64_t locked = 0;
-		std::array<std::uint64_t, static_cast<std::size_t>(EngineReason::Count)> lockedBy{};
-		for (std::size_t i = 0; i < lockedBy.size(); ++i)
-			locked += (lockedBy[i] = g_stats.engineRenders[i].exchange(0));
-		return fmt::format(
-			"[ORG native] routed updates: {} routed (CS's game frame, render half from the payload), {} on Main::DrawFrame, {} with the "
-			"interface drawn by the producer; {} routed renders ({} of fresh snapshots, {} repeats; render halves {:.1f} ms in all; {} took "
-			"Renderer::Lock for engine code (volumetric lighting {}, interface {}), held {:.1f} ms, at most {:.2f} at once); publish to "
-			"adoption {:.2f} ms average (at most {:.2f}), to the render's end {:.2f} ms (at most {:.2f}); waits: {}; render thread parked {} "
-			"times ({}), the producers waited {:.2f} ms in all, at most {:.2f} ms",
-			g_stats.routed.exchange(0), g_stats.unrouted.exchange(0), g_stats.interfaceInline.exchange(0), renders, fresh, renders > fresh ? renders - fresh : 0,
-			static_cast<double>(g_stats.renderUs.exchange(0)) / 1000.0, locked, lockedBy[0], lockedBy[1], static_cast<double>(g_stats.heldUs.exchange(0)) / 1000.0,
-			static_cast<double>(g_stats.heldMaxUs.exchange(0)) / 1000.0, adoptMs, static_cast<double>(g_stats.adoptMaxUs.exchange(0)) / 1000.0, endMs,
-			static_cast<double>(g_stats.endMaxUs.exchange(0)) / 1000.0, waits, parks, byReason, waitMs, maxMs);
+			waits += fmt::format("{}{} {:.2f} ms", i ? ", " : "", kWaitNames[i], static_cast<double>(g_stats.waitMaxUs[i].exchange(0)) / 1000.0);
+		return fmt::format("[ORG native] routed updates: {}, {} on Main::DrawFrame; {} routed renders, {} of them repeats; longest waits: {}",
+			g_stats.routed.exchange(0), g_stats.unrouted.exchange(0), g_stats.renders.exchange(0), g_stats.repeats.exchange(0), waits);
 	}
 }
