@@ -1841,13 +1841,6 @@ namespace Util
 		if (content.status) {
 			y += m.gap;
 			drawList->AddText(ImVec2(inner.x, y), faded(content.statusColor), content.status);
-			if (content.status2) {
-				const char* divider = " | ";
-				float x = inner.x + ImGui::CalcTextSize(content.status).x;
-				drawList->AddText(ImVec2(x, y), faded(style.Colors[ImGuiCol_TextDisabled]), divider);
-				x += ImGui::CalcTextSize(divider).x;
-				drawList->AddText(ImVec2(x, y), faded(content.status2Color), content.status2);
-			}
 			y += m.statusHeight;
 		}
 		if (content.description) {

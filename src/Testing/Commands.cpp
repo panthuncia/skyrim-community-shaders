@@ -1075,7 +1075,7 @@ namespace Testing
 				logger::info("[TEST] timestep: the game timer steps {}", ms > 0.0f ? fmt::format("{} ms an update", ms) : std::string("by the wall clock"));
 				return true;
 			});
-			// "profiler": "on" keeps GPU and CPU pass timing running as the performance overlay does; "dump" logs every pass it holds.
+			// "profiler": "on" keeps pass timing running as the performance overlay does; "dump" logs every pass it holds.
 			RegisterCommand("profiler", [](const std::string& a_arg, std::string& a_error) {
 				if (a_arg == "on") {
 					globals::profiler->KeepActive(1u << 30);
@@ -1088,7 +1088,7 @@ namespace Testing
 				const auto stats = globals::profiler->GetStatistics();
 				logger::info("[TEST] profiler: {} passes, {:.3f} ms GPU in the last frame", stats.size(), globals::profiler->GetTotalTimeMs());
 				for (const auto& pass : stats)
-					logger::info("[TEST] profiler pass '{}': GPU {:.3f} ms (avg {:.3f}), CPU {:.3f} ms, valid {}", pass.name, pass.gpuTimeMs, pass.avgMs, pass.cpuTimeMs, pass.valid);
+					logger::info("[TEST] profiler pass '{}': GPU {:.3f} ms (avg {:.3f}), valid {}", pass.name, pass.gpuTimeMs, pass.avgMs, pass.valid);
 				return true;
 			});
 			// "call": <owner>.<name>[=<arg>], a feature's registered test command (RegisterFeatureCommand).

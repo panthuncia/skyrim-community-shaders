@@ -41,19 +41,15 @@ void Profiler::Initialize()
 
 void Profiler::Release()
 {
-	pendingSkipped = {};
-	cpuSkipped = {};
-	closedCpuSkipped.clear();
+	skipped = {};
 	results.clear();
 	knownTimers.clear();
 	knownTimerIndex.clear();
 	collectedFrames = 0;
 	totalTimeMs = 0.0f;
-	cpuTotalTimeMs = 0.0f;
-	cpuFrame.clear();
-	closedCpuFrames.clear();
 	initialized = false;
 	frameActive = false;
+	frameClosed = false;
 }
 
 void Profiler::BeginFrame()
@@ -62,54 +58,13 @@ void Profiler::BeginFrame()
 		return;
 
 	CollectResults();
-
 	frameActive = true;
-	passOpen = false;
-	cpuSkipped.count = 0;
-	std::swap(cpuSkipped, pendingSkipped);
-}
-
-void Profiler::BeginPass(std::string_view name)
-{
-	if (!initialized)
-		return;
-
-	if (!frameActive)
-		BeginFrame();
-
-	if (frameActive) {
-		cpuRangeName.assign(name);
-		QueryPerformanceCounter(&cpuRangeBegin);
-		passOpen = true;
-	}
-
-	if (beginPerfEvent)
-		beginPerfEvent(name);
-}
-
-void Profiler::EndPass()
-{
-	if (!initialized)
-		return;
-
-	if (frameActive && std::exchange(passOpen, false)) {
-		LARGE_INTEGER cpuEnd;
-		QueryPerformanceCounter(&cpuEnd);
-		cpuFrame[cpuRangeName] += static_cast<float>(static_cast<double>(cpuEnd.QuadPart - cpuRangeBegin.QuadPart) * cpuTicksToMs);
-	}
-
-	if (endPerfEvent)
-		endPerfEvent({});
 }
 
 void Profiler::MarkPassSkipped(std::string_view name)
 {
-	if (!initialized || !IsActive())
-		return;
-	if (!frameActive)
-		pendingSkipped.Add(name);
-	else
-		cpuSkipped.Add(name);
+	if (initialized && frameActive && IsActive())
+		skipped.Add(name);
 }
 
 void Profiler::SkipMarks::Add(std::string_view name)
@@ -124,18 +79,17 @@ void Profiler::SkipMarks::Add(std::string_view name)
 	count++;
 }
 
-void Profiler::PushSkipSamples(const SkipMarks& a_marks, const std::function<bool(const std::string&)>& a_ran)
+void Profiler::PushSkipSamples()
 {
-	for (const auto& name : std::span(a_marks.names).first(a_marks.count)) {
+	for (const auto& name : std::span(skipped.names).first(skipped.count)) {
 		auto it = knownTimerIndex.find(name);
 		// A render graph pass's samples arrive late and in bursts, so one still waiting means it ran.
-		if (it == knownTimerIndex.end() || a_ran(name) || ExternalPending(name))
+		if (it == knownTimerIndex.end() || ExternalPending(name))
 			continue;
 		// lastSampleFrame stays, so a pass that is always skipped still retires.
-		auto& known = knownTimers[it->second];
-		known.gpu.PushSample(0.0f);
-		known.cpu.PushSample(0.0f);
+		knownTimers[it->second].gpu.PushSample(0.0f);
 	}
+	skipped.count = 0;
 }
 
 bool Profiler::ExternalPending(const std::string& a_name) const
@@ -157,50 +111,16 @@ void Profiler::EndFrame()
 	LARGE_INTEGER now;
 	QueryPerformanceCounter(&now);
 	if (lastFrameTicks != 0)
-		frameHistory.PushSample(static_cast<float>(static_cast<double>(now.QuadPart - lastFrameTicks) * cpuTicksToMs));
+		frameHistory.PushSample(static_cast<float>(static_cast<double>(now.QuadPart - lastFrameTicks) * ticksToMs));
 	lastFrameTicks = now.QuadPart;
 
 	if (!initialized)
 		return;
 
-	// Marks no frame took belong to a frame that recorded nothing.
-	pendingSkipped.count = 0;
 	frameCounter.fetch_add(1, std::memory_order_relaxed);
-
-	if (frameActive) {
-		frameActive = false;
-		passOpen = false;
-		// The frame's CPU times, for the next collection: one sample per frame, never a sum of frames.
-		closedCpuFrames.push_back(std::exchange(cpuFrame, {}));
-		closedCpuSkipped.push_back(cpuSkipped);
-		cpuSkipped.count = 0;
-	}
-	// The next frame begins now, not at its first range: a frame without ranges (some of CS's ranges run every other
-	// frame) still collects the render graph's times and takes its skip marks.
+	if (std::exchange(frameActive, false))
+		frameClosed = true;
 	BeginFrame();
-}
-
-bool Profiler::CollectCpuFrame(std::unordered_map<std::string, std::pair<float, float>>& activeTimers)
-{
-	if (closedCpuFrames.empty())
-		return false;
-	// Each closed frame is its own sample; the last one's times are the current values.
-	for (size_t i = 0; i < closedCpuFrames.size(); i++) {
-		const auto& frame = closedCpuFrames[i];
-		collectedFrames++;
-		activeTimers.clear();
-		if (i < closedCpuSkipped.size())
-			PushSkipSamples(closedCpuSkipped[i], [&](const std::string& a_name) { return frame.contains(a_name); });
-		for (const auto& [name, cpuMs] : frame) {
-			auto& known = Known(name);
-			known.cpu.PushSample(cpuMs);
-			known.lastSampleFrame = frameCounter.load(std::memory_order_relaxed);
-			activeTimers[name] = { 0.0f, cpuMs };
-		}
-	}
-	closedCpuFrames.clear();
-	closedCpuSkipped.clear();
-	return true;
 }
 
 Profiler::KnownTimer& Profiler::Known(const std::string& a_name)
@@ -214,7 +134,7 @@ Profiler::KnownTimer& Profiler::Known(const std::string& a_name)
 	return knownTimers[it->second];
 }
 
-bool Profiler::CollectExternalFrames(std::unordered_map<std::string, std::pair<float, float>>& activeTimers)
+bool Profiler::CollectExternalFrames(std::unordered_map<std::string, float>& activeTimers)
 {
 	if (pendingExternal.empty())
 		return false;
@@ -233,9 +153,8 @@ bool Profiler::CollectExternalFrames(std::unordered_map<std::string, std::pair<f
 		for (const auto& [name, gpuMs] : oldest->second) {
 			auto& known = Known(name);
 			known.gpu.PushSample(gpuMs);
-			known.cpu.PushSample(0.0f);
 			known.lastSampleFrame = frameCounter.load(std::memory_order_relaxed);
-			activeTimers[name] = { gpuMs, 0.0f };
+			activeTimers[name] = gpuMs;
 		}
 		pendingExternal.erase(oldest);
 		collected = true;
@@ -245,44 +164,32 @@ bool Profiler::CollectExternalFrames(std::unordered_map<std::string, std::pair<f
 
 void Profiler::CollectResults()
 {
-	// The last collected frame's timers (GPU, CPU), for the results' current values. The ranges' frame and the external samples'
-	// frame are each one whole render frame, though not always the same one.
-	std::unordered_map<std::string, std::pair<float, float>> frameTimers;
-	const bool collected = CollectCpuFrame(frameTimers);
-	std::unordered_map<std::string, std::pair<float, float>> externalTimers;
-	const bool collectedExternal = CollectExternalFrames(externalTimers);
-	if (!collected && !collectedExternal)
-		return;
-	for (const auto& [name, times] : externalTimers) {
-		auto& entry = frameTimers[name];
-		entry.first += times.first;
-		entry.second += times.second;
+	const bool closed = std::exchange(frameClosed, false);
+	if (closed) {
+		collectedFrames++;
+		PushSkipSamples();
 	}
+	// The newest settled frame's times, for the results' current values.
+	std::unordered_map<std::string, float> frameTimers;
+	if (!CollectExternalFrames(frameTimers) && !closed)
+		return;
 
 	RetireStaleTimers();
 
 	// Each row's current value: its time in the last frame collected that ran it, else its last sample.
 	totalTimeMs = 0.0f;
-	cpuTotalTimeMs = 0.0f;
 	results.clear();
 	results.reserve(knownTimers.size());
 	for (const auto& known : knownTimers) {
 		TimerResult result;
 		result.name = known.name;
 		auto it = frameTimers.find(known.name);
-		if (it != frameTimers.end()) {
-			result.gpuTimeMs = it->second.first;
-			result.cpuTimeMs = it->second.second;
-		} else {
-			result.gpuTimeMs = known.gpu.lastMs;
-			result.cpuTimeMs = known.cpu.lastMs;
-		}
+		result.gpuTimeMs = it != frameTimers.end() ? it->second : known.gpu.lastMs;
 		result.valid = true;
 		result.historyBuffer = known.gpu.history;
 		result.historyHead = known.gpu.head;
 		result.historyCount = known.gpu.count;
 		totalTimeMs += result.gpuTimeMs;
-		cpuTotalTimeMs += result.cpuTimeMs;
 		results.push_back(std::move(result));
 	}
 
@@ -358,9 +265,6 @@ std::vector<Profiler::TimerResult> Profiler::GetStatistics(std::string_view time
 		result.avgMs = known.gpu.GetAverage();
 		result.p95Ms = known.gpu.GetPercentile(95.0f);
 		result.p99Ms = known.gpu.GetPercentile(99.0f);
-		result.cpuAvgMs = known.cpu.GetAverage();
-		result.cpuP95Ms = known.cpu.GetPercentile(95.0f);
-		result.cpuP99Ms = known.cpu.GetPercentile(99.0f);
 		snapshot.push_back(std::move(result));
 	}
 	return snapshot;

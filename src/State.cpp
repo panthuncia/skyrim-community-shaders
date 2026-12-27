@@ -1327,17 +1327,6 @@ void State::SetupResources()
 	lastFeatureData.clear();
 
 	globals::profiler->Initialize();
-
-	// Checked per pass: the setting changes between frames, so a pass's begin and end agree.
-	globals::profiler->SetPerfEventCallbacks(
-		[this](std::string_view name) {
-			if (frameAnnotations)
-				BeginPerfEvent(name);
-		},
-		[this](std::string_view) {
-			if (frameAnnotations)
-				EndPerfEvent();
-		});
 }
 
 void State::ModifyShaderLookup(const RE::BSShader& a_shader, uint& a_vertexDescriptor, uint& a_pixelDescriptor, bool a_forceDeferred)
