@@ -825,7 +825,7 @@ namespace DCLF
 			{
 				StepTimer timer{ t_importSteps.window };
 				if (!StreamedWindow(a_entry, window, graph)) {
-					a_entry.retry = TextureStreaming::TriesAgain(a_entry.view.get());
+					a_entry.retry = true;  // also for a file that counts as broken: its window may come much later
 					return Refused(a_entry, Reject::NotImage, "no part of its file could be loaded");
 				}
 			}
@@ -1359,7 +1359,7 @@ namespace DCLF
 				entry = Impl::Begin(registry, context, a_view);
 			}
 			if (Impl::ImportAndRegister(*impl->importer, *registry, context, *impl->counters, entry, a_sourceTag) != Reject::None)
-				return entry->retry ? Result::Failed(Util::Wake::WindowInstalled, "its load failed and is tried again") : Result::Never("it was rejected");
+				return entry->retry && TextureStreaming::TriesAgain(a_view) ? Result::Failed(Util::Wake::WindowInstalled, "its load failed and is tried again") : Result::Never("it was rejected");
 			return entry->index == kInvalid ? Result::Never("its import succeeded but gave no descriptor index") : Result::Ready(keep({ entry->index, entry }));
 		}
 	}

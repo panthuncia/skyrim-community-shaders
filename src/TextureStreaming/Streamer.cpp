@@ -1518,7 +1518,7 @@ namespace TextureStreaming
 		if (!Enabled() || !a_view)
 			return false;
 		const auto texture = FindShell(a_view);
-		return texture != nullptr;
+		return texture && !texture->GaveUp();
 	}
 
 	TexelState FileTexel(const ID3D11ShaderResourceView* a_view, std::array<float, 4>& a_out)
