@@ -45,8 +45,12 @@ namespace RenderGraph::Engine
 			std::string description = "the system runtime";
 		};
 
-		/** @brief CS_ORG_D3D12_SIMULATE=win10 plays a system runtime without ID3D12Device10, win10-old one without the device factory too. */
+		/**
+		 * @brief CS_ORG_D3D12_SIMULATE=win10 plays a system runtime without ID3D12Device10, win10-old one without the device factory too, and
+		 * win11-22h2 one that has ID3D12Device10 but no enhanced barriers.
+		 */
 		bool SimulatesOldSystemRuntime() { return Switches::EqualsNoCase("CS_ORG_D3D12_SIMULATE", "win10") || Switches::EqualsNoCase("CS_ORG_D3D12_SIMULATE", "win10-old"); }
+		bool SimulatesNoBarriers() { return Switches::EqualsNoCase("CS_ORG_D3D12_SIMULATE", "win11-22h2"); }
 		bool SimulatesNoDeviceFactory() { return Switches::EqualsNoCase("CS_ORG_D3D12_SIMULATE", "win10-old"); }
 
 		std::filesystem::path ShippedSdkDirectory()
@@ -58,14 +62,16 @@ namespace RenderGraph::Engine
 		/**
 		 * @brief A device to check a runtime with: a_make's on the default adapter, else on the first adapter it makes one on. The runtime
 		 * is the same on each, and the game may have picked another adapter than the default. a_result is the default adapter's.
+		 * a_accept can turn a device down, and the next adapter is tried.
 		 */
-		template <class Make>
-		winrt::com_ptr<ID3D12Device> DeviceToCheck(Make&& a_make, HRESULT& a_result)
+		template <class Make, class Accept>
+		winrt::com_ptr<ID3D12Device> DeviceToCheck(Make&& a_make, HRESULT& a_result, Accept&& a_accept)
 		{
 			winrt::com_ptr<ID3D12Device> device;
 			a_result = a_make(nullptr, device.put_void());
-			if (SUCCEEDED(a_result) && device)
+			if (SUCCEEDED(a_result) && device && a_accept(*device))
 				return device;
+			device = nullptr;
 			winrt::com_ptr<IDXGIFactory1> adapters;
 			// An existing device is the runtime's own refusal, which another adapter would only hide.
 			if (a_result == DXGI_ERROR_ALREADY_EXISTS || FAILED(::CreateDXGIFactory1(__uuidof(IDXGIFactory1), adapters.put_void())))
@@ -75,15 +81,27 @@ namespace RenderGraph::Engine
 				DXGI_ADAPTER_DESC1 desc{};
 				const bool software = SUCCEEDED(adapter->GetDesc1(&desc)) && (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE);
 				device = nullptr;
-				if (!software && SUCCEEDED(a_make(adapter.get(), device.put_void())) && device)
+				if (!software && SUCCEEDED(a_make(adapter.get(), device.put_void())) && device && a_accept(*device))
 					return device;
 				adapter = nullptr;
 			}
 			return nullptr;
 		}
 
-		/** @brief Whether the system runtime's devices have ID3D12Device10. True when no device can be made to tell. */
-		bool SystemHasDevice10(std::string& a_reason)
+		bool AnyDevice(ID3D12Device&) { return true; }
+
+		bool HasEnhancedBarriers(ID3D12Device& a_device)
+		{
+			D3D12_FEATURE_DATA_D3D12_OPTIONS12 options{};
+			return !SimulatesNoBarriers() && SUCCEEDED(a_device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS12, &options, sizeof(options))) &&
+			       options.EnhancedBarriersSupported;
+		}
+
+		/**
+		 * @brief Whether the system runtime's devices have ID3D12Device10 and enhanced barriers. The runtime of Windows 11 22H2 has the
+		 * interface, but reports the barriers as missing with every driver. True when no device can be made to tell.
+		 */
+		bool SystemHasEnhancedBarriers(std::string& a_reason)
 		{
 			if (SimulatesOldSystemRuntime()) {
 				a_reason = "the system's D3D12 runtime has no ID3D12Device10 (simulated by CS_ORG_D3D12_SIMULATE)";
@@ -97,7 +115,8 @@ namespace RenderGraph::Engine
 			}
 			const auto create = reinterpret_cast<CreateDevice>(::GetProcAddress(d3d12, "D3D12CreateDevice"));
 			HRESULT result = S_OK;
-			const auto device = create ? DeviceToCheck([&](IDXGIAdapter1* a_adapter, void** a_out) { return create(a_adapter, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), a_out); }, result) : nullptr;
+			const auto make = [&](IDXGIAdapter1* a_adapter, void** a_out) { return create(a_adapter, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), a_out); };
+			auto device = create ? DeviceToCheck(make, result, AnyDevice) : nullptr;
 			if (!device) {
 				logger::info("[ORG] D3D12: no feature level 12_0 device on any adapter to check the system runtime with; the device creation decides");
 				return true;
@@ -105,6 +124,14 @@ namespace RenderGraph::Engine
 			if (!device.try_as<ID3D12Device10>()) {
 				a_reason = "the system's D3D12 runtime has no ID3D12Device10 (enhanced barriers)";
 				return false;
+			}
+			// One adapter with them is enough: on the others it is the driver that lacks them, and no runtime helps there.
+			if (!HasEnhancedBarriers(*device)) {
+				device = nullptr;
+				if (!DeviceToCheck(make, result, HasEnhancedBarriers)) {
+					a_reason = fmt::format("the system's D3D12 runtime offers no enhanced barriers{}", SimulatesNoBarriers() ? " (simulated by CS_ORG_D3D12_SIMULATE)" : "");
+					return false;
+				}
 			}
 			return true;
 		}
@@ -136,7 +163,7 @@ namespace RenderGraph::Engine
 				return false;
 			}
 			HRESULT hr = S_OK;
-			const auto device = DeviceToCheck([&](IDXGIAdapter1* a_adapter, void** a_out) { return factory->CreateDevice(a_adapter, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), a_out); }, hr);
+			const auto device = DeviceToCheck([&](IDXGIAdapter1* a_adapter, void** a_out) { return factory->CreateDevice(a_adapter, D3D_FEATURE_LEVEL_12_0, __uuidof(ID3D12Device), a_out); }, hr, AnyDevice);
 			if (!device) {
 				// DXGI_ERROR_ALREADY_EXISTS: another D3D12 device lives on the adapter and the driver cannot run a second, independent one.
 				a_reason = fmt::format("the Agility SDK could not make a device (CreateDevice hr {:#010x}{})", static_cast<std::uint32_t>(hr),
@@ -166,7 +193,7 @@ namespace RenderGraph::Engine
 		}
 
 		/**
-		 * @brief The system runtime when it has ID3D12Device10, else the shipped Agility SDK. The system runtime goes first: CS needs
+		 * @brief The system runtime when it has enhanced barriers, else the shipped Agility SDK. The system runtime goes first: CS needs
 		 * nothing the SDK adds beyond enhanced barriers, and the system's D3D12Core.dll is the one other D3D12 users in the process
 		 * and tools that hook D3D12 expect, also those that hooked before a plugin could load an SDK (OBS's game capture misses an SDK
 		 * made global after it hooked). CS_ORG_D3D12_SDK forces a runtime, for tests: 0 the system's, 1 the shipped SDK, or an
@@ -200,7 +227,7 @@ namespace RenderGraph::Engine
 				return choice;
 			}
 			std::string systemReason;
-			if (SystemHasDevice10(systemReason))
+			if (SystemHasEnhancedBarriers(systemReason))
 				return choice;
 			if (!kShippedSdkVersion) {
 				choice.error = systemReason + ", and this build ships no Agility SDK";

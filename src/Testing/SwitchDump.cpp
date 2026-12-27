@@ -93,7 +93,7 @@ namespace Testing
 			{ .name = "CS_ORG_ALIAS_LOG", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_ORG_ASYNC_COMPUTE", .key = "org.async_compute", .type = Bool },
 			{ .name = "CS_ORG_BUFFER_CENSUS", .key = "org.buffer_census", .type = Bool, .defaultValue = "0" },
-			{ .name = "CS_ORG_D3D12_SIMULATE", .type = Enum, .defaultValue = "off", .choices = "off|win10|win10-old" },
+			{ .name = "CS_ORG_D3D12_SIMULATE", .type = Enum, .defaultValue = "off", .choices = "off|win10|win10-old|win11-22h2" },
 			{ .name = "CS_ORG_DEFRAG", .key = "org.defrag", .type = Bool },
 			{ .name = "CS_ORG_DEVICE_GENERATED", .key = "org.device_generated", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_ORG_DROP_COMMIT_TEST", .type = Int, .defaultValue = "0" },
