@@ -181,4 +181,6 @@ public:
 
 	/** @brief Looks up the beast race keyword after game data is loaded. */
 	virtual void DataLoaded() override;
+	virtual void FormsUnloading() override;
+	virtual void FormsReloaded() override;
 };
