@@ -296,46 +296,6 @@ namespace DCLF::FadeState
 			FadeUpdate(a_state, a_root, a_centre, a_root.fadeAmount, frame);
 	}
 
-	bool MayChange(const FadeNodeState& a_state, const FadeRootStatic& a_root, const float a_centre[3], const FadeFrame& a_frame, float a_reach, bool a_lod)
-	{
-		const std::uint32_t plan = a_root.bits & kFadeRootPlanMask;
-		if (plan == kFadeRootOther)
-			return false;
-		const float one = a_frame.one, fade = a_state.currentFade, amount = a_root.fadeAmount;
-		if (fade > 0.0f && fade < one)
-			return true;
-		const float dx = a_centre[0] - a_frame.eye[0], dy = a_centre[1] - a_frame.eye[1], dz = a_centre[2] - a_frame.eye[2];
-		const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-		const float closest = (std::max)(distance - a_reach, 0.0f), farthest = distance + a_reach;
-		const bool settled = (a_state.flags & kFadeFlagSettled) && amount == one && fade == one;
-		if (a_lod && ((!settled && (a_state.flags & kFadeFlagLodInUpdate)) || ((plan == kFadeRootLeaf || plan == kFadeRootTree) && a_frame.lodUpdates))) {
-			const auto state153 = static_cast<std::uint8_t>(a_state.levels >> 8);
-			const auto level = static_cast<std::uint8_t>(a_state.levels & 0xFu);
-			if ((state153 & 0x70) != 0x20 || LevelAt(a_root, state153, closest, a_frame) != level || LevelAt(a_root, state153, farthest, a_frame) != level)
-				return true;
-		}
-		if (!a_frame.fadesOn || settled)
-			return false;
-		const bool fadedIn = (a_state.flags & kFadeFlagFadedIn) != 0;
-		const std::uint32_t type = TypeOf(a_state);
-		const float divisor = a_frame.divisors[type];
-		if (type == 6 && !a_frame.overridden)
-			return !fadedIn;
-		if ((a_root.bits >> kFadeRootBitsShift) & 1u)
-			return fadedIn;
-		if (!(divisor > 0.0f) && type != 6)
-			return fade != one;
-		// Toward fadeAmount (a script's fade).
-		if (fadedIn && (amount != one || a_state.amountFade != one))
-			return a_state.amountFade != amount || fade == one;
-		const float scale = divisor > 0.0f ? a_frame.lodAdjust / divisor : a_frame.defaultScale;
-		const auto valueAt = [&](float a_distance) {
-			const float x = a_distance * scale, nearDistance = a_frame.distanceMult * a_root.nearDistance;
-			return x > nearDistance && a_frame.lodUpdates ? one - (x - nearDistance) / (a_frame.distanceMult * a_root.farDistance - nearDistance) : one;
-		};
-		return fadedIn ? valueAt(farthest) < a_frame.fadeOutBelow : valueAt(closest) > a_frame.fadeInAbove;
-	}
-
 	std::uint32_t OnVisible(FadeNodeState& a_state, const FadeRootStatic& a_root, const float a_centre[3], const FadeFrame& a_frame)
 	{
 		std::uint32_t verdict = kFadeVerdictInView;

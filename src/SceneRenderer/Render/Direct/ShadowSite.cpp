@@ -7,8 +7,6 @@
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/Fatal.h"
-#include "SceneRenderer/Gpu/ShadowEvents.h"
-#include "SceneRenderer/Render/Direct/ShadowEventCheck.h"
 #include "SceneRenderer/Render/Direct/SiteFrame.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -228,9 +226,6 @@ namespace SceneRenderer::Direct
 				::RenderGraph::Fatal("Drawcall Limit Fix", "the D3D12 CPU shadow site has no buffer view ref of the view blocks or the constants, or no SharedData view");
 		}
 		TracyCZoneEnd(sState);
-		std::optional<ShadowEventCheck> check;
-		if (ShadowEvents::Checked() && a_inputs.materialRows)
-			check.emplace();
 		for (const auto& latched : a_inputs.views) {
 			if (!drawable || latched.index >= shape.views.size() || latched.index >= shape.rows->size())
 				continue;
@@ -271,8 +266,6 @@ namespace SceneRenderer::Direct
 			cull.strict = state->strict.get();
 			auto& site = NewView(*slot, run, latched.type, cull, false);
 			site.bindings = &bindings;
-			if (check && latched.pending)
-				check->Add(run, site, *latched.pending, bindings.shadowMapRow, *a_inputs.materialRows);
 			ShadowPass pass{};
 			pass.view = &site;
 			pass.dsv = rhi::DescriptorSlot(targets.dsvHeap->GetHandle(), targets.first[view.target] + (targets.layers[view.target] > 1 ? view.slice : 0u));
@@ -287,8 +280,6 @@ namespace SceneRenderer::Direct
 			pass.clear = clears;
 			state->passes.push_back(pass);
 		}
-		if (check)
-			check->Finish();
 		DCLF_ZONE_NAMED(sCull, "CS.DCLF.Cpu.Shadow.OnCullFrame", true);
 		OnCullFrame(*slot, [slot, run = &run](const std::shared_ptr<const CullFrame>& a_frame) {
 			run->cullFrame = a_frame;

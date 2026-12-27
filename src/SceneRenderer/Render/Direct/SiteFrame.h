@@ -183,8 +183,6 @@ namespace SceneRenderer::Direct::detail
 		bool valid = true;
 		// Per-file state for this run, released with it when the slot retires.
 		std::shared_ptr<void> shadowState, viewState, familyState;
-		// The CPU-frame timeline value after which its site stats can be read.
-		std::uint64_t frameValue = 0;
 		// Opens when its late pass would no longer wait for any view it records (SitePass::WhenRecordable), armed when its
 		// commit adopts it (AdoptSiteRun). marksOnly: the run records only its focus marks, so only they count.
 		std::shared_ptr<RecordLatch> recordable = std::make_shared<RecordLatch>();
@@ -351,7 +349,6 @@ namespace SceneRenderer::Direct::detail
 	/** @brief Waits for batch a_index. Later batches are kept as they arrive. */
 	const CulledBatch& Await(SiteRun& a_run, SiteView& a_view, std::size_t a_index);
 	std::vector<const CulledBatch*> AwaitAll(SiteRun& a_run, SiteView& a_view);
-	bool DrainedAll(SiteView& a_view);
 	/** @brief Any thread, once a forward list's culls of the frame are done: points a_bindings at the slot's sort rows, none when not filled. */
 	void TakeSortRows(FrameSlot& a_slot, RecordBindings& a_bindings);
 

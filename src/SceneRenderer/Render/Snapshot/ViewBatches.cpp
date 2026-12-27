@@ -5,7 +5,6 @@
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Render/Internal.h"
-#include "SceneRenderer/Render/Snapshot/ShadowCasters.h"
 #include "SceneRenderer/Render/Snapshot/ViewBatchesInternal.h"
 #include "Utils/Zones.h"
 
@@ -187,11 +186,6 @@ namespace SceneRenderer::Draws
 				if (++listSets % 128 == 0)
 					if (const auto line = lists->TakeReport(); !line.empty())
 						logger::info("{}", line);
-			}
-			if (ShadowEvents::On()) {
-				if (!casters)
-					casters = std::make_unique<ShadowCasters>();
-				building->casterSerial = casters->Update(a_in);
 			}
 			if (!upload.total) {
 				set = std::move(building);

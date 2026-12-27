@@ -16,7 +16,6 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Render/Direct/IndexContents.h"
 #include "SceneRenderer/Render/Direct/SiteFrame.h"
-#include "SceneRenderer/Render/Direct/SiteStats.h"
 #include "SceneRenderer/Render/Direct/ViewSites.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
@@ -257,7 +256,6 @@ namespace SceneRenderer::Direct::detail
 		run.record = FrameMode().record;
 		run.slot = &a_slot;
 		run.device = S().device;
-		run.frameValue = S().signalled + 1;
 		return run;
 	}
 
@@ -462,14 +460,6 @@ namespace SceneRenderer::Direct::detail
 		while (!a_view.arrived[a_index] && DrainLocked(a_view)) {
 		}
 		return a_view.arrived[a_index];
-	}
-
-	/** @brief Any recording thread. Drains the view, under its lock, and returns whether every batch has arrived. */
-	bool DrainedAll(SiteView& a_view)
-	{
-		std::scoped_lock lock(a_view.consume);
-		DrainLocked(a_view);
-		return a_view.received == a_view.list->size();
 	}
 
 	/** @brief Waits for batch a_index. Later batches are kept as they arrive. */
@@ -834,7 +824,6 @@ namespace SceneRenderer::Direct::detail
 		barrier.globals = { &full, 1u };
 		a_list.Barriers(barrier);
 		const std::size_t siteIndex = static_cast<std::size_t>(run->site);
-		const std::uint32_t statsSlot = run->slot->ownsEpochs ? SiteStats::Begin(run->device, a_list, siteIndex, run->frameValue) : ~0u;
 		switch (run->site) {
 		case Site::Shadow:
 			RecordShadowSite(a_list, *run);
@@ -858,7 +847,6 @@ namespace SceneRenderer::Direct::detail
 		default:
 			break;
 		}
-		SiteStats::End(a_list, statsSlot);
 		auto& slot = *run->slot;
 		// A run drawn in two parts counts once, with the first.
 		if (a_part != SitePart::Forward || !slot.ownsEpochs) {
@@ -905,8 +893,6 @@ namespace SceneRenderer::Direct::detail
 	void Release(FrameSlot& a_slot)
 	{
 		DCLF_ZONE("CS.DCLF.Cpu.Release");
-		if (const auto& timeline = S().timeline; timeline && *timeline)
-			SiteStats::Collect((*timeline)->GetCompletedValue());
 		// A late recording still waiting on the frame's views is let go: no cull of it runs any more.
 		for (auto& view : a_slot.views)
 			view.drawable->Open();

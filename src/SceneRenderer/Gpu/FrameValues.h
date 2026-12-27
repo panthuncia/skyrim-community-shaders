@@ -167,10 +167,6 @@ namespace SceneRenderer
 			viewBatches = std::move(a_set);
 			forwardRows = std::move(a_forwardRows);
 		}
-		/** @brief Render thread. Those batches, null without. */
-		const Direct::ViewBatchSet* ViewBatches() const { return viewBatches.get(); }
-		/** @brief Render thread. The last kick's upload, as DrawnChanges::Upload has it. */
-		std::uint64_t LastUpload() const;
 		/** @brief Who asks for the slots' bounds. Each has its own request and answer. */
 		enum class SphereReader
 		{

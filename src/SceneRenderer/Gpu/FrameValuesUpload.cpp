@@ -91,7 +91,6 @@ namespace SceneRenderer
 		renderShading.reset();
 		renderNewest.reset();
 		drawnChanges.rows = nullptr;
-		drawnChanges.paletteRows = nullptr;
 		const std::uint64_t copiedBefore = probedAt ? CopiedBytes(drawn.rows, drawn.palettes, drawn.shading) : 0;
 		const std::uint64_t runsBefore = runs.load(std::memory_order_relaxed), bytesBefore = bytes.load(std::memory_order_relaxed);
 		// It reads only sampled rows and render-side state, never the engine.

@@ -301,7 +301,7 @@ namespace SceneRenderer::Draws
 				else
 					logger::info("[DCLF] pass statistics: no pipeline statistics query pool; diagnostic captures go without them");
 			} else {
-				// Each counter's place in a query's result follows the backend's own layout (as SiteStats reads it).
+				// Each counter's place in a query's result follows the backend's own layout.
 				constexpr std::array<rhi::PipelineStatTypes, PassStats::kFields> kFieldTypes{ rhi::PipelineStatTypes::IAVertices,
 					rhi::PipelineStatTypes::IAPrimitives, rhi::PipelineStatTypes::VSInvocations, rhi::PipelineStatTypes::PSInvocations };
 				std::array<rhi::PipelineStatsFieldDesc, PassStats::kFields> fields{};
