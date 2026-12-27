@@ -757,7 +757,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 			EndWait::Entered();
 			end(renderer);
 		}
-		part.reset();
 		PluginPresents::EndRender();
 		const auto ended = std::chrono::steady_clock::now();
 		g_stats.renderUs.fetch_add(Micros(ended - start), std::memory_order_relaxed);
