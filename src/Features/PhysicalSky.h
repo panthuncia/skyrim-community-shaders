@@ -51,6 +51,9 @@ struct PhysicalSky final : public Feature
 
 	// Settings & UI
 	void DataLoaded() override;
+	/// The storms' replaced references are looked up again.
+	void FormsUnloading() override;
+	void FormsReloaded() override;
 	void RestoreDefaultSettings() override;
 	void LoadSettings(json& o_json) override;
 	void SaveSettings(json& o_json) override;

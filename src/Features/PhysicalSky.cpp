@@ -357,6 +357,18 @@ void PhysicalSky::DataLoaded()
 	}
 }
 
+void PhysicalSky::FormsUnloading()
+{
+	resolvedSpec = nullptr;
+	skyReplacement.Publish(nullptr);
+}
+
+void PhysicalSky::FormsReloaded()
+{
+	// A capture of the loading screen may have looked them up among the forms loaded by then.
+	FormsUnloading();
+}
+
 void PhysicalSky::RestoreDefaultSettings()
 {
 	settings = {};
