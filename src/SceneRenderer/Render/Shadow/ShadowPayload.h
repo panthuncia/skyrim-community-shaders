@@ -18,8 +18,6 @@ namespace SceneRenderer::Draws
 		std::array<float, 4> texcoord{};  // offset xy, scale zw
 		std::uint32_t diffuse = 0;
 		std::array<std::uint32_t, 59> unused{};
-
-		bool operator==(const ShadowMaterialRow& o) const { return texcoord == o.texcoord && diffuse == o.diffuse; }
 	};
 	static_assert(sizeof(ShadowMaterialRow) == kConstantAlignment && offsetof(ShadowMaterialRow, diffuse) == kShadowRowDiffuseOffset);
 

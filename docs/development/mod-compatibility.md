@@ -95,8 +95,6 @@ update (`src/RenderGraph/Native/PluginPresents.h`):
 - A frame-rate limiter inside `Renderer::End` (SSE Display Tweaks) would hold a frame that is already recorded, so what it shows gets old. CS measures
   that wait and sleeps before the next frame instead (`EndWaitMover.h`). `CS_NATIVE_MOVE_END_WAIT=0` turns that off.
 
-`CS_NATIVE_PRESENT_HOOKS=0` runs the Present hooks on the render thread.
-
 ## Render hooks
 
 CS does the work of `Main::RenderPlayerView`, `RenderDepth`, `RenderShadowMaps`, `RenderWorld` and what they call, and enters none of them. So a hook

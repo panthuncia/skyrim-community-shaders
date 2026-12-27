@@ -8,7 +8,6 @@
 #include "RenderGraph/Native/RenderThread.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Modules.h"
-#include "Utils/Switches.h"
 
 #include <array>
 #include <atomic>
@@ -156,8 +155,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 
 	bool On()
 	{
-		static const bool s_on = !Switches::Off("CS_NATIVE_PRESENT_HOOKS");
-		return s_on && !RenderGraph::Mode::Lockstep();
+		return !RenderGraph::Mode::Lockstep();
 	}
 
 	void NoteMade(IDXGISwapChain* a_swapChain)
