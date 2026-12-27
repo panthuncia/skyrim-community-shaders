@@ -177,7 +177,8 @@ namespace Snapshot
 		std::int64_t timeNs = 0;  // steady_clock (QPC) nanoseconds at the capture
 		CameraView view{};
 		CameraMode mode = CameraMode::Locked;
-		bool hasPivot = false;  // third person: the camera's orbit pivot (GameCameraAccess::OrbitPivot) was captured
+		std::uint32_t shot = 0;  // the killcam's camera shot (a form id), 0 outside one: a new shot is a cut, however near it stands
+		bool hasPivot = false;   // third person: the camera's orbit pivot (GameCameraAccess::OrbitPivot) was captured
 		RE::NiPoint3 pivot{};
 		// First person: the first-person eye, FirstPersonState::firstPersonCameraObj's world position. The engine draws the first-person
 		// view from it (PlayerCamera::GetFirstPersonNodePosition, Main::DrawWorld's eye). It is a node of the first-person skeleton, so it

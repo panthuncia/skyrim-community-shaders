@@ -325,6 +325,11 @@ namespace Snapshot
 				}
 				return;
 			}
+			if (camera->IsCurrentState(RE::CameraState::kVATS, RE::CameraState::kVATS)) {
+				const auto* vats = RE::VATS::GetSingleton();
+				sample.shot = vats && vats->cameraShot ? vats->cameraShot->GetFormID() : 0;
+				return;
+			}
 			if (!camera->IsCurrentState(RE::CameraState::kThirdPerson, RE::CameraState::kThirdPerson) && !camera->IsCurrentState(RE::CameraState::kMount, RE::CameraState::kMount))
 				return;
 			const auto* third = static_cast<const RE::ThirdPersonState*>(camera->currentState.get());

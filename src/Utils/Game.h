@@ -50,6 +50,8 @@ namespace Util
 	* from the core block.
 	*/
 	float GetWorldFOVDegrees();
+	/** @brief The same, read from the game. Game thread. */
+	float GetGameWorldFOVDegrees();
 	/** @brief The vertical FOV from the world FOV and the display's aspect. */
 	float GetVerticalFOVRad();
 	/** @brief The display size the frame renders for: the adopted DisplaySize frame variable. Render owner. */

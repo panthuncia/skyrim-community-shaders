@@ -720,8 +720,8 @@ namespace CameraLatency::LateLook
 			gains.defaultFov = refs.defaultFov->GetFloat();
 		if (refs.freeRotationSpeed)
 			gains.freeRotationSpeed = refs.freeRotationSpeed->GetFloat();
-		if (auto* camera = RE::PlayerCamera::GetSingleton())
-			gains.fov = camera->GetRuntimeData2().worldFOV;
+		// The FOV with the camera node's offset, as PlayerCamera::ApplyPitchInput reads it. PlayerCamera::worldFOV leaves out an animated zoom.
+		gains.fov = Util::GetGameWorldFOVDegrees();
 		const auto* player = RE::PlayerCharacter::GetSingleton();
 		gains.mounted = player && player->IsOnMount();
 		return gains;
@@ -776,6 +776,13 @@ namespace CameraLatency::LateLook
 		row.why = GameReasons(target);
 		row.cameraState = target.cameraState;
 		const bool lateLook = globals::features::cameraLatencyFix.settings.LateLook.Adopted();
+		// Another actor as the camera's target (SetCameraTarget, the console's `tc`): with free rotation left on, the look input would circle
+		// the camera and not turn that actor. The target isn't turned to the camera: the direction was the player's.
+		if (game.yawUnlocked && target.third && target.actor && target.actor.get() != target.player && !target.mounted) {
+			game.yawUnlocked = false;
+			target.third->freeRotation = {};
+			target.third->freeRotationEnabled = false;
+		}
 		// After the menu that changed the setting closed, when the camera is the game's to turn again.
 		if (game.yawUnlocked && !row.why && !(lateLook && YawUnlocked())) {
 			game.yawUnlocked = false;
