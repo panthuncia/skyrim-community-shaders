@@ -2,6 +2,7 @@
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
+#include "Utils/FormReload.h"
 
 namespace SceneRenderer::Extensions
 {
@@ -47,7 +48,7 @@ namespace SceneRenderer::Extensions
 	std::uint32_t ReferenceFactsOf(const RE::TESObjectREFR* a_reference)
 	{
 		const auto& rules = RegisteredLightingJoinRules();
-		if (!a_reference)
+		if (!a_reference || Util::FormReload::HoldsFreedForms(*a_reference))
 			return rules.factsNone;
 		std::uint32_t facts = 0;
 		for (std::uint32_t f = 0; f < rules.factCount; ++f) {

@@ -1,24 +1,31 @@
-# The game's full reset, three times in one session: it frees every form, loads its data again and goes to the main menu, as the
-# Creations menu and the console's ForceReset do. Each time a save is loaded and an exterior and an interior are visited, so
-# whatever kept a form of the session before is used. Compose it with a mode: native-vulkan+full-reset.
+# The game's full reset at the main menu, twice: it frees every form and loads its data again, as the Creations menu does. Then the
+# newest save loads from there, and exteriors and an interior are visited, so whatever kept a form from before is used.
+# Not from a loaded world: HDT-SMP lets go of the actors there only after the reset, and their destructors read freed forms.
+# Compose it with a mode: native-vulkan+full-reset.
 extends = ["base"]
 steps = """
+main-menu+120    full-reset
++900             full-reset load
 world-ready+200  console coc Whiterun
-world-ready+400  full-reset load
-world-ready+200  console coc WhiterunDragonsreach
-world-ready+200  console coc Whiterun
-world-ready+400  full-reset load
-world-ready+200  console coc Whiterun
-world-ready+200  full-reset load
-world-ready+400  exit
+world-ready+100  shot whiterun
++1               console coc WhiterunDragonsreach
+world-ready+100  shot dragonsreach
++1               console cow Tamriel 5 -3
+world-ready+200  shot plains
++30              exit
 """
 
+[game]
+# The save is there, and nothing loads it before the resets.
+mods_off = ["Start On Save"]
+
 [run]
-timeout_s = 480
+timeout_s = 360
 
 [env]
 CS_AB_PROBE = "1"
 
 [expect]
 reach = "world-ready"
+shots = ["whiterun", "dragonsreach", "plains"]
 no_log = ["LANE ENGINE RELEASE"]

@@ -3,6 +3,7 @@
 #include "RenderGraph/Native/RenderThread.h"
 #include "Utils/GameThread.h"
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
 #include <vector>
@@ -92,6 +93,20 @@ namespace Util::FormReload
 	std::uint32_t Generation() noexcept
 	{
 		return Get().generation.load();
+	}
+
+	bool HoldsFreedForms(const RE::TESObjectREFR& a_reference)
+	{
+		constexpr RE::FormID kPlayer = 0x14;
+		if (Generation() == 0 || a_reference.GetFormID() != kPlayer)
+			return false;
+		// Only compared: the race itself may be gone. GetRace would ask the base, which may be gone too.
+		const auto* race = static_cast<const RE::PlayerCharacter&>(a_reference).GetActorRuntimeData().race;
+		auto* data = RE::TESDataHandler::GetSingleton();  // engine-read: called while a reference is captured, on the game thread
+		if (!race || !data)
+			return true;
+		const auto& races = data->GetFormArray<RE::TESRace>();
+		return std::ranges::find(races, race) == races.end();
 	}
 
 	Reading::Reading()

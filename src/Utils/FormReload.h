@@ -33,6 +33,12 @@ namespace Util::FormReload
 	std::uint32_t Generation() noexcept;
 
 	/**
+	* @brief Main thread or its frame's jobs: whether a_reference still names forms that were freed. The player object outlives a reload
+	* and keeps its old race and base until a save or a new game loads, and other plugins' tasks can still touch its 3D by then.
+	*/
+	bool HoldsFreedForms(const RE::TESObjectREFR& a_reference);
+
+	/**
 	* @brief A worker's or the menu's hold on the game's forms: none is freed while it lives, and the main thread waits for it before it frees them.
 	* Keep it short. It never waits: it is false while the forms are being loaded again, and the worker then reads none. The menu
 	* takes one too where it reads forms: the loading screen draws it meanwhile, on a thread of its own.
