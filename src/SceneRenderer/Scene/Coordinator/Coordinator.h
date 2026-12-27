@@ -329,6 +329,9 @@ namespace SceneRenderer
 				heldText += fmt::format(" {}:{}", std::get<0>(held[i]), std::get<1>(held[i]));
 			if (!held.empty())
 				heldText += fmt::format(" (oldest at {})", std::get<2>(held.front()));
+			for (std::size_t i = 0; i < held.size() && i < 3; ++i)
+				if (const auto* holds = static_cast<const Tables*>(std::get<2>(held[i]))->holds)
+					heldText += fmt::format("; {} held by: {}", std::get<0>(held[i]), ::Snapshot::VersionHolds::Describe(*holds));
 			return fmt::format(
 				"{} retired, {} recycled in {} batches, {} dropped by a clear; {} object slots retiring; pipeline slots {} of {} alive "
 				"({} top cuts); {} snapshots held past the pool (publication:holders){}, published {}; engine references {} released "

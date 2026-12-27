@@ -11,6 +11,7 @@
 #include "SceneRenderer/Render/Payload/KeptStores.h"
 #include "SceneRenderer/Render/Payload/MainPayload.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
+#include "Snapshot/VersionHolds.h"
 
 #include <ORGModuleServices/BufferChains.h>
 
@@ -61,7 +62,7 @@ namespace SceneRenderer::Draws
 	{
 		// The publication's draws (DrawPublication), which the pointers below are into. The chains hold their last versions' sources
 		// after the builds read them, so ReleaseKeeps lets go of it once the world ended.
-		mutable std::shared_ptr<const void> keep;
+		mutable ::Snapshot::VersionHolds::Held<void, "payload source"> keep;
 		const StreamViews* views = nullptr;
 		const GeometryDrawsOut* geometries = nullptr;  // the main payload's geometryDraws, else the shadow payload's geometries
 		const MainPayload* main = nullptr;             // NewestMainPayload (null: none)
@@ -117,7 +118,7 @@ namespace SceneRenderer::Draws
 	namespace PayloadPools
 	{
 		/** @brief Snapshot builder. Makes a publication's source. */
-		std::shared_ptr<const PayloadSource> MakeSource(std::shared_ptr<const void> a_keep, const StreamViews& a_views, const MainPayload* a_main,
+		std::shared_ptr<const PayloadSource> MakeSource(::Snapshot::VersionHolds::Held<void, "payload source"> a_keep, const StreamViews& a_views, const MainPayload* a_main,
 			const ShadowPayload* a_shadow);
 		/** @brief Snapshot builder. Takes finished builds into the chains. True when none is in flight. Nothing is posted while false. */
 		bool Settle();

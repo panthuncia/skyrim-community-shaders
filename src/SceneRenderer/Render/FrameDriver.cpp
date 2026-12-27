@@ -830,7 +830,7 @@ namespace SceneRenderer
 		{
 			PassOverSceneOf(a_ticket);
 			if (a_ticket.installed)
-				Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::move(a_ticket.installed));
+				Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, a_ticket.installed.Take());
 			// One a newer ticket's scene replaced: that one counts for it.
 			if (a_ticket.scene) {
 				Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::make_shared<RenderGraph::Frame::Revision::Fragment>(std::move(*a_ticket.scene)));

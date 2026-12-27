@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <string>
 
 /**
 * @brief The table of everything in CS that holds object lifetimes.
@@ -94,6 +95,8 @@ namespace Snapshot::Holders
 		// The census writes it, and a steady check skips the row.
 		const char* varies = nullptr;
 		const char* holds = nullptr;  // what one item holds, for the reader of holders.json
+		// Any thread: who keeps the oldest item, for the stuck line and holders.json. Null when the row cannot say.
+		std::string (*who)() = nullptr;
 		// A World row's end: what lets go of its holds when the world ends, run on endSide in order. Rows that one end empties
 		// name the same function. A World row with no end is logged as an error at the world's end.
 		void (*end)() = nullptr;

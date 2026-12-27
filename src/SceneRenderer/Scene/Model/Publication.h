@@ -14,6 +14,7 @@
 #include "SceneRenderer/Api/FrameValues.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 #include "SceneRenderer/Render/SceneCoverage.h"
+#include "SceneRenderer/Scene/Model/HeldVersion.h"
 #include "SceneRenderer/Scene/Model/Lookups.h"
 #include "SceneRenderer/Scene/Model/SceneSet.h"
 #include "SceneRenderer/Scene/Model/Tables.h"
@@ -38,7 +39,7 @@ namespace SceneRenderer
 	 */
 	struct PublishedScene
 	{
-		std::shared_ptr<const SceneTables> tables;
+		HeldTables<"the newest tables, for readers off the frame"> tables;
 		std::shared_ptr<const Lookups> lookups;
 	};
 	PublishedScene LatestPublishedScene();
@@ -67,10 +68,10 @@ namespace SceneRenderer
 		// The frames use this toggle set while the publication is installed.
 		ToggleSet toggles{};
 		std::uint32_t tablesGeneration = 0;  // the tables' generation (GetTablesGeneration while it is the frame's)
-		std::shared_ptr<const SceneTables> tables;
+		HeldTables<"scene publication (tables)"> tables;
 		// Slots and imports retired after this node are freed once no publication up to it lives. Only the frame's path holds it,
 		// so its holders are bounded by the frames in flight.
-		std::shared_ptr<const void> retirementHold;
+		HeldRetirement<"scene publication (retirement)"> retirementHold;
 		std::shared_ptr<const SetSnapshot> claims;
 		std::array<std::uint32_t, 3> lackingCount{};
 		// Waiting slots by the first reason of their wait, read by a load's hold.
@@ -98,6 +99,9 @@ namespace SceneRenderer
 		std::uint32_t eventFrame = 0;
 		::Snapshot::Holders::Live<ScenePublication> live;  // the holder table's DCLF.ScenePublication row
 	};
+	inline ::Snapshot::VersionHolds::Record* HoldsOf(const ScenePublication& a_publication) { return a_publication.tables ? a_publication.tables->holds : nullptr; }
+	template <::Snapshot::VersionHolds::SiteName Site>
+	using HeldPublication = ::Snapshot::VersionHolds::Held<ScenePublication, Site>;
 
 	/**
 	 * @brief What FrameValues samples: per-frame movers, the sun entries of roots the walk took, and the slots it wrote in full.

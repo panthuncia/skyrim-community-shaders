@@ -61,6 +61,8 @@ dclf_test(DclfMapHideTests MapHideTests.cpp)
 # The geometries compared after another plugin released a mesh.
 dclf_test(DclfMeshHoldersTests MeshHoldersTests.cpp)
 dclf_test(DclfArmedRegionsTests ArmedRegionsTests.cpp)
+# The names of who keeps an old scene version.
+dclf_test(VersionHoldsTests VersionHoldsTests.cpp)
 dclf_test(LightAttachGateTests LightAttachGateTests.cpp)
 # The kept texture transforms, against a read of every entry.
 dclf_test(DclfTexcoordFollowTests TexcoordFollowTests.cpp)

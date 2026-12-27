@@ -84,7 +84,7 @@ namespace DCLF::Diagnostics
 			std::vector<std::uint8_t> flags;
 			std::vector<const RE::BSGeometry*> geometry;
 			// Keeps every named geometry alive until the readback.
-			std::shared_ptr<const SceneTables> tables;
+			HeldTables<"draw check readback"> tables;
 			// Frustum stamps, and per member whether its live bound is inside the depth frustum. Culling must not reject one inside.
 			winrt::com_ptr<ID3D11Buffer> frustumStaging;
 			std::vector<std::uint8_t> inView;

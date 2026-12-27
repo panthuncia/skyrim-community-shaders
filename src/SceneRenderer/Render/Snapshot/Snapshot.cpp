@@ -436,7 +436,7 @@ namespace SceneRenderer
 		const auto& publication = *b.work->publication;
 		Draws::ViewBatchInputs in;
 		// The publication too: the lists' background compaction reads its lookups and catalog after newer ones replaced it.
-		in.keep = std::make_shared<std::tuple<std::shared_ptr<const ScenePublication>, std::shared_ptr<const DrawPublication>, std::shared_ptr<const ScenePayload>>>(
+		in.keep = std::make_shared<std::tuple<HeldPublication<"view batches' build">, HeldDraws<"view batches' build (draws)">, std::shared_ptr<const ScenePayload>>>(
 			b.work->publication, b.draws, b.payload);
 		in.tables = b.draws->tables.get();
 		in.lookups = publication.lookups.get();
@@ -901,7 +901,7 @@ namespace SceneRenderer
 		{
 			DCLF_ZONE("CS.DCLF.Snapshot.RetireReplaced");
 			if (auto replaced = std::exchange(s.adoptedSnapshot, std::move(snapshot)))
-				s.retiredSnapshots.Push(std::move(replaced));
+				s.retiredSnapshots.Push(replaced.Take());
 		}
 		WakeSnapshotBuilder();
 	}
@@ -921,7 +921,7 @@ namespace SceneRenderer
 		s.adoptedSet = nullptr;
 		s.snapshotStale = true;
 		if (auto replaced = std::exchange(s.adoptedSnapshot, nullptr))
-			s.retiredSnapshots.Push(std::move(replaced));
+			s.retiredSnapshots.Push(replaced.Take());
 		s.builderLeavesAsked.fetch_add(1, std::memory_order_acq_rel);
 		WakeSnapshotBuilder();
 	}

@@ -121,7 +121,7 @@ namespace SceneRenderer
 
 	struct IndirectDraws::ViewDrawsCapture
 	{
-		std::shared_ptr<const Impl::SceneSnapshot> scene;
+		::Snapshot::VersionHolds::Held<Impl::SceneSnapshot, "a view's captured draws"> scene;
 		decltype(ViewFrame::map) map;
 		org::async::KeptElements<BindlessPlacement> rows;  // null before the frame's placements are in
 		std::uint32_t viewBits = 0;
@@ -133,7 +133,7 @@ namespace SceneRenderer
 		const std::uint32_t epoch = ViewEpochsOf(a_view).epochs[a_epoch];
 		const auto fragment = impl->revisions.active ? impl->revisions.active->Fragment(R::kShapeSlot + epoch) : nullptr;
 		const auto& scene = impl->adoptedSnapshot;
-		const auto draws = scene ? scene->draws : nullptr;
+		const auto draws = scene ? scene->draws.Shared() : nullptr;
 		if (!impl->EpochCovered(epoch) || !fragment || !draws || !draws->payloads[kAsyncZPrepass] || !draws->tables)
 			return nullptr;
 		const auto map = fragment->Value<ViewFrame>()->map;
@@ -155,7 +155,7 @@ namespace SceneRenderer
 					// The capture goes first: the builder may drop what it is given at once, and must hold the last reference then.
 					auto held = a_capture->scene;
 					delete a_capture;
-					owner->retiredSnapshots.Push(std::move(held));
+					owner->retiredSnapshots.Push(held.Take());
 					WakeSnapshotBuilder();
 				} };
 	}

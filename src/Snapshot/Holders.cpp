@@ -173,6 +173,9 @@ namespace Snapshot::Holders
 					entry["varies"] = row.varies;
 				if (row.holds)
 					entry["holds"] = row.holds;
+				if (row.who)
+					if (auto who = row.who(); !who.empty())
+						entry["who"] = std::move(who);
 				if (!answered[Index(row.side)])
 					entry["answered"] = false;
 				rows.push_back(std::move(entry));
@@ -408,7 +411,8 @@ namespace Snapshot::Holders
 					watch.stuckLogged = false;
 				} else if (!watch.stuckLogged && now - watch.since >= kStuckFrames) {
 					watch.stuckLogged = true;
-					logger::error("[HOLDERS] stuck release: {} oldest {} for {} render frames, {} items", row.name, oldest, now - watch.since, count.items);
+					logger::error("[HOLDERS] stuck release: {} oldest {} for {} render frames, {} items{}{}", row.name, oldest, now - watch.since, count.items, row.who ? "; " : "",
+						row.who ? row.who() : std::string());
 				}
 			}
 		}
