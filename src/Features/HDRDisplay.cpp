@@ -894,11 +894,7 @@ void HDRDisplay::ClearUIBuffer()
 void HDRDisplay::ApplyHDR()
 {
 	ZoneScoped;
-	HDRDataCB constants{};
-	{
-		std::lock_guard<std::mutex> lock(settingsMutex);
-		constants = BuildHDRData();
-	}
+	const HDRDataCB constants = FrameHDRData();
 
 	// A movie frame's scene clear, made before the composite (PrepareMovieDraw). One from an earlier frame whose composite never ran
 	// is dropped, since that frame's scene was never read.
@@ -975,6 +971,12 @@ float4 HDRDisplay::GetSharedDataHDR() const
 		static_cast<float>(settings.hdrPeakNits),
 		menuSceneEncoding
 	};
+}
+
+HDRDisplay::HDRDataCB HDRDisplay::FrameHDRData()
+{
+	std::lock_guard<std::mutex> lock(settingsMutex);
+	return BuildHDRData();
 }
 
 HDRDisplay::HDRDataCB HDRDisplay::BuildHDRData() const

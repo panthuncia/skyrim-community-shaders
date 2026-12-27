@@ -304,7 +304,7 @@ namespace RenderGraph::Frame::Recipes::Table
 			} },
 			.opensLast = true,
 			.switchesEverySlot = true,
-			.worldSteps = 10,
+			.worldSteps = 9,
 			.commit = "just before the present",
 			.epochs = { Own(StageSegment(SegmentId::Ui)) } },
 	} };
@@ -443,6 +443,9 @@ namespace RenderGraph::Frame::Recipes::Table
 						return false;
 				// The world steps leave at least the stage's end after them.
 				if (stage.worldSteps != 0 && stage.worldSteps + 1u >= steps)
+					return false;
+				// The post chain ends the world steps (EndWorldSteps) before frame generation's step taps, which comes right after them.
+				if (stage.worldSteps != 0 && stage.steps[stage.worldSteps].anchor != Anchor::FrameGeneration)
 					return false;
 				// Exactly one epoch, the stage's own.
 				if (EpochCount(stage) != 1 || stage.epochs[0].segment != StageSegment(stage.segment))

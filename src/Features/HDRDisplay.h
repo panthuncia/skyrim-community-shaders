@@ -149,6 +149,8 @@ public:
 
 	/** @brief The composite's constants from the current settings and game state. */
 	HDRDataCB BuildHDRData() const;
+	/** @brief BuildHDRData under the settings' lock. Render thread. */
+	HDRDataCB FrameHDRData();
 
 	uint movieDrawnFrame = UINT32_MAX;  // frameCount when a Bink movie was last drawn into the UI buffer
 	uint sceneClearFrame = UINT32_MAX;  // frameCount whose movie draw asked ApplyHDR to clear the scene

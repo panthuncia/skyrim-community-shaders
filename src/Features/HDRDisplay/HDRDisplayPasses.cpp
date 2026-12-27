@@ -192,8 +192,8 @@ namespace
 			inputs->backBuffer = a_key.backBuffer;
 		}
 		inputs->clearProgram = a_state.clearProgram.Get();
-		inputs->groupsX = Util::DivideRoundUp(a_key.display.width, kGroupSize);
-		inputs->groupsY = Util::DivideRoundUp(a_key.display.height, kGroupSize);
+		inputs->groupsX = HDRDisplayPasses::Groups(a_key.display.width);
+		inputs->groupsY = HDRDisplayPasses::Groups(a_key.display.height);
 
 		auto builder = MakePasses(*inputs, a_state.latch, a_state.gate);
 		a_client.sharedConstants = builder.ReadsSharedConstants();
@@ -350,6 +350,30 @@ void HDRDisplayPasses::Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_
 	if (!ran)
 		Fatal(fmt::format("the HDROutput anchor did not run its scheduled composite (status {})", static_cast<int>(ran.status)));
 	uiCleared = true;
+}
+
+RenderGraph::AnchorPasses::Dispatch HDRDisplayPasses::CleanComposite(std::string a_name, FrameAnchors::Texture a_target, std::uint32_t a_latchOffset,
+	std::uint32_t a_gate) const
+{
+	using RenderGraph::AnchorPasses::Bind;
+	if (!impl)
+		Fatal("a composite without the UI is asked for before setup");
+	return { .name = std::move(a_name),
+		.program = impl->program.Get(),
+		.bindings = { Bind::Shared(), Bind::Srv(Slot(Texture::Scene)), Bind::Srv(Slot(Texture::Ui)), Bind::Uav(std::move(a_target)), Bind::Latch(a_latchOffset) },
+		.gate = a_gate };
+}
+
+HDRDisplay::HDRDataCB HDRDisplayPasses::CleanConstants()
+{
+	auto constants = globals::features::hdrDisplay.FrameHDRData();
+	constants.omitUI = 1.0f;
+	return constants;
+}
+
+std::uint32_t HDRDisplayPasses::Groups(std::uint32_t a_extent)
+{
+	return Util::DivideRoundUp(a_extent, kGroupSize);
 }
 
 FrameAnchors::Texture HDRDisplayPasses::CleanOutputThisFrame() const

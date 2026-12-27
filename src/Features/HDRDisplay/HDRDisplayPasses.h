@@ -1,15 +1,12 @@
 #pragma once
 
 #include "Features/HDRDisplay.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Port.h"
 
 #include <d3d11.h>
 #include <memory>
-
-namespace FrameAnchors
-{
-	class Texture;
-}
+#include <string>
 
 /**
 * @brief HDR Display's output on the render graph.
@@ -64,6 +61,18 @@ public:
 	void Compose(const HDRDisplay::HDRDataCB& a_constants, bool a_clearScene = false, bool a_clean = false);
 	/** @brief The clean output when this frame's Compose wrote it, else empty. A screenshot's source. */
 	FrameAnchors::Texture CleanOutputThisFrame() const;
+
+	/**
+	* @brief The composite of the scene without the UI, as a pass for another client: frame generation's colour, made before the frame's
+	* composite. The client declares the shared constants (Builder::ReadsSharedConstants).
+	* @param a_target Written at the display size, in a format that takes unordered access.
+	* @param a_latchOffset Where in the client's latch it writes CleanConstants.
+	*/
+	RenderGraph::AnchorPasses::Dispatch CleanComposite(std::string a_name, FrameAnchors::Texture a_target, std::uint32_t a_latchOffset, std::uint32_t a_gate) const;
+	/** @brief The constants of a composite without the UI, for this frame. Render thread. */
+	static HDRDisplay::HDRDataCB CleanConstants();
+	/** @brief The composite's dispatch size for a_extent pixels along an axis. */
+	static std::uint32_t Groups(std::uint32_t a_extent);
 
 	/** @brief Whether this frame's Compose cleared the UI texture, so ClearUIBuffer leaves it alone. Resets the answer. */
 	bool TakeUIClear();

@@ -218,7 +218,7 @@ struct UpscalingPasses::Impl
 	std::shared_ptr<org::LatchBlock> latch;
 	std::shared_ptr<RenderGraph::RunGate> hudlessGate, displayGate;
 	RenderGraph::Programs::Fixed<ComputeProgram> encodeProgram, sharpenProgram;
-	std::shared_ptr<org::LatchBlock> evaluateLatch;
+	std::shared_ptr<org::LatchBlock> evaluateLatch, hudlessLatch;
 	std::shared_ptr<RenderGraph::RunGate> evaluateGate;
 	// Render-sized under an SDK upscaler, one texel otherwise.
 	RenderGraph::Frame::DeclaredTexture2D reactiveMask, transparencyMask;
@@ -582,15 +582,19 @@ namespace
 	{
 		std::uint32_t format = 0;  // the index in kHudlessFormats
 		Vars::Extent2D display{};
-		FrameAnchors::Texture source;  // the copy's source, imported by the key
+		FrameAnchors::Texture source;  // imported by the key
+		bool hdr = false;              // composed from HDR's scene, not copied
 		bool operator==(const HudlessKey&) const = default;
 	};
 
-	/** @brief The hudless copy's source: HDR's composite, else the back buffer. The declaration depends on Vars::HdrEnabled(). */
+	/**
+	* @brief What the hudless colour is made from: with HDR, the scene, since HDR's composite, UI and all, is drawn later in the frame.
+	* Else the back buffer. The declaration depends on Vars::HdrEnabled().
+	*/
 	FrameAnchors::Texture HudlessSourceIn(const RenderGraph::Frame::Inputs& a_in)
 	{
 		if (a_in.Get(Vars::HdrEnabled()))
-			return HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::Output);
+			return HDRDisplayPasses::Get().Slot(HDRDisplayPasses::Texture::Scene);
 		return RenderGraph::Engine::UiTargets::Current(a_in).backBuffer;
 	}
 
@@ -761,7 +765,10 @@ namespace
 		return true;
 	}
 
-	/** @brief The hudless client for a_key: the copy into the key's format's texture. False, logged, on failure. */
+	/**
+	* @brief The hudless client for a_key: the copy into the key's format's texture, or with HDR the composite without the UI, in the
+	* encoding the back buffer gets. False, logged, on failure.
+	*/
 	bool MakeHudlessClient(const std::shared_ptr<Impl>& a_impl, const HudlessKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
 		auto& impl = *a_impl;
@@ -770,13 +777,17 @@ namespace
 			logger::error("[ORG] Upscaling: the hudless copy has no texture or no source for format index {}", index);
 			return false;
 		}
-		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::FrameGeneration, kPassPrefix, kOrderBase, nullptr, impl.hudlessGate);
-		builder.Add(RenderGraph::AnchorPasses::Draw{ .name = "hudless-copy",
-			.program = CopyProgram(impl, rhi::helpers::ToRHI(kHudlessFormats[index])),
-			.bindings = { Bind::Srv(a_key.source) },
-			.target = SlotOf(impl.hudless[index]),
-			.viewport = { .width = a_key.display.width, .height = a_key.display.height },
-			.gate = 0 });
+		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::FrameGeneration, kPassPrefix, kOrderBase, a_key.hdr ? impl.hudlessLatch : nullptr, impl.hudlessGate);
+		if (a_key.hdr)
+			builder.Add(HDRDisplayPasses::Get().CleanComposite("hudless-composite", SlotOf(impl.hudless[index]), 0, 0));
+		else
+			builder.Add(RenderGraph::AnchorPasses::Draw{ .name = "hudless-copy",
+				.program = CopyProgram(impl, rhi::helpers::ToRHI(kHudlessFormats[index])),
+				.bindings = { Bind::Srv(a_key.source) },
+				.target = SlotOf(impl.hudless[index]),
+				.viewport = { .width = a_key.display.width, .height = a_key.display.height },
+				.gate = 0 });
+		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal("Upscaling");
 		a_client.gates = { impl.hudlessGate };
 		const std::weak_ptr<Impl> weak = a_impl;
@@ -788,9 +799,16 @@ namespace
 			const auto impl = weak.lock();
 			return impl && impl->hudlessArmed;
 		};
-		a_client.commit = [weak](const FrameAnchors::Point&) {
-			if (const auto impl = weak.lock())
+		a_client.commit = [weak, hdr = a_key.hdr, display = a_key.display](const FrameAnchors::Point&) {
+			const auto impl = weak.lock();
+			if (!impl)
+				return;
+			if (!hdr) {
 				impl->hudlessGate->OpenDraw(0);
+				return;
+			}
+			impl->hudlessLatch->WriteValue(RenderGraph::RunGate::Current(), 0, HDRDisplayPasses::CleanConstants());
+			impl->hudlessGate->OpenDispatch(0, HDRDisplayPasses::Groups(display.width), HDRDisplayPasses::Groups(display.height), 1);
 		};
 		// The UI stage's frame generation step also takes the clean scene's tap in the same frame.
 		a_client.repeats = true;
@@ -858,7 +876,8 @@ namespace
 				.Format = kHudlessFormats[i],
 				.SampleDesc = { .Count = 1 },
 				.Usage = D3D11_USAGE_DEFAULT,
-				.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET };
+				.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET |
+				             (kHudlessFormats[i] == DXGI_FORMAT_R10G10B10A2_UNORM ? UINT(D3D11_BIND_UNORDERED_ACCESS) : 0u) };  // HDR's composite writes it
 			// FFX derives the UI as the back buffer minus the hudless colour, so the two agree in format.
 			// The display size while frame generation picks this format, one texel otherwise (the existence rule).
 			a_impl->hudless[i] = DeclareTexture2D(kHudlessNames[i], DisplaySized(hudlessDesc),
@@ -938,7 +957,7 @@ namespace
 				auto source = HudlessSourceIn(a_in);
 				if (!index || !source)
 					return std::nullopt;
-				return HudlessKey{ *index, a_in.Get(Vars::DisplaySize()), std::move(source) };
+				return HudlessKey{ *index, a_in.Get(Vars::DisplaySize()), std::move(source), a_in.Get(Vars::HdrEnabled()) };
 			},
 			[weak](const HudlessKey& a_key, FrameAnchors::ClientDesc& a_client) {
 				const auto impl = weak.lock();
@@ -987,6 +1006,7 @@ void UpscalingPasses::Setup()
 		next->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 		next->latch = RenderGraph::MakeLatch("cs.upscaling.jitter", static_cast<std::uint32_t>(sizeof(Upscaling::JitterCB)));
 		next->hudlessGate = RenderGraph::RunGate::Create("cs.upscaling.hudless.gate");
+		next->hudlessLatch = RenderGraph::MakeLatch("cs.upscaling.hudless.latch", static_cast<std::uint32_t>(sizeof(HDRDisplay::HDRDataCB)));
 		next->displayGate = RenderGraph::RunGate::Create("cs.upscaling.display.gate", kDisplayEntries);
 		next->evaluateLatch = RenderGraph::MakeLatch("cs.upscaling.evaluate.latch", static_cast<std::uint32_t>(sizeof(EvaluateConstants)));
 		next->evaluateGate = RenderGraph::RunGate::Create("cs.upscaling.evaluate.gate", kEvaluateEntries);
@@ -1007,7 +1027,7 @@ void UpscalingPasses::Setup()
 			ComputeProgram::Desc{ .source = kSharpenShader, .constantWords = ShaderBindings::Words<SharpenBlock>(), .commonDefines = false });
 		for (const auto format : kHudlessFormats)
 			QueueCopyProgram(*next, rhi::helpers::ToRHI(format));
-		if (!next->linearSampler || !next->latch || !next->evaluateLatch)
+		if (!next->linearSampler || !next->latch || !next->evaluateLatch || !next->hudlessLatch)
 			Fatal("its sampler or latch could not be made");
 		DeclareTextures(next);
 		DeclareClients(next);
