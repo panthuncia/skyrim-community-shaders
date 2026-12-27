@@ -1329,11 +1329,27 @@ void TruePBR::DataLoaded()
 	SetupDefaultPBRLandTextureSet();
 }
 
+void TruePBR::FormsUnloading()
+{
+	if (defaultLandTextureSetReplaced) {
+		if (auto* defaultLandTexture = GetDefaultLandTexture(); defaultLandTexture && defaultLandTexture->textureSet == defaultPbrLandTextureSet)
+			defaultLandTexture->textureSet = vanillaLandTextureSet;
+	}
+	defaultLandTextureSetReplaced = false;
+	defaultPbrLandTextureSet = nullptr;
+}
+
+void TruePBR::FormsReloaded()
+{
+	DataLoaded();
+}
+
 void TruePBR::SetupDefaultPBRLandTextureSet()
 {
 	if (!defaultLandTextureSetReplaced && defaultPbrLandTextureSet != nullptr) {
 		if (auto* defaultLandTexture = GetDefaultLandTexture()) {
 			logger::info("[TruePBR] replacing default land texture set record with {}", defaultPbrLandTextureSet->GetFormEditorID());
+			vanillaLandTextureSet = defaultLandTexture->textureSet;
 			defaultLandTexture->textureSet = defaultPbrLandTextureSet;
 			defaultLandTextureSetReplaced = true;
 		}
