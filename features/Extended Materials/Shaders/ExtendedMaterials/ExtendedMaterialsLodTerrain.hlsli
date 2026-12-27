@@ -84,7 +84,10 @@ bool LodTerrainElevation(float2 world, out float z, out float3 normal)
 		const float h10 = asfloat(LodTerrainData.Load(int3(texel + int2(1, 0), 0)).z);
 		const float h01 = asfloat(LodTerrainData.Load(int3(texel + int2(0, 1), 0)).z);
 		const float h11 = asfloat(LodTerrainData.Load(int3(texel + int2(1, 1), 0)).z);
-		precise float height = lerp(lerp(h00, h10, f.x), lerp(h01, h11, f.x), f.y);
+		// Written out, as `precise` has no effect on lerp in SPIR-V.
+		precise float south = h00 + (h10 - h00) * f.x;
+		precise float north = h01 + (h11 - h01) * f.x;
+		precise float height = south + (north - south) * f.y;
 		z = height;
 		const float2 slope = float2(lerp(h10 - h00, h11 - h01, f.y), lerp(h01 - h00, h11 - h10, f.x)) / EM_LOD_TERRAIN_VERTEX_UNITS;
 		normal = normalize(float3(-slope, 1.0));

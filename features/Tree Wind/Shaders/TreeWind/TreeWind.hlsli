@@ -36,7 +36,8 @@ namespace TreeWind
 	{
 		precise float3 positionWS = mul(world, float4(positionMS, 1.0));
 		precise float dist = length(positionWS);
-		precise float result = lerp(Detail.z, 1.0, saturate((dist - Params.y) / max(Detail.w - Params.y, 1.0)));
+		// Written out, as `precise` has no effect on lerp in SPIR-V.
+		precise float result = Detail.z + (1.0 - Detail.z) * saturate((dist - Params.y) / max(Detail.w - Params.y, 1.0));
 		return result;
 	}
 
@@ -93,7 +94,7 @@ namespace TreeWind
 		precise float random = frac(sin(dot(floor(a_footWS.xy), float2(12.9898, 78.233))) * 43758.5453);
 		// Same world-space sway as the DynDOLOD shapes: height-scaled, as at LOD4
 		precise float scale = clamp(a_heightMS * a_instanceScale / 1600.0, 0.25, 1.25) * (0.8 + 0.4 * random) * 4.0;
-		precise float nearScale = lerp(Detail.z, 1.0, saturate((a_cameraDistance - Params.y) / max(Detail.w - Params.y, 1.0)));
+		precise float nearScale = Detail.z + (1.0 - Detail.z) * saturate((a_cameraDistance - Params.y) / max(Detail.w - Params.y, 1.0));
 		precise float2 offset = Sway(a_footWS, phase + random * Shape.w) * scale * bend * nearScale;
 
 		precise float gustPulse = pow(saturate(sin(phase * 0.23 + random * 37.0 + dot(a_footWS.xy, float2(0.00031, 0.00027)))), max(Gusts.y, 1.0));

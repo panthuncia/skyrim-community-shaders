@@ -32,8 +32,9 @@ namespace Skinned
 		float3x4 boneMatrix2 = float3x4(OrgBoneRow(palette, boneIndices.y), OrgBoneRow(palette, boneIndices.y + 1), OrgBoneRow(palette, boneIndices.y + 2));
 		float3x4 boneMatrix3 = float3x4(OrgBoneRow(palette, boneIndices.z), OrgBoneRow(palette, boneIndices.z + 1), OrgBoneRow(palette, boneIndices.z + 2));
 		float3x4 boneMatrix4 = float3x4(OrgBoneRow(palette, boneIndices.w), OrgBoneRow(palette, boneIndices.w + 1), OrgBoneRow(palette, boneIndices.w + 2));
-		return (boneMatrix1 - pivotMatrix) * boneWeights.x + (boneMatrix2 - pivotMatrix) * boneWeights.y + (boneMatrix3 - pivotMatrix) * boneWeights.z +
-		       (boneMatrix4 - pivotMatrix) * boneWeights.w;
+		precise float3x4 blended = (boneMatrix1 - pivotMatrix) * boneWeights.x + (boneMatrix2 - pivotMatrix) * boneWeights.y + (boneMatrix3 - pivotMatrix) * boneWeights.z +
+		                           (boneMatrix4 - pivotMatrix) * boneWeights.w;
+		return blended;
 	}
 
 	float3x3 GetBoneRSMatrix(uint palette, int4 boneIndices, float4 boneWeights)
