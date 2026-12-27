@@ -48,7 +48,6 @@
 - **[DCLF validation](./dclf-validation.md)** - Switches, parity checks and probes, and how to check a change
 - **[DCLF hot reload](./dclf-hot-reload.md)** - How a shader edit reaches running pipelines
 - **[View sets](./view-sets.md)** - Drawing the scene from your own cameras
-- **[Ray scene](./ray-scene.md)** - The acceleration structure of the world, and how to trace it
 - **[Texture streaming](./texture-streaming.md)** - What is loaded at which size, and the budget
 
 **Shaders**

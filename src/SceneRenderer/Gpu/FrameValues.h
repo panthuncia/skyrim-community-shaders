@@ -172,7 +172,6 @@ namespace SceneRenderer
 		{
 			ViewLists,
 			Streaming,  // with each slot's transform while meshes have chunks, and without what moves
-			RayScene,   // the sphere column alone
 			Count
 		};
 		/** @brief Any thread. Asks the next producer for every slot's bound. Costly, so made only when asked. Latest wins. */

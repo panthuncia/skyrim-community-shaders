@@ -452,22 +452,20 @@ namespace SceneRenderer
 			for (std::size_t i = 0; i < slots; ++i)
 				std::memcpy(a_column[i].data(), a_out[i].*a_field, sizeof(a_out[i].*a_field));
 		};
-		const auto make = [&](bool a_owners) {
+		const auto make = [&] {
 			auto table = std::make_unique<Direct::SnapshotSpheres>();
 			table->seq = a_job.seq;
 			copyColumn(table->sphere, &BindlessPlacement::bound);
-			if (a_owners) {
-				table->owner.resize(slots, nullptr);
-				for (std::size_t i = 0; i < std::min(rowOwners.size(), slots); ++i)
-					table->owner[i] = rowOwners[i].geometry;
-			}
+			table->owner.resize(slots, nullptr);
+			for (std::size_t i = 0; i < std::min(rowOwners.size(), slots); ++i)
+				table->owner[i] = rowOwners[i].geometry;
 			return table;
 		};
 		const auto asked = [&](SphereReader a_reader) { return sphereRequests[static_cast<std::size_t>(a_reader)].wanted.exchange(false, std::memory_order_acq_rel); };
 		const auto post = [&](SphereReader a_reader, auto a_table) { sphereRequests[static_cast<std::size_t>(a_reader)].slot.Post(std::move(a_table)); };
 		if (asked(SphereReader::Streaming)) {
 			DCLF_ZONE("CS.DCLF.FrameValues.StreamingSpheres");
-			auto table = make(true);
+			auto table = make();
 			if (MeshDetail::Enabled())
 				copyColumn(table->world, &BindlessPlacement::world);
 			forStaged([&](std::uint32_t a_slot) {
@@ -476,14 +474,10 @@ namespace SceneRenderer
 			});
 			post(SphereReader::Streaming, std::move(table));
 		}
-		if (asked(SphereReader::RayScene)) {
-			DCLF_ZONE("CS.DCLF.FrameValues.RaySceneSpheres");
-			post(SphereReader::RayScene, make(false));
-		}
 		if (!asked(SphereReader::ViewLists))
 			return;
 		DCLF_ZONE("CS.DCLF.FrameValues.SnapshotSpheres");
-		auto table = make(true);
+		auto table = make();
 		// Moving slots take the live column every frame.
 		table->moving.assign(slots, 0);
 		for (std::size_t i = 0; i < std::min(slots, sphereSeq.size()); ++i)

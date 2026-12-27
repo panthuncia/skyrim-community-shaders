@@ -477,8 +477,7 @@ namespace SceneRenderer
 		const bool depthOnly = a_commit.depthOnly;
 		Extensions::UploadVertexStream(adopted, a_commit.payload.body->streamRows, *epochResources->scene, a_commit.uploads);
 		Extensions::RunCommitHooks({ depthOnly ? Api::CommitKind::Depth : Api::CommitKind::Colour, adopted, Scene::FrameView::Get().GetTables(),
-			Scene::FrameView::Get().SceneStep(), *epochResources->scene, a_commit.uploads, &a_commit.latched, a_commit.bindingOwners, nullptr, a_commit.parts[Draws::PayloadPart::MaterialRows].ref, a_commit.payload.body,
-			a_commit.payload.body->streamRows });
+			Scene::FrameView::Get().SceneStep(), *epochResources->scene, a_commit.uploads, &a_commit.latched, a_commit.bindingOwners });
 	}
 
 	void IndirectDraws::Impl::ZeroCommitCounts(const MainCommit& a_commit)

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Feature.h"
-#include "SceneRenderer/Api/RayScene.h"
 
 /**
  * @brief Drawcall Limit Fix: draws what the engine would draw per object with GPU-driven indirect draws, run by the render graph.
@@ -208,11 +207,6 @@ struct DrawcallLimitFix : Feature
 	static void QueueProgramStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
 	/** @brief DCLF's own Utility stage batch: the shadow, occlusion and refraction techniques it composes. a_utility is the engine's Utility shader. */
 	static void PrecompileDerivedStages(const RE::BSShader& a_utility);
-	/**
-	 * @brief Render thread. The ray scene, for a pass outside DCLF that traces it (docs/development/ray-scene.md). Ask at setup whether
-	 * there is one, and in the pass's commit whether this frame has built it.
-	 */
-	static SceneRenderer::Api::RaySceneAccess GetRayScene();
 	/** @brief The scene's draws in the last finished frame. Nothing for those the GPU picks, whose number is not read back. */
 	struct DrawCounts
 	{

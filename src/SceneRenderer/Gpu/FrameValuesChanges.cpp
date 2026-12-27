@@ -1,4 +1,4 @@
-// FrameValues: which drawn rows each upload changed (DrawnChanges.h).
+// FrameValues: which drawn placements each upload changed (DrawnChanges.h).
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
 
@@ -8,33 +8,16 @@
 
 namespace SceneRenderer
 {
-	bool DrawnChanges::Rows::Since(std::uint64_t a_first, std::uint64_t a_count, std::uint64_t a_upload) const
+	bool DrawnChanges::PlacementSince(std::uint32_t a_slot, std::uint64_t a_upload) const
 	{
-		if (all > a_upload || a_first + a_count > held || a_first + a_count > changed.size())
-			return true;
-		std::uint32_t newest = 0;
-		for (std::uint64_t i = a_first; i < a_first + a_count; ++i)
-			newest = std::max(newest, changed[i]);
-		return newest > a_upload;
+		return all > a_upload || a_slot >= held || a_slot >= changed.size() || changed[a_slot] > a_upload;
 	}
 
-	void DrawnChanges::Rows::Mark(std::uint64_t a_first, std::uint64_t a_count, std::uint64_t a_upload)
+	void DrawnChanges::Mark(std::uint64_t a_first, std::uint64_t a_count)
 	{
 		const std::uint64_t end = std::min<std::uint64_t>(a_first + a_count, changed.size());
 		for (std::uint64_t i = a_first; i < end; ++i)
-			changed[i] = static_cast<std::uint32_t>(a_upload);
-	}
-
-	template <class Kept>
-	void DrawnChanges::Rows::Follow(const Kept& a_rows, std::uint64_t a_upload)
-	{
-		changed.resize(a_rows.Size(), static_cast<std::uint32_t>(a_upload));
-		// Without a journal to follow, any row may be another one than before.
-		if (!journal)
-			all = a_upload;
-		else
-			(void)a_rows.View().changes.ForEachRun(journal, a_rows.Size(), [&](std::uint64_t a_first, std::uint64_t a_count) { Mark(a_first, a_count, a_upload); });
-		journal = a_rows.ContentEpoch();
+			changed[i] = static_cast<std::uint32_t>(upload);
 	}
 
 	const BindlessPlacement* DrawnChanges::Placement(std::uint32_t a_slot) const
@@ -51,19 +34,18 @@ namespace SceneRenderer
 		c.upload = a_job.seq;
 		const auto units = [&](FrameValueBuffer a_buffer) { return a_job.targets[static_cast<std::size_t>(a_buffer)].units; };
 		const bool late = a_job.latePlan != nullptr;
-		c.placements.held = std::min(units(FrameValueBuffer::Placements), late ? units(FrameValueBuffer::PlacementsLate) : ~0ull);
-		c.palettes.held = std::min(units(FrameValueBuffer::Palettes), late ? units(FrameValueBuffer::PalettesLate) : ~0ull);
-		c.shading.held = units(FrameValueBuffer::Shading);
-		c.placements.Follow(drawn.rows, a_job.seq);
-		c.palettes.Follow(drawn.palettes, a_job.seq);
-		c.shading.Follow(drawn.shading, a_job.seq);
+		c.held = std::min(units(FrameValueBuffer::Placements), late ? units(FrameValueBuffer::PlacementsLate) : ~0ull);
+		c.changed.resize(drawn.rows.Size(), static_cast<std::uint32_t>(c.upload));
+		// Without a journal to follow, any row may be another one than before.
+		if (!c.journal)
+			c.all = c.upload;
+		else
+			(void)drawn.rows.View().changes.ForEachRun(c.journal, drawn.rows.Size(), [&](std::uint64_t a_first, std::uint64_t a_count) { c.Mark(a_first, a_count); });
+		c.journal = drawn.rows.ContentEpoch();
 		// The late poses replace these in this render only. The next upload marks them again.
-		if (late) {
+		if (late)
 			for (const std::uint32_t slot : lateRows.placementSlots)
-				c.placements.Mark(slot, 1, a_job.seq);
-			for (const auto& [first, count] : lateRows.paletteRuns)
-				c.palettes.Mark(first, count, a_job.seq);
-		}
+				c.Mark(slot, 1);
 		c.rows = drawn.rows.Shared();
 		a_job.changesReady->Open();
 	}

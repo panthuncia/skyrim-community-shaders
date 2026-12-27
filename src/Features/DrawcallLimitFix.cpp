@@ -15,7 +15,6 @@
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
-#include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 #include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
@@ -186,11 +185,6 @@ DrawcallLimitFix::PlayPipelineProgress DrawcallLimitFix::GetPlayPipelineProgress
 		return {};
 	const auto progress = SceneRenderer::GetForegroundBuildProgress();
 	return { progress.active, progress.total, progress.finished, progress.seconds };
-}
-
-SceneRenderer::Api::RaySceneAccess DrawcallLimitFix::GetRayScene()
-{
-	return DCLF::Features::RayScene::Access();
 }
 
 DrawcallLimitFix::DrawCounts DrawcallLimitFix::GetDrawCounts()

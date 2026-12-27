@@ -441,11 +441,6 @@ presets and older mods use):
 - **Out-of-bounds texel access**, covered above.
 - **Floating-point contraction**, covered above.
 
-**Ray queries.** A shader that traces the ray scene (`RayQuery`, `RaytracingAccelerationStructure`) is a graph shader
-for shader model 6.6 or later. Take the acceleration structure from `ResourceDescriptorHeap` by its index. BasicRHI's lowering turns that into the
-structure's address on Vulkan devices whose heap can't hold acceleration structures, so the load must be a direct one: don't store
-the object in a struct or pass it through a `select`.
-
 **Check.** The validation commands in `.claude/CLAUDE.md` ("Shader validation"): `tools/validate-shaders.py` compiles every variant, and
 `tools/verify-shader-refactor.py` proves that a refactor changes nothing. CI compiles the full set.
 

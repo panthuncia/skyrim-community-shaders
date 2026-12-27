@@ -41,7 +41,6 @@ namespace DCLF::Schedule
 		//   as Main::RenderDepth does. The CPU-driven graph's depth site draws them in the same place.
 		// - First person's depth goes into the main depth after the HZB, so the HZB leaves the arms out.
 		//   The epoch is submitted before the engine copies kPOST_ZPREPASS_COPY, which the first-person colour epoch tests against.
-		// - The ray scene builds after the frame's rows and geometry are written and before the first draw, so every later pass may trace it.
 		// - The visibility events and the fade write-back go last, because ORG starts a graphics batch at the first pass that needs the compute queue.
 		// - A capture's object picture tests EQUAL against the world's finished depth, before first person's goes in.
 		constexpr std::string_view kMainDepth[] = {
@@ -61,15 +60,6 @@ namespace DCLF::Schedule
 			"fades.portal-queries",
 			"fades.portal-evaluate",
 			"fades.state",
-			"ray-scene.deform",
-			"ray-scene.refit",
-			"ray-scene.build",
-			"ray-scene.instances",
-			"ray-scene.grass",
-			"ray-scene.tree-lod",
-			"ray-scene.top",
-			"ray-scene.readback",
-			"ray-scene.weights-readback",
 			"main-view.z.depth",
 			"reflection/view.build-draws",
 			"reflection/tree-lod.faces-cull",
