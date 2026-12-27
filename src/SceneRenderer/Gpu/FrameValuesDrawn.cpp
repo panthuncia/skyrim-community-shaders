@@ -232,11 +232,6 @@ namespace SceneRenderer
 		while (!staged.empty() && staged.front()->seq <= a_through) {
 			auto& ticket = *staged.front();
 			staged.pop_front();
-			if (probedAt) {
-				++probed.tickets;
-				probed.stagedRows += static_cast<std::uint32_t>(ticket.rows.Size());
-				probed.stagedPaletteRows += static_cast<std::uint32_t>(ticket.palettes.Size());
-			}
 			ApplyOne(ticket);
 			CloseTicket(ticket);
 			FoldTickets();

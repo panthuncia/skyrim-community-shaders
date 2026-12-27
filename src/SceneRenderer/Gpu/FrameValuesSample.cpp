@@ -95,23 +95,11 @@ namespace SceneRenderer
 		}
 	}
 
-	namespace
-	{
-		// The stall probe's parts: the snapshot of the sampling job this thread runs, 0 for none.
-		thread_local std::uint64_t t_partSnapshot = 0;
-		// The items loop's palettes, summed over its chunks while it runs with the parts on: the engine's palette update, then the copy.
-		std::atomic<bool> g_paletteParts{ false };
-		std::atomic<std::int64_t> g_paletteUpdateNs{ 0 }, g_paletteWriteNs{ 0 }, g_paletteRows{ 0 };
-	}
-
 	void FrameValues::Impl::RunSample(Job& a_job, Snapshot::CopyGroup::Member& a_member)
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues.SampleJob");
 		const auto queued = std::chrono::steady_clock::now();
-		{
-			const StallProbe::GroupPartScope part(StallProbe::GroupPart::SampleTurn, t_partSnapshot);
-			WaitTurn(a_job.chain);
-		}
+		WaitTurn(a_job.chain);
 		NoteLongWait(queued, "the sampling job's wait for its chain turn", a_job.seq);
 		pendingFieldValues.insert(pendingFieldValues.end(), a_job.fieldValues.begin(), a_job.fieldValues.end());
 		// Game-side pools' builds open at the floors the last upload opened its builds at.
@@ -286,7 +274,6 @@ namespace SceneRenderer
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues.Sample");
 		const auto& work = *a_job.plan;
-		std::optional<StallProbe::GroupPartScope> part(std::in_place, StallProbe::GroupPart::SampleBegin, t_partSnapshot);
 		TracyCZoneN(sBegin, "CS.DCLF.FV.S.BeginBuild", true);
 		BeginSampledBuild(rows);
 		BeginSampledBuild(palettes);
@@ -314,7 +301,6 @@ namespace SceneRenderer
 		TracyCZoneEnd(sBegin);
 		MarkDue(a_job);
 		HandKeptSet();
-		part.emplace(StallProbe::GroupPart::SampleList, t_partSnapshot);
 		TracyCZoneN(sList, "CS.DCLF.FV.S.ListItems", true);
 		auto& items = sampleItems;
 		items.clear();
@@ -362,11 +348,6 @@ namespace SceneRenderer
 		KeyWrittenItems(items);
 		TracyCZoneValue(sList, items.size());
 		TracyCZoneEnd(sList);
-		if (t_partSnapshot) {
-			const auto palettesListed = std::ranges::count_if(items, [](const Listed& a_listed) { return a_listed.palette; });
-			part->Values(static_cast<std::uint32_t>(items.size()), static_cast<std::uint32_t>(palettesListed));
-		}
-		part.emplace(StallProbe::GroupPart::SampleRootViews, t_partSnapshot);
 		TracyCZoneN(sRoots0, "CS.DCLF.FV.S.MarkRootsAndRootView", true);
 		MarkSampledRoots();
 		const auto* simStep = a_job.sim.get();
@@ -380,19 +361,15 @@ namespace SceneRenderer
 		SampleBounds(items, sampleBounds);
 		changed.resize(sampleBounds.size() - 1);
 		TracyCZoneEnd(sRoots0);
-		part.reset();
 		TracyCZoneN(sItems, "CS.DCLF.FV.S.SampleItems", true);
 		SampleItems(a_job, items, sampleOut, changed);
 		TracyCZoneEnd(sItems);
-		part.emplace(StallProbe::GroupPart::SampleRoots, t_partSnapshot);
-		part->Values(static_cast<std::uint32_t>(dueRoots.size()));
 		TracyCZoneN(sRoots, "CS.DCLF.FV.S.SampleRoots", true);
 		TracyCZoneValue(sRoots, dueRoots.size());
 		// Roots write their dependents' sun entries and fade nodes after the items.
 		std::vector<std::vector<std::uint32_t>> rootChanged(dueRoots.size());
 		SampleRoots(sampleOut, rootChanged);
 		TracyCZoneEnd(sRoots);
-		part.emplace(StallProbe::GroupPart::SampleMark, t_partSnapshot);
 		TracyCZoneN(sMarked, "CS.DCLF.FV.S.MarkSampled", true);
 		std::uint64_t marked = 0, paletteMarked = 0;
 		MarkSampled(changed, rootChanged, marked, paletteMarked);
@@ -413,10 +390,7 @@ namespace SceneRenderer
 		listedSlots.clear();
 		listedBlocks.clear();
 		TracyCZoneEnd(sMarked);
-		part.emplace(StallProbe::GroupPart::SampleShading, t_partSnapshot);
-		part->Values(static_cast<std::uint32_t>(a_job.shadingItems.size()));
 		SampleShadingRows(a_job, a_job.shadingSlots);
-		part.emplace(StallProbe::GroupPart::SampleRegistered, t_partSnapshot);
 		DCLF_ZONE_NAMED(sRegistered, "CS.DCLF.FV.S.Registered", true);
 		ForEachRegistered(a_job, Pools::GameSide, [](const Extensions::FrameRowSetEntry& a_entry, Api::FrameRowSetProducer& a_producer) {
 			a_entry.sample(a_producer);
@@ -531,44 +505,6 @@ namespace SceneRenderer
 						sortRows[object] = Direct::ForwardSortRowOf(source[object]);
 		}
 		target->filled.store(true, std::memory_order_release);
-	}
-
-	void FrameValues::Impl::MeasureDrawnBodies(std::uint64_t a_seq, const std::vector<PaletteRow>& a_palettes) const
-	{
-		// A skinned geometry's placement row does not follow its actor; its palette does. The body's position is the mean of its bones'
-		// skin translations (each bone's three rows hold the translation in w), from the block's current half. Its heading is the yaw
-		// of the bones' summed model-forward column (column 1), drawn and in the block's newest blend sample.
-		constexpr auto kRows = static_cast<std::size_t>(StallProbe::WatchedRow::kCount);
-		std::array<RE::NiPoint3, kRows> at{};
-		std::array<float, kRows> heading{}, newestHeading{};
-		std::array<bool, kRows> have{};
-		const auto headingOf = [](const float* a_rows, std::uint32_t a_count) {
-			double x = 0.0, y = 0.0;
-			for (std::uint32_t b = 0; b + 3 <= a_count; b += 3) {
-				x += a_rows[(b + 0) * 4 + 1];
-				y += a_rows[(b + 1) * 4 + 1];
-			}
-			return static_cast<float>(std::atan2(x, y));
-		};
-		for (std::size_t k = 0; k < kRows; ++k) {
-			const auto [offset, blockRows] = StallProbe::WatchedBlock(static_cast<StallProbe::WatchedRow>(k));
-			const auto current = PaletteRowsOf(offset, blockRows).current;
-			if (blockRows < 3 || std::size_t(current) + blockRows > a_palettes.size())
-				continue;
-			double sum[3]{};
-			for (std::uint32_t b = 0; b + 3 <= blockRows; b += 3)
-				for (std::uint32_t r = 0; r < 3; ++r)
-					sum[r] += a_palettes[current + b + r].v[3];
-			const double bones = blockRows / 3;
-			at[k] = { static_cast<float>(sum[0] / bones), static_cast<float>(sum[1] / bones), static_cast<float>(sum[2] / bones) };
-			static_assert(sizeof(PaletteRow) == 4 * sizeof(float));
-			heading[k] = headingOf(a_palettes[current].v, blockRows);
-			newestHeading[k] = heading[k];
-			if (const auto* track = BlockTrackOf(offset, blockRows))
-				newestHeading[k] = headingOf(track->Newest().Palette(), blockRows);
-			have[k] = true;
-		}
-		StallProbe::OnDrawnRows(a_seq, at, heading, newestHeading, have);
 	}
 
 	void FrameValues::Impl::StoreLiveSpheres(const Job& a_job, const std::vector<BindlessPlacement>& a_out)
@@ -748,40 +684,12 @@ namespace SceneRenderer
 		// A class's beginRun belongs to the producer alone, so run it before the parallel loop.
 		PaletteRuns paletteRuns;
 		BeginPaletteRuns(a_job, a_items, paletteRuns);
-		// The stall probe's parts: the loop's wall time against its chunks' summed time and CPU.
-		const auto partId = t_partSnapshot;
-		const auto loopThread = ::GetCurrentThreadId();
-		const auto loopBegin = partId ? Util::ClockNs() : 0;
-		std::atomic<std::int64_t> chunkNs{ 0 }, chunkCycles{ 0 };
-		std::atomic<std::uint32_t> helperChunks{ 0 };
-		if (partId) {
-			g_paletteUpdateNs.store(0, std::memory_order_relaxed);
-			g_paletteWriteNs.store(0, std::memory_order_relaxed);
-			g_paletteRows.store(0, std::memory_order_relaxed);
-			g_paletteParts.store(true, std::memory_order_relaxed);
-		}
 		executor.ParallelFor("CS.DCLF.FrameValues.Items", a_changed.size(), 1, [&](std::size_t a_begin, std::size_t a_end) {
-			const auto begin = partId ? Util::ClockNs() : 0;
-			const auto cycles = partId ? Util::ThreadCycles() : 0;
 			for (std::size_t c = a_begin; c < a_end; ++c) {
 				DCLF_ZONE("CS.DCLF.FrameValues.Items");
 				SampleChunk(a_job, a_items, paletteRuns, sampleBounds[c], sampleBounds[c + 1], a_out, a_changed[c]);
 			}
-			if (partId) {
-				chunkNs.fetch_add(Util::ClockNs() - begin, std::memory_order_relaxed);
-				chunkCycles.fetch_add(Util::ThreadCycles() - cycles, std::memory_order_relaxed);
-				if (::GetCurrentThreadId() != loopThread)
-					helperChunks.fetch_add(1, std::memory_order_relaxed);
-			}
 		});
-		if (partId) {
-			const auto chunks = static_cast<std::uint32_t>(a_changed.size());
-			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleItems, loopBegin, Util::ClockNs(), partId, chunks, helperChunks.load());
-			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleItemsWork, 0, chunkNs.load(), partId, chunks, 0, nullptr, chunkCycles.load());
-			g_paletteParts.store(false, std::memory_order_relaxed);
-			StallProbe::OnGroupPart(StallProbe::GroupPart::SamplePalettes, g_paletteUpdateNs.load(), g_paletteUpdateNs.load() + g_paletteWriteNs.load(), partId,
-				static_cast<std::uint32_t>(g_paletteRows.load()), static_cast<std::uint32_t>(g_paletteWriteNs.load() / 1000));
-		}
 		for (std::size_t c = 0; c < paletteRuns.size(); ++c)
 			if (paletteRuns[c].entry)
 				paletteRuns[c].entry->contribution.endRun({ a_job.paletteInputs[c], paletteRuns[c].items });
@@ -895,9 +803,6 @@ namespace SceneRenderer
 				ItemFromRecords(item, published->transform, scene, row, layer);
 				turn = published->turn;
 				sampled = true;
-				// The presentation measurement's watched bodies: the player's and the watched NPC's palette block.
-				if (published->paletteRows && item.boneRows && StallProbe::On())
-					StallProbe::OnActorPalette(record->formID, item.geometry.get(), item.boneOffset, item.boneRows);
 			} else if (object) {
 				ItemFromRecords(item, object->transform, scene, row, layer);
 				turn = object->turn;
@@ -1124,8 +1029,6 @@ namespace SceneRenderer
 		auto& geometry = *item.geometry;
 		const float* current = nullptr;
 		const float* previous = nullptr;
-		const bool parts = g_paletteParts.load(std::memory_order_relaxed);
-		const auto begin = parts ? Util::ClockNs() : 0;
 		// The block's last written current, which the engine's update would copy to previous: a continued block's current half.
 		const auto at = PaletteRowsOf(item.boneOffset, item.boneRows);
 		const bool lastKnown = a_continued && std::size_t(at.current) + item.boneRows <= a_out.paletteOut.size();
@@ -1176,18 +1079,11 @@ namespace SceneRenderer
 		// A new owner's first palette has no motion: its previous half is its current one.
 		if (!a_continued)
 			previous = current;
-		const auto updated = parts ? Util::ClockNs() : 0;
 		++a_mine.skins;
 		::DCLF::Diagnostics::Notify(::DCLF::Diagnostics::PaletteBlockSampled{ clock != kNoClock && a_record ? a_record->actor : nullptr, &geometry,
 			a_published ? a_published->skinPartition : item.skinPartition, item.boneOffset, item.boneRows });
-		const bool written = WritePalette(a_out, item.boneOffset, item.boneRows, a_own, a_continued, clock, current, previous, a_mine.blocks,
+		return WritePalette(a_out, item.boneOffset, item.boneRows, a_own, a_continued, clock, current, previous, a_mine.blocks,
 			pivots ? *pivots : std::shared_ptr<const WriterPublish::BonePivots>{});
-		if (parts) {
-			g_paletteUpdateNs.fetch_add(updated - begin, std::memory_order_relaxed);
-			g_paletteWriteNs.fetch_add(Util::ClockNs() - updated, std::memory_order_relaxed);
-			g_paletteRows.fetch_add(item.boneRows, std::memory_order_relaxed);
-		}
-		return written;
 	}
 	void FrameValues::Impl::SampleRoots(const SampleOut& a_out, std::vector<std::vector<std::uint32_t>>& a_rootChanged)
 	{
@@ -1356,19 +1252,7 @@ namespace SceneRenderer
 	void FrameValues::Impl::RunPendingSample(PendingSample& a_pending)
 	{
 		auto& job = a_pending.job;
-		const auto snapshotId = a_pending.snapshotId;
-		if (snapshotId)
-			StallProbe::OnLookHop(StallProbe::LookHop::SampleIn, 0.0f, 0.0f, snapshotId);
-		const auto startNs = snapshotId ? Util::ClockNs() : 0;
-		const auto cycles = snapshotId ? Util::ThreadCycles() : 0;
-		t_partSnapshot = snapshotId;
 		RunSample(job, a_pending.member);
-		t_partSnapshot = 0;
-		if (snapshotId) {
-			StallProbe::OnLookHop(StallProbe::LookHop::SampleOut, 0.0f, 0.0f, snapshotId);
-			StallProbe::OnGroupPart(StallProbe::GroupPart::SampleJob, a_pending.dispatchNs, Util::ClockNs(), snapshotId,
-				static_cast<std::uint32_t>((startNs - a_pending.dispatchNs) / 1000), 0, nullptr, Util::ThreadCycles() - cycles);
-		}
 		// Never dropped on a worker: once the world is gone, these can be the last references, which run the engine's destructors.
 		for (auto& item : job.shadingItems) {
 			EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(item.property)));

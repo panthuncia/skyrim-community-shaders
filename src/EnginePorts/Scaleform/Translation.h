@@ -102,9 +102,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	};
 	static_assert(sizeof(Viewport) == 0x38);
 
-	/** @brief Set once CS's vtable owns every D3D1x slot but the destructor. */
-	inline std::atomic<bool> g_ownsRenderer{ false };
-
 	/** @brief The D3D1x renderer's own slots. Written once, before the renderer is used. */
 	inline std::array<void*, kSlots + 1> g_original{};
 	/** @brief CS's vtable. Element 0 is the word before the original's, so the object points at element 1. */

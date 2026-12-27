@@ -38,7 +38,7 @@ namespace Snapshot
 
 	/**
 	* @brief Game-side work at the end of an update's call of Main::DrawFrame. Main thread, once per game update, before the update's
-	* game logic. An update the game thread renders runs it after its renders (none on a dropped update). A routed update runs it at
+	* game logic. An update the game thread renders runs it after its render. A routed update runs it at
 	* the main tick, after the frame-job wait.
 	*/
 	using UpdateEndFn = void (*)(const FrameSnapshot& a_snapshot);
@@ -108,8 +108,8 @@ namespace Snapshot
 
 	/**
 	* @brief The newest game update's snapshot, built at the publication hook, for the game half's readers. Null before the first.
-	* Game thread. It is the snapshot the update publishes for the render side: a cadence repeat renders it again, a dropped update's
-	* is never adopted, and a frame-only snapshot (CaptureFrame) never replaces it. Its id is LastGameId().
+	* Game thread. It is the snapshot the update publishes for the render side: a repeated render draws it again, one that a
+	* newer update replaces first is never adopted, and a frame-only snapshot (CaptureFrame) never replaces it. Its id is LastGameId().
 	*/
 	const std::shared_ptr<const FrameSnapshot>& Building();
 
@@ -150,8 +150,7 @@ namespace Snapshot
 	bool HistoryBreak();
 
 	/**
-	* @brief Whether this thread is inside a game update's render half (Main::Update's call of Main::DrawFrame, all of its cadence
-	* renders). A Present outside it belongs to no game update: the main menu, a loading screen's thread. Any thread.
+	* @brief Whether this thread is inside a game update's render half (Main::Update's call of Main::DrawFrame). A Present outside it belongs to no game update: the main menu, a loading screen's thread. Any thread.
 	*/
 	bool InGameUpdate();
 

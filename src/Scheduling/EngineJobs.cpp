@@ -2,8 +2,6 @@
 
 #include "EnginePorts/MainTick.h"
 #include "RenderGraph/Fatal.h"
-#include "Scheduling/EngineTrace.h"
-#include "StallProbe.h"
 
 // Addresses and layouts are from Ghidra (AE 1.6.1170 and SE 1.5.97).
 
@@ -15,18 +13,6 @@ namespace Scheduling::EngineJobs
 
 		// The framework's interface, once its provider runs the job lists. Set before the first list begins.
 		const TSF_EngineJobsApi* g_api = nullptr;
-
-		/** @brief A stall probe thunk and its calls, against the jobs the hook saw run through it. */
-		struct Watched
-		{
-			std::uintptr_t thunk = 0;
-			std::uintptr_t original = 0;  // the engine's job function the thunk times
-			const std::atomic<std::uint64_t>* calls = nullptr;
-			const char* name = nullptr;
-			std::atomic<std::uint64_t> seen{ 0 };
-		};
-		std::array<Watched, kMaxWatchedJobs> g_watched;
-		std::atomic<std::uint32_t> g_watchedCount{ 0 };
 
 		// The render-safe barrier. The serving lists are resolved once at kDataLoaded: list 1 counts the frame-job updates, list 4's
 		// entries before "Wait For Shadow Culling" make the barrier. Only the serving thread begins them.
@@ -57,7 +43,6 @@ namespace Scheduling::EngineJobs
 				g_barrierRan.store(0, std::memory_order_relaxed);
 				g_barrierOpen.store(true, std::memory_order_release);
 			}
-			EngineTrace::ListBegins(a_list->list, a_list->round, a_list->entries);
 		}
 
 		void OnListEnds(const TSF_EngineList* a_list, void*)
@@ -77,29 +62,13 @@ namespace Scheduling::EngineJobs
 			return data.states[1] == RE::JobListManager::kNone && !data.bProcessing;
 		}
 
-		static_assert(sizeof(EngineTrace::RunScope) <= sizeof(std::uintptr_t) * TSF_ENGINE_SCRATCH_WORDS && alignof(EngineTrace::RunScope) <= alignof(std::uintptr_t));
+		void OnRunBegins(std::uintptr_t*, void*) { ++t_depth; }
 
-		void OnRunBegins(std::uintptr_t* a_scratch, void*)
-		{
-			++t_depth;
-			::new (static_cast<void*>(a_scratch)) EngineTrace::RunScope();
-		}
-
-		void OnRunEnds(std::uintptr_t* a_scratch, void*)
-		{
-			std::launder(reinterpret_cast<EngineTrace::RunScope*>(a_scratch))->~RunScope();
-			--t_depth;
-		}
-
-		void OnListWaited(const TSF_EngineWait* a_wait, void*)
-		{
-			EngineTrace::ListWaited({ .start = a_wait->start, .end = a_wait->end, .blocked = a_wait->blocked, .round = a_wait->round, .list = a_wait->list, .helps = a_wait->helped != 0 });
-		}
+		void OnRunEnds(std::uintptr_t*, void*) { --t_depth; }
 
 		/** @brief After each entry. Any thread that runs a list. */
 		void OnEntry(const TSF_EngineEntry* a_entry, void*)
 		{
-			EngineTrace::EntryEnds(a_entry->list, a_entry->round, a_entry->function, a_entry->depth, a_entry->marker != 0);
 			// The render-safe barrier: the last of list 4's entries before its shadow-culling wait. Each runs once per round.
 			if (a_entry->engineList == g_sceneList.load(std::memory_order_relaxed) && a_entry->index < g_barrierEntries) {
 				// Before this entry counts, so the barrier waits for the call.
@@ -108,24 +77,15 @@ namespace Scheduling::EngineJobs
 						(*call)();
 				if (g_barrierRan.fetch_add(1, std::memory_order_acq_rel) + 1 == g_barrierEntries && g_barrierOpen.exchange(false, std::memory_order_acq_rel)) {
 					const auto barrier = g_renderSafeRounds.fetch_add(1, std::memory_order_acq_rel) + 1;
-					StallProbe::OnLookHop(StallProbe::LookHop::Barrier, static_cast<float>(barrier));
 					if (const auto fn = g_renderSafeFn.load(std::memory_order_acquire))
 						fn(barrier);
 				}
 			}
-			for (std::uint32_t i = 0, n = g_watchedCount.load(std::memory_order_acquire); i < n; ++i)
-				if (g_watched[i].thunk == a_entry->function) {
-					++g_watched[i].seen;
-					break;
-				}
 		}
 
 		/** @brief "Wait For Shadow Culling" (AE 0x1406d2800, SE 0x140640130): mov edx,5; lea ecx,[rdx-4]; jmp WaitForJobTask. */
 		bool IsShadowCullingWait(std::uintptr_t a_fn)
 		{
-			for (std::uint32_t i = 0, n = g_watchedCount.load(std::memory_order_acquire); i < n; ++i)
-				if (g_watched[i].thunk == a_fn)
-					a_fn = g_watched[i].original;
 			static constexpr std::array<std::uint8_t, 9> kBody = { 0xBA, 0x05, 0x00, 0x00, 0x00, 0x8D, 0x4A, 0xFC, 0xE9 };
 			if (std::memcmp(reinterpret_cast<const void*>(a_fn), kBody.data(), kBody.size()) != 0)
 				return false;
@@ -176,7 +136,6 @@ namespace Scheduling::EngineJobs
 			.runBegins = &OnRunBegins,
 			.runEnds = &OnRunEnds,
 			.entryRan = &OnEntry,
-			.listWaited = &OnListWaited,
 			.listEnds = &OnListEnds,
 		};
 		g_api = &a_api;
@@ -199,45 +158,6 @@ namespace Scheduling::EngineJobs
 	bool Installed() noexcept { return g_api != nullptr; }
 
 	const char* ListName(std::uint32_t a_list) noexcept { return g_api ? g_api->ListName(a_list) : ""; }
-
-	std::uintptr_t EngineFunction(std::uintptr_t a_function) noexcept
-	{
-		for (std::uint32_t i = 0, n = g_watchedCount.load(std::memory_order_acquire); i < n; ++i)
-			if (g_watched[i].thunk == a_function)
-				return g_watched[i].original;
-		return a_function;
-	}
-
-	void WatchFrameJob(std::uintptr_t a_thunk, std::uintptr_t a_original, const std::atomic<std::uint64_t>* a_calls, const char* a_name)
-	{
-		const auto count = g_watchedCount.load(std::memory_order_relaxed);
-		if (!Installed())
-			return;
-		if (count == g_watched.size())
-			Fail(fmt::format("the stall probe watches more than {} frame jobs", kMaxWatchedJobs));
-		auto& watched = g_watched[count];
-		watched.thunk = a_thunk;
-		watched.original = a_original;
-		watched.calls = a_calls;
-		watched.name = a_name;
-		g_watchedCount.store(count + 1, std::memory_order_release);
-	}
-
-	void OnUpdateEnd()
-	{
-		const auto count = g_watchedCount.load(std::memory_order_acquire);
-		if (!count)
-			return;
-		if (!ServingIdle())
-			return;
-		for (std::uint32_t i = 0; i < count; ++i) {
-			const auto& watched = g_watched[i];
-			const auto calls = watched.calls->load();
-			const auto seen = watched.seen.load();
-			if (calls != seen)
-				Fail(fmt::format("the stall probe's {} ran {} times, the dispatch hook saw {}", watched.name, calls, seen));
-		}
-	}
 
 	void SetRenderSafeCallback(RenderSafeFn a_fn) noexcept { g_renderSafeFn.store(a_fn, std::memory_order_release); }
 

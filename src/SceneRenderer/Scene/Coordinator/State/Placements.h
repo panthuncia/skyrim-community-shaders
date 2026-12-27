@@ -36,25 +36,8 @@ namespace SceneRenderer::Scene
 		std::vector<RE::BSGeometry*> placementMoversTouched;
 		std::vector<const RE::NiAVObject*> placementRootsTouched;
 		std::vector<std::pair<const RE::NiAVObject*, const void*>> placementDependentsTouched;
-		struct PlacementDeltaStats
-		{
-			std::uint64_t plans = 0, resets = 0, sized = 0;
-			std::uint64_t moversJoined = 0, moversChanged = 0, moversLeft = 0, rootsListed = 0, rootsLeft = 0, dependentsJoined = 0, dependentsChanged = 0,
-						  dependentsLeft = 0;
-			std::uint64_t moversTouched = 0, rootsTouched = 0, dependentsTouched = 0, logSlots = 0;
-			std::uint64_t dirtyRoots = 0, dirtyRootsWhole = 0, rootDependentsScheduled = 0, rootDependentsListed = 0;
-			std::uint64_t scans = 0, staleSlots = 0, scanChecked = 0, scanObjects = 0, scanScheduled = 0;
-		} placementDeltaStats;
-		std::uint32_t placementDeltaWindow = 0;
 		// Keys only.
 		ankerl::unordered_dense::set<const void*> mirrorMotionNodes, mirrorSkinGeometries;
-		struct MoverGateStats
-		{
-			std::uint64_t perFrameWalks = 0, ungatedWalks = 0, due = 0, skipped = 0;
-			std::uint64_t plans = 0, plansWritten = 0, plansChanged = 0, candidatesSame = 0, perFrameWithoutPlan = 0;
-			std::uint64_t mirrorNodes = 0, mirrorGeometries = 0;
-		} moverGateStats;
-		std::uint32_t moverGateWindow = 0;
 		/** @brief A root whose bound is an entry's only motion is listed in the plan instead of the entry. */
 		struct MovingRoot
 		{

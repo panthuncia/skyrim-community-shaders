@@ -11,7 +11,6 @@
 #include "Diagnostics/Sections/Recovery.h"
 #include "Diagnostics/Sections/Sections.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "EngineZones.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/GraphicsAPI.h"
 #include "Features/RemoteControl/GpuCountersTrace.h"
@@ -42,6 +41,7 @@
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Publication.h"
 #include "Simulation/Step.h"
+#include "Snapshot/EngineReads.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/EditorIDCache.h"
@@ -300,8 +300,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				}
 
 				Feature::ForEachLoadedFeature("DataLoaded", [](Feature* feature) { feature->DataLoaded(); });
-				// Last, so its call-site zones chain onto every hook already written at those sites.
-				EngineZones::Install();
+				Snapshot::EngineReads::InstallExitReport();
 
 				NativeMenu::Register();
 			}

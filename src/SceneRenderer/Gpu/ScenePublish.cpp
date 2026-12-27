@@ -643,59 +643,7 @@ namespace SceneRenderer::ScenePublish
 			a_state.written.clear();
 		}
 
-		std::string KindsOf(const TreeReport& a_report)
-		{
-			std::string kinds;
-			for (const auto& kind : a_report.kinds) {
-				kinds += fmt::format("; {} x{}:", kind.name, kind.count);
-				for (const auto& example : kind.examples)
-					kinds += " " + example + ",";
-			}
-			return kinds;
-		}
-
 		void MakeTables(State& a_state);
-
-		struct
-		{
-			std::uint64_t every = 0;  // CS_DCLF_TREE_CHECK, set at install: at every so many cuts
-			std::uint64_t cuts = 0;   // the lane's
-			std::atomic<std::uint64_t> checks{ 0 }, early{ 0 }, values{ 0 }, differences{ 0 }, ns{ 0 };
-		} g_treeCheck;
-
-		/** @brief After a_cuts cuts: the tree and the places made from it against the plain scene, when it is time. */
-		void CheckTree(State& a_state, std::size_t a_cuts)
-		{
-			auto& check = g_treeCheck;
-			if (!check.every)
-				return;
-			const auto before = check.cuts / check.every;
-			check.cuts += a_cuts;
-			if (check.cuts / check.every == before)
-				return;
-			const auto start = Util::SteadyNowNs();
-			TreeReport report;
-			const bool compared = TreeLane::Compare(
-				[&](const void* a_geometry) {
-					const auto* held = a_state.copies.Written().Find<SceneValues::kGeometries>(a_geometry);
-					return held ? &held->place : nullptr;
-				},
-				report);
-			if (!compared) {
-				check.early.fetch_add(1, std::memory_order_relaxed);
-				return;
-			}
-			const auto differences = report.Differences();
-			check.checks.fetch_add(1, std::memory_order_relaxed);
-			check.values.fetch_add(report.checked, std::memory_order_relaxed);
-			check.differences.fetch_add(differences, std::memory_order_relaxed);
-			check.ns.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
-			static std::uint32_t logged = 0;
-			if (differences && logged < 50) {
-				++logged;
-				logger::error("[SimPub] tree check at cut {}: {} objects, {} differ{}", check.cuts, report.checked, differences, KindsOf(report));
-			}
-		}
 
 		/** @brief One pass of the lane: the tables of the cuts that wait, then what the hooks sent since. */
 		void ComposerPass()
@@ -764,20 +712,17 @@ namespace SceneRenderer::ScenePublish
 		/** @brief The lane: one table for the cuts that wait. Their readers start from here. */
 		void MakeTables(State& a_state)
 		{
-			std::size_t cuts = 0;
 			(void)ShareTable(Cuts(), [&](const std::vector<Cut>& a_cuts) {
-				cuts = a_cuts.size();
-				g_cutsWaiting.fetch_sub(static_cast<std::uint32_t>(cuts), std::memory_order_relaxed);
+				g_cutsWaiting.fetch_sub(static_cast<std::uint32_t>(a_cuts.size()), std::memory_order_relaxed);
 				auto table = MakeTable(a_state);
 				const auto now = Util::SteadyNowNs();
 				for (const auto& cut : a_cuts) {
 					g_stats.tableNs.fetch_add(now - cut.sentNs, std::memory_order_relaxed);
 					Util::AtomicMax(g_stats.tableMaxNs, now - cut.sentNs);
 				}
-				g_stats.cuts.fetch_add(cuts, std::memory_order_relaxed);
+				g_stats.cuts.fetch_add(a_cuts.size(), std::memory_order_relaxed);
 				return table;
 			});
-			CheckTree(a_state, cuts);
 		}
 
 		// Every attach whose objects the main thread had adopted at its last cut is numbered below it.
@@ -966,10 +911,9 @@ namespace SceneRenderer::ScenePublish
 
 	void InstallScene()
 	{
-		g_treeCheck.every = Switches::Number("CS_DCLF_TREE_CHECK");
 		g_checkValuesEvery = Switches::Number("CS_DCLF_VALUE_CHECK");
 		ValueLane::Install(&Wake);
-		TreeLane::Install(&Wake, g_treeCheck.every != 0);
+		TreeLane::Install(&Wake);
 		Simulation::Publication::RegisterFamily(Family::Scene, { .take = &Take, .beforeSeal = nullptr, .stats = &Stats });
 		logger::info(
 			"[SimPub] scene: the placement rows' other half (sun entry, fade node, forward sort) of FrameValues' kept geometries, kept from DCLF's "
@@ -1572,9 +1516,6 @@ namespace SceneRenderer::ScenePublish
 		if (const auto doubted = load(LightLane::g_counts.doubted))
 			out += fmt::format("; {} reads of lights whose values changed with no hook", doubted);
 		out += "; " + Engine::LiveReads::Line();
-		if (g_treeCheck.every)
-			out += fmt::format("; tree checks: {} ({} too early; {} objects, {:.1f} ms each), {} differences", load(g_treeCheck.checks), load(g_treeCheck.early), load(g_treeCheck.values),
-				mean(load(g_treeCheck.ns), load(g_treeCheck.checks)) / 1000.0, load(g_treeCheck.differences));
 		return out;
 	}
 }

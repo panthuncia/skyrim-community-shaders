@@ -46,12 +46,6 @@ namespace RenderGraph::Engine::Buffers
 			const std::string name = a_item->Current()->Resource()->GetName();
 			return Native::WrapGeometry(std::move(a_item), a_desc, name.c_str());
 		}
-
-		Counters& GetCounters()
-		{
-			static Counters counters;
-			return counters;
-		}
 	}
 
 	namespace
@@ -69,7 +63,6 @@ namespace RenderGraph::Engine::Buffers
 				if (previous == detail::Creator::kCount)
 					creatingFor = a_caller;
 				creating = a_creator;
-				detail::CensusCreate(a_creator);
 			}
 			~CreatorScope() { creating = previous; }
 			CreatorScope(const CreatorScope&) = delete;
@@ -156,23 +149,12 @@ namespace RenderGraph::Engine::Buffers
 			return item;
 		}
 
-		void CountServed(detail::Creator a_creator, std::uint32_t a_bytes)
-		{
-			auto& counters = detail::GetCounters();
-			counters.created.fetch_add(1, std::memory_order_relaxed);
-			counters.createdBytes.fetch_add(a_bytes, std::memory_order_relaxed);
-			counters.servedBy[static_cast<std::size_t>(a_creator)].fetch_add(1, std::memory_order_relaxed);
-		}
-
 		winrt::com_ptr<ID3D11Buffer> MakeStatic(detail::Creator a_creator, const D3D11_BUFFER_DESC& a_desc, const void* a_contents, std::uintptr_t a_maker)
 		{
 			auto item = MakeItem(a_creator, a_desc, a_contents, a_maker);
 			if (!item)
 				return nullptr;
-			auto view = detail::GeometryView(a_desc, std::move(item));
-			if (view)
-				CountServed(a_creator, a_desc.ByteWidth);
-			return view;
+			return detail::GeometryView(a_desc, std::move(item));
 		}
 
 		/**
@@ -203,12 +185,9 @@ namespace RenderGraph::Engine::Buffers
 				const auto creator = creating;
 				if (creator != detail::Creator::kCount && a_buffer && a_desc && IsStaticGeometry(*a_desc, a_data)) {
 					if (auto made = MakeStatic(creator, *a_desc, a_data->pSysMem, creatingFor)) {
-						detail::CensusBuffer(true);
 						*a_buffer = made.detach();
 						return S_OK;
 					}
-					detail::CensusBuffer(false);
-					detail::GetCounters().fallbacks.fetch_add(1, std::memory_order_relaxed);
 				}
 				const HRESULT result = func(a_this, a_desc, a_data, a_buffer);
 				if (creator == detail::Creator::kCount && SUCCEEDED(result) && a_buffer && *a_buffer && a_desc && Tripwire::ForeignDraws::IsForeign(_ReturnAddress()))
@@ -224,7 +203,6 @@ namespace RenderGraph::Engine::Buffers
 		auto item = MakeItem(Creator::Plugin, a_desc, a_contents, a_maker);
 		if (!item || !Tripwire::AttachGraphResource(a_buffer, {}, {}, item))
 			return nullptr;
-		CountServed(Creator::Plugin, a_desc.ByteWidth);
 		return item;
 	}
 
@@ -250,7 +228,6 @@ namespace RenderGraph::Engine::Buffers
 		stl::detour_thunk<CreateGeometry<SharedVertexBuffer, void*(Arg, Arg, Arg, Arg, Arg, Arg)>>(REL::RelocationID(75502, 77293));
 		stl::detour_thunk<CreateGeometry<IndexBuffer, void*(Arg, Arg, Arg)>>(REL::RelocationID(75503, 77294));
 		detail::InstallTriShapeReleaseHook();
-		detail::InstallCensusHooks();
 	}
 
 	void InstallDeviceHooks(ID3D11Device* a_device)
@@ -262,13 +239,7 @@ namespace RenderGraph::Engine::Buffers
 
 	void EndFrame()
 	{
-		detail::CensusFrame();
 		GeometryHistory::EndFrame();
-	}
-
-	bool Owns(ID3D11Buffer* a_buffer)
-	{
-		return a_buffer && Tripwire::GeometryOf(a_buffer);
 	}
 
 	bool WriteGeometry(ID3D11Buffer* a_buffer, std::uint64_t a_offset, const void* a_data, std::uint64_t a_size)
@@ -310,15 +281,5 @@ namespace RenderGraph::Engine::Buffers
 		direct.contents = item->Contents();
 		direct.range = std::move(range);
 		return direct;
-	}
-
-	Stats GetStats()
-	{
-		const auto& counters = detail::GetCounters();
-		Stats stats;
-		stats.created = counters.created.load(std::memory_order_relaxed);
-		stats.createdBytes = counters.createdBytes.load(std::memory_order_relaxed);
-		stats.fallbacks = counters.fallbacks.load(std::memory_order_relaxed);
-		return stats;
 	}
 }

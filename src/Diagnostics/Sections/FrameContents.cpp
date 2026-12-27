@@ -8,7 +8,6 @@
 #include "ContentsFile.h"
 #include "FrameRecords.h"
 
-#include "Globals.h"
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -16,13 +15,12 @@
 #include "RenderGraph/Frame/SizeHistory.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "Snapshot/FrameCamera.h"
-#include "State.h"
 #include "Utils/Switches.h"
 
 #include <Render/RenderGraph/ScheduleTrace.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <set>
@@ -206,10 +204,7 @@ namespace Diagnostics::Sections
 					std::ranges::any_of(chosen.full, [&](const std::string& a_part) { return !a_info.input && a_info.name.find(a_part) != std::string_view::npos; })) {
 					choice.full = kFirst;
 				} else if (a_info.pass == Anchor::kComposite) {
-					if (a_info.input && std::ranges::find(Anchor::kSurface, a_info.name) != Anchor::kSurface.end())
-						choice.full = kFirst;
-					else
-						take(kInputs);
+					take(kInputs);
 				} else if (!a_info.input && a_info.last && std::ranges::find(kNamedTextures, a_info.name) != kNamedTextures.end()) {
 					take(kNamed);
 				} else if (!a_info.input && a_info.last && feeds.contains(a_info.name) &&
@@ -254,22 +249,6 @@ namespace Diagnostics::Sections
 			return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, "frame contents", std::move(a_job));
 		}
 
-		Anchor::CameraNote CameraNow()
-		{
-			const auto& camera = Snapshot::FrameCamera::Main();
-			const auto& eye = camera.GetCameraPosAdjust();
-			const auto rows = [](const DirectX::SimpleMath::Matrix& a_matrix) {
-				std::array<float, 16> out;
-				std::memcpy(out.data(), &a_matrix, sizeof(out));
-				return out;
-			};
-			return { .frame = globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0,
-				.ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count()),
-				.eye = { eye.x, eye.y, eye.z },
-				.view = rows(camera.GetCameraView()),
-				.viewProjection = rows(camera.GetCameraViewProj()) };
-		}
-
 		class AnchorFrame final : public Capture::Contributor
 		{
 		public:
@@ -280,11 +259,10 @@ namespace Diagnostics::Sections
 				return {};
 			}
 
-			void Begin(Capture::Context& a_context) override
+			void Begin(Capture::Context&) override
 			{
 				result = std::make_shared<Anchor::Result>();
 				result->played = PlayedFrame();
-				result->firstFrame = a_context.Now().renderFrame;
 				began = lastPoll = Clock::now();
 				longest = {};
 				frames = 0;
@@ -339,7 +317,6 @@ namespace Diagnostics::Sections
 				}
 				if (step == Step::Armed) {
 					result->anchorFrame = a_context.Now().renderFrame;
-					result->cameras.push_back(CameraNow());
 					for (const auto& client : Anchor::Clients())
 						client->Taken();
 					step = Step::Files;
@@ -473,7 +450,6 @@ namespace Diagnostics::Sections
 					(void)Contents::ArmContents(a_host);
 				const auto keys = a_context.Now();
 				framing = Contents::Begin(a_host, FrameRequest(keys, keys.renderFrame + 1), result->noFrame);
-				result->cameras.push_back(CameraNow());
 				for (const auto& client : Anchor::Clients())
 					client->Armed(a_context);
 				step = Step::Armed;

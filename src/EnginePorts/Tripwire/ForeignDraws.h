@@ -293,8 +293,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 	/**
 	 * @brief Holds the lock that keeps other plugins' render hooks on one thread at a time, when a_target (the code
-	 * about to be called) is another plugin's. Native runs menus' PostDisplay on the main thread. With CS_NATIVE_PRESENT_HOOKS=0 it
-	 * runs the swap chain's Present chain on the render thread; the engine runs both on one thread, and a plugin that draws ImGui
+	 * about to be called) is another plugin's. Menus' PostDisplay runs on the main thread. A frame that another thread draws, such as
+	 * a loading screen's, presents through the hooks on that thread. The engine runs both on one thread, and a plugin that draws ImGui
 	 * from both (FLICK, whichever comes first each frame) breaks when they overlap. Empty for CS's and the game's code.
 	 */
 	std::unique_lock<std::recursive_mutex> SerializeForeignHook(const void* a_target);

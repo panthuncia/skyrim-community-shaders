@@ -30,19 +30,16 @@ python tools/capture/capture.py pixel <zip> <x> <y>    the object at a pixel of 
 python tools/capture/capture.py trace <zip> <name> <x> <y>
                                                        the passes that wrote a texel, back to what they read
 python tools/capture/capture.py diff <zip> [zip]       what two frames do not share (one zip: its own two frames)
-python tools/capture/capture.py engine <zip> [zip]     what the game's updates took and waited for
 ```
 
 | Problem                            | Look at                                                                                                                                                                                                                                                                              |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Slow frames                        | `gpu-summary.txt` first: with no render thread wait, the CPU limits the frame. `telemetry/capture.threads.csv` then has the time per thread and zone, `telemetry/capture.stalls.csv` the long zones. A growing `scene_lag_frames` in `frames.csv` means that scene work falls behind |
 | Slow GPU passes                    | `gpu-summary.txt` per epoch and pass, `pass-stats.csv` for geometry and pixels. Timing every pass costs time, so compare frame rates outside the captures                                                                                                                            |
-| Late game updates, uneven input    | `engine/summary.txt`, `motion/`, `late-look/`                                                                                                                                                                                                                                        |
+| Late game updates, uneven input    | `motion/`, `late-look/`                                                                                                                                                                                                                                                              |
 | Memory                             | `end/memory.json`, `summary`: `vramMB` at the budget with a large `sharedGpuMB` means the driver moved video memory to system memory, and passes that read it are slow. `vram.json` says who holds it. A large `privateMB` is the process's own memory: `address-space.csv`          |
-| A straight edge in the lighting    | `screen/summary.txt` names the pass or buffer that kept an earlier render size                                                                                                                                                                                                       |
 | A wrong pixel                      | `capture.py pixel`. It follows a NaN to the pass it starts in. A wrong value has no mark: compare the listed values with what each pass should give                                                                                                                                  |
 | Water still or missing             | `water/summary.txt` and `water/shapes.txt`, the findings first                                                                                                                                                                                                                       |
-| See-through actors                 | `end/fades.json`: roots whose fade is below 1, or whose node, mirror and row disagree, with the last writer                                                                                                                                                                          |
 | Stretched or wrong meshes          | [`mesh/`](#the-captures-mesh-folder) for one mesh, [`poses/`](#the-captures-poses-folder) for skins                                                                                                                                                                                  |
 | Wrong sun shadows                  | [`shadows/`](#the-captures-shadows-folder)                                                                                                                                                                                                                                           |
 | Something flashed before the click | [`history/`](#the-captures-history-folder)                                                                                                                                                                                                                                           |
@@ -72,16 +69,14 @@ Text files have the profile path replaced with `%USERPROFILE%`, and a Documents 
 | `<feature>.json`                                      | In `start/` and `end/`: what a feature decided and why                                                                                                                                                                                                                                     |
 | `history/`                                            | What happened before the click                                                                                                                                                                                                                                                             |
 | `frame/`                                              | A whole frame as the GPU got it, and in `frame/b/` the anchor frame                                                                                                                                                                                                                        |
-| `screen/`                                             | Which screen buffer has a wrong size, and which pass made it. `used/` has pictures of each buffer after its last write, `surface/` the lit colour, normals and ambient occlusion                                                                                                           |
 | `mesh/`, `poses/`, `shadows/`                         | Below                                                                                                                                                                                                                                                                                      |
 | `ui/`                                                 | The draws of the first frames' menus, and what each texture resolved to                                                                                                                                                                                                                    |
 | `cull/`                                               | The main camera's cull counts per frame, from before the click                                                                                                                                                                                                                             |
 | `portals.txt`, `portals/`                             | Interiors: one [portal dump](./dclf-validation.md#portal-dump-lines), and rows per frame of the walk, the lights and the rooms                                                                                                                                                             |
 | `water/`                                              | What moved the water, and why a water shape was not drawn                                                                                                                                                                                                                                  |
-| `engine/`                                             | What each game update took and waited for. SE 1.5.97 and AE 1.6.1170 only, with the simulation lane                                                                                                                                                                                        |
 | `motion/`                                             | How even updates and renders are. Not in Release                                                                                                                                                                                                                                           |
 | `late-look.txt`, `late-look/`                         | Late look: its settings, hooks and locks, then a row per event                                                                                                                                                                                                                             |
-| `start/`, `end/`                                      | `snapshot.txt` (the statistics), `drawn-audit.txt` (bad placement rows, palettes and textures that are drawn), `fades.json`, `vram.json`, `memory.json`, `address-space.csv`, `texture-streaming.json` and `.tsv`; at the end also `actor-shapes.tsv`, `left-out.tsv` and `face-tints.tsv` |
+| `start/`, `end/`                                      | `snapshot.txt` (the statistics), `drawn-audit.txt` (bad placement rows, palettes and textures that are drawn), `vram.json`, `memory.json`, `address-space.csv`, `texture-streaming.json` and `.tsv`; at the end also `actor-shapes.tsv`, `left-out.tsv` and `face-tints.tsv` |
 | `end/live-memory.csv`, `end/driver-memory.json`       | BasicRHI's live allocations and resources; its driver objects and the driver's own memory                                                                                                                                                                                                  |
 | `frames.csv`                                          | A row per Present: times, memory, clocks, threads, and the GPU time of its epochs                                                                                                                                                                                                          |
 | `gpu-passes.csv`, `gpu-summary.txt`, `pass-stats.csv` | Every timed range; the time per frame; pipeline statistics                                                                                                                                                                                                                                 |
@@ -217,35 +212,6 @@ the three. `python tools/dclf-capture-shadows.py <capture.zip>` reads the folder
 
 The lighting is wrong for under a second while the three shots are taken: the mask then writes channels that other lights read. A healthy far map is
 terrain with empty areas and a few flattened hills. One object flattened across most of a map is a draw gone wrong. Local lights are not in it.
-
-## The capture's engine folder
-
-`summary.txt` answers the usual questions, and `capture.py engine` prints it. All times are in ms, `start_ms` from the window's start. An update runs
-from the end of the frame-job wait's callbacks to the next one's.
-
-| File                                | A row                                                                                                                                                                                      |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `updates.csv`                       | An update: `kind` (`lane`, `main-only`, `paused`), `interval_ms`, `cpu_ms`, `pass_ms` (its first call to the wait's end), `outside_pass_ms`, then the parts, which add up to `interval_ms` |
-| `spans.csv`                         | One part of the main thread's time; `self_ms` is what no part inside it covers                                                                                                             |
-| `list-rounds.csv`, `list-waits.csv` | A round of a job list; a thread's wait for one, with the job that ended last                                                                                                               |
-| `entries.csv`                       | A job. Short jobs of one function that a thread ran in a row share one: `jobs` is how many                                                                                                 |
-| `waits.csv`                         | A blocking system call, or a run of short ones: thread, part, `owner` (the first module that isn't a runtime) and the stack                                                                |
-| `functions.csv`, `threads.csv`      | The numbers' names                                                                                                                                                                         |
-
-The parts in `updates.csv` (each name ends in `_ms`):
-
-- **Work:** `player`, `engine_calls` (the calls the lane hooks), `capture`, `game_frame`, `game_half`, `engine_frame` and `tick` (CS's callbacks).
-- **Joins:** `join_wait_<reason>` waits for the last step's tail, and `join_work_<reason>` is what the join then runs. The reasons are `lane_pass`,
-  `done`, `special`, `idle` and `other`.
-- **Waits:** `read_window_wait` ([a plugin is about to write bones](./mod-compatibility.md#plugins-that-write-beside-the-simulation-lane)),
-  `havok_wait`, `frame_job_wait`, `ui_job_wait`, `park_wait` (the render thread stops) and `rate_cap`.
-- **`unaccounted_<where>`** is the engine's or another plugin's code: `after_tick` (`Main::Update` after the callbacks), `between_updates` (the
-  message loop), `before_pass` and `in_pass`.
-- `unaccounted_cpu_ms` of that ran on a CPU, `unaccounted_wait_ms` is in `waits.csv`, and `unseen_off_cpu_ms` is the rest. `import_wait_ms` is all of
-  the main thread's time in `waits.csv`.
-
-The waits come from the import tables of the game, the plugins and the C++ runtime (`src/Scheduling/ImportWaits.h`). So calls through
-`GetProcAddress`, waits inside Windows or a driver, spin locks and page faults are not in them.
 
 ## The capture's history folder
 

@@ -118,8 +118,6 @@ namespace DCLF
 		LightSelection() = default;
 		bool SharesRoomWithCamera(const RE::BSShadowLight* a_light);
 		static void TellKeptLights(const Frame& a_frame);
-		/** @brief The light rooms probe (CS_DCLF_PORTAL_DUMP): the engine's light rooms against DCLF's walk, logged periodically. */
-		void ProbeLightRooms();
 		/**
 		 * @brief A shadow light the selection weighed, for the capture's portal history. The verdict is why it was
 		 * kept as a candidate (seen or not by the game camera), or why not.
@@ -147,7 +145,6 @@ namespace DCLF
 		Frame frame;
 		// A light not walked this frame keeps its last entry.
 		std::unordered_map<const RE::BSShadowLight*, PortalViews::LightRooms> lightRooms;
-		std::unordered_map<const RE::BSShadowLight*, bool> roomVerdicts;
 		// DCLF's copy of +0x558 per light, and last frame's focus host (0x1433dcfb8).
 		std::unordered_map<const RE::BSShadowLight*, bool> focusFlags;
 		const RE::BSShadowLight* lastFocusHost = nullptr;

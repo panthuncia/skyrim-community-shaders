@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <map>
 #include <string>
 #include <string_view>
@@ -21,6 +22,7 @@ namespace Snapshot::EngineReads
 	namespace
 	{
 		constexpr std::uint32_t kWorld = static_cast<std::uint32_t>(RenderGraph::Frame::Kind::World);
+		constexpr std::uint32_t kLoading = static_cast<std::uint32_t>(RenderGraph::Frame::Kind::Loading);
 
 		thread_local std::uint32_t t_captureDepth = 0;
 		thread_local std::uint32_t t_uiDepth = 0;
@@ -220,18 +222,119 @@ namespace Snapshot::EngineReads
 		return t_uiDepth != 0;
 	}
 
+	namespace
+	{
+		/** @brief Logs the live-read table (under CS_SNAPSHOT_DETECT=1). a_when names the moment. */
+		void Report(const char* a_when)
+		{
+			if (!Switches::On("CS_SNAPSHOT_DETECT"))
+				return;
+			std::array<std::uint64_t, kKinds> frames{};
+			for (std::uint32_t k = 0; k < kKinds; ++k)
+				frames[k] = g_frames[k].load(std::memory_order_relaxed);
+			const double worldFrames = static_cast<double>(std::max<std::uint64_t>(frames[kWorld], 1));
+
+			struct Row
+			{
+				const Site* site;
+				std::string path;
+				std::uint64_t live, world;
+			};
+			std::vector<Row> rows;
+			Totals all;
+			std::map<std::string, Totals> byFeature;
+			std::array<Totals, static_cast<std::size_t>(Object::Count)> byObject{};
+			for (const Site* site = g_sites.load(std::memory_order_acquire); site; site = site->next) {
+				Row row{ site, SourcePath(site->where.file_name()), site->Live(), 0 };
+				for (const auto& thread : site->live)
+					row.world += thread[kWorld].load(std::memory_order_relaxed);
+				std::uint64_t render = 0;
+				for (const auto& count : site->live[0])
+					render += count.load(std::memory_order_relaxed);
+				const auto captured = site->captured.load(std::memory_order_relaxed);
+				const auto ui = site->ui.load(std::memory_order_relaxed);
+				const auto frameStart = site->frameStart.load(std::memory_order_relaxed);
+				for (Totals* t : { &all, &byFeature[FeatureOf(row.path)], &byObject[static_cast<std::size_t>(site->object)] }) {
+					t->live += row.live;
+					t->ui += ui;
+					t->frameStart += frameStart;
+					t->liveRender += render;
+					t->world += row.world;
+					t->captured += captured;
+					t->worldBy[static_cast<std::size_t>(site->category)] += row.world;
+					for (std::uint32_t h = 0; h < kHalves; ++h) {
+						t->halfBy[h][static_cast<std::size_t>(site->category)] += site->half[h].load(std::memory_order_relaxed);
+						if (!RenderOwned(site->object))
+							t->halfGameBy[h][static_cast<std::size_t>(site->category)] += site->half[h].load(std::memory_order_relaxed);
+					}
+				}
+				rows.push_back(std::move(row));
+			}
+			std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.world != b.world ? a.world > b.world : a.live > b.live; });
+
+			const auto byCategories = [&](const std::array<std::uint64_t, static_cast<std::size_t>(Category::Count)>& a_counts) {
+				std::string text;
+				for (std::size_t c = 0; c < a_counts.size(); ++c)
+					if (a_counts[c])
+						text += fmt::format("{}{} {:.2f}", text.empty() ? "" : ", ", kCategoryNames[c], a_counts[c] / worldFrames);
+				return text.empty() ? std::string("none") : text;
+			};
+			const auto categories = [&](const Totals& a_t) { return byCategories(a_t.worldBy); };
+
+			logger::info(
+				"[Snapshot] live engine reads {} ({}; frames: world {}, frozen world {}, main menu {}, loading {}, bink {}): {} live reads at {} sites, {} on the render "
+				"thread; {} captured; per world frame {:.1f} ({})",
+				a_when, RenderGraph::Frame::Driver::ModeName(), frames[0], frames[1], frames[2], frames[3], frames[4], all.live, rows.size(), all.liveRender, all.captured,
+				all.world / worldFrames, categories(all));
+			logger::info("[Snapshot] UI-frame engine reads {}: {} live reads inside the ImGui frame", a_when, all.ui);
+			constexpr std::array<const char*, kHalves> kHalfNames{ "record", "frame end" };
+			for (std::uint32_t h = 0; h < kHalves; ++h) {
+				logger::info("[Snapshot] render-half reads ({}) {}: per world frame {}; of game-mutated objects {}", kHalfNames[h], a_when, byCategories(all.halfBy[h]),
+					byCategories(all.halfGameBy[h]));
+				for (const auto& row : rows)
+					if (const auto n = row.site->half[h].load(std::memory_order_relaxed))
+						logger::info("[Snapshot] render-half read site ({}): {}:{} {} {}{}: per world frame {:.2f}", kHalfNames[h], row.path, row.site->where.line(),
+							kObjectNames[static_cast<std::size_t>(row.site->object)], kCategoryNames[static_cast<std::size_t>(row.site->category)],
+							RenderOwned(row.site->object) ? " (render-owned)" : "", n / worldFrames);
+			}
+			for (const auto& row : rows)
+				if (const auto n = row.site->ui.load(std::memory_order_relaxed))
+					logger::info("[Snapshot] UI-frame read site: {}:{} {}: {}", row.path, row.site->where.line(), kObjectNames[static_cast<std::size_t>(row.site->object)], n);
+			logger::info("[Snapshot] frame-start engine reads {}: {} live reads inside the render side's frame start (DCLF's render half), per world frame {:.2f}", a_when,
+				all.frameStart, all.frameStart / worldFrames);
+			for (const auto& row : rows)
+				if (const auto n = row.site->frameStart.load(std::memory_order_relaxed))
+					logger::info("[Snapshot] frame-start read site: {}:{} {}: {}, per world frame {:.2f}", row.path, row.site->where.line(),
+						kObjectNames[static_cast<std::size_t>(row.site->object)], n, n / worldFrames);
+			for (const auto& [name, t] : byFeature)
+				if (t.live)
+					logger::info("[Snapshot] live reads by feature: {}: {} live ({} on the render thread), per world frame {:.1f} ({}); {} captured", name, t.live, t.liveRender,
+						t.world / worldFrames, categories(t), t.captured);
+			for (std::size_t o = 0; o < byObject.size(); ++o)
+				if (byObject[o].live)
+					logger::info("[Snapshot] live reads by object: {}: {} live, per world frame {:.1f} ({})", kObjectNames[o], byObject[o].live, byObject[o].world / worldFrames,
+						categories(byObject[o]));
+			for (const auto& row : rows) {
+				if (!row.live)
+					continue;
+				std::string split;
+				for (std::uint32_t th = 0; th < kThreads; ++th)
+					for (std::uint32_t k = 0; k < kKinds; ++k)
+						if (const auto n = row.site->live[th][k].load(std::memory_order_relaxed))
+							split += fmt::format(" {}.{}={}", th ? "other" : "render", kKindKeys[k], n);
+				logger::info("[Snapshot] live read site: {}:{} {} {}: per world frame {:.2f};{}", row.path, row.site->where.line(), kObjectNames[static_cast<std::size_t>(row.site->object)],
+					kCategoryNames[static_cast<std::size_t>(row.site->category)], row.world / worldFrames, split);
+			}
+		}
+	}
+
 	void BeginFrame(std::uint8_t a_kind) noexcept
 	{
 		g_renderThread.store(::GetCurrentThreadId(), std::memory_order_relaxed);
 		const auto previous = g_kind.exchange(a_kind, std::memory_order_relaxed);
 		g_frames[a_kind].fetch_add(1, std::memory_order_relaxed);
-		if (const auto observer = g_frameObserver.load(std::memory_order_acquire))
-			observer(previous, a_kind);
-	}
-
-	const std::atomic<std::uint8_t>* CurrentKindAddress() noexcept
-	{
-		return &g_kind;
+		if (previous == kLoading && a_kind == kWorld)
+			Report("after a load");
 	}
 
 	std::uint32_t ThreadIndex() noexcept
@@ -239,111 +342,9 @@ namespace Snapshot::EngineReads
 		return ::GetCurrentThreadId() == g_renderThread.load(std::memory_order_relaxed) ? 0u : 1u;
 	}
 
-	bool Logging()
+	void InstallExitReport()
 	{
-		static const bool on = Switches::On("CS_SNAPSHOT_DETECT");
-		return on;
-	}
-
-	void Report(const char* a_when)
-	{
-		if (!Logging())
-			return;
-		std::array<std::uint64_t, kKinds> frames{};
-		for (std::uint32_t k = 0; k < kKinds; ++k)
-			frames[k] = g_frames[k].load(std::memory_order_relaxed);
-		const double worldFrames = static_cast<double>(std::max<std::uint64_t>(frames[kWorld], 1));
-
-		struct Row
-		{
-			const Site* site;
-			std::string path;
-			std::uint64_t live, world;
-		};
-		std::vector<Row> rows;
-		Totals all;
-		std::map<std::string, Totals> byFeature;
-		std::array<Totals, static_cast<std::size_t>(Object::Count)> byObject{};
-		for (const Site* site = g_sites.load(std::memory_order_acquire); site; site = site->next) {
-			Row row{ site, SourcePath(site->where.file_name()), site->Live(), 0 };
-			for (const auto& thread : site->live)
-				row.world += thread[kWorld].load(std::memory_order_relaxed);
-			std::uint64_t render = 0;
-			for (const auto& count : site->live[0])
-				render += count.load(std::memory_order_relaxed);
-			const auto captured = site->captured.load(std::memory_order_relaxed);
-			const auto ui = site->ui.load(std::memory_order_relaxed);
-			const auto frameStart = site->frameStart.load(std::memory_order_relaxed);
-			for (Totals* t : { &all, &byFeature[FeatureOf(row.path)], &byObject[static_cast<std::size_t>(site->object)] }) {
-				t->live += row.live;
-				t->ui += ui;
-				t->frameStart += frameStart;
-				t->liveRender += render;
-				t->world += row.world;
-				t->captured += captured;
-				t->worldBy[static_cast<std::size_t>(site->category)] += row.world;
-				for (std::uint32_t h = 0; h < kHalves; ++h) {
-					t->halfBy[h][static_cast<std::size_t>(site->category)] += site->half[h].load(std::memory_order_relaxed);
-					if (!RenderOwned(site->object))
-						t->halfGameBy[h][static_cast<std::size_t>(site->category)] += site->half[h].load(std::memory_order_relaxed);
-				}
-			}
-			rows.push_back(std::move(row));
-		}
-		std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.world != b.world ? a.world > b.world : a.live > b.live; });
-
-		const auto byCategories = [&](const std::array<std::uint64_t, static_cast<std::size_t>(Category::Count)>& a_counts) {
-			std::string text;
-			for (std::size_t c = 0; c < a_counts.size(); ++c)
-				if (a_counts[c])
-					text += fmt::format("{}{} {:.2f}", text.empty() ? "" : ", ", kCategoryNames[c], a_counts[c] / worldFrames);
-			return text.empty() ? std::string("none") : text;
-		};
-		const auto categories = [&](const Totals& a_t) { return byCategories(a_t.worldBy); };
-
-		logger::info(
-			"[Snapshot] live engine reads {} ({}; frames: world {}, frozen world {}, main menu {}, loading {}, bink {}): {} live reads at {} sites, {} on the render "
-			"thread; {} captured; per world frame {:.1f} ({})",
-			a_when, RenderGraph::Frame::Driver::ModeName(), frames[0], frames[1], frames[2], frames[3], frames[4], all.live, rows.size(), all.liveRender, all.captured,
-			all.world / worldFrames, categories(all));
-		logger::info("[Snapshot] UI-frame engine reads {}: {} live reads inside the ImGui frame", a_when, all.ui);
-		constexpr std::array<const char*, kHalves> kHalfNames{ "record", "frame end" };
-		for (std::uint32_t h = 0; h < kHalves; ++h) {
-			logger::info("[Snapshot] render-half reads ({}) {}: per world frame {}; of game-mutated objects {}", kHalfNames[h], a_when, byCategories(all.halfBy[h]),
-				byCategories(all.halfGameBy[h]));
-			for (const auto& row : rows)
-				if (const auto n = row.site->half[h].load(std::memory_order_relaxed))
-					logger::info("[Snapshot] render-half read site ({}): {}:{} {} {}{}: per world frame {:.2f}", kHalfNames[h], row.path, row.site->where.line(),
-						kObjectNames[static_cast<std::size_t>(row.site->object)], kCategoryNames[static_cast<std::size_t>(row.site->category)],
-						RenderOwned(row.site->object) ? " (render-owned)" : "", n / worldFrames);
-		}
-		for (const auto& row : rows)
-			if (const auto n = row.site->ui.load(std::memory_order_relaxed))
-				logger::info("[Snapshot] UI-frame read site: {}:{} {}: {}", row.path, row.site->where.line(), kObjectNames[static_cast<std::size_t>(row.site->object)], n);
-		logger::info("[Snapshot] frame-start engine reads {}: {} live reads inside the render side's frame start (DCLF's render half), per world frame {:.2f}", a_when,
-			all.frameStart, all.frameStart / worldFrames);
-		for (const auto& row : rows)
-			if (const auto n = row.site->frameStart.load(std::memory_order_relaxed))
-				logger::info("[Snapshot] frame-start read site: {}:{} {}: {}, per world frame {:.2f}", row.path, row.site->where.line(),
-					kObjectNames[static_cast<std::size_t>(row.site->object)], n, n / worldFrames);
-		for (const auto& [name, t] : byFeature)
-			if (t.live)
-				logger::info("[Snapshot] live reads by feature: {}: {} live ({} on the render thread), per world frame {:.1f} ({}); {} captured", name, t.live, t.liveRender,
-					t.world / worldFrames, categories(t), t.captured);
-		for (std::size_t o = 0; o < byObject.size(); ++o)
-			if (byObject[o].live)
-				logger::info("[Snapshot] live reads by object: {}: {} live, per world frame {:.1f} ({})", kObjectNames[o], byObject[o].live, byObject[o].world / worldFrames,
-					categories(byObject[o]));
-		for (const auto& row : rows) {
-			if (!row.live)
-				continue;
-			std::string split;
-			for (std::uint32_t th = 0; th < kThreads; ++th)
-				for (std::uint32_t k = 0; k < kKinds; ++k)
-					if (const auto n = row.site->live[th][k].load(std::memory_order_relaxed))
-						split += fmt::format(" {}.{}={}", th ? "other" : "render", kKindKeys[k], n);
-			logger::info("[Snapshot] live read site: {}:{} {} {}: per world frame {:.2f};{}", row.path, row.site->where.line(), kObjectNames[static_cast<std::size_t>(row.site->object)],
-				kCategoryNames[static_cast<std::size_t>(row.site->category)], row.world / worldFrames, split);
-		}
+		if (Switches::On("CS_SNAPSHOT_DETECT"))
+			std::atexit([] { Report("at exit"); });
 	}
 }

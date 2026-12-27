@@ -9,7 +9,6 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Observe/ReportEvents.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/SceneWake.h"
@@ -258,102 +257,16 @@ namespace SceneRenderer::Scene
 		}
 		DCLF_ZONE_NAMED(passReportsZone, "CS.DCLF.Scene.PassReports", true);
 		DCLF::Diagnostics::Notify(DCLF::Diagnostics::ScenePassReport{ *this, sceneFrame });
-		ReportMoverGate();
-		ReportPublicationPacing();
 	}
 
-	void Coordinator::ReportPublicationPacing()
-	{
-		const std::uint32_t window = sceneFrame / DCLF::Reports::Interval();
-		if (window == paceWindow)
-			return;
-		paceWindow = window;
-		auto& p = paceStats;
-		if (p.passes) {
-			const double frames = static_cast<double>((std::max)(p.frames, 1u));
-			const double publications = static_cast<double>((std::max)(p.published, std::uint64_t(1)));
-			const auto reason = [&](PublishReason a_why) { return p.byReason[static_cast<std::size_t>(a_why)]; };
-			logger::info(
-				"[DCLF] publication pacing (a publication only once the snapshot builder took the last, or for the frame's pass): {} full passes over {} frames "
-				"({:.2f} a frame, max {}), {} publications ({:.2f} a frame, max {}; {} the frame's pass, {} the last taken, {} the first), {} passes deferred "
-				"({} folded into a later publication); claims {} replayed ({:.1f} keys each), {} copied whole, {} shared again; tables' whole-copied rest "
-				"{:.3f} ms a publication",
-				p.passes, p.frames, static_cast<double>(p.passes) / frames, p.maxPasses, p.published, static_cast<double>(p.published) / frames, p.maxPublished,
-				reason(PublishReason::Frame), reason(PublishReason::Taken), reason(PublishReason::First), p.deferred, p.folded,
-				p.claimsReplayed, static_cast<double>(p.claimsKeys) / static_cast<double>((std::max)(p.claimsReplayed, std::uint64_t(1))), p.claimsWhole,
-				p.claimsShared, p.restMs / publications);
-			static constexpr std::array<const char*, std::tuple_size_v<decltype(PublishKey::words)> + 2> kKeyNames{ "tables generation", "change log",
-				"geometry log", "material log", "extras log", "version counter", "constants stamp", "family stamps", "objects", "geometries", "pipelines",
-				"materials", "entry candidates", "commit toggles", "pipelines applied", "stream rows", "lookups", "catalog" };
-			std::string moved;
-			for (std::size_t w = 0; w < kKeyNames.size(); ++w)
-				if (p.keyMoved[w])
-					moved += fmt::format("{}{} {}", moved.empty() ? "" : ", ", kKeyNames[w], p.keyMoved[w]);
-			static constexpr std::array<const char*, 10> kDeltaNames{ "joined", "placement plan", "plans held", "shading named", "seed requests",
-				"switches applied", "switch resync", "retired imports", "class member changes", "component deltas" };
-			static constexpr std::array<const char*, 6> kLookupsNames{ "instance", "versions/generation", "shadow/shared", "material log", "changes",
-				"chunk writes" };
-			std::string deltas, lookupsWords;
-			for (std::size_t d = 0; d < kDeltaNames.size(); ++d)
-				if (p.deltaPending[d])
-					deltas += fmt::format("{}{} {}", deltas.empty() ? "" : ", ", kDeltaNames[d], p.deltaPending[d]);
-			for (std::size_t w = 0; w < kLookupsNames.size(); ++w)
-				if (p.lookupsMoved[w])
-					lookupsWords += fmt::format("{}{} {}", lookupsWords.empty() ? "" : ", ", kLookupsNames[w], p.lookupsMoved[w]);
-			logger::info(
-				"[DCLF] publication causes (the passes that needed one, each cause counted): {} forced or first, {} set applications, {} set snapshot "
-				"or node sets, {} deltas ({}), {} publish key moved ({}; lookups: {})",
-				p.neededBy[0], p.neededBy[1], p.neededBy[2], p.neededBy[3], deltas.empty() ? "none" : deltas, p.neededBy[4],
-				moved.empty() ? "none" : moved, lookupsWords.empty() ? "none" : lookupsWords);
-			const double columns = static_cast<double>(p.replayColumns + p.replaySkipped);
-			logger::info(
-				"[DCLF] publication replay (the logs collected once, the columns and records by jobs, the nearest pooled snapshot): per publication {:.1f} "
-				"log entries for {:.1f} object slots, {:.1f} material-log entries for {:.1f} records; slot columns {:.1f} copied in {:.1f} runs, {:.1f}% skipped (no "
-				"cause covers them); {} of {} replays on the pool, {} snapshots nearer than the first free; replay {:.3f} ms a publication; pass fixed cost: "
-				"waiting slots compacted {} times ({} kept)",
-				static_cast<double>(p.replayLogEntries) / publications, static_cast<double>(p.replaySlots) / publications,
-				static_cast<double>(p.replayMaterialEntries) / publications, static_cast<double>(p.replayMaterials) / publications,
-				static_cast<double>(p.replayColumns) / publications, static_cast<double>(p.replayRuns) / publications,
-				columns > 0.0 ? 100.0 * static_cast<double>(p.replaySkipped) / columns : 0.0, p.replayPooled, p.published, p.replayNearer, p.replayMs / publications,
-				p.waitingCompacted, p.waitingKept);
-		}
-		const std::uint32_t lastFrame = p.lastFrame;
-		p = {};
-		p.lastFrame = lastFrame;
-	}
-
-	bool Coordinator::PublicationDue(PublishReason& a_why) const
+	bool Coordinator::PublicationDue() const
 	{
 		// Otherwise a publication posted now would only replace the last one in the work slot. The pass defers and its changes stay pending.
 		if (!publishedKeyValid || !publicationSequence)
-			return a_why = PublishReason::First, true;
+			return true;
 		if (passTookFrameInputs || (passSources & (1u << static_cast<std::uint32_t>(SceneWake::FrameInput))))
-			return a_why = PublishReason::Frame, true;
-		if (IndirectDraws::Get().SnapshotWorkTaken() >= publicationSequence)
-			return a_why = PublishReason::Taken, true;
-		return false;
-	}
-
-	void Coordinator::ReportMoverGate()
-	{
-		// The coordinator's clock may skip frame numbers.
-		const std::uint32_t window = sceneFrame / DCLF::Reports::Interval();
-		if (window == moverGateWindow)
-			return;
-		moverGateWindow = window;
-		auto& g = moverGateStats;
-		if (g.perFrameWalks) {
-			const double walks = static_cast<double>(g.perFrameWalks);
-			logger::info(
-				"[DCLF] mover gate (the light path by event, the plan as a delta): {} per-frame walks ({} ungated); per walk {:.1f} per-frame entries taken, "
-				"{:.1f} left for want of an event; placement set {} movers, "
-				"{} roots ({} still); {} plans ({} with written slots, {} with the set changed; {} candidates the same as the last), {} per-frame walks made none; "
-				"mirror updates classifying again {} nodes, {} geometries",
-				g.perFrameWalks, g.ungatedWalks, static_cast<double>(g.due) / walks, static_cast<double>(g.skipped) / walks, moverSet.size(),
-				movingRoots.size() + stillRoots.size(), stillRoots.size(), g.plans, g.plansWritten, g.plansChanged, g.candidatesSame, g.perFrameWithoutPlan, g.mirrorNodes,
-				g.mirrorGeometries);
-		}
-		g = {};
+			return true;
+		return IndirectDraws::Get().SnapshotWorkTaken() >= publicationSequence;
 	}
 
 	bool Coordinator::DeltasPending() const
@@ -378,35 +291,10 @@ namespace SceneRenderer::Scene
 	bool Coordinator::PublicationNeeded()
 	{
 		// A pass that changed none of these publishes nothing, and the last publication's snapshot stands.
-		const PublishKey key = CurrentPublishKey();
-		const std::array<bool, 5> causes{ !publishedKeyValid || publishForced, !setApply.empty(), setSnapshotDirty, DeltasPending(),
-			!(key == publishedKey) };
-		bool needed = false;
-		for (std::size_t c = 0; c < causes.size(); ++c)
-			if (causes[c]) {
-				needed = true;
-				++paceStats.neededBy[c];
-			}
-		if (!needed) {
-			++pumpStats.unchanged;
-			return false;
-		}
-		if (causes[3]) {
-			const std::array<bool, 10> deltas{ !publicationJoined.empty(), static_cast<bool>(placementPlanReady), !placementPlansHeld.empty(),
-				!shadingNamed.empty(), !componentSeedRequests.empty(), !switchesApplied.empty(), switchResync, !retiredImports.empty(),
-				tables.ClassMemberChangesPending(), !componentDeltaRequests.empty() };
-			for (std::size_t d = 0; d < deltas.size(); ++d)
-				paceStats.deltaPending[d] += deltas[d];
-		}
-		if (causes.back() && publishedKeyValid) {
-			for (std::size_t w = 0; w < key.words.size(); ++w)
-				paceStats.keyMoved[w] += key.words[w] != publishedKey.words[w];
-			paceStats.keyMoved[key.words.size()] += key.lookups != publishedKey.lookups;
-			for (std::size_t w = 0; w < key.lookups.size(); ++w)
-				paceStats.lookupsMoved[w] += key.lookups[w] != publishedKey.lookups[w];
-			paceStats.keyMoved[key.words.size() + 1] += key.catalog != publishedKey.catalog;
-		}
-		return true;
+		if (publishForced || !publishedKeyValid || !setApply.empty() || setSnapshotDirty || DeltasPending() || !(CurrentPublishKey() == publishedKey))
+			return true;
+		++pumpStats.unchanged;
+		return false;
 	}
 
 	void Coordinator::NotePublished()

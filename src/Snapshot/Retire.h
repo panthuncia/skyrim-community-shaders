@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <typeinfo>
 #include <vector>
 
 namespace RE
@@ -52,25 +51,14 @@ namespace Snapshot
 			Render,  // let go on the render side, at its frame start
 		};
 
-		/** @brief Push's body. a_kind names the object's type for the stall probe. */
-		void PushKind(Lane a_lane, std::shared_ptr<const void> a_object, std::uint64_t a_afterFrame, const std::type_info& a_kind);
-
 		/** @brief The newest render frame begun (on the render side, the one running now). */
 		std::uint64_t NewestFrame();
 
 		/** @brief Any thread. Keeps a_object until the GPU finished render frame a_afterFrame (0: none), then lets it go on a_lane's drain. */
-		template <class T>
-		void Push(Lane a_lane, std::shared_ptr<T> a_object, std::uint64_t a_afterFrame)
-		{
-			PushKind(a_lane, std::move(a_object), a_afterFrame, typeid(T));
-		}
+		void Push(Lane a_lane, std::shared_ptr<const void> a_object, std::uint64_t a_afterFrame);
 
 		/** @brief Any thread. Keeps a_object until the GPU finished the newest render frame begun (on the render side, the one running now). */
-		template <class T>
-		void AfterThisFrame(Lane a_lane, std::shared_ptr<T> a_object)
-		{
-			PushKind(a_lane, std::move(a_object), NewestFrame(), typeid(T));
-		}
+		inline void AfterThisFrame(Lane a_lane, std::shared_ptr<const void> a_object) { Push(a_lane, std::move(a_object), NewestFrame()); }
 
 		/** @brief Gather's body. */
 		void GatherKept(std::shared_ptr<const void> a_object);

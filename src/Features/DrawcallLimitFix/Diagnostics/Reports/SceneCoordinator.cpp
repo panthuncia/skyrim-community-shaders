@@ -204,23 +204,6 @@ namespace DCLF::Reports
 					"[DCLF] material captures (the scene work's records): {} captured ({} replacing an older one, {} older than the held one), {} "
 					"let go unused, {} held; {} records made by the scene work, {} uncovered, {} joined with none{}\n",
 					ms.captured, ms.replaced, ms.stale, ms.aged, V::materialSnapshots(s).size(), ms.made, ms.uncovered, ms.missing, ms.uncovered ? " <- MATERIAL PORT" : "");
-				if (ms.fieldsMoved) {
-					// The most-moved words as offset and count. The reference count at +0x8 is set aside.
-					std::vector<std::pair<std::uint32_t, std::uint32_t>> words;
-					for (std::uint32_t w = 0; w < ms.wordMoved.size(); ++w)
-						if (ms.wordMoved[w] && w != 2)
-							words.emplace_back(ms.wordMoved[w], w * 4);
-					std::sort(words.begin(), words.end(), std::greater<>());
-					std::string classes;
-					for (const auto& [vtable, count] : ms.fieldsMovedBy)
-						if (vtable)
-							classes += fmt::format("{}image+{:#x}: {}", classes.empty() ? "" : ", ", reinterpret_cast<std::uintptr_t>(vtable) - REL::Module::get().base(), count);
-					std::string list;
-					for (std::size_t k = 0; k < words.size() && k < 12; ++k)
-						list += fmt::format("{}{:#x}: {}", k ? ", " : "", words[k].second, words[k].first);
-					text += fmt::format("[DCLF] material captures whose fields moved: {} (first vtable image+{:#x}); words moved {}; by vtable {}\n", ms.fieldsMoved,
-						reinterpret_cast<std::uintptr_t>(ms.fieldsMovedVtable) - REL::Module::get().base(), list, classes);
-				}
 				ms = {};
 			}
 			if (auto& mb = V::materialBindings(s); mb.stats.requested || mb.stats.answered || mb.stats.versioned || !mb.inFlight.empty()) {
@@ -368,9 +351,6 @@ namespace DCLF::Reports
 					deferred.empty() ? "-" : deferred);
 				if (const auto fanout = FanoutLine(s); !fanout.empty())
 					logger::info("{}", fanout);
-				// The attach burst's mirror prepares, subtree geometries and category index.
-				if (const auto attach = V::attachLine(s); !attach.empty())
-					logger::info("{}", attach);
 				// How long ParallelFor callers waited for chunks a helper had claimed.
 				if (const auto parallel = ParallelForLine(); !parallel.empty())
 					logger::info("{}", parallel);
@@ -466,9 +446,9 @@ namespace DCLF::Reports
 				stats.materialsEvaluated, stats.materialWrites, stats.materialsRewritten, stats.materialsHeld,
 				stats.frameMaterialSamples,
 				stats.materialCacheEntries, stats.materialCacheEvicted, stats.materialEvictedMember);
-			logger::info("[DCLF] tracked {} under {} category nodes: {} objects, {} geometries, {} pipelines, {} materials; left native:{}; events +{} -{} ({} geometries moved), validation drops {}{}{}",
+			logger::info("[DCLF] tracked {} under {} category nodes: {} objects, {} geometries, {} pipelines, {} materials; left native:{}; events +{} -{} ({} geometries moved){}",
 				stats.tracked, stats.categoryNodes, stats.objects, stats.geometries, stats.pipelines, stats.materials, ineligibleText,
-				stats.attachedEvents, stats.detachedEvents, stats.detachMoves, stats.validationDrops, stats.validationDrops ? " <- DETACH" : "", partText);
+				stats.attachedEvents, stats.detachedEvents, stats.detachMoves, partText);
 			{
 				// What only the coordinator's references keep alive.
 				Diagnostics::SoleHolds geometries, properties, sources, fadeNodes, takenPins, takenNodes, renderRoots;
@@ -509,7 +489,6 @@ namespace DCLF::Reports
 					publication.objectsReplayed / n, publication.objectSlots / n, publication.geometriesReplayed / n, publication.geometrySlots / n,
 					publication.materialsReplayed / n, publication.materialSlots / n, publication.wholeCopies, publication.geometryWholeCopies, FamiliesKept(publication.familiesKept),
 					publication.restMs / n);
-				logger::info("[DCLF] retirement (6e E3: nothing freed while a publication names it): {}", s.TakeRetirementReport());
 			}
 			{
 				std::string sceneParts;

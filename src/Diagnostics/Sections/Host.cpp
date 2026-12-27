@@ -107,7 +107,6 @@ namespace Diagnostics::Sections
 		InstallHost();
 		Recovery::LogFound();
 		RegisterTraces();
-		RegisterEngineWaits();
 		RegisterFrameCapture();
 		RegisterFrameContents();
 		RegisterFrames();

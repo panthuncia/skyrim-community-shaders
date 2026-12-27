@@ -227,15 +227,9 @@ namespace SceneRenderer
 	void FrameValues::Impl::FrameStartRegistered(const std::shared_ptr<const FrameGlobals>& a_globals, bool a_perRender)
 	{
 		const Api::FrameRowSetFrameStart start{ a_globals };
-		const auto& building = Snapshot::Building();
-		const auto id = StallProbe::On() && building ? building->id : 0;
 		for (const auto& entry : Extensions::RegisteredRowSets())
-			if (entry.frameStart && entry.perRender == a_perRender) {
-				const auto begin = id ? Util::ClockNs() : 0;
+			if (entry.frameStart && entry.perRender == a_perRender)
 				entry.frameStart(start);
-				if (id)
-					StallProbe::OnGroupPart(StallProbe::GroupPart::KickStep, begin, Util::ClockNs(), id, 100, 0, entry.name.c_str());
-			}
 	}
 
 	void FrameValues::Impl::ApplyRootViewPlans(const std::vector<std::shared_ptr<const Plan>>& a_plans)
@@ -422,9 +416,6 @@ namespace SceneRenderer
 	{
 		auto& s = *impl;
 		const auto& kickBuilding = Snapshot::Building();
-		const StallProbe::GroupPartScope kickPart(StallProbe::GroupPart::Kick, kickBuilding ? kickBuilding->id : 0);
-		const auto kickId = kickBuilding ? kickBuilding->id : 0;
-		std::optional<StallProbe::GroupPartScope> kickStep(std::in_place, StallProbe::GroupPart::KickStep, kickId);
 		TracyCZoneN(kStart, "CS.DCLF.FV.K.FrameStartRegistered", true);
 		// Runs whether or not the ticket has a sampling job. The game-side row sets' frame starts come first: their kicks take what they read.
 		Impl::FrameStartRegistered(a_globals, false);
@@ -440,8 +431,6 @@ namespace SceneRenderer
 				Impl::FrameStartRegistered(globals, true);
 			}
 		} perRenderFrameStarts{ a_globals };
-		kickStep.emplace(StallProbe::GroupPart::KickStep, kickId);
-		kickStep->Values(1);
 		TracyCZoneN(kPlans, "CS.DCLF.FV.K.Plans", true);
 		// Untaken items first since they are older, then this ticket's.
 		s.unsampledShading.insert(s.unsampledShading.end(), std::make_move_iterator(a_shading.begin()), std::make_move_iterator(a_shading.end()));
@@ -501,13 +490,9 @@ namespace SceneRenderer
 		for (auto held = s.shadingSlots.load(std::memory_order_relaxed);
 			job.shadingSlots > held && !s.shadingSlots.compare_exchange_weak(held, job.shadingSlots, std::memory_order_acq_rel);) {}
 		TracyCZoneEnd(kJob);
-		kickStep.emplace(StallProbe::GroupPart::KickStep, kickId);
-		kickStep->Values(2);
 		TracyCZoneN(kReg, "CS.DCLF.FV.K.KickRegistered", true);
 		s.KickRegistered(job, a_globals.get(), false);
 		TracyCZoneEnd(kReg);
-		kickStep.emplace(StallProbe::GroupPart::KickStep, kickId);
-		kickStep->Values(3);
 		TracyCZoneN(kRoot, "CS.DCLF.FV.K.PaletteKicksAndRootViews", true);
 		for (std::size_t c = 0; c < job.paletteInputs.size(); ++c)
 			if (const auto* entry = Extensions::PaletteRows(static_cast<Api::FrameValueItemClass>(c + 1)); entry && entry->contribution.kick)
@@ -518,20 +503,12 @@ namespace SceneRenderer
 		TracyCZoneEnd(kRoot);
 		if (s.plan)
 			s.plans.emplace_back(seq, s.plan);
-		kickStep.emplace(StallProbe::GroupPart::KickStep, kickId);
-		kickStep->Values(4);
 		DCLF_ZONE("CS.DCLF.FV.K.DispatchSample");
-		// The stall probe's movement table: the rows this job reads belong to the snapshot being built.
-		const auto& building = Snapshot::Building();
-		const std::uint64_t snapshotId = StallProbe::On() && building ? building->id : 0;
 		auto pending = std::make_shared<Impl::PendingSample>();
 		pending->job = std::move(job);
-		pending->snapshotId = snapshotId;
 		// Its place in kick order first, then its two conditions, which may already hold: the job's scene table and the copy group's start.
 		s.chain.PushSampling(seq, [&s, pending](std::uint64_t a_chain) {
 			pending->job.chain = a_chain;
-			if (pending->snapshotId)
-				pending->dispatchNs = Util::ClockNs();
 			// RunSample ends the member once the engine reads are done; the release here covers a job that never reached them.
 			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "frame values sampling", [&s, pending](const auto&) {
 					s.RunPendingSample(*pending);
@@ -650,10 +627,6 @@ namespace SceneRenderer
 		const std::uint64_t seq = ++s.seq;
 		s.kickedSeq.store(seq, std::memory_order_release);
 		Impl::Job job;
-		if (StallProbe::On()) {
-			StallProbe::OnValuesKick(seq);
-			job.kickNs = Util::ClockNs();
-		}
 		job.upload = true;
 		job.seq = seq;
 		// Its shading slots were raised by every sampling job kicked before it. Its chain place comes at its dispatch.
@@ -730,8 +703,6 @@ namespace SceneRenderer
 		auto upload = std::make_shared<Impl::Job>(std::move(job));
 		s.chain.PushUpload(a_ticketSample, [&s, upload](std::uint64_t a_chain) {
 			upload->chain = a_chain;
-			if (upload->kickNs)
-				upload->dispatchNs = Util::ClockNs();
 			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "frame values", [&s, upload](const auto&) {
 					s.RunUpload(*upload);
 				}))

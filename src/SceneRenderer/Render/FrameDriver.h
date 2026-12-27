@@ -144,7 +144,7 @@ namespace SceneRenderer
 		};
 		TicketCounts TakeTicketCounts();
 		/**
-		 * @brief Native, game thread, at a publish: a_old's snapshot was never rendered (the cadence dropped it, or a newer publish
+		 * @brief Native, game thread, at a publish: a_old's snapshot was never rendered (a newer publish
 		 * replaced it before a render took it). Its scene fragment goes to a_fresh when a_fresh took none, and its parts fold into it.
 		 * a_fresh is null when the newer snapshot brought no ticket (a menu that freezes its background, a loading screen, a movie):
 		 * the next ticket made takes the parts then.

@@ -156,24 +156,15 @@ namespace Snapshot::EngineReads
 
 	/**
 	* @brief Renderer::Begin, before the frame's work: a_kind is the frame's RenderGraph::Frame::Kind. Its thread is the render thread.
-	* Then calls g_frameObserver.
+	* The first world frame after a loading screen logs the table.
 	*/
 	void BeginFrame(std::uint8_t a_kind) noexcept;
-
-	/** @brief Called at each frame's begin with the last frame's kind and the new one's. The engine-render detector sets it; null without one. */
-	inline constinit std::atomic<void (*)(std::uint8_t a_previous, std::uint8_t a_kind) noexcept> g_frameObserver{ nullptr };
-
-	/** @brief The current frame's kind as BeginFrame stores it, for machine-code stubs that read it by address. */
-	const std::atomic<std::uint8_t>* CurrentKindAddress() noexcept;
 
 	/** @brief 0 on the thread that began the current frame, 1 elsewhere. */
 	std::uint32_t ThreadIndex() noexcept;
 
-	/** @brief Whether CS_SNAPSHOT_DETECT=1 asked for the detectors' tables. */
-	bool Logging();
-
-	/** @brief Logs the live-read table (under CS_SNAPSHOT_DETECT=1). a_when names the moment. */
-	void Report(const char* a_when);
+	/** @brief At load, under CS_SNAPSHOT_DETECT=1: the table is also logged at exit. */
+	void InstallExitReport();
 }
 
 /**

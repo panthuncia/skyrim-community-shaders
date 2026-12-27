@@ -22,12 +22,10 @@
 #include "RenderGraph/Native/PluginPresents.h"
 #include "RenderGraph/Native/SceneClient.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "Scheduling/EngineTrace.h"
 #include "Snapshot/FaceTint.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
-#include "StallProbe.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Clocks.h"
 #include "Utils/Switches.h"
@@ -127,7 +125,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 				{
 					std::unique_lock lock(thread.mutex);
 					if (thread.parkAsked) {
-						const StallProbe::RenderScope probe(StallProbe::RenderPart::Park);
 						// Another thread drives the host while this one is parked: no late recording may still run.
 						RenderGraphRuntime::Get().JoinLateRecording();
 						thread.parked = true;
@@ -567,12 +564,9 @@ namespace RenderGraph::Engine::Native::RenderThread
 		// The menus' PreDisplay (SE 79948, AE 82085): UI game logic.
 		using PreDisplay = void (*)(RE::UI*);
 		static REL::Relocation<PreDisplay> preDisplay{ REL::RelocationID(79948, 82085) };
-		{
-			const StallProbe::SlowScope slow("game frame: menus' PreDisplay");
-			t_preDisplay = true;
-			preDisplay(ui);
-			t_preDisplay = false;
-		}
+		t_preDisplay = true;
+		preDisplay(ui);
+		t_preDisplay = false;
 		// The engine's 512 slots for blended groups are used again from the first (SE 100856, AE 107646), as DrawFrame does here. A plugin
 		// that culls a scene in PreDisplay takes slots, no engine render gives them back in native, and the engine never checks the limit.
 		using ReuseGroupSlots = void (*)();
@@ -586,7 +580,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 			using SetScreenCamera = void (*)(RE::NiCamera*);
 			static REL::Relocation<SetScreenCamera> setScreenCamera{ REL::RelocationID(50744, 51639) };
 			setScreenCamera(RE::Main::WorldRootCamera());
-			const StallProbe::SlowScope slow("game frame: scene prepare");
 			payload->prepared = Scene::PrepareRouted(a_main, a_snapshot);
 		}
 		// Volumetric lighting's RenderEffect (the console's TVL flags) and its target, read here; the render half draws it.
@@ -602,8 +595,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 		static REL::Relocation<WaitForJobTask> waitForJobTask{ REL::RelocationID(68167, 69516) };
 		if (servingStateIs(1)) {
 			ZoneScopedN("CS.Native.GameFrame.JobWait");
-			const StallProbe::SlowScope slow("game frame: UI job wait");
-			const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::UiJobWait);
 			const auto start = std::chrono::steady_clock::now();
 			waitForJobTask(0, 2);
 			CountWait(Wait::FrameJobs, std::chrono::steady_clock::now() - start);
@@ -611,7 +602,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 		// The interface: recorded alone, without render state. A menu that pauses, the map, a book and a menu with a 3D scene draw their
 		// scenes, copies and effects between the displays, so the render half calls DrawInterface itself, on the render owner.
 		if (Scaleform::RecordsUiOnly(a_snapshot)) {
-			const StallProbe::SlowScope slow("game frame: interface record");
 			Scaleform::ProduceUi(ui);
 			// A routed frame runs no DrawFrame, so another plugin's redirect of its interface call (an ImGui menu drawn on the engine's
 			// context) is called here. The interface itself is recorded above: the redirect's own call of DrawInterface returns at once.
@@ -634,10 +624,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		// The world scene graph's upkeep (SE 74986, AE 76748) and the render passes' returns (SE 100722, AE 107502).
 		using SceneGraphUpkeep = void (*)(RE::NiNode*);
 		static REL::Relocation<SceneGraphUpkeep> sceneGraphUpkeep{ REL::RelocationID(74986, 76748) };
-		{
-			const StallProbe::SlowScope slow("game frame: scene graph upkeep");
-			sceneGraphUpkeep(RE::Main::WorldRootNode());
-		}
+		sceneGraphUpkeep(RE::Main::WorldRootNode());
 		using ReturnPasses = void (*)();
 		static REL::Relocation<ReturnPasses> returnPasses{ REL::RelocationID(100722, 107502) };
 		returnPasses();
@@ -670,7 +657,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 		// render takes the newest snapshot once the GPU has room for it, and before any lock, so game-thread engine code that takes the
 		// lock does not wait too. The present's own pacing then finds nothing left to wait for.
 		{
-			const StallProbe::RenderScope probe(StallProbe::RenderPart::Pace);
 			const auto paceStart = std::chrono::steady_clock::now();
 			Native::PacePresent();
 			FrameTiming::AddWaitMs(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - paceStart).count());
@@ -678,7 +664,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 		// Reflex's sleep paces renders (the frame limit, low-latency mode) and comes before the adoption, so the render takes the newest
 		// snapshot when it wakes. Other limiters' waits, moved here from End, come first: Reflex marks the frame's start after its sleep.
 		if (t_renderThread) {
-			const StallProbe::RenderScope probe(StallProbe::RenderPart::Reflex);
 			EndWait::Sleep();
 			// Reflex's wake time is absolute: queued driver frees run first, in a budget under the sleeps it predicts, and the sleep is
 			// shorter by what they took.
@@ -699,7 +684,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 			if (inactive != std::exchange(s_inactive, inactive))
 				logger::info("[ORG native] render thread: the game is {}", inactive ? "deactivated; rendering every 50 ms, as the engine's loop passes" : "active again");
 			if (inactive) {
-				const StallProbe::RenderScope probe(StallProbe::RenderPart::Reflex);
 				constexpr double kInactiveMs = 50.0;
 				// Queued driver frees run first, in the pace's known length; the sleep is shorter by what they took.
 				double sliceMs = 0.0;
@@ -717,11 +701,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		static REL::Relocation<End> end{ REL::RelocationID(75461, 77246) };
 		// CS's frame start: claim, adoption, OnAdopted, OnBegin. No lock is needed: the other producers park the render thread
 		// before they begin a frame, so Begins never overlap.
-		{
-			const StallProbe::RenderScope probe(StallProbe::RenderPart::Adopt);
-			Frame::Driver::StartRendererFrame();
-		}
-		StallProbe::MarkRender(StallProbe::RenderMark::Adopted);
+		Frame::Driver::StartRendererFrame();
 		const auto adopted = std::chrono::steady_clock::now();
 		const auto& snapshot = Snapshot::Current();
 		const auto* payload = snapshot ? PayloadOf(*snapshot) : nullptr;
@@ -731,7 +711,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 		                          payload->interfaceInline    ? EngineReason::Interface :
 		                                                        EngineReason::Count;
 		const bool engineCode = engineReason != EngineReason::Count;
-		std::optional<StallProbe::RenderScope> part(std::in_place, StallProbe::RenderPart::Begin);
 		if (engineCode) {
 			g_stats.engineRenders[static_cast<std::size_t>(engineReason)].fetch_add(1, std::memory_order_relaxed);
 			lock(renderer);
@@ -747,10 +726,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			g_stats.fresh.fetch_add(1, std::memory_order_relaxed);
 			AddMax(g_stats.adoptUs, g_stats.adoptMaxUs, Micros(adopted - snapshot->published));
 		}
-		part.emplace(StallProbe::RenderPart::Record);
 		Scene::RecordRouted(payload->prepared);
-		StallProbe::MarkRender(StallProbe::RenderMark::Recorded);
-		part.emplace(StallProbe::RenderPart::Interface);
 		// The interface's target: a routed frame is a world frame, whose chain ends in kFRAMEBUFFER. So does volumetric lighting's copy.
 		constexpr auto uiTarget = RE::RENDER_TARGET::kFRAMEBUFFER;
 		if (engineCode) {
@@ -768,14 +744,12 @@ namespace RenderGraph::Engine::Native::RenderThread
 				(redirect ? redirect : drawInterface.get())(RE::UI::GetSingleton());
 			} else
 				Scaleform::ReplaySnapshotUi(*snapshot, uiTarget);
-			part.emplace(StallProbe::RenderPart::End);
 			AdoptPluginHooks();
 			EndWait::Entered();
 			end(renderer);
 			release(renderer);
 		} else {
 			Scaleform::ReplaySnapshotUi(*snapshot, uiTarget);
-			part.emplace(StallProbe::RenderPart::End);
 			AdoptPluginHooks();
 			// Renderer::End without the lock. Its body touches only render-owned memory: its frame timer, bLockFramerate's wait, the
 			// present through CS's Present hook and the frame flag Begin set. The frame counter's increment is removed (SideEffects).
@@ -907,7 +881,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 		if (!thread.started || thread.parkAsked)
 			return;
 		const auto start = std::chrono::steady_clock::now();
-		const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::ParkWait);
 		thread.parkAsked = true;
 		thread.changed.wait(lock, [&] { return thread.parked; });
 		// Another thread presents meanwhile: the render thread's waits are measured again once it resumes.

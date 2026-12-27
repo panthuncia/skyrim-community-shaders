@@ -51,12 +51,4 @@ if(PROJECT_IS_TOP_LEVEL)
         shader-check
         PRIVATE ShaderCheck ORGModuleServices::ShaderStore
     )
-
-    # run_tests.py --driver: what a GPU's driver makes of the test cases.
-    find_package(Vulkan QUIET)
-    if(Vulkan_FOUND)
-        add_executable(driver-oracle tests/driver-oracle.cpp)
-        target_compile_features(driver-oracle PRIVATE cxx_std_20)
-        target_link_libraries(driver-oracle PRIVATE Vulkan::Vulkan)
-    endif()
 endif()

@@ -13,7 +13,6 @@
 #include "Features/DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Reports/FrameSummary.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/FrameAudit.h"
-#include "Features/DrawcallLimitFix/Diagnostics/Screen/ScreenCapture.h"
 #include "Features/DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeCensus.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalCapture.h"
@@ -28,7 +27,6 @@
 #include "Globals.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Frame/SizeHistory.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
@@ -182,7 +180,7 @@ namespace DCLF::CaptureSections
 			return text;
 		}
 
-		/** @brief snapshot.txt, drawn-audit.txt, game-growth.txt and the scene lane's fades.json and scene-growth.txt, at the window's start and end. */
+		/** @brief snapshot.txt, drawn-audit.txt, game-growth.txt and the scene lane's scene-growth.txt, at the window's start and end. */
 		class SceneState final : public Contributor
 		{
 		public:
@@ -209,44 +207,11 @@ namespace DCLF::CaptureSections
 					return a_context.Note(a_label + "/scene", fmt::format("skipped: {}", kNoSceneWork));
 				a_context.RunOn(Capture::Thread::SceneLane, a_label + "/scene", [a_label](Capture::Answer& a_answer) {
 					auto& coordinator = Scene::Coordinator::Get();
-					a_answer.File(a_label + "/fades.json", coordinator.FadeCensus().dump(1));
 					a_answer.File(a_label + "/scene-growth.txt", JoinLines(coordinator.SceneGrowthLines()));
 					if (a_label == "end")
 						a_answer.File("end/left-out.tsv", coordinator.LeftOutText());
 				});
 			}
-		};
-
-		/** @brief screen/: which screen buffer has the wrong size and which pass made it (Diagnostics/Screen/ScreenCapture.h). */
-		class ScreenBuffers final : public Contributor
-		{
-		public:
-			void Begin(Context& a_context) override
-			{
-				anchor = ::Diagnostics::Anchor::Last();
-				if (anchor)
-					history = ::RenderGraph::Frame::SizeHistory::Take();
-				else
-					a_context.Note("screen/", "skipped: no anchor frame was taken");
-			}
-			void Cancel() override { anchor.reset(); }
-			void Write(Writer& a_writer) override
-			{
-				const auto taken = std::exchange(anchor, nullptr);
-				if (!taken)
-					return;
-				for (const auto& [name, bytes] : Screen::Files(*taken, std::move(history))) {
-					const bool picture = name.ends_with(".png") || name.ends_with(".jpg");
-					picture ? a_writer.Binary("screen/" + name, bytes) : a_writer.Text("screen/" + name, bytes);
-					// Its first line is the number of findings.
-					if (name == "summary.txt")
-						a_writer.Note("screen/findings", "ok: " + bytes.substr(0, bytes.find('\n')));
-				}
-			}
-
-		private:
-			std::shared_ptr<const ::Diagnostics::Anchor::Result> anchor;
-			::RenderGraph::Frame::SizeHistory::History history;
 		};
 
 		/** @brief mesh/: what the anchor frame's meshes were drawn from against what the engine gave (Diagnostics/MeshCapture/MeshCapture.h). */
@@ -738,7 +703,6 @@ namespace DCLF::CaptureSections
 		PoseCapture::Install();
 		RegisterColumns();
 
-		// The surface pictures of screen/ are read against the poses of the anchor frame.
 		Capture::Register({ .name = "poses/poses.bin", .stage = Stage::AsPlayed }, std::make_unique<Poses>());
 		// It reaches back before the capture's start.
 		Capture::RegisterRing({ .name = "cull/" }, [](const Capture::Keys& a_start, const Capture::Keys& a_end) {
@@ -749,7 +713,6 @@ namespace DCLF::CaptureSections
 
 		// The mesh check adds the object picture to the anchor frame, which frame/contents takes before these begin.
 		Diagnostics::MeshCapture::Install(&Installed);
-		Capture::Register({ .name = "screen/", .stage = Stage::Contents, .order = 0 }, std::make_unique<ScreenBuffers>());
 		Capture::Register({ .name = "mesh/", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .deadline = 60s, .order = 10 }, std::make_unique<Meshes>());
 		Capture::Register({ .name = "pass-stats.csv", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .order = 20 }, std::make_unique<PassStatistics>());
 

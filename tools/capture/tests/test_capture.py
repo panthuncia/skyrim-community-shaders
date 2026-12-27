@@ -205,12 +205,11 @@ def test_unlogged_list(made):
     assert found and "1 submitted lists have no log" in text
 
 
-def test_failed_part_and_nan(made):
+def test_failed_part(made):
     def change(d):
         d["manifest"]["sections"]["end/vram"] = "timed out"
-        d["more"] = {"screen/surface/surface.json": {"pictures": [{"buffer": "Main", "before": "x", "file": "f.png", "nonFinite": 3}]}}
     found, text = findings(made(change))
-    assert found and "end/vram: timed out" in text and "Main before x: 3 texels" in text
+    assert found and "end/vram: timed out" in text
 
 
 def test_no_frame_says_why(made):
@@ -474,13 +473,13 @@ def test_a_copy_in_another_file_is_named(tmp_path):
     with zipfile.ZipFile(path) as archive:
         kept = {name: archive.read(name) for name in archive.namelist()}
     rows = [json.loads(line) for line in kept["CS-Capture-1/frame/contents.jsonl"].decode().splitlines()]
-    rows = [{**row, "kind": "elsewhere", "file": "screen/surface"} if row["kind"] == "copy" and row["name"] == "Light" else row for row in rows]
+    rows = [{**row, "kind": "elsewhere", "file": "mesh/object-picture.bin"} if row["kind"] == "copy" and row["name"] == "Light" else row for row in rows]
     kept["CS-Capture-1/frame/contents.jsonl"] = "\n".join(json.dumps(row) for row in rows).encode()
     with zipfile.ZipFile(path, "w") as archive:
         for name, data in kept.items():
             archive.writestr(name, data)
     _, lines = traced(path, "Final", 0)
-    assert any("Light at 0,0: no copy has it: whole in screen/surface" in line for line in lines)
+    assert any("Light at 0,0: no copy has it: whole in mesh/object-picture.bin" in line for line in lines)
 
 
 def test_diff_of_the_two_stages(tmp_path):

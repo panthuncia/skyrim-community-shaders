@@ -1,7 +1,5 @@
 #include "Utils/GameThread.h"
 
-#include "StallProbe.h"
-
 #include "EnginePorts/MainTick.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -19,16 +17,10 @@ namespace GameThread
 {
 	namespace
 	{
-		struct Task
-		{
-			std::string what;
-			std::function<void()> run;
-		};
-
 		struct Queue
 		{
 			std::mutex mutex;
-			std::vector<Task> tasks;
+			std::vector<std::function<void()>> tasks;
 			std::set<std::string, std::less<>> unsafe;                // ExpectWritable's names, logged once each
 			std::array<bool, kWriteSpecs.size()> besideJobsLogged{};  // the writes a BesideJobsScope queued, logged once each
 		};
@@ -43,32 +35,31 @@ namespace GameThread
 		thread_local std::uint32_t t_taskDepth = 0;
 		thread_local std::uint32_t t_besideJobsDepth = 0;
 
-		void RunTask(Task& a_task)
+		void RunTask(const std::function<void()>& a_task)
 		{
 			++t_taskDepth;
-			const StallProbe::SlowScope slow(a_task.what.c_str());
-			a_task.run();
+			a_task();
 			--t_taskDepth;
 		}
 
 		/** @brief Queues a_task for the next main tick. */
-		void Enqueue(std::string_view a_what, std::function<void()> a_task)
+		void Enqueue(std::function<void()> a_task)
 		{
 			auto& queue = Get();
 			std::scoped_lock lock(queue.mutex);
-			queue.tasks.push_back({ std::string(a_what), std::move(a_task) });
+			queue.tasks.push_back(std::move(a_task));
 		}
 	}
 
 	void RunQueued()
 	{
-		std::vector<Task> tasks;
+		std::vector<std::function<void()>> tasks;
 		{
 			auto& queue = Get();
 			std::scoped_lock lock(queue.mutex);
 			tasks.swap(queue.tasks);
 		}
-		for (auto& task : tasks)
+		for (const auto& task : tasks)
 			RunTask(task);
 	}
 
@@ -117,7 +108,7 @@ namespace GameThread
 			if (first)
 				logger::info("[GameThread] queued from beside the frame's jobs (it lands at the main tick): {}", spec.what);
 		}
-		Enqueue(spec.what, std::move(a_task));
+		Enqueue(std::move(a_task));
 	}
 
 	UiFrameScope::UiFrameScope() noexcept

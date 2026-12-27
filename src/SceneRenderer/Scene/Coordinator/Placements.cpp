@@ -3,7 +3,6 @@
 
 #include "Internal.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
 
 namespace SceneRenderer::Scene
 {
@@ -184,7 +183,6 @@ namespace SceneRenderer::Scene
 				const auto it = plannedSlots.find(change.slot);
 				if (it == plannedSlots.end())
 					continue;
-				++placementDeltaStats.logSlots;
 				for (const auto& owner : it->second) {
 					if (owner.root)
 						placementDependentsTouched.emplace_back(owner.root, owner.geometry);
@@ -261,11 +259,9 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::DiffPlacementSet(PlacementPlan& a_plan, bool a_reset)
 	{
-		auto& d = placementDeltaStats;
 		if (a_reset) {
 			// The consumer clears its kept set.
 			a_plan.reset = true;
-			++d.resets;
 			plannedMovers.clear();
 			plannedRoots.clear();
 			plannedSlots.clear();
@@ -278,9 +274,6 @@ namespace SceneRenderer::Scene
 					placementRootsTouched.push_back(root);
 			placementDependentsTouched.clear();
 		}
-		d.moversTouched += placementMoversTouched.size();
-		d.rootsTouched += placementRootsTouched.size();
-		d.dependentsTouched += placementDependentsTouched.size();
 		for (auto* geometry : placementMoversTouched) {
 			const auto now = PlannedMoverNow(geometry);
 			const auto planned = plannedMovers.find(geometry);
@@ -290,7 +283,6 @@ namespace SceneRenderer::Scene
 					a_plan.moversLeft.push_back(geometry);
 					RemovePlannedSlots(planned->second, owner);
 					plannedMovers.erase(planned);
-					++d.moversLeft;
 				}
 				continue;
 			}
@@ -298,9 +290,6 @@ namespace SceneRenderer::Scene
 				if (planned->second == *now)
 					continue;
 				RemovePlannedSlots(planned->second, owner);
-				++d.moversChanged;
-			} else {
-				++d.moversJoined;
 			}
 			a_plan.movers.push_back(PlanItemOf(geometry, tracked.find(geometry)->second));
 			AddPlannedSlots(*now, owner);
@@ -331,13 +320,11 @@ namespace SceneRenderer::Scene
 						RemovePlannedSlots(key, { geometry, root });
 					plannedRoots.erase(planned);
 					a_plan.rootsLeft.push_back(root);
-					++d.rootsLeft;
 				}
 				continue;
 			}
 			if (planned != plannedRoots.end())
 				continue;
-			++d.rootsListed;
 			auto& entry = rootEntry(root);
 			auto& dependents = plannedRoots[root];
 			for (auto* geometry : rootDependents.find(root)->second)
@@ -346,7 +333,6 @@ namespace SceneRenderer::Scene
 					dependents.insert_or_assign(geometry, *key);
 					AddPlannedSlots(*key, { geometry, root });
 				}
-			d.dependentsJoined += entry.dependents.size();
 		}
 		for (const auto& [root, geometry] : placementDependentsTouched) {
 			const auto planned = plannedRoots.find(root);
@@ -361,7 +347,6 @@ namespace SceneRenderer::Scene
 					RemovePlannedSlots(was->second, owner);
 					dependents.erase(was);
 					a_plan.dependentsLeft.emplace_back(root, geometry);
-					++d.dependentsLeft;
 				}
 				continue;
 			}
@@ -369,9 +354,6 @@ namespace SceneRenderer::Scene
 				if (was->second == *now)
 					continue;
 				RemovePlannedSlots(was->second, owner);
-				++d.dependentsChanged;
-			} else {
-				++d.dependentsJoined;
 			}
 			rootEntry(root).dependents.push_back(dependentItem(*now));
 			dependents.insert_or_assign(geometry, *now);
@@ -389,8 +371,6 @@ namespace SceneRenderer::Scene
 		// and copies references into a plan, so the pump never holds one across passes.
 		QueueRoots();
 		SyncPlacementSet();
-		auto& g = moverGateStats;
-		auto& d = placementDeltaStats;
 		const bool written = placementPlan && !placementPlan->written.empty();
 		const auto objectSlots = static_cast<std::uint32_t>(tables.objects.size());
 		const std::uint32_t boneCapacity = tables.BoneCapacity();
@@ -399,14 +379,8 @@ namespace SceneRenderer::Scene
 		const bool released = !tables.releasedSlots.empty() || !tables.releasedBlocks.empty();
 		const bool reset = placementDirty;
 		const bool touched = reset || !placementMoversTouched.empty() || !placementRootsTouched.empty() || !placementDependentsTouched.empty();
-		auto none = [&](bool a_compared) {
-			placementPlan.reset();
-			g.candidatesSame += a_compared ? 1u : 0u;
-			g.perFrameWithoutPlan += perFrameWalked ? 1u : 0u;
-			ReportPlacementDeltas();
-		};
 		if (!written && !sized && !touched && !released) {
-			none(false);
+			placementPlan.reset();
 			return;
 		}
 		auto& plan = WalkPlan();
@@ -419,7 +393,7 @@ namespace SceneRenderer::Scene
 		const bool changed = plan.reset || plan.movers.size() + plan.roots.size() != joinedBefore || !plan.moversLeft.empty() || !plan.rootsLeft.empty() ||
 		                     !plan.dependentsLeft.empty();
 		if (!changed && !written && !sized && !released) {
-			none(true);
+			placementPlan.reset();
 			return;
 		}
 		plan.slotsReleased.insert(plan.slotsReleased.end(), tables.releasedSlots.begin(), tables.releasedSlots.end());
@@ -428,11 +402,6 @@ namespace SceneRenderer::Scene
 		tables.releasedBlocks.clear();
 		plannedObjectSlots = objectSlots;
 		plannedBoneCapacity = boneCapacity;
-		++g.plans;
-		g.plansWritten += written ? 1u : 0u;
-		g.plansChanged += changed ? 1u : 0u;
-		++d.plans;
-		d.sized += sized ? 1u : 0u;
 		placementStats.roots += plan.roots.size();
 		plan.slots = objectSlots;
 		plan.boneCapacity = boneCapacity;
@@ -440,28 +409,5 @@ namespace SceneRenderer::Scene
 		if (placementPlanReady)
 			placementPlansHeld.push_back(std::move(placementPlanReady));
 		placementPlanReady = std::move(placementPlan);
-		ReportPlacementDeltas();
-	}
-
-	void Coordinator::ReportPlacementDeltas()
-	{
-		// The coordinator's clock may skip frame numbers.
-		const std::uint32_t window = sceneFrame / DCLF::Reports::Interval();
-		if (window == placementDeltaWindow)
-			return;
-		placementDeltaWindow = window;
-		auto& d = placementDeltaStats;
-		if (DCLF::Diagnostics::Observe().stats && (d.plans || d.dirtyRoots || d.scans)) {
-			const double plans = d.plans ? static_cast<double>(d.plans) : 1.0;
-			logger::info(
-				"[DCLF] placement deltas: {} plans ({} resets, {} resized); per plan movers +{:.1f} ~{:.1f} -{:.1f}, roots +{:.1f} -{:.1f}, dependents +{:.1f} ~{:.1f} "
-				"-{:.1f}; touched {} movers, {} roots, {} dependents, {} planned slots in the change log; dirty roots {} ({} whole), dependents scheduled {} of {} "
-				"listed; geometry scans {}, {} stale slots, {} object slots checked of {}, {} scheduled",
-				d.plans, d.resets, d.sized, d.moversJoined / plans, d.moversChanged / plans, d.moversLeft / plans, d.rootsListed / plans, d.rootsLeft / plans,
-				d.dependentsJoined / plans, d.dependentsChanged / plans, d.dependentsLeft / plans, d.moversTouched, d.rootsTouched, d.dependentsTouched, d.logSlots,
-				d.dirtyRoots, d.dirtyRootsWhole, d.rootDependentsScheduled, d.rootDependentsListed, d.scans, d.staleSlots, d.scanChecked, d.scanObjects,
-				d.scanScheduled);
-		}
-		d = {};
 	}
 }

@@ -1,10 +1,9 @@
 #pragma once
 
-// Shared by the static buffers, the plugins' copies and the buffer census.
+// Shared by the static buffers and the plugins' copies.
 
 #include <d3d11.h>
 
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -45,30 +44,6 @@ namespace RenderGraph::Engine::Buffers::detail
 	*/
 	std::shared_ptr<org::RangeItem> MakePluginItem(ID3D11Buffer* a_buffer, const D3D11_BUFFER_DESC& a_desc, const void* a_contents, std::uintptr_t a_maker = 0);
 
-	/** @brief The engine's name for each creator, for logs. */
-	const char* CreatorName(Creator a_creator);
-
-	struct Counters
-	{
-		std::atomic<std::uint64_t> created{ 0 }, createdBytes{ 0 }, fallbacks{ 0 };
-		std::atomic<std::uint64_t> servedBy[kCreators]{};  // ORG buffers made per creator
-	};
-	Counters& GetCounters();
-
-	/**
-	* @brief The thread census (CS_ORG_BUFFER_CENSUS=1): which threads run the creators and the engine's releases, and which
-	* releases drop the last reference of a shape whose buffers ORG owns. Off: every call returns at once.
-	*/
-	bool CensusOn();
-	void InstallCensusHooks();
 	/** @brief The detour of ReleaseTriShape (TriShapeRelease.cpp), always installed. */
 	void InstallTriShapeReleaseHook();
-	/** @brief A release of a TriShape by anyone, on its thread, before it. */
-	void CensusTriShapeRelease(const void* a_triShape);
-	/** @brief A creator's call, on its thread. */
-	void CensusCreate(Creator a_creator);
-	/** @brief A buffer a creator asked for: served on ORG or not. On the creator's thread. */
-	void CensusBuffer(bool a_served);
-	/** @brief Presenting thread. Logs the census every 600 frames when it changed. */
-	void CensusFrame();
 }

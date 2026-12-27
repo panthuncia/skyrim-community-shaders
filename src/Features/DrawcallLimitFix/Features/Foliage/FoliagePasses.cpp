@@ -283,15 +283,13 @@ namespace SceneRenderer::Draws
 		{
 			org::ResourceBindingToken arguments;
 			org::DeclaredViewToken tables, records, posed, pixels, ids, depth;
-			org::DeclaredViewToken count;  // the ID check's
 			std::array<org::DeclaredViewToken, kColorTargets> targets{};
 		};
 	}
 
 	/**
 	 * @brief Lights the listed pixels into the main targets. It runs before the colour draws: a pixel whose ID is not its depth's owner any
-	 * more, but is as near as the ID test can tell, is then drawn over by the owner's EQUAL draw. The check instead compares what it would
-	 * write with what the raster draws wrote, after them (CS_DCLF_FOLIAGE_CHECK).
+	 * more, but is as near as the ID test can tell, is then drawn over by the owner's EQUAL draw.
 	 */
 	class FoliageLightPass final : public org::TypedRenderGraphPass<FoliageLightPass, FoliageStages, LightBindings>
 	{
@@ -312,10 +310,8 @@ namespace SceneRenderer::Draws
 			bindings.pixels = a_builder.ShaderResource(Slot(foliage.pixels)).View();
 			bindings.ids = a_builder.ShaderResource(::RenderGraph::AnchorPasses::TextureOf(*resources->scene->drawIds)).View();
 			bindings.depth = a_builder.ShaderResource(resources->nativeDepth).View();
-			if (FoliageVisibility::Checked())
-				bindings.count = a_builder.UnorderedAccess(resources->count).View();
 			for (std::uint32_t i = 0; i < resources->targetCount; ++i)
-				bindings.targets[i] = FoliageVisibility::Checked() ? a_builder.ShaderResource(resources->native[i]).View() : a_builder.UnorderedAccess(resources->native[i]).View();
+				bindings.targets[i] = a_builder.UnorderedAccess(resources->native[i]).View();
 			if (resources->shadowMask)
 				a_builder.ShaderResource(resources->shadowMask, noViews);
 			if (resources->scene->vertexStream)
@@ -350,8 +346,6 @@ namespace SceneRenderer::Draws
 					words[8 + i] = a_recording.Index(a_bindings.targets[i]);
 			words[16] = std::bit_cast<std::uint32_t>(frame.minDepth);
 			words[17] = std::bit_cast<std::uint32_t>(frame.maxDepth);
-			if (a_bindings.count.layout)
-				words[18] = a_recording.Index(a_bindings.count);
 			words[22] = a_recording.Index(a_bindings.depth);
 			words[23] = frame.width | (frame.height << 16);
 			RecordStages(a_recording, a_stages, frame.indirect.foliageLightLayout, frame.indirect.foliageLight, a_recording.Resolve(a_bindings.arguments).GetHandle(),
@@ -376,16 +370,12 @@ namespace DCLF::Features::Foliage
 				return nullptr;
 			return std::make_shared<Pass>(a_context.Main(), a_context.segment);
 		}
-
-		std::shared_ptr<org::RenderPass> MakeLight(const Api::PassContext& a_context) { return FoliageVisibility::Checked() ? nullptr : Make<Draws::FoliageLightPass>(a_context); }
-		std::shared_ptr<org::RenderPass> MakeCheck(const Api::PassContext& a_context) { return FoliageVisibility::Checked() ? Make<Draws::FoliageLightPass>(a_context) : nullptr; }
 	}
 
 	void RegisterPasses(Api::InstallContext& a_context)
 	{
 		a_context.RegisterPass({ .key = "foliage.lists", .passName = "cs.dclf.foliage-lists", .make = &Make<Draws::FoliageListsPass> });
 		a_context.RegisterPass({ .key = "foliage.pose", .passName = "cs.dclf.foliage-pose", .make = &Make<Draws::FoliagePosePass> });
-		a_context.RegisterPass({ .key = "foliage.light", .passName = "cs.dclf.foliage-light", .make = &MakeLight });
-		a_context.RegisterPass({ .key = "foliage.check", .passName = "cs.dclf.foliage-check", .make = &MakeCheck });
+		a_context.RegisterPass({ .key = "foliage.light", .passName = "cs.dclf.foliage-light", .make = &Make<Draws::FoliageLightPass> });
 	}
 }

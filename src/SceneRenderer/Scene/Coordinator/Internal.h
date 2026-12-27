@@ -48,7 +48,6 @@ namespace SceneRenderer
 	namespace Scene
 	{
 		using Engine::kMaxParentDepth;
-		constexpr std::size_t kValidationSlice = 256;
 		constexpr std::uint32_t kIndexFormatR16 = 57;  // DXGI_FORMAT_R16_UINT
 		// The texture field of a Lighting material's snapshot whose view the property records hold too.
 		constexpr std::size_t kDiffuseTextureField = offsetof(RE::BSLightingShaderMaterialBase, diffuseTexture);

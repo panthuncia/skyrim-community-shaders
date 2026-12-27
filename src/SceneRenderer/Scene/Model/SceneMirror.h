@@ -58,7 +58,6 @@ namespace SceneRenderer
 		{
 			std::vector<RE::BSGeometry*> geometries;  // identity only, never dereferenced
 			std::vector<const void*> nodes;           // every other object: nodes, lights, cameras
-			std::size_t keptNewer = 0;                // objects a newer capture took, which no entry names
 		};
 		/**
 		 * @brief What a detach of a_root takes: the records at and under it. a_sequence is the detach's number (NextSequence at its hook), or
@@ -141,14 +140,8 @@ namespace SceneRenderer
 		}
 		/** @brief Returns a copy, since an update may change the set. */
 		std::vector<const void*> GeometriesOfSkin(const void* a_skin) const;
-		struct Work
-		{
-			std::uint64_t replaysSkipped = 0;  // captures numbered at or after every kept update: no key looked up
-			std::uint64_t replaysWalked = 0;   // captures whose keys were looked up in the kept updates
-			std::uint64_t remembered = 0;      // updates kept for the replays
-			std::uint64_t forgotten = 0;       // updates let go (BeginBatch)
-		};
-		Work TakeWork() { return std::exchange(work, {}); }
+		/** @brief The updates kept for captures still to come. */
+		std::size_t KeptUpdates() const { return recent.size(); }
 		/** @brief The newest detach numbered after a_sequence of any of a_keys, or 0. Only detaches a capture still to come can be older than. */
 		std::uint64_t LeftAfter(std::span<const void* const> a_keys, std::uint64_t a_sequence) const;
 		/**
@@ -283,7 +276,6 @@ namespace SceneRenderer
 		void Remember(std::uintptr_t a_key, SceneCapture::Update&& a_update);
 		/** @brief Newest first. */
 		void Later(std::uintptr_t a_key, std::uint64_t a_after, std::vector<const SceneCapture::Update*>& a_out) const;
-		Work work;
 		std::uint64_t batch = 0;
 		std::uint64_t writes = 0;  // Writes()
 		KeySet gated;              // SetGated

@@ -6,10 +6,8 @@
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/RenderThread.h"
-#include "StallProbe.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Modules.h"
-#include "Utils/Switches.h"
 
 #include <array>
 #include <atomic>
@@ -157,8 +155,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 
 	bool On()
 	{
-		static const bool s_on = !Switches::Off("CS_NATIVE_PRESENT_HOOKS");
-		return s_on && !RenderGraph::Mode::Lockstep();
+		return !RenderGraph::Mode::Lockstep();
 	}
 
 	void NoteMade(IDXGISwapChain* a_swapChain)
@@ -235,7 +232,6 @@ namespace RenderGraph::Engine::Native::PluginPresents
 		if (!g_swapChain || !On() || !Hooked())
 			return;
 		ZoneScopedN("CS.Native.PluginPresents");
-		const StallProbe::SlowScope slow("game frame: plugins' Present hooks");
 		static std::once_flag s_first;
 		std::call_once(s_first, [] {
 			logger::info("[ORG native] plugins' Present hooks run on the game thread ({}), once at each routed update's end", ::GetCurrentThreadId());

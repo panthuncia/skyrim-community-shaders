@@ -18,8 +18,6 @@ namespace SceneRenderer::Draws
 		std::array<float, 4> texcoord{};  // offset xy, scale zw
 		std::uint32_t diffuse = 0;
 		std::array<std::uint32_t, 59> unused{};
-
-		bool operator==(const ShadowMaterialRow& o) const { return texcoord == o.texcoord && diffuse == o.diffuse; }
 	};
 	static_assert(sizeof(ShadowMaterialRow) == kConstantAlignment && offsetof(ShadowMaterialRow, diffuse) == kShadowRowDiffuseOffset);
 
@@ -93,7 +91,6 @@ namespace SceneRenderer::Draws
 		// One shadow list for every mode. The kept region comes first, then the per-frame inputs such as face shapes.
 		KeptView<DrawInput> regionInputs;
 		std::vector<DrawInput> inputList;
-		std::array<std::uint32_t, kShadowModeCount> modeBits{};
 		std::array<std::uint32_t, kShadowModeCount> modeInputs{};  // how many of them each mode draws, for the report
 		// The main payloads' per-frame tail sits between the region and the shadow inputs in one buffer.
 		// Shadow views scan all of it and their view bits pick their own.
@@ -111,20 +108,10 @@ namespace SceneRenderer::Draws
 			for (const auto& input : inputList)
 				a_visit(input);
 		}
-		/** @brief Visits the inputs whose mask has this mode's view bits. */
-		template <class F>
-		void ForEachInput(std::uint32_t a_mode, F&& a_visit) const
-		{
-			const std::uint32_t bits = modeBits[a_mode];
-			ForEachInput([&](const DrawInput& a_input) {
-				if (a_input.view.mask & bits)
-					a_visit(a_input);
-			});
-		}
 		GeometryDrawsOut geometries;
 		// A view into the published tables, which outlive the payload.
 		std::span<const Api::VertexStreamRow> streamRows;
-		std::uint32_t skippedTexture = 0, skippedPipeline = 0, deferredPipelines = 0;
+		std::uint32_t skippedPipeline = 0, deferredPipelines = 0;
 		// Set members a mode could not draw. This is a defect, because nothing else draws them.
 		std::uint32_t setWaiting = 0;
 		std::string setWaitingFirst;  // the first one, and why
@@ -139,12 +126,11 @@ namespace SceneRenderer::Draws
 			inputList.clear();
 			regionInputs = {};
 			mainTail = 0;
-			modeBits = {};
 			modeInputs = {};
 			geometries.Reset();
 			streams.reset();
 			streamRows = {};
-			skippedTexture = skippedPipeline = deferredPipelines = 0;
+			skippedPipeline = deferredPipelines = 0;
 		}
 	};
 

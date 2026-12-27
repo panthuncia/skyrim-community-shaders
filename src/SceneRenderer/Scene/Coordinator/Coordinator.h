@@ -161,7 +161,6 @@ namespace SceneRenderer
 			std::uint64_t attachedEvents = 0;
 			std::uint64_t detachedEvents = 0;
 			std::uint64_t detachMoves = 0;  // detached geometries attached again in the same batch (kept, not erased)
-			std::uint64_t validationDrops = 0;
 			std::array<std::uint32_t, static_cast<std::size_t>(Ineligible::Count)> ineligible{};
 			std::array<std::uint32_t, 16> notTriShapeByType{};  // the NotTriShape count split by geometry type
 			// Screen-door fade bindings, summed until TakeFadingDrawn.
@@ -255,8 +254,6 @@ namespace SceneRenderer
 		};
 		/** @brief Any thread, read racily. The running pass, the last pass's end, the queued wake reasons and the lane's counters. */
 		ScenePumpState DescribeScenePump() const;
-		/** @brief Scene lane only. The fade census as JSON, from the registrations at Api::ReportPoint::CaptureCensus. */
-		json FadeCensus();
 		/** @brief Scene lane only. The sizes of the coordinator's growable containers, one line each. */
 		std::vector<std::string> SceneGrowthLines();
 		/** @brief Scene lane only. The tracked shapes DCLF does not draw, a tab separated line each with the reason. */
@@ -314,29 +311,6 @@ namespace SceneRenderer
 			std::uint64_t lookupsCopied = 0, lookupsShared = 0, lookupsChunks = 0;
 			double lookupsMs = 0.0, lookupsMaxMs = 0.0;
 		};
-		/** @brief The retirement chain's counts since the last call, and what waits in it now. */
-		std::string TakeRetirementReport()
-		{
-			const auto s = std::exchange(retirementStats, RetirementStats{});
-			// The oldest held snapshot keeps every later node alive.
-			std::vector<std::tuple<std::uint64_t, long, const void*>> held;
-			for (const auto& pooled : tablesPool)
-				if (pooled.use_count() > 1 && pooled != publishedTables)
-					held.emplace_back(pooled->publishedSequence, pooled.use_count() - 1, pooled.get());
-			std::sort(held.begin(), held.end());
-			std::string heldText;
-			for (std::size_t i = 0; i < held.size() && i < 8; ++i)
-				heldText += fmt::format(" {}:{}", std::get<0>(held[i]), std::get<1>(held[i]));
-			if (!held.empty())
-				heldText += fmt::format(" (oldest at {})", std::get<2>(held.front()));
-			return fmt::format(
-				"{} retired, {} recycled in {} batches, {} dropped by a clear; {} object slots retiring; pipeline slots {} of {} alive "
-				"({} top cuts); {} snapshots held past the pool (publication:holders){}, published {}; engine references {} released "
-				"(through publication {}, publication {})",
-				s.retired, s.recycled, s.batches, s.dropped, tables.objectsRetiring, tables.pipelineSlots.AliveCount(), tables.pipelines.size(),
-				s.pipelinesTrimmed, held.size(), heldText, publishedTables ? publishedTables->publishedSequence : 0, std::exchange(referencesReleased, 0),
-				EngineReleases::pushedThrough.load(std::memory_order_relaxed), publicationSequence);
-		}
 		TablesPublication TakeTablesPublication() { return std::exchange(tablesPublication, TablesPublication{ .pool = tablesPool.size() }); }
 		const Stats& GetStats() const { return stats; }
 		/** @brief Start-up: the coordinator's rows in the holder table (Snapshot/Holders.h). */
@@ -459,7 +433,6 @@ namespace SceneRenderer
 		// to recycle it, or the menu would keep what it holds.
 		static void RetiredReturned();
 		org::services::RetirementChain<RetiredBatch> retirement{ &RetiredReturned };
-		std::size_t referencesReleased = 0;  // since the last report
 		void ReleaseMaterial(MaterialReference&& a_material)
 		{
 			if (a_material)
@@ -479,11 +452,6 @@ namespace SceneRenderer
 		/** @brief Call after a_slot's record was stored from a_held. Both must still be alive. */
 		void PinMaterialViews(std::uint32_t a_slot, const MaterialPort::HeldSnapshot& a_held, const MaterialPort::MaterialFrame& a_frame);
 		void ReleaseMaterialViews(std::uint32_t a_slot);
-		struct RetirementStats
-		{
-			std::uint64_t retired = 0, recycled = 0, dropped = 0, batches = 0;
-			std::uint64_t pipelinesTrimmed = 0;  // recycles that cut the pipeline table's top (RecycleRetired)
-		} retirementStats;
 
 		void MirrorSubtree(const void* a_root, Ineligible a_reason, std::vector<std::pair<RE::BSGeometry*, Ineligible>>& a_out, bool& a_unmirrored) const;
 		MirrorReadStats& MirrorReads() const { return mirrorReadSink ? *mirrorReadSink : mirrorReads; }
@@ -539,7 +507,6 @@ namespace SceneRenderer
 		 */
 		void ResolveUnparented(const EventBatch& a_batch);
 		void PinMirrorBatch(const EventBatch& a_batch, std::vector<const SceneCapture::Records*>& a_captures, std::size_t& a_records);
-		void CountMirrorWork();
 
 		void ListDependents(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		/** @brief Lists or unlists a_geometry among the shapes with effect data. */
@@ -562,8 +529,6 @@ namespace SceneRenderer
 		void TakeCategoryCapture();
 		/** @brief From the mirror's chain. The result is a key only. */
 		RE::NiNode* FindCategoryNode(RE::NiAVObject* a_object, Ineligible* a_parentReason, bool* a_unmirrored = nullptr) const;
-		/** @brief The object must be alive. */
-		RE::NiNode* FindCategoryNodeLive(RE::NiAVObject* a_object, Ineligible* a_parentReason) const;
 		Api::ViewSetId ViewRootOf(const void* a_node) const
 		{
 			for (std::size_t v = 0; v < viewRoots.size(); ++v)
@@ -592,10 +557,8 @@ namespace SceneRenderer
 		/** @brief The caller merges the results in order. Nothing in between may write the mirror, category nodes or portal roots. */
 		void PrepareSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots, bool a_parallel, std::vector<SubtreePrep>& a_out);
 		void AddSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots);
-		std::string TakeAttachLine();
 		void HoldProperties(Tracked& a_entry) { HoldProperties(a_entry, HeldKeysOf(a_entry.geometry.get())); }
 		void HoldProperties(Tracked& a_entry, const HeldKeys& a_keys);
-		void ValidateSlice(const EventBatch& a_batch);
 		void EraseTracked(RE::BSGeometry* a_geometry, const char* a_why = "erased");
 
 		/**
@@ -632,7 +595,6 @@ namespace SceneRenderer
 		void RemovePlannedSlots(const PlannedKey& a_key, const PlannedOwner& a_owner);
 		/** @brief a_reset diffs against an empty set. */
 		void DiffPlacementSet(PlacementPlan& a_plan, bool a_reset);
-		void ReportPlacementDeltas();
 		/** @brief The node is a key and is not dereferenced. */
 		void ApplyMotionUpdate(const void* a_node);
 		/** @brief Movers are listed in every plan and sampled every frame. */
@@ -642,7 +604,6 @@ namespace SceneRenderer
 		void SyncPlacementSet();
 		/** @brief The light path's gate: whether the entry or a node it moves with moved lately. */
 		bool MoverDue(const Tracked& a_tracked, const RE::BSGeometry* a_geometry) const;
-		void ReportMoverGate();
 		void QueueRoots();
 		PlacementPlan::Item PlanItemOf(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		PlannedKey PlacedKeyOf(RE::BSGeometry* a_geometry, Tracked& a_tracked);
@@ -1153,9 +1114,8 @@ namespace SceneRenderer
 		bool PublicationNeeded();
 		void NotePublished();
 		/** @brief False means the pass defers. */
-		bool PublicationDue(PublishReason& a_why) const;
+		bool PublicationDue() const;
 		void PublishIfDue();
-		void ReportPublicationPacing();
 		void ScenePass();
 	};
 }

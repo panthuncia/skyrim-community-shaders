@@ -262,7 +262,6 @@ namespace SceneRenderer
 		auto& a = aheadShadow;
 		auto& in = a.in;
 		in = c.shadowInputs;
-		in.frameNumber = a_build.frame;
 		in.tablesGeneration = a_build.generation;
 		in.materialRowsOldestContentEpoch = oldest(PayloadPart::ShadowRows);
 		in.inputsOldestContentEpoch = oldest(PayloadPart::Inputs);

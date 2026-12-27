@@ -31,8 +31,6 @@ namespace SceneRenderer::Api
 		AsyncWorkFamilies,
 		// Render thread scene lines, every report. Text.
 		SceneFrame,
-		// LOD gate releases, once per report window. Logged.
-		GateReleases,
 		// Coordinator gate lines, on the scene lane. Logged.
 		SceneCoordinatorGates,
 		// Coordinator set lines, on the scene lane, right after the "DCLF set:" line. Logged.
@@ -49,8 +47,6 @@ namespace SceneRenderer::Api
 		ShadowViews,
 		// The last statistics on report frames with CS_DCLF_STATS.
 		Statistics,
-		// Diagnostic capture census, on the scene lane. One JSON document per registration. Not part of the periodic report.
-		CaptureCensus,
 		// Diagnostic capture growth census, on the scene lane. Lines of "<name> <value>". Not part of the periodic report.
 		CaptureGrowth,
 	};
@@ -60,7 +56,7 @@ namespace SceneRenderer::Api
 	{
 		return a_point == ReportPoint::AsyncWorkWriteBack || a_point == ReportPoint::AsyncWorkViews || a_point == ReportPoint::AccumulatedWrites || a_point == ReportPoint::AsyncWorkForward || a_point == ReportPoint::AsyncWork ||
 		       a_point == ReportPoint::AsyncWorkFamilies || a_point == ReportPoint::SceneFrame || a_point == ReportPoint::SceneCoordinatorSegments ||
-		       a_point == ReportPoint::SceneCoordinatorMaterials || a_point == ReportPoint::SceneCoordinatorDelta || a_point == ReportPoint::CaptureCensus ||
+		       a_point == ReportPoint::SceneCoordinatorMaterials || a_point == ReportPoint::SceneCoordinatorDelta ||
 		       a_point == ReportPoint::CaptureGrowth;
 	}
 
@@ -69,7 +65,7 @@ namespace SceneRenderer::Api
 	{
 		return a_point == ReportPoint::SceneCoordinatorGates || a_point == ReportPoint::SceneCoordinatorSet || a_point == ReportPoint::SceneCoordinatorSegments ||
 		       a_point == ReportPoint::SceneCoordinatorMaterials || a_point == ReportPoint::SceneCoordinatorDelta ||
-		       a_point == ReportPoint::SceneCoordinatorLastPass || a_point == ReportPoint::CaptureCensus || a_point == ReportPoint::CaptureGrowth;
+		       a_point == ReportPoint::SceneCoordinatorLastPass || a_point == ReportPoint::CaptureGrowth;
 	}
 
 	/**

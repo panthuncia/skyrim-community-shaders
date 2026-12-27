@@ -176,8 +176,7 @@ bool FooPasses::Setup()
 
 - **A closed gate** gives zero groups or vertices, so the kept recording stays valid and does nothing (`src/RenderGraph/RunGate.h`).
 - **A `OneShot`** (`src/RenderGraph/Frame/OneShot.h`) completes when the stage is submitted. After a dropped frame it is still due, and it is due
-  again when the texture it wrote is replaced. Its work must give the same result if it runs twice. `CS_ORG_DROP_COMMIT_TEST=<n>` drops commits to
-  test it.
+  again when the texture it wrote is replaced. Its work must give the same result if it runs twice.
 - **A new key** builds several graphs again, off the render thread. The old ones draw until then, so the change shows some frames later. That is fine
   for a setting in the menu; game state should use a gate.
 

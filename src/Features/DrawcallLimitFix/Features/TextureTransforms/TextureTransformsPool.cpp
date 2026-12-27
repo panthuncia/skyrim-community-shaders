@@ -20,8 +20,6 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Publication.h"
-#include "StallProbe.h"
-#include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
@@ -425,58 +423,6 @@ namespace DCLF::Features::TextureTransforms
 			built.unread = a_unread;
 		}
 
-		/** @brief The stall probe's watched entry: the first texcoord entry seen scrolling, by material. a_a is null without a pair. */
-		void Watch(const KickInput& a_input, const TextureTransformList& a_list, const std::array<float, 4>* a_a, const std::array<float, 4>* a_b, const Pair& a_pair, const LinedView& a_newest, const Values* a_values, std::uint32_t a_jumps, std::uint32_t a_lerps)
-		{
-			static std::uintptr_t watched = 0;
-			static std::size_t place = 0;
-			const auto keyOf = [&](std::size_t a_entry) { return reinterpret_cast<std::uintptr_t>(a_list.entries[a_entry].material); };
-			const auto jumped = [&](std::size_t a_entry) {
-				bool jump = false;
-				for (std::size_t c = 0; c < 4; ++c) {
-					const float step = a_b[a_entry][c] - a_a[a_entry][c];
-					jump = jump || std::abs(c < 2 ? step - std::round(step) : step) > kTransformJump;
-				}
-				return jump;
-			};
-			const auto& entries = a_list.entries;
-			if (!watched && a_a) {
-				for (place = 0; place < entries.size(); ++place)
-					if (!entries[place].components && (a_a[place][0] != a_b[place][0] || a_a[place][1] != a_b[place][1]) && !jumped(place)) {
-						watched = keyOf(place);
-						break;
-					}
-			} else if (watched && (place >= entries.size() || entries[place].components || keyOf(place) != watched)) {
-				for (place = 0; place < entries.size() && (entries[place].components || keyOf(place) != watched);)
-					++place;
-				// A watched entry the list no longer names gives the watch up.
-				if (place == entries.size())
-					watched = 0;
-			}
-			if (!watched || !a_newest.Has(place))
-				return;
-			const auto& drawn = built.values[place];
-			const auto& newest = a_newest.values[place];
-			StallProbe::TextureWatch watch{ .ns = Util::ClockNs(),
-				.present = a_input.present.present[static_cast<std::size_t>(Snapshot::PresentationClock::Clock::Lane)],
-				.newestTime = a_values->time,
-				.u = drawn[0],
-				.v = drawn[1],
-				.newestU = newest[0],
-				.newestV = newest[1],
-				.key = watched,
-				.jumps = a_jumps,
-				.lerps = a_lerps };
-			if (a_a) {
-				watch.fromTime = a_pair.from->time;
-				watch.toTime = a_pair.to->time;
-				watch.alpha = a_pair.alpha;
-				watch.blend = true;
-				watch.jump = jumped(place);
-			}
-			StallProbe::OnTextureWatch(watch);
-		}
-
 		/** @brief The render's upload: its list's rows from the game half's newest values. Reads no engine memory. */
 		void Sample(Api::FrameRowSetProducer& a_producer)
 		{
@@ -541,8 +487,6 @@ namespace DCLF::Features::TextureTransforms
 				jumps = ::SceneRenderer::Blend::Active().transforms({ .a = a->data(), .b = b->data(), .wraps = built.wraps.data(), .alpha = pair.alpha, .jump = kTransformJump, .entries = static_cast<std::uint32_t>(count), .values = built.values.front().data(), .changed = built.changed.data() });
 				lerped -= jumps;
 				PutRows(*list, newest, relisted, unread, out, changed, variablesChanged);
-				if (StallProbe::On())
-					Watch(*input, *list, pair.from ? a : nullptr, b, pair, newest, values.get(), jumps, static_cast<std::uint32_t>(lerped));
 			}
 			CountPoolLine(count, changed, unread, list ? list->variables : 0u, variablesChanged);
 			Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::TextureTransforms, lerped);

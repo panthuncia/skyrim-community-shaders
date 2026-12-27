@@ -143,10 +143,7 @@ namespace DCLF::Diagnostics
 		// Kept store checks, each run on its store's thread.
 		struct Kept
 		{
-			ParityCounter objects, geometry, drawBound, shadow;
-			// Inputs the kept shadow build lacks, by reason, with the first of each.
-			std::map<std::string, std::uint64_t> shadowMissingBy;
-			std::map<std::string, std::string> shadowMissingFirst;
+			ParityCounter objects, geometry, drawBound;
 			// Extras rows as built, for the newest version and its predecessor.
 			ankerl::unordered_dense::map<std::uint64_t, std::vector<float>> extrasMirrors;
 			ParityCounter extras;

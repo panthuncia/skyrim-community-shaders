@@ -355,12 +355,6 @@ namespace SceneRenderer::Scene
 		channels.retiredPublications.Push(std::move(a_publication));
 	}
 
-	const SetSnapshot* FrameView::AdoptedClaims() const
-	{
-		// Before the first installation DCLF draws nothing.
-		return !NotDrawingYet() && installed && installed->claims ? installed->claims.get() : nullptr;
-	}
-
 	void FrameView::ClearAdoptedDeltas()
 	{
 		for (auto& deltas : frameComponentDeltas)

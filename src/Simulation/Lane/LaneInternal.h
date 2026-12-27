@@ -190,16 +190,7 @@ namespace Simulation::Lane
 
 			bool SpecialPass();
 
-			enum class JoinReason
-			{
-				LanePass,  // the next lane pass's start
-				Done,      // a pass's start found the tail done
-				Special,   // work that needs the engine to itself: a save, a load, a queued move, a pause, the game's reset or end
-				Idle,      // a tick whose idle callbacks were skipped too long, or that found the tail done
-				Other      // a mounted player
-			};
-
-			void Join(JoinReason a_reason);
+			void Join();
 
 			/**
 			 * @brief Main::Update's stage event reset (its first call, SE 35565 +0x1E / AE 36564 +0x3E): kept from a tail that still waits
@@ -216,14 +207,11 @@ namespace Simulation::Lane
 					g_stages = a_stages;
 					g_resetSkipped = false;
 					if (g_outstanding.load(std::memory_order_acquire)) {
-						if (Finished())
-							Join(JoinReason::Done);
-						else if (SpecialPass())
-							Join(JoinReason::Special);
-						else {
+						if (!Finished() && !SpecialPass()) {
 							g_resetSkipped = true;
 							return;
 						}
+						Join();
 					}
 					func(a_stages);
 				}
@@ -231,9 +219,9 @@ namespace Simulation::Lane
 			};
 
 			/** @brief Main thread, in Main::Update: joins the last step's tail, then resets the stage events if this pass's start kept them for it. */
-			inline void JoinAndReset(JoinReason a_reason)
+			inline void JoinAndReset()
 			{
-				Join(a_reason);
+				Join();
 				if (g_resetSkipped && g_stages) {
 					StageReset::func(g_stages);
 					g_resetSkipped = false;

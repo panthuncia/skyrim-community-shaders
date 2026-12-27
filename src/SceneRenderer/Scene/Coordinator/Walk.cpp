@@ -1205,16 +1205,12 @@ namespace SceneRenderer::Scene
 	void Coordinator::ScheduleRoot(const RE::NiAVObject* a_root, bool a_whole)
 	{
 		const auto it = rootDependents.find(a_root);
-		auto& d = placementDeltaStats;
 		if (!a_whole) {
 			// The attach or detach may have changed the root's motion. Read it again now, and reclassify the dependents only if the verdict changed.
-			++d.dirtyRoots;
-			d.rootDependentsListed += it != rootDependents.end() ? it->second.size() : 0;
 			const auto motion = rootMotion.find(a_root);
 			if (motion == rootMotion.end() || RootMovesNow(a_root) == motion->second) {
 				return;
 			}
-			++d.dirtyRootsWhole;
 		}
 		rootMotion.erase(a_root);
 		if (movingRoots.erase(a_root))
@@ -1224,7 +1220,6 @@ namespace SceneRenderer::Scene
 		for (auto* geometry : it->second)
 			if (const auto entry = tracked.find(geometry); entry != tracked.end() && PlacementMatters(entry->second)) {
 				Reclassify(entry->first, entry->second);
-				d.rootDependentsScheduled += a_whole ? 0u : 1u;
 			}
 	}
 
@@ -1754,12 +1749,6 @@ namespace SceneRenderer::Scene
 		if (perFrameWalked)
 			stats.perFrameRelookups += addressesHold ? 0 : 1;
 		// A per-frame entry is taken when an event names it, or always while move events are not gating. A witness walk takes every one.
-		auto& gate = moverGateStats;
-		const bool gating = moveGating;
-		if (perFrameWalked) {
-			++gate.perFrameWalks;
-			gate.ungatedWalks += gating ? 0u : 1u;
-		}
 		for (std::size_t i = 0; perFrameWalked && i < perFrameSet.size();) {
 			auto& item = perFrameSet[i];
 			if (!addressesHold) {
@@ -1774,12 +1763,10 @@ namespace SceneRenderer::Scene
 				perFrameSet.pop_back();
 				continue;
 			}
-			if (gating && !MoverDue(*entry, item.geometry)) {
-				++gate.skipped;
+			if (moveGating && !MoverDue(*entry, item.geometry)) {
 				++i;
 				continue;
 			}
-			gate.due += gating ? 1u : 0u;
 			Schedule(item.geometry, *entry, false);
 			++i;
 		}
@@ -1795,7 +1782,6 @@ namespace SceneRenderer::Scene
 			a_into += order.size() - counted;
 			counted = order.size();
 		};
-		auto& gate = moverGateStats;
 		for (auto* geometry : pendingEvaluation)
 			if (const auto it = tracked.find(geometry); it != tracked.end())
 				Schedule(it->first, it->second);
@@ -1814,8 +1800,6 @@ namespace SceneRenderer::Scene
 		}
 		propertyChanged.clear();
 		count(delta.property);
-		gate.mirrorNodes += mirrorMotionNodes.size();
-		gate.mirrorGeometries += mirrorSkinGeometries.size();
 		for (const void* node : mirrorMotionNodes)
 			ApplyMotionUpdate(node);
 		mirrorMotionNodes.clear();
@@ -1900,10 +1884,6 @@ namespace SceneRenderer::Scene
 		if (!staleGeometrySlots.empty()) {
 			std::sort(staleGeometrySlots.begin(), staleGeometrySlots.end());
 			staleGeometrySlots.erase(std::unique(staleGeometrySlots.begin(), staleGeometrySlots.end()), staleGeometrySlots.end());
-			auto& d = placementDeltaStats;
-			++d.scans;
-			d.staleSlots += staleGeometrySlots.size();
-			d.scanObjects += tables.objects.size();
 			const auto staleObject = [&](std::uint32_t s) {
 				if (s >= tables.objects.size())
 					return false;
@@ -1921,13 +1901,11 @@ namespace SceneRenderer::Scene
 			};
 			std::vector<std::uint32_t> candidates, hits;
 			ObjectsUnder(staleGeometrySlots, true, candidates);
-			d.scanChecked += candidates.size();
 			for (const std::uint32_t s : candidates)
 				if (staleObject(s))
 					hits.push_back(s);
 			for (const std::uint32_t s : hits) {
 				++delta.geometryDirty;
-				++d.scanScheduled;
 				if (const auto it = tracked.find(tables.objectGeometry[s]); it != tracked.end()) {
 					Schedule(it->first, it->second);
 				} else {
@@ -1970,13 +1948,8 @@ namespace SceneRenderer::Scene
 			return !(object.flags & kObjectFree) && tables.objectSeen[s] != walkSerial &&
 			       std::binary_search(refreshedGeometry.begin(), refreshedGeometry.end(), object.geometryIndex);
 		};
-		auto& d = placementDeltaStats;
 		std::vector<std::uint32_t> candidates, hits;
 		ObjectsUnder(refreshedGeometry, false, candidates);
-		++d.scans;
-		d.staleSlots += refreshedGeometry.size();
-		d.scanObjects += tables.objects.size();
-		d.scanChecked += candidates.size();
 		for (const std::uint32_t s : candidates)
 			if (refreshedObject(s))
 				hits.push_back(s);
@@ -1984,7 +1957,6 @@ namespace SceneRenderer::Scene
 			if (const auto it = tracked.find(tables.objectGeometry[s]); it != tracked.end())
 				Schedule(it->first, it->second);
 		delta.geometryDirty += order.size() - third;
-		d.scanScheduled += order.size() - third;
 		EvaluateRound(a_timer, third);
 		refreshedGeometry.clear();
 	}

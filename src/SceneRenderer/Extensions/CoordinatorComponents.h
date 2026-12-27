@@ -121,8 +121,6 @@ namespace SceneRenderer::Api
 		ObservedState ObservedSlot(std::uint32_t a_slot) const;
 		/** @brief Whether a_slot is a layer's. A publication claims a layer with its base geometry. */
 		bool LayerSlot(std::uint32_t a_slot) const;
-		/** @brief How many entries hold a_veto, across every component. */
-		std::uint32_t VetoCount(std::uint8_t a_veto) const;
 		/** @brief Asks for the commit to run live, so settle is called, whatever the vetoes. */
 		void SetCommitLive(bool a_live) const;
 		/** @brief Requeues a_entry. Does nothing when it is not tracked. */
@@ -207,9 +205,6 @@ namespace SceneRenderer::Extensions
 {
 	/** @brief Any thread, after InstallFeatures. Whether the component that follows a_class takes its objects. */
 	bool EntryClassTaken(Api::EntryClass a_class);
-	/**
-	 * @brief Game thread, in the game half. Calls every component's adoption hook in registration order.
-	 * a_claims is null until claims are installed.
-	 */
-	void ComponentsAdopt(std::uint32_t a_frame, const void* a_claims, std::span<const std::vector<std::shared_ptr<const void>>> a_deltas);
+	/** @brief Game thread, in the game half. Calls every component's adoption hook in registration order. */
+	void ComponentsAdopt(std::span<const std::vector<std::shared_ptr<const void>>> a_deltas);
 }

@@ -10,7 +10,7 @@
 * @brief The engine render half's side effects that game code reads, produced by CS on the game thread.
 *
 * The engine's own writes are turned off where that is
-* safe, so each value has one producer, and the cadence test mode's skipped updates get the same values as rendered ones.
+* safe, so each value has one producer, and an update no render draws gets the same values as a rendered one.
 *
 * - Render stages 5 to 9 of the main thread's set are signalled by CS, not where the engine's draws were (AfterGroup): all at
 *   the update's copy group's seal, the capture's end (Snapshot/CopyGroup.h).
@@ -58,9 +58,6 @@ namespace Snapshot::SideEffects
 	* Update grass jobs that job threads reached in the update, run here instead.
 	*/
 	void AtFrameJobsJoined();
-
-	/** @brief Game thread, at the update's copy group's seal, after the render half ran a_renders times (0 for a skipped update). */
-	void AtSeal(std::uint32_t a_renders);
 
 	/**
 	* @brief The main thread at the update's copy group's seal, once per update: the engine's jobs that wait for stages 5 to 9 may run.

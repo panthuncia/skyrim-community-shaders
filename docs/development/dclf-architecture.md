@@ -390,7 +390,7 @@ The tree (`SceneRenderer/Gpu/SceneTree.h`) has one entry per scene object with a
 ordered node come. Only the composer's lane changes it. Readers pin an immutable version.
 
 Messages may arrive in any order, with the same result as in the order of their numbers. A detach is therefore two messages, one numbered before the engine's change and one after:
-another thread can still capture the child in between. `CS_DCLF_TREE_CHECK=n` compares the tree with a plain one that gets the same messages.
+another thread can still capture the child in between.
 
 ### Texture transforms and frame variables
 
@@ -409,7 +409,7 @@ All growable buffers are versions in pooled memory (`SceneRenderer/Gpu/PooledBac
 - **The clock** (`RenderGraph/Async/Retirement.h`) advances when the GPU completes a frame, and is not a count of frames. A frame binds what it read to its last
   submission, and memory is reused once the clock has passed it.
 - **Work may wait only for work that is already submitted.** Before the present, the frame's own work may not be. `SealedGpuPoint()` names the last point that is safe to wait for.
-- **Shrinking.** A buffer that the scene used at most a quarter of for some seconds goes back to a size that fits (`CS_DCLF_SHRINK`).
+- **Shrinking.** A buffer that the scene used at most a quarter of for some seconds goes back to a size that fits.
 - **Destruction** happens on the graph's cleanup lane, never on the render thread.
 
 ### Descriptor ownership
@@ -976,7 +976,6 @@ The main view's alpha-tested trees are lit in compute from IDs too (`Features/Fo
 - `foliage.lists` sorts the pixels by pipeline and material, `foliage.pose` runs the vertex stage for the visible draws, and `foliage.light` runs the pixel
   stage's code.
 - A draw that finds no room in the records or the posed vertices is drawn as an ordinary object.
-- `CS_DCLF_FOLIAGE_CHECK=1` draws both ways and compares.
 - Interiors, other views and trees with projected or PBR materials do not use it.
 
 #### LOD gates: the scene side
@@ -1130,6 +1129,3 @@ What nobody draws is a gap, and the log names it (`[DCLF] <family>: '<name>' is 
 - classes DCLF refuses, such as an object with another plugin's shader, or a buffer that has no stable place and no copy;
 - objects that still wait for a pipeline or a texture;
 - the reflection mode with silhouettes.
-
-`CS_DCLF_COVERAGE_STRICT=1` makes each one an error and also walks the scene now and then, to name geometry that nothing tracks. It is a test switch: in normal
-play nothing walks the scene.

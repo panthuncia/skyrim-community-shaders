@@ -9,7 +9,6 @@
 #include "EnginePorts/MainTick.h"
 #include "Features/CameraLatencyFix/UpdateChain.h"
 #include "RenderGraph/Fatal.h"
-#include "Scheduling/EngineTrace.h"
 #include "Utils/FrameTiming.h"
 #include "Utils/Runtime.h"
 #include "Utils/VersionedRelocation.h"
@@ -23,13 +22,6 @@ namespace Simulation::Lane
 
 	namespace detail
 	{
-		namespace Trace = Scheduling::EngineTrace;
-
-		/** @brief What the LaneCall and LaneCallDelta sites call, for the capture's timeline. */
-		constexpr std::array kCallNames{ "start the frame jobs", "tree manager", "wait for list 1 (job event 0x18)", "projectiles", "hazards", "magic casters", "ImageSpace block",
-			"screen splatter", "grid update", "pending projectiles", "temp node roots", "process lists", "AE queue 1", "AE queue 2", "AE queue 3", "AE queue 4", "AE queue 5" };
-		constexpr std::array kDeltaCallNames{ "interface effects", "temp effects" };
-
 		/** @brief A call or jump site: SE function id and offset, AE function id and offset (the same on AE 1.6.1170 and 1.7.104). */
 		std::uintptr_t At(int a_seFn, std::ptrdiff_t a_seOff, int a_aeFn, std::ptrdiff_t a_aeOff)
 		{
@@ -79,7 +71,7 @@ namespace Simulation::Lane
 				if (g_mainOnly)
 					return;
 				// A lane pass: the last step's tail joined, and the stage events reset if this pass's start kept them for it.
-				Tail::JoinAndReset(Tail::JoinReason::LanePass);
+				Tail::JoinAndReset();
 				// Nothing runs beside the main thread until the frame jobs start: the idle callbacks run here, so the tick does
 				// not wait for this pass's fresh tail to run them.
 				RenderGraph::Engine::MainTick::RunIdle();
@@ -87,15 +79,9 @@ namespace Simulation::Lane
 					PollInput();
 				// The player's main iteration first, with the main iteration's delta, before any frame job reads it.
 				Physics::FrontBegin();
-				{
-					const Trace::Scope traced(Trace::Part::Player, "Main::UpdatePlayer");
-					UpdatePlayerOriginal(g_pass.main);
-					CameraLatency::UpdateChain::PollIfPlayerDidNot(*g_realDelta);
-				}
-				{
-					const Trace::Scope traced(Trace::Part::Player, "player movement and animation");
-					PlayerMovementAndAnimation();
-				}
+				UpdatePlayerOriginal(g_pass.main);
+				CameraLatency::UpdateChain::PollIfPlayerDidNot(*g_realDelta);
+				PlayerMovementAndAnimation();
 				Physics::FrontEnd();
 				EnterLaneTime();
 				func();
@@ -114,8 +100,7 @@ namespace Simulation::Lane
 			{
 				if (!g_pass.active) {
 					// A paused pass runs Papyrus, the task queues and the garbage collector inline, which needs the engine to itself.
-					Tail::JoinAndReset(Tail::JoinReason::Special);
-					const Trace::Scope traced(Trace::Part::Player, "Main::UpdatePlayer");
+					Tail::JoinAndReset();
 					func(a_main);
 					return;
 				}
@@ -124,15 +109,9 @@ namespace Simulation::Lane
 				PollInput();
 				// The player phase does not run beside the tail's Havok step, and the step waits for it.
 				Physics::FrontBegin();
-				{
-					const Trace::Scope traced(Trace::Part::Player, "Main::UpdatePlayer");
-					func(a_main);
-					CameraLatency::UpdateChain::PollIfPlayerDidNot(*g_realDelta);
-				}
-				{
-					const Trace::Scope traced(Trace::Part::Player, "player movement and animation");
-					PlayerMovementAndAnimation();
-				}
+				func(a_main);
+				CameraLatency::UpdateChain::PollIfPlayerDidNot(*g_realDelta);
+				PlayerMovementAndAnimation();
 				Physics::FrontEnd();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -163,8 +142,6 @@ namespace Simulation::Lane
 			{
 				if (g_mainOnly)
 					return 0;
-				static_assert(N < kCallNames.size());
-				const Trace::Scope traced(Trace::Part::EngineCall, kCallNames[N]);
 				return func(a, b, c, d);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -181,7 +158,6 @@ namespace Simulation::Lane
 					Tail::OpenWindow(Tail::WindowSite::TempEffects);
 				if (g_mainOnly)
 					return;
-				const Trace::Scope traced(Trace::Part::EngineCall, kDeltaCallNames[N]);
 				func(a_this, a_delta);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -250,12 +226,9 @@ namespace Simulation::Lane
 			// A rider's 3D follows its mount's, which the tail's world pass updates: join first.
 			if (Tail::g_outstanding.load(std::memory_order_acquire)) {
 				if (auto* player = RE::PlayerCharacter::GetSingleton(); player && player->IsOnMount())
-					Tail::Join(Tail::JoinReason::Other);
+					Tail::Join();
 			}
-			{
-				const Trace::Scope traced(Trace::Part::Player, "player 3D");
-				Player3D();
-			}
+			Player3D();
 			// Without the engine's frame-time smoothing: it drops the longest of the last samples, and the passes alternate
 			// short main-only passes with longer lane passes, so the smoothed deltas would sum to less than the wall clock.
 			auto* smoothing = reinterpret_cast<std::uint8_t*>(REL::RelocationID(508788, 380751).address());
@@ -263,7 +236,6 @@ namespace Simulation::Lane
 			*smoothing = 0;
 			TimeManager::func(g_pass.main);
 			*smoothing = userSmoothing;
-			Trace::PassEnds();
 			g_totalPasses.fetch_add(1, std::memory_order_relaxed);
 			FrameTiming::OnMainPass(g_pass.lane);
 			if (g_pass.lane) {

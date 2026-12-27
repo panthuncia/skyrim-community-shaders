@@ -32,7 +32,6 @@
 #include <mutex>
 #include <shared_mutex>
 #include <string>
-#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -1556,27 +1555,14 @@ namespace TextureStreaming
 		return false;
 	}
 
-	namespace
-	{
-		// A test's slow disk: what a late window looks like.
-		void TestDelay()
-		{
-			static const std::uint32_t delay = SwitchNumber("CS_DCLF_TEX_STREAM_DELAY_MS", 0);
-			if (delay)
-				std::this_thread::sleep_for(std::chrono::milliseconds(delay));
-		}
-	}
-
 	void BuildWindow(TextureId a_id, std::uint32_t a_top)
 	{
-		TestDelay();
 		if (const auto texture = Find(a_id))
 			Build(*texture, a_top);
 	}
 
 	std::shared_ptr<PendingWindow> BuildWindowAsync(TextureId a_id, std::uint32_t a_top)
 	{
-		TestDelay();
 		const auto texture = Find(a_id);
 		auto pending = texture ? BuildAsync(texture, a_top) : nullptr;
 		StartNextUpgrade(a_id);

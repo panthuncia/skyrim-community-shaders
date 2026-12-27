@@ -10,7 +10,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameClock.h"
-#include "StallProbe.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Clocks.h"
 
@@ -31,7 +30,6 @@ namespace Snapshot
 		{
 			std::shared_ptr<const void> object;
 			std::uint64_t afterFrame = 0;
-			const std::type_info* kind = nullptr;
 			std::uint64_t doneSince = 0;  // the drain that first found its GPU work done
 		};
 
@@ -42,44 +40,6 @@ namespace Snapshot
 		constexpr std::uint64_t kMostCarries = 240;
 		// Each drain lets go of at least this share of what waits, so a backlog shrinks geometrically whatever the budget.
 		constexpr std::size_t kLeastShare = 64;
-
-		/** @brief The stall probe's release times in one drain, by type. Main thread. */
-		struct ReleaseTimes
-		{
-			struct Row
-			{
-				std::uint32_t count = 0;
-				std::int64_t ticks = 0;
-			};
-			std::unordered_map<const std::type_info*, Row> entries, engine;
-
-			/** @brief The rows of 0.5 ms or more, longest first, into the update's record. */
-			static void Note(const char* a_what, std::unordered_map<const std::type_info*, Row>& a_rows, bool a_raw)
-			{
-				std::vector<std::pair<const std::type_info*, Row>> rows(a_rows.begin(), a_rows.end());
-				a_rows.clear();
-				std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.second.ticks > b.second.ticks; });
-				std::string text;
-				for (std::size_t i = 0; i < rows.size() && i < 6; ++i) {
-					const double ms = Util::TicksToMs(rows[i].second.ticks);
-					if (ms < 0.5)
-						break;
-					// A local type's name spells its function out; the part after the last scope is enough.
-					std::string_view name = a_raw ? rows[i].first->raw_name() : rows[i].first->name();
-					if (const auto scope = name.rfind("::"); scope != std::string_view::npos)
-						name.remove_prefix(scope + 2);
-					text += fmt::format(" {} x{} {:.1f}", name, rows[i].second.count, ms);
-				}
-				if (!text.empty())
-					StallProbe::NoteSlow(fmt::format("{}:{}", a_what, text));
-			}
-		};
-
-		ReleaseTimes& Times()
-		{
-			static auto* times = new ReleaseTimes;
-			return *times;
-		}
 
 		/** @brief One lane: any thread pushes; its one drainer keeps what the GPU still uses. */
 		struct LaneState
@@ -131,17 +91,15 @@ namespace Snapshot
 		/**
 		* @brief Lets go of the entries whose GPU work is done, in push order. With a budget (QPC ticks, 0: none) it stops at the first
 		* done entry past the budget, and what is left waits for the next drain. Every drain lets go of at least a 1/kLeastShare share of
-		* what waits, and of every done entry that already waited kMostCarries drains, so the lane never grows without bound. a_timed:
-		* the stall probe times each release.
+		* what waits, and of every done entry that already waited kMostCarries drains, so the lane never grows without bound.
 		*/
-		void Drain(LaneState& a_lane, std::int64_t a_budget, bool a_timed)
+		void Drain(LaneState& a_lane, std::int64_t a_budget)
 		{
 			auto& waiting = a_lane.waiting;
 			a_lane.queue.Drain([&](Entry&& a_entry) { waiting.push_back(std::move(a_entry)); });
 			const std::uint64_t drain = ++a_lane.drains;
 			const auto start = Util::ClockTicks();
 			const std::size_t least = std::max<std::size_t>(1, waiting.size() / kLeastShare);
-			auto& times = Times();
 			std::vector<Entry> gpuBusy;  // in order, put back in front
 			std::size_t released = 0;
 			while (!waiting.empty()) {
@@ -157,29 +115,14 @@ namespace Snapshot
 				if (a_budget && released >= least && !overdue && Util::ClockTicks() - start >= a_budget)
 					break;
 				auto object = std::move(entry.object);
-				const auto* kind = entry.kind;
 				waiting.pop_front();
 				++released;
-				if (!a_timed) {
-					object.reset();
-					continue;
-				}
-				const auto at = Util::ClockTicks();
 				object.reset();
-				auto& row = times.entries[kind];
-				++row.count;
-				row.ticks += Util::ClockTicks() - at;
 			}
 			const std::size_t left = waiting.size();
 			for (auto it = gpuBusy.rbegin(); it != gpuBusy.rend(); ++it)
 				waiting.push_front(std::move(*it));
 			a_lane.retired.fetch_add(released, std::memory_order_relaxed);
-			if (a_timed) {
-				ReleaseTimes::Note("retire entries", times.entries, false);
-				ReleaseTimes::Note("retire engine last refs", times.engine, true);
-				if (left)
-					StallProbe::NoteSlow(fmt::format("retire left {} for later", left));
-			}
 			Util::AtomicMax(a_lane.mostWaiting, gpuBusy.size());
 			Util::AtomicMax(a_lane.mostLeft, left);
 		}
@@ -193,18 +136,13 @@ namespace Snapshot
 
 	namespace Retire
 	{
-		void PushKind(Lane a_lane, std::shared_ptr<const void> a_object, std::uint64_t a_afterFrame, const std::type_info& a_kind)
+		void Push(Lane a_lane, std::shared_ptr<const void> a_object, std::uint64_t a_afterFrame)
 		{
 			if (!a_object)
 				return;
 			auto& lane = LaneOf(a_lane);
 			lane.pushed.fetch_add(1, std::memory_order_relaxed);
-			// CS_HOLDERS_STRESS: what the world's end lets go of on the frame lane goes after the scene lane's first passes out of the
-			// world, as it does when a parked render thread lets go late.
-			if (a_lane == Lane::Frame && Holders::WorldEnding())
-				if (const auto stress = Holders::StressFrames())
-					a_afterFrame = (std::max)(a_afterFrame, NewestFrame() + stress);
-			lane.queue.Push(Entry{ std::move(a_object), a_afterFrame, &a_kind });
+			lane.queue.Push(Entry{ std::move(a_object), a_afterFrame });
 		}
 
 		namespace
@@ -311,7 +249,7 @@ namespace Snapshot
 				// Not older than the newest frame when any of them was gathered.
 				const auto afterFrame = NewestFrame();
 				for (auto& slice : slices)
-					PushKind(Lane::Engine, std::move(slice), afterFrame, typeid(Gathered));
+					Push(Lane::Engine, std::move(slice), afterFrame);
 			}
 		}
 
@@ -387,16 +325,7 @@ namespace Snapshot
 						children->objects.emplace_back(child.get());
 				Push(Lane::Engine, std::move(children), 0);
 			}
-			if (!StallProbe::On()) {
-				a_object->DecRefCount();
-				return;
-			}
-			const auto* kind = &typeid(*a_object);
-			const auto start = Util::ClockTicks();
 			a_object->DecRefCount();
-			auto& row = Times().engine[kind];
-			++row.count;
-			row.ticks += Util::ClockTicks() - start;
 		}
 
 		void ReleaseEngine(RE::NiPointer<RE::NiRefObject>& a_reference)
@@ -434,15 +363,15 @@ namespace Snapshot
 				return frequency.QuadPart * kEngineBudgetUs / 1'000'000;
 			}();
 			PushGathered();
-			Drain(LaneOf(Lane::Frame), 0, StallProbe::On());
-			Drain(LaneOf(Lane::Engine), loading ? 0 : budget, StallProbe::On());
+			Drain(LaneOf(Lane::Frame), 0);
+			Drain(LaneOf(Lane::Engine), loading ? 0 : budget);
 			SendHandover();
 			Holders::Service(Holders::Side::Game);
 		}
 
 		void DrainRender()
 		{
-			Drain(LaneOf(Lane::Render), 0, false);
+			Drain(LaneOf(Lane::Render), 0);
 			Holders::Service(Holders::Side::Render);
 		}
 

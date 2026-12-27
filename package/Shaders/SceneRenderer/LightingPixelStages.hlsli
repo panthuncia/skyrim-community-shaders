@@ -176,23 +176,8 @@ float3 FoliageWeights(float3 a_edges)
 	const float slope = abs(dot(weights10, clipZ) / dot(weights10, clipW) - depth00) + abs(dot(weights01, clipZ) / dot(weights01, clipW) - depth00);
 	const float ownDepth = lerp(FoliageDepthRange.x, FoliageDepthRange.y, dot(weights, clipZ) / dot(weights, clipW));
 	const float depthRoom = slope / 16.0 + 1e-6;
-	const bool hidden = ownDepth > depth + depthRoom;
-#		if defined(DCLF_FOLIAGE_CHECK)
-	{
-		// The pixel lies in the triangle its ID names.
-		const float3 room = abs(weights10 - weights00) + abs(weights01 - weights00);
-		RWByteAddressBuffer counts = ResourceDescriptorHeap[FoliageCountsIndex];
-		uint scratch;
-		counts.InterlockedAdd(kCountFoliageChecked, 1, scratch);
-		if (any(weights < -room / 64.0))
-			counts.InterlockedAdd(kCountFoliageOutside, 1, scratch);
-		if (hidden)
-			counts.InterlockedAdd(kCountFoliageHidden, 1, scratch);
-	}
-#		else
-	if (hidden)
+	if (ownDepth > depth + depthRoom)
 		return;
-#		endif
 
 	uint2 uvs[3];
 	float3 previous[3], axis0[3], axis1[3], axis2[3], model[3];
@@ -247,40 +232,11 @@ float3 FoliageWeights(float3 a_edges)
 	// The triangle's winding on the screen, from the determinant of its clip vertices.
 	const PS_OUTPUT output = DCLFPulledPixel(input, (dot(edges, clipW) > 0.0) == (FoliageFrontCCW != 0), number);
 	const float4 values[8] = { output.Diffuse, output.MotionVectors, output.NormalGlossiness, output.Albedo, output.Specular, output.Reflectance, output.Masks, output.Masks2 };
-#		if defined(DCLF_FOLIAGE_CHECK)
-	// The raster draws shaded the pixel too, before this. The motion is compared in pixels, the rest relative to the larger value.
-	RWByteAddressBuffer differences = ResourceDescriptorHeap[FoliageCountsIndex];
-	uint apartTargets = 0;
-	[unroll] for (uint t = 0; t < 8; ++t)
-	{
-		Texture2D<float4> target = ResourceDescriptorHeap[FoliageTargetIndices[t >> 2][t & 3]];
-		const float4 drawn = target.Load(int3(pixel, 0));
-		// A half-float target holds the motion in steps of 1/1024 of its size, and none past its range.
-		const float4 value = t == 1 ? clamp(values[t], -65504.0, 65504.0) : values[t];
-		const float4 apart = t == 1 ? max(abs(drawn - value) - max(abs(drawn), abs(value)) / 1024.0, 0.0) : abs(drawn - value);
-		const float4 relative = apart / max(max(abs(drawn), abs(values[t])), 0.125);
-		// Not the alpha, which some of the formats don't hold: each target has the same.
-		const float difference = t == 1 ? max(apart.x * size.x, apart.y * size.y) : max(max(relative.x, relative.y), relative.z);
-		uint ignored;
-		if (!(difference <= 1.0 / 16.0))
-			apartTargets |= 1u << t;
-		if (hidden)
-			continue;
-		if (!(difference <= 1.0 / 16.0))
-			differences.InterlockedAdd(kCountFoliageDiffers + t * 4, 1, ignored);
-		differences.InterlockedAdd(kCountFoliageDifference + t * 4, uint(min(difference, 4.0) * 1024.0 + 0.5), ignored);
-		differences.InterlockedMax(kCountFoliageLargest + t * 4, asuint(max(difference, 0.0)), ignored);
-	}
-	uint scratch;
-	if (hidden && apartTargets == 0)
-		differences.InterlockedAdd(kCountFoliageMissed, 1, scratch);
-#		else
 	[unroll] for (uint t = 0; t < 8; ++t)
 	{
 		RWTexture2D<float4> target = ResourceDescriptorHeap[FoliageTargetIndices[t >> 2][t & 3]];
 		target[pixel] = values[t];
 	}
-#		endif
 }
 #	else
 #		if DCLF_EARLY_DEPTH

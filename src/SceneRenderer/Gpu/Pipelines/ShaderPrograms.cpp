@@ -43,7 +43,6 @@
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "ShaderCache.h"
 #include "Utils/SharedShaderStore.h"
-#include "Utils/Switches.h"
 #include <ORGModuleServices/PipelineRegistry.h>
 
 #include "TextureStreaming/Streamer.h"
@@ -476,11 +475,6 @@ namespace SceneRenderer
 			request.warningsAsErrors = false;
 			request.debugInfo = ShaderDebug();
 			request.languageVersion = L"2018";  // CS's shaders are written for FXC's semantics
-			if (a_pixel && !a_depthOnly && a_sourceName == kSourcePath) {
-				static const auto s_arguments = ::Switches::List("CS_LIGHTING_DXC_ARGS");
-				for (const auto& argument : s_arguments)
-					request.arguments.push_back(Widen(argument));
-			}
 			// The stage cache and the program builds hold each artifact; a second copy in the compiler would only double them.
 			request.keepInMemory = false;
 			request.includeDirectories = { kShaderDirectory };
@@ -533,8 +527,6 @@ namespace SceneRenderer
 			case FoliageStage::Light:
 				request.defines.push_back({ L"DCLF_FOLIAGE", L"1" });
 				request.defines.push_back({ DxilStages::kFoliageLightDefine, L"1" });
-				if (FoliageVisibility::Checked())
-					request.defines.push_back({ L"DCLF_FOLIAGE_CHECK", L"1" });
 				break;
 			}
 			// A colour stage of a pipeline that writes depth and may drop fragments keeps the late depth test (ShaderStageSpec::lateDepth).

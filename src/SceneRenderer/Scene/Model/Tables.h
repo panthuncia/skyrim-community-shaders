@@ -484,15 +484,16 @@ namespace SceneRenderer
 		{
 			retiring.push_back({ a_kind, a_owner, a_slot, a_extra, slotEpoch });
 		}
-		/** @brief Call ResetObject first. */
+		/**
+		 * @brief Call ResetObject first. The retirement chain node is held by publications, not tables. A reader that keeps only
+		 * tables keeps no slot from reuse.
+		 */
 		void RetireObject(std::uint32_t a_slot)
 		{
 			Retire(kRetiredObject, a_slot);
 			++objectsRetiring;
 		}
 		std::uint32_t CountLive() const { return static_cast<std::uint32_t>(objects.size() - objectFree.size() - objectsRetiring); }
-		// The retirement chain node is held by publications, not tables. A reader that keeps only tables keeps no slot from reuse.
-		std::uint64_t publishedSequence = 0;  // the scene publication it was published with (the retirement report's held snapshots)
 		void GrowObjects(std::size_t a_count);
 		/** @brief Returns a slot to the free state, but not to the free list. Releases its owner and its block's. */
 		void ResetObject(std::uint32_t a_slot);

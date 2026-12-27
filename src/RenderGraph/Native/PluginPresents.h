@@ -27,7 +27,7 @@ namespace RenderGraph::Engine::Native::PluginPresents
 {
 	using PresentFn = HRESULT(WINAPI*)(IDXGISwapChain*, UINT, UINT);
 
-	/** @brief Whether plugins' Present hooks run on the game thread: native with a render thread, unless CS_NATIVE_PRESENT_HOOKS=0. Any thread. */
+	/** @brief Whether plugins' Present hooks run on the game thread: native with a render thread. Any thread. */
 	bool On();
 
 	/** @brief Native made a_swapChain, and no plugin has seen it: notes its Present as it is without a hook. */

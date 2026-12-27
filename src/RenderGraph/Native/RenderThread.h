@@ -168,7 +168,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 	void OnAdopted();
 
 	/**
-	 * @brief Game thread, at a publish: a_old (dropped by the cadence, or replaced before a render took it) is never rendered. Its DCLF
+	 * @brief Game thread, at a publish: a_old (replaced before a render took it) is never rendered. Its DCLF
 	 * scene fragment goes on in a_fresh's ticket when that one took none.
 	 */
 	void Superseded(const Snapshot::FrameSnapshot& a_old, const Snapshot::FrameSnapshot& a_fresh);

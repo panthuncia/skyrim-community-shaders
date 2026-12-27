@@ -8,7 +8,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/GameCamera.h"
 #include "Snapshot/Retire.h"
-#include "StallProbe.h"
 #include "State.h"
 
 #include "Snapshot/FaceTint.h"
@@ -66,7 +65,7 @@ namespace Snapshot::SideEffects
 
 		struct Stats
 		{
-			std::uint64_t updates = 0, skipped = 0, engineStagesSkipped = 0;
+			std::uint64_t updates = 0, engineStagesSkipped = 0;
 			std::uint64_t decalsAccepted = 0, decalsStuck = 0, fadeEnables = 0;
 			std::uint64_t actors = 0, actorsInView = 0, actorsHidden = 0, actorsFadedIn = 0, actorsNoFadeNode = 0;
 			// Where the pre-cull's spheres came from: the actor family's published records, the live root bound, or the actor's last
@@ -184,8 +183,6 @@ namespace Snapshot::SideEffects
 					return;
 				}
 				func(a_stage);
-				if (a_stage >= 5 && a_stage <= 9)
-					StallProbe::OnLookHop(StallProbe::LookHop::Stage, static_cast<float>(a_stage));
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -878,13 +875,6 @@ namespace Snapshot::SideEffects
 		RunDeferred<kGrassJob>();
 	}
 
-	void AtSeal(std::uint32_t a_renders)
-	{
-		if (!installed)
-			return;
-		stats.skipped += a_renders == 0 ? 1 : 0;
-	}
-
 	void AfterGroup()
 	{
 		if (!installed)
@@ -950,11 +940,11 @@ namespace Snapshot::SideEffects
 		const auto maskBefore = groupStats.maskBefore.load(std::memory_order_relaxed), maskAfter = groupStats.maskAfter.load(std::memory_order_relaxed);
 		const double perUpdate = s.updates ? 1.0 / static_cast<double>(s.updates) : 0.0;
 		return fmt::format(
-				   "[Snapshot] side effects over {} updates ({} skipped): stages 5-9 signalled {} times by CS at the seal, {} engine signals skipped; "
+				   "[Snapshot] side effects over {} updates: stages 5-9 signalled {} times by CS at the seal, {} engine signals skipped; "
 				   "frame counter {}; render-unsafe bit cleared {} times (last mask {:#x} to {:#x}); decals accepted {} ({} stuck in the test states); fade enables {}; "
 				   "actor pre-cull {:.1f} actors an update, {:.1f} in view, {:.1f} not visible, {:.1f} faded in, {:.1f} without a fade node "
 				   "(spheres {:.1f} published, {:.1f} live, {:.2f} held over a zero live bound)",
-				   s.updates, s.skipped, signalled, s.engineStagesSkipped, FrameCounter(), maskClears, maskBefore, maskAfter, s.decalsAccepted,
+				   s.updates, signalled, s.engineStagesSkipped, FrameCounter(), maskClears, maskBefore, maskAfter, s.decalsAccepted,
 				   s.decalsStuck, s.fadeEnables, double(s.actors) * perUpdate, double(s.actorsInView) * perUpdate, double(s.actorsHidden) * perUpdate,
 				   double(s.actorsFadedIn) * perUpdate, double(s.actorsNoFadeNode) * perUpdate, double(s.actorsPublished) * perUpdate,
 				   double(s.actorsLive) * perUpdate, double(s.actorsHeld) * perUpdate) +

@@ -15,15 +15,6 @@ namespace SceneRenderer::Scene
 			AttachEvent,
 			CategoryWalk,
 		};
-		/** @brief A tracked geometry ValidateSlice found under another category node in the engine. */
-		struct ValidationSuspect
-		{
-			RE::BSGeometry* geometry = nullptr;  // a key, checked again only while tracked
-			std::uint64_t captured = 0;          // its mirror record's number
-			std::uint64_t number = 0;            // an event number taken after the engine was read
-			std::uint64_t round = 0;             // SceneTracker::HeldDetachRounds after the engine was read
-		};
-		std::vector<ValidationSuspect> validationSuspects;
 		std::uint64_t subtreesUnmirrored = 0;       // since the last report: a category walk's subtrees with a record missing (Miss::Unmirrored)
 		std::uint64_t geometriesUnmirrored = 0;     // tracked geometries with no mirror record (Miss::Unmirrored)
 		std::uint64_t categoryChildrenMissing = 0;  // a new category node with no mirror record (Miss::Unmirrored)
@@ -73,21 +64,5 @@ namespace SceneRenderer::Scene
 		static constexpr std::size_t kGeometryFanoutMin = 64;
 		std::vector<SubtreePrep> subtreePreps;
 		std::vector<std::pair<std::uint32_t, std::uint32_t>> subtreeGeometryIndex;  // PrepareSubtrees' scratch: (prep, geometry) flattened
-		struct AttachStats
-		{
-			std::uint64_t mirrorBatches = 0, mirrorCaptures = 0, mirrorPooled = 0, mirrorRecords = 0;
-			double mirrorPrepareMs = 0.0, mirrorApplyMs = 0.0;
-			std::uint64_t geometryRounds = 0, geometryPooled = 0, geometries = 0, geometriesPooled = 0;
-			std::uint64_t categoriesLeft = 0, categoryMembersDropped = 0, rootsLeftScanned = 0;
-			static constexpr std::size_t kMirrorKinds = 5;
-			std::array<std::uint64_t, kMirrorKinds> mirrorKindEvents{};
-			std::array<double, kMirrorKinds> mirrorKindMs{};
-			std::uint64_t replaysSkipped = 0, replaysWalked = 0, updatesKept = 0, updatesForgotten = 0;
-			std::uint64_t structuralEvents = 0, detachedGeometries = 0, detachedErased = 0, leafKeys = 0, leafHolds = 0;
-			// Records a detach left because a capture numbered after it had taken them again (SceneMirror::Below).
-			std::uint64_t detachKeptNewer = 0;
-			std::uint64_t orphans = 0;  // SceneMirror::TakeOrphans
-			double ancestorMs = 0.0, detachMs = 0.0, mergeMs = 0.0, leafMs = 0.0;
-		} attachStats;
 	};
 }

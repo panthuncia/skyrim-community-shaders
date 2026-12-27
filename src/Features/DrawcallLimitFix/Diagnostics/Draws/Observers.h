@@ -21,7 +21,6 @@ namespace DCLF::Diagnostics
 	struct ExtrasSent;
 	template <class Store>
 	struct StoreUpdated;
-	struct ShadowBuilt;
 	struct GeometryPosted;
 	struct MeshRowSent;
 	struct MainGraphPasses;
@@ -45,7 +44,6 @@ namespace DCLF::Diagnostics
 	void CheckObjectRecords(const StoreUpdated<Draws::ObjectRecordStore>& a_updated);
 	void CheckGeometryDraws(const StoreUpdated<Draws::GeometryStore>& a_updated);
 	void CheckDrawBound(const StoreUpdated<Draws::DrawBoundStore>& a_updated);
-	void CheckKeptShadow(const ShadowBuilt& a_built);
 	// CS_DCLF_PARITY. Every resident slot's shading row sampled, every 60 colour epochs.
 	void CheckShadingSampled(const SceneTables& a_tables);
 }

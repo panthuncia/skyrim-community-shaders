@@ -31,8 +31,6 @@ namespace SceneRenderer::ScenePublish::TreeLane
 		{
 			org::async::SingleConsumerInbox<Edit> inbox;
 			Tree tree;
-			std::unique_ptr<PlainScene> plain;  // the check's
-			std::uint64_t plainFloor = 0;       // the floor at the last Compare
 			// The lane's.
 			std::deque<Edit> waiting;
 		};
@@ -87,17 +85,12 @@ namespace SceneRenderer::ScenePublish::TreeLane
 		}
 	}
 
-	void Install(void (*a_wake)(), bool a_checked)
+	void Install(void (*a_wake)())
 	{
 		g_wake = a_wake;
 		auto* lane = new Lane();
-		if (a_checked)
-			lane->plain = std::make_unique<PlainScene>();
-		for (const auto& root : g_roots) {
+		for (const auto& root : g_roots)
 			lane->tree.AddRoot(&root);
-			if (a_checked)
-				lane->plain->AddRoot(&root);
-		}
 		g_lane = lane;
 	}
 
@@ -185,8 +178,6 @@ namespace SceneRenderer::ScenePublish::TreeLane
 				continue;
 			}
 			tree.Apply(edit.message);
-			if (g_lane->plain)
-				g_lane->plain->Add(edit.message);
 			if (edit.values)
 				a_values(*edit.values);
 			applied.push_back(std::move(edit.records));
@@ -213,13 +204,6 @@ namespace SceneRenderer::ScenePublish::TreeLane
 		g_held.store(tree.Held(), std::memory_order_relaxed);
 		g_entries.store(tree.Size(), std::memory_order_relaxed);
 		return waiting.empty();
-	}
-
-	bool Compare(const std::function<const SortPlace*(const void*)>& a_place, TreeReport& a_report)
-	{
-		// An end may be numbered below the floor and not be here yet. One from before the last call is.
-		g_lane->plain->Settle(std::exchange(g_lane->plainFloor, Applied()));
-		return g_lane->plain->Compare(g_lane->tree.Last(), a_place, a_report);
 	}
 
 	Tree& LaneTree() { return g_lane->tree; }

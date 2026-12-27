@@ -14,18 +14,6 @@ namespace SceneRenderer::Eligibility
 {
 	// Geometry under a billboard turns to the drawn camera, so its rows need a turn. A switch draws one child at a time.
 	// An ordered node orders its leaves' blended passes, and that order does not survive DCLF's own sorting.
-	inline Ineligible ParentReason(RE::NiNode* a_node)
-	{
-		if (a_node->AsSwitchNode())
-			return Ineligible::Switch;
-		if (netimmerse_cast<RE::BSOrderedNode*>(a_node))
-			return Ineligible::UnsupportedParent;
-		if (netimmerse_cast<RE::NiBillboardNode*>(a_node))
-			return Ineligible::Billboard;
-		return Ineligible::None;
-	}
-
-	/** @brief ParentReason from a node's record instead of the live node. */
 	inline Ineligible ParentReasonOf(const SceneCapture::NodeRecord& a_record)
 	{
 		return (a_record.kind & SceneCapture::kKindSwitch)    ? Ineligible::Switch :

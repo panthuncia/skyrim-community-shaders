@@ -1,5 +1,4 @@
 // A capture taken at the load and used at the attach, against hooked writes in every order: WriteStamps and LoadedTable.
-// "LoadedCaptureTests bench" times a write hook's mark.
 
 #include "SceneRenderer/EngineAccess/Capture/LoadedKeys.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedTable.h"
@@ -9,10 +8,8 @@
 #include <array>
 #include <atomic>
 #include <barrier>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -458,64 +455,10 @@ namespace
 		}
 		release.join();
 	}
-
-	// ---- What a mark costs a write hook.
-
-	template <class Work>
-	double NsEach(std::size_t a_count, Work&& a_work)
-	{
-		const auto start = std::chrono::steady_clock::now();
-		a_work();
-		return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - start).count() / static_cast<double>(a_count);
-	}
-
-	void Bench()
-	{
-		constexpr std::size_t kWrites = 4'000'000;
-		std::mt19937_64 random(1);
-		// The keys of a minute of play: many writes on few objects, spread over a 1 GB heap.
-		std::vector<const void*> keys(20'000);
-		for (auto& key : keys)
-			key = reinterpret_cast<const void*>(0x10000000000ull + (random() % (1ull << 26)) * 16);
-		std::vector<const void*> writes(kWrites);
-		for (auto& write : writes)
-			write = keys[random() % keys.size()];
-		static SceneRenderer::WriteStamps<> stamps;
-		const auto mark = NsEach(kWrites, [&] {
-			for (const void* key : writes)
-				stamps.Mark(key);
-		});
-		std::printf("mark: %.1f ns\n", mark);
-		for (const int threads : { 2, 4, 8 }) {
-			const auto shared = NsEach(kWrites, [&] {
-				std::vector<std::thread> workers;
-				for (int worker = 0; worker < threads; ++worker)
-					workers.emplace_back([&, worker] {
-						for (std::size_t at = worker; at < writes.size(); at += threads)
-							stamps.Mark(writes[at]);
-					});
-				for (auto& worker : workers)
-					worker.join();
-			});
-			std::printf("mark on %d threads: %.1f ns a mark on each\n", threads, shared * threads);
-		}
-		const auto test = NsEach(kWrites, [&] {
-			std::uint32_t moved = 0;
-			for (const void* key : writes)
-				moved += stamps.Moved(key, {});
-			static volatile std::uint32_t sink;
-			sink = moved;
-		});
-		std::printf("test of one key at the attach: %.1f ns\n", test);
-	}
 }
 
-int main(int a_count, char** a_args)
+int main()
 {
-	if (a_count > 1 && std::strcmp(a_args[1], "bench") == 0) {
-		Bench();
-		return 0;
-	}
 	Orders();
 	Threads();
 	Sharing();

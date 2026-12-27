@@ -231,7 +231,7 @@ namespace DCLF::Features::Fades
 			censusWriteBack.store(nullptr, std::memory_order_relaxed);
 	}
 
-	WriteBackCensus PeekWriteBackCensus(bool a_frames)
+	WriteBackCensus PeekWriteBackCensus()
 	{
 		WriteBackCensus census;
 		std::lock_guard lock(censusMutex);
@@ -240,23 +240,9 @@ namespace DCLF::Features::Fades
 			return census;
 		const auto& w = *writeBack;
 		census.present = true;
-		census.applied = w.applied.load(std::memory_order_relaxed);
-		census.stale = w.stale.load(std::memory_order_relaxed);
-		census.busy = w.busy.load(std::memory_order_relaxed);
-		census.notWritten = w.notWritten.load(std::memory_order_relaxed);
-		census.dropped = w.dropped.load(std::memory_order_relaxed);
-		census.harvested = w.harvested.load(std::memory_order_relaxed);
-		census.harvestedWithEvents = w.harvestedWithEvents.load(std::memory_order_relaxed);
-		census.events = w.events.load(std::memory_order_relaxed);
-		const auto list = w.list->Stats(false);
-		census.overflowed = list.overflowed;
-		census.missed = list.missed;
-		census.setsAdded = list.setsAdded;
 		census.pendingBatches = w.pendingBatches.load(std::memory_order_relaxed);
 		census.readyStores = w.readyStores.load(std::memory_order_relaxed);
 		census.appliedFrameSize = w.appliedFrame.size();
-		if (a_frames)
-			census.appliedFrame = w.appliedFrame;
 		return census;
 	}
 }

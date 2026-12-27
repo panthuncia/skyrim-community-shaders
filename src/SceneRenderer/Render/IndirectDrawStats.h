@@ -132,7 +132,6 @@ namespace SceneRenderer
 		std::string setWaitingFirst;
 		std::uint32_t inputs = 0;           // casters submitted over the modes the last shadow commit used
 		std::uint32_t skippedPipeline = 0;  // casters without a ready shadow pipeline, last view
-		std::uint32_t skippedTexture = 0;   // alpha-tested casters whose diffuse could not be resolved, last view
 		std::uint32_t records = 0;          // material rows, last frame
 		double cpuMs = 0.0;                 // per report interval, all views
 		double captureMs = 0.0;             // per report interval, the captures

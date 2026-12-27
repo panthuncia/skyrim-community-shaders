@@ -1,7 +1,6 @@
 #include "Snapshot/Holders.h"
 
 #include "RenderGraph/Async/LatestSlot.h"
-#include "Utils/Switches.h"
 
 #include <algorithm>
 #include <array>
@@ -552,18 +551,6 @@ namespace Snapshot::Holders
 	std::uint64_t Ended(Scope a_scope, Side a_side)
 	{
 		return g_ended[Index(a_scope)][Index(a_side)].load(std::memory_order_acquire);
-	}
-
-	std::uint64_t StressFrames()
-	{
-		static const std::uint64_t frames = Switches::Number("CS_HOLDERS_STRESS", 0);
-		return frames;
-	}
-
-	bool WorldEnding()
-	{
-		const auto epoch = Epoch(Scope::World);
-		return epoch && !(epoch & 1) && Ended(Scope::World, Side::Render) != epoch;
 	}
 
 	const char* Name(Bound a_bound)

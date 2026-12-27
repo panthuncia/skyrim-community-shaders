@@ -52,7 +52,7 @@ namespace SceneRenderer::Scene
 		static bool RegisterHolders();
 		/**
 		 * @brief DCLF's scene step: moves once per world render, only while DCLF runs (at the game half's BeginFrame, or at a render's
-		 * StepRender), and at an update the cadence renders nothing for. Not the CS frame (RenderGraph::FrameClock). Every step comes
+		 * StepRender), and at an update nothing renders. Not the CS frame (RenderGraph::FrameClock). Every step comes
 		 * from one counter, so steps are unique and grow on each side. Inside native's game half (SetGameHalf, on its thread) it is
 		 * the game half's step, and on the game thread while the render thread runs (GameSide); anywhere else the render's.
 		 */
@@ -248,7 +248,6 @@ namespace SceneRenderer::Scene
 		/** @brief Render side, when the world ended: the installed frame goes through the frame lane. */
 		void LeaveWorldRenderSide();
 		/** @brief Game thread, in the game half. The deltas are by component, oldest first, cleared by ClearAdoptedDeltas. */
-		const SetSnapshot* AdoptedClaims() const;
 		std::span<const std::vector<std::shared_ptr<const void>>> AdoptedDeltas() const { return frameComponentDeltas; }
 		void ClearAdoptedDeltas();
 		PublicationStats TakePublicationStats() { return std::exchange(publicationStats, PublicationStats{}); }

@@ -14,7 +14,6 @@
 #include "Snapshot/Retire.h"
 #include "Snapshot/SideEffects.h"
 #include "Snapshot/UiCommandStream.h"
-#include "StallProbe.h"
 #include "State.h"
 
 #include "EnginePorts/MainTick.h"
@@ -28,7 +27,6 @@
 #include "RenderGraph/Native/RenderScene.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "RenderGraph/Native/WaterEffects.h"
-#include "Scheduling/EngineTrace.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Publication.h"
@@ -38,12 +36,10 @@
 #include "Utils/Game.h"
 #include "Utils/GameThread.h"
 #include "Utils/MenuState.h"
-#include "Utils/Switches.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <algorithm>
 #include <atomic>
-#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -54,8 +50,6 @@
 
 namespace Snapshot
 {
-	namespace Trace = Scheduling::EngineTrace;
-
 	const char* FrameKindName(FrameKind a_kind)
 	{
 		switch (a_kind) {
@@ -85,19 +79,6 @@ namespace Snapshot
 		// The side effects log one line per this many game updates (native).
 		constexpr std::uint64_t kSideEffectLineUpdates = 600;
 
-		/** @brief The cadence test mode, parsed once. */
-		struct Cadence
-		{
-			enum class Mode : std::uint8_t
-			{
-				Off,
-				Repeat,
-				Drop
-			};
-			Mode mode = Mode::Off;
-			std::uint32_t n = 1;
-		};
-
 		/** @brief The producers' state. The thread that holds the publish claim (g_publishing). */
 		struct Producer
 		{
@@ -106,14 +87,12 @@ namespace Snapshot
 			std::vector<UpdateEndFn> updateEnds;
 			std::shared_ptr<const FrameSnapshot> previous;   // the last published, adopted or not
 			std::shared_ptr<const FrameSnapshot> building;   // the newest game update's (Capture), never a frame-only one
-			std::shared_ptr<const FrameSnapshot> dropped;    // a routed update the cadence test mode dropped, not published
 			std::shared_ptr<const FrameSnapshot> updateEnd;  // the update's snapshot for its end at the frame-job wait (UpdateEndAtTick)
 			std::uint64_t nextId = 1;
 			RE::FormID previousCell = 0;   // the player's cell at the previous update, by form id (an address can be reused)
 			RE::FormID previousWorld = 0;  // its worldspace, 0 for an interior
 			RE::NiPoint3 previousPlayer{};
 			bool havePlayer = false;
-			std::uint64_t updates = 0;      // game updates seen by the cadence mode
 			std::uint64_t lineUpdates = 0;  // game updates since the start, for the periodic lines
 		};
 
@@ -185,31 +164,6 @@ namespace Snapshot
 		thread_local bool t_inGameUpdate = false;
 		std::atomic<bool> g_loadStartedPending{ false };
 		std::atomic<bool> g_loadEndedPending{ false };
-
-		const Cadence& CadenceMode()
-		{
-			static const Cadence cadence = [] {
-				Cadence parsed{};
-				const auto value = ::Switches::Value("CS_SNAPSHOT_CADENCE");
-				if (value.empty())
-					return parsed;
-				const auto colon = value.find(':');
-				const auto name = value.substr(0, colon);
-				std::uint32_t n = 0;
-				const auto digits = colon == std::string::npos ? std::string{} : value.substr(colon + 1);
-				const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), n);
-				const bool number = error == std::errc{} && end == digits.data() + digits.size() && n >= 2 && n <= 16;
-				if ((name != "repeat" && name != "drop") || !number)
-					RenderGraph::Fatal("snapshot cadence", fmt::format("CS_SNAPSHOT_CADENCE={} is not repeat:N or drop:N with N from 2 to 16", value));
-				parsed.mode = name == "repeat" ? Cadence::Mode::Repeat : Cadence::Mode::Drop;
-				parsed.n = n;
-				logger::info("[Snapshot] CS_SNAPSHOT_CADENCE={}: {}", value,
-					parsed.mode == Cadence::Mode::Repeat ? fmt::format("the render half runs {} times for each game update", n) :
-														   fmt::format("the render half runs for one game update in {}", n));
-				return parsed;
-			}();
-			return cadence;
-		}
 
 		// Main thread, except the registration at load.
 		KeepWorldLiveFn keepWorldLive = nullptr;
@@ -475,15 +429,7 @@ namespace Snapshot
 			}
 			const auto folded = a_fresh->events.gameUpdates;
 			Util::AtomicMax(stats.mostFolded, folded);
-			// A dropped routed update's events too.
-			if (auto dropped = std::move(Game().dropped)) {
-				a_fresh->events.MergeOlder(dropped->events);
-				RenderGraph::Engine::Native::RenderThread::Superseded(*dropped, *a_fresh);
-				stats.replaced.fetch_add(1, std::memory_order_relaxed);
-				Retire::LetGo(std::move(dropped));
-			}
 			a_fresh->published = std::chrono::steady_clock::now();
-			StallProbe::OnPublish(std::chrono::duration_cast<std::chrono::nanoseconds>(a_fresh->published.time_since_epoch()).count());
 			if (a_fresh->sub == 0)
 				MotionTrace::OnPublish(*a_fresh, Game().previousPlayer);
 			std::shared_ptr<const FrameSnapshot> published = std::move(a_fresh);
@@ -496,25 +442,6 @@ namespace Snapshot
 		void LogFirst(const FrameSnapshot& a_snapshot);
 
 		/**
-		* @brief The cadence test mode (CS_SNAPSHOT_CADENCE=repeat:N|drop:N, native only). How many times the render half runs for
-		* the game update that just published: N for repeat, 1 every Nth update and 0 otherwise for drop, else 1. Main thread.
-		*/
-		std::uint32_t RendersThisUpdate()
-		{
-			const auto& cadence = CadenceMode();
-			auto& game = Game();
-			const auto update = game.updates++;
-			switch (cadence.mode) {
-			case Cadence::Mode::Repeat:
-				return cadence.n;
-			case Cadence::Mode::Drop:
-				return update % cadence.n == 0 ? 1u : 0u;
-			default:
-				return 1;
-			}
-		}
-
-		/**
 		* @brief Main::Update's call of Main::DrawFrame (SE 35565 +0x5D2, AE 36564 +0xA97): build the snapshot, then either CS's game frame
 		* and the render half from its payload (a routed update, native) or the publish and Main::DrawFrame.
 		*/
@@ -524,20 +451,14 @@ namespace Snapshot
 			{
 				// From here to the frame-job wait the frame's jobs run beside the main thread: game writes post to the main tick.
 				const GameThread::BesideJobsScope besideJobs;
-				const Trace::Scope traced(Trace::Part::GameHalf);
 				HangWatchdog::OnMainUpdate();
-				auto fresh = [] {
-					const Trace::Scope capture(Trace::Part::Capture);
-					const StallProbe::Scope probe(StallProbe::CsPart::Capture);
-					return Build();
-				}();
+				auto fresh = Build();
 				// The render half's game-visible side effects come from the game side (Snapshot/SideEffects.h).
 				SideEffects::AfterCapture(*fresh);
 				const bool outer = std::exchange(t_inGameUpdate, true);
-				const auto renders = RendersThisUpdate();
 				namespace Routed = RenderGraph::Engine::Native::RenderThread;
 				if (Routed::Routes(*fresh)) {
-					RoutedUpdate(a_main, std::move(fresh), renders);
+					RoutedUpdate(a_main, std::move(fresh));
 					t_inGameUpdate = outer;
 					EndUpdate(Routed::Running());
 					return;
@@ -548,25 +469,13 @@ namespace Snapshot
 				Routed::Park(Routed::ParkReason::DrawFrame);
 				Publish(fresh);
 				LogFirst(*fresh);
-				// A load that starts inside a render (a console coc) ends the update's repeats: the engine's kept scene lists still name
-				// the cells it unloaded, and only the next update builds them again.
-				const auto epoch = LoadEpoch();
-				std::uint32_t rendered = 0;
 				{
 					const SideEffects::RenderHalfScope scope;
-					for (; rendered < renders && LoadEpoch() == epoch; ++rendered) {
-						StallProbe::OnLookHop(StallProbe::LookHop::DrawIn, 0.0f, 0.0f, fresh->id);
-						{
-							const Trace::Scope drawn(Trace::Part::EngineFrame);
-							func(a_main);
-						}
-						StallProbe::OnLookHop(StallProbe::LookHop::DrawOut, 0.0f, 0.0f, fresh->id);
-					}
+					func(a_main);
 				}
 				// The update's game side ends here. The seal releases the engine's next writers (stages 5-9);
 				// the main thread does not wait for the group. The update's game-side end runs after the frame-job wait (UpdateEndAtTick).
-				SideEffects::AtSeal(rendered);
-				CopyGroup::Seal(rendered);
+				CopyGroup::Seal();
 				Game().updateEnd = Game().previous;
 				t_inGameUpdate = outer;
 				EndUpdate(false);
@@ -574,30 +483,18 @@ namespace Snapshot
 
 			/**
 			* @brief A routed update: CS's game frame in place of Main::DrawFrame, the update's game-side end, the game side of the Present
-			* point, then the publish with the frame's payload and its renders.
+			* point, then the publish with the frame's payload.
 			*/
-			static void RoutedUpdate(RE::Main* a_main, std::shared_ptr<FrameSnapshot> a_fresh, std::uint32_t a_renders)
+			static void RoutedUpdate(RE::Main* a_main, std::shared_ptr<FrameSnapshot> a_fresh)
 			{
 				namespace Routed = RenderGraph::Engine::Native::RenderThread;
-				{
-					const StallProbe::Scope probe(StallProbe::CsPart::GameFrame);
-					const Trace::Scope traced(Trace::Part::GameFrame);
-					a_fresh->nativeFrame = Routed::GameFrame(a_main, *a_fresh);
-				}
+				a_fresh->nativeFrame = Routed::GameFrame(a_main, *a_fresh);
 				// The update's game side ends here. The seal releases the engine's next writers (stages 5-9);
 				// the main thread publishes and paces meanwhile. The update's game-side end and the test steps run after the frame-job wait (UpdateEndAtTick):
 				// they can run engine code (a coc), which must not run beside the group or the engine's lists.
-				SideEffects::AtSeal(a_renders);
-				CopyGroup::Seal(a_renders);
+				CopyGroup::Seal();
 				Game().updateEnd = a_fresh;
 				const bool interfaceInline = static_cast<const Routed::FramePayload*>(a_fresh->nativeFrame.get())->interfaceInline;
-				// The cadence test mode's dropped update is never published: its events go to the next one's.
-				if (!a_renders) {
-					if (Game().dropped)
-						Routed::Superseded(*Game().dropped, *a_fresh);
-					Retire::LetGo(std::exchange(Game().dropped, std::move(a_fresh)));
-					return;
-				}
 				// This thread renders the update itself when the producer draws the interface (the render thread stops first), and in
 				// lockstep, where no render thread runs: the next update starts once this one's render half has ended. Its End runs other
 				// plugins' hooks at the timer call in place, on this thread.
@@ -610,7 +507,6 @@ namespace Snapshot
 				Publish(a_fresh);
 				LogFirst(*a_fresh);
 				if (renderHere) {
-					const Trace::Scope drawn(Trace::Part::EngineFrame);
 					Routed::RenderHalf();
 					return;
 				}
@@ -684,7 +580,6 @@ namespace Snapshot
 		RenderGraph::Engine::Native::WaterEffects::InstallHooks();
 		RenderGraph::Engine::Native::Scene::InstallHooks();
 		RenderGraph::Engine::Native::RenderThread::InstallHooks();
-		(void)CadenceMode();
 		logger::info("[Snapshot] frame snapshots: published at Main::Update's call of Main::DrawFrame, adopted at Renderer::Begin");
 	}
 
@@ -707,31 +602,17 @@ namespace Snapshot
 			fresh->id = game.nextId++;
 			// The newest sealed simulation step, with the main thread's records (the player's 3D update of the last pass).
 			fresh->sim = Simulation::Publication::Take();
-			{
-				const StallProbe::SlowScope slow("capture: core fields");
-				FillCore(*fresh, previous, game);
-			}
-			// The stall probe's latency chain: the update's camera is taken.
-			if (StallProbe::On())
-				StallProbe::OnCapture(fresh->id, GameCameraAccess::Main(*fresh).rotation);
+			FillCore(*fresh, previous, game);
 			// The update's UI stream, set once its DrawInterface finished it (Snapshot/UiCommandStream.h).
 			fresh->ui = std::make_shared<const UiCommandStream>();
 			Builder builder(*fresh, previous);
 			// The core block first: feature captures may read it through Builder::Built().
-			{
-				const StallProbe::SlowScope slow("capture: core block");
-				CaptureCore(builder);
-			}
+			CaptureCore(builder);
 			// Native: RenderWaterEffects' game half, before the feature captures read what the water update sets (the underwater state and
 			// effects, the water shader's globals).
-			{
-				const StallProbe::SlowScope slow("capture: water effects");
-				RenderGraph::Engine::Native::WaterEffects::Capture(*fresh);
-			}
-			for (const auto capture : game.captures) {
-				const StallProbe::SlowScope slow("capture: feature", reinterpret_cast<const void*>(capture));
+			RenderGraph::Engine::Native::WaterEffects::Capture(*fresh);
+			for (const auto capture : game.captures)
 				capture(builder);
-			}
 			auto& stats = Counters();
 			stats.blocksShared.fetch_add(builder.shared, std::memory_order_relaxed);
 			stats.blocksMade.fetch_add(builder.made, std::memory_order_relaxed);
@@ -805,9 +686,6 @@ namespace Snapshot
 		// never overlap. The render owner reads what this sets.
 		auto& side = RenderSide();
 		auto& stats = Counters();
-		// The cadence test mode's repeat on the render thread: a routed snapshot renders N times before a newer one is taken.
-		const bool hold = CadenceMode().mode == Cadence::Mode::Repeat && side.current && side.current->nativeFrame &&
-		                  RenderGraph::Engine::Native::RenderThread::OnRenderThread() && side.render.rendersOfSnapshot < CadenceMode().n;
 		const auto now = std::chrono::steady_clock::now();
 		const auto lastRendered = side.render.frame;
 		side.render.delta = side.lastAdopt.time_since_epoch().count() ? std::chrono::duration<float>(now - side.lastAdopt).count() : 0.0f;
@@ -815,7 +693,7 @@ namespace Snapshot
 		side.render.frame = RenderGraph::FrameClock::BeginFrame();
 		stats.renders.fetch_add(1, std::memory_order_relaxed);
 		Retire::DrainRender();
-		if (auto taken = hold ? nullptr : Slot().Take()) {
+		if (auto taken = Slot().Take()) {
 			// The snapshot rendered last never renders again: it retires once the GPU finished its last frame.
 			Retire::RenderedSnapshot(std::exchange(side.current, std::move(*taken)), lastRendered);
 			side.render.repeat = false;
@@ -940,8 +818,6 @@ namespace Snapshot
 			next = now;
 		if (now < next) {
 			ZoneScopedN("CS.Snapshot.UpdateRateWait");
-			const StallProbe::Scope probe(StallProbe::CsPart::PaceWait);
-			const Trace::Scope traced(Trace::Part::RateCap);
 			static const HANDLE timer = [] {
 				const HANDLE made = ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 				if (!made)

@@ -6,7 +6,6 @@
 #include "SceneRenderer/Api/Epochs.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
 #include "SceneRenderer/Extensions/PassContext.h"
-#include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -221,9 +220,6 @@ namespace SceneRenderer::Draws
 			template <class Each, class PlainDraws>
 			void SecondPass(Each&& a_each, PlainDraws&& a_plain) const
 			{
-				// The foliage check reads the targets after this pass. Decals and blended terrain over a tree would count as wrong light.
-				if (FoliageVisibility::Checked())
-					return;
 				for (const auto& range : Extensions::MainRanges().drawn) {
 					if (Plain(range.slot)) {
 						a_plain(range.slot, range.colourRange.c_str());

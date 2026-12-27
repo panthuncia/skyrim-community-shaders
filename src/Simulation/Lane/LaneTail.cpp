@@ -10,7 +10,6 @@
 #include "EnginePorts/MainTick.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameAnchors.h"
-#include "Scheduling/EngineTrace.h"
 #include "Snapshot/SideEffects.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/VersionedRelocation.h"
@@ -20,7 +19,6 @@
 #include <atomic>
 #include <bit>
 #include <cstring>
-#include <optional>
 #include <utility>
 
 namespace Simulation::Lane
@@ -358,15 +356,10 @@ namespace Simulation::Lane
 		namespace Tail
 		{
 			/** @brief Main thread: waits for the tail, then runs the deferred jobs in the lists' order with the step's time, then the sync point. */
-			void Join(JoinReason a_reason)
+			void Join()
 			{
 				if (!g_outstanding.load(std::memory_order_acquire) || !OnMainThread())
 					return;
-				namespace Trace = Scheduling::EngineTrace;
-				static_assert(Trace::kJoinReasons.size() == static_cast<std::size_t>(JoinReason::Other) + 1);
-				const Trace::Scope work(Trace::Part::JoinWork, nullptr, static_cast<std::uint8_t>(a_reason));
-				std::optional<Trace::Scope> waiting;
-				waiting.emplace(Trace::Part::JoinWait, nullptr, static_cast<std::uint8_t>(a_reason));
 				const auto start = Util::SteadyNowNs();
 				const bool waited = !Finished();
 				// The tail's Cell animations writer waits while a read window is open, and its step for a player phase: neither may hold
@@ -378,7 +371,6 @@ namespace Simulation::Lane
 				RenderGraph::Engine::MainTick::WaitForFrameJobsOriginal();
 				Physics::JoinEnd();
 				const auto joined = Util::SteadyNowNs();
-				waiting.reset();
 				// The tail's last writer ended before the join; how long the tail ran after the lane pass released it.
 				if (const auto release = g_releaseNs.load(std::memory_order_relaxed)) {
 					const auto end = std::max(g_lastWriterEndNs.load(std::memory_order_relaxed), release);
@@ -503,7 +495,7 @@ namespace Simulation::Lane
 					return true;
 				if (!a_wait && !Finished())
 					return false;
-				Join(JoinReason::Idle);
+				Join();
 				return !g_outstanding.load(std::memory_order_acquire);
 			}
 
@@ -516,7 +508,6 @@ namespace Simulation::Lane
 			{
 				static void thunk(RE::Main* a_main)
 				{
-					const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::Update);
 					// List 4 ended since the last tick: list 5 starts now rather than at the next tick or join.
 					if (g_step.load(std::memory_order_acquire))
 						RunHead();
@@ -538,7 +529,7 @@ namespace Simulation::Lane
 			{
 				static void thunk(RE::Main* a_main)
 				{
-					Join(JoinReason::Special);
+					Join();
 					func(a_main);
 				}
 				static inline REL::Relocation<decltype(thunk)> func;

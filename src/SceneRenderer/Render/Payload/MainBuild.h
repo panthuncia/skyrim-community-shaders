@@ -104,15 +104,6 @@ namespace SceneRenderer::Draws
 		a_entry.shadowRow = a_entry.sunCasterExclusion = 0;
 		a_entry.view.mask &= MainSideBits();
 	}
-	/** @brief A shadow input stripped of the main part and row number, for comparing two builds, which number rows differently. */
-	inline DrawInput ShadowPartOf(DrawInput a_input)
-	{
-		a_input.pipelineIndex = a_input.recordIndex = a_input.decalOrdinal = a_input.shadowRow = 0;
-		a_input.fadeDistance = 0.0f;
-		a_input.flags &= ~(kInputDrawable | kInputNoDepthTest | (ObjectFocusOnly(a_input.flags) ? 0u : kObjectDecal) | kObjectForward);
-		a_input.view.mask &= ~MainSideBits();
-		return a_input;
-	}
 
 	/** @brief Draw inputs kept densely by object slot at the head of an input buffer. Removing an entry moves the last one into its place. */
 	struct KeptRegion

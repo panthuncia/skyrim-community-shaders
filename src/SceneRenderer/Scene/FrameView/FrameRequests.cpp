@@ -2,7 +2,6 @@
 // the category capture and the mirror's capture requests.
 // Game thread, in the game half, since these read or write live engine state. PostAccumulateInputs runs on the render thread.
 
-#include "SceneRenderer/Scene/FrameView/CoverageCheck.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 #include "RenderGraph/Fatal.h"
@@ -34,7 +33,6 @@
 #include "Simulation/Publication.h"
 #include "Snapshot/CopyGroup.h"
 #include "Snapshot/EngineReads.h"
-#include "StallProbe.h"
 #include "Utils/Hash.h"
 #include "Utils/Zones.h"
 
@@ -450,7 +448,6 @@ namespace SceneRenderer::Scene
 		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::SceneCaptures);
 		// Engine writes, before the culls. The requests' references are dropped here.
 		{
-			const StallProbe::SlowScope slow("dclf: switch catch-ups", nullptr, 1000);
 			std::vector<std::shared_ptr<SwitchCatchUp>> requests;
 			channels.switchCatchUps.Drain([&requests](std::shared_ptr<SwitchCatchUp>&& a_request) {
 				if (a_request)
@@ -477,7 +474,6 @@ namespace SceneRenderer::Scene
 		{
 			// Forced after a detach, which can take a category node before the signature sees its cell go, or after a load.
 			const bool detached = channels.categoryDetachSeen.exchange(false, std::memory_order_acq_rel);
-			const StallProbe::SlowScope slow("dclf: category capture", nullptr, 1000);
 			CaptureCategories(std::exchange(categoryCapturePending, false) || detached);
 			DCLF::Diagnostics::Notify<DCLF::Diagnostics::ScenePoint::MirrorProbePoint>();
 		}
@@ -574,8 +570,6 @@ namespace SceneRenderer::Scene
 		// Read before the gather. An edit made during it moves them again.
 		const std::uint64_t unheldEdits = SceneTracker::UnheldEdits();
 		const bool full = a_force || loadSinceCapture || !categoryCapture || signature != categoryCapture->signature;
-		if (categoryCapture)
-			CheckSceneCoverage(*categoryCapture);
 		if (!full && unheldEdits == categoryWatch.unheldEdits)
 			return timed();
 		categoryWatch.unheldEdits = unheldEdits;

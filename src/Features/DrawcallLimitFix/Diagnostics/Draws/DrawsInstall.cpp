@@ -42,6 +42,5 @@ namespace DCLF::Diagnostics
 		Subscribe(&CheckObjectRecords);
 		Subscribe(&CheckGeometryDraws);
 		Subscribe(&CheckDrawBound);
-		Subscribe<ShadowBuilt>(&CheckKeptShadow);
 	}
 }

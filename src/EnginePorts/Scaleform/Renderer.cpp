@@ -304,7 +304,7 @@ namespace RenderGraph::Engine::Scaleform
 			const float* world = nullptr;
 			bool worldPending = false;
 			float worldValues[16]{};
-			// A repeated render's stream (cadence repeat): GFx's calls are not recorded, and this stream is replayed in their place.
+			// A repeated render's stream: GFx's calls are not recorded, and this stream is replayed in their place.
 			std::shared_ptr<const UiStream> repeat;
 			// The last finished stream's sizes: a new stream reserves them, so it does not grow from empty every frame.
 			std::size_t commands = 0, payload = 0, textures = 0;
@@ -1071,7 +1071,7 @@ namespace RenderGraph::Engine::Scaleform
 
 			/**
 			 * @brief Records GFx's calls into a_snapshot's holder and replays nothing. A snapshot whose stream is set already is a
-			 * repeated render (cadence repeat): GFx draws again and nothing is recorded. UI producer.
+			 * repeated render: GFx draws again and nothing is recorded. UI producer.
 			 */
 			static void RecordOnly(void* a_manager, const Snapshot::FrameSnapshot& a_snapshot, void (*a_body)(void*) = nullptr)
 			{
@@ -1263,7 +1263,6 @@ namespace RenderGraph::Engine::Scaleform
 			set(kGetDisplayStatus, &GetDisplayStatus);
 			set(kGetDevice, &GetDevice);
 			set(kGetContext, &GetContext);
-			g_ownsRenderer.store(true, std::memory_order_release);
 			*static_cast<void***>(a_renderer) = g_vtable.data() + 1;
 			logger::info("[ORG] Scaleform: the renderer has CS's vtable; it records the UI stream, whose replay is drawn on the render graph");
 		}
@@ -1328,11 +1327,6 @@ namespace RenderGraph::Engine::Scaleform
 	bool BookPagesDrawn()
 	{
 		return !BookPreDisplay::func.address() || BookPreDisplay::drawn.load(std::memory_order_relaxed);
-	}
-
-	bool OwnsRenderer()
-	{
-		return g_ownsRenderer.load(std::memory_order_acquire);
 	}
 
 	std::string DescribeCensus()

@@ -7,7 +7,6 @@
 
 #include <OpenRenderGraph/Capture.h>
 
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -16,22 +15,11 @@
 
 namespace Diagnostics::Anchor
 {
-	/** @brief The deferred composite, whose inputs are taken in full. */
+	/** @brief The deferred composite, whose inputs are taken. */
 	inline constexpr std::string_view kComposite = "cs.deferred.composite";
-	/** @brief What tells a pattern in a surface's normals from one in its light or its ambient occlusion. Taken first of the full textures. */
-	inline constexpr std::array<std::string_view, 3> kSurface{ "Engine::kMAIN", "Engine::kRAWINDIRECT_DOWNSCALED", "SSGI::AO" };
 
 	/** @brief The mesh check's target: per pixel the draw, the triangle and the depth. */
 	inline constexpr const char* kObjectPicture = "cs.dclf.object-picture";
-
-	/** @brief One frame's camera. The matrices take a column vector relative to the eye, as mesh/frame.json's do. */
-	struct CameraNote
-	{
-		std::uint64_t frame = 0;  // State::frameCount
-		std::uint64_t ns = 0;     // steady clock, as a render's in poses.bin
-		std::array<float, 3> eye{};
-		std::array<float, 16> view{}, viewProjection{};
-	};
 
 	/** @brief What was taken. Once the section is done nothing changes it, and any thread may read it. */
 	struct Result
@@ -41,8 +29,6 @@ namespace Diagnostics::Anchor
 		std::shared_ptr<const org::capture::ContentsRecord> contents;  // and what its passes wrote (frame/contents.*)
 		std::string noFrame, noContents;                               // why there is none
 		std::uint64_t anchorFrame = 0;                                 // its State::frameCount. 0: no frame was taken
-		std::vector<CameraNote> cameras;                               // the frame before it, and its own
-		std::uint64_t firstFrame = 0;                                  // when the section began
 		std::uint32_t presents = 0;                                    // until the last file was ready
 		double milliseconds = 0.0;
 	};

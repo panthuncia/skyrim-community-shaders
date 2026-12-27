@@ -73,7 +73,6 @@
   "src/Snapshot/Retire.cpp": 1,
   "src/Snapshot/SideEffects.cpp": 14,
   "src/Snapshot/StealthLights.cpp": 2,
-  "src/StallProbe.cpp": 6,
   "src/TruePBR/BSLightingShaderMaterialPBR.cpp": 1,
   "src/TruePBR/BSLightingShaderMaterialPBRLandscape.cpp": 1,
   "src/XSEPlugin.cpp": 3

@@ -12,15 +12,12 @@
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Registry.h"
-#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/LoadHold.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/MaterialWrites.h"
 
 #include "TextureStreaming/Streamer.h"
-
-#include "RenderGraph/Frame/FrameDriver.h"
 
 namespace SceneRenderer::Scene
 {
@@ -153,21 +150,6 @@ namespace SceneRenderer::Scene
 				change = MaterialPort::SnapshotChangeOf(entry.held->snapshot, a_held->snapshot);
 			if (change == MaterialPort::SnapshotChange::Transforms && !Extensions::FrameVSVariablePatched())
 				change = MaterialPort::SnapshotChange::Fields;
-			if (DCLF::Reports::FullStatistics() && entry.held && change == MaterialPort::SnapshotChange::Fields && entry.held->snapshot.size == a_held->snapshot.size) {
-				++s.fieldsMoved;
-				if (!s.fieldsMovedVtable)
-					s.fieldsMovedVtable = a_held->snapshot.vtable;
-				for (auto& [vtable, count] : s.fieldsMovedBy)
-					if (!vtable || vtable == a_held->snapshot.vtable) {
-						vtable = a_held->snapshot.vtable;
-						++count;
-						break;
-					}
-				const auto& was = entry.held->snapshot.bytes;
-				const auto& now = a_held->snapshot.bytes;
-				for (std::size_t w = 0; w < s.wordMoved.size() && w * 4 + 4 <= a_held->snapshot.size; ++w)
-					s.wordMoved[w] += std::memcmp(was.data() + w * 4, now.data() + w * 4, 4) != 0;
-			}
 			if (entry.held) {
 				++s.replaced;
 				HandBackHeld(std::move(entry.held));
@@ -243,13 +225,6 @@ namespace SceneRenderer::Scene
 		RefreshBatchCategories(index);
 		ApplyAttachDetach(index);
 
-		{
-			// Parity only. Never a live walk while a load screen is up.
-			DCLF_SCENE_PART(Validate, "CS.DCLF.Scene.Validate");
-			if (Policy::ValidateTrackedSlice() && !channels.loadingSeen.load(std::memory_order_acquire) &&
-				std::exchange(validatedFrame, PassStamp()) != PassStamp())
-				ValidateSlice(*batch);
-		}
 		DCLF_SCENE_PART(StructuralEvents, "CS.DCLF.Scene.StructuralEvents");
 		ComponentsChannelKeys(Api::ChannelApply::BeforeStructural, *batch);
 		propertyChanged.insert(propertyChanged.end(), batch->properties.begin(), batch->properties.end());
@@ -315,8 +290,6 @@ namespace SceneRenderer::Scene
 		DCLF_SCENE_PART(AttachDetach, "CS.DCLF.Scene.AttachDetach");
 		// The engine moves objects between containers by detach plus attach, so a detach leaves only if nothing reattached the geometry by the batch's end.
 		// Prepare the attaches' subtrees first, then merge each at its event. Event order matters only to the merges.
-		auto& a = attachStats;
-		a.structuralEvents += a_index.structural.size();
 		std::vector<std::pair<RE::NiAVObject*, SubtreeSource>> attached;
 		if (!categoryNodes.empty())
 			for (const auto* event : a_index.structural)
@@ -331,18 +304,14 @@ namespace SceneRenderer::Scene
 			PrepareSubtrees(attached, UsePool(attached.size(), kSubtreeFanoutMin), subtreePreps);
 		std::size_t nextPrep = 0;
 		double mergeMs = 0.0;
-		double ancestorMs = 0.0;
 		for (auto* event : a_index.structural) {
 			// Its subtree changed, which its plan reads.
-			if (!event->ancestors.empty() && !entryTable.index.empty()) {
-				const auto ancestorStart = std::chrono::steady_clock::now();
+			if (!entryTable.index.empty())
 				for (const void* ancestor : event->ancestors)
 					if (const auto it = entryTable.index.find(static_cast<const RE::NiAVObject*>(ancestor)); it != entryTable.index.end()) {
 						entriesForced.insert(it->first);
 						entriesDirty.push_back(it->first);
 					}
-				ancestorMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ancestorStart).count();
-			}
 			if (event->type == SceneTracker::EventType::Attached) {
 				++stats.attachedEvents;
 				if (!categoryNodes.empty()) {
@@ -360,17 +329,12 @@ namespace SceneRenderer::Scene
 			AddScenePartMs(ScenePart::SubtreesMerge, mergeMs);
 			fanoutStats.subtreeMergeMs += mergeMs;
 		}
-		a.ancestorMs += ancestorMs;
-		a.mergeMs += mergeMs;
 		ApplyDetaches(mirror.TakeDetachedGeometries());
 	}
 
 	void Coordinator::ApplyDetaches(const std::vector<RE::BSGeometry*>& a_detached)
 	{
 		DCLF_ZONE("CS.DCLF.Scene.Detaches");
-		auto& a = attachStats;
-		const auto detachStart = std::chrono::steady_clock::now();
-		a.detachedGeometries += a_detached.size();
 		// Tracked again within two frames of its detach means a detach and attach split across passes. A load's moves are not counted.
 		for (auto it = erasedByDetach.begin(); it != erasedByDetach.end();)
 			it = sceneFrame - it->second > 2 ? erasedByDetach.erase(it) : std::next(it);
@@ -383,23 +347,18 @@ namespace SceneRenderer::Scene
 				++stats.detachMoves;
 				continue;
 			}
-			++a.detachedErased;
 			EraseTracked(geometry, "detached");
 			if (noteSplits)
 				erasedByDetach.insert_or_assign(geometry, sceneFrame);
 		}
-		a.detachMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - detachStart).count();
 	}
 
 	void Coordinator::HoldLeafProperties(const BatchIndex& a_index)
 	{
 		DCLF_ZONE("CS.DCLF.Scene.LeafHolds");
-		const auto leafStart = std::chrono::steady_clock::now();
-		for (const auto* records : a_index.leaves) {
-			attachStats.leafKeys += records->geometries.size();
+		for (const auto* records : a_index.leaves)
 			for (const auto& geometry : records->geometries)
 				if (const auto it = tracked.find(static_cast<RE::BSGeometry*>(const_cast<void*>(geometry.key))); it != tracked.end()) {
-					++attachStats.leafHolds;
 					HoldProperties(it->second);
 					// Evaluated while the mirror had no record. A record that changed is FollowRecordChanges'.
 					if (std::exchange(it->second.leafWaiting, false)) {
@@ -408,8 +367,6 @@ namespace SceneRenderer::Scene
 						++leafStats.rescheduled;
 					}
 				}
-		}
-		attachStats.leafMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - leafStart).count();
 	}
 
 	namespace
@@ -545,10 +502,6 @@ namespace SceneRenderer::Scene
 		mirrorPreps.clear();
 		if (captures.empty())
 			return;
-		auto& a = attachStats;
-		++a.mirrorBatches;
-		a.mirrorCaptures += captures.size();
-		a.mirrorRecords += records;
 		mirrorPreps.resize(captures.size());
 		const std::uint32_t frame = SceneRenderer::SceneClock::Step();
 		const std::size_t jobs = captures.size() * SceneMirror::kTypes;
@@ -558,14 +511,10 @@ namespace SceneRenderer::Scene
 				SceneMirror::Prepare(*captures[j / SceneMirror::kTypes], static_cast<std::uint32_t>(j % SceneMirror::kTypes), frame, mirrorPreps[j / SceneMirror::kTypes]);
 		};
 		DCLF_ZONE("CS.DCLF.Scene.Mirror.Prepare");
-		const auto start = std::chrono::steady_clock::now();
-		if (UsePool(records, kMirrorFanoutRecords)) {
-			++a.mirrorPooled;
+		if (UsePool(records, kMirrorFanoutRecords))
 			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.Mirror.Prepare", jobs, 2, body);
-		} else {
+		else
 			body(0, jobs);
-		}
-		a.mirrorPrepareMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 	}
 
 	namespace
@@ -639,22 +588,7 @@ namespace SceneRenderer::Scene
 		PinMirrorBatch(a_batch, captures, records);
 		PrepareMirrorCaptures(captures, records);
 		DCLF_ZONE_NAMED(mirrorApplyZone, "CS.DCLF.Scene.Mirror.Apply", true);
-		const auto applyStart = std::chrono::steady_clock::now();
 		std::size_t nextPrep = 0;
-		// Taken where the kind changes, so a run of one kind costs one clock read.
-		auto& attach = attachStats;
-		std::size_t kind = AttachStats::kMirrorKinds;
-		auto runStart = applyStart;
-		auto enter = [&](std::size_t a_kind) {
-			++attach.mirrorKindEvents[a_kind];
-			if (a_kind == kind)
-				return;
-			const auto now = std::chrono::steady_clock::now();
-			if (kind != AttachStats::kMirrorKinds)
-				attach.mirrorKindMs[kind] += std::chrono::duration<double, std::milli>(now - runStart).count();
-			kind = a_kind;
-			runStart = now;
-		};
 		auto apply = [&](SceneTracker::Event* a_head) {
 			for (auto* event = a_head; event; event = event->next) {
 				if (event->type == SceneTracker::EventType::Attached || event->type == SceneTracker::EventType::Detached) {
@@ -667,10 +601,6 @@ namespace SceneRenderer::Scene
 				} else if (event->type == SceneTracker::EventType::Updated && event->update.leaf) {
 					a_index.leaves.push_back(event->update.leaf.get());
 				}
-				enter(static_cast<std::size_t>(event->type == SceneTracker::EventType::Attached ? (event->captured ? 0 : 1) :
-											   event->type == SceneTracker::EventType::Detached ? 2 :
-											   event->type == SceneTracker::EventType::Stacked  ? 3 :
-																								  4));
 				if (event->type == SceneTracker::EventType::Attached) {
 					ApplyMirrorAttach(mirror, mirrorPreps, *event, nextPrep);
 					// The parent's record takes the new child after the child's own, in this same event, so no batch parts the two.
@@ -685,25 +615,19 @@ namespace SceneRenderer::Scene
 				} else if (event->type == SceneTracker::EventType::Stacked) {
 					// Ordered after the attaches pushed before it, such as a LOD gate's incoming blocks.
 					ComponentsStacked(Api::EngineChannelId{ event->stackedChannel },
-						Api::Stacked{ event->stackedToken, event->stackedPinned, event->stackedNamed, event->stampNs, event->stampFrame });
+						Api::Stacked{ event->stackedToken, event->stackedPinned, event->stackedNamed, event->stampNs });
 				} else {
 					ApplyMirrorUpdate(mirror, *event, mirrorMotionNodes, mirrorSkinGeometries, batchHidden, propertyChanged);
 				}
 			}
 		};
 		apply(a_batch.head);
-		for (const auto& [orphan, sequence] : mirror.TakeOrphans(a_batch.heldDetachRounds)) {
-			++attach.orphans;
+		for (const auto& [orphan, sequence] : mirror.TakeOrphans(a_batch.heldDetachRounds))
 			DetachFromMirror(orphan, sequence);
-		}
 		ResolveUnparented(a_batch);
 		ApplyHiddenSamples(a_batch.floor);
-		if (kind != AttachStats::kMirrorKinds)
-			attach.mirrorKindMs[kind] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - runStart).count();
-		CountMirrorWork();
 		assert(nextPrep == mirrorPreps.size());
 		mirrorPreps.clear();
-		attachStats.mirrorApplyMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - applyStart).count();
 		DCLF::Diagnostics::Notify(DCLF::Diagnostics::MirrorEventsApplied{ *this, std::span(a_batch.channelKeys).first(Extensions::RegisteredEngineChannels().size()) });
 	}
 
@@ -714,7 +638,6 @@ namespace SceneRenderer::Scene
 		if (!rootMarks.empty())
 			UnmarkDetached(a_root, subtree.nodes, a_sequence);
 		mirror.Detach(a_root, subtree, a_sequence);
-		attachStats.detachKeptNewer += subtree.keptNewer;
 	}
 
 	void Coordinator::ApplyHiddenSamples(std::uint64_t a_floor)
@@ -911,16 +834,6 @@ namespace SceneRenderer::Scene
 			PinBatch(*list);
 	}
 
-	void Coordinator::CountMirrorWork()
-	{
-		auto& attach = attachStats;
-		const auto work = mirror.TakeWork();
-		attach.replaysSkipped += work.replaysSkipped;
-		attach.replaysWalked += work.replaysWalked;
-		attach.updatesKept += work.remembered;
-		attach.updatesForgotten += work.forgotten;
-	}
-
 	void Coordinator::ApplySwitchesSelected(bool a_full)
 	{
 		if (a_full)
@@ -1006,78 +919,6 @@ namespace SceneRenderer::Scene
 					Reclassify(entry->first, entry->second);
 			return true;
 		});
-	}
-
-	void Coordinator::ValidateSlice(const EventBatch& a_batch)
-	{
-		// Missed-detach net. A slice per frame keeps the cost flat.
-		if (tracked.empty())
-			return;
-		std::vector<RE::BSGeometry*> stale;
-		// The engine is ahead of the events: a detach is held for a re-attach until the game update's capture, many passes later, and a
-		// hook may still be running on another thread. So a suspect counts only once every event from before it was found is applied:
-		// the batch's floor is past it and the held detaches were pushed twice (the push in progress may have missed one). One captured
-		// again meanwhile has moved, and any difference now is a new one.
-		const auto suspect = [this](RE::BSGeometry* a_geometry) {
-			const auto* record = mirror.Node(a_geometry);
-			validationSuspects.push_back({ a_geometry, record ? record->sequence : 0, SceneCapture::NextSequence(), SceneTracker::HeldDetachRounds() });
-		};
-		ankerl::unordered_dense::set<const RE::BSGeometry*> waiting;
-		for (const auto& entry : std::exchange(validationSuspects, {})) {
-			const auto it = tracked.find(entry.geometry);
-			if (it == tracked.end() || FindCategoryNodeLive(entry.geometry, nullptr) == it->second.categoryNode)
-				continue;
-			const auto* record = mirror.Node(entry.geometry);
-			if ((record ? record->sequence : 0) != entry.captured) {
-				suspect(entry.geometry);
-			} else if (a_batch.floor <= entry.number || a_batch.heldDetachRounds < entry.round + 2) {
-				validationSuspects.push_back(entry);
-			} else {
-				stale.push_back(entry.geometry);
-			}
-			waiting.insert(entry.geometry);
-		}
-		const std::size_t size = tracked.size();
-		const std::size_t count = std::min(kValidationSlice, size);
-		for (std::size_t i = 0; i < count; ++i) {
-			validationCursor = (validationCursor + 1) % size;
-			auto it = tracked.begin() + static_cast<std::ptrdiff_t>(validationCursor);
-			Ineligible reason = Ineligible::None;
-			if (FindCategoryNodeLive(it->first, &reason) != it->second.categoryNode) {
-				if (!waiting.contains(it->first))
-					suspect(it->first);
-			} else if (it->second.parentReason != reason) {
-				it->second.parentReason = reason;
-				it->second.candidateFrame = 0;
-				pendingEvaluation.push_back(it->first);
-			}
-		}
-		// What the engine shows now, so the log names the engine change that had no event. A node is named only while it is a category node.
-		const auto describe = [&](RE::BSGeometry* a_geometry) {
-			const auto nameOf = [](const RE::NiAVObject* a_object) { return a_object && a_object->name.c_str() ? a_object->name.c_str() : ""; };
-			RE::NiNode* const was = [&]() -> RE::NiNode* { const auto it = tracked.find(a_geometry); return it != tracked.end() ? it->second.categoryNode : nullptr; }();
-			std::string chain;
-			const RE::NiAVObject* top = a_geometry;
-			for (const auto* node = a_geometry->parent; node && chain.size() < 1024; node = node->parent) {
-				chain += fmt::format(" <- '{}' {}{}", nameOf(node), fmt::ptr(node), categoryNodes.contains(const_cast<RE::NiNode*>(node)) ? " (category)" : "");
-				top = node;
-			}
-			const auto* owner = a_geometry->GetUserData();
-			for (const RE::NiAVObject* at = a_geometry; at && !owner; at = at->parent)
-				owner = at->GetUserData();
-			const auto* live = FindCategoryNodeLive(a_geometry, nullptr);
-			return fmt::format("'{}' {} of {:08X} '{}': tracked under {}{}, now under {} '{}'; chain{}{}", nameOf(a_geometry), fmt::ptr(a_geometry),
-				owner ? owner->GetFormID() : 0u, owner && owner->GetBaseObject() && owner->GetBaseObject()->GetName() ? owner->GetBaseObject()->GetName() : "",
-				fmt::ptr(was), was && categoryNodes.contains(was) ? fmt::format(" '{}' (still a category node)", nameOf(was)) : std::string(" (no longer a category node)"),
-				fmt::ptr(live), nameOf(live), chain, top && !top->parent ? " (top has no parent)" : "");
-		};
-		// A missed detach is a defect: fatal in development builds. Elsewhere it is counted and the entry dropped.
-		for (auto* geometry : stale) {
-			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::SceneMismatch, ::RenderGraph::Frame::SegmentId::Count,
-				fmt::format("tracked-set check: geometry {} is tracked under a category node it no longer has (a missed detach)", describe(geometry)));
-			EraseTracked(geometry, "missed detach");
-			++stats.validationDrops;
-		}
 	}
 
 	void Coordinator::ListHiddenChain(RE::BSGeometry* a_geometry, Tracked& a_tracked)

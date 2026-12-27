@@ -207,7 +207,7 @@ namespace
 		Check(scene.Under(kC) == Children{ kB, kA }, "an edit is kept while an older capture may come");
 		for (int i = 0; i < 4; ++i)
 			scene.Batch(7);
-		Check(scene.mirror.TakeWork().forgotten > 0, "an edit every capture is newer than is let go");
+		Check(scene.mirror.KeptUpdates() == 0, "an edit every capture is newer than is let go");
 	}
 
 	void ADisplacedChild()

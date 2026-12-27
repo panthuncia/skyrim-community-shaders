@@ -41,8 +41,6 @@ namespace Snapshot::CopyGroup
 		/** @brief Ends the member. The last member to end runs the group's completion here. */
 		void Release();
 		explicit operator bool() const { return group != nullptr; }
-		/** @brief The snapshot its group was opened for (0 outside an update or after the release). For the stall probe's parts. */
-		std::uint64_t Snapshot() const;
 
 	private:
 		friend Member Take(const std::shared_ptr<Group>&);
@@ -72,10 +70,10 @@ namespace Snapshot::CopyGroup
 	void Submit(const char* a_name, std::function<void()> a_job);
 
 	/**
-	* @brief Main thread, the update's game-side end, after its renders on this thread (a_renders, 0 for a dropped update): the group
+	* @brief Main thread, the update's game-side end, after its render on this thread, if any: the group
 	* takes no more members, and those of the engine's later writers (stages 5-9) that still wait start.
 	*/
-	void Seal(std::uint32_t a_renders);
+	void Seal();
 
 	/** @brief Main thread, after Main::Update's frame-job wait: the next update may open a group. */
 	void EndUpdate();

@@ -59,14 +59,6 @@ static const uint kCountFoliageRaster = 220;      // objects drawn as before for
 static const uint kCountFoliagePixels = 224;      // pixels listed
 static const uint kCountFoliageBadIds = 228;      // IDs that name no draw or vertex. Must stay 0
 static const uint kCountFoliageUnlit = 232;       // IDs of draws the colour segment drew as before or not at all
-static const uint kCountFoliageChecked = 236;     // the ID check's pixels
-static const uint kCountFoliageOutside = 240;     // of those, outside their triangle
-static const uint kCountFoliageMissed = 244;      // of those the depth test left out, as hidden, which the raster draw lit the same. A hole
-static const uint kCountFoliageHidden = 248;      // of those, which the depth test left out
-// Of the others, by main target: the pixels whose value is not the raster draw's, the differences' sum in 1/1024, and the largest's bits.
-static const uint kCountFoliageDiffers = 252;
-static const uint kCountFoliageDifference = 284;
-static const uint kCountFoliageLargest = 316;
-static const uint kCountFoliageBadId = 348;  // one of the IDs that name nothing: its words, the draws numbered, its draw's vertices
+static const uint kCountFoliageBadId = 236;       // one of the IDs that name nothing: its words, the draws numbered, its draw's vertices
 
 #endif  // __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__

@@ -149,18 +149,15 @@ namespace DCLF::Features::Fades
 		std::shared_ptr<FadeWriteBack> fadeWriteBack;
 	};
 
-	/** @brief Write-back state for the diagnostic capture. Counters run since the last report. */
+	/** @brief The write-back's container sizes for the diagnostic capture. */
 	struct WriteBackCensus
 	{
 		bool present = false;  // false if no write-back was kicked yet or its scene went away
-		std::uint64_t applied = 0, stale = 0, busy = 0, notWritten = 0, dropped = 0, harvested = 0, harvestedWithEvents = 0, events = 0;
-		std::uint64_t overflowed = 0, missed = 0, setsAdded = 0;
 		std::uint64_t pendingBatches = 0, readyStores = 0;
 		std::size_t appliedFrameSize = 0;
-		std::vector<std::uint32_t> appliedFrame;  // filled only when asked
 	};
 	/** @brief Reads the last kicked write-back under the census lock. Any thread. */
-	WriteBackCensus PeekWriteBackCensus(bool a_frames);
+	WriteBackCensus PeekWriteBackCensus();
 
 	/** @brief Seeds waiting for a kick, for the diagnostic capture. Any thread. */
 	std::size_t UnsentSeeds();

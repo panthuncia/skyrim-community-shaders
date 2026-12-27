@@ -22,7 +22,6 @@
 #include "Utils/Clipboard.h"
 #include "Utils/FileSystem.h"
 #include "Utils/GameThread.h"
-#include "Utils/Switches.h"
 
 #define I18N_KEY_PREFIX "feature.screenshot."
 
@@ -119,10 +118,6 @@ namespace
 	{
 		namespace Targets = RenderGraph::Engine::Targets;
 		const char* backBuffer = "the back buffer";
-		// CS_ORG_SHOT_TARGET=<n> (a diagnostic): every shot copies engine render target n, as it is at the capture point.
-		static const auto shotTarget = static_cast<std::int32_t>(Switches::Number("CS_ORG_SHOT_TARGET", RE::RENDER_TARGETS::kFRAMEBUFFER));
-		if (a_engineTarget < 0)
-			a_engineTarget = shotTarget;
 		if (a_engineTarget >= 0 && a_engineTarget < RE::RENDER_TARGETS::kTOTAL && a_engineTarget != RE::RENDER_TARGETS::kFRAMEBUFFER) {
 			const auto target = Targets::Colour(static_cast<std::uint32_t>(a_engineTarget));
 			// The use of a target with no memory is fatal, so it is not asked for.

@@ -15,7 +15,7 @@ namespace org::services
 
 namespace SceneRenderer
 {
-	/** @brief DCLF's settings for OMS's graph host backing pools (GraphHostBackings.h), read from its switches. */
+	/** @brief DCLF's settings for OMS's graph host backing pools (GraphHostBackings.h). */
 	namespace PooledBackings
 	{
 		/**
@@ -42,8 +42,7 @@ namespace SceneRenderer
 		std::uint32_t PerFrameSpares();
 
 		/**
-		 * @brief The shrink policy for every growable scene buffer (CS_DCLF_SHRINK). By default a buffer asked at most a quarter of its
-		 * capacity for 5 s shrinks. Off means grow-only and eager means at once.
+		 * @brief The shrink policy for every growable scene buffer: one asked at most a quarter of its capacity for 5 s shrinks.
 		 */
 		const org::services::ShrinkPolicy& Shrink();
 	}

@@ -22,9 +22,6 @@ namespace SceneRenderer
 		 */
 		bool Supported();
 
-		/** @brief Whether the lighting checks its pixels against their triangles (CS_DCLF_FOLIAGE_CHECK). */
-		bool Checked();
-
 		/**
 		 * @brief Whether a Lighting program of these descriptors has the path's stages: alpha-tested trees whose alpha is the diffuse
 		 * texture's at the mesh's own coordinates.

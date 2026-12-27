@@ -4,7 +4,6 @@
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Lane/PhysicsInternal.h"
 
-#include "Scheduling/EngineTrace.h"
 #include "Utils/AtomicStats.h"
 
 #include <algorithm>
@@ -83,13 +82,13 @@ namespace Simulation::Physics
 		// ---- the tail's step and the main thread ----
 		//
 		// One word holds who uses the world: the main thread's player phase (kWorldFront), its main tick (kWorldTick, Player3D and the
-		// equip queue) or a short read (kWorldQuiet), a plugin's main-thread world work (kWorldPlugin), a join that waits for the tail
+		// equip queue), a plugin's main-thread world work (kWorldPlugin), a join that waits for the tail
 		// (kWorldJoining), and the tail's step proper with its input set (kWorldStep). The Cell animations job holds the step until a player
 		// phase has ended after the lane pass released it (by default), or the main thread idles 0.5 ms after its tick or sleeps in the
 		// update-rate cap (kWorldIdle), or a join waits: the step then runs beside the middle of a main pass (cull, capture, game frame),
-		// where the main thread does not use the world. The step proper itself waits while a player phase, tick, read or plugin's work
+		// where the main thread does not use the world. The step proper itself waits while a player phase, tick or plugin's work
 		// runs, unless a join waits; a player phase, tick or plugin's work that finds it running waits for its end.
-		constexpr std::uint32_t kWorldFront = 1, kWorldQuiet = 2, kWorldStep = 4, kWorldJoining = 8, kWorldTick = 16, kWorldIdle = 32, kWorldPlugin = 64;
+		constexpr std::uint32_t kWorldFront = 1, kWorldStep = 2, kWorldJoining = 4, kWorldTick = 8, kWorldIdle = 16, kWorldPlugin = 32;
 		std::atomic<std::uint32_t> g_world{ 0 };
 		std::atomic<std::uint64_t> g_frontEnds{ 0 };
 		// The main tick's end, counted and timed: a main thread that starts no player phase soon after it (a capped rate waits there,
@@ -108,7 +107,6 @@ namespace Simulation::Physics
 			auto s = g_world.load(std::memory_order_acquire);
 			if (!(s & kWorldStep))
 				return;
-			const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::HavokWait);
 			while (s & kWorldStep) {
 				::WaitOnAddress(&g_world, &s, sizeof(s), INFINITE);
 				s = g_world.load(std::memory_order_acquire);
@@ -132,12 +130,12 @@ namespace Simulation::Physics
 
 	namespace detail
 	{
-		/** @brief The tail's stepping thread: the step proper starts once no player phase, tick or read runs, or a join waits. */
+		/** @brief The tail's stepping thread: the step proper starts once no player phase, tick or plugin work runs, or a join waits. */
 		void AcquireStep() noexcept
 		{
 			for (auto s = g_world.load(std::memory_order_acquire);;) {
-				if ((s & (kWorldFront | kWorldTick | kWorldQuiet | kWorldPlugin)) && !(s & kWorldJoining)) {
-					// FrontEnd, AtTickEnd, QuietEnd and PluginEnd clear their bits, and JoinBegin sets the join's, each with a wake.
+				if ((s & (kWorldFront | kWorldTick | kWorldPlugin)) && !(s & kWorldJoining)) {
+					// FrontEnd, AtTickEnd and PluginEnd clear their bits, and JoinBegin sets the join's, each with a wake.
 					::WaitOnAddress(&g_world, &s, sizeof(s), INFINITE);
 					s = g_world.load(std::memory_order_acquire);
 					continue;
@@ -181,7 +179,6 @@ namespace Simulation::Physics
 			return;
 		for (auto stepping = g_stepThread.load(std::memory_order_acquire); stepping != 0 && stepping != ::GetCurrentThreadId();
 			stepping = g_stepThread.load(std::memory_order_acquire)) {
-			const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::HavokWait);
 			::WaitOnAddress(&g_stepThread, &stepping, sizeof(stepping), INFINITE);
 		}
 	}
@@ -247,18 +244,6 @@ namespace Simulation::Physics
 		EndStepHold();
 	}
 
-	bool QuietBegin() noexcept
-	{
-		if (!g_tailStep.load(std::memory_order_relaxed))
-			return true;
-		for (auto s = g_world.load(std::memory_order_acquire);;) {
-			if (s & kWorldStep)
-				return false;
-			if (g_world.compare_exchange_weak(s, s | kWorldQuiet, std::memory_order_acq_rel, std::memory_order_acquire))
-				return true;
-		}
-	}
-
 	void IdleBegin() noexcept
 	{
 		if (!g_tailStep.load(std::memory_order_relaxed))
@@ -285,14 +270,6 @@ namespace Simulation::Physics
 	{
 		if (g_world.fetch_and(~kWorldPlugin, std::memory_order_acq_rel) & kWorldPlugin)
 			WakeWorld();
-	}
-
-	void QuietEnd() noexcept
-	{
-		if (!g_tailStep.load(std::memory_order_relaxed))
-			return;
-		g_world.fetch_and(~kWorldQuiet, std::memory_order_acq_rel);
-		WakeWorld();
 	}
 
 	namespace

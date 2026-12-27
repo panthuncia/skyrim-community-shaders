@@ -307,10 +307,6 @@ namespace GpuCounters::Trace
 			}
 			if (a_value.contains("groups"))
 				a_out.groups = Groups(a_value["groups"], "groups", a_error);
-			if (a_value.contains("spans"))
-				a_out.spans = Groups(a_value["spans"], "spans", a_error);
-			if (a_value.contains("seriesFile") && a_value["seriesFile"].is_string())
-				a_out.seriesFile = a_value["seriesFile"].get<std::string>();
 			if (a_value.contains("addGroups")) {
 				auto added = Groups(a_value["addGroups"], "addGroups", a_error);
 				a_out.groups.insert(a_out.groups.begin(), added.begin(), added.end());
@@ -888,24 +884,6 @@ namespace GpuCounters::Trace
 				}
 				return found->second;
 			};
-			// The spans, over every range of the frame (the template's filter does not apply to them).
-			for (const auto& span : t.spans) {
-				std::uint64_t first = UINT64_MAX, last = 0;
-				double usPerTick = 0.0;
-				for (const auto& range : a_frame.ranges)
-					if (range.queue == Timestamps::Queue::Graphics && range.endTick >= range.beginTick && range.beginTick &&
-						std::ranges::any_of(span.ranges, [&](const std::string& a_filter) { return detail::NameMatches(a_filter, range.name); })) {
-						first = std::min(first, range.beginTick);
-						last = std::max(last, range.endTick);
-						usPerTick = range.usPerTick;
-					}
-				// A group name no group has: out of every group's sum and "other".
-				const auto at = addSeries("span:" + span.name, Timestamps::Queue::Graphics, true, "(span)");
-				if (first <= last) {
-					current[at].first = static_cast<double>(last - first) * usPerTick;
-					current[at].second = 1;
-				}
-			}
 			for (const auto& range : a_frame.ranges) {
 				if (!t.ranges.empty() && !detail::MatchingFilter(t.ranges, range.name))
 					continue;
@@ -931,8 +909,7 @@ namespace GpuCounters::Trace
 		}
 
 		/// A timestamp trace's report: its series with hitch frames left out.
-		/// a_series: whether the template's series file is written, for the last report of a trace.
-		Report BuildTimestampReport(const Runner& a_runner, bool a_series = false)
+		Report BuildTimestampReport(const Runner& a_runner)
 		{
 			const auto& t = a_runner.request.t;
 			const auto& run = a_runner.timestamps;
@@ -1004,28 +981,6 @@ namespace GpuCounters::Trace
 			}
 			std::ranges::sort(report.rows, [](const Row& a, const Row& b) { return a.timeUs > b.timeUs; });
 
-			if (a_series && !t.seriesFile.empty()) {
-				// A name, not a path: a template can come over DevBench, which must not reach the player's files.
-				auto path = ReportDirectory() / FileLabel(t.seriesFile);
-				if (path.extension() != ".csv")
-					path += ".csv";
-				std::error_code ec;
-				std::filesystem::create_directories(path.parent_path(), ec);
-				std::ofstream csv(path, std::ios::trunc);
-				if (!csv)
-					report.warnings.push_back(std::format("series file '{}' could not be written", Util::PathHelpers::ToUtf8(path)));
-				csv << "frame,hitch";
-				for (const auto& series : run.series)
-					csv << ',' << series.name << (series.graphics ? std::string() : std::format("[{}]", series.queue));
-				csv << '\n';
-				for (std::uint32_t f = 0; f < run.frames; ++f) {
-					csv << f << ',' << (kept[f] ? 0 : 1);
-					for (const auto& series : run.series)
-						csv << std::format(",{:.2f}", f < series.times.size() ? static_cast<double>(series.times[f]) : 0.0);
-					csv << '\n';
-				}
-			}
-
 			auto groupNames = std::vector<std::string>{};
 			for (const auto& group : t.groups)
 				groupNames.push_back(group.name);
@@ -1077,7 +1032,7 @@ namespace GpuCounters::Trace
 			const bool timestamps = a_runner.request.t.timingSource == TimingSource::Timestamps;
 			if (timestamps)
 				Timestamps::Stop();
-			auto report = timestamps ? BuildTimestampReport(a_runner, a_error.empty()) : BuildReport(a_runner);
+			auto report = timestamps ? BuildTimestampReport(a_runner) : BuildReport(a_runner);
 			if (!a_error.empty()) {
 				report.success = false;
 				report.error = a_error;
@@ -1400,7 +1355,7 @@ namespace GpuCounters::Trace
 
 	std::shared_ptr<const Report> LoadReport(std::string_view a_label, std::string& a_error)
 	try {
-		// A name, not a path, as for the series file.
+		// A name, not a path: a label can come over DevBench, which must not reach the player's files.
 		const auto path = ReportDirectory() / (FileLabel(a_label.ends_with(".json") ? a_label.substr(0, a_label.size() - 5) : a_label) + ".json");
 		std::ifstream file(path);
 		if (!file) {

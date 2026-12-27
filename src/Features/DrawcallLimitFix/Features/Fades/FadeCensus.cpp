@@ -9,7 +9,7 @@ namespace DCLF::Fades
 	std::vector<std::string> RenderGrowthLines()
 	{
 		std::vector<std::string> lines;
-		const auto writeBack = Features::Fades::PeekWriteBackCensus(false);
+		const auto writeBack = Features::Fades::PeekWriteBackCensus();
 		if (writeBack.present) {
 			lines.push_back(fmt::format("fade write-back pending batches {}", writeBack.pendingBatches));
 			lines.push_back(fmt::format("fade write-back ready stores {}", writeBack.readyStores));

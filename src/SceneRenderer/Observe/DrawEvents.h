@@ -91,14 +91,4 @@ namespace DCLF::Diagnostics
 		const SceneTables& tables;
 		std::uint32_t frame;
 	};
-
-	/** @brief A kept shadow build was made from `in`. */
-	struct ShadowBuilt
-	{
-		const Draws::ShadowInputs& in;
-		const SceneTables& tables;
-		const Lookups& lookups;
-		const Draws::ShadowPayload& payload;
-		const Draws::ShadowKept& kept;
-	};
 }

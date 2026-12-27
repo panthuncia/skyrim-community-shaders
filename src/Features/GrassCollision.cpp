@@ -8,7 +8,6 @@
 #include "Snapshot/PresentationTrack.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/Retire.h"
-#include "StallProbe.h"
 
 #include <ankerl/unordered_dense.h>
 
@@ -667,21 +666,6 @@ const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block
 		track.EndFeed();
 		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Grass, track.Size());
 	}
-	// The presentation measurement: the centre of the player's bodies, drawn and newest.
-	const auto probe = [&](const RE::FormID a_formID, std::size_t a_first, std::size_t a_end, const float* a_drawn) {
-		if (!StallProbe::On() || a_end <= a_first || a_formID != 0x14)
-			return;
-		RE::NiPoint3 drawn{}, newest{};
-		for (std::size_t k = a_first; k < a_end; ++k) {
-			const auto& shape = a_block.collisions[k];
-			newest += RE::NiPoint3(shape.x, shape.y, shape.z);
-			const float* v = a_drawn ? a_drawn + (k - a_first) * 4 : nullptr;
-			drawn += v ? RE::NiPoint3(v[0] - eye.x, v[1] - eye.y, v[2] - eye.z) : RE::NiPoint3(shape.x, shape.y, shape.z);
-		}
-		const float n = static_cast<float>(a_end - a_first);
-		StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::PlayerGrass, drawn / n + eye);
-		StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::PlayerGrassNewest, newest / n + eye);
-	};
 	bool any = false;
 	for (std::size_t b = 0; b < a_block.boxes.size(); ++b) {
 		const auto& source = a_block.sources[b];
@@ -689,11 +673,8 @@ const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block
 			continue;
 		const auto [first, end] = boxShapes(b);
 		values.resize((end - first) * 4);
-		if (!track.Evaluate(source.formID, values)) {
-			probe(source.formID, first, end, nullptr);
+		if (!track.Evaluate(source.formID, values))
 			continue;
-		}
-		probe(source.formID, first, end, values.data());
 		if (!any) {
 			presented = a_block;
 			any = true;

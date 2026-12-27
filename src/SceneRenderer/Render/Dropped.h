@@ -1,8 +1,7 @@
 #pragma once
 
 // The one report of engine objects left undrawn: a family that refuses an object, a cap that drops geometry, a scene part nobody draws.
-// Every note is counted by family and reason. The first names of each pair are logged as warnings, and under
-// CS_DCLF_COVERAGE_STRICT each note is a tap error, fatal where tap errors are (CS_ORG_MISMATCH_FATAL).
+// Every note is counted by family and reason. The first names of each pair are logged as warnings.
 
 #include <cstdint>
 #include <string_view>
@@ -53,8 +52,4 @@ namespace SceneRenderer
 
 	/** @brief What becomes of objects DCLF does not take, for a log line: "is not drawn", or "are not drawn" for a_plural. */
 	constexpr const char* LeftOutPhrase(bool a_plural) { return a_plural ? "are not drawn" : "is not drawn"; }
-
-	/** @brief Any thread. Whether CS_DCLF_COVERAGE_STRICT is on. */
-	bool CoverageStrict();
-
 }

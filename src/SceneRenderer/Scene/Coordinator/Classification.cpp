@@ -70,36 +70,6 @@ namespace SceneRenderer::Scene
 		return found;
 	}
 
-	RE::NiNode* Coordinator::FindCategoryNodeLive(RE::NiAVObject* a_object, Ineligible* a_parentReason) const
-	{
-		Snapshot::CopyGroup::Touch("Coordinator::FindCategoryNodeLive");
-		if (ViewRoot(a_object)) {
-			if (a_parentReason)
-				*a_parentReason = Ineligible::None;
-			return static_cast<RE::NiNode*>(a_object);
-		}
-		Ineligible reason = Ineligible::None;
-		const RE::NiAVObject* top = a_object;
-		RE::NiNode* node = a_object ? a_object->parent : nullptr;
-		for (std::uint32_t depth = 0; node && depth < kMaxParentDepth; ++depth, node = node->parent) {
-			if (categoryNodes.contains(node)) {
-				if (a_parentReason)
-					*a_parentReason = reason;
-				return node;
-			}
-			reason = Eligibility::CombineParentReasons(reason, Eligibility::ParentReason(node));
-			top = node;
-		}
-		if (!node && top && !top->parent && !alwaysRenderRoots.empty()) {
-			if (const auto it = alwaysRenderRoots.find(top); it != alwaysRenderRoots.end()) {
-				if (a_parentReason)
-					*a_parentReason = reason;
-				return it->second.category;
-			}
-		}
-		return nullptr;
-	}
-
 	void Coordinator::TakeCategoryCapture()
 	{
 		// Taken before the drains so the portal roots it pushed are in this pass's batch.
@@ -176,7 +146,6 @@ namespace SceneRenderer::Scene
 		const auto& current = a_capture.nodes;
 		const auto& currentRoots = a_capture.roots;
 		// Uses the index rather than a walk over every tracked entry.
-		auto& a = attachStats;
 		std::vector<RE::BSGeometry*> stale;
 		auto portalStale = [&](RE::BSGeometry* a_geometry, const RE::NiNode* a_category) {
 			const void* top = a_geometry;
@@ -190,10 +159,8 @@ namespace SceneRenderer::Scene
 		};
 		std::vector<const RE::NiNode*> scanned;
 		for (const auto& [node, members] : categoryMembers)
-			if (!current.contains(const_cast<RE::NiNode*>(node))) {
-				++a.categoriesLeft;
+			if (!current.contains(const_cast<RE::NiNode*>(node)))
 				scanned.push_back(node);
-			}
 		const std::size_t gone = scanned.size();
 		if (a_removedRoot)
 			for (const auto& [root, entry] : alwaysRenderRoots)
@@ -208,12 +175,10 @@ namespace SceneRenderer::Scene
 				const auto entry = tracked.find(geometry);
 				if (entry == tracked.end() || entry->second.categoryNode != scanned[i])
 					continue;
-				a.rootsLeftScanned += i >= gone ? 1 : 0;
 				if (i < gone || portalStale(geometry, scanned[i]))
 					stale.push_back(geometry);
 			}
 		}
-		a.categoryMembersDropped += stale.size();
 		for (auto* geometry : stale) {
 			// A member the mirror still records stays attached, under a node that is no category now. Its record pins hold it, so a walk
 			// of its category appearing again can take it: the world end drops every category, and a load keeps what stays loaded, such
@@ -256,33 +221,6 @@ namespace SceneRenderer::Scene
 	{
 		if (a_tracked.categoryNode)
 			Unlist(categoryMembers, categoryMembersAt, static_cast<const RE::NiNode*>(a_tracked.categoryNode), a_geometry);
-	}
-
-	std::string Coordinator::TakeAttachLine()
-	{
-		auto& a = attachStats;
-		const bool anyKind = std::ranges::any_of(a.mirrorKindEvents, [](std::uint64_t a_events) { return a_events != 0; });
-		if (!a.mirrorBatches && !a.geometryRounds && !a.categoriesLeft && !anyKind && !a.structuralEvents)
-			return {};
-		std::string line = fmt::format(
-			"[DCLF] attach burst: mirror {} batches, {} captures prepared ({} batches on the pool), {} records, prepare {:.2f} ms, apply {:.2f} ms; subtree geometries "
-			"{} rounds ({} on the pool), {} prepared ({} on the pool); category nodes left {}, members dropped {}, portal-category members scanned {}",
-			a.mirrorBatches, a.mirrorCaptures, a.mirrorPooled, a.mirrorRecords, a.mirrorPrepareMs, a.mirrorApplyMs, a.geometryRounds, a.geometryPooled, a.geometries,
-			a.geometriesPooled, a.categoriesLeft, a.categoryMembersDropped, a.rootsLeftScanned);
-		std::string kinds;
-		static constexpr std::array<const char*, AttachStats::kMirrorKinds> kKindNames{ "captures", "evictions", "detaches", "gates", "updates" };
-		for (std::size_t k = 0; k < AttachStats::kMirrorKinds; ++k)
-			if (a.mirrorKindEvents[k])
-				kinds += fmt::format("{}{} {} {:.2f} ms", kinds.empty() ? "" : ", ", kKindNames[k], a.mirrorKindEvents[k], a.mirrorKindMs[k]);
-		line += fmt::format("; mirror apply by kind: {}; replays skipped {}, walked {}; updates kept {}, let go {}", kinds.empty() ? "none" : kinds, a.replaysSkipped,
-			a.replaysWalked, a.updatesKept, a.updatesForgotten);
-		line += fmt::format("; attach/detach: {} events, sun ancestors {:.2f} ms, merges {:.2f} ms, detached geometries {} ({} erased) {:.2f} ms; leaf holds {} of {} keys {:.2f} ms",
-			a.structuralEvents, a.ancestorMs, a.mergeMs, a.detachedGeometries, a.detachedErased, a.detachMs, a.leafHolds, a.leafKeys, a.leafMs);
-		// Late detaches: records a detach left to a newer capture, and held detaches pushed ahead of a capture of their root.
-		if (const auto before = SceneTracker::TakeHeldDetachesBeforeCapture(); a.detachKeptNewer || a.orphans || before)
-			line += fmt::format("; detaches older than a capture: {} records kept, {} held detaches pushed before a capture of their root, {} subtrees taken out that no detach named", a.detachKeptNewer, before, a.orphans);
-		a = {};
-		return line;
 	}
 
 	const void* Coordinator::MirrorSunEntry(const void* a_geometry) const
@@ -702,11 +640,6 @@ namespace SceneRenderer::Scene
 						index.emplace_back(p, g);
 			const std::size_t geometries = index.size();
 			const bool pool = geometries && UsePool(geometries, kGeometryFanoutMin);
-			auto& a = attachStats;
-			a.geometryRounds += geometries ? 1 : 0;
-			a.geometryPooled += pool ? 1 : 0;
-			a.geometries += geometries;
-			a.geometriesPooled += pool ? geometries : 0;
 			geometryCounters.resize((geometries + kGeometryGrain - 1) / kGeometryGrain);
 			auto body = [&](std::size_t a_begin, std::size_t a_end) {
 				DCLF_ZONE("CS.DCLF.Scene.SubtreeGeometriesShards");
