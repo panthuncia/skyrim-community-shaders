@@ -7,7 +7,6 @@
 #include "EngineFixes/EffectShaderNoDecalsFix.h"
 #include "EngineFixes/GrassCacheReadFix.h"
 #include "EngineFixes/GrassPlacementFix.h"
-#include "EngineFixes/IOThreadLimitFix.h"
 #include "EngineFixes/LandAttachLockFix.h"
 #include "EngineFixes/LandQuadBuildFix.h"
 #include "EngineFixes/LandscapeSeamsFix.h"
@@ -32,7 +31,6 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 	static EffectShaderNoDecalsFix effectShaderNoDecalsFix;
 	static GrassCacheReadFix grassCacheReadFix;
 	static GrassPlacementFix grassPlacementFix;
-	static IOThreadLimitFix ioThreadLimitFix;
 	static LandAttachLockFix landAttachLockFix;
 	static LandQuadBuildFix landQuadBuildFix;
 	static LateDisableFix lateDisableFix;
@@ -55,7 +53,6 @@ const std::vector<EngineFix*>& EngineFix::GetOnPostPostLoadFixesList()
 		&effectShaderNoDecalsFix,
 		&grassCacheReadFix,
 		&grassPlacementFix,
-		&ioThreadLimitFix,
 		&LandscapeSeamsFix::GetInstance(),
 		&landAttachLockFix,
 		&landQuadBuildFix,

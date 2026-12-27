@@ -5,7 +5,6 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
-#	include "EngineFixes/IOThreadLimitFix.h"
 #	include "EnginePorts/Buffers/GeometryHistory.h"
 #	include "EnginePorts/Textures/GpuTextures.h"
 #	include "Features/CameraLatencyFix/LateLook.h"
@@ -472,6 +471,35 @@ namespace Testing
 				made += SUCCEEDED(device->CreateBuffer(&buffer, nullptr, empty.put()));
 			}
 			logger::info("[TEST] job-create: {} of 24 resources made, before the barrier: {}", made, Scheduling::EngineJobs::BeforeRenderSafe());
+		}
+
+		/**
+		 * @brief a_count new threads each look up a file load that does not exist, as a plugin's thread pool would queue one. Each takes a
+		 * slot of the IOManager's for good, and one without a slot crashes: none is started when there are too few (tsf's engine/IoThreads.h).
+		 */
+		bool UseFileLoadsFromThreads(std::uint32_t a_count)
+		{
+			// The engine takes the bucket from bits 16 to 23 (the priority) and the top byte (the kind) without a check, so both are zero.
+			constexpr std::int64_t kNoTask = 0x00FFFFFFFF00FFFF;
+			// The game's own threads may take some meanwhile.
+			constexpr std::uint32_t kSpare = 32;
+			auto* manager = RE::IOManager::GetSingleton();
+			if (!manager)
+				return false;
+			const auto& table = *manager->interfaces;
+			const std::uint32_t before = table.numInterfaces;
+			const bool enough = before + a_count + kSpare <= table.maxInterfaces;
+			if (enough) {
+				std::vector<std::jthread> threads;
+				for (std::uint32_t i = 0; i < a_count; ++i)
+					threads.emplace_back([manager] {
+						RE::NiPointer<RE::BSTask> task;
+						manager->GetAt(kNoTask, task);
+					});
+			}
+			logger::info("[TEST] io-threads: {} threads {}, slots taken {} -> {} of {}", a_count, enough ? "ran" : "did not run", before, +table.numInterfaces,
+				table.maxInterfaces);
+			return enough;
 		}
 
 		/** @brief The model path of a load screen's object, or empty. */
@@ -972,7 +1000,7 @@ namespace Testing
 			});
 			// "io-threads [count]": that many new threads use the engine's queue of file loads, as a plugin's thread pool does.
 			RegisterCommand("io-threads", [](const std::string& a_arg, std::string& a_error) {
-				if (IOThreadLimitFix::TakeSlots(a_arg.empty() ? 64 : static_cast<std::uint32_t>(std::strtoul(a_arg.c_str(), nullptr, 10))))
+				if (UseFileLoadsFromThreads(a_arg.empty() ? 64 : static_cast<std::uint32_t>(std::strtoul(a_arg.c_str(), nullptr, 10))))
 					return true;
 				a_error = "the queue has no slots for them";
 				return false;
