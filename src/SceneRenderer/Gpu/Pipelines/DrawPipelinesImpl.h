@@ -836,14 +836,14 @@ namespace SceneRenderer
 
 		EngineState ReadEngineState(std::uint32_t a_stateBits, std::string& a_error);
 
-		/** @brief A deferred range's state as the engine's state objects describe it, read once on the render thread. */
+		/** @brief A deferred range's state as the engine's state objects describe it, read once (CaptureDeferredInputs). */
 		struct DeferredEngineState
 		{
 			rhi::BlendState blend{};
 			rhi::DepthStencilState depthStencil{};
 			bool valid = false;  // false when an object was missing, the RHI cannot express it, or its stencil write mask is not the wanted one
 		};
-		/** @brief A deferred range's colour targets' formats, read from its registration's targets on the render thread. */
+		/** @brief A deferred range's colour targets' formats, read from its registration's targets (CaptureDeferredInputs). */
 		struct DeferredTargets
 		{
 			std::array<rhi::Format, Api::kDeferredRangeTargets> formats{};
@@ -854,11 +854,14 @@ namespace SceneRenderer
 		/** @brief A DeferredRangeState as a map key. */
 		static std::uint64_t PackDeferredState(const Api::DeferredRangeState& a_state);
 		static Api::DeferredRangeState UnpackDeferredState(std::uint64_t a_packed);
-		/** @brief Render thread. The engine's state objects at a_state's indices, in RHI terms. */
+		/** @brief The engine's state objects at a_state's indices, in RHI terms. For CaptureDeferredInputs. */
 		static DeferredEngineState ReadDeferredState(const Api::DeferredRangeState& a_state, std::string& a_error);
 		ankerl::unordered_dense::map<std::uint64_t, DeferredEngineState> deferredEngineStates;
-		std::vector<std::uint64_t> pendingDeferredStates;  // asked for by the lane, read at the next capture
-		/** @brief Render thread, from CaptureEngineStates. Reads asked deferred states and the ranges' target formats. True when the input changed. */
+		std::vector<std::uint64_t> pendingDeferredStates;  // asked for by the lane or the startup step, read at the next capture
+		/**
+		 * @brief Reads asked deferred states and the ranges' target formats. True when the input changed. Render thread, from
+		 * CaptureEngineStates, or the main thread at the startup step, before any world frame.
+		 */
 		bool CaptureDeferredInputs();
 
 		/** @brief What the builds need that only the render thread can read. Posted whole, latest wins. */
@@ -1138,7 +1141,7 @@ namespace SceneRenderer
 		struct PrecompileJob
 		{
 			StartupJob<PipelineKey, PipelineKeyHash> main;
-			// Deferred range keys (water). They build once a world frame posts their range states and targets.
+			// Deferred range keys (water). Their range states and targets are read before the job is posted.
 			std::vector<PipelineKey> deferred;
 			// The engine states the main keys' and draw families' manifest lines recorded, by state bits.
 			ankerl::unordered_dense::map<std::uint32_t, EngineState> states;
@@ -1181,9 +1184,6 @@ namespace SceneRenderer
 			std::array<std::uint32_t, kDrawFamilyLanes> familyRecordedBits = MakeFamilyRecordedBits();
 			// Draw families built from a recorded state the live one contradicted, built again once their build finished.
 			std::array<bool, kDrawFamilyLanes> familyRebuild{};
-			// Deferred range keys the manifest listed. Their builds wait for a world frame's range states, so they are not logged
-			// as on demand. Kept for the session.
-			ankerl::unordered_dense::set<PipelineKey, PipelineKeyHash> listedDeferred;
 			// Draw families the step asked for. Without a manifest line their builds wait for the engine state a world frame reads, so
 			// they are not logged as on demand either.
 			std::array<bool, kDrawFamilyLanes> listedFamilies{};

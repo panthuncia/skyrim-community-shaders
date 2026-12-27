@@ -9,6 +9,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/PipelineCache.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
@@ -524,6 +525,15 @@ namespace SceneRenderer
 				}
 			}
 		}
+		// The listed deferred range keys' states. The key alone names them, and the engine's state objects exist since its renderer started.
+		for (const auto& key : job->deferred) {
+			const auto draws = Extensions::DeferredDrawsOf(key);
+			const Api::DeferredKey rangeKey{ key.vertexDescriptor, key.pixelDescriptor, key.rasterFlags, key.passDescriptor, key.vertexLayout };
+			for (std::size_t r = 0; r < Extensions::kDeferredRanges; ++r)
+				if (Api::DeferredRangeState wanted{}; ((draws.ranges >> r) & 1u) && Extensions::DeferredRanges()[r].contribution.state(rangeKey, wanted))
+					impl->pendingDeferredStates.push_back(Impl::PackDeferredState(wanted));
+		}
+		(void)impl->CaptureDeferredInputs();
 		// Among the listed keys and among the guesses, the world map's come first: opening the map asks for all of them at once.
 		std::ranges::stable_partition(job->main.keys, [](const PipelineKey& a_key) {
 			return KeyFamily(a_key.rasterFlags) == Api::ProgramFamily::Count && (a_key.passDescriptor & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::WorldMap));
@@ -703,10 +713,7 @@ namespace SceneRenderer
 			leave(job->main.keys.size() + job->deferred.size() + job->forward.keys.size(), "main, deferred range and forward");
 		} else {
 			askMain(false);
-			// Deferred range keys wait for the range states and targets a world frame posts. One built before that counts as built;
-			// the rest are left for play, and build once the first world frame posts them.
 			for (const auto& key : job->deferred) {
-				p.listedDeferred.insert(key);
 				if (!l.asked.try_emplace(key, ~0u).second) {
 					p.deferred.fetch_add(1, std::memory_order_relaxed);
 					continue;

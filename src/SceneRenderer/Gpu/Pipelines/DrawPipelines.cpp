@@ -773,7 +773,7 @@ namespace SceneRenderer
 	{
 		bool changed = false;
 		completions->deferredStateRequests.Drain([&](std::uint64_t&& a_packed) { pendingDeferredStates.push_back(a_packed); });
-		// The engine's own blend table is kept once Community Shaders' deferred pass first ran. Until then the states wait.
+		// Until the engine has made its blend states, the requests wait.
 		if (!pendingDeferredStates.empty() && ForwardBlendState(0, 0, 1, 0)) {
 			for (const std::uint64_t packed : std::exchange(pendingDeferredStates, {})) {
 				if (deferredEngineStates.contains(packed))
