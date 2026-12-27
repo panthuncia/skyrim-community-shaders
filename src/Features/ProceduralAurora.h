@@ -144,8 +144,8 @@ private:
 	/** @brief The snapshot's in-game night number; it rolls over at noon so a night keeps its look past midnight. 0 before the first snapshot. */
 	static uint32_t GetNightIndex();
 
-	/** @brief Index of the color preset the current colors match, or -1 for custom colors. */
-	int MatchPreset() const;
+	/** @brief Index of the color preset a_settings' colors match, or -1 for custom colors. */
+	static int MatchPreset(const Settings& a_settings);
 
 	/** @brief Copies a color preset into the settings. */
 	void ApplyPreset(int index);

@@ -41,7 +41,8 @@ void IBL::DrawSettings()
 	const bool managedByENB = IsManagedByENB();
 	const Util::LockedSection enbLock(managedByENB,
 		T("common.settings_managed_by_enb", "This setting is managed by Effects 11."));
-	const Util::DefaultsWhileActive<Settings> shownDefaults(settings, managedByENB);
+	Util::DefaultsWhileActive<Settings> shownSettings(settings, managedByENB);
+	auto& settings = shownSettings.Shown();  // hides the member, which the page must not touch while it is managed
 
 	Util::Checkbox(T(TKEY("enable_ibl"), "Enable IBL"), settings.EnableIBL);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
