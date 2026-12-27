@@ -166,14 +166,15 @@ void ExtendedMaterials::PostPostLoad()
 	Snapshot::RegisterCapture(&ExtendedMaterials::Capture);
 }
 
-RE::TESWorldSpace* ExtendedMaterials::LandWorldSpace()
+RE::FormID ExtendedMaterials::LandWorldSpace()
 {
 	auto* player = RE::PlayerCharacter::GetSingleton();
 	auto* parentCell = player ? player->GetParentCell() : nullptr;
 	if (!parentCell || parentCell->IsInteriorCell())
-		return nullptr;
+		return 0;
 	auto* tes = RE::TES::GetSingleton();
-	return tes ? Util::GetLandDataWorldspace(tes->GetRuntimeData2().worldSpace) : nullptr;
+	const auto* worldSpace = tes ? Util::GetLandDataWorldspace(tes->GetRuntimeData2().worldSpace) : nullptr;
+	return worldSpace ? worldSpace->GetFormID() : 0;
 }
 
 void ExtendedMaterials::Capture(Snapshot::Builder& a_builder)
@@ -223,6 +224,12 @@ uint64_t ExtendedMaterials::TerrainVTContentKey() const
 void ExtendedMaterials::GameLoaded()
 {
 	if (terrainPages && Util::IsSeasonsOfSkyrimLoaded())
+		terrainPages->Reread();
+}
+
+void ExtendedMaterials::FormsReloaded()
+{
+	if (terrainPages)
 		terrainPages->Reread();
 }
 

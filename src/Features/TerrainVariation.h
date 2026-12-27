@@ -58,6 +58,8 @@ public:
 
 	/** @brief Collects the diffuse texture paths referenced by every landscape texture record. */
 	virtual void DataLoaded() override;
+	/** @brief The new forms may name other textures. */
+	virtual void FormsReloaded() override { DataLoaded(); }
 
 	// Guards landscapeDiffusePaths, landscapeDiffuseFileNames, meshTextureCache and meshTextureKeepAlive.
 	std::shared_mutex meshTextureMutex;

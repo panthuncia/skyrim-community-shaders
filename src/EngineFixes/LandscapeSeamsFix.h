@@ -130,6 +130,11 @@ struct LandscapeSeamsFix : EngineFix
 	 * (State::WriteCsEngineState), also outside the world.
 	 */
 	void Reset();
+	/**
+	 * @brief Forgets every quad: they name land textures, also of land that is no longer loaded. Main thread, before and after the game
+	 * replaces its forms.
+	 */
+	void Forget();
 	/** @brief Holds a quad's immutable seam resources for a batched renderer's frame capture. */
 	std::shared_ptr<const Resources> CaptureResources(RE::BSGeometry* a_geometry);
 	/** @brief Any thread: a count that changes after any quad's resources or loaded geometry change. Read it before CaptureResources. */

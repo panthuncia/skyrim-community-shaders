@@ -701,7 +701,7 @@ void PostProcessing::Capture(Snapshot::Builder& a_builder)
 		if (auto* target = resolver.FindTarget(console, block.consoleRef))
 			block.dofTarget = resolve(target);
 	}
-	if (auto* player = CS_ENGINE_READ(Player, CapturePoint, globals::game::player)) {
+	if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
 		auto* ui = CS_ENGINE_READ(UI, CapturePoint, globals::game::ui);
 		block.raceMenu = ui && ui->IsMenuOpen(RE::RaceSexMenu::MENU_NAME);
 		if (block.raceMenu)

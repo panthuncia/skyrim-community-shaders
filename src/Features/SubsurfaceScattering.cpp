@@ -344,4 +344,14 @@ void SubsurfaceScattering::DataLoaded()
 	}
 }
 
+void SubsurfaceScattering::FormsUnloading()
+{
+	isBeastRaceKeyword = nullptr;
+}
+
+void SubsurfaceScattering::FormsReloaded()
+{
+	DataLoaded();
+}
+
 #undef I18N_KEY_PREFIX

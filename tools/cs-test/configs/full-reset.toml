@@ -1,0 +1,27 @@
+# The game's full reset, three times in one session: it frees every form, loads its data again and goes to the main menu, as the
+# Creations menu and the console's ForceReset do. Each time a save is loaded and an exterior and an interior are visited, so
+# whatever kept a form of the session before is used. Compose it with a mode: native-vulkan+full-reset.
+extends = ["base"]
+steps = """
+world-ready+200  console coc Whiterun
+world-ready+400  full-reset
++240             load recent
+world-ready+200  console coc WhiterunDragonsreach
+world-ready+200  console coc Whiterun
+world-ready+400  full-reset
++240             load recent
+world-ready+200  console coc Whiterun
+world-ready+200  full-reset
++240             load recent
+world-ready+400  exit
+"""
+
+[run]
+timeout_s = 480
+
+[env]
+CS_AB_PROBE = "1"
+
+[expect]
+reach = "world-ready"
+no_log = ["LANE ENGINE RELEASE"]

@@ -2327,6 +2327,17 @@ namespace Testing
 				});
 				return true;
 			});
+			// "full-reset": the game frees every form and loads its data again, then goes to the main menu, as the console's ForceReset and
+			// the Creations menu do.
+			RegisterCommand("full-reset", [](const std::string&, std::string&) {
+				AddTask([] {
+					if (auto* main = RE::Main::GetSingleton()) {  // engine-read: a main thread task of the test runner
+						main->GetRuntimeData().fullReset = true;
+						main->GetRuntimeData().resetGame = true;
+					}
+				});
+				return true;
+			});
 			RegisterCommand("load", [](const std::string& a_arg, std::string& a_error) {
 				auto* manager = RE::BGSSaveLoadManager::GetSingleton();
 				if (!manager || a_arg.empty()) {

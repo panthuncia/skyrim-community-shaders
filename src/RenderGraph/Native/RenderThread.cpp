@@ -433,6 +433,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 				return "interface";
 			case ParkReason::Closing:
 				return "closing";
+			case ParkReason::FormReload:
+				return "form reload";
 			default:
 				return "unknown";
 			}

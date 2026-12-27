@@ -100,6 +100,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		MovieTick,      // a Bink tick
 		Interface,      // a routed update whose interface the producer draws
 		Closing,        // the game closes (StopForClose)
+		FormReload,     // the game frees its forms (Util::FormReload)
 		Count
 	};
 

@@ -9,6 +9,7 @@
 #include "State.h"
 #include "TruePBR.h"
 #include "Utils/D3D.h"
+#include "Utils/FormReload.h"
 #include "Utils/Game.h"
 #include "Utils/ThreadSide.h"
 
@@ -744,14 +745,32 @@ void LandscapeSeamsFix::QueueRebuild(const std::vector<QuadKey>& a_keys)
 
 void LandscapeSeamsFix::DrainRebuilds()
 {
+	const Util::FormReload::Reading reading;
 	std::vector<QuadKey> keys;
 	{
 		const std::scoped_lock lock(queueMutex);
 		keys.assign(queuedKeys.begin(), queuedKeys.end());
 		queuedKeys.clear();
 	}
-	if (!keys.empty())
+	// The quads are forgotten while the game replaces its forms.
+	if (reading && !keys.empty())
 		Rebuild(keys);
+}
+
+void LandscapeSeamsFix::Forget()
+{
+	{
+		const std::scoped_lock lock(queueMutex);
+		queuedKeys.clear();
+	}
+	const std::unique_lock lock(mutex);
+	for (const auto& [key, quad] : quads)
+		if (quad.geometry)
+			retiredGeometry.push_back(quad.geometry);
+	quads.clear();
+	loadedQuads.clear();
+	currentWorldSpace = 0;
+	changes.fetch_add(1, std::memory_order_release);
 }
 
 void LandscapeSeamsFix::Reset()
@@ -834,6 +853,9 @@ void LandscapeSeamsFix::Install()
 	}
 
 	Hooks::Install();
+	// After as well: the game may have set up land that was still loading before it freed the forms.
+	const auto forget = [] { GetInstance().Forget(); };
+	Util::FormReload::Register({ .name = "landscape seams", .drop = forget, .reload = forget });
 }
 
 bool LandscapeSeamsFix::RegisterHolders()

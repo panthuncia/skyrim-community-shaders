@@ -71,6 +71,13 @@ public:
 	/** @brief Generates disk caches for all valid worldspaces asynchronously. */
 	bool GenerateCaches(bool a_atStart);
 
+	/**
+	 * @brief Main thread, before the game frees its forms: ends a running build, waits for its jobs, and forgets the caches, which
+	 * point at water forms. Water is placed as the game does it until caches are loaded again.
+	 * @return True if the last build did not complete, so neither are the files on disk.
+	 */
+	bool DropForms();
+
 	/** @brief Returns whether an asynchronous cache build is currently running. */
 	bool IsBuildRunning() const { return async.running.load(); }
 	/** @brief Returns whether the last asynchronous cache build failed. */
@@ -140,6 +147,7 @@ private:
 		std::atomic<uint32_t> remaining{ 0 };
 		std::atomic<bool> running{ false };
 		std::atomic<bool> failed{ false };
+		std::atomic<bool> cancelled{ false };  // DropForms: the jobs read no more forms
 	};
 
 	struct BuildProgress
@@ -213,7 +221,7 @@ private:
 	void FinishBuildJob();
 
 	static void BuildPreCache(RE::TESWorldSpace* worldSpace, PreCache& cache);
-	static bool BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCache);
+	bool BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCache);
 	static void GenerateInstructions(int32_t lodLevel, DiskCache& diskCache, const std::vector<CellData>& cellData, int32_t& instructionCount);
 	static bool TryBuildRuntimeCache(const DiskCache& diskCache, RuntimeCache& cache);
 	static std::vector<RE::TESWorldSpace*> GetValidWorldSpaces();

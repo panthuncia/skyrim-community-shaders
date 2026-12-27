@@ -33,6 +33,7 @@
 #include "State.h"
 #include "Utils/Climate.h"
 #include "Utils/FileSystem.h"
+#include "Utils/FormReload.h"
 #include "Utils/Game.h"
 #include "Utils/GameThread.h"
 #include "Utils/MenuState.h"
@@ -2159,6 +2160,37 @@ namespace
 	}
 }
 
+void EditorWindow::DropForms()
+{
+	if (HasUnsavedChanges())
+		logger::warn("[CS Editor] the game loads its data again: unsaved changes are lost");
+	open = false;
+	promptedTool = nullptr;
+	toolPromptProceed = nullptr;
+
+	// The sky lets go of its weathers by itself, so nothing is handed back to it.
+	g_weatherLockActive.store(false, std::memory_order_release);
+	g_lockedWeather.store(nullptr, std::memory_order_release);
+	regionBeforeLock = nullptr;
+	weatherLockedByOverlay = false;
+	overlayWeatherLockPending = false;
+	Published().Publish(std::make_shared<const GameView>());
+
+	lightEditor.DropForms();
+	// The steps hold forms, and the widgets they lead back to are gone.
+	undoHistory.Forget("");
+	m_formList.rows.clear();
+	m_formList.usage.clear();
+	m_formList.usageFor = 0;
+	pendingDeleteWidget = nullptr;
+	InvalidateJsonAttachmentCache();
+	for (auto* collection : GetWidgetCollections())
+		collection->clear();
+	artObjectWidgets.clear();
+	effectShaderWidgets.clear();
+	currentCellLightingWidget.reset();
+}
+
 EditorWindow::GameView EditorWindow::PublishedGameView()
 {
 	const auto view = Published().Read();
@@ -2201,6 +2233,7 @@ void EditorWindow::InstallGameTick()
 			LightEditor::CopySceneLightsIfWanted();
 		}))
 		RenderGraph::Fatal("CS Editor", "the frame-job wait is not hooked, so the weather lock and the editor's game view would never update");
+	Util::FormReload::Register({ .name = "CS Editor", .drop = [] { GetSingleton()->DropForms(); } });
 }
 
 void EditorWindow::PauseTime()
@@ -2560,7 +2593,7 @@ void EditorWindow::DrawTimeControls()
 
 bool EditorWindow::CanBeOpen()
 {
-	auto* player = CS_ENGINE_READ(Player, Other, globals::game::player);
+	auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
 	auto* state = globals::state;
 	// The live UI check catches a loading screen the cached menu flags have not caught up with yet.
 	return player && player->parentCell && state && !state->IsMainOrLoadingMenuOpen(GetUI());

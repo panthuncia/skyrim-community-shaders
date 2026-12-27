@@ -50,6 +50,8 @@ public:
 	virtual void Load() override;
 	/** @brief Looks up the default landscape texture set and enables the feature if found. */
 	virtual void DataLoaded() override;
+	/** @brief The texture set's ID may have changed, or the plugin been turned off. */
+	virtual void FormsReloaded() override { DataLoaded(); }
 	virtual std::string GetFeatureModLink() override { return MakeNexusModURL(MOD_ID); }
 
 	/**

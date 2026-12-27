@@ -66,7 +66,7 @@ public:
 	/** @brief Adds the loaded land quads of one scene. Holds the scene. The lane calls it at most once, and drops it. */
 	using LandQuads = std::function<void(std::vector<TerrainVTBake::GraphQuad>&)>;
 	/** @brief Render thread: the last BeginFrame had a worldspace. Without one no page bakes, so a scene's land is of no use. */
-	bool HasWorld() const { return worldSpace != nullptr; }
+	bool HasWorld() const { return worldSpace != 0; }
 	/** @brief Render thread: the land of the scene the land draws use from now on, before they draw. */
 	void SeeLand(LandQuads a_land);
 
@@ -144,7 +144,7 @@ private:
 	std::unique_ptr<Plan> plan;
 	std::shared_ptr<const TerrainVTPasses::Upload> emptyTable, emptyWindow;  // no page, and a window without data
 	std::uint64_t world = 0;
-	RE::TESWorldSpace* worldSpace = nullptr;
+	RE::FormID worldSpace = 0;
 	std::shared_ptr<const LandscapeSeamsDrawn> seams;  // this frame's
 	TestMode mode = TestMode::Pages;
 	std::uint32_t tileRows = 0;  // the pool's this frame

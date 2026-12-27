@@ -20,6 +20,7 @@
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
 #include "StallProbe.h"
 #include "Testing/Testing.h"
+#include "Utils/FormReload.h"
 #include "Utils/GameThread.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/Runtime.h"
@@ -1286,6 +1287,11 @@ namespace Hooks
 		Snapshot::InstallHooks();
 		// Other plugins' draws on the engine's context: the main thread's list ends at the update's end.
 		RenderGraph::Engine::Tripwire::ForeignDraws::Install();
+		// The features first: Scene Manager writes its waiting save before the CS Editor looks for unsaved changes.
+		Util::FormReload::Install();
+		Util::FormReload::Register({ .name = "features",
+			.drop = [] { Feature::ForEachLoadedFeature("FormsUnloading", [](Feature* feature) { feature->FormsUnloading(); }); },
+			.reload = [] { Feature::ForEachLoadedFeature("FormsReloaded", [](Feature* feature) { feature->FormsReloaded(); }); } });
 		// The queue the UI's engine and game writes go through, then the game view the menus read (scene settings use it without
 		// the CS Editor too).
 		GameThread::Install();

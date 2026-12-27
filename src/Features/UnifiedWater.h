@@ -127,6 +127,9 @@ struct UnifiedWater : OverlayFeature
 
 	/** @brief Handles post-data-load initialization including flowmap and cache setup. */
 	virtual void DataLoaded() override;
+	virtual void FormsUnloading() override;
+	/** @brief Loads the water caches again, or builds them if the plugins changed. Waits for them, as DataLoaded does. */
+	virtual void FormsReloaded() override;
 
 	virtual bool IsCore() const override { return true; }
 
@@ -158,6 +161,7 @@ private:
 	RE::NiPointer<RE::BSTriShape> waterMesh;
 	Flowmap* flowmap = nullptr;
 	WaterCache* waterCache = nullptr;
+	bool cachesIncomplete = false;  // FormsUnloading ended a build: the files on disk are not all there. Main thread.
 
 	RE::NiNode** gWaterLOD = nullptr;
 	RE::NiPointer<RE::NiSourceTexture>* gFlowMapSourceTex = nullptr;
