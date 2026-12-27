@@ -1240,7 +1240,16 @@ namespace GraphResources
 
 	void Texture3D::Upload(std::span<const SubresourceData> a_depthSlices) const
 	{
-		UploadTexture(graph, name, desc.Format, desc.Width, desc.Height, desc.Depth, 1, 1, a_depthSlices);
+		// The upload service counts mip 0's depth slices in every mip, so a smaller mip's missing ones stay empty.
+		std::vector<SubresourceData> slices;
+		UINT mips = 0;
+		for (std::size_t given = 0; given < a_depthSlices.size(); ++mips) {
+			const auto depth = (std::min)(static_cast<std::size_t>((std::max)(desc.Depth >> mips, 1u)), a_depthSlices.size() - given);
+			slices.resize(static_cast<std::size_t>(mips) * desc.Depth);
+			slices.insert(slices.end(), a_depthSlices.begin() + given, a_depthSlices.begin() + given + depth);
+			given += depth;
+		}
+		UploadTexture(graph, name, desc.Format, desc.Width, desc.Height, desc.Depth, mips, 1, slices);
 	}
 
 	StructuredBuffer::StructuredBuffer(const D3D11_BUFFER_DESC& a_desc, UINT a_count, std::string a_name, Options a_options) :

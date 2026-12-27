@@ -37,6 +37,15 @@ public:
 		float pad[3];
 	};
 
+	/** @brief CloudShadowsSettings in SharedData.hlsli. */
+	struct alignas(16) GpuSettings
+	{
+		float opacity = 0.0f;
+		float occlusionCurrent = 0.0f;  // 1 while the occlusion cubemap is current (OcclusionCurrent), else 0
+		float pad[2]{};
+	};
+	static_assert(sizeof(GpuSettings) == 16);
+
 	Settings settings;
 
 	virtual inline std::string GetName() override { return "Cloud Shadows"; }
@@ -84,7 +93,7 @@ public:
 	static constexpr uint32_t kCaptureFacesPerFrame = 2;
 	static constexpr uint32_t kCaptureFramesPerCube = 6 / kCaptureFacesPerFrame;
 
-	/** @brief Draws read the occlusion at t25 only while this reports it current, on the CaptureFrame clock. */
+	/** @brief Whether the captured faces and the occlusion copied from them belong to the current sky, on the CaptureFrame clock. */
 	CloudCaptureWindow captureWindow{ .framesPerCube = kCaptureFramesPerCube };
 
 	/**
@@ -92,8 +101,11 @@ public:
 	 * not a gap. Render thread.
 	 */
 	uint32_t CaptureFrame();
-	/** @brief Whether the occlusion holds a full cube of the current sky (captureWindow on the CaptureFrame clock). Render thread. */
-	bool OcclusionCurrent() { return captureWindow.IsCurrent(CaptureFrame()); }
+	/**
+	 * @brief Whether the occlusion holds a full cube of the current sky (captureWindow on the CaptureFrame clock). Every reader asks
+	 * this, or its shader reads it as cloudShadowsSettings.OcclusionCurrent. Render thread.
+	 */
+	bool OcclusionCurrent() { return captureWindow.IsCopyCurrent(CaptureFrame()); }
 	/** @brief Set when a face of the layer chain was written since the occlusion was last copied. */
 	bool occlusionChanged = true;
 
@@ -122,7 +134,7 @@ public:
 	virtual void SaveSettings(json& o_json) override;
 	virtual void RestoreDefaultSettings() override;
 
-	Settings GetCommonBufferData();
+	GpuSettings GetCommonBufferData();
 
 	/**
 	 * @brief Clears the cloud occlusion render target for a given cubemap face if not yet cleared this frame.

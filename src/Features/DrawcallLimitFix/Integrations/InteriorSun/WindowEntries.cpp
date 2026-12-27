@@ -92,6 +92,14 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			std::uint32_t padding[3]{};
 		};
 
+		/** @brief Must match WindowEntryClose in WindowEntriesOrg.hlsl. */
+		struct CloseBlock
+		{
+			std::uint32_t shadowMaps = 0;
+			std::uint32_t slice = 0;
+			std::uint32_t padding[2]{};
+		};
+
 		struct Pane
 		{
 			PaneBlock block;
@@ -128,6 +136,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			RenderGraph::Programs::Fixed<RasterProgram> paneErase;
 			RenderGraph::Programs::Fixed<RasterProgram> opening;
 			RenderGraph::Programs::Fixed<RasterProgram> depth;
+			RenderGraph::Programs::Fixed<RasterProgram> close;
 			org::RunSlots<RunData> runs;
 			// The last frame whose entries were recorded. Written where the pass records, read by the next commit.
 			mutable std::atomic<std::uint64_t> drawnFrame{ 0 };
@@ -397,8 +406,22 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		struct Frame
 		{
 			std::shared_ptr<const Resources> resources;
-			std::array<FrameAnchors::Texture::Size, kCascades> maps{};  // EntriesPass: the size of each map the preparation binds
+			std::array<FrameAnchors::Texture::Size, kCascades> maps{};  // of the passes that draw into the maps: the size of each map the preparation binds
 		};
+
+		Frame PrepareMaps(const std::shared_ptr<const Resources>& a_resources, const org::PassPrepareContext& a_context)
+		{
+			Frame frame{ .resources = a_resources };
+			for (std::uint32_t c = 0; c < kCascades; ++c)
+				frame.maps[c] = FrameAnchors::Texture(std::string(kEntryIds[c]), a_resources->entries[c]->Versioned()).PreparedSize(a_context);
+			return frame;
+		}
+
+		/** @brief The part of an entry map that a_cascade's viewport covers. */
+		RasterProgram::Viewport EntryViewport(const Cascade& a_cascade)
+		{
+			return { .x = a_cascade.x / kEntryStep, .y = a_cascade.y / kEntryStep, .width = EntrySize(a_cascade.width), .height = EntrySize(a_cascade.height) };
+		}
 
 		/**
 		 * @brief Draws the openings, then the panes, into each sun cascade's entry map with that cascade's view block. A texel keeps the
@@ -430,13 +453,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 
 			void Revision(std::vector<std::uint64_t>&) const {}
 
-			Frame Prepare(const EntriesBindings&, const org::PassPrepareContext& a_context) const
-			{
-				Frame frame{ .resources = resources };
-				for (std::uint32_t c = 0; c < kCascades; ++c)
-					frame.maps[c] = FrameAnchors::Texture(std::string(kEntryIds[c]), resources->entries[c]->Versioned()).PreparedSize(a_context);
-				return frame;
-			}
+			Frame Prepare(const EntriesBindings&, const org::PassPrepareContext& a_context) const { return PrepareMaps(resources, a_context); }
 
 			static bool SkipsAtExecution(const EntriesBindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
@@ -474,7 +491,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 											  .debugName = "WindowEntries clear" });
 					if (!cascade.valid || !viewBlocks)
 						continue;
-					const RasterProgram::Viewport viewport{ .x = cascade.x / kEntryStep, .y = cascade.y / kEntryStep, .width = EntrySize(cascade.width), .height = EntrySize(cascade.height) };
+					const RasterProgram::Viewport viewport = EntryViewport(cascade);
 					const RenderGraph::BufferRef frame = viewBlocks + std::uint64_t(cascade.slot) * SceneRenderer::Draws::kShadowViewSlotBytes +
 					                                     SceneRenderer::Draws::kShadowPerFrameOffset;
 					const RasterProgram::Colour target{ .view = &a_bindings.targets[c], .load = rhi::LoadOp::Load };
@@ -576,6 +593,69 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			std::shared_ptr<const Draws::ShadowSlotBuffers> slots;
 		};
 
+		struct CloseBindings
+		{
+			std::array<org::DeclaredViewToken, kCascades> targets{};
+			org::DeclaredViewToken cascades;
+		};
+
+		/**
+		 * @brief After the casters, closes the openings that have none behind them in their cascade: no receiver of the room is there, and
+		 * the light would go past its shell. The entry maps carry it to every reader, so the cascades keep their depth.
+		 */
+		class ClosePass final : public org::TypedRenderGraphPass<ClosePass, Frame, CloseBindings>
+		{
+		public:
+			static constexpr bool kRecordOnWorker = true;
+
+			ClosePass(std::shared_ptr<const Resources> a_resources, std::shared_ptr<const Draws::ShadowSlotBuffers> a_slots) :
+				resources(std::move(a_resources)), slots(std::move(a_slots)) {}
+
+			CloseBindings Declare(org::PassBuilder& a_builder)
+			{
+				a_builder.PreferQueue(org::QueueKind::Graphics);
+				CloseBindings bindings;
+				for (std::uint32_t c = 0; c < kCascades; ++c)
+					bindings.targets[c] = a_builder.RenderTarget(org::ResourceResolverAndRange(*resources->entries[c]->Versioned())).View();
+				bindings.cascades = a_builder.ShaderResource(slots->depth[0], org::SrvView{ .variant = static_cast<std::uint32_t>(org::SRVViewType::Texture2DArrayFull) }).View();
+				return bindings;
+			}
+
+			void Revision(std::vector<std::uint64_t>&) const {}
+
+			Frame Prepare(const CloseBindings&, const org::PassPrepareContext& a_context) const { return PrepareMaps(resources, a_context); }
+
+			static bool SkipsAtExecution(const CloseBindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
+			{
+				const auto run = a_frame.resources ? a_frame.resources->runs.Find(a_recording.Run()) : nullptr;
+				return !run || run->openings.empty();
+			}
+
+			static void Record(const CloseBindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
+			{
+				const auto run = a_frame.resources ? a_frame.resources->runs.Find(a_recording.Run()) : nullptr;
+				const auto program = a_frame.resources ? a_frame.resources->close.Get() : nullptr;
+				if (!run || run->openings.empty() || !program)
+					return;
+				RasterProgram::PassRun passes(a_recording);
+				for (std::uint32_t c = 0; c < run->maps; ++c) {
+					const auto& cascade = run->cascades[c];
+					if (!cascade.valid || a_frame.maps[c].width != run->width || a_frame.maps[c].height != run->height)
+						continue;
+					const CloseBlock block{ .shadowMaps = a_recording.Index(a_bindings.cascades), .slice = cascade.slice };
+					const RasterProgram::Colour target{ .view = &a_bindings.targets[c], .load = rhi::LoadOp::Load };
+					program->Draw(passes, { .colours = std::span(&target, 1),
+											  .viewport = EntryViewport(cascade),
+											  .constants = ShaderBindings::Data(block),
+											  .debugName = "WindowEntries close" });
+				}
+			}
+
+		private:
+			std::shared_ptr<const Resources> resources;
+			std::shared_ptr<const Draws::ShadowSlotBuffers> slots;
+		};
+
 		// Every interior build has the passes: a cell's windows are only known once its scene is, and finding some rebuilds no epoch.
 		// A frame that stored no entries skips them.
 		bool PassesWanted(const Api::PassContext& a_context)
@@ -595,6 +675,14 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			if (!PassesWanted(a_context) || !a_context.Build().shadowSlots)
 				return nullptr;
 			return std::make_shared<DepthPass>(resources, a_context.Build().shadowSlots);
+		}
+
+		std::shared_ptr<org::RenderPass> MakeClose(const Api::PassContext& a_context)
+		{
+			const auto& slots = a_context.Build().shadowSlots;
+			if (!PassesWanted(a_context) || !slots || !slots->depth[0])
+				return nullptr;
+			return std::make_shared<ClosePass>(resources, slots);
 		}
 
 		template <std::uint32_t Cascade>
@@ -668,6 +756,11 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 																 .targets = { entryTarget(rhi::BlendOp::Min) } });
 		// 16-bit, or 32-bit float with bUse16BitsDepthTarget off. The format is fixed for the session.
 		made->depth = RenderGraph::Programs::Queue(kOwner, DepthDesc(rhi::helpers::ToRHI(SceneRenderer::DeclaredTargets::ShadowMap())));
+		made->close = RenderGraph::Programs::Queue(kOwner, RasterProgram::Desc{ .pixelSource = kShader,
+															   .pixelEntry = L"CloseClearPS",
+															   .constantWords = ShaderBindings::Words<CloseBlock>(),
+															   .defines = { { L"WINDOW_ENTRY_CLOSE", L"1" } },
+															   .targets = { entryTarget({}) } });
 		resources = std::move(made);
 		logger::info("[DCLF] interior sun: window entry maps declared, one per sun cascade");
 	}
@@ -680,6 +773,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		Openings::RegisterPasses(a_context, &InteriorSunWindows::Wanted);
 		a_context.RegisterPass({ .key = "interior-sun.window-entries", .passName = "cs.dclf.shadow.window-entries", .kind = Api::PassKind::Render, .make = &MakeEntries, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
 		a_context.RegisterPass({ .key = "interior-sun.window-depth", .passName = "cs.dclf.shadow.window-depth", .kind = Api::PassKind::Render, .make = &MakeDepth, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
+		a_context.RegisterPass({ .key = "interior-sun.window-close", .passName = "cs.dclf.shadow.window-close", .kind = Api::PassKind::Render, .make = &MakeClose, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = &InteriorSunWindows::Wanted });
 	}
 
 	void Install(Api::InstallContext& a_context)

@@ -68,7 +68,7 @@ float GetVolumetricRaysScattering(float3 positionMS, float noise, float3 cameraO
 #endif
 
 #if defined(CLOUD_SHADOWS)
-		shadow *= CloudShadows::GetCloudShadowMult(samplePos, LinearSampler);
+		shadow *= CloudShadows::GetOcclusionShadowMult(samplePos, LinearSampler);
 #endif
 
 		float alongSun = dot(samplePos, sunDirection);

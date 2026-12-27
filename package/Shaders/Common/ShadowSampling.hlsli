@@ -57,7 +57,7 @@ namespace ShadowSampling
 #endif
 
 #if defined(CLOUD_SHADOWS)
-		worldShadow *= CloudShadows::GetCloudShadowMult(positionWS, LinearSampler);
+		worldShadow *= CloudShadows::GetOcclusionShadowMult(positionWS, LinearSampler);
 #endif
 
 		return worldShadow;
@@ -104,7 +104,7 @@ namespace ShadowSampling
 		float cloudShadow = 1.0;
 #	if defined(CLOUD_SHADOWS)
 		if (worldShadows)
-			cloudShadow = CloudShadows::GetCloudShadowMult((startPosition + endPosition) * 0.5, LinearSampler);
+			cloudShadow = CloudShadows::GetOcclusionShadowMult((startPosition + endPosition) * 0.5, LinearSampler);
 #	endif
 
 #	if defined(TERRAIN_SHADOWS)

@@ -71,6 +71,8 @@ dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
 dclf_test(DueMenuTests DueMenuTests.cpp)
 dclf_test(HistoryResetTests HistoryResetTests.cpp)
 dclf_test(UpscalerMemoryTests UpscalerMemoryTests.cpp)
+# When the readers of the cloud occlusion may use it.
+dclf_test(CloudCaptureWindowTests CloudCaptureWindowTests.cpp)
 if(WIN32)
     # The scene mirror's source itself, over stand-ins for the engine's names.
     dclf_test(DclfSceneMirrorTests SceneMirrorTests.cpp)

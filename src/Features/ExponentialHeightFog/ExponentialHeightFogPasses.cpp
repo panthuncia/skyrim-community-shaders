@@ -1095,7 +1095,8 @@ bool ExponentialHeightFogPasses::Prepass()
 	if (cloudShadows.loaded && !skyless) {
 		// Cloud Shadows publishes its occlusion cubemap at setup, for the session (CloudShadowsPasses).
 		seen.inputs[kCloudShadows] = { nullptr, std::string(CloudShadowsPasses::kOcclusionId) };
-		inputs.cloudShadows = true;
+		// The binding stays while the occlusion holds another sky's clouds. Only the flag goes, so the client doesn't change.
+		inputs.cloudShadows = cloudShadows.OcclusionCurrent();
 	}
 
 	// The scattering reads Physical Sky's transmittance LUT, and with the clouds on their shadow volume and its mean. The key binds

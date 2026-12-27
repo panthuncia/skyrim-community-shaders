@@ -12,6 +12,21 @@
 
 namespace RenderGraph
 {
+	namespace
+	{
+		/** @brief DirectXTex's images in its own order: D3D11CalcSubresource's for a 2D texture, each mip's depth slices for a volume. */
+		std::vector<GraphResources::SubresourceData> SubresourcesOf(const DirectX::ScratchImage& a_image)
+		{
+			std::vector<GraphResources::SubresourceData> subresources;
+			subresources.reserve(a_image.GetImageCount());
+			for (std::size_t i = 0; i < a_image.GetImageCount(); ++i) {
+				const auto& image = a_image.GetImages()[i];
+				subresources.push_back({ image.pixels, static_cast<UINT>(image.rowPitch), static_cast<UINT>(image.slicePitch) });
+			}
+			return subresources;
+		}
+	}
+
 	std::unique_ptr<GraphResources::Texture2D> MakeImageTexture(const DirectX::ScratchImage& a_image, std::string a_name)
 	{
 		const auto& metadata = a_image.GetMetadata();
@@ -30,14 +45,27 @@ namespace RenderGraph
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 		if (!texture->Graph())
 			return nullptr;
-		// DirectXTex keeps its images in D3D11CalcSubresource order: each slice's mips, slice by slice.
-		std::vector<GraphResources::SubresourceData> subresources;
-		subresources.reserve(a_image.GetImageCount());
-		for (std::size_t i = 0; i < a_image.GetImageCount(); ++i) {
-			const auto& image = a_image.GetImages()[i];
-			subresources.push_back({ image.pixels, static_cast<UINT>(image.rowPitch), static_cast<UINT>(image.slicePitch) });
-		}
-		texture->Upload(subresources);
+		texture->Upload(SubresourcesOf(a_image));
+		return texture;
+	}
+
+	std::unique_ptr<GraphResources::Texture3D> MakeVolumeTexture(const DirectX::ScratchImage& a_image, std::string a_name)
+	{
+		const auto& metadata = a_image.GetMetadata();
+		if (metadata.dimension != DirectX::TEX_DIMENSION_TEXTURE3D)
+			return nullptr;
+		const D3D11_TEXTURE3D_DESC desc{ .Width = static_cast<UINT>(metadata.width),
+			.Height = static_cast<UINT>(metadata.height),
+			.Depth = static_cast<UINT>(metadata.depth),
+			.MipLevels = static_cast<UINT>(metadata.mipLevels),
+			.Format = metadata.format,
+			.Usage = D3D11_USAGE_DEFAULT,
+			.BindFlags = D3D11_BIND_SHADER_RESOURCE };
+		auto texture = std::make_unique<GraphResources::Texture3D>(desc, std::move(a_name),
+			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
+		if (!texture->Graph())
+			return nullptr;
+		texture->Upload(SubresourcesOf(a_image));
 		return texture;
 	}
 
