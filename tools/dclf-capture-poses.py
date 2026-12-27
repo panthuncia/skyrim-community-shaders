@@ -6,8 +6,7 @@ the player during the window:
 - every pose taken: each actor record CS published (the stage that published it: actor-job, player-3d, republish, foreign) and
   the snapshot's capture after all of the update's writers, with every bone's world transform;
 - every render: each recorded skin's palette block, the blend samples it drew between and the blend factor, and the uploaded rows
-  whenever they are neither that blend nor a record's palette;
-- with CS_CAPTURE_BONE_WATCH, every write to the watched bones with the writer's code address and callers.
+  whenever they are neither that blend nor a record's palette.
 
 It rebuilds each skin at each pose and each render and reports:
 - stretch: a triangle edge longer than in the skin's previous pose (or render) by both --ratio and --units, or far past its bind length;
@@ -76,9 +75,6 @@ class Capture:
         self.updates = {}
         self.blocks = []
         self.renders = []
-        self.watch_slots = []
-        self.hits = []
-        self.frames = {}
         self.summary = ""
         last = {}  # actor -> (bones, 13) uint32 words, for the samples' XOR
         p = 16
@@ -160,16 +156,6 @@ class Capture:
             elif tag == 9:
                 upd, snap, ns = r.take("IQQ")
                 self.updates[upd] = {"snapshot": snap, "ns": ns}
-            elif tag == 10:
-                upd, slot, aid, bid, local = r.take("IIIIB")
-                self.watch_slots.append({"update": upd, "slot": slot, "actor": aid, "bone": bid, "local": bool(local)})
-            elif tag == 11:
-                upd, slot, thread, value = r.take("IIIf")
-                frames = r.take("6Q")
-                self.hits.append({"update": upd, "slot": slot, "thread": thread, "value": value, "frames": [f for f in frames if f]})
-            elif tag == 12:
-                rip = r.take("Q")
-                self.frames[rip] = r.string()
             elif tag == 14:
                 self.summary = r.string()
         # Palette hash -> the samples whose record gave it, per skin.
@@ -426,7 +412,7 @@ class Replay:
         self.findings.append({"kind": kind, "text": text, "actor": aid, "bones": list(bones), "update": update})
 
     def writers(self, aid, bones, update):
-        """Who changed a_bones in a_update: each pose's stage and how far each bone moved against its parent, and the watch's hits."""
+        """Who changed a_bones in a_update: each pose's stage and how far each bone moved against its parent."""
         lines = []
         samples = [s for s in self.cap.samples if s["actor"] == aid and update - 1 <= s["update"] <= update]
         previous = None
@@ -446,13 +432,6 @@ class Replay:
                 lines.append(f"    update {s['update']} {STAGES[s['stage']]:<9} seq {s['seq']}: "
                              + (", ".join(moves) if moves else "no change against the parent"))
             previous = s
-        watched = {(w["slot"]): w for w in self.cap.watch_slots if w["actor"] == aid and w["bone"] in bones}
-        for hit in self.cap.hits:
-            if hit["update"] in (update - 1, update) and hit["slot"] in watched:
-                w = watched[hit["slot"]]
-                where = " < ".join(self.cap.frames.get(f, hex(f)) for f in hit["frames"][:4])
-                lines.append(f"    write update {hit['update']} {self.cap.bone_name(aid, w['bone'])} "
-                             f"{'local' if w['local'] else 'world'}.x={hit['value']:.2f} thread {hit['thread']}: {where}")
         return lines
 
     def local_of(self, sample, aid, bid):
@@ -787,9 +766,7 @@ def main():
                   + ", ".join(f"{s['id']} '{s['name']}' ({len(s['bones'])} bones)" for s in skins))
         first = min(cap.updates) if cap.updates else 0
         print(f"updates {first}..{max(cap.updates) if cap.updates else 0}, samples {len(cap.samples)}, renders "
-              f"{cap.renders[0]['seq'] if cap.renders else 0}..{cap.renders[-1]['seq'] if cap.renders else 0}, watch slots "
-              + ", ".join(f"{w['slot']}: {cap.bone_name(w['actor'], w['bone'])} {'local' if w['local'] else 'world'}" for w in cap.watch_slots)
-              + f", watch hits {len(cap.hits)}")
+              f"{cap.renders[0]['seq'] if cap.renders else 0}..{cap.renders[-1]['seq'] if cap.renders else 0}")
     replay = Replay(cap, args)
     if args.obj:
         write_obj(cap, replay, args)

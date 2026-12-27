@@ -16,10 +16,8 @@
  * For each render it keeps, per palette block of those skins, which samples the presentation blend drew from and its blend factor,
  * and the uploaded rows themselves whenever they are neither those samples' blend nor a record's palette.
  *
- * It listens to the renderer's pose events (SceneRenderer/Observe/PoseEvents.h) while it records.
- *
- * With CS_CAPTURE_BONE_WATCH set, hardware data breakpoints on the player's named bones log every write to them with the writer's
- * code address and callers. The format is in docs/development/diagnostic-capture.md.
+ * It listens to the renderer's pose events (SceneRenderer/Observe/PoseEvents.h) while it records. The format of what it keeps is in
+ * docs/development/diagnostic-capture.md.
  */
 namespace PoseCapture
 {

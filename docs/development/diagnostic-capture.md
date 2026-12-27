@@ -190,9 +190,6 @@ scale.
 | 7 block       | u32 update, u32 palette offset, u32 rows, u32 skin (`0xFFFFFFFF`: none any more)                                                                                                                                                                                                              |
 | 8 render      | u64 render, u32 update, u64 time in ns, u32 block count; per block u32 offset, u32 skin, u8 flags, u8 sample count, float alpha, two doubles sample times, two u64 sample hashes, u64 hash of the uploaded rows, u32 rows, and with flag 32 the rows                                          |
 | 9 update      | u32 update, u64 snapshot, u64 time in ns                                                                                                                                                                                                                                                      |
-| 10 watch slot | u32 update, u32 slot, u32 actor, u32 bone, u8 is the local transform                                                                                                                                                                                                                          |
-| 11 watch hit  | u32 update, u32 slot, u32 thread, float value, six u64 code addresses                                                                                                                                                                                                                         |
-| 12 frame name | u64 code address, string                                                                                                                                                                                                                                                                      |
 | 14 summary    | string                                                                                                                                                                                                                                                                                        |
 
 - **Stages:** 0 the actor job, 1 the player's 3D update, 2 the sync point's republish, 3 another writer, 4 the snapshot's capture.
@@ -200,7 +197,7 @@ scale.
   lowest byte, then the next. The high bytes are then mostly zero and zip well.
 - **A render block's flags:** 1 blended, 2 first person, 4 turned by the drawn camera, 8 the rows are the blend, 16 the rows are the newest sample, 32
   the rows are stored, 128 turned about each bone.
-- Tags 10 to 12 come from `CS_CAPTURE_BONE_WATCH`. Recording stops at 384 MB, and the summary says so.
+- Recording stops at 384 MB, and the summary says so.
 
 Skin relative to a point near the actor, as the shader does. Half-precision weights don't sum to 1, which at world coordinates moves every vertex.
 
