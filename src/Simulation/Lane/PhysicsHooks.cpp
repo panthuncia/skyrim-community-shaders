@@ -156,6 +156,8 @@ namespace Simulation::Physics
 		PhysicsLease::Install();
 		g_stepTime = reinterpret_cast<float*>(REL::RelocationID(512261, 389089).address());
 		g_stepSize = reinterpret_cast<float*>(REL::RelocationID(512263, 389091).address());
+		g_carry = reinterpret_cast<float*>(REL::RelocationID(525047, 411517).address());
+		g_maxSteps = reinterpret_cast<const std::uint32_t*>(REL::RelocationID(512291, 389139).address());
 
 		bool ok = true;
 		const auto detour = [&]<class T>(T*, REL::RelocationID a_id) {
