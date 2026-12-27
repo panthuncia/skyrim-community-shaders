@@ -160,10 +160,77 @@ namespace RenderGraph::Engine::Textures
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
+
+		/** @brief The part of an archive's directory that its registration reads. */
+		struct ArchiveDirectory
+		{
+			struct Folder
+			{
+				std::uint64_t hash;
+				std::uint32_t files;
+				std::uint32_t pad;
+				void* entries;
+			};
+			static_assert(sizeof(Folder) == 0x18);
+
+			std::uint32_t tag;      // 00
+			std::uint32_t version;  // 04
+			std::uint32_t size;     // 08
+			std::uint32_t flags;    // 0C
+			std::uint32_t folders;  // 10
+			std::uint8_t pad14[0x14];
+			const Folder* folder;  // 28
+			std::uint8_t pad30[0x18];
+			const char* folderNames;  // 48 - one after another, each with its zero
+			const char* fileNames;    // 50 - the same, over all folders
+		};
+		static_assert(offsetof(ArchiveDirectory, folder) == 0x28);
+		static_assert(offsetof(ArchiveDirectory, folderNames) == 0x48);
+
+		/** @brief Whether an archive holds a texture, and every path in it fits the buffer the engine builds the names in. */
+		bool HasNamedTextures(const ArchiveDirectory& a_directory)
+		{
+			constexpr std::size_t kEnginePath = 0x103;
+			if (!a_directory.folder || !a_directory.folderNames || !a_directory.fileNames)
+				return false;
+			bool textures = false;
+			const char* file = a_directory.fileNames;
+			const char* folder = a_directory.folderNames;
+			for (std::uint32_t i = 0; i < a_directory.folders; ++i) {
+				const auto folderLength = std::strlen(folder);
+				for (std::uint32_t j = 0; j < a_directory.folder[i].files; ++j) {
+					const auto length = std::strlen(file);
+					if (folderLength + 1 + length >= kEnginePath)
+						return false;
+					textures = textures || (length > 4 && _stricmp(file + length - 4, ".dds") == 0);
+					file += length + 1;
+				}
+				folder += folderLength + 1;
+			}
+			return textures;
+		}
+
+		/**
+		 * @brief Registers an archive's files (SE 68391, AE 69752). The engine keeps their names only for an archive that asks for it, or that
+		 * its own list names. The streams of the others, most mods' archives, have no name, and a texture without one can't stream: its windows
+		 * are read by path.
+		 */
+		struct RegisterArchive
+		{
+			static void thunk(void* a_archive, void* a_files, ArchiveDirectory* a_directory, bool a_insert)
+			{
+				constexpr std::uint32_t kKeepNames = 0x10;
+				if (a_directory && !(a_directory->flags & kKeepNames) && HasNamedTextures(*a_directory))
+					a_directory->flags |= kKeepNames;
+				func(a_archive, a_files, a_directory, a_insert);
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
 	}
 
 	void InstallHooks()
 	{
+		stl::detour_thunk<RegisterArchive>(REL::RelocationID(68391, 69752));
 		stl::detour_thunk<LoadDDS>(REL::RelocationID(75721, 77533));
 		stl::detour_thunk<CreateD3DResources>(REL::RelocationID(75724, 77538));
 		stl::detour_thunk<CreateTexture2D>(REL::RelocationID(75511, 77303));
