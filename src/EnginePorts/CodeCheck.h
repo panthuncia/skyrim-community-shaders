@@ -33,13 +33,36 @@ namespace RenderGraph::Engine::CodeCheck
 		return a_site + 5 + relative;
 	}
 
+	/** @brief Whether a_address is in committed memory that may run. */
+	inline bool IsExecutable(std::uintptr_t a_address) noexcept
+	{
+		MEMORY_BASIC_INFORMATION info{};
+		return VirtualQuery(reinterpret_cast<LPCVOID>(a_address), &info, sizeof(info)) && info.State == MEM_COMMIT &&
+		       (info.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
+	}
+
+	/** @brief Whether the a_size bytes at a_address can be read. */
+	inline bool IsReadable(std::uintptr_t a_address, std::size_t a_size) noexcept
+	{
+		for (const auto at : { a_address, a_address + a_size - 1 }) {
+			MEMORY_BASIC_INFORMATION info{};
+			if (!VirtualQuery(reinterpret_cast<LPCVOID>(at), &info, sizeof(info)) || info.State != MEM_COMMIT ||
+				(info.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
+				return false;
+		}
+		return true;
+	}
+
 	/**
 	* @brief Where code at a_address leads, through JMP rel32 (E9), JMP rel8 (EB) and absolute-jump trampolines (FF 25), a few hops at
-	* most: the first instruction that is not one of them. The address must be readable code.
+	* most: the first instruction that is not one of them. a_address may be any number, as a scan takes bytes that only look like a
+	* branch: a jump out of readable code is not followed further.
 	*/
 	inline std::uintptr_t FollowJumps(std::uintptr_t a_address) noexcept
 	{
-		for (int hop = 0; hop < 8 && a_address; ++hop) {
+		// The longest jump read here.
+		constexpr std::size_t kJumpBytes = 6;
+		for (int hop = 0; hop < 8 && IsExecutable(a_address) && IsReadable(a_address, kJumpBytes); ++hop) {
 			const auto* code = reinterpret_cast<const std::uint8_t*>(a_address);
 			if (code[0] == 0xE9)
 				a_address = BranchTarget(a_address);
@@ -48,7 +71,10 @@ namespace RenderGraph::Engine::CodeCheck
 			else if (code[0] == 0xFF && code[1] == 0x25) {
 				std::int32_t displacement = 0;
 				std::memcpy(&displacement, code + 2, sizeof(displacement));
-				std::memcpy(&a_address, reinterpret_cast<const void*>(a_address + 6 + static_cast<std::intptr_t>(displacement)), sizeof(a_address));
+				const auto slot = a_address + 6 + static_cast<std::intptr_t>(displacement);
+				if (!IsReadable(slot, sizeof(a_address)))
+					break;
+				std::memcpy(&a_address, reinterpret_cast<const void*>(slot), sizeof(a_address));
 			} else
 				break;
 		}
@@ -68,14 +94,6 @@ namespace RenderGraph::Engine::CodeCheck
 	inline bool InModule(std::uintptr_t a_address, HMODULE a_module) noexcept
 	{
 		return a_module && ModuleAt(a_address) == a_module;
-	}
-
-	/** @brief Whether a_address is in committed memory that may run. */
-	inline bool IsExecutable(std::uintptr_t a_address) noexcept
-	{
-		MEMORY_BASIC_INFORMATION info{};
-		return VirtualQuery(reinterpret_cast<LPCVOID>(a_address), &info, sizeof(info)) && info.State == MEM_COMMIT &&
-		       (info.Protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY));
 	}
 
 	/** @brief The file name of the module a_address leads to (through FollowJumps), or the address when it is in no module. */
