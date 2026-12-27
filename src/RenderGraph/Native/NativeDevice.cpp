@@ -378,7 +378,8 @@ namespace RenderGraph::Engine::Native
 			// A transfer family with one queue (the RX 9070 XT's) goes to ORG's uploader, and the graph's copies fold into the graphics
 			// queue. Without a transfer-only family (RADV's default) the uploader gets a spare compute queue, or the only one, and the
 			// graph's compute passes then run on the graphics queue. DCLF's payload, view batches and frame values need the uploader's
-			// own queue; on the primary copy queue they wait for it forever and DCLF never draws.
+			// own queue; on the primary copy queue they wait for it forever and DCLF never draws. On a device with one queue in all
+			// (Apple's GPUs), the uploader shares it and BasicRHI orders the submissions.
 			ci.vulkanSpareSingleCopyQueue = true;
 			ci.vulkanCreateHooks = &hooks;
 			const auto pipelineCache = PipelineCache::PathFor(rhi::Backend::Vulkan);

@@ -29,6 +29,18 @@ std::shared_ptr<const void> RenderGraphRuntime::DeviceOwner() const
 	return IsActive() ? impl->device : std::shared_ptr<const void>{};
 }
 
+void RenderGraphRuntime::Impl::CheckUploadQueue()
+{
+	if (uploadQueueChecked || !host)
+		return;
+	const auto uploads = host->RetainUploads();
+	if (!uploads)
+		return;
+	uploadQueueChecked = true;
+	if (!uploads->HasDedicatedStreamingQueue())
+		RenderGraph::DeviceCreationFailed(RenderGraphRuntime::Describe().name, "it has no queue of its own for uploads");
+}
+
 void RenderGraphRuntime::ServiceFrameEnd()
 {
 	ServicePipelineReload();
@@ -264,15 +276,8 @@ void RenderGraphRuntime::SealPresented()
 		if (!released->empty())
 			ReleaseAfterGpu(std::move(released));
 	}
-	// DCLF's payload, view batches and frame values are built on the uploader's own queue. Without one it cannot draw, and nothing
-	// else draws the world. The host has its uploader once it built a graph.
-	static bool s_uploadsChecked = false;
-	if (impl && impl->host && !s_uploadsChecked)
-		if (const auto uploads = impl->host->RetainUploads()) {
-			s_uploadsChecked = true;
-			if (!uploads->HasDedicatedStreamingQueue())
-				RenderGraph::DeviceCreationFailed(Describe().name, "it has no queue of its own for uploads");
-		}
+	if (impl)
+		impl->CheckUploadQueue();
 	// Logs the host's runs in flight every 600 presents, so a run that never retires shows early.
 	if (impl && impl->host) {
 		static std::uint64_t s_presents = 0;
