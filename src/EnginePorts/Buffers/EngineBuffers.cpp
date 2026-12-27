@@ -2,6 +2,7 @@
 
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/MemoryWait.h"
 
 #include "Utils/Switches.h"
 
@@ -140,7 +141,8 @@ namespace RenderGraph::Engine::Buffers
 				auto& uploads = org::host::GetRuntime(*host).Uploads();
 				if (!uploads)
 					RenderGraph::Fatal("engine buffers", "the graph has no upload service");
-				item = pool->Create(a_contents, a_desc.ByteWidth, KindName(a_creator, vertex), *uploads);
+				const char* const kind = KindName(a_creator, vertex);
+				item = WithMemory(kind, [&] { return pool->Create(a_contents, a_desc.ByteWidth, kind, *uploads); });
 				GeometryHistory::Created(item, a_contents, a_maker);
 			} catch (const std::exception& e) {
 				RenderGraph::Fatal("engine buffers", fmt::format("a static buffer of {} bytes could not be made ({})", a_desc.ByteWidth, e.what()));
