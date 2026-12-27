@@ -99,6 +99,7 @@ namespace ExtendedMaterials
 		float2 uvPerRise;  // UV offset per unit of ray rise
 		float riseMax;     // rise from the origin to the height field's global maximum
 		float footprint;   // ray rise across one height texel at the sampled mip
+		float texelUV;     // that texel's size
 	};
 
 	/// Shadow ray toward tangent-space light L from height h0. uvPerHeight is the march's UV
@@ -113,6 +114,7 @@ namespace ExtendedMaterials
 		// A texel's height is known only as an average over the texel, so an occluder edge is
 		// placed to within one texel. Mapped to ray rise that widens the penumbra: distant
 		// surfaces get soft, stable shadows instead of hard blobs of averaged height.
+		ray.texelUV = texelUV;
 		ray.footprint = min(texelUV * rcp(max(length(ray.uvPerRise), 1e-6)), ParallaxShadowMaxFootprint);
 		return ray;
 	}
