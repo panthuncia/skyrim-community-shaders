@@ -579,6 +579,32 @@ namespace CameraLatency::LateLook
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
+		/**
+		* @brief ThirdPersonState::SetFreeRotationMode (vtable slot 0xD): PlayerCamera::Update asks each update for free rotation only
+		* while the weapon is sheathed, and the game ends it as well while the player moves, turning the player to the camera. While the
+		* yaw unlock drives the camera, the game sees free rotation off, so it has nothing to end, and the turn and the mode are put back
+		* after it. The call always goes on, so another plugin's hook on the slot runs. True Directional Movement keeps the mode on in
+		* its own hook, so then this one isn't installed. Main thread, in PlayerCamera::Update.
+		*/
+		struct FreeRotationMode
+		{
+			static void thunk(RE::ThirdPersonState* a_state, bool a_weaponSheathed)
+			{
+				ThreadSide::ExpectGame("Camera Latency Fix's free rotation");
+				const auto& game = Game();
+				const bool hold = game.yawUnlocked && game.lastApplyTurned && a_state->freeRotationEnabled && a_state->camera &&
+				                  a_state->camera->currentState.get() == a_state;
+				if (!hold)
+					return func(a_state, a_weaponSheathed);
+				const auto turn = a_state->freeRotation;
+				a_state->freeRotationEnabled = false;
+				func(a_state, a_weaponSheathed);
+				a_state->freeRotation = turn;
+				a_state->freeRotationEnabled = true;
+			}
+			static inline REL::Relocation<decltype(thunk)> func;
+		};
+
 		void Capture(Snapshot::Builder& a_builder)
 		{
 			ThreadSide::ExpectGame("Camera Latency Fix's look capture");
@@ -698,6 +724,8 @@ namespace CameraLatency::LateLook
 	{
 		g_trueDirectionalMovement.store(GetModuleHandleW(L"TrueDirectionalMovement.dll") != nullptr, std::memory_order_release);
 		stl::detour_thunk<CameraShake>(REL::RelocationID(49896, 50829));
+		if (!TrueDirectionalMovementLoaded())
+			stl::write_vfunc<0xD, FreeRotationMode>(RE::VTABLE_ThirdPersonState[0]);
 		Snapshot::RegisterCapture(&Capture);
 		logger::info("[CameraLatencyFix] late look: the look capture is registered{}",
 			TrueDirectionalMovementLoaded() ? "; True Directional Movement is loaded: third person's yaw is unlocked" : "");
@@ -708,6 +736,10 @@ namespace CameraLatency::LateLook
 		std::vector<LookHooks::OwnHook> hooks;
 		if (CameraShake::func.address())
 			hooks.push_back({ "PlayerCamera::ApplyCameraShake (entry)", REL::RelocationID(49896, 50829).address(), false, CameraShake::func.address(), 0 });
+		if (FreeRotationMode::func.address()) {
+			const auto vtable = REL::Relocation<std::uintptr_t>{ RE::VTABLE_ThirdPersonState[0] }.address();
+			hooks.push_back({ "ThirdPersonState::SetFreeRotationMode (vtable slot 0xD)", vtable + 0xD * sizeof(std::uintptr_t), true, FreeRotationMode::func.address(), 0 });
+		}
 		return hooks;
 	}
 
@@ -754,7 +786,7 @@ namespace CameraLatency::LateLook
 		const bool mounted = target.Mounted();
 		// The horse camera keeps its own yaw offset (HandleLookInput below), so the unlock has nothing to free there.
 		if (third && !mounted && YawUnlocked()) {
-			third->freeRotationEnabled = true;
+			third->freeRotationEnabled = true;  // kept on by FreeRotationMode
 			// True Directional Movement keeps it on by itself, so then it is not CS's to turn off.
 			game.yawUnlocked = !TrueDirectionalMovementLoaded();
 		}

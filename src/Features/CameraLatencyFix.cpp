@@ -53,8 +53,9 @@ void CameraLatencyFix::DrawSettings()
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("unlock_third_person_yaw_tooltip"),
 							  "With Late Look, in third person: turning the mouse turns the camera around the character instead of turning the "
-							  "character, as the game does while you stand with your weapon sheathed. Always on while True Directional Movement "
-							  "is installed, which turns the character toward where it moves."));
+							  "character, as the game does while you stand with your weapon sheathed. The character then keeps facing its way when it "
+							  "moves or draws a weapon, unless a mod turns it. Always on while True Directional Movement is installed, which turns "
+							  "the character toward where it moves."));
 	}
 	Util::Checkbox(T(TKEY("raw_input"), "Read the Mouse With Raw Input"), settings.RawInput);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
