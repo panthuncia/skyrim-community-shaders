@@ -440,6 +440,9 @@ bool Load()
 		DrawcallLimitFix::InstallPublishers();
 		logger::info("Calling feature Load methods");
 		Feature::ForEachLoadedFeature("Load", [](Feature* feature) { feature->Load(); });
+	} else {
+		// Nothing of CS runs in this session, so nothing would mark its end as a good one, and the next start would report a crash.
+		Diagnostics::Sections::Recovery::EndedWell();
 	}
 
 	return true;
