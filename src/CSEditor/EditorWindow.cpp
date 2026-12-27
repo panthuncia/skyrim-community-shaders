@@ -2560,7 +2560,7 @@ void EditorWindow::DrawTimeControls()
 
 bool EditorWindow::CanBeOpen()
 {
-	auto* player = CS_ENGINE_READ(Player, Other, globals::game::player);
+	auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
 	auto* state = globals::state;
 	// The live UI check catches a loading screen the cached menu flags have not caught up with yet.
 	return player && player->parentCell && state && !state->IsMainOrLoadingMenuOpen(GetUI());

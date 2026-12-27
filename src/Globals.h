@@ -82,7 +82,7 @@ void OnInit();
 void ReInit();
 
 /**
- * @brief Caches late-binding game singletons (player, sky, INI settings).
+ * @brief Caches late-binding game singletons (sky, INI settings). Not the player, whom a full reset replaces.
  */
 void OnDataLoaded();
 
@@ -233,7 +233,6 @@ namespace globals
 		extern float* cameraFar;
 		extern float* deltaTime;
 		extern RE::BSUtilityShader* utilityShader;
-		extern RE::PlayerCharacter* player;
 		extern RE::BGSGrassManager* grassManager;
 		extern RE::Sky* sky;
 		extern RE::UI* ui;
@@ -281,7 +280,7 @@ namespace globals
 	void OnInit();
 	/** @brief Resolves runtime game pointers, RTTI relocations, and D3D device references. Called when the renderer is ready. */
 	void ReInit();
-	/** @brief Caches late-binding game singletons (player, sky, INI settings) after Skyrim's data files are loaded. */
+	/** @brief Caches late-binding game singletons (sky, INI settings) after Skyrim's data files are loaded. */
 	void OnDataLoaded();
 	/** @brief Signals shader compilation to stop when the game window is closing. */
 	/**

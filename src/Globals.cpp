@@ -159,7 +159,6 @@ namespace globals
 		float* cameraFar = nullptr;
 		float* deltaTime = nullptr;
 		RE::BSUtilityShader* utilityShader = nullptr;
-		RE::PlayerCharacter* player = nullptr;
 		RE::BGSGrassManager* grassManager = nullptr;
 		RE::Sky* sky = nullptr;
 		RE::UI* ui = nullptr;
@@ -275,7 +274,6 @@ namespace globals
 	{
 		using namespace game;
 		RefreshTES();
-		player = RE::PlayerCharacter::GetSingleton();
 		grassManager = RE::BGSGrassManager::GetSingleton();
 		tes = RE::TES::GetSingleton();
 		sky = RE::Sky::GetSingleton();

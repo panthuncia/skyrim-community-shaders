@@ -475,7 +475,7 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 	globals::features::physicalSky.ResolveSkyReplacement();
 	Block block{};
 	block.worldspace = GetCurrentWorldspaceEditorID();
-	const auto* player = CS_ENGINE_READ(Player, CapturePoint, globals::game::player);
+	const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
 	block.interior = Util::ShowsInterior(player ? player->GetParentCell() : nullptr);
 	if (const auto* graphicsState = CS_ENGINE_READ(GraphicsState, CapturePoint, globals::game::graphicsState)) {
 		block.screenWidth = graphicsState->screenWidth;
