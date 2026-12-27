@@ -27,6 +27,11 @@ namespace DCLF::Features::Fades
 	 * tables are kept for. The engine's fade update and OnVisible skip their stores on such nodes.
 	 */
 	bool FadeWrittenByDclf(const void* a_node);
+	/**
+	 * @brief Whether a_node is a listed root that shows nothing at the fade the write-back last left on it. A fade's start and end are
+	 * both events, so the node follows the fade stage by the event's way back. Main thread, where the scene is read.
+	 */
+	bool WrittenFadeHides(const RE::NiAVObject& a_node);
 	/** @brief Engine fade writes skipped since the last call. */
 	struct FadeWriterCounts
 	{

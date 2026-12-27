@@ -5,6 +5,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 
+#include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPersonView.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuViews.h"
@@ -167,7 +168,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			std::uint16_t alphaFlags = 0;
 			std::uint8_t alphaThreshold = 0;
 			bool skinned = false;
-			ShapeFacts shape;  // the buffers the render half draws, held so RaceMenu's swap of a skin cannot free them first
+			bool fadedOut = false;  // under a node whose last fade event left it faded out (WrittenFadeHides)
+			ShapeFacts shape;       // the buffers the render half draws, held so RaceMenu's swap of a skin cannot free them first
 		};
 
 		/** @brief A game update's membranes (TicketPart::Membranes). */
@@ -240,8 +242,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		/**
 		 * @brief Where a_geometry is shown, by its parents: not under a hidden one, one that faded away or an unselected switch child. The first-person skeleton
 		 * counts whatever its own hidden bit says: the game hides it between its passes, and its view's set tells whether it is drawn.
+		 * @param a_fadedOut Set when one of its parents has faded out, as far as the fade events that came back say.
 		 */
-		Shown ShownIn(const RE::BSGeometry& a_geometry, const RE::NiAVObject* a_firstPerson)
+		Shown ShownIn(const RE::BSGeometry& a_geometry, const RE::NiAVObject* a_firstPerson, bool& a_fadedOut)
 		{
 			const RE::NiAVObject* child = nullptr;
 			std::uint32_t depth = 0;
@@ -252,6 +255,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					return Shown::FirstPerson;
 				if (at->GetFlags().any(RE::NiAVObject::Flag::kHidden))
 					return Shown::No;
+				a_fadedOut = a_fadedOut || Fades::WrittenFadeHides(*at);
 				if (const auto* switchNode = child ? netimmerse_cast<const RE::NiSwitchNode*>(at) : nullptr) {
 					const auto index = switchNode->GetSwitchRuntimeData().index;
 					const auto& children = const_cast<RE::NiSwitchNode*>(switchNode)->GetChildren();
@@ -306,8 +310,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 						hosts.erase(shape.get());
 					Scene::PushPropertyUpdate(shape->GetGeometryRuntimeData().shaderProperty.get(), SceneCapture::PropertyRecord::kEffectData);
 				}
-				const auto shown = ShownIn(*shape, firstPerson);
 				MembraneCopy copy;
+				const auto shown = ShownIn(*shape, firstPerson, copy.fadedOut);
 				if (shown != Shown::No && CopyMembrane(*shape, copy))
 					(shown == Shown::FirstPerson ? out->firstPerson : out->world).push_back(std::move(copy));
 			}
@@ -332,23 +336,28 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief Whether the world's draws leave out a_slot's object because its fade node faded out: past its fade distance, or by its
-		 * fadeAmount. The engine's own currentFade can be old, so this asks the fade stage's newest answer. This render's may still be on
-		 * its way, and then a shell goes one render after its body.
+		 * fadeAmount. This asks the fade stage's newest answer. This render's may still be on its way, and then a shell goes one render
+		 * after its body. While the GPU decides the fades the stage steps only the actors. The shell of any other root goes by a_captured,
+		 * what the fade events had written to its nodes at the capture, a few renders after its body.
 		 */
-		bool FadedOut(const SceneTables& a_tables, std::uint32_t a_slot)
+		bool FadedOut(const SceneTables& a_tables, std::uint32_t a_slot, bool a_captured)
 		{
 			const auto frame = Direct::LatestCullFrame();
 			const auto list = SceneRenderer::Extensions::RootListOf(a_tables);
 			const auto root = list.RootOf(a_slot);
-			// A root listed since then has no answer yet.
-			if (!frame || root >= list.rows.size() || root >= frame->rootWords.size() ||
-				(root < frame->rootGenerations.size() && frame->rootGenerations[root] != list.rows[root].generation))
+			if (root >= list.rows.size())
 				return false;
+			// Not stepped by the stage, or listed since then.
+			if (!frame || root >= frame->rootWords.size() || root >= frame->rootGenerations.size() ||
+				frame->rootGenerations[root] != list.rows[root].generation)
+				return a_captured;
 			const auto word = frame->rootWords[root];
 			if (word & Direct::kRootServiced)
 				return !(word & Direct::kRootDrawn);
 			// Out of view in that render: its fade is where it was left.
-			return root < frame->rootStates.size() && (word & Direct::kRootListed) && !(frame->rootStates[root].currentFade > 0.0f);
+			if (root >= frame->rootStates.size())
+				return a_captured;
+			return (word & Direct::kRootListed) && !(frame->rootStates[root].currentFade > 0.0f);
 		}
 
 		/**
@@ -363,7 +372,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto slot = ObjectSlotOf(tables, a_copy.geometry.get());
 			a_out.placements = FrameValues::Get().PlacementsIndex();
 			// First person's own fade nodes are not the world camera's to fade.
-			if (slot == ~0u || !a_out.placements || (a_run.view != View::FirstPersonMembrane && FadedOut(tables, slot)))
+			if (slot == ~0u || !a_out.placements || (a_run.view != View::FirstPersonMembrane && FadedOut(tables, slot, a_copy.fadedOut)))
 				return kNotDrawn;
 			a_out.slot = slot;
 			if (a_copy.skinned) {
