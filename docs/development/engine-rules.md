@@ -189,6 +189,7 @@ The rules are in [shader-rules.md](./shader-rules.md). These cause the most trou
 | Shaders build for both backends | `python tools/check-dual-target-shaders.py <file>`                                             |
 | All variants of a shader build  | `python tools/validate-shaders.py --from-source --filter <file>`                               |
 | Include layers                  | `python tools/layer-check.py`                                                                  |
+| Shaders of separate downloads   | `python tools/check-separate-shaders.py`                                                       |
 | Hooks on the engine's rendering | `python tools/check-native-hooks.py`                                                           |
 | Holders and engine lifetimes    | `python tools/check-holders.py`, `python tools/check-engine-lifetimes.py`                      |
 | Writes to game state            | `python tools/check-game-writes.py`                                                            |
