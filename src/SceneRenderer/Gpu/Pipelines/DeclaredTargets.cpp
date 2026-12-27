@@ -59,7 +59,12 @@ namespace SceneRenderer::DeclaredTargets
 	DXGI_FORMAT ShadowMap()
 	{
 		const auto format = DepthFormat(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM);
-		return format != DXGI_FORMAT_UNKNOWN ? format : DepthFormat(RE::RENDER_TARGETS_DEPTHSTENCIL::kPRECIPITATION_OCCLUSION_MAP);
+		return format != DXGI_FORMAT_UNKNOWN ? format : OcclusionMap();
+	}
+
+	DXGI_FORMAT OcclusionMap()
+	{
+		return DepthFormat(RE::RENDER_TARGETS_DEPTHSTENCIL::kPRECIPITATION_OCCLUSION_MAP);
 	}
 
 	void Init()
@@ -83,6 +88,6 @@ namespace SceneRenderer::DeclaredTargets
 		auto* utility = CS_ENGINE_READ(Shaders, Other, globals::game::utilityShader);
 		if (!utility)
 			::RenderGraph::Fatal("Drawcall Limit Fix", "the Utility shader is not loaded when the game's data has loaded");
-		DrawPipelines::Get().InitShadowInputs(ShadowMap(), *utility);
+		DrawPipelines::Get().InitShadowInputs(ShadowMap(), OcclusionMap(), *utility);
 	}
 }

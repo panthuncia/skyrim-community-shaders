@@ -361,7 +361,7 @@ namespace SceneRenderer
 			bool failed = false;
 		};
 		ankerl::unordered_dense::map<ShadowPipelineKey, ShadowEntry, ShadowPipelineKeyHash> shadowEntries;
-		DXGI_FORMAT shadowFormat = DXGI_FORMAT_UNKNOWN;
+		DXGI_FORMAT shadowFormat = DXGI_FORMAT_UNKNOWN, occlusionFormat = DXGI_FORMAT_UNKNOWN;
 		std::shared_ptr<const void> shadowSetVersion;
 
 		// A failed program fails for good, and so does a failed build until a shader reload.
@@ -544,13 +544,14 @@ namespace SceneRenderer
 		 */
 		void RequestShadow(const ShadowPipelineKey& a_viewKey, const ShadowPipelineKey& a_casterKey, std::uint32_t a_occlusion);
 		/**
-		 * @brief Render thread, once at setup. The shadow map DSV format, from the engine target set's declarations, and the Utility
-		 * shader. A second call with another format is fatal.
+		 * @brief Render thread, once at setup. The DSV formats of the shadow maps and of the occlusion maps, from the engine target set's
+		 * declarations, and the Utility shader. A second call with other formats is fatal.
 		 */
-		void InitShadowInputs(DXGI_FORMAT a_format, RE::BSShader& a_utility);
+		void InitShadowInputs(DXGI_FORMAT a_format, DXGI_FORMAT a_occlusionFormat, RE::BSShader& a_utility);
 
 		/**
-		 * @brief Render thread. An id for a shadow view's rasterizer state, or 0 if a pipeline cannot express it.
+		 * @brief Render thread. An id for a shadow view's rasterizer state and the depth format of its map, which a_renderMode names, or 0
+		 * if a pipeline cannot express it.
 		 */
 		std::uint32_t ShadowRasterStateId(const D3D11_RASTERIZER_DESC& a_desc, std::uint32_t a_renderMode);
 

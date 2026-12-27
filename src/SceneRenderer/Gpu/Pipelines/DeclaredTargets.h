@@ -23,8 +23,11 @@ namespace SceneRenderer
 		/** @brief The TAA mask's format, the forward pass's second target. */
 		DXGI_FORMAT TaaMask();
 
-		/** @brief The shadow pipelines' depth format: the engine shadow map's depth view, else the precipitation occlusion map's. */
+		/** @brief The shadow maps' depth format: 16-bit, or 32-bit float with bUse16BitsDepthTarget off. */
 		DXGI_FORMAT ShadowMap();
+
+		/** @brief The occlusion maps' depth format, the precipitation map's: always 16-bit, whatever the shadow maps are. */
+		DXGI_FORMAT OcclusionMap();
 
 		/**
 		* @brief Render thread, at CS's setup, after the engine target set is declared and Deferred made its targets. Hands the main pass's
