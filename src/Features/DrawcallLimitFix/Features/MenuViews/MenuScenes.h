@@ -501,6 +501,11 @@ namespace DCLF::Features::MenuViews::Scenes
 		};
 		/** @brief Reads a_geometry's buffers, with a_layer a multi-index shape's second index list. A capture point. */
 		ShapeFacts ShapeFactsOf(const RE::BSGeometry& a_geometry, bool a_layer = false);
+		/**
+		 * @brief A skinned geometry's palettes after the engine's per-frame palette update, row by row: the previous frame's, then this
+		 * one's (OrgBoneRow). Empty without skin or with more bones than a vertex can name. A capture point.
+		 */
+		std::vector<float> BoneRows(const RE::BSGeometry& a_geometry);
 
 		/** @brief A draw's lights as GetRenderPasses gives a menu pass: the scene node's sun, its shadow lights, then its point lights. */
 		struct Lights

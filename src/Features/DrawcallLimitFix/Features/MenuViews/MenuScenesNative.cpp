@@ -639,30 +639,30 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return out;
 		}
 
-		/**
-		 * @brief A skinned geometry's palettes after the engine's per-frame palette update, row by row: the previous frame's, then this
-		 * one's (OrgBoneRow). Empty without skin or with more bones than a vertex can name.
-		 */
-		std::vector<float> BoneRows(const RE::BSGeometry& a_geometry)
-		{
-			std::vector<float> out;
-			auto* skin = a_geometry.GetGeometryRuntimeData().skinInstance.get();
-			if (!skin)
-				return out;
-			// The update also makes the matrices: a skin no engine draw reads has none before it.
-			SkinPalettes::Update(skin, a_geometry.world);
-			const std::uint32_t rows = skin->numMatrices * SkinPalettes::kRowsPerBone;
-			const float *current = nullptr, *previous = nullptr;
-			if (!SkinPalettes::Fits(rows) || !SkinPalettes::Of(a_geometry, rows, current, previous))
-				return out;
-			out.reserve(std::size_t(rows) * 8);
-			for (std::uint32_t row = 0; row < rows; ++row) {
-				out.insert(out.end(), previous + row * 4, previous + row * 4 + 4);
-				out.insert(out.end(), current + row * 4, current + row * 4 + 4);
-			}
-			return out;
-		}
+	}
 
+	std::vector<float> BoneRows(const RE::BSGeometry& a_geometry)
+	{
+		std::vector<float> out;
+		auto* skin = a_geometry.GetGeometryRuntimeData().skinInstance.get();
+		if (!skin)
+			return out;
+		// The update also makes the matrices: a skin no engine draw reads has none before it.
+		SkinPalettes::Update(skin, a_geometry.world);
+		const std::uint32_t rows = skin->numMatrices * SkinPalettes::kRowsPerBone;
+		const float *current = nullptr, *previous = nullptr;
+		if (!SkinPalettes::Fits(rows) || !SkinPalettes::Of(a_geometry, rows, current, previous))
+			return out;
+		out.reserve(std::size_t(rows) * 8);
+		for (std::uint32_t row = 0; row < rows; ++row) {
+			out.insert(out.end(), previous + row * 4, previous + row * 4 + 4);
+			out.insert(out.end(), current + row * 4, current + row * 4 + 4);
+		}
+		return out;
+	}
+
+	namespace
+	{
 		/** @brief An Effect constant variable's floats in a block. */
 		float* Variable(ConstantBlock& a_block, const StageLayout& a_layout, std::uint32_t a_variable)
 		{

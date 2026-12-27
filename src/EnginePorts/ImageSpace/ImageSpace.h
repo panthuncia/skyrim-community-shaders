@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Compat/LocalMapUpgrade.h"
+#include "Compat/LocalMapLook.h"
 
 #include <array>
 #include <cstddef>
@@ -122,7 +122,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::array<float, 2> texel{};  // 1 / the local map's size
 		// Whether the fog of war was drawn into the scene's alpha. Without it the whole map shows.
 		bool fogOfWar = true;
-		Compat::LocalMapUpgrade::Look look{};
+		Compat::LocalMapLook look{};
 	};
 	/** @brief Native: the local map's ISLocalMap from kLOCAL_MAP_SWAP into kLOCAL_MAP. False when not staged. */
 	bool LocalMapEffect(const LocalMapForm& a_form);
@@ -131,8 +131,13 @@ namespace RenderGraph::Engine::ImageSpace
 	* returns true the call belongs to a map drawn another way, and nothing is drawn for it.
 	*/
 	void SetForeignLocalMap(bool (*a_take)(const void* a_caller));
+	/**
+	* @brief Game thread, inside a capture: how the local map is drawn now. Local Map Upgrade says it itself. Any other mod says it by
+	* putting its pixel shader in ISLocalMap: Local Map Enhanced's look comes from its settings, another mod's map gets the scene's colours.
+	*/
+	Compat::LocalMapLook ReadLocalMapLook();
 	/** @brief The look of the map menu's local map, from the frame's snapshot. Render owner. */
-	Compat::LocalMapUpgrade::Look MapMenuLook();
+	Compat::LocalMapLook MapMenuLook();
 
 	/**
 	* @brief The world post chain (Frame::PostChain::RunWorld): volumetric lighting, the snapshot's B fields, then CS's steps in the

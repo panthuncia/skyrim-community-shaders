@@ -1,5 +1,6 @@
 #include "Compat/Compat.h"
 #include "Compat/ImprovedCamera.h"
+#include "Compat/LocalMapEnhanced.h"
 #include "Compat/LocalMapUpgrade.h"
 #include "Compat/SimpleDualSheath.h"
 #include "CrashDump.h"
@@ -221,6 +222,7 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 			// Every SKSE plugin is loaded: the other mods CS works around.
 			Compat::Detect();
 			Compat::LocalMapUpgrade::Listen();
+			Compat::LocalMapEnhanced::ReadSettings();
 			// Every plugin is loaded: SceneWriterFramework's copies elect the one that patches the engine's scene writers.
 			if (errors.empty() && globals::features::drawcallLimitFix.loaded)
 				globals::features::drawcallLimitFix.PostLoad();

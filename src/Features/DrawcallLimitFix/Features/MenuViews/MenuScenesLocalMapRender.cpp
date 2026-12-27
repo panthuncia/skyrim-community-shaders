@@ -12,7 +12,7 @@
 #include "Snapshot/Holders.h"
 #include "Snapshot/ShadowCameras.h"
 
-#include "Compat/LocalMapUpgrade.h"
+#include "Compat/LocalMapLook.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
 #include "EnginePorts/Skeleton/Skeleton.h"
@@ -199,7 +199,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 * @brief The first half: everything the local map's draws read of the engine. Null without a camera. A capture point: the game
 		 * thread, or the UI stage's DrawInterface, during which the game thread does not run.
 		 */
-		std::shared_ptr<LocalMapRequest> CopyLocalMap(const void* a_renderer, const Compat::LocalMapUpgrade::Look& a_look)
+		std::shared_ptr<LocalMapRequest> CopyLocalMap(const void* a_renderer, const Compat::LocalMapLook& a_look)
 		{
 			ZoneScopedN("CS.LocalMap.Copy");
 			const auto start = MapClock::now();
@@ -485,7 +485,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (!globals)
 			return;
 		const FrameGlobals::Scope scope(globals);
-		auto request = CopyLocalMap(a_renderer, Compat::LocalMapUpgrade::Read());
+		auto request = CopyLocalMap(a_renderer, ::RenderGraph::Engine::ImageSpace::ReadLocalMapLook());
 		if (!request)
 			return;
 		static std::uint64_t s_id = 0;

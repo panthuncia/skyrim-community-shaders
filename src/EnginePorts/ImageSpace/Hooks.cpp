@@ -1,6 +1,8 @@
 // The engine functions ImageSpace detours, and the check for other plugins' hooks on ImageSpace effects.
 
 #include "EnginePorts/ImageSpace/Hooks.h"
+#include "Compat/Compat.h"
+#include "Compat/LocalMapEnhanced.h"
 #include "Compat/LocalMapUpgrade.h"
 #include "EnginePorts/CodeCheck.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
@@ -282,9 +284,20 @@ namespace RenderGraph::Engine::ImageSpace
 				check(ShaderOf(i), kEffects[i].effectName);
 		}
 
+		/** @brief Main thread: whether a plugin put its own pixel shader in kEffects[a_effect]. The engine's shaders are CS's handles; one a plugin made is not. */
+		bool HasPluginShader(const RE::ImageSpaceManager& a_manager, std::size_t a_effect)
+		{
+			const std::uint32_t index = RE::ImageSpaceManager::GetCurrentIndex(kEffects[a_effect].id);
+			if (index >= a_manager.effects.free_idx() || index >= a_manager.effects.capacity())
+				return false;
+			const auto* effect = static_cast<const RE::BSImagespaceShader*>(a_manager.effects[static_cast<decltype(a_manager.effects)::size_type>(index)]);
+			const auto* pixel = effect ? NativeSteps::PixelShaderOf(*effect) : nullptr;
+			return pixel && pixel->shader && !Tripwire::IsHandle(pixel->shader);
+		}
+
 		/**
 		* @brief Main thread: logs each effect whose pixel shader a plugin has replaced, once. CS draws the effects with its own shaders, so
-		* the plugin's has no effect. The engine's shaders are CS's handles; one a plugin made is not.
+		* the plugin's has no effect.
 		*/
 		void CheckReplacedShaders()
 		{
@@ -293,15 +306,10 @@ namespace RenderGraph::Engine::ImageSpace
 			auto* manager = RE::ImageSpaceManager::GetSingleton();
 			if (!manager)
 				return;
+			// The local map is drawn in the look of the mod that replaced its shader. Local Map Upgrade's comes with a message, which may be missing.
+			const bool followed = !Compat::IsLoaded(Compat::Mod::LocalMapUpgrade) || Compat::LocalMapUpgrade::Heard();
 			for (std::size_t i = 0; i < kEffects.size(); ++i) {
-				if (kEffects[i].own || s_logged[i] || (kEffects[i].id == Effects::ISLocalMap && Compat::LocalMapUpgrade::Heard()))
-					continue;
-				const std::uint32_t index = RE::ImageSpaceManager::GetCurrentIndex(kEffects[i].id);
-				if (index >= manager->effects.free_idx() || index >= manager->effects.capacity())
-					continue;
-				const auto* effect = static_cast<const RE::BSImagespaceShader*>(manager->effects[static_cast<decltype(manager->effects)::size_type>(index)]);
-				const auto* pixel = effect ? NativeSteps::PixelShaderOf(*effect) : nullptr;
-				if (!pixel || !pixel->shader || Tripwire::IsHandle(pixel->shader))
+				if (kEffects[i].own || s_logged[i] || (kEffects[i].id == Effects::ISLocalMap && followed) || !HasPluginShader(*manager, i))
 					continue;
 				s_logged[i] = true;
 				logger::warn("[ORG] image effects: a plugin replaced the pixel shader of {}; Community Shaders draws the effect with its own shader, so the plugin's has no effect",
@@ -386,6 +394,26 @@ namespace RenderGraph::Engine::ImageSpace
 		logger::info(
 			"[ORG] ImageSpace: hooks installed (BSImagespaceShader::Render and its explicit-target form, DispatchComputeShader, the compute SAO, DrawTriShape, "
 			"DispatchCSShader, RenderEffect and its texture form)");
+	}
+
+	Compat::LocalMapLook ReadLocalMapLook()
+	{
+		if (Compat::IsLoaded(Compat::Mod::LocalMapUpgrade))
+			return Compat::LocalMapUpgrade::Read();
+		CS_ENGINE_READ_MARK(ImageSpace, CapturePoint);
+		static constexpr auto kLocalMap = static_cast<std::size_t>(std::ranges::find(kEffects, Effects::ISLocalMap, &EffectInfo::id) - kEffects.begin());
+		static_assert(kLocalMap < kEffects.size());
+		const auto* manager = RE::ImageSpaceManager::GetSingleton();
+		const bool replaced = manager && HasPluginShader(*manager, kLocalMap);
+		const bool enhanced = replaced && Compat::IsLoaded(Compat::Mod::LocalMapEnhanced);
+		static bool s_replaced = false;
+		if (std::exchange(s_replaced, replaced) != replaced)
+			logger::info("[Compat] local map: {}", !replaced ? "no plugin's shader; the game's own map is drawn" :
+												   enhanced  ? "Local Map Enhanced's colours are on; Community Shaders draws its look" :
+															   "a plugin replaced its shader; Community Shaders draws the map in the scene's colours");
+		if (!replaced)
+			return {};
+		return enhanced ? Compat::LocalMapEnhanced::Read() : Compat::LocalMapLook{ .colour = true };
 	}
 
 	void SetForeignLocalMap(bool (*a_take)(const void* a_caller))

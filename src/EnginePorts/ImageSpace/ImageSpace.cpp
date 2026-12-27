@@ -173,10 +173,10 @@ namespace RenderGraph::Engine::ImageSpace
 		return IS().on && NativePost::RunLocalMap(a_form);
 	}
 
-	Compat::LocalMapUpgrade::Look MapMenuLook()
+	Compat::LocalMapLook MapMenuLook()
 	{
 		const auto* block = NativePost::NativeBlock();
-		return block ? block->mapLook : Compat::LocalMapUpgrade::Look{};
+		return block ? block->mapLook : Compat::LocalMapLook{};
 	}
 
 	std::string_view AdaptedLuminanceId()

@@ -32,6 +32,7 @@ namespace Compat
 			{ "Moon and Stars", L"po3_MoonMod.dll" },
 			{ "Flat Map Markers", L"FlatMapMarkersSSE.dll" },
 			{ "Local Map Upgrade", L"LocalMapUpgrade.dll" },
+			{ "Local Map Enhanced", L"LocalMapEnhanced.dll" },
 		} };
 
 		// Mods that CS asks nothing about. Their names in the log help to read a report.
@@ -39,6 +40,7 @@ namespace Compat
 			{ "SmoothCam", L"SmoothCam.dll" },
 			{ "TrueHUD", L"TrueHUD.dll" },
 			{ "Detection Meter", L"MaxsuDetectionMeter.dll" },
+			{ "Local Map Color", L"Luckycheech_LocalMap_Color.dll" },
 			{ "Compass Navigation Overhaul", L"CompassNavigationOverhaul.dll" },
 			{ "Infinity UI", L"InfinityUI.dll" },
 			{ "moreHUD", L"AHZmoreHUDPlugin.dll" },

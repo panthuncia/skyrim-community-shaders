@@ -251,7 +251,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief Native: the local map's ISLocalMap (LocalMapRenderer::Render's RenderEffect(0x62) from kLOCAL_MAP_SWAP into kLOCAL_MAP, AE
-		* 0x140242e00), staged with CS's rows into its menu composite step: row 0 = (1 / width, 1 / height) of the local map's size, row 1 = its form.
+		* 0x140242e00), staged with CS's rows into its menu composite step: row 0 = (1 / width, 1 / height) of the local map's size, rows 1 to 3 = its form.
 		*/
 		bool RunLocalMap(const LocalMapForm& a_form);
 	}
