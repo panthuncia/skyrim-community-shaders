@@ -670,12 +670,10 @@ namespace SceneRenderer
 			if (!(covered && view.HasInstalled()) && !view.NotDrawingYet() && !t.loading && paired) {
 				// The graph itself stopped, so no snapshot can cover a frame again and that reason is the defect.
 				// "GPU completion timeline failed" means a timeline read UINT64_MAX, which Windows sets on a removed device's fences.
-				// A lost device ends the game here with its reason logged. A fatal message box would hide behind the full-screen window.
 				if (::RenderGraph::Engine::Native::DeviceLoss::Seen()) {
-					logger::critical("Drawcall Limit Fix: the GPU device was lost before frame {}; the game ends. The device's report is in the log above", view.SceneStep());
 					Testing::ReportDeviceLost("the device was lost at DCLF's frame start", 0, "", "");
-					spdlog::default_logger()->flush();
-					::TerminateProcess(::GetCurrentProcess(), 0xDEAD0007u);
+					// Waits for the device's report and tells the player.
+					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the GPU device was lost before frame {}", view.SceneStep()));
 				}
 				if (!RenderGraphRuntime::Get().IsActive())
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the render graph stopped before frame {}, and DCLF draws only through it once it draws", view.SceneStep()));

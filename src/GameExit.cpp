@@ -120,6 +120,8 @@ namespace GameExit
 			globals::shaderCache->StopCompilation();
 	}
 
+	void WindowsEnds() { Diagnostics::Sections::Recovery::Closing(); }
+
 	void LoopEnds()
 	{
 		Diagnostics::Sections::Recovery::Closing();

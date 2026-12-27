@@ -26,6 +26,9 @@ namespace GameExit
 	/** @brief Main thread, WM_CLOSE: before Windows destroys the game's window. Nothing is presented after it. */
 	void WindowCloses();
 
+	/** @brief Main thread, WM_ENDSESSION: the end that follows is no crash. */
+	void WindowsEnds();
+
 	/** @brief Main thread, after an update that ends the message loop. */
 	void LoopEnds();
 }

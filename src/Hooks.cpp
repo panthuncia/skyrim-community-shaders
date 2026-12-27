@@ -983,6 +983,9 @@ namespace Hooks
 			}
 			if (a_msg == WM_CLOSE) {
 				GameExit::WindowCloses();
+			} else if (a_msg == WM_ENDSESSION && a_wParam) {
+				// Windows shuts down or signs out, and ends the process soon after.
+				GameExit::WindowsEnds();
 			}
 			return func(a_hwnd, a_msg, a_wParam, a_lParam);
 		}
