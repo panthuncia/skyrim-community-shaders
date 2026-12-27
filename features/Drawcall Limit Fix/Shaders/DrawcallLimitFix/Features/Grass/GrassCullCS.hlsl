@@ -296,21 +296,17 @@ void Retest(uint a_id, RWByteAddressBuffer a_draws, Cull a_cull)
 	Append(a_draws, index, bucket, tier, kPhaseTwoInstances);
 }
 
-// The LOD tier, dithering both transitions by one value, clamped to the tiers the bucket has a mesh for.
-uint Tier(Cull a_cull, float a_projPx, float a_dither, uint a_bucketFlags)
+// How far an instance's size has gone from the full mesh to the middle one (x) and to the far one (y), 0 to 1. A tier the bucket has no mesh
+// for stays 0. Without a middle mesh, the swap from full to far spreads down to half its starting size, which hides the larger change.
+float2 TierWeights(Cull a_cull, float a_projPx, uint a_bucketFlags)
 {
 	const float halfBand = a_cull.LodBandPx * 0.5;
 	const float bandRcp = 1.0 / max(a_cull.LodBandPx, 1e-4);
-	uint tier = 0;
-	if ((a_cull.Flags & kCullMidLod) != 0 && a_dither < saturate((a_cull.MidLodPx + halfBand - a_projPx) * bandRcp))
-		tier = 1;
-	if ((a_cull.Flags & kCullFarLod) != 0 && a_dither < saturate((a_cull.FarLodPx + halfBand - a_projPx) * bandRcp))
-		tier = 2;
-	if (tier == 2 && (a_bucketFlags & kBucketTierTwo) == 0)
-		tier = 1;
-	if (tier == 1 && (a_bucketFlags & kBucketTierOne) == 0)
-		tier = 0;
-	return tier;
+	const bool hasMid = (a_cull.Flags & kCullMidLod) != 0 && (a_bucketFlags & kBucketTierOne) != 0;
+	const bool hasFar = (a_cull.Flags & kCullFarLod) != 0 && (a_bucketFlags & kBucketTierTwo) != 0;
+	const float farStart = a_cull.FarLodPx + halfBand;
+	const float farRcp = hasMid ? bandRcp : min(bandRcp, 2.0 / max(farStart, 1e-4));
+	return float2(hasMid ? saturate((a_cull.MidLodPx + halfBand - a_projPx) * bandRcp) : 0.0, hasFar ? saturate((farStart - a_projPx) * farRcp) : 0.0);
 }
 
 // Whether Grass Collision can displace an instance at a_viewXY, relative to the eye: false where no actor is and the grass has recovered.
@@ -393,13 +389,18 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	const float4 clip = mul(viewProj, float4(worldRelative, 1.0));
 	const float projPx = (instanceRadius * length(viewProj[3].xyz) / max(clip.w, 1e-4)) * cull.ProjScale;
 
-	// The tier first, then its mesh's cost bias ramped in past its start distance. A costlier mesh is drawn less far and must be larger.
+	// The tier first: both transitions dither by one value. Then the mesh's cost bias, ramped in past its start distance: a costlier mesh is
+	// drawn less far and must be larger. The cost follows the transitions, so the density doesn't jump where an instance changes its tier.
 	const uint2 rand = Pcg2d(uint2(index, 0u));
-	const uint tier = Tier(cull, projPx, RandFloat(rand.y), buckets.Load(bucketBase + kBucketFlags));
-	const float meshCost = asfloat(buckets.Load(bucketBase + (tier == 0 ? kBucketMinPixelScale : kBucketLodMeshCost + (tier - 1) * 4)));
+	const float2 weights = TierWeights(cull, projPx, buckets.Load(bucketBase + kBucketFlags));
+	const float dither = RandFloat(rand.y);
+	const uint tier = dither < weights.y ? 2 : (dither < weights.x ? 1 : 0);
+	const float2 lodCost = asfloat(buckets.Load2(bucketBase + kBucketLodMeshCost));
+	const float meshCost = lerp(lerp(asfloat(buckets.Load(bucketBase + kBucketMinPixelScale)), lodCost.x, weights.x), lodCost.y, weights.y);
+	const float distScale = lerp(lerp(asfloat(buckets.Load(bucketBase + kBucketDistScale)), rcp(lodCost.x), weights.x), rcp(lodCost.y), weights.y);
 	const float costRamp = saturate((dist - cull.CostBiasStart) / max(cull.CostBiasStart, 1e-4));
 	const float effCostBias = cull.CostBias * costRamp;
-	const float dScale = lerp(1.0, tier == 0 ? asfloat(buckets.Load(bucketBase + kBucketDistScale)) : rcp(meshCost), effCostBias);
+	const float dScale = lerp(1.0, distScale, effCostBias);
 	const float effMaxDistSq = cull.MaxDistSq * dScale * dScale;
 	if (distSq > effMaxDistSq) {
 		Count(draws, kStatFar);
