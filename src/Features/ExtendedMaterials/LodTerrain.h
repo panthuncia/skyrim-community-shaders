@@ -53,8 +53,8 @@ public:
 	/** @brief What the window follows. */
 	struct View
 	{
-		RE::TESWorldSpace* worldSpace = nullptr;  // CurrentLandWorldSpace()
-		uint64_t world = 0;                       // moves with every change of worldSpace, also when it comes back
+		RE::FormID worldSpace = 0;  // CurrentLandWorldSpace()
+		uint64_t world = 0;         // moves with every change of worldSpace, also when it comes back
 		float3 eye{};
 		bool heightBlending = false;
 	};
@@ -69,10 +69,10 @@ public:
 	void Pump();
 
 	/**
-	 * @brief The worldspace whose LAND the player's exterior cell uses (parents that share land data), or null indoors,
+	 * @brief The worldspace whose LAND the player's exterior cell uses (parents that share land data), or 0 indoors,
 	 * as Extended Materials' snapshot block captured it.
 	 */
-	static RE::TESWorldSpace* CurrentLandWorldSpace();
+	static RE::FormID CurrentLandWorldSpace();
 
 	/** @brief The absolute cells whose LAND data finished uploading since the last call. */
 	std::vector<std::pair<int32_t, int32_t>> TakeUploadedCells();
@@ -111,7 +111,7 @@ private:
 	};
 	struct ResetRequest
 	{
-		RE::TESWorldSpace* worldSpace;
+		RE::FormID worldSpace;
 	};
 	using Request = std::variant<LoadRequest, ReleaseRequest, ResetRequest>;
 
@@ -173,6 +173,8 @@ private:
 
 	/** @brief The reading lane's work on one request. */
 	void Run(Request& a_request);
+	/** @brief The reading lane, with the forms held (Util::FormReload::Reading): drops what it made from forms the game has replaced. */
+	void ForgetOldForms();
 	void StartLane();
 	void Finish(Job a_job);
 	bool ReadLand(RE::TESWorldSpace* worldSpace, int32_t x, int32_t y, LandRecord& out);
@@ -201,7 +203,7 @@ private:
 
 	// The owner's.
 	uint64_t world = 0;
-	RE::TESWorldSpace* worldSpace = nullptr;
+	RE::FormID worldSpace = 0;
 	int32_t corner[2]{};
 	bool placed = false;
 	uint64_t nextId = 1;
@@ -216,7 +218,8 @@ private:
 	RenderGraph::Frame::EventQueue<Job, 256> results;
 
 	// The reading lane's.
-	RE::TESWorldSpace* workerWorldSpace = nullptr;
+	RE::FormID workerWorldSpace = 0;
+	uint32_t formGeneration = 0;  // Util::FormReload::Generation() of what follows
 	std::unordered_map<RE::TESFile*, RE::TESFile*> duplicates;
 	std::array<uint32_t, kPaletteSize> paletteRefs{};
 	std::array<LayerKey, kPaletteSize> paletteOwner{};

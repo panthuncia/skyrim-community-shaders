@@ -10,6 +10,7 @@
 #include "State.h"
 #include "TruePBR.h"
 #include "Util.h"
+#include "Utils/FormReload.h"
 
 namespace
 {
@@ -310,10 +311,10 @@ void LodTerrain::Post(Request request)
 	lane->Post(std::move(request));
 }
 
-RE::TESWorldSpace* LodTerrain::CurrentLandWorldSpace()
+RE::FormID LodTerrain::CurrentLandWorldSpace()
 {
 	const auto* block = Snapshot::CurrentBlock<ExtendedMaterials::Block>();
-	return block ? block->landWorldSpace : nullptr;
+	return block ? block->landWorldSpace : 0;
 }
 
 std::vector<uint32_t> LodTerrain::UnloadedTexels(size_t texels)
@@ -389,14 +390,13 @@ void LodTerrain::Update(const View& a_view, const std::vector<LandCell>& a_cells
 	if (a_view.world != world || a_view.worldSpace != worldSpace) {
 		world = a_view.world;
 		worldSpace = a_view.worldSpace;
-		RE::TESWorldSpace* current = worldSpace;
 		placed = false;
 		cells.clear();
 		waiting.clear();
 		// Slots are keyed by cell coordinates only, so the previous world's cells would read as this world's
 		// until replaced, and a cell with no LAND here never replaces its slot.
 		ClearData();
-		Post(ResetRequest{ current });
+		Post(ResetRequest{ worldSpace });
 	}
 
 	if (worldSpace) {
@@ -530,7 +530,12 @@ void LodTerrain::Run(Request& a_request)
 					   LandRecord land;
 					   std::vector<uint8_t> acquired;
 					   CellJob job{ load.id, load.x, load.y };
-					   if (workerWorldSpace && ReadLand(workerWorldSpace, load.x, load.y, land)) {
+					   // While the game replaces its forms the cell has no land. All cells are read again after (ExtendedMaterials::FormsReloaded).
+					   const Util::FormReload::Reading reading;
+					   if (reading)
+						   ForgetOldForms();
+					   auto* space = reading && workerWorldSpace ? RE::TESForm::LookupByID<RE::TESWorldSpace>(workerWorldSpace) : nullptr;
+					   if (space && ReadLand(space, load.x, load.y, land)) {
 						   job = BuildCell(load, land, acquired);
 						   cellRefs[load.id] = std::move(acquired);
 					   }
@@ -545,6 +550,23 @@ void LodTerrain::Run(Request& a_request)
 		a_request);
 }
 
+void LodTerrain::ForgetOldForms()
+{
+	const auto generation = Util::FormReload::Generation();
+	if (std::exchange(formGeneration, generation) == generation)
+		return;
+	// Form IDs may name other textures now, and a duplicate resolves the IDs in its file by the load order it was opened in.
+	cellRefs.clear();
+	paletteRefs.fill(0);
+	paletteOwner.fill(0);
+	paletteSlots.clear();
+	failedTextures.clear();
+	for (const auto& [file, duplicate] : duplicates)
+		if (duplicate)
+			duplicate->CloseTES(true);
+	duplicates.clear();
+}
+
 bool LodTerrain::ReadLand(RE::TESWorldSpace* space, int32_t x, int32_t y, LandRecord& out)
 {
 	auto* files = space->sourceFiles.array;
@@ -557,7 +579,7 @@ bool LodTerrain::ReadLand(RE::TESWorldSpace* space, int32_t x, int32_t y, LandRe
 			continue;
 		auto [entry, added] = duplicates.try_emplace(file, nullptr);
 		if (added) {
-			// Kept open for the session: a private handle, never the engine's own.
+			// Kept open until the game loads its data again: a private handle, never the engine's own.
 			auto* duplicate = file->Duplicate();
 			if (duplicate && duplicate->OpenTES(RE::NiFile::OpenMode::kReadOnly, false))
 				entry->second = duplicate;
@@ -698,7 +720,7 @@ LodTerrain::CellJob LodTerrain::BuildCell(const LoadRequest& request, const Land
 		job.quads[quadTexel + 1] = slices[4] | (slices[5] << 8);
 		job.quads[quadTexel + 4] = Key(request.x, request.y);
 	}
-	if (LandscapeSeamsFix::GetInstance().AddUnloadedCell(workerWorldSpace->GetFormID(), request.x, request.y, borders)) {
+	if (LandscapeSeamsFix::GetInstance().AddUnloadedCell(workerWorldSpace, request.x, request.y, borders)) {
 		// Above the last two slices: ReadQuad's `pbr`.
 		for (size_t quadTexel = 0; quadTexel < job.quads.size(); quadTexel += 8)
 			job.quads[quadTexel + 1] |= 1u << 16;
