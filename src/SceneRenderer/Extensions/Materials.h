@@ -68,6 +68,16 @@ namespace SceneRenderer::Extensions
 		}
 	};
 
+	/** @brief What the contributors make of a record depends on: which of them are active, and their words. */
+	struct MaterialContributorWitness
+	{
+		std::uint32_t active = 0;
+		std::array<std::uint32_t, kMaterialContributorWitnessWords> words{};
+		bool operator==(const MaterialContributorWitness&) const = default;
+	};
+	/** @brief Pure. */
+	inline MaterialContributorWitness WitnessOf(const MaterialContributorSamples& a_samples) { return { a_samples.ActiveBits(), a_samples.words }; }
+
 	/** @brief What one evaluation hands the contributors: the material snapshot and class, the pass, and the frame's engine sources and samples. */
 	struct MaterialContributorInputs
 	{

@@ -76,6 +76,8 @@ namespace SceneRenderer::Scene
 		// A rewrite may fail for an Advanced Skin key not set up yet, and is retried while the capture is held.
 		std::vector<const RE::BSShaderMaterial*> materialsCaptured;
 		std::vector<const RE::BSShaderMaterial*> materialRewritesPending;
+		// What the held records were evaluated with. A contributor may write any part of a record, so a change evaluates every record again.
+		std::optional<Extensions::MaterialContributorWitness> contributorWitness;
 		struct MaterialSignature
 		{
 			std::vector<std::uint32_t> slots;      // listed when keyed (materialSignatureListed), dropped as the list is walked

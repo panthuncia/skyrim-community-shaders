@@ -139,6 +139,14 @@ namespace SceneRenderer::Scene
 		});
 		if (diffuseLoaded)
 			FollowRecordChanges();
+		// The signatures refresh only the parts of a record that every record of a signature shares. What a contributor makes of the
+		// material's own values, such as Linear Lighting's specular colour, needs the material's evaluation.
+		const auto& sources = FrameGlobals::Current().material;
+		if (const auto witness = Extensions::WitnessOf(sources.contributors); sources.vanilla.sampled && contributorWitness != witness) {
+			contributorWitness = witness;
+			for (const auto& [material, slots] : materialDependents)
+				materialRewritesPending.push_back(material);
+		}
 		std::vector<const RE::BSShaderMaterial*> materials = std::exchange(materialsCaptured, {});
 		const std::size_t captured = materials.size();
 		materials.insert(materials.end(), materialRewritesPending.begin(), materialRewritesPending.end());
@@ -149,7 +157,6 @@ namespace SceneRenderer::Scene
 		materials.erase(std::unique(materials.begin(), materials.end()), materials.end());
 		r.captured += captured;
 		stats.materialWrites = static_cast<std::uint32_t>(captured);
-		const auto& sources = FrameGlobals::Current().material;
 		auto& items = materialRewriteItems;
 		items.clear();
 		auto gather = [&](const RE::BSShaderMaterial* a_material) {
