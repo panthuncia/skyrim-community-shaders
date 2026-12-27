@@ -11,7 +11,6 @@
 #include "Util.h"
 #include "Utils/GameThread.h"
 #include "Utils/GameWrites.h"
-#include "Utils/Switches.h"
 
 #include <array>
 #include <string_view>
@@ -472,11 +471,6 @@ ScreenSpaceGI::SSGICB ScreenSpaceGI::BuildConstants(float2 a_texDim, float2 a_fr
 
 		data.AOPower = settings.AOPower;
 		data.GIStrength = settings.GIStrength;
-#if !defined(CS_RELEASE_PROFILE)
-		// What a capture's reader must trace the final image back to.
-		if (static const bool fault = Switches::Value("CS_TEST_PASS_FAULT") == "ssgi-constant"; fault)
-			data.AOPower = 64.0f;
-#endif
 
 		data.DepthDisocclusion = settings.DepthDisocclusion;
 		data.NormalDisocclusion = settings.NormalDisocclusion;

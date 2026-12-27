@@ -6,7 +6,6 @@
 #include "I18n/I18n.h"
 #include "State.h"
 #include "Util.h"
-#include "Utils/Switches.h"
 
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	Vignette::Settings,
@@ -69,11 +68,6 @@ Vignette::VignetteCB Vignette::Constants(float2 a_res) const
 	if (const auto* cam = owner ? owner->GetActivePhysicalCameraState() : nullptr) {
 		effective.FocalLength = std::clamp(cam->FocalLengthMM / std::max(cam->EffectiveSensorWidthMM, 0.1f), 0.1f, 2.0f);
 	}
-#if !defined(CS_RELEASE_PROFILE)
-	// What a capture's reader must trace the final image back to.
-	if (static const bool fault = Switches::Value("CS_TEST_PASS_FAULT") == "vignette-nan"; fault)
-		effective.Power = std::numeric_limits<float>::quiet_NaN();
-#endif
 	return {
 		.settings = effective,
 		.AspectRatio = a_res.y / a_res.x / effective.Anamorphism,
