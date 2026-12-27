@@ -87,11 +87,9 @@ namespace SceneRenderer
 		template <class Read>
 		void PushWritten(Read&& a_read)
 		{
-			ChangeOrder::PushNumbered<SceneCapture::SequenceHold>(&SceneCapture::NextSequence, std::forward<Read>(a_read),
-				[&](SceneCapture::Update&& a_update, std::uint64_t a_number) {
+			ChangeOrder::PushNumbered<SceneCapture::SequenceHold>(&SceneCapture::NextSequence, std::forward<Read>(a_read), [&](SceneCapture::Update&& a_update, std::uint64_t a_number) {
 					a_update.sequence = a_number;
-					PushUpdate(std::move(a_update));
-				});
+					PushUpdate(std::move(a_update)); }, [] { SceneCapture::NoteAbandoned("a value's capture", nullptr); });
 		}
 		/**
 		 * @brief An update numbered by the caller, whose SequenceHold is open. On the same stack as attaches and detaches, so a reused address
@@ -169,8 +167,13 @@ namespace SceneRenderer
 
 	private:
 		void Push(Event* a_event);
+		void PushAttachedHeld(RE::NiAVObject* a_child, const RE::NiAVObject* a_parent);
+		void PushDetachedInHook(RE::NiAVObject* a_child, const RE::NiAVObject* a_parent);
+		/** @brief An exception ended a hook of a_child. A move of it that is open on this thread ends, and the scene pass gets what it held. */
+		void AbandonMove(const RE::NiAVObject* a_child);
 		/** @brief The first attach in the world pushes the world root's capture before its own, under its SequenceHold. */
 		void PushWorldRoot();
+		void CaptureWorldRoot(RE::NiAVObject& a_root);
 		/** @brief Links a chain onto the stack at once, then wakes the pump. */
 		void PushChain(Event* a_oldest, Event* a_newest, std::uint32_t a_wakes);
 		/**

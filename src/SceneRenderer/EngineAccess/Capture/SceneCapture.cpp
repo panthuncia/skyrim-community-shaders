@@ -14,6 +14,7 @@
 #include "SceneRenderer/Gpu/MeshDetail.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
 
+#include "CrashDump.h"
 #include "Globals.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
@@ -704,6 +705,38 @@ namespace SceneRenderer::SceneCapture
 	std::uint64_t SequenceFloor() { return Sequence::Floor(); }
 	SequenceHold::SequenceHold() noexcept { Sequence::Open(); }
 	SequenceHold::~SequenceHold() { Sequence::Close(); }
+
+	OpenHold LowestHold()
+	{
+		const auto lowest = Sequence::Lowest();
+		return { lowest.number, lowest.thread };
+	}
+
+	void NoteAbandoned(const char* a_what, const RE::NiAVObject* a_object)
+	{
+		if (Sequence::Held())
+			return;
+		constexpr std::uint32_t kLines = 32;
+		static std::atomic<std::uint32_t> lines{ 0 };
+		const auto line = lines.fetch_add(1, std::memory_order_relaxed);
+		if (line >= kLines)
+			return;
+		struct Reading
+		{
+			const RE::NiAVObject* object;
+			char name[96];
+		} reading{ a_object, {} };
+		if (a_object)
+			(void)CrashDump::GuardedWalk([](void* a_data) {
+				auto& to = *static_cast<Reading*>(a_data);
+				const char* from = to.object->name.c_str();  // lifetime-ok: a fault ends the read
+				for (std::size_t at = 0; from && at + 1 < sizeof(to.name) && from[at]; ++at)
+					to.name[at] = from[at] >= ' ' && from[at] <= '~' ? from[at] : '?';
+			},
+				&reading);
+		logger::error("[DCLF] an exception ended {} on thread {}, and something above caught it: '{}' ({:p}). The scene lacks what it would have brought until the next such write{}", a_what,
+			::GetCurrentThreadId(), reading.name, static_cast<const void*>(a_object), line + 1 == kLines ? " (later ones are not logged)" : "");
+	}
 
 	void SetMainThread(std::uint32_t a_thread)
 	{

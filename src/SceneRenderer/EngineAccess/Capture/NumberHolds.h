@@ -8,12 +8,15 @@
 #include <cstddef>
 #include <cstdint>
 
+// As Windows.h declares it, which this header leaves to others.
+extern "C" __declspec(dllimport) unsigned long __stdcall GetCurrentThreadId();
+
 namespace SceneRenderer
 {
 	/**
 	* @brief Numbers count up for everybody. A thread that takes some and has something to do before others may rely on them holds them open. Floor is the number below
-	* which nothing is held, now or later. No locks: each thread has a place of its own, in blocks that are only ever added to. A thread that ends leaves its
-	* place to a later one.
+	* which nothing is held, now or later. No locks: each thread has a place of its own, in blocks that are only ever added to. A thread that ends gives up what it
+	* holds and leaves its place to a later one.
 	*/
 	template <class Tag>
 	class NumberHolds
@@ -45,12 +48,30 @@ namespace SceneRenderer
 						floor = (std::min)(floor, held);
 			return floor;
 		}
+		/** @brief Whether the calling thread holds numbers. */
+		static bool Held() noexcept { return Mine().depth != 0; }
+		/** @brief The lowest held number, 0 for none, and the system's id of the thread that holds it. For reports: the thread may let go meanwhile. */
+		struct LowestHold
+		{
+			std::uint64_t number = 0;
+			std::uint32_t thread = 0;
+		};
+		static LowestHold Lowest() noexcept
+		{
+			LowestHold lowest;
+			for (const auto* block = blocks.load(std::memory_order_acquire); block; block = block->next)
+				for (const auto& place : block->places)
+					if (const auto held = place.held.load(std::memory_order_acquire); held && (!lowest.number || held < lowest.number))
+						lowest = { held, place.thread.load(std::memory_order_relaxed) };
+			return lowest;
+		}
 
 	private:
 		struct Place
 		{
 			std::atomic<std::uint64_t> held{ 0 };
 			std::atomic<bool> used{ false };
+			std::atomic<std::uint32_t> thread{ 0 };
 		};
 		struct Block
 		{
@@ -62,7 +83,13 @@ namespace SceneRenderer
 			Place* place = Claim();
 			std::atomic<std::uint64_t>* held = &place->held;
 			std::uint32_t depth = 0;
-			~Thread() { place->used.store(false, std::memory_order_release); }
+			Thread() { place->thread.store(::GetCurrentThreadId(), std::memory_order_relaxed); }
+			~Thread()
+			{
+				// An ended thread pushes nothing more, so a hold it never closed keeps nobody waiting.
+				place->held.store(0, std::memory_order_seq_cst);
+				place->used.store(false, std::memory_order_release);
+			}
 		};
 		static Place* Claim()
 		{

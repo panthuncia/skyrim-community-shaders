@@ -24,6 +24,7 @@
 #include "Simulation/Step.h"
 #include "StallProbe.h"
 #include "Utils/Switches.h"
+#include "Utils/WhileHeld.h"
 
 #include <swf/swf.h>
 
@@ -127,6 +128,13 @@ namespace SceneRenderer::WriterPublish
 
 			// Inside one of the actor family's own writers on this thread: their root updates publish at the writer's end.
 			thread_local std::uint32_t t_inWriter = 0;
+			/** @brief a_write(), the engine's writer, inside t_inWriter. A plugin may catch a fault of the engine's above it. */
+			template <class Write>
+			void InWriter(Write&& a_write)
+			{
+				++t_inWriter;
+				Util::RunToEnd(a_write, [](bool) { --t_inWriter; });
+			}
 
 			void MarkDirty(RE::FormID a_form)
 			{
@@ -699,9 +707,7 @@ namespace SceneRenderer::WriterPublish
 					auto* actor = reference ? reference->As<RE::Actor>() : nullptr;
 					// The body skips a mount with a rider unless its rider's body runs it (a_forced).
 					const bool runs = actor && (a_forced || !(actor->IsAMount() && actor->extraList.HasType(RE::ExtraDataType::kInteraction)));
-					++t_inWriter;
-					func(a_handle, a_forced);
-					--t_inWriter;
+					InWriter([&] { func(a_handle, a_forced); });
 					if (!runs)
 						return;
 					if (Simulation::Lane::InWriter())
@@ -717,9 +723,7 @@ namespace SceneRenderer::WriterPublish
 			{
 				static void thunk(RE::PlayerCharacter* a_player)
 				{
-					++t_inWriter;
-					func(a_player);
-					--t_inWriter;
+					InWriter([&] { func(a_player); });
 					Publish(a_player, ActorSource::Player3D);
 				}
 				static inline REL::Relocation<decltype(thunk)> func;

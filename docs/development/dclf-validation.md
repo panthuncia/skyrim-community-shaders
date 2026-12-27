@@ -169,7 +169,9 @@ turns those off), and synchronization validation doesn't see reads through descr
   game can deadlock on the heap's lock. It is for the exception that ends the game, and is also written at once for a first fault in DXVK, `ntdll` or
   Engine Fixes, after which the process may end without calling any handler (`src/CrashDump.cpp`). Open it in WinDbg.
 - **`[CRASH]` lines** in the log name the exception, module and offset. `first-chance exception` lines may be harmless: a handler can still catch
-  them. Only the first 16 are logged.
+  them. Only the first 16 are logged. A fault in our own DLL is followed by its callers (`[CRASH] stack`), as module and offset.
+- **`an exception ended ... on thread`** means that a plugin or the game caught a fault in one of our write hooks. The scene lacks what that hook would
+  have captured. `STUCK` in a `[SimPub]` line names a thread that never let go of its numbers: the scene's lists then grow without limit.
 - **A crash logger plugin** writes its own file beside the log. It may end the process before our handler runs, so there may be no dump. It labels an
   address by the nearest known symbol, which can be wrong: look at the function itself first.
 - **Heap corruption** faults later, somewhere else. In DCLF look for an engine object that is read while nothing holds it, and for a last release on

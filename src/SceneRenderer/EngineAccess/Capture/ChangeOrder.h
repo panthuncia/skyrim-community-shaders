@@ -2,6 +2,8 @@
 
 // The order of a change that reaches the scene pass as two pushes. No engine types: the CPU tests compile it.
 
+#include "Utils/WhileHeld.h"
+
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -22,14 +24,17 @@ namespace SceneRenderer::ChangeOrder
 	/**
 	 * @brief Pushes values that a_read reads, numbered before it reads them. Two threads can write one field and push in either order,
 	 * and the higher number stays. Numbered after the read, a value that was read first and is older could get it. Hold keeps the number
-	 * open until the push, so nobody takes it for one that has arrived.
+	 * open until the push, so nobody takes it for one that has arrived. a_abandoned() when an exception ends the read or the push.
 	 */
-	template <class Hold, class Number, class Read, class PushValue>
-	void PushNumbered(Number&& a_number, Read&& a_read, PushValue&& a_push)
+	template <class Hold, class Number, class Read, class PushValue, class Abandoned = Util::Nothing>
+	void PushNumbered(Number&& a_number, Read&& a_read, PushValue&& a_push, Abandoned&& a_abandoned = {})
 	{
-		const Hold hold;
-		const std::uint64_t number = a_number();
-		std::forward<PushValue>(a_push)(std::forward<Read>(a_read)(), number);
+		Util::WhileHeld([] { return Hold(); },
+			[&](const Hold&) {
+				const std::uint64_t number = a_number();
+				std::forward<PushValue>(a_push)(std::forward<Read>(a_read)(), number);
+			},
+			a_abandoned);
 	}
 
 	/**
