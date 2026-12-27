@@ -66,14 +66,18 @@ bool Load();
 
 /**
  * @brief Tells Windows that the game's sizes are in pixels. The game never says so, and Windows then enlarges its window by the display's
- * scaling: at 150% a window as large as the screen would reach past its edges, blurred. The system's awareness is enough for a window
- * that stays on the main display, and it brings no WM_DPICHANGED, which AE answers by resizing its window. It must come before the first window.
+ * scaling: at 150% a window as large as the screen would reach past its edges, blurred. Per monitor, since displays can have different
+ * scalings, and one can get another when its resolution changes. The first of the two per monitor modes: in the second,
+ * title bars grow with the display, and the engine's window sizes do not count with that. It must come before the first window.
  */
 static void UsePixelSizes()
 {
-	// Leaves an awareness that another plugin or a compatibility setting chose before.
-	::SetProcessDPIAware();
-	if (!::IsProcessDPIAware())
+	// Refused when another plugin or a compatibility setting chose before. That choice stays.
+	if (::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE))
+		return;
+	if (::IsProcessDPIAware())
+		logger::info("[Display] the game's awareness of the display's scaling was set before Community Shaders loaded");
+	else
 		logger::warn("[Display] Windows scales the game's window: something made the game unaware of the display's scaling before Community Shaders loaded");
 }
 

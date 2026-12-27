@@ -985,6 +985,9 @@ namespace Hooks
 				// Windows shuts down or signs out, and ends the process soon after.
 				GameExit::WindowsEnds();
 			}
+			// The game's sizes are in pixels, so the window keeps its own at another display scaling. AE would resize it.
+			if (a_msg == WM_DPICHANGED)
+				return 0;
 			return func(a_hwnd, a_msg, a_wParam, a_lParam);
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
