@@ -1,7 +1,7 @@
 // Whatever order the hooks' messages arrive in, the tree ends as a small engine's graph.
 #include "Check.h"
+#include "PlainScene.h"
 #include "SceneRenderer/Gpu/SceneTree.h"
-#include "SceneRenderer/Gpu/SceneTreeCheck.h"
 
 #include <functional>
 #include <map>

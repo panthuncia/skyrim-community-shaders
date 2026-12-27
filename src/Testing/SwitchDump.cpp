@@ -56,7 +56,6 @@ namespace Testing
 			{ .name = "CS_DCLF_SHADOW_EVENTS", .type = Int, .defaultValue = "0" },
 			{ .name = "CS_DCLF_SITE_STATS", .type = Bool },
 			{ .name = "CS_DCLF_STATS", .key = "dclf.stats", .type = Bool, .defaultValue = "0" },
-			{ .name = "CS_DCLF_TREE_CHECK", .key = "dclf.tree_check", .type = Int, .defaultValue = "0" },
 			{ .name = "CS_DCLF_VALUE_CHECK", .key = "dclf.value_check", .type = Int, .defaultValue = "0" },
 			{ .name = "CS_DISABLE_FEATURES", .key = "cs.disable_features" },
 			{ .name = "CS_ENGINE_JOBS", .key = "cs.engine_jobs", .type = Bool, .defaultValue = "1" },
