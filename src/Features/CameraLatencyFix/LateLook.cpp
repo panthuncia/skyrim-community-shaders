@@ -591,10 +591,8 @@ namespace CameraLatency::LateLook
 			static void thunk(RE::ThirdPersonState* a_state, bool a_weaponSheathed)
 			{
 				ThreadSide::ExpectGame("Camera Latency Fix's free rotation");
-				const auto& game = Game();
-				const bool hold = game.yawUnlocked && game.lastApplyTurned && a_state->freeRotationEnabled && a_state->camera &&
-				                  a_state->camera->currentState.get() == a_state;
-				if (!hold)
+				// PlayerCamera::Update asks this state too while another one is current (the tween menu's), or while a menu has the look.
+				if (!Game().yawUnlocked || !a_state->freeRotationEnabled)
 					return func(a_state, a_weaponSheathed);
 				const auto turn = a_state->freeRotation;
 				a_state->freeRotationEnabled = false;
