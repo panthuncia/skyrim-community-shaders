@@ -932,6 +932,7 @@ namespace RenderGraph::Engine::Native
 			if (a_doNotWait)
 				return DXGI_ERROR_WAS_STILL_DRAWING;
 			const auto start = std::chrono::steady_clock::now();
+			org::runtime::NoteLateWait("the GPU (a buffer's graph readers)");
 			if (!sealed.Wait())
 				return DXGI_ERROR_DEVICE_REMOVED;
 			static std::atomic_flag logged;
