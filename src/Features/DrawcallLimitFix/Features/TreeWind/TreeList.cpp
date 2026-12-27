@@ -12,7 +12,6 @@ namespace DCLF::Features::TreeWind::TreeList
 {
 	namespace
 	{
-		// SE's update calls the loop without AE's test of the process's camera (+0x18). The thunk reads neither, and the loop dereferences it on both.
 		constexpr Engine::Offset kListLoop{ { 27094 }, { 26498 } };                  // FUN_140437e50(manager, process): the tree list's loop
 		constexpr Engine::Offset kListLoopCall{ { 27093, 0xb1 }, { 26497, 0xb6 } };  // its call in FUN_140437d40 (the manager's update, Main::Update 0x140646176)
 
@@ -20,6 +19,10 @@ namespace DCLF::Features::TreeWind::TreeList
 		{
 			static void thunk(std::byte* a_manager, std::byte* a_process)
 			{
+				// The loop reads the process's camera without a test. It has none until the first main cull, which a game started straight in the
+				// world has not reached here. AE's update makes this test before the call, SE's does not.
+				if (!Engine::At<const void*>(a_process, 0x18))
+					return;
 				// The owned trees' multibound results DCLF's for the loop, the engine's put back after it.
 				TreeAnimation::BeforeListLoop(a_manager);
 				{
