@@ -205,16 +205,6 @@ namespace Snapshot::Holders
 	/** @brief Any thread: the newest epoch a_side has run its ends for. */
 	std::uint64_t Ended(Scope a_scope, Side a_side);
 
-	/**
-	* @brief CS_HOLDERS_STRESS: the frames a world's end holds back what it lets go of on the frame lane, and the scene it took from the
-	* post, so the late orders (the last holder dying after the scene lane's last pass, a scene posted after the end) happen every run.
-	* 0 when unset.
-	*/
-	std::uint64_t StressFrames();
-
-	/** @brief Any thread: whether the world ended and the render side has not run its ends yet. */
-	bool WorldEnding();
-
 	/** @brief What the record check found: pins that name no mirror record, and records a category walk could ask for with no pin. */
 	struct RecordCheck
 	{

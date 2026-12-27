@@ -82,35 +82,9 @@ namespace SceneRenderer
 		// Render owner: IndirectDraws::SceneRecordedFrames at the last Begin.
 		std::uint64_t s_sceneRecordedSeen = 0;
 
-		// Set while a LatePost posts again, so its scene's second stale pass is let go rather than held back again.
-		thread_local bool t_reposting = false;
-
-		/**
-		* @brief CS_HOLDERS_STRESS: a stale scene held back by the stress frames and then posted again, as a make that finished after
-		* the end posts it. Its stamp is the ended world's, so the post takes it back.
-		*/
-		struct LatePost
-		{
-			std::optional<RenderGraph::Frame::Revision::Fragment> fragment;
-			~LatePost()
-			{
-				if (!fragment)
-					return;
-				t_reposting = true;
-				RenderGraph::Frame::Revision::PublishFragment(std::move(*fragment));
-				t_reposting = false;
-			}
-		};
-
 		/** @brief The scene source's stale path: a scene of an ended world counts as taken and goes through the frame lane. */
 		void StaleScene(RenderGraph::Frame::Revision::Fragment&& a_fragment)
 		{
-			if (const auto stress = ::Snapshot::Holders::StressFrames(); stress && !t_reposting) {
-				auto late = std::make_shared<LatePost>();
-				late->fragment = std::move(a_fragment);
-				Snapshot::Retire::Push(Snapshot::Retire::Lane::Frame, std::move(late), Snapshot::Retire::NewestFrame() + 2 * stress);
-				return;
-			}
 			FrameDriver::Get().PassOver(std::move(a_fragment));
 		}
 

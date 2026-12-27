@@ -104,8 +104,8 @@ The `full-reset` command of cs-test runs one; the config `full-reset` runs three
 3. Annotate the member: `RE::NiPointer<RE::NiAVObject> held;  // holder: Feature.Thing`.
 4. Engine references the row lets go of go to `EngineReleases`, not out of scope on the thread that happens to
    run the end.
-5. Run a config that leaves a world, with a `holders-json` step after it and `world_zero = true`, also with
-   `CS_HOLDERS_STRESS` set: a `World` row that does not reach zero fails it.
+5. Run a config that leaves a world, with a `holders-json` step after it and `world_zero = true`: a `World` row
+   that does not reach zero fails it.
 
 A submodule exposes statistics getters only; its rows are adapters in CS (`RenderGraph/RenderGraphRuntimeHolders.cpp`).
 
@@ -121,8 +121,6 @@ These run in every build. Each line below is an error.
 - **Stuck release.** A watched queue whose oldest entry stays the same for 600 render frames:
   `[HOLDERS] stuck release: <row> ...`.
 - **Over limit.** A row past its `maxItems`: `[HOLDERS] over limit: <row> ...`.
-
-`CS_HOLDERS_STRESS` delays the frame lanes' releases at a world's end, so the late orders are exercised.
 
 ## The census
 

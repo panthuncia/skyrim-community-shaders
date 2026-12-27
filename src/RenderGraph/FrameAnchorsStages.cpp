@@ -18,7 +18,6 @@
 #include "RenderGraph/FrameStaging.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Hash.h"
-#include "Utils/Switches.h"
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <Render/LatchBlock.h>
@@ -438,16 +437,6 @@ namespace FrameAnchors
 				return mismatch(Driver::TapError::StaleRecording,
 					fmt::format("slot {} of its graph published a new version after the frame's Begin; versions are published only at a frame boundary",
 						host.EpochRecordingStaleVersion(*recording, frame.slot)));
-#if !defined(CS_RELEASE_PROFILE)
-			// CS_ORG_DROP_COMMIT_TEST=<n>: every nth stage commit is dropped as a mismatch drops one, with no tap error.
-			static const std::uint64_t s_dropEvery = Switches::Number("CS_ORG_DROP_COMMIT_TEST", 0);
-			static std::uint64_t s_commits = 0;
-			if (s_dropEvery && ++s_commits % s_dropEvery == 0) {
-				logger::info("[ORG] CS_ORG_DROP_COMMIT_TEST: the {}'s commit {} is dropped at frame {}", declaredInfo[a_declared].names.label, s_commits, frame.frame);
-				DropStaged(a_state, a_declared);
-				return { RunStatus::Idle };
-			}
-#endif
 			const auto expected = host.EpochCopyRun(epoch, frame.slot);
 			RenderGraphRuntime::EpochResult result = RenderGraphRuntime::EpochResult::Stopped;
 			try {
