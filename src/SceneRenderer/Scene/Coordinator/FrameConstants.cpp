@@ -112,6 +112,7 @@ namespace SceneRenderer::Scene
 			if (const auto sequence = a_loaded.sequence; a_loaded.view)
 				textureLoaded.Add(std::move(a_loaded), sequence);
 		});
+		bool diffuseLoaded = false;
 		textureLoaded.Apply(materialCaptureFloor, [&](const MaterialWrites::TextureLoaded& a_loaded) {
 			for (auto& [material, entry] : materialSnapshots) {
 				if (!entry.held)
@@ -126,11 +127,18 @@ namespace SceneRenderer::Scene
 					field.view = a_loaded.view.get();
 					held.views[i] = a_loaded.view;
 					named = true;
+					// The property records hold the diffuse view too, for the casters' alpha test.
+					if (!held.snapshot.port && field.offset == kDiffuseTextureField) {
+						mirror.WriteMaterial(material, { .diffuse = { a_loaded.view, a_loaded.sequence } });
+						diffuseLoaded = true;
+					}
 				}
 				if (named)
 					materialRewritesPending.push_back(material);
 			}
 		});
+		if (diffuseLoaded)
+			FollowRecordChanges();
 		std::vector<const RE::BSShaderMaterial*> materials = std::exchange(materialsCaptured, {});
 		const std::size_t captured = materials.size();
 		materials.insert(materials.end(), materialRewritesPending.begin(), materialRewritesPending.end());

@@ -105,18 +105,31 @@ namespace SceneRenderer::Scene
 		EngineReleases::GatherOwner(std::make_shared<MaterialReference>(std::move(reference)));
 	}
 
+	namespace
+	{
+		/** @brief The values of a material's capture that its properties' records cache. */
+		SceneMirror::MaterialValues RecordValuesOf(const MaterialPort::HeldSnapshot& a_held)
+		{
+			constexpr std::size_t kMaterialAlpha = offsetof(RE::BSLightingShaderMaterialBase, materialAlpha);
+			const auto& snapshot = a_held.snapshot;
+			SceneMirror::MaterialValues values;
+			if (snapshot.port) {
+				if (Extensions::PortRules(snapshot.port).materialAlpha != ~0u)
+					values.surface = { Extensions::PortMaterialAlpha(snapshot.port, snapshot.bytes.data()), false, a_held.sequence };
+				return values;
+			}
+			if (snapshot.size >= kMaterialAlpha + sizeof(float))
+				values.surface = { snapshot.At<float>(kMaterialAlpha), snapshot.emptyOverlay, a_held.sequence };
+			for (std::uint32_t i = 0; i < snapshot.textureCount; ++i)
+				if (snapshot.textures[i].offset == kDiffuseTextureField)
+					values.diffuse = { a_held.views[i], a_held.sequence };
+			return values;
+		}
+	}
+
 	void Coordinator::DrainMaterialCaptures()
 	{
 		auto& s = materialSnapshotStats;
-		struct Written
-		{
-			const RE::BSShaderMaterial* material;
-			float alpha;
-			bool emptyOverlay;
-			std::uint64_t sequence;
-		};
-		std::vector<Written> writtenInPlace;
-		constexpr std::size_t kMaterialAlpha = offsetof(RE::BSLightingShaderMaterialBase, materialAlpha);
 		MaterialPort::captures.Drain([&](std::unique_ptr<MaterialPort::HeldSnapshot>&& a_held) {
 			++s.captured;
 			const RE::BSShaderMaterial* material = a_held->reference;
@@ -129,10 +142,9 @@ namespace SceneRenderer::Scene
 				HandBackHeld(std::move(a_held));
 				return;
 			}
-			if (a_held->snapshot.port == 0 && a_held->snapshot.size >= kMaterialAlpha + sizeof(float))
-				writtenInPlace.push_back({ material, a_held->snapshot.At<float>(kMaterialAlpha), a_held->snapshot.emptyOverlay, a_held->sequence });
-			else if (const auto port = a_held->snapshot.port; port && Extensions::PortRules(port).materialAlpha != ~0u)
-				writtenInPlace.push_back({ material, Extensions::PortMaterialAlpha(port, reinterpret_cast<const std::byte*>(a_held->snapshot.bytes.data())), false, a_held->sequence });
+			// RaceMenu stores an overlay's alpha straight into its material with no engine setter, and gives the same material another
+			// texture set. The attach that names the material can still be to come, so the mirror keeps the values for it.
+			mirror.WriteMaterial(material, RecordValuesOf(*a_held));
 			// A capture equal to the held one changes no record. One whose frame-owned bytes alone moved is only counted while a feature
 			// patches them every frame. Unpatched, those bytes belong to the record, so it is rewritten.
 			auto change = MaterialPort::SnapshotChange::Fields;
@@ -181,27 +193,6 @@ namespace SceneRenderer::Scene
 			entry.listed = true;
 			materialsCaptured.push_back(material);
 		});
-		// RaceMenu stores an overlay's alpha straight into its material with no engine setter, and gives the same material another
-		// texture set. The material's properties cache both and have no event of their own, so their records take the capture's
-		// values. For the alpha the row is sampled again.
-		for (const auto& written : writtenInPlace)
-			for (const void* key : mirror.PropertiesOfMaterial(written.material)) {
-				const auto* record = mirror.Property(key);
-				// A newer record read the alpha itself.
-				if (!record || record->sequence > written.sequence)
-					continue;
-				SceneCapture::PropertyRecord update = *record;
-				update.materialAlpha = written.alpha;
-				update.emptyOverlay = written.emptyOverlay;
-				const std::uint32_t fields = update.Differ(*record);
-				if (!fields)
-					continue;
-				SceneCapture::Update apply{ fields, std::move(update) };
-				apply.sequence = written.sequence;
-				mirror.Update(apply);
-				if (fields & SceneCapture::PropertyRecord::kMaterialAlpha)
-					MaterialWrites::NoteShading(static_cast<const RE::BSShaderProperty*>(key));
-			}
 	}
 
 	void Coordinator::LetGoUnnamedMaterials(std::uint64_t a_floor)
@@ -446,7 +437,7 @@ namespace SceneRenderer::Scene
 			kClassification | kBinding,                // rtti, with the port
 			kClassification,                           // flags
 			kClassification,                           // material
-			kClassification,                           // material alpha
+			kClassification | kShadingRow,             // material alpha: also from a capture of the material, which names no property
 			kClassification | kBinding,                // material other: the feature and the contributors' bits
 			kClassification,                           // fade node
 			kClassification,                           // emissive
