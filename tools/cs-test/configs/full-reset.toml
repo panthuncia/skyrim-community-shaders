@@ -4,15 +4,12 @@
 extends = ["base"]
 steps = """
 world-ready+200  console coc Whiterun
-world-ready+400  full-reset
-+240             load recent
+world-ready+400  full-reset load
 world-ready+200  console coc WhiterunDragonsreach
 world-ready+200  console coc Whiterun
-world-ready+400  full-reset
-+240             load recent
+world-ready+400  full-reset load
 world-ready+200  console coc Whiterun
-world-ready+200  full-reset
-+240             load recent
+world-ready+200  full-reset load
 world-ready+400  exit
 """
 

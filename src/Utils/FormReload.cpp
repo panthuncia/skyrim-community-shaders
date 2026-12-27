@@ -14,6 +14,7 @@ namespace Util::FormReload
 		struct State
 		{
 			std::vector<Client> clients;        // main thread
+			void (*finishFrame)() = nullptr;    // main thread
 			std::shared_mutex forms;            // shared: a worker reads forms; exclusive: they are being replaced
 			std::atomic<bool> closed{ false };  // the main thread wants `forms`: no worker starts to read
 			std::atomic<std::uint32_t> generation{ 0 };
@@ -24,6 +25,17 @@ namespace Util::FormReload
 			// Never destroyed: a worker may still ask while the process ends.
 			static State& s_state = *new State;
 			return s_state;
+		}
+
+		/**
+		 * @brief The engine's own release of its references to the actors that moved in the last frame (SE 40408, AE 41422). The reset
+		 * calls it only after the forms are gone. An actor whose last reference is there would then ask its freed base for data.
+		 */
+		void ReleaseMovedActors()
+		{
+			using func_t = void (*)();
+			static REL::Relocation<func_t> func{ REL::RelocationID(40408, 41422) };
+			func();
 		}
 
 		struct ResetGame
@@ -37,6 +49,7 @@ namespace Util::FormReload
 				}
 				logger::info("[FormReload] the game loads its data again: every form is replaced");
 				auto& state = Get();
+				state.finishFrame();
 				// The render side reads forms from its last snapshot. It stays parked until the first update after the reset.
 				using namespace RenderGraph::Engine::Native;
 				RenderThread::Park(RenderThread::ParkReason::FormReload);
@@ -51,6 +64,7 @@ namespace Util::FormReload
 							client.drop();
 					// Letting go can queue writes that put something back.
 					GameThread::RunQueued();
+					ReleaseMovedActors();
 					func(a_main);
 					state.generation.fetch_add(1);
 					state.closed.store(false);
@@ -64,8 +78,9 @@ namespace Util::FormReload
 		};
 	}
 
-	void Install()
+	void Install(void (*a_finishFrame)())
 	{
+		Get().finishFrame = a_finishFrame;
 		stl::detour_thunk<ResetGame>(REL::RelocationID(35593, 36601));
 	}
 

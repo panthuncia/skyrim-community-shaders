@@ -18,6 +18,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/GpuTimingSource.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
+#include "Simulation/Lane/Lane.h"
 #include "StallProbe.h"
 #include "Testing/Testing.h"
 #include "Utils/FormReload.h"
@@ -1288,7 +1289,7 @@ namespace Hooks
 		// Other plugins' draws on the engine's context: the main thread's list ends at the update's end.
 		RenderGraph::Engine::Tripwire::ForeignDraws::Install();
 		// The features first: Scene Manager writes its waiting save before the CS Editor looks for unsaved changes.
-		Util::FormReload::Install();
+		Util::FormReload::Install(&Simulation::Lane::JoinTail);
 		Util::FormReload::Register({ .name = "features",
 			.drop = [] { Feature::ForEachLoadedFeature("FormsUnloading", [](Feature* feature) { feature->FormsUnloading(); }); },
 			.reload = [] { Feature::ForEachLoadedFeature("FormsReloaded", [](Feature* feature) { feature->FormsReloaded(); }); } });

@@ -23,8 +23,8 @@ namespace Util::FormReload
 		void (*reload)() = nullptr;  // the new forms are loaded
 	};
 
-	/** @brief Main thread, once: hooks Main::ResetGame. */
-	void Install();
+	/** @brief Main thread, once: hooks Main::ResetGame. a_finishFrame ends the engine's jobs of the frame before, which read forms. */
+	void Install(void (*a_finishFrame)());
 
 	/** @brief Main thread. Clients are called in the order they registered. */
 	void Register(const Client& a_client);

@@ -35,6 +35,7 @@
 #include "ShaderCache.h"
 #include "State.h"
 #include "Util.h"
+#include "Utils/FormReload.h"
 #include "Utils/GameThread.h"
 #include "Utils/Notifications.h"
 #include "Utils/UISurface.h"
@@ -425,7 +426,12 @@ void OverlayRenderer::RenderOverlay(
 	if (effects11Editor.IsOpen() && menu.IsOpen())
 		effects11Editor.Close(false);
 
-	if (editorWindow->open) {
+	// Pages and overlays look up locations, weathers and other forms. While the game replaces those, the loading screen still draws
+	// this frame, without them.
+	const Util::FormReload::Reading forms;
+	if (!forms) {
+		io.MouseDrawCursor = false;
+	} else if (editorWindow->open) {
 		bool flying = editorWindow->IsPreviewFlying();
 		io.MouseDrawCursor = !flying;
 		if (flying)
@@ -451,7 +457,7 @@ void OverlayRenderer::RenderOverlay(
 	}
 
 	// Enabling a Baseline pack can happen from either the menu or the CS editor, and the answer outlives the page.
-	if (editorWindow->open || menu.IsOpen())
+	if (forms && (editorWindow->open || menu.IsOpen()))
 		UnifiedPresetCatalog::GetSingleton().DrawBaselineOverlapPrompt();
 
 	// The editor draws the notifications in its own frame; while it is closed they still need a host,
@@ -459,7 +465,8 @@ void OverlayRenderer::RenderOverlay(
 	if (!editorWindow->open)
 		Util::Notifications::Draw();
 
-	RenderFeatureOverlays();
+	if (forms)
+		RenderFeatureOverlays();
 	RenderFirstTimeSetupOverlay();
 	HandleABTesting();
 	PatchOverlappingWindowBackgrounds();

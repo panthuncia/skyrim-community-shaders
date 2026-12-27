@@ -18,7 +18,6 @@
 #include "ShaderCache.h"
 #include "Snapshot/CoreFrame.h"
 #include "State.h"
-#include "Utils/FormReload.h"
 #include "Utils/UIAnim.h"
 #include "Utils/UISurface.h"
 
@@ -255,9 +254,8 @@ namespace Util
 			return true;
 		}
 
-		// A loading screen draws the menu while the game replaces its forms, and the snapshot is still the one before.
-		const FormReload::Reading reading;
-		const auto* worldspace = reading ? Snapshot::Core().worldspace : nullptr;
+		// The menu's draw holds the game's forms (OverlayRenderer::RenderOverlay).
+		const auto* worldspace = Snapshot::Core().worldspace;
 		const std::string editorID = worldspace && worldspace->GetFormEditorID() ? worldspace->GetFormEditorID() : "";
 		auto addGuard = DisableGuard(editorID.empty() || IsWorldspaceListed(a_list, worldspace));
 		const auto addLabel = I18n::GetSingleton()->Format("ui.worldspace_list.add_current", { { "name", editorID.empty() ? std::string("-") : editorID } }, "Add Current Worldspace ({name})");

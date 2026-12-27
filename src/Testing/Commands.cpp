@@ -2,6 +2,7 @@
 // passes "arg". Features register their own (DCLF's under "dclf:").
 // Release builds (CS_RELEASE_PROFILE) run no test configuration: the registries take nothing and run nothing (the end of this file).
 #include "Testing/Internal.h"
+#include "Utils/FormReload.h"
 
 #if !defined(CS_RELEASE_PROFILE)
 
@@ -1953,6 +1954,52 @@ namespace Testing
 				});
 				return true;
 			});
+			// "harvest": look|pick. "look" puts the player in front of the nearest plant whose stages are a switch node's children, "pick"
+			// harvests that plant, whose picked stage must then show.
+			RegisterCommand("harvest", [](const std::string& a_arg, std::string&) {
+				AddTask([pick = a_arg == "pick"] {
+					static RE::FormID s_plant = 0;
+					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+					auto* tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
+					if (!player || !tes)
+						return;
+					if (pick) {
+						auto* plant = RE::TESForm::LookupByID<RE::TESObjectREFR>(s_plant);
+						const bool picked = plant && plant->ActivateRef(player, 0, nullptr, 0, false);
+						logger::info("[TEST] harvest: {:08X} {}", s_plant, picked ? "picked" : "not picked");
+						return;
+					}
+					RE::TESObjectREFR* nearest = nullptr;
+					float best = 0.0f;
+					tes->ForEachReferenceInRange(player, 20000.0f, [&](RE::TESObjectREFR* a_ref) {
+						const auto* base = a_ref ? a_ref->GetBaseObject() : nullptr;
+						if (!base || !(base->Is(RE::FormType::Flora) || base->Is(RE::FormType::Tree)) || a_ref->IsDisabled())
+							return RE::BSContainer::ForEachResult::kContinue;
+						const auto* produce = base->As<RE::TESProduceForm>();
+						bool switches = false;
+						if (auto* root = a_ref->Get3D(); root && produce && produce->produceItem)
+							RE::BSVisit::TraverseScenegraphObjects(root, [&](RE::NiAVObject* a_object) {
+								switches = a_object && a_object->AsSwitchNode();
+								return switches ? RE::BSVisit::BSVisitControl::kStop : RE::BSVisit::BSVisitControl::kContinue;
+							});
+						const float distance = a_ref->GetPosition().GetSquaredDistance(player->GetPosition());
+						if (switches && (!nearest || distance < best)) {
+							nearest = a_ref;
+							best = distance;
+						}
+						return RE::BSContainer::ForEachResult::kContinue;
+					});
+					if (!nearest) {
+						logger::warn("[TEST] harvest: no plant with a switch node near the player");
+						return;
+					}
+					s_plant = nearest->GetFormID();
+					player->SetPosition(nearest->GetPosition() + RE::NiPoint3{ 0.0f, -90.0f, 10.0f }, true);
+					player->SetHeading(0.0f);
+					logger::info("[TEST] harvest: in front of {:08X} ({})", s_plant, nearest->GetBaseObject()->GetName());
+				});
+				return true;
+			});
 			// "talk": [<n>], the player activates the n-th nearest living, non-hostile, unique person (ActorTypeNPC; generic ones often have no
 			// dialogue) among the high actors, as pressing Activate
 			// on it does, so its dialogue opens (the Dialogue Menu) when it has any. The player is moved beside it first.
@@ -2327,10 +2374,19 @@ namespace Testing
 				});
 				return true;
 			});
-			// "full-reset": the game frees every form and loads its data again, then goes to the main menu, as the console's ForceReset and
-			// the Creations menu do.
-			RegisterCommand("full-reset", [](const std::string&, std::string&) {
-				AddTask([] {
+			// "full-reset": [load], the game frees every form and loads its data again, then goes to the main menu, as the console's ForceReset
+			// and the Creations menu do. With "load" the most recent save loads from there.
+			RegisterCommand("full-reset", [](const std::string& a_arg, std::string&) {
+				AddTask([load = a_arg == "load"] {
+					static bool s_load = false;
+					static bool s_registered = false;
+					if (!std::exchange(s_registered, true))
+						Util::FormReload::Register({ .name = "test runner",
+							.reload = [] {
+								if (std::exchange(s_load, false))
+									AddTask([] { RE::BGSSaveLoadManager::GetSingleton()->LoadMostRecentSaveGame(); });
+							} });
+					s_load = load;
 					if (auto* main = RE::Main::GetSingleton()) {  // engine-read: a main thread task of the test runner
 						main->GetRuntimeData().fullReset = true;
 						main->GetRuntimeData().resetGame = true;
