@@ -1,7 +1,7 @@
 // The scene tree (SceneTree.h) against a small engine: whatever order its hooks' messages arrive in, the tree ends as the engine's graph.
 
+#include "PlainScene.h"
 #include "SceneRenderer/Gpu/SceneTree.h"
-#include "SceneRenderer/Gpu/SceneTreeCheck.h"
 
 #include <cstdio>
 #include <cstdlib>

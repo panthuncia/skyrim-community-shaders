@@ -2,7 +2,6 @@
 
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/Gpu/SceneTree.h"
-#include "SceneRenderer/Gpu/SceneTreeCheck.h"
 
 #include <cstdint>
 #include <functional>
@@ -11,7 +10,7 @@
 
 /**
 * The scene tree in the plugin: the engine hooks send it messages, the composer's lane (ScenePublish.cpp) owns it, and any
-* thread reads its versions. CS_DCLF_TREE_CHECK compares it with a plain copy that gets the same messages (SceneTreeCheck.h).
+* thread reads its versions.
 */
 namespace SceneRenderer::ScenePublish
 {
@@ -29,8 +28,8 @@ namespace SceneRenderer::ScenePublish::TreeLane
 	};
 	using Tree = SceneTree<Types>;
 
-	/** @brief Once, before any hook sends. a_wake asks for a pass of the lane. a_checked: Compare will be called. */
-	void Install(void (*a_wake)(), bool a_checked);
+	/** @brief Once, before any hook sends. a_wake asks for a pass of the lane. */
+	void Install(void (*a_wake)());
 
 	/** @brief What else is in the world than what hangs under the world root, and has no parent in the engine. */
 	enum class Root
@@ -75,8 +74,6 @@ namespace SceneRenderer::ScenePublish::TreeLane
 	bool Pass(std::uint64_t a_floor, const std::function<bool()>& a_more, const std::function<void(const AttachValues&)>& a_values, bool a_tidy);
 	/** @brief Between the passes. */
 	Tree& LaneTree();
-	/** @brief The tree against the plain scene, as PlainScene::Compare. */
-	bool Compare(const std::function<const SortPlace*(const void*)>& a_place, TreeReport& a_report);
 	/** @brief Any thread. */
 	Tree::Reader Read();
 	/** @brief Every attach numbered below it is in the newest version. Any thread: read it before the version. */

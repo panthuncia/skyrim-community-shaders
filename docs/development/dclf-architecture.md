@@ -390,7 +390,7 @@ The tree (`SceneRenderer/Gpu/SceneTree.h`) has one entry per scene object with a
 ordered node come. Only the composer's lane changes it. Readers pin an immutable version.
 
 Messages may arrive in any order, with the same result as in the order of their numbers. A detach is therefore two messages, one numbered before the engine's change and one after:
-another thread can still capture the child in between. `CS_DCLF_TREE_CHECK=n` compares the tree with a plain one that gets the same messages.
+another thread can still capture the child in between.
 
 ### Texture transforms and frame variables
 
