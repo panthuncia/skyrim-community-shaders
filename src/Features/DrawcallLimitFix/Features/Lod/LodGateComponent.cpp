@@ -5,7 +5,6 @@
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateTrace.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "Utils/AtomicStats.h"
 
@@ -32,7 +31,6 @@ namespace DCLF::Features::Lod::Gates
 		void TagGate(const Context& a_context, GateState& a_state, const RE::BSGeometry* a_geometry, std::uint64_t a_token, std::uint8_t a_side)
 		{
 			auto& gateTags = a_state.gateTags;
-			auto& gateStats = a_state.gateStats;
 			const auto tag = gateTags.find(a_geometry);
 			if (tag != gateTags.end() && tag->second.token == a_token && tag->second.side == a_side)
 				return;
@@ -45,14 +43,12 @@ namespace DCLF::Features::Lod::Gates
 			auto* geometry = const_cast<RE::BSGeometry*>(a_geometry);
 			if (a_side == kGateIncoming) {
 				gate->second.incomingGeometries.insert(geometry);
-				++gateStats.taggedIncoming;
 				// Out of the set while the gate is open. Readiness must come from an evaluation under this gate, and a verdict
 				// taken while the gate's hide counted no longer stands, so classify it again.
 				a_context.SetEntryVeto(a_geometry, gate->second.state == LodGate::State::Open ? Api::kVetoObserve : std::uint8_t{ 0 });
 				a_context.Requeue(a_geometry, std::uint8_t(Api::kRequeueReevaluate | Api::kRequeueSlots));
 			} else {
 				gate->second.outgoingGeometries.insert(geometry);
-				++gateStats.taggedOutgoing;
 				// The flip will hold it out again.
 				a_context.SetEntryVeto(a_geometry, 0);
 			}
@@ -76,10 +72,9 @@ namespace DCLF::Features::Lod::Gates
 		}
 
 		void OpenGate(const Context& a_context, GateState& a_state, std::uint64_t a_token, std::span<const void* const> a_incoming, std::span<const void* const> a_outgoing,
-			std::uint64_t a_stampNs, std::uint32_t a_stampFrame)
+			std::uint64_t a_stampNs)
 		{
 			auto& lodGates = a_state.lodGates;
-			auto& gateStats = a_state.gateStats;
 			const auto [it, inserted] = lodGates.try_emplace(a_token);
 			if (!inserted) {
 				// Tokens are unique, so a second event is a defect. The first one stands.
@@ -88,10 +83,9 @@ namespace DCLF::Features::Lod::Gates
 					logger::warn("[DCLF] LOD gate {}: a second gate event for the same token, ignored <- GATE TOKEN", a_token);
 				return;
 			}
-			++gateStats.opened;
+			++a_state.gateStats.opened;
 			auto& gate = it->second;
 			gate.stampNs = a_stampNs ? a_stampNs : Util::SteadyNowNs();
-			gate.stampFrame = a_stampFrame;
 			// The commit runs live while any gate stands.
 			a_context.SetCommitLive(true);
 			auto take = [&](std::span<const void* const> a_roots, std::uint8_t a_side) {
@@ -106,7 +100,6 @@ namespace DCLF::Features::Lod::Gates
 								std::erase(other->second.incoming, root);
 								std::erase(other->second.outgoing, root);
 							}
-						++gateStats.superseded;
 					}
 					(a_side == kGateIncoming ? gate.incoming : gate.outgoing).push_back(root);
 					// An incoming root the mirror has no record of yet holds the gate until it does.
@@ -116,20 +109,15 @@ namespace DCLF::Features::Lod::Gates
 			};
 			take(a_incoming, kGateIncoming);
 			take(a_outgoing, kGateOutgoing);
-			if (gate.incoming.empty())
-				++gateStats.emptyIncoming;
 		}
 
 		// a_forced means the gate was released without a flip.
 		void RetireGate(const Context& a_context, GateState& a_state, std::uint64_t a_token, bool a_forced)
 		{
 			auto& lodGates = a_state.lodGates;
-			auto& gateStats = a_state.gateStats;
 			const auto it = lodGates.find(a_token);
-			if (it == lodGates.end()) {
-				++gateStats.unknownOutcomes;
+			if (it == lodGates.end())
 				return;
-			}
 			auto& gate = it->second;
 			const bool open = gate.state == LodGate::State::Open;
 			// Every root still listed is marked as this gate's. Later gates and detaches remove theirs from the list.
@@ -151,12 +139,8 @@ namespace DCLF::Features::Lod::Gates
 			for (auto* geometry : gate.outgoingGeometries)
 				if (a_context.TrackedStateOf(geometry).tracked)
 					a_state.gateTags.erase(geometry);
-			if (a_forced) {
-				++gateStats.retiredForced;
-				gateStats.forcedOpen += open ? 1u : 0u;
-			} else {
-				++gateStats.retiredFlipped;
-			}
+			if (a_forced)
+				++a_state.gateStats.forced;
 			Trace::NoteRetired(a_token, a_forced);
 			lodGates.erase(it);
 			a_context.SetCommitLive(!lodGates.empty());
@@ -167,8 +151,6 @@ namespace DCLF::Features::Lod::Gates
 		void ApplyGateKept(const Context& a_context, GateState& a_state, std::uint64_t a_token, const std::array<const void*, 2>& a_roots)
 		{
 			auto& gateTags = a_state.gateTags;
-			auto& gateStats = a_state.gateStats;
-			++gateStats.keptNotices;
 			const auto gate = a_state.lodGates.find(a_token);
 			for (const void* root : a_roots) {
 				if (!root)
@@ -191,12 +173,9 @@ namespace DCLF::Features::Lod::Gates
 					if (!ours && !(tag == gateTags.end() && heldOut))
 						continue;
 					UntagGate(a_state, geometry);
-					if (!heldOut) {
-						++gateStats.keptUntagged;
+					if (!heldOut)
 						continue;
-					}
 					a_context.SetEntryVeto(geometry, 0);
-					++gateStats.keptCleared;
 					a_context.Requeue(geometry, Api::kRequeueSlots);
 				}
 			}
@@ -208,7 +187,7 @@ namespace DCLF::Features::Lod::Gates
 	void ApplyGateEvent(const Api::CoordinatorComponentContext& a_context, Api::EngineChannelId a_channel, const Api::Stacked& a_event)
 	{
 		if (a_channel == channel)
-			OpenGate(a_context, a_context.State<GateState>(), a_event.token, a_event.pinned, a_event.named, a_event.stampNs, a_event.stampFrame);
+			OpenGate(a_context, a_context.State<GateState>(), a_event.token, a_event.pinned, a_event.named, a_event.stampNs);
 	}
 
 	void RootDetached(const Api::CoordinatorComponentContext& a_context, const void* a_key, const Api::Mark& a_mark)
@@ -219,7 +198,6 @@ namespace DCLF::Features::Lod::Gates
 			std::erase(gate->second.incoming, a_key);
 			std::erase(gate->second.outgoing, a_key);
 		}
-		++state.gateStats.rootsDetached;
 	}
 
 	void UnderMark(const Api::CoordinatorComponentContext& a_context, const void* a_geometry, const Api::Mark& a_mark)
@@ -231,7 +209,6 @@ namespace DCLF::Features::Lod::Gates
 	void Settle(const Api::CoordinatorComponentContext& a_context, bool a_live)
 	{
 		auto& state = a_context.State<GateState>();
-		auto& gateStats = state.gateStats;
 		for (auto& [token, gate] : state.lodGates) {
 			if (gate.state != LodGate::State::Open)
 				continue;
@@ -248,7 +225,6 @@ namespace DCLF::Features::Lod::Gates
 			if (!a_live || gate.pending || gate.unmirrored || gate.incoming.empty())
 				continue;
 			gate.flipNs = Util::SteadyNowNs();
-			gate.flipFrame = SceneClock::Step();
 			// Each slot takes the phases recorded at its last evaluation.
 			for (auto* geometry : gate.incomingGeometries)
 				a_context.SetEntryVeto(geometry, 0);
@@ -257,16 +233,11 @@ namespace DCLF::Features::Lod::Gates
 				if (!entry.tracked)
 					continue;
 				// Held out until a LOD drain after the flip's release detaches it.
-				if (entry.veto != Api::kVetoHold)
-					++gateStats.heldOut;
 				a_context.SetEntryVeto(geometry, Api::kVetoHold);
 			}
 			gate.state = LodGate::State::Flipped;
-			++gateStats.flipped;
-			gateStats.requestToFlipMs.push_back(GateMs(gate.stampNs, gate.flipNs));
-			gateStats.requestToFlipFrames.push_back(gate.flipFrame >= gate.stampFrame ? gate.flipFrame - gate.stampFrame : 0u);
-			a_context.PublishDelta(std::make_shared<const GateFlip>(
-				GateFlip{ .token = token, .requestNs = gate.stampNs, .flipNs = gate.flipNs, .requestFrame = gate.stampFrame, .flipFrame = gate.flipFrame }));
+			++state.gateStats.flipped;
+			a_context.PublishDelta(std::make_shared<const GateFlip>(GateFlip{ token }));
 		}
 		if (Trace::Active())
 			for (const auto& [token, gate] : state.lodGates)

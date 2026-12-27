@@ -542,7 +542,7 @@ namespace SceneRenderer::Scene
 				} else if (event->type == SceneTracker::EventType::Stacked) {
 					// Ordered after the attaches pushed before it, such as a LOD gate's incoming blocks.
 					ComponentsStacked(Api::EngineChannelId{ event->stackedChannel },
-						Api::Stacked{ event->stackedToken, event->stackedPinned, event->stackedNamed, event->stampNs, event->stampFrame });
+						Api::Stacked{ event->stackedToken, event->stackedPinned, event->stackedNamed, event->stampNs });
 				} else {
 					ApplyMirrorUpdate(mirror, *event, mirrorMotionNodes, mirrorSkinGeometries, batchHidden, propertyChanged);
 				}

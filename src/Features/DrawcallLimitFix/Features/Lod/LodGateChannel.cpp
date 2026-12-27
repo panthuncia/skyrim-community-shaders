@@ -21,6 +21,5 @@ namespace DCLF::Features::Lod::Gates
 			.point = Api::ReportPoint::SceneCoordinatorGates,
 			.component = component,
 			.componentText = &GateLines });
-		a_context.RegisterReportLines({ .name = "LOD gate releases", .point = Api::ReportPoint::GateReleases, .lines = &ReleaseLines });
 	}
 }

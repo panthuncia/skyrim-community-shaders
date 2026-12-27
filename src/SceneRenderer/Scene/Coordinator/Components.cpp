@@ -228,12 +228,6 @@ namespace SceneRenderer::Api
 		return tables.IsLayer(a_slot);
 	}
 
-	std::uint32_t CoordinatorComponentContext::VetoCount(std::uint8_t a_veto) const
-	{
-		return a_veto == kVetoHold ? coordinator.vetoHeld : a_veto == kVetoObserve ? coordinator.vetoObserved :
-		                                                                             0u;
-	}
-
 	void CoordinatorComponentContext::SetCommitLive(bool a_live) const
 	{
 		GrownTo(coordinator.componentCommitLive, component) = a_live ? 1 : 0;
@@ -601,13 +595,13 @@ namespace SceneRenderer::Scene
 
 namespace SceneRenderer::Extensions
 {
-	void ComponentsAdopt(std::uint32_t a_frame, const void* a_claims, std::span<const std::vector<std::shared_ptr<const void>>> a_deltas)
+	void ComponentsAdopt(std::span<const std::vector<std::shared_ptr<const void>>> a_deltas)
 	{
 		const auto registered = RegisteredCoordinatorComponents();
 		for (std::uint32_t c = 0; c < registered.size(); ++c) {
 			if (!registered[c].adoption.adopt)
 				continue;
-			Api::AdoptionContext context{ a_frame, a_claims };
+			Api::AdoptionContext context;
 			if (c < a_deltas.size())
 				context.deltas = a_deltas[c];
 			registered[c].adoption.adopt(context);

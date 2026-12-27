@@ -46,12 +46,11 @@ namespace DCLF::Diagnostics
 
 namespace DCLF::Reports
 {
-	void GateReleases(std::uint32_t a_frame)
+	void GameHalf(std::uint32_t a_frame)
 	{
 		static Crossing crossing;
 		if (!crossing.Due(a_frame))
 			return;
 		LogLines(Diagnostics::SceneView::CaptureLines());
-		Extensions::ReportLinesAt(Api::ReportPoint::GateReleases, a_frame);
 	}
 }

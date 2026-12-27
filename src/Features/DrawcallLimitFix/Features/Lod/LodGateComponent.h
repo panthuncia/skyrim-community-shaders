@@ -11,12 +11,10 @@
 #include <ankerl/unordered_dense.h>
 
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <memory>
-#include <ranges>
+#include <span>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace DCLF::Features::Lod::Gates
@@ -35,8 +33,6 @@ namespace DCLF::Features::Lod::Gates
 	struct GateFlip
 	{
 		std::uint64_t token = 0;
-		std::uint64_t requestNs = 0, flipNs = 0;
-		std::uint32_t requestFrame = 0, flipFrame = 0;  // scene steps
 	};
 
 	inline constexpr std::uint8_t kGateIncoming = 1, kGateOutgoing = 2;
@@ -53,9 +49,7 @@ namespace DCLF::Features::Lod::Gates
 		std::uint32_t pending = 0;     // incoming geometries neither whole members nor ineligible
 		std::uint32_t unmirrored = 0;  // incoming roots or nodes under them without a mirror record
 		std::uint64_t stampNs = 0;
-		std::uint32_t stampFrame = 0;
 		std::uint64_t flipNs = 0;
-		std::uint32_t flipFrame = 0;
 	};
 	struct GateTag
 	{
@@ -64,11 +58,7 @@ namespace DCLF::Features::Lod::Gates
 	};
 	struct GateStats
 	{
-		std::uint64_t opened = 0, flipped = 0, retiredFlipped = 0, retiredForced = 0, forcedOpen = 0, unknownOutcomes = 0, superseded = 0;
-		std::uint64_t rootsDetached = 0, taggedIncoming = 0, taggedOutgoing = 0, heldOut = 0, emptyIncoming = 0;
-		std::uint64_t keptNotices = 0, keptCleared = 0, keptUntagged = 0;
-		std::vector<double> requestToFlipMs;
-		std::vector<std::uint32_t> requestToFlipFrames;
+		std::uint64_t opened = 0, flipped = 0, forced = 0;
 	};
 
 	/** @brief Scene lane only. */
@@ -119,18 +109,6 @@ namespace DCLF::Features::Lod::Gates
 	 */
 	void Adopt(const Api::AdoptionContext& a_context);
 
-	/** @brief Game thread, in the game half. */
-	struct ReleaseStats
-	{
-		std::uint64_t released = 0, refused = 0, beforeDrawing = 0;  // beforeDrawing: before DCLF's first covered frame
-		std::vector<double> flipToReleaseMs, requestToReleaseMs;
-		std::vector<std::uint32_t> flipToReleaseFrames;
-		bool any = false;
-	};
-	ReleaseStats& Releases();
-
 	/** @brief Empty while nothing happened. */
 	void GateLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
-	/** @brief Game thread, in the game half, once a report window. */
-	void ReleaseLines(std::uint32_t a_frame);
 }

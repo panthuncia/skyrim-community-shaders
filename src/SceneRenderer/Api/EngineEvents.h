@@ -55,7 +55,6 @@ namespace SceneRenderer::Api
 		std::uint64_t token = 0;
 		std::span<const void* const> pinned, named;
 		std::uint64_t stampNs = 0;
-		std::uint32_t stampFrame = 0;
 	};
 
 	/** @brief Who receives a move event. Placements is for keys only FrameValues knows, such as a BSOrderedNode. */

@@ -7,7 +7,6 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <string>
 #include <vector>
 
 namespace RE
@@ -48,7 +47,4 @@ namespace DCLF::Features::Lod::LodGates
 	};
 	/** @brief Appends every outcome posted since the last call, oldest first. */
 	void DrainOutcomes(std::vector<Outcome>& a_out);
-
-	/** @brief The report line of the counters since the last call, which are then reset. */
-	std::string ReportLine(std::uint32_t a_frames);
 }

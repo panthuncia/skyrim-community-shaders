@@ -113,8 +113,6 @@ namespace SceneRenderer::Api
 		ObservedState ObservedSlot(std::uint32_t a_slot) const;
 		// Whether a_slot is a layer's. A publication claims a layer with its base geometry.
 		bool LayerSlot(std::uint32_t a_slot) const;
-		// Across every component.
-		std::uint32_t VetoCount(std::uint8_t a_veto) const;
 		// Asks for the commit to run live, so settle is called, whatever the vetoes.
 		void SetCommitLive(bool a_live) const;
 		// Does nothing when a_entry is not tracked.
@@ -186,6 +184,6 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Extensions
 {
-	// Game thread, in the game half, in registration order. a_claims is null until claims are installed.
-	void ComponentsAdopt(std::uint32_t a_frame, const void* a_claims, std::span<const std::vector<std::shared_ptr<const void>>> a_deltas);
+	// Game thread, in the game half, in registration order.
+	void ComponentsAdopt(std::span<const std::vector<std::shared_ptr<const void>>> a_deltas);
 }

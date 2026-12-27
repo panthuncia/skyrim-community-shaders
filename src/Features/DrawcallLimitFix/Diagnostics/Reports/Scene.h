@@ -20,7 +20,7 @@ namespace DCLF::Reports
 	/** @brief Render thread, Present, while DCLF runs. */
 	void RenderThread(std::uint32_t a_frame);
 	/** @brief When a_frame crossed into a new window. Game half, frame start. */
-	void GateReleases(std::uint32_t a_frame);
+	void GameHalf(std::uint32_t a_frame);
 
 	/** @brief One log entry for each line of a_text, so none for an empty one. */
 	inline void LogLines(const std::string& a_text)

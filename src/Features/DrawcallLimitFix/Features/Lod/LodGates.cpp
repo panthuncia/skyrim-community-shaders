@@ -4,11 +4,8 @@
 #include "Features/DrawcallLimitFix/Features/Lod/LodEngine.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "Utils/AtomicStats.h"
-#include "Utils/Clocks.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/Extensions/EngineEvents.h"
 
 #include <ORGModuleServices/Async/PinnedVersions.h>
@@ -21,7 +18,6 @@
 #include <cstring>
 #include <memory>
 #include <span>
-#include <string>
 #include <thread>
 #include <vector>
 
@@ -221,8 +217,6 @@ namespace DCLF::Features::Lod::LodGates
 			std::atomic<std::uint64_t> word{ Word(0, kFree) };
 			std::uint64_t token = 0;
 			std::vector<Block> incoming, outgoing;
-			std::int64_t openedTicks = 0, flippedTicks = 0;
-			std::uint32_t openedFrame = 0;
 		};
 
 		bool Live(const Gate* a_gate, std::uint64_t a_token)
@@ -269,34 +263,6 @@ namespace DCLF::Features::Lod::LodGates
 		std::atomic<std::uint32_t> engineWork{ 0 };  // open + pending + deferred. At 0 the hooks take no lock
 		Api::EngineChannelId gatesChannel;
 
-		enum class Flush : std::uint8_t
-		{
-			Deactivate,
-			MapHideAll,
-			MapEnter,
-			MapExit,
-			TerrainCache,
-			ObjectCache,
-			RootsHidden,
-			Rebuild,
-			Count
-		};
-		constexpr std::array<const char*, static_cast<std::size_t>(Flush::Count)> kFlushNames{ "deactivate", "map hide-all", "map enter", "map exit",
-			"terrain cache", "object cache", "roots hidden", "rebuild" };
-
-		struct Counters
-		{
-			std::atomic<std::uint64_t> opened{ 0 }, flipped{ 0 }, flipMisses{ 0 }, forced{ 0 }, superseded{ 0 }, held{ 0 }, released{ 0 }, reused{ 0 },
-				handedOff{ 0 }, deferred{ 0 }, vetoes{ 0 }, orphansShown{ 0 },
-				reattached{ 0 }, reusedHidden{ 0 }, kept{ 0 }, initialOpened{ 0 }, initialLoadScreen{ 0 };
-			std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(Flush::Count)> flushes{};
-			std::atomic<std::int64_t> flipTicks{ 0 }, flipTicksMax{ 0 }, releaseTicks{ 0 }, releaseTicksMax{ 0 };
-			std::atomic<std::uint64_t> flipFrames{ 0 }, releases{ 0 };
-			std::atomic<std::uint32_t> open{ 0 }, oldestFrames{ 0 };
-			std::atomic<std::int64_t> oldestTicks{ 0 };
-		};
-		Counters counters;
-
 		org::runtime::PushStack<Outcome, org::runtime::QueueTeardown::Leak> outcomes;
 
 		// Posted after the gate's own event, so the coordinator sees it in that batch or later. Idempotent.
@@ -305,7 +271,6 @@ namespace DCLF::Features::Lod::LodGates
 			if (!a_token || !a_nodes[0])
 				return;
 			outcomes.Push({ a_token, false, { a_nodes[0], a_nodes[1] } });
-			counters.kept.fetch_add(1, std::memory_order_relaxed);
 			Extensions::WakeComponents();
 		}
 
@@ -466,7 +431,6 @@ namespace DCLF::Features::Lod::LodGates
 		{
 			if (!a_force && flipActive.load(std::memory_order_acquire)) {
 				a_side.deferred.push_back(a_block);
-				counters.deferred.fetch_add(1, std::memory_order_relaxed);
 				return;
 			}
 			// AE 31839's memory context, so the engine's allocation accounting treats this release as its own.
@@ -474,24 +438,20 @@ namespace DCLF::Features::Lod::LodGates
 			const auto handoff = a_block.handoff.load(std::memory_order_relaxed);
 			const bool reused = At<std::uintptr_t>(a_block.node, HandleSlot(a_block.kind)) == a_block.handle ||
 			                    At<std::uintptr_t>(a_block.node, MapHandleSlot(a_block.kind)) == a_block.handle;
-			if (handoff == kHandedOff) {
-				counters.handedOff.fetch_add(1, std::memory_order_relaxed);
-			} else if (reused) {
-				counters.reused.fetch_add(1, std::memory_order_relaxed);
-				if (!a_side.pending.contains(a_block.block)) {
+			// A handed-off block only drops its reference.
+			if (handoff != kHandedOff) {
+				if (reused) {
 					// A reattach no thunk saw. Visibility stays with the engine.
-					if (handoff == kFlipHidden && a_block.nodes[0] && IsHidden(a_block.nodes[0]))
-						counters.reusedHidden.fetch_add(1, std::memory_order_relaxed);
-					PostKept(a_block.token, a_block.nodes);
+					if (!a_side.pending.contains(a_block.block))
+						PostKept(a_block.token, a_block.nodes);
+				} else if (HandleReady(a_block.handle) && At<std::uintptr_t>(a_block.handle, 0x28) == a_block.block && Attached(a_block.block, a_block.kind)) {
+					if (a_block.kind == Kind::Object)
+						EngineCall(kDetachObject)(a_block.block);
+					else if (TerrainLevelDetaches(a_block.node))
+						EngineCall(kDetachTerrain)(a_block.block);
 				}
-			} else if (HandleReady(a_block.handle) && At<std::uintptr_t>(a_block.handle, 0x28) == a_block.block && Attached(a_block.block, a_block.kind)) {
-				if (a_block.kind == Kind::Object)
-					EngineCall(kDetachObject)(a_block.block);
-				else if (TerrainLevelDetaches(a_block.node))
-					EngineCall(kDetachTerrain)(a_block.block);
 			}
 			Release(a_block.kind == Kind::Object, a_block.handle);
-			counters.released.fetch_add(1, std::memory_order_relaxed);
 		}
 
 		void ReleaseDeferred(EngineSide& a_side, bool a_force)
@@ -506,7 +466,6 @@ namespace DCLF::Features::Lod::LodGates
 		void NoteForced(Gate& a_gate)
 		{
 			outcomes.Push({ a_gate.token, true });
-			counters.forced.fetch_add(1, std::memory_order_relaxed);
 		}
 
 		// Shows pending blocks whose gate was resolved without them.
@@ -521,10 +480,8 @@ namespace DCLF::Features::Lod::LodGates
 					++it;
 					continue;
 				}
-				if (Attached(it->first, it->second.kind)) {
+				if (Attached(it->first, it->second.kind))
 					Unhide(it->second.nodes);
-					counters.orphansShown.fetch_add(1, std::memory_order_relaxed);
-				}
 				it = a_side.pending.erase(it);
 			}
 		}
@@ -545,7 +502,6 @@ namespace DCLF::Features::Lod::LodGates
 				} else
 					ReleaseHeld(a_side, block, false);
 			}
-			counters.superseded.fetch_add(1, std::memory_order_relaxed);
 			NoteForced(a_gate);
 			Recycle(a_side, &a_gate);
 			Extensions::WakeComponents();
@@ -573,16 +529,12 @@ namespace DCLF::Features::Lod::LodGates
 				ReleaseHeld(a_side, block, false);
 			}
 			ErasePendingOf(a_side, a_gate);
-			const auto ticks = Util::ClockTicks() - a_gate.flippedTicks;
-			counters.releaseTicks.fetch_add(ticks, std::memory_order_relaxed);
-			Util::AtomicMax(counters.releaseTicksMax, ticks);
-			counters.releases.fetch_add(1, std::memory_order_relaxed);
 			a_gate.word.store(Word(a_gate.token, kReleased), std::memory_order_release);
 			Recycle(a_side, &a_gate);
 		}
 
 		// Resolves every gate now, after a flip already in progress.
-		void FlushAll(Flush a_reason)
+		void FlushAll()
 		{
 			if (engineWork.load(std::memory_order_acquire) == 0)
 				return;
@@ -618,7 +570,6 @@ namespace DCLF::Features::Lod::LodGates
 			ReleaseDeferred(side, true);
 			side.orphans = true;
 			SweepOrphans(side);
-			counters.flushes[static_cast<std::size_t>(a_reason)].fetch_add(1, std::memory_order_relaxed);
 			Publish(side);
 			if (!forced.empty())
 				Extensions::WakeComponents();
@@ -670,10 +621,9 @@ namespace DCLF::Features::Lod::LodGates
 				if (block.block != a_block)
 					continue;
 				auto handoff = static_cast<std::uint8_t>(kOwned);
-				if (block.handoff.compare_exchange_strong(handoff, kReattached, std::memory_order_seq_cst)) {
-					counters.reattached.fetch_add(1, std::memory_order_relaxed);
+				if (block.handoff.compare_exchange_strong(handoff, kReattached, std::memory_order_seq_cst))
 					PostKept(token, block.nodes);
-				} else if (handoff == kFlipHidden)
+				else if (handoff == kFlipHidden)
 					b.incoming.push_back(incoming);
 				break;
 			}
@@ -729,11 +679,9 @@ namespace DCLF::Features::Lod::LodGates
 					HandOff(side, block);
 					slot = 0;  // AE 31839 now skips the detach and release, and the reference is ours
 					b.outgoing.push_back(held);
-					counters.held.fetch_add(1, std::memory_order_relaxed);
 				} else if (flipping) {
 					slot = 0;
 					side.deferred.push_back(held);
-					counters.deferred.fetch_add(1, std::memory_order_relaxed);
 				}
 			}
 			a_original(a_node, a_bits);
@@ -767,8 +715,6 @@ namespace DCLF::Features::Lod::LodGates
 					if (node)
 						outgoingNodes.push_back(node);
 			}
-			gate->openedTicks = Util::ClockTicks();
-			gate->openedFrame = SceneClock::Step();
 			gate->word.store(Word(gate->token, kOpen), std::memory_order_release);
 			openGates.fetch_add(1, std::memory_order_acq_rel);
 			for (const auto& block : gate->incoming)
@@ -781,7 +727,6 @@ namespace DCLF::Features::Lod::LodGates
 			opened.Push({ gate, gate->token });
 			// Pushed on the swapping thread's stack so it lands after the attaches.
 			Extensions::PushStacked(gatesChannel, gate->token, incomingNodes, outgoingNodes);
-			counters.opened.fetch_add(1, std::memory_order_relaxed);
 			a_build.Reset();
 			Publish(side);
 		}
@@ -814,19 +759,6 @@ namespace DCLF::Features::Lod::LodGates
 					ReleaseFlipped(side, *gate);
 			SweepOrphans(side);
 			FreeRetiredTables(side);
-			std::uint32_t openNow = 0, oldestFrames = 0;
-			std::int64_t oldestTicks = 0;
-			const auto now = Util::ClockTicks();
-			const auto frame = SceneClock::Step();
-			for (const auto* gate : side.open)
-				if ((gate->word.load(std::memory_order_acquire) & 7) == kOpen) {
-					++openNow;
-					oldestTicks = std::max(oldestTicks, now - gate->openedTicks);
-					oldestFrames = std::max(oldestFrames, frame - gate->openedFrame);
-				}
-			counters.open.store(openNow, std::memory_order_relaxed);
-			counters.oldestTicks.store(oldestTicks, std::memory_order_relaxed);
-			counters.oldestFrames.store(oldestFrames, std::memory_order_relaxed);
 			Publish(side);
 		}
 
@@ -851,7 +783,6 @@ namespace DCLF::Features::Lod::LodGates
 			static void thunk(std::uintptr_t a_block)
 			{
 				if (LoadScreenUp()) {
-					counters.initialLoadScreen.fetch_add(1, std::memory_order_relaxed);
 					func(a_block);
 					return;
 				}
@@ -859,7 +790,6 @@ namespace DCLF::Features::Lod::LodGates
 				auto& b = build;
 				if (b.expected || b.incoming.empty())
 					return;
-				counters.initialOpened.fetch_add(1, std::memory_order_relaxed);
 				Emit(b);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -897,30 +827,30 @@ namespace DCLF::Features::Lod::LodGates
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		// Forced paths flush every gate before the engine runs.
-		template <Flush Reason, class Result, class... Args>
+		// Forced paths flush every gate before the engine runs. Two sites can have the same signature, so Site gives each its own func.
+		template <int Site, class Result, class... Args>
 		struct FlushBefore
 		{
 			static Result thunk(Args... a_args)
 			{
-				FlushAll(Reason);
+				FlushAll();
 				return func(a_args...);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-		using Deactivate = FlushBefore<Flush::Deactivate, void, std::uintptr_t, std::uint64_t, std::uint64_t>;  // manager, unload, bits
-		using MapHideAll = FlushBefore<Flush::MapHideAll, void, std::uintptr_t, std::uint64_t>;                 // node, show
-		using MapEnter = FlushBefore<Flush::MapEnter, void, std::uintptr_t>;
-		using MapExit = FlushBefore<Flush::MapExit, void, std::uintptr_t>;
-		using TerrainCacheFlush = FlushBefore<Flush::TerrainCache, void, std::uint64_t>;
-		using ObjectCacheFlush = FlushBefore<Flush::ObjectCache, void, std::uint64_t>;
+		using Deactivate = FlushBefore<0, void, std::uintptr_t, std::uint64_t, std::uint64_t>;  // manager, unload, bits
+		using MapHideAll = FlushBefore<1, void, std::uintptr_t, std::uint64_t>;                 // node, show
+		using MapEnter = FlushBefore<2, void, std::uintptr_t>;
+		using MapExit = FlushBefore<3, void, std::uintptr_t>;
+		using TerrainCacheFlush = FlushBefore<4, void, std::uint64_t>;
+		using ObjectCacheFlush = FlushBefore<5, void, std::uint64_t>;
 		// AE 31802 returns early in an interior or with the roots hidden. The drain does not run, so we flush here.
-		using RootsHidden = FlushBefore<Flush::RootsHidden, std::uint64_t, std::uint64_t>;
+		using RootsHidden = FlushBefore<6, std::uint64_t, std::uint64_t>;
 		// Hooks only the full rebuild call at AE 31802+0x37e. The round-robin update also passes 1 to AE 31828 near the player.
 		// Its arguments: manager, root, cell, player, full.
-		using FullRebuild = FlushBefore<Flush::Rebuild, void, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint8_t>;
+		using FullRebuild = FlushBefore<7, void, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint8_t>;
 		// SE inlines AE 31828, so we hook its first call (root, position, player, flags). The flush still runs before the rebuild's work.
-		using FullRebuildSE = FlushBefore<Flush::Rebuild, void, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint32_t>;
+		using FullRebuildSE = FlushBefore<8, void, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint32_t>;
 
 		// One that does not attach is fatal: only the detours give stolen LOD handles back.
 		template <class T>
@@ -1026,8 +956,6 @@ namespace DCLF::Features::Lod::LodGates
 				}
 			}
 		}
-		if (vetoed)
-			counters.vetoes.fetch_add(1, std::memory_order_relaxed);
 		return vetoed;
 	}
 
@@ -1035,10 +963,8 @@ namespace DCLF::Features::Lod::LodGates
 	{
 		AbsorbOpened();
 		const auto it = renderGates.find(a_token);
-		if (it == renderGates.end()) {
-			counters.flipMisses.fetch_add(1, std::memory_order_relaxed);
+		if (it == renderGates.end())
 			return false;
-		}
 		auto* gate = it->second;
 		renderGates.erase(it);
 		// Set before the exchange, so a forced flush that wins and then sees this clear knows no flip is writing.
@@ -1046,7 +972,6 @@ namespace DCLF::Features::Lod::LodGates
 		auto expected = Word(a_token, kOpen);
 		if (!gate->word.compare_exchange_strong(expected, Word(a_token, kFlipping), std::memory_order_seq_cst)) {
 			flipActive.store(0, std::memory_order_release);
-			counters.flipMisses.fetch_add(1, std::memory_order_relaxed);
 			return false;
 		}
 		openGates.fetch_sub(1, std::memory_order_acq_rel);
@@ -1061,44 +986,14 @@ namespace DCLF::Features::Lod::LodGates
 				if (node && SetHidden(node, true))
 					Extensions::PushReservedHidden(node);
 		}
-		gate->flippedTicks = Util::ClockTicks();
-		const auto ticks = gate->flippedTicks - gate->openedTicks;
-		counters.flipTicks.fetch_add(ticks, std::memory_order_relaxed);
-		Util::AtomicMax(counters.flipTicksMax, ticks);
-		counters.flipFrames.fetch_add(SceneClock::Step() - gate->openedFrame, std::memory_order_relaxed);
 		gate->word.store(Word(a_token, kFlipped), std::memory_order_release);
 		flipActive.store(0, std::memory_order_release);
 		outcomes.Push({ a_token, false });
-		counters.flipped.fetch_add(1, std::memory_order_relaxed);
 		return true;
 	}
 
 	void DrainOutcomes(std::vector<Outcome>& a_out)
 	{
 		outcomes.Drain([&](Outcome&& a_outcome) { a_out.push_back(a_outcome); });
-	}
-
-	std::string ReportLine(std::uint32_t a_frames)
-	{
-		auto& c = counters;
-		auto take = [](auto& a_counter) { return a_counter.exchange(0, std::memory_order_relaxed); };
-		std::string flushes;
-		for (std::size_t i = 0; i < c.flushes.size(); ++i)
-			if (const auto count = take(c.flushes[i]))
-				flushes += fmt::format("{}{} {}", flushes.empty() ? "" : ", ", kFlushNames[i], count);
-		const auto ms = Util::TicksToMs;
-		const auto flipped = take(c.flipped), flipFrames = take(c.flipFrames), releases = take(c.releases);
-		const auto flipTicks = take(c.flipTicks), releaseTicks = take(c.releaseTicks);
-		return fmt::format(
-			"[DCLF] LOD gates (over {} frames): {} opened ({} initial loads; {} initial loads under a load screen passed through), {} flipped ({} flips "
-			"missed), {} forced ({} superseded; flushes: {}); {} blocks held, {} released ({} reused, {} handed off, {} deferred past a flip), {} reattached "
-			"before their flip, {} kept notices to the scene, {} reused still hidden by the flip with no gate pending, {} orphans shown, {} shows vetoed; {} "
-			"open, the oldest {} frames {:.1f} ms; request to flip {:.1f} frames {:.2f} ms average, {:.2f} ms max; flip to release {:.2f} ms average, {:.2f} ms max",
-			a_frames, take(c.opened), take(c.initialOpened), take(c.initialLoadScreen), flipped, take(c.flipMisses), take(c.forced), take(c.superseded),
-			flushes.empty() ? "none" : flushes, take(c.held), take(c.released), take(c.reused), take(c.handedOff), take(c.deferred), take(c.reattached), take(c.kept),
-			take(c.reusedHidden), take(c.orphansShown), take(c.vetoes), c.open.load(std::memory_order_relaxed), c.oldestFrames.load(std::memory_order_relaxed),
-			ms(c.oldestTicks.load(std::memory_order_relaxed)), flipped ? static_cast<double>(flipFrames) / static_cast<double>(flipped) : 0.0,
-			flipped ? ms(flipTicks) / static_cast<double>(flipped) : 0.0, ms(take(c.flipTicksMax)),
-			releases ? ms(releaseTicks) / static_cast<double>(releases) : 0.0, ms(take(c.releaseTicksMax)));
 	}
 }
