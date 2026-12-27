@@ -162,7 +162,8 @@ private:
 
 	enum class CellState
 	{
-		Waiting,  // for the reading lane, or on it
+		Waiting,  // for a place on the reading lane
+		Reading,  // on it, or its result waits for the upload
 		Loaded,
 	};
 	struct CellEntry

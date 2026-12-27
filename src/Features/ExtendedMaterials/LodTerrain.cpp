@@ -380,6 +380,9 @@ void LodTerrain::Pump()
 		// Its window moved on.
 		if (const auto found = cells.find(Key(request.x, request.y)); found == cells.end() || found->second.id != request.id)
 			continue;
+		else
+			// Asked for once: a second result would hold the cell's palette slices for good.
+			found->second.state = CellState::Reading;
 		++inFlight;
 		Post(request);
 	}
@@ -433,7 +436,7 @@ void LodTerrain::Update(const View& a_view, const std::vector<LandCell>& a_cells
 				});
 				return offsets;
 			}();
-			// The cells still waiting are asked for again, in the order of the new window.
+			// The cells not read yet are asked for in the order of the new window.
 			waiting.clear();
 			for (const auto& [ox, oy] : order) {
 				const int32_t x = corner[0] + ox, y = corner[1] + oy;
