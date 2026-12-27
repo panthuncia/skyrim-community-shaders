@@ -57,7 +57,7 @@ PS_OUTPUT main(PS_INPUT input)
 	float4 colorCC = ImageTex.Sample(ImageSampler, input.TexCoord);
 	float luminance = Color::RGBToLuminanceAlternative(colorCC.xyz);
 
-	float opacity = dot(4 * (pow(colorLR, 2) + pow(colorBT, 2)), 1.75) + luminance;
+	float opacity = dot(4 * (colorLR * colorLR + colorBT * colorBT), 1.75) + luminance;
 	if (MapForm.w > 0)
 		opacity = max(opacity, MapForm.w);
 	// The fog of war's batch writes alpha only, over a clear to 1. Without that batch the alpha says nothing about the map.

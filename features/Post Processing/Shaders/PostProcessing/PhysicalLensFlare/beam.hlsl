@@ -141,7 +141,8 @@ Vertex VSMain(uint vertexId : SV_VertexID, uint instance : SV_InstanceID)
 	float2 dx = .5 * (hits[1].xy - hits[0].xy + hits[3].xy - hits[2].xy) * pixelScale;
 	float2 dy = .5 * (hits[2].xy - hits[0].xy + hits[3].xy - hits[1].xy) * pixelScale;
 	float3 covariance = float3(dx * dx + dy * dy, dx.x * dx.y + dy.x * dy.y) / 12;
-	float minor = .5 * (covariance.x + covariance.y - sqrt(max(pow(covariance.x - covariance.y, 2) + 4 * covariance.z * covariance.z, 0)));
+	float spread = covariance.x - covariance.y;
+	float minor = .5 * (covariance.x + covariance.y - sqrt(max(spread * spread + 4 * covariance.z * covariance.z, 0)));
 	float2 spectral = .25 * (Rays[indices[0] + 3 * RayPlane].yz + Rays[indices[1] + 3 * RayPlane].yz + Rays[indices[2] + 3 * RayPlane].yz + Rays[indices[3] + 3 * RayPlane].yz);
 	Source source = Sources[job.SourceIndex];
 	float magnification = Paths[job.PathIndex].SensorMap.y / FocalLength;

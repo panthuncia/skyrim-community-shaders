@@ -399,7 +399,8 @@ VS_OUTPUT DCLFShade(VS_INPUT input)
 		// add a skirt if those slivers show.
 		// World is relative to the draw's eye. The world map's variant builds without this block, in the prepass too.
 		const float4 snapEye = float4(BonesPivot.xyz, 1.0);
-		inputPosition.z += LodTerrainSnap(mul(World, inputPosition).xyz, snapEye) * rcp(World[2][2]);
+		precise float3 snapWorld = mul(World, inputPosition).xyz;
+		inputPosition.z += LodTerrainSnap(snapWorld, snapEye) * rcp(World[2][2]);
 	}
 #	endif
 #	if defined(LODLANDNOISE) || defined(LODLANDSCAPE)
