@@ -12,6 +12,7 @@
 // while holding the heap's lock would hang the game in the dump. The crash handler writes the faulting thread and its exception
 // pointers into a shared section (CrashDumpShared.h), signals the helper and waits for it.
 
+#include <csignal>
 #include <cstring>
 #include <mutex>
 #include <thread>
@@ -24,6 +25,7 @@ namespace CrashDump
 		{
 			HANDLE request = nullptr;
 			HANDLE done = nullptr;
+			HANDLE process = nullptr;
 			Shared* shared = nullptr;
 		};
 		Helper helper;
@@ -42,8 +44,19 @@ namespace CrashDump
 		std::atomic<DWORD> crashingThread{ 0 };
 		constexpr DWORD kOtherCrashWaitMs = 60000;
 
-		// The session's one crash dump: set by the first fault that asks the helper for it.
-		std::atomic<bool> crashDumpWritten{ false };
+		// The session's first-chance dump (DumpsAtFirstChance): asked for once, of this thread's fault at this address.
+		std::atomic<bool> firstChanceDumped{ false };
+		std::atomic<DWORD> firstChanceThread{ 0 };
+		std::atomic<const void*> firstChanceAddress{ nullptr };
+
+		// Set by the first unhandled exception. Later ones only go on to the other filters.
+		std::atomic<bool> unhandledReported{ false };
+
+		// The thread whose crash dump is being written, 0 for none: another's waits for it.
+		std::atomic<DWORD> dumpingThread{ 0 };
+
+		// The SIGABRT handler that was installed before ours.
+		void(__cdecl* previousAbort)(int) = SIG_DFL;
 
 		// The unhandled exception filter that was installed before ours; ours calls it after the dump.
 		LPTOP_LEVEL_EXCEPTION_FILTER previousFilter = nullptr;
@@ -206,7 +219,7 @@ namespace CrashDump
 		/**
 		 * @brief First chance: a vectored handler runs before the frame handlers of the code that raised the exception, so a handler
 		 * further down may still catch it (a driver's probe, a __try). It logs, and dumps only a fault that DumpsAtFirstChance
-		 * names: the session's one crash dump is otherwise kept for the fault that ends the process (OnUnhandled).
+		 * names. The fault that ends the process is dumped by OnUnhandled, over the dump of a fault that was caught.
 		 */
 		LONG CALLBACK OnFirstChance(EXCEPTION_POINTERS* a_exception)
 		{
@@ -220,9 +233,12 @@ namespace CrashDump
 
 			// The process can end by fail-fast after such a fault, which skips the unhandled filter, so the dump is written now. It comes
 			// before any line: the heap may be corrupt, and a line allocates.
-			if (helper.shared && !crashDumpWritten.load(std::memory_order_acquire) && DumpsAtFirstChance(a_exception->ExceptionRecord->ExceptionAddress) &&
-				!crashDumpWritten.exchange(true))
+			if (helper.shared && !firstChanceDumped.load(std::memory_order_acquire) && !unhandledReported.load(std::memory_order_acquire) &&
+				DumpsAtFirstChance(a_exception->ExceptionRecord->ExceptionAddress) && !firstChanceDumped.exchange(true)) {
+				firstChanceAddress.store(a_exception->ExceptionRecord->ExceptionAddress, std::memory_order_relaxed);
+				firstChanceThread.store(GetCurrentThreadId(), std::memory_order_release);
 				WriteCrashDump(a_exception);
+			}
 
 			static std::atomic<std::uint32_t> logged{ 0 };
 			const auto index = logged.fetch_add(1, std::memory_order_relaxed);
@@ -236,15 +252,19 @@ namespace CrashDump
 			return EXCEPTION_CONTINUE_SEARCH;
 		}
 
-		/** @brief Signals the request the section holds and waits for its answer. An answer to an earlier request, given up on, is passed over. */
+		/**
+		 * @brief Signals the request the section holds and waits for its answer, or for the helper's end (a program may have closed it). An
+		 * answer to an earlier request, given up on, is passed over.
+		 */
 		bool Ask(DWORD a_timeoutMs)
 		{
 			const auto number = ++helper.shared->request;
 			ResetEvent(helper.done);
 			SetEvent(helper.request);
 			const auto end = GetTickCount64() + a_timeoutMs;
+			const HANDLE either[]{ helper.done, helper.process };
 			for (auto now = GetTickCount64(); now < end; now = GetTickCount64()) {
-				if (WaitForSingleObject(helper.done, static_cast<DWORD>(end - now)) != WAIT_OBJECT_0)
+				if (WaitForMultipleObjects(2, either, FALSE, static_cast<DWORD>(end - now)) != WAIT_OBJECT_0)
 					return false;
 				ResetEvent(helper.done);
 				if (helper.shared->answered == number)
@@ -256,18 +276,31 @@ namespace CrashDump
 		/** @brief Asks the helper for the crash dump and waits for it. Calls nothing that needs much stack before the request. */
 		void WriteCrashDump(EXCEPTION_POINTERS* a_exception)
 		{
-			// A hang dump being written holds the section; the helper answers it first.
+			// Another thread's crash dump being written holds the section, and so does a hang dump. The helper answers them first.
+			const DWORD self = GetCurrentThreadId();
+			DWORD none = 0;
+			for (DWORD waited = 0; !dumpingThread.compare_exchange_strong(none, self) && none != self && waited < kCrashDumpWaitMs; waited += 50) {
+				Sleep(50);
+				none = 0;
+			}
 			for (DWORD waited = 0; hangBusy.load(std::memory_order_acquire) && waited < kCrashDumpWaitMs; waited += 50)
 				Sleep(50);
-			helper.shared->threadId = GetCurrentThreadId();
+			helper.shared->threadId = self;
 			helper.shared->kind = RequestKind::kCrash;
 			helper.shared->exceptionPointers = reinterpret_cast<std::uintptr_t>(a_exception);
-			if (!Ask(kCrashDumpWaitMs))
+			const bool answered = Ask(kCrashDumpWaitMs);
+			const auto written = helper.shared->written;
+			const auto bytes = helper.shared->bytes;
+			const auto error = helper.shared->error;
+			dumpingThread.store(0);
+			if (!answered && WaitForSingleObject(helper.process, 0) == WAIT_OBJECT_0)
+				logger::critical("[CRASH] no crash dump: another program ended the crash dump helper");
+			else if (!answered)
 				logger::critical("[CRASH] the crash dump helper did not answer within {} s", kCrashDumpWaitMs / 1000);
-			else if (helper.shared->written)
-				logger::critical("[CRASH] wrote CommunityShaders.dmp ({} KB)", helper.shared->bytes / 1024);
+			else if (written)
+				logger::critical("[CRASH] wrote CommunityShaders.dmp ({} KB)", bytes / 1024);
 			else
-				logger::critical("[CRASH] CommunityShaders.dmp could not be written (error {})", helper.shared->error);
+				logger::critical("[CRASH] CommunityShaders.dmp could not be written (error {})", error);
 			spdlog::default_logger()->flush();
 		}
 
@@ -286,14 +319,16 @@ namespace CrashDump
 			}
 			// The frames stop because of the crash, so they are not a hang.
 			HangWatchdog::Ignore();
-			if (a_exception && a_exception->ExceptionRecord && !crashDumpWritten.exchange(true)) {
+			if (a_exception && a_exception->ExceptionRecord && !unhandledReported.exchange(true)) {
 				const auto& record = *a_exception->ExceptionRecord;
 				const bool overflow = record.ExceptionCode == EXCEPTION_STACK_OVERFLOW;
 				// A test run's status first (best effort): the dump can take a while, and the harness may end the process.
 				if (!overflow)
 					Testing::ReportCrash(static_cast<std::uint32_t>(record.ExceptionCode), record.ExceptionAddress);
-				// The dump before any line: a line allocates, and the heap may be corrupt or the stack used up.
-				if (helper.shared)
+				// The dump before any line: a line allocates, and the heap may be corrupt or the stack used up. A fault dumped at first
+				// chance has its dump, unless that one was caught and this is another.
+				const bool dumped = firstChanceThread.load(std::memory_order_acquire) == self && firstChanceAddress.load(std::memory_order_relaxed) == record.ExceptionAddress;
+				if (helper.shared && !dumped)
 					WriteCrashDump(a_exception);
 				if (overflow)
 					logger::critical("[CRASH] unhandled stack overflow on thread {}", self);
@@ -311,6 +346,24 @@ namespace CrashDump
 			if (result == EXCEPTION_CONTINUE_EXECUTION)
 				crashingThread.store(0);
 			return result;
+		}
+
+		/**
+		 * @brief abort, which std::terminate and a pure virtual call end in, closes the process by fail-fast with no unhandled filter.
+		 * It is reported like an unhandled exception, of this thread as it stands.
+		 */
+		void __cdecl OnAbort(int a_signal)
+		{
+			CONTEXT context{};
+			RtlCaptureContext(&context);
+			EXCEPTION_RECORD record{};
+			record.ExceptionCode = static_cast<DWORD>(STATUS_FATAL_APP_EXIT);
+			record.ExceptionFlags = EXCEPTION_NONCONTINUABLE;
+			record.ExceptionAddress = _ReturnAddress();
+			EXCEPTION_POINTERS pointers{ &record, &context };
+			OnUnhandled(&pointers);
+			if (previousAbort != SIG_DFL && previousAbort != SIG_IGN && previousAbort != SIG_ERR)
+				previousAbort(a_signal);
 		}
 
 		void StartHelper()
@@ -367,26 +420,46 @@ namespace CrashDump
 				return;
 			}
 			CloseHandle(info.hThread);
-			CloseHandle(info.hProcess);
 			// A program that another plugin starts with inherited handles must not get these: it would keep the game's process object alive.
 			SetHandleInformation(request.get(), HANDLE_FLAG_INHERIT, 0);
 			SetHandleInformation(done.get(), HANDLE_FLAG_INHERIT, 0);
-			helper = { request.detach(), done.detach(), shared };
+			helper = { request.detach(), done.detach(), info.hProcess, shared };
 			logger::info("[CRASH] crash dumps are written by {} (pid {}) to {}", exe.filename().string(), info.dwProcessId, Util::PathHelpers::ToUtf8(dump));
 		}
+
+#if !defined(CS_RELEASE_PROFILE)
+		/** @brief A read of a bad address inside ntdll that is caught, as another plugin's might be. */
+		__declspec(noinline) void TestCaughtFault()
+		{
+			using Compare = SIZE_T(NTAPI*)(const void*, const void*, SIZE_T);
+			const auto compare = reinterpret_cast<Compare>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlCompareMemory"));
+			const char bytes[16]{};
+			__try {
+				if (compare)
+					compare(bytes, reinterpret_cast<const void*>(std::uintptr_t{ 16 }), sizeof(bytes));
+			} __except (EXCEPTION_EXECUTE_HANDLER) {
+			}
+		}
+#endif
 
 		/** @brief Any thread, after CommunityShaders.env was read. */
 		void StartTestCrash()
 		{
 #if !defined(CS_RELEASE_PROFILE)
 			// CS_TEST_CRASH=<seconds> (a development switch, not in Release builds): a worker thread faults that long after load, to
-			// exercise the handler and the helper end to end.
+			// exercise the handler and the helper end to end. "<seconds> abort" ends through abort instead, and "<seconds> caught" catches
+			// a fault in ntdll first.
 			if (const auto test = Switches::Value("CS_TEST_CRASH"); !test.empty()) {
 				const int seconds = std::max(1, std::atoi(test.c_str()));
-				logger::warn("[CRASH] CS_TEST_CRASH: a deliberate access violation in {} s", seconds);
-				std::thread([seconds] {
+				const bool aborts = test.find("abort") != std::string::npos, caught = test.find("caught") != std::string::npos;
+				logger::warn("[CRASH] CS_TEST_CRASH: a deliberate {} in {} s", aborts ? "abort" : "access violation", seconds);
+				std::thread([seconds, aborts, caught] {
 					SetThreadDescription(GetCurrentThread(), L"CS crash test");
 					std::this_thread::sleep_for(std::chrono::seconds(seconds));
+					if (caught)
+						TestCaughtFault();
+					if (aborts)
+						std::abort();
 					*static_cast<volatile int*>(nullptr) = 0;
 				}).detach();
 			}
@@ -405,6 +478,7 @@ namespace CrashDump
 		AddVectoredExceptionHandler(1, &OnFirstChance);
 		// A filter installed later (a crash logger) runs instead of this one unless it chains to it, as this one chains.
 		previousFilter = SetUnhandledExceptionFilter(&OnUnhandled);
+		previousAbort = std::signal(SIGABRT, &OnAbort);
 	}
 
 	void KeepFilter()

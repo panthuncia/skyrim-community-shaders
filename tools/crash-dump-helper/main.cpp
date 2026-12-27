@@ -55,13 +55,17 @@ namespace
 		return TRUE;
 	}
 
-	/** @brief Writes the minidump and records the result in a_shared (written, error, bytes). A failed one leaves no file. */
+	/**
+	 * @brief Writes the minidump and records the result in a_shared (written, error, bytes). It takes its name once it is whole, so a failed
+	 * one leaves the file that was there.
+	 */
 	void WriteMinidump(HANDLE a_process, const wchar_t* a_path, Shared* a_shared, bool a_exception)
 	{
 		a_shared->written = 0;
 		a_shared->error = 0;
 		a_shared->bytes = 0;
-		const HANDLE file = CreateFileW(a_path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		const std::wstring part = std::wstring(a_path) + L".tmp";
+		const HANDLE file = CreateFileW(part.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 		if (file == INVALID_HANDLE_VALUE) {
 			a_shared->error = GetLastError();
 			return;
@@ -76,12 +80,14 @@ namespace
 		const BOOL written = MiniDumpWriteDump(a_process, GetProcessId(a_process), file,
 			static_cast<MINIDUMP_TYPE>(MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory), a_exception ? &info : nullptr, nullptr,
 			&callback);
-		const DWORD error = written ? 0 : GetLastError();
+		DWORD error = written ? 0 : GetLastError();
 		LARGE_INTEGER size{};
 		GetFileSizeEx(file, &size);
 		CloseHandle(file);
-		if (!written) {
-			DeleteFileW(a_path);
+		if (written && !MoveFileExW(part.c_str(), a_path, MOVEFILE_REPLACE_EXISTING))
+			error = GetLastError();
+		if (error || !written) {
+			DeleteFileW(part.c_str());
 			a_shared->error = error;
 			return;
 		}

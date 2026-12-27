@@ -174,7 +174,7 @@ turns those off), and synchronization validation doesn't see reads through descr
   address by the nearest known symbol, which can be wrong: look at the function itself first.
 - **Heap corruption** faults later, somewhere else. In DCLF look for an engine object that is read while nothing holds it, and for a last release on
   the wrong thread (`CS_DCLF_RELEASE_GUARD`).
-- `CS_TEST_CRASH=<seconds>` faults a thread on purpose, to test the path.
+- `CS_TEST_CRASH=<seconds>` faults a thread on purpose, to test the path. `<seconds> abort` calls `abort`, `<seconds> caught` catches a fault in ntdll first.
 
 ### Hangs
 
