@@ -28,7 +28,6 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/Frame/SizeHistory.h"
 #include "RenderGraph/RenderGraphRuntime.h"
-#include "SceneRenderer/EngineAccess/Capture/SkinPartitionWatch.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
@@ -173,10 +172,6 @@ namespace DCLF::CaptureSections
 					loop.chunks, loop.helperChunks, loop.blocked, loop.blockedNanoseconds / 1e6, loop.maxBlockedNanoseconds / 1e6));
 			section("scene executor (cumulative since start)", executor);
 			section("render-thread growth", Fades::RenderGrowthLines());
-			const auto skins = SkinPartitionWatch::GetCounts();
-			section("skin partition watch (RaceMenu's morph copies)",
-				{ fmt::format("copies since start {} (watches ended by a capture of the copy {}, by its free {}), watched now {}", skins.copies, skins.captured, skins.freed,
-					skins.watched) });
 			return text;
 		}
 

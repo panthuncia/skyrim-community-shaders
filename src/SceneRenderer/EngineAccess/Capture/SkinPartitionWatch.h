@@ -51,14 +51,4 @@ namespace SceneRenderer::SkinPartitionWatch
 
 	/** @brief A capture that found a_partition in a skin instance goes to the mirror, inside a write hook: a watched copy stored and seen ends its watch. */
 	void Captured(const void* a_partition);
-
-	/** @brief Copies seen since start, how their watches ended, and the copies watched now. */
-	struct Counts
-	{
-		std::uint64_t copies = 0;
-		std::uint64_t captured = 0;
-		std::uint64_t freed = 0;
-		std::uint32_t watched = 0;
-	};
-	Counts GetCounts();
 }

@@ -11,7 +11,6 @@
 #include "SceneRenderer/Gpu/SceneLightLane.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "Testing/Testing.h"
 #include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
@@ -19,14 +18,11 @@
 #include <ankerl/unordered_dense.h>
 
 #include <atomic>
-#include <chrono>
 
 namespace SceneRenderer::HiddenSweep
 {
 	namespace
 	{
-		using Clock = std::chrono::steady_clock;
-
 		/** @brief The live scene graph, for the cursor. Main thread, where nothing else changes it. */
 		struct LiveTree
 		{
@@ -57,70 +53,16 @@ namespace SceneRenderer::HiddenSweep
 		// The lane's: taken and not judged yet, oldest first.
 		Batch* g_waiting = nullptr;
 
-		// ---- Counts: one thread adds, any thread reads ----
-
-		void Add(std::atomic<std::uint64_t>& a_sum, std::uint64_t a_value) { a_sum.fetch_add(a_value, std::memory_order_relaxed); }
-		void Max(std::atomic<std::uint64_t>& a_most, std::uint64_t a_value)
-		{
-			if (a_value > a_most.load(std::memory_order_relaxed))
-				a_most.store(a_value, std::memory_order_relaxed);
-		}
-		std::uint64_t Nanoseconds(Clock::duration a_time) { return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(a_time).count()); }
-
-		struct RoundCounts
-		{
-			std::atomic<std::uint64_t> ended{ 0 }, ns{ 0 }, longestNs{ 0 };
-
-			RoundStats Read() const
-			{
-				return { ended.load(std::memory_order_relaxed), static_cast<double>(ns.load(std::memory_order_relaxed)) / 1e6, static_cast<double>(longestNs.load(std::memory_order_relaxed)) / 1e6 };
-			}
-		};
-		struct Counts
-		{
-			std::atomic<std::uint64_t> updates{ 0 }, slots{ 0 }, objects{ 0 }, ns{ 0 }, longestNs{ 0 }, longestGapNs{ 0 }, noBatch{ 0 };
-			std::atomic<std::uint64_t> mismatches{ 0 }, unknown{ 0 }, outranked{ 0 };
-			std::array<std::atomic<std::uint32_t>, 256> byMicrosecond{};  // updates by their time, the last for all longer ones
-			RoundCounts player, actors, world;
-		} g_counts;
-
-		double Median()
-		{
-			std::uint64_t all = 0, below = 0;
-			for (const auto& count : g_counts.byMicrosecond)
-				all += count.load(std::memory_order_relaxed);
-			for (std::size_t i = 0; i < g_counts.byMicrosecond.size(); ++i)
-				if ((below += g_counts.byMicrosecond[i].load(std::memory_order_relaxed)) * 2 > all)
-					return static_cast<double>(i) + 0.5;
-			return 0.0;
-		}
-
 		// ---- The main thread's ----
 
-		/** @brief One round over a list of trees: which one it is at, and when it began. */
+		/** @brief One round over a list of trees: which one it is at. */
 		struct Round
 		{
 			Cursor cursor;
 			std::uint32_t at = 0;
-			Clock::time_point began{};
-
-			void End(RoundCounts& a_counts, Clock::time_point a_now)
-			{
-				at = 0;
-				if (began != Clock::time_point{}) {
-					const auto ns = Nanoseconds(a_now - began);
-					Add(a_counts.ended, 1);
-					Add(a_counts.ns, ns);
-					Max(a_counts.longestNs, ns);
-				}
-				began = a_now;
-			}
-			/** @brief A pause in the reads is not part of a round. */
-			void Pause() { began = {}; }
 		};
 		Round g_player, g_actors, g_world;
 		Batch* g_free = nullptr;
-		Clock::time_point g_last{};
 
 		Batch* FreeBatch()
 		{
@@ -157,7 +99,7 @@ namespace SceneRenderer::HiddenSweep
 		};
 
 		/** @brief The player's third-person and first-person trees. Returns the slots read. */
-		std::uint32_t ReadPlayer(RE::PlayerCharacter& a_player, Reader& a_reader, std::uint32_t a_most, Clock::time_point a_now)
+		std::uint32_t ReadPlayer(RE::PlayerCharacter& a_player, Reader& a_reader, std::uint32_t a_most)
 		{
 			std::uint32_t used = 0;
 			while (used < a_most) {
@@ -172,7 +114,7 @@ namespace SceneRenderer::HiddenSweep
 				if (!step.ended)
 					break;
 				if (first) {
-					g_player.End(g_counts.player, a_now);
+					g_player.at = 0;
 					break;
 				}
 				g_player.at = 1;
@@ -181,7 +123,7 @@ namespace SceneRenderer::HiddenSweep
 		}
 
 		/** @brief The other actors near the player. An actor without 3D counts as a slot. */
-		std::uint32_t ReadActors(Reader& a_reader, std::uint32_t a_most, Clock::time_point a_now)
+		std::uint32_t ReadActors(Reader& a_reader, std::uint32_t a_most)
 		{
 			const auto* lists = RE::ProcessLists::GetSingleton();  // engine-read: the sweep, on the main thread
 			if (!lists)
@@ -190,7 +132,7 @@ namespace SceneRenderer::HiddenSweep
 			std::uint32_t used = 0;
 			while (used < a_most) {
 				if (g_actors.at >= handles.size()) {
-					g_actors.End(g_counts.actors, a_now);
+					g_actors.at = 0;
 					break;
 				}
 				const auto actor = handles[g_actors.at].get();
@@ -216,14 +158,14 @@ namespace SceneRenderer::HiddenSweep
 		* @brief The attached cells, all under TES::objRoot, then the parentless roots that the portal graph draws. The sky and the LOD hang elsewhere:
 		* the sky's bits are captured each frame, and the LOD's gates write theirs.
 		*/
-		std::uint32_t ReadWorld(const RE::TES& a_tes, Reader& a_reader, std::uint32_t a_most, Clock::time_point a_now)
+		void ReadWorld(const RE::TES& a_tes, Reader& a_reader, std::uint32_t a_most)
 		{
 			const auto* graph = PortalGraph(a_tes);
 			const std::uint32_t roots = 1 + (graph ? static_cast<std::uint32_t>(graph->alwaysRenderChildren.size()) : 0u);
 			std::uint32_t used = 0;
 			while (used < a_most) {
 				if (g_world.at >= roots) {
-					g_world.End(g_counts.world, a_now);
+					g_world.at = 0;
 					break;
 				}
 				auto* root = g_world.at ? graph->alwaysRenderChildren[g_world.at - 1].get() : a_tes.objRoot;
@@ -234,7 +176,6 @@ namespace SceneRenderer::HiddenSweep
 				if (step.ended)
 					++g_world.at;
 			}
-			return used;
 		}
 
 		/**
@@ -246,38 +187,22 @@ namespace SceneRenderer::HiddenSweep
 			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: the sweep, on the main thread
 			const auto* tes = RE::TES::GetSingleton();           // engine-read: the sweep, on the main thread
 			// A load replaces the world and captures all of it.
-			if (!g_on.load(std::memory_order_relaxed) || !player || !tes || !player->GetParentCell() || Scene::FrameView::LoadingMenuOpen()) {
-				g_last = {};
-				for (auto* round : { &g_player, &g_actors, &g_world })
-					round->Pause();
+			if (!g_on.load(std::memory_order_relaxed) || !player || !tes || !player->GetParentCell() || Scene::FrameView::LoadingMenuOpen())
 				return;
-			}
 			DCLF_ZONE("CS.DCLF.HiddenSweep");
-			const auto now = Clock::now();
+			// None is free while the lane is behind: the next update reads on from here.
 			auto* batch = FreeBatch();
-			if (!batch) {
-				Add(g_counts.noBatch, 1);
+			if (!batch)
 				return;
-			}
-			if (g_last != Clock::time_point{})
-				Max(g_counts.longestGapNs, Nanoseconds(now - g_last));
-			g_last = now;
 			const Engine::LiveReads::HookScope reads;
 			batch->count = 0;
 			// Before the reads: a store that is numbered after this may have come after them, and wins.
 			batch->sequence = SceneCapture::NextSequence();
 			Reader reader(*batch);
-			std::uint32_t slots = ReadPlayer(*player, reader, kPlayerSlots, now);
-			slots += ReadActors(reader, kActorSlots, now);
-			slots += ReadWorld(*tes, reader, (g_many.load(std::memory_order_relaxed) ? kManySlots : kSlots) - slots, now);
-			Add(g_counts.updates, 1);
-			Add(g_counts.slots, slots);
-			Add(g_counts.objects, batch->count);
+			std::uint32_t slots = ReadPlayer(*player, reader, kPlayerSlots);
+			slots += ReadActors(reader, kActorSlots);
+			ReadWorld(*tes, reader, (g_many.load(std::memory_order_relaxed) ? kManySlots : kSlots) - slots);
 			g_read.Push(batch);
-			const auto ns = Nanoseconds(Clock::now() - now);
-			Add(g_counts.ns, ns);
-			Max(g_counts.longestNs, ns);
-			g_counts.byMicrosecond[std::min<std::uint64_t>(ns / 1000, g_counts.byMicrosecond.size() - 1)].fetch_add(1, std::memory_order_relaxed);
 		}
 	}
 
@@ -289,14 +214,6 @@ namespace SceneRenderer::HiddenSweep
 		if (!::RenderGraph::Engine::MainTick::AddIdle("DCLF's hidden bit reads", &Sweep))
 			return;
 		Enable(!Switches::Off("CS_DCLF_HIDDEN_SWEEP"));
-		::Testing::RegisterExitReport([] {
-			const auto now = Totals();
-			logger::info("{}", Describe(now, {}));
-			const auto updates = static_cast<double>(std::max<std::uint64_t>(now.updates, 1));
-			::Testing::SetReport("hidden_sweep", { { "updates", now.updates }, { "slots", static_cast<double>(now.slots) / updates }, { "us", now.microseconds / updates },
-													 { "median_us", now.medianMicroseconds }, { "longest_us", now.longestMicroseconds }, { "mismatches", now.mismatches }, { "outranked", now.outranked },
-													 { "no_batch", now.noBatch }, { "longest_gap_ms", now.longestGapMilliseconds } });
-		});
 	}
 
 	void Enable(bool a_on)
@@ -331,7 +248,6 @@ namespace SceneRenderer::HiddenSweep
 		constexpr std::size_t kObjects = 1024;
 		static ankerl::unordered_dense::map<const void*, std::uint32_t> times;
 		static std::uint32_t lines = 0;
-		Add(g_counts.mismatches, 1);
 		if (lines >= kLines)
 			return;
 		auto it = times.find(a_mismatch.key);
@@ -348,48 +264,5 @@ namespace SceneRenderer::HiddenSweep
 			count == kOften ? fmt::format(", {} times by now: something writes it all the time", kOften) : "", lines == kLines ? "; no more of these lines" : "");
 	}
 
-	void NoteJudged(std::uint32_t a_unknown, std::uint32_t a_outranked)
-	{
-		Add(g_counts.unknown, a_unknown);
-		Add(g_counts.outranked, a_outranked);
-	}
-
 	void NoteShare(std::uint32_t a_differ, std::uint32_t a_count) { g_many.store(ManyDiffer(a_differ, a_count), std::memory_order_relaxed); }
-
-	Stats Totals()
-	{
-		const auto get = [](const std::atomic<std::uint64_t>& a_count) { return a_count.load(std::memory_order_relaxed); };
-		const auto& c = g_counts;
-		return {
-			.updates = get(c.updates),
-			.slots = get(c.slots),
-			.objects = get(c.objects),
-			.microseconds = static_cast<double>(get(c.ns)) / 1e3,
-			.medianMicroseconds = Median(),
-			.longestMicroseconds = static_cast<double>(get(c.longestNs)) / 1e3,
-			.longestGapMilliseconds = static_cast<double>(get(c.longestGapNs)) / 1e6,
-			.noBatch = get(c.noBatch),
-			.mismatches = get(c.mismatches),
-			.unknown = get(c.unknown),
-			.outranked = get(c.outranked),
-			.player = c.player.Read(),
-			.actors = c.actors.Read(),
-			.world = c.world.Read(),
-		};
-	}
-
-	std::string Describe(const Stats& a_now, const Stats& a_before)
-	{
-		const auto updates = static_cast<double>(std::max<std::uint64_t>(a_now.updates - a_before.updates, 1));
-		const auto round = [](const RoundStats& a_round, const RoundStats& a_last) {
-			const auto ended = a_round.ended - a_last.ended;
-			return ended ? fmt::format("{:.0f} ms", (a_round.milliseconds - a_last.milliseconds) / static_cast<double>(ended)) : std::string("none ended");
-		};
-		return fmt::format(
-			"[DCLF] hidden sweep: {:.0f} objects in {:.0f} slots and {:.1f} us an update (median {:.1f} us, longest {:.1f} us, both since the start); a round of the player {}, of the actors {}, of the world {} (longest {:.0f} ms); "
-			"{} bits differed, {} reads of objects with no record, {} older than the record's; {} updates without a free batch, {:.0f} ms the longest without a read",
-			static_cast<double>(a_now.objects - a_before.objects) / updates, static_cast<double>(a_now.slots - a_before.slots) / updates, (a_now.microseconds - a_before.microseconds) / updates,
-			a_now.medianMicroseconds, a_now.longestMicroseconds, round(a_now.player, a_before.player), round(a_now.actors, a_before.actors), round(a_now.world, a_before.world), a_now.world.longestMilliseconds,
-			a_now.mismatches - a_before.mismatches, a_now.unknown - a_before.unknown, a_now.outranked - a_before.outranked, a_now.noBatch - a_before.noBatch, a_now.longestGapMilliseconds);
-	}
 }
