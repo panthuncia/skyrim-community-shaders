@@ -892,6 +892,17 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return record->context ? record.get() : nullptr;
 		}
 
+		// On a buffer that a thread's draws read: the thread's record, only compared. It goes with the buffer.
+		constexpr GUID kDrawBufferTag{ 0x2f4d9a83, 0x71c6, 0x4be2, { 0xa5, 0x0d, 0x93, 0x1f, 0x68, 0xe7, 0x2c, 0x4a } };
+
+		/** @brief Whether draws of a_record's thread read a_resource (NoteDrawBuffer). */
+		bool DrawsRead(const ThreadRecord& a_record, ID3D11Resource* a_resource)
+		{
+			const ThreadRecord* tag = nullptr;
+			UINT size = sizeof(tag);
+			return a_resource && SUCCEEDED(a_resource->GetPrivateData(kDrawBufferTag, &size, &tag)) && size == sizeof(tag) && tag == &a_record;
+		}
+
 		bool OwnDynamic(ID3D11Resource* a_resource)
 		{
 			if (!a_resource || IsHandle(a_resource))
@@ -1110,6 +1121,23 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			mirror = EngineMirrors::OfTexture(a_source);
 		RunCompute();
 		auto* record = t_record.get();
+		// A buffer that the thread's draws read gets its data in their list, as a map's does: an overlay writes one constant buffer
+		// before each of its draws, and each draw has its own values also when the list runs again.
+		if (!a_source && record && !record->poisoned && DrawsRead(*record, a_destination) && RecordFor(a_caller)) {
+			LimitOpen(*record);
+			// With the piece of the draws it is for: one that runs once leaves the last values to an overlay piece that runs again.
+			if (record->once && !record->overlay && record->overlayTarget)
+				CutPiece(*record);
+			record->touched = true;
+			record->keep = true;
+			record->bytes += kCallBytes;
+			if (std::ranges::find(record->mapped, a_destination) == record->mapped.end())
+				record->mapped.push_back(a_destination);
+			NoteListWriteOf(a_destination);
+			context = record->context.get();
+			recorded = true;
+			return;
+		}
 		// A list with a null object bound is dropped, so work the plugin did on its own objects doesn't go into it. The data a plugin
 		// mapped into a_source is in the thread's list, so the copy follows it there.
 		const bool waits = record && !record->poisoned && (record->once || record->onceWaiting->load(std::memory_order_acquire) != 0 || MapWaits(*record, a_source));
@@ -1307,6 +1335,18 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 				a_factor[i] = record ? record->blendFactor[i] : 1.0f;
 		if (a_sampleMask)
 			*a_sampleMask = record ? record->sampleMask : 0xffffffffu;
+	}
+
+	void NoteDrawBuffer(ID3D11Buffer* a_buffer)
+	{
+		const auto* const record = t_record.get();
+		if (!record || !a_buffer || IsHandle(a_buffer))
+			return;
+		// No update writes one of another usage.
+		D3D11_BUFFER_DESC desc{};
+		a_buffer->GetDesc(&desc);
+		if (desc.Usage == D3D11_USAGE_DEFAULT && !DrawsRead(*record, a_buffer))
+			(void)a_buffer->SetPrivateData(kDrawBufferTag, sizeof(record), &record);
 	}
 
 	void NoteStateReset()
