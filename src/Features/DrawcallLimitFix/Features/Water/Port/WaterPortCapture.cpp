@@ -49,6 +49,43 @@ namespace DCLF::Features::Water::Port
 		// ImageSpaceManager +0x1C0 is BSImagespaceShaderReflectionsRayTracing (SSR). SetupMaterial reads its +0x10 byte.
 		constexpr std::size_t kSsrShader = 0x1C0;
 		constexpr std::size_t kSsrShaderEnabled = 0x10;
+
+		/**
+		 * @brief The timer SetupMaterial loads into ReflectionColor.w. SSE Engine Fixes (bWaterflowAnimation) replaces that load with a jump to
+		 * code of its own, which loads a timer that runs with real time and not with the timescale. SetupMaterial never runs here, so the
+		 * plugin's timer is found in that code: `mov r9, [rip+x]`, x being where the timer's address is kept.
+		 */
+		const float* ReflectionTimer()
+		{
+			static const float* const timer = [] {
+				const auto offset = Address::kReflectionTimer.Get();
+				const auto* engine = offset ? reinterpret_cast<const float*>(REL::Module::get().base() + offset) : nullptr;
+				const auto* load = reinterpret_cast<const std::uint8_t*>(REL::RelocationID(100602, 107363).address() + REL::Relocate(0x4A9, 0x4BC));
+				// The operand of a 6 or 7 byte instruction with a displacement from its end.
+				const auto operand = [](const std::uint8_t* a_code, std::size_t a_opcode) {
+					std::int32_t displacement = 0;
+					std::memcpy(&displacement, a_code + a_opcode, sizeof(displacement));
+					const std::uint8_t* value = nullptr;
+					std::memcpy(&value, a_code + a_opcode + sizeof(displacement) + displacement, sizeof(value));
+					return value;
+				};
+				constexpr std::uint8_t kLoad[] = { 0xF3, 0x0F, 0x10 };          // movss: the engine's own load
+				constexpr std::uint8_t kJump[] = { 0xFF, 0x25 };                // jmp [rip+x]
+				constexpr std::uint8_t kTimerAddress[] = { 0x4C, 0x8B, 0x0D };  // mov r9, [rip+x]
+				if (std::memcmp(load, kLoad, sizeof(kLoad)) == 0)
+					return engine;
+				if (std::memcmp(load, kJump, sizeof(kJump)) == 0) {
+					const auto* code = operand(load, sizeof(kJump));
+					if (std::memcmp(code, kTimerAddress, sizeof(kTimerAddress)) == 0) {
+						logger::info("[DCLF] water: the flow runs on the timer of a plugin (Engine Fixes' water flow patch)");
+						return reinterpret_cast<const float*>(operand(code, sizeof(kTimerAddress)));
+					}
+				}
+				logger::warn("[DCLF] water: a plugin replaced the load of the flow's timer with code that isn't known; the flow runs on the game's timer");
+				return engine;
+			}();
+			return timer;
+		}
 	}
 
 	/** @brief The FrameInputs fields that are the game's: fog, sun, water and SSR settings, the underwater and interior tests. */
@@ -57,7 +94,8 @@ namespace DCLF::Features::Water::Port
 		if (const auto* sm = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState)) {
 			f.invFrameBufferRange = sm->invFrameBufferRange;
 			// Its own global, not BSShaderManager::State's timerValues[0], which runs on a different clock.
-			f.timer = Read<float>(Address::kReflectionTimer);
+			if (const auto* timer = ReflectionTimer())
+				f.timer = *timer;
 			f.interior = sm->interior;
 			const auto* sceneNode = sm->sceneGraph < 4 ? sm->shadowSceneNode[sm->sceneGraph] : nullptr;
 			if (const auto* fog = sceneNode ? sceneNode->GetRuntimeData().fogProperty.get() : nullptr) {

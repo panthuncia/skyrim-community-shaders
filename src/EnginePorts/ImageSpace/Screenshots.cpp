@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <utility>
 #include <vector>
@@ -50,6 +51,34 @@ namespace RenderGraph::Engine::ImageSpace
 				return vanilla;
 			}
 
+			/** @brief The engine's screenshot function: a file name, or null for the next numbered one, and the format. */
+			using SaveScreenshot = void (*)(const char*, std::int32_t);
+			constexpr std::int32_t kPng = 3;
+
+			/** @brief The file name of a call that is only for plugins' hooks. With a name given, the engine's function does nothing but save. */
+			constexpr const char* kNoFile = "CommunityShaders:NoFile";
+
+			/**
+			* @brief What Main::DrawFrame's call of the screenshot function leads to when a plugin hooked that call, as Photo Mode does to take its
+			* own picture and to show the menus again. Null without a hook. DrawFrame itself never gets there, as the request is taken before it.
+			*/
+			SaveScreenshot PluginsOnDrawFrame()
+			{
+				static const SaveScreenshot plugins = []() -> SaveScreenshot {
+					const auto call = REL::RelocationID(35556, 36555).address() + REL::Relocate(0x48E, 0x454);
+					if (*reinterpret_cast<const std::uint8_t*>(call) != 0xE8)
+						return nullptr;
+					std::int32_t displacement = 0;
+					std::memcpy(&displacement, reinterpret_cast<const void*>(call + 1), sizeof(displacement));
+					const auto target = call + 5 + displacement;
+					if (target == REL::RelocationID(35882, 36853).address())
+						return nullptr;
+					logger::warn("[ORG] ImageSpace: a plugin takes screenshots of its own (such as Photo Mode). It reads the picture before it is there, so its own file is black; the game's screenshot is saved as well");
+					return reinterpret_cast<SaveScreenshot>(target);
+				}();
+				return plugins;
+			}
+
 			/**
 			* @brief The call of Renderer::SaveRenderTargetToFile in the engine's screenshot function (SE 35882 +0x73, AE 36853 +0x69). The
 			* file the engine names goes to the next snapshot, made absolute against the game's folder as the engine's relative name is.
@@ -61,6 +90,8 @@ namespace RenderGraph::Engine::ImageSpace
 					(void)a_renderer;
 					(void)a_target;
 					(void)a_format;
+					if (a_file && std::strcmp(a_file, kNoFile) == 0)
+						return;
 					std::error_code error;
 					auto path = std::filesystem::absolute(a_file ? a_file : "ScreenShot.png", error);
 					if (error)
@@ -84,11 +115,15 @@ namespace RenderGraph::Engine::ImageSpace
 
 		void CaptureScreenshots(Block& a_block)
 		{
+			// The hooks run a frame after the request, once its interface was recorded: Photo Mode hides the menus for the picture and shows them here.
+			static bool s_pluginsDue = false;
+			if (std::exchange(s_pluginsDue, false))
+				PluginsOnDrawFrame()(kNoFile, kPng);
 			if (auto* controls = RE::MenuControls::GetSingleton(); controls && controls->screenshotHandler && controls->screenshotHandler->screenshotQueued) {
 				controls->screenshotHandler->screenshotQueued = false;
 				// The engine's own screenshot function, as Main::DrawFrame calls it after its copies: PNG, named from iScreenShotIndex.
-				using SaveScreenshot = void (*)(const char*, std::int32_t);
-				reinterpret_cast<SaveScreenshot>(REL::RelocationID(35882, 36853).address())(nullptr, 3);
+				reinterpret_cast<SaveScreenshot>(REL::RelocationID(35882, 36853).address())(nullptr, kPng);
+				s_pluginsDue = PluginsOnDrawFrame() != nullptr;
 			}
 			auto& vanilla = Vanilla();
 			{

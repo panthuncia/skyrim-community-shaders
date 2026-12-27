@@ -109,6 +109,12 @@ A hook on a **call** that `RenderPlayerView` makes still runs. CS calls the call
   which moves collision objects in Havok. So the plugins' hooks run on the game thread, with CS's own hook doing nothing
   (`Deferred::Hooks::Main_RenderShadowMaps::PluginsOnly`), and the render thread runs CS's hook alone.
 - A redirect of `Main::DrawFrame`'s interface call (PGLite, SKSE Menu Framework) is called after CS recorded the interface.
+- The hooks on `Main::DrawFrame`'s call of the screenshot function (Photo Mode) run one frame after the request, with a file name that saves
+  nothing (`EnginePorts/ImageSpace/Screenshots.cpp`). The menus come back, but a picture that the hook reads from `kSCREENSHOT` is black, as described
+  under "Reading the scene". The game's own screenshot is saved in every case.
+- SSE Engine Fixes replaces the water's flow timer in `BSWaterShader::SetupMaterial`. CS reads the plugin's timer (`WaterPortCapture.cpp`).
+- A plugin that measures the frame between `Main::Update` and Present, as Shadow Boost does, measures the game's update and not the drawing. It
+  then always chooses its longest shadow and object distances. Turn it off, or set its maximums to the distances you want.
 - Replacing the pixel shader of an engine ImageSpace effect has no effect. The log names it once
   (`[ORG] image effects: a plugin replaced the pixel shader of ...`).
 - A plugin that calls the engine's `LocalMapRenderer::Render`, or submits a local map scene as a minimap does, gets its map in `kLOCAL_MAP` in a later
