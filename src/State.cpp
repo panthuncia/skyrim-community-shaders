@@ -473,6 +473,17 @@ void State::Load(bool a_allowReload)
 	} else {
 		logger::info("No usable user config at: {}", userConfigFilePath.string());
 	}
+	// A file that is there but can't be read (a stray comma, a file cut short) may hold all of the user's settings. The next save replaces
+	// it, so keep a copy, and don't let this start be the one that saves.
+	std::error_code fileError;
+	const bool unreadable = userSettings.empty() && std::filesystem::file_size(userConfigFilePath, fileError) > 2 && !fileError;
+	if (unreadable) {
+		auto copy = std::filesystem::path(userConfigFilePath);
+		copy += ".broken";
+		std::filesystem::copy_file(userConfigFilePath, copy, std::filesystem::copy_options::overwrite_existing, fileError);
+		logger::error("The settings in {} could not be read, so the defaults are used. {}", userConfigFilePath.string(),
+			fileError ? "No copy of the file could be made: " + fileError.message() : "Its copy: " + copy.string());
+	}
 
 	// Renamed features keep the settings and boot toggle saved under their former names
 	for (auto* feature : Feature::GetFeatureList()) {
@@ -603,8 +614,9 @@ void State::Load(bool a_allowReload)
 
 		if (settings["Version"].is_string() && settings["Version"].get<std::string>() != Plugin::VERSION.string()) {
 			logger::info("Found older config for version {}; upgrading to {}", (std::string)settings["Version"], Plugin::VERSION.string());
-			Save();
-		} else if (packBootToggles) {
+			if (!unreadable)
+				Save();
+		} else if (packBootToggles && !unreadable) {
 			// Unsaved, the pack's boot toggles would fall back to the feature defaults next launch.
 			Save();
 		}
