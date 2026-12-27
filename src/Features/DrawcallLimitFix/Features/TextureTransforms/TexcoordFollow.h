@@ -51,6 +51,13 @@ namespace DCLF::Features::TextureTransforms
 		using Value = std::array<float, 4>;
 		using Index = EntryIndex<Material>;
 
+		/** @brief Whether a record was written since the last Read began: the kept values may be old, even at the same flip count. */
+		template <class Records>
+		bool Written(const Records& a_records) const
+		{
+			return a_records.Writes() != writes;
+		}
+
 		/**
 		 * @brief The texcoord entries' values into a_out, as a read of all of them would find them. The other entries' are not written.
 		 * @param a_last The list of the last call, or null, and a_values what that call left in its a_out.
@@ -60,6 +67,8 @@ namespace DCLF::Features::TextureTransforms
 		std::size_t Read(const List& a_list, const List* a_last, const std::vector<Value>& a_values, std::vector<Value>& a_out, Records& a_records,
 			std::uint32_t a_buffer, std::uint64_t a_flips)
 		{
+			// Before the notes are taken, so a write in between is at worst read twice.
+			writes = a_records.Writes();
 			a_records.TakeWritten([&](const void* a_material) { again.insert(static_cast<const Material*>(a_material)); });
 			if (&a_list == a_last)
 				a_out = a_values;
@@ -122,6 +131,7 @@ namespace DCLF::Features::TextureTransforms
 			}
 		}
 
+		std::uint64_t writes = 0;  // the records' count when the last Read began
 		// To read at the next call: written since, or not at rest at the last read.
 		ankerl::unordered_dense::set<const Material*> again;
 		std::vector<const Material*> rested;

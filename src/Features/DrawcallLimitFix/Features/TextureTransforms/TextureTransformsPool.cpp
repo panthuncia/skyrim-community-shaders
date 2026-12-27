@@ -259,10 +259,11 @@ namespace DCLF::Features::TextureTransforms
 			const auto* space = Integrations::LinearLighting::LiveWorkingSpace();
 			TextureTransformStats::frameStarts.fetch_add(1, std::memory_order_relaxed);
 			// The controllers and the frame variables' writers run in the simulation lane's step, and the buffer flips once a step when it
-			// is decoupled: between two steps every entry reads the same, so the last values are kept.
+			// is decoupled: between two steps every entry reads the same, so the last values are kept. A plugin can write a material at any
+			// time, and in a paused game no step follows, so a written record is read at once.
 			LastRead now{ list, space, buffer, Simulation::TextureFlips(), nullptr };
 			if (now.list == lastRead.list && now.space == lastRead.space && now.buffer == lastRead.buffer && now.step == lastRead.step &&
-				lastRead.values) {
+				lastRead.values && !follower.Written(WriterPublish::FollowedTexcoords())) {
 				TextureTransformStats::frameStartsKept.fetch_add(1, std::memory_order_relaxed);
 				return;
 			}

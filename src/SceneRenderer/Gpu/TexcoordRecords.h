@@ -124,6 +124,12 @@ namespace SceneRenderer
 		}
 
 		/**
+		 * @brief Counts the writes, so that the follower can ask for news without a read. A material it reads again anyway is noted no more
+		 * than once, but each write to it counts. A write counted here is found by a TakeWritten and Follow after it.
+		 */
+		std::uint64_t Writes() const { return writes.load(std::memory_order_acquire); }
+
+		/**
 		 * @brief The follower: a_visit(material) for the histories started, written or ended since it last read them. One may come twice. A
 		 * write that has returned is seen.
 		 */
@@ -189,6 +195,7 @@ namespace SceneRenderer
 		{
 			if (!std::exchange(a_history.noted, true))
 				written.Push(a_material);
+			writes.fetch_add(1, std::memory_order_release);
 		}
 
 		/** @brief Under the shard's lock. */
@@ -214,6 +221,7 @@ namespace SceneRenderer
 
 		std::array<Shard, kShards> shards;
 		PushStack<const void*> written;
+		std::atomic<std::uint64_t> writes{ 0 };
 		// Reads behind both records, and reads of a material with no history.
 		mutable std::atomic<std::uint64_t> tooNew{ 0 }, missing{ 0 };
 	};

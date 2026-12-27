@@ -135,6 +135,34 @@ namespace
 		Require(reader.Step(engine, list, engine.Buffer(), ++engine.flips) == 0, "materials that came to rest are read again");
 	}
 
+	/** @brief Writes with no flip between them, as in a paused game: each must ask for a read, also of a material that is read again anyway. */
+	void Paused()
+	{
+		Engine engine;
+		std::vector<Material> materials(3);
+		for (auto& material : materials)
+			engine.records.Hold(&material, engine.Read(material));
+		const auto list = ListOf({ &materials[0], &materials[1], &materials[2] });
+		Reader reader;
+		Require(reader.follower.Written(engine.records), "the first read is not asked for");
+		// A controller's last write leaves the second material with two values.
+		engine.Control(materials[1], 0, 5.0f);
+		reader.Step(engine, list, engine.Buffer(), engine.flips);
+		Require(!reader.follower.Written(engine.records), "a read is asked for with nothing written");
+		for (int write = 1; write <= 3; ++write)
+			for (std::size_t m = 0; m < 2; ++m) {
+				materials[m].buffers.fill({ float(write), 0, 1, 1 });
+				engine.records.Publish(&materials[m], engine.Read(materials[m]));
+				Require(reader.follower.Written(engine.records), "a write at the same flip asks for no read");
+				reader.Step(engine, list, engine.Buffer(), engine.flips);
+				Require(reader.kept[reader.last->index.first.at(&materials[m])][0] == float(write), "a write at the same flip is not shown");
+				Require(!reader.follower.Written(engine.records), "a read write asks for another read");
+			}
+		// Writing what is there asks for nothing.
+		engine.records.Publish(&materials[0], engine.Read(materials[0]));
+		Require(!reader.follower.Written(engine.records), "a write of the same value asks for a read");
+	}
+
 	void Random(std::uint32_t a_seed)
 	{
 		std::mt19937 random(a_seed);
@@ -237,6 +265,7 @@ namespace
 int main()
 {
 	FewWritten();
+	Paused();
 	for (std::uint32_t seed = 1; seed <= 20; ++seed)
 		Random(seed);
 	Threads();
