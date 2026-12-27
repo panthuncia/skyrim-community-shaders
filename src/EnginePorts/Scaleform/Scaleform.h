@@ -22,12 +22,6 @@ namespace RenderGraph::Engine::Scaleform
 	void Install();
 
 	/**
-	 * @brief Whether CS owns every D3D1x slot of the game's renderer but its destructor, which it does once the renderer
-	 * exists. Then MenuManager::DrawInterface draws nothing itself: it is a game-side producer of the UI stream. Any thread.
-	 */
-	bool OwnsRenderer();
-
-	/**
 	 * @brief Game thread, in a routed update before its snapshot is published: MenuManager::DrawInterface's
 	 * display loop (SE 79947 / AE 82084) without its render state (the target binds, ApplyState, the viewports, the closing ISCopy).
 	 * Each shown menu's PostDisplay runs under the movie and menu stack locks; GFx's calls are only recorded, into

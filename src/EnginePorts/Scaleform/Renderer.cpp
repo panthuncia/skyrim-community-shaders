@@ -1263,7 +1263,6 @@ namespace RenderGraph::Engine::Scaleform
 			set(kGetDisplayStatus, &GetDisplayStatus);
 			set(kGetDevice, &GetDevice);
 			set(kGetContext, &GetContext);
-			g_ownsRenderer.store(true, std::memory_order_release);
 			*static_cast<void***>(a_renderer) = g_vtable.data() + 1;
 			logger::info("[ORG] Scaleform: the renderer has CS's vtable; it records the UI stream, whose replay is drawn on the render graph");
 		}
@@ -1328,11 +1327,6 @@ namespace RenderGraph::Engine::Scaleform
 	bool BookPagesDrawn()
 	{
 		return !BookPreDisplay::func.address() || BookPreDisplay::drawn.load(std::memory_order_relaxed);
-	}
-
-	bool OwnsRenderer()
-	{
-		return g_ownsRenderer.load(std::memory_order_acquire);
 	}
 
 	std::string DescribeCensus()

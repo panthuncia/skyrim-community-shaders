@@ -54,15 +54,6 @@ namespace Simulation::Physics
 	void AtJoin();
 
 	/**
-	* @brief Main thread: a short read of Havok state may run now (no tail step runs, and none starts until QuietEnd). False
-	* while a step runs: the caller keeps what it read last.
-	*/
-	bool QuietBegin() noexcept;
-
-	/** @brief Main thread: ends a QuietBegin that returned true. */
-	void QuietEnd() noexcept;
-
-	/**
 	* @brief Main thread: a plugin's main-thread work that uses the Havok world begins (Compat/Precision.h). Waits while the
 	* tail's step proper runs, and no step proper starts until PluginEnd. True if it holds the step off.
 	*/
