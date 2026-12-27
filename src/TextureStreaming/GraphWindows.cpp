@@ -266,6 +266,8 @@ namespace TextureStreaming::GraphWindows
 			desc.format = format;
 			desc.hasSRV = true;
 			desc.srvFormat = format;
+			// Read by its index alone, which names the whole chain. One descriptor slot a window, where a device may have only 65,535.
+			desc.wholeChainSrvOnly = true;
 			for (UINT mip = 0; mip < a_desc.MipLevels; ++mip)
 				desc.imageDimensions.push_back({ (std::max)(a_desc.Width >> mip, 1u), (std::max)(a_desc.Height >> mip, 1u), 0, 0 });
 			// No graph pass names it, so the graph never moves it out of its resting layout.
