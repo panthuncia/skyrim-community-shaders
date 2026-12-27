@@ -234,7 +234,7 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief The VL composite (AE 107213) when VL is on. */
 		std::vector<NativeStep> CompositeSteps(const ImageSpaceFrame& a_f);
 
-		/** @brief Stages a predicted step as the frame's own, from its rows. False when the build the frame runs has no pass for it. */
+		/** @brief Stages a predicted step as the frame's own, from its rows. Returns whether its pass was queued: false when the step lags. */
 		bool Stage(const NativeStep& a_step);
 
 		/** @brief The shadow state's render targets as a container leaves them: a_target as RT0 (none for -1), nothing else bound. */

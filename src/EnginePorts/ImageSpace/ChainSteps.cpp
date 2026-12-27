@@ -1295,7 +1295,7 @@ namespace RenderGraph::Engine::ImageSpace
 			// Without the routed tonemap's scratch this frame, draw no TAA.
 			if (heldOn(routedKey)) {
 				if (!chain.scratchWritten) {
-					return true;
+					return false;
 				}
 				key = routedKey;
 				routedReader = true;
@@ -1316,7 +1316,7 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto find = chain.group.Find(key);
 		// Behind: the engine draws for variables the build the frame runs was not made for, such as new luminance levels.
 		if (!chain.group.Draws(find, segment, what, "in the world post chain"))
-			return true;
+			return false;
 		const auto entry = find.at.entry;
 		const auto& part = find.Part();
 		auto& client = state.post[static_cast<std::size_t>(chain.group.PartOf(find.at.part))];
@@ -1327,12 +1327,12 @@ namespace RenderGraph::Engine::ImageSpace
 			else
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, segment,
 					fmt::format("{} is drawn, and the frame's description at Begin has its group off", what()));
-			return true;
+			return false;
 		}
 		if (!part.Made(entry)) {
 			// Its graph build left the pass out (MakePass says why).
 			Frame::Driver::NoteStepLag(segment, client.id, what());
-			return true;
+			return false;
 		}
 		// The save screenshot copies the final target. After a routed tonemap with no TAA, that has the image only once the
 		// pass-through copy ran.
@@ -1340,20 +1340,21 @@ namespace RenderGraph::Engine::ImageSpace
 		if (saveShot)
 			QueueThrough();
 		const auto staged = client.batch.size();
-		const bool taken = StageStep(client, entry, part.SpecOf(entry), a_effect, a_compute, a_groups);
+		StageStep(client, entry, part.SpecOf(entry), a_effect, a_compute, a_groups);
 		if (saveShot && client.batch.size() > staged)
 			client.batch.back().shot = &NativePost::SaveShot();
 		// A step whose constants could not be staged opens nothing.
 		if (client.batch.size() > staged && part.copyBack[entry] != kNoCopy)
 			client.batch.push_back({ .entry = part.copyBack[entry] });
+		const bool queued = client.batch.size() > staged;
 		// Only a routed tonemap that drew wrote the scratch.
-		if (client.batch.size() > staged) {
+		if (queued) {
 			chain.scratchWritten |= routedTonemap;
 			chain.scratchRead |= routedReader;
 			if (direct)
 				Engine::Targets::DisplayFill::ColourDrawn();
 		}
-		return taken;
+		return queued;
 	}
 
 	bool LensFlareStepNow(std::size_t a_effect)

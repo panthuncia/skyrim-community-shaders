@@ -1227,13 +1227,9 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ZoneScopedN("CS.PostNative.Stage");
 			StepSource::SetRows(a_step.rows);
-			bool taken = false;
-			{
-				const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect), a_step.compute);
-				taken = WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.compute, a_step.groups) :
-				                                   StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.compute, a_step.groups);
-			}
-			return taken;
+			const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect), a_step.compute);
+			return WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.compute, a_step.groups) :
+			                                  StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.compute, a_step.groups);
 		}
 
 		void KeepTargets(std::int32_t a_target)
@@ -1377,13 +1373,20 @@ namespace RenderGraph::Engine::ImageSpace
 			for (const auto& step : tail) {
 				if (step.key.scope == WorldScope::Screenshot)
 					SaveShot().Offer();
-				const bool staged = Stage(step);
+				const bool queued = Stage(step);
 				if (step.key.scope != WorldScope::Taa)
 					continue;
-				if (!staged)
+				// The game asks for TAA some frames before a build with its pass runs. Those frames write no history.
+				if (!queued) {
 					r.taaHistory.Stale();
-				else if (step.reset)
+				} else if (step.reset) {
 					step.reset->Served();
+					static std::uint32_t s_logged = 0;
+					if (s_logged < 64) {
+						++s_logged;
+						logger::info("[ORG] TAA: frame {} starts the history again", Frame::Driver::Current().frame);
+					}
+				}
 			}
 			for (const auto slot : route.ldr)
 				RunSlot(slot, true);
