@@ -29,6 +29,7 @@ namespace SceneRenderer
 	struct MaterialRecord;
 	struct BindlessShading;
 	struct LightingShadingInputs;
+	struct EmissiveUnits;
 	enum class Ineligible : std::uint8_t;
 	namespace SceneCapture
 	{
@@ -125,8 +126,8 @@ namespace SceneRenderer::Api
 	};
 
 	/**
-	 * @brief What a port's shading gets: the property, its pass descriptor and whether it is a member, plus the row to write. inputs are
-	 * the property's recorded shading inputs (ScenePublish::SceneTable::ShadingOf); null when the sampler reads the property live, in a copy group
+	 * @brief What a port's shading gets: the property, its pass descriptor and whether it is a member, the row to write, and the units
+	 * its emissive colour is stored in. inputs are the property's recorded shading inputs (ScenePublish::SceneTable::ShadingOf); null when the sampler reads the property live, in a copy group
 	 * member.
 	 */
 	class MaterialPortShading
@@ -136,6 +137,7 @@ namespace SceneRenderer::Api
 		std::uint32_t pass;
 		bool member;
 		BindlessShading& out;
+		const EmissiveUnits& units;
 		const LightingShadingInputs* inputs = nullptr;
 	};
 }
@@ -278,5 +280,5 @@ namespace SceneRenderer::Extensions
 	bool EvaluatePort(std::uint8_t a_kind, const MaterialPort::MaterialSnapshot& a_snapshot, std::uint32_t a_passDescriptor, const MaterialPort::MaterialFrame& a_frame,
 		MaterialRecord& a_out);
 	void SamplePortShading(std::uint8_t a_kind, const RE::BSShaderProperty& a_property, std::uint32_t a_pass, bool a_member, BindlessShading& a_out,
-		const LightingShadingInputs* a_inputs = nullptr);
+		const EmissiveUnits& a_units, const LightingShadingInputs* a_inputs = nullptr);
 }

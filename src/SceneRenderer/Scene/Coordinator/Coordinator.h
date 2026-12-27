@@ -686,6 +686,8 @@ namespace SceneRenderer
 		void PrewarmLoadTextures(const BatchIndex& a_index);
 
 		void NameShading(std::uint32_t a_slot, bool a_member);
+		/** @brief The units a_slot's emissive colour is stored in. */
+		EmissiveUnits EmissiveUnitsOfSlot(std::uint32_t a_slot) const;
 		/** @brief Every slot is named while the shading events are not installed. */
 		void NameShadingEvents(std::vector<std::uint32_t>* a_slots = nullptr);
 		void NameShadingKeys(const std::vector<const void*>& a_keys, std::vector<std::uint32_t>* a_slots);
