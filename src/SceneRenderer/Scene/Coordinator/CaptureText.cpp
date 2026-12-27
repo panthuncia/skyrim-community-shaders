@@ -1,5 +1,4 @@
-// The diagnostic capture's scene-lane sections, run at a pass's end only when a capture asks. Core knows no feature, so the
-// fade census is whatever the registrations write.
+// The diagnostic capture's scene-lane sections, run at a pass's end only when a capture asks.
 
 #include "Internal.h"
 
@@ -12,40 +11,6 @@
 
 namespace SceneRenderer::Scene
 {
-	namespace
-	{
-		constexpr std::string_view kFadeRoots = "fade roots";
-	}
-
-	json Coordinator::FadeCensus()
-	{
-		json census;
-		json other = json::object();
-		for (const auto& reportLines : Extensions::RegisteredReportLines()) {
-			if (reportLines.point != Api::ReportPoint::CaptureCensus)
-				continue;
-			std::string text;
-			if (reportLines.text)
-				reportLines.text(text);
-			else if (reportLines.componentText)
-				reportLines.componentText({ tables, ComponentState(reportLines.component.index), *this, reportLines.component.index }, text);
-			// A document that does not parse is kept as text.
-			auto parsed = json::parse(text, nullptr, false);
-			if (parsed.is_discarded())
-				parsed = text;
-			if (reportLines.name == kFadeRoots && census.is_null())
-				census = std::move(parsed);
-			else
-				other[reportLines.name] = std::move(parsed);
-		}
-		if (!census.is_object())
-			census = { { "skipped", "no fade census registered (the Fades feature is not installed)" } };
-		if (!other.empty())
-			census["other"] = std::move(other);
-		census["frame"] = SceneStep();
-		return census;
-	}
-
 	std::string Coordinator::LeftOutText() const
 	{
 		const auto name = [](Ineligible a_reason) { return kIneligibleNames[static_cast<std::size_t>(a_reason)]; };

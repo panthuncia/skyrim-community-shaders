@@ -180,7 +180,7 @@ namespace DCLF::CaptureSections
 			return text;
 		}
 
-		/** @brief snapshot.txt, drawn-audit.txt, game-growth.txt and the scene lane's fades.json and scene-growth.txt, at the window's start and end. */
+		/** @brief snapshot.txt, drawn-audit.txt, game-growth.txt and the scene lane's scene-growth.txt, at the window's start and end. */
 		class SceneState final : public Contributor
 		{
 		public:
@@ -207,7 +207,6 @@ namespace DCLF::CaptureSections
 					return a_context.Note(a_label + "/scene", fmt::format("skipped: {}", kNoSceneWork));
 				a_context.RunOn(Capture::Thread::SceneLane, a_label + "/scene", [a_label](Capture::Answer& a_answer) {
 					auto& coordinator = Scene::Coordinator::Get();
-					a_answer.File(a_label + "/fades.json", coordinator.FadeCensus().dump(1));
 					a_answer.File(a_label + "/scene-growth.txt", JoinLines(coordinator.SceneGrowthLines()));
 					if (a_label == "end")
 						a_answer.File("end/left-out.tsv", coordinator.LeftOutText());

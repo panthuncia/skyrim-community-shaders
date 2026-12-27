@@ -59,7 +59,5 @@ namespace SceneRenderer::Scene
 	void OwnerLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
 
 	/** @brief Diagnostic capture. */
-	void FadeRootsCensus(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
-	/** @brief Diagnostic capture. */
 	void FadeRootsGrowth(const Api::CoordinatorComponentContext& a_context, std::string& a_text);
 }

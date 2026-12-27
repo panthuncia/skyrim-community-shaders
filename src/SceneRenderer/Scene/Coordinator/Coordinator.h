@@ -254,8 +254,6 @@ namespace SceneRenderer
 		};
 		/** @brief Any thread, read racily. The running pass, the last pass's end, the queued wake reasons and the lane's counters. */
 		ScenePumpState DescribeScenePump() const;
-		/** @brief Scene lane only. The fade census as JSON, from the registrations at Api::ReportPoint::CaptureCensus. */
-		json FadeCensus();
 		/** @brief Scene lane only. The sizes of the coordinator's growable containers, one line each. */
 		std::vector<std::string> SceneGrowthLines();
 		/** @brief Scene lane only. The tracked shapes DCLF does not draw, a tab separated line each with the reason. */
