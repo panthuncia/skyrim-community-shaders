@@ -455,14 +455,13 @@ void Effects11::Capture(Snapshot::Builder& a_builder)
 		block.horizonColor = float3{ horizon.red, horizon.green, horizon.blue };
 
 		// The outgoing weather is held past the transition, as the effects always blended from it.
-		static RE::TESWeather* heldLastWeather = nullptr;
+		static RE::FormID heldLastWeather = 0;
 		if (sky->lastWeather)
-			heldLastWeather = sky->lastWeather;
-		const auto* lastWeather = sky->lastWeather ? sky->lastWeather : heldLastWeather;
+			heldLastWeather = sky->lastWeather->formID;
 		auto& weatherManager = WeatherManager::GetSingleton();
 		constexpr auto localMask = WeatherManager::LocalFormIDMask;
 		block.currentWeather = weatherManager.GetEffectiveWeatherID(sky->currentWeather ? sky->currentWeather->formID & localMask : 0);
-		block.previousWeather = weatherManager.GetEffectiveWeatherID(lastWeather ? lastWeather->formID & localMask : 0);
+		block.previousWeather = weatherManager.GetEffectiveWeatherID(heldLastWeather & localMask);
 
 		const auto& skySync = globals::features::skySync;
 		if (auto* sun = sky->sun) {
