@@ -166,6 +166,7 @@ namespace TextureStreaming
 			Policy::Pace pace;
 			std::uint32_t pendingTop = Policy::kNoWindow;  // asked for, not there yet
 			std::uint32_t pendingTicks = 0;
+			std::uint32_t brokenTicks = 0;                                     // since the last try of a file that counts as broken
 			float distanceFootprint = std::numeric_limits<float>::infinity();  // this tick's demand: the finest noted of each kind
 			float visibleFootprint = std::numeric_limits<float>::infinity();
 			std::uint32_t wantedTop = 0;
@@ -363,7 +364,7 @@ namespace TextureStreaming
 					logger::warn("[TextureStreaming] {}: {}; it is tried again, and so are others, which are not logged until a window can be made", a_texture.path, a_why);
 			} else if (a_texture.GaveUp()) {
 				if (!hadGivenUp)
-					logger::warn("[TextureStreaming] {}: {}; given up after {} failures in a row", a_texture.path, a_why, failures);
+					logger::warn("[TextureStreaming] {}: {}; {} failures in a row; it is tried again now and then", a_texture.path, a_why, failures);
 			} else if (failures == 1) {
 				logger::warn("[TextureStreaming] {}: {}; it is tried again", a_texture.path, a_why);
 			}
@@ -1043,8 +1044,8 @@ namespace TextureStreaming
 		{
 			const auto resident = a_texture.residentTop.load(std::memory_order_acquire);
 			if (resident == Policy::kNoWindow)
-				return a_texture.GaveUp() ? "nothing loaded, given up" : a_texture.baseRequested.load(std::memory_order_relaxed) ? "nothing loaded yet" :
-				                                                                                                                   "never asked for";
+				return a_texture.GaveUp() ? "nothing loaded, the file can't be read" : a_texture.baseRequested.load(std::memory_order_relaxed) ? "nothing loaded yet" :
+				                                                                                                                                 "never asked for";
 			if (a_texture.pinned.load(std::memory_order_relaxed))
 				return "pinned to full size";
 			if (resident >= a_texture.baseTop)
@@ -1197,14 +1198,22 @@ namespace TextureStreaming
 			std::vector<Candidate> upgrades;
 			std::vector<Candidate> downgrades;
 			const bool noRoom = g_noRoom.load(std::memory_order_relaxed);
-			std::vector<Texture*> failedBases;   // to ask for again
-			std::uint32_t releasesInFlight = 0;  // downgrades asked for and not there yet (kMaxDowngradesInFlight)
+			std::vector<Texture*> failedBases;                            // to ask for again
+			std::vector<std::pair<Texture*, std::uint32_t>> brokenFiles;  // to try again, with the window to ask for
+			std::uint32_t releasesInFlight = 0;                           // downgrades asked for and not there yet (kMaxDowngradesInFlight)
 			for (auto& texture : textures) {
 				auto& t = *texture;
 				if (!hasWindow(t)) {
 					t.wantedTop = t.baseTop;
+					if (t.GaveUp()) {
+						const auto resident = t.residentTop.load(std::memory_order_acquire);
+						const auto top = resident == Policy::kNoWindow ? kBaseTop : WantedTop(t, pullback.distance, pullback.visible);
+						if (++t.brokenTicks >= t.failures.BrokenWait() && top != resident)
+							brokenFiles.emplace_back(&t, top);
+						continue;
+					}
 					// A base window whose load failed is asked for again. Its first request came from whoever needs it (RequestBase).
-					if (t.failures.Count() && !t.GaveUp() && t.residentTop.load(std::memory_order_acquire) == Policy::kNoWindow &&
+					if (t.failures.Count() && t.residentTop.load(std::memory_order_acquire) == Policy::kNoWindow &&
 						++t.pendingTicks >= kBaseAskAgainTicks)
 						failedBases.push_back(&t);
 					continue;
@@ -1260,6 +1269,11 @@ namespace TextureStreaming
 			for (auto* texture : failedBases) {
 				texture->pendingTicks = 0;
 				PostBuild(*texture, texture->nextRevision.fetch_add(1, std::memory_order_relaxed), kBaseTop);
+			}
+			for (const auto& [texture, top] : brokenFiles) {
+				texture->brokenTicks = 0;
+				texture->pendingTop = Policy::kNoWindow;  // of before it was given up
+				PostBuild(*texture, texture->nextRevision.fetch_add(1, std::memory_order_relaxed), top);
 			}
 			g_wantedBytes.store(wantedBytes, std::memory_order_relaxed);
 			g_visibleBytes.store(visibleBytes, std::memory_order_relaxed);
@@ -1504,7 +1518,7 @@ namespace TextureStreaming
 		if (!Enabled() || !a_view)
 			return false;
 		const auto texture = FindShell(a_view);
-		return texture && !texture->GaveUp();
+		return texture != nullptr;
 	}
 
 	TexelState FileTexel(const ID3D11ShaderResourceView* a_view, std::array<float, 4>& a_out)

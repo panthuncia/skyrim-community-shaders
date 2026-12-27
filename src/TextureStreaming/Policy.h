@@ -220,6 +220,10 @@ namespace TextureStreaming::Policy
 
 	// The tries after which a file counts as broken, and after which nobody waits for a texture's full window any longer.
 	inline constexpr std::uint32_t kMaxLoadTries = 8;
+	// The ticks before the first further try of a file that counts as broken: about 8 s. The wait doubles with each try, up to kBrokenDoublings
+	// times (about 4 minutes), since each try costs a read.
+	inline constexpr std::uint32_t kBrokenAskAgainTicks = 32;
+	inline constexpr std::uint32_t kBrokenDoublings = 5;
 
 	/** @brief A texture's loads that failed in a row. Any thread. */
 	class FailedLoads
@@ -239,8 +243,14 @@ namespace TextureStreaming::Policy
 			return count.exchange(0, std::memory_order_acq_rel) != 0;
 		}
 		std::uint32_t Count() const { return count.load(std::memory_order_relaxed); }
-		/** @brief The file is taken as broken, so the texture stays as it is. A lack of room never comes to this. */
+		/** @brief The file is taken as broken, so the texture stays as it is until a try after BrokenWait works. A lack of room never comes to this. */
 		bool GaveUp() const { return unreadable.load(std::memory_order_relaxed) >= kMaxLoadTries; }
+		/** @brief While GaveUp: the ticks between the last try and the next. A sync tool or a scanner can hold a file longer than the quick tries last. */
+		std::uint32_t BrokenWait() const
+		{
+			const auto tries = unreadable.load(std::memory_order_relaxed);
+			return kBrokenAskAgainTicks << (std::min)(tries > kMaxLoadTries ? tries - kMaxLoadTries : 0u, kBrokenDoublings);
+		}
 		/** @brief Whoever waits for a window should go on with what there is. The load may still be tried again. */
 		bool StopWaiting() const { return Count() >= kMaxLoadTries; }
 
