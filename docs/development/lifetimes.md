@@ -67,8 +67,6 @@ objects, `PlayerCharacter` included, and their IDs can change with the load orde
   (`Util::FormReload::Register` outside a feature).
 - A worker that reads forms holds a `Util::FormReload::Reading` while it does, and reads none when that is false.
 
-The `full-reset` command of cs-test runs one; the config `full-reset` runs three.
-
 ## The release lanes
 
 | Lane                                                                 | What goes through it                                | Drained                                                          |
