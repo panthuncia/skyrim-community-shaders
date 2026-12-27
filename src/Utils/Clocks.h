@@ -35,12 +35,4 @@ namespace Util
 
 	/** @brief Sleeps the calling thread until a_deadline, to the precision of a spin. */
 	void SleepUntil(std::chrono::steady_clock::time_point a_deadline);
-
-	/** @brief The calling thread's CPU cycles (QueryThreadCycleTime). */
-	inline std::int64_t ThreadCycles() noexcept
-	{
-		ULONG64 cycles = 0;
-		::QueryThreadCycleTime(::GetCurrentThread(), &cycles);
-		return static_cast<std::int64_t>(cycles);
-	}
 }

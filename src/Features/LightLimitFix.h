@@ -144,7 +144,6 @@ struct LightLimitFix : OverlayFeature
 		// The capture's presentation clock for the position (Simulation::Publication::Clock): Lane for a scene record of the lane's step,
 		// Main for a light read live on the main pass. kNoClock outside the capture.
 		std::uint8_t clock = kNoClock;
-		bool playerCarries = false;      // set with the stall probe only
 		std::vector<RE::NiNode*> rooms;  // the rooms and portal nodes the light reaches
 		// The local contact shadows' values, without flicker. Radius 0: the light casts none.
 		float contactRadius = 0.0f;

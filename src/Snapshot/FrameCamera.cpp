@@ -7,7 +7,6 @@
 #include "Snapshot/Presented.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/SideEffects.h"
-#include "StallProbe.h"
 
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Globals.h"
@@ -462,17 +461,6 @@ namespace Snapshot::FrameCamera
 				a_render.bodyTurn.yaw = WrapAngle(Util::CameraAngles::Heading(a_drawn.rotation.entry) - blendedHeading);
 				a_render.bodyTurn.pivot = hasPivot ? pivot : RE::NiPoint3{ look->pivot[0], look->pivot[1], look->pivot[2] };
 			}
-			if (StallProbe::On()) {
-				StallProbe::OnDrawnCamera(a_drawn.rotation, a_drawn.position);
-				if (const auto& sample = GameCameraAccess::Sample(*snapshot); sample.hasPivot) {
-					StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::CameraPivot, hasPivot ? pivot : sample.pivot);
-					StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::CameraPivotNewest, sample.pivot);
-					StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::CameraEyeNewest, sample.view.position);
-				}
-				// The camera's blend factor, and the lane clock's on its newest step pair.
-				if (const auto& frame = PresentationClock::Current(); frame.active)
-					StallProbe::OnPresentationAlpha(PresentationClock::CameraAlpha(), frame.NewestAlpha(PresentationClock::Clock::Lane));
-			}
 		}
 
 		/** @brief Writes a_out from the render frame's main camera. False when it has none. */
@@ -554,7 +542,6 @@ namespace Snapshot::FrameCamera
 	void BeginRender(std::array<float, 2> a_jitter)
 	{
 		Build(a_jitter);
-		StallProbe::MarkRender(StallProbe::RenderMark::Camera);
 	}
 
 	void OnPastUpscale()

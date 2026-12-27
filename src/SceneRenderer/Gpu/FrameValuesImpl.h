@@ -45,7 +45,6 @@
 #include "Snapshot/MotionTrace.h"
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Publication.h"
-#include "StallProbe.h"
 
 #include <bit>
 #include <cmath>
@@ -77,7 +76,6 @@
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Step.h"
 #include "Snapshot/CopyGroup.h"
-#include "Utils/Clocks.h"
 #include "Utils/Switches.h"
 #include <ORGModuleServices/ElasticCapacity.h>
 #include <ORGModuleServices/GrowthPolicy.h>
@@ -837,11 +835,10 @@ namespace SceneRenderer
 
 		struct Job
 		{
-			bool upload = false;                      // the render's upload job, else a ticket's sampling job
-			std::uint64_t chain = 0;                  // its place on the chain
-			std::uint64_t seq = 0;                    // the upload's frame wait value, or the sampling job's own sequence
-			std::uint64_t ticketSample = 0;           // an upload's: its ticket's sampling job, the newest staged ticket it may apply
-			std::int64_t kickNs = 0, dispatchNs = 0;  // an upload's, for the stall probe
+			bool upload = false;             // the render's upload job, else a ticket's sampling job
+			std::uint64_t chain = 0;         // its place on the chain
+			std::uint64_t seq = 0;           // the upload's frame wait value, or the sampling job's own sequence
+			std::uint64_t ticketSample = 0;  // an upload's: its ticket's sampling job, the newest staged ticket it may apply
 			const Plan* plan = nullptr;
 			std::vector<const Plan*> written;
 			std::vector<ShadingItem> shadingItems;
@@ -1050,19 +1047,6 @@ namespace SceneRenderer
 		// The job's copy group place ends once its engine reads are done, before its own bookkeeping.
 		void RunSample(Job& a_job, Snapshot::CopyGroup::Member& a_member);
 		void RunUpload(Job& a_job);
-		// Chain: the running upload's record for the stall probe, and when its last step ended (0 with the probe off).
-		StallProbe::ValuesJob probed;
-		std::int64_t probedAt = 0;
-		/** @brief The time since the last step's end goes to a_step. */
-		void EndStep(StallProbe::ValuesStep a_step)
-		{
-			if (probedAt) {
-				const auto now = Util::ClockNs();
-				probed.stepNs[static_cast<std::size_t>(a_step)] += now - std::exchange(probedAt, now);
-			}
-		}
-		void BeginProbe(const Job& a_job);
-		void EndProbe();
 		/** @brief The upload's perRender row sets' samples: the one that starts the culls, or the others. */
 		void SampleRenderSide(const Job& a_job, bool a_startsCulls);
 		/** @brief The upload's blend step: each blend entry's row or block drawn at the render's presentation time. After DrawStill. */
@@ -1079,8 +1063,6 @@ namespace SceneRenderer
 		struct PendingSample
 		{
 			Job job;
-			std::uint64_t snapshotId = 0;
-			std::int64_t dispatchNs = 0;         // the stall probe's parts: when the chain dispatched it
 			Snapshot::CopyGroup::Member member;  // the job's place in its copy group, released once it read the engine
 		};
 		void RunPendingSample(PendingSample& a_pending);
@@ -1089,8 +1071,6 @@ namespace SceneRenderer
 		void TrackSphere(std::uint64_t a_seq, std::uint32_t a_slot, const BindlessPlacement& a_row);
 		void PostSnapshotSpheres(const Job& a_job, const std::vector<BindlessPlacement>& a_out);
 		static void StoreLiveSpheres(const Job& a_job, const std::vector<BindlessPlacement>& a_out);
-		/** @brief The stall probe's presentation measurement: the watched bodies' positions and headings as upload a_seq draws them. */
-		void MeasureDrawnBodies(std::uint64_t a_seq, const std::vector<PaletteRow>& a_palettes) const;
 		/** @brief Announces the palettes this upload draws (Observe/PoseEvents.h), each read on demand with its blend's samples. */
 		void NotifyPalettesDrawn(const Job& a_job);
 		bool ReadDrawnPalette(const Job& a_job, std::uint32_t a_offset, std::uint32_t a_rows, ::DCLF::Diagnostics::DrawnPalette& a_out, std::vector<float>& a_scratch);

@@ -40,7 +40,6 @@
   "src/SceneRenderer/Shading/MaterialWrites.cpp": 1,
   "src/Snapshot/Retire.h": 1,
   "src/Snapshot/StealthLights.cpp": 1,
-  "src/StallProbe.cpp": 1,
   "src/TruePBR/BSLightingShaderMaterialPBR.h": 5,
   "src/TruePBR/BSLightingShaderMaterialPBRLandscape.h": 6
 }

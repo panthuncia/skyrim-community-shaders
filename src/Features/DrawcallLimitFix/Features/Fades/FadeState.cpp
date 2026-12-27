@@ -420,7 +420,7 @@ namespace DCLF::FadeState
 		std::copy_n(eye.data(), 3, frame.eye);
 		frame.lodAdjust = eye[3];
 		// The engine steps a visible root's fade once per game update by that update's step. The render steps it once by the sum of
-		// the updates the adopted snapshot stands for, and not at all on a repeated render (the cadence test mode's drop and repeat).
+		// the updates the adopted snapshot stands for, and not at all on a repeated render.
 		const auto& snapshot = Snapshot::Current();
 		const std::uint32_t covered = !snapshot ? 1u : Snapshot::Render().repeat ? 0u :
 		                                                                           snapshot->events.gameUpdates;

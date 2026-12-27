@@ -25,65 +25,19 @@ namespace SceneRenderer
 		};
 	}
 
-	namespace
-	{
-		/** @brief The bytes a kept array copied whole so far, because a view held it when a build first wrote it. */
-		template <class... Rows>
-		std::uint64_t CopiedBytes(const Rows&... a_rows)
-		{
-			return (a_rows.CopyStats().bytesCopied + ...);
-		}
-	}
-
-	void FrameValues::Impl::BeginProbe(const Job& a_job)
-	{
-		probedAt = 0;
-		if (!StallProbe::On())
-			return;
-		probed = {};
-		probed.seq = a_job.seq;
-		probed.kickNs = a_job.kickNs;
-		probed.dispatchNs = a_job.dispatchNs;
-		probed.startNs = probedAt = Util::ClockNs();
-		probed.cycles = Util::ThreadCycles();
-	}
-
-	void FrameValues::Impl::EndProbe()
-	{
-		if (!probedAt)
-			return;
-		EndStep(StallProbe::ValuesStep::Publish);
-		probed.endNs = probedAt;
-		probed.cycles = Util::ThreadCycles() - probed.cycles;
-		probed.cpu = ::GetCurrentProcessorNumber();
-		StallProbe::OnValuesJob(probed);
-		probedAt = 0;
-	}
-
 	void FrameValues::Impl::SampleRenderSide(const Job& a_job, bool a_startsCulls)
 	{
 		DCLF_ZONE("CS.DCLF.FV.S.RenderSidePools");
-		std::size_t probedPools = 0;
 		ForEachRegistered(a_job, Pools::RenderSide, [&](const Extensions::FrameRowSetEntry& a_entry, Api::FrameRowSetProducer& a_producer) {
-			const auto p = probedPools++;
-			if (a_entry.startsCulls != a_startsCulls)
-				return;
-			const auto began = probedAt ? Util::ClockNs() : 0;
-			a_entry.sample(a_producer);
-			if (began && p < StallProbe::kValuesPools) {
-				StallProbe::NameValuesPool(p, a_entry.name.c_str());
-				probed.poolNs[p] = Util::ClockNs() - began;
-			}
+			if (a_entry.startsCulls == a_startsCulls)
+				a_entry.sample(a_producer);
 		});
 	}
 
 	void FrameValues::Impl::RunUpload(Job& a_job)
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues");
-		using Step = StallProbe::ValuesStep;
-		BeginProbe(a_job);
 		WaitTurn(a_job.chain);
-		EndStep(Step::Turn);
 		// The last render's views of the drawn rows: with one held, this job's first write would copy the whole array. Only that render's
 		// thread read them, and since it kicked this job it reads none until this job is done.
 		renderRows.reset();
@@ -92,8 +46,6 @@ namespace SceneRenderer
 		renderNewest.reset();
 		drawnChanges.rows = nullptr;
 		drawnChanges.paletteRows = nullptr;
-		const std::uint64_t copiedBefore = probedAt ? CopiedBytes(drawn.rows, drawn.palettes, drawn.shading) : 0;
-		const std::uint64_t runsBefore = runs.load(std::memory_order_relaxed), bytesBefore = bytes.load(std::memory_order_relaxed);
 		// It reads only sampled rows and render-side state, never the engine.
 		// The last upload's sends are in the versions only if an epoch took its scatter. Otherwise they are sent again.
 		for (std::size_t b = 0; b < pending.size(); ++b) {
@@ -118,55 +70,39 @@ namespace SceneRenderer
 		try {
 			// Each upload opens its own builds of the drawn rows, so what it applies and marks is a new content epoch every version is sent.
 			OpenDrawnBuilds(drawnFloors);
-			EndStep(Step::Open);
 			// Only forced early applies (kMaxStaged) can have sent a later ticket's rows than this render's.
 			if (drawn.applied > a_job.ticketSample)
 				++aheadUploads;
 			const std::uint64_t appliedSeq = drawn.applied;
 			ApplyStaged(a_job.ticketSample);
-			EndStep(Step::Apply);
 			if (!staged.empty())
 				++heldBack;
 			// The late copies' rows of the last upload go back to the plain rows in the versions that held them.
 			MarkLateDirty();
 			DrawStill();
-			EndStep(Step::Still);
 			BlendDrawn(a_job);
-			EndStep(Step::Blend);
 			TurnDrawn(a_job);
-			EndStep(Step::Billboards);
 			NotifyPalettesDrawn(a_job);
 			const auto& out = drawn.rows.Get();
-			if (StallProbe::On())
-				MeasureDrawnBodies(a_job.seq, drawn.palettes.Get());
-			EndStep(Step::Probe);
 			StoreLiveSpheres(a_job, out);
-			EndStep(Step::Live);
 			StoreForwardRows(a_job, out);
-			EndStep(Step::Forward);
 			PostSnapshotSpheres(a_job, out);
-			EndStep(Step::Spheres);
 			{
 				DCLF_ZONE("CS.DCLF.FV.S.OnSampled");
 				Direct::OnFrameValuesSampled(a_job.seq, std::span<const BindlessPlacement>(out));
 			}
 			// The recorders wait for the culls, so the row set that starts them goes before all they do not read.
 			SampleRenderSide(a_job, true);
-			EndStep(Step::Pools);
 			ExpandHeld(a_job, drawn.applied == appliedSeq);
-			EndStep(Step::Held);
 			SampleRenderSide(a_job, false);
-			EndStep(Step::Pools);
 			if (a_job.latePlan)
 				BuildLateRows(a_job);
-			EndStep(Step::Late);
 			ReleaseFields(a_job);
 			// Before the rows are sent: what waits for this goes on while they are, and the GPU waits for them anyway.
 			FollowChanges(a_job);
 			Upload(a_job);
 			if (heldFields.empty())
 				settledSample.store(drawn.applied, std::memory_order_release);
-			EndStep(Step::Write);
 			uploadUs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 		} catch (const std::exception& e) {
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values {} failed: {}", a_job.seq, e.what()));
@@ -185,12 +121,6 @@ namespace SceneRenderer
 		renderShading = drawn.shading.Shared();
 		renderNewest = std::exchange(newest, nullptr);
 		done.store(a_job.seq, std::memory_order_release);
-		if (probedAt) {
-			probed.copiedKb = static_cast<std::uint32_t>((CopiedBytes(drawn.rows, drawn.palettes, drawn.shading) - copiedBefore) / 1024);
-			probed.runs = static_cast<std::uint32_t>(runs.load(std::memory_order_relaxed) - runsBefore);
-			probed.sentKb = static_cast<std::uint32_t>((bytes.load(std::memory_order_relaxed) - bytesBefore) / 1024);
-		}
-		EndProbe();
 		EndTurn(a_job.chain);
 	}
 
@@ -590,7 +520,6 @@ namespace SceneRenderer
 	{
 		DCLF_ZONE("CS.DCLF.FrameValues.Upload");
 		GatherAll(a_job);
-		EndStep(StallProbe::ValuesStep::Gather);
 		if (WriteScatter(a_job))
 			return;
 		// The runs outgrew the table Kick sized. The kept arrays hold every row current, so each version sent whole is right too,

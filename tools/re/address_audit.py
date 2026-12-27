@@ -30,8 +30,7 @@ Forms read, and the runtimes each id is looked up on (Engine::Offset and REL::Re
     enclosing `for (i = A; i < B; ...)` (a_ae1799 and a_ae17 are AE 1.7.104's id; calls with other id arguments are not read);
   - the id tables listed in TABLES (struct arrays whose columns hold ids);
   - bare REL::ID(n), whose runtimes come from BARE_IDS (each is behind a runtime branch the tool cannot read);
-  - every id AE looks up is looked up on the GOG build too (CommonLib treats 1.6.1179 as AE before 1.7.99), unless GOG_RENAMED
-    names the id the GOG build's library has for it;
+  - every id AE looks up is looked up on the GOG build too (CommonLib treats 1.6.1179 as AE before 1.7.99);
   - SceneWriterFramework's per-runtime hook id tables (extern/SceneWriterFramework/src/tables/*_Hooks.cpp). SWF resolves them
     itself and leaves a family off for an id its library lacks (a lost family, not a stop), but a miss is still reported.
 An id use the tool cannot read (RelocationID/REL::ID/VariantID with a non-literal argument outside a helper or a listed table, a
@@ -83,15 +82,8 @@ BARE_IDS = {
     ("src/Features/UnifiedWater.cpp", 564236): ("ae17",),  # inside IsAE() && IsAtLeast(1.7.99)
     ("src/Features/ExtendedMaterials/TerrainVTBake.cpp", 564236): ("ae17",),  # inside IsAE() && IsAtLeast(1.7.99)
     ("src/RenderGraph/Native/WaterEffects.cpp", 415082): AE_BOTH,  # IsAE() ? REL::ID : REL::Offset
-    ("src/StallProbe.cpp", 40522): AE_BOTH,  # inside IsAE()
     ("src/Utils/Game.cpp", 15443): AE_BOTH,  # inside IsAE()
     ("src/Utils/Game.cpp", 25746): ("se",),  # the else of IsAE()
-}
-
-
-# AE ids the GOG build's library names otherwise, where the source picks the GOG id itself: (file, AE id) -> GOG id.
-GOG_RENAMED = {
-    ("src/EngineZones.cpp", 453511): 510977,  # AeCallee: BSWin32SystemUtility::GetSingleton
 }
 
 
@@ -106,7 +98,6 @@ class Table:
 
 
 TABLES = (
-    Table("src/EngineZones.cpp", "kSites", {0: ("se",), 2: ("se",), 3: AE_BOTH, 5: AE_BOTH}, ("REL::ID(parent)", "REL::ID(callee)")),
     Table("src/Simulation/Lane/LaneTailReads.cpp", "kReadSites", {0: ("se",), 1: AE_BOTH}, ()),
     Table("src/Simulation/Lane/LaneTailReads.cpp", "kStepReadSites", {0: ("se",), 1: AE_BOTH}, ()),
     # Compared with the id Tripwire finds for a caller, not resolved: a miss means the function is never recognised.
@@ -741,7 +732,7 @@ def collect(root, commonlib=False):
     unread += problems
     for use in uses:
         if "ae" in use.ids:
-            use.ids["gog"] = GOG_RENAMED.get((use.file, use.ids["ae"]), use.ids["ae"])
+            use.ids["gog"] = use.ids["ae"]
     commonlib_uses = []
     if commonlib:
         for source in read_sources(root, (f"{COMMONLIB}/include", f"{COMMONLIB}/src")):

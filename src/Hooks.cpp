@@ -19,7 +19,6 @@
 #include "RenderGraph/GpuTimingSource.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
 #include "Simulation/Lane/Lane.h"
-#include "StallProbe.h"
 #include "Utils/FormReload.h"
 #include "Utils/GameThread.h"
 #include "Utils/NativeHooks.h"
@@ -546,7 +545,6 @@ struct IDXGISwapChain_Present
 			FrameTiming::RegisterThread(FrameTiming::Thread::Render);
 			globals::state->Reset();
 		}
-		StallProbe::OnPresent();
 
 		FrameRecorder::OnPresentEnd();
 
@@ -795,9 +793,6 @@ struct BSInputDeviceManager_PollInputDevices
 
 		FrameTiming::RegisterThread(FrameTiming::Thread::Main);
 
-		// The stall probe's latency chain: the devices were just read.
-		StallProbe::OnInputPoll();
-
 		bool blockedDevice = true;
 
 		auto menu = globals::menu;
@@ -834,9 +829,6 @@ struct BSInputDeviceManager_PollInputDevices
 		func(a_dispatcher, a_events);
 		CameraLatency::LateLook::OnPollLookOwner(false);
 		CameraLatency::LateLook::OnPollDispatched(a_events);
-		if (StallProbe::On())
-			if (const auto* controls = RE::PlayerControls::GetSingleton())
-				StallProbe::OnLookHop(StallProbe::LookHop::Poll, controls->data.lookInputVec.x);
 		globals::features::screenshotFeature.SuppressVanillaMultiScreenshot();
 	}
 	static inline REL::Relocation<decltype(thunk)> func;
@@ -1225,7 +1217,6 @@ namespace Hooks
 		// This input hook also drives per-frame Reflex update (see BSInputDeviceManager_PollInputDevices::thunk).
 		logger::info("Hooking BSInputDeviceManager::PollInputDevices");
 		stl::write_thunk_call<BSInputDeviceManager_PollInputDevices>(REL::RelocationID(67315, 68617).address() + REL::Relocate(0x7B, 0x7B));
-		StallProbe::InstallLookHops();
 		stl::detour_thunk<DirectInput_ReadBuffered>(REL::RelocationID(67376, 68678));
 
 		logger::info("Hooking BSShader::LoadShaders");
@@ -1270,7 +1261,7 @@ namespace Hooks
 
 		stl::write_thunk_call<Main_Update>(REL::RelocationID(35551, 36544).address() + REL::Relocate(0x11F, 0x160));
 
-		// The frame snapshot's publication point (and the cadence test mode): Main::Update's call of Main::DrawFrame.
+		// The frame snapshot's publication point: Main::Update's call of Main::DrawFrame.
 		Snapshot::InstallHooks();
 		// Other plugins' draws on the engine's context: the main thread's list ends at the update's end.
 		RenderGraph::Engine::Tripwire::ForeignDraws::Install();

@@ -7,7 +7,6 @@
 #include "RenderGraph/Frame/RevisionRecordings.h"
 #include "RenderGraphRuntimeInternal.h"
 #include "ScheduleWindow.h"
-#include "StallProbe.h"
 #include "Vram/BlockTrim.h"
 #include "Vram/Target.h"
 
@@ -190,38 +189,6 @@ namespace
 		settings.shared.moveBuffers = settings.spill.moveBuffers = false;
 		mover.Start(settings);
 	}
-
-	/** @brief The host's seal. With the stall probe on, what it and its relocation commit cost goes to the render's record. Render owner. */
-	void SealHost(org::GraphHost& a_host)
-	{
-		if (!StallProbe::On()) {
-			a_host.SealSubmitted();
-			return;
-		}
-		static const bool named = [&] {
-			if (a_host.SubmissionThreadOn())
-				a_host.EnqueueOnSubmitThread([] { StallProbe::OnSubmitThread(); });
-			return true;
-		}();
-		(void)named;
-		const auto start = std::chrono::steady_clock::now();
-		a_host.SealSubmitted();
-		StallProbe::RelocationCommit commit;
-		commit.sealUs = std::chrono::duration<float, std::micro>(std::chrono::steady_clock::now() - start).count();
-		const auto timings = org::relocation::Service::Get().TakeCommitTimings();
-		// One commit's figures, so each part's average is its time.
-		const auto us = [](const auto& a_part) { return static_cast<float>(a_part.average * 1000.0); };
-		commit.commitUs = us(timings.total);
-		commit.pollUs = us(timings.poll);
-		commit.waitUs = us(timings.wait);
-		commit.queueUs = us(timings.queue);
-		commit.switchUs = us(timings.change);
-		commit.submitUs = us(timings.submit);
-		commit.queued = static_cast<std::uint32_t>(timings.queued);
-		commit.switched = static_cast<std::uint32_t>(timings.switched);
-		commit.waits = static_cast<std::uint32_t>(timings.waits);
-		StallProbe::OnRelocations(commit);
-	}
 }
 
 void RenderGraphRuntime::SealPresented()
@@ -231,7 +198,7 @@ void RenderGraphRuntime::SealPresented()
 	// What a site latches from here on goes to the next present.
 	RenderGraph::FrameClock::clock.SealPresent();
 	if (impl && impl->host) {
-		SealHost(*impl->host);
+		impl->host->SealSubmitted();
 		// The holders of moved buffers' device addresses follow the commit before anything is made for the next frame.
 		RenderGraph::Relocation::FollowBufferMoves();
 		RenderGraphSchedule::Service();

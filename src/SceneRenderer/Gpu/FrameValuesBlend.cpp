@@ -396,12 +396,6 @@ namespace SceneRenderer
 			return;
 		DCLF_ZONE("CS.DCLF.FrameValues.Blend");
 		const auto start = std::chrono::steady_clock::now();
-		if (probedAt) {
-			probed.blendRows = static_cast<std::uint32_t>(rowBlends.Size() + turnBlends.size());
-			probed.blendBlocks = static_cast<std::uint32_t>(blockBlends.Size());
-			for (const auto& track : blockBlends.All())
-				probed.blendPaletteRows += track.numbers;
-		}
 		const bool bodyTurns = a_job.bodyTurn.valid && a_job.bodyTurn.yaw != 0.0f;
 		const auto made = newestWanted.load(std::memory_order_relaxed) ? std::make_shared<Newest>() : nullptr;
 		const Blending blending{ .job = a_job,
@@ -413,7 +407,6 @@ namespace SceneRenderer
 			.bodyTurn = Blend::HeadingOf(bodyTurns ? a_job.bodyTurn.yaw : 0.0f, a_job.bodyTurn.pivot.x, a_job.bodyTurn.pivot.y),
 			.newest = made.get() };
 		BlendRows(blending);
-		EndStep(StallProbe::ValuesStep::BlendRows);
 		BlendBlocks(blending);
 		BlendTurns(blending);
 		newest = made;

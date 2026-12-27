@@ -7,8 +7,8 @@
 #include <tsf/tsf_engine.h>
 
 // What CS needs from Skyrim's job lists, which SSETaskSchedulingFramework runs as tasks on the scheduler's host threads
-// (extern/SSETaskSchedulingFramework, src/engine/EngineJobs.h): an observer that makes the render-safe barrier, traces the lists for the
-// diagnostic capture and checks the stall probe's frame-job thunks against the jobs that ran. The framework checks every list round
+// (extern/SSETaskSchedulingFramework, src/engine/EngineJobs.h): an observer that makes the render-safe barrier and traces the lists for the
+// diagnostic capture. The framework checks every list round
 // (Begin to its Clear) against the engine's own bookkeeping, and a mismatch is fatal.
 
 namespace Scheduling::EngineJobs
@@ -33,22 +33,6 @@ namespace Scheduling::EngineJobs
 
 	/** @brief The name of the list with this number in EngineTrace's rows. It began at least once. Any thread. */
 	const char* ListName(std::uint32_t a_list) noexcept;
-
-	/** @brief The engine's function behind a stall probe's frame-job thunk (WatchFrameJob); any other address is returned as it is. Any thread. */
-	std::uintptr_t EngineFunction(std::uintptr_t a_function) noexcept;
-
-	/** @brief The most frame jobs WatchFrameJob takes. */
-	inline constexpr std::size_t kMaxWatchedJobs = 64;
-
-	/**
-	* @brief The stall probe's frame-job thunk a_thunk (EngineZones), named a_name for as long as the process runs: a_calls
-	* counts the calls it made. The dispatch hook counts the jobs it sees run through that thunk; OnUpdateEnd compares the
-	* two. Main thread, at an update's end.
-	*/
-	void WatchFrameJob(std::uintptr_t a_thunk, std::uintptr_t a_original, const std::atomic<std::uint64_t>* a_calls, const char* a_name);
-
-	/** @brief Main thread, at Main::Update's return: compares the watched frame jobs' counts. Fatal on a mismatch. */
-	void OnUpdateEnd();
 
 	/**
 	* @brief The render-safe barrier. The serving thread runs its lists in

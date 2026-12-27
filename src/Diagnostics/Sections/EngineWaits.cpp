@@ -386,8 +386,8 @@ namespace Diagnostics::Sections
 						++partial;
 			}
 
-			std::size_t FunctionId(std::uintptr_t a_function) { return functionIds.try_emplace(Scheduling::EngineJobs::EngineFunction(a_function), functionIds.size()).first->second; }
-			const std::string& FunctionName(std::uintptr_t a_function) { return names.Function(Scheduling::EngineJobs::EngineFunction(a_function)).text; }
+			std::size_t FunctionId(std::uintptr_t a_function) { return functionIds.try_emplace(a_function, functionIds.size()).first->second; }
+			const std::string& FunctionName(std::uintptr_t a_function) { return names.Function(a_function).text; }
 
 			/** @brief The first frame that is not the runtime's: whose wait it is. */
 			const Names::Place& Owner(const EngineTrace::BlockRow& a_wait)

@@ -122,7 +122,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		bool clearCube = false;  // the water reflection cube is cleared first (Water Reflection Cubemap Fix: the scene changed)
 	};
 
-	/** @brief Native only, at load, before EngineZones installs (its stubs then call what this writes). */
+	/** @brief Native only, at load. */
 	void InstallHooks();
 
 	/** @brief Whether native owns the water update and SetupSunAndSky (InstallHooks ran). Any thread. */

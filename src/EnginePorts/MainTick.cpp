@@ -2,7 +2,6 @@
 
 #include "Scheduling/EngineTrace.h"
 #include "Snapshot/Publication.h"
-#include "StallProbe.h"
 
 #include <chrono>
 #include <optional>
@@ -71,22 +70,18 @@ namespace RenderGraph::Engine::MainTick
 					if (!g_waitHook || !g_waitHook())
 						func();
 				}
-				const StallProbe::Scope probe(StallProbe::CsPart::MainTick);
 				auto& ticks = Get();
 				// Decided at the first idle callback, after the callbacks before it (the lane's sync point among them).
 				std::optional<bool> idle;
 				for (const auto& callback : ticks.callbacks) {
 					// An idle callback waits for a tick with no engine job running beside it.
 					if (callback.idle) {
-						if (!idle) {
-							// The idle join can wait for the simulation lane's tail.
-							const StallProbe::SlowScope slow("main tick: idle join", nullptr, 1000);
+						// The idle join can wait for the simulation lane's tail.
+						if (!idle)
 							idle = !ticks.ranAtPassStart && IdleTick(ticks);
-						}
 						if (!*idle)
 							continue;
 					}
-					const StallProbe::SlowScope slow(callback.name.c_str());
 					const Trace::Scope traced(Trace::Part::Tick, callback.name.c_str());
 					callback.run();
 				}
@@ -149,13 +144,11 @@ namespace RenderGraph::Engine::MainTick
 		auto& ticks = Get();
 		if (!ticks.installed)
 			return;
-		const StallProbe::Scope probe(StallProbe::CsPart::MainTick);
 		ticks.lastIdle = std::chrono::steady_clock::now();
 		ticks.ranAtPassStart = true;
 		for (const auto& callback : ticks.callbacks) {
 			if (!callback.idle)
 				continue;
-			const StallProbe::SlowScope slow(callback.name.c_str());
 			const Trace::Scope traced(Trace::Part::Tick, callback.name.c_str());
 			callback.run();
 		}

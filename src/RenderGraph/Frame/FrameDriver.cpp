@@ -3,7 +3,6 @@
 
 #include "Features/Upscaling.h"
 #include "Globals.h"
-#include "StallProbe.h"
 #include "State.h"
 
 #include "EnginePorts/ImageSpace/ImageSpace.h"
@@ -150,7 +149,7 @@ namespace RenderGraph::Frame::Driver
 		/**
 		 * @brief The producer of the frame Begin starts on this thread, when no game update stands for it. Begin is called by Main's
 		 * frame (SE 35556, from Main::Update and a few cell-change paths), the loading loop (38085) and BSMoviePlayer::Tick. A Begin
-		 * inside Main::Update's call of Main::DrawFrame adopts that update's snapshot (or repeats it in the cadence test mode), as does
+		 * inside Main::Update's call of Main::DrawFrame adopts that update's snapshot, as does
 		 * one on a thread that renders published game snapshots. The callers mark themselves; no thread identity is asked.
 		 */
 		std::optional<Snapshot::FrameSource> FrameOnlySource()
@@ -652,7 +651,6 @@ namespace RenderGraph::Frame::Driver
 
 	void NoteSwitch(SegmentId a_segment, std::uint64_t a_frame, std::uint32_t a_slot, std::uint64_t a_lag, std::string_view a_what)
 	{
-		StallProbe::OnStageSwitch();
 		auto& state = Get();
 		const std::lock_guard lock(state.mutex);
 		WindowedLine(state.switchLog[static_cast<std::size_t>(a_segment)], fmt::format("schedule switches of the {} segment", SegmentName(a_segment)), a_frame, [&] {

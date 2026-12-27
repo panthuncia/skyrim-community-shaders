@@ -6,7 +6,6 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/PresentationTrack.h"
 #include "Snapshot/Publication.h"
-#include "StallProbe.h"
 
 #include "CSEditor/EditorWindow.h"
 #include "Effects11.h"
@@ -503,13 +502,6 @@ void LightLimitFix::ReadLights(RE::ShadowSceneNode* a_node, std::vector<Captured
 			light.lightRadius = niLight->GetLightRuntimeData().radius.x;
 			light.clock = static_cast<std::uint8_t>(Simulation::Publication::Clock::Main);
 		}
-		// The presentation measurement: a light the player carries (its first reference up the tree).
-		if (StallProbe::On())
-			for (const RE::NiAVObject* at = niLight; at; at = at->parent)
-				if (const auto* reference = at->GetUserData()) {
-					light.playerCarries = reference->GetFormID() == 0x14;
-					break;
-				}
 		light.lodFade = bsLight->lodFade;
 		light.affectWater = bsLight->affectWater;
 		if (contactShadows) {
@@ -728,10 +720,6 @@ void LightLimitFix::UpdateLights()
 		auto light = a_captured.data;
 		// Native: at the presentation time, as the body or object it rides on is drawn.
 		const RE::NiPoint3 position = blendLights ? BlendedPosition(LightKey(a_captured.light), a_captured.position) : a_captured.position;
-		if (a_captured.playerCarries) {
-			StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::PlayerLight, position);
-			StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::PlayerLightNewest, a_captured.position);
-		}
 
 		light.lightFlags.reset(LightFlags::Shadow, LightFlags::ShadowCaster, LightFlags::LocalShadow, LightFlags::NoWater, LightFlags::ContactShadow);
 		if (!a_captured.affectWater)
