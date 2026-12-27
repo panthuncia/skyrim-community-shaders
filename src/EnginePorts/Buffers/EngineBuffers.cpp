@@ -142,7 +142,7 @@ namespace RenderGraph::Engine::Buffers
 				if (!uploads)
 					RenderGraph::Fatal("engine buffers", "the graph has no upload service");
 				const char* const kind = KindName(a_creator, vertex);
-				item = WithMemory(kind, [&] { return pool->Create(a_contents, a_desc.ByteWidth, kind, *uploads); });
+				item = WithMemory(kind, MemoryNeed::Must, [&] { return pool->Create(a_contents, a_desc.ByteWidth, kind, *uploads); });
 				GeometryHistory::Created(item, a_contents, a_maker);
 			} catch (const std::exception& e) {
 				RenderGraph::Fatal("engine buffers", fmt::format("a static buffer of {} bytes could not be made ({})", a_desc.ByteWidth, e.what()));

@@ -1,7 +1,9 @@
 #include "RenderGraph/MemoryWait.h"
 
 #include "RenderGraph/Native/RenderThread.h"
+#include "Snapshot/Publication.h"
 
+#include <array>
 #include <atomic>
 #include <thread>
 
@@ -13,10 +15,19 @@ namespace RenderGraph
 		// Long enough for a load to settle. A thread that waits may hold what the main thread needs, so not forever.
 		constexpr std::chrono::seconds kLimit{ 20 };
 
-		std::mutex g_turn;
-		// The last wait ended without memory. Until one succeeds, the next ones try only once more: a load of a thousand textures must not
-		// wait for each.
-		std::atomic<bool> g_gaveUp{ false };
+		// A turn for each need: what the game can't do without must not queue behind a thousand textures.
+		std::array<std::mutex, 2> g_turns;
+		// The load in which a wait for something the game can do without ended without memory, plus one. Until such a wait succeeds or another
+		// load begins, the next ones try only once more: a load of a thousand textures must not wait for each.
+		std::atomic<std::uint64_t> g_gaveUpIn{ 0 };
+
+		std::uint64_t ThisLoad() { return Snapshot::LoadEpoch() + 1; }
+
+		std::chrono::milliseconds LimitFor(MemoryNeed a_need)
+		{
+			const bool gaveUp = a_need == MemoryNeed::CanDoWithout && g_gaveUpIn.load(std::memory_order_relaxed) == ThisLoad();
+			return gaveUp ? std::chrono::milliseconds(0) : kLimit;
+		}
 
 		/** @brief What Windows can still promise to programs: allocations in system memory fail when this runs out, with RAM still free. */
 		std::string SystemMemory()
@@ -32,8 +43,8 @@ namespace RenderGraph
 
 	bool MemoryWait::Allowed() { return !Engine::Native::RenderThread::OnRenderThread(); }
 
-	MemoryWait::MemoryWait(std::string_view a_what, std::string_view a_why) :
-		turn(g_turn), what(a_what), start(std::chrono::steady_clock::now()), limit(g_gaveUp.load(std::memory_order_relaxed) ? std::chrono::milliseconds(0) : kLimit)
+	MemoryWait::MemoryWait(std::string_view a_what, std::string_view a_why, MemoryNeed a_need) :
+		turn(g_turns[static_cast<std::size_t>(a_need)]), what(a_what), need(a_need), start(std::chrono::steady_clock::now()), limit(LimitFor(a_need))
 	{
 		logger::warn("[Memory] no memory for {}: waiting for some to come free ({}). System memory: {}", what, a_why, SystemMemory());
 	}
@@ -41,7 +52,8 @@ namespace RenderGraph
 	MemoryWait::~MemoryWait()
 	{
 		const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-		g_gaveUp.store(!succeeded, std::memory_order_relaxed);
+		if (need == MemoryNeed::CanDoWithout)
+			g_gaveUpIn.store(succeeded ? 0 : ThisLoad(), std::memory_order_relaxed);
 		if (succeeded)
 			logger::info("[Memory] {} has its memory after {} ms", what, took);
 		else

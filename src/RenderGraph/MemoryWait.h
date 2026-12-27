@@ -10,6 +10,13 @@
 
 namespace RenderGraph
 {
+	/** @brief What a caller of WithMemory does without the memory. */
+	enum class MemoryNeed : std::uint8_t
+	{
+		CanDoWithout,  // it draws something else for now, as a texture does
+		Must,          // the game ends
+	};
+
 	/** @brief One wait for memory. For WithMemory. */
 	class MemoryWait
 	{
@@ -17,8 +24,8 @@ namespace RenderGraph
 		/** @brief Whether this thread may wait: any but the render thread, which has to go on for memory to come free. */
 		static bool Allowed();
 
-		/** @brief Waits behind the threads that already wait, so that one at a time asks the driver. */
-		MemoryWait(std::string_view a_what, std::string_view a_why);
+		/** @brief Waits behind the threads that already wait with the same need, so that one of each at a time asks the driver. */
+		MemoryWait(std::string_view a_what, std::string_view a_why, MemoryNeed a_need);
 		~MemoryWait();
 		MemoryWait(const MemoryWait&) = delete;
 		MemoryWait& operator=(const MemoryWait&) = delete;
@@ -30,6 +37,7 @@ namespace RenderGraph
 	private:
 		std::unique_lock<std::mutex> turn;
 		std::string what;
+		MemoryNeed need;
 		std::chrono::steady_clock::time_point start;
 		std::chrono::milliseconds pause{ 10 };
 		std::chrono::milliseconds limit;
@@ -44,7 +52,7 @@ namespace RenderGraph
 	 * @throws org::OutOfMemory when none came free, and at once on the render thread. a_make must leave nothing behind when it throws.
 	 */
 	template <class Make>
-	auto WithMemory(std::string_view a_what, Make&& a_make)
+	auto WithMemory(std::string_view a_what, MemoryNeed a_need, Make&& a_make)
 	{
 		std::string why;
 		try {
@@ -54,7 +62,7 @@ namespace RenderGraph
 				throw;
 			why = e.what();
 		}
-		MemoryWait wait(a_what, why);
+		MemoryWait wait(a_what, why, a_need);
 		for (;;) {
 			const bool more = wait.Next();
 			try {

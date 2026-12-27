@@ -246,7 +246,7 @@ namespace RenderGraph::Engine::Textures
 		const auto graphDesc = RenderGraph::DescribeTexture(rhi::ContentLifetime::Persistent, a_info, ViewsOf(a_info, format, 0), RenderGraph::ImageEntries::PerMip);
 		std::string why;
 		try {
-			why = RenderGraph::WithMemory(a_info.name, [&] { return MakeNative(a_info, format, wrap, info, *record, texture); });
+			why = RenderGraph::WithMemory(a_info.name, RenderGraph::MemoryNeed::CanDoWithout, [&] { return MakeNative(a_info, format, wrap, info, *record, texture); });
 		} catch (const org::OutOfMemory& e) {
 			why = e.what();
 		}
