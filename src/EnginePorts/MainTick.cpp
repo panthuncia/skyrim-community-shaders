@@ -1,22 +1,15 @@
 #include "EnginePorts/MainTick.h"
 
-#include "Scheduling/EngineTrace.h"
-#include "Snapshot/Publication.h"
-
 #include <chrono>
 #include <optional>
-#include <string>
 #include <vector>
 
 namespace RenderGraph::Engine::MainTick
 {
-	namespace Trace = Scheduling::EngineTrace;
-
 	namespace
 	{
 		struct Callback
 		{
-			std::string name;
 			std::function<void()> run;
 			bool idle = false;  // runs only when the engine's frame jobs are joined (AddIdle)
 		};
@@ -62,14 +55,8 @@ namespace RenderGraph::Engine::MainTick
 		{
 			static void thunk()
 			{
-				// A callback's nested frame reaches the wait again, inside the update that runs the callback.
-				static int depth = 0;
-				++depth;
-				{
-					const Trace::Scope traced(Trace::Part::FrameJobWait);
-					if (!g_waitHook || !g_waitHook())
-						func();
-				}
+				if (!g_waitHook || !g_waitHook())
+					func();
 				auto& ticks = Get();
 				// Decided at the first idle callback, after the callbacks before it (the lane's sync point among them).
 				std::optional<bool> idle;
@@ -82,12 +69,9 @@ namespace RenderGraph::Engine::MainTick
 						if (!*idle)
 							continue;
 					}
-					const Trace::Scope traced(Trace::Part::Tick, callback.name.c_str());
 					callback.run();
 				}
 				ticks.ranAtPassStart = false;
-				if (!--depth)
-					Trace::UpdateEnds(::Snapshot::LastGameId());
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -112,7 +96,7 @@ namespace RenderGraph::Engine::MainTick
 			const auto at = a_first ? ticks.callbacks.begin() + static_cast<std::ptrdiff_t>(ticks.firstCount) : ticks.callbacks.end();
 			if (a_first)
 				++ticks.firstCount;
-			ticks.callbacks.insert(at, { std::string(a_name), std::move(a_callback), a_idle });
+			ticks.callbacks.insert(at, { std::move(a_callback), a_idle });
 			return true;
 		}
 	}
@@ -147,10 +131,8 @@ namespace RenderGraph::Engine::MainTick
 		ticks.lastIdle = std::chrono::steady_clock::now();
 		ticks.ranAtPassStart = true;
 		for (const auto& callback : ticks.callbacks) {
-			if (!callback.idle)
-				continue;
-			const Trace::Scope traced(Trace::Part::Tick, callback.name.c_str());
-			callback.run();
+			if (callback.idle)
+				callback.run();
 		}
 	}
 

@@ -4,7 +4,6 @@
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Lane/PhysicsInternal.h"
 
-#include "Scheduling/EngineTrace.h"
 #include "Utils/AtomicStats.h"
 
 #include <algorithm>
@@ -108,7 +107,6 @@ namespace Simulation::Physics
 			auto s = g_world.load(std::memory_order_acquire);
 			if (!(s & kWorldStep))
 				return;
-			const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::HavokWait);
 			while (s & kWorldStep) {
 				::WaitOnAddress(&g_world, &s, sizeof(s), INFINITE);
 				s = g_world.load(std::memory_order_acquire);
@@ -181,7 +179,6 @@ namespace Simulation::Physics
 			return;
 		for (auto stepping = g_stepThread.load(std::memory_order_acquire); stepping != 0 && stepping != ::GetCurrentThreadId();
 			stepping = g_stepThread.load(std::memory_order_acquire)) {
-			const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::HavokWait);
 			::WaitOnAddress(&g_stepThread, &stepping, sizeof(stepping), INFINITE);
 		}
 	}

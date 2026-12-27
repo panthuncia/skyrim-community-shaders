@@ -6,7 +6,6 @@
 #include "Simulation/Lane/LaneInternal.h"
 
 #include "Compat/Compat.h"
-#include "Scheduling/EngineTrace.h"
 
 #include <atomic>
 #include <string>
@@ -91,8 +90,6 @@ namespace Simulation::Lane
 				g_stats.windows.fetch_add(1, std::memory_order_relaxed);
 				if (!(s & kCountMask))
 					return id;
-				static_assert(Scheduling::EngineTrace::kReadWindows.size() == static_cast<std::size_t>(WindowSite::Epilogue) + 1);
-				const Scheduling::EngineTrace::Scope traced(Scheduling::EngineTrace::Part::ReadWindowWait, nullptr, static_cast<std::uint8_t>(a_site));
 				g_stats.windowWaits.fetch_add(1, std::memory_order_relaxed);
 				// The last writer's end notifies while the window is open; a close of this window (CloseWindow) notifies too.
 				while ((s & kIdMask) == id && (s & kCountMask)) {

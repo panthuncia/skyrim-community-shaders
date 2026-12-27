@@ -5,8 +5,6 @@
 #include "Simulation/Lane/LaneInternal.h"
 #include "Simulation/Lane/Physics.h"
 
-#include "Scheduling/EngineTrace.h"
-
 #include <algorithm>
 #include <atomic>
 #include <string>
@@ -201,7 +199,6 @@ namespace Simulation::Lane
 				g_phase = std::clamp(g_phase - period, -0.5f * period, 0.5f * period);
 			}
 			g_mainOnly = !g_pass.lane;
-			Scheduling::EngineTrace::PassBegins(g_pass.lane);
 			// With a plugin loaded whose use of the Havok world was not checked beside main passes, the whole step runs inside the pass.
 			g_overlapPass = g_pass.lane && Tail::g_available && Physics::TailStepAllowed();
 			g_chainDecoupled.store(true, std::memory_order_release);
@@ -265,7 +262,7 @@ namespace Simulation::Lane
 
 	void JoinTail()
 	{
-		Tail::Join(Tail::JoinReason::Other);
+		Tail::Join();
 	}
 
 	std::uint64_t TailJoins() noexcept

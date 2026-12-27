@@ -7,9 +7,8 @@
 #include <tsf/tsf_engine.h>
 
 // What CS needs from Skyrim's job lists, which SSETaskSchedulingFramework runs as tasks on the scheduler's host threads
-// (extern/SSETaskSchedulingFramework, src/engine/EngineJobs.h): an observer that makes the render-safe barrier and traces the lists for the
-// diagnostic capture. The framework checks every list round
-// (Begin to its Clear) against the engine's own bookkeeping, and a mismatch is fatal.
+// (extern/SSETaskSchedulingFramework, src/engine/EngineJobs.h): an observer that makes the render-safe barrier. The framework
+// checks every list round (Begin to its Clear) against the engine's own bookkeeping, and a mismatch is fatal.
 
 namespace Scheduling::EngineJobs
 {
@@ -28,10 +27,10 @@ namespace Scheduling::EngineJobs
 	/** @brief Whether the calling thread runs a Skyrim job list's entries now: a host thread, or a list's Begin thread running it inline. Any thread. */
 	bool InJob() noexcept;
 
-	/** @brief Whether the job lists run as tasks, so that their rounds, entries and waits can be traced (EngineTrace). Any thread. */
+	/** @brief Whether the job lists run as tasks. Any thread. */
 	bool Installed() noexcept;
 
-	/** @brief The name of the list with this number in EngineTrace's rows. It began at least once. Any thread. */
+	/** @brief The name of the list with this number (TSF_EngineList::list). It began at least once. Any thread. */
 	const char* ListName(std::uint32_t a_list) noexcept;
 
 	/**

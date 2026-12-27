@@ -2,7 +2,6 @@
 
 #include "EnginePorts/MainTick.h"
 #include "RenderGraph/Fatal.h"
-#include "Scheduling/EngineTrace.h"
 
 // Addresses and layouts are from Ghidra (AE 1.6.1170 and SE 1.5.97).
 
@@ -44,7 +43,6 @@ namespace Scheduling::EngineJobs
 				g_barrierRan.store(0, std::memory_order_relaxed);
 				g_barrierOpen.store(true, std::memory_order_release);
 			}
-			EngineTrace::ListBegins(a_list->list, a_list->round, a_list->entries);
 		}
 
 		void OnListEnds(const TSF_EngineList* a_list, void*)
@@ -64,29 +62,13 @@ namespace Scheduling::EngineJobs
 			return data.states[1] == RE::JobListManager::kNone && !data.bProcessing;
 		}
 
-		static_assert(sizeof(EngineTrace::RunScope) <= sizeof(std::uintptr_t) * TSF_ENGINE_SCRATCH_WORDS && alignof(EngineTrace::RunScope) <= alignof(std::uintptr_t));
+		void OnRunBegins(std::uintptr_t*, void*) { ++t_depth; }
 
-		void OnRunBegins(std::uintptr_t* a_scratch, void*)
-		{
-			++t_depth;
-			::new (static_cast<void*>(a_scratch)) EngineTrace::RunScope();
-		}
-
-		void OnRunEnds(std::uintptr_t* a_scratch, void*)
-		{
-			std::launder(reinterpret_cast<EngineTrace::RunScope*>(a_scratch))->~RunScope();
-			--t_depth;
-		}
-
-		void OnListWaited(const TSF_EngineWait* a_wait, void*)
-		{
-			EngineTrace::ListWaited({ .start = a_wait->start, .end = a_wait->end, .blocked = a_wait->blocked, .round = a_wait->round, .list = a_wait->list, .helps = a_wait->helped != 0 });
-		}
+		void OnRunEnds(std::uintptr_t*, void*) { --t_depth; }
 
 		/** @brief After each entry. Any thread that runs a list. */
 		void OnEntry(const TSF_EngineEntry* a_entry, void*)
 		{
-			EngineTrace::EntryEnds(a_entry->list, a_entry->round, a_entry->function, a_entry->depth, a_entry->marker != 0);
 			// The render-safe barrier: the last of list 4's entries before its shadow-culling wait. Each runs once per round.
 			if (a_entry->engineList == g_sceneList.load(std::memory_order_relaxed) && a_entry->index < g_barrierEntries) {
 				// Before this entry counts, so the barrier waits for the call.
@@ -154,7 +136,6 @@ namespace Scheduling::EngineJobs
 			.runBegins = &OnRunBegins,
 			.runEnds = &OnRunEnds,
 			.entryRan = &OnEntry,
-			.listWaited = &OnListWaited,
 			.listEnds = &OnListEnds,
 		};
 		g_api = &a_api;

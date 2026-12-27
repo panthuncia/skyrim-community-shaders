@@ -27,7 +27,6 @@
 #include "RenderGraph/Native/RenderScene.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "RenderGraph/Native/WaterEffects.h"
-#include "Scheduling/EngineTrace.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Publication.h"
@@ -51,8 +50,6 @@
 
 namespace Snapshot
 {
-	namespace Trace = Scheduling::EngineTrace;
-
 	const char* FrameKindName(FrameKind a_kind)
 	{
 		switch (a_kind) {
@@ -454,12 +451,8 @@ namespace Snapshot
 			{
 				// From here to the frame-job wait the frame's jobs run beside the main thread: game writes post to the main tick.
 				const GameThread::BesideJobsScope besideJobs;
-				const Trace::Scope traced(Trace::Part::GameHalf);
 				HangWatchdog::OnMainUpdate();
-				auto fresh = [] {
-					const Trace::Scope capture(Trace::Part::Capture);
-					return Build();
-				}();
+				auto fresh = Build();
 				// The render half's game-visible side effects come from the game side (Snapshot/SideEffects.h).
 				SideEffects::AfterCapture(*fresh);
 				const bool outer = std::exchange(t_inGameUpdate, true);
@@ -478,7 +471,6 @@ namespace Snapshot
 				LogFirst(*fresh);
 				{
 					const SideEffects::RenderHalfScope scope;
-					const Trace::Scope drawn(Trace::Part::EngineFrame);
 					func(a_main);
 				}
 				// The update's game side ends here. The seal releases the engine's next writers (stages 5-9);
@@ -496,10 +488,7 @@ namespace Snapshot
 			static void RoutedUpdate(RE::Main* a_main, std::shared_ptr<FrameSnapshot> a_fresh)
 			{
 				namespace Routed = RenderGraph::Engine::Native::RenderThread;
-				{
-					const Trace::Scope traced(Trace::Part::GameFrame);
-					a_fresh->nativeFrame = Routed::GameFrame(a_main, *a_fresh);
-				}
+				a_fresh->nativeFrame = Routed::GameFrame(a_main, *a_fresh);
 				// The update's game side ends here. The seal releases the engine's next writers (stages 5-9);
 				// the main thread publishes and paces meanwhile. The update's game-side end and the test steps run after the frame-job wait (UpdateEndAtTick):
 				// they can run engine code (a coc), which must not run beside the group or the engine's lists.
@@ -518,7 +507,6 @@ namespace Snapshot
 				Publish(a_fresh);
 				LogFirst(*a_fresh);
 				if (renderHere) {
-					const Trace::Scope drawn(Trace::Part::EngineFrame);
 					Routed::RenderHalf();
 					return;
 				}
@@ -830,7 +818,6 @@ namespace Snapshot
 			next = now;
 		if (now < next) {
 			ZoneScopedN("CS.Snapshot.UpdateRateWait");
-			const Trace::Scope traced(Trace::Part::RateCap);
 			static const HANDLE timer = [] {
 				const HANDLE made = ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 				if (!made)
