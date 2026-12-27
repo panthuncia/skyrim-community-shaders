@@ -111,7 +111,8 @@ namespace SkinEditor
 		std::array<wchar_t, MAX_PATH> buffer{};
 		const auto title = winrt::to_hstring(T("feature.skin.choose_output_folder_title", "Choose the mod folder that contains (or will contain) textures"));
 		BROWSEINFOW dialog{};
-		dialog.hwndOwner = GetActiveWindow();
+		const Util::DialogOwner owner;
+		dialog.hwndOwner = owner.Window();
 		dialog.pszDisplayName = buffer.data();
 		dialog.lpszTitle = title.c_str();
 		dialog.ulFlags = BIF_RETURNONLYFSDIRS | BIF_EDITBOX;

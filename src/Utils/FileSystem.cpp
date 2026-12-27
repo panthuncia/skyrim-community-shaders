@@ -1,13 +1,47 @@
 #include "FileSystem.h"
+#include "Globals.h"
 #include <Windows.h>
 #include <cmath>
 #include <commdlg.h>
+#include <dxgi.h>
 #include <filesystem>
 #include <fstream>
 #include <psapi.h>
 
 namespace Util
 {
+	HWND GameWindow()
+	{
+		DXGI_SWAP_CHAIN_DESC desc{};
+		auto* chain = globals::d3d::swapChain;
+		return chain && SUCCEEDED(chain->GetDesc(&desc)) ? desc.OutputWindow : nullptr;
+	}
+
+	DialogOwner::DialogOwner() :
+		game(GameWindow()), onGameThread(game && GetWindowThreadProcessId(game, nullptr) == GetCurrentThreadId())
+	{
+		if (onGameThread)
+			return;
+		// It covers the game's window, unseen, so the dialog opens over the game.
+		RECT area{};
+		if (game)
+			GetWindowRect(game, &area);
+		standIn = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, area.left, area.top, area.right - area.left,
+			area.bottom - area.top, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+		if (!standIn)
+			logger::warn("Could not make the owner window of a dialog (Win32 error {}): the dialog may open behind the game", GetLastError());
+	}
+
+	DialogOwner::~DialogOwner()
+	{
+		if (!standIn)
+			return;
+		// Windows would activate whatever lies below. This doesn't wait for the game's thread.
+		if (game)
+			SetForegroundWindow(game);
+		DestroyWindow(standIn);
+	}
+
 	FileDialogResult ShowFileDialog(const FileDialogOptions& a_options)
 	{
 		std::array<wchar_t, 32768> buffer{};
@@ -17,7 +51,8 @@ namespace Util
 		std::copy(initial.begin(), initial.end(), buffer.begin());
 		OPENFILENAMEW dialog{};
 		dialog.lStructSize = static_cast<DWORD>(sizeof(dialog));
-		dialog.hwndOwner = GetActiveWindow();
+		const DialogOwner owner;
+		dialog.hwndOwner = owner.Window();
 		dialog.lpstrFilter = a_options.filter;
 		dialog.lpstrFile = buffer.data();
 		dialog.nMaxFile = static_cast<DWORD>(buffer.size());

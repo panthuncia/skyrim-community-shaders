@@ -32,6 +32,7 @@ namespace HangWatchdog
 		std::atomic<bool> started{ false };            // Start ran
 		std::atomic<bool> ignored{ false };            // Ignore ran: the process is ending
 		std::atomic<bool> watching{ false };           // its settings are read: the beats count
+		std::atomic<int> playerWaits{ 0 };             // the live PlayerWaitScopes
 		std::atomic<std::uint64_t> lastBeat{ 0 };      // GetTickCount64 at the last Present; 0 before the first after Start
 		std::atomic<std::uint32_t> renderThread{ 0 };  // the thread of the last Present
 		std::uint64_t thresholdMs = kDefaultSeconds * 1000;
@@ -328,7 +329,7 @@ namespace HangWatchdog
 			bool probed = false;   // the current stall's queues were described
 			bool stalled = false;  // the current stall was reported (or found, past the report limit)
 			std::uint64_t lastMinuteLogged = 0;
-			std::uint64_t lastProgress = Progress(), lastProgressTick = 0, lastDeactivatedTick = 0;
+			std::uint64_t lastProgress = Progress(), lastProgressTick = 0, lastExcusedTick = 0;
 			MainThreadWatch mainWatch;
 			for (;;) {
 				std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -339,11 +340,11 @@ namespace HangWatchdog
 					lastProgressTick = GetTickCount64();
 				}
 				// A deactivated game is not expected to present, and its first frames back can be slow: the stall counts from when
-				// it is active again.
-				if (EngineDeactivated())
-					lastDeactivatedTick = GetTickCount64();
-				mainWatch.Check(GetTickCount64(), (std::max)(lastProgressTick, lastDeactivatedTick));
-				const auto beat = (std::max)({ lastBeat.load(std::memory_order_acquire), lastProgressTick, lastDeactivatedTick });
+				// it is active again. A dialog holds the thread that draws, and the game thread too once it has to draw a frame itself.
+				if (EngineDeactivated() || playerWaits.load(std::memory_order_acquire) > 0)
+					lastExcusedTick = GetTickCount64();
+				mainWatch.Check(GetTickCount64(), (std::max)(lastProgressTick, lastExcusedTick));
+				const auto beat = (std::max)({ lastBeat.load(std::memory_order_acquire), lastProgressTick, lastExcusedTick });
 				if (lastBeat.load(std::memory_order_acquire) == 0)
 					continue;
 				const auto now = GetTickCount64();
@@ -423,6 +424,10 @@ namespace HangWatchdog
 	{
 		ignored.store(true, std::memory_order_relaxed);
 	}
+
+	PlayerWaitScope::PlayerWaitScope() noexcept { playerWaits.fetch_add(1, std::memory_order_acq_rel); }
+
+	PlayerWaitScope::~PlayerWaitScope() { playerWaits.fetch_sub(1, std::memory_order_acq_rel); }
 
 	void OnPresent()
 	{
