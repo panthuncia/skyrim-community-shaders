@@ -55,6 +55,19 @@ holds, the end queues the release behind that job, and the row keeps counting th
    count is 1. HDT-SMP and CS's own Landscape Seams Fix wait in the same way. Let go at an event instead:
    the scene tree lets go of an object when it leaves the world and keeps only its key and the owner it had.
 
+## Forms
+
+A `TESForm*` is not good for the session. After the Creations menu changes the content, after a save that needs inactive content, or
+after the console's `ForceReset`, the game frees every form and loads its data again (`Main::ResetGame` with `Main::fullReset`). The new forms are other
+objects, `PlayerCharacter` included, and their IDs can change with the load order. SKSE sends no message.
+
+- Keep the form's ID, or look the form up where it is used.
+- What must keep pointers, or data built from forms, lets go in `Feature::FormsUnloading` and rebuilds in `FormsReloaded`
+  (`Util::FormReload::Register` outside a feature).
+- A worker that reads forms holds a `Util::FormReload::Reading` while it does, and reads none when that is false.
+
+The `full-reset` command of cs-test runs one; the config `full-reset` runs three.
+
 ## The release lanes
 
 | Lane                                                                 | What goes through it                                | Drained                                                          |

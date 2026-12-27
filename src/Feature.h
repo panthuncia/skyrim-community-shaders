@@ -234,6 +234,15 @@ public:
 	/** @brief Called after all game data files have been loaded. */
 	virtual void DataLoaded() {}
 
+	/**
+	 * @brief Main thread, render thread parked: the game is about to free every form and load them again (Util::FormReload). Let go
+	 * of every form pointer, and of data built from forms.
+	 */
+	virtual void FormsUnloading() {}
+
+	/** @brief Main thread, render thread parked: the game has loaded its forms again. Their IDs may have changed. */
+	virtual void FormsReloaded() {}
+
 	/** @brief Invalidates session state before loading a save or on starting a new game. */
 	virtual void GameReset() {}
 

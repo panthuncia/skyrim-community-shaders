@@ -33,6 +33,12 @@ namespace GameThread
 	*/
 	void Write(GameWrite a_write, std::function<void()> a_task);
 
+	/**
+	* @brief Main thread, outside the render half: runs the tasks queued so far, in order. For the main tick, and before the game frees
+	* its forms (Util::FormReload), which the tasks may write to.
+	*/
+	void RunQueued();
+
 	/** @brief Whether this thread is running a queued task now. */
 	bool InTask() noexcept;
 
