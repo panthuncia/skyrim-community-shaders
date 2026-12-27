@@ -251,6 +251,7 @@ namespace DCLF
 			std::string why;     // what rejected it, and the state it met
 			std::weak_ptr<Registry> registry;
 			ID3D11ShaderResourceView* key = nullptr;
+			ViewKind kind = ViewKind::Texture2D;
 			std::uint64_t serial = 0;
 			std::uint64_t textureId = 0;   // of the graph texture whose own image it reads
 			const void* window = nullptr;  // an identity
@@ -999,12 +1000,34 @@ namespace DCLF
 		static bool HasWindow(ID3D11ShaderResourceView* a_view) { return WindowOf(a_view) != nullptr; }
 
 		/** @brief An entry for a_view that the registry's lookups do not find. Call under the registry lock. */
+		static ViewKind KindOfView(ID3D11ShaderResourceView& a_view)
+		{
+			D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
+			a_view.GetDesc(&desc);
+			switch (desc.ViewDimension) {
+			case D3D11_SRV_DIMENSION_TEXTURECUBE:
+				return ViewKind::Cube;
+			case D3D11_SRV_DIMENSION_TEXTURE3D:
+				return ViewKind::Texture3D;
+			case D3D11_SRV_DIMENSION_TEXTURE2DARRAY:
+			case D3D11_SRV_DIMENSION_TEXTURECUBEARRAY:
+				return ViewKind::Texture2DArray;
+			case D3D11_SRV_DIMENSION_BUFFER:
+			case D3D11_SRV_DIMENSION_BUFFEREX:
+				return ViewKind::Buffer;
+			default:
+				return ViewKind::Texture2D;
+			}
+		}
+
 		static std::shared_ptr<Entry> MakeEntry(const std::shared_ptr<Registry>& a_registry, const ImportContext& a_context, ID3D11ShaderResourceView* a_view)
 		{
 			auto entry = a_context.cleanup->Make<Entry>();
 			entry->view.copy_from(a_view);  // keeps the SRV alive, so its address is not reused, while imported
 			entry->registry = a_registry;
 			entry->key = a_view;
+			if (a_view)
+				entry->kind = KindOfView(*a_view);
 			entry->serial = ++a_registry->nextSerial;
 			return entry;
 		}
@@ -1695,6 +1718,8 @@ namespace DCLF
 	{
 		return a_owner && static_cast<const Impl::Entry*>(a_owner)->superseded.load(std::memory_order_acquire);
 	}
+
+	GpuTextures::ViewKind GpuTextures::KindOf(const void* a_owner) { return static_cast<const Impl::Entry*>(a_owner)->kind; }
 
 	const void* GpuTextures::ImportedWindow(const void* a_owner)
 	{

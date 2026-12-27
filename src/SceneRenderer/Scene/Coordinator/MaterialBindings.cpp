@@ -121,6 +121,15 @@ namespace SceneRenderer::Scene
 			if (binding.pending) {
 				pending = true;
 				holdable = holdable && owner && a_index != Lookups::kNone;
+			} else if (a_view && !a_feature && fixed && binding.owner) {
+				// Some meshes name a file of another kind than the slot's: the Ebony Mail has a flat picture as its environment map. The shader's
+				// read of such a descriptor is undefined, so the slot reads zero, as it does in D3D11. The slot remembers no view then, since
+				// the owner of a null binding is not a view's import.
+				using enum DCLF::GpuTextures::ViewKind;
+				if (DCLF::GpuTextures::KindOf(binding.owner.get()) != (a_cube ? Cube : Texture2D)) {
+					binding = a_cube ? fixed->nullCube : fixed->null;
+					a_view = nullptr;
+				}
 			}
 			changes[count++] = { &a_index, &a_seen, a_view, std::move(binding), a_feature, false, a_at };
 		}
