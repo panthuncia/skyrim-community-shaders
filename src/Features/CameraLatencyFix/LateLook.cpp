@@ -198,7 +198,7 @@ namespace CameraLatency::LateLook
 				{ kWhyNoView, "no-view" }, { kWhyMenuOwnsLook, "menu-owns-look" }, { kWhyUiTakesInput, "cs-ui-takes-input" },
 				{ kWhyConsoleOrDialogue, "console-or-dialogue" }, { kWhyNotApplied, "not-applied" }, { kWhyNoCamera, "no-camera" },
 				{ kWhyCameraState, "camera-state" }, { kWhyKillMove, "kill-move" }, { kWhyAnimCam, "anim-cam" }, { kWhyHeadingHeld, "heading-held" }, { kWhyNoControls, "no-controls" },
-				{ kWhyInputBlocked, "input-blocked" }, { kWhyLookingDisabled, "looking-disabled" } };
+				{ kWhyInputBlocked, "input-blocked" }, { kWhyLookingDisabled, "looking-disabled" }, { kWhyZoom, "zoom" } };
 			std::string text;
 			for (const auto& [bit, name] : kNames)
 				if (a_why & bit)
@@ -439,6 +439,9 @@ namespace CameraLatency::LateLook
 			if (!controls || !controlMap)
 				why |= kWhyNoControls;
 			else {
+				// Held Toggle POV: ThirdPersonState::Update zooms by the look input. First person has no such mode.
+				if (a_target.third && controls->data.fovSlideMode)
+					why |= kWhyZoom;
 				if (controls->GetRuntimeData().blockPlayerInput)
 					why |= kWhyInputBlocked;
 				if (!controlMap->IsLookingControlsEnabled())
@@ -454,7 +457,7 @@ namespace CameraLatency::LateLook
 				return LookLock::NotWorld;
 			if (a_why & (kWhyMenuOwnsLook | kWhyUiTakesInput | kWhyConsoleOrDialogue))
 				return LookLock::Menu;
-			if (a_why & (kWhyNoCamera | kWhyCameraState | kWhyKillMove | kWhyAnimCam | kWhyHeadingHeld | kWhyNotApplied))
+			if (a_why & (kWhyNoCamera | kWhyCameraState | kWhyKillMove | kWhyAnimCam | kWhyHeadingHeld | kWhyZoom | kWhyNotApplied))
 				return LookLock::Camera;
 			if (a_why & (kWhyNoControls | kWhyInputBlocked | kWhyLookingDisabled))
 				return LookLock::Input;

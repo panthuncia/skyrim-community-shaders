@@ -68,6 +68,7 @@ namespace CameraLatency::LateLook
 		kWhyNoControls = 1u << 12,        // no PlayerControls or ControlMap
 		kWhyInputBlocked = 1u << 13,      // PlayerControls::blockPlayerInput
 		kWhyLookingDisabled = 1u << 14,   // ControlMap's looking controls are disabled
+		kWhyZoom = 1u << 15,              // third person with Toggle POV held: look input zooms (PlayerControlsData::fovSlideMode)
 	};
 
 	/** @brief LookCamera::cameraState without a camera state. */
