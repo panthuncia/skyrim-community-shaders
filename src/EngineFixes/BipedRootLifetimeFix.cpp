@@ -16,7 +16,7 @@ namespace
 		RE::NiPointer<RE::NiNode> skeletonRoot;
 	};
 
-	/** @brief The pins of the bipeds in the GarbageCollector's queue, each held until its biped's destructor. */
+	/** @brief The pins of the bipeds in the GarbageCollector's queue, each held until its biped's destruction. */
 	struct Pins
 	{
 		std::mutex lock;
@@ -34,7 +34,7 @@ namespace
 																					   std::scoped_lock lock(pins.lock);
 																					   return ::Snapshot::Holders::Count{ .items = pins.bipeds.size() };
 																				   },
-		.holds = "a queued biped's 3D root and skeleton root, held until the biped's destructor" });
+		.holds = "a queued biped's 3D root and skeleton root, held until the biped is destroyed" });
 
 	std::atomic<std::uint64_t> g_queued{ 0 };         // bipeds whose 3D was pinned on entering the queue
 	std::atomic<std::uint64_t> g_noFadeNode{ 0 };     // of those, ones with no fade node above the skeleton root: the skeleton root was pinned
@@ -140,11 +140,19 @@ namespace
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	/** @brief BipedAnim::Dtor (SE 15491 / AE 15656): removes the parts, then the pins on its 3D go. */
-	struct DestroyBiped
+	/**
+	 * @brief BipedAnim::RemoveAllParts (SE 15494 / AE 15659), the start of every way to destroy a biped: the pins on its 3D go after it.
+	 * The destructor is no place for this, because the compiler copied it into the smart pointer's release. A biped that is still
+	 * referenced only loses its parts here and keeps its pins.
+	 */
+	struct RemoveAllParts
 	{
 		static void thunk(RE::BipedAnim* a_biped)
 		{
+			if (static_cast<std::int32_t>(reinterpret_cast<const volatile std::uint32_t*>(a_biped)[0]) > 0) {
+				func(a_biped);
+				return;
+			}
 			Pin pin;
 			{
 				auto& pins = GetPins();
@@ -165,13 +173,19 @@ namespace
 
 void BipedRootLifetimeFix::Install()
 {
-	// The destructor's hook first: a pin taken without it would never be dropped.
-	stl::detour_thunk<DestroyBiped>(REL::RelocationID(15491, 15656));
-	if (!DestroyBiped::func.address())
+	// The removal's hook first: a pin taken without it would never be dropped.
+	stl::detour_thunk<RemoveAllParts>(REL::RelocationID(15494, 15659));
+	if (!RemoveAllParts::func.address())
 		return;
 	stl::detour_thunk<QueueBiped>(REL::RelocationID(35497, 36464));
 	::Testing::RegisterExitReport([] {
-		::Testing::SetReport("biped_root_lifetime", { { "queued", g_queued.load() }, { "no_fade_node", g_noFadeNode.load() }, { "last_reference", g_lastReference.load() }, { "skeleton_detached", g_detached.load() },
+		std::size_t live = 0;
+		{
+			auto& pins = GetPins();
+			std::scoped_lock lock(pins.lock);
+			live = pins.bipeds.size();
+		}
+		::Testing::SetReport("biped_root_lifetime", { { "queued", g_queued.load() }, { "live", live }, { "no_fade_node", g_noFadeNode.load() }, { "last_reference", g_lastReference.load() }, { "skeleton_detached", g_detached.load() },
 														{ "weapon_lookups", g_weaponLookups.load() }, { "fade_node_reads", g_fadeNodeReads.load() }, { "held_below_root", g_heldBelowRoot.load() } });
 	});
 }
