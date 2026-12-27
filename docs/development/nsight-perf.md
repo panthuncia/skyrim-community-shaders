@@ -55,8 +55,7 @@ How to read a report:
 - **A difference marked `*`** is larger than both confidence intervals together. Ignore one without it.
 - **Hitches are dropped and counted**: frames far from the median.
 - **Ranges overlap.** A range starts when the queue reaches the pass and ends when its work is done, so a barrier's range holds the tail of the pass
-  before it, and a sum counts some work twice. A **span** (`span:<name>`) is the time from the first of its ranges to the end of the last. Compare a
-  stretch of passes by its span.
+  before it, and a sum counts some work twice.
 - **`[compute]` rows** ran on the compute queue, beside the graphics work. They are left out of the total.
 
 A timestamp trace starts once a game is loaded, skips frames until the graph has recorded its lists with timers, and ends when every row's mean is
@@ -64,7 +63,7 @@ known well enough or `maxSamples` frames have passed.
 
 ### Templates of your own
 
-Put `*.json` files in `Data/SKSE/Plugins/CommunityShaders/NvPerfTemplates`; `examples.json` there shows the form. A template can extend another:
+Put `*.json` files in `Data/SKSE/Plugins/CommunityShaders/NvPerfTemplates`. A template can extend another:
 
 ```json
 {
