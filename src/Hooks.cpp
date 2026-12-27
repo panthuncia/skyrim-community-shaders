@@ -30,14 +30,13 @@
 
 #include "Aftermath.h"
 #include "D3DX9MathUpgrade.h"
-#include "Diagnostics/Sections/Recovery.h"
 #include "EngineFix.h"
 #include "Feature.h"
+#include "GameExit.h"
 #include "Globals.h"
 #include "Input/CursorGate.h"
 #include "Menu.h"
 #include "Menu/HardwareCursor.h"
-#include "NativeMenu/NativeMenu.h"
 #include "RenderGraph/Native/FreeSlice.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/PluginPresents.h"
@@ -983,7 +982,7 @@ namespace Hooks
 				break;
 			}
 			if (a_msg == WM_CLOSE) {
-				globals::OnGameWindowClose();
+				GameExit::WindowCloses();
 			}
 			return func(a_hwnd, a_msg, a_wParam, a_lParam);
 		}
@@ -1193,10 +1192,8 @@ namespace Hooks
 #endif
 			// The main loop ends after this update. A quit from the menu or the console sends no WM_CLOSE, and the process can end without
 			// its exit handlers.
-			if (a_this->GetRuntimeData().quitGame) {
-				Diagnostics::Sections::Recovery::Closing();
-				NativeMenu::FinishSaves();
-			}
+			if (a_this->GetRuntimeData().quitGame)
+				GameExit::LoopEnds();
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};

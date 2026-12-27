@@ -6,7 +6,6 @@
 #include "Globals.h"
 #include "I18n/I18n.h"
 #include "Menu.h"
-#include "RenderGraph/Native/RenderThread.h"
 #include "State.h"
 
 #include <atomic>
@@ -35,11 +34,7 @@ namespace NativeMenu
 	{
 		if (g_unfinishedSaves.load(std::memory_order_acquire) == 0)
 			return;
-		// The render thread finishes its frame, with a save that runs in it, and stops. After that this thread owns the settings.
-		namespace RenderThread = RenderGraph::Engine::Native::RenderThread;
-		RenderThread::Park(RenderThread::ParkReason::Closing);
-		if (g_unfinishedSaves.load(std::memory_order_acquire) != 0)
-			globals::state->Save();
+		globals::state->Save();
 	}
 
 	bool IsFeatureEditable(const std::string& featureShortName)

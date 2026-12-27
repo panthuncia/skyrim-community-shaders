@@ -1,5 +1,6 @@
 #include "FileSystem.h"
 #include "Globals.h"
+#include "RenderGraph/Native/RenderThread.h"
 #include <Windows.h>
 #include <cmath>
 #include <commdlg.h>
@@ -20,6 +21,7 @@ namespace Util
 	DialogOwner::DialogOwner() :
 		game(GameWindow()), onGameThread(game && GetWindowThreadProcessId(game, nullptr) == GetCurrentThreadId())
 	{
+		RenderGraph::Engine::Native::RenderThread::EnterDialog();
 		if (onGameThread)
 			return;
 		// It covers the game's window, unseen, so the dialog opens over the game.
@@ -34,12 +36,13 @@ namespace Util
 
 	DialogOwner::~DialogOwner()
 	{
-		if (!standIn)
-			return;
-		// Windows would activate whatever lies below. This doesn't wait for the game's thread.
-		if (game)
-			SetForegroundWindow(game);
-		DestroyWindow(standIn);
+		if (standIn) {
+			// Windows would activate whatever lies below. This doesn't wait for the game's thread.
+			if (game)
+				SetForegroundWindow(game);
+			DestroyWindow(standIn);
+		}
+		RenderGraph::Engine::Native::RenderThread::LeaveDialog();
 	}
 
 	FileDialogResult ShowFileDialog(const FileDialogOptions& a_options)

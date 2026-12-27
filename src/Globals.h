@@ -87,11 +87,6 @@ void ReInit();
 void OnDataLoaded();
 
 /**
- * @brief Signals shader compilation to stop.
- */
-void OnGameWindowClose();
-
-/**
  * @brief Installs Detours hooks on the device context's Map/Unmap vtable slots to capture per-frame constant buffer data.
  * @param a_context The D3D11 device context to hook.
  */
@@ -289,7 +284,6 @@ namespace globals
 	/** @brief Caches late-binding game singletons (player, sky, INI settings) after Skyrim's data files are loaded. */
 	void OnDataLoaded();
 	/** @brief Signals shader compilation to stop when the game window is closing. */
-	void OnGameWindowClose();
 	/**
 	 * @brief Installs Detours hooks on the device context's Map/Unmap vtable slots to capture per-frame constant buffer data.
 	 * @param a_context The D3D11 device context to hook.

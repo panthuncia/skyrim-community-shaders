@@ -6,7 +6,6 @@
 #include "CSEditor/SceneManager/SceneManager.h"
 #include "CSEditor/SceneManager/SceneSettingsManager.h"
 #include "Deferred.h"
-#include "Diagnostics/Sections/Recovery.h"
 #include "Features/AtmosphericOptics.h"
 #include "Features/CSEditor.h"
 #include "Features/CameraLatencyFix.h"
@@ -61,7 +60,6 @@
 #include "Features/WetnessEffects.h"
 #include "Features/WindFeature.h"
 #include "Menu.h"
-#include "NativeMenu/NativeMenu.h"
 #include "ShaderCache.h"
 #include "State.h"
 #include "TerrainHeightMap.h"
@@ -289,17 +287,6 @@ namespace globals
 
 		bShadowsOnGrass = RE::GetINISetting("bShadowsOnGrass:Display");
 		shadowMaskQuarter = RE::GetINISetting("iShadowMaskQuarter:Display");
-	}
-
-	void OnGameWindowClose()
-	{
-		game::quitGame = true;
-		Diagnostics::Sections::Recovery::Closing();
-		NativeMenu::FinishSaves();
-		RenderGraph::Engine::Tripwire::Stop();
-		RenderGraph::Engine::Native::Shutdown();
-		if (shaderCache)
-			shaderCache->StopCompilation();
 	}
 
 	/**
