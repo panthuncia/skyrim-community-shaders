@@ -1111,8 +1111,8 @@ the legacy binding model, `auto` uses the CPU in exteriors too. Without counted 
   the same verdicts, bit for bit, so none uses fused multiply-add.
 - **Sites** (`Sites.cpp`) replace the draw epochs at the same points of the frame: shadow, depth, colour, forward, first person, water mask and water. The render thread records each
   site's draws into the epoch's command list.
-- **Recording** (`CS_DCLF_CPU_RECORD`). With `indirect`, the default, the cull jobs write the draws into a buffer, and the render thread records one indirect
-  draw per run of a pipeline. With `serial` it records each draw. Decals, forward and refraction are always recorded one by one, as one ordered stream.
+- **Recording.** The cull jobs write the draws into a buffer, and the render thread records one indirect draw per run of a pipeline. Decals, forward and
+  refraction are recorded one by one, as one ordered stream.
 - **Stale geometry.** A list can name a geometry slot that was given away since. Such a draw is left out (`ViewBatchSet::indexContents`).
 - **Fades and visibility** come from the CPU fade stage and the CPU cull's verdicts.
 - **Frame state** is kept per slot. A slot is reused once the GPU has finished the frame that used it.

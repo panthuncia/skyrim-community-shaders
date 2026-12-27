@@ -726,29 +726,6 @@ void DrawcallLimitFix::DrawSettings()
 			SceneRenderer::Draws::AttachedGraphConditions().interior ? T("feature.dclf.draws.interior", "interior") : T("feature.dclf.draws.exterior", "exterior"));
 		if (SceneRenderer::Draws::GpuPipelineSupported() == SceneRenderer::Draws::GpuPipelineSupport::None)
 			ImGui::TextWrapped("%s", T("feature.dclf.draws.cpu_forced", "This GPU or driver has no counted indirect draws: every cell draws CPU-driven."));
-		// The CPU-driven pipeline's options, while it draws some kind of cell.
-		if (toggles.pipeline != SceneRenderer::Pipeline::Gpu) {
-			ImGui::Indent();
-			// The combo lists serial then indirect. The toggle stores 0 and 2.
-			int record = toggles.cpuRecord == 0 ? 0 : 1;
-			const char* const recordings[] = { T("feature.dclf.draws.cpu_recording_serial", "Serial"), T("feature.dclf.draws.cpu_recording_indirect", "Indirect") };
-			if (ImGui::Combo(T("feature.dclf.draws.cpu_recording", "CPU recording"), &record, recordings, static_cast<int>(std::size(recordings))))
-				toggles.cpuRecord = static_cast<std::uint8_t>(record == 0 ? 0 : 2);
-			if (auto _tt = Util::HoverTooltipWrapper())
-				ImGui::TextUnformatted(T("feature.dclf.draws.cpu_recording_tooltip",
-					"Indirect (default): the workers cull and write each batch's draws into a buffer, and the epoch's recording has one indirect draw per pipeline run. "
-					"Serial: the workers cull, and the epoch's recording has every batch's draws. CS_DCLF_CPU_RECORD seeds it. A change lasts for this session and isn't saved."));
-			// Applied when changed, from the next snapshot. Each change rebuilds the view batches.
-			int lanes = static_cast<int>(SceneRenderer::Draws::BatchLanes());
-			if (ImGui::InputInt(T("feature.dclf.draws.batch_lanes", "Batch lanes"), &lanes, 256, 1024, ImGuiInputTextFlags_EnterReturnsTrue))
-				SceneRenderer::Draws::SetBatchLanes(static_cast<std::uint32_t>(std::max(lanes, 8)));
-			if (auto _tt = Util::HoverTooltipWrapper())
-				ImGui::TextUnformatted(T("feature.dclf.draws.batch_lanes_tooltip",
-					"The draws a culled batch holds (a multiple of 8, 8 to 65528; default 4096). More coalesce more draws into each batch; "
-					"fewer spread a view's culls over more jobs. Takes effect from the next "
-					"scene snapshot; CS_DCLF_CPU_BATCH seeds it. A change lasts for this session and isn't saved."));
-			ImGui::Unindent();
-		}
 		for (const auto& toggle : SceneRenderer::ToggleTable()) {
 			if (!toggle.section.empty())
 				ImGui::SeparatorText(toggle.section.data());

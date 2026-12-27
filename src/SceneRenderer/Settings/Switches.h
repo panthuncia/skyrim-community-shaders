@@ -20,7 +20,6 @@ namespace SceneRenderer
 		Shrink,
 		Cull,
 		CpuPipeline,
-		CpuRecord,
 		CpuBatch,
 		PlainSnowSparkle,
 		FoliageVisbuf,

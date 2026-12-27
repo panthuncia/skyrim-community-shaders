@@ -42,9 +42,6 @@ namespace SceneRenderer::Direct
 	/** @brief Any thread. Whether the frame draws through the direct sites. */
 	bool CpuFrame();
 
-	/** @brief Render thread. The frame's mode. */
-	Mode FrameMode();
-
 	/**
 	 * @brief Render thread, frame start, after adoption and before coverage and FrameValues::Kick. In CPU mode takes the frame's slot,
 	 * waiting for its last signal if needed. Frames that are not CPU frames release CPU slots as they complete, never waiting.

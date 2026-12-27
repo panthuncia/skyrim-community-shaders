@@ -164,7 +164,7 @@ namespace SceneRenderer::Direct
 		bool depthPass = false;  // with view Decal, the decal depth pass
 		const RecordBindings& bindings;
 		FrameCounters* counters = nullptr;  // atomic, parallel recordings share it. Null is not counted.
-		// Indirect mode. Batches draw their runs from this buffer, and direct draws use the pulled pipelines too. Null draws directly.
+		// Batches draw their runs from this buffer, and direct draws use the pulled pipelines too. Null draws directly.
 		const IndirectBuffer* indirect = nullptr;
 		// First person's colour pass has only two targets, so its draws keep their view pipelines (VUID-vkCmdDrawIndexed-colorAttachmentCount-06179).
 		bool mainTargets = true;
@@ -199,7 +199,7 @@ namespace SceneRenderer::Direct
 	bool BeginList(RecordContext& a_context);
 
 	/**
-	 * @brief Cull job, Indirect mode. Writes a_batch's draws and runs into a_buffer. Draws that do not fit are not written, and the
+	 * @brief Cull job. Writes a_batch's draws and runs into a_buffer. Draws that do not fit are not written, and the
 	 * recorder draws those lanes directly. a_pass is the pass BeginList takes for the view (FocusMark for a mark view), so the runs
 	 * bind its pipelines. Returns the indices written.
 	 */
@@ -207,12 +207,6 @@ namespace SceneRenderer::Direct
 
 	/** @brief Records a_batch's draws in lane order. Main colour leaves out the terrain group lanes. Cull-only lanes draw nothing. */
 	void RecordBatch(RecordContext& a_context, const CulledBatch& a_batch);
-
-	/**
-	 * @brief Records batches nearest a_plane first, in 8 depth slabs sorted by bucket within each.
-	 * Only for depth-only draws, whose result does not depend on order.
-	 */
-	void RecordSortedBatches(RecordContext& a_context, std::span<const CulledBatch* const> a_batches, const std::array<float, 4>& a_plane);
 
 	/** @brief A terrain group's colour draws, called at the group's main range position in the second pass. */
 	void RecordTerrainGroup(RecordContext& a_context, std::uint32_t a_group, std::span<const CulledBatch* const> a_batches);

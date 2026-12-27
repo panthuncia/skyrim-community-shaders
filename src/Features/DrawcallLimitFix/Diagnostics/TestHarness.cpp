@@ -321,8 +321,7 @@ namespace DCLF
 				                                                                     0;
 				return true;
 			}
-			// "dclf:pipeline=auto|gpu|cpu" applies with the revision that carries it. Also cpu-record=serial|indirect and cpu-batch, which
-			// applies from the next snapshot.
+			// "dclf:pipeline=auto|gpu|cpu" applies with the revision that carries it.
 			if (command.rfind("dclf:pipeline=", 0) == 0) {
 				if (const auto pipeline = SceneRenderer::PipelineOf(command.substr(14)))
 					a_toggles.pipeline = *pipeline;
@@ -330,13 +329,9 @@ namespace DCLF
 					a_error = fmt::format("{}: not a pipeline (auto, gpu, cpu)", command);
 				return true;
 			}
+			// "dclf:cpu-batch=<lanes>" applies from the next snapshot.
 			if (command.rfind("dclf:cpu-batch=", 0) == 0) {
 				SceneRenderer::Draws::SetBatchLanes(static_cast<std::uint32_t>(std::strtoul(command.c_str() + 15, nullptr, 10)));
-				return true;
-			}
-			if (command.rfind("dclf:cpu-record=", 0) == 0) {
-				const auto record = command.substr(16);
-				a_toggles.cpuRecord = record == "serial" ? 0 : 2;
 				return true;
 			}
 			if (RunTextureStreamingCommand(command))
