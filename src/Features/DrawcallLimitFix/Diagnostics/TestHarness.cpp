@@ -1,8 +1,6 @@
 // DCLF's test commands ("dclf:<name>=<arg>") and waits, registered with the test runner when DCLF installs.
 #include "TestHarness.h"
 #include "EnginePorts/Bink/Bink.h"
-#include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
-#include "SceneRenderer/EngineAccess/Capture/LoadedCapture.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Snapshot/EngineReads.h"
 #include "Testing/Testing.h"
@@ -33,7 +31,6 @@
 
 #include "EnginePorts/Textures/TextureFeedback.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
 #include "Features/DrawcallLimitFix/Features/TextureStreaming/TextureStreaming.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -312,11 +309,6 @@ namespace DCLF
 					});
 				return true;
 			}
-			// "dclf:sun-reuse=0|1" draws the far sun cascades every frame, or reuses their maps (Features/Shadows/Native/SunReuse.h).
-			if (command.rfind("dclf:sun-reuse=", 0) == 0) {
-				Features::Shadows::Native::SetSunReuse(command.substr(15) != "0");
-				return true;
-			}
 			// "dclf:shadow-min-texels=<texels>" sets the sun cascades' size cull, 0 for off.
 			if (command.rfind("dclf:shadow-min-texels=", 0) == 0) {
 				SceneRenderer::Draws::shadowMinTexels.store(std::strtof(command.c_str() + 23, nullptr), std::memory_order_relaxed);
@@ -345,16 +337,6 @@ namespace DCLF
 			if (command.rfind("dclf:cpu-record=", 0) == 0) {
 				const auto record = command.substr(16);
 				a_toggles.cpuRecord = record == "serial" ? 0 : 2;
-				return true;
-			}
-			// "dclf:loaded-capture=<0|1>": references captured on their loader threads, or every attach captures its subtree.
-			if (command.rfind("dclf:loaded-capture=", 0) == 0) {
-				SceneRenderer::LoadedCapture::Enable(command.substr(20) != "0");
-				return true;
-			}
-			// "dclf:hidden-sweep=<0|1>": the hidden bits that the main thread reads back, for stores no hook sees.
-			if (command.rfind("dclf:hidden-sweep=", 0) == 0) {
-				SceneRenderer::HiddenSweep::Enable(command.substr(18) != "0");
 				return true;
 			}
 			if (RunTextureStreamingCommand(command))

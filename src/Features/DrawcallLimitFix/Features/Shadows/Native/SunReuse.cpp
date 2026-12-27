@@ -5,10 +5,8 @@
 #include "Snapshot/FrameSnapshot.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/ShadowCameras.h"
-#include "Utils/Switches.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cfloat>
 #include <cmath>
 #include <utility>
@@ -66,12 +64,6 @@ namespace DCLF::Features::Shadows::Native
 		{
 			static State state;
 			return state;
-		}
-
-		std::atomic<bool>& On()
-		{
-			static std::atomic<bool> on{ !::Switches::Off("CS_DCLF_SUN_REUSE") };
-			return on;
 		}
 
 		/** @brief The view slice between a_near and a_far in the light's axes. */
@@ -188,8 +180,6 @@ namespace DCLF::Features::Shadows::Native
 		}
 	}
 
-	void SetSunReuse(bool a_on) { On().store(a_on, std::memory_order_relaxed); }
-
 	void ForgetSunMaps()
 	{
 		for (auto& map : Maps().maps)
@@ -203,7 +193,7 @@ namespace DCLF::Features::Shadows::Native
 		auto& state = Maps();
 		const auto& fit = a_board.fit;
 		const auto& snapshot = Snapshot::Current();
-		if (!On().load(std::memory_order_relaxed) || !snapshot || snapshot->interior || !a_drawn.valid || a_drawn.frustum.bOrtho || !fit.valid || !fit.resolution) {
+		if (!snapshot || snapshot->interior || !a_drawn.valid || a_drawn.frustum.bOrtho || !fit.valid || !fit.resolution) {
 			ForgetSunMaps();
 			return result;
 		}

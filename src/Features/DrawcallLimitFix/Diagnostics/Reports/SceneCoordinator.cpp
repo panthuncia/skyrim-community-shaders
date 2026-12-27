@@ -5,7 +5,6 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneState.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Scene/SceneView.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/EngineAccess/Capture/HiddenSweep.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Extensions/Reports.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"

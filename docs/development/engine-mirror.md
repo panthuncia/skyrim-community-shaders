@@ -57,8 +57,8 @@ the scene path: a miss is a write hook coverage gap.
 ## Writes between a load and its attach
 
 A loader thread finishes a reference's 3D some time before the main thread attaches it. DCLF captures the subtree there, on SWF's 3D
-loaded event, and the attach uses that capture (`SceneRenderer/EngineAccess/Capture/LoadedCapture.h`). `CS_DCLF_LOADED_CAPTURE=0`
-makes every attach capture its subtree itself.
+loaded event, and the attach uses that capture (`SceneRenderer/EngineAccess/Capture/LoadedCapture.h`). An attach that
+finds no capture, or one that no longer holds, captures its subtree itself.
 
 - **Every write hook marks the object it names** (`LoadedCapture::NoteWrite`) after the engine's store and before it takes its sequence
   number. A mark adds one to a counter chosen by the address. Objects can share a counter, which only refuses a good capture.

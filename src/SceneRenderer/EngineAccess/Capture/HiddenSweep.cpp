@@ -11,7 +11,6 @@
 #include "SceneRenderer/Gpu/SceneLightLane.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
 #include <Render/Runtime/PushStack.h>
@@ -39,7 +38,6 @@ namespace SceneRenderer::HiddenSweep
 		};
 		using Cursor = TreeCursor<LiveTree, Engine::kMaxParentDepth>;
 
-		std::atomic<bool> g_on{ false };
 		std::atomic<std::uint32_t> g_site{ ~0u };
 		std::atomic<bool> g_many{ false };  // the last batch judged had many wrong bits
 
@@ -187,7 +185,7 @@ namespace SceneRenderer::HiddenSweep
 			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: the sweep, on the main thread
 			const auto* tes = RE::TES::GetSingleton();           // engine-read: the sweep, on the main thread
 			// A load replaces the world and captures all of it.
-			if (!g_on.load(std::memory_order_relaxed) || !player || !tes || !player->GetParentCell() || Scene::FrameView::LoadingMenuOpen())
+			if (!player || !tes || !player->GetParentCell() || Scene::FrameView::LoadingMenuOpen())
 				return;
 			DCLF_ZONE("CS.DCLF.HiddenSweep");
 			// None is free while the lane is behind: the next update reads on from here.
@@ -211,15 +209,7 @@ namespace SceneRenderer::HiddenSweep
 		for (auto& batch : g_batches)
 			g_returned.Push(&batch);
 		g_site.store(a_site, std::memory_order_release);
-		if (!::RenderGraph::Engine::MainTick::AddIdle("DCLF's hidden bit reads", &Sweep))
-			return;
-		Enable(!Switches::Off("CS_DCLF_HIDDEN_SWEEP"));
-	}
-
-	void Enable(bool a_on)
-	{
-		g_on.store(a_on, std::memory_order_relaxed);
-		logger::info("[DCLF] hidden sweep: {}", a_on ? "the main thread reads some hidden bits every update, for stores that no hook sees" : "off; a hidden bit that a mod stores itself is not seen");
+		::RenderGraph::Engine::MainTick::AddIdle("DCLF's hidden bit reads", &Sweep);
 	}
 
 	std::uint32_t Site() { return g_site.load(std::memory_order_acquire); }

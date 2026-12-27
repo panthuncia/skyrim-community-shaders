@@ -54,8 +54,6 @@ namespace SceneRenderer::HiddenSweep
 
 	/** @brief Main thread, at load, after the hidden stores' sites are known. a_site is the hidden events' site for what the sweep finds. */
 	void Install(std::uint32_t a_site);
-	/** @brief Any thread. Off, nothing is read. For tests. */
-	void Enable(bool a_on);
 
 	// ---- The scene lane ----
 
