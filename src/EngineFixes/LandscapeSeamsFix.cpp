@@ -8,7 +8,6 @@
 #include "RenderGraph/Async/Lanes.h"
 #include "State.h"
 #include "TruePBR.h"
-#include "Utils/D3D.h"
 #include "Utils/FormReload.h"
 #include "Utils/Game.h"
 #include "Utils/ThreadSide.h"
@@ -42,7 +41,7 @@ namespace
 		return a_y * static_cast<int>(LandscapeSeamsFix::GridSize) + a_x;
 	}
 
-	RE::BSGeometry* GetQuadGeometry(RE::TESObjectLAND* a_land, uint32_t a_quad)
+	RE::BSGeometry* GetQuadGeometry(const RE::TESObjectLAND* a_land, uint32_t a_quad)
 	{
 		auto* node = a_land->loadedData->mesh[a_quad];
 		if (node == nullptr)
@@ -494,52 +493,10 @@ std::shared_ptr<LandscapeSeamsFix::Resources> LandscapeSeamsFix::CreateResources
 			layer[1] = defaults.defaultTextureNormalMap;
 	}
 
-	constexpr uint32_t sliceCount = (MaxLayers + 3) / 4;
-	constexpr uint32_t sliceBytes = GridVertices * 4;
-	std::array<std::array<uint8_t, sliceBytes>, sliceCount> pixels{};
 	for (uint32_t layer = 0; layer < MaxLayers; ++layer) {
-		auto& slice = pixels[layer / 4];
-		const uint32_t channel = layer % 4;
-		for (uint32_t vertex = 0; vertex < GridVertices; ++vertex) {
-			slice[vertex * 4 + channel] = a_healed.weights[layer][vertex];
-		}
+		for (uint32_t vertex = 0; vertex < GridVertices; ++vertex)
+			resources->weights[vertex][layer / 4] |= static_cast<uint32_t>(a_healed.weights[layer][vertex]) << (layer % 4 * 8);
 	}
-
-	auto* device = globals::d3d::device;
-
-	D3D11_TEXTURE2D_DESC textureDesc{};
-	textureDesc.Width = GridSize;
-	textureDesc.Height = GridSize;
-	textureDesc.MipLevels = 1;
-	textureDesc.ArraySize = sliceCount;
-	textureDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-	textureDesc.SampleDesc = { 1, 0 };
-	textureDesc.Usage = D3D11_USAGE_IMMUTABLE;
-	textureDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-
-	std::array<D3D11_SUBRESOURCE_DATA, sliceCount> textureData{};
-	for (uint32_t slice = 0; slice < sliceCount; ++slice) {
-		textureData[slice].pSysMem = pixels[slice].data();
-		textureData[slice].SysMemPitch = GridSize * 4;
-	}
-
-	winrt::com_ptr<ID3D11Texture2D> texture;
-	if (const auto result = device->CreateTexture2D(&textureDesc, textureData.data(), texture.put()); FAILED(result)) {
-		logger::error("[Landscape Seams] a quad's weight texture was not made ({:#010x}); its seams stay visible", static_cast<std::uint32_t>(result));
-		return nullptr;
-	}
-	Util::SetResourceName(texture.get(), "LandscapeSeamsFix::Weights");
-
-	D3D11_SHADER_RESOURCE_VIEW_DESC textureViewDesc{};
-	textureViewDesc.Format = textureDesc.Format;
-	textureViewDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-	textureViewDesc.Texture2DArray.MipLevels = 1;
-	textureViewDesc.Texture2DArray.ArraySize = sliceCount;
-	if (const auto result = device->CreateShaderResourceView(texture.get(), &textureViewDesc, resources->weights.put()); FAILED(result)) {
-		logger::error("[Landscape Seams] a quad's weight view was not made ({:#010x}); its seams stay visible", static_cast<std::uint32_t>(result));
-		return nullptr;
-	}
-	Util::SetResourceName(resources->weights.get(), "LandscapeSeamsFix::Weights SRV");
 
 	resources->quad = data;
 
@@ -773,6 +730,35 @@ void LandscapeSeamsFix::Forget()
 	changes.fetch_add(1, std::memory_order_release);
 }
 
+void LandscapeSeamsFix::TESObjectLAND_Release3D(const RE::TESObjectLAND* a_land)
+{
+	if (a_land == nullptr || a_land->loadedData == nullptr)
+		return;
+	const std::unique_lock lock(mutex);
+	bool changed = false;
+	for (uint32_t quadIndex = 0; quadIndex < 4; ++quadIndex) {
+		auto loadedIt = loadedQuads.find(GetQuadGeometry(a_land, quadIndex));
+		if (loadedIt == loadedQuads.end())
+			loadedIt = loadedQuads.find(a_land->loadedData->geom[quadIndex].get());
+		if (loadedIt == loadedQuads.end())
+			continue;
+		if (const auto quadIt = quads.find(loadedIt->second); quadIt != quads.end() && quadIt->second.geometry == loadedIt->first) {
+			auto& quad = quadIt->second;
+			// Reset drops the reference: the engine's destructor belongs on the main thread.
+			retiredGeometry.push_back(quad.geometry);
+			quad.geometry = nullptr;
+			quad.resources.reset();
+			quad.grid.reset();
+			quad.blendHash = 0;
+			++quad.generation;
+		}
+		loadedQuads.erase(loadedIt);
+		changed = true;
+	}
+	if (changed)
+		changes.fetch_add(1, std::memory_order_release);
+}
+
 void LandscapeSeamsFix::Reset()
 {
 	ThreadSide::ExpectGame("Landscape Seams Fix's geometry release");
@@ -782,36 +768,6 @@ void LandscapeSeamsFix::Reset()
 		if (!lock.owns_lock())
 			return;
 		released.swap(retiredGeometry);
-		const std::size_t loadedBefore = loadedQuads.size();
-
-		for (auto it = loadedQuads.begin(); it != loadedQuads.end();) {
-			const auto quadIt = quads.find(it->second);
-			if (quadIt == quads.end()) {
-				it = loadedQuads.erase(it);
-				continue;
-			}
-
-			auto& quad = quadIt->second;
-			if (quad.geometry == nullptr || quad.geometry != it->first) {
-				it = loadedQuads.erase(it);
-				continue;
-			}
-
-			if (quad.geometry->GetRefCount() <= 1) {
-				released.push_back(quad.geometry);
-				quad.resources.reset();
-				quad.geometry = nullptr;
-				quad.grid.reset();
-				quad.blendHash = 0;
-				++quad.generation;
-				it = loadedQuads.erase(it);
-				continue;
-			}
-
-			++it;
-		}
-		if (loadedQuads.size() != loadedBefore)
-			changes.fetch_add(1, std::memory_order_release);
 	}
 
 	for (auto* geometry : released) {
@@ -833,9 +789,21 @@ struct LandscapeSeamsFix::Hooks
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
+	/// The end of a land record's 3D: the unload of its loaded data, its only caller.
+	struct TESObjectLAND_Release3D
+	{
+		static void thunk(RE::TESObjectLAND* a_land)
+		{
+			GetInstance().TESObjectLAND_Release3D(a_land);
+			func(a_land);
+		}
+		static inline REL::Relocation<decltype(thunk)> func;
+	};
+
 	static void Install()
 	{
 		stl::detour_thunk<TESObjectLAND_SetupMaterial>(REL::RelocationID(18368, 18791));
+		stl::detour_thunk<TESObjectLAND_Release3D>(REL::RelocationID(18335, 18751));
 	}
 };
 
@@ -872,7 +840,7 @@ bool LandscapeSeamsFix::RegisterHolders()
 									 std::shared_lock lock(fix.mutex);
 									 return Snapshot::Holders::Count{ .items = fix.loadedQuads.size() };
 								 },
-		.holds = "a loaded land quad's geometry, held until the engine is its only other holder" });
+		.holds = "a loaded land quad's geometry, held until the game releases the land's 3D" });
 	Snapshot::Holders::Register({ .name = "LandscapeSeams.Retired", .bound = Snapshot::Holders::Bound::Frame, .side = Snapshot::Holders::Side::Any, .count = [] {
 									 auto& fix = GetInstance();
 									 std::shared_lock lock(fix.mutex);

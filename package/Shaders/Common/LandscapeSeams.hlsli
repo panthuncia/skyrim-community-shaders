@@ -30,11 +30,13 @@ namespace LandscapeSeams
 	static const float GridCells = 16.0;
 
 #if defined(DCLF_BINDLESS_DRAW)
-	// Drawcall Limit Fix's quad table (Features/Landscape/LandscapeSeams.cpp), a frame binding. The shading row's slot 1 names the
-	// quad's row. Row 0 is all zero.
-	StructuredBuffer<QuadData> DCLFSeamQuads : register(t39);
+	// Drawcall Limit Fix's quad table (Features/Landscape/LandscapeSeams.cpp), a frame binding. A quad is QuadPairs elements: its
+	// QuadData, then the packed weights of its 17x17 vertices. The shading row's slot 1 names its last element, 0 for no quad.
+	StructuredBuffer<uint2> DCLFSeamQuads : register(t39);
+	static const uint DataPairs = 12;
+	static const uint QuadPairs = 301;
 
-	// Each of the row's words holds a descriptor in its low DescriptorBits. A borrowed layer's first two words hold the descriptor
+	// Each of the row's texture words holds a descriptor in its low DescriptorBits. A borrowed layer's first two words hold the descriptor
 	// of its height map above those, HeightBits in each (Features/Landscape/LandscapeSeams.cpp, PackHeights).
 	static const uint DescriptorBits = 20;
 	static const uint HeightBits = 10;
@@ -77,12 +79,12 @@ namespace LandscapeSeams
 	}
 
 	/**
-	 * @brief True when this draw's quad has seam data: its shading row names the weights and the quad's row. One DCLF pipeline draws
+	 * @brief True when this draw's quad has seam data: its shading row names the quad's data. One DCLF pipeline draws
 	 * seamed and plain quads alike, so its descriptors cannot say which a draw is.
 	 */
 	bool IsActive()
 	{
-		return min(Descriptor(0), Descriptor(1)) != 0u;
+		return RowWord(1) != 0u;
 	}
 #else
 	/** @brief Never: the ORG menu scenes' Lighting build (the local map's land) binds none of the seam resources. */
@@ -93,9 +95,6 @@ namespace LandscapeSeams
 #endif
 
 #if !defined(DCLF_BINDLESS_DRAW)
-	Texture2DArray<float4> Weights : register(t117);
-	StructuredBuffer<QuadData> Quad : register(t118);
-
 	Texture2D<float4> Color0 : register(t119);
 	Texture2D<float4> Normal0 : register(t120);
 	Texture2D<float4> Rmaos0 : register(t121);
@@ -113,29 +112,39 @@ namespace LandscapeSeams
 		return (Data.Flags & (flag << layer)) != 0;
 	}
 
-	float4 FetchSlice(int2 cell, float2 blend, int slice)
-	{
 #if defined(DCLF_BINDLESS_DRAW)
-		Texture2DArray<float4> Weights = ResourceDescriptorHeap[DCLF_SEAM_INDEX(HeapIndex(0))];
-#endif
-		float4 w00 = Weights.Load(int4(cell, slice, 0));
-		float4 w10 = Weights.Load(int4(cell + int2(1, 0), slice, 0));
-		float4 w01 = Weights.Load(int4(cell + int2(0, 1), slice, 0));
-		float4 w11 = Weights.Load(int4(cell + int2(1, 1), slice, 0));
-		return lerp(lerp(w00, w10, blend.x), lerp(w01, w11, blend.x), blend.y);
+	QuadData FetchData(uint first)
+	{
+		QuadData data;
+		data.Origin = asfloat(DCLFSeamQuads[first]);
+		const uint2 flags = DCLFSeamQuads[first + 1];
+		data.Flags = flags.x;
+		data.ExtraCount = flags.y;
+		data.IsSnow = asfloat(DCLFSeamQuads[first + 2]);
+		data.SpecPower = asfloat(DCLFSeamQuads[first + 3]);
+		data.PBRParams[0] = float4(asfloat(DCLFSeamQuads[first + 4]), asfloat(DCLFSeamQuads[first + 5]));
+		data.PBRParams[1] = float4(asfloat(DCLFSeamQuads[first + 6]), asfloat(DCLFSeamQuads[first + 7]));
+		data.GlintParams[0] = float4(asfloat(DCLFSeamQuads[first + 8]), asfloat(DCLFSeamQuads[first + 9]));
+		data.GlintParams[1] = float4(asfloat(DCLFSeamQuads[first + 10]), asfloat(DCLFSeamQuads[first + 11]));
+		return data;
 	}
+
+	float4 UnpackWeights(uint packed)
+	{
+		return float4((packed >> uint4(0, 8, 16, 24)) & 255u) / 255.0;
+	}
+#endif
 
 	void Load(float2 worldXY, inout float4 weights1, inout float4 weights2)
 	{
 		ExtraWeights = 0;
-#if defined(DCLF_BINDLESS_DRAW)
 		Data = (QuadData)0;
-		if (min(Descriptor(0), Descriptor(1)) == 0u)
+#if defined(DCLF_BINDLESS_DRAW)
+		const uint last = RowWord(1);
+		if (last == 0u)
 			return;
-		Data = DCLFSeamQuads[Descriptor(1)];
-#else
-		Data = Quad[0];
-#endif
+		const uint first = last - (QuadPairs - 1);
+		Data = FetchData(first);
 		[branch] if ((Data.Flags & FlagValid) != 0)
 		{
 			float2 grid = saturate((worldXY - Data.Origin) / QuadSize) * GridCells;
@@ -143,13 +152,18 @@ namespace LandscapeSeams
 			float2 blend = grid - cellF;
 			int2 cell = int2(cellF);
 
-			float4 slice0 = FetchSlice(cell, blend, 0);
-			float4 slice1 = FetchSlice(cell, blend, 1);
+			const uint vertex = first + DataPairs + uint(cell.y) * 17 + uint(cell.x);
+			const uint2 w00 = DCLFSeamQuads[vertex];
+			const uint2 w10 = DCLFSeamQuads[vertex + 1];
+			const uint2 w01 = DCLFSeamQuads[vertex + 17];
+			const uint2 w11 = DCLFSeamQuads[vertex + 18];
 
-			weights1 = slice0;
-			weights2.xy = slice1.xy;
-			ExtraWeights = slice1.zw;
+			weights1 = lerp(lerp(UnpackWeights(w00.x), UnpackWeights(w10.x), blend.x), lerp(UnpackWeights(w01.x), UnpackWeights(w11.x), blend.x), blend.y);
+			const float4 upper = lerp(lerp(UnpackWeights(w00.y), UnpackWeights(w10.y), blend.x), lerp(UnpackWeights(w01.y), UnpackWeights(w11.y), blend.x), blend.y);
+			weights2.xy = upper.xy;
+			ExtraWeights = upper.zw;
 		}
+#endif
 	}
 }
 

@@ -82,9 +82,13 @@ struct LandscapeSeamsFix : EngineFix
 	};
 	static_assert(sizeof(QuadData) == 96);
 
+	/// A vertex's layer weights, a byte each: layers 0-3 in the first word from its low byte, 4-7 in the second.
+	static_assert(MaxLayers == 8);
+	using PackedWeights = std::array<std::array<uint32_t, 2>, GridVertices>;
+
 	struct Resources
 	{
-		winrt::com_ptr<ID3D11ShaderResourceView> weights;
+		PackedWeights weights{};
 		std::array<std::array<RE::NiSourceTexturePtr, TexturesPerExtra>, MaxExtraLayers> extras;
 		QuadData quad{};
 		/// Height maps of the borrowed layers, null where a layer has none.
@@ -126,10 +130,12 @@ struct LandscapeSeamsFix : EngineFix
 	};
 
 	/**
-	 * @brief Releases land geometry the engine has dropped. Game side, once per update after the capture
+	 * @brief Releases the geometry of land that unloaded or got new quads. Game side, once per update after the capture
 	 * (State::WriteCsEngineState), also outside the world.
 	 */
 	void Reset();
+	/** @brief Lets go of a land record's geometry and blends before the game releases its 3D. Its borders stay known. Any thread. */
+	void TESObjectLAND_Release3D(const RE::TESObjectLAND* a_land);
 	/**
 	 * @brief Forgets every quad: they name land textures, also of land that is no longer loaded. Main thread, before and after the game
 	 * replaces its forms.
@@ -194,7 +200,7 @@ private:
 	uint32_t currentWorldSpace = 0;
 	std::atomic<uint64_t> changes{ 0 };                // bumped under the unique lock after each change
 	std::shared_ptr<const LandscapeSeamsDrawn> drawn;  // game thread
-	// Quads waiting for the build lane. Device creates stay off the land attach.
+	// Quads waiting for the build lane.
 	std::mutex queueMutex;
 	std::unordered_set<QuadKey, QuadKeyHash> queuedKeys;
 };
