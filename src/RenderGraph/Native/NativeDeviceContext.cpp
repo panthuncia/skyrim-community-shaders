@@ -4,6 +4,7 @@
 
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 
+#include <OpenRenderGraph/DeviceMemory.h>
 #include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
@@ -1873,7 +1874,7 @@ namespace RenderGraph::Engine::Native
 			desc.texture.depthOrLayers = static_cast<uint16_t>(shape.layers);
 			desc.texture.mipLevels = static_cast<uint16_t>(shape.mips);
 			desc.texture.sampleCount = 1;
-			if (Rhi().CreateCommittedResource(desc, record->resource) != rhi::Result::Ok || !record->resource)
+			if (org::memory::CreateCommittedResource(Rhi(), desc, record->resource) != rhi::Result::Ok || !record->resource)
 				return nullptr;
 			const rhi::TextureSubresourceRange all{ 0, shape.mips, 0, shape.layers, 0, 1 };
 			const auto handle = record->resource->GetHandle();

@@ -3,6 +3,7 @@
 * producers of variable changes, the start of a revision, and the lane that makes its versions off the render thread.
 */
 #include "RenderGraph/Frame/RevisionInternal.h"
+#include "RenderGraph/MemoryWait.h"
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
@@ -47,7 +48,7 @@ namespace RenderGraph::Frame::Revision
 				if (!buffer)
 					continue;
 				RevisionBuffer entry{ .key = buffer->Key(), .buffer = buffer, .elements = input.elements, .payload = std::move(input.payload), .bytes = std::move(input.bytes), .twinAlive = input.twinAlive, .twin = input.twin };
-				entry.version = buffer->MakeStructured(input.elements, a_job.keepsSlots);
+				entry.version = WithMemory("a buffer of the frame revision", MemoryNeed::Must, [&] { return buffer->MakeStructured(input.elements, a_job.keepsSlots); });
 				entry.name = entry.version->buffer ? entry.version->buffer->GetName() : std::string("a buffer");
 				if (!entry.bytes) {
 					entries.push_back(std::move(entry));

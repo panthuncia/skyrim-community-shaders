@@ -14,6 +14,7 @@
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
+#include "RenderGraph/MemoryWait.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/Relocation/Holders.h"
@@ -171,13 +172,14 @@ namespace GraphResources
 					texture->SetName(a_name);
 					if (a_acrossRuns)
 						texture->SetContentAcrossRuns(true);
-					if (org::MaterializeAtPlacement(*a_place->placement, a_place->slot, *texture)) {
+					if (RenderGraph::WithMemory(a_name, RenderGraph::MemoryNeed::Must, [&] { return org::MaterializeAtPlacement(*a_place->placement, a_place->slot, *texture); })) {
 						a_place->placed = true;
 						return texture;
 					}
 				}
 			}
-			auto texture = a_aliasable && !a_ownMemory ? org::PixelBuffer::CreateSharedUnmaterialized(desc) : org::PixelBuffer::CreateShared(desc);
+			auto texture = a_aliasable && !a_ownMemory ? org::PixelBuffer::CreateSharedUnmaterialized(desc) :
+			                                             RenderGraph::WithMemory(a_name, RenderGraph::MemoryNeed::Must, [&] { return org::PixelBuffer::CreateShared(desc); });
 			texture->SetName(a_name);
 			// Set before any graph plans with it, since frame placement reads it when it places the version.
 			if (a_acrossRuns)
@@ -342,8 +344,16 @@ namespace GraphResources
 			if (a_concurrent)
 				desc.queueSharing = rhi::QueueSharing::Concurrent;
 			TwinExportImage made;
-			if (Vram::CreateOwnImage(org::host::Device(*RenderGraphRuntime::Get().Host()), desc, made.image) != rhi::Result::Ok || !made.image)
-				throw std::runtime_error("the image could not be created");
+			const auto device = org::host::Device(*RenderGraphRuntime::Get().Host());
+			made.image = RenderGraph::WithMemory(a_name, RenderGraph::MemoryNeed::Must, [&] {
+				rhi::ResourcePtr image;
+				if (const auto result = Vram::CreateOwnImage(device, desc, image); result != rhi::Result::Ok || !image) {
+					rhi::ResourceAllocationInfo info{};
+					(void)device.GetResourceAllocationInfo(&desc, 1, &info);
+					org::ThrowNotMade(result, "the image could not be created", info.sizeInBytes);
+				}
+				return image;
+			});
 			made.wrap = RenderGraph::WrapOf(a_shape);
 			made.graphDesc = RenderGraph::DescribeTexture(ContentLifetimeOf(a_lifetime), a_shape, views, RenderGraph::ImageEntries::PerMip);
 			if (a_concurrent)

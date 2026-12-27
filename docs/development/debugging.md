@@ -120,6 +120,10 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
 - A diagnostic capture's `memory.json` says whether it is video memory, shared memory or the process's own.
 - Video memory over budget makes passes slow without any error. The cost follows how much a resource is read and written each frame, not
   its size: small targets that a ray march or a multi-tap filter samples many times per pixel cost most, sampled textures little.
+- `[Memory]` lines in the log: a load or a preparation was refused memory, waited, and got it or gave up. BasicRHI's `refusal` warnings name
+  the resource, the heap that refused it and the number of allocations. To make a texture or a buffer off the render thread, use
+  `RenderGraph::WithMemory` (`src/RenderGraph/MemoryWait.h`), so a full card makes it wait instead of ending the game.
+  `BASICRHI_LOCAL_BUDGET_MIB` makes the Vulkan device refuse video memory past a limit.
 - What CS still holds after a world's end, and which caches grow: the holder table's census and checks
   ([lifetimes.md](./lifetimes.md)).
 

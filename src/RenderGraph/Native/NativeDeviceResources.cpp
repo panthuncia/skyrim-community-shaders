@@ -4,6 +4,7 @@
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 #include "Vram/OwnImages.h"
 
+#include <OpenRenderGraph/DeviceMemory.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <OpenRenderGraph/Runtime.h>
@@ -212,7 +213,7 @@ namespace RenderGraph::Engine::Native
 				desc.resourceFlags = rhi::RF_None;
 				desc.debugName = a_name;
 				desc.buffer.sizeBytes = a_bytes;
-				if (a_device.CreateCommittedResource(desc, a_buffer) != rhi::Result::Ok || !a_buffer)
+				if (org::memory::CreateCommittedResource(a_device, desc, a_buffer) != rhi::Result::Ok || !a_buffer)
 					return false;
 				void* mapped = nullptr;
 				a_buffer->Map(&mapped);
@@ -563,7 +564,7 @@ namespace RenderGraph::Engine::Native
 			record->name = a_request.name;
 			NoteRequest(*record, a_request);
 			if (!(exempt && a_request.data && MakePlacedImage(*record, desc)) &&
-				(Rhi().CreateCommittedResource(desc, record->resource) != rhi::Result::Ok || !record->resource)) {
+				(org::memory::CreateCommittedResource(Rhi(), desc, record->resource) != rhi::Result::Ok || !record->resource)) {
 				LogRefused(a_request, fmt::format("BasicRHI could not create the image (resource format {}, flags {:#x})", static_cast<int>(format),
 										  static_cast<uint32_t>(desc.resourceFlags)));
 				return E_OUTOFMEMORY;
@@ -856,7 +857,7 @@ namespace RenderGraph::Engine::Native
 				a_record.hostVisible = a_heap != rhi::HeapType::DeviceLocal;
 				return true;
 			}
-			if (Rhi().CreateCommittedResource(desc, a_record.resource) != rhi::Result::Ok || !a_record.resource || !DescribeBuffer(a_record, a_record.resource.Get())) {
+			if (org::memory::CreateCommittedResource(Rhi(), desc, a_record.resource) != rhi::Result::Ok || !a_record.resource || !DescribeBuffer(a_record, a_record.resource.Get())) {
 				LogOnce(loggedCreate, a_record.name, "BasicRHI could not create the buffer");
 				return false;
 			}

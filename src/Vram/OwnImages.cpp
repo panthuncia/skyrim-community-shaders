@@ -1,5 +1,7 @@
 #include "Vram/OwnImages.h"
 
+#include <OpenRenderGraph/DeviceMemory.h>
+
 #include <memory>
 #include <mutex>
 #include <unordered_set>
@@ -45,7 +47,7 @@ namespace Vram
 	rhi::Result CreateOwnImage(rhi::Device a_device, const rhi::ResourceDesc& a_desc, rhi::ResourcePtr& a_out)
 	{
 		rhi::ResourcePtr made;
-		if (const auto result = a_device.CreateCommittedResource(a_desc, made); result != rhi::Result::Ok || !made)
+		if (const auto result = org::memory::CreateCommittedResource(a_device, a_desc, made); result != rhi::Result::Ok || !made)
 			return result;
 		rhi::ResourceAllocationInfo allocation{};
 		a_device.GetResourceAllocationInfo(&a_desc, 1, &allocation);
