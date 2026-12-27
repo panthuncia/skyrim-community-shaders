@@ -309,6 +309,7 @@ namespace FrameAnchors
 			// While a client's rows are described for a frame: the build's key the frame is described against, and the client.
 			const BuildKey* describingAgainst = nullptr;
 			const ClientDesc* describingClient = nullptr;
+			std::uint32_t describingParity = 0;  // the parity of the frame slots the rows are for
 			// Each stage's frame inputs, staged by its taps until the commit. stagedFrame is 0 when nothing is staged. Render owner.
 			std::array<std::uint64_t, kDeclared> stagedFrame{};
 			std::array<org::RunRef, kDeclared> stagingRun{};
@@ -380,7 +381,8 @@ namespace FrameAnchors
 
 		// Defined in FrameAnchorsStages.cpp.
 		SegmentFields DescribeDeclaredFrom(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, const std::shared_ptr<const Snapshot>& a_built,
-			const std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>& a_passes, std::uint64_t a_graph, const BuildKey* a_key, bool a_keyed);
+			const std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>& a_passes, std::uint64_t a_graph, const BuildKey* a_key, bool a_keyed,
+			std::uint32_t a_parity);
 		std::shared_ptr<SegmentRecording> RequestDeclared(State& a_state, std::uint32_t a_declared, const SegmentFields& a_fields, std::uint32_t a_slot,
 			std::uint64_t a_frame, std::string_view a_why, bool* a_asked = nullptr, const RecordVersions& a_versions = {});
 		void DropStaged(State& a_state, std::uint32_t a_declared);

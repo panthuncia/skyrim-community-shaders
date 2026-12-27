@@ -2548,8 +2548,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// A plugin may render the scene again in a frame. A later render draws over the back buffer at the next place in the UI stage. What
 		// the stage has once, a loading screen's targets and shadows and the HDR effect, only the first can use. A render without a place
 		// returns here, before its clears could erase what an earlier one drew.
-		const auto* imageSpace = RE::ImageSpaceManager::GetSingleton();
-		const bool hdr = imageSpace && imageSpace->GetOverrideBaseData();
+		const auto hdr = ::RenderGraph::Engine::ImageSpace::ReadMenuOverride();
 		if (const auto now = ::RenderGraph::FrameClock::BeginFrame(); std::exchange(native.placesFrame, now) != now)
 			native.placesUsed = 0;
 		const bool first = native.placesUsed == 0;
@@ -2666,7 +2665,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			++native.placesUsed;
 		// A light scheme with an ImageSpace override (manager +0xB0) runs the HDR effect from kMAIN into the back buffer, as the engine's
 		// RenderEndOfFrameEffects(1, 0) here does. Without one, and with the engine's TAA off (as CS keeps it while menus draw), nothing follows.
-		if (hdr && !::RenderGraph::Engine::ImageSpace::MenuSceneHdr(kMainTarget, kFramebufferTarget))
+		if (hdr && !::RenderGraph::Engine::ImageSpace::MenuSceneHdr(kMainTarget, kFramebufferTarget, *hdr))
 			::RenderGraph::Fatal("menu scenes", std::format("scheme {}: the menu scene's HDR effect could not be staged", scheme));
 		++native.renders;
 		if (static_cast<std::uint32_t>(scheme) < native.schemesLogged.size()) {

@@ -234,7 +234,7 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief The VL composite (AE 107213) when VL is on. */
 		std::vector<NativeStep> CompositeSteps(const ImageSpaceFrame& a_f);
 
-		/** @brief Stages a predicted step as the frame's own, from its rows. False when the build the frame runs has no pass for it. */
+		/** @brief Stages a predicted step as the frame's own, from its rows. Returns whether its pass was queued: false when the step lags. */
 		bool Stage(const NativeStep& a_step);
 
 		/** @brief The shadow state's render targets as a container leaves them: a_target as RT0 (none for -1), nothing else bound. */
@@ -245,9 +245,9 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief Native: the menu scene's HDR effect (UI3DSceneManager::Render's RenderEndOfFrameEffects with an override; AE 0x140972590),
-		* staged with CS's rows into the menu composite's steps, through the tonemap call site as the world's. False without an override.
+		* staged with CS's rows into the menu composite's steps, through the tonemap call site as the world's. False without the frame's inputs.
 		*/
-		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final);
+		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override);
 
 		/**
 		* @brief Native: the local map's ISLocalMap (LocalMapRenderer::Render's RenderEffect(0x62) from kLOCAL_MAP_SWAP into kLOCAL_MAP, AE

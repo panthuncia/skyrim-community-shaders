@@ -777,19 +777,13 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief A menu scene's ImageSpace data in a_data: the manager's override (+0xB0) as ImageSpaceManager's copy (AE 0x141482ba0: clear
+			* @brief A menu scene's ImageSpace data in a_data: a_override as ImageSpaceManager's copy (AE 0x141482ba0: clear
 			* 0x1414cab10, copy 0x1414cab40, clear) and finish (AE 0x141482c90, 0x1414cabb0) make it, in their float operations. Data 0x6C to
-			* 0x83 keep what a_data held (the HDR effect reads none of it). False without an override.
+			* 0x83 keep what a_data held (the HDR effect reads none of it).
 			*/
-			bool MenuData(std::array<float, 37>& a_data)
+			void MenuData(const MenuOverride& a_override, std::array<float, 37>& a_data)
 			{
-				const auto base = ManagerBase();
-				const auto override = base ? Field<std::uintptr_t>(base, 0xb0) : 0;
-				if (!override)
-					return false;
-				const auto* source = reinterpret_cast<const float*>(override);
-				for (std::uint32_t i = 0; i < 20; ++i)
-					a_data[i] = source[i];
+				std::ranges::copy(a_override, a_data.begin());
 				// The copy keeps +0x30 at +0x98 and scales +0x34 to +0x3C by it; the finish divides them back while +0x30 is positive.
 				const float kept = a_data[12];
 				a_data[13] = kept * a_data[13];
@@ -807,7 +801,6 @@ namespace RenderGraph::Engine::ImageSpace
 					a_data[i] = 0.0f;
 				for (std::uint32_t i = 0; i < 4; ++i)
 					a_data[33 + i] = a_data[16 + i];
-				return true;
 			}
 
 			/** @brief A menu scene's HDR steps from a_source into a_final: the world HDR effect's, from a_data with the adaptation reset (AE 0x1414d13c0). */
@@ -1227,13 +1220,9 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ZoneScopedN("CS.PostNative.Stage");
 			StepSource::SetRows(a_step.rows);
-			bool taken = false;
-			{
-				const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect), a_step.compute);
-				taken = WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.compute, a_step.groups) :
-				                                   StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.compute, a_step.groups);
-			}
-			return taken;
+			const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect), a_step.compute);
+			return WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.compute, a_step.groups) :
+			                                  StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.compute, a_step.groups);
 		}
 
 		void KeepTargets(std::int32_t a_target)
@@ -1283,13 +1272,14 @@ namespace RenderGraph::Engine::ImageSpace
 			KeepTargets(a_output);
 		}
 
-		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final)
+		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override)
 		{
 			ZoneScopedN("CS.PostNative.MenuHdr");
 			auto& r = R();
 			auto f = r.frame;
-			if (!f.read || !MenuData(f.data))
+			if (!f.read)
 				return false;
+			MenuData(a_override, f.data);
 			const auto held = Menu().group.Held(0);
 			if (!Menu().group.Registered())
 				return true;
@@ -1377,13 +1367,20 @@ namespace RenderGraph::Engine::ImageSpace
 			for (const auto& step : tail) {
 				if (step.key.scope == WorldScope::Screenshot)
 					SaveShot().Offer();
-				const bool staged = Stage(step);
+				const bool queued = Stage(step);
 				if (step.key.scope != WorldScope::Taa)
 					continue;
-				if (!staged)
+				// The game asks for TAA some frames before a build with its pass runs. Those frames write no history.
+				if (!queued) {
 					r.taaHistory.Stale();
-				else if (step.reset)
+				} else if (step.reset) {
 					step.reset->Served();
+					static std::uint32_t s_logged = 0;
+					if (s_logged < 64) {
+						++s_logged;
+						logger::info("[ORG] TAA: frame {} starts the history again", Frame::Driver::Current().frame);
+					}
+				}
 			}
 			for (const auto slot : route.ldr)
 				RunSlot(slot, true);

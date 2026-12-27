@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -98,12 +99,23 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief The world chain's RenderEndOfFrameEffects. True at entry with the target it runs into, false at return. Render owner. */
 	void OnEndOfFrame(bool a_begin, std::int32_t a_final = -1);
 
+	/** @brief The start of an ImageSpace override's data: the HDR, cinematic, tint and depth of field values. */
+	using MenuOverride = std::array<float, 20>;
+
+	/**
+	* @brief The ImageSpace override (manager +0xB0) the game has set now, or none. For a menu scene's render, which copies the scene from
+	* the game in the same call: the game thread makes it, or the thread that runs a loading screen, never the render thread. The data is
+	* an ImageSpace form's or the map's own, which no menu frees when it closes. But a menu that closes sets the pointer back, so read it
+	* once for each render.
+	*/
+	std::optional<MenuOverride> ReadMenuOverride();
+
 	/**
 	* @brief Native: a menu scene's HDR effect from a_source into a_final, as UI3DSceneManager::Render's RenderEndOfFrameEffects draws it
-	* for a light scheme with an ImageSpace override (manager +0xB0): the menu composite's HDR steps with CS's rows from the override's
-	* data, and no engine call. False without an override or with CS's ImageSpace off. Render owner, inside the UI stage.
+	* for a light scheme with an ImageSpace override: the menu composite's HDR steps with CS's rows from the override's data, and no
+	* engine call. False with CS's ImageSpace off. Render owner, inside the UI stage.
 	*/
-	bool MenuSceneHdr(std::int32_t a_source, std::int32_t a_final);
+	bool MenuSceneHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override);
 	/** @brief What ISLocalMap makes of the local map's scene. */
 	struct LocalMapForm
 	{

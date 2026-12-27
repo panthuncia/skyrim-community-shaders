@@ -126,7 +126,7 @@ namespace RenderGraph::Engine::ImageSpace
 		void WorldScopeRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows)
 		{
 			const auto fields = Frame::PostChain::ReadWorld();
-			const auto parity = static_cast<std::uint16_t>(Frame::Driver::Current().parity);
+			const auto parity = static_cast<std::uint16_t>(FrameAnchors::DescribedParity());
 			const bool key = FrameAnchors::DescribingKey();
 			for (std::uint32_t entry = 0; entry < a_part.count; ++entry)
 				if (const auto row = a_part.RowOf(entry); row < 256 && WorldStepOn(a_part.keys[entry], fields, parity, key))
@@ -595,7 +595,7 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto find = world.group.Find(a_key);
 		// Behind: the engine draws for variables the build the frame runs was not made for, such as a new size.
 		if (!world.group.Draws(find, Frame::SegmentId::Deferred, what, "in a RenderWorld scope"))
-			return true;
+			return false;
 		const auto entry = find.at.entry;
 		const auto& part = find.Part();
 		const bool water = a_key.scope == WorldScope::WaterBlend;
@@ -610,12 +610,12 @@ namespace RenderGraph::Engine::ImageSpace
 			else
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, segment,
 					fmt::format("{} is drawn, and the scopes' state the frame's description read at Begin has it off", what()));
-			return true;
+			return false;
 		}
 		if (!part.Made(entry)) {
 			// Its graph build left the pass out (MakePass says why).
 			Frame::Driver::NoteStepLag(segment, client.id, what());
-			return true;
+			return false;
 		}
 		return StageStep(client, entry, part.SpecOf(entry), a_effect, a_compute, a_groups);
 	}

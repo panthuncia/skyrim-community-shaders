@@ -61,6 +61,18 @@ int main()
 		Require(Run(history, kDlss, 2), "a dropped run leaves the reset wanted");
 	}
 	{
+		// The game asks for the pass while the build it runs on has none: nothing is queued in those frames.
+		HistoryReset history;
+		(void)Run(history, kDlss, 0);
+		history.Stale();
+		for (int frame = 0; frame < 3; ++frame) {
+			Require(history.Next(kDlss, 0) != nullptr, "each frame that queued nothing leaves the reset wanted");
+			history.Stale();
+		}
+		Require(Run(history, kDlss, 0), "the first queued run resets");
+		Require(!Run(history, kDlss, 0), "and only that one");
+	}
+	{
 		// A command list may outlive the history.
 		std::shared_ptr<HistoryReset::Order> order;
 		{

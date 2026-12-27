@@ -857,8 +857,10 @@ void Upscaling::Upscale()
 {
 	ZoneScoped;
 
-	if (IsWindowMinimized())
+	if (IsWindowMinimized()) {
+		Streamline::NoteWorldWithoutUpscaler();
 		return;
+	}
 
 	auto state = globals::state;
 	const auto method = FrameUpscaleMethod();
@@ -905,6 +907,8 @@ void Upscaling::Upscale()
 		}
 		// Without an upscaled image the frame shows kMAIN at the render size. Logged, up to a bound.
 		if (result != Streamline::EvaluationResult::kReady) {
+			// The world was drawn, so the next evaluate's history is of an older view.
+			Streamline::NoteWorldWithoutUpscaler();
 			static std::atomic<std::uint32_t> s_logged{ 0 };
 			if (s_logged.fetch_add(1, std::memory_order_relaxed) < 64)
 				logger::warn("[Upscaling] render frame {}: the evaluate (method {}) was {}; kMAIN is not upscaled", Snapshot::Render().frame, static_cast<int>(method),

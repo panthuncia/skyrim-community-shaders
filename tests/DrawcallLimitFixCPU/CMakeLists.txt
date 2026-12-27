@@ -70,6 +70,7 @@ dclf_test(DclfLodFadeTests LodFadeTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
 dclf_test(DueMenuTests DueMenuTests.cpp)
 dclf_test(HistoryResetTests HistoryResetTests.cpp)
+dclf_test(SlotParityTests SlotParityTests.cpp)
 dclf_test(UpscalerMemoryTests UpscalerMemoryTests.cpp)
 # When the readers of the cloud occlusion may use it.
 dclf_test(CloudCaptureWindowTests CloudCaptureWindowTests.cpp)
