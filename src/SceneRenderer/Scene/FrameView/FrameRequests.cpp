@@ -21,6 +21,8 @@
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Views.h"
+#include "SceneRenderer/Gpu/ScenePublish.h"
+#include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/SceneEvents.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
@@ -489,10 +491,16 @@ namespace SceneRenderer::Scene
 				continue;
 			if (CatchUpSwitch(*switchNode))
 				++caughtUp;
-			else
-				// The engine's own update of the switch may have made the child current first, and it raises no event. Until the mirror
-				// has it the child stays out of the scene. The catch-up's event pushes the switch itself.
+			else {
+				// The engine's own update of the switch may have made the child current first (a harvested plant's), and it raises no event.
+				// So this does what the event's handler does: until its placements are published and the mirror has the switch, the
+				// child stays out of the scene.
+				if (const auto selection = Engine::SelectionOf(*switchNode, Engine::ReadSwitch(*switchNode)); selection.child && selection.current) {
+					ScenePublish::PublishPlacementsUnder(selection.child);
+					WriterPublish::OnSubtreeUpdated(selection.child);
+				}
 				PushSwitch(switchNode);
+			}
 		}
 		channels.catchUps.fetch_add(caughtUp, std::memory_order_relaxed);
 		channels.catchUpNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
