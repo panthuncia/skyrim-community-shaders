@@ -144,6 +144,8 @@ namespace DCLF::Schedule
 			"shadows.view",
 			"shadows.cull-counters",
 			"core.shadow-direct",
+			// Closes the detected openings behind which no caster drew.
+			"interior-sun.window-close",
 		};
 		// First person's colour epoch, in the game's order: the opaque draws (the CPU pipeline's in its site), the membranes on them, then the
 		// blended part back to front. Its depth work lives in the depth epoch.
