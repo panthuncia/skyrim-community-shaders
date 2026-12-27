@@ -429,6 +429,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 				return "movie";
 			case ParkReason::Interface:
 				return "interface";
+			case ParkReason::Closing:
+				return "closing";
 			default:
 				return "unknown";
 			}

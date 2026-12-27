@@ -98,6 +98,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		LoadingScreen,  // the loading screen's serving loop
 		MovieTick,      // a Bink tick
 		Interface,      // a routed update whose interface the producer draws
+		Closing,        // the game closes with a settings save unfinished
 		Count
 	};
 

@@ -37,6 +37,7 @@
 #include "Input/CursorGate.h"
 #include "Menu.h"
 #include "Menu/HardwareCursor.h"
+#include "NativeMenu/NativeMenu.h"
 #include "RenderGraph/Native/FreeSlice.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/PluginPresents.h"
@@ -1192,8 +1193,10 @@ namespace Hooks
 #endif
 			// The main loop ends after this update. A quit from the menu or the console sends no WM_CLOSE, and the process can end without
 			// its exit handlers.
-			if (a_this->GetRuntimeData().quitGame)
+			if (a_this->GetRuntimeData().quitGame) {
 				Diagnostics::Sections::Recovery::Closing();
+				NativeMenu::FinishSaves();
+			}
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
