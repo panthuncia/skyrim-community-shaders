@@ -126,7 +126,7 @@ namespace RenderGraph::Engine::ImageSpace
 		void WorldScopeRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows)
 		{
 			const auto fields = Frame::PostChain::ReadWorld();
-			const auto parity = static_cast<std::uint16_t>(Frame::Driver::Current().parity);
+			const auto parity = static_cast<std::uint16_t>(FrameAnchors::DescribedParity());
 			const bool key = FrameAnchors::DescribingKey();
 			for (std::uint32_t entry = 0; entry < a_part.count; ++entry)
 				if (const auto row = a_part.RowOf(entry); row < 256 && WorldStepOn(a_part.keys[entry], fields, parity, key))

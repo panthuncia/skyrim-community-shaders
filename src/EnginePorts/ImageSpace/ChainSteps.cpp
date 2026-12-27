@@ -223,7 +223,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return *routed && (wanted || !*direct);
 		}
 
-		/** @brief Per-frame variants such as the parities are all on. TAA only gets the history its frame slot's parity selects. */
+		/** @brief Variants the engine picks late, such as its parities, are all on. TAA only gets the history the described slot's parity selects. */
 		void ChainRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows)
 		{
 			const auto& frame = Frame::Driver::Current();
@@ -246,7 +246,7 @@ namespace RenderGraph::Engine::ImageSpace
 				if (route == ChainRoute::kDofRouted ? !routed || frame.post.taa : route != ChainRoute::kAny && (route == ChainRoute::kRouted) != routed)
 					continue;
 				// TAA's history pair is CS's. A frame slot writes one history and reads the other.
-				if (group == ChainGroup::kTaa && !key && !part.copy[entry] && Variant::HighParity(part.keys[entry].variant) != (frame.parity & 1u))
+				if (group == ChainGroup::kTaa && !key && !part.copy[entry] && Variant::HighParity(part.keys[entry].variant) != FrameAnchors::DescribedParity())
 					continue;
 				const auto row = part.rowBase + entry;
 				if (row < 256)

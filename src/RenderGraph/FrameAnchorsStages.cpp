@@ -14,6 +14,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/Frame/Revision.h"
+#include "RenderGraph/Frame/SlotParity.h"
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/Testing/GraphFrames.h"
 #include "Snapshot/EngineReads.h"
@@ -28,6 +29,7 @@
 #include <algorithm>
 #include <bit>
 #include <optional>
+#include <ranges>
 
 namespace FrameAnchors
 {
@@ -72,14 +74,14 @@ namespace FrameAnchors
 			}
 		}
 
-		/** @brief A declared segment's fields against its attached build. a_keyed cuts it to what the build's key has present. */
-		SegmentFields DescribeDeclared(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, bool a_keyed = true)
+		/** @brief A declared segment's fields against its attached build, for the frame slots of a_parity. a_keyed cuts it to what the build's key has present. */
+		SegmentFields DescribeDeclared(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, std::uint32_t a_parity, bool a_keyed = true)
 		{
 			if (!a_declaredByKind || !a_state.host)
-				return DescribeDeclaredFrom(a_state, a_declared, a_declaredByKind, nullptr, nullptr, 0, nullptr, false);
+				return DescribeDeclaredFrom(a_state, a_declared, a_declaredByKind, nullptr, nullptr, 0, nullptr, false, a_parity);
 			const auto key = a_state.declaredKeys[a_declared].load(std::memory_order_acquire);
 			return DescribeDeclaredFrom(a_state, a_declared, a_declaredByKind, a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire),
-				a_state.declaredPasses[a_declared].load(std::memory_order_acquire), a_state.host->BuildGeneration(EpochOfDeclared(a_declared)), key.get(), a_keyed);
+				a_state.declaredPasses[a_declared].load(std::memory_order_acquire), a_state.host->BuildGeneration(EpochOfDeclared(a_declared)), key.get(), a_keyed, a_parity);
 		}
 
 		/**
@@ -152,7 +154,7 @@ namespace FrameAnchors
 			const bool stillStaged = a_world && host.StagedGeneration(epoch) != 0;
 			// The frame's description cut to the attached build's key, and the full one. Taps treat the difference as lagged work.
 			// Described once: the cut to the key comes after the clients' rows, which see the key either way.
-			a_state.frameWanted[a_declared] = DescribeDeclared(a_state, a_declared, a_world, false);
+			a_state.frameWanted[a_declared] = DescribeDeclared(a_state, a_declared, a_world, a_frame.parity, false);
 			SegmentFields wanted = a_state.frameWanted[a_declared];
 			if (a_world && wanted.graph)
 				if (const auto built = a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire)) {
@@ -162,14 +164,14 @@ namespace FrameAnchors
 			// A stage outside its frame kinds still gets a first schedule recorded ahead for every slot.
 			// After a kind switch its first frames may lag, but are never blank.
 			if (!a_world && host.StagedGeneration(epoch) == 0) {
-				const SegmentFields ahead = DescribeDeclared(a_state, a_declared, true);
+				const SegmentFields ahead = DescribeDeclared(a_state, a_declared, true, a_frame.parity);
 				for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight && ahead.graph; ++s) {
 					auto& kept = a_state.schedule[a_declared][s];
 					if (kept.recording && host.EpochRecordingCurrent(*kept.recording) && !OutOfDate(host, *kept.recording, s) &&
 						!HeldOlderRevision(kept.recording))
 						continue;
-					// Parity fields fit only the slots of this frame's parity.
-					if (s % 2 != a_frame.parity)
+					// The other parity's slots are described in the next frame.
+					if (RenderGraph::Frame::ParityOfSlot(s) != a_frame.parity)
 						continue;
 					const auto entry = RequestDeclared(a_state, a_declared, ahead, s, a_frame.frame, " (ahead, for the next frame of its kinds)");
 					auto ready = recordings.cache.RecordingOf(*entry);
@@ -193,14 +195,20 @@ namespace FrameAnchors
 			const bool retimed = active.recording && !host.EpochRecordingTimestampsCurrent(*active.recording);
 			// While a build is staged the attached graph's bindings are frozen, so slots keep what they have.
 			bool waits = false;
+			// What each slot has to run on for this frame's values. The current slot's is wanted.
+			const auto describe = [&](std::uint32_t a_parity) { return DescribeDeclared(a_state, a_declared, a_world, a_parity); };
+			RenderGraph::Frame::SlotDescriptions<SegmentFields, decltype(describe)> bySlot(describe);
+			bySlot.Set(slot, wanted);
 			if (!(active.recording && active.fields == wanted && !heldRevision && !backingsMoved && !retimed) && !stillStaged) {
 				std::shared_ptr<SegmentRecording> entry;
 				for (std::uint32_t ahead = 0; ahead < RenderGraphRuntime::kGameFramesInFlight; ++ahead) {
-					auto requested = RequestDeclared(a_state, a_declared, wanted, (slot + ahead) % RenderGraphRuntime::kGameFramesInFlight, a_frame.frame, "");
+					const std::uint32_t s = (slot + ahead) % RenderGraphRuntime::kGameFramesInFlight;
+					auto requested = RequestDeclared(a_state, a_declared, bySlot.Of(s), s, a_frame.frame, "");
 					if (ahead == 0)
 						entry = std::move(requested);
 				}
-				const auto hash = RenderGraph::Frame::FieldsHash(wanted);
+				// Slot 0's description stands for the wait, whichever slot's frame this is.
+				const auto hash = RenderGraph::Frame::FieldsHash(bySlot.Of(0));
 				if (a_state.waitHash[a_declared] != hash) {
 					a_state.waitHash[a_declared] = hash;
 					a_state.waitFrame[a_declared] = a_frame.frame;
@@ -220,18 +228,27 @@ namespace FrameAnchors
 					// The UI stage switches its other slots at this boundary too, once their recordings are ready.
 					for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight && declaredInfo[a_declared].switchesEverySlot; ++s) {
 						auto& other = a_state.schedule[a_declared][s];
-						if (s == slot || (other.recording && other.fields == wanted))
+						if (s == slot)
 							continue;
-						const auto otherEntry = RequestDeclared(a_state, a_declared, wanted, s, a_frame.frame, "");
+						const auto& otherWanted = bySlot.Of(s);
+						if (other.recording && other.fields == otherWanted)
+							continue;
+						const auto otherEntry = RequestDeclared(a_state, a_declared, otherWanted, s, a_frame.frame, "");
 						auto otherReady = recordings.cache.RecordingOf(*otherEntry);
 						if (otherReady && host.EpochRecordingCurrent(*otherReady) && host.EpochRecordingVersionsCurrent(*otherReady, s))
-							other = { wanted, std::move(otherReady), active.built };
+							other = { otherWanted, std::move(otherReady), active.built };
 					}
 				}
 			}
 			// Nothing waits any more, so the next wait for the same description counts from its own frame.
-			if (!waits && std::ranges::all_of(a_state.schedule[a_declared], [&](const auto& a_slot) { return a_slot.recording && a_slot.fields == wanted; }))
-				a_state.waitHash[a_declared] = 0;
+			if (a_state.waitHash[a_declared] && !waits) {
+				const auto runs = [&](std::uint32_t a_slot) {
+					const auto& scheduled = a_state.schedule[a_declared][a_slot];
+					return scheduled.recording && scheduled.fields == bySlot.Of(a_slot);
+				};
+				if (std::ranges::all_of(std::views::iota(0u, RenderGraphRuntime::kGameFramesInFlight), runs))
+					a_state.waitHash[a_declared] = 0;
+			}
 			if (!active.recording) {
 				wanted.graph = 0;
 				return wanted;
@@ -270,7 +287,7 @@ namespace FrameAnchors
 					use.clock += (std::min)(0.1, std::chrono::duration<double>(now - use.last).count());
 				use.last = now;
 				a_state.describingKey = true;
-				const SegmentFields wanted = DescribeDeclaredFrom(a_state, a_declared, true, snapshot, nullptr, 1, nullptr, false);
+				const SegmentFields wanted = DescribeDeclaredFrom(a_state, a_declared, true, snapshot, nullptr, 1, nullptr, false, a_frame.parity);
 				a_state.describingKey = false;
 				if (wanted.graph) {
 					for (std::size_t i = 0; i < clients.size(); ++i) {
@@ -668,9 +685,10 @@ namespace FrameAnchors
 
 	namespace detail
 	{
-		/** @brief A declared segment's fields for a frame against a build. a_keyed cuts it to what the key has present. */
+		/** @brief A declared segment's fields for a frame on a slot of a_parity against a build. a_keyed cuts it to what the key has present. */
 		SegmentFields DescribeDeclaredFrom(State& a_state, std::uint32_t a_declared, bool a_declaredByKind, const std::shared_ptr<const Snapshot>& a_built,
-			const std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>& a_passes, std::uint64_t a_graph, const BuildKey* a_key, bool a_keyed)
+			const std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>>& a_passes, std::uint64_t a_graph, const BuildKey* a_key, bool a_keyed,
+			std::uint32_t a_parity)
 		{
 			SegmentFields fields;
 			fields.declared = a_declaredByKind;
@@ -687,6 +705,7 @@ namespace FrameAnchors
 				return fields;
 			}
 			fields.clients = static_cast<std::uint32_t>(clients.size());
+			a_state.describingParity = a_parity;
 			for (const auto& client : clients)
 				if (client->rows) {
 					std::array<std::uint64_t, 4> rows{};
@@ -1114,6 +1133,11 @@ namespace FrameAnchors
 		return Anchors().describingKey;
 	}
 
+	std::uint32_t DescribedParity()
+	{
+		return Anchors().describingParity;
+	}
+
 	std::optional<bool> DescribedBuildHasRow(std::uint32_t a_row)
 	{
 		const auto& state = Anchors();
@@ -1295,14 +1319,15 @@ namespace FrameAnchors
 		const auto ui = static_cast<std::uint32_t>(RenderGraph::Frame::SegmentId::Ui);
 		if (!state.declaredEpochs[ui] || state.host->StagedGeneration(EpochOfDeclared(ui)) != 0)
 			return;
-		const SegmentFields wanted = DescribeDeclared(state, ui, true);
-		if (!wanted.graph)
+		const auto describe = [&](std::uint32_t a_parity) { return DescribeDeclared(state, ui, true, a_parity); };
+		RenderGraph::Frame::SlotDescriptions<SegmentFields, decltype(describe)> wanted(describe);
+		if (!wanted.Of(0).graph)
 			return;
 		// Not waited for. The first Begin whose slot finds its recording done installs it as the slot's schedule (Schedule keeps the
 		// requested entries). Until then the stage is absent.
 		for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight; ++s)
-			(void)RequestDeclared(state, ui, wanted, s, 0, fmt::format(" (the first frame's, at {})", a_caller));
+			(void)RequestDeclared(state, ui, wanted.Of(s), s, 0, fmt::format(" (the first frame's, at {})", a_caller));
 		logger::info("[ORG] frame segments: the {}'s first schedule is asked for at {} for every frame slot (build {}); each slot switches it in when it is recorded",
-			declaredInfo[ui].names.label, a_caller, wanted.graph);
+			declaredInfo[ui].names.label, a_caller, wanted.Of(0).graph);
 	}
 }
