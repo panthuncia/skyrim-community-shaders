@@ -51,6 +51,11 @@ WINDOW_ENTRIES_ORG_RESOURCES(ORG_RESOURCE)
 #define INTERIOR_SUN_WINDOWS
 #include "Common/WindowShadow.hlsli"
 
+// A cascade's depth before its casters, where only a detected opening lets the sun in: just short of the far plane, which stays the
+// panes' own. Both formats of the sun map hold it, 16-bit and 32-bit. A depth from ClearOpeningNear to it counts as no caster.
+static const float ClearOpeningDepth = 65534.0 / 65535.0;
+static const float ClearOpeningNear = 65533.5 / 65535.0;
+
 #if defined(WINDOW_ENTRY_INIT)
 
 float InitializeDepthPS(float4 a_position : SV_Position) : SV_Depth
@@ -58,7 +63,7 @@ float InitializeDepthPS(float4 a_position : SV_Position) : SV_Depth
 	Texture2D<float> entries = ResourceDescriptorHeap[Init.Entries];
 	const float entry = entries.Load(int3(int2(a_position.xy) >> 1, 0));
 	if (WindowShadow::IsOpening(entry))
-		return WindowShadow::ClearOpeningDepth;
+		return ClearOpeningDepth;
 	return WindowShadow::Open(entry) ? 1.0 : 0.0;
 }
 
@@ -72,7 +77,7 @@ float CloseClearPS(float4 a_position : SV_Position) : SV_Target0
 	for (int y = 0; y < 2; ++y)
 		for (int x = 0; x < 2; ++x) {
 			const float depth = shadowMaps.Load(int4(first + int2(x, y), Close.Slice, 0));
-			clear = clear && depth >= WindowShadow::ClearOpeningNear && depth < 1.0;
+			clear = clear && depth >= ClearOpeningNear && depth < 1.0;
 		}
 	if (!clear)
 		discard;

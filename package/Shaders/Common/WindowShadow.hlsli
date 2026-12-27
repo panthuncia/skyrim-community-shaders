@@ -62,11 +62,6 @@ namespace WindowShadow
 	static const uint OpeningCode = 12u;
 	static const uint TransmitOnlyLevels = 3u;
 
-	// A cascade's depth before its casters, where only a detected opening lets the sun in: just short of the far plane, which stays the
-	// panes' own. A 24-bit depth holds it too. A depth from ClearOpeningNear to it counts as no caster.
-	static const float ClearOpeningDepth = 1.0 - 1.0 / 8388608.0;
-	static const float ClearOpeningNear = 1.0 - 1.0 / 4194304.0;
-
 	/// The depth as a code with its fraction, which entries round up: towards the room, so a wall just behind its pane is cut.
 	float DepthCode(float depth)
 	{
