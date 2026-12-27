@@ -320,9 +320,9 @@ float4 PSShow(V i) : SV_Target
 		auto& s = S();
 		if (!RenderGraph::Engine::Native::Active() || !Tripwire::EngineDevice() || !Tripwire::EngineContext())
 			return Fail("the native device or context is missing");
-		const auto costs = DrawcallLimitFix::GetPluginLocalMaps();
-		s.askedAtStart = costs.asked;
-		s.drawnAtStart = costs.drawn;
+		const auto maps = DrawcallLimitFix::GetPluginLocalMaps();
+		s.askedAtStart = maps.asked;
+		s.drawnAtStart = maps.drawn;
 		s.left = a_maps;
 		s.scene = a_scene;
 		s.running = true;
@@ -344,13 +344,9 @@ float4 PSShow(V i) : SV_Target
 	bool Check(std::string& a_error)
 	{
 		const auto& s = S();
-		const auto costs = DrawcallLimitFix::GetPluginLocalMaps();
 		const auto asked = Asked(), drawn = Drawn();
 		logger::info("[TEST] localmapplugin: {} maps asked for, {} drawn; {} depth reads, at least {:.1f}% as before the first map; {} map reads, at least {:.1f}% not black; {} updates without a free read",
 			asked, drawn, s.depthReads, s.leastSame * 100.0f, s.mapReads, s.leastDrawn * 100.0f, s.skipped);
-		if (costs.drawn)
-			logger::info("[TEST] localmapplugin: a map took {} us on the game thread and {} us on the render thread on average", costs.gameUs / costs.drawn,
-				costs.renderUs / costs.drawn);
 		if (!s.failed.empty())
 			a_error = "localmapplugin: " + s.failed;
 		else if (s.depth.empty())

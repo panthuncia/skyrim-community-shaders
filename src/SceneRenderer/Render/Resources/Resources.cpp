@@ -146,7 +146,6 @@ namespace SceneRenderer::Draws
 			assert(address % 16 == 0);
 			return address;
 		}
-
 	}
 }
 

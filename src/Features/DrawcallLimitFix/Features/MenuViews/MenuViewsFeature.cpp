@@ -111,10 +111,7 @@ namespace DCLF::Features::MenuViews
 	{
 		std::string Status()
 		{
-			const auto maps = Scenes::Native::PluginLocalMapCosts();
-			const auto each = [&](std::uint64_t a_sum) { return maps.drawn ? a_sum / maps.drawn : 0; };
-			return fmt::format("menu scenes: {}; plugins' local maps: {} asked for, {} drawn, {} us on the game thread and {} us on the render thread each",
-				Scenes::SceneDraws::Status(), maps.asked, maps.drawn, each(maps.gameUs), each(maps.renderUs));
+			return fmt::format("menu scenes: {}", Scenes::SceneDraws::Status());
 		}
 	}
 

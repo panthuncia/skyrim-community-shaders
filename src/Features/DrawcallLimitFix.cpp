@@ -196,8 +196,8 @@ SceneRenderer::Api::RaySceneAccess DrawcallLimitFix::GetRayScene()
 
 DrawcallLimitFix::PluginLocalMaps DrawcallLimitFix::GetPluginLocalMaps()
 {
-	const auto costs = DCLF::Features::MenuViews::Scenes::Native::PluginLocalMapCosts();
-	return { costs.asked, costs.drawn, costs.gameUs, costs.renderUs };
+	const auto counts = DCLF::Features::MenuViews::Scenes::Native::PluginLocalMapCounts();
+	return { counts.asked, counts.drawn };
 }
 
 DrawcallLimitFix::DrawCounts DrawcallLimitFix::GetDrawCounts()
