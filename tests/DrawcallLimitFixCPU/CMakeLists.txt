@@ -71,6 +71,8 @@ dclf_test(DclfLodEndsTests LodEndsTests.cpp)
 # The lights a full point light table keeps.
 dclf_test(DclfNearestLightsTests NearestLightsTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
+# What late look turns the drawn camera by.
+dclf_test(LookMathTests LookMathTests.cpp)
 dclf_test(DueMenuTests DueMenuTests.cpp)
 dclf_test(HistoryResetTests HistoryResetTests.cpp)
 dclf_test(SlotParityTests SlotParityTests.cpp)
