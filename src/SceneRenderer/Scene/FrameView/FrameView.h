@@ -96,8 +96,8 @@ namespace SceneRenderer::Scene
 		 */
 		struct InstalledFrame
 		{
-			std::shared_ptr<const ScenePublication> publication;
-			std::shared_ptr<const Tables> tables;
+			HeldPublication<"installed frame"> publication;
+			HeldTables<"installed frame (tables)"> tables;
 			std::shared_ptr<const Lookups> lookups;
 			std::shared_ptr<const PipelineCatalog> catalog;
 			std::uint32_t tablesGeneration = 0;
@@ -107,6 +107,9 @@ namespace SceneRenderer::Scene
 			bool notDrawing = true;   // NotDrawingYet as the game half left it
 			std::uint64_t stops = 0;  // the render side's stops the game half had applied (StopDrawing)
 		};
+		friend ::Snapshot::VersionHolds::Record* HoldsOf(const InstalledFrame& a_frame) { return a_frame.publication ? HoldsOf(*a_frame.publication) : nullptr; }
+		template <::Snapshot::VersionHolds::SiteName Site>
+		using HeldInstalledFrame = ::Snapshot::VersionHolds::Held<InstalledFrame, Site>;
 		/** @brief Game half, at its frame start's end: the copy its ticket carries. */
 		std::shared_ptr<const InstalledFrame> TakeInstalledFrame();
 		/** @brief Render half, frame start: the ticket's installed frame. Null (a frame on one thread) keeps reading the members. */
@@ -114,7 +117,7 @@ namespace SceneRenderer::Scene
 		/** @brief 0 before the first publication. A reader that keeps data checks it against EngineReleases::Alive. */
 		std::uint64_t InstalledSequence() const;
 		/** @brief For a reader whose slot indices must outlive the frame. */
-		std::shared_ptr<const void> InstalledRetirement() const;
+		std::shared_ptr<const RetirementNode> InstalledRetirement() const;
 
 		/**
 		 * @brief The four textures a ProjectedUV draw binds, at pixel slots 3, 8, 10 and 11. Engine globals that only the
@@ -253,7 +256,7 @@ namespace SceneRenderer::Scene
 		PublicationStats TakePublicationStats() { return std::exchange(publicationStats, PublicationStats{}); }
 		/** @brief Game thread, in the game half. Reads no coordinator state. Installs a_adopted when it is newer. */
 		void HandOverAtFrameStart(std::shared_ptr<const void> a_adopted);
-		const std::shared_ptr<const Tables>& AcceptedTables() const { return RenderSide() ? renderFrame->tables : acceptedTables; }
+		const std::shared_ptr<const Tables>& AcceptedTables() const { return RenderSide() ? renderFrame->tables.Shared() : acceptedTables.Shared(); }
 		const FrameCapture& GetFrameCapture() const { return frameCapture; }
 		/** @brief 0 before the first. Moves on a slot table reset or InvalidateVerdicts. */
 		std::uint32_t GetTablesGeneration() const { return RenderSide() ? renderFrame->tablesGeneration : frameTablesGeneration; }
@@ -357,7 +360,7 @@ namespace SceneRenderer::Scene
 		void PostPipelineConstants(std::uint32_t a_slot);
 		const Tables& View() const
 		{
-			const auto& tables = RenderSide() ? renderFrame->tables : acceptedTables;
+			const auto& tables = AcceptedTables();
 			return tables ? *tables : EmptyTables();
 		}
 		/** @brief Whether the caller reads the adopted installed frame: off the game side (GameSide) once one is adopted. */
@@ -395,14 +398,14 @@ namespace SceneRenderer::Scene
 		std::vector<std::vector<FadeSeedItem>> frameComponentSeeds;  // by coordinator component
 		std::shared_ptr<const Lookups> frameLookups;
 		std::shared_ptr<const PipelineCatalog> frameCatalog;
-		std::shared_ptr<const Tables> acceptedTables;
+		HeldTables<"the game half's tables"> acceptedTables;
 		bool loadingPosted = false;        // the load's marker is posted
 		std::uint64_t loadEpochNoted = 0;  // Snapshot::LoadEpoch at the last NoteLoadingScreen
 		bool loadSinceCapture = false;     // a load came since the last category capture (the next one is full)
 		std::vector<std::vector<std::shared_ptr<const void>>> frameComponentDeltas;
-		std::shared_ptr<const ScenePublication> installed;
+		HeldPublication<"the game half's publication"> installed;
 		// Render side (native): the installed frame its ticket carried, and its claims for FrameClaims from any thread.
-		std::shared_ptr<const InstalledFrame> renderFrame;
+		HeldInstalledFrame<"the render side's installed frame"> renderFrame;
 		org::async::PublishedValue<const SetSnapshot> renderClaims;
 		// Cursors into the log. The notes cursor never passes the deltas cursor. Null means the log's first node.
 		org::async::PublicationLog<PublicationDeltas>::Node* deltasCursor = nullptr;

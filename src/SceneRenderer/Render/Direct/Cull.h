@@ -10,6 +10,7 @@
 // Threads: CullBatch runs on any pool thread, a CullFrame is immutable once published, and KickCpuFrameState runs on the render thread.
 
 #include "SceneRenderer/Render/Direct/Direct.h"
+#include "SceneRenderer/Scene/Model/HeldVersion.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Shading/LodFade.h"
 
@@ -121,8 +122,8 @@ namespace SceneRenderer::Direct
 		DecalFadeFrame decalFade{};
 		// The tables and plain entries the frame's visibility batch is judged against.
 		std::uint64_t publication = 0;
-		std::shared_ptr<const void> retirement;
-		std::shared_ptr<const SceneTables> tables;
+		HeldRetirement<"CPU cull frame (retirement)"> retirement;
+		HeldTables<"CPU cull frame"> tables;
 		std::shared_ptr<const EntrySpace> candidates;
 		// False on an observer's frame, where the GPU's events report visibility instead.
 		bool reportsVisibility = true;

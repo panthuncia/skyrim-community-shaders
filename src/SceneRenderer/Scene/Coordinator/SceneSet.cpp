@@ -1119,7 +1119,7 @@ namespace SceneRenderer::Scene
 	{
 		if (!retirement.Open().Empty()) {
 			retirement.Open().lastPublication = publicationSequence;
-			publishedRetirement = retirement.Publish();
+			publishedRetirement = std::make_shared<const RetirementNode>(retirement.Publish(), publishedTables ? publishedTables->holds : nullptr);
 		}
 		RecycleRetired();
 	}
@@ -1659,8 +1659,8 @@ namespace SceneRenderer::Scene
 				std::atomic<bool> claimed{ false };
 				std::atomic<bool> busy{ false };  // released once done: the snapshot's writes with it
 			};
-			SceneTables* target = nullptr;              // the pool's (which never lets go of its snapshots)
-			std::shared_ptr<const SceneTables> source;  // the publication it is brought up to
+			SceneTables* target = nullptr;                 // the pool's (which never lets go of its snapshots)
+			HeldTables<"the spare tables' build"> source;  // the publication it is brought up to
 			std::shared_ptr<State> state;
 			std::vector<std::uint32_t> slots, causes;
 			std::vector<std::uint8_t> marks;
@@ -1920,7 +1920,9 @@ namespace SceneRenderer::Scene
 		{
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Retirement");
 			retirement.Open().lastPublication = publicationSequence;
-			publishedRetirement = retirement.Publish();
+			// The publication made of these tables takes the next number.
+			snapshot.holds = ::Snapshot::VersionHolds::Get().Begin(publicationSequence + 1);
+			publishedRetirement = std::make_shared<const RetirementNode>(retirement.Publish(), snapshot.holds);
 		}
 		publishedTables = target;
 		++publication.published;

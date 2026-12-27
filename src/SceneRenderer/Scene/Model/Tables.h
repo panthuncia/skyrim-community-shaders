@@ -21,6 +21,7 @@
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "SceneRenderer/Extensions/TableFamilies.h"
 #include "SceneRenderer/Runtime/KeptState.h"
+#include "SceneRenderer/Scene/Model/HeldVersion.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
@@ -488,6 +489,8 @@ namespace SceneRenderer
 			++objectsRetiring;
 		}
 		std::uint32_t CountLive() const { return static_cast<std::uint32_t>(objects.size() - objectFree.size() - objectsRetiring); }
+		// The retirement chain node is held by publications, not tables. A reader that keeps only tables keeps no slot from reuse.
+		::Snapshot::VersionHolds::Record* holds = nullptr;  // the version's holders, set as it is published
 		void GrowObjects(std::size_t a_count);
 		/** @brief Returns a slot to the free state, but not to the free list. Releases its owner and its block's. */
 		void ResetObject(std::uint32_t a_slot);
@@ -495,4 +498,5 @@ namespace SceneRenderer
 		void ClearFrame();
 		void Clear();
 	};
+	inline ::Snapshot::VersionHolds::Record* HoldsOf(const SceneTables& a_tables) { return a_tables.holds; }
 }

@@ -28,8 +28,8 @@ namespace DCLF::Features::Fades
 		/** @brief The frame's tables. The retirement hold keeps every node they name alive, so the producer may read them in a copy group member. */
 		struct BoundsInput
 		{
-			std::shared_ptr<const SceneTables> tables;
-			std::shared_ptr<const void> retirement;
+			HeldTables<"root bounds' input"> tables;
+			HeldRetirement<"root bounds' input (retirement)"> retirement;
 		};
 
 		Api::FrameRowSetId boundsPool;

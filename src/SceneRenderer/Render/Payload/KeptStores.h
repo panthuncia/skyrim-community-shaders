@@ -5,6 +5,7 @@
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Render/Main/FrameLayout.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
+#include "SceneRenderer/Scene/Model/HeldVersion.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 
 // Stores kept across frames and journalled, so a buffer is sent only what changed since its content epoch.
@@ -171,7 +172,7 @@ namespace SceneRenderer::Draws
 	/** @brief The scene streams of one set of tables, updated once and read by every build and commit as immutable views. */
 	struct StreamViews
 	{
-		std::shared_ptr<const SceneTables> tables;
+		HeldTables<"scene streams, of draws or a payload"> tables;
 		std::uint32_t generation = 0;
 		ObjectRecordsOut objects;
 		ExtrasOut extras;

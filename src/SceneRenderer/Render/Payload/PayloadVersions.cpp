@@ -306,7 +306,7 @@ namespace SceneRenderer::Draws
 
 	namespace PayloadPools
 	{
-		std::shared_ptr<const PayloadSource> MakeSource(std::shared_ptr<const void> a_keep, const StreamViews& a_views, const MainPayload* a_main,
+		std::shared_ptr<const PayloadSource> MakeSource(::Snapshot::VersionHolds::Held<void, "payload source"> a_keep, const StreamViews& a_views, const MainPayload* a_main,
 			const ShadowPayload* a_shadow)
 		{
 			DCLF_ZONE("CS.DCLF.Payload.Source");

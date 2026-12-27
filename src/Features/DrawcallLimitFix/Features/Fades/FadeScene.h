@@ -9,6 +9,7 @@
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Readback/Readbacks.h"
+#include "SceneRenderer/Scene/Model/HeldVersion.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -76,8 +77,8 @@ namespace DCLF::Features::Fades
 				std::uint32_t levels = 0;
 				float blend = 0.0f;
 			};
-			std::uint64_t publication = 0;           // oldest publication among the stores' tables
-			std::shared_ptr<const void> retirement;  // the oldest publication's retirement node, which also holds every newer one
+			std::uint64_t publication = 0;                          // oldest publication among the stores' tables
+			HeldRetirement<"fade stores (retirement)"> retirement;  // the oldest publication's retirement node, which also holds every newer one
 			std::vector<Store> stores;
 		};
 		std::atomic<Stores*> ready{ nullptr };

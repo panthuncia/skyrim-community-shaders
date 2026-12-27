@@ -56,7 +56,7 @@ namespace DCLF::Diagnostics::MeshCapture
 	/** @brief The scene the frame drew. */
 	struct FrameScene
 	{
-		std::shared_ptr<const SceneTables> tables;  // immutable
+		HeldTables<"capture's mesh check"> tables;  // immutable
 		std::optional<PoolRanges> pool;
 		std::map<std::uint32_t, ObjectFacts> objects;  // of the drawn ones
 		std::map<std::uint32_t, ObjectFacts> stale;    // of every object whose shape has another mesh than its own, drawn in the frame or not

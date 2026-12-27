@@ -165,9 +165,9 @@ namespace DCLF::Features::Fades
 			writeBack.busy.fetch_add(1, std::memory_order_relaxed);
 			return;
 		}
-		std::shared_ptr<const SceneTables> tables = Scene::FrameView::Get().AcceptedTables();
+		HeldTables<"fade write-back task"> tables = Scene::FrameView::Get().AcceptedTables();
 		const std::uint64_t publication = Scene::FrameView::Get().InstalledSequence();
-		auto retirement = Scene::FrameView::Get().InstalledRetirement();
+		HeldRetirement<"fade write-back task (retirement)"> retirement = Scene::FrameView::Get().InstalledRetirement();
 		auto find = [fades = std::move(fades), tables, publication, retirement = std::move(retirement)] {
 			DCLF_ZONE("CS.DCLF.FadeWriteBack");
 			auto& state = *fades->fadeWriteBack;

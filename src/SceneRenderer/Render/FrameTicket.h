@@ -59,7 +59,7 @@ namespace SceneRenderer
 		mutable bool latePosesConfirmed = false;
 		// What the game half's frame start installed, which its renders adopt. Mutable because a parked render
 		// thread's last routed snapshot keeps the world's last ticket through the menu: the render side drops it once the world ended.
-		mutable std::shared_ptr<const Scene::FrameView::InstalledFrame> installed;
+		mutable Scene::FrameView::HeldInstalledFrame<"frame ticket"> installed;
 		::Snapshot::Holders::Live<FrameTicket> live;  // the holder table's DCLF.FrameTickets row
 	};
 }

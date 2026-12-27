@@ -58,8 +58,8 @@ namespace DCLF::Features::Fades
 			std::uint32_t sceneFrame = 0;
 			std::uint32_t previousStamp = Direct::kNoPreviousStamp;
 			std::uint64_t publication = 0;
-			std::shared_ptr<const void> retirement;
-			std::shared_ptr<const SceneTables> tables;
+			HeldRetirement<"fade stage's input (retirement)"> retirement;
+			HeldTables<"fade stage's input"> tables;
 			std::shared_ptr<const EntrySpace> candidates;
 			std::shared_ptr<FadeScene> scene;
 			FadeFrame frame{};

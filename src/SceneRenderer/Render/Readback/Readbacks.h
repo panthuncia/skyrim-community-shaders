@@ -9,6 +9,7 @@
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Readback/ArmedRegions.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
+#include "SceneRenderer/Scene/Model/HeldVersion.h"
 #include <Render/RunReadback.h>
 
 #include <OpenRenderGraph/Host/GpuPoint.h>
@@ -99,9 +100,9 @@ namespace SceneRenderer::Draws
 			};
 			std::uint32_t frame = 0;        // the scene frame of the batch the writes follow
 			std::uint64_t publication = 0;  // its nodes are alive while EngineReleases::Alive(publication)
-			std::shared_ptr<const SceneTables> tables;
+			HeldTables<"visibility writes"> tables;
 			std::shared_ptr<const EntrySpace> candidates;
-			std::shared_ptr<const void> retirement;  // keeps every named node alive until the write
+			HeldRetirement<"visibility writes (retirement)"> retirement;  // keeps every named node alive until the write
 			std::vector<Write> writes;
 			Writes* next = nullptr;
 		};
@@ -121,8 +122,8 @@ namespace SceneRenderer::Draws
 			bool reset = false;    // a CPU diff that reported every verdict again
 			bool complete = true;  // every change fit, so no verdict arrives a frame late
 			std::uint64_t publication = 0;
-			std::shared_ptr<const void> retirement;     // keeps the slots the events name theirs until decoded
-			std::shared_ptr<const SceneTables> tables;  // released only by the render thread
+			HeldRetirement<"visibility batch (retirement)"> retirement;  // keeps the slots the events name theirs until decoded
+			HeldTables<"visibility batch"> tables;                       // released only by the render thread
 			std::shared_ptr<const EntrySpace> candidates;
 			std::vector<VisibilityEvent> events;
 			Batch* next = nullptr;
@@ -133,8 +134,8 @@ namespace SceneRenderer::Draws
 			std::uint32_t frame = 0;
 			std::uint32_t resetEpoch = 0;
 			std::uint64_t publication = 0;
-			std::shared_ptr<const void> retirement;
-			std::shared_ptr<const SceneTables> tables;
+			HeldRetirement<"armed visibility region (retirement)"> retirement;
+			HeldTables<"armed visibility region"> tables;
 			std::shared_ptr<const EntrySpace> candidates;
 		};
 
@@ -173,7 +174,7 @@ namespace SceneRenderer::Draws
 		// Lock-free stack of prepared writes. The task pushes and Main::Update's entry takes all.
 		org::runtime::IntrusiveStack<Writes, &Writes::next> writes;
 		// Main thread state. The installed publication's tables at the last write pass, and the cut it wrote.
-		std::shared_ptr<const SceneTables> writtenTables;
+		HeldTables<"the last visibility write pass"> writtenTables;
 		Api::RootListView writtenRoots;  // valid while writtenTables is held
 		std::shared_ptr<const EntrySpace> writtenCandidates;
 		std::uint32_t cutWritten = 0;

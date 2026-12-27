@@ -97,7 +97,7 @@ objects, `PlayerCharacter` included, and their IDs can change with the load orde
     - A `Process` row names `limit` (and `maxItems` when it is a count). If the row's count legitimately differs
       between two equal rounds (an allocator's layout, a time window, what is loaded now), say why in `varies`.
     - A release queue whose oldest entry can be identified sets `watch = true` and reports the entry in
-      `Count::oldest` (any unit: only "is it still the same entry" is read).
+      `Count::oldest` (any unit: only "is it still the same entry" is read). `who` may name what keeps that entry.
 
 3. Annotate the member: `RE::NiPointer<RE::NiAVObject> held;  // holder: Feature.Thing`.
 4. Engine references the row lets go of go to `EngineReleases`, not out of scope on the thread that happens to
@@ -124,6 +124,21 @@ These run in every build. Each line below is an error.
 
 The holder table can be counted at any time: per row its name, bound, side, items, bytes, oldest, limit, maxItems, varies and
 holds, plus the scope epochs. Each side counts its own rows at its safe point.
+
+## Who holds an old scene version
+
+A scene version (the tables, their node in the retirement chain and the publications made of them) stays in memory while anything
+holds it, and so does everything retired after it. A member that keeps one is a `Snapshot::VersionHolds::Held` with a name:
+`HeldTables<"armed visibility region">`, `HeldRetirement`, `HeldPublication`. A plain `shared_ptr` member works too, but no report can
+name it. An object made for a version that others hold in turn has a `HoldsOf` beside it, so its holders are named as well.
+
+The row `DCLF.Coordinator.VersionsLeftBehind` counts versions still held 64 versions after they were replaced. It should be 0. When
+one stays, the log says once `[HOLDERS] stuck release: DCLF.Coordinator.VersionsLeftBehind ... held by: ...`. A census has the same text as the row's
+`who`.
+
+Read the names from the inside out. "scene publication (tables) x1, installed frame x1, frame ticket x1" is one publication, kept by an
+installed frame that a frame ticket keeps. A publication or snapshot that no other name holds is in a queue, in a submitted frame's
+owners, or in a pointer without a name.
 
 ## Rows that are not bounded
 

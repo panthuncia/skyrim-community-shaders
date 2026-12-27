@@ -32,11 +32,14 @@ namespace SceneRenderer
 		/** @brief A publication's draws, built ahead by the snapshot builder and committed by the frames that install it. */
 		struct DrawPublication
 		{
-			std::shared_ptr<const SceneTables> tables;
+			HeldTables<"built draws"> tables;
+			friend ::Snapshot::VersionHolds::Record* HoldsOf(const DrawPublication& a_draws) { return a_draws.tables ? HoldsOf(*a_draws.tables) : nullptr; }
 			std::shared_ptr<const StreamViews> streams;
 			std::array<std::shared_ptr<MainPayload>, 2> payloads;  // kAsyncColour, kAsyncZPrepass
 			std::shared_ptr<ShadowPayload> shadow;                 // with its exclusions
 		};
+		template <::Snapshot::VersionHolds::SiteName Site>
+		using HeldDraws = ::Snapshot::VersionHolds::Held<DrawPublication, Site>;
 		/** @brief The main payload a publication's payload takes its parts from. The colour build's if present, else the Z-prepass's. */
 		static const MainPayload* NewestMainPayload(const DrawPublication& a_draws)
 		{
@@ -74,7 +77,7 @@ namespace SceneRenderer
 		/** @brief The coordinator's hand-off to the snapshot builder, latest wins. */
 		struct SnapshotWork
 		{
-			std::shared_ptr<const ScenePublication> publication;
+			HeldPublication<"the snapshot builder's work"> publication;
 			AheadContext context;
 			std::uint32_t frame = 0;
 			std::uint64_t world = 0;  // Holders::WorldStamp at the start of the pass that made the publication
@@ -83,8 +86,9 @@ namespace SceneRenderer
 		struct SceneSnapshot
 		{
 			std::uint64_t serial = 0;
-			std::shared_ptr<const ScenePublication> publication;
-			std::shared_ptr<const DrawPublication> draws;
+			HeldPublication<"scene snapshot"> publication;
+			friend ::Snapshot::VersionHolds::Record* HoldsOf(const SceneSnapshot& a_snapshot) { return a_snapshot.publication ? HoldsOf(*a_snapshot.publication) : nullptr; }
+			HeldDraws<"scene snapshot (draws)"> draws;
 			// Null without draws or when a version's build failed. A snapshot without one draws nothing.
 			std::shared_ptr<const ScenePayload> payload;
 			org::async::RevisionAssembler::Lease revision;
@@ -139,7 +143,7 @@ namespace SceneRenderer
 				return true;
 			return scenePassDoneFrame.load(std::memory_order_seq_cst) < snapshotTakenFrame.load(std::memory_order_acquire);
 		}
-		std::shared_ptr<const SceneSnapshot> adoptedSnapshot;
+		::Snapshot::VersionHolds::Held<SceneSnapshot, "the adopted snapshot"> adoptedSnapshot;
 		// The snapshot also holds the installed payload, so the builder releases it. Epochs read the frame payload's parts by value.
 		std::shared_ptr<const ScenePayload> installedPayload;
 		PayloadVersions framePayload;
@@ -207,7 +211,7 @@ namespace SceneRenderer
 			std::unique_ptr<SnapshotWork> work;
 			// Work taken while the gate is closed. The coordinator is not told it was taken, so it publishes no more meanwhile.
 			std::unique_ptr<SnapshotWork> held;
-			std::shared_ptr<const DrawPublication> draws;
+			HeldDraws<"the snapshot builder's draws"> draws;
 			// Published once per draws. A snapshot remade for the same draws keeps it.
 			std::shared_ptr<const ScenePayload> payload;
 			// The source whose versions are in flight. When a payload fails, its snapshot is posted without one and the next make rebuilds it.
@@ -246,8 +250,8 @@ namespace SceneRenderer
 			 */
 			struct Posted
 			{
-				std::shared_ptr<const ScenePublication> publication;
-				std::shared_ptr<const DrawPublication> draws;
+				HeldPublication<"the last posted snapshot"> publication;
+				HeldDraws<"the last posted snapshot (draws)"> draws;
 				std::shared_ptr<const ScenePayload> payload;
 				std::shared_ptr<const Direct::ViewBatchSet> viewBatches;  // its snapshot's (posted again with it)
 				org::async::RevisionAssembler::Lease revision;

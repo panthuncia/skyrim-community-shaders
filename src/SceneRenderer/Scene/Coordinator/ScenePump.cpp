@@ -350,6 +350,10 @@ namespace SceneRenderer::Scene
 						 return H::Count{ .items = stats.liveNodes + stats.returned };
 					 },
 			.holds = "a published retirement batch still named by a publication, or returned and not recycled" });
+		// Any count but zero is a leak: far more versions were published since than frames can be in flight.
+		H::Register({ .name = "DCLF.Coordinator.VersionsLeftBehind", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] {
+						 const auto [items, oldest] = ::Snapshot::VersionHolds::Get().LeftBehind();
+						 return H::Count{ .items = items, .oldest = oldest ? oldest->version.load(std::memory_order_relaxed) : 0 }; }, .watch = true, .holds = "a scene version still held long after newer ones replaced it (oldest: its publication)", .who = [] { return ::Snapshot::VersionHolds::DescribeOldest(); } });
 		H::Register({ .name = "DCLF.Coordinator.PlacementPlans", .bound = H::Bound::World, .side = H::Side::SceneLane, .count = [] {
 						 // Only movers and roots hold references. Out of the world a plan of the slots the table reset released (numbers only) waits
 						 // for the next world's first publication.

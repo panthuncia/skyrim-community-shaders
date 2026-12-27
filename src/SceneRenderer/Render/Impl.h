@@ -160,7 +160,7 @@ namespace SceneRenderer
 			std::uint32_t a_generation, std::uint32_t a_frame);
 		/** @brief Depth commit. Hands the last visibility events to the decode task and re-arms the readback range. */
 		void ArmVisibilityReadback(SceneBuffers& a_scene, CommitUploads& a_uploads);
-		std::shared_ptr<const DrawPublication> installedDraws;
+		HeldDraws<"the installed draws"> installedDraws;
 		/** @brief The installed tables' pipeline slots. A covering revision was made after their commit, so its latch holds them. */
 		std::uint32_t InstalledPipelineSlots() const
 		{

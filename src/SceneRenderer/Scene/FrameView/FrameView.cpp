@@ -111,10 +111,10 @@ namespace SceneRenderer::Scene
 		return publication ? publication->sequence : 0;
 	}
 
-	std::shared_ptr<const void> FrameView::InstalledRetirement() const
+	std::shared_ptr<const RetirementNode> FrameView::InstalledRetirement() const
 	{
 		const auto* publication = InstalledPublication();
-		return publication ? publication->retirementHold : nullptr;
+		return publication ? publication->retirementHold.Shared() : nullptr;
 	}
 
 	std::shared_ptr<const FrameView::InstalledFrame> FrameView::TakeInstalledFrame()
@@ -142,7 +142,7 @@ namespace SceneRenderer::Scene
 		Toggles::Get().InstallFrame(a_frame->toggles);
 		// The replaced frame may hold the last reference to a publication: it goes through the frame lane, like the tickets.
 		if (renderFrame)
-			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::move(renderFrame));
+			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, renderFrame.Take());
 		renderFrame = std::move(a_frame);
 	}
 
@@ -222,7 +222,7 @@ namespace SceneRenderer::Scene
 			channels.publicationLog.Release(note);
 			TracyPlot("CS.DCLF.InstallDelayFrames", static_cast<std::int64_t>(SceneStep() - adopted->commitFrame));
 			publicationStats.skipped += installed ? sequence - installed->sequence - 1 : 0;
-			ReturnPublication(std::move(installed));
+			ReturnPublication(installed.Take());
 			installed = std::move(adopted);
 			installPending = true;
 			++publicationStats.installed;
@@ -281,7 +281,7 @@ namespace SceneRenderer::Scene
 	void FrameView::LeaveWorldGameSide()
 	{
 		StopDrawing();
-		ReturnPublication(std::move(installed));
+		ReturnPublication(installed.Take());
 		acceptedTables.reset();
 		frameLookups.reset();
 		frameCatalog.reset();
@@ -331,7 +331,7 @@ namespace SceneRenderer::Scene
 	{
 		renderClaims.Publish(nullptr);
 		if (renderFrame)
-			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::move(renderFrame));
+			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, renderFrame.Take());
 	}
 
 	void FrameView::ApplyAskedStops()

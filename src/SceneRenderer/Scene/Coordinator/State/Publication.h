@@ -25,7 +25,7 @@ namespace SceneRenderer::Scene
 		// Each material record is about 2.4 KB.
 		static constexpr std::size_t kReplayMaterialGrain = 32;
 		std::shared_ptr<SceneTables> publishedTables;
-		std::shared_ptr<const void> publishedRetirement;
+		std::shared_ptr<const RetirementNode> publishedRetirement;
 		using PublicationDeltas = SceneRenderer::PublicationDeltas;
 		std::uint64_t publicationSequence = 0;
 		std::uint32_t publicationCommitFrame = 0;    // the commit the next publication applies
