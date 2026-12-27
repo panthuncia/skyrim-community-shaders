@@ -18,6 +18,7 @@
 #include "SceneRenderer/Render/Revision/Shapes.h"
 #include "Utils/Zones.h"
 
+#include <OpenRenderGraph/DeviceMemory.h>
 #include <Resources/ExternalTextureResource.h>
 #include <Resources/PixelBuffer.h>
 #include <rhi.h>
@@ -207,7 +208,7 @@ namespace SceneRenderer::Direct::detail
 				desc.texture.width = targets->width;
 				desc.texture.height = targets->height;
 				desc.texture.optimizedClear = &clear;
-				ok = device.CreateCommittedResource(desc, targets->depth) == rhi::Result::Ok && targets->depth;
+				ok = org::memory::CreateCommittedResource(device, desc, targets->depth) == rhi::Result::Ok && targets->depth;
 			}
 			if (ok) {
 				targets->depthResource = targets->depth->GetHandle();

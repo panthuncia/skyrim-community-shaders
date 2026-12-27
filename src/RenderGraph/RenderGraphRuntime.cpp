@@ -20,6 +20,7 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/SizeHistory.h"
 #include "RenderGraph/GraphSwitches.h"
+#include "RenderGraph/MemoryWait.h"
 #include "RenderGraph/PassCapture.h"
 #include "RenderGraph/ShaderHazards.h"
 #include "RenderGraphRuntimeInternal.h"
@@ -280,6 +281,7 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 		if (!state->graphRuntime)
 			CouldNotStart("no ORG runtime was made with the device");
 		desc.runtime = state->graphRuntime;
+		RenderGraph::InstallMemoryGate();
 		state->host = std::make_unique<org::GraphHost>(std::move(desc));
 		// The build manager makes every rebuild off the render thread and attaches it at a frame boundary.
 		// An epoch with no graph is still built at its first submission.
