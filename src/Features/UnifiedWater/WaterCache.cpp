@@ -191,6 +191,22 @@ bool WaterCache::RegenerateCaches(bool a_atStart)
 	return GenerateCaches(a_atStart);
 }
 
+bool WaterCache::DropForms()
+{
+	async.cancelled.store(true);
+	while (IsBuildRunning())
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	async.cancelled.store(false);
+
+	cacheMap.store(std::make_shared<const CacheMap>());
+	{
+		std::scoped_lock lock(currentCacheMutex);
+		currentCache.reset();
+		currentWorldSpace.clear();
+	}
+	return HasBuildFailed();
+}
+
 bool WaterCache::LoadCaches()
 {
 	const auto t0 = std::chrono::steady_clock::now();
@@ -310,7 +326,9 @@ bool WaterCache::GenerateCaches(bool a_atStart)
 			DiskCache cache = {};
 			const auto name = std::format("{}_cache.wc", editorID);
 			const auto success = BuildDiskCache(worldSpace, cache) && TryWriteCacheToFile(name, cache.header, cache.instructions);
-			if (success) {
+			if (!success && async.cancelled.load()) {
+				async.failed.store(true, std::memory_order_relaxed);
+			} else if (success) {
 				logger::debug("[Unified Water] [Cache] {} generation complete", editorID);
 			} else {
 				async.failed.store(true, std::memory_order_relaxed);
@@ -375,6 +393,9 @@ void WaterCache::BuildPreCache(RE::TESWorldSpace* worldSpace, PreCache& cache)
 
 bool WaterCache::BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCache)
 {
+	if (async.cancelled.load())
+		return false;
+
 	const auto t0 = std::chrono::steady_clock::now();
 
 	diskCache.header = {};
@@ -439,6 +460,8 @@ bool WaterCache::BuildDiskCache(RE::TESWorldSpace* worldSpace, DiskCache& diskCa
 	RE::FormID firstUnresolvedFormID = 0;
 
 	for (auto y = minY; y <= maxY; ++y) {
+		if (async.cancelled.load())
+			return false;
 		for (auto x = minX; x <= maxX; ++x) {
 			const int32_t idx = (y - minY) * hdr.width + x - minX;
 

@@ -33,9 +33,9 @@ namespace Util::FormReload
 	std::uint32_t Generation() noexcept;
 
 	/**
-	* @brief A worker's hold on the game's forms: none is freed while it lives, and the main thread waits for it before it frees them.
-	* Keep it short. It never waits: it is false while the forms are being loaded again, and the worker then reads none. Not for
-	* the render thread, which is parked meanwhile, nor for the main thread.
+	* @brief A worker's or the menu's hold on the game's forms: none is freed while it lives, and the main thread waits for it before it frees them.
+	* Keep it short. It never waits: it is false while the forms are being loaded again, and the worker then reads none. The menu
+	* takes one too where it reads forms: the loading screen draws it meanwhile, on a thread of its own.
 	*/
 	class Reading
 	{
