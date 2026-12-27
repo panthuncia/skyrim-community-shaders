@@ -210,16 +210,18 @@ def summary(capture):
     if bad:
         findings.append(("NaN or infinity in the frame's buffers:", grouped(bad)))
     if pictures:
-        about.append(f"NaN and infinity were looked for in {', '.join(p['buffer'] for p in pictures)}")
-    else:
-        notes.append(("No buffer was looked through for NaN and infinity: the capture has no screen/surface.", []))
+        about.append(f"pictures looked through for NaN and infinity: {', '.join(p['buffer'] for p in pictures)}")
 
     frame = capture.frame
     if not frame:
         notes.append(("There is no frame/, so nothing is known of the frame's passes: " + sections.get("frame/", "the capture is from a version without one."), []))
     else:
         frame_summary(frame, findings, notes, about)
-    contents_summary(capture.lines("frame/contents.jsonl"), findings, notes, about)
+    rows = capture.lines("frame/contents.jsonl")
+    contents_summary(rows, findings, notes, about)
+    looked = values_summary(rows, capture.copied, compute_passes(frame) if frame else set(), findings, notes, about)
+    if not pictures and not looked:
+        notes.append(("Nothing was looked through for NaN and infinity: the capture has no screen/surface and no copies.", []))
     return summary_text(about, findings, notes)
 
 
@@ -238,7 +240,7 @@ def summary_text(about, findings, notes):
 
 def contents_summary(rows, findings, notes, about):
     """What the copies of the anchor frame say (frame/contents.jsonl)."""
-    epochs, passes, copies, missing, stale, words, changed, nans = [], {}, 0, [], [], [], [], {}
+    epochs, copies, missing, stale, words, changed = [], 0, [], [], [], []
     for row in rows:
         if row["kind"] == "epoch":
             epochs.append(row["name"])
@@ -250,12 +252,8 @@ def contents_summary(rows, findings, notes, about):
             if commands.get("otherWords"):
                 words.append(f"{row['name']}: {commands['otherWords']} of {commands['words']} words")
             changed += [f"{row['name']}: {re.sub(r'[0-9]+', '*', name)}" for name in commands.get("changedPasses", [])]
-        elif row["kind"] == "pass":
-            passes[row["epoch"], row["batch"], row["pass"]] = row["name"]
-        elif not row.get("input"):
+        elif row["kind"] == "copy" and not row.get("input"):
             copies += 1
-            if row.get("nan"):
-                nans.setdefault(row["name"], f"{row['name']}: first in {passes[row['epoch'], row['batch'], row['pass']]}, {row['nan']} of {row['texels']} texels")
     if epochs:
         about.append(f"anchor frame: {copies} copies of what the passes of {len(epochs) - len(missing)} epochs wrote")
     if missing:
@@ -266,8 +264,54 @@ def contents_summary(rows, findings, notes, about):
         notes.append(("Kept recordings whose commands have other numbers than recording them again gave (descriptors made anew have other indices):", grouped(words)))
     if changed:
         notes.append((f"{len(changed)} passes of kept recordings have changed since, and their commands have not:" if not stale and not words else f"{len(changed)} passes of kept recordings have changed since:", grouped(changed)))
-    if nans:
-        notes.append(("NaN in what passes wrote ('trace' follows one back):", grouped(nans.values())))
+
+
+def compute_passes(frame):
+    """The names of the passes that set no render target or depth, so whose work cannot be draws."""
+    drawing = {run.name for run in frame.runs if any(command["op"] == "targets" for command in run.commands)}
+    return {run.name for run in frame.runs if run.work()} - drawing
+
+
+def values_summary(rows, data_of, compute, findings, notes, about):
+    """NaN and infinity in every copy of the anchor frame that can hold one. Returns how many copies were looked through."""
+    from contents import non_finite  # contents imports this module
+
+    place = ("epoch", "batch", "pass", "name", "mip", "slice")
+    # A resource copied in full mostly has a reduced picture too, whose counts are of all its texels.
+    counted = {tuple(row.get(key) for key in place) for row in rows if row["kind"] == "copy" and "nan" in row}
+    passes, looked, unread = {}, {"textures": 0, "buffers": 0}, set()
+    drawn, dispatched, before, buffers = {}, {}, {}, {}
+    for row in rows:
+        if row["kind"] == "pass":
+            passes[row["epoch"], row["batch"], row["pass"]] = row["name"]
+        if row["kind"] != "copy" or ("nan" not in row and tuple(row.get(key) for key in place) in counted):
+            continue
+        buffer = row.get("what") == "buffer"
+        found = non_finite(row, b"" if "nan" in row else data_of(row))
+        if not found:
+            if re.search(r"Float|_[US]F16", row["format"]):
+                unread.add(f"{row['name']}: {row['format']}")
+            continue
+        looked["buffers" if buffer else "textures"] += 1
+        nan, infinite, count = found
+        if nan or infinite:
+            name = passes[row["epoch"], row["batch"], row["pass"]]
+            into = before if row.get("input") else buffers if buffer else dispatched if name in compute else drawn
+            what = ", ".join(f"{n} {text}" for n, text in ((nan, "NaN"), (infinite, "infinite")) if n)
+            into.setdefault(row["name"], f"{row['name']}: first in {name}, {what} of {count} {'words' if buffer else 'texels'}")
+    if any(looked.values()):
+        about.append(f"copies looked through for NaN and infinity: {looked['textures']} of textures, {looked['buffers']} of buffers")
+    if drawn:
+        findings.append(("NaN or infinity in what passes drew ('trace' follows one back):", grouped(drawn.values())))
+    if dispatched:
+        notes.append(("NaN or infinity in what compute passes wrote (texels a pass skips keep what the memory held before):", grouped(dispatched.values())))
+    if before:
+        notes.append(("NaN or infinity that was there before the pass that reads or draws over it:", grouped(before.values())))
+    if buffers:
+        notes.append(("Words of buffers that are NaN or infinite if they are floats:", grouped(buffers.values())))
+    if unread:
+        notes.append(("Float copies in a format this tool cannot read:", grouped(sorted(unread))))
+    return sum(looked.values())
 
 
 def frame_summary(frame, findings, notes, about):

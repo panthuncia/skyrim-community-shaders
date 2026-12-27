@@ -68,6 +68,32 @@ def texel_format(name):
     return None
 
 
+def non_finite(row, data):
+    """(NaN, infinite, all) texels of a copy, or None when it does not say: no float format, or one that cannot be read here.
+    A buffer has no format: its words count that are NaN as the processor makes it, or infinite."""
+    if row["what"] == "buffer":
+        words = struct.unpack(f"<{len(data) // 4}I", data[: len(data) // 4 * 4])
+        return len(nan_words_of(words)), sum(word & 0x7FFFFFFF == 0x7F800000 for word in words), len(words)
+    if "nan" in row:
+        return row["nan"], row.get("inf", 0), row["texels"]
+    known = texel_format(row["format"]) if "Float" in row["format"] else None
+    if row["what"] != "full" or not known:
+        return None
+    size, decode = known
+    columns, nan, infinite = row.get("columns", row["width"]), 0, 0
+    # The bytes past a row's texels are not the texture's.
+    for line in range(row["rows"]):
+        start = line * row["rowPitch"]
+        texels = data[start:start + columns * size]
+        for at in range(0, len(texels) // size * size, size):
+            value = decode(texels[at:at + size])
+            if any(map(math.isnan, value)):
+                nan += 1
+            elif any(map(math.isinf, value)):
+                infinite += 1
+    return nan, infinite, columns * row["rows"]
+
+
 @dataclass
 class Value:
     """What a texel holds, or the mean of the texels around it."""
