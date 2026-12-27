@@ -486,7 +486,8 @@ void RenderUpperViewPixel(uint2 tid)
 #ifdef CLOUD_FAST_RECONSTRUCTION
 	uint2 traceDimensions;
 	TexVolLowAux.GetDimensions(traceDimensions.x, traceDimensions.y);
-	const float2 traceUv = (clamp(currentPosition, 0.0, float2(traceMaximum)) + 0.5) / traceDimensions;
+	const float2 tracePosition = clamp(currentPosition, 0.0, float2(traceMaximum));
+	const float2 traceUv = (tracePosition + 0.5) / traceDimensions;
 	CloudTemporalSample spatial;
 	spatial.transmittance = TexVolLowTr.SampleLevel(TransmittanceSampler, traceUv, 0);
 	spatial.color = TexVolLowLum.SampleLevel(TransmittanceSampler, traceUv, 0);
@@ -497,6 +498,19 @@ void RenderUpperViewPixel(uint2 tid)
 	bool currentValid = all(abs(background - sceneDepth) <= 0.064);
 	current = spatial;
 	motionDepth = spatial.metadata.x;
+	// Empty rays carry the distance to the edge of the cloud volume, often far nearer than the clouds. Filtered into the
+	// depth, it would move the sky beside a cloud too fast and drag the cloud's history out over it.
+	[branch] if (spatial.color.a > 0.0)
+	{
+		const float2 fraction = frac(tracePosition);
+		// Gather order: (0,1), (1,1), (1,0), (0,0).
+		const float4 weights = TexVolLowLum.GatherAlpha(TransmittanceSampler, traceUv) *
+		                       float4((1.0 - fraction.x) * fraction.y, fraction.x * fraction.y, fraction.x * (1.0 - fraction.y), (1.0 - fraction.x) * (1.0 - fraction.y));
+		const float weightSum = dot(weights, float4(1, 1, 1, 1));
+		if (weightSum > 0.0)
+			motionDepth = dot(TexVolLowAux.GatherRed(TransmittanceSampler, traceUv), weights) / weightSum;
+	}
+	const float spatialMotionDepth = motionDepth;
 	stormMotion = spatialStormMotion;
 	// Most sky pixels can use hardware bilinear filtering. At a depth edge
 	// keep the same per-tap rejection as the higher quality path.
@@ -516,6 +530,7 @@ void RenderUpperViewPixel(uint2 tid)
 	} else {
 #ifdef CLOUD_FAST_RECONSTRUCTION
 		motionMetadata = spatial.metadata;
+		motionMetadata.x = spatialMotionDepth;
 		motionOpacity = spatial.color.a;
 		stormMotion = spatialStormMotion;
 #else
@@ -553,7 +568,14 @@ void RenderUpperViewPixel(uint2 tid)
 		// The traced phase supplies its own current surface sample, so it keeps a
 		// history from another surface only to replace it with that sample below.
 		useHistory = traced || historyMatches;
-#ifndef CLOUD_FAST_RECONSTRUCTION
+#ifdef CLOUD_FAST_RECONSTRUCTION
+		// Every ray around this pixel saw clear sky, so cloud in a moving history has left it.
+		[branch] if (useHistory && currentValid && current.color.a == 0.0 && result.color.a > 0.0 && any(cameraDelta != 0.0))
+		{
+			const float4 clearSky = float4(current.color.rgb, current.transmittance);
+			ResolveCloudHistoryVisibility(result, current, current.metadata.xx, clearSky, clearSky, historyPosition, uv, 0.0);
+		}
+#else
 		// Sparse phase neighbours are not a visibility change in a static medium.
 		// Keep their changing bounds from overwriting the other 15 history phases.
 		float localRotationConfidence = 0.0;
