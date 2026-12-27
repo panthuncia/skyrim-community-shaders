@@ -1,6 +1,8 @@
 // Submission and presentation: debug labels, commands outside the graphs (EmitCommands), the swap chain and its handle's
 // methods, kFRAMEBUFFER's slot and back buffer, and the present itself (queued on the submission thread, paced, timed).
 
+#include "I18n/I18n.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/FreeSlice.h"
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 #include "StallProbe.h"
@@ -466,6 +468,16 @@ namespace RenderGraph::Engine::Native
 			// This frame's, taken also when nothing presents: a later present must not wait for them.
 			auto waits = RenderGraphRuntime::Get().TakePresentWaits();
 			const uint64_t queued = queuedPresents.load(std::memory_order_relaxed);
+			if (Lost() && presenter && !windowCloses.load(std::memory_order_acquire)) {
+				// Frame generation can answer that the device is lost while it is not, and then nothing else ever fails: the picture would
+				// stand still with no word. A device that is lost fails this frame's submissions first, which run before this task and report it.
+				RenderGraphRuntime::Get().QueueOnSubmitThread([] {
+					RenderGraph::Fatal("Presentation", "the swap chain no longer takes frames",
+						{ .what = T("ui.fatal.present", "The game's picture can no longer be shown on the screen."),
+							.advice = T("ui.fatal.present_advice", "Start the game again. If it keeps happening, turn frame generation off, or choose another kind of it.") });
+				});
+				return S_OK;
+			}
 			if (Lost() || !backBuffer)
 				return S_OK;
 			// The version current now, since the render thread may adopt the next one before this present runs.

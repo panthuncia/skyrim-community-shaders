@@ -850,6 +850,8 @@ namespace RenderGraph::Engine::Native
 
 			/** @brief Whether nothing more is shown: the device is lost, or the window closed. */
 			bool Lost() const { return !presenter || presenter->Lost(); }
+			/** @brief Shutdown ran: that nothing more is shown is meant. */
+			std::atomic<bool> windowCloses{ false };
 
 			/** @brief The slot's current version as a present copies it. Empty when it has no readable description. The slot's owner. */
 			PresentSource CurrentSource() const;

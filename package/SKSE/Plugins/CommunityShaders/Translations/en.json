@@ -6168,6 +6168,8 @@
     "ui.fatal.native_start": "Community Shaders could not start drawing the game on this setup.",
     "ui.fatal.needs_dclf": "Community Shaders needs the Drawcall Limit Fix feature, which is turned off or could not start.",
     "ui.fatal.needs_dclf_advice": "Turn Drawcall Limit Fix on.",
+    "ui.fatal.present": "The game's picture can no longer be shown on the screen.",
+    "ui.fatal.present_advice": "Start the game again. If it keeps happening, turn frame generation off, or choose another kind of it.",
     "ui.fatal.replaced": "Another mod or overlay changed how Skyrim draws to the screen, which the native graphics mode cannot work with.",
     "ui.fatal.replaced_advice": "Turn off that mod or overlay. ReShade, frame rate counters and recording tools are common ones.",
     "ui.fatal.replaced_by": "Another mod or overlay changed how Skyrim draws to the screen, which the native graphics mode cannot work with. It looks like this file did it: {file}",
