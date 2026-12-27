@@ -583,6 +583,7 @@ private:
 	/// GetName() of each feature whose settings differ from the last save or load.
 	std::unordered_set<std::string> changedFeatures;
 	bool coreSettingsChanged = false;
+	bool featuresSetUp = false;  ///< The loaded features have their resources: no other feature can start before a restart.
 
 	/** @brief Rebuilds shaderDefines from the user's and the feature defines; the caller holds shaderDefinesMutex. */
 	void PublishShaderDefines();

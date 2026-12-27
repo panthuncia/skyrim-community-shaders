@@ -300,6 +300,7 @@ void State::Setup()
 	Feature::ForEachLoadedFeature("SetupResources", [](Feature* feature) { feature->SetupResources(); });
 	globals::deferred->SetupResources();
 	Feature::ForEachLoadedFeature("PostSetupResources", [](Feature* feature) { feature->PostSetupResources(); });
+	featuresSetUp = true;
 	Testing::RayProbe::Setup();
 	// The engine subsystems that read features' resources, then the setup's graph build: the primary-path clients join here.
 	RenderGraph::Engine::PostSetup();
@@ -594,7 +595,10 @@ void State::Load(bool a_allowReload)
 					logger::info("Feature '{}' is enabled at boot by CS_ENABLE_FEATURES (this run only)", featureName);
 					CompileOnDemandForRunFeatureSet(feature, "CS_ENABLE_FEATURES");
 				}
-				if (!isDisabled) {
+				if (!isDisabled && featuresSetUp && !feature->loaded) {
+					// Loaded now it would run without its resources, and the next save would replace its stored settings with defaults.
+					logger::info("Feature '{}' was not loaded at boot, so it needs a restart", featureName);
+				} else if (!isDisabled) {
 					logger::info("Loading Feature: '{}'", featureName);
 
 					// Settings arrive already layered: defaults, Baseline packs, then the user's edits
