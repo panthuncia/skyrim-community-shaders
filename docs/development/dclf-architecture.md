@@ -1130,6 +1130,3 @@ What nobody draws is a gap, and the log names it (`[DCLF] <family>: '<name>' is 
 - classes DCLF refuses, such as an object with another plugin's shader, or a buffer that has no stable place and no copy;
 - objects that still wait for a pipeline or a texture;
 - the reflection mode with silhouettes.
-
-`CS_DCLF_COVERAGE_STRICT=1` makes each one an error and also walks the scene now and then, to name geometry that nothing tracks. It is a test switch: in normal
-play nothing walks the scene.

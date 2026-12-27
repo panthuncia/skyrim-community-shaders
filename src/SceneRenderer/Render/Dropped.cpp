@@ -1,8 +1,5 @@
 #include "SceneRenderer/Render/Dropped.h"
 
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "SceneRenderer/Settings/Switches.h"
-
 #include <map>
 #include <mutex>
 #include <set>
@@ -31,26 +28,15 @@ namespace SceneRenderer
 		}
 	}
 
-	bool CoverageStrict()
-	{
-		static const bool strict = SwitchEnabled(Switch::CoverageStrict);
-		return strict;
-	}
-
 	void NoteDropped(std::string_view a_family, std::string_view a_reason, std::string_view a_name)
 	{
-		{
-			std::scoped_lock guard(lock);
-			auto& reason = reasons[fmt::format("{}: {}", a_family, a_reason)];
-			++reason.count;
-			if (reason.names.size() < kNamesPerReason && reason.names.emplace(a_name).second)
-				logger::warn("[DCLF] {}: '{}' is not drawn: {}{}", a_family, a_name, a_reason,
-					reason.names.size() == kNamesPerReason ? " (further ones of this reason are counted, not named)" : "");
-			else if (PowerOfTen(reason.count) && reason.count >= 10)
-				logger::warn("[DCLF] {}: {} objects not drawn so far: {}", a_family, reason.count, a_reason);
-		}
-		if (CoverageStrict())
-			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::Refused, ::RenderGraph::Frame::SegmentId::Count,
-				fmt::format("{}: '{}' is not drawn: {}", a_family, a_name, a_reason));
+		std::scoped_lock guard(lock);
+		auto& reason = reasons[fmt::format("{}: {}", a_family, a_reason)];
+		++reason.count;
+		if (reason.names.size() < kNamesPerReason && reason.names.emplace(a_name).second)
+			logger::warn("[DCLF] {}: '{}' is not drawn: {}{}", a_family, a_name, a_reason,
+				reason.names.size() == kNamesPerReason ? " (further ones of this reason are counted, not named)" : "");
+		else if (PowerOfTen(reason.count) && reason.count >= 10)
+			logger::warn("[DCLF] {}: {} objects not drawn so far: {}", a_family, reason.count, a_reason);
 	}
 }

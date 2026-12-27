@@ -253,8 +253,7 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief A draw family's claim on engine geometry it draws by itself, outside the entries, such as the sky's or the grass's.
-	 * The coverage check (CS_DCLF_COVERAGE_STRICT) names every geometry neither an entry nor a claim takes. claims may run on any
-	 * thread, so it reads only a_facts and the engine's fixed RTTI objects.
+	 * claims may run on any thread, so it reads only a_facts and the engine's fixed RTTI objects.
 	 */
 	struct GeometryClaimContribution
 	{
