@@ -2,7 +2,7 @@
 #define REAL_RAIN_DROP_LIGHT_HLSLI
 
 // Light reaching the drops: the sky and ground behind them, and the scene's lights. Include after
-// RealRain/Raindrop.hlsli and, when PHYSICAL_SKY is defined, after PhysicalSky/Common.hlsli.
+// RealRain/Raindrop.hlsli and, when PHYSICAL_SKY is defined, after Common/PhysicalSky/Common.hlsli.
 
 namespace Raindrop
 {

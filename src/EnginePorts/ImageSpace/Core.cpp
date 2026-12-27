@@ -756,7 +756,7 @@ namespace RenderGraph::Engine::ImageSpace
 			ShaderBindings::Handle colorInput;
 		};
 		static Frame::ProgramSet<rhi::Format, RasterProgram> programs{ "ImageSpace.CapturePrograms", [](const rhi::Format& a_format) {
-																		  return RasterProgram::Desc{ .pixelSource = "Upscaling/CopyHudlessPS.hlsl",
+																		  return RasterProgram::Desc{ .pixelSource = "Common/CopyHudlessPS.hlsl",
 																			  .constantWords = ShaderBindings::Words<CopyBlock>(),
 																			  .targets = { { .format = a_format } } };
 																	  } };

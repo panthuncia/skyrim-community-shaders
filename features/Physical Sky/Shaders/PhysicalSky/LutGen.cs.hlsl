@@ -61,7 +61,7 @@ LUTGEN_DIR_LIGHT_RESOURCES(ORG_RESOURCE)
 #	define PS_LINEAR_SHADOW_SAMPLER
 #endif
 LUTGEN_SKY_TAIL_RESOURCES(ORG_RESOURCE)
-#include "PhysicalSky/Common.hlsli"
+#include "Common/PhysicalSky/Common.hlsli"
 
 float TransmittanceRayDistance(float u, float distance, float closest)
 {

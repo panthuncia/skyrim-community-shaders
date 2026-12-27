@@ -45,7 +45,7 @@ APPLY_AP_RESOURCES(ORG_RESOURCE)
 // The pixel-stage header path with the sky's samplers: SampSv is the one the composite passes.
 #define PS_SKY_SAMPLERS
 #undef IBL
-#include "PhysicalSky/Common.hlsli"
+#include "Common/PhysicalSky/Common.hlsli"
 
 [numthreads(8, 8, 1)] void main(uint3 dispatchID : SV_DispatchThreadID) {
 	if (any(dispatchID.xy >= uint2(SharedData::BufferDim.xy)))

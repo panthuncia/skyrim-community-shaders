@@ -3,7 +3,10 @@
 
 The core download holds package/ and the features with a CORE file. The other features are downloads of their own, and a player may have
 any of them or none. An include of such a feature's file from anywhere else must be behind a condition, normally the feature's define.
-A file several features need belongs in package/Shaders, under the same path. The complete package has every file, so it never shows this.
+A file several features need belongs in package/Shaders/Common. The complete package has every file, so it never shows this.
+
+Nor may the core download put a file into a folder of a separate feature. An older download of that feature can stay installed. Its files
+then win over the core download's, though the version check refuses the feature.
 
 Exit code 0 when every include is right.
 """
@@ -53,6 +56,10 @@ def main():
             target = files.get((Path(name).parent / included).as_posix()) or files.get(included)
             if target and target[0] not in (None, owner):
                 errors.append(f"{path.relative_to(ROOT).as_posix()}:{number}: includes {included} of the separate feature {target[0]}")
+    separate_folders = {Path(name).parts[0] for name, (owner, _) in files.items() if owner and len(Path(name).parts) > 1} - {"common"}
+    for name, (owner, path) in files.items():
+        if not owner and Path(name).parts[0] in separate_folders:
+            errors.append(f"{path.relative_to(ROOT).as_posix()}: is in the folder of a separate feature")
     # A shader that core code names must be in the core download. A separate feature's code names only its own.
     for source in sorted((ROOT / "src").rglob("*.cpp")):
         if "Features" in source.relative_to(ROOT / "src").parts[:1]:

@@ -85,11 +85,11 @@ PHYSSKY_CLOUD_LATCH(LightningSegments)
 ORG_HEADER_SRV(Texture3D<float>, TexShadowVolume, 14)
 #include "Common/FlareOcclusion.hlsli"
 #include "Common/Spherical Harmonics/SphericalHarmonics.hlsli"
-#include "PhysicalSky/CloudGeometry.hlsli"
+#include "Common/PhysicalSky/CloudGeometry.hlsli"
 #include "PhysicalSky/CloudMotion.hlsli"
 #include "PhysicalSky/CloudNoise.hlsli"
-#include "PhysicalSky/Common.hlsli"
-#include "PhysicalSky/Lightning.hlsli"
+#include "Common/PhysicalSky/Common.hlsli"
+#include "Common/PhysicalSky/Lightning.hlsli"
 #ifdef CLOUD_AP_SHADOW
 #	include "PhysicalSky/ApShadow.hlsli"
 #endif

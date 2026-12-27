@@ -401,7 +401,7 @@ static float AlphaTestRefRS = SkyDraw.AlphaTestRef;
 
 #	if defined(PHYSICAL_SKY)
 #		define PS_SKY_SAMPLERS
-#		include "PhysicalSky/Common.hlsli"
+#		include "Common/PhysicalSky/Common.hlsli"
 #		if defined(TEX) && defined(CLOUDS)
 #			define PS_CLOUDS
 #		endif

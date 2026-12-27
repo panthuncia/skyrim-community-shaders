@@ -1458,7 +1458,7 @@ bool UseSkylightingShadowVisibility()
 }
 
 #	if defined(SKYLIGHTING)
-#		include "Skylighting/Skylighting.hlsli"
+#		include "Common/Skylighting.hlsli"
 #	endif
 
 #	if defined(WETNESS_EFFECTS)
@@ -1552,7 +1552,7 @@ WetnessEffects::WallRainState EvaluateWallRain(PS_INPUT input, float3 vertexNorm
 #	endif
 
 #	if defined(PHYSICAL_SKY)
-#		include "PhysicalSky/Common.hlsli"
+#		include "Common/PhysicalSky/Common.hlsli"
 #	endif
 
 #	define LinearSampler SampColorSampler

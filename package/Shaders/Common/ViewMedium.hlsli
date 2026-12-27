@@ -4,7 +4,7 @@
 #include "Common/ViewAtmosphere.hlsli"
 
 #ifdef PHYSICAL_SKY
-#	include "PhysicalSky/Common.hlsli"
+#	include "Common/PhysicalSky/Common.hlsli"
 #endif
 
 #ifdef MEDIUM_COMPOSITE

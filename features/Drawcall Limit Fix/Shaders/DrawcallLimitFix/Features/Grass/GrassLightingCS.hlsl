@@ -85,13 +85,13 @@ SamplerState GrassWrapSampler()
 #	define SKYLIGHTING_COVERAGE_REGISTER t51
 #	define SKYLIGHTING_SHADOW_VIS
 #	define SKYLIGHTING_LINEAR_WRAP_SAMPLER GrassWrapSampler()
-#	include "Skylighting/Skylighting.hlsli"
+#	include "Common/Skylighting.hlsli"
 #endif
 #if defined(EXP_HEIGHT_FOG)
 #	include "ExponentialHeightFog/ExponentialHeightFog.hlsli"
 #endif
 #if defined(PHYSICAL_SKY)
-#	include "PhysicalSky/Common.hlsli"
+#	include "Common/PhysicalSky/Common.hlsli"
 #endif
 #include "Common/ShadowSampling.hlsli"
 

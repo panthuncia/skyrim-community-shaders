@@ -68,7 +68,7 @@ namespace
 		"Upscaling::HudlessTexture.RGB10A2" };
 	constexpr const char* kDepthShader = "Upscaling/DepthRefractionUpscalePS.hlsl";
 	// The hudless copy, a plain Load and write.
-	constexpr const char* kCopyShader = "Upscaling/CopyHudlessPS.hlsl";
+	constexpr const char* kCopyShader = "Common/CopyHudlessPS.hlsl";
 	// The masks the SDK upscalers take, from the TAA mask and the frame's normals target.
 	constexpr const char* kEncodeShader = "Upscaling/EncodeTexturesCS.hlsl";
 	// The sharpening DLSS can have after it. FSR sharpens inside its own dispatch.
