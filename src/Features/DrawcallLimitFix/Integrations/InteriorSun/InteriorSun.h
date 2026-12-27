@@ -12,11 +12,9 @@
 
 namespace DCLF::Integrations::InteriorSun
 {
-	// Its contributor bits in the Lighting property record: the rule code (InteriorSunWindows::RuleCode), and whether a window of a rule
-	// was authored with External Emittance and Own Emit (InteriorSunWindows::AuthoredOwnEmit).
+	// Its contributor bits in the Lighting property record: the rule code (InteriorSunWindows::RuleCode).
 	inline constexpr std::uint32_t kPaneRuleShift = 3;
 	inline constexpr std::uint16_t kPaneRule = 0x1Fu << kPaneRuleShift;
-	inline constexpr std::uint16_t kPaneOwnEmit = 1u << 9;
 
 	// Its feature object bits: the object is a window pane; the pane is left out of the sun's casters while window shadows draw.
 	inline constexpr std::uint32_t kFeaturePane = 1u << 0;

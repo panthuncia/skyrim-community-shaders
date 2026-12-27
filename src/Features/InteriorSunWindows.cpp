@@ -291,25 +291,21 @@ namespace
 {
 	using ShaderFlag = RE::BSShaderProperty::EShaderPropertyFlag;
 
-	const RE::BSFixedString& OwnEmitKey()
-	{
-		static const RE::BSFixedString key{ "CommunityShadersExternalOwnEmit" };
-		return key;
-	}
-
 	/**
 	 * Runs as a mesh loads, on the loading thread, before a reference can bind an outside colour (AE 0x141480fc0), which
-	 * clears Own Emit. A copy of a bound property lacks the flag too, but the engine copies extra data with the property, so the tag is
-	 * on every copy.
+	 * clears Own Emit. A copy of a bound property lacks the flag too, but the engine copies extra data with the geometry, so the tag is
+	 * on every copy. The tag is on the geometry, not the property: plugins add extra data to the properties of glowing meshes from
+	 * threads of their own, without the engine's lock.
 	 */
 	struct BSLightingShaderProperty_SetupGeometry
 	{
 		static bool thunk(RE::BSLightingShaderProperty* a_property, RE::BSGeometry* a_geometry)
 		{
 			NativeHooks::Fired<BSLightingShaderProperty_SetupGeometry>();
-			if (a_property->flags.all(ShaderFlag::kExternalEmittance, ShaderFlag::kOwnEmit) && !a_property->HasExtraData(OwnEmitKey()))
-				if (const RE::NiPointer tag{ RE::NiBooleanExtraData::Create(OwnEmitKey(), true) })
-					a_property->AddExtraData(tag.get());
+			static const RE::BSFixedString key{ InteriorSunWindows::kOwnEmitExtra };
+			if (a_geometry && a_property->flags.all(ShaderFlag::kExternalEmittance, ShaderFlag::kOwnEmit) && !a_geometry->HasExtraData(key))
+				if (const RE::NiPointer tag{ RE::NiIntegerExtraData::Create(key, 1) })
+					a_geometry->AddExtraData(tag.get());
 			return func(a_property, a_geometry);
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
@@ -327,12 +323,6 @@ namespace InteriorSunWindows
 	{
 		stl::write_vfunc<0x27, BSLightingShaderProperty_SetupGeometry>(RE::VTABLE_BSLightingShaderProperty[0]);
 		NativeHooks::Reached<BSLightingShaderProperty_SetupGeometry>();
-	}
-
-	bool AuthoredOwnEmit(const RE::BSShaderProperty& a_property)
-	{
-		return a_property.flags.all(ShaderFlag::kExternalEmittance) &&
-		       (a_property.flags.any(ShaderFlag::kOwnEmit) || a_property.HasExtraData(OwnEmitKey()));
 	}
 
 	std::uint32_t RuleCode(const RE::BSShaderMaterial* a_material)
