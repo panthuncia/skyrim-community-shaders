@@ -18,6 +18,7 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/LeaseEvents.h"
+#include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"

@@ -13,6 +13,7 @@
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/LeaseEvents.h"
+#include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Payload/Uploads.h"
