@@ -101,7 +101,7 @@ namespace DCLF
 		std::vector<std::shared_ptr<Chunk>> chunks;
 		ankerl::unordered_dense::map<std::pair<const void*, std::uint32_t>, std::weak_ptr<Pyramid>> live;  // by import and channel
 		std::size_t liveSweep = 0;
-		bool failed = false;
+		std::uint64_t failedIn = 0;  // the load in which there was no memory for a chunk, plus one: the next load tries again
 
 		struct Build;
 	};
