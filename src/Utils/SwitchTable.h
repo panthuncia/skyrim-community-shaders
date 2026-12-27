@@ -145,7 +145,6 @@ namespace SwitchRegistry
 		{ .name = "CS_REFLEX_REPORT", .kind = Kind::Diagnostic, .description = "1: every five seconds, the driver's Reflex frame report (GPU busy time and frame period, simulation and submit to GPU end) in the log's [Reflex] lines" },
 		{ .name = "CS_RENDERDOC_DLL", .kind = Kind::Diagnostic, .description = "the RenderDoc DLL to load instead of the installed one" },
 		{ .name = "CS_RENDERDOC_REF_ALL", .kind = Kind::Diagnostic, .description = "0: RenderDoc's \"reference all resources\" option off (on by default: DXVK resources outlive its frame tracking)" },
-		{ .name = "CS_SIDE_TEXTURES", .kind = Kind::Feature, .description = "0: other plugins' textures on materials get no native copy, and such materials draw with the null texture" },
 		{ .name = "CS_SIMD_LEVEL", .kind = Kind::Test, .description = "sse|avx|avx2|avx512 (default: the widest the CPU has): the instruction set of the CPU cull's and the presentation blend's kernels, never above what the CPU has. The results are the same bits at every level" },
 		{ .name = "CS_SIM_LANE", .kind = Kind::Test, .description = "off|decoupled: overrides the Simulation Lane setting (Simulation/Step.h). off: the engine's own order, one step in every update, and none of the lane's hooks; unset keeps the setting (decoupled by default)" },
 		{ .name = "CS_SIM_LANE_PROBE", .kind = Kind::Diagnostic, .description = "1: the simulation lane counts hit events (on the player, on others, by the player, by projectiles) for its exit report" },

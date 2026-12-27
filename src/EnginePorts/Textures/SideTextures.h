@@ -21,7 +21,7 @@
  *   One copy is made at a time, from the newest contents, and materials draw with the last complete one meanwhile.
  * - The render thread only records the copy into the staging texture, maps and unmaps it. A lane reads the mapped bytes.
  * - A request for the view is answered once the copy is there, so its object joins the scene with the texture. Nothing waits on a thread.
- * - A texture array or a multisampled texture is not copied. CS_SIDE_TEXTURES=0 copies nothing: such materials get the null texture.
+ * - A texture array or a multisampled texture is not copied: its materials get the null texture.
  */
 namespace RenderGraph::Engine::SideTextures
 {

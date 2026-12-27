@@ -110,7 +110,6 @@ namespace Testing
 			{ .name = "CS_ORG_VK_RESOURCE_HEAP", .key = "org.vk_resource_heap", .type = Int, .defaultValue = "0" },
 			{ .name = "CS_PAGE_HEAP_READS", .key = "cs.page_heap_reads" },
 			{ .name = "CS_REFLEX_REPORT", .type = Bool, .defaultValue = "0" },
-			{ .name = "CS_SIDE_TEXTURES", .key = "cs.side_textures", .type = Bool, .defaultValue = "1" },
 			{ .name = "CS_SIMD_LEVEL", .key = "cs.simd_level", .type = Enum, .choices = "sse|avx|avx2|avx512" },
 			{ .name = "CS_SIM_LANE", .key = "cs.sim_lane", .type = Enum, .choices = "off|decoupled" },
 			{ .name = "CS_SIM_LANE_PROBE", .key = "cs.sim_lane_probe", .type = Bool, .defaultValue = "0" },
