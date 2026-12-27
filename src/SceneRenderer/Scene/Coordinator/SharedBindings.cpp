@@ -299,11 +299,15 @@ namespace SceneRenderer::Scene
 			// Unresolvable until captured, which defers the ProjectedUV pipelines' draws.
 			auto* view = sb.projectedSeen ? sb.projectedSeen->views[i].get() : nullptr;
 			auto binding = view ? SharedViewBinding(view, kProjectedSourceTag + i, SharedBindings::kProjected) : DCLF::GpuTextures::Binding{ Lookups::kNone, {} };
-			if (binding.pending)
+			if (binding.pending) {
 				sb.projectedPending |= 1u << i;
-			else
+				// The texture held now draws until the answer, since every ProjectedUV draw waits while there is none.
+				if (lookups.projectedOwners[i] && lookups.projectedTextures[i] != Lookups::kNone)
+					continue;
+			} else {
 				sb.projectedPending &= ~(1u << i);
-			if (i == 0 && view) {
+			}
+			if (i == 0 && view && !binding.pending) {
 				// As LinearLighting's SetupGeometry hook decides it for the engine's own draws: from the bound view's format.
 				D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
 				view->GetDesc(&desc);
