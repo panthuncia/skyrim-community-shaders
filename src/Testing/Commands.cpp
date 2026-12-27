@@ -5,6 +5,7 @@
 
 #if !defined(CS_RELEASE_PROFILE)
 
+#	include "EngineFixes/IOThreadLimitFix.h"
 #	include "EnginePorts/Buffers/GeometryHistory.h"
 #	include "EnginePorts/Textures/GpuTextures.h"
 #	include "Features/CameraLatencyFix/LateLook.h"
@@ -967,6 +968,13 @@ namespace Testing
 				if (Scheduling::EngineJobs::RunBeforeRenderSafe(&CreateInEngineJob))
 					return true;
 				a_error = "another call still waits for an engine job";
+				return false;
+			});
+			// "io-threads [count]": that many new threads use the engine's queue of file loads, as a plugin's thread pool does.
+			RegisterCommand("io-threads", [](const std::string& a_arg, std::string& a_error) {
+				if (IOThreadLimitFix::TakeSlots(a_arg.empty() ? 64 : static_cast<std::uint32_t>(std::strtoul(a_arg.c_str(), nullptr, 10))))
+					return true;
+				a_error = "the queue has no slots for them";
 				return false;
 			});
 			RegisterCommand("exit", [](const std::string&, std::string&) {
