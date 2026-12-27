@@ -57,12 +57,14 @@ namespace Compat::ImprovedCamera
 			using SetPerspective = void (*)(RE::NiCamera*, float, float, float, std::uint32_t, std::uint32_t, bool, bool, float);
 			static REL::Relocation<SetPerspective> setPerspective{ REL::RelocationID(69273, 70643) };
 			setPerspective(camera, fov, nearDistance, farDistance, *width, *height, false, false, *lodFov);
-			static float s_logged = 0.0f;
-			if (const float now = camera->GetRuntimeData2().viewFrustum.fNear; now != s_logged) {
+			// The mod may ease the distance over many updates: only one that stayed is logged.
+			static float s_last = 0.0f, s_logged = 0.0f;
+			static std::uint32_t s_lines = 0;
+			const float now = camera->GetRuntimeData2().viewFrustum.fNear;
+			if (std::exchange(s_last, now) == now && now != s_logged && s_lines < 32) {
 				s_logged = now;
-				static std::uint32_t s_lines = 0;
-				if (s_lines++ < 8)
-					logger::info("[Compat] Improved Camera: the near distance is {}", now);
+				++s_lines;
+				logger::info("[Compat] Improved Camera: the near distance is {}", now);
 			}
 		}
 
