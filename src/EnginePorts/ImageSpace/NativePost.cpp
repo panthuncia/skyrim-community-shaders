@@ -831,11 +831,8 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto& g = G();
 				ZoneScopedN("CS.PostNative.SlotEffect");
 				const auto steps = SlotSteps(r.frame, a_slot, a_ldr);
-				bool composite = false;
-				for (const auto& step : steps) {
+				for (const auto& step : steps)
 					Stage(step);
-					composite |= step.key.effect != Effects::ISHDRDownSample4 && !step.compute;
-				}
 				// The full-screen blur sets alpha blend mode 1 around its blended upsample and leaves mode 0.
 				if (a_slot == 6 && r.frame.D(0x128) < 1.0f) {
 					auto& shadow = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData();
@@ -852,14 +849,6 @@ namespace RenderGraph::Engine::ImageSpace
 				if (a_slot == 1) {
 					g.refractionDrawn[0] = false;
 					g.refractionDrawn[1] = false;
-				}
-				// The depth of field's Render (AE 107385) clears the underwater mask to zero after a composite once the mask was drawn, and
-				// its flag.
-				// CS draws the mask, so the flag is the render side's.
-				if (a_slot == 3 && composite && Start().maskDrawn) {
-					constexpr float kZero[4]{};
-					Native::Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kUNDERWATER_MASK, kZero), "the underwater mask's clear");
-					Start().maskDrawn = false;
 				}
 			}
 		}
@@ -1090,6 +1079,8 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!block)
 				return;
 			f.slots = f.gameSlots;
+			if (globals::features::postProcessing.SkipsVanillaDoF())
+				f.slots &= static_cast<std::uint8_t>(~Frame::PostChain::kDepthOfFieldSlot);
 			// Refraction's IsActive returns this flag, which its geometry's draws set on the render side.
 			if (f.eof && G().refractionDrawn[1])
 				f.slots |= 1u << 1;
@@ -1384,6 +1375,12 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 			for (const auto slot : route.ldr)
 				RunSlot(slot, true);
+			// Each frame draws the underwater mask over what the mask holds, and rain and snow leave out what it marks. The game clears it
+			// only after its own depth of field (AE 107385), which most frames at the waterline don't draw.
+			if (std::exchange(Start().maskDrawn, false)) {
+				constexpr float kZero[4]{};
+				Native::Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kUNDERWATER_MASK, kZero), "the underwater mask's clear");
+			}
 			LeaveScope();
 			if (f.screenshot)
 				globals::game::renderer->UpdateViewPort(0, 0, false);

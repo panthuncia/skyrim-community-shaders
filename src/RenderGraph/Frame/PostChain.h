@@ -33,6 +33,8 @@ namespace RenderGraph::Frame::PostChain
 	 * stage. Render owner, inside RunWorld.
 	 */
 	void RunEndOfFrame(std::int32_t a_source, std::int32_t a_final);
+	/** @brief The game's depth of field among the end-of-frame slots' bits. Post Processing's takes its place on the render side: the game thread can't know which frame draws. */
+	constexpr std::uint8_t kDepthOfFieldSlot = 1u << 3;
 
 	/** @brief The post fields of this frame: the game's part from the snapshot, the rest render state. Render owner. read is false without a snapshot of the ImageSpace manager. */
 	PostFields Read();
