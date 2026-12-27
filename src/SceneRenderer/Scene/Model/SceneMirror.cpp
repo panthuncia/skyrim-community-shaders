@@ -197,6 +197,10 @@ namespace SceneRenderer
 				recordsLetGo.push_back(p.key);
 				properties.erase(it);
 			}
+		if (sequence && !materialValues.empty())
+			for (const auto& p : a_records.properties)
+				if (const auto* record = Property(p.key); record && record->sequence == sequence)
+					TakeKeptMaterialValues(p.key, sequence);
 		for (const auto& a : a_records.alphas)
 			if (const auto it = alphas.find(a.key); it != alphas.end() && !it->second.uses) {
 				recordsLetGo.push_back(a.key);
@@ -415,6 +419,7 @@ namespace SceneRenderer
 		std::erase_if(left, [settled](const auto& a_left) { return a_left.second < settled; });
 		if (left.empty())
 			leftNewest = 0;
+		std::erase_if(materialValues, [settled](const auto& a_kept) { return std::max(a_kept.second.surface.sequence, a_kept.second.diffuse.sequence) < settled; });
 		while (!recent.empty() && recent.front().batch + 2 < batch && recent.front().update.sequence < settled) {
 			if (const auto it = recentLast.find(recent.front().key); it != recentLast.end() && it->second == recentBase)
 				recentLast.erase(it);
@@ -608,8 +613,13 @@ namespace SceneRenderer
 					const auto before = properties.find(key);
 					const void* materialBefore = before != properties.end() ? before->second.record.material : nullptr;
 					assign(properties, [](auto& a_value) -> PropertyRecord& { return a_value.record; });
-					if (const auto after = properties.find(key); after != properties.end())
+					if (const auto after = properties.find(key); after != properties.end()) {
 						IndexMaterial(key, materialBefore, after->second.record.material);
+						// An older update brought older values of the material, or another material that was written since.
+						constexpr std::uint32_t kMaterialFields = PropertyRecord::kMaterial | PropertyRecord::kMaterialAlpha | PropertyRecord::kMaterialOther;
+						if (!a_update.leaf && (a_update.fields & kMaterialFields) && a_update.sequence && a_update.sequence >= after->second.record.sequence)
+							TakeKeptMaterialValues(key, a_update.sequence);
+					}
 				} else {
 					assign(alphas, [](auto& a_value) -> AlphaRecord& { return a_value.record; });
 				}
@@ -708,6 +718,60 @@ namespace SceneRenderer
 	{
 		const auto it = propertiesByMaterial.find(a_material);
 		return it != propertiesByMaterial.end() ? it->second : std::vector<const void*>{};
+	}
+
+	void SceneMirror::WriteMaterial(const void* a_material, const MaterialValues& a_values)
+	{
+		++writes;
+		auto& kept = materialValues[a_material];
+		MaterialValues newer;
+		if (a_values.surface.sequence > kept.surface.sequence)
+			newer.surface = kept.surface = a_values.surface;
+		if (a_values.diffuse.sequence > kept.diffuse.sequence)
+			newer.diffuse = kept.diffuse = a_values.diffuse;
+		const auto [first, last] = std::minmax(newer.surface.sequence, newer.diffuse.sequence);
+		if (!last)
+			return;
+		const std::uint64_t oldest = first ? first : last;
+		for (const void* key : PropertiesOfMaterial(a_material)) {
+			TakeMaterialValues(key, newer, 0);
+			// The property's own later updates go on again.
+			if (oldest < recentNewest)
+				Replay(2, key, oldest);
+		}
+	}
+
+	void SceneMirror::TakeKeptMaterialValues(const void* a_property, std::uint64_t a_after)
+	{
+		const auto* record = Property(a_property);
+		const auto kept = record && record->material ? materialValues.find(record->material) : materialValues.end();
+		if (kept != materialValues.end())
+			TakeMaterialValues(a_property, kept->second, a_after);
+	}
+
+	void SceneMirror::TakeMaterialValues(const void* a_property, const MaterialValues& a_values, std::uint64_t a_after)
+	{
+		const auto it = properties.find(a_property);
+		if (it == properties.end())
+			return;
+		auto& record = it->second.record;
+		// A record or an update numbered later read the material itself.
+		const std::uint64_t after = std::max(a_after, record.sequence);
+		std::uint32_t fields = 0;
+		if (const auto& surface = a_values.surface; surface.sequence > after) {
+			if (std::bit_cast<std::uint32_t>(record.materialAlpha) != std::bit_cast<std::uint32_t>(surface.alpha))
+				fields |= PropertyRecord::kMaterialAlpha;
+			if (record.emptyOverlay != surface.emptyOverlay)
+				fields |= PropertyRecord::kMaterialOther;
+			record.materialAlpha = surface.alpha;
+			record.emptyOverlay = surface.emptyOverlay;
+		}
+		if (const auto& diffuse = a_values.diffuse; diffuse.sequence > after && record.diffuseView != diffuse.view.get()) {
+			fields |= PropertyRecord::kMaterialOther;
+			record.diffuseView = diffuse.view.get();
+			record.diffuseHeld = diffuse.view;
+		}
+		NoteChange(a_property, 2, fields);
 	}
 
 	void SceneMirror::IndexMaterial(const void* a_property, const void* a_before, const void* a_after)
