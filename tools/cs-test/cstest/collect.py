@@ -144,8 +144,6 @@ SKSE_FILES = [
     (re.compile(r"^CommunityShaders-GpuCounters\.csv$"), "copy"),
     (re.compile(r"^CommunityShaders-DCLF-Compat-.*\.txt$"), "copy"),
     (re.compile(r"^CommunityShaders-Switches\.json$"), "copy"),
-    # The sun trace's rows (CS_DCLF_SHADOW_TRACE=1).
-    (re.compile(r"^CommunityShaders-ShadowTrace\.csv$"), "move"),
     # The diagnostic capture's zip (the capture step, or a user's capture), and as older builds name it.
     (re.compile(r"^(?:CS|DCLF)-Capture-[\d-]+\.zip$"), "move"),
     # Crash Logger's report, and the lab helper's log.

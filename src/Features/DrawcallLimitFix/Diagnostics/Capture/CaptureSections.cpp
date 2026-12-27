@@ -18,13 +18,11 @@
 #include "Features/DrawcallLimitFix/Features/Fades/FadeCensus.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalCapture.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
-#include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterShapes.h"
 #include "Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 #include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "Features/ScreenshotFeature.h"
 #include "Globals.h"
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Lanes.h"
@@ -192,6 +190,11 @@ namespace DCLF::CaptureSections
 				Take(a_context, "end");
 				a_context.RunOn(Capture::Thread::Game, "end/actor-shapes.tsv", [](Capture::Answer& a_answer) { a_answer.File("end/actor-shapes.tsv", ActorShapes::Text()); });
 				a_context.RunOn(Capture::Thread::Game, "end/face-tints.tsv", [](Capture::Answer& a_answer) { a_answer.File("end/face-tints.tsv", Snapshot::FaceTint::Text()); });
+				if (auto tables = Installed() ? Scene::FrameView::Get().AcceptedTables() : nullptr)
+					a_context.RunOn(Capture::Thread::Game, "end/slots.txt",
+						[tables = std::move(tables)](Capture::Answer& a_answer) { a_answer.File("end/slots.txt", Diagnostics::SlotTableText(*tables)); });
+				else
+					a_context.Note("end/slots.txt", fmt::format("skipped: {}", kNoSceneWork));
 			}
 
 		private:
@@ -448,51 +451,6 @@ namespace DCLF::CaptureSections
 
 		private:
 			std::shared_ptr<Features::Portals::History::Recording> rows;
-		};
-
-		/**
-		 * @brief shadows/: the sun trace's rows and its shot set, three shots of the shadow mask that show both sun cascades' maps and name a
-		 * caster flattened across one. The lighting is wrong on the renders they take.
-		 */
-		class Shadows final : public Contributor
-		{
-		public:
-			std::string Unavailable() const override
-			{
-				return Installed() ? std::string{} : "DCLF is not installed";
-			}
-			void Begin(Context& a_context) override
-			{
-				Features::ShadowMask::BeginSunTrace(a_context.Folder("shadows"), a_context.Hold());
-			}
-			void End(Context& a_context) override
-			{
-				Features::ShadowMask::EndSunTrace();
-				// The slot table the shots' object slots are read against.
-				if (auto tables = Scene::FrameView::Get().AcceptedTables())
-					a_context.RunOn(Capture::Thread::Game, "shadows/slots.txt",
-						[tables = std::move(tables)](Capture::Answer& a_answer) { a_answer.File("shadows/slots.txt", Diagnostics::SlotTableText(*tables)); });
-				else
-					a_context.Note("shadows/slots.txt", fmt::format("skipped: {}", kNoSceneWork));
-			}
-			// The set's last shot may still be on its way to its file.
-			bool Poll(Context& a_context) override { return !globals::features::screenshotFeature.ScriptedCapturesPending() || a_context.LastPoll(); }
-			void Cancel() override
-			{
-				if (Features::ShadowMask::SunTraceRecording())
-					Features::ShadowMask::EndSunTrace();
-			}
-			bool Armed() const override { return Features::ShadowMask::SunTraceRecording(); }
-			void Write(Writer& a_writer) override
-			{
-				const auto written = [&](const std::string& a_file, const char* a_missing) {
-					std::error_code error;
-					a_writer.Note(a_file, std::filesystem::exists(a_writer.Folder() / a_file, error) ? "ok" : a_missing);
-				};
-				written("shadows/sun.csv", "failed: not written");
-				for (const auto* part : { "low", "mid", "high" })
-					written(fmt::format("shadows/mask-slots-{}.png", part), "failed: the shot was not taken in the window");
-			}
 		};
 
 		/** @brief water/: what moves the water's surface, and every tracked water shape with why one was not drawn. */
@@ -753,7 +711,6 @@ namespace DCLF::CaptureSections
 		Capture::Register({ .name = "water/" }, std::make_unique<Water>());
 		Capture::Register({ .name = "portals.txt" }, std::make_unique<PortalDump>());
 		Capture::Register({ .name = "portals/" }, std::make_unique<PortalRows>());
-		Capture::Register({ .name = "shadows", .perturbs = Perturbs::Yes }, std::make_unique<Shadows>());
 		// After the counters' section, whose measurement it waits for.
 		Capture::Register({ .name = "intel/isa", .stage = Stage::Finish, .deadline = std::chrono::minutes(4), .order = 10 }, std::make_unique<IntelCode>());
 		Capture::Register({ .name = "pipelines, compatibility", .stage = Stage::Finish }, std::make_unique<SessionReports>());

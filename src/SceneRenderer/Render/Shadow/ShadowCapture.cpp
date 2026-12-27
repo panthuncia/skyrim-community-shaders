@@ -182,32 +182,6 @@ namespace SceneRenderer
 				engine.heldViews |= 1ull << (placement.slot - kFirstShadowViewSlot);
 	}
 
-	void IndirectDraws::TraceShadowViews(std::vector<ShadowViewTrace>& a_out) const
-	{
-		for (const auto& view : impl->shadowEngine->pendingViews) {
-			auto& out = a_out.emplace_back();
-			out.viewId = view.viewId;
-			out.renderMode = view.renderMode;
-			out.targetIndex = view.targetIndex;
-			out.slice = view.slice;
-			out.x = view.x;
-			out.y = view.y;
-			out.width = view.width;
-			out.height = view.height;
-			out.casterClass = view.casterClass;
-			out.cullPlaneMask = view.cullPlaneMask;
-			out.slot = view.slot;
-			out.rasterState = view.rasterState;
-			out.minDepth = view.minDepth;
-			out.maxDepth = view.maxDepth;
-			out.eye = { view.eye.x, view.eye.y, view.eye.z };
-			out.viewProj = view.viewProj;
-			out.hasViewProj = view.hasViewProj;
-			out.sunView = view.sunView;
-			out.focus = view.focus;
-		}
-	}
-
 	std::string IndirectDraws::CaptureShadowView(std::uint32_t a_viewId, std::uint32_t a_renderMode, const std::array<float, 2>& a_parabola)
 	{
 		const auto start = std::chrono::steady_clock::now();
@@ -271,8 +245,6 @@ namespace SceneRenderer
 		// PerTechnique (b0). c2 is unused, since records are absolute and Utility.hlsl subtracts the view's CameraPosAdjust.
 		view.viewBlock[4] = a_parabola[0] != 0.0f ? 1.0f / a_parabola[0] : 0.0f;
 		view.viewBlock[5] = a_parabola[1];
-		// c2.w: the sun trace's slot bits (SetShadowTraceBits), 0 outside a shot set and the map watch.
-		view.viewBlock[11] = static_cast<float>(shadowTraceBits);
 		ApplyOwnCamera(view, *camera);
 		// Must come after ApplyOwnCamera.
 		if (shadowView->focus)

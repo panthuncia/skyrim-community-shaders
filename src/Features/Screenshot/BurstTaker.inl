@@ -73,7 +73,7 @@ namespace ScreenshotBurst
 			queue.pop();
 			a_feature.scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
 		}
-		// A single capture takes its Present from the watch (a shot step, the sun trace's mask shots), which skips that one.
+		// A single capture takes its Present from the watch (a shot step), which skips that one.
 		return queue.empty();
 	}
 

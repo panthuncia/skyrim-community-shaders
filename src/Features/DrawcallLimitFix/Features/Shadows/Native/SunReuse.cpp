@@ -203,9 +203,7 @@ namespace DCLF::Features::Shadows::Native
 		auto& state = Maps();
 		const auto& fit = a_board.fit;
 		const auto& snapshot = Snapshot::Current();
-		// A shot set of the sun trace marks the maps' casters with bits that change every frame.
-		if (!On().load(std::memory_order_relaxed) || !snapshot || snapshot->interior || !a_drawn.valid || a_drawn.frustum.bOrtho || !fit.valid || !fit.resolution ||
-			SceneRenderer::IndirectDraws::ShadowTraceBits() != 0) {
+		if (!On().load(std::memory_order_relaxed) || !snapshot || snapshot->interior || !a_drawn.valid || a_drawn.frustum.bOrtho || !fit.valid || !fit.resolution) {
 			ForgetSunMaps();
 			return result;
 		}

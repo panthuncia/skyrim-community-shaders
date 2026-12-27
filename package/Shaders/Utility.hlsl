@@ -228,9 +228,6 @@ cbuffer PerTechnique : register(b0)
 	float4 HighDetailRange : packoffset(c0);  // loaded cells center in xy, size in zw
 	float2 ParabolaParam : packoffset(c1);    // inverse radius in x, y is 1 for forward hemisphere or -1 for backward hemisphere
 #		if defined(DCLF_PULLED)
-	// Drawcall Limit Fix, per shadow view: the main camera's eye minus this view's, which turns the
-	// records' eye-relative transforms into this camera's (engine notes: shadow maps).
-	float4 DCLFEyeDelta : packoffset(c2);
 	// The view's viewport depth range (min, max - min): the engine's, which changes from frame to frame for some views. The
 	// pulled stage applies it, and the draw's viewport is [0, 1], so the view's recording does not change with it. z and w are the
 	// caster entry map of a sun view (INTERIOR_WINDOW_CASTER).
@@ -355,23 +352,6 @@ VS_OUTPUT main(VS_INPUT input)
 	vsout.CasterClipZW = positionCS.zw;
 #		endif
 #		if defined(RENDER_SHADOWMAP) && defined(RENDER_SHADOWMAP_CLAMPED)
-#			if defined(DCLF_PULLED)
-	// The sun trace's shot set (SunWatch.cpp; DCLFEyeDelta.w set to 1, 2 or 3): a vertex above the near plane leaves five bits of its
-	// object's slot in its depth in place of 0: bits 0-4, 5-9 or 10-14, in 32 steps of 7/256 across 1/32 of the depth range, offset by a
-	// 32nd per mode. The mask's map thumbnails then show which object a flattened caster is.
-	// At 4 (the map watch) one render names the caster: a flattened vertex takes its whole slot, below half of the depth range, and every
-	// other depth moves to the upper half.
-	if (DCLFEyeDelta.w > 3.5) {
-		if (positionCS.z <= 0)
-			positionCS.z = ((DCLFObjectIndex & 32767) + 0.5) / 65536.0 * positionCS.w;
-		else
-			positionCS.z = 0.5 * (positionCS.z + positionCS.w);
-	} else if (DCLFEyeDelta.w > 0.5 && positionCS.z <= 0) {
-		uint traceMode = uint(DCLFEyeDelta.w + 0.5);
-		uint traceBits = (DCLFObjectIndex >> (5 * (traceMode - 1))) & 31;
-		positionCS.z = ((traceMode - 1) + (traceBits * 7 + 4) / 256.0) / 32.0 * positionCS.w;
-	}
-#			endif
 	positionCS.z = max(0, positionCS.z);
 #		endif
 
@@ -1286,43 +1266,7 @@ PS_OUTPUT main(PS_INPUT input)
 		}
 
 		shadowColor.xyzw = lerp(1.0 * !SharedData::InInterior, shadowVisibility, fadeFactor);
-#				if defined(UTILITY_ORG)
-		// The sun trace's shot set (SunWatch.cpp; DebugColor.x set to -1, which the engine's debug colours never are): the mask's other channels carry what the pixel read. Green: the map's
-		// depth at the pixel's texel. Blue: the receiver's depth less the map's, 0.5 at equal and 1/40 of the depth range a side.
-		// Alpha: the cascade (1/8 a step from 1/8), plus 0.5 where the receiver is past the map's far plane.
-		if (DebugColor.x < -0.5) {
-			uint3 mapSize;
-			TexShadowMapSamplerComp.GetDimensions(mapSize.x, mapSize.y, mapSize.z);
-			float mapDepth = TexShadowMapSamplerComp.Load(int4(clamp(positionLS.xy, 0, 0.99999) * mapSize.xy, cascadeIndex, 0)).x;
-			shadowColor.y = mapDepth;
-			shadowColor.z = saturate(0.5 + (positionLS.z - mapDepth) * 20);
-			shadowColor.w = (cascadeIndex + 1) / 8 + (positionLS.z > 1 ? 0.5 : 0);
-			// The map watch's bursts keep no alpha, and its maps' depths are codes: green takes the alpha's value.
-			if (DebugColor.x < -1.5)
-				shadowColor.y = shadowColor.w;
-		}
-#				endif
 	}
-#				if defined(UTILITY_ORG)
-	// The sun trace's map thumbnails, over the mask's top left corner: cascade 0's whole map in 360 pixels square, then cascade 1's
-	// beside it. Green: the texel's depth. Blue: the depth times 32, wrapped, so a depth of exactly 0 tells from a small one.
-	if (DebugColor.x < -0.5 && input.PositionCS.y < 360 && input.PositionCS.x < 720) {
-		uint3 thumbSize;
-		TexShadowMapSamplerComp.GetDimensions(thumbSize.x, thumbSize.y, thumbSize.z);
-		uint thumbSlice = input.PositionCS.x >= 360 ? 1 : 0;
-		float2 thumbUv = float2(input.PositionCS.x - 360 * thumbSlice, input.PositionCS.y) / 360;
-		float thumbDepth = TexShadowMapSamplerComp.Load(int4(thumbUv * thumbSize.xy, thumbSlice, 0)).x;
-		if (DebugColor.x < -1.5) {
-			// The map watch: a flattened caster's slot, five bits a channel, low bits in red. Any other texel has red and blue full and
-			// its depth in green.
-			uint thumbSlot = uint(thumbDepth * 65536.0);
-			shadowColor.xyz = thumbDepth < 0.5 ? (float3(thumbSlot & 31, (thumbSlot >> 5) & 31, thumbSlot >> 10) * 8 + 4) / 255.0 : float3(1, thumbDepth * 2 - 1, 1);
-		} else {
-			shadowColor.y = thumbDepth;
-			shadowColor.z = frac(thumbDepth * 32);
-		}
-	}
-#				endif
 #			elif defined(RENDER_SHADOWMASKSPOT)
 	float4 positionLS = mul(transpose(ShadowMapProj[0]), float4(positionMS.xyz, 1));
 	positionLS.xyz /= positionLS.w;

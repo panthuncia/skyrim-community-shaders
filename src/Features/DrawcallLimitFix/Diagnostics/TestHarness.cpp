@@ -33,7 +33,6 @@
 
 #include "EnginePorts/Textures/TextureFeedback.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunReuse.h"
 #include "Features/DrawcallLimitFix/Features/TextureStreaming/TextureStreaming.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -303,12 +302,7 @@ namespace DCLF
 					});
 				return true;
 			}
-			// "dclf:shadow-map-watch=0|1" turns the sun maps' watch on or off (Features/ShadowMask, SetMapWatch).
-			if (command.rfind("dclf:shadow-map-watch=", 0) == 0) {
-				Features::ShadowMask::SetMapWatch(command.substr(22) != "0");
-				return true;
-			}
-			// "dclf:slot-table=<name>" writes the object slots by name into the run folder, as a capture's slots.txt.
+			// "dclf:slot-table=<name>" writes the object slots by name into the run folder, as a capture's end/slots.txt.
 			if (command.rfind("dclf:slot-table=", 0) == 0) {
 				const auto path = ::Testing::RunDirectory() / (command.substr(16) + ".txt");
 				if (auto* tasks = SKSE::GetTaskInterface())

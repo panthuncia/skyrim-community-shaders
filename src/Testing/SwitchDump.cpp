@@ -63,7 +63,6 @@ namespace Testing
 			{ .name = "CS_DCLF_RESIDENCY_TRACE", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_SHADOW_EVENTS", .type = Int, .defaultValue = "0" },
 			{ .name = "CS_DCLF_SHADOW_SKIN_AUDIT", .key = "dclf.shadow_skin_audit", .type = Bool, .defaultValue = "0" },
-			{ .name = "CS_DCLF_SHADOW_TRACE", .key = "dclf.shadow_trace", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_SITE_STATS", .type = Bool },
 			{ .name = "CS_DCLF_STATS", .key = "dclf.stats", .type = Bool, .defaultValue = "0" },
 			{ .name = "CS_DCLF_SUN_REUSE", .type = Bool, .defaultValue = "1" },
