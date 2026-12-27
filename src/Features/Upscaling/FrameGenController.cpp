@@ -24,16 +24,6 @@ namespace FrameGen
 			return upscaling.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG ? Method::kDLSSG : Method::kFSR;
 		}
 
-		constexpr uint32_t kFSRDebugPacingLines = 4u;
-
-		uint32_t FSRDebugSignature(const Upscaling::Settings& a_settings)
-		{
-			return (a_settings.fgDebugView ? 1u : 0u) |
-			       (a_settings.fgDebugTearLines ? 2u : 0u) |
-			       (a_settings.fgDebugPacingLines ? kFSRDebugPacingLines : 0u) |
-			       (a_settings.fgShowOnlyGenerated ? 8u : 0u);
-		}
-
 		struct Dims
 		{
 			uint32_t renderWidth;
@@ -153,11 +143,9 @@ namespace FrameGen
 		// made for, which no frame has adopted yet.
 		namespace Vars = RenderGraph::Frame::Vars;
 		const bool hdr = globals::features::hdrDisplay.loaded && Vars::Written(Vars::HdrEnabled());
-		const auto& s = upscaling.settings;
-		if (!sl->SetFSRFrameGen(true, hdr, s.fgDebugView, s.fgDebugTearLines, s.fgDebugPacingLines, s.fgShowOnlyGenerated))
+		if (!sl->SetFSRFrameGen(true, hdr))
 			return;
 		fsrDelivered = true;
-		fsrDebugSigDelivered = FSRDebugSignature(s);
 		fsrHDRDelivered = hdr;
 		RequestPresentation(target, "FSR-FG wrap at startup");
 		phase = Phase::kTransitioning;
@@ -215,9 +203,7 @@ namespace FrameGen
 		}
 
 		if (fsrDelivered && a_target != Method::kFSR) {
-			const auto& s = globals::features::upscaling.settings;
-			if (!sl->SetFSRFrameGen(false, fsrHDRDelivered,
-					s.fgDebugView, s.fgDebugTearLines, s.fgDebugPacingLines, s.fgShowOnlyGenerated))
+			if (!sl->SetFSRFrameGen(false, fsrHDRDelivered))
 				return false;
 			fsrDelivered = false;
 			if (owner == Method::kFSR)
@@ -265,38 +251,26 @@ namespace FrameGen
 
 	void Controller::StepFSRDelivery(Method a_target)
 	{
-		auto& upscaling = globals::features::upscaling;
 		auto* sl = Streamline::GetSingleton();
 		const bool wantFSR = a_target == Method::kFSR;
 
 		if (!wantFSR || phase != Phase::kIdle || !sl->IsFSRFGLoaded())
 			return;
 
-		const uint32_t debugSig = FSRDebugSignature(upscaling.settings);
 		const bool hdr = IsHDRActive();
-		if (fsrDelivered && debugSig == fsrDebugSigDelivered && hdr == fsrHDRDelivered)
+		if (fsrDelivered && hdr == fsrHDRDelivered)
 			return;
 
 		const bool enableEdge = !fsrDelivered;
-		const bool hdrChanged = fsrDelivered && hdr != fsrHDRDelivered;
-		const bool pacingLinesChanged = ((debugSig ^ fsrDebugSigDelivered) & kFSRDebugPacingLines) != 0;
 
-		const auto& s = upscaling.settings;
-		if (sl->SetFSRFrameGen(true, hdr,
-				s.fgDebugView, s.fgDebugTearLines, s.fgDebugPacingLines, s.fgShowOnlyGenerated)) {
+		if (sl->SetFSRFrameGen(true, hdr)) {
 			fsrDelivered = true;
-			fsrDebugSigDelivered = debugSig;
 			fsrHDRDelivered = hdr;
 			owner = Method::kFSR;
 			logger::info("[FrameGen] FSR-FG enable delivered - present owner: {}", Name(owner));
 
 			// FFX installs its interpolation swap chain when the swap chain is made.
-			if (enableEdge)
-				RequestPresentation(a_target, "FSR-FG wrap");
-			else if (hdrChanged)
-				RequestPresentation(a_target, "FSR-FG HDR transfer change");
-			else if (pacingLinesChanged)  // sl.fsr_g picks the queue that composes when the swap chain is made, and only one can draw them
-				RequestPresentation(a_target, "FSR-FG pacing lines change");
+			RequestPresentation(a_target, enableEdge ? "FSR-FG wrap" : "FSR-FG HDR transfer change");
 		}
 	}
 

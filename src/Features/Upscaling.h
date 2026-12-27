@@ -88,10 +88,6 @@ public:
 		CS::Setting<uint> frameGenMethod = (uint)FrameGenMethod::kDLSSG;
 		CS::Setting<uint> frameGenMultiplier = 2;
 		bool dlssgDynamic = false;
-		bool fgShowOnlyGenerated = false;
-		bool fgDebugView = false;
-		bool fgDebugTearLines = false;
-		bool fgDebugPacingLines = false;
 		bool hardwareDefaultsApplied = false;
 
 		bool vsync = false;
