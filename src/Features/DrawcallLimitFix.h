@@ -88,8 +88,6 @@ struct DrawcallLimitFix : Feature
 	static bool PresentsHeld();
 	/** @brief What the load hold waits for, for a screenshot's caption. */
 	static std::string DescribeLoadHold();
-	/** @brief The frame rows' audit, for a screenshot's caption. */
-	static std::string AuditFrameRows();
 	/** @brief TESWaterReflections::Update of a reflection CS owns, which no hooked call runs. */
 	static void UpdateWaterReflection(RE::TESWaterReflections* a_reflection);
 	/** @brief The Lighting technique the engine's GetRenderPasses selects from a property's flags. */

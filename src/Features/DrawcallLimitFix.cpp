@@ -8,7 +8,6 @@
 #include "DrawcallLimitFix/Diagnostics/Install.h"
 #include "DrawcallLimitFix/Diagnostics/PlayerParity.h"
 #include "DrawcallLimitFix/Diagnostics/Reports/FrameSummary.h"
-#include "DrawcallLimitFix/Diagnostics/Scene/FrameAudit.h"
 #include "DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
 #include "DrawcallLimitFix/Diagnostics/TestHarness.h"
 #include "DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
@@ -1001,8 +1000,6 @@ void DrawcallLimitFix::InstallCaptureSections() { DCLF::CaptureSections::Install
 bool DrawcallLimitFix::PresentsHeld() { return SceneRenderer::LoadHold::PresentsHeld(); }
 
 std::string DrawcallLimitFix::DescribeLoadHold() { return SceneRenderer::LoadHold::DescribeWaiting(); }
-
-std::string DrawcallLimitFix::AuditFrameRows() { return DCLF::Diagnostics::AuditFrameRows(); }
 
 void DrawcallLimitFix::UpdateWaterReflection(RE::TESWaterReflections* a_reflection) { DCLF::Features::Reflection::ReflectionFaces::UpdateReflection(a_reflection); }
 

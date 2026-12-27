@@ -89,7 +89,6 @@ namespace SceneRenderer
 		renderRows.reset();
 		renderPalettes.reset();
 		renderShading.reset();
-		renderNewest.reset();
 		drawnChanges.rows = nullptr;
 		drawnChanges.paletteRows = nullptr;
 		const std::uint64_t copiedBefore = probedAt ? CopiedBytes(drawn.rows, drawn.palettes, drawn.shading) : 0;
@@ -183,7 +182,6 @@ namespace SceneRenderer
 		renderRows = drawn.rows.Shared();
 		renderPalettes = drawn.palettes.Shared();
 		renderShading = drawn.shading.Shared();
-		renderNewest = std::exchange(newest, nullptr);
 		done.store(a_job.seq, std::memory_order_release);
 		if (probedAt) {
 			probed.copiedKb = static_cast<std::uint32_t>((CopiedBytes(drawn.rows, drawn.palettes, drawn.shading) - copiedBefore) / 1024);

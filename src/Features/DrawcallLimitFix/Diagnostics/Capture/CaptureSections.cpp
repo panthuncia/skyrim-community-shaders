@@ -464,18 +464,16 @@ namespace DCLF::CaptureSections
 			void Begin(Context& a_context) override
 			{
 				Features::ShadowMask::BeginSunTrace(a_context.Folder("shadows"), a_context.Hold());
-				audit.clear();
 			}
 			void End(Context& a_context) override
 			{
 				Features::ShadowMask::EndSunTrace();
-				// The slot table the shots' object slots are read against, and the frame's rows and palettes against the engine now.
+				// The slot table the shots' object slots are read against.
 				if (auto tables = Scene::FrameView::Get().AcceptedTables())
 					a_context.RunOn(Capture::Thread::Game, "shadows/slots.txt",
 						[tables = std::move(tables)](Capture::Answer& a_answer) { a_answer.File("shadows/slots.txt", Diagnostics::SlotTableText(*tables)); });
 				else
 					a_context.Note("shadows/slots.txt", fmt::format("skipped: {}", kNoSceneWork));
-				audit = Diagnostics::AuditFrameRows() + '\n' + Diagnostics::AuditFramePalettes() + '\n';
 			}
 			// The set's last shot may still be on its way to its file.
 			bool Poll(Context& a_context) override { return !globals::features::screenshotFeature.ScriptedCapturesPending() || a_context.LastPoll(); }
@@ -494,11 +492,7 @@ namespace DCLF::CaptureSections
 				written("shadows/sun.csv", "failed: not written");
 				for (const auto* part : { "low", "mid", "high" })
 					written(fmt::format("shadows/mask-slots-{}.png", part), "failed: the shot was not taken in the window");
-				a_writer.Text("shadows/audit.txt", std::exchange(audit, {}));
 			}
-
-		private:
-			std::string audit;
 		};
 
 		/** @brief water/: what moves the water's surface, and every tracked water shape with why one was not drawn. */

@@ -88,7 +88,7 @@ namespace ScreenshotBurst
 		logger::info("[TEST] shot {} rendered snapshot {} (render frame {}), eye {:.0f} {:.0f} {:.0f}, view rows ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f}){}",
 			a_feature.captureOutputPath.stem().string(), Snapshot::CurrentId(), Snapshot::Render().frame, eye.x, eye.y, eye.z, view._11, view._12, view._13, view._21,
 			view._22, view._23, view._31, view._32, view._33,
-			Snapshot::FrameCamera::Owned() ? "; " + DrawcallLimitFix::DescribeLoadHold() + "; " + DrawcallLimitFix::AuditFrameRows() : std::string());
+			Snapshot::FrameCamera::Owned() ? "; " + DrawcallLimitFix::DescribeLoadHold() : std::string());
 	}
 
 	bool Taker::Take(ScreenshotFeature& a_feature, const std::shared_ptr<Burst>& a_burst, std::string& a_why)

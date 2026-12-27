@@ -213,7 +213,7 @@ the three. `python tools/dclf-capture-shadows.py <capture.zip>` reads the folder
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sun.csv`                             | The cameras the cascades were fitted to and drawn with, each cascade's splits and transforms, and checks of one against the other                                                                                                              |
 | `mask-slots-low.png`, `-mid`, `-high` | The shadow mask: red is the mask, green the depth read from the map, blue the difference to the receiver. The top left corner shows the maps of cascades 0 and 1. A caster flattened onto the near plane carries bits of its object slot there |
-| `slots.txt`, `audit.txt`              | The object slots by name; placement rows, palettes and face rows checked against the engine                                                                                                                                                    |
+| `slots.txt` | The object slots by name |
 
 The lighting is wrong for under a second while the three shots are taken: the mask then writes channels that other lights read. A healthy far map is
 terrain with empty areas and a few flattened hills. One object flattened across most of a map is a draw gone wrong. Local lights are not in it.

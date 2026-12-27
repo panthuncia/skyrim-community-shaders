@@ -8,7 +8,6 @@ A native capture's shadows folder holds (Features/ShadowMask/SunWatch.cpp):
   cascade's near plane is flattened onto it; in these shots its depth there carries five bits of its object slot (bits 0-4,
   5-9 and 10-14 by file);
 - slots.txt: the object slots by name;
-- audit.txt: the frame's rows and palettes checked against the engine.
 
 It prints, per cascade, how much of the map is empty, drawn and flattened, and which object slots the flattened part belongs
 to, by name. A flattened caster shadows everything under it: one that covers most of a map and is not terrain-sized is a draw
@@ -184,11 +183,6 @@ def main(argv):
         print(f"slots.txt: {len(slots)} object slots")
         shots = maps(folder, slots)
         trace(folder)
-        audit = os.path.join(folder, "audit.txt")
-        if os.path.exists(audit):
-            with open(audit, encoding="utf-8", errors="replace") as f:
-                for line in f:
-                    print("audit:", line.strip()[:600])
         if sheet and shots:
             # Both cascades' maps from the first shot, depth as grey, side by side.
             _, _, rows = next(iter(shots.values()))

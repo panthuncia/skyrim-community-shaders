@@ -650,7 +650,6 @@ namespace SceneRenderer
 		/** @brief Whether the last upload did not send what a ticket wrote with a_serial. */
 		bool NotDrawnSince(std::uint64_t a_serial) const { return a_serial > drawn.uploaded; }
 		struct Job;
-		struct Newest;
 		/** @brief What the blend's steps share. */
 		struct Blending
 		{
@@ -660,7 +659,6 @@ namespace SceneRenderer
 			bool reset = false;      // a cut, a teleport, a load, a pause: every track draws its newest sample
 			bool bodyTurns = false;  // the player's body turns with the drawn camera's stepped look input (FrameCamera::PlayerBodyTurn)
 			Blend::Heading bodyTurn;
-			Newest* newest = nullptr;
 
 			bool Turns(std::uint8_t a_clock) const { return bodyTurns && (a_clock & kPlayerBody); }
 			/** @brief What a_track draws now. */
@@ -693,15 +691,6 @@ namespace SceneRenderer
 			turnedRows.erase(a_slot);
 			turnBlends.erase(a_slot);
 		}
-		// Diagnostics: the newest samples of the blended rows and blocks, for comparisons against the engine (CaptureParity,
-		// FrameAudit). Made by uploads only while asked.
-		struct Newest
-		{
-			ankerl::unordered_dense::map<std::uint32_t, std::array<float, 12>> worlds;    // by slot
-			ankerl::unordered_dense::map<std::uint32_t, std::vector<PaletteRow>> blocks;  // by block offset: the current half
-		};
-		std::atomic<bool> newestWanted{ false };
-		std::shared_ptr<const Newest> newest, renderNewest;
 		std::vector<std::array<float, 4>> lastSphere;
 		std::vector<std::uint64_t> sphereSeq;
 		struct SphereRequest

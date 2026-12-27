@@ -73,12 +73,6 @@ makes every attach capture its subtree itself.
 
 The exit report's `[DCLF] loaded capture:` lines have the loaders' time and the totals.
 
-## Comparing with the engine
-
-`CS_MIRROR_OBSERVE_LIVE=1` runs the shot audits (`AuditFrameRows`, `AuditFramePalettes`), which
-compare every drawn row and palette with the engine on the render thread. Those reads are exactly what this rule forbids: they
-race the writers and can crash on a freed object. Use it only to find writers that have no hook.
-
 ## The ratchet
 
 `python tools/check-engine-lifetimes.py` (CI) counts, per file, raw reads of unowned engine pointers: fade nodes, user data,
