@@ -50,6 +50,24 @@ void CSEditor::DataLoaded()
 	EditorWindow::MenuOpenCloseEventHandler::Register();
 }
 
+void CSEditor::FormsUnloading()
+{
+	s_dataAvailable = false;
+	s_resourcesInitialized = false;
+	s_checkedWidgetJsonFiles = false;
+	s_weathersLoaded = false;
+	s_allWeathers.clear();
+	s_filteredWeathers.clear();
+	s_selectedWeatherIdx = -1;
+	s_resetToWeather = nullptr;
+	s_cachedLastWeather = nullptr;
+}
+
+void CSEditor::FormsReloaded()
+{
+	s_dataAvailable = true;
+}
+
 bool CSEditor::HasWidgetJsonFiles()
 {
 	if (s_checkedWidgetJsonFiles)

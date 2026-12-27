@@ -2357,6 +2357,17 @@ void LightEditor::ResetOverrides()
 	previous = {};
 }
 
+void LightEditor::DropForms()
+{
+	ResetOverrides();
+	ReleaseSceneLights();
+	lights.clear();
+	savedSelection = {};
+	originalEmittanceSource = nullptr;
+	s_lighFormList.clear();
+	s_emittanceFormList.clear();
+}
+
 void LightEditor::ApplyShadowDepthBias()
 {
 	if (auto* shadowLight = AsShadowLight(activeBsLight.get()))

@@ -37,6 +37,9 @@ struct LightEditor : ExternalTool
 	/** @brief Reset all light overrides to their original values. */
 	void ResetOverrides();
 
+	/** @brief Main thread, render thread parked, before the game frees its forms: ends the edit and forgets every form. */
+	void DropForms();
+
 	/**
 	 * @brief Main thread: writes the edits of the selected light, or the blink of the hovered one, over niLight's own values.
 	 * @return Whether niLight has any.

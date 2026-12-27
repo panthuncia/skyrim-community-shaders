@@ -39,6 +39,9 @@ public:
 	virtual void DrawSettings() override;
 	virtual void PostPostLoad() override;
 	virtual void DataLoaded() override;
+	virtual void FormsUnloading() override;
+	/** @brief The next frame in the world makes the widgets again, which apply the saved form edits to the new forms. */
+	virtual void FormsReloaded() override;
 	virtual void Prepass() override;
 
 	static void OpenEditorWindow();

@@ -202,6 +202,12 @@ public:
 	/** @brief Create widget instances for all game forms and load saved settings. */
 	void SetupResources();
 
+	/**
+	 * @brief Main thread, render thread parked, before the game frees its forms: closes the editor, releases its weather lock and
+	 * lets go of every form. Unsaved changes are lost with the forms they were made to. SetupResources makes the widgets again.
+	 */
+	void DropForms();
+
 	/** @brief Reloads every built widget whose form is in @p keys from its resolved file, then refreshes the JSON markers. */
 	void ReloadFormEdits(const FormEditSources::FormKeySet& keys);
 
@@ -210,7 +216,7 @@ public:
 
 	/**
 	 * @brief The game's clock, sky and the player's cell for the menu, which the game thread publishes at each main tick
-	 * (InstallGameTick). The forms it points at live as long as the game's data.
+	 * (InstallGameTick). It is empty while the game replaces the forms it points at (DropForms).
 	 */
 	struct GameView
 	{
