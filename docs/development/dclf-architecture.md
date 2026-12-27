@@ -409,7 +409,7 @@ All growable buffers are versions in pooled memory (`SceneRenderer/Gpu/PooledBac
 - **The clock** (`RenderGraph/Async/Retirement.h`) advances when the GPU completes a frame, and is not a count of frames. A frame binds what it read to its last
   submission, and memory is reused once the clock has passed it.
 - **Work may wait only for work that is already submitted.** Before the present, the frame's own work may not be. `SealedGpuPoint()` names the last point that is safe to wait for.
-- **Shrinking.** A buffer that the scene used at most a quarter of for some seconds goes back to a size that fits (`CS_DCLF_SHRINK`).
+- **Shrinking.** A buffer that the scene used at most a quarter of for some seconds goes back to a size that fits.
 - **Destruction** happens on the graph's cleanup lane, never on the render thread.
 
 ### Descriptor ownership

@@ -69,7 +69,7 @@ namespace SceneRenderer::Draws
 	Versioned SceneBufferSet::Make(std::shared_ptr<org::Buffer> a_first, GrowableSpec a_spec)
 	{
 		org::services::GrowableBufferSpec spec{ .extent = a_spec.extent, .policy = a_spec.policy, .contents = a_spec.contents, .capture = std::move(a_spec.capture) };
-		// Gives memory back once the scene asks for much less (CS_DCLF_SHRINK).
+		// Gives memory back once the scene asks for much less.
 		spec.shrink = PooledBackings::Shrink();
 		// Layouts and diagnostics read the device address. Shaders read the buffer view ref.
 		spec.address = true;

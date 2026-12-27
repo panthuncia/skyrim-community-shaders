@@ -47,7 +47,6 @@ namespace SceneRenderer
 		constexpr Entry kCore[] = {
 			// Features: unset is DCLF's full featureset; the startup log names a run that narrows one.
 			{ Dclf, "CS_DCLF", Reduced::Zero },
-			{ Shrink, "CS_DCLF_SHRINK", N },
 			{ Cull, "CS_DCLF_CULL", Reduced::Cull },
 			// The pipeline choice and how the CPU-driven one records: they seed the live toggles. See dclf-architecture.md, "The CPU-driven pipeline".
 			{ CpuPipeline, "CS_DCLF_PIPELINE", N },

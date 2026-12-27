@@ -69,14 +69,7 @@ namespace SceneRenderer::PooledBackings
 
 	const org::services::ShrinkPolicy& Shrink()
 	{
-		static const org::services::ShrinkPolicy policy = [] {
-			const auto& value = SwitchValue(Switch::Shrink);
-			if (value == "off" || value == "0")
-				return org::services::BackingShrinkPolicy(org::services::BackingShrink::Never);
-			if (value == "eager")
-				return org::services::BackingShrinkPolicy(org::services::BackingShrink::Eager);
-			return org::services::BackingShrinkPolicy(org::services::BackingShrink::Settled);
-		}();
+		static constexpr auto policy = org::services::BackingShrinkPolicy(org::services::BackingShrink::Settled);
 		return policy;
 	}
 }
