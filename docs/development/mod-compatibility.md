@@ -24,7 +24,6 @@ stays in the feature and asks `IsLoaded`. To add a mod, add it to the enum and t
 
 | File               | What it does                                                                                                                     |
 | ------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
-| `SimpleDualSheath` | Reports the weapons the mod shows with a store of its own                                                                        |
 | `ImprovedCamera`   | Keeps the player's last character controllers referenced, so that a new one never has an address the mod knows                   |
 | `Precision`        | Keeps the mod's main update and hit jobs from running beside the simulation lane's Havok step, and follows its trails' materials |
 | `LocalMapUpgrade`  | Reads the look the mod asks for, since CS draws the local map with its own shader                                                |
