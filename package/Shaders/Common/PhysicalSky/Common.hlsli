@@ -30,30 +30,16 @@ namespace PhysSky
 	ORG_HEADER_SAMPLER(SamplerState, SampSv, 4)
 #endif
 
-#ifdef PS_DEFERRED_SAMPLERS
-	SamplerState SampSv : register(s1);
-#endif
-
-#ifdef PS_PREPASS_RSRCS
-#	ifndef PS_NO_RSRCS
-	Texture2D<float4> TexTrLut : register(t0);
-	Texture2D<float4> TexMsLut : register(t1);
-	Texture2D<float4> TexSvLut : register(t2);
-	Texture3D<float4> TexApLut : register(t3);
-#	endif
-#elif defined(PS_DEFERRED_RSRCS)
-Texture3D<float4> TexApLut : register(t16);
-Texture2D<unorm float> TexApShadow : register(t17);
-#else
-ORG_HEADER_SRV(Texture2D<float4>, TexTrLut, 61)
-ORG_HEADER_SRV(Texture2D<float4>, TexSvLut, 62)
-ORG_HEADER_SRV(Texture3D<float4>, TexApLut, 63)
-ORG_HEADER_SRV(Texture2D<unorm float>, TexApShadow, 64)
+#ifndef PS_PREPASS_RSRCS
+	ORG_HEADER_SRV(Texture2D<float4>, TexTrLut, 61)
+	ORG_HEADER_SRV(Texture2D<float4>, TexSvLut, 62)
+	ORG_HEADER_SRV(Texture3D<float4>, TexApLut, 63)
+	ORG_HEADER_SRV(Texture2D<unorm float>, TexApShadow, 64)
 // Bound only for shaders that define PHYSSKY_CACHED_DIRLIGHT_TR, so the others need no handle of it.
 #	if defined(PHYSSKY_CACHED_DIRLIGHT_TR)
-ORG_HEADER_SRV(Texture2D<float4>, TexDirLightTr, 54)
+	ORG_HEADER_SRV(Texture2D<float4>, TexDirLightTr, 54)
 #	endif
-ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
+	ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 #endif
 
 #include "Common/PhysicalSky/DiskPhase.hlsli"
@@ -318,7 +304,6 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 		return all(pxCoord < dimensions) ? TexApShadow[pxCoord] : 0.0;
 	}
 
-#	ifndef PS_DEFERRED_RSRCS
 	float3 SampleSky(float3 viewDir, float shadow, SamplerState sampSv)
 	{
 		uint2 skyDims;
@@ -369,11 +354,11 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 	{
 		if (!SharedData::physSkyData.directionalLightEnabled)
 			return 1.0;
-#		if defined(PHYSSKY_CACHED_DIRLIGHT_TR) && !defined(PS_DEFERRED_RSRCS) && !defined(PS_PREPASS_RSRCS)
+#	if defined(PHYSSKY_CACHED_DIRLIGHT_TR)
 		return TexDirLightTr.Load(int3(0, 0, 0)).rgb;
-#		else
+#	else
 		return SampleTr(GetDirLightBodyDir(), samp, SharedData::physSkyData.diskAngularRadius.w);
-#		endif
+#	endif
 	}
 
 	float3 SampleViewCelestialTr(float3 direction, SamplerState samp)
@@ -390,7 +375,7 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 		return lerp(1.0, SampleAtmosphereLightTr(TexTrLut, samp, origin + direction * AP_MAX_DIST, direction), data.trMix);
 	}
 
-#		if defined(CLOUD_SHADOWS) && defined(CLOUDS) && defined(PS_SKY_SAMPLERS)
+#	if defined(CLOUD_SHADOWS) && defined(CLOUDS) && defined(PS_SKY_SAMPLERS)
 	float3 RelightCloud(float4 baseColor, float3 viewDir, float3 cloudPosWS, SamplerState sampTr, SamplerState sampCube)
 	{
 		if (baseColor.w <= 0)
@@ -454,7 +439,7 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 			float directSingleScatter = 0.9 * cloudOpticalDepth * exp(-0.75 * cloudOpticalDepth);
 			cloudColor += baseColor.xyz * dirLightColor * forwardMiePhase * silverSingleScatter * directVisibility * data.silverLiningMix * data.cloudRelightMix;
 
-#			if defined(IBL)
+#		if defined(IBL)
 			if (SharedData::iblSettings.EnableIBL) {
 				float3 cloudAmbientDir = normalize(-viewDir);
 				float skyVisibility = saturate(cloudAmbientDir.z * 0.5 + 0.5) * exp(-cloudOpticalDepth);
@@ -473,14 +458,13 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 				float iblFill = baseColor.a * exp(-0.35 * cloudOpticalDepth) * lerp(0.25, 1.0, 1.0 - directVisibility);
 				cloudColor += baseColor.xyz * iblAmbient * iblFill * data.cloudRelightMix;
 			}
-#			endif
+#		endif
 
 			cloudColor += baseColor.xyz * phaseCloud * directVisibility * directSingleScatter * dirLightColor;
 		}
 
 		return cloudColor;
 	}
-#		endif
 #	endif
 
 	// The skyCoord overloads let a caller share one SkyViewCoord.
@@ -517,22 +501,15 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 		return SampleAp(viewDir, dist, GetApShadow(pxCoord), sampSv);
 	}
 
-#	ifndef PS_PREPASS_RSRCS
 	ORG_HEADER_SRV(Texture2D<float4>, TexLightningChannels, 113)
 	ORG_HEADER_SRV(TextureCube<float4>, TexLightningReflection, 109)
 	// Volumetric cloud main-view result and shadow volume. Pixel shaders use t110-t112 to avoid feature texture conflicts.
-#		if defined(PS_DEFERRED_RSRCS)
-	Texture2D<float> TexVolTr : register(t18);
-	Texture2D<float4> TexVolLum : register(t19);
-	Texture3D<float> TexShadowVolume : register(t20);
-#		else
 	ORG_HEADER_SRV(Texture2D<float>, TexVolTr, 110)
 	ORG_HEADER_SRV(Texture2D<float4>, TexVolLum, 111)
 	ORG_HEADER_SRV(Texture3D<float>, TexShadowVolume, 112)
 	ORG_HEADER_SRV(TextureCube<float>, TexVolCubeTr, 114)
 	ORG_HEADER_SRV(TextureCube<float4>, TexVolCubeLum, 115)
 	ORG_HEADER_SRV(TextureCube<float4>, TexVolCubeDepth, 67)
-#		endif
 
 	// The screen-space cloud targets only exist while volumetric clouds are enabled.
 	float3 CompositeVolumetricClouds(float3 color, uint2 pxCoord)
@@ -553,10 +530,9 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 	{
 		if (!SharedData::physSkyData.enableVolumetricClouds)
 			return color;
-		const float2 uv = screenUvDr;
-		const float4 cloud = TexVolLum.SampleLevel(samp, uv, 0);
-		const float3 channel = !ViewAtmosphere::Enabled() && SharedData::physSkyData.lightningColorIntensity.w > 0.0 ? TexLightningChannels.SampleLevel(samp, uv, 0).rgb : 0.0;
-		return ColorManagement::SceneColor::ScaleAndAddLinear(color, TexVolTr.SampleLevel(samp, uv, 0), cloud.rgb + channel);
+		const float4 cloud = TexVolLum.SampleLevel(samp, screenUvDr, 0);
+		const float3 channel = !ViewAtmosphere::Enabled() && SharedData::physSkyData.lightningColorIntensity.w > 0.0 ? TexLightningChannels.SampleLevel(samp, screenUvDr, 0).rgb : 0.0;
+		return ColorManagement::SceneColor::ScaleAndAddLinear(color, TexVolTr.SampleLevel(samp, screenUvDr, 0), cloud.rgb + channel);
 	}
 
 	float3 CompositeVolumetricCloudsUv(float3 color, float2 screenUv, SamplerState samp)
@@ -572,7 +548,6 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 		return ColorManagement::SceneColor::ScaleByLinear(color, volTr);
 	}
 
-#		ifndef PS_DEFERRED_RSRCS
 	float3 CompositeVolumetricCloudsCube(float3 color, float3 viewDir, float2 skyCoord, SamplerState samp)
 	{
 		// Celestial layers are drawn over the already-composited sky. Only occlude
@@ -628,7 +603,6 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 	{
 		return CompositeReflectionMedium(color, viewDir, SkyViewCoord(viewDir), distance, samp, skyRay);
 	}
-#		endif
 
 	float3 CompositeAerialPerspective(float3 color, float3 viewDir, uint2 pxCoord, float dist, SamplerState sampSv)
 	{
@@ -663,7 +637,6 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 		return CompositeAerialPerspective(color, SkyViewCoord(viewDir), screenPos, screenUv, dist, sampSv);
 	}
 
-#		ifndef PS_DEFERRED_RSRCS
 	float3 CompositeAerialPerspectiveReflection(float3 color, float3 viewDir, float2 skyCoord, float dist, SamplerState sampSv)
 	{
 		if (ViewAtmosphere::ReflectionEnabled())
@@ -681,9 +654,6 @@ ORG_HEADER_SRV(Texture2D<float4>, TexSkyTail, 66)
 	{
 		return CompositeAerialPerspectiveReflection(color, viewDir, SkyViewCoord(viewDir), dist, sampSv);
 	}
-#		endif
-
-#	endif
 
 #endif
 
@@ -719,7 +689,7 @@ Texture2D<float4> TexCloudDiffuseTransport : register(t70);
 		return lerp(saturate(transport.rgb), 1.0, aboveCloud);
 	}
 
-#if !defined(PS_DEFERRED_RSRCS) && (!defined(PS_PREPASS_RSRCS) || defined(PS_ENABLE_DIRLIGHT_TRANSMITTANCE))
+#if !defined(PS_PREPASS_RSRCS) || defined(PS_ENABLE_DIRLIGHT_TRANSMITTANCE)
 	float4 GetShadowVolumeSample(float3 posRelative, float3 sunDir)
 	{
 		SharedData::PhysSkyData data = SharedData::physSkyData;
