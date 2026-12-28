@@ -78,6 +78,38 @@ dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
 # The distance fade of decals.
 dclf_test(DclfLodFadeTests LodFadeTests.cpp)
 dclf_test(DclfLodEndsTests LodEndsTests.cpp)
+# The fade update's port against the shader's own text, built as C++: its inout and out parameters become references, and its includes go.
+set(_fade_shader "")
+foreach(
+    _file
+    "package/Shaders/SceneRenderer/FadeRows.hlsli"
+    "package/Shaders/SceneRenderer/FadeRoots.hlsli"
+    "features/Drawcall Limit Fix/Shaders/DrawcallLimitFix/Features/Fades/FadeUpdate.hlsli"
+)
+    set(_path "${CMAKE_CURRENT_SOURCE_DIR}/../../${_file}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_path}")
+    file(READ "${_path}" _text)
+    string(REGEX REPLACE "#include[^\n]*" "" _text "${_text}")
+    string(
+        REGEX REPLACE
+        "([(,] ?)(inout|out) ([A-Za-z0-9_]+) "
+        "\\1\\3& "
+        _text
+        "${_text}"
+    )
+    string(APPEND _fade_shader "${_text}\n")
+endforeach()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/shaders/FadeUpdateShader.h" "${_fade_shader}")
+dclf_test(DclfFadeUpdateTests FadeUpdateTests.cpp)
+target_sources(
+    DclfFadeUpdateTests
+    PRIVATE
+        ../../src/Features/DrawcallLimitFix/Features/Fades/FadeUpdate.cpp
+)
+target_include_directories(
+    DclfFadeUpdateTests
+    PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders"
+)
 # The lights a full point light table keeps.
 dclf_test(DclfNearestLightsTests NearestLightsTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)

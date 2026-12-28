@@ -374,13 +374,13 @@ namespace SceneRenderer
 
 	/**
 	 * @brief GPU fade state for a fade root, mirroring BSFadeNode's own fields (offsets below). FadeStateCS runs the node's OnVisible
-	 * for the main camera. The C++ port is Features/Fades/FadeState.h.
+	 * for the main camera. The C++ port is Features/Fades/FadeUpdate.h.
 	 */
 	struct FadeNodeState
 	{
 		std::uint32_t flags = 0;       // +0xF4, only kFadeFlag* (bits 14, 15, 27)
 		float currentFade = 1.0f;      // +0x130
-		float snapRadius = 0.0f;       // +0x134: the bound radius at the placement snap (FUN_14147aa20)
+		float snapRadius = 0.0f;       // +0x134: the bound radius at the placement snap
 		std::int32_t lastVisible = 0;  // +0x13C: the fade frame counter it was last in view
 		float amountFade = 1.0f;       // +0x140: the last fadeAmount-driven fade
 		float metric = 0.0f;           // +0x144: the LOD metric (GetRenderPasses' LOD fades)
@@ -394,8 +394,17 @@ namespace SceneRenderer
 	static_assert(sizeof(FadeNodeState) == 48);
 	inline constexpr std::uint32_t kFadeFlagFadedIn = 1u << 14;      // the fade's target: faded in
 	inline constexpr std::uint32_t kFadeFlagSettled = 1u << 15;      // OnVisible skips the update while fully faded in
-	inline constexpr std::uint32_t kFadeFlagLodInUpdate = 1u << 27;  // FUN_14147a160 runs the LOD step first
+	inline constexpr std::uint32_t kFadeFlagLodInUpdate = 1u << 27;  // the fade update runs the LOD step first
 	inline constexpr std::uint32_t kFadeFlagMask = kFadeFlagFadedIn | kFadeFlagSettled | kFadeFlagLodInUpdate;
+	// The node's byte +0x153 (FadeNodeState::levels bits 8-15): its LOD type, and where the cross-fade between two LOD levels stands.
+	inline constexpr std::uint32_t kFadeLodTypeMask = 0xFu;
+	inline constexpr std::uint32_t kFadeTransitionMask = 0x70u;
+	inline constexpr std::uint32_t kFadeTransitionDownNext = 0x00u;  // to a lower level, from the next step on
+	inline constexpr std::uint32_t kFadeTransitionDown = 0x10u;      // the blend falls to 0
+	inline constexpr std::uint32_t kFadeTransitionSettled = 0x20u;
+	inline constexpr std::uint32_t kFadeTransitionUp = 0x30u;      // the blend rises to 1, and the level with it
+	inline constexpr std::uint32_t kFadeTransitionUpNext = 0x40u;  // to a higher level, from the next step on
+	inline constexpr std::uint32_t kFadeTransitionMoved = 0x80u;   // the last step began or ended a cross-fade
 	inline constexpr std::uint32_t kFadeVerdictInView = 1u << 0;      // the bound was in the frustum
 	inline constexpr std::uint32_t kFadeVerdictAboveLimit = 1u << 1;  // a tree above the height limit: no update
 	inline constexpr std::uint32_t kFadeVerdictServiced = 1u << 2;    // OnVisible ran
@@ -411,7 +420,7 @@ namespace SceneRenderer
 		float farDistance = 0.0f;      // +0x12C
 		std::uint32_t object = ~0u;    // one member's object slot. Marks the row listed; the census names it.
 		std::uint32_t bits = 0;        // kFadeRoot*, and +0x109 in bits 8-15
-		float lodScale = 1.0f;         // FUN_14147a430's distance scale: powf(e44, logf(+0xF0 / e40) * e54) with +0x109 bit 1
+		float lodScale = 1.0f;         // the LOD step's distance scale: powf(e44, logf(+0xF0 / e40) * e54) with +0x109 bit 1
 		std::uint32_t generation = 0;  // new for every listing (and every input refresh): the state row is seeded again
 	};
 	static_assert(sizeof(FadeRootStatic) == 80);

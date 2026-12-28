@@ -372,7 +372,7 @@ namespace DCLF::Features::Fades
 			}
 			const std::uint32_t level = std::min(a_effective.levels & 0xFu, 3u);
 			word |= level << Direct::kRootLodShift;
-			if (((a_effective.levels >> 8) & 0x70u) != 0x20u && level < 3 && static_cast<int>(a_effective.blend * 31.0f) > 0)
+			if (((a_effective.levels >> 8) & kFadeTransitionMask) != kFadeTransitionSettled && level < 3 && static_cast<int>(a_effective.blend * 31.0f) > 0)
 				word |= Direct::kRootLodCopy;
 			return word;
 		}

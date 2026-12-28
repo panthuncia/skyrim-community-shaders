@@ -2,12 +2,12 @@
 //
 // The engine updates a BSFadeNode's fade and LOD state in OnVisible whenever the main camera's cull finds its bound in view.
 // This pass does the same for every fade root a DCLF member draws under, one thread per root slot. A row whose generation differs
-// from its static row's is new and starts from the node's values. The update ports Features/Fades/FadeState.cpp instruction for
-// instruction, so keep the two the same.
+// from its static row's is new and starts from the node's values. The update itself is FadeUpdate.hlsli.
 // It runs a frame ahead on the compute queue and publishes into one of two outputs by frame parity. The builds read the other
 // one, so nothing waits for this pass.
 
 #include "Common/LinearDispatch.hlsli"
+#include "DrawcallLimitFix/Features/Fades/FadeUpdate.hlsli"
 #include "DrawcallLimitFix/PortalPrograms.hlsli"
 #include "DrawcallLimitFix/PortalQueries.hlsli"
 #include "SceneRenderer/CullEye.hlsli"
@@ -32,14 +32,6 @@ cbuffer FadeStateConstants : register(b0)
 	uint PortalResultsIndex;
 }
 
-static const uint kFadeRootPlanMask = 0x3u;
-static const uint kFadeRootFade = 0;
-static const uint kFadeRootLeaf = 1;
-static const uint kFadeRootTree = 2;
-static const uint kFadeRootOther = 3;
-static const uint kFadeRootBitsShift = 8;
-static const uint kFadeRootTreeLod = 1u << 16;
-static const uint kFadeRootTreeThresholds = 1u << 17;
 // GpuLayouts.h's kLatchFadeRootBoundsOffset: the root bounds pool's descriptor in the depth latch.
 static const uint kLatchFadeRootBounds = 344;
 static const uint kNoObject = 0xFFFFFFFFu;
@@ -47,235 +39,6 @@ static const uint kFadeRootEntryOwned = 1u << 19;
 static const uint kFadeRootMapHiddenShift = 18;
 static const uint kFadeEventHeaderWords = 4;
 static const uint kFadeEventWords = 8;  // FadeRecords.h, FadeEvent
-
-static FadeFrame F;
-
-// MINSS and MAXSS semantics. UCOMISS equality means equal or unordered.
-float MinSS(float a, float b) { return a < b ? a : b; }
-float MaxSS(float a, float b) { return a > b ? a : b; }
-bool UnorderedEqual(float a, float b) { return !(a < b) && !(a > b); }
-
-uint TypeOf(FadeNodeState s) { return (s.Levels >> 8) & 0xFu; }
-// The counter counts game updates. A root the last render drew was last visible Updates counts ago, so only more is a missed cull.
-bool Missed(FadeNodeState s) { return int(uint(F.Counter) - uint(s.LastVisible)) > int(F.Updates); }
-bool LongUnseen(FadeNodeState s) { return s.LastVisible < int(uint(F.Counter) - (19u + F.Updates)); }
-float Divisor(uint a_type) { return F.Divisors[a_type >> 2][a_type & 3]; }
-
-// FUN_14147b110. The fade value. Writes the LOD metric and the unscaled distance.
-float FadeValue(inout FadeNodeState s, FadeRootStatic r, float3 c, out float distance)
-{
-	const uint type = TypeOf(s);
-	const float divisor = Divisor(type);
-	precise float scale;
-	if (divisor > 0.0f) {
-		scale = F.LodAdjust / divisor;
-	} else {
-		scale = F.DefaultScale;
-		if (type != 6) {
-			s.Flags |= kFadeFlagFadedIn;
-			s.CurrentFade = 1.0f;
-		}
-	}
-	precise float dy = c.y - F.Eye.y;
-	precise float dx = c.x - F.Eye.x;
-	precise float dz = c.z - F.Eye.z;
-	precise float sum = (dy * dy + dx * dx) + dz * dz;
-	precise float d = sqrt(sum);
-	distance = d;
-	precise float x = d * scale;
-	precise float nearDistance = F.DistanceMult * r.NearDistance;
-	precise float value = F.One;
-	if (x > nearDistance && F.LodUpdates != 0)
-		value = F.One - (x - nearDistance) / (F.DistanceMult * r.FarDistance - nearDistance);
-	s.PreviousMetric = s.Metric;
-	s.Metric = x * F.MetricScale;
-	if (F.Overridden != 0)
-		s.Metric = F.MetricOverride;
-	return value;
-}
-
-// FUN_14147a430. The LOD level and its cross-fade.
-void LodStep(inout FadeNodeState s, FadeRootStatic r, float distance)
-{
-	uint l152 = s.Levels & 0xFFu;
-	uint l153 = (s.Levels >> 8) & 0xFFu;
-	uint level = l152 & 0xFu;
-	l152 = ((l152 & 0xFu) | (l152 << 4)) & 0xFFu;
-	l153 &= 0x7Fu;
-	if (((l153 & 0xF0u) == 0x20u && UnorderedEqual(F.One, s.CurrentFade)) || F.LodUpdates == 0) {
-		const bool tree = (l153 & 0xFu) == 4u && (r.Bits & kFadeRootTreeThresholds) != 0;
-		const float farThreshold = tree ? F.TreeLodFar : F.LodFar;
-		const float nearThreshold = tree ? F.TreeLodNear : F.LodNear;
-		precise float farDistance = farThreshold * r.LodScale;
-		if (farThreshold > 0.0f)
-			farDistance = MaxSS(F.LodMinimum, farDistance);
-		precise float nearDistance = nearThreshold * r.LodScale;
-		if (nearThreshold > 0.0f)
-			nearDistance = MaxSS(F.LodMinimum, nearDistance);
-		level = distance > farDistance ? 1u : (distance <= nearDistance ? 3u : 2u);
-	}
-	if (LongUnseen(s) || F.LodUpdates == 0) {
-		l152 = (l152 & 0xF0u) | level;
-		l153 = (l153 & 0xAFu) | 0x20u;
-	} else {
-		uint state = l153;
-		const uint transition = state & 0x70u;
-		if (transition > 0x20u) {
-			state = (state & 0xBFu) | 0x30u;
-			precise float blend = F.DeltaTime / F.BlendTime + s.Blend;
-			s.Blend = MinSS(blend, F.One);
-			if (UnorderedEqual(s.Blend, F.One)) {
-				l152 = (l152 & 0xF0u) | ((l152 + 1u) & 0xFu);
-				state = (state & 0x2Fu) | 0x80u;
-			}
-		} else if (transition < 0x20u) {
-			state = (state & 0x9Fu) | 0x10u;
-			precise float blend = s.Blend - F.DeltaTime / F.BlendTime;
-			s.Blend = MaxSS(blend, 0.0f);
-			if (UnorderedEqual(s.Blend, 0.0f))
-				state = (state & 0x0Fu) | 0xA0u;
-		} else {
-			const uint previous = l152 >> 4;
-			if (previous < level) {
-				s.Blend = 0.0f;
-				state = (state & 0x0Fu) | 0xC0u;
-			} else if (previous > level) {
-				s.Blend = 1.0f;
-				state = (state & 0x0Fu) | 0x80u;
-				l152 = (l152 & 0xF0u) | level;
-			}
-		}
-		l153 = state;
-	}
-	s.Levels = (s.Levels & 0xFFFF0000u) | l152 | (l153 << 8);
-}
-
-// FUN_14147a160. The fade state machine.
-void FadeUpdate(inout FadeNodeState s, FadeRootStatic r, float3 c, float amount)
-{
-	float distance;
-	const float value = FadeValue(s, r, c, distance);
-	if ((s.Flags & kFadeFlagLodInUpdate) != 0)
-		LodStep(s, r, distance);
-	const uint type = TypeOf(s);
-	if (type != 8 && LongUnseen(s) && F.SnapRadiusLimit > s.SnapRadius) {
-		if (value > F.FadeInAbove || ((s.Flags & kFadeFlagFadedIn) != 0 && value > F.FadeOutBelow)) {
-			s.Flags |= kFadeFlagFadedIn;
-			s.CurrentFade = 1.0f;
-		} else {
-			s.CurrentFade = 0.0f;
-			s.Flags &= ~kFadeFlagFadedIn;
-		}
-	}
-	const bool alwaysOut = ((r.Bits >> kFadeRootBitsShift) & 1u) != 0;
-	const float one = F.One;
-	if (!alwaysOut) {
-		const bool fadedIn = (s.Flags & kFadeFlagFadedIn) != 0;
-		if (fadedIn && (!UnorderedEqual(amount, one) || !UnorderedEqual(one, s.AmountFade))) {
-			precise float step = MinSS(F.DeltaTime / F.AmountTime, F.StepMax);
-			precise float fade;
-			if (amount > F.AmountSnapAbove) {
-				fade = amount - F.AmountSnapOffset;
-			} else {
-				const float last = s.AmountFade;
-				fade = amount >= last ? MinSS(last + step, amount) : MaxSS(last - step, amount);
-			}
-			s.CurrentFade = fade;
-			s.AmountFade = fade;
-			return;
-		}
-		const float current = s.CurrentFade;
-		const bool fadeIn = (!fadedIn && value > F.FadeInAbove) || (current > 0.0f && current < one && value > F.FadeOutBelow);
-		if (fadeIn) {
-			if (Missed(s) && type != 8) {
-				s.CurrentFade = 1.0f;
-				s.Flags |= kFadeFlagFadedIn;
-				return;
-			}
-			precise float fade = MinSS(MinSS(F.DeltaTime / F.FadeInTime, F.StepMax) + s.CurrentFade, one);
-			s.CurrentFade = fade;
-			if (fade < one)
-				return;
-			s.Flags |= kFadeFlagFadedIn;
-			return;
-		}
-	}
-	// 0x14147a36a. Fading out, or nothing.
-	if (!((s.Flags & kFadeFlagFadedIn) != 0 && (alwaysOut || value < F.FadeOutBelow))) {
-		const float current = s.CurrentFade;
-		if (!(current > 0.0f) || !(current < one))
-			return;
-		if (!alwaysOut && !(value < F.FadeInAbove))
-			return;
-	}
-	if (Missed(s) && type != 8) {
-		s.CurrentFade = 0.0f;
-	} else {
-		precise float fade = MaxSS(s.CurrentFade - MinSS(F.DeltaTime / F.FadeOutTime, F.StepMax), 0.0f);
-		s.CurrentFade = fade;
-		if (fade > 0.0f)
-			return;
-	}
-	s.Flags &= ~kFadeFlagFadedIn;
-}
-
-// BSFadeNode::OnVisible for the main camera. Whether it goes on into the children.
-bool FadeNodeOnVisible(inout FadeNodeState s, FadeRootStatic r, float3 c)
-{
-	const float amount = r.FadeAmount;
-	if (F.FadesOn == 0)
-		return true;
-	if ((s.Flags & kFadeFlagSettled) != 0 && UnorderedEqual(F.One, amount) && UnorderedEqual(F.One, s.CurrentFade))
-		return true;
-	if (TypeOf(s) == 6 && F.Overridden == 0) {
-		float distance;
-		FadeValue(s, r, c, distance);
-		if (F.LodUpdates == 0) {
-			s.Flags |= kFadeFlagFadedIn;
-			s.CurrentFade = 1.0f;
-		}
-		if ((s.Flags & kFadeFlagFadedIn) == 0) {
-			if (Missed(s)) {
-				s.CurrentFade = 1.0f;
-				s.Flags |= kFadeFlagFadedIn;
-			} else {
-				precise float fade = MinSS(MinSS(F.DeltaTime / F.FadeInTime, F.StepMax) + s.CurrentFade, F.One);
-				s.CurrentFade = fade;
-				if (!(fade < F.One))
-					s.Flags |= kFadeFlagFadedIn;
-			}
-		}
-		s.LastVisible = F.Counter;
-		return true;
-	}
-	FadeUpdate(s, r, c, amount);
-	s.LastVisible = F.Counter;
-	return s.CurrentFade > 0.0f && !UnorderedEqual(amount, 0.0f);
-}
-
-// The root's update for a frame its bound is in view. The tree height test, then its class's OnVisible.
-uint OnVisible(inout FadeNodeState s, FadeRootStatic r, float3 c)
-{
-	uint verdict = kFadeVerdictInView;
-	const uint plan = r.Bits & kFadeRootPlanMask;
-	if (plan == kFadeRootOther)
-		return verdict | kFadeVerdictDrawn;
-	if (plan == kFadeRootTree && c.z - F.TreeHeightBase > F.TreeHeightLimit)
-		return verdict | kFadeVerdictAboveLimit;
-	verdict |= kFadeVerdictServiced;
-	if ((plan == kFadeRootLeaf || plan == kFadeRootTree) && F.LodUpdates != 0) {
-		float distance;
-		FadeValue(s, r, c, distance);
-		LodStep(s, r, distance);
-		s.LastVisible = F.Counter;
-	}
-	const bool drawn = FadeNodeOnVisible(s, r, c);
-	if (plan == kFadeRootTree && (r.Bits & kFadeRootTreeLod) != 0) {
-		s.Levels = (s.Levels & ~0xFF00u) | (((((s.Levels >> 8) & 0xAFu) | 0x20u)) << 8);
-		s.Blend = 0.0f;
-	}
-	return verdict | (drawn ? kFadeVerdictDrawn : 0u);
-}
 
 // The main camera's cull test for the root, as Process1 (AE 0x140e28390) makes it before OnVisible, through DCLF's portal programs.
 static const uint kFadeRootAlwaysDraw = 1u << 20;
@@ -428,7 +191,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	if ((root.Bits & kFadeRootTyped) != 0u)
 		state.Levels = (state.Levels & ~0xF00u) | (((root.Bits >> kFadeRootTypeShift) & 0xFu) << 8);
 	// Once a frame, and only with a camera.
-	// One compare for both tests (AGENTS.md shader rule). abs clears the sign so -0 counts as no camera.
+	// One compare for both tests (docs/development/shader-rules.md). abs clears the sign so -0 counts as no camera.
 	if (min(state.Frame ^ F.SceneFrame, asuint(abs(F.LodAdjust))) == 0u) {
 		published[index] = state;
 		return;
@@ -442,7 +205,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	const float3 centre = bound.xyz;
 	const float radius = bound.w;
 	state.Verdict = 0;
-	// The animation job's update since the last cull (FUN_1402cff60 -> FUN_14147a160), for a reference its cull did not reach.
+	// The animation job's update since the last cull (FadeUpdate), for a reference its cull did not reach.
 	// The word holds the batch's update count in its low 4 bits, then the low 28 bits of its scene frame.
 	uint updates = 0;
 	if (AnimatedIndex != 0) {
