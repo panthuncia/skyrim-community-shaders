@@ -47,7 +47,7 @@ namespace NativeHooks
 					logger::info("[Native hooks] {} did not run; it runs with: {}", name, entry->when);
 				} else {
 					missed.push_back(name);
-					logger::warn("[Native hooks] {} is declared as reached in native, but never ran while the world was drawn", name);
+					logger::warn("[Native hooks] {} is declared as reached, but never ran while the world was drawn", name);
 				}
 			}
 			logger::info("[Native hooks] {} declared, {} ran, {} missed, {} without their condition", declared, ran, missed.size(), notSeen.size());

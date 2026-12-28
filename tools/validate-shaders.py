@@ -49,7 +49,7 @@ SCENE_SHIFTS = ["-fvk-b-shift", "0", "0", "-fvk-t-shift", "200", "0", "-fvk-s-sh
 PASS = ["CS_ORG_BINDLESS=1"]
 PASS_SHADERS = {"Sky.hlsl", "BloodSplatter.hlsl"}
 SCENE_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl", "RunGrass.hlsl", "DistantTree.hlsl", "Utility.hlsl", "Particle.hlsl"}
-# Plain indirect draws read their rows themselves. Every draw of the first set is one; the second set is also drawn device generated.
+# Plain indirect draws read their rows themselves. Every draw of the first set is one; the second set is also built for pushed draws.
 # So are Lighting.hlsl and Effect.hlsl, but that form only compiles after the game rewrites their source (PulledSource.cpp).
 PULLED = [*SCENE, "DCLF_PULLED=1"]
 PULLED_SHADERS = {"RunGrass.hlsl", "DistantTree.hlsl"}

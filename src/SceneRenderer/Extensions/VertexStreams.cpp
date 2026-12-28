@@ -1,6 +1,5 @@
 // The vertex stream's entry, the scene resources' order and the stream's select and upload.
 
-// Internal.h first, because volk must precede every Vulkan header in the translation unit.
 #include "SceneRenderer/Extensions/VertexStreams.h"
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Extensions/Registry.h"

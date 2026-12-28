@@ -2,9 +2,6 @@
 
 // Frame anchors: the state, types and helpers the FrameAnchors*.cpp files share. Only those files include it.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "RenderGraph/BuildKey.h"
 #include "RenderGraph/Frame/EpochRecordings.h"
 #include "RenderGraph/Frame/FrameDescription.h"

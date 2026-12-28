@@ -5,7 +5,6 @@
 
 #include <cstdint>
 #include <d3d11.h>
-#include <functional>
 #include <memory>
 #include <string_view>
 
@@ -95,8 +94,7 @@ private:
 	{
 		None,     // no blend
 		Planned,  // the depth table names the graph's exports, the anchor has not run yet
-		Written,
-		Missed,  // the stage lagged and the anchor ran nothing: the blended depth keeps the last frame's
+		Done,     // the anchor's place has passed. A lagging stage ran nothing, and the blended depth keeps the last frame's
 	};
 
 	std::shared_ptr<Impl> impl;

@@ -349,7 +349,6 @@ namespace SceneRenderer::Scene
 		                  tables.materialSlotKey[derived.materialSlot] == std::pair{ derived.material, derived.descriptors.pass };
 		if (a_result.derivedWitness && !derivedHit && !a_result.classified)
 			EvaluateJoin(a_entry, true, a_result);
-		auto* property = a_result.property;
 
 		LightingDescriptors descriptors;
 		const Ineligible reason = a_result.reason;
@@ -367,7 +366,6 @@ namespace SceneRenderer::Scene
 		if (reason != Ineligible::None) {
 			if (!layer) {
 				trackedEntry->accumulateReason = reason;
-				trackedEntry->accumulateReasonFrame = sceneFrame;
 				trackedEntry->accumulateReasonPass = passSerial;
 			}
 			(void)Refuse(a_entry.geometry, reason, true);
@@ -385,11 +383,9 @@ namespace SceneRenderer::Scene
 			binding.key = derived.key;
 			tables.SetMaterialUsed(binding.materialSlot, true);
 			joinMarkedMaterials.push_back(binding.materialSlot);
-			// A pipeline's template is always a member's property, so a slot never points at a freed property.
 			if (!tables.PipelineUsed(binding.pipelineSlot)) {
 				tables.SetPipelineUsed(binding.pipelineSlot, true);
 				joinMarkedPipelines.push_back(binding.pipelineSlot);
-				tables.geometryTemplate[binding.pipelineSlot] = property;
 			}
 			timer.Add(BuildPart::DedupHit);
 		} else {
@@ -440,17 +436,9 @@ namespace SceneRenderer::Scene
 
 	std::uint32_t Coordinator::BindJoinPipeline(const JoinResult& a_result, const LightingDescriptors& a_descriptors, bool a_layer, PartTimer& a_timer)
 	{
-		auto* property = a_result.property;
 		const PipelineKey& key = a_result.key;
 		auto pipelineIt = pipelineIndex.find(key);
-		const bool newPipeline = pipelineIt == pipelineIndex.end();
-		if (!newPipeline && !tables.PipelineUsed(pipelineIt->second)) {
-			// The slot's first member's property is the template.
-			tables.SetPipelineUsed(pipelineIt->second, true);
-			joinMarkedPipelines.push_back(pipelineIt->second);
-			tables.geometryTemplate[pipelineIt->second] = property;
-		}
-		if (newPipeline) {
+		if (pipelineIt == pipelineIndex.end()) {
 			a_timer.Add(BuildPart::Dedup);
 			const std::uint32_t slot = MakeJoinPipeline(a_result, a_descriptors, a_layer);
 			pipelineIt = pipelineIndex.emplace(key, slot).first;
@@ -470,12 +458,10 @@ namespace SceneRenderer::Scene
 		const bool alphaBlending = alpha && (alpha->flags & 1u);  // GetAlphaBlending
 		const std::uint32_t slot = AllocatePipelineSlot();
 		tables.pipelines[slot] = key;
-		tables.geometryTemplate[slot] = a_result.property;
 
 		// A port's key without technique rows holds the plain technique's, with no shadow mask.
 		const auto& rules = Extensions::PortRules(descriptors.port);
 		tables.pipelineTechnique[slot] = TechniqueRowFor(rules.techniqueRows ? descriptors.pass : 0u);
-		stats.shadowMaskPipelines += tables.TechniqueShadowMask(slot) ? 1 : 0;
 
 		// The key's runtime descriptors, which its pulled stages are compiled for.
 		PipelinePermutation permutation;
@@ -679,10 +665,10 @@ namespace SceneRenderer::Scene
 		for (const auto* geometry : residentJoining) {
 			++residentStats.failed;
 			const auto entry = tracked.find(const_cast<RE::BSGeometry*>(geometry));
-			const auto cause = entry == tracked.end() || entry->second.objectStamp != objectStamp ? 1u :  // no record
-			                       entry->second.accumulateReasonPass == passSerial ? 2u :
+			const auto cause = entry == tracked.end() || entry->second.objectStamp != objectStamp ? 0u :  // no record
+			                       entry->second.accumulateReasonPass == passSerial ? 1u :
 			                                                                          // a verdict of this pass
-			                                                                          3u;  // material, or extras rows
+			                                                                          2u;  // material, or extras rows
 			++residentStats.failedBy[cause];
 			if (entry != tracked.end() && entry->second.slot != kNoObjectSlot && IsResidentSlot(entry->second.slot))
 				DropResidentSlot(entry->second.slot, true, "join failed");
@@ -730,7 +716,7 @@ namespace SceneRenderer::Scene
 				continue;
 			const auto held = materialSnapshots.find(result.material);
 			if (held == materialSnapshots.end() || !held->second.held)
-				continue;  // the merge requests it
+				continue;  // the merge makes the join wait
 			if (joinMaterialPrepared.try_emplace(key, static_cast<std::uint32_t>(items.size())).second)
 				items.push_back({ result.material, &held->second.held->snapshot, result.descriptors.pass });
 		}
@@ -1098,8 +1084,6 @@ namespace SceneRenderer::Scene
 		std::vector<std::uint32_t> changed = std::move(shadowDirtySlots);
 		shadowDirtySlots.clear();
 		auto& counters = shadowSetStats;
-		++counters.refreshes;
-		counters.unjournaled += !rebuild && changed.empty() ? 1u : 0u;
 		// Every input write journals its slot, and invalidations with no slot set shadowIndexNeedsRebuild.
 		if (!rebuild) {
 			stats.shadowCasters = keptShadowCasters;
@@ -1188,7 +1172,6 @@ namespace SceneRenderer::Scene
 	void Coordinator::EmitShadowSets(bool a_rebuild, std::uint32_t a_moved)
 	{
 		auto& net = shadowTextureNet;
-		auto& counters = shadowSetStats;
 		const bool rebuild = a_rebuild;
 		const std::uint32_t moved = a_moved;
 		// Each list is made again only when its order moved.
@@ -1197,7 +1180,6 @@ namespace SceneRenderer::Scene
 			shadowEmittedTextures.reserve(shadowTextureOrder.size());
 			for (const auto& [slot, texture] : shadowTextureOrder)
 				shadowEmittedTextures.push_back(texture);
-			++counters.listsEmitted;
 		}
 		if (rebuild) {
 			shadowEmittedSeen.clear();
@@ -1214,7 +1196,6 @@ namespace SceneRenderer::Scene
 			shadowEmittedKeys.clear();
 			for (const auto& [slot, key] : shadowKeyOrder)
 				shadowEmittedKeys.push_back(key);
-			++counters.listsEmitted;
 		}
 		for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
 			if (!(moved & (kOcclusionOrder << v)))
@@ -1222,7 +1203,6 @@ namespace SceneRenderer::Scene
 			shadowEmittedOcclusionKeys[v].clear();
 			for (const auto& [slot, key] : occlusionKeyOrder[v])
 				shadowEmittedOcclusionKeys[v].push_back(key);
-			++counters.listsEmitted;
 		}
 		tables.shadowTextureSet = shadowEmittedTextures;
 		tables.shadowTextureSeen = shadowEmittedSeen;

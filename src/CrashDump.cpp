@@ -5,6 +5,7 @@
 #include "Testing/Testing.h"
 #include "Utils/CppException.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Modules.h"
 #include "Utils/Switches.h"
 
 // The dumps are written out of process, by CommunityShadersCrashDump.exe beside this DLL (tools/crash-dump-helper). MiniDumpWriteDump
@@ -87,18 +88,6 @@ namespace CrashDump
 				return false;
 			return module == GetModuleHandleA("dxvk_d3d11.dll") || module == GetModuleHandleA("dxvk_dxgi.dll") || module == GetModuleHandleA("ntdll.dll") ||
 			       module == GetModuleHandleA("EngineFixes.dll");
-		}
-
-		/** @brief The file name of the module an address is in. */
-		std::string ModuleOf(const void* a_address)
-		{
-			HMODULE module = nullptr;
-			char path[MAX_PATH]{};
-			if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(a_address), &module) ||
-				!GetModuleFileNameA(module, path, MAX_PATH))
-				return "no module";
-			const char* slash = std::strrchr(path, '\\');
-			return slash ? slash + 1 : path;
 		}
 
 		/** @brief Walks a faulting thread's stack for functions of both NVIDIA's Vulkan driver and DXGI. Nothing here has a destructor: a fault ends it. */
@@ -267,17 +256,6 @@ namespace CrashDump
 		std::string Describe(const EXCEPTION_RECORD& a_record)
 		{
 			const auto* address = a_record.ExceptionAddress;
-			HMODULE module = nullptr;
-			char moduleName[MAX_PATH] = "no module";
-			if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(address), &module) &&
-				module) {
-				char path[MAX_PATH]{};
-				if (GetModuleFileNameA(module, path, MAX_PATH)) {
-					const char* slash = std::strrchr(path, '\\');
-					strncpy_s(moduleName, slash ? slash + 1 : path, _TRUNCATE);
-				}
-			}
-			const auto offset = module ? reinterpret_cast<std::uintptr_t>(address) - reinterpret_cast<std::uintptr_t>(module) : 0;
 			// ExceptionInformation[0] of an access violation: 0 read, 1 write, 8 execute.
 			std::string access;
 			if (a_record.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && a_record.NumberParameters >= 2) {
@@ -289,7 +267,7 @@ namespace CrashDump
 					verb = "writing";
 				access = fmt::format(", {} {:#x}", verb, a_record.ExceptionInformation[1]);
 			}
-			return fmt::format("{:#x} at {} ({}+{:#x}{}) on thread {}", a_record.ExceptionCode, fmt::ptr(address), moduleName, offset, access,
+			return fmt::format("{:#x} at {} ({}{}) on thread {}", a_record.ExceptionCode, fmt::ptr(address), Util::ModuleOffset(address), access,
 				GetCurrentThreadId());
 		}
 
@@ -589,7 +567,7 @@ namespace CrashDump
 			return;
 		laterFilter.store(current, std::memory_order_release);
 		logger::info("[CRASH] {} had replaced the crash handler; it is installed again and runs first",
-			current ? ModuleOf(reinterpret_cast<const void*>(current)) : "something");
+			current ? Util::ModuleOffset(reinterpret_cast<const void*>(current)) : "something");
 	}
 
 	__declspec(noinline) bool GuardedWalk(void (*a_walk)(void*), void* a_data)

@@ -37,7 +37,7 @@ namespace SceneRenderer
 		// The sun's and spot lights' accumulators drop it in FUN_1414b2a60 before asking for a pass.
 		DecalNoZWrite,
 		NoCastShadows,  // kCastShadows clear. It stays out of every shadow map
-		// A DecalNoZWrite decal without bit 18. By FUN_1414b2a60 a paraboloid light would cast it, but it was never seen to.
+		// A DecalNoZWrite decal without bit 18. By FUN_1414b2a60 a paraboloid light would cast it. DCLF does not draw it.
 		// Features/Shadows/Local reports one if a scene ever registers it.
 		DecalPointLight,
 		// A multi-index shape's layer. The shadow modes register the main property's passes alone (FUN_1414b2a60).
@@ -187,12 +187,12 @@ namespace SceneRenderer
 			std::uint32_t drawTarget = ~0u;
 			std::uint32_t drawSlice = 0;
 			bool volumetricCopy = false;
-			bool dropped = false;  // native's render side: its light is not drawn this render, so it is never covered
+			bool dropped = false;  // render side: its light is not drawn this render, so it is never covered
 		};
 
 		/** @brief In the game half: its list. Anywhere else: the render side's. */
 		static ShadowViews& Get();
-		/** @brief The render side's list, from any thread (the revision inputs read its candidate count). */
+		/** @brief The render side's list. Render thread, also while the game half runs. */
 		static const ShadowViews& Rendered();
 		/** @brief Game thread, in the game half. The selection's slots the list is rebuilt from. */
 		static LightSlotFrame& LightSlots();
@@ -216,9 +216,9 @@ namespace SceneRenderer
 		void CoverAdopted();
 		/** @brief Render side: the shadow epoch that draws view a_id was submitted. */
 		void NoteDrawn(std::uint32_t a_id);
-		/** @brief Native's render side, on a copy of the game half's list: a_light's views are not drawn this render. */
+		/** @brief Render side, on a copy of the game half's list: a_light's views are not drawn this render. */
 		void DropLight(const RE::BSShadowLight* a_light);
-		/** @brief Native's render side, on a copy: a_light's views that draw into kSHADOWMAPS slice a_from draw into a_to instead. */
+		/** @brief Render side, on a copy: a_light's views that draw into kSHADOWMAPS slice a_from draw into a_to instead. */
 		void MoveSlice(const RE::BSShadowLight* a_light, std::uint32_t a_from, std::uint32_t a_to);
 		/** @brief The list has views DCLF would draw, but not this frame. */
 		bool Unrecorded() const { return unrecorded; }

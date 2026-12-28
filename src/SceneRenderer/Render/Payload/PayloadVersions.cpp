@@ -241,7 +241,7 @@ namespace SceneRenderer::Draws
 				break;
 			case PayloadPart::Extras:
 				{
-					// CS_DCLF_PERSISTENT_PARITY checks the extras rows against the observer's mirror as each version is built.
+					// A diagnostic can check the extras rows against the observer's mirror as each version is built.
 					std::vector<float>* mirror = nullptr;
 					DCLF::Diagnostics::Notify(DCLF::Diagnostics::ExtrasSending{ a_version, a_previous, mirror });
 					EmitExtras(a_source.views->extras, from, mirror, sink);

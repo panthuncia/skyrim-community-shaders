@@ -13,7 +13,6 @@
 * variables (Key, from the revision's values) and what is no variable yet (Update, observed each frame). A changed key builds
 * the chain when the next revision starts, and the frame keeps running the build it has until the revision is adopted. So an
 * effect keeps what one build's commits need in that build's Run, never in the effect. Never put a per-frame value in the key.
-* Includers must include <rhi_interop_vulkan.h> first.
 */
 
 #include "Features/PostProcessing.h"
@@ -127,7 +126,7 @@ namespace PostChain
 		// Physical Lens's image mapping (RGBA32F array of 3) and its PhysicalLensImaging::DiffractionParameters region.
 		inline constexpr std::string_view kPhysicalLensMapping = "PostProcessing::PhysicalLens::ChromaticMapping";
 		inline constexpr std::string_view kPhysicalLensDiffraction = "PostProcessing::PhysicalLens::DiffractionParameters";
-		// Physical Lens's ghosts (R32F array of 3, half the chain's size) and its diffraction outputs (Composite's t10 to t14).
+		// Physical Lens's ghosts (R32F array of 3, half the chain's size) and its diffraction outputs (Composite's TexWave inputs).
 		inline constexpr std::string_view kPhysicalLensGhosts = "PostProcessing::PhysicalLens::Ghosts";
 		inline constexpr std::string_view kPhysicalLensWaveKernel = "PostProcessing::PhysicalLens::DiffractionCore";
 		inline constexpr std::string_view kPhysicalLensWaveRegions = "PostProcessing::PhysicalLens::Regions";
@@ -141,7 +140,7 @@ namespace PostChain
 	}
 
 	/**
-	* @brief How the chain ends Composite's draw (#3199). Only with linear lighting, where
+	* @brief How the chain ends Composite's draw. Only with linear lighting, where
 	* Composite's own output is RGBA32F. Graded: Composite applies Color Grading's LUT and writes the grading's RGBA16F output, and
 	* Color Grading builds before it, baking the LUT only. Converted: with no grading and nothing after Composite, it applies the
 	* output conversion. GradedLast: as Graded with nothing after it, where the output conversion is the identity. In both, Composite

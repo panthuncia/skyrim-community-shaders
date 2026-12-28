@@ -1,5 +1,3 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "EnginePorts/Scaleform/Passes.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
@@ -661,23 +659,29 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			std::shared_ptr<const org::PassSkipGroup> group;
 		};
 
-		/** @brief The engine render target whose shader view a_view is, or -1. The map menu's displays read kLOCAL_MAP. */
-		std::int32_t EngineTargetOfView(ID3D11ShaderResourceView* a_view)
+		/** @brief The engine render target whose texture a_texture is, or -1. */
+		std::int32_t EngineTargetOf(const ID3D11Resource* a_texture)
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			if (!renderer || !a_view)
-				return -1;
-			// GFx's texture for a render target holds a view of its own, so the target is found by its texture (the engine's handle).
-			winrt::com_ptr<ID3D11Resource> resource;
-			Tripwire::Unwrap(a_view)->GetResource(resource.put());
-			if (!resource)
+			if (!renderer || !a_texture)
 				return -1;
 			const auto& targets = renderer->GetRuntimeData().renderTargets;
 			for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(RE::RENDER_TARGET::kTOTAL); ++i)
 				if (const auto* texture = REX::W32::AsReal(targets[i].texture);
-					texture && (static_cast<const ID3D11Resource*>(texture) == resource.get() || static_cast<const ID3D11Resource*>(Tripwire::Unwrap(texture)) == resource.get()))
+					texture && (static_cast<const ID3D11Resource*>(texture) == a_texture || static_cast<const ID3D11Resource*>(Tripwire::Unwrap(texture)) == a_texture))
 					return static_cast<std::int32_t>(i);
 			return -1;
+		}
+
+		/** @brief The engine render target whose shader view a_view is, or -1. The map menu's displays read kLOCAL_MAP. */
+		std::int32_t EngineTargetOfView(ID3D11ShaderResourceView* a_view)
+		{
+			if (!a_view)
+				return -1;
+			// GFx's texture for a render target holds a view of its own, so the target is found by its texture (the engine's handle).
+			winrt::com_ptr<ID3D11Resource> resource;
+			Tripwire::Unwrap(a_view)->GetResource(resource.put());
+			return EngineTargetOf(resource.get());
 		}
 
 		/**
@@ -1074,18 +1078,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				a_state.reads.size());
 		}
 
-		std::int32_t EngineTargetOf(ID3D11Texture2D* a_texture)
-		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			if (!renderer || !a_texture)
-				return -1;
-			const auto& targets = renderer->GetRuntimeData().renderTargets;
-			for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(RE::RENDER_TARGET::kTOTAL); ++i)
-				if (targets[i].texture && Tripwire::Unwrap(targets[i].texture) == a_texture)
-					return static_cast<std::int32_t>(i);
-			return -1;
-		}
-
 		/** @brief The refusal reason for a display onto another target, naming the engine target when it is one. */
 		const char* OtherTargetReason(ID3D11Texture2D* a_texture)
 		{
@@ -1174,24 +1166,14 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			}
 		}
 
-		ID3D11Texture2D* MainDepth()
-		{
-			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-			if (!renderer)
-				return nullptr;
-			const auto& depth = renderer->GetDepthStencilData().depthStencils[static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)];
-			return depth.texture ? Tripwire::Unwrap(depth.texture) : nullptr;
-		}
-
 		/** @brief The depth-stencil a role masks with. kBOOK_TEXT's for the book's pages, kMAIN's for the rest. */
 		ID3D11Texture2D* RoleDepth(Role a_role)
 		{
-			if (!IsBook(a_role))
-				return MainDepth();
 			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 			if (!renderer)
 				return nullptr;
-			const auto& depth = renderer->GetDepthStencilData().depthStencils[static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kBOOK_TEXT)];
+			const auto index = IsBook(a_role) ? RE::RENDER_TARGETS_DEPTHSTENCIL::kBOOK_TEXT : RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN;
+			const auto& depth = renderer->GetDepthStencilData().depthStencils[static_cast<std::uint32_t>(index)];
 			return depth.texture ? Tripwire::Unwrap(depth.texture) : nullptr;
 		}
 
@@ -1633,10 +1615,10 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			return false;
 		}
 		if (a_display.commands.empty() && !a_display.clearTarget)
-			return true;  // the D3D11 renderer would draw nothing too
+			return true;  // the engine's renderer would draw nothing too
 		const auto commandCount = static_cast<std::uint32_t>(a_display.commands.size());
 		NoteSegment(state, commandCount);
-		// Masks inside a pushed render target are not drawn, since scratch images have no stencil surface yet.
+		// Masks inside a pushed render target are not drawn, because scratch images have no stencil surface.
 		const bool needsDepth = a_display.scratch == -1 && a_display.depth && std::ranges::any_of(a_display.commands, [](const Command& a_command) {
 			return a_command.kind == Command::Kind::ClearStencil || a_command.state.stencil != Stencil::Off;
 		});

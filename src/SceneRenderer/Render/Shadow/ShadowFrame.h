@@ -3,7 +3,6 @@
 // Types for the shadow epoch, covering shadow maps and occlusion maps. Captured views come from the render thread hooks,
 // shapes from the revision producer. Self-contained, because the shadow passes include it directly.
 
-// volk must precede every Vulkan header in this translation unit, so Main/Resources.h comes first.
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Render/Main/Resources.h"

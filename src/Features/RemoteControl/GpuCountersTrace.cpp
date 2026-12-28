@@ -58,7 +58,7 @@ namespace GpuCounters::Trace
 			return {
 				{ "ORG barriers", { "cs.org.barrier.*" } },
 				{ "Z-prepass", { "cs.dclf.z.*", "cs.dclf.hzb", "cs.dclf.depth-phase2", "cs.dclf.build-draws-phase2", "cs.dclf.tree-lod-cull-phase2" } },
-				{ "main colour", { "cs.dclf.latched-copies", "cs.dclf.build-draws", "cs.dclf.sort-*", "cs.dclf.forward-sort", "cs.dclf.main-opaque", "cs.dclf.colour*" } },
+				{ "main colour", { "cs.dclf.latched-copies", "cs.dclf.build-draws", "cs.dclf.forward-sort", "cs.dclf.main-opaque", "cs.dclf.colour*" } },
 				{ "shadows", { "cs.dclf.shadow.*" } },
 				{ "first person", { "cs.dclf.first-person.*" } },
 				{ "reflections", { "cs.dclf.reflection.*" } },
@@ -428,7 +428,7 @@ namespace GpuCounters::Trace
 					take(document);
 			}
 			if (!a_store.errors.empty())
-				logger::warn("[NvPerf] trace templates: {}", a_store.errors);
+				logger::warn("[GpuCounters] trace templates: {}", a_store.errors);
 		}
 
 		std::string FileLabel(std::string_view a_label)
@@ -1050,7 +1050,7 @@ namespace GpuCounters::Trace
 				report.warnings.push_back(std::format("{} ranges ran on the compute or copy queue: their own rows (\"[compute]\"), left out of the groups and the total",
 					otherQueue));
 			if (!replayed)
-				report.warnings.push_back("no range came from a recording kept across frames: DCLF's revision epochs were not timed (expected with DCLF off)");
+				report.warnings.push_back("no range came from a recording kept across frames: the scene's passes were not timed");
 			for (const auto& filter : t.ranges)
 				if (!std::ranges::any_of(run.series, [&](const Runner::Series& series) { return detail::NameMatches(filter, series.name); }))
 					report.warnings.push_back(std::format("range filter '{}' matched no timestamped range", filter));
@@ -1091,7 +1091,7 @@ namespace GpuCounters::Trace
 			const auto text = FormatReport(report);
 			std::istringstream lines(text);
 			for (std::string line; std::getline(lines, line);)
-				logger::info("[NvPerf] {}", line);
+				logger::info("[GpuCounters] {}", line);
 			// A trace that failed or was cancelled leaves the last good report of its label.
 			if (report.success) {
 				std::error_code ec;
@@ -1104,7 +1104,7 @@ namespace GpuCounters::Trace
 					file << ReportJson(report).dump(1, '\t');
 				if (std::ofstream file(report.textPath); file)
 					file << text;
-				logger::info("[NvPerf] trace report: {}", Util::PathHelpers::ToUtf8(report.textPath));
+				logger::info("[GpuCounters] trace report: {}", Util::PathHelpers::ToUtf8(report.textPath));
 			}
 
 			auto published = std::make_shared<const Report>(std::move(report));
@@ -1166,11 +1166,11 @@ namespace GpuCounters::Trace
 			a_runner.active = true;
 			const auto ranges = t.ranges.empty() ? std::string("every outermost") : std::to_string(t.ranges.size());
 			if (t.timingSource == TimingSource::Timestamps)
-				logger::info("[NvPerf] trace '{}' (template {}, timestamps): every frame a sample after {} settling frames, {}-{} samples, +/-{:.1f}% (or {:.1f} us) at {:.0f}% confidence, ranges {}",
+				logger::info("[GpuCounters] trace '{}' (template {}, timestamps): every frame a sample after {} settling frames, {}-{} samples, +/-{:.1f}% (or {:.1f} us) at {:.0f}% confidence, ranges {}",
 					a_runner.request.label, t.name, t.settlingFrames, t.minSamples, t.maxSamples, 100.0 * t.relativeHalfWidth, t.absoluteHalfWidthUs,
 					100.0 * t.confidence, ranges);
 			else
-				logger::info("[NvPerf] trace '{}' (template {}): {} captures of {} samples{}, ranges {}", a_runner.request.label, t.name, a_runner.plan.size(), t.samples,
+				logger::info("[GpuCounters] trace '{}' (template {}): {} captures of {} samples{}, ranges {}", a_runner.request.label, t.name, a_runner.plan.size(), t.samples,
 					t.maxRepeats > t.repeats ? std::format(", up to {} rounds until +/-{:.1f}% at {:.0f}% confidence", t.maxRepeats, 100.0 * t.relativeHalfWidth, 100.0 * t.confidence) : "",
 					ranges);
 		}
@@ -1185,7 +1185,7 @@ namespace GpuCounters::Trace
 				return false;
 			}
 			a_runner.firstDelay = a_runner.gameLoadedAt + a_runner.request.t.startFrame;
-			logger::info("[NvPerf] trace '{}': a game loaded at present {}; its first {} starts at present {}", a_runner.request.label, a_runner.gameLoadedAt,
+			logger::info("[GpuCounters] trace '{}': a game loaded at present {}; its first {} starts at present {}", a_runner.request.label, a_runner.gameLoadedAt,
 				a_runner.request.t.timingSource == TimingSource::Timestamps ? "sample" : "capture", a_runner.firstDelay);
 			return true;
 		}
@@ -1201,14 +1201,14 @@ namespace GpuCounters::Trace
 			const auto convergence = CheckConvergence(report);
 			SetConvergence(a_runner, convergence, report.samples);
 			if (convergence.All() || a_runner.rounds >= t.maxRepeats) {
-				logger::info("[NvPerf] trace '{}': {} of {} rows and groups converged after {} rounds ({} samples)", a_runner.request.label, convergence.converged,
+				logger::info("[GpuCounters] trace '{}': {} of {} rows and groups converged after {} rounds ({} samples)", a_runner.request.label, convergence.converged,
 					convergence.series, a_runner.rounds, report.samples);
 				return false;
 			}
 			for (std::size_t g = 0; g < t.metricGroups.size(); ++g)
 				a_runner.plan.push_back({ g, a_runner.rounds });
 			++a_runner.rounds;
-			logger::info("[NvPerf] trace '{}': {} of {} rows and groups converged ({} samples; furthest {} at +/-{:.1f}%): round {} of at most {}",
+			logger::info("[GpuCounters] trace '{}': {} of {} rows and groups converged ({} samples; furthest {} at +/-{:.1f}%): round {} of at most {}",
 				a_runner.request.label, convergence.converged, convergence.series, report.samples, convergence.worst, 100.0 * convergence.worstRelative,
 				a_runner.rounds, t.maxRepeats);
 			return true;
@@ -1245,7 +1245,7 @@ namespace GpuCounters::Trace
 					return;
 				}
 				run.phase = Runner::TimestampRun::Phase::Settling;
-				logger::info("[NvPerf] trace '{}': recording timestamps are in the graph at present {}; settling {} frames", a_runner.request.label, a_presents,
+				logger::info("[GpuCounters] trace '{}': recording timestamps are in the graph at present {}; settling {} frames", a_runner.request.label, a_presents,
 					t.settlingFrames);
 				return;
 			}
@@ -1257,7 +1257,7 @@ namespace GpuCounters::Trace
 				}
 				run.phase = Runner::TimestampRun::Phase::Sampling;
 				run.samplingStart = a_presents;
-				logger::info("[NvPerf] trace '{}': sampling from present {}", a_runner.request.label, a_presents);
+				logger::info("[GpuCounters] trace '{}': sampling from present {}", a_runner.request.label, a_presents);
 				return;
 			}
 			run.dropped += dropped;
@@ -1281,7 +1281,7 @@ namespace GpuCounters::Trace
 				const auto convergence = CheckConvergence(report);
 				SetConvergence(a_runner, convergence, report.samples);
 				if (report.converged || full || timedOut) {
-					logger::info("[NvPerf] trace '{}': {} of {} rows and groups converged after {} frames ({} sampled){}", a_runner.request.label, convergence.converged,
+					logger::info("[GpuCounters] trace '{}': {} of {} rows and groups converged after {} frames ({} sampled){}", a_runner.request.label, convergence.converged,
 						convergence.series, a_presents - run.samplingStart, run.frames, full ? ", maxSamples reached" : timedOut ? ", timeoutFrames reached" :
 																																   "");
 					Finish(a_runner);
@@ -1311,13 +1311,13 @@ namespace GpuCounters::Trace
 				const auto device = GetDeviceInfo();
 				if (device.probed || !device.built) {
 					a_runner.environmentHandled = true;
-					logger::warn("[NvPerf] CS_NVPERF_TEMPLATE: no trace: {}", device.error);
+					logger::warn("[GpuCounters] CS_NVPERF_TEMPLATE: no trace: {}", device.error);
 				}
 				return;
 			}
 			a_runner.environmentHandled = true;
 			if (!t) {
-				logger::warn("[NvPerf] CS_NVPERF_TEMPLATE: no template '{}'", name);
+				logger::warn("[GpuCounters] CS_NVPERF_TEMPLATE: no template '{}'", name);
 				return;
 			}
 			const auto apply = [](const char* a_name, auto& a_field) {
@@ -1376,7 +1376,7 @@ namespace GpuCounters::Trace
 
 	std::filesystem::path TemplateDirectory()
 	{
-		return Util::PathHelpers::GetCommunityShaderPath() / "NvPerfTemplates";  // not NvPerf: the AIO staging removes that old runtime directory
+		return Util::PathHelpers::GetCommunityShaderPath() / "NvPerfTemplates";
 	}
 
 	std::filesystem::path ReportDirectory()
@@ -1456,7 +1456,23 @@ namespace GpuCounters::Trace
 
 	namespace
 	{
-		bool StartRequest(Template a_template, std::string_view a_label, std::string_view a_baseline, std::string& a_error);
+		bool StartRequest(Template a_template, std::string_view a_label, std::string_view a_baseline, std::string& a_error)
+		{
+			auto& runner = Get();
+			std::lock_guard lock(runner.mutex);
+			if (runner.pending || runner.status.state == State::Running) {
+				a_error = std::format("trace '{}' is still running", runner.status.label);
+				return false;
+			}
+			Request request;
+			request.t = std::move(a_template);
+			request.label = a_label.empty() ? request.t.name : std::string(a_label);
+			request.baseline = std::string(a_baseline);
+			runner.pending = std::move(request);
+			runner.cancel = false;
+			runner.status = Status{ State::Running, runner.pending->t.name, runner.pending->label };
+			return true;
+		}
 	}
 
 	bool Start(std::string_view a_templateName, std::string_view a_label, std::string_view a_baseline, std::string& a_error)
@@ -1485,27 +1501,6 @@ namespace GpuCounters::Trace
 	std::string ReportToJson(const Report& a_report)
 	{
 		return ReportJson(a_report).dump();
-	}
-
-	namespace
-	{
-		bool StartRequest(Template a_template, std::string_view a_label, std::string_view a_baseline, std::string& a_error)
-		{
-			auto& runner = Get();
-			std::lock_guard lock(runner.mutex);
-			if (runner.pending || runner.status.state == State::Running) {
-				a_error = std::format("trace '{}' is still running", runner.status.label);
-				return false;
-			}
-			Request request;
-			request.t = std::move(a_template);
-			request.label = a_label.empty() ? request.t.name : std::string(a_label);
-			request.baseline = std::string(a_baseline);
-			runner.pending = std::move(request);
-			runner.cancel = false;
-			runner.status = Status{ State::Running, runner.pending->t.name, runner.pending->label };
-			return true;
-		}
 	}
 
 	void Cancel()

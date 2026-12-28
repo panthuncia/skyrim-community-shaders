@@ -3,7 +3,6 @@
 #include "RenderGraph/Port.h"
 
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <string_view>
 

@@ -37,7 +37,7 @@ namespace Snapshot
 		* height. The game turns the camera's heading about a vertical axis through the target actor. The anchor
 		* (ThirdPersonState::thirdPersonCameraObj) is on that axis only while the actor turns with the camera: in free rotation
 		* (the weapon sheathed) it stands over the shoulder, about 50 units off, and a turn about it moves the eye in and out.
-		* Measured on foot only: on a mount the anchor stays the pivot. Game thread.
+		* For a target that is not the player the anchor stays the pivot. Game thread.
 		*/
 		static RE::NiPoint3 OrbitPivot(const RE::NiAVObject& a_anchor, const RE::Actor* a_target)
 		{

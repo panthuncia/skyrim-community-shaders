@@ -81,17 +81,15 @@ namespace SceneRenderer
 
 		std::unique_ptr<ShadowEngine> shadowEngine = std::make_unique<ShadowEngine>(*this);
 		/**
-		 * @brief Grows the main layout and its resources to the draw bound. A bound over the device's max sequence count or the sort's rank
-		 * field is a hard failure.
+		 * @brief Grows the main layout and its resources to the draw bound. A bound over the device's max sequence count is a hard failure.
 		 */
 		void RequireMain(GrowthBuild& a_build, Resources& a_resources, RevisionMake& a_make);
-		/** @brief Grows the colour segment's state class sub-ranges and reserves the latch's class table. */
+		/** @brief Plans the colour segment's plain buckets, grows the decal sub-ranges and count words for them, and reserves the latch's bucket map. */
 		void RequireMainClasses(GrowthBuild& a_build, Resources& a_resources, RevisionMake& a_make);
 		/** @brief Makes room in the index pool for every geometry, relaying out a fragmented pool. */
 		void RequireIndexPool(GrowthBuild& a_build, SceneBuffers& a_scene, const SceneTables& a_tables, std::uint32_t a_generation);
 		// Grows the main latch's layout when it holds fewer entries than asked.
-		void ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets = 0, std::uint32_t a_classes = 0,
-			std::uint32_t a_classMapWords = 0);
+		void ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets = 0, std::uint32_t a_classMapWords = 0);
 		/** @brief Lays out every latch block. Call once per make, after every reserve. */
 		void RequireLatches(GrowthBuild& a_build);
 
@@ -168,7 +166,7 @@ namespace SceneRenderer
 		}
 		// Builds ahead run one at a time in publication order, so they can share these buffers.
 		std::shared_ptr<SceneBuffers> scene;
-		// This frame's draw family decisions. Native's game half decides them while the render side reads them: atomic.
+		// This frame's draw family decisions. The game half decides them while the render side reads them: atomic.
 		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyOwned{};
 		// Families whose last decision waited for pipelines. They are not drawn.
 		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyWaiting{};
@@ -250,7 +248,6 @@ namespace SceneRenderer
 		std::array<const MainPayload*, 2> committedPayload{};
 		std::array<std::uint32_t, 2> committedFrame{};
 		MainRows mainRows;
-		std::array<std::uint32_t, 5> decalWords{};  // count buffer words 19-22, then 27
 
 		/** @brief Render thread. Packs an epoch's per-frame constant blocks from CS's frame. */
 		void PackFrameBlocks(bool a_depthOnly, FrameBlocks& a_out);
@@ -281,9 +278,7 @@ namespace SceneRenderer
 		std::uint32_t sunTestEmpty = 0;
 
 		std::vector<GpuCascade> sunCascades;
-		// Unclamped, as the build parity's reference. The latch takes a count clamped to the revision's layout.
 		std::vector<GpuShadowVolume> shadowVolumes;
-		std::uint32_t shadowVolumesLatched = 0;
 		// The volumes of the last view commit that takes them (TakesShadowVolumes), clamped to its layout.
 		std::vector<GpuShadowVolume> viewShadowVolumes;
 		std::vector<std::uint32_t> zBucketZeros;

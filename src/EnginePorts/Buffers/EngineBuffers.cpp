@@ -4,8 +4,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/MemoryWait.h"
 
-#include "Utils/Switches.h"
-
 #include "RenderGraph/BufferRefs.h"
 
 #include "EnginePorts/Buffers/BufferBacking.h"

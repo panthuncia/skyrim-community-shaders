@@ -3,9 +3,6 @@
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "Deferred.h"
 #include "EnginePorts/Textures/NullTextures.h"
 #include "Features/DynamicCubemaps.h"

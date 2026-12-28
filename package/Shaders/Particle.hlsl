@@ -196,7 +196,6 @@ struct VS_OUTPUT
 #	if defined(PARTICLE_ORG)
 static float2 ScaleAdjust = ParticleDraw.VSTechnique[0].xy;
 static float4x4 WorldViewProj = float4x4(ParticleDraw.VSGeometry[0], ParticleDraw.VSGeometry[1], ParticleDraw.VSGeometry[2], ParticleDraw.VSGeometry[3]);
-static float4x4 WorldView = float4x4(ParticleDraw.VSGeometry[4], ParticleDraw.VSGeometry[5], ParticleDraw.VSGeometry[6], ParticleDraw.VSGeometry[7]);
 static float4x4 PrecipitationOcclusionWorldViewProj =
 	float4x4(ParticleDraw.VSGeometry[8], ParticleDraw.VSGeometry[9], ParticleDraw.VSGeometry[10], ParticleDraw.VSGeometry[11]);
 // The rows after the three matrices.
@@ -606,7 +605,6 @@ static SamplerState SampSourceTexture = SamplerDescriptorHeap[ParticleDraw.Sampl
 #		if defined(GRAYSCALE_TO_COLOR) || defined(GRAYSCALE_TO_ALPHA)
 static SamplerState SampGrayscaleTexture = SamplerDescriptorHeap[ParticleDraw.Samplers.y];
 #		endif
-static SamplerState SampPrecipitationOcclusionTexture = SamplerDescriptorHeap[ParticleDraw.Samplers.z];
 static SamplerState SampUnderwaterMask = SamplerDescriptorHeap[ParticleDraw.Samplers.w];
 
 static Texture2D<float4> TexSourceTexture = ResourceDescriptorHeap[ParticleDraw.Textures.x];

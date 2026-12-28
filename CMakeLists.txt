@@ -51,12 +51,12 @@ option(
 )
 option(
     CS_SHADER_CHECK
-    "Check every SPIR-V module for code that is risky for a GPU driver's compiler, and stop the game on an error (tools/shader-check). The Dev-Fast preset turns it on, also for the optimized lab builds made from it. Debug builds always have it. Never for users' builds."
+    "Check every SPIR-V module for code that is risky for a GPU driver's compiler, and stop the game on an error (tools/shader-check). The Dev-Fast preset turns it on, also for optimized builds made from it. Debug builds always have it. Never for users' builds."
     OFF
 )
 option(
     CS_STOP_ON_MISMATCH
-    "Stop the game when a frame does not match its declaration (a tap error, a sealed write, a wrong recipe), so a developer sees it at once. Without it the frame's work is left out, logged, and named in the menu. The Dev-Fast preset turns it on, also for the optimized lab builds made from it. Debug builds always have it. Never for users' builds: ALL, PR and Release ship."
+    "Stop the game when a frame does not match its declaration (a tap error, a sealed write, a wrong recipe), so a developer sees it at once. Without it the frame's work is left out, logged, and named in the menu. The Dev-Fast preset turns it on, also for optimized builds made from it. Debug builds always have it. Never for users' builds: ALL, PR and Release ship."
     ${CS_SHADER_CHECK}
 )
 option(
@@ -76,7 +76,7 @@ option(
 )
 option(
     CS_GPU_LEDGER
-    "Build ORG's GPU memory ledger and BasicRHI's memory tap (ORG_GPU_LEDGER at run time), which find memory reused or freed while the GPU still uses it. OFF compiles both out. Lab, Dev-Fast and debug builds turn it on; every build that ships leaves it off."
+    "Build ORG's GPU memory ledger and BasicRHI's memory tap (ORG_GPU_LEDGER at run time), which find memory reused or freed while the GPU still uses it. OFF compiles both out. Dev-Fast and debug builds turn it on; every build that ships leaves it off."
     OFF
 )
 option(

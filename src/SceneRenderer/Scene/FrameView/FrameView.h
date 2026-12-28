@@ -53,7 +53,7 @@ namespace SceneRenderer::Scene
 		/**
 		 * @brief DCLF's scene step: moves once per world render, only while DCLF runs (at the game half's BeginFrame, or at a render's
 		 * StepRender), and at an update the cadence renders nothing for. Not the CS frame (RenderGraph::FrameClock). Every step comes
-		 * from one counter, so steps are unique and grow on each side. Inside native's game half (SetGameHalf, on its thread) it is
+		 * from one counter, so steps are unique and grow on each side. Inside the game half (SetGameHalf, on its thread) it is
 		 * the game half's step, and on the game thread while the render thread runs (GameSide); anywhere else the render's.
 		 */
 		std::uint32_t SceneStep() const { return GameSide() ? gameStep : renderStep; }
@@ -77,12 +77,12 @@ namespace SceneRenderer::Scene
 		* the beginning frame runs.
 		*/
 		std::uint32_t NextSceneStep() const { return stepCounter.load(std::memory_order_acquire) + 1; }
-		/** @brief Native's game half on this thread, from FrameDriver::GameHalfStart to GameHalfEnd (no scope spans them). */
+		/** @brief The game half on this thread, from FrameDriver::GameHalfStart to GameHalfEnd (no scope spans them). */
 		static void SetGameHalf(bool a_in) { t_gameHalf = a_in; }
-		/** @brief Whether this thread is inside native's game half. */
+		/** @brief Whether this thread is inside the game half. */
 		static bool InGameHalf() { return t_gameHalf; }
 		/**
-		 * @brief Whether the caller reads the game half's state: inside native's game half, or on the game thread while the render
+		 * @brief Whether the caller reads the game half's state: inside the game half, or on the game thread while the render
 		 * thread runs. Main::Update's DCLF hooks (EntryOwnership::AtUpdateEntry, the tree list loop) run on the game thread outside the
 		 * game half, and the render side's frame is the render thread's to replace.
 		 */
@@ -408,9 +408,8 @@ namespace SceneRenderer::Scene
 		// Render side (native): the installed frame its ticket carried, and its claims for FrameClaims from any thread.
 		HeldInstalledFrame<"the render side's installed frame"> renderFrame;
 		org::async::PublishedValue<const SetSnapshot> renderClaims;
-		// Cursors into the log. The notes cursor never passes the deltas cursor. Null means the log's first node.
+		// The last node of the log the frames took. Null means the log's first node.
 		org::async::PublicationLog<PublicationDeltas>::Node* deltasCursor = nullptr;
-		org::async::PublicationLog<PublicationDeltas>::Node* notesCursor = nullptr;
 		std::vector<std::vector<const RE::BSGeometry*>> installNotes;
 		bool installPending = false;
 		// Written by the game half through PublishFrameClaims, read from any thread.

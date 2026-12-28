@@ -32,8 +32,8 @@
 #	include <OpenRenderGraph/Host/HostOptions.h>
 #	include <Render/Runtime/IStatisticsService.h>
 
-// The hardware counter front end: requests, status, results, the CS_GPU_COUNTERS_* switches (CS_NVPERF_* still read), and
-// the choice of backend by API and GPU vendor (GpuCountersBackend.h). Every profiler call is the backend's.
+// The hardware counter front end: requests, status, results, the CS_GPU_COUNTERS_* switches, and the choice of backend by API
+// and GPU vendor (GpuCountersBackend.h). Every profiler call is the backend's.
 namespace GpuCounters
 {
 	using namespace detail;
@@ -331,13 +331,10 @@ namespace GpuCounters
 			}
 		}
 
-		// A switch by its suffix: CS_GPU_COUNTERS_<suffix>, else the older CS_NVPERF_<suffix>.
+		// A switch by its suffix: CS_GPU_COUNTERS_<suffix>.
 		std::string Switch(std::string_view a_suffix)
 		{
-			const std::string suffix(a_suffix);
-			if (auto value = Switches::Value(("CS_GPU_COUNTERS_" + suffix).c_str()); !value.empty())
-				return value;
-			return Switches::Value(("CS_NVPERF_" + suffix).c_str());
+			return Switches::Value(("CS_GPU_COUNTERS_" + std::string(a_suffix)).c_str());
 		}
 
 		constexpr std::uint32_t kVendorNvidia = 0x10DE, kVendorIntel = 0x8086;
@@ -547,8 +544,7 @@ namespace GpuCounters
 		// CS_GPU_COUNTERS_RANGES: a headless run's capture, queued as a RequestCapture once the backend is ready. Its result is
 		// logged per range filter like every capture's. CS_GPU_COUNTERS_START_FRAME (default 1200) is the present it starts at,
 		// CS_GPU_COUNTERS_SAMPLES (default 3) its samples, CS_GPU_COUNTERS_METRICS its metrics (ParseMetric's form,
-		// comma-separated; default DefaultMetrics()), CS_GPU_COUNTERS_CSV overrides CsvPath(). Each is also read under its older
-		// CS_NVPERF_ name.
+		// comma-separated; default DefaultMetrics()), CS_GPU_COUNTERS_CSV overrides CsvPath().
 		void QueueEnvironmentCapture(Profiler& a_profiler)
 		{
 			static const bool requested = !Split(Switch("RANGES")).empty();

@@ -1861,7 +1861,7 @@ namespace SIE
 
 		// Log completion outside the lock
 		if (shouldLogCompletion) {
-			logger::info("Compilation completed in {}: {} built or loaded", GetHumanTime(completionTimeMs), completedCount);
+			logger::info("Compilation completed in {}: {} tasks", GetHumanTime(completionTimeMs), completedCount);
 			Util::FinishShaderStoreBatch("shader compilation");
 			// The workers are free from here until the game's data has loaded.
 			globals::features::drawcallLimitFix.PreparePipelineStages();

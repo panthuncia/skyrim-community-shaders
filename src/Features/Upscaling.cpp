@@ -23,7 +23,6 @@
 #include "Upscaling/Streamline.h"
 #include "Upscaling/UpscalingPasses.h"
 #include "Utils/Game.h"
-#include "Utils/ImportCallSites.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/Switches.h"
 #include "Utils/UI.h"
@@ -63,54 +62,6 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	hardwareDefaultsApplied,
 	vsync,
 	frameRateLimitDivisor);
-
-HRESULT WINAPI hk_D3D11CreateDeviceAndSwapChainUpscaling(
-	IDXGIAdapter* pAdapter,
-	D3D_DRIVER_TYPE,
-	HMODULE,
-	UINT,
-	const D3D_FEATURE_LEVEL*,
-	UINT,
-	UINT,
-	DXGI_SWAP_CHAIN_DESC* pSwapChainDesc,
-	IDXGISwapChain** ppSwapChain,
-	ID3D11Device** ppDevice,
-	D3D_FEATURE_LEVEL* pFeatureLevel,
-	ID3D11DeviceContext** ppImmediateContext)
-{
-	RenderGraph::Engine::Native::NoteDeviceCreationCaller(_ReturnAddress());
-	DXGI_ADAPTER_DESC adapterDesc;
-	pAdapter->GetDesc(&adapterDesc);
-	globals::state->SetAdapterDescription(adapterDesc.Description);
-	logger::info("[Display] The game creates its device on {}", Util::WStringToString(adapterDesc.Description));
-
-	auto& upscaling = globals::features::upscaling;
-
-	// FLIP_DISCARD requires BufferCount >= 2 and a flip-model-compatible (non-sRGB) format.
-	pSwapChainDesc->SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-	if (pSwapChainDesc->BufferCount < 2)
-		pSwapChainDesc->BufferCount = 2;
-
-	if (globals::features::hdrDisplay.loaded) {
-		logger::info("[Upscaling] Upgrading swap chain format from {} to R10G10B10A2_UNORM for HDR", static_cast<int>(pSwapChainDesc->BufferDesc.Format));
-		pSwapChainDesc->BufferDesc.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
-	} else if (pSwapChainDesc->BufferDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB) {
-		pSwapChainDesc->BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-	} else if (pSwapChainDesc->BufferDesc.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB) {
-		pSwapChainDesc->BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-	}
-
-	auto refreshRate = Upscaling::GetRefreshRate(pSwapChainDesc->OutputWindow);
-	if (refreshRate < 1.0) {
-		logger::warn("[Upscaling] Windows gave no refresh rate for the display; 60 Hz is used until it does");
-		refreshRate = 60.0;
-	}
-	upscaling.refreshRate = refreshRate;
-
-	// There is no D3D11 device. Hooks.cpp leaves device creation to this hook while Upscaling is loaded, so the native
-	// device and swap chain are made here as they are there.
-	return RenderGraph::Engine::Native::CreateDeviceAndSwapChain(pAdapter, pSwapChainDesc, ppSwapChain, ppDevice, pFeatureLevel, ppImmediateContext);
-}
 
 Upscaling::Upscaling()
 {
@@ -209,8 +160,13 @@ void Upscaling::DrawSettings()
 				sel = i;
 		}
 		// Only an edit is stored: a slower display may not offer the saved divisor, and shows another in its place.
-		if (DrawStepper(T(TKEY("frame_rate"), "Frame Rate"), &sel, fpsLabels))
+		if (DrawStepper(T(TKEY("frame_rate"), "Frame Rate"), &sel, fpsLabels, /*disabled=*/!reflexAvailable))
 			settings.frameRateLimitDivisor = divisorOptions[std::clamp(sel, 0, maxSel)];
+		// Reflex does the limiting.
+		if (!reflexAvailable) {
+			ImGui::SameLine();
+			ImGui::TextDisabled("%s", T(TKEY("frame_rate_needs_reflex"), "(needs NVIDIA Reflex)"));
+		}
 	}
 
 	ImGui::SeparatorText(T(TKEY("upscaling_header"), "Upscaling"));
@@ -468,14 +424,6 @@ void Upscaling::DataLoaded()
 	const auto visibilityIndex = RE::ImageSpaceManager::GetCurrentIndex(RE::ImageSpaceManager::ISLensFlareVisibility);
 	if (visibilityIndex < effects.size() && effects[visibilityIndex])
 		effects[visibilityIndex]->unk88 = false;
-}
-
-void Upscaling::Load()
-{
-	SKSE::PatchIAT(hk_D3D11CreateDeviceAndSwapChainUpscaling, "d3d11.dll", "D3D11CreateDeviceAndSwapChain");
-	// The IAT patch alone does not survive RenderDoc; see RedirectImportCallSites.
-	Util::RedirectImportCallSites(::GetModuleHandleW(nullptr), "d3d11.dll", "D3D11CreateDeviceAndSwapChain",
-		reinterpret_cast<void*>(&hk_D3D11CreateDeviceAndSwapChainUpscaling));
 }
 
 struct BSImageSpace_Init_FXAA
@@ -894,11 +842,8 @@ void Upscaling::Upscale()
 		// The evaluate's pass runs at the Upscale anchor, which comes after this point (PerformUpscaling).
 		if (result == Streamline::EvaluationResult::kReady) {
 			UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluateReady);
-			if (UpscalingPasses::Get().NoteEvaluated())
-				UpscalingPasses::Trace(UpscalingPasses::kTraceEvaluated);
-		}
-		// Without an upscaled image the frame shows kMAIN at the render size. Logged, up to a bound.
-		if (result != Streamline::EvaluationResult::kReady) {
+		} else {
+			// Without an upscaled image the frame shows kMAIN at the render size. Logged, up to a bound.
 			// The world was drawn, so the next evaluate's history is of an older view.
 			Streamline::NoteWorldWithoutUpscaler();
 			static std::atomic<std::uint32_t> s_logged{ 0 };

@@ -708,11 +708,7 @@ void HDRDisplay::SetupResources()
 	hdrEnabledForFrame = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::HdrEnabled());
 	RaiseHdrVariable(enableHDR, "HDRDisplay::SetupResources");
 
-	cachedDisplayMaxLuminance = GetDisplayMaxLuminance();
-
-	// Set up swap chain color space BEFORE querying format and creating textures
-	// This ensures the output texture matches the swap chain's format
-	UpdateSwapChainColorSpace();
+	RefreshDisplayLuminance();
 
 	auto renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
 	auto& main = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kMAIN];
@@ -765,7 +761,9 @@ void HDRDisplay::BeginRenderFrame()
 	if (const bool adopted = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::HdrEnabled()); adopted != hdrEnabledForFrame) {
 		hdrEnabledForFrame = adopted;
 		logger::info("HDR: enableHDR={} adopted with the frame revision (the setting is {})", hdrEnabledForFrame, requestedHDR);
-		UpdateSwapChainColorSpace();
+		// The output's HDR state can change under us (the user toggling Windows HDR, or the swap
+		// chain moving to another monitor), so the cached luminance is read again here.
+		RefreshDisplayLuminance();
 	}
 	RaiseHdrVariable(requestedHDR, "HDRDisplay::BeginRenderFrame");
 }
@@ -903,12 +901,6 @@ void HDRDisplay::ApplyHDR()
 	HDRDisplayPasses::Get().Compose(constants, clearScene, composeClean);
 }
 
-float HDRDisplay::GetDisplayMaxLuminance() const
-{
-	RefreshDisplayLuminance();
-	return cachedDisplayMaxLuminance;
-}
-
 void HDRDisplay::RefreshDisplayLuminance() const
 {
 	// MaxLuminance is only meaningful while the output is in an HDR colour space. On an SDR
@@ -996,11 +988,4 @@ HDRDisplay::HDRDataCB HDRDisplay::BuildHDRData() const
 	// Effects11 ENB presets are SDR; Jiaye SDR-only tonemappers opt in via Color Grading AutoHDR.
 	data.applyAutoHDR = (applyAutoHDR || globals::features::postProcessing.WantsAutoHDR()) ? 1.f : 0.f;
 	return data;
-}
-
-void HDRDisplay::UpdateSwapChainColorSpace() const
-{
-	// The output's HDR state can change under us (the user toggling Windows HDR, or the swap
-	// chain moving to another monitor), so the cached luminance is read again here.
-	RefreshDisplayLuminance();
 }

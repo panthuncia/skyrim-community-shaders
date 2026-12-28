@@ -19,14 +19,10 @@
 #include "Utils/Switches.h"
 
 #include "StreamlineInternal.h"
-#include <DirectXPackedVector.h>
 #include <array>
 #include <atomic>
-#include <cmath>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
-#include <functional>
 #include <mutex>
 #include <string_view>
 #include <unordered_set>

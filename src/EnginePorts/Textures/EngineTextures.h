@@ -113,7 +113,7 @@ namespace RenderGraph::Engine::Textures
 
 	/**
 	* @brief Every texture still alive, with its holder counts. A texture the engine has let go of but something else still holds
-	* has more references than the usual count for its mode. Any thread; the last holder may release a texture on this thread.
+	* has more references than usual. Any thread; the last holder may release a texture on this thread.
 	*/
 	std::vector<LiveTexture> Live();
 }

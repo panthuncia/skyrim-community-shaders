@@ -29,7 +29,7 @@ namespace RenderGraph::Engine::Buffers
 namespace SceneRenderer
 {
 	/**
-	 * @brief The game's D3D11 buffers as the render graph sees them.
+	 * @brief The game's buffers as the render graph sees them.
 	 *
 	 * A buffer is described once and handed out as a lease that holds a reference on it. An entry lives exactly as long as some lease
 	 * does. Buffers the game can map cannot be described and are not remembered.
@@ -47,7 +47,7 @@ namespace SceneRenderer
 		struct Buffer
 		{
 			std::uint64_t vkBuffer = 0;  // VkBuffer or ID3D12Resource; 0 for a buffer of the graph's, whose ref is made from it
-			std::uint64_t offset = 0;    // offset of the D3D11 buffer within vkBuffer
+			std::uint64_t offset = 0;    // offset of the game's buffer within vkBuffer
 			std::uint64_t size = 0;
 			std::uint64_t address = 0;   // device address of the first byte
 			RenderGraph::BufferRef ref;  // null if none
@@ -57,7 +57,7 @@ namespace SceneRenderer
 			Buffer buffer;
 			std::uint64_t generation = 0;       // unique on successful import, including pointer reuse
 			std::uint64_t contents = 0;         // names the bytes: the same after the pool moves them, another after a write. Unique as generation is
-			std::shared_ptr<const void> owner;  // pins the D3D11 buffer and its range, and keeps the entry
+			std::shared_ptr<const void> owner;  // pins the game's buffer and its range, and keeps the entry
 		};
 
 		/** @brief Totals since the instance started. */

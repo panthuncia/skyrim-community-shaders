@@ -1,8 +1,5 @@
 #include "ViewAtmosphereVolume.h"
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "Deferred.h"
 #include "EnginePorts/Textures/NullTextures.h"
 #include "Features/CloudShadows.h"
@@ -34,7 +31,6 @@
 #include "RenderGraph/FrameClock.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
-#include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
@@ -210,7 +206,6 @@ struct ViewAtmosphereVolume::Impl
 	bool heldAcrossMap = false;            // the last run was the world map's and kept the world's history
 	ViewAtmosphere::Parameters last{};
 	std::uint32_t lastShadowBits = 0;
-	bool reported = false;
 
 	[[noreturn]] static void Fatal(std::string_view a_reason) { RenderGraph::Fatal(kName, a_reason); }
 };
@@ -542,12 +537,6 @@ void ViewAtmosphereVolume::Commit(const Inputs* a_held, ViewAtmosphere::Paramete
 		state.written = source;
 		state.lastFrame = RenderGraph::FrameClock::BeginFrame();
 		state.last = a_parameters;
-	}
-	if (!std::exchange(state.reported, true)) {
-		const auto& g = a_parameters.grids;
-		logger::info("[ORG] Atmosphere and Fog: the first shared volume run: atlas {}x{}x{}, grids {}x{}x{}, {}x{}x{}, {}x{}x{}; flags z {:#x} (bound {:#x}), fog {}",
-			a_parameters.atlas.x, a_parameters.atlas.y, a_parameters.atlas.z, g[0].size.x, g[0].size.y, g[0].size.z, g[1].size.x, g[1].size.y, g[1].size.z,
-			g[2].size.x, g[2].size.y, g[2].size.z, a_parameters.flags.z, a_held->Bound(), a_parameters.flags.y);
 	}
 }
 

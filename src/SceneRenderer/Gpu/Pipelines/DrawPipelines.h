@@ -157,8 +157,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kPipelineRowBytes = 2048;
 	inline constexpr std::uint32_t kPipelineRowTechniqueVS = 0, kPipelineRowTechniquePS = 256, kPipelineRowGeometryVS = 512, kPipelineRowGeometryPS = 768,
 								   kPipelineRowPermutation = 1280, kPipelineRowHeader = 1536;
-	inline constexpr std::uint32_t kPipelineRowTechniqueBytes = 256, kPipelineRowGeometryVSBytes = 256, kPipelineRowGeometryPSBytes = 512,
-								   kPipelineRowPermutationBytes = 256;
+	inline constexpr std::uint32_t kPipelineRowTechniqueBytes = 256, kPipelineRowGeometryVSBytes = 256, kPipelineRowGeometryPSBytes = 512;
 	struct PipelineRowHeader
 	{
 		// Zero. The block addresses live in the draw's sequence. The pulled stages read the words below at fixed offsets.
@@ -277,19 +276,10 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kDepthVariant = 1;
 	inline constexpr std::uint32_t kVariantCount = 2;
 	/**
-	 * @brief A main pipeline's state class in the high bits and its position in that class in the low bits. A class's pipelines share
-	 * their fixed-function state.
-	 */
-	inline constexpr std::uint32_t kSetClassShift = 16, kSetClassIndexMask = 0xFFFFu, kNoSetClass = ~0u;
-	/**
 	 * @brief The refraction draw's Utility technique. The engine's technique also varies by Vc, Skinned and normal options, but the
 	 * pulled build reads those per draw, so one pipeline draws every refraction object, and one more every refracting line list.
 	 */
 	inline constexpr std::uint32_t kRefractionTechnique = 0x20Au;
-	/** @brief Shadow pipeline classes, drawn in this order. */
-	inline constexpr std::uint32_t kShadowDepthOnly = 0;
-	inline constexpr std::uint32_t kShadowDiscards = 1;
-	inline constexpr std::uint32_t kShadowClasses = 2;
 
 	/** @brief A forward view's target formats. Depth is the DSV format, not typeless. */
 	struct ForwardTargets
@@ -459,7 +449,6 @@ namespace SceneRenderer
 			std::uint32_t ready = 0;
 			std::uint32_t failed = 0;
 			std::uint32_t zPipelines = 0, zDepthOnly = 0;
-			std::uint32_t stateClasses = 0, largestClass = 0;
 			std::uint32_t shadowRequested = 0;
 			std::uint32_t shadowReady = 0;
 			std::uint32_t shadowFailed = 0;
@@ -524,7 +513,7 @@ namespace SceneRenderer
 		/** @brief Scene lane only. The newest catalog since the last call, or null if none is newer. */
 		std::shared_ptr<const PipelineCatalog> TakeCatalog();
 		/**
-		 * @brief Frame start. Holds the catalog the installed publication was resolved from, for the frame: native's game half its own
+		 * @brief Frame start. Holds the catalog the installed publication was resolved from, for the frame: the game half its own
 		 * (a_gameHalf), the render side the one its ticket carries.
 		 */
 		void HoldCatalog(std::shared_ptr<const PipelineCatalog> a_catalog, bool a_gameHalf) { (a_gameHalf ? gameCatalog : heldCatalog) = std::move(a_catalog); }
@@ -645,7 +634,7 @@ namespace SceneRenderer
 		std::unique_ptr<Impl> impl;
 		TargetFormats targets;
 		std::shared_ptr<const PipelineCatalog> heldCatalog;
-		std::shared_ptr<const PipelineCatalog> gameCatalog;  // native's game half
+		std::shared_ptr<const PipelineCatalog> gameCatalog;  // the game half's
 		Stats stats;
 
 		friend struct IndirectState GetIndirectState(const PipelineCatalog&);
@@ -658,7 +647,7 @@ namespace SceneRenderer
 		friend struct ShadowIndirectState GetShadowIndirectState(const PipelineCatalog&, DXGI_FORMAT);
 	};
 
-	/** @brief Whether this thread is inside native's game half (Scene::FrameView::InGameHalf). */
+	/** @brief Whether this thread is inside the game half (Scene::FrameView::InGameHalf). */
 	bool InNativeGameHalf();
 
 	/** @brief The frame's catalog of the asking half, which every pipeline lookup in the frame resolves from. */

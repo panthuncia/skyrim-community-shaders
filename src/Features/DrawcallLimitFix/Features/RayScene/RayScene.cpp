@@ -39,10 +39,10 @@ namespace DCLF::Features::RayScene
 
 		void Install(Api::InstallContext& a_context)
 		{
-			wantedSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE", .kind = Api::SwitchKind::Feature, .description = "1: keep a ray tracing acceleration structure of the scene (native Vulkan and native D3D12)", .after = "CS_DCLF_PLAIN_SNOW_SPARKLE" });
-			budgetSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_BUDGET_MB", .kind = Api::SwitchKind::Other, .description = "the most video memory the acceleration structures may take, in MiB (default 2048)", .after = "CS_DCLF_RAY_SCENE" });
-			posedSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_POSED_TRIANGLES", .kind = Api::SwitchKind::Other, .description = "the most triangles of deformed objects the ray scene poses in a frame; the rest wait, those that look small first (default 4000000)", .after = "CS_DCLF_RAY_SCENE_BUDGET_MB" });
-			verifySwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_VERIFY", .kind = Api::SwitchKind::Diagnostic, .description = "1: with CS_DCLF_RAY_SCENE, make the ray scene's checks and test commands", .after = "CS_DCLF_RAY_SCENE_BUDGET_MB" });
+			wantedSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE", .kind = Api::SwitchKind::Feature, .description = "1: keep a ray tracing acceleration structure of the scene (native Vulkan and native D3D12)" });
+			budgetSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_BUDGET_MB", .kind = Api::SwitchKind::Other, .description = "the most video memory the acceleration structures may take, in MiB (default 2048)" });
+			posedSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_POSED_TRIANGLES", .kind = Api::SwitchKind::Other, .description = "the most triangles of deformed objects the ray scene poses in a frame; the rest wait, those that look small first (default 4000000)" });
+			verifySwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_VERIFY", .kind = Api::SwitchKind::Diagnostic, .description = "1: with CS_DCLF_RAY_SCENE, make the ray scene's checks and test commands" });
 			if (Wanted()) {
 				a_context.RegisterFeatureObjectBit({ .bit = kFeatureFading, .applies = &FadesOnly });
 				a_context.RegisterFeatureObjectBit({ .bit = kFeatureObjectLod, .applies = &IsObjectLodShape });

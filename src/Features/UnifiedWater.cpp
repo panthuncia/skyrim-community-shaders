@@ -689,7 +689,7 @@ void UnifiedWater::Capture(Snapshot::Builder& a_builder)
 	const auto& singleton = globals::features::unifiedWater;
 	if (!singleton.loaded)
 		return;
-	// The LOD root's cull flag is game state: set here, once per update, where the render half's displacement update set it.
+	// The LOD root's cull flag is game state, so it is set here, once per update.
 	singleton.UpdateWaterLODCull();
 	a_builder.Set(Block{ .exteriorActive = singleton.IsExteriorWorldspaceActive() });
 }

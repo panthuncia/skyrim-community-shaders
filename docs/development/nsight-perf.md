@@ -4,7 +4,7 @@ The **Nsight Perf** tab of the menu's Developer Tools measures GPU work per rend
 
 | Source            | What it gives                                                               | Needs                                                             |
 | ----------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| Hardware counters | NVIDIA's counters for named passes: time, unit throughput, why shaders wait | An NVIDIA GPU, native Vulkan and a build with the Nsight Perf SDK |
+| Hardware counters | NVIDIA's counters for named passes: time, unit throughput, why shaders wait | An NVIDIA GPU, Vulkan and a build with the Nsight Perf SDK        |
 | Pass timestamps   | Time of every pass, every frame, on every queue                             | Nothing                                                           |
 
 A **capture** measures counters once. A **trace** runs a template, either many captures or many frames of timestamps, and writes one report that can

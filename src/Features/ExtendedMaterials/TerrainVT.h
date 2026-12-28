@@ -34,7 +34,6 @@ public:
 	/// Readbacks a tile must go unrequested before it can be evicted. The 1/8-res feedback flickers
 	/// between neighbouring pages, so a shorter age evicts pages still on screen.
 	static constexpr uint32_t kEvictAge = 16;
-	static constexpr uint32_t kFeedbackDownscale = 8;
 
 	/// Request buffer layout in uints: 16 header (the last 8 its view, from kViewOffset), kMips x 128 bitmap words, kMips x int2 window origins.
 	static constexpr uint32_t kHeaderUints = 16;

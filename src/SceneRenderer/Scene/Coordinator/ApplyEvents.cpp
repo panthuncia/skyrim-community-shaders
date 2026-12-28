@@ -251,12 +251,12 @@ namespace SceneRenderer::Scene
 				ValidateSlice(*batch);
 		}
 		DCLF_SCENE_PART(StructuralEvents, "CS.DCLF.Scene.StructuralEvents");
-		ComponentsChannelKeys(Api::ChannelApply::BeforeStructural, *batch);
+		ComponentsChannelKeys(Api::ChannelApply::BeforeStructural, batch.get());
 		propertyChanged.insert(propertyChanged.end(), batch->properties.begin(), batch->properties.end());
 		for (auto& node : batch->nodes)
 			nodeChanged.push_back(std::move(node));
 		batch->nodes.clear();
-		ComponentsChannelKeys(Api::ChannelApply::AfterSwitches, *batch);
+		ComponentsChannelKeys(Api::ChannelApply::AfterSwitches, batch.get());
 
 		stats.tracked = static_cast<std::uint32_t>(tracked.size());
 		stats.categoryNodes = static_cast<std::uint32_t>(categoryNodes.size());

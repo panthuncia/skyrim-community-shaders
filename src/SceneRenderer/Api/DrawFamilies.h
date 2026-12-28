@@ -151,7 +151,7 @@ namespace SceneRenderer::Api
 		// Forward keys and decal groups. Decals use the DEFERRED pixel stage. Never part of the Z-prepass, and the Z key is never shared.
 		ForwardOrDecal,
 		// Keys drawn only by the deferred ranges (Api/DeferredRanges.h), each range by its own plain pipeline. No Z-prepass, no main
-		// range and no device-generated pipeline. Each key's object gets kViewWater alone.
+		// range and no unpulled pipeline. Each key's object gets kViewWater alone.
 		DeferredRanges,
 	};
 

@@ -1,7 +1,6 @@
 #include "DynamicCubemaps.h"
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
-#include "Snapshot/Publication.h"
 
 #include <DirectXTex.h>
 #include <cstring>
@@ -9,6 +8,7 @@
 #include "DynamicCubemaps/DynamicCubemapsPasses.h"
 #include "I18n/I18n.h"
 #include "LinearLighting.h"
+#include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/GpuBlock.h"
 #include "Utils/Serialize.h"

@@ -40,7 +40,7 @@ namespace NativeHooks
 #endif
 
 	/**
-	* @brief Beside the install: these hooks run in native, and their thunks call Fired. a_when names what a session must contain
+	* @brief Beside the install: these hooks run, and their thunks call Fired. a_when names what a session must contain
 	* for them to run ("first person"); without it, every session that draws the world runs them. A literal.
 	*/
 	template <class... Hook>

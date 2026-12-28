@@ -73,9 +73,9 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		kGetContext = 57,
 	};
 
-	// The renderer's 1/255 (DAT_141540648), used as it uses it so results match bit for bit.
+	// The renderer's 1/255 (SE 0x141540648), used as it uses it so results match bit for bit.
 	constexpr float kByteToUnit = 0.003921568859368563f;
-	// GRenderer blend modes 0-14 to the renderer's blend states, from table 0x1417d4468.
+	// GRenderer blend modes 0-14 to the renderer's blend states, from the table at SE 0x1417d4468.
 	constexpr std::array<std::uint8_t, 15> kBlendStates{ 1, 1, 1, 4, 1, 5, 6, 1, 2, 3, 1, 7, 7, 1, 1 };
 	constexpr std::uint32_t kBlendMultiply = 3;
 	constexpr std::uint32_t kBlendDarken = 6;
@@ -132,8 +132,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	Counters& Count();
 
-	void CountLost(const char* a_reason);
-
 	/** @brief A vertex or index array a segment sets. GFx's memory is valid only while set, so it is copied at its first draw. */
 	struct ArrayUse
 	{
@@ -187,7 +185,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		// target or frame left, so nothing may read it, and the next segment into it clears it.
 		std::uint32_t scratchFilled = 0;
 		std::uint32_t leftOut = 0;
-		std::uint32_t graphSegments = 0;
 		// The pixel stage last bound, for a draw with the fill off, since ApplyFillStyle sets nothing then.
 		// pixelKind 0 means none known yet.
 		struct BoundFill
@@ -208,9 +205,6 @@ namespace RenderGraph::Engine::Scaleform::Translation
 	bool Capturing();
 
 	std::uint32_t IndexSize(std::uint32_t a_dxgiFormat);
-
-	/** @brief Whether the UI stage holds the displays. */
-	bool StageDrawsDisplays();
 
 	/** @brief Draws the segment on the graph, or counts it left out. A refusal not caused by schedule lag is a mismatch. */
 	void Flush();

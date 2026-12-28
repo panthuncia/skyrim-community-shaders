@@ -1,15 +1,11 @@
 #include "ExponentialHeightFogPasses.h"
 #include "Snapshot/CoreFrame.h"
 #include "Snapshot/EngineReads.h"
-#include "Snapshot/Publication.h"
 
 #include <winrt/base.h>
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameClock.h"
-
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "Deferred.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
@@ -42,14 +38,12 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 #include "State.h"
 #include "Utils/D3D.h"
 #include "Utils/Game.h"
-#include "Utils/Logging.h"
 
 #include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
@@ -63,7 +57,6 @@
 #include <functional>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <vector>
 
 namespace

@@ -3,13 +3,10 @@
 // 0x1414f39c0, the pass draw 0x1414f3dc0, BSWaterShader::SetupTechnique 0x1414e0df0 and SetupGeometry 0x1414e1890 (which also
 // binds the textures). The constants are the water port's (Port/WaterPort.h).
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
+#include "Features/DrawcallLimitFix/Features/Water/WaterNative.h"
 #include "Features/DrawcallLimitFix/Features/Water/Port/WadingStamps.h"
 #include "Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h"
 #include "Features/DrawcallLimitFix/Features/Water/Scene/WaterScene.h"
-#include "Features/DrawcallLimitFix/Features/Water/WaterNative.h"
 #include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
@@ -69,7 +66,7 @@ namespace DCLF::Features::Water::Native
 					a_out[r][c] = (a_rows[r].written >> c) & 1u ? a_rows[r].v[c] : 0.0f;
 		}
 
-		/** @brief A draw's program and key, by what makes them. A frame's water uses a handful. The program cache never drops one. */
+		/** @brief A draw's program and key, by what makes them. A frame's water uses a handful. Entries hold until ProgramEpoch moves. */
 		struct ProgramInputs
 		{
 			const void* blend = nullptr;

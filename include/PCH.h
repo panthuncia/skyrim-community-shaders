@@ -125,14 +125,6 @@ namespace stl
 		detour_thunk<T>(a_relId.address());
 	}
 
-	template <class T>
-	void detour_thunk_ignore_func(REL::RelocationID a_relId)
-	{
-		auto target = reinterpret_cast<PVOID>(a_relId.address());
-		if (const auto result = detour_attach(&target, reinterpret_cast<PVOID>(T::thunk)); result != NO_ERROR)
-			SKSE::log::error("Detour attach failed at 0x{:X} (error {})", a_relId.address(), result);
-	}
-
 	// a_original: detour this function instead of the slot's current one (0 = current)
 	template <std::size_t idx, class T>
 	void detour_vfunc(void* target, std::uintptr_t a_original = 0)

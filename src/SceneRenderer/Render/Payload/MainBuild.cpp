@@ -870,7 +870,7 @@ namespace SceneRenderer::Draws
 		const std::uint32_t ranges = DrawnRangesOf(tables, o);
 		const bool drawable = InSet(o) && blocks.setIndex != Lookups::kNone && pair != r.pairs.end() && pair->second.ok;
 		a_input = { drawable ? blocks.setIndex : 0u, drawable ? pair->second.slot : 0u, object.geometryIndex,
-			drawable ? DrawableInputFlags(object.flags, tables.pipelines[object.pipelineIndex].rasterFlags) : object.flags,
+			drawable ? object.flags | kInputDrawable : object.flags,
 			{ MainMaskOf(tables, o) }, o, ordinal, ranges, StreamGeometry(tables, o, in.addresses.streamBuffer) };
 		SetFadeRow(a_input, objectRoots, tables, o);
 		if (!drawable)
@@ -1719,8 +1719,6 @@ namespace SceneRenderer::Draws
 			other.Reset();
 			other.inputs = *segmentIn[j];
 			other.body = heldBody;
-			if (j != kAsyncZPrepass)
-				other.frameRegisters = out.frameRegisters;
 			other.cullViewProj = out.cullViewProj;
 			other.culled = out.culled;
 			other.resident = out.resident;

@@ -6,7 +6,6 @@
 // volk must precede every Vulkan header in this translation unit.
 // Later headers use names from earlier ones, so the order is kept by hand.
 // clang-format off
-#include <rhi_interop_vulkan.h>
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Render/Epochs/Segments.h"
 #include "SceneRenderer/EngineAccess/RenderThreadBudget.h"

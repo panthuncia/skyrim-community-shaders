@@ -15,9 +15,8 @@
 * @brief Texture streaming's windows as ORG textures.
 *
 * A window is an image from ORG's allocator, wrapped for D3D11 so the shell can name it, and imported so DCLF binds it by index.
-* Its mips are the wrap's initial data, uploaded in the wrap, which waits for them on the build's thread. So
-* frames never wait and the graph has no pass for them. A worker builds and wraps the window, and the render thread installs it after
-* the next Present; from then on it is Static. The relocation mover moves a shown window by a re-version (Window::PrepareReversion):
+* Its mips are the wrap's initial data. A worker builds and wraps the window, and nothing waits for the upload: the render thread
+* installs the window after the first Present with its mips in. From then on it is Static. The relocation mover moves a shown window by a re-version (Window::PrepareReversion):
 * a copy in new memory that the shell shows in its place at the frame boundary's commit.
 * A window that cannot be made (no memory) leaves what was there, as a file that cannot be read does.
 * Windows built before the graph is up are D3D11's.

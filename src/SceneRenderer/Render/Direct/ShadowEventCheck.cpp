@@ -7,7 +7,6 @@
 // The view's last cull lists the casters, and the frame values' upload hands over the rows. Whichever comes second compares. The render
 // thread waits for neither: a record that is not complete when another is compared with it counts as not compared.
 
-// Main/Resources.h goes first because volk must come before every Vulkan header.
 #include "SceneRenderer/Render/Direct/ShadowEventCheck.h"
 #include "SceneRenderer/Gpu/DrawnChanges.h"
 #include "SceneRenderer/Gpu/ShadowEvents.h"

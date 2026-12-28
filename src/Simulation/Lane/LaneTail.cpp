@@ -46,13 +46,13 @@ namespace Simulation::Lane
 		// waits for the writers in flight. The tail's reads of the frame-delta globals go to the lane step's copies.
 		namespace Tail
 		{
-			bool g_available = false;                    // the hooks are in (native), and Main::Update's TexcoordOffset flip is CS's (TexturesWritten)
+			bool g_available = false;                    // the hooks are in, and Main::Update's TexcoordOffset flip is CS's (TexturesWritten)
 			std::atomic<bool> g_step{ false };           // the running lane step is overlapped: the job stubs defer, Cell animations starts the tail, list 4's end waits
 			std::atomic<bool> g_outstanding{ false };    // the tail runs beside the main thread
 			std::atomic<std::uint64_t> g_joins{ 0 };     // tails joined (TailJoins)
 			void* g_stages = nullptr;                    // BSThreadStagesManager, from the reset call
 			bool g_resetSkipped = false;                 // main thread: this pass did not reset the stage events
-			float g_laneGame = 0.0f, g_laneReal = 0.0f;  // the overlapped step's time, for the join's work and its message
+			float g_laneGame = 0.0f, g_laneReal = 0.0f;  // the overlapped step's time, for the join's work
 			std::uint32_t g_entryWindow = 0;             // main thread: the window open after Main::Update's entry (its id), closed at the stage reset
 			std::uint32_t g_epilogueWindow = 0;          // main thread: the window open before Main::Update's epilogue (its id), closed at its return
 			std::array<std::atomic<std::uint64_t>, kJobs> g_skipped{};

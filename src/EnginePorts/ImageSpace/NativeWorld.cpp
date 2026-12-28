@@ -93,7 +93,7 @@ namespace RenderGraph::Engine::ImageSpace
 				using MacroFn = void (*)(std::uintptr_t, const char**);
 				(*reinterpret_cast<MacroFn const* const*>(a_shader))[0x68 / 8](a_shader, macro.data());
 				if (!macro[0] || !macro[1] || a_name != macro[0] || std::atoi(macro[1]) <= 0)
-					RenderGraph::Fatal("ImageSpace", fmt::format("native post chain: a compute blur's first macro is not {}", a_name));
+					RenderGraph::Fatal("ImageSpace", fmt::format("post chain: a compute blur's first macro is not {}", a_name));
 				return s_sizes[a_shader] = static_cast<std::uint32_t>(std::atoi(macro[1]));
 			}
 
@@ -255,7 +255,6 @@ namespace RenderGraph::Engine::ImageSpace
 					++contrast;
 				SetBits(step.rows, 1, 2, a_in.contrastOn ? contrast : 0u);
 				SetId(step.rows, 2, 1.0f / (a_in.contrast + kDofEpsilon));
-				step.compute = true;
 				step.groups = { 1, 1, 1 };
 				return step;
 			}
@@ -616,7 +615,7 @@ namespace RenderGraph::Engine::ImageSpace
 			r.taaResets = block->taaResets;
 			r.taaResetNow = true;
 			if (++r.taaResetsApplied <= 16)
-				logger::info("[ORG] native post chain: TAA history reset from the game's request (count {}, snapshot {}, render frame {})", r.taaResets,
+				logger::info("[ORG] post chain: TAA history reset from the game's request (count {}, snapshot {}, render frame {})", r.taaResets,
 					snapshot->id, frame);
 			return true;
 		}
@@ -633,7 +632,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto width = static_cast<std::uint32_t>(main.first), height = static_cast<std::uint32_t>(main.second);
 			SetBits(step.rows, 0, 2, width);
 			SetBits(step.rows, 0, 3, height);
-			step.compute = true;
 			step.groups = { (width + 7) >> 3, (height + 7) >> 3, 1 };
 			return step;
 		}

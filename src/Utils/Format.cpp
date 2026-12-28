@@ -62,15 +62,6 @@ namespace Util
 		return oss.str();
 	}
 
-	std::string FormatMicroseconds(float us)
-	{
-		if (std::abs(us) < 1e-4f)
-			return "0 us";
-		std::ostringstream oss;
-		oss << std::fixed << std::setprecision(2) << us << " us";
-		return oss.str();
-	}
-
 	std::string FormatPercent(float percent)
 	{
 		std::ostringstream oss;

@@ -114,7 +114,7 @@ namespace SceneRenderer
 		struct Item
 		{
 			RE::NiPointer<RE::BSGeometry> geometry;
-			RE::NiPointer<RE::NiAVObject> listedRoot;  // its listed root, the sun entry (ResolveSunEntry); none: the entry is unbounded
+			RE::NiPointer<RE::NiAVObject> listedRoot;  // its listed root, the sun entry; none: the entry is unbounded
 			std::uint32_t slot = kNoObjectSlot;
 			std::uint32_t layerSlot = kNoObjectSlot;  // its layer's row (WriteLayer): the same placement, its layer property's fade node
 			// A skin's palette block, 0 rows without one.
@@ -203,13 +203,12 @@ namespace SceneRenderer
 	using ShadingFieldValue = Api::ShadingFieldValue;
 
 	/**
-	 * @brief What one publication's passes made for the frame, carried by the publication log in order. Claims changes are taken up
-	 * to the installed publication, frame inputs up to the newest one taken.
+	 * @brief What one publication's passes made for the frame, carried by the publication log in order. The frame takes them up to the
+	 * publication it installs.
 	 */
 	struct PublicationDeltas
 	{
 		std::uint64_t publication = 0;  // its publication's sequence
-		std::uint32_t commitFrame = 0;  // that publication's commit (the install delay)
 		std::uint64_t eventNs = 0;
 		std::uint32_t eventFrame = 0;
 		std::uint64_t stamp = 0;  // Holders::WorldStamp at its pass's start: the frame side lets go of an ended world's unread
@@ -227,7 +226,7 @@ namespace SceneRenderer
 	/** @brief A pass that changed none of these publishes nothing. */
 	struct PublishKey
 	{
-		std::array<std::uint64_t, 16> words{};
+		std::array<std::uint64_t, 15> words{};
 		std::array<std::uint64_t, 6> lookups{};
 		const void* catalog = nullptr;
 		bool operator==(const PublishKey&) const = default;

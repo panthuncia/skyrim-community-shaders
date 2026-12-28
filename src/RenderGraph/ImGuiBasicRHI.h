@@ -34,15 +34,13 @@ namespace RenderGraph::Frame
 */
 namespace ImGuiBasicRHI
 {
-	inline constexpr std::uint32_t kNoIndex = org::services::imgui::kNoIndex;
-
 	/** @brief A texture made by MakeTexture: a full mip chain, a view of all of it and one per level. */
 	using Texture = org::services::imgui::Texture;
 
 	/** @brief What a draw samples: a descriptor-heap index or one of the backend's textures, plus what keeps it alive. */
 	using Binding = org::services::imgui::Binding;
 
-	/** @brief Turns an ImTextureID the backend does not own into a binding; kNoIndex skips the draws that use it. */
+	/** @brief Turns an ImTextureID the backend does not own into a binding; org::services::imgui::kNoIndex skips the draws that use it. */
 	using Resolver = org::services::imgui::Resolver;
 
 	/** @brief What a frame draws onto: the target's size, its colour format (rhi::Format, as its value) and ProgramFor's pipeline. */

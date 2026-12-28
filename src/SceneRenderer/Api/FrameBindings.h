@@ -23,12 +23,11 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief A feature buffer every DCLF draw reads at a texture register, with the version chosen per frame.
-	 * select may alternate between frames, so the address parity accepts either of two consecutive frames.
-	 * It must read only handles made at scene setup. A null answer leaves the register as the record set it.
+	 * select must read only handles made at scene setup. A null answer leaves the register as the record set it.
 	 */
 	struct FrameBinding
 	{
-		std::string_view name;  // name used by the named-address parity
+		std::string_view name;  // names the binding in registration errors
 		std::uint32_t textureRegister = ~0u;
 		void (*select)(FrameBindingSelect& a_select) = nullptr;
 	};

@@ -49,15 +49,12 @@ namespace RenderGraph::Engine::ImageSpace
 		auto& state = IS();
 		if (state.on)
 			return;
-		if (!state.installed)
-			RenderGraph::Fatal("ImageSpace", "its hooks are not installed");
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host || !RenderGraphRuntime::Get().IsActive())
 			RenderGraph::Fatal("ImageSpace", "the render graph is not active");
-		// Without this header the staged shaders are too old: they compile their D3D11 cbuffers under DXC and every pipeline
-		// fails.
+		// Every ImageSpace shader includes this header, so without it every pipeline fails.
 		if (std::error_code error; !std::filesystem::exists(std::filesystem::path(RenderGraphRuntime::kShaderDirectory) / "Common/OrgEngineConstants.hlsli", error))
-			RenderGraph::Fatal("ImageSpace", "Data/Shaders has no Common/OrgEngineConstants.hlsli: the staged shaders predate the ORG builds of ISHDR, ISBlur and the VL composite");
+			RenderGraph::Fatal("ImageSpace", "Data/Shaders has no Common/OrgEngineConstants.hlsli. The installed shaders are incomplete: reinstall Community Shaders");
 		state.heldSources.Clear();
 		// Every ImageSpace draw is a CS stage step, so every stage with ImageSpace steps must run.
 		const auto epochs = FrameAnchors::SegmentEpochs();
@@ -65,7 +62,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return std::ranges::find(epochs, RenderGraphRuntime::EpochOf(RenderGraphRuntime::StageSegment(static_cast<std::uint32_t>(a_stage)))) != epochs.end();
 		};
 		if (!runs(Frame::SegmentId::Deferred) || !runs(Frame::SegmentId::PreDepth) || !runs(Frame::SegmentId::Ui))
-			RenderGraph::Fatal("ImageSpace", "not every CS stage with ImageSpace steps runs in this mode");
+			RenderGraph::Fatal("ImageSpace", "not every CS stage with ImageSpace steps runs");
 		for (std::size_t p = 0; p < state.post.size(); ++p) {
 			auto& client = state.post[p];
 			client.id = kPostIds[p];
@@ -82,11 +79,9 @@ namespace RenderGraph::Engine::ImageSpace
 		// Unified Water puts its own flow map in the slot at DataLoaded. No pass writes that one, so it is never published and the
 		// water draws read it by its view, as any file texture. It can fail to get one, and publishing ends with the first graph
 		// build, so this map is made for it too: with the slot empty the engine would make one that no graph knows.
-		if (EffectNamed("ISCopySubRegionCS") >= 0) {
-			MakeFlowMap();
-			PublishFlowMap();
-			RaiseShape("ImageSpace::Setup, the flow map");
-		}
+		MakeFlowMap();
+		PublishFlowMap();
+		RaiseShape("ImageSpace::Setup, the flow map");
 		// The first revision registers the clients the engine is ready for, so the build is ready for the main menu.
 		DeclareSteps();
 	}
@@ -345,7 +340,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			const ArmedStep armed(static_cast<std::size_t>(effect), nullptr);
 			NativeSteps::Get().masks = &a_masks;
-			(void)TakeMenuStep(static_cast<std::size_t>(effect));
+			TakeMenuStep(static_cast<std::size_t>(effect));
 		}
 		LeaveScope();
 		return state.taken != before;

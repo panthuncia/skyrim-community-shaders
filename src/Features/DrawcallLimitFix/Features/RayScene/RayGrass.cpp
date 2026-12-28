@@ -206,8 +206,8 @@ namespace DCLF::Features::RayScene
 
 	void RegisterGrass(Api::InstallContext& a_context)
 	{
-		GrassSet::radiusSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_GRASS", .kind = Api::SwitchKind::Feature, .description = "how far from the eye the ray scene has grass, in world units (default 0: nowhere)", .after = "CS_DCLF_RAY_SCENE_BUDGET_MB" });
-		GrassSet::mostSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_GRASS_MOST", .kind = Api::SwitchKind::Other, .description = "the most clusters of grass in the ray scene, the nearest first (default 32768)", .after = "CS_DCLF_RAY_SCENE_GRASS" });
+		GrassSet::radiusSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_GRASS", .kind = Api::SwitchKind::Feature, .description = "how far from the eye the ray scene has grass, in world units (default 0: nowhere)" });
+		GrassSet::mostSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_GRASS_MOST", .kind = Api::SwitchKind::Other, .description = "the most clusters of grass in the ray scene, the nearest first (default 32768)" });
 		const auto present = [] { return Wanted() && GrassRadius() > 0.0f; };
 		a_context.RegisterPass({ .key = "ray-scene.grass", .passName = "cs.dclf.ray-scene.grass", .kind = Api::PassKind::Compute, .make = &GrassSet::Make, .setup = present() ? &GrassSet::Setup : nullptr, .cpuPipeline = true, .recordAtExecution = true, .gpuLate = true, .present = present });
 	}

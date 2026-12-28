@@ -524,7 +524,7 @@ namespace DCLF
 				selected.portalContextIndex = ~0u;
 			for (auto& entry : frame.frameLights)
 				entry.portalContextIndex = ~0u;
-			logger::error("[DCLF][structural-gap] point-light context atlas not encoded at frame {}: {}", frame.sceneFrame, e.what());
+			logger::error("[DCLF] point-light context atlas not encoded at frame {}: {}", frame.sceneFrame, e.what());
 		}
 		frame.valid = true;
 		// The board holds spans into frame, valid until the next Select.

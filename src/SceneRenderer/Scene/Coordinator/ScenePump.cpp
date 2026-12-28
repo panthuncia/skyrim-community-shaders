@@ -20,9 +20,6 @@
 
 #include <algorithm>
 #include <format>
-#include <ranges>
-#include <sstream>
-#include <type_traits>
 
 namespace SceneRenderer
 {
@@ -127,7 +124,7 @@ namespace SceneRenderer::Scene
 		static auto* pump = &::RenderGraph::Frame::MakeLane(
 			{ "DCLF scene pass", ::RenderGraph::Frame::Executor::Scene, org::async::TaskDispatch::Controlled },
 			[this] { ScenePass(); });
-		// A returned retirement does not wake, since that could wake a pass whose drop returns the next one.
+		// In the world a returned retirement does not wake, since that could wake a pass whose drop returns the next one.
 		scenePump.store(pump, std::memory_order_release);
 		Snapshot::Holders::SetWaker(Snapshot::Holders::Side::SceneLane, [] { WakeScenePass(SceneWake::Holders); });
 		// Catches what was pushed before the pump existed.
@@ -284,7 +281,7 @@ namespace SceneRenderer::Scene
 				p.claimsShared, p.restMs / publications);
 			static constexpr std::array<const char*, std::tuple_size_v<decltype(PublishKey::words)> + 2> kKeyNames{ "tables generation", "change log",
 				"geometry log", "material log", "extras log", "version counter", "constants stamp", "family stamps", "objects", "geometries", "pipelines",
-				"materials", "entry candidates", "commit toggles", "pipelines applied", "stream rows", "lookups", "catalog" };
+				"materials", "entry candidates", "commit toggles", "stream rows", "lookups", "catalog" };
 			std::string moved;
 			for (std::size_t w = 0; w < kKeyNames.size(); ++w)
 				if (p.keyMoved[w])
@@ -369,7 +366,7 @@ namespace SceneRenderer::Scene
 		key.words = { tablesGeneration, tables.changeLog.End(), tables.geometryLog.End(), tables.materialLog.End(), tables.extrasBlockLog.End(),
 			tables.versionCounter, tables.constantsStamp, tables.families.StampSum(), tables.objects.size(), tables.geometries.size(),
 			tables.pipelines.size(), tables.materials.size(), entryCandidatesGeneration, setCommitToggles,
-			constantsPostStats.pipelinesApplied, tables.streamStamp };
+			tables.streamStamp };
 		key.lookups = lookups.ChangeKey();
 		key.catalog = lookupsCatalog.get();
 		return key;
@@ -416,10 +413,6 @@ namespace SceneRenderer::Scene
 		publishForced = false;
 	}
 
-}
-
-namespace SceneRenderer::Scene
-{
 	bool Coordinator::RegisterHolders()
 	{
 		namespace H = ::Snapshot::Holders;

@@ -59,10 +59,7 @@ namespace DCLF::Features::Decals
 			std::reverse(a_out.path.begin(), a_out.path.end());
 			return true;
 		}
-	}
 
-	namespace
-	{
 		const RE::NiAVObject* DecalNodeOf(const Api::CoordinatorComponentContext& a_context, const void* a_object)
 		{
 			const auto record = a_object ? a_context.MirroredNodeOf(a_object) : Api::MirroredNode{};
@@ -224,7 +221,7 @@ namespace DCLF::Features::Decals
 		void JoinMember(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot, const Api::AccumulatedPatch& a_patch)
 		{
 			if (!a_patch.chain)
-				return;
+				return LeaveMember(a_context, a_slot);
 			auto& order = a_context.State<DecalOrder>();
 			++order.candidates[static_cast<std::uint32_t>(a_patch.chain >> 60) - 1];
 			order.memberDecals[a_slot] = a_patch.chain;

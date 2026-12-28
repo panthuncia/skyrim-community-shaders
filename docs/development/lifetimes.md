@@ -69,7 +69,7 @@ objects, `PlayerCharacter` included, and their IDs can change with the load orde
   (`Util::FormReload::Register` outside a feature).
 - A worker that reads forms holds a `Util::FormReload::Reading` while it does, and reads none when that is false.
 
-The `full-reset` command of cs-test runs one; the config `full-reset` runs three.
+To test it, run `ForceReset` in the console during play.
 
 ## The release lanes
 
@@ -106,8 +106,8 @@ The `full-reset` command of cs-test runs one; the config `full-reset` runs three
 3. Annotate the member: `RE::NiPointer<RE::NiAVObject> held;  // holder: Feature.Thing`.
 4. Engine references the row lets go of go to `EngineReleases`, not out of scope on the thread that happens to
    run the end.
-5. Run a config that leaves a world, with a `holders-json` step after it and `world_zero = true`, also with
-   `CS_HOLDERS_STRESS` set: a `World` row that does not reach zero fails it.
+5. Load a save, go to the main menu and wait. The log must say `[HOLDERS] world <n> released in <n> frames`. A line
+   `[HOLDERS] held past world end: <row> ...` names a row that kept something. Do it again with `CS_HOLDERS_STRESS` set.
 
 A submodule exposes statistics getters only; its rows are adapters in CS (`RenderGraph/RenderGraphRuntimeHolders.cpp`).
 

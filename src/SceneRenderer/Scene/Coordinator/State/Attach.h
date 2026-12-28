@@ -48,7 +48,6 @@ namespace SceneRenderer::Scene
 			const RE::NiNode* source = nullptr;                 // its entry class's held parent (EntryRule::holdsParent: a face shape's head)
 			bool mirrored = false;
 			bool ranged = false;
-			bool resolved = false;
 			const void* sunEntry = nullptr;
 			RE::NiRefObject* geometryPin = nullptr;
 			RE::NiRefObject* sourcePin = nullptr;

@@ -80,6 +80,13 @@ namespace SceneRenderer::Eligibility
 				return Ineligible::None;  // nothing but its own passes: a tri-shape
 			return Extensions::ObjectClassOn(Api::ObjectClass::Layer) && Layer(a_leaf, nullptr, nullptr) == Ineligible::None ? Ineligible::None : Ineligible::MultiIndex;
 		};
+		const auto portVerdict = [&](const auto& a_port) {
+			LightingDescriptors descriptors;
+			const Ineligible reason = Extensions::DerivePort(a_port.port, a_port, a_leaf, descriptors);
+			if (a_descriptors && reason == Ineligible::None)
+				*a_descriptors = descriptors;
+			return reason;
+		};
 		// A shape of a type a contribution takes by its property flags, such as object LOD's BSSubIndexTriShape, or without them under the
 		// contribution's class root, such as DynDOLOD's tree LOD in the same blocks, waits for the contribution. Any other shape of the
 		// type is drawn as it is.
@@ -97,11 +104,7 @@ namespace SceneRenderer::Eligibility
 				const auto* port = SceneCapture::LeafView::Port(a_leaf.property);
 				if (!port || !Extensions::PortTakesParticles(port->port))
 					return Ineligible::NotLightingShader;
-				LightingDescriptors descriptors;
-				const Ineligible reason = Extensions::DerivePort(port->port, *port, a_leaf, descriptors);
-				if (a_descriptors && reason == Ineligible::None)
-					*a_descriptors = descriptors;
-				return reason;
+				return portVerdict(*port);
 			}
 			if (!entryShape)
 				return Ineligible::NotTriShape;
@@ -120,11 +123,7 @@ namespace SceneRenderer::Eligibility
 				return Ineligible::NotLightingShader;
 			if (g.Layer() && layerVerdict() != Ineligible::None)
 				return Ineligible::MultiIndex;
-			LightingDescriptors descriptors;
-			const Ineligible reason = Extensions::DerivePort(port->port, *port, a_leaf, descriptors);
-			if (a_descriptors && reason == Ineligible::None)
-				*a_descriptors = descriptors;
-			return reason;
+			return portVerdict(*port);
 		}
 
 		// GetRenderPasses treats material alpha below one as transparent.

@@ -31,7 +31,7 @@ The short list:
 the De Morgan form, an `&&` of inequality tests around an exit. The rule and its forbidden shapes are in
 [AGENTS.md](../../AGENTS.md) ("Shader Rule: No Equality-`||` Guards").
 
-**Why.** AMD's Windows shader compiler for RDNA2 (seen on the RX 6600) miscompiles this shape. Past the guard it takes the
+**Why.** AMD's Windows shader compiler for RDNA2 (RX 6000 series) miscompiles this shape. Past the guard it takes the
 equality as true and folds the value to the constant. A null-ref guard then makes every load read heap slot 0. A sentinel guard
 makes every lane read the sentinel's address. From outside it looks like bad data or a missing barrier, so it is easy to misdiagnose.
 
@@ -70,16 +70,16 @@ graph's program service defines it for every ORG program on an AMD adapter (`src
 **Check.** `shader-check` (`tools/shader-check`) finds the known failing form in SPIR-V, and stores through a non-uniform descriptor in
 pixel stages (below). A finding means the code is risky for the driver's compiler. It does not prove a wrong result.
 
-- Development builds check every SPIR-V module the render graph compiles or reads from the shader store: Dev-Fast, Debug, and the
-  lab's optimized `build/Opt` (the CMake option `CS_SHADER_CHECK`). An error stops the game and names the shader, its entry point
+- Development builds check every SPIR-V module the render graph compiles or reads from the shader store: Dev-Fast and Debug
+  (the CMake option `CS_SHADER_CHECK`). An error stops the game and names the shader, its entry point
   and the line. Other builds do not contain the check.
 - `tools/check-dual-target-shaders.py` runs it when it is built, and says so when it is not.
 - To allow a line, write the reason on it or on the line above: `// shader-check: allow equality-guard: <reason>`, or
   `// shader-check: allow nonuniform-store: <reason>`.
-- It reads only SPIR-V. A run on D3D12 compiles DXIL and checks nothing, so check with a Vulkan run or the script. Whether AMD's
-  D3D12 driver fails on the same form is not known, so the rule holds there too.
+- It reads only SPIR-V. A run on D3D12 compiles DXIL and checks nothing, so check with a Vulkan run or the script. The rule
+  holds on D3D12 too.
 
-Rewrite any guard of the rule's shape you find when you edit a shader, also where the tool says nothing. To confirm a suspected case, run on the RX 6600 with
+Rewrite any guard of the rule's shape you find when you edit a shader, also where the tool says nothing. To confirm a suspected case, run on an RDNA2 card with
 `BASICRHI_VK_DUMP_ISA=<folder>`. Each pipeline's ISA is written there, named after the pipeline. Look for a constant where a loaded
 value should be, for example a descriptor load from heap offset `null` (slot 0).
 
@@ -285,7 +285,7 @@ uint HeapIndex(uint index) { return max(Descriptor(index), 1u) - 1u; }
 
 (`package/Shaders/Common/LandscapeSeams.hlsli`.)
 
-**Check.** Turn the camera through a full circle outdoors on the RX 6600, which provokes such device losses. A loss that stops when one draw family is
+**Check.** Turn the camera through a full circle outdoors on an AMD card, which provokes such device losses. A loss that stops when one draw family is
 skipped points at that family's indices.
 
 ### Null descriptors
@@ -506,7 +506,7 @@ chase a defect:
 
 ## Testing by GPU generation
 
-The run's log names the adapter. What each generation finds:
+The log names the adapter. What each generation finds:
 
 | GPU generation              | Defects                                                                                          |
 | --------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -515,11 +515,11 @@ The run's log names the adapter. What each generation finds:
 | NVIDIA Maxwell (GTX 900)    | The same caps as Pascal; slow cold pipeline builds.                                              |
 | AMD RDNA2 (RX 6000)         | The equality miscompile, NonUniform loops, wave-size cliffs, heap page faults, early-depth loss. |
 | AMD RDNA3 iGPU (780M class) | Scratch spills and bandwidth costs, which a small GPU magnifies.                                 |
-| AMD GCN (Vega and older)    | The endless helper-lane store loop. Check it by reading the code against the rule above.         |
+| AMD GCN (Vega and older)    | The endless helper-lane store loop.                                                              |
 
 What to run ([debugging.md](./debugging.md)):
 
-- Native Vulkan and native D3D12, for a first check of each mode.
+- Vulkan and D3D12, for a first check of each.
 - `CS_ORG_NATIVE_VALIDATION=1` for the Vulkan validation layer, with `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` for GPU-assisted
   validation.
 - Any run of a development build for undeclared bindless accesses: one stops the game.

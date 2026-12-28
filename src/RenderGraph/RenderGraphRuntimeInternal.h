@@ -4,9 +4,6 @@
 // files include it. Each Impl member is defined in the file of its job: GPU timings in
 // RenderGraphRuntimeTiming.cpp and labels in RenderGraphRuntimeEpochs.cpp.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "RenderGraphRuntime.h"
 
 #include "Aftermath.h"

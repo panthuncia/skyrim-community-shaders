@@ -11,8 +11,8 @@
 // The draw's vertex layout, which DCLFAttribute decodes: set by the stage's main before any attribute is read, from the push
 // data (Utility.hlsl: a shadow view's call is one pipeline's, so one layout's) or from the draw's pipeline row (Lighting.hlsl:
 // a Z-prepass call draws every pipeline slot that shares its depth pipeline, so each draw has its slot's; Lighting.hlsl and
-// Effect.hlsl under DCLF_PULLED_VERTICES: an execution set's draw switches pipelines, and so layouts, per draw) or from the
-// instance's mesh row (RunGrass.hlsl).
+// Effect.hlsl under DCLF_PULLED_VERTICES: the row's address is in the draw's push data) or from the instance's mesh row
+// (RunGrass.hlsl).
 static uint2 DCLFDrawVertexLayout;
 
 // How the attributes below are loaded. A stage whose lanes read different geometries' buffers defines its own non-uniform load.
@@ -80,24 +80,18 @@ float4 DCLFUnorm4(uint a_word)
 }
 float2 DCLFHalf2(uint a_word) { return float2(f16tof32(a_word), f16tof32(a_word >> 16)); }
 
-// Attribute a_attribute of the streams' vertex (DCLFStreamsAt) in its input layout element's format, a_offset bytes into the
-// attribute for its second element (BLENDINDICES, TEXCOORD3), or the input assembler's
-// (0, 0, 0, 1) where the layout lacks it (DCLFHasAttribute). An `if`, not `?:`: HLSL 2018's conditional evaluates both sides, and the
-// load would run anyway.
-float4 DCLFPullFloat4(uint a_attribute, DCLFStream a_first, DCLFStream a_second)  // R32G32B32A32_FLOAT
-{
-	if (!DCLFHasAttribute(a_attribute))
-		return float4(0, 0, 0, 1);
-	return asfloat(DCLFStreamLoad(uint4, DCLFAttribute(a_attribute, a_first, a_second)));
-}
 // The position (attribute 0, R32G32B32A32_FLOAT), loaded whatever the layout says: every drawable geometry has one. AMD's driver
 // culls a vertex stage's triangles before rasterization (its primitive shader: back faces, small and off-screen triangles) only
-// when the position does not come from a conditional load; DCLFPullFloat4's check made every pulled stage draw all its triangles
-// to the rasterizer.
+// when the position does not come from a conditional load, as a check of the layout would make it.
 float4 DCLFPullPosition(DCLFStream a_first, DCLFStream a_second)
 {
 	return asfloat(DCLFStreamLoad(uint4, DCLFAttribute(0, a_first, a_second)));
 }
+
+// Attribute a_attribute of the streams' vertex (DCLFStreamsAt) in its input layout element's format, a_offset bytes into the
+// attribute for its second element (BLENDINDICES, TEXCOORD3), or the input assembler's
+// (0, 0, 0, 1) where the layout lacks it (DCLFHasAttribute). An `if`, not `?:`: HLSL 2018's conditional evaluates both sides, and the
+// load would run anyway.
 float DCLFPullFloat(uint a_attribute, DCLFStream a_first, DCLFStream a_second)  // R32_FLOAT
 {
 	if (!DCLFHasAttribute(a_attribute))

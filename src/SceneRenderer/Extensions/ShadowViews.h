@@ -148,8 +148,6 @@ namespace SceneRenderer::Extensions
 	{
 		std::array<OcclusionMapEntry, kOcclusionMaps> maps;
 		std::array<ShadowSourceEntry, kShadowSources> sources;
-		std::uint8_t occluderPhases = 0;
-		std::uint32_t occluderViewBits = 0;
 		// Each mode's set phase. 0 for a map nobody takes.
 		std::array<std::uint8_t, kShadowEngineModes> phaseOfMode{};
 		// The phases the set decision tests readiness for, in order: casters first, then the registered maps in slot order.

@@ -2,7 +2,6 @@
 // after the commit opened the site's run. It records inline into the epoch's own list. It declares its site's targets so the graph orders, times and names the draws.
 // Its revision is constant because what it draws comes from its run, so a kept recording records it again each execution.
 
-// Main/Resources.h goes first because volk must come before every Vulkan header.
 #include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"

@@ -39,13 +39,11 @@ namespace SceneRenderer
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} needs {} draws in one indirect draw, over the limit of {}", a_what, a_draws, a_limit));
 		}
 
-		void CheckSequenceLimits(const char* a_what, std::uint32_t a_draws, bool a_sorted)
+		void CheckSequenceLimits(const char* a_what, std::uint32_t a_draws)
 		{
 			const std::uint32_t device = DeviceMaxSequences();
 			if (device && a_draws > device)
 				SequenceLimitFailure(a_what, a_draws, device);
-			if (a_sorted && a_draws > kSortRankLimit)
-				SequenceLimitFailure(a_what, a_draws, kSortRankLimit);
 		}
 
 		/**
@@ -227,8 +225,8 @@ namespace SceneRenderer
 		std::uint32_t decals = 0;
 		for (std::uint32_t group = 0; group < kDecalGroups; ++group)
 			decals = std::max(decals, tables.rangeCount[group]);
-		CheckSequenceLimits("the main pass", draws, true);
-		CheckSequenceLimits("a decal group", decals, false);
+		CheckSequenceLimits("the main pass", draws);
+		CheckSequenceLimits("a decal group", decals);
 		const std::uint32_t oldDraws = layout.sequenceDraws, oldDecals = layout.sequenceDecals;
 		const bool drawsMoved = org::services::FitCapacity(layout.sequenceDraws, windows.sequenceDraws, draws, org::services::GrowthPolicy::Doubling(64), shrink, now);
 		const bool decalsMoved = org::services::FitCapacity(layout.sequenceDecals, windows.sequenceDecals, decals, org::services::GrowthPolicy::Doubling(16), shrink, now);
@@ -238,10 +236,6 @@ namespace SceneRenderer
 		// Must run before the sequences are required, because it sets the decal sub-range count.
 		RequireMainClasses(a_build, r, a_make);
 		buffers.Require(a_build, r.sequences, SequenceSlots(layout.sequenceDraws, layout.sequenceDecals, layout.decalRanges));
-		if (r.sort) {
-			buffers.Require(a_build, r.sort->staging, layout.sequenceDraws);
-			buffers.Require(a_build, r.sort->ranks, layout.sequenceDraws);
-		}
 	}
 
 	void IndirectDraws::Impl::RequireMainClasses(GrowthBuild& a_build, Resources& a_resources, RevisionMake& a_make)
@@ -249,16 +243,15 @@ namespace SceneRenderer
 		auto& layout = producer.mainLayout;
 		auto plan = std::make_shared<SetClassPlan>();
 		PlanSetClasses(layout, a_make.lookups, a_make.tables, a_make.indirect, *plan);
-		// Doubling keeps a new group and class pair from resizing the decal region every time.
+		// Doubling keeps a new decal bucket from resizing the decal region every time.
 		const std::uint32_t oldRanges = layout.decalRanges;
 		if (org::services::FitCapacity(layout.decalRanges, producer.mainWindows.decalRanges, plan->decalRanges, org::services::GrowthPolicy::Doubling(kDecalGroups),
 				PooledBackings::Shrink()))
-			logger::info("[DCLF] main sequences: {} decal sub-ranges {} to {} ({} decal groups' state classes)", oldRanges, layout.decalRanges < oldRanges ? "shrunk" : "grown",
-				layout.decalRanges, plan->decalRanges);
+			logger::info("[DCLF] main sequences: {} decal sub-ranges {} to {} ({} used)", oldRanges, layout.decalRanges < oldRanges ? "shrunk" : "grown", layout.decalRanges,
+				plan->decalRanges);
 		SceneBufferSet::Get().Require(a_build, a_resources.classCounts, std::max(plan->Words(), 1u));
 		const auto& latch = producer.latches.main;
-		ReserveMainLatch(latch.cascades, latch.shadowVolumes, latch.buckets, static_cast<std::uint32_t>(plan->classes.size()),
-			static_cast<std::uint32_t>(plan->map.size() - kClassHeaderWords));
+		ReserveMainLatch(latch.cascades, latch.shadowVolumes, latch.buckets, static_cast<std::uint32_t>(plan->map.size() - kClassHeaderWords));
 		a_make.classPlan = std::move(plan);
 	}
 
@@ -274,7 +267,7 @@ namespace SceneRenderer
 			casting = std::max(casting, mode);
 		}
 		const auto draws = static_cast<std::uint32_t>(std::min<std::uint64_t>(casting, UINT32_MAX));
-		CheckSequenceLimits("a shadow view", draws, false);
+		CheckSequenceLimits("a shadow view", draws);
 		// Every slot holds the full casting bound, so a view's claims always fit whichever slot it draws in.
 		UnitGroup slots;
 		if (const auto& slotBuffers = producer.inputs.shadowSlots)

@@ -2,7 +2,6 @@
 
 // volk must precede every Vulkan header in this translation unit.
 #include "Utils/Zones.h"
-#include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/LatestSlot.h"
@@ -356,8 +355,6 @@ namespace SceneRenderer
 		result.failed = counters.failed.load(std::memory_order_relaxed);
 		result.zPipelines = counters.zPipelines.load(std::memory_order_relaxed);
 		result.zDepthOnly = counters.zDepthOnly.load(std::memory_order_relaxed);
-		result.stateClasses = impl->lane.stateClasses.load(std::memory_order_relaxed);
-		result.largestClass = impl->lane.largestClass.load(std::memory_order_relaxed);
 		result.setPublishes = counters.setPublishes.load(std::memory_order_relaxed);
 		result.setWaits = counters.setWaits.load(std::memory_order_relaxed);
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {
@@ -541,7 +538,7 @@ namespace SceneRenderer
 		const auto swapped = [](const std::shared_ptr<org::services::LivePipelineSlot>& a_slot, const org::services::PipelinePayload& a_payload) {
 			return a_slot && a_slot->Current()->payload != a_payload;
 		};
-		// Reload the main set's payloads, then rebuild its Z groups and state classes, since a new pipeline may now defer depth or share a depth pipeline.
+		// Reload the main set's payloads, then rebuild its Z groups, since a new pipeline may now defer depth or share a depth pipeline.
 		std::uint32_t main = 0, shadow = 0, others = 0;
 		for (std::size_t i = 0; i < l.setSlots.size(); ++i) {
 			if (!swapped(l.setSlots[i], l.setPipelines[i]))

@@ -604,11 +604,9 @@ namespace DCLF::CaptureSections
 
 		std::string ToggleText(const ToggleSet& a_set)
 		{
-			std::string text = fmt::format("cull {}, pipeline {}, interiors {}, exteriors {}", a_set.cullMode, PipelineName(a_set.pipeline),
-				Draws::CpuPipelineForCell(a_set, true) ? "cpu" : "gpu", Draws::CpuPipelineForCell(a_set, false) ? "cpu" : "gpu");
-			for (const auto& toggle : ToggleTable())
-				text += fmt::format(", {} {}", toggle.name, ToggleValue(a_set, toggle) ? 1 : 0);
-			return text;
+			return fmt::format("cull {}, pipeline {}, interiors {}, exteriors {}, {} {}", a_set.cullMode, PipelineName(a_set.pipeline),
+				Draws::CpuPipelineForCell(a_set, true) ? "cpu" : "gpu", Draws::CpuPipelineForCell(a_set, false) ? "cpu" : "gpu", kPlainSnowSparkleName,
+				a_set.plainSnowSparkle ? 1 : 0);
 		}
 
 		/** @brief The draw path DCLF chose at its pipelines' setup (DrawPipelines::Impl::Initialize). */

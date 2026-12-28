@@ -2,9 +2,6 @@
 // (MenuScenesNative.cpp). The world's are drawn into kMAIN at the end of the opaque pass, first person's by its colour epoch between its
 // opaque and its blended draws. The game half copies what they read into the frame ticket.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPersonView.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
@@ -161,7 +158,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			alignas(RE::BSEffectShaderData) std::array<std::byte, sizeof(RE::BSEffectShaderData)> data{};  // its values this update
 			RE::NiPointer<RE::NiSourceTexture> normalTexture, diffuseTexture;
 			std::array<float, 4> textureTransform{};
-			float scale = 1.0f;  // the geometry's world scale
 			RE::NiBound worldBound, fadeBound;
 			std::uint64_t flags = 0;
 			bool material = false, fade = false, alpha = false;
@@ -217,7 +213,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				a_out.diffuseTexture = material->diffuseTexture;
 			}
 			a_out.textureTransform = live.textureTransform;
-			a_out.scale = a_geometry.world.scale;
 			a_out.worldBound = a_geometry.worldBound;
 			a_out.flags = live.flags;
 			a_out.material = live.material;

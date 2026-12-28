@@ -18,7 +18,7 @@ namespace RenderGraph::Engine::ImageSpace
 	namespace NativeSteps
 	{
 		/** @brief The PerFrame bytes a step reads (FrameBuffer, c0-c44). */
-		inline constexpr std::uint32_t kFrameBytes = static_cast<std::uint32_t>(sizeof(globals::game::frameBufferCached.data));
+		inline constexpr std::uint32_t kFrameBytes = static_cast<std::uint32_t>(sizeof(globals::FrameBuffer));
 
 		/** @brief A draw's PerGeometry (PS b2) as the engine's SetupGeometry would write it, and which rows it wrote. */
 		struct Rows

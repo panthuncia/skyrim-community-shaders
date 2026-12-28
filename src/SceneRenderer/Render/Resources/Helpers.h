@@ -9,7 +9,6 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Settings/Switches.h"
 #include "Utils/Switches.h"
-#include <rhi_interop_vulkan.h>
 
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>

@@ -19,14 +19,14 @@ ISSAORAWAO_ORG_RESOURCES(ORG_RESOURCE)
 #include "Common/DummyVSTexCoord.hlsl"
 
 #if defined(PSHADER)
-#	if defined(EDITOR)
-#		include "Common/FrameBuffer.hlsli"
+#	include "Common/FrameBuffer.hlsli"
 
 static float4 g_ProjInfos = OrgEngineRow(PerGeometryAt, 0);
 static float4 g_SSAOInfos = OrgEngineRow(PerGeometryAt, 1);
 static float4 g_ScreenInfos = OrgEngineRow(PerGeometryAt, 2);
 static float4 g_SSAOInfos2 = OrgEngineRow(PerGeometryAt, 3);
 
+#	if defined(EDITOR)
 void main(float4 v0 : SV_POSITION0, float2 v1 : TEXCOORD0, out float4 o0 : SV_Target0)
 {
 	uint4 r0 = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0, r5 = 0;
@@ -156,13 +156,6 @@ void main(float4 v0 : SV_POSITION0, float2 v1 : TEXCOORD0, out float4 o0 : SV_Ta
 	o0.w = 1.0;
 }
 #	else
-#		include "Common/FrameBuffer.hlsli"
-
-static float4 g_ProjInfos = OrgEngineRow(PerGeometryAt, 0);
-static float4 g_SSAOInfos = OrgEngineRow(PerGeometryAt, 1);
-static float4 g_ScreenInfos = OrgEngineRow(PerGeometryAt, 2);
-static float4 g_SSAOInfos2 = OrgEngineRow(PerGeometryAt, 3);
-
 void main(float4 v0 : SV_POSITION0, float2 v1 : TEXCOORD0, out float4 o0 : SV_Target0)
 {
 	uint4 r0 = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0, r5 = 0, r6 = 0;

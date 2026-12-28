@@ -59,7 +59,7 @@ float Skin::WaterHeightAt(float a_own, const RE::NiPoint3& a_pos)
 std::optional<float4> Skin::GetWetness(RE::BSGeometry* geometry)
 {
 	// The capture took every loaded actor's wetness for the snapshot (CaptureWetness). The owner is only a key here. DCLF asks
-	// from its game half in native (the frame values' inputs), which reads the snapshot it is building; the render side reads
+	// from its game half (the frame values' inputs), which reads the snapshot it is building; the render side reads
 	// the adopted one.
 	const auto& snapshot = ThreadSide::GameSideOfRunningSplit() ? Snapshot::Building() : Snapshot::Current();
 	const auto* block = snapshot ? snapshot->Block<WetnessBlock>() : nullptr;

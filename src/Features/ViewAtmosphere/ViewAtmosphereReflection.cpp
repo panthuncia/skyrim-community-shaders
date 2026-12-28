@@ -1,8 +1,5 @@
 #include "ViewAtmosphereReflection.h"
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Textures/NullTextures.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
@@ -35,7 +32,6 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
-#include "Utils/Logging.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
@@ -162,7 +158,6 @@ struct ViewAtmosphereReflection::Impl
 
 	bool transportWritten = false;  // the sky SH holds a run's output, so it is cleared when the medium stops
 	RenderGraph::Frame::OneShot transportClear{ "the reflection sky SH's clear" };
-	bool reportedRun = false;             // the first run is logged once
 	std::uint64_t ranFrame = UINT64_MAX;  // the render frame (FrameClock) whose first cubemap render ran the client
 	// The medium runs with the reflection's faces, once a game update. Its flags are the key.
 	RenderGraph::Frame::TemporalHistory mediumHistory{ RenderGraph::Frame::HistoryClock::GameUpdate };
@@ -246,9 +241,6 @@ struct ViewAtmosphereReflection::Impl
 			gate->OpenDispatch(kMediumEntry, kMediumGroups[0], kMediumGroups[1], kMediumGroups[2]);
 			gate->OpenDispatch(kHistoryEntry, 1, 1, 1);
 			transportWritten = true;
-			if (!std::exchange(reportedRun, true))
-				logger::info("[ORG] Atmosphere and Fog: the first reflection medium runs at frame {} (flags.y {}, flags.z {}, clouds {})", RenderGraph::FrameClock::BeginFrame(),
-					words[kFlagsWord + 1], words[kFlagsWord + 2], held->clouds);
 		} else {
 			mediumHistory.Clear();
 			// Without the medium there is no cloud diffuse transport. Zero reads as no transport.

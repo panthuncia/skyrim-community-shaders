@@ -1,6 +1,5 @@
 // Both view families' phases and view bits: checked against Core's and each other's, and the table the per-object paths read.
 
-// Internal.h first, because volk must precede every Vulkan header in the translation unit.
 #include "SceneRenderer/Extensions/ViewCommon.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"

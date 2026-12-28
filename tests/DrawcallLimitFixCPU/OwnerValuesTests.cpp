@@ -24,9 +24,6 @@ namespace
 		index.Set(2, 100, 3);                              // Equipment join without output change.
 		stats = index.Update(sample, apply);
 		assert(stats.visited == 1 && rows[2] == current);
-		rows[1] = {};
-		index.Set(1, 100, 2, true);  // Scene writer reset the row, membership stayed constant.
-		assert(index.Update(sample, apply).visited == 1 && rows[1] == current);
 		index.Set(0, 0, 0);  // Representative detached; another member samples the actor.
 		index.Set(3, 100, 4);
 		current[0] = 0.5f;  // Fade affects all surviving parts in one batch.

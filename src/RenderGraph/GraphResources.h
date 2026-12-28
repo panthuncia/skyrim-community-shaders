@@ -312,7 +312,7 @@ namespace GraphResources
 		/** @brief Drops the twin from LiveTextures. A texture enters it in AdoptSlot, once it is whole. */
 		void ForgetTexture() const;
 
-		/** @brief The views' names, as detail::SetD3DName in Buffer.h gives them. */
+		/** @brief Names the exported views `<name> SRV`, `<name> UAV` and so on. */
 		void NameViews() const;
 
 		/**

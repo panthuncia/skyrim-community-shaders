@@ -233,24 +233,4 @@ namespace SceneRenderer::Extensions
 			to.journal = a_from.journal;
 		return true;
 	}
-
-	bool TableFamilies::Same(std::uint32_t a_family, const TableFamilies& a_other) const
-	{
-		const auto registered = RegisteredTableFamilies();
-		const auto* left = a_family < entries.size() ? &entries[a_family] : nullptr;
-		const auto* right = a_family < a_other.entries.size() ? &a_other.entries[a_family] : nullptr;
-		const bool compared = a_family < registered.size() && registered[a_family].same;
-		// A family one side does not hold reads as empty.
-		if (!left || !right) {
-			const auto* held = left ? left : right;
-			if (!held)
-				return true;
-			if (!held->objectRow.empty() || !held->rowTag.empty())
-				return false;
-			return !compared || registered[a_family].same(held->columns.get(), registered[a_family].make().get());
-		}
-		if (left->objectRow != right->objectRow || left->rowTag != right->rowTag)
-			return false;
-		return !compared || registered[a_family].same(left->columns.get(), right->columns.get());
-	}
 }

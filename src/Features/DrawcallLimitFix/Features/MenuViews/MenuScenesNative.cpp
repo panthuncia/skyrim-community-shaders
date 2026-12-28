@@ -4,7 +4,6 @@
 
 // volk must precede every Vulkan header in this translation unit.
 #include <DirectXTex.h>
-#include <rhi_interop_vulkan.h>
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectDescriptors.h"
@@ -386,9 +385,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	void FrameRows(const Inputs& a_in, float (*a_out)[4])
 	{
-		std::memset(a_out, 0, kFrameBytes);
-		Snapshot::FrameCamera::WriteCamera(a_in.camera.view, a_in.camera.proj, a_in.camera.viewProj, a_in.eye, { 0.0f, 0.0f }, nullptr, &a_out[0][0]);
-		FrameTailRows(a_out);
+		CameraFrameRows(a_in.camera.view, a_in.camera.proj, a_in.camera.viewProj, a_in.eye, a_out);
 	}
 
 	void CameraFrameRows(const std::array<float, 16>& a_view, const std::array<float, 16>& a_proj, const std::array<float, 16>& a_viewProj, const RE::NiPoint3& a_eye,
@@ -720,7 +717,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 * @brief A lit Effect pass's light rows (SetupGeometry, AE 0x1414eab10): DLightColor from light 0 (the HDR multiplier times its fade
 		 * times its colour at +0x14c), then up to four point lights' PLightPosition (in model space, or less the eye for a skinned pass),
 		 * PLightingRadiusInverseSquared (of the radius over the world scale, unskinned) and PLightColor (LOD dimmer times fade times
-		 * diffuse); the rest zero. Linear Lighting's EffectGeometryUpload converts the colours.
+		 * diffuse); the rest zero. Linear Lighting converts the colours.
 		 */
 		void EffectLightRows(const Inputs& a_in, const RE::BSGeometry& a_geometry, std::uint32_t a_pass, bool a_linear, ConstantBlock& a_block, const StageLayout& a_layout)
 		{
@@ -960,7 +957,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		{
 			float* colour = Variable(ps2, psLayout, Effects::kEffectPSPropertyColor);
 			RE::NiColor rgb = a_facts.emittance;
-			// Linear Lighting's EffectGeometryUpload converts it, unless the pass maps greyscale to colour.
+			// Linear Lighting converts it, unless the pass maps greyscale to colour.
 			if (linearOn && !(a_out.rawPixel & EF::GrayscaleToColor))
 				rgb = linear.SRGBToWorking(rgb);
 			colour[0] = rgb.red;
@@ -1049,16 +1046,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		/** @brief PermutationOf for an effect pass, from a_facts. */
 		Permutation PermutationOf(const MembraneFacts& a_facts)
 		{
-			using Extra = State::ExtraShaderDescriptors;
 			Permutation out;
-			out.extra = globals::state->permutationData.ExtraShaderDescriptor &
-			            ~(static_cast<std::uint32_t>(Extra::InWorld) | static_cast<std::uint32_t>(Extra::SourceAlphaBlend) | static_cast<std::uint32_t>(Extra::ProjectedTextureIsSRGB) | static_cast<std::uint32_t>(Extra::HairNormalFlow));
+			out.extra = FrameExtraDescriptor();
 			auto& linear = globals::features::linearLighting;
 			if (!linear.loaded || !linear.IsLinearLightingActive())
 				return out;
 			out.renderToUI = 1;
 			if (a_facts.alpha && LinearLighting::DecodesSourceAlpha(a_facts.flags, a_facts.alphaFlags))
-				out.extra |= static_cast<std::uint32_t>(Extra::SourceAlphaBlend);
+				out.extra |= static_cast<std::uint32_t>(State::ExtraShaderDescriptors::SourceAlphaBlend);
 			return out;
 		}
 	}
@@ -1093,11 +1088,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (data.destBlend == RE::NiAlphaProperty::AlphaFunction::kOne)
 			d |= EF::AddBlend;
 		return d;
-	}
-
-	std::uint32_t MembranePassOf(const RE::BSGeometry& a_geometry)
-	{
-		return MembranePassOf(FactsOf(a_geometry));
 	}
 
 	bool CutsHoles(const MembraneFacts& a_facts)
@@ -1202,7 +1192,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					colour[3] = fill.alpha;
 					vars[2] = data.baseFillScale;
 				} else {
-					// Linear Lighting's EffectGeometryUpload converts the fill colour.
+					// Linear Lighting converts the fill colour.
 					const auto rgb = linearOn ? linear.SRGBToWorking({ fill.red, fill.green, fill.blue }) * data.baseFillScale :
 					                            RE::NiColor{ fill.red * data.baseFillScale, fill.green * data.baseFillScale, fill.blue * data.baseFillScale };
 					colour[0] = rgb.red;
@@ -1362,10 +1352,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	void UtilityFrameRows(const ShadowCameras::Camera& a_matrices, float (*a_out)[4])
 	{
-		std::memset(a_out, 0, kFrameBytes);
-		const RE::NiPoint3 eye{ a_matrices.eye[0], a_matrices.eye[1], a_matrices.eye[2] };
-		Snapshot::FrameCamera::WriteCamera(a_matrices.view, a_matrices.proj, a_matrices.viewProj, eye, { 0.0f, 0.0f }, nullptr, &a_out[0][0]);
-		FrameTailRows(a_out);
+		CameraFrameRows(a_matrices.view, a_matrices.proj, a_matrices.viewProj, { a_matrices.eye[0], a_matrices.eye[1], a_matrices.eye[2] }, a_out);
 	}
 
 	bool ComputeUtility(const UtilityView& a_view, const RE::BSGeometry& a_geometry, UtilityResult& a_out, std::string& a_why)
@@ -2170,11 +2157,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		struct NativeState
 		{
-			std::uint64_t renders = 0;
 			std::array<bool, 8> schemesLogged{};  // a scheme's first render with passes is logged
 			std::array<std::uint64_t, 8> schemeRenders{};
-			std::uint64_t building = 0;         // draws left out while their programs build
-			std::uint64_t streaming = 0;        // draws left out while a texture streams in
+			std::uint64_t leftOut = 0;          // draws left out of a render that a later one can take (LeftOut)
 			std::uint64_t placesFrame = ~0ull;  // the frame placesUsed counts
 			std::uint32_t placesUsed = 0;       // the menu scene places this frame's renders took (kMenuScenePlaces)
 		};
@@ -2636,26 +2621,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				          "its Effect constants could not be computed";
 			} else
 				why = "a shader the native menu scene has no program for";
-			// A draw whose program is still building is left out until it is built, as the engine draw families do (the manifest
-			// prebuilds it next session).
-			if (why == kNoBuffers || why == kStreaming || why == kBuilding)
-				leftOut = std::format("{}: {} ({})", geometry->name.c_str() ? geometry->name.c_str() : "?", why, detail);
-			if (why == kNoBuffers)
-				continue;
-			// A texture still streaming in leaves its draw out of this render, as the engine draw families leave the batch for a later one.
-			if (why == kStreaming) {
-				if (native.streaming++ == 0)
-					logger::info("[DCLF] menu scenes: scheme {} draw {} is left out while a texture streams in ({})", scheme, geometry->name.c_str() ? geometry->name.c_str() : "?", detail);
-				continue;
-			}
-			if (why == kBuilding) {
-				if (native.building++ == 0)
-					logger::info("[DCLF] menu scenes: scheme {} draw {} is left out while its program builds", scheme, geometry->name.c_str() ? geometry->name.c_str() : "?");
-				continue;
-			}
+			// A draw whose program still builds or whose texture streams in is left out until a later render can take it, as the engine
+			// draw families do.
 			if (why) {
 				leftOut = std::format("{}: {} ({})", geometry->name.c_str() ? geometry->name.c_str() : "?", why, detail);
-				Refuse("menu scenes", std::format("scheme {} {}", scheme, magic_enum::enum_name(static_cast<RE::INTERFACE_LIGHT_SCHEME>(scheme))), *geometry, why, detail, native.building);
+				Refuse("menu scenes", std::format("scheme {} {}", scheme, magic_enum::enum_name(static_cast<RE::INTERFACE_LIGHT_SCHEME>(scheme))), *geometry, why, detail, native.leftOut);
 			}
 		}
 		const auto draws = run->draws.size();
@@ -2667,16 +2637,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// RenderEndOfFrameEffects(1, 0) here does. Without one, and with the engine's TAA off (as CS keeps it while menus draw), nothing follows.
 		if (hdr && !::RenderGraph::Engine::ImageSpace::MenuSceneHdr(kMainTarget, kFramebufferTarget, *hdr))
 			::RenderGraph::Fatal("menu scenes", std::format("scheme {}: the menu scene's HDR effect could not be staged", scheme));
-		++native.renders;
-		if (static_cast<std::uint32_t>(scheme) < native.schemesLogged.size()) {
-			auto& count = native.schemeRenders[scheme];
-			++count;
-			if (draws && !std::exchange(native.schemesLogged[scheme], true))
-				logger::info("[DCLF] menu scenes: the first native render of scheme {} with draws (keep depth {}, render {}): {} passes, {} colour draws{}", scheme, a_keepDepth,
-					count, passes.size(), draws, taken ? "" : " (its client cannot take them; nothing drawn)");
-			if (count == 300 && !native.schemesLogged[scheme])
-				logger::warn("[DCLF] menu scenes: scheme {} drew nothing in 300 renders ({} passes; last left out: {})", scheme, passes.size(), leftOut.empty() ? "none" : leftOut);
-		}
+		auto& count = native.schemeRenders[scheme];
+		++count;
+		if (draws && !std::exchange(native.schemesLogged[scheme], true))
+			logger::info("[DCLF] menu scenes: the first native render of scheme {} with draws (keep depth {}, render {}): {} passes, {} colour draws{}", scheme, a_keepDepth,
+				count, passes.size(), draws, taken ? "" : " (its client cannot take them; nothing drawn)");
+		if (count == 300 && !native.schemesLogged[scheme])
+			logger::warn("[DCLF] menu scenes: scheme {} drew nothing in 300 renders ({} passes; last left out: {})", scheme, passes.size(), leftOut.empty() ? "none" : leftOut);
 		return 0;
 	}
 }

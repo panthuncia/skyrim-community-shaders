@@ -118,11 +118,10 @@ namespace Snapshot::PresentationClock
 			return state;
 		}
 
-		/** @brief The setting and the newest capture's value. Any thread. */
+		/** @brief The setting, and how many entries each blend holds. Any thread. */
 		struct Settings
 		{
 			std::atomic<bool> setting{ true };
-			std::atomic<bool> captured{ false };
 			std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(Held::Count)> held{};
 		};
 
@@ -193,15 +192,7 @@ namespace Snapshot::PresentationClock
 
 	bool LatchCapture()
 	{
-		auto& settings = GetSettings();
-		const bool on = Available() && Effective();
-		settings.captured.store(on, std::memory_order_relaxed);
-		return on;
-	}
-
-	bool Enabled()
-	{
-		return GetSettings().captured.load(std::memory_order_relaxed);
+		return Available() && Effective();
 	}
 
 	void NoteHeld(Held a_kind, std::uint64_t a_count)
@@ -381,7 +372,7 @@ namespace Snapshot::PresentationClock
 
 	std::string StatsLine()
 	{
-		std::string out = fmt::format("[PresClock] {}; {} resets", Enabled() ? "on" : "off", Resets());
+		std::string out = fmt::format("[PresClock] {}; {} resets", Available() && Effective() ? "on" : "off", Resets());
 		constexpr std::array<const char*, kClocks> kNames{ "main", "lane" };
 		for (std::size_t c = 0; c < kClocks; ++c) {
 			const auto s = GetStats(static_cast<Clock>(c));

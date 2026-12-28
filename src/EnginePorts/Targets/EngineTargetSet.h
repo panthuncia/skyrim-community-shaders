@@ -27,7 +27,7 @@ namespace RenderGraph::Engine::Targets
 	/**
 	* @brief Once, inside Engine::Setup, after the first BSShaderRenderTargets::Create and before any feature reads a target.
 	* Declares every target from the recorded shapes and the plans, makes the field handles over version 0, releases the engine's
-	* first D3D11 objects, fills Identify's map, and writes EngineTargetShapes and DisplaySize. Render owner. Fatal on any failure.
+	* first objects, fills Identify's map, and writes EngineTargetShapes and DisplaySize. Render owner. Fatal on any failure.
 	*/
 	void DeclareSet();
 

@@ -108,7 +108,7 @@ namespace DCLF::Features::Shadows::Engine
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
 			auto* view = a_slice < 8 ? REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[a_target].views[a_slice]) : nullptr;
-			if (view && !RenderGraph::Engine::Skeleton::Sites::TakeDepthClear(globals::d3d::context, view, D3D11_CLEAR_DEPTH, 1.0f, 0)) {
+			if (view && !RenderGraph::Engine::Skeleton::Sites::TakeDepthClear(view, D3D11_CLEAR_DEPTH, 1.0f, 0)) {
 				static Util::ReasonLog refused("[DCLF] shadow maps", spdlog::level::err);
 				refused.Report("a slice's clear was not taken by the graph", fmt::format("depth target {}, slice {}", a_target, a_slice));
 			}

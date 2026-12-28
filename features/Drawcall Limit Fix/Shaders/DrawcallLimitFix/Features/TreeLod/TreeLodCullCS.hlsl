@@ -12,12 +12,12 @@
 // Must match TreeLodCullConstants in TreeLodTables.h.
 cbuffer TreeLodCullConstants : register(b0)
 {
-	uint ShapesIndex;     // ByteAddressBuffer: TreeLod::ShapeRow per shape slot
-	uint InstancesIndex;  // ByteAddressBuffer: TreeLod::Instance, kMaxGroupInstances per shape slot
+	uint ShapesIndex;     // ByteAddressBuffer: TreeInstances::ShapeRow per shape slot
+	uint InstancesIndex;  // ByteAddressBuffer: TreeInstances::Instance, kMaxGroupInstances per shape slot
 	uint VisibleIndex;    // RWByteAddressBuffer, the header, the visible indices, the retest indices
 	uint LatchIndex;      // ByteAddressBuffer, the depth segment's BuildDrawsLatch
 	uint LatchOffset;
-	uint DrawIndex;      // ByteAddressBuffer, TreeLod::DrawRow: its shapeSlots bounds the slots (0 when not drawing), and its wind
+	uint DrawIndex;      // ByteAddressBuffer, TreeInstances::DrawRow: its shapeSlots bounds the slots (0 when not drawing), and its wind
 	uint Phase;          // 1 or 2
 	uint RetestOffset;   // bytes to the retest list's first index
 	uint HzbIndex;       // Texture2D<float>, 0 when there is no HZB
@@ -29,10 +29,10 @@ cbuffer TreeLodCullConstants : register(b0)
 static const uint kMaxGroupInstances = 75;
 static const uint kShapeRowBytes = 32;
 static const uint kInstanceBytes = 32;
-// TreeLod::DrawRow's shapeSlots, and its copy of TreeWindCB (TreeWind.hlsli), all zero without Tree Wind.
+// TreeInstances::DrawRow's shapeSlots, and its copy of TreeWindCB (TreeWind.hlsli), all zero without Tree Wind.
 static const uint kDrawShapeSlots = 44;
 static const uint kDrawWind = 64;
-// TreeLod::VisibleHeader. The three draws' DrawInstanced arguments, the retest count, then the visible indices.
+// TreeInstances::VisibleHeader. The three draws' DrawInstanced arguments, the retest count, then the visible indices.
 static const uint kPhaseOneInstances = 4;
 static const uint kPhaseTwoInstances = 20;
 static const uint kColourInstances = 36;

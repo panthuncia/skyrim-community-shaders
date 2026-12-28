@@ -15,7 +15,6 @@
 #include "Simulation/Lane/PhysicsCost.h"
 #include "Testing/Testing.h"
 #include "Utils/AtomicStats.h"
-#include "Utils/Runtime.h"
 
 #include <atomic>
 #include <mutex>
@@ -231,7 +230,8 @@ namespace Simulation::Physics
 		{
 			static void thunk(std::uintptr_t a_listener)
 			{
-				// In the tail the drain waits for the join: it applies collision damage, the player's included, which the main iteration reads. The array keeps filling until then; the next step comes after the join.
+				// In the tail the drain waits for the join: it applies collision damage, the player's included, which the main iteration
+				// reads. The array keeps filling until then; the next step comes after the join.
 				if (a_listener && !::FrameAnchors::IsMainThread() && Lane::TailOutstanding()) {
 					g_drainPending.store(a_listener, std::memory_order_release);
 					return;
@@ -252,11 +252,8 @@ namespace Simulation::Physics
 
 	void Install()
 	{
-		// AE 1.7.104's detoured functions, their globals and the world lock's offset are AE 1.6.1170's.
-		if (!Util::Runtime::In(Util::Runtime::kAll))
-			return;  // the lane's install stops there
-		// Before the lane, so the lease's tick wait runs before the lane's Player3D.
 		PhysicsCost::Install();
+		// AE 1.7.104's detoured functions, their globals and the world lock's offset are AE 1.6.1170's.
 		g_stepTime = reinterpret_cast<float*>(REL::RelocationID(512261, 389089).address());
 		g_stepSize = reinterpret_cast<float*>(REL::RelocationID(512263, 389091).address());
 		g_carry = reinterpret_cast<float*>(REL::RelocationID(525047, 411517).address());

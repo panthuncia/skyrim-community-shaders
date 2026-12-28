@@ -152,12 +152,12 @@ namespace RenderGraph::Engine::ImageSpace
 	void RenderWorldImageSpace();
 
 	/**
-	* @brief Native: the pre-resolve's reflections pass (SE 100428, AE 107146) in native's RenderWorld, CS's steps with no engine call.
+	* @brief The pre-resolve's reflections pass (SE 100428, AE 107146) in CS's RenderWorld, with no engine call.
 	* Nothing is drawn while CS cannot stage the world steps. Render owner.
 	*/
 	void NativeReflections();
 
-	/** @brief Native: the post-resolve's water blend (SE 100550, AE 107285) in native's RenderWorld, as NativeReflections. Render owner. */
+	/** @brief The post-resolve's water blend (SE 100550, AE 107285) in CS's RenderWorld, as NativeReflections. Render owner. */
 	void NativeWaterBlend();
 
 	/** @brief A face tint bake's ISAlphaBlend pixel rows (PS b2), as the generic SetupGeometry would write them from its param. */

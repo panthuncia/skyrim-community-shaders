@@ -7,7 +7,7 @@
 //   gets view bit kViewWater alone, so it is never a depth segment input and never writes the HZB.
 // - The cull: the colour segment's BuildDraws, frustum then the HZB the depth epoch built, once per object.
 // - The draws: plain indexed indirect draws from the index pool, one per bucket of (set index, stencil reference), in the Z-prepass
-//   layout and the plain draw signature. Not device-generated commands, since the stencil reference cannot change per sequence.
+//   layout and the plain draw signature. The stencil reference is part of the bucket, since it cannot change within an indirect draw.
 // - Who draws: the owner takes the range at its batch with Draws::TakeGpuRange (Draws::TakeCpuRange in a CPU-driven frame) and its pass
 //   records it with Draws::RecordGpuRange. The schedule has no epoch for it.
 // - Targets that change by frame: a range may have several target sets, and each frame draws the set the range's variant picks at the batch.

@@ -1,41 +1,31 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 #include "Features/PhysicalSky/VolumetricCloudsPassesInternal.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 
 #include "Features/PhysicalSky/CloudInputs.h"
 #include "Features/PhysicalSky/CloudMaps.h"
 #include "RenderGraph/FrameClock.h"
 
-void VolumetricCloudsPasses::SetInputSource(InputSource a_source) { inputs = std::move(a_source); }
-
 #include "Buffer.h"
 #include "Deferred.h"
 #include "EnginePorts/Targets/TargetRef.h"
-#include "EnginePorts/Textures/GpuTextures.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/PhysicalSky/PhysicalSkyPasses.h"
 #include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
-#include "Features/ViewAtmosphere.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
-#include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RasterProgram.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
@@ -44,16 +34,10 @@ void VolumetricCloudsPasses::SetInputSource(InputSource a_source) { inputs = std
 // The handle table's names, in the shader's order.
 #include "../../../features/Physical Sky/Shaders/PhysicalSky/CloudTableList.hlsli"
 
-#include <Render/LatchBlock.h>
-
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
-#include <format>
-#include <limits>
-#include <map>
 #include <optional>
-#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -643,8 +627,6 @@ void CloudFrameStager::StageAmbientTransport(bool ambient)
 			.iterations = ++f.cloudAmbientIterations[cascade]
 		};
 		Impl::Put(frame, kAmbientOffset, volume);
-		static std::once_flag first;
-		std::call_once(first, [&] { logger::info("[ORG] volumetric clouds: the first ambient transport step (cascade {}, width {})", cascade, width); });
 		state.Open(frame, kAmbientBoundary, 1, 5);
 		const std::uint32_t density = a_frame.voxelActive ? kAmbientDensityVoxel : (volcanic ? kAmbientDensityVolcanic : kAmbientDensity);
 		state.Open(frame, density, width / 4, width / 4, depth / 4);
@@ -763,19 +745,17 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 		return;
 	auto& state = *impl;
 	state.pending.reset();
-	if (!inputs)
-		Fatal("no cloud inputs (CloudInputs) are wired");
 	CloudRegistrationKey key;
 	CloudSeen seen;
 	// Without the frame's inputs (new maps may not be on the graph yet) the adopted registration goes on with its own.
-	const bool gathered = inputs(f, key.inputs);
+	const bool gathered = CloudInputs::Gather(f, key.inputs);
 
 	const CloudShadowLight light = CloudObserveShadowInputs(state, key, seen);
 	if (gathered) {
 		key.twins = Twins().generation;
 		key.mapSets = { f.localNdfManager.MapSet(), f.cloudStormManager.MapSet(), f.voxelCloudManager.MapSet() };
 		f.cloudPlacement.Keep(f.localNdfManager, f.cloudStormManager, f.voxelCloudManager, key.mapSets);
-		// What the client reads is not a variable yet. A change is an event: the next revision registers it again.
+		// What the client reads is not a revision variable, so a change is an event: the next revision registers it again.
 		seen.key = std::move(key);
 		state.observed.Observe(seen);
 	}

@@ -292,7 +292,6 @@ namespace SceneRenderer::SceneCapture
 		// come only from these, never from a key. Released with the batch on the main thread.
 		bool pinning = false;
 		std::vector<RE::NiPointer<RE::NiRefObject>> pins;
-		bool Empty() const { return nodes.empty(); }
 	};
 
 	/** @brief A geometry's records, from the mirror or a live capture. Null where none. */
@@ -511,12 +510,4 @@ namespace SceneRenderer::SceneCapture
 	void NoteCapture(std::uint64_t a_records, std::uint64_t a_ns);
 	/** @brief The game thread, recorded in the game half, for the counters. */
 	void SetMainThread(std::uint32_t a_thread);
-
-	/**
-	 * @brief The skin-partition LOD row a pass draws with (NiSkinPartition::Unk_25, AE 140d43a10): LODMode.index + singleLevel * 4.
-	 * A kMeshLOD geometry uses its fade node's LOD level, from the records. Everything else uses level 3.
-	 */
-	std::uint32_t LodRowOf(const LeafView& a_leaf, const PropertyRecord* a_property);
-	/** @brief The row a built pass draws with. */
-	std::uint32_t LodRowOf(const RE::BSRenderPass& a_pass);
 }

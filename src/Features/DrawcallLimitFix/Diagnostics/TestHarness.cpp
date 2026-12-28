@@ -340,16 +340,12 @@ namespace DCLF
 			if (command.rfind("dclf:", 0) == 0) {
 				const auto equals = command.find('=');
 				const auto name = command.substr(5, equals == std::string::npos ? std::string::npos : equals - 5);
-				const bool on = equals != std::string::npos && command.substr(equals + 1) != "0";
-				bool found = false;
-				for (const auto& info : SceneRenderer::ToggleTable())
-					if (info.name == name) {
-						SceneRenderer::SetToggleValue(a_toggles, info, on);
-						found = true;
-					}
-				if (!found)
+				if (name != SceneRenderer::kPlainSnowSparkleName) {
 					a_error = fmt::format("no DCLF command or toggle named '{}'", name);
-				return found;
+					return false;
+				}
+				a_toggles.plainSnowSparkle = equals != std::string::npos && command.substr(equals + 1) != "0";
+				return true;
 			}
 			a_error = fmt::format("'{}' is not a DCLF command", command);
 			return false;

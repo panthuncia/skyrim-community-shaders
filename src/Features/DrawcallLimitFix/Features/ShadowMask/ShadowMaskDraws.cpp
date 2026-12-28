@@ -2,9 +2,6 @@
 // kSHADOW_MASK in engine order with CS's Utility.hlsl. Each client is declared on the display size, so a new kSHADOW_MASK slot
 // registers it again with the next frame revision.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
@@ -329,9 +326,9 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 		return true;
 	}
 
-	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building)
+	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
 	{
-		return GetState().programs.Get(a_key, a_shader, a_building);
+		return GetState().programs.Get(a_key, a_building);
 	}
 
 	std::uint64_t ProgramEpoch()

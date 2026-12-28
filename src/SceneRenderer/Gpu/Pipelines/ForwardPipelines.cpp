@@ -1,8 +1,5 @@
 // Forward pipelines and the refraction pipeline, built for their targets and bound by handle.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"

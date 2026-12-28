@@ -192,7 +192,6 @@ namespace DCLF::FadeState
 			}
 			const bool alwaysOut = ((a_root.bits >> kFadeRootBitsShift) & 1u) != 0;
 			const float one = a_frame.one;
-			bool fadeOut = false;
 			if (!alwaysOut) {
 				const bool fadedIn = (a_state.flags & kFadeFlagFadedIn) != 0;
 				if (fadedIn && (!UnorderedEqual(a_amount, one) || !UnorderedEqual(one, a_state.amountFade))) {
@@ -226,27 +225,22 @@ namespace DCLF::FadeState
 				}
 			}
 			// 0x14147a36a: fading out, or nothing.
-			if ((a_state.flags & kFadeFlagFadedIn) && (alwaysOut || value < a_frame.fadeOutBelow)) {
-				fadeOut = true;
-			} else {
+			if (!(a_state.flags & kFadeFlagFadedIn) || !(alwaysOut || value < a_frame.fadeOutBelow)) {
 				const float current = a_state.currentFade;
 				if (!(current > 0.0f) || !(current < one))
 					return;
 				if (!alwaysOut && !(value < a_frame.fadeInAbove))
 					return;
-				fadeOut = true;
 			}
-			if (fadeOut) {
-				if (Missed(a_state, a_frame) && type != 8) {
-					a_state.currentFade = 0.0f;
-				} else {
-					const float fade = MaxSS(a_state.currentFade - MinSS(a_frame.deltaTime / a_frame.fadeOutTime, a_frame.stepMax), 0.0f);
-					a_state.currentFade = fade;
-					if (fade > 0.0f)
-						return;
-				}
-				a_state.flags &= ~kFadeFlagFadedIn;
+			if (Missed(a_state, a_frame) && type != 8) {
+				a_state.currentFade = 0.0f;
+			} else {
+				const float fade = MaxSS(a_state.currentFade - MinSS(a_frame.deltaTime / a_frame.fadeOutTime, a_frame.stepMax), 0.0f);
+				a_state.currentFade = fade;
+				if (fade > 0.0f)
+					return;
 			}
+			a_state.flags &= ~kFadeFlagFadedIn;
 		}
 
 		/** @brief BSFadeNode::OnVisible for a process with cameraRelatedUpdates: whether it goes on into the children. */

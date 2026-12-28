@@ -1,5 +1,4 @@
 #include "State.h"
-#include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Step.h"
@@ -20,14 +19,10 @@
 #include "CSEditor/SceneManager/SceneManager.h"
 #include "CSEditor/SceneManager/SceneSettingsManager.h"
 #include "Deferred.h"
-#include "DeferredClears.h"
-#include "DeferredComposite.h"
 #include "Diagnostics/Sections/Sections.h"
 #include "EngineFixes/LandscapeSeamsFix.h"
 #include "EnginePorts/Engine.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
-#include "EnginePorts/Skeleton/Skeleton.h"
-#include "EnginePorts/Targets/EngineTargets.h"
 #include "FeatureIssues.h"
 #include "Features/CSEditor.h"
 #include "Features/DrawcallLimitFix.h"
@@ -41,7 +36,6 @@
 #include "Features/PostProcessing/HistogramAutoExposure.h"
 #include "Features/RealRain.h"
 #include "Features/RemoteControl/DevBenchBridge.h"
-#include "Features/RemoteControl/GpuCounters.h"
 #include "Features/SkySync.h"
 #include "Features/Skylighting.h"
 #include "Features/TreeWind.h"
@@ -117,7 +111,7 @@ void State::UpdateSkyShaderPermutation(std::uint32_t a_skyObjectType, const void
 
 	const auto type = static_cast<SkyObject>(a_skyObjectType);
 	if (type == SkyObject::SO_CLOUDS) {
-		// Bottled Shaders keeps cloud layer 28 out of the scattering (the core capture keys its geometry).
+		// Cloud layer 28 is drawn without Effects 11's cloud scattering.
 		if (Snapshot::Core().noScatteringCloud.Names(a_geometry))
 			permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::NoSkyScattering);
 	}
@@ -187,27 +181,6 @@ State::TonemapOwner State::PeekTonemapOwner() const
 	if (tonemapOwner && tonemapOwnerFrame == Snapshot::Render().Tick())
 		return *tonemapOwner;
 	return TonemapOwnerFor(IsMainOrLoadingMenuOpen());
-}
-
-bool State::HandlePostProcessing(RE::RENDER_TARGET a_output)
-{
-	if (GetTonemapOwner() != TonemapOwner::kEffects11)
-		return false;
-
-	if (!globals::features::effects11.RenderTonemap())
-		return false;
-
-	auto shadowState = CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState);
-	auto& stateData = shadowState->GetRuntimeData();
-	stateData.renderTargets[0] = a_output;
-	stateData.setRenderTargetMode[0] = RE::BSGraphics::SetRenderTargetMode::SRTM_NO_CLEAR;
-	for (int i = 1; i < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT; i++) {
-		stateData.renderTargets[i] = RE::RENDER_TARGET::kNONE;
-		stateData.setRenderTargetMode[i] = RE::BSGraphics::SetRenderTargetMode::SRTM_NO_CLEAR;
-	}
-	stateData.depthStencil = static_cast<uint32_t>(-1);
-
-	return true;
 }
 
 /**

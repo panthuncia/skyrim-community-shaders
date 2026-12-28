@@ -2,9 +2,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Utils/Logging.h"
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "PostEffect.h"
 
 #include "EnginePorts/ImageSpace/ImageSpace.h"
@@ -822,46 +819,36 @@ struct PostProcessingPasses::Impl
 		if (!a_plan.programs)
 			return built;
 		std::uint32_t compiled = 0;
-		for (const auto& planned : *a_plan.programs) {
-			const auto stored = std::format("{}|{}", a_plan.generation, planned.key);
-			if (const auto* raster = std::get_if<RasterProgram::Desc>(&planned.desc)) {
-				std::shared_ptr<const RasterProgram> program;
-				{
-					const std::lock_guard lock(a_store.mutex);
-					if (const auto found = a_store.raster.find(stored); found != a_store.raster.end())
-						program = found->second;
-				}
-				if (!program) {
-					program = RasterProgram::Load(a_device, *raster);
-					if (!program) {
-						logger::critical("[ORG] Post Processing: {} ({}) did not build on the programs lane", raster->pixelSource, planned.key);
-						return nullptr;
-					}
-					++compiled;
-					const std::lock_guard lock(a_store.mutex);
-					a_store.raster.emplace(stored, program);
-				}
-				built->raster.emplace(planned.key, std::move(program));
-			} else {
-				const auto& compute = std::get<ComputeProgram::Desc>(planned.desc);
-				std::shared_ptr<const ComputeProgram> program;
-				{
-					const std::lock_guard lock(a_store.mutex);
-					if (const auto found = a_store.compute.find(stored); found != a_store.compute.end())
-						program = found->second;
-				}
-				if (!program) {
-					program = ComputeProgram::Load(a_device, compute);
-					if (!program) {
-						logger::critical("[ORG] Post Processing: {} ({}) did not build on the programs lane", compute.source, planned.key);
-						return nullptr;
-					}
-					++compiled;
-					const std::lock_guard lock(a_store.mutex);
-					a_store.compute.emplace(stored, program);
-				}
-				built->compute.emplace(planned.key, std::move(program));
+		// Takes a program from the store, or compiles and stores it. False, logged, when it does not build.
+		const auto take = [&]<class Program>(std::unordered_map<std::string, std::shared_ptr<const Program>>& a_stored,
+							  std::unordered_map<std::string, std::shared_ptr<const Program>>& a_built,
+							  const typename Program::Desc& a_desc, const std::string& a_source, const std::string& a_key) {
+			const auto stored = std::format("{}|{}", a_plan.generation, a_key);
+			std::shared_ptr<const Program> program;
+			{
+				const std::lock_guard lock(a_store.mutex);
+				if (const auto found = a_stored.find(stored); found != a_stored.end())
+					program = found->second;
 			}
+			if (!program) {
+				program = Program::Load(a_device, a_desc);
+				if (!program) {
+					logger::critical("[ORG] Post Processing: {} ({}) did not build on the programs lane", a_source, a_key);
+					return false;
+				}
+				++compiled;
+				const std::lock_guard lock(a_store.mutex);
+				a_stored.emplace(stored, program);
+			}
+			a_built.emplace(a_key, std::move(program));
+			return true;
+		};
+		for (const auto& planned : *a_plan.programs) {
+			const auto* raster = std::get_if<RasterProgram::Desc>(&planned.desc);
+			const auto* compute = std::get_if<ComputeProgram::Desc>(&planned.desc);
+			if (raster ? !take(a_store.raster, built->raster, *raster, raster->pixelSource, planned.key) :
+						 !take(a_store.compute, built->compute, *compute, compute->source, planned.key))
+				return nullptr;
 		}
 		logger::info("[ORG] Post Processing: the chain's {} programs are built on the programs lane ({} new)", a_plan.programs->size(), compiled);
 		return built;

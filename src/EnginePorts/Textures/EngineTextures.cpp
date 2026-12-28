@@ -2,11 +2,6 @@
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/Holders.h"
 
-#include "Utils/Switches.h"
-
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Globals.h"
 #include "RenderGraph/ImageRegistry.h"

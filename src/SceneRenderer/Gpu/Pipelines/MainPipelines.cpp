@@ -423,7 +423,6 @@ namespace SceneRenderer
 		if (l.setSerial == 0)
 			return;
 		PublishAdmitted(l, l.versions, l.setSerial, [&](SetVersion& a_version) {
-			ApplyClasses(a_version);
 			a_version.pipelines = l.setPipelines;
 			a_version.zGroupOf = l.zGroupOf;
 			a_version.zGroupOf.resize(l.setPipelines.size(), kNoZGroup);
@@ -556,12 +555,6 @@ namespace SceneRenderer
 	{
 		auto& l = lane;
 		const auto* built = static_cast<const Built*>(l.setPipelines[a_index].get());
-		if (a_index < l.classOf.size() && l.classOf[a_index] != kNoSetClass) {
-			const std::uint32_t c = l.classOf[a_index] >> kSetClassShift, position = l.classOf[a_index] & kSetClassIndexMask;
-			l.classMembers[c][position] = kFreeMember;
-			l.classFree[c].push_back(position);
-			l.classOf[a_index] = kNoSetClass;
-		}
 		if (a_index < l.zGroupOf.size() && l.zGroupOf[a_index] != kNoZGroup) {
 			const std::uint32_t group = std::exchange(l.zGroupOf[a_index], kNoZGroup);
 			if (--l.zGroupMembers[group] == 0) {
@@ -610,13 +603,6 @@ namespace SceneRenderer
 		if (l.zGroupOf.size() <= a_index)
 			l.zGroupOf.resize(std::size_t(a_index) + 1, kNoZGroup);
 		l.zGroupOf[a_index] = group->second;
-		l.classOf.resize(std::max<std::size_t>(l.classOf.size(), std::size_t(a_index) + 1), kNoSetClass);
-		// A deferred key draws only its range pipelines, which plain draws bind by handle, so it joins no state class.
-		if (a_built.deferredOnly) {
-			l.classOf[a_index] = kNoSetClass;
-			return;
-		}
-		AdmitToClass(a_built, a_index);
 	}
 
 	void DrawPipelines::Impl::ReindexMainSet()
@@ -628,56 +614,12 @@ namespace SceneRenderer
 		l.zGroupKeys.clear();
 		l.freeZGroups.clear();
 		l.zGroups.clear();
-		l.classOf.assign(l.setPipelines.size(), kNoSetClass);
-		l.classMembers.clear();
-		l.classFree.clear();
-		l.classIndex.clear();
-		l.stateClasses.store(0, std::memory_order_relaxed);
-		l.largestClass.store(0, std::memory_order_relaxed);
 		l.counters.zPipelines.store(0, std::memory_order_relaxed);
 		l.counters.zDepthOnly.store(0, std::memory_order_relaxed);
 		for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(l.setPipelines.size()); ++i)
 			if (l.setPipelines[i])
 				IndexMainBuilt(i, *static_cast<const Built*>(l.setPipelines[i].get()));
 		++l.setSerial;
-	}
-
-	void DrawPipelines::Impl::AdmitToClass(const Built& a_built, std::uint32_t a_index)
-	{
-		auto& l = lane;
-		const auto [found, added] = l.classIndex.try_emplace(a_built.stateClass, static_cast<std::uint32_t>(l.classMembers.size()));
-		const std::uint32_t c = found->second;
-		if (added) {
-			l.classMembers.emplace_back();
-			l.classFree.emplace_back();
-		}
-		auto& members = l.classMembers[c];
-		auto& free = l.classFree[c];
-		std::uint32_t position;
-		if (!free.empty()) {
-			position = free.back();
-			free.pop_back();
-			members[position] = a_index;
-		} else {
-			position = static_cast<std::uint32_t>(members.size());
-			members.push_back(a_index);
-		}
-		l.classOf[a_index] = (c << kSetClassShift) | position;
-		l.stateClasses.store(static_cast<std::uint32_t>(l.classMembers.size()), std::memory_order_relaxed);
-		l.largestClass.store(std::max(l.largestClass.load(std::memory_order_relaxed), static_cast<std::uint32_t>(members.size())), std::memory_order_relaxed);
-	}
-
-	void DrawPipelines::Impl::ApplyClasses(SetVersion& a_version)
-	{
-		auto& l = lane;
-		a_version.classes.resize(l.classMembers.size());
-		for (std::size_t c = 0; c < l.classMembers.size(); ++c) {
-			const auto& members = l.classMembers[c];
-			const bool live = std::ranges::any_of(members, [](std::uint32_t a_member) { return a_member != kFreeMember; });
-			a_version.classes[c] = live ? static_cast<std::uint32_t>(members.size()) : 0u;
-		}
-		a_version.classOf = l.classOf;
-		a_version.classOf.resize(l.setPipelines.size(), kNoSetClass);
 	}
 
 	void DrawPipelines::Impl::BuildPulledColour(rhi::Device a_device, rhi::PipelineLayoutHandle a_zLayout, std::span<const std::byte> a_vertex,
@@ -756,10 +698,9 @@ namespace SceneRenderer
 					desc.blend.bs.attachments[i].writeMask = static_cast<rhi::ColorWriteEnable>(0);
 				}
 			}
-			built->stateClass.variants[variant] = desc.State(pixel);
-			// D3D12 builds only the pulled pipelines.
-			if (!DrawPipelines::Get().impl->d3d12)
-				desc.Create(a_device, built->pipelines[variant], fmt::format("{} {}", a_keyName, depthOnly ? "depth" : "color"));
+			// D3D12 builds only the pulled pipelines, and only the first person's depth draws are pushed, which leave these keys out.
+			if (!DrawPipelines::Get().impl->d3d12 && !depthOnly)
+				desc.Create(a_device, built->pipelines[variant], fmt::format("{} color", a_keyName));
 			if (!depthOnly)
 				BuildPulledColour(a_device, a_zLayout, a_program->pulledVertex, a_program->pulledPixel, desc, a_keyName, *built);
 			else if (decalGroup == 1)
@@ -771,12 +712,12 @@ namespace SceneRenderer
 	namespace
 	{
 		/** @brief Whether a colour pipeline stores its outputs as they are, as a compute store does: no blending, and every channel written. */
-		bool WritesPlainly(const DrawPipelinesDetail::PipelineStateDesc& a_state)
+		bool WritesPlainly(const rhi::RenderTargets& a_targets, const rhi::BlendState& a_blend)
 		{
-			if (a_state.targets.count != 8 || a_state.blend.alphaToCoverage)
+			if (a_targets.count != 8 || a_blend.alphaToCoverage)
 				return false;
-			for (std::uint32_t i = 0; i < a_state.targets.count; ++i) {
-				const auto& attachment = a_state.blend.attachments[a_state.blend.numAttachments ? std::min(i, a_state.blend.numAttachments - 1) : 0u];
+			for (std::uint32_t i = 0; i < a_targets.count; ++i) {
+				const auto& attachment = a_blend.attachments[a_blend.numAttachments ? std::min(i, a_blend.numAttachments - 1) : 0u];
 				if (attachment.enable || attachment.writeMask != rhi::ColorWriteEnable::All)
 					return false;
 			}
@@ -894,7 +835,7 @@ namespace SceneRenderer
 		// Both vertex stages read the same attributes.
 		CheckVertexAttributes(a_program->vertexAttributes, a_key.vertexLayout);
 		auto built = std::make_shared<Built>();
-		const bool pulledPixel = FragmentFactsOf(a_program->pulledDepthPixel).defersDepth;
+		const bool pulledPixel = DefersDepth(a_program->pulledDepthPixel);
 		AddUsage(vertex, false, built->usage[kColorVariant]);
 		AddUsage(pixel, true, built->usage[kColorVariant]);
 		AddUsage(vertex, false, built->usage[kDepthVariant]);
@@ -910,6 +851,7 @@ namespace SceneRenderer
 		// A forward key draws after the deferred composite, on targets of its own (ForwardColours).
 		// Its depth variant is never drawn.
 		const bool forward = a_state.valid && RasterForward(a_key.rasterFlags);
+		bool writesPlainly = false;  // the colour variant's, which is built first
 		for (std::uint32_t variant = 0; variant < kVariantCount; ++variant) {
 			const bool depthOnly = variant == kDepthVariant;
 			PipelineDesc desc(a_layout, a_program->vertex, depthOnly ? a_program->depthPixel : a_program->pixel, a_targets.depth);
@@ -943,12 +885,13 @@ namespace SceneRenderer
 					desc.ForwardColours(a_targets, WritesTaaMask(a_key.rasterFlags, pixel));
 				else
 					desc.Colours(a_targets);
+				writesPlainly = WritesPlainly(desc.targets.rt, desc.blend.bs);
 			}
-			built->stateClass.variants[variant] = desc.State(depthOnly ? depthPixel : pixel);
 			const std::string keyName = fmt::format("vs {:08X} ps {:08X} flags {:08X} runtime {:08X} {:08X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.rasterFlags,
 				a_key.runtimeVertex, a_key.runtimePixel);
-			// On D3D12 no layout maps the unpulled stages' registers, so only the pulled pipelines are made.
-			if (!DrawPipelines::Get().impl->d3d12)
+			// On D3D12 no layout maps the unpulled stages' registers, so only the pulled pipelines are made. Only the first person's
+			// depth draws are pushed, and they leave forward keys and decals out.
+			if (!DrawPipelines::Get().impl->d3d12 && !(depthOnly && (forward || decalGroup)))
 				desc.Create(a_device, built->pipelines[variant], fmt::format("{} {}", keyName, depthOnly ? "depth" : "color"));
 			if (!depthOnly) {
 				BuildPulledColour(a_device, a_zLayout, a_program->pulledVertex, a_program->pulledPixel, desc,
@@ -985,7 +928,7 @@ namespace SceneRenderer
 			pulled.topology = desc.topology;
 			built->z = ZPipelinesOf(a_device, zKey, pulled, zVertex, a_targets.depth, keyName);
 			// The Z key names the stages, so its groups hold either only pipelines that write IDs or none.
-			if (FoliageVisibility::KeyDrawsIds(a_key) && WritesPlainly(built->stateClass.variants[kColorVariant]))
+			if (FoliageVisibility::KeyDrawsIds(a_key) && writesPlainly)
 				BuildFoliage(a_device, *a_program, pulled, keyName, *built);
 		}
 		return built;
@@ -1191,7 +1134,6 @@ namespace SceneRenderer
 	{
 		const auto& own = *a_programs.programs.front();
 		auto built = std::make_shared<Built>();
-		built->deferredOnly = true;
 		// The key's own program names it: its constant tables, and a Z key that no bucket ever takes.
 		{
 			auto [vertex, pixel] = Parse<2>({ own.vertex, own.pixel });
@@ -1253,8 +1195,6 @@ namespace SceneRenderer
 		if (!IndirectStateValid(a_catalog))
 			return state;
 		auto version = std::static_pointer_cast<const DrawPipelines::Impl::SetVersion>(a_catalog.setVersion);
-		state.classes = version->classes;
-		state.classOf = version->classOf;
 		state.zGroups = version->zGroupOf;
 		state.zPipelines.reserve(version->zGroupFirst.size());
 		state.zAlphaTested.reserve(version->zGroupFirst.size());

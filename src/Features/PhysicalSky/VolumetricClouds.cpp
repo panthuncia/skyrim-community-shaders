@@ -1,6 +1,5 @@
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/CloudMaps.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 

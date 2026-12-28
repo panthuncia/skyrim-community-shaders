@@ -1,4 +1,4 @@
-// Publishing flips on the scene lane, and releasing them on the game thread, in the game half, when a frame installs them.
+// Releasing flips on the game thread, in the game half, when a frame installs them.
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"

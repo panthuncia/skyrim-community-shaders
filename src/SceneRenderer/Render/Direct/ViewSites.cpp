@@ -8,7 +8,6 @@
 // forward range back to front onto kMAIN and the TAA mask and its refraction into the refraction normals.
 // Lanes bind pipelines as the view's shape has them, so a lane the GPU map sends to no bucket draws nothing here either.
 
-// Main/Resources.h goes first because volk must come before every Vulkan header.
 #include "SceneRenderer/Render/Direct/ViewSites.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Validation/Memcheck.h"

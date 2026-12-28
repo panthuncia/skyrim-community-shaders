@@ -1,5 +1,3 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "Features/PhysicalSky/PhysicalSkyPasses.h"
 #include "RenderGraph/Fatal.h"
@@ -31,7 +29,6 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
@@ -42,7 +39,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <format>
 #include <optional>
 #include <span>
 #include <string>
@@ -263,7 +259,7 @@ struct PhysicalSkyPasses::Impl
 	// For inputs a frame does not have.
 	DCLF::NullTextures nulls{ PhysicalSkyPasses::kName };
 
-	// The declared clients. The Prepass and composite keys add what the last Prepass found, which is not a variable yet:
+	// The declared clients. The Prepass and composite keys add what the last Prepass found. That is not a revision variable, so
 	// a change is an event, and the next revision registers the client for it.
 	RenderGraph::Frame::DeclaredClient lutClient;
 	// Each registration keeps the inputs it was made from. The composite's commit reads the adopted one's (Adopted()).
@@ -695,7 +691,7 @@ void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 		if (const auto* last = state.shadowObserved.Latest())
 			seen = *last;
 	}
-	// What the AP shadow reads is not a variable yet. A change is an event: the next revision registers the client again.
+	// What the AP shadow reads is not a revision variable, so a change is an event: the next revision registers the client again.
 	state.shadowObserved.Observe(seen);
 
 	const bool half = a_feature.settings.halfResApShadow && !latch.clear;

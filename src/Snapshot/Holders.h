@@ -9,17 +9,17 @@
 * @brief The table of everything in CS that holds object lifetimes.
 *
 * Every holder (a container of engine references, publications, GPU resources, a pool) registers one row at start-up: its name,
-* what its holds are bound to, the thread side its count runs on, and a count function. The table is the inventory: the
-* `holders-json` test command and the DCLF diagnostic capture write it as holders.json, each row counted on its own side.
+* what its holds are bound to, the thread side its count runs on, and a count function. The table is the inventory: a diagnostic
+* capture writes it as holders.json, each row counted on its own side.
 *
 * Rows count on request only. No holder keeps a counter for the census: a count reads container sizes at the side's safe
 * point, so it never races the holder and costs nothing in between.
 *
 * Load and World are scopes with epochs. A row bound to the world names its end: the function that lets go of its holds, the side it runs
-* on and its place in EndOrder. No row is bound to a load, whose epochs only count the loads. End runs the Game side's ends; the render side and the scene lane run theirs at their next safe point
-* (RunEnds). After a world's end every side records that it ran its ends, then the settle check counts
-* the World rows every 30 main-thread ticks until all read zero ("[HOLDERS] world N released in F frames") or 600 render frames
-* passed ("[HOLDERS] held past world end: <row> ..."). The test runs fail on the second line.
+* on and its place in EndOrder. No row is bound to a load, whose epochs only count the loads. End runs the Game side's ends; the
+* render side and the scene lane run theirs at their next safe point (RunEnds). After a world's end every side records that it ran
+* its ends, then the settle check counts the World rows every 30 main-thread ticks until all read zero ("[HOLDERS] world N released
+* in F frames") or 600 render frames passed ("[HOLDERS] held past world end: <row> ...").
 *
 * docs/development/lifetimes.md describes the rules a holder follows and how to add one.
 */

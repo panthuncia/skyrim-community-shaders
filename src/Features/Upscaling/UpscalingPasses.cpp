@@ -77,8 +77,7 @@ namespace
 	// The evaluate client's passes come before the display client's.
 	constexpr std::int32_t kEvaluateOrder = kOrderBase - 10;
 
-	// What a frame queues for the Upscale anchor. kUpscaled: the evaluate writes the display pair's colour.
-	constexpr std::uint32_t kUpscaled = 1u << 0;
+	// What a frame queues for the Upscale anchor. kEvaluate: the evaluate, which writes the display pair's colour.
 	constexpr std::uint32_t kDisplayDepth = 1u << 1;
 	constexpr std::uint32_t kEvaluate = 1u << 2;
 
@@ -677,8 +676,7 @@ namespace
 	*/
 	bool Upscales(const Impl& a_impl)
 	{
-		const bool evaluated = !(a_impl.queued & kEvaluate) || FrameAnchors::Place(kEvaluateClientId, FrameAnchors::Anchor::Upscale).draws;
-		return (a_impl.queued & kUpscaled) && evaluated;
+		return (a_impl.queued & kEvaluate) && FrameAnchors::Place(kEvaluateClientId, FrameAnchors::Anchor::Upscale).draws;
 	}
 
 	/** @brief How the display client fills the display pair, which everything after the upscale reads. */
@@ -858,7 +856,7 @@ namespace
 			ExistsWhen(DependsOn(Vars::UpscaleMethod(), globals::features::upscaling.settings.sharpnessEnabledDLSS), [](const Inputs& a_in) { return SharpensIn(a_in); }));
 	}
 
-	/** @brief The textures, declared on the variables they follow. Fatal when one has no D3D11 export. */
+	/** @brief The textures, declared on the variables they follow. */
 	void DeclareTextures(const std::shared_ptr<Impl>& a_impl)
 	{
 		using namespace RenderGraph::Frame;
@@ -1052,14 +1050,9 @@ bool UpscalingPasses::QueueEvaluate(std::string a_label, EvaluateRecord a_record
 	return true;
 }
 
-bool UpscalingPasses::RecordsFrameGenInputs() const
-{
-	return IsActive();
-}
-
 bool UpscalingPasses::QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record)
 {
-	if (!RecordsFrameGenInputs())
+	if (!IsActive())
 		return false;
 	// The adopted revision's hudless texture. Its format follows HDR and the presenter.
 	const auto current = InputsKeyFor(AdoptedHudless(*impl));
@@ -1075,14 +1068,6 @@ bool UpscalingPasses::QueueFrameGenInputs(std::string a_label, EvaluateRecord a_
 	impl->inputsArmed = false;
 	impl->inputsWork.reset();
 	return ran;
-}
-
-bool UpscalingPasses::NoteEvaluated()
-{
-	if (!IsActive())
-		return false;
-	impl->queued |= kUpscaled;
-	return true;
 }
 
 void UpscalingPasses::QueueDisplayDepth()
@@ -1134,7 +1119,7 @@ std::string UpscalingPasses::DescribeFrame(std::uint64_t a_frame)
 	const auto& trace = g_traces[a_frame % g_traces.size()];
 	if (trace.frame.load(std::memory_order_relaxed) != a_frame)
 		return fmt::format("render frame {}: not traced", a_frame);
-	constexpr std::array<const char*, 8> kNames{ "post-hook", "sdk", "suspended", "evaluate-scheduled", "performed", "evaluate-ready", "evaluated", "run-upscale" };
+	constexpr std::array<const char*, 7> kNames{ "post-hook", "sdk", "suspended", "evaluate-scheduled", "performed", "evaluate-ready", "run-upscale" };
 	const auto bits = trace.bits.load(std::memory_order_relaxed);
 	std::string text;
 	for (std::size_t i = 0; i < kNames.size(); ++i)

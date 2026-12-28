@@ -72,8 +72,6 @@ namespace SceneRenderer::Draws
 				if (resources->hzbScratch)
 					Register(a_graph, org::ResourceIdentifier(pyramid.scratchResource), resources->hzbScratch);
 			}
-			if (resources->sort)
-				resources->sort->Register(a_graph);
 		}
 
 		void GatherStructuralPasses(org::RenderGraph& a_graph, std::vector<org::ExternalPassDesc>& a_out) override

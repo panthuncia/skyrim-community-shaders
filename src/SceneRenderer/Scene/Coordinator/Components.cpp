@@ -294,6 +294,11 @@ namespace SceneRenderer::Api
 
 namespace SceneRenderer::Scene
 {
+	namespace
+	{
+		using ComponentEntry = Extensions::CoordinatorComponentEntry;
+	}
+
 	const std::shared_ptr<void>& Coordinator::ComponentState(std::uint32_t a_component)
 	{
 		const auto registered = Extensions::RegisteredCoordinatorComponents();
@@ -306,103 +311,76 @@ namespace SceneRenderer::Scene
 		return components[a_component];
 	}
 
-	void Coordinator::ComponentsResident(std::uint32_t a_slot)
+	template <class Hooks, class Component, class Hook, class... Args>
+	void Coordinator::ForEachComponent(Hooks Component::* a_group, Hook Hooks::* a_hook, const Args&... a_args)
 	{
 		const auto registered = Extensions::RegisteredCoordinatorComponents();
 		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].residency.resident)
-				registered[c].residency.resident({ tables, ComponentState(c), *this, c }, a_slot);
+			if (const auto hook = registered[c].*a_group.*a_hook)
+				hook({ tables, ComponentState(c), *this, c }, a_args...);
+	}
+
+	void Coordinator::ComponentsResident(std::uint32_t a_slot)
+	{
+		ForEachComponent(&ComponentEntry::residency, &Api::CoordinatorComponent::Residency::resident, a_slot);
 	}
 
 	void Coordinator::ComponentsLeft(std::uint32_t a_slot)
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].residency.left)
-				registered[c].residency.left({ tables, ComponentState(c), *this, c }, a_slot);
+		ForEachComponent(&ComponentEntry::residency, &Api::CoordinatorComponent::Residency::left, a_slot);
 	}
 
 	void Coordinator::ComponentsSlotWritten(std::uint32_t a_slot)
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].slots.written)
-				registered[c].slots.written({ tables, ComponentState(c), *this, c }, a_slot);
+		ForEachComponent(&ComponentEntry::slots, &Api::CoordinatorComponent::Slots::written, a_slot);
 	}
 
 	void Coordinator::ComponentsSlotReleased(std::uint32_t a_slot)
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].slots.released)
-				registered[c].slots.released({ tables, ComponentState(c), *this, c }, a_slot);
+		ForEachComponent(&ComponentEntry::slots, &Api::CoordinatorComponent::Slots::released, a_slot);
 	}
 
 	void Coordinator::ComponentsSwitched(const void* a_switch)
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].events.switched)
-				registered[c].events.switched({ tables, ComponentState(c), *this, c }, a_switch);
+		ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::switched, a_switch);
 	}
 
 	void Coordinator::ComponentsAdmitted(std::span<const void* const> a_roots)
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].events.admitted)
-				registered[c].events.admitted({ tables, ComponentState(c), *this, c }, a_roots);
+		ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::admitted, a_roots);
 	}
 
 	void Coordinator::ComponentsRecount(bool a_rebuild, std::span<const std::uint32_t> a_touched)
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
 		const Api::ResidentRecount recount{ a_rebuild, a_touched, residents };
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].residency.recount)
-				registered[c].residency.recount({ tables, ComponentState(c), *this, c }, recount);
+		ForEachComponent(&ComponentEntry::residency, &Api::CoordinatorComponent::Residency::recount, recount);
 	}
 
 	void Coordinator::ComponentsReset()
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].retirement.reset)
-				registered[c].retirement.reset({ tables, ComponentState(c), *this, c });
+		ForEachComponent(&ComponentEntry::retirement, &Api::CoordinatorComponent::Retirement::reset);
 	}
 
 	void Coordinator::ComponentsAccumulated(std::uint32_t a_slot, std::uint64_t a_chain)
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
 		const Api::AccumulatedPatch patch{ a_chain };
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].accumulate.patched)
-				registered[c].accumulate.patched({ tables, ComponentState(c), *this, c }, a_slot, patch);
+		ForEachComponent(&ComponentEntry::accumulate, &Api::CoordinatorComponent::Accumulate::patched, a_slot, patch);
 	}
 
 	void Coordinator::ComponentsRewritten(std::uint32_t a_slot, bool a_written, std::uint32_t a_rangesBefore, std::uint32_t a_rangesNow)
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
 		const Api::SlotRewrite rewrite{ a_written, a_rangesBefore, a_rangesNow };
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].walk.rewritten)
-				registered[c].walk.rewritten({ tables, ComponentState(c), *this, c }, a_slot, rewrite);
+		ForEachComponent(&ComponentEntry::walk, &Api::CoordinatorComponent::Walk::rewritten, a_slot, rewrite);
 	}
 
 	void Coordinator::ComponentsJoinsDone()
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].accumulate.joinsDone)
-				registered[c].accumulate.joinsDone({ tables, ComponentState(c), *this, c });
+		ForEachComponent(&ComponentEntry::accumulate, &Api::CoordinatorComponent::Accumulate::joinsDone);
 	}
 
 	void Coordinator::ComponentsWalkBegun()
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].walk.begun)
-				registered[c].walk.begun({ tables, ComponentState(c), *this, c });
+		ForEachComponent(&ComponentEntry::walk, &Api::CoordinatorComponent::Walk::begun);
 	}
 
 	void Coordinator::ComponentsScheduling(bool a_full)
@@ -418,18 +396,12 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ComponentsWalkEnded()
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].walk.ended)
-				registered[c].walk.ended({ tables, ComponentState(c), *this, c });
+		ForEachComponent(&ComponentEntry::walk, &Api::CoordinatorComponent::Walk::ended);
 	}
 
 	void Coordinator::ComponentsForgot(const RE::BSGeometry* a_geometry)
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].retirement.forgot)
-				registered[c].retirement.forgot({ tables, ComponentState(c), *this, c }, a_geometry);
+		ForEachComponent(&ComponentEntry::retirement, &Api::CoordinatorComponent::Retirement::forgot, a_geometry);
 	}
 
 	void Coordinator::ComponentRecycled(std::uint32_t a_component, std::uint32_t a_first, std::uint32_t a_count)
@@ -439,30 +411,16 @@ namespace SceneRenderer::Scene
 			registered[a_component].retirement.recycled({ tables, ComponentState(a_component), *this, a_component }, a_first, a_count);
 	}
 
-	void Coordinator::ComponentsChannelKeys(Api::ChannelApply a_apply, const EventBatch& a_batch)
+	void Coordinator::ComponentsChannelKeys(Api::ChannelApply a_apply, const EventBatch* a_batch)
 	{
 		const auto engineChannels = Extensions::RegisteredEngineChannels();
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
 		for (std::uint32_t k = 0; k < engineChannels.size(); ++k) {
 			if (engineChannels[k].apply != a_apply)
 				continue;
-			const std::span<const void* const> channelKeys = a_batch.channelKeys[k];
-			for (std::uint32_t c = 0; c < registered.size(); ++c)
-				if (registered[c].events.keys)
-					registered[c].events.keys({ tables, ComponentState(c), *this, c }, Api::EngineChannelId{ k }, channelKeys);
-		}
-	}
-
-	void Coordinator::ComponentsChannelKeys(Api::ChannelApply a_apply)
-	{
-		const auto engineChannels = Extensions::RegisteredEngineChannels();
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t k = 0; k < engineChannels.size(); ++k) {
-			if (engineChannels[k].apply != a_apply)
-				continue;
-			for (std::uint32_t c = 0; c < registered.size(); ++c)
-				if (registered[c].events.keys)
-					registered[c].events.keys({ tables, ComponentState(c), *this, c }, Api::EngineChannelId{ k }, {});
+			std::span<const void* const> channelKeys;
+			if (a_batch)
+				channelKeys = a_batch->channelKeys[k];
+			ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::keys, Api::EngineChannelId{ k }, channelKeys);
 		}
 	}
 
@@ -543,10 +501,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ComponentsStacked(Api::EngineChannelId a_channel, const Api::Stacked& a_event)
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].events.stacked)
-				registered[c].events.stacked({ tables, ComponentState(c), *this, c }, a_channel, a_event);
+		ForEachComponent(&ComponentEntry::events, &Api::CoordinatorComponent::Events::stacked, a_channel, a_event);
 	}
 
 	void Coordinator::ComponentsDetached(const void* a_key, const Api::Mark& a_mark)
@@ -587,26 +542,17 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ComponentsSettle(bool a_live)
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].commit.settle)
-				registered[c].commit.settle({ tables, ComponentState(c), *this, c }, a_live);
+		ForEachComponent(&ComponentEntry::commit, &Api::CoordinatorComponent::Commit::settle, a_live);
 	}
 
 	void Coordinator::ComponentsTake()
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].commit.take)
-				registered[c].commit.take({ tables, ComponentState(c), *this, c });
+		ForEachComponent(&ComponentEntry::commit, &Api::CoordinatorComponent::Commit::take);
 	}
 
 	void Coordinator::ComponentsPublished()
 	{
-		const auto registered = Extensions::RegisteredCoordinatorComponents();
-		for (std::uint32_t c = 0; c < registered.size(); ++c)
-			if (registered[c].commit.published)
-				registered[c].commit.published({ tables, ComponentState(c), *this, c });
+		ForEachComponent(&ComponentEntry::commit, &Api::CoordinatorComponent::Commit::published);
 	}
 
 	void Coordinator::ComponentsReportText(Api::ReportPoint a_point, std::string& a_text)

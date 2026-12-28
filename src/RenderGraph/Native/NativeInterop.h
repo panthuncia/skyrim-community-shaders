@@ -63,7 +63,7 @@ struct NativeResourceInfo
 	NativeImageInfo image;
 };
 
-/** @brief An image to put under a D3D11 texture (Native::WrapTexture): the D3D11 description, then the image and what it was made with. */
+/** @brief An image to put under a D3D11 texture (Native::WrapTexture): the D3D11 description, then the image. */
 struct NativeTextureWrap
 {
 	std::uint32_t dimension;  // D3D11_RESOURCE_DIMENSION_TEXTURE2D or _TEXTURE3D
@@ -76,7 +76,4 @@ struct NativeTextureWrap
 	std::uint32_t bindFlags;  // D3D11_BIND_*
 	std::uint32_t miscFlags;  // only D3D11_RESOURCE_MISC_TEXTURECUBE
 	VkImage image;
-	VkFormat imageFormat;  // the image's format, create flags and usage, exactly as created
-	VkImageCreateFlags imageFlags;
-	VkImageUsageFlags imageUsage;
 };

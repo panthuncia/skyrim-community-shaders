@@ -88,13 +88,6 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief The full-screen blur's reset camera values (AE 0x142029cd8): Main::RenderWorld stores them when there is no world camera. */
 			constexpr float kBlurCameraReset = 1.0f;
 
-			/**
-			* @brief Main::RenderWorld's camera test for the full-screen blur (inlined in AE 107142, SE 100424 calls it), once per render from the
-			* snapshot's main camera: the camera moved when its position or its rotation's diagonal changed by more than kAdaptRate relative to
-			* the last render. The engine runs it only while a_gate holds, and its blur reads the result. Native only.
-			*/
-			void StepBlurCamera(const Snapshot::CameraView* a_camera, bool a_gate);
-
 			/** @brief The effect in the manager's slot a_slot, or 0. */
 			std::uintptr_t EffectAt(std::uint32_t a_slot)
 			{
@@ -107,10 +100,15 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				const auto& drawn = Snapshot::FrameCamera::View();
 				if (!drawn.valid)
-					RenderGraph::Fatal("ImageSpace", "native post chain: the render frame has no main camera");
+					RenderGraph::Fatal("ImageSpace", "post chain: the render frame has no main camera");
 				return drawn;
 			}
 
+			/**
+			* @brief Main::RenderWorld's camera test for the full-screen blur (inlined in AE 107142, SE 100424 calls it), once per render from the
+			* snapshot's main camera: the camera moved when its position or its rotation's diagonal changed by more than kAdaptRate relative to
+			* the last render. The engine runs it only while a_gate holds, and its blur reads the result.
+			*/
 			void StepBlurCamera(const Snapshot::CameraView* a_camera, bool a_gate)
 			{
 				auto& r = R();
@@ -156,7 +154,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto count = *reinterpret_cast<const std::uint32_t*>(base + 0x160);
 				const auto* pixel = NativeSteps::PixelShaderOf(*shader);
 				if (!pixel || count > table.offsets.size())
-					RenderGraph::Fatal("ImageSpace", fmt::format("native post chain: {} has no constant table CS can read", kEffects[a_effect].effectName));
+					RenderGraph::Fatal("ImageSpace", fmt::format("post chain: {} has no constant table CS can read", kEffects[a_effect].effectName));
 				table.count = count;
 				for (std::uint32_t id = 0; id < count; ++id)
 					table.offsets[id] = static_cast<std::uint8_t>(pixel->constantTable[id]);
@@ -588,11 +586,7 @@ namespace RenderGraph::Engine::ImageSpace
 			NativeStep SlotBlurStep(const ImageSpaceFrame& a_f, std::uint32_t a_slot, bool a_ldr, std::uint32_t a_r, float a_handoff, bool a_dynamic,
 				bool a_vertical, std::uint32_t a_occurrence)
 			{
-				using E = Effects;
-				constexpr std::array<E::ImageSpaceEffectEnum, 7> kHdr{ E::ISBlur3, E::ISBlur5, E::ISBlur7, E::ISBlur9, E::ISBlur11, E::ISBlur13, E::ISBlur15 };
-				constexpr std::array<E::ImageSpaceEffectEnum, 7> kLdr{ E::ISNonHDRBlur3, E::ISNonHDRBlur5, E::ISNonHDRBlur7, E::ISNonHDRBlur9, E::ISNonHDRBlur11,
-					E::ISNonHDRBlur13, E::ISNonHDRBlur15 };
-				const auto effect = Chain().blurHdr[a_r] ? kHdr[a_r] : kLdr[a_r];
+				const auto effect = SlotBlurOf(a_r);
 				auto step = Step(a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, effect, Variant::Inner(static_cast<std::int32_t>(a_slot), effect, a_occurrence, false),
 					SlotGroup(a_slot, a_ldr));
 				const auto radius = a_f.slotBlurRadius[a_r];
@@ -821,6 +815,16 @@ namespace RenderGraph::Engine::ImageSpace
 				return Field<std::int32_t>(ManagerBase(), 0x60);
 			}
 
+			/** @brief Sets the shadow state's alpha blend mode to 0, as the engine's effects leave it after a blended draw. */
+			void ResetAlphaBlend()
+			{
+				auto& shadow = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData();
+				if (shadow.alphaBlendMode != 0) {
+					shadow.alphaBlendMode = 0;
+					shadow.stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_ALPHA_BLEND);
+				}
+			}
+
 			/**
 			* @brief One end-of-frame slot: its steps staged natively, then what its Render writes that engine code reads (refraction's drawn
 			* flags, the underwater mask's flag).
@@ -834,13 +838,8 @@ namespace RenderGraph::Engine::ImageSpace
 				for (const auto& step : steps)
 					Stage(step);
 				// The full-screen blur sets alpha blend mode 1 around its blended upsample and leaves mode 0.
-				if (a_slot == 6 && r.frame.D(0x128) < 1.0f) {
-					auto& shadow = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData();
-					if (shadow.alphaBlendMode != 0) {
-						shadow.alphaBlendMode = 0;
-						shadow.stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_ALPHA_BLEND);
-					}
-				}
+				if (a_slot == 6 && r.frame.D(0x128) < 1.0f)
+					ResetAlphaBlend();
 				// Get hit's base Render gives its blur (effect 10) its own flag, which stays for the full-screen blur's next draw of it.
 				if (a_slot == 7)
 					if (auto* manager = RE::ImageSpaceManager::GetSingleton(); manager && 10 < manager->effects.free_idx() && manager->effects[10])
@@ -1146,7 +1145,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			const auto index = EffectIndexOf(a_effect);
 			if (index < 0)
-				RenderGraph::Fatal("ImageSpace", "native post chain: an effect it stages is not covered");
+				RenderGraph::Fatal("ImageSpace", "post chain: an effect it stages is not covered");
 			return static_cast<std::size_t>(index);
 		}
 
@@ -1185,7 +1184,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			const auto [w, h] = InputExtent(a_step.key, 0);
 			const auto [ow, oh] = OutputExtent(a_step.key);
-			a_step.compute = true;
 			a_step.rows = ExplicitRows(2);
 			SetId(a_step.rows, 0, 1.0f / ow, 1.0f / oh);
 			SetId(a_step.rows, 1, (w - 1.0f) / w, (h - 1.0f) / h);
@@ -1212,8 +1210,8 @@ namespace RenderGraph::Engine::ImageSpace
 			ZoneScopedN("CS.PostNative.Stage");
 			StepSource::SetRows(a_step.rows);
 			const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect));
-			return WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.compute, a_step.groups) :
-			                                  StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.compute, a_step.groups);
+			return WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.groups) :
+			                                  StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.groups);
 		}
 
 		void KeepTargets(std::int32_t a_target)
@@ -1309,13 +1307,12 @@ namespace RenderGraph::Engine::ImageSpace
 			if (IS().scopeDepth == 0)
 				return false;
 			StepSource::SetRows(step.rows);
-			bool taken = false;
 			{
 				const ArmedStep armed(step.effect, ShaderOf(step.effect));
-				taken = StageMenuKey(step.key, true, step.effect);
+				StageMenuKey(step.key, true, step.effect);
 			}
 			LeaveScope();
-			return taken;
+			return true;
 		}
 
 		bool HasFrame(std::string_view a_what)
@@ -1405,11 +1402,7 @@ namespace RenderGraph::Engine::ImageSpace
 			StageScope(CompositeSteps(r.frame));
 			// The composite (AE 107213) unbinds its target and resets the blend mode.
 			KeepTargets(-1);
-			auto& shadow = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData();
-			if (shadow.alphaBlendMode != 0) {
-				shadow.alphaBlendMode = 0;
-				shadow.stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_ALPHA_BLEND);
-			}
+			ResetAlphaBlend();
 		}
 
 		void RunNativeBody(std::uint32_t a_target)

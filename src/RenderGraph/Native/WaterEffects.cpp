@@ -15,7 +15,6 @@
 #include "Snapshot/Holders.h"
 #include "Snapshot/Publication.h"
 #include "Snapshot/Retire.h"
-#include "Utils/Runtime.h"
 
 #include <algorithm>
 #include <atomic>
@@ -607,8 +606,6 @@ namespace RenderGraph::Engine::Native::WaterEffects
 
 	void InstallHooks()
 	{
-		if (REL::Module::IsVR() || !Util::Runtime::Gate("native water effects", Util::Runtime::kAll))
-			return;
 		SkipEngineCall();
 		const auto update = WaterUpdateId().address();
 		const auto test = update + REL::Relocate(0x592, 0x8D3);

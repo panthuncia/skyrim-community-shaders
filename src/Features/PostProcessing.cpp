@@ -56,10 +56,7 @@ namespace
 	bool skipVanillaBloom = false;
 	std::optional<bool> savedVanillaLensFlare;  // game thread
 	bool lensFlareReplaced = false;             // the choice last handed to the game thread
-}
 
-namespace
-{
 	// Which pipeline page the settings UI shows: 0 the effect list, 1 one effect's settings, 2 Cinematic Camera.
 	int pipelinePageNum = 0;
 	int pipelineFeatIdx = 0;

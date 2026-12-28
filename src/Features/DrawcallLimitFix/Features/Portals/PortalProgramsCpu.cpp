@@ -101,14 +101,13 @@ namespace DCLF::Portals
 		}
 	}
 
-	int PortalTestCpuAt(std::span<const std::uint32_t> a_words, std::size_t a_baseWord, std::uint32_t a_program, const float a_centre[3], float a_radius,
-		std::uint32_t a_nodeFlags)
+	int PortalTestCpu(std::span<const std::uint32_t> a_programs, std::uint32_t a_program, const float a_centre[3], float a_radius, std::uint32_t a_nodeFlags)
 	{
-		const Words w{ a_words };
-		const std::uint32_t count = w[a_baseWord + kSetWords];
+		const Words w{ a_programs };
+		const std::uint32_t count = w[kSetWords];
 		if (a_program == kPortalNoProgram || a_program >= count)
 			return -1;
-		const std::size_t entry = a_baseWord + kHeaderWords + std::size_t(a_program) * kEntryWords;
+		const std::size_t entry = kHeaderWords + std::size_t(a_program) * kEntryWords;
 		const std::uint32_t flags = w[entry], ops = w[entry + 1], cullMode = w[entry + 6];
 		const bool alwaysDraw = (a_nodeFlags >> 11) & 1u, preprocessed = (a_nodeFlags >> 12) & 1u, hidden = (a_nodeFlags >> 20) & 1u;
 		if (a_radius == 0.0f && !alwaysDraw)
@@ -122,19 +121,14 @@ namespace DCLF::Portals
 			return 1;
 		if (preprocessed && cullMode != 4u)
 			return hidden ? 0 : 1;
-		const bool view = ViewTest(w, a_baseWord, a_centre, a_radius);
+		const bool view = ViewTest(w, 0, a_centre, a_radius);
 		if (cullMode == 3u || ops == 0u)
 			return view ? 1 : 0;
 		if (!(flags & kPortalSkipView) && !view)
 			return 0;
-		const std::size_t recordsBase = a_baseWord + kHeaderWords + std::size_t(count) * kEntryWords;
-		const std::size_t setsBase = recordsBase + std::size_t(w[a_baseWord + kSetWords + 1]) * kOpWords;
+		const std::size_t recordsBase = kHeaderWords + std::size_t(count) * kEntryWords;
+		const std::size_t setsBase = recordsBase + std::size_t(w[kSetWords + 1]) * kOpWords;
 		return ProgramRun(w, entry, recordsBase, setsBase, a_centre, a_radius) ? 1 : 0;
-	}
-
-	int PortalTestCpu(std::span<const std::uint32_t> a_programs, std::uint32_t a_program, const float a_centre[3], float a_radius, std::uint32_t a_nodeFlags)
-	{
-		return PortalTestCpuAt(a_programs, 0, a_program, a_centre, a_radius, a_nodeFlags);
 	}
 
 	namespace

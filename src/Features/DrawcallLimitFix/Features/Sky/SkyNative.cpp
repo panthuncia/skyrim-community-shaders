@@ -3,13 +3,10 @@
 // The engine functions this follows (AE 1.6.1170): BSSkyShaderProperty::GetRenderPasses 0x1414e6fd0, RenderBatches 0x1414b4fe0 and
 // its group step 0x1414f39c0, BSSkyShader::SetupTechnique 0x1414e5d00 and SetupGeometry 0x1414e6030, the transform 0x1414aaf10.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
+#include "Features/DrawcallLimitFix/Features/Sky/SkyNative.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
-#include "Features/DrawcallLimitFix/Features/Sky/SkyNative.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
 #include "SceneRenderer/EngineAccess/SkinMesh.h"
@@ -382,8 +379,8 @@ namespace DCLF::Features::Sky::Native
 
 		/**
 		 * @brief A draw's program key and programs, by what makes them: the engine's state objects, the descriptor, the targets.
-		 * Describing the states and finding the program take a map lookup each, and a frame's sky draws use a handful of keys. A
-		 * program is cached once built, and the program cache never drops one, so an entry stays right.
+		 * Describing the states and finding the program take a map lookup each, and a frame's sky draws use a handful of keys.
+		 * Entries hold until ProgramEpoch moves.
 		 */
 		struct ProgramInputs
 		{
@@ -409,7 +406,7 @@ namespace DCLF::Features::Sky::Native
 		std::vector<CachedProgram> s_programs;  // render thread
 		std::uint64_t s_programsEpoch = 0;      // SkyDraws::ProgramEpoch when s_programs was filled
 
-		/** @brief A cloud layer's Cloud Shadows part (TryLatchDraw's): its face occlusion draw, or its own layer's self shadow. */
+		/** @brief A cloud layer's Cloud Shadows part: its face occlusion draw, or its own layer's self shadow. */
 		struct CloudPart
 		{
 			bool occlusion = false;

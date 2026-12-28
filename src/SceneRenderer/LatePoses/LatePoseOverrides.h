@@ -2,7 +2,7 @@
 
 // The late poses: scene graph parts a plugin hides after the shadow maps by shrinking nodes. This module finds those nodes and
 // turns them into rows for a second copy of the frame's placements and palettes, which the epochs from the depth commit on read.
-// Nothing here waits, and only the game half reads the engine. It stands in for a view-mask API and goes when that comes.
+// Nothing here waits, and only the game half reads the engine.
 //
 // At the game half's end the roots are searched for nodes far smaller than their parent, which confirms this frame's plan and is kept.
 // At the next game half's start that search becomes a plain-data plan, which the frame's producer applies to its sampled rows.

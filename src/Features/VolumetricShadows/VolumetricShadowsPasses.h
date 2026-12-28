@@ -3,7 +3,6 @@
 #include "RenderGraph/Port.h"
 
 #include <d3d11.h>
-#include <functional>
 #include <memory>
 #include <string_view>
 

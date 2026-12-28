@@ -60,7 +60,7 @@ What a plugin sees:
   overlay and not on the scene.
 - **Queries around draws measure nothing.** An occlusion, statistics or timestamp query is answered at once, and the draws between its begin and end
   run at the present, so an occlusion query finds no samples.
-- `CreateDeferredContext` fails on D3D12, where D3D11On12 faulted with such lists. It works on Vulkan
+- `CreateDeferredContext` fails on D3D12, because D3D11On12 crashes with such lists. It works on Vulkan
   for the plugin's own objects and the texture from the swap chain's `GetBuffer`. Engine objects are not translated there, and binding one crashes.
   The log names each plugin that makes such a context.
 - **Constant, vertex and index buffers keep their order.** An `UpdateSubresource` between two draws acts between them. An update of a texture runs
@@ -204,6 +204,8 @@ Some mods are followed without their help, because so many load orders have them
   player's two roots at each frame's start. With the arms' root at 0 the first-person view is not drawn.
 - **Faster HDT-SMP** writes bones after the actor's world pass. The capture compares actors' bones with their records and publishes the changed actors
   again (`WriterPublish.cpp`).
+- **XPMF** stores a new mesh into a shape and then releases the old one through the game. `MeshReleaseWatch` takes the release as the event. A plugin
+  that swaps meshes in another way has to report the store (`SWF_FIELD_MESH`).
 
 ## Buffers and textures a plugin makes
 
@@ -250,7 +252,7 @@ replace them: a report says what changed, not when it is safe to write.
 
 ## Known issues that come from other mods
 
-Look here before you hunt one of these. The first two happen without CS too.
+Look here before you hunt one of these. They happen without CS too.
 
 - **Held weapons jump for one frame, a few seconds after a load.** XPMSE's script `XPMSEWeaponStyleScaleEffect` sets node scales through RaceMenu's
   NiOverride. That rewrites the whole local transform from its stored base, so for one update the `WEAPON` node has the skeleton's default pose. NPCs
@@ -258,18 +260,5 @@ Look here before you hunt one of these. The first two happen without CS too.
 - **Crash some seconds into a load after "Yes" to activating a save's inactive content.** One of the plugins to activate has a missing master.
   `TESDataHandler::LoadFiles` stops at it before it loads anything, `Main::ResetGame` ignores that, and the game goes on without any plugin until
   `TESObjectREFR::InitItemImpl` reads through a null player base. The crash log lists 0 plugins. Answer No, or install the master.
-- **Improved Camera: parts of the first-person body (head, hair, quiver) show for one update.** The mod hides them with a scale of 0.001, after the
-  frame's poses were taken. `SceneRenderer/LatePoses/` finds the shrunk nodes, and a hide that starts shows one frame late.
-- **Improved Camera: the player slides off ledges after a load.** The mod widens the player's character controller once, and knows a new one only by
-  its address. An address that comes back leaves the new controller narrow. `src/Compat/ImprovedCamera.cpp` prevents it.
 - **Cloaks and hair blow further at a low update rate.** HDT-SMP's wind depends on the length of its step. The game shows the same when it is limited
   to that rate.
-- **Plugins that swap meshes in the world without a report** are followed only when they store the new mesh and then release the old one through the
-  game, as XPMF does (`MeshReleaseWatch`). Responsive Foliage's plants stand still when they should bend, and Smooth Terrain's land keeps the mesh it
-  was attached with. A plugin that releases first and stores later may be missed too. Report the store instead (`SWF_FIELD_MESH`).
-- **Local Map Enhanced's relief shading** is not drawn. It needs the map's depth, which CS's shader doesn't have.
-- **Candles, markers and hair that appear or go late** (Dynamic Candles NG, Debug Menu, Dynamic Helmet Hair) are hidden bits stored without a report.
-  Dynamic Helmet Hair also moves hair from a hook in the engine's cull, which does not run, so hair can show over the helmet.
-- **XPMF's own projected textures** are not used. It swaps them in for one `SetupGeometry` call, which CS doesn't make, so projected snow has the
-  game's textures.
-- **Inventory Reforged's item pictures** are missing: it draws an item and reads the pixels back in the same frame.

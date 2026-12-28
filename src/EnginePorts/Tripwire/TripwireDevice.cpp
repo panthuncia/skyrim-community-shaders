@@ -43,7 +43,7 @@ namespace RenderGraph::Engine::Tripwire
 		if (NativeOf(core))
 			if (auto* const side = ForeignDraws::NativeDevice(caller))
 				return ForeignDraws::Adopted(side->CreateTexture2D(a_desc, a_data, a_out), a_out);
-		if (const auto* native = NativeOf(core); native && native->createTexture2D && a_desc && a_out)
+		if (const auto* native = NativeOf(core); native && a_desc && a_out)
 			return native->createTexture2D(*a_desc, a_data, a_out);
 		core.Record(static_cast<std::uint16_t>(Slot::CreateTexture2D), "CreateTexture2D", const_cast<void*>(caller), false, {});
 		Detail::Zero(a_out);
@@ -356,8 +356,8 @@ namespace RenderGraph::Engine::Tripwire
 		Detail::ThroughPatches(_ReturnAddress()));                                                             \
 	[[maybe_unused]] const Detail::CallSite twSite{ static_cast<std::uint16_t>(Slot::Name), #Name, twCaller }; \
 	const NativeServices* const twNative = NativeOf(core)
-// Another plugin's creates go to its own D3D11 device (ForeignDraws' side device, DXVK on the native device), with
-// handle arguments unwrapped; the engine's resources unwrap to null there.
+// Another plugin's creates go to its own D3D11 device (ForeignDraws' side device), with handle arguments unwrapped; the
+// engine's resources unwrap to null there.
 #define TW_FOREIGN_DEVICE(Call)                                        \
 	if (twNative)                                                      \
 		if (auto* const twSide = ForeignDraws::NativeDevice(twCaller)) \
@@ -374,7 +374,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	HRESULT STDMETHODCALLTYPE DeviceHandle::QueryInterface(REFIID a_riid, void** a_out)
 	{
-		if (const auto* native = NativeOf(core); native && native->queryDxgiDevice && a_out &&
+		if (const auto* native = NativeOf(core); native && a_out &&
 												 (a_riid == __uuidof(IDXGIDevice) || a_riid == __uuidof(IDXGIDevice1)))
 			return native->queryDxgiDevice(a_riid, a_out);
 		if (NativeOf(core) && a_out && a_riid == __uuidof(ID3D10Multithread) && ForeignDraws::IsForeign(Detail::ThroughPatches(_ReturnAddress())))
@@ -388,7 +388,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_DEVICE_SITE(CreateBuffer);
 		TW_FOREIGN_CREATE(CreateBuffer(a_desc, a_data, a_out));
-		if (twNative && twNative->createBuffer && a_desc && a_out)
+		if (twNative && a_desc && a_out)
 			return twNative->createBuffer(*a_desc, a_data, a_out);
 		TW_FAIL(a_out);
 	}
@@ -397,7 +397,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_DEVICE_SITE(CreateTexture1D);
 		TW_FOREIGN_CREATE(CreateTexture1D(a_desc, a_data, a_out));
-		if (twNative && twNative->createTexture1D && a_desc && a_out)
+		if (twNative && a_desc && a_out)
 			return twNative->createTexture1D(*a_desc, a_data, a_out);
 		TW_FAIL(a_out);
 	}
@@ -406,7 +406,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_DEVICE_SITE(CreateTexture3D);
 		TW_FOREIGN_CREATE(CreateTexture3D(a_desc, a_data, a_out));
-		if (twNative && twNative->createTexture3D && a_desc && a_out)
+		if (twNative && a_desc && a_out)
 			return twNative->createTexture3D(*a_desc, a_data, a_out);
 		TW_FAIL(a_out);
 	}
@@ -848,7 +848,7 @@ namespace RenderGraph::Engine::Tripwire
 		if (!a_out)
 			return E_INVALIDARG;
 		// After a resize the native swap chain's size and format are the current ones.
-		if (const auto* native = NativeOf(core); native && native->getDesc)
+		if (const auto* native = NativeOf(core))
 			return native->getDesc(a_out);
 		*a_out = desc;
 		return S_OK;
@@ -861,7 +861,7 @@ namespace RenderGraph::Engine::Tripwire
 			return Native::PluginPresents::Answer();
 		if (twNative)
 			Native::PluginPresents::NotePresent();
-		if (twNative && twNative->present)
+		if (twNative)
 			return twNative->present(a_syncInterval, a_flags);
 		core.Record(twSlot, "Present", twCaller, false, {});
 		return E_FAIL;
@@ -873,7 +873,7 @@ namespace RenderGraph::Engine::Tripwire
 		if (twNative)
 			if (const HRESULT twResult = ForeignDraws::NativeBackBuffer(twCaller, a_riid, a_out); twResult != E_NOINTERFACE)
 				return twResult;
-		if (twNative && twNative->getBuffer)
+		if (twNative)
 			return twNative->getBuffer(a_buffer, a_riid, a_out);
 		core.Record(twSlot, "GetBuffer", twCaller, false, {});
 		Detail::Zero(a_out);
@@ -885,14 +885,14 @@ namespace RenderGraph::Engine::Tripwire
 		TW_SWAP_CHAIN_SITE(ResizeBuffers);
 		// The render thread draws beside the game thread's call of plugins' Present hooks, and the swap chain follows the window by itself.
 		// Only the size it has already is accepted.
-		if (twNative && twNative->getDesc && Native::PluginPresents::Running()) {
+		if (twNative && Native::PluginPresents::Running()) {
 			DXGI_SWAP_CHAIN_DESC current{};
 			if (SUCCEEDED(twNative->getDesc(&current)) && ((!a_width && !a_height) || (a_width == current.BufferDesc.Width && a_height == current.BufferDesc.Height)))
 				return S_OK;
 			PluginGaps::Note(twCaller, "IDXGISwapChain", "ResizeBuffers", "from a Present hook, where the swap chain keeps the window's size");
 			return DXGI_ERROR_INVALID_CALL;
 		}
-		if (twNative && twNative->resizeBuffers)
+		if (twNative)
 			return twNative->resizeBuffers(a_count, a_width, a_height, a_format, a_flags);
 		core.Record(twSlot, "ResizeBuffers", twCaller, false, {});
 		return E_FAIL;
@@ -942,7 +942,7 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetContainingOutput(IDXGIOutput** a_out)
 	{
 		TW_SWAP_CHAIN_SITE(GetContainingOutput);
-		if (twNative && twNative->getContainingOutput)
+		if (twNative)
 			return twNative->getContainingOutput(a_out);
 		core.Record(twSlot, "GetContainingOutput", twCaller, false, {});
 		Detail::Zero(a_out);
@@ -953,7 +953,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_SWAP_CHAIN_SITE(GetParent);
 		// An overlay takes the factory from here, for its own window's swap chain or to look at the adapters.
-		if (twNative && twNative->getFactory)
+		if (twNative)
 			return twNative->getFactory(a_riid, a_out);
 		core.Record(twSlot, "GetParent", twCaller, false, {});
 		Detail::Zero(a_out);
@@ -963,7 +963,7 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetLastPresentCount(UINT* a_out)
 	{
 		TW_SWAP_CHAIN_SITE(GetLastPresentCount);
-		if (twNative && twNative->lastPresentCount) {
+		if (twNative) {
 			if (!a_out)
 				return E_POINTER;
 			*a_out = twNative->lastPresentCount();
@@ -995,7 +995,7 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CheckFeatureSupport(D3D11_FEATURE a_feature, void* a_data, UINT a_size)
 	{
 		void* const twCaller = _ReturnAddress();
-		if (const auto* native = NativeOf(core); native && native->checkFeatureSupport)
+		if (const auto* native = NativeOf(core))
 			return native->checkFeatureSupport(a_feature, a_data, a_size);
 		core.Record(static_cast<std::uint16_t>(Slot::CheckFeatureSupport), "CheckFeatureSupport", twCaller, false, {});
 		Detail::ZeroBytes(a_data, a_size);
@@ -1005,7 +1005,7 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CheckFormatSupport(DXGI_FORMAT a_format, UINT* a_support)
 	{
 		void* const twCaller = _ReturnAddress();
-		if (const auto* native = NativeOf(core); native && native->checkFormatSupport)
+		if (const auto* native = NativeOf(core))
 			return native->checkFormatSupport(a_format, a_support);
 		core.Record(static_cast<std::uint16_t>(Slot::CheckFormatSupport), "CheckFormatSupport", twCaller, false, {});
 		Detail::Zero(a_support);

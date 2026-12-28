@@ -12,7 +12,6 @@ namespace DCLF::Features::BloodSplatter
 		void Install(Api::InstallContext&)
 		{
 			InstallHooks();
-			logger::info("[DCLF] blood splatter: the screen blood is drawn at the EngineDraws anchor");
 		}
 
 		std::string Status()

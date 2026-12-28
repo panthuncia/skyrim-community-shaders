@@ -92,8 +92,7 @@ public:
 - **`Declare`** runs at each graph build and returns the tokens `Record` needs. It is the only place a pass says what it touches.
 - **`Revision`** appends what the commands depend on, mostly the address of the program (`FrameAnchors::RevisionOf`). While the words stay equal, the
   recording is kept. A pass without it is recorded every time, so every pass should have one.
-- **`Prepare`** is optional. Give the frame data an `operator==`: the revision audit (`RenderGraph::SetKeptRecordingAudit`) prepares kept passes again
-  and compares it.
+- **`Prepare`** is optional.
 - **`Record`** is static. It may run on another thread, and what it records is submitted many times.
 
 `org::PassBuilder` (`extern/OpenRenderGraph/include/Render/PassBuilders.h`) has a method per access. Each returns a use, whose `.View()` is the token
@@ -350,4 +349,4 @@ See [view-sets.md](./view-sets.md).
 - [ ] Settings reach the pass through the commit, the client's key or a declared program, and are clamped when loaded.
 - [ ] Transient resources are written before they are read; anything read next frame is `History`.
 - [ ] No barrier orders this pass against another.
-- [ ] A shuffled run (`CS_ORG_SHUFFLE_PASSES`) and a validation run (the `core-validation` test configuration) are clean.
+- [ ] A shuffled run (`CS_ORG_SHUFFLE_PASSES`) and a run with `CS_ORG_NATIVE_VALIDATION=1` are clean.

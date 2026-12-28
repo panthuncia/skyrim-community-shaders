@@ -104,12 +104,11 @@ namespace SceneRenderer
 			std::vector<Owner> owners;
 			// Moved onto the publication log for the game half's fields.
 			std::vector<Api::ClassMemberChange> changes;
-			bool Grouped(std::uint32_t a_slot) const { return a_slot < owners.size() && owners[a_slot].group; }
 		};
 		// Write only through SetClassMembers / ClearClassMembers.
 		std::array<ClassMembers, Extensions::kPublishedEntryClasses> classMembers;
 		/** @brief Sets a_slot's membership in a_class and clears it in every other published class. */
-		void SetClassMembers(std::uint32_t a_slot, Api::EntryClass a_class, std::uint64_t a_group, std::uint64_t a_identity, bool a_resetValue = false)
+		void SetClassMembers(std::uint32_t a_slot, Api::EntryClass a_class, std::uint64_t a_group, std::uint64_t a_identity)
 		{
 			for (const auto c : Extensions::PublishedEntryClasses()) {
 				auto& members = classMembers[static_cast<std::size_t>(c)];
@@ -117,7 +116,7 @@ namespace SceneRenderer
 				if (members.owners.size() <= a_slot)
 					members.owners.resize(std::size_t(a_slot) + 1);
 				members.owners[a_slot] = { group, a_identity };
-				members.changes.push_back({ a_slot, group, a_identity, a_resetValue, false });
+				members.changes.push_back({ a_slot, group, a_identity, false });
 			}
 		}
 		void ClearClassMembers()
@@ -126,7 +125,7 @@ namespace SceneRenderer
 				auto& members = classMembers[static_cast<std::size_t>(c)];
 				members.owners.clear();
 				members.changes.clear();
-				members.changes.push_back({ 0, 0, 0, false, true });
+				members.changes.push_back({ 0, 0, 0, true });
 			}
 		}
 		bool ClassMemberChangesPending() const
@@ -138,8 +137,6 @@ namespace SceneRenderer
 		}
 		// What each object draws of its geometry slot (kRangeChain, kRangeLod), 0 for the whole mesh.
 		std::vector<std::uint16_t> drawnRanges;  // parallel to objects
-		// The property that supplied each pipeline's per-frame constants. The coordinator's alone, empty in a publication.
-		std::vector<RE::BSShaderProperty*> geometryTemplate;  // parallel to pipelines
 		// One row per TechniqueKey, shared by its pipelines. Never freed, there are only a few dozen.
 		std::vector<std::uint32_t> techniqueKeys;
 		ankerl::unordered_dense::map<std::uint32_t, std::uint32_t> techniqueRow;  // TechniqueKey -> row
@@ -159,7 +156,6 @@ namespace SceneRenderer
 			TechniqueConstants value{};
 			std::uint32_t constantsVersion = 0, bindingVersion = 0;  // the floats', the bindings' (filter modes, the shadow mask)
 			std::uint32_t passDescriptor = 0;                        // a pass descriptor of the row's key (the first): what it is evaluated again for
-			TechniqueInputs inputs{};                                // the frame sample its last write was made from (the parity's: late or differ)
 			bool valid = false;
 		};
 		std::vector<TechniqueConstantsRow> techniqueConstants;  // parallel to techniqueKeys
@@ -418,7 +414,6 @@ namespace SceneRenderer
 		void PipelineColumns(F&& a_column)
 		{
 			a_column(pipelines);
-			a_column(geometryTemplate);
 			a_column(pipelineTechnique);
 			a_column(permutations);
 			a_column(pipelineBindingVersion);

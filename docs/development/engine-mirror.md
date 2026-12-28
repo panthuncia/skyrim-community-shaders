@@ -41,7 +41,8 @@ material or skin can be freed by the engine at any time outside its own writers.
 The reader asks `ScenePublish` (`PlacementOf`, `ShadingOf`, `BoundOf`). The answer is `Known`, `OutOfWorld`
 (the object left the world: its row keeps its values and draws nothing) or `Unknown`. On `Unknown` the row keeps its last
 value, or a new row is not drawn until its record arrives, and the reader calls `Engine::LiveReads::NoteMiss` with its
-`Miss` kind. The run's exit line reports `mirror misses` by kind with examples.
+`Miss` kind. The scene report in the log counts `mirror misses`
+by kind, and `[Mirror] no record of` lines give examples.
 
 `CS_DCLF_MIRROR_STRICT=1` makes a miss fatal. Use it to test every change to
 the scene path: a miss is a write hook coverage gap.
@@ -71,7 +72,7 @@ finds no capture, or one that no longer holds, captures its subtree itself.
   Another plugin that writes below the root in its own object-loaded handler has the same effect, unless it calls a hooked function.
 - What isn't attached within 30 seconds is let go on the engine lane. So is everything when a save is loaded.
 
-The exit report's `[DCLF] loaded capture:` lines have the loaders' time and the totals.
+The log's `[DCLF] loaded capture:` lines have the loaders' time and the totals.
 
 ## The ratchet
 

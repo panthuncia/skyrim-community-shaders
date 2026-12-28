@@ -22,10 +22,7 @@ namespace SceneRenderer
 			a_out.assign(1, &a_object);
 			return 0;
 		}
-	}
 
-	namespace
-	{
 		// A producer never drops an engine reference. They go to the engine lane.
 		void ReleaseItem(Plan::Item& a_item)
 		{

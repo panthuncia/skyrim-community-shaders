@@ -67,7 +67,7 @@ namespace SceneRenderer
 					BuildBindings bindings{};
 					bindings.sequences = a_builder.UnorderedAccess(*resources->sequences).View();
 					bindings.count = a_builder.UnorderedAccess(resources->count).View();
-					// Only read in the single phase, never written.
+					// Only read, never written.
 					bindings.visibility = a_builder.UnorderedAccess(*main.visibility).View();
 					bindings.poolFirsts = a_builder.ShaderResource(*main.scene->pool->firsts).View();
 					bindings.bucketCounts = a_builder.UnorderedAccess(*resources->bucketCounts).View();
@@ -94,9 +94,7 @@ namespace SceneRenderer
 					const std::uint32_t faces = resources->traits->faces;
 					auto& constants = prepared.constants;
 					SetRowStrides(constants);
-					constants.phaseBits = 0;  // the single phase, frustum only, nothing published
-					// Bucket draws are bounded by their buckets. This bounds the other path, which nothing takes.
-					constants.phaseTwoBase = faces * frame->sequenceDraws;
+					constants.phaseBits = 0;  // frustum only, nothing published
 					// ViewFaces reads the face count and the counts' face stride from these two words.
 					constants.rootProgramsIndex = faces;
 					constants.memberQueriesIndex = frame->latchLayout.buckets;

@@ -69,7 +69,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t sequenceDraws = 0, sequenceDecals = 0;
 		std::uint32_t decalRanges = kDecalGroups;
 		// Per pipeline slot, the draws its objects can produce, rounded up to a power of two when they grow.
-		// Colour calls change only when a slot grows or the slots' classes move.
+		// Colour calls change only when a slot grows or the slots' set indices move.
 		std::vector<std::uint32_t> slotCapacity;
 		std::uint64_t slotsLayout = 0;
 		// Phase 2's ranges in order: terrain groups, then the deferred ranges. Each is the sum of its slots'
@@ -112,7 +112,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<SceneBuffers> scene;
 		Versioned sequences;
 		std::shared_ptr<org::Buffer> count;
-		// A count word per state class and range. BuildDraws appends through them. Zeroed by the colour commit.
+		// A count word per plain bucket of the colour segment. BuildDraws appends through them. Zeroed by the colour commit.
 		Versioned classCounts;
 		std::array<Versioned, 2> zBucketCounts;
 		std::shared_ptr<IndexPool> pool;
@@ -167,8 +167,6 @@ namespace SceneRenderer::Draws
 		// registers instead of the captured frame buffers.
 		std::uint32_t graphBuffers = 0;
 		rhi::CommandSignaturePtr dispatchSignature;
-		// Null when the pipeline sort is off.
-		std::shared_ptr<DrawSort> sort;
 		// A view drawing this frame's depth commit, such as the reflection faces, draws only on its frame and only while the
 		// adopted set is the one it was committed against.
 		struct Committed
@@ -221,18 +219,15 @@ namespace SceneRenderer::Draws
 	}
 
 	/**
-	 * @brief The colour segment's state class sub-ranges. Each class gets a sub-range of each range, sized from the capacities of
-	 * the slots in that class. classes are part of the shape, table and map go into the latch.
+	 * @brief The colour segment's plain draw buckets, one per set index and range, sized from the capacities of the slots with that
+	 * set index. The map goes into the latch.
 	 */
 	struct SetClassPlan
 	{
-		std::vector<SetClassRanges> classes;
-		std::vector<std::uint32_t> table;  // [classes, kClassRanges, 0, 0], then kClassWords per class
-		// Header [set indices, forward, main, terrain and decal bucket counts, 0, 0, 0], then IndirectState::classOf. Then for each
-		// bucket kind present, each set index's bucket (kNoBucket for none) and each bucket's (first, capacity).
+		// Header [set indices, main, terrain, decal, Range0 and Range1 bucket counts, 0, 0]. Then for each kind with buckets, in that
+		// order, each set index's bucket (kNoBucket for none) and each bucket's (first, capacity).
 		std::vector<std::uint32_t> map;
-		std::uint32_t decalRanges = 0;
-		// A plain draw bucket. The forward header word stays 0, since the CPU pipeline's forward site draws the forward family.
+		std::uint32_t decalRanges = 0;  // the decal sub-ranges the decal buckets take
 		struct PlainBucket
 		{
 			std::uint32_t set = 0, first = 0, capacity = 0;
@@ -241,22 +236,20 @@ namespace SceneRenderer::Draws
 		};
 		/**
 		 * The main range's plain draws, drawn in any order since they test EQUAL against the Z-prepass.
-		 * Empty while a main set index has no plain colour pipeline.
+		 * A set index without a plain colour pipeline has no bucket, here and in the ranges below.
 		 */
 		std::vector<PlainBucket> main;
 		/**
 		 * The terrain groups' plain draws, group 1 first, drawn in any order.
-		 * Empty while a terrain set index has no plain colour pipeline.
 		 */
 		std::vector<PlainBucket> terrain;
 		/**
-		 * The decal groups' plain draws. The sorted half ranks decals by engine ordinal so the order is
-		 * stable. Empty while a decal set index lacks a plain colour pipeline or a needed Z-prepass one.
+		 * The decal groups' plain draws. The sorted half ranks decals by engine ordinal so the order is stable.
 		 */
 		std::vector<PlainBucket> decals;
 		/**
 		 * Each deferred range's buckets in draw order: by stencil reference, then set index. Their map sections follow the decals'
-		 * (header words 5 and 6) and their count words follow the decal buckets'. Empty without a deferred family's key.
+		 * (DeferredMapHeaderWord) and their count words follow the decal buckets'. Empty without a deferred family's key.
 		 */
 		std::array<std::vector<DeferredCall>, kDeferredRanges> deferred;
 		bool operator==(const SetClassPlan&) const = default;
@@ -267,28 +260,15 @@ namespace SceneRenderer::Draws
 				buckets += range.size();
 			return static_cast<std::uint32_t>(buckets);
 		}
-		// classCounts' words in order: per class and range, then main, terrain, decal and deferred buckets.
-		std::uint32_t Words() const
-		{
-			return static_cast<std::uint32_t>(classes.size()) * kClassRanges + static_cast<std::uint32_t>(main.size() + terrain.size() + decals.size()) +
-			       DeferredBuckets();
-		}
-		std::uint32_t DecalCountWord(std::size_t a_bucket) const
-		{
-			return static_cast<std::uint32_t>(classes.size()) * kClassRanges + static_cast<std::uint32_t>(main.size() + terrain.size() + a_bucket);
-		}
-		std::uint32_t TerrainCountWord(std::size_t a_bucket) const
-		{
-			return static_cast<std::uint32_t>(classes.size()) * kClassRanges + static_cast<std::uint32_t>(main.size() + a_bucket);
-		}
-		std::uint32_t MainCountWord(std::size_t a_bucket) const
-		{
-			return static_cast<std::uint32_t>(classes.size()) * kClassRanges + static_cast<std::uint32_t>(a_bucket);
-		}
+		// classCounts' words in order: main, terrain, decal and deferred buckets.
+		std::uint32_t Words() const { return static_cast<std::uint32_t>(main.size() + terrain.size() + decals.size()) + DeferredBuckets(); }
+		std::uint32_t DecalCountWord(std::size_t a_bucket) const { return static_cast<std::uint32_t>(main.size() + terrain.size() + a_bucket); }
+		std::uint32_t TerrainCountWord(std::size_t a_bucket) const { return static_cast<std::uint32_t>(main.size() + a_bucket); }
+		std::uint32_t MainCountWord(std::size_t a_bucket) const { return static_cast<std::uint32_t>(a_bucket); }
 	};
 	void PlanSetClasses(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, SetClassPlan& a_out);
 	/** @brief The deferred map header word of range a_range, which holds its bucket count. Must match BuildDrawsCS.hlsl. */
-	inline constexpr std::uint32_t DeferredMapHeaderWord(std::uint32_t a_range) { return 5 + a_range; }
+	inline constexpr std::uint32_t DeferredMapHeaderWord(std::uint32_t a_range) { return 4 + a_range; }
 	static_assert(DeferredMapHeaderWord(kDeferredRanges - 1) < kClassHeaderWords);
 
 	/** @brief A main epoch's frame block sizes per stage and register, which its latched copies take. */

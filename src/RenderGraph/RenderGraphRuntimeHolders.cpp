@@ -1,7 +1,6 @@
 // The render graph runtime's rows in the holder table: CS's GPU release queues, and adapters for what ORG and BasicRHI hold
 // (their deferred deletions, upload pages, geometry pages and memory blocks). The submodules only expose statistics; the rows
 // that read them live here.
-#include <rhi_interop_vulkan.h>
 
 #include "RenderGraphRuntimeInternal.h"
 #include "Snapshot/Holders.h"

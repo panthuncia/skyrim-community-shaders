@@ -1006,10 +1006,6 @@ float SampleDualParaboloidShadowPCF(Texture2DArray<float4> tex, SamplerCompariso
 	return visibility / ShadowPCFSampleCount;
 }
 
-// Drawcall Limit Fix's depth-only draws of a technique without an alpha test: the stage has no output and no effect, so it is
-// compiled empty, so its pipeline tests depth before it shades and the empty stage is skipped (DrawPipelines.h, kShadowDiscards).
-// (The engine's build writes a constant colour to no target.) A TEXTURE technique's test below cannot discard here: its alpha
-// is 1 and the reference at most 1. Left in, it put every textured opaque caster on late depth testing.
 #	if defined(DCLF_REFRACTION)
 // DCLF's refraction draw: the engine's RENDER_NORMAL output (below), its variants the draw's (the vertex stage's notes). A one-sided
 // object's back faces are discarded here, as the engine's rasterizer state culls them (the pipeline draws both: DrawPipelines.cpp,
@@ -1032,6 +1028,10 @@ PS_OUTPUT main(PS_INPUT input, bool a_frontFace : SV_IsFrontFace)
 	return psout;
 }
 #	elif defined(DCLF_EMPTY_PIXEL)
+// Drawcall Limit Fix's depth-only draws of a technique without an alpha test: the stage has no output and no effect, so it is
+// compiled empty, so its pipeline tests depth before it shades and the empty stage is skipped.
+// (The engine's build writes a constant colour to no target.) A TEXTURE technique's test below cannot discard here: its alpha
+// is 1 and the reference at most 1. Left in, it put every textured opaque caster on late depth testing.
 void main(PS_INPUT input)
 {
 }

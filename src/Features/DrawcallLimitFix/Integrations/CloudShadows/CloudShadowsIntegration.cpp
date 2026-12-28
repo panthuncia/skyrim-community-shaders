@@ -3,8 +3,8 @@
 #include "Features/DrawcallLimitFix/Integrations/CloudShadows/CloudShadows.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "Snapshot/CoreFrame.h"
-#include "Snapshot/Publication.h"
 
+#include "Snapshot/Publication.h"
 #include "State.h"
 
 #include "Features/CloudShadows.h"

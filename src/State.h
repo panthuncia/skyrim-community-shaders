@@ -129,13 +129,6 @@ public:
 	TonemapOwner TonemapOwnerFor(bool a_mainOrLoadingOpen) const;
 
 	/**
-	 * @brief Dispatches the HDR tonemap pass to the resolved owner.
-	 * @param a_output Render target receiving the tonemapped result.
-	 * @return True if the vanilla pass was fully replaced and must not be invoked.
-	 */
-	bool HandlePostProcessing(RE::RENDER_TARGET a_output);
-
-	/**
 	 * @brief Loads settings: the code's defaults, then enabled Baseline packs, then the user's edits
 	 *        from SettingsUser.json.
 	 * @param a_allowReload If true, retries once after a parse error.
@@ -273,7 +266,6 @@ public:
 
 	/** @brief Loads the active theme preset from the menu settings. */
 	void LoadTheme();
-	/** @brief No-op kept for backward compatibility; theme is now saved with user settings. */
 
 	/**
 	 * @brief Sets the global log level and flushes on that level.
@@ -395,7 +387,6 @@ public:
 		IsAurora = 1 << 10,
 		IsMoon = 1 << 11,
 		ProjectedTextureIsSRGB = 1 << 12,
-		GrassPBR = 1 << 13,
 		IsSecunda = 1 << 14,
 		WaterFlowmapAtlas = 1 << 15,  ///< Water draw whose ObjectUV and CellTexCoordOffset hold Unified Water flowmap atlas values
 		HairNormalFlow = 1 << 16,     ///< Hair normal map holds the normal xy in RG and the flow xy in BA (HairSpecular)
@@ -456,13 +447,6 @@ public:
 	}
 	/** @brief Full-screen menus drawing their own art, which must not be graded by post-process effects. */
 	bool IsFullScreenMenuOpen() const { return IsMainOrLoadingMenuOpen() || isMapMenuOpen || isStatsMenuOpen; }
-	/** @brief The main menu, a loading screen or the flat world map is open. */
-	bool IsMainLoadingOrFlatMapOpen() const { return IsMainOrLoadingMenuOpen() || IsFlatWorldMapOpen(); }
-	/** @brief Gameplay is paused or suspended behind a menu. Cached menus are kept explicit in case a mod clears kPausesGame. */
-	bool IsPausedOrMenuOpen(RE::UI* ui) const
-	{
-		return (ui && ui->GameIsPaused()) || IsMainOrLoadingMenuOpen(ui) || isMapMenuOpen;
-	}
 
 	/**
 	 * @brief Fills the shared constant buffer. A function of the adopted snapshot's core block (Snapshot::CoreFrame), CS settings

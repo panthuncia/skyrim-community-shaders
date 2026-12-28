@@ -2,9 +2,6 @@
 // at the driver's points inside RenderWorld, and the water reflection faces, which PrepareFace and SubmitFace draw. The draws are
 // computed in SkyNative.cpp. Render thread only.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
 #include "Features/DrawcallLimitFix/Features/Sky/SkyNative.h"
@@ -136,16 +133,9 @@ namespace DCLF::Features::Sky
 				return true;
 			}
 			a_published.sceneDepth = PublishedResources::ExportedId(sceneDepth);
-			// Terrain Blending's D3D11 depth is read by heap index.
 			if (a_published.sceneDepth.empty()) {
-				GpuTextures::Binding binding;
-				const auto failure = GpuTextures::Get().ResolveBinding(sceneDepth, GpuTextures::Tag(GpuTextures::Source::FrameSlot, 17)).Take(binding);
-				if (!failure.Ready()) {
-					Refusals().Report("a main batch whose scene depth (t17) cannot be read", GpuTextures::DescribeFailure(sceneDepth, 17, failure));
-					return false;
-				}
-				a_run.sceneDepthIndex = binding.index;
-				a_run.owners.push_back(std::move(binding.owner));
+				Refusals().Report("a main batch whose scene depth (t17) is not published", GpuTextures::DescribeFailure(sceneDepth, 17, { .why = "it has no published id" }));
+				return false;
 			}
 			return true;
 		}

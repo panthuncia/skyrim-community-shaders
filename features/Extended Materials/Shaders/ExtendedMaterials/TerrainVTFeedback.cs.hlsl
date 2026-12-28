@@ -43,7 +43,7 @@ FEEDBACK_RESOURCES(ORG_RESOURCE)
 #define REQUEST_ORIGINS (REQUEST_BITMAPS + EM_VT_MIPS * 512)
 #define MAX_DISTANCE 200000.0
 
-// Word access by byte offset, so the layout above reads the same on both targets.
+// Word access by the byte offsets of the layout above.
 void StoreWord(uint offset, uint value)
 {
 	Requests[offset >> 2] = value;

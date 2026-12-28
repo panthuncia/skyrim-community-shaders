@@ -111,8 +111,7 @@ namespace Snapshot
 
 		/**
 		* @brief Main thread, in the engine lane's drain: drops one reference to a_object. A node's last reference first hands its
-		* children back to the lane, so a detached subtree is let go over several drains. With the stall probe on, a last reference's
-		* release (the engine's destructors) is timed by the object's type.
+		* children back to the lane, so a detached subtree is let go over several drains.
 		*/
 		void ReleaseEngine(RE::NiRefObject* a_object);
 

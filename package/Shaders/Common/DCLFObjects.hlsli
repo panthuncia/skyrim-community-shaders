@@ -25,7 +25,7 @@ struct DCLFObjectRecord
 	float AlphaTestRef;
 	// The specular and envmap LOD fades the pass applies (bit 4 specular, 5 envmap, 6 SSRParams.w with specular), made by the
 	// draw from the frame's camera (Lighting.hlsl, DCLFFrameLighting c6-c12) while the placement's fade node has them apply
-	// (DCLFLodFadeFlagsOf).
+	// (DCLFLodFadeFlagsFrom).
 	uint DCLFLodFades;
 	// Tree animation (technique 12). Per object: under DCLF_BINDLESS the PerGeometry buffer is one
 	// block for the whole pipeline, and a tree's wind amplitude and clock are its own.
@@ -173,7 +173,7 @@ StructuredBuffer<float4> DCLFTreeWind : register(t124);
 
 #	if defined(DCLF_PULLED) || defined(DCLF_PULLED_VERTICES)
 // Every DCLF vertex stage pulls its attributes (no DCLF pipeline has input assembly): the pulled builds (DCLF_PULLED) through
-// their sequence, the device-generated draws' (DCLF_PULLED_VERTICES) through their push data. The decoders (DCLFDrawVertexLayout,
+// their sequence, the CPU pipeline's pushed draws' (DCLF_PULLED_VERTICES) through their push data. The decoders (DCLFDrawVertexLayout,
 // DCLFStream, DCLFAttribute, DCLFPull*) are their own header's, which binds nothing.
 #		include "Common/DCLFVertexPull.hlsli"
 #		if defined(DCLF_PULLED)
@@ -297,7 +297,7 @@ DCLF_BOUND_ROW_ACCESSORS(DCLFMaterialRow, DCLFMaterialRowWords)
 #	if defined(DCLF_PULLED)
 // The draw's rows (DrawPipelines.h, kMaterialRow*, kPipelineRow*), for a pulled Lighting stage: the material row's PerMaterial
 // block (b1), textures and samplers, and the pipeline row's PerTechnique (b0), PerGeometry template (b2) and permutation (b4)
-// blocks and its shadow mask (t14, s14), which a device-generated draw's layout would map from the rows' addresses in the
+// blocks and its shadow mask (t14, s14), which a pushed draw's layout maps from the rows' addresses in the
 // draw's push data. A pulled build reads them itself, from the rows its sequence names (ShaderPrograms.cpp,
 // PulledLightingSource, which turns Lighting.hlsl's declarations of them into these reads; Permutation.hlsli, DCLF_PULLED_ROWS).
 // The material row's ref, as a type of its own so that its loads differ from the other refs' (DCLFMaterialBuffer).
@@ -457,7 +457,6 @@ uint DCLFLodFadeFlagsFrom(StructuredBuffer<DCLFObjectRecord> a_objects, Structur
 	const uint apply = uint(node >= 0.0f) * uint((word & (kLodFadeHeld | kLodFadeNodeless)) == 0u);
 	return fades != 0 && apply != 0 ? fades | (word & 0xFu) : 0u;
 }
-uint DCLFLodFadeFlagsOf(uint a_object) { return DCLFLodFadeFlagsFrom(DCLFObjects, DCLFPlacements, a_object); }
 
 bool DCLFTreeWindEntry(uint a_object, out uint a_entry)
 {

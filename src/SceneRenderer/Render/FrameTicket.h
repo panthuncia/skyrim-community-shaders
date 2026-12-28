@@ -48,7 +48,7 @@ namespace SceneRenderer
 		std::uint64_t valuesSample = 0;                        // the newest frame values sampling job at its game half: its renders upload no later ticket's rows
 		// The features' values (RegisterTicketPart). Mutable for the folds of a ticket no render took, on the game thread before the publish.
 		mutable std::array<std::shared_ptr<const void>, kTicketParts> parts;
-		// Native's routed updates: the scene fragment the game half took out of the post and installed the claims of. The ticket's first
+		// Routed updates: the scene fragment the game half took out of the post and installed the claims of. The ticket's first
 		// render hands it to the frame revision at its Begin (FrameDriver::ExpectTicket); a repeat hands nothing. Render side only.
 		mutable std::optional<RenderGraph::Frame::Revision::Fragment> scene;
 		mutable std::atomic<bool> rendered{ false };  // a render took the ticket

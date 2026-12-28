@@ -81,7 +81,7 @@ namespace ScreenshotBurst
 	{
 		if (a_feature.captureWaiting || a_feature.captureOutputPath.empty())
 			return;
-		// The eye the frame drew with, to compare with the player's place the shot step logged, and in native what DCLF still withholds.
+		// The eye the frame drew with, to compare with the player's place the shot step logged, and what DCLF still withholds.
 		const auto& camera = Snapshot::FrameCamera::Main();
 		const auto& eye = camera.GetCameraPosAdjust();
 		const auto& view = camera.GetCameraView();

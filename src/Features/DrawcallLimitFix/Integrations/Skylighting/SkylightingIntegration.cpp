@@ -3,7 +3,6 @@
 #include "Features/DrawcallLimitFix/Integrations/Skylighting/Skylighting.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "Snapshot/CoreFrame.h"
-#include "Snapshot/Publication.h"
 
 #include "State.h"
 

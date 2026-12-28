@@ -89,13 +89,13 @@ public:
 
 	/**
 	* @brief Where the main pass's first opaque batch starts (the engine's pre-resolve: its first RenderBatches, SE 99938 +0x8E,
-	* AE 106583 +0x84): StartDeferred and Drawcall Limit Fix's BeforeOpaquePass. Native's RenderWorld calls it.
+	* AE 106583 +0x84): StartDeferred and Drawcall Limit Fix's BeforeOpaquePass. CS's RenderWorld calls it.
 	*/
 	void WorldStart();
 
 	/**
 	* @brief Where the opaque batches end (the pre-resolve's RenderOpaqueDecals, SE 99938 +0x319, AE 106583 +0x308): Drawcall Limit
-	* Fix's AfterOpaquePass, terrain blending, EndDeferred and the world's membranes. Native's RenderWorld calls it.
+	* Fix's AfterOpaquePass, terrain blending, EndDeferred and the world's membranes. CS's RenderWorld calls it.
 	*/
 	void WorldOpaqueEnd();
 
@@ -163,7 +163,7 @@ public:
 			static void thunk();
 			static inline REL::Relocation<decltype(thunk)> func;
 			/**
-			* @brief While one lives, thunk returns at once on this thread. Native's game half calls the call site's chain under it, so
+			* @brief While one lives, thunk returns at once on this thread. CS's game half calls the call site's chain under it, so
 			* the plugins' detours around CS's run on the game thread and CS's shadow maps run only in the render half.
 			*/
 			struct PluginsOnly

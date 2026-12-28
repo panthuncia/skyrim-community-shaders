@@ -1,8 +1,5 @@
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
 
-// volk must precede every Vulkan header in this translation unit.
-#	include <rhi_interop_vulkan.h>
-
 #	include "RenderGraph/ProgramBuild.h"
 
 #	include "RenderGraph/CommonDefines.h"

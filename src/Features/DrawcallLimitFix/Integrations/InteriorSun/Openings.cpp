@@ -1,10 +1,7 @@
 // Interior Sun's physical opening detection on the render graph. See Openings.h.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
-#include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/Openings.h"
+#include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
 
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/PassContext.h"

@@ -46,7 +46,6 @@ namespace RenderGraph::Engine::OcclusionQueries
 			std::shared_ptr<Ring> ring;
 			std::uint32_t range = 0;
 			std::uint64_t generation = 0;
-			std::uint32_t query = 0;
 			std::uint32_t reads = 0, notReady = 0, minimum = UINT32_MAX, maximum = 0;
 			std::uint64_t sum = 0;
 		};
@@ -411,7 +410,6 @@ namespace RenderGraph::Engine::OcclusionQueries
 			slot.ring = state;
 			slot.range = range;
 			slot.generation = run.generation;
-			slot.query = query;
 		}
 		state->lastCommitted = range;
 		return made;

@@ -34,7 +34,6 @@
 
 #include "Globals.h"
 #include "Utils/FrameTiming.h"
-#include "Utils/Runtime.h"
 #include "Utils/UProfWindow.h"
 #include "Utils/VersionedRelocation.h"
 
@@ -394,7 +393,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 		/**
 		 * @brief The window calls of the engine's window apply (SE 75454 / AE 77239), which Renderer::Begin's body makes in full screen
-		 * when the swap chain is not (always in native, which presents borderless), in renders that run engine code. On the render
+		 * when the swap chain is not (always: CS presents borderless), in renders that run engine code. On the render
 		 * thread they would send to the game thread's window and wait for it, while the game thread may wait for Renderer::Lock, which
 		 * the render thread holds: a deadlock. There they are posted to the window's thread instead.
 		 */
@@ -451,7 +450,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		* takes the lock on other threads (BGSDecalManager's update, the task pool's texture purge, the save screenshot, cell purges)
 		* touches the engine's context, its targets and its device. A routed render touches none of them, so it needs no lock. A render
 		* that runs engine code (volumetric lighting, the interface drawn inline) takes the lock and the engine's own bodies. A window
-		* resize never reaches Begin's body in native: NoteWindowResize and ApplyWindowResize do its work.
+		* resize never reaches Begin's body: NoteWindowResize and ApplyWindowResize do its work.
 		*/
 		namespace Bodies
 		{
@@ -524,7 +523,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			t_preDisplay = false;
 		}
 		// The engine's 512 slots for blended groups are used again from the first (SE 100856, AE 107646), as DrawFrame does here. A plugin
-		// that culls a scene in PreDisplay takes slots, no engine render gives them back in native, and the engine never checks the limit.
+		// that culls a scene in PreDisplay takes slots, no engine render gives them back, and the engine never checks the limit.
 		using ReuseGroupSlots = void (*)();
 		static REL::Relocation<ReuseGroupSlots> reuseGroupSlots{ REL::RelocationID(100856, 107646) };
 		reuseGroupSlots();
@@ -789,8 +788,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	void InstallHooks()
 	{
-		if (REL::Module::IsVR() || !Util::Runtime::Gate("native render thread", Util::Runtime::kAll))
-			return;
 		stl::detour_thunk<DrawFrame>(REL::RelocationID(35556, 36555));
 		stl::detour_thunk<SetActive>(REL::RelocationID(35598, 36606));
 		const auto windowApply = REL::RelocationID(75454, 77239).address();

@@ -194,8 +194,6 @@ namespace TextureStreaming
 																								  return ::Snapshot::Holders::Count{ .items = g_retired.size() };
 																							  },
 			.holds = "a released texture id waiting for the streaming worker's tick" });
-		std::mutex g_directMutex;
-		std::vector<std::pair<TextureId, std::uint32_t>> g_direct;  // builds with no scheduler: the tick runs them
 
 		UpgradeQueue g_upgradeQueue{ kMaxUpgradesInFlight };
 
@@ -553,7 +551,7 @@ namespace TextureStreaming
 		}
 
 		/**
-		 * @brief A scheduled build. With graph windows the mips are staged here, and the window is made and installed on the render thread
+		 * @brief A scheduled build. The window is made here, and installed on the render thread once its mips are in
 		 * (GraphWindows::Queue). The caller holds the texture's build lock.
 		 */
 		std::shared_ptr<PendingWindow> QueueWindow(const std::shared_ptr<Texture>& a_texture, const WindowRead& a_read)
@@ -610,15 +608,8 @@ namespace TextureStreaming
 
 		void PostBuild(Texture& a_texture, std::uint64_t a_revision, std::uint32_t a_top)
 		{
-			{
-				std::shared_lock lock(g_hooksMutex);
-				if (g_scheduler.post) {
-					g_scheduler.post(a_texture.id, a_revision, a_top);
-					return;
-				}
-			}
-			std::scoped_lock lock(g_directMutex);
-			g_direct.emplace_back(a_texture.id, a_top);
+			std::shared_lock lock(g_hooksMutex);
+			g_scheduler.post(a_texture.id, a_revision, a_top);
 		}
 
 		void PostUpgrade(Texture& a_texture, std::uint32_t a_top)
@@ -976,17 +967,6 @@ namespace TextureStreaming
 					g_scheduler.retire(id);
 		}
 
-		void RunDirectBuilds()
-		{
-			std::vector<std::pair<TextureId, std::uint32_t>> builds;
-			{
-				std::scoped_lock lock(g_directMutex);
-				builds.swap(g_direct);
-			}
-			for (const auto& [id, top] : builds)
-				BuildWindow(id, top);
-		}
-
 		std::atomic<const void*> g_playerWorld{ nullptr };
 		std::atomic<bool> g_worldTaskQueued{ false };
 
@@ -1111,7 +1091,6 @@ namespace TextureStreaming
 		{
 			ZoneScopedN("CS.TextureStreaming.Tick");
 			DrainRetired();
-			RunDirectBuilds();
 			ReadRequestedTexels();
 			const bool settling = a_controller.worldChangeTicks != 0;
 			CheckWorld(a_controller);
@@ -1357,7 +1336,7 @@ namespace TextureStreaming
 			WriteDumps(textures);
 		}
 
-		// The tick reads files (direct builds) and waits on the texture locks, so it runs on the blocking lane. Each tick posts the next
+		// The tick waits on the texture locks, so it runs on the blocking lane. Each tick posts the next
 		// one kTick after it ends, so ticks never overlap and the controller is theirs alone.
 		void ScheduleTick()
 		{
@@ -1394,8 +1373,6 @@ namespace TextureStreaming
 	bool Enabled()
 	{
 		static const bool enabled = [] {
-			if (REL::Module::IsVR())
-				return false;
 			const auto text = ::Switches::Value("CS_DCLF_TEX_STREAM");
 			return text.empty() ? globals::features::textureStreaming.loaded : text != "0";
 		}();

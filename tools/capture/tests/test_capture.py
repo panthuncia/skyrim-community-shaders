@@ -216,10 +216,10 @@ def test_failed_part_and_nan(made):
 def test_no_frame_says_why(made):
     def change(d):
         del d["frame"]
-        d["manifest"]["sections"]["frame/"] = "skipped: the graphics mode is d3d11"
+        d["manifest"]["sections"]["frame/"] = "skipped: the render graph is not running"
     path = made(change)
-    assert "nothing is known of the frame's passes: skipped: the graphics mode is d3d11" in findings(path)[1]
-    with pytest.raises(CaptureError, match="d3d11"):
+    assert "nothing is known of the frame's passes: skipped: the render graph is not running" in findings(path)[1]
+    with pytest.raises(CaptureError, match="render graph is not running"):
         Capture.open(path).need_frame()
     assert cli.main(["passes", str(path)]) == 2
 

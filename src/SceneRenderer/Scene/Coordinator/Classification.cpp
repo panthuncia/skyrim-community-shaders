@@ -318,17 +318,6 @@ namespace SceneRenderer::Scene
 		return entry;
 	}
 
-	void Coordinator::ResolveSunEntry(Tracked& a_tracked, const RE::BSGeometry& a_geometry)
-	{
-		if (!a_tracked.sunEntryResolved) {
-			a_tracked.sunEntryResolved = true;
-			++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::SunEntry)];
-			const void* entry = MirrorSunEntry(&a_geometry);
-			// The mirror's: the scene lane reads no engine memory.
-			a_tracked.entryRoot = static_cast<const RE::NiAVObject*>(entry);
-		}
-	}
-
 	std::int32_t Coordinator::NearestFadeNodeBsx(const SceneCapture::LeafView& a_leaf) const
 	{
 		const SceneCapture::NodeRecord* fadeNode = nullptr;
@@ -379,7 +368,7 @@ namespace SceneRenderer::Scene
 		auto hold = [&](RE::NiPointer<RE::BSShaderProperty>& a_held, const void* a_key, RE::NiRefObject* a_pin, std::uint32_t a_slot) {
 			if (a_held.get() == a_key)
 				return;
-			// A resident's pipeline template is its first member's held property, so recount it.
+			// The components' recount reads the slot's property, so recount it.
 			if (a_slot != kNoObjectSlot)
 				NoteResidentTouched(a_slot);
 			auto next = FromPin<RE::BSShaderProperty>(a_pin);
@@ -464,17 +453,15 @@ namespace SceneRenderer::Scene
 			ViewRoot(a_categoryNode) ? "the view root" : "category node", a_categoryNode, record ? record->sequence : 0, chain);
 	}
 
-	void Coordinator::AddGeometry(RE::BSGeometry* a_geometry, RE::NiNode* a_categoryNode, Ineligible a_parentReason, bool a_live, GeometryPrep& a_prep)
+	void Coordinator::AddGeometry(RE::BSGeometry* a_geometry, RE::NiNode* a_categoryNode, Ineligible a_parentReason, GeometryPrep& a_prep)
 	{
 		// The reads were the prepare's. Here are the stores, in event order.
 		RE::NiPointer<RE::BSGeometry> reference;
 		auto it = tracked.find(a_geometry);
 		if (it != tracked.end() && it->second.geometry.get() == a_geometry)
 			reference = it->second.geometry;
-		else if (!(reference = FromPin<RE::BSGeometry>(a_prep.geometryPin)) && a_live) {
-			++referenceStats.live;
-			reference.reset(a_geometry);
-		}
+		else
+			reference = FromPin<RE::BSGeometry>(a_prep.geometryPin);
 		if (!reference) {
 			// Nothing holds it, because it left or a pin is missing.
 			++referenceStats.refused;
@@ -548,24 +535,13 @@ namespace SceneRenderer::Scene
 		entry.candidateFrame = 0;
 		{
 			UnlistDependents(a_geometry, entry, true);
-			entry.sunEntryResolved = false;
-			entry.entryRoot = nullptr;
-			const bool prepared = a_prep.resolved && !a_live;
-			if (prepared) {
-				++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::SunEntry)];
-				entry.sunEntryResolved = true;
-				entry.entryRoot = static_cast<const RE::NiAVObject*>(a_prep.sunEntry);
-			} else {
-				ResolveSunEntry(entry, *a_geometry);
-			}
-			if (entry.entryRoot && !OwnRoot(entry.entryRoot, a_live))
+			++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::SunEntry)];
+			entry.entryRoot = static_cast<const RE::NiAVObject*>(a_prep.sunEntry);
+			if (entry.entryRoot && !OwnRoot(entry.entryRoot))
 				entry.entryRoot = nullptr;
 			if (entry.entryRoot) {
 				List(rootDependents, rootDependentsAt, entry.entryRoot, a_geometry);
-				const auto* rootRecord = prepared ? nullptr : mirror.Node(entry.entryRoot);
-				if (const auto* rootRef = prepared ? a_prep.sunEntryReference : rootRecord ? static_cast<const RE::TESObjectREFR*>(rootRecord->userData) :
-				                                                                             nullptr;
-					rootRef && rootReference.try_emplace(entry.entryRoot, rootRef).second)
+				if (const auto* rootRef = a_prep.sunEntryReference; rootRef && rootReference.try_emplace(entry.entryRoot, rootRef).second)
 					referenceRoot[rootRef] = entry.entryRoot;
 				entry.listedRoot = entry.entryRoot;
 				dirtyRoots.push_back(entry.entryRoot);
@@ -644,7 +620,6 @@ namespace SceneRenderer::Scene
 				const auto* node = mirror.Node(key);
 				key = node ? node->parent : nullptr;
 			}
-		a_out.resolved = true;
 		a_out.sunEntry = MirrorSunEntry(a_geometry);
 		if (a_out.sunEntry) {
 			const auto* rootRecord = mirror.Node(a_out.sunEntry);
@@ -665,7 +640,7 @@ namespace SceneRenderer::Scene
 			return;
 		}
 		for (auto& geometry : a_prep.geometries)
-			AddGeometry(geometry.geometry, a_prep.category, geometry.reason, false, geometry);
+			AddGeometry(geometry.geometry, a_prep.category, geometry.reason, geometry);
 	}
 
 	void Coordinator::PrepareSubtrees(const std::vector<std::pair<RE::NiAVObject*, SubtreeSource>>& a_roots, bool a_parallel, std::vector<SubtreePrep>& a_out)
@@ -888,7 +863,7 @@ namespace SceneRenderer::Scene
 				// Diagnostic only. Pointers are never dereferenced.
 				if (DCLF::Diagnostics::Armed<DCLF::Diagnostics::RootViewHidden>() && FirstViewRoot()) {
 					const auto& globals = FrameGlobals::Current();
-					const bool sameRoot = ViewRootEntry(a_tracked.categoryNode);
+					const bool sameRoot = ViewRoot(a_tracked.categoryNode);
 					if (sameRoot || (globals.firstPersonGeometry &&
 										std::ranges::binary_search(*globals.firstPersonGeometry, static_cast<const RE::NiAVObject*>(static_cast<const void*>(a_tracked.geometry.get())))))
 						DCLF::Diagnostics::Notify(DCLF::Diagnostics::RootViewHidden{ *this, a_tracked.geometry.get(), a_tracked.categoryNode, FirstViewRoot(), sameRoot, key, depth,

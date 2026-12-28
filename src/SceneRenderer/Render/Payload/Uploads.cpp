@@ -373,16 +373,14 @@ namespace SceneRenderer
 			const std::uint32_t sunTestFrames = sunTestWindow.count + 1;
 			if (sunTestWindow.Tick())
 				DCLF::Diagnostics::Notify(DCLF::Diagnostics::ColourSunTestReport{ std::exchange(sunTestEmpty, 0), sunTestFrames });
-			// The list stays whole as the build parity's reference. The latch takes the clamped count.
 			shadowVolumes.clear();
 			Api::LightVolumeSink sink(shadowVolumes);
 			Extensions::SampleLightVolumes(sink);
-			shadowVolumesLatched = static_cast<std::uint32_t>(shadowVolumes.size());
 		}
-		if (sunCascades.size() > a_shape.latchLayout.cascades || shadowVolumesLatched > a_shape.latchLayout.shadowVolumes) {
+		if (sunCascades.size() > a_shape.latchLayout.cascades || shadowVolumes.size() > a_shape.latchLayout.shadowVolumes) {
 			++revisions.latchClamped[a_revisionEpoch];
 			sunCascades.resize(std::min<std::size_t>(sunCascades.size(), a_shape.latchLayout.cascades));
-			shadowVolumesLatched = std::min(shadowVolumesLatched, a_shape.latchLayout.shadowVolumes);
+			shadowVolumes.resize(std::min<std::size_t>(shadowVolumes.size(), a_shape.latchLayout.shadowVolumes));
 		}
 	}
 
@@ -484,7 +482,6 @@ namespace SceneRenderer
 	void IndirectDraws::Impl::ZeroCommitCounts(const MainCommit& a_commit)
 	{
 		const auto& epochResources = a_commit.resources;
-		const auto& payload = a_commit.payload;
 		auto& latched = a_commit.latched;
 		auto& uploads = a_commit.uploads;
 		const bool depthOnly = a_commit.depthOnly;
@@ -494,25 +491,18 @@ namespace SceneRenderer
 		// Phase 2 dispatches no groups until phase 1 appends to the retest list.
 		if (depthOnly && epochResources->retestDispatch)
 			latched(epochResources->retestDispatch, kRetestDispatchReset, sizeof(kRetestDispatchReset), 0);
-		// The sort's counts start at zero. The scan clears them afterwards.
-		if (epochResources->sort)
-			epochResources->sort->ZeroCountsOnce(uploads);
-		// The HZB's group counter likewise only needs zeroing once.
+		// The HZB's group counter only needs zeroing once. The downsample resets it afterwards.
 		if (depthOnly && epochResources->hzbScratch && !epochResources->hzbScratchZeroed) {
 			static constexpr std::uint32_t kZero = 0;
 			uploads(epochResources->hzbScratch, &kZero, sizeof(kZero), 0);
 			epochResources->hzbScratchZeroed = true;
 		}
 		if (!depthOnly) {
-			decalWords = { payload.body->decalCount[0], payload.body->decalCount[1], 0u, 0u, payload.body->decalCount[2] };
-			latched(epochResources->count, decalWords.data(), 4 * sizeof(std::uint32_t), kCountDecalGroupWord * sizeof(std::uint32_t));
-			latched(epochResources->count, &decalWords[4], sizeof(std::uint32_t), kCountDecalLayerWord * sizeof(std::uint32_t));
+			latched(epochResources->count, kZeroCounts, 2 * sizeof(std::uint32_t), kCountDecalsCulledWord * sizeof(std::uint32_t));
 			latched(epochResources->count, kZeroCounts, kTerrainGroups * sizeof(std::uint32_t), kCountTerrainGroupWord * sizeof(std::uint32_t));
 			latched(epochResources->count, kZeroCounts, 2 * sizeof(std::uint32_t), kCountClassUnplannedWord * sizeof(std::uint32_t));
 			latched(epochResources->count, kZeroCounts, 4 * sizeof(std::uint32_t), kCountDeferredTestedWord * sizeof(std::uint32_t));
-			// A forward bucket's count word follows the classes'.
-			if (const auto words = a_commit.shape.classPlan ? a_commit.shape.classPlan->Words() : static_cast<std::uint32_t>(a_commit.shape.classes.size()) * kClassRanges;
-				words && epochResources->classCounts) {
+			if (const auto words = a_commit.shape.classPlan ? a_commit.shape.classPlan->Words() : 0u; words && epochResources->classCounts) {
 				classCountZeros.assign(words, 0u);
 				latched(epochResources->classCounts, classCountZeros.data(), std::size_t(words) * sizeof(std::uint32_t), 0);
 			}
@@ -565,11 +555,11 @@ namespace SceneRenderer
 		LatchWrite(latchBlock, "main sun cascades", a_latchRun, MainLatchLayout::CascadeOffset(), std::as_bytes(std::span(header)));
 		if (!sunCascades.empty())
 			LatchWrite(latchBlock, "main sun cascades", a_latchRun, MainLatchLayout::CascadeOffset() + kSunRegionHeader, std::as_bytes(std::span(sunCascades)));
-		const std::uint32_t volumeHeader[4] = { shadowVolumesLatched, 0, 0, 0 };
+		const std::uint32_t volumeHeader[4] = { static_cast<std::uint32_t>(shadowVolumes.size()), 0, 0, 0 };
 		LatchWrite(latchBlock, "main shadow volumes", a_latchRun, layout.ShadowVolumeOffset(), std::as_bytes(std::span(volumeHeader)));
-		if (shadowVolumesLatched)
+		if (!shadowVolumes.empty())
 			LatchWrite(latchBlock, "main shadow volumes", a_latchRun, layout.ShadowVolumeOffset() + kSunRegionHeader,
-				std::as_bytes(std::span(shadowVolumes).first(shadowVolumesLatched)));
+				std::as_bytes(std::span(shadowVolumes)));
 		a_latch.sunState = kSunTestOn;
 		a_latch.sunCascadeOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + MainLatchLayout::CascadeOffset();
 		a_latch.localShadowOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + layout.ShadowVolumeOffset();
@@ -578,7 +568,7 @@ namespace SceneRenderer
 			foliage->demand->Commit(a_latchRun, a_latch.visibilityStamp);
 	}
 
-	// Writes the revision's class table and map, which BuildDraws routes every colour draw by.
+	// Writes the revision's bucket map, which BuildDraws routes every colour draw by.
 	// Only written when this frame slot's region holds another revision's. Without a plan every colour draw is dropped.
 	void IndirectDraws::Impl::WriteClassRegion(const MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch)
 	{
@@ -587,17 +577,12 @@ namespace SceneRenderer
 		const auto& plan = a_commit.shape.classPlan;
 		if (!plan)
 			return;
-		if (plan->classes.size() > layout.classes || plan->map.size() > kClassHeaderWords + layout.classMapWords)
-			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} state classes and {} map words past the culling latch's {} and {}", plan->classes.size(), plan->map.size(),
-														   layout.classes, kClassHeaderWords + layout.classMapWords));
+		if (plan->map.size() > kClassHeaderWords + layout.classMapWords)
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} bucket map words past the culling latch's {}", plan->map.size(), kClassHeaderWords + layout.classMapWords));
 		auto& held = mainClassRegions.Of(a_latchRun, a_commit.shape.latch, a_commit.revisionShape, 0);
-		if (!Draws::LatchRegionsHeld::Hold(held, 0)) {
-			LatchWrite(latchBlock, "main class table", a_latchRun, layout.ClassTableOffset(), std::as_bytes(std::span(plan->table)));
+		if (!Draws::LatchRegionsHeld::Hold(held, 0))
 			LatchWrite(latchBlock, "main class map", a_latchRun, layout.ClassMapOffset(), std::as_bytes(std::span(plan->map)));
-		}
-		const auto region = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun));
-		a_latch.classTableOffset = region + layout.ClassTableOffset();
-		a_latch.classMapOffset = region + layout.ClassMapOffset();
+		a_latch.classMapOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + layout.ClassMapOffset();
 	}
 
 	bool IndirectDraws::Impl::CommitMainPayload(const Capture& a_capture, const FrameBlocks& a_blocks, const MainInputs& a_frame, MainPayload& a_payload,
@@ -711,7 +696,7 @@ namespace SceneRenderer
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e)
 				revisions.submitted[e] += (hostedDrawn >> e) & 1;
 		}
-		const Direct::MainCommitInputs site{ revisionShape, a_resources, &adopted, &latch, sunCascades, std::span(shadowVolumes.data(), shadowVolumesLatched) };
+		const Direct::MainCommitInputs site{ revisionShape, a_resources, &adopted, &latch, sunCascades, shadowVolumes };
 		if (depthOnly)
 			Direct::DepthCommitted(site);
 		else

@@ -2,6 +2,7 @@
 // alongside the depth raster work. Then the write-back events are copied to the host.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -147,7 +148,6 @@ namespace SceneRenderer::Draws
 
 namespace DCLF::Features::Fades
 {
-	void RegisterPortalBatchPasses(Api::InstallContext& a_context);
 	namespace
 	{
 		// Null keeps the pass out of the graph.

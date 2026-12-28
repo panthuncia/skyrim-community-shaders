@@ -116,8 +116,6 @@ namespace SceneRenderer::Scene
 				what = "pipeline slot not a member's";
 			else if (object.materialIndex >= tables.materials.size() || !tables.MaterialUsed(object.materialIndex))
 				what = "material slot not a member's";
-			else if (!tables.geometryTemplate[object.pipelineIndex])
-				what = "pipeline without a template";
 			if (!what)
 				continue;
 			++stats.slotViolations;
@@ -277,7 +275,6 @@ namespace SceneRenderer::Scene
 		std::uint32_t freed = tables.geometrySlots.DrainUnreferenced([&](std::uint32_t a_slot) { ClearGeometrySlot(a_slot); });
 		freed += tables.pipelineSlots.DrainUnreferenced([&](std::uint32_t a_slot) {
 			pipelineIndex.erase(tables.pipelines[a_slot]);
-			tables.geometryTemplate[a_slot] = nullptr;
 			tables.SetPipelineUsed(a_slot, false);
 			tables.Retire(Tables::kRetiredPipelineLookup, a_slot);
 		});
@@ -297,6 +294,11 @@ namespace SceneRenderer::Scene
 		if (a_tracked.slot != kNoObjectSlot && a_tracked.slot < tables.objectGeometry.size() && tables.objectGeometry[a_tracked.slot] == a_geometry &&
 			tables.objectIdentity[a_tracked.slot] == a_tracked.identity && tables.objectGroup[a_tracked.slot] == a_tracked.groupIdentity)
 			return a_tracked.slot;
+		return a_tracked.slot = TakeObjectSlot(a_tracked, a_geometry);
+	}
+
+	std::uint32_t Coordinator::TakeObjectSlot(const Tracked& a_tracked, RE::BSGeometry* a_geometry)
+	{
 		std::uint32_t slot;
 		if (!tables.objectFree.empty()) {
 			slot = tables.objectFree.back();
@@ -308,7 +310,6 @@ namespace SceneRenderer::Scene
 		tables.objectGeometry[slot] = a_geometry;
 		tables.objectIdentity[slot] = a_tracked.identity;
 		tables.objectGroup[slot] = a_tracked.groupIdentity;
-		a_tracked.slot = slot;
 		return slot;
 	}
 
@@ -319,19 +320,7 @@ namespace SceneRenderer::Scene
 			tables.objectIdentity[held] == a_tracked.identity && tables.objectGroup[held] == a_tracked.groupIdentity)
 			return held;
 		ReleaseLayerSlot(a_tracked);  // one of another base slot (the base moved)
-		std::uint32_t slot;
-		if (!tables.objectFree.empty()) {
-			slot = tables.objectFree.back();
-			tables.objectFree.pop_back();
-		} else {
-			slot = static_cast<std::uint32_t>(tables.objects.size());
-			tables.GrowObjects(std::size_t(slot) + 1);
-		}
-		tables.objectGeometry[slot] = a_geometry;
-		tables.objectIdentity[slot] = a_tracked.identity;
-		tables.objectGroup[slot] = a_tracked.groupIdentity;
-		a_tracked.layerSlot = slot;
-		return slot;
+		return a_tracked.layerSlot = TakeObjectSlot(a_tracked, a_geometry);
 	}
 
 	RE::BSShaderProperty* Coordinator::SlotProperty(std::uint32_t a_slot) const

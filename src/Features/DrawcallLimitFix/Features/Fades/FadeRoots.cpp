@@ -123,23 +123,6 @@ namespace SceneRenderer::Scene
 		// Made once and held for the session.
 		FadeRootState* liveState = nullptr;
 
-		template <class T>
-		bool SameRows(const std::vector<T>& a_left, const std::vector<T>& a_right)
-		{
-			static_assert(std::is_trivially_copyable_v<T>);
-			return a_left.size() == a_right.size() && (a_left.empty() || std::memcmp(a_left.data(), a_right.data(), a_left.size() * sizeof(T)) == 0);
-		}
-
-		bool SameIndex(const ankerl::unordered_dense::map<const void*, std::uint32_t>& a_left, const ankerl::unordered_dense::map<const void*, std::uint32_t>& a_right)
-		{
-			if (a_left.size() != a_right.size())
-				return false;
-			for (const auto& [key, value] : a_left)
-				if (const auto it = a_right.find(key); it == a_right.end() || !(it->second == value))
-					return false;
-			return true;
-		}
-
 		struct LiveRoots
 		{
 			Extensions::TableFamilyColumns& family;
@@ -283,7 +266,6 @@ namespace SceneRenderer::Scene
 			// Scene work reads no engine memory. The node's real values come from the seed in the frame that first draws this generation.
 			auto row = FadeRootFromMirror(a_context, a_node);
 			row.object = a_slot;
-			row.bits |= roots.fadeRoots[r].bits & kFadeRootSeedOdd;
 			if (state.owned.contains(a_node))
 				row.bits |= kFadeRootEntryOwned;
 			roots.fadeRootNode[r] = a_node;
@@ -498,14 +480,6 @@ namespace SceneRenderer::Scene
 		if (a_row < to.fadeRoots.size() && a_row < from.fadeRoots.size())
 			to.fadeRoots[a_row] = from.fadeRoots[a_row];
 		to.fadeRootGenerations = from.fadeRootGenerations;
-	}
-
-	bool SameFadeRoots(const void* a_left, const void* a_right)
-	{
-		const auto& x = *static_cast<const FadeRootTables*>(a_left);
-		const auto& y = *static_cast<const FadeRootTables*>(a_right);
-		return SameRows(x.fadeRoots, y.fadeRoots) && SameRows(x.fadeRootRefs, y.fadeRootRefs) && SameRows(x.fadeRootFree, y.fadeRootFree) &&
-		       SameRows(x.fadeRootNode, y.fadeRootNode) && SameIndex(x.fadeRootIndex, y.fadeRootIndex) && SameIndex(x.fadeRootSwitch, y.fadeRootSwitch);
 	}
 
 	void ClearFadeRoots(void* a_columns)
@@ -792,7 +766,6 @@ namespace DCLF::Features::Fades
 			.make = &Scene::MakeFadeRoots,
 			.assign = &Scene::AssignFadeRoots,
 			.assignRow = &Scene::AssignFadeRootRow,
-			.same = &Scene::SameFadeRoots,
 			.clear = &Scene::ClearFadeRoots,
 			.recycle = &Scene::RecycleFadeRoot,
 			.recordWord = Scene::kFadeRootRecordWord,

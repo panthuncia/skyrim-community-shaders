@@ -6,6 +6,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LocalCameras.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/ShadowEngineAddresses.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Native/EngineCameras.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LightLimitFix.h"
@@ -54,19 +55,14 @@ namespace DCLF::Features::Shadows::Native
 			std::uint32_t& ScreenHeight() { return Global<std::uint32_t>(524979, 411460); }  // 0x14328c07c
 
 			// Engine functions still called.
-			using AccumulatorCtor = RE::BSShaderAccumulator* (*)(void*, std::uint32_t);
-			using CameraCtor = RE::NiCamera* (*)(void*);
 			using ClearVisibility = void (*)(void*);
-			AccumulatorCtor MakeAccumulator() { return Function<AccumulatorCtor, 99920, 106564>(); }      // AE 0x1414b1cf0
-			CameraCtor MakeCamera() { return Function<CameraCtor, 69258, 70624>(); }                      // AE 0x140d2afa0
 			ClearVisibility ClearEntryVisibility() { return Function<ClearVisibility, 74395, 76119>(); }  // AE 0x140e14200
 
 			// Layouts the functions read and write without CommonLib members.
 			constexpr std::size_t kObjectFlags = 0xF4;       // NiAVObject::flags; bit 0 hidden
 			constexpr std::size_t kWorldBoundCentre = 0xE4;  // NiAVObject::worldBound centre, then radius at +0xF0
 			constexpr std::size_t kWorldBoundRadius = 0xF0;
-			constexpr std::size_t kCameraPort = 0x174;  // NiCamera::port, NiRect<float>: left, right, top, bottom
-			constexpr std::size_t kCameraSize = 0x188;
+			constexpr std::size_t kCameraPort = 0x174;         // NiCamera::port, NiRect<float>: left, right, top, bottom
 			constexpr std::size_t kDescriptorPortLeft = 0xD0;  // ShadowmapDescriptor::port, NiRect<int32>
 			constexpr std::size_t kDescriptorPortRight = 0xD4;
 			constexpr std::size_t kDescriptorPortTop = 0xD8;
@@ -75,8 +71,6 @@ namespace DCLF::Features::Shadows::Native
 			constexpr std::size_t kLightRectRight = 0x548;
 			constexpr std::size_t kLightRectTop = 0x54C;
 			constexpr std::size_t kLightRectBottom = 0x550;
-			constexpr std::size_t kAccumulatorSize = 0x180;
-			constexpr std::uint32_t kAccumulatorCtorArg = 99;      // what the shadow lights pass the constructor
 			constexpr std::size_t kAccumulatorDrawDecals = 0x12C;  // bool, cleared on creation
 			constexpr std::size_t kAccumulatorUnk12D = 0x12D;      // bool, set on creation
 			constexpr std::size_t kAccumulatorSceneNode = 0x148;   // ShadowSceneNode* activeShadowSceneNode
@@ -89,9 +83,8 @@ namespace DCLF::Features::Shadows::Native
 			constexpr std::size_t kAccumulatorLightBit = 0x164;       // the light's mask bit
 			constexpr std::size_t kProcessPortalEntry = 0x30190;      // BSCullingProcess's BSPortalGraphEntry*
 			constexpr std::size_t kProcessBackAccumulator = 0x30200;  // BSParabolicCullingProcess's second accumulator (NiPointer)
-			constexpr std::uint32_t kAccumulatorContext = 0x1D;
-			constexpr std::uint32_t kNotCulled = 0;  // BSLight::frustrumCull: visible
-			constexpr std::uint32_t kCulled = 0xFF;  // BSLight::frustrumCull: culled
+			constexpr std::uint32_t kNotCulled = 0;                   // BSLight::frustrumCull: visible
+			constexpr std::uint32_t kCulled = 0xFF;                   // BSLight::frustrumCull: culled
 			// ShadowmapDescriptor::unitsPerTexel holds a float's bits; ReturnShadowmaps resets it to 1.
 			constexpr std::uint32_t kUnitsPerTexelOne = std::bit_cast<std::uint32_t>(1.0f);
 
@@ -117,38 +110,15 @@ namespace DCLF::Features::Shadows::Native
 			RE::NiCamera::RUNTIME_DATA2& CameraData(const RE::NiCamera& a_camera) { return const_cast<RE::NiCamera&>(a_camera).GetRuntimeData2(); }
 			float LightRadius(const RE::NiLight& a_light) { return const_cast<RE::NiLight&>(a_light).GetLightRuntimeData().radius.x; }
 
-			/** @brief The accumulator a spot light's UpdateCamera makes on first use: render mode 0xD, no decals. */
-			void MakeSpotAccumulator(Descriptor& a_descriptor)
+			/** @brief Makes a_descriptor's accumulator for a light's first use, with a_renderMode and no decals. */
+			void MakeAccumulator(Descriptor& a_descriptor, std::uint32_t a_renderMode)
 			{
-				const SceneRenderer::Engine::ScopedMemoryContext context(kAccumulatorContext);
-				void* memory = RE::MemoryManager::GetSingleton()->Allocate(kAccumulatorSize, 0, false);
-				RE::BSShaderAccumulator* accumulator = memory ? MakeAccumulator()(memory, kAccumulatorCtorArg) : nullptr;
-				a_descriptor.shaderAccumulator.reset(accumulator);
-				auto* made = a_descriptor.shaderAccumulator.get();
-				At<std::uint32_t>(made, kAccumulatorRenderMode) = kSpotRenderMode;
-				At<bool>(made, kAccumulatorDrawDecals) = false;
-				At<bool>(made, kAccumulatorUnk12D) = true;
-			}
-
-			/** @brief Port of NiCamera::SetViewFrustum (AE FUN_140d2b0e0, SE FUN_140c651d0). The near plane is kept within the camera's limits. */
-			void SetViewFrustum(RE::NiCamera& a_camera, const RE::NiFrustum& a_frustum)
-			{
-				auto& data = CameraData(a_camera);
-				float nearPlane = a_frustum.fNear;
-				data.viewFrustum.fNear = nearPlane;
-				const float farLimit = a_frustum.fFar / data.maxFarNearRatio;
-				if (!(nearPlane >= farLimit)) {
-					data.viewFrustum.fNear = farLimit;
-					nearPlane = farLimit;
+				a_descriptor.shaderAccumulator.reset(EngineCameras::NewAccumulator());
+				if (auto* made = a_descriptor.shaderAccumulator.get()) {
+					At<std::uint32_t>(made, kAccumulatorRenderMode) = a_renderMode;
+					At<bool>(made, kAccumulatorDrawDecals) = false;
+					At<bool>(made, kAccumulatorUnk12D) = true;
 				}
-				if (!(nearPlane >= data.minNearPlaneDist))
-					data.viewFrustum.fNear = data.minNearPlaneDist;
-				data.viewFrustum.fLeft = a_frustum.fLeft;
-				data.viewFrustum.fRight = a_frustum.fRight;
-				data.viewFrustum.fTop = a_frustum.fTop;
-				data.viewFrustum.fBottom = a_frustum.fBottom;
-				data.viewFrustum.fFar = a_frustum.fFar;
-				data.viewFrustum.bOrtho = a_frustum.bOrtho;
 			}
 
 			/** @brief NiAVObject::Update with zeroed update data, as the shadow lights call it on their cameras. */
@@ -313,11 +283,11 @@ namespace DCLF::Features::Shadows::Native
 			RE::NiFrustum frustum = CameraData(camera).viewFrustum;
 			frustum.fNear = spot.nearDistance;
 			frustum.fFar = spot.farDistance > 0.0f ? spot.farDistance : LightRadius(*niLight);
-			SetViewFrustum(camera, frustum);
+			EngineCameras::SetViewFrustum(camera, frustum);
 			UpdateNode(camera);
 		}
 		if (!descriptor.shaderAccumulator)
-			MakeSpotAccumulator(descriptor);
+			MakeAccumulator(descriptor, kSpotRenderMode);
 		if (auto* accumulator = descriptor.shaderAccumulator.get())
 			At<RE::ShadowSceneNode*>(accumulator, kAccumulatorSceneNode) = SceneNodes()[0];
 		const std::uint32_t size = ShadowMapSize();
@@ -396,10 +366,8 @@ namespace DCLF::Features::Shadows::Native
 			const float m00 = m[0][0], m10 = m[1][0], m20 = m[2][0];
 			const float m01 = m[0][1], m11 = m[1][1], m21 = m[2][1];
 			auto& descriptor = data.focusShadowmapDescriptors[i];
-			if (!descriptor.camera) {
-				void* memory = RE::MemoryManager::GetSingleton()->Allocate(kCameraSize, 0, false);
-				descriptor.camera.reset(memory ? MakeCamera()(memory) : nullptr);
-			}
+			if (!descriptor.camera)
+				descriptor.camera.reset(EngineCameras::NewCamera());
 			auto* camera = descriptor.camera.get();
 			const auto* target = *reinterpret_cast<const RE::NiAVObject* const*>(FocusTargets() + static_cast<std::size_t>(i) * 16 + 8);
 			if (!camera || !target)
@@ -432,7 +400,7 @@ namespace DCLF::Features::Shadows::Native
 			frustum.fRight = radius;
 			frustum.fBottom = -radius;
 			frustum.fTop = radius;
-			SetViewFrustum(*camera, frustum);
+			EngineCameras::SetViewFrustum(*camera, frustum);
 			// The port shrinks with the target's distance from the world camera: 50 * 2^t texels, t falling from 4 to 0 over the falloff distance.
 			const auto& targetPosition = target->world.translate;
 			const float dx = targetPosition.x - a_worldCamera.world.translate.x;
@@ -546,16 +514,8 @@ namespace DCLF::Features::Shadows::Native
 		for (std::uint32_t i = 0; i < targets; ++i) {
 			auto& descriptor = focus[i];
 			descriptor.isEnabled = true;
-			if (!descriptor.shaderAccumulator) {
-				const SceneRenderer::Engine::ScopedMemoryContext context(kAccumulatorContext);
-				void* memory = RE::MemoryManager::GetSingleton()->Allocate(kAccumulatorSize, 0, false);
-				descriptor.shaderAccumulator.reset(memory ? MakeAccumulator()(memory, kAccumulatorCtorArg) : nullptr);
-				if (auto* made = descriptor.shaderAccumulator.get()) {
-					At<std::uint32_t>(made, kAccumulatorRenderMode) = kFocusRenderMode;
-					At<bool>(made, kAccumulatorDrawDecals) = false;
-					At<bool>(made, kAccumulatorUnk12D) = true;
-				}
-			}
+			if (!descriptor.shaderAccumulator)
+				MakeAccumulator(descriptor, kFocusRenderMode);
 			if (auto* accumulator = descriptor.shaderAccumulator.get())
 				At<RE::ShadowSceneNode*>(accumulator, kAccumulatorSceneNode) = SceneNodes()[0];
 		}

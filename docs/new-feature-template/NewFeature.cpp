@@ -67,7 +67,6 @@ std::string NewFeature::DescribeState() const
 	json j;
 	j["enabledThisFrame"] = settings.Enabled.Adopted();
 	j["saturation"] = settings.Saturation.Adopted();
-	j["onGraph"] = NewFeaturePasses::Get().IsActive();
 	return j.dump(1);
 }
 

@@ -18,7 +18,6 @@
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 #include "I18n/I18n.h"
 #include "Menu/TextureViewer.h"
-#include "State.h"
 
 #define I18N_KEY_PREFIX "feature.physical_sky."
 #include "Util.h"

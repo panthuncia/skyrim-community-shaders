@@ -30,6 +30,11 @@
 #include <sl_xess.h>
 #pragma warning(pop)
 
+namespace RenderGraph::Engine::Native
+{
+	struct ExternalImageInfo;
+}
+
 namespace StreamlineDetail
 {
 	struct SLState
@@ -152,17 +157,6 @@ namespace StreamlineDetail
 	bool cs_BuildConstants(sl::Constants& a_consts, uint32_t a_outputWidth, uint32_t a_outputHeight,
 		float a_jitterX, float a_jitterY, bool a_reset);
 
-	/**
-	 * @brief Sets one evaluate's SDK options (mode, output size, pre-exposure), built from its frame's values. Called right before the
-	 * evaluate records, so a later frame's options never replace this frame's first.
-	 */
-	using cs_SetOptions = std::function<sl::Result()>;
-
-	/** @brief Sets the frame's constants and queues the evaluate as the post stage's pass (UpscalingPasses::QueueEvaluate). */
-	sl::Result cs_EvaluateFeatureAsPass(sl::Feature a_feature, const sl::ViewportHandle& a_viewport,
-		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight, uint32_t a_qualityMode,
-		float a_jitterX, float a_jitterY, bool& a_outputReady, bool& a_skipped, cs_SetOptions a_options);
-
-	/** @brief The image aspect a view of a_format uses: depth for depth formats, else colour. */
-	VkImageAspectFlags cs_ImageAspect(VkFormat a_format);
+	/** @brief Describes a pass's image to Streamline. On Vulkan a_resource points at a_range, so keep both while it is used. */
+	void cs_DescribeImage(const RenderGraph::Engine::Native::ExternalImageInfo& a_info, bool a_d3d12, sl::Resource& a_resource, sl::SubresourceRange& a_range);
 }  // namespace StreamlineDetail

@@ -71,8 +71,6 @@ namespace SceneRenderer
 		float specularStart = 0.09f, specularEnd = 0.10f, envmapStart = 0.09f, envmapEnd = 0.10f;
 		float refractionStart = 0.025f, refractionEnd = 0.03f;  // fRefractionLODFade*
 		float decalStart = 0.05f, decalEnd = 0.06f;             // fDecalLODFade*
-		// GetRenderPasses_ShadowMapOrMask's global (0x2033498): 1 means no caster without kCastShadows, 2 the volumetric copy only.
-		std::uint8_t shadowGlobal = 0;
 		// StaticShadowBits: the main accumulator's deferred-shadow byte at +0x178, and whether it exists.
 		bool accumulator = false;
 		std::uint8_t accumulatorDeferredShadow = 0, noSunShadowDir = 0, screenDoorFades = 0;

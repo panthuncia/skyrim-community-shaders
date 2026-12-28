@@ -17,7 +17,6 @@ struct VolumetricFogConstants
 	uint4 FarGridSizeAndFlags;  // far volume (quarter lattice)
 	float4 FarInvGridSizeAndNearFade;
 	float4 FarGridZParams;
-	float4 FarRange;  // x = far volume start depth, y = far volume end depth, zw = unused
 };
 
 // Its rows as a matrix.

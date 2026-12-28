@@ -8,9 +8,6 @@
 // The engine functions this follows (AE 1.6.1170): GetRenderPasses 0x1414c6890 (AE 107044), SetupTechnique 0x14150cb20 (AE 108346),
 // SetupGeometry 0x14150ccc0 (AE 108347).
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Precipitation/Precipitation.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -524,7 +521,7 @@ namespace DCLF::Features::Precipitation
 		bool rainDrawn = false;
 		// GetRenderPasses' order: each geometry's layers, from the first.
 		for (const auto& taken : captured->falls) {
-			// The shared wind's gusts and shifts, as Hooks.cpp adds them to the engine's draws.
+			// The shared wind's gusts and shifts.
 			Fall fall = taken;
 			PlaceFall(fall, frame);
 			if (auto& wind = globals::features::wind; wind.DriftsPrecipitation())

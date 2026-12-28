@@ -70,7 +70,7 @@ namespace RenderGraph::Engine::ImageSpace
 					return;
 				const bool covered = EffectOf(shader) >= 0;
 				EnterScope();
-				WithEffect(shader, false, covered ? Ineligible(a_quad, kEffects[static_cast<std::size_t>(EffectOf(shader))].geometry) : std::string_view{},
+				WithEffect(shader, covered ? Ineligible(a_quad, kEffects[static_cast<std::size_t>(EffectOf(shader))].geometry) : std::string_view{},
 					[&] { RenderStep(shader, a_param); });
 				LeaveScope();
 			}
@@ -99,11 +99,8 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			static void thunk(RE::BSImagespaceShader* a_shader, std::uint32_t, std::uint32_t, std::uint32_t)
 			{
-				if (!CanTake(a_shader))
-					return;
-				EnterScope();
-				NoPassDraw(a_shader, true, "a dispatch outside every CS step");
-				LeaveScope();
+				if (CanTake(a_shader))
+					NoPassDraw(a_shader, true, "a dispatch outside every CS step");
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -326,8 +323,7 @@ namespace RenderGraph::Engine::ImageSpace
 					logger::warn("[ORG] image effects: {} had hooked {} before Community Shaders, whose hook calls on through it; what that hook leaves out is missing",
 						CodeCheck::ModuleName(original), entry.what);
 			}
-			const auto copy = EffectNamed("ISCopy");
-			const RE::ImageSpaceEffect* effect = copy >= 0 ? ShaderOf(static_cast<std::size_t>(copy)) : nullptr;
+			const RE::ImageSpaceEffect* effect = ManagerShader(Effects::ISCopy);
 			if (!effect)
 				return;
 			const auto slot = *reinterpret_cast<const std::uintptr_t*>(effect) + sizeof(std::uintptr_t);
@@ -364,11 +360,8 @@ namespace RenderGraph::Engine::ImageSpace
 		stl::detour_thunk<DispatchCSShader>(REL::RelocationID(75532, 77329));
 		stl::detour_thunk<RenderEffect>(REL::RelocationID(99025, 105676));
 		stl::detour_thunk<RenderTextureEffect>(REL::RelocationID(99029, 105680));
-		auto& state = IS();
-		state.installed = ShaderRender::func.address() && ExplicitRender::func.address() && DispatchComputeShader::func.address() &&
-		                  DrawTriShape::func.address() && DispatchCSShader::func.address() && RenderEffect::func.address() &&
-		                  RenderTextureEffect::func.address();
-		if (!state.installed)
+		if (!ShaderRender::func.address() || !ExplicitRender::func.address() || !DispatchComputeShader::func.address() || !DrawTriShape::func.address() ||
+			!DispatchCSShader::func.address() || !RenderEffect::func.address() || !RenderTextureEffect::func.address())
 			RenderGraph::Fatal("ImageSpace", "a hook could not be installed");
 		SaveHookedEntries();
 		MainTick::Add("the ImageSpace shader check", &ReplacedShadersTick);

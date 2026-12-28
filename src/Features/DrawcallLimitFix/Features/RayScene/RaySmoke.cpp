@@ -483,7 +483,7 @@ namespace DCLF::Features::RayScene
 
 	void RegisterSmoke(Api::InstallContext& a_context)
 	{
-		flipSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_SMOKE_FLIP", .kind = Api::SwitchKind::Test, .description = "1: the ray scene's smoke check gets its empty instance in the wrong place, so it must fail", .after = "CS_DCLF_RAY_SCENE_VERIFY" });
+		flipSwitch = a_context.RegisterSwitch({ .name = "CS_DCLF_RAY_SCENE_TEST_SMOKE_FLIP", .kind = Api::SwitchKind::Test, .description = "1: the ray scene's smoke check gets its empty instance in the wrong place, so it must fail" });
 		RegisterPass<InputsPass>(a_context, "ray-scene.smoke-inputs", "cs.dclf.ray-scene.smoke-inputs", Api::PassKind::Copy);
 		RegisterPass<BottomLevelPass>(a_context, "ray-scene.smoke-bottom", "cs.dclf.ray-scene.smoke-bottom", Api::PassKind::Compute);
 		RegisterPass<TopLevelPass>(a_context, "ray-scene.smoke-top", "cs.dclf.ray-scene.smoke-top", Api::PassKind::Compute);

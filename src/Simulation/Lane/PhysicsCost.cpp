@@ -4,22 +4,17 @@
 
 #include "Compat/Compat.h"
 
-#include "EnginePorts/MainTick.h"
 #include "Simulation/Lane/Physics.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Modules.h"
 #include "Utils/Switches.h"
 
-#include <algorithm>
 #include <atomic>
-#include <chrono>
-#include <thread>
 
 namespace Simulation::PhysicsCost
 {
 	namespace
 	{
-
 		/** @brief CS_HAVOK_TIMING=1: the ragdoll loop's timings, for baselines. */
 		bool Timing()
 		{
@@ -27,15 +22,13 @@ namespace Simulation::PhysicsCost
 			return timing;
 		}
 
-		bool g_installed = false;
-
 		// ---- the counters ----
 
 		struct Stats
 		{
 			// The Ragdoll animation loop.
 			std::atomic<std::uint64_t> ragdollLoops{ 0 }, ragdollActors{ 0 }, ragdollNs{ 0 }, ragdollMaxNs{ 0 };
-			// The lease: waits at the main tick and at HUDMenu::PostDisplay.
+			// The lease: waits at HUDMenu::PostDisplay.
 			std::atomic<std::uint64_t> leaseChecks{ 0 }, leaseWaits{ 0 }, leaseWaitNs{ 0 }, leaseMaxNs{ 0 };
 		};
 		Stats g_stats;
@@ -65,9 +58,6 @@ namespace Simulation::PhysicsCost
 
 		// ---- the plugin lease ----
 
-		std::atomic<bool> g_leaseOn{ false };
-		HMODULE g_improvedCamera = nullptr;
-
 		void CountLease(std::uint64_t a_waitedNs)
 		{
 			g_stats.leaseChecks.fetch_add(1, std::memory_order_relaxed);
@@ -78,83 +68,64 @@ namespace Simulation::PhysicsCost
 			Util::AtomicMax(g_stats.leaseMaxNs, a_waitedNs);
 		}
 
-		/** @brief Waits while a step runs on another thread. Main thread, at a lease point. */
-		void LeaseWait()
-		{
-			if (!g_leaseOn.load(std::memory_order_relaxed))
-				return;
-			const auto start = Util::SteadyNowNs();
-			CountLease(Physics::WaitStepEnd() ? Util::SteadyNowNs() - start : 0);
-		}
-
 		/** @brief HUDMenu::PostDisplay (vtable slot 6), wrapping Improved Camera's hook there: its bumper builds the player's shape. */
 		struct PostDisplay
 		{
 			static void thunk(RE::IMenu* a_menu)
 			{
 				// The tail's step starts whenever the main thread leaves the world alone, so a wait for the running one would not keep the
-				// next from starting inside the hook. Without a tail there is nothing to hold off.
+				// next from starting inside the hook. Without a tail the step runs inside the pass, and only a running one is waited for.
 				std::uint64_t waitedNs = 0;
 				const bool held = Physics::PluginBegin(waitedNs);
-				if (held)
-					CountLease(waitedNs);
-				else
-					LeaseWait();
+				if (!held) {
+					const auto start = Util::SteadyNowNs();
+					if (Physics::WaitStepEnd())
+						waitedNs = Util::SteadyNowNs() - start;
+				}
+				CountLease(waitedNs);
 				func(a_menu);
 				if (held)
 					Physics::PluginEnd();
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
 	}
 
 	void Install()
 	{
-		if (REL::Module::IsVR())
+		if (!Timing())
 			return;
-		if (Timing()) {
-			stl::detour_thunk<RagdollLoop>(REL::RelocationID(40360, 41373));
-			if (!RagdollLoop::func.address())
-				logger::error("[PhysicsCost] the Ragdoll animation loop's hook could not be installed");
-		}
-		// Before the lane's sync point (Physics installs first), so before the lane's Player3D and its UpdateThirdPerson.
-		RenderGraph::Engine::MainTick::AddFirst("the Havok plugin lease", LeaseWait);
-		g_installed = true;
-		logger::info("[PhysicsCost] lease on, timing {}", Timing() ? "on" : "off");
+		stl::detour_thunk<RagdollLoop>(REL::RelocationID(40360, 41373));
+		if (!RagdollLoop::func.address())
+			logger::error("[PhysicsCost] the Ragdoll animation loop's hook could not be installed");
 	}
 
 	void OnDataLoaded()
 	{
-		if (!g_installed)
-			return;
-		g_improvedCamera = Compat::IsLoaded(Compat::Mod::ImprovedCamera) ? ::GetModuleHandleW(Compat::Dll(Compat::Mod::ImprovedCamera).data()) : nullptr;
-		if (!g_improvedCamera) {
+		const auto improvedCamera = Compat::IsLoaded(Compat::Mod::ImprovedCamera) ? ::GetModuleHandleW(Compat::Dll(Compat::Mod::ImprovedCamera).data()) : nullptr;
+		if (!improvedCamera) {
 			logger::info("[PhysicsCost] lease: Improved Camera is not loaded; nothing waits");
 			return;
 		}
-		g_leaseOn.store(true);
 		REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_HUDMenu[0] };
 		const auto slot = *reinterpret_cast<const std::uintptr_t*>(vtbl.address() + 6 * sizeof(void*));
-		if (Util::ModuleAt(slot) == g_improvedCamera) {
+		if (Util::ModuleAt(slot) == improvedCamera) {
 			PostDisplay::func = vtbl.write_vfunc(6, PostDisplay::thunk);
-			logger::info("[PhysicsCost] lease: Improved Camera loaded; the main tick and its HUDMenu::PostDisplay hook wait while a step runs");
+			logger::info("[PhysicsCost] lease: Improved Camera loaded; its HUDMenu::PostDisplay hook waits while a step runs");
 		} else {
-			logger::warn("[PhysicsCost] lease: Improved Camera loaded, but HUDMenu::PostDisplay ({:#x}) is not its hook; only the main tick waits", slot);
+			logger::warn("[PhysicsCost] lease: Improved Camera loaded, but HUDMenu::PostDisplay ({:#x}) is not its hook; nothing waits", slot);
 		}
 	}
 
 	void Report(std::string_view a_segment)
 	{
-		if (!g_installed)
-			return;
 		const auto& s = g_stats;
 		const auto per = [](std::uint64_t a_ns, std::uint64_t a_n) { return a_n ? a_ns / 1e6 / a_n : 0.0; };
 		if (Timing())
 			logger::info("[PhysicsCost] segment '{}' ragdoll animation loop: {} loops, {:.1f} actors a loop, {:.4f} ms a loop (max {:.3f})",
 				a_segment, s.ragdollLoops.load(), s.ragdollLoops.load() ? static_cast<double>(s.ragdollActors.load()) / s.ragdollLoops.load() : 0.0,
 				per(s.ragdollNs.load(), s.ragdollLoops.load()), s.ragdollMaxNs.load() / 1e6);
-		if (g_leaseOn.load())
+		if (s.leaseChecks.load())
 			logger::info("[PhysicsCost] segment '{}' lease: {} checks, {} waits, {:.3f} ms mean, {:.3f} ms max", a_segment, s.leaseChecks.load(), s.leaseWaits.load(),
 				per(s.leaseWaitNs.load(), s.leaseWaits.load()), s.leaseMaxNs.load() / 1e6);
 	}

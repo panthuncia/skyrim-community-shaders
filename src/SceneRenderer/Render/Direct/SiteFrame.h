@@ -2,7 +2,7 @@
 
 // The direct sites' shared internals: frame slots, cull dispatch, the late passes' recording helpers and each site file's hooks.
 // Sites.cpp owns the frame and the main depth, colour and forward sites. ShadowSite.cpp, ViewSites.cpp and Families.cpp hold the rest.
-// Included by those files only. Include Main/Resources.h first so volk comes before any Vulkan header.
+// Included by those files only.
 
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Render/Direct/Cull.h"

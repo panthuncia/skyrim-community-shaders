@@ -140,11 +140,8 @@ namespace SceneRenderer::Draws
 			return;
 		static_assert(std::tuple_size_v<decltype(a_state.shadowModeStates)> == kShadowModeCount);
 		auto& modeStates = a_state.shadowModeStates;
-		for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
-			const auto& states = a_inputs.rasterStates[m];
-			modeStates[m].clear();
-			std::set_union(states.casters.begin(), states.casters.end(), states.volumetric.begin(), states.volumetric.end(), std::back_inserter(modeStates[m]));
-		}
+		for (std::uint32_t m = 0; m < kShadowModeCount; ++m)
+			modeStates[m] = a_inputs.rasterStates[m].All();
 		// A resolution that found every pipeline for the same inputs would find the same ones again, so it is skipped.
 		// A found pipeline stays in the set. A failed one may be built in any later catalog.
 		auto& resolvedFor = a_state.shadowResolvedScratch;

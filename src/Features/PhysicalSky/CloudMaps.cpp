@@ -1,12 +1,7 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "Features/PhysicalSky/CloudMaps.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/Native.h"
-
-CloudMaps::CloudMaps() = default;
-CloudMaps::~CloudMaps() = default;
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/PhysicalSky.h"
@@ -36,6 +31,9 @@ CloudMaps::~CloudMaps() = default;
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
+
+CloudMaps::CloudMaps() = default;
+CloudMaps::~CloudMaps() = default;
 
 namespace
 {
@@ -394,7 +392,7 @@ CloudMap2D CloudMaps::MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const ch
 		desc.MipLevels = FullChain(desc.Width, desc.Height);
 	const auto name = UniqueName(a_name);
 	auto twin = std::make_shared<GraphResources::Texture2D>(desc, name,
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV | GraphResources::Export::UAV, .array = a_array });
+		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV, .array = a_array });
 	if (!twin->D3D11())
 		Fatal(fmt::format("{} could not be made on the render graph", name));
 	return Remember(std::move(twin));
@@ -410,7 +408,7 @@ CloudMap3D CloudMaps::MakeTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, const ch
 		desc.MipLevels = FullChain(desc.Width, desc.Height, desc.Depth);
 	const auto name = UniqueName(a_name);
 	auto twin = std::make_shared<GraphResources::Texture3D>(desc, name,
-		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV | GraphResources::Export::UAV });
+		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV });
 	if (!twin->D3D11())
 		Fatal(fmt::format("{} could not be made on the render graph", name));
 	return Remember(std::move(twin));

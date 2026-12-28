@@ -148,18 +148,6 @@ namespace DCLF::Features::TreeWind
 
 		void AssignColumns(void* a_to, const void* a_from) { *static_cast<LodWindColumns*>(a_to) = *static_cast<const LodWindColumns*>(a_from); }
 
-		bool SameColumns(const void* a_left, const void* a_right)
-		{
-			const auto& x = *static_cast<const LodWindColumns*>(a_left);
-			const auto& y = *static_cast<const LodWindColumns*>(a_right);
-			if (x.end != y.end || x.generations != y.generations || x.free != y.free || x.retiring != y.retiring || x.shapes.size() != y.shapes.size())
-				return false;
-			for (auto a = x.shapes.begin(), b = y.shapes.begin(); a != x.shapes.end(); ++a, ++b)
-				if (a->first != b->first || a->second.generation != b->second.generation)
-					return false;
-			return true;
-		}
-
 		// The generations go on, so the commits send what is listed after a clear.
 		void ClearColumns(void* a_columns)
 		{
@@ -666,7 +654,7 @@ namespace DCLF::Features::TreeWind
 
 	void RegisterLodWind(Api::InstallContext& a_context)
 	{
-		lodFamily = a_context.RegisterTableFamily({ .name = "tree LOD wind", .make = &MakeColumns, .assign = &AssignColumns, .same = &SameColumns, .clear = &ClearColumns, .recycle = &RecycleRange, .recordWord = kLodRecordWord, .recordTag = false, .rows = &ColumnRows });
+		lodFamily = a_context.RegisterTableFamily({ .name = "tree LOD wind", .make = &MakeColumns, .assign = &AssignColumns, .clear = &ClearColumns, .recycle = &RecycleRange, .recordWord = kLodRecordWord, .recordTag = false, .rows = &ColumnRows });
 		lodComponent = a_context.RegisterCoordinatorComponent({ .name = "tree-lod-wind",
 			.make = &MakeLodComponent,
 			.residency = { .resident = &ListShape, .left = &UnlistShape },

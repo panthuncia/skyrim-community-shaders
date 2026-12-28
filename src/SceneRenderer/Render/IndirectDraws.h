@@ -461,12 +461,8 @@ namespace SceneRenderer
 		bool ViewCovered(Api::ViewSetId a_view) const;
 		/** @brief Whether the view's phase can be drawn, meaning a feature took the view and its targets are published. */
 		bool ViewDrawable(Api::ViewSetId a_view) const;
-		/**
-		 * @brief Scene lane. Whether a_slot's pipelines for the view are in a_catalog. Reads nothing the render thread writes per frame.
-		 * a_why: 1 no catalog or targets, 2 forward key not drawable, 3 no key, 4 not in catalog, 5 no Z-prepass group pipeline.
-		 */
-		bool ViewSlotReady(Api::ViewSetId a_view, const void* a_tables, const void* a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot,
-			std::uint32_t* a_why = nullptr) const;
+		/** @brief Scene lane. Whether a_slot's pipelines for the view are in a_catalog. Reads nothing the render thread writes per frame. */
+		bool ViewSlotReady(Api::ViewSetId a_view, const void* a_tables, const void* a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot) const;
 
 		/** @brief Posts the revision inputs when they moved. Call where such a value is captured outside IndirectDraws. */
 		void NoteRevisionInputs();

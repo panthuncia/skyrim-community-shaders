@@ -1,7 +1,7 @@
 #pragma once
 
 // Linear Lighting: while it is on, its upload hooks rewrite colours the engine's Setup functions wrote, from sRGB to its working
-// space. DCLF's rows never pass through those hooks, so the conversions are ported here: an After material contributor for
+// space. DCLF's rows never pass through those hooks, so the conversions are here: an After material contributor for
 // Lighting's SpecularColor (LightingMaterialUpload), and the working space the Effect port and the shading rows convert with.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

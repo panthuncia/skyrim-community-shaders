@@ -54,13 +54,9 @@ namespace DCLF::Diagnostics
 		struct SetClassReadback
 		{
 			winrt::com_ptr<ID3D11Buffer> sequences, count, classCounts;
-			std::vector<SetClassRanges> classes;
 			std::shared_ptr<const SetClassPlan> plan;
-			std::vector<std::uint32_t> pipelines, classOf;
-			// Per object, the set indices of the payload inputs naming it. Each of its draws' class and index must come from these.
+			// Per object, the set indices of the payload inputs naming it. Each of its draws must be in the bucket of one of these.
 			ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> setsOf;
-			std::uint32_t sequenceDecals = 0;
-			bool sorted = false;  // each class's main sub-range is in pipeline order
 			std::uint32_t framesLeft = 0, tries = 0;
 			std::uint32_t armedEpoch = 0;  // setClassEpochs when copied
 		};

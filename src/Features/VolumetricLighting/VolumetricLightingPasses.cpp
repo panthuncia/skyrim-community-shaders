@@ -3,9 +3,6 @@
 
 #include <winrt/base.h>
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Textures/NullTextures.h"
 #include "Feature.h"
@@ -32,10 +29,8 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
-#include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RasterProgram.h"
 #include "RenderGraph/Relocation/Holders.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
@@ -257,7 +252,7 @@ namespace
 	};
 
 	/**
-	* @brief What a registration reads that is not a variable yet: the sky's noise gradient, the published ids of Terrain and
+	* @brief What a registration reads that is not a revision variable: the sky's noise gradient, the published ids of Terrain and
 	* Cloud Shadows, and whether Physical Sky's clouds wrote their shadow volume. The VL render finds them. A change invalidates
 	* the client's key, and the next revision registers it again.
 	*/

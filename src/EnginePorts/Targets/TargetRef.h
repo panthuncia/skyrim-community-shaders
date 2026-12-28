@@ -117,9 +117,8 @@ namespace RenderGraph::Engine::Targets
 	ShapeTable WorldShapes(const ShapeTable& a_recorded, std::array<std::uint32_t, 2> a_display, std::array<std::uint32_t, 2> a_render);
 
 	/**
-	* @brief kSAO_CAMERAZ's mip count: it is a declared target, and a slot keeps one mip count for all its versions, and
-	* the camera depth follows the render size, so the count is fixed: 9 levels, which every size at least 256 on its longer side
-	* has. The SAO samples levels 1 to 4, and its contrast level is at most 8 at a render height of 2160.
+	* @brief kSAO_CAMERAZ's mip count. A slot keeps one mip count for all its versions while the camera depth follows the render
+	* size, so the count is fixed at 9, which every size of at least 256 on its longer side has. The SAO samples levels 1 to 4, and its contrast level is at most 8 at a render height of 2160.
 	*/
 	inline constexpr std::uint32_t kNativeCameraZLevels = 9;
 

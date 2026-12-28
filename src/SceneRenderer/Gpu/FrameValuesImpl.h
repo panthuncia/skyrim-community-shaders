@@ -946,7 +946,6 @@ namespace SceneRenderer
 		std::vector<ShadowEvents::Sampled> shadowSampled;
 		std::vector<std::uint32_t> shadowTurned;
 		std::vector<const ShadingItem*> shadingItemsScratch;
-		std::vector<org::StreamingUploadRange> uploadRanges;
 		// Written from many threads after the one Mutable() call each.
 		struct SampleOut
 		{

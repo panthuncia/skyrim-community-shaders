@@ -11,8 +11,8 @@
 *
 * The engine polls input in the serving thread's "Poll controls" frame job (SE 35575, AE 36578), after Main::UpdatePlayer, so a poll
 * feeds the next update. The early poll runs it at the start of PlayerCharacter::Update on the main thread instead, and the job skips
-* its poll for that update: one poll an update, as before, one update sooner. Paused or frozen updates poll inline in Main::Update and
-* start no frame jobs, so the early poll leaves them alone.
+* its poll for that update: still one poll an update, one update sooner than the game's. Paused or frozen updates poll inline in
+* Main::Update and start no frame jobs, so the early poll leaves them alone.
 *
 * With late look on, the early poll always runs (the setting aside) and LateLook::Apply turns the camera by the poll's look input right
 * after it, before the player's update: the poll's look vector must not reach any of the game's consumers once Apply cleared it.

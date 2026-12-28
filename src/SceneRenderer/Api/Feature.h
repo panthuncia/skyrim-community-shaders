@@ -70,8 +70,6 @@ namespace SceneRenderer::Api
 		virtual bool RegisterOwnedRootsObserver(const OwnedRootsObserver& a_observer) = 0;
 		/** @brief Registers an engine channel under a unique name. */
 		virtual EngineChannelId RegisterEngineChannel(const EngineChannel& a_channel) = 0;
-		/** @brief Finds a channel registered so far under a_name. */
-		virtual EngineChannelId FindEngineChannel(std::string_view a_name) const = 0;
 		/**
 		 * @brief Looks up a channel by name, from any feature, for the feature's own hooks to push to.
 		 * Pushes are dropped until every install has run, and for good if no channel by that name accepts pushes.

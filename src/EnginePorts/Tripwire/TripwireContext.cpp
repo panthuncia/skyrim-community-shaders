@@ -100,7 +100,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	HRESULT STDMETHODCALLTYPE DeviceContextHandle::QueryInterface(REFIID a_riid, void** a_out)
 	{
-		if (const auto* native = NativeOf(core); native && native->queryContext && a_out && a_riid == __uuidof(ID3DUserDefinedAnnotation))
+		if (const auto* native = NativeOf(core); native && a_out && a_riid == __uuidof(ID3DUserDefinedAnnotation))
 			return native->queryContext(a_riid, a_out);
 		if (NativeOf(core) && a_out && a_riid == __uuidof(ID3D10Multithread) && ForeignDraws::IsForeign(Detail::ThroughPatches(_ReturnAddress())))
 			return ForeignDraws::QueryMultithread(static_cast<ID3D11DeviceContext*>(this), a_out);
@@ -141,7 +141,7 @@ namespace RenderGraph::Engine::Tripwire
 		if (const auto* hooks = Detail::mapHooks.load(std::memory_order_acquire); hooks && hooks->map && twNative && a_out &&
 																				  hooks->map(a_resource, a_subresource, a_type, a_flags, a_out))
 			return S_OK;
-		if (twNative && twNative->map)
+		if (twNative)
 			return twNative->map(a_resource, a_subresource, a_type, a_flags, a_out);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 		Detail::Zero(a_out);
@@ -162,7 +162,7 @@ namespace RenderGraph::Engine::Tripwire
 		if (const auto* hooks = Detail::mapHooks.load(std::memory_order_acquire); hooks && hooks->unmap && twNative &&
 																				  hooks->unmap(a_resource, a_subresource))
 			return;
-		if (twNative && twNative->unmap)
+		if (twNative)
 			return twNative->unmap(a_resource, a_subresource);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
@@ -206,7 +206,7 @@ namespace RenderGraph::Engine::Tripwire
 			const std::uint64_t from = a_box ? a_box->left : 0;
 			const std::uint64_t size = a_box ? std::uint64_t(a_box->right) - a_box->left : desc.ByteWidth;
 			const bool pooled = size && Buffers::WriteGeometry(buffer, from, a_data, size);
-			if (!pooled && !(twNative && twNative->updateSubresource)) {
+			if (!pooled && !twNative) {
 				core.Trip(twSite.slot, twSite.method, twCaller);
 				return;
 			}
@@ -229,7 +229,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_FOREIGN_ORDERED(a_resource, nullptr, Update(a_subresource, a_box, a_data, a_rowPitch, a_depthPitch));
 		if (DropsUnbacked("UpdateSubresource", false, { a_resource }))
 			return;
-		if (twNative && twNative->updateSubresource)
+		if (twNative)
 			return twNative->updateSubresource(a_resource, a_subresource, a_box, a_data, a_rowPitch, a_depthPitch);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
@@ -240,7 +240,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_FOREIGN_ORDERED(a_destination, a_source, context->CopyResource(a_destination, twWork.source));
 		if (DropsUnbacked("CopyResource", false, { a_destination, a_source }))
 			return;
-		if (twNative && twNative->copyResource)
+		if (twNative)
 			return twNative->copyResource(a_destination, a_source);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
@@ -253,7 +253,7 @@ namespace RenderGraph::Engine::Tripwire
 			context->CopySubresourceRegion(a_destination, a_destinationSubresource, a_x, a_y, a_z, twWork.source, a_sourceSubresource, a_box));
 		if (DropsUnbacked("CopySubresourceRegion", false, { a_destination, a_source }))
 			return;
-		if (twNative && twNative->copySubresourceRegion)
+		if (twNative)
 			return twNative->copySubresourceRegion(a_destination, a_destinationSubresource, a_x, a_y, a_z, a_source, a_sourceSubresource, a_box);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
@@ -270,7 +270,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_FOREIGN_ORDERED(twMipsResource.get(), nullptr, context->GenerateMips(a_view));
 		if (DropsUnbacked("GenerateMips", false, { a_view }))
 			return;
-		if (twNative && twNative->generateMips)
+		if (twNative)
 			return twNative->generateMips(a_view);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
@@ -303,7 +303,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 		if (DropsUnbacked("ClearRenderTargetView", true, { a_view }))
 			return;
-		if (twNative && twNative->clearRenderTargetView)
+		if (twNative)
 			return twNative->clearRenderTargetView(a_view, a_color);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
@@ -323,7 +323,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 		if (DropsUnbacked("ClearUnorderedAccessViewUint", true, { a_view }))
 			return;
-		if (twNative && twNative->clearUnorderedAccessViewUint)
+		if (twNative)
 			return twNative->clearUnorderedAccessViewUint(a_view, a_values);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
@@ -343,7 +343,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 		if (DropsUnbacked("ClearUnorderedAccessViewFloat", true, { a_view }))
 			return;
-		if (twNative && twNative->clearUnorderedAccessViewFloat)
+		if (twNative)
 			return twNative->clearUnorderedAccessViewFloat(a_view, a_values);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
@@ -363,7 +363,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 		if (DropsUnbacked("ClearDepthStencilView", true, { a_view }))
 			return;
-		if (twNative && twNative->clearDepthStencilView)
+		if (twNative)
 			return twNative->clearDepthStencilView(a_view, a_flags, a_depth, a_stencil);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
@@ -372,8 +372,8 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_CONTEXT_SITE(Begin);
 		TW_FOREIGN_IMMEDIATE(return, Begin(a_query), a_query);
-		// Native does not measure intervals, so Begin records nothing.
-		if (twNative && twNative->end)
+		// Intervals are not measured, so Begin records nothing.
+		if (twNative)
 			return;
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
@@ -384,7 +384,7 @@ namespace RenderGraph::Engine::Tripwire
 		if (twNative && a_query && !IsHandle(a_query) && ForeignDraws::NativeImmediate(twCaller))
 			NoteMeasured(twCaller, a_query);
 		TW_FOREIGN_IMMEDIATE(return, End(a_query), a_query);
-		if (twNative && twNative->end)
+		if (twNative)
 			return twNative->end(a_query);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
@@ -393,7 +393,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_CONTEXT_SITE(GetData);
 		TW_FOREIGN_IMMEDIATE(Detail::ZeroBytes(a_data, a_size); return E_INVALIDARG, GetData(a_query, a_data, a_size, a_flags), a_query);
-		if (twNative && twNative->getData)
+		if (twNative)
 			return twNative->getData(a_query, a_data, a_size, a_flags);
 		core.Trip(twSite.slot, twSite.method, twCaller);
 		Detail::ZeroBytes(a_data, a_size);
@@ -401,16 +401,16 @@ namespace RenderGraph::Engine::Tripwire
 	}
 
 	// One stage's bound views, constant buffers or samplers.
-#define TW_STAGE_SLOTS(Stage, Name, Item, Slots)                                                                                      \
-	void STDMETHODCALLTYPE DeviceContextHandle::Stage##Set##Name(UINT a_start, UINT a_count, Item* const* a_items)                    \
-	{                                                                                                                                 \
-		TW_FOREIGN(Stage##Set##Name, Stage##Set##Name(a_start, a_count, twUnwrap.Array(a_items, a_count)));                           \
-		Store(bindings.Slots, a_start, a_count, a_items);                                                                             \
-	}                                                                                                                                 \
-	void STDMETHODCALLTYPE DeviceContextHandle::Stage##Get##Name(UINT a_start, UINT a_count, Item** a_out)                            \
-	{                                                                                                                                 \
-		TW_FOREIGN_READ(Stage##Get##Name(a_start, a_count, a_out));                                                                   \
-		Load(bindings.Slots, a_start, a_count, a_out);                                                                                \
+#define TW_STAGE_SLOTS(Stage, Name, Item, Slots)                                                                   \
+	void STDMETHODCALLTYPE DeviceContextHandle::Stage##Set##Name(UINT a_start, UINT a_count, Item* const* a_items) \
+	{                                                                                                              \
+		TW_FOREIGN(Stage##Set##Name, Stage##Set##Name(a_start, a_count, twUnwrap.Array(a_items, a_count)));        \
+		Store(bindings.Slots, a_start, a_count, a_items);                                                          \
+	}                                                                                                              \
+	void STDMETHODCALLTYPE DeviceContextHandle::Stage##Get##Name(UINT a_start, UINT a_count, Item** a_out)         \
+	{                                                                                                              \
+		TW_FOREIGN_READ(Stage##Get##Name(a_start, a_count, a_out));                                                \
+		Load(bindings.Slots, a_start, a_count, a_out);                                                             \
 	}
 
 	TW_STAGE_SLOTS(VS, ShaderResources, ID3D11ShaderResourceView, vs.srvs)
@@ -424,22 +424,22 @@ namespace RenderGraph::Engine::Tripwire
 	TW_STAGE_SLOTS(CS, Samplers, ID3D11SamplerState, cs.samplers)
 
 	// One stage's bound shader. The handle has no class linkage.
-#define TW_STAGE_SHADER(Stage, Shader, Bound)                                                                                                  \
+#define TW_STAGE_SHADER(Stage, Shader, Bound)                                                                                                     \
 	void STDMETHODCALLTYPE DeviceContextHandle::Stage##SetShader(Shader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount) \
-	{                                                                                                                                          \
-		TW_FOREIGN(Stage##SetShader, Stage##SetShader(twUnwrap.Essential(a_shader), a_instances, a_instanceCount));                            \
-		std::lock_guard guard(bindings.lock);                                                                                                  \
-		bindings.Bound.copy_from(a_shader);                                                                                                    \
-	}                                                                                                                                          \
-	void STDMETHODCALLTYPE DeviceContextHandle::Stage##GetShader(Shader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount)     \
-	{                                                                                                                                          \
-		TW_FOREIGN_READ(Stage##GetShader(a_out, a_instances, a_instanceCount));                                                                \
-		Detail::ZeroAt(a_instances, a_instanceCount);                                                                                          \
-		Detail::Zero(a_instanceCount);                                                                                                         \
-		if (!a_out)                                                                                                                            \
-			return;                                                                                                                            \
-		std::lock_guard guard(bindings.lock);                                                                                                  \
-		bindings.Bound.copy_to(a_out);                                                                                                         \
+	{                                                                                                                                             \
+		TW_FOREIGN(Stage##SetShader, Stage##SetShader(twUnwrap.Essential(a_shader), a_instances, a_instanceCount));                               \
+		std::lock_guard guard(bindings.lock);                                                                                                     \
+		bindings.Bound.copy_from(a_shader);                                                                                                       \
+	}                                                                                                                                             \
+	void STDMETHODCALLTYPE DeviceContextHandle::Stage##GetShader(Shader** a_out, ID3D11ClassInstance** a_instances, UINT* a_instanceCount)        \
+	{                                                                                                                                             \
+		TW_FOREIGN_READ(Stage##GetShader(a_out, a_instances, a_instanceCount));                                                                   \
+		Detail::ZeroAt(a_instances, a_instanceCount);                                                                                             \
+		Detail::Zero(a_instanceCount);                                                                                                            \
+		if (!a_out)                                                                                                                               \
+			return;                                                                                                                               \
+		std::lock_guard guard(bindings.lock);                                                                                                     \
+		bindings.Bound.copy_to(a_out);                                                                                                            \
 	}
 
 	TW_STAGE_SHADER(VS, ID3D11VertexShader, vsShader)

@@ -9,7 +9,7 @@
 #include <map>
 #include <mutex>
 
-// NvPerf's timestamp samples (GpuTimestamps.h): the frames RenderGraphRuntime's epochs make up, assembled as they come back.
+// The timestamp samples (GpuTimestamps.h): the frames RenderGraphRuntime's epochs make up, assembled as they come back.
 namespace GpuCounters::Timestamps
 {
 	namespace
@@ -93,7 +93,7 @@ namespace GpuCounters::Timestamps
 			state.frames.clear();
 		}
 		state.collecting.store(true, std::memory_order_release);
-		logger::info("[NvPerf] timestamps: collecting");
+		logger::info("[GpuCounters] timestamps: collecting");
 		return true;
 	}
 
@@ -106,7 +106,7 @@ namespace GpuCounters::Timestamps
 			std::lock_guard lock(state.mutex);
 			state.frames.clear();
 		}
-		logger::info("[NvPerf] timestamps: no longer collecting");
+		logger::info("[GpuCounters] timestamps: no longer collecting");
 	}
 
 	bool Ready()

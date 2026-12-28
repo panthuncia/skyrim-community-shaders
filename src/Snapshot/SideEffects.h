@@ -79,7 +79,7 @@ namespace Snapshot::SideEffects
 		RenderHalfScope& operator=(const RenderHalfScope&) = delete;
 	};
 
-	/** @brief The counters since the last call, as one log line, or empty outside native. */
+	/** @brief The counters since the last call, as one log line, or empty before the hooks are in. */
 	std::string TakeStatsLine();
 
 	/** @brief The calling thread's slot in Skyrim's TLS (the module's TLS directory index), or null before it has one. */

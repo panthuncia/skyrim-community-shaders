@@ -1,5 +1,3 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "ScreenSpaceGIPasses.h"
 
@@ -16,10 +14,8 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/Game.h"
 #if defined(ORG_MODULE_SERVICES_HAS_DXC)
@@ -33,7 +29,6 @@
 
 #include <algorithm>
 #include <array>
-#include <format>
 #include <functional>
 #include <map>
 #include <optional>

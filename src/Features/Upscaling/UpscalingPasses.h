@@ -75,18 +75,12 @@ public:
 	*/
 	bool QueueEvaluate(std::string a_label, EvaluateRecord a_record);
 
-	/** @brief Whether frame generation's inputs pass can be queued: the port is set up. */
-	bool RecordsFrameGenInputs() const;
-
 	/**
 	* @brief Runs frame generation's inputs pass now, after the hudless copy. a_record runs once, in the pass's Record, on whichever
 	* thread records the UI stage. Images in order: kMAIN's depth, motion vectors, hudless.
 	* False when the pass cannot run this frame: no graph hudless, an engine target missing, or its build not switched in yet.
 	*/
 	bool QueueFrameGenInputs(std::string a_label, EvaluateRecord a_record);
-
-	/** @brief After an evaluate was queued: it writes the display pair's colour, which the display client then leaves alone. */
-	bool NoteEvaluated();
 
 	/** @brief The display client fills the display depth from kMAIN's at the next run. */
 	void QueueDisplayDepth();
@@ -111,8 +105,7 @@ public:
 		kTraceEvaluateScheduled = 1u << 3,  // EvaluateScheduled held
 		kTracePerformed = 1u << 4,          // PerformUpscaling ran
 		kTraceEvaluateReady = 1u << 5,      // the evaluate was queued (EvaluationResult::kReady)
-		kTraceEvaluated = 1u << 6,          // NoteEvaluated took it
-		kTraceRunUpscale = 1u << 7,         // RunUpscale found work queued
+		kTraceRunUpscale = 1u << 6,         // RunUpscale found work queued
 	};
 
 	/** @brief Adds a_bits to the current render frame's trace. Render thread. */
@@ -122,8 +115,8 @@ public:
 	static std::string DescribeFrame(std::uint64_t a_frame);
 
 	/**
-	* @brief Copies the finished frame without the interface for frame generation: the back buffer, or with HDR output on the last HDR
-	* composite, which has the presented 10-bit format. FFX subtracts one from the other. Render thread.
+	* @brief Copies the finished frame without the interface for frame generation: the back buffer, or with HDR output on HDR Display's
+	* composite of the scene alone, in the presented 10-bit format. FFX subtracts one from the other. Render thread.
 	* @return False when nothing was drawn.
 	*/
 	bool CopyHudless();

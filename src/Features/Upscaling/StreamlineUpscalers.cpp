@@ -210,7 +210,8 @@ namespace StreamlineDetail
 
 namespace StreamlineDetail
 {
-	VkImageAspectFlags cs_ImageAspect(VkFormat a_format)
+	/** @brief The image aspect a view of a_format uses: depth for depth formats, else colour. */
+	static VkImageAspectFlags cs_ImageAspect(VkFormat a_format)
 	{
 		switch (a_format) {
 		case VK_FORMAT_D16_UNORM:
@@ -225,17 +226,45 @@ namespace StreamlineDetail
 		}
 	}
 
+	void cs_DescribeImage(const RenderGraph::Engine::Native::ExternalImageInfo& a_info, bool a_d3d12, sl::Resource& a_resource, sl::SubresourceRange& a_range)
+	{
+		if (a_d3d12) {
+			a_resource = sl::Resource{ sl::ResourceType::eTex2d, a_info.native, static_cast<uint32_t>(a_info.state) };
+			return;
+		}
+		a_resource = sl::Resource{ sl::ResourceType::eTex2d, a_info.native, nullptr, reinterpret_cast<void*>(a_info.view), static_cast<uint32_t>(a_info.state) };
+		a_resource.width = a_info.width;
+		a_resource.height = a_info.height;
+		a_resource.nativeFormat = a_info.format;
+		a_resource.mipLevels = a_info.mips;
+		a_resource.arrayLayers = a_info.layers;
+		a_resource.usage = a_info.usage;
+		a_range.aspectMask = cs_ImageAspect(static_cast<VkFormat>(a_info.format));
+		a_range.baseMipLevel = 0;
+		a_range.levelCount = a_info.mips;
+		a_range.baseArrayLayer = 0;
+		a_range.layerCount = a_info.layers;
+		a_resource.next = &a_range;
+	}
+
+	/**
+	 * @brief Sets one evaluate's SDK options (mode, output size, pre-exposure), built from its frame's values. Called right before the
+	 * evaluate records, so a later frame's options never replace this frame's first.
+	 */
+	using cs_SetOptions = std::function<sl::Result()>;
+
 	/**
  * @brief The evaluate as the post stage's pass: the frame's constants now, then the tags and the evaluate as the evaluate pass at the
  * Upscale anchor (UpscalingPasses::QueueEvaluate), which records them on its own command list in the post stage, on the thread that
  * records it. The images are the pass's: kMAIN in, kMAIN's depth and the motion vectors, each in the common state, and out the
  * display colour. The result is known only when the pass records: an evaluate the SDK refuses is logged there, and this frame's
- * output is the previous one.
+ * output is the previous one. a_result: the result the caller logs.
  */
-	sl::Result cs_EvaluateFeatureAsPass(sl::Feature a_feature, const sl::ViewportHandle& a_viewport,
+	static Streamline::EvaluationResult cs_EvaluateFeatureAsPass(sl::Feature a_feature,
 		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight, uint32_t a_qualityMode,
-		float a_jitterX, float a_jitterY, bool& a_outputReady, bool& a_skipped, cs_SetOptions a_options)
+		float a_jitterX, float a_jitterY, cs_SetOptions a_options, sl::Result& a_result)
 	{
+		using Evaluation = Streamline::EvaluationResult;
 		using RenderGraph::Engine::Native::ExternalImageInfo;
 		// A skipped evaluate leaves the frame without an upscaled image: kMAIN keeps the render-size one. Each is logged, up to a bound.
 		const auto skip = [&](const char* a_why) {
@@ -243,31 +272,29 @@ namespace StreamlineDetail
 			if (s_logged.fetch_add(1, std::memory_order_relaxed) < 64)
 				logger::warn("[Streamline] render frame {} (Streamline frame {}): the evaluate is skipped: {}", Snapshot::Render().frame,
 					g_sl.renderFrameId.load(std::memory_order_acquire), a_why);
-			a_skipped = true;
-			return sl::Result::eOk;
+			return Evaluation::kSkipped;
 		};
 		sl::FrameToken* token = RenderFrameToken();
 		if (!token)
 			return skip("no frame token for the render frame's id");
-		static uint32_t s_evalFrameByVp[2] = { UINT32_MAX, UINT32_MAX };
-		const uint32_t vpId = a_viewport;
+		static uint32_t s_evalFrame = UINT32_MAX;
 		const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
-		if (vpId < 2 && s_evalFrameByVp[vpId] == frame)
+		if (s_evalFrame == frame)
 			return skip("the viewport already evaluated this frame id");
 		// Every way out below without a recorded evaluate lets the order go unserved, so the next evaluate resets instead.
 		const auto reset = g_upscalerHistory.Next({ static_cast<uint32_t>(a_feature), a_qualityMode, a_outputWidth, a_outputHeight }, globals::state->HistoryBreaks());
 		sl::Constants consts;
 		if (!cs_BuildConstants(consts, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY, reset != nullptr))
 			return skip("the constants could not be built");
-		if (const sl::Result constantsRes = g_sl.slSetConstants(consts, *token, a_viewport); constantsRes != sl::Result::eOk) {
-			NoteRefused(a_feature, "slSetConstants", constantsRes);
-			return constantsRes;
+		const sl::ViewportHandle viewport = g_sl.viewport;
+		a_result = g_sl.slSetConstants(consts, *token, viewport);
+		if (a_result != sl::Result::eOk) {
+			NoteRefused(a_feature, "slSetConstants", a_result);
+			return Evaluation::kFailed;
 		}
-		if (vpId == 0)
-			g_viewport0ConstantsFrame.store(frame, std::memory_order_release);
+		g_viewport0ConstantsFrame.store(frame, std::memory_order_release);
 
 		const bool d3d12 = RenderGraph::Backend::IsD3D12();
-		const sl::ViewportHandle viewport = a_viewport;
 		const char* label = a_feature == sl::kFeatureDLSS ? "Streamline DLSS" : a_feature == sl::kFeatureXeSS ? "Streamline XeSS" :
 		                                                                                                        "Streamline FSR";
 		// Runs later, in the evaluate pass's Record: everything it uses is captured by value. The token stays valid: Streamline keeps a
@@ -281,26 +308,8 @@ namespace StreamlineDetail
 			}
 			std::array<sl::Resource, UpscalingPasses::kEvaluateImages> resources{};
 			std::array<sl::SubresourceRange, UpscalingPasses::kEvaluateImages> ranges{};
-			for (std::size_t i = 0; i < a_infos.size() && i < resources.size(); ++i) {
-				const auto& info = a_infos[i];
-				if (d3d12) {
-					resources[i] = sl::Resource{ sl::ResourceType::eTex2d, info.native, static_cast<uint32_t>(info.state) };
-				} else {
-					resources[i] = sl::Resource{ sl::ResourceType::eTex2d, info.native, nullptr, reinterpret_cast<void*>(info.view), static_cast<uint32_t>(info.state) };
-					resources[i].width = info.width;
-					resources[i].height = info.height;
-					resources[i].nativeFormat = info.format;
-					resources[i].mipLevels = info.mips;
-					resources[i].arrayLayers = info.layers;
-					resources[i].usage = info.usage;
-					ranges[i].aspectMask = cs_ImageAspect(static_cast<VkFormat>(info.format));
-					ranges[i].baseMipLevel = 0;
-					ranges[i].levelCount = info.mips;
-					ranges[i].baseArrayLayer = 0;
-					ranges[i].layerCount = info.layers;
-					resources[i].next = &ranges[i];
-				}
-			}
+			for (std::size_t i = 0; i < a_infos.size() && i < resources.size(); ++i)
+				cs_DescribeImage(a_infos[i], d3d12, resources[i], ranges[i]);
 			sl::Extent renderExtent{ 0, 0, a_renderWidth, a_renderHeight };
 			sl::Extent outputExtent{ 0, 0, a_outputWidth, a_outputHeight };
 			std::array<sl::ResourceTag, UpscalingPasses::kEvaluateImages> tags{
@@ -338,24 +347,39 @@ namespace StreamlineDetail
 		if (!UpscalingPasses::Get().QueueEvaluate(label, std::move(record))) {
 			static std::once_flag logged;
 			std::call_once(logged, [label] { logger::error("[Streamline] {}: the evaluate pass cannot run (Upscaling's graph path or its inputs are missing); skipped (logged once)", label); });
-			return sl::Result::eErrorNotInitialized;
+			a_result = sl::Result::eErrorNotInitialized;
+			return Evaluation::kFailed;
 		}
-		a_outputReady = true;
-		if (vpId < 2)
-			s_evalFrameByVp[vpId] = frame;
-		return sl::Result::eOk;
+		s_evalFrame = frame;
+		return Evaluation::kReady;
+	}
+
+	/** @brief cs_EvaluateFeatureAsPass, with its result logged when it or the widths changed. */
+	static Streamline::EvaluationResult cs_Evaluate(sl::Feature a_feature,
+		uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_outputWidth, uint32_t a_outputHeight, uint32_t a_qualityMode,
+		float a_jitterX, float a_jitterY, cs_SetOptions a_options)
+	{
+		sl::Result result = sl::Result::eOk;
+		const auto evaluation = cs_EvaluateFeatureAsPass(a_feature, a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_qualityMode,
+			a_jitterX, a_jitterY, std::move(a_options), result);
+
+		struct Logged
+		{
+			sl::Result result = sl::Result::eErrorNotInitialized;
+			uint32_t dims = 0;
+		};
+		static std::array<Logged, static_cast<std::size_t>(UpscalerMemory::Kind::Count)> s_logged;
+		const auto kind = KindOf(a_feature);
+		auto& logged = s_logged[static_cast<std::size_t>(kind)];
+		const uint32_t dims = (a_renderWidth << 16) | (a_outputWidth & 0xFFFF);
+		if (result != logged.result || dims != logged.dims) {
+			logged = { result, dims };
+			logger::info("[Streamline] {} evaluate result={} render={}x{} output={}x{}", NameOf(kind),
+				static_cast<int>(result), a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight);
+		}
+		return evaluation;
 	}
 }  // namespace StreamlineDetail
-
-static Streamline::EvaluationResult cs_ClassifyEvaluation(
-	sl::Result a_result, bool a_outputReady, bool a_skipped)
-{
-	if (a_result != sl::Result::eOk)
-		return Streamline::EvaluationResult::kFailed;
-	if (a_outputReady)
-		return Streamline::EvaluationResult::kReady;
-	return a_skipped ? Streamline::EvaluationResult::kSkipped : Streamline::EvaluationResult::kFailed;
-}
 
 void Streamline::NoteWorldWithoutUpscaler()
 {
@@ -382,11 +406,8 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(uint32_t a_renderWidth, ui
 	uint32_t a_qualityMode, uint32_t a_preset,
 	float a_jitterX, float a_jitterY)
 {
-	bool outputReady = false;
-	bool evaluationSkipped = false;
-	EvaluationResult result = EvaluationResult::kFailed;
 	if (!initialized || !featureDLSS)
-		return result;
+		return EvaluationResult::kFailed;
 	// Minimizing the window shrinks the engine's targets to 8x8, which NGX rejects (eErrorNGXFailed).
 	if (std::min({ a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight }) < 16u)
 		return EvaluationResult::kSkipped;
@@ -458,24 +479,8 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(uint32_t a_renderWidth, ui
 	}
 
 	// Set where the evaluate records, with this frame's values (the pre-exposure read above, the caller's mode and output size).
-	const sl::ViewportHandle viewport = g_sl.viewport;
-	const cs_SetOptions setOptions = [viewport, options] { return g_sl.slDLSSSetOptions(viewport, options); };
-
-	const sl::Result evalRes = cs_EvaluateFeatureAsPass(sl::kFeatureDLSS, g_sl.viewport,
-		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_qualityMode, a_jitterX, a_jitterY,
-		outputReady, evaluationSkipped, setOptions);
-	result = cs_ClassifyEvaluation(evalRes, outputReady, evaluationSkipped);
-
-	static sl::Result s_loggedRes = sl::Result::eErrorNotInitialized;
-	static uint32_t s_loggedDims = 0;
-	const uint32_t dims = (a_renderWidth << 16) | (a_outputWidth & 0xFFFF);
-	if (evalRes != s_loggedRes || dims != s_loggedDims) {
-		s_loggedRes = evalRes;
-		s_loggedDims = dims;
-		logger::info("[Streamline] DLSS evaluate result={} render={}x{} output={}x{}",
-			static_cast<int>(evalRes), a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight);
-	}
-	return result;
+	return cs_Evaluate(sl::kFeatureDLSS, a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_qualityMode, a_jitterX, a_jitterY,
+		[options] { return g_sl.slDLSSSetOptions(g_sl.viewport, options); });
 }
 
 Streamline::EvaluationResult Streamline::EvaluateXeSS(uint32_t a_renderWidth, uint32_t a_renderHeight,
@@ -483,11 +488,8 @@ Streamline::EvaluationResult Streamline::EvaluateXeSS(uint32_t a_renderWidth, ui
 	uint32_t a_qualityMode,
 	float a_jitterX, float a_jitterY)
 {
-	bool outputReady = false;
-	bool evaluationSkipped = false;
-	EvaluationResult result = EvaluationResult::kFailed;
 	if (!initialized || !featureXeSS)
-		return result;
+		return EvaluationResult::kFailed;
 
 	sl::XeSSMode xessMode = sl::XeSSMode::eQuality;
 	switch (a_qualityMode) {
@@ -516,24 +518,8 @@ Streamline::EvaluationResult Streamline::EvaluateXeSS(uint32_t a_renderWidth, ui
 	// The input color is pre-exposed. The plugin gives XeSS its inverse as the exposure multiplier, as Intel's guide asks.
 	xessOpts.preExposure = globals::state->preExposure;
 	// Set where the evaluate records, with this frame's values, as for DLSS.
-	const sl::ViewportHandle viewport = g_sl.viewport;
-	const cs_SetOptions setOptions = [viewport, xessOpts] { return g_sl.slXeSSSetOptions(viewport, xessOpts); };
-
-	const sl::Result evalRes = cs_EvaluateFeatureAsPass(sl::kFeatureXeSS, g_sl.viewport,
-		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_qualityMode, a_jitterX, a_jitterY,
-		outputReady, evaluationSkipped, setOptions);
-	result = cs_ClassifyEvaluation(evalRes, outputReady, evaluationSkipped);
-
-	static sl::Result s_loggedRes = sl::Result::eErrorNotInitialized;
-	static uint32_t s_loggedDims = 0;
-	const uint32_t dims = (a_renderWidth << 16) | (a_outputWidth & 0xFFFF);
-	if (evalRes != s_loggedRes || dims != s_loggedDims) {
-		s_loggedRes = evalRes;
-		s_loggedDims = dims;
-		logger::info("[Streamline] XeSS evaluate result={} render={}x{} output={}x{}",
-			static_cast<int>(evalRes), a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight);
-	}
-	return result;
+	return cs_Evaluate(sl::kFeatureXeSS, a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_qualityMode, a_jitterX, a_jitterY,
+		[xessOpts] { return g_sl.slXeSSSetOptions(g_sl.viewport, xessOpts); });
 }
 
 Streamline::EvaluationResult Streamline::EvaluateFSR(uint32_t a_renderWidth, uint32_t a_renderHeight,
@@ -541,11 +527,8 @@ Streamline::EvaluationResult Streamline::EvaluateFSR(uint32_t a_renderWidth, uin
 	uint32_t a_qualityMode, float a_sharpness,
 	float a_jitterX, float a_jitterY)
 {
-	bool outputReady = false;
-	bool evaluationSkipped = false;
-	EvaluationResult result = EvaluationResult::kFailed;
 	if (!initialized || !featureFSR)
-		return result;
+		return EvaluationResult::kFailed;
 
 	sl::FSRMode fsrMode = sl::FSRMode::eMaxQuality;
 	switch (a_qualityMode) {
@@ -574,22 +557,6 @@ Streamline::EvaluationResult Streamline::EvaluateFSR(uint32_t a_renderWidth, uin
 	fsrOpts.colorBuffersHDR = sl::Boolean::eTrue;
 	fsrOpts.preExposure = globals::state->preExposure;
 	// Set where the evaluate records, with this frame's values, as for DLSS.
-	const sl::ViewportHandle viewport = g_sl.viewport;
-	const cs_SetOptions setOptions = [viewport, fsrOpts] { return g_sl.slFSRSetOptions(viewport, fsrOpts); };
-
-	const sl::Result evalRes = cs_EvaluateFeatureAsPass(sl::kFeatureFSR, g_sl.viewport,
-		a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_qualityMode, a_jitterX, a_jitterY,
-		outputReady, evaluationSkipped, setOptions);
-	result = cs_ClassifyEvaluation(evalRes, outputReady, evaluationSkipped);
-
-	static sl::Result s_loggedRes = sl::Result::eErrorNotInitialized;
-	static uint32_t s_loggedDims = 0;
-	const uint32_t dims = (a_renderWidth << 16) | (a_outputWidth & 0xFFFF);
-	if (evalRes != s_loggedRes || dims != s_loggedDims) {
-		s_loggedRes = evalRes;
-		s_loggedDims = dims;
-		logger::info("[Streamline] FSR evaluate result={} render={}x{} output={}x{}",
-			static_cast<int>(evalRes), a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight);
-	}
-	return result;
+	return cs_Evaluate(sl::kFeatureFSR, a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_qualityMode, a_jitterX, a_jitterY,
+		[fsrOpts] { return g_sl.slFSRSetOptions(g_sl.viewport, fsrOpts); });
 }

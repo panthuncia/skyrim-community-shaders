@@ -18,8 +18,6 @@ namespace DCLF::Diagnostics
 		const Draws::MainPayload& payload;
 		const Draws::MainPayload* depth;  // or null
 		bool depthOnly;
-		// The row tables BuildDraws read, or null.
-		const Draws::PayloadVersions* payloadVersions;
 		IndirectDrawStats& stats;
 	};
 

@@ -764,8 +764,8 @@ VS_OUTPUT main(uint a_index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_
 	return vsout;
 }
 #		else
-// A device-generated draw's form: the geometry's buffers come in the draw's push data. The deferred ranges never draw it, since their
-// stencil reference cannot change per sequence, but a family program's stages are built in both forms.
+// A pushed draw's form: the geometry's buffers come in the draw's push data. Nothing draws it, since water has only the deferred
+// ranges' pulled pipelines, but a family program's stages are built in both forms.
 VS_OUTPUT main(uint a_index : SV_VertexID)
 {
 	DCLFWaterVertexStatics();

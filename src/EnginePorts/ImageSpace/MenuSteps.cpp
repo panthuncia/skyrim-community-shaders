@@ -325,13 +325,13 @@ namespace RenderGraph::Engine::ImageSpace
 		return IS().on && (!menu.calls.empty() || id == Effects::ISAlphaBlend);
 	}
 
-	bool TakeMenuStep(std::size_t a_effect)
+	void TakeMenuStep(std::size_t a_effect)
 	{
 		using E = Effects;
 		auto& menu = Menu();
 		// The first revision registers the group; a menu can draw before it, such as the first loading screen.
 		if (!menu.group.Registered()) {
-			return true;
+			return;
 		}
 		const auto id = kEffects[a_effect].id;
 		StepKey key{};
@@ -344,10 +344,10 @@ namespace RenderGraph::Engine::ImageSpace
 			key = { WorldScope::MenuCopy, id, Variant::InOut(call.source, call.destination) };
 			known = call.source >= 0 && call.destination >= 0;
 		}
-		return StageMenuKey(key, known, a_effect);
+		StageMenuKey(key, known, a_effect);
 	}
 
-	bool StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect)
+	void StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect)
 	{
 		auto& state = IS();
 		auto& menu = Menu();
@@ -355,48 +355,46 @@ namespace RenderGraph::Engine::ImageSpace
 		const bool known = a_known;
 		// In a capture frame the post stage already copied the final image into kMENUBG and left it in the final target. Nothing to draw.
 		if (known && key == FrozenKey() && Frame::Driver::Current().kind == Frame::Kind::FrozenWorld && Frame::Driver::Current().capture)
-			return true;
+			return;
 		// With HDR on, the scene texture still holds the frozen world, and the HDR composite draws the interface over it.
 		if (known && key == FrozenKey() && Engine::UiTargets::DrawsIntoHdrUi())
-			return true;
+			return;
 		const auto find = known ? menu.group.Find(key, Anchor::ImageSpace) : StepFind<MenuBuild>{ .found = menu.group.AheadOfNewest() ? StepFound::Behind : StepFound::NoPass };
 		if (find.found == StepFound::Behind) {
 			// The engine may draw for new sizes before the revision with their registration is adopted.
-			return true;
+			return;
 		}
 		if (find.found == StepFound::NoPass) {
 			const auto& call = menu.calls.empty() ? MenuSteps::EffectCall{} : menu.calls.back();
 			const auto where = fmt::format(" (RenderEffect {} from rt{} into rt{})", call.effect, call.source, call.destination);
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Count,
 				fmt::format("{} (variant {:#x}){} outside the world chain has no CS pass; it draws nothing", kEffects[a_effect].effectName, key.variant, where));
-			return true;
+			return;
 		}
 		const bool isTint = find.at.part == 2;
 		auto& client = state.post[static_cast<std::size_t>(menu.group.PartOf(find.at.part))];
 		if (!find.place.InStage()) {
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::NotDeclared, isTint ? Frame::SegmentId::Count : Frame::SegmentId::Ui,
 				fmt::format("{} (variant {:#x}) of {} came while no open stage holds the client; it draws nothing", kEffects[a_effect].effectName, key.variant, client.id));
-			return true;
+			return;
 		}
 		const auto entry = find.at.entry;
 		if (find.found == StepFound::NotHeld || !find.Part().Made(entry)) {
 			// The build runs off the render thread, so nothing is drawn until the schedule holds it.
 			if (menu.lagged++ == 0)
 				logger::info("[ORG] ImageSpace: {} waits for the build with the menu composites; it draws nothing until then (counted)", kEffects[a_effect].effectName);
-			return true;
+			return;
 		}
-		const auto before = client.batch.size();
 		const auto* spec = find.Part().SpecOf(entry);
 		const auto latched = spec ? LatchedSlots(spec->key.effect, spec->permutation) : 0u;
 		LoadedSources loaded;
 		// Before the step is staged, so a step that has to wait is not counted as taken.
 		if (latched && !ResolveLoadedSources(latched, loaded))
-			return true;
-		StageStep(client, entry, spec, a_effect, false, {});
-		if (latched && client.batch.size() > before) {
+			return;
+		StageStep(client, entry, spec, a_effect, {});
+		if (latched) {
 			client.batch.back().sources = loaded.sources;
 			client.batch.back().source = std::move(loaded.owners);
 		}
-		return true;
 	}
 }

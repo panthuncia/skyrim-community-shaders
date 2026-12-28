@@ -1,19 +1,13 @@
 // volk must precede every Vulkan header in this translation unit.
 #include "RenderGraph/Frame/TemporalHistory.h"
 #include "RenderGraph/Frame/Variables.h"
-#include <rhi_interop_vulkan.h>
 
 #include "Features/PostProcessing/PostEffect.h"
 
-#include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/PostProcessing.h"
 #include "Features/PostProcessing/DoF.h"
-#include "Globals.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ShaderBindings.h"
-#include "State.h"
-
-#include <Resources/ExternalTextureResource.h>
 
 #include <algorithm>
 #include <format>
@@ -352,7 +346,7 @@ namespace PostChain
 			/** @brief The build's passes, from Key's 4 words and Update's 3. */
 			static DoFShape Built(const EffectInputs& a_inputs)
 			{
-				// As DoF::PrepareFrame: a Cinematic Camera lens always gathers and draws no custom shape.
+				// A Cinematic Camera lens always gathers, since the compatibility blur cannot draw its aperture, and draws no custom shape.
 				DoFShape built;
 				const bool cameraLens = a_inputs.observed[0] != 0;
 				built.adaptiveGather = cameraLens || a_inputs.key[0] != 0;

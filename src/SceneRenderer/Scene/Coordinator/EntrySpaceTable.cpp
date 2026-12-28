@@ -35,7 +35,7 @@ namespace SceneRenderer::Scene
 		 * @brief Each index lets go first, since a geometry index can pass from one entry to another among them. A rewrite under the
 		 * same root writes rows, not maps.
 		 */
-		void BringUp(EntrySpace& a_s, const CandidateRows& a_rows, const std::vector<std::uint32_t>& a_moved, std::uint64_t& a_kept)
+		void BringUp(EntrySpace& a_s, const CandidateRows& a_rows, const std::vector<std::uint32_t>& a_moved)
 		{
 			auto& s = a_s;
 			const std::uint32_t capacity = static_cast<std::uint32_t>(a_rows.nodes.size());
@@ -65,11 +65,8 @@ namespace SceneRenderer::Scene
 					s.geometryNodes[g] = nullptr;
 					s.geometryEntry[g] = EntrySpace::kNone;
 				}
-				if (same) {
-					++a_kept;
-					continue;
-				}
-				s.entryNodes[e] = nullptr;
+				if (!same)
+					s.entryNodes[e] = nullptr;
 			}
 			for (const std::uint32_t e : a_moved) {
 				s.entryVersion[e] = e < capacity ? a_rows.version[e] : 0u;
@@ -129,14 +126,12 @@ namespace SceneRenderer::Scene
 					if (differs(e))
 						moved.push_back(e);
 			}
-			std::uint64_t kept = 0;
 			BringUp(a_spare,
 				CandidateRows{ a_source.entryNodes, a_source.entryVersion, a_source.entryGeometries, a_source.geometryNodes, a_source.geometryEntry, a_source.geometrySlot,
 					a_source.geometryVerdicts, a_source.entryPlans },
-				moved, kept);
+				moved);
 			a_state.log = a_source.changes ? a_source.changes->log : 0;
 			a_state.generation = a_source.generation;
-			a_state.caughtUp = static_cast<std::uint32_t>(moved.size());
 		}
 	}
 
@@ -183,9 +178,7 @@ namespace SceneRenderer::Scene
 		const auto taken = pool.Take([this](const Pool::Entry& a_entry) { return Reach(a_entry); });
 		const std::size_t at = taken.index;
 		poolGrowths += taken.grew;
-		NoteFinished(taken.finished);
 		auto& pooled = pool[at];
-		spareEntries += std::exchange(pooled.spare->caughtUp, 0u);
 		const std::shared_ptr<EntrySpace> snapshot = pooled.snapshot;
 		auto& cursor = pooled.payload;
 		auto& s = *snapshot;
@@ -207,10 +200,8 @@ namespace SceneRenderer::Scene
 			for (std::uint32_t e = 0; e < span; ++e)
 				if (differs(e))
 					moved.push_back(e);
-			++wholeCatchUps;
 		}
-		entriesCaughtUp += moved.size();
-		BringUp(s, CandidateRows{ nodes, version, geometries, geometryNodes, geometryEntry, geometrySlot, geometryVerdicts, plans }, moved, entriesKept);
+		BringUp(s, CandidateRows{ nodes, version, geometries, geometryNodes, geometryEntry, geometrySlot, geometryVerdicts, plans }, moved);
 		if (owned.size() < capacity)
 			owned.resize(capacity);
 		for (const std::uint32_t e : moved) {
@@ -290,12 +281,6 @@ namespace SceneRenderer::Scene
 		poolTrimmed += pool.Trim(kFreeSpares, [this](const Pool::Entry& a_entry) { return Reach(a_entry); });
 	}
 
-	void EntrySpaceTable::NoteFinished(Pool::Finished a_finished)
-	{
-		sparesRunByLane += a_finished == Pool::Finished::RunHere;
-		sparesWaited += a_finished == Pool::Finished::Waited;
-	}
-
 	void EntrySpaceTable::DispatchSpare(std::size_t a_published)
 	{
 		// Caught up on the pool while the lane goes on, so the next publication reads one run on the lane.
@@ -314,6 +299,5 @@ namespace SceneRenderer::Scene
 					org::async::TaskDispatch::Cpu, "DCLF candidate spare", [job = std::move(a_job)](const auto&) { job(); });
 			});
 		poolGrowths += spare && spare->grew;
-		++spareCatchUps;
 	}
 }

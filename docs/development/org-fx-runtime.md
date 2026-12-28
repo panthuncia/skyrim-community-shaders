@@ -77,5 +77,5 @@ stops the game with its name.
 ## Testing
 
 Set **Post Processing Mode** to Effects11 with a preset installed. The log has `[ORG] Effects11: <effect> parsed and lowered` for each file and
-`[ORG] Effects11: FX chain built for the next revision` for each plan. The cs-test configuration `effects11` changes settings, resizes the window and
-clears the shader cache during play. `effects11-arrays` covers array textures.
+`[ORG] Effects11: FX chain built for the next revision` for each plan. Change settings, resize the
+window and clear the shader cache during play. Also try a preset with array textures.

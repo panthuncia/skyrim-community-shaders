@@ -110,7 +110,7 @@ namespace DCLF::Features::Effects
 				setPS(kEffectPSBaseColor, 1, a_port.At<float>(kBaseColor + 4) * scale);
 				setPS(kEffectPSBaseColor, 2, a_port.At<float>(kBaseColor + 8) * scale);
 				copyPS(kEffectPSBaseColor, 3, kBaseColor + 12);
-				// Linear Lighting's EffectMaterialUpload: the rgb in the working space, then the scale, except for Blood.
+				// Linear Lighting: the rgb in the working space, then the scale, except for Blood.
 				if (const auto* space = Integrations::LinearLighting::FrameWorkingSpace(a_port.frame.contributors); space && !(pass & EffectFlag::Blood)) {
 					float colour[3] = { a_port.At<float>(kBaseColor), a_port.At<float>(kBaseColor + 4), a_port.At<float>(kBaseColor + 8) };
 					Integrations::LinearLighting::ToWorking(*space, colour);
@@ -144,12 +144,6 @@ namespace DCLF::Features::Effects
 		{
 			return EffectVariantsOf(a_derivation.property, a_derivation.leaf);
 		}
-
-		bool EvaluateEffectPort(Api::MaterialPortEvaluation& a_evaluation)
-		{
-			// Community Shaders' only hook on BSEffectShader's SetupMaterial is Linear Lighting's, which EvaluateEffect ports.
-			return EvaluateEffect(a_evaluation);
-		}
 	}
 
 	void RegisterPort(Api::InstallContext& a_context)
@@ -171,7 +165,7 @@ namespace DCLF::Features::Effects
 			.frameVariables = kEffectFrameVariables,
 			.capture = &CaptureEffectProperty,
 			.derive = &DeriveEffect,
-			.evaluate = &EvaluateEffectPort,
+			.evaluate = &EvaluateEffect,
 			.shading = &SampleEffectShading,
 			.variants = &EffectVariants,
 			.variantNames = kEffectVariantNames,

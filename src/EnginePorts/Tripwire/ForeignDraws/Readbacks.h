@@ -8,8 +8,8 @@
 // A read with D3D11_MAP_FLAG_DO_NOT_WAIT gets DXGI_ERROR_WAS_STILL_DRAWING until the newest copy the plugin recorded is there. A read
 // without it gets the last finished contents, which are zeros before the first copy is done. So a plugin that copies and reads once
 // reads zeros, and PluginGaps names it. The map can't wait on the caller's thread either: the list goes to a present only at that
-// thread's frame boundary, the caller may be the thread that presents, and in a load or a minimised window no present comes. A staging resource the plugin copies into at once, on the side immediate context, is mapped
-// as it is.
+// thread's frame boundary, the caller may be the thread that presents, and in a load or a minimised window no present comes. A staging resource the plugin
+// copies into at once, on the side immediate context, is mapped as it is.
 
 #include <d3d11.h>
 #include <winrt/base.h>

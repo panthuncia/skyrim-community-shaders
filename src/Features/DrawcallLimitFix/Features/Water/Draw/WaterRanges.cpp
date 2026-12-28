@@ -4,7 +4,6 @@
 //   the stage that holds the batch: deferred+water, under water the sun stage for the surface.
 // - Geometry group 10's batch, just before the water batch, reaches neither. Its water (the wading surface) is the water family's, before DCLF's surface.
 
-// Main/Resources.h first: volk must precede every Vulkan header of the translation unit.
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"

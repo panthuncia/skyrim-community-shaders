@@ -45,7 +45,6 @@ namespace RenderGraph
 * A port lists its steps instead of writing a pass class for each. Each pass is made from an immutable spec at its anchor's build,
 * and its revision is that spec, so its recording is kept. Per-frame values arrive through the client's latch and run gate.
 * Use a Builder in the client's Setup and register ClientDesc{ .passes = builder.Take() } with its shared constants and gate.
-* Include <rhi_interop_vulkan.h> before this header.
 */
 namespace RenderGraph::AnchorPasses
 {
@@ -133,7 +132,7 @@ namespace RenderGraph::AnchorPasses
 		}
 	};
 
-	/** @brief A fullscreen raster pass into one target or mip, with an optional depth-stencil attachment, scissor and viewport. */
+	/** @brief A fullscreen raster pass into one target or mip, with an optional depth-stencil attachment and render area. */
 	struct Draw
 	{
 		std::string name;  // the step: the pass is "<prefix>.<name>"
@@ -159,9 +158,6 @@ namespace RenderGraph::AnchorPasses
 		FrameAnchors::Texture depth;
 		bool depthReadOnly = true;
 		std::uint32_t stencilReference = 0;  // the stencil test's and REPLACE's reference (RasterProgram::DrawDesc)
-		// The draw's own viewport and scissor inside the render area. The viewport may reach past the target, as the engine's would.
-		std::optional<rhi::Viewport> dynamicViewport;
-		std::optional<rhi::ScissorRect> scissor;
 		// The draw's four indirect words, at this offset of a buffer a GPU pass wrote. A gate entry then only says whether the run draws.
 		std::shared_ptr<org::Resource> arguments;
 		std::uint32_t argumentsOffset = 0;

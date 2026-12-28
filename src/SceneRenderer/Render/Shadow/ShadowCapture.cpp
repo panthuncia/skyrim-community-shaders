@@ -260,7 +260,7 @@ namespace SceneRenderer
 		const std::uint32_t rasterState = EngineRasterStateId(0, 1, 0, 0, kOcclusionRenderMode);
 		ID3D11Texture2D* texture = nullptr;
 		ID3D11DepthStencilView* dsv = nullptr;
-		// The map draws into its own target: the sky map into Skylighting's texture, which native never puts in depth target 10.
+		// The map draws into its own target: the sky map into Skylighting's texture, which is never in depth target 10.
 		if (!rasterState || !ImportOcclusionTarget(a_view, texture, dsv))
 			return false;
 		const std::uint32_t mode = OcclusionModeOf(a_view);

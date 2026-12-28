@@ -128,10 +128,7 @@ namespace SceneRenderer
 				if (!a_lookups || a_slot >= a_lookups->pipelines.size())
 					return false;
 				const auto setIndex = a_lookups->pipelines[a_slot].setIndex;
-				if (setIndex == Lookups::kNone || setIndex >= a_indirect.classOf.size())
-					return false;
-				const std::uint32_t setClass = a_indirect.classOf[setIndex];
-				return setClass != kNoSetClass && (setClass >> kSetClassShift) < a_indirect.classes.size();
+				return setIndex != Lookups::kNone && setIndex < a_indirect.plainColour.size() && a_indirect.plainColour[setIndex].valid();
 			}
 		}
 
@@ -253,7 +250,7 @@ namespace SceneRenderer
 			if (a_previous)
 				previous = { a_previous->viewProjUnjittered, a_previous->eye };
 			const RE::NiPoint3 eye{ a_camera.eye[0], a_camera.eye[1], a_camera.eye[2] };
-			// The render frame's jitter, as the main view's (render-owned in native).
+			// The render frame's jitter, as the main view's (render-owned).
 			const std::array<float, 2> jitter = a_jitter ? Snapshot::FrameCamera::Jitter() : std::array<float, 2>{};
 			Snapshot::FrameCamera::WriteCamera(a_camera.view, a_camera.proj, a_camera.viewProj, eye, jitter, a_previous ? &previous : nullptr, out);
 			if (a_previous)

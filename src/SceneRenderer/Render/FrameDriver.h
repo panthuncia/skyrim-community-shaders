@@ -109,7 +109,7 @@ namespace SceneRenderer
 		 */
 		void SceneFrameStart();
 		/**
-		 * @brief Native, game thread: a routed update's game half (Native::Scene::PrepareRouted, at the SetupSunAndSky point). Takes DCLF's
+		 * @brief Game thread: a routed update's game half (Native::Scene::PrepareRouted, at the SetupSunAndSky point). Takes DCLF's
 		 * newest posted scene fragment into a new ticket and installs its claims (none new: the publication the render side adopted
 		 * last). The render half renders the ticket later (SceneRenderStart).
 		 */
@@ -144,7 +144,7 @@ namespace SceneRenderer
 		};
 		TicketCounts TakeTicketCounts();
 		/**
-		 * @brief Native, game thread, at a publish: a_old's snapshot was never rendered (the cadence dropped it, or a newer publish
+		 * @brief Game thread, at a publish: a_old's snapshot was never rendered (the cadence dropped it, or a newer publish
 		 * replaced it before a render took it). Its scene fragment goes to a_fresh when a_fresh took none, and its parts fold into it.
 		 * a_fresh is null when the newer snapshot brought no ticket (a menu that freezes its background, a loading screen, a movie):
 		 * the next ticket made takes the parts then.
@@ -175,12 +175,12 @@ namespace SceneRenderer
 		/** @brief After Present, in menus too. Ends the frame and writes its report. */
 		void EndFrame();
 		/**
-		 * @brief Native, game thread: the start of the skeleton driver's game half, every render. From DCLF's frame start to GameHalfEnd
+		 * @brief Game thread: the start of CS's frame driver's game half, every render. From DCLF's frame start to GameHalfEnd
 		 * the rest of the game half reads the ticket's frame globals (FrameGlobals::BeginGameHalf).
 		 */
 		void GameHalfStart();
 		/**
-		 * @brief Native, main thread: the end of the skeleton driver's game half, every render. The late poses are confirmed here: the
+		 * @brief Main thread: the end of CS's frame driver's game half, every render. The late poses are confirmed here: the
 		 * render half changes no scene graph, so the depth commit would see the same nodes.
 		 */
 		void GameHalfEnd();

@@ -1,6 +1,5 @@
 // The CPU-driven pipeline's recorder: one plain indexed draw per resident sequence of a culled batch.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Direct/Recorder.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/Fatal.h"
@@ -229,7 +228,7 @@ namespace SceneRenderer::Direct
 				return false;
 			auto& list = a_context.list;
 			if (a_context.mainLayoutBound) {
-				// The sequence's bytes 4-99 as a device-generated draw's Constant argument, with rows placed at the set's bases.
+				// The sequence's bytes 4-99 as push data, with rows placed at the set's bases.
 				const DrawSequence* source = set.Sequence(a_sequence);
 				if (!source)
 					return false;

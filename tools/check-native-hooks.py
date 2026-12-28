@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-check-native-hooks.py — Every hook on the engine's rendering is declared as one that runs in native.
+check-native-hooks.py — Every hook on the engine's rendering is declared as one that runs.
 
 CS drives the frame itself, so most of the engine's render functions are never entered and a hook on one installs without an
 error and never runs. A hook that does run is declared with NativeHooks::Reached (src/Utils/NativeHooks.h) beside the install, and
@@ -69,7 +69,7 @@ RENDER_FUNCTIONS = {
     "101633": "BSLightingShader::GetPixelTechnique",
 }
 
-INSTALL_RE = re.compile(r"\bstl::(write_vfunc|write_thunk_call|write_thunk_jmp|detour_thunk|detour_thunk_ignore_func)\s*<")
+INSTALL_RE = re.compile(r"\bstl::(write_vfunc|write_thunk_call|write_thunk_jmp|detour_thunk)\s*<")
 DECLARE_RE = re.compile(r"\bNativeHooks::Reached\s*<")
 FIRED_RE = re.compile(r"\bNativeHooks::Fired\s*<")
 

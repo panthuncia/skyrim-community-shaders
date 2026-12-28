@@ -409,7 +409,7 @@ namespace SceneRenderer::LatePoses
 		return fmt::format(
 			"late poses: {} frames with a root, {} with hidden nodes (at most {}); {} plans, "
 			"{} used, {} refused (a node shown again), {} frames hidden without a plan (a hide's first frame); {} skins and {} rigid "
-			"geometries shrunk, {} not among the producer's movers (so far the engine's own draws, which its hide covers)",
+			"geometries shrunk, {} not among the producer's movers (the engine's own draws, which its hide covers)",
 			rooted, hidden, maxNodes, planned, confirmed, refused, unplanned, skins, rigid, missing);
 	}
 

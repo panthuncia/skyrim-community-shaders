@@ -123,7 +123,7 @@ struct LightLimitFix : OverlayFeature
 
 	/**
 	* @brief A scene light as UpdateLights takes it of the engine: ProcessLight's values, the NiLight's position and radius, the BSLight's
-	* fade, flags and rooms, and a shadow light's mask channel. Native's game half takes the list (CaptureLights) after the queued lights
+	* fade, flags and rooms, and a shadow light's mask channel. The game half takes the list (CaptureLights) after the queued lights
 	* and the shadow casters; the render half reads only it. Lights and rooms are keys, never read through on the render side.
 	*/
 	struct CapturedLight

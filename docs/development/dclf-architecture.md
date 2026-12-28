@@ -10,8 +10,7 @@ This page explains how it works: what exists, who owns which data, on which thre
 - [render-thread.md](./render-thread.md): the game thread and the render thread. Read it first if "ticket" and "snapshot" mean nothing to you.
 - [render-graph.md](./render-graph.md): the render graph (OpenRenderGraph, ORG) that DCLF's passes run on.
 
-Paths are relative to `src/`, or to `src/Features/DrawcallLimitFix/` when they start with `Features/`, `Integrations/` or `Schedule/`. Names such as
-`FUN_1414b4860` are engine functions at their AE 1.6.1170 address. Code never uses such an address: it resolves Address Library ids per game version.
+Paths are relative to `src/`, or to `src/Features/DrawcallLimitFix/` when they start with `Features/`, `Integrations/` or `Schedule/`.
 `ORGModuleServices` (OMS) is the library of render services that DCLF shares with other ORG programs.
 
 ## Overview
@@ -95,7 +94,7 @@ An **epoch** is a part of the frame that is submitted at once. Epochs, their pas
 | `main.depth`             | `depth.committed`      | Portals, cull, depth draws, depth pyramid, second cull and draws; grass and tree LOD culls; fades, tree wind; the ray scene's builds; visibility readback |
 | `reflection`, `fp.depth` | hosted by `main.depth` | The water reflection's faces, first person's depth                                                                                                        |
 | `terrain-vt`             | `depth.committed`      | Extended Materials' terrain bake                                                                                                                          |
-| `main.colour`            | `opaque.after`         | Cull, sort by pipeline, grass and foliage lighting, colour draws                                                                                          |
+| `main.colour`            | `opaque.after`         | Cull, decal sort, grass and foliage lighting, colour draws                                                                                                |
 | `forward`                | `blended.draw`         | Blended objects and refraction                                                                                                                            |
 | `fp.colour`              | `fp.colour-render`     | First person's colour                                                                                                                                     |
 
@@ -239,9 +238,7 @@ between job threads.
   `kObjectMapHidden`, and `FrameGlobals::mapHidesWorld` (`SceneRenderer/EngineAccess/Capture/MapScene.h`) makes every view, the fades and the ray scene skip them. So
   nothing joins again when the map closes, and the world shows in that frame. When the map opens, the views wait for the first publication that was judged with the map open
   (`FrameView::MapHidesWorld`).
-- **Plugins' own stores.** CommonLib's `SetAppCulled` is compiled into the plugin that calls it, so no stub sees it. The hidden sweep (`SceneRenderer/EngineAccess/Capture/HiddenSweep.h`)
-  reads up to 256 child slots of the live scene in every update (4096 while many of the bits are wrong) and compares them with the mirror. A bit that differs becomes an ordinary hidden event.
-  [engine-rules.md](./engine-rules.md#the-one-exception-to-rule-6) says why this poll is allowed.
+- **Plugins' own stores** are seen by no stub. The [hidden sweep](./engine-rules.md#the-one-exception-to-rule-6) finds them and makes them ordinary hidden events.
 
 ### Scene writer framework
 
@@ -500,7 +497,7 @@ The colour pass draws exactly the set the prepass decided, with the depth test E
 
 - **A draw is a `DrawSequence`** of 136 bytes: pipeline index, push data, vertex views, index view, and the draw's arguments. In push data are the addresses of its pipeline and material rows and its object word.
 - **The index pool** (`SceneRenderer/Render/Resources/IndexPool.h`) holds a copy of every mesh's 16-bit indices, so bucket draws of many meshes share one index buffer.
-- **Colour draws are sorted by pipeline** with a counting sort. Shadow draws are not, since the sort costs more than it saves there.
+- **Colour draws are grouped by pipeline**: BuildDraws appends each one to its set index's bucket, and a bucket is one indirect draw. A decal bucket is then sorted into the engine's order.
 - **Both passes use the same depth range** as the main pass. The engine's depth pass uses another, which would break the EQUAL test.
 
 ## Ownership
@@ -1023,8 +1020,7 @@ line lists. Its reasons are the values of `ShadowReject`. A fade does not count,
 #### Shadow draws
 
 - One indirect draw per pipeline and view.
-- Pipelines whose pixel stage can discard are kept apart from depth-only ones (`FragmentFactsOf`). On NVIDIA, mixing them in one set puts the whole set on
-  late depth testing.
+- Pipelines whose pixel stage can discard are kept apart from depth-only ones (`DefersDepth`) and drawn after them.
 - Each view draws with its own raster state: bias, slope and cull mode. In a sunlit interior, Interior Sun can draw casters double-sided.
 - The view's depth range is a value in its constants, so a change of it needs no new recording.
 

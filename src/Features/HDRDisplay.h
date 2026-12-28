@@ -78,8 +78,6 @@ public:
 
 	/** @brief Returns the HDR shared data (enable flag, paper white, peak nits, menu scene encoding). */
 	float4 GetSharedDataHDR() const;
-	/** @brief Sets the swap chain color space to HDR10 (PQ/BT.2020) or SDR (sRGB) based on settings. */
-	void UpdateSwapChainColorSpace() const;
 	/** @brief Applies the requested HDR mode and resets per-render UI state before rendering starts. */
 	void BeginRenderFrame();
 	/** @brief Returns the HDR mode latched for the current rendered frame. */
@@ -181,8 +179,6 @@ public:
 	static std::string HostHdrMessage();
 	bool pendingAutoDetect = false;
 
-	/** @brief Queries the DXGI output for the display's maximum luminance in nits. */
-	float GetDisplayMaxLuminance() const;
 	/** @brief Re-reads the output's luminance and colour space. Cheap; call when the swap chain
 	 *         colour space changes, since the values are only meaningful in an HDR colour space. */
 	void RefreshDisplayLuminance() const;

@@ -2,7 +2,6 @@
 #include "RenderGraph/Frame/Variables.h"
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
-#include <rhi_interop_vulkan.h>
 
 #include "FlickerScope/FlickerScope.h"
 

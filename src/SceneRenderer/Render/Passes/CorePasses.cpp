@@ -111,25 +111,6 @@ namespace SceneRenderer::Draws
 			return VisibilityEventsReady(*resources) ? MakeEventReadbackPass(resources->scene, resources->scene->visibilityEvents, resources->scene->visibilityReadback->list) : nullptr;
 		}
 
-		// The scan runs every execution so the counts it clears stay zero even without a build. The scatter runs only after a build.
-		std::shared_ptr<org::RenderPass> SortScan(const Api::PassContext& a_context)
-		{
-			const auto& resources = a_context.Main();
-			// Not while the colour shape draws main plain buckets. BuildDraws raises no count then, and the last scan left them zero.
-			const auto segment = a_context.segment;
-			return resources->sort ? resources->sort->ScanPass([segment](const org::PassPrepareContext& a_preparation) {
-				const auto shape = CurrentFrame(a_preparation, segment);
-				return !(shape && shape->classPlan && !shape->classPlan->main.empty());
-			}) :
-			                         nullptr;
-		}
-
-		std::shared_ptr<org::RenderPass> SortScatter(const Api::PassContext& a_context)
-		{
-			const auto& resources = a_context.Main();
-			return resources->sort ? MakeSortSequencesPass(resources, a_context.segment) : nullptr;
-		}
-
 		std::shared_ptr<org::RenderPass> DecalSort(const Api::PassContext& a_context) { return MakeDecalSortPass(a_context.Main()); }
 
 		constexpr Api::PassDef kCorePasses[] = {
@@ -146,8 +127,6 @@ namespace SceneRenderer::Draws
 			{ .key = "core.build-draws-phase2", .passName = "cs.dclf.build-draws-phase2", .make = &BuildDrawsPhaseTwo },
 			{ .key = "core.z.visibility-events", .passName = "cs.dclf.z.visibility-events", .make = &VisibilityEvents },
 			{ .key = "core.z.visibility-readback", .passName = "cs.dclf.z.visibility-readback", .kind = PassKind::Copy, .make = &VisibilityEventsCopy },
-			{ .key = "core.sort-scan", .passName = "cs.dclf.sort-scan", .make = &SortScan },
-			{ .key = "core.sort-scatter", .passName = "cs.dclf.sort-scatter", .make = &SortScatter },
 			{ .key = "core.forward-sort", .passName = "cs.dclf.forward-sort", .make = &DecalSort },
 			// The diagnostics' anchors.
 			{ .key = "diag.after-colour", .emit = &EmitDiagnostics },

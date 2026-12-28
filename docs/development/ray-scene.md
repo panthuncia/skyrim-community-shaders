@@ -128,6 +128,5 @@ match. It depends on how much foliage is in view, so it belongs to one place and
 | `land`, `tree-lod`, and the masks' names, such as `water`       | That kind alone                                                                                   |
 | `budget`                                                        | A small budget: only what is near must match                                                      |
 
-The runs are in `tools/cs-test/configs`: `ray-scene-whiterun` and `ray-scene-dragonsreach` (a city, an interior), `ray-scene-poses`,
-`ray-scene-surfaces` and `ray-scene-lod`. `ray-scene-drop` on top of one of them leaves meshes out, to show that the check can fail. The
-`CS_DCLF_RAY_SCENE_TEST_` switches break one thing each, for the same purpose.
+Check a city, an interior, a place with many actors and trees, and one with a wide view of the LOD. The `CS_DCLF_RAY_SCENE_TEST_` switches break one
+thing each, to show that the check can fail.

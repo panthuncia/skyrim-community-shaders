@@ -166,22 +166,14 @@ uint32_t Upscaling::GetFrameGenerationFactor() const
 double Upscaling::GetRenderedFrameRateLimit() const
 {
 	const double targetFps = GetTargetFrameRate();
-	if (targetFps <= 0 || !IsFrameGenerationActive())
-		return static_cast<double>(targetFps);
-
-	switch (GetFrameGenMethod()) {
-	case FrameGenMethod::kFSR:
-		// FFX's replacement swapchain owns the present loop, so the limiter sees rendered frames
-		// only: the target is divided by what FFX presents per rendered frame.
-		return static_cast<double>(targetFps) / static_cast<double>(GetFrameGenerationFactor());
-	case FrameGenMethod::kDLSSG:
-		// sl.dlss_g emits its generated frame from inside the present that Reflex's frame limit
-		// throttles, so the limit lands on the presented cadence. The limiter gets the output
-		// target undivided, and DLSS-G's pacing derives the rendered cadence from it.
-		return static_cast<double>(targetFps);
-	default:
-		return static_cast<double>(targetFps);
-	}
+	// sl.dlss_g emits its generated frame from inside the present that Reflex's frame limit
+	// throttles, so the limit lands on the presented cadence. The limiter gets the output
+	// target undivided, and DLSS-G's pacing derives the rendered cadence from it.
+	if (targetFps <= 0 || !IsFrameGenerationActive() || GetFrameGenMethod() != FrameGenMethod::kFSR)
+		return targetFps;
+	// FFX's replacement swapchain owns the present loop, so the limiter sees rendered frames
+	// only: the target is divided by what FFX presents per rendered frame.
+	return targetFps / GetFrameGenerationFactor();
 }
 
 HRESULT Upscaling::PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,

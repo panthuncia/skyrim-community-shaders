@@ -280,10 +280,8 @@ namespace SceneRenderer
 		                FrameValues::Get().Available();
 		// After an idle buffer move, a scene sealed before it may name the old device addresses in its shapes and recordings. It
 		// covers nothing, and the move wakes the producer to seal one with the new addresses.
-		if (snapshot && adoptedSet && !SceneBufferSet::Get().AddressesCurrent(*adoptedSet)) {
+		if (snapshot && adoptedSet && !SceneBufferSet::Get().AddressesCurrent(*adoptedSet))
 			snapshot = false;
-			++addressWaitFrames;
-		}
 		const bool current = host && snapshot && versions && versions.get() == adoptedSet;
 		// Records how many frames passed between a growth's adoption and the first draws that use its versions.
 		if (current && snapshot && growthAdoptedFrame != ~0u) {

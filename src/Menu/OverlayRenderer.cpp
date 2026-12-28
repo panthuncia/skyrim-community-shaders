@@ -77,7 +77,7 @@ namespace
 	/** @brief Full-width progress bar labelled "done/total (percent)". */
 	void DrawCompileProgressBar(uint64_t completed, uint64_t total)
 	{
-		const float percent = (float)completed / (float)total;
+		const float percent = total ? (float)completed / (float)total : 0.0f;
 		const auto progressOverlay = fmt::format("{}/{} ({:2.1f}%)", completed, total, 100 * percent);
 		ImGui::ProgressBar(percent, ImVec2(0.0f, 0.0f), progressOverlay.c_str());
 	}
@@ -620,10 +620,8 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 		} else {
 			const auto pipelinesTitle = I18n::GetSingleton()->Format("overlay.dclf_pipelines",
 				{ { "done", std::to_string(pipelines.finished) }, { "total", std::to_string(pipelines.total) } }, "Building DCLF pipelines: {done} / {total}");
-			const float pipelinesPercent = pipelines.total ? static_cast<float>(pipelines.finished) / static_cast<float>(pipelines.total) : 0.0f;
-			const auto pipelinesOverlay = fmt::format("{}/{} ({:2.1f}%)", pipelines.finished, pipelines.total, 100 * pipelinesPercent);
 			ImGui::TextUnformatted(pipelinesTitle.c_str());
-			ImGui::ProgressBar(pipelinesPercent, ImVec2(0.0f, 0.0f), pipelinesOverlay.c_str());
+			DrawCompileProgressBar(pipelines.finished, pipelines.total);
 		}
 		// The shader compile's card above already names the skip key while it runs.
 		if (!compiling && !shaderCache->backgroundCompilation && shaderCache->menuLoaded) {

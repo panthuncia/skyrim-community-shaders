@@ -1,9 +1,6 @@
 // frame/: one whole frame as the GPU got it. ORG takes it (OpenRenderGraph/Capture.h). This file drives that from the capture and adds
 // Community Shaders' keys.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "FrameRecords.h"
 
 #include "Globals.h"

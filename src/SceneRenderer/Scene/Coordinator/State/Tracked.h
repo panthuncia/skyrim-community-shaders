@@ -83,8 +83,7 @@ namespace SceneRenderer::Scene
 			Extensions::OwnerClassRule owner;
 			bool ownerResolved = false;
 			Ineligible accumulateReason = Ineligible::None;
-			std::uint32_t accumulateReasonFrame = 0;  // the frame it was taken
-			std::uint64_t accumulateReasonPass = 0;   // the pass (a join failed for a verdict of this pass)
+			std::uint64_t accumulateReasonPass = 0;  // the pass (a join failed for a verdict of this pass)
 			// Valid while objectStamp equals the coordinator's.
 			std::uint32_t objectStamp = 0;
 			std::uint32_t objectId = 0;
@@ -92,7 +91,6 @@ namespace SceneRenderer::Scene
 			// The node whose bound decides sun caster candidacy, resolved once since the graph above a tracked geometry is fixed.
 			// Kept apart from listedRoot, which is cleared when the entry is unlisted.
 			const RE::NiAVObject* entryRoot = nullptr;
-			bool sunEntryResolved = false;
 			// Lives and dies with the base.
 			std::uint32_t layerSlot = kNoObjectSlot;
 			Derived layerDerived;

@@ -133,14 +133,6 @@ namespace RenderGraph::Engine::ImageSpace
 					a_rows[row / 64] |= 1ull << (row % 64);
 		}
 
-		/** @brief Both history parities. The render frame's parity picks one and the hook opens it. */
-		void WorldWaterRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows)
-		{
-			for (std::uint32_t entry = 0; entry < a_part.count; ++entry)
-				if (const auto row = a_part.RowOf(entry); row < 256)
-					a_rows[row / 64] |= 1ull << (row % 64);
-		}
-
 		/** @brief One world step before its spec is made, and whether it is the water blend client's. */
 		struct WorldStep
 		{
@@ -389,7 +381,8 @@ namespace RenderGraph::Engine::ImageSpace
 			// Rows read the registration's own table, never a newer one's.
 			const std::shared_ptr<const StepTable<2>> rows = table;
 			if (water)
-				desc.rows = [rows](std::array<std::uint64_t, 4>& a_rows) { WorldWaterRows(rows->parts[1], a_rows); };
+				// Both history parities. The render frame's parity picks one and the hook opens it.
+				desc.rows = [rows](std::array<std::uint64_t, 4>& a_rows) { AllRows(rows->parts[1], a_rows); };
 			else
 				desc.rows = [rows](std::array<std::uint64_t, 4>& a_rows) { WorldScopeRows(rows->parts[0], a_rows); };
 			desc.repeats = true;
@@ -430,7 +423,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	std::uint16_t EngineNormalsParity()
 	{
-		// Native: the snapshot's SSR switch and frame counter, which native's game half also took the world pass's target from.
+		// The snapshot's SSR switch and frame counter, which the game half also took the world pass's target from.
 		if (const auto* world = SnapshotWorld()) {
 			if (const auto* inputs = SnapshotInputs(); inputs && inputs->read)
 				return static_cast<std::uint16_t>(Native::WorldPass::NormalsTargetOf(world->ssrOn, inputs->frameCounter) & 1);
@@ -586,7 +579,7 @@ namespace RenderGraph::Engine::ImageSpace
 		World().described = Frame::PostChain::ReadWorld();
 	}
 
-	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups)
+	bool StageWorldKey(const StepKey& a_key, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
 	{
 		auto& state = IS();
 		auto& world = World();
@@ -617,6 +610,7 @@ namespace RenderGraph::Engine::ImageSpace
 			Frame::Driver::NoteStepLag(segment, client.id, what());
 			return false;
 		}
-		return StageStep(client, entry, part.SpecOf(entry), a_effect, a_compute, a_groups);
+		StageStep(client, entry, part.SpecOf(entry), a_effect, a_groups);
+		return true;
 	}
 }

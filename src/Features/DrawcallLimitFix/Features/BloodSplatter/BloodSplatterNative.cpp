@@ -3,9 +3,6 @@
 // BSBloodSplatterShader::SetupTechnique and SetupGeometry would make them (AE 1.6.1170: GetRenderPasses 0x1414c1490, SetupTechnique
 // 0x1414c18b0, SetupGeometry 0x1414c1a60, the light flare setup 0x1414c1e00).
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatter.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
@@ -56,65 +53,65 @@ namespace DCLF::Features::BloodSplatter
 				for (auto& child : node->GetChildren())
 					Walk(child.get(), a_out);
 		}
-	}
 
-	/** @brief The draws from ScreenSplatter's root and camera, with a_block's values; their geometries are held in a_block. Game thread. */
-	bool TakeDraws(Block& a_block, std::string& a_why)
-	{
-		auto& out = a_block.draws;
-		const Block* block = &a_block;
-		auto* splatter = RE::ScreenSplatter::GetSingleton();
-		if (!splatter || !splatter->root || !splatter->camera) {
-			a_why = "no ScreenSplatter root or camera";
-			return false;
-		}
-		// SetCameraData(ScreenSplatter's camera): its view-projection and posAdjust.
-		ShadowCameras::Camera camera;
-		ShadowCameras::CameraMatrices(*splatter->camera, camera);
-
-		std::vector<RE::BSGeometry*> geometries;
-		Walk(splatter->root.get(), geometries);
-		std::vector<DrawInputs> splatters;
-		for (auto* geometry : geometries) {
-			auto* property = netimmerse_cast<RE::BSBloodSplatterShaderProperty*>(geometry->GetGeometryRuntimeData().shaderProperty.get());
-			if (!property)
-				continue;
-			if (geometry->GetType().get() != RE::BSGeometry::Type::kTriShape) {
-				a_why = "a blood geometry that is not a TriShape";
+		/** @brief The draws from ScreenSplatter's root and camera, with a_block's values; their geometries are held in a_block. Game thread. */
+		bool TakeDraws(Block& a_block, std::string& a_why)
+		{
+			auto& out = a_block.draws;
+			const Block* block = &a_block;
+			auto* splatter = RE::ScreenSplatter::GetSingleton();
+			if (!splatter || !splatter->root || !splatter->camera) {
+				a_why = "no ScreenSplatter root or camera";
 				return false;
 			}
-			a_block.geometries.emplace_back(geometry);
-			DrawInputs draw;
-			// GetRenderPasses: the flare pass when the property has a flare texture, else the splatter pass.
-			draw.flare = property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor] != nullptr;
-			draw.shape = reinterpret_cast<const Family::TriShape*>(geometry->GetGeometryRuntimeData().rendererData);
-			draw.triangles = static_cast<RE::BSTriShape*>(geometry)->GetTrishapeRuntimeData().triangleCount;
-			const auto* world = reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(geometry) + kWorld);
-			Family::MultiplyTranspose(Family::MatrixOf(world, camera.eye.data()).data(), camera.viewProj.data(), &draw.worldViewProj[0][0]);
-			std::memcpy(draw.lightLoc, block->lightLoc.data(), sizeof(draw.lightLoc));
-			draw.ctrl = block->ctrl;
-			float propertyAlpha = 0.0f;
-			std::memcpy(&propertyAlpha, reinterpret_cast<const std::byte*>(property) + kPropertyAlpha, sizeof(float));
-			draw.alpha = (property->alphaSource ? *property->alphaSource : 0.0f) * propertyAlpha * block->alphaScale;
-			if (draw.flare) {
-				draw.alphaBeforeFlare = draw.alpha * block->flareAlphaScale;
-				draw.alpha = draw.alphaBeforeFlare * block->flareScale;
-				draw.views[2] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor].get());
-				out.push_back(draw);
-			} else {
-				draw.views[0] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kBloodColor].get());
-				draw.views[1] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kBloodAlpha].get());
-				splatters.push_back(draw);
-			}
-		}
-		out.insert(out.end(), splatters.begin(), splatters.end());
-		return true;
-	}
+			// SetCameraData(ScreenSplatter's camera): its view-projection and posAdjust.
+			ShadowCameras::Camera camera;
+			ShadowCameras::CameraMatrices(*splatter->camera, camera);
 
-	/** @brief Whether a frame can show blood: the world's, and a menu's over it, whose frozen background keeps the blood. */
-	bool ShowsBlood(Snapshot::FrameKind a_kind)
-	{
-		return a_kind == Snapshot::FrameKind::World || a_kind == Snapshot::FrameKind::MenuOverWorld;
+			std::vector<RE::BSGeometry*> geometries;
+			Walk(splatter->root.get(), geometries);
+			std::vector<DrawInputs> splatters;
+			for (auto* geometry : geometries) {
+				auto* property = netimmerse_cast<RE::BSBloodSplatterShaderProperty*>(geometry->GetGeometryRuntimeData().shaderProperty.get());
+				if (!property)
+					continue;
+				if (geometry->GetType().get() != RE::BSGeometry::Type::kTriShape) {
+					a_why = "a blood geometry that is not a TriShape";
+					return false;
+				}
+				a_block.geometries.emplace_back(geometry);
+				DrawInputs draw;
+				// GetRenderPasses: the flare pass when the property has a flare texture, else the splatter pass.
+				draw.flare = property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor] != nullptr;
+				draw.shape = reinterpret_cast<const Family::TriShape*>(geometry->GetGeometryRuntimeData().rendererData);
+				draw.triangles = static_cast<RE::BSTriShape*>(geometry)->GetTrishapeRuntimeData().triangleCount;
+				const auto* world = reinterpret_cast<const float*>(reinterpret_cast<const std::byte*>(geometry) + kWorld);
+				Family::MultiplyTranspose(Family::MatrixOf(world, camera.eye.data()).data(), camera.viewProj.data(), &draw.worldViewProj[0][0]);
+				std::memcpy(draw.lightLoc, block->lightLoc.data(), sizeof(draw.lightLoc));
+				draw.ctrl = block->ctrl;
+				float propertyAlpha = 0.0f;
+				std::memcpy(&propertyAlpha, reinterpret_cast<const std::byte*>(property) + kPropertyAlpha, sizeof(float));
+				draw.alpha = (property->alphaSource ? *property->alphaSource : 0.0f) * propertyAlpha * block->alphaScale;
+				if (draw.flare) {
+					draw.alphaBeforeFlare = draw.alpha * block->flareAlphaScale;
+					draw.alpha = draw.alphaBeforeFlare * block->flareScale;
+					draw.views[2] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kFlareColor].get());
+					out.push_back(draw);
+				} else {
+					draw.views[0] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kBloodColor].get());
+					draw.views[1] = Family::ViewOf(property->bloodTextures[RE::BSBloodSplatterShaderProperty::kBloodAlpha].get());
+					splatters.push_back(draw);
+				}
+			}
+			out.insert(out.end(), splatters.begin(), splatters.end());
+			return true;
+		}
+
+		/** @brief Whether a frame can show blood: the world's, and a menu's over it, whose frozen background keeps the blood. */
+		bool ShowsBlood(Snapshot::FrameKind a_kind)
+		{
+			return a_kind == Snapshot::FrameKind::World || a_kind == Snapshot::FrameKind::MenuOverWorld;
+		}
 	}
 
 	void CaptureBlock(Snapshot::Builder& a_builder)
@@ -200,10 +197,7 @@ namespace DCLF::Features::BloodSplatter
 		}
 		return true;
 	}
-}
 
-namespace DCLF::Features::BloodSplatter
-{
 	namespace
 	{
 		namespace Pipeline = ::RenderGraph::Engine::Pipeline;
@@ -217,7 +211,7 @@ namespace DCLF::Features::BloodSplatter
 
 		Family::RefusalLog& Refusals()
 		{
-			static Family::RefusalLog log("[DCLF] blood splatter: a native draw is left out");
+			static Family::RefusalLog log("[DCLF] blood splatter: a draw is left out");
 			return log;
 		}
 

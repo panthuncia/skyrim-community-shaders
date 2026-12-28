@@ -2,7 +2,6 @@
 // run before each depth phase's draw. The colour arguments pass runs after both phases. The depth commit zeroes the counts. A readback
 // pass copies the draws header for diagnostics.
 
-// Main/Resources.h first. volk must precede every Vulkan header in the translation unit.
 #include "Features/DrawcallLimitFix/Features/Grass/GrassTables.h"
 #include "GrassShared/GrassFrame.h"
 #include "RenderGraph/AnchorPasses.h"

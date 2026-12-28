@@ -1,12 +1,9 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "FxRuntime.h"
 #include "Snapshot/EngineReads.h"
 
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FileTexture.h"
-#include "Utils/Switches.h"
 
 #include <cstring>
 

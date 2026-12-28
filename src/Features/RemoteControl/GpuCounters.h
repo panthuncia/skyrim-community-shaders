@@ -34,8 +34,7 @@ namespace org
  *   capture or trace switch.
  *
  * Requests come from any thread (the Remote Control panel, the devbench tool) and, for headless runs, from the
- * CS_GPU_COUNTERS_* switches (also read under their older CS_NVPERF_ names); every profiler call runs on the render
- * thread or the graph's recording threads.
+ * CS_GPU_COUNTERS_* switches; every profiler call runs on the render thread or the graph's recording threads.
  */
 namespace GpuCounters
 {

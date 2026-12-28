@@ -314,12 +314,10 @@ namespace DCLF::Features::Streaming
 			return set;
 		}
 
-		bool Streams() { return TextureStreaming::Enabled(); }
-
 		// The colour epoch's copy of the feedback words to the host, after its draws.
 		std::shared_ptr<org::RenderPass> MakeFeedbackReadback(const Api::PassContext&)
 		{
-			if (!Streams())
+			if (!TextureStreaming::Enabled())
 				return nullptr;
 			TextureFeedback::Ensure();
 			return TextureFeedback::MakeReadbackPass();
@@ -328,15 +326,15 @@ namespace DCLF::Features::Streaming
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterPass({ .key = "texture-streaming.feedback-readback", .passName = "cs.dclf.texture-feedback-readback", .kind = Api::PassKind::Copy, .make = &MakeFeedbackReadback, .cpuPipeline = true });
-			const auto master = a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM", .kind = Api::SwitchKind::Feature, .reduced = Api::SwitchReduced::Zero, .description = "0: the game's textures stay whole, not shells with streamed mip windows; read at the first texture load", .after = "CS_DCLF_PLAIN_SNOW_SPARKLE" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_BASE", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "the base window's largest side (default 128)", .after = "CS_DCLF_TEX_STREAM" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_BUDGET_MB", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "a limit on memory use under the video memory target, in MiB, that streaming keeps to (default: none)", .after = "CS_DCLF_TEX_STREAM_BASE" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_RATE_MB", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "upgrades started per second, in MiB (default 256)", .after = "CS_DCLF_TEX_STREAM_BUDGET_MB" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_VISIBLE_OFFSET", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "over the budget, how many mips what is on screen may step down (default 1; 0 loads what it asks for)", .after = "CS_DCLF_TEX_STREAM_RATE_MB" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_DELAY_MS", .kind = Api::SwitchKind::Test, .reduced = Api::SwitchReduced::Never, .description = "a delay before each background window build, to see late windows", .after = "CS_DCLF_TEX_STREAM_RATE_MB" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_DISTANCE_SCALE", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "the distance estimate's sharpness: above 1 finer mips (default 1)", .after = "CS_DCLF_TEX_STREAM_RATE_MB" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_DISTANCE", .kind = Api::SwitchKind::Feature, .reduced = Api::SwitchReduced::Never, .description = "0: no distance estimate (over the menu's setting)", .after = "CS_DCLF_TEX_STREAM_DISTANCE_SCALE" });
-			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_FEEDBACK", .kind = Api::SwitchKind::Feature, .reduced = Api::SwitchReduced::Never, .description = "0: no shader feedback (over the menu's setting)", .after = "CS_DCLF_TEX_DISTANCE" });
+			const auto master = a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM", .kind = Api::SwitchKind::Feature, .reduced = Api::SwitchReduced::Zero, .description = "0: the game's textures stay whole, not shells with streamed mip windows; read at the first texture load" });
+			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_BASE", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "the base window's largest side (default 128)" });
+			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_BUDGET_MB", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "a limit on memory use under the video memory target, in MiB, that streaming keeps to (default: none)" });
+			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_RATE_MB", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "upgrades started per second, in MiB (default 256)" });
+			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_VISIBLE_OFFSET", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "over the budget, how many mips what is on screen may step down (default 1; 0 loads what it asks for)" });
+			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_DELAY_MS", .kind = Api::SwitchKind::Test, .reduced = Api::SwitchReduced::Never, .description = "a delay before each background window build, to see late windows" });
+			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_STREAM_DISTANCE_SCALE", .kind = Api::SwitchKind::Other, .reduced = Api::SwitchReduced::Never, .description = "the distance estimate's sharpness: above 1 finer mips (default 1)" });
+			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_DISTANCE", .kind = Api::SwitchKind::Feature, .reduced = Api::SwitchReduced::Never, .description = "0: no distance estimate (over the menu's setting)" });
+			a_context.RegisterSwitch({ .name = "CS_DCLF_TEX_FEEDBACK", .kind = Api::SwitchKind::Feature, .reduced = Api::SwitchReduced::Never, .description = "0: no shader feedback (over the menu's setting)" });
 			if (!TextureStreaming::Enabled() || !master)
 				return;
 			a_context.RegisterCommitHook({ .name = "texture-streaming", .commit = &Commit });

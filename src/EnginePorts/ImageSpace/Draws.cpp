@@ -81,24 +81,7 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto* const* textures = *reinterpret_cast<RE::ImageSpaceTexture* const* const*>(reinterpret_cast<const std::byte*>(effect) + 0x48);
 			if (!textures || !textures[0])
 				return;
-			auto& shadow = CS_ENGINE_READ(ShadowState, RecordTime, RE::BSGraphics::RendererShadowState::GetSingleton())->GetRuntimeData();
-			const auto output = textures[0]->renderTarget;
-			bool changed = shadow.renderTargets[0] != output || shadow.setRenderTargetMode[0] != RE::BSGraphics::SetRenderTargetMode::SRTM_NO_CLEAR;
-			shadow.renderTargets[0] = output;
-			shadow.setRenderTargetMode[0] = RE::BSGraphics::SetRenderTargetMode::SRTM_NO_CLEAR;
-			for (std::uint32_t i = 1; i < D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT; ++i) {
-				changed |= shadow.renderTargets[i] != RE::RENDER_TARGET::kNONE || shadow.setRenderTargetMode[i] != RE::BSGraphics::SetRenderTargetMode::SRTM_NO_CLEAR;
-				shadow.renderTargets[i] = RE::RENDER_TARGET::kNONE;
-				shadow.setRenderTargetMode[i] = RE::BSGraphics::SetRenderTargetMode::SRTM_NO_CLEAR;
-			}
-			if (shadow.depthStencil != static_cast<std::uint32_t>(-1)) {
-				shadow.depthStencil = static_cast<std::uint32_t>(-1);
-				changed = true;
-			}
-			if (changed) {
-				shadow.cubeMapRenderTarget = static_cast<std::uint32_t>(-1);
-				shadow.stateUpdateFlags.set(RE::BSGraphics::ShaderFlags::DIRTY_RENDERTARGET);
-			}
+			NativePost::KeepTargets(static_cast<std::int32_t>(textures[0]->renderTarget));
 		}
 	}
 
@@ -217,7 +200,7 @@ namespace RenderGraph::Engine::ImageSpace
 		if (state.scopeDepth == 0)
 			return;
 		// A lens flare scope leaves its batch for the next flush, so the frame's sprites run in one pass. The composites' scope,
-		// the next one, runs it. So does any engine draw or dispatch CS does not take.
+		// the next one, runs it. So does any engine draw CS does not take.
 		if (--state.scopeDepth == 0 && FrameAnchors::IsRenderOwner() && !state.keepOpen)
 			Flush();
 	}

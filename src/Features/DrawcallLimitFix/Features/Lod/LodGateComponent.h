@@ -23,7 +23,7 @@
 
 namespace DCLF::Features::Lod::Gates
 {
-	/** @brief Unset while the gates are disabled. */
+	/** @brief Set at install. */
 	inline Api::CoordinatorComponentId component;
 	inline Api::EngineChannelId channel;
 

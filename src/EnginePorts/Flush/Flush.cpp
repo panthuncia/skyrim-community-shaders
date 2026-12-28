@@ -38,7 +38,6 @@ namespace RenderGraph::Engine::Flush
 
 		struct Config
 		{
-			bool installed = false;
 			std::array<SlotClass, kSlots> slots{};
 			std::array<const char*, kSlots> names{};
 		};
@@ -552,7 +551,6 @@ namespace RenderGraph::Engine::Flush
 			logger::error("[ORG] scene views: the SubmitAccumulator detour did not attach; engine scene views are not counted");
 		Tripwire::SetContextObserver(&Observe);
 		MainTick::Add("Engine draw census", [] { Tick(); });
-		config.installed = true;
 		logger::info("[ORG] engine draws: the engine's context keeps binds and drops draws, reports every {} frames", kReportFrames);
 		logger::info("[ORG] engine draws: a dropped engine draw is {}, and a game draw outside the draw functions is {} (CS_ORG_ENGINE_DRAW_TAP=1, CS_ORG_ENGINE_CENSUS_TAP=0)",
 			EngineDrawTap() ? "an EngineDraw tap error" : "logged (of grass or tree LOD groups: an EngineDraw tap error)", EngineCensusTap() ? "an EngineDraw tap error" : "logged");

@@ -13,14 +13,13 @@ namespace SceneRenderer::Scene
 		const void* last = nullptr;
 		// Keys turn over when the pass's frame moves on, so a burst's passes add to the same frame.
 		if (std::exchange(movedKeysFrame, sceneFrame) != sceneFrame) {
-			std::swap(movedKeys[0], movedKeys[1]);
-			movedKeys[0].clear();
+			movedKeys.clear();
 			movedKeysQueued = 0;
 		}
 		stats.moveEvents += moveEvents.Drain([&](const void* a_key) {
 			if (a_key != std::exchange(last, a_key)) {
 				movedFrame[a_key] = sceneFrame;
-				movedKeys[0].push_back(a_key);
+				movedKeys.push_back(a_key);
 			}
 		});
 		for (const auto& node : nodeChanged) {
@@ -33,7 +32,7 @@ namespace SceneRenderer::Scene
 				key = FindCategoryNode(node.get(), nullptr);
 			if (key) {
 				movedFrame[key] = sceneFrame;
-				movedKeys[0].push_back(key);
+				movedKeys.push_back(key);
 			}
 		}
 		if (a_full)
@@ -46,31 +45,9 @@ namespace SceneRenderer::Scene
 		moveGating = sceneFrame > moveUngatedThrough;
 	}
 
-	const void* Coordinator::MoveKeyOf(const RE::BSGeometry& a_geometry, const RE::NiNode* a_categoryNode) const
-	{
-		++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::MoveKey)];
-		auto keyOf = [&](auto&& a_parent, auto&& a_reference) -> const void* {
-			const void* key = nullptr;
-			for (const void* object = &a_geometry; object && object != a_categoryNode; object = a_parent(object)) {
-				const void* reference = a_reference(object);
-				if (!reference)
-					continue;
-				if (key && key != reference)
-					return nullptr;
-				key = reference;
-			}
-			return key;
-		};
-		const void* key = keyOf([&](const void* a_key) { return mirror.Parent(a_key); }, [&](const void* a_key) -> const void* {
-			const auto* record = mirror.Node(a_key);
-			return record ? record->userData : nullptr; });
-		return key;
-	}
-
 	std::pair<const void*, const void*> Coordinator::MoveKeysOf(const RE::BSGeometry& a_geometry, const RE::NiNode* a_categoryNode) const
 	{
-		if (const void* key = MoveKeyOf(a_geometry, a_categoryNode))
-			return { key, nullptr };
+		++MirrorReads().reads[static_cast<std::size_t>(MirrorRead::MoveKey)];
 		// An outer reference's update moves the inner's 3D, and the inner may move on its own. A cell's update keys its dynamic subtree by the node.
 		const void* inner = nullptr;
 		const void* outer = nullptr;
@@ -100,10 +77,9 @@ namespace SceneRenderer::Scene
 
 	Coordinator::PlannedKey Coordinator::PlacedKeyOf(RE::BSGeometry* a_geometry, Tracked& a_tracked)
 	{
-		ResolveSunEntry(a_tracked, *a_geometry);
 		const std::uint32_t slot = a_tracked.slot;
 		PlannedKey key{ a_geometry, slot, slot < tables.layerOf.size() ? tables.layerOf[slot] : kNoObjectSlot, 0, 0, a_tracked.entryRoot,
-			ViewRootEntry(a_tracked.categoryNode), Api::FrameValueItemClass::None };
+			ViewRoot(a_tracked.categoryNode), Api::FrameValueItemClass::None };
 		key.slotGeneration = tables.SlotGeneration(slot);
 		key.layerGeneration = key.layerSlot != kNoObjectSlot ? tables.SlotGeneration(key.layerSlot) : 0;
 		if (slot < tables.boneRows.size() && (tables.objects[slot].flags & kObjectPaletteBlock) && tables.boneRows[slot]) {
@@ -160,9 +136,8 @@ namespace SceneRenderer::Scene
 	{
 		// Cell update passes recompute a still root's bound once its reference had a move event, as FireSpitCooking drifts by a tenth of
 		// a unit with nothing under it moving.
-		auto& keys = movedKeys[0];
-		for (; movedKeysQueued < keys.size(); ++movedKeysQueued) {
-			const auto it = referenceRoot.find(keys[movedKeysQueued]);
+		for (; movedKeysQueued < movedKeys.size(); ++movedKeysQueued) {
+			const auto it = referenceRoot.find(movedKeys[movedKeysQueued]);
 			if (it == referenceRoot.end() || movingRoots.contains(it->second) || !rootDependents.contains(it->second))
 				continue;
 			if (stillRoots.insert(it->second).second) {

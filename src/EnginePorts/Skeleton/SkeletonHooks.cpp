@@ -17,13 +17,13 @@ namespace RenderGraph::Engine::Skeleton
 	{
 		void ClearTargetSite(ID3D11DeviceContext* a_context, ID3D11RenderTargetView* a_view, const FLOAT a_colour[4])
 		{
-			if (!Sites::TakeColourClear(a_context, a_view, a_colour))
+			if (!Sites::TakeColourClear(a_view, a_colour))
 				a_context->ClearRenderTargetView(a_view, a_colour);
 		}
 
 		void ClearDepthSite(ID3D11DeviceContext* a_context, ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil)
 		{
-			if (!Sites::TakeDepthClear(a_context, a_view, a_flags, a_depth, a_stencil))
+			if (!Sites::TakeDepthClear(a_view, a_flags, a_depth, a_stencil))
 				a_context->ClearDepthStencilView(a_view, a_flags, a_depth, a_stencil);
 		}
 
@@ -37,8 +37,7 @@ namespace RenderGraph::Engine::Skeleton
 					const auto index = static_cast<std::uint32_t>(CS_ENGINE_READ(ShadowState, CapturePoint, globals::game::shadowState)->GetRuntimeData().renderTargets[0]);
 					if (index < RE::RENDER_TARGET::kTOTAL) {
 						auto* view = REX::W32::AsReal(a_renderer->GetRuntimeData().renderTargets[index].RTV);
-						auto* context = reinterpret_cast<ID3D11DeviceContext*>(a_renderer->GetRuntimeData().context);
-						if (view && context && Sites::TakeColourClear(context, view, a_renderer->GetRendererData().clearColor))
+						if (view && Sites::TakeColourClear(view, a_renderer->GetRendererData().clearColor))
 							return;
 					}
 				}

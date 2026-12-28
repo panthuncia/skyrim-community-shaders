@@ -85,7 +85,7 @@ namespace SceneRenderer::Direct
 	/**
 	 * @brief Render owner, once per render whose main camera stamps, CPU or GPU path: records a_stamp and returns the stamp of the
 	 * last render that stamped before it, which StampFrustum reads as "in view last frame". Render steps share one counter with
-	 * native's game half, so a_stamp - 1 is often not that render. A path's words never hold the other path's stamps, so after a
+	 * the game half, so a_stamp - 1 is often not that render. A path's words never hold the other path's stamps, so after a
 	 * switch of path nothing was in view last frame. A second call with the same stamp returns the same answer.
 	 */
 	std::uint32_t MainStampBefore(std::uint32_t a_stamp);

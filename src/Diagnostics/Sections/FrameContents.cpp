@@ -1,9 +1,6 @@
 // The capture's anchor frame (Anchor.h): frame/contents.*, what every pass of it wrote, copied right after the pass
 // (org::capture::ContentsRequest), and frame/b/, the submissions that made it.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "Anchor.h"
 #include "ContentsFile.h"
 #include "FrameRecords.h"

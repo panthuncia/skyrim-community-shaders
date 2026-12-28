@@ -1,6 +1,5 @@
 // The light volumes' entry and sink.
 
-// Internal.h first, because volk must precede every Vulkan header in the translation unit.
 #include "SceneRenderer/Extensions/LightVolumes.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Render/Internal.h"

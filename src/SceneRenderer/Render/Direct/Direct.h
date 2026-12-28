@@ -213,7 +213,6 @@ namespace SceneRenderer::Direct
 		std::array<ViewBuckets, kViewTypes> buckets;
 		// One resolved 136 B DrawSequence per drawn (object, range, view class), append-only. The per-frame object word bits
 		// are not in them, the recorder pushes that word per draw.
-		std::uint64_t sequencesAddress = 0;
 		RenderGraph::BufferRef sequencesRef;
 		std::uint32_t sequenceCount = 0;
 		// Rows in the sequences are offsets from these bases (kDirectFlagRelativeRows), pushed once per list.

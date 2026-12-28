@@ -289,17 +289,6 @@ namespace SceneRenderer::Scene
 		}
 		for (const std::uint32_t m : materialsTouched)
 			tables.SetMaterialUsed(m, m < materialMembers.size() && materialMembers[m] != 0);
-		// A pipeline's lighting template is its first member's held property. A leaf update's property swap rewrites no slot, so it notes
-		// the slot here to have its pipeline recounted.
-		auto templateOf = [&](std::uint32_t a_pipeline) {
-			const std::uint32_t slot = pipelineMembers.Count(a_pipeline)       ? pipelineMembers.First(a_pipeline) :
-			                           stagedPipelineMembers.Count(a_pipeline) ? stagedPipelineMembers.First(a_pipeline) :
-			                                                                     fadeCompanionMembers.First(a_pipeline);
-			return slot != ~0u ? SlotProperty(slot) : nullptr;
-		};
-		for (const std::uint32_t p : pipelinesTouched)
-			if ((pipelineMembers.Count(p) || stagedPipelineMembers.Count(p) || fadeCompanionMembers.Count(p)) && p < tables.geometryTemplate.size())
-				tables.geometryTemplate[p] = templateOf(p);
 	}
 
 	void Coordinator::TracePipelineUse(std::uint32_t a_pipeline, bool a_used)

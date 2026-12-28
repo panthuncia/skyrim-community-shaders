@@ -72,7 +72,7 @@ namespace SceneRenderer
 
 	/**
 	 * @brief The object flag bits that features own. Features/Manifest.cpp checks them against Core's and each other's.
-	 * Bits 27 and 28 are still declared in Core's enum until Features/Fades holds them.
+	 * Bits 27 and 28, the root test's, are declared in Core's enum.
 	 */
 	inline constexpr std::uint32_t kFeatureObjectFlags = (1u << 3) | (1u << 6) | (1u << 27) | (1u << 28);
 
@@ -80,7 +80,6 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kObjectSunMiss = 1u << 31;
 	// The draw's local shadow lights in the object word, as Light Limit Fix's ShadowBitMask. The object index sits below them.
 	inline constexpr std::uint32_t kObjectLocalShadowShift = 26;
-	inline constexpr std::uint32_t kObjectLocalShadowMask = 0xFu << kObjectLocalShadowShift;
 	inline constexpr std::uint32_t kObjectIndexMask = (1u << kObjectLocalShadowShift) - 1;
 
 	/** @brief A stream row's float4 per vertex is bound as the second vertex stream, where the engine puts BSDynamicTriShape::dynamicData. */
@@ -553,7 +552,7 @@ namespace SceneRenderer
 #pragma pack(push, 4)
 	struct DrawSequence
 	{
-		std::uint32_t pipelineIndex;  // in its state class's execution sets (a device-generated draw's); 0 for a plain draw
+		std::uint32_t pipelineIndex;  // a template's pipeline table index; BuildDraws writes 0
 		// The next 24 words are one Constant indirect argument, the per-draw push data. Keep them together and in order.
 		// DCLFObjects.hlsli's DCLFPushData must match.
 		std::uint64_t pipelineRowAddress;

@@ -1,6 +1,5 @@
 // The views' entries: the features' contributions and work, and what the per-object paths read of them.
 
-// Internal.h first, because volk must precede every Vulkan header in the translation unit.
 #include "SceneRenderer/Extensions/Views.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -76,7 +75,6 @@ namespace SceneRenderer::Extensions
 				a_set.phases |= entry.phase;
 				(root ? a_set.rootPhases : a_set.lodPhases) |= entry.phase;
 				a_set.viewBits |= entry.viewBit;
-				a_set.rootViewBits |= root ? entry.viewBit : 0u;
 			}
 		}
 
@@ -152,10 +150,8 @@ namespace SceneRenderer::Extensions
 		DeriveViewPhases(set);
 		DeriveOrders(set);
 		DeriveForwardKeyViews(set);
-		for (std::size_t r = 0; r < kViewRoots; ++r) {
+		for (std::size_t r = 0; r < kViewRoots; ++r)
 			set.rootOwned[r] = a_roots[r].root < Api::ViewRoot::Count ? a_roots[r].owned : nullptr;
-			set.rootBits |= set.rootOwned[r] ? Api::ViewRootBit(static_cast<Api::ViewRoot>(r)) : 0u;
-		}
 		set.cullHiddenSources.assign(a_cullHidden.begin(), a_cullHidden.end());
 		Detail::resolvedViews = std::move(set);
 		// Point the shapes' views at the strings where they now live.

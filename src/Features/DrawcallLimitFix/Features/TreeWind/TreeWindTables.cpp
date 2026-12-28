@@ -69,26 +69,6 @@ namespace DCLF::Features::TreeWind
 			*static_cast<TreeTables*>(a_to) = *static_cast<const TreeTables*>(a_from);
 		}
 
-		template <class T>
-		bool SameRows(const std::vector<T>& a_left, const std::vector<T>& a_right)
-		{
-			static_assert(std::is_trivially_copyable_v<T>);
-			return a_left.size() == a_right.size() && (a_left.empty() || std::memcmp(a_left.data(), a_right.data(), a_left.size() * sizeof(T)) == 0);
-		}
-
-		bool SameTrees(const void* a_left, const void* a_right)
-		{
-			const auto& x = *static_cast<const TreeTables*>(a_left);
-			const auto& y = *static_cast<const TreeTables*>(a_right);
-			if (!SameRows(x.trees, y.trees) || !SameRows(x.treeRefs, y.treeRefs) || !SameRows(x.treeFree, y.treeFree) || !SameRows(x.treeNode, y.treeNode) ||
-				!SameRows(x.treeObjects, y.treeObjects) || x.treeIndex.size() != y.treeIndex.size())
-				return false;
-			for (const auto& [key, value] : x.treeIndex)
-				if (const auto it = y.treeIndex.find(key); it == y.treeIndex.end() || !(it->second == value))
-					return false;
-			return true;
-		}
-
 		void ClearTrees(void* a_columns)
 		{
 			auto& trees = *static_cast<TreeTables*>(a_columns);
@@ -287,7 +267,7 @@ namespace DCLF::Features::TreeWind
 
 	void RegisterTables(Api::InstallContext& a_context)
 	{
-		treeFamily = a_context.RegisterTableFamily({ .name = "trees", .make = &MakeTrees, .assign = &AssignTrees, .same = &SameTrees, .clear = &ClearTrees, .recycle = &RecycleTree, .rowsEnd = kNodelessTree, .recordWord = kTreeRecordWord, .rows = &TreeRows });
+		treeFamily = a_context.RegisterTableFamily({ .name = "trees", .make = &MakeTrees, .assign = &AssignTrees, .clear = &ClearTrees, .recycle = &RecycleTree, .rowsEnd = kNodelessTree, .recordWord = kTreeRecordWord, .rows = &TreeRows });
 		component = a_context.RegisterCoordinatorComponent(
 			{ .name = "tree-wind",
 				.make = &MakeComponent,

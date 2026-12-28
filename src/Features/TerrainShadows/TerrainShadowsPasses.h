@@ -4,7 +4,6 @@
 
 #include <cstdint>
 #include <d3d11.h>
-#include <functional>
 #include <memory>
 #include <span>
 #include <string_view>

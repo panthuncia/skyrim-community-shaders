@@ -46,15 +46,10 @@ namespace Snapshot::PresentationClock
 	bool Effective();
 
 	/**
-	* @brief Game thread, at each capture: Available() and the setting, kept as the newest capture's value. The capture stores it in its
-	* snapshot.
+	* @brief Game thread, at each capture: Available() and the setting. The capture stores it in its snapshot, and render-side
+	* consumers read Frame::enabled, which follows the adopted one.
 	*/
 	bool LatchCapture();
-	/**
-	* @brief The newest capture's value (LatchCapture), for the game half's readers (culling guards). Any thread. Render-side consumers
-	* read Frame::enabled instead, which follows the adopted snapshot.
-	*/
-	bool Enabled();
 
 	/**
 	* @brief One render's presentation values. A value: copy it into a job that blends on another thread. Times are each clock's source

@@ -1,6 +1,5 @@
 // The foliage visibility path's compute passes, between the colour segment's BuildDraws and its draws.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/Foliage/Foliage.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"

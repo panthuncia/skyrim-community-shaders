@@ -1,11 +1,8 @@
 // Interior Sun's window entry maps on the render graph. See WindowEntries.h.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
+#include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/Openings.h"
-#include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
 
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -46,7 +43,6 @@
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 
 #include <atomic>
-#include <cstring>
 #include <memory>
 #include <vector>
 

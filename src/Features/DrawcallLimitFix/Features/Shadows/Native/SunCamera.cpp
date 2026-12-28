@@ -4,7 +4,6 @@
 //   cull plane fit            AE 0x141514c10 (108499)  SE 0x141327aa0 (101502)
 //   convex hull, split step   AE 0x140e19490 (76219), 0x140e1a030 (76226)  SE 0x140d42710 (74493), 0x140d43120
 //   NiCamera::WorldPtToScreen AE 0x140d2c5b0 (70639)   SE 0x140c66530 (69269)
-//   NiCamera::SetViewFrustum  AE 0x140d2b0e0 (70626)   SE inlined call of the same name
 //   NiFrustum ctor            AE 0x140d33fa0           SE 0x140c6d900 (69453)
 //   NiPlane from 3 points     AE 0x140d32ab0 (70804)   SE 0x140c6c3e0
 //   NiPlane from normal+point AE 0x140d32a60 (70803)   SE 0x140c6c390 (69426)
@@ -20,6 +19,7 @@
 
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
+#include "Features/DrawcallLimitFix/Features/Shadows/Native/EngineCameras.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -41,14 +41,10 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	using SunData = RE::BSShadowDirectionalLight::RUNTIME_DATA;
 
 	// Raw offsets with no CommonLib member. SE and AE use the same ones.
-	constexpr std::size_t kNiAVObjectFlags = 0xF4;    // NiAVObject flags: bit 0 hides the light, and UpdateCamera then does nothing
-	constexpr std::size_t kUnitsPerTexel = 0xCC;      // ShadowmapDescriptor::unitsPerTexel: CommonLib says uint32, the engine stores a float
-	constexpr std::size_t kLightPending = 0xD0;       // BSLight::unk0D0, cleared at the end
-	constexpr std::uint32_t kMemoryContextId = 0x1D;  // the id the engine sets around its allocations here
-	constexpr std::size_t kCameraSize = 0x188;        // sizeof(NiCamera), flat
-	constexpr std::size_t kAccumulatorSize = 0x180;   // sizeof(BSShaderAccumulator), flat
-	constexpr std::uint32_t kAccumulatorArg = 99;     // the accumulator constructor's argument
-	constexpr std::uint32_t kMaxCascades = 3;         // the light's split arrays hold 3; the engine does not check
+	constexpr std::size_t kNiAVObjectFlags = 0xF4;  // NiAVObject flags: bit 0 hides the light, and UpdateCamera then does nothing
+	constexpr std::size_t kUnitsPerTexel = 0xCC;    // ShadowmapDescriptor::unitsPerTexel: CommonLib says uint32, the engine stores a float
+	constexpr std::size_t kLightPending = 0xD0;     // BSLight::unk0D0, cleared at the end
+	constexpr std::uint32_t kMaxCascades = 3;       // the light's split arrays hold 3; the engine does not check
 
 	// Plain .rdata constants (AE address, SE address).
 	constexpr float kMovedDistance = 0.01f;   // 0x141ad2818, 0x14152fb58
@@ -66,9 +62,6 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	// The sign mask at 0x141ad3130 (SE 0x14152d050) is written as unary minus, the abs mask at 0x141774410 as std::fabs, and
 	// NiPoint3::ZERO (0x143272c98, SE 0x143012370) as zero.
 
-	using CameraCtor = RE::NiCamera* (*)(void*);
-	using AccumulatorCtor = RE::BSShaderAccumulator* (*)(void*, std::uint32_t);
-
 	/** @brief The engine globals UpdateCamera reads, resolved once. Ids are (SE, AE), or (SE, AE, AE 1.7) where 1.7 renumbered one. */
 	struct EngineData
 	{
@@ -83,8 +76,6 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		const std::uint8_t* fullViewPort;        // bDirShadowMapFullViewPort:Display
 		const float* jumpCos;                    // cosine of the jump angle, set by the light's constructor (AE 0x142035cc8, SE 0x141e10a48)
 		const float* sunShadowUpdateTime;        // fSunShadowUpdateTime:Display
-		CameraCtor cameraCtor;                   // NiCamera::NiCamera
-		AccumulatorCtor accumulatorCtor;         // BSShaderAccumulator::BSShaderAccumulator
 	};
 
 	template <class T>
@@ -114,8 +105,6 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 			Resolve<const std::uint8_t*>(513803, 391860),
 			Resolve<const float*>(513810, 391871),
 			Resolve<const float*>(513799, 391854),
-			Resolve<CameraCtor>(69258, 70624),
-			Resolve<AccumulatorCtor>(99920, 106564),
 		};
 		return data;
 	}
@@ -168,27 +157,6 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		} else {
 			a_point = { 0.0f, 0.0f, 0.0f };
 		}
-	}
-
-	/** @brief NiCamera::SetViewFrustum (AE 0x140d2b0e0): copies the frustum, keeping near above far / maxFarNearRatio and the minimum. */
-	void SetViewFrustum(RE::NiCamera& a_camera, const RE::NiFrustum& a_frustum)
-	{
-		auto& data = a_camera.GetRuntimeData2();
-		float nearPlane = a_frustum.fNear;
-		data.viewFrustum.fNear = nearPlane;
-		const float ratioNear = a_frustum.fFar / data.maxFarNearRatio;
-		if (nearPlane < ratioNear) {
-			data.viewFrustum.fNear = ratioNear;
-			nearPlane = ratioNear;
-		}
-		if (nearPlane < data.minNearPlaneDist)
-			data.viewFrustum.fNear = data.minNearPlaneDist;
-		data.viewFrustum.fLeft = a_frustum.fLeft;
-		data.viewFrustum.fRight = a_frustum.fRight;
-		data.viewFrustum.fTop = a_frustum.fTop;
-		data.viewFrustum.fBottom = a_frustum.fBottom;
-		data.viewFrustum.fFar = a_frustum.fFar;
-		data.viewFrustum.bOrtho = a_frustum.bOrtho;
 	}
 
 	RE::NiFrustum MakeFrustum(float a_left, float a_right, float a_top, float a_bottom, float a_near, float a_far)
@@ -526,20 +494,6 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		}
 	}
 
-	RE::NiCamera* CreateCamera(const EngineData& a_data)
-	{
-		const SceneRenderer::Engine::ScopedMemoryContext context(kMemoryContextId);
-		void* memory = RE::MemoryManager::GetSingleton()->Allocate(kCameraSize, 0, false);
-		return memory ? a_data.cameraCtor(memory) : nullptr;
-	}
-
-	RE::BSShaderAccumulator* CreateAccumulator(const EngineData& a_data)
-	{
-		const SceneRenderer::Engine::ScopedMemoryContext context(kMemoryContextId);
-		void* memory = RE::MemoryManager::GetSingleton()->Allocate(kAccumulatorSize, 0, false);
-		return memory ? a_data.accumulatorCtor(memory, kAccumulatorArg) : nullptr;
-	}
-
 	/** @brief The view frustum's 4 corners at a_distance, as offsets from the camera: (+right +up), (-right +up), (+right -up), (-right -up). */
 	void FrustumCorners(RE::NiPoint3* a_out, const RE::NiPoint3& a_dir, const RE::NiPoint3& a_up, const RE::NiPoint3& a_right, float a_distance)
 	{
@@ -690,6 +644,59 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		return t > a_value ? t : a_value;
 	}
 
+	/** @brief The view camera's axes as UpdateCamera takes them: up and right scaled to the frustum's edges at distance 1. */
+	struct ViewAxes
+	{
+		RE::NiPoint3 dir, up, right;
+		float nearDistance = 0.0f;
+		float distance = 0.0f;  // the shadow distance: the view's far clamped
+	};
+
+	ViewAxes AxesOf(const RE::NiMatrix3& a_rotation, const RE::NiFrustum& a_view, float a_viewClamp)
+	{
+		const auto& r = a_rotation.entry;
+		ViewAxes axes;
+		axes.distance = a_viewClamp < a_view.fFar ? a_viewClamp : a_view.fFar;
+		axes.nearDistance = a_view.fNear;
+		axes.dir = { r[0][0], r[1][0], r[2][0] };
+		axes.up = { r[0][1], r[1][1], r[2][1] };
+		axes.right = { r[0][2], r[1][2], r[2][2] };
+		if (!a_view.bOrtho) {
+			axes.up = { axes.up.x * a_view.fTop, axes.up.y * a_view.fTop, axes.up.z * a_view.fTop };
+			axes.right = { axes.right.x * a_view.fRight, axes.right.y * a_view.fRight, axes.right.z * a_view.fRight };
+		}
+		return axes;
+	}
+
+	/** @brief The farthest screen point along the sun, as the engine picks it (the last strictly greater). */
+	std::uint32_t Farthest(const std::array<RE::NiPoint3, kHullPoints>& a_screen)
+	{
+		std::uint32_t farthest = 0;
+		float maxZ = kFloatLowest;
+		for (std::uint32_t k = 0; k < kHullPoints; ++k) {
+			if (a_screen[k].z > maxZ) {
+				maxZ = a_screen[k].z;
+				farthest = k;
+			}
+		}
+		return farthest;
+	}
+
+	/** @brief The extent of the projected points. */
+	Bounds BoundsOf(const std::array<RE::NiPoint3, kHullPoints>& a_screen)
+	{
+		Bounds bounds;
+		for (const auto& s : a_screen) {
+			bounds.minX = MinOf(s.x, bounds.minX);
+			bounds.minY = MinOf(s.y, bounds.minY);
+			bounds.minZ = MinOf(s.z, bounds.minZ);
+			bounds.maxX = MaxOf(s.x, bounds.maxX);
+			bounds.maxY = MaxOf(s.y, bounds.maxY);
+			bounds.maxZ = MaxOf(s.z, bounds.maxZ);
+		}
+		return bounds;
+	}
+
 	/**
 	 * @brief The cascade's texel fit when bDirShadowMapFullViewPort is off: picks units per texel for the projected extent, snaps the
 	 * extent to them and shrinks the viewport to it.
@@ -746,21 +753,8 @@ namespace DCLF::Features::Shadows::Native
 
 		const EngineData& data = Data();
 		SunData& sun = a_light.GetShadowDirectionalLightRuntimeData();
-		const RE::NiFrustum& view = a_viewCamera.GetRuntimeData2().viewFrustum;
-		const auto& viewRotate = a_viewCamera.world.rotate.entry;
 		const RE::NiPoint3 viewPos = a_viewCamera.world.translate;
-
-		// The view frustum's axes. Perspective scales up and right to the frustum's edges at distance 1.
-		const float viewClamp = *data.viewShadowDistance;
-		const float distance = viewClamp < view.fFar ? viewClamp : view.fFar;
-		const float nearDistance = view.fNear;
-		const RE::NiPoint3 dir{ viewRotate[0][0], viewRotate[1][0], viewRotate[2][0] };
-		RE::NiPoint3 up{ viewRotate[0][1], viewRotate[1][1], viewRotate[2][1] };
-		RE::NiPoint3 right{ viewRotate[0][2], viewRotate[1][2], viewRotate[2][2] };
-		if (!view.bOrtho) {
-			up = { up.x * view.fTop, up.y * view.fTop, up.z * view.fTop };
-			right = { right.x * view.fRight, right.y * view.fRight, right.z * view.fRight };
-		}
+		const auto [dir, up, right, nearDistance, distance] = AxesOf(a_viewCamera.world.rotate, a_viewCamera.GetRuntimeData2().viewFrustum, *data.viewShadowDistance);
 
 		// The sun direction: the light's world X axis, smoothed or snapped against the last one.
 		const auto& lightRotate = niLight->world.rotate.entry;
@@ -840,26 +834,18 @@ namespace DCLF::Features::Shadows::Native
 		RE::NiCamera& full = *sun.fullFrustumCamera;
 		full.local.translate = { viewPos.x - sunDir.x * kBackOff, viewPos.y - sunDir.y * kBackOff, viewPos.z - sunDir.z * kBackOff };
 		full.local.rotate = basis;
-		SetViewFrustum(full, MakeFrustum(0.0f, 1.0f, 1.0f, 0.0f, kOrthoNear, kBackOff));
+		EngineCameras::SetViewFrustum(full, MakeFrustum(0.0f, 1.0f, 1.0f, 0.0f, kOrthoNear, kBackOff));
 		SetPort(full, 0.0f, 1.0f, 1.0f, 0.0f);
 		full.Update(update);
 
 		std::array<HullPoint, kHullPoints> points{};
 		std::array<std::uint32_t, kHullPoints> hull{};
-		std::uint32_t farthest = 0;
 		{
 			std::array<RE::NiPoint3, kHullPoints> screen{};
 			ProjectCorners(full, viewPos, corners, screen, points);
-			float maxZ = kFloatLowest;
-			for (std::uint32_t k = 0; k < kHullPoints; ++k) {
-				if (screen[k].z > maxZ) {
-					maxZ = screen[k].z;
-					farthest = k;
-				}
-			}
 			const std::uint32_t hullCount = ConvexHull(points, hull);
 			PlaneSet planes = ClearedPlanes();
-			FitCullPlanes(planes, corners, hull, hullCount, sunDir, viewPos, farthest);
+			FitCullPlanes(planes, corners, hull, hullCount, sunDir, viewPos, Farthest(screen));
 			auto& processes = sun.fullFrustumCullingProcessArray;
 			for (std::uint32_t k = 0; k < processes.size(); ++k)
 				WriteCustomPlanes(*processes[k], planes);
@@ -901,8 +887,10 @@ namespace DCLF::Features::Shadows::Native
 				const float end = (((range * split) + nearDistance) + power * nearDistance) * kHalf + overlap;
 				sun.endSplitDistances[i] = end;
 
-				if (!desc.camera)
-					desc.camera = RE::NiPointer<RE::NiCamera>(CreateCamera(data));
+				if (!desc.camera) {
+					const SceneRenderer::Engine::ScopedMemoryContext context(EngineCameras::kMemoryContext);
+					desc.camera.reset(EngineCameras::NewCamera());
+				}
 				RE::NiCamera& cam = *desc.camera;
 				cam.local.rotate = basis;
 				cam.UpdateWorldData(&update);
@@ -924,27 +912,16 @@ namespace DCLF::Features::Shadows::Native
 				const RE::NiPoint3 snapped = SnapToTexels(w, viewPos, SceneRenderer::Engine::At<float>(&desc, kUnitsPerTexel));
 				cam.local.translate = { snapped.x - w.entry[0][0] * kBackOff, snapped.y - w.entry[1][0] * kBackOff, snapped.z - w.entry[2][0] * kBackOff };
 				cam.local.rotate = basis;
-				SetViewFrustum(cam, MakeFrustum(0.0f, 1.0f, 1.0f, 0.0f, kOrthoNear, kBackOff));
+				EngineCameras::SetViewFrustum(cam, MakeFrustum(0.0f, 1.0f, 1.0f, 0.0f, kOrthoNear, kBackOff));
 				SetPort(cam, 0.0f, 1.0f, 1.0f, 0.0f);
 				cam.Update(update);
 
 				// The slice's projected extent, its hull and the culling process's planes.
 				ProjectCorners(cam, snapped, corners, screen, points);
-				Bounds bounds;
-				for (std::uint32_t k = 0; k < kHullPoints; ++k) {
-					const RE::NiPoint3& s = screen[k];
-					if (s.z > bounds.maxZ)
-						farthest = k;
-					bounds.minX = MinOf(s.x, bounds.minX);
-					bounds.minY = MinOf(s.y, bounds.minY);
-					bounds.minZ = MinOf(s.z, bounds.minZ);
-					bounds.maxX = MaxOf(s.x, bounds.maxX);
-					bounds.maxY = MaxOf(s.y, bounds.maxY);
-					bounds.maxZ = MaxOf(s.z, bounds.maxZ);
-				}
+				Bounds bounds = BoundsOf(screen);
 				const std::uint32_t hullCount = ConvexHull(points, hull);
 				PlaneSet planes = ClearedPlanes();
-				FitCullPlanes(planes, corners, hull, hullCount, axis, snapped, farthest);
+				FitCullPlanes(planes, corners, hull, hullCount, axis, snapped, Farthest(screen));
 				WriteCustomPlanes(*desc.cullingProcess, planes);
 				PullBackFarCorners(corners, overlap * kTwo);
 				const float depthFar = bounds.maxZ * kDepthScale + kDepthPad;
@@ -962,7 +939,7 @@ namespace DCLF::Features::Shadows::Native
 					heldCascades[i].valid = false;
 				if (!fullViewPort && !(hold && heldCascades[i].valid))
 					FitViewport(desc, bounds, resolutionF, inverseResolution);
-				SetViewFrustum(cam, MakeFrustum(bounds.minX, bounds.maxX, bounds.maxY, bounds.minY, depthNear, depthFar));
+				EngineCameras::SetViewFrustum(cam, MakeFrustum(bounds.minX, bounds.maxX, bounds.maxY, bounds.minY, depthNear, depthFar));
 				const float portRight = static_cast<float>(static_cast<std::uint32_t>(Fields(desc.port).right)) * inverseResolution;
 				const float portBottom = static_cast<float>(static_cast<std::uint32_t>(Fields(desc.port).bottom)) * inverseResolution;
 				const float portTop = static_cast<float>(static_cast<std::uint32_t>(Fields(desc.port).top)) * inverseResolution;
@@ -971,7 +948,7 @@ namespace DCLF::Features::Shadows::Native
 
 				// The accumulator: made on first use, then pointed at the main shadow scene node each call.
 				if (!desc.shaderAccumulator) {
-					desc.shaderAccumulator = RE::NiPointer<RE::BSShaderAccumulator>(CreateAccumulator(data));
+					desc.shaderAccumulator.reset(EngineCameras::NewAccumulator());
 					desc.shaderAccumulator->GetRuntimeData().renderMode = RE::BSShaderAccumulator::RENDER_MODE::kShadowMapClamped;
 					auto& flags = desc.shaderAccumulator->GetRuntimeFlags();
 					flags.drawDecals = false;
@@ -1011,44 +988,6 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 			out.plane[p] = { a_set.planes[p].normal.x, a_set.planes[p].normal.y, a_set.planes[p].normal.z, a_set.planes[p].constant };
 		out.mask = a_set.active & 0x3Fu;
 		return out;
-	}
-
-	/** @brief The view camera's axes as UpdateCamera takes them: up and right scaled to the frustum's edges at distance 1. */
-	struct ViewAxes
-	{
-		RE::NiPoint3 dir, up, right;
-		float nearDistance = 0.0f;
-		float distance = 0.0f;  // the shadow distance: the view's far clamped
-	};
-
-	ViewAxes AxesOf(const RE::NiMatrix3& a_rotation, const RE::NiFrustum& a_view, float a_viewClamp)
-	{
-		const auto& r = a_rotation.entry;
-		ViewAxes axes;
-		axes.distance = a_viewClamp < a_view.fFar ? a_viewClamp : a_view.fFar;
-		axes.nearDistance = a_view.fNear;
-		axes.dir = { r[0][0], r[1][0], r[2][0] };
-		axes.up = { r[0][1], r[1][1], r[2][1] };
-		axes.right = { r[0][2], r[1][2], r[2][2] };
-		if (!a_view.bOrtho) {
-			axes.up = { axes.up.x * a_view.fTop, axes.up.y * a_view.fTop, axes.up.z * a_view.fTop };
-			axes.right = { axes.right.x * a_view.fRight, axes.right.y * a_view.fRight, axes.right.z * a_view.fRight };
-		}
-		return axes;
-	}
-
-	/** @brief The farthest screen point along the sun, as the engine picks it (the last strictly greater). */
-	std::uint32_t Farthest(const std::array<RE::NiPoint3, kHullPoints>& a_screen)
-	{
-		std::uint32_t farthest = 0;
-		float maxZ = kFloatLowest;
-		for (std::uint32_t k = 0; k < kHullPoints; ++k) {
-			if (a_screen[k].z > maxZ) {
-				maxZ = a_screen[k].z;
-				farthest = k;
-			}
-		}
-		return farthest;
 	}
 
 	/** @brief The caster planes of the slice a_corners (offsets) placed at a_origin, projected with a_screen and a_points. */
@@ -1246,15 +1185,7 @@ namespace DCLF::Features::Shadows::Native
 			MovedWorldToCam(fit.fullWorldToCam, { eye.x - fit.fullEye.x, eye.y - fit.fullEye.y, eye.z - fit.fullEye.z }, cascadeToCam);
 			std::array<HullPoint, kHullPoints> points{};
 			ProjectCorners(cascadeToCam, unitPort, snapped, corners, screen, points);
-			Bounds bounds;
-			for (const auto& s : screen) {
-				bounds.minX = MinOf(s.x, bounds.minX);
-				bounds.minY = MinOf(s.y, bounds.minY);
-				bounds.minZ = MinOf(s.z, bounds.minZ);
-				bounds.maxX = MaxOf(s.x, bounds.maxX);
-				bounds.maxY = MaxOf(s.y, bounds.maxY);
-				bounds.maxZ = MaxOf(s.z, bounds.maxZ);
-			}
+			Bounds bounds = BoundsOf(screen);
 			// The depth range also takes the slice at the drawn eye itself: the snapped point sits up to a unit per axis behind it,
 			// which the mask's receivers past the far plane would read as shadowed.
 			{

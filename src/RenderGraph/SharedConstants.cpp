@@ -1,5 +1,3 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/SharedConstants.h"
 #include "Snapshot/FrameCamera.h"
@@ -193,7 +191,7 @@ namespace SharedConstants
 			RenderGraph::Fatal("shared constants", "FeatureData was not sized before the render graph's setup (State::SetupResources)");
 		try {
 			auto buffers = std::make_shared<Buffers>();
-			buffers->bytes = { static_cast<std::uint32_t>(sizeof(globals::game::frameBufferCached.data)),
+			buffers->bytes = { static_cast<std::uint32_t>(sizeof(globals::FrameBuffer)),
 				static_cast<std::uint32_t>(sizeof(::State::SharedDataCB)), cs->featureDataBytes,
 				static_cast<std::uint32_t>(sizeof(::State::PermutationCB)) };
 			std::uint32_t regionBytes = 0;

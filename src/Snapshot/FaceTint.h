@@ -78,13 +78,13 @@ namespace Snapshot::FaceTint
 		}
 	};
 
-	/** @brief Native only, at hook install: removes the engine's two UpdatePending calls and registers the capture. */
+	/** @brief At hook install: removes the engine's two UpdatePending calls and registers the capture. */
 	void InstallHooks();
 
-	/** @brief Render owner, at each Renderer::Begin after the engine's Begin. Native world frames only. */
+	/** @brief Render owner, at each Renderer::Begin after the engine's Begin. World frames only. */
 	void RenderFrame();
 
-	/** @brief The counters since the last call, as part of the side effects line. Empty outside native. */
+	/** @brief The counters since the last call, as part of the side effects line. Empty before the hooks are in. */
 	std::string TakeStatsLine();
 
 	/**

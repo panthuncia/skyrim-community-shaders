@@ -1,7 +1,4 @@
 #include "Globals.h"
-#include "EnginePorts/Tripwire/ForeignDraws.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
-#include "RenderGraph/Native/Native.h"
 
 #include "CSEditor/SceneManager/SceneManager.h"
 #include "CSEditor/SceneManager/SceneSettingsManager.h"
@@ -65,12 +62,8 @@
 #include "TerrainHeightMap.h"
 #include "TruePBR.h"
 #include "Utils/Game.h"
-#include "Utils/Switches.h"
 
-#include <array>
 #include <atomic>
-#include <intrin.h>
-#include <mutex>
 
 namespace globals
 {
@@ -138,10 +131,6 @@ namespace globals
 		PostProcessing postProcessing{};
 		ProceduralAurora proceduralAurora{};
 		AtmosphericOptics atmosphericOptics{};
-
-		namespace llf
-		{
-		}
 	}
 
 	namespace game
@@ -155,11 +144,7 @@ namespace globals
 		RE::INISettingCollection* iniSettingCollection = nullptr;
 		RE::INIPrefSettingCollection* iniPrefSettingCollection = nullptr;
 		RE::GameSettingCollection* gameSettingCollection = nullptr;
-		float* cameraNear = nullptr;
-		float* cameraFar = nullptr;
-		float* deltaTime = nullptr;
 		RE::BSUtilityShader* utilityShader = nullptr;
-		RE::BGSGrassManager* grassManager = nullptr;
 		RE::Sky* sky = nullptr;
 		RE::UI* ui = nullptr;
 		RE::Calendar* calendar = nullptr;
@@ -168,17 +153,10 @@ namespace globals
 
 		RE::BSGraphics::PixelShader** currentPixelShader = nullptr;
 		RE::BSGraphics::VertexShader** currentVertexShader = nullptr;
-		REX::TEnumSet<RE::BSGraphics::ShaderFlags, uint32_t>* stateUpdateFlags = nullptr;
 
 		RE::Setting* bEnableLandFade = nullptr;
-		RE::Setting* bShadowsOnGrass = nullptr;
-		RE::Setting* shadowMaskQuarter = nullptr;
 
-		REL::Relocation<ID3D11Buffer**> perFrame;
 		REL::Relocation<RE::BSGraphics::BSShaderAccumulator**> currentAccumulator;
-
-		D3D11_MAPPED_SUBRESOURCE* mappedFrameBuffer = nullptr;
-		FrameBufferCache frameBufferCached{};
 	}
 
 	static void RefreshTES()
@@ -191,14 +169,10 @@ namespace globals
 	{
 		REL::Relocation<const RE::NiRTTI*> NiIntegerExtraDataRTTI;
 		REL::Relocation<const RE::NiRTTI*> BSLightingShaderPropertyRTTI;
-		REL::Relocation<const RE::NiRTTI*> BSEffectShaderPropertyRTTI;
 		REL::Relocation<const RE::NiRTTI*> BSWaterShaderPropertyRTTI;
-		REL::Relocation<const RE::NiRTTI*> NiParticleSystemRTTI;
-		REL::Relocation<const RE::NiRTTI*> NiBillboardNodeRTTI;
 		REL::Relocation<const RE::NiRTTI*> NiAlphaPropertyRTTI;
 		REL::Relocation<const RE::NiRTTI*> NiSourceTextureRTTI;
 		REL::Relocation<const RE::NiRTTI*> BSGrassShaderPropertyRTTI;
-		REL::Relocation<const RE::NiRTTI*> BSMultiStreamInstanceTriShapeRTTI;
 	}
 
 	State* state = nullptr;
@@ -234,18 +208,12 @@ namespace globals
 			iniPrefSettingCollection = RE::INIPrefSettingCollection::GetSingleton();
 			gameSettingCollection = RE::GameSettingCollection::GetSingleton();
 			RefreshTES();
-			cameraNear = (float*)(REL::RelocationID(517032, 403540).address() + 0x40);
-			cameraFar = (float*)(REL::RelocationID(517032, 403540).address() + 0x44);
-			deltaTime = (float*)REL::RelocationID(523660, 410199).address();
 
 			currentPixelShader = &(shadowState->GetRuntimeData().currentPixelShader);
 			currentVertexShader = &(shadowState->GetRuntimeData().currentVertexShader);
-			stateUpdateFlags = &(shadowState->GetRuntimeData().stateUpdateFlags);
 
 			ui = RE::UI::GetSingleton();
 			calendar = RE::Calendar::GetSingleton();
-			perFrame = { REL::RelocationID(524768, 411384) };
-
 			currentAccumulator = { REL::RelocationID(527650, 414600) };
 		}
 
@@ -253,14 +221,10 @@ namespace globals
 			using namespace rtti;
 			NiIntegerExtraDataRTTI = { RE::NiIntegerExtraData::Ni_RTTI };
 			BSLightingShaderPropertyRTTI = { RE::BSLightingShaderProperty::Ni_RTTI };
-			BSEffectShaderPropertyRTTI = { RE::BSEffectShaderProperty::Ni_RTTI };
 			BSWaterShaderPropertyRTTI = { RE::BSWaterShaderProperty::Ni_RTTI };
-			NiParticleSystemRTTI = { RE::NiParticleSystem::Ni_RTTI };
-			NiBillboardNodeRTTI = { RE::NiBillboardNode::Ni_RTTI };
 			NiAlphaPropertyRTTI = { RE::NiAlphaProperty::Ni_RTTI };
 			NiSourceTextureRTTI = { RE::NiSourceTexture::Ni_RTTI };
 			BSGrassShaderPropertyRTTI = { RE::BSGrassShaderProperty::Ni_RTTI };
-			BSMultiStreamInstanceTriShapeRTTI = { RE::BSMultiStreamInstanceTriShape::Ni_RTTI };
 		}
 
 		// There is nothing under the engine's handles: CS uses the native handles, so each of its D3D11 calls is a native service or a
@@ -274,7 +238,6 @@ namespace globals
 	{
 		using namespace game;
 		RefreshTES();
-		grassManager = RE::BGSGrassManager::GetSingleton();
 		tes = RE::TES::GetSingleton();
 		sky = RE::Sky::GetSingleton();
 		calendar = RE::Calendar::GetSingleton();
@@ -282,86 +245,5 @@ namespace globals
 		imageSpaceManager = RE::ImageSpaceManager::GetSingleton();
 
 		bEnableLandFade = iniSettingCollection->GetSetting("bEnableLandFade:Display");
-
-		bShadowsOnGrass = RE::GetINISetting("bShadowsOnGrass:Display");
-		shadowMaskQuarter = RE::GetINISetting("iShadowMaskQuarter:Display");
-	}
-
-	/**
- * @brief Caches the current frame buffer data and clears the mapped pointer.
- *
- * Copies the contents of the mapped frame buffer into an internal cache and resets the mapped frame buffer pointer.
- */
-	void CacheFramebuffer()
-	{
-		using namespace game;
-		static_assert(sizeof(FrameBuffer) % sizeof(__m128i) == 0);
-
-		auto* source = static_cast<__m128i*>(mappedFrameBuffer->pData);
-		auto* destination = reinterpret_cast<__m128i*>(&frameBufferCached.data);
-
-		if (reinterpret_cast<uintptr_t>(source) % alignof(__m128i) == 0) {
-			for (size_t i = 0; i < sizeof(FrameBuffer) / sizeof(__m128i); ++i)
-				_mm_storeu_si128(destination + i, _mm_stream_load_si128(source + i));
-		} else {
-			frameBufferCached.data = *reinterpret_cast<FrameBuffer*>(source);
-		}
-
-		mappedFrameBuffer = nullptr;
-	}
-
-	void OnContextMap(ID3D11Resource* a_resource, D3D11_MAPPED_SUBRESOURCE* a_mapped)
-	{
-		if (*globals::game::perFrame.get() == a_resource)
-			globals::game::mappedFrameBuffer = a_mapped;
-	}
-
-	void OnContextUnmap(ID3D11Resource* a_resource)
-	{
-		if (*globals::game::perFrame.get() == a_resource && globals::game::mappedFrameBuffer)
-			CacheFramebuffer();
-	}
-
-	/**
- * @brief Hooks the ID3D11DeviceContext::Map method to track mapping of the per-frame resource.
- *
- * Calls the original Map function and, if the mapped resource matches the current per-frame buffer, stores the mapped subresource pointer for later use.
- *
- * @return HRESULT Result of the original Map call.
- */
-	struct ID3D11DeviceContext_Map
-	{
-		static HRESULT thunk(ID3D11DeviceContext* This, ID3D11Resource* pResource, UINT Subresource, D3D11_MAP MapType, UINT MapFlags, D3D11_MAPPED_SUBRESOURCE* pMappedResource)
-		{
-			const RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller outer(_ReturnAddress());  // another plugin's call is judged as its own
-			HRESULT hr = func(This, pResource, Subresource, MapType, MapFlags, pMappedResource);
-			if (hr == S_OK && !RenderGraph::Engine::Tripwire::ForeignDraws::OuterIsForeign())
-				OnContextMap(pResource, pMappedResource);
-			return hr;
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	/**
- * @brief Hooked implementation of ID3D11DeviceContext::Unmap that caches the frame buffer if applicable.
- *
- * If the resource being unmapped matches the current per-frame buffer and a mapped frame buffer is present, caches the frame buffer data before calling the original Unmap function.
- */
-	struct ID3D11DeviceContext_Unmap
-	{
-		static void thunk(ID3D11DeviceContext* This, ID3D11Resource* pResource, UINT Subresource)
-		{
-			const RenderGraph::Engine::Tripwire::ForeignDraws::OuterCaller outer(_ReturnAddress());  // another plugin's call is judged as its own
-			if (!RenderGraph::Engine::Tripwire::ForeignDraws::OuterIsForeign())
-				OnContextUnmap(pResource);
-			func(This, pResource, Subresource);
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	void InstallD3DHooks(ID3D11DeviceContext* a_context)
-	{
-		stl::detour_vfunc<14, ID3D11DeviceContext_Map>(a_context);
-		stl::detour_vfunc<15, ID3D11DeviceContext_Unmap>(a_context);
 	}
 }

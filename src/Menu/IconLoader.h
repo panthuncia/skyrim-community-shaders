@@ -72,7 +72,7 @@ namespace Util
 
 		/**
 		 * @brief An icon's view (its full view or one ViewForSize returned) as a descriptor of
-		 * the icon's ORG copy, made from its pixels on first use. kNoIndex for a view that is not an icon's, or before the graph is up.
+		 * the icon's ORG copy, made from its pixels on first use. org::services::imgui::kNoIndex for a view that is not an icon's, or before the graph is up.
 		 * Render thread, inside the overlay's epoch.
 		 */
 		[[nodiscard]] ImGuiBasicRHI::Binding GraphBinding(ID3D11ShaderResourceView* texture);

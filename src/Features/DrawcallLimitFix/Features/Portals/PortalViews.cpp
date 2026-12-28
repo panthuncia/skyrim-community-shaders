@@ -50,6 +50,55 @@ namespace DCLF
 			return t;
 		}
 
+		/**
+		 * @brief Whether the edge from a to b shows in a_set. a_outsideA and a_outsideB are the planes each end is outside of. An edge with
+		 * ends outside different planes shows when it crosses one of them at a point no other plane rejects.
+		 */
+		bool EdgeVisible(const PortalModel::PlaneSet& a_set, const V& a, const V& b, std::uint32_t a_outsideA, std::uint32_t a_outsideB)
+		{
+			if (a_outsideA & a_outsideB)
+				return false;
+			const std::uint32_t x = a_outsideA ^ a_outsideB;
+			bool visible = x == 0;
+			for (std::uint32_t p = 0; p < 6 && !visible; ++p) {
+				if (!(((a_set.mask & x) >> p) & 1))
+					continue;
+				const auto& n = a_set.plane[p];
+				const float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+				const float den = (n[0] * dx + n[1] * dy) + n[2] * dz;
+				if (den == 0.0f)
+					continue;
+				const float t = (((n[0] * n[3] - a.x) * n[0] + (n[1] * n[3] - a.y) * n[1]) + (n[2] * n[3] - a.z) * n[2]) / den;
+				if (!(0.0f <= t && t <= 1.0f))
+					continue;
+				const float hx = dx * t + a.x, hy = dy * t + a.y, hz = dz * t + a.z;
+				visible = true;
+				for (std::uint32_t q = 0; q < 6; ++q)
+					if (q != p && ((a_set.mask >> q) & 1) && Dist(a_set.plane[q], hx, hy, hz) < 0.0f)
+						visible = false;
+			}
+			return visible;
+		}
+
+		/** @brief Runs a program: a_test(token, set) answers each test. */
+		template <class F>
+		bool RunProgram(const PortalModel::Program& a_program, F&& a_test)
+		{
+			std::uint32_t i = a_program.firstOp;
+			for (std::uint32_t guard = 0; guard < 4096 && i < a_program.ops.size(); ++guard) {
+				const std::uint32_t t = a_program.ops[i].word;
+				if (t == 2 || t == 3)
+					return t == 2;
+				bool result = false;
+				if (IsTest(t) && i + 1 < a_program.ops.size()) {
+					const std::uint32_t s = a_program.ops[i + 1].word;
+					result = a_test(t, s < a_program.sets.size() ? a_program.sets[s] : PortalModel::PlaneSet{});
+				}
+				i = result ? a_program.ops[i].yes : a_program.ops[i].no;
+			}
+			return true;
+		}
+
 		/** @brief FUN_140e19490 / FUN_140e1a030: a quickhull of eight integer points, evaluated in float. */
 		struct Hull
 		{
@@ -504,33 +553,7 @@ namespace DCLF
 		for (std::uint32_t e = 0; e < 4; ++e) {
 			const auto& a = a_quad[kEdges[e][0]];
 			const auto& b = a_quad[kEdges[e][1]];
-			const std::uint32_t oa = outside[kEdges[e][0]], ob = outside[kEdges[e][1]];
-			std::uint8_t flag = 0;
-			if (oa & ob) {
-				flag = 1;
-			} else {
-				const std::uint32_t x = oa ^ ob;
-				bool visible = x == 0;
-				for (std::uint32_t p = 0; p < 6 && !visible; ++p) {
-					if (!((a_set.mask & x) >> p & 1))
-						continue;
-					const auto& n = a_set.plane[p];
-					const float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
-					const float den = (n[0] * dx + n[1] * dy) + n[2] * dz;
-					if (den == 0.0f)
-						continue;
-					const float t = (((n[0] * n[3] - a.x) * n[0] + (n[1] * n[3] - a.y) * n[1]) + (n[2] * n[3] - a.z) * n[2]) / den;
-					if (!(0.0f <= t && t <= 1.0f))
-						continue;
-					const float hx = dx * t + a.x, hy = dy * t + a.y, hz = dz * t + a.z;
-					visible = true;
-					for (std::uint32_t q = 0; q < 6; ++q)
-						if (q != p && ((a_set.mask >> q) & 1) && Dist(a_set.plane[q], hx, hy, hz) < 0.0f)
-							visible = false;
-				}
-				flag = visible ? 0 : 1;
-			}
-			a_flags[e] = flag;
+			a_flags[e] = EdgeVisible(a_set, a, b, outside[kEdges[e][0]], outside[kEdges[e][1]]) ? 0 : 1;
 		}
 		if (a_flags[0] == 0 || a_flags[1] == 0 || a_flags[2] == 0 || a_flags[3] == 0)
 			return true;
@@ -671,20 +694,9 @@ namespace DCLF
 		if (a_program.freeOp == 0)
 			return true;
 		const auto corners = Corners(a_quad);
-		std::uint32_t i = a_program.firstOp;
-		for (std::uint32_t guard = 0; guard < 4096 && i < a_program.ops.size(); ++guard) {
-			const std::uint32_t t = a_program.ops[i].word;
-			if (t == 2 || t == 3)
-				return t == 2;
-			bool result = false;
-			if (IsTest(t) && i + 1 < a_program.ops.size()) {
-				const std::uint32_t s = a_program.ops[i + 1].word;
-				const PlaneSet& set = s < a_program.sets.size() ? a_program.sets[s] : PlaneSet{};
-				result = t == kPortalTest ? QuadVsSet(set, corners, edgeFlags[a_quad]) : !AllCornersInside(corners, set);
-			}
-			i = result ? a_program.ops[i].yes : a_program.ops[i].no;
-		}
-		return true;
+		return RunProgram(a_program, [&](std::uint32_t a_test, const PlaneSet& a_set) {
+			return a_test == kPortalTest ? QuadVsSet(a_set, corners, edgeFlags[a_quad]) : !AllCornersInside(corners, a_set);
+		});
 	}
 
 	bool PortalViews::TestShapeProgram(const Program& a_program, const void* a_box) const
@@ -693,20 +705,9 @@ namespace DCLF
 		const void* shape = At<const void*>(Obj(a_box), kBoxBound);
 		if (a_program.freeOp == 0 || !shape)
 			return true;
-		std::uint32_t i = a_program.firstOp;
-		for (std::uint32_t guard = 0; guard < 4096 && i < a_program.ops.size(); ++guard) {
-			const std::uint32_t t = a_program.ops[i].word;
-			if (t == 2 || t == 3)
-				return t == 2;
-			bool result = false;
-			if (IsTest(t) && i + 1 < a_program.ops.size()) {
-				const std::uint32_t s = a_program.ops[i + 1].word;
-				const PlaneSet set = s < a_program.sets.size() ? a_program.sets[s] : PlaneSet{};
-				result = t == kPortalTest ? ShapeWithin(shape, set, false) : !ShapeWithin(shape, set, true);
-			}
-			i = result ? a_program.ops[i].yes : a_program.ops[i].no;
-		}
-		return true;
+		return RunProgram(a_program, [&](std::uint32_t a_test, const PlaneSet& a_set) {
+			return a_test == kPortalTest ? ShapeWithin(shape, a_set, false) : !ShapeWithin(shape, a_set, true);
+		});
 	}
 
 	bool PortalViews::BoxInView(const void* a_box) const
@@ -831,7 +832,7 @@ namespace DCLF
 		const auto k = BoxCorners(Obj(a_box));
 		std::array<V, 8> rel{};
 		for (std::uint32_t i = 0; i < 8; ++i)
-			rel[i] = Sub(k[i], { camera.eye.x, camera.eye.y, camera.eye.z });
+			rel[i] = Sub(k[i], camera.eye);
 		const auto count = a_scratch.hullCount;
 		std::array<std::uint32_t, 8> outside{};
 		bool allOutside = false;
@@ -855,30 +856,7 @@ namespace DCLF
 				const auto& b = rel[a_scratch.hull[next]];
 				auto& set = a_scratch.set[i / 6];
 				const std::uint32_t bit = 1u << (i % 6);
-				bool visible;
-				if (outside[i] & outside[next]) {
-					visible = false;
-				} else {
-					const std::uint32_t x = outside[i] ^ outside[next];
-					visible = x == 0;
-					for (std::uint32_t p = 0; p < 6 && !visible; ++p) {
-						if (!(((g.mask & x) >> p) & 1))
-							continue;
-						const auto& n = g.plane[p];
-						const float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
-						const float den = (n[0] * dx + n[1] * dy) + n[2] * dz;
-						if (den == 0.0f)
-							continue;
-						const float t = (((n[0] * n[3] - a.x) * n[0] + (n[1] * n[3] - a.y) * n[1]) + (n[2] * n[3] - a.z) * n[2]) / den;
-						if (!(0.0f <= t && t <= 1.0f))
-							continue;
-						visible = true;
-						const float hx = dx * t + a.x, hy = dy * t + a.y, hz = dz * t + a.z;
-						for (std::uint32_t q = 0; q < 6; ++q)
-							if (q != p && ((g.mask >> q) & 1) && Dist(g.plane[q], hx, hy, hz) < 0.0f)
-								visible = false;
-					}
-				}
+				const bool visible = EdgeVisible(g, a, b, outside[i], outside[next]);
 				set.mask = visible ? (set.mask | bit) : (set.mask & ~bit);
 			}
 		}
@@ -887,8 +865,7 @@ namespace DCLF
 			if (a_scratch.face[f] == -1)
 				continue;
 			const auto& t = kBoxFaces[f];
-			const Quad quad{ Vec3{ rel[t[0]].x, rel[t[0]].y, rel[t[0]].z }, Vec3{ rel[t[1]].x, rel[t[1]].y, rel[t[1]].z }, Vec3{ rel[t[2]].x, rel[t[2]].y, rel[t[2]].z },
-				Vec3{ rel[t[5]].x, rel[t[5]].y, rel[t[5]].z } };
+			const Quad quad{ rel[t[0]], rel[t[1]], rel[t[2]], rel[t[5]] };
 			Flags scratch{};
 			if (QuadVsSet(g, quad, scratch))
 				valid = true;
@@ -1589,7 +1566,7 @@ namespace DCLF
 		PortalModel::Encode(a_header, entries, a_words, [](const PortalModel::EncodeError& a_error) {
 			static std::atomic<std::uint64_t> rejected{ 0 };  // the game half and the render side both encode
 			if (const auto count = rejected.fetch_add(1, std::memory_order_relaxed) + 1; std::has_single_bit(count))
-				logger::error("[DCLF][structural-gap] portal program {} not lowered ({}); accepting its bounds. Occurrences: {}", a_error.program, a_error.what, count);
+				logger::error("[DCLF] portal program {} not lowered ({}); accepting its bounds. Occurrences: {}", a_error.program, a_error.what, count);
 		});
 	}
 

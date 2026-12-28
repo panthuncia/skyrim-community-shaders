@@ -41,7 +41,7 @@ struct GraphicsAPI : Feature
 	static GraphicsAPI* GetSingleton();
 
 	/**
-	 * @brief SKSEPlugin_Load, after the test configuration and before native mode's switches: picks the mode (see the struct's
+	 * @brief SKSEPlugin_Load, after the test configuration and before the renderer reads its switches: picks the mode (see the struct's
 	 * comment) and sets CS_ORG_NATIVE_BACKEND for it. Reads SettingsUser.json itself: State has not loaded yet.
 	 */
 	static void ApplyAtBoot();

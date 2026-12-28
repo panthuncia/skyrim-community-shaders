@@ -14,7 +14,7 @@ public:
 	/** @brief Searchable setting labels of the sections drawn here. */
 	static std::span<const SettingsSearchEntry> GetSearchIndex();
 
-	/** @brief Compiler thread counts, Dump Shaders and Clear Shader Cache, drawn in the Shaders & Cache section. */
+	/** @brief Dump Shaders, drawn in the Shaders & Cache section. */
 	static void RenderCompilerSection();
 	/** @brief Log level, shader defines, and the log and ini dump buttons. */
 	static void RenderLoggingSection();

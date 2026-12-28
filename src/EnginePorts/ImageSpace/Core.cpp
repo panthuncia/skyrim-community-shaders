@@ -53,7 +53,6 @@
 #include <array>
 #include <bit>
 #include <cfloat>
-#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -148,12 +147,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return map ? FrameAnchors::ImportTexture(kFlowMapId, { .texture = FlowMapTexture(), .srv = REX::W32::AsReal(map->resourceView), .uav = REX::W32::AsReal(map->UAV) }) : nullptr;
 		}
 
-		std::array<std::uint32_t, 6> ViewportBits(const rhi::Viewport& a_viewport)
-		{
-			return { std::bit_cast<std::uint32_t>(a_viewport.x), std::bit_cast<std::uint32_t>(a_viewport.y), std::bit_cast<std::uint32_t>(a_viewport.width),
-				std::bit_cast<std::uint32_t>(a_viewport.height), std::bit_cast<std::uint32_t>(a_viewport.minDepth), std::bit_cast<std::uint32_t>(a_viewport.maxDepth) };
-		}
-
 		/** @brief The engine's sampler table: 6 address modes by 5 filter modes. */
 		constexpr std::uint32_t kSamplerAddressModes = 6;
 		constexpr std::uint32_t kSamplerFilterModes = 5;
@@ -167,41 +160,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/** @brief The fullscreen vertex stage that draws a quad in the viewport its latch holds (ConstantsAt::viewport). */
 		constexpr const char* kLatchViewportVertexShader = "RenderGraph/FullscreenLatchViewportVS.hlsl";
-
-		rhi::Viewport ViewportOf(const ShapeKey& a_key)
-		{
-			const auto& bits = a_key.viewport;
-			return { .x = std::bit_cast<float>(bits[0]),
-				.y = std::bit_cast<float>(bits[1]),
-				.width = std::bit_cast<float>(bits[2]),
-				.height = std::bit_cast<float>(bits[3]),
-				.minDepth = std::bit_cast<float>(bits[4]),
-				.maxDepth = std::bit_cast<float>(bits[5]) };
-		}
-
-		/**
-		* @brief The viewport's pixels inside the output, rounded outward. A viewport that differs from that area goes to the draw,
-		* so TEXCOORD0 still spans the engine's viewport. False when nothing is inside.
-		*/
-		bool RenderAreaOf(const ShapeKey& a_key, std::uint32_t a_width, std::uint32_t a_height, RasterProgram::Viewport& a_area, bool& a_exact)
-		{
-			const auto viewport = ViewportOf(a_key);
-			const double left = (std::max)(std::floor(static_cast<double>(viewport.x)), 0.0);
-			const double top = (std::max)(std::floor(static_cast<double>(viewport.y)), 0.0);
-			const double right = (std::min)(std::ceil(static_cast<double>(viewport.x) + viewport.width), static_cast<double>(a_width));
-			const double bottom = (std::min)(std::ceil(static_cast<double>(viewport.y) + viewport.height), static_cast<double>(a_height));
-			if (!(right > left) || !(bottom > top))
-				return false;
-			a_area = { .x = static_cast<std::uint32_t>(left),
-				.y = static_cast<std::uint32_t>(top),
-				.width = static_cast<std::uint32_t>(right - left),
-				.height = static_cast<std::uint32_t>(bottom - top),
-				.minDepth = viewport.minDepth,
-				.maxDepth = viewport.maxDepth };
-			a_exact = viewport.x == static_cast<float>(a_area.x) && viewport.y == static_cast<float>(a_area.y) && viewport.width == static_cast<float>(a_area.width) &&
-			          viewport.height == static_cast<float>(a_area.height);
-			return true;
-		}
 
 		/**
 		* @brief The engine's sampler for an address and filter mode, built as the renderer builds its table (SE 75831 / AE 77653).
@@ -577,14 +535,6 @@ namespace RenderGraph::Engine::ImageSpace
 		return -1;
 	}
 
-	std::int32_t EffectNamed(std::string_view a_name)
-	{
-		for (std::size_t i = 0; i < kEffects.size(); ++i)
-			if (kEffects[i].effectName == a_name)
-				return static_cast<std::int32_t>(i);
-		return -1;
-	}
-
 	std::int32_t InputOfView(ID3D11ShaderResourceView* a_view)
 	{
 		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
@@ -784,7 +734,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		if (!EffectReady(a_spec.key.effect))
 			return;
-		if (a_spec.key.compute) {
+		if (kEffects[a_spec.key.effect].compute) {
 			a_spec.compute = SpecProgram(ComputePrograms(), a_spec.key.effect);
 			return;
 		}
@@ -807,7 +757,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return nullptr;
 		}
 		// The engine fills its blend and depth-stencil tables after Setup, so read them here.
-		if (!spec.key.compute) {
+		if (!effect.compute) {
 			std::string error;
 			if (!StatesKnown(spec, error)) {
 				logger::info("[ORG] ImageSpace: {}: its blend or depth-stencil state has no ORG form at the graph's build ({}); its pass is left out", spec.name,
@@ -826,8 +776,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 		}
 		// Never built here. The spec read it from its build's revision, and its clients registered once it was built.
-		const std::shared_ptr<const RasterProgram> raster = spec.key.compute ? nullptr : spec.raster;
-		const std::shared_ptr<const ComputeProgram> compute = spec.key.compute ? spec.compute : nullptr;
+		const std::shared_ptr<const RasterProgram> raster = effect.compute ? nullptr : spec.raster;
+		const std::shared_ptr<const ComputeProgram> compute = effect.compute ? spec.compute : nullptr;
 		if (!raster && !compute) {
 			logger::error("[ORG] ImageSpace: {} has no program (its effect or states were not known when its spec was made); its pass is left out of the graph",
 				spec.name);
@@ -850,13 +800,8 @@ namespace RenderGraph::Engine::ImageSpace
 			FeatureBinds(spec.key.effect, bindings);
 		}
 		if (effect.compute) {
-			const std::array<std::pair<FrameAnchors::Texture, std::int32_t>, 3> uavs{ { { spec.output, spec.key.output }, { spec.output1, spec.key.output1 },
-				{ spec.output2, spec.key.output2 } } };
-			for (std::uint32_t u = 0; u < effect.targets && u < uavs.size(); ++u) {
-				if (!uavs[u].first)
-					RenderGraph::Fatal("ImageSpace", fmt::format("{}: its effect writes {} UAVs and its step names no u{}", spec.name, effect.targets, u));
-				bindings.push_back(AnchorPasses::Bind::Uav(uavs[u].first, MipOfName(uavs[u].second)));
-			}
+			// Every compute effect writes one target.
+			bindings.push_back(AnchorPasses::Bind::Uav(spec.output, MipOfName(spec.key.output)));
 		}
 		bindings.push_back(AnchorPasses::Bind::Latch(spec.entry * kLatchStride));
 		if (latched)
@@ -884,18 +829,7 @@ namespace RenderGraph::Engine::ImageSpace
 				draw.extraTargets.push_back(spec.output2);
 			const auto mip = MipOfName(spec.key.output);
 			const auto shift = mip == AnchorPasses::kAllMips ? 0u : mip;
-			bool exact = false;
-			if (!RenderAreaOf(spec.key, (std::max)(spec.width >> shift, 1u), (std::max)(spec.height >> shift, 1u), draw.viewport, exact))
-				RenderGraph::Fatal("ImageSpace", fmt::format("{}: its viewport is outside its output", spec.name));
-			if (!exact)
-				draw.dynamicViewport = ViewportOf(spec.key);
-			if (spec.key.scissored) {
-				const auto& rect = spec.key.scissor;
-				draw.scissor = rhi::ScissorRect{ .x = rect[0],
-					.y = rect[1],
-					.width = static_cast<std::uint32_t>((std::max)(rect[2] - rect[0], 0)),
-					.height = static_cast<std::uint32_t>((std::max)(rect[3] - rect[1], 0)) };
-			}
+			draw.viewport = { .x = 0, .y = 0, .width = (std::max)(spec.width >> shift, 1u), .height = (std::max)(spec.height >> shift, 1u), .minDepth = 0.0f, .maxDepth = 1.0f };
 			if (spec.depth) {
 				bool writes = false;
 				rhi::DepthStencilState depth{};
@@ -980,16 +914,5 @@ namespace RenderGraph::Engine::ImageSpace
 		state.frame = frame;
 		// Last frame's post segments were submitted at their end taps, so their constant chunks are no longer read.
 		state.postKeep.clear();
-	}
-
-	float SnapToPixel(float a_value)
-	{
-		const float rounded = std::round(a_value);
-		return std::abs(a_value - rounded) <= 1.0f / 64.0f ? rounded : a_value;
-	}
-
-	std::array<std::uint32_t, 6> OriginViewport(float a_width, float a_height)
-	{
-		return ViewportBits({ .width = SnapToPixel(a_width), .height = SnapToPixel(a_height), .minDepth = 0.0f, .maxDepth = 1.0f });
 	}
 }

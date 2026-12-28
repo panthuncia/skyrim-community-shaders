@@ -4,9 +4,6 @@
 // The client is declared on the display size, the presenter's format and HDR. A new target slot registers it again with the
 // next frame revision.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatter.h"
 
 #include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
@@ -230,9 +227,9 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 		return GetState().clients.CanTake(0, static_cast<std::uint32_t>(::RenderGraph::Frame::SegmentId::Ui));
 	}
 
-	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building)
+	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
 	{
-		return GetState().programs.Get(a_key, a_shader, a_building);
+		return GetState().programs.Get(a_key, a_building);
 	}
 
 	void Keep(Family::Owners&& a_owners)

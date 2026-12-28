@@ -3,7 +3,6 @@
 // The depth run resolves each family's row and arguments once a frame, and the colour run draws the same ones. Colour
 // tests EQUAL against the depth draw, and the arguments come from the depth epoch's family culls.
 
-// Main/Resources.h goes first because volk must come before every Vulkan header.
 #include "SceneRenderer/Render/Direct/SiteFrame.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Main/Resources.h"

@@ -70,7 +70,7 @@ namespace Snapshot
 				if (masser->root && !masser->root->GetFlags().any(RE::NiAVObject::Flag::kHidden))
 					a_core.masser = moonColor(masser, Util::Moon::MasserBaseColor);
 			}
-			// Bottled Shaders keeps cloud layer 28 out of the scattering.
+			// Cloud layer 28 is drawn without Effects 11's cloud scattering. The sky permutation finds its draws by this geometry.
 			constexpr std::uint16_t kNoScatteringCloudLayer = 28;
 			if (sky->clouds && kNoScatteringCloudLayer < sky->clouds->numLayers)
 				a_core.noScatteringCloud = EngineRef(sky->clouds->clouds[kNoScatteringCloudLayer].get());

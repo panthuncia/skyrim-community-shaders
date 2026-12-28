@@ -32,7 +32,7 @@ void Upscaling::PrepareFrameGeneration(bool a_hudless)
 	} else if (fgMethod == FrameGenMethod::kFSR) {
 		const auto displaySize = Util::DisplaySize();
 		const auto renderSize = Util::RenderSize();
-		(void)Streamline::GetSingleton()->EvaluateFSRFrameGen(
+		Streamline::GetSingleton()->EvaluateFSRFrameGen(
 			a_hudless,
 			(uint32_t)renderSize.x, (uint32_t)renderSize.y,
 			(uint32_t)displaySize.x, (uint32_t)displaySize.y,

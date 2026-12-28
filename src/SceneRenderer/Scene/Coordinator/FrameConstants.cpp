@@ -586,7 +586,6 @@ namespace SceneRenderer::Scene
 		if (!floats && !binding)
 			return;
 		row.value = now;
-		row.inputs = inputs;
 		if (floats)
 			row.constantsVersion = tables.NextVersion();
 		if (binding)

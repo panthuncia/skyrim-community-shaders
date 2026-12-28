@@ -28,7 +28,6 @@
 #include "Menu.h"
 #include "Menu/CaptureControls.h"
 #include "RemoteControl/GpuCounters.h"
-#include "RenderGraph/Backend.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
@@ -327,8 +326,6 @@ void DrawcallLimitFix::SetupResources()
 	if (!SceneRenderer::DrawPipelines::Get().Enabled())
 		RenderGraph::Engine::Native::RequireDclf(
 			"the GPU or driver lacks the indirect pipelines DCLF draws with (see the [DCLF] Indirect pipelines line)");
-	if (::RenderGraph::Backend::IsD3D12())
-		logger::info("[DCLF] D3D12: on, the GPU pipeline");
 	// The frame-time setups read these, so CS's setup join builds them before the first frame.
 	SceneRenderer::SetupPrograms::Queue();
 }
@@ -450,11 +447,6 @@ bool DrawcallLimitFix::OcclusionDrawn(OcclusionMap a_map)
 {
 	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Occlusion);
 	return SceneRenderer::FrameDriver::Get().OcclusionDrawn(a_map);
-}
-
-bool DrawcallLimitFix::LoadHoldsPresents() const
-{
-	return SceneRenderer::LoadHold::PresentsHeld();
 }
 
 void DrawcallLimitFix::OcclusionView(OcclusionMap a_map)
@@ -580,7 +572,6 @@ void DrawcallLimitFix::Hooks::Install()
 	Snapshot::RegisterCapture([](Snapshot::Builder&) { SceneRenderer::SceneTracker::Get().PushHeldDetaches(); });
 	// The water port's game values, after the water update the capture ran.
 	Snapshot::RegisterCapture(&DCLF::Features::Water::Port::CaptureGame);
-	logger::info("[DCLF] Native pass hooks installed");
 }
 
 void DrawcallLimitFix::OnNativeGameHalfStart()
@@ -721,19 +712,15 @@ void DrawcallLimitFix::DrawSettings()
 			SceneRenderer::Draws::AttachedGraphConditions().interior ? T("feature.dclf.draws.interior", "interior") : T("feature.dclf.draws.exterior", "exterior"));
 		if (SceneRenderer::Draws::GpuPipelineSupported() == SceneRenderer::Draws::GpuPipelineSupport::None)
 			ImGui::TextWrapped("%s", T("feature.dclf.draws.cpu_forced", "This GPU or driver has no counted indirect draws: every cell draws CPU-driven."));
-		for (const auto& toggle : SceneRenderer::ToggleTable()) {
-			if (!toggle.section.empty())
-				ImGui::SeparatorText(toggle.section.data());
-			if (bool value = SceneRenderer::ToggleValue(toggles, toggle); ImGui::Checkbox(toggle.label, &value))
-				SceneRenderer::SetToggleValue(toggles, toggle, value);
-			// The tooltip names the toggle's switch, which overrides the saved setting at startup when set.
-			if (auto _tt = Util::HoverTooltipWrapper()) {
-				if (toggle.tooltip)
-					ImGui::TextUnformatted(toggle.tooltip);
-				const auto name = SceneRenderer::SwitchName(toggle.seed);
-				const auto& seed = SceneRenderer::SwitchValue(toggle.seed);
-				ImGui::TextDisabled("%.*s%s", static_cast<int>(name.size()), name.data(), seed.empty() ? "" : fmt::format(" = {} (set: it seeds this toggle, not the saved setting)", seed).c_str());
-			}
+		ImGui::Checkbox(T("feature.dclf.draws.plain_snow_sparkle", "Sparkle on plain snow layers"), &toggles.plainSnowSparkle);
+		// The tooltip names the toggle's switch, which overrides the saved setting at startup when set.
+		if (auto _tt = Util::HoverTooltipWrapper()) {
+			ImGui::TextUnformatted(T("feature.dclf.draws.plain_snow_sparkle_tooltip",
+				"Glacier and ice snow layers carry a material without sparkle values, so the engine reads whatever memory follows it (in practice no "
+				"sparkle). On: DCLF gives them the snow material's default sparkle. Off: no sparkle."));
+			const auto name = SceneRenderer::SwitchName(SceneRenderer::Switch::PlainSnowSparkle);
+			const auto& seed = SceneRenderer::SwitchValue(SceneRenderer::Switch::PlainSnowSparkle);
+			ImGui::TextDisabled("%.*s%s", static_cast<int>(name.size()), name.data(), seed.empty() ? "" : fmt::format(" = {} (set: it seeds this toggle, not the saved setting)", seed).c_str());
 		}
 		// Writing the same set is no event, so this commits only an edit.
 		SceneRenderer::Toggles::Get().Commit(toggles, "menu");
@@ -766,8 +753,7 @@ namespace
 	{
 		const auto defaults = SceneRenderer::DefaultToggles();
 		json toggles = json::object();
-		for (const auto& toggle : SceneRenderer::ToggleTable())
-			toggles[std::string(toggle.name)] = SceneRenderer::ToggleValue(defaults, toggle);
+		toggles[std::string(SceneRenderer::kPlainSnowSparkleName)] = defaults.plainSnowSparkle;
 		json settings = json::object();
 		settings["Toggles"] = std::move(toggles);
 		settings["CullMode"] = defaults.cullMode;
@@ -799,15 +785,11 @@ void DrawcallLimitFix::SaveSettings(json& o_json)
 	};
 	json toggles = json::object();
 	const json savedToggles = saved.value("Toggles", json::object());
-	for (const auto& toggle : SceneRenderer::ToggleTable()) {
-		const bool value = SceneRenderer::ToggleValue(requested, toggle);
-		write(toggles, savedToggles, std::string(toggle.name), toggle.seed, value == SceneRenderer::ToggleValue(seeded, toggle), value);
-	}
+	write(toggles, savedToggles, std::string(SceneRenderer::kPlainSnowSparkleName), SceneRenderer::Switch::PlainSnowSparkle,
+		requested.plainSnowSparkle == seeded.plainSnowSparkle, requested.plainSnowSparkle);
 	o_json["Toggles"] = std::move(toggles);
 	write(o_json, saved, "CullMode", SceneRenderer::Switch::Cull, requested.cullMode == seeded.cullMode, requested.cullMode);
 	write(o_json, saved, "Pipeline", SceneRenderer::Switch::CpuPipeline, requested.pipeline == seeded.pipeline, std::string(SceneRenderer::PipelineName(requested.pipeline)));
-	o_json.erase("InteriorPipeline");
-	o_json.erase("ExteriorPipeline");
 	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt) {
 		const bool monitor = DCLF::Diagnostics::PlayerParity::Requested();
 		write(o_json, saved, "CompatibilityMonitor", SceneRenderer::Switch::PlayerParity, monitor == SceneRenderer::SwitchEnabled(SceneRenderer::Switch::PlayerParity), monitor);
@@ -836,15 +818,14 @@ void DrawcallLimitFix::ApplySavedSettings()
 	// A setting the saved ones leave out goes back to its default.
 	auto requested = SceneRenderer::Toggles::Get().Seeded();
 	std::string applied;
-	if (const auto toggles = savedSettings.find("Toggles"); toggles != savedSettings.end() && toggles->is_object())
-		for (const auto& toggle : SceneRenderer::ToggleTable()) {
-			const auto& seed = SceneRenderer::SwitchValue(toggle.seed);
-			const auto saved = toggles->find(std::string(toggle.name));
-			if (!seed.empty() || saved == toggles->end() || !saved->is_boolean() || saved->get<bool>() == SceneRenderer::ToggleValue(requested, toggle))
-				continue;
-			SceneRenderer::SetToggleValue(requested, toggle, saved->get<bool>());
-			applied += fmt::format("{}{} {}", applied.empty() ? "" : ", ", toggle.name, saved->get<bool>() ? 1 : 0);
+	if (const auto toggles = savedSettings.find("Toggles"); toggles != savedSettings.end() && toggles->is_object()) {
+		const auto saved = toggles->find(std::string(SceneRenderer::kPlainSnowSparkleName));
+		if (saved != toggles->end() && saved->is_boolean() && SceneRenderer::SwitchValue(SceneRenderer::Switch::PlainSnowSparkle).empty() &&
+			saved->get<bool>() != requested.plainSnowSparkle) {
+			requested.plainSnowSparkle = saved->get<bool>();
+			applied = fmt::format("{} {}", SceneRenderer::kPlainSnowSparkleName, requested.plainSnowSparkle ? 1 : 0);
 		}
+	}
 	if (const auto cull = savedSettings.find("CullMode"); cull != savedSettings.end() && cull->is_number_unsigned() && SceneRenderer::SwitchValue(SceneRenderer::Switch::Cull).empty() &&
 														  cull->get<std::uint32_t>() <= 2 && cull->get<std::uint8_t>() != requested.cullMode) {
 		requested.cullMode = cull->get<std::uint8_t>();

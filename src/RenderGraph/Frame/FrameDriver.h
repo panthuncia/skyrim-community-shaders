@@ -15,8 +15,7 @@
 *
 * The frame kind is the adopted frame snapshot's (Snapshot/FrameSnapshot.h): a game update's, decided on the game thread from the
 * menu stack (MenuManager SE 79938, AE 82075) and the player's 3D, or a frame-only snapshot's published at Begin for a loading
-* screen (the serving thread), a Bink tick (SE 87890, AE 90259) or a main-thread frame outside Main::Update. Never from the
-* census flags, which are a frame stale.
+* screen (the serving thread), a Bink tick (SE 87890, AE 90259) or a main-thread frame outside Main::Update.
 * FrameAnchors fills each segment's fields and asks for missing recordings, made while the engine draws the shadow maps.
 * A tap the description does not cover, or a segment whose tap never fired, is a tap error (NoteTapError).
 * OnBegin runs on the beginning thread, inside Renderer::Lock except on native's render thread. The rest is render owner.
@@ -170,7 +169,7 @@ namespace RenderGraph::Frame::Driver
 	void NoteStepLag(SegmentId a_segment, std::string_view a_client, std::string_view a_what);
 
 	/**
-	* @brief Whether a mismatch stops the game: only in builds with CS_STOP_ON_MISMATCH (Dev-Fast, the lab builds made from it, Debug). A build that may
+	* @brief Whether a mismatch stops the game: only in builds with CS_STOP_ON_MISMATCH (Dev-Fast and Debug). A build that may
 	* reach a player leaves the work out and reports it. CS_ORG_MISMATCH_FATAL overrides.
 	*/
 	bool MismatchFatal();

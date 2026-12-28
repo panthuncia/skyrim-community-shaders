@@ -3,7 +3,7 @@
 // steps with no engine call. The game inputs come from the snapshot's ImageSpace block; the lights from the shadow light set the native
 // caster selection made (Shadows/Native/LightSet.h): each kept light with lens flare data, as values. A flare's history (how many frames
 // in a row it was seen, and its texel in kLENSFLAREVIS) is kept per light here, by render frame, where the engine kept it in the light
-// and counted game frames.
+// and counted game frames. Addresses without a version are AE 1.6.1170's.
 
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
@@ -323,11 +323,11 @@ namespace RenderGraph::Engine::ImageSpace
 					if (state.scopeDepth == 0)
 						return;
 					const auto previous = state.current;
-					state.current = EffectScope{ .shader = a_shader, .effect = a_effect, .covered = true };
+					state.current = EffectScope{ .effect = a_effect, .covered = true };
 					NativeSteps::Get().rowsAt = {};
 					{
 						const ArmedStep armed(a_effect, a_shader);
-						if (LensFlareStepNow(a_effect))
+						if (Chain().group.Registered())
 							TakeLensFlareStep(a_effect);
 						else
 							NoPassDraw(a_shader, false, "the post chain's steps are not registered");
