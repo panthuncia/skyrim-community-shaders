@@ -273,12 +273,23 @@ def god_mode_steps(steps, reach):
     expects world-ready; otherwise a step waiting for a milestone that never comes would fail the run."""
     if any(step["do"] == "console" and step["arg"].strip().lower() == "tgm" for step in steps):
         return steps
-    tgm = {"at": "world-ready", "frames": 0, "do": "console", "arg": "tgm"}
+    return first_console_step(steps, reach, "tgm")
+
+
+def survival_prompt_steps(steps, reach):
+    """Marks Survival Mode's "Enable Survival Mode?" as already asked, at world-ready. A save carries its own value of the global,
+    which replaces the one lab.skip_survival_prompt writes into the plugin. Without Survival Mode the console only prints an error."""
+    return first_console_step(steps, reach, "set Survival_PlayerHasBeenPrompted to 1")
+
+
+def first_console_step(steps, reach, command):
+    """Puts a console command at world-ready, frame 0, before the first step anchored there."""
+    added = {"at": "world-ready", "frames": 0, "do": "console", "arg": command}
     for i, step in enumerate(steps):
         if step["at"] == "world-ready":
-            return steps[:i] + [tgm] + steps[i:]
+            return steps[:i] + [added] + steps[i:]
     if not steps and reach == "world-ready":
-        return [tgm]
+        return [added]
     return steps
 
 
@@ -426,6 +437,9 @@ def flatten(merged, schema, name):
     steps = fly_steps(check_steps(merged.get("steps", [])), merged.get("fly", {}))
     if game.get("god_mode", False):
         steps = god_mode_steps(steps, expect.get("reach", ""))
+    # Only a run with steps of its own: an added step must not turn a plain run into a scripted one.
+    if steps and not game.get("survival_prompt", True):
+        steps = survival_prompt_steps(steps, expect.get("reach", ""))
     contract = {
         "version": 1,
         "name": name,

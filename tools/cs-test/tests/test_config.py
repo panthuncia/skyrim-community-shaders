@@ -303,6 +303,14 @@ def test_god_mode_off_by_default(configs):
     assert [s["arg"] for s in contract["steps"]] == ["tgm", "a"]
 
 
+def test_survival_prompt_is_answered_for_a_save(configs):
+    step = 'steps=[{at="world-ready", do="shot", arg="a"}]'
+    contract, _ = r("base", configs, [step, "game.survival_prompt=false"])
+    assert [s["arg"] for s in contract["steps"]] == ["set Survival_PlayerHasBeenPrompted to 1", "a"]
+    contract, _ = r("base", configs, [step, "game.survival_prompt=true"])
+    assert [s["arg"] for s in contract["steps"]] == ["a"]
+
+
 def test_frame_generation_is_read_from_the_steps_and_settings(configs):
     step = 'steps=[{at="world-ready", do="fg", arg="%s"}]'
     assert r("base", configs, [step % "fsr"])[1]["frame_gen"]
