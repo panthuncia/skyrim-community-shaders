@@ -68,6 +68,28 @@ namespace SceneRenderer
 	/** @brief Like TicketPartOf, for a reader that keeps the part past the render (a frame-value producer). */
 	std::shared_ptr<const void> TicketPartHeld(TicketPart a_part);
 
+	/**
+	 * @brief DCLF's points of a frame. A game update makes one ticket. The render side draws it once, more than once (a repeated
+	 * snapshot) or not at all.
+	 *
+	 * Order. Game thread: GameHalfStart, then SceneGameStart makes the ticket, ShadowCastersSelected lists its shadow views, GameHalfEnd
+	 * confirms its late poses, and the snapshot's publish hands it over. Render thread, for each render: ExpectTicket, the Begin of the
+	 * frame revision (TakeAtBegin), SceneRenderStart, the draw points (BeforeShadowMaps to AfterOpaquePass), BeforePresent, EndFrame. A
+	 * frame drawn on the main thread runs both halves at one point (SceneFrameStart), after its Begin.
+	 *
+	 * Once per game update (GameFrameStart): the engine's reads and writes, the installed publication and its claims, the late poses'
+	 * plan, the frame values' sampling job, the features' parts.
+	 *
+	 * Every render (BeginFrame and the draw points): the scene step, coverage, the views' work, the frame values' upload, the epochs'
+	 * commits.
+	 *
+	 * Once per ticket: the first render's Begin takes its scene fragment (FrameTicket::sceneHanded), and a repeat takes nothing. A
+	 * ticket no render took gives its fragment and the parts that add up to the newer one (TicketSuperseded). With no newer one, the
+	 * fragment goes back to the post with the ticket, and the next ticket made folds the parts in (FrameTicket::partsLeft).
+	 *
+	 * Neither side waits for the other. The game half reads the last coverage (coveredLast) and the last adopted publication
+	 * (renderAdopted) as the render side published them.
+	 */
 	class FrameDriver
 	{
 	public:
@@ -157,10 +179,6 @@ namespace SceneRenderer
 		 * render side runs its own at its next frame end that draws no world, the scene lane at its next pass.
 		 */
 		void LeaveWorld();
-		// The newest tickets with an installed frame, which the render side drops once the world ended.
-		std::mutex recentTicketsMutex;
-		std::array<std::weak_ptr<const FrameTicket>, 8> recentTickets, leftTickets;  // leftTickets: the world's, taken when it ended
-		std::size_t recentTicketNext = 0;
 		/** @brief Any thread. True from LeaveWorld until the next world update makes a ticket. */
 		static bool OutOfWorld();
 		/**
@@ -170,7 +188,7 @@ namespace SceneRenderer
 		static void EndCullFrame();
 		/** @brief Any thread: counts a_fragment as taken and lets it go through the frame lane, as a scene no world frame draws. */
 		void PassOver(RenderGraph::Frame::Revision::Fragment&& a_fragment);
-		/** @brief Before Present, in menus too. Queues the CPU pipeline's frame signal and the frame values' signal before the frame's present. */
+		/** @brief Before Present, in menus too. Queues the CPU pipeline's frame signal, so that it reaches the device before the present. */
 		void BeforePresent();
 		/** @brief After Present, in menus too. Ends the frame and writes its report. */
 		void EndFrame();
@@ -237,6 +255,14 @@ namespace SceneRenderer
 		// 1 + the stops the render side had asked (FrameView::StopsAsked) when its last render was covered; 0 when it was not. A render
 		// covered before a stop never lets the game half install the claims again after it.
 		std::atomic<std::uint64_t> coveredLast{ 0 };
+		// The last few tickets of a world: those that the snapshots of a parked render thread may still hold.
+		static constexpr std::size_t kRecentTickets = 8;
+		using RecentTickets = std::array<std::weak_ptr<const FrameTicket>, kRecentTickets>;
+		// The newest tickets with an installed frame, which the render side drops once the world ended. The game thread adds one per
+		// update, and the render side takes the list once per world. The lock is held for one copy or swap only.
+		std::mutex recentTicketsMutex;
+		RecentTickets recentTickets, leftTickets;  // leftTickets: the world's, taken when it ended
+		std::size_t recentTicketNext = 0;
 		std::atomic<std::uint64_t> ticketsMade{ 0 }, ticketsUnrendered{ 0 }, ticketsUnpaired{ 0 }, ticketScenesCarried{ 0 };
 		// The World rows' ends (Holders::EndOrder), registered with the rows in RegisterHolders.
 		static void EndGameTickets();

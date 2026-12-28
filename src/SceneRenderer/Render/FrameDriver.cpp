@@ -858,13 +858,15 @@ namespace SceneRenderer
 		auto& driver = Get();
 		// No render reads these tickets again before a new world's, so what they installed goes now, through the frame lane like the
 		// tickets themselves.
+		RecentTickets left;
 		{
-			// Snapshots a parked render thread still holds keep the world's last few tickets.
 			std::scoped_lock lock(driver.recentTicketsMutex);
-			for (auto& left : driver.leftTickets)
-				if (const auto held = std::exchange(left, {}).lock())
-					DropWorldOf(*held);
+			left = std::exchange(driver.leftTickets, {});
 		}
+		// Snapshots a parked render thread still holds keep the world's last few tickets.
+		for (const auto& ticket : left)
+			if (const auto held = ticket.lock())
+				DropWorldOf(*held);
 		for (auto* held : { &driver.ticket, &driver.expected })
 			if (*held) {
 				DropWorldOf(**held);
