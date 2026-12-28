@@ -97,10 +97,12 @@ namespace CameraLatency::LateLook
 		/** @brief The render side's state and counters. Render owner, except under the lock. */
 		struct RenderSide
 		{
-			// Counters: written by the render owner, read by the Debug section under the lock.
+			// Counters: written by the render owner, read by the Debug section under the lock. The render thread may take it: every
+			// holder only adds to a few values or copies them.
 			std::mutex statsMutex;
 			LateLookStats stats;
 			double correctionSum = 0.0, lagSum = 0.0;
+			std::uint64_t lagRenders = 0;  // the renders lagSum adds up
 			// The last new snapshot's block, for the report and the trace. Under the lock.
 			LookCamera seen{};
 			std::uint64_t seenId = 0;
@@ -253,6 +255,7 @@ namespace CameraLatency::LateLook
 		struct TraceState
 		{
 			std::atomic<bool> on{ false };
+			// Taken only while a capture records. The render thread may take it: a holder adds one row, or starts or ends the recording.
 			std::mutex mutex;
 			std::int64_t start = 0;
 			std::vector<RenderRow> renders;
@@ -1010,7 +1013,7 @@ namespace CameraLatency::LateLook
 			const double lag = std::sqrt(row.lagYaw * row.lagYaw + row.lagElevation * row.lagElevation) * kDegrees;
 			render.lagSum += lag;
 			stats.maxLagDeg = std::max(stats.maxLagDeg, lag);
-			stats.meanLagDeg = render.lagSum / static_cast<double>(stats.renders);
+			stats.meanLagDeg = render.lagSum / static_cast<double>(++render.lagRenders);
 		}
 		if (std::abs(yaw) < 1e-6f && std::abs(elevation) < 1e-6f)
 			return leave(Outcome::NoInput, &LateLookStats::noInput);
@@ -1200,13 +1203,20 @@ namespace CameraLatency::LateLook
 		section("last snapshot's look state");
 		{
 			auto& render = Render();
-			std::scoped_lock lock(render.statsMutex);
-			if (!render.haveSeen)
+			LookCamera b;
+			std::uint64_t seenId = 0;
+			bool haveSeen = false;
+			{
+				std::scoped_lock lock(render.statsMutex);
+				b = render.seen;
+				seenId = render.seenId;
+				haveSeen = render.haveSeen;
+			}
+			if (!haveSeen)
 				line("none: no render has read a look block yet");
 			else {
-				const auto& b = render.seen;
 				line(fmt::format("snapshot {}: lock {} (reasons {}), camera state {}, follows {}, third person {}, free rotation {}, yaw unlocked {}, mounted {}, orbit {}",
-					render.seenId, LockName(b.lock), WhyNames(b.lockWhy), CameraStateName(b.cameraState), b.follows, b.thirdPerson, b.freeRotation, b.yawUnlocked,
+					seenId, LockName(b.lock), WhyNames(b.lockWhy), CameraStateName(b.cameraState), b.follows, b.thirdPerson, b.freeRotation, b.yawUnlocked,
 					b.mounted, b.orbit));
 				line(fmt::format(
 					"applied through ({:.1f}, {:.1f}); CS's angles yaw {:.3f} deg, elevation {:.3f} deg; snapshot camera yaw {:.3f} deg, elevation {:.3f} deg, built from yaw {:.3f} deg, elevation {:.3f} deg; "
