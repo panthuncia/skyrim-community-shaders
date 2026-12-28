@@ -206,7 +206,11 @@ float4 TraceCurtains(float2 position2D)
 	const float4 clip = mul(FrameBuffer::CameraPreviousViewProjUnjittered, float4(position + FrameBuffer::CameraPosAdjust.xyz - FrameBuffer::CameraPreviousPosAdjust.xyz, 1.0));
 	const float2 previousUV = clip.xy / max(clip.w, 1e-6) * float2(0.5, -0.5) + 0.5;
 	if (SharedData::ResetHistory == 0u && clip.w > 0.0 && all(previousUV > 0.0) && all(previousUV < 1.0)) {
-		const float3 history = TexCurtains.SampleLevel(SampCurtains, FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(previousUV), 0).xyz;
+		// The texture is rounded up to whole texels, so it reaches past the screen's right and bottom edges
+		float2 tracedSize;
+		TexCurtains.GetDimensions(tracedSize.x, tracedSize.y);
+		const float2 screenShare = SharedData::BufferDim.xy / (RainCurtains::Scale * tracedSize);
+		const float3 history = TexCurtains.SampleLevel(SampCurtains, FrameBuffer::GetDynamicResolutionAdjustedScreenPosition(previousUV) * screenShare, 0).xyz;
 		if (all(isfinite(history))) {
 			const float sameEnd = exp(-RainCurtains::DepthSharpness * abs(log(max(history.z, 1e-3) / max(farEnd, 1e-3))));
 			traced = lerp(traced, history.xy, RainPass.HistoryWeight * sameEnd);
