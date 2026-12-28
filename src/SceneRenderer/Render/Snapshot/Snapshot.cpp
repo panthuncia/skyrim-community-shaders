@@ -148,15 +148,14 @@ namespace SceneRenderer
 		}
 	}
 
-	bool IndirectDraws::FitsScene(const void* a_tables, std::uint32_t a_slot, bool a_shadow) const
+	bool IndirectDraws::FitsScene(const SceneTables& a_tables, std::uint32_t a_slot, bool a_shadow) const
 	{
 		if (!impl)
 			return true;
 		// Read the coordinator's copy, never the render thread's.
 		const auto& posted = impl->aheadTaken;
-		const auto& tables = *static_cast<const SceneTables*>(a_tables);
 		// Rows never wait for capacity, because the payload parts grow with it.
-		return a_slot < tables.objects.size() && ObjectFits(tables, a_slot, posted.fit[a_shadow ? 1 : 0]);
+		return a_slot < a_tables.objects.size() && ObjectFits(a_tables, a_slot, posted.fit[a_shadow ? 1 : 0]);
 	}
 
 	std::uint64_t IndirectDraws::SceneFitSerial() const

@@ -119,7 +119,7 @@ namespace SceneRenderer::Scene
 		if (object.geometryIndex >= tables.geometries.size() || !tables.geometries[object.geometryIndex].vertexAddress ||
 			!tables.geometries[object.geometryIndex].indexAddress)
 			return a_why = 4, false;
-		if (!IndirectDraws::Get().FitsScene(&tables, a_slot, false))
+		if (!IndirectDraws::Get().FitsScene(tables, a_slot, false))
 			return a_why = 10, false;
 		// A decal needs its ordered slots in its group's range, one per range it draws.
 		if (const std::uint32_t group = ObjectDecalGroup(object.flags))
@@ -334,13 +334,13 @@ namespace SceneRenderer::Scene
 					waiting(why);
 					member = false;
 				}
-				if (member && !IndirectDraws::Get().ViewSlotReady(view, &tables, &lookups, lookupsCatalog.get(), a_slot)) {
+				if (member && !IndirectDraws::Get().ViewSlotReady(view, tables, lookups, lookupsCatalog.get(), a_slot)) {
 					waiting(8);
 					member = false;
 				}
 				if (!member)
 					phases &= static_cast<std::uint8_t>(~entry.phase);
-			} else if (!IndirectDraws::Get().ViewSlotReady(view, &tables, &lookups, lookupsCatalog.get(), a_slot)) {
+			} else if (!IndirectDraws::Get().ViewSlotReady(view, tables, lookups, lookupsCatalog.get(), a_slot)) {
 				// The reflection's faces need the slot's forward pipeline in the catalog the revision resolves from.
 				waiting(8);
 				phases &= static_cast<std::uint8_t>(~entry.phase);
@@ -349,7 +349,7 @@ namespace SceneRenderer::Scene
 		const auto& shadowViews = Extensions::ShadowViewsSet();
 		for (std::uint32_t r = 0; r < shadowViews.readinessCount; ++r) {
 			const std::uint8_t phase = shadowViews.readinessOrder[r];
-			if (std::uint32_t why = 7; (phases & phase) && !IndirectDraws::Get().PhaseReady(&tables, lookups, a_slot, phase, &why)) {
+			if (std::uint32_t why = 7; (phases & phase) && !IndirectDraws::Get().PhaseReady(tables, lookups, a_slot, phase, &why)) {
 				waiting(why);
 				phases &= ~phase;
 			}
@@ -465,7 +465,7 @@ namespace SceneRenderer::Scene
 			const std::size_t objects = std::min(setPhasesNext.size(), tables.objects.size());
 			for (std::uint32_t slot = 0; slot < objects; ++slot) {
 				const std::uint8_t phases = setPhasesNext[slot];
-				if (((phases & kSetMain) && !draws.FitsScene(&tables, slot, false)) || ((phases & ~kSetMain) && !draws.FitsScene(&tables, slot, true))) {
+				if (((phases & kSetMain) && !draws.FitsScene(tables, slot, false)) || ((phases & ~kSetMain) && !draws.FitsScene(tables, slot, true))) {
 					QueueSet(slot);
 					++setStats.fitRequeued;
 				}
@@ -781,12 +781,12 @@ namespace SceneRenderer::Scene
 			if (same) {
 				const auto flags = tables.objects[a_slot].flags;
 				auto& draws = IndirectDraws::Get();
-				const bool main = (flags & kObjectMember) && !(flags & kObjectNoBindings) && draws.FitsScene(&tables, a_slot, false);
+				const bool main = (flags & kObjectMember) && !(flags & kObjectNoBindings) && draws.FitsScene(tables, a_slot, false);
 				// A first-person member draws with main bindings but has no kObjectMember.
 				const auto& views = Extensions::Views();
 				const auto root = static_cast<std::uint8_t>(tables.setPhases[a_slot] & views.rootPhases);
-				const bool rootMember = root && !(flags & kObjectNoBindings) && draws.FitsScene(&tables, a_slot, false);
-				const std::uint8_t others = draws.FitsScene(&tables, a_slot, true) ? static_cast<std::uint8_t>(tables.setPhases[a_slot] & ~(kSetMain | views.phases)) : 0;
+				const bool rootMember = root && !(flags & kObjectNoBindings) && draws.FitsScene(tables, a_slot, false);
+				const std::uint8_t others = draws.FitsScene(tables, a_slot, true) ? static_cast<std::uint8_t>(tables.setPhases[a_slot] & ~(kSetMain | views.phases)) : 0;
 				drawn = static_cast<std::uint8_t>((main ? (kSetMain | views.lodPhases) : 0u) | (rootMember ? root : 0u) | others);
 			}
 			if (!(claimed & ~drawn))
@@ -1146,7 +1146,7 @@ namespace SceneRenderer::Scene
 		VersionMaterialBindings();
 		if (auto catalog = DrawPipelines::Get().TakeCatalog())
 			lookupsCatalog = std::move(catalog);
-		IndirectDraws::Get().ResolveLookups(&tables, lookupsCatalog.get(), lookups, lookupsResolve);
+		IndirectDraws::Get().ResolveLookups(tables, lookupsCatalog.get(), lookups, lookupsResolve);
 	}
 
 	void Coordinator::PublishLookups()

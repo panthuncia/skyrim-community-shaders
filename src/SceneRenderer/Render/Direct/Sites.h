@@ -3,7 +3,8 @@
 // The CPU-driven pipeline's draw sites. While the graph is built for the CPU pipeline, each draw epoch's commits still run on
 // the render thread, but its submission is the site's. The site culls its views on DCLF's pool and records direct draws.
 //
-// The graph submits the epochs, and their late passes record the draws inline into the epoch's own list.
+// The graph submits the epochs, and their late passes record the draws into the epoch's list, on the render thread or a late
+// recording worker.
 //
 // Lifetime: everything a frame's sites make belongs to its frame slot and is kept until the frame's signal on DCLF's CPU-frame
 // timeline completes. The slot's next frame waits for that signal before resetting. The ORG latch regions the commits write
@@ -36,6 +37,11 @@ namespace SceneRenderer::Draws
 
 namespace SceneRenderer::Direct
 {
+	namespace detail
+	{
+		struct SiteRun;  // a site's culls and draws this frame (SiteFrame.h)
+	}
+
 	/** @brief The draw sites' late passes, one last in each site's epoch, in the CPU pipeline's graph only. */
 	std::span<const Api::PassDef> SitePassDefs();
 
@@ -112,13 +118,19 @@ namespace SceneRenderer::Direct
 	 * site for it, drawing with the range's alternate programs or not, for the water family's anchor pass. Null without one: no
 	 * colour commit this frame, no water member, or a GPU-driven frame. It stays valid until the frame's slot retires.
 	 */
-	void* TakeWaterRun(std::uint32_t a_range, bool a_alternate);
+	detail::SiteRun* TakeWaterRun(std::uint32_t a_range, bool a_alternate);
+
+	/**
+	 * @brief Render thread, once the anchor pass's run holds a_run. Calls a_ready when a_run's culls are in, so the recording does not
+	 * wait for them: at once when they are, else on the thread that brings the last.
+	 */
+	void WhenWaterRunRecordable(const detail::SiteRun& a_run, std::function<void()> a_ready);
 
 	/**
 	 * @brief The thread recording the anchor pass. Records a_run's water draws into a_list, in a rendering of a_colours (the run's target
 	 * set) and the main depth. False when the run has nothing to draw.
 	 */
-	bool RecordWaterDraws(void* a_run, rhi::CommandList& a_list, std::span<const WaterTarget> a_colours, const WaterTarget& a_depth);
+	bool RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const WaterTarget> a_colours, const WaterTarget& a_depth);
 
 	/** @brief Whether a view's site draws in CPU mode. An epoch whose site is not live is not covered. */
 	bool ViewSiteLive(std::uint32_t a_view);

@@ -25,6 +25,11 @@
 #include <string_view>
 #include <vector>
 
+namespace SceneRenderer::Direct::detail
+{
+	struct SiteRun;
+}
+
 namespace SceneRenderer::Draws
 {
 	struct GpuRange;
@@ -161,7 +166,7 @@ namespace DCLF::Features::Water
 	 */
 	struct ClaimedWater
 	{
-		void* cpuRun = nullptr;                           // a CPU-driven frame's (Draws::TakeCpuRange)
+		Direct::detail::SiteRun* cpuRun = nullptr;        // a CPU-driven frame's (Draws::TakeCpuRange)
 		std::shared_ptr<const Draws::GpuRange> gpuRange;  // a GPU-driven frame's, while the stage draws the water (Draws::TakeGpuRange)
 		std::uint32_t variant = 0;
 		explicit operator bool() const { return cpuRun || gpuRange; }

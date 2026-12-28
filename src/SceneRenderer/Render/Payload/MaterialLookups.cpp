@@ -235,14 +235,13 @@ namespace SceneRenderer::Draws
 
 namespace SceneRenderer
 {
-	void IndirectDraws::ResolveLookups(const void* a_tables, const PipelineCatalog* a_catalog, Lookups& a_lookups, LookupsResolveState& a_state)
+	void IndirectDraws::ResolveLookups(const SceneTables& a_tables, const PipelineCatalog* a_catalog, Lookups& a_lookups, LookupsResolveState& a_state)
 	{
 		if (!impl)
 			return;
-		const auto& tables = *static_cast<const SceneTables*>(a_tables);
 		++a_state.calls;
 		if (EngineShaders::Lighting() && ShaderPrograms::Get().Enabled()) {
-			Draws::ResolveChangedPipelineLookups(tables, a_catalog, a_lookups, a_state);
+			Draws::ResolveChangedPipelineLookups(a_tables, a_catalog, a_lookups, a_state);
 		}
 		auto inputs = impl->shadowEngine->shadowLookupInputs.Load();
 		if (inputs && !inputs->enabled)
@@ -256,9 +255,9 @@ namespace SceneRenderer
 			a_lookups.shadowInputsSerial = shadowInputsSerials.fetch_add(1, std::memory_order_relaxed) + 1;
 			++a_lookups.changes;
 		}
-		if (!inputs || tables.objects.empty() || tables.shadowTechnique.size() != tables.objects.size())
+		if (!inputs || a_tables.objects.empty() || a_tables.shadowTechnique.size() != a_tables.objects.size())
 			return;
-		ResolveShadowLookups(tables, a_catalog, *inputs, a_state, a_lookups);
+		ResolveShadowLookups(a_tables, a_catalog, *inputs, a_state, a_lookups);
 	}
 
 	void IndirectDraws::PostLookupInputs()

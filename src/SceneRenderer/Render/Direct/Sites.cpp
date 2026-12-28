@@ -470,7 +470,13 @@ namespace SceneRenderer::Direct::detail
 		return a_view.received == a_view.list->size();
 	}
 
-	/** @brief Waits for batch a_index. Later batches are kept as they arrive. */
+	/**
+	 * @brief Waits for batch a_index. Later batches are kept as they arrive.
+	 *
+	 * A worker gets a site's recording only once its culls are in, so there this returns at once. A recording the render thread makes
+	 * itself has no such gate: reaching the loop there breaks the rule that the render thread waits for no job, so it is counted and
+	 * the log names the place.
+	 */
 	const CulledBatch& Await(SiteRun& a_run, SiteView& a_view, std::size_t a_index)
 	{
 		if (const auto* batch = DrainView(a_view, a_index))
@@ -1762,7 +1768,7 @@ namespace SceneRenderer::Direct
 		return slot && slot->refractionBegun;
 	}
 
-	void* TakeWaterRun(std::uint32_t a_range, bool a_alternate)
+	detail::SiteRun* TakeWaterRun(std::uint32_t a_range, bool a_alternate)
 	{
 		auto* slot = S().current;
 		if (!slot || !slot->ownsEpochs || a_range >= slot->waterRuns.size())
@@ -1774,10 +1780,17 @@ namespace SceneRenderer::Direct
 		return run;
 	}
 
-	bool RecordWaterDraws(void* a_run, rhi::CommandList& a_list, std::span<const WaterTarget> a_colours, const WaterTarget& a_depth)
+	void WhenWaterRunRecordable(const detail::SiteRun& a_run, std::function<void()> a_ready)
 	{
-		auto* run = static_cast<SiteRun*>(a_run);
-		if (!run || !run->valid || !run->water)
+		if (a_run.water)
+			a_run.water->drawable->Then(std::move(a_ready));
+		else
+			a_ready();
+	}
+
+	bool RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const WaterTarget> a_colours, const WaterTarget& a_depth)
+	{
+		if (!a_run || !a_run->valid || !a_run->water)
 			return false;
 		// The draws read the colour commit's uploads (sequences, rows, frame record), which another epoch wrote.
 		auto full = rhi::FullMemoryBarrier();
@@ -1785,8 +1798,8 @@ namespace SceneRenderer::Direct
 		barrier.globals = { &full, 1u };
 		a_list.Barriers(barrier);
 		const auto start = Clock::now();
-		RecordWaterSite(a_list, *run, a_colours, a_depth);
-		Add(run->slot->counters.recordUs[static_cast<std::size_t>(run->site)], MicrosecondsSince(start));
+		RecordWaterSite(a_list, *a_run, a_colours, a_depth);
+		Add(a_run->slot->counters.recordUs[static_cast<std::size_t>(a_run->site)], MicrosecondsSince(start));
 		return true;
 	}
 
