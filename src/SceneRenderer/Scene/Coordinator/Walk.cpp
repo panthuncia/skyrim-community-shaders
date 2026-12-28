@@ -597,7 +597,7 @@ namespace SceneRenderer::Scene
 			trackedEntry->identity);
 		if (trackedEntry->owner.published)
 			tables.classMembers[static_cast<std::size_t>(trackedEntry->owner.ownerClass)].objects.push_back(objectId);
-		ComponentsRewritten(objectId, true, tables.drawnRanges[objectId], drawnRanges);
+		ComponentsRewritten(objectId, true);
 		tables.drawnRanges[objectId] = drawnRanges;
 		trackedEntry->objectStamp = objectStamp;
 		trackedEntry->objectId = objectId;
@@ -652,7 +652,7 @@ namespace SceneRenderer::Scene
 		tables.objectIdentity[slot] = a_tracked.identity;
 		tables.objectGroup[slot] = a_tracked.groupIdentity;
 		const std::uint16_t ranges = LevelRangesOf(a_leaf, 1);
-		ComponentsRewritten(slot, true, tables.drawnRanges[slot], ranges);
+		ComponentsRewritten(slot, true);
 		tables.layerBase[slot] = a_base;
 		// Replayed by slot only when noted, and the base's write may note no change.
 		if (std::exchange(tables.layerOf[a_base], slot) != slot)
