@@ -106,6 +106,16 @@ double Upscaling::GetTargetFrameRate() const
 	return ExternalLimits::Tighter(GetFrameRateSettingLimit(), capped ? static_cast<double>(settings.reflexFPSLimit) : 0.0);
 }
 
+bool Upscaling::IsVsyncForcedOff(bool a_dlssg)
+{
+	return a_dlssg && !Streamline::GetSingleton()->IsDLSSGVsyncSupported();
+}
+
+bool Upscaling::IsVsyncForcedOff() const
+{
+	return IsVsyncForcedOff(IsFrameGenerationActive() && GetFrameGenMethod() == FrameGenMethod::kDLSSG);
+}
+
 double Upscaling::GetFrameRateSettingLimit() const
 {
 	const int divisor = settings.frameRateLimitDivisor;
@@ -114,7 +124,7 @@ double Upscaling::GetFrameRateSettingLimit() const
 	// With frame generation an external layer owns the present: FFX's replacement returns at once
 	// instead of blocking on vblank, so without this cap nothing throttles the render thread and it
 	// renders frames that are never shown.
-	if (divisor <= 0 && settings.vsync)
+	if (divisor <= 0 && EffectiveVsync())
 		return std::max(1.0, static_cast<double>(GetMonitorRefreshRate()));
 
 	if (divisor <= 0) {

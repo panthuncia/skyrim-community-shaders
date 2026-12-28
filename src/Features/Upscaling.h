@@ -191,6 +191,13 @@ public:
 	/** @brief Frame generation is selected and can run, whether or not a presentation replacement is still in flight. */
 	bool IsFrameGenerationSelected() const;
 
+	/** @brief DLSS-G generates (a_dlssg) and reports that vertical sync is not usable meanwhile (SL-VSYNC-011): the setting is ignored. */
+	[[nodiscard]] static bool IsVsyncForcedOff(bool a_dlssg);
+	/** @brief IsVsyncForcedOff with the frame generation that runs now. */
+	[[nodiscard]] bool IsVsyncForcedOff() const;
+	/** @brief The vertical sync presents have now: the setting, unless it is forced off. */
+	[[nodiscard]] bool EffectiveVsync() const { return settings.vsync && !IsVsyncForcedOff(); }
+
 	/** @brief Returns the Reflex state required by the active frame generator. */
 	[[nodiscard]] bool GetEffectiveReflex() const;
 
