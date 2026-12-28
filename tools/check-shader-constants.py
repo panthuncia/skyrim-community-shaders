@@ -37,6 +37,8 @@ from cpp_code import strip_code
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# The build copies a library's shaders here. Their constants are the library's own.
+LIBRARY = ROOT / "package/Shaders/ORGModuleServices"
 # A shader file's names for values of its own, which C++ uses for something else, and what they are.
 LOCAL = {
     "ContentsReduce.cs.hlsl": {"kGroup": "its own numthreads"},
@@ -304,7 +306,7 @@ def main():
 
     hlsl, hlsl_by_name, markers = [], defaultdict(list), []
     roots = [ROOT / "package/Shaders", *sorted((ROOT / "features").glob("*/Shaders"))]
-    for path in sorted(path for root in roots for path in root.rglob("*") if path.suffix in (".hlsl", ".hlsli")):
+    for path in sorted(path for root in roots for path in root.rglob("*") if path.suffix in (".hlsl", ".hlsli") and LIBRARY not in path.parents):
         constants, file_markers = read_hlsl(path)
         hlsl += constants
         markers += file_markers

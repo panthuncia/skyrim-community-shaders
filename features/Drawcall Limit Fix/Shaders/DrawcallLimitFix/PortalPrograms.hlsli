@@ -23,11 +23,11 @@ static const uint kPortalOpReject = 3u;    // Mirrors PortalBytecode::kReject
 static const uint kPortalOpPortal = 7u;    // Mirrors PortalBytecode::kPortal
 static const uint kPortalOpOccluder = 8u;  // Mirrors PortalBytecode::kOccluder
 // The node flags the test reads (NiAVObject::Flag): kAlwaysDraw, kPreProcessedNode, kNotVisible.
-static const uint kPortalNodeAlwaysDraw = 1u << 11;
-static const uint kPortalNodePreprocessed = 1u << 12;
-static const uint kPortalNodeNotVisible = 1u << 20;
-static const uint kPortalReached = 1u << 0;   // Mirrors kPortalReached
-static const uint kPortalSkipView = 1u << 1;  // Mirrors kPortalSkipView
+static const uint kPortalNodeAlwaysDraw = 1u << 11;    // Mirrors kPortalNodeAlwaysDraw
+static const uint kPortalNodePreprocessed = 1u << 12;  // Mirrors kPortalNodePreprocessed
+static const uint kPortalNodeNotVisible = 1u << 20;    // Mirrors kPortalNodeNotVisible
+static const uint kPortalReached = 1u << 0;            // Mirrors kPortalReached
+static const uint kPortalSkipView = 1u << 1;           // Mirrors kPortalSkipView
 
 // Plane distance in the engine's order, y then x then z, less the constant.
 float PortalDistance(float4 a_plane, float3 a_point)
