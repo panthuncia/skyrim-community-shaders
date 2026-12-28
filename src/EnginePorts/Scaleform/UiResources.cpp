@@ -9,6 +9,7 @@
 #include "Snapshot/Retire.h"
 #include "Testing/Testing.h"
 #include "Utils/D3D.h"
+#include "Utils/Logging.h"
 
 #include <winrt/base.h>
 
@@ -227,6 +228,17 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return a_format == DXGI_FORMAT_A8_UNORM ? 1u : 4u;
 		}
 
+		/** @brief A row of RGB pixels as RGBA with opaque alpha. */
+		void ExpandRgb(const std::uint8_t* a_from, std::uint8_t* a_to, std::uint32_t a_width)
+		{
+			for (std::uint32_t x = 0; x < a_width; ++x, a_from += 3, a_to += 4) {
+				a_to[0] = a_from[0];
+				a_to[1] = a_from[1];
+				a_to[2] = a_from[2];
+				a_to[3] = 0xFF;
+			}
+		}
+
 		void Queue(Upload a_upload)
 		{
 			auto& uploads = UiResources::Queue();
@@ -347,18 +359,9 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			std::vector<std::uint8_t> rgba;
 			D3D11_SUBRESOURCE_DATA data{ image.data, image.pitch, 0 };
 			if (format == kImageRGB) {
-				// RGBA with opaque alpha.
 				rgba.resize(std::size_t(image.width) * 4 * image.height);
-				for (std::uint32_t y = 0; y < image.height; ++y) {
-					const std::uint8_t* from = image.data + std::size_t(y) * image.pitch;
-					std::uint8_t* to = rgba.data() + std::size_t(y) * image.width * 4;
-					for (std::uint32_t x = 0; x < image.width; ++x, from += 3, to += 4) {
-						to[0] = from[0];
-						to[1] = from[1];
-						to[2] = from[2];
-						to[3] = 0xFF;
-					}
-				}
+				for (std::uint32_t y = 0; y < image.height; ++y)
+					ExpandRgb(image.data + std::size_t(y) * image.pitch, rgba.data() + std::size_t(y) * image.width * 4, image.width);
 				data = { rgba.data(), image.width * 4, 0 };
 			}
 			a_self->desc = {};
@@ -432,6 +435,13 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				RenderGraph::Fatal("Scaleform", "GFx updated a compressed texture by rectangles, which the D3D1x renderer cannot do either");
 			const std::uint32_t bpp = format == kImageARGB ? 4u : format == kImageRGB ? 3u :
 			                                                                            1u;
+			// An RGB image's texture was made as RGBA. The copy to the GPU reads the texture's pixel size, so the bytes must have it.
+			const std::uint32_t texelBytes = format == kImageRGB ? 4u : bpp;
+			if (texelBytes != BytesPerPixel(a_self->desc.Format)) {
+				static Util::ReasonLog s_mismatch("[ORG] Scaleform: a texture update is left out", spdlog::level::warn);
+				(void)s_mismatch.Report("its image has another pixel size than the texture");
+				return;
+			}
 			const auto sequence = g_uploadSequence.load(std::memory_order_acquire);
 			if (OverwritesDrawn(*a_self, a_level, a_count, a_rects) && !StartVersion(*a_self, sequence)) {
 				static std::atomic_flag logged;
@@ -450,11 +460,17 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				upload.subresource = static_cast<UINT>(a_level);
 				upload.box = { static_cast<UINT>(rect.dest.x), static_cast<UINT>(rect.dest.y), 0, static_cast<UINT>(rect.dest.x) + width,
 					static_cast<UINT>(rect.dest.y) + height, 1 };
-				upload.rowPitch = width * bpp;
+				upload.rowPitch = width * texelBytes;
 				upload.bytes.resize(std::size_t(upload.rowPitch) * height);
 				const std::uint8_t* from = a_image->data + std::size_t(a_image->pitch) * rect.src.top + std::size_t(bpp) * rect.src.left;
-				for (std::uint32_t row = 0; row < height; ++row)
-					std::memcpy(upload.bytes.data() + std::size_t(row) * upload.rowPitch, from + std::size_t(row) * a_image->pitch, upload.rowPitch);
+				for (std::uint32_t row = 0; row < height; ++row) {
+					auto* to = upload.bytes.data() + std::size_t(row) * upload.rowPitch;
+					const auto* source = from + std::size_t(row) * a_image->pitch;
+					if (format == kImageRGB)
+						ExpandRgb(source, to, width);
+					else
+						std::memcpy(to, source, upload.rowPitch);
+				}
 				UiResources::Queue(std::move(upload));
 				a_self->updates.fetch_add(1, std::memory_order_relaxed);
 				a_self->lastUploadSequence.store(sequence, std::memory_order_relaxed);
