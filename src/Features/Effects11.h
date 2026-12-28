@@ -30,8 +30,8 @@ public:
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override
 	{
 		return {
-			T("feature.effects11.description", "Effects 11 loads ENBSeries-compatible FX post-processing. Install multiple presets under Data/SKSE/Plugins/CommunityShaders/Effects11/Presets/<Name>/ (each with enbseries.ini + enbseries/), use a classic root/Data enbseries install as Legacy, or ship effects11/ inside a unified Presets pack. Hotswap does not modify root files."),
-			{ T("feature.effects11.key_feature_1", "ENBSeries-compatible FX support"),
+			T("feature.effects11.description", "Effects 11 loads ENB-style FX post-processing. Install multiple presets under Data/SKSE/Plugins/CommunityShaders/Effects11/Presets/<Name>/ (each with enbseries.ini + enbseries/), use a classic root/Data enbseries install as Legacy, or ship effects11/ inside a unified Presets pack. Hotswap does not modify root files."),
+			{ T("feature.effects11.key_feature_1", "Runs ENB-style FX presets. Encrypted presets and effects with geometry shaders are skipped, and the menu names them"),
 				T("feature.effects11.key_feature_2", "Multi-preset library with in-game hotswap"),
 				T("feature.effects11.key_feature_3", "Legacy root/Data enbseries support"),
 				T("feature.effects11.key_feature_4", "Advanced post-processing pipeline"),
