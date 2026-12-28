@@ -1195,53 +1195,6 @@ namespace SceneRenderer::Direct
 {
 	using namespace detail;
 
-	void detail::RecordLatch::Expect(std::uint32_t a_count)
-	{
-		std::scoped_lock guard(lock);
-		if (!open)
-			pending += a_count;
-	}
-
-	void detail::RecordLatch::Arrive()
-	{
-		std::vector<std::function<void()>> ready;
-		{
-			std::scoped_lock guard(lock);
-			if (open || --pending)
-				return;
-			open = true;
-			ready.swap(waiters);
-		}
-		for (auto& then : ready)
-			then();
-	}
-
-	void detail::RecordLatch::Open()
-	{
-		std::vector<std::function<void()>> ready;
-		{
-			std::scoped_lock guard(lock);
-			if (open)
-				return;
-			open = true;
-			ready.swap(waiters);
-		}
-		for (auto& then : ready)
-			then();
-	}
-
-	void detail::RecordLatch::Then(std::function<void()> a_then)
-	{
-		{
-			std::scoped_lock guard(lock);
-			if (!open) {
-				waiters.push_back(std::move(a_then));
-				return;
-			}
-		}
-		a_then();
-	}
-
 	namespace
 	{
 		/**

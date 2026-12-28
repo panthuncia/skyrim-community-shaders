@@ -5,6 +5,7 @@
 #include "SceneRenderer/Render/Epochs/ViewEpoch.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Revision/Epochs.h"
+#include "SceneRenderer/Render/Revision/RecordingIndex.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
 #include "Snapshot/Holders.h"
 #include "Utils/Hash.h"
@@ -228,11 +229,7 @@ namespace SceneRenderer::Draws
 		/** @brief The recording of own variant a_variant where only the hosted epochs in a_drawn record work. */
 		std::size_t IndexOf(std::size_t a_variant, std::uint32_t a_drawn) const
 		{
-			std::size_t absent = 0, dimension = 0;
-			for (std::uint32_t rest = hosted; rest; rest &= rest - 1, ++dimension)
-				if (!(a_drawn & rest & (0u - rest)))
-					absent |= std::size_t(1) << dimension;
-			return a_variant + Variants() * absent;
+			return RecordingIndex(hosted, Variants(), a_variant, a_drawn);
 		}
 	};
 	/**

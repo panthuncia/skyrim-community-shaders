@@ -113,6 +113,10 @@ target_include_directories(
 # The lights a full point light table keeps.
 dclf_test(DclfNearestLightsTests NearestLightsTests.cpp)
 dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
+# When a late recording starts: arrivals against a frame that is let go.
+dclf_test(DclfRecordLatchTests RecordLatchTests.cpp)
+# Which of an epoch's recordings a frame submits.
+dclf_test(DclfRecordingIndexTests RecordingIndexTests.cpp)
 # What late look turns the drawn camera by.
 dclf_test(LookMathTests LookMathTests.cpp)
 dclf_test(DueMenuTests DueMenuTests.cpp)
