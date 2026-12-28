@@ -46,7 +46,8 @@ translation units so no single file stays unreadable. Find a member by what it d
 | `SceneSettingsManager.cpp`                               | Singleton (the constructor registers `this`, so it is `globals::features::sceneManager`), lifecycle, `Update()`, name/path resolution. |
 | `SceneSettingsResolve.cpp`                               | `ResolveAndApply()` and the apply/restore pipeline.                                                                                    |
 | `SceneSettingsSerialization.cpp`                         | `SceneManager.json` load and save.                                                                                                     |
-| `SceneSettingsDiscovery.cpp`                             | Overwrite-file scanning and preset baking.                                                                                             |
+| `SceneSettingsDiscovery.cpp`                             | Overwrite entries from the files that were read, and preset baking.                                                                    |
+| `SceneOverwriteFiles.cpp`                                | A class of its own: the overwrite folders' files, read whole into memory. The entries are made from it.                                |
 | `SceneSettingsContext.cpp`                               | Context add / update / remove.                                                                                                         |
 | `SceneSettingsCopy.cpp`                                  | The [generic copy API](#generic-scene-copy-api).                                                                                       |
 | `SceneSettingsWeather.cpp` / `SceneSettingsLocation.cpp` | The weather and location layers.                                                                                                       |
@@ -101,7 +102,8 @@ the tonemap ownership switch persisted as `ppsettings`), so another feature's `S
 ## Runtime flow
 
 1.  **Boot** — `SceneManager::SetupResources()` calls `LoadAll()` (overwrites + user settings for
-    non-weather scene types). `globals::sceneSettingsManager` is wired in `globals::OnInit()`.
+    non-weather scene types). It reads the files itself, as no frame is drawn yet. A later `ReloadOverwrites()` reads them on a worker,
+    and `Update()` swaps the mod layer once they are read; the old layer stays until then. `globals::sceneSettingsManager` is wired in `globals::OnInit()`.
 2.  **Data loaded** — `SceneManager::DataLoaded()` calls `OnDataLoaded()` (weather/location data needs
     `TESDataHandler` for SPID resolution) and registers `MenuOpenCloseEventHandler`, which flags a cell
     transition when the loading menu closes.
