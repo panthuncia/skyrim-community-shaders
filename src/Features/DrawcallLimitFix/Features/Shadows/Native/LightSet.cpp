@@ -491,6 +491,42 @@ namespace DCLF::Features::Shadows::Native
 			ShadowEvents::Judge(lights, drawnLast, jumped);
 		}
 
+		/** @brief The sun refits' counts, logged every kRefitLogEvery renders with CS_DCLF_STATS. Render thread. */
+		struct RefitStats
+		{
+			std::uint64_t renders = 0, same = 0, refitted = 0, moved = 0, grown = 0, mismatched = 0;
+			double shift = 0.0, growth = 1.0;
+		};
+		constexpr std::uint64_t kRefitLogEvery = 1800;
+
+		void NoteRefit(const SunRefit& a_refit, std::uint32_t a_resolution)
+		{
+			if (a_refit.mismatched) {
+				static bool told = false;
+				if (!std::exchange(told, true))
+					logger::warn("[DCLF] sun refit: a cascade's light transform is not the one its fitted box makes (cascades {:03b}, map size {}): its box is not moved",
+						a_refit.mismatched, a_resolution);
+			}
+			static const bool on = ::Switches::On("CS_DCLF_STATS");
+			if (!on)
+				return;
+			static RefitStats stats;
+			stats.same += a_refit.same ? 1 : 0;
+			stats.refitted += a_refit.refitted ? 1 : 0;
+			stats.moved += a_refit.moved;
+			stats.grown += a_refit.grown;
+			stats.mismatched += std::popcount(a_refit.mismatched);
+			stats.shift = (std::max)(stats.shift, a_refit.shift);
+			stats.growth = (std::max)(stats.growth, a_refit.growth);
+			if (++stats.renders < kRefitLogEvery)
+				return;
+			logger::info(
+				"[DCLF] sun refit: {} renders: {} at the fitted camera, {} refitted, {} moved a cascade box ({} grew one), {} kept a box for a transform "
+				"mismatch; largest move {:.0f} texels, growth x{:.3f}",
+				stats.renders, stats.same, stats.refitted, stats.moved, stats.grown, stats.mismatched, stats.shift, stats.growth);
+			stats = {};
+		}
+
 		/**
 		 * @brief a_set as this render frame draws it. The render side draws with its own camera (Snapshot::FrameCamera::View),
 		 * which late look and the presentation blend move away from the camera the game half fitted the sun's cascades to. The copy
@@ -513,7 +549,9 @@ namespace DCLF::Features::Shadows::Native
 				auto board = std::make_shared<Sun::SunFrame>();
 				CascadeTransforms refitted{};
 				std::array<bool, 3> moved{};
-				const bool refit = RefitSun(*a_set->boards.sun, drawn, fitted, transforms, *board, refitted, moved);
+				const SunRefit result = RefitSun(*a_set->boards.sun, drawn, fitted, transforms, *board, refitted, moved);
+				NoteRefit(result, a_set->boards.sun->fit.resolution);
+				const bool refit = result.refitted;
 				if (!refit)
 					*board = *a_set->boards.sun;
 				SunReuse reuse;

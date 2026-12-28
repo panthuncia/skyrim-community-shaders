@@ -100,6 +100,10 @@ namespace DCLF::Features::Shadows::Native
 			return graph ? SceneRenderer::Engine::At<RE::NiCamera*>(graph, 0x128) : nullptr;
 		}
 
+		bool (*cascadeHold)() = nullptr;  // SetSunCascadeHold
+
+		bool HoldsCascades() { return cascadeHold && cascadeHold(); }
+
 		/** @brief The sun's part of the selection (107132's first branch) and of CalculateActive's start. */
 		void SelectSun(RE::ShadowSceneNode& a_node, RE::NiCamera& a_world, bool a_focusOn)
 		{
@@ -113,7 +117,7 @@ namespace DCLF::Features::Shadows::Native
 				return;
 			auto& data = sun->GetRuntimeData();
 			data.drawFocusShadows = a_focusOn;
-			UpdateSunCamera(*sun, a_world);
+			UpdateSunCamera(*sun, a_world, HoldsCascades());
 			Sun::RecordViews(sun, a_world);
 			if (a_focusOn) {
 				UpdateFocusCameras(*sun, a_world);
@@ -144,14 +148,16 @@ namespace DCLF::Features::Shadows::Native
 		}
 	}
 
+	void SetSunCascadeHold(bool (*a_hold)()) { cascadeHold = a_hold; }
+
 	bool UpdateLightCamera(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera, bool* a_inView)
 	{
 		if (a_light.GetIsDirectionalLight()) {
-			const bool visible = UpdateSunCamera(static_cast<RE::BSShadowDirectionalLight&>(a_light), a_worldCamera);
+			UpdateSunCamera(static_cast<RE::BSShadowDirectionalLight&>(a_light), a_worldCamera, HoldsCascades());
 			Sun::RecordViews(&a_light, a_worldCamera);
 			if (a_inView)
-				*a_inView = visible;
-			return visible;
+				*a_inView = true;
+			return true;
 		}
 		if (a_light.GetIsParabolicLight())
 			return UpdateParabolicCamera(static_cast<RE::BSShadowParabolicLight&>(a_light), a_worldCamera, a_inView);

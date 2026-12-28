@@ -27,7 +27,6 @@
 #include <algorithm>
 #include <array>
 #include <cfloat>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -588,14 +587,13 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		float maxZ = kFloatLowest;
 	};
 
-	/** @brief A cascade's held extent while the fit holds cascades (SetSunCascadeHold). Game side. */
+	/** @brief A cascade's held extent while the fit holds cascades. Game side. */
 	struct HeldCascade
 	{
 		bool valid = false;
 		float halfX = 0.0f, halfY = 0.0f;
 	};
 	std::array<HeldCascade, kMaxCascades> heldCascades{};
-	bool (*cascadeHold)() = nullptr;
 
 	/**
 	 * @brief Holds a cascade's extent and moves its box by whole texels of it, so a moving or turning camera neither changes the texel
@@ -742,13 +740,13 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 
 namespace DCLF::Features::Shadows::Native
 {
-	bool UpdateSunCamera(RE::BSShadowDirectionalLight& a_light, const RE::NiCamera& a_viewCamera)
+	void UpdateSunCamera(RE::BSShadowDirectionalLight& a_light, const RE::NiCamera& a_viewCamera, bool a_hold)
 	{
 		using namespace SunCameraImpl;
 
 		RE::NiLight* niLight = a_light.light.get();
 		if (SceneRenderer::Engine::At<std::uint8_t>(niLight, kNiAVObjectFlags) & 1)
-			return true;
+			return;
 
 		const EngineData& data = Data();
 		SunData& sun = a_light.GetShadowDirectionalLightRuntimeData();
@@ -876,7 +874,6 @@ namespace DCLF::Features::Shadows::Native
 			Descriptor* descriptors = a_light.GetRuntimeData().shadowmapDescriptors.data();
 			std::array<RE::NiPoint3, kHullPoints> screen{};  // kept across cascades: a failed projection keeps the slot's last value
 			float start = nearDistance;
-			const bool hold = cascadeHold && cascadeHold();
 
 			for (std::uint32_t i = 0; i < cascades; ++i) {
 				Descriptor& desc = descriptors[i];
@@ -932,11 +929,11 @@ namespace DCLF::Features::Shadows::Native
 				Fields(desc.port).bottom = 0;
 				Fields(desc.port).top = static_cast<std::int32_t>(resolution);
 				// A held cascade fills the whole map: its texel size is the held extent's.
-				if (hold)
+				if (a_hold)
 					HoldBounds(heldCascades[i], bounds, w, snapped, resolutionF);
 				else
 					heldCascades[i].valid = false;
-				if (!fullViewPort && !(hold && heldCascades[i].valid))
+				if (!fullViewPort && !(a_hold && heldCascades[i].valid))
 					FitViewport(desc, bounds, resolutionF, inverseResolution);
 				EngineCameras::SetViewFrustum(cam, MakeFrustum(bounds.minX, bounds.maxX, bounds.maxY, bounds.minY, depthNear, depthFar));
 				const float portRight = static_cast<float>(static_cast<std::uint32_t>(Fields(desc.port).right)) * inverseResolution;
@@ -960,7 +957,6 @@ namespace DCLF::Features::Shadows::Native
 		}
 
 		SceneRenderer::Engine::At<std::uint8_t>(&a_light, kLightPending) = 0;
-		return true;
 	}
 }
 
@@ -1067,41 +1063,10 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		}
 		return true;
 	}
-
-	/** @brief The refit's counts, logged every kRefitLogEvery renders. Render thread. */
-	struct RefitStats
-	{
-		std::uint64_t renders = 0, same = 0, refit = 0, moved = 0, grown = 0, mismatched = 0;
-		double turn = 0.0, shift = 0.0, growth = 1.0, microseconds = 0.0;
-		bool loggedMismatch = false;
-	};
-	constexpr std::uint64_t kRefitLogEvery = 1800;
-
-	RefitStats& Stats()
-	{
-		static RefitStats stats;
-		return stats;
-	}
-
-	void LogStats(RefitStats& a_stats)
-	{
-		if (++a_stats.renders < kRefitLogEvery)
-			return;
-		logger::info(
-			"[DCLF] sun refit: {} renders: {} at the fitted camera, {} refitted, {} moved a cascade box ({} grew one), {} kept a box for a transform "
-			"mismatch; largest turn {:.1f} deg, move {:.0f} texels, growth x{:.3f}; {:.1f} us a refit",
-			a_stats.renders, a_stats.same, a_stats.refit, a_stats.moved, a_stats.grown, a_stats.mismatched, a_stats.turn, a_stats.shift, a_stats.growth,
-			a_stats.refit ? a_stats.microseconds / static_cast<double>(a_stats.refit) : 0.0);
-		const bool logged = a_stats.loggedMismatch;
-		a_stats = {};
-		a_stats.loggedMismatch = logged;
-	}
 }
 
 namespace DCLF::Features::Shadows::Native
 {
-	void SetSunCascadeHold(bool (*a_hold)()) { SunCameraImpl::cascadeHold = a_hold; }
-
 	void ReadSunFitGlobals(float& a_viewShadowDistance, std::uint32_t& a_resolution)
 	{
 		const auto& data = SunCameraImpl::Data();
@@ -1109,33 +1074,20 @@ namespace DCLF::Features::Shadows::Native
 		a_resolution = *data.resolution;
 	}
 
-	bool RefitSun(const Sun::SunFrame& a_fitted, const Snapshot::CameraView& a_drawn, const CascadeTransforms& a_fittedTransforms, std::uint32_t a_transformCount,
+	SunRefit RefitSun(const Sun::SunFrame& a_fitted, const Snapshot::CameraView& a_drawn, const CascadeTransforms& a_fittedTransforms, std::uint32_t a_transformCount,
 		Sun::SunFrame& a_board, CascadeTransforms& a_transforms, std::array<bool, 3>& a_moved)
 	{
 		using namespace SunCameraImpl;
-		auto& stats = Stats();
-		LogStats(stats);
+		SunRefit result;
 		const auto& fit = a_fitted.fit;
 		a_moved = {};
 		if (!a_fitted.valid || !fit.valid || !a_drawn.valid)
-			return false;
+			return result;
 		if (SameCamera(a_drawn, fit)) {
-			++stats.same;
-			return false;
+			result.same = true;
+			return result;
 		}
-		++stats.refit;
-		struct Timed
-		{
-			RefitStats& stats;
-			std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-			~Timed() { stats.microseconds += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count(); }
-		} timed{ stats };
-		{
-			const auto& a = a_drawn.rotation.entry;
-			const auto& b = fit.rotation.entry;
-			const float dot = (std::clamp)(a[0][0] * b[0][0] + a[1][0] * b[1][0] + a[2][0] * b[2][0], -1.0f, 1.0f);
-			stats.turn = (std::max)(stats.turn, std::acos(static_cast<double>(dot)) * 57.29577951308232);
-		}
+		result.refitted = true;
 
 		a_board = a_fitted;
 		const ViewAxes axes = AxesOf(a_drawn.rotation, a_drawn.frustum, fit.viewShadowDistance);
@@ -1223,12 +1175,7 @@ namespace DCLF::Features::Shadows::Native
 			// The maps' bookkeeping made the light transform from the fitted box. Made again from it, it must match, or the box stays.
 			if (i >= a_transformCount ||
 				!SameTransform(DCLF::ShadowCameras::LightTransform(fc.world, fc.frustum, fc.port, false, fit.resolution, fit.resolution), a_fittedTransforms[i])) {
-				++stats.mismatched;
-				if (!stats.loggedMismatch) {
-					stats.loggedMismatch = true;
-					logger::warn("[DCLF] sun refit: cascade {}'s light transform is not the one its fitted box makes (map size {}): its box is not moved", i,
-						fit.resolution);
-				}
+				result.mismatched |= 1u << i;
 				continue;
 			}
 			DCLF::ShadowCameras::Camera camera;
@@ -1240,11 +1187,11 @@ namespace DCLF::Features::Shadows::Native
 			DCLF::ShadowCameras::FrustumPlanes(frustum, fc.world, cascade.frustum);
 			a_transforms[i] = DCLF::ShadowCameras::LightTransform(fc.world, frustum, fc.port, false, fit.resolution, fit.resolution);
 			a_moved[i] = true;
-			++stats.moved;
-			stats.grown += growth > 1.0 ? 1 : 0;
-			stats.shift = (std::max)(stats.shift, shift);
-			stats.growth = (std::max)(stats.growth, growth);
+			++result.moved;
+			result.grown += growth > 1.0 ? 1 : 0;
+			result.shift = (std::max)(result.shift, shift);
+			result.growth = (std::max)(result.growth, growth);
 		}
-		return true;
+		return result;
 	}
 }

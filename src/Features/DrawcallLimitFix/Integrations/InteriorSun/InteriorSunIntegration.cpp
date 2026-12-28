@@ -1,7 +1,7 @@
 // Interior Sun: identifies window panes by their material's rule code and their reference's mesh class. The rules are Interior Sun's, loaded at
 // DataLoaded and read-only after, so the captures read them on any thread.
 
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
