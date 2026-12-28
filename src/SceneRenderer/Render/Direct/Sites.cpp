@@ -29,6 +29,7 @@
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Snapshot/Holders.h"
+#include "Utils/SoleOwner.h"
 #include "Utils/ThreadSide.h"
 #include "Utils/Zones.h"
 
@@ -1008,9 +1009,7 @@ namespace SceneRenderer::Direct::detail
 		 */
 		std::shared_ptr<ForwardRows> NewForwardRows(FrameSlot& a_slot)
 		{
-			if (a_slot.forwardRows && a_slot.forwardRows.use_count() == 1) {
-				// Pairs with the release of the job's reference, whose writes this frame's job overwrites.
-				std::atomic_thread_fence(std::memory_order_acquire);
+			if (a_slot.forwardRows && Util::SoleOwner(a_slot.forwardRows)) {
 				a_slot.forwardRows->filled.store(false, std::memory_order_relaxed);
 			} else {
 				a_slot.forwardRows = std::make_shared<ForwardRows>();

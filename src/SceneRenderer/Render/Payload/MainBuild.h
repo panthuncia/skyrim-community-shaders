@@ -7,6 +7,7 @@
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "Snapshot/Holders.h"
+#include "Utils/SoleOwner.h"
 
 // The main build's types, the scene list and the build cache.
 // The builds run on DCLF's pool, one at a time, driven by the snapshot builder.
@@ -286,7 +287,7 @@ namespace SceneRenderer::Draws
 		void ResetIdleBodies()
 		{
 			for (auto& body : bodies)
-				if (body.use_count() == 1)
+				if (Util::SoleOwner(body))
 					body->Reset();
 		}
 	};

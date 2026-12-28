@@ -11,6 +11,7 @@
 #include "SceneRenderer/Render/Dropped.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "Utils/Hash.h"
+#include "Utils/SoleOwner.h"
 #include "Utils/Zones.h"
 
 namespace SceneRenderer::Draws
@@ -146,7 +147,7 @@ namespace SceneRenderer::Draws
 		{
 			a_cache.ResetIdleBodies();
 			for (auto& held : a_cache.bodies)
-				if (held.use_count() == 1)
+				if (Util::SoleOwner(held))
 					return held;
 			return a_cache.bodies.emplace_back(std::make_shared<MainBody>());
 		}

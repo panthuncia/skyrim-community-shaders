@@ -20,6 +20,7 @@
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/PresentationClock.h"
 #include "Snapshot/Publication.h"
+#include "Utils/SoleOwner.h"
 #include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
@@ -265,7 +266,7 @@ namespace DCLF::Features::TextureTransforms
 			for (auto& spare : spares) {
 				if (!spare)
 					spare = std::make_shared<Values>();
-				if (spare.use_count() == 1) {
+				if (Util::SoleOwner(spare)) {
 					values = spare;
 					break;
 				}

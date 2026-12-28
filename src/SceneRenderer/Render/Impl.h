@@ -21,6 +21,7 @@ namespace SceneRenderer
 #include "SceneRenderer/Render/Impl/Views.h"
 #include "SceneRenderer/Render/Revision/Participant.h"
 #include "SceneRenderer/Render/Shadow/ShadowEngine.h"
+#include "Utils/SoleOwner.h"
 
 #include <atomic>
 #include <Render/RunRef.h>
@@ -234,7 +235,7 @@ namespace SceneRenderer
 		void ResetIdlePayloads()
 		{
 			for (auto& payload : payloadPool)
-				if (payload.use_count() == 1)
+				if (Util::SoleOwner(payload))
 					payload->Reset();
 			mainCache.ResetIdleBodies();
 			shadowEngine->ResetIdleShadowPayloads();
@@ -243,7 +244,7 @@ namespace SceneRenderer
 		{
 			ResetIdlePayloads();
 			for (auto& payload : payloadPool)
-				if (payload.use_count() == 1)
+				if (Util::SoleOwner(payload))
 					return payload;
 			return payloadPool.emplace_back(std::make_shared<MainPayload>());
 		}

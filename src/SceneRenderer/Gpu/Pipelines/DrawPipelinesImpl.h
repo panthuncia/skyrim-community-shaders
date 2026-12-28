@@ -23,6 +23,7 @@
 #include "SceneRenderer/Gpu/Pipelines/PipelineKeySource.h"
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "SceneRenderer/Settings/Switches.h"
+#include "Utils/SoleOwner.h"
 
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -401,7 +402,7 @@ namespace SceneRenderer
 					// A version nobody holds lets go of its pipelines until it is used again, so a released pipeline does not outlive
 					// every recording that drew with it. Its reuse assigns them anew.
 					for (auto& other : owned)
-						if (other && other != version && other.use_count() == 1)
+						if (other && other != version && Util::SoleOwner(other))
 							other->pipelines = {};
 					return PublishResult::Published;
 				}
