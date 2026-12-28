@@ -4,6 +4,7 @@
 #include "Globals.h"
 #include "Input/InputThread.h"
 #include "Input/Seqlock.h"
+#include "RenderGraph/Fatal.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Clocks.h"
 #include "Utils/Runtime.h"
@@ -128,7 +129,7 @@ namespace CameraLatency::InputTap
 		Input::Thread::Start();
 		const auto site = MouseReadSite();
 		if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8)
-			SKSE::stl::report_and_fail("Camera Latency Fix: the mouse poll's device read is not the engine's call (another mod patched it)");
+			RenderGraph::Fatal("Camera Latency Fix", "the mouse poll's device read is not the engine's call (another mod patched it)");
 		stl::write_thunk_call<MouseRead>(site);
 		Get().installed.store(true, std::memory_order_release);
 		logger::info("[CameraLatencyFix] input tap: the mouse poll's device read is served by the input thread");

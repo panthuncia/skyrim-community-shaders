@@ -3,6 +3,7 @@
 #include "Features/CameraLatencyFix.h"
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Globals.h"
+#include "RenderGraph/Fatal.h"
 #include "Simulation/Lane/Lane.h"
 
 #include <atomic>
@@ -101,7 +102,7 @@ namespace CameraLatency::UpdateChain
 	{
 		const auto jump = REL::RelocationID(35575, 36578).address() + 0x23;
 		if (*reinterpret_cast<const std::uint8_t*>(jump) != 0xE9)
-			SKSE::stl::report_and_fail("Camera Latency Fix: the Poll controls job has no tail jump to the input poll (another mod patched it)");
+			RenderGraph::Fatal("Camera Latency Fix", "the Poll controls job has no tail jump to the input poll (another mod patched it)");
 		{
 			std::int32_t relative = 0;
 			std::memcpy(&relative, reinterpret_cast<const void*>(jump + 1), sizeof(relative));

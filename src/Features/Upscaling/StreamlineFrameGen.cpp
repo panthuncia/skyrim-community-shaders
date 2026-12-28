@@ -5,6 +5,7 @@
 
 #include "../../Globals.h"
 #include "../../RenderGraph/Backend.h"
+#include "../../RenderGraph/Fatal.h"
 #include "../../RenderGraph/Native/Native.h"
 #include "../../State.h"
 #include "UpscalingPasses.h"
@@ -412,7 +413,7 @@ void Streamline::CaptureFSRFrameGenState()
 		// CS records each frame's prepare and its present on the submission thread, in order. A present that found a
 		// frame prepared for another one means that order broke.
 		if (state.foreignPreparedFrames != 0)
-			stl::report_and_fail(fmt::format("[Streamline] FSR-FG presented {} frame(s) with another frame's prepared inputs; the native submission order broke",
+			RenderGraph::Fatal("frame generation", fmt::format("FSR-FG presented {} frame(s) with another frame's prepared inputs; the native submission order broke",
 				state.foreignPreparedFrames));
 		// Report every change in the presented count: a periodic sample cannot tell a steady 1 from
 		// a 2 that briefly fell to 1 between samples, so it would hide generation dropping out.
@@ -610,7 +611,7 @@ void Streamline::TurnDLSSGOffBeforeSwapchainChange()
 		return;
 	// Streamline asks for the mode off before any swap chain change. The presents already queued take it, then the change runs.
 	if (!SetDLSSGMode(false, g_sl.dlssgCachedRenderW, g_sl.dlssgCachedRenderH, g_sl.dlssgCachedDisplayW, g_sl.dlssgCachedDisplayH))
-		stl::report_and_fail("[Streamline] DLSS-G refused its mode off before a swap chain change");
+		RenderGraph::Fatal("frame generation", "DLSS-G refused its mode off before a swap chain change");
 	logger::info("[Streamline] DLSS-G mode off before a swap chain change");
 }
 
