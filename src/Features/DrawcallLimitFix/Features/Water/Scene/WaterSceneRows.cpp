@@ -91,6 +91,7 @@ namespace DCLF::Features::Water::WaterScene
 			static_cast<WaterRows*>(a_columns)->free.push_back(a_row);
 		}
 
+		// The component's state is in the pool, so this only has to be not null.
 		std::shared_ptr<void> MakeRowsComponent() { return std::make_shared<int>(0); }
 
 		std::uint32_t RowCount(const void* a_columns)

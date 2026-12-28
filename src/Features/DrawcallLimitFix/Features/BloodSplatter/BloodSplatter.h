@@ -134,7 +134,7 @@ namespace DCLF::Features::BloodSplatter
 		/** @brief Whether the batch is taken now. A tap error when not. */
 		bool CanTake();
 		/** @brief The program for a key, or null. a_building is set true when null means it is still building on the program service. */
-		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building);
+		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building);
 		/** @brief Keeps a batch's imports and leases alive as long as a run would, when it ran nothing. */
 		void Keep(Family::Owners&& a_owners);
 		/** @brief False means the draws were not drawn. Logged. */

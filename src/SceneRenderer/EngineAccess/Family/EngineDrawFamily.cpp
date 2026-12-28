@@ -105,6 +105,14 @@ namespace SceneRenderer::Family
 		}
 	}
 
+	std::uint64_t VertexDescOf(const RE::BSShader& a_shader, std::uint32_t a_descriptor)
+	{
+		for (const auto& entry : a_shader.vertexShaders)
+			if (entry && entry->id == a_descriptor)
+				return entry->vertexDesc;
+		return 0;
+	}
+
 	GeometryResult LatchGeometry(const TriShape* a_shape, std::uint32_t a_start, std::uint32_t a_triangles, std::uint64_t a_shaderVertexDesc,
 		std::uint32_t a_topology, Geometry& a_out, Owners& a_owners, std::string* a_detail)
 	{

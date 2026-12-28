@@ -19,7 +19,7 @@ namespace DCLF::Features::Water::Native
 		std::uint32_t first = 0, last = 0;  // RenderBatches' technique range
 		std::int32_t group = -1;            // its geometry group, or -1
 		std::uint32_t depthFormat = 0;
-		const void* directionalShadow = nullptr;  // kDirectionalShadowBytes, the batch's t98 record
+		const void* directionalShadow = nullptr;  // Family::LitHeaders::kDirectionalShadowBytes, the batch's t98 record
 		Integrations::PhysicalSky::LatchedHandles physSky{};
 	};
 

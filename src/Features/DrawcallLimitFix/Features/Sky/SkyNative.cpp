@@ -9,6 +9,7 @@
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
+#include "SceneRenderer/EngineAccess/Family/ProgramCache.h"
 #include "SceneRenderer/EngineAccess/SkinMesh.h"
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
 #include "SceneRenderer/Render/FrameDriver.h"
@@ -263,15 +264,6 @@ namespace DCLF::Features::Sky::Native
 		/** @brief Render thread: the sky globals the frame's ticket took, or null before the first ticket. */
 		const SkyGlobals* TicketGlobals();
 
-		/** @brief The vertex shader's VertexDesc for a raw technique: the engine keys its layout on the vanilla shader's. */
-		std::uint64_t VertexDescOf(const RE::BSShader& a_shader, std::uint32_t a_technique)
-		{
-			for (const auto& entry : a_shader.vertexShaders)
-				if (entry && entry->id == a_technique)
-					return entry->vertexDesc;
-			return 0;
-		}
-
 		/** @brief Draws left out while their program builds or a texture streams in, each logged once by view and technique. */
 		Family::RefusalLog& LeftOut()
 		{
@@ -403,8 +395,8 @@ namespace DCLF::Features::Sky::Native
 			std::shared_ptr<const void> program, occlusionProgram;
 		};
 
-		std::vector<CachedProgram> s_programs;  // render thread
-		std::uint64_t s_programsEpoch = 0;      // SkyDraws::ProgramEpoch when s_programs was filled
+		// The states come from fixed engine tables, so only a changed target format makes new entries.
+		Family::ProgramCache<CachedProgram, 256> s_programs;  // render thread
 
 		/** @brief A cloud layer's Cloud Shadows part: its face occlusion draw, or its own layer's self shadow. */
 		struct CloudPart
@@ -493,14 +485,10 @@ namespace DCLF::Features::Sky::Native
 			auto& cloudShadows = globals::features::cloudShadows;
 			CloudPart cloud;
 			if (a_cloudLayers && cloudShadows.loaded) {
-				cloudShadows.ModifySky(type, a_object.geometry, inputs.view == View::Face);
-				cloud.occlusion = inputs.view == View::Face && cloudShadows.overrideSky;
-				cloud.layer = cloudShadows.currentLayerForDraw;
+				cloud.layer = cloudShadows.CloudLayerOfDraw(type, a_object.geometry);
+				cloud.occlusion = inputs.view == View::Face && cloud.layer >= 0;
 			}
-			const bool selfShadow = a_cloudLayers && cloudShadows.loaded && inputs.view == View::Main && cloudShadows.bindLayerSelfShadow;
-			// The flags are for this draw only.
-			cloudShadows.overrideSky = false;
-			cloudShadows.bindLayerSelfShadow = false;
+			const bool selfShadow = inputs.view == View::Main && cloud.layer >= 0;
 
 			std::uint32_t vertexDescriptor = a_technique;
 			std::uint32_t pixelDescriptor = a_technique;
@@ -522,12 +510,7 @@ namespace DCLF::Features::Sky::Native
 					0u };
 				programInputs.depthFormat = cloud.occlusion ? 0u : inputs.depthFormat;
 			}
-			if (const auto epoch = SkyDraws::ProgramEpoch(); epoch != s_programsEpoch) {
-				s_programs.clear();
-				s_programsEpoch = epoch;
-			}
-			const auto cached = std::ranges::find(s_programs, programInputs, &CachedProgram::inputs);
-			if (cached != s_programs.end()) {
+			if (const auto* cached = s_programs.Find(SkyDraws::ProgramEpoch(), programInputs)) {
 				a_draw.key = cached->key;
 				a_draw.program = cached->program;
 				a_draw.occlusionProgram = cached->occlusionProgram;
@@ -545,7 +528,7 @@ namespace DCLF::Features::Sky::Native
 				a_draw.key.colourFormats = programInputs.colourFormats;
 				a_draw.key.depthFormat = programInputs.depthFormat;
 				bool building = false;
-				a_draw.program = SkyDraws::Program(a_draw.key, shader, &building);
+				a_draw.program = SkyDraws::Program(a_draw.key, &building);
 				if (!a_draw.program) {
 					a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 					return building ? PassResult::LeftOut : PassResult::Failed;
@@ -553,16 +536,13 @@ namespace DCLF::Features::Sky::Native
 				if (cloud.occlusion) {
 					auto occlusionKey = a_draw.key;
 					occlusionKey.maskedTargets = 1;
-					a_draw.occlusionProgram = SkyDraws::Program(occlusionKey, shader, &building);
+					a_draw.occlusionProgram = SkyDraws::Program(occlusionKey, &building);
 					if (!a_draw.occlusionProgram) {
 						a_why = building ? Family::kProgramBuilding : "its occlusion program cannot be built";
 						return building ? PassResult::LeftOut : PassResult::Failed;
 					}
 				}
-				// Bounded: the states come from fixed engine tables, so only a changed target format makes new entries.
-				if (s_programs.size() >= 256)
-					s_programs.clear();
-				s_programs.push_back({ programInputs, a_draw.key, a_draw.program, a_draw.occlusionProgram });
+				s_programs.Add({ programInputs, a_draw.key, a_draw.program, a_draw.occlusionProgram });
 			}
 			if (cloud.occlusion) {
 				// Each face layer once, in engine order, so a later layer holds every earlier layer's occlusion.
@@ -578,7 +558,7 @@ namespace DCLF::Features::Sky::Native
 			// Geometry: the TriShape's buffers and its whole index range, as the dispatcher draws it.
 			Family::Geometry latched;
 			std::string detail;
-			if (const auto result = Family::LatchGeometry(a_object.shape, 0, a_object.triangles, VertexDescOf(shader, a_technique), D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+			if (const auto result = Family::LatchGeometry(a_object.shape, 0, a_object.triangles, Family::VertexDescOf(shader, a_technique), D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
 					latched, a_owners, &detail);
 				result != Family::GeometryResult::Ok) {
 				a_why = std::format("geometry: {} {}", Family::ReasonOf(result), detail);
@@ -1397,7 +1377,7 @@ namespace DCLF::Features::Sky::Native
 				a_draw.key.colourFormats[0] = inputs.colourFormats[0];
 			a_draw.key.depthFormat = inputs.depthFormat;
 			bool building = false;
-			a_draw.program = SkyDraws::EffectProgram(a_draw.key, *shader, &building);
+			a_draw.program = SkyDraws::EffectProgram(a_draw.key, &building);
 			if (!a_draw.program) {
 				a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 				return building ? PassResult::LeftOut : PassResult::Failed;

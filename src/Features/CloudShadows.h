@@ -66,10 +66,6 @@ public:
 
 	virtual inline bool HasShaderDefine(RE::BSShader::Type) override { return true; }
 
-	/** @brief Set by ModifySky for a cloud layer of a reflection face, which also draws into that layer's occlusion. */
-	bool overrideSky = false;
-	/** @brief Set by ModifySky for a cloud layer of another view, which reads that layer's occlusion at t26. */
-	bool bindLayerSelfShadow = false;
 	/**
 	 * @brief Drawcall Limit Fix's sky family latched a face's cloud draw of a_layer, which the render graph draws into that layer's face
 	 * after the batch: records the layer as drawn and queues the clear of its face for the graph's draws.
@@ -77,8 +73,6 @@ public:
 	 * @param layer Cloud layer (0 to kMaxCloudLayers - 1).
 	 */
 	void NoteGraphCloudLayer(int side, int layer);
-
-	int currentLayerForDraw = 0;
 
 	uint32_t renderedLayersMask[6] = {};
 	uint32_t globalRenderedMask = 0;
@@ -151,12 +145,12 @@ public:
 	/** @brief The layer of a cloud geometry, used only as a key, or -1. */
 	int FindCloudLayer(const void* a_geometry);
 	/**
-	 * @brief Sets currentLayerForDraw and overrideSky or bindLayerSelfShadow for a cloud layer's draw.
+	 * @brief The cloud layer a sky draw belongs to, or -1. A reflection face's draw of it also draws into the layer's occlusion, and
+	 * the main view's reads that occlusion at t26. Notes that the weather has clouds.
 	 * @param a_skyObjectType The sky object's type. Anything but clouds is ignored.
 	 * @param a_geometry Its geometry, used only as a key.
-	 * @param a_reflectionFace Whether the draw is for a reflection face or another view.
 	 */
-	void ModifySky(std::uint32_t a_skyObjectType, const void* a_geometry, bool a_reflectionFace);
+	int CloudLayerOfDraw(std::uint32_t a_skyObjectType, const void* a_geometry);
 
 	/** @brief Queues the copy of a changed occlusion while a capture is current. */
 	virtual void ReflectionsPrepass() override;

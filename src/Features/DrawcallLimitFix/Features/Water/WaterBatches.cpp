@@ -26,7 +26,7 @@ namespace DCLF::Features::Water
 {
 	namespace
 	{
-		static_assert(sizeof(Deferred::DirectionalShadowLightData) == kDirectionalShadowBytes, "t98's record");
+		static_assert(sizeof(Deferred::DirectionalShadowLightData) == Family::LitHeaders::kDirectionalShadowBytes, "t98's record");
 
 		const char* NameOf(View a_view) { return a_view == View::Mask ? "mask" : "surface"; }
 
@@ -47,11 +47,11 @@ namespace DCLF::Features::Water
 				return false;
 			}
 
-			for (std::size_t h = 0; h < kHeaderRegisters.size(); ++h) {
+			for (std::size_t h = 0; h < Family::LitHeaders::kRegisters.size(); ++h) {
 				if (!HeadersRead(a_view)) {
-					auto binding = GpuTextures::Get().NullOf(kHeaderKinds[h]);
+					auto binding = GpuTextures::Get().NullOf(Family::LitHeaders::kKinds[h]);
 					if (binding.index == GpuTextures::kInvalid) {
-						Refusals().Report(std::format("a {} batch without a null view for t{}", NameOf(a_view), kHeaderRegisters[h]));
+						Refusals().Report(std::format("a {} batch without a null view for t{}", NameOf(a_view), Family::LitHeaders::kRegisters[h]));
 						return false;
 					}
 					a_run.headerIndices[h] = binding.index;
@@ -62,10 +62,10 @@ namespace DCLF::Features::Water
 				Family::Header header;
 				Util::Outcome failure;
 				ID3D11ShaderResourceView* view = nullptr;
-				if (!Family::ResolveHeader(kHeaderRegisters[h], kHeaderKinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)),
+				if (!Family::ResolveHeader(Family::LitHeaders::kRegisters[h], Family::LitHeaders::kKinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)),
 						header, a_run.owners, &failure, &view)) {
-					Refusals().Report(Family::ResultOf(failure), std::format("a {} batch whose t{} could not be imported", NameOf(a_view), kHeaderRegisters[h]),
-						GpuTextures::DescribeFailure(view, kHeaderRegisters[h], failure));
+					Refusals().Report(Family::ResultOf(failure), std::format("a {} batch whose t{} could not be imported", NameOf(a_view), Family::LitHeaders::kRegisters[h]),
+						GpuTextures::DescribeFailure(view, Family::LitHeaders::kRegisters[h], failure));
 					return false;
 				}
 				a_run.headerIndices[h] = header.index;
@@ -73,7 +73,7 @@ namespace DCLF::Features::Water
 					continue;
 				const auto read = WaterDraws::ReadPublished(a_view, header.publishedId, a_run.headerIndices[h]);
 				if (read != Family::InputResult::Graph) {
-					Refusals().Report(std::format("a {} batch whose t{} holds '{}'", NameOf(a_view), kHeaderRegisters[h], header.publishedId), Family::ReasonOf(read));
+					Refusals().Report(std::format("a {} batch whose t{} holds '{}'", NameOf(a_view), Family::LitHeaders::kRegisters[h], header.publishedId), Family::ReasonOf(read));
 					return false;
 				}
 			}

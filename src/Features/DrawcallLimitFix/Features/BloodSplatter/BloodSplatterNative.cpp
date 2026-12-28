@@ -1,5 +1,5 @@
-// The screen blood from game data. The game-side capture runs Main::RenderWorld's light flare setup and copies
-// the block; the render side builds the draws from ScreenSplatter's root and camera as the engine's cull, RenderBatches,
+// The screen blood from game data. The game-side capture runs Main::RenderWorld's light flare setup, and copies
+// its block and the splatter root's geometries. The render side builds the draws from them as the engine's cull, RenderBatches,
 // BSBloodSplatterShader::SetupTechnique and SetupGeometry would make them (AE 1.6.1170: GetRenderPasses AE 106964, SetupTechnique
 // AE 106975, SetupGeometry AE 106976, the light flare setup AE 106979).
 
@@ -215,14 +215,6 @@ namespace DCLF::Features::BloodSplatter
 			return log;
 		}
 
-		std::uint64_t VertexDescOf(const RE::BSShader& a_shader, std::uint32_t a_technique)
-		{
-			for (const auto& entry : a_shader.vertexShaders)
-				if (entry && entry->id == a_technique)
-					return entry->vertexDesc;
-			return 0;
-		}
-
 		/** @brief This frame's run. Null when there is nothing to draw. A draw that cannot be made is left out, logged once. */
 		std::shared_ptr<Run> BuildRun()
 		{
@@ -300,7 +292,7 @@ namespace DCLF::Features::BloodSplatter
 					} else {
 						prepared.key.colourFormats[0] = format;
 						bool building = false;
-						prepared.program = BloodSplatterDraws::Program(prepared.key, *shader, &building);
+						prepared.program = BloodSplatterDraws::Program(prepared.key, &building);
 						if (!prepared.program)
 							Refusals().Report(building ? Family::PassResult::LeftOut : Family::PassResult::Failed, std::format("descriptor {:#x}", pixelDescriptor),
 								building ? Family::kProgramBuilding : "its program cannot be built");
@@ -313,7 +305,7 @@ namespace DCLF::Features::BloodSplatter
 				draw.program = prepared.program;
 				Family::Geometry geometry;
 				std::string detail;
-				if (const auto result = Family::LatchGeometry(input.shape, 0, input.triangles, VertexDescOf(*shader, technique), D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+				if (const auto result = Family::LatchGeometry(input.shape, 0, input.triangles, Family::VertexDescOf(*shader, technique), D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
 						geometry, owners, &detail);
 					result != Family::GeometryResult::Ok) {
 					Refusals().Report(std::format("geometry: {}", Family::ReasonOf(result)), detail);

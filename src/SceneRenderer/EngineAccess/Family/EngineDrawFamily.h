@@ -92,6 +92,9 @@ namespace SceneRenderer::Family
 	 */
 	inline constexpr std::uint64_t kEveryAttribute = ~0ull;
 
+	/** @brief The VertexDesc of the engine's own vertex shader for a descriptor, which its input layouts are keyed on. 0 without one. */
+	std::uint64_t VertexDescOf(const RE::BSShader& a_shader, std::uint32_t a_descriptor);
+
 	/**
 	 * @brief The draw's geometry with both buffers leased into a_owners. Checks the 16-bit index range against the index buffer, and
 	 * the stride against the R32G32B32A32 position the vertex stage pulls. a_detail gets a refusal's numbers for the log.

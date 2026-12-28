@@ -10,6 +10,7 @@
 #include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
+#include "SceneRenderer/EngineAccess/Family/ProgramCache.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "SceneRenderer/Render/FrameDriver.h"
@@ -85,8 +86,8 @@ namespace DCLF::Features::Water::Native
 			Family::ProgramKey key;
 			std::shared_ptr<const void> program;
 		};
-		std::vector<CachedProgram> s_programs;  // render thread
-		std::uint64_t s_programsEpoch = 0;      // WaterDraws::ProgramEpoch when s_programs was filled
+		// The states come from fixed engine tables, so only a changed target format makes new entries.
+		Family::ProgramCache<CachedProgram, 256> s_programs;  // render thread
 
 		/** @brief The render state modes a water draw depends on, as the engine leaves them pass by pass. */
 		struct Modes
@@ -170,7 +171,7 @@ namespace DCLF::Features::Water::Native
 			std::array<std::int32_t, 2> targets{ -1, -1 };  // the view's colour targets
 			std::array<std::uint8_t, 2> colours{};          // their indices in kMaskTargets or kSurfaceTargets
 			std::array<std::uint32_t, 4> colourFormats{};
-			std::array<std::byte, kStrictLightBytes> strictLights{};
+			std::array<std::byte, Family::LitHeaders::kStrictLightBytes> strictLights{};
 			bool llf = false;
 
 			bool Read(const BatchInputs& a_inputs, std::string& a_why)
@@ -213,15 +214,15 @@ namespace DCLF::Features::Water::Native
 				auto& lightLimitFix = globals::features::lightLimitFix;
 				llf = lightLimitFix.loaded;
 				if (llf) {
-					static_assert(sizeof(LightLimitFix::StrictLightDataCB) == kStrictLightBytes, "Light Limit Fix's PS b3");
-					std::memcpy(strictLights.data(), &lightLimitFix.strictLightData, kStrictLightBytes);
+					static_assert(sizeof(LightLimitFix::StrictLightDataCB) == Family::LitHeaders::kStrictLightBytes, "Light Limit Fix's PS b3");
+					std::memcpy(strictLights.data(), &lightLimitFix.strictLightData, Family::LitHeaders::kStrictLightBytes);
 				}
 				return true;
 			}
 
 			void StrictLights(const RE::NiNode* a_room, std::byte* a_out) const
 			{
-				std::memcpy(a_out, strictLights.data(), kStrictLightBytes);
+				std::memcpy(a_out, strictLights.data(), Family::LitHeaders::kStrictLightBytes);
 				if (!llf)
 					return;
 				auto data = reinterpret_cast<LightLimitFix::StrictLightDataCB*>(a_out);
@@ -369,11 +370,7 @@ namespace DCLF::Features::Water::Native
 				return Failed;
 			}
 			const ProgramInputs inputs{ .blend = blend, .depthStencil = depthStencil, .raster = raster, .shader = &a_shader, .descriptor = vertexDescriptor, .colourFormats = a_frame.colourFormats, .depthFormat = a_frame.inputs.depthFormat };
-			if (const auto epoch = WaterDraws::ProgramEpoch(); epoch != s_programsEpoch) {
-				s_programs.clear();
-				s_programsEpoch = epoch;
-			}
-			if (const auto cached = std::ranges::find(s_programs, inputs, &CachedProgram::inputs); cached != s_programs.end()) {
+			if (const auto* cached = s_programs.Find(WaterDraws::ProgramEpoch(), inputs)) {
 				a_draw.key = cached->key;
 				a_draw.program = cached->program;
 			} else {
@@ -387,15 +384,12 @@ namespace DCLF::Features::Water::Native
 				a_draw.key.colourFormats = a_frame.colourFormats;
 				a_draw.key.depthFormat = a_frame.inputs.depthFormat;
 				bool building = false;
-				a_draw.program = WaterDraws::Program(a_draw.key, a_shader, &building);
+				a_draw.program = WaterDraws::Program(a_draw.key, &building);
 				if (!a_draw.program) {
 					a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 					return building ? LeftOut : Failed;
 				}
-				// Bounded: the states come from fixed engine tables, so only a changed target format makes new entries.
-				if (s_programs.size() >= 256)
-					s_programs.clear();
-				s_programs.push_back({ inputs, a_draw.key, a_draw.program });
+				s_programs.Add({ inputs, a_draw.key, a_draw.program });
 			}
 			a_draw.colours = a_frame.colours;
 			a_draw.stencilRef = a_modes.stencilRef;
@@ -415,7 +409,7 @@ namespace DCLF::Features::Water::Native
 			PutRows(rows.psMaterial, c.psMaterial);
 			PutRows(rows.psGeometry, c.psGeometry);
 			a_frame.StrictLights(a_object.room, a_draw.latch.strictLights);
-			std::memcpy(a_draw.latch.directionalShadow, a_frame.inputs.directionalShadow, kDirectionalShadowBytes);
+			std::memcpy(a_draw.latch.directionalShadow, a_frame.inputs.directionalShadow, Family::LitHeaders::kDirectionalShadowBytes);
 			// CS's permutation block, as its BeginTechnique hook sets it for the engine's draws. The water shaders read the
 			// extra descriptor's InWorld and WaterFlowmapAtlas bits.
 			const auto& permutation = state->permutationData;

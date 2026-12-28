@@ -242,7 +242,7 @@ namespace DCLF::Features::Precipitation
 			bool underwater = false;
 			ID3D11ShaderResourceView* occlusionMap = nullptr;
 			ID3D11ShaderResourceView* underwaterMask = nullptr;
-			std::array<std::byte, Water::kStrictLightBytes> strictLights{};
+			std::array<std::byte, Family::LitHeaders::kStrictLightBytes> strictLights{};
 			Deferred::DirectionalShadowLightData directionalShadow{};
 			Integrations::PhysicalSky::LatchedHandles physSky;
 			RainConstants rain{};  // but its index count
@@ -298,7 +298,7 @@ namespace DCLF::Features::Precipitation
 		bool ResolveRaindrops(Frame& a_frame, Family::Owners& a_owners)
 		{
 			auto* view = a_frame.rain.enable ? globals::features::realRain.GetRaindropSRV() : nullptr;
-			const auto tag = GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(Water::kHeaderRegisters.size()));
+			const auto tag = GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(Family::LitHeaders::kRegisters.size()));
 			Family::Header header;
 			Util::Outcome failure;
 			if (!Family::ResolveHeaderView(view, Kind::Texture2D, tag, header, a_owners, &failure) || !header.publishedId.empty()) {
@@ -389,7 +389,7 @@ namespace DCLF::Features::Precipitation
 				std::memcpy(a_frame.strictLights.data(), &globals::features::lightLimitFix.strictLightData, a_frame.strictLights.size());
 			if (globals::deferred)
 				globals::deferred->GetDirectionalShadowLightData(a_frame.directionalShadow);
-			static_assert(sizeof(a_frame.directionalShadow) == Water::kDirectionalShadowBytes, "t98's record");
+			static_assert(sizeof(a_frame.directionalShadow) == Family::LitHeaders::kDirectionalShadowBytes, "t98's record");
 			return nullptr;
 		}
 
@@ -420,7 +420,7 @@ namespace DCLF::Features::Precipitation
 			auto& c = a_draw.latch.constants;
 			ComputeRows(a_fall, a_layer, a_captured.scaleAdjust, a_captured.vParams, a_frame, c);
 			std::memcpy(a_draw.latch.strictLights, a_frame.strictLights.data(), a_frame.strictLights.size());
-			std::memcpy(a_draw.latch.directionalShadow, &a_frame.directionalShadow, Water::kDirectionalShadowBytes);
+			std::memcpy(a_draw.latch.directionalShadow, &a_frame.directionalShadow, Family::LitHeaders::kDirectionalShadowBytes);
 			const auto& permutation = globals::state->permutationData;
 			c.descriptors[0] = a_fall.technique;
 			c.descriptors[1] = 0;
@@ -435,7 +435,7 @@ namespace DCLF::Features::Precipitation
 				return Failed;
 			}
 			bool building = false;
-			a_draw.program = PrecipitationDraws::Program(a_draw.key, *a_captured.shader, &building);
+			a_draw.program = PrecipitationDraws::Program(a_draw.key, &building);
 			if (!a_draw.program) {
 				a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 				return building ? LeftOut : Failed;

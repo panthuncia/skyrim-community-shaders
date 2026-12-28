@@ -2042,7 +2042,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (a_result.holes)
 				draw.key.variant |= kEffectHolesVariant;
 			bool building = false;
-			draw.program = SceneDraws::EffectProgram(draw.key, *shader, &building);
+			draw.program = SceneDraws::EffectProgram(draw.key, &building);
 			if (!draw.program)
 				return building ? kBuilding : "its ORG program cannot be built";
 			if (a_result.vertex & Effects::EffectFlag::Skinned) {

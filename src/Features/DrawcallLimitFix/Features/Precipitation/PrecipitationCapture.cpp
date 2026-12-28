@@ -24,9 +24,9 @@ namespace DCLF::Features::Precipitation
 
 	bool ResolveRunHeaders(Run& a_run)
 	{
-		for (std::size_t h = 0; h < Water::kHeaderRegisters.size(); ++h) {
-			const std::uint32_t reg = Water::kHeaderRegisters[h];
-			const Kind kind = Water::kHeaderKinds[h];
+		for (std::size_t h = 0; h < Family::LitHeaders::kRegisters.size(); ++h) {
+			const std::uint32_t reg = Family::LitHeaders::kRegisters[h];
+			const Kind kind = Family::LitHeaders::kKinds[h];
 			Family::Header header;
 			Util::Outcome failure;
 			ID3D11ShaderResourceView* view = nullptr;

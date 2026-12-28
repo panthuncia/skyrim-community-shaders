@@ -16,6 +16,7 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
+#include "SceneRenderer/EngineAccess/Family/LitHeaders.h"
 
 #include <array>
 #include <cstddef>
@@ -46,37 +47,7 @@ namespace DCLF::Features::Water
 	/** @brief How many colour targets a view's pixel stage writes. */
 	inline constexpr std::uint32_t TargetsOf(View a_view) { return a_view == View::Mask ? 2u : 1u; }
 
-	/**
-	 * @brief The header registers Water.hlsl's pixel stage reads by handle, in its EXTERN order (WATER_ORG_RESOURCES).
-	 * The directional shadow record (t98) is a latch region instead, between 77 and 102 in the push block.
-	 */
-	inline constexpr std::array<std::uint32_t, 20> kHeaderRegisters{ 17, 18, 19, 22, 25, 26, 30, 31, 35, 36, 37, 50, 51, 52, 60, 70, 76, 77, 102, 103 };
-
 	using Kind = GpuTextures::ViewKind;
-
-	/** @brief Each header register's declared dimension. A buffer is read only when published. */
-	inline constexpr std::array<Kind, 20> kHeaderKinds{
-		Kind::Texture2D,       // t17 DepthTexture
-		Kind::Texture2D,       // t18 SharedShadowMap
-		Kind::Texture3D,       // t19 the fog's near volume
-		Kind::Texture3D,       // t22 the fog's far volume
-		Kind::Cube,            // t25 CloudShadowsTexture
-		Kind::Cube,            // t26 CloudSelfShadowTexture
-		Kind::Cube,            // t30 EnvReflectionsTexture
-		Kind::Cube,            // t31 EnvTexture
-		Kind::Buffer,          // t35 lights
-		Kind::Buffer,          // t36 lightList
-		Kind::Buffer,          // t37 lightGrid
-		Kind::Texture3D,       // t50 SkylightingProbeArray
-		Kind::Texture3D,       // t51 SkylightingProbeCoverage
-		Kind::Texture2D,       // t52 SkylightingZenithDepth
-		Kind::Texture2D,       // t60 ShadowHeightTexture
-		Kind::Texture2D,       // t70 TexPrecipOcclusion
-		Kind::Texture2D,       // t76 EnvIBLTexture
-		Kind::Texture2D,       // t77 SkyIBLTexture
-		Kind::Buffer,          // t102 LocalShadows
-		Kind::Texture2DArray,  // t103 LocalShadowMaps
-	};
 
 	inline constexpr std::uint32_t kMaterialSlots = 12;
 
@@ -91,9 +62,6 @@ namespace DCLF::Features::Water
 
 	/** @brief Whether a_view's pixel stage reads the headers. The mask reads none. */
 	constexpr bool HeadersRead(View a_view) { return a_view == View::Surface; }
-
-	/** @brief The headers before the directional shadow record in the push block. */
-	inline constexpr std::size_t kHeadersBeforeShadow = 18;
 
 	/** @brief The rows of each engine constant group the latch takes (Water.hlsl's packoffsets). */
 	inline constexpr std::array<std::uint32_t, 6> kGroupRows{ 1, 6, 14, 5, 14, 22 };  // VS b0, b1, b2, PS b0, b1, b2
@@ -119,18 +87,12 @@ namespace DCLF::Features::Water
 	};
 	static_assert(sizeof(DrawConstants) == 1232, "WaterOrgDraw's layout");
 
-	/** @brief Light Limit Fix's PS b3 (StrictLightDataValues), 32 bytes. */
-	inline constexpr std::size_t kStrictLightBytes = 32;
-
-	/** @brief DirectionalShadowLightData (t98), 352 bytes. */
-	inline constexpr std::size_t kDirectionalShadowBytes = 352;
-
 	/** @brief One draw's latch region: its values, its Light Limit Fix block, then the directional shadow record. */
 	struct DrawLatch
 	{
 		DrawConstants constants;
-		std::byte strictLights[kStrictLightBytes];
-		std::byte directionalShadow[kDirectionalShadowBytes];
+		std::byte strictLights[Family::LitHeaders::kStrictLightBytes];
+		std::byte directionalShadow[Family::LitHeaders::kDirectionalShadowBytes];
 	};
 	static_assert(sizeof(DrawLatch) == 1616 && sizeof(DrawLatch) % 16 == 0, "a draw's latch region keeps 16-byte rows");
 
@@ -172,7 +134,7 @@ namespace DCLF::Features::Water
 	{
 		View view = View::Surface;
 		std::vector<Draw> draws;
-		std::array<std::uint32_t, kHeaderRegisters.size()> headerIndices{};  // every header's heap index (an import, a published id's, a null view)
+		std::array<std::uint32_t, Family::LitHeaders::kRegisters.size()> headerIndices{};  // every header's heap index (an import, a published id's, a null view)
 		Integrations::PhysicalSky::LatchedHandles physSky{};                 // Physical Sky's resources and samplers, latched with every draw
 		Family::Owners owners;                                               // the textures' imports and the buffers' leases
 		// DCLF's water of the batch. Its owners are in owners.
@@ -201,7 +163,7 @@ namespace DCLF::Features::Water
 		/** @brief How a_view's client reads the published id a bound header or slot exports. */
 		Family::InputResult ReadPublished(View a_view, std::string_view a_id, std::uint32_t& a_index);
 		/** @brief The program for a key, or null. a_building is set true when null means it is still building on the program service. */
-		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building);
+		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building);
 		/** @brief Changes when a program Program returned may be replaced (Family::EngineDrawPrograms::Epoch), so a kept one is dropped. */
 		std::uint64_t ProgramEpoch();
 		/** @brief Keeps a batch's imports and leases alive when it ran nothing, so the next batches find them. */

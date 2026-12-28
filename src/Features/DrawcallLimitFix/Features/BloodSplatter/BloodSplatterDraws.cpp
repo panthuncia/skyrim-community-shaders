@@ -227,7 +227,7 @@ namespace DCLF::Features::BloodSplatter::BloodSplatterDraws
 		return GetState().clients.CanTake(0, static_cast<std::uint32_t>(::RenderGraph::Frame::SegmentId::Ui));
 	}
 
-	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
+	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building)
 	{
 		return GetState().programs.Get(a_key, a_building);
 	}
