@@ -688,13 +688,13 @@ namespace CameraLatency::LateLook
 		/** @brief The counters as one log line. */
 		std::string StatsLine(const LateLookStats& a_stats)
 		{
-			const auto& locked = a_stats.locked;
 			return fmt::format(
 				"[CameraLatencyFix] late look: updates turned by CS {}, left to the game {}; renders {}, corrected {}, correction mean {:.2f} max {:.2f} "
 				"deg, snapshot lag mean {:.2f} max {:.2f} deg, history resets {}, locked: off {}, not world {}, menu {}, camera {}, input {}; not "
 				"corrected otherwise: no block {}, no view {}, no input {}, degenerate {}; held at the pitch limit {}",
 				a_stats.applied, a_stats.leftToGame, a_stats.renders, a_stats.corrected, a_stats.meanCorrectionDeg, a_stats.maxCorrectionDeg, a_stats.meanLagDeg,
-				a_stats.maxLagDeg, a_stats.historyResets, locked[1], locked[2], locked[3], locked[4], locked[5], a_stats.noBlock, a_stats.noView, a_stats.noInput,
+				a_stats.maxLagDeg, a_stats.historyResets, a_stats.LockedBy(LookLock::Off), a_stats.LockedBy(LookLock::NotWorld), a_stats.LockedBy(LookLock::Menu), a_stats.LockedBy(LookLock::Camera), a_stats.LockedBy(LookLock::Input),
+				a_stats.noBlock, a_stats.noView, a_stats.noInput,
 				a_stats.degenerate, a_stats.pitchAtLimit);
 		}
 	}

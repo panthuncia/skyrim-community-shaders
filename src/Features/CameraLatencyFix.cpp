@@ -110,9 +110,9 @@ void CameraLatencyFix::DrawDebugSection()
 	ImGui::Text(T(TKEY("debug_corrected"), "Renders: %llu, corrected: %llu, reset at cuts: %llu"), look.renders, look.corrected, look.historyResets);
 	ImGui::Text(T(TKEY("debug_correction"), "Correction: mean %.2f deg, max %.2f deg"), look.meanCorrectionDeg, look.maxCorrectionDeg);
 	ImGui::Text(T(TKEY("debug_lag"), "Game camera behind: mean %.2f deg, max %.2f deg"), look.meanLagDeg, look.maxLagDeg);
-	const auto& locked = look.locked;
-	ImGui::Text(T(TKEY("debug_locked"), "Not corrected: off %llu, not world %llu, menu %llu, camera %llu, input %llu"), locked[1], locked[2], locked[3],
-		locked[4], locked[5]);
+	using Lock = CameraLatency::LateLook::LookLock;
+	ImGui::Text(T(TKEY("debug_locked"), "Not corrected: off %llu, not world %llu, menu %llu, camera %llu, input %llu"), look.LockedBy(Lock::Off),
+		look.LockedBy(Lock::NotWorld), look.LockedBy(Lock::Menu), look.LockedBy(Lock::Camera), look.LockedBy(Lock::Input));
 	ImGui::Text(T(TKEY("debug_yaw_unlocked"), "Third-person yaw unlocked: %s (True Directional Movement: %s)"),
 		CameraLatency::LateLook::YawUnlocked() ? T(TKEY("debug_yes"), "yes") : T(TKEY("debug_no"), "no"),
 		CameraLatency::LateLook::TrueDirectionalMovementLoaded() ? T(TKEY("debug_tdm_loaded"), "loaded") : T(TKEY("debug_tdm_not_loaded"), "not loaded"));
