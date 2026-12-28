@@ -71,6 +71,21 @@ def test_never_loaded_stuck_at_the_main_menu():
     assert 120 < t - 10 <= 150  # the load timeout plus the harness's grace
 
 
+def test_a_load_that_never_begins_ends_early():
+    menu = status("main-menu")
+    menu = dict(menu, milestones=dict(menu["milestones"], **{"pipelines-ready": {"t": 10.4, "frame": 44}}))
+    contract = dict(CONTRACT, game={"save": "autoload"})
+    obs = [(1, None, True)] + [(t, dict(menu, updated=str(t)), True) for t in range(10, 200, 5)]
+    for log, said in (("", "never asked for the save; it wrote no log"), ("[1] Game version : 1\n", "never asked for the save"),
+                      ("[1] Engine ready after 0 ms; loading 'A'\n[2] state\n", "the game never began to load it; its log ends: state")):
+        t, final = feed(Watcher(contract, HARNESS, autoload_log=lambda log=log: log), obs)
+        assert final.outcome == "never-loaded" and said in final.reason and t == 50
+    # Once the loading menu showed, the load timeout applies.
+    loading = dict(menu, milestones=dict(menu["milestones"], **{"loading-screen": {"t": 11, "frame": 50}}))
+    t, final = feed(Watcher(contract, HARNESS, autoload_log=lambda: ""), [(o[0], o[1] and dict(loading, updated=str(o[0])), True) for o in obs])
+    assert t > 120
+
+
 def test_startup_pipelines_use_the_compile_timeout():
     # DCLF's startup pipeline step builds behind the main menu: no load timeout until pipelines-ready, the compile timeout from shaders-ready.
     building = status("main-menu")

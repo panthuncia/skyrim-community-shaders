@@ -15,6 +15,9 @@ GAME_OUTCOMES = ("passed", "failed", "config-error", "never-loaded", "device-los
 HARNESS_OUTCOMES = ("never-launched", "timeout", "crashed", "never-loaded", "hang", "config-error", "failed", "inconclusive")
 # The harness's phase checks wait this much longer than the game's own, so the game's outcome wins when it can report.
 GRACE_S = 20
+# How long the autoload mod's load may take from the main menu to the loading menu. A load that works takes under a second. The mod
+# asks again after 10 s and after 20 s, so a run that gets here is stuck.
+LOAD_BEGIN_S = 35
 
 
 def read_status(path, run_id):
@@ -35,6 +38,15 @@ def last_milestone(status):
         if name in reached:
             best = name
     return best
+
+
+def autoload_failure(text):
+    """Why a load never began, from the autoload mod's log."""
+    lines = [line.split("] ", 1)[-1].strip() for line in (text or "").splitlines() if line.strip()]
+    last = f"; its log ends: {lines[-1][:300]}" if lines else "; it wrote no log"
+    if any("; loading '" in line for line in lines):
+        return "the autoload mod asked for the save, but the game never began to load it" + last
+    return "the autoload mod never asked for the save" + last
 
 
 def needed_milestone(contract):
@@ -66,6 +78,7 @@ class Watcher:
     seen: dict = field(default_factory=dict)  # milestone -> harness time first seen
     last_updated: object = None
     last_update_at: float = 0.0
+    autoload_log: object = None  # returns the autoload mod's log so far
 
     def timeouts(self):
         return self.contract.get("timeouts", {})
@@ -129,6 +142,11 @@ class Watcher:
             limit = timeouts.get("compile", 600) + self.grace_s
             if t - self.seen["shaders-ready"] > limit:
                 return Final("never-loaded", f"DCLF's startup pipelines still building {timeouts.get('compile', 600)} s after shaders-ready; last milestone {last_milestone(status)} (harness)", "harness")
+        autoloads = self.contract.get("game", {}).get("save") == "autoload" and self.autoload_log and not self.harness.get("interactive")
+        if autoloads and needed_index >= MILESTONES.index("loading-screen") and "main-menu" in self.seen and not building:
+            began = any(name in reached for name in ("loading-screen", "held-frame", "world-ready"))
+            if not began and t - max(self.seen["main-menu"], self.seen.get("pipelines-ready", 0)) > LOAD_BEGIN_S:
+                return Final("never-loaded", f"no loading menu {LOAD_BEGIN_S} s after the main menu: {autoload_failure(self.autoload_log())} (harness)", "harness")
         if needed_index >= MILESTONES.index("load-start") and "world-ready" not in reached and not building:
             anchors = [self.seen[n] for n in ("main-menu", "pipelines-ready", "load-start", "loading-screen") if n in self.seen and n in reached]
             if anchors:

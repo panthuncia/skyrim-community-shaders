@@ -21,6 +21,7 @@ from .stage import load_manifest
 DISPLAY_TWEAKS_FILE = "SSEDisplayTweaks_custom.ini"
 DISPLAY_TWEAKS_UNCAPPED = "[Render]\nEnableVSync=false\nEnableTearing=true\nFramerateLimit=0\n"
 START_ON_SAVE_FILE = "po3_StartOnSave.ini"
+START_ON_SAVE_LOG = "po3_StartOnSave.log"
 START_ON_SAVE_SKIP_KEYS = ("Skip AutoLoad Hotkey", "iSkipAutoLoadHotkey")   # the setting's name now, and in older versions
 SETTINGS_USER = Path("SKSE/Plugins/CommunityShaders/SettingsUser.json")
 LAB_SHADER_STORE_MB = 16384
@@ -99,9 +100,16 @@ def _install_signals():
     signal.signal(signal.SIGINT, handler)
 
 
+def read_log(path):
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
 def watch(slot, contract, harness, gate=None, background=True, log=print, clock=time.monotonic, sleep=time.sleep):
     """Watches the slot's status file and game until the run is over. Returns (Final, last status, the game PIDs seen)."""
-    watcher = Watcher(contract, harness)
+    watcher = Watcher(contract, harness, autoload_log=lambda: read_log(slot.skse / START_ON_SAVE_LOG))
     watch.cpu = cpuload.CpuLoad()
     watch.recorders = [recorder for make in extras.RECORDERS if (recorder := make(contract, harness, log))]
     status_path = slot.skse / STATUS_FILE
