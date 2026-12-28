@@ -23,7 +23,7 @@ namespace SceneRenderer::Draws
 		org::DeclaredViewToken fadeRoots;
 		org::DeclaredViewToken bucketCounts, poolFirsts;        // the depth segment's buckets and the pool's firsts
 		org::DeclaredViewToken rootPrograms;                    // each root's portal program, for the main member queries
-		org::DeclaredViewToken classCounts;                     // colour segment
+		org::DeclaredViewToken plainCounts;                     // colour segment
 		org::DeclaredViewToken objectGates;                     // colour segment, the objects' strict-light gates
 		org::DeclaredViewToken retests, retestDispatch;         // phase 1 appends to the list, phase 2 reads it
 		org::DeclaredViewToken foliageRecords, foliageNumbers;  // the main view's foliage IDs
@@ -157,8 +157,8 @@ namespace SceneRenderer::Draws
 			// The colour draws are pooled too, and append through their buckets' counts.
 			if (segment == RenderGraphRuntime::Segment::MainOpaque && resources->pool)
 				bindings.poolFirsts = a_builder.ShaderResource(*resources->pool->firsts).View();
-			if (segment == RenderGraphRuntime::Segment::MainOpaque && resources->classCounts)
-				bindings.classCounts = a_builder.UnorderedAccess(*resources->classCounts).View();
+			if (segment == RenderGraphRuntime::Segment::MainOpaque && resources->plainCounts)
+				bindings.plainCounts = a_builder.UnorderedAccess(*resources->plainCounts).View();
 			if (segment == RenderGraphRuntime::Segment::MainOpaque)
 				if (const auto& gates = Extensions::CullBindingBuffer(Api::CullBindingSlot::ObjectGates, *resources->scene))
 					bindings.objectGates = a_builder.ShaderResource(*gates).View();
@@ -250,8 +250,8 @@ namespace SceneRenderer::Draws
 				constants.foliagePoseGroups = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, resources->scene->foliage->posed));
 			}
 			constants.decalStride = frame->sequenceDecals;
-			if (now == RenderGraphRuntime::Segment::MainOpaque && resources->classCounts)
-				views.Set(constants, constants.classCountsIndex, a_bindings.classCounts);
+			if (now == RenderGraphRuntime::Segment::MainOpaque && resources->plainCounts)
+				views.Set(constants, constants.plainCountsIndex, a_bindings.plainCounts);
 			if (now == RenderGraphRuntime::Segment::MainOpaque && a_bindings.objectGates.layout)
 				views.Set(constants, constants.objectGatesIndex, a_bindings.objectGates);
 			if (now == RenderGraphRuntime::Segment::MainOpaque && resources->pool)

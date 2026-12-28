@@ -593,6 +593,6 @@ namespace SceneRenderer
 	static_assert(offsetof(DrawSequence, permutationAddress) == 84);
 	static_assert(offsetof(DrawSequence, psMaterialAddress) == 92);
 	static_assert(offsetof(DrawSequence, indexBufferAddress) == 100);
-	static_assert(offsetof(DrawSequence, indexCount) == 116);
+	static_assert(offsetof(DrawSequence, indexCount) == 116 && offsetof(DrawSequence, firstIndex) == 124);
 	static_assert(offsetof(DrawSequence, instanceCount) == 120 && offsetof(DrawSequence, vertexOffset) == 128 && offsetof(DrawSequence, firstInstance) == 132);
 }

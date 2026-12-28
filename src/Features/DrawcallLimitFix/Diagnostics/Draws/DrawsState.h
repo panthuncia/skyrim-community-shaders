@@ -21,17 +21,17 @@ namespace DCLF::Diagnostics
 		}
 
 		// Plain bucket parity. The epoch being checked, until its copy is read.
-		struct SetClassReadback
+		struct PlainBucketReadback
 		{
 			ColourCopies::Ticket ticket;
-			std::shared_ptr<const SetClassPlan> plan;
+			std::shared_ptr<const PlainBucketPlan> plan;
 			// Per object, the set indices of the payload inputs naming it. Each of its draws must be in the bucket of one of these.
 			ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> setsOf;
-			std::uint32_t armedEpoch = 0;  // setClassEpochs when armed
+			std::uint32_t armedEpoch = 0;  // plainBucketEpochs when armed
 		};
-		std::optional<SetClassReadback> setClass;
-		std::optional<ColourCopies::Ticket> setClassTicket;  // the committed epoch's copy
-		std::uint32_t setClassEpochs = 0;
+		std::optional<PlainBucketReadback> plainBuckets;
+		std::optional<ColourCopies::Ticket> plainBucketTicket;  // the committed epoch's copy
+		std::uint32_t plainBucketEpochs = 0;
 
 		// The colour commit's last culling latch (sun test), and the depth commit's last terrain near test.
 		BuildDrawsLatch sunUpload{};

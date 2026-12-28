@@ -283,7 +283,7 @@ namespace SceneRenderer::Direct
 			return true;
 		}
 
-		// BuildDrawsCS.hlsl's kObjectCrossfadeCopy.
+		// The object word's bit for a LOD cross-fade copy.
 		constexpr std::uint32_t kCrossfadeCopyBit = 1u << 30;
 		constexpr std::uint32_t kRecorderDrawAll = 0xFFFFu;
 

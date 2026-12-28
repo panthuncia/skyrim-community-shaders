@@ -9,6 +9,7 @@
 #include "DrawcallLimitFix/PortalQueries.hlsli"
 #include "ORGModuleServices/HzbTest.hlsli"
 #include "ORGModuleServices/ViewCull.hlsli"
+#include "SceneRenderer/BuildDrawsLatch.hlsli"
 #include "SceneRenderer/CullEye.hlsli"
 #include "SceneRenderer/FadeRoots.hlsli"
 #include "SceneRenderer/FoliageVisibility.hlsli"
@@ -51,7 +52,7 @@ cbuffer BuildDrawsConstants : register(b0)
 	// Main depth phases. The pose groups the posed foliage vertices have room for.
 	uint FoliagePoseGroups;
 	// Colour segment. A count word per plain bucket. 0 elsewhere.
-	uint ClassCountsIndex;
+	uint PlainCountsIndex;
 	uint MemberQueriesIndex;  // ViewFaces: each face's bucket count words, the stride of its face-major counts. Main: the foliage numbers
 	uint MemberResultsIndex;
 	uint MemberClaimsIndex;  // Main: the foliage records
@@ -215,11 +216,11 @@ static uint SunCascadeOffset;
 // A sun view's full-frustum processes' latch offset, shared by the slot's sun views. 0 for no entry test.
 static uint SunEntryOffset;
 static const uint kSunRegionHeader = 16;
-static const uint kSunCascadeBytes = 208;
-static const uint kSunEntryProcessBytes = 112;
+static const uint kSunCascadeBytes = 208;       // Mirrors sizeof(GpuCascade)
+static const uint kSunEntryProcessBytes = 112;  // Mirrors sizeof(SunEntryProcess)
 // Colour pass. Local shadow lights' latch offset. 0 for none.
 static uint LocalShadowOffset;
-static const uint kShadowVolumeBytes = 240;
+static const uint kShadowVolumeBytes = 240;  // Mirrors sizeof(GpuShadowVolume)
 // Caps on the latch's region counts, far above what the CPU writes: a count read from a stale or unwritten region would otherwise
 // loop until the device is lost.
 static const uint kMaxLatchRegionEntries = 1024;
@@ -238,7 +239,7 @@ static uint FocusRoot;
 // Depth segment while Terrain Blending holds the terrain. Its eye, and its near distance in w, 0 for no test.
 static float4 TerrainNear;
 // The colour segment's bucket map, in latch bytes. 0 for none.
-static uint ClassMapOffset;
+static uint PlainMapOffset;
 // The frame's light context atlas and strict gates, and a portal-strict point light view's atlas entry + 1.
 static uint LightContextsIndex;
 static uint StrictGatesIndex;
@@ -254,11 +255,10 @@ struct PlacementRows
 {
 	float4 rows[10];
 };
-static const uint kObjectBoundRow = 6;
-static const uint kObjectSunEntryRow = 7;
-static const uint kObjectFadeNodeRow = 8;
-// BuildDrawsLatch's frameRowsRef, two words, and frameRowsCount: the frame's DCLFPixelObjectRow per object.
-static const uint kLatchFrameRows = 356;
+static const uint kObjectBoundRow = 6;     // Mirrors offsetof(BindlessPlacement, bound) / 16
+static const uint kObjectSunEntryRow = 7;  // Mirrors offsetof(BindlessPlacement, sunEntry) / 16
+static const uint kObjectFadeNodeRow = 8;  // Mirrors offsetof(BindlessPlacement, lodFadeNode) / 16
+// The frame's DCLFPixelObjectRow per object.
 static const uint kPixelObjectRowBytes = 48;
 // The frame's 160-byte placement rows. A move rewrites the row, never the inputs.
 static uint PlacementsIndex;
@@ -296,60 +296,59 @@ void LoadViewLatch()
 	FoliageRecordsIndex = 0;
 	FoliageNumbersIndex = 0;
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint4 head = latch.Load4(LatchOffset + 12);  // after the dispatch arguments
+	const uint4 head = latch.Load4(LatchOffset + kLatchDrawCount);
 	DrawCount = head.x;
 	CullFlags = (head.y & ~0xF0u) | (PhaseBits & 0xF0u);
 	VisibilityStamp = head.z;
-	PreviousVisibilityStamp = latch.Load(LatchOffset + 400);
+	PreviousVisibilityStamp = latch.Load(LatchOffset + kLatchPreviousVisibilityStamp);
 	HzbUvScalePacked = head.w;
-	CullPlaneMask = latch.Load(LatchOffset + 28);
+	CullPlaneMask = latch.Load(LatchOffset + kLatchCullPlaneMask);
 	[unroll] for (uint p = 0; p < 6; ++p)
-		CullPlanes[p] = asfloat(latch.Load4(LatchOffset + 96 + p * 16));
-	ViewProj = float4x4(asfloat(latch.Load4(LatchOffset + 32)), asfloat(latch.Load4(LatchOffset + 48)),
-		asfloat(latch.Load4(LatchOffset + 64)), asfloat(latch.Load4(LatchOffset + 80)));
+		CullPlanes[p] = asfloat(latch.Load4(LatchOffset + kLatchCullPlanes + p * 16));
+	ViewProj = LatchViewProj(latch, LatchOffset);
 	const float4 cullEye = LatchCullEye(latch, LatchOffset);
 	CullEye = cullEye.xyz;
 	CullMargin = cullEye.w;
-	PipelineMapOffset = latch.Load(LatchOffset + 192);
-	SlotLayoutsOffset = latch.Load(LatchOffset + 336);
-	MinCasterRadius = asfloat(latch.Load(LatchOffset + 340));
-	const float2 projected = asfloat(latch.Load2(LatchOffset + 408));
+	PipelineMapOffset = latch.Load(LatchOffset + kLatchPipelineMap);
+	SlotLayoutsOffset = latch.Load(LatchOffset + kLatchSlotLayouts);
+	MinCasterRadius = asfloat(latch.Load(LatchOffset + kLatchMinCasterRadius));
+	const float2 projected = asfloat(latch.Load2(LatchOffset + kLatchMinPixels));
 	MinPixels = projected.x;
 	PixelScale = projected.y;
-	SunState = latch.Load(LatchOffset + 196);
-	TreeHeight = asfloat(latch.Load2(LatchOffset + 200));
-	FadeEye = asfloat(latch.Load4(LatchOffset + 208));
-	const uint3 sunRegions = latch.Load3(LatchOffset + 224);
+	SunState = latch.Load(LatchOffset + kLatchSunState);
+	TreeHeight = asfloat(latch.Load2(LatchOffset + kLatchTreeHeight));
+	FadeEye = asfloat(latch.Load4(LatchOffset + kLatchFadeEye));
+	const uint3 sunRegions = latch.Load3(LatchOffset + kLatchSunRegions);
 	SunCascadeOffset = sunRegions.x;
 	SunEntryOffset = sunRegions.y;
 	LocalShadowOffset = sunRegions.z;
 	// Each depth phase has its own bucket table; they share the slot-to-bucket map.
-	BucketTableOffset = latch.Load(LatchOffset + (((PhaseBits >> 4) & 0xFu) == 2 ? 244 : 236));
-	const uint2 tail = latch.Load2(LatchOffset + 416);
+	BucketTableOffset = latch.Load(LatchOffset + (((PhaseBits >> 4) & 0xFu) == 2 ? kLatchPhaseTwoBucketTable : kLatchBucketTable));
+	const uint2 tail = latch.Load2(LatchOffset + kLatchPyramidCamera);
 	PyramidCameraOffset = tail.x;
 	ViewExcludedFeatureBits = tail.y;
-	BucketMapOffset = latch.Load(LatchOffset + 248);
-	FadeStatesIndex = latch.Load(LatchOffset + 240);
-	PlacementsIndex = latch.Load(LatchOffset + 252);
-	FadeSeedsIndex = latch.Load(LatchOffset + 288);
+	BucketMapOffset = latch.Load(LatchOffset + kLatchBucketMap);
+	FadeStatesIndex = latch.Load(LatchOffset + kLatchFadeStates);
+	PlacementsIndex = latch.Load(LatchOffset + kLatchPlacements);
+	FadeSeedsIndex = latch.Load(LatchOffset + kLatchFadeSeeds);
 	// The installed publication's payload, the scene list, the geometry table and the rows.
-	const uint4 payload = latch.Load4(LatchOffset + 256);
-	const uint4 rows = latch.Load4(LatchOffset + 272);
+	const uint4 payload = latch.Load4(LatchOffset + kLatchPayload);
+	const uint4 rows = latch.Load4(LatchOffset + kLatchRows);
 	InputsBuffer = payload.x;
 	GeometriesBuffer = payload.y;
 	ViewBits = payload.z;
 	FocusRoot = payload.w;
-	TerrainNear = asfloat(latch.Load4(LatchOffset + 304));
-	const uint3 strict = latch.Load3(LatchOffset + 324);
+	TerrainNear = asfloat(latch.Load4(LatchOffset + kLatchTerrainNear));
+	const uint3 strict = latch.Load3(LatchOffset + kLatchStrictLights);
 	LightContextsIndex = strict.x;
 	StrictGatesIndex = strict.y;
 	StrictContext = strict.z;
-	ClassMapOffset = latch.Load(LatchOffset + 296);
+	PlainMapOffset = latch.Load(LatchOffset + kLatchPlainMap);
 	MaterialRowsLo = rows.x;
 	MaterialRowsHi = rows.y;
 	PipelineRowsLo = rows.z;
 	PipelineRowsHi = rows.w;
-	MaterialRowsRef = latch.Load2(LatchOffset + 384);
+	MaterialRowsRef = latch.Load2(LatchOffset + kLatchMaterialRowsRef);
 }
 
 // The dispatch's single view, from the push constants.
@@ -489,29 +488,30 @@ static const uint kDeferredFrustum = kVisibilityRejectedFinal;
 static const uint kDeferredOccluded = kVisibilityOccludedRetest;  // the HZB. Final: no phase 2 runs over deferred inputs
 static const uint kDeferredUndrawable = kVisibilityUnpublished;   // the input has no drawable key
 // A clamped shadow view pancakes casters in front of its near plane onto it, so keep them.
-bool NoNearPlane() { return (CullFlags & 0x200) != 0; }
+bool NoNearPlane() { return (CullFlags & kCullNoNearPlane) != 0; }
 // The volumetric lighting copy of a cascade: no object casts into that copy alone, so its view draws nothing.
-bool NoCasters() { return (CullFlags & 0x800) != 0; }
-// A sun view: an input whose entry is outside the full-frustum processes is not a caster (kCullSunEntry).
-bool SunEntry() { return (CullFlags & 0x1000) != 0; }
-// The world map hides the world: 1 where an input's kObjectMapHidden bit drops it in this view (kCullMapHides, bit 24).
-uint MapHides() { return (CullFlags >> 24) & 1; }
+bool NoCasters() { return (CullFlags & kCullNoCasters) != 0; }
+// A sun view: an input whose entry is outside the full-frustum processes is not a caster.
+bool SunEntry() { return (CullFlags & kCullSunEntry) != 0; }
+// The world map hides the world: 1 where an input's kObjectMapHidden bit drops it in this view.
+uint MapHides() { return (CullFlags >> kCullMapHidesShift) & 1; }
 // Skylighting's occlusion map draws nothing with a bound radius of 32 or less.
-bool MinRadius() { return (CullFlags & 0x2000) != 0; }
+bool MinRadius() { return (CullFlags & kCullMinRadius) != 0; }
 // The occlusion map tests fade roots as OnVisible without cameraRelatedUpdates.
-bool FadeOnVisible() { return (CullFlags & 0x4000) != 0; }
+bool FadeOnVisible() { return (CullFlags & kCullFadeOnVisible) != 0; }
 // A sun view skips casters whose radius projects to fewer texels than the threshold.
-bool MinTexels() { return (CullFlags & 0x8000) != 0; }
+bool MinTexels() { return (CullFlags & kCullMinTexels) != 0; }
 // A point light hemisphere is culled by the light's sphere and equatorial plane, as BSParabolicCullingProcess does, not by the
-// view-projection. Front takes FUN_14151a1e0's codes 1 and 3, back takes 2 and 3.
-bool Parabolic() { return (CullFlags & 0x80000) != 0; }
+// view-projection. Front takes ViewCullParabolicMask's codes 1 and 3, back takes 2 and 3.
+bool Parabolic() { return (CullFlags & kCullParabolic) != 0; }
 // Object word bit 30 marks a LOD cross-fade copy. The pixel stage uses the cross-fade factor as alpha.
-static const uint kObjectCrossfadeCopy = 1u << 30;
+static const uint kObjectCrossfadeCopy = 1u << 30;  // Mirrors kCrossfadeCopyBit
 // The key word a view reads. 0 for pipeline and rows, 1 for a caster's shadow key, 2 and 3 for an occlusion map's keys.
-uint KeyWord() { return (CullFlags >> 16) & 3; }
+uint KeyWord() { return (CullFlags >> kCullKeyShift) & 3; }
 
 // Object flags from Records.h. The object word also marks a draw that misses every cascade, for the pixel stage.
-static const uint kObjectMapHiddenShift = 23;  // kObjectMapHidden
+static const uint kObjectMapHiddenShift = 23;
+static const uint kObjectMapHidden = 1u << kObjectMapHiddenShift;
 static const uint kObjectSunTest = 1u << 26;
 static const uint kObjectSunMiss = 1u << 31;
 // The object word's local shadow lights, and a landscape flag.
@@ -524,9 +524,9 @@ static const uint kObjectHeightTest = 1u << 28;
 // A decal, group in bits 20-21. Never an occluder or depth input. The colour segment tests it once against this frame's HZB and
 // stages it with its ordinal, by which ForwardSortCS puts a bucket's decals in the engine's order.
 static const uint kObjectDecal = 1u << 7;
-// kObjectShadowOnly, and with kObjectDecal kObjectFocusOnly. No other shadow input carries kObjectDecal.
-static const uint kObjectShadowOnlyBit = 1u << 24;
-static const uint kObjectFocusOnly = kObjectShadowOnlyBit | kObjectDecal;
+// With kObjectDecal this is kObjectFocusOnly. No other shadow input carries kObjectDecal.
+static const uint kObjectShadowOnly = 1u << 24;
+static const uint kObjectFocusOnly = kObjectShadowOnly | kObjectDecal;
 static const uint kObjectDecalGroupShift = 20;
 // Without kObjectDecal the same bits are a terrain group. 1 is Terrain Blending's terrain, 2 the meshes it redraws after.
 // The depth segment sends a group 1 draw within the near distance to its bucket's twin.
@@ -534,7 +534,7 @@ uint TerrainGroup(uint a_flags) { return (a_flags & kObjectDecal) != 0 ? 0 : (a_
 static const uint kBucketTerrainPair = 0x80000000u;
 // A forward or refraction object. The CPU pipeline draws it.
 static const uint kObjectForward = 0x80000000u;
-static const uint kBucketFoliage = 0x20000000u;  // a Z-prepass bucket whose pixel stage writes IDs
+static const uint kBucketFoliage = 0x20000000u;  // Mirrors FoliageLayout::kZBucketFoliage. A Z-prepass bucket whose pixel stage writes IDs
 // A deferred range family's object (water). The colour segment culls it once and appends it to the buckets of every deferred range
 // its set index has one in. GpuLayouts.h's kViewWater.
 static const uint kViewWater = 1u << 12;
@@ -551,7 +551,7 @@ static const uint kCountTested = 8;  // looked at by the culling at all
 static const uint kCountSunEntryOut = 12;
 static const uint kCountMinRadius = 16;
 static const uint kCountRootFading = 20;
-static const uint kCountCasterClass = 64;
+static const uint kCountCasters = 64;
 static const uint kCountOccluded = 24;  // rejected by the HZB rather than by the frustum
 // What the HZB held under tested objects, to tell a suspicious rejection count from an empty or full HZB.
 static const uint kCountHzbNear = 28;     // farthest depth ~0, the build wrote nothing
@@ -576,12 +576,12 @@ static const uint kCountSunMissed = 96;
 static const uint kCountFadeTested = 100;
 static const uint kCountFadeHidden = 104;
 // Terrain group draws appended, then phase 1's terrain group 1 inputs and those found near.
-static const uint kCountTerrainGroup1 = 112;
+static const uint kCountTerrainGroup1 = 112;  // Mirrors kCountTerrainGroupWord * 4
 static const uint kCountTerrainNearTested = 120;
 static const uint kCountTerrainNear = 124;
 // Colour draws dropped: their set index has no bucket, or the bucket is full.
-static const uint kCountClassUnplanned = 160;
-static const uint kCountClassOverflow = 164;
+static const uint kCountUnplanned = 160;
+static const uint kCountBucketOverflow = 164;
 // Phase 1's retest list length, and a sun view's casters below the size threshold.
 static const uint kCountRetests = 168;
 static const uint kCountBelowTexels = 172;
@@ -603,15 +603,15 @@ static const uint kCountCasterRowsLost = 208;
 static const uint kFrustumStampMask = 0x0FFFFFFFu;
 static const uint kFrustumFadeHidden = 0x80000000u;
 
-// The bucket map (Resources.h, SetClassPlan::map): a header with each section's bucket count, then the sections. A section holds each
+// The bucket map (Resources.h, PlainBucketPlan::map): a header with each section's bucket count, then the sections. A section holds each
 // set index's bucket, then each bucket's first sequence and capacity.
-static const uint kClassHeaderBytes = 32;                                    // GpuLayouts.h, kClassHeaderWords
-static const uint kNoPlainBucket = 0xFFFFFFFFu;                              // GpuLayouts.h, kNoBucket
+static const uint kPlainMapHeaderBytes = 32;                                 // Mirrors kPlainMapHeaderWords * 4
+static const uint kNoPlainBucket = 0xFFFFFFFFu;                              // Mirrors Draws::kNoBucket. GpuLayouts.h, kNoBucket
 static const uint kMainSection = 1, kTerrainSection = 2, kDecalSection = 3;  // their header words
 // The deferred ranges' sections follow, one per range (Resources.h, DeferredMapHeaderWord).
 static const uint kDeferredSection = 4, kDeferredRanges = 2;
 // In a main bucket's capacity: compute passes light the foliage of it that has a record.
-static const uint kPlainBucketFoliage = 0x80000000u;
+static const uint kPlainBucketFoliage = 0x80000000u;  // Mirrors FoliageLayout::kMainBucketFoliage
 // A set index's bucket in a section, with its range and count word. False for none.
 bool PlainBucketOf(uint a_section, uint a_set, out uint a_bucket, out uint2 a_range, out uint a_countWord)
 {
@@ -619,23 +619,23 @@ bool PlainBucketOf(uint a_section, uint a_set, out uint a_bucket, out uint2 a_ra
 	a_range = uint2(0, 0);
 	a_countWord = 0;
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint sets = ClassMapOffset != 0 ? latch.Load(ClassMapOffset) : 0u;
+	const uint sets = PlainMapOffset != 0 ? latch.Load(PlainMapOffset) : 0u;
 	// A set index past the map has no bucket.
 	if (a_set >= sets)
 		return false;
 	// Skip the earlier sections and their buckets' count words.
-	uint section = ClassMapOffset + kClassHeaderBytes;
+	uint section = PlainMapOffset + kPlainMapHeaderBytes;
 	uint earlier = 0;
 	[loop] for (uint s = kMainSection; s < a_section; ++s)
 	{
-		const uint buckets = latch.Load(ClassMapOffset + 4 * s);
+		const uint buckets = latch.Load(PlainMapOffset + 4 * s);
 		if (buckets != 0)
 			section += (sets + 2 * buckets) * 4;
 		earlier += buckets;
 	}
 	a_bucket = latch.Load(section + a_set * 4);
 	// kNoPlainBucket is past every section's count, so one unsigned compare also drops a bucket the section does not have.
-	if (a_bucket >= latch.Load(ClassMapOffset + 4 * a_section))
+	if (a_bucket >= latch.Load(PlainMapOffset + 4 * a_section))
 		return false;
 	a_countWord = earlier + a_bucket;
 	a_range = latch.Load2(section + (sets + 2 * a_bucket) * 4);
@@ -643,9 +643,9 @@ bool PlainBucketOf(uint a_section, uint a_set, out uint a_bucket, out uint2 a_ra
 }
 
 // DrawInput from GpuLayouts.h, 64 bytes.
-static const uint kInputStride = 64;
+static const uint kInputStride = 64;  // Mirrors sizeof(DrawInput)
 // GeometryDraw from GpuLayouts.h, 48 bytes.
-static const uint kGeometryStride = 48;
+static const uint kGeometryStride = 48;  // Mirrors sizeof(GeometryDraw)
 static const uint kNoNextRange = 0xFFFFFFFFu;
 // An input's ranges word (Records.h). 0 draws its whole geometry once.
 // A chain (object LOD's shown segments): every slot is linked from the first, with the count in the low bits. 0 of them draws nothing.
@@ -655,20 +655,20 @@ static const uint kRangeLod = 1u << 14;
 static const uint kRangeChainCount = kRangeLod - 1;
 // DrawSequence from Records.h, 136 bytes, 4-byte packed. Words 1-24 are the push data, laid out as DrawPipelines.h's kDrawPush*.
 // The pad keeps pushed addresses 8-byte aligned for BasicRHI. Slot 1's vertex view is a face shape's positions, else slot 0 again.
-static const uint kSequenceStride = 136;
+static const uint kSequenceStride = 136;  // Mirrors sizeof(DrawSequence)
 static const uint kSequenceDrawOffset = 116;
 // The staged sort key words that ForwardSortCS reads.
-static const uint kSequenceInstanceCount = 120;
-static const uint kSequenceVertexOffset = 128;
-static const uint kSequenceFirstInstance = 132;
+static const uint kSequenceInstanceCount = 120;  // Mirrors offsetof(DrawSequence, instanceCount)
+static const uint kSequenceVertexOffset = 128;   // Mirrors offsetof(DrawSequence, vertexOffset)
+static const uint kSequenceFirstInstance = 132;  // Mirrors offsetof(DrawSequence, firstInstance)
 // The rows' blocks, as DrawPipelines.h's kPipelineRow* and kMaterialRowPS.
 static const uint kPipelineRowTechniquePS = 256;
 static const uint kPipelineRowGeometryVS = 512;
 static const uint kPipelineRowGeometryPS = 768;
 static const uint kPipelineRowPermutation = 1280;
 static const uint kMaterialRowPS = 256;
-static const uint kIndexFormatR16 = 57;  // DXGI_FORMAT_R16_UINT
-static const uint kNoStream = 0xFFFFFFFFu;
+static const uint kIndexFormatR16 = 57;     // DXGI_FORMAT_R16_UINT
+static const uint kNoStream = 0xFFFFFFFFu;  // Mirrors kNoStreamRow
 
 // Reserves the numbers and the posed vertices' room of an object's draws in the depth phases, and starts their records.
 // Returns the first draw's number, or kFoliageNumbers when the object is drawn as before.
@@ -778,7 +778,7 @@ void StoreShadowSequence(RWByteAddressBuffer sequences, uint slot, uint instance
 // ---- Shadow view draws. Arguments go in the view's own buffer, and everything about the object goes in one shared caster row,
 // laid out as the pulled vertex stage reads a DrawSequence. A row is read only by a draw this frame's culling wrote. ----
 // D3D12's signature reads the first word into the draw push word, since SV_InstanceID does not count the first instance there.
-static const uint kShadowDrawStride = 24;
+static const uint kShadowDrawStride = 24;  // Mirrors kShadowDrawBytes
 
 void StoreCasterRow(RWByteAddressBuffer a_rows, uint a_row, uint a_technique, uint4 a_rowWords, uint a_objectWord, uint4 a_vertexBuffer, uint4 a_streamBuffer)
 {
@@ -814,13 +814,13 @@ uint2 MaterialRowAddress(uint a_materialSlot)
 	// A row a frame patch writes is drawn from the frame's patched copy, which TextureTransformsCS made before this frame's draws.
 	// 0 means no copy this frame, so use the installed row.
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint2 copyRows = latch.Load2(LatchOffset + 348);
+	const uint2 copyRows = latch.Load2(LatchOffset + kLatchAnimatedRows);
 	if ((copyRows.x | copyRows.y) == 0)
 		return installed;
 	// A row past the copy's count (BuildDrawsLatch::animatedRowsCount) has no copy this frame. The no-row value 0xFFFFFFFF is past
 	// every count, so one unsigned compare covers both.
 	const uint animatedRow = DeviceLoad(uint, DeviceRefAdd(MaterialRowsRef, a_materialSlot * MaterialRowStride + 768), 4);
-	if (animatedRow >= latch.Load(LatchOffset + 404))
+	if (animatedRow >= latch.Load(LatchOffset + kLatchAnimatedRowsCount))
 		return installed;
 	return AddressOf(copyRows.x, copyRows.y, animatedRow * 1024);  // kMaterialRowBytes
 }
@@ -841,7 +841,7 @@ void AppendDeferred(uint a_set, uint4 a_rows, uint a_objectWord, uint a_geometry
 	ByteAddressBuffer geometries = ResourceDescriptorHeap[GeometriesBuffer];
 	RWByteAddressBuffer sequences = ResourceDescriptorHeap[SequencesIndex];
 	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
-	RWByteAddressBuffer classCounts = ResourceDescriptorHeap[ClassCountsIndex];
+	RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
 	ByteAddressBuffer poolFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 	const bool chain = (a_ranges & kRangeChain) != 0;
 	// As the main draws' walk: the cap keeps a stale or cyclic chain from walking 16383 links.
@@ -862,7 +862,7 @@ void AppendDeferred(uint a_set, uint4 a_rows, uint a_objectWord, uint a_geometry
 		{
 			const uint geometryOffset = geometry * kGeometryStride;
 			uint taken;
-			classCounts.InterlockedAdd(countWord * 4, 1, taken);
+			plainCounts.InterlockedAdd(countWord * 4, 1, taken);
 			if (taken >= range.y) {
 				count.InterlockedAdd(kCountDeferredDropped, 1, scratch);
 			} else {
@@ -898,9 +898,9 @@ bool Culled(float3 boundCentre, float boundRadius)
 bool ReachRejected(float3 a_centre, float a_radius)
 {
 	// Absolute, so the margin grows the sphere, as for the parabolic sphere.
-	if ((CullFlags & 0x400000) != 0 && ViewCullSphereReject(float4(CullPlanes[5].xyz, CullPlanes[5].w + CullMargin), a_centre, a_radius))
+	if ((CullFlags & kCullSphere) != 0 && ViewCullSphereReject(float4(CullPlanes[5].xyz, CullPlanes[5].w + CullMargin), a_centre, a_radius))
 		return true;
-	if ((CullFlags & 0x800000) != 0) {
+	if ((CullFlags & kCullMinProjected) != 0) {
 		const precise float3 fromEye = a_centre - CullEye;
 		return ViewCullProjectedReject(fromEye, a_radius, PixelScale, MinPixels);
 	}
@@ -910,10 +910,10 @@ bool ReachRejected(float3 a_centre, float a_radius)
 bool ParabolicRejected(float3 a_centre, float a_radius)
 {
 	// Absolute, so the margin grows the sphere. The plane moves only for the back hemisphere, whose test a bound near the plane can fail.
-	const bool back = (CullFlags & 0x100000) != 0;
+	const bool back = (CullFlags & kCullParabolicBack) != 0;
 	const float4 sphere = float4(CullPlanes[0].xyz, CullPlanes[0].w + CullMargin);
 	const float4 plane = float4(CullPlanes[1].xyz, CullPlanes[1].w + (back ? CullMargin : 0.0));
-	const uint code = ViewCullParabolicMask(float4(a_centre, a_radius), sphere, plane, (CullFlags & 0x200000) != 0);
+	const uint code = ViewCullParabolicMask(float4(a_centre, a_radius), sphere, plane, (CullFlags & kCullParabolicBothSides) != 0);
 	return back ? (code & 2u) == 0 : (code & 1u) == 0;
 }
 
@@ -1030,6 +1030,7 @@ bool MainFrustumRejected(uint objectIndex)
 }
 
 // Decal, forward and refraction inputs still need the main camera's cull for kAccumulated, so phase 1 stamps their frustum verdict only.
+// Mirrors Draws::kViewDecal + Draws::kViewForward + Draws::kViewRefraction + Draws::kViewWater
 static const uint kStampOnlyViews = (1u << 8) | (1u << 9) | (1u << 10) | (1u << 12);
 
 // Every slot is cleared before the draw inputs write theirs. Inputs of one object would write the same query.
@@ -1166,7 +1167,7 @@ bool InputKept(DrawInputWords a_words, uint a_keyWord, uint a_drawKey, uint a_ph
 	if ((a_words.words[3].z & ViewExcludedFeatureBits) != 0)  // DrawInput::sunCasterExclusion
 		return false;
 	if (a_phase == kPhaseSingle)
-		count.InterlockedAdd(kCountCasterClass, 1, scratch);
+		count.InterlockedAdd(kCountCasters, 1, scratch);
 	// The sun entry rule.
 	if (SunEntry() && OutsideSunEntry(ObjectRow(objectIndex, kObjectSunEntryRow))) {
 		count.InterlockedAdd(kCountSunEntryOut, 1, scratch);
@@ -1244,7 +1245,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		uint2 decalBucketRange = uint2(0, 0);
 		if (drawable) {
 			if (!PlainBucketOf(kDecalSection, input.x, decalBucket, decalBucketRange, decalCountWord))
-				count.InterlockedAdd(kCountClassUnplanned, 1, scratch);
+				count.InterlockedAdd(kCountUnplanned, 1, scratch);
 		}
 		const uint4 rows = RowsOf(input.y);
 		const uint decalStreamIndex = a_words.words[2].w;
@@ -1264,11 +1265,11 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			const uint4 decalStream = decalStreamIndex != kNoStream ? geometries.Load4(decalStreamIndex * kGeometryStride) : vertexBuffer;
 			const uint indexCount = culled ? 0 : indexBuffer.w;
 			if (indexCount != 0 && decalBucketRange.y != 0) {
-				RWByteAddressBuffer classCounts = ResourceDescriptorHeap[ClassCountsIndex];
+				RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
 				uint taken;
-				classCounts.InterlockedAdd(decalCountWord * 4, 1, taken);
+				plainCounts.InterlockedAdd(decalCountWord * 4, 1, taken);
 				if (taken >= decalBucketRange.y) {
-					count.InterlockedAdd(kCountClassOverflow, 1, scratch);
+					count.InterlockedAdd(kCountBucketOverflow, 1, scratch);
 				} else {
 					const uint staged = decalBucketRange.x + taken;
 					ByteAddressBuffer decalFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
@@ -1506,14 +1507,14 @@ void BuildInput(uint draw, DrawInputWords a_words)
 				uint bucket, countWord;
 				uint2 range;
 				if (!PlainBucketOf(kTerrainSection, drawKey, bucket, range, countWord)) {
-					count.InterlockedAdd(kCountClassUnplanned, 1, scratch);
+					count.InterlockedAdd(kCountUnplanned, 1, scratch);
 					return;
 				}
-				RWByteAddressBuffer classCounts = ResourceDescriptorHeap[ClassCountsIndex];
+				RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
 				uint taken;
-				classCounts.InterlockedAdd(countWord * 4, 1, taken);
+				plainCounts.InterlockedAdd(countWord * 4, 1, taken);
 				if (taken >= range.y) {
-					count.InterlockedAdd(kCountClassOverflow, 1, scratch);
+					count.InterlockedAdd(kCountBucketOverflow, 1, scratch);
 					return;
 				}
 				ByteAddressBuffer terrainFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
@@ -1524,7 +1525,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 				uint bucket, countWord;
 				uint2 range;
 				if (!PlainBucketOf(kMainSection, drawKey, bucket, range, countWord)) {
-					count.InterlockedAdd(kCountClassUnplanned, 1, scratch);
+					count.InterlockedAdd(kCountUnplanned, 1, scratch);
 					return;
 				}
 				const bool foliage = min(FoliageRecordsIndex, range.y & kPlainBucketFoliage) != 0;
@@ -1543,11 +1544,11 @@ void BuildInput(uint draw, DrawInputWords a_words)
 #endif
 					}
 				}
-				RWByteAddressBuffer classCounts = ResourceDescriptorHeap[ClassCountsIndex];
+				RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
 				uint taken;
-				classCounts.InterlockedAdd(countWord * 4, 1, taken);
+				plainCounts.InterlockedAdd(countWord * 4, 1, taken);
 				if (taken >= range.y) {
-					count.InterlockedAdd(kCountClassOverflow, 1, scratch);
+					count.InterlockedAdd(kCountBucketOverflow, 1, scratch);
 					return;
 				}
 				count.InterlockedAdd(kCountDrawn, 1, scratch);
@@ -1591,11 +1592,11 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	BuildInput(draw, LoadInputWords(inputs, draw));
 }
 
-// A view set's faces in one scan: a thread per input reads it once and tests it against each face's latch in turn, appending to that
-// face's buckets. The faces' latches follow each other from PushLatchOffset, and their bucket counts are face-major in one buffer.
-// Face 0's latch holds the dispatch for every face; a face not drawn has a DrawCount of 0.
-static const uint kViewLatchBytes = 432;
-[numthreads(64, 1, 1)] void ViewFaces(uint3 dispatchID : SV_DispatchThreadID) {
+	// A view set's faces in one scan: a thread per input reads it once and tests it against each face's latch in turn, appending to that
+	// face's buckets. The faces' latches follow each other from PushLatchOffset, and their bucket counts are face-major in one buffer.
+	// Face 0's latch holds the dispatch for every face; a face not drawn has a DrawCount of 0.
+	[numthreads(64, 1, 1)] void ViewFaces(uint3 dispatchID : SV_DispatchThreadID)
+{
 	LoadLatch();
 	const uint draw = dispatchID.x;
 	const uint faces = RootProgramsIndex;
@@ -1606,7 +1607,7 @@ static const uint kViewLatchBytes = 432;
 	[loop] for (uint face = 0; face < faces; ++face)
 	{
 		if (face != 0) {
-			LatchOffset = PushLatchOffset + face * kViewLatchBytes;
+			LatchOffset = PushLatchOffset + face * kLatchBytes;
 			LoadViewLatch();
 		}
 		BucketCountsBase = face * MemberQueriesIndex * 4;

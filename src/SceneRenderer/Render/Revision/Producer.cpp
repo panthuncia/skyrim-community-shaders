@@ -97,14 +97,14 @@ namespace SceneRenderer
 			}
 
 			/** @brief Lay out a_plan's main, terrain and decal buckets from their set indices' capacities, and fill the map's sections. */
-			void LayOutSetClasses(const MainLayout& a_layout, const IndirectState& a_indirect, std::span<const std::uint32_t> a_mainSets,
+			void LayOutPlainBuckets(const MainLayout& a_layout, const IndirectState& a_indirect, std::span<const std::uint32_t> a_mainSets,
 				std::span<const std::uint32_t> a_terrainSets, std::span<const std::uint32_t> a_terrainGroups, std::span<const std::uint32_t> a_decalGroups,
-				std::span<const std::uint64_t> a_decalPasses, SetClassPlan& a_plan)
+				std::span<const std::uint64_t> a_decalPasses, PlainBucketPlan& a_plan)
 			{
 				const std::size_t sets = a_indirect.plainColour.size();
-				a_plan.map.assign(kClassHeaderWords, 0u);
+				a_plan.map.assign(kPlainMapHeaderWords, 0u);
 				a_plan.map[0] = static_cast<std::uint32_t>(sets);
-				const auto section = [&](std::uint32_t a_header, const std::vector<std::uint32_t>& a_bucketOf, const std::vector<SetClassPlan::PlainBucket>& a_buckets) {
+				const auto section = [&](std::uint32_t a_header, const std::vector<std::uint32_t>& a_bucketOf, const std::vector<PlainBucketPlan::PlainBucket>& a_buckets) {
 					a_plan.map[a_header] = static_cast<std::uint32_t>(a_buckets.size());
 					a_plan.map.insert(a_plan.map.end(), a_bucketOf.begin(), a_bucketOf.end());
 					for (const auto& bucket : a_buckets) {
@@ -113,7 +113,7 @@ namespace SceneRenderer
 					}
 				};
 				const auto plan = [&](std::span<const std::uint32_t> a_sets, std::span<const std::uint32_t> a_groups, std::span<std::uint32_t> a_firsts,
-									  std::vector<SetClassPlan::PlainBucket>& a_buckets, std::uint32_t a_header) {
+									  std::vector<PlainBucketPlan::PlainBucket>& a_buckets, std::uint32_t a_header) {
 					a_buckets.clear();
 					if (std::ranges::none_of(a_sets, [](std::uint32_t a_capacity) { return a_capacity != 0; }))
 						return;
@@ -168,7 +168,7 @@ namespace SceneRenderer
 			 * decals'. A range's sequences follow the refraction range, Range0 first. A set index without a deferred pipeline gets no bucket,
 			 * and BuildDraws drops and counts its draws.
 			 */
-			void PlanDeferredRanges(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, SetClassPlan& a_plan)
+			void PlanDeferredRanges(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, PlainBucketPlan& a_plan)
 			{
 				for (auto& range : a_plan.deferred)
 					range.clear();
@@ -227,7 +227,7 @@ namespace SceneRenderer
 			}
 		}
 
-		void PlanSetClasses(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, SetClassPlan& a_out)
+		void PlanPlainBuckets(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, PlainBucketPlan& a_out)
 		{
 			a_out = {};
 			const std::size_t sets = a_indirect.plainColour.size();
@@ -250,7 +250,7 @@ namespace SceneRenderer
 				} else
 					mainSets[set] += a_layout.slotCapacity[p];
 			}
-			LayOutSetClasses(a_layout, a_indirect, mainSets, terrainSets, terrainGroups, decalGroups, decalPasses, a_out);
+			LayOutPlainBuckets(a_layout, a_indirect, mainSets, terrainSets, terrainGroups, decalGroups, decalPasses, a_out);
 			PlanDeferredRanges(a_layout, a_lookups, a_tables, a_indirect, a_out);
 			static std::atomic<std::uint64_t> lastBuckets{ ~0ull };
 			const std::uint64_t buckets = std::uint64_t(a_out.main.size()) | (std::uint64_t(a_out.terrain.size()) << 16) | (std::uint64_t(a_out.decals.size()) << 32);
@@ -263,7 +263,7 @@ namespace SceneRenderer
 		bool PassFrame::SameShape(const PassFrame& o) const { return !DifferingField(*this, o); }
 
 		std::vector<LatchedCopy> MainLatchedLayout(const Resources& a_resources, bool a_depthOnly, const FrameBlockSizes& a_blocks, std::uint32_t a_buckets,
-			std::uint32_t a_classWords)
+			std::uint32_t a_plainWords)
 		{
 			std::vector<LatchedCopy> out;
 			const auto targets = a_resources.latchedTargets.load(std::memory_order_acquire);
@@ -297,10 +297,10 @@ namespace SceneRenderer
 			if (!a_depthOnly) {
 				add(a_resources.count.get(), 2 * sizeof(std::uint32_t), kCountDecalsCulledWord * sizeof(std::uint32_t));
 				add(a_resources.count.get(), kTerrainGroups * sizeof(std::uint32_t), kCountTerrainGroupWord * sizeof(std::uint32_t));
-				add(a_resources.count.get(), 2 * sizeof(std::uint32_t), kCountClassUnplannedWord * sizeof(std::uint32_t));
+				add(a_resources.count.get(), 2 * sizeof(std::uint32_t), kCountUnplannedWord * sizeof(std::uint32_t));
 				add(a_resources.count.get(), 4 * sizeof(std::uint32_t), kCountDeferredTestedWord * sizeof(std::uint32_t));
-				if (a_resources.classCounts)
-					add(a_resources.classCounts->Key(), std::size_t(a_classWords) * sizeof(std::uint32_t), 0);
+				if (a_resources.plainCounts)
+					add(a_resources.plainCounts->Key(), std::size_t(a_plainWords) * sizeof(std::uint32_t), 0);
 			}
 			if (a_depthOnly && a_resources.pool && a_buckets)
 				for (const auto& counts : a_resources.zBucketCounts)
@@ -365,12 +365,12 @@ namespace SceneRenderer
 			// Size from slot capacities, not from the tables the shape was made from. A later publication under the same revision
 			// may hold more draws, and the commit would find the shape short. The depth segment uses plain bucketed draws instead.
 			if (!a_in.depthOnly) {
-				frame->classPlan = a_in.classPlan;
+				frame->plainPlan = a_in.plainPlan;
 				frame->terrainCapacity = a_in.terrainCapacity;
 				frame->forwardCapacity = a_in.forwardCapacity;
 				frame->refractionCapacity = a_in.refractionCapacity;
-				if (a_in.classPlan)
-					frame->deferred = a_in.classPlan->deferred;
+				if (a_in.plainPlan)
+					frame->deferred = a_in.plainPlan->deferred;
 			}
 			frame->width = a_in.viewport.width;
 			frame->height = a_in.viewport.height;
@@ -808,8 +808,8 @@ namespace SceneRenderer
 			const bool depthOnly = shape == kDepthShape;
 			if (depthOnly && r.pool)
 				PlanZBuckets(producer.mainLayout, a_make.lookups, a_make.tables, a_make.indirect, zPlans[shape]);
-			const std::uint32_t classWords = !depthOnly && a_make.classPlan ? a_make.classPlan->Words() : 0u;
-			mainLatched[shape] = MainLatchedLayout(r, depthOnly, inputs.blockSizes[shape], static_cast<std::uint32_t>(zPlans[shape].calls.size()), classWords);
+			const std::uint32_t plainWords = !depthOnly && a_make.plainPlan ? a_make.plainPlan->Words() : 0u;
+			mainLatched[shape] = MainLatchedLayout(r, depthOnly, inputs.blockSizes[shape], static_cast<std::uint32_t>(zPlans[shape].calls.size()), plainWords);
 			RequireLatchedBlock(a_build, producer.latchHandles.mainLatched[shape], mainLatched[shape]);
 		}
 	}
@@ -840,7 +840,7 @@ namespace SceneRenderer
 			in.families = families;
 			in.zCalls = a_make.zPlans[shape].calls;
 			in.zPlan = std::make_shared<const ZBucketPlan>(std::move(a_make.zPlans[shape]));
-			in.classPlan = a_make.classPlan;
+			in.plainPlan = a_make.plainPlan;
 			in.latched.copies = std::move(a_make.mainLatched[shape]);
 			if (!in.latched.copies.empty())
 				in.latched.latch = a_sealed.Latch(handles.mainLatched[shape]);

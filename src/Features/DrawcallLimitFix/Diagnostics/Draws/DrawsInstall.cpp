@@ -16,7 +16,7 @@ namespace DCLF::Diagnostics
 	void InstallDraws()
 	{
 		const auto& o = Observe();
-		// The order after a main epoch is culling counters, set parity, then set class parity. Features add theirs after.
+		// The order after a main epoch is culling counters, set parity, then plain bucket parity. Features add theirs after.
 		Subscribe<CullLatchWritten>(&NoteCullLatch);
 		Subscribe<MainEpochDone>(&ReadCullCounters);
 		Subscribe<MainGraphPasses>(&AppendCullCounterPass);
@@ -32,10 +32,10 @@ namespace DCLF::Diagnostics
 		Subscribe<MainGraphPasses>(&AppendSetParityPass);
 		Subscribe<CullLatchWritten>(&ReadSetParityCopies);
 		Subscribe<MainEpochDone>(&CheckSetParity);
-		Subscribe<MainVersionsSealed>(&GrowSetClassCopies);
-		Subscribe<MainGraphPasses>(&AppendSetClassPass);
-		Subscribe<CullLatchWritten>(&ReadSetClassCopies);
-		Subscribe<MainEpochDone>(&CheckSetClassParity);
+		Subscribe<MainVersionsSealed>(&GrowPlainBucketCopies);
+		Subscribe<MainGraphPasses>(&AppendPlainBucketPass);
+		Subscribe<CullLatchWritten>(&ReadPlainBucketCopies);
+		Subscribe<MainEpochDone>(&CheckPlainBucketParity);
 		// Read without waiting for the producer, so a lease the producer refused still shows as an unsampled row.
 		Subscribe<MainEpochDone>([](const MainEpochDone& a_epoch) {
 			static std::uint32_t epochs = 0;

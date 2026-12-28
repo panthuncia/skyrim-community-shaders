@@ -11,6 +11,7 @@
 // Both kinds of word also carry the reset epoch they were reported in. The host raises it when its decoder starts again (a new
 // world, grown words), and a word of an earlier epoch counts as never reported.
 
+#include "SceneRenderer/BuildDrawsLatch.hlsli"
 #include "SceneRenderer/FadeRoots.hlsli"
 
 // Must match VisibilityEventsConstants in GpuLayouts.h.
@@ -36,15 +37,15 @@ static const uint kFrustumStampMask = 0x0FFFFFFFu;
 static const uint kFrustumFadeHidden = 0x80000000u;
 // A four-word header with the appended count, which may pass capacity, the run's stamp and the reset epoch, which the host writes.
 // Then four words per event.
-static const uint kHeaderWords = 4;
-static const uint kKindRoot = 0;
-static const uint kKindObject = 1;
+static const uint kHeaderWords = 4;  // Mirrors kVisibilityEventHeaderWords
+static const uint kKindRoot = 0;     // Mirrors kVisibilityKindRoot
+static const uint kKindObject = 1;   // Mirrors kVisibilityKindObject
 // The fade track's events (Readbacks.h, FadeTrack). A root's drawn fade, and once a frame the fade eye.
-static const uint kKindRootFade = 2;
-static const uint kKindFrame = 3;
-static const uint kBitVisible = 1u << 0;     // root InView, or an object stamped and not fade-hidden
-static const uint kBitVerdict = 1u << 2;     // FadeStateCS updated the root's listing this frame
-static const uint kBitFadeHidden = 1u << 3;  // an object stamped in view but dropped by its root's fade
+static const uint kKindRootFade = 2;         // Mirrors kVisibilityKindRootFade
+static const uint kKindFrame = 3;            // Mirrors kVisibilityKindFrame
+static const uint kBitVisible = 1u << 0;     // Mirrors kVisibilityBitVisible. Root InView, or an object stamped and not fade-hidden
+static const uint kBitVerdict = 1u << 2;     // Mirrors kVisibilityBitVerdict. FadeStateCS updated the root's listing this frame
+static const uint kBitFadeHidden = 1u << 3;  // Mirrors kVisibilityBitFadeHidden. An object stamped in view but dropped by its root's fade
 // An object's reported word: the bits, and the reset epoch above them.
 static const uint kReportedEpochShift = 4;
 static const uint kReportedBits = (1u << kReportedEpochShift) - 1u;
@@ -82,8 +83,8 @@ static const uint kTrackDrawn = 1u << 20;
 uint TrackFade(uint a_slot, FadeRootStatic a_root, uint a_last)
 {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[TrackLatchIndex];
-	const uint statesIndex = latch.Load(TrackLatchOffset + 240);
-	const uint seedsIndex = latch.Load(TrackLatchOffset + 288);
+	const uint statesIndex = latch.Load(TrackLatchOffset + kLatchFadeStates);
+	const uint seedsIndex = latch.Load(TrackLatchOffset + kLatchFadeSeeds);
 	FadeNodeState state = a_root.Initial;
 	uint source = 3u;
 	uint verdict = 0u;

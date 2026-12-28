@@ -1,6 +1,8 @@
 #ifndef DCLF_PORTAL_PROGRAMS_HLSLI
 #define DCLF_PORTAL_PROGRAMS_HLSLI
 
+#include "SceneRenderer/BuildDrawsLatch.hlsli"
+
 // The main camera's portal and occluder programs, and the test Process1 (AE 0x140e28390) makes with them before a node's OnVisible.
 // It ends in BSCompoundFrustum::Process (0x140e320b0). PortalViews::Visible is the same test on the CPU, on the same words.
 
@@ -17,8 +19,6 @@ static const uint kPortalOpBytes = 16;
 static const uint kPortalNoProgram = 0xFFFFFFFFu;
 static const uint kPortalReached = 1u << 0;
 static const uint kPortalSkipView = 1u << 1;
-// BuildDrawsLatch::portalProgramsIndex, the depth segment's published programs.
-static const uint kLatchPortalPrograms = 320;
 
 // Plane distance in the engine's order, y then x then z, less the constant.
 float PortalDistance(float4 a_plane, float3 a_point)
@@ -153,9 +153,9 @@ int PortalTest(ByteAddressBuffer a_programs, uint a_program, float3 a_centre, fl
 
 // A portal-strict point light's per-object gate. The object's gate, that gate's verdict for the light's context in the frame's atlas,
 // and the bound in the verdict's room frustum. A publication of another atlas, or a context it lacks, gates nothing.
-static const uint kStrictGateClosed = 0xFFFFFFFEu;
-static const uint kStrictGateHeaderBytes = 32;
-static const uint kContextEntryBytes = 64;
+static const uint kStrictGateClosed = 0xFFFFFFFEu;  // Mirrors kGateClosed
+static const uint kStrictGateHeaderBytes = 32;      // Mirrors kGateHeaderWords * 4
+static const uint kContextEntryBytes = 64;          // Mirrors sizeof(ContextEntry)
 
 // Process1's compound test on a strict light's room program. A point process has no view planes.
 bool StrictProgramPass(ByteAddressBuffer a_atlas, uint a_base, uint a_program, float3 a_centre, float a_radius)

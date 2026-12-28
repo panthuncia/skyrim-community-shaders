@@ -52,7 +52,7 @@ namespace SceneRenderer::Draws
 	{
 		std::shared_ptr<const PassFrame> frame;
 		// The buffers' versions the colour recording resolved, held with the range.
-		std::shared_ptr<const org::BufferVersion> sequences, classCounts, indices;
+		std::shared_ptr<const org::BufferVersion> sequences, plainCounts, indices;
 		std::array<std::uint32_t, kFramePushWords> framePushWords{};
 		std::shared_ptr<const void> frameTextures;  // keeps the words' texture table
 		std::uint32_t range = 0;
@@ -116,9 +116,9 @@ namespace SceneRenderer::Draws
 		const auto& resources = *commit.resources;
 		auto range = std::make_shared<GpuRange>();
 		range->sequences = RecordedVersion(*commit.versions, resources.sequences);
-		range->classCounts = RecordedVersion(*commit.versions, resources.classCounts);
+		range->plainCounts = RecordedVersion(*commit.versions, resources.plainCounts);
 		range->indices = resources.pool ? RecordedVersion(*commit.versions, resources.pool->indices) : nullptr;
-		if (!range->sequences || !range->classCounts || !range->indices) {
+		if (!range->sequences || !range->plainCounts || !range->indices) {
 			++stats.noBuffers;
 			return nullptr;
 		}
@@ -179,7 +179,7 @@ namespace SceneRenderer::Draws
 		a_list.SetIndexBuffer(rhi::IndexBufferView{ a_range.indices->buffer->GetAPIResource().GetHandle(), 0, 0, rhi::Format::R16_UInt });
 		const auto sequences = a_range.sequences->buffer->GetAPIResource().GetHandle();
 		const auto sequencesRef = ::RenderGraph::MakeBufferRef(org::host::Device(*host), sequences, 0, std::source_location::current());
-		const auto counts = a_range.classCounts->buffer->GetAPIResource().GetHandle();
+		const auto counts = a_range.plainCounts->buffer->GetAPIResource().GetHandle();
 		// The buckets come ordered by stencil reference, so the reference is set once per run of equal ones.
 		std::uint32_t reference = ~0u;
 		for (const auto& call : frame.deferred[a_range.range]) {

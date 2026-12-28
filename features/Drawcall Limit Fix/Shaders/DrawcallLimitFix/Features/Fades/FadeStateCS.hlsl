@@ -40,8 +40,6 @@ static const uint kFadeRootOther = 3;
 static const uint kFadeRootBitsShift = 8;
 static const uint kFadeRootTreeLod = 1u << 16;
 static const uint kFadeRootTreeThresholds = 1u << 17;
-// GpuLayouts.h's kLatchFadeRootBoundsOffset: the root bounds pool's descriptor in the depth latch.
-static const uint kLatchFadeRootBounds = 344;
 static const uint kNoObject = 0xFFFFFFFFu;
 static const uint kFadeRootEntryOwned = 1u << 19;
 static const uint kFadeRootMapHiddenShift = 18;
@@ -293,7 +291,7 @@ static const uint kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBit
 bool MergeSeed(uint a_slot, inout FadeRootStatic a_root)
 {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint seedsIndex = latch.Load(LatchOffset + 288);
+	const uint seedsIndex = latch.Load(LatchOffset + kLatchFadeSeeds);
 	if (seedsIndex == 0)
 		return false;
 	StructuredBuffer<FadeRootStatic> seeds = ResourceDescriptorHeap[seedsIndex];

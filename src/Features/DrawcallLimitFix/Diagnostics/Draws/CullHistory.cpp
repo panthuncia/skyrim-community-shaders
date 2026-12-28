@@ -87,7 +87,7 @@ namespace DCLF::Diagnostics::CullHistory
 			"render_frame,scene_step,window,stamp,read,inputs,tested,culled,occluded,drawn,drawn_p2,fade_tested,fade_hidden,"
 			"member_stale_rooted,member_stale,member_rejected,flags\n";
 		// Running sums over the last kBaseline read rows, for the flags.
-		constexpr std::uint32_t kWatched[] = { 0, kCountFadeHiddenWord, 1, 6 };
+		constexpr std::uint32_t kWatched[] = { kCountDrawnWord, kCountFadeHiddenWord, kCountCulledWord, kCountOccludedWord };
 		std::array<double, std::size(kWatched)> sums{};
 		std::deque<const CounterRow*> window;
 		for (const auto& row : rows) {
@@ -97,7 +97,7 @@ namespace DCLF::Diagnostics::CullHistory
 				flags += "STALE ";
 			if (row.read && window.size() == kBaseline) {
 				const auto mean = [&](std::size_t a_i) { return sums[a_i] / double(kBaseline); };
-				if (mean(0) > 100.0 && w[0] < mean(0) * 0.5)
+				if (mean(0) > 100.0 && w[kCountDrawnWord] < mean(0) * 0.5)
 					flags += "DRAWN-DROP ";
 				constexpr const char* kSpikes[] = { nullptr, "FADE-SPIKE ", "CULLED-SPIKE ", "OCCLUDED-SPIKE " };
 				for (std::size_t i = 1; i < std::size(kWatched); ++i)
@@ -107,7 +107,8 @@ namespace DCLF::Diagnostics::CullHistory
 			if (!flags.empty())
 				flags.pop_back();
 			cull += fmt::format("{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}\n", row.renderFrame, row.sceneStep,
-				Window(row.sceneStep, a_startStep, a_endStep), row.stamp, row.read ? 1 : 0, row.inputs, w[2], w[1], w[6], w[0], w[17],
+				Window(row.sceneStep, a_startStep, a_endStep), row.stamp, row.read ? 1 : 0, row.inputs, w[kCountTestedWord], w[kCountCulledWord], w[kCountOccludedWord],
+				w[kCountDrawnWord], w[kCountDrawnPhaseTwoWord],
 				w[kCountFadeTestedWord], w[kCountFadeHiddenWord], w[kCountMemberStaleRootedWord], w[kCountMemberStaleWord],
 				w[kCountMemberRejectedWord], flags);
 			if (!row.read)

@@ -29,11 +29,11 @@
 namespace SceneRenderer::Draws
 {
 	struct ZBucketPlan;
-	struct SetClassPlan;
+	struct PlainBucketPlan;
 	/**
 	 * @brief A deferred range's plain draw bucket: one set index's draws, with its plain pipeline, the one it has in the frames that draw
 	 * the range's alternate programs (the same pipeline for a key with one program) and its stencil reference. The draws
-	 * are at [first, first + capacity) of the main sequences, and the count at countWord of classCounts.
+	 * are at [first, first + capacity) of the main sequences, and the count at countWord of plainCounts.
 	 */
 	struct DeferredCall
 	{
@@ -94,20 +94,20 @@ namespace SceneRenderer::Draws
 		// pipeline that starts to draw can change them alone, and the latch's copies are written once per shape. A draw whose pipeline
 		// has no bucket there is dropped.
 		std::shared_ptr<const ZBucketPlan> zPlan;
-		std::shared_ptr<const SetClassPlan> classPlan;
+		std::shared_ptr<const PlainBucketPlan> plainPlan;
 
 		/** @brief The shape's field list (ShapeFields.h). A member added above must be added here. */
 		auto Fields() const
 		{
 			using enum FieldUse;
 			const auto& [terrainCapacity_, forwardCapacity_, refractionCapacity_, deferred_, sequenceDraws_, sequenceDecals_, cullMode_, width_, height_, minDepth_,
-				maxDepth_, resourceHeap_, samplerHeap_, indirect_, families_, latch_, zCalls_, latched_, latchLayout_, zPlan_, classPlan_] = *this;
+				maxDepth_, resourceHeap_, samplerHeap_, indirect_, families_, latch_, zCalls_, latched_, latchLayout_, zPlan_, plainPlan_] = *this;
 			return std::make_tuple(FieldOf("latch", latch_), FieldOf("sequenceDraws", sequenceDraws_), FieldOf("sequenceDecals", sequenceDecals_),
 				FieldOf("terrainCapacity", terrainCapacity_), FieldOf("forwardCapacity", forwardCapacity_), FieldOf("refractionCapacity", refractionCapacity_),
 				FieldOf("cullMode", cullMode_), FieldOf("width", width_), FieldOf("height", height_), FieldOf("minDepth", minDepth_), FieldOf("maxDepth", maxDepth_),
 				FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_), FieldOf("deferred", deferred_),
 				FieldOf("zCalls", zCalls_), FieldOf("latched", latched_), FieldOf("indirect", indirect_), FieldOf<Contents>("families", families_),
-				FieldOf<Contents>("zPlan", zPlan_), FieldOf<Contents>("classPlan", classPlan_), FieldOf<Implied>("latchLayout", latchLayout_));
+				FieldOf<Contents>("zPlan", zPlan_), FieldOf<Contents>("plainPlan", plainPlan_), FieldOf<Implied>("latchLayout", latchLayout_));
 		}
 		/** @brief Whether a recording and latch tables made for o serve this frame (Producer.cpp). */
 		bool SameShape(const PassFrame& o) const;

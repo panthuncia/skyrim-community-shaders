@@ -139,11 +139,8 @@ namespace SceneRenderer
 	};
 	static_assert(kMaterialRowHeader + sizeof(MaterialRowHeader) <= kMaterialRowBytes);
 	// DCLFMaterialTextureIndex in DCLFObjects.hlsli reads textures from byte 16 and features 32 words after them.
-	static_assert(offsetof(MaterialRowHeader, features) == 16 + 4 * 32);
-	// Lighting.hlsl's kDCLFMaterialFeatureFlags.
-	static_assert(kMaterialRowHeader + offsetof(MaterialRowHeader, featureFlags) == 984);
-	// Lighting.hlsl's kDCLFMaterialHeightBounds.
-	static_assert(kMaterialRowHeader + offsetof(MaterialRowHeader, heightBounds) == 992);
+	static_assert(offsetof(MaterialRowHeader, textures) == 16 && offsetof(MaterialRowHeader, samplers) == 80 && offsetof(MaterialRowHeader, features) == 16 + 4 * 32 &&
+				  offsetof(MaterialRowHeader, featureFlags) == 216 && offsetof(MaterialRowHeader, heightBounds) == 224);
 	inline constexpr std::uint32_t kPipelineRowBytes = 2048;
 	inline constexpr std::uint32_t kPipelineRowTechniqueVS = 0, kPipelineRowTechniquePS = 256, kPipelineRowGeometryVS = 512, kPipelineRowGeometryPS = 768,
 								   kPipelineRowPermutation = 1280, kPipelineRowHeader = 1536;
@@ -238,7 +235,8 @@ namespace SceneRenderer
 		// The buffers device addresses point into. No layout reads them.
 		RecordBacking backings[kRecordBackings];
 	};
-	static_assert(offsetof(DrawBindings, backings) == 864 && sizeof(DrawBindings) == 864 + 32 * kRecordBackings);
+	static_assert(offsetof(DrawBindings, vertexConstants) == 0 && offsetof(DrawBindings, pixelConstants) == 112 && offsetof(DrawBindings, textures) == 224 &&
+				  offsetof(DrawBindings, samplers) == 736 && offsetof(DrawBindings, backings) == 864 && sizeof(DrawBindings) == 864 + 32 * kRecordBackings);
 	static_assert(sizeof(DrawBindings) % 256 == 0, "a uniform buffer view of a face's record starts and ends on 256 bytes");
 
 	/** @brief The registers a pipeline's shaders declare, which a draw's DrawBindings must supply. */

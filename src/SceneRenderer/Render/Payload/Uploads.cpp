@@ -327,7 +327,7 @@ namespace SceneRenderer
 			// The depth segment culls every candidate. The colour segment draws the members and writes every decal slot.
 			a_latch.viewBits = depthOnly ? kDepthViewBits : kColourViewBits;
 			// The depth segment publishes and the colour segment reads within one frame.
-			a_latch.visibilityStamp = frameNumber & 0x0FFFFFFFu;  // 28 bits: BuildDrawsCS keeps flags below it
+			a_latch.visibilityStamp = frameNumber & kFrustumStampMask;  // 28 bits: BuildDrawsCS keeps flags below it
 			// Depth phase 1 stamps the main camera, and "in view last frame" is the last render that stamped.
 			if (depthOnly)
 				a_latch.previousVisibilityStamp = Direct::MainStampBefore(frameNumber);
@@ -500,11 +500,11 @@ namespace SceneRenderer
 		if (!depthOnly) {
 			latched(epochResources->count, kZeroCounts, 2 * sizeof(std::uint32_t), kCountDecalsCulledWord * sizeof(std::uint32_t));
 			latched(epochResources->count, kZeroCounts, kTerrainGroups * sizeof(std::uint32_t), kCountTerrainGroupWord * sizeof(std::uint32_t));
-			latched(epochResources->count, kZeroCounts, 2 * sizeof(std::uint32_t), kCountClassUnplannedWord * sizeof(std::uint32_t));
+			latched(epochResources->count, kZeroCounts, 2 * sizeof(std::uint32_t), kCountUnplannedWord * sizeof(std::uint32_t));
 			latched(epochResources->count, kZeroCounts, 4 * sizeof(std::uint32_t), kCountDeferredTestedWord * sizeof(std::uint32_t));
-			if (const auto words = a_commit.shape.classPlan ? a_commit.shape.classPlan->Words() : 0u; words && epochResources->classCounts) {
-				classCountZeros.assign(words, 0u);
-				latched(epochResources->classCounts, classCountZeros.data(), std::size_t(words) * sizeof(std::uint32_t), 0);
+			if (const auto words = a_commit.shape.plainPlan ? a_commit.shape.plainPlan->Words() : 0u; words && epochResources->plainCounts) {
+				plainCountZeros.assign(words, 0u);
+				latched(epochResources->plainCounts, plainCountZeros.data(), std::size_t(words) * sizeof(std::uint32_t), 0);
 			}
 		}
 	}
@@ -574,15 +574,15 @@ namespace SceneRenderer
 	{
 		const auto& latchBlock = a_commit.latchBlock;
 		const auto& layout = a_commit.latchLayout;
-		const auto& plan = a_commit.shape.classPlan;
+		const auto& plan = a_commit.shape.plainPlan;
 		if (!plan)
 			return;
-		if (plan->map.size() > kClassHeaderWords + layout.classMapWords)
-			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} bucket map words past the culling latch's {}", plan->map.size(), kClassHeaderWords + layout.classMapWords));
+		if (plan->map.size() > kPlainMapHeaderWords + layout.plainMapWords)
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} bucket map words past the culling latch's {}", plan->map.size(), kPlainMapHeaderWords + layout.plainMapWords));
 		auto& held = mainClassRegions.Of(a_latchRun, a_commit.shape.latch, a_commit.revisionShape, 0);
 		if (!Draws::LatchRegionsHeld::Hold(held, 0))
-			LatchWrite(latchBlock, "main class map", a_latchRun, layout.ClassMapOffset(), std::as_bytes(std::span(plan->map)));
-		a_latch.classMapOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + layout.ClassMapOffset();
+			LatchWrite(latchBlock, "main plain bucket map", a_latchRun, layout.PlainMapOffset(), std::as_bytes(std::span(plan->map)));
+		a_latch.plainMapOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + layout.PlainMapOffset();
 	}
 
 	bool IndirectDraws::Impl::CommitMainPayload(const Capture& a_capture, const FrameBlocks& a_blocks, const MainInputs& a_frame, MainPayload& a_payload,

@@ -41,11 +41,11 @@ namespace DCLF::Diagnostics
 	void AppendSetParityPass(const MainGraphPasses& a_passes);
 	void ReadSetParityCopies(const CullLatchWritten& a_written);
 	void CheckSetParity(const MainEpochDone& a_epoch);
-	// CS_DCLF_PARITY. The colour segment's plain buckets against the shape's plan (SetClassParity.cpp), in the same steps.
-	void GrowSetClassCopies(const MainVersionsSealed& a_sealed);
-	void AppendSetClassPass(const MainGraphPasses& a_passes);
-	void ReadSetClassCopies(const CullLatchWritten& a_written);
-	void CheckSetClassParity(const MainEpochDone& a_epoch);
+	// CS_DCLF_PARITY. The colour segment's plain buckets against the shape's plan (PlainBucketParity.cpp), in the same steps.
+	void GrowPlainBucketCopies(const MainVersionsSealed& a_sealed);
+	void AppendPlainBucketPass(const MainGraphPasses& a_passes);
+	void ReadPlainBucketCopies(const CullLatchWritten& a_written);
+	void CheckPlainBucketParity(const MainEpochDone& a_epoch);
 	// CS_DCLF_PARITY. Kept stores against rebuilds.
 	void MirrorExtras(const ExtrasSending& a_sending);
 	void CheckExtras(const ExtrasSent& a_sent);
