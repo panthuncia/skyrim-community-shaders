@@ -1319,7 +1319,7 @@ void LightEditor::DrawAddLightButton()
 	}
 }
 
-std::vector<std::string> LightEditor::ScanLPConfigPaths() const
+std::vector<std::string> LightEditor::ScanLPConfigPaths()
 {
 	std::vector<std::string> paths;
 	// Mirrors LightPlacer's USVFS-safe scanning: relative path (not GetDataPath), throwing iterator (no
@@ -1622,7 +1622,8 @@ void LightEditor::DrawAddLightPopup()
 		ImGui::SameLine();
 		drawModeBtn(T(TKEY("mode_remove_from_list"), "Remove from List"), ModeRemoveFromList,
 			!filterListEntries.empty(),
-			T(TKEY("no_filter_list_entries"), "This mesh has no whitelist or blacklist entries."));
+			lpConfigRead.Pending() ? T(TKEY("reading_configs"), "Reading the Light Placer files...") :
+									 T(TKEY("no_filter_list_entries"), "This mesh has no whitelist or blacklist entries."));
 		ImGui::Separator();
 
 		if (addPopupMode == ModeAddLight) {
@@ -1644,7 +1645,9 @@ void LightEditor::DrawAddLightPopup()
 				const char* configPreview = (addSelectedConfig >= 0 && addSelectedConfig < (int)lpConfigPaths.size()) ? lpConfigPaths[addSelectedConfig].c_str() : T(TKEY("select_a_config"), "Select a config");
 				std::string_view cfgFilter;
 				if (BeginSearchableCombo(T(TKEY("target_json"), "Target JSON"), configPreview, "##cfg_search", addConfigSearch, cfgFilter, false)) {
-					if (lpConfigPaths.empty())
+					if (lpConfigRead.Pending())
+						ImGui::TextDisabled("%s", T(TKEY("reading_configs"), "Reading the Light Placer files..."));
+					else if (lpConfigPaths.empty())
 						ImGui::TextDisabled("%s", T(TKEY("no_configs_found"), "No configs found in Data\\LightPlacer\\"));
 					for (int i = 0; i < (int)lpConfigPaths.size(); ++i) {
 						if (!MatchesComboFilter(cfgFilter, lpConfigPaths[i]))
@@ -2119,9 +2122,8 @@ void LightEditor::GatherLights()
 	picker.Update();
 	if (auto hit = picker.TakeResult(); hit.valid) {
 		pickedMesh = hit;
-		lpConfigPaths = ScanLPConfigPaths();
 		GatherAttachedBulbs(PickedRefr());
-		ScanFilterListEntries(PickedRefr(), lpConfigPaths);
+		RequestLPConfigs(PickedRefr());
 		addSelectedConfig = -1;
 		addAttachMode = -1;
 		addSelectedLighFormId = 0;
@@ -2134,6 +2136,7 @@ void LightEditor::GatherLights()
 		addSelectedFilterEntry = -1;
 		addLightPopupOpen = true;
 	}
+	TakeLPConfigs();
 
 	// What is read before a light is put back would be the edit, not the light's own state.
 	if (g_unlanded.load() != 0)
@@ -2284,30 +2287,50 @@ void LightEditor::GatherAttachedBulbs(RE::TESObjectREFR* refr)
 		collect(light);
 }
 
-void LightEditor::ScanFilterListEntries(RE::TESObjectREFR* refr, const std::vector<std::string>& configPaths)
+void LightEditor::RequestLPConfigs(RE::TESObjectREFR* refr)
 {
+	lpConfigPaths.clear();
 	filterListEntries.clear();
 	addSelectedFilterEntry = -1;
 	addFilterSearch.clear();
 	addFilterEntryType = 0;
-	if (!refr)
-		return;
-
-	const std::string refEntry = FormatOwnerFormEntry(refr);
 
 	// Collect all entry strings that could match this reference.
-	std::vector<std::string> entriesToScan;
-	if (!refEntry.empty())
-		entriesToScan.push_back(refEntry);
-	if (auto* cell = refr->GetParentCell()) {
-		std::string cellEdid = cell->GetFormEditorID();
-		if (!cellEdid.empty())
-			entriesToScan.push_back(std::move(cellEdid));
+	std::vector<std::string> candidates;
+	if (refr) {
+		if (std::string refEntry = FormatOwnerFormEntry(refr); !refEntry.empty())
+			candidates.push_back(std::move(refEntry));
+		if (auto* cell = refr->GetParentCell()) {
+			std::string cellEdid = cell->GetFormEditorID();
+			if (!cellEdid.empty())
+				candidates.push_back(std::move(cellEdid));
+		}
 	}
 
-	if (entriesToScan.empty())
-		return;
+	lpConfigRead.Start(Util::MenuFiles(), [candidates = std::move(candidates)] {
+		LPConfigScan scan;
+		try {
+			scan.paths = ScanLPConfigPaths();
+			if (!candidates.empty())
+				scan.filterListEntries = ScanFilterListEntries(candidates, scan.paths);
+		} catch (const std::exception& e) {
+			logger::warn("[LightEditor] The Light Placer files could not all be read: {}", e.what());
+		}
+		return scan;
+	});
+}
 
+void LightEditor::TakeLPConfigs()
+{
+	if (auto scan = lpConfigRead.Take()) {
+		lpConfigPaths = std::move(scan->paths);
+		filterListEntries = std::move(scan->filterListEntries);
+	}
+}
+
+std::vector<LightEditor::FilterListEntry> LightEditor::ScanFilterListEntries(const std::vector<std::string>& candidates, const std::vector<std::string>& configPaths)
+{
+	std::vector<FilterListEntry> found;
 	for (const auto& configPath : configPaths) {
 		nlohmann::ordered_json configArray;
 		if (!LoadConfigArray(configPath, configArray))
@@ -2330,9 +2353,9 @@ void LightEditor::ScanFilterListEntries(RE::TESObjectREFR* refr, const std::vect
 							if (!item.is_string())
 								continue;
 							const std::string& itemStr = item.get_ref<const std::string&>();
-							for (const auto& candidate : entriesToScan) {
+							for (const auto& candidate : candidates) {
 								if (itemStr == candidate) {
-									filterListEntries.push_back({ lightEDID, configPath, candidate, isWhiteList });
+									found.push_back({ lightEDID, configPath, candidate, isWhiteList });
 									return;
 								}
 							}
@@ -2344,7 +2367,8 @@ void LightEditor::ScanFilterListEntries(RE::TESObjectREFR* refr, const std::vect
 			}
 		}
 	}
-	logger::info("[LightEditor] ScanFilterListEntries: found {} entries", filterListEntries.size());
+	logger::info("[LightEditor] ScanFilterListEntries: found {} entries", found.size());
+	return found;
 }
 
 void LightEditor::ResetOverrides()

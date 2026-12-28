@@ -35,6 +35,9 @@ namespace Util
 		RenderGraph::Frame::JobLane<std::function<void()>> lane;
 	};
 
+	/** @brief The lane for the lists and pictures the menu and the CS editor show. Any thread. */
+	FileLane& MenuFiles();
+
 	/**
 	 * @brief The newest read one owner asked for. The owner calls everything here from one thread side. A read that a newer one
 	 * replaced is skipped or its result is dropped.

@@ -3,6 +3,7 @@
 #include "ExternalTool.h"
 #include "LightPicker.h"
 #include "UndoHistory.h"
+#include "Utils/FileLane.h"
 #include <chrono>
 #include <nlohmann/json.hpp>
 #include <set>
@@ -451,12 +452,23 @@ private:
 	void DrawLightRecordCombo(const char* searchId);
 	/** @brief Kicks off the timed reload/disable/enable/respawn sequence for the picked mesh. */
 	void BeginAttachSequence(const std::string& configPath);
-	/** @brief Scans Data\LightPlacer for config files, returning their extension-less relative paths. */
-	std::vector<std::string> ScanLPConfigPaths() const;
+	/** @brief What the Light Placer files say about the picked mesh. */
+	struct LPConfigScan
+	{
+		std::vector<std::string> paths;  // lpConfigPaths
+		std::vector<FilterListEntry> filterListEntries;
+	};
+	Util::FileRead<LPConfigScan> lpConfigRead;
+	/** @brief Any thread. Scans Data\LightPlacer for config files, returning their extension-less relative paths. */
+	static std::vector<std::string> ScanLPConfigPaths();
 	/** @brief Collects the LP bulbs live-attached to refr into attachedBulbs. */
 	void GatherAttachedBulbs(RE::TESObjectREFR* refr);
-	/** @brief Collects the whitelist/blacklist entries where refr appears into filterListEntries, scanning the given configs. */
-	void ScanFilterListEntries(RE::TESObjectREFR* refr, const std::vector<std::string>& configPaths);
+	/** @brief Clears what the popup knows of the Light Placer files and reads them on a worker, for refr. TakeLPConfigs fills it in. */
+	void RequestLPConfigs(RE::TESObjectREFR* refr);
+	/** @brief Fills in lpConfigPaths and filterListEntries once they are read. */
+	void TakeLPConfigs();
+	/** @brief Any thread. The whitelist/blacklist entries of the given configs that name one of the candidates. */
+	static std::vector<FilterListEntry> ScanFilterListEntries(const std::vector<std::string>& candidates, const std::vector<std::string>& configPaths);
 	/** @brief Validates the Add-Light selections; false with a reason when a bulb can't be added. */
 	bool CanAddBulb(std::string& reasonOut) const;
 	/** @brief The target string (model/formID/EditorID) for a new entry per the chosen attach mode. */

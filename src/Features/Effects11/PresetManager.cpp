@@ -137,6 +137,7 @@ void PresetManager::DiscoverPresets()
 {
 	presets = ScanPresets(true);
 	discovered = true;
+	exportCheck.reset();
 	EnsureDefaultSelection();
 
 	logger::info("[EFFECTS11] Discovered {} preset(s); active='{}'",
@@ -260,8 +261,12 @@ std::filesystem::path PresetManager::GetActivePresetRoot() const
 
 bool PresetManager::CanExportActivePreset() const
 {
-	std::string reason;
-	return ValidateLibraryPreset(GetActivePresetRoot(), reason);
+	if (!exportCheck || exportCheck->presetId != activePresetId) {
+		std::string reason;
+		const bool canExport = ValidateLibraryPreset(GetActivePresetRoot(), reason);
+		exportCheck = ExportCheck{ activePresetId, canExport };
+	}
+	return exportCheck->canExport;
 }
 
 bool PresetManager::ExportActivePresetTo(const std::filesystem::path& destRoot, bool saveCurrent)

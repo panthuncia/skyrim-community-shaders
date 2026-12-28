@@ -16,6 +16,12 @@ namespace Util
 		})
 	{}
 
+	FileLane& MenuFiles()
+	{
+		static auto* lane = new FileLane("menu files");
+		return *lane;
+	}
+
 	void FileLane::Post(std::function<void()> a_job)
 	{
 		lane.Post(std::move(a_job));

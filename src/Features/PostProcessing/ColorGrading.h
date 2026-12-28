@@ -2,6 +2,7 @@
 #include "OpenDRT.h"
 #include "PostProcessFeature.h"
 
+#include "Utils/FileLane.h"
 #include "Utils/SceneBlend.h"
 
 #include <atomic>
@@ -308,6 +309,7 @@ struct ColorGrading : public PostProcessFeature
 	// Raised when the LUT files may have changed: a rescan, a picked file, loaded settings. Every used LUT's file is then checked again.
 	std::atomic<uint64_t> lutCheck{ 1 };
 	std::vector<std::string> discoveredLutPaths;
+	Util::FileRead<std::vector<std::string>> lutListRead;
 	bool lutListDirty = true;
 	std::string displayLutFilter;
 	std::string finishingLutFilter;
