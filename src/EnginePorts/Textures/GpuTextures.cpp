@@ -399,8 +399,8 @@ namespace DCLF
 		static bool EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out);
 		/** @brief Makes the sampler at a key once, from the engine's state at a_tableKey with its anisotropy capped. */
 		std::uint32_t SamplerAt(std::size_t a_key, std::size_t a_tableKey, UINT a_maxAnisotropy, Stats& a_stats);
-		// The null views by NullViewKind, made when first asked for.
-		std::array<org::OwnedDescriptorBinding, static_cast<std::size_t>(org::runtime::NullViewKind::Count)> nullViews{};
+		// The null views by NullViewKind, made when any thread first asks for one, and never replaced.
+		std::array<org::async::PublishedValue<const org::OwnedDescriptorBinding>, static_cast<std::size_t>(org::runtime::NullViewKind::Count)> nullViews;
 
 		~Impl()
 		{
@@ -1578,26 +1578,27 @@ namespace DCLF
 
 	std::uint32_t GpuTextures::NullIndex(org::runtime::NullViewKind a_kind)
 	{
-		static_assert(org::runtime::NullViewKind{} == org::runtime::NullViewKind::Texture2D, "the default kind is a Texture2D");
-		auto& binding = impl->nullViews[static_cast<std::size_t>(a_kind)];
-		if (!binding) {
-			std::shared_ptr<org::runtime::IDescriptorService> retained;
-			auto* service = Impl::ServiceNow(retained);
-			if (!service)
-				return kInvalid;
-			binding = service->Null(RenderGraphRuntime::Get().DeviceOwner(), a_kind);
-			if (!binding) {
-				logger::warn("[DCLF] Null descriptors are unsupported (VK_EXT_robustness2 nullDescriptor)");
-				return kInvalid;
-			}
-		}
-		return binding.Index();
+		return NullBinding(a_kind).index;
 	}
 
 	GpuTextures::Binding GpuTextures::NullBinding(org::runtime::NullViewKind a_kind)
 	{
-		const auto index = NullIndex(a_kind);
-		return { index, impl->nullViews[static_cast<std::size_t>(a_kind)].Owner() };
+		static_assert(org::runtime::NullViewKind{} == org::runtime::NullViewKind::Texture2D, "the default kind is a Texture2D");
+		const auto binding = impl->nullViews[static_cast<std::size_t>(a_kind)].LoadOrPublish([&]() -> std::shared_ptr<const org::OwnedDescriptorBinding> {
+			std::shared_ptr<org::runtime::IDescriptorService> retained;
+			auto* service = Impl::ServiceNow(retained);
+			if (!service)
+				return nullptr;
+			auto made = service->Null(RenderGraphRuntime::Get().DeviceOwner(), a_kind);
+			if (!made) {
+				logger::warn("[DCLF] Null descriptors are unsupported (VK_EXT_robustness2 nullDescriptor)");
+				return nullptr;
+			}
+			return std::make_shared<const org::OwnedDescriptorBinding>(std::move(made));
+		});
+		if (!binding)
+			return {};
+		return { binding->Index(), binding->Owner() };
 	}
 
 	bool GpuTextures::Impl::EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out)

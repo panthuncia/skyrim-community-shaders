@@ -208,7 +208,7 @@ namespace DCLF
 		/**
 		 * @brief The heap index of a null view of the kind the shader declares (Texture2D by default), or kInvalid when unsupported.
 		 * D3D12 null views have a dimension, and sampling one through another dimension is undefined there. A null texture read as a
-		 * buffer is not zero on every GPU, RDNA for one.
+		 * buffer is not zero on every GPU, RDNA for one. Any thread.
 		 */
 		std::uint32_t NullIndex(org::runtime::NullViewKind a_kind = {});
 		/** @brief NullIndex with the descriptor's owner. */
