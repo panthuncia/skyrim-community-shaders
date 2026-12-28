@@ -210,7 +210,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 				SetId(a_tonemap, 0, 0.0f);
 				SetId(a_tonemap, 1, a_f.base.hdr.receiveBloomThreshold, white, a_f.filmic ? 1.0f : 0.0f, 0.0f);
-				SetId(a_tonemap, 2, a_f.saturationBoost + a_f.base.cinematic.saturation, 0.0f, a_f.base.cinematic.contrast + a_f.brightnessBoost, a_f.base.cinematic.brightness + a_f.contrastBoost);
+				SetId(a_tonemap, 2, a_f.saturationBoost + a_f.base.cinematic.saturation, 0.0f, a_f.base.cinematic.contrast + a_f.contrastBoost, a_f.base.cinematic.brightness + a_f.brightnessBoost);
 				SetId(a_tonemap, 3, a_f.base.tint.color.red, a_f.base.tint.color.green, a_f.base.tint.color.blue, a_f.base.tint.amount);
 				if (!a_adapt)
 					return;
@@ -857,10 +857,10 @@ namespace RenderGraph::Engine::ImageSpace
 			g.reinhardWhite = At<float>(513492, 391342);
 			g.filmicWhite = At<float>(513494, 391345);
 			g.saturationBoost = At<float>(513472, 391312);
-			g.contrastBoost = At<float>(513467, 391305);
-			g.contrastBoostMap = At<float>(513480, 391324);
-			g.brightnessBoost = At<float>(513470, 391309);
-			g.brightnessBoostMap = At<float>(513478, 391321);
+			g.brightnessBoost = At<float>(513467, 391305);
+			g.brightnessBoostMap = At<float>(513480, 391324);
+			g.contrastBoost = At<float>(513470, 391309);
+			g.contrastBoostMap = At<float>(513478, 391321);
 			g.adaptSpeed = At<float>(513484, 391330);
 			g.adaptStrength = At<float>(513486, 391333);
 			g.menuTimer = At<float>(513482, 391327);
@@ -924,9 +924,9 @@ namespace RenderGraph::Engine::ImageSpace
 			a_in.reinhardWhite = *g.reinhardWhite;
 			a_in.filmicWhite = *g.filmicWhite;
 			a_in.saturationBoost = *g.saturationBoost;
-			a_in.contrastBoost = a_in.worldMap ? *g.contrastBoostMap : *g.contrastBoost;
 			a_in.brightnessBoost = a_in.worldMap ? *g.brightnessBoostMap : *g.brightnessBoost;
 			a_in.adaptSpeed = *g.adaptSpeed;
+			a_in.contrastBoost = a_in.worldMap ? *g.contrastBoostMap : *g.contrastBoost;
 			a_in.adaptStrength = *g.adaptStrength;
 			a_in.bloomBoost = a_in.worldMap ? *g.bloomBoostMap : *g.bloomBoost;
 			a_in.frameTime = *g.frameTime;

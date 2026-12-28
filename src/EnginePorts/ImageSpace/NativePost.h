@@ -48,10 +48,10 @@ namespace RenderGraph::Engine::ImageSpace
 			const float* reinhardWhite = nullptr;    // 391342
 			const float* filmicWhite = nullptr;      // 391345
 			const float* saturationBoost = nullptr;  // 391312
-			const float* contrastBoost = nullptr;    // 391305, map 391324
-			const float* contrastBoostMap = nullptr;
-			const float* brightnessBoost = nullptr;  // 391309, map 391321
+			const float* brightnessBoost = nullptr;  // 391305 fGlobalBrightnessBoost, map 391324 fGlobalMapBrightnessBoost
 			const float* brightnessBoostMap = nullptr;
+			const float* contrastBoost = nullptr;  // 391309 fGlobalContrastBoost, map 391321 fGlobalMapContrastBoost
+			const float* contrastBoostMap = nullptr;
 			const float* adaptSpeed = nullptr;     // 391330 fGlobalEyeAdaptSpeedScale
 			const float* adaptStrength = nullptr;  // 391333 fGlobalEyeAdaptStrengthScale
 			const float* menuTimer = nullptr;      // 391327 fConstHDRAdaptTimerForMenu

@@ -36,7 +36,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::array<float, RE::ImageSpaceModData::kDOFMode + 1> mod{};
 		// HDR and adaptation settings (:Display), with the world map forms already picked.
 		bool filmic = false, worldMap = false, adaptOff = false, stopAt2 = false, menu = false;
-		float reinhardWhite = 0, filmicWhite = 0, saturationBoost = 0, contrastBoost = 0, brightnessBoost = 0, adaptSpeed = 0, adaptStrength = 0, bloomBoost = 0;
+		float reinhardWhite = 0, filmicWhite = 0, saturationBoost = 0, brightnessBoost = 0, contrastBoost = 0, adaptSpeed = 0, adaptStrength = 0, bloomBoost = 0;
 		float frameTime = 0, menuTimer = 0, range = 1;
 		// The bloom's blur effects (0x17 + r): their radius (+0x90) and bright pass flag (+0x94).
 		std::array<std::int32_t, 7> blurRadius{};
