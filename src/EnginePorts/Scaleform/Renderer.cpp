@@ -3,6 +3,7 @@
 #include "Snapshot/EngineReads.h"
 
 #include "Diagnostics/History/MenuTimes.h"
+#include "EnginePorts/CodeCheck.h"
 #include "EnginePorts/Scaleform/Display.h"
 #include "EnginePorts/Scaleform/DueMenu.h"
 #include "EnginePorts/Scaleform/GRendererLayout.h"
@@ -923,6 +924,28 @@ namespace RenderGraph::Engine::Scaleform
 			SetWorld3D(a_renderer, frame.world);
 		}
 
+		/** @brief Holds the lock the engine draws its movies under (BSScaleformManager's renderer). */
+		class MovieLock
+		{
+		public:
+			MovieLock() :
+				renderer(RE::BSScaleformManager::GetSingleton()->renderer)
+			{
+				static const REL::Relocation<void (*)(void*)> lock{ RELOCATION_ID(80605, 82732) };
+				lock(renderer);
+			}
+			~MovieLock()
+			{
+				static const REL::Relocation<void (*)(void*)> unlock{ RELOCATION_ID(80606, 82733) };
+				unlock(renderer);
+			}
+			MovieLock(const MovieLock&) = delete;
+			MovieLock& operator=(const MovieLock&) = delete;
+
+		private:
+			void* renderer;
+		};
+
 		/**
 		* @brief An offscreen menu's PreDisplay. The frame calls it before the world, through the offscreen menus' loop (SE 79948 /
 		* AE 82085). It runs at DrawInterface's start instead, inside the UI stage, where its draws are
@@ -965,13 +988,11 @@ namespace RenderGraph::Engine::Scaleform
 				const auto target = shadow.renderTargets[0];
 				const auto depth = shadow.depthStencil;
 				const auto slice = shadow.depthStencilSlice;
-				static const REL::Relocation<void (*)(void*)> lock{ RELOCATION_ID(80605, 82732) };
-				static const REL::Relocation<void (*)(void*)> unlock{ RELOCATION_ID(80606, 82733) };
-				auto* movies = *reinterpret_cast<void**>(reinterpret_cast<std::byte*>(RE::BSScaleformManager::GetSingleton()) + 0x10);
 				running = true;
-				lock(movies);
-				func(menu);
-				unlock(movies);
+				{
+					const MovieLock movies;
+					func(menu);
+				}
 				running = false;
 				drawn.store(true, std::memory_order_relaxed);
 				if (shadow.renderTargets[0] != target || shadow.depthStencil != depth || shadow.depthStencilSlice != slice) {
@@ -1193,8 +1214,8 @@ namespace RenderGraph::Engine::Scaleform
 			return ui && !ui->GameIsPaused() && !ui->IsMenuOpen(RE::MapMenu::MENU_NAME) && !MenuSceneUp();
 		}
 
-		/** @brief Whether the object's vtable is GRendererD3D1x's, so the slots CS replaces are the expected functions. */
-		bool IsD3D1xRenderer(void* const* a_vtable)
+		/** @brief Stops the game when a slot holds another function of the game: the slots CS replaces are then not the ones it knows. A plugin's hook passes. */
+		void CheckRenderer(void* const* a_vtable)
 		{
 			const std::pair<Slot, REL::RelocationID> checks[] = {
 				{ kBeginDisplay, REL::RelocationID(82819, 84942) },
@@ -1204,20 +1225,24 @@ namespace RenderGraph::Engine::Scaleform
 				{ kBeginSubmitMask, REL::RelocationID(82820, 84943) },
 			};
 			for (const auto& [slot, id] : checks)
-				if (reinterpret_cast<std::uintptr_t>(a_vtable[slot]) != id.address())
-					return false;
-			return true;
+				if (const auto held = reinterpret_cast<std::uintptr_t>(a_vtable[slot]); held != id.address() && !CodeCheck::IsHook(held))
+					RenderGraph::Fatal("Scaleform", fmt::format("the renderer is not the GRendererD3D1x CS knows: its {} is another function", magic_enum::enum_name(slot)));
 		}
 
 		/** @brief Puts CS's vtable on the renderer, a copy of its own with CS's slots. */
 		void Wrap(void* a_renderer)
 		{
 			auto** vtable = *static_cast<void***>(a_renderer);
-			if (!IsD3D1xRenderer(vtable))
-				RenderGraph::Fatal("Scaleform", "the renderer is not the GRendererD3D1x CS knows");
+			CheckRenderer(vtable);
 			std::memcpy(g_original.data(), vtable - 1, sizeof(g_original));
 			g_vtable = g_original;
-			auto set = [](Slot a_slot, auto a_function) { g_vtable[a_slot + 1] = reinterpret_cast<void*>(a_function); };
+			auto set = [](Slot a_slot, auto a_function) {
+				auto& entry = g_vtable[a_slot + 1];
+				if (const auto held = reinterpret_cast<std::uintptr_t>(entry); CodeCheck::IsHook(held))
+					logger::warn("[ORG] Scaleform: {} has a hook on the renderer's {}; Community Shaders draws the menus itself, so that hook does not run",
+						CodeCheck::ModuleName(held), magic_enum::enum_name(a_slot));
+				entry = reinterpret_cast<void*>(a_function);
+			};
 			set(kSetDisplayRenderTarget, &SetDisplayRenderTarget);
 			set(kPushRenderTarget, &PushRenderTarget);
 			set(kPopRenderTarget, &PopRenderTarget);
@@ -1360,47 +1385,62 @@ namespace RenderGraph::Engine::Scaleform
 
 	namespace
 	{
+		/** @brief Marks the thread's allocations as the UI's for a scope, as DrawInterface does: the context id in the executable's TLS block. */
+		class UiMemoryContext
+		{
+		public:
+			UiMemoryContext()
+			{
+				constexpr std::uint32_t kUiContext = 0x46;
+				constexpr std::size_t kContextInTls = 0x768;
+				static const REL::Relocation<std::uint32_t*> tlsIndex{ RELOCATION_ID(528600, 415542) };
+				auto* const* tls = reinterpret_cast<std::byte* const*>(__readgsqword(0x58));  // the thread's TLS blocks, one a module
+				context = reinterpret_cast<std::uint32_t*>(tls[*tlsIndex.get()] + kContextInTls);
+				saved = std::exchange(*context, kUiContext);
+			}
+			~UiMemoryContext() { *context = saved; }
+			UiMemoryContext(const UiMemoryContext&) = delete;
+			UiMemoryContext& operator=(const UiMemoryContext&) = delete;
+
+		private:
+			std::uint32_t* context;
+			std::uint32_t saved;
+		};
+
 		/**
 		* @brief MenuManager::DrawInterface's display loop (AE 82084) without its render state. The engine's loop: the TLS memory
-		* context 0x46, the movie lock, the menu stack lock (SE 525557 / AE 412033), then from the topmost menu that hides the ones below
-		* it (flag 0x200) or the bottom up to the top, each menu's PostDisplay (vfunc +0x30), then the render pass free list's returns
+		* context of the UI, the movie lock, the menu stack lock (SE 525557 / AE 412033), then from the topmost menu that hides the ones below
+		* it (kTopmostRenderedMenu) or the bottom up to the top, each menu's PostDisplay (vfunc +0x30), then the render pass free list's returns
 		* (SE 100722 / AE 107502). Left out: the per-frame buffers, the target and depth binds, ApplyState, each menu's viewport, VParams
 		* at 1, and the ISCopy into the framebuffer when the bound target is not it (ReplaySnapshotUi ports the binds' rule).
 		*/
 		void DisplayMenus(void* a_ui)
 		{
 			auto* ui = static_cast<RE::UI*>(a_ui);
-			if (!*reinterpret_cast<const bool*>(reinterpret_cast<const std::byte*>(ui) + 0x1C0))
+			if (!ui->GetRuntimeData().menuSystemVisible)
 				return;
-			static const REL::Relocation<std::uint32_t*> tlsIndex{ RELOCATION_ID(528600, 415542) };
-			auto* tls = reinterpret_cast<std::byte**>(__readgsqword(0x58));
-			auto* context = reinterpret_cast<std::uint32_t*>(tls[*tlsIndex.get()] + 0x768);
-			const auto savedContext = std::exchange(*context, 0x46u);
-			static const REL::Relocation<void (*)(void*)> lock{ RELOCATION_ID(80605, 82732) };
-			static const REL::Relocation<void (*)(void*)> unlock{ RELOCATION_ID(80606, 82733) };
+			const UiMemoryContext context;
 			static const REL::Relocation<RE::BSSpinLock*> stackLock{ RELOCATION_ID(525557, 412033) };
-			auto* movies = *reinterpret_cast<void**>(reinterpret_cast<std::byte*>(RE::BSScaleformManager::GetSingleton()) + 0x10);
-			lock(movies);
 			{
+				const MovieLock movies;
 				const RE::BSSpinLockGuard guard(*stackLock.get());
 				auto& stack = ui->menuStack;
 				if (!stack.empty()) {
 					std::uint32_t first = stack.size() - 1;
-					while (first > 0 && !(static_cast<std::uint32_t>(stack[first]->menuFlags.underlying()) & 0x200u))
+					while (first > 0 && !stack[first]->TopmostRenderedMenu())
 						--first;
 					for (std::uint32_t i = first; i < stack.size(); ++i)
 						if (const auto& menu = stack[i]) {
 							// A plugin's PostDisplay hook may also draw from its Present hook, which can run on another thread.
-							const auto* postDisplay = (*reinterpret_cast<void* const* const*>(menu.get()))[6];
+							constexpr std::size_t kPostDisplay = 6;
+							const auto* postDisplay = (*reinterpret_cast<void* const* const*>(menu.get()))[kPostDisplay];
 							const auto serial = Tripwire::ForeignDraws::SerializeForeignHook(postDisplay);
 							menu->PostDisplay();
 						}
 				}
 			}
-			unlock(movies);
 			static const REL::Relocation<void (*)()> returnPasses{ RELOCATION_ID(100722, 107502) };
 			returnPasses();
-			*context = savedContext;
 		}
 	}
 
