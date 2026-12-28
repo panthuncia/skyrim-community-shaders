@@ -14,7 +14,8 @@ namespace
 	};
 }
 
-void StreamReleaseFix::Install()
+EngineFix::Result StreamReleaseFix::Install()
 {
 	stl::detour_thunk<Destroy>(REL::RelocationID(69638, 71016));
+	return Detoured<Destroy>() ? Result::Applied : Refuse("the file stream's destructor could not be hooked");
 }

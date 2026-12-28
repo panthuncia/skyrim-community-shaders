@@ -43,7 +43,7 @@ namespace Diagnostics::Sections
 			}
 			for (const auto& fill : environmentParts)
 				fill(j);
-			return j.dump(1);
+			return Capture::JsonText(j);
 		}
 
 		/** @brief Every feature, loaded or not. */
@@ -61,7 +61,7 @@ namespace Diagnostics::Sections
 			j["features"] = std::move(list);
 			for (const auto& fill : featureParts)
 				fill(j);
-			return j.dump(1);
+			return Capture::JsonText(j);
 		}
 
 		std::string Settings()
@@ -69,7 +69,7 @@ namespace Diagnostics::Sections
 			json settings;
 			if (globals::state)
 				globals::state->SaveToJson(settings);
-			return settings.dump(1);
+			return Capture::JsonText(settings);
 		}
 
 		std::string FileVersion(const std::wstring& a_path)
@@ -148,7 +148,7 @@ namespace Diagnostics::Sections
 			if (const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky))
 				j["sky"] = { { "mode", sky->mode.underlying() }, { "hideSky", sky->flags.any(RE::Sky::Flags::kHideSky) },
 					{ "rootCulled", sky->root && sky->root->GetAppCulled() } };
-			return j.dump(1);
+			return Capture::JsonText(j);
 		}
 	}
 

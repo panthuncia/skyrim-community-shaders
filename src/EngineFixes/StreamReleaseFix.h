@@ -14,5 +14,5 @@ struct StreamReleaseFix : EngineFix
 {
 	std::string GetName() override { return "Stream Release Fix"; }
 
-	void Install() override;
+	Result Install() override;
 };

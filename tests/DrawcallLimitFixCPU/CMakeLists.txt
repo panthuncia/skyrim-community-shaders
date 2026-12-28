@@ -43,6 +43,8 @@ dclf_test(DclfSkinIndicesTests SkinIndicesTests.cpp)
 # A graph program's own defines and the common ones, at each of its builds.
 dclf_test(DclfCommonDefinesTests CommonDefinesTests.cpp)
 dclf_test(DclfOwnerValuesTests OwnerValuesTests.cpp)
+# A setting read on one thread while another adopts a new value.
+dclf_test(AdoptedSettingCellTests AdoptedSettingCellTests.cpp)
 # The scene tree: every order of a small engine's messages, against the engine and against the plain scene that checks it in the game.
 dclf_test(DclfSceneTreeTests SceneTreeTests.cpp)
 # The write hooks' values: every order of a small engine's threads.
@@ -66,6 +68,11 @@ dclf_test(DclfArmedRegionsTests ArmedRegionsTests.cpp)
 # The names of who keeps an old scene version.
 dclf_test(VersionHoldsTests VersionHoldsTests.cpp)
 dclf_test(LightAttachGateTests LightAttachGateTests.cpp)
+# The events of a snapshot nobody adopted, and the mailbox whose values hold changes.
+dclf_test(SnapshotEventsTests SnapshotEventsTests.cpp)
+dclf_test(LatestSlotTests LatestSlotTests.cpp)
+# A purged cell's block, freed once no loader task can hold it.
+dclf_test(DeferredFreesTests DeferredFreesTests.cpp)
 # The kept texture transforms, against a read of every entry.
 dclf_test(DclfTexcoordFollowTests TexcoordFollowTests.cpp)
 dclf_test(DclfPushStackTests PushStackTests.cpp)

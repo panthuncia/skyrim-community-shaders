@@ -38,10 +38,6 @@ namespace RenderGraph::Engine::Native
 		bool (*epochsRun)() = nullptr;
 		/** @brief Whether the scene renderer draws the shadow views. Render thread. */
 		bool (*drawsShadowViews)() = nullptr;
-		/**
-		 * @brief Whether Main::RenderDepth runs. The main depth is cleared elsewhere too, as in a menu's 3D scene, and only RenderDepth's
-		 * clear is the Z-prepass's. Render thread.
-		 */
 
 		/** @brief The first callback nobody set, or null. */
 		const char* Missing() const

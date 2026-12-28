@@ -4,6 +4,7 @@
 #include "Globals.h"
 #include "Input/InputThread.h"
 #include "Input/Seqlock.h"
+#include "RenderGraph/Fatal.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/Clocks.h"
 #include "Utils/Runtime.h"

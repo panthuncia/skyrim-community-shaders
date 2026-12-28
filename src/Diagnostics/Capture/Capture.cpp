@@ -226,6 +226,9 @@ namespace Diagnostics::Capture
 				} catch (const std::exception& e) {
 					packaged->error = std::format("packaging failed: {}", e.what());
 					packaged->result = packaged->Dir();
+				} catch (...) {
+					packaged->error = "packaging failed";
+					packaged->result = packaged->Dir();
 				}
 				packaged->packaged.store(true, std::memory_order_release);
 			});

@@ -24,5 +24,5 @@ struct CellFreeDeferFix : EngineFix
 {
 	std::string GetName() override { return "Cell Free Defer Fix"; }
 
-	void Install() override;
+	Result Install() override;
 };

@@ -82,7 +82,7 @@
 
 - **Fast shader deployment:** `cmake --build build/ALL --target COPY_SHADERS`
 - **Full build with deployment:** `.\BuildRelease.bat ALL-WITH-AUTO-DEPLOYMENT`
-- **Validate shader permutations:** `tools/validate-shaders.py` (see `.claude/CLAUDE.md` "Shader validation")
+- **Validate shader permutations:** `tools/validate-shaders.py` (see [the validation configs](../../.github/configs/README.md) and [Shader Workflow](./shader-workflow.md))
 - **Create a worktree with submodules + local preset:** `pwsh ./tools/new-worktree.ps1 -Name my-branch`
 - **Install optional git alias:** `pwsh ./tools/install-worktree-alias.ps1`
 

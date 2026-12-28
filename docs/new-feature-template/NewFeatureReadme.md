@@ -1,7 +1,7 @@
 # Making a new feature
 
 This folder is a small feature that works: it scales the saturation of the world with one compute pass on the render graph. Copy it, make sure
-it runs, then change it into yours.
+it runs, then change it into yours. CI compiles it with the plugin (`CS_BUILD_TEMPLATE`), so it matches today's interfaces.
 
 If you have a feature written for D3D11, read [porting-features.md](../development/porting-features.md) as well.
 
@@ -24,7 +24,7 @@ Don't create D3D11 resources or call the D3D11 context. There is no D3D11 device
 ## 1. Copy and rename
 
 - `NewFeature.h`, `NewFeature.cpp` and `NewFeature/` go to `src/Features/`.
-- `New Feature/` goes to `features/`.
+- `New Feature/` goes to `features/`. This folder carries the display name, because the feature's package is named after it.
 - Rename the files and folders, then replace these names in them:
 
 | Template         | Yours, for example | Used for                                   |
@@ -39,7 +39,7 @@ Don't create D3D11 resources or call the D3D11 context. There is no D3D11 device
 
 1. `src/Globals.h`: `struct NewFeature;` with the other forward declarations, and `extern NewFeature newFeature;` in `globals::features`.
 2. `src/Globals.cpp`: include the header, and add `NewFeature newFeature{};` in `globals::features`.
-3. `src/Feature.cpp`: include the header, and add `&globals::features::newFeature` to the list in `GetFeatureList()`.
+3. `src/Feature.cpp`: include the header, and add `globals::features::newFeature` to the list in `GetFeatureList()`.
 4. `src/RenderGraph/Frame/RecipeTable.h`: add `"cs.new-feature"` to the `clients` of the step it runs in. The template uses the `PostComposite` step.
    Without this the game stops at startup and names the client.
 
@@ -57,7 +57,7 @@ Set Saturation to 0 and the world turns grey. Now you have a working starting po
 
 | You want to                                          | Do this                                                                                                                         |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Run at another point of the frame                    | Pick another anchor (render-graph.md, "Frame anchors"). Change it in the `Builder` and in the recipe                            |
+| Run at another point of the frame                    | Pick another anchor (`enum class Anchor` in `src/RenderGraph/FrameAnchors.h` lists them, each with where it runs). Change it in the `Builder` and in the recipe |
 | Read depth, normals or albedo                        | `Bind::Srv(FrameAnchors::EngineTexture(...))`. `src/Features/SubsurfaceScattering/SubsurfaceScatteringPasses.cpp` reads several |
 | Keep a texture of your own                           | `Frame::DeclareTexture2D`, and register it in `registerResources` (org-passes.md, "Resources")                                  |
 | Use CS's camera and shared data                      | Add `Bind::Shared()` and set `sharedConstants`. `src/Features/IBL/IBLPasses.cpp` does                                           |

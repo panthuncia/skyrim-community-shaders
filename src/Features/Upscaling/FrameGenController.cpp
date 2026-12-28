@@ -7,6 +7,7 @@
 #include "Streamline.h"
 
 #include "../../Globals.h"
+#include "../../RenderGraph/Fatal.h"
 #include "../../RenderGraph/Frame/Variables.h"
 #include "../../Utils/Game.h"
 
@@ -177,7 +178,7 @@ namespace FrameGen
 			const auto dims = CurrentDims();
 			// Its first options for the new swap chain. A plugin that refuses them cannot be switched on, or off before the next change.
 			if (!sl->SetDLSSGMode(false, dims.renderWidth, dims.renderHeight, dims.displayWidth, dims.displayHeight))
-				stl::report_and_fail("[FrameGen] DLSS-G refused its options for a new swap chain");
+				RenderGraph::Fatal("frame generation", "DLSS-G refused its options for a new swap chain");
 			owner = Method::kDLSSG;
 		} else if (sl->IsFSRFGLoaded()) {
 			owner = Method::kFSR;

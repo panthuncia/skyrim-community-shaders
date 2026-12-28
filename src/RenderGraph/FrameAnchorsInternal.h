@@ -288,7 +288,7 @@ namespace FrameAnchors
 			std::vector<std::weak_ptr<EngineImport>> loose;                             // the owners of ShareImage's slots no id names
 			std::uint64_t serial = 0;                                                   // bumped by every Publish
 			// These atomics change with a build or a revision, not with a frame, and the build lane and the render owner both read them. So
-			// they are no LatestSlot, which has one reader.
+			// they are no LatestSlot, which has one reader. Written that rarely, the short lock in MSVC's atomic shared_ptr does not matter.
 			std::atomic<std::shared_ptr<const Snapshot>> snapshot;
 			// The stages with an epoch in the frame: all of them once AddToFrame ran.
 			std::array<bool, kDeclared> declaredEpochs{};

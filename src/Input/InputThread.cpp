@@ -4,6 +4,7 @@
 #include "Input/CursorClip.h"
 #include "Input/CursorGate.h"
 #include "Input/Seqlock.h"
+#include "RenderGraph/Fatal.h"
 #include "Utils/Clocks.h"
 
 #include <Xinput.h>
@@ -555,7 +556,7 @@ namespace Input::Thread
 		if (const auto thread = CreateThread(nullptr, 0, &Run, nullptr, 0, nullptr))
 			CloseHandle(thread);
 		else
-			SKSE::stl::report_and_fail("Input thread: CreateThread failed");
+			RenderGraph::Fatal("input thread", "CreateThread failed");
 		GameExit::OnExit([] {
 			if (Get().clipped.exchange(false, std::memory_order_acq_rel))
 				ClipCursor(nullptr);

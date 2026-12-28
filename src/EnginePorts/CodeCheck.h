@@ -25,7 +25,7 @@ namespace RenderGraph::Engine::CodeCheck
 		return a_site - REL::Module::get().base();
 	}
 
-	/** @brief Where a rel32 call or jump at a_site goes. */
+	/** @brief Where a rel32 call or jump at a_site goes. The caller has checked for E8 or E9; Util::VersionedRelocation::GetCallTarget checks by itself. */
 	inline std::uintptr_t BranchTarget(std::uintptr_t a_site) noexcept
 	{
 		std::int32_t relative = 0;

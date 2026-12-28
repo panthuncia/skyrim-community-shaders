@@ -202,67 +202,86 @@ void Feature::Save(json& o_json)
 		SaveSettings(o_json[GetName()]);
 }
 
+namespace
+{
+	/** @brief The per-frame callbacks F overrides: a name F takes from Feature is a member of Feature. */
+	template <class F>
+	consteval Feature::FrameCallbacks FrameCallbacksOf()
+	{
+		using Default = void (Feature::*)();
+		return { .reflectionsPrepass = !std::is_same_v<decltype(&F::ReflectionsPrepass), Default>,
+			.prepass = !std::is_same_v<decltype(&F::Prepass), Default>,
+			.earlyPrepass = !std::is_same_v<decltype(&F::EarlyPrepass), Default> };
+	}
+
+	template <class... Features>
+	std::vector<Feature*> MakeFeatureList(Features&... a_features)
+	{
+		((a_features.frameCallbacks = FrameCallbacksOf<Features>()), ...);
+		return { &a_features... };
+	}
+}
+
 /**
  * @brief Provides access to the registry of all known features.
  * @return A constant reference to the vector of all known feature instances.
  */
 const std::vector<Feature*>& Feature::GetFeatureList()
 {
-	static std::vector<Feature*> features = {
-		&globals::features::truePBR,
-		&globals::features::volumetricShadows,
-		&globals::features::grassLighting,
-		&globals::features::grassCollision,
-		&globals::features::grassOptimizations,
-		&globals::features::screenSpaceShadows,
-		&globals::features::extendedMaterials,
-		&globals::features::wetnessEffects,
-		&globals::features::lightLimitFix,
-		&globals::features::drawcallLimitFix,
-		&globals::features::dynamicCubemaps,
-		&globals::features::cloudShadows,
-		&globals::features::waterEffects,
-		&globals::features::performanceOverlay,
-		&globals::features::subsurfaceScattering,
-		&globals::features::terrainShadows,
-		&globals::features::screenSpaceGI,
-		&globals::features::skylighting,
-		&globals::features::skySync,
-		&globals::features::terrainBlending,
-		&globals::features::terrainHelper,
-		&globals::features::volumetricLighting,
-		&globals::features::viewAtmosphere,  // before Exponential Height Fog, whose setup reads its switch
-		&globals::features::lodBlending,
-		&globals::features::hairSpecular,
-		&globals::features::interiorSun,
-		&globals::features::proceduralSun,
-		&globals::features::terrainVariation,
-		&globals::features::ibl,
-		&globals::features::extendedTranslucency,
-		&globals::features::upscaling,
-		&globals::features::developerTools,
-		&globals::features::graphicsAPI,
-		&globals::features::csEditor,
-		&globals::features::sceneManager,
-		&globals::features::screenshotFeature,
-		&globals::features::linearLighting,
-		&globals::features::effects11,
-		&globals::features::realRain,
-		&globals::features::unifiedWater,
-		&globals::features::extendedHorizon,
-		&globals::features::cameraLatencyFix,
-		&globals::features::treeWind,
-		&globals::features::vramBudget,
-		&globals::features::textureStreaming,
-		&globals::features::wind,
-		&globals::features::exponentialHeightFog,
-		&globals::features::hdrDisplay,
-		&globals::features::physicalSky,
-		&globals::features::skin,
-		&globals::features::postProcessing,
-		&globals::features::proceduralAurora,
-		&globals::features::atmosphericOptics
-	};
+	static const std::vector<Feature*> features = MakeFeatureList(
+		globals::features::truePBR,
+		globals::features::volumetricShadows,
+		globals::features::grassLighting,
+		globals::features::grassCollision,
+		globals::features::grassOptimizations,
+		globals::features::screenSpaceShadows,
+		globals::features::extendedMaterials,
+		globals::features::wetnessEffects,
+		globals::features::lightLimitFix,
+		globals::features::drawcallLimitFix,
+		globals::features::dynamicCubemaps,
+		globals::features::cloudShadows,
+		globals::features::waterEffects,
+		globals::features::performanceOverlay,
+		globals::features::subsurfaceScattering,
+		globals::features::terrainShadows,
+		globals::features::screenSpaceGI,
+		globals::features::skylighting,
+		globals::features::skySync,
+		globals::features::terrainBlending,
+		globals::features::terrainHelper,
+		globals::features::volumetricLighting,
+		globals::features::viewAtmosphere,  // before Exponential Height Fog, whose setup reads its switch
+		globals::features::lodBlending,
+		globals::features::hairSpecular,
+		globals::features::interiorSun,
+		globals::features::proceduralSun,
+		globals::features::terrainVariation,
+		globals::features::ibl,
+		globals::features::extendedTranslucency,
+		globals::features::upscaling,
+		globals::features::developerTools,
+		globals::features::graphicsAPI,
+		globals::features::csEditor,
+		globals::features::sceneManager,
+		globals::features::screenshotFeature,
+		globals::features::linearLighting,
+		globals::features::effects11,
+		globals::features::realRain,
+		globals::features::unifiedWater,
+		globals::features::extendedHorizon,
+		globals::features::cameraLatencyFix,
+		globals::features::treeWind,
+		globals::features::vramBudget,
+		globals::features::textureStreaming,
+		globals::features::wind,
+		globals::features::exponentialHeightFog,
+		globals::features::hdrDisplay,
+		globals::features::physicalSky,
+		globals::features::skin,
+		globals::features::postProcessing,
+		globals::features::proceduralAurora,
+		globals::features::atmosphericOptics);
 
 	return features;
 }

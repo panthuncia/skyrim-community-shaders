@@ -265,7 +265,8 @@ public:
 
 	/**
 	 * @brief Applies a copy of the widget's settings to its form on the game thread: now on a game hook or task, else through the
-	 * game-thread queue. The queued apply does not hold the widget.
+	 * game-thread queue. The queued apply does not hold the widget: whoever destroys one while the game runs sends it through the
+	 * queue too (EditorWindow::OpenCellLighting).
 	 */
 	virtual void RequestApply() = 0;
 

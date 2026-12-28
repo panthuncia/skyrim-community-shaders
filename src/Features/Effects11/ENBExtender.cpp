@@ -77,7 +77,7 @@ namespace ENBExtender
 			return std::stoi(s);
 		} catch (...) {
 			if (!s.empty())
-				logger::warn("[ENBExtender] Failed to parse int from '{}'", s);
+				logger::warn("[ENBEXTENDER] Failed to parse int from '{}'", s);
 			return fallback;
 		}
 	}
@@ -88,7 +88,7 @@ namespace ENBExtender
 			return std::stof(s);
 		} catch (...) {
 			if (!s.empty())
-				logger::warn("[ENBExtender] Failed to parse float from '{}'", s);
+				logger::warn("[ENBEXTENDER] Failed to parse float from '{}'", s);
 			return fallback;
 		}
 	}

@@ -45,7 +45,8 @@ namespace Diagnostics::Sections::Recovery
 		std::optional<Found> found;
 		std::vector<fs::path> finished;  // folders of captures whose zip is whole
 		fs::path root;
-		fs::path note;  // this session's. Empty: another game runs from the same folder, and the files are its own
+		std::string unreadable;  // why AtLoad gave up
+		fs::path note;           // this session's. Empty: another game runs from the same folder, and the files are its own
 
 		std::uint64_t Ticks(const FILETIME& a_time) { return static_cast<std::uint64_t>(a_time.dwHighDateTime) << 32 | a_time.dwLowDateTime; }
 
@@ -272,7 +273,8 @@ namespace Diagnostics::Sections::Recovery
 		}
 	}
 
-	void AtLoad()
+	/** @brief Reads the last session's note and starts this session's. Throws on a note whose values have other types than ours. */
+	static void ReadLast()
 	{
 		const auto folder = logger::log_directory();
 		if (!folder)
@@ -321,9 +323,26 @@ namespace Diagnostics::Sections::Recovery
 		found = std::move(look);
 	}
 
+	void AtLoad()
+	{
+		// This runs before the log exists and before anything catches. A damaged note must not end the start.
+		try {
+			ReadLast();
+		} catch (const std::exception& e) {
+			unreadable = e.what();
+			if (root.empty())
+				return;
+			std::error_code error;
+			fs::remove(root / kNote, error);
+			fs::remove(root / kRecord, error);
+		}
+	}
+
 	void LogFound()
 	{
-		if (note.empty())
+		if (!unreadable.empty())
+			logger::warn("[Capture] the last session's end could not be read: {}", unreadable);
+		else if (note.empty())
 			logger::info("[Capture] another game uses this log folder: its last session is not looked at");
 		if (found)
 			logger::info("[Capture] the last session's end: {}; {} fault files, {} cut-off captures. The menu offers to package them", NameOf(found->end), found->files.size(),

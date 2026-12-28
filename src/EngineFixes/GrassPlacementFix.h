@@ -18,5 +18,5 @@ struct GrassPlacementFix : EngineFix
 {
 	std::string GetName() override { return "Grass Placement Fix"; }
 
-	void Install() override;
+	Result Install() override;
 };

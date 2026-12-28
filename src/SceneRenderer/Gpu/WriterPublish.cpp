@@ -1165,7 +1165,7 @@ namespace SceneRenderer::WriterPublish
 		stl::detour_thunk<Actors::PlayerUpdate3D>(REL::RelocationID(39446, 40522));
 		// Root updates by other callers publish through SWF_HOOK_OBJECT_UPDATE (SubscribeObjectWriters).
 		if (!Actors::ActorBody::func.address() || !Actors::PlayerUpdate3D::func.address())
-			SKSE::stl::report_and_fail("simulation snapshot: the actor family's writers could not be detoured");
+			::RenderGraph::Fatal("simulation snapshot", "the actor family's writers could not be detoured");
 		logger::info(
 			"[SimPub] actors: publishing at the per-actor world pass job (SE 40367 / AE 41381), the player's 3D update (SE 39446 / AE 40522), "
 			"the sync point's republish, and with HDT-SMP the capture's republish of the actors whose bones it moved");

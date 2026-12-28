@@ -2213,6 +2213,7 @@ void LightEditor::GatherLights()
 
 		// Capture the NiLight for hover-flash on the first frame this light is hovered.
 		if (comboHoveredLight.id != 0 && info == comboHoveredLight && !hoverFlashNiLight) {
+			// Read live, as in UpdateSelectedLight.
 			const float fade = LLFCommon::RuntimeLightDataExt::Get(niLight)->fade;
 			hoverFlashNiLight.reset(niLight);
 			hoverFlashOriginalFade = fade > 0.f ? fade : 1.f;
@@ -2378,6 +2379,7 @@ void LightEditor::ApplyShadowDepthBias()
 
 void LightEditor::UpdateSelectedLight(RE::TESObjectREFR* refr, RE::TESObjectLIGH* ligh, RE::NiLight* niLight, RE::BSLight* bsLight)
 {
+	// Read live, beside the game that may write it: the selection holds the light, and a half written value lasts one frame of the menu.
 	const auto runtimeData = LLFCommon::RuntimeLightDataExt::Get(niLight);
 	auto tesFlags = ligh ? &ligh->data.flags : nullptr;
 

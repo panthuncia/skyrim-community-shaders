@@ -55,6 +55,12 @@ public:
 	}
 
 	/**
+	 * Init, and the player's language from SettingsUser.json as State::Load picks it, so that a message before
+	 * State::Load is in that language. English when the file cannot be read.
+	 */
+	void InitEarly();
+
+	/**
 	 * Initialize the i18n system.
 	 * Discovers available locales, loads the saved locale (or falls back to "en"),
 	 * and populates the English fallback table.

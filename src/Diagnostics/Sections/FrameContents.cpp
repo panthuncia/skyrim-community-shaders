@@ -507,7 +507,7 @@ namespace Diagnostics::Sections
 		if (Switches::Off("CS_CAPTURE_CONTENTS"))
 			return;
 		// First of its stage: the others there read it, or change the frames.
-		Capture::Register({ .name = "frame/contents", .stage = Capture::Stage::Contents, .perturbs = Capture::Perturbs::Yes, .maxBytes = 2ull << 30, .deadline = std::chrono::milliseconds(WithRenderDoc() ? 120000 : 45000), .order = -5 },
+		Capture::Register({ .name = "frame/contents", .stage = Capture::Stage::Contents, .perturbs = Capture::Perturbs::Yes, .maxBytes = 2ull << 30, .deadline = std::chrono::milliseconds(WithRenderDoc() ? 120000 : 45000), .order = Capture::kOrderFrameContents },
 			std::make_unique<AnchorFrame>());
 	}
 }

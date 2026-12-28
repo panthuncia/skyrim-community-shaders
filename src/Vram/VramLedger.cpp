@@ -583,7 +583,7 @@ namespace Vram
 		return GraphMemory::ReadHeaps().local.usage;
 	}
 
-	std::filesystem::path WriteJson(const std::filesystem::path& a_directory, std::string_view a_fileName)
+	std::string JsonText()
 	{
 		const auto snapshot = Current(0.0);
 		nlohmann::json json;
@@ -611,13 +611,18 @@ namespace Vram
 			json["rows"].push_back({ { "name", row.name }, { "owner", row.owner }, { "type", row.type }, { "source", row.source },
 				{ "detail", row.detail }, { "bytes", row.bytes }, { "uid", row.uid }, { "flags", row.flags }, { "deviceLocal", row.deviceLocal },
 				{ "heap", row.heapIndex } });
+		return json.dump(1, '\t', false, nlohmann::json::error_handler_t::replace);
+	}
 
+	std::filesystem::path WriteJson(const std::filesystem::path& a_directory)
+	{
+		const auto text = JsonText();
 		const auto stamp = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-		auto path = a_directory / (a_fileName.empty() ? fmt::format("CommunityShaders-VRAM-{}.json", stamp) : std::string(a_fileName));
+		auto path = a_directory / fmt::format("CommunityShaders-VRAM-{}.json", stamp);
 		std::ofstream file(path, std::ios::binary);
 		if (!file)
 			return {};
-		file << json.dump(1, '\t', false, nlohmann::json::error_handler_t::replace);
+		file << text;
 		return file ? path : std::filesystem::path();
 	}
 }

@@ -50,8 +50,8 @@ namespace
 		static inline REL::Relocation<Arg(Arg, Arg, Arg, Arg)> func;
 	};
 
-	/** @brief A map operation that runs whole under the exclusive lock. One instantiation per hooked function. */
-	template <int N>
+	/** @brief A map operation that runs whole under the exclusive lock. One instantiation per hooked function, named by its tag. */
+	template <class Tag>
 	struct Change
 	{
 		static Arg thunk(Arg a_1, Arg a_2, Arg a_3, Arg a_4)
@@ -61,6 +61,19 @@ namespace
 		}
 		static inline REL::Relocation<Arg(Arg, Arg, Arg, Arg)> func;
 	};
+
+	namespace Operation
+	{
+		struct EraseMoved;    // a moved reference's erase
+		struct InsertMoved;   // a moved reference's insert; on AE the one in the unload handler
+		struct InsertLoaded;  // AE: the insert in the load-game rebuild
+		struct Clear;         // new game, load
+		struct ClearAndFree;  // BGSSaveLoadGame's own clear
+		struct FileExterior;  // file a reference under its exterior cell
+		struct TakeExterior;  // take a reference out of its exterior cell's list
+		struct FileInterior;  // file a reference under its interior cell
+		struct TakeInterior;  // take a reference out of its interior cell's list
+	}
 
 	/** @brief The cell take (SE 35003 / AE 35909): exclusive until TakeCallOut lets go, or to its return. */
 	struct Take
@@ -107,7 +120,7 @@ namespace
 	}
 }
 
-void ReferencesMapLockFix::Install()
+EngineFix::Result ReferencesMapLockFix::Install()
 {
 	using Util::VersionedRelocation::FindOnlyCall;
 
@@ -125,26 +138,29 @@ void ReferencesMapLockFix::Install()
 		unloadInsert = FindOnlyCall(REL::ID(35570).address(), 0x320, insert);
 		loadInsert = FindOnlyCall(REL::ID(35604).address(), 0x560, insert);
 	}
-	if (!takeCallOut || (ae && (!unloadInsert || !loadInsert))) {
-		logger::warn("[Engine Fixes] {} not applied: unexpected code in the references map functions (another mod or an unverified runtime)", GetName());
-		return;
-	}
+	if (!takeCallOut || (ae && (!unloadInsert || !loadInsert)))
+		return Refuse("unexpected code in the references map functions; another mod changed it");
 
 	stl::detour_thunk<Lookup>(REL::RelocationID(34651, 35573));
-	stl::detour_thunk<Change<0>>(REL::RelocationID(34727, 35636));  // moved references erase
-	stl::detour_thunk<Change<1>>(REL::RelocationID(35000, 35906));  // clear (new game, load)
-	stl::detour_thunk<Change<2>>(REL::RelocationID(34999, 35905));  // clear and free (BGSSaveLoadGame's own clear)
-	stl::detour_thunk<Change<3>>(REL::RelocationID(35001, 35907));  // file a reference under its exterior cell
-	stl::detour_thunk<Change<4>>(REL::RelocationID(35002, 35908));  // take a reference out of its exterior cell's list
-	stl::detour_thunk<Change<7>>(REL::RelocationID(34996, 35902));  // file a reference under its interior cell
-	stl::detour_thunk<Change<8>>(REL::RelocationID(34997, 35903));  // take a reference out of its interior cell's list
+	stl::detour_thunk<Change<Operation::EraseMoved>>(REL::RelocationID(34727, 35636));
+	stl::detour_thunk<Change<Operation::ClearAndFree>>(REL::RelocationID(34999, 35905));
+	stl::detour_thunk<Change<Operation::Clear>>(REL::RelocationID(35000, 35906));
+	stl::detour_thunk<Change<Operation::FileExterior>>(REL::RelocationID(35001, 35907));
+	stl::detour_thunk<Change<Operation::TakeExterior>>(REL::RelocationID(35002, 35908));
+	stl::detour_thunk<Change<Operation::FileInterior>>(REL::RelocationID(34996, 35902));
+	stl::detour_thunk<Change<Operation::TakeInterior>>(REL::RelocationID(34997, 35903));
 	stl::detour_thunk<Take>(take);
 	stl::write_thunk_call<TakeCallOut>(takeCallOut);
 	if (ae) {
-		stl::write_thunk_call<Change<5>>(unloadInsert);
-		stl::write_thunk_call<Change<6>>(loadInsert);
+		stl::write_thunk_call<Change<Operation::InsertMoved>>(unloadInsert);
+		stl::write_thunk_call<Change<Operation::InsertLoaded>>(loadInsert);
 	} else {
-		stl::detour_thunk<Change<5>>(REL::ID(34710).address());
+		stl::detour_thunk<Change<Operation::InsertMoved>>(REL::ID(34710).address());
 	}
-	logger::info("[Engine Fixes] {}: the references maps' lookups and changes take a reader-writer lock", GetName());
+	// The ones that went in still only take a lock, but an operation without it can change a map under a lookup. The log names the
+	// address of a detour that failed.
+	if (!Detoured<Lookup, Take, Change<Operation::EraseMoved>, Change<Operation::InsertMoved>, Change<Operation::Clear>, Change<Operation::ClearAndFree>,
+			Change<Operation::FileExterior>, Change<Operation::TakeExterior>, Change<Operation::FileInterior>, Change<Operation::TakeInterior>>())
+		return Refuse("some of the references map functions could not be hooked, so the lock does not cover them all");
+	return Result::Applied;
 }

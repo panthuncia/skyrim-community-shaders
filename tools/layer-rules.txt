@@ -2,10 +2,11 @@
 #
 # layer <name> <pattern>...    a file belongs to the first layer with a matching pattern (fnmatch: * also matches /)
 # allow <layer> -> <layer>...  the layers a layer's files may include besides their own
-# except <file> -> <file>: why an include the rules forbid that stays for now; remove the line with the include
+# because <reason>             why the exceptions below it, up to the next empty line, are there
+# except <file> -> <file>      an include the rules forbid that stays for now; remove the line with the include
 #
-# The order below is the order the code can land in: a layer includes only what lands before it (or beside it, for the
-# shared code), so each part builds without the parts after it.
+# The order below is the order in which the layers build on each other. Two pairs are not apart yet: cs and features include each
+# other, and so do platform and cs. The exceptions name what the platform includes from a feature.
 
 # The names bridge (namespace DCLF uses SceneRenderer): it includes nothing, so any layer may include it. It goes away
 # when the ports qualify the renderer's names.
@@ -45,7 +46,7 @@ allow names-bridge ->
 allow capture ->
 allow anchor-host -> platform
 allow testing -> capture platform renderer-api renderer dclf-diagnostics port-diagnostics dclf-ports dclf-shell features cs names-bridge
-allow platform -> anchor-host capture testing features cs names-bridge
+allow platform -> anchor-host capture testing cs names-bridge
 allow renderer-api -> capture testing platform cs names-bridge
 allow renderer-internals -> capture testing platform renderer-api renderer cs names-bridge
 allow renderer -> capture testing platform renderer-api renderer-internals cs names-bridge
@@ -56,49 +57,107 @@ allow dclf-shell -> capture testing platform renderer-api renderer dclf-diagnost
 allow features -> capture testing platform renderer-api dclf-shell cs names-bridge
 allow cs -> anchor-host capture testing platform renderer-api dclf-shell features names-bridge
 
-# Exceptions: includes that still go the wrong way, grouped by what removes them.
+# Exceptions: includes that still go the wrong way, grouped by the reason, which names what removes them.
 
-# Deferred's native frame calls DCLF's world composition and shadow light set directly: needs a native world client like RenderGraph/Native/SceneClient.h.
-except Deferred.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h: see above
-except Deferred.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h: see above
-except Deferred.cpp -> Features/DrawcallLimitFix/Native/RenderDepth.h: see above
-except Deferred.cpp -> Features/DrawcallLimitFix/Native/RenderWorld.h: see above
+because Deferred's native frame calls DCLF's world composition and shadow light set directly: needs a native world client like RenderGraph/Native/SceneClient.h.
+except Deferred.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h
+except Deferred.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h
+except Deferred.cpp -> Features/DrawcallLimitFix/Native/RenderDepth.h
+except Deferred.cpp -> Features/DrawcallLimitFix/Native/RenderWorld.h
 
-# Core's Lighting constant port converts colours to Linear Lighting's working space: needs an Extensions hook the LinearLighting integration fills.
-except SceneRenderer/Scene/Coordinator/AccumulatePhase.cpp -> Features/LinearLighting.h: see above
-except SceneRenderer/Shading/GeometryPort.cpp -> Features/LinearLighting.h: see above
-except SceneRenderer/Shading/LightingConstants.cpp -> Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h: see above
-except SceneRenderer/Shading/LightingConstants.cpp -> Features/LinearLighting.h: see above
+because Core's Lighting constant port converts colours to Linear Lighting's working space: needs an Extensions hook the LinearLighting integration fills.
+except SceneRenderer/Scene/Coordinator/AccumulatePhase.cpp -> Features/LinearLighting.h
+except SceneRenderer/Shading/GeometryPort.cpp -> Features/LinearLighting.h
+except SceneRenderer/Shading/LightingConstants.cpp -> Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h
+except SceneRenderer/Shading/LightingConstants.cpp -> Features/LinearLighting.h
 
-# CS features read DCLF's native shadow light set and local shadow views: needs an Api/ shadow lights contract.
-except Features/LightLimitFix.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h: see above
-except Features/LightLimitFix.cpp -> Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h: see above
-except Features/LightLimitFix/LocalShadows.cpp -> Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h: see above
-except Features/LightLimitFix/LocalShadows.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h: see above
-except Features/LightLimitFix/LocalShadows.cpp -> Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h: see above
-except Features/VolumetricLighting/VolumetricLightingPasses.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h: see above
-except EnginePorts/ImageSpace/LensFlares.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h: see above
+because CS features read DCLF's native shadow light set and local shadow views: needs an Api/ shadow lights contract.
+except Features/ExponentialHeightFog.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h
+except Features/LightLimitFix.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h
+except Features/LightLimitFix.cpp -> Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h
+except Features/LightLimitFix/LocalShadows.cpp -> Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h
+except Features/LightLimitFix/LocalShadows.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h
+except Features/LightLimitFix/LocalShadows.cpp -> Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h
+except Features/VolumetricLighting/VolumetricLightingPasses.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h
+except EnginePorts/ImageSpace/LensFlares.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h
 
-# CS features read the scene renderer's published actor records: needs an Api/ records contract split out of WriterPublish.h, as Api/LightRecords.h is for the lights.
-except Features/GrassCollision.cpp -> SceneRenderer/Gpu/WriterPublish.h: see above
-except Features/Skin/Runtime/Renderer.cpp -> SceneRenderer/Gpu/WriterPublish.h: see above
-except Features/Skin/Runtime/Wetness.cpp -> SceneRenderer/Gpu/WriterPublish.h: see above
+because CS features read the scene renderer's published actor records: needs an Api/ records contract split out of WriterPublish.h, as Api/LightRecords.h is for the lights.
+except Features/GrassCollision.cpp -> SceneRenderer/Gpu/WriterPublish.h
+except Features/Skin/Runtime/Renderer.cpp -> SceneRenderer/Gpu/WriterPublish.h
+except Features/Skin/Runtime/Wetness.cpp -> SceneRenderer/Gpu/WriterPublish.h
 
-# the lens flare sprites stage their quads through DCLF's engine draw family: needs the geometry latch below the scene renderer.
-except EnginePorts/ImageSpace/ChainSteps.cpp -> SceneRenderer/EngineAccess/Family/EngineDrawFamily.h: see above
-except EnginePorts/ImageSpace/StartSteps.cpp -> SceneRenderer/EngineAccess/Family/EngineDrawFamily.h: see above
+because The lens flare sprites stage their quads through DCLF's engine draw family: needs the geometry latch below the scene renderer.
+except EnginePorts/ImageSpace/ChainSteps.cpp -> SceneRenderer/EngineAccess/Family/EngineDrawFamily.h
+except EnginePorts/ImageSpace/StartSteps.cpp -> SceneRenderer/EngineAccess/Family/EngineDrawFamily.h
 
-# RenderScene and WaterEffects stay in RenderGraph, since the render thread, ImageSpace and Snapshot include their headers; their DCLF port calls need SceneClient entries.
-except RenderGraph/Native/RenderScene.cpp -> Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h: see above
-except RenderGraph/Native/RenderScene.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h: see above
-except RenderGraph/Native/WaterEffects.cpp -> Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h: see above
-except RenderGraph/Native/WaterEffects.cpp -> Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h: see above
+because RenderScene and WaterEffects stay in RenderGraph, since the render thread, ImageSpace and Snapshot include their headers; their DCLF port calls need SceneClient entries.
+except RenderGraph/Native/RenderScene.cpp -> Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h
+except RenderGraph/Native/RenderScene.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h
+except RenderGraph/Native/WaterEffects.cpp -> Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h
+except RenderGraph/Native/WaterEffects.cpp -> Features/DrawcallLimitFix/Features/Water/Diagnostics/WaterTrace.h
 
-# the snapshot's side effects run DCLF's fade steps and actor pre-cull with DCLF's records: that logic moves to the Fades port behind a Snapshot hook.
-except Snapshot/SideEffects.cpp -> SceneRenderer/EngineAccess/EngineAccess.h: see above
-except Snapshot/SideEffects.cpp -> SceneRenderer/Extensions/EngineEvents.h: see above
-except Snapshot/SideEffects.cpp -> SceneRenderer/Gpu/ScenePublish.h: see above
-except Snapshot/SideEffects.cpp -> SceneRenderer/Gpu/WriterPublish.h: see above
-except Snapshot/SideEffects.cpp -> Features/DrawcallLimitFix/Features/Fades/FadeState.h: see above
-except Snapshot/SideEffects.cpp -> Features/DrawcallLimitFix/Features/Fades/FadeWriters.h: see above
-except Snapshot/SideEffects.cpp -> Features/DrawcallLimitFix/Features/Fades/FadesAddresses.h: see above
+because The snapshot's side effects run DCLF's fade steps and actor pre-cull with DCLF's records: that logic moves to the Fades port behind a Snapshot hook.
+except Snapshot/SideEffects.cpp -> SceneRenderer/EngineAccess/EngineAccess.h
+except Snapshot/SideEffects.cpp -> SceneRenderer/Extensions/EngineEvents.h
+except Snapshot/SideEffects.cpp -> SceneRenderer/Gpu/ScenePublish.h
+except Snapshot/SideEffects.cpp -> SceneRenderer/Gpu/WriterPublish.h
+except Snapshot/SideEffects.cpp -> Features/DrawcallLimitFix/Features/Fades/FadeState.h
+except Snapshot/SideEffects.cpp -> Features/DrawcallLimitFix/Features/Fades/FadeWriters.h
+except Snapshot/SideEffects.cpp -> Features/DrawcallLimitFix/Features/Fades/FadesAddresses.h
+
+because The ports of the engine's image space, tone map and interface ask a feature for its state or run its passes: need a hook that the feature fills.
+except EnginePorts/Bink/BinkHooks.cpp -> Features/HDRDisplay.h
+except EnginePorts/Engine.cpp -> Features/VolumetricLighting/VolumetricLightingPasses.h
+except EnginePorts/ImageSpace/ChainSteps.cpp -> Features/PostProcessing.h
+except EnginePorts/ImageSpace/ChainSteps.cpp -> Features/PostProcessing/PostProcessingPasses.h
+except EnginePorts/ImageSpace/ChainSteps.cpp -> Features/Upscaling.h
+except EnginePorts/ImageSpace/Core.cpp -> Features/DynamicCubemaps/DynamicCubemapsPasses.h
+except EnginePorts/ImageSpace/Core.cpp -> Features/ExponentialHeightFog/ExponentialHeightFogPasses.h
+except EnginePorts/ImageSpace/Core.cpp -> Features/HDRDisplay.h
+except EnginePorts/ImageSpace/Core.cpp -> Features/IBL/IBLPasses.h
+except EnginePorts/ImageSpace/Core.cpp -> Features/PhysicalSky/PhysicalSkyPasses.h
+except EnginePorts/ImageSpace/ImageSpace.cpp -> Features/ViewAtmosphere.h
+except EnginePorts/ImageSpace/ImageSpace.cpp -> Features/VolumetricLighting/VolumetricLightingPasses.h
+except EnginePorts/ImageSpace/NativePost.cpp -> Features/HDRDisplay.h
+except EnginePorts/ImageSpace/NativePost.cpp -> Features/PostProcessing.h
+except EnginePorts/ImageSpace/NativePost.cpp -> Features/ScreenshotFeature.h
+except EnginePorts/ImageSpace/NativePost.cpp -> Features/Upscaling.h
+except EnginePorts/ImageSpace/NativePost.cpp -> Features/VolumetricLighting/VolumetricLightingPasses.h
+except EnginePorts/ImageSpace/Screenshots.cpp -> Features/ScreenshotFeature.h
+except EnginePorts/ImageSpace/StepSource.cpp -> Features/Upscaling.h
+except EnginePorts/ImageSpace/WorldSteps.cpp -> Features/DynamicCubemaps.h
+except EnginePorts/Scaleform/Passes.cpp -> Features/HDRDisplay/HDRDisplayPasses.h
+except EnginePorts/Scaleform/Renderer.cpp -> Features/Upscaling.h
+except EnginePorts/Skeleton/Skeleton.cpp -> Features/Upscaling.h
+except EnginePorts/TonemapAnchor.cpp -> Features/Effects11.h
+except EnginePorts/TonemapAnchor.cpp -> Features/Effects11/Passes/FxRuntime.h
+except EnginePorts/TonemapAnchor.cpp -> Features/PostProcessing.h
+except EnginePorts/TonemapAnchor.cpp -> Features/PostProcessing/PostProcessingPasses.h
+except EnginePorts/Tripwire/ForeignDraws/EngineMirrors.cpp -> Features/TerrainBlending/TerrainBlendingPasses.h
+except EnginePorts/UiTargets.cpp -> Features/HDRDisplay/HDRDisplayPasses.h
+except RenderGraph/Frame/PostChain.cpp -> Features/PostProcessing.h
+except RenderGraph/Frame/PostChain.cpp -> Features/Upscaling.h
+except RenderGraph/Frame/PostChain.cpp -> Features/VolumetricLighting/VolumetricLightingPasses.h
+
+because The device, the render thread and the frame driver ask the upscaler for sizes and settings and use its presenter: need a presentation contract below the features.
+except RenderGraph/Frame/FrameDriver.cpp -> Features/Upscaling.h
+except RenderGraph/Frame/Variables.h -> Features/Upscaling/PresentationConfig.h
+except RenderGraph/Native/NativeDeviceInternal.h -> Features/Upscaling.h
+except RenderGraph/Native/NativeDeviceInternal.h -> Features/Upscaling/NativePresenter.h
+except RenderGraph/Native/NativeDeviceInternal.h -> Features/Upscaling/Streamline.h
+except RenderGraph/Native/RenderThread.cpp -> Features/Upscaling.h
+except RenderGraph/Native/RenderThread.cpp -> Features/Upscaling/Streamline.h
+
+because The device and the frame ask RenderDoc, the GPU counters and the GPU timestamps for their state: need a hook that the tools fill.
+except RenderGraph/Native/Native.cpp -> Features/RenderDoc.h
+except RenderGraph/Native/NativeDevice.cpp -> Features/RemoteControl/GpuCounters.h
+except RenderGraph/RenderGraphRuntimeInternal.h -> Features/RemoteControl/GpuCounters.h
+except RenderGraph/RenderGraphRuntimeInternal.h -> Features/RemoteControl/GpuTimestamps.h
+
+because The snapshot, the simulation lane and the player's view run a feature's capture or step at a fixed point: need a hook that the feature fills.
+except RenderGraph/Native/RenderScene.cpp -> Features/LightLimitFix.h
+except Simulation/Lane/LaneSites.cpp -> Features/CameraLatencyFix/UpdateChain.h
+except Snapshot/CoreFrame.cpp -> Features/LinearLighting.h
+except Snapshot/CoreFrame.cpp -> Features/SkySync.h
+except Snapshot/FrameCamera.cpp -> Features/CameraLatencyFix/LateLook.h
+except Snapshot/SideEffects.cpp -> Features/SubsurfaceScattering.h

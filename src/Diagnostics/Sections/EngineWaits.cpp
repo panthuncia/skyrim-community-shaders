@@ -840,7 +840,7 @@ namespace Diagnostics::Sections
 
 	void RegisterEngineWaits()
 	{
-		// Last of the stage: the sections before it hold the window's start for seconds, and the imports need not be swapped meanwhile.
-		Capture::Register({ .name = "engine", .stage = Capture::Stage::Contents, .maxBytes = 128ull << 20, .deadline = std::chrono::milliseconds(15000), .order = 100 }, std::make_unique<EngineWaits>());
+		// The imports are swapped only once the sections before it are done.
+		Capture::Register({ .name = "engine", .stage = Capture::Stage::Contents, .maxBytes = 128ull << 20, .deadline = std::chrono::milliseconds(15000), .order = Capture::kOrderEngineWaits }, std::make_unique<EngineWaits>());
 	}
 }

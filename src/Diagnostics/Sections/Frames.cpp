@@ -542,6 +542,8 @@ namespace Diagnostics::Sections
 				const auto start = a_writer.Start().renderFrame, end = a_writer.End().renderFrame;
 				a_writer.Manifest("frames", table.Rows());
 				a_writer.Manifest("framesDropped", table.Dropped());
+				for (const auto& [column, rows] : table.Failed())
+					a_writer.Note("frames.csv/" + column, fmt::format("failed in {} frames: its columns are empty there", rows));
 				a_writer.Manifest("gpuEpochs", g_times.epochs.size());
 				a_writer.Manifest("gpuEpochsDropped", g_times.epochsDropped);
 				a_writer.Text("frames.csv", FramesCsv(table, g_times));
@@ -562,8 +564,7 @@ namespace Diagnostics::Sections
 	void RegisterFrames()
 	{
 		RegisterColumns();
-		// Last of the sections that change the frame: the window's frames are timed without their passes.
-		Capture::Register({ .name = "gpu timing", .stage = Capture::Stage::Contents, .perturbs = Capture::Perturbs::Yes, .deadline = kReadyPatience, .order = 1000 },
+		Capture::Register({ .name = "gpu timing", .stage = Capture::Stage::Contents, .perturbs = Capture::Perturbs::Yes, .deadline = kReadyPatience, .order = Capture::kOrderGpuTiming },
 			std::make_unique<GpuTiming>());
 		Capture::Register({ .name = "frames.csv" }, std::make_unique<Frames>());
 	}

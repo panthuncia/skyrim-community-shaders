@@ -22,5 +22,5 @@ struct IdleTimersLockFix : EngineFix
 {
 	std::string GetName() override { return "Idle Timers Lock Fix"; }
 
-	void Install() override;
+	Result Install() override;
 };

@@ -20,5 +20,5 @@ struct LoadingActorMoveFix : EngineFix
 {
 	std::string GetName() override { return "Loading Actor Move Fix"; }
 
-	void Install() override;
+	Result Install() override;
 };

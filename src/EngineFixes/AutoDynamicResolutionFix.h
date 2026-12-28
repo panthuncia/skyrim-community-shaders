@@ -5,7 +5,7 @@
 /**
  * @brief Keeps the engine's automatic dynamic resolution off.
  *
- * Main::DrawFrame (SE 35556 / AE 36555) calls two pieces of it every frame. At +0x2D, Main::SetDRS (SE 75706) moves the current
+ * Main::DrawFrame (SE 35556 / AE 36555) calls two pieces of it every frame. At +0x2D, Main::SetDRS (SE 75706 / AE 77515) moves the current
  * ratios into the previous ones and steps them toward the frame-time target. Near its end, when bEnableAutoDynamicResolution:Display
  * is set, it computes a new scale (SE 75579 / AE 77385) and applies it (SE 75708 / AE 77517). Both calls are removed. The INI bool's
  * only other writer is the DynamicResolution console command, which then changes nothing.
@@ -17,7 +17,7 @@ struct AutoDynamicResolutionFix : EngineFix
 	std::string GetName() override { return "Auto Dynamic Resolution Off"; }
 
 	/** @brief Removes both calls from Main::DrawFrame. */
-	void Install() override;
+	Result Install() override;
 };
 
 /**
@@ -31,5 +31,5 @@ struct AutoDynamicResolutionIniFix : EngineFix
 	std::string GetName() override { return "Auto Dynamic Resolution INI"; }
 
 	/** @brief Clears the INI bool and sets the engine's ratios to 1. */
-	void Install() override;
+	Result Install() override;
 };
