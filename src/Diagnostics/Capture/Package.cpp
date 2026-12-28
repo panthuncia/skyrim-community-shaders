@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <exception>
 #include <format>
 #include <fstream>
@@ -20,7 +21,9 @@ namespace Diagnostics::Capture
 		constexpr std::array<std::string_view, 9> kTextFiles{ ".txt", ".csv", ".tsv", ".json", ".jsonl", ".log", ".ini", ".env", ".md" };
 
 		/**
-		 * @brief Zips a_dir with Windows' tar.exe, from Windows 10 1803. Returns empty on success, or why not.
+		 * @brief Zips a_dir with Windows' tar.exe, from Windows 10 1803. a_zip is beside a_dir. Returns empty on success, or why not.
+		 * tar.exe turns its arguments into the system's code page and cannot open a path with other letters, such as those of a user
+		 * name. So it starts in the parent folder, and gets only the capture's own names, which are ASCII.
 		 * The folder is archived by its name from its parent, so every entry is under "<capture name>/". Archived as "." from inside
 		 * it, every entry started with "./", and Windows' Explorer cannot open a zip whose root folder is named ".".
 		 */
@@ -34,11 +37,12 @@ namespace Diagnostics::Capture
 			auto dir = a_dir.lexically_normal();
 			if (!dir.has_filename())
 				dir = dir.parent_path();
-			std::wstring command = L"\"" + tar.wstring() + L"\" -a -c -f \"" + a_zip.wstring() + L"\" -C \"" + dir.parent_path().wstring() + L"\" \"" +
-			                       dir.filename().wstring() + L"\"";
+			const auto parent = dir.parent_path();
+			assert(a_zip.lexically_normal().parent_path() == parent);
+			std::wstring command = L"\"" + tar.wstring() + L"\" -a -c -f \"" + a_zip.filename().wstring() + L"\" \"" + dir.filename().wstring() + L"\"";
 			STARTUPINFOW startup{ sizeof(startup) };
 			PROCESS_INFORMATION process{};
-			if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, nullptr, &startup, &process))
+			if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, parent.c_str(), &startup, &process))
 				return std::format("tar.exe did not start (error {})", GetLastError());
 			// It ends with the game, so that nothing holds the folder and the zip at the next start.
 			const HANDLE job = CreateJobObjectW(nullptr, nullptr);

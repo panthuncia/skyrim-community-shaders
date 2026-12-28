@@ -91,7 +91,6 @@ namespace DCLF::Diagnostics
 			// Members whose row had a place and is empty again.
 			std::uint32_t lostPlace = 0, lostPlaceSamples = 0;
 			std::uint32_t otherTables = 0;  // frames with SetParityFrame::otherTables
-			// Fade-rejected in view while the engine (still culling the root) has its node fully faded in.
 			// Main claims outside the set are drawn by nobody. Unclaimed members are drawn twice.
 			std::uint32_t claimedOutside = 0, unclaimedMembers = 0, claimSamples = 0;
 		} setParity;

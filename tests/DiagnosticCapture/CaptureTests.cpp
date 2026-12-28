@@ -154,7 +154,7 @@ namespace
 		return { std::istreambuf_iterator<char>(in), {} };
 	}
 
-	/** @brief Unzips a_zip with Windows' tar and returns its files by name inside the capture's folder. */
+	/** @brief Unzips a_zip with Windows' tar, started in the zip's folder, and returns its files by name inside the capture's folder. */
 	std::map<std::string, std::string> Unzip(const std::filesystem::path& a_zip)
 	{
 		const auto out = root / "unzipped";
@@ -162,9 +162,11 @@ namespace
 		std::filesystem::create_directories(out);
 		wchar_t* windows = nullptr;
 		_wdupenv_s(&windows, nullptr, L"SystemRoot");
-		const auto command = L"\"\"" + std::wstring(windows ? windows : L"C:\\Windows") + L"\\System32\\tar.exe\" -xf \"" + a_zip.wstring() + L"\" -C \"" + out.wstring() + L"\"\"";
+		const auto command = L"\"\"" + std::wstring(windows ? windows : L"C:\\Windows") + L"\\System32\\tar.exe\" -xf \"" + a_zip.filename().wstring() + L"\" -C \"" + out.filename().wstring() + L"\"\"";
 		std::free(windows);
+		std::filesystem::current_path(root);
 		Check(_wsystem(command.c_str()) == 0, "the zip can be read");
+		std::filesystem::current_path(root.parent_path());  // a current folder cannot be removed
 		std::map<std::string, std::string> files;
 		for (const auto& entry : std::filesystem::recursive_directory_iterator(out))
 			if (entry.is_regular_file())
@@ -352,7 +354,8 @@ namespace
 int main(int a_argc, char** a_argv)
 {
 	const bool leak = a_argc > 1 && std::string_view(a_argv[1]) == "leak";
-	root = std::filesystem::temp_directory_path() / std::format("cs-capture-tests-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+	// A Greek and a Cyrillic letter: no code page but UTF-8 has both, so every path here is one that a user name can make.
+	root = std::filesystem::temp_directory_path() / std::format(L"cs-capture-tests-\u03A9\u0416-{}", std::chrono::steady_clock::now().time_since_epoch().count());
 	std::filesystem::create_directories(root);
 	SetHost({
 		.folder = [] { return root; },

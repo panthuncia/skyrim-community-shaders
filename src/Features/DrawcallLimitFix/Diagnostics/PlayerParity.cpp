@@ -15,6 +15,7 @@
 #	include "SceneRenderer/Observe/MirrorEvents.h"
 #	include "SceneRenderer/Scene/Model/SceneMirror.h"
 #	include "SceneRenderer/Settings/Switches.h"
+#	include "Utils/FileSystem.h"
 #	include "Utils/Format.h"
 #	include "Utils/UI.h"
 
@@ -241,17 +242,9 @@ namespace DCLF::Diagnostics::PlayerParity
 
 	std::string WriteReport(const std::filesystem::path& a_path)
 	{
-		// With no path given, a stamped file beside the log.
-		auto path = a_path;
-		if (path.empty()) {
-			const auto directory = logger::log_directory();
-			if (!directory)
-				return "no log directory";
-			path = *directory / fmt::format("CommunityShaders-DCLF-Compat-{}.txt", Util::FileStamp());
-		}
-		std::ofstream out(path);
+		std::ofstream out(a_path);
 		if (!out)
-			return fmt::format("could not write {}", path.string());
+			return fmt::format("could not write {}", Util::PathHelpers::ToUtf8(a_path));
 
 		const auto offenders = Current();
 		out << fmt::format("Community Shaders {} (build {}), Drawcall Limit Fix compatibility monitor report\n", Plugin::VERSION.string(), Plugin::BUILD_DESCRIBE);
@@ -278,10 +271,10 @@ namespace DCLF::Diagnostics::PlayerParity
 		std::error_code ec;
 		for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::current_path(ec) / "Data" / "SKSE" / "Plugins", ec))
 			if (entry.path().extension() == ".dll")
-				out << "  " << entry.path().filename().string() << "\n";
+				out << "  " << Util::PathHelpers::ToUtf8(entry.path().filename()) << "\n";
 		out.close();
-		logger::info("[DCLF] compatibility monitor: report written to {}", path.string());
-		return path.string();
+		logger::info("[DCLF] compatibility monitor: report written to {}", Util::PathHelpers::ToUtf8(a_path));
+		return Util::PathHelpers::ToUtf8(a_path);
 	}
 
 #	define I18N_KEY_PREFIX "feature.dclf.compat_monitor."
