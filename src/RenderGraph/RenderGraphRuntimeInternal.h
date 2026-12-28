@@ -25,6 +25,7 @@
 #include "RenderGraph/Frame/Transients.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/GpuTimingSource.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ImageImport.h"

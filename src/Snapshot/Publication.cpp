@@ -735,8 +735,8 @@ namespace Snapshot
 				const StallProbe::SlowScope slow("capture: core block");
 				CaptureCore(builder);
 			}
-			// Native: RenderWaterEffects' game half, which writes the engine's water state. Before the feature captures read what the water update sets (the underwater state and
-			// effects, the water shader's globals).
+			// Native: RenderWaterEffects' game half, which writes the engine's water state. It runs before the feature captures, which read what
+			// the water update sets (the underwater state and effects, the water shader's globals).
 			{
 				const StallProbe::SlowScope slow("capture: water effects");
 				RenderGraph::Engine::Native::WaterEffects::Capture(*fresh);
