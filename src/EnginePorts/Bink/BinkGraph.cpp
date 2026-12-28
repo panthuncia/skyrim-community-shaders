@@ -1,5 +1,33 @@
 #include "EnginePorts/Bink/BinkGraph.h"
+#include "EnginePorts/Bink/Bink.h"
+#include "EnginePorts/UiTargets.h"
+#include "Globals.h"
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/Frame/Declare.h"
+#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameStaging.h"
+#include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ProgramService.h"
+#include "RenderGraph/RasterProgram.h"
+#include "RenderGraph/RenderGraphRuntime.h"
+#include "RenderGraph/ShaderBindings.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/Align.h"
+#include "Utils/Logging.h"
+
+#include <OpenRenderGraph/Host/HostAccess.h>
+#include <Render/FrameArena.h>
+#include <Render/PassBuilders.h>
+#include <Render/PreparedPass.h>
+#include <RenderPasses/Base/TypedRenderGraphPass.h>
+#include <Resources/ExternalTextureResource.h>
+#include <rhi_helpers.h>
+
+#include <algorithm>
+#include <cstring>
+#include <map>
+#include <optional>
 
 namespace RenderGraph::Engine::Bink
 {
@@ -60,35 +88,6 @@ namespace RenderGraph::Engine::Bink
 		return layout;
 	}
 }
-
-#include "EnginePorts/Bink/Bink.h"
-#include "EnginePorts/UiTargets.h"
-#include "Globals.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/FrameStaging.h"
-#include "RenderGraph/GraphResources.h"
-#include "RenderGraph/ProgramService.h"
-#include "RenderGraph/RasterProgram.h"
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/ShaderBindings.h"
-#include "Utils/Align.h"
-#include "Utils/Logging.h"
-
-#include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/FrameArena.h>
-#include <Render/PassBuilders.h>
-#include <Render/PreparedPass.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
-#include <Resources/ExternalTextureResource.h>
-#include <rhi_helpers.h>
-
-#include <algorithm>
-#include <cstring>
-#include <map>
-#include <optional>
 
 namespace RenderGraph::Engine::Bink::Graph
 {
