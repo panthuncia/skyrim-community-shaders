@@ -1,6 +1,5 @@
 // Tree LOD's scene resources, what they post and latch in the depth commit, and the depth commit's uploads into them.
 
-// Helpers.h first, because volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/Diagnostics/TreeLodEvents.h"

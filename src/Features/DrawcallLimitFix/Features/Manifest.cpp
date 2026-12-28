@@ -2,7 +2,6 @@
 // Clashes between features (registers, frame constant rows, object and property bits, view phases and bits, engine roots) end the game at the
 // install, which names both (SceneRenderer/Extensions/Registry.cpp).
 
-// ViewEpoch.h first, because volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/Decals/Decals.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/Reflection.h"

@@ -1,4 +1,3 @@
-// Helpers.h first: volk must precede every Vulkan header in this translation unit.
 #include "SceneRenderer/Render/Resources/Helpers.h"
 
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightContextResources.h"

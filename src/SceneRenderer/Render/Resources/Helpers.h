@@ -3,7 +3,6 @@
 // Small helpers used across the DCLF draws: formats, handles, buffers, registers.
 // Features include this header directly, so it must stay self-contained.
 
-// volk must come before every Vulkan header in this translation unit.
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"

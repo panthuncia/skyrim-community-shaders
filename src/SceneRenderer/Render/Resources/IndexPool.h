@@ -4,7 +4,6 @@
 
 // The index pool holds every geometry slot's indices in one buffer, which every plain indexed draw binds.
 
-// volk must come before every Vulkan header in this translation unit.
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Resources/IndexRanges.h"

@@ -3,7 +3,6 @@
 // The main epochs' graph resources, bindings, bucket plans and shape inputs. The render thread owns them.
 // Their buffers grow to what the revision producer requires. Self-contained so features can include it.
 
-// volk must come before every Vulkan header, so FrameLayout.h goes first in its own include block.
 #include "RenderGraph/BufferRef.h"
 #include "SceneRenderer/Render/Main/FrameLayout.h"
 #include "SceneRenderer/Render/Resources/FrameTextureTables.h"

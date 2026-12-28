@@ -3,7 +3,6 @@
 // Writes the frame record and the frame-wide rows of a frame constants buffer, using the layout in Resources/FrameSlots.h.
 // Every commit that draws with frame constants writes through here. Render thread.
 
-// volk must come before every Vulkan header in this translation unit.
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/BufferRef.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"

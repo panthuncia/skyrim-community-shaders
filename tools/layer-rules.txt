@@ -18,6 +18,8 @@ layer capture Diagnostics/Capture/*
 layer platform RenderGraph/* EnginePorts/* Snapshot/* Simulation/* Scheduling/*
 # The scene renderer's public contract, which the ports and the rest of CS call.
 layer renderer-api SceneRenderer/Api/*
+# The insides of the renderer's Render/ folder. Its sources and the diagnostics include them. A port includes the self-contained headers it uses.
+layer renderer-internals SceneRenderer/Render/Internal.h SceneRenderer/Render/Impl.h SceneRenderer/Render/Impl/* SceneRenderer/Render/Passes/PassesInternal.h
 # The scene renderer, with its observer contract (SceneRenderer/Observe/).
 layer renderer SceneRenderer/*
 # DCLF's diagnostics: they land last, on top of what they observe.
@@ -39,8 +41,9 @@ allow capture ->
 allow testing -> capture platform renderer-api renderer dclf-diagnostics port-diagnostics dclf-ports dclf-shell features cs names-bridge
 allow platform -> capture testing features cs names-bridge
 allow renderer-api -> capture testing platform cs names-bridge
-allow renderer -> capture testing platform renderer-api cs names-bridge
-allow dclf-diagnostics -> capture testing platform renderer-api renderer port-diagnostics dclf-ports dclf-shell features cs names-bridge
+allow renderer-internals -> capture testing platform renderer-api renderer cs names-bridge
+allow renderer -> capture testing platform renderer-api renderer-internals cs names-bridge
+allow dclf-diagnostics -> capture testing platform renderer-api renderer-internals renderer port-diagnostics dclf-ports dclf-shell features cs names-bridge
 allow port-diagnostics -> capture testing platform renderer-api renderer dclf-diagnostics dclf-ports features cs names-bridge
 allow dclf-ports -> capture testing platform renderer-api renderer port-diagnostics features cs names-bridge
 allow dclf-shell -> capture testing platform renderer-api renderer dclf-diagnostics port-diagnostics dclf-ports features cs names-bridge
