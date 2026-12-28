@@ -29,6 +29,7 @@ struct Composite : public PostProcessFeature
 		float HasPhysicalFlare;
 		float HasPhysicalLens;
 	};
+	static_assert(sizeof(CompositeCB) == 48 && offsetof(CompositeCB, HasPhysicalLens) == 44, "Composite/composite.ps.hlsl's CompositeConstants has this layout");
 
 	virtual void RestoreDefaultSettings() override {}
 	virtual void LoadSettings(json&) override {}
