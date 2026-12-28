@@ -14,8 +14,7 @@ struct HiZParameters
 ORG_PUSH_BLOCK(HIZ_RESOURCES(ORG_HANDLE))
 HIZ_RESOURCES(ORG_RESOURCE)
 
-// Must match kPyramidFactor in ViewAtmosphereVolume.cpp.
-#define HIZ_DOWNSAMPLE_FACTOR 4
+#define HIZ_DOWNSAMPLE_FACTOR 4  // Mirrors kPyramidFactor
 
 [numthreads(8, 8, 1)] void main(uint3 tid : SV_DispatchThreadID) {
 	if (any(tid.xy >= HiZParams.DstSize))

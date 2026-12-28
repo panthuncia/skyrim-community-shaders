@@ -69,16 +69,16 @@ namespace GrassShared
 		float gustPrevSeconds;
 		float pad1;
 	};
-	static_assert(sizeof(WindConstants) == 304 && offsetof(WindConstants, gustTable) == 32 && offsetof(WindConstants, gustPrevSeconds) == 296);
+	static_assert(sizeof(WindConstants) == 304 && offsetof(WindConstants, gustTable) == 32 && offsetof(WindConstants, stormWave) == 288 && offsetof(WindConstants, gustPrevSeconds) == 296);
 
 	/** @brief Grass Collision's grass wind for one drawn frame. */
 	struct WindFrame
 	{
 		WindConstants constants{};
-		float stormTime[2]{};                    // the storm waves' extra time, in the grass timer's units: this frame's and the previous frame's
-		float direction[2]{ 0.0f, 1.0f };        // the shared wind's, with followShared
-		bool followShared = false;               // false: each shape keeps the engine's direction
-		float swayScale = 1.0f;                  // multiplies the engine's wind strength
+		float stormTime[2]{};              // the storm waves' extra time, in the grass timer's units: this frame's and the previous frame's
+		float direction[2]{ 0.0f, 1.0f };  // the shared wind's, with followShared
+		bool followShared = false;         // false: each shape keeps the engine's direction
+		float swayScale = 1.0f;            // multiplies the engine's wind strength
 	};
 
 	/** @brief Advances the grass wind by one drawn frame. False when it is not available. Render thread. */

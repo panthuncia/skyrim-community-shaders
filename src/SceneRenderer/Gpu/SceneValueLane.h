@@ -1,5 +1,7 @@
 #pragma once
 
+// Lane, half, ticket, cut and chain: docs/development/dclf-architecture.md, "Glossary".
+
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
 #include "SceneRenderer/Gpu/SceneWrites.h"
@@ -65,6 +67,9 @@ namespace SceneRenderer::ScenePublish
 		template <class Visit>
 		void Shared(Visit&& a_visit) const;
 	};
+	static_assert(std::has_unique_object_representations_v<PropertyFlags> && std::has_unique_object_representations_v<AlphaValues> &&
+					  std::has_unique_object_representations_v<GeometryValues> && sizeof(MaterialAlpha) == sizeof(float),
+		"ValueTypes hashes and compares their bytes, so they have no padding");
 
 	/** @brief A geometry's transform half, as Placement has it. Its turn's rows and then its palette's come with it as bytes, none for a geometry without them. */
 	struct PlacementWrite
@@ -86,15 +91,14 @@ namespace SceneRenderer::ScenePublish
 	struct PlacementEntry
 	{
 		PlacementEntry() = default;
-		/** @brief The lane's alone: its writes are numbered. */
-		PlacementEntry(const PlacementWrite& a_write, std::span<const std::byte> a_rows) :
+		/** @brief a_number is the write's: no two writes have the same one. */
+		PlacementEntry(const PlacementWrite& a_write, std::span<const std::byte> a_rows, std::uint64_t a_number) :
 			worldUpdated(a_write.worldUpdated)
 		{
-			static std::uint64_t writes = 0;
 			std::memcpy(values.transform, a_write.transform, sizeof(values.transform));
 			values.moving = a_write.moving;
 			values.drawnIsWorld = a_write.drawnIsWorld;
-			values.write = ++writes;
+			values.write = a_number;
 			const auto* rows = reinterpret_cast<const std::array<float, 4>*>(a_rows.data());
 			const std::size_t count = a_rows.size() / sizeof(*rows);
 			if (a_write.turnRows)
@@ -159,6 +163,7 @@ namespace SceneRenderer::ScenePublish
 					a_write.portColour[0], a_write.portColour[1], a_write.portColour[2], a_write.portColour[3] },
 				(a_write.hasMaterial ? 1u : 0u) | (a_write.hasEmissive ? 2u : 0u) | (a_write.read ? 4u : 0u) };
 			static_assert(sizeof(packed) == 72);
+			static_assert(sizeof(LightingShadingInputs) == 80 && offsetof(LightingShadingInputs, read) == 74, "a new field also goes into this hash");
 			return HashOf(&packed, sizeof(packed));
 		}
 

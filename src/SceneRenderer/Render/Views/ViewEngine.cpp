@@ -376,7 +376,7 @@ namespace SceneRenderer
 				continue;
 			BuildDrawsLatch latch{};
 			latch.cullFlags = traits.frustumCull ? 1u : 0u;
-			latch.visibilityStamp = frameNumber & 0x0FFFFFFFu;
+			latch.visibilityStamp = frameNumber & kFrustumStampMask;
 			LatchCullCamera(latch, a_faces[f].viewProj, a_faces[f].eye);
 			ApplyViewCullShape(a_faces[f].cull, latch);
 			LatchMapHide(latch);

@@ -46,9 +46,9 @@ namespace SceneRenderer::MapScene
 	void Install()
 	{
 		// They chain, so no entry check.
-		stl::detour_thunk<EnterMapScene>(REL::RelocationID(52262, 53154));  // SE 1408e8e10, AE 1409892e0
+		stl::detour_thunk<EnterMapScene>(REL::RelocationID(52262, 53154));
 		HookSites::NoteDetour("the world map hides the world", EnterMapScene::func.address());
-		stl::detour_thunk<LeaveMapScene>(REL::RelocationID(52263, 53155));  // SE 1408e9140, AE 140989440
+		stl::detour_thunk<LeaveMapScene>(REL::RelocationID(52263, 53155));
 		HookSites::NoteDetour("the world map shows the world", LeaveMapScene::func.address());
 	}
 

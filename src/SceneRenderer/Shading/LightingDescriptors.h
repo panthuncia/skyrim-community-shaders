@@ -72,7 +72,7 @@ namespace SceneRenderer
 		"empty-overlay",
 	};
 
-	/** @brief The engine's alphaBlendWriteMode for the blended group. FUN_1414b3390 sets 11 before FUN_1414b39d0's draws. */
+	/** @brief The engine's alphaBlendWriteMode for the blended group. AE 106584 sets 11 before AE 106585's draws. */
 	inline constexpr std::uint32_t kForwardWriteMode = 11;
 
 	struct LightingDescriptors
@@ -126,13 +126,13 @@ namespace SceneRenderer
 	/** @brief Bits a registered pass supplies over the derivation: DoAlphaTest (20), which also follows an early-Z global, screen-door fade (23) and the snow bits 19 and 21. */
 	inline constexpr std::uint32_t kRegisteredPassBits = (1u << 20) | (1u << 23) | (1u << 19) | (1u << 21);
 	/**
-	 * @brief The light-independent shadow bits GetRenderPasses (AE 0x1414adfb0) would set. DefShadow alone adds one shadow light,
+	 * @brief The light-independent shadow bits GetRenderPasses (AE 106516) would set. DefShadow alone adds one shadow light,
 	 * which makes the technique bind the shadow mask. BuildDrawsCS decides per frame. a_property is a layer's property, or null.
 	 */
 	std::uint32_t StaticShadowBits(const SceneCapture::LeafView& a_leaf, bool a_settled, const SceneCapture::PropertyRecord* a_property = nullptr);
-	/** @brief The accumulation hint of a multi-index shape's layer passes (FUN_1414b2330, read by FUN_1414f2ad0). */
+	/** @brief The accumulation hint of a multi-index shape's layer passes (AE 106570, read by AE 107637). */
 	inline constexpr std::uint32_t kLayerHint = 12;
-	/** @brief A BSMultiIndexTriShape's additional property, as FUN_1414b2330 takes it. Null otherwise or without a second index list. */
+	/** @brief A BSMultiIndexTriShape's additional property, as AE 106570 takes it. Null otherwise or without a second index list. */
 	RE::BSShaderProperty* LayerPropertyOf(const RE::BSGeometry& a_geometry);
 	inline constexpr std::uint32_t kShadowBits = 0x61c0u;  // ShadowDir, DefShadow and the shadow light count
 
@@ -168,9 +168,9 @@ namespace SceneRenderer
 		return ((a_propertyFlags & kFlagList2) ? 2u : 0u) | (a_alphaTesting ? 1u : 0u);
 	}
 	/**
-	 * @brief The descriptor BSLightingShader::SetupTechnique (AE 0x1414db810) draws a pass with.
-	 * LODLandNoise (18) becomes LODLand (9) unless the land noise global (0x142032fdb) is set.
-	 * ParallaxOcc (7) becomes None (0) unless the parallax occlusion global (0x142035500) is set.
+	 * @brief The descriptor BSLightingShader::SetupTechnique (AE 107297) draws a pass with.
+	 * LODLandNoise (18) becomes LODLand (9) unless the land noise global (AE 390937) is set.
+	 * ParallaxOcc (7) becomes None (0) unless the parallax occlusion global (AE 391632) is set.
 	 */
 	std::uint32_t SetupTechniqueDescriptor(std::uint32_t a_pass);
 	/** @brief SetupTechnique's VS/PS split, then State::ModifyShaderLookup. The pixel Deferred bit only when a_deferred. */
@@ -186,6 +186,10 @@ namespace SceneRenderer
 	constexpr std::array<std::string_view, 20> kLightingTechniqueNames{ "none", "envmap", "glowmap", "parallax", "facegen",
 		"facegenRGBTint", "hair", "parallaxOcc", "MTLand", "LODLand", "snow", "multilayerParallax", "treeAnim", "LODObjects",
 		"multiIndexSparkle", "LODObjectHD", "eye", "cloud", "LODLandNoise", "MTLandLODBlend" };
+	inline constexpr std::uint32_t kLightingTechniqueHair = 6;
+	static_assert(kLightingTechniqueNames[kLightingTechniqueHair] == "hair");
+	/** @brief A Lighting pass descriptor's technique. */
+	constexpr std::uint32_t LightingTechniqueOf(std::uint32_t a_passDescriptor) { return (a_passDescriptor >> 24) & 0x3f; }
 	inline std::string_view LightingTechniqueName(std::uint32_t a_technique)
 	{
 		return a_technique == 63 ? std::string_view("refraction") : a_technique < kLightingTechniqueNames.size() ? kLightingTechniqueNames[a_technique] :
@@ -234,7 +238,7 @@ namespace SceneRenderer
 	 */
 	inline bool HairProjection(std::uint32_t a_descriptor)
 	{
-		return ((a_descriptor >> 24) & 0x3f) == 6 && (a_descriptor & kPassProjectedUV) != 0;
+		return LightingTechniqueOf(a_descriptor) == kLightingTechniqueHair && (a_descriptor & kPassProjectedUV) != 0;
 	}
 
 	/**
@@ -252,7 +256,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kFadingHint = 9;
 
 	/**
-	 * @brief Whether GetRenderPasses (AE 0x1414adfb0) gives a main pass hint 9: its fade node is fading, and it is not a decal, refraction,
+	 * @brief Whether GetRenderPasses (AE 106516) gives a main pass hint 9: its fade node is fading, and it is not a decal, refraction,
 	 * bit-19 property or a screen-door fade of an unblended property. The engine then draws it blended, without depth write or shadow bits.
 	 */
 	bool BlendFading(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord* a_property);
@@ -274,7 +278,7 @@ namespace SceneRenderer
 		const AccumulatedPass* a_accumulated, LightingDescriptors& a_out, bool a_layer = false);
 
 	/**
-	 * @brief alphaBlendMode as BSShader's alpha setup (AE FUN_14150bc80) picks it from a blending NiAlphaProperty, or 0 for pairs it leaves alone.
+	 * @brief alphaBlendMode as BSShader's alpha setup (AE 108321) picks it from a blending NiAlphaProperty, or 0 for pairs it leaves alone.
 	 */
 	std::uint32_t AlphaBlendModeOf(const SceneCapture::AlphaRecord& a_alpha);
 
@@ -309,7 +313,7 @@ namespace SceneRenderer
 	/**
 	 * @brief The palette rows class of a member's block. Only a skinless leaf whose capture is a complete particle system qualifies:
 	 * an NiParticleSystem with particle data and a capacity.
-	 * A world-space system's transform is the identity with its parent's scale (FUN_140dd4db0).
+	 * A world-space system's transform is the identity with its parent's scale (AE 74510).
 	 */
 	Api::FrameValueItemClass PaletteItemClassOf(const SceneCapture::LeafView& a_leaf);
 }

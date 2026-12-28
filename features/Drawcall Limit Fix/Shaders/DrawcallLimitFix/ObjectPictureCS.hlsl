@@ -13,8 +13,8 @@ cbuffer PictureConstants : register(b0)
 }
 
 static const uint kNoDraws = 0xFFFFFFFF;
-static const uint kSequenceBytes = 136;
-static const uint kSequenceArguments = 112;  // the instance word, with the draw's arguments after it
+static const uint kSequenceBytes = 136;      // Mirrors sizeof(DrawSequence)
+static const uint kSequenceArguments = 112;  // Mirrors offsetof(DrawSequence, indexCount) - 4. The instance word, with the draw's arguments after it
 static const uint kArgumentBytes = 24;
 
 [numthreads(64, 1, 1)] void main(uint index : SV_DispatchThreadID) {

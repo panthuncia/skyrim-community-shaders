@@ -18,8 +18,8 @@ cbuffer PixelRowsConstants : register(b0)
 	uint2 Padding;
 }
 
-// BuildDrawsLatch's frameRowsRef, two words, and frameRowsCount.
-static const uint kLatchFrameRows = 356;
+// frameRowsRef, two words, and frameRowsCount.
+static const uint kLatchFrameRows = 356;      // Mirrors offsetof(BuildDrawsLatch, frameRowsRef)
 static const uint kPixelObjectRowBytes = 48;  // sizeof(DCLFPixelObjectRow)
 // Must match numthreads times kGroups in FadePixelRows.cpp.
 static const uint kThreads = 64 * 64;

@@ -22,7 +22,7 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		// The land blend's globals in BSShaderManager::State (AE 0x142033060, SE 0x141e0ded0), and AE's 0.2.
+		// The land blend's globals in BSShaderManager::State (AE 390951, SE 513211), and AE's 0.2.
 		constexpr Engine::Offset kStateTimer{ { 390953 }, { 513213 } };            // State+0x20: timerValues[0]
 		constexpr Engine::Offset kStateLandFadeSeconds{ { 390972 }, { 513232 } };  // State+0x98: landLOFadeSeconds
 		constexpr Engine::Offset kStateOldGridCenterX{ { 390976 }, { 513236 } };   // State+0xa8: oldGridArrayCenter
@@ -138,14 +138,14 @@ namespace SceneRenderer
 		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
 		auto at = [](std::uintptr_t a_offset) { return *reinterpret_cast<const float*>(REL::Offset(a_offset).address()); };
 		// SetupGeometry for techniques 8 and 19 blends two BSShaderManager::State positions by its clock. Each runtime's own arithmetic, to match bits:
-		// AE multiplies by 0.2 (0x141ad2840) over the fade seconds, SE (FUN_1412f4e20) divides by fade seconds times 5.
+		// AE multiplies by 0.2 (AE 470010) over the fade seconds, SE (SE 100583) divides by fade seconds times 5.
 		const float elapsed = at(kStateTimer) - at(kStateGridLerpStart);
 		float t = REL::Module::IsSE() ? elapsed / (at(kStateLandFadeSeconds) * 5.0f) : elapsed * (at(kLandFadeFraction) / at(kStateLandFadeSeconds));
 		t = t <= 0.0f ? 0.0f : 1.0f <= t ? 1.0f :
 		                                   t;
 		a_landBlend[0] = (at(kStateGridCenterX) - at(kStateOldGridCenterX)) * t + at(kStateOldGridCenterX);
 		a_landBlend[1] = (at(kStateGridCenterY) - at(kStateOldGridCenterY)) * t + at(kStateOldGridCenterY);
-		// The pixel parameters' globals from FUN_1414e00c0: the two tilings and the projected-normals switch.
+		// The pixel parameters' globals from AE 107327: the two tilings and the projected-normals switch.
 		a_projectedGlobals[0] = at(Engine::Address::kProjectedTiling);
 		a_projectedGlobals[1] = at(Engine::Address::kProjectedTiling2);
 		a_projectedGlobals[2] = 0.0f;
@@ -247,7 +247,7 @@ namespace SceneRenderer
 					if (const auto colourOf = Extensions::MaterialPorts()[port].colourOf)
 						colourOf(a_property, *material, a_in.portColour);
 			}
-			// FUN_141480fc0 re-points emittanceColor as it does a Lighting property's emissiveColor.
+			// AE 105659 re-points emittanceColor as it does a Lighting property's emissiveColor.
 			if (const auto* colour = a_property.emittanceColor) {
 				a_in.hasEmissive = true;
 				a_in.emissiveKey = colour;
@@ -327,7 +327,7 @@ namespace SceneRenderer
 		using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
 		// Which components SetupGeometry writes depends on the pass.
 		const bool specular = (a_pass & 0x200u) != 0;  // the pass descriptor's Specular bit
-		// MaterialData.x is envmapLODFade at property +0x104, written for Envmap, MultilayerParallax and Eye (1414dd040).
+		// MaterialData.x is envmapLODFade at property +0x104, written for Envmap, MultilayerParallax and Eye (AE 107300).
 		const std::uint32_t technique = (a_pass >> 24) & 0x3f;
 		const bool envmap = technique == 1 || technique == 0xb || technique == 0x10;
 		auto& shading = a_out.shading;

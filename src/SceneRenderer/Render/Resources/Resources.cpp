@@ -387,7 +387,7 @@ namespace SceneRenderer::Draws
 			a_next.scene = a_from.scene;
 			a_next.sequences = a_from.sequences;
 			a_next.count = a_from.count;
-			a_next.classCounts = a_from.classCounts;
+			a_next.plainCounts = a_from.plainCounts;
 			a_next.zBucketCounts = a_from.zBucketCounts;
 			a_next.pool = a_from.pool;
 			a_next.buildDraws = a_from.buildDraws;
@@ -631,7 +631,7 @@ namespace SceneRenderer
 											  true, "cs.dclf.sequences"),
 			{ .extent = { 0, sizeof(DrawSequence), 4 }, .policy = org::services::GrowthPolicy::Headroom(0) });
 		a_state.count = CreateWords(kCountWords, true, "cs.dclf.draw-count");
-		a_state.classCounts = MakeVersioned(CreateWords(64, true, "cs.dclf.class-counts"), { .extent = { 0, 4, 4 }, .policy = org::services::GrowthPolicy::Doubling(64) });
+		a_state.plainCounts = MakeVersioned(CreateWords(64, true, "cs.dclf.plain-counts"), { .extent = { 0, 4, 4 }, .policy = org::services::GrowthPolicy::Doubling(64) });
 		// The depth segment's culling verdict, one word per object, so the colour segment draws exactly the same set.
 		const std::uint32_t objects = kInitialObjects;
 		a_state.visibility = MakeVersioned(CreateWords(objects, true, "cs.dclf.visibility"), { .extent = { 0, 4, 4 } });
@@ -863,17 +863,17 @@ namespace SceneRenderer
 		return true;
 	}
 
-	void IndirectDraws::Impl::ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets, std::uint32_t a_classMapWords)
+	void IndirectDraws::Impl::ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets, std::uint32_t a_plainMapWords)
 	{
 		auto& latches = producer.latches;
 		auto& layout = latches.main;
 		if (!latches.mainLaidOut || (a_cascades <= layout.cascades && a_shadowVolumes <= layout.shadowVolumes && a_buckets <= layout.buckets &&
-										a_classMapWords <= layout.classMapWords))
+										a_plainMapWords <= layout.plainMapWords))
 			return;
-		if (a_classMapWords > layout.classMapWords) {
-			const std::uint32_t grown = org::services::GrowthPolicy::Doubling(256).NextAs(layout.classMapWords, a_classMapWords);
-			logger::info("[DCLF] words in the main latch's bucket map: {} grown to {}", layout.classMapWords, grown);
-			layout.classMapWords = grown;
+		if (a_plainMapWords > layout.plainMapWords) {
+			const std::uint32_t grown = org::services::GrowthPolicy::Doubling(256).NextAs(layout.plainMapWords, a_plainMapWords);
+			logger::info("[DCLF] words in the main latch's bucket map: {} grown to {}", layout.plainMapWords, grown);
+			layout.plainMapWords = grown;
 		}
 		if (a_buckets > layout.buckets) {
 			const std::uint32_t grown = org::services::GrowthPolicy::Doubling(64).NextAs(layout.buckets, a_buckets);

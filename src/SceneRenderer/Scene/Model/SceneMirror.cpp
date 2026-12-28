@@ -10,6 +10,7 @@
 #include <bit>
 #include <cassert>
 #include <fmt/ranges.h>
+#include <utility>
 
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/MirrorEvents.h"
@@ -40,7 +41,7 @@ namespace SceneRenderer
 		adjust(alphas, a_alpha);
 	}
 
-	void SceneMirror::Prepare(const Records& a_records, std::uint32_t a_kind, std::uint32_t a_frame, Prepared& a_out)
+	void SceneMirror::Prepare(const Records& a_records, RecordType a_type, std::uint32_t a_frame, Prepared& a_out)
 	{
 		auto copy = [&a_records, a_frame](const auto& a_from, auto& a_into) {
 			a_into.assign(a_from.begin(), a_from.end());
@@ -52,14 +53,14 @@ namespace SceneRenderer
 				}
 			}
 		};
-		switch (a_kind) {
-		case 0:
+		switch (a_type) {
+		case RecordType::Node:
 			copy(a_records.nodes, a_out.nodes);
 			break;
-		case 1:
+		case RecordType::Geometry:
 			copy(a_records.geometries, a_out.geometries);
 			break;
-		case 2:
+		case RecordType::Property:
 			copy(a_records.properties, a_out.properties);
 			break;
 		default:
@@ -93,18 +94,18 @@ namespace SceneRenderer
 		DCLF_ZONE("CS.DCLF.Scene.Mirror.Replay");
 		// Updates numbered after this capture started may be newer than what it read.
 		for (const auto& n : a_records.nodes)
-			Replay(0, n.key, a_records.sequence);
+			Replay(RecordType::Node, n.key, a_records.sequence);
 		// A leaf update's capture, replayed with its geometry, which goes on with the geometry's later updates itself.
 		if (!replaying)
 			for (const auto& g : a_records.geometries)
-				Replay(1, g.key, a_records.sequence);
+				Replay(RecordType::Geometry, g.key, a_records.sequence);
 		for (const auto& p : a_records.properties)
-			Replay(2, p.key, a_records.sequence);
+			Replay(RecordType::Property, p.key, a_records.sequence);
 		for (const auto& a : a_records.alphas)
-			Replay(3, a.key, a_records.sequence);
+			Replay(RecordType::Alpha, a.key, a_records.sequence);
 	}
 
-	void SceneMirror::NoteChange(const void* a_key, std::uint8_t a_type, std::uint32_t a_fields)
+	void SceneMirror::NoteChange(const void* a_key, RecordType a_type, std::uint32_t a_fields)
 	{
 		if (a_fields)
 			changes[Key(a_key, a_type)] |= a_fields;
@@ -135,7 +136,7 @@ namespace SceneRenderer
 			}
 			if constexpr (!std::is_same_v<Record, NodeRecord>)
 				if (a_record.key)
-					NoteChange(a_captured.key, std::is_same_v<Record, PropertyRecord> ? 2 : 3, a_record.Differ(a_captured));
+					NoteChange(a_captured.key, std::is_same_v<Record, PropertyRecord> ? RecordType::Property : RecordType::Alpha, a_record.Differ(a_captured));
 			if constexpr (requires { a_record.children; })
 				if (a_record.key)
 					NoteDropped(a_record, a_captured, sequence);
@@ -176,7 +177,7 @@ namespace SceneRenderer
 			auto [it, inserted] = geometries.try_emplace(g.key);
 			const void* meshBefore = it->second.rendererData;
 			if (!inserted) {
-				NoteChange(g.key, 1, it->second.Differ(g));
+				NoteChange(g.key, RecordType::Geometry, it->second.Differ(g));
 				Use(it->second.property, it->second.layerProperty, it->second.alpha, -1);
 				if (it->second.skin && it->second.skin != g.skin)
 					UnlinkSkin(it->second.skin, g.key);
@@ -401,15 +402,19 @@ namespace SceneRenderer
 		--detached;
 	}
 
-	std::pair<std::uint8_t, const void*> SceneMirror::TypeOf(const SceneCapture::Update& a_update)
+	RecordKey SceneMirror::TypeOf(const SceneCapture::Update& a_update)
 	{
 		return std::visit(
-			[&](const auto& a_record) -> std::pair<std::uint8_t, const void*> {
+			[&](const auto& a_record) -> RecordKey {
 				using T = std::decay_t<decltype(a_record)>;
-				return { static_cast<std::uint8_t>(std::is_same_v<T, NodeRecord> ? 0 : std::is_same_v<T, GeometryRecord> ? 1 :
-																				   std::is_same_v<T, PropertyRecord>     ? 2 :
-																														   3),
-					a_record.key };
+				if constexpr (std::is_same_v<T, NodeRecord>)
+					return { RecordType::Node, a_record.key };
+				else if constexpr (std::is_same_v<T, GeometryRecord>)
+					return { RecordType::Geometry, a_record.key };
+				else if constexpr (std::is_same_v<T, PropertyRecord>)
+					return { RecordType::Property, a_record.key };
+				else
+					return { RecordType::Alpha, a_record.key };
 			},
 			a_update.record);
 	}
@@ -455,20 +460,20 @@ namespace SceneRenderer
 		recent.push_back(Recent{ batch, a_key, previous, std::move(a_update) });
 	}
 
-	std::pair<std::uint8_t, const void*> SceneMirror::Update(const SceneCapture::Update& a_update)
+	RecordKey SceneMirror::Update(const SceneCapture::Update& a_update)
 	{
 		SceneCapture::Update copy = a_update;
 		return UpdateTaking(copy);
 	}
 
-	std::pair<std::uint8_t, const void*> SceneMirror::UpdateTaking(SceneCapture::Update& a_update)
+	RecordKey SceneMirror::UpdateTaking(SceneCapture::Update& a_update)
 	{
 		++writes;
 		++updates;
 		const auto [type, key] = TypeOf(a_update);
 		const auto* named = std::get_if<GeometryRecord>(&a_update.record);
 		const void* skin = named && !key ? named->skin : nullptr;
-		std::pair<std::uint8_t, const void*> result{ type, nullptr };
+		RecordKey result{ type, nullptr };
 		std::vector<const void*> sharers;
 		if (skin) {
 			sharers = GeometriesOfSkin(skin);
@@ -496,7 +501,7 @@ namespace SceneRenderer
 				if (!skin)
 					Replay(type, object, sequence);
 				for (const void* sharer : sharers)
-					Replay(1, sharer, sequence);
+					Replay(RecordType::Geometry, sharer, sequence);
 			}
 		}
 		return result;
@@ -526,13 +531,13 @@ namespace SceneRenderer
 		UpdateRecord(update);
 	}
 
-	void SceneMirror::Replay(std::uint8_t a_type, const void* a_key, std::uint64_t a_after)
+	void SceneMirror::Replay(RecordType a_type, const void* a_key, std::uint64_t a_after)
 	{
 		std::vector<const SceneCapture::Update*> later;
 		Later(Key(a_key, a_type), a_after, later);
 		// Updates of a skin at an address a geometry had before, and the other way round, are not this object's.
-		std::erase_if(later, [&](const auto* a_update) { return TypeOf(*a_update).second != a_key; });
-		if (a_type == 1) {
+		std::erase_if(later, [&](const auto* a_update) { return TypeOf(*a_update).key != a_key; });
+		if (a_type == RecordType::Geometry) {
 			// Its skin's updates too: of the one it has, and of each one a later update gives it.
 			std::vector<const void*> skins;
 			auto add = [&](const void* a_skin) {
@@ -551,8 +556,8 @@ namespace SceneRenderer
 			}
 			const std::size_t own = later.size();
 			for (const void* skin : skins)
-				Later(Key(skin, 1), a_after, later);
-			later.erase(std::remove_if(later.begin() + static_cast<std::ptrdiff_t>(own), later.end(), [](const auto* a_update) { return TypeOf(*a_update).second != nullptr; }),
+				Later(Key(skin, RecordType::Geometry), a_after, later);
+			later.erase(std::remove_if(later.begin() + static_cast<std::ptrdiff_t>(own), later.end(), [](const auto* a_update) { return TypeOf(*a_update).key != nullptr; }),
 				later.end());
 		}
 		if (later.empty())
@@ -563,7 +568,7 @@ namespace SceneRenderer
 		const bool outer = std::exchange(replaying, true);
 		for (const auto* update : later) {
 			++replayed;
-			if (TypeOf(*update).second)
+			if (TypeOf(*update).key)
 				UpdateRecord(*update);
 			else
 				UpdateSharer(*update, a_key);
@@ -571,7 +576,7 @@ namespace SceneRenderer
 		replaying = outer;
 	}
 
-	std::pair<std::uint8_t, const void*> SceneMirror::UpdateRecord(const SceneCapture::Update& a_update)
+	RecordKey SceneMirror::UpdateRecord(const SceneCapture::Update& a_update)
 	{
 		auto [type, key] = TypeOf(a_update);
 		bool held = false;
@@ -646,12 +651,12 @@ namespace SceneRenderer
 			++updatesUnheld;
 			return { type, nullptr };
 		}
-		if (a_update.leaf && !(a_update.sequence && type == 1 && geometries.contains(key) && a_update.sequence < geometries.find(key)->second.sequence)) {
+		if (a_update.leaf && !(a_update.sequence && type == RecordType::Geometry && geometries.contains(key) && a_update.sequence < geometries.find(key)->second.sequence)) {
 			Apply(*a_update.leaf);
 			--applied;
 		}
 		for (std::uint32_t bits = a_update.fields; bits; bits &= bits - 1)
-			++updated[type][std::countr_zero(bits)];
+			++updated[std::to_underlying(type)][std::countr_zero(bits)];
 		return { type, key };
 	}
 
@@ -690,7 +695,7 @@ namespace SceneRenderer
 			a_to.skinData = a_from.skinData;
 			a_to.boneCount = a_from.boneCount;
 			a_to.mesh = a_from.mesh;
-			NoteChange(a_to.key, 1, GeometryRecord::kSkin);
+			NoteChange(a_to.key, RecordType::Geometry, GeometryRecord::kSkin);
 		};
 		if (a_sequence < sharers.sequence) {
 			for (const void* key : sharers.geometries)
@@ -754,7 +759,7 @@ namespace SceneRenderer
 			TakeMaterialValues(key, newer, 0);
 			// The property's own later updates go on again.
 			if (oldest < recentNewest)
-				Replay(2, key, oldest);
+				Replay(RecordType::Property, key, oldest);
 		}
 	}
 
@@ -788,7 +793,7 @@ namespace SceneRenderer
 			record.diffuseView = diffuse.view.get();
 			record.diffuseHeld = diffuse.view;
 		}
-		NoteChange(a_property, 2, fields);
+		NoteChange(a_property, RecordType::Property, fields);
 	}
 
 	void SceneMirror::IndexMaterial(const void* a_property, const void* a_before, const void* a_after)

@@ -4,9 +4,12 @@
 // instead of per-pipeline constants, the object, shading and placement rows, and cbuffer packing.
 // Sample* read the engine on the thread that captures it. The rest are pure.
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -32,28 +35,28 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kPerMaterial = 1;
 	inline constexpr std::uint32_t kPerGeometry = 2;
 
-	// Lighting variable indices (ShaderConstants::LightingVS / LightingPS).
-	inline constexpr std::uint32_t kVSWorld = 0;
-	inline constexpr std::uint32_t kVSPreviousWorld = 1;
-	inline constexpr std::uint32_t kVSLandBlendParams = 3;  // MTLand, per object
-	inline constexpr std::uint32_t kVSTreeParams = 4;       // TreeAnim wind, per object
-	inline constexpr std::uint32_t kVSWindTimers = 5;
-	inline constexpr std::uint32_t kVSTextureProj = 6;       // ProjectedUV, per object
-	inline constexpr std::uint32_t kVSLeftEyeCenter = 9;     // first PerMaterial VS variable
-	inline constexpr std::uint32_t kVSTexcoordOffset = 11;   // the frame's, because texture transforms patch the rows
-	inline constexpr std::uint32_t kVSHighDetailRange = 12;  // first PerTechnique VS variable
-	inline constexpr std::uint32_t kPSNumLights = 0;
-	inline constexpr std::uint32_t kPSPointLightPosition = 1;
-	inline constexpr std::uint32_t kPSPointLightColor = 2;
-	inline constexpr std::uint32_t kPSDirLightDirection = 3;  // first PerGeometry PS variable
-	inline constexpr std::uint32_t kPSMaterialData = 7;
-	inline constexpr std::uint32_t kPSEmitColor = 8;
-	inline constexpr std::uint32_t kPSShadowLightMaskSelect = 10;
-	inline constexpr std::uint32_t kPSProjectedUVParams = 12;  // ProjectedUV, per object: 12, 13 (colour), 14 (globals)
-	inline constexpr std::uint32_t kPSSSRParams = 16;
-	inline constexpr std::uint32_t kPSFogColor = 19;      // first PerTechnique PS variable
-	inline constexpr std::uint32_t kPSLODTexParams = 24;  // first PerMaterial PS variable
-	inline constexpr std::uint32_t kPSIBLParams = 29;     // read by no Lighting stage. A record keeps its first.
+	// Lighting variable indices.
+	inline constexpr std::uint32_t kVSWorld = VSVariable("World");
+	inline constexpr std::uint32_t kVSPreviousWorld = VSVariable("PreviousWorld");
+	inline constexpr std::uint32_t kVSLandBlendParams = VSVariable("LandBlendParams");  // MTLand, per object
+	inline constexpr std::uint32_t kVSTreeParams = VSVariable("TreeParams");            // TreeAnim wind, per object
+	inline constexpr std::uint32_t kVSWindTimers = VSVariable("WindTimers");
+	inline constexpr std::uint32_t kVSTextureProj = VSVariable("TextureProj");          // ProjectedUV, per object
+	inline constexpr std::uint32_t kVSLeftEyeCenter = VSVariable("LeftEyeCenter");      // first PerMaterial VS variable
+	inline constexpr std::uint32_t kVSTexcoordOffset = VSVariable("TexcoordOffset");    // the frame's, because texture transforms patch the rows
+	inline constexpr std::uint32_t kVSHighDetailRange = VSVariable("HighDetailRange");  // first PerTechnique VS variable
+	inline constexpr std::uint32_t kPSNumLights = PSVariable("NumLightNumShadowLight");
+	inline constexpr std::uint32_t kPSPointLightPosition = PSVariable("PointLightPosition");
+	inline constexpr std::uint32_t kPSPointLightColor = PSVariable("PointLightColor");
+	inline constexpr std::uint32_t kPSDirLightDirection = PSVariable("DirLightDirection");  // first PerGeometry PS variable
+	inline constexpr std::uint32_t kPSMaterialData = PSVariable("MaterialData");
+	inline constexpr std::uint32_t kPSEmitColor = PSVariable("EmitColor");
+	inline constexpr std::uint32_t kPSShadowLightMaskSelect = PSVariable("ShadowLightMaskSelect");
+	inline constexpr std::uint32_t kPSProjectedUVParams = PSVariable("ProjectedUVParams");  // ProjectedUV, per object: 12, 13 (colour), 14 (globals)
+	inline constexpr std::uint32_t kPSSSRParams = PSVariable("SSRParams");
+	inline constexpr std::uint32_t kPSFogColor = PSVariable("FogColor");          // first PerTechnique PS variable
+	inline constexpr std::uint32_t kPSLODTexParams = PSVariable("LODTexParams");  // first PerMaterial PS variable
+	inline constexpr std::uint32_t kPSIBLParams = PSVariable("IBLParams");        // read by no Lighting stage. A record keeps its first.
 
 	constexpr std::uint64_t VariableBits(std::uint32_t a_first, std::uint32_t a_last)
 	{
@@ -67,7 +70,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kVSFirstVariable[3] = { kVSHighDetailRange, kVSLeftEyeCenter, kVSWorld };
 	inline constexpr std::uint32_t kPSFirstVariable[3] = { kPSFogColor, kPSLODTexParams, kPSDirLightDirection };
 
-	inline constexpr std::uint32_t kVSEyePosition = 2;
+	inline constexpr std::uint32_t kVSEyePosition = VSVariable("EyePosition");
 	// The bindless pixel stage reads these from DCLFFrameLighting in PS b13, so no pipeline's block changes with the sun.
 	inline constexpr std::uint32_t kFrameLightingRegister = 13;
 	inline constexpr std::uint32_t kFrameLightingRows = 6;
@@ -113,7 +116,7 @@ namespace SceneRenderer
 
 	/**
 	 * @brief The ProjectedUV projection, row-major: the engine's fixed rotation about Z, from absolute world space. SetupGeometry moves it
-	 * to the eye and FUN_1414aaf10 takes the eye away again, so it has no translation.
+	 * to the eye and AE 106462 takes the eye away again, so it has no translation.
 	 */
 	inline constexpr std::array<float, 16> kProjectedUvProjection{ 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
 
@@ -127,7 +130,7 @@ namespace SceneRenderer
 		float landBlend[4]{};
 		// VS b13 c4-c7: TextureProj's rows are the columns of World x this, or this alone for Envmap.
 		std::array<float, 16> projection = kProjectedUvProjection;
-		// PS b13 c16: ProjectedUVParams3 from FUN_1414e00c0's globals: diffuse and detail tiling, 0, and the projected-normals switch.
+		// PS b13 c16: ProjectedUVParams3 from AE 107327's globals: diffuse and detail tiling, 0, and the projected-normals switch.
 		float projectedGlobals[4]{};
 	};
 	static_assert(sizeof(ExtrasFrame) == 96);
@@ -143,7 +146,7 @@ namespace SceneRenderer
 	inline constexpr float kTextureProjWorld = 0.0f, kTextureProjProjection = 1.0f, kTextureProjShape = 2.0f;
 	/**
 	 * @brief Writes the TextureProj and ProjectedUVParams rows of a ProjectedUV pass of a_property on a_leaf into its extras rows
-	 * (kExtraRow*), as SetupGeometry's ProjectedUV block and FUN_1414e00c0 make them, and returns the kTextureProj* they are for.
+	 * (kExtraRow*), as SetupGeometry's ProjectedUV block and AE 107327 make them, and returns the kTextureProj* they are for.
 	 */
 	float WriteProjectedRows(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord& a_property, std::uint32_t a_technique, std::span<float, kExtraRows * 4> a_rows);
 
@@ -186,7 +189,7 @@ namespace SceneRenderer
 		std::uint32_t written;
 		// Advanced Skin's row in its material table (Integrations/AdvancedSkin/SkinMaterials.cpp), zero for the disabled profile.
 		std::uint32_t skinMaterial;
-		// The water material row set's row (Features/Water/Scene/WaterRows.cpp), zero for none. A shading field, so samples leave it.
+		// The water material row set's row (Features/Water/Scene/WaterSceneRows.cpp), zero for none. A shading field, so samples leave it.
 		std::uint32_t waterMaterial;
 		std::uint32_t padding;
 		// The feature block. The shading contribution that claims it derives the first blockWords, such as TreeWind's TreeParams and WindTimers.xy,
@@ -280,7 +283,7 @@ namespace SceneRenderer
 	}
 	/**
 	 * @brief Whether a_key's family keeps the alpha threshold as its reference whatever the alpha test.
-	 * This is the Effect Blood permutation, whose AlphaTestRef.x SetupGeometry (0x1414eab10) writes as threshold / 255.
+	 * This is the Effect Blood permutation, whose AlphaTestRef.x SetupGeometry (AE 107527) writes as threshold / 255.
 	 */
 	inline bool FamilyAlphaRefKey(const PipelineKey& a_key) { return (a_key.passDescriptor & Extensions::FamilyRules(a_key.rasterFlags).records.alphaRefPassBits) != 0; }
 	/** @brief The alpha test reference: threshold / 255 when alpha tested or a Blood effect, else 0. */
@@ -317,7 +320,7 @@ namespace SceneRenderer
 		float sunEntry[4];
 		// The fade-out tests' centre and the draw's LOD fades' centre.
 		float lodFadeNode[4];
-		// The forward sort key. A blended leaf under a BSOrderedNode draws in that node's group by depth and child order, per FUN_1414b39d0.
+		// The forward sort key. A blended leaf under a BSOrderedNode draws in that node's group by depth and child order, per AE 106585.
 		// Holds the nearest such node's bound centre, and in w as int bits the leaf's 1-based depth-first ordinal. All 0 otherwise.
 		float forwardSort[4];
 	};
@@ -325,6 +328,13 @@ namespace SceneRenderer
 	// A placement's bound radius while its ticket hides it (the player's third-person body after a pov switch to first person). Every
 	// view's cull drops the row: BuildDrawsCS's BuildInput and the CPU pipeline's lane test.
 	inline constexpr float kHiddenBoundRadius = -1.0f;
+	/** @brief A placement's sun entry without a listed root: a sphere that every cascade takes. */
+	inline constexpr std::array<float, 4> kUnboundedSunEntry{ 0.0f, 0.0f, 0.0f, (std::numeric_limits<float>::max)() };
+	/** @brief forwardSort's w for a leaf's depth-first a_index under its node. a_lastFirst for a fading root's parts, which draw last child first. */
+	inline float ForwardSortOrdinal(std::uint32_t a_index, bool a_lastFirst)
+	{
+		return std::bit_cast<float>((a_lastFirst ? 0xFFFFu - (std::min)(a_index, 0xFFFEu) : a_index) + 1);
+	}
 	// Must match the shaders' float4 row indices.
 	static_assert(offsetof(BindlessPlacement, bound) == 6 * 16 && offsetof(BindlessPlacement, sunEntry) == 7 * 16 && offsetof(BindlessPlacement, lodFadeNode) == 8 * 16 &&
 				  offsetof(BindlessPlacement, forwardSort) == 9 * 16);

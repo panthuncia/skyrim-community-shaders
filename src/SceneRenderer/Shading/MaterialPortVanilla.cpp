@@ -21,7 +21,7 @@ namespace SceneRenderer::MaterialPort
 {
 	namespace
 	{
-		// BSLightingShader technique flags (+0x94) SetupMaterial (1414dc310) tests.
+		// BSLightingShader technique flags (+0x94) SetupMaterial (AE 107298) tests.
 		constexpr std::uint32_t kModelSpaceNormals = 1u << 2;
 		constexpr std::uint32_t kSpecular = 1u << 9;
 		constexpr std::uint32_t kSoftLighting = 1u << 10;
@@ -31,25 +31,25 @@ namespace SceneRenderer::MaterialPort
 		constexpr std::uint32_t kSnow = 1u << 21;
 		constexpr std::uint32_t kCharacterLight = 1u << 22;
 
-		// Lighting variable indices (kLightingVSNames, kLightingPSNames). VS through 0x14202aeb8 +0x50 +i, PS through 0x14202aec0 +0x40 +i.
-		constexpr std::uint32_t kVSLeftEyeCenter = 9;
-		constexpr std::uint32_t kVSRightEyeCenter = 10;
-		constexpr std::uint32_t kPSEnvmapData = 21;
-		constexpr std::uint32_t kPSParallaxOccData = 22;
-		constexpr std::uint32_t kPSTintColor = 23;
-		constexpr std::uint32_t kPSLODTexParams = 24;
-		constexpr std::uint32_t kPSSpecularColor = 25;
-		constexpr std::uint32_t kPSSparkleParams = 26;
-		constexpr std::uint32_t kPSMultiLayerParallaxData = 27;
-		constexpr std::uint32_t kPSLightingEffectParams = 28;
-		constexpr std::uint32_t kPSLandscape1to4IsSnow = 30;
-		constexpr std::uint32_t kPSLandscape5to6IsSnow = 31;
-		constexpr std::uint32_t kPSLandscape1to4IsSpecPower = 32;
-		constexpr std::uint32_t kPSLandscape5to6IsSpecPower = 33;
-		constexpr std::uint32_t kPSSnowRimLightParameters = 34;
-		constexpr std::uint32_t kPSCharacterLightParams = 35;
+		// Lighting variable indices (kLightingVSNames, kLightingPSNames). VS through AE 388906 +0x50 +i, PS through AE 388907 +0x40 +i.
+		constexpr std::uint32_t kVSLeftEyeCenter = VSVariable("LeftEyeCenter");
+		constexpr std::uint32_t kVSRightEyeCenter = VSVariable("RightEyeCenter");
+		constexpr std::uint32_t kPSEnvmapData = PSVariable("EnvmapData");
+		constexpr std::uint32_t kPSParallaxOccData = PSVariable("ParallaxOccData");
+		constexpr std::uint32_t kPSTintColor = PSVariable("TintColor");
+		constexpr std::uint32_t kPSLODTexParams = PSVariable("LODTexParams");
+		constexpr std::uint32_t kPSSpecularColor = PSVariable("SpecularColor");
+		constexpr std::uint32_t kPSSparkleParams = PSVariable("SparkleParams");
+		constexpr std::uint32_t kPSMultiLayerParallaxData = PSVariable("MultiLayerParallaxData");
+		constexpr std::uint32_t kPSLightingEffectParams = PSVariable("LightingEffectParams");
+		constexpr std::uint32_t kPSLandscape1to4IsSnow = PSVariable("LandscapeTexture1to4IsSnow");
+		constexpr std::uint32_t kPSLandscape5to6IsSnow = PSVariable("LandscapeTexture5to6IsSnow");
+		constexpr std::uint32_t kPSLandscape1to4IsSpecPower = PSVariable("LandscapeTexture1to4IsSpecPower");
+		constexpr std::uint32_t kPSLandscape5to6IsSpecPower = PSVariable("LandscapeTexture5to6IsSpecPower");
+		constexpr std::uint32_t kPSSnowRimLightParameters = PSVariable("SnowRimLightParameters");
+		constexpr std::uint32_t kPSCharacterLightParams = PSVariable("CharacterLightParams");
 
-		// BSLightingShaderMaterialBase fields SetupMaterial reads (offsets verified in 1414dc310).
+		// BSLightingShaderMaterialBase fields SetupMaterial reads (offsets verified in AE 107298).
 		constexpr std::uint16_t kDiffuse = 0x48;
 		constexpr std::uint16_t kDiffuseRenderTarget = 0x50;  // int, -1: the diffuse texture
 		constexpr std::uint16_t kNormal = 0x58;
@@ -57,7 +57,7 @@ namespace SceneRenderer::MaterialPort
 		constexpr std::uint16_t kSpecularBackLighting = 0x68;
 		constexpr std::uint16_t kTextureClampMode = 0x70;
 
-		// Module globals SampleVanillaFrame reads, for AE 1.6.1170 and SE 1.5.97. VanillaFrame's comments name each by its AE address.
+		// Module globals SampleVanillaFrame reads, for AE 1.6.1170 and SE 1.5.97. VanillaFrame's comments name each by its AE id.
 		constexpr Engine::Offset kTechniqueByte12{ { 390937 }, { 513196 } };
 		constexpr Engine::Offset kTechniqueByte7{ { 391632 }, { 513692 } };
 		constexpr Engine::Offset kTextureTransformBuffer{ { 391006 }, { 513265 } };  // BSShaderManager::State+0x120
@@ -73,7 +73,7 @@ namespace SceneRenderer::MaterialPort
 		constexpr Engine::Offset kEnvMaskDefault{ { 411503 }, { 525021 } };
 		constexpr Engine::Offset kRenderTargetViews{ { 411399 }, { 524913 } };  // the renderer's render targets' SRVs, 0x30 apart
 
-		constexpr std::uint32_t kOneBits = 0x3f800000u;  // gFloatOne, 0x141ad2870
+		constexpr std::uint32_t kOneBits = 0x3f800000u;  // gFloatOne, AE 186482
 		constexpr std::uint32_t kZeroBits = 0u;
 
 		/** @brief A vanilla material class: its vtable, its size from its Create's allocation, and its NiSourceTexture fields. */
@@ -107,7 +107,7 @@ namespace SceneRenderer::MaterialPort
 
 		const std::array<VanillaClass, 14>& Classes()
 		{
-			// Sizes come from each Create: Landscape (1414bb140) allocates 0x158 and LODLandscape (1414bb7e0) 200.
+			// Sizes come from each Create: Landscape (AE 106811) allocates 0x158 and LODLandscape (AE 106819) 200.
 			// CommonLib puts LODLandscape's floats at 0xb4, but SetupMaterial reads them at 0xb8..0xc0, with the noise texture at 0xb0.
 			// In Engine::LightingMaterialVtables' order.
 			const auto& v = Engine::LightingMaterialVtables();
@@ -173,7 +173,7 @@ namespace SceneRenderer::MaterialPort
 				}
 				return m.HasTexture(a_offset);
 			}
-			// A texture field the engine dereferences without a null test (FUN_1414e0460, FUN_1414e06b0, the inline binds).
+			// A texture field the engine dereferences without a null test (AE 107329, AE 107346, the inline binds).
 			// The view comes from rendererTexture +0x48, then +0x10. Null when there is no renderer texture.
 			ID3D11ShaderResourceView* Texture(std::uint16_t a_offset)
 			{
@@ -207,21 +207,21 @@ namespace SceneRenderer::MaterialPort
 			}
 			void SetFilter(std::uint32_t a_slot, std::uint32_t a_mode) { out.filterModes[a_slot] = a_mode; }
 
-			/** @brief FUN_1414e0460(slot, texture, material): the texture's view, with the material's textureClampMode at +0x70. */
+			/** @brief AE 107329(slot, texture, material): the texture's view, with the material's textureClampMode at +0x70. */
 			void Bind(std::uint32_t a_slot, std::uint16_t a_offset)
 			{
 				SetTexture(a_slot, Texture(a_offset));
 				SetAddress(a_slot, Bits(kTextureClampMode));
 			}
-			/** @brief FUN_1414e06b0: the envmap cube in t4, with textureClampMode. */
+			/** @brief AE 107346: the envmap cube in t4, with textureClampMode. */
 			void BindCube(std::uint16_t a_offset) { Bind(4, a_offset); }
-			/** @brief NiSourceTexture__sub (1414e0710): the envmap mask in t5, or the default texture (0x14328ccb8) without one. */
+			/** @brief NiSourceTexture__sub (AE 107347): the envmap mask in t5, or the default texture (AE 411503) without one. */
 			void BindMask(std::uint16_t a_offset)
 			{
 				SetTexture(5, Has(a_offset) ? m.View(a_offset) : frame.envMaskDefaultView);
 				SetAddress(5, Bits(kTextureClampMode));
 			}
-			/** @brief A render target's SRV at 0x143289230 + 0x30 * index. An index outside the array fails. */
+			/** @brief A render target's SRV at AE 411399 + 0x30 * index. An index outside the array fails. */
 			ID3D11ShaderResourceView* RenderTarget(std::int32_t a_index)
 			{
 				if (a_index < 0 || static_cast<std::uint32_t>(a_index) >= VanillaRenderTargets()) {
@@ -252,7 +252,7 @@ namespace SceneRenderer::MaterialPort
 			p.PSCopy(kPSLODTexParams, 1, 0x14c);
 			p.PS(kPSLODTexParams, 2, a_frame.lodTexParamsZ ? kOneBits : kZeroBits);
 			p.PSCopy(kPSLODTexParams, 3, 0x150);
-			// Base diffuse t0 and normal t7, inline with no address mode, because SetupTechnique (1414db810) set every slot's to 3 just before.
+			// Base diffuse t0 and normal t7, inline with no address mode, because SetupTechnique (AE 107297) set every slot's to 3 just before.
 			p.SetTexture(0, p.Texture(kDiffuse));
 			p.SetAddress(0, 3);
 			p.SetTexture(7, p.Texture(kNormal));
@@ -271,7 +271,7 @@ namespace SceneRenderer::MaterialPort
 				p.SetTexture(13, p.m.View(0xf8));
 				p.SetAddress(13, 0);
 			}
-			if (p.Has(0x100))  // noise in t15 through FUN_1414e0460
+			if (p.Has(0x100))  // noise in t15 through AE 107329
 				p.Bind(15, 0x100);
 			// LandscapeTexture1to4IsSpecPower is +0x130..+0x13c. 5to6 is (+0x140, +0x144, 0, 0).
 			p.PSCopy(kPSLandscape1to4IsSpecPower, 1, 0x134);
@@ -283,7 +283,7 @@ namespace SceneRenderer::MaterialPort
 			p.PS(kPSLandscape5to6IsSpecPower, 2, kZeroBits);
 			p.PS(kPSLandscape5to6IsSpecPower, 3, kZeroBits);
 			if (d & kSnow) {
-				// 1to4IsSnow is +0x118..+0x124. 5to6IsSnow is (+0x128, +0x12c, byte 0x142035548, 1 / (float)int 0x1420355f0).
+				// 1to4IsSnow is +0x118..+0x124. 5to6IsSnow is (+0x128, +0x12c, byte AE 391641, 1 / (float)int AE 391662).
 				p.PSCopy(kPSLandscape1to4IsSnow, 1, 0x11c);
 				p.PSCopy(kPSLandscape1to4IsSnow, 2, 0x120);
 				p.PSCopy(kPSLandscape1to4IsSnow, 3, 0x124);
@@ -291,7 +291,7 @@ namespace SceneRenderer::MaterialPort
 				p.PSCopy(kPSLandscape5to6IsSnow, 1, 0x12c);
 				p.PS(kPSLandscape5to6IsSnow, 2, a_frame.landSnowZ ? kOneBits : kZeroBits);
 				p.PSCopy(kPSLandscape5to6IsSnow, 0, 0x128);
-				// cvtdq2ps then divss, as at 1414dc8d9.
+				// cvtdq2ps then divss, as at AE 107298 + 0x5c9.
 				p.PSFloat(kPSLandscape5to6IsSnow, 3, std::bit_cast<float>(kOneBits) / static_cast<float>(a_frame.landSnowDivisor));
 			}
 			return true;
@@ -337,7 +337,7 @@ namespace SceneRenderer::MaterialPort
 				a_bindBase = false;
 				break;
 			case 9:     // LODLand
-			case 0x12:  // LODLandNoise: LODTexParams = (+0xb8, +0xbc, byte 0x142032fda, +0xc0)
+			case 0x12:  // LODLandNoise: LODTexParams = (+0xb8, +0xbc, byte AE 390936, +0xc0)
 				p.PSCopy(kPSLODTexParams, 0, 0xb8);
 				p.PSCopy(kPSLODTexParams, 1, 0xbc);
 				p.PS(kPSLODTexParams, 2, a_frame.lodTexParamsZ ? kOneBits : kZeroBits);
@@ -364,7 +364,7 @@ namespace SceneRenderer::MaterialPort
 			case 0xe:  // MultiIndexSparkle: SparkleParams = +0xa0..+0xac
 				// The engine reads these on any class. A plain material under kMultiIndexSnow | kProjectedUV, such as vanilla glaciers and ice, ends at 0xa0,
 				// so the engine reads the next heap object and the sparkle is almost always off by accident.
-				// DCLF uses the Snow class's constructor default (1, 1, 1, 1; FUN_1412d38f0), or zeros with the toggle off.
+				// DCLF uses the Snow class's constructor default (1, 1, 1, 1; SE 100118), or zeros with the toggle off.
 				if (p.c.size < 0xb0) {
 					const float sparkle = a_frame.plainSnowSparkle ? 1.0f : 0.0f;
 					for (std::uint32_t i = 0; i < 4; ++i)
@@ -455,7 +455,7 @@ namespace SceneRenderer::MaterialPort
 				for (std::uint32_t i = 0; i < 4; ++i)
 					p.PSFloat(kPSCharacterLightParams, i, a_frame.fullBright ? a_frame.characterLight[i] : 0.0f);
 			}
-			// SetupGeometry binds the world map's normals (1414de0b1). It runs after SetupMaterial, so they replace a soft light texture in t12.
+			// SetupGeometry binds the world map's normals (AE 107300 + 0x1071). It runs after SetupMaterial, so they replace a soft light texture in t12.
 			// The engine sets no filter mode there, so the slots keep the land's or the default, both anisotropic.
 			if (d & kWorldMap)
 				for (std::uint32_t i = 0; i < 2; ++i) {
@@ -510,7 +510,7 @@ namespace SceneRenderer::MaterialPort
 		frame.envMaskDefaultView = ViewOf(*reinterpret_cast<const void* const*>(raw(kEnvMaskDefault)));
 		const auto& shaderState = RE::BSShaderManager::State::GetSingleton();
 		frame.worldMapOverlayViews = { ViewOf(shaderState.worldMapOverlayNormal.get()), ViewOf(shaderState.worldMapOverlayNormalSnow.get()) };
-		// SetupMaterial reads the render target SRV at 0x143289230 + 0x30 * index (1414dcdc9, 1414dcee8).
+		// SetupMaterial reads the render target SRV at AE 411399 + 0x30 * index (AE 107298 + 0xab9, AE 107298 + 0xbd8).
 		for (std::uint32_t i = 0, count = VanillaRenderTargets(); i < count; ++i)
 			frame.renderTargetViews[i] = *reinterpret_cast<ID3D11ShaderResourceView* const*>(raw(kRenderTargetViews + 0x30 * i));
 		frame.sampled = true;
@@ -519,7 +519,7 @@ namespace SceneRenderer::MaterialPort
 
 	ID3D11ShaderResourceView* ViewOf(const void* a_texture)
 	{
-		// NiSourceTexture +0x48 is the renderer texture, then +0x10 its SRV, as FUN_1414e0460 and the inline binds read them.
+		// NiSourceTexture +0x48 is the renderer texture, then +0x10 its SRV, as AE 107329 and the inline binds read them.
 		if (!a_texture)
 			return nullptr;
 		const auto* rendererTexture = *reinterpret_cast<const std::byte* const*>(static_cast<const std::byte*>(a_texture) + 0x48);

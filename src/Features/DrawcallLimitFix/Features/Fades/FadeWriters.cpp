@@ -38,7 +38,6 @@ namespace DCLF::Features::Fades
 		using namespace Engine;
 
 		// Field offsets are the same on SE and AE. These are fields BSFadeNode::OnVisible (AE 105485) reads.
-		constexpr std::uint32_t kFlagFadeSettled = 1u << 15;
 		constexpr std::size_t kFadeAmount = 0x100;
 		constexpr std::size_t kCurrentFade = 0x130;
 		constexpr SceneRenderer::Engine::Offset kAnimatedFadeCallSite{ { 19384, 0xe4 }, { 18972, 0xe4 } };  // AE 19384 (UpdateAnimationJob) -> AE 105486

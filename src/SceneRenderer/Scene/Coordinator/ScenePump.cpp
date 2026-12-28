@@ -71,8 +71,7 @@ namespace SceneRenderer
 	{
 		static_assert(static_cast<std::uint32_t>(SceneWake::Count) <= 32, "a bit per source");
 		// A load pushes thousands of events a frame, so during a load they drain once a Present instead.
-		const bool engineEvent = a_source >= SceneWake::Attach && a_source <= SceneWake::SwitchEvent;
-		if (engineEvent && scenePassesLoading.load(std::memory_order_relaxed))
+		if (IsEngineEvent(a_source) && scenePassesLoading.load(std::memory_order_relaxed))
 			return;
 		// Inside the frame's render the engine sets and undoes these for its own views, so the frame's next pass takes them.
 		// An attach, a detach or a switch still wakes.
@@ -279,13 +278,10 @@ namespace SceneRenderer::Scene
 				reason(PublishReason::Frame), reason(PublishReason::Taken), reason(PublishReason::First), p.deferred, p.folded,
 				p.claimsReplayed, static_cast<double>(p.claimsKeys) / static_cast<double>((std::max)(p.claimsReplayed, std::uint64_t(1))), p.claimsWhole,
 				p.claimsShared, p.restMs / publications);
-			static constexpr std::array<const char*, std::tuple_size_v<decltype(PublishKey::words)> + 2> kKeyNames{ "tables generation", "change log",
-				"geometry log", "material log", "extras log", "version counter", "constants stamp", "family stamps", "objects", "geometries", "pipelines",
-				"materials", "entry candidates", "commit toggles", "stream rows", "lookups", "catalog" };
 			std::string moved;
-			for (std::size_t w = 0; w < kKeyNames.size(); ++w)
+			for (std::size_t w = 0; w < PublishKey::kNames.size(); ++w)
 				if (p.keyMoved[w])
-					moved += fmt::format("{}{} {}", moved.empty() ? "" : ", ", kKeyNames[w], p.keyMoved[w]);
+					moved += fmt::format("{}{} {}", moved.empty() ? "" : ", ", PublishKey::kNames[w], p.keyMoved[w]);
 			static constexpr std::array<const char*, 10> kDeltaNames{ "joined", "placement plan", "plans held", "shading named", "seed requests",
 				"switches applied", "switch resync", "retired imports", "class member changes", "component deltas" };
 			static constexpr std::array<const char*, 6> kLookupsNames{ "instance", "versions/generation", "shadow/shared", "material log", "changes",
@@ -362,14 +358,25 @@ namespace SceneRenderer::Scene
 
 	Coordinator::PublishKey Coordinator::CurrentPublishKey() const
 	{
-		PublishKey key;
-		key.words = { tablesGeneration, tables.changeLog.End(), tables.geometryLog.End(), tables.materialLog.End(), tables.extrasBlockLog.End(),
-			tables.versionCounter, tables.constantsStamp, tables.families.StampSum(), tables.objects.size(), tables.geometries.size(),
-			tables.pipelines.size(), tables.materials.size(), entryCandidatesGeneration, setCommitToggles,
-			tables.streamStamp };
-		key.lookups = lookups.ChangeKey();
-		key.catalog = lookupsCatalog.get();
-		return key;
+		return {
+			.tablesGeneration = tablesGeneration,
+			.changeLog = tables.changeLog.End(),
+			.geometryLog = tables.geometryLog.End(),
+			.materialLog = tables.materialLog.End(),
+			.extrasLog = tables.extrasBlockLog.End(),
+			.versionCounter = tables.versionCounter,
+			.constantsStamp = tables.constantsStamp,
+			.familyStamps = tables.families.StampSum(),
+			.objects = tables.objects.size(),
+			.geometries = tables.geometries.size(),
+			.pipelines = tables.pipelines.size(),
+			.materials = tables.materials.size(),
+			.entryCandidates = entryCandidatesGeneration,
+			.commitToggles = setCommitToggles,
+			.streamRows = tables.streamStamp,
+			.lookups = lookups.ChangeKey(),
+			.catalog = lookupsCatalog.get(),
+		};
 	}
 
 	bool Coordinator::PublicationNeeded()
@@ -396,12 +403,11 @@ namespace SceneRenderer::Scene
 				paceStats.deltaPending[d] += deltas[d];
 		}
 		if (causes.back() && publishedKeyValid) {
-			for (std::size_t w = 0; w < key.words.size(); ++w)
-				paceStats.keyMoved[w] += key.words[w] != publishedKey.words[w];
-			paceStats.keyMoved[key.words.size()] += key.lookups != publishedKey.lookups;
+			const auto moved = key.Moved(publishedKey);
+			for (std::size_t w = 0; w < moved.size(); ++w)
+				paceStats.keyMoved[w] += moved[w];
 			for (std::size_t w = 0; w < key.lookups.size(); ++w)
 				paceStats.lookupsMoved[w] += key.lookups[w] != publishedKey.lookups[w];
-			paceStats.keyMoved[key.words.size() + 1] += key.catalog != publishedKey.catalog;
 		}
 		return true;
 	}

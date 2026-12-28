@@ -104,6 +104,7 @@ jobs:
                         # The sweep runs from the PR checkout, and reads from the C++ sources
                         # which shader files the code names.
                         - 'tools/validate-shaders.py'
+                        - 'tools/pulled-source/**'
                         - 'tools/check-dual-target-shaders.py'
                         - 'tools/validate_changed_shaders.py'
                         - 'src/**'

@@ -60,6 +60,16 @@ repos:
             pass_filenames: false
             files: ^(src/.*\.(cpp|h|hpp|inl)|tools/check-native-hooks\.py)$
 
+    # A constant that C++ and a shader both write down has one value.
+    - repo: local
+      hooks:
+          - id: shader-constants
+            name: shared shader constants
+            entry: python tools/check-shader-constants.py
+            language: python
+            pass_filenames: false
+            files: ^(src/.*\.(cpp|h|hpp|inl)|(package|features)/.*\.hlsli?|tools/(check-shader-constants|cpp_code)\.py)$
+
     # The include layers of src/ (tools/layer-rules.txt): no include goes the wrong way.
     - repo: local
       hooks:

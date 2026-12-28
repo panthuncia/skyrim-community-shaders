@@ -50,7 +50,7 @@ namespace SceneRenderer
 
 	std::uint32_t DecalDepthBiasMode(std::uint32_t a_decalGroup, bool a_variant)
 	{
-		// The byte the ToggleDepthBias console command flips, read by FUN_1414b3bb0. The same logic on SE 1.5.97.
+		// The byte the ToggleDepthBias console command flips, read by AE 106586. The same logic on SE 1.5.97.
 		static const REL::Relocation<std::uint8_t*> depthBiasEnabled{ REL::Offset(Engine::Address::kDepthBiasEnabled) };
 		const std::uint32_t variant = a_variant ? 1u : 0u;
 		switch (a_decalGroup) {
@@ -59,7 +59,7 @@ namespace SceneRenderer
 		case 2:
 			return 10u + variant;
 		case 3:
-			// A multi-index shape's layer, geometry group 2 (FUN_1414b3bb0 at 1414b3c7a).
+			// A multi-index shape's layer, geometry group 2 (AE 106586 + 0xca).
 			return *depthBiasEnabled ? 8u + variant : 0u;
 		default:
 			return 0;

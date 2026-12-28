@@ -16,7 +16,6 @@ namespace SceneRenderer
 	enum class Switch : std::uint8_t
 	{
 		// Features: unset is DCLF's full featureset; the startup log names a run that narrows one.
-		Dclf,
 		Shrink,
 		Cull,
 		CpuPipeline,

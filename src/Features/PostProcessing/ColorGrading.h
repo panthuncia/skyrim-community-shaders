@@ -261,7 +261,7 @@ struct ColorGrading : public PostProcessFeature
 		DisplayTransformLutSlotCB displayLuts[kMaxExternalLuts];
 		FinishingLutSlotCB finishingLuts[kMaxExternalLuts];
 	};
-	static_assert(sizeof(ColorCB) == 1648 && offsetof(ColorCB, finishingLuts) == 1584, "ColorCB must match COLOR_CB_FIELDS in ColorGrading/Apply.hlsli");
+	static_assert(sizeof(ColorCB) == 1648 && offsetof(ColorCB, finishingLuts) == 1584, "ColorGrading/Apply.hlsli's ColorConstants has this layout");
 
 	static constexpr int LUTDim = 64;
 

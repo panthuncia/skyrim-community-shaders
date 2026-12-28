@@ -121,11 +121,11 @@ UTILITY_ORG_RESOURCES(ORG_RESOURCE)
 // map, and TexcoordOffset; the shading row's refraction power and held fade) and the frame's LodFadeFrame.
 #if defined(DCLF_PULLED) && defined(RENDER_NORMAL)
 #	define DCLF_REFRACTION
-static const uint kDCLFRefractionFalloff = 1u << 3;
-static const uint kDCLFRefractionClamp = 1u << 4;
-static const uint kDCLFRefractionNoNormals = 1u << 5;
-static const uint kDCLFRefractionVertexColors = 1u << 6;
-static const uint kDCLFRefractionTwoSided = 1u << 7;
+static const uint kDCLFRefractionFalloff = 1u << 3;       // Mirrors kRecordRefractionFalloff
+static const uint kDCLFRefractionClamp = 1u << 4;         // Mirrors kRecordRefractionClamp
+static const uint kDCLFRefractionNoNormals = 1u << 5;     // Mirrors kRecordRefractionNoNormals
+static const uint kDCLFRefractionVertexColors = 1u << 6;  // Mirrors kRecordRefractionVertexColors
+static const uint kDCLFRefractionTwoSided = 1u << 7;      // Mirrors kRecordRefractionTwoSided
 #endif
 #if defined(PSHADER) && (defined(INTERIOR_WINDOW_CASTER) || defined(RENDER_SHADOWMASK))
 #	include "Common/WindowShadow.hlsli"
@@ -963,7 +963,7 @@ static float DCLFShadowAlphaRef;  // set by main, from its input
 // of 4. The shadow maps (RENDER_SHADOWMAP) do not test it.
 float DCLFDepthAlphaTestRef()
 {
-	if (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 2u)
+	if (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordAlphaBlended)
 		return asfloat(0x3F7EFEFFu);
 	const uint threshold = (uint)round(AlphaTestRefRS * 255.0);
 	precise float reference = (float)threshold * asfloat(0x3B808081u);

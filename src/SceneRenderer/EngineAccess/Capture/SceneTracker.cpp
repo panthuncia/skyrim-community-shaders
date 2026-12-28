@@ -28,7 +28,7 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		// SWF reports every child edit, including subclass overrides and the remove-all (FUN_140d1d630). Detaches arrive before the engine's,
+		// SWF reports every child edit, including subclass overrides and the remove-all (AE 70295). Detaches arrive before the engine's,
 		// attaches after. A move is pushed whole at its attach, so no scene pass takes its detach alone and erases what the attach keeps.
 		struct MoveGroup
 		{
@@ -60,6 +60,8 @@ namespace SceneRenderer
 			SceneTracker::Event* oldest = nullptr;
 			SceneTracker::Event* newest = nullptr;
 		};
+		// The one lock in the tracker. A held detach must be taken back by its attach, which a push-only stack can't do. Held for one search of
+		// the detaches of a single game update. The render thread never takes it.
 		std::mutex heldDetachLock;
 		std::vector<HeldDetach> heldDetaches;
 		std::atomic<std::uint32_t> heldDetachCount{ 0 };
@@ -271,10 +273,13 @@ namespace SceneRenderer
 		Push(a_event);
 	}
 
+	// The nearest ones. What is above only matters for noticing that it left the world.
+	static constexpr std::size_t kMaxAncestors = 32;
+
 	void SceneTracker::CollectAncestors(const RE::NiAVObject* a_node, std::vector<const void*>& a_out)
 	{
 		// On the hook's thread, while the engine holds the chain.
-		for (const RE::NiAVObject* parent = a_node ? a_node->parent : nullptr; parent && a_out.size() < 32; parent = parent->parent)
+		for (const RE::NiAVObject* parent = a_node ? a_node->parent : nullptr; parent && a_out.size() < kMaxAncestors; parent = parent->parent)
 			a_out.push_back(parent);
 	}
 

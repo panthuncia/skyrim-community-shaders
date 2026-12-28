@@ -51,8 +51,6 @@ struct FadeFrame
 	uint MapHides;  // 1 while the world map hides the world
 };
 
-static const uint kFadeFlagFadedIn = 1u << 14;
-static const uint kFadeFlagSettled = 1u << 15;
 static const uint kFadeFlagLodInUpdate = 1u << 27;
 // The node's byte +0x153 (FadeNodeState::Levels bits 8-15). Must match Records.h, which says what each means.
 static const uint kFadeLodTypeMask = 0xFu;

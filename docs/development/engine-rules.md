@@ -213,6 +213,7 @@ The rules are in [shader-rules.md](./shader-rules.md). These cause the most trou
 | It compiles                     | `./BuildDevFast.bat`                                                                                                                                                 |
 | Shaders build for both backends | `python tools/check-dual-target-shaders.py <file>`                                                                                                                   |
 | All variants of a shader build  | `python tools/validate-shaders.py --from-source --filter <file>`                                                                                                     |
+| Constants C++ and shaders share | `python tools/check-shader-constants.py` (`--verbose` lists the pairs) |
 | Shaders of separate downloads   | `python tools/check-separate-shaders.py`                                                                                                                             |
 | Menu text and debug sections    | `python tools/check-hardcoded-ui-strings.py --check`, `python tools/check-debug-sections.py`                                                                         |
 | It works in game                | Start it on Vulkan, at a save near your change                                                                                                                       |

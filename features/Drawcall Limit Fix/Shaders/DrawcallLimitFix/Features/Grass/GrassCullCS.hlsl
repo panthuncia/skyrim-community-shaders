@@ -53,7 +53,7 @@ static const float kTau = 6.2831853071795864;
 bool Occluded(float4x4 a_viewProj, float3 a_centre, float a_radius, uint a_cullFlags, float a_depthBias)
 {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint hzbState = (a_cullFlags & kCullOcclusion) != 0 ? (latch.Load(LatchOffset + 16) & 0xFu) : 0u;
+	const uint hzbState = (a_cullFlags & kCullOcclusion) != 0 ? (latch.Load(LatchOffset + kLatchCullFlags) & 0xFu) : 0u;
 	if (hzbState < 2)
 		return false;
 	HzbView view;
@@ -62,7 +62,7 @@ bool Occluded(float4x4 a_viewProj, float3 a_centre, float a_radius, uint a_cullF
 	view.Index = HzbIndex;
 	view.BaseSize = HzbUnpackSize(HzbSizePacked);
 	view.Mips = HzbMips;
-	view.UvScale = HzbUnpackUvScale(latch.Load(LatchOffset + 24));
+	view.UvScale = HzbUnpackUvScale(latch.Load(LatchOffset + kLatchHzbUvScale));
 	const HzbResult hzb = HzbTest(view, a_centre, a_radius);
 	if (!hzb.Sampled)
 		return false;

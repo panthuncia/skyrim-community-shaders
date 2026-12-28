@@ -32,8 +32,6 @@ cbuffer FadeStateConstants : register(b0)
 	uint PortalResultsIndex;
 }
 
-// GpuLayouts.h's kLatchFadeRootBoundsOffset: the root bounds pool's descriptor in the depth latch.
-static const uint kLatchFadeRootBounds = 344;
 static const uint kNoObject = 0xFFFFFFFFu;
 static const uint kFadeRootEntryOwned = 1u << 19;
 static const uint kFadeRootMapHiddenShift = 18;
@@ -44,16 +42,11 @@ static const uint kFadeEventWords = 8;  // FadeRecords.h, FadeEvent
 static const uint kFadeRootAlwaysDraw = 1u << 20;
 static const uint kFadeRootPreprocessed = 1u << 21;
 static const uint kFadeRootPreprocessHidden = 1u << 22;
-// Picks which of the slot's two seed rows is this generation's.
-static const uint kFadeRootSeedOdd = 1u << 23;
 // A LOD type stored after the seed was read. It replaces the state's.
 static const uint kFadeRootTypeShift = 24;
 static const uint kFadeRootTyped = 1u << 28;
 static const uint kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw | kFadeRootPreprocessed |
                                       kFadeRootPreprocessHidden;
-
-// BuildDrawsLatch::fadeSeedsIndex, the frame's seeds (GpuLayouts.h).
-static const uint kLatchFadeSeeds = 288;
 
 // The row the update takes, matching Records.h's MergeFadeSeed. False when there is no seed of its generation yet.
 bool MergeSeed(uint a_slot, inout FadeRootStatic a_root)
@@ -65,7 +58,7 @@ bool MergeSeed(uint a_slot, inout FadeRootStatic a_root)
 	StructuredBuffer<FadeRootStatic> seeds = ResourceDescriptorHeap[seedsIndex];
 	uint count, stride;
 	seeds.GetDimensions(count, stride);
-	const uint at = 2u * a_slot + ((a_root.Bits & kFadeRootSeedOdd) != 0u ? 1u : 0u);
+	const uint at = FadeSeedRow(a_slot, a_root.Bits);
 	if (at >= count)
 		return false;
 	FadeRootStatic seed = seeds[at];

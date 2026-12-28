@@ -648,7 +648,7 @@ namespace SceneRenderer::Scene
 
 	void FrameView::CaptureLightingShader()
 	{
-		// The engine's BSLightingShader instance (0x14338ca00). Read before the frame inputs' post, so the scene lane reads only what was set before it.
+		// The engine's BSLightingShader instance (AE 415094). Read before the frame inputs' post, so the scene lane reads only what was set before it.
 		if (EngineShaders::Lighting())
 			return;
 		static const REL::Relocation<RE::BSShader**> lightingShader{ REL::Offset(Engine::Address::kLightingShader) };

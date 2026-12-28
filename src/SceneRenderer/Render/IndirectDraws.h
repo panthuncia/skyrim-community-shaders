@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <unordered_map>
@@ -42,6 +43,7 @@ namespace DCLF
 
 namespace SceneRenderer
 {
+	enum class WaitReason : std::uint8_t;
 	struct Lookups;
 	struct FrameValueTarget;
 	struct LookupsResolveState;
@@ -154,16 +156,16 @@ namespace SceneRenderer
 		 */
 		void DecideShadowCoverage();
 		/**
-		 * @brief Scene lane. Whether the object's shadow pipelines and alpha-tested diffuse are ready for a phase.
-		 * a_why gets SetStats::waitingBy's index (7 shadow pipeline, 12 past the scene buffers, 13 diffuse not imported).
+		 * @brief Scene lane. What the object waits for in a shadow phase: its pipelines, its alpha-tested diffuse's import or room in the
+		 * scene buffers. Empty when it is ready.
 		 */
-		bool PhaseReady(const SceneTables& a_tables, const Lookups& a_lookups, std::uint32_t a_slot, std::uint8_t a_phase, std::uint32_t* a_why = nullptr) const;
+		std::optional<WaitReason> PhaseWait(const SceneTables& a_tables, const Lookups& a_lookups, std::uint32_t a_slot, std::uint8_t a_phase) const;
 		/**
-		 * @brief Whether the object fits the scene buffers the next builds use. One that does not would be drawn by nobody, so it waits.
+		 * @brief Scene lane. Whether the object fits the scene buffers the next builds use. One that does not would be drawn by nobody, so it waits.
 		 * Reads the coordinator's copy of the fits, never the render thread's.
 		 */
 		bool FitsScene(const SceneTables& a_tables, std::uint32_t a_slot, bool a_shadow) const;
-		/** @brief Changes when the scene buffers grow, so slots waiting for room are retried. */
+		/** @brief Scene lane. Changes when the scene buffers grow, so slots waiting for room are retried. */
 		std::uint64_t SceneFitSerial() const;
 		/** @brief Coordinator, at each pass start. Takes the latest ahead context and fits. */
 		void TakeAheadContext();
@@ -201,7 +203,7 @@ namespace SceneRenderer
 		void PostLookupInputs();
 		/** @brief Scene lane. Resolves pipeline entries from the tables and catalog alone. Reads no engine or render-thread state. */
 		void ResolveLookups(const SceneTables& a_tables, const PipelineCatalog* a_catalog, Lookups& a_lookups, LookupsResolveState& a_state);
-		/** @brief Hands a publication to the snapshot builder, latest wins. a_world is Holders::WorldStamp at the start of the pass that made it. */
+		/** @brief Scene lane. Hands a publication to the snapshot builder, latest wins. a_world is Holders::WorldStamp at the start of the pass that made it. */
 		void PostSnapshotWork(std::shared_ptr<const void> a_publication, std::uint64_t a_world);
 		/**
 		 * @brief Render thread, at a frame end that draws no world after the world ended (FrameDriver::LeaveWorld). The adopted scene goes

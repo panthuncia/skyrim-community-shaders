@@ -31,7 +31,7 @@ namespace SceneRenderer::Family
 
 	/**
 	 * @brief The engine's 4x4 of a transform (13 floats), less a position (3 floats): the rows are the scaled rotation's columns
-	 * (AE 0x1414aaf10). The operations keep the engine's order, so the matrix is the engine's to the bit.
+	 * (AE 106462). The operations keep the engine's order, so the matrix is the engine's to the bit.
 	 */
 	inline std::array<float, 16> MatrixOf(const float* a_transform, const float* a_adjust)
 	{

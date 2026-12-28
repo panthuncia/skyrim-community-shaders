@@ -2,6 +2,7 @@
 
 // DCLF's draw pipelines. The layout constants here (push words, row layouts, fixed texture registers) are shared with the shaders
 // and must change together with them. Also the catalog the pipeline lane publishes, and DrawPipelines, which owns that lane.
+// Lane: docs/development/dclf-architecture.md, "Glossary".
 
 #include <array>
 #include <bit>
@@ -19,6 +20,7 @@
 
 #include "RenderGraph/BufferRef.h"
 #include "SceneRenderer/Api/Views.h"
+#include "SceneRenderer/Gpu/Pipelines/FramePush.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
@@ -27,17 +29,6 @@ namespace SceneRenderer
 {
 	/** @brief Constant buffer registers b0-b13, separate per stage as in D3D11. */
 	inline constexpr std::uint32_t kConstantBufferRegisters = 14;
-	/**
-	 * @brief Registers whose block is the same for every draw of a pass (the pass-wide blocks), VS registers ascending, then PS.
-	 * Shaders read them through uniform buffer views (FrameBlockViews), in this order.
-	 */
-	inline constexpr std::uint32_t kFramePushVS = (1u << 3) | (1u << 5) | (1u << 6) | (1u << 7) | (1u << 8) | (1u << 11) | (1u << 12) | (1u << 13);
-	// Every frame block that is not per draw (Extensions kCorePerDrawVS/PS and the features' per-draw registers): PS b7 is Advanced
-	// Skin's per-geometry block and PS b11 the alpha test reference.
-	inline constexpr std::uint32_t kFramePushPS = (1u << 3) | (1u << 5) | (1u << 6) | (1u << 8) | (1u << 9) | (1u << 10) | (1u << 12) | (1u << 13);
-	inline constexpr std::uint32_t kFramePushBinding = 191;
-	// The draw's push range, pushed once per call for plain indirect draws.
-	inline constexpr std::uint32_t kDrawPushBinding = 190;
 	// The frame push words: the frame record's address and its buffer view ref (Common/DCLFFrameRecord.hlsli), then the first
 	// heap slot of the pass-wide blocks' table (FrameBlockViews::TableBase), which the layout's PushIndex ranges bind, and on D3D12
 	// that of the frame textures' table (FrameTextureTables; 0 on Vulkan, whose layout maps textures through the record). Everything
@@ -149,11 +140,8 @@ namespace SceneRenderer
 	};
 	static_assert(kMaterialRowHeader + sizeof(MaterialRowHeader) <= kMaterialRowBytes);
 	// DCLFMaterialTextureIndex in DCLFObjects.hlsli reads textures from byte 16 and features 32 words after them.
-	static_assert(offsetof(MaterialRowHeader, features) == 16 + 4 * 32);
-	// Lighting.hlsl's kDCLFMaterialFeatureFlags.
-	static_assert(kMaterialRowHeader + offsetof(MaterialRowHeader, featureFlags) == 984);
-	// Lighting.hlsl's kDCLFMaterialHeightBounds.
-	static_assert(kMaterialRowHeader + offsetof(MaterialRowHeader, heightBounds) == 992);
+	static_assert(offsetof(MaterialRowHeader, textures) == 16 && offsetof(MaterialRowHeader, samplers) == 80 && offsetof(MaterialRowHeader, features) == 16 + 4 * 32 &&
+				  offsetof(MaterialRowHeader, featureFlags) == 216 && offsetof(MaterialRowHeader, heightBounds) == 224);
 	inline constexpr std::uint32_t kPipelineRowBytes = 2048;
 	inline constexpr std::uint32_t kPipelineRowTechniqueVS = 0, kPipelineRowTechniquePS = 256, kPipelineRowGeometryVS = 512, kPipelineRowGeometryPS = 768,
 								   kPipelineRowPermutation = 1280, kPipelineRowHeader = 1536;
@@ -248,7 +236,8 @@ namespace SceneRenderer
 		// The buffers device addresses point into. No layout reads them.
 		RecordBacking backings[kRecordBackings];
 	};
-	static_assert(offsetof(DrawBindings, backings) == 864 && sizeof(DrawBindings) == 864 + 32 * kRecordBackings);
+	static_assert(offsetof(DrawBindings, vertexConstants) == 0 && offsetof(DrawBindings, pixelConstants) == 112 && offsetof(DrawBindings, textures) == 224 &&
+				  offsetof(DrawBindings, samplers) == 736 && offsetof(DrawBindings, backings) == 864 && sizeof(DrawBindings) == 864 + 32 * kRecordBackings);
 	static_assert(sizeof(DrawBindings) % 256 == 0, "a uniform buffer view of a face's record starts and ends on 256 bytes");
 
 	/** @brief The registers a pipeline's shaders declare, which a draw's DrawBindings must supply. */
@@ -286,7 +275,7 @@ namespace SceneRenderer
 	{
 		DXGI_FORMAT colour = DXGI_FORMAT_UNKNOWN;
 		DXGI_FORMAT depth = DXGI_FORMAT_UNKNOWN;
-		// Second colour attachment for first-person motion vectors (FUN_1414cb6d0 slot 1). Unknown means one attachment.
+		// Second colour attachment for first-person motion vectors (AE 107129 slot 1). Unknown means one attachment.
 		DXGI_FORMAT colour2 = DXGI_FORMAT_UNKNOWN;
 
 		bool operator==(const ForwardTargets&) const = default;
@@ -311,11 +300,7 @@ namespace SceneRenderer
 	static_assert(DrawFamilyLaneSlotOf(Api::DrawFamily::TreeInstances).forwardFlags == ForwardPipelineKey::kForwardTreeLod,
 		"the TreeInstances family's lane slot is not ForwardPipelineKey::kForwardTreeLod");
 	static_assert(DrawFamilyLaneSlotOf(Api::DrawFamily::Grass).forwardFlags == 0, "the Grass family has no faces, so no forward key flags");
-	struct ForwardPipelineKeyHash
-	{
-		using is_avalanching = void;
-		std::uint64_t operator()(const ForwardPipelineKey& a_key) const noexcept { return ankerl::unordered_dense::detail::wyhash::hash(&a_key, sizeof(a_key)); }
-	};
+	using ForwardPipelineKeyHash = BytesHash<ForwardPipelineKey>;
 
 	/** @brief Render target and depth formats of the native main pass. */
 	struct TargetFormats

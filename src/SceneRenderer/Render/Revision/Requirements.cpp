@@ -241,18 +241,18 @@ namespace SceneRenderer
 	void IndirectDraws::Impl::RequireMainClasses(GrowthBuild& a_build, Resources& a_resources, RevisionMake& a_make)
 	{
 		auto& layout = producer.mainLayout;
-		auto plan = std::make_shared<SetClassPlan>();
-		PlanSetClasses(layout, a_make.lookups, a_make.tables, a_make.indirect, *plan);
+		auto plan = std::make_shared<PlainBucketPlan>();
+		PlanPlainBuckets(layout, a_make.lookups, a_make.tables, a_make.indirect, *plan);
 		// Doubling keeps a new decal bucket from resizing the decal region every time.
 		const std::uint32_t oldRanges = layout.decalRanges;
 		if (org::services::FitCapacity(layout.decalRanges, producer.mainWindows.decalRanges, plan->decalRanges, org::services::GrowthPolicy::Doubling(kDecalGroups),
 				PooledBackings::Shrink()))
 			logger::info("[DCLF] main sequences: {} decal sub-ranges {} to {} ({} used)", oldRanges, layout.decalRanges < oldRanges ? "shrunk" : "grown", layout.decalRanges,
 				plan->decalRanges);
-		SceneBufferSet::Get().Require(a_build, a_resources.classCounts, std::max(plan->Words(), 1u));
+		SceneBufferSet::Get().Require(a_build, a_resources.plainCounts, std::max(plan->Words(), 1u));
 		const auto& latch = producer.latches.main;
-		ReserveMainLatch(latch.cascades, latch.shadowVolumes, latch.buckets, static_cast<std::uint32_t>(plan->map.size() - kClassHeaderWords));
-		a_make.classPlan = std::move(plan);
+		ReserveMainLatch(latch.cascades, latch.shadowVolumes, latch.buckets, static_cast<std::uint32_t>(plan->map.size() - kPlainMapHeaderWords));
+		a_make.plainPlan = std::move(plan);
 	}
 
 	void ShadowEngine::RequireShadowSequences(ImplProducer& a_producer, GrowthBuild& a_build)

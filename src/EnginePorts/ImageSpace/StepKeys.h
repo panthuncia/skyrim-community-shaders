@@ -10,6 +10,8 @@
 
 namespace RenderGraph::Engine::ImageSpace
 {
+	static_assert(RE::RENDER_TARGET::kTOTAL <= 0x7e, "Variant::InOut has seven bits for the read target, and its 0x7e is kLoadedSource");
+
 	/** @brief Where a step is drawn: the engine scope or call whose draws it takes. Set by the scopes' hooks. */
 	enum class WorldScope : std::uint8_t
 	{

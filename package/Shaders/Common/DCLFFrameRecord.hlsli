@@ -37,17 +37,17 @@ cbuffer DCLFFramePush : register(b191)
 
 // DrawBindings' parts (DrawPipelines.h): 14 VS and 14 PS block addresses, 128 texture indices, 16 sampler indices, the pass-wide
 // blocks' view indices, then the backings (RecordBacking: ref, address, bytes; 32 bytes each).
-static const uint kDCLFRecordVertexConstants = 0;
-static const uint kDCLFRecordPixelConstants = 112;
-static const uint kDCLFRecordTextures = 224;
-static const uint kDCLFRecordSamplers = 736;
-static const uint kDCLFRecordBackings = 864;
+static const uint kDCLFRecordVertexConstants = 0;   // Mirrors offsetof(DrawBindings, vertexConstants)
+static const uint kDCLFRecordPixelConstants = 112;  // Mirrors offsetof(DrawBindings, pixelConstants)
+static const uint kDCLFRecordTextures = 224;        // Mirrors offsetof(DrawBindings, textures)
+static const uint kDCLFRecordSamplers = 736;        // Mirrors offsetof(DrawBindings, samplers)
+static const uint kDCLFRecordBackings = 864;        // Mirrors offsetof(DrawBindings, backings)
 // RecordBackingIndex (DrawPipelines.h).
-static const uint kDCLFBackingFrameConstants = 0;
-static const uint kDCLFBackingPipelineRows = 1;
-static const uint kDCLFBackingMaterialRows = 2;
-static const uint kDCLFBackingAnimatedRows = 3;
-static const uint kDCLFBackingShadowRows = 4;
+static const uint kDCLFBackingFrameConstants = 0;  // Mirrors kBackingFrameConstants
+static const uint kDCLFBackingPipelineRows = 1;    // Mirrors kBackingPipelineRows
+static const uint kDCLFBackingMaterialRows = 2;    // Mirrors kBackingMaterialRows
+static const uint kDCLFBackingAnimatedRows = 3;    // Mirrors kBackingAnimatedRows
+static const uint kDCLFBackingShadowRows = 4;      // Mirrors kBackingShadowRows
 
 #if defined(DCLF_D3D12_FRAME) && !defined(__spirv__)
 // A D3D12 build reads the record as a constant buffer: a main layout's is bound, after the pass-wide blocks in their table

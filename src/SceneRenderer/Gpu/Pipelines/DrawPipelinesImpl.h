@@ -185,11 +185,7 @@ namespace SceneRenderer
 			bool operator==(const ZPipelineKey&) const = default;
 		};
 		static_assert(std::has_unique_object_representations_v<ZPipelineKey>);
-		struct ZPipelineKeyHash
-		{
-			using is_avalanching = void;
-			std::uint64_t operator()(const ZPipelineKey& a_key) const noexcept { return ankerl::unordered_dense::detail::wyhash::hash(&a_key, sizeof(a_key)); }
-		};
+		using ZPipelineKeyHash = BytesHash<ZPipelineKey>;
 
 		inline void AddUsage(const SpirvReflection& a_module, bool a_pixel, RegisterUsage& a_usage)
 		{
@@ -220,21 +216,6 @@ namespace SceneRenderer
 				}
 			}
 		}
-
-		// The engine's variable indices, by the names Lighting.hlsl gives them.
-		inline constexpr std::string_view kLightingVSNames[] = { "World", "PreviousWorld", "EyePosition", "LandBlendParams", "TreeParams", "WindTimers", "TextureProj",
-			"IndexScale", "WorldMapOverlayParameters", "LeftEyeCenter", "RightEyeCenter", "TexcoordOffset", "HighDetailRange", "FogParam", "FogNearColor", "FogFarColor",
-			"Bones" };
-		inline constexpr std::string_view kLightingPSNames[] = { "NumLightNumShadowLight", "PointLightPosition", "PointLightColor", "DirLightDirection", "DirLightColor",
-			"DirectionalAmbient", "AmbientSpecularTintAndFresnelPower", "MaterialData", "EmitColor", "AlphaTestRef", "ShadowLightMaskSelect", "VPOSOffset",
-			"ProjectedUVParams", "ProjectedUVParams2", "ProjectedUVParams3", "SplitDistance", "SSRParams", "WorldMapOverlayParametersPS", "AmbientColor", "FogColor",
-			"ColourOutputClamp", "EnvmapData", "ParallaxOccData", "TintColor", "LODTexParams", "SpecularColor", "SparkleParams", "MultiLayerParallaxData",
-			"LightingEffectParams", "IBLParams", "LandscapeTexture1to4IsSnow", "LandscapeTexture5to6IsSnow", "LandscapeTexture1to4IsSpecPower",
-			"LandscapeTexture5to6IsSpecPower", "SnowRimLightParameters", "CharacterLightParams", "PBRFlags", "PBRParams1", "LandscapeTexture2PBRParams",
-			"LandscapeTexture3PBRParams", "LandscapeTexture4PBRParams", "LandscapeTexture5PBRParams", "LandscapeTexture6PBRParams", "PBRParams2",
-			"LandscapeTexture1GlintParameters", "LandscapeTexture2GlintParameters", "LandscapeTexture3GlintParameters", "LandscapeTexture4GlintParameters",
-			"LandscapeTexture5GlintParameters", "LandscapeTexture6GlintParameters", "MaterialObjectRGBScale" };
-		static_assert(std::size(kLightingVSNames) == kLightingVSVariables && std::size(kLightingPSNames) == kLightingPSVariables);
 
 		inline std::span<const std::string_view> LightingNames(bool a_pixel)
 		{
@@ -1397,7 +1378,7 @@ namespace SceneRenderer
 			std::uint8_t a_colours, bool a_visibility, TargetFormats a_targets, rhi::BlendState a_blend, bool a_frontCCW, std::string_view a_label);
 
 		/**
-		 * @brief The refraction pipeline. FUN_1414b4860 binds kREFRACTION_NORMALS alone as RT0 with depth LESS_EQUAL and no writes.
+		 * @brief The refraction pipeline. AE 106599 binds kREFRACTION_NORMALS alone as RT0 with depth LESS_EQUAL and no writes.
 		 * No culling, because the pixel stage discards one-sided back faces itself.
 		 */
 		static org::services::PipelinePayload BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderPrograms::ShadowProgram* a_program,

@@ -21,14 +21,21 @@ namespace SceneRenderer
 		Cpu,
 	};
 
+	/** @brief How BuildDrawsCS filters the frame's draws. The numbers are saved in the settings, and the shader's cull flags hold them. */
+	enum class CullMode : std::uint8_t
+	{
+		Off,
+		Frustum,
+		Occlusion,  // the frustum, then the HZB
+	};
+
 	/**
-	 * @brief The settings that can change while the game runs: the cull mode, the pipeline and plain snow's sparkle. Each is seeded from its CS_DCLF_* switch and then edited from the menu. Unset, they default to the tested configuration.
+	 * @brief The settings that can change while the game runs: the cull mode, the pipeline and plain snow's sparkle. Each is seeded from its CS_DCLF_* switch and then edited from the menu. The members' defaults are the set with no switch, no saved settings and no edits.
 	 * What DCLF draws is not a toggle: every object class a feature takes is DCLF's.
 	 */
 	struct ToggleSet
 	{
-		// How BuildDrawsCS filters the frame's draws: 0 off, 1 frustum, 2 frustum then the HZB.
-		std::uint8_t cullMode = 0;
+		CullMode cullMode = CullMode::Occlusion;
 
 		// The pipeline. CPU-driven means draws culled on the CPU and recorded as direct draws into the epochs' command lists.
 		// Changing it changes the graph's conditions at the Begin that adopts it. dclf:pipeline=auto|gpu|cpu.
@@ -36,13 +43,10 @@ namespace SceneRenderer
 
 		// A multi-index snow layer with the plain material class, as on vanilla glaciers, where SetupMaterial reads SparkleParams past the material's end.
 		// On, it sparkles with the Snow class's default. Off, it draws without sparkle.
-		bool plainSnowSparkle = false;
+		bool plainSnowSparkle = true;
 
 		bool operator==(const ToggleSet&) const = default;
 	};
-
-	/** @brief Any thread. The set with no CS_DCLF_* switch, no saved settings and no edits. It needs nothing installed. */
-	ToggleSet DefaultToggles();
 
 	/** @brief A pipeline's name in settings, test commands and reports: "auto", "gpu" or "cpu". */
 	std::string_view PipelineName(Pipeline a_pipeline);

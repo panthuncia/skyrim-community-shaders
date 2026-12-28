@@ -19,7 +19,7 @@ namespace SceneRenderer::SkinPalettes
 	inline bool Fits(std::uint32_t a_rows) { return a_rows && a_rows <= kMaxRows; }
 
 	/**
-	 * @brief The engine's per-frame palette update (AE FUN_140e4ff90), which an owned skin would otherwise miss. Idempotent per frame
+	 * @brief The engine's per-frame palette update (AE 77461), which an owned skin would otherwise miss. Idempotent per frame
 	 * under the skin's critical section, so any thread may run it.
 	 */
 	inline void Update(RE::NiSkinInstance* a_skin, const RE::NiTransform& a_world)

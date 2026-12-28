@@ -248,27 +248,27 @@ struct DCLFWaterObject
 };
 
 // The frame bindings' registers (WaterScene.h: kMaterialPoolRegister, kFrameRowRegister; WaterDraw.h: kObjectRowsRegister).
-static const uint kDCLFWaterMaterialsRegister = 58;
-static const uint kDCLFWaterFrameRegister = 59;
-static const uint kDCLFWaterObjectsRegister = 42;
+static const uint kDCLFWaterMaterialsRegister = 58;  // Mirrors WaterScene::kMaterialPoolRegister
+static const uint kDCLFWaterFrameRegister = 59;      // Mirrors WaterScene::kFrameRowRegister
+static const uint kDCLFWaterObjectsRegister = 42;    // Mirrors kObjectRowsRegister
 // The frame row's float4s (WaterScene::FrameRowEntry).
-static const uint kDCLFWaterFrameQPosAdjust = 0;
-static const uint kDCLFWaterFrameVposOffset = 1;
-static const uint kDCLFWaterFramePosAdjust = 2;
-static const uint kDCLFWaterFrameCameraData = 3;
-static const uint kDCLFWaterFrameSunDir = 4;
-static const uint kDCLFWaterFrameSunColor = 5;
-static const uint kDCLFWaterFrameEye = 6;  // w the reflection timer at the render's game time
-static const uint kDCLFWaterFrameFlowmap = 7;
-static const uint kDCLFWaterFrameUnifiedWaterFlow = 8;
-static const uint kDCLFWaterFrameFlags = 9;          // y 1 in an interior, else 0
-static const uint kDCLFWaterFramePresentation = 10;  // x the game seconds from the material rows' capture to the render's game time
+static const uint kDCLFWaterFrameQPosAdjust = 0;        // Mirrors FrameRowEntry::QPosAdjust
+static const uint kDCLFWaterFrameVposOffset = 1;        // Mirrors FrameRowEntry::VposOffset
+static const uint kDCLFWaterFramePosAdjust = 2;         // Mirrors FrameRowEntry::PosAdjust
+static const uint kDCLFWaterFrameCameraData = 3;        // Mirrors FrameRowEntry::CameraData
+static const uint kDCLFWaterFrameSunDir = 4;            // Mirrors FrameRowEntry::SunDir
+static const uint kDCLFWaterFrameSunColor = 5;          // Mirrors FrameRowEntry::SunColor
+static const uint kDCLFWaterFrameEye = 6;               // Mirrors FrameRowEntry::Eye. W the reflection timer at the render's game time
+static const uint kDCLFWaterFrameFlowmap = 7;           // Mirrors FrameRowEntry::Flowmap
+static const uint kDCLFWaterFrameUnifiedWaterFlow = 8;  // Mirrors FrameRowEntry::UnifiedWaterFlow
+static const uint kDCLFWaterFrameFlags = 9;             // Mirrors FrameRowEntry::Flags. Y 1 in an interior, else 0
+static const uint kDCLFWaterFramePresentation = 10;     // Mirrors FrameRowEntry::Presentation. X the game seconds from the material rows' capture to the render's game time
 // The water flags and descriptor bits ObjectUV and CellTexCoordOffset depend on (Port::EvaluateObject).
 static const uint kDCLFWaterFlagVertexColors = 0x100;
 static const uint kDCLFWaterFlagFlowmap = 0x8000;
 // CS's bit (WaterScene::kRowGlobalCube): the material reads the global reflection cube, the frame's kREFLECTIONS at GlobalCubeMapTex.
-static const uint kDCLFWaterFlagGlobalCube = 0x80000000;
-static const uint kDCLFWaterDescriptorFlowmap = 1u << 9;
+static const uint kDCLFWaterFlagGlobalCube = 0x80000000;  // Mirrors WaterScene::kRowGlobalCube
+static const uint kDCLFWaterDescriptorFlowmap = 1u << 9;  // Mirrors Flag::kFlowmap
 
 // The descriptor index the frame record holds for register a_register (DrawBindings::textures).
 uint DCLFWaterFrameIndex(uint a_register) { return DCLFFrameRecordWord(kDCLFRecordTextures + 4 * a_register); }

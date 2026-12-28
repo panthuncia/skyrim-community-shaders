@@ -39,7 +39,7 @@ namespace DCLF::GrassInstances
 		float spawnStart = 0.0f;  // fade clock when the shape arrived, for the spawn fade-in
 		std::uint32_t flags = 0;
 	};
-	static_assert(sizeof(ShapeRow) == 32);
+	static_assert(sizeof(ShapeRow) == 32 && offsetof(ShapeRow, bucket) == 12 && offsetof(ShapeRow, count) == 20 && offsetof(ShapeRow, spawnStart) == 24);
 
 	inline constexpr std::uint32_t kNoIndices = ~0u;
 	// The index arena's first size in R16 indices. It grows to what the meshes need.
@@ -68,7 +68,7 @@ namespace DCLF::GrassInstances
 		std::uint32_t vertexCount = 0;
 		std::uint32_t pad[2]{};
 	};
-	static_assert(sizeof(MeshRow) == 48 && offsetof(MeshRow, indexCount) == 24 && offsetof(MeshRow, firstIndex) == 32 && offsetof(MeshRow, vertexCount) == 36);
+	static_assert(sizeof(MeshRow) == 48 && offsetof(MeshRow, indexRef) == 8 && offsetof(MeshRow, vertexDesc) == 16 && offsetof(MeshRow, indexCount) == 24 && offsetof(MeshRow, firstIndex) == 32 && offsetof(MeshRow, vertexCount) == 36);
 
 	// Tier 0 is the full mesh. Tiers 1 and 2 are Grass Optimizations' _LOD0 and _LOD1 meshes.
 	inline constexpr std::uint32_t kTiers = 3;
@@ -195,14 +195,14 @@ namespace DCLF::GrassInstances
 		float occlusionTightness = 1.0f;  // scales the occlusion sphere; below 1 culls more
 		std::uint32_t pad[12]{};
 	};
-	static_assert(sizeof(CullRow) == 128 && offsetof(CullRow, alphaParam1) == 36 && offsetof(CullRow, alphaParam2) == 40 && offsetof(CullRow, flags) == 68 &&
+	static_assert(sizeof(CullRow) == 128 && offsetof(CullRow, maxDistSq) == 28 && offsetof(CullRow, alphaParam1) == 36 && offsetof(CullRow, alphaParam2) == 40 && offsetof(CullRow, flags) == 68 &&
 				  offsetof(CullRow, occlusionDepthBias) == 72 && offsetof(CullRow, occlusionTightness) == 76);
 
 	/** @brief Grass Collision's grass wind (GrassShared::WindFrame), which the cull applies to each instance's wave. */
 	struct WindRow
 	{
 		GrassShared::WindConstants constants{};
-		float stormTime[2]{};                    // extra wave time, now and the previous frame's
+		float stormTime[2]{};  // extra wave time, now and the previous frame's
 		std::uint32_t enabled = 0;
 		float engineStrength = 0.0f;  // the sway strength without the grass wind's scale, for underwater grass
 	};
@@ -224,7 +224,7 @@ namespace DCLF::GrassInstances
 		DescriptorIndex collisionMaskIndex = DescriptorIndex::Sentinel(~0u);  // Grass Collision's tile mask; ~0u counts every tile as active
 		GrassShared::CollisionConstants collision{};
 		std::uint32_t collisionPad[4]{};
-		DescriptorIndex wrapSampler;                                          // linear, wrapping on every axis: Skylighting's probe volume
+		DescriptorIndex wrapSampler;  // linear, wrapping on every axis: Skylighting's probe volume
 		std::uint32_t pad = 0;
 		RenderGraph::BufferRef light;     // the light table
 		RenderGraph::BufferRef feedback;  // TextureFeedback::Ref, or null
@@ -233,7 +233,8 @@ namespace DCLF::GrassInstances
 		WindRow wind;
 	};
 	static_assert(sizeof(DrawRow) == 704);
-	static_assert(offsetof(DrawRow, owners) == 32 && offsetof(DrawRow, frame) == 40 && offsetof(DrawRow, visible) == 48 && offsetof(DrawRow, instanceSlots) == 56 &&
+	static_assert(offsetof(DrawRow, instances) == 0 && offsetof(DrawRow, shapes) == 8 && offsetof(DrawRow, buckets) == 16 && offsetof(DrawRow, meshes) == 24 &&
+				  offsetof(DrawRow, owners) == 32 && offsetof(DrawRow, frame) == 40 && offsetof(DrawRow, visible) == 48 && offsetof(DrawRow, instanceSlots) == 56 &&
 				  offsetof(DrawRow, windVector) == 64 && offsetof(DrawRow, timeBase) == 80 && offsetof(DrawRow, dirLightDirection) == 96 &&
 				  offsetof(DrawRow, dirLightColor) == 112 && offsetof(DrawRow, ambientColor) == 128 && offsetof(DrawRow, shadowMaskIndex) == 144 &&
 				  offsetof(DrawRow, collisionIndex) == 148 && offsetof(DrawRow, bucketSlots) == 152 && offsetof(DrawRow, collisionMaskIndex) == 156 &&
@@ -256,7 +257,8 @@ namespace DCLF::GrassInstances
 		std::uint32_t phaseOneInstances = 0, phaseTwoInstances = 0;
 		std::uint32_t stats[8]{};  // kStat*
 	};
-	static_assert(sizeof(DrawsHeader) == 64 && offsetof(DrawsHeader, retests) == 16 && offsetof(DrawsHeader, phaseOneInstances) == 24 &&
+	static_assert(sizeof(DrawsHeader) == 64 && offsetof(DrawsHeader, phaseOneDraws) == 0 && offsetof(DrawsHeader, phaseTwoDraws) == 4 && offsetof(DrawsHeader, colourDraws) == 8 &&
+				  offsetof(DrawsHeader, retests) == 16 && offsetof(DrawsHeader, tested) == 20 && offsetof(DrawsHeader, phaseOneInstances) == 24 && offsetof(DrawsHeader, phaseTwoInstances) == 28 &&
 				  offsetof(DrawsHeader, stats) == 32);
 	inline constexpr std::uint32_t kStatLive = 0, kStatOutside = 1, kStatThinned = 2, kStatFaded = 3, kStatFar = 4, kStatCopies = 5;
 

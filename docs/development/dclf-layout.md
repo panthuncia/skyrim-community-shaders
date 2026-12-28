@@ -14,7 +14,7 @@ There are two trees. `src/SceneRenderer/` is the core: the scene, its tables, th
 
 ```
 src/SceneRenderer/
-  Api/            the contracts features build on. Standard and ORG types only
+  Api/            the contracts features build on. They include no other part of the renderer
   Extensions/     the core's side of the contracts: the registries, and typed access to the core's types
   Runtime/        kept state, the scene's graph and scheduler
   EngineAccess/   everything that touches the engine's memory layout
@@ -64,9 +64,10 @@ threads start. Features install in the list's order, then the integrations. The 
 After that the registries are read-only.
 
 An invalid registration stops the game at install with a message: an unknown pass key, two features on one register, a second producer where only one is allowed.
-`Features/Manifest.cpp` checks at compile time that constants shared with the shaders have the shaders' values.
+`Features/Manifest.cpp` checks at compile time that the C++ constants that features, Core and the shaders share fit together. It reads no shader:
+`tools/check-shader-constants.py` compares each shader's copy of a constant with the C++ one.
 
-The headers in `Api/` name no engine type. The core defines the contexts that callbacks get in companion headers under `SceneRenderer/Extensions/`. Each
+The headers in `Api/` include no other part of the renderer. Engine types appear only in callbacks' arguments, declared and not included. The core defines the contexts that callbacks get in companion headers under `SceneRenderer/Extensions/`. Each
 contract's header documents its thread and lifetime.
 
 **Loops over every object never call a feature.** They read what it registered as data. A coordinator component's hooks are called per change, never per object per frame.

@@ -89,7 +89,7 @@ namespace SceneRenderer
 		/** @brief Makes room in the index pool for every geometry, relaying out a fragmented pool. */
 		void RequireIndexPool(GrowthBuild& a_build, SceneBuffers& a_scene, const SceneTables& a_tables, std::uint32_t a_generation);
 		// Grows the main latch's layout when it holds fewer entries than asked.
-		void ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets = 0, std::uint32_t a_classMapWords = 0);
+		void ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets = 0, std::uint32_t a_plainMapWords = 0);
 		/** @brief Lays out every latch block. Call once per make, after every reserve. */
 		void RequireLatches(GrowthBuild& a_build);
 
@@ -285,7 +285,7 @@ namespace SceneRenderer
 		// The volumes of the last view commit that takes them (TakesShadowVolumes), clamped to its layout.
 		std::vector<GpuShadowVolume> viewShadowVolumes;
 		std::vector<std::uint32_t> zBucketZeros;
-		std::vector<std::uint32_t> classCountZeros;
+		std::vector<std::uint32_t> plainCountZeros;
 
 		void ServeRevisionRequests();
 		/** @brief Render thread. Serves the revision code's requests, polls the build manager, and posts moved revision inputs. */

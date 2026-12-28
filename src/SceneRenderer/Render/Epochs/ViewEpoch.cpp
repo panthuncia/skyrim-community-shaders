@@ -329,7 +329,7 @@ namespace SceneRenderer
 			latch.drawCount = inputs;
 			latch.cullFlags = traits.frustumCull ? 1u : 0u;  // the frustum alone, near plane included, 0 for untested
 			latch.viewBits = traits.viewBits;
-			latch.visibilityStamp = frameNumber & 0x0FFFFFFFu;
+			latch.visibilityStamp = frameNumber & kFrustumStampMask;
 			latch.placementsIndex = FrameValues::Get().PlacementsIndex();
 			latch.fadeSeedsIndex = CullBindingIndex(Api::CullBindingSlot::RootSeeds, *scene, frameNumber, Adopted());
 			// A covered frame always has a ready installed payload.

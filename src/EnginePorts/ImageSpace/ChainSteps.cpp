@@ -864,8 +864,8 @@ namespace RenderGraph::Engine::ImageSpace
 					continue;
 				}
 				if (table->entries.contains(step.key))
-					logger::error("[ORG] ImageSpace: post step {} has the key of an earlier step (variant {:#x}); the hook finds only the earlier one", step.desc.name,
-						step.key.variant);
+					RenderGraph::Fatal("ImageSpace", fmt::format("post step {} has the key of an earlier step (variant {:#x}), so the hook would only find that one",
+														 step.desc.name, step.key.variant));
 				AddStep(*table, a_p, step.key, spec);
 				part.group[entry] = step.group;
 				part.route[entry] = step.route;

@@ -42,10 +42,9 @@ namespace DCLF::Features::Water::Shapes
 
 		constexpr std::array<const char*, static_cast<std::size_t>(Placement::Count)> kPlacementNames{ "LOD tile", "LOD", "procedural", "cell or static" };
 
-		// BuildDrawsCS's visibility word: the verdict in bits 0-1, colour drawn in bit 3, the stamp above bit 4.
-		constexpr std::uint32_t kVerdictMask = 3, kColourDrawn = 8, kStampShift = 4, kStampMask = 0x0FFFFFFFu;
-		// A deferred range object's verdicts (BuildDrawsCS's kDeferred*).
-		constexpr std::uint32_t kDeferredOccluded = 0, kDeferredVisible = 1, kDeferredFrustum = 2, kDeferredUndrawable = 3;
+		// What a verdict means for a deferred range object.
+		constexpr std::uint32_t kDeferredOccluded = Draws::kVisibilityOccludedRetest, kDeferredVisible = Draws::kVisibilityVisible,
+								kDeferredFrustum = Draws::kVisibilityRejectedFinal, kDeferredUndrawable = Draws::kVisibilityUnpublished;
 		constexpr std::uint32_t kNoSlot = ~0u;
 
 		struct Record
@@ -257,13 +256,13 @@ namespace DCLF::Features::Water::Shapes
 			if (!a_gpu.note.empty() || slot >= a_gpu.words.size())
 				return set("no GPU verdict", a_gpu.note.empty() ? "its slot is past the visibility words read" : a_gpu.note);
 			const std::uint32_t word = a_gpu.words[slot];
-			if (!a_gpu.haveLatch || (word >> kStampShift) != (a_gpu.latch.visibilityStamp & kStampMask)) {
+			if (!a_gpu.haveLatch || (word >> Draws::kVisibilityStampShift) != (a_gpu.latch.visibilityStamp & Draws::kFrustumStampMask)) {
 				a_row.gpu = "stale";
 				return set("not culled this frame", "the last colour segment wrote no verdict for its slot: it is not a draw input of DCLF's water ranges");
 			}
-			switch (word & kVerdictMask) {
+			switch (word & Draws::kVisibilityVerdictMask) {
 			case kDeferredVisible:
-				a_row.gpu = (word & kColourDrawn) ? "drawn" : "visible";
+				a_row.gpu = (word & Draws::kVisibilityColourDrawn) ? "drawn" : "visible";
 				a_row.drawn = true;
 				return set("drawn", "DCLF's water ranges drew it. If it is missing on the screen, the mask or the surface lost it");
 			case kDeferredFrustum:

@@ -37,9 +37,8 @@ namespace SceneRenderer::Direct
 		constexpr std::uint32_t kNoRoot = 0xFFFFFFFFu;
 		constexpr std::uint32_t kNoProgram = 0xFFFFFFFFu;  // must match Portals' kPortalNoProgram
 		constexpr std::uint32_t kDrawAll = 0xFFFFu;
-		// The frustum stamp word holds the stamp in the low 28 bits and the fade test's drop in bit 31.
-		constexpr std::uint32_t kStampMask = 0x0FFFFFFFu;
-		constexpr std::uint32_t kStampFadeHidden = 0x80000000u;
+		constexpr std::uint32_t kStampMask = Draws::kFrustumStampMask;
+		constexpr std::uint32_t kStampFadeHidden = Draws::kFrustumFadeHidden;
 		// Skylighting's occlusion map draws nothing with a bound radius of 32 or less.
 		constexpr float kOcclusionMinRadius = 32.0f;
 

@@ -68,7 +68,7 @@ namespace SceneRenderer
 		kObjectLandscapeLights = 1u << 29,
 		// Bound by scene membership. Every record with bindings has it.
 		kObjectMember = 1u << 30,
-		// A blended Lighting object. Never an occluder. Sorted back to front and shaded at the engine's blended point (FUN_1414b39d0).
+		// A blended Lighting object. Never an occluder. Sorted back to front and shaded at the engine's blended point (AE 106585).
 		kObjectForward = 1u << 31,
 	};
 
@@ -260,6 +260,16 @@ namespace SceneRenderer
 	 *
 	 * An opaque object sets at most bit 0. Decal, terrain and forward keys carry indices of the engine's state objects,
 	 * which DrawPipelines reads back from the engine's tables (EngineStates.h) rather than re-deriving them.
+	 *
+	 * A key is hashed and written to the pack's manifest as words, so its bits have fixed places. Some mean different things by key
+	 * family, and the Raster* functions below read those by the family:
+	 *
+	 * bit   Lighting key            Effect or particle key   refraction key (kRasterRefraction)
+	 * 20    kRasterHairNormalFlow   kRasterSourceAlphaBlend  kRasterRefractionLines
+	 * 21-23 Api::LightingKeyBits'   the family's own         none
+	 *       claimant
+	 * 30    kRasterWireframe        kRasterWireframe         kRasterRefractionFalloff
+	 * 31    kRasterLines            kRasterLines             kRasterRefractionClamp
 	 */
 	enum PipelineRasterFlags : std::uint32_t
 	{
@@ -282,9 +292,10 @@ namespace SceneRenderer
 		// An Effect or particle shader key whose alpha Linear Lighting decodes (State::ExtraShaderDescriptors::SourceAlphaBlend). The
 		// blend mode cannot tell it: several blend functions share one. Not an engine state index, so RasterStateBits leaves it out.
 		kRasterSourceAlphaBlend = 1u << 20,
-		// On Lighting keys the same bit: hair whose normal map also holds the flow (State::ExtraShaderDescriptors::HairNormalFlow).
+		// On Lighting keys: hair whose normal map also holds the flow (State::ExtraShaderDescriptors::HairNormalFlow). Nothing reads it. It
+		// only keeps the two kinds of hair's keys apart.
 		kRasterHairNormalFlow = kRasterSourceAlphaBlend,
-		// The next three bits mean different things by key family. On Lighting keys they belong to Api::LightingKeyBits' claimant.
+		// Three bits.
 		kRasterLightingSpareShift = 21,
 		// Group 1 blends with depth LESS_EQUAL and writes. Group 2 does not blend and tests EQUAL. No depth bias.
 		kRasterTerrainGroupShift = 24,
@@ -296,15 +307,17 @@ namespace SceneRenderer
 		kRasterRefraction = 1u << 29,
 		kRasterRefractionFalloff = 1u << 30,
 		kRasterRefractionClamp = 1u << 31,
-		// The same bit on a key without kRasterRefraction: the triangles' edges alone. Not an engine state index, so RasterStateBits
+		// On a key without kRasterRefraction: the triangles' edges alone. Not an engine state index, so RasterStateBits
 		// leaves it out.
 		kRasterWireframe = kRasterRefractionFalloff,
 		// Likewise: the index list holds lines, not triangles.
 		kRasterLines = kRasterRefractionClamp,
-		// And the same for a key with kRasterRefraction, on a bit such a key has no other use for.
+		// The same for a key with kRasterRefraction.
 		kRasterRefractionLines = kRasterSourceAlphaBlend,
 	};
 	inline constexpr std::uint32_t kRasterLightingSpareMask = 7u << kRasterLightingSpareShift;
+	static_assert(kRasterHairNormalFlow == 1u << 20 && kRasterRefractionLines == 1u << 20 && kRasterWireframe == 1u << 30 && kRasterLines == 1u << 31,
+		"the bits that key families share are not the table's");
 
 	inline constexpr std::uint32_t RasterDecalGroup(std::uint32_t a_flags) { return (a_flags >> kRasterDecalGroupShift) & 3u; }
 	inline constexpr std::uint32_t RasterDepthBiasMode(std::uint32_t a_flags) { return (a_flags >> kRasterDepthBiasShift) & 15u; }
@@ -382,7 +395,7 @@ namespace SceneRenderer
 	{
 		std::uint32_t flags = 0;       // +0xF4, only kFadeFlag* (bits 14, 15, 27)
 		float currentFade = 1.0f;      // +0x130
-		float snapRadius = 0.0f;       // +0x134: the bound radius at the placement snap
+		float snapRadius = 0.0f;       // +0x134: the bound radius at the placement snap (AE 105493)
 		std::int32_t lastVisible = 0;  // +0x13C: the fade frame counter it was last in view
 		float amountFade = 1.0f;       // +0x140: the last fadeAmount-driven fade
 		float metric = 0.0f;           // +0x144: the LOD metric (GetRenderPasses' LOD fades)
@@ -446,7 +459,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kFadeRootBitsShift = 8;              // +0x109
 	inline constexpr std::uint32_t kFadeRootTreeLod = 1u << 16;         // a tree whose LOD switch selects past child 0 (+0x180's +0x12C)
 	inline constexpr std::uint32_t kFadeRootTreeThresholds = 1u << 17;  // a BSTreeNode: a type-4 node takes the tree LOD thresholds
-	// Flags BSCullingProcess::Process1 (AE 0x140e28390) reads before OnVisible. kAlwaysDraw and kPreProcessedNode skip the bound tests.
+	// Flags BSCullingProcess::Process1 (AE 76553) reads before OnVisible. kAlwaysDraw and kPreProcessedNode skip the bound tests.
 	inline constexpr std::uint32_t kFadeRootAlwaysDraw = 1u << 20;
 	inline constexpr std::uint32_t kFadeRootPreprocessed = 1u << 21;
 	inline constexpr std::uint32_t kFadeRootPreprocessHidden = 1u << 22;
@@ -497,47 +510,47 @@ namespace SceneRenderer
 		return state;
 	}
 
-	/** @brief The main camera and the engine's fade globals. Addresses are AE. */
+	/** @brief The main camera and the engine's fade globals, by their Address Library ids. */
 	struct FadeFrame
 	{
 		float eye[3]{};                 // the main camera's world position
 		float lodAdjust = 0.0f;         // its +0x184; 0: no camera this frame, nothing is updated
-		std::int32_t counter = 0;       // the fade frame counter (0x142032e50)
-		float deltaTime = 0.0f;         // 0x142033084
-		std::uint32_t fadesOn = 0;      // 0x142032dfd: OnVisible updates fades
-		std::uint32_t lodUpdates = 0;   // 0x142032dfc
-		float fadeInTime = 0.0f;        // 0x142032e2c
-		float fadeOutTime = 0.0f;       // 0x142032e30
-		float fadeInAbove = 0.0f;       // 0x142032e34
-		float fadeOutBelow = 0.0f;      // 0x142032e38
-		float blendTime = 0.0f;         // 0x142032e3c
-		float distanceMult = 0.0f;      // 0x142032e48
-		float stepMax = 0.0f;           // 0x142032e4c
-		float amountTime = 0.0f;        // 0x14332a214
-		float metricScale = 0.0f;       // 0x141aa6300
-		float defaultScale = 0.0f;      // 0x141ad2840
-		float metricOverride = 0.0f;    // 0x14332a254
-		std::uint32_t overridden = 0;   // 0x14332a254 != 0x141769578 (also selects OnVisible's type-6 branch when clear)
-		float lodFar = 0.0f;            // 0x14332a22c
-		float lodNear = 0.0f;           // 0x14332a25c
-		float treeLodFar = 0.0f;        // 0x14332a238
-		float treeLodNear = 0.0f;       // 0x14332a268
-		float lodMinimum = 0.0f;        // 0x1433dcfa8
-		float one = 1.0f;               // 0x141ad2870
-		float amountSnapAbove = 0.0f;   // 0x141ad2874
-		float amountSnapOffset = 0.0f;  // 0x141ad288c
-		float snapRadiusLimit = 0.0f;   // 0x141ad29f4
-		float treeHeightBase = 0.0f;    // BSTreeNode::OnVisible's height test: 0x14332a2f0
-		float treeHeightLimit = 0.0f;   // 0x142032fa0, +infinity while the test is off
+		std::int32_t counter = 0;       // the fade frame counter (AE 390886)
+		float deltaTime = 0.0f;         // AE 390954
+		std::uint32_t fadesOn = 0;      // AE 390866: OnVisible updates fades
+		std::uint32_t lodUpdates = 0;   // AE 390865
+		float fadeInTime = 0.0f;        // AE 390877
+		float fadeOutTime = 0.0f;       // AE 390878
+		float fadeInAbove = 0.0f;       // AE 390879
+		float fadeOutBelow = 0.0f;      // AE 390880
+		float blendTime = 0.0f;         // AE 390881
+		float distanceMult = 0.0f;      // AE 390884
+		float stepMax = 0.0f;           // AE 390885
+		float amountTime = 0.0f;        // AE 414542
+		float metricScale = 0.0f;       // AE 252903
+		float defaultScale = 0.0f;      // AE 470010
+		float metricOverride = 0.0f;    // AE 414551
+		std::uint32_t overridden = 0;   // kFadeSpecialA differs from kFadeSpecialB (also selects OnVisible's type-6 branch when clear)
+		float lodFar = 0.0f;            // AE 414546
+		float lodNear = 0.0f;           // AE 414553
+		float treeLodFar = 0.0f;        // AE 414547
+		float treeLodNear = 0.0f;       // AE 414554
+		float lodMinimum = 0.0f;        // AE 415263
+		float one = 1.0f;               // AE 186482
+		float amountSnapAbove = 0.0f;   // AE 196368
+		float amountSnapOffset = 0.0f;  // AE 186632
+		float snapRadiusLimit = 0.0f;   // AE 470092
+		float treeHeightBase = 0.0f;    // BSTreeNode::OnVisible's height test: AE 414568
+		float treeHeightLimit = 0.0f;   // AE 390927, +infinity while the test is off
 		// The game updates this render stands for, 1 at least. The counter rises once in each, so a root the last render drew was last
 		// visible this many counts ago.
 		std::uint32_t updates = 1;
-		float divisors[16]{};  // 0x142032e00, per LOD type
+		float divisors[16]{};  // AE 390867, per LOD type
 		// Per-frame values, since the invocation is prepared ahead of the commit. outSlot is the published states this render writes
 		// (FrameView::RenderSerial's parity). carryIndex is the SRV of the states FadeStateCS last published while the step states
 		// are a version it has not stepped (a growth's, undefined), so roots keep their state across it. 0 for none.
 		std::uint32_t rootCount = 0, sceneFrame = 0, outSlot = 0, carryIndex = 0;
-		// Inputs for the animation job's fade update (FUN_1402cff60) on a root its last cull missed.
+		// Inputs for the animation job's fade update (AE 19384) on a root its last cull missed.
 		float animEye[3]{};
 		float animLodAdjust = 0.0f;
 		std::int32_t animCounter = 0;
@@ -604,6 +617,6 @@ namespace SceneRenderer
 	static_assert(offsetof(DrawSequence, permutationAddress) == 84);
 	static_assert(offsetof(DrawSequence, psMaterialAddress) == 92);
 	static_assert(offsetof(DrawSequence, indexBufferAddress) == 100);
-	static_assert(offsetof(DrawSequence, indexCount) == 116);
+	static_assert(offsetof(DrawSequence, indexCount) == 116 && offsetof(DrawSequence, firstIndex) == 124);
 	static_assert(offsetof(DrawSequence, instanceCount) == 120 && offsetof(DrawSequence, vertexOffset) == 128 && offsetof(DrawSequence, firstInstance) == 132);
 }

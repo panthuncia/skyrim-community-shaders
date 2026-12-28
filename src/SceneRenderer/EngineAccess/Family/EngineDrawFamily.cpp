@@ -40,7 +40,7 @@ namespace SceneRenderer::Family
 {
 	namespace
 	{
-		// CreateDepthBiasViewportOffsets' table (SE 0x141794530, AE 0x1419db270). A bias mode takes its entry off the maximum depth.
+		// CreateDepthBiasViewportOffsets' table (SE 288654, AE 238731). A bias mode takes its entry off the maximum depth.
 		constexpr std::array<float, 12> kBiasViewportOffsets{ 0.0f, 1.5e-5f, 0.0f, 0.0f, 0.0f, 0.0f, 2.6e-5f, 1.5e-5f, 2.8e-5f, 1.7e-5f, 3e-5f, 1.9e-5f };
 
 		struct Setup

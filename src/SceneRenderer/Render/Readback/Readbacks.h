@@ -233,7 +233,7 @@ namespace SceneRenderer::Draws
 				std::max(a_sources, 1u) * kSourceWords * static_cast<std::uint32_t>(sizeof(std::uint32_t)), kReadbackRanges,
 				RenderGraph::FatalHandler("Drawcall Limit Fix")))
 		{}
-		static constexpr std::uint32_t StampOf(std::uint32_t a_frame) { return a_frame & 0x0FFFFFFFu; }  // as the commits write it
+		static constexpr std::uint32_t StampOf(std::uint32_t a_frame) { return a_frame & kFrustumStampMask; }  // as the commits write it
 		std::uint32_t sources = 0;
 		std::shared_ptr<org::RunReadback> readback;  // one region per stable run, sources x kSourceWords words
 		/** @brief The run's region, or org::RunReadback::kNoRegion. Any thread. */

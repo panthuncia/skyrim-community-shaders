@@ -2,7 +2,8 @@
 
 // A step's variant packs the choices the engine makes late (a parity, a level, a form, the targets of a call) into 16 bits. Each kind of
 // step has one encoder here, which the builds that make the passes, the hooks that find the engine's draws and the native steps all use,
-// so the three always agree. No engine types, so the encoders can be tested alone.
+// so the three always agree. A key compares its scope and effect too, so a variant only has to be unique among the steps of one effect in one
+// scope: kTaaRouted, kTonemapPosted and kDofRouted are the same bit. No engine types, so the encoders can be tested alone.
 
 #include <cstdint>
 
@@ -78,7 +79,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		// The post chain (ChainSteps.cpp).
 
-		/** @brief Packs a step's read and write targets (RE::RENDER_TARGET below 256). The menu composites key their calls by it. */
+		/** @brief Packs a step's read and write targets. The menu composites key their calls by it. */
 		constexpr std::uint16_t InOut(std::int32_t a_in, std::int32_t a_out)
 		{
 			return static_cast<std::uint16_t>(((a_in & 0x7f) << 8) | (a_out & 0xff));

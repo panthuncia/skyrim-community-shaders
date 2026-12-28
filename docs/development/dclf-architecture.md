@@ -14,6 +14,16 @@ This page explains how it works: what exists, who owns which data, on which thre
 Paths are relative to `src/`, or to `src/Features/DrawcallLimitFix/` when they start with `Features/`, `Integrations/` or `Schedule/`.
 `ORGModuleServices` (OMS) is the library of render services that DCLF shares with other ORG programs.
 
+## Glossary
+
+- **Lane:** a queue whose jobs run one at a time, on any executor thread. It is not a thread. It owns its data, so that needs no lock.
+- **Game half, render half:** the parts of a frame on the game thread and on the render thread.
+- **Ticket:** the immutable values that the game half of a frame hands to a render. A repeated render reads the same ticket.
+- **Publication:** the tables and claims of one scene pass, immutable once published.
+- **Cut:** the scene's values as of one point in the order of the writes.
+- **Chain:** the frame values' jobs in the order they were kicked. Each builds on the rows that the one before left.
+- **Copy group:** the worker jobs of one game update (`Snapshot/CopyGroup.h`). They read what the update published, and nothing waits for them.
+
 ## Overview
 
 The game draws each object with a draw call of its own, after culling it on the CPU. DCLF replaces that with one persistent scene:
@@ -190,7 +200,8 @@ and rain are not tracked objects but [draw families](#what-the-engine-still-draw
 The scene lane reads no engine memory. A hook captures the changed value on the writer's thread, and the event applies it to the mirror
 (`SceneRenderer/Scene/Model/SceneMirror.h`, `SceneRenderer/EngineAccess/Capture/SceneCapture.h`).
 
-- **Records hold no references.** Keys are addresses, and a detach drops the records.
+- **Records hold no reference to a scene object.** Its address is a key, and a detach drops the records. They do hold the buffers and textures they name, a skin's
+  mesh and the name, which the engine may let go of while a frame still draws them.
 - **Only what holds still between writes is a record.** Transforms, bounds, fades and palettes are frame values.
 - **Numbers decide the order.** Each capture and update takes a number before it reads. An older value that arrives late does not replace a newer one.
 - **A changed record finds its readers by its fields** (`Coordinator::FollowRecordChanges`). A table says for each field whether the object must be classified, bound or shaded again.
@@ -307,6 +318,16 @@ publishes. A producer's push wakes it (`SceneRenderer/Scene/SceneWake.h`). A wak
 
 **Prepare on the pool, apply on the lane.** Each heavy phase runs in two parts. The pool evaluates chunks from inputs that do not change, and each chunk writes only its own
 results. The lane then stores them in chunk order. So slots, logs and counters have one writer, and the result does not depend on timing.
+
+Example: a plugin swaps a mesh's shader property.
+
+1. The SWF hook calls `OnSceneWrite`, which captures the leaf's records on the writer's thread (`PushLeafUpdate`).
+2. `SceneTracker` puts them on its stack with a number taken before the read, and wakes the lane.
+3. `CollectEvents` and `ApplyEvents` put them into `SceneMirror`. `FollowRecordChanges` lists what must be classified, bound or shaded again.
+4. `ClassifyObjects` evaluates the object again. `BindObjects` binds it to its pipeline and material slots (a _join_). From then on it is a _resident_.
+5. `ResolveLookups` fetches texture and pipeline indices. `CommitSet` asks `DecideSlot` whether everything is ready, and makes the object a _member_ or notes why it
+   waits.
+6. `PublishIfDue` publishes the tables and the set as one `ScenePublication`. The next frame that installs it draws the object.
 
 ### Persistent draw state
 

@@ -89,8 +89,8 @@ namespace SceneRenderer::MaterialWrites
 				NoteWritten(property->material);
 		}
 
-		// Controller destination tables for AE 1.6.1170 and SE 1.5.97: float Update 0x14150DDE0 and colour Update 0x14150EA50,
-		// SE 0x141321310 and 0x141321d90. Float tables hold indices, colour tables byte offsets. The GOG build's tables hold
+		// Controller destination tables for AE 1.6.1170 and SE 1.5.97: float Update AE 108364 and colour Update AE 108398,
+		// SE 101371 and SE 101405. Float tables hold indices, colour tables byte offsets. The GOG build's tables hold
 		// 1.6.1170's values. Other runtimes keep the conservative notification.
 		const std::uint32_t* FloatDestinations()
 		{
@@ -117,7 +117,7 @@ namespace SceneRenderer::MaterialWrites
 			kOther,         // anything else: the conservative notification
 		};
 
-		// BSLightingShaderPropertyFloatController::Update (AE 14150dde0, vtable slot 0x27). Type 0xb writes the emissive multiplier,
+		// BSLightingShaderPropertyFloatController::Update (AE 108364, vtable slot 0x27). Type 0xb writes the emissive multiplier,
 		// types above 0x13 the texture-transform buffers, every other type a material field.
 		// While a feature patches the frame VS variable, a write that moved only the transforms captures nothing.
 		// The kept shadow build still hears of it, because its rows read the transform themselves.
@@ -198,7 +198,7 @@ namespace SceneRenderer::MaterialWrites
 			}
 		}
 
-		// BSLightingShaderPropertyColorController::Update (AE 14150ea50, slot 0x27). Type 1 writes the emissive colour, every other type a material colour.
+		// BSLightingShaderPropertyColorController::Update (AE 108398, slot 0x27). Type 1 writes the emissive colour, every other type a material colour.
 		void OnColorController(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			constexpr std::size_t kColour = 12;

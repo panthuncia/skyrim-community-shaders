@@ -58,7 +58,7 @@ static StructuredBuffer<float4> DCLFPalettes = ResourceDescriptorHeap[PalettesIn
 #include "Common/Skinned.hlsli"
 
 static const uint kPositionBytes = 12;
-static const uint kStreamBytes = 16;
+static const uint kStreamBytes = 16;  // Mirrors kStreamVertexBytes
 
 // How far the wind moves a vertex along its normal (Lighting.hlsl, GetTreeShiftVector).
 float Sway(float3 a_position, float a_weight)

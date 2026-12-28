@@ -1,5 +1,7 @@
 #pragma once
 
+// Lane, half, ticket, cut and chain: docs/development/dclf-architecture.md, "Glossary".
+
 #include "RenderGraph/BufferRef.h"
 
 #include "SceneRenderer/Api/FrameValues.h"
@@ -82,7 +84,7 @@ namespace SceneRenderer
 	 * Two kinds of job run on DCLF's pool, one after another in kick order (one chain). The game half kicks a sampling job per ticket:
 	 * it applies the new placement plans to the set it keeps, samples only what moved, stages what it changed,
 	 * and runs the game-side row sets' samples. The render half kicks an upload job per render: it applies the staged tickets up to its own
-	 * to the rows it sends (never a later ticket's, which the game half may sample meanwhile), natively blends the moving rows and palettes
+	 * to the rows it sends (never a later ticket's, which the game half may sample meanwhile), blends the moving rows and palettes
 	 * to the render's presentation time (a render draws its ticket's row set, with values blended to presentation time), fills the render's CPU slot (forward
 	 * sort rows, live spheres), runs the per-render row sets, and stages the changed rows for the scatter. It then signals the frame-wait
 	 * timeline from the CPU, always, even after a failure. Only the scatter's batches wait for that signal on the GPU, and the render
@@ -152,7 +154,7 @@ namespace SceneRenderer
 		/** @brief Render thread, at the depth commit. Draws from here read the late twins. The shadow epoch keeps the base buffers. */
 		void UseLatePoses();
 		/**
-		 * @brief Game half of the frame start, before Main::Draw moves the skeleton into its root's space (FUN_1414cb020). Applies
+		 * @brief Game half of the frame start, before Main::Draw moves the skeleton into its root's space (AE 107123). Applies
 		 * a_plans to the first-person members and samples those a_claims holds (none when null). The producer never samples them.
 		 */
 		std::shared_ptr<RootViews> TakeRootViews(const std::vector<std::shared_ptr<const PlacementPlan>>& a_plans, const SetSnapshot* a_claims);

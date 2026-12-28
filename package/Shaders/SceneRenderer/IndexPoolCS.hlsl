@@ -12,7 +12,7 @@ cbuffer IndexPoolConstants : register(b0)
 	uint PoolIndex;    // RWByteAddressBuffer: the pool's 16-bit indices
 }
 
-static const uint kGroupsX = 65535;  // the dispatch's x limit, a copy past it is in the next row
+static const uint kGroupsX = 65535;  // Mirrors kIndexPoolGroupsX. The dispatch's x limit, a copy past it is in the next row
 
 [numthreads(64, 1, 1)] void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex) {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];

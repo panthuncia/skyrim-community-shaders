@@ -604,7 +604,7 @@ namespace DCLF::CaptureSections
 
 		std::string ToggleText(const ToggleSet& a_set)
 		{
-			return fmt::format("cull {}, pipeline {}, interiors {}, exteriors {}, {} {}", a_set.cullMode, PipelineName(a_set.pipeline),
+			return fmt::format("cull {}, pipeline {}, interiors {}, exteriors {}, {} {}", std::to_underlying(a_set.cullMode), PipelineName(a_set.pipeline),
 				Draws::CpuPipelineForCell(a_set, true) ? "cpu" : "gpu", Draws::CpuPipelineForCell(a_set, false) ? "cpu" : "gpu", kPlainSnowSparkleName,
 				a_set.plainSnowSparkle ? 1 : 0);
 		}
