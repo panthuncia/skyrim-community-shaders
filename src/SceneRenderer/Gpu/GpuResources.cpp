@@ -88,7 +88,7 @@ namespace SceneRenderer
 		NativeResourceInfo info{};
 		if (RenderGraphRuntime::Get().DescribeResource(a_buffer, info) && info.kind == NativeResourceKind::Buffer && info.buffer.address != 0)
 			lease = Insert(a_buffer, std::move(reference),
-				Buffer{ reinterpret_cast<std::uint64_t>(info.buffer.buffer), info.buffer.offset, info.buffer.size, info.buffer.address });
+				Buffer{ info.buffer.buffer, info.buffer.offset, info.buffer.size, info.buffer.address });
 		if (!lease)
 			Bump(counters.rejected, 1);
 		NoteResolve(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), 1);

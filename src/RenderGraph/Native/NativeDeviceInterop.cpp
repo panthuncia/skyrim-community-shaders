@@ -398,7 +398,7 @@ namespace RenderGraph::Engine::Native
 			// From now on a CPU access waits for the graph's work.
 			record->graphShared.store(true, std::memory_order_release);
 			a_info.kind = NativeResourceKind::Buffer;
-			a_info.buffer = { record->vkBuffer, record->offset, record->size, record->address, record->usage };
+			a_info.buffer = { record->nativeBuffer, record->offset, record->size, record->address, record->usage };
 			return true;
 		}
 		if (record->kind != NativeResource::Kind::Image)

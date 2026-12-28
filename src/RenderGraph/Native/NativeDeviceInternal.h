@@ -157,9 +157,9 @@ namespace RenderGraph::Engine::Native
 			std::string name;
 			std::string debugName;                      // under the registry's lock: the last name D3D11 code gave it
 			std::atomic<uint64_t> committedBytes{ 0 };  // an image's own allocation, set once its shape is
-			VkBuffer vkBuffer = VK_NULL_HANDLE;
-			VkDeviceSize offset = 0;      // where the buffer starts in vkBuffer (a packed D3D12 buffer shares its resource)
-			VkDeviceAddress address = 0;  // 0 when the buffer has none
+			std::uint64_t nativeBuffer = 0;  // the VkBuffer on Vulkan, the ID3D12Resource* on D3D12
+			VkDeviceSize offset = 0;         // where the buffer starts in nativeBuffer (a packed D3D12 buffer shares its resource)
+			VkDeviceAddress address = 0;     // 0 when the buffer has none
 			VkBufferUsageFlags usage = 0;
 			uint64_t size = 0;
 			bool hostVisible = false;
@@ -759,7 +759,7 @@ namespace RenderGraph::Engine::Native
 			/** @brief A small exempt image made with contents, placed in ORG's allocator blocks instead of an allocation of its own. Vulkan only. */
 			bool MakePlacedImage(NativeResource& a_record, const rhi::ResourceDesc& a_desc);
 
-			/** @brief Fills a buffer record's handle and address. On D3D12 the VkBuffer field holds the ID3D12Resource. */
+			/** @brief Fills a buffer record's native handle and address. */
 			static bool DescribeBuffer(NativeResource& a_record, const rhi::Resource& a_buffer);
 
 			/** @brief Loads GenerateMips' programs once the graph's shader compiler is up. */

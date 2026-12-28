@@ -939,7 +939,7 @@ namespace RenderGraph::Engine::Native
 				void* resource = D3D12BufferRangeOf(a_buffer, offset);
 				if (!resource)
 					return false;
-				a_record.vkBuffer = reinterpret_cast<VkBuffer>(resource);
+				a_record.nativeBuffer = reinterpret_cast<std::uint64_t>(resource);
 				a_record.offset = offset;
 				a_record.address =
 					static_cast<VkDeviceAddress>(g_device ? g_device->Rhi().GetBufferDeviceAddress({ a_buffer.GetHandle(), 0 }) : D3D12AddressOf(resource) + offset);
@@ -949,7 +949,7 @@ namespace RenderGraph::Engine::Native
 			rhi::VulkanResourceInfo info{};
 			if (!rhi::vulkan::get_resource_info(a_buffer, info) || !info.resource)
 				return false;
-			a_record.vkBuffer = rhi::vulkan::from_native_void<VkBuffer>(info.resource);
+			a_record.nativeBuffer = reinterpret_cast<std::uint64_t>(rhi::vulkan::from_native_void<VkBuffer>(info.resource));
 			a_record.offset = 0;
 			a_record.address = static_cast<VkDeviceAddress>(info.deviceAddress);
 			a_record.usage = static_cast<VkBufferUsageFlags>(info.usage);
