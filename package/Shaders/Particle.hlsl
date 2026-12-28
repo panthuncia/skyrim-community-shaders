@@ -563,17 +563,7 @@ VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID DCLF
 {
 	DCLF_ADD_START_INSTANCE(a_instance);
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
-	// At most a wave's lanes of passes; the exit is one unsigned compare (AGENTS.md: an `||` of equalities miscompiles on AMD RDNA2).
-	[loop] for (uint pass = 0; pass < 64; ++pass)
-	{
-		const uint drawInstance = WaveReadLaneFirst(a_instance);
-		[branch] if (min(drawInstance ^ a_instance, 63u - pass) == 0u)
-		{
-			const bool last = pass == 63u;
-			vsout = DCLFPulledVertex(a_vertex, last ? a_instance : drawInstance);
-			break;
-		}
-	}
+	DCLF_FOR_EACH_DRAW(a_instance, vsout = DCLFPulledVertex(a_vertex, drawInstance));
 	return vsout;
 }
 #		else
@@ -1012,16 +1002,7 @@ PS_OUTPUT main(PS_INPUT input)
 {
 #		if !defined(DCLF_UNKEYED_DRAWS)
 	PS_OUTPUT psout = (PS_OUTPUT)0;
-	[loop] for (uint pass = 0; pass < 64; ++pass)
-	{
-		const uint drawInstance = WaveReadLaneFirst(input.DCLFDrawInstance);
-		[branch] if (min(drawInstance ^ input.DCLFDrawInstance, 63u - pass) == 0u)
-		{
-			const bool last = pass == 63u;
-			psout = DCLFPulledPixel(input, last ? input.DCLFDrawInstance : drawInstance);
-			break;
-		}
-	}
+	DCLF_FOR_EACH_DRAW(input.DCLFDrawInstance, psout = DCLFPulledPixel(input, drawInstance));
 	return psout;
 #		else
 	return DCLFPulledPixel(input, input.DCLFDrawInstance);

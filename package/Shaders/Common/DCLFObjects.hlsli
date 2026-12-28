@@ -171,6 +171,24 @@ StructuredBuffer<DCLFShadingRow> DCLFShading : register(t121);
 // the tree slot and that listing's generation, never 0); otherwise the record's own values, those it joined with, are drawn.
 StructuredBuffer<float4> DCLFTreeWind : register(t124);
 
+// Runs a_statement with drawInstance set to a_instance, for the lanes of one draw at a time, so that the draw's rows, statics and object
+// are the draw's (scalar), not each lane's. a_statement is an assignment from the stage's one function.
+// The loop takes at most the largest wave's lanes of passes. On the last, every lane still waiting takes its own draw, unkeyed, rather
+// than loop until the device is lost (a miscompiled exit). There is one call site: a second inlined copy of the stage makes the pass many
+// times slower on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2.
+#	define DCLF_MAX_WAVE_LANES 64u
+#	define DCLF_FOR_EACH_DRAW(a_instance, a_statement)                                                   \
+		[loop] for (uint pass = 0; pass < DCLF_MAX_WAVE_LANES; ++pass)                                    \
+		{                                                                                                 \
+			const uint firstInstance = WaveReadLaneFirst(a_instance);                                     \
+			[branch] if (min(firstInstance ^ a_instance, DCLF_MAX_WAVE_LANES - 1u - pass) == 0u)          \
+			{                                                                                             \
+				const uint drawInstance = pass == DCLF_MAX_WAVE_LANES - 1u ? a_instance : firstInstance; \
+				a_statement;                                                                              \
+				break;                                                                                    \
+			}                                                                                             \
+		}
+
 #	if defined(DCLF_PULLED) || defined(DCLF_PULLED_VERTICES)
 // Every DCLF vertex stage pulls its attributes (no DCLF pipeline has input assembly): the pulled builds (DCLF_PULLED) through
 // their sequence, the CPU pipeline's pushed draws' (DCLF_PULLED_VERTICES) through their push data. The decoders (DCLFDrawVertexLayout,
