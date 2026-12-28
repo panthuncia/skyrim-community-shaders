@@ -31,7 +31,6 @@
 #include <cmath>
 #include <iterator>
 #include <map>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -456,24 +455,13 @@ namespace DCLF
 		}
 
 		// The scene lists, then the roots at the next full judge: a new structure count makes the judge rejudge every root.
-		auto input = std::make_shared<RootDumpInput>();
+		auto input = std::make_unique<RootDumpInput>();
 		input->frame = frame.sceneFrame;
 		input->log = dump.log;
 		input->capture = dump.capture;
 		input->captureId = dump.captureId;
 		DumpSceneLists(*input);
-		{
-			std::scoped_lock lock(rootDumpLock);
-			// A dump whose roots no judge has written yet hands its destinations to this one's.
-			if (rootDumpInput) {
-				input->log = input->log || rootDumpInput->log;
-				if (rootDumpInput->capture && !input->capture) {
-					input->capture = true;
-					input->captureId = rootDumpInput->captureId;
-				}
-			}
-			rootDumpInput = std::move(input);
-		}
+		rootDumpInput.Post(std::move(input));
 		dumps.fetch_add(1, std::memory_order_relaxed);
 
 		if (dump.log)
@@ -482,6 +470,15 @@ namespace DCLF
 		if (dump.capture)
 			Features::Portals::CaptureDump::PutWalk(dump.captureId, frame.sceneFrame, std::move(dump.lines));
 		dump.lines.clear();
+	}
+
+	void PortalViews::JoinRootDumps(const RootDumpInput& a_older, RootDumpInput& a_newer)
+	{
+		a_newer.log = a_newer.log || a_older.log;
+		if (a_older.capture && !a_newer.capture) {
+			a_newer.capture = true;
+			a_newer.captureId = a_older.captureId;
+		}
 	}
 
 	void PortalViews::DumpSceneLists(RootDumpInput& a_input)
@@ -544,11 +541,7 @@ namespace DCLF
 		// Only a full judge (every root slot asked about) sees every root. It takes the input only a dump leaves.
 		if (a_roots.roots.size() != a_roots.nodes.size() || a_roots.Count() == 0)
 			return;
-		std::shared_ptr<const RootDumpInput> input;
-		{
-			std::scoped_lock lock(rootDumpLock);
-			input = std::move(rootDumpInput);
-		}
+		const std::unique_ptr<const RootDumpInput> input = rootDumpInput.Take();
 		if (!input)
 			return;
 		const auto* context = FrameContext();
