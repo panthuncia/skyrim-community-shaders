@@ -151,10 +151,8 @@ namespace
 			const std::uint32_t end = Refresh ? spec.maxDispatches : (std::min)(1u, spec.maxDispatches);
 			for (std::uint32_t i = first; i < end; ++i) {
 				// Each stripe reads the one before it.
-				if (i > first) {
-					const rhi::GlobalBarrier global = rhi::FullMemoryBarrier();
-					a_recording.Commands().Barriers(rhi::BarrierBatch{ {}, {}, { &global, 1 } });
-				}
+				if (i > first)
+					a_recording.UavBarrier();
 				const ShadowUpdateBlock block{ a_recording.Index(a_bindings.heightMap), a_recording.Index(a_bindings.shadowHeights),
 					ShaderBindings::LatchOf(*spec.latch, run, i * static_cast<std::uint32_t>(sizeof(Constants))) };
 				spec.gate->Dispatch(a_recording, *spec.program, ShaderBindings::Data(block), i);
