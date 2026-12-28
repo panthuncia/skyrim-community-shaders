@@ -199,8 +199,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				auto* light = pointer.get();
 				if (!light)
 					continue;
-				if (light->GetIsDirectionalLight())
-					::RenderGraph::Fatal("menu scenes", "a directional shadow light in a menu scene");
+				// CS has no cascades for a menu scene. A mod's model can hold such a light, which then shines without a shadow.
+				if (light->GetIsDirectionalLight()) {
+					static Util::ReasonLog s_directional("[DCLF] menu scenes: a light casts no shadow", spdlog::level::warn);
+					(void)s_directional.Report("a directional shadow light in a loading screen's model");
+					Shadows::Native::ReturnShadowmaps(*light);
+					continue;
+				}
 				if (kept < kMaxShadowSlices && Shadows::Native::UpdateLightCamera(*light, a_camera)) {
 					Keep(*node, light, count);
 					light->GetRuntimeData().maskIndex = kept;
