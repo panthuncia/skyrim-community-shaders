@@ -126,7 +126,7 @@ namespace
 	};
 }
 
-void IdleTimersLockFix::Install()
+EngineFix::Result IdleTimersLockFix::Install()
 {
 	using Util::VersionedRelocation::FindOnlyCall;
 
@@ -143,12 +143,12 @@ void IdleTimersLockFix::Install()
 		allocate = FindOnlyCall(play, 0x140, REL::ID(10854).address());
 		grow = FindOnlyCall(play, 0x140, REL::ID(68163).address());
 	}
-	if (!firstPick || (ae && (!secondPick || !allocate || !grow || allocate > grow))) {
-		logger::warn("[Engine Fixes] {} not applied: unexpected code in the idle functions (another mod or an unverified runtime)", GetName());
-		return;
-	}
+	if (!firstPick || (ae && (!secondPick || !allocate || !grow || allocate > grow)))
+		return Refuse("unexpected code in the idle functions; another mod changed it");
 
 	stl::detour_thunk<CountDown>(REL::RelocationID(19728, 20122));
+	if (!Detoured<CountDown>())
+		return Refuse("the timers' countdown could not be hooked");
 	stl::write_thunk_call<Pick<0>>(firstPick);
 	if (ae) {
 		stl::write_thunk_call<Pick<1>>(secondPick);
@@ -156,6 +156,9 @@ void IdleTimersLockFix::Install()
 		stl::write_thunk_call<Grow>(grow);
 	} else {
 		stl::detour_thunk<Add>(REL::ID(38049).address());
+		// The countdown and the picks keep their lock, which does no harm without the add's.
+		if (!Detoured<Add>())
+			return Refuse("the timers' add could not be hooked");
 	}
-	logger::info("[Engine Fixes] {}: the recently played idles' timers take a lock", GetName());
+	return Result::Applied;
 }

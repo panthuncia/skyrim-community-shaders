@@ -45,8 +45,9 @@ namespace
 	};
 }
 
-void LandQuadBuildFix::Install()
+EngineFix::Result LandQuadBuildFix::Install()
 {
 	stl::detour_thunk<AttachQuadMeshes>(REL::RelocationID(18334, 18750));
 	stl::detour_thunk<CreateQuadGeometry>(REL::RelocationID(18380, 18806));
+	return Detoured<AttachQuadMeshes, CreateQuadGeometry>() ? Result::Applied : Refuse("the land quadrants' build could not be hooked");
 }

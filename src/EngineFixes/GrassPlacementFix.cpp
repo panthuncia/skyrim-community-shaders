@@ -55,14 +55,13 @@ namespace
 	};
 }
 
-void GrassPlacementFix::Install()
+EngineFix::Result GrassPlacementFix::Install()
 {
 	stl::detour_thunk<Seed>(REL::RelocationID(67017, 68275));
 	stl::detour_thunk<Draw>(REL::RelocationID(67018, 68276));
 	// With only one of the two, the seed and the draws would go to different generators.
-	if (!Seed::func.address() || !Draw::func.address()) {
-		logger::warn("[Engine Fixes] {} not applied: the random generator could not be hooked", GetName());
-		return;
-	}
+	if (!Detoured<Seed, Draw>())
+		return Refuse("the random generator could not be hooked");
 	stl::detour_thunk<AddCellGrass>(REL::RelocationID(15204, 15372));
+	return Detoured<AddCellGrass>() ? Result::Applied : Refuse("BGSGrassManager::AddCellGrass could not be hooked");
 }

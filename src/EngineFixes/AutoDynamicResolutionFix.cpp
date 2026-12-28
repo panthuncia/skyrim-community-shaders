@@ -25,27 +25,27 @@ namespace
 	}
 }
 
-void AutoDynamicResolutionFix::Install()
+EngineFix::Result AutoDynamicResolutionFix::Install()
 {
 	const auto drawFrame = REL::RelocationID(35556, 36555).address();
 
 	const auto setDrs = drawFrame + 0x2D;
-	if (Util::VersionedRelocation::GetCallTarget(setDrs))
+	const auto setDrsTarget = Util::VersionedRelocation::GetCallTarget(setDrs);
+	const bool removedSetDrs = setDrsTarget && (setDrsTarget == REL::RelocationID(75706, 77515).address() || RenderGraph::Engine::CodeCheck::IsHook(setDrsTarget));
+	if (removedSetDrs)
 		RemoveCall(GetName(), "Main::DrawFrame's dynamic resolution call", setDrs);
-	else
-		logger::warn("[Engine Fixes] {}: no call at Main::DrawFrame+0x2D (another mod removed it, or an unverified runtime)", GetName());
 
 	for (std::uintptr_t offset = 0; offset + ScaleStepSize <= ScanLength; ++offset) {
 		if (!REL::verify_code(drawFrame + offset, ScaleStep))
 			continue;
 		RemoveCall(GetName(), "Main::DrawFrame's auto-scale call", drawFrame + offset + ApplyCallOffset);
 		logger::info("[Engine Fixes] {}: removed the auto-scale step at Main::DrawFrame+{:#x}", GetName(), offset + ApplyCallOffset);
-		return;
+		return removedSetDrs ? Result::Applied : Refuse("Main::DrawFrame no longer calls Main::SetDRS at +0x2D; another mod changed it");
 	}
-	logger::warn("[Engine Fixes] {}: Main::DrawFrame's auto-scale step not found; bEnableAutoDynamicResolution is still cleared", GetName());
+	return Refuse("Main::DrawFrame's auto-scale step not found; bEnableAutoDynamicResolution is still cleared");
 }
 
-void AutoDynamicResolutionIniFix::Install()
+EngineFix::Result AutoDynamicResolutionIniFix::Install()
 {
 	// The setting's storage is the global Main::DrawFrame tests (SE 508794 / AE 380760).
 	auto* global = reinterpret_cast<bool*>(REL::RelocationID(508794, 380760).address());
@@ -68,4 +68,5 @@ void AutoDynamicResolutionIniFix::Install()
 		data.dynamicResolutionWidthRatio = data.dynamicResolutionHeightRatio = 1.0f;
 		data.dynamicResolutionPreviousWidthRatio = data.dynamicResolutionPreviousHeightRatio = 1.0f;
 	}
+	return Result::Applied;
 }

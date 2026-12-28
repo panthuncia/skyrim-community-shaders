@@ -28,29 +28,31 @@ namespace
 	{
 		switch (a_feature) {
 		case Feature::kEnvironmentMap:
-			return Layout{ 0xb8, kA0 | kA8 };
+			return Layout{ sizeof(RE::BSLightingShaderMaterialEnvmap), kA0 | kA8 };
 		case Feature::kGlowMap:
 		case Feature::kParallax:
-			return Layout{ 0xa8, kA0 };
+			static_assert(sizeof(RE::BSLightingShaderMaterialGlowmap) == sizeof(RE::BSLightingShaderMaterialParallax));
+			return Layout{ sizeof(RE::BSLightingShaderMaterialGlowmap), kA0 };
 		case Feature::kFaceGen:
-			return Layout{ 0xb8, kA0 | kA8 | kB0 };
+			return Layout{ sizeof(RE::BSLightingShaderMaterialFacegen), kA0 | kA8 | kB0 };
 		case Feature::kFaceGenRGBTint:
 		case Feature::kHairTint:
 		case Feature::kMultiIndexTriShapeSnow:
-			return Layout{ 0xb0, 0 };
+			static_assert(sizeof(RE::BSLightingShaderMaterialFacegenTint) == sizeof(RE::BSLightingShaderMaterialHairTint) && sizeof(RE::BSLightingShaderMaterialFacegenTint) == sizeof(RE::BSLightingShaderMaterialSnow));
+			return Layout{ sizeof(RE::BSLightingShaderMaterialFacegenTint), 0 };
 		case Feature::kParallaxOcc:
-			return Layout{ 0xb0, kA0 };
+			return Layout{ sizeof(RE::BSLightingShaderMaterialParallaxOcc), kA0 };
 		case Feature::kMultilayerParallax:
-			return Layout{ 0xd0, kA0 | kA8 | kB0 };
+			return Layout{ sizeof(RE::BSLightingShaderMaterialMultiLayerParallax), kA0 | kA8 | kB0 };
 		case Feature::kEye:
-			return Layout{ 0xd0, kA0 | kA8 };
+			return Layout{ sizeof(RE::BSLightingShaderMaterialEye), kA0 | kA8 };
 		case Feature::kMultiTexLand:
 		case Feature::kMultiTexLandLODBlend:
 		case Feature::kLODLand:
 		case Feature::kLODLandNoise:
 			return std::nullopt;
 		default:  // the other types use the base class
-			return Layout{ 0xa0, 0 };
+			return Layout{ sizeof(RE::BSLightingShaderMaterialBase), 0 };
 		}
 	}
 
@@ -108,9 +110,10 @@ namespace
 	}
 }
 
-void ShaderTypeFlagFix::Install()
+EngineFix::Result ShaderTypeFlagFix::Install()
 {
 	stl::write_vfunc<0x19, BSLightingShaderProperty_LinkObject>(RE::VTABLE_BSLightingShaderProperty[0]);
+	return Result::Applied;
 }
 
 void ShaderTypeFlagFix::BSLightingShaderProperty_LinkObject::thunk(RE::BSLightingShaderProperty* a_property, RE::NiStream& a_stream)

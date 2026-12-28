@@ -16,5 +16,5 @@ struct ScaleformTargetReleaseFix : EngineFix
 {
 	std::string GetName() override { return "Scaleform Target Release Fix"; }
 
-	void Install() override;
+	Result Install() override;
 };

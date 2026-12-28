@@ -12,10 +12,12 @@
  * The update holds its recursive lock (BGSTerrainManager's BSSpinLock) for the whole walk, so taking the same lock around
  * the attach keeps the walk from seeing a quadrant node that has no geometry yet. Lands of cells outside the grid (the cell
  * loader's preloads on IO threads) are not walked, and attach without the lock.
+ *
+ * LandQuadBuildFix detours the same function. Either may be the outer one: that one only marks the attach for its own thread.
  */
 struct LandAttachLockFix : EngineFix
 {
 	std::string GetName() override { return "Land Attach Lock Fix"; }
 
-	void Install() override;
+	Result Install() override;
 };

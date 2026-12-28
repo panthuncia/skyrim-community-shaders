@@ -238,7 +238,7 @@ namespace
 	};
 }
 
-void CellFreeDeferFix::Install()
+EngineFix::Result CellFreeDeferFix::Install()
 {
 	const bool ae = REL::Module::IsAE();
 	g_cellSize = ae ? 0x148 : 0x140;
@@ -254,10 +254,8 @@ void CellFreeDeferFix::Install()
 	const auto dataSite = REL::RelocationID(18446, 18877).address() + REL::Relocate(0x180, 0x1B6);
 	const auto dataTarget = REL::RelocationID(18447, 19300).address();
 
-	if (!REL::verify_code(dropSite, dropBytes) || !REL::verify_code(runSite, runBytes) || !Util::VersionedRelocation::IsCallTo(dataSite, dataTarget)) {
-		logger::warn("[Engine Fixes] {} not applied: unexpected code at the cell drop, the loader's task run or the cell destructor (another mod or an unverified runtime)", GetName());
-		return;
-	}
+	if (!REL::verify_code(dropSite, dropBytes) || !REL::verify_code(runSite, runBytes) || !Util::VersionedRelocation::IsCallTo(dataSite, dataTarget))
+		return Refuse("unexpected code at the cell drop, the loader's task run or the cell destructor; another mod changed it");
 
 	for (auto& slot : g_slots)
 		slot.store(kIdle, std::memory_order_relaxed);
@@ -280,8 +278,6 @@ void CellFreeDeferFix::Install()
 	trampoline.write_call<5>(dropSite + 3, &DropCell);
 	REL::safe_fill(dropSite + 8, 0x90, 5);
 
-	logger::info("[Engine Fixes] {}: purged cells' memory waits for the background loader's task in flight ", GetName());
-
 	::Testing::RegisterExitReport([] {
 		const auto pendingAtExit = g_pendingCount.load();
 		const auto bytesAtExit = g_pendingBytes.load();
@@ -292,4 +288,5 @@ void CellFreeDeferFix::Install()
 													{ "peak_deferred_bytes", g_pendingBytesMax.load() }, { "max_wait_ms", g_maxWaitMs.load() }, { "off_main", g_offMain.load() },
 													{ "temporary", g_temporary.load() }, { "slot_overflow", g_slotOverflow.load() } });
 	});
+	return Result::Applied;
 }

@@ -15,5 +15,5 @@
 struct WaterCurrentLifetimeFix : EngineFix
 {
 	std::string GetName() override { return "Water Current Lifetime Fix"; }
-	void Install() override;
+	Result Install() override;
 };

@@ -26,5 +26,5 @@ struct BipedRootLifetimeFix : EngineFix
 {
 	std::string GetName() override { return "Biped Root Lifetime Fix"; }
 
-	void Install() override;
+	Result Install() override;
 };

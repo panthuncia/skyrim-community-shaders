@@ -18,7 +18,7 @@ struct ShaderTypeFlagFix : EngineFix
 	std::string GetName() override { return "Shader Type Flag Fix"; }
 
 	/** @brief Hooks the lighting property's link step, after which its material is final. */
-	void Install() override;
+	Result Install() override;
 
 private:
 	struct BSLightingShaderProperty_LinkObject

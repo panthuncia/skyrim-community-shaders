@@ -89,9 +89,23 @@ const std::vector<EngineFix*>& EngineFix::GetOnDataLoadedFixesList()
 void EngineFix::InstallFixes(const std::vector<EngineFix*>& fixes)
 {
 	for (const auto fix : fixes) {
-		fix->Install();
-		logger::info("[Engine Fixes] Installed {}", fix->GetName());
+		switch (fix->Install()) {
+		case Result::Applied:
+			logger::info("[Engine Fixes] Installed {}", fix->GetName());
+			break;
+		case Result::NotNeeded:
+			logger::info("[Engine Fixes] {} is not needed here", fix->GetName());
+			break;
+		case Result::Refused:
+			break;
+		}
 	}
+}
+
+EngineFix::Result EngineFix::Refuse(std::string_view a_reason)
+{
+	logger::warn("[Engine Fixes] {} not applied: {}", GetName(), a_reason);
+	return Result::Refused;
 }
 
 void EngineFix::InstallOnPostPostLoadFixes()

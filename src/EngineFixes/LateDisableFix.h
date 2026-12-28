@@ -18,5 +18,5 @@
 struct LateDisableFix : EngineFix
 {
 	std::string GetName() override { return "Late Disable Fix"; }
-	void Install() override;
+	Result Install() override;
 };

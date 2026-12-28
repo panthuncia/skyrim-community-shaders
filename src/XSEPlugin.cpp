@@ -4,6 +4,7 @@
 #include "Compat/LocalMapUpgrade.h"
 #include "CrashDump.h"
 #include "Deferred.h"
+#include "EngineFix.h"
 #include "Diagnostics/Sections/IntelPanel.h"
 #include "Diagnostics/Sections/RadeonPanel.h"
 #include "Diagnostics/Sections/Recovery.h"

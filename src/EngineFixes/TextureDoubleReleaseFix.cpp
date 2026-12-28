@@ -17,17 +17,16 @@ namespace
 	constexpr std::uintptr_t DestructorsAt = 0x4e;       // the destructors' first release
 }
 
-void TextureDoubleReleaseFix::Install()
+EngineFix::Result TextureDoubleReleaseFix::Install()
 {
 	// 1.6.1170 and SE release each object once. The GOG build (1.6.1179) has 1.7.99's release, so it needs the fix too.
 	if (!Util::VersionedRelocation::IsAtLeastAE1799() && !Util::Runtime::IsGog())
-		return;
+		return Result::NotNeeded;
 
 	const auto release = REL::ID(77322).address();
-	if (!REL::verify_code(release + ExplicitReleasesAt, ExplicitReleases)) {
-		logger::warn("[Engine Fixes] {} not applied: unexpected code in the renderer texture release (another mod or an unverified runtime)", GetName());
-		return;
-	}
+	if (!REL::verify_code(release + ExplicitReleasesAt, ExplicitReleases))
+		return Refuse("unexpected code in the renderer texture release; another mod changed it");
 	constexpr std::uint8_t jump[] = { 0xEB, static_cast<std::uint8_t>(DestructorsAt - (JumpAt + 2)) };  // jmp short
 	REL::safe_write(release + JumpAt, jump, sizeof(jump));
+	return Result::Applied;
 }

@@ -171,13 +171,15 @@ namespace
 	};
 }
 
-void BipedRootLifetimeFix::Install()
+EngineFix::Result BipedRootLifetimeFix::Install()
 {
 	// The removal's hook first: a pin taken without it would never be dropped.
 	stl::detour_thunk<RemoveAllParts>(REL::RelocationID(15494, 15659));
-	if (!RemoveAllParts::func.address())
-		return;
+	if (!Detoured<RemoveAllParts>())
+		return Refuse("BipedAnim::RemoveAllParts could not be hooked");
 	stl::detour_thunk<QueueBiped>(REL::RelocationID(35497, 36464));
+	if (!Detoured<QueueBiped>())
+		return Refuse("the garbage collector's biped queue could not be hooked");
 	::Testing::RegisterExitReport([] {
 		std::size_t live = 0;
 		{
@@ -188,4 +190,5 @@ void BipedRootLifetimeFix::Install()
 		::Testing::SetReport("biped_root_lifetime", { { "queued", g_queued.load() }, { "live", live }, { "no_fade_node", g_noFadeNode.load() }, { "last_reference", g_lastReference.load() }, { "skeleton_detached", g_detached.load() },
 														{ "weapon_lookups", g_weaponLookups.load() }, { "fade_node_reads", g_fadeNodeReads.load() }, { "held_below_root", g_heldBelowRoot.load() } });
 	});
+	return Result::Applied;
 }

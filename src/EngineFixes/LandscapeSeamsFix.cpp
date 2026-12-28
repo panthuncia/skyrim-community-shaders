@@ -800,10 +800,11 @@ struct LandscapeSeamsFix::Hooks
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	static void Install()
+	static bool Install()
 	{
 		stl::detour_thunk<TESObjectLAND_SetupMaterial>(REL::RelocationID(18368, 18791));
 		stl::detour_thunk<TESObjectLAND_Release3D>(REL::RelocationID(18335, 18751));
+		return TESObjectLAND_SetupMaterial::func.address() && TESObjectLAND_Release3D::func.address();
 	}
 };
 
@@ -813,17 +814,19 @@ LandscapeSeamsFix& LandscapeSeamsFix::GetInstance()
 	return instance;
 }
 
-void LandscapeSeamsFix::Install()
+EngineFix::Result LandscapeSeamsFix::Install()
 {
 	if (!globals::features::truePBR.loaded) {
 		logger::warn("[Landscape Seams] True PBR is not loaded, landscape seam blending is disabled.");
-		return;
+		return Result::NotNeeded;
 	}
 
-	Hooks::Install();
+	if (!Hooks::Install())
+		return Refuse("the land material's setup or release could not be hooked");
 	// After as well: the game may have set up land that was still loading before it freed the forms.
 	const auto forget = [] { GetInstance().Forget(); };
 	Util::FormReload::Register({ .name = "landscape seams", .drop = forget, .reload = forget });
+	return Result::Applied;
 }
 
 bool LandscapeSeamsFix::RegisterHolders()
