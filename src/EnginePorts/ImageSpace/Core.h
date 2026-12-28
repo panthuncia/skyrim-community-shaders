@@ -303,6 +303,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// The jitter a display-size step takes off the UV it samples a render-size texture at (Upscaling::RenderJitterUv).
 		std::array<float, 2> jitterUv{};
 	};
+	static_assert(offsetof(ConstantsAt, viewport) == 32);
 
 	/** @brief Mirrors OrgEngineSourcesAt in Common/OrgEngineConstants.hlsli. */
 	using SourcesAt = std::array<std::uint32_t, kMaxSlots>;

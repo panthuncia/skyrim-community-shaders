@@ -48,7 +48,10 @@ namespace RenderGraph::Engine::ImageSpace
 		friend auto operator<=>(const StepKey&, const StepKey&) = default;
 	};
 
-	/** @brief The variant encoders, by the steps that use them. */
+	/**
+	 * @brief The variant encoders, by the steps that use them. A key compares its scope and effect too, so a variant only has to be unique
+	 * among the steps of one effect in one scope: kTaaRouted, kTonemapPosted and kDofRouted are the same bit.
+	 */
 	namespace Variant
 	{
 		// The RenderWorld scopes (WorldSteps.cpp).
@@ -94,7 +97,8 @@ namespace RenderGraph::Engine::ImageSpace
 
 		// The post chain (ChainSteps.cpp).
 
-		/** @brief Packs a step's read and write targets (RE::RENDER_TARGET below 256). The menu composites key their calls by it. */
+		static_assert(RE::RENDER_TARGET::kTOTAL <= 0x7e, "InOut has seven bits for the read target, and its 0x7e is kLoadedSource");
+		/** @brief Packs a step's read and write targets. The menu composites key their calls by it. */
 		constexpr std::uint16_t InOut(std::int32_t a_in, std::int32_t a_out)
 		{
 			return static_cast<std::uint16_t>(((a_in & 0x7f) << 8) | (a_out & 0xff));
