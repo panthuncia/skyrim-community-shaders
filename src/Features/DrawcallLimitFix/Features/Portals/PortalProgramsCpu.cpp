@@ -2,14 +2,13 @@
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramsCpu.h"
 
+#include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
-#include "Features/DrawcallLimitFix/Features/Portals/StrictGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Render/Direct/CullSimd.h"
 
-#include <algorithm>
-#include <atomic>
 #include <bit>
+#include <cstddef>
 #include <vector>
 
 #include <emmintrin.h>
@@ -18,19 +17,16 @@ namespace DCLF::Portals
 {
 	namespace
 	{
+		using PortalBytecode::kAccept;
+		using PortalBytecode::kOccluder;
+		using PortalBytecode::kPortal;
+		using PortalBytecode::kReject;
+
 		constexpr std::size_t kSetWords = kPortalSetBytes / 4, kHeaderWords = kPortalHeaderBytes / 4, kEntryWords = kPortalDirectoryBytes / 4,
 							  kOpWords = kPortalOpBytes / 4;
 		constexpr std::size_t kMaskWord = 24;  // a plane set's active mask (+96)
-		constexpr std::size_t kStrictHeaderWords = kGateHeaderWords;
-		constexpr std::size_t kContextEntryWords = 64 / 4;  // PortalContextAtlas.h's directory entry
 
-		/** @brief The words at a span's offset, 0 past its end (a malformed stream then fails the walk's checks, never reads outside). */
-		struct Words
-		{
-			std::span<const std::uint32_t> words;
-			std::uint32_t operator[](std::size_t a_at) const { return a_at < words.size() ? words[a_at] : 0u; }
-			float Float(std::size_t a_at) const { return std::bit_cast<float>((*this)[a_at]); }
-		};
+		using Words = CheckedWords;
 
 		/** @brief PortalDistance: y, then x, then z, less the constant. */
 		float Distance(const Words& a_w, std::size_t a_plane, const float a_c[3])
@@ -57,10 +53,10 @@ namespace DCLF::Portals
 			const std::uint32_t mask = a_w[a_set + kMaskWord];
 			for (std::uint32_t rest = mask & 0x3Fu; rest; rest &= rest - 1) {
 				const float d = Distance(a_w, a_set + std::size_t(std::countr_zero(rest)) * 4, a_c);
-				if (a_kind == 7u ? d <= -a_r : (d <= -a_r || d < a_r))
-					return a_kind != 7u;
+				if (a_kind == kPortal ? d <= -a_r : (d <= -a_r || d < a_r))
+					return a_kind != kPortal;
 			}
-			return a_kind == 7u;
+			return a_kind == kPortal;
 		}
 
 		/** @brief PortalProgramRun's default (short-circuit) walk: a producer invariant failure never accepts a bound. */
@@ -76,29 +72,25 @@ namespace DCLF::Portals
 					return false;
 				const std::size_t record = records + std::size_t(op) * kOpWords;
 				const std::uint32_t kind = a_w[record];
-				if (kind == 2u || kind == 3u)
-					return kind == 2u;
+				if (kind == kAccept || kind == kReject)
+					return kind == kAccept;
 				const std::uint32_t set = a_w[record + 1];
-				if ((kind != 7u && kind != 8u) || set >= sets)
+				if ((kind != kPortal && kind != kOccluder) || set >= sets)
 					return false;
 				op = PlaneSetTest(a_w, setBase + std::size_t(set) * kSetWords, kind, a_c, a_r) ? a_w[record + 2] : a_w[record + 3];
 			}
 			return false;
 		}
+	}
 
-		/** @brief StrictProgramPass: Process1's compound test on a strict light's room program (no view planes). */
-		bool StrictProgramPass(const Words& a_w, std::size_t a_base, std::uint32_t a_program, const float a_c[3], float a_r)
-		{
-			const std::uint32_t count = a_w[a_base + kSetWords];
-			if (a_program >= count)
-				return true;
-			const std::size_t entry = a_base + kHeaderWords + std::size_t(a_program) * kEntryWords;
-			if (a_w[entry + 1] == 0u)
-				return true;
-			const std::size_t recordsBase = a_base + kHeaderWords + std::size_t(count) * kEntryWords;
-			const std::size_t setsBase = recordsBase + std::size_t(a_w[a_base + kSetWords + 1]) * kOpWords;
-			return ProgramRun(a_w, entry, recordsBase, setsBase, a_c, a_r);
-		}
+	bool PortalProgramWalk(std::span<const std::uint32_t> a_words, std::size_t a_base, std::uint32_t a_program, const float a_centre[3], float a_radius)
+	{
+		const Words w{ a_words };
+		const std::uint32_t count = w[a_base + kSetWords];
+		const std::size_t entry = a_base + kHeaderWords + std::size_t(a_program) * kEntryWords;
+		const std::size_t recordsBase = a_base + kHeaderWords + std::size_t(count) * kEntryWords;
+		const std::size_t setsBase = recordsBase + std::size_t(w[a_base + kSetWords + 1]) * kOpWords;
+		return ProgramRun(w, entry, recordsBase, setsBase, a_centre, a_radius);
 	}
 
 	int PortalTestCpu(std::span<const std::uint32_t> a_programs, std::uint32_t a_program, const float a_centre[3], float a_radius, std::uint32_t a_nodeFlags)
@@ -158,11 +150,11 @@ namespace DCLF::Portals
 					outside |= behind << (4 * v);
 					notContained |= (behind | static_cast<std::uint32_t>(_mm_movemask_ps(_mm_cmplt_ps(d, r)))) << (4 * v);
 				}
-				if (((a_kind == 7u ? outside : notContained) & a_lanes) == a_lanes)
+				if (((a_kind == kPortal ? outside : notContained) & a_lanes) == a_lanes)
 					break;
 			}
-			// Kind 7 passes the bounds not outside; kind 8 those not contained (no active plane: none outside, none not contained).
-			return (a_kind == 7u ? ~outside : notContained) & a_lanes;
+			// A portal passes the bounds not outside, an occluder those not contained (no active plane: none outside, none not contained).
+			return (a_kind == kPortal ? ~outside : notContained) & a_lanes;
 		}
 
 		/** @brief Simd::PlaneChunksFn in SSE: each chunk's PlaneGroupSse. */
@@ -196,7 +188,7 @@ namespace DCLF::Portals
 				if (r[k] != 0.0f)
 					live[k / 16] |= static_cast<std::uint16_t>(1u << (k % 16));  // a zero radius: culled
 			}
-			a_chunksTest(a_w, 7u, x.data(), y.data(), z.data(), r.data(), live.data(), pass.data(), chunks);
+			a_chunksTest(a_w, kPortal, x.data(), y.data(), z.data(), r.data(), live.data(), pass.data(), chunks);
 			if (a_viewOnly) {
 				inView.assign(pass.begin(), pass.end());
 			} else if (a_first < a_ops) {
@@ -218,10 +210,10 @@ namespace DCLF::Portals
 						continue;
 					const std::uint32_t* record = a_records + std::size_t(op) * kOpWords;
 					const std::uint32_t kind = record[0], set = record[1];
-					if (kind == 2u)
+					if (kind == kAccept)
 						for (std::uint32_t c = 0; c < chunks; ++c)
 							inView[c] |= m[c];
-					if ((kind == 7u || kind == 8u) && set < a_sets) {
+					if ((kind == kPortal || kind == kOccluder) && set < a_sets) {
 						a_chunksTest(a_programSets + std::size_t(set) * kSetWords, kind, x.data(), y.data(), z.data(), r.data(), m, pass.data(), chunks);
 						std::uint16_t* passRoute = record[2] < a_ops ? routes.data() + std::size_t(record[2]) * chunks : nullptr;
 						std::uint16_t* failRoute = record[3] < a_ops ? routes.data() + std::size_t(record[3]) * chunks : nullptr;
@@ -275,32 +267,5 @@ namespace DCLF::Portals
 			const std::uint16_t i = a_lanes[k];
 			a_rejected[i] = whole == 1 && a_r[i] != 0.0f ? 0u : 1u;
 		}
-	}
-
-	bool StrictGateRejectsCpu(const Direct::StrictGates& a_gates, std::uint32_t a_context, std::uint32_t a_object, const float a_centre[3], float a_radius)
-	{
-		const Words gates{ a_gates.gates }, atlas{ a_gates.atlas };
-		if (a_gates.gates.size() < kStrictHeaderWords || a_gates.atlas.size() < 4 || a_gates.objectGates.empty())
-			return false;
-		// A publication of another atlas, or a context it does not hold, gates nothing.
-		const std::uint32_t gateCount = gates[0], contexts = gates[1];
-		if (gates[2] != atlas[2] || gates[3] != atlas[3] || a_context >= contexts || a_context >= atlas[0] || gateCount == 0u)
-			return false;
-		std::uint32_t gate = a_object < a_gates.objectGates.size() ? a_gates.objectGates[a_object] : 0u;
-		gate = gate < gateCount ? gate : 0u;
-		const std::uint32_t verdict = gates[kStrictHeaderWords + std::size_t(gate) * contexts + a_context];
-		if (verdict == kGateClosed)
-			return true;
-		if (verdict == kPortalNoProgram)
-			return false;
-		// ContextEntry::programsBase: absolute bytes into the atlas.
-		const std::uint32_t baseBytes = atlas[4 + std::size_t(a_context) * kContextEntryWords + 6];
-		return !StrictProgramPass(atlas, baseBytes / 4, verdict, a_centre, a_radius);
-	}
-
-	Direct::StrictGates StrictGatesOf(std::span<const std::uint32_t> a_gates, std::span<const std::uint32_t> a_atlas, std::span<const std::uint32_t> a_objectGates,
-		std::shared_ptr<const void> a_hold)
-	{
-		return { a_gates, a_atlas, a_objectGates, &StrictGateRejectsCpu, std::move(a_hold) };
 	}
 }

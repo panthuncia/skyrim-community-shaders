@@ -118,8 +118,8 @@ namespace DCLF::Features::Shadows::Native
 	{
 		std::uint32_t filterMode = 0, filterBits = 0;
 		bool sceneShadows = false;
-		bool focusTargets = false;  // FUN_1414cec50: the scene's shadows on and a focus target listed
-		// The focus targets' count and each one's FocusShadowFadeParam (SetupTechnique, AE 0x1414fa160): 1 near, fading to 0 by distance.
+		bool focusTargets = false;  // AE 107156: the scene's shadows on and a focus target listed
+		// The focus targets' count and each one's FocusShadowFadeParam (SetupTechnique, AE 107759): 1 near, fading to 0 by distance.
 		std::uint32_t focusCount = 0;
 		std::array<float, 4> focusFade{};
 		float poisson = 0.0f, resolution = 1.0f, farParam = 0.0f, biasScale = 0.0f, sunBiasScale = 0.0f, secondBiasScale = 0.0f;

@@ -73,7 +73,7 @@ namespace DCLF::Features::OcclusionMaps
 
 	std::uint32_t EnginePrecipitationTechnique(const Api::OccluderLeaf& a_leaf)
 	{
-		// The engine's GetPrecipitationOcclusionMapRenderPasses (vfunc 0x2D, AE 0x1414afd50): no size test, and tree animation and
+		// The engine's GetPrecipitationOcclusionMapRenderPasses (vfunc 0x2D, AE 106519): no size test, and tree animation and
 		// anisotropic lighting occlude nothing. It writes the same depth as DepthTechnique.
 		if (!Any(a_leaf, kZBufferWrite) || Any(a_leaf, kSkinned, kRefraction, kTempRefraction, kMultiTextureLandscape, kNoLODLandBlend, kLODLandscape,
 											   kEyeReflect, kTreeAnim, kDecal, kDynamicDecal, kAnisotropicLighting))

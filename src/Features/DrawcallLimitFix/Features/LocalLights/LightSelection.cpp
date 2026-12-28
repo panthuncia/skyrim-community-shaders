@@ -10,6 +10,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
@@ -323,8 +324,16 @@ namespace DCLF
 		if (!node || !camera)
 			return;
 		auto& runtime = node->GetRuntimeData();
+		// Forget the lights that left the scene before anything looks one up: a new light can get a freed one's address, and one that is
+		// not walked would then keep the old light's rooms. A light still in the scene keeps the rooms it had.
+		const auto gone = [&](const auto& a_entry) {
+			return a_entry.first != runtime.sunShadowDirLight &&
+			       std::none_of(runtime.activeShadowLights.begin(), runtime.activeShadowLights.end(), [&](const auto& a_pointer) { return a_pointer.get() == a_entry.first; });
+		};
+		std::erase_if(focusFlags, gone);
+		std::erase_if(lightRooms, gone);
 		std::uint32_t kept = 0, slot = 0, mask = 0;
-		// focusFound mirrors the engine's 0x14338c912.
+		// focusFound mirrors the engine's AE 415041.
 		const bool focusOn = Global<std::uint8_t>(Engine::Address::kFocusShadows) != 0 && Global<std::uint32_t>(Engine::Address::kFocusTargetCount) != 0;
 		bool focusFound = false;
 		if (!Global<std::uint8_t>(Engine::Address::kSunOff) && runtime.sunShadowDirLight) {
@@ -356,7 +365,7 @@ namespace DCLF
 		const bool history = Features::Portals::History::Active();
 		std::vector<Candidate> noted;
 		NoteFirstSeen(runtime.activeShadowLights);
-		// A light that passed the tests: the engine walks it here (FUN_1414a2530) and leaves the walk's edge flags on the shapes.
+		// A light that passed the tests: the engine walks it here (AE 106342) and leaves the walk's edge flags on the shapes.
 		const auto keepLight = [&](const RE::BSShadowLight* light, std::uint32_t a_order, bool a_seen) {
 			PortalViews::Get().CommitLightWalk();
 			const auto& rooms = lightRooms.at(light);
@@ -473,23 +482,6 @@ namespace DCLF
 				const_cast<RE::BSShadowLight*>(light)->GetRuntimeData().drawFocusShadows = false;
 			frame.focusHosts.resize(1);
 		}
-		// Prune lights that are gone, because a freed light's address may be reused.
-		if (focusFlags.size() > 64) {
-			std::unordered_map<const RE::BSShadowLight*, bool> live;
-			for (const auto& pointer : runtime.activeShadowLights)
-				if (const auto it = focusFlags.find(pointer.get()); it != focusFlags.end())
-					live.insert(*it);
-			if (frame.sun)
-				live.insert_or_assign(frame.sun, focusFlags[frame.sun]);
-			focusFlags = std::move(live);
-		}
-		if (lightRooms.size() > 64) {
-			std::unordered_map<const RE::BSShadowLight*, PortalViews::LightRooms> live;
-			for (const auto& pointer : runtime.activeShadowLights)
-				if (const auto it = lightRooms.find(pointer.get()); it != lightRooms.end())
-					live.insert(std::move(*it));
-			lightRooms = std::move(live);
-		}
 		// A light kept again takes this walk's context.
 		for (const auto& selected : frame.locals) {
 			auto it = std::find_if(frame.frameLights.begin(), frame.frameLights.end(), [&](const auto& a_entry) { return a_entry.light == selected.light; });
@@ -515,10 +507,13 @@ namespace DCLF
 		static std::uint64_t publication = 0;
 		if (++publication == 0)
 			++publication;
-		// A failed encode publishes nothing instead of throwing.
+		// Contexts past the size a byte address can hold publish nothing, and the lights then draw by their frusta alone. A context that breaks
+		// the format is an error in the code that made it.
 		try {
 			frame.portalContexts = Portals::EncodeContexts(contexts, publication);
-		} catch (const std::exception& e) {
+		} catch (const std::logic_error& e) {
+			::RenderGraph::Fatal("point-light portal contexts", e.what());
+		} catch (const std::overflow_error& e) {
 			frame.portalContexts.clear();
 			for (auto& selected : frame.locals)
 				selected.portalContextIndex = ~0u;

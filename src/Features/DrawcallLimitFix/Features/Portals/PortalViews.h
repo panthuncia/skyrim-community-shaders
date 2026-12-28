@@ -37,7 +37,7 @@ namespace SceneRenderer
 namespace DCLF
 {
 	/**
-	 * @brief A port of the engine's portal and occluder walk for the main camera (FUN_1401a43c0, Traverse FUN_1414a41e0).
+	 * @brief A port of the engine's portal and occluder walk for the main camera (AE 13408, Traverse AE 106378).
 	 * Builds one compound-frustum program per visible room and one for unbound space, using DCLF's own copy of the shape scratch.
 	 * The main walk also builds each portal shared node's (BuildShared) and numbers them after the rooms'.
 	 * It writes no engine object and reads nothing the engine's culls wrote. Game thread, right after Main::Update's walk.
@@ -143,7 +143,7 @@ namespace DCLF
 		void DumpJudgedRoots(const Api::RootProgramsJudge& a_roots);
 
 		/**
-		 * @brief The keys Main::IsRoomVisible (0x140649f20) answers for the main view: walked rooms and held portal shared nodes.
+		 * @brief The keys Main::IsRoomVisible (AE 36618) answers for the main view: walked rooms and held portal shared nodes.
 		 * Immutable once published.
 		 */
 		struct VisibleSet
@@ -190,7 +190,7 @@ namespace DCLF
 		void PublishVisibleSets() { publishVisible.store(true, std::memory_order_release); }
 
 		/**
-		 * @brief A shadow light's rooms as its portal-graph entry holds them (port of FUN_1414a2530 / FUN_1414a6400).
+		 * @brief A shadow light's rooms as its portal-graph entry holds them (port of AE 106342 / AE 106400).
 		 * The cases are in dclf-architecture.md, "PortalViews::WalkLight". An unwalked light keeps its entry.
 		 */
 		struct LightRooms
@@ -207,11 +207,11 @@ namespace DCLF
 			kLightWalked,
 			kLightNoGraph,  // no portal graph with rooms: nothing for a strict light's walk to reach, nor to gate
 		};
-		/** @brief Walks a_light's entry as FUN_1414a2530 would this frame. Game thread, after Build. */
+		/** @brief Walks a_light's entry as AE 106342 would this frame. Game thread, after Build. */
 		void WalkLight(const void* a_light, LightRooms& a_rooms);
 		/** @brief Keeps the last walked light, so its edge flags become the shapes'. The engine walks only kept lights. */
 		void CommitLightWalk();
-		/** @brief FUN_140e14300: the light and the world camera both see unbound space, or share a room. */
+		/** @brief AE 76121: the light and the world camera both see unbound space, or share a room. */
 		bool SharesRoom(const LightRooms& a_light) const;
 
 	private:
@@ -233,14 +233,14 @@ namespace DCLF
 			const std::byte* camera = nullptr;  // the NiCamera
 			Vec3 eye;
 			PlaneSet view;      // NiCullingProcess::SetFrustum's planes
-			PlaneSet relative;  // FUN_140e16f70's camera-relative copy (box refinement)
+			PlaneSet relative;  // AE 76165's camera-relative copy (box refinement)
 		};
 
 		void Walk(const void* a_graph, const void* a_startRoom, bool a_isFirst);
 		/** @brief The walk's camera from an NiCamera's bytes: its eye and planes. Returns the near plane's centre, where the walk starts. */
 		RE::NiPoint3 SetCamera(const std::byte* a_camera);
 		/**
-		 * @brief FUN_1401a43c0's body: judges the graph's planes, walks from every room holding a_nearPoint (else unbound space),
+		 * @brief AE 13408's body: judges the graph's planes, walks from every room holding a_nearPoint (else unbound space),
 		 * finalizes unbound space's program and builds the shared nodes' frustums. Into frame, with camera.
 		 */
 		void WalkFrom(const void* a_graph, const RE::NiPoint3& a_nearPoint);
@@ -386,13 +386,13 @@ namespace DCLF
 		std::array<std::byte, 0x188> walkCamera{};            // a copy walk's camera bytes
 		RE::NiPoint3 nearPoint{};                             // the last Build's near-plane centre
 		std::shared_ptr<const Portals::GraphCopy> graphCopy;  // Build's copy of the graph, for its context
-		// DCLF's copies of the engine's shape scratch. States are 0 untested, 1 accepted, 2 rejected, and FUN_1401a4a00 resets them
+		// DCLF's copies of the engine's shape scratch. States are 0 untested, 1 accepted, 2 rejected, and AE 13409 resets them
 		// before each walk. Edge flags persist across frames.
 		ankerl::unordered_dense::map<const void*, Flags> edgeFlags;
 		ankerl::unordered_dense::map<const void*, std::uint32_t> states;
 		ankerl::unordered_dense::map<const void*, BoxScratch> boxes;
 		ankerl::unordered_dense::set<const void*> crossed;  // portals keyed this frame
-		Program temp;                                       // the engine's temp frustum (0x14332a710)
+		Program temp;                                       // the engine's temp frustum (AE 414665)
 		const void* edgeGraph = nullptr;                    // the graph edgeFlags are for
 		/**
 		 * @brief Logs, once, a read of the walk's own state from another thread than the walk's. Its next walk rewrites
@@ -446,12 +446,12 @@ namespace DCLF
 		double copyMs = 0.0;  // this Build's graph copy
 		WalkReport walkReport;
 
-		/** @brief BSParabolicCullingProcess's view test (TestBaseVisibility3, 0x14151a050) for a light's walk. */
+		/** @brief BSParabolicCullingProcess's view test (TestBaseVisibility3, AE 108606) for a light's walk. */
 		struct Parabolic
 		{
 			Vec3 centre;
 			float radius = 0.0f;
-			std::array<float, 4> plane{};  // through the light, along its camera's forward (FUN_141519d20)
+			std::array<float, 4> plane{};  // through the light, along its camera's forward (AE 108602)
 			bool bothSides = false;        // +0x30200 set
 		};
 		static bool ParabolicVisible(const Parabolic& a_parabolic, const void* a_portal);

@@ -19,7 +19,7 @@ namespace SceneRenderer
 		const auto& facesOwned = impl->View(a_view).facesOwned;
 		for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f) {
 			const auto root = Extensions::DrawFamilies()[f].contribution.faces.root;
-			owned |= ((facesOwned[f] || impl->familyEmpty[f]) && root < Api::ViewRoot::Count) ? Api::ViewRootBit(root) : 0u;
+			owned |= ((facesOwned[f] || (impl->FamilyState(f) & Impl::kFamilyEmpty)) && root < Api::ViewRoot::Count) ? Api::ViewRootBit(root) : 0u;
 		}
 		const auto& views = Extensions::Views();
 		const Api::ViewRootFrame frame{ a_view };
@@ -40,9 +40,10 @@ namespace SceneRenderer
 			const auto root = faces.root;
 			if (root >= Api::ViewRoot::Count || state.facesOwned[f])
 				continue;
-			if (impl->familyFailed[f] || state.faces[f].failed)
+			const std::uint8_t decided = impl->FamilyState(f);
+			if ((decided & Impl::kFamilyFailed) || state.faces[f].failed)
 				gaps.failed |= Api::ViewRootBit(root);
-			else if (impl->familyBuilding[f] || state.faces[f].building || impl->familyWaiting[f] || (faces.growing && impl->scene && faces.growing(*impl->scene)))
+			else if ((decided & (Impl::kFamilyBuilding | Impl::kFamilyWaiting)) || state.faces[f].building || (faces.growing && impl->scene && faces.growing(*impl->scene)))
 				gaps.waiting |= Api::ViewRootBit(root);
 		}
 		return gaps;

@@ -62,6 +62,8 @@ different times, NVIDIA's Vulkan driver loses some of them. The same shader is r
 Where the uniform form of an algorithm is safe and the short-circuit form is not, select it for AMD with `CS_GPU_AMD`. The render
 graph's program service defines it for every ORG program on an AMD adapter (`src/RenderGraph/ProgramService.cpp`).
 `features/Drawcall Limit Fix/Shaders/DrawcallLimitFix/PortalPrograms.hlsli` uses it to run the portal programs' uniform scan.
+To test whether a newer driver still needs the scan, take the `CS_GPU_AMD` test out of that file, run an interior with rooms on an RDNA2
+card, and look for objects that are culled in view. `CS_DCLF_PORTAL_UNIFORM_SCAN=1` runs the scan on other cards, to compare its cost.
 
 **The known failing form** is narrower than the rule. A value is compared for equality with a constant as the first test of an
 `||`, DXC emits that test directly as the branch, and the value is used again past the exit. The exit is not needed: an

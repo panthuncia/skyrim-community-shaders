@@ -18,7 +18,7 @@ namespace DCLF::Features::Shadows::Engine
 {
 	namespace
 	{
-		/** @brief Main::Draw's call of CalculateAndDrawShadowCasterLights (AE 0x140644674). */
+		/** @brief Main::Draw's call of CalculateAndDrawShadowCasterLights (AE 36559+0x1c4). */
 		struct CalculateAndDrawShadowCasterLights
 		{
 			static void thunk(RE::NiCamera*)

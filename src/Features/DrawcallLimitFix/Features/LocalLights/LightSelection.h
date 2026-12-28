@@ -22,7 +22,7 @@ namespace RE
 namespace DCLF
 {
 	/**
-	 * @brief Which shadow lights draw, in place of CalculateActiveShadowCasterLights (0x1414cc570). Game half.
+	 * @brief Which shadow lights draw, in place of CalculateActiveShadowCasterLights (AE 107137). Game half.
 	 * The engine keeps at most four lights, the sun first, each visible and sharing a room with the camera.
 	 *
 	 * DCLF does the room test on its own portal walk of this frame. The engine instead tests each light's rooms as its
@@ -148,7 +148,7 @@ namespace DCLF
 		// A light not walked this frame keeps its last entry.
 		std::unordered_map<const RE::BSShadowLight*, PortalViews::LightRooms> lightRooms;
 		std::unordered_map<const RE::BSShadowLight*, bool> roomVerdicts;
-		// DCLF's copy of +0x558 per light, and last frame's focus host (0x1433dcfb8).
+		// DCLF's copy of +0x558 per light, and last frame's focus host (AE 415267).
 		std::unordered_map<const RE::BSShadowLight*, bool> focusFlags;
 		const RE::BSShadowLight* lastFocusHost = nullptr;
 	};

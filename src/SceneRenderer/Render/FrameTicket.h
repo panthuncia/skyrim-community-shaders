@@ -28,6 +28,10 @@ namespace SceneRenderer
 	 * per game update on the game thread. The render half (FrameDriver::BeginFrame) reads only the ticket, the snapshot and CS's frame.
 	 * A repeated snapshot renders its ticket again. A ticket no render took retires unused. Its game half kicked its frame values' sampling
 	 * job all the same, so the next render's upload sends what it sampled. Retired through the snapshot retire queue's frame lane.
+	 *
+	 * Its values never change once it is published. The mutable members are the exceptions. parts and latePosesConfirmed are written on
+	 * the game thread before the publish. The others hand ownership between the two sides: whichever side exchanges sceneHanded first
+	 * owns scene, partsLeft gives the parts to the next ticket, and installed is the render side's from the publish on.
 	 */
 	struct FrameTicket
 	{

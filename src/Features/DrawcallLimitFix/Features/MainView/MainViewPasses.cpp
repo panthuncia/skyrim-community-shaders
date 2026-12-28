@@ -8,9 +8,9 @@
 #include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
-#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
+#include "SceneRenderer/Render/Resources/FrameSlots.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/IndexPool.h"
 #include "SceneRenderer/Render/Revision/Epochs.h"
@@ -19,6 +19,7 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/RemoteControl/GpuCounters.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>

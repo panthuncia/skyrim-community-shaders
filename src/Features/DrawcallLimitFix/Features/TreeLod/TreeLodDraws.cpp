@@ -1,7 +1,6 @@
 // Tree LOD's draw family: the mirror's drain, the frame's decision, the program source, and its draws in the main passes.
 // A trees view's faces are in TreeLodFaces.cpp.
 
-// volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"

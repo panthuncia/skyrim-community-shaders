@@ -1,9 +1,9 @@
 #pragma once
 
-// A port of BSShadowDirectionalLight::UpdateCamera (vtable slot 0x10; AE 0x141512230, SE 0x1413251c0). It sets up the sun's
+// A port of BSShadowDirectionalLight::UpdateCamera (vtable slot 0x10; AE 108496, SE 101499). It sets up the sun's
 // shadow cascades for a view camera: the smoothed sun direction, the full-frustum camera and its culling planes, each cascade's
 // split distances, camera, texel snapping, clip planes, viewport and accumulator. It writes the same fields the engine's function
-// writes, in place, and returns what it returns.
+// writes, in place. The engine's always returns true, so this returns nothing.
 //
 // Also here: the render side's refit of those cascades to the camera a render frame is drawn with (RefitSun).
 
@@ -30,25 +30,31 @@ namespace DCLF::Features::Shadows::Sun
 namespace DCLF::Features::Shadows::Native
 {
 	/**
-	 * @brief The port. Same contract as the engine's UpdateCamera(this, viewCamera): same inputs, same writes, same return value.
+	 * @brief The port: the inputs and writes of the engine's UpdateCamera(this, viewCamera), and the hold, which the engine doesn't have.
 	 * @param a_light The sun's shadow light.
 	 * @param a_viewCamera The camera the cascades cover.
-	 * @return Always true, like the engine.
+	 * @param a_hold Holds the cascades' extents and moves them by whole texels of the held extent. RefitSun keeps a held box, since it
+	 * covers the drawn slice.
 	 */
-	bool UpdateSunCamera(RE::BSShadowDirectionalLight& a_light, const RE::NiCamera& a_viewCamera);
-
-	/**
-	 * @brief Install time. a_hold, asked once per fit on the game side, says whether the fit holds the cascades' extents and moves
-	 * them by whole texels of the held extent (Interior Sun's stabilized shadows). RefitSun keeps a held box, since it covers the
-	 * drawn slice. Null turns it off.
-	 */
-	void SetSunCascadeHold(bool (*a_hold)());
+	void UpdateSunCamera(RE::BSShadowDirectionalLight& a_light, const RE::NiCamera& a_viewCamera, bool a_hold);
 
 	/** @brief The engine globals the fit reads that the render side must not: the view's far clamp and the cascades' map size. Game side. */
 	void ReadSunFitGlobals(float& a_viewShadowDistance, std::uint32_t& a_resolution);
 
 	/** @brief The sun cascades' light transforms (row-major), by descriptor. */
 	using CascadeTransforms = std::array<std::array<float, 16>, 3>;
+
+	/** @brief What RefitSun did. */
+	struct SunRefit
+	{
+		bool refitted = false;         // a_board was written
+		bool same = false;             // the drawn camera is the fitted one
+		std::uint32_t moved = 0;       // cascades whose box changed
+		std::uint32_t grown = 0;       // of those, the ones that also grew
+		std::uint32_t mismatched = 0;  // bit i: cascade i kept its box because its light transform is not the one its fitted box makes
+		double shift = 0.0;            // the largest move, in texels
+		double growth = 1.0;           // the largest growth of a box's side
+	};
 
 	/**
 	 * @brief Fits the sun's cascades again, to a_drawn, the camera the render frame is drawn with. The engine fits each cascade's
@@ -63,8 +69,8 @@ namespace DCLF::Features::Shadows::Native
 	 * @param a_board Written with a_fitted's board, refitted.
 	 * @param a_transforms Written with the light transform of each cascade a_moved names.
 	 * @param a_moved Which cascades' boxes changed.
-	 * @return False when a_drawn is the fitted camera or the fit cannot be redone; a_board is not written then.
+	 * @return What it did. Not refitted when a_drawn is the fitted camera or the fit cannot be redone; a_board is not written then.
 	 */
-	bool RefitSun(const Sun::SunFrame& a_fitted, const Snapshot::CameraView& a_drawn, const CascadeTransforms& a_fittedTransforms, std::uint32_t a_transformCount,
+	SunRefit RefitSun(const Sun::SunFrame& a_fitted, const Snapshot::CameraView& a_drawn, const CascadeTransforms& a_fittedTransforms, std::uint32_t a_transformCount,
 		Sun::SunFrame& a_board, CascadeTransforms& a_transforms, std::array<bool, 3>& a_moved);
 }

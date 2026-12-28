@@ -1,8 +1,8 @@
-// Compile-time checks of the constants the features' code shares with the shaders and Core, where the install can't see the other side.
+// Compile-time checks of the C++ side of the constants the features' code shares with the shaders and Core, where the install can't see
+// the other side. The shaders' own copies are not checked here.
 // Clashes between features (registers, frame constant rows, object and property bits, view phases and bits, engine roots) end the game at the
 // install, which names both (SceneRenderer/Extensions/Registry.cpp).
 
-// ViewEpoch.h first, because volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/Decals/Decals.h"
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/Reflection.h"
@@ -99,12 +99,12 @@ namespace DCLF::Features
 	static_assert(Draws::kMainRangeSlotCount == static_cast<std::uint32_t>(Api::MainRangeSlot::Count) && Draws::kDecalGroups == Api::kFixedMainRanges,
 		"Api::MainRangeSlot is not GpuLayouts.h's range slots");
 	static_assert(static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) == Draws::kDecalGroups, "the terrain groups' slots do not follow the decal groups'");
-	// Decal group bits g draw in slot Fixed(g - 1).
-	static_assert(static_cast<std::uint32_t>(Decals::kOpaqueRange) == 1 - 1 && static_cast<std::uint32_t>(Decals::kBlendedRange) == 2 - 1 &&
-					  static_cast<std::uint32_t>(Decals::kLayerRange) == 3 - 1,
+	// Decal groups 1, 2 and 3 (ObjectDecalGroup) draw in fixed slots 0, 1 and 2.
+	static_assert(static_cast<std::uint32_t>(Decals::kOpaqueRange) == 0 && static_cast<std::uint32_t>(Decals::kBlendedRange) == 1 &&
+					  static_cast<std::uint32_t>(Decals::kLayerRange) == 2,
 		"Decals' range slots are not its groups' (ObjectDecalGroup - 1)");
-	// Terrain group bits g draw in slot Appended(g - 1).
-	static_assert(static_cast<std::uint32_t>(Integrations::TerrainBlending::kTerrainRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 1 - 1 &&
-					  static_cast<std::uint32_t>(Integrations::TerrainBlending::kNoBlendRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 2 - 1,
+	// Terrain groups 1 and 2 draw in appended slots 0 and 1.
+	static_assert(static_cast<std::uint32_t>(Integrations::TerrainBlending::kTerrainRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) &&
+					  static_cast<std::uint32_t>(Integrations::TerrainBlending::kNoBlendRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 1,
 		"Terrain Blending's range slots are not its terrain groups' (Appended0 + group - 1)");
 }

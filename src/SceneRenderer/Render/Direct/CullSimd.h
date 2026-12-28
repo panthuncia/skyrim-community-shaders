@@ -2,7 +2,7 @@
 
 // The CPU cull's paraboloid and portal kernels, in CullAvx2.cpp and CullAvx512.cpp. Each file is compiled for its own instruction
 // set without the game's PCH, and the kernel is chosen at run time by what the CPU and OS support. So this header uses plain types
-// only. Each kernel must match the SSE pass bit for bit, so keep its operation order and use no FMA.
+// only. Each kernel must match the SSE pass bit for bit, so keep its operation order and use no FMA. tests/DrawcallLimitFixCPU compares them.
 // The frustum kernels and the CPU detection are ORGModuleServices' sphere cull.
 
 #include <ORGModuleServices/Cpu/SphereCull.h>
@@ -30,8 +30,11 @@ namespace SceneRenderer::Direct::Simd
 	void ParabolicAvx512(const Spheres& a_spheres, std::uint32_t a_count, const float* a_sphere, const float* a_plane, std::uint32_t a_flags, const std::uint64_t* a_dead,
 		std::uint8_t* a_pass);
 
-	/** @brief One lane of ParabolicFn, scalar, in the same order. */
-	inline bool ParabolicKept(float a_x, float a_y, float a_z, float a_r, const float* a_sphere, const float* a_plane, std::uint32_t a_flags)
+	/**
+	 * @brief One lane of ParabolicFn, scalar, in the same order. Internal linkage: each kernel file builds it for its own instruction set,
+	 * and a shared copy could come from a set the CPU lacks.
+	 */
+	static inline bool ParabolicKept(float a_x, float a_y, float a_z, float a_r, const float* a_sphere, const float* a_plane, std::uint32_t a_flags)
 	{
 		if (a_r < 0.0f)
 			return true;

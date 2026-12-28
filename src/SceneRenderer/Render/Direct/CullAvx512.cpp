@@ -1,5 +1,8 @@
 // The CPU cull's paraboloid and portal AVX-512 kernels, sixteen lanes at a time. Compiled with /arch:AVX512 without the game's PCH, and used only where the CPU supports F and BW.
 
+// The wider set brings FMA with it, whose results differ from a multiply and an add. Ahead of CullSimd.h, whose scalar lane needs it too.
+#pragma clang fp contract(off)
+
 #include "SceneRenderer/Render/Direct/CullSimd.h"
 
 #include <cstring>

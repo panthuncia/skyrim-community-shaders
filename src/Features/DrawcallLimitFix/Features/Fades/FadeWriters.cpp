@@ -37,11 +37,11 @@ namespace DCLF::Features::Fades
 	{
 		using namespace Engine;
 
-		// Field offsets are the same on SE and AE. These are fields BSFadeNode::OnVisible (AE 0x141479f50) reads.
+		// Field offsets are the same on SE and AE. These are fields BSFadeNode::OnVisible (AE 105485) reads.
 		constexpr std::uint32_t kFlagFadeSettled = 1u << 15;
 		constexpr std::size_t kFadeAmount = 0x100;
 		constexpr std::size_t kCurrentFade = 0x130;
-		constexpr SceneRenderer::Engine::Offset kAnimatedFadeCallSite{ { 19384, 0xe4 }, { 18972, 0xe4 } };  // FUN_1402cff60 (UpdateAnimationJob) -> FUN_14147a160
+		constexpr SceneRenderer::Engine::Offset kAnimatedFadeCallSite{ { 19384, 0xe4 }, { 18972, 0xe4 } };  // AE 19384 (UpdateAnimationJob) -> AE 105486
 		constexpr SceneRenderer::Engine::Offset kNodeOnVisible{ { 70307 }, { 68956 } };                     // NiNode::OnVisible
 		constexpr std::size_t kNodeBoundZ = 0xEC;                                                           // NiAVObject::worldBound.center.z
 		constexpr std::size_t kProcessCameraUpdates = 0x11C;                                                // byte: NiCullingProcess::cameraRelatedUpdates
@@ -139,7 +139,7 @@ namespace DCLF::Features::Fades
 		}
 
 		/**
-		 * @brief FUN_1402cff60's call of FUN_14147a160. The animation job updates the fade of animated nodes the cull did not reach.
+		 * @brief AE 19384's call of AE 105486. The animation job updates the fade of animated nodes the cull did not reach.
 		 * FadeStateCS repeats it on the GPU, so the engine's store is skipped on DCLF-written roots.
 		 */
 		struct AnimatedFade
@@ -156,7 +156,7 @@ namespace DCLF::Features::Fades
 		};
 
 		/**
-		 * @brief Whether BSFadeNode::OnVisible (AE 0x141479f50) goes on into a_node's children, from the node's fields as the write-back
+		 * @brief Whether BSFadeNode::OnVisible (AE 105485) goes on into a_node's children, from the node's fields as the write-back
 		 * left them. a_cameraUpdates: the process's cameraRelatedUpdates.
 		 */
 		bool ShowsChildren(const void* a_node, bool a_cameraUpdates)
@@ -173,7 +173,7 @@ namespace DCLF::Features::Fades
 		}
 
 		/**
-		 * @brief BSFadeNode::OnVisible (AE 0x141479f50) with the same control flow but none of its stores.
+		 * @brief BSFadeNode::OnVisible (AE 105485) with the same control flow but none of its stores.
 		 * The fade update, the type-6 step and the +0x13C store are skipped.
 		 */
 		void WrittenFadeOnVisible(void* a_node, RE::NiCullingProcess* a_process, std::int32_t a_arg)
@@ -200,10 +200,10 @@ namespace DCLF::Features::Fades
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 		using FadeOnVisible = NodeOnVisible<0>;
-		/** @brief BSLeafAnimNode::OnVisible (AE 0x14147c9c0). Skips the leaf LOD step and the +0x13C store. */
+		/** @brief BSLeafAnimNode::OnVisible (AE 105588). Skips the leaf LOD step and the +0x13C store. */
 		using LeafOnVisible = NodeOnVisible<1>;
 
-		/** @brief BSTreeNode::OnVisible (AE 0x14147d3c0). Keeps the height test and skips the LOD stores at +0x153 and +0x14C. */
+		/** @brief BSTreeNode::OnVisible (AE 105604). Keeps the height test and skips the LOD stores at +0x153 and +0x14C. */
 		struct TreeOnVisible
 		{
 			static void thunk(void* a_node, RE::NiCullingProcess* a_process, std::int32_t a_arg)
@@ -439,7 +439,7 @@ namespace DCLF::Features::Fades
 	{
 		// Reads captured globals, never live engine memory.
 		const auto& g = FrameGlobals::Current();
-		// The fade value has no distance term here (FUN_14147b110 returns 1).
+		// The fade value has no distance term here (AE 105506 returns 1).
 		if (!g.fadesOn || !g.fadeLodUpdates)
 			return 0.0f;
 		const std::uint32_t type = a_root.fadeType;

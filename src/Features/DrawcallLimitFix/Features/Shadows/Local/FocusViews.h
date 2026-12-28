@@ -23,7 +23,7 @@ namespace DCLF::Features::Shadows::Local
 {
 	/**
 	 * @brief The focus shadows' views, per focus descriptor below the target count: the camera and target i's node.
-	 * The engine's focus accumulation (FUN_1414f0b90) culls nothing, so there is no caster volume. Game half.
+	 * The engine's focus accumulation (AE 107603) culls nothing, so there is no caster volume. Game half.
 	 */
 	struct FocusFrame
 	{
@@ -61,7 +61,7 @@ namespace DCLF::Features::Shadows::Local
 
 	/**
 	 * @brief Records a_light's focus views from the cameras Native::UpdateFocusCameras just aimed.
-	 * The targets are at 0x14332a488 ({distance, node}) with the count at 0x14332a498. Game half.
+	 * The targets are at AE 414623 ({distance, node}) with the count at AE 414625. Game half.
 	 */
 	void RecordFocusViews(const RE::BSShadowLight* a_light);
 

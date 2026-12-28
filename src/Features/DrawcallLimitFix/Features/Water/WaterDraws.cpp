@@ -144,6 +144,16 @@ namespace DCLF::Features::Water::WaterDraws
 				return !a_frame.client || (!a_frame.client->claimedRuns.Holds(a_recording.Run()) && a_frame.client->draws.Skips(a_recording.Run()));
 			}
 
+			/** @brief A worker gets the recording only once the claimed water's culls are in, so it never waits on the pool work that makes them. */
+			static void WhenRecordable(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording, std::function<void()> a_ready)
+			{
+				const auto claimed = a_frame.client ? a_frame.client->claimedRuns.Find(a_recording.Run()) : nullptr;
+				if (claimed && claimed->water.cpuRun)
+					Direct::WhenWaterRunRecordable(*claimed->water.cpuRun, std::move(a_ready));
+				else
+					a_ready();
+			}
+
 			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
 				if (!a_frame.client)

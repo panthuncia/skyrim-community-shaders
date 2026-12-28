@@ -1,6 +1,6 @@
 // The frame's shadow light selection and shadow maps (see NativeCasters.h). Ports of Main::CalculateAndDrawShadowCasterLights
-// (AE 0x1414cbb90, SE 0x1412e2660 with its sun part 0x1412e2e10), CalculateActiveShadowCasterLights (AE 0x1414cc570, SE 0x1412e2f60; its
-// loop is LightSelection's) and Main::RenderShadowMaps (AE 0x1414cbff0, SE 0x1412e2a60).
+// (AE 107132, SE 100414 with its sun part SE 100418), CalculateActiveShadowCasterLights (AE 107137, SE 100419; its
+// loop is LightSelection's) and Main::RenderShadowMaps (AE 107133, SE 100415).
 // Of those functions' work only what DCLF or the game reads is here: DCLF draws every shadow view from its own tables, so no light's
 // casters are culled or registered, and the main camera's scene lists are neither built nor registered. The game-visible effects of the
 // main culls are Snapshot/SideEffects.h's. The selection and the shadow maps' bookkeeping run in the game half and hand the render side
@@ -20,6 +20,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowEpochs.h"
@@ -50,28 +51,31 @@ namespace DCLF::Features::Shadows::Native
 
 		// The selection's globals (AE address).
 		std::uint32_t& LightCount() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowLightCount); }
-		std::uint32_t& MaskCounter() { return Global<std::uint32_t>(528092, 415037); }  // 0x14338c908: the next mask index
+		std::uint32_t& MaskCounter() { return Global<std::uint32_t>(528092, 415037); }  // AE 415037: the next mask index
 		std::uint32_t& InsideMask() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowInsideMask); }
-		std::uint8_t& FocusFound() { return Global<std::uint8_t>(528096, 415041); }                 // 0x14338c912
-		std::uint32_t& KeptLights() { return Global<std::uint32_t>(528090, 415035); }               // 0x14338c900: gLastFrameEnabledShadowCasterLightCount
-		RE::BSShadowLight*& LastFocusHost() { return Global<RE::BSShadowLight*>(528315, 415267); }  // 0x1433dcfb8
-		std::uint8_t& LensFlaresOn() { return Global<std::uint8_t>(513349, 391128); }               // 0x142033658: lens flares are on
+		std::uint8_t& FocusFound() { return Global<std::uint8_t>(528096, 415041); }
+		std::uint32_t& KeptLights() { return Global<std::uint32_t>(528090, 415035); }  // AE 415035: gLastFrameEnabledShadowCasterLightCount
+		RE::BSShadowLight*& LastFocusHost() { return Global<RE::BSShadowLight*>(528315, 415267); }
+		std::uint8_t& LensFlaresOn() { return Global<std::uint8_t>(513349, 391128); }  // AE 391128: lens flares are on
 		RE::ShadowSceneNode* SceneNode() { return SceneRenderer::Engine::Global<RE::ShadowSceneNode*>(SceneRenderer::Engine::Address::kShadowSceneNode); }
 
 		constexpr std::uint32_t kMemoryContext = 0x1D;  // the TLS memory context the shadow lights' Render runs under
 
-		/** @brief The target of the rel32 CALL at a_site: the engine's function, or whatever hook sits on that call. */
+		/** @brief The target of the rel32 CALL at the site: the engine's function, or whatever hook sits on that call. Fatal when no CALL is there. */
 		template <class F>
 		F CallTarget(std::uint64_t a_se, std::uint64_t a_ae, std::ptrdiff_t a_seOffset, std::ptrdiff_t a_aeOffset)
 		{
 			const auto site = REL::RelocationID(a_se, a_ae).address() + (REL::Module::IsAE() ? a_aeOffset : a_seOffset);
+			if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8)
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("no call at {} +0x{:X}, where the shadow selection calls through",
+															   REL::Module::IsAE() ? a_ae : a_se, REL::Module::IsAE() ? a_aeOffset : a_seOffset));
 			const auto rel = *reinterpret_cast<const std::int32_t*>(site + 1);
 			return reinterpret_cast<F>(site + 5 + rel);
 		}
 
 		using AfterFullFrustumFn = void (*)(RE::ShadowSceneNode*, void*);
 
-		/** @brief FUN_1414a4030 (AE 106367): every shadowLightsAccum slot emptied, its light's mask index reset. */
+		/** @brief AE 106367: every shadowLightsAccum slot emptied, its light's mask index reset. */
 		void ResetAccumulated(RE::ShadowSceneNode& a_node)
 		{
 			auto& accumulated = a_node.GetRuntimeData().shadowLightsAccum;
@@ -83,7 +87,7 @@ namespace DCLF::Features::Shadows::Native
 			}
 		}
 
-		/** @brief FUN_1414a3fb0 (AE 106365): a_light into a_slots slots from a_first. A light it displaces loses its mask index. */
+		/** @brief AE 106365: a_light into a_slots slots from a_first. A light it displaces loses its mask index. */
 		void Keep(RE::ShadowSceneNode& a_node, RE::BSShadowLight* a_light, std::uint32_t a_first, std::uint32_t a_slots)
 		{
 			auto& accumulated = a_node.GetRuntimeData().shadowLightsAccum;
@@ -100,6 +104,10 @@ namespace DCLF::Features::Shadows::Native
 			return graph ? SceneRenderer::Engine::At<RE::NiCamera*>(graph, 0x128) : nullptr;
 		}
 
+		bool (*cascadeHold)() = nullptr;  // SetSunCascadeHold
+
+		bool HoldsCascades() { return cascadeHold && cascadeHold(); }
+
 		/** @brief The sun's part of the selection (107132's first branch) and of CalculateActive's start. */
 		void SelectSun(RE::ShadowSceneNode& a_node, RE::NiCamera& a_world, bool a_focusOn)
 		{
@@ -113,7 +121,7 @@ namespace DCLF::Features::Shadows::Native
 				return;
 			auto& data = sun->GetRuntimeData();
 			data.drawFocusShadows = a_focusOn;
-			UpdateSunCamera(*sun, a_world);
+			UpdateSunCamera(*sun, a_world, HoldsCascades());
 			Sun::RecordViews(sun, a_world);
 			if (a_focusOn) {
 				UpdateFocusCameras(*sun, a_world);
@@ -140,18 +148,22 @@ namespace DCLF::Features::Shadows::Native
 		 */
 		void AfterFullFrustum()
 		{
-			CallTarget<AfterFullFrustumFn>(100414, 107132, 0x4B, 0x15A)(SceneNode(), SceneRenderer::Engine::Global<void**>(SceneRenderer::Engine::Address::kListProcesses)[0]);
+			// Read at the first use, once every plugin has placed its hooks.
+			static const auto target = CallTarget<AfterFullFrustumFn>(100414, 107132, 0x4B, 0x15A);
+			target(SceneNode(), SceneRenderer::Engine::Global<void**>(SceneRenderer::Engine::Address::kListProcesses)[0]);
 		}
 	}
+
+	void SetSunCascadeHold(bool (*a_hold)()) { cascadeHold = a_hold; }
 
 	bool UpdateLightCamera(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera, bool* a_inView)
 	{
 		if (a_light.GetIsDirectionalLight()) {
-			const bool visible = UpdateSunCamera(static_cast<RE::BSShadowDirectionalLight&>(a_light), a_worldCamera);
+			UpdateSunCamera(static_cast<RE::BSShadowDirectionalLight&>(a_light), a_worldCamera, HoldsCascades());
 			Sun::RecordViews(&a_light, a_worldCamera);
 			if (a_inView)
-				*a_inView = visible;
-			return visible;
+				*a_inView = true;
+			return true;
 		}
 		if (a_light.GetIsParabolicLight())
 			return UpdateParabolicCamera(static_cast<RE::BSShadowParabolicLight&>(a_light), a_worldCamera, a_inView);
@@ -185,7 +197,7 @@ namespace DCLF::Features::Shadows::Native
 	void PlaceKeptLights(RE::ShadowSceneNode& a_node)
 	{
 		// CalculateActiveShadowCasterLights places each kept shadow light again every frame (ShadowSceneNode::UpdateLight, SE 99708,
-		// AE 106342, called at AE 0x1414cc7c9): PlaceShadowLight walks the portal graph from the light and rewrites its rooms (+0xD8),
+		// AE 106342, called at AE 107137+0x259): PlaceShadowLight walks the portal graph from the light and rewrites its rooms (+0xD8),
 		// portals (+0xF0) and shared nodes (+0x108), and the rooms' light lists. Light Limit Fix's room flags read those lists, so
 		// without this a light keeps the rooms its add found, which depend on load order (a light added while the graph had no rooms
 		// is not placed at all).
@@ -278,7 +290,7 @@ namespace DCLF::Features::Shadows::Native
 				CS_ENGINE_READ_MARK(ShadowLights, CapturePoint);
 				const std::uint32_t before = index;
 				auto& captured = set->lights.emplace_back(Engine::PrepareLightMaps(*light, index));
-				// The selection queues a kept light with lens flare data for the gather (AE 0x1414cec70).
+				// The selection queues a kept light with lens flare data for the gather (AE 107157).
 				if (lensFlares)
 					captured.lensFlare = light->lensFlareData;
 				const auto kept = std::ranges::find(selection->locals, light, &LightSelection::Selected::light);

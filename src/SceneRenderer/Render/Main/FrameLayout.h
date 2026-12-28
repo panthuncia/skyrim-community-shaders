@@ -3,7 +3,6 @@
 // A main segment's shape (PassFrame), the frame buffers and the decal sort's constants.
 // The commits and the shape producer make them, and the render thread records against them. Self-contained so features can include it.
 
-// volk must come before every Vulkan header.
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"

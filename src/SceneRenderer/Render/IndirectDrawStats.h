@@ -24,6 +24,17 @@ namespace SceneRenderer
 		Count
 	};
 
+	/** @brief The timed parts of a main epoch's commit on the render thread, in the order the report prints them. */
+	enum class CommitPart : std::uint8_t
+	{
+		FrameTextures,
+		FrameBlocks,
+		Uploads,
+		Rest,
+		Count
+	};
+	inline constexpr std::array<const char*, static_cast<std::size_t>(CommitPart::Count)> kCommitPartNames{ "frame textures and patches", "frame blocks", "payload uploads", "rest" };
+
 	/** @brief The main epochs' counters, per report interval unless noted. */
 	struct IndirectDrawStats
 	{
@@ -37,7 +48,7 @@ namespace SceneRenderer
 		std::uint64_t uploadBytes = 0;  // last epoch
 		double cpuMs = 0.0;             // last epoch, assembly and epoch
 		// The render thread's part of the main epochs, summed since the last report, by stage.
-		std::array<double, 7> commitUs{};
+		std::array<double, static_cast<std::size_t>(CommitPart::Count)> commitUs{};
 		std::uint32_t commitEpochs = 0;
 		std::uint32_t notReady = 0;  // epochs skipped (mirrors, targets or pipelines not ready)
 		// Frame textures (t16 up) a record reads that the pass had not bound at the commit, last epoch.

@@ -314,7 +314,7 @@ namespace DCLF::Features::Lod::Covers
 				for (std::uint32_t slot = kSlots; slot-- > 0;)
 					freeSlots.push_back(slot);
 			if (freeSlots.empty())
-				::RenderGraph::Fatal("Drawcall Limit Fix", "more LOD covers than slots: raise kSlots in LodCovers.cpp");
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("more than {} LOD covers are open at once. A smaller uGridsToLoad in Skyrim.ini needs fewer", kSlots));
 			coverAt.emplace(CoverKey(a_kind, a_x, a_y), static_cast<std::uint32_t>(covers.size()));
 			auto& cover = covers.emplace_back();
 			cover.x = a_x;

@@ -148,9 +148,13 @@ row with its place in `frameOrder`, and a trigger. A key that nobody registered,
 4. **Passes reach the graph through the schedule.** Its executor adds the passes. `Schedule/` includes only `Api/` and the graph runtime's header. The schedule alone
    decides where a pass runs, so a feature names no `RenderGraphRuntime::Segment`.
 5. **Features stay out of the core's implementation.** Include the self-contained headers you use, not `Render/Internal.h`, `Render/Impl.h`, `Render/Impl/` or
-   `Render/Passes/PassesInternal.h`.
+   `Render/Passes/PassesInternal.h`. `tools/layer-check.py` checks this one too (the `renderer-internals` layer).
+6. **A port defines nothing in `SceneRenderer`.** Its own names go in `DCLF::Features::<Name>`. Some fade, shadow and main view passes still break this.
 
-Only the first rule has a check. Reviews look at the others.
+Only rules 1 and 5 have a check. Reviews look at the others.
+
+The contract is one way: the core never includes a part of `Features/DrawcallLimitFix`. The parts are not plugins, and they change together with the core. They
+include its self-contained headers: `Api/` to register, `Extensions/` to pass data, and `Render/` for the types a pass is recorded with.
 
 ## What the core knows of features
 

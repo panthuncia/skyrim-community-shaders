@@ -48,6 +48,12 @@ namespace DCLF::Features::Shadows::Native
 	 */
 	bool UpdateLightCamera(RE::BSShadowLight& a_light, const RE::NiCamera& a_worldCamera, bool* a_inView = nullptr);
 
+	/**
+	 * @brief Install time. a_hold, asked once per fit of the sun's cascades on the game side, says whether the fit holds their extents
+	 * (UpdateSunCamera). Interior Sun's stabilized shadows set it. Null turns it off.
+	 */
+	void SetSunCascadeHold(bool (*a_hold)());
+
 	/** @brief A light not kept: its portal visibility cleared and its shadow maps returned (LocalCameras.h). */
 	void ReleaseLight(RE::BSShadowLight& a_light);
 

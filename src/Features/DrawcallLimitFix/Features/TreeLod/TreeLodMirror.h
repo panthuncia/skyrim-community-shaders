@@ -24,8 +24,8 @@ namespace DCLF::Features::TreeLod
 {
 	/*
 	 * Tree LOD (AE 1.6.1170; dclf-architecture.md, "Tree LOD: what the engine does").
-	 * Each distant tree group is one BSMultiStreamInstanceTriShape under the LOD trees root (0x14315b880). Its records exist only
-	 * at AddGroup (vfunc 0x1E0) and RemoveGroup (vfunc 0x1E8), called from the refill FUN_140504a40 and the detach FUN_1405033d0.
+	 * Each distant tree group is one BSMultiStreamInstanceTriShape under the LOD trees root (AE 402321). Its records exist only
+	 * at AddGroup (vfunc 0x1E0) and RemoveGroup (vfunc 0x1E8), called from the refill AE 31665 and the detach AE 31651.
 	 * So the mirror takes them there as events and never reads the blocks per frame.
 	 */
 
@@ -61,7 +61,7 @@ namespace DCLF::Features::TreeLod
 	/** @brief Pushes a_event from a hook on any thread. Pushes off the drain's thread are counted. */
 	void Push(Event&& a_event);
 
-	/** @brief Packs a group's records by the refill's rule (FUN_140504a40), with the engine's own conversions. */
+	/** @brief Packs a group's records by the refill's rule (AE 31665), with the engine's own conversions. */
 	void PackGroup(bool a_allVisible, const RE::BGSDistantTreeBlock::TreeGroup& a_group, std::vector<TreeInstances::Instance>& a_out);
 	/** @brief Events pushed off the drain's thread since the last call. */
 	std::uint64_t TakeOffThread();

@@ -1,3 +1,12 @@
+// One pixel stage and its filters, shared by four builds:
+//
+// Defines                          Compiled by                  Draws                                                 Constants from
+// (none)                           the engine's shader cache    the engine's Utility draws                            b0-b2
+// CS_ORG_BINDLESS -> UTILITY_ORG   DCLF's ShadowMask            the shadow masks                                      latch rows
+//   ... and UTILITY_ORG_SCENE      DCLF's MenuViews             menu models, their shadow maps, the local map         latch rows, Bones latch
+// DCLF_BINDLESS, DCLF_PULLED       DCLF's ShaderPrograms        the scene's depth, shadow views and refraction        object records
+//
+// UTILITY_ORG and UTILITY_ORG_SCENE are set below from the technique's own defines. The other DCLF_ names derive from these.
 #if defined(CS_ORG_BINDLESS)
 // The ORG builds of the engine's Utility draws, drawn by Drawcall Limit Fix's engine draw families:
 // - the shadow masks (Features/DrawcallLimitFix/Features/ShadowMask): each shadow-casting light's pass over the screen quad into
@@ -568,7 +577,7 @@ VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_ST
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
 	// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
 	// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
-	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (AGENTS.md).
+	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (docs/development/shader-rules.md).
 	[loop] for (uint pass = 0; pass < 64; ++pass)
 	{
 		const uint drawInstance = WaveReadLaneFirst(a_instance);
@@ -709,7 +718,7 @@ VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_ST
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
 	// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
 	// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
-	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (AGENTS.md).
+	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (docs/development/shader-rules.md).
 	[loop] for (uint pass = 0; pass < 64; ++pass)
 	{
 		const uint drawInstance = WaveReadLaneFirst(a_instance);

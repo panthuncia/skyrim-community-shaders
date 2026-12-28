@@ -153,7 +153,7 @@ namespace SceneRenderer
 
 			/**
 			 * @brief A view's draws, a pass per face and a plain indirect draw per bucket. Faces load the cube slice because the engine's
-			 * sky is there. Colour uses kPOST_ZPREPASS_COPY, FUN_1414cb6d0's depth target 7, and the first-person depth range.
+			 * sky is there. Colour uses kPOST_ZPREPASS_COPY, AE 107129's depth target 7, and the first-person depth range.
 			 */
 			class DrawPass final : public org::TypedRenderGraphPass<DrawPass, DrawPrepared, DrawBindings>
 			{

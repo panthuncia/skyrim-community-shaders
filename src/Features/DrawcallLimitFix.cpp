@@ -11,6 +11,7 @@
 #include "DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
 #include "DrawcallLimitFix/Diagnostics/TestHarness.h"
 #include "DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
+#include "EnginePorts/Skeleton/Skeleton.h"
 #include "Features/DrawcallLimitFix/Features/FeatureList.h"
 #include "Features/DrawcallLimitFix/Features/HiddenNodes/HiddenNodes.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
@@ -91,7 +92,6 @@
 
 namespace
 {
-	bool inDepthPass = false;  // Main::RenderDepth runs. Render thread.
 
 	// The render graph's frame and CS's frame call DCLF through these, set before any frame runs.
 	[[maybe_unused]] const bool clientHooksSet = [] {
@@ -112,7 +112,6 @@ namespace
 			.expectTicket = [](std::shared_ptr<const void> a_ticket) { globals::features::drawcallLimitFix.ExpectNativeTicket(std::move(a_ticket)); },
 			.epochsRun = [] { return SceneRenderer::EpochsRun(); },
 			.drawsShadowViews = [] { return SceneRenderer::ShadowViews::Get().DclfDraws(); },
-			.inDepthPass = [] { return inDepthPass; },
 		};
 		return true;
 	}();
@@ -504,10 +503,9 @@ void DrawcallLimitFix::Prepass()
 void DrawcallLimitFix::Hooks::Main_RenderDepth::thunk(bool a_firstPerson, bool a_a2)
 {
 	NativeHooks::Fired<Main_RenderDepth>();
-	inDepthPass = true;
+	const RenderGraph::Engine::Skeleton::DepthPassScope scope;
 	// CS's frame does Main::RenderDepth's work itself; the engine's function is not entered.
 	RenderGraph::Engine::Native::RenderDepth(a_firstPerson, a_a2);
-	inDepthPass = false;
 }
 
 void DrawcallLimitFix::DepthPassDrawn()
@@ -616,7 +614,7 @@ void DrawcallLimitFix::DrawMembranes()
 	DCLF::Features::MenuViews::DrawWorldMembranes();
 }
 
-#define I18N_KEY_PREFIX "feature.drawcall_limit_fix."
+#define I18N_KEY_PREFIX "feature.dclf."
 namespace
 {
 	/** @brief The rule violations a release build kept running past (Frame::Driver::ViolationWarnings), until the game exits. */
@@ -699,7 +697,7 @@ void DrawcallLimitFix::DrawSettings()
 				"GPU-driven: the draws culled and recorded on the GPU. CPU-driven: culled on DCLF's worker threads and drawn with direct draws "
 				"recorded into the frame's command lists. Auto draws exteriors GPU-driven and interiors CPU-driven. Takes "
 				"effect at the next graph build (entering or leaving an interior builds it); Save Settings keeps it (CS_DCLF_PIPELINE seeds it)."));
-		ImGui::Text(T("feature.dclf.draws.now", "Now: %s-driven (%s)"), SceneRenderer::Draws::AttachedGraphConditions().cpuPipeline ? "CPU" : "GPU",
+		ImGui::Text(SceneRenderer::Draws::AttachedGraphConditions().cpuPipeline ? T("feature.dclf.draws.now_cpu", "Now: CPU-driven (%s)") : T("feature.dclf.draws.now_gpu", "Now: GPU-driven (%s)"),
 			SceneRenderer::Draws::AttachedGraphConditions().interior ? T("feature.dclf.draws.interior", "interior") : T("feature.dclf.draws.exterior", "exterior"));
 		if (SceneRenderer::Draws::GpuPipelineSupported() == SceneRenderer::Draws::GpuPipelineSupport::None)
 			ImGui::TextWrapped("%s", T("feature.dclf.draws.cpu_forced", "This GPU or driver has no counted indirect draws: every cell draws CPU-driven."));

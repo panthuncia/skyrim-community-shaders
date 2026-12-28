@@ -533,40 +533,37 @@ namespace SceneRenderer
 		return impl && Extensions::ViewRegistered(a_view) && impl->View(a_view).LaneTargets().colour != DXGI_FORMAT_UNKNOWN;
 	}
 
-	bool IndirectDraws::ViewSlotReady(Api::ViewSetId a_view, const void* a_tables, const void* a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot) const
+	bool IndirectDraws::ViewSlotReady(Api::ViewSetId a_view, const SceneTables& a_tables, const Lookups& a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot) const
 	{
 		if (Extensions::ViewEntryOf(a_view).membership == Api::ViewMembership::LodTechniques) {
 			// Resolve from a_catalog, as the revision shapes do, never from the render thread's per-frame pipeline list.
-			const auto& tables = *static_cast<const SceneTables*>(a_tables);
 			const ForwardTargets targets = impl->View(a_view).LaneTargets();  // the published copy, not the render thread's
-			if (!a_catalog || targets.colour == DXGI_FORMAT_UNKNOWN || a_slot >= tables.objects.size())
+			if (!a_catalog || targets.colour == DXGI_FORMAT_UNKNOWN || a_slot >= a_tables.objects.size())
 				return false;
-			const std::uint32_t p = tables.objects[a_slot].pipelineIndex;
+			const std::uint32_t p = a_tables.objects[a_slot].pipelineIndex;
 			// A slot of a technique the view leaves out draws nothing there, so nothing waits on it.
-			if (p < tables.pipelines.size() && LeftOut(impl->View(a_view), tables.pipelines[p].passDescriptor))
+			if (p < a_tables.pipelines.size() && LeftOut(impl->View(a_view), a_tables.pipelines[p].passDescriptor))
 				return true;
 			ForwardPipelineKey key;
-			return p < tables.pipelines.size() && ViewForwardKey(a_view, tables, p, 0, key) && ForwardPipelineOf(a_catalog, key, targets).valid();
+			return p < a_tables.pipelines.size() && ViewForwardKey(a_view, a_tables, p, 0, key) && ForwardPipelineOf(a_catalog, key, targets).valid();
 		}
-		const auto& tables = *static_cast<const SceneTables*>(a_tables);
 		const auto& state = impl->View(a_view);
 		const ForwardTargets targets = state.LaneTargets();
-		if (!a_catalog || targets.colour == DXGI_FORMAT_UNKNOWN || a_slot >= tables.objects.size())
+		if (!a_catalog || targets.colour == DXGI_FORMAT_UNKNOWN || a_slot >= a_tables.objects.size())
 			return false;
-		const std::uint32_t p = tables.objects[a_slot].pipelineIndex;
+		const std::uint32_t p = a_tables.objects[a_slot].pipelineIndex;
 		// A forward key draws with the main set's colour pipeline.
-		if (p < tables.pipelines.size() && RasterForward(tables.pipelines[p].rasterFlags))
+		if (p < a_tables.pipelines.size() && RasterForward(a_tables.pipelines[p].rasterFlags))
 			return IndirectStateValid(*a_catalog);
-		if (p < tables.pipelines.size() && LeftOut(state, tables.pipelines[p].passDescriptor))
+		if (p < a_tables.pipelines.size() && LeftOut(state, a_tables.pipelines[p].passDescriptor))
 			return true;
 		ForwardPipelineKey key;
-		if (p >= tables.pipelines.size() || !ViewForwardKey(a_view, tables, p, 0, key))
+		if (p >= a_tables.pipelines.size() || !ViewForwardKey(a_view, a_tables, p, 0, key))
 			return false;
 		if (!ForwardPipelineOf(a_catalog, key, targets).valid())
 			return false;
 		// Read in place, because building the indirect state per slot copied every pipeline's handles.
-		const auto* lookups = static_cast<const Lookups*>(a_lookups);
-		const auto setIndex = lookups && p < lookups->pipelines.size() ? lookups->pipelines[p].setIndex : Lookups::kNone;
+		const auto setIndex = p < a_lookups.pipelines.size() ? a_lookups.pipelines[p].setIndex : Lookups::kNone;
 		return setIndex != Lookups::kNone && ZGroupPipelineReady(*a_catalog, setIndex);
 	}
 }

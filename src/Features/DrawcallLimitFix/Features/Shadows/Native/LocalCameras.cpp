@@ -1,4 +1,4 @@
-// Ports of the per-light pieces of CalculateActiveShadowCasterLights (AE 0x1414cc570, SE 0x1412e2f60): the frustum and paraboloid
+// Ports of the per-light pieces of CalculateActiveShadowCasterLights (AE 107137, SE 100419): the frustum and paraboloid
 // lights' UpdateCamera, the focus cameras, the scissor rectangle, the release of a light not kept, and the
 // bookkeeping of Accumulate. Each keeps the engine's writes and its float operation order.
 // Still called through the engine: memory allocation, the BSShaderAccumulator and NiCamera constructors (first use only),
@@ -42,21 +42,21 @@ namespace DCLF::Features::Shadows::Native
 			}
 
 			// Engine globals (AE address in the comment).
-			std::uint16_t& ShadowMapSize() { return Global<std::uint16_t>(513206, 390938); }  // 0x142032ff4: a spot light's shadow map size
+			std::uint16_t& ShadowMapSize() { return Global<std::uint16_t>(513206, 390938); }  // AE 390938: a spot light's shadow map size
 			// ShadowSceneNode* per scene graph index, the main one first.
 			RE::ShadowSceneNode** SceneNodes() { return &SceneRenderer::Engine::Global<RE::ShadowSceneNode*>(SceneRenderer::Engine::Address::kShadowSceneNode); }
 			std::uint32_t& FocusCount() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount); }
 			std::byte*& FocusTargets() { return SceneRenderer::Engine::Global<std::byte*>(SceneRenderer::Engine::Address::kFocusTargets); }  // 16 bytes each, the node at +8
-			float& FocusDistance() { return Global<float>(513753, 391721); }                                                                 // 0x1420357c0: the focus port's falloff distance (450)
-			std::uint32_t& FocusMapSize() { return Global<std::uint32_t>(513751, 391718); }                                                  // 0x1420357a8: the focus shadow map size (2048)
+			float& FocusDistance() { return Global<float>(513753, 391721); }                                                                 // AE 391721: the focus port's falloff distance (450)
+			std::uint32_t& FocusMapSize() { return Global<std::uint32_t>(513751, 391718); }                                                  // AE 391718: the focus shadow map size (2048)
 			std::uint32_t& ShadowFreeMask() { return SceneRenderer::Engine::Global<std::uint32_t>(Engine::Address::kShadowFreeMask); }
 			std::uint32_t& CameraInsideMask() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowInsideMask); }
-			std::uint32_t& ScreenWidth() { return Global<std::uint32_t>(524978, 411459); }   // 0x14328c078
-			std::uint32_t& ScreenHeight() { return Global<std::uint32_t>(524979, 411460); }  // 0x14328c07c
+			std::uint32_t& ScreenWidth() { return Global<std::uint32_t>(524978, 411459); }
+			std::uint32_t& ScreenHeight() { return Global<std::uint32_t>(524979, 411460); }
 
 			// Engine functions still called.
 			using ClearVisibility = void (*)(void*);
-			ClearVisibility ClearEntryVisibility() { return Function<ClearVisibility, 74395, 76119>(); }  // AE 0x140e14200
+			ClearVisibility ClearEntryVisibility() { return Function<ClearVisibility, 74395, 76119>(); }
 
 			// Layouts the functions read and write without CommonLib members.
 			constexpr std::size_t kObjectFlags = 0xF4;       // NiAVObject::flags; bit 0 hidden
@@ -79,7 +79,7 @@ namespace DCLF::Features::Shadows::Native
 			constexpr std::size_t kAccumulatorLightIndex = 0x160;     // the shadow light count + 1
 			constexpr std::size_t kAccumulatorCascade = 0x168;        // a sun cascade's index
 			constexpr std::size_t kAccumulatorShadowFlag = 0x12E;     // set by the sun's Accumulate
-			constexpr std::uint32_t kFocusRenderMode = 0xE;           // the focus accumulators' render mode (FUN_1414f0b90)
+			constexpr std::uint32_t kFocusRenderMode = 0xE;           // the focus accumulators' render mode (AE 107603)
 			constexpr std::size_t kAccumulatorLightBit = 0x164;       // the light's mask bit
 			constexpr std::size_t kProcessPortalEntry = 0x30190;      // BSCullingProcess's BSPortalGraphEntry*
 			constexpr std::size_t kProcessBackAccumulator = 0x30200;  // BSParabolicCullingProcess's second accumulator (NiPointer)
@@ -246,7 +246,7 @@ namespace DCLF::Features::Shadows::Native
 				ClampAxis(a_min[2], a_max[2], 0.0f);
 			}
 
-			/** @brief BSShadowDirectionalLight::Accumulate (AE 0x141511c80) without its cascade culls: each cascade's index and bit, one count each. */
+			/** @brief BSShadowDirectionalLight::Accumulate (AE 108488) without its cascade culls: each cascade's index and bit, one count each. */
 			void SunAccumulateBookkeeping(RE::BSShadowLight& a_light, std::uint32_t& a_globalCount)
 			{
 				auto& descriptors = a_light.GetRuntimeData().shadowmapDescriptors;
@@ -541,7 +541,7 @@ namespace DCLF::Features::Shadows::Native
 			a_globalCount = count + 1;
 			return;
 		}
-		// A two-sided paraboloid's process culls the back hemisphere into the second accumulator (AE FUN_141519e10, SE FUN_14132c650).
+		// A two-sided paraboloid's process culls the back hemisphere into the second accumulator (AE 108603, SE 101600).
 		const bool twoSided = a_light.shadowMapCount == 2;
 		if (twoSided && descriptors.size() >= 2)
 			if (auto* process = a_light.cullingProcess)

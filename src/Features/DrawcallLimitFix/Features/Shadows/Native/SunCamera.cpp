@@ -1,14 +1,13 @@
-// Port of BSShadowDirectionalLight::UpdateCamera (AE 0x141512230 id 108496, SE 0x1413251c0 id 101499) and its helpers:
-//   sun direction smoothing   AE 0x1415148c0 (108497)  SE 0x141327740 (101500); SE keeps the bDisableShadowJumps branch in
-//                             0x1413279e0 (101501), AE inlines it
-//   cull plane fit            AE 0x141514c10 (108499)  SE 0x141327aa0 (101502)
-//   convex hull, split step   AE 0x140e19490 (76219), 0x140e1a030 (76226)  SE 0x140d42710 (74493), 0x140d43120
-//   NiCamera::WorldPtToScreen AE 0x140d2c5b0 (70639)   SE 0x140c66530 (69269)
-//   NiFrustum ctor            AE 0x140d33fa0           SE 0x140c6d900 (69453)
-//   NiPlane from 3 points     AE 0x140d32ab0 (70804)   SE 0x140c6c3e0
-//   NiPlane from normal+point AE 0x140d32a60 (70803)   SE 0x140c6c390 (69426)
-//   NiPoint3::Normalize       AE 0x1402b08d0 (18829)   SE 0x1401799d0
-// Float operations follow the AE disassembly's order. The SE build groups a few sums differently (frustum corners); that is an
+// Port of BSShadowDirectionalLight::UpdateCamera (AE 108496, SE 101499) and its helpers:
+//   sun direction smoothing   AE 108497      SE 101500; SE keeps the bDisableShadowJumps branch in SE 101501, AE inlines it
+//   cull plane fit            AE 108499      SE 101502
+//   convex hull, split step   AE 76219, 76226  SE 74493, 74500
+//   NiCamera::WorldPtToScreen AE 70639       SE 69269
+//   NiFrustum ctor            AE 70830       SE 69453
+//   NiPlane from 3 points     AE 70804       SE 69427
+//   NiPlane from normal+point AE 70803       SE 69426
+//   NiPoint3::Normalize       AE 18829       SE 13836
+// Float operations follow AE's order, so that the results can match the engine's to the last bit there. SE groups a few sums differently (frustum corners); that is an
 // ulp-level difference only.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
@@ -28,7 +27,6 @@
 #include <algorithm>
 #include <array>
 #include <cfloat>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -44,37 +42,37 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	constexpr std::size_t kNiAVObjectFlags = 0xF4;  // NiAVObject flags: bit 0 hides the light, and UpdateCamera then does nothing
 	constexpr std::size_t kUnitsPerTexel = 0xCC;    // ShadowmapDescriptor::unitsPerTexel: CommonLib says uint32, the engine stores a float
 	constexpr std::size_t kLightPending = 0xD0;     // BSLight::unk0D0, cleared at the end
-	constexpr std::uint32_t kMaxCascades = 3;       // the light's split arrays hold 3; the engine does not check
+	constexpr std::uint32_t kEngineCascades = 3;    // the light's split arrays hold 3; the engine does not check
 
-	// Plain .rdata constants (AE address, SE address).
-	constexpr float kMovedDistance = 0.01f;   // 0x141ad2818, 0x14152fb58
-	constexpr float kEpsilon = 1e-6f;         // 0x141ad27f8, 0x14152fa28
-	constexpr float kBackOff = 15000.0f;      // 0x141ac54bc, 0x14186bd88: shadow cameras sit this far back along the sun; their far plane
-	constexpr float kDepthScale = 14980.0f;   // 0x141ac54b8, 0x14186bd84
-	constexpr float kDepthPad = 20.0f;        // 0x141ad28d4, 0x141536b9c
-	constexpr float kOrthoNear = 10.0f;       // 0x141ad28c8, 0x1415483f8
-	constexpr float kProjectEpsilon = 1e-5f;  // 0x1417afdc4, 0x14156b7b4
-	constexpr float kMinFirstSlice = 500.0f;  // 0x141ad29e4, 0x14155cfe0
-	constexpr float kHalf = 0.5f;             // 0x141ad285c, 0x141536b98
-	constexpr float kTwo = 2.0f;              // 0x141ad288c, 0x141525c5c
-	constexpr float kFloatMax = FLT_MAX;      // 0x1417743f8, 0x14152fa4c
-	constexpr float kFloatLowest = -FLT_MAX;  // 0x14177ae08, 0x141536bb4
-	// The sign mask at 0x141ad3130 (SE 0x14152d050) is written as unary minus, the abs mask at 0x141774410 as std::fabs, and
-	// NiPoint3::ZERO (0x143272c98, SE 0x143012370) as zero.
+	// The engine's constants, by their ids.
+	constexpr float kMovedDistance = 0.01f;   // AE 187068, SE 229975
+	constexpr float kEpsilon = 1e-6f;         // AE 187051, SE 229955
+	constexpr float kBackOff = 15000.0f;      // AE 255468, SE 305896: shadow cameras sit this far back along the sun; their far plane
+	constexpr float kDepthScale = 14980.0f;   // AE 255467, SE 305895
+	constexpr float kDepthPad = 20.0f;        // AE 187406, SE 230691
+	constexpr float kOrthoNear = 10.0f;       // AE 470027, SE 232794
+	constexpr float kProjectEpsilon = 1e-5f;  // AE 190314, SE 235554
+	constexpr float kMinFirstSlice = 500.0f;  // AE 189819, SE 234437
+	constexpr float kHalf = 0.5f;             // AE 187405, SE 230690
+	constexpr float kTwo = 2.0f;              // AE 186632, SE 228898
+	constexpr float kFloatMax = FLT_MAX;      // AE 187061, SE 229964
+	constexpr float kFloatLowest = -FLT_MAX;  // AE 187412, SE 230697
+	// The sign mask at AE 187065 (SE 229663) is written as unary minus, the abs mask at AE 187064 as std::fabs, and
+	// NiPoint3::ZERO (AE 410468, SE 523887) as zero.
 
 	/** @brief The engine globals UpdateCamera reads, resolved once. Ids are (SE, AE), or (SE, AE, AE 1.7) where 1.7 renumbered one. */
 	struct EngineData
 	{
-		const float* viewShadowDistance;         // runtime clamp of the view's far distance (AE 0x1433dcfa8, SE 0x143283b7c)
+		const float* viewShadowDistance;         // runtime clamp of the view's far distance (AE 415263, SE 528314)
 		const std::uint8_t* disableShadowJumps;  // bDisableShadowJumps:Display
 		const float* sunStaticTimeUpdateScale;   // fSunStaticTimeUpdateScale:Display
-		const RE::NiPoint3* sunUp;               // (0, 1, 0), the up reference of the sun's basis (AE 0x142029cb8, SE 0x141e062d8)
-		const std::uint32_t* resolution;         // the cascades' shadow map size (AE 0x14328cb54, AE 1.7.104 0x1433362d4, SE 0x14302c7bc)
+		const RE::NiPoint3* sunUp;               // (0, 1, 0), the up reference of the sun's basis (AE 388555, SE 511963)
+		const std::uint32_t* resolution;         // the cascades' shadow map size (AE 411474, SE 524993)
 		const float* shadowDistance;             // fShadowDistance:Display
 		const float* firstSliceDistance;         // fFirstSliceDistance:Display
 		const float* splitOverlap;               // fSplitOverlap:Display
 		const std::uint8_t* fullViewPort;        // bDirShadowMapFullViewPort:Display
-		const float* jumpCos;                    // cosine of the jump angle, set by the light's constructor (AE 0x142035cc8, SE 0x141e10a48)
+		const float* jumpCos;                    // cosine of the jump angle, set by the light's constructor (AE 391871, SE 513810)
 		const float* sunShadowUpdateTime;        // fSunShadowUpdateTime:Display
 	};
 
@@ -109,7 +107,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		return data;
 	}
 
-	/** @brief The frame's real delta time: BSShaderManager::State timerValues[3] (AE 0x14203308c, SE 0x141e0defc). */
+	/** @brief The frame's real delta time: BSShaderManager::State timerValues[3] (AE 390956, SE 513216). */
 	float RealDelta()
 	{
 		return CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton()).timerValues[RE::BSShaderManager::kRealDelta];
@@ -145,7 +143,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		return static_cast<float>(static_cast<std::uint32_t>(_mm_cvttss_si64(_mm_set_ss(a_value))));
 	}
 
-	/** @brief NiPoint3::Normalize (AE 0x1402b08d0). */
+	/** @brief NiPoint3::Normalize (AE 18829). */
 	void Normalize(RE::NiPoint3& a_point)
 	{
 		const float length = std::sqrt((a_point.x * a_point.x + a_point.y * a_point.y) + a_point.z * a_point.z);
@@ -199,7 +197,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		port.bottom = a_bottom;
 	}
 
-	/** @brief NiPlane from a normal and a point on it (AE 0x140d32a60). */
+	/** @brief NiPlane from a normal and a point on it (AE 70803). */
 	RE::NiPlane PlaneAt(const RE::NiPoint3& a_normal, const RE::NiPoint3& a_point)
 	{
 		RE::NiPlane plane{};
@@ -208,7 +206,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		return plane;
 	}
 
-	/** @brief NiPlane through three points (AE 0x140d32ab0): normal (p2 - p1) x (p3 - p2) normalized, through p1. */
+	/** @brief NiPlane through three points (AE 70804): normal (p2 - p1) x (p3 - p2) normalized, through p1. */
 	RE::NiPlane PlaneThrough(const RE::NiPoint3& a_p1, const RE::NiPoint3& a_p2, const RE::NiPoint3& a_p3)
 	{
 		const float e1x = a_p2.x - a_p1.x;
@@ -237,7 +235,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		return plane;
 	}
 
-	// The 2D convex hull of the projected corners (AE 0x140e19490, 0x140e1a030): a quickhull on integer points.
+	// The 2D convex hull of the projected corners (AE 76219, AE 76226): a quickhull on integer points.
 	constexpr std::uint32_t kHullPoints = 8;
 
 	struct HullPoint
@@ -280,7 +278,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		return (static_cast<float>(a_point.x) * a_line.nx + static_cast<float>(a_point.y) * a_line.ny) - a_line.d;
 	}
 
-	/** @brief AE 0x140e1a030: adds the candidate farthest from a_line between nodes a_from and a_to, then splits the rest. */
+	/** @brief AE 76226: adds the candidate farthest from a_line between nodes a_from and a_to, then splits the rest. */
 	void HullSplit(HullState& a_state, std::uint32_t a_from, std::uint32_t a_to, const HullLine& a_line, std::uint32_t a_count, const std::uint32_t* a_candidates)
 	{
 		const HullPoint* points = a_state.points;
@@ -327,7 +325,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 			HullSplit(a_state, added, a_to, second, secondCount, secondSet.data());
 	}
 
-	/** @brief AE 0x140e19490 for the 8 corners: writes the hull's point indices in order and returns their count. */
+	/** @brief AE 76219 for the 8 corners: writes the hull's point indices in order and returns their count. */
 	std::uint32_t ConvexHull(const std::array<HullPoint, kHullPoints>& a_points, std::array<std::uint32_t, kHullPoints>& a_out)
 	{
 		HullState state{};
@@ -399,7 +397,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	}
 
 	/**
-	 * @brief AE 0x141514c10: side planes along the hull's 5 longest edges, each parallel to the sun, then a plane facing the sun
+	 * @brief AE 108499: side planes along the hull's 5 longest edges, each parallel to the sun, then a plane facing the sun
 	 * through the farthest corner. a_corners are offsets from a_origin.
 	 */
 	void FitCullPlanes(PlaneSet& a_planes, const std::array<RE::NiPoint3, kHullPoints>& a_corners, const std::array<std::uint32_t, kHullPoints>& a_hull, std::uint32_t a_count,
@@ -444,7 +442,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		a_planes.active |= 1u << last;
 	}
 
-	/** @brief AE 0x1415148c0: eases the sun direction toward the light's over fSunShadowUpdateTime and snaps on big jumps. */
+	/** @brief AE 108497: eases the sun direction toward the light's over fSunShadowUpdateTime and snaps on big jumps. */
 	void SmoothSunDirection(SunData& a_sun, RE::NiPoint3& a_direction, std::uint32_t a_oldMode, const EngineData& a_data)
 	{
 		if (!(1.0f > a_sun.sunUpdate)) {
@@ -589,14 +587,13 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		float maxZ = kFloatLowest;
 	};
 
-	/** @brief A cascade's held extent while the fit holds cascades (SetSunCascadeHold). Game side. */
+	/** @brief A cascade's held extent while the fit holds cascades. Game side. */
 	struct HeldCascade
 	{
 		bool valid = false;
 		float halfX = 0.0f, halfY = 0.0f;
 	};
-	std::array<HeldCascade, kMaxCascades> heldCascades{};
-	bool (*cascadeHold)() = nullptr;
+	std::array<HeldCascade, kEngineCascades> heldCascades{};
 
 	/**
 	 * @brief Holds a cascade's extent and moves its box by whole texels of it, so a moving or turning camera neither changes the texel
@@ -743,13 +740,13 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 
 namespace DCLF::Features::Shadows::Native
 {
-	bool UpdateSunCamera(RE::BSShadowDirectionalLight& a_light, const RE::NiCamera& a_viewCamera)
+	void UpdateSunCamera(RE::BSShadowDirectionalLight& a_light, const RE::NiCamera& a_viewCamera, bool a_hold)
 	{
 		using namespace SunCameraImpl;
 
 		RE::NiLight* niLight = a_light.light.get();
 		if (SceneRenderer::Engine::At<std::uint8_t>(niLight, kNiAVObjectFlags) & 1)
-			return true;
+			return;
 
 		const EngineData& data = Data();
 		SunData& sun = a_light.GetShadowDirectionalLightRuntimeData();
@@ -857,9 +854,9 @@ namespace DCLF::Features::Shadows::Native
 		const float firstSliceSetting = *data.firstSliceDistance;
 		const float firstSlice = firstSliceSetting > kMinFirstSlice ? firstSliceSetting : kMinFirstSlice;
 		const float evenFirst = shadowDistance / static_cast<float>(count);
-		std::array<float, kMaxCascades> splits{};
+		std::array<float, kEngineCascades> splits{};
 		splits[0] = (evenFirst < firstSlice ? evenFirst : firstSlice) / shadowDistance;
-		const std::uint32_t cascades = count < kMaxCascades ? count : kMaxCascades;
+		const std::uint32_t cascades = count < kEngineCascades ? count : kEngineCascades;
 		if (count > 1) {
 			const float step = 1.0f / static_cast<float>(count - 1);
 			for (std::uint32_t i = 1; i < cascades; ++i)
@@ -877,7 +874,6 @@ namespace DCLF::Features::Shadows::Native
 			Descriptor* descriptors = a_light.GetRuntimeData().shadowmapDescriptors.data();
 			std::array<RE::NiPoint3, kHullPoints> screen{};  // kept across cascades: a failed projection keeps the slot's last value
 			float start = nearDistance;
-			const bool hold = cascadeHold && cascadeHold();
 
 			for (std::uint32_t i = 0; i < cascades; ++i) {
 				Descriptor& desc = descriptors[i];
@@ -933,11 +929,11 @@ namespace DCLF::Features::Shadows::Native
 				Fields(desc.port).bottom = 0;
 				Fields(desc.port).top = static_cast<std::int32_t>(resolution);
 				// A held cascade fills the whole map: its texel size is the held extent's.
-				if (hold)
+				if (a_hold)
 					HoldBounds(heldCascades[i], bounds, w, snapped, resolutionF);
 				else
 					heldCascades[i].valid = false;
-				if (!fullViewPort && !(hold && heldCascades[i].valid))
+				if (!fullViewPort && !(a_hold && heldCascades[i].valid))
 					FitViewport(desc, bounds, resolutionF, inverseResolution);
 				EngineCameras::SetViewFrustum(cam, MakeFrustum(bounds.minX, bounds.maxX, bounds.maxY, bounds.minY, depthNear, depthFar));
 				const float portRight = static_cast<float>(static_cast<std::uint32_t>(Fields(desc.port).right)) * inverseResolution;
@@ -961,7 +957,6 @@ namespace DCLF::Features::Shadows::Native
 		}
 
 		SceneRenderer::Engine::At<std::uint8_t>(&a_light, kLightPending) = 0;
-		return true;
 	}
 }
 
@@ -1068,41 +1063,10 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		}
 		return true;
 	}
-
-	/** @brief The refit's counts, logged every kRefitLogEvery renders. Render thread. */
-	struct RefitStats
-	{
-		std::uint64_t renders = 0, same = 0, refit = 0, moved = 0, grown = 0, mismatched = 0;
-		double turn = 0.0, shift = 0.0, growth = 1.0, microseconds = 0.0;
-		bool loggedMismatch = false;
-	};
-	constexpr std::uint64_t kRefitLogEvery = 1800;
-
-	RefitStats& Stats()
-	{
-		static RefitStats stats;
-		return stats;
-	}
-
-	void LogStats(RefitStats& a_stats)
-	{
-		if (++a_stats.renders < kRefitLogEvery)
-			return;
-		logger::info(
-			"[DCLF] sun refit: {} renders: {} at the fitted camera, {} refitted, {} moved a cascade box ({} grew one), {} kept a box for a transform "
-			"mismatch; largest turn {:.1f} deg, move {:.0f} texels, growth x{:.3f}; {:.1f} us a refit",
-			a_stats.renders, a_stats.same, a_stats.refit, a_stats.moved, a_stats.grown, a_stats.mismatched, a_stats.turn, a_stats.shift, a_stats.growth,
-			a_stats.refit ? a_stats.microseconds / static_cast<double>(a_stats.refit) : 0.0);
-		const bool logged = a_stats.loggedMismatch;
-		a_stats = {};
-		a_stats.loggedMismatch = logged;
-	}
 }
 
 namespace DCLF::Features::Shadows::Native
 {
-	void SetSunCascadeHold(bool (*a_hold)()) { SunCameraImpl::cascadeHold = a_hold; }
-
 	void ReadSunFitGlobals(float& a_viewShadowDistance, std::uint32_t& a_resolution)
 	{
 		const auto& data = SunCameraImpl::Data();
@@ -1110,33 +1074,20 @@ namespace DCLF::Features::Shadows::Native
 		a_resolution = *data.resolution;
 	}
 
-	bool RefitSun(const Sun::SunFrame& a_fitted, const Snapshot::CameraView& a_drawn, const CascadeTransforms& a_fittedTransforms, std::uint32_t a_transformCount,
+	SunRefit RefitSun(const Sun::SunFrame& a_fitted, const Snapshot::CameraView& a_drawn, const CascadeTransforms& a_fittedTransforms, std::uint32_t a_transformCount,
 		Sun::SunFrame& a_board, CascadeTransforms& a_transforms, std::array<bool, 3>& a_moved)
 	{
 		using namespace SunCameraImpl;
-		auto& stats = Stats();
-		LogStats(stats);
+		SunRefit result;
 		const auto& fit = a_fitted.fit;
 		a_moved = {};
 		if (!a_fitted.valid || !fit.valid || !a_drawn.valid)
-			return false;
+			return result;
 		if (SameCamera(a_drawn, fit)) {
-			++stats.same;
-			return false;
+			result.same = true;
+			return result;
 		}
-		++stats.refit;
-		struct Timed
-		{
-			RefitStats& stats;
-			std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
-			~Timed() { stats.microseconds += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count(); }
-		} timed{ stats };
-		{
-			const auto& a = a_drawn.rotation.entry;
-			const auto& b = fit.rotation.entry;
-			const float dot = (std::clamp)(a[0][0] * b[0][0] + a[1][0] * b[1][0] + a[2][0] * b[2][0], -1.0f, 1.0f);
-			stats.turn = (std::max)(stats.turn, std::acos(static_cast<double>(dot)) * 57.29577951308232);
-		}
+		result.refitted = true;
 
 		a_board = a_fitted;
 		const ViewAxes axes = AxesOf(a_drawn.rotation, a_drawn.frustum, fit.viewShadowDistance);
@@ -1224,12 +1175,7 @@ namespace DCLF::Features::Shadows::Native
 			// The maps' bookkeeping made the light transform from the fitted box. Made again from it, it must match, or the box stays.
 			if (i >= a_transformCount ||
 				!SameTransform(DCLF::ShadowCameras::LightTransform(fc.world, fc.frustum, fc.port, false, fit.resolution, fit.resolution), a_fittedTransforms[i])) {
-				++stats.mismatched;
-				if (!stats.loggedMismatch) {
-					stats.loggedMismatch = true;
-					logger::warn("[DCLF] sun refit: cascade {}'s light transform is not the one its fitted box makes (map size {}): its box is not moved", i,
-						fit.resolution);
-				}
+				result.mismatched |= 1u << i;
 				continue;
 			}
 			DCLF::ShadowCameras::Camera camera;
@@ -1241,11 +1187,11 @@ namespace DCLF::Features::Shadows::Native
 			DCLF::ShadowCameras::FrustumPlanes(frustum, fc.world, cascade.frustum);
 			a_transforms[i] = DCLF::ShadowCameras::LightTransform(fc.world, frustum, fc.port, false, fit.resolution, fit.resolution);
 			a_moved[i] = true;
-			++stats.moved;
-			stats.grown += growth > 1.0 ? 1 : 0;
-			stats.shift = (std::max)(stats.shift, shift);
-			stats.growth = (std::max)(stats.growth, growth);
+			++result.moved;
+			result.grown += growth > 1.0 ? 1 : 0;
+			result.shift = (std::max)(result.shift, shift);
+			result.growth = (std::max)(result.growth, growth);
 		}
-		return true;
+		return result;
 	}
 }

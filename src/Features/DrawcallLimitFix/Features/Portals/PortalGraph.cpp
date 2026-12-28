@@ -86,7 +86,7 @@ namespace DCLF::Portals
 	bool GraphCopy::RoomHolds(const void* a_room, const float a_point[3]) const
 	{
 		const auto holds = [&](const void* a_multiBound) {
-			// BSMultiBound vfunc 0x25 (0x140e085b0): its shape's vfunc 0x2C, false without a shape.
+			// BSMultiBound vfunc 0x25 (AE 75872): its shape's vfunc 0x2C, false without a shape.
 			const void* shape = a_multiBound ? Engine::At<const void*>(Bytes(a_multiBound), kMultiBoundShape) : nullptr;
 			return shape && Ports::Contains(BoundOf(shape), Bytes(shape), a_point);
 		};

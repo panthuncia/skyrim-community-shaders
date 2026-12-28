@@ -35,30 +35,30 @@ namespace SceneRenderer::Draws
 	 * adopted: the drawing state, the toggles and the scene. An epoch DCLF must draw that is
 	 * neither covered nor given a reason is an error (TapError::Uncovered).
 	 */
-	enum class EngineState : std::uint8_t
+	enum class NotDrawnReason : std::uint8_t
 	{
-		None,        // DCLF covers the epoch
-		NotDrawing,  // DCLF has not drawn yet, or an adoption stopped it (FrameView::NotDrawingYet)
-		LoadScreen,  // a load screen is up
-		NoShape,     // the adopted scene has no shape for the epoch, so nothing of it is in the scene
-		HostEngine,  // a hosted epoch whose host is the engine's
-		Dormant,     // no pass of the epoch is made in this install, so it has nothing to draw (EpochTraits::dormant)
+		None,          // DCLF covers the epoch
+		NotDrawing,    // DCLF has not drawn yet, or an adoption stopped it (FrameView::NotDrawingYet)
+		LoadScreen,    // a load screen is up
+		NoShape,       // the adopted scene has no shape for the epoch, so nothing of it is in the scene
+		HostNotDrawn,  // a hosted epoch whose host is not drawn
+		Dormant,       // no pass of the epoch is made in this install, so it has nothing to draw (EpochTraits::dormant)
 	};
 
-	constexpr const char* EngineStateName(EngineState a_state)
+	constexpr const char* NotDrawnReasonName(NotDrawnReason a_state)
 	{
 		switch (a_state) {
-		case EngineState::None:
-			return "DCLF's";
-		case EngineState::NotDrawing:
+		case NotDrawnReason::None:
+			return "drawn";
+		case NotDrawnReason::NotDrawing:
 			return "not drawing";
-		case EngineState::LoadScreen:
+		case NotDrawnReason::LoadScreen:
 			return "load screen";
-		case EngineState::NoShape:
+		case NotDrawnReason::NoShape:
 			return "no shape";
-		case EngineState::HostEngine:
-			return "host is the engine's";
-		case EngineState::Dormant:
+		case NotDrawnReason::HostNotDrawn:
+			return "host not drawn";
+		case NotDrawnReason::Dormant:
 			return "dormant";
 		}
 		return "?";

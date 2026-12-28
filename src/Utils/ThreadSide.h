@@ -27,8 +27,8 @@ namespace ThreadSide
 	* counted, and logged as an error once per call site. Other threads, such as the submission thread, may
 	* wait. a_what names what is waited for.
 	*/
-	void RefuseRenderWait(std::string_view a_what, std::source_location a_where = std::source_location::current());
+	void ReportRenderWait(std::string_view a_what, std::source_location a_where = std::source_location::current());
 
-	/** @brief The waits RefuseRenderWait counted since the last take. */
+	/** @brief The waits ReportRenderWait counted since the last take. */
 	std::uint32_t TakeRenderWaits();
 }

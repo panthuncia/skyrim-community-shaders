@@ -15,7 +15,7 @@
 
 namespace DCLF::TreeInstances
 {
-	// Each distant tree group is one instanced shape whose records the refill (FUN_140504a40) packs, at most 75, into 32-byte records.
+	// Each distant tree group is one instanced shape whose records the refill (AE 31665) packs, at most 75, into 32-byte records.
 	inline constexpr std::uint32_t kMaxGroupInstances = 75;  // the refill's cap (0x4B), and the property's (+0x88)
 	inline constexpr std::uint32_t kInstanceShorts = 16;     // shorts per instance record (AddGroup's p2)
 
@@ -64,7 +64,8 @@ namespace DCLF::TreeInstances
 		// Tree Wind's TreeWindCB for this frame, read by the vertex stage at kDCLFTreeWind. Zero (still) without the feature.
 		float wind[5][4]{};
 	};
-	static_assert(sizeof(DrawRow) == 144 && offsetof(DrawRow, wind) == 64);
+	// Read by TreeLodCullCS.hlsl (kDrawShapeSlots, kDrawWind).
+	static_assert(sizeof(DrawRow) == 144 && offsetof(DrawRow, shapeSlots) == 44 && offsetof(DrawRow, wind) == 64);
 	/**
 	 * @brief The visible list's header: three DrawInstanced argument sets (phase 1 depth, phase 2 depth, colour) and the retest count.
 	 * The depth commit writes it with no instances.
@@ -74,7 +75,9 @@ namespace DCLF::TreeInstances
 		std::uint32_t phaseOne[4]{}, phaseTwo[4]{}, colour[4]{};
 		std::uint32_t retests = 0, pad[3]{};
 	};
-	static_assert(sizeof(VisibleHeader) == 64);
+	// Read by TreeLodCullCS.hlsl: the instance count is each argument set's second word (kPhaseOneInstances and the ones after it).
+	static_assert(sizeof(VisibleHeader) == 64 && offsetof(VisibleHeader, phaseOne) == 0 && offsetof(VisibleHeader, phaseTwo) == 16 &&
+				  offsetof(VisibleHeader, colour) == 32 && offsetof(VisibleHeader, retests) == 48);
 	inline constexpr std::uint32_t kVisibleHeaderWords = sizeof(VisibleHeader) / 4;
 
 	/** @brief Whether a geometry's shader property is a BSDistantTreeShaderProperty. Any thread. */

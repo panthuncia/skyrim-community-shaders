@@ -1,6 +1,6 @@
 // Main::RenderDepth, Main::RenderShadowMasks and Main::RenderFirstPersonView, driven by CS. See RenderDepth.h.
-// The engine's functions, AE 1.6.1170 and SE 1.5.97: RenderDepth 0x1414ccb30, 0x1412e3520; RenderShadowMasks 0x1414cd600, 0x1412e3ac0;
-// RenderFirstPersonView 0x1414cb6d0, 0x1412e21a0.
+// The engine's functions, AE 1.6.1170 and SE 1.5.97: RenderDepth AE 107139, SE 100421; RenderShadowMasks AE 107140, SE 100422;
+// RenderFirstPersonView AE 107129, SE 100411.
 
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 

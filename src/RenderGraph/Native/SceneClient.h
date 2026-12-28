@@ -42,7 +42,6 @@ namespace RenderGraph::Engine::Native
 		 * @brief Whether Main::RenderDepth runs. The main depth is cleared elsewhere too, as in a menu's 3D scene, and only RenderDepth's
 		 * clear is the Z-prepass's. Render thread.
 		 */
-		bool (*inDepthPass)() = nullptr;
 
 		/** @brief The first callback nobody set, or null. */
 		const char* Missing() const
@@ -59,7 +58,6 @@ namespace RenderGraph::Engine::Native
 				{ "expectTicket", expectTicket != nullptr },
 				{ "epochsRun", epochsRun != nullptr },
 				{ "drawsShadowViews", drawsShadowViews != nullptr },
-				{ "inDepthPass", inDepthPass != nullptr },
 			};
 			for (const auto& [name, set] : callbacks)
 				if (!set)

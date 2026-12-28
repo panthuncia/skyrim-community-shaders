@@ -34,13 +34,13 @@ namespace SceneRenderer
 		Refraction,    // kTempRefraction (2) or kRefraction (15)
 		AlphaBlended,  // outside the decal exception
 		// A decal (kDecal 26, kDynamicDecal 27) outside the one exception: kZBufferWrite (32), bit 18 and alpha blending.
-		// The sun's and spot lights' accumulators drop it in FUN_1414b2a60 before asking for a pass.
+		// The sun's and spot lights' accumulators drop it in AE 106576 before asking for a pass.
 		DecalNoZWrite,
 		NoCastShadows,  // kCastShadows clear. It stays out of every shadow map
-		// A DecalNoZWrite decal without bit 18. By FUN_1414b2a60 a paraboloid light would cast it. DCLF does not draw it.
+		// A DecalNoZWrite decal without bit 18. By AE 106576 a paraboloid light would cast it. DCLF does not draw it.
 		// Features/Shadows/Local reports one if a scene ever registers it.
 		DecalPointLight,
-		// A multi-index shape's layer. The shadow modes register the main property's passes alone (FUN_1414b2a60).
+		// A multi-index shape's layer. The shadow modes register the main property's passes alone (AE 106576).
 		Layer,
 		// Object and terrain LOD. No shadow cull reaches the LOD root, and no shadow mode registers either.
 		Lod,
@@ -73,7 +73,7 @@ namespace SceneRenderer
 	}
 
 	/**
-	 * @brief The previous transform BSLightingShader::SetupGeometry (0x1414dd040) draws with. LOD techniques use the current one with
+	 * @brief The previous transform BSLightingShader::SetupGeometry (AE 107300) draws with. LOD techniques use the current one with
 	 * the previous posAdjust. A placed terrain LOD chunk keeps the previousWorld it was loaded with, the origin, for good.
 	 */
 	inline const RE::NiTransform& DrawnPreviousWorld(const RE::BSGeometry& a_geometry)
@@ -98,7 +98,7 @@ namespace SceneRenderer
 	 */
 	bool CastsNoShadow(const SceneCapture::LeafView& a_leaf);
 
-	/** @brief BSLightingShaderProperty::DetermineUtilityShaderDecl (vtable 0x3D, AE 0x1414adf00): a Lighting property's Utility declaration. */
+	/** @brief BSLightingShaderProperty::DetermineUtilityShaderDecl (vtable 0x3D, AE 106515): a Lighting property's Utility declaration. */
 	std::uint32_t UtilityShaderDecl(std::uint64_t a_flags);
 	/** @brief The Utility technique the engine derives for a caster, without the view's mode bits. The registered pass is this plus 0x2B. */
 	std::uint32_t ShadowUtilityTechnique(const SceneCapture::LeafView& a_leaf);

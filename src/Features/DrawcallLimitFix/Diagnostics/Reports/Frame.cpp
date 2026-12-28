@@ -203,11 +203,9 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 			logger::warn("[DCLF] frame textures (last colour epoch): {} reads of registers the commit could not resolve, which read zero:{}", draws.frameTexturesMissing, registers);
 		}
 		if (draws.commitEpochs) {
-			static constexpr std::array<const char*, 7> kCommitParts{ "join", "lookups", "frame textures and patches", "frame blocks",
-				"payload uploads", "drawn set", "rest" };
 			std::string commitParts;
-			for (std::size_t i = 0; i < kCommitParts.size(); ++i)
-				commitParts += fmt::format("{}{} {:.1f}", commitParts.empty() ? "" : ", ", kCommitParts[i], draws.commitUs[i] / draws.commitEpochs);
+			for (std::size_t i = 0; i < SceneRenderer::kCommitPartNames.size(); ++i)
+				commitParts += fmt::format("{}{} {:.1f}", commitParts.empty() ? "" : ", ", SceneRenderer::kCommitPartNames[i], draws.commitUs[i] / draws.commitEpochs);
 			logger::info("[DCLF] main epoch commit on the render thread, us per epoch over {} epochs: {}", draws.commitEpochs, commitParts);
 			SceneRenderer::IndirectDraws::Get().ResetCommitTimings();
 		}

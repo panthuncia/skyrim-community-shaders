@@ -370,7 +370,7 @@ namespace SceneRenderer
 	void EntryOwnership::SyncRootOwnership()
 	{
 		// An admitted fade root's fade is FadeStateCS's from the next frame. Its kAccumulated is written at AtUpdateEntry: a clear bit
-		// would stop FUN_1402cff60 animating a root that never fades.
+		// would stop AE 19384 animating a root that never fades.
 		// Only the entries in ownDirty are judged. Those that moved leave their old state's sets before joining the new one.
 		std::sort(ownDirty.begin(), ownDirty.end());
 		ownDirty.erase(std::unique(ownDirty.begin(), ownDirty.end()), ownDirty.end());

@@ -7,6 +7,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "RenderGraph/Frame/Revision.h"
@@ -115,6 +116,9 @@ namespace SceneRenderer
 	 * Each DCLF draw point is an epoch: Z-prepass, colour, forward, shadow views, reflection faces and first person. An epoch
 	 * submits a recording made ahead of time and only writes per-frame data into it. Nothing is built during the frame.
 	 *
+	 * The one entrance to Render/ for the scene model and the features. The implementation is split by subject (Impl/, Epochs/, Revision/,
+	 * Shadow/), and in an interior the same epochs draw what the CPU culled (Direct/). Each method names the thread that may call it.
+	 *
 	 * Threads: the scene lane resolves lookups and readiness, the snapshot builder makes payloads and revisions, the main thread
 	 * writes the cull side effects at Main::Update's entry, and the render thread does the rest. They hand off through
 	 * latest-wins slots and atomics.
@@ -153,12 +157,12 @@ namespace SceneRenderer
 		 * @brief Scene lane. Whether the object's shadow pipelines and alpha-tested diffuse are ready for a phase.
 		 * a_why gets SetStats::waitingBy's index (7 shadow pipeline, 12 past the scene buffers, 13 diffuse not imported).
 		 */
-		bool PhaseReady(const void* a_tables, const Lookups& a_lookups, std::uint32_t a_slot, std::uint8_t a_phase, std::uint32_t* a_why = nullptr) const;
+		bool PhaseReady(const SceneTables& a_tables, const Lookups& a_lookups, std::uint32_t a_slot, std::uint8_t a_phase, std::uint32_t* a_why = nullptr) const;
 		/**
 		 * @brief Whether the object fits the scene buffers the next builds use. One that does not would be drawn by nobody, so it waits.
 		 * Reads the coordinator's copy of the fits, never the render thread's.
 		 */
-		bool FitsScene(const void* a_tables, std::uint32_t a_slot, bool a_shadow) const;
+		bool FitsScene(const SceneTables& a_tables, std::uint32_t a_slot, bool a_shadow) const;
 		/** @brief Changes when the scene buffers grow, so slots waiting for room are retried. */
 		std::uint64_t SceneFitSerial() const;
 		/** @brief Coordinator, at each pass start. Takes the latest ahead context and fits. */
@@ -196,7 +200,7 @@ namespace SceneRenderer
 		/** @brief Render thread, frame start. Posts the frame-only inputs that the scene lane's lookups need. */
 		void PostLookupInputs();
 		/** @brief Scene lane. Resolves pipeline entries from the tables and catalog alone. Reads no engine or render-thread state. */
-		void ResolveLookups(const void* a_tables, const PipelineCatalog* a_catalog, Lookups& a_lookups, LookupsResolveState& a_state);
+		void ResolveLookups(const SceneTables& a_tables, const PipelineCatalog* a_catalog, Lookups& a_lookups, LookupsResolveState& a_state);
 		/** @brief Hands a publication to the snapshot builder, latest wins. a_world is Holders::WorldStamp at the start of the pass that made it. */
 		void PostSnapshotWork(std::shared_ptr<const void> a_publication, std::uint64_t a_world);
 		/**
@@ -462,7 +466,7 @@ namespace SceneRenderer
 		/** @brief Whether the view's phase can be drawn, meaning a feature took the view and its targets are published. */
 		bool ViewDrawable(Api::ViewSetId a_view) const;
 		/** @brief Scene lane. Whether a_slot's pipelines for the view are in a_catalog. Reads nothing the render thread writes per frame. */
-		bool ViewSlotReady(Api::ViewSetId a_view, const void* a_tables, const void* a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot) const;
+		bool ViewSlotReady(Api::ViewSetId a_view, const SceneTables& a_tables, const Lookups& a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot) const;
 
 		/** @brief Posts the revision inputs when they moved. Call where such a value is captured outside IndirectDraws. */
 		void NoteRevisionInputs();
@@ -473,7 +477,7 @@ namespace SceneRenderer
 		void BuildPoint();
 		/**
 		 * @brief Whether the adopted snapshot covers the main epochs. False only while DCLF does not draw (FrameView::NotDrawingYet) or
-		 * under a load screen. Otherwise false is a tap error. Each other uncovered epoch gets an EngineState; an epoch the recipe has
+		 * under a load screen. Otherwise false is a tap error. Each other uncovered epoch gets a NotDrawnReason; an epoch the recipe has
 		 * DCLF cover (Recipes::Table::CoveredSegment) with none is a tap error too (TapError::Uncovered).
 		 */
 		bool DecideCoverage();

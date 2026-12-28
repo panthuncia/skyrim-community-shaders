@@ -39,7 +39,7 @@ namespace SceneRenderer
 
 	std::uint32_t UtilityShaderDecl(std::uint64_t a_flags)
 	{
-		// Port of BSLightingShaderProperty::DetermineUtilityShaderDecl (vtable 0x3D, AE 0x1414adf00), since the scene work calls no engine code.
+		// Port of BSLightingShaderProperty::DetermineUtilityShaderDecl (vtable 0x3D, AE 106515), since the scene work calls no engine code.
 		// It depends on the property's flags alone and is never 0.
 		std::uint32_t decl = (a_flags & 0x1000) ? 0x2u : 0x1Au;
 		if (a_flags & 0x2)
@@ -324,8 +324,8 @@ namespace SceneRenderer
 
 	void ShadowViews::PredictTargets()
 	{
-		// Predict the engine's targets. Cascades go to target 2 at their index, after the volumetric copy (target 3) when 0x142033498 is 2.
-		// Focus views go to target 4. A descriptor with target -1 gets target 4 and the free mask's lowest bit (RenderShadowmap 0x1414f0cf0).
+		// Predict the engine's targets. Cascades go to target 2 at their index, after the volumetric copy (target 3) when AE 391108 is 2.
+		// Focus views go to target 4. A descriptor with target -1 gets target 4 and the free mask's lowest bit (RenderShadowmap AE 107604).
 		// RenderShadowmap binds only for a descriptor that clears, so a point light's hemisphere 1 draws into hemisphere 0's slice.
 		using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
 		const auto base = REL::Module::get().base();

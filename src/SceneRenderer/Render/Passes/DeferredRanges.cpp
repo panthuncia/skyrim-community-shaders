@@ -230,7 +230,7 @@ namespace SceneRenderer::Draws
 		return text;
 	}
 
-	void* TakeCpuRange(std::uint32_t a_range, std::uint32_t& a_variant)
+	Direct::detail::SiteRun* TakeCpuRange(std::uint32_t a_range, std::uint32_t& a_variant)
 	{
 		a_variant = 0;
 		if (a_range >= kDeferredRanges || !AttachedGraphConditions().cpuPipeline)

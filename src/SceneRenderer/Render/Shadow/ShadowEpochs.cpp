@@ -24,7 +24,9 @@
 
 #include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
+#include <algorithm>
 #include <bit>
+#include <vector>
 
 namespace SceneRenderer
 {
@@ -618,7 +620,7 @@ namespace SceneRenderer
 			return notReady(ShadowNotReady::Setup);
 		const auto indirect = FrameShadowIndirectState();
 		if (!indirect.valid) {
-			engine.ShadowNotReady(6, "no shadow pipeline in the set yet");
+			engine.ShadowNotReady(ShadowEngine::ShadowWait::Pipelines, "no shadow pipeline in the set yet");
 			return notReady(ShadowNotReady::Pipelines);
 		}
 		const auto& tables = Scene::FrameView::Get().GetTables();
@@ -706,16 +708,16 @@ namespace SceneRenderer
 			engine.holdableViews |= engine.heldViews;
 			// Views that share draw arguments must not draw in the same frame, or they overwrite each other's draws.
 			if (revisionShape) {
-				std::uint64_t ownersSeen = 0;
+				std::vector<std::uint32_t> ownersSeen;
 				const auto& views = revisionShape->views;
 				for (std::size_t v = 0; v < views.size() && v < 64; ++v) {
 					if (!((active >> v) & 1) || views[v].slot >= resources->drawArgsOwner.size())
 						continue;
-					const std::uint64_t bit = 1ull << (resources->drawArgsOwner[views[v].slot] % 64);
+					const std::uint32_t owner = resources->drawArgsOwner[views[v].slot];
 					static std::uint32_t reported = 0;
-					if ((ownersSeen & bit) && reported++ < 8)
+					if (std::ranges::find(ownersSeen, owner) != ownersSeen.end() && reported++ < 8)
 						logger::error("[DCLF] shadow views that share draw arguments drew in one frame (slot {})", views[v].slot);
-					ownersSeen |= bit;
+					ownersSeen.push_back(owner);
 				}
 			}
 			// On the CPU pipeline the shadow site culls and draws. The recording holds only the latched and index pool copies.

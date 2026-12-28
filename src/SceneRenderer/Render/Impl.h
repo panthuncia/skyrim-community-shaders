@@ -166,18 +166,21 @@ namespace SceneRenderer
 		}
 		// Builds ahead run one at a time in publication order, so they can share these buffers.
 		std::shared_ptr<SceneBuffers> scene;
-		// This frame's draw family decisions. The game half decides them while the render side reads them: atomic.
-		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyOwned{};
-		// Families whose last decision waited for pipelines. They are not drawn.
-		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyWaiting{};
-		// Families whose last decision found nothing to draw. A view that shows their root is complete without them.
-		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyEmpty{};
-		// Families of an exterior whose pipelines are still to come, with something to draw or not.
-		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyBuilding{};
-		// The same families when their pipelines cannot be built: they never come.
-		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyFailed{};
-		// Families the last decision asked the pipelines of for an exterior.
-		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyExpected{};
+		/** @brief What the last decision found of a draw family. */
+		enum FamilyStateBit : std::uint8_t
+		{
+			kFamilyOwned = 1u << 0,     // DCLF draws it
+			kFamilyWaiting = 1u << 1,   // not drawn: it waited for its pipelines
+			kFamilyEmpty = 1u << 2,     // not drawn: it has nothing to draw. A view that shows its root is complete without it
+			kFamilyExpected = 1u << 3,  // an exterior asked for its pipelines, with something to draw or not
+			kFamilyBuilding = 1u << 4,  // expected, and its pipelines are still to come
+			kFamilyFailed = 1u << 5,    // expected, but its pipelines cannot be built: they never come
+		};
+		// By draw family: FamilyStateBit. The game half writes a family's bits in one store, so a reader on the render side sees one
+		// decision and not parts of two.
+		std::array<std::atomic<std::uint8_t>, Extensions::kDrawFamilies> familyState{};
+		/** @brief Any thread. A family's bits as last decided. */
+		std::uint8_t FamilyState(std::size_t a_family) const { return familyState[a_family].load(std::memory_order_acquire); }
 		// The render side's last published family state, and the game half's copy while it decides (one value per decision).
 		org::async::PublishedValue<const FamilyRenderState> familyRenderState;
 		std::shared_ptr<const FamilyRenderState> familyInputs;
