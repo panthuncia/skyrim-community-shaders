@@ -41,8 +41,8 @@ struct FinishingLutSlotCB
 // (Common/OrgResources.hlsli).
 #define COLOR_CB_FIELDS(M, A)                                                                    \
 	A(float4, asccdl, 3)                                                                         \
-	A(float4, liftgammagain, 3) /* lift，gamma，gain */                                            \
-	M(float4, inOutGamma) /* .z = input gamma, .w = output gamma */                              \
+	A(float4, liftgammagain, 3) /* lift，gamma，gain */                                          \
+	M(float4, inOutGamma)       /* .z = input gamma, .w = output gamma */                        \
 	M(float4, oklchSaturation)                                                                   \
 	A(float4, oklchColorMixer, 7)                                                                \
 	M(float4, contrast)                                                                          \
@@ -53,25 +53,25 @@ struct FinishingLutSlotCB
 	M(float4, highlights)                                                                        \
 	M(float4, shadowsHighlightsRange) /* shadowBegin, shadowEnd, highlightBegin, highlightEnd */ \
 	A(float4, tonemapParams, 2)                                                                  \
-	A(float4, inputToWorking, 3) /* scene RGB → working color space */                           \
+	A(float4, inputToWorking, 3)   /* scene RGB → working color space */                         \
 	A(float4, workingToTonemap, 3) /* working → tonemapper native space */                       \
-	A(float4, tonemapToOutput, 3) /* tonemapper native → output space */                         \
-	A(float4, workingToXYZ, 3) /* working → XYZ D65 (white balance and Oklab) */                 \
-	A(float4, xyzToWorking, 3) /* XYZ D65 → working */                                           \
-	M(float4, workingWhitePoint) /* .xy = D65 reference white of the XYZ matrices */             \
-	M(float4, shadowsOffset) /* SMH color offsets */                                             \
+	A(float4, tonemapToOutput, 3)  /* tonemapper native → output space */                        \
+	A(float4, workingToXYZ, 3)     /* working → XYZ D65 (white balance and Oklab) */             \
+	A(float4, xyzToWorking, 3)     /* XYZ D65 → working */                                       \
+	M(float4, workingWhitePoint)   /* .xy = D65 reference white of the XYZ matrices */           \
+	M(float4, shadowsOffset)       /* SMH color offsets */                                       \
 	M(float4, midtonesOffset)                                                                    \
 	M(float4, highlightsOffset)                                                                  \
 	M(float4, cinematic) /* game value: saturation, brightness, contrast */                      \
-	M(float4, fade) /* color */                                                                  \
-	M(float4, tint) /* color */                                                                  \
+	M(float4, fade)      /* color */                                                             \
+	M(float4, tint)      /* color */                                                             \
 	M(uint, logType)                                                                             \
 	M(uint, skipLDR)                                                                             \
 	M(uint, skipLUT)                                                                             \
 	M(uint, enableTonemap)                                                                       \
 	M(uint, enableColorSpaceTransform)                                                           \
-	M(uint, enableHDR) /* HDR display is enabled (auto-set from HDR feature) */                  \
-	M(float, hdrPeakNits) /* Maximum display brightness in nits for HDR */                       \
+	M(uint, enableHDR)          /* HDR display is enabled (auto-set from HDR feature) */         \
+	M(float, hdrPeakNits)       /* Maximum display brightness in nits for HDR */                 \
 	M(float, hdrPaperWhiteNits) /* Reference white brightness in nits for HDR */                 \
 	M(OpenDRTConfig, odrtConfig)                                                                 \
 	M(float, builtinGradingWeight)                                                               \

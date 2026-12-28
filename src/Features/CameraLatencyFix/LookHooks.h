@@ -22,9 +22,9 @@ namespace CameraLatency::LookHooks
 	struct OwnHook
 	{
 		std::string_view name;
-		std::uintptr_t site = 0;      // the vtable slot's address, or the rel32 CALL or JMP written
-		bool slot = false;            // a vtable slot (else a rel32 branch)
-		std::uintptr_t next = 0;      // what the thunk calls on to
+		std::uintptr_t site = 0;  // the vtable slot's address, or the rel32 CALL or JMP written
+		bool slot = false;        // a vtable slot (else a rel32 branch)
+		std::uintptr_t next = 0;  // what the thunk calls on to
 	};
 
 	/**
