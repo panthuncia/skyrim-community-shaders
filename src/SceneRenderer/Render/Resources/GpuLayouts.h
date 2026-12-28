@@ -87,9 +87,17 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kInitialPoolIndices = 1u << 23;  // shadow index pool, 16 MB
 	constexpr std::uint32_t kNoRecord = ~0u;
 	constexpr std::uint32_t kNoSkip = ~0u;
-	// BuildDrawsCS counter words. [0] is drawn, [1] culled, [2] tested. Words 3 to 18 are named in the shader (kCount...),
-	// the rest here, by number. Free: 19, 20, 27, 32 to 39 and 51.
+	// BuildDrawsCS counter words. The shader names them by byte offset (kCount...), and the words 6 to 15, 17 and 18 only there.
+	// Free: 19, 20, 27, 32 to 39 and 51.
 	constexpr std::uint32_t kCountWords = 91;
+	constexpr std::uint32_t kCountDrawnWord = 0;
+	constexpr std::uint32_t kCountCulledWord = 1;
+	constexpr std::uint32_t kCountTestedWord = 2;
+	// Shadow views only.
+	constexpr std::uint32_t kCountSunEntryOutWord = 3;
+	constexpr std::uint32_t kCountMinRadiusWord = 4;
+	constexpr std::uint32_t kCountRootFadingWord = 5;
+	constexpr std::uint32_t kCountCasterClassWord = 16;
 	// Decal counters.
 	constexpr std::uint32_t kCountDecalsCulledWord = 21;
 	constexpr std::uint32_t kCountDecalsTestedWord = 22;

@@ -888,13 +888,13 @@ namespace SceneRenderer
 			} else {
 				armed.armed = false;
 				const bool read = readback->Read(armed.range, armed.source, armed.stamp, [&](const std::uint32_t* a_words) {
-					a_stats.cullDrawn = a_words[0];
-					a_stats.cullRejected = a_words[1];
-					a_stats.cullTested = a_words[2];
-					a_stats.cullSunEntryOut = a_words[3];
-					a_stats.cullMinRadius = a_words[4];
-					a_stats.cullRootFading = a_words[5];
-					a_stats.cullClass = a_words[16];
+					a_stats.cullDrawn = a_words[Draws::kCountDrawnWord];
+					a_stats.cullRejected = a_words[Draws::kCountCulledWord];
+					a_stats.cullTested = a_words[Draws::kCountTestedWord];
+					a_stats.cullSunEntryOut = a_words[Draws::kCountSunEntryOutWord];
+					a_stats.cullMinRadius = a_words[Draws::kCountMinRadiusWord];
+					a_stats.cullRootFading = a_words[Draws::kCountRootFadingWord];
+					a_stats.cullClass = a_words[Draws::kCountCasterClassWord];
 					a_stats.cullBelowTexels = a_words[Draws::kCountBelowTexelsWord];
 					a_stats.cullRowsLost = a_words[Draws::kCountCasterRowsLostWord];
 					a_stats.cullSampledView = armed.view;

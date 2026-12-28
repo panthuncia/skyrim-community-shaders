@@ -264,9 +264,9 @@ namespace DCLF::Diagnostics
 				return;
 			{
 				const auto& words = sample->words;
-				a_stats.cullDrawn = words[0];
-				a_stats.cullRejected = words[1];
-				a_stats.cullTested = words[2];
+				a_stats.cullDrawn = words[kCountDrawnWord];
+				a_stats.cullRejected = words[kCountCulledWord];
+				a_stats.cullTested = words[kCountTestedWord];
 				a_stats.cullOccluded = words[6];
 				a_stats.hzbNear = words[7];
 				a_stats.hzbFar = words[8];
