@@ -27,6 +27,7 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/RemoteControl/GpuCounters.h"
 #include "RenderGraph/Backend.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
@@ -383,12 +384,8 @@ namespace SceneRenderer::Draws
 			if (d3d12) {
 				viewBlocksRef = SceneRenderer::Draws::RecordingBufferRef(a_recording, a_bindings.viewBlocks);
 				constantsRef = SceneRenderer::Draws::RecordingBufferRef(a_recording, a_bindings.constants);
-				if (!viewBlocksRef || !constantsRef || !a_prepared.blockViewsMade) {
-					static std::atomic<bool> warned{ false };
-					if (!warned.exchange(true))
-						logger::error("[DCLF] D3D12 shadow views: no buffer view ref of the view blocks or the constants, or no SharedData view; the views draw nothing");
-					return;
-				}
+				if (!viewBlocksRef || !constantsRef || !a_prepared.blockViewsMade)
+					::RenderGraph::Fatal("Drawcall Limit Fix", "the D3D12 shadow views have no buffer view ref of the view blocks or the constants, or no SharedData view");
 			}
 			auto viewPush = [&](const ShadowFrameView& a_view) {
 				auto push = a_view.push;
@@ -445,9 +442,8 @@ namespace SceneRenderer::Draws
 				if (nvCommands)
 					GpuCounters::PopCommandBufferRange(nvCommands, viewRange);
 			}
-			// A recording replays until its shape changes, so a few logs show the views' indirect draw cost.
-			static std::atomic<std::uint32_t> logged{ 0 };
-			if (logged.fetch_add(1, std::memory_order_relaxed) < 200)
+			// A recording replays until its shape changes, so the log stays short.
+			if (Diagnostics::Observe().stats)
 				logger::info("[DCLF] shadow views recorded: {} views, {} indirect draws ({:.1f} a view), view slot {}", a_prepared.views.size(), recordedDraws,
 					a_prepared.views.empty() ? 0.0 : double(recordedDraws) / double(a_prepared.views.size()),
 					a_prepared.views.empty() ? 0u : frame.views[a_prepared.views[0].index].slot);
