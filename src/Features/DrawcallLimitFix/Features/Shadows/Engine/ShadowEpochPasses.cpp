@@ -443,7 +443,7 @@ namespace SceneRenderer::Draws
 					GpuCounters::PopCommandBufferRange(nvCommands, viewRange);
 			}
 			// A recording replays until its shape changes, so the log stays short.
-			if (Diagnostics::Observe().stats)
+			if (DCLF::Diagnostics::Observe().stats)
 				logger::info("[DCLF] shadow views recorded: {} views, {} indirect draws ({:.1f} a view), view slot {}", a_prepared.views.size(), recordedDraws,
 					a_prepared.views.empty() ? 0.0 : double(recordedDraws) / double(a_prepared.views.size()),
 					a_prepared.views.empty() ? 0u : frame.views[a_prepared.views[0].index].slot);
