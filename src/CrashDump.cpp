@@ -34,7 +34,8 @@ namespace CrashDump
 		};
 		Helper helper;
 
-		// A hang request in flight: the crash path waits for it before it uses the section.
+		// A hang request in flight: the crash path waits for it before it uses the section. Each side sets its own flag before it reads the
+		// other's (dumpingThread), all in one order, so at least one of them sees the other.
 		std::atomic<bool> hangBusy{ false };
 		std::mutex hangMutex;
 
@@ -361,7 +362,7 @@ namespace CrashDump
 				Sleep(50);
 				none = 0;
 			}
-			for (DWORD waited = 0; hangBusy.load(std::memory_order_acquire) && waited < kCrashDumpWaitMs; waited += 50)
+			for (DWORD waited = 0; hangBusy.load() && waited < kCrashDumpWaitMs; waited += 50)
 				Sleep(50);
 			helper.shared->threadId = self;
 			helper.shared->kind = RequestKind::kCrash;
@@ -585,6 +586,8 @@ namespace CrashDump
 
 	bool Available() { return helper.shared != nullptr; }
 
+	bool Writing() { return dumpingThread.load() != 0; }
+
 	HangDumpResult RequestHangDump(std::uint32_t a_threadId, const std::filesystem::path& a_dump, const std::filesystem::path& a_text, std::uint32_t a_timeoutMs,
 		std::uint32_t& a_error)
 	{
@@ -592,18 +595,25 @@ namespace CrashDump
 		if (!helper.shared)
 			return HangDumpResult::NoHelper;
 		std::lock_guard lock(hangMutex);
-		hangBusy.store(true, std::memory_order_release);
+		hangBusy.store(true);
+		if (dumpingThread.load()) {
+			hangBusy.store(false);
+			return HangDumpResult::Crashing;
+		}
 		helper.shared->threadId = a_threadId;
 		helper.shared->kind = RequestKind::kHang;
 		helper.shared->exceptionPointers = 0;
 		CopyPath(helper.shared->dumpPath, a_dump);
 		CopyPath(helper.shared->textPath, a_text);
 		const bool answered = Ask(a_timeoutMs);
-		hangBusy.store(false, std::memory_order_release);
+		// Read before the section is given back: a crash that waits for it fills it again at once.
+		const bool written = helper.shared->written;
+		const auto error = helper.shared->error;
+		hangBusy.store(false);
 		if (!answered)
 			return HangDumpResult::NoAnswer;
-		if (!helper.shared->written) {
-			a_error = helper.shared->error;
+		if (!written) {
+			a_error = error;
 			return HangDumpResult::Failed;
 		}
 		return HangDumpResult::Written;

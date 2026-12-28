@@ -189,6 +189,9 @@ namespace HangWatchdog
 			case CrashDump::HangDumpResult::NoAnswer:
 				logger::error("[HANG] the crash dump helper did not answer within {} s: no report", kHelperTimeoutMs / 1000);
 				break;
+			case CrashDump::HangDumpResult::Crashing:
+				logger::error("[HANG] a crash dump is being written: no report");
+				break;
 			}
 			spdlog::default_logger()->flush();
 		}
@@ -349,7 +352,8 @@ namespace HangWatchdog
 				}
 				// A deactivated game is not expected to present, and its first frames back can be slow: the stall counts from when
 				// it is active again. A dialog holds the thread that draws, and the game thread too once it has to draw a frame itself.
-				if (EngineDeactivated() || playerWaits.load(std::memory_order_acquire) > 0)
+				// A thread that waits for its crash dump can hold up both, and may go on after it.
+				if (EngineDeactivated() || CrashDump::Writing() || playerWaits.load(std::memory_order_acquire) > 0)
 					lastExcusedTick = Now();
 				mainWatch.Check(Now(), (std::max)(lastProgressTick, lastExcusedTick));
 				const auto beat = (std::max)({ lastBeat.load(std::memory_order_acquire), lastProgressTick, lastExcusedTick });

@@ -37,6 +37,9 @@ namespace CrashDump
 	/** @brief Whether the helper runs (it is missing, or could not start, in a broken install). */
 	bool Available();
 
+	/** @brief Any thread: whether a thread that faulted waits for its crash dump. It may go on afterwards. */
+	bool Writing();
+
 	/** @brief What a hang report request came to. */
 	enum class HangDumpResult
 	{
@@ -44,6 +47,7 @@ namespace CrashDump
 		Failed,    ///< the helper answered, but the minidump was not written (a_error has the Win32 error)
 		NoHelper,  ///< the helper is not running
 		NoAnswer,  ///< the helper did not answer within the timeout
+		Crashing,  ///< a crash dump is being written, which uses the same section
 	};
 
 	/**
