@@ -1,4 +1,5 @@
-// The frame values' sampling job: the rows, palettes and shading values it reads from the engine on the preparation pool.
+// The frame values' sampling job: the rows, palettes and shading values it takes from the scene table and the published records, on the
+// preparation pool.
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
 #include "SceneRenderer/Observe/PoseEvents.h"
@@ -127,7 +128,7 @@ namespace SceneRenderer
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("frame values' sampling {} failed: {}", a_job.seq, e.what()));
 			}
 		}
-		// The engine reads are done: the copy group may end and release the engine's later lists. What follows reads only DCLF's rows.
+		// The job has what it needs from the step: the copy group may end. What follows reads only DCLF's rows.
 		a_member.Release();
 		NoteSampleDone(a_job.seq);
 		StageSampled(a_job.seq, a_job.times);

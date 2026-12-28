@@ -86,7 +86,7 @@ namespace SceneRenderer
 		heldUs += static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
 	}
 
-	// Native, after the blend: what a render draws in a palette block, and whether it is its samples' blend.
+	// After the blend: what a render draws in a palette block, and whether it is its samples' blend.
 	bool FrameValues::Impl::ReadDrawnPalette(const Job& a_job, std::uint32_t a_offset, std::uint32_t a_rows, ::DCLF::Diagnostics::DrawnPalette& a_out, std::vector<float>& a_scratch)
 	{
 		const auto at = PaletteRowsOf(a_offset, a_rows);
@@ -121,7 +121,7 @@ namespace SceneRenderer
 		return true;
 	}
 
-	// Native, after the blend: the event for a recorder.
+	// After the blend: the event for a recorder.
 	void FrameValues::Impl::NotifyPalettesDrawn(const Job& a_job)
 	{
 		using ::DCLF::Diagnostics::PalettesDrawn;
@@ -377,7 +377,7 @@ namespace SceneRenderer
 		}
 	}
 
-	// Native, once per upload, after DrawStill: every track draws its pair around the render's presentation time. The previous value is
+	// Once per upload, after DrawStill: every track draws its pair around the render's presentation time. The previous value is
 	// what the last upload drew. A render draws its ticket's row set, with values blended to presentation time.
 	void FrameValues::Impl::BlendDrawn(const Job& a_job)
 	{

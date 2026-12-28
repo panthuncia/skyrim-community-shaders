@@ -318,7 +318,7 @@ namespace SceneRenderer
 		void IndexWritten(const Plan::Item& a_item);
 		void UnindexWritten(std::uint32_t a_slot, std::uint64_t a_released);
 		std::vector<std::uint32_t> listedSlots, listedBlocks;
-		// How the drawn rows take a staged row's previous transform. Natively a written row's previous is what the last render drew.
+		// How the drawn rows take a staged row's previous transform. A written row's previous is what the last render drew.
 		enum RowPrevious : std::uint8_t
 		{
 			kKeepPrevious,     // no sample wrote the transform (a root's sun entry or fade node): the drawn row's motion goes on as it was
@@ -369,7 +369,7 @@ namespace SceneRenderer
 		std::vector<RowTurn> rowTurn;
 		std::vector<ScenePublish::SampledWrite> rowWrite;  // producer, by slot: the placement its owner's row was sampled from last
 		static constexpr std::uint32_t kNotStaged = ~0u;
-		/** @brief A palette block a sampling job wrote: whether its previous half is what was drawn (natively), and its clock. */
+		/** @brief A palette block a sampling job wrote: whether its previous half is what was drawn, and its clock. */
 		struct StagedBlock
 		{
 			std::uint32_t offset = 0, rows = 0;
@@ -518,7 +518,7 @@ namespace SceneRenderer
 		void DedupeMoving();
 		void ApplyOne(Staged& a_staged);
 		void OpenDrawnBuilds(const std::array<std::optional<std::uint64_t>, kBuiltInPools>& a_floors);
-		// The rows uploads send: the staged tickets applied in order, never past the uploading render's ticket. Natively every previous
+		// The rows uploads send: the staged tickets applied in order, never past the uploading render's ticket. Every previous
 		// value is what the last upload drew. Chain owned.
 		struct Drawn
 		{
@@ -558,7 +558,7 @@ namespace SceneRenderer
 		void EraseHeld(std::uint32_t a_offset, std::uint32_t a_rows, bool a_keepSame);
 		void DrawStill();
 
-		// The presentation blend. Native, with Motion Interpolation on. Chain owned.
+		// The presentation blend, with Motion Interpolation on. Chain owned.
 		// A row or palette block applied with its previous value taken from what was drawn, and with a clock, gets a track: up to three timed
 		// samples in the tickets. Each upload draws the pair around its presentation time, lerped. The drawn arrays hold what the last
 		// upload drew, so while a thing has a track no ticket writes its blended values there: the blend replaces them and makes them the
@@ -889,12 +889,12 @@ namespace SceneRenderer
 		bool changesWanted = false;              // render thread
 		std::shared_ptr<OnceGate> changesReady;  // likewise, the last kick's
 		void FollowChanges(const Job& a_job);
-		/** @brief After a failed upload. */
 		// The late copies' rows and the ranges they overrode in the last send. The next build marks those ranges changed.
 		LatePoses::Rows lateRows;
 		std::vector<std::pair<std::uint32_t, std::uint32_t>> lateDirtyPlacements, lateDirtyPalettes;
 		std::vector<org::StreamingUploadRange> overrideRanges, splicedRanges;
 		void BuildLateRows(const Job& a_job);
+		/** @brief After a failed upload. */
 		void MarkLateDirty();
 		struct Listed
 		{
@@ -1034,7 +1034,7 @@ namespace SceneRenderer
 		void SampleRootViews(const std::vector<std::shared_ptr<const Plan>>& a_plans, const SetSnapshot& a_claims, std::vector<RootViewSample>& a_out);
 		void WaitTurn(std::uint64_t a_chain);
 		void EndTurn(std::uint64_t a_chain);
-		// The job's copy group place ends once its engine reads are done, before its own bookkeeping.
+		// The job's copy group place ends once it has what it needs from the step, before its own bookkeeping.
 		void RunSample(Job& a_job, Snapshot::CopyGroup::Member& a_member);
 		void RunUpload(Job& a_job);
 		// Chain: the running upload's record for the stall probe, and when its last step ended (0 with the probe off).
@@ -1057,7 +1057,7 @@ namespace SceneRenderer
 		/** @brief The upload's last step on the rows: each one under billboards, and its skin's palette, turned to the render's drawn camera. After BlendDrawn. */
 		void TurnDrawn(const Job& a_job);
 		/**
-		 * @brief Native, once per render, after the blend step: every held class block's rows expanded from its copy with the render's
+		 * @brief Once per render, after the blend step: every held class block's rows expanded from its copy with the render's
 		 * drawn camera. A block whose copy and camera are those of its last expansion keeps its rows. a_repeat: the render applied no
 		 * new ticket.
 		 */
@@ -1068,7 +1068,7 @@ namespace SceneRenderer
 			Job job;
 			std::uint64_t snapshotId = 0;
 			std::int64_t dispatchNs = 0;         // the stall probe's parts: when the chain dispatched it
-			Snapshot::CopyGroup::Member member;  // the job's place in its copy group, released once it read the engine
+			Snapshot::CopyGroup::Member member;  // the job's place in its copy group, released once it has what it needs from the step
 		};
 		void RunPendingSample(PendingSample& a_pending);
 		void Sample(const Job& a_job);

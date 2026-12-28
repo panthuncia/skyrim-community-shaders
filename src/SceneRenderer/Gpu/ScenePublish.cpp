@@ -275,6 +275,7 @@ namespace SceneRenderer::ScenePublish
 			std::uint64_t installs = 0;
 			ankerl::unordered_dense::set<const void*> changed;  // move keys of entries whose value changed since the last table
 			std::uint64_t number = 0;                           // the last table's
+			std::uint64_t placementWrites = 0;                  // Placement::write of the last one
 			std::shared_ptr<const SceneTable> newest;           // the last table
 			ValueLane::Latest latest;
 			std::vector<const void*> written;                                  // what latest changed that other halves read, not composed yet
@@ -537,7 +538,7 @@ namespace SceneRenderer::ScenePublish
 					inputs.pointers = a_value;
 					copies.Write<Kind>(a_key, std::move(inputs));
 				} else if constexpr (Kind == SceneValues::kPlacements)
-					copies.Write<Kind>(a_key, PlacementEntry(a_write, a_bytes));
+					copies.Write<Kind>(a_key, PlacementEntry(a_write, a_bytes, ++state.placementWrites));
 				else {
 					if (const auto* held = copies.Written().Find<Kind>(a_key))
 						composes = !ComposesAlike(*held, a_value);

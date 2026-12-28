@@ -522,7 +522,7 @@ namespace SceneRenderer
 			pending->job.chain = a_chain;
 			if (pending->snapshotId)
 				pending->dispatchNs = Util::ClockNs();
-			// RunSample ends the member once the engine reads are done; the release here covers a job that never reached them.
+			// RunSample ends the member once the job has what it needs from the step; the release here covers a job that never reached them.
 			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "frame values sampling", [&s, pending](const auto&) {
 					s.RunPendingSample(*pending);
 					pending->member.Release();

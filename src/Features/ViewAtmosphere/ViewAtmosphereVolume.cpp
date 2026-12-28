@@ -56,7 +56,7 @@ namespace
 	constexpr std::string_view kName = "Atmosphere and Fog";
 	constexpr const char* kInjectShader = "ViewAtmosphere/LightScattering.cs.hlsl";
 	constexpr const char* kIntegrateShader = "ViewAtmosphere/Integrate.cs.hlsl";
-	constexpr const char* kPyramidBaseShader = "Common/HiZ/GrassHiZCS.hlsl";
+	constexpr const char* kPyramidBaseShader = "Common/HiZ/FarthestDepth4x4CS.hlsl";
 	constexpr const char* kPyramidMipsShader = "Common/HiZ/SPD.hlsl";
 	// LightScattering.cs.hlsl's push block: the shared handles, the table, the engine local shadows' latch, the pyramid's, the grid,
 	// the medium's parameters and the shadow light.
@@ -65,7 +65,7 @@ namespace
 	constexpr std::uint32_t kIntegrateWords = 4 + 2 + 1 + 1;
 	constexpr std::uint32_t kGrids = 3;
 
-	// GrassHiZCS.hlsl's HIZ_DOWNSAMPLE_FACTOR, and what SPD.hlsl makes from the base: a group covers 64x64 texels down to one.
+	// FarthestDepth4x4CS.hlsl's HIZ_DOWNSAMPLE_FACTOR, and what SPD.hlsl makes from the base: a group covers 64x64 texels down to one.
 	constexpr std::uint32_t kPyramidFactor = 4;
 	constexpr std::uint32_t kPyramidOutputs = 6;
 	constexpr std::uint32_t kPyramidTile = 1u << kPyramidOutputs;
