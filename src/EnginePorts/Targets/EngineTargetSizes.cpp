@@ -361,7 +361,9 @@ namespace RenderGraph::Engine::Targets
 		}
 		// The render target manager (the global itself) keeps the properties its create wrappers got, and the image-space ports size
 		// their passes from them, so they take the new sizes as at the engine's resize. Index 0 is kFRAMEBUFFER's, which the game
-		// thread writes (RenderThread::NoteWindowResize). The depth table follows the colour one (114 colour targets on SE, 116 on AE).
+		// thread writes (RenderThread::NoteWindowResize). These are written here and not through GameThread::Write: OnTargetsResized below
+		// reads the luminance chain's first size and the level count back for the revision that takes the new targets, and with the old
+		// ones it would name mips and steps those targets don't have. The depth table follows the colour one (114 colour targets on SE, 116 on AE).
 		auto* manager = reinterpret_cast<std::byte*>(REL::RelocationID(524970, 411451).address());
 		const std::uint32_t managerColours = REL::Relocate(0xC78u, 0xCB0u) / static_cast<std::uint32_t>(sizeof(RenderTargetProperties));
 		for (std::uint32_t i = 1; i < managerColours; ++i)
