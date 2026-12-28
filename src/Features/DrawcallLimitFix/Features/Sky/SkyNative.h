@@ -60,13 +60,7 @@ namespace DCLF::Features::Sky::Native
 	/** @brief Render thread: the sun the frame's ticket took, if it is a_geometry, else null. */
 	const PassObject* TicketSunPass(const Snapshot::EngineRef& a_geometry);
 
-	/** @brief One pass's draw: built, left out while its program builds or a texture streams in (a_why), or not computable (a_why). */
-	enum class PassResult : std::uint8_t
-	{
-		Drawn,
-		LeftOut,
-		Failed,
-	};
+	using PassResult = Family::PassResult;
 
 	/** @brief At install: the game half takes the sky root's objects into the frame ticket (TicketPart::SkyRoot), for BuildMain and BuildFace. */
 	void RegisterRootCapture();

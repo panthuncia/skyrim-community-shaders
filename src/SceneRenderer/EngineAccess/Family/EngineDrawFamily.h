@@ -174,10 +174,21 @@ namespace SceneRenderer::Family
 	/** @brief InputResult in words, for a log. */
 	const char* ReasonOf(InputResult a_result);
 
+	/** @brief What came of one draw. A draw that is not Drawn leaves the rest of its batch as it is. */
+	enum class PassResult : std::uint8_t
+	{
+		Drawn,
+		LeftOut,  // its program still builds or a texture still streams in: a later batch draws it
+		Failed,   // it cannot be drawn, now or later
+	};
+
+	/** @brief What a texture that gave no binding does to its draw. */
+	PassResult ResultOf(const Util::Outcome& a_failure);
+
 	/**
 	 * @brief Why a family left out work it should have drawn. Nothing else draws it, so a report is a tap error (TapError::Refused) that
-	 * names the family and the object. A program still building or a texture still streaming in is not one: its reason holds
-	 * GpuTextures::kLaterBatch, it is logged once, and a load hold waits for it (LoadHold::NoteLag).
+	 * names the family and the object. Work that is LeftOut is not one: it is logged once, and a load hold waits for it
+	 * (LoadHold::NoteLag).
 	 */
 	class RefusalLog
 	{
@@ -185,16 +196,15 @@ namespace SceneRenderer::Family
 		explicit RefusalLog(std::string a_prefix) :
 			prefix(a_prefix), later(std::move(a_prefix), spdlog::level::warn) {}
 
-		/** @brief Render thread. Reports a_reason, with a_detail when given. */
-		void Report(std::string_view a_reason, std::string_view a_detail = {});
+		/** @brief Render thread. Reports work that Failed, with a_detail when given. */
+		void Report(std::string_view a_reason, std::string_view a_detail = {}) { Report(PassResult::Failed, a_reason, a_detail); }
+		/** @brief Render thread. The same for work that Failed or was LeftOut. */
+		void Report(PassResult a_result, std::string_view a_reason, std::string_view a_detail = {});
 
 	private:
 		std::string prefix;
 		Util::ReasonLog later;
 	};
-
-	/** @brief Whether a refusal's reason says that a later batch draws the object (GpuTextures::kLaterBatch). */
-	bool DrawnLater(std::string_view a_why);
 
 	/** @brief The reason for a draw whose program the program service has not built yet. */
 	inline constexpr const char* kProgramBuilding = "its program is still building (a later batch takes it)";

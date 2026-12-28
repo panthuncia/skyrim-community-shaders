@@ -83,7 +83,7 @@ namespace DCLF::Features::Sky
 				ID3D11ShaderResourceView* view = nullptr;
 				if (!Family::ResolveHeader(kHeaderRegisters[h], kHeaderKinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)), header,
 						a_owners, &failure, &view)) {
-					Refusals().Report(std::format("a batch whose t{} cannot be read", kHeaderRegisters[h]),
+					Refusals().Report(Family::ResultOf(failure), std::format("a batch whose t{} cannot be read", kHeaderRegisters[h]),
 						GpuTextures::DescribeFailure(view, kHeaderRegisters[h], failure));
 					return false;
 				}
@@ -216,7 +216,7 @@ namespace DCLF::Features::Sky
 				const auto built = Native::BuildSun(a_object, inputs, run->draws.emplace_back(), run->owners, why);
 				if (built != Native::PassResult::Drawn) {
 					skip = built == Native::PassResult::LeftOut ? "its program is still building or a texture is still streaming in" : "its draw cannot be computed";
-					SunSkips().Report(skip, why);
+					SunSkips().Report(built, skip, why);
 				}
 			}
 			if (skip) {
@@ -314,15 +314,16 @@ namespace DCLF::Features::Sky
 		std::string why;
 		const auto built = Native::BuildGlare(inputs, run->draws.emplace_back(), run->owners, why);
 		if (built != Native::PassResult::Drawn) {
-			GlareSkips().Report(built == Native::PassResult::LeftOut ? "its program is still building or a texture is still streaming in" : "its draw cannot be computed", why);
+			GlareSkips().Report(built, built == Native::PassResult::LeftOut ? "its program is still building or a texture is still streaming in" : "its draw cannot be computed", why);
 			SkyDraws::Keep(std::move(run->owners));
 			return;
 		}
 		SkyDraws::Submit(std::move(run));
 	}
 
-	std::shared_ptr<Run> PrepareFace(const FaceView& a_view, std::string& a_why)
+	std::shared_ptr<Run> PrepareFace(const FaceView& a_view, Family::PassResult& a_result, std::string& a_why)
 	{
+		a_result = Family::PassResult::Failed;
 		DCLF_ZONE("CS.DCLF.Sky.PrepareFace");
 		if (!SkyDraws::CanTake(View::Face)) {
 			a_why = "the faces' client is not ready";
@@ -346,9 +347,11 @@ namespace DCLF::Features::Sky
 		// Nothing drawn for a reason, as a program that still builds, is not a sky that shows nothing. The face is cleared by its first
 		// draw that isn't a cloud layer's occlusion, so without one the clouds would blend over what it held before.
 		if (!a_why.empty() && std::ranges::all_of(run->draws, &Draw::occlusion)) {
+			a_result = Family::PassResult::LeftOut;
 			SkyDraws::Keep(std::move(run->owners));
 			return nullptr;
 		}
+		a_result = Family::PassResult::Drawn;
 		return run;
 	}
 

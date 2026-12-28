@@ -26,9 +26,10 @@ namespace DCLF::Features::Water::Native
 	/**
 	 * @brief Render thread, at a water batch's point. The draws of the tracked water shapes DCLF does not draw this
 	 * frame (refused, or not claimed yet) that the main camera sees, with GetRenderPasses' passes in the batch's range and group, in the
-	 * batch's order. False, with a_why, when a pass cannot be computed.
+	 * batch's order. A shape that cannot be drawn is reported and left out, and the others are drawn. Other than Drawn, with a_why, when
+	 * an input of the whole batch is missing.
 	 */
-	bool BuildScene(const BatchInputs& a_inputs, std::vector<Draw>& a_draws, Family::Owners& a_owners, std::string& a_why);
+	Family::PassResult BuildScene(const BatchInputs& a_inputs, std::vector<Draw>& a_draws, Family::Owners& a_owners, std::string& a_why);
 	/** @brief At install: the game half takes the tracked water shapes into the frame ticket (TicketPart::WaterScene), for BuildScene. */
 	void RegisterSceneCapture();
 	/** @brief Whether BuildScene has anything to draw for the batch (or a reason to report), before its inputs are read. Only the range and group are read. */

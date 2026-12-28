@@ -302,7 +302,8 @@ namespace DCLF::Features::BloodSplatter
 						bool building = false;
 						prepared.program = BloodSplatterDraws::Program(prepared.key, *shader, &building);
 						if (!prepared.program)
-							Refusals().Report(std::format("descriptor {:#x}", pixelDescriptor), building ? Family::kProgramBuilding : "its program cannot be built");
+							Refusals().Report(building ? Family::PassResult::LeftOut : Family::PassResult::Failed, std::format("descriptor {:#x}", pixelDescriptor),
+								building ? Family::kProgramBuilding : "its program cannot be built");
 					}
 				}
 				if (!prepared.program)
@@ -345,7 +346,7 @@ namespace DCLF::Features::BloodSplatter
 					Util::Outcome failure;
 					if (Family::SlotTexture(input.views[t], GpuTextures::ViewKind::Texture2D, GpuTextures::Tag(GpuTextures::Source::FrameSlot, t), c.textures[t], owners,
 							&failure) != Family::SlotResult::Ok) {
-						Refusals().Report(std::format("t{} cannot be read", t), GpuTextures::DescribeFailure(input.views[t], t, failure));
+						Refusals().Report(Family::ResultOf(failure), std::format("t{} cannot be read", t), GpuTextures::DescribeFailure(input.views[t], t, failure));
 						texturesOk = false;
 					}
 				}

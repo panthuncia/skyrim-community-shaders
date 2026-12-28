@@ -94,13 +94,7 @@ namespace DCLF::Features::ShadowMask
 		Family::Owners owners;  // the textures' imports and the buffers' leases
 	};
 
-	/** @brief One light's draw: built, left out while its program builds (logged once), or not computable. */
-	enum class PassResult : std::uint8_t
-	{
-		Drawn,
-		LeftOut,
-		Failed,
-	};
+	using PassResult = Family::PassResult;
 
 	namespace Native
 	{

@@ -454,7 +454,7 @@ namespace DCLF::Features::Sky::Native
 				if (Family::SlotTexture(view, GpuTextures::ViewKind::Texture2D, GpuTextures::Tag(GpuTextures::Source::FrameSlot, t), slots.textures[t], slots.owners, &failure) !=
 					Family::SlotResult::Ok) {
 					a_why = std::format("t{}: {}", t, GpuTextures::DescribeFailure(view, t, failure));
-					a_streaming = failure.Waits();
+					a_streaming = GpuTextures::OnItsWay(failure);
 					return nullptr;
 				}
 				// t0 and t1: WRAP, LINEAR (SetupGeometry); t2: WRAP, POINT (SetupTechnique).
@@ -715,7 +715,7 @@ namespace DCLF::Features::Sky::Native
 				Refused().Report(what, a_why);
 				return;
 			}
-			LeftOut().Report(what, a_why);
+			LeftOut().Report(PassResult::LeftOut, what, a_why);
 			a_leftOut = std::move(a_why);
 		}
 	}
@@ -906,6 +906,7 @@ namespace DCLF::Features::Sky::Native
 		struct SkyEffect
 		{
 			bool drawable = false, nothing = false;
+			bool waits = false;  // for its skin's index list: a later frame draws it
 			std::string why;
 			Scenes::Native::EffectFacts facts;
 			// Held, since the draw reads the material's textures after the capture.
@@ -939,7 +940,8 @@ namespace DCLF::Features::Sky::Native
 						return false;
 					}
 					if (mesh->VertexBuffer() && mesh->EndsOf(SkinMesh::ShownOf(*skin)).back()) {
-						a_out.why = std::format("its skin's index list is not made yet ({})", GpuTextures::kLaterBatch);
+						a_out.why = "its skin's index list is not made yet";
+						a_out.waits = true;
 						return false;
 					}
 				}
@@ -1375,13 +1377,8 @@ namespace DCLF::Features::Sky::Native
 			in.material = frameGlobals.material;
 			in.camera.frustum = a_frame.frustum;
 			Scenes::Native::EffectResult result;
-			if (!Scenes::Native::ComputeEffect(in, facts, result, a_why)) {
-				// The shader cache compiles a missing stage on request: a later batch draws it.
-				if (!a_why.starts_with("no shader"))
-					return PassResult::Failed;
-				a_why = std::format("{}: {}", Family::kProgramBuilding, a_why);
-				return PassResult::LeftOut;
-			}
+			if (!Scenes::Native::ComputeEffect(in, facts, result, a_why))
+				return PassResult::Failed;
 
 			// The program: the Effect build's descriptor with the vertex stage's Skinned and SkyObject bits, both stages' defines.
 			a_draw.key.descriptor = result.pixel | (result.vertex & (EF::Skinned | EF::SkyObject));
@@ -1464,8 +1461,7 @@ namespace DCLF::Features::Sky::Native
 					}
 				} else if (slot != Family::SlotResult::Ok) {
 					a_why = std::format("t{}: {}", t, GpuTextures::DescribeFailure(view, t, failure));
-					const bool streaming = failure.Waits();
-					return streaming ? PassResult::LeftOut : PassResult::Failed;
+					return Family::ResultOf(failure);
 				}
 				const std::uint32_t filter = result.record.filterModes[t] == kUnwrittenFilterMode ? 0u : result.record.filterModes[t];
 				c.samplers[t] = Family::SlotSampler(written ? result.record.addressModes[t] : 0u, written ? filter : 0u, a_owners);
@@ -1561,7 +1557,8 @@ namespace DCLF::Features::Sky::Native
 					continue;
 				}
 				if (!object->effect || !object->effect->drawable) {
-					EffectRefusals().Report(object->name, object->effect ? object->effect->why : std::string());
+					EffectRefusals().Report(object->effect && object->effect->waits ? PassResult::LeftOut : PassResult::Failed, object->name,
+						object->effect ? object->effect->why : std::string());
 					continue;
 				}
 				EffectModes(*object->effect, a_view == View::Face, modes);
@@ -1569,7 +1566,7 @@ namespace DCLF::Features::Sky::Native
 				const auto result = BuildEffect(a_frame, *object, modes, a_camera, a_draws.emplace_back(), a_owners, why);
 				if (result == PassResult::LeftOut) {
 					a_draws.pop_back();
-					LeftOut().Report(std::format("a {} sky-object effect", a_view == View::Main ? "main" : "face"), why);
+					LeftOut().Report(PassResult::LeftOut, std::format("a {} sky-object effect", a_view == View::Main ? "main" : "face"), why);
 					a_why = std::move(why);
 				} else if (result == PassResult::Failed) {
 					a_draws.pop_back();

@@ -148,10 +148,10 @@ namespace DCLF::Features::Sky
 
 	/**
 	 * @brief Render thread. A face's sky run, drawn without the engine's face render. PrepareFace computes its draws from the Sky
-	 * object list, before CS's reflection prepasses. Null, with a_why, when the face cannot be drawn now. A run without draws when the
+	 * object list, before CS's reflection prepasses. Null, with a_result and a_why, when the face cannot be drawn now. A run without draws when the
 	 * sky shows nothing in the face: it is not to be submitted, and the caller clears the face, which a run's first draw does otherwise.
 	 */
-	std::shared_ptr<Run> PrepareFace(const FaceView& a_view, std::string& a_why);
+	std::shared_ptr<Run> PrepareFace(const FaceView& a_view, Family::PassResult& a_result, std::string& a_why);
 
 	/** @brief What CS's reflection prepasses bound for the faces: read once a frame, shared by its faces. */
 	struct FaceInputs

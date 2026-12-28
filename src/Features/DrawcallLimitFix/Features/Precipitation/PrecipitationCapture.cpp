@@ -32,7 +32,7 @@ namespace DCLF::Features::Precipitation
 			ID3D11ShaderResourceView* view = nullptr;
 			if (!Family::ResolveHeader(reg, kind, GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)), header, a_run.owners,
 					&failure, &view)) {
-				Refusals().Report(std::format("t{} could not be imported", reg), GpuTextures::DescribeFailure(view, reg, failure));
+				Refusals().Report(Family::ResultOf(failure), std::format("t{} could not be imported", reg), GpuTextures::DescribeFailure(view, reg, failure));
 				return false;
 			}
 			std::uint32_t index = header.index;

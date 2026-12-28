@@ -280,11 +280,14 @@ namespace SceneRenderer::Family
 		return ids;
 	}
 
-	bool DrawnLater(std::string_view a_why) { return a_why.find(DCLF::GpuTextures::kLaterBatch) != std::string_view::npos; }
-
-	void RefusalLog::Report(std::string_view a_reason, std::string_view a_detail)
+	PassResult ResultOf(const Util::Outcome& a_failure)
 	{
-		if (DrawnLater(a_reason) || DrawnLater(a_detail)) {
+		return DCLF::GpuTextures::OnItsWay(a_failure) ? PassResult::LeftOut : PassResult::Failed;
+	}
+
+	void RefusalLog::Report(PassResult a_result, std::string_view a_reason, std::string_view a_detail)
+	{
+		if (a_result == PassResult::LeftOut) {
 			(void)later.Report(a_reason, a_detail);
 			LoadHold::NoteLag();
 			return;

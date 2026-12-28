@@ -336,39 +336,39 @@ namespace DCLF::Features::Water::Native
 
 		/**
 		 * @brief One pass's draw, as SetupTechnique, SetupMaterial, SetupGeometry and CS's hooks on them would make it, from a_object.
-		 * Of a_pass only the shader and the pass enum are read. a_stamp: Modes::Geometry's.
+		 * a_stamp: Modes::Geometry's.
 		 */
-		bool BuildPass(const Frame& a_frame, RE::BSRenderPass* a_pass, const PassObject& a_object, bool a_stamp, Modes& a_modes, Draw& a_draw,
-			Family::Owners& a_owners, std::string& a_why)
+		Family::PassResult BuildPass(const Frame& a_frame, const RE::BSShader& a_shader, std::uint32_t a_passEnum, const PassObject& a_object, bool a_stamp, Modes& a_modes,
+			Draw& a_draw, Family::Owners& a_owners, std::string& a_why)
 		{
+			using enum Family::PassResult;
 			if (!a_object.water) {
 				a_why = "a pass that is not a BSWaterShaderProperty's";
-				return false;
+				return Failed;
 			}
 			if (!a_object.triShape) {
 				a_why = "a water pass that is not a TriShape";
-				return false;
+				return Failed;
 			}
 			if (!a_object.material) {
 				a_why = "a water property with no water material";
-				return false;
+				return Failed;
 			}
 			auto* state = a_frame.state;
-			const auto& shader = *a_pass->shader;
-			const std::uint32_t descriptor = Port::RawDescriptor(a_pass->passEnum);
+			const std::uint32_t descriptor = Port::RawDescriptor(a_passEnum);
 			std::uint32_t vertexDescriptor = descriptor, pixelDescriptor = descriptor;
-			state->ModifyShaderLookup(shader, vertexDescriptor, pixelDescriptor);
+			state->ModifyShaderLookup(a_shader, vertexDescriptor, pixelDescriptor);
 
-			a_modes.Technique(a_pass->passEnum, a_frame.start.blend);
-			a_modes.Geometry(a_pass->passEnum, descriptor, a_object.object.stencilBit, a_stamp);
+			a_modes.Technique(a_passEnum, a_frame.start.blend);
+			a_modes.Geometry(a_passEnum, descriptor, a_object.object.stencilBit, a_stamp);
 			auto* depthStencil = Pipeline::EngineDepthStencilState(a_modes.depth, a_modes.stencil);
 			auto* blend = Pipeline::EngineBlendState(a_modes.blend, a_modes.alphaToCoverage, a_modes.write, a_modes.blendExtra);
 			auto* raster = Pipeline::EngineRasterState(a_modes.fill, a_modes.cull, a_modes.depthBias, a_modes.scissor);
 			if (!depthStencil) {
 				a_why = "a depth-stencil state with no description";
-				return false;
+				return Failed;
 			}
-			const ProgramInputs inputs{ .blend = blend, .depthStencil = depthStencil, .raster = raster, .shader = &shader, .descriptor = vertexDescriptor, .colourFormats = a_frame.colourFormats, .depthFormat = a_frame.inputs.depthFormat };
+			const ProgramInputs inputs{ .blend = blend, .depthStencil = depthStencil, .raster = raster, .shader = &a_shader, .descriptor = vertexDescriptor, .colourFormats = a_frame.colourFormats, .depthFormat = a_frame.inputs.depthFormat };
 			if (const auto epoch = WaterDraws::ProgramEpoch(); epoch != s_programsEpoch) {
 				s_programs.clear();
 				s_programsEpoch = epoch;
@@ -382,15 +382,15 @@ namespace DCLF::Features::Water::Native
 				a_draw.key.defineStage = Family::DefineStage::Vertex;
 				if (!Family::DescribeStates(a_draw.key, blend, depthStencil, raster)) {
 					a_why = "a depth-stencil, blend or rasterizer state with no description";
-					return false;
+					return Failed;
 				}
 				a_draw.key.colourFormats = a_frame.colourFormats;
 				a_draw.key.depthFormat = a_frame.inputs.depthFormat;
 				bool building = false;
-				a_draw.program = WaterDraws::Program(a_draw.key, shader, &building);
+				a_draw.program = WaterDraws::Program(a_draw.key, a_shader, &building);
 				if (!a_draw.program) {
 					a_why = building ? Family::kProgramBuilding : "its program cannot be built";
-					return false;
+					return building ? LeftOut : Failed;
 				}
 				// Bounded: the states come from fixed engine tables, so only a changed target format makes new entries.
 				if (s_programs.size() >= 256)
@@ -420,7 +420,7 @@ namespace DCLF::Features::Water::Native
 			// extra descriptor's InWorld and WaterFlowmapAtlas bits.
 			const auto& permutation = state->permutationData;
 			c.descriptors[0] = descriptor;
-			c.descriptors[1] = Util::ShaderDescriptor::UploadedPixelDescriptor(descriptor, pixelDescriptor, State::GetRuntimePixelBits(shader));
+			c.descriptors[1] = Util::ShaderDescriptor::UploadedPixelDescriptor(descriptor, pixelDescriptor, State::GetRuntimePixelBits(a_shader));
 			c.descriptors[2] = Port::ExtraShaderDescriptor(permutation.ExtraShaderDescriptor, frame);
 			c.descriptors[3] = permutation.ExtraFeatureDescriptor;
 			c.physSky = a_frame.inputs.physSky;
@@ -431,7 +431,7 @@ namespace DCLF::Features::Water::Native
 			if (const auto result = Family::LatchGeometry(a_object.shape, 0, a_object.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, latched, a_owners, &detail);
 				result != Family::GeometryResult::Ok) {
 				a_why = std::format("geometry: {} {}", Family::ReasonOf(result), detail);
-				return false;
+				return Failed;
 			}
 			c.vertexRef = latched.vertexRef;
 			c.indexRef = latched.indexRef;
@@ -444,7 +444,7 @@ namespace DCLF::Features::Water::Native
 			// The textures. An unbound slot reads zero, with the first sampler.
 			std::array<Slot, kMaterialSlots> slots;
 			if (!SlotsOf(a_frame, descriptor, a_object.material->data(), slots, a_why))
-				return false;
+				return Failed;
 			for (std::uint32_t t = 0; t < kMaterialSlots; ++t) {
 				const auto& slot = slots[t];
 				Util::Outcome failure;
@@ -454,20 +454,20 @@ namespace DCLF::Features::Water::Native
 					const auto id = PublishedResources::ExportedId(slot.view);
 					if (const auto read = WaterDraws::ReadPublished(a_frame.inputs.view, id, c.textures[t]); read != Family::InputResult::Graph) {
 						a_why = std::format("t{} holds '{}': {}", t, id, Family::ReasonOf(read));
-						return false;
+						return Failed;
 					}
 				} else if (result != Family::SlotResult::Ok) {
 					a_why = std::format("t{}: {}", t, GpuTextures::DescribeFailure(slot.view, t, failure));
-					return false;
+					return Family::ResultOf(failure);
 				}
 				c.samplers[t] = Family::SlotSampler(slot.address, slot.filter, a_owners);
 				if (c.samplers[t] == GpuTextures::kInvalid) {
 					a_why = "its sampler modes have no graph sampler";
-					return false;
+					return Failed;
 				}
 			}
 			a_draw.viewport = Family::LatchViewport(a_modes.depthBias);
-			return true;
+			return Drawn;
 		}
 	}
 
@@ -683,7 +683,6 @@ namespace DCLF::Features::Water::Native
 		{
 			const SceneShape* shape = nullptr;
 			std::uint32_t passEnum = 0;
-			std::uint8_t hint = 0;
 			bool stamp = false;  // Stamps
 		};
 
@@ -723,7 +722,7 @@ namespace DCLF::Features::Water::Native
 				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, a_port);
 				const auto& stencil = passes.stencil;
 				if (stencil.present && stencil.passEnum < kWadingMaskFirst && stencil.passEnum >= a_inputs.first && stencil.passEnum <= a_inputs.last)
-					a_out.push_back({ &shape, stencil.passEnum, stencil.accumulationHint, true });
+					a_out.push_back({ &shape, stencil.passEnum, true });
 			}
 		}
 
@@ -765,7 +764,7 @@ namespace DCLF::Features::Water::Native
 				for (const auto& spec : { stencil, passes.surface }) {
 					if (!spec.present || spec.passEnum < a_inputs.first || spec.passEnum > a_inputs.last || group10 != (spec.accumulationHint == kGroup10Hint))
 						continue;
-					a_out.push_back({ &shape, spec.passEnum, spec.accumulationHint });
+					a_out.push_back({ &shape, spec.passEnum });
 				}
 			}
 			if (a_inputs.view == View::Mask)
@@ -827,49 +826,42 @@ namespace DCLF::Features::Water::Native
 
 	namespace
 	{
-		/** @brief Draws left out while their program builds or a texture streams in. */
-		Family::RefusalLog& LeftOut()
+		/** @brief Draws left out while their program builds or a texture streams in, and shapes that cannot be drawn. */
+		Family::RefusalLog& Refusals()
 		{
-			static Family::RefusalLog log("[DCLF] water: a draw is left out until its program is built and its textures have streamed in");
+			static Family::RefusalLog log("[DCLF] water: a draw is left out");
 			return log;
 		}
 	}
 
-	bool BuildScene(const BatchInputs& a_inputs, std::vector<Draw>& a_draws, Family::Owners& a_owners, std::string& a_why)
+	Family::PassResult BuildScene(const BatchInputs& a_inputs, std::vector<Draw>& a_draws, Family::Owners& a_owners, std::string& a_why)
 	{
 		DCLF_ZONE("CS.DCLF.Water.Native.BuildScene");
 		a_draws.clear();
 		Frame frame;
 		if (!frame.Read(a_inputs, a_why))
-			return false;
+			return Family::PassResult::Failed;
 		const auto& batch = SceneBatchOf(a_inputs, frame.port);
 		if (!batch.ok) {
 			a_why = batch.why;
-			return false;
+			return Family::PassResult::Failed;
 		}
 		const auto& passes = batch.passes;
-		auto* shader = const_cast<RE::BSShader*>(ShaderPrograms::FamilyShader(Api::ProgramFamily::Water));
+		const auto* shader = ShaderPrograms::FamilyShader(Api::ProgramFamily::Water);
 		if (!passes.empty() && !shader) {
 			a_why = "the engine has not loaded the water shader yet (a later batch takes it)";
-			return false;
+			return Family::PassResult::LeftOut;
 		}
 		Modes modes = frame.start;
 		for (const auto& scenePass : passes) {
-			// BuildPass reads only the shader and the pass enum of the pass.
-			RE::BSRenderPass pass{};
-			pass.shader = shader;
-			pass.passEnum = scenePass.passEnum;
-			pass.accumulationHint = scenePass.hint;
-			if (BuildPass(frame, &pass, scenePass.shape->object, scenePass.stamp, modes, a_draws.emplace_back(), a_owners, a_why))
+			std::string why;
+			const auto result = BuildPass(frame, *shader, scenePass.passEnum, scenePass.shape->object, scenePass.stamp, modes, a_draws.emplace_back(), a_owners, why);
+			if (result == Family::PassResult::Drawn)
 				continue;
-			a_why = std::format("pass {:#x}: {}", scenePass.passEnum, a_why);
-			if (!Family::DrawnLater(a_why))
-				return false;
-			// Only this object waits; the rest of the batch is drawn.
+			// Only this object is missing: the rest of the batch is drawn.
 			a_draws.pop_back();
-			LeftOut().Report(a_inputs.view == View::Mask ? "a mask draw" : "a surface draw", a_why);
-			a_why.clear();
+			Refusals().Report(result, std::format("a {} draw of pass {:#x}", a_inputs.view == View::Mask ? "mask" : "surface", scenePass.passEnum), why);
 		}
-		return true;
+		return Family::PassResult::Drawn;
 	}
 }

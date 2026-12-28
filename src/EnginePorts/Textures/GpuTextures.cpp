@@ -1474,9 +1474,8 @@ namespace DCLF
 					why = found->second.why;
 			}
 		}
-		// Outside a recording nothing is on its way.
-		if (a_outcome.Waits() && a_outcome.wake != Util::Wake::ContextPublished)
-			why += std::format(" ({})", kLaterBatch);
+		if (OnItsWay(a_outcome))
+			why += " (a later batch takes it)";
 		return std::format("'{}' in slot t{} ({}): {}", texture.name, a_slot, texture.shape, why);
 	}
 

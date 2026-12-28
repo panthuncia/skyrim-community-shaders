@@ -609,7 +609,7 @@ namespace DCLF::Features::ShadowMask::Native
 				a_run.draws.push_back(std::move(draw));
 				break;
 			case PassResult::LeftOut:
-				LeftOut().Report(why);
+				LeftOut().Report(PassResult::LeftOut, why);
 				break;
 			case PassResult::Failed:
 				a_why = std::move(why);

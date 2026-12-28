@@ -161,10 +161,11 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			std::shared_ptr<Sky::Run> run;
 			if (!a_noSky) {
 				std::string why;
-				run = Sky::PrepareFace(view, why);
+				Family::PassResult result;
+				run = Sky::PrepareFace(view, result, why);
 				if (!run) {
 					++faceStats.left;
-					Refusals().Report(fmt::format("face {}", a_face), why);
+					Refusals().Report(result, fmt::format("face {}", a_face), why);
 					faceStats.leftWhy = std::move(why);
 					return false;
 				}

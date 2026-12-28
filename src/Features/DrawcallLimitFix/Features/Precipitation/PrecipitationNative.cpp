@@ -302,7 +302,7 @@ namespace DCLF::Features::Precipitation
 			Family::Header header;
 			Util::Outcome failure;
 			if (!Family::ResolveHeaderView(view, Kind::Texture2D, tag, header, a_owners, &failure) || !header.publishedId.empty()) {
-				NativeRefusals().Report("the raindrop texture could not be imported", GpuTextures::DescribeFailure(view, RealRain::kRaindropTextureSlot, failure));
+				NativeRefusals().Report(Family::ResultOf(failure), "the raindrop texture could not be imported", GpuTextures::DescribeFailure(view, RealRain::kRaindropTextureSlot, failure));
 				return false;
 			}
 			a_frame.rain.raindropNormals = header.index;
@@ -394,17 +394,20 @@ namespace DCLF::Features::Precipitation
 		}
 
 		/**
-		 * @brief Layer a_layer of a captured fall as a Draw, or why not (with a_detail when there is more to say). The run's headers are
+		 * @brief Layer a_layer of a captured fall as a Draw, or why not (a_why). The run's headers are
 		 * resolved already. a_copies: how many times the draw repeats the volume, for Real Rain's drop density.
 		 */
-		const char* BuildDraw(const Fall& a_fall, std::uint32_t a_layer, std::uint32_t a_copies, const Captured& a_captured, const Frame& a_frame, Draw& a_draw,
-			Family::Owners& a_owners, std::string& a_detail)
+		Family::PassResult BuildDraw(const Fall& a_fall, std::uint32_t a_layer, std::uint32_t a_copies, const Captured& a_captured, const Frame& a_frame, Draw& a_draw,
+			Family::Owners& a_owners, std::string& a_why)
 		{
+			using enum Family::PassResult;
 			const bool rain = a_fall.technique == kRainTechnique;
 			const std::uint32_t stencilMode = a_frame.underwater ? kUnderwaterStencilMode : 0u;
 			if (!Family::DescribeStates(a_draw.key, Pipeline::EngineBlendState(kBlendMode, 0, kWriteMode, kBlendExtra), Pipeline::EngineDepthStencilState(a_fall.depthMode, stencilMode),
-					Pipeline::EngineRasterState(0, kCull, kDepthBias, 0)))
-				return "a depth-stencil, blend or rasterizer state with no description";
+					Pipeline::EngineRasterState(0, kCull, kDepthBias, 0))) {
+				a_why = "a depth-stencil, blend or rasterizer state with no description";
+				return Failed;
+			}
 			// Refractive drops cover what is behind them, where the engine's rain adds to it.
 			if (rain && a_frame.rain.enable)
 				Family::SetAlphaOver(a_draw.key, D3D11_BLEND_ONE);
@@ -427,18 +430,25 @@ namespace DCLF::Features::Precipitation
 			if (rain)
 				c.rain = a_frame.rain;
 
-			if (!a_captured.shader)
-				return "no particle shader";
+			if (!a_captured.shader) {
+				a_why = "no particle shader";
+				return Failed;
+			}
 			bool building = false;
 			a_draw.program = PrecipitationDraws::Program(a_draw.key, *a_captured.shader, &building);
-			if (!a_draw.program)
-				return building ? Family::kProgramBuilding : "its program cannot be built";
+			if (!a_draw.program) {
+				a_why = building ? Family::kProgramBuilding : "its program cannot be built";
+				return building ? LeftOut : Failed;
+			}
 
 			// The vertex stage reads every attribute the precipitation geometry has (position, the two texture coordinates).
 			Family::Geometry geometry;
-			if (const auto result = Family::LatchGeometry(a_fall.shape, 0, a_fall.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, geometry, a_owners, &a_detail);
-				result != Family::GeometryResult::Ok)
-				return Family::ReasonOf(result);
+			std::string detail;
+			if (const auto result = Family::LatchGeometry(a_fall.shape, 0, a_fall.triangles, Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, geometry, a_owners, &detail);
+				result != Family::GeometryResult::Ok) {
+				a_why = std::format("geometry: {} {}", Family::ReasonOf(result), detail);
+				return Failed;
+			}
 			c.vertexRef = geometry.vertexRef;
 			c.indexRef = geometry.indexRef;
 			c.vertexLayout[0] = static_cast<std::uint32_t>(geometry.layout);
@@ -458,21 +468,25 @@ namespace DCLF::Features::Precipitation
 				const auto slot = Family::SlotTexture(view, Kind::Texture2D, GpuTextures::Tag(GpuTextures::Source::FrameSlot, t), c.textures[t], a_owners, &failure);
 				if (slot == Family::SlotResult::Published) {
 					const auto id = PublishedResources::ExportedId(view);
-					if (PrecipitationDraws::ReadPublished(id, c.textures[t]) != Family::InputResult::Graph)
-						return "a texture slot holds a published graph texture its client cannot read";
+					if (PrecipitationDraws::ReadPublished(id, c.textures[t]) != Family::InputResult::Graph) {
+						a_why = std::format("t{} holds '{}', which its client cannot read", t, id);
+						return Failed;
+					}
 				} else if (slot != Family::SlotResult::Ok) {
-					a_detail = GpuTextures::DescribeFailure(view, t, failure);
-					return "a texture it samples could not be imported";
+					a_why = std::format("t{}: {}", t, GpuTextures::DescribeFailure(view, t, failure));
+					return Family::ResultOf(failure);
 				}
 				c.samplers[t] = Family::SlotSampler(kSamplers[t][0], kSamplers[t][1], a_owners);
-				if (c.samplers[t] == GpuTextures::kInvalid)
-					return "its sampler modes have no graph sampler";
+				if (c.samplers[t] == GpuTextures::kInvalid) {
+					a_why = "its sampler modes have no graph sampler";
+					return Failed;
+				}
 			}
 
 			// The driver's RenderWorld writes no shadow state: the viewport is the world pass's, from CS's frame (the render size and the
 			// post-resolve's depth shift window).
 			a_draw.viewport = Family::FrameViewport(static_cast<std::int32_t>(kTargets[0]), static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN), kDepthBias, WorldPass::InShiftWindow());
-			return nullptr;
+			return Drawn;
 		}
 	}
 
@@ -530,9 +544,9 @@ namespace DCLF::Features::Precipitation
 				const std::uint32_t copies = &taken == densest && layer == 0 && frame.rain.enable ? globals::features::realRain.GetDropCopies() : 1u;
 				Draw draw{};
 				Family::Owners owners;
-				std::string detail;
-				if (const char* reason = BuildDraw(fall, layer, copies, *captured, frame, draw, owners, detail)) {
-					NativeRefusals().Report(std::format("technique {}: {}", fall.technique, reason), detail);
+				std::string why;
+				if (const auto built = BuildDraw(fall, layer, copies, *captured, frame, draw, owners, why); built != Family::PassResult::Drawn) {
+					NativeRefusals().Report(built, std::format("technique {}", fall.technique), why);
 					PrecipitationDraws::Keep(std::move(owners));
 					continue;
 				}

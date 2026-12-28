@@ -2,7 +2,8 @@
 // Each batch first reaches DCLF's water for the water the scene path claims (Indirect::ReachBatch): it takes the colour commit's draws
 // for the anchor's pass. The tracked water shapes DCLF
 // does not draw (the wading displacement mesh, and any water the scene path refuses) are computed here (WaterNative.cpp) and drawn by
-// the anchor's pass (WaterDraws.cpp). A batch that cannot be computed is not drawn: a family defect, its reason logged once.
+// the anchor's pass (WaterDraws.cpp). A shape that cannot be computed is left out, and so is a batch whose own inputs cannot be read:
+// a family defect, its reason logged once.
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
@@ -63,7 +64,7 @@ namespace DCLF::Features::Water
 				ID3D11ShaderResourceView* view = nullptr;
 				if (!Family::ResolveHeader(kHeaderRegisters[h], kHeaderKinds[h], GpuTextures::Tag(GpuTextures::Source::FamilyHeader, static_cast<std::uint32_t>(h)),
 						header, a_run.owners, &failure, &view)) {
-					Refusals().Report(std::format("a {} batch whose t{} could not be imported", NameOf(a_view), kHeaderRegisters[h]),
+					Refusals().Report(Family::ResultOf(failure), std::format("a {} batch whose t{} could not be imported", NameOf(a_view), kHeaderRegisters[h]),
 						GpuTextures::DescribeFailure(view, kHeaderRegisters[h], failure));
 					return false;
 				}
@@ -158,8 +159,8 @@ namespace DCLF::Features::Water
 				inputs.directionalShadow = &directionalShadow;
 				inputs.physSky = run.physSky;
 				std::string why;
-				if (!Native::BuildScene(inputs, draws, owners, why)) {
-					Refusals().Report(std::format("a {} batch's water", NameOf(view)), why);
+				if (const auto built = Native::BuildScene(inputs, draws, owners, why); built != Family::PassResult::Drawn) {
+					Refusals().Report(built, std::format("a {} batch's water", NameOf(view)), why);
 					draws.clear();
 				}
 			}
