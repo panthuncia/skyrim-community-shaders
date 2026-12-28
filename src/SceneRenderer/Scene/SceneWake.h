@@ -30,6 +30,31 @@ namespace SceneRenderer
 		Holders,         // a holder census asks the scene lane for its counts
 		Count
 	};
+	/** @brief Whether the source is an engine write's event. A load pushes thousands of them a frame. A switch without a default, so a new source is asked about. */
+	constexpr bool IsEngineEvent(SceneWake a_source)
+	{
+		switch (a_source) {
+		case SceneWake::Attach:
+		case SceneWake::Detach:
+		case SceneWake::Hidden:
+		case SceneWake::Leaf:
+		case SceneWake::PropertyUpdate:
+		case SceneWake::AlphaUpdate:
+		case SceneWake::PropertyEvent:
+		case SceneWake::SwitchEvent:
+			return true;
+		case SceneWake::FrameInput:
+		case SceneWake::TextureReply:
+		case SceneWake::Catalog:
+		case SceneWake::LoadDrain:
+		case SceneWake::Capture:
+		case SceneWake::Channel:
+		case SceneWake::Holders:
+		case SceneWake::Count:
+			return false;
+		}
+		return false;
+	}
 	inline constexpr std::array<const char*, static_cast<std::size_t>(SceneWake::Count)> kSceneWakeNames{ "frame input", "attach", "detach",
 		"hidden", "leaf swap", "property values", "alpha values", "property event", "switch", "texture reply",
 		"catalog", "load drain", "captures", "channel", "holders" };

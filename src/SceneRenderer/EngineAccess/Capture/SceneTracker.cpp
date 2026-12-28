@@ -60,6 +60,8 @@ namespace SceneRenderer
 			SceneTracker::Event* oldest = nullptr;
 			SceneTracker::Event* newest = nullptr;
 		};
+		// The one lock in the tracker. A held detach must be taken back by its attach, which a push-only stack can't do. Held for one search of
+		// the detaches of a single game update. The render thread never takes it.
 		std::mutex heldDetachLock;
 		std::vector<HeldDetach> heldDetaches;
 		std::atomic<std::uint32_t> heldDetachCount{ 0 };

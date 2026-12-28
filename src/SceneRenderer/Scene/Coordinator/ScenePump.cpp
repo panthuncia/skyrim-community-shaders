@@ -71,8 +71,7 @@ namespace SceneRenderer
 	{
 		static_assert(static_cast<std::uint32_t>(SceneWake::Count) <= 32, "a bit per source");
 		// A load pushes thousands of events a frame, so during a load they drain once a Present instead.
-		const bool engineEvent = a_source >= SceneWake::Attach && a_source <= SceneWake::SwitchEvent;
-		if (engineEvent && scenePassesLoading.load(std::memory_order_relaxed))
+		if (IsEngineEvent(a_source) && scenePassesLoading.load(std::memory_order_relaxed))
 			return;
 		// Inside the frame's render the engine sets and undoes these for its own views, so the frame's next pass takes them.
 		// An attach, a detach or a switch still wakes.

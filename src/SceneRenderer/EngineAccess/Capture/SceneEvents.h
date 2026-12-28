@@ -22,6 +22,13 @@ namespace SceneRenderer::Scene
 	/** @brief Main thread, PostPostLoad. Installs every scene event hook below. */
 	void InstallSceneEvents();
 
+	// Which push a hook needs:
+	// - Push...Update: a record's new values. What reads the changed fields follows it.
+	// - Push...Change: the same, and the entries that name the object are classified again. For a value that no record field holds.
+	// - PushNodeStructure: the subtree must be walked again.
+	// - PushMove: only where something is changed. It carries no record.
+	// - PushSwitch: a switch node's selection.
+
 	/**
 	 * @brief Pushes the values a hooked writer changed, captured after the write on its thread. They apply in order with the
 	 * attaches and detaches. A geometry's, property's or alpha's field that then differs from the mirror's record has the entries that
@@ -115,7 +122,7 @@ namespace SceneRenderer::Scene
 			ChangeOrder::Push([&] { PushAlphaUpdate(a_alpha, a_fields); }, [&] { propertyEvents.Push(a_alpha); });
 	}
 
-	inline void PushNode(RE::NiAVObject* a_node)
+	inline void PushNodeStructure(RE::NiAVObject* a_node)
 	{
 		if (a_node)
 			nodeEvents.Push(RE::NiPointer<RE::NiAVObject>(a_node));

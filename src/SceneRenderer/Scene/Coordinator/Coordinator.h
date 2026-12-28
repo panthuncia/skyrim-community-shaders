@@ -3,7 +3,7 @@
 // The scene coordinator. It owns the tracked set, the scene mirror, the slot tables and the publications the frame installs.
 // It runs on the scene lane, one pass at a time, woken by producers through SceneWake.
 // AE numbers in this folder's comments are Address Library ids.
-// The frame reaches it only through Scene::Channels and the publications.
+// The frame reaches it only through Scene::Channels and the publications. It asks IndirectDraws whether an object can be drawn (Channels.h).
 // Its state is split into private bases, one per header in State/.
 
 // Later headers use names from earlier ones, so the order is kept by hand.
@@ -351,7 +351,7 @@ namespace SceneRenderer
 		/** @brief Applies the set commits since the last publication. A slot freed or reassigned since then takes no phase. */
 		void ApplySet();
 
-		/** @brief One scene pass. Publishes only when something changed. */
+		/** @brief One scene pass. Publishes only when something changed. dclf-architecture.md, "One scene pass", follows one object through its steps. */
 		void RunSceneWork();
 		std::pair<std::uint64_t, std::string> TakeUndrawnClaims() { return { std::exchange(undrawnClaims, 0), std::exchange(undrawnFirst, {}) }; }
 		/** @brief Why a member left the set. */
@@ -649,6 +649,7 @@ namespace SceneRenderer
 		PlacementPlan& WalkPlan();
 		void PublishPlacementPlan();
 		void DrainMoveEvents(bool a_full);
+		/** @brief Whether it moved in this scene frame or the one before. An object is placed once more after its last move, to come to rest. */
 		bool MovedRecently(const void* a_key) const
 		{
 			const auto it = movedFrame.find(a_key);

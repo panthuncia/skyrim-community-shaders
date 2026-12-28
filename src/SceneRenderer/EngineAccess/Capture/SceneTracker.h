@@ -16,7 +16,8 @@ namespace SceneRenderer
 	/**
 	 * @brief The scene's event stack: attaches, detaches, hook value updates and channel events, from any thread.
 	 * SceneWriterFramework hooks the NiNode child functions, and this subscribes to them. A detach names only its root; the scene pass finds what
-	 * was under it in the mirror. Every event goes onto one lock-free stack so they apply in push order. References are released with their
+	 * was under it in the mirror. Every event goes onto one lock-free stack so they apply in push order, a plain detach after the wait
+	 * described at PushHeldDetaches. References are released with their
 	 * batch on the main thread.
 	 */
 	class SceneTracker

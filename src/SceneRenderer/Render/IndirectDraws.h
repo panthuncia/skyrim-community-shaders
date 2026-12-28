@@ -157,11 +157,11 @@ namespace SceneRenderer
 		 */
 		std::optional<WaitReason> PhaseWait(const void* a_tables, const Lookups& a_lookups, std::uint32_t a_slot, std::uint8_t a_phase) const;
 		/**
-		 * @brief Whether the object fits the scene buffers the next builds use. One that does not would be drawn by nobody, so it waits.
+		 * @brief Scene lane. Whether the object fits the scene buffers the next builds use. One that does not would be drawn by nobody, so it waits.
 		 * Reads the coordinator's copy of the fits, never the render thread's.
 		 */
 		bool FitsScene(const void* a_tables, std::uint32_t a_slot, bool a_shadow) const;
-		/** @brief Changes when the scene buffers grow, so slots waiting for room are retried. */
+		/** @brief Scene lane. Changes when the scene buffers grow, so slots waiting for room are retried. */
 		std::uint64_t SceneFitSerial() const;
 		/** @brief Coordinator, at each pass start. Takes the latest ahead context and fits. */
 		void TakeAheadContext();
@@ -199,7 +199,7 @@ namespace SceneRenderer
 		void PostLookupInputs();
 		/** @brief Scene lane. Resolves pipeline entries from the tables and catalog alone. Reads no engine or render-thread state. */
 		void ResolveLookups(const void* a_tables, const PipelineCatalog* a_catalog, Lookups& a_lookups, LookupsResolveState& a_state);
-		/** @brief Hands a publication to the snapshot builder, latest wins. a_world is Holders::WorldStamp at the start of the pass that made it. */
+		/** @brief Scene lane. Hands a publication to the snapshot builder, latest wins. a_world is Holders::WorldStamp at the start of the pass that made it. */
 		void PostSnapshotWork(std::shared_ptr<const void> a_publication, std::uint64_t a_world);
 		/**
 		 * @brief Render thread, at a frame end that draws no world after the world ended (FrameDriver::LeaveWorld). The adopted scene goes

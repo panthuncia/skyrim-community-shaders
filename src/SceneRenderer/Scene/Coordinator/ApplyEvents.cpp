@@ -763,9 +763,11 @@ namespace SceneRenderer::Scene
 				if (const auto sequence = mirror.LeftAfter(a_entry.ancestors, a_entry.sequence)) {
 					DetachFromMirror(root, sequence);
 				} else {
-					// The parent's own capture may be on its way: every one numbered before the floor has been applied, and a thread between
-					// the engine's attach and its hook has had two game updates to push.
-					if (a_entry.sequence >= a_batch.floor || a_batch.heldDetachRounds < a_entry.round + 2)
+					// The parent's own capture may be on its way: every one numbered before the floor has been applied, but a thread may
+					// still be between the engine's attach and its hook, which nothing here can see. It gets this many game updates to
+					// push. A wrong guess is counted (Miss::Unmirrored) and only has the attach captured again.
+					constexpr std::uint64_t kUpdatesForAHookInFlight = 2;
+					if (a_entry.sequence >= a_batch.floor || a_batch.heldDetachRounds < a_entry.round + kUpdatesForAHookInFlight)
 						return false;
 					const void* missing = nullptr;
 					bool recorded = false;

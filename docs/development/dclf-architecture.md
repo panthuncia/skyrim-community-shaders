@@ -187,7 +187,8 @@ and rain are not tracked objects but [draw families](#what-the-engine-still-draw
 The scene lane reads no engine memory. A hook captures the changed value on the writer's thread, and the event applies it to the mirror
 (`SceneRenderer/Scene/Model/SceneMirror.h`, `SceneRenderer/EngineAccess/Capture/SceneCapture.h`).
 
-- **Records hold no references.** Keys are addresses, and a detach drops the records.
+- **Records hold no reference to a scene object.** Its address is a key, and a detach drops the records. They do hold the buffers and textures they name, a skin's
+  mesh and the name, which the engine may let go of while a frame still draws them.
 - **Only what holds still between writes is a record.** Transforms, bounds, fades and palettes are frame values.
 - **Numbers decide the order.** Each capture and update takes a number before it reads. An older value that arrives late does not replace a newer one.
 - **A changed record finds its readers by its fields** (`Coordinator::FollowRecordChanges`). A table says for each field whether the object must be classified, bound or shaded again.
@@ -304,6 +305,16 @@ publishes. A producer's push wakes it (`SceneRenderer/Scene/SceneWake.h`). A wak
 
 **Prepare on the pool, apply on the lane.** Each heavy phase runs in two parts. The pool evaluates chunks from inputs that do not change, and each chunk writes only its own
 results. The lane then stores them in chunk order. So slots, logs and counters have one writer, and the result does not depend on timing.
+
+Example: a plugin swaps a mesh's shader property.
+
+1. The SWF hook calls `OnSceneWrite`, which captures the leaf's records on the writer's thread (`PushLeafUpdate`).
+2. `SceneTracker` puts them on its stack with a number taken before the read, and wakes the lane.
+3. `CollectEvents` and `ApplyEvents` put them into `SceneMirror`. `FollowRecordChanges` lists what must be classified, bound or shaded again.
+4. `ClassifyObjects` evaluates the object again. `BindObjects` binds it to its pipeline and material slots (a _join_). From then on it is a _resident_.
+5. `ResolveLookups` fetches texture and pipeline indices. `CommitSet` asks `DecideSlot` whether everything is ready, and makes the object a _member_ or notes why it
+   waits.
+6. `PublishIfDue` publishes the tables and the set as one `ScenePublication`. The next frame that installs it draws the object.
 
 ### Persistent draw state
 

@@ -207,7 +207,7 @@ namespace SceneRenderer::Scene
 			if (!target)
 				return;
 			if (auto* object = netimmerse_cast<RE::NiAVObject*>(target)) {
-				ChangeOrder::Push([&] { PushNodeUpdate(object, SceneCapture::NodeRecord::kControllers); }, [&] { PushNode(object); });
+				ChangeOrder::Push([&] { PushNodeUpdate(object, SceneCapture::NodeRecord::kControllers); }, [&] { PushNodeStructure(object); });
 			} else {
 				// An alpha property has no controllers in its record, and its entries are classified again all the same.
 				ChangeOrder::Push([&] { PushPropertyUpdate(netimmerse_cast<RE::BSShaderProperty*>(target), SceneCapture::PropertyRecord::kControllers); },
@@ -219,7 +219,7 @@ namespace SceneRenderer::Scene
 		void OnHavokNodeTransform(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			auto* collision = Arg<RE::NiCollisionObject*>(a_event, 0);
-			PushNode(collision->sceneObject);
+			PushNodeStructure(collision->sceneObject);
 			WriterPublish::OnHavokNode(collision->sceneObject);
 		}
 
@@ -653,7 +653,7 @@ namespace SceneRenderer::Scene
 			else if (geometry && (fields & SWF_FIELD_MESH))
 				PushGeometryUpdate(geometry, SceneCapture::GeometryRecord::kRenderer);
 			if (fields & SWF_FIELD_TRANSFORM)
-				PushNode(node);
+				PushNodeStructure(node);
 			if ((fields & SWF_FIELD_SWITCH_INDEX) && netimmerse_cast<RE::NiSwitchNode*>(node))
 				PushSwitchIndex(node);
 			// A fade node's current fade stored straight, as the engine's fade state machine stores it.

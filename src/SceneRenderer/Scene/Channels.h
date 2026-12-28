@@ -1,7 +1,9 @@
 #pragma once
 
 // The scene's channels: every message between the frame (Scene::FrameView) and the coordinator's passes.
-// Each is lock-free with one producer side and one consumer side. Neither side reads the other's state, only what was sent here.
+// Each is lock-free with one producer side and one consumer side. Work and results cross here. Beside that the scene lane asks IndirectDraws
+// whether an object's pipelines and buffers are ready (FitsScene, ViewSlotReady, PhaseWait) and hands it the publication (PostSnapshotWork).
+// Those functions say which thread may call them.
 
 #include <array>
 #include <atomic>
