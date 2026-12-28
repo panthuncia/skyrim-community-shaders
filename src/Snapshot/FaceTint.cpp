@@ -189,7 +189,8 @@ namespace Snapshot::FaceTint
 		*
 		* A head that PrepareHeadPartForShaders did not make (another plugin's, say) can lack a usable texture. It is given a new one
 		* from CreateRenderTexture, as PrepareHeadPartForShaders makes it, and is added to a_replaced so the materials naming it are
-		* captured again. Its old renderer texture is left alive, since a frame in flight may still bind it.
+		* captured again. Its old renderer texture is left alive: the plugin that gave it to the head may hold it too, and materials
+		* captured with it are drawn until they have been captured again, which nothing reports here.
 		*/
 		std::shared_ptr<Bake> MakeBake(std::byte* a_job, std::vector<RE::NiPointer<RE::NiSourceTexture>>& a_replaced)
 		{
@@ -267,11 +268,16 @@ namespace Snapshot::FaceTint
 			}
 			game.pending.erase(game.pending.begin(), game.pending.begin() + static_cast<std::ptrdiff_t>(finished));
 
-			// The queue's lock is the one AE 27040 and UpdatePending take; the queue may be filled from loader threads.
+			// The queue's lock is the one AE 27040 and UpdatePending take. Loader threads that fill the queue spin on it, so the jobs are only
+			// taken out under it. They belong to whoever took them off the queue.
 			static REL::Relocation<RE::BSSpinLock*> lock{ REL::RelocationID(515577, 401752) };
 			static REL::Relocation<RE::BSTArray<std::byte*>*> queue{ REL::RelocationID(515574, 401749) };
+			std::vector<std::byte*> jobs;
 			lock->Lock();
-			for (auto* job : *queue) {
+			jobs.assign(queue->begin(), queue->end());
+			queue->clear();
+			lock->Unlock();
+			for (auto* job : jobs) {
 				if (!job)
 					continue;
 				if (auto bake = MakeBake(job, replaced)) {
@@ -281,8 +287,6 @@ namespace Snapshot::FaceTint
 				}
 				FreeJob(job);
 			}
-			queue->clear();
-			lock->Unlock();
 			if (tintsReplaced)
 				tintsReplaced(std::move(replaced));
 

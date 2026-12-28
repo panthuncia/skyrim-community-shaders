@@ -3,6 +3,7 @@
 #include "Effects11/SceneHandoff.h"
 #include "Effects11/SettingManager.h"
 #include "Snapshot/FrameSnapshot.h"
+#include "Snapshot/ImageSpaceValues.h"
 #include "Utils/Setting.h"
 
 #include <array>
@@ -29,8 +30,8 @@ public:
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override
 	{
 		return {
-			T("feature.effects11.description", "Effects 11 loads ENBSeries-compatible FX post-processing. Install multiple presets under Data/SKSE/Plugins/CommunityShaders/Effects11/Presets/<Name>/ (each with enbseries.ini + enbseries/), use a classic root/Data enbseries install as Legacy, or ship effects11/ inside a unified Presets pack. Hotswap does not modify root files."),
-			{ T("feature.effects11.key_feature_1", "ENBSeries-compatible FX support"),
+			T("feature.effects11.description", "Effects 11 loads ENB-style FX post-processing. Install multiple presets under Data/SKSE/Plugins/CommunityShaders/Effects11/Presets/<Name>/ (each with enbseries.ini + enbseries/), use a classic root/Data enbseries install as Legacy, or ship effects11/ inside a unified Presets pack. Hotswap does not modify root files."),
+			{ T("feature.effects11.key_feature_1", "Runs ENB-style FX presets. Encrypted presets and effects with geometry shaders are skipped, and the menu names them"),
 				T("feature.effects11.key_feature_2", "Multi-preset library with in-game hotswap"),
 				T("feature.effects11.key_feature_3", "Legacy root/Data enbseries support"),
 				T("feature.effects11.key_feature_4", "Advanced post-processing pipeline"),
@@ -222,7 +223,7 @@ public:
 	static constexpr std::uint32_t kVolumetricRaysBit = 1u;
 	static constexpr std::uint32_t kSunRaysBit = 2u;
 	static constexpr std::uint32_t kMoonRaysBit = 4u;
-	CS::Setting<std::uint32_t> raysToggles = 0;        // EnableVolumetricRays, EnableSunRays and EnableMoonRays, a bit each
+	CS::Setting<std::uint32_t> raysToggles = 0;        // EnableVolumetricRays, EnableSunRays and EnableMoonRays, a bit each. 0 while UseEffect is off
 	CS::Setting<std::uint32_t> shaderCacheClears = 0;  // ClearShaderCache calls: the rays' programs are built again
 
 	/**
@@ -281,24 +282,11 @@ public:
 		float3 volumetricColor{ 0, 0, 0 };
 
 		float worldFOV = 0.0f;                     // the drawn world FOV in degrees, fovOffset included (Util::GetWorldFOVDegrees)
-		RE::ImageSpaceData imageSpace{};           // the ImageSpace manager's data as it is (no base override)
+		Snapshot::ImageSpaceValues imageSpace{};   // the ImageSpace manager's data as it is (no base override)
 		bool multipleLuminanceReferences = false;  // bUseMultipleLuminanceReferences:Display
 		float reinhardWhiteScale = 1.0f;           // fReinhardWhiteScale:Display
 
-		bool operator==(const Block& a_other) const
-		{
-			return hasSky == a_other.hasSky && skyMode == a_other.skyMode && skyHidden == a_other.skyHidden && weatherPct == a_other.weatherPct &&
-			       gameHour == a_other.gameHour && currentWeather == a_other.currentWeather && previousWeather == a_other.previousWeather &&
-			       horizonColor == a_other.horizonColor && hasSun == a_other.hasSun && sunPlaced == a_other.sunPlaced &&
-			       sunVisibility == a_other.sunVisibility && sunBlendValid == a_other.sunBlendValid && sunBlend == a_other.sunBlend &&
-			       sunDirection == a_other.sunDirection && sunOffset == a_other.sunOffset && moonCaster == a_other.moonCaster &&
-			       moonColor == a_other.moonColor && moonDirection == a_other.moonDirection && sunBillboardTan == a_other.sunBillboardTan &&
-			       masserBillboardTan == a_other.masserBillboardTan && secundaBillboardTan == a_other.secundaBillboardTan && worldFOV == a_other.worldFOV &&
-			       scatteringSunColor == a_other.scatteringSunColor && directLightingUngradeScale == a_other.directLightingUngradeScale &&
-			       volumetricContribution == a_other.volumetricContribution && volumetricColor == a_other.volumetricColor &&
-			       std::memcmp(&imageSpace, &a_other.imageSpace, sizeof(imageSpace)) == 0 &&
-			       multipleLuminanceReferences == a_other.multipleLuminanceReferences && reinhardWhiteScale == a_other.reinhardWhiteScale;
-		}
+		bool operator==(const Block&) const = default;
 	};
 
 	/** @brief Fills the block. Game thread. */

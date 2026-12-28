@@ -2,6 +2,7 @@
 
 #include "Features/DrawcallLimitFix/Integrations/TruePBR/TruePBRIntegration.h"
 #include "SceneRenderer/Extensions/Materials.h"
+#include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Shading/MaterialPortVanilla.h"
 
@@ -47,7 +48,7 @@ namespace DCLF::Integrations::TruePBR
 		constexpr auto kWrap = static_cast<std::uint32_t>(RE::BSGraphics::TextureAddressMode::kWrapSWrapT);
 		constexpr auto kClamp = static_cast<std::uint32_t>(RE::BSGraphics::TextureAddressMode::kClampSClampT);
 
-		constexpr std::uint32_t kVSTexcoordOffset = 11;
+		constexpr std::uint32_t kVSTexcoordOffset = VSVariable("TexcoordOffset");
 		constexpr std::uint32_t kCharacterLightSlot = 11;
 		constexpr std::uint32_t kNormalStart = 7;  // TruePBR's landscape normals, t7..t12
 

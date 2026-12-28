@@ -1,6 +1,7 @@
 // The fade write-back. A task on DCLF's executor turns harvested fade events into stores.
 // The main thread writes those stores to the engine nodes at Main::Update's entry.
 
+#include "Features/DrawcallLimitFix/Features/Fades/FadeNodeFields.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
@@ -11,6 +12,7 @@
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
+#include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Gpu/ScenePublish.h"
@@ -23,7 +25,6 @@
 #include <atomic>
 #include <chrono>
 #include <memory>
-#include <mutex>
 #include <vector>
 
 namespace DCLF::Features::Fades
@@ -38,9 +39,8 @@ namespace DCLF::Features::Fades
 			if (lostLines.fetch_add(1, std::memory_order_relaxed) < 200)
 				logger::info("{}", std::format(a_format, std::forward<A>(a_args)...));
 		}
-		// The task holds this lock while it judges, so a census never sees a half-grown appliedFrame or a write-back being destroyed.
-		std::mutex censusMutex;
-		std::atomic<FadeWriteBack*> censusWriteBack{ nullptr };
+		// The last kicked write-back. Weak, so it goes with its scene.
+		org::async::PublishedValue<const std::weak_ptr<const FadeWriteBack>> censusWriteBack;
 
 		FadeScene* CurrentScene()
 		{
@@ -82,20 +82,20 @@ namespace DCLF::Features::Fades
 				continue;
 			// The engine owns the other bits. One exchange, so no reader finds a shown node without any of these.
 			auto* node = static_cast<std::byte*>(store.node);
-			std::atomic_ref<std::uint32_t> flags(*reinterpret_cast<std::uint32_t*>(node + 0xF4));
+			std::atomic_ref<std::uint32_t> flags(*reinterpret_cast<std::uint32_t*>(node + SceneRenderer::Engine::kObjectFlags));
 			for (std::uint32_t seen = flags.load(std::memory_order_relaxed);
 				!flags.compare_exchange_weak(seen, (seen & ~kFadeFlagMask) | store.flags, std::memory_order_relaxed);) {}
-			std::atomic_ref<float>(*reinterpret_cast<float*>(node + 0x130)).store(store.fade, std::memory_order_relaxed);
+			std::atomic_ref<float>(*reinterpret_cast<float*>(node + FadeNodeField::kCurrentFade)).store(store.fade, std::memory_order_relaxed);
 			// amountFade with it: nothing else writes it on a DCLF-written root, and a seed taken from the node later (a placement
 			// snap, a new listing) reads both. A stale 1 beside a currentFade of 0 and the faded-in flag never fades back in.
-			std::atomic_ref<float>(*reinterpret_cast<float*>(node + 0x140)).store(store.amountFade, std::memory_order_relaxed);
+			std::atomic_ref<float>(*reinterpret_cast<float*>(node + FadeNodeField::kAmountFade)).store(store.amountFade, std::memory_order_relaxed);
 			// Only the LOD step and OnVisible otherwise write these, and both skip DCLF-written roots.
 			std::uint32_t fields = SceneCapture::NodeRecord::kFadeCurrent;
 			if (store.lod) {
-				std::atomic_ref<float>(*reinterpret_cast<float*>(node + 0x14C)).store(store.blend, std::memory_order_relaxed);
+				std::atomic_ref<float>(*reinterpret_cast<float*>(node + FadeNodeField::kBlend)).store(store.blend, std::memory_order_relaxed);
 				// The two level bytes (+0x152, +0x153) in one store, so no reader sees one level new and the other old. The LOD type
 				// between them is the engine's, and may be newer than this state.
-				std::atomic_ref<std::uint16_t> levels(*reinterpret_cast<std::uint16_t*>(node + 0x152));
+				std::atomic_ref<std::uint16_t> levels(*reinterpret_cast<std::uint16_t*>(node + FadeNodeField::kLodLevel));
 				for (std::uint16_t seen = levels.load(std::memory_order_relaxed);
 					!levels.compare_exchange_weak(seen, static_cast<std::uint16_t>((store.levels & ~0xF00u) | (seen & 0xF00u)), std::memory_order_relaxed);) {}
 				fields |= SceneCapture::NodeRecord::kFadeLevel;
@@ -148,10 +148,8 @@ namespace DCLF::Features::Fades
 		if (!fades || !fades->fadeWriteBack)
 			return;
 		auto& writeBack = *fades->fadeWriteBack;
-		if (censusWriteBack.load(std::memory_order_relaxed) != &writeBack) {
-			std::lock_guard lock(censusMutex);
-			censusWriteBack.store(&writeBack, std::memory_order_relaxed);
-		}
+		if (const auto known = censusWriteBack.Load(); !known || known->lock() != fades->fadeWriteBack)
+			censusWriteBack.Publish(std::make_shared<const std::weak_ptr<const FadeWriteBack>>(fades->fadeWriteBack));
 		// The runs that are done, also those that never commit again: after a pipeline switch or a graph rebuild.
 		writeBack.armed.Submitted([] { return ::RenderGraph::Frame::Retirement::SubmittedPoint(); });
 		writeBack.armed.TakeCompleted(::RenderGraph::Frame::Retirement::Clock()->Completed(), [&](std::uint32_t a_region, std::uint32_t a_frame) {
@@ -180,32 +178,36 @@ namespace DCLF::Features::Fades
 			auto stores = std::make_unique<FadeWriteBack::Stores>();
 			stores->publication = publication;
 			stores->retirement = retirement;
-			// Uncontended outside a diagnostic capture.
-			std::unique_lock censusLock(censusMutex);
+			auto appliedFrame = state.appliedFrame.Load();
+			if (const std::size_t rows = list.rows.size(), held = appliedFrame ? appliedFrame->size() : 0; held < rows) {
+				auto larger = std::make_shared<FadeWriteBack::AppliedFrames>(std::max(rows, held * 2));
+				for (std::size_t root = 0; root < held; ++root)
+					(*larger)[root].store((*appliedFrame)[root].load(std::memory_order_relaxed), std::memory_order_relaxed);
+				state.appliedFrame.Publish(larger);
+				appliedFrame = std::move(larger);
+			}
 			for (auto* batch : batches) {
 				for (const auto& event : batch->events) {
 					if (!tables)
 						break;
-					if (event.root >= state.appliedFrame.size())
-						state.appliedFrame.resize(std::size_t(event.root) + 1, 0u);
+					const std::uint32_t appliedBefore = event.root < list.rows.size() ? (*appliedFrame)[event.root].load(std::memory_order_relaxed) : 0u;
 					// Skip roots listed again since, and events older than the last one applied.
 					if (event.root >= list.rows.size() || list.rows[event.root].generation != event.generation ||
-						!list.nodes[event.root] || batch->frame < state.appliedFrame[event.root]) {
+						!list.nodes[event.root] || batch->frame < appliedBefore) {
 						LogLost("[DCLF] fade write-back: event stale: root {} gen {} (list {} rows, row gen {}, node {}), frame {} applied {}, fade {:.3f}", event.root,
 							event.generation, list.rows.size(), event.root < list.rows.size() ? list.rows[event.root].generation : 0u,
 							event.root < list.rows.size() ? list.nodes[event.root] : nullptr,
-							batch->frame, state.appliedFrame[event.root], event.currentFade);
+							batch->frame, appliedBefore, event.currentFade);
 						state.stale.fetch_add(1, std::memory_order_relaxed);
 						continue;
 					}
-					state.appliedFrame[event.root] = batch->frame;
+					(*appliedFrame)[event.root].store(batch->frame, std::memory_order_relaxed);
 					const std::uint32_t plan = list.rows[event.root].bits & kFadeRootPlanMask;
 					stores->stores.push_back({ const_cast<void*>(list.nodes[event.root]), event.generation, event.flags & kFadeFlagMask, event.currentFade, event.amountFade,
 						plan == kFadeRootLeaf || plan == kFadeRootTree, event.levels, event.blend });
 				}
 				delete batch;
 			}
-			censusLock.unlock();
 			// Stores from an earlier task that were not written yet go first.
 			if (std::unique_ptr<FadeWriteBack::Stores> earlier{ state.ready.exchange(nullptr, std::memory_order_acq_rel) }) {
 				earlier->stores.insert(earlier->stores.end(), stores->stores.begin(), stores->stores.end());
@@ -224,25 +226,19 @@ namespace DCLF::Features::Fades
 			::RenderGraph::Fatal("Drawcall Limit Fix", "the fade write-back was refused by DCLF's executor");
 	}
 
-	void ForgetWriteBackCensus(const FadeWriteBack* a_writeBack)
-	{
-		std::lock_guard lock(censusMutex);
-		if (censusWriteBack.load(std::memory_order_relaxed) == a_writeBack)
-			censusWriteBack.store(nullptr, std::memory_order_relaxed);
-	}
-
 	WriteBackCensus PeekWriteBackCensus()
 	{
 		WriteBackCensus census;
-		std::lock_guard lock(censusMutex);
-		const auto* writeBack = censusWriteBack.load(std::memory_order_relaxed);
+		const auto known = censusWriteBack.Load();
+		const auto writeBack = known ? known->lock() : nullptr;
 		if (!writeBack)
 			return census;
 		const auto& w = *writeBack;
 		census.present = true;
 		census.pendingBatches = w.pendingBatches.load(std::memory_order_relaxed);
 		census.readyStores = w.readyStores.load(std::memory_order_relaxed);
-		census.appliedFrameSize = w.appliedFrame.size();
+		if (const auto frames = w.appliedFrame.Load())
+			census.appliedFrameSize = frames->size();
 		return census;
 	}
 }

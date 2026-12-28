@@ -5,8 +5,8 @@
     python tools/layer-check.py --list     also print every allowed edge between layers, with its include count
 
 Each file under src/ belongs to the first layer whose pattern matches its path. A file may include files of its own layer and of
-the layers its "allow" line names. An include the rules forbid fails, unless the rules file lists it as an exception, with the
-reason it stays. An exception the tree no longer needs fails too, so the list only shrinks.
+the layers its "allow" line names. An include the rules forbid fails, unless the rules file lists it as an exception, under a
+"because" line with the reason it stays. An exception the tree no longer needs fails too, so the list only shrinks.
 """
 import fnmatch
 import os
@@ -23,9 +23,12 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"')
 
 def read_rules():
     layers, allow, exceptions = [], {}, {}
+    reason = ""
     for number, raw in enumerate(RULES.read_text(encoding="utf-8").splitlines(), 1):
         line = raw.split("#", 1)[0].strip()
         if not line:
+            if not raw.strip():
+                reason = ""
             continue
         kind, _, rest = line.partition(" ")
         if kind == "layer":
@@ -34,11 +37,12 @@ def read_rules():
         elif kind == "allow":
             source, _, targets = rest.partition("->")
             allow[source.strip()] = set(targets.split())
+        elif kind == "because":
+            reason = rest.strip()
         elif kind == "except":
-            pair, _, reason = rest.partition(":")
-            source, _, target = pair.partition("->")
-            if not reason.strip():
-                sys.exit(f"{RULES.name}:{number}: an exception needs its reason after ':'")
+            source, _, target = rest.partition("->")
+            if not reason:
+                sys.exit(f"{RULES.name}:{number}: an exception needs a 'because <reason>' line above it, in the same block")
             exceptions[(source.strip(), target.strip())] = number
         else:
             sys.exit(f"{RULES.name}:{number}: unknown line '{kind}'")

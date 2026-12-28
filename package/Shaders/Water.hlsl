@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT AND (LicenseRef-GPL-3.0-with-Modding-Exception WITH GPL-3.0-linking-source-exception)
 // Original code Copyright (c) 2022 Ilya Perapechka (MIT), modifications GPL-3.0 with Modding Exception (see EXCEPTIONS.md)
 
+// Which build is which: docs/development/shader-workflow.md, "Dual-target shaders".
+
 #if defined(UNDERWATERMASK)
 
 #	if defined(CS_ORG_BINDLESS)
@@ -8,7 +10,7 @@
 // which the port writes into the latch's PerFrame words (this form reads no PerFrame). The pixel stage writes 1 and reads nothing.
 // One push block serves both stages.
 #		define ORG_SHARED_CONSTANTS
-#		include "Common/DeviceRef.hlsli"
+#		include "Common/DCLFVertexPull.hlsli"
 #		include "Common/OrgEngineConstants.hlsli"
 #		include "Common/OrgResources.hlsli"
 #		define UNDERWATERMASK_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)
@@ -32,8 +34,7 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 	const DeviceRef indices = DeviceRef(PerGeometryAt.FrameSize, PerGeometryAt.Source);
 	const uint stride = PerGeometryAt.Padding & 0xFFFF;
 	const uint indexNumber = (PerGeometryAt.Padding >> 16) + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(indices, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(indices, indexNumber);
 	const float4 position = asfloat(DeviceLoad(uint4, DeviceRefAdd(vertices, index * stride)));
 
 	VS_OUTPUT vsout;
@@ -247,27 +248,27 @@ struct DCLFWaterObject
 };
 
 // The frame bindings' registers (WaterScene.h: kMaterialPoolRegister, kFrameRowRegister; WaterDraw.h: kObjectRowsRegister).
-static const uint kDCLFWaterMaterialsRegister = 58;
-static const uint kDCLFWaterFrameRegister = 59;
-static const uint kDCLFWaterObjectsRegister = 42;
+static const uint kDCLFWaterMaterialsRegister = 58;  // Mirrors WaterScene::kMaterialPoolRegister
+static const uint kDCLFWaterFrameRegister = 59;      // Mirrors WaterScene::kFrameRowRegister
+static const uint kDCLFWaterObjectsRegister = 42;    // Mirrors kObjectRowsRegister
 // The frame row's float4s (WaterScene::FrameRowEntry).
-static const uint kDCLFWaterFrameQPosAdjust = 0;
-static const uint kDCLFWaterFrameVposOffset = 1;
-static const uint kDCLFWaterFramePosAdjust = 2;
-static const uint kDCLFWaterFrameCameraData = 3;
-static const uint kDCLFWaterFrameSunDir = 4;
-static const uint kDCLFWaterFrameSunColor = 5;
-static const uint kDCLFWaterFrameEye = 6;  // w the reflection timer at the render's game time
-static const uint kDCLFWaterFrameFlowmap = 7;
-static const uint kDCLFWaterFrameUnifiedWaterFlow = 8;
-static const uint kDCLFWaterFrameFlags = 9;          // y 1 in an interior, else 0
-static const uint kDCLFWaterFramePresentation = 10;  // x the game seconds from the material rows' capture to the render's game time
+static const uint kDCLFWaterFrameQPosAdjust = 0;        // Mirrors FrameRowEntry::QPosAdjust
+static const uint kDCLFWaterFrameVposOffset = 1;        // Mirrors FrameRowEntry::VposOffset
+static const uint kDCLFWaterFramePosAdjust = 2;         // Mirrors FrameRowEntry::PosAdjust
+static const uint kDCLFWaterFrameCameraData = 3;        // Mirrors FrameRowEntry::CameraData
+static const uint kDCLFWaterFrameSunDir = 4;            // Mirrors FrameRowEntry::SunDir
+static const uint kDCLFWaterFrameSunColor = 5;          // Mirrors FrameRowEntry::SunColor
+static const uint kDCLFWaterFrameEye = 6;               // Mirrors FrameRowEntry::Eye. W the reflection timer at the render's game time
+static const uint kDCLFWaterFrameFlowmap = 7;           // Mirrors FrameRowEntry::Flowmap
+static const uint kDCLFWaterFrameUnifiedWaterFlow = 8;  // Mirrors FrameRowEntry::UnifiedWaterFlow
+static const uint kDCLFWaterFrameFlags = 9;             // Mirrors FrameRowEntry::Flags. Y 1 in an interior, else 0
+static const uint kDCLFWaterFramePresentation = 10;     // Mirrors FrameRowEntry::Presentation. X the game seconds from the material rows' capture to the render's game time
 // The water flags and descriptor bits ObjectUV and CellTexCoordOffset depend on (Port::EvaluateObject).
-static const uint kDCLFWaterFlagVertexColors = 0x100;
-static const uint kDCLFWaterFlagFlowmap = 0x8000;
+static const uint kDCLFWaterFlagVertexColors = 0x100;  // Mirrors Port::kWaterFlagVertexColors
+static const uint kDCLFWaterFlagFlowmap = 0x8000;      // Mirrors Port::kWaterFlagFlowmap
 // CS's bit (WaterScene::kRowGlobalCube): the material reads the global reflection cube, the frame's kREFLECTIONS at GlobalCubeMapTex.
-static const uint kDCLFWaterFlagGlobalCube = 0x80000000;
-static const uint kDCLFWaterDescriptorFlowmap = 1u << 9;
+static const uint kDCLFWaterFlagGlobalCube = 0x80000000;  // Mirrors WaterScene::kRowGlobalCube
+static const uint kDCLFWaterDescriptorFlowmap = 1u << 9;  // Mirrors Flag::kFlowmap
 
 // The descriptor index the frame record holds for register a_register (DrawBindings::textures).
 uint DCLFWaterFrameIndex(uint a_register) { return DCLFFrameRecordWord(kDCLFRecordTextures + 4 * a_register); }
@@ -711,8 +712,7 @@ VS_INPUT WaterPullVertex(uint a_vertexID)
 {
 	DCLFDrawVertexLayout = WaterDraw.VertexLayout;
 	const uint indexNumber = WaterDraw.FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(WaterDraw.IndexAddress, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(WaterDraw.IndexAddress, indexNumber);
 	DCLFStream first = { WaterDraw.VertexAddress, WaterDraw.VertexStride };
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	return WaterPulledInput(index, first, second);
@@ -725,19 +725,13 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 }
 #		elif defined(DCLF_PULLED)
 // The deferred ranges' plain draws: SV_VertexID is the geometry's vertex index (the index pool's indices, vertex offset 0), and the
-// draw's sequence holds its geometry's two vertex buffer views (ref, size, stride) at bytes 24 and 40.
+// draw's sequence holds its geometry's two vertex buffer views (DCLFSequenceStream).
 VS_OUTPUT DCLFWaterPulledVertex(uint a_index, uint a_instance)
 {
 	const DeviceRef sequence = DCLFWaterSequence(a_instance);
 	DCLFWaterVertexStatics();
 	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
-	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));
-	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));
-	DCLFStream first, second;
-	first.address = vertexBuffer.xy;
-	first.stride = vertexBuffer.w;
-	second.address = streamBuffer.xy;
-	second.stride = streamBuffer.w;
+	const DCLFStream first = DCLFSequenceStream(sequence, 0), second = DCLFSequenceStream(sequence, 1);
 	VS_OUTPUT vsout = WaterVertex(WaterPulledInput(a_index, first, second));
 	vsout.DCLFDrawInstance = a_instance;
 	return vsout;
@@ -748,19 +742,7 @@ VS_OUTPUT main(uint a_index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_
 {
 	DCLF_ADD_START_INSTANCE(a_instance);
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
-	// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
-	// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
-	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (AGENTS.md).
-	[loop] for (uint pass = 0; pass < 64; ++pass)
-	{
-		const uint drawInstance = WaveReadLaneFirst(a_instance);
-		[branch] if (min(drawInstance ^ a_instance, 63u - pass) == 0u)
-		{
-			const bool last = pass == 63u;
-			vsout = DCLFWaterPulledVertex(a_index, last ? a_instance : drawInstance);
-			break;
-		}
-	}
+	DCLF_FOR_EACH_DRAW(a_instance, vsout = DCLFWaterPulledVertex(a_index, drawInstance));
 	return vsout;
 }
 #		else
@@ -2242,19 +2224,7 @@ PS_OUTPUT DCLFWaterPulledPixel(PS_INPUT input, uint a_instance)
 	PS_OUTPUT main(PS_INPUT input) {
 #				if !defined(DCLF_UNKEYED_DRAWS)
 		PS_OUTPUT psout = (PS_OUTPUT)0;
-		// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
-		// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
-		// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (AGENTS.md).
-		[loop] for (uint pass = 0; pass < 64; ++pass)
-		{
-			const uint drawInstance = WaveReadLaneFirst(input.DCLFDrawInstance);
-			[branch] if (min(drawInstance ^ input.DCLFDrawInstance, 63u - pass) == 0u)
-			{
-				const bool last = pass == 63u;
-				psout = DCLFWaterPulledPixel(input, last ? input.DCLFDrawInstance : drawInstance);
-				break;
-			}
-		}
+		DCLF_FOR_EACH_DRAW(input.DCLFDrawInstance, psout = DCLFWaterPulledPixel(input, drawInstance));
 		return psout;
 #				else
 	return DCLFWaterPulledPixel(input, input.DCLFDrawInstance);

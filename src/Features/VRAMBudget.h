@@ -33,7 +33,10 @@ struct VRAMBudget : Feature
 	}
 
 	virtual bool IsCore() const override { return true; }
-	/** @brief On by default, unlike other pre-release core features. */
+	/**
+	* @brief On by default although a pre-release core feature: Texture Streaming and the memory pools keep to the target it sets, so
+	* without it a card with little memory runs over its budget.
+	*/
 	virtual bool IsDisabledByDefault() const override { return false; }
 
 	/** @brief Draws the threshold setting and the current VRAM use. */

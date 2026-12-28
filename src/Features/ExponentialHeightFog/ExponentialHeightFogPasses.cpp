@@ -704,7 +704,7 @@ struct ExponentialHeightFogPasses::Impl
 		const auto dependencies = DependsOn(Vars::DisplaySize(), quality.nearPixelSize, quality.nearSlices, quality.middlePixelSize, quality.middleSlices);
 		// Atmosphere and Fog sets up first (the feature list's order), so its switch can be read here.
 		if (ViewAtmospherePasses::Get().SharedVolumeDependencies().empty())
-			RenderGraph::Fatal(ExponentialHeightFogPasses::kName, "Atmosphere and Fog's render graph path is not set up before the fog's");
+			RenderGraph::Fatal(ExponentialHeightFogPasses::kName, "Atmosphere and Fog must come before Exponential Height Fog in the feature list");
 		auto existenceDependencies = DependsOn(fog.enabled, fog.volumetricFogEnabled, fog.volumetricFogExtinctionScale, fog.fogDensity, fog.fogDensity2);
 		for (const auto& dependency : ViewAtmospherePasses::Get().SharedVolumeDependencies())
 			existenceDependencies.push_back(dependency);
@@ -820,27 +820,27 @@ struct ExponentialHeightFogPasses::Impl
 		const auto& inputs = a_state.shape.observed.inputs;
 		std::uint32_t bound = 0;
 		if (inputs[kDirectionalShadowMap])
-			bound |= 1u;
+			bound |= ExponentialHeightFog::kFogDirectionalShadowMap;
 		if (inputs[kDepth])
-			bound |= 2u | 16u;
+			bound |= ExponentialHeightFog::kFogConservativeDepth | ExponentialHeightFog::kFogPrevConservativeDepth;
 		if (inputs[kEnvIBL] && inputs[kSkyIBL])
-			bound |= 4u;
+			bound |= ExponentialHeightFog::kFogIBL;
 		if (inputs[kProbes])
-			bound |= 8u;
+			bound |= ExponentialHeightFog::kFogSkylighting;
 		if (inputs[kLights] && inputs[kLightList] && inputs[kLightGrid])
-			bound |= 32u;
+			bound |= ExponentialHeightFog::kFogLocalLights;
 		if (inputs[kLocalShadows] && inputs[kLocalShadowMaps])
-			bound |= 64u;
+			bound |= ExponentialHeightFog::kFogLocalShadowCache;
 		if (inputs[kEngineShadowMaps])
-			bound |= 128u;
+			bound |= ExponentialHeightFog::kFogEngineLocalShadows;
 		if (inputs[kShadowHeights])
-			bound |= 256u;
+			bound |= ExponentialHeightFog::kFogTerrainShadows;
 		if (inputs[kCloudShadows])
-			bound |= 512u;
+			bound |= ExponentialHeightFog::kFogCloudShadows;
 		if (inputs[kPhysSkyTransmittance])
-			bound |= 1024u;
+			bound |= ExponentialHeightFog::kFogPhysSkyTransmittance;
 		if (inputs[kPhysSkyShadowVolume] && inputs[kPhysSkyShadowMean])
-			bound |= 2048u;
+			bound |= ExponentialHeightFog::kFogPhysSkyShadowVolume;
 		const std::uint32_t unbound = (data.fog.gridSizeAndFlags.w | data.fog.farGridSizeAndFlags.w) & ~bound;
 		if (unbound && reportedUnbound != &a_state) {
 			reportedUnbound = &a_state;
@@ -929,7 +929,7 @@ struct ExponentialHeightFogPasses::Impl
 			addVolume(true);
 		else
 			add("far.clear", FrameAnchors::PassKind::Compute, [shared] { return std::make_shared<ClearPass>(shared); });
-		client.passes = passes.Take();
+		client.passes = passes.TakeOrFatal("Exponential Height Fog");
 		client.registerResources = [shared](org::RenderGraph& a_graph) {
 			shared->textures->nearVolume.Register(a_graph);
 			shared->textures->farVolume.Register(a_graph);
@@ -1069,7 +1069,8 @@ bool ExponentialHeightFogPasses::Prepass()
 			seen.inputs[kLocalShadowMaps] = { nullptr, std::string(LocalShadowsPasses::kCacheId), true };
 			inputs.localShadows = true;
 		}
-		if (auto* view = fog.BuildEngineLocalShadowData(data.engineShadows)) {
+		if (auto* view = ExponentialHeightFog::EngineLocalShadowMaps()) {
+			data.engineShadows = lightLimitFix.DrawnShadowLights();
 			seen.inputs[kEngineShadowMaps] = ShadowMap(view, "cs.exp-height-fog.engine-shadow-maps");
 			if (!seen.inputs[kEngineShadowMaps])
 				Fatal("the engine's shadow maps cannot be imported");

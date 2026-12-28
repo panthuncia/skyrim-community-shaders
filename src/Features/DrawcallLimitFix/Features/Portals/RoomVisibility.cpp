@@ -14,7 +14,7 @@ namespace DCLF::RoomVisibility
 	namespace
 	{
 		constexpr Engine::Offset kIsRoomVisible{ { 36618 }, { 35608 } };  // Main::IsRoomVisible(main, node)
-		// Its callers, from Ghidra on AE 1.6.1170 and SE 1.5.97: FUN_1402b41a0, Actor::UpdateRefLight and FUN_140771520, each passing the node at +0x30 of the reference's 3D.
+		// Its callers: AE 18894, Actor::UpdateRefLight and AE 41381, each passing the node at +0x30 of the reference's 3D.
 		constexpr std::array<Engine::Offset, 3> kCallSites{ { { { 18894, 0xc8 }, { 18463, 0xc8 } }, { { 19677, 0x22 }, { 19251, 0x22 } }, { { 41381, 0x167 }, { 40367, 0xe4 } } } };
 
 		bool installed = false;

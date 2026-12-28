@@ -53,6 +53,10 @@ void CameraLatencyFix::DrawDeveloperOptions()
 
 void CameraLatencyFix::DrawSettings()
 {
+	if (!CameraLatency::InputTap::Installed())
+		Util::Text::WrappedWarning("%s", T(TKEY("not_installed"),
+											 "Another mod changed the game's input code, so this fix is not running and the settings below do nothing. "
+											 "CommunityShaders.log has the details."));
 	{
 		const bool tdm = CameraLatency::LateLook::TrueDirectionalMovementLoaded();
 		auto _ = Util::DisableGuard(!lateLook || tdm);
@@ -106,9 +110,9 @@ void CameraLatencyFix::DrawDebugSection()
 	ImGui::Text(T(TKEY("debug_corrected"), "Renders: %llu, corrected: %llu, reset at cuts: %llu"), look.renders, look.corrected, look.historyResets);
 	ImGui::Text(T(TKEY("debug_correction"), "Correction: mean %.2f deg, max %.2f deg"), look.meanCorrectionDeg, look.maxCorrectionDeg);
 	ImGui::Text(T(TKEY("debug_lag"), "Game camera behind: mean %.2f deg, max %.2f deg"), look.meanLagDeg, look.maxLagDeg);
-	const auto& locked = look.locked;
-	ImGui::Text(T(TKEY("debug_locked"), "Not corrected: off %llu, not world %llu, menu %llu, camera %llu, input %llu"), locked[1], locked[2], locked[3],
-		locked[4], locked[5]);
+	using Lock = CameraLatency::LateLook::LookLock;
+	ImGui::Text(T(TKEY("debug_locked"), "Not corrected: off %llu, not world %llu, menu %llu, camera %llu, input %llu"), look.LockedBy(Lock::Off),
+		look.LockedBy(Lock::NotWorld), look.LockedBy(Lock::Menu), look.LockedBy(Lock::Camera), look.LockedBy(Lock::Input));
 	ImGui::Text(T(TKEY("debug_yaw_unlocked"), "Third-person yaw unlocked: %s (True Directional Movement: %s)"),
 		CameraLatency::LateLook::YawUnlocked() ? T(TKEY("debug_yes"), "yes") : T(TKEY("debug_no"), "no"),
 		CameraLatency::LateLook::TrueDirectionalMovementLoaded() ? T(TKEY("debug_tdm_loaded"), "loaded") : T(TKEY("debug_tdm_not_loaded"), "not loaded"));
@@ -116,8 +120,16 @@ void CameraLatencyFix::DrawDebugSection()
 
 void CameraLatencyFix::PostPostLoad()
 {
-	CameraLatency::UpdateChain::Install();
-	CameraLatency::InputTap::Install();
+	// Each part needs the other: late look applies the tap's counts at the early poll. So both are checked first, and neither goes in
+	// when another plugin holds one of the sites.
+	const bool poll = CameraLatency::UpdateChain::SiteIsEngines();
+	const bool tap = CameraLatency::InputTap::SiteIsEngines();
+	if (poll && tap) {
+		CameraLatency::UpdateChain::Install();
+		CameraLatency::InputTap::Install();
+	} else {
+		logger::warn("[CameraLatencyFix] the early poll and late look are not installed: the game reads its input itself");
+	}
 	CameraLatency::LateLook::Install();
 }
 

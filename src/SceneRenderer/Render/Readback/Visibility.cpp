@@ -693,7 +693,7 @@ namespace SceneRenderer
 			auto* objectRoot = root ? root->AsNode() : nullptr;
 			if (!objectRoot || Engine::IsHidden(objectRoot))
 				return;
-			// Matches DrawWorld_BuildSceneLists (AE 0x14064bc20). In an exterior it sets every non-hidden child from the third on.
+			// Matches DrawWorld_BuildSceneLists (AE 36643). In an exterior it sets every non-hidden child from the third on.
 			// Children 0 and 1 are list entries whose bit the list cull owns. In an interior only the cell's 3D is a cell root.
 			const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
 			auto* interior = tes ? tes->interiorCell : nullptr;

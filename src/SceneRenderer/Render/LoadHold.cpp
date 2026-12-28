@@ -48,7 +48,7 @@ namespace SceneRenderer::LoadHold
 			Idle,       // no hold
 			Closing,    // menu close kept, last loading screen iterations still present
 			Holding,    // world frames run off screen
-			Releasing,  // close posted, menu open until the UI takes it
+			Releasing,  // close on its way, menu open until the UI takes it
 		};
 
 		// The pass after the one that walked the load's cells joins the first frame's culls, so a publication whose pass took the frame
@@ -285,7 +285,7 @@ namespace SceneRenderer::LoadHold
 			if (a_publication)
 				for (std::size_t why = 0; why < kSetWaitReasons; ++why)
 					if (const auto count = a_publication->waiting[why])
-						text += fmt::format("{}{} {}{}", text.empty() ? "" : ", ", kSetWaitReasonNames[why], count, (kSetTransientWaits >> why) & 1u ? "" : " (not waited for)");
+						text += fmt::format("{}{} {}{}", text.empty() ? "" : ", ", kSetWaits[why].name, count, kSetWaits[why].transient ? "" : " (not waited for)");
 			return text.empty() ? "none" : text;
 		}
 
@@ -294,7 +294,7 @@ namespace SceneRenderer::LoadHold
 			std::string peaks;
 			for (std::size_t why = 0; why < kSetWaitReasons; ++why)
 				if (hold.peakWaiting[why])
-					peaks += fmt::format("{}{} {} in {} frames", peaks.empty() ? "" : ", ", kSetWaitReasonNames[why], hold.peakWaiting[why], hold.waitedReasons[why]);
+					peaks += fmt::format("{}{} {} in {} frames", peaks.empty() ? "" : ", ", kSetWaits[why].name, hold.peakWaiting[why], hold.waitedReasons[why]);
 			return fmt::format(
 				"the load's publication {} frames, waiting objects {} frames (at most: {}), claims changing {} frames, draw families {} frames, a "
 				"family's programs or textures {} frames, a view not covered {} frames, geometries not in the scene yet {} frames (at most {}), the startup pipeline step {} frames, window-clip casters {} frames, the map's frame revision {} frames",
@@ -334,13 +334,19 @@ namespace SceneRenderer::LoadHold
 		void Release(const Now& a_now, const char* a_why, bool a_warn)
 		{
 			const bool menu = a_now.menu;
-			// The menu closes at the UI's next pass over its messages.
+			// The menu closes at the UI's next pass over its messages after the main thread posts the close.
 			const bool closes = menu && MenuOpenInFrame();
 			if (!MoveOn(a_now, closes ? HoldState::Releasing : HoldState::Idle))
 				return;
+			// The engine adds messages with no lock on their storage, so only its own thread posts one. A load that begins before the task
+			// runs moves the serial and keeps its own menu open.
 			if (closes)
-				if (auto* queue = RE::UIMessageQueue::GetSingleton())
-					queue->AddMessage(RE::BSFixedString(RE::LoadingMenu::MENU_NAME), RE::UI_MESSAGE_TYPE::kHide, nullptr);
+				GameThread::Write(GameWrite::kLoadingMenuClose, [serial = a_now.serial] {
+					if (Current().serial != serial)
+						return;
+					if (auto* queue = RE::UIMessageQueue::GetSingleton())
+						queue->AddMessage(RE::BSFixedString(RE::LoadingMenu::MENU_NAME), RE::UI_MESSAGE_TYPE::kHide, nullptr);
+				});
 			const double ms = MillisecondsSince(hold.begun.since);
 			const char* mode = menu ? "the loading menu kept open" : hold.begun.reentry ? "a re-entry, the presents held" :
 			                                                                              "the presents held (no loading menu)";
@@ -434,7 +440,7 @@ namespace SceneRenderer::LoadHold
 			hold.peakMissing = (std::max)(hold.peakMissing, missing);
 			if (fresh)
 				for (std::size_t why = 0; why < kSetWaitReasons; ++why)
-					if ((kSetTransientWaits >> why) & 1u) {
+					if (kSetWaits[why].transient) {
 						hold.peakWaiting[why] = (std::max)(hold.peakWaiting[why], publication->waiting[why]);
 						hold.waitedReasons[why] += publication->waiting[why] ? 1u : 0u;
 					}
@@ -510,7 +516,7 @@ namespace SceneRenderer::LoadHold
 			std::string peaks;
 			for (std::size_t why = 0; why < kSetWaitReasons; ++why)
 				if (after.peakWaiting[why])
-					peaks += fmt::format("{}{} {}", peaks.empty() ? "" : ", ", kSetWaitReasonNames[why], after.peakWaiting[why]);
+					peaks += fmt::format("{}{} {}", peaks.empty() ? "" : ", ", kSetWaits[why].name, after.peakWaiting[why]);
 			const bool any = !peaks.empty() || after.familyFrames;
 			if (any || after.logged)
 				logger::info("[DCLF] not ready, not drawn: objects waiting, at most: {}; {} of {} frames with a draw family waiting; last {:.0f} ms",

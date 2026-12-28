@@ -1,5 +1,5 @@
-// Native's lens flares (the engine's gather, SE 100274 / AE 106988, and its parts: AE 0x1414c2a90 the visible flares and their history
-// slots, 0x1414c33b0 a flare's screen position and fade, 0x1414c3810 a sprite's constants), computed by CS and staged as the lens flare
+// Native's lens flares (the engine's gather, SE 100274 / AE 106988, and its parts: AE 106989 the visible flares and their history
+// slots, AE 106993 a flare's screen position and fade, AE 106994 a sprite's constants), computed by CS and staged as the lens flare
 // steps with no engine call. The game inputs come from the snapshot's ImageSpace block; the lights from the shadow light set the native
 // caster selection made (Shadows/Native/LightSet.h): each kept light with lens flare data, as values. A flare's history (how many frames
 // in a row it was seen, and its texel in kLENSFLAREVIS) is kept per light here, by render frame, where the engine kept it in the light
@@ -9,6 +9,7 @@
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
+#include "EnginePorts/ImageSpace/LensFlareData.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
@@ -16,7 +17,9 @@
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
+#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
+#include "RE/B/BSLensFlareRenderData.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "Snapshot/FrameCamera.h"
@@ -42,9 +45,9 @@ namespace RenderGraph::Engine::ImageSpace
 				constexpr std::uint32_t kSlots = 16;         // kLENSFLAREVIS's texels, one per flare seen
 				constexpr std::uint32_t kNewFlares = 15;     // the gather stops taking flares that need a texel at this many
 				constexpr std::uint32_t kMostFlares = 16;    // and stops after this many flares seen
-				constexpr float kEpsilon = 1.0e-6f;          // DAT_141ad27f8, NiPoint3::Unitize's
-				constexpr float kScreenTolerance = 1.0e-5f;  // DAT_1417afdc4, WorldPtToScreenPt3's
-				constexpr float kAngularFadeBase = 255.0f;   // DAT_141ad29a8
+				constexpr float kEpsilon = 1.0e-6f;          // NiPoint3::Unitize's
+				constexpr float kScreenTolerance = 1.0e-5f;  // WorldPtToScreenPt3's
+				constexpr float kAngularFadeBase = 255.0f;
 				// The sprites' history weights (AE 391126, SE 513347; the same table on both): row (rotation + 4 * (frames seen - 1, at most 3)),
 				// one weight per kLENSFLAREVIS channel, so a flare's visibility averages the frames it was seen in.
 				constexpr std::array<std::array<float, 4>, 16> kHistoryWeights{ {
@@ -94,7 +97,7 @@ namespace RenderGraph::Engine::ImageSpace
 					return state;
 				}
 
-				/** @brief NiPoint3::Unitize (AE 0x1402b08d0). */
+				/** @brief NiPoint3::Unitize (AE 18829). */
 				RE::NiPoint3 Unitize(const RE::NiPoint3& a_v)
 				{
 					const float length = std::sqrt(a_v.x * a_v.x + a_v.y * a_v.y + a_v.z * a_v.z);
@@ -125,7 +128,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 
 				/**
-				* @brief One frame's flares as the gather (AE 0x1414c2a90) finds them: a flare in view and close enough continues its texel when it
+				* @brief One frame's flares as the gather (AE 106989) finds them: a flare in view and close enough continues its texel when it
 				* was seen the frame before, else waits for a free one. a_lights are the set's lights in the selection's order; those with lens
 				* flare data are the engine's queue. Returns how many flares were seen. a_s.lights becomes this frame's lights.
 				*/
@@ -172,7 +175,6 @@ namespace RenderGraph::Engine::ImageSpace
 							continue;
 						if (waitingCount >= kNewFlares)
 							break;
-						const auto* data = light.lensFlare;
 						if (!light.hasNiLight)
 							continue;
 						const RE::NiPoint3 point{ light.position[0], light.position[1], light.position[2] };
@@ -181,7 +183,7 @@ namespace RenderGraph::Engine::ImageSpace
 							continue;
 						const RE::NiPoint3 offset{ point.x - eye.x, point.y - eye.y, point.z - eye.z };
 						const float distance = std::sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
-						const float past = (std::max)(distance - light.radius * data->fadeDistRadiusScale, 0.0f);
+						const float past = (std::max)(distance - light.radius * light.lensFlare->fadeDistRadiusScale, 0.0f);
 						const float fade = (std::min)(past / a_in.fadeDistance, 1.0f);
 						const auto toLight = Unitize(offset);
 						if (!(0.0f < view.x * toLight.x + view.y * toLight.y + view.z * toLight.z) || !(fade < 1.0f))
@@ -222,7 +224,7 @@ namespace RenderGraph::Engine::ImageSpace
 					return seen;
 				}
 
-				/** @brief A flare's place this frame (AE 0x1414c33b0): its sprites' screen position and rotation, colour, fade and view factor. */
+				/** @brief A flare's place this frame (AE 106993): its sprites' screen position and rotation, colour, fade and view factor. */
 				struct Placement
 				{
 					Float4 position{};       // the sprites' vertex row: screen x, y and z (1 for the sun)
@@ -233,7 +235,7 @@ namespace RenderGraph::Engine::ImageSpace
 				};
 
 				bool Place(const LensFlareInputs& a_in, const WorldSettings& a_world, const Snapshot::CameraView& a_camera, const Light* a_light,
-					const RE::BSLensFlareRenderData& a_data, float a_width, float a_height, Placement& a_out)
+					const LensFlareData& a_data, float a_width, float a_height, Placement& a_out)
 				{
 					const auto& eye = a_camera.position;
 					RE::NiPoint3 point;
@@ -273,22 +275,14 @@ namespace RenderGraph::Engine::ImageSpace
 					return true;
 				}
 
-				/** @brief BSLensFlareSpriteRenderData +0x10: tint, width, height, position, angular fade, opacity, flags. */
-				struct SpriteData
-				{
-					float tint[3];
-					float width, height, position, angularFade, opacity;
-					std::uint32_t flags;  // 1: turns with its angle from the centre; 2: pixel row 0's w is 1
-				};
-
-				/** @brief A sprite's constants (AE 0x1414c3810) as the param's groups hold them: vertex constants 0 and 1, pixel constants 0 to 3. */
+				/** @brief A sprite's constants (AE 106994) as the param's groups hold them: vertex constants 0 and 1, pixel constants 0 to 3. */
 				struct SpriteConstants
 				{
 					std::array<float, 2 * 4> vertex{};
 					std::array<float, 4 * 4> pixel{};
 				};
 
-				SpriteConstants SpriteRows(const LensFlareInputs& a_in, const Placement& a_place, const SpriteData& a_sprite, bool a_sun, std::uint32_t a_seen,
+				SpriteConstants SpriteRows(const LensFlareInputs& a_in, const Placement& a_place, const LensFlareSpriteValues& a_sprite, bool a_sun, std::uint32_t a_seen,
 					std::uint32_t a_slot, std::uint32_t a_rotation, float a_width, float a_height)
 				{
 					SpriteConstants c;
@@ -339,14 +333,32 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 	}
 
+	LensFlareData ReadLensFlare(const RE::BSLensFlareRenderData& a_form)
+	{
+		LensFlareData flare{ .form = &a_form, .fadeDistRadiusScale = a_form.fadeDistRadiusScale, .colorInfluence = a_form.colorInfluence };
+		for (const auto& sprite : a_form.sprites) {
+			const auto* bytes = reinterpret_cast<const std::byte*>(sprite.get());
+			const auto* texture = bytes ? *reinterpret_cast<const std::byte* const*>(bytes + 0x40) : nullptr;
+			if (!texture)
+				continue;
+			auto& out = flare.sprites.emplace_back();
+			std::memcpy(&out.values, bytes + 0x10, sizeof(out.values));
+			// NiTexture +0x48, the renderer's texture, whose view is at +0x10.
+			if (const auto* renderer = *reinterpret_cast<const std::byte* const*>(texture + 0x48))
+				out.view.copy_from(Tripwire::Unwrap(*reinterpret_cast<ID3D11ShaderResourceView* const*>(renderer + 0x10)));
+		}
+		return flare;
+	}
+
 	namespace NativePost
 	{
 		LensFlareInputs ReadLensFlares()
 		{
 			LensFlareInputs in;
-			in.on = *At<const bool>(513349, 391128);                               // ToggleLensFlare's flag
-			in.sun = *At<const RE::BSLensFlareRenderData* const>(527915, 414867);  // the weather's sun lens flare
-			const auto* direction = At<const float>(527924, 414871);               // Sun::Update's direction to the sun
+			in.on = *At<const bool>(513349, 391128);                                                          // ToggleLensFlare's flag
+			if (const auto* sun = *At<const RE::BSLensFlareRenderData* const>(527915, 414867); sun && in.on)  // the weather's sun lens flare
+				in.sun = ReadLensFlare(*sun);
+			const auto* direction = At<const float>(527924, 414871);  // Sun::Update's direction to the sun
 			in.sunDirection = { direction[0], direction[1], direction[2] };
 			in.sunVisibility = *At<const float>(527933, 414878);  // Sun::Update
 			const auto* tint = At<const float>(527934, 414879);   // the sky's sun flare colour
@@ -388,7 +400,7 @@ namespace RenderGraph::Engine::ImageSpace
 					Stage(static_cast<std::size_t>(visibilityEffect), visibility);
 					Chain().lensVisibilityChannel = 0;
 					const auto flare = [&](const Light* a_light) {
-						const auto* data = a_light ? a_light->lensFlare : in.sun;
+						const auto& data = a_light ? a_light->lensFlare : in.sun;
 						Placement place;
 						if (!data || !Place(in, block->world, *camera, a_light, *data, width, height, place))
 							return;
@@ -400,16 +412,11 @@ namespace RenderGraph::Engine::ImageSpace
 							history = found != s.lights.end() ? &*found : &kNone;
 						}
 						for (const auto& sprite : data->sprites) {
-							const auto* bytes = reinterpret_cast<const std::byte*>(sprite.get());
-							const auto* texture = bytes ? *reinterpret_cast<const RE::NiTexture* const*>(bytes + 0x40) : nullptr;
-							if (!texture)
-								continue;
-							SpriteData values;
-							std::memcpy(&values, bytes + 0x10, sizeof(values));
-							const auto c = SpriteRows(in, place, values, data == in.sun, history->seen, history->slot, s.rotation, width, height);
+							const bool sun = in.sun && data->form == in.sun->form;
+							const auto c = SpriteRows(in, place, sprite.values, sun, history->seen, history->slot, s.rotation, width, height);
 							if (const char* why = NativeSteps::BuildRowsFrom(*sprites, c.pixel.data(), static_cast<std::uint32_t>(c.pixel.size() / 4), native.rows))
 								RenderGraph::Fatal("lens flares", std::format("a sprite's pixel rows: {}", why));
-							if (const char* why = NativeSteps::BuildSpriteFrom(*sprites, { width, height }, c.vertex.data(), static_cast<std::uint32_t>(c.vertex.size() / 4), quad, -1, texture,
+							if (const char* why = NativeSteps::BuildSpriteFrom(*sprites, { width, height }, c.vertex.data(), static_cast<std::uint32_t>(c.vertex.size() / 4), quad, -1, sprite.view.get(),
 									native.sprite))
 								RenderGraph::Fatal("lens flares", std::format("a sprite: {}", why));
 							Stage(static_cast<std::size_t>(spriteEffect), sprites);

@@ -30,9 +30,12 @@ namespace CameraLatency::InputTap
 	};
 
 	/**
-	* @brief Starts the input thread and detours the mouse poll's device read. At load. Fatal if the call site's bytes are
-	* not the engine's.
+	* @brief Whether the mouse poll's device read is still the engine's call. False, with a log line, when another plugin patched it: the
+	* tap serves the read without a device call, so the plugin's hook would not run.
 	*/
+	bool SiteIsEngines();
+
+	/** @brief Starts the input thread and hooks the mouse poll's device read. At load, only when SiteIsEngines. */
 	void Install();
 
 	/** @brief Whether Install ran. Any thread. */

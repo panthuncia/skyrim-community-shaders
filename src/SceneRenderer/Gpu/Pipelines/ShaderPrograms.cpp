@@ -84,6 +84,15 @@ namespace SceneRenderer
 		constexpr const char* kUtilitySourcePath = "Data/Shaders/Utility.hlsl";
 		constexpr const char* kShaderDirectory = RenderGraphRuntime::kShaderDirectory;
 
+		/** @brief Which file a stage compiles from: Lighting's, Utility's, or one of a family's own. */
+		enum class SourceKind : std::uint8_t
+		{
+			Lighting,
+			Utility,
+			DrawFamily,
+			ProgramFamily
+		};
+
 		std::wstring Widen(const std::string& a_value)
 		{
 			return std::wstring(a_value.begin(), a_value.end());
@@ -141,11 +150,7 @@ namespace SceneRenderer
 
 			bool operator==(const StageKey&) const = default;
 		};
-		struct StageKeyHash
-		{
-			using is_avalanching = void;
-			std::uint64_t operator()(const StageKey& a_key) const noexcept { return ankerl::unordered_dense::detail::wyhash::hash(&a_key, sizeof(a_key)); }
-		};
+		using StageKeyHash = BytesHash<StageKey>;
 
 		/** @brief One stage's compile. Kept for the process, as the programs are. */
 		struct Stage
@@ -181,7 +186,7 @@ namespace SceneRenderer
 		std::uint8_t remaining = 0;  // stages not completed when requested
 		std::shared_ptr<P> program;  // shared with the builds made from it
 		bool failed = false;
-		std::string error;          // a failed stage's name and messages; empty when a source is missing
+		std::string error;          // a failed stage's name and messages; empty without a compiler
 		std::uint8_t onDemand = 0;  // stages no precompile had asked for
 		std::chrono::steady_clock::time_point requested;
 	};
@@ -205,7 +210,7 @@ namespace SceneRenderer
 
 	bool ShaderPrograms::Enabled() const
 	{
-		return !sourcesMissing && RenderGraphRuntime::Get().ShaderCompiler() != nullptr;
+		return RenderGraphRuntime::Get().ShaderCompiler() != nullptr;
 	}
 
 	std::uint64_t ShaderPrograms::CurrentSourcesGeneration()
@@ -275,42 +280,54 @@ namespace SceneRenderer
 		}
 
 		// The rewrite's game inputs: the material textures, the shadow mask and the rows' samplers.
+		static_assert(PulledSource::kEngineTextures == kPixelTextureSlots && PulledSource::kFeatureTextures == Extensions::kFeatureTextureSlots);
 		PulledSource::Options PulledOptions(const std::unordered_set<std::string>& a_eager)
 		{
 			PulledSource::Options options;
 			for (std::uint32_t r = 0; r < options.materialTexture.size(); ++r)
-				options.materialTexture[r] = (r < kPixelTextureSlots && r != kShadowMaskSlot) || Extensions::FeatureTextureSlotOf(r) >= 0;
+				options.materialTexture[r] = (r < PulledSource::kEngineTextures && r != kShadowMaskSlot) || Extensions::FeatureTextureSlotOf(r) >= 0;
 			options.shadowMaskSlot = kShadowMaskSlot;
-			options.samplerSlots = 16;
 			options.eager = &a_eager;
 			return options;
 		}
 
-		// Empty and logged when the rewrite fails.
-		std::vector<std::byte> PulledLightingSource(std::span<const std::byte> a_source, const PulledSource::Options& a_options)
+		/**
+		 * @brief Reads the file a_path into a_source, and with a_pulled also its form for the pulled builds. DCLF ships these files with CS and
+		 * can't draw without them, so a first read that fails ends the game. On a reload both keep what they hold, the last that worked.
+		 */
+		void ReadSource(std::string_view a_path, bool a_first, std::vector<std::byte>& a_source, std::vector<std::byte>* a_pulled = nullptr,
+			const PulledSource::Options& a_options = {})
 		{
-			const auto result = PulledSource::Rewrite(std::string_view(reinterpret_cast<const char*>(a_source.data()), a_source.size()), a_options);
-			if (!result.error.empty()) {
-				logger::error("[DCLF] Pulled Lighting source: {}", result.error);
-				return {};
+			const auto failed = [&](const std::string& a_why) {
+				if (a_first)
+					::RenderGraph::Fatal("DCLF shaders", a_why);
+				logger::error("[DCLF] shader reload: {}. The version before the edit stays in use", a_why);
+			};
+			auto source = ReadShaderFile(a_path);
+			if (source.empty())
+				return failed(fmt::format("{} is missing or empty", a_path));
+			if (a_pulled) {
+				const auto result = PulledSource::Rewrite(std::string_view(reinterpret_cast<const char*>(source.data()), source.size()), a_options);
+				if (!result.error.empty())
+					return failed(fmt::format("{} can't be rewritten to read its rows: {}", a_path, result.error));
+				logger::info("[DCLF] Pulled source of {}: {} texture, {} sampler and {} block member declarations read from the draw's rows ({} where used)",
+					a_path, result.textures, result.samplers, result.members, result.lazy);
+				a_pulled->resize(result.source.size());
+				std::memcpy(a_pulled->data(), result.source.data(), result.source.size());
 			}
-			logger::info("[DCLF] Pulled Lighting source: {} texture, {} sampler and {} block member declarations read from the draw's rows ({} where used)",
-				result.textures, result.samplers, result.members, result.lazy);
-			std::vector<std::byte> bytes(result.source.size());
-			std::memcpy(bytes.data(), result.source.data(), result.source.size());
-			return bytes;
+			a_source = std::move(source);
 		}
 	}
 
 	/** @brief The shader files of one sources generation. Includes are not listed, since the compiler records what each stage opens. Immutable. */
 	struct ShaderPrograms::Sources
 	{
-		explicit Sources(std::uint64_t a_generation);
+		/** @brief Reads the files. a_previous is the generation before, null for the first. */
+		Sources(std::uint64_t a_generation, const Sources* a_previous);
 
 		std::uint64_t generation = 0;
-		bool missing = false;  // Lighting.hlsl could not be read, so no SPIR-V builds of this generation
 		std::vector<std::byte> source;
-		std::vector<std::byte> pulledSource;  // empty when it could not be made
+		std::vector<std::byte> pulledSource;
 		std::vector<std::byte> utilitySource;
 		std::array<std::vector<std::byte>, kDrawFamilyLanes> drawFamilySources;
 		std::array<std::vector<std::byte>, Extensions::kProgramFamilies> familySources, familyPulledSources;
@@ -320,22 +337,19 @@ namespace SceneRenderer
 		{
 			std::span<const std::byte> source;
 			const char* name = nullptr;
+			SourceKind kind = SourceKind::Lighting;
 			bool pulled = false;
-			bool family = false;
 		};
-		/** @brief a_stage's source in this generation. False when that source is missing. */
-		bool Resolve(const RE::BSShader& a_shader, const ShaderStageSpec& a_stage, Resolved& a_out) const;
+		/** @brief a_stage's source in this generation. */
+		Resolved Resolve(const RE::BSShader& a_shader, const ShaderStageSpec& a_stage) const;
 	};
 
-	ShaderPrograms::Sources::Sources(std::uint64_t a_generation) :
-		generation(a_generation)
+	ShaderPrograms::Sources::Sources(std::uint64_t a_generation, const Sources* a_previous)
 	{
-		source = ReadShaderFile(kSourcePath);
-		if (source.empty()) {
-			logger::error("[DCLF] {} is missing; no SPIR-V builds", kSourcePath);
-			missing = true;
-			return;
-		}
+		if (a_previous)
+			*this = *a_previous;
+		generation = a_generation;
+		const bool first = !a_previous;
 		const auto& dependencies = RenderGraphRuntime::ShaderSourceFiles();
 		const auto eager = PulledSource::EagerRowNames(dependencies);
 		const auto pulledOptions = PulledOptions(eager);
@@ -347,28 +361,18 @@ namespace SceneRenderer
 			DumpStageLine(fmt::format(R"({{"kind":"options","generation":{},"materialTextures":[{}],"shadowMaskSlot":{},"samplerSlots":{},"lazyRows":true}})", a_generation,
 				textures, pulledOptions.shadowMaskSlot, pulledOptions.samplerSlots));
 		}
-		pulledSource = PulledLightingSource(source, pulledOptions);
-		utilitySource = ReadShaderFile(kUtilitySourcePath);
-		if (utilitySource.empty())
-			logger::warn("[DCLF] {} is missing; the shadow views {}", kUtilitySourcePath, LeftOutPhrase(true));
+		ReadSource(kSourcePath, first, source, &pulledSource, pulledOptions);
+		ReadSource(kUtilitySourcePath, first, utilitySource);
 		// Draw families' sources first, then the program families'.
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
 			const auto& family = Extensions::DrawFamilies()[f];
-			if (!family.taken)
-				continue;
-			drawFamilySources[f] = ReadShaderFile(family.sourcePath);
-			if (drawFamilySources[f].empty())
-				logger::warn("[DCLF] {} is missing; {} {}", family.sourcePath, family.name, LeftOutPhrase(false));
+			if (family.taken)
+				ReadSource(family.sourcePath, first, drawFamilySources[f]);
 		}
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {
 			const auto& family = Extensions::ProgramFamilies()[f];
-			if (!family.taken)
-				continue;
-			familySources[f] = ReadShaderFile(family.sourcePath);
-			if (!familySources[f].empty())
-				familyPulledSources[f] = PulledLightingSource(familySources[f], pulledOptions);
-			else
-				logger::warn("[DCLF] {} is missing; {} {}", family.sourcePath, family.name, LeftOutPhrase(false));
+			if (family.taken)
+				ReadSource(family.sourcePath, first, familySources[f], &familyPulledSources[f], pulledOptions);
 		}
 		logger::info("[DCLF] SPIR-V builds of {}: {} shader files seen (sources generation {})", kSourcePath, dependencies.size(), generation);
 		if (ShaderDebug())
@@ -378,19 +382,20 @@ namespace SceneRenderer
 	namespace
 	{
 		// The logs' name of a source.
-		const char* SourceLogName(const char* a_sourceName)
+		const char* SourceLogName(SourceKind a_kind, const RE::BSShader& a_shader)
 		{
-			if (a_sourceName == kSourcePath)
+			const auto type = static_cast<std::uint8_t>(a_shader.shaderType.get());
+			switch (a_kind) {
+			case SourceKind::Lighting:
 				return "Lighting";
-			if (a_sourceName == kUtilitySourcePath)
+			case SourceKind::Utility:
 				return "Utility";
-			for (const auto& family : Extensions::ProgramFamilies())
-				if (family.taken && family.sourcePath.c_str() == a_sourceName)
-					return family.name.c_str();
-			for (const auto& family : Extensions::DrawFamilies())
-				if (family.taken && family.sourcePath.c_str() == a_sourceName)
-					return family.name.c_str();
-			return a_sourceName;
+			case SourceKind::DrawFamily:
+				return Extensions::DrawFamilyOf(Extensions::DrawFamilyOfShader(type)).name.c_str();
+			case SourceKind::ProgramFamily:
+				return Extensions::ProgramFamilyOf(Extensions::FamilyOfShader(type)).name.c_str();
+			}
+			return "";
 		}
 
 		std::uint64_t StageKeyBitOf(Api::ProgramFamily a_family)
@@ -454,8 +459,9 @@ namespace SceneRenderer
 
 		/** @brief A stage's compile request. The lane and the registry's rebuilds share it, so one request means one compiler key. */
 		org::services::ShaderCompileRequest MakeStageRequest(std::span<const std::byte> a_source, const RE::BSShader& a_lighting, const ShaderStageSpec& a_stage, bool a_pulled,
-			bool a_family, const char* a_sourceName, std::uint32_t& a_vertexAttributes)
+			SourceKind a_kind, const char* a_sourceName, std::uint32_t& a_vertexAttributes)
 		{
+			const bool lighting = a_kind == SourceKind::Lighting, utility = a_kind == SourceKind::Utility, family = a_kind == SourceKind::ProgramFamily;
 			const bool a_pixel = a_stage.pixel, a_depthOnly = a_stage.depth;
 			const std::uint32_t a_descriptor = a_stage.descriptor;
 			a_vertexAttributes = 0;
@@ -479,7 +485,7 @@ namespace SceneRenderer
 			request.keepInMemory = false;
 			request.includeDirectories = { kShaderDirectory };
 			// The window caster bit is CS's own, so the engine's defines come from the technique without it.
-			const bool windowCaster = a_sourceName == kUtilitySourcePath && (a_descriptor & kShadowWindowCasterTechnique);
+			const bool windowCaster = utility && (a_descriptor & kShadowWindowCasterTechnique);
 			for (const auto& [name, value] : SIE::ShaderCache::GetCompileDefines(a_lighting, a_pixel ? SIE::ShaderClass::Pixel : SIE::ShaderClass::Vertex,
 					 a_descriptor & (windowCaster ? ~kShadowWindowCasterTechnique : ~0u)))
 				request.defines.push_back({ Widen(name), Widen(value) });
@@ -501,7 +507,7 @@ namespace SceneRenderer
 			// Plain indirect draws fetch their own indices, vertices and per-draw words.
 			if (a_pulled)
 				request.defines.push_back({ L"DCLF_PULLED", L"1" });
-			if (a_pulled && (a_sourceName == kSourcePath || a_family))
+			if (a_pulled && (lighting || family))
 				request.defines.push_back({ L"DCLF_PULLED_ROWS", L"1" });
 			// The pipeline key's runtime descriptors as literals, in place of the pipeline row's words (DCLFObjects.hlsli,
 			// DCLFPermutationVertexDescriptor), so the compiler folds the permutation branches.
@@ -537,9 +543,7 @@ namespace SceneRenderer
 				request.defines.push_back({ Widen(Extensions::ViewEntryOf(Api::ViewSetAt(a_stage.pixelView - 1u)).pixelDefine), L"1" });
 			// On D3D12, a pulled build also reads the pass's bindings itself, rewritten by DxilStages before it compiles.
 			// Other builds keep their registers.
-			const bool utility = a_sourceName == kUtilitySourcePath;
-			const bool drawFamily = Extensions::DrawFamilyOfShader(static_cast<std::uint8_t>(a_lighting.shaderType.get())) != Api::DrawFamily::Count;
-			if (a_pulled && (a_sourceName == kSourcePath || a_family || utility || drawFamily) && !::RenderGraph::ShaderTarget::IsSpirv()) {
+			if (a_pulled && !::RenderGraph::ShaderTarget::IsSpirv()) {
 				request.defines.push_back({ DxilStages::kFrameDefine, L"1" });
 				if (utility)
 					request.defines.push_back({ DxilStages::kShadowFrameDefine, L"1" });
@@ -548,7 +552,7 @@ namespace SceneRenderer
 			// pixel stage reads the rows its draw binds. The other families' stages share those draws and keep their raw reads.
 			if (a_pulled && ::RenderGraph::Backend::BoundDrawRows()) {
 				request.defines.push_back({ L"DCLF_DRAW_RECORD_STRIDE", std::to_wstring(IndirectDrawStride()) });
-				if (a_pixel && !a_depthOnly && a_sourceName == kSourcePath && !compute)
+				if (a_pixel && !a_depthOnly && lighting && !compute)
 					request.defines.push_back({ L"DCLF_BOUND_ROWS", L"1" });
 			}
 			// D3D12 indexes device refs as uniform. Pushed refs and backing slots are constants, and per-sequence refs come from the
@@ -591,12 +595,12 @@ namespace SceneRenderer
 				request.defines.push_back({ L"DCLF_VERTEX_WAVE_ONE_DRAW", L"1" });
 			// The unpulled vertex stages, for the CPU pipeline's pushed draws, take their buffers from the draw's push data. No pipeline has
 			// input assembly.
-			if (!a_pixel && !a_pulled && (a_sourceName == kSourcePath || a_family)) {
+			if (!a_pixel && !a_pulled && (lighting || family)) {
 				request.defines.push_back({ L"DCLF_PULLED_VERTICES", L"1" });
-				a_vertexAttributes = VertexAttributesOf(request.defines, a_sourceName == kSourcePath, a_lighting.shaderType.get());
+				a_vertexAttributes = VertexAttributesOf(request.defines, lighting, a_lighting.shaderType.get());
 			}
 			// A define, so a run without streaming keeps the shaders and pipelines it had.
-			if (a_pixel && !a_depthOnly && (a_sourceName == kSourcePath || std::string_view(a_sourceName).ends_with("/RunGrass.hlsl")) && TextureStreaming::Enabled())
+			if (a_pixel && !a_depthOnly && (lighting || std::string_view(a_sourceName).ends_with("/RunGrass.hlsl")) && TextureStreaming::Enabled())
 				request.defines.push_back({ L"DCLF_TEX_FEEDBACK", L"1" });
 			// Log the first few define sets, to reproduce builds with the DXC command line.
 			static std::atomic<std::uint32_t> logged = 0;
@@ -604,7 +608,7 @@ namespace SceneRenderer
 				std::string text;
 				for (const auto& define : request.defines)
 					text += fmt::format(" -D {}{}{}", Util::WStringToString(define.name), define.value.empty() ? "" : "=", Util::WStringToString(define.value));
-				logger::info("[DCLF] {} build of {} {}{} {:08X} defines:{}", ::RenderGraph::ShaderTarget::FormatName(), SourceLogName(a_sourceName), a_pixel ? (a_depthOnly ? "PS (depth)" : "PS") : "VS",
+				logger::info("[DCLF] {} build of {} {}{} {:08X} defines:{}", ::RenderGraph::ShaderTarget::FormatName(), SourceLogName(a_kind, a_lighting), a_pixel ? (a_depthOnly ? "PS (depth)" : "PS") : "VS",
 					a_pulled ? " (pulled)" : "", a_descriptor, text);
 			}
 			const auto shift = [&](const wchar_t* a_flag, std::uint32_t a_value) {
@@ -623,7 +627,7 @@ namespace SceneRenderer
 					arguments += (i ? "," : "") + JsonString(Util::WStringToString(request.arguments[i]));
 				const std::span<const org::services::ShaderDefine> defines(request.defines);
 				DumpStageLine(fmt::format(R"({{"kind":"stage","source":{},"pixel":{},"depth":{},"pulled":{},"family":{},"descriptor":"{:08X}","target":{},"cs":{},"dclf":{},"arguments":{}]}})",
-					JsonString(a_sourceName), a_pixel, a_depthOnly, a_pulled, a_family, a_descriptor, JsonString(Util::WStringToString(request.target)),
+					JsonString(a_sourceName), a_pixel, a_depthOnly, a_pulled, family, a_descriptor, JsonString(Util::WStringToString(request.target)),
 					JsonDefines(defines.first(communityShadersDefines)), JsonDefines(defines.subspan(communityShadersDefines)), arguments));
 			}
 			return request;
@@ -818,7 +822,7 @@ namespace SceneRenderer
 		return kSourcePath;
 	}
 
-	bool ShaderPrograms::Sources::Resolve(const RE::BSShader& a_shader, const ShaderStageSpec& a_stage, Resolved& a_out) const
+	ShaderPrograms::Sources::Resolved ShaderPrograms::Sources::Resolve(const RE::BSShader& a_shader, const ShaderStageSpec& a_stage) const
 	{
 		const bool utility = a_shader.shaderType.get() == RE::BSShader::Type::Utility;
 		const auto drawFamily = Extensions::DrawFamilyOfShader(static_cast<std::uint8_t>(a_shader.shaderType.get()));
@@ -829,19 +833,19 @@ namespace SceneRenderer
 		const auto f = static_cast<std::size_t>(family);
 		bool pulled = false;
 		(void)StageKeyOf(a_shader, a_stage, pulled);
-		if (missing || (utility && utilitySource.empty()) || (drawBuild && drawFamilySources[d].empty()) ||
-			(familyBuild && (pulled ? familyPulledSources[f] : familySources[f]).empty()) || (pulled && !utility && !drawBuild && !familyBuild && pulledSource.empty()))
-			return false;
-		a_out.source = utility ? utilitySource : drawBuild ? drawFamilySources[d] :
-		                                     familyBuild   ? (pulled ? familyPulledSources[f] : familySources[f]) :
-		                                     pulled        ? pulledSource :
-		                                                     source;
-		a_out.name = utility ? kUtilitySourcePath : drawBuild ? Extensions::DrawFamilyOf(drawFamily).sourcePath.c_str() :
-		                                        familyBuild   ? Extensions::ProgramFamilyOf(family).sourcePath.c_str() :
-		                                                        kSourcePath;
-		a_out.pulled = pulled;
-		a_out.family = familyBuild;
-		return true;
+		Resolved out;
+		out.source = utility ? utilitySource : drawBuild ? drawFamilySources[d] :
+		                                   familyBuild   ? (pulled ? familyPulledSources[f] : familySources[f]) :
+		                                   pulled        ? pulledSource :
+		                                                   source;
+		out.name = utility ? kUtilitySourcePath : drawBuild ? Extensions::DrawFamilyOf(drawFamily).sourcePath.c_str() :
+		                                      familyBuild   ? Extensions::ProgramFamilyOf(family).sourcePath.c_str() :
+		                                                      kSourcePath;
+		out.kind = utility ? SourceKind::Utility : drawBuild ? SourceKind::DrawFamily :
+		                                       familyBuild   ? SourceKind::ProgramFamily :
+		                                                       SourceKind::Lighting;
+		out.pulled = pulled;
+		return out;
 	}
 
 	struct ShaderPrograms::StageCache
@@ -865,7 +869,7 @@ namespace SceneRenderer
 		ankerl::unordered_dense::map<StageKey, std::vector<StageWaiter>, StageKeyHash> waiting;
 		std::vector<StageWaiter> ready;
 
-		// a_created is set when this call made the request. Null when the stage's source is missing.
+		// a_created is set when this call made the request. Null without a compiler.
 		// A stage belongs to one sources generation, so an earlier one is not found.
 		StagePtr Request(ShaderPrograms& owner, const RE::BSShader& shader, const ShaderStageSpec& spec, bool* a_created = nullptr)
 		{
@@ -886,9 +890,9 @@ namespace SceneRenderer
 					return found->second;
 			}
 			auto* compiler = RenderGraphRuntime::Get().ShaderCompiler();
-			Sources::Resolved resolved;
-			if (!compiler || !current->Resolve(shader, spec, resolved))
+			if (!compiler)
 				return {};
+			const auto resolved = current->Resolve(shader, spec);
 			if (configured != compiler) {
 				// Every DCLF request takes requestMutex, so none is submitted before this.
 				compiler->Configure(BuildSubmitter(BuildKind::Stage), BuildSubmitter(BuildKind::Reload));
@@ -897,7 +901,7 @@ namespace SceneRenderer
 			auto stage = std::make_shared<Stage>();
 			stage->key = key;
 			stage->sourcesGeneration = current->generation;
-			RequestStage(*compiler, stage, MakeStageRequest(resolved.source, shader, spec, resolved.pulled, resolved.family, resolved.name, stage->vertexAttributes));
+			RequestStage(*compiler, stage, MakeStageRequest(resolved.source, shader, spec, resolved.pulled, resolved.kind, resolved.name, stage->vertexAttributes));
 			{
 				std::lock_guard lock(mutex);
 				stages.insert_or_assign(key, stage);
@@ -945,8 +949,7 @@ namespace SceneRenderer
 	{
 		const std::uint64_t generation = CurrentSourcesGeneration();
 		if (!sources || sources->generation != generation) {
-			sources = std::make_shared<const Sources>(generation);
-			sourcesMissing.store(sources->missing, std::memory_order_relaxed);
+			sources = std::make_shared<const Sources>(generation, sources.get());
 			// Old stages stay with the entries and builds that hold them, but no request finds them again.
 			std::lock_guard lock(stages->mutex);
 			stages->stages.clear();
@@ -1190,7 +1193,7 @@ namespace SceneRenderer
 		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
 		logger::info(
 			"[DCLF] derived Utility stages: {} techniques ({} shadow from {} caster techniques in {} modes, {} occlusion, refraction); {} stages requested: "
-			"{} already in the store, {} compiled, {} failed, {} asked for earlier by another precompile, {} without a source; {:.0f} ms",
+			"{} already in the store, {} compiled, {} failed, {} asked for earlier by another precompile, {} without a compiler; {:.0f} ms",
 			derived.techniques.size(), derived.shadow, derived.casterBases, Draws::kFirstOcclusionMode, derived.occlusion, requested.size() + unavailable, fromStore,
 			compiled, failed, earlier, unavailable, ms);
 		Util::FinishShaderStoreBatch("DCLF derived stages");
@@ -1578,13 +1581,8 @@ namespace SceneRenderer
 	{
 		auto* compiler = RenderGraphRuntime::Get().ShaderCompiler();
 		const auto current = CurrentSources();
-		if (!compiler || current->missing)
-			return a_done(nullptr, compiler ? fmt::format("{} could not be read", kSourcePath) : std::string("no runtime shader compiler"));
-		// Resolve every source first, so a missing one fails before anything compiles.
-		std::array<Sources::Resolved, N> resolved;
-		for (std::size_t i = 0; i < N; ++i)
-			if (!current->Resolve(a_shader, a_stages[i], resolved[i]))
-				return a_done(nullptr, fmt::format("the source of {} is missing", SourcePathOf(a_shader)));
+		if (!compiler)
+			return a_done(nullptr, "no runtime shader compiler");
 		// Each completion writes its own stage. The last one makes the program.
 		struct Compiles
 		{
@@ -1602,7 +1600,8 @@ namespace SceneRenderer
 		std::array<org::services::ShaderCompileRequest, N> requests;
 		for (std::size_t i = 0; i < N; ++i) {
 			const auto& stage = a_stages[i];
-			requests[i] = MakeStageRequest(resolved[i].source, a_shader, stage, resolved[i].pulled, resolved[i].family, resolved[i].name, compiles->attributes[i]);
+			const auto resolved = current->Resolve(a_shader, stage);
+			requests[i] = MakeStageRequest(resolved.source, a_shader, stage, resolved.pulled, resolved.kind, resolved.name, compiles->attributes[i]);
 			requests[i].abandoned = compiles->done.superseded;
 			requests[i].background = true;
 		}

@@ -37,7 +37,7 @@ namespace
 	};
 }
 
-void GrassCacheReadFix::Install()
+EngineFix::Result GrassCacheReadFix::Install()
 {
 	// mov edx, 40000h; mov r8d, 8; call ScrapHeap::Allocate. The same on SE, AE 1.6 and AE 1.7.
 	constexpr auto allocation = REL::make_pattern<"BA 00 00 04 00 41 B8 08 00 00 00 E8">();
@@ -46,11 +46,11 @@ void GrassCacheReadFix::Install()
 
 	const REL::RelocationID constructor(74607, 76339);
 	if (!REL::verify_code(constructor.address() + kAllocation, allocation)) {
-		logger::warn("[Engine Fixes] {} not applied: unexpected code at the grass cache's read buffer (another mod or an unverified runtime)", GetName());
-		return;
+		return Refuse("unexpected code at the grass cache's read buffer; another mod changed it");
 	}
 	stl::detour_thunk<ReadGroup>(constructor);
-	if (!ReadGroup::func.address())
-		return;
+	if (!Detoured<ReadGroup>())
+		return Refuse("the grass group's constructor could not be hooked");
 	stl::write_thunk_call<AllocateReadBuffer>(constructor.address() + kAllocateCall);
+	return Result::Applied;
 }

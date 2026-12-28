@@ -6,8 +6,7 @@
 
 #define SSSS_N_SAMPLES 21
 
-// Must match SubsurfaceScattering::SkinRects::kMax.
-#define SSS_MAX_SKIN_RECTS 8
+#define SSS_MAX_SKIN_RECTS 8  // Mirrors SkinRects::kMax
 
 #define SSS_SCATTER_MODE_PRE 0
 #define SSS_SCATTER_MODE_POST 1

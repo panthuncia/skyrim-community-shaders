@@ -23,9 +23,9 @@ namespace DCLF::Features::Portals
 {
 	namespace
 	{
-		constexpr Engine::Offset kPortalWalkCallSite{ { 36564, 0x9bf }, { 35571, 0xdb }, { 36564, 0x9d1 } };  // Main::Update -> FUN_1401a43c0, the main camera's portal walk
+		constexpr Engine::Offset kPortalWalkCallSite{ { 36564, 0x9bf }, { 35571, 0xdb }, { 36564, 0x9d1 } };  // Main::Update -> AE 13408, the main camera's portal walk
 		constexpr Engine::Offset kPortalWalk{ { 13408 }, { 13257 } };
-		// The walk's setup (AE 13409, FUN_1401a4a00) is called 0x6E bytes before the walk on every runtime.
+		// The walk's setup (AE 13409) is called 0x6E bytes before the walk on every runtime.
 		constexpr std::uintptr_t kSetupBeforeWalk = 0x6E;
 
 		/**
@@ -39,7 +39,7 @@ namespace DCLF::Features::Portals
 		{
 			std::atomic<bool> skip{ false };
 
-			/** @brief FUN_1401a4a00: occluder states reset and the rooms' world bounds refreshed. Skipped: the rooms' occluders reset here. */
+			/** @brief AE 13409: occluder states reset and the rooms' world bounds refreshed. Skipped: the rooms' occluders reset here. */
 			struct Setup
 			{
 				static void thunk(void* a_tes, void* a_process, std::uint64_t a_arg, bool a_rooms)
@@ -163,7 +163,7 @@ namespace DCLF::Features::Portals
 			return PortalViews::Get().FramePrograms();
 		}
 
-		/** @brief Main::Update's portal walk (FUN_1401a43c0). DCLF's walk follows it with the same camera, before the list build. */
+		/** @brief Main::Update's portal walk (AE 13408). DCLF's walk follows it with the same camera, before the list build. */
 		struct PortalWalk
 		{
 			static void thunk(void* a_tes, void* a_process)

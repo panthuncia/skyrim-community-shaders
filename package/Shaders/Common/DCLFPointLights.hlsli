@@ -5,7 +5,7 @@
 // (SetupGeometry's PointLightPosition, PointLightColor, ShadowLightMaskSelect), but a DCLF pipeline's PerGeometry block is shared by
 // every object it draws. So DCLF latches the frame's point lights into one table at PS b3 (Light Limit Fix's StrictLightData register,
 // unused without it; SceneRenderer/Render/Resources/FrameRecords.cpp, Api::PointLight), and each draw picks its own from the table, as the
-// engine's light selection (FUN_1414fcf80) does for a pass: the shadow lights its object takes (the draw's shadow mask), then the plain
+// engine's light selection (AE 107784) does for a pass: the shadow lights its object takes (the draw's shadow mask), then the plain
 // lights whose sphere meets its bound, at most seven, in the table's order. Requires Common/DCLFObjects.hlsli.
 #if defined(DCLF_BINDLESS_DRAW)
 
@@ -14,8 +14,8 @@
 #		error "DCLF_POINT_LIGHT_TABLE_LIGHTS is DCLF's program build's (ShaderPrograms.cpp)"
 #	endif
 #	define kDCLFMaxPointLights DCLF_POINT_LIGHT_TABLE_LIGHTS
-#	define kDCLFPointLightShadowChannel 0xFFu  // bits 0-7: a shadow light's mask channel + 1; 0 for a plain light
-#	define kDCLFPointLightAffectsLand 0x100u   // a plain light the landscape properties take (BSLight +0x61)
+#	define kDCLFPointLightShadowChannel 0xFFu  // Mirrors kPointLightShadowChannel. Bits 0-7: a shadow light's mask channel + 1; 0 for a plain light
+#	define kDCLFPointLightAffectsLand 0x100u   // Mirrors kPointLightAffectsLand: a plain light the landscape properties take (BSLight +0x61)
 
 struct DCLFPointLight
 {

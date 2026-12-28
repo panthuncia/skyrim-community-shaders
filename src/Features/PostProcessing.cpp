@@ -338,8 +338,7 @@ void PostProcessing::LoadSettings(json& o_json)
 
 void PostProcessing::ProcessSettings(json& o_json)
 {
-	// Scene blends reload every frame, so no info-level log and no per-load SetupResources:
-	// settings-dependent resources are reconciled in Draw.
+	// Scene blends reload every frame, so no info-level log. The post chain's key picks up a setting that needs other textures or passes.
 	logger::debug("Loading post processing settings...");
 
 	for (auto& feat : pipeline) {

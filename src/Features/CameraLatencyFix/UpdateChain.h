@@ -19,7 +19,10 @@
 */
 namespace CameraLatency::UpdateChain
 {
-	/** @brief Hooks PlayerCharacter::Update and the poll job. At load. */
+	/** @brief Whether the poll job's jump is still the engine's. False, with a log line, when another plugin patched it: CS's hook would drop the plugin's. */
+	bool SiteIsEngines();
+
+	/** @brief Hooks PlayerCharacter::Update and the poll job. At load, only when SiteIsEngines. */
 	void Install();
 
 	/** @brief Whether Install ran: PlayerCharacter::Update polls input on a main-only pass of the simulation lane. Any thread. */

@@ -18,6 +18,7 @@ using json = nlohmann::json;
 #include "SharedData.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Utils/MenuState.h"
+#include "Utils/SettingsEdits.h"
 #include <FeatureBuffer.h>
 
 #include <Hooks.h>
@@ -42,20 +43,24 @@ public:
 
 	spdlog::level::level_enum logLevel = spdlog::level::info;
 	bool enableDeveloperMode = false;  ///< Explicit developer mode toggle; also enabled when log level is debug/trace.
+	/** @brief Shader defines, each a name and its value. A list is replaced, never changed, so that a build off the thread can keep its own. */
+	using Defines = std::vector<std::pair<std::string, std::string>>;
+	using DefinesPtr = std::shared_ptr<const Defines>;
+
 	// Guarded by shaderDefinesMutex; read it through GetDefinesString().
 	std::string shaderDefinesString = "";
-	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> shaderDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>();  // the user's defines, then the feature defines; needed to avoid dangling pointers
-	std::vector<std::pair<std::string, std::string>> userShaderDefines;                                                                                                  // parsed from shaderDefinesString
-	std::vector<std::string> featureShaderDefines;                                                                                                                       // set by features through SetFeatureDefine()
+	DefinesPtr shaderDefines = std::make_shared<const Defines>();  // the user's defines, then the feature defines; needed to avoid dangling pointers
+	Defines userShaderDefines;                                     // parsed from shaderDefinesString
+	std::vector<std::string> featureShaderDefines;                 // set by features through SetFeatureDefine()
 	// Guarded by shaderDefinesMutex. Moves when shaderDefines changes; each revision's list is kept (GetDefinesAt).
 	std::uint64_t shaderDefinesRevision = 1;
-	std::vector<std::shared_ptr<const std::vector<std::pair<std::string, std::string>>>> shaderDefinesHistory{ shaderDefines };  // index: revision - 1
+	std::vector<DefinesPtr> shaderDefinesHistory{ shaderDefines };  // index: revision - 1
 	// Guarded by shaderDefinesMutex: the loaded features' common defines as last published, and the whole list the graph's programs build with.
-	std::vector<std::pair<std::string, std::string>> featureCommonDefines;
-	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> commonDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>();
+	Defines featureCommonDefines;
+	DefinesPtr commonDefines = std::make_shared<const Defines>();
 	std::atomic<std::uint64_t> commonDefinesRevision{ 0 };  // moves, under the mutex, before commonDefines or imageSpaceDefines does
 	// Guarded by shaderDefinesMutex: the loaded features' ImageSpace defines as last published.
-	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> imageSpaceDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>();
+	DefinesPtr imageSpaceDefines = std::make_shared<const Defines>();
 	std::mutex shaderDefinesMutex;
 
 	float smoothPresentTimeMs = 0.0f;  ///< EMA-smoothed CPU time blocked in Present, in milliseconds.
@@ -287,28 +292,28 @@ public:
 	 */
 	void SetFeatureDefine(std::string_view name, bool enabled);
 	/** @brief The defines every shader compiles with: the user's, then the feature defines the user did not set. */
-	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> GetDefines();
+	DefinesPtr GetDefines();
 	/**
 	 * @brief Any thread. Moves each time GetDefines() changes, and only then. Graph programs built at an earlier revision are
 	 * built again (RenderGraphRuntime::ServicePipelineReload).
 	 */
 	std::uint64_t GetDefinesRevision();
 	/** @brief Any thread. What every graph program compiles with after its own defines: GetDefines(), then the features' common defines. */
-	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> GetCommonDefines();
+	DefinesPtr GetCommonDefines();
 	/** @brief Any thread. Moves each time GetCommonDefines() or GetImageSpaceDefines() changes, before a build can read the new list. */
 	std::uint64_t GetCommonDefinesRevision() const { return commonDefinesRevision.load(std::memory_order_acquire); }
 	/**
 	 * @brief Any thread. The loaded features' names and options for ImageSpace shaders, as ShaderCache gives them to an engine ImageSpace shader.
 	 * A graph program takes them with RenderGraph::CommonDefines::kImageSpaceFeatures.
 	 */
-	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> GetImageSpaceDefines();
+	DefinesPtr GetImageSpaceDefines();
 	/**
 	 * @brief Render owner. Takes the loaded features' common defines (Feature::GetCommonShaderDefines) and ImageSpace defines as they are now.
 	 * The builds read these lists off the thread, so whoever changes a value that they follow publishes, then reloads the shaders (ShaderCache::Reload does both).
 	 */
 	void PublishCommonDefines();
 	/** @brief Any thread. GetDefines() as it was at a revision, or null for a revision there never was. */
-	std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> GetDefinesAt(std::uint64_t revision);
+	DefinesPtr GetDefinesAt(std::uint64_t revision);
 	/** @brief Returns a copy of the normalized define string; safe to call from any thread. */
 	std::string GetDefinesString();
 
@@ -539,8 +544,8 @@ private:
 	/// carries them over untouched.
 	std::unordered_map<std::string, nlohmann::json> userFeatureEdits;
 	/// Per feature: edits the user handed back to the layers since the last save or load (RestoreFeatureLayers,
-	/// DropEditsUnder). True for the whole feature, else an object naming the settings. The next save drops them.
-	std::unordered_map<std::string, nlohmann::json> releasedFeatureEdits;
+	/// DropEditsUnder). The next save drops them.
+	std::unordered_map<std::string, Util::Settings::ReleasedEdits> releasedFeatureEdits;
 
 	/** @brief Defaults with the enabled Baseline packs applied, for one feature. */
 	nlohmann::json BuildFeatureBase(Feature* feature);

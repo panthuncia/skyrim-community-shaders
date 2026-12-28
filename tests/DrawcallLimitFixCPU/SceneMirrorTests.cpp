@@ -360,7 +360,7 @@ namespace
 		update.sequence = a_number;
 		a_scene.mirror.UpdateTaking(update);
 	}
-	std::uint32_t Changed(SceneMirror::FieldMap& a_changes, const void* a_key, std::uint8_t a_type)
+	std::uint32_t Changed(SceneMirror::FieldMap& a_changes, const void* a_key, RecordType a_type)
 	{
 		const auto it = a_changes.find(SceneMirror::Key(a_key, a_type));
 		return it != a_changes.end() ? it->second : 0u;
@@ -387,12 +387,12 @@ namespace
 		Check(scene.mirror.TakeChanges().empty(), "nor is a write of the value it had");
 		WriteFlags(scene, 5, 2);
 		auto changes = scene.mirror.TakeChanges();
-		Check(changes.size() == 1 && Changed(changes, kProperty, 2) == PropertyRecord::kFlags, "an update's change");
+		Check(changes.size() == 1 && Changed(changes, kProperty, RecordType::Property) == PropertyRecord::kFlags, "an update's change");
 		CaptureSkinned(scene, 6, Skinned(kA, kOldPartition, { 0 }), 3);
 		changes = scene.mirror.TakeChanges();
-		Check(Changed(changes, kProperty, 2) == PropertyRecord::kFlags && Changed(changes, kA, 1) == GeometryRecord::kDismember, "a capture's changes");
-		const auto [type, key] = SceneMirror::TypeOfKey(SceneMirror::Key(kA, 1));
-		Check(type == 1 && key == kA, "a change's key names its record");
+		Check(Changed(changes, kProperty, RecordType::Property) == PropertyRecord::kFlags && Changed(changes, kA, RecordType::Geometry) == GeometryRecord::kDismember, "a capture's changes");
+		const auto [type, key] = SceneMirror::TypeOfKey(SceneMirror::Key(kA, RecordType::Geometry));
+		Check(type == RecordType::Geometry && key == kA, "a change's key names its record");
 	}
 
 	void ASkinsShownPartitions()
@@ -428,7 +428,7 @@ namespace
 		Check(drawn(kA) == kNewPartition && drawn(kB) == kNewPartition, "a partition captured through one geometry is the skin's");
 		Check(!drawn(kC), "a geometry with its own buffers keeps them");
 		auto changes = scene.mirror.TakeChanges();
-		Check((Changed(changes, kB, 1) & GeometryRecord::kSkin) != 0, "the other geometry's change is reported");
+		Check((Changed(changes, kB, RecordType::Geometry) & GeometryRecord::kSkin) != 0, "the other geometry's change is reported");
 		CaptureSkinned(scene, 5, Skinned(Object(13), kOldPartition, { 1 }));
 		Check(drawn(Object(13)) == kNewPartition, "an older capture on the skin takes the newest partition");
 	}
@@ -547,7 +547,7 @@ namespace
 			attach(scene, 5, property(kOverlayMaterial, 1.0f, true));
 			Check(shows(scene, 0.5f, false), "an attach older than its material's values takes them");
 			const auto changes = scene.mirror.TakeChanges();
-			const auto change = changes.find(SceneMirror::Key(kProperty, 2));
+			const auto change = changes.find(SceneMirror::Key(kProperty, RecordType::Property));
 			Check(change != changes.end() && change->second == (PropertyRecord::kMaterialAlpha | PropertyRecord::kMaterialOther), "and they are reported");
 			attach(scene, 8, property(kOverlayMaterial, 0.25f, true));
 			Check(shows(scene, 0.25f, true), "a capture newer than the values read the material itself");

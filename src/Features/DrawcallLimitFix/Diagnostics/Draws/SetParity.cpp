@@ -112,6 +112,10 @@ namespace DCLF::Diagnostics
 		diagnostics.setParityTicket = SetParityCopies().TicketOf(run, a_written);
 	}
 
+	/**
+	 * @brief With CS_DCLF_PARITY only. In order: judge the frames whose copies came in, print the counts every so often, remember this
+	 * frame. It reads only, and never changes a draw.
+	 */
 	void CheckSetParity(const MainEpochDone& a_epoch)
 	{
 		if (a_epoch.depthOnly || !a_epoch.depth)
@@ -133,21 +137,21 @@ namespace DCLF::Diagnostics
 			setParityFrames.pop_front();
 			const auto& words = snapshot.words;
 			const bool drawnByGpu = !words.empty();
-			const std::uint32_t stamp = snapshot.frame & 0x0FFFFFFFu;
+			const std::uint32_t stamp = snapshot.frame & Draws::kFrustumStampMask;
 			const std::size_t frustumWords = snapshot.frustumWords.size();
 			// No stamp of this frame at all means phase 1 wrote no feedback yet.
 			const auto* frustum = std::any_of(snapshot.frustumWords.begin(), snapshot.frustumWords.begin() + std::min(frustumWords, snapshot.flags.size()),
-									  [&](std::uint32_t a_word) { return (a_word & 0x0FFFFFFFu) == stamp; }) ?
+									  [&](std::uint32_t a_word) { return (a_word & Draws::kFrustumStampMask) == stamp; }) ?
 			                          snapshot.frustumWords.data() :
 			                          nullptr;
 			bool damaged = false;
 			const Api::RootListView roots = snapshot.tables ? Extensions::RootListOf(*snapshot.tables) : Api::RootListView{};
 			for (std::size_t o = 0; o < snapshot.flags.size(); ++o) {
 				const std::uint32_t word = o < words.size() ? words[o] : 0u;
-				const bool current = drawnByGpu && (word >> 4) == stamp;
-				const std::uint32_t verdict = current ? (word & 3) : ~0u;
-				const bool depthDrawn = current && (word & 4);
-				const bool colourDrawn = current && (word & 8);
+				const bool current = drawnByGpu && (word >> Draws::kVisibilityStampShift) == stamp;
+				const std::uint32_t verdict = current ? (word & Draws::kVisibilityVerdictMask) : ~0u;
+				const bool depthDrawn = current && (word & Draws::kVisibilityDepthDrawn);
+				const bool colourDrawn = current && (word & Draws::kVisibilityColourDrawn);
 				const std::uint8_t flags = snapshot.flags[o];
 				const bool member = flags & 1;
 				const bool alpha = flags & 4;
@@ -188,9 +192,9 @@ namespace DCLF::Diagnostics
 					// The frustum stamp is set for objects phase 1 found inside, with the fade drop in the top bit. Without the stamp the frustum
 					// rejected it. With it and no drop, the HZB did.
 					const std::uint32_t frustumWord = frustum && o < frustumWords ? frustum[o] : 0u;
-					const bool passedFrustum = (frustumWord & 0x0FFFFFFFu) == stamp;
-					const bool fadeHidden = passedFrustum && (frustumWord & 0x80000000u);
-					if (verdict == 2 && frustum && !colourOnly && (fadeHidden || !passedFrustum) && o < snapshot.inView.size() && snapshot.inView[o]) {
+					const bool passedFrustum = (frustumWord & Draws::kFrustumStampMask) == stamp;
+					const bool fadeHidden = passedFrustum && (frustumWord & Draws::kFrustumFadeHidden);
+					if (verdict == Draws::kVisibilityRejectedFinal && frustum && !colourOnly && (fadeHidden || !passedFrustum) && o < snapshot.inView.size() && snapshot.inView[o]) {
 						// Rejected with its live bound in view. By the frustum means culling read a stale bound. By fade it is only
 						// counted.
 						++(fadeHidden ? counts.fadeHiddenInView : counts.rejectedInView);
@@ -336,11 +340,11 @@ namespace DCLF::Diagnostics
 						} else {
 							// What rejected the run's first frame.
 							const std::uint32_t frustumWord = frustum && o < frustumWords ? frustum[o] : 0u;
-							const bool passedFrustum = (frustumWord & 0x0FFFFFFFu) == stamp;
+							const bool passedFrustum = (frustumWord & Draws::kFrustumStampMask) == stamp;
 							std::uint8_t cls = !current ? 6 : !frustum   ? 5 :
 							                              !passedFrustum ? 1 :
 							                                               4;
-							if (passedFrustum && (frustumWord & 0x80000000u)) {
+							if (passedFrustum && (frustumWord & Draws::kFrustumFadeHidden)) {
 								const std::uint32_t root = roots.RootOf(static_cast<std::uint32_t>(o));
 								cls = root < roots.Size() && roots.nodes[root] ? 2 : 3;
 							}

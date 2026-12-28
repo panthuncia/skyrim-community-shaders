@@ -43,6 +43,7 @@ holds, the end queues the release behind that job, and the row keeps counting th
    `// holder: <row name>`; `tools/check-holders.py` (pre-commit) fails on a new unannotated one.
 2. A hold is let go only through a release lane. Engine references go through `SceneRenderer::EngineReleases`
    (`PushOwner`, `PushReferences`), from any thread: the last release of an engine object runs on the main thread.
+   `EngineReleases` is the scene renderer's way into `Snapshot::Retire`'s engine lane, so both names mean one queue.
 3. A scope's end comes from `Holders` only. Ask `Holders::Open(Scope::World)`, `Left`, or compare a stamp
    (`WorldStamp()` / `Current(stamp)`). Keep no "world ended" flag of your own.
 4. A `World` row has an end. After the end, and whatever it queued, has run, the row counts zero.

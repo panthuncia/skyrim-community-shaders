@@ -58,9 +58,10 @@ namespace Diagnostics::Capture
 
 	/**
 	 * @brief Packages files there already are as a capture without a window: a_write fills the folder on the packaging worker. a_name is
-	 * the manifest's key when it fails. False when a capture runs. Render thread.
+	 * the manifest's key when it fails. a_whenWhole runs once the zip is whole and can no longer be cancelled: only then may the files it
+	 * was made from be deleted. It does not run after a cancel or a failed zip. False when a capture runs. Render thread, a_whenWhole too.
 	 */
-	bool PackageFiles(std::string a_name, std::function<void(Writer&)> a_write);
+	bool PackageFiles(std::string a_name, std::function<void(Writer&)> a_write, std::function<void()> a_whenWhole = {});
 
 	/** @brief The name a capture's zip has until it is whole. Any thread. */
 	std::filesystem::path UnfinishedZip(const std::filesystem::path& a_folder);

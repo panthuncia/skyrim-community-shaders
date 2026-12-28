@@ -15,7 +15,7 @@ namespace SceneRenderer
 	 * @brief The DCLF set: the objects DCLF draws, by phase.
 	 *
 	 * An object is in a phase when it is eligible, takes part in the phase and everything the phase draws it with is ready.
-	 * CommitSet decides it once a frame, and SetSnapshot is the copy other threads read.
+	 * CommitSet decides it once a scene pass, and SetSnapshot is the copy other threads read.
 	 */
 	enum SetPhase : std::uint8_t
 	{
@@ -23,7 +23,7 @@ namespace SceneRenderer
 		kSetCaster = 1u << 1,  // the plain and clamped shadow views (the sun's cascades, spot lights)
 		// Bits 2 and 3 belong to the occlusion maps, declared by features.
 		kSetCasterPoint = 1u << 4,  // the paraboloid shadow views (point lights)
-		// Bits 5 and 6 belong to features' views, such as the reflection and first person.
+									// Bits 5 and 6 belong to features' views, such as the reflection and first person.
 	};
 	/** @brief A feature's view phase is never one of these. */
 	inline constexpr std::uint8_t kCoreSetPhases = kSetMain | kSetCaster | kSetCasterPoint;

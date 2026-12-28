@@ -41,31 +41,67 @@
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
+#include "RenderGraph/Fatal.h"
+
+#include <algorithm>
 #include <array>
+#include <span>
+#include <string_view>
 
 namespace DCLF::Features
 {
+	namespace
+	{
+		/** @brief One feature that must be listed before another, and what depends on it. */
+		struct Order
+		{
+			std::string_view before, after, why;
+		};
+
+		constexpr Order kOrders[]{
+			{ "reflection", "lod", "its early hooks run right after the portals'" },
+			{ "actors", "tree-wind", "actors reserves its move writers before any other feature, which gives them slots 2-4" },
+			{ "actors", "particles", "actors reserves its move writers before any other feature, which gives them slots 2-4" },
+			{ "tree-wind", "texture-transforms", "tree wind's seed pool runs before the texture transforms' pool" },
+			{ "forward", "effects", "the effects' registrations follow the forward passes'" },
+			{ "effects", "particles", "the particles' registrations follow the effects'" },
+			{ "effects", "billboards", "the billboards' registrations follow the effects'" },
+			{ "skins", "effects", "the effects read skins" },
+			{ "skins", "first person", "the first person's registrations follow the skins'" },
+			{ "actors", "first person", "the first person's registrations follow the actors'" },
+			{ "tree-wind", "tree-lod", "tree LOD's table uploads run after tree wind's" },
+			{ "tree-lod", "grass", "grass's scene resources and commit hook run after tree LOD's" },
+			{ "tree-wind", "faces", "the faces' coordinator component runs after this one's" },
+			{ "lod", "faces", "the faces' coordinator component runs after this one's" },
+			{ "decals", "faces", "the faces' coordinator component runs after this one's" },
+		};
+
+		/** @brief Fatal when the list breaks an order above, or names a feature that is not in it. */
+		void CheckOrders(std::span<const Api::Feature> a_features)
+		{
+			const auto place = [&](std::string_view a_name) {
+				const auto found = std::ranges::find(a_features, a_name, &Api::Feature::name);
+				if (found == a_features.end())
+					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("FeatureList.cpp orders \"{}\", which is not in the list", a_name));
+				return found - a_features.begin();
+			};
+			for (const auto& order : kOrders)
+				if (place(order.before) >= place(order.after))
+					::RenderGraph::Fatal("Drawcall Limit Fix",
+						fmt::format("the feature \"{}\" must be listed before \"{}\": {}", order.before, order.after, order.why));
+			if (place("portals") != 0)
+				::RenderGraph::Fatal("Drawcall Limit Fix", "the feature \"portals\" must be listed first: its early hooks and owned-roots observer run before the others'");
+			if (place("fades") + 1 != std::ssize(a_features))
+				::RenderGraph::Fatal("Drawcall Limit Fix", "the feature \"fades\" must be listed last: what it registers runs after every other feature's");
+		}
+	}
+
 	std::span<const Api::Feature> List()
 	{
 		// Moving a feature can change the order of its menu entries and report lines, as well as the order its registrations run in.
-		// Toggles and switches placed at the same anchor are listed in registration order.
-		//
-		// These orders matter:
-		// - Portals is first. Its early hooks and owned-roots observer run before every other feature's.
-		// - Reflection's early hooks run right after Portals'.
-		// - Actors reserves its move writers before any other feature, which gives them slots 2-4.
-		// - Tree wind's seed pool runs before the texture transforms' pool.
-		// - Forward comes before Effects, and Effects before Particles and Billboards.
-		// - Skins and Actors come before First person. Skins also comes before Effects, which reads skins.
-		// - Tree LOD's table uploads run after tree wind's, and Grass's scene resources and commit hook run after Tree LOD's.
-		// - Faces' coordinator component runs after the others', except Fades'. Both act on the slot tables' reset.
-		// - Sky registers nothing with Core (its hooks and its anchors' clients are its own), so its place sets no order; it is before Fades.
-		// - Menu views registers only report lines (its probe's hooks are its own), so its place sets no order either; it is before Fades.
-		// - Water, Blood splatter, Precipitation and Shadow mask are the same kind (the EngineDraws anchor's clients); they are listed after
-		//   Menu views.
-		// - Ray scene reads what the others keep in the tables and writes none of it, so its place sets no order; it is before Fades.
-		// - Fades is last. Its pool, scene resources, commit hook, pass setups, coordinator component and owned-roots observer run after every
-		//   other feature's. Its channels are the last BeforeStructural ones.
+		// Toggles and switches placed at the same anchor are listed in registration order. The orders that matter are kOrders', and
+		// portals is first and fades last: the fades' pool, scene resources, commit hook, pass setups, coordinator component and
+		// owned-roots observer run after every other feature's, and its channels are the last BeforeStructural ones.
 		//
 		// Requests made by name, such as Actors needing the Fades amounts channel, are bound after every install, so they set no order here.
 		static const std::array kFeatures{
@@ -107,6 +143,8 @@ namespace DCLF::Features
 			RayScene::Feature(),
 			Fades::Feature(),
 		};
+		static const bool checked = (CheckOrders(kFeatures), true);
+		(void)checked;
 		return kFeatures;
 	}
 }

@@ -16,7 +16,7 @@ namespace SceneRenderer::Api
 		std::uint32_t indexCount = 0;
 		// The range's geometry slot key: its first segment's record, unique while the shape lives. Null for a whole range.
 		const void* key = nullptr;
-		// Compares triangles only. When the engine rebuilds the runs (FUN_140e31180), the same range can come back with another key.
+		// Compares triangles only. When the engine rebuilds the runs (AE 76791), the same range can come back with another key.
 		bool operator==(const EntryRange& a_other) const { return firstIndex == a_other.firstIndex && indexCount == a_other.indexCount; }
 	};
 

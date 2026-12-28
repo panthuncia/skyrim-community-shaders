@@ -13,9 +13,9 @@ public:
 	/** @brief Binds the settings, so the render graph's frame revisions carry them. */
 	NewFeature();
 
-	virtual inline std::string GetName() override { return "New Feature"; }
+	virtual std::string GetName() override { return "New Feature"; }
 	virtual std::string GetDisplayName() override { return T("feature.new_feature.name", "New Feature"); }
-	virtual inline std::string GetShortName() override { return "NewFeature"; }
+	virtual std::string GetShortName() override { return "NewFeature"; }
 	virtual std::string_view GetCategory() const override { return FeatureCategories::kPostProcessing; }
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override
 	{

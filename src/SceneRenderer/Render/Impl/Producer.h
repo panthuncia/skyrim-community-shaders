@@ -102,7 +102,7 @@ namespace SceneRenderer
 			// Per epoch, whether the selected revision has recordings for the graph as built now.
 			std::array<bool, kMaxEpochs> covered{};
 			// Per epoch, why it is not covered (DecideEpochCoverage).
-			std::array<EngineState, kMaxEpochs> engine{};
+			std::array<NotDrawnReason, kMaxEpochs> notDrawn{};
 			bool explicitBuilds = false;
 			// Uncovered frames happen only while DCLF does not draw or under a load screen.
 			std::uint64_t builds = 0, uncoveredFrames = 0, ticketsReleased = 0;

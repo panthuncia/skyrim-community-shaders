@@ -41,7 +41,7 @@ namespace DCLF::Reports
 			std::string text;
 			for (std::size_t why = 0; why < a_counts.size(); ++why)
 				if (a_counts[why])
-					text += fmt::format("{}{} {}", text.empty() ? "" : ", ", SceneRenderer::kSetWaitReasonNames[why], a_counts[why]);
+					text += fmt::format("{}{} {}", text.empty() ? "" : ", ", SceneRenderer::kSetWaits[why].name, a_counts[why]);
 			return text.empty() ? "nothing" : text;
 		}
 
@@ -373,10 +373,12 @@ namespace DCLF::Reports
 					set.publications, ReasonsText(set.waitingBy), set.firstWaiting.empty() ? "" : "; first: ", set.firstWaiting, set.patchedMember, set.patchedMember ? " <- SET PATCHED" : "", set.leftAfterCommit);
 				V::componentsReportLines(s, Api::ReportPoint::SceneCoordinatorSet, a_sceneFrame);
 				// Why members left, once each, by their commit's verdict.
+				using Leave = Scene::Coordinator::LeaveCause;
 				logger::info(
 					"[DCLF] set leaves by cause: {} left; scene not built {}, no phase to take part in (freed, ineligible, phases off) {}, not bound (the joins "
 					"dropped its membership) {}, waiting {} ({}), its layer partner or a phase of the whole object {}",
-					set.left, set.leftBy[0], set.leftBy[1], set.leftBy[2], set.leftBy[3], ReasonsText(set.leftWaiting), set.leftBy[4]);
+					set.left, set.LeftBy(Leave::NotBuilt), set.LeftBy(Leave::NoPhase), set.LeftBy(Leave::NotBound), set.LeftBy(Leave::Waiting), ReasonsText(set.leftWaiting),
+					set.LeftBy(Leave::Other));
 				// A claim the publication cannot draw is a defect. Claims are never taken back from a publication.
 				if (const auto [undrawn, first] = s.TakeUndrawnClaims(); undrawn)
 					logger::warn("[DCLF] claims published that their records do not draw: {} (first: {}) <- UNDRAWN CLAIM", undrawn, first);

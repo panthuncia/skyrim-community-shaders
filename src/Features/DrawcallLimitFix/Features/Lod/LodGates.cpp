@@ -34,43 +34,43 @@ namespace DCLF::Features::Lod::LodGates
 		// Terrain block: +0x08 land node, +0x10 water node, +0x18 container, +0x21 attached, +0x22 water registered.
 		using Engine::Offset;
 		// Swap call sites. We hide at the attaches and steal at the retirement that follows.
-		inline constexpr Offset kObjectUpgradeAttach{ { 31895, 0x7a }, { 31093, 0x69 } };     // BGSQueuedObjectUpgrade::Func2: FUN_1404fda90(child block), once per ready child
-		inline constexpr Offset kObjectUpgradeRetire{ { 31895, 0xec }, { 31093, 0xbf } };     // ...: FUN_140510a10(parent, 2)
-		inline constexpr Offset kTerrainUpgradeAttach{ { 31875, 0x5b }, { 31083, 0x52 } };    // FUN_140512c90 (terrain upgrade Func2): FUN_140509550(child block)
-		inline constexpr Offset kTerrainUpgradeRetire{ { 31875, 0xc7 }, { 31083, 0x9e } };    // ...: FUN_140510a10(parent, 1)
-		inline constexpr Offset kObjectDowngradeAttach{ { 31904, 0x15 }, { 31097, 0x15 } };   // BGSQueuedObjectDowngrade::Func2: FUN_1404fda90(parent block)
-		inline constexpr Offset kObjectDowngradeRetire{ { 31904, 0x71 }, { 31097, 0x84 } };   // ...: FUN_140510c20(child, 2), once per child
-		inline constexpr Offset kTerrainDowngradeAttach{ { 31884, 0x15 }, { 31087, 0x15 } };  // BGSQueuedTerrainDowngrade::Func2: FUN_140509550(parent block)
-		inline constexpr Offset kTerrainDowngradeRetire{ { 31884, 0x71 }, { 31087, 0x81 } };  // ...: FUN_140510c20(child, 1), once per child
-		// InitialLoad swaps (vtables 0x1418690d8 objects, 0x141869030 terrain) load a node with nothing loaded above it.
+		inline constexpr Offset kObjectUpgradeAttach{ { 31895, 0x7a }, { 31093, 0x69 } };     // BGSQueuedObjectUpgrade::Func2: AE 31581(child block), once per ready child
+		inline constexpr Offset kObjectUpgradeRetire{ { 31895, 0xec }, { 31093, 0xbf } };     // ...: AE 31839(parent, 2)
+		inline constexpr Offset kTerrainUpgradeAttach{ { 31875, 0x5b }, { 31083, 0x52 } };    // AE 31875 (terrain upgrade Func2): AE 31737(child block)
+		inline constexpr Offset kTerrainUpgradeRetire{ { 31875, 0xc7 }, { 31083, 0x9e } };    // ...: AE 31839(parent, 1)
+		inline constexpr Offset kObjectDowngradeAttach{ { 31904, 0x15 }, { 31097, 0x15 } };   // BGSQueuedObjectDowngrade::Func2: AE 31581(parent block)
+		inline constexpr Offset kObjectDowngradeRetire{ { 31904, 0x71 }, { 31097, 0x84 } };   // ...: AE 31840(child, 2), once per child
+		inline constexpr Offset kTerrainDowngradeAttach{ { 31884, 0x15 }, { 31087, 0x15 } };  // BGSQueuedTerrainDowngrade::Func2: AE 31737(parent block)
+		inline constexpr Offset kTerrainDowngradeRetire{ { 31884, 0x71 }, { 31087, 0x81 } };  // ...: AE 31840(child, 1), once per child
+		// InitialLoad swaps (vtables AE 204782 objects, AE 204776 terrain) load a node with nothing loaded above it.
 		// They attach only and retire nothing.
-		inline constexpr Offset kObjectInitialAttach{ { 31908, 0x49 }, { 31100, 0x5c } };   // BGSQueuedObjectInitialLoad::Func2 (0x140513740): FUN_1404fda90(node's block)
-		inline constexpr Offset kTerrainInitialAttach{ { 31888, 0x11 }, { 31090, 0x11 } };  // BGSQueuedTerrainInitialLoad::Func2 (0x140513080): FUN_140509550(item's block)
-		// Forced releases: FUN_14050e430's early return with the LOD roots hidden (tail `jmp` to FUN_140509950) and its full rebuild.
+		inline constexpr Offset kObjectInitialAttach{ { 31908, 0x49 }, { 31100, 0x5c } };   // BGSQueuedObjectInitialLoad::Func2: AE 31581(node's block)
+		inline constexpr Offset kTerrainInitialAttach{ { 31888, 0x11 }, { 31090, 0x11 } };  // BGSQueuedTerrainInitialLoad::Func2: AE 31737(item's block)
+		// Forced releases: AE 31802's early return with the LOD roots hidden (tail `jmp` to AE 31742) and its full rebuild.
 		inline constexpr Offset kRootsHiddenReturn{ { 31802, 0xb4 }, { 31017, 0xb4 } };
-		// AE calls FUN_14050f790(manager, root, .., .., 1). SE inlines it, so the site is the inlined body's first call,
-		// FUN_1404b3f60 (AE's FUN_14050fe10). See FullRebuildSE.
+		// AE calls AE 31828(manager, root, .., .., 1). SE inlines it, so the site is the inlined body's first call,
+		// SE 31048 (AE 31835). See FullRebuildSE.
 		inline constexpr Offset kFullRebuild{ { 31802, 0x37e }, { 31017, 0x381 } };
 		// The call sites' callees.
-		inline constexpr Offset kObjectAttach{ { 31581 }, { 30741 } };       // FUN_1404fda90(block)
-		inline constexpr Offset kTerrainAttach{ { 31737 }, { 30934 } };      // FUN_140509550(block)
-		inline constexpr Offset kRetireRecurse{ { 31840 }, { 31053 } };      // FUN_140510c20(node, bits): FUN_140510a10 on the node and its subtree
-		inline constexpr Offset kRootsHiddenTail{ { 31742 }, { 30939 } };    // FUN_140509950(0)
-		inline constexpr Offset kFullRebuildCallee{ { 31828 }, { 31048 } };  // FUN_14050f790 (SE: FUN_1404b3f60, see kFullRebuild)
+		inline constexpr Offset kObjectAttach{ { 31581 }, { 30741 } };       // AE 31581(block)
+		inline constexpr Offset kTerrainAttach{ { 31737 }, { 30934 } };      // AE 31737(block)
+		inline constexpr Offset kRetireRecurse{ { 31840 }, { 31053 } };      // AE 31840(node, bits): AE 31839 on the node and its subtree
+		inline constexpr Offset kRootsHiddenTail{ { 31742 }, { 30939 } };    // AE 31742(0)
+		inline constexpr Offset kFullRebuildCallee{ { 31828 }, { 31048 } };  // SE inlines AE 31828: see kFullRebuild
 		// Detoured.
-		inline constexpr Offset kLodDrain{ { 31915 }, { 31102 } };           // FUN_140513840: the swaps' drain (Func2s), from FUN_14050e430 under the manager's lock
-		inline constexpr Offset kRetire{ { 31839 }, { 31052 } };             // FUN_140510a10(node, bits): a node's blocks detached and released (1 terrain, 2 objects)
-		inline constexpr Offset kDeactivate{ { 31812 }, { 31026 } };         // FUN_14050ed60: manager deactivated (FUN_14050e250, a worldspace unload, calls it first)
-		inline constexpr Offset kMapHideAll{ { 31857 }, { 31065 } };         // FUN_140511b40(node, show): the map's show or hide of every block
-		inline constexpr Offset kMapEnter{ { 31853 }, { 31062 } };           // FUN_140511680: to the map's fixed levels
-		inline constexpr Offset kMapExit{ { 31854 }, { 31063 } };            // FUN_140511860: back from them (also FUN_14050e430's LOD-off branch)
-		inline constexpr Offset kTerrainCacheFlush{ { 31743 }, { 30940 } };  // FUN_1405099a0(0): the terrain block cache flushed (LOD off, the map)
-		inline constexpr Offset kObjectCacheFlush{ { 31586 }, { 30745 } };   // FUN_1404fdca0(0): the object block cache flushed
-		// The engine's own retirement, as FUN_140510a10 runs it.
-		inline constexpr Offset kDetachObject{ { 31577 }, { 30739 } };    // FUN_1404fd970(block)
-		inline constexpr Offset kDetachTerrain{ { 31739 }, { 30936 } };   // FUN_140509770(block): unregisters its LOD water too
-		inline constexpr Offset kReleaseObject{ { 31633 }, { 30811 } };   // FUN_140501d00(handle): one reference (SE: (cache, handle), Release)
-		inline constexpr Offset kReleaseTerrain{ { 31794 }, { 31007 } };  // FUN_14050d170(handle) (SE: (cache, handle))
+		inline constexpr Offset kLodDrain{ { 31915 }, { 31102 } };           // AE 31915: the swaps' drain (Func2s), from AE 31802 under the manager's lock
+		inline constexpr Offset kRetire{ { 31839 }, { 31052 } };             // AE 31839(node, bits): a node's blocks detached and released (1 terrain, 2 objects)
+		inline constexpr Offset kDeactivate{ { 31812 }, { 31026 } };         // AE 31812: manager deactivated (AE 31801, a worldspace unload, calls it first)
+		inline constexpr Offset kMapHideAll{ { 31857 }, { 31065 } };         // AE 31857(node, show): the map's show or hide of every block
+		inline constexpr Offset kMapEnter{ { 31853 }, { 31062 } };           // AE 31853: to the map's fixed levels
+		inline constexpr Offset kMapExit{ { 31854 }, { 31063 } };            // AE 31854: back from them (also AE 31802's LOD-off branch)
+		inline constexpr Offset kTerrainCacheFlush{ { 31743 }, { 30940 } };  // AE 31743(0): the terrain block cache flushed (LOD off, the map)
+		inline constexpr Offset kObjectCacheFlush{ { 31586 }, { 30745 } };   // AE 31586(0): the object block cache flushed
+		// The engine's own retirement, as AE 31839 runs it.
+		inline constexpr Offset kDetachObject{ { 31577 }, { 30739 } };    // AE 31577(block)
+		inline constexpr Offset kDetachTerrain{ { 31739 }, { 30936 } };   // AE 31739(block): unregisters its LOD water too
+		inline constexpr Offset kReleaseObject{ { 31633 }, { 30811 } };   // AE 31633(handle): one reference (SE: (cache, handle), Release)
+		inline constexpr Offset kReleaseTerrain{ { 31794 }, { 31007 } };  // AE 31794(handle) (SE: (cache, handle))
 		// Data.
 		// Block cache pointers, read only on SE, whose release takes (cache + 0xD0, handle).
 		inline constexpr Offset kObjectCache{ { 402175 }, { 516081 } };
@@ -114,7 +114,7 @@ namespace DCLF::Features::Lod::LodGates
 			return reinterpret_cast<EngineFn>(Base() + a_offset);
 		}
 
-		// Releases one handle reference, as FUN_140510a10 does. SE has no handle-only form, so we pass the cache too.
+		// Releases one handle reference, as AE 31839 does. SE has no handle-only form, so we pass the cache too.
 		void Release(bool a_object, std::uintptr_t a_handle)
 		{
 			const Offset release = a_object ? kReleaseObject : kReleaseTerrain;
@@ -141,7 +141,7 @@ namespace DCLF::Features::Lod::LodGates
 		std::uintptr_t HandleSlot(Kind a_kind) { return a_kind == Kind::Object ? 0x10 : 0x08; }
 		std::uintptr_t MapHandleSlot(Kind a_kind) { return a_kind == Kind::Object ? 0x28 : 0x20; }
 
-		// FUN_140510a10's test before a detach.
+		// AE 31839's test before a detach.
 		bool HandleReady(std::uintptr_t a_handle) { return HandleLoaded(*reinterpret_cast<const volatile std::uint32_t*>(a_handle + 0x0C)); }
 
 		bool Attached(std::uintptr_t a_block, Kind a_kind)
@@ -149,7 +149,7 @@ namespace DCLF::Features::Lod::LodGates
 			return At<const volatile std::uint8_t>(a_block, a_kind == Kind::Object ? 0x11 : 0x21) != 0;
 		}
 
-		// FUN_140510a10's terrain detach also wants the node's level field at most 8 (every LOD level, 4 to 32).
+		// AE 31839's terrain detach also wants the node's level field at most 8 (every LOD level, 4 to 32).
 		bool TerrainLevelDetaches(std::uintptr_t a_node)
 		{
 			return (At<const volatile std::uint32_t>(a_node, 0x40) & 0x7F800000u) <= 0x4000000u;
@@ -175,6 +175,8 @@ namespace DCLF::Features::Lod::LodGates
 
 		// State and token share one word, so an exchange with a stale token on a reused gate fails.
 		// Open, Flipping, Flipped, then Released. Or Open then Forced.
+		// A gate whose new blocks never become drawable still ends: geometry with a verdict counts as ready (GateGeometryReady), a detach
+		// takes a root out of the gate, and one left with no new root is forced here.
 		enum State : std::uint64_t
 		{
 			kFree = 0,
@@ -449,7 +451,7 @@ namespace DCLF::Features::Lod::LodGates
 					a_side.pending.erase(it);
 		}
 
-		// Releases a held block the way FUN_140510a10 would have. Blocks are cached per node, so if the node points at
+		// Releases a held block the way AE 31839 would have. Blocks are cached per node, so if the node points at
 		// the handle again we only drop our reference. During a flip the release waits for a later drain.
 		void ReleaseHeld(EngineSide& a_side, const Block& a_block, bool a_force)
 		{
@@ -457,7 +459,7 @@ namespace DCLF::Features::Lod::LodGates
 				a_side.deferred.push_back(a_block);
 				return;
 			}
-			// FUN_140510a10's memory context, so the engine's allocation accounting treats this release as its own.
+			// AE 31839's memory context, so the engine's allocation accounting treats this release as its own.
 			const Engine::ScopedMemoryContext context(0x55);
 			const auto handoff = a_block.handoff.load(std::memory_order_relaxed);
 			const bool reused = At<std::uintptr_t>(a_block.node, HandleSlot(a_block.kind)) == a_block.handle ||
@@ -601,7 +603,7 @@ namespace DCLF::Features::Lod::LodGates
 		}
 
 		// Hides a block before its attach, unless it is already attached, since a shown block must not go dark.
-		// FUN_140509550 attaches only a loaded terrain block, so the hide is undone when the attach did nothing.
+		// AE 31737 attaches only a loaded terrain block, so the hide is undone when the attach did nothing.
 		template <class F>
 		void OnAttach(std::uintptr_t a_block, Kind a_kind, std::uint32_t a_retireCalls, F&& a_original)
 		{
@@ -704,7 +706,7 @@ namespace DCLF::Features::Lod::LodGates
 				held.nodes = BlockNodes(block, kind);
 				if (b.retiring) {
 					HandOff(side, block);
-					slot = 0;  // FUN_140510a10 now skips the detach and release, and the reference is ours
+					slot = 0;  // AE 31839 now skips the detach and release, and the reference is ours
 					b.outgoing.push_back(held);
 				} else if (flipping) {
 					slot = 0;
@@ -767,7 +769,7 @@ namespace DCLF::Features::Lod::LodGates
 				return;
 			}
 			b.retiring = !b.incoming.empty();
-			a_original(a_node, a_bits);  // reaches the Retire detour, directly or through FUN_140510c20
+			a_original(a_node, a_bits);  // reaches the Retire detour, directly or through AE 31840
 			b.retiring = false;
 			if (--b.expected == 0)
 				Emit(b);
@@ -825,7 +827,7 @@ namespace DCLF::Features::Lod::LodGates
 		using ObjectInitialAttach = InitialAttach<Kind::Object>;
 		using TerrainInitialAttach = InitialAttach<Kind::Terrain>;
 
-		// FUN_140510a10(parent, bits) in an upgrade, FUN_140510c20(child, bits) per child in a downgrade.
+		// AE 31839(parent, bits) in an upgrade, AE 31840(child, bits) per child in a downgrade.
 		template <int Site>
 		struct SwapRetire
 		{
@@ -910,7 +912,7 @@ namespace DCLF::Features::Lod::LodGates
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-		// FUN_14050e430 returns early in an interior or with the roots hidden. The drain does not run, so we flush here.
+		// AE 31802 returns early in an interior or with the roots hidden. The drain does not run, so we flush here.
 		struct RootsHidden
 		{
 			static std::uint64_t thunk(std::uint64_t a_arg)
@@ -920,7 +922,7 @@ namespace DCLF::Features::Lod::LodGates
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-		// Hooks only the full rebuild call at 0x14050e7ae. The round-robin update also passes 1 to FUN_14050f790 near the player.
+		// Hooks only the full rebuild call at AE 31802+0x37e. The round-robin update also passes 1 to AE 31828 near the player.
 		struct FullRebuild
 		{
 			static void thunk(std::uintptr_t a_manager, std::uintptr_t a_root, std::uintptr_t a_cell, std::uintptr_t a_player, std::uint8_t a_full)
@@ -930,7 +932,7 @@ namespace DCLF::Features::Lod::LodGates
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-		// SE inlines FUN_14050f790, so we hook its first call instead. The flush still runs before the rebuild's work.
+		// SE inlines AE 31828, so we hook its first call instead. The flush still runs before the rebuild's work.
 		struct FullRebuildSE
 		{
 			static void thunk(std::uintptr_t a_root, std::uintptr_t a_position, std::uintptr_t a_player, std::uint32_t a_flags)

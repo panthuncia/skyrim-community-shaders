@@ -560,6 +560,9 @@ void EditorWindow::OpenCellLighting(RE::TESObjectCELL* cell, bool notify)
 	if (!cell)
 		return;
 	if (!currentCellLightingWidget || currentCellLightingWidget->cell != cell) {
+		// The old widget's queued applies still use it, so it goes through their queue, after them.
+		if (currentCellLightingWidget)
+			GameThread::Write(GameWrite::kEditorReleaseWidget, [old = std::shared_ptr<CellLightingWidget>(std::move(currentCellLightingWidget))] {});
 		currentCellLightingWidget = std::make_unique<CellLightingWidget>(cell);
 		currentCellLightingWidget->CacheFormData();
 		currentCellLightingWidget->Load(notify);
@@ -2163,7 +2166,7 @@ namespace
 void EditorWindow::DropForms()
 {
 	if (HasUnsavedChanges())
-		logger::warn("[CS Editor] the game loads its data again: unsaved changes are lost");
+		logger::warn("[CSEditor] the game loads its data again: unsaved changes are lost");
 	open = false;
 	promptedTool = nullptr;
 	toolPromptProceed = nullptr;

@@ -65,15 +65,16 @@ public:
 	*  segment and includes it in its revision. */
 	enum class Segment : std::uint32_t
 	{
-		ZPrepass,          // Drawcall Limit Fix's depth, inside Main::RenderDepth after the world's depth draws, before kPOST_ZPREPASS_COPY
-		MainOpaque,        // Drawcall Limit Fix's colour, where the main pass's opaque batches end
-		ShadowView,        // Drawcall Limit Fix's shadow casters, inside one shadow view's draw
-		SkyOcclusion,      // Drawcall Limit Fix's variant of Skylighting's occlusion map
-		Reflection,        // Drawcall Limit Fix's water reflection faces, after the engine's face render (TESWaterReflections::Update)
-		Forward,           // Drawcall Limit Fix's forward epoch: blended Lighting, at the engine's blended draw after the composite
-		FirstPersonDepth,  // Drawcall Limit Fix's first-person depth, at RenderDepth's first-person draw, before kPOST_ZPREPASS_COPY
-		FirstPerson,       // Drawcall Limit Fix's first-person colour, at Main::RenderFirstPersonView's accumulator render
-		TerrainBake,       // Drawcall Limit Fix's land for Extended Materials' terrain virtual texture, after its depth, in frames that bake pages
+		// The scene renderer's slots of the frame. This header knows no more of the renderer than their names and order: Features/DrawcallLimitFix/Schedule/Frame.cpp lists the passes of each.
+		ZPrepass,          // the main view's depth, after the shadow maps and the depth clear. The first-person depth goes in after it
+		MainOpaque,        // the opaque world's G-buffer, after the Prepass clients and the sky
+		ShadowView,        // every shadow view's casters, before the main depth
+		SkyOcclusion,      // Skylighting's occlusion map
+		Reflection,        // the water reflection's faces
+		Forward,           // the blended objects, over the lit world and the water
+		FirstPersonDepth,  // the first-person view's depth
+		FirstPerson,       // the first-person view's colour, after the sun query
+		TerrainBake,       // land for Extended Materials' terrain virtual texture, after the main depth, in frames that bake pages
 		// The CS stages' epochs, one per RenderGraph::Frame::SegmentId in that order.
 		Declared,
 		Count = Declared + RenderGraph::Frame::kSegments

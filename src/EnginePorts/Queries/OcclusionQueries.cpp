@@ -43,7 +43,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 			std::uint64_t tag = 0;
 			std::uint32_t value = 0;
 			std::uint32_t last = 0;
-			std::shared_ptr<Ring> ring;
+			std::shared_ptr<Ring> ring;  // possibly the last reference; see Globals::mutex
 			std::uint32_t range = 0;
 			std::uint64_t generation = 0;
 			std::uint32_t reads = 0, notReady = 0, minimum = UINT32_MAX, maximum = 0;
@@ -57,6 +57,8 @@ namespace RenderGraph::Engine::OcclusionQueries
 
 		struct Globals
 		{
+			// The order is RunSlotsRegistry's lock, this one, a ring's chunkMutex: the registry calls MoveRun and DropRun under its own.
+			// ~State takes the registry's lock, so a slot's ring is let go only after this one, and never below MoveRun or DropRun.
 			std::mutex mutex;
 			std::array<Slot, kSlots> slots;
 			Counters counters;
@@ -75,13 +77,12 @@ namespace RenderGraph::Engine::OcclusionQueries
 			return log;
 		}
 
-		/** @brief Mutex held. */
+		/** @brief Mutex held. The ring stays in the slot until Take or the next Bracket lets it go outside the locks. */
 		void Deliver(Slot& a_slot, std::uint32_t a_value)
 		{
 			a_slot.value = a_value;
 			a_slot.last = a_value;
 			a_slot.ready = true;
-			a_slot.ring.reset();
 		}
 
 		/** @brief Mutex held. */
@@ -215,7 +216,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 				if (a_index < 0 || a_index >= static_cast<std::int32_t>(kSlots))
 					return nullptr;
 				auto& slot = a_globals.slots[a_index];
-				return slot.ring.get() == &a_ring && slot.range == a_range && slot.generation == run.generation ? &slot : nullptr;
+				return !slot.ready && slot.ring.get() == &a_ring && slot.range == a_range && slot.generation == run.generation ? &slot : nullptr;
 			};
 			// A stage run not yet submitted is not ready until the stage submits it or its lease comes round.
 			if (!run.submitted && !run.unresolved && !a_retired)
@@ -379,6 +380,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 		// under the registry's.
 		::RenderGraph::RunSlotsRegistry::NoteStored(&state->mover, range);
 		auto& globals = Get();
+		std::array<std::shared_ptr<State>, kSlots> replaced;  // let go after the lock
 		const std::scoped_lock lock(globals.mutex);
 		if (state->runs.size() <= range)
 			state->runs.resize(static_cast<std::size_t>(range) + 1);
@@ -407,7 +409,8 @@ namespace RenderGraph::Engine::OcclusionQueries
 			auto& slot = globals.slots[index];
 			if (!slot.begun)
 				continue;
-			slot.ring = state;
+			if (slot.ring != state)
+				replaced[index] = std::exchange(slot.ring, state);
 			slot.range = range;
 			slot.generation = run.generation;
 		}
@@ -475,13 +478,14 @@ namespace RenderGraph::Engine::OcclusionQueries
 		slot(a_slot)
 	{
 		auto& globals = Get();
+		std::shared_ptr<Ring> released;  // let go after the lock
 		const std::scoped_lock lock(globals.mutex);
 		auto& entry = globals.slots[slot];
 		entry.begun = true;
 		entry.ready = false;
 		entry.taken = false;
 		entry.tag = a_tag;
-		entry.ring.reset();
+		released = std::move(entry.ring);
 	}
 
 	Bracket::~Bracket()
@@ -521,14 +525,13 @@ namespace RenderGraph::Engine::OcclusionQueries
 	bool Take(std::int32_t a_slot, std::uint32_t& a_count, std::uint64_t& a_tag)
 	{
 		auto& globals = Get();
+		std::shared_ptr<Ring> released;  // let go after the lock
 		const std::scoped_lock lock(globals.mutex);
 		auto& entry = globals.slots[a_slot];
 		if (!entry.begun || entry.taken)
 			return false;
-		if (!entry.ready && entry.ring) {
-			const auto ring = entry.ring;
-			Harvest(globals, *ring, entry.range, false);
-		}
+		if (!entry.ready && entry.ring)
+			Harvest(globals, *entry.ring, entry.range, false);
 		if (!entry.ready) {
 			++entry.notReady;
 			globals.counters.notReady.fetch_add(1, std::memory_order_relaxed);
@@ -537,6 +540,7 @@ namespace RenderGraph::Engine::OcclusionQueries
 		globals.counters.answers.fetch_add(1, std::memory_order_relaxed);
 		NoteAnswer(globals, a_slot, entry);
 		entry.taken = true;
+		released = std::move(entry.ring);
 		a_count = entry.value;
 		a_tag = entry.tag;
 		return true;

@@ -7,6 +7,7 @@
 #include <unordered_set>
 
 #include "Effects/EffectReflection.h"
+#include "Features/Effects11/PresetPath.h"
 #include "Features/Effects11/ShaderPatches.h"
 #include "Overlays/PresetOverlays.h"
 #include "Utils/RealignedEntry.h"
@@ -76,7 +77,7 @@ namespace ENBExtender
 			return std::stoi(s);
 		} catch (...) {
 			if (!s.empty())
-				logger::warn("[ENBExtender] Failed to parse int from '{}'", s);
+				logger::warn("[ENBEXTENDER] Failed to parse int from '{}'", s);
 			return fallback;
 		}
 	}
@@ -87,7 +88,7 @@ namespace ENBExtender
 			return std::stof(s);
 		} catch (...) {
 			if (!s.empty())
-				logger::warn("[ENBExtender] Failed to parse float from '{}'", s);
+				logger::warn("[ENBEXTENDER] Failed to parse float from '{}'", s);
 			return fallback;
 		}
 	}
@@ -865,33 +866,11 @@ namespace ENBExtender
 					if (q1 != std::string::npos && q2 != std::string::npos) {
 						std::string includeName = rest.substr(q1 + 1, q2 - q1 - 1);
 
-						std::string_view nameView(includeName);
-						while (!nameView.empty() && (nameView.front() == '/' || nameView.front() == '\\'))
-							nameView.remove_prefix(1);
-						includeName = std::string(nameView);
-
-						std::filesystem::path inclPath;
-						bool found = false;
-						auto baseCanonical = std::filesystem::weakly_canonical(basePath);
-						for (auto& dir : includeDirs) {
-							auto candidate = std::filesystem::weakly_canonical(dir / includeName);
-							auto [baseEnd, _] = std::mismatch(baseCanonical.begin(), baseCanonical.end(), candidate.begin(), candidate.end());
-							if (baseEnd != baseCanonical.end())
-								continue;
-							if (std::filesystem::exists(candidate)) {
-								inclPath = candidate;
-								found = true;
-								break;
-							}
-						}
-						if (!found) {
-							auto candidate = std::filesystem::weakly_canonical(basePath / includeName);
-							auto [baseEnd, _] = std::mismatch(baseCanonical.begin(), baseCanonical.end(), candidate.begin(), candidate.end());
-							if (baseEnd != baseCanonical.end()) {
-								result += "\n";
-								continue;
-							}
-							inclPath = candidate;
+						const auto inclPath = PresetPath::FindInside(basePath, includeDirs, includeName);
+						if (inclPath.empty()) {
+							logger::warn("[ENBEXTENDER] Include path leaves the preset's folder: '{}'", includeName);
+							result += "\n";
+							continue;
 						}
 
 						std::string canonical = inclPath.string();
@@ -955,38 +934,15 @@ namespace ENBExtender
 
 	HRESULT PresetInclude::Open(D3D_INCLUDE_TYPE, LPCSTR pFileName, LPCVOID, LPCVOID* ppData, UINT* pBytes)
 	{
-		std::string_view name(pFileName);
-		while (!name.empty() && (name.front() == '/' || name.front() == '\\'))
-			name.remove_prefix(1);
-
-		std::filesystem::path fullPath;
-		bool found = false;
-
-		auto baseCanonical = std::filesystem::weakly_canonical(basePath);
-		for (auto& dir : includeDirs) {
-			auto candidate = std::filesystem::weakly_canonical(dir / name);
-			auto [baseEnd, _] = std::mismatch(baseCanonical.begin(), baseCanonical.end(), candidate.begin(), candidate.end());
-			if (baseEnd != baseCanonical.end())
-				continue;
-			if (std::filesystem::exists(candidate)) {
-				fullPath = candidate;
-				found = true;
-				break;
-			}
-		}
-
-		if (!found) {
-			auto candidate = std::filesystem::weakly_canonical(basePath / name);
-			auto [baseEnd, _] = std::mismatch(baseCanonical.begin(), baseCanonical.end(), candidate.begin(), candidate.end());
-			if (baseEnd != baseCanonical.end()) {
-				logger::warn("[ENBEXTENDER] Include path escapes base directory: '{}'", std::string(name));
-				auto* buf = new char[1];
-				buf[0] = '\n';
-				*ppData = buf;
-				*pBytes = 1;
-				return S_OK;
-			}
-			fullPath = candidate;
+		const std::string_view name(pFileName);
+		const auto fullPath = PresetPath::FindInside(basePath, includeDirs, name);
+		if (fullPath.empty()) {
+			logger::warn("[ENBEXTENDER] Include path leaves the preset's folder: '{}'", name);
+			auto* buf = new char[1];
+			buf[0] = '\n';
+			*ppData = buf;
+			*pBytes = 1;
+			return S_OK;
 		}
 
 		std::ifstream file(fullPath, std::ios::binary | std::ios::ate);

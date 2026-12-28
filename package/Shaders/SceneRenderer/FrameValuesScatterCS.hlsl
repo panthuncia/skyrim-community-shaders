@@ -18,11 +18,11 @@ cbuffer FrameValuesScatterConstants : register(b0)
 
 // Header: chunk count, the view holding the chunk table, the table's byte in it, the target count, then one DeviceRef per
 // target (FrameValueBuffer order).
-static const uint kHeaderTargets = 16;
+static const uint kHeaderTargets = 16;  // Mirrors sizeof(FrameValuesScatter::Header)
 // Chunks: { target, dstByte, srcByte, bytes, view, 3 words of padding } at the table, each at most kChunkBytes. srcByte counts
 // from the start of the chunk's view.
-static const uint kChunkStride = 32;
-static const uint kGroups = 256;
+static const uint kChunkStride = 32;  // Mirrors sizeof(FrameValuesScatter::Chunk)
+static const uint kGroups = 256;      // Mirrors FrameValuesScatter::kGroups
 static const uint kThreads = 64;
 
 [numthreads(64, 1, 1)] void main(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID) {

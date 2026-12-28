@@ -1,5 +1,5 @@
-// BSLensFlare: one sprite of a lens flare, transcribed from the vanilla DXBC. The engine has no source file name for this
-// shader (its originalShaderName is null), so ShaderCache maps it to this file. The constant names are the engine's
+// BSLensFlare: one sprite of a lens flare. The engine has no source file name for this shader (its originalShaderName is
+// null), so ShaderCache maps it to this file. The constant names are the engine's
 // (the BSLensFlare constructor) and it fills them by name; the registers are vanilla's.
 
 // The pass (EnginePorts/ImageSpace). One pass draws every sprite of the frame, a quad each. Each sprite has a record in the
@@ -79,8 +79,7 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 	// The vertex as the input assembler reads it: its 16-bit index, then its attributes.
 	const uint indexNumber = record.VertexConstants.w + a_vertexID % SpritesAt.VerticesPerSprite;
 	const DeviceRef indices = DeviceRef(record.Buffers.z, record.Buffers.w);
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(indices, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(indices, indexNumber);
 	DCLFDrawVertexLayout = record.Layout.xy;
 	DCLFStream first = { DeviceRef(record.Buffers.x, record.Buffers.y), record.Layout.z };
 	DCLFStream second = { DeviceRef(0, 0), 0u };

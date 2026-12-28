@@ -273,7 +273,7 @@ namespace
 		std::printf("model shared frustums: %llu queries\n", static_cast<unsigned long long>(checked));
 	}
 
-	// The node rules ahead of the program, on a program that rejects everything: the verdicts PortalTestAt makes without it.
+	// The node rules ahead of the program, on a program that rejects everything: the verdicts PortalTest makes without it.
 	void NodeRules()
 	{
 		Program never;
@@ -295,18 +295,18 @@ namespace
 		const float c[3]{ 0, 0, 0 };
 		encode(4, true);
 		assert(Visible(words, 1, c, 1.0f, 0).visible == 0);
-		assert(Visible(words, 1, c, 1.0f, 1u << 11).visible == 1);            // always-draw
-		assert(Visible(words, 1, c, 0.0f, 0).reason == Reason::kZeroRadius);  // zero radius
-		assert(Visible(words, 1, c, 1.0f, 1u << 12).visible == 0);            // preprocessed ignored in mode 4
-		assert(Visible(words, 2, c, 1.0f, 0).visible == -1);                  // past the programs
+		assert(Visible(words, 1, c, 1.0f, Portals::kPortalNodeAlwaysDraw).visible == 1);    // always-draw
+		assert(Visible(words, 1, c, 0.0f, 0).reason == Reason::kZeroRadius);                // zero radius
+		assert(Visible(words, 1, c, 1.0f, Portals::kPortalNodePreprocessed).visible == 0);  // preprocessed ignored in mode 4
+		assert(Visible(words, 2, c, 1.0f, 0).visible == -1);                                // past the programs
 		assert(Visible(words, kPortalNoProgram, c, 1.0f, 0).visible == -1);
 		encode(1, true);
 		assert(Visible(words, 1, c, 1.0f, 0).visible == 1);  // cull mode 1: untested
 		encode(2, true);
 		assert(Visible(words, 1, c, 1.0f, 0).visible == 0);  // cull mode 2
 		encode(0, true);
-		assert(Visible(words, 1, c, 1.0f, 1u << 12).visible == 1);                 // preprocessed, shown
-		assert(Visible(words, 1, c, 1.0f, (1u << 12) | (1u << 20)).visible == 0);  // preprocessed, hidden
+		assert(Visible(words, 1, c, 1.0f, Portals::kPortalNodePreprocessed).visible == 1);                                   // preprocessed, shown
+		assert(Visible(words, 1, c, 1.0f, Portals::kPortalNodePreprocessed | Portals::kPortalNodeNotVisible).visible == 0);  // preprocessed, hidden
 		encode(3, true);
 		assert(Visible(words, 1, c, 1.0f, 0).visible == 1);  // cull mode 3: the view alone
 		encode(0, false);

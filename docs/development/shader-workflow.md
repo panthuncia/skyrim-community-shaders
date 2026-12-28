@@ -95,6 +95,19 @@ boundary. Put `PUSH` entries last.
   `ShaderBindings::Words<Block>()` fails to compile above the limit, and `tools/check-dual-target-shaders.py` checks the
   shader side.
 
+**Which build a scene shader is.** `Water.hlsl`, `Effect.hlsl`, `Particle.hlsl` and `Utility.hlsl` hold several `main` functions. These defines
+choose. All but the first are the scene renderer's (`src/SceneRenderer/Gpu/Pipelines/ShaderPrograms.cpp`).
+
+| Define                 | Set for                                                       | What it changes                                                                          |
+| ---------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `CS_ORG_BINDLESS`      | every graph program (`ProgramService.cpp`)                    | Resources come from handles in the push block. The engine draw families use these.       |
+| `DCLF_BINDLESS`        | every scene pipeline                                          | Per-object values come from the scene's rows, by the draw's object index.                |
+| `DCLF_BINDLESS_DRAW`   | with `DCLF_BINDLESS`                                          | Room index, alpha reference and such come from the object's record, not from b3 and b11. |
+| `DCLF_PULLED`          | plain indirect draws                                          | The vertex stage fetches the draw's words, indices and vertices itself.                  |
+| `DCLF_PULLED_ROWS`     | pulled Lighting and the feature families                      | The material and pipeline constants are read from the draw's rows.                       |
+| `DCLF_PULLED_VERTICES` | unpulled vertex stages (the CPU pipeline's pushed draws)      | The vertex stage fetches its vertices through the draw's push data.                      |
+| `DCLF_UNKEYED_DRAWS`   | pulled Effect, Water and Particle colour pixel stages, NVIDIA | A wave shades the pixels of several draws together, with no loop over the draws.         |
+
 **Latched constants as a constant buffer.** On NVIDIA a raw `LATCH` load costs a memory read each time a field is used, in a loop
 or in every sample. A `CBUFFER` view of the same region is read through the constant cache. Use it for a block that a hot loop reads,
 and keep `LATCH` for small blocks, indexed tables and data over 64 KB:
@@ -105,9 +118,12 @@ and keep `LATCH` for small blocks, indexed tables and data over 64 KB:
 - The shader declares `CBUFFER` and reads the fields as `ORG_CB(Name).field`. When many functions read
   them, copy them once into a `static const` struct: it is faster than reading the buffer at every use. Copy a member that holds the
   fields, not the buffer itself: DXC leaves fields of such a copy undefined in DXIL. Index arrays in the buffer, not in a copy.
-- List the fields once, with `CONSTANT_FIELD(type, name)` and `CONSTANT_FIELD_ARRAY(type, name, count)`, in an `.hlsli` that both the
+- In a new constant block, list the fields once, with `CONSTANT_FIELD(type, name)` and `CONSTANT_FIELD_ARRAY(type, name, count)`, in an `.hlsli` that both the
   shader and the C++ struct expand (`package/Shaders/Common/ConstantFields.hlsli`, `src/RenderGraph/ConstantFields.h`).
   `CS_ASSERT_CONSTANT_LAYOUT(Struct, FIELDS)` then fails the build when C++ places a field elsewhere than cbuffer packing does.
+  New constant blocks use this.
+- A single number that both sides need, such as an offset, a flag or a size, gets a comment on the shader's line that names
+  the C++ side: `// Mirrors kName` or `// Mirrors offsetof(Struct, field)`. `tools/check-shader-constants.py` compares the two. It reads scalars only.
 
 The latch owns the views: one per offset, made on first use and released with the memory after the GPU has finished with it.
 `features/Screen Space GI/Shaders/ScreenSpaceGI/Constants.hlsli` is an example.

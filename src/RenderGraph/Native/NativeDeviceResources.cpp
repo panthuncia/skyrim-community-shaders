@@ -463,6 +463,8 @@ namespace RenderGraph::Engine::Native
 				return DXGI_FORMAT_R32G32B32A32_FLOAT;
 			case DXGI_FORMAT_R16G16_TYPELESS:
 				return DXGI_FORMAT_R16G16_FLOAT;
+			case DXGI_FORMAT_R32G32B32_TYPELESS:
+				return DXGI_FORMAT_R32G32B32_FLOAT;
 			case DXGI_FORMAT_R32G32_TYPELESS:
 				return DXGI_FORMAT_R32G32_FLOAT;
 			case DXGI_FORMAT_R8_TYPELESS:
@@ -475,6 +477,12 @@ namespace RenderGraph::Engine::Native
 				return DXGI_FORMAT_BC2_UNORM;
 			case DXGI_FORMAT_BC3_TYPELESS:
 				return DXGI_FORMAT_BC3_UNORM;
+			case DXGI_FORMAT_BC4_TYPELESS:
+				return DXGI_FORMAT_BC4_UNORM;
+			case DXGI_FORMAT_BC5_TYPELESS:
+				return DXGI_FORMAT_BC5_UNORM;
+			case DXGI_FORMAT_BC6H_TYPELESS:
+				return DXGI_FORMAT_BC6H_UF16;
 			case DXGI_FORMAT_BC7_TYPELESS:
 				return DXGI_FORMAT_BC7_UNORM;
 			default:
@@ -563,7 +571,8 @@ namespace RenderGraph::Engine::Native
 			auto record = std::make_shared<NativeResource>();
 			record->name = a_request.name;
 			NoteRequest(*record, a_request);
-			if (!(exempt && a_request.data && MakePlacedImage(*record, desc)) &&
+			const bool placed = exempt && a_request.data && MakePlacedImage(*record, desc);
+			if (!placed &&
 				(org::memory::CreateCommittedResource(Rhi(), desc, record->resource) != rhi::Result::Ok || !record->resource)) {
 				LogRefused(a_request, fmt::format("BasicRHI could not create the image (resource format {}, flags {:#x})", static_cast<int>(format),
 										  static_cast<uint32_t>(desc.resourceFlags)));
@@ -577,9 +586,12 @@ namespace RenderGraph::Engine::Native
 				return E_FAIL;
 			}
 			record->shape.viewFormat = viewFormat;
-			rhi::ResourceAllocationInfo allocation{};
-			Rhi().GetResourceAllocationInfo(&desc, 1, &allocation);
-			record->committedBytes.store(allocation.sizeInBytes, std::memory_order_release);
+			// The allocator already reports a placed image, under its owner label.
+			if (!placed) {
+				rhi::ResourceAllocationInfo allocation{};
+				Rhi().GetResourceAllocationInfo(&desc, 1, &allocation);
+				record->committedBytes.store(allocation.sizeInBytes, std::memory_order_release);
+			}
 
 			if (exempt) {
 				record->readyValue = InitializeShaderRead(*record, a_request, format, mips, layers, depth);
@@ -939,7 +951,7 @@ namespace RenderGraph::Engine::Native
 				void* resource = D3D12BufferRangeOf(a_buffer, offset);
 				if (!resource)
 					return false;
-				a_record.vkBuffer = reinterpret_cast<VkBuffer>(resource);
+				a_record.nativeBuffer = reinterpret_cast<std::uint64_t>(resource);
 				a_record.offset = offset;
 				a_record.address =
 					static_cast<VkDeviceAddress>(g_device ? g_device->Rhi().GetBufferDeviceAddress({ a_buffer.GetHandle(), 0 }) : D3D12AddressOf(resource) + offset);
@@ -949,7 +961,7 @@ namespace RenderGraph::Engine::Native
 			rhi::VulkanResourceInfo info{};
 			if (!rhi::vulkan::get_resource_info(a_buffer, info) || !info.resource)
 				return false;
-			a_record.vkBuffer = rhi::vulkan::from_native_void<VkBuffer>(info.resource);
+			a_record.nativeBuffer = reinterpret_cast<std::uint64_t>(rhi::vulkan::from_native_void<VkBuffer>(info.resource));
 			a_record.offset = 0;
 			a_record.address = static_cast<VkDeviceAddress>(info.deviceAddress);
 			a_record.usage = static_cast<VkBufferUsageFlags>(info.usage);
@@ -1534,10 +1546,10 @@ namespace RenderGraph::Engine::Native
 			NativeImageInfo image = a_record.image;
 			image.image = current;
 			auto import = ::RenderGraph::ImportRawImage(g_device->Rhi(), image, a_record.name.c_str());
-			if (!import) {
-				logger::error("[ORG native] {}: its texture moved, and the new image could not be imported for the context", a_record.name);
-				return false;
-			}
+			// An import only wraps an image that exists, so neither short memory nor a freed texture fails it. Going on would draw with the
+			// old image, which is about to be freed.
+			if (!import)
+				::RenderGraph::Fatal("native textures", fmt::format("{}: its texture moved, and the new image could not be imported for the context", a_record.name));
 			auto old = a_record.Rebind(std::move(import), image);
 			// A batch rekeys together, since one record may move into an image another record of the batch left.
 			if (a_rekeys)

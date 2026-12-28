@@ -13,6 +13,10 @@
 
 namespace DCLF::Features::Water::Port
 {
+	// Bits of PassShape::waterFlags that Water.hlsl tests too, in an object row's flags.
+	inline constexpr std::uint32_t kWaterFlagVertexColors = 0x100;
+	inline constexpr std::uint32_t kWaterFlagFlowmap = 0x8000;
+
 	// The pass descriptor bits (ShaderCache::WaterShaderFlags) and techniques.
 	namespace Flag
 	{
@@ -32,6 +36,11 @@ namespace DCLF::Features::Water::Port
 	inline constexpr std::uint32_t kTechniqueLod = 9;
 	inline constexpr std::uint32_t kTechniqueStencil = 10;
 	inline constexpr std::uint32_t kTechniqueSimple = 11;
+	// The pass ids, each with its variant for vertex colours after it. A wading property's mask has its own pair. A surface's id is
+	// kSurfacePassBase plus its descriptor.
+	inline constexpr std::uint32_t kSimplePass = 0x5C00006B, kSimpleColorsPass = 0x5C00006C;
+	inline constexpr std::uint32_t kMaskPass = 0x5C00006D, kMaskColorsPass = 0x5C00006E;
+	inline constexpr std::uint32_t kWadingMaskPass = 0x5C00006F, kWadingMaskColorsPass = 0x5C000070;
 	inline constexpr std::uint32_t kSurfacePassBase = 0x5C000071;
 
 	/** @brief The bits CS's shader lookup drops (State::ModifyShaderLookup). The pixel stage reads them at run time instead. */
@@ -76,7 +85,7 @@ namespace DCLF::Features::Water::Port
 		bool localMap = false;                // the local map's path, not ported here
 		std::uint32_t waterFlags = 0;         // the property's flags after kUnderwater follows the camera (GetRenderPasses writes bit 5)
 		PassSpec surface;                     // technique 0, 8 (underwater) or 9 (LOD)
-		PassSpec stencil;                     // the mask's: 0x5C00006D/6E, or 6F/70 when the surface has hint 13
+		PassSpec stencil;                     // the mask's: kMaskPass, or kWadingMaskPass when the surface has hint 13
 		std::uint32_t surfaceDescriptor = 0;  // the surface pass's raw descriptor
 		std::uint32_t lookupDescriptor = 0;   // CS's lookup of it: without kRuntimeBits
 	};
@@ -106,9 +115,9 @@ namespace DCLF::Features::Water::Port
 		const bool lod = (flags & 0x2) != 0;
 		const bool wading = (flags & 0x1) != 0;  // also the hint 13 surface and the 6F/70 stencil pass
 		const bool alphaDepth = (flags & 0x200) != 0;
-		const bool vc = (flags & 0x100) != 0 || alphaDepth;
+		const bool vc = (flags & kWaterFlagVertexColors) != 0 || alphaDepth;
 		const bool cubemap = (flags & 0x4000) != 0;
-		const bool flowmap = (flags & 0x8000) != 0;
+		const bool flowmap = (flags & kWaterFlagFlowmap) != 0;
 		const bool blendNormals = (flags & 0x10000) != 0;
 		const bool hasUv = (a_shape.vertexDescLow & 0xF00) != 0;
 		const bool hasColors = ((a_shape.vertexDescLow >> 0x16) & 0x3C) != 0;
@@ -149,9 +158,9 @@ namespace DCLF::Features::Water::Port
 		out.surface = { kSurfacePassBase + out.surfaceDescriptor, static_cast<std::uint8_t>(wading ? 13 : 0), true };
 		// The stencil pass is cached on the property (+0xC0) the first time, so a later flag change keeps the first id.
 		if (wading)
-			out.stencil = { hasColors ? 0x5C000070u : 0x5C00006Fu, 0, true };
+			out.stencil = { hasColors ? kWadingMaskColorsPass : kWadingMaskPass, 0, true };
 		else
-			out.stencil = { hasColors ? 0x5C00006Eu : 0x5C00006Du, 0, true };
+			out.stencil = { hasColors ? kMaskColorsPass : kMaskPass, 0, true };
 		out.lookupDescriptor = out.surfaceDescriptor & ~kRuntimeBits;
 		return out;
 	}

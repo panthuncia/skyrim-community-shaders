@@ -159,7 +159,11 @@ namespace Switches
 		const auto value = Value(a_name);
 		std::uint64_t number = 0;
 		const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
-		return error == std::errc() && end != value.data() ? number : a_default;
+		if (error == std::errc() && end == value.data() + value.size())
+			return number;
+		if (!value.empty())
+			logger::warn("[Switches] {}={} is not a whole number; {} is used", a_name, value, a_default);
+		return a_default;
 	}
 
 	std::vector<std::string> List(std::string_view a_name)
@@ -219,6 +223,13 @@ namespace Switches
 
 	void ApplyEnvironmentFile()
 	{
+		{
+			// A switch keeps the value it had when first read, so one read before this ignores the file.
+			auto& state = Get();
+			std::scoped_lock lock(state.mutex);
+			for (const auto& [name, value] : state.values)
+				logger::error("[Switches] {} was read before CommunityShaders.env", name);
+		}
 		const auto directory = Directory();
 		if (directory.empty())
 			return;

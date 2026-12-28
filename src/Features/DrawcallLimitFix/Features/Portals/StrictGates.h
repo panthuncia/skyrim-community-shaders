@@ -12,8 +12,14 @@
 #include "SceneRenderer/Gpu/ScenePublish.h"
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
+
+namespace SceneRenderer::Direct
+{
+	struct StrictGates;
+}
 
 namespace DCLF::Portals
 {
@@ -26,12 +32,11 @@ namespace DCLF::Portals
 		bool Reached(std::uint32_t a_program) const;
 		/** @brief Whether the room's compound frustum has operators, so Process1 tests it. */
 		bool HasOps(std::uint32_t a_program) const;
-		bool Pass(std::uint32_t a_program, const float a_centre[3], float a_radius) const;
 
 	private:
 		const std::uint32_t* Entry(std::uint32_t a_program) const;
 		std::span<const std::uint32_t> words;
-		std::uint32_t count = 0, records = 0;
+		std::uint32_t count = 0;
 	};
 
 	struct GateLink
@@ -80,4 +85,11 @@ namespace DCLF::Portals
 	inline constexpr std::uint32_t kGateClosed = 0xFFFFFFFEu;
 	/** @brief A gate's verdict word for one context. Camera contexts are open. */
 	std::uint32_t GateWord(std::span<const GateLink> a_chain, const Context& a_context);
+
+	/** @brief Whether a strict light culls object a_object of the bound. Any thread. */
+	bool StrictGateRejectsCpu(const Direct::StrictGates& a_gates, std::uint32_t a_context, std::uint32_t a_object, const float a_centre[3], float a_radius);
+
+	/** @brief The gates a strict light's CPU cull reads, held by a_hold while the cull reads them. */
+	Direct::StrictGates StrictGatesOf(std::span<const std::uint32_t> a_gates, std::span<const std::uint32_t> a_atlas, std::span<const std::uint32_t> a_objectGates,
+		std::shared_ptr<const void> a_hold);
 }

@@ -12,7 +12,7 @@
 
 namespace SceneRenderer::MapScene
 {
-	// The children of a cell's cell3D that the map hides (the engine's table: SE 1416c3658, AE 141908710). Not hidden: the markers (1) and
+	// The children of a cell's cell3D that the map hides (the engine's table: SE 270856, AE 216535). Not hidden: the markers (1) and
 	// the multibounds (5).
 	inline constexpr std::array<std::uint16_t, 6> kHiddenCategories{ 0, 2, 3, 4, 6, 7 };
 

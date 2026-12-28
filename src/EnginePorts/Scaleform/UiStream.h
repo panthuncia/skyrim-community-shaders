@@ -1,6 +1,7 @@
 #pragma once
 
 #include "EnginePorts/Scaleform/GRendererLayout.h"
+#include "EnginePorts/Scaleform/UiCommand.h"
 
 #include <d3d11.h>
 #include <winrt/base.h>
@@ -102,7 +103,7 @@ namespace RenderGraph::Engine::Scaleform
 		void FillStyleGouraud(std::int32_t a_type, const Layout::FillTexture* a_texture0, const Layout::FillTexture* a_texture1, bool a_texture2);
 	};
 
-	/** @brief GRenderer::Cxform::TransformColor (SE 0x140f45060): a BGRA colour through a colour transform, clamped to bytes. */
+	/** @brief GRenderer::Cxform::TransformColor (SE 82378): a BGRA colour through a colour transform, clamped to bytes. */
 	std::uint32_t TransformColor(const float (&a_cxform)[8], std::uint32_t a_color);
 
 	/** @brief The D3D1x renderer's ApplyMatrix in 3D (SE 82817 / AE 84940): the vertex constants' mvp rows. Updates the cached product. */
@@ -119,51 +120,6 @@ namespace RenderGraph::Engine::Scaleform
 	/** @brief PopBlendMode with the renderer's rule: the mode is the topmost on the stack above Layer, or None. A no-op when empty. */
 	void BlendStackPop(std::uint32_t& a_mode, std::vector<std::uint32_t>& a_stack);
 
-	/** @brief A GRenderer call. The arguments' meaning depends on the op; copied data lives in the stream's payload. */
-	enum class UiOp : std::uint8_t
-	{
-		BeginDisplay,  // payload: BeginDisplayArgs; a = the targets' index, b = video mode set, c = the replay reads the engine's targets
-		EndDisplay,
-		SetMatrix,      // payload: float[6]
-		SetUserMatrix,  // payload: float[6]
-		SetCxform,      // payload: float[8]
-		PushBlendMode,  // a = mode
-		PopBlendMode,
-		SetPerspective3D,    // payload: float[16]
-		SetView3D,           // payload: float[16]
-		SetWorld3D,          // payload: float[16], or none for null
-		SetVertexData,       // payload: the array; a = count, b = format, c = 0 for a null array
-		SetIndexData,        // payload: the array; a = count, b = format, c = 0 for a null array
-		DrawIndexedTriList,  // a = base, d = start, e = triangles
-		DrawLineStrip,       // a = base, b = lines
-		LineStyleDisable,
-		LineStyleColor,  // a = colour
-		FillStyleDisable,
-		FillStyleColor,    // a = colour
-		FillStyleBitmap,   // payload: FillTexture
-		FillStyleGouraud,  // payload: FillTexture[2]; a = type, b = bit 0 texture 0, bit 1 texture 1, bit 2 texture 2
-		DrawBitmaps,       // payload: BitmapDesc[count] then float[6]; a = count, key = texture
-		BeginSubmitMask,   // a = mode
-		EndSubmitMask,
-		DisableMask,
-		DrawBlurRect,         // payload: float[4] source, float[4] dest, BlurFilterParams; key = source
-		DrawColorMatrixRect,  // payload: float[4] source, float[4] dest, float[20]; key = source
-		PushRenderTarget,     // payload: float[4] frame; key = the target's texture, a = width, b = height
-		PopRenderTarget,
-		SetDisplayRenderTarget,  // a = the targets' index, or -1 when the new target has no view
-		Texture,                 // key = the texture, a = its info's index
-		ForeignLayer,            // a = a UI layer of other plugins' draws (ForeignDraws::CutUiLayer), drawn under the display that follows
-	};
-
-	struct UiCommand
-	{
-		UiOp op{};
-		std::int32_t a = 0, b = 0, c = 0, d = 0, e = 0;
-		const RE::GTexture* key = nullptr;
-		std::uint32_t payload = 0;  // byte offset in UiStream::payload
-		std::uint32_t size = 0;
-	};
-
 	/**
 	 * @brief The renderer state a stream starts with: what the replay carries from one stream into the next. Array
 	 * pointers are left out, since the recorder copies the arrays again at each stream's first draw. Texgen rows are not kept: a
@@ -176,7 +132,7 @@ namespace RenderGraph::Engine::Scaleform
 		std::vector<std::uint32_t> blendStack;
 	};
 
-	/** @brief BeginDisplay's arguments. */
+	/** @brief BeginDisplay's payload. */
 	struct BeginDisplayArgs
 	{
 		std::uint32_t background;
@@ -185,26 +141,16 @@ namespace RenderGraph::Engine::Scaleform
 	};
 
 	/** @brief One frame's UI commands. Immutable once finished. Holds references to the textures and targets it names. */
-	class UiStream
+	class UiStream : public UiCommandList
 	{
 	public:
 		std::uint64_t sequence = 0;  // one more per stream, the stream's identity; uploads are applied by it (UiResources)
 		std::int64_t begun = 0;      // when its first call was recorded (Util::ClockNs)
 		StreamHeader header;
-		std::vector<UiCommand> commands;
-		std::vector<std::byte> payload;
 		std::vector<TextureInfo> textures;
 		std::vector<DisplayTargets> targets;
 		// The recorder's bookkeeping: the info index each texture was last named with.
 		std::unordered_map<const RE::GTexture*, std::uint32_t> named;
-
-		/** @brief Appends a_size bytes, 16-byte aligned, and returns their offset. */
-		std::uint32_t Append(const void* a_bytes, std::size_t a_size);
-
-		const std::byte* At(const UiCommand& a_command) const { return payload.data() + a_command.payload; }
-
-		/** @brief Appends a command whose payload is a_size bytes at a_bytes. */
-		UiCommand& Add(UiOp a_op, const void* a_bytes = nullptr, std::size_t a_size = 0);
 
 		/** @brief Names the texture's current info with a Texture command, when it changed since this stream last named it. */
 		void NoteTexture(const RE::GTexture* a_texture);

@@ -18,10 +18,10 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 {
 	/**
 	 * @brief Keeps DCLF's trees off the tree manager's animation list (dclf-architecture.md, "Owned trees off the tree manager's
-	 * animation list"). BSTreeManager (0x1420F6A18) advances wind for every node on the list (+0x50), but DCLF's trees get wind on
+	 * animation list"). BSTreeManager (AE 400330) advances wind for every node on the list (+0x50), but DCLF's trees get wind on
 	 * the GPU. They are taken off under the manager's lock (+0x18), and its add, remove and clear are detoured to keep that so.
 	 *
-	 * The tree list loop (FUN_140437e50) visits a tree only when its multibound's cull result is 1, and no engine cull sets it.
+	 * The tree list loop (AE 27094) visits a tree only when its multibound's cull result is 1, and no engine cull sets it.
 	 * So around the loop each owned tree's result is set from DCLF's verdict, then the engine's value is put
 	 * back. Main thread, under the tree list's lock (+0x10), each written tree held until restored.
 	 */

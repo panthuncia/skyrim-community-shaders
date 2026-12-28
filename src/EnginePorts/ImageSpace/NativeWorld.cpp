@@ -28,6 +28,7 @@
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/WorldPass.h"
+#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
@@ -48,22 +49,22 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		namespace
 		{
-			// Code constants of the containers (AE .rdata, read in Ghidra; SE's have the same values).
-			constexpr std::array<float, 3> kSsrPoint{ 0.0f, 0.0f, 1.0f };  // 0x1417ebc60: the point the ray march's row 1 takes to view space
-			// 0x141aba790, 770, 780, 760: the mask downsample's four taps, in the order the reflections pass copies them.
+			// Code constants of the containers (AE's; SE's have the same values).
+			constexpr std::array<float, 3> kSsrPoint{ 0.0f, 0.0f, 1.0f };  // the point the ray march's row 1 takes to view space
+			// The mask downsample's four taps, in the order the reflections pass copies them.
 			constexpr std::array<std::array<float, 4>, 4> kSsrMaskTaps{ { { -1.0f, -1.0f, 0.25f, 0.0f }, { -1.0f, 1.0f, 0.25f, 0.0f }, { 1.0f, -1.0f, 0.25f, 0.0f },
 				{ 1.0f, 1.0f, 0.25f, 0.0f } } };
-			constexpr float kSaoAngle = 7.3145906e-10f;                                  // 0x141abd0b0: pi / 2^32, a random 32-bit number to an angle
-			constexpr float kSaoProjection = -2.0f;                                      // 0x1417e5604
-			constexpr float kSaoRadiusScale = 100.0f;                                    // 0x141ad2954
-			constexpr float kSaoPowerExponent = 6.0f;                                    // 0x141ad28bc
-			constexpr float kSaoDepthScale = 0.01f;                                      // 0x141ad2818
-			constexpr float kSaoMinifyHalf = 0.5f;                                       // 0x141ad285c
-			constexpr float kSunLength = 1.0e-6f;                                        // 0x141ad27f8
-			constexpr std::array<float, 4> kNoFogRange{ 5000000.0f, 0.1f, 1.0f, 0.0f };  // 0x141abbf40: fog with equal near and far
-			constexpr float kSparkleNoiseDensity = -0.5f;                                // 0x141ad2acc
-			constexpr float kSsrCompositeScale = 0.8f;                                   // 0x141ad2868
-			constexpr float kWaterMoveScale = 0.025f;                                    // 0x14189eac8
+			constexpr float kSaoAngle = 7.3145906e-10f;  // pi / 2^32, a random 32-bit number to an angle
+			constexpr float kSaoProjection = -2.0f;
+			constexpr float kSaoRadiusScale = 100.0f;
+			constexpr float kSaoPowerExponent = 6.0f;
+			constexpr float kSaoDepthScale = 0.01f;
+			constexpr float kSaoMinifyHalf = 0.5f;
+			constexpr float kSunLength = 1.0e-6f;
+			constexpr std::array<float, 4> kNoFogRange{ 5000000.0f, 0.1f, 1.0f, 0.0f };  // fog with equal near and far
+			constexpr float kSparkleNoiseDensity = -0.5f;
+			constexpr float kSsrCompositeScale = 0.8f;
+			constexpr float kWaterMoveScale = 0.025f;
 
 			/** @brief The reflections pass's and RenderSSAO's settings: the snapshot's. */
 			WorldSettings WorldSettingsNow()
@@ -81,7 +82,7 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief A compute shader's grid size, from its first macro as the engine's blur reads it (AE 0x1414d40b0: the shader's vfunc 0x68,
+			* @brief A compute shader's grid size, from its first macro as the engine's blur reads it (AE 107209: the shader's vfunc 0x68,
 			* GRIDSIZE_X or GRIDSIZE_Y). Read once per shader.
 			*/
 			std::uint32_t GridSize(std::uintptr_t a_shader, std::string_view a_name)
@@ -100,7 +101,7 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief The reflections pass's inputs. */
 			struct ReflectionInputs
 			{
-				std::uint16_t normals = 0;  // the normals parity (AE 0x1414d0490)
+				std::uint16_t normals = 0;  // the normals parity (AE 107177)
 				std::int32_t divider = 0;   // 0 without the mask downsample
 				bool blur = false;
 				std::array<float, 4> ray{};
@@ -119,7 +120,7 @@ namespace RenderGraph::Engine::ImageSpace
 				in.blur = s.ssrBlur;
 				const float radius = s.ssrRay[0];
 				in.ray = { radius, s.ssrRay[1], s.ssrRay[2], 1.0f / radius };
-				// The ray march's row 1: the camera data's view matrix (+0x30, row vectors) applied to the point (AE 0x1414d54b0): the
+				// The ray march's row 1: the camera data's view matrix (+0x30, row vectors) applied to the point (AE 107239): the
 				// drawn camera's view (the snapshot's camera placed by the presentation blend and turned by late look), built the same way as
 				// SetCameraData's. The ray march takes this row as the water's up direction in view space and reads depth and projection from
 				// the same drawn camera's frame block, so the snapshot's own view would tilt every reflection by late look's pitch.
@@ -135,7 +136,7 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief The reflections pass's steps (AE 107146, its ray march 0x1414d54b0 and blur 0x1414d3fe0): the mask downsample at divider 2
+			* @brief The reflections pass's steps (AE 107146, its ray march AE 107239 and blur AE 107207): the mask downsample at divider 2
 			* or 3, the ray march into kSSR_RAW, and the blur into kSSR_BLURRED0 and kSSR.
 			*/
 			std::vector<NativeStep> ReflectionSteps(const ReflectionInputs& a_in)
@@ -323,7 +324,7 @@ namespace RenderGraph::Engine::ImageSpace
 				NativeSteps::Rows rows;  // the eleven rows every form shares
 			};
 
-			CompositeInputs ReadComposite(std::uintptr_t a_sao)
+			CompositeInputs ReadComposite()
 			{
 				const auto s = WorldSettingsNow();
 				CompositeInputs in;
@@ -361,10 +362,8 @@ namespace RenderGraph::Engine::ImageSpace
 				std::array<float, 3> colour{};
 				switch (s.sparkleColourMode) {
 				case 0:
-					colour = { Field<float>(a_sao, 0x58), Field<float>(a_sao, 0x5c), Field<float>(a_sao, 0x60) };
-					break;
 				case 1:
-					colour = { Field<float>(a_sao, 0x64), Field<float>(a_sao, 0x68), Field<float>(a_sao, 0x6c) };
+					colour = s.saoColours[s.sparkleColourMode];
 					break;
 				case 2:
 					colour = s.sunColour;
@@ -524,11 +523,17 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto light = Field<std::uintptr_t>(sunLight, 0x48);
 				s.sunColour = { Field<float>(light, 0x11c), Field<float>(light, 0x120), Field<float>(light, 0x124) };
 			}
-			if (const auto base = ManagerBase()) {
+			if (const auto base = reinterpret_cast<std::uintptr_t>(CS_ENGINE_READ(ImageSpace, CapturePoint, RE::ImageSpaceManager::GetSingleton()))) {
 				const auto reflections = Field<std::uintptr_t>(base, 0x1c0);
 				s.ssrOn = reflections && Field<bool>(reflections, 0x10);
 				const auto sao = Field<std::uintptr_t>(base, 0x1c8);
 				s.saoOn = sao && Field<bool>(sao, 0x50);
+				if (sao) {
+					s.saoColours = { { { Field<float>(sao, 0x58), Field<float>(sao, 0x5c), Field<float>(sao, 0x60) },
+						{ Field<float>(sao, 0x64), Field<float>(sao, 0x68), Field<float>(sao, 0x6c) } } };
+				}
+				const auto blend = Field<std::uintptr_t>(base, 0x200);
+				s.waterBlend = blend && Field<bool>(blend, 0x08);
 			}
 			if (const auto fog = w.portalFog(*w.portalIndex)) {
 				s.portalFog = true;
@@ -540,7 +545,7 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/**
-		* @brief Whether the engine cleared its adaptation since the last call (AE 0x1414d13c0: the race, mist and map menus and a console
+		* @brief Whether the engine cleared its adaptation since the last call (AE 107184: the race, mist and map menus and a console
 		* command). The clear only empties the engine's adapted target, and only while it holds one. Nothing else sets the target, as CS
 		* draws the HDR effect, so this gives it one again. Which one does not matter: no reader uses it. Game thread.
 		*/
@@ -669,7 +674,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ZoneScopedN("CS.PostNative.Ssao");
 			if (a_composite)
-				StageScope({ CompositeStep(ReadComposite(Field<std::uintptr_t>(ManagerBase(), 0x1c8))) });
+				StageScope({ CompositeStep(ReadComposite()) });
 			else
 				StageScope(SsaoSteps(ReadSsao()));
 		}
@@ -677,8 +682,7 @@ namespace RenderGraph::Engine::ImageSpace
 		void RunWaterBlend()
 		{
 			ZoneScopedN("CS.PostNative.WaterBlend");
-			const auto blend = Field<std::uintptr_t>(ManagerBase(), 0x200);
-			if (!Field<bool>(blend, 0x08))
+			if (!WorldSettingsNow().waterBlend)
 				return;
 			// As WaterBlendStep's histories: odd parity writes kWATER_2 and reads kWATER_1.
 			const bool odd = Frame::Driver::Current().parity != 0;

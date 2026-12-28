@@ -46,7 +46,6 @@ namespace SceneRenderer
 		// One row per switch, in Switch order, checked below. The startup summary lists them in this order.
 		constexpr Entry kCore[] = {
 			// Features: unset is DCLF's full featureset; the startup log names a run that narrows one.
-			{ Dclf, "CS_DCLF", Reduced::Zero },
 			{ Cull, "CS_DCLF_CULL", Reduced::Cull },
 			// The pipeline choice, which seeds the live toggle, and the CPU-driven one's batches. See dclf-architecture.md, "The CPU-driven pipeline".
 			{ CpuPipeline, "CS_DCLF_PIPELINE", N },

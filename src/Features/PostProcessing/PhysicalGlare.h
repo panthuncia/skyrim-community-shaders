@@ -116,8 +116,8 @@ struct PhysicalGlare : public PostProcessFeature
 		float ScreenWidth;
 		float ScreenHeight;
 
-		// --- Row 3: Channel + optical ---
-		uint ChannelIndex;
+		// --- Row 3: Optical ---
+		uint Padding;
 		float FresnelExponent;
 		float ChromaticSpread;
 		float ApertureSize;
@@ -173,6 +173,7 @@ struct PhysicalGlare : public PostProcessFeature
 		float KernelScale;
 		float _pad11;
 	};
+	static_assert(sizeof(GlareCB) == 192 && offsetof(GlareCB, KernelScale) == 184, "PhysicalGlare/glare.hlsli's GlareConstants has this layout");
 
 	// What a PSF is generated from: it is regenerated only when one of these changes.
 	struct PSFParams

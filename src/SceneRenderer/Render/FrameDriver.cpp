@@ -367,7 +367,7 @@ namespace SceneRenderer
 		// The posts below wake the coordinator once, when this scope ends.
 		ScenePassWakeBatch wakes;
 		// Both halves at the frame start point, after the frame's Begin: a frame on one thread.
-		MakeTicket(Snapshot::LastGameId(), false);
+		MakeTicket(Snapshot::LastGameId(), TicketScene::Adopted);
 		EndWorldBefore(*gameTicket);
 		RenderTicket(gameTicket);
 		// The rest of the driver's game half reads the update's globals, not the render side's adopted ones.
@@ -378,7 +378,7 @@ namespace SceneRenderer
 	void FrameDriver::SceneGameStart()
 	{
 		ScenePassWakeBatch wakes;
-		MakeTicket(Snapshot::LastGameId(), true);
+		MakeTicket(Snapshot::LastGameId(), TicketScene::Taken);
 		// The rest of the driver's game half reads the update's globals, not the render side's adopted ones.
 		FrameGlobals::BeginGameHalf(gameTicket->globals);
 	}
@@ -446,11 +446,11 @@ namespace SceneRenderer
 		ticket = std::move(a_ticket);
 	}
 
-	void FrameDriver::MakeTicket(std::uint64_t a_snapshot, bool a_takeScene)
+	void FrameDriver::MakeTicket(std::uint64_t a_snapshot, TicketScene a_scene)
 	{
 		::Snapshot::Holders::Begin(::Snapshot::Holders::Scope::World);
 		auto previous = std::move(gameTicket);
-		gameTicket = GameFrameStart(a_snapshot, a_takeScene);
+		gameTicket = GameFrameStart(a_snapshot, a_scene);
 		ticketsMade.fetch_add(1, std::memory_order_relaxed);
 		if (!previous)
 			return;
@@ -463,7 +463,7 @@ namespace SceneRenderer
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::move(previous));
 	}
 
-	std::shared_ptr<const FrameTicket> FrameDriver::GameFrameStart(std::uint64_t a_snapshot, bool a_takeScene)
+	std::shared_ptr<const FrameTicket> FrameDriver::GameFrameStart(std::uint64_t a_snapshot, TicketScene a_scene)
 	{
 		// The game half reads and writes the engine once per game update: its reads are the update's capture.
 		const Snapshot::EngineReads::CaptureScope capture;
@@ -509,7 +509,7 @@ namespace SceneRenderer
 			DCLF_ZONE("CS.DCLF.BF.Adopt");
 			RenderThreadBudget::Part exchange(RenderThreadBudget::Bucket::Exchange);
 			std::shared_ptr<const void> publication;
-			if (a_takeScene) {
+			if (a_scene == TicketScene::Taken) {
 				t->scene = RenderGraph::Frame::Revision::TakePostedFragment();
 				publication = t->scene ? draws.PublicationOf(t->scene->value) : renderAdopted.Load();
 			} else
@@ -617,7 +617,7 @@ namespace SceneRenderer
 		{
 			DCLF_ZONE("CS.DCLF.BF.Coverage");
 			// DCLF draws nothing before its first covered frame, or after an adoption stopped it. While it draws, an uncovered frame is
-			// a tap error, because the adopted snapshot stays current until a Begin adopts a newer one with its builds. Load screen frames draw no world (EngineState::LoadScreen).
+			// a tap error, because the adopted snapshot stays current until a Begin adopts a newer one with its builds. Load screen frames draw no world (NotDrawnReason::LoadScreen).
 			RenderThreadBudget::Part exchange(RenderThreadBudget::Bucket::Exchange);
 			const bool covered = draws.DecideCoverage();
 			coveredLast.store(covered ? view.StopsAsked() + 1 : 0, std::memory_order_release);
@@ -791,13 +791,15 @@ namespace SceneRenderer
 		auto& driver = Get();
 		// No render reads these tickets again before a new world's, so what they installed goes now, through the frame lane like the
 		// tickets themselves.
+		RecentTickets left;
 		{
-			// Snapshots a parked render thread still holds keep the world's last few tickets.
 			std::scoped_lock lock(driver.recentTicketsMutex);
-			for (auto& left : driver.leftTickets)
-				if (const auto held = std::exchange(left, {}).lock())
-					DropWorldOf(*held);
+			left = std::exchange(driver.leftTickets, {});
 		}
+		// Snapshots a parked render thread still holds keep the world's last few tickets.
+		for (const auto& ticket : left)
+			if (const auto held = ticket.lock())
+				DropWorldOf(*held);
 		for (auto* held : { &driver.ticket, &driver.expected })
 			if (*held) {
 				DropWorldOf(**held);

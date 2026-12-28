@@ -130,7 +130,7 @@ namespace SceneRenderer::Scene
 		struct OrderEntry
 		{
 			RE::BSGeometry* geometry;
-			Tracked* tracked;  // mutable: BuildFrame writes the classification through it
+			Tracked* tracked;  // mutable: ClassifyObjects writes the classification through it
 			const AccumulatedPass* accumulated;
 			bool layer = false;  // the joins': the entry's layer (Tracked::layerSlot) rather than its base
 		};

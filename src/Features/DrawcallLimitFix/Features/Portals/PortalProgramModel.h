@@ -5,6 +5,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalProgramsCpu.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
@@ -30,7 +31,7 @@ namespace DCLF::PortalModel
 		return ((a_plane[1] * a_y + a_plane[0] * a_x) + a_plane[2] * a_z) - a_plane[3];
 	}
 
-	/** @brief FUN_140d32ab0: the plane through a, b, c (n = (b - a) x (c - b), normalised; zero below 1e-6). */
+	/** @brief AE 70804: the plane through a, b, c (n = (b - a) x (c - b), normalised; zero below 1e-6). */
 	inline std::array<float, 4> PlaneFromPoints(float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz)
 	{
 		const float e1x = bx - ax, e1y = by - ay, e1z = bz - az;
@@ -76,7 +77,7 @@ namespace DCLF::PortalModel
 		std::array<float, 3> eye{};  // the camera's position (Reset)
 	};
 
-	/** @brief FUN_140e32580: the counts and flags; the arrays' contents stay. */
+	/** @brief AE 76825: the counts and flags; the arrays' contents stay. */
 	inline void Reset(Program& a_program, const std::array<float, 3>& a_eye)
 	{
 		a_program.eye = a_eye;
@@ -84,7 +85,7 @@ namespace DCLF::PortalModel
 		a_program.skipView = a_program.finalized = false;
 	}
 
-	/** @brief FUN_140e32600 (AND: leaves finalized), FUN_140e32650 (OR), FUN_140e326b0 (close): both clear it. */
+	/** @brief AE 76826 (AND: leaves finalized), AE 76827 (OR), AE 76828 (close): both clear it. */
 	inline void Emit(Program& a_program, std::uint32_t a_word)
 	{
 		if (a_program.ops.size() < a_program.freeOp + 4)
@@ -109,7 +110,7 @@ namespace DCLF::PortalModel
 		return a_program.sets[a_index];
 	}
 
-	/** @brief FUN_140e33c70: the token stream into a branch program, then jump threading. */
+	/** @brief AE 76846: the token stream into a branch program, then jump threading. */
 	inline void Finalize(Program& a_program)
 	{
 		auto& p = a_program;
@@ -213,7 +214,7 @@ namespace DCLF::PortalModel
 	}
 
 	/**
-	 * @brief FUN_140e334c0: drops a single OR group's close, or wraps any other stream in a new unclosed OR.
+	 * @brief AE 76836: drops a single OR group's close, or wraps any other stream in a new unclosed OR.
 	 * Like the engine's, the scan does not skip set-index words, so an index of 4, 5 or 6 reads as a token.
 	 */
 	inline void ReopenAsOr(Program& a_program)
@@ -248,7 +249,7 @@ namespace DCLF::PortalModel
 		p.ops[0].word = kOr;
 	}
 
-	/** @brief FUN_140e33b90: one pass taking out adjacent {open, close} pairs. */
+	/** @brief AE 76845: one pass taking out adjacent {open, close} pairs. */
 	inline void CompactEmptyGroups(Program& a_program)
 	{
 		auto& p = a_program;
@@ -280,7 +281,7 @@ namespace DCLF::PortalModel
 		} while (i < current);
 	}
 
-	/** @brief FUN_140e33130: the source's tokens and sets appended, its set indices rebased. */
+	/** @brief AE 76834: the source's tokens and sets appended, its set indices rebased. */
 	inline void Merge(Program& a_destination, const Program& a_source)
 	{
 		auto& d = a_destination;
@@ -303,7 +304,7 @@ namespace DCLF::PortalModel
 		d.freePlane += a_source.freePlane;
 	}
 
-	/** @brief FUN_140e33740: the parent's stream for a child room, with each set a_turnOff names turned off. */
+	/** @brief AE 76838: the parent's stream for a child room, with each set a_turnOff names turned off. */
 	template <class TurnOff>
 	void CopyMasked(Program& a_out, const Program& a_parent, TurnOff&& a_turnOff)
 	{
@@ -348,7 +349,7 @@ namespace DCLF::PortalModel
 	};
 
 	/**
-	 * @brief BuildSharedCompoundFrustum (AE 0x1414a4a70): the frustum BSPortalSharedNode::OnVisible tests the shared node's children
+	 * @brief BuildSharedCompoundFrustum (AE 106379): the frustum BSPortalSharedNode::OnVisible tests the shared node's children
 	 * against. It is the OR of the portal's two rooms' programs, each taken when its room is in the map and has operators. When a
 	 * side is in view with no operators (a room, or unbound space reached), the frustum is left empty and unfinalized: the view test
 	 * alone. An unbound side adds no operators: the engine takes it only when its program has none.
@@ -478,7 +479,7 @@ namespace DCLF::PortalModel
 	};
 
 	/**
-	 * @brief PortalTestAt on the CPU. a_nodeFlags bits: always-draw 11, preprocessed 12, preprocess-hidden 20.
+	 * @brief PortalPrograms.hlsli's PortalTest on the CPU. a_nodeFlags holds the Portals::kPortalNode bits.
 	 * Throws on an encoding the producer's invariants exclude, where the GPU rejects the bound.
 	 */
 	inline Verdict Visible(std::span<const std::uint32_t> a_words, std::uint32_t a_program, const float a_centre[3], float a_radius, std::uint32_t a_nodeFlags)
@@ -498,7 +499,7 @@ namespace DCLF::PortalModel
 		const std::size_t entry = kDirectory + std::size_t(a_program) * kEntry;
 		const std::uint32_t flags = word(entry), ops = word(entry + 1), sets = word(entry + 2), firstOp = word(entry + 3);
 		const std::uint32_t firstRecord = word(entry + 4), firstSet = word(entry + 5), cullMode = word(entry + 6);
-		const bool alwaysDraw = (a_nodeFlags >> 11) & 1, preprocessed = (a_nodeFlags >> 12) & 1, hidden = (a_nodeFlags >> 20) & 1;
+		const bool alwaysDraw = a_nodeFlags & Portals::kPortalNodeAlwaysDraw, preprocessed = a_nodeFlags & Portals::kPortalNodePreprocessed, hidden = a_nodeFlags & Portals::kPortalNodeNotVisible;
 		if (a_radius == 0.0f && !alwaysDraw)
 			return { 0, Reason::kZeroRadius };
 		if (a_program != 0 && !(flags & kPortalReached))

@@ -70,8 +70,7 @@ namespace SceneRenderer
 	{
 		static_assert(static_cast<std::uint32_t>(SceneWake::Count) <= 32, "a bit per source");
 		// A load pushes thousands of events a frame, so during a load they drain once a Present instead.
-		const bool engineEvent = a_source >= SceneWake::Attach && a_source <= SceneWake::SwitchEvent;
-		if (engineEvent && scenePassesLoading.load(std::memory_order_relaxed))
+		if (IsEngineEvent(a_source) && scenePassesLoading.load(std::memory_order_relaxed))
 			return;
 		// Inside the frame's render the engine sets and undoes these for its own views, so the frame's next pass takes them.
 		// An attach, a detach or a switch still wakes.
@@ -259,7 +258,7 @@ namespace SceneRenderer::Scene
 	bool Coordinator::PublicationDue() const
 	{
 		// Otherwise a publication posted now would only replace the last one in the work slot. The pass defers and its changes stay pending.
-		if (!publishedKeyValid || !publicationSequence)
+		if (!publishedKey || !publicationSequence)
 			return true;
 		if (passTookFrameInputs || (passSources & (1u << static_cast<std::uint32_t>(SceneWake::FrameInput))))
 			return true;
@@ -275,20 +274,31 @@ namespace SceneRenderer::Scene
 
 	Coordinator::PublishKey Coordinator::CurrentPublishKey() const
 	{
-		PublishKey key;
-		key.words = { tablesGeneration, tables.changeLog.End(), tables.geometryLog.End(), tables.materialLog.End(), tables.extrasBlockLog.End(),
-			tables.versionCounter, tables.constantsStamp, tables.families.StampSum(), tables.objects.size(), tables.geometries.size(),
-			tables.pipelines.size(), tables.materials.size(), entryCandidatesGeneration, setCommitToggles,
-			tables.streamStamp };
-		key.lookups = lookups.ChangeKey();
-		key.catalog = lookupsCatalog.get();
-		return key;
+		return {
+			.tablesGeneration = tablesGeneration,
+			.changeLog = tables.changeLog.End(),
+			.geometryLog = tables.geometryLog.End(),
+			.materialLog = tables.materialLog.End(),
+			.extrasLog = tables.extrasBlockLog.End(),
+			.versionCounter = tables.versionCounter,
+			.constantsStamp = tables.constantsStamp,
+			.familyStamps = tables.families.StampSum(),
+			.objects = tables.objects.size(),
+			.geometries = tables.geometries.size(),
+			.pipelines = tables.pipelines.size(),
+			.materials = tables.materials.size(),
+			.entryCandidates = entryCandidatesGeneration,
+			.commitToggles = setCommitToggles,
+			.streamRows = tables.streamStamp,
+			.lookups = lookups.ChangeKey(),
+			.catalog = lookupsCatalog.get(),
+		};
 	}
 
 	bool Coordinator::PublicationNeeded()
 	{
 		// A pass that changed none of these publishes nothing, and the last publication's snapshot stands.
-		if (publishForced || !publishedKeyValid || !setApply.empty() || setSnapshotDirty || DeltasPending() || !(CurrentPublishKey() == publishedKey))
+		if (publishForced || !publishedKey || !setApply.empty() || setSnapshotDirty || DeltasPending() || !(CurrentPublishKey() == publishedKey))
 			return true;
 		++pumpStats.unchanged;
 		return false;
@@ -297,7 +307,6 @@ namespace SceneRenderer::Scene
 	void Coordinator::NotePublished()
 	{
 		publishedKey = CurrentPublishKey();
-		publishedKeyValid = true;
 		publishForced = false;
 	}
 

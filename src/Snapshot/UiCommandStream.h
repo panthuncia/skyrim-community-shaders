@@ -32,6 +32,7 @@ namespace Snapshot
 		std::shared_ptr<const RenderGraph::Engine::Scaleform::UiStream> Get() const { return stream.load(std::memory_order_acquire); }
 
 	private:
+		// Set once and taken once per snapshot, so at most two threads meet at the lock MSVC's version keeps for the exchange.
 		mutable std::atomic<std::shared_ptr<const RenderGraph::Engine::Scaleform::UiStream>> stream;
 	};
 }

@@ -329,8 +329,7 @@ VS_INPUT SkyPullVertex(uint a_vertexID)
 {
 	DCLFDrawVertexLayout = SkyGeometry.VertexLayout;
 	const uint indexNumber = SkyGeometry.FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(SkyGeometry.IndexAddress, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(SkyGeometry.IndexAddress, indexNumber);
 	DCLFStream first = { SkyGeometry.VertexAddress, SkyGeometry.VertexStride };
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	DCLFStreamsAt(index, first, second);

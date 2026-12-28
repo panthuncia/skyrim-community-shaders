@@ -240,7 +240,6 @@ namespace
 				a_fixed->gate->OpenDispatch(kGateEntry + i, (rect.Width() + 7) / 8, (rect.Height() + 7) / 8, 1);
 			}
 			a_fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, constants);
-			SubsurfaceScatteringPasses::Get().NoteRan();
 		};
 		logger::info("[ORG] Subsurface Scattering: a client for the next revision ({} blur, working textures {}x{}{})", ModeName(mode), a_shape.extent.width,
 			a_shape.extent.height, a_fixed->diffuseNoAlbedo->FramePlaceable() ? "" : ", kept apart");
@@ -256,10 +255,6 @@ struct SubsurfaceScatteringPasses::Impl
 	RenderGraph::Frame::DeclaredClient client;
 	// The engine targets' slots, taken at setup. They never change in a session.
 	Targets targets;
-	// Whether this frame's DeferredPasses epoch ran the passes.
-	bool ranThisFrame = false;
-	// A frame that ran no passes, logged once.
-	bool lagLogged = false;
 };
 
 SubsurfaceScatteringPasses::SubsurfaceScatteringPasses() = default;
@@ -329,19 +324,4 @@ void SubsurfaceScatteringPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 	} catch (const std::exception& e) {
 		Fatal(fmt::format("setup threw: {}", e.what()));
 	}
-}
-
-void SubsurfaceScatteringPasses::NoteRan()
-{
-	if (impl)
-		impl->ranThisFrame = true;
-}
-
-void SubsurfaceScatteringPasses::AfterDeferredPasses()
-{
-	if (!IsActive())
-		return;
-	// A frame whose commit did not run (its stage lags, or it drew no skin) draws nothing more.
-	if (!std::exchange(impl->ranThisFrame, false) && !std::exchange(impl->lagLogged, true))
-		logger::info("[ORG] Subsurface Scattering: a frame ran no passes (its stage lags behind the client); it draws nothing (logged once)");
 }

@@ -1,5 +1,33 @@
 #include "EnginePorts/Bink/BinkGraph.h"
+#include "EnginePorts/Bink/Bink.h"
+#include "EnginePorts/UiTargets.h"
+#include "Globals.h"
+#include "RenderGraph/Fatal.h"
+#include "RenderGraph/Frame/Declare.h"
+#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameStaging.h"
+#include "RenderGraph/GraphResources.h"
+#include "RenderGraph/ProgramService.h"
+#include "RenderGraph/RasterProgram.h"
+#include "RenderGraph/RenderGraphRuntime.h"
+#include "RenderGraph/ShaderBindings.h"
 #include "Snapshot/EngineReads.h"
+#include "Utils/Align.h"
+#include "Utils/Logging.h"
+
+#include <OpenRenderGraph/Host/HostAccess.h>
+#include <Render/FrameArena.h>
+#include <Render/PassBuilders.h>
+#include <Render/PreparedPass.h>
+#include <RenderPasses/Base/TypedRenderGraphPass.h>
+#include <Resources/ExternalTextureResource.h>
+#include <rhi_helpers.h>
+
+#include <algorithm>
+#include <cstring>
+#include <map>
+#include <optional>
 
 namespace RenderGraph::Engine::Bink
 {
@@ -22,7 +50,7 @@ namespace RenderGraph::Engine::Bink
 		const float stepX = a_scale / screenWidth;
 		const float stepY = a_scale / screenHeight;
 
-		// BSMovie::CreateTileQuad (SE 0x1410a2720) maps a screen rectangle, 0..1 with y down, to clip space.
+		// BSMovie::CreateTileQuad (SE 87910) maps a screen rectangle, 0..1 with y down, to clip space.
 		auto add = [&](std::uint32_t a_column, std::uint32_t a_row, float a_left, float a_top, float a_width, float a_height) {
 			TileDesc tileDesc;
 			tileDesc.x = a_column * a_tileSize;
@@ -60,35 +88,6 @@ namespace RenderGraph::Engine::Bink
 		return layout;
 	}
 }
-
-#include "EnginePorts/Bink/Bink.h"
-#include "EnginePorts/UiTargets.h"
-#include "Globals.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/FrameStaging.h"
-#include "RenderGraph/GraphResources.h"
-#include "RenderGraph/ProgramService.h"
-#include "RenderGraph/RasterProgram.h"
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/ShaderBindings.h"
-#include "Utils/Align.h"
-#include "Utils/Logging.h"
-
-#include <OpenRenderGraph/Host/HostAccess.h>
-#include <Render/FrameArena.h>
-#include <Render/PassBuilders.h>
-#include <Render/PreparedPass.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
-#include <Resources/ExternalTextureResource.h>
-#include <rhi_helpers.h>
-
-#include <algorithm>
-#include <cstring>
-#include <map>
-#include <optional>
 
 namespace RenderGraph::Engine::Bink::Graph
 {

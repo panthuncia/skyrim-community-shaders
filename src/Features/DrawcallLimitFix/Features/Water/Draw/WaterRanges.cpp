@@ -36,7 +36,7 @@ namespace DCLF::Features::Water::Indirect
 		if (!FrameAnchors::IsRenderOwner())
 			return;
 		const std::uint32_t range = a_view == View::Mask ? 0u : 1u;
-		if (void* run = Draws::TakeCpuRange(range, a_claimed.variant)) {
+		if (auto* run = Draws::TakeCpuRange(range, a_claimed.variant)) {
 			a_claimed.cpuRun = run;
 			return;
 		}

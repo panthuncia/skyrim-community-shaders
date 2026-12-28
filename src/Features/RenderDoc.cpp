@@ -149,7 +149,7 @@ void RenderDoc::Load()
 		logger::warn("[RenderDoc] Failed to prepare capture directory/template: {}", e.what());
 	}
 
-	// DXVK resources can outlive RenderDoc's normal frame-usage tracking.
+	// Shaders reach most resources by an index into the descriptor heap, which RenderDoc's list of a frame's used resources can miss.
 	const bool refAll = !Switches::Off("CS_RENDERDOC_REF_ALL");
 	renderDocApi->SetCaptureOptionU32(eRENDERDOC_Option_RefAllResources, refAll ? 1 : 0);
 	// Reused command lists may have been recorded before capture begins.

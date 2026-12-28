@@ -7,7 +7,7 @@
 namespace DCLF::Features::TreeWind::TreeList
 {
 	/**
-	 * @brief Detours the tree manager's list loop (FUN_140437e50, from FUN_140437d40 on the main thread).
+	 * @brief Detours the tree manager's list loop (AE 27094, from AE 27093 on the main thread).
 	 * The loop visits a tree only when its first child's multibound cull result is 1, so TreeAnimation sets the owned trees' results around it.
 	 */
 	void Install();

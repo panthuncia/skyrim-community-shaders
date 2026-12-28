@@ -2,7 +2,8 @@
 
 // The client lifecycle every DCLF engine draw family shares.
 // A family keeps one Family::Client: its client states and their declarations, the owners its runs keep, and its counts.
-// A family's own client state derives from Family::ClientState. Its passes, commit, batch checks and programs stay the family's.
+// A family's own client state derives from Family::ClientState. Its commit, batch checks and programs stay the
+// family's. So do its passes, because each binds other targets and other frame resources.
 // Every client is declared through RenderGraph::Frame::DeclareClient, so it registers with a frame revision, never mid-frame.
 // Render thread unless a function says otherwise.
 

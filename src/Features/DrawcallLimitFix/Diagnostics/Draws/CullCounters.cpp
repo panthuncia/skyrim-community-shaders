@@ -217,27 +217,27 @@ namespace DCLF::Diagnostics
 				return;
 			{
 				const auto& words = sample->words;
-				a_stats.cullDrawn = words[0];
-				a_stats.cullRejected = words[1];
-				a_stats.cullTested = words[2];
-				a_stats.cullOccluded = words[6];
-				a_stats.hzbNear = words[7];
-				a_stats.hzbFar = words[8];
-				a_stats.hzbSampled = words[9];
-				if (words[10]) {
+				a_stats.cullDrawn = words[kCountDrawnWord];
+				a_stats.cullRejected = words[kCountCulledWord];
+				a_stats.cullTested = words[kCountTestedWord];
+				a_stats.cullOccluded = words[kCountOccludedWord];
+				a_stats.hzbNear = words[kCountHzbNearWord];
+				a_stats.hzbFar = words[kCountHzbFarWord];
+				a_stats.hzbSampled = words[kCountHzbSampledWord];
+				if (words[kSampleTakenWord]) {
 					a_stats.hzbSample.valid = true;
-					std::memcpy(&a_stats.hzbSample.farthest, &words[11], sizeof(float));
-					std::memcpy(&a_stats.hzbSample.nearestZ, &words[12], sizeof(float));
-					a_stats.hzbSample.uvMin[0] = (words[13] & 0xFFFF) / 65535.0f;
-					a_stats.hzbSample.uvMin[1] = (words[13] >> 16) / 65535.0f;
-					a_stats.hzbSample.uvMax[0] = (words[14] & 0xFFFF) / 65535.0f;
-					a_stats.hzbSample.uvMax[1] = (words[14] >> 16) / 65535.0f;
-					a_stats.hzbSample.mip = words[15];
+					std::memcpy(&a_stats.hzbSample.farthest, &words[kSampleFarthestWord], sizeof(float));
+					std::memcpy(&a_stats.hzbSample.nearestZ, &words[kSampleNearestZWord], sizeof(float));
+					a_stats.hzbSample.uvMin[0] = (words[kSampleUvMinWord] & 0xFFFF) / 65535.0f;
+					a_stats.hzbSample.uvMin[1] = (words[kSampleUvMinWord] >> 16) / 65535.0f;
+					a_stats.hzbSample.uvMax[0] = (words[kSampleUvMaxWord] & 0xFFFF) / 65535.0f;
+					a_stats.hzbSample.uvMax[1] = (words[kSampleUvMaxWord] >> 16) / 65535.0f;
+					a_stats.hzbSample.mip = words[kSampleMipWord];
 				} else {
 					a_stats.hzbSample.valid = false;
 				}
-				a_stats.cullDrawnPhaseTwo = words[17];
-				a_stats.cullRescuedByPhaseTwo = words[18];
+				a_stats.cullDrawnPhaseTwo = words[kCountDrawnPhaseTwoWord];
+				a_stats.cullRescuedByPhaseTwo = words[kCountRescuedByPhaseTwoWord];
 				a_stats.cullRetests = words[kCountRetestsWord];
 				a_stats.foliageNumbers = words[kCountFoliageNumbersWord];
 				a_stats.foliagePoseGroups = words[kCountFoliagePoseGroupsWord];
@@ -268,8 +268,8 @@ namespace DCLF::Diagnostics
 				a_stats.terrainNearTested = words[kCountTerrainNearTestedWord];
 				a_stats.terrainNear = words[kCountTerrainNearWord];
 				a_stats.terrainCpu = sample->terrainCpu;
-				a_stats.classUnplanned = words[kCountClassUnplannedWord];
-				a_stats.classOverflow = words[kCountClassOverflowWord];
+				a_stats.unplannedDraws = words[kCountUnplannedWord];
+				a_stats.bucketOverflow = words[kCountBucketOverflowWord];
 				a_stats.deferredTested = words[kCountDeferredTestedWord];
 				a_stats.deferredInView = words[kCountDeferredInViewWord];
 				a_stats.deferredOccluded = words[kCountDeferredOccludedWord];

@@ -1,3 +1,12 @@
+// One pixel stage and its filters, shared by four builds:
+//
+// Defines                          Compiled by                  Draws                                                 Constants from
+// (none)                           the engine's shader cache    the engine's Utility draws                            b0-b2
+// CS_ORG_BINDLESS -> UTILITY_ORG   DCLF's ShadowMask            the shadow masks                                      latch rows
+//   ... and UTILITY_ORG_SCENE      DCLF's MenuViews             menu models, their shadow maps, the local map         latch rows, Bones latch
+// DCLF_BINDLESS, DCLF_PULLED       DCLF's ShaderPrograms        the scene's depth, shadow views and refraction        object records
+//
+// UTILITY_ORG and UTILITY_ORG_SCENE are set below from the technique's own defines. The other DCLF_ names derive from these.
 #if defined(CS_ORG_BINDLESS)
 // The ORG builds of the engine's Utility draws, drawn by Drawcall Limit Fix's engine draw families:
 // - the shadow masks (Features/DrawcallLimitFix/Features/ShadowMask): each shadow-casting light's pass over the screen quad into
@@ -112,11 +121,11 @@ UTILITY_ORG_RESOURCES(ORG_RESOURCE)
 // map, and TexcoordOffset; the shading row's refraction power and held fade) and the frame's LodFadeFrame.
 #if defined(DCLF_PULLED) && defined(RENDER_NORMAL)
 #	define DCLF_REFRACTION
-static const uint kDCLFRefractionFalloff = 1u << 3;
-static const uint kDCLFRefractionClamp = 1u << 4;
-static const uint kDCLFRefractionNoNormals = 1u << 5;
-static const uint kDCLFRefractionVertexColors = 1u << 6;
-static const uint kDCLFRefractionTwoSided = 1u << 7;
+static const uint kDCLFRefractionFalloff = 1u << 3;       // Mirrors kRecordRefractionFalloff
+static const uint kDCLFRefractionClamp = 1u << 4;         // Mirrors kRecordRefractionClamp
+static const uint kDCLFRefractionNoNormals = 1u << 5;     // Mirrors kRecordRefractionNoNormals
+static const uint kDCLFRefractionVertexColors = 1u << 6;  // Mirrors kRecordRefractionVertexColors
+static const uint kDCLFRefractionTwoSided = 1u << 7;      // Mirrors kRecordRefractionTwoSided
 #endif
 #if defined(PSHADER) && (defined(INTERIOR_WINDOW_CASTER) || defined(RENDER_SHADOWMASK))
 #	include "Common/WindowShadow.hlsli"
@@ -568,7 +577,7 @@ VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_ST
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
 	// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
 	// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
-	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (AGENTS.md).
+	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (docs/development/shader-rules.md).
 	[loop] for (uint pass = 0; pass < 64; ++pass)
 	{
 		const uint drawInstance = WaveReadLaneFirst(a_instance);
@@ -709,7 +718,7 @@ VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_ST
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
 	// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
 	// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
-	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (AGENTS.md).
+	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (docs/development/shader-rules.md).
 	[loop] for (uint pass = 0; pass < 64; ++pass)
 	{
 		const uint drawInstance = WaveReadLaneFirst(a_instance);
@@ -954,7 +963,7 @@ static float DCLFShadowAlphaRef;  // set by main, from its input
 // of 4. The shadow maps (RENDER_SHADOWMAP) do not test it.
 float DCLFDepthAlphaTestRef()
 {
-	if (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 2u)
+	if (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordAlphaBlended)
 		return asfloat(0x3F7EFEFFu);
 	const uint threshold = (uint)round(AlphaTestRefRS * 255.0);
 	precise float reference = (float)threshold * asfloat(0x3B808081u);

@@ -1,8 +1,10 @@
 #ifndef DCLF_PORTAL_PROGRAMS_HLSLI
 #define DCLF_PORTAL_PROGRAMS_HLSLI
 
-// The main camera's portal and occluder programs, and the test Process1 (AE 0x140e28390) makes with them before a node's OnVisible.
-// It ends in BSCompoundFrustum::Process (0x140e320b0). PortalViews::Visible is the same test on the CPU, on the same words.
+#include "SceneRenderer/BuildDrawsLatch.hlsli"
+
+// The main camera's portal and occluder programs, and the test Process1 (AE 76553) makes with them before a node's OnVisible.
+// It ends in BSCompoundFrustum::Process (AE 76821). PortalViews::Visible is the same test on the CPU, on the same words.
 
 // AMD runs the uniform scan, which visits every record: its RDNA2 compiler makes the short-circuit interpreter below cull visible
 // objects.
@@ -10,15 +12,22 @@
 #	define DCLF_PORTAL_UNIFORM_SCAN 1
 #endif
 
-static const uint kPortalSetBytes = 112;
-static const uint kPortalHeaderBytes = kPortalSetBytes + 16;
-static const uint kPortalDirectoryBytes = 32;
-static const uint kPortalOpBytes = 16;
-static const uint kPortalNoProgram = 0xFFFFFFFFu;
-static const uint kPortalReached = 1u << 0;
-static const uint kPortalSkipView = 1u << 1;
-// BuildDrawsLatch::portalProgramsIndex, the depth segment's published programs.
-static const uint kLatchPortalPrograms = 320;
+static const uint kPortalSetBytes = 112;                      // Mirrors kPortalSetBytes
+static const uint kPortalHeaderBytes = kPortalSetBytes + 16;  // Mirrors kPortalHeaderBytes
+static const uint kPortalDirectoryBytes = 32;                 // Mirrors kPortalDirectoryBytes
+static const uint kPortalOpBytes = 16;                        // Mirrors kPortalOpBytes
+static const uint kPortalNoProgram = 0xFFFFFFFFu;             // Mirrors kPortalNoProgram
+// A record's kind (PortalBytecode.h). Accept and reject end the program, the other two test a plane set.
+static const uint kPortalOpAccept = 2u;    // Mirrors PortalBytecode::kAccept
+static const uint kPortalOpReject = 3u;    // Mirrors PortalBytecode::kReject
+static const uint kPortalOpPortal = 7u;    // Mirrors PortalBytecode::kPortal
+static const uint kPortalOpOccluder = 8u;  // Mirrors PortalBytecode::kOccluder
+// The node flags the test reads (NiAVObject::Flag): kAlwaysDraw, kPreProcessedNode, kNotVisible.
+static const uint kPortalNodeAlwaysDraw = 1u << 11;    // Mirrors kPortalNodeAlwaysDraw
+static const uint kPortalNodePreprocessed = 1u << 12;  // Mirrors kPortalNodePreprocessed
+static const uint kPortalNodeNotVisible = 1u << 20;    // Mirrors kPortalNodeNotVisible
+static const uint kPortalReached = 1u << 0;            // Mirrors kPortalReached
+static const uint kPortalSkipView = 1u << 1;           // Mirrors kPortalSkipView
 
 // Plane distance in the engine's order, y then x then z, less the constant.
 float PortalDistance(float4 a_plane, float3 a_point)
@@ -26,7 +35,7 @@ float PortalDistance(float4 a_plane, float3 a_point)
 	return ((a_plane.y * a_point.y + a_plane.x * a_point.x) + a_point.z * a_plane.z) - a_plane.w;
 }
 
-// The sphere test on the view planes (FUN_140d3ff10). Outside when the bound is wholly behind an active plane.
+// The sphere test on the view planes (AE 71083). Outside when the bound is wholly behind an active plane.
 bool PortalViewTest(ByteAddressBuffer a_programs, float3 a_centre, float a_radius)
 {
 	const uint mask = a_programs.Load(96u);
@@ -38,8 +47,8 @@ bool PortalViewTest(ByteAddressBuffer a_programs, float3 a_centre, float a_radiu
 	return true;
 }
 
-// Kind 7 holds when no active plane has the bound wholly outside, kind 8 when any has part of it outside. The first plane that says so
-// decides either: most sets are occluders that a bound leaves at its first plane, so the others are not read.
+// A portal test holds when no active plane has the bound wholly outside, an occluder test when any has part of it
+// outside. The first plane that says so decides either: most sets are occluders that a bound leaves at its first plane, so the others are not read.
 bool PortalPlaneSetTest(ByteAddressBuffer a_programs, uint a_base, uint a_kind, float3 a_centre, float a_radius)
 {
 #ifdef DCLF_PORTAL_UNIFORM_SCAN
@@ -54,10 +63,10 @@ bool PortalPlaneSetTest(ByteAddressBuffer a_programs, uint a_base, uint a_kind, 
 		outside = outside || (active && d <= -a_radius);
 		notContained = notContained || (active && (d <= -a_radius || d < a_radius));
 	}
-	return a_kind == 7u ? !outside : notContained;
+	return a_kind == kPortalOpPortal ? !outside : notContained;
 #else
 	uint planes = a_programs.Load(a_base + 96u) & 63u;
-	const bool outsideDecides = a_kind == 7u;
+	const bool outsideDecides = a_kind == kPortalOpPortal;
 	[loop] while (planes != 0u)
 	{
 		const uint p = firstbitlow(planes);
@@ -77,9 +86,9 @@ bool PortalProgramRun(ByteAddressBuffer a_programs, uint4 a_entry, uint4 a_entry
 	const uint records = a_recordsBase + a_entry2.x * kPortalOpBytes;
 	const uint sets = a_setsBase + a_entry2.y * kPortalSetBytes;
 	uint op = a_entry.w;
-	// The loops never run past the records the encoding holds, so a torn buffer gives one wrong frame, never a GPU hang.
+	// The programs never change once published, so these limits are not reached. They bound the loops: a GPU loop without a bound can
+	// take the device down. 4096 is the CPU encoder's own limit.
 	// Written with min rather than a guard and early return, because of AMD's equality-guard miscompile.
-	// A sets base below the records base (stale words) gives none rather than an unsigned wrap. 4096 is the CPU encoder's own guard.
 	const uint available = (max(a_setsBase, a_recordsBase) - a_recordsBase) / kPortalOpBytes;
 	const uint operators = min(min(a_entry.y, available - min(a_entry2.x, available)), 4096u);
 #ifdef DCLF_PORTAL_UNIFORM_SCAN
@@ -87,9 +96,9 @@ bool PortalProgramRun(ByteAddressBuffer a_programs, uint4 a_entry, uint4 a_entry
 	[loop] for (uint i = 0; i < operators; ++i)
 	{
 		const uint4 record = a_programs.Load4(records + i * kPortalOpBytes);
-		// Ops 2 and 3 end the program. One compare: after an `||` of equalities AMD's RDNA2 compiler drops the plane test's own check of the op.
-		if ((record.x & ~1u) == 2u) {
-			accepted = accepted || (op == i && record.x == 2u);
+		// Accept or reject. One compare: after an `||` of equalities AMD's RDNA2 compiler drops the plane test's own check of the op.
+		if ((record.x & ~1u) == kPortalOpAccept) {
+			accepted = accepted || (op == i && record.x == kPortalOpAccept);
 		} else {
 			const bool result = PortalPlaneSetTest(a_programs, sets + record.y * kPortalSetBytes, record.x, a_centre, a_radius);
 			op = op == i ? (result ? record.z : record.w) : op;
@@ -104,10 +113,10 @@ bool PortalProgramRun(ByteAddressBuffer a_programs, uint4 a_entry, uint4 a_entry
 		if (op >= operators)
 			return false;
 		const uint4 record = a_programs.Load4(records + op * kPortalOpBytes);
-		// Ops 2 and 3 end the program. Range compares keep these guards free of equality tests.
-		if (record.x - 2u < 2u)
-			return record.x == 2u;
-		if (record.x - 7u >= 2u || record.y >= a_entry.z)
+		// Accept or reject, then neither test. Range compares keep these guards free of equality tests.
+		if (record.x - kPortalOpAccept < 2u)
+			return record.x == kPortalOpAccept;
+		if (record.x - kPortalOpPortal >= 2u || record.y >= a_entry.z)
 			return false;
 		const bool result = PortalPlaneSetTest(a_programs, sets + record.y * kPortalSetBytes, record.x, a_centre, a_radius);
 		op = result ? record.z : record.w;
@@ -116,7 +125,7 @@ bool PortalProgramRun(ByteAddressBuffer a_programs, uint4 a_entry, uint4 a_entry
 #endif
 }
 
-// 1 in view, 0 culled, -1 no program. The flag arguments are the node's flags 11, 12 and 20.
+// 1 in view, 0 culled, -1 no program. The flag arguments are the node's kPortalNode flags.
 int PortalTest(ByteAddressBuffer a_programs, uint a_program, float3 a_centre, float a_radius, bool a_alwaysDraw, bool a_preprocessed, bool a_preprocessHidden)
 {
 	const uint count = a_programs.Load(kPortalSetBytes);
@@ -153,9 +162,9 @@ int PortalTest(ByteAddressBuffer a_programs, uint a_program, float3 a_centre, fl
 
 // A portal-strict point light's per-object gate. The object's gate, that gate's verdict for the light's context in the frame's atlas,
 // and the bound in the verdict's room frustum. A publication of another atlas, or a context it lacks, gates nothing.
-static const uint kStrictGateClosed = 0xFFFFFFFEu;
-static const uint kStrictGateHeaderBytes = 32;
-static const uint kContextEntryBytes = 64;
+static const uint kStrictGateClosed = 0xFFFFFFFEu;  // Mirrors kGateClosed
+static const uint kStrictGateHeaderBytes = 32;      // Mirrors kGateHeaderWords * 4
+static const uint kContextEntryBytes = 64;          // Mirrors sizeof(ContextEntry)
 
 // Process1's compound test on a strict light's room program. A point process has no view planes.
 bool StrictProgramPass(ByteAddressBuffer a_atlas, uint a_base, uint a_program, float3 a_centre, float a_radius)

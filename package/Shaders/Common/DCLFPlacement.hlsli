@@ -2,9 +2,9 @@
 #define __DCLF_PLACEMENT_HLSLI__
 
 // The bits of LodFadeNode.w (LodFade.h).
-static const uint kLodFadeHeld = 16u;
-static const uint kLodFadeDecal = 32u;
-static const uint kLodFadeNodeless = 64u;
+static const uint kLodFadeHeld = 16u;      // Mirrors kLodFadeHeld
+static const uint kLodFadeDecal = 32u;     // Mirrors kLodFadeDecal
+static const uint kLodFadeNodeless = 64u;  // Mirrors kLodFadeNodeless
 
 // An object's placement by its slot (LightingConstants.h, BindlessPlacement): what a move changes.
 struct DCLFPlacement

@@ -3,6 +3,7 @@
 
 #include "EffectManager.h"
 #include "PresetManager.h"
+#include "PresetPath.h"
 #include "SettingManager.h"
 #include <Windows.h>
 #include <charconv>
@@ -69,6 +70,12 @@ WeatherManager::WeatherList WeatherManager::ReadWeatherList()
 		if (strlen(fileName) == 0) {
 			continue;  // Skip empty weather entries
 		}
+		// The settings and the effects read this file, and saving the preset writes it.
+		const auto file = PresetPath::NameInside(PresetManager::GetSingleton().GetENBSeriesPath(), fileName);
+		if (file.empty()) {
+			logger::warn("[WeatherManager] {} skipped: its file '{}' is outside the preset's folder", sectionName, fileName);
+			continue;
+		}
 
 		// Get weather IDs
 		const DWORD length = GetPrivateProfileStringA(sectionName.c_str(), "WeatherIDs", "", weatherIDs.data(), bufferSize, weatherListPathStr.c_str());
@@ -80,7 +87,7 @@ WeatherManager::WeatherList WeatherManager::ReadWeatherList()
 		}
 
 		WeatherEntry entry;
-		entry.fileName = fileName;
+		entry.fileName = file.string();
 		ParseWeatherIDs(weatherIDs.data(), entry.weatherIDs);
 
 		for (uint32_t weatherID : entry.weatherIDs)

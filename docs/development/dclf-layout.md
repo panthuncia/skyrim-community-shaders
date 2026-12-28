@@ -4,6 +4,9 @@ This page says where Drawcall Limit Fix's code lies, which contracts its feature
 it follows. How DCLF works is in [dclf-architecture.md](./dclf-architecture.md). Switches and checks are in
 [dclf-validation.md](./dclf-validation.md).
 
+`SceneRenderer` is the renderer's core. DCLF is the name for what is built on it: the kinds of objects, the views, and the feature in the menu.
+The feature keeps its old name because settings, switches and the log use it.
+
 ## The target
 
 There are two trees. `src/SceneRenderer/` is the core: the scene, its tables, the passes every view shares. It knows no feature.
@@ -11,7 +14,7 @@ There are two trees. `src/SceneRenderer/` is the core: the scene, its tables, th
 
 ```
 src/SceneRenderer/
-  Api/            the contracts features build on. Standard and ORG types only
+  Api/            the contracts features build on. They include no other part of the renderer
   Extensions/     the core's side of the contracts: the registries, and typed access to the core's types
   Runtime/        kept state, the scene's graph and scheduler
   EngineAccess/   everything that touches the engine's memory layout
@@ -61,9 +64,11 @@ threads start. Features install in the list's order, then the integrations. The 
 After that the registries are read-only.
 
 An invalid registration stops the game at install with a message: an unknown pass key, two features on one register, a second producer where only one is allowed.
-`Features/Manifest.cpp` checks at compile time that constants shared with the shaders have the shaders' values.
+`Features/Manifest.cpp` checks at compile time that the C++ constants that features, Core and the shaders share fit together. It reads no shader:
+`tools/check-shader-constants.py` compares the scalar constants that carry a `Mirrors` comment with the C++ ones, and refuses a shader constant with a C++
+constant's `k` name and no comment. It doesn't read struct layouts, vectors or arrays: a `Must match` comment there is for the reader.
 
-The headers in `Api/` name no engine type. The core defines the contexts that callbacks get in companion headers under `SceneRenderer/Extensions/`. Each
+The headers in `Api/` include no other part of the renderer. Engine types appear only in callbacks' arguments, declared and not included. The core defines the contexts that callbacks get in companion headers under `SceneRenderer/Extensions/`. Each
 contract's header documents its thread and lifetime.
 
 **Loops over every object never call a feature.** They read what it registered as data. A coordinator component's hooks are called per change, never per object per frame.
@@ -148,9 +153,13 @@ row with its place in `frameOrder`, and a trigger. A key that nobody registered,
 4. **Passes reach the graph through the schedule.** Its executor adds the passes. `Schedule/` includes only `Api/` and the graph runtime's header. The schedule alone
    decides where a pass runs, so a feature names no `RenderGraphRuntime::Segment`.
 5. **Features stay out of the core's implementation.** Include the self-contained headers you use, not `Render/Internal.h`, `Render/Impl.h`, `Render/Impl/` or
-   `Render/Passes/PassesInternal.h`.
+   `Render/Passes/PassesInternal.h`. `tools/layer-check.py` checks this one too (the `renderer-internals` layer).
+6. **A port defines nothing in `SceneRenderer`.** Its own names go in `DCLF::Features::<Name>`. Some fade, shadow and main view passes still break this.
 
-Only the first rule has a check. Reviews look at the others.
+Only rules 1 and 5 have a check. Reviews look at the others.
+
+The contract is one way: the core never includes a part of `Features/DrawcallLimitFix`. The parts are not plugins, and they change together with the core. They
+include its self-contained headers: `Api/` to register, `Extensions/` to pass data, and `Render/` for the types a pass is recorded with.
 
 ## What the core knows of features
 

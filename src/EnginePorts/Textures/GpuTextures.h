@@ -178,8 +178,8 @@ namespace DCLF
 		/** @brief Render thread. The 1x1 zero D3D11 view of a_kind that NullOf imports, or null for a buffer or when it could not be made. */
 		static ID3D11ShaderResourceView* NullView(ViewKind a_kind);
 
-		/** @brief The words DescribeFailure ends with for a texture still on its way (importing, or streaming its window in). */
-		static constexpr std::string_view kLaterBatch = "a later batch takes it";
+		/** @brief Whether a texture that gave no binding is still on its way (importing, or streaming its window in). Outside a recording nothing is. */
+		static bool OnItsWay(const Util::Outcome& a_outcome) { return a_outcome.Waits() && a_outcome.wake != Util::Wake::ContextPublished; }
 
 		/** @brief One log line for a resolve that gave no binding: the texture's file or name, its shape and why. Takes the registry lock. */
 		static std::string DescribeFailure(ID3D11ShaderResourceView* a_view, std::uint32_t a_slot, const Util::Outcome& a_outcome);
@@ -205,7 +205,7 @@ namespace DCLF
 		/**
 		 * @brief The heap index of a null view of the kind the shader declares (Texture2D by default), or kInvalid when unsupported.
 		 * D3D12 null views have a dimension, and sampling one through another dimension is undefined there. A null texture read as a
-		 * buffer is not zero on every GPU, RDNA for one.
+		 * buffer is not zero on every GPU, RDNA for one. Any thread.
 		 */
 		std::uint32_t NullIndex(org::runtime::NullViewKind a_kind = {});
 		/** @brief NullIndex with the descriptor's owner. */

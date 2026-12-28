@@ -528,7 +528,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::MaterialReference::reset(RE::BSShaderMaterial* a_material)
 	{
-		// BSIntrusiveRefCounted's count (+0x8), as the engine takes a material reference (FUN_1414ac820). A material read off a live
+		// BSIntrusiveRefCounted's count (+0x8), as the engine takes a material reference. A material read off a live
 		// property already has one, so it cannot be at zero here.
 		if (a_material) {
 			InterlockedIncrement(reinterpret_cast<volatile LONG*>(reinterpret_cast<std::byte*>(a_material) + 0x8));

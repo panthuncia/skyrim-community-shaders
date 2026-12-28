@@ -242,7 +242,7 @@ namespace
 			return source ? std::make_shared<CapturePass>(a_shared, source, buffers) : nullptr;
 		});
 		a_client.id = kClientId;
-		a_client.passes = builder.Take();
+		a_client.passes = builder.TakeOrFatal("Screenshot");
 		for (auto& pass : a_client.passes)
 			pass.atExecution = true;
 		// Work only while a capture waits for a run.

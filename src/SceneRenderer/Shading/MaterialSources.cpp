@@ -36,10 +36,10 @@ namespace SceneRenderer::MaterialSources
 			std::uint32_t components;  // bit c is component c
 		};
 		constexpr std::array<FrameVariable, 4> kFrameVariables{ {
-			{ 34, 0xF },  // SnowRimLightParameters (Snow): 0x142035590, 0x1420355a8, 0x1420355c0, 0x1420355d8
-			{ 35, 0xF },  // CharacterLightParams (CharacterLight): 0x14203316c.., or smState (TruePBR)
-			{ 24, 0x4 },  // LODTexParams.z (MTLand, LODLand): 0x142032fda
-			{ 31, 0xC },  // LandscapeTexture5to6IsSnow.zw (MTLand with Snow): 0x142035548, 1 / 0x1420355f0
+			{ 34, 0xF },  // SnowRimLightParameters (Snow): AE 391650, AE 391653, AE 391656, AE 391659
+			{ 35, 0xF },  // CharacterLightParams (CharacterLight): AE 391001.., or smState (TruePBR)
+			{ 24, 0x4 },  // LODTexParams.z (MTLand, LODLand): AE 390936
+			{ 31, 0xC },  // LandscapeTexture5to6IsSnow.zw (MTLand with Snow): AE 391641, 1 / AE 391662
 		} };
 		constexpr std::uint32_t kCharacterLightSlot = 11;
 
@@ -120,7 +120,7 @@ namespace SceneRenderer::MaterialSources
 			if (a_to.vs.Written(position) && a_from.vs.Written(position))
 				a_to.vs.floats[position] = a_from.vs.floats[position];
 		// Whether t11 is written at all is the frame's too. SetupMaterial binds it only while the character light has a render target,
-		// whose index at 0x142033db0 is -1 while a cell loads.
+		// whose index at AE 391303 is -1 while a cell loads.
 		if (a_passDescriptor & kCharacterLight) {
 			a_to.textures[kCharacterLightSlot] = a_from.textures[kCharacterLightSlot];
 			a_to.addressModes[kCharacterLightSlot] = a_from.addressModes[kCharacterLightSlot];

@@ -45,6 +45,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <chrono>
 #include <functional>
 #include <map>
@@ -524,11 +525,11 @@ namespace
 
 		static void Record(const DrawBindings& a_bindings, const DrawFrame& a_frame, org::PassRecordContext& a_recording)
 		{
-			if (!a_frame.spec || !a_frame.spec->program || !a_frame.latch)
-				return;
 			const auto& draw = *a_frame.spec;
 			std::array<std::uint32_t, ShaderBindings::kMaxPushWords> words{};
-			const std::uint32_t count = (std::min)(static_cast<std::uint32_t>(draw.push.size()), ShaderBindings::kMaxPushWords);
+			// FxServices::LayoutPass refuses a pass that needs more, and the plan then skips the file.
+			const auto count = static_cast<std::uint32_t>(draw.push.size());
+			assert(count <= words.size());
 			const auto region = a_frame.latch->At(a_recording.Run());
 			for (std::uint32_t i = 0; i < count; ++i) {
 				const auto& word = draw.push[i];
@@ -2210,8 +2211,19 @@ struct FxRuntime::Impl
 			if (!Runs(fx))
 				continue;
 			auto& effect = effects[i];
-			if (!effect)
-				effect = LoadEffect(fx);
+			if (!effect) {
+				// A preset's file must not end the game: one that throws on the way in is skipped like one that doesn't lower.
+				try {
+					effect = LoadEffect(fx);
+				} catch (const std::exception& error) {
+					auto skipped = std::make_shared<FxEffect>();
+					skipped->owner = EffectOf(fx);
+					skipped->name = skipped->owner ? skipped->owner->GetName() : std::string("?");
+					skipped->reason = fmt::format("loading it failed, {}", error.what());
+					LogSkipped(fx, skipped->name, skipped->reason);
+					effect = std::move(skipped);
+				}
+			}
 			if (!effect->source)
 				continue;
 			now.loaded[i] = effect;
@@ -2298,8 +2310,8 @@ struct FxRuntime::Impl
 			image.assign(e.valuesSize, 0);
 			for (const auto& region : e.regions) {
 				const auto bytes = e.compiled->Bytes(region.cbuffer);
-				if (region.offset < image.size())
-					std::memcpy(image.data() + region.offset, bytes.data(), (std::min)({ bytes.size(), std::size_t{ region.size }, image.size() - region.offset }));
+				// LoadEffect refuses a buffer smaller than its region, and valuesSize holds every region.
+				std::memcpy(image.data() + region.offset, bytes.data(), region.size);
 			}
 		}
 		const org::RunRef run = RenderGraph::RunGate::Current();

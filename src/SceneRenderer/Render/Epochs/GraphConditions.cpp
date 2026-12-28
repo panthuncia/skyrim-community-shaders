@@ -101,7 +101,7 @@ namespace SceneRenderer::Draws
 		GraphConditions next;
 		next.interior = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::Interior());
 		const auto toggles = Toggles::Get().Active();
-		next.twoPassOcclusion = toggles.cullMode >= 2;
+		next.twoPassOcclusion = toggles.cullMode == CullMode::Occlusion;
 		// A pipeline change rebuilds DCLF's graphs. Frames keep the old ones until a Begin adopts a scene recorded on the new ones,
 		// with these conditions (its build state's). Entering or leaving an interior rebuilds the graph anyway.
 		next.cpuPipeline = CpuPipelineForCell(toggles, next.interior);
@@ -149,6 +149,6 @@ namespace SceneRenderer::Draws
 
 	bool OcclusionTested(const GraphConditions& a_conditions, const Resources& a_resources, const PassFrame& a_frame)
 	{
-		return a_resources.hzb && a_conditions.twoPassOcclusion && !a_conditions.cpuPipeline && a_frame.cullMode >= 2 && a_frame.width && a_frame.height;
+		return a_resources.hzb && a_conditions.twoPassOcclusion && !a_conditions.cpuPipeline && a_frame.cullMode == CullMode::Occlusion && a_frame.width && a_frame.height;
 	}
 }

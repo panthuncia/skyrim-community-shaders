@@ -40,7 +40,7 @@ namespace DCLF::Features::Water::WaterScene
 		constexpr std::uint32_t kVsVariables = static_cast<std::uint32_t>(Port::VsVariable::Count);
 		constexpr std::uint32_t kPsVariables = static_cast<std::uint32_t>(Port::PsVariable::Count);
 
-		// BSWaterShaderMaterial's texture fields, and the slots SetupMaterial (SE 100604, 0x1412f6a70) binds them to.
+		// BSWaterShaderMaterial's texture fields, and the slots SetupMaterial (SE 100604) binds them to.
 		constexpr std::uint16_t kStaticReflection = kMaterialStaticReflection;  // t3, unless the material's +0x17D byte picks the global cube
 		constexpr std::uint16_t kNormal1 = kMaterialNormal1;                    // t4
 		constexpr std::uint16_t kNormal2 = kMaterialNormal2;                    // t5
@@ -167,8 +167,8 @@ namespace DCLF::Features::Water::WaterScene
 			const std::uint32_t flags = shape.waterFlags;
 			c.attributes = ((flags & 0x2) ? Classification::kLodBit : 0u) | ((flags & 0x1) ? Classification::kWading : 0u) |
 			               (c.surfaceHint == 13 ? Classification::kHint13 : 0u) |
-			               ((c.stencilPass == 0x5C00006Eu || c.stencilPass == 0x5C000070u) ? Classification::kVertexColors : 0u) |
-			               ((flags & 0x8000) ? Classification::kFlowmap : 0u) | (a_leaf.Skinned() ? Classification::kSkinned : 0u);
+			               ((c.stencilPass == Port::kMaskColorsPass || c.stencilPass == Port::kWadingMaskColorsPass) ? Classification::kVertexColors : 0u) |
+			               ((flags & Port::kWaterFlagFlowmap) ? Classification::kFlowmap : 0u) | (a_leaf.Skinned() ? Classification::kSkinned : 0u);
 			if (a_leaf.Skinned())
 				c.refusal = Skinned;
 			else if (c.attributes & (Classification::kWading | Classification::kHint13))

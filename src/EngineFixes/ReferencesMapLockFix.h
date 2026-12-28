@@ -28,5 +28,5 @@ struct ReferencesMapLockFix : EngineFix
 {
 	std::string GetName() override { return "References Map Lock Fix"; }
 
-	void Install() override;
+	Result Install() override;
 };

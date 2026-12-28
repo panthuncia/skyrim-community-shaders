@@ -129,7 +129,7 @@ namespace RenderGraph::Engine::ImageSpace
 				std::string error;
 				auto spec = MakeStepSpec(step.desc, part.count, error);
 				if (!spec) {
-					logger::info("[ORG] ImageSpace: start step {} has no pass ({})", step.desc.name, error);
+					logger::info("[ORG] ImageSpace: start step {} has no pass in this setup ({})", step.desc.name, error);
 					continue;
 				}
 				// Most instances are empty most frames, so they record at execution and unused ones skip and fold their barriers.
@@ -186,7 +186,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// The game only slows time. A faster multiplier counts as its next whole multiple, so ramps do not change the bound.
 		const float multiplier = std::max({ 1.0f, RE::BSTimer::QGlobalTimeMultiplier(), RE::BSTimer::QGlobalTimeMultiplierTarget() });
 		delta *= std::ceil(static_cast<double>(multiplier));
-		// Past the gate's entries the build reports it. The clamp only keeps the cast defined.
+		// The clamp only keeps the cast defined. Steps past DisplacementSlots wait for the next frame.
 		const auto steps = static_cast<std::uint32_t>(std::min(std::ceil(delta / kHeightmapStep) + 1.0, static_cast<double>(kGateEntries)));
 		// The largest bound so far. The engine changes the timer's smoothing when a menu pauses the game and when it closes, which moves the
 		// bound between 8 and 9. The bound is part of the start client's shape, so following it down would rebuild a graph at every menu.
@@ -203,7 +203,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void DeclareStartSteps()
 	{
-		Start().group.Declare({ PostPart::Start }, Frame::DependsOn(Frame::Vars::EngineImageSpace(), Frame::Vars::DisplaySize()), [](const Frame::Inputs& a_in) { return StartKeyOf(a_in); }, [](StartBuild& a_build) { BuildStartSteps(a_build); });
+		Start().group.Declare({ PostPart::Start }, Frame::DependsOn(Frame::Vars::EngineImageSpace(), Frame::Vars::EngineTargetShapes(), Frame::Vars::DisplaySize()), [](const Frame::Inputs& a_in) { return StartKeyOf(a_in); }, [](StartBuild& a_build) { BuildStartSteps(a_build); });
 	}
 
 	void TakeStartStep(std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)

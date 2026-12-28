@@ -30,7 +30,7 @@ enum class NativeResourceKind : std::uint32_t
 
 struct NativeBufferInfo
 {
-	VkBuffer buffer;  // a D3D11 buffer can be a range of a shared one
+	std::uint64_t buffer;  // the VkBuffer on Vulkan, the ID3D12Resource* on D3D12. A D3D11 buffer can be a range of a shared one
 	VkDeviceSize offset;
 	VkDeviceSize size;
 	VkDeviceAddress address;  // of the range's first byte
@@ -39,7 +39,7 @@ struct NativeBufferInfo
 
 struct NativeImageInfo
 {
-	VkImage image;
+	VkImage image;  // on D3D12 the ID3D12Resource*, so never pass it to a Vulkan call without asking Backend
 	VkImageType type;
 	VkFormat format;
 	VkImageCreateFlags flags;

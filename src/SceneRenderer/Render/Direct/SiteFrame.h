@@ -6,6 +6,7 @@
 
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
+#include "SceneRenderer/Render/Direct/RecordLatch.h"
 #include "SceneRenderer/Render/Direct/Recorder.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
@@ -99,28 +100,6 @@ namespace SceneRenderer::Direct::detail
 			views->keep = a_views;
 			return views;
 		}
-	};
-
-	/**
-	 * @brief Opens once a count of arrivals is in, then runs what waited on it, on the thread that brought the last. Thread-safe.
-	 * Starts at one arrival.
-	 */
-	class RecordLatch
-	{
-	public:
-		/** @brief Expects a_count more arrivals. Before the latch opens. */
-		void Expect(std::uint32_t a_count);
-		void Arrive();
-		/** @brief Opens it now, whatever is still expected. */
-		void Open();
-		/** @brief Runs a_then once the latch is open: at once when it is. */
-		void Then(std::function<void()> a_then);
-
-	private:
-		std::mutex lock;
-		std::uint32_t pending = 1;
-		bool open = false;
-		std::vector<std::function<void()>> waiters;
 	};
 
 	/** @brief One view of a site in a frame, with its cull inputs and culled batches. */

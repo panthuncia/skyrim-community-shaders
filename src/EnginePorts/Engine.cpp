@@ -6,7 +6,7 @@
 #include "EnginePorts/Bink/BinkGraph.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "EnginePorts/Constants/EngineConstants.h"
-#include "EnginePorts/Flush/Flush.h"
+#include "EnginePorts/DrawCensus/DrawCensus.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Scaleform/Passes.h"
 #include "EnginePorts/Scaleform/Scaleform.h"
@@ -18,7 +18,7 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Revision.h"
-#include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -29,7 +29,7 @@ namespace RenderGraph::Engine
 	void InstallGameHooks()
 	{
 		// First, so its DispatchCSShader detour sits inside ImageSpace's and Hooks.cpp's.
-		Flush::Install();
+		DrawCensus::Install();
 		Textures::InstallHooks();
 		Buffers::InstallGameHooks();
 		Constants::InstallGameHooks();

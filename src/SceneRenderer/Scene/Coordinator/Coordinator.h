@@ -2,8 +2,8 @@
 
 // The scene coordinator. It owns the tracked set, the scene mirror, the slot tables and the publications the frame installs.
 // It runs on the scene lane, one pass at a time, woken by producers through SceneWake.
-// FUN_ addresses in this folder are AE 1.6.1170's.
-// The frame reaches it only through Scene::Channels and the publications.
+// AE numbers in this folder's comments are Address Library ids.
+// The frame reaches it only through Scene::Channels and the publications. It asks IndirectDraws whether an object can be drawn (Channels.h).
 // Its state is split into private bases, one per header in State/.
 
 // Later headers use names from earlier ones, so the order is kept by hand.
@@ -278,16 +278,6 @@ namespace SceneRenderer
 		};
 		AccumulateInputStats TakeAccumulateInputStats();
 
-		/** @brief Scene writes what does not depend on the main pass. Accumulate patches in what the main pass draws with. Object indices are fixed from Scene on. */
-		enum class Phase : std::uint32_t
-		{
-			Scene,
-			Accumulate
-		};
-
-		/** @brief Builds one half of the tables from the tracked set. */
-		void BuildFrame(Phase a_phase);
-
 		using RevisionRequest = SceneRenderer::RevisionRequest;
 		using ScenePublication = SceneRenderer::ScenePublication;
 		struct ConstantsPostStats
@@ -332,9 +322,19 @@ namespace SceneRenderer
 		/** @brief Applies the set commits since the last publication. A slot freed or reassigned since then takes no phase. */
 		void ApplySet();
 
-		/** @brief One scene pass. Publishes only when something changed. */
+		/** @brief One scene pass. Publishes only when something changed. dclf-architecture.md, "One scene pass", follows one object through its steps. */
 		void RunSceneWork();
 		std::pair<std::uint64_t, std::string> TakeUndrawnClaims() { return { std::exchange(undrawnClaims, 0), std::exchange(undrawnFirst, {}) }; }
+		/** @brief Why a member left the set. */
+		enum class LeaveCause : std::uint8_t
+		{
+			NotBuilt,  // the scene isn't built
+			NoPhase,   // it takes part in no phase
+			NotBound,  // the joins dropped its binding
+			Waiting,   // it waits (WaitReason)
+			Other,     // its layer partner, or a phase of the whole object
+			Count
+		};
 		struct SetStats
 		{
 			std::uint64_t commits = 0, evaluated = 0, joined = 0, left = 0, readinessEvents = 0, resyncs = 0;
@@ -342,13 +342,13 @@ namespace SceneRenderer
 			// Objects out of the set although some phases are ready. A claim covers the whole object.
 			std::uint64_t partial = 0;
 			std::uint64_t publications = 0;
-			std::uint64_t patchedMember = 0;    // must be 0: the joins patched a member's binding (CommitSet keeps rebinds out)
-			std::uint64_t leftAfterCommit = 0;  // slots taken out of the commit's phases after it (LeaveSet)
-			// Why a bound object waits, by readiness source. Index 8 is the reflection's forward pipeline.
-			std::array<std::uint64_t, 14> waitingBy{};
+			std::uint64_t patchedMember = 0;                         // must be 0: the joins patched a member's binding (CommitSet keeps rebinds out)
+			std::uint64_t leftAfterCommit = 0;                       // slots taken out of the commit's phases after it (LeaveSet)
+			std::array<std::uint64_t, kSetWaitReasons> waitingBy{};  // by WaitReason
 			// Why a member left, by its commit's verdict.
-			std::array<std::uint64_t, 5> leftBy{};
-			std::array<std::uint64_t, 14> leftWaiting{};
+			std::array<std::uint64_t, static_cast<std::size_t>(LeaveCause::Count)> leftBy{};
+			std::uint64_t LeftBy(LeaveCause a_cause) const { return leftBy[static_cast<std::size_t>(a_cause)]; }
+			std::array<std::uint64_t, kSetWaitReasons> leftWaiting{};
 			std::uint64_t waitingRequeued = 0;  // waiting slots taken again for a readiness source they wait on
 			std::uint64_t fitRequeued = 0;      // members taken again because the scene buffers' fit moved below them
 			std::string firstWaiting;
@@ -386,7 +386,7 @@ namespace SceneRenderer
 		Stats stats;
 		/**
 		 * @brief A material reference taken and dropped the engine's way (AE). Equal properties share one material from the database
-		 * (manager 0x143187758), and its release (FUN_1414f7a40) removes it from the database at zero. A BSTSmartPointer would just delete it.
+		 * (manager AE 403555), and its release (AE 107720) removes it from the database at zero. A BSTSmartPointer would just delete it.
 		 */
 		class MaterialReference
 		{
@@ -560,7 +560,7 @@ namespace SceneRenderer
 		void EraseTracked(RE::BSGeometry* a_geometry, const char* a_why = "erased");
 
 		/**
-		 * @brief The cascade cull (FUN_140e305c0) walks only the objectArray entries the full-frustum cull (FUN_141511f30) passed.
+		 * @brief The cascade cull (AE 76773) walks only the objectArray entries the full-frustum cull (AE 108492) passed.
 		 * A static's entry is its reference root, an actor's is its cell's container, a terrain block's is its nearest BSMultiBoundNode.
 		 */
 		const void* MirrorSunEntry(const void* a_geometry) const;
@@ -607,6 +607,7 @@ namespace SceneRenderer
 		PlacementPlan& WalkPlan();
 		void PublishPlacementPlan();
 		void DrainMoveEvents(bool a_full);
+		/** @brief Whether it moved in this scene frame or the one before. An object is placed once more after its last move, to come to rest. */
 		bool MovedRecently(const void* a_key) const
 		{
 			const auto it = movedFrame.find(a_key);
@@ -811,7 +812,7 @@ namespace SceneRenderer
 		bool UnderMapNode(const Tracked& a_tracked) const;
 		/** @brief True when changed. */
 		bool WriteObjectExtras(std::uint32_t a_object);
-		void BuildScenePhase();
+		void ClassifyObjects();
 		/** @brief a_keepIndices keeps object indices for a delta walk. */
 		void BeginWalk(bool a_keepIndices = false);
 
@@ -895,7 +896,7 @@ namespace SceneRenderer
 		/** @brief Classifications follow the object's events, not the switches, so a live toggle the classification reads drops them all. */
 		void InvalidateVerdicts();
 
-		void BuildAccumulatePhase();
+		void BindObjects();
 		struct JoinFrame;
 		struct JoinBinding;
 		void RunJoins(JoinFrame& a_frame);
@@ -915,8 +916,8 @@ namespace SceneRenderer
 		void LeaveMainForRebind(std::uint32_t a_slot);
 		bool RebindKeepsDrawing(std::uint32_t a_slot) const;
 		bool RefractionGroupWaits(std::uint32_t a_slot, const void* a_group, std::uint32_t a_pipeline) const;
-		/** @brief Whether a staged binding not ready for reason a_why (MainReadyWith's) will be settled by a build or a load. */
-		bool StagedWaitSettles(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_why) const;
+		/** @brief Whether a staged binding that waits for a_why (MainWaitWith's) will be settled by a build or a load. */
+		bool StagedWaitSettles(std::uint32_t a_slot, std::uint32_t a_pipeline, WaitReason a_why) const;
 		void StageBinding(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material);
 		void UnstageBinding(std::uint32_t a_slot);
 		void RequestSettledPipeline(const OrderEntry& a_entry, const JoinResult& a_result);
@@ -969,7 +970,7 @@ namespace SceneRenderer
 		/** @brief Runs before the tables are cleared. */
 		void ComponentsReset();
 		void ComponentsAccumulated(std::uint32_t a_slot, std::uint64_t a_chain);
-		void ComponentsRewritten(std::uint32_t a_slot, bool a_written, std::uint32_t a_rangesBefore, std::uint32_t a_rangesNow);
+		void ComponentsRewritten(std::uint32_t a_slot, bool a_written);
 		void ComponentsJoinsDone();
 		void ComponentsWalkBegun();
 		void ComponentsScheduling(bool a_full);
@@ -1013,25 +1014,32 @@ namespace SceneRenderer
 
 		/** @brief Counts claimed phases the publication's records do not draw. Any count is a defect. */
 		void CheckClaimsDrawable();
-		static constexpr std::uint8_t WaitCauseOf(std::uint32_t a_why)
+		/** @brief The readiness source that lifts a wait. */
+		static constexpr std::uint8_t WaitCauseOf(WaitReason a_why)
 		{
 			switch (a_why) {
-			case 0:
-			case 1:
-			case 2:
-			case 3:
+			case WaitReason::Pipeline:
+			case WaitReason::Material:
+			case WaitReason::ShadowMask:
+			case WaitReason::SharedLookups:
 				return kWaitLookups;
-			case 7:
-			case 13:
+			case WaitReason::ShadowPipelines:
+			case WaitReason::ShadowDiffuse:
 				return kWaitShadow;
-			case 9:
+			case WaitReason::Constants:
 				return kWaitConstants;
-			case 10:
-			case 12:
+			case WaitReason::BufferGrowth:
+			case WaitReason::PastShadowBuffers:
 				return kWaitFit;
-			default:
-				return kWaitOther;
+			case WaitReason::Geometry:
+			case WaitReason::DecalSlot:
+			case WaitReason::LayerPartner:
+			case WaitReason::ReflectionPipeline:
+			case WaitReason::RefractionPipeline:
+			case WaitReason::Count:
+				break;
 			}
+			return kWaitOther;
 		}
 		void NoteSetPhases(const RE::BSGeometry* a_geometry) { setPhaseLog.Push(a_geometry); }
 		std::size_t TakeClaimsEntry();
@@ -1063,10 +1071,10 @@ namespace SceneRenderer
 		void CommitComponentsSettle(SetCommit& a_commit);
 		/** @brief Hold applies nothing. Observe applies nothing but records what it would have applied. */
 		std::uint8_t VetoedPhases(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait, std::uint32_t a_drawn, bool a_live);
-		/** @brief a_why is the waitingBy index when not ready. */
-		bool MainReady(std::uint32_t a_slot, std::uint32_t& a_why) const;
-		/** @brief MainReady for a rebind's pipeline and material, before the slot is bound to them. */
-		bool MainReadyWith(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material, std::uint32_t& a_why) const;
+		/** @brief Why the slot can't be drawn in the main view yet. Empty when it can. */
+		std::optional<WaitReason> MainWait(std::uint32_t a_slot) const;
+		/** @brief MainWait for a rebind's pipeline and material, before the slot is bound to them. */
+		std::optional<WaitReason> MainWaitWith(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material) const;
 		Api::ViewSetId ViewRootOfSlot(std::uint32_t a_slot) const;
 
 		void PublishTables();

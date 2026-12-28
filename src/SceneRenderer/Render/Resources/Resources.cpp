@@ -4,6 +4,7 @@
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -300,7 +301,7 @@ namespace SceneRenderer::Draws
 			}
 		}
 
-		/** @brief Imports the engine's refraction normals (kREFRACTION_NORMALS), bound as RT0 for group 5 by FUN_1414b4860.
+		/** @brief Imports the engine's refraction normals (kREFRACTION_NORMALS), bound as RT0 for group 5 by AE 106599.
 		 * Without them DCLF draws no refraction. */
 		void ImportRefractionNormals(Resources& a_state)
 		{
@@ -383,7 +384,7 @@ namespace SceneRenderer::Draws
 			a_next.scene = a_from.scene;
 			a_next.sequences = a_from.sequences;
 			a_next.count = a_from.count;
-			a_next.classCounts = a_from.classCounts;
+			a_next.plainCounts = a_from.plainCounts;
 			a_next.zBucketCounts = a_from.zBucketCounts;
 			a_next.pool = a_from.pool;
 			a_next.buildDraws = a_from.buildDraws;
@@ -565,7 +566,7 @@ namespace SceneRenderer
 				SetUpHzb(*next, device);
 				next->dispatchSignature = CreateDispatchSignature(device, buildDraws->layout->GetHandle());
 				next->portalQuerySignature = CreateDispatchSignature(device, preparePortalQueries->layout->GetHandle());
-				job->failed = !next->dispatchSignature || !next->portalQuerySignature;
+				job->failed = !next->dispatchSignature || !next->portalQuerySignature || (Extensions::DepthPyramidOf() && !next->hzbPyramid);
 				job->made = std::move(next);
 				job->done.store(true, std::memory_order_release);
 			};
@@ -581,11 +582,9 @@ namespace SceneRenderer
 		if (!sizing->done.load(std::memory_order_acquire) || pendingResources)
 			return;
 		const auto job = std::move(sizing);
-		if (job->failed) {
-			IndirectDraws::NoteInputChanged(fmt::format(
-				"the main resources for the display size {}x{} could not be made (no dispatch signature, or the build executor refused the job)", job->width, job->height));
-			return;
-		}
+		if (job->failed)
+			::RenderGraph::Fatal("Drawcall Limit Fix",
+				fmt::format("the main resources for the display size {}x{} could not be made (no dispatch signature, no depth pyramid, or the build executor refused the job)", job->width, job->height));
 		auto next = job->made;
 		CopySizeless(*next, *resources);
 		pendingResources = std::move(next);
@@ -627,7 +626,7 @@ namespace SceneRenderer
 											  true, "cs.dclf.sequences"),
 			{ .extent = { 0, sizeof(DrawSequence), 4 }, .policy = org::services::GrowthPolicy::Headroom(0) });
 		a_state.count = CreateWords(kCountWords, true, "cs.dclf.draw-count");
-		a_state.classCounts = MakeVersioned(CreateWords(64, true, "cs.dclf.class-counts"), { .extent = { 0, 4, 4 }, .policy = org::services::GrowthPolicy::Doubling(64) });
+		a_state.plainCounts = MakeVersioned(CreateWords(64, true, "cs.dclf.plain-counts"), { .extent = { 0, 4, 4 }, .policy = org::services::GrowthPolicy::Doubling(64) });
 		// The depth segment's culling verdict, one word per object, so the colour segment draws exactly the same set.
 		const std::uint32_t objects = kInitialObjects;
 		a_state.visibility = MakeVersioned(CreateWords(objects, true, "cs.dclf.visibility"), { .extent = { 0, 4, 4 } });
@@ -859,17 +858,17 @@ namespace SceneRenderer
 		return true;
 	}
 
-	void IndirectDraws::Impl::ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets, std::uint32_t a_classMapWords)
+	void IndirectDraws::Impl::ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets, std::uint32_t a_plainMapWords)
 	{
 		auto& latches = producer.latches;
 		auto& layout = latches.main;
 		if (!latches.mainLaidOut || (a_cascades <= layout.cascades && a_shadowVolumes <= layout.shadowVolumes && a_buckets <= layout.buckets &&
-										a_classMapWords <= layout.classMapWords))
+										a_plainMapWords <= layout.plainMapWords))
 			return;
-		if (a_classMapWords > layout.classMapWords) {
-			const std::uint32_t grown = org::services::GrowthPolicy::Doubling(256).NextAs(layout.classMapWords, a_classMapWords);
-			logger::info("[DCLF] words in the main latch's bucket map: {} grown to {}", layout.classMapWords, grown);
-			layout.classMapWords = grown;
+		if (a_plainMapWords > layout.plainMapWords) {
+			const std::uint32_t grown = org::services::GrowthPolicy::Doubling(256).NextAs(layout.plainMapWords, a_plainMapWords);
+			logger::info("[DCLF] words in the main latch's bucket map: {} grown to {}", layout.plainMapWords, grown);
+			layout.plainMapWords = grown;
 		}
 		if (a_buckets > layout.buckets) {
 			const std::uint32_t grown = org::services::GrowthPolicy::Doubling(64).NextAs(layout.buckets, a_buckets);
@@ -918,7 +917,7 @@ namespace SceneRenderer
 			return false;
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
-			return ShadowNotReady(0, "no render graph");
+			return ShadowNotReady(ShadowWait::Graph, "no render graph");
 		auto device = host->Device();
 		// CS's setup built the programs.
 		auto assignCasterRows = kShadowCasterRows.Get();
@@ -930,7 +929,7 @@ namespace SceneRenderer
 		auto scene = shadowHost.ShadowSceneBuffers(device);
 		if (!scene) {
 			shadowSetupFailed = true;
-			return ShadowNotReady(2, "no device address for the face positions");
+			return ShadowNotReady(ShadowWait::Addresses, "no device address for the face positions");
 		}
 		state->scene = std::move(scene);
 		const auto firstLayout = InitialShadowLatchLayout();
@@ -939,7 +938,7 @@ namespace SceneRenderer
 		if (!state->viewBlocks.Create(static_cast<std::uint32_t>(kShadowViewSlotBytes), firstLayout.viewSlots, "cs.dclf.shadow.view-blocks",
 				org::services::GrowthPolicy::Headroom(0))) {
 			shadowSetupFailed = true;
-			return ShadowNotReady(2, "no device address for the shadow view blocks");
+			return ShadowNotReady(ShadowWait::Addresses, "no device address for the shadow view blocks");
 		}
 		const std::uint32_t objects = kInitialObjects;
 		state->visibility = MakeVersioned(CreateWords(objects, true, "cs.dclf.shadow.visibility"), { .extent = { 0, 4, 4 } });
@@ -951,21 +950,21 @@ namespace SceneRenderer
 		state->rowsDispatchSignature = CreateDispatchSignature(device, state->assignCasterRows->layout->GetHandle());
 		if (!state->rowsDispatchSignature) {
 			shadowSetupFailed = true;
-			return ShadowNotReady(1, "the caster rows' dispatch signature could not be created");
+			return ShadowNotReady(ShadowWait::Signatures, "the caster rows' dispatch signature could not be created");
 		}
 		// One dispatch covers every view of an epoch.
 		state->buildDraws = std::move(buildDraws);
 		state->dispatchSignature = CreateDispatchSignature(device, state->buildDraws->layout->GetHandle());
 		if (!state->dispatchSignature) {
 			shadowSetupFailed = true;
-			return ShadowNotReady(1, "the BuildDraws dispatch signature could not be created");
+			return ShadowNotReady(ShadowWait::Signatures, "the BuildDraws dispatch signature could not be created");
 		}
 		state->pool = EnsureIndexPool(*state->scene, device);
 		state->constantsAddress = AddressOf(device, *state->constants);
 		state->constantsRef = RenderGraph::DeclaredRefOf(device, *state->constants);
 		if (!state->constantsAddress || !state->constantsRef) {
 			shadowSetupFailed = true;
-			return ShadowNotReady(2, "no device address or buffer view ref for the shadow buffers");
+			return ShadowNotReady(ShadowWait::Addresses, "no device address or buffer view ref for the shadow buffers");
 		}
 		// D3D12 reaches SharedData, FeatureData and the frame record through constant buffer views. A view covers whole 256-byte rows, at most 64 KiB.
 		if (::RenderGraph::Backend::IsD3D12()) {
@@ -979,7 +978,7 @@ namespace SceneRenderer
 			state->blockViews = FrameBlockViews::CreateFor(device, state->constants, blocks, "shadow block");
 			if (!state->blockViews) {
 				shadowSetupFailed = true;
-				return ShadowNotReady(1, "the shadow views' SharedData, FeatureData and frame record views could not be made");
+				return ShadowNotReady(ShadowWait::Signatures, "the shadow views' SharedData, FeatureData and frame record views could not be made");
 			}
 			state->blockViewIndices = { state->blockViews->indices[0], state->blockViews->indices[1], state->blockViews->indices[2] };
 		}
@@ -1183,7 +1182,7 @@ namespace SceneRenderer
 
 	bool IndirectDraws::Impl::ImportViewDepthTarget(ViewKind a_kind)
 	{
-		// A DepthTarget view, such as first person's kPOST_ZPREPASS_COPY (FUN_1414cb6d0): the slot CS's target set declared for it, which
+		// A DepthTarget view, such as first person's kPOST_ZPREPASS_COPY (AE 107129): the slot CS's target set declared for it, which
 		// stays the same for the session and follows the target's versions. The renderer's table is not read: a resize rewrites it.
 		namespace Targets = RenderGraph::Engine::Targets;
 		constexpr auto kDepth = Targets::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY);
@@ -1256,7 +1255,7 @@ namespace SceneRenderer
 		if (!host || !shadow || a_index >= kShadowDepthTargets)
 			return false;
 		if (!a_texture || !a_view)
-			return ShadowNotReady(3, "the shadow map has no texture");
+			return ShadowNotReady(ShadowWait::MapTexture, "the shadow map has no texture");
 		if (shadow->depth[a_index] && shadow->depthTexture[a_index] == a_texture)
 			return true;
 		const auto adopt = [&](FrameAnchors::Texture a_resource, std::uint32_t a_layers) {
@@ -1274,7 +1273,7 @@ namespace SceneRenderer
 		}
 		NativeResourceInfo info{};
 		if (!RenderGraphRuntime::Get().DescribeResource(a_texture, info) || info.kind != NativeResourceKind::Image)
-			return ShadowNotReady(4, "the shadow map cannot be described");
+			return ShadowNotReady(ShadowWait::MapDescription, "the shadow map cannot be described");
 		D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
 		a_view->GetDesc(&dsvDesc);
 		org::TextureDescription desc{};
@@ -1290,7 +1289,7 @@ namespace SceneRenderer
 		const char* name = IsOcclusionTarget(a_index) ? Extensions::OcclusionMapOf(a_index - kFirstOcclusionTarget).targetName.c_str() : kNames[a_index];
 		auto imported = FrameAnchors::ShareImage(a_texture, info.image, desc, name);
 		if (!imported)
-			return ShadowNotReady(5, "the shadow map could not be imported (not in the general layout?)");
+			return ShadowNotReady(ShadowWait::MapImport, "the shadow map could not be imported (not in the general layout?)");
 		adopt(std::move(imported), info.image.arrayLayers);
 		logger::info("[DCLF] shadow map {} imported: {}x{}, {} slices, format {}", a_label, info.image.extent.width, info.image.extent.height,
 			info.image.arrayLayers, static_cast<int>(dsvDesc.Format));

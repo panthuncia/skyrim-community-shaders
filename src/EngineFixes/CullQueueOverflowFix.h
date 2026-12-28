@@ -15,7 +15,7 @@ struct CullQueueOverflowFix : EngineFix
 {
 	std::string GetName() override { return "Cull Queue Overflow Fix"; }
 
-	void Install() override;
+	Result Install() override;
 
 private:
 	/** @brief Hook of AppendVirtual; each culling vtable needs its own instance to keep its own original. */

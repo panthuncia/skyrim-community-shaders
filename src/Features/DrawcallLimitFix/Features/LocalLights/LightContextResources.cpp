@@ -1,10 +1,8 @@
-// Helpers.h first: volk must precede every Vulkan header in this translation unit.
 #include "SceneRenderer/Render/Resources/Helpers.h"
 
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightContextResources.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalProgramsCpu.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Features/Portals/StrictGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -38,7 +36,7 @@ namespace DCLF::Features::LocalLights
 	{
 		Api::SceneResourcesId sceneId;
 		constexpr const char* kObjectGatesName = "cs.dclf.object-gates";
-		// Past this many gates the table is dropped and rebuilt, so chains of freed nodes are not kept forever.
+		// Past this many gates the next publication drops and rebuilds the table, so chains of freed nodes are not kept forever.
 		constexpr std::size_t kMaxGates = 4096;
 
 		// Render thread. Gate 0 is the empty chain. Ids stay stable until the table is dropped.
@@ -46,7 +44,6 @@ namespace DCLF::Features::LocalLights
 		{
 			std::map<std::vector<std::uintptr_t>, std::uint32_t> interned;
 			std::vector<Portals::GateChain> chains;
-			std::uint64_t generation = 0;  // Bumped when the table is dropped.
 			std::uint64_t rootsKey = 0;
 			bool rootsBuilt = false;
 			std::vector<std::uint32_t> rootGate;  // By root slot.
@@ -62,7 +59,6 @@ namespace DCLF::Features::LocalLights
 				interned.clear();
 				chains.assign(1, {});
 				interned.emplace(std::vector<std::uintptr_t>{}, 0u);
-				++generation;
 				rootsBuilt = columnBuilt = false;
 			}
 
@@ -138,8 +134,6 @@ namespace DCLF::Features::LocalLights
 		// records (Portals::ChainOf), so the render thread reads no engine memory here.
 		void BuildColumn(Gates& a_gates, const SceneTables& a_tables)
 		{
-			if (a_gates.chains.size() > kMaxGates)
-				a_gates.Reset();
 			const auto roots = Extensions::RootListOf(a_tables);
 			const std::uint64_t structure = PortalViews::Get().ProgramsVersion();
 			const std::uint64_t rootsKey = roots.contentEpoch * 0x9E3779B97F4A7C15ull ^ structure;
@@ -196,18 +190,19 @@ namespace DCLF::Features::LocalLights
 				return;
 			const auto& version = a_commit.adopted.Of(*a_scene.objectGates);
 			const auto& column = a_scene.gates.column;
-			if (column.size() > version.units)
-				return;  // Should not happen. The revision sized the column to its objects.
+			// The adopted version can be older than these tables and hold fewer objects while the scene grows. Fit keeps the objects past
+			// it from drawing, so only the part it holds is sent. A larger version has its own serial and is filled whole.
+			const auto fitting = static_cast<std::size_t>(std::min<std::uint64_t>(column.size(), version.units));
 			const auto filled = a_scene.objectGatesFilled.Since(version.serial);
 			if (filled && *filled == a_scene.gates.columnKey)
 				return;
 			static std::vector<std::uint32_t> sent;  // Render thread.
 			std::vector<std::uint32_t> differing;
 			if (!filled || sent.size() != column.size()) {
-				if (!column.empty())
-					a_commit.uploads(a_scene.objectGates, column.data(), column.size() * sizeof(std::uint32_t), 0);
+				if (fitting != 0)
+					a_commit.uploads(a_scene.objectGates, column.data(), fitting * sizeof(std::uint32_t), 0);
 			} else {
-				for (std::uint32_t o = 0; o < column.size(); ++o)
+				for (std::uint32_t o = 0; o < fitting; ++o)
 					if (sent[o] != column[o])
 						differing.push_back(o);
 				Draws::SendWordRuns(differing, [&](std::uint32_t a_first, std::uint32_t a_count) {
@@ -272,7 +267,8 @@ namespace DCLF::Features::LocalLights
 				return;
 			}
 			const auto& words = selection->portalContexts;
-			// Commit hooks run unguarded on the render thread: a rejected or unallocated atlas publishes nothing this frame.
+			// Commit hooks run unguarded on the render thread. Without a publication every reader takes the frustum alone, which draws more and
+			// hides nothing, so a rejected or unallocated atlas is not fatal.
 			if (!scene->current || scene->current->frame != a_commit.frame ||
 				scene->current->generation != (words.size() >= 4 ? std::uint64_t(words[2]) | (std::uint64_t(words[3]) << 32) : 0)) {
 				scene->current.reset();
@@ -287,6 +283,9 @@ namespace DCLF::Features::LocalLights
 					backings->atlas = Upload(*scene, a_commit, words, "cs.dclf.light-contexts.atlas", *scene->atlasVersions, publication->descriptor);
 					// The column must come first, because it interns the chains the verdicts cover.
 					if (std::any_of(selection->frameLights.begin(), selection->frameLights.end(), [](const auto& a_entry) { return a_entry.portalContext && a_entry.portalContext->strict; })) {
+						// Only here: the frame's later commits still use this publication's verdicts, which are by gate id.
+						if (scene->gates.chains.size() > kMaxGates)
+							scene->gates.Reset();
 						UploadColumn(*scene, a_commit);
 						publication->gateWords = EncodeVerdicts(scene->gates, *selection);
 						if (!publication->gateWords.empty()) {

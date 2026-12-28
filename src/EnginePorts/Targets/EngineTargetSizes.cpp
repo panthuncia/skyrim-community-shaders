@@ -164,20 +164,29 @@ namespace RenderGraph::Engine::Targets
 			ProbeSet made;
 		};
 
-		/** @brief One axis's rule that gives every sample's size from its screen side: a right shift of up to 5, or a fixed size. */
-		std::optional<AxisRule> FitAxis(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& a_sides)
+		/** @brief Whether BSShaderRenderTargets::Create makes a colour target at some screen sizes only: the luminance chain and the camera depth's mips. */
+		bool MadeByScreen(std::uint32_t a_colour)
 		{
-			for (std::uint32_t shift = 0; shift <= 5; ++shift)
-				if (std::ranges::all_of(a_sides, [&](const auto& a_side) { return (a_side.first >> shift) == a_side.second; }))
-					return AxisRule{ false, shift };
-			if (std::ranges::all_of(a_sides, [&](const auto& a_side) { return a_side.second == a_sides.front().second; }))
-				return AxisRule{ true, a_sides.front().second };
-			return std::nullopt;
+			return (a_colour >= kLuminanceFirst && a_colour <= kLuminanceLast) || (a_colour >= kSaoMipFirst && a_colour < kSaoMipFirst + kSaoMipCount);
 		}
 
 		/**
-		* @brief A rule for a target the engine made in every sample, when one fits both axes of all of them. a_extent picks the
-		* target's size out of a sample.
+		* @brief One axis's rule that gives every sample's size from its screen side: a right shift of up to 5, or a fixed size. When
+		* neither does, the first sample's proportion to its screen.
+		*/
+		AxisRule FitAxis(const std::vector<std::pair<std::uint32_t, std::uint32_t>>& a_sides)
+		{
+			for (std::uint32_t shift = 0; shift <= 5; ++shift)
+				if (std::ranges::all_of(a_sides, [&](const auto& a_side) { return (a_side.first >> shift) == a_side.second; }))
+					return { AxisRule::Kind::Shift, shift };
+			if (std::ranges::all_of(a_sides, [&](const auto& a_side) { return a_side.second == a_sides.front().second; }))
+				return { AxisRule::Kind::Fixed, a_sides.front().second };
+			return { AxisRule::Kind::Proportion, a_sides.front().second, (std::max)(a_sides.front().first, 1u) };
+		}
+
+		/**
+		* @brief A rule for a target the engine made in every sample, or nothing for one it did not. a_extent picks the target's size out
+		* of a sample.
 		*/
 		template <class Pick>
 		std::optional<SizeRule> FitRule(const std::vector<Sample>& a_samples, Pick a_extent)
@@ -190,24 +199,28 @@ namespace RenderGraph::Engine::Targets
 				widths.emplace_back(sample.screen.width, made.width);
 				heights.emplace_back(sample.screen.height, made.height);
 			}
-			const auto width = FitAxis(widths), height = FitAxis(heights);
-			if (!width || !height)
-				return std::nullopt;
-			return SizeRule{ true, *width, *height };
+			return SizeRule{ true, FitAxis(widths), FitAxis(heights) };
 		}
 
 		std::string AxisText(const AxisRule& a_rule, const char* a_side)
 		{
-			return a_rule.fixed ? std::to_string(a_rule.value) : a_rule.value ? fmt::format("{}/{}", a_side, 1u << a_rule.value) :
-			                                                                    std::string(a_side);
+			switch (a_rule.kind) {
+			case AxisRule::Kind::Fixed:
+				return std::to_string(a_rule.value);
+			case AxisRule::Kind::Proportion:
+				return fmt::format("{}*{}/{} (a guess: no rule gives every size)", a_side, a_rule.value, a_rule.screen);
+			default:
+				return a_rule.value ? fmt::format("{}/{}", a_side, 1u << a_rule.value) : std::string(a_side);
+			}
 		}
 
 		/**
 		* @brief The differences between SizesFor and what one run of the engine's set made (a_made), as text. A listed target the engine
 		* sized otherwise; an unlisted one whose size differs from the first set's (a_first), so it follows the screen after all; a listed
 		* chain or mip target the engine did not make. Other listed targets the engine did not make depend on INI switches, not the screen.
+		* A target with an estimated rule is not compared: it is right at the first set's screen, and only a resize uses it elsewhere.
 		*/
-		std::string SizeDifferences(const ScreenSizes& a_sizes, const ProbeSet& a_made, const ProbeSet& a_first, const Extent2D& a_screen)
+		std::string SizeDifferences(const ScreenSizes& a_sizes, const SetState::SizeSettings& a_settings, const ProbeSet& a_made, const ProbeSet& a_first, const Extent2D& a_screen)
 		{
 			std::string differences;
 			const auto note = [&](const std::string& a_name, const Extent2D& a_port, const Extent2D& a_engine) {
@@ -216,13 +229,16 @@ namespace RenderGraph::Engine::Targets
 			for (std::uint32_t i = 0; i < kColourSlots; ++i) {
 				const auto& port = a_sizes.colours[i];
 				const auto& engine = a_made.colours[i];
-				const bool screenMade = (i >= kLuminanceFirst && i <= kLuminanceLast) || (i >= kSaoMipFirst && i < kSaoMipFirst + kSaoMipCount);
-				if (engine.width ? (port.width ? !(port == engine) : !(engine == a_first.colours[i])) : port.width && screenMade)
+				if (a_settings.colourRules[i].Estimated())
+					continue;
+				if (engine.width ? (port.width ? !(port == engine) : !(engine == a_first.colours[i])) : port.width && MadeByScreen(i))
 					note(ColourName(i), port, engine);
 			}
 			for (std::uint32_t i = 0; i < kDepthSlots; ++i) {
 				const auto& port = a_sizes.depths[i];
 				const auto& engine = a_made.depths[i];
+				if (a_settings.depthRules[i].Estimated())
+					continue;
 				if (engine.width && (port.width ? !(port == engine) : !(engine == a_first.depths[i])))
 					note(DepthName(i), port, engine);
 			}
@@ -235,8 +251,10 @@ namespace RenderGraph::Engine::Targets
 		/**
 		* @brief At DeclareSet: SizesFor must give what the engine's set gives. The first set is checked as made; then the engine's
 		* set runs again at other sizes with the create detours only recording (Probing), and the screen size, the level count and the
-		* render target manager's property tables are put back. A target sized otherwise by one rule at every size (another plugin's
-		* change) gets that rule; any other difference is fatal, naming the targets. Main thread, before the render thread starts.
+		* render target manager's property tables are put back. A target sized otherwise (another plugin's change) gets the rule that
+		* gives every size, or else its proportion to the first screen, which only a later resize uses. Fatal, naming the targets: a
+		* target made at some sizes only that differs, and a luminance chain or camera depth mip that no rule gives, since their sizes
+		* depend on each other. Main thread, before the render thread starts.
 		*/
 		void CheckSizes(const Extent2D& a_first)
 		{
@@ -271,9 +289,9 @@ namespace RenderGraph::Engine::Targets
 			graphics->screenHeight = savedHeight;
 			levels = savedLevels;
 			std::ranges::copy(savedManager, manager);
-			// A target the stock rules size unlike the engine's set, in a way one rule explains at every size, is one another plugin
-			// resizes (HDLocalMap's full-size local map): native resizes follow the engine's set for it.
-			const auto differs = [&](const Sample& a_sample) { return SizeDifferences(SizesFor(a_sample.screen, state.sizeSettings), a_sample.made, first, a_sample.screen); };
+			// A target the stock rules size unlike the engine's set is one another plugin resizes (HDLocalMap's full-size local map):
+			// native resizes follow the engine's set for it.
+			const auto differs = [&](const Sample& a_sample) { return SizeDifferences(SizesFor(a_sample.screen, state.sizeSettings), state.sizeSettings, a_sample.made, first, a_sample.screen); };
 			std::string learned;
 			const auto learn = [&](SizeRule& a_slot, std::optional<SizeRule> a_rule, const std::string& a_name) {
 				if (!a_rule)
@@ -285,7 +303,8 @@ namespace RenderGraph::Engine::Targets
 				for (std::uint32_t i = 0; i < kColourSlots; ++i) {
 					const auto stock = [&](const Sample& a_sample) { return SizesFor(a_sample.screen, state.sizeSettings).colours[i]; };
 					if (std::ranges::any_of(samples, [&](const Sample& a_sample) { return a_sample.made.colours[i].width && !(stock(a_sample) == a_sample.made.colours[i]) && (stock(a_sample).width || !(a_sample.made.colours[i] == first.colours[i])); }))
-						learn(state.sizeSettings.colourRules[i], FitRule(samples, [i](const ProbeSet& a_set) { return a_set.colours[i]; }), ColourName(i));
+						if (const auto rule = FitRule(samples, [i](const ProbeSet& a_set) { return a_set.colours[i]; }); !rule || !rule->Estimated() || !MadeByScreen(i))
+							learn(state.sizeSettings.colourRules[i], rule, ColourName(i));
 				}
 				for (std::uint32_t i = 0; i < kDepthSlots; ++i) {
 					const auto stock = [&](const Sample& a_sample) { return SizesFor(a_sample.screen, state.sizeSettings).depths[i]; };
@@ -342,7 +361,9 @@ namespace RenderGraph::Engine::Targets
 		}
 		// The render target manager (the global itself) keeps the properties its create wrappers got, and the image-space ports size
 		// their passes from them, so they take the new sizes as at the engine's resize. Index 0 is kFRAMEBUFFER's, which the game
-		// thread writes (RenderThread::NoteWindowResize). The depth table follows the colour one (114 colour targets on SE, 116 on AE).
+		// thread writes (RenderThread::NoteWindowResize). These are written here and not through GameThread::Write: OnTargetsResized below
+		// reads the luminance chain's first size and the level count back for the revision that takes the new targets, and with the old
+		// ones it would name mips and steps those targets don't have. The depth table follows the colour one (114 colour targets on SE, 116 on AE).
 		auto* manager = reinterpret_cast<std::byte*>(REL::RelocationID(524970, 411451).address());
 		const std::uint32_t managerColours = REL::Relocate(0xC78u, 0xCB0u) / static_cast<std::uint32_t>(sizeof(RenderTargetProperties));
 		for (std::uint32_t i = 1; i < managerColours; ++i)

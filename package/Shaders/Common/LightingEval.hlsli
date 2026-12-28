@@ -16,16 +16,16 @@
 #endif
 
 #if defined(TRUE_PBR)
-DirectContext CreateDirectLightingContext(float3 worldNormal, float3 coatWorldNormal, float3 vertexNormal, float3 viewDir, float3 coatViewDir, float3 lightDir, float3 coatLightDir, float3 lightColor, float detailedShadow, float softShadow)
+DirectContext CreateDirectLightingContext(float3 unitWorldNormal, float3 unitCoatWorldNormal, float3 unitVertexNormal, float3 unitViewDir, float3 unitCoatViewDir, float3 lightDir, float3 coatLightDir, float3 lightColor, float detailedShadow, float softShadow)
 #else
-DirectContext CreateDirectLightingContext(float3 worldNormal, float3 vertexNormal, float3 viewDir, float3 lightDir, float3 lightColor, float detailedShadow, float softShadow)
+DirectContext CreateDirectLightingContext(float3 unitWorldNormal, float3 unitVertexNormal, float3 unitViewDir, float3 lightDir, float3 lightColor, float detailedShadow, float softShadow)
 #endif
 {
 	// The normals and the view directions are unit vectors. Normalizing them again would make second copies for the light loop to hold.
 	DirectContext context = (DirectContext)0;
-	context.worldNormal = worldNormal;
-	context.vertexNormal = vertexNormal;
-	context.viewDir = viewDir;
+	context.worldNormal = unitWorldNormal;
+	context.vertexNormal = unitVertexNormal;
+	context.viewDir = unitViewDir;
 	context.lightDir = normalize(lightDir);
 	context.halfVector = normalize(context.viewDir + context.lightDir);
 	context.lightColor = lightColor;
@@ -34,8 +34,8 @@ DirectContext CreateDirectLightingContext(float3 worldNormal, float3 vertexNorma
 #if defined(TRUE_PBR)
 	context.frontTransmissionVisibility = 1.0f;
 	context.backTransmissionVisibility = 1.0f;
-	context.coatWorldNormal = coatWorldNormal;
-	context.coatViewDir = coatViewDir;
+	context.coatWorldNormal = unitCoatWorldNormal;
+	context.coatViewDir = unitCoatViewDir;
 	context.coatLightDir = normalize(coatLightDir);
 	context.coatHalfVector = normalize(context.coatViewDir + context.coatLightDir);
 	[branch] if ((PBRFlags & PBR::Flags::InterlayerParallax) != 0)

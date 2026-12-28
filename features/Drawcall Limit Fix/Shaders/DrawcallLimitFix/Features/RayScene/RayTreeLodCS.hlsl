@@ -27,11 +27,20 @@ cbuffer TreeLodConstants : register(b0)
 	uint Padding2;
 }
 
-static const uint kClear = 0;
+static const uint kClear = 0;  // Mirrors TreeLodSet::Mode::kClear
 
 // TreeInstancesLayout.h: DrawRow, then the rows it names.
-static const uint kInstances = 0, kShapes = 8, kMeshes = 16, kTexture = 32, kSampler = 36, kAlphaRef = 40, kShapeSlots = 44;
-static const uint kShapeBytes = 32, kInstanceBytes = 32, kMeshBytes = 32, kMaxGroupInstances = 75;
+static const uint kInstances = 0;           // Mirrors offsetof(TreeInstances::DrawRow, instances)
+static const uint kShapes = 8;              // Mirrors offsetof(TreeInstances::DrawRow, shapes)
+static const uint kMeshes = 16;             // Mirrors offsetof(TreeInstances::DrawRow, meshes)
+static const uint kTexture = 32;            // Mirrors offsetof(TreeInstances::DrawRow, textureIndex)
+static const uint kSampler = 36;            // Mirrors offsetof(TreeInstances::DrawRow, samplerIndex)
+static const uint kAlphaRef = 40;           // Mirrors offsetof(TreeInstances::DrawRow, alphaRef)
+static const uint kShapeSlots = 44;         // Mirrors offsetof(TreeInstances::DrawRow, shapeSlots)
+static const uint kShapeBytes = 32;         // Mirrors sizeof(TreeInstances::ShapeRow)
+static const uint kInstanceBytes = 32;      // Mirrors sizeof(TreeInstances::Instance)
+static const uint kMeshBytes = 32;          // Mirrors sizeof(TreeInstances::MeshRow)
+static const uint kMaxGroupInstances = 75;  // Mirrors TreeInstances::kMaxGroupInstances
 
 DeviceRef Table(uint a_offset) { return DeviceLoad(uint2, DeviceRefAdd(Draw, a_offset), 8); }
 uint Word(DeviceRef a_row, uint a_offset) { return DeviceLoad(uint, DeviceRefAdd(a_row, a_offset), 4); }

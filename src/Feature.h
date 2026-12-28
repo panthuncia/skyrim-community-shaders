@@ -184,13 +184,13 @@ public:
 	 */
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() { return {}; }
 
-	/** @brief Allocates GPU resources (textures, buffers) needed by this feature. */
+	/** @brief Once, on the game thread, when the device and the render graph exist. Set the feature's graph port up here. A failure is fatal. */
 	virtual void SetupResources() {}
-	// All loaded features have finished allocating resources.
+	/** @brief As SetupResources, after every loaded feature's. */
 	virtual void PostSetupResources() {}
 	virtual void ModifySharedLighting(SharedLighting&) {}
 
-	/** @brief Releases and recreates transient state (e.g. on resolution change). */
+	/** @brief Render thread, after each present: the feature's state of the frame that was just shown. */
 	virtual void Reset() {}
 
 	virtual void DrawSettings() {}
@@ -204,17 +204,25 @@ public:
 	/** @brief Draws the UI shown when this feature failed to load. */
 	virtual void DrawUnloadedUI();
 
-	// The default frame callbacks below note that they ran, so ForEachLoadedFeature skips a feature's empty callback from then on.
-	// An override must not call them.
+	/** @brief Which of the per-frame callbacks below a feature overrides. ForEachLoadedFeature passes over the others. */
+	struct FrameCallbacks
+	{
+		bool reflectionsPrepass = false, prepass = false, earlyPrepass = false;
+	};
+	FrameCallbacks frameCallbacks;  // set from the feature's type when GetFeatureList is made
 
-	/** @brief Per-frame work executed before the reflections pass. */
-	virtual void ReflectionsPrepass() { t_defaultCallbackRan = true; }
+	// The three below run on the render thread, once per render, just before the anchor of the same name (FrameAnchors.h). A render can
+	// repeat or skip a game update (Snapshot::GameStep). They are for CPU work, such as filling a list the client's commit reads. GPU work
+	// is a render graph pass (docs/new-feature-template): a draw or dispatch made here on the engine's context is dropped.
 
-	/** @brief Per-frame work executed before the main rendering pass. */
-	virtual void Prepass() { t_defaultCallbackRan = true; }
+	/** @brief Before the frame's reflection cubemap faces. */
+	virtual void ReflectionsPrepass() {}
 
-	/** @brief Per-frame work after shadow rendering and before Prepass. */
-	virtual void EarlyPrepass() { t_defaultCallbackRan = true; }
+	/** @brief After the Z-prepass and before the G-buffer. */
+	virtual void Prepass() {}
+
+	/** @brief After the shadow maps and before the Z-prepass. */
+	virtual void EarlyPrepass() {}
 
 	/**
 	 * @brief Called during disk-cache shader loading to generate additional shader permutations.
@@ -228,10 +236,10 @@ public:
 	 */
 	virtual void GenerateShaderPermutations(RE::BSShader*) {}
 
-	/** @brief Called during SKSE Load -- earliest hook point, only for critical hooks like D3D. */
+	/** @brief Main thread, at SKSE's Load: the earliest point, only for critical hooks like D3D. */
 	virtual void Load() {}
 
-	/** @brief Called after all game data files have been loaded. */
+	/** @brief Main thread, after the game's data files are loaded. */
 	virtual void DataLoaded() {}
 
 	/**
@@ -243,13 +251,13 @@ public:
 	/** @brief Main thread, render thread parked: the game has loaded its forms again. Their IDs may have changed. */
 	virtual void FormsReloaded() {}
 
-	/** @brief Invalidates session state before loading a save or on starting a new game. */
+	/** @brief Main thread, before a save loads or a new game starts: forget the session. */
 	virtual void GameReset() {}
 
-	/** @brief Called after loading an existing save. */
+	/** @brief Main thread, after a save has loaded. */
 	virtual void GameLoaded() {}
 
-	/** @brief Called after all SKSE plugins have finished PostLoad. */
+	/** @brief Main thread, after every SKSE plugin finished PostLoad. */
 	virtual void PostPostLoad() {}
 
 	/**
@@ -407,26 +415,17 @@ public:
 		return a_buffer.data();
 	}
 
-	inline static thread_local bool t_defaultCallbackRan = false;
-
 	/**
 	 * @brief Invokes a callback on every loaded feature with optional Tracy profiling.
 	 * @param methodName Label for the Tracy zone (e.g. "Reset", "Prepass").
 	 * @param callback Callable receiving a Feature* for each loaded feature.
-	 * @param skipDefault Only for the frame callbacks, on the render thread: a feature whose callback is the empty default is
-	 * skipped after its first call, with no zone.
+	 * @param frameCallback For a frame callback: the one it is, so that features without it are passed over, with no zone.
 	 */
 	template <typename Func>
-	static inline void ForEachLoadedFeature([[maybe_unused]] std::string_view methodName, Func&& callback, bool skipDefault = false)
+	static inline void ForEachLoadedFeature([[maybe_unused]] std::string_view methodName, Func&& callback, bool FrameCallbacks::* frameCallback = nullptr)
 	{
-		const auto& features = GetFeatureList();
-		// One per call site, since each passes its own lambda type.
-		static std::vector<std::uint8_t> s_defaultOnly;
-		if (skipDefault && s_defaultOnly.size() != features.size())
-			s_defaultOnly.assign(features.size(), 0);
-		for (std::size_t i = 0; i < features.size(); ++i) {
-			auto* feature = features[i];
-			if (!feature->loaded || (skipDefault && s_defaultOnly[i]))
+		for (auto* feature : GetFeatureList()) {
+			if (!feature->loaded || (frameCallback && !(feature->frameCallbacks.*frameCallback)))
 				continue;
 #ifdef TRACY_ENABLE
 			const bool tracy = TracyIsConnected;
@@ -435,10 +434,7 @@ public:
 				FormatZoneName(name, feature->GetShortName(), methodName);
 			ZoneTransientN(___tracy_feature_zone, name, tracy);
 #endif
-			t_defaultCallbackRan = false;
 			callback(feature);
-			if (skipDefault && t_defaultCallbackRan)
-				s_defaultOnly[i] = 1;
 		}
 	}
 };

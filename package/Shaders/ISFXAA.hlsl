@@ -1,9 +1,7 @@
 // ISFXAA: the engine's FXAA pass (BSImagespaceShaderFXAA). The vertex shader also passes the coordinates
 // one texel (GeometryOffset.zw) up-left and down-right, which this pixel shader does not read.
 //
-// Transcribed mechanically from the vanilla DXBC (Skyrim - Shaders.bsa), so its arithmetic, registers and
-// constant layout are vanilla's. Temporaries hold raw bits (uint4), as DXBC registers do; integer work goes
-// through asint/asuint and float work through asfloat. Checked against the vanilla shader on random inputs.
+// Temporaries hold raw bits (uint4): integer work goes through asint/asuint and float work through asfloat.
 
 #if defined(PSHADER)
 // The pixel stage (EnginePorts/ImageSpace): t0 and s0 from the heap, the shared constants, and PerGeometry from the

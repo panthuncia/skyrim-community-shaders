@@ -21,7 +21,7 @@ struct DCLFObjectRecord
 	// buffers (b3 and b11). Only read when DCLF_BINDLESS_DRAW is also defined. The record carries them either way, so the two builds
 	// share one layout.
 	int RoomIndex;
-	uint DCLFRecordFlags;  // bit 0: Subsurface Scattering's IsBeastRace, per actor; bit 1: alpha blended (LightingConstants.h, kRecord*)
+	uint DCLFRecordFlags;  // kDCLFRecord* bits, by the kind of draw
 	float AlphaTestRef;
 	// The specular and envmap LOD fades the pass applies (bit 4 specular, 5 envmap, 6 SSRParams.w with specular), made by the
 	// draw from the frame's camera (Lighting.hlsl, DCLFFrameLighting c6-c12) while the placement's fade node has them apply
@@ -66,7 +66,7 @@ struct DCLFShadingRow
 #	include "SceneRenderer/FadeRows.hlsli"
 
 #	if defined(DCLF_PULLED)
-// A plain indirect draw's push data (DrawPipelines.h, kPulledPush*): pushed once per draw call, so nothing in it is a draw's
+// A plain indirect draw's push data (DrawPipelines.h, kZDrawPush* and kDirectDrawPush*): pushed once per draw call, so nothing in it is a draw's
 // own. The draw's sequence (its first one's buffer view ref here, indexed by the draw's instance) holds its object word, its rows'
 // device addresses and its geometry's buffers' refs, which the vertex stage reads (Utility.hlsl, the shadow views; LightingVertexStages.hlsli, the
 // Z-prepass). The second word pair is a device address the layout reads: the shadow views' material rows. The CPU-driven
@@ -153,14 +153,14 @@ static const bool DCLFSunMiss = (DCLFObjectWord & 0x80000000u) != 0;
 // The object rows, by the draw's object index. A structured buffer, because a per-draw constant buffer address reads no faster on
 // NVIDIA (dclf-architecture.md, "Object rows").
 StructuredBuffer<DCLFObjectRecord> DCLFObjects : register(t127);
-// The placement rows, by the same index (IndirectDraws: kPlacementBufferRegister).
+// The placement rows, by the same index (DrawPipelines.h: kPlacementBufferRegister).
 StructuredBuffer<DCLFPlacement> DCLFPlacements : register(t123);
-// The frame's bone palettes (IndirectDraws: kPaletteBufferRegister; FrameValues): a skinned object's block holds its
+// The frame's bone palettes (DrawPipelines.h: kPaletteBufferRegister; FrameValues): a skinned object's block holds its
 // current palette, then the previous frame's (DCLFBoneOffset, DCLFPreviousBoneOffset).
 StructuredBuffer<float4> DCLFPalettes : register(t122);
-// The per-object extras rows (IndirectDraws: kExtrasBufferRegister), at DCLFExtraOffset.
+// The per-object extras rows (DrawPipelines.h: kExtrasBufferRegister), at DCLFExtraOffset.
 StructuredBuffer<float4> DCLFExtras : register(t126);
-// The frame's shading rows (IndirectDraws: kShadingBufferRegister; FrameValues), by the object index: both stages (the vertex stage's
+// The frame's shading rows (DrawPipelines.h: kShadingBufferRegister; FrameValues), by the object index: both stages (the vertex stage's
 // for a tree's wind until its entry).
 StructuredBuffer<DCLFShadingRow> DCLFShading : register(t121);
 // The trees' wind (TreeWindCS.hlsl): three rows an entry, TreeParams, WindTimers and the
@@ -170,6 +170,24 @@ StructuredBuffer<DCLFShadingRow> DCLFShading : register(t121);
 // the tree slot and that listing's generation, never 0); otherwise the record's own values, those it joined with, are drawn.
 StructuredBuffer<float4> DCLFTreeWind : register(t124);
 
+// Runs a_statement with drawInstance set to a_instance, for the lanes of one draw at a time, so that the draw's rows, statics and object
+// are the draw's (scalar), not each lane's. a_statement is an assignment from the stage's one function.
+// The loop takes at most the largest wave's lanes of passes. On the last, every lane still waiting takes its own draw, unkeyed, rather
+// than loop until the device is lost (a miscompiled exit). There is one call site: a second inlined copy of the stage makes the pass many
+// times slower on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2.
+#	define DCLF_MAX_WAVE_LANES 64u
+#	define DCLF_FOR_EACH_DRAW(a_instance, a_statement)                                                  \
+		[loop] for (uint pass = 0; pass < DCLF_MAX_WAVE_LANES; ++pass)                                   \
+		{                                                                                                \
+			const uint firstInstance = WaveReadLaneFirst(a_instance);                                    \
+			[branch] if (min(firstInstance ^ a_instance, DCLF_MAX_WAVE_LANES - 1u - pass) == 0u)         \
+			{                                                                                            \
+				const uint drawInstance = pass == DCLF_MAX_WAVE_LANES - 1u ? a_instance : firstInstance; \
+				a_statement;                                                                             \
+				break;                                                                                   \
+			}                                                                                            \
+		}
+
 #	if defined(DCLF_PULLED) || defined(DCLF_PULLED_VERTICES)
 // Every DCLF vertex stage pulls its attributes (no DCLF pipeline has input assembly): the pulled builds (DCLF_PULLED) through
 // their sequence, the CPU pipeline's pushed draws' (DCLF_PULLED_VERTICES) through their push data. The decoders (DCLFDrawVertexLayout,
@@ -177,7 +195,7 @@ StructuredBuffer<float4> DCLFTreeWind : register(t124);
 #		include "Common/DCLFVertexPull.hlsli"
 #		if defined(DCLF_PULLED)
 // A pulled draw's own (its vertex stage reads them from its sequence, DCLF_PULLED above).
-static const uint kDCLFSequenceStride = 136;  // BuildDrawsCS's DrawSequence
+static const uint kDCLFSequenceStride = 136;  // Mirrors sizeof(DrawSequence). BuildDrawsCS's DrawSequence
 
 // A pulled draw's sequence, by its instance: the vertex stage's SV_InstanceID, or the pixel stage's flat copy of it.
 // An indirect run's draw (kDirectFlagDrawRecords; Direct/Recorder.h, IndirectDraw): its instance names its record in the frame's draw
@@ -210,6 +228,16 @@ uint DCLFSequenceObjectWord(DeviceRef a_sequence)
 	if ((DCLFDirectFlags & 4u) != 0)
 		return DCLFDrawRecordWord;
 	return (DCLFDirectFlags & 1u) != 0 ? DCLFObjectWordOverride : DeviceLoad(uint, DeviceRefAdd(a_sequence, 20));
+}
+
+// A pulled draw's vertex stream (DrawSequence's two vertex buffer views at bytes 24 and 40: ref, size, stride).
+DCLFStream DCLFSequenceStream(DeviceRef a_sequence, uint a_stream)
+{
+	const uint4 view = DeviceLoad(uint4, DeviceRefAdd(a_sequence, 24 + a_stream * 16));
+	DCLFStream stream;
+	stream.address = view.xy;
+	stream.stride = view.w;
+	return stream;
 }
 
 // A pulled draw's rows as refs (xy the pipeline row's, zw the material row's), from DrawSequence bytes 4-19: the pipeline row's device
@@ -332,19 +360,19 @@ float DCLFRowFloat(DCLFMaterialRow a_row, uint a_offset) { return asfloat(DCLFMa
 uint DCLFRowUint(DCLFMaterialRow a_row, uint a_offset) { return DCLFMaterialLoad(uint, a_row, a_offset); }
 uint3 DCLFRowUint3(DCLFMaterialRow a_row, uint a_offset) { return DCLFMaterialLoad(uint3, a_row, a_offset); }
 #		endif
-static const uint kDCLFMaterialRowHeader = 768;
-static const uint kDCLFPipelineRowHeader = 1536;
-static const uint kDCLFPermutationBlock = 1280;  // one block, both stages
+static const uint kDCLFMaterialRowHeader = 768;   // Mirrors kMaterialRowHeader
+static const uint kDCLFPipelineRowHeader = 1536;  // Mirrors kPipelineRowHeader
+static const uint kDCLFPermutationBlock = 1280;   // Mirrors kPipelineRowPermutation. One block, both stages
 // The reflection view's bit in a view's bits (Features/Reflection/Reflection.h, kViewReflection; the frame lighting block's c14.x).
-static const uint kDCLFViewReflection = 1u << 7;
+static const uint kDCLFViewReflection = 1u << 7;  // Mirrors Reflection::kViewReflection
 #		if defined(VSHADER)
-static const uint kDCLFMaterialBlock = 0;
-static const uint kDCLFTechniqueBlock = 0;
-static const uint kDCLFGeometryBlock = 512;
+static const uint kDCLFMaterialBlock = 0;    // Mirrors kMaterialRowVS
+static const uint kDCLFTechniqueBlock = 0;   // Mirrors kPipelineRowTechniqueVS
+static const uint kDCLFGeometryBlock = 512;  // Mirrors kPipelineRowGeometryVS
 #		else
-static const uint kDCLFMaterialBlock = 256;
-static const uint kDCLFTechniqueBlock = 256;
-static const uint kDCLFGeometryBlock = 768;
+static const uint kDCLFMaterialBlock = 256;   // Mirrors kMaterialRowPS
+static const uint kDCLFTechniqueBlock = 256;  // Mirrors kPipelineRowTechniquePS
+static const uint kDCLFGeometryBlock = 768;   // Mirrors kPipelineRowGeometryPS
 #		endif
 #		if defined(DCLF_DEPTH_TEX) && defined(PSHADER)
 // The Z-prepass's alpha-tested pixel stage (DCLF_DEPTH_TEX): the diffuse texture's and sampler's heap indices, which its vertex stage
@@ -443,8 +471,8 @@ float3x3 DCLFRowFloat3x3(DCLFMaterialRow a_row, uint a_offset)
 {
 	return float3x3(DCLFRowFloat3(a_row, a_offset), DCLFRowFloat3(a_row, a_offset + 16), DCLFRowFloat3(a_row, a_offset + 32));
 }
-#	endif  // DCLF_PULLED
-static const uint kDCLFNodelessTree = 0xFFFFFFFEu;
+#	endif                                          // DCLF_PULLED
+static const uint kDCLFNodelessTree = 0xFFFFFFFEu;  // Mirrors TreeWind::kNodelessTree
 
 // The draw's LOD fade word (LightingDescriptors.h): its fade node's LOD type (bits 0-3) and the fades its pass applies, while
 // the node has them apply; 0 when nothing fades and MaterialData's fades are the property's.
@@ -492,7 +520,14 @@ float2 DCLFWindTimersOf(uint a_object)
 // 1.5 steps, so a pair can differ by 4 once each is rounded. The nudge is at least that
 // distance, in world units, along the view. Depth is about 1 - near / w, so a distance d is near * d / w of clip z. a_near is the view's
 // near plane.
-static const uint kDCLFRecordDecalNudge = 1u << 8;
+static const uint kDCLFRecordDecalNudge = 1u << 8;  // Mirrors kRecordDecalNudge
+
+// The other bits of DCLFRecordFlags. A bit's meaning is its kind of draw's: a refraction draw has kDCLFRefraction* in bits 2 to 7.
+static const uint kDCLFRecordBeastRace = 1u << 0;          // Mirrors kRecordBeastRace. Subsurface Scattering's, per actor
+static const uint kDCLFRecordAlphaBlended = 1u << 1;       // Mirrors kRecordAlphaBlended
+static const uint kDCLFRecordMeshVariation = 1u << 3;      // Mirrors kRecordMeshVariation. Terrain Variation's
+static const uint kDCLFRecordNoGroundBlend = 1u << 4;      // Mirrors kRecordNoGroundBlend. Extended Materials'
+static const uint kDCLFRecordSuppressEmittance = 1u << 3;  // Mirrors kRecordEffectSuppressEmittance. An effect draw's
 static const float kDCLFDecalDepthNudge = 1.0 / 1048576.0;
 static const float kDCLFDecalFloatSteps = 4.0;
 float4 DCLFDecalNudged(float4 a_position, uint a_object, float a_near)
@@ -515,8 +550,8 @@ float DCLFWorldBoundRadius(uint a_object) { return DCLFPlacements[a_object].Boun
 // What GetRenderPasses and SetupGeometry put on a pass's alpha (MaterialData.z): the property's alpha times its fade node's
 // currentFade, and for a LOD cross-fade's copy (the draw's object word bit 30: BuildDrawsCS, kObjectCrossfadeCopy) the
 // cross-fade factor (+0x14C) instead. Read from the object's fade root (DCLFRecordFlags bits 9-31, its slot + 1) in
-// FadeStateCS's state, else (a generation it has not updated yet) its seed, else its row's, the row read as 0 when no fade update has
-// reached the node (BuildDrawsCS's SeedState); 1 without a root, or with a row the frame does not hold (generation 0: none bound, or freed).
+// FadeStateCS's state, else (a generation it has not updated yet) its seed, else its row's, read as 0 when no fade update has
+// reached the node (FadeUnreached); 1 without a root, or with a row the frame does not hold (generation 0: none bound, or freed).
 float DCLFAlphaFadeFrom(StructuredBuffer<DCLFObjectRecord> a_objects, StructuredBuffer<FadeRootStatic> a_roots, StructuredBuffer<FadeNodeState> a_states,
 	StructuredBuffer<FadeRootStatic> a_seeds, uint a_object, bool a_copy)
 {
@@ -531,10 +566,10 @@ float DCLFAlphaFadeFrom(StructuredBuffer<DCLFObjectRecord> a_objects, Structured
 		state = row.Initial;
 		uint seeds, stride;
 		a_seeds.GetDimensions(seeds, stride);
-		const uint at = 2u * (root - 1) + ((row.Bits & (1u << 23)) != 0u ? 1u : 0u);  // FadeSeedRow (kFadeRootSeedOdd)
+		const uint at = FadeSeedRow(root - 1, row.Bits);
 		if (at < seeds && a_seeds[at].Generation == row.Generation)
 			state = a_seeds[at].Initial;
-		else if (state.CurrentFade >= 1 && (state.Flags & ((1u << 14) | (1u << 15))) == 0)  // kFadeFlagFadedIn, kFadeFlagSettled
+		else if (FadeUnreached(state.CurrentFade, state.Flags))
 			state.CurrentFade = 0;
 	}
 	return a_copy ? state.Blend : state.CurrentFade;
@@ -552,7 +587,7 @@ struct DCLFLodFadeFrameData
 	uint4 ViewBits;      // unread: the view's bits (FrameSlots.h, kViewBitsPixelFrameOffset)
 	float4 Decals;       // the decals' start and end (LodFade.h, DecalFadeFrame)
 };
-// The fade node's LOD metric under the frame's camera (FUN_14147b110's +0x144): the distance to its bound centre, scaled by
+// The fade node's LOD metric under the frame's camera (AE 105506's +0x144): the distance to its bound centre, scaled by
 // lodAdjust over its LOD type's divisor (the default scale when that is not positive), times the metric scale.
 float DCLFLodMetric(DCLFLodFadeFrameData a_frame, float3 a_node, uint a_type)
 {
@@ -562,7 +597,7 @@ float DCLFLodMetric(DCLFLodFadeFrameData a_frame, float3 a_node, uint a_type)
 	const float scale = divisor > 0 ? a_frame.Eye.w / divisor : a_frame.Metric.y;
 	return length(a_node - a_frame.Eye.xyz) * scale * a_frame.Metric.x;
 }
-// GetRenderPasses' fade at a metric (FUN_14147c470): 1 up to the start, 0 past the end, where the engine drops the feature.
+// GetRenderPasses' fade at a metric (AE 105554): 1 up to the start, 0 past the end, where the engine drops the feature.
 float DCLFLodFadeAt(float a_metric, float a_start, float a_end)
 {
 	if (a_end < a_metric)
@@ -573,8 +608,8 @@ float DCLFLodFadeAt(float a_metric, float a_start, float a_end)
 }
 
 // What GetRenderPasses multiplies a decal's alpha by (LodFade.h, DecalLodFade): the fade at its fade node's metric, or without a fade
-// node at a metric of the distance to its own bound (AE 0x141ab5b94: 1 / 30000 a unit). 1 for what does not fade as a decal.
-static const float kDCLFDecalBoundMetric = 1.0 / 30000.0;
+// node at a metric of the distance to its own bound (AE 254670: 1 / 30000 a unit). 1 for what does not fade as a decal.
+static const float kDCLFDecalBoundMetric = 1.0 / 30000.0;  // Mirrors kDecalBoundMetric
 float DCLFDecalLodFade(DCLFLodFadeFrameData a_frame, float4 a_node, float4 a_bound)
 {
 	const uint word = uint(max(a_node.w, 0.0f));
@@ -618,7 +653,7 @@ DCLFPixelObjectRow DCLFPixelObjectRowOf(StructuredBuffer<DCLFObjectRecord> a_obj
 	row.MaterialData.w = shading.MaterialData.w;
 	row.EmitColorSSR = float4(shading.EmitColor.xyz, (fades & (1u << 4)) ? ((fades & (1u << 6)) ? specular : 0) : shading.EmitColor.w);
 	row.CopyAlpha = shading.MaterialData.z * DCLFAlphaFadeFrom(a_objects, a_roots, a_states, a_seeds, a_object, true);
-	// The engine's reference is the threshold times the property's alpha, which carries the fade (FUN_14150bae0: int(threshold * alpha)
+	// The engine's reference is the threshold times the property's alpha, which carries the fade (AE 108317: int(threshold * alpha)
 	// / 255), so a fading cut-out keeps its shape while its alpha drops.
 	row.AlphaTestRef = floor(round(a_objects[a_object].AlphaTestRef * 255.0) * row.MaterialData.z) / 255.0;
 	row.Padding = 0;

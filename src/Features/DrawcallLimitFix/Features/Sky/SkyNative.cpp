@@ -1,7 +1,7 @@
 // The sky's draws, from the sky root the frame ticket holds: its sky objects' passes and its sky-object effects.
 // Render thread.
-// The engine functions this follows (AE 1.6.1170): BSSkyShaderProperty::GetRenderPasses 0x1414e6fd0, RenderBatches 0x1414b4fe0 and
-// its group step 0x1414f39c0, BSSkyShader::SetupTechnique 0x1414e5d00 and SetupGeometry 0x1414e6030, the transform 0x1414aaf10.
+// The engine functions this follows (AE 1.6.1170): BSSkyShaderProperty::GetRenderPasses AE 107438, RenderBatches AE 106609 and
+// its group step AE 107642, BSSkyShader::SetupTechnique AE 107402 and SetupGeometry AE 107403, the transform AE 106462.
 
 #include "Features/DrawcallLimitFix/Features/Sky/SkyNative.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
@@ -9,6 +9,8 @@
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
+#include "SceneRenderer/EngineAccess/Family/EngineModes.h"
+#include "SceneRenderer/EngineAccess/Family/ProgramCache.h"
 #include "SceneRenderer/EngineAccess/SkinMesh.h"
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
 #include "SceneRenderer/Render/FrameDriver.h"
@@ -63,16 +65,16 @@ namespace DCLF::Features::Sky::Native
 			inline constexpr Engine::Offset kSkyShader{ { 415143 }, { 528198 } };       // BSSkyShader*: the sun query's pass shader
 		}
 
-		// FinishAccumulating's alpha reference for the sky batch (AE 0x1414b2d90: 0.5019608).
+		// FinishAccumulating's alpha reference for the sky batch (AE 106583: 0.5019608).
 		constexpr float kFaceAlphaRef = 128.0f / 255.0f;
 		// The shadow state's stencil reference at a face's sky batch.
 		constexpr std::uint32_t kFaceStencilRef = 255;
 
-		/** @brief The ImageSpace data's sky brightness (ImageSpaceManager +0xE4), PParams.y's other factor. */
+		/** @brief The ImageSpace data's sky scale, PParams.y's other factor. */
 		float SkyBrightness()
 		{
 			const auto* block = Snapshot::CurrentBlock<::RenderGraph::Engine::ImageSpace::Block>();
-			return block && block->inputs.read ? block->inputs.At(0xE4) : 0.0f;
+			return block && block->inputs.read ? block->inputs.base.hdr.skyScale : 0.0f;
 		}
 
 		// BSSkyShaderProperty fields (SetupGeometry, GetRenderPasses).
@@ -86,31 +88,56 @@ namespace DCLF::Features::Sky::Native
 		constexpr std::size_t kWorld = 0x7C;
 		constexpr std::size_t kPreviousWorld = 0xB0;
 
+		/** @brief The raw techniques, as Sky.hlsl's defines name them. */
+		namespace Technique
+		{
+			enum : std::uint32_t
+			{
+				kSunOcclude,
+				kSunGlare,
+				kMoonAndStarsMask,
+				kStars,
+				kClouds,
+				kCloudsLerp,
+				kCloudsFade,
+				kTexture,
+				kSky
+			};
+		}
+
+		// The pass ids of the sky batch, which walks them in this order. The sun glare's (kGlarePass) is outside the range.
 		constexpr std::uint32_t kFirstPass = 0x5C00005D;
-		constexpr std::uint32_t kLastPass = 0x5C000064;
+		constexpr std::uint32_t kSkyPass = 0x5C00005E;
+		constexpr std::uint32_t kMoonAndStarsMaskPass = 0x5C00005F;
+		constexpr std::uint32_t kStarsPass = 0x5C000060;
+		constexpr std::uint32_t kTexturePass = 0x5C000061;
+		constexpr std::uint32_t kCloudsPass = 0x5C000062;
+		constexpr std::uint32_t kCloudsLerpPass = 0x5C000063;
+		constexpr std::uint32_t kCloudsFadePass = 0x5C000064;
+		constexpr std::uint32_t kLastPass = kCloudsFadePass;
 
 		/** @brief SetupTechnique's raw technique for a pass id (BSSkyShader::SetupTechnique's switch). */
 		std::uint32_t TechniqueOf(std::uint32_t a_pass)
 		{
 			switch (a_pass) {
-			case 0x5C00005E:
-				return 8;
-			case 0x5C006072:
-				return 1;
-			case 0x5C00005F:
-				return 2;
-			case 0x5C000060:
-				return 3;
-			case 0x5C000061:
-				return 7;
-			case 0x5C000062:
-				return 4;
-			case 0x5C000063:
-				return 5;
-			case 0x5C000064:
-				return 6;
+			case kSkyPass:
+				return Technique::kSky;
+			case kGlarePass:
+				return Technique::kSunGlare;
+			case kMoonAndStarsMaskPass:
+				return Technique::kMoonAndStarsMask;
+			case kStarsPass:
+				return Technique::kStars;
+			case kTexturePass:
+				return Technique::kTexture;
+			case kCloudsPass:
+				return Technique::kClouds;
+			case kCloudsLerpPass:
+				return Technique::kCloudsLerp;
+			case kCloudsFadePass:
+				return Technique::kCloudsFade;
 			default:
-				return 0;
+				return Technique::kSunOcclude;
 			}
 		}
 
@@ -118,17 +145,17 @@ namespace DCLF::Features::Sky::Native
 		std::array<bool, 3> TexturesOf(std::uint32_t a_technique)
 		{
 			switch (a_technique) {
-			case 1:
+			case Technique::kSunGlare:
 				return { true, false, true };
-			case 2:
-			case 3:
-			case 4:
-			case 6:
-			case 7:
+			case Technique::kMoonAndStarsMask:
+			case Technique::kStars:
+			case Technique::kClouds:
+			case Technique::kCloudsFade:
+			case Technique::kTexture:
 				return { true, false, false };
-			case 5:
+			case Technique::kCloudsLerp:
 				return { true, true, false };
-			case 8:
+			case Technique::kSky:
 				return { false, false, true };
 			default:
 				return { false, false, false };
@@ -148,8 +175,8 @@ namespace DCLF::Features::Sky::Native
 				const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
 				Modes m;
 				m.depth = world.depthMode;
-				m.cull = 1;
-				m.write = 1;
+				m.cull = Family::Mode::kCullBack;
+				m.write = Family::Mode::kWriteOpaque;
 				m.alphaTest = world.alphaTest;
 				return m;
 			}
@@ -157,46 +184,46 @@ namespace DCLF::Features::Sky::Native
 			/** @brief The state BSSkyShader::SetupTechnique sets for a technique. */
 			void Setup(std::uint32_t a_technique)
 			{
-				depth = 1;
+				depth = Family::Mode::kDepthTest;
 				switch (a_technique) {
-				case 0:
-					write = 0;
+				case Technique::kSunOcclude:
+					write = Family::Mode::kWriteNothing;
 					break;
-				case 1:
-					depth = 0;
-					blend = 2;
-					write = 11;
+				case Technique::kSunGlare:
+					depth = Family::Mode::kDepthOff;
+					blend = Family::Mode::kBlendAdditive;
+					write = Family::Mode::kWriteBlended;
 					break;
-				case 2:
+				case Technique::kMoonAndStarsMask:
 					alphaTest = true;
-					write = 0;
-					depth = 3;
+					write = Family::Mode::kWriteNothing;
+					depth = Family::Mode::kDepthTestWrite;
 					depthBias = 3;
 					break;
-				case 3:
-					blend = 2;
+				case Technique::kStars:
+					blend = Family::Mode::kBlendAdditive;
 					break;
-				case 4:
-				case 5:
-				case 6:
-				case 7:
-					blend = 1;
+				case Technique::kClouds:
+				case Technique::kCloudsLerp:
+				case Technique::kCloudsFade:
+				case Technique::kTexture:
+					blend = Family::Mode::kBlendAlpha;
 					depthBias = 2;
 					break;
-				case 8:
-					blend = 1;
+				case Technique::kSky:
+					blend = Family::Mode::kBlendAlpha;
 					break;
 				default:
 					break;
 				}
 			}
 
-			/** @brief BSSkyShader::RestoreTechnique (0x1412fa810). */
+			/** @brief BSSkyShader::RestoreTechnique (SE 100637). */
 			void Restore()
 			{
-				blend = 0;
-				write = 1;
-				depth = 3;
+				blend = Family::Mode::kBlendOff;
+				write = Family::Mode::kWriteOpaque;
+				depth = Family::Mode::kDepthTestWrite;
 				alphaTest = false;
 				depthBias = 0;
 			}
@@ -209,10 +236,10 @@ namespace DCLF::Features::Sky::Native
 			static Modes FaceBatch()
 			{
 				Modes m;
-				m.depth = 3;
+				m.depth = Family::Mode::kDepthTestWrite;
 				m.stencil = 2;
 				m.cull = 2;
-				m.write = 1;
+				m.write = Family::Mode::kWriteOpaque;
 				m.alphaTest = true;
 				return m;
 			}
@@ -222,7 +249,7 @@ namespace DCLF::Features::Sky::Native
 			{
 				Modes m = FaceBatch();
 				m.Restore();
-				m.write = 11;
+				m.write = Family::Mode::kWriteBlended;
 				return m;
 			}
 		};
@@ -262,15 +289,6 @@ namespace DCLF::Features::Sky::Native
 
 		/** @brief Render thread: the sky globals the frame's ticket took, or null before the first ticket. */
 		const SkyGlobals* TicketGlobals();
-
-		/** @brief The vertex shader's VertexDesc for a raw technique: the engine keys its layout on the vanilla shader's. */
-		std::uint64_t VertexDescOf(const RE::BSShader& a_shader, std::uint32_t a_technique)
-		{
-			for (const auto& entry : a_shader.vertexShaders)
-				if (entry && entry->id == a_technique)
-					return entry->vertexDesc;
-			return 0;
-		}
 
 		/** @brief Draws left out while their program builds or a texture streams in, each logged once by view and technique. */
 		Family::RefusalLog& LeftOut()
@@ -403,8 +421,8 @@ namespace DCLF::Features::Sky::Native
 			std::shared_ptr<const void> program, occlusionProgram;
 		};
 
-		std::vector<CachedProgram> s_programs;  // render thread
-		std::uint64_t s_programsEpoch = 0;      // SkyDraws::ProgramEpoch when s_programs was filled
+		// The states come from fixed engine tables, so only a changed target format makes new entries.
+		Family::ProgramCache<CachedProgram, 256> s_programs;  // render thread
 
 		/** @brief A cloud layer's Cloud Shadows part: its face occlusion draw, or its own layer's self shadow. */
 		struct CloudPart
@@ -454,7 +472,7 @@ namespace DCLF::Features::Sky::Native
 				if (Family::SlotTexture(view, GpuTextures::ViewKind::Texture2D, GpuTextures::Tag(GpuTextures::Source::FrameSlot, t), slots.textures[t], slots.owners, &failure) !=
 					Family::SlotResult::Ok) {
 					a_why = std::format("t{}: {}", t, GpuTextures::DescribeFailure(view, t, failure));
-					a_streaming = failure.Waits();
+					a_streaming = GpuTextures::OnItsWay(failure);
 					return nullptr;
 				}
 				// t0 and t1: WRAP, LINEAR (SetupGeometry); t2: WRAP, POINT (SetupTechnique).
@@ -493,14 +511,10 @@ namespace DCLF::Features::Sky::Native
 			auto& cloudShadows = globals::features::cloudShadows;
 			CloudPart cloud;
 			if (a_cloudLayers && cloudShadows.loaded) {
-				cloudShadows.ModifySky(type, a_object.geometry, inputs.view == View::Face);
-				cloud.occlusion = inputs.view == View::Face && cloudShadows.overrideSky;
-				cloud.layer = cloudShadows.currentLayerForDraw;
+				cloud.layer = cloudShadows.CloudLayerOfDraw(type, a_object.geometry);
+				cloud.occlusion = inputs.view == View::Face && cloud.layer >= 0;
 			}
-			const bool selfShadow = a_cloudLayers && cloudShadows.loaded && inputs.view == View::Main && cloudShadows.bindLayerSelfShadow;
-			// The flags are for this draw only.
-			cloudShadows.overrideSky = false;
-			cloudShadows.bindLayerSelfShadow = false;
+			const bool selfShadow = inputs.view == View::Main && cloud.layer >= 0;
 
 			std::uint32_t vertexDescriptor = a_technique;
 			std::uint32_t pixelDescriptor = a_technique;
@@ -522,12 +536,7 @@ namespace DCLF::Features::Sky::Native
 					0u };
 				programInputs.depthFormat = cloud.occlusion ? 0u : inputs.depthFormat;
 			}
-			if (const auto epoch = SkyDraws::ProgramEpoch(); epoch != s_programsEpoch) {
-				s_programs.clear();
-				s_programsEpoch = epoch;
-			}
-			const auto cached = std::ranges::find(s_programs, programInputs, &CachedProgram::inputs);
-			if (cached != s_programs.end()) {
+			if (const auto* cached = s_programs.Find(SkyDraws::ProgramEpoch(), programInputs)) {
 				a_draw.key = cached->key;
 				a_draw.program = cached->program;
 				a_draw.occlusionProgram = cached->occlusionProgram;
@@ -545,7 +554,7 @@ namespace DCLF::Features::Sky::Native
 				a_draw.key.colourFormats = programInputs.colourFormats;
 				a_draw.key.depthFormat = programInputs.depthFormat;
 				bool building = false;
-				a_draw.program = SkyDraws::Program(a_draw.key, shader, &building);
+				a_draw.program = SkyDraws::Program(a_draw.key, &building);
 				if (!a_draw.program) {
 					a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 					return building ? PassResult::LeftOut : PassResult::Failed;
@@ -553,16 +562,13 @@ namespace DCLF::Features::Sky::Native
 				if (cloud.occlusion) {
 					auto occlusionKey = a_draw.key;
 					occlusionKey.maskedTargets = 1;
-					a_draw.occlusionProgram = SkyDraws::Program(occlusionKey, shader, &building);
+					a_draw.occlusionProgram = SkyDraws::Program(occlusionKey, &building);
 					if (!a_draw.occlusionProgram) {
 						a_why = building ? Family::kProgramBuilding : "its occlusion program cannot be built";
 						return building ? PassResult::LeftOut : PassResult::Failed;
 					}
 				}
-				// Bounded: the states come from fixed engine tables, so only a changed target format makes new entries.
-				if (s_programs.size() >= 256)
-					s_programs.clear();
-				s_programs.push_back({ programInputs, a_draw.key, a_draw.program, a_draw.occlusionProgram });
+				s_programs.Add({ programInputs, a_draw.key, a_draw.program, a_draw.occlusionProgram });
 			}
 			if (cloud.occlusion) {
 				// Each face layer once, in engine order, so a later layer holds every earlier layer's occlusion.
@@ -578,7 +584,7 @@ namespace DCLF::Features::Sky::Native
 			// Geometry: the TriShape's buffers and its whole index range, as the dispatcher draws it.
 			Family::Geometry latched;
 			std::string detail;
-			if (const auto result = Family::LatchGeometry(a_object.shape, 0, a_object.triangles, VertexDescOf(shader, a_technique), D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+			if (const auto result = Family::LatchGeometry(a_object.shape, 0, a_object.triangles, Family::VertexDescOf(shader, a_technique), D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
 					latched, a_owners, &detail);
 				result != Family::GeometryResult::Ok) {
 				a_why = std::format("geometry: {} {}", Family::ReasonOf(result), detail);
@@ -630,11 +636,11 @@ namespace DCLF::Features::Sky::Native
 					a_why = std::format("a cloud layer {} past the engine's {}", a_object.cloudLayer, kCloudLayers);
 					return PassResult::Failed;
 				}
-				c.pParams[0] = a_technique == 6 && !a_object.fadeSecond ? 1.0f - a_object.blendValue : a_object.blendValue;
+				c.pParams[0] = a_technique == Technique::kCloudsFade && !a_object.fadeSecond ? 1.0f - a_object.blendValue : a_object.blendValue;
 				std::memcpy(c.texCoordOff, a_frame.sky.cloudOffsets.data() + 2u * a_object.cloudLayer, sizeof(c.texCoordOff));
 			}
 			// The MoonAndStarsMask and SunOcclude pixel shaders declare no PParams, and Sky.hlsl does not read it there.
-			c.pParams[1] = type == 6 || type == 1 || a_technique == 2 || a_technique == 0 ? 0.0f : a_frame.skyScale;
+			c.pParams[1] = type == 6 || type == 1 || a_technique == Technique::kMoonAndStarsMask || a_technique == Technique::kSunOcclude ? 0.0f : a_frame.skyScale;
 			c.vertexRef = latched.vertexRef;
 			c.indexRef = latched.indexRef;
 			c.vertexLayout[0] = static_cast<std::uint32_t>(latched.layout);
@@ -649,11 +655,11 @@ namespace DCLF::Features::Sky::Native
 			const auto baseOr = [&](ID3D11ShaderResourceView* a_fallback) { return a_object.hasBase ? a_object.baseView.get() : a_fallback; };
 			std::array<ID3D11ShaderResourceView*, 3> textures{};
 			switch (a_technique) {
-			case 0:
-			case 3:
+			case Technique::kSunOcclude:
+			case Technique::kStars:
 				textures[0] = baseOr(sky.defaultView);
 				break;
-			case 6:
+			case Technique::kCloudsFade:
 				if (a_object.fadeSecond)
 					textures[0] = a_object.hasBlend ? a_object.blendView.get() : sky.whiteView;
 				else
@@ -661,7 +667,7 @@ namespace DCLF::Features::Sky::Native
 				break;
 			default:
 				textures[0] = baseOr(sky.whiteView);
-				if (a_technique == 5)
+				if (a_technique == Technique::kCloudsLerp)
 					textures[1] = a_object.hasBlend ? a_object.blendView.get() : baseOr(nullptr);
 				break;
 			}
@@ -715,7 +721,7 @@ namespace DCLF::Features::Sky::Native
 				Refused().Report(what, a_why);
 				return;
 			}
-			LeftOut().Report(what, a_why);
+			LeftOut().Report(PassResult::LeftOut, what, a_why);
 			a_leftOut = std::move(a_why);
 		}
 	}
@@ -772,7 +778,7 @@ namespace DCLF::Features::Sky::Native
 				a_atBatch.Restore();
 				a_atBatch.alphaToCoverage = 0;
 			}
-			a_atBatch.write = 11;
+			a_atBatch.write = Family::Mode::kWriteBlended;
 			return a_atBatch;
 		}
 	}
@@ -795,10 +801,10 @@ namespace DCLF::Features::Sky::Native
 		// RenderPassImmediately(pass, 2, no alpha test): SetupTechnique has no case for pass id 2, so it is raw technique 0 (SunOcclude).
 		Modes modes = Modes::AtPoint();
 		modes.alphaTest = false;
-		modes.Setup(0);
+		modes.Setup(Technique::kSunOcclude);
 		// SetupGeometry: the sun blends additively.
-		modes.blend = 2;
-		return BuildPass(frame, a_object, 0, modes, nullptr, a_draw, a_owners, a_why);
+		modes.blend = Family::Mode::kBlendAdditive;
+		return BuildPass(frame, a_object, Technique::kSunOcclude, modes, nullptr, a_draw, a_owners, a_why);
 	}
 
 	namespace
@@ -814,7 +820,7 @@ namespace DCLF::Features::Sky::Native
 		};
 
 		/**
-		 * @brief GetRenderPasses' pass id for a sky object type (AE 0x1414e6fd0). The sun glare's (0x5C006072) is outside the sky
+		 * @brief GetRenderPasses' pass id for a sky object type (AE 107438). The sun glare's (kGlarePass) is outside the sky
 		 * batch's range: Order leaves it out of the batch, and BuildGlare draws it at the post-resolve's end.
 		 */
 		std::uint32_t PassIdOf(const RE::BSShaderProperty* a_property, std::uint32_t a_type)
@@ -824,31 +830,31 @@ namespace DCLF::Features::Sky::Native
 				return kGlarePass;
 			case 3:
 				if (Engine::At<float>(a_property, kBlendValue) <= 0.0f)
-					return 0x5C000062;
+					return kCloudsPass;
 				// CloudsFade when the base or the blend texture is the null texture, else CloudsLerp.
 				return Engine::At<const void*>(a_property, kBaseTexture) == Engine::Global<const void*>(Address::kNullTexture) ||
 				               Engine::At<const void*>(a_property, kBlendTexture) == Engine::Global<const void*>(Address::kNullTexture) ?
-				           0x5C000064u :
-				           0x5C000063u;
+				           kCloudsFadePass :
+				           kCloudsLerpPass;
 			case 5:
-				return 0x5C000060;
+				return kStarsPass;
 			case 7:
-				return 0x5C00005F;
+				return kMoonAndStarsMaskPass;
 			case 2:
 			case 4:
-				return 0x5C00005E;
+				return kSkyPass;
 			default:
-				return 0x5C000061;
+				return kTexturePass;
 			}
 		}
 
 		bool IsCloudPass(std::uint32_t a_passId)
 		{
 			const auto technique = TechniqueOf(a_passId);
-			return technique >= 4 && technique <= 6;
+			return technique >= Technique::kClouds && technique <= Technique::kCloudsFade;
 		}
 
-		/** @brief FindTechniqueGroup's sub-group (SE 0x141308bb0): 4 for property flag bit 54, else two-sided (bit 36) and alpha test. */
+		/** @brief FindTechniqueGroup's sub-group (SE 100866): 4 for property flag bit 54, else two-sided (bit 36) and alpha test. */
 		std::uint32_t SubGroupOf(const RE::BSGeometry* a_geometry, const RE::BSShaderProperty* a_property)
 		{
 			const auto flags = Engine::At<std::uint64_t>(a_property, 0x38);
@@ -860,7 +866,7 @@ namespace DCLF::Features::Sky::Native
 		}
 
 		/**
-		 * @brief An NiBillboardNode above sky objects, as the game half took it: its world before the turn (0x140d3e650 rebuilds it from
+		 * @brief An NiBillboardNode above sky objects, as the game half took it: its world before the turn (AE 71061 rebuilds it from
 		 * the parent's world and its local) and its face mode. The engine turns it to the camera in the cull (NiBillboardNode::OnVisible),
 		 * which does not run, so the draws turn its leaves to their view's camera (Turn).
 		 */
@@ -906,6 +912,7 @@ namespace DCLF::Features::Sky::Native
 		struct SkyEffect
 		{
 			bool drawable = false, nothing = false;
+			bool waits = false;  // for its skin's index list: a later frame draws it
 			std::string why;
 			Scenes::Native::EffectFacts facts;
 			// Held, since the draw reads the material's textures after the capture.
@@ -939,7 +946,8 @@ namespace DCLF::Features::Sky::Native
 						return false;
 					}
 					if (mesh->VertexBuffer() && mesh->EndsOf(SkinMesh::ShownOf(*skin)).back()) {
-						a_out.why = std::format("its skin's index list is not made yet ({})", GpuTextures::kLaterBatch);
+						a_out.why = "its skin's index list is not made yet";
+						a_out.waits = true;
 						return false;
 					}
 				}
@@ -1057,7 +1065,7 @@ namespace DCLF::Features::Sky::Native
 			return nullptr;
 		}
 
-		/** @brief A billboard node's base and face mode (0x140d3e650: the parent's world times its local, before the turn). */
+		/** @brief A billboard node's base and face mode (AE 71061: the parent's world times its local, before the turn). */
 		Billboard TakeBillboard(const RE::NiNode& a_node)
 		{
 			return { a_node.parent ? a_node.parent->world * a_node.local : a_node.local, PlacementRows::BillboardFaceMode(&a_node) };
@@ -1286,7 +1294,7 @@ namespace DCLF::Features::Sky::Native
 			cull.passes.clear();
 			cull.effects.clear();
 			cull.noBounds = !a_face;
-			// TESWaterReflections::Update holds the sky root always drawn while it renders the faces (AE 0x140520570).
+			// TESWaterReflections::Update holds the sky root always drawn while it renders the faces (AE 32160).
 			cull.Visit(0, a_face);
 			a_effects.assign(cull.effects.rbegin(), cull.effects.rend());
 			Order(cull.passes, a_batch, a_clouds);
@@ -1375,13 +1383,8 @@ namespace DCLF::Features::Sky::Native
 			in.material = frameGlobals.material;
 			in.camera.frustum = a_frame.frustum;
 			Scenes::Native::EffectResult result;
-			if (!Scenes::Native::ComputeEffect(in, facts, result, a_why)) {
-				// The shader cache compiles a missing stage on request: a later batch draws it.
-				if (!a_why.starts_with("no shader"))
-					return PassResult::Failed;
-				a_why = std::format("{}: {}", Family::kProgramBuilding, a_why);
-				return PassResult::LeftOut;
-			}
+			if (!Scenes::Native::ComputeEffect(in, facts, result, a_why))
+				return PassResult::Failed;
 
 			// The program: the Effect build's descriptor with the vertex stage's Skinned and SkyObject bits, both stages' defines.
 			a_draw.key.descriptor = result.pixel | (result.vertex & (EF::Skinned | EF::SkyObject));
@@ -1400,7 +1403,7 @@ namespace DCLF::Features::Sky::Native
 				a_draw.key.colourFormats[0] = inputs.colourFormats[0];
 			a_draw.key.depthFormat = inputs.depthFormat;
 			bool building = false;
-			a_draw.program = SkyDraws::EffectProgram(a_draw.key, *shader, &building);
+			a_draw.program = SkyDraws::EffectProgram(a_draw.key, &building);
 			if (!a_draw.program) {
 				a_why = building ? Family::kProgramBuilding : "its program cannot be built";
 				return building ? PassResult::LeftOut : PassResult::Failed;
@@ -1464,8 +1467,7 @@ namespace DCLF::Features::Sky::Native
 					}
 				} else if (slot != Family::SlotResult::Ok) {
 					a_why = std::format("t{}: {}", t, GpuTextures::DescribeFailure(view, t, failure));
-					const bool streaming = failure.Waits();
-					return streaming ? PassResult::LeftOut : PassResult::Failed;
+					return Family::ResultOf(failure);
 				}
 				const std::uint32_t filter = result.record.filterModes[t] == kUnwrittenFilterMode ? 0u : result.record.filterModes[t];
 				c.samplers[t] = Family::SlotSampler(written ? result.record.addressModes[t] : 0u, written ? filter : 0u, a_owners);
@@ -1494,28 +1496,28 @@ namespace DCLF::Features::Sky::Native
 
 		/**
 		 * @brief The shadow state for a sky-object effect's pass in group 13's pass list, from the state the list's last pass left: the
-		 * list's cull mode for the pass (kept by a face's render flags 0x108) and its alpha test (RenderPersistentPassList, AE 0x1414f19d0),
-		 * then BSEffectShader::SetupGeometry's (AE 0x1414eab10): the depth mode of the depth flags, the sky object's depth bias mode 2, and
-		 * the alpha property's blend (FUN_14150bc80).
+		 * list's cull mode for the pass (kept by a face's render flags 0x108) and its alpha test (RenderPersistentPassList, AE 107630),
+		 * then BSEffectShader::SetupGeometry's (AE 107527): the depth mode of the depth flags, the sky object's depth bias mode 2, and
+		 * the alpha property's blend (AE 108321).
 		 */
 		void EffectModes(const SkyEffect& a_effect, bool a_face, Modes& a_modes)
 		{
 			if (!a_face)
-				a_modes.cull = a_effect.twoSided ? 0u : 1u;
+				a_modes.cull = a_effect.twoSided ? Family::Mode::kCullNone : Family::Mode::kCullBack;
 			a_modes.alphaTest = a_effect.alphaTest;
 			if (!a_effect.depthTest)
-				a_modes.depth = 0;
+				a_modes.depth = Family::Mode::kDepthOff;
 			else if (!a_effect.depthWrite)
-				a_modes.depth = 1;
+				a_modes.depth = Family::Mode::kDepthTest;
 			else if (a_effect.blending)
-				a_modes.depth = 3;
+				a_modes.depth = Family::Mode::kDepthTestWrite;
 			a_modes.depthBias = 2;
 			// Below full property alpha an unblended pass blends by alpha. A pair the setup does not know leaves the mode as it is.
 			if (a_effect.blending) {
 				if (a_effect.blendMode)
 					a_modes.blend = a_effect.blendMode;
 			} else
-				a_modes.blend = a_effect.facts.alpha < 1.0f ? 1u : 0u;
+				a_modes.blend = a_effect.facts.alpha < 1.0f ? Family::Mode::kBlendAlpha : Family::Mode::kBlendOff;
 		}
 
 		/**
@@ -1535,7 +1537,7 @@ namespace DCLF::Features::Sky::Native
 			std::uint32_t current = UINT32_MAX;
 			for (const auto& facePass : a_batch) {
 				if (a_view != View::Face)
-					modes.cull = (facePass.sub == 2 || facePass.sub == 3) ? 0u : 1u;
+					modes.cull = (facePass.sub == 2 || facePass.sub == 3) ? Family::Mode::kCullNone : Family::Mode::kCullBack;
 				modes.alphaTest = facePass.sub == 1 || facePass.sub == 3 || facePass.sub == 4;
 				modes.alphaToCoverage = 0;
 				const std::uint32_t technique = TechniqueOf(facePass.passId);
@@ -1548,7 +1550,7 @@ namespace DCLF::Features::Sky::Native
 				const auto& object = ObjectOf(facePass, a_camera, turned);
 				// SetupGeometry: the sun and the moons blend additively.
 				if (object.type == 0 || object.type == 6)
-					modes.blend = 2;
+					modes.blend = Family::Mode::kBlendAdditive;
 				std::string why;
 				const auto result = BuildPass(a_frame, object, technique, modes, nullptr, a_draws.emplace_back(), a_owners, why);
 				Take(result, a_draws, a_view, technique, std::move(why), a_why);
@@ -1561,7 +1563,8 @@ namespace DCLF::Features::Sky::Native
 					continue;
 				}
 				if (!object->effect || !object->effect->drawable) {
-					EffectRefusals().Report(object->name, object->effect ? object->effect->why : std::string());
+					EffectRefusals().Report(object->effect && object->effect->waits ? PassResult::LeftOut : PassResult::Failed, object->name,
+						object->effect ? object->effect->why : std::string());
 					continue;
 				}
 				EffectModes(*object->effect, a_view == View::Face, modes);
@@ -1569,7 +1572,7 @@ namespace DCLF::Features::Sky::Native
 				const auto result = BuildEffect(a_frame, *object, modes, a_camera, a_draws.emplace_back(), a_owners, why);
 				if (result == PassResult::LeftOut) {
 					a_draws.pop_back();
-					LeftOut().Report(std::format("a {} sky-object effect", a_view == View::Main ? "main" : "face"), why);
+					LeftOut().Report(PassResult::LeftOut, std::format("a {} sky-object effect", a_view == View::Main ? "main" : "face"), why);
 					a_why = std::move(why);
 				} else if (result == PassResult::Failed) {
 					a_draws.pop_back();
@@ -1589,7 +1592,7 @@ namespace DCLF::Features::Sky::Native
 			for (const auto& facePass : a_clouds) {
 				const auto& object = ObjectOf(facePass, a_camera, turned);
 				if (a_view != View::Face)
-					modes.cull = object.twoSided ? 0u : 1u;
+					modes.cull = object.twoSided ? Family::Mode::kCullNone : Family::Mode::kCullBack;
 				modes.alphaTest = object.alphaTest;
 				const std::uint32_t technique = TechniqueOf(facePass.passId);
 				if (technique != current) {
@@ -1734,7 +1737,7 @@ namespace DCLF::Features::Sky::Native
 		// flags 0x44, which keep neither), then SetupTechnique's depth off, additive blend and write mode 11. The resolve functions
 		// leave stencil, fill, depth bias, scissor and alpha to coverage at 0 there.
 		Modes modes;
-		modes.cull = (glare->sub == 2 || glare->sub == 3) ? 0u : 1u;
+		modes.cull = (glare->sub == 2 || glare->sub == 3) ? Family::Mode::kCullNone : Family::Mode::kCullBack;
 		modes.alphaTest = glare->sub == 1 || glare->sub == 3 || glare->sub == 4;
 		modes.Setup(TechniqueOf(kGlarePass));
 		return BuildPass(frame, object, TechniqueOf(kGlarePass), modes, nullptr, a_draw, a_owners, a_why);

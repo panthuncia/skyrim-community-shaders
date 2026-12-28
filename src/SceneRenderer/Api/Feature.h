@@ -2,6 +2,9 @@
 
 // DCLF's extension API. A feature is a name plus an install function that registers the extension points it fills.
 // The contexts its callbacks receive are defined by Core in SceneRenderer/Extensions/.
+//
+// Most features of Community Shaders need none of this: see docs/new-feature-template. Use it to add a kind of object, a view or a
+// per-object value to the scene. Several points take one registration only: they keep the core free of the feature's name.
 
 #include "SceneRenderer/Api/AncestorValues.h"
 #include "SceneRenderer/Api/ClassifyInputs.h"

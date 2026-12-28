@@ -2,6 +2,7 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 
+#include "EnginePorts/MainTick.h"
 #include "Features/TextureStreaming.h"
 #include "Globals.h"
 #include "Policy.h"
@@ -66,6 +67,7 @@ namespace TextureStreaming
 		constexpr std::uint64_t kWindowSlackShare = 8;  // a part in this many of the windows' bytes: see MeasureAllowance
 		constexpr std::size_t kMaxReleasesPerTick = 16;
 		// After a change of worldspace, for this long (about 8 s, through most loads), what is not wanted goes at once: the last place's demand is over.
+		// It only decides how early unwanted detail goes. What is wanted stays for any value.
 		constexpr std::uint32_t kWorldChangeTicks = 32;
 
 		std::uint32_t SwitchNumber(std::string_view a_name, std::uint32_t a_default)
@@ -168,7 +170,7 @@ namespace TextureStreaming
 			std::uint32_t brokenTicks = 0;                                     // since the last try of a file that counts as broken
 			float distanceFootprint = std::numeric_limits<float>::infinity();  // this tick's demand: the finest noted of each kind
 			float visibleFootprint = std::numeric_limits<float>::infinity();
-			std::uint32_t wantedTop = 0;
+			std::atomic<std::uint32_t> wantedTop{ 0 };  // Describe reads it from any thread
 		};
 
 		std::shared_mutex g_mutex;
@@ -952,25 +954,25 @@ namespace TextureStreaming
 		}
 
 		std::atomic<const void*> g_playerWorld{ nullptr };
-		std::atomic<bool> g_worldTaskQueued{ false };
+		std::atomic<bool> g_worldAsked{ false };
 
-		// Where the player is: a form only the main thread may follow, so read there, once per tick at most. All interiors count as one place of
+		// Where the player is: a form only the main thread may follow, so its tick reads it, once for each time the worker asks. All interiors count as one place of
 		// their own, and going from one to another is not a change: the plain wait for a downgrade covers it.
 		void ReadPlayerWorld()
 		{
+			if (!g_worldAsked.exchange(false, std::memory_order_relaxed))
+				return;
 			static const char interiors = 0;
 			if (const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
 				// No cell while a load has the player between places: the place stays what it was.
 				if (const auto* cell = player->GetParentCell())
 					g_playerWorld.store(cell->IsInteriorCell() ? static_cast<const void*>(&interiors) : cell->GetRuntimeData().worldSpace, std::memory_order_relaxed);
 			}
-			g_worldTaskQueued.store(false, std::memory_order_relaxed);
 		}
 
 		void CheckWorld(Controller& a_controller)
 		{
-			if (const auto tasks = SKSE::GetTaskInterface(); tasks && !g_worldTaskQueued.exchange(true, std::memory_order_relaxed))
-				tasks->AddTask(&ReadPlayerWorld);
+			g_worldAsked.store(true, std::memory_order_relaxed);
 			const void* world = g_playerWorld.load(std::memory_order_relaxed);
 			if (world != a_controller.world) {
 				// The first place the player is seen in is no change of place.
@@ -994,10 +996,10 @@ namespace TextureStreaming
 				const auto resident = t.residentTop.load(std::memory_order_acquire);
 				const bool has = resident != Policy::kNoWindow;
 				const auto side = [&](std::uint32_t a_top) { return std::max(std::max(t.desc.Width, t.desc.Height) >> a_top, 1u); };
-				out << t.path << '\t' << t.desc.Width << '\t' << t.desc.Height << '\t' << t.baseTop << '\t' << (has ? static_cast<int>(resident) : -1) << '\t' << t.wantedTop << '\t'
+				out << t.path << '\t' << t.desc.Width << '\t' << t.desc.Height << '\t' << t.baseTop << '\t' << (has ? static_cast<int>(resident) : -1) << '\t' << t.wantedTop.load(std::memory_order_relaxed) << '\t'
 				    << (t.pendingTop == Policy::kNoWindow ? -1 : static_cast<int>(t.pendingTop)) << '\t' << t.pendingTicks << '\t' << t.visibleFootprint << '\t' << t.distanceFootprint << '\t'
 				    << t.pinned.load(std::memory_order_relaxed) << '\t' << t.failures.Count() << '\t' << (has ? t.bytesFrom[resident] : 0) << '\t'
-				    << t.bytesFrom[t.wantedTop] << '\t' << t.fullBytes << '\t' << side(0) << '\t' << (has ? side(resident) : 0u) << '\t' << side(t.wantedTop) << '\n';
+				    << t.bytesFrom[t.wantedTop.load(std::memory_order_relaxed)] << '\t' << t.fullBytes << '\t' << side(0) << '\t' << (has ? side(resident) : 0u) << '\t' << side(t.wantedTop.load(std::memory_order_relaxed)) << '\n';
 			}
 			logger::info("[TextureStreaming] wrote {} textures to {}", a_textures.size(), Util::PathHelpers::ToUtf8(a_path));
 		}
@@ -1013,7 +1015,7 @@ namespace TextureStreaming
 				return "pinned to full size";
 			if (resident >= a_texture.baseTop)
 				return "at the smallest size";
-			if (a_texture.wantedTop > resident)
+			if (a_texture.wantedTop.load(std::memory_order_relaxed) > resident)
 				return "larger than wanted";
 			return std::isfinite(a_texture.visibleFootprint) ? "wanted on screen" : "wanted by distance";
 		}
@@ -1026,7 +1028,7 @@ namespace TextureStreaming
 				const auto& t = *texture;
 				const auto resident = t.residentTop.load(std::memory_order_acquire);
 				const bool has = resident != Policy::kNoWindow;
-				streamed.push_back({ t.path, CauseOf(t), t.pinnedBy.load(std::memory_order_relaxed), has ? t.bytesFrom[resident] : 0, has ? t.bytesFrom[t.wantedTop] : 0, t.fullBytes });
+				streamed.push_back({ t.path, CauseOf(t), t.pinnedBy.load(std::memory_order_relaxed), has ? t.bytesFrom[resident] : 0, has ? t.bytesFrom[t.wantedTop.load(std::memory_order_relaxed)] : 0, t.fullBytes });
 			}
 			Report::Write(a_why, GetStats(), streamed);
 		}
@@ -1168,7 +1170,7 @@ namespace TextureStreaming
 			for (auto& texture : textures) {
 				auto& t = *texture;
 				if (!hasWindow(t)) {
-					t.wantedTop = t.baseTop;
+					t.wantedTop.store(t.baseTop, std::memory_order_relaxed);
 					if (t.GaveUp()) {
 						const auto resident = t.residentTop.load(std::memory_order_acquire);
 						const auto top = resident == Policy::kNoWindow ? kBaseTop : WantedTop(t, pullback.distance, pullback.visible);
@@ -1184,7 +1186,7 @@ namespace TextureStreaming
 				}
 				const auto resident = t.residentTop.load(std::memory_order_acquire);
 				std::uint32_t wanted = WantedTop(t, pullback.distance, pullback.visible);
-				t.wantedTop = wanted;
+				t.wantedTop.store(wanted, std::memory_order_relaxed);
 				wantedBytes += t.bytesFrom[wanted];
 				// A pinned texture (a holder that keeps its first import: grass, tree LOD, the engine draw families) counts as on screen: its
 				// upgrade to the full window loads whatever the allowance says, as a visible one's, or the holder would wait for it forever.
@@ -1260,9 +1262,9 @@ namespace TextureStreaming
 				for (auto& texture : textures) {
 					auto& t = *texture;
 					const auto resident = t.residentTop.load(std::memory_order_acquire);
-					if (!hasWindow(t) || t.pendingTop != Policy::kNoWindow || t.wantedTop <= resident)
+					if (!hasWindow(t) || t.pendingTop != Policy::kNoWindow || t.wantedTop.load(std::memory_order_relaxed) <= resident)
 						continue;
-					surplus.push_back({ &t, t.wantedTop, 0, t.bytesFrom[resident] - t.bytesFrom[t.wantedTop], false, false });
+					surplus.push_back({ &t, t.wantedTop.load(std::memory_order_relaxed), 0, t.bytesFrom[resident] - t.bytesFrom[t.wantedTop.load(std::memory_order_relaxed)], false, false });
 				}
 				std::sort(surplus.begin(), surplus.end(), [](const Candidate& a_a, const Candidate& a_b) { return a_a.bytes > a_b.bytes; });
 				std::uint64_t over = committed - allowance;
@@ -1538,8 +1540,11 @@ namespace TextureStreaming
 
 	void SetScheduler(Scheduler a_scheduler)
 	{
-		std::unique_lock lock(g_hooksMutex);
-		g_scheduler = std::move(a_scheduler);
+		{
+			std::unique_lock lock(g_hooksMutex);
+			g_scheduler = std::move(a_scheduler);
+		}
+		RenderGraph::Engine::MainTick::Add("texture streaming's world check", &ReadPlayerWorld);
 	}
 
 	void SetWindowListener(std::function<void(const ID3D11ShaderResourceView*)> a_listener)
@@ -1566,7 +1571,7 @@ namespace TextureStreaming
 			return false;
 		a_path = texture->path;
 		a_residentTop = texture->residentTop.load(std::memory_order_acquire);
-		a_wantedTop = texture->wantedTop;
+		a_wantedTop = texture->wantedTop.load(std::memory_order_relaxed);
 		return true;
 	}
 

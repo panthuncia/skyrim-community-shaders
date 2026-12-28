@@ -172,7 +172,6 @@ void LinearLighting::ClearShaderCache()
 	if (!globals::d3d::context || !CS_ENGINE_READ(Renderer, Other, globals::game::renderer))
 		return;
 	globals::state->RequestHistoryReset();
-	workingSunlight = nullptr;
 	const float clear[4]{};
 	auto& reflections = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRendererData().cubemapRenderTargets[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS];
 	// The faces can be tripwire handles: the real context takes the objects they wrap.

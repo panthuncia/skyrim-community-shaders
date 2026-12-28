@@ -5,7 +5,7 @@ that keep it correct. To add a feature, start from [the feature template](../new
 Most features need only sections 1, 2, 4 and 6 to 8, because `AnchorPasses` (section 3) writes the pass classes for you.
 
 - [engine-rules.md](./engine-rules.md): the threads, the rules every change follows, and which helper to use.
-- [render-graph.md](./render-graph.md): how CS runs the graph, and the list of anchors.
+- [render-graph.md](./render-graph.md): how CS runs the graph.
 - [shader-rules.md](./shader-rules.md) and [shader-workflow.md](./shader-workflow.md): the shaders.
 - [debugging.md](./debugging.md): finding problems.
 
@@ -158,7 +158,7 @@ bool FooPasses::Setup()
 
 ### Where it runs and in what order
 
-1. **Pick the anchor**: `PassDesc::anchor`. render-graph.md, "Frame anchors", lists them.
+1. **Pick the anchor**: `PassDesc::anchor`. `enum class Anchor` in `src/RenderGraph/FrameAnchors.h` lists them, each with where it runs.
 2. **Add the client id to that anchor's step** in `RecipeTable.h`. When a step is full, raise `kMaxNames`.
 3. **Set the order.** Passes that touch the same resource keep their authored order: the steps in recipe order, then each step's passes by `order`.
    Independent passes may run in any order.

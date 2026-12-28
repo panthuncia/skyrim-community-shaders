@@ -289,6 +289,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	 * about to be called) is another plugin's. Menus' PostDisplay runs on the main thread. A frame that another thread draws, such as
 	 * a loading screen's, presents through the hooks on that thread. The engine runs both on one thread, and a plugin that draws ImGui
 	 * from both (FLICK, whichever comes first each frame) breaks when they overlap. Empty for CS's and the game's code.
+	 * Order: the engine's movie lock and menu stack lock (DisplayMenus), then this one. The Present side takes this one first, so CS's
+	 * code under it must take neither of the other two.
 	 */
 	std::unique_lock<std::recursive_mutex> SerializeForeignHook(const void* a_target);
 
@@ -412,6 +414,13 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		return a_name.starts_with("Dispatch");
 	}
 
+	static_assert(Reads("PSGetShaderResources") && Reads("OMGetRenderTargets") && Reads("GetPredication"));
+	static_assert(!Reads("GetData") && !Reads("GetDevice") && !Reads("PSSetShaderResources"));
+	static_assert(Forwards("DrawIndexed") && Forwards("ClearState") && Forwards("ExecuteCommandList") && Forwards("SetPredication"));
+	static_assert(!Forwards("FinishCommandList") && !Forwards("GetData") && !Forwards("GetPredication") && !Forwards("SetPrivateData"));
+	static_assert(Draws("DrawInstancedIndirect") && Draws("ExecuteCommandList") && !Draws("DispatchIndirect"));
+	static_assert(Dispatches("DispatchIndirect") && !Dispatches("Draw"));
+
 	/**
 	 * @brief An object as a foreign context or the side device takes it: the D3D11 object a handle wraps, and null for a native handle,
 	 * which has none below it.
@@ -448,7 +457,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	{
 		const void* caller = nullptr;
 		const char* method = "";
-		std::array<void*, 128> items{};
+		// The largest slot count of any bind in D3D11. A larger count is an invalid call.
+		std::array<void*, D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT> items{};
 
 		template <class T>
 		T* Noted(T* a_given, T* a_taken) const

@@ -30,7 +30,7 @@ namespace DCLF::Features::Particles
 	 *
 	 * The writer: a thunk after each update slot copies the state DCLF needs into the system's record, a triple buffer. This runs
 	 * on whatever thread updates the system. The reader: FrameValues' producer holds an immutable copy of the newest snapshot (Hold),
-	 * and every render's upload expands the copy faced to the camera it draws with (ExpandHeld), as FUN_140e51320 does, into five
+	 * and every render's upload expands the copy faced to the camera it draws with (ExpandHeld), as the engine's expansion (AE 77463) does, into five
 	 * palette rows per particle that Effect.hlsl pulls by vertex index.
 	 * Neither side waits, and no engine reference is held (FollowedRecords).
 	 */
@@ -49,14 +49,14 @@ namespace DCLF::Features::Particles
 
 		// Four corner rows per particle, relative to the model bound's centre with the colour in w, then the subtexture rect.
 		static constexpr std::uint32_t kRowsPerParticle = 5;
-		// The engine draws at most 0x800 particles a system (FUN_1414f2ad0) with a quad index list of as many quads (FUN_140e4d280).
+		// The engine draws at most 0x800 particles a system (AE 107637) with a quad index list of as many quads (AE 77401).
 		static constexpr std::uint32_t kMaxQuads = 0x800;
 		static constexpr std::uint32_t kMinQuads = 8;
 		// Round capacity up to a quarter octave, not a power of two. With powers of two, large lists held three times their capacity.
 		static constexpr std::uint32_t kOctaveSteps = 4;
 		static constexpr Api::PaletteRowsContribution::BlockRule kBlockRule{ .rowsPerUnit = kRowsPerParticle, .minUnits = kMinQuads, .maxUnits = kMaxQuads, .pow2 = true, .octaveSteps = kOctaveSteps };
 		/**
-		 * @brief A strip point's rows. The engine builds two ribbons from a point's four vertices (FUN_140e51f00): the first two, then the last two.
+		 * @brief A strip point's rows. The engine builds two ribbons from a point's four vertices (AE 77464): the first two, then the last two.
 		 * Rows 0 to 3 hold the vertices' positions, with the packed colour, the texture's u, and each ribbon's packed normal in w. Row 4 holds
 		 * the texture's v at each ribbon's first and second vertex, then (as uints) the strip's first point in the block and its count.
 		 */

@@ -3,7 +3,8 @@
 // Feature settings that raise an event when their value changes.
 // No ORG includes here. Feature headers include this file.
 
-#include <array>
+#include "Utils/AdoptedSettingCell.h"
+
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -20,25 +21,11 @@ namespace CS
 	/// Names the frame variable a setting raises. Zero means unbound.
 	using SettingVariableId = std::uint32_t;
 
-	/// The largest value a setting's adopted copy holds. A frame variable carries no more (Vars::Lane::SettingValue::kCapacity).
-	inline constexpr std::size_t kAdoptedSettingCapacity = 32;
-
-	/**
-	 * @brief A bound setting's adopted value: the value of the frame revision adopted last. The registry owns it and never frees it.
-	 * A value of 8 bytes or fewer is one atomic word. A larger one is read under the registry's lock (SettingRegistry::ReadAdopted).
-	 */
-	struct AdoptedSettingCell
-	{
-		std::atomic<std::uint64_t> word{ 0 };
-		std::array<std::byte, kAdoptedSettingCapacity> bytes{};  // under the registry's lock
-		std::size_t size = 0;
-	};
-
 	/**
 	 * @brief Setting ids, the address of each bound setting, and the hook that raises their events.
 	 *
-	 * Writes come from the render thread and the menu thread, so every call takes one lock.
-	 * None of it runs on a frame path.
+	 * Writes come from the render thread (the menu, an adoption) and the game thread, so every call here takes one lock. Code that runs
+	 * in a frame reads a setting with Setting::Adopted or AdoptedSetting, which take none.
 	 */
 	class SettingRegistry
 	{
@@ -94,9 +81,6 @@ namespace CS
 		 */
 		static bool PublishAdopted(SettingVariableId a_id, const void* a_bytes, std::size_t a_size, void* a_before);
 
-		/** @brief Any thread. Copies a_cell's adopted value (a_size bytes, more than 8) into a_out. */
-		static void ReadAdopted(const AdoptedSettingCell& a_cell, void* a_out, std::size_t a_size);
-
 		/** @brief Any thread. a_id's adopted cell, which never moves, or null when a_id was never bound. */
 		static const AdoptedSettingCell* AdoptedCell(SettingVariableId a_id);
 
@@ -117,7 +101,7 @@ namespace CS
 	template <class T>
 	class AdoptedSetting
 	{
-		static_assert(std::is_trivially_copyable_v<T> && sizeof(T) <= sizeof(std::uint64_t), "read as one atomic word");
+		static_assert(std::is_trivially_copyable_v<T> && sizeof(T) <= kAdoptedSettingCapacity, "a frame variable carries settings of 32 bytes or fewer");
 
 	public:
 		explicit AdoptedSetting(std::string_view a_name) :
@@ -127,10 +111,9 @@ namespace CS
 		T Get() const
 		{
 			T out{};
-			if (cell && SettingRegistry::Adopting()) {
-				const std::uint64_t word = cell->word.load(std::memory_order_acquire);
-				std::memcpy(&out, &word, sizeof(T));
-			} else
+			if (cell && SettingRegistry::Adopting())
+				cell->Load(&out, sizeof(T));
+			else
 				SettingRegistry::RaisedBytes(id, &out, sizeof(T));
 			return out;
 		}
@@ -253,12 +236,8 @@ namespace CS
 			static_assert(sizeof(T) <= kAdoptedSettingCapacity, "a frame variable carries settings of 32 bytes or fewer");
 			if (!cell || !SettingRegistry::Adopting())
 				return value;
-			T out = value;
-			if constexpr (sizeof(T) <= sizeof(std::uint64_t)) {
-				const std::uint64_t word = cell->word.load(std::memory_order_acquire);
-				std::memcpy(&out, &word, sizeof(T));
-			} else
-				SettingRegistry::ReadAdopted(*cell, &out, sizeof(T));
+			T out{};
+			cell->Load(&out, sizeof(T));
 			return out;
 		}
 

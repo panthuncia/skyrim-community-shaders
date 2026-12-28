@@ -1,6 +1,6 @@
 #include "Features/DrawcallLimitFix/Features/MenuViews/PluginMapScenes.h"
 
-#include "EnginePorts/Flush/Flush.h"
+#include "EnginePorts/DrawCensus/DrawCensus.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
@@ -22,10 +22,10 @@ namespace DCLF::Features::MenuViews::PluginMapScenes
 	{
 		namespace Tripwire = ::RenderGraph::Engine::Tripwire;
 
-		// LocalMapRenderer's camera and accumulator, which one submit of its scene names.
-		constexpr std::ptrdiff_t kCamera = 0x302b8, kAccumulator = 0x302c8;
-
-		/** @brief The live LocalMapRenderers: the map menu's, and one for each plugin that made a local map of its own. */
+		/**
+		* @brief The live LocalMapRenderers: the map menu's, and one for each plugin that made a local map of its own. One past the table is
+		* logged, and its map is not drawn.
+		*/
 		constexpr std::size_t kRenderers = 16;
 		std::array<std::atomic<const std::byte*>, kRenderers> g_renderers{};
 
@@ -75,15 +75,18 @@ namespace DCLF::Features::MenuViews::PluginMapScenes
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
+		/** @brief The renderer whose camera and accumulator a submit names, or null. */
 		const void* RendererOf(const void* a_camera, const void* a_accumulator)
 		{
 			CS_ENGINE_READ_MARK(Scene, CapturePoint);
 			if (!a_camera || !a_accumulator)
 				return nullptr;
-			const auto at = [](const std::byte* a_renderer, std::ptrdiff_t a_offset) { return *reinterpret_cast<const void* const*>(a_renderer + a_offset); };
 			for (const auto& slot : g_renderers) {
 				const auto* renderer = slot.load(std::memory_order_acquire);
-				if (renderer && at(renderer, kCamera) == a_camera && at(renderer, kAccumulator) == a_accumulator)
+				if (!renderer)
+					continue;
+				const auto* data = reinterpret_cast<const RE::LocalMapMenu::LocalMapCullingProcess*>(renderer)->GetRendererData();
+				if (data->camera.camera.get() == a_camera && data->accumulator.get() == a_accumulator)
 					return renderer;
 			}
 			return nullptr;
@@ -169,7 +172,7 @@ namespace DCLF::Features::MenuViews::PluginMapScenes
 		stl::detour_thunk<EndRenderer>(REL::RelocationID(16093, 16334));
 		if (!MakeRenderer::func.address() || !EndRenderer::func.address())
 			::RenderGraph::Fatal("menu views", "a detour of the local map renderer's constructor or destructor did not attach");
-		::RenderGraph::Engine::Flush::SetForeignSubmit(&TakeSubmit);
+		::RenderGraph::Engine::DrawCensus::SetForeignSubmit(&TakeSubmit);
 		::RenderGraph::Engine::ImageSpace::SetForeignLocalMap(&TakeEffect);
 	}
 }

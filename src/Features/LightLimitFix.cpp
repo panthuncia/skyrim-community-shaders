@@ -67,6 +67,8 @@ static int FindOptionIndex(const std::array<uint32_t, N>& a_options, uint32_t a_
 
 LightLimitFix::LightLimitFix()
 {
+	settings.EnableParticleLights.Bind(CS::SettingRegistry::Declare("LightLimitFix.EnableParticleLights"));
+	settings.EnableParticleLightsCulling.Bind(CS::SettingRegistry::Declare("LightLimitFix.EnableParticleLightsCulling"));
 	settings.EnableLocalShadows.Bind(CS::SettingRegistry::Declare("LightLimitFix.EnableLocalShadows"));
 	settings.LocalShadowSlots.Bind(CS::SettingRegistry::Declare("LightLimitFix.LocalShadowSlots"));
 	settings.LocalShadowResolution.Bind(CS::SettingRegistry::Declare("LightLimitFix.LocalShadowResolution"));
@@ -151,7 +153,7 @@ void LightLimitFix::DrawLightAttachSettings()
 
 void LightLimitFix::DrawSettings()
 {
-	ImGui::Checkbox(T(TKEY("enable_particle_lights"), "Enable Particle Lights"), &settings.EnableParticleLights);
+	Util::Checkbox(T(TKEY("enable_particle_lights"), "Enable Particle Lights"), settings.EnableParticleLights);
 
 	ImGui::Spacing();
 
@@ -729,7 +731,7 @@ void LightLimitFix::UpdateLights()
 			const float radius = a_captured.lightRadius;
 			light.fade *= GetLightLODDimmer(position.GetSquaredDistance(eyePositionCached) - radius * radius);
 		} else if (!a_captured.shadowLight) {
-			// A plain light dims by its distance from the drawn eye. The engine's dimmer (BSLight::CullAndFade, AE 0x141508eb0) is written
+			// A plain light dims by its distance from the drawn eye. The engine's dimmer (BSLight::CullAndFade) is written
 			// only for lights in the game camera's frustum, so a light late look turns into view would keep a stale value.
 			// CullAndFade's dimmer without its view test: 1, or the LOD fade by the distance from the drawn eye.
 			const float radius = a_captured.lightRadius;

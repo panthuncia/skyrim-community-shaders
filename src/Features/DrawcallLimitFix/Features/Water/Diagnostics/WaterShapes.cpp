@@ -11,6 +11,7 @@
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
+#include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Utils/Format.h"
@@ -42,10 +43,9 @@ namespace DCLF::Features::Water::Shapes
 
 		constexpr std::array<const char*, static_cast<std::size_t>(Placement::Count)> kPlacementNames{ "LOD tile", "LOD", "procedural", "cell or static" };
 
-		// BuildDrawsCS's visibility word: the verdict in bits 0-1, colour drawn in bit 3, the stamp above bit 4.
-		constexpr std::uint32_t kVerdictMask = 3, kColourDrawn = 8, kStampShift = 4, kStampMask = 0x0FFFFFFFu;
-		// A deferred range object's verdicts (BuildDrawsCS's kDeferred*).
-		constexpr std::uint32_t kDeferredOccluded = 0, kDeferredVisible = 1, kDeferredFrustum = 2, kDeferredUndrawable = 3;
+		// What a verdict means for a deferred range object.
+		constexpr std::uint32_t kDeferredOccluded = Draws::kVisibilityOccludedRetest, kDeferredVisible = Draws::kVisibilityVisible,
+								kDeferredFrustum = Draws::kVisibilityRejectedFinal, kDeferredUndrawable = Draws::kVisibilityUnpublished;
 		constexpr std::uint32_t kNoSlot = ~0u;
 
 		struct Record
@@ -250,20 +250,20 @@ namespace DCLF::Features::Water::Shapes
 			const std::uint32_t slot = s.slot != kNoSlot ? s.slot : s.layerSlot;
 			if (slot == kNoSlot)
 				return set("no slot", "eligible, without an object slot");
-			if (s.waitCause)
-				return set("waiting", fmt::format("its slot waits for the commit (cause {}, reason {})", s.waitCause, s.waitWhy));
+			if (s.waiting)
+				return set("waiting", fmt::format("its slot waits to join the set ({})", kSetWaits[static_cast<std::size_t>(s.waitWhy)].name));
 			if (!s.resident)
 				return set("not resident", "its slot is not resident in the set");
 			if (!a_gpu.note.empty() || slot >= a_gpu.words.size())
 				return set("no GPU verdict", a_gpu.note.empty() ? "its slot is past the visibility words read" : a_gpu.note);
 			const std::uint32_t word = a_gpu.words[slot];
-			if (!a_gpu.haveLatch || (word >> kStampShift) != (a_gpu.latch.visibilityStamp & kStampMask)) {
+			if (!a_gpu.haveLatch || (word >> Draws::kVisibilityStampShift) != (a_gpu.latch.visibilityStamp & Draws::kFrustumStampMask)) {
 				a_row.gpu = "stale";
 				return set("not culled this frame", "the last colour segment wrote no verdict for its slot: it is not a draw input of DCLF's water ranges");
 			}
-			switch (word & kVerdictMask) {
+			switch (word & Draws::kVisibilityVerdictMask) {
 			case kDeferredVisible:
-				a_row.gpu = (word & kColourDrawn) ? "drawn" : "visible";
+				a_row.gpu = (word & Draws::kVisibilityColourDrawn) ? "drawn" : "visible";
 				a_row.drawn = true;
 				return set("drawn", "DCLF's water ranges drew it. If it is missing on the screen, the mask or the surface lost it");
 			case kDeferredFrustum:
@@ -420,7 +420,7 @@ namespace DCLF::Features::Water::Shapes
 
 		std::string csv =
 			"geometry,name,placement,lod_level,distance,radius,centre_x,centre_y,centre_z,in_view_cpu,gpu,outcome,detail,refusal,verdict,slot,layer_slot,veto,"
-			"wait_cause,wait_why,resident,classified,hidden,hidden_depth,lod_gate,lod_gate_side,walks,hidden_walks,held_walks,parent,reference,chain\n";
+			"waiting,resident,classified,hidden,hidden_depth,lod_gate,lod_gate_side,walks,hidden_walks,held_walks,parent,reference,chain\n";
 		// Outcome counts per placement.
 		std::map<std::string, std::array<std::uint32_t, static_cast<std::size_t>(Placement::Count)>> counts;
 		std::string listedDistant, listedOther;
@@ -437,10 +437,10 @@ namespace DCLF::Features::Water::Shapes
 				number(row.bound[2], row.haveBound), row.haveBound && gpu.haveLatch ? (row.inView ? "1" : "0") : "", row.gpu, row.outcome, Util::CsvField(row.detail), s.refusal,
 				s.reason < kIneligibleNames.size() ? kIneligibleNames[s.reason] : "?");
 			const auto slotText = [](std::uint32_t a_slot) { return a_slot == kNoSlot ? std::string() : std::to_string(a_slot); };
-			csv += fmt::format("{},{},{},{},{},{:d},{:d},{},{},{},{},{},{},{},{},{},{}\n", slotText(s.slot), slotText(s.layerSlot),
+			csv += fmt::format("{},{},{},{},{:d},{:d},{},{},{},{},{},{},{},{},{},{}\n", slotText(s.slot), slotText(s.layerSlot),
 				s.veto == Api::kVetoHold ? "hold" : s.veto == Api::kVetoObserve ? "observe" :
 																				  "",
-				s.waitCause, s.waitWhy, s.resident, s.classified, Util::CsvField(r.hidden),
+				s.waiting ? kSetWaits[static_cast<std::size_t>(s.waitWhy)].name : "", s.resident, s.classified, Util::CsvField(r.hidden),
 				r.hidden.empty() ? std::string() : std::to_string(s.hiddenDepth), s.gate ? std::to_string(s.gate) : std::string(),
 				s.gate ? (s.gateIncoming ? "incoming" : "outgoing") : "", r.walks, r.hiddenWalks, r.heldWalks, Util::CsvField(r.parent), Util::CsvField(r.reference), Util::CsvField(r.chain));
 			if (row.drawn || !row.present)

@@ -172,10 +172,12 @@ def main(argv):
             if files.get(f, 0) < count:
                 shrank.append((rule, f, files.get(f, 0), count))
     if shrank:
-        print("Counts below the baseline (run with --update to lower it):")
+        print("Counts below the baseline. Lower it with --update, or later changes can add as many:")
         for rule, f, count, allowed in shrank:
             print(f"  {f} [{rule}]: {count}, baseline {allowed}")
     if not grew:
+        if shrank:
+            return 1
         print("Engine lifetime check passed.")
         return 0
     print("New raw reads of unowned engine pointers in DCLF:")

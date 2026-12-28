@@ -51,7 +51,7 @@ namespace FrameGen
 		if (a_wanted.method == Method::kNone && a_asked.method == Method::kNone)
 			return { 0, true };
 		if (!NativeDevice::g_device)
-			stl::report_and_fail("Community Shaders: a frame revision changes the presentation before the native device exists");
+			RenderGraph::Fatal("native device", "a frame revision changes the presentation before the native device exists");
 		RequestConfig(a_wanted, a_reason);
 		return { RequestedSerial(), false };
 	}

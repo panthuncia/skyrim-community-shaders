@@ -17,6 +17,7 @@
 #include "Simulation/Lane/Lane.h"
 #include "Utils/FormReload.h"
 #include "Utils/GameThread.h"
+#include "Utils/Modules.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/SystemInfo.h"
 #include "Utils/VersionedRelocation.h"
@@ -57,6 +58,7 @@
 #include "Features/Upscaling/NativePresenter.h"
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Snapshot/Publication.h"
 #include "Utils/FrameTiming.h"
@@ -407,10 +409,7 @@ struct IDXGISwapChain_Present
 			if (up.loaded) {
 				const bool dlssgActive = up.IsFrameGenerationActive() &&
 				                         up.GetFrameGenMethod() == Upscaling::FrameGenMethod::kDLSSG;
-				// Force the unsynced present only when DLSS-G says vsync is unusable (SL-VSYNC-011),
-				// not for every DLSS-G frame.
-				const bool dlssgNoVsync = dlssgActive && !Streamline::GetSingleton()->IsDLSSGVsyncSupported();
-				SyncInterval = dlssgNoVsync ? 0u : (up.settings.vsync ? 1u : 0u);
+				SyncInterval = up.EffectiveVsync() ? 1u : 0u;
 				if (dlssgActive) {
 					auto* sl = Streamline::GetSingleton();
 					sl->QueryDLSSGCapabilities();
@@ -849,14 +848,8 @@ namespace Hooks
 
 			if (auto* device = globals::d3d::device) {
 				void* firstVFunc = (*reinterpret_cast<void***>(device))[0];
-				HMODULE implModule = nullptr;
-				wchar_t implPath[MAX_PATH]{};
-				if (::GetModuleHandleExW(
-						GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-						static_cast<LPCWSTR>(firstVFunc), &implModule) &&
-					::GetModuleFileNameW(implModule, implPath, MAX_PATH) != 0) {
-					logger::info("D3D11 device implemented by {}", stl::utf16_to_utf8(implPath).value_or("<unknown>"s));
-				}
+				if (const auto path = Util::ModulePath(Util::ModuleAt(firstVFunc)); !path.empty())
+					logger::info("D3D11 device implemented by {}", stl::utf16_to_utf8(path).value_or("<unknown>"s));
 			}
 
 			logger::info("Detouring virtual function tables");
@@ -912,21 +905,22 @@ namespace Hooks
 				menu->focusChanged = true;
 			}
 			// Only update atomics from the window thread; SL/FFX calls stay on the render thread.
+			const auto focus = [](bool a_focused) {
+				Upscaling::NotifyWindowFocus(a_focused);
+				Vram::BlockTrim::NotifyFocus(a_focused);
+			};
 			switch (a_msg) {
 			case WM_ACTIVATEAPP:
-				Upscaling::NotifyWindowFocus(a_wParam != FALSE);
-				Vram::BlockTrim::NotifyFocus(a_wParam != FALSE);
+				focus(a_wParam != FALSE);
 				break;
 			case WM_ACTIVATE:
-				Upscaling::NotifyWindowFocus(LOWORD(a_wParam) != WA_INACTIVE);
-				Vram::BlockTrim::NotifyFocus(LOWORD(a_wParam) != WA_INACTIVE);
+				focus(LOWORD(a_wParam) != WA_INACTIVE);
 				break;
 			case WM_SETFOCUS:
-				Upscaling::NotifyWindowFocus(true);
-				Vram::BlockTrim::NotifyFocus(true);
+				focus(true);
 				break;
 			case WM_KILLFOCUS:
-				Upscaling::NotifyWindowFocus(false);
+				focus(false);
 				break;
 			case WM_DISPLAYCHANGE:
 				// Windows' HDR switch sends it too.

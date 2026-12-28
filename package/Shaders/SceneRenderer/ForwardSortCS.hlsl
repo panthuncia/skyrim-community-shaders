@@ -2,9 +2,9 @@
 // Each thread ranks one staged draw in the engine's blended order and writes it to that rank of the sorted half,
 // restoring the three words. Every sorted slot below the count is written exactly once.
 //
-// The engine's order (FUN_1414b39d0) sorts the blended list by view distance, farthest first (FUN_1414e8fc0, stable), and merges
-// in ordered node groups by their node's distance (0x1414f55e0). A group draws whole in child order, before a nearer list pass
-// and after one at its distance or farther (FUN_1414f5330). Ties break by group, ordinal, object index and first index, so the
+// The engine's order (AE 106585) sorts the blended list by view distance, farthest first (AE 107494, stable), and merges
+// in ordered node groups by their node's distance (AE 107675). A group draws whole in child order, before a nearer list pass
+// and after one at its distance or farther (AE 107673). Ties break by group, ordinal, object index and first index, so the
 // order is the same every frame whatever the atomic append gave. Draws equal in all of those take their staged order: each needs a
 // rank of its own, or a sorted slot stays unwritten.
 //
@@ -22,13 +22,13 @@ cbuffer ForwardSortConstants : register(b0)
 	uint CountOffset;     // the count word's byte offset in CountIndex
 }
 
-static const uint kObjectWordOffset = 20;  // DrawSequence::objectIndex
-static const uint kInstanceCountOffset = 120;
-static const uint kFirstIndexOffset = 124;  // the DrawIndexed arguments' firstIndex
-static const uint kVertexOffsetOffset = 128;
-static const uint kFirstInstanceOffset = 132;
-static const uint kObjectIndexMask = (1u << 26) - 1;  // Records.h, kObjectIndexMask
-static const uint kTile = 64;                         // the thread group, IndirectDraws' kForwardSortGroup
+static const uint kObjectWordOffset = 20;             // Mirrors offsetof(DrawSequence, objectIndex). DrawSequence::objectIndex
+static const uint kInstanceCountOffset = 120;         // Mirrors offsetof(DrawSequence, instanceCount)
+static const uint kFirstIndexOffset = 124;            // Mirrors offsetof(DrawSequence, firstIndex). The DrawIndexed arguments' firstIndex
+static const uint kVertexOffsetOffset = 128;          // Mirrors offsetof(DrawSequence, vertexOffset)
+static const uint kFirstInstanceOffset = 132;         // Mirrors offsetof(DrawSequence, firstInstance)
+static const uint kObjectIndexMask = (1u << 26) - 1;  // Mirrors kObjectIndexMask
+static const uint kTile = 64;                         // Mirrors kForwardSortGroup. The thread group, IndirectDraws' kForwardSortGroup
 
 struct SortKey
 {

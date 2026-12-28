@@ -94,13 +94,7 @@ namespace DCLF::Features::ShadowMask
 		Family::Owners owners;  // the textures' imports and the buffers' leases
 	};
 
-	/** @brief One light's draw: built, left out while its program builds (logged once), or not computable. */
-	enum class PassResult : std::uint8_t
-	{
-		Drawn,
-		LeftOut,
-		Failed,
-	};
+	using PassResult = Family::PassResult;
 
 	namespace Native
 	{
@@ -116,7 +110,7 @@ namespace DCLF::Features::ShadowMask
 			std::string& a_why, const RE::NiPoint3* a_menuEye = nullptr);
 
 		/**
-		 * @brief FUN_1415221e0: the vertex descriptor of a raw Utility technique (the technique less 0x2B). a_sceneShadows: the scene's
+		 * @brief AE 109050: the vertex descriptor of a raw Utility technique (the technique less 0x2B). a_sceneShadows: the scene's
 		 * shadows are on (MaskSettings::sceneShadows), which only a mask technique depends on.
 		 */
 		std::uint32_t VertexDescriptorOf(std::uint32_t a_raw, bool a_sceneShadows = false);
@@ -168,7 +162,7 @@ namespace DCLF::Features::ShadowMask
 		 */
 		bool ReadMainStencil(View a_view, std::uint32_t& a_index, std::string& a_why);
 		/** @brief The program for a key, or null when it cannot be built. */
-		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building = nullptr);
+		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building = nullptr);
 		/** @brief Changes when a program Program returned may be replaced (Family::EngineDrawPrograms::Epoch), so a kept one is dropped. */
 		std::uint64_t ProgramEpoch();
 		/** @brief Keeps a batch's imports and leases alive when it runs nothing, so the next batches find them. */

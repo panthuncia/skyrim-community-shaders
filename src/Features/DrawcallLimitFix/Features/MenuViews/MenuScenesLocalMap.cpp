@@ -1,4 +1,4 @@
-// The local map's scene for CS (LocalMapRenderer::Render, AE 16335, in 1.6.1170 at 0x140242e00, SE 16094): its camera and roots as the render reads
+// The local map's scene for CS (LocalMapRenderer::Render, AE 16335, SE 16094): its camera and roots as the render reads
 // them, CS's visibility for its ortho camera (DCLF's SIMD sphere cull, no engine cull), and the pass each visible geometry makes.
 
 #include "Compat/Compat.h"
@@ -26,16 +26,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		using Engine::At;
 		using Engine::Global;
 
-		// LocalMapRenderer's fields the render reads.
-		constexpr std::size_t kRendererCamera = 0x302b8;   // NiCamera*: the ortho local map camera
-		constexpr std::size_t kRendererFogRoot = 0x30358;  // NiPointer<NiAVObject>: the fog of war's root
-		// The fog of war batch runs while this byte is set (AE 0x141fd6f48, SE 0x141db3ec8).
+		// The fog of war batch runs while this byte is set (AE 359696, SE 501260).
 		constexpr Engine::Offset kFogOfWar{ { 359696 }, { 501260 } };
 		// The main ShadowSceneNode's portal graph, which the main camera walk binds to the first list process's entry, and the graph's
-		// list the render culls (FUN_140e28f70).
+		// list the render culls (AE 76561).
 		constexpr std::size_t kSceneNodeGraph = 0x228;
 		constexpr std::size_t kGraphList = 0x58;
-		// A cell's node children the render culls, in its order (the table at AE 0x14178d0b0). Child 2 is the land.
+		// A cell's node children the render culls, in its order (the table at AE 188663). Child 2 is the land.
 		constexpr std::array<std::uint32_t, 4> kCellChildren{ 2, 3, 6, 7 };
 		constexpr std::uint32_t kLandChild = 2;
 		// ShadowSceneNode[0]'s children the render culls after the portal graph's list, in its order.
@@ -49,7 +46,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return node->GetChildren()[static_cast<std::uint16_t>(a_index)].get();
 		}
 
-		/** @brief FUN_140243ea0: a cell's node children {2 when the worldspace has land, 3, 6, 7}, culled shown by the frustum. */
+		/** @brief A cell's node children (AE 16343): {2 when the worldspace has land, 3, 6, 7}, culled shown by the frustum. */
 		void AddCell(RE::TESObjectCELL* a_cell, bool a_land, std::vector<LocalMapRoot>& a_out)
 		{
 			if (!a_cell || !a_cell->GetRuntimeData().loadedData)
@@ -65,8 +62,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	LocalMapScene CollectLocalMap(const void* a_renderer)
 	{
 		LocalMapScene scene;
-		scene.camera = At<RE::NiCamera*>(a_renderer, kRendererCamera);
-		scene.fogRoot = At<RE::NiPointer<RE::NiAVObject>>(a_renderer, kRendererFogRoot).get();
+		const auto* renderer = static_cast<const RE::LocalMapMenu::LocalMapCullingProcess*>(a_renderer)->GetRendererData();
+		scene.camera = renderer->camera.camera.get();
+		scene.fogRoot = renderer->unk30358.get();  // the fog of war's root
 		scene.fogOfWar = Global<std::uint8_t>(kFogOfWar) != 0;
 		auto* tes = RE::TES::GetSingleton();
 		auto* interior = tes ? tes->interiorCell : nullptr;
@@ -230,7 +228,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	LocalMapTreeDetail::LocalMapTreeDetail()
 	{
-		// FUN_140438580(BSTreeManager, 1) (AE 0x140438580): each loaded tree's switch node (+0x180) shows its child 1, or its last.
+		// The tree manager's call with 1 (AE 27097): each loaded tree's switch node (+0x180) shows its child 1, or its last.
 		auto* manager = RE::BSTreeManager::GetSingleton();
 		if (!manager)
 			return;
@@ -261,7 +259,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		auto in = SampleSceneInputs(RE::BSShaderManager::State::GetSingleton().shadowSceneNode[0], a_camera, nullptr,
 			GeometryPort::Units::Engine);
 		in.localMap = true;
-		// EyePosition is the current accumulator's eye less posAdjust (AE 0x1414de12c); the local map's accumulator keeps a zero eye, so
+		// EyePosition is the current accumulator's eye less posAdjust (AE 107300 +0x10EC); the local map's accumulator keeps a zero eye, so
 		// the land reads the camera's position negated.
 		for (std::uint32_t c = 0; c < 3; ++c)
 			in.pipeline.eyePosition[c] = 0.0f - (&in.eye.x)[c];
@@ -301,8 +299,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		void PutRows(const std::array<Water::Port::Row, N>& a_rows, float (*a_out)[4])
 		{
 			for (std::size_t r = 0; r < N; ++r)
-				for (std::uint32_t c = 0; c < 4; ++c)
-					a_out[r][c] = ((a_rows[r].written >> c) & 1u) ? a_rows[r].v[c] : 0.0f;
+				std::ranges::copy(a_rows[r].OrZero(), a_out[r]);
 		}
 	}
 
@@ -343,7 +340,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The local map's pass: LOD with normal texture coordinates, +1 with vertex colours. The engine's local map passes carry
 		// no Reflections or Cubemap bit, whatever the property's flags 0x40 and 0x4000.
 		const std::uint32_t descriptor = 0x4802u + (((object.vertexDescLow >> 0x16) & 0x3Cu) ? 1u : 0u);
-		a_out.shader = shader;
 		a_out.vertex = a_out.pixel = descriptor;
 		globals::state->ModifyShaderLookup(*shader, a_out.vertex, a_out.pixel);
 		const auto rows = Port::Assemble(Port::EvaluateTechnique(descriptor, a_frame), Port::EvaluateMaterial(a_facts.material, a_frame), Port::EvaluateObject(object, descriptor, a_frame),

@@ -2,10 +2,14 @@
 #include "InteriorSunWindows.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameSnapshot.h"
+#include "Utils/Setting.h"
 
 struct InteriorSun : Feature
 {
 public:
+	/** @brief Binds the settings the game side reads. */
+	InteriorSun();
+
 	virtual inline std::string GetName() override { return "Interior Sun"; }
 	virtual std::string GetDisplayName() override { return T("feature.interior_sun.name", "Interior Sun"); }
 	virtual inline std::string GetShortName() override { return "InteriorSun"; }
@@ -49,19 +53,19 @@ public:
 
 	struct Settings
 	{
-		bool ForceDoubleSidedRendering = true;
-		float InteriorShadowDistance = 5000;
+		CS::Setting<bool> ForceDoubleSidedRendering = true;
+		CS::Setting<float> InteriorShadowDistance = 5000.0f;
 		float WindowGlowMultiplier = 1.0f;
 		// The sun enters a room only by its mapped windows and, with DetectOpenings, by the holes in its shell.
 		// With DetectOpenings off, a room without mapped windows keeps its usual sunlight.
-		bool WindowShadows = true;
-		bool DetectOpenings = false;  // only with WindowShadows
-		bool TraceOpeningRims = false;
-		bool StabilizeShadows = true;
-		float MinimumOpeningWidth = 16.0f;
-		float MaximumOpeningWidth = 0.0f;
-		float MinimumDepthDrop = 64.0f;
-		int MinimumRimCoverage = 60;
+		CS::Setting<bool> WindowShadows = true;
+		CS::Setting<bool> DetectOpenings = false;  // only with WindowShadows
+		CS::Setting<bool> TraceOpeningRims = false;
+		CS::Setting<bool> StabilizeShadows = true;
+		CS::Setting<float> MinimumOpeningWidth = 16.0f;
+		CS::Setting<float> MaximumOpeningWidth = 0.0f;
+		CS::Setting<float> MinimumDepthDrop = 64.0f;
+		CS::Setting<int> MinimumRimCoverage = 60;
 		float GlobalDirectionalIntensity = 1.0f;
 		float InteriorDirectionalIntensity = 1.0f;
 		float GlobalVolumetricIntensity = 1.0f;

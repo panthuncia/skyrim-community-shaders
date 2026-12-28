@@ -167,21 +167,15 @@ int CloudShadows::FindCloudLayer(const void* a_geometry)
 	return -1;
 }
 
-void CloudShadows::ModifySky(std::uint32_t a_skyObjectType, const void* a_geometry, bool a_reflectionFace)
+int CloudShadows::CloudLayerOfDraw(std::uint32_t a_skyObjectType, const void* a_geometry)
 {
 	if (static_cast<RE::BSSkyShaderProperty::SkyObject>(a_skyObjectType) != RE::BSSkyShaderProperty::SkyObject::SO_CLOUDS)
-		return;
+		return -1;
 
-	int layer = FindCloudLayer(a_geometry);
-	if (layer < 0)
-		return;
-
-	currentLayerForDraw = layer;
-	occlusionClearedWithoutClouds = false;
-	if (a_reflectionFace)
-		overrideSky = true;
-	else
-		bindLayerSelfShadow = true;
+	const int layer = FindCloudLayer(a_geometry);
+	if (layer >= 0)
+		occlusionClearedWithoutClouds = false;
+	return layer;
 }
 
 void CloudShadows::ReflectionsPrepass()

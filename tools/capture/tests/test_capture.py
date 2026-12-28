@@ -422,6 +422,11 @@ def test_infinity_is_no_finding(tmp_path):
     assert cli.main(["trace", str(path), "Final", "0", "0"]) == 0
 
 
+def test_mesh_refuses_x_without_y(tmp_path, capsys):
+    assert cli.main(["mesh", str(anchor(tmp_path)), "0"]) == 2
+    assert "give x and y, or neither" in capsys.readouterr().err
+
+
 def test_pixel(tmp_path):
     capture = Capture.open(anchor(tmp_path))
     found = texels.pixel(capture, 0, 0)

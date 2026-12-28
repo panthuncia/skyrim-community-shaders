@@ -14,5 +14,5 @@ struct TextureDoubleReleaseFix : EngineFix
 {
 	std::string GetName() override { return "Texture Double Release Fix"; }
 
-	void Install() override;
+	Result Install() override;
 };

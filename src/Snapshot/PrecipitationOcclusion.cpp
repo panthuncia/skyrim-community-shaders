@@ -12,7 +12,7 @@ namespace Snapshot::PrecipitationOcclusion
 {
 	namespace
 	{
-		// ComputeProjection's constants (AE 0x142029cb8, SE 0x141e062d8 and the scalars beside them).
+		// ComputeProjection's constants (AE 388555, SE 511963 and the scalars beside them).
 		constexpr RE::NiPoint3 kUp{ 0.0f, 1.0f, 0.0f };        // NiPoint3::UNIT_Y
 		constexpr RE::NiPoint3 kFallback{ 0.0f, 0.0f, 1.0f };  // negated when the direction is about zero
 		constexpr float kZeroDirection = 0.001f;
@@ -31,7 +31,7 @@ namespace Snapshot::PrecipitationOcclusion
 			return { scale * a_x, scale * a_y, scale * a_z };
 		}
 
-		/** @brief NiPlane's constructor from a normal and a point (AE 0x140d32a60): the constant is the dot, in its order. */
+		/** @brief NiPlane's constructor from a normal and a point (AE 70803): the constant is the dot, in its order. */
 		float PlaneConstant(const RE::NiPoint3& a_normal, const RE::NiPoint3& a_point)
 		{
 			return (a_point.y * a_normal.y + a_normal.x * a_point.x) + a_point.z * a_normal.z;
@@ -47,7 +47,7 @@ namespace Snapshot::PrecipitationOcclusion
 			return whole * a_grid;
 		}
 
-		/** @brief NiCamera::SetViewFrustum (AE 0x140d2b0e0): the near plane is at least far / ratio and the camera's minimum. */
+		/** @brief NiCamera::SetViewFrustum (AE 70626): the near plane is at least far / ratio and the camera's minimum. */
 		void SetViewFrustum(const RE::NiFrustum& a_frustum, const MapCameraFixed& a_fixed, RE::NiFrustum& a_out)
 		{
 			float nearPlane = a_frustum.fNear;
@@ -73,7 +73,7 @@ namespace Snapshot::PrecipitationOcclusion
 			return game;
 		}
 
-		/** @brief Main::Precipitation::RenderOcclusion's test (AE FUN_1404076c0, SE FUN_1403ae920): the map is on, rain or snow falls. */
+		/** @brief Main::Precipitation::RenderOcclusion's test (AE 26175, SE 25634 + 0xC0): the map is on, rain or snow falls. */
 		bool EngineMask(const RE::Sky& a_sky)
 		{
 			static REL::Relocation<const bool*> maskOn{ REL::RelocationID(502538, 370126) };
@@ -101,7 +101,7 @@ namespace Snapshot::PrecipitationOcclusion
 
 	MapCamera Compute(const ProjectionInputs& a_inputs, void (*a_adjust)(RE::NiFrustum&))
 	{
-		// Port of AE 0x140408520 (SE 0x1403af530). Both runtimes group every sum the same way.
+		// The same bits as Precipitation::ComputeProjection (AE 26185, SE 25643). Both runtimes group every sum the same way.
 		RE::NiPoint3 d = a_inputs.direction;
 		if (!(std::fabs(d.y) + std::fabs(d.x) + std::fabs(d.z) >= kZeroDirection))
 			d = { -kFallback.x, -kFallback.y, -kFallback.z };
@@ -154,7 +154,7 @@ namespace Snapshot::PrecipitationOcclusion
 
 	std::array<float, 16> Projection(const MapCamera& a_camera, const RE::NiPoint3& a_eye)
 	{
-		// Precipitation::RenderMask (AE 0x140408380): identity rows (AE 196452-196454, constant data) with the eye's offset from the
+		// Precipitation::RenderMask (AE 26184): identity rows (AE 196452-196454, constant data) with the eye's offset from the
 		// occlusion camera as the translation, times the camera's view-projection. The engine stores that product transposed, with the
 		// translation in the last column: its readers take mul(matrix, position), as UpdateProbesCS does.
 		DCLF::ShadowCameras::Camera matrices;

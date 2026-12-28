@@ -19,7 +19,10 @@
 #include "Utils/Notifications.h"
 #include "Utils/UI.h"
 
-#include <spdlog/sinks/basic_file_sink.h>
+#include <spdlog/sinks/ostream_sink.h>
+
+#include <fstream>
+#include <stdexcept>
 
 namespace Diagnostics::Sections
 {
@@ -39,9 +42,23 @@ namespace Diagnostics::Sections
 				.qpc = now.QuadPart };
 		}
 
+		/** @brief The log's copy. spdlog's own file sink takes a path in the system's code page, which lacks some folder names' letters. */
+		struct LogCopy
+		{
+			explicit LogCopy(const std::filesystem::path& a_file) :
+				file(a_file, std::ios::binary | std::ios::trunc), sink(file)
+			{
+				if (!file)
+					throw std::runtime_error("the log's copy could not be opened");
+			}
+			std::ofstream file;
+			spdlog::sinks::ostream_sink_mt sink;
+		};
+
 		std::function<void()> CopyLog(const std::filesystem::path& a_file)
 		{
-			auto sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(a_file.string(), true);
+			const auto copy = std::make_shared<LogCopy>(a_file);
+			const std::shared_ptr<spdlog::sinks::sink> sink(copy, &copy->sink);
 			sink->set_pattern(Util::LogTee::kPattern);
 			Util::LogTee::AddSink(sink);
 			return [sink] {
@@ -83,6 +100,8 @@ namespace Diagnostics::Sections
 						a_error.empty() ? Util::Colors::GetSuccess() : Util::Colors::GetWarning());
 				},
 		});
+		// Packaging blocks one of the Streaming class's threads until the zip is done, minutes with AMD's tool. The others go on, so never
+		// post a second blocking job of a capture beside it.
 		Capture::SetThread(Capture::Thread::Worker, [](std::string_view a_name, std::function<void()> a_job) {
 			return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, a_name, std::move(a_job));
 		});

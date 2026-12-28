@@ -84,12 +84,12 @@ PHYSSKY_CLOUD_LATCH(LightningSegments)
 
 ORG_HEADER_SRV(Texture3D<float>, TexShadowVolume, 14)
 #include "Common/FlareOcclusion.hlsli"
-#include "Common/Spherical Harmonics/SphericalHarmonics.hlsli"
 #include "Common/PhysicalSky/CloudGeometry.hlsli"
-#include "PhysicalSky/CloudMotion.hlsli"
-#include "PhysicalSky/CloudNoise.hlsli"
 #include "Common/PhysicalSky/Common.hlsli"
 #include "Common/PhysicalSky/Lightning.hlsli"
+#include "Common/Spherical Harmonics/SphericalHarmonics.hlsli"
+#include "PhysicalSky/CloudMotion.hlsli"
+#include "PhysicalSky/CloudNoise.hlsli"
 #ifdef CLOUD_AP_SHADOW
 #	include "PhysicalSky/ApShadow.hlsli"
 #endif
@@ -233,10 +233,10 @@ ORG_HEADER_SRV(Texture2DArray<float4>, TexStormModeling, 56)
 // The storms: the storm list latch, or the single storm's latch with SINGLE_CLOUD_STORM. CloudStormData's parcels and
 // calibration rows are read by a dynamic index through CloudStormParcelAt and CloudStormMsCalibration, which load one
 // element; indexing the struct a whole-struct read returns would copy all 1840 bytes into function memory.
-static const uint kCloudStormStride = 1840u;
-static const uint kCloudStormMsCalibrationOffset = 112u;
-static const uint kCloudStormParcelsOffset = 896u;
-static const uint kCloudStormParcelStride = 112u;
+static const uint kCloudStormStride = 1840u;              // Mirrors sizeof(CloudStormData)
+static const uint kCloudStormMsCalibrationOffset = 112u;  // Mirrors offsetof(CloudStormData, msCalibration)
+static const uint kCloudStormParcelsOffset = 896u;        // Mirrors offsetof(CloudStormData, parcels)
+static const uint kCloudStormParcelStride = 112u;         // Mirrors sizeof(CloudStormParcel)
 #ifdef SINGLE_CLOUD_STORM
 static ByteAddressBuffer OrgCloudStormBytes = OrgLatch_StormInstanceConstants;
 static uint OrgCloudStormBase = OrgOffset_StormInstanceConstants;

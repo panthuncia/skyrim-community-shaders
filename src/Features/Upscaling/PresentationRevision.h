@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Features/Upscaling/PresentationConfig.h"
+#include "RenderGraph/Frame/PresentationConfig.h"
 
 #include <cstdint>
 #include <string_view>

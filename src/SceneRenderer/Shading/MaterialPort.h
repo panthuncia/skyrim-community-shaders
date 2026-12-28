@@ -172,8 +172,8 @@ namespace SceneRenderer
 		{
 			None,        // the same fields and views (the reference count aside)
 			Transforms,  // only the bytes a frame patch owns (Extensions::DifferInFrameSpans: the two texture-transform buffers, BSShaderMaterial
-						 // +0xc..+0x2c, and the port's declared frame variables' spans)
-			Fields,      // anything else
+			// +0xc..+0x2c, and the port's declared frame variables' spans)
+			Fields,  // anything else
 		};
 		/**
 		 * @brief Pure. How a_new differs from a_held. The reference count at +0x8 is ignored, since every capture moves it.
@@ -190,7 +190,7 @@ namespace SceneRenderer
 		 */
 		bool Evaluate(const MaterialSnapshot& a_snapshot, std::uint32_t a_passDescriptor, const MaterialFrame& a_frame, MaterialRecord& a_out);
 
-		/** @brief Vanilla BSLightingShader::SetupMaterial (1414dc310) for the vanilla material classes. */
+		/** @brief Vanilla BSLightingShader::SetupMaterial (AE 107298) for the vanilla material classes. */
 		bool EvaluateVanilla(const MaterialSnapshot& a_snapshot, std::uint32_t a_passDescriptor, const VanillaFrame& a_frame, MaterialRecord& a_out);
 		/** @brief The vanilla classes' texture field offsets. Sets a_count rather than adding to it. */
 		void VanillaTextureFields(const RE::BSShaderMaterial& a_material, std::uint16_t* a_out, std::uint32_t& a_count);

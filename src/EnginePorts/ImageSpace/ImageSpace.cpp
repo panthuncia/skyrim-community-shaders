@@ -20,7 +20,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/PostChain.h"
-#include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/RenderGraphRuntime.h"

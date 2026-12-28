@@ -32,7 +32,7 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief An entry in the frame's point light table, used by Lighting draws when Light Limit Fix is not loaded.
-	 * Holds what the engine's SetupGeometry (FUN_1414df650) writes to PointLightPosition and PointLightColor.
+	 * Holds what the engine's SetupGeometry (AE 107313) writes to PointLightPosition and PointLightColor.
 	 *
 	 * - color: NiLight diffuse times its fade and the BSLight's lodDimmer.
 	 * - shadowMaskIndex: ~0u for a plain light.

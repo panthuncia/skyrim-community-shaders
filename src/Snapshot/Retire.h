@@ -29,7 +29,7 @@ namespace RE
 *   update. The main thread drains it right before the engine lane, without the engine lane's budget, so the engine lane's
 *   backlog of released scene objects (thousands an update after a fast flight) never holds a frame's state for longer than its
 *   GPU work needs it.
-* - The render lane holds CS objects and D3D11 handles (UI streams, upload textures). Their release is safe on any thread (a
+* - The render lane holds CS objects and the tripwire's handles (UI streams, upload textures). Their release is safe on any thread (a
 *   tripwire handle's resource goes through ServiceRetired), so the render side drains it at its frame start. This keeps a
 *   loading screen's streams, rendered on the serving thread while the main thread loads, from piling up until the load ends.
 *

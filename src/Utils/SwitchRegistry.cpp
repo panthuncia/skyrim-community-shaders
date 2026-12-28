@@ -20,6 +20,7 @@ namespace SwitchRegistry
 			return true;
 		}(),
 			"kSwitches is in alphabetical order, each name once");
+		static_assert(std::ranges::none_of(kSwitches, [](const Row& a_row) { return a_row.kind == Kind::Other; }), "every row of kSwitches names its kind");
 
 		/** @brief Whether DCLF's features registered a_name. */
 		bool FeatureSwitch(std::string_view a_name)

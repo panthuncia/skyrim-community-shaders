@@ -47,9 +47,9 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 		{
 			SharedConstants::Handles shared;
 			ShaderBindings::Latch draw, strictLights;
-			std::array<ShaderBindings::Handle, Water::kHeadersBeforeShadow> headers;                                       // t17 to t77
-			ShaderBindings::Latch directionalShadow;                                                                       // t98
-			std::array<ShaderBindings::Handle, Water::kHeaderRegisters.size() - Water::kHeadersBeforeShadow> lateHeaders;  // t102, t103
+			std::array<ShaderBindings::Handle, Family::LitHeaders::kBeforeShadow> headers;                                              // t17 to t77
+			ShaderBindings::Latch directionalShadow;                                                                                    // t98
+			std::array<ShaderBindings::Handle, Family::LitHeaders::kRegisters.size() - Family::LitHeaders::kBeforeShadow> lateHeaders;  // t102, t103
 		};
 		static_assert(sizeof(ParticleBlock) == 120, "Particle.hlsl's push block is 120 bytes");
 
@@ -137,8 +137,8 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 					block.draw = ShaderBindings::LatchOf(*storage.latch, latchRun, offset);
 					block.strictLights = ShaderBindings::LatchOf(*storage.latch, latchRun, offset + static_cast<std::uint32_t>(offsetof(DrawLatch, strictLights)));
 					block.directionalShadow = ShaderBindings::LatchOf(*storage.latch, latchRun, offset + static_cast<std::uint32_t>(offsetof(DrawLatch, directionalShadow)));
-					std::copy_n(headers.begin(), Water::kHeadersBeforeShadow, block.headers.begin());
-					std::copy(headers.begin() + Water::kHeadersBeforeShadow, headers.end(), block.lateHeaders.begin());
+					std::copy_n(headers.begin(), Family::LitHeaders::kBeforeShadow, block.headers.begin());
+					std::copy(headers.begin() + Family::LitHeaders::kBeforeShadow, headers.end(), block.lateHeaders.begin());
 
 					const std::array<RasterProgram::Colour, kTargets.size()> colours{ { { .view = &a_bindings.colours[0] }, { .view = &a_bindings.colours[1] } } };
 					const RasterProgram::Depth depth{ .view = &a_bindings.depth, .readOnly = false };
@@ -186,7 +186,7 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 		{
 			using Colour = RE::RENDER_TARGET;
 			using Depth = RE::RENDER_TARGET_DEPTHSTENCIL;
-			a_inputs.Add(Family::RegisteredIdsAt(Water::kHeaderRegisters));
+			a_inputs.Add(Family::RegisteredIdsAt(Family::LitHeaders::kRegisters));
 			// The clouds' shade on the sun's light reads Physical Sky's shadow volume.
 			a_inputs.Add(Family::RegisteredIdsAt(Integrations::PhysicalSky::kLatchedTextureRegisters));
 			a_inputs.Add(Integrations::PhysicalSky::LatchedMediumIds());
@@ -264,7 +264,7 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 		return client ? client->inputs.Resolve(a_id, a_index) : Family::InputResult::NotListed;
 	}
 
-	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
+	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building)
 	{
 		return GetState().programs.Get(a_key, a_building);
 	}

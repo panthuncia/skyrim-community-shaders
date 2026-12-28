@@ -11,6 +11,11 @@
 #include <span>
 #include <string_view>
 
+namespace SceneRenderer
+{
+	enum class WaitReason : std::uint8_t;  // SceneRenderer/Scene/Model/Publication.h, with its names (kSetWaits)
+}
+
 namespace SceneRenderer::Api
 {
 	// Defined in SceneRenderer/Extensions/CoordinatorComponents.h.
@@ -67,10 +72,10 @@ namespace SceneRenderer::Api
 		bool classified = false;   // a pass took its verdict and nothing has asked again
 		bool leafWaiting = false;  // written while the mirror had no record of it
 		std::uint32_t slot = ~0u, layerSlot = ~0u;
-		std::uint8_t reason = 0;     // candidate verdict (Ineligible)
-		std::uint8_t veto = 0;       // kVetoHold, kVetoObserve or 0
-		std::uint8_t waitCause = 0;  // what the commit is waiting on, 0 if not waiting
-		std::uint8_t waitWhy = 0;    // first reason of the last wait
+		std::uint8_t reason = 0;  // candidate verdict (Ineligible)
+		std::uint8_t veto = 0;    // kVetoHold, kVetoObserve or 0
+		bool waiting = false;     // its slot waits to join the set
+		WaitReason waitWhy{};     // the first reason of its last wait
 		bool resident = false;
 	};
 

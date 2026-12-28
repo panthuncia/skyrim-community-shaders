@@ -3,6 +3,7 @@
 #include "Snapshot/EngineReads.h"
 
 #include "Diagnostics/History/MenuTimes.h"
+#include "EnginePorts/CodeCheck.h"
 #include "EnginePorts/Scaleform/Display.h"
 #include "EnginePorts/Scaleform/DueMenu.h"
 #include "EnginePorts/Scaleform/GRendererLayout.h"
@@ -84,19 +85,20 @@ namespace RenderGraph::Engine::Scaleform
 			const auto& c = a_command;
 			switch (c.op) {
 			case UiOp::Texture:
-				a_replay.textures[c.key] = static_cast<std::uint32_t>(c.a);
+				a_replay.textures[c.key] = c.Get<UiOp::Texture>().info;
 				break;
 			case UiOp::BeginDisplay:
 				{
+					const auto display = c.Get<UiOp::BeginDisplay>();
 					const auto& args = PayloadAs<BeginDisplayArgs>(a_stream, c);
 					Viewport viewport;
 					std::memcpy(&viewport, args.viewport, sizeof(viewport));
-					state.videoModeSet = c.b != 0;
-					const DisplayTargets* targets = c.a >= 0 ? &a_stream.targets[c.a] : nullptr;
-					// A record-only stream reads the engine's targets here (c): its recorded entry is GFx's current target, for a
+					state.videoModeSet = display.videoModeSet;
+					const DisplayTargets* targets = display.targets >= 0 ? &a_stream.targets[display.targets] : nullptr;
+					// A record-only stream reads the engine's targets here: its recorded entry is GFx's current target, for a
 					// shadow state that names none.
 					DisplayTargets engine;
-					if (c.c) {
+					if (display.readsEngineTargets) {
 						switch (ReadEngineTargets(engine, true, a_replay.target)) {
 						case EngineTargets::Read:
 							targets = &engine;
@@ -124,7 +126,7 @@ namespace RenderGraph::Engine::Scaleform
 				std::memcpy(state.cxform, a_stream.At(c), sizeof(state.cxform));
 				break;
 			case UiOp::PushBlendMode:
-				TranslatePushBlendMode(static_cast<std::uint32_t>(c.a));
+				TranslatePushBlendMode(static_cast<std::uint32_t>(c.Get<UiOp::PushBlendMode>().mode));
 				break;
 			case UiOp::PopBlendMode:
 				TranslatePopBlendMode();
@@ -141,32 +143,42 @@ namespace RenderGraph::Engine::Scaleform
 					std::memcpy(state.worldMatrix, a_stream.At(c), sizeof(state.worldMatrix));
 				break;
 			case UiOp::SetVertexData:
-				state.SetVertexData(c.c ? a_stream.At(c) : nullptr, c.a, c.b);
-				a_replay.vertexAt = c.c ? std::optional<std::size_t>(c.payload) : std::nullopt;
-				break;
+				{
+					const auto array = c.Get<UiOp::SetVertexData>();
+					state.SetVertexData(array.present ? a_stream.At(c) : nullptr, array.count, array.format);
+					a_replay.vertexAt = array.present ? std::optional<std::size_t>(c.payload) : std::nullopt;
+					break;
+				}
 			case UiOp::SetIndexData:
-				state.SetIndexData(c.c ? a_stream.At(c) : nullptr, c.a, c.b);
-				a_replay.indexAt = c.c ? std::optional<std::size_t>(c.payload) : std::nullopt;
-				break;
+				{
+					const auto array = c.Get<UiOp::SetIndexData>();
+					state.SetIndexData(array.present ? a_stream.At(c) : nullptr, array.count, array.format);
+					a_replay.indexAt = array.present ? std::optional<std::size_t>(c.payload) : std::nullopt;
+					break;
+				}
 			case UiOp::DrawIndexedTriList:
-				if (Capturing())
-					TranslateDrawIndexedTriList(state, c.a, c.d, c.e);
+				if (Capturing()) {
+					const auto draw = c.Get<UiOp::DrawIndexedTriList>();
+					TranslateDrawIndexedTriList(state, draw.base, draw.start, draw.triangles);
+				}
 				break;
 			case UiOp::DrawLineStrip:
-				if (Capturing())
-					TranslateDrawLineStrip(state, c.a, c.b);
+				if (Capturing()) {
+					const auto draw = c.Get<UiOp::DrawLineStrip>();
+					TranslateDrawLineStrip(state, draw.base, draw.lines);
+				}
 				break;
 			case UiOp::LineStyleDisable:
 				state.LineStyleDisable();
 				break;
 			case UiOp::LineStyleColor:
-				state.LineStyleColor(static_cast<std::uint32_t>(c.a));
+				state.LineStyleColor(c.Get<UiOp::LineStyleColor>().colour);
 				break;
 			case UiOp::FillStyleDisable:
 				state.FillStyleDisable();
 				break;
 			case UiOp::FillStyleColor:
-				state.FillStyleColor(static_cast<std::uint32_t>(c.a));
+				state.FillStyleColor(c.Get<UiOp::FillStyleColor>().colour);
 				break;
 			case UiOp::FillStyleBitmap:
 				state.FillStyleBitmap(PayloadAs<FillTexture>(a_stream, c));
@@ -174,19 +186,21 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::FillStyleGouraud:
 				{
 					const auto* textures = &PayloadAs<FillTexture>(a_stream, c);
-					state.FillStyleGouraud(c.a, (c.b & 1) ? &textures[0] : nullptr, (c.b & 2) ? &textures[1] : nullptr, (c.b & 4) != 0);
+					const auto gouraud = c.Get<UiOp::FillStyleGouraud>();
+					state.FillStyleGouraud(gouraud.type, gouraud.texture0 ? &textures[0] : nullptr, gouraud.texture1 ? &textures[1] : nullptr, gouraud.texture2);
 					break;
 				}
 			case UiOp::DrawBitmaps:
 				if (Capturing()) {
-					const auto* bitmaps = c.a > 0 ? &PayloadAs<BitmapDesc>(a_stream, c) : nullptr;
-					const auto* matrix = &PayloadAs<float>(a_stream, c, sizeof(BitmapDesc) * static_cast<std::size_t>((std::max)(c.a, 0)));
-					TranslateDrawBitmaps(state, bitmaps, c.a, const_cast<RE::GTexture*>(c.key), matrix);
+					const auto count = c.Get<UiOp::DrawBitmaps>().count;
+					const auto* bitmaps = count > 0 ? &PayloadAs<BitmapDesc>(a_stream, c) : nullptr;
+					const auto* matrix = &PayloadAs<float>(a_stream, c, sizeof(BitmapDesc) * static_cast<std::size_t>((std::max)(count, 0)));
+					TranslateDrawBitmaps(state, bitmaps, count, const_cast<RE::GTexture*>(c.key), matrix);
 				}
 				break;
 			case UiOp::BeginSubmitMask:
 				if (Capturing())
-					TranslateBeginSubmitMask(state, c.a);
+					TranslateBeginSubmitMask(state, c.Get<UiOp::BeginSubmitMask>().mode);
 				break;
 			case UiOp::EndSubmitMask:
 				if (Capturing())
@@ -211,8 +225,9 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::PushRenderTarget:
 				if (Capturing() && c.size) {
 					Flush();
+					const auto target = c.Get<UiOp::PushRenderTarget>();
 					TranslatePushRenderTarget(state, &PayloadAs<float>(a_stream, c),
-						PushedTarget{ const_cast<RE::GTexture*>(c.key), static_cast<std::uint32_t>(c.a), static_cast<std::uint32_t>(c.b) });
+						PushedTarget{ const_cast<RE::GTexture*>(c.key), target.width, target.height });
 				}
 				break;
 			case UiOp::PopRenderTarget:
@@ -224,12 +239,13 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::SetDisplayRenderTarget:
 				if (TakesDisplayTarget()) {
 					Flush();
-					TranslateSetDisplayTarget(c.a >= 0 ? &a_stream.targets[c.a] : nullptr);
+					const auto index = c.Get<UiOp::SetDisplayRenderTarget>().targets;
+					TranslateSetDisplayTarget(index >= 0 ? &a_stream.targets[index] : nullptr);
 				}
 				break;
 			case UiOp::ForeignLayer:
 				// Other plugins' draws made before the next display, which draws them under its movie.
-				QueueForeignLayer(Tripwire::ForeignDraws::UiLayerView(c.a));
+				QueueForeignLayer(Tripwire::ForeignDraws::UiLayerView(c.Get<UiOp::ForeignLayer>().layer));
 				break;
 			}
 		}
@@ -410,19 +426,15 @@ namespace RenderGraph::Engine::Scaleform
 			if (recorder.vertexPending) {
 				recorder.vertexPending = false;
 				const std::size_t size = mirror.vertexData ? static_cast<std::size_t>((std::max)(mirror.vertexCount, 0)) * mirror.vertexStride : 0;
-				auto& command = a_stream.Add(UiOp::SetVertexData, mirror.vertexData, size);
-				command.a = mirror.vertexCount;
-				command.b = mirror.vertexFormat;
-				command.c = mirror.vertexData != nullptr;
+				a_stream.Add<UiOp::SetVertexData>({ .count = mirror.vertexCount, .format = mirror.vertexFormat, .present = mirror.vertexData != nullptr },
+					mirror.vertexData, size);
 			}
 			if (a_indices && recorder.indexPending) {
 				recorder.indexPending = false;
 				const std::size_t size = mirror.indexData ? static_cast<std::size_t>((std::max)(mirror.indexCount, 0)) * IndexSize(mirror.indexFormat) : 0;
-				auto& command = a_stream.Add(UiOp::SetIndexData, mirror.indexData, size);
-				command.a = mirror.indexCount;
-				command.b = mirror.indexFormat == DXGI_FORMAT_R16_UINT ? 1 : mirror.indexFormat == DXGI_FORMAT_R32_UINT ? 2 :
-				                                                                                                          0;
-				command.c = mirror.indexData != nullptr;
+				const std::int32_t format = mirror.indexFormat == DXGI_FORMAT_R16_UINT ? 1 : mirror.indexFormat == DXGI_FORMAT_R32_UINT ? 2 :
+				                                                                                                                          0;
+				a_stream.Add<UiOp::SetIndexData>({ .count = mirror.indexCount, .format = format, .present = mirror.indexData != nullptr }, mirror.indexData, size);
 			}
 		}
 
@@ -473,7 +485,7 @@ namespace RenderGraph::Engine::Scaleform
 				return;
 			auto& stream = Stream();
 			if (foreignLayer >= 0)
-				stream.Add(UiOp::ForeignLayer).a = foreignLayer;
+				stream.Add<UiOp::ForeignLayer>({ .layer = foreignLayer });
 			DisplayTargets targets;
 			std::int32_t targetIndex = -1;
 			// A record-only producer reads no engine state: the replay reads the engine's targets, and the stream keeps GFx's
@@ -485,10 +497,7 @@ namespace RenderGraph::Engine::Scaleform
 			}
 			BeginDisplayArgs args{ *a_background, {}, a_x0, a_x1, a_y0, a_y1 };
 			std::memcpy(args.viewport, a_viewport, sizeof(args.viewport));
-			auto& command = stream.Add(UiOp::BeginDisplay, &args, sizeof(args));
-			command.a = targetIndex;
-			command.b = videoMode;
-			command.c = targetsAtReplay;
+			stream.Add<UiOp::BeginDisplay>({ .targets = targetIndex, .videoModeSet = videoMode, .readsEngineTargets = targetsAtReplay }, &args, sizeof(args));
 		}
 
 		void EndDisplay(void*)
@@ -522,7 +531,7 @@ namespace RenderGraph::Engine::Scaleform
 				targetIndex = static_cast<std::int32_t>(stream.targets.size());
 				stream.targets.push_back(std::move(targets));
 			}
-			stream.Add(UiOp::SetDisplayRenderTarget).a = targetIndex;
+			stream.Add<UiOp::SetDisplayRenderTarget>({ .targets = targetIndex });
 		}
 
 		void DrawBlurRect(void*, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
@@ -562,7 +571,7 @@ namespace RenderGraph::Engine::Scaleform
 		void PushBlendMode(void*, std::uint32_t a_mode)
 		{
 			if (Recording())
-				RecordPlain(UiOp::PushBlendMode).a = static_cast<std::int32_t>(a_mode);
+				Stream().Add<UiOp::PushBlendMode>({ .mode = static_cast<std::int32_t>(a_mode) });
 		}
 
 		void PopBlendMode(void*)
@@ -579,10 +588,7 @@ namespace RenderGraph::Engine::Scaleform
 			RecordArrays(stream, true);
 			RecordWorld(stream);
 			RecordStyleTextures(stream, Rec().mirror.fill);
-			auto& command = stream.Add(UiOp::DrawIndexedTriList);
-			command.a = a_base;
-			command.d = a_start;
-			command.e = a_triangles;
+			stream.Add<UiOp::DrawIndexedTriList>({ .base = a_base, .start = a_start, .triangles = a_triangles });
 		}
 
 		void DrawLineStrip(void*, std::int32_t a_base, std::int32_t a_lines)
@@ -593,9 +599,7 @@ namespace RenderGraph::Engine::Scaleform
 			RecordArrays(stream, false);
 			RecordWorld(stream);
 			RecordStyleTextures(stream, Rec().mirror.line);
-			auto& command = stream.Add(UiOp::DrawLineStrip);
-			command.a = a_base;
-			command.b = a_lines;
+			stream.Add<UiOp::DrawLineStrip>({ .base = a_base, .lines = a_lines });
 		}
 
 		void DrawBitmaps(void*, const BitmapDesc* a_bitmaps, std::int32_t, std::int32_t a_start, std::int32_t a_count, RE::GTexture* a_texture,
@@ -612,15 +616,13 @@ namespace RenderGraph::Engine::Scaleform
 				std::memcpy(bytes.data(), a_bitmaps + a_start, sizeof(BitmapDesc) * static_cast<std::size_t>(count));
 			if (a_matrix)
 				std::memcpy(bytes.data() + sizeof(BitmapDesc) * static_cast<std::size_t>(count), a_matrix, sizeof(float) * 6);
-			auto& command = stream.Add(UiOp::DrawBitmaps, bytes.data(), bytes.size());
-			command.a = count;
-			command.key = a_texture;
+			stream.Add<UiOp::DrawBitmaps>({ .count = count }, bytes.data(), bytes.size()).key = a_texture;
 		}
 
 		void BeginSubmitMask(void*, std::int32_t a_mode)
 		{
 			if (Recording())
-				RecordPlain(UiOp::BeginSubmitMask).a = a_mode;
+				Stream().Add<UiOp::BeginSubmitMask>({ .mode = a_mode });
 		}
 
 		void EndSubmitMask(void*)
@@ -707,7 +709,7 @@ namespace RenderGraph::Engine::Scaleform
 				return;
 			Rec().mirror.LineStyleColor(*a_color);
 			if (Recording())
-				RecordPlain(UiOp::LineStyleColor).a = static_cast<std::int32_t>(*a_color);
+				Stream().Add<UiOp::LineStyleColor>({ .colour = *a_color });
 		}
 
 		void FillStyleDisable(void*)
@@ -725,7 +727,7 @@ namespace RenderGraph::Engine::Scaleform
 				return;
 			Rec().mirror.FillStyleColor(*a_color);
 			if (Recording())
-				RecordPlain(UiOp::FillStyleColor).a = static_cast<std::int32_t>(*a_color);
+				Stream().Add<UiOp::FillStyleColor>({ .colour = *a_color });
 		}
 
 		void FillStyleBitmap(void*, const FillTexture* a_texture)
@@ -749,9 +751,8 @@ namespace RenderGraph::Engine::Scaleform
 				textures[0] = *a_texture0;
 			if (a_texture1)
 				textures[1] = *a_texture1;
-			auto& command = Stream().Add(UiOp::FillStyleGouraud, textures, sizeof(textures));
-			command.a = a_type;
-			command.b = (a_texture0 ? 1 : 0) | (a_texture1 ? 2 : 0) | (a_texture2 ? 4 : 0);
+			Stream().Add<UiOp::FillStyleGouraud>(
+				{ .type = a_type, .texture0 = a_texture0 != nullptr, .texture1 = a_texture1 != nullptr, .texture2 = a_texture2 != nullptr }, textures, sizeof(textures));
 		}
 
 		// The D3D1x renderer's own slots past drawing, which are CS's.
@@ -798,7 +799,7 @@ namespace RenderGraph::Engine::Scaleform
 		/** @brief CheckFilterSupport (SE 82825 / AE 84948): multi-pass (3) for large or multi-pass blurs, else one pass (1). */
 		std::uint32_t CheckFilterSupport(void*, const std::uint8_t* a_params)
 		{
-			constexpr float kOnePassArea = 32.0f;  // SE 0x14158142c
+			constexpr float kOnePassArea = 32.0f;  // SE 237628
 			float blurX = 0.0f, blurY = 0.0f;
 			std::uint32_t passes = 0;
 			std::memcpy(&blurX, a_params + 4, sizeof(blurX));
@@ -807,14 +808,14 @@ namespace RenderGraph::Engine::Scaleform
 			return (passes > 1 || kOnePassArea < blurY * blurX) ? 3u : 1u;
 		}
 
-		/** @brief GetRenderStats (SE 0x140f5f460): CS keeps no D3D1x statistics, so they read zero. */
+		/** @brief GetRenderStats (SE 82853): CS keeps no D3D1x statistics, so they read zero. */
 		void GetRenderStats(void*, std::uint8_t* a_stats, bool)
 		{
 			if (a_stats)
 				std::memset(a_stats, 0, 0x14);
 		}
 
-		/** @brief ReleaseResources (SE 0x140f62240): CS's objects need no device reset, so nothing is let go. */
+		/** @brief ReleaseResources (SE 82893): CS's objects need no device reset, so nothing is let go. */
 		void ReleaseResources(void*)
 		{
 			static std::atomic_flag logged;
@@ -828,14 +829,14 @@ namespace RenderGraph::Engine::Scaleform
 			UiResources::SetVideoMode(a_device, a_context);
 		}
 
-		/** @brief ResetVideoMode (SE 0x140f62ec0). */
+		/** @brief ResetVideoMode (SE 82908). */
 		bool ResetVideoMode(void*)
 		{
 			UiResources::ResetVideoMode();
 			return true;
 		}
 
-		/** @brief GetDisplayStatus (SE 0x140f5ce60): 1 (no video mode) until one is set, then 0. */
+		/** @brief GetDisplayStatus (SE 82824): 1 (no video mode) until one is set, then 0. */
 		std::uint32_t GetDisplayStatus(void*)
 		{
 			return UiResources::VideoModeSet() ? 0u : 1u;
@@ -852,7 +853,7 @@ namespace RenderGraph::Engine::Scaleform
 		}
 
 		/**
-		 * @brief PushRenderTarget, CS's port of SE 82887: the frame is saved and the target becomes current, then the
+		 * @brief PushRenderTarget, in place of the engine's (SE 82887): the frame is saved and the target becomes current, then the
 		 * D3D1x push's vtable calls are made the same way (a camera for the target's frame through GFx's MakeViewAndPersp3D, then
 		 * SetView3D, SetPerspective3D and no world matrix), so the stream gets the same commands.
 		 */
@@ -872,12 +873,11 @@ namespace RenderGraph::Engine::Scaleform
 			if (Recording()) {
 				auto& stream = Stream();
 				stream.NoteTexture(pushed.texture);
-				auto& command = stream.Add(UiOp::PushRenderTarget, a_frame, sizeof(float) * 4);
-				command.key = pushed.texture;
-				command.a = static_cast<std::int32_t>(pushed.width);
-				command.b = static_cast<std::int32_t>(pushed.height);
+				stream.Add<UiOp::PushRenderTarget>({ .width = pushed.width, .height = pushed.height }, a_frame,
+						  sizeof(float) * 4)
+					.key = pushed.texture;
 			}
-			// The D3D1x push's field of view and Y flip (SE 0x1417be7b4 holds 55).
+			// The D3D1x push's field of view and Y flip (SE 291823 holds 55).
 			constexpr float kPushFov = 55.0f;
 			float view[16]{}, perspective[16]{};
 			for (int i = 0; i < 4; ++i)
@@ -898,7 +898,7 @@ namespace RenderGraph::Engine::Scaleform
 		}
 
 		/**
-		 * @brief PopRenderTarget, CS's port of SE 82882: a pooled target lets its depth-stencil go (the flag
+		 * @brief PopRenderTarget, in place of the engine's (SE 82882): a pooled target lets its depth-stencil go (the flag
 		 * PushTempRenderTarget set), the saved target becomes current again and its 3D matrices are set back through the slots.
 		 */
 		void PopRenderTarget(void* a_renderer)
@@ -922,6 +922,28 @@ namespace RenderGraph::Engine::Scaleform
 			SetFloats<UiOp::SetPerspective3D, 16>(a_renderer, frame.perspective);
 			SetWorld3D(a_renderer, frame.world);
 		}
+
+		/** @brief Holds the lock the engine draws its movies under (BSScaleformManager's renderer). */
+		class MovieLock
+		{
+		public:
+			MovieLock() :
+				renderer(RE::BSScaleformManager::GetSingleton()->renderer)
+			{
+				static const REL::Relocation<void (*)(void*)> lock{ RELOCATION_ID(80605, 82732) };
+				lock(renderer);
+			}
+			~MovieLock()
+			{
+				static const REL::Relocation<void (*)(void*)> unlock{ RELOCATION_ID(80606, 82733) };
+				unlock(renderer);
+			}
+			MovieLock(const MovieLock&) = delete;
+			MovieLock& operator=(const MovieLock&) = delete;
+
+		private:
+			void* renderer;
+		};
 
 		/**
 		* @brief An offscreen menu's PreDisplay. The frame calls it before the world, through the offscreen menus' loop (SE 79948 /
@@ -965,13 +987,11 @@ namespace RenderGraph::Engine::Scaleform
 				const auto target = shadow.renderTargets[0];
 				const auto depth = shadow.depthStencil;
 				const auto slice = shadow.depthStencilSlice;
-				static const REL::Relocation<void (*)(void*)> lock{ RELOCATION_ID(80605, 82732) };
-				static const REL::Relocation<void (*)(void*)> unlock{ RELOCATION_ID(80606, 82733) };
-				auto* movies = *reinterpret_cast<void**>(reinterpret_cast<std::byte*>(RE::BSScaleformManager::GetSingleton()) + 0x10);
 				running = true;
-				lock(movies);
-				func(menu);
-				unlock(movies);
+				{
+					const MovieLock movies;
+					func(menu);
+				}
 				running = false;
 				drawn.store(true, std::memory_order_relaxed);
 				if (shadow.renderTargets[0] != target || shadow.depthStencil != depth || shadow.depthStencilSlice != slice) {
@@ -1193,8 +1213,8 @@ namespace RenderGraph::Engine::Scaleform
 			return ui && !ui->GameIsPaused() && !ui->IsMenuOpen(RE::MapMenu::MENU_NAME) && !MenuSceneUp();
 		}
 
-		/** @brief Whether the object's vtable is GRendererD3D1x's, so the slots CS replaces are the expected functions. */
-		bool IsD3D1xRenderer(void* const* a_vtable)
+		/** @brief Stops the game when a slot holds another function of the game: the slots CS replaces are then not the ones it knows. A plugin's hook passes. */
+		void CheckRenderer(void* const* a_vtable)
 		{
 			const std::pair<Slot, REL::RelocationID> checks[] = {
 				{ kBeginDisplay, REL::RelocationID(82819, 84942) },
@@ -1204,20 +1224,24 @@ namespace RenderGraph::Engine::Scaleform
 				{ kBeginSubmitMask, REL::RelocationID(82820, 84943) },
 			};
 			for (const auto& [slot, id] : checks)
-				if (reinterpret_cast<std::uintptr_t>(a_vtable[slot]) != id.address())
-					return false;
-			return true;
+				if (const auto held = reinterpret_cast<std::uintptr_t>(a_vtable[slot]); held != id.address() && !CodeCheck::IsHook(held))
+					RenderGraph::Fatal("Scaleform", fmt::format("the renderer is not the GRendererD3D1x CS knows: its {} is another function", magic_enum::enum_name(slot)));
 		}
 
 		/** @brief Puts CS's vtable on the renderer, a copy of its own with CS's slots. */
 		void Wrap(void* a_renderer)
 		{
 			auto** vtable = *static_cast<void***>(a_renderer);
-			if (!IsD3D1xRenderer(vtable))
-				RenderGraph::Fatal("Scaleform", "the renderer is not the GRendererD3D1x CS knows");
+			CheckRenderer(vtable);
 			std::memcpy(g_original.data(), vtable - 1, sizeof(g_original));
 			g_vtable = g_original;
-			auto set = [](Slot a_slot, auto a_function) { g_vtable[a_slot + 1] = reinterpret_cast<void*>(a_function); };
+			auto set = [](Slot a_slot, auto a_function) {
+				auto& entry = g_vtable[a_slot + 1];
+				if (const auto held = reinterpret_cast<std::uintptr_t>(entry); CodeCheck::IsHook(held))
+					logger::warn("[ORG] Scaleform: {} has a hook on the renderer's {}; Community Shaders draws the menus itself, so that hook does not run",
+						CodeCheck::ModuleName(held), magic_enum::enum_name(a_slot));
+				entry = reinterpret_cast<void*>(a_function);
+			};
 			set(kSetDisplayRenderTarget, &SetDisplayRenderTarget);
 			set(kPushRenderTarget, &PushRenderTarget);
 			set(kPopRenderTarget, &PopRenderTarget);
@@ -1297,12 +1321,13 @@ namespace RenderGraph::Engine::Scaleform
 		for (auto it = stream.commands.rbegin(); it != stream.commands.rend(); ++it) {
 			if (it->key != a_texture)
 				continue;
-			if (it->op == UiOp::Texture && stream.textures[static_cast<std::size_t>(it->a)].view != view)
+			if (it->op == UiOp::Texture && stream.textures[it->Get<UiOp::Texture>().info].view != view)
 				return false;
 			if (it->op != UiOp::DrawBitmaps)
 				continue;
-			const auto* bitmaps = it->a > 0 ? &PayloadAs<BitmapDesc>(stream, *it) : nullptr;
-			for (std::int32_t i = 0; i < it->a; ++i) {
+			const auto count = it->Get<UiOp::DrawBitmaps>().count;
+			const auto* bitmaps = count > 0 ? &PayloadAs<BitmapDesc>(stream, *it) : nullptr;
+			for (std::int32_t i = 0; i < count; ++i) {
 				const auto& uv = bitmaps[i].texCoords;
 				if (uv[0] < a_uv[2] && uv[2] > a_uv[0] && uv[1] < a_uv[3] && uv[3] > a_uv[1])
 					return true;
@@ -1354,47 +1379,62 @@ namespace RenderGraph::Engine::Scaleform
 
 	namespace
 	{
+		/** @brief Marks the thread's allocations as the UI's for a scope, as DrawInterface does: the context id in the executable's TLS block. */
+		class UiMemoryContext
+		{
+		public:
+			UiMemoryContext()
+			{
+				constexpr std::uint32_t kUiContext = 0x46;
+				constexpr std::size_t kContextInTls = 0x768;
+				static const REL::Relocation<std::uint32_t*> tlsIndex{ RELOCATION_ID(528600, 415542) };
+				auto* const* tls = reinterpret_cast<std::byte* const*>(__readgsqword(0x58));  // the thread's TLS blocks, one a module
+				context = reinterpret_cast<std::uint32_t*>(tls[*tlsIndex.get()] + kContextInTls);
+				saved = std::exchange(*context, kUiContext);
+			}
+			~UiMemoryContext() { *context = saved; }
+			UiMemoryContext(const UiMemoryContext&) = delete;
+			UiMemoryContext& operator=(const UiMemoryContext&) = delete;
+
+		private:
+			std::uint32_t* context;
+			std::uint32_t saved;
+		};
+
 		/**
-		* @brief MenuManager::DrawInterface's display loop (AE 0x140fa4f00) without its render state. The engine's loop: the TLS memory
-		* context 0x46, the movie lock, the menu stack lock (SE 525557 / AE 412033), then from the topmost menu that hides the ones below
-		* it (flag 0x200) or the bottom up to the top, each menu's PostDisplay (vfunc +0x30), then the render pass free list's returns
+		* @brief MenuManager::DrawInterface's display loop (AE 82084) without its render state. The engine's loop: the TLS memory
+		* context of the UI, the movie lock, the menu stack lock (SE 525557 / AE 412033), then from the topmost menu that hides the ones below
+		* it (kTopmostRenderedMenu) or the bottom up to the top, each menu's PostDisplay (vfunc +0x30), then the render pass free list's returns
 		* (SE 100722 / AE 107502). Left out: the per-frame buffers, the target and depth binds, ApplyState, each menu's viewport, VParams
 		* at 1, and the ISCopy into the framebuffer when the bound target is not it (ReplaySnapshotUi ports the binds' rule).
 		*/
 		void DisplayMenus(void* a_ui)
 		{
 			auto* ui = static_cast<RE::UI*>(a_ui);
-			if (!*reinterpret_cast<const bool*>(reinterpret_cast<const std::byte*>(ui) + 0x1C0))
+			if (!ui->GetRuntimeData().menuSystemVisible)
 				return;
-			static const REL::Relocation<std::uint32_t*> tlsIndex{ RELOCATION_ID(528600, 415542) };
-			auto* tls = reinterpret_cast<std::byte**>(__readgsqword(0x58));
-			auto* context = reinterpret_cast<std::uint32_t*>(tls[*tlsIndex.get()] + 0x768);
-			const auto savedContext = std::exchange(*context, 0x46u);
-			static const REL::Relocation<void (*)(void*)> lock{ RELOCATION_ID(80605, 82732) };
-			static const REL::Relocation<void (*)(void*)> unlock{ RELOCATION_ID(80606, 82733) };
+			const UiMemoryContext context;
 			static const REL::Relocation<RE::BSSpinLock*> stackLock{ RELOCATION_ID(525557, 412033) };
-			auto* movies = *reinterpret_cast<void**>(reinterpret_cast<std::byte*>(RE::BSScaleformManager::GetSingleton()) + 0x10);
-			lock(movies);
 			{
+				const MovieLock movies;
 				const RE::BSSpinLockGuard guard(*stackLock.get());
 				auto& stack = ui->menuStack;
 				if (!stack.empty()) {
 					std::uint32_t first = stack.size() - 1;
-					while (first > 0 && !(static_cast<std::uint32_t>(stack[first]->menuFlags.underlying()) & 0x200u))
+					while (first > 0 && !stack[first]->TopmostRenderedMenu())
 						--first;
 					for (std::uint32_t i = first; i < stack.size(); ++i)
 						if (const auto& menu = stack[i]) {
 							// A plugin's PostDisplay hook may also draw from its Present hook, which can run on another thread.
-							const auto* postDisplay = (*reinterpret_cast<void* const* const*>(menu.get()))[6];
+							constexpr std::size_t kPostDisplay = 6;
+							const auto* postDisplay = (*reinterpret_cast<void* const* const*>(menu.get()))[kPostDisplay];
 							const auto serial = Tripwire::ForeignDraws::SerializeForeignHook(postDisplay);
 							menu->PostDisplay();
 						}
 				}
 			}
-			unlock(movies);
 			static const REL::Relocation<void (*)()> returnPasses{ RELOCATION_ID(100722, 107502) };
 			returnPasses();
-			*context = savedContext;
 		}
 	}
 

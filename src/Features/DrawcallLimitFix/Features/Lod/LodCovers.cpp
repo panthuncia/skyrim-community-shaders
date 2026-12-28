@@ -5,6 +5,7 @@
 #include "Features/DrawcallLimitFix/Features/Lod/LodCovers.h"
 
 #include "EnginePorts/MainTick.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeNodeFields.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodCoverComponent.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodEngine.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
@@ -237,9 +238,9 @@ namespace DCLF::Features::Lod::Covers
 				auto* fade = root->AsFadeNode();
 				if (!fade || fade->GetRuntimeData().currentFade >= fade->GetFadeAmount())
 					continue;
-				// Faded in is at the alpha a script gave the object, usually 1. The update ramps toward it from its last step (+0x140).
+				// Faded in is at the alpha a script gave the object, usually 1. The update ramps toward it from its last step.
 				fade->GetRuntimeData().currentFade = fade->GetFadeAmount();
-				*reinterpret_cast<float*>(reinterpret_cast<std::byte*>(fade) + 0x140) = fade->GetFadeAmount();
+				*reinterpret_cast<float*>(reinterpret_cast<std::byte*>(fade) + Fades::FadeNodeField::kAmountFade) = fade->GetFadeAmount();
 				std::atomic_ref(reinterpret_cast<std::uint32_t&>(fade->GetFlags())).fetch_or(kFadedIn, std::memory_order_relaxed);
 				api->NotifyWritten(fade, SWF_FIELD_FADE);
 			}
@@ -314,7 +315,7 @@ namespace DCLF::Features::Lod::Covers
 				for (std::uint32_t slot = kSlots; slot-- > 0;)
 					freeSlots.push_back(slot);
 			if (freeSlots.empty())
-				::RenderGraph::Fatal("Drawcall Limit Fix", "more LOD covers than slots: raise kSlots in LodCovers.cpp");
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("more than {} LOD covers are open at once. A smaller uGridsToLoad in Skyrim.ini needs fewer", kSlots));
 			coverAt.emplace(CoverKey(a_kind, a_x, a_y), static_cast<std::uint32_t>(covers.size()));
 			auto& cover = covers.emplace_back();
 			cover.x = a_x;
@@ -705,8 +706,7 @@ namespace DCLF::Features::Lod::Covers
 					cover.applied = true;
 					const auto us = static_cast<std::uint64_t>(Gates::GateMs(cover.openedNs, Util::SteadyNowNs()) * 1000.0);
 					sumUs.fetch_add(us, std::memory_order_relaxed);
-					if (us > maxUs.load(std::memory_order_relaxed))
-						maxUs.store(us, std::memory_order_relaxed);
+					Util::AtomicMax(maxUs, us);
 					drawn.fetch_add(1, std::memory_order_relaxed);
 				}
 				if (block && block != cover.appliedTo && std::ranges::find(nodes, node) == nodes.end())

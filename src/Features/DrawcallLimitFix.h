@@ -4,11 +4,13 @@
 #include "SceneRenderer/Api/RayScene.h"
 
 /**
- * @brief Drawcall Limit Fix: draws what the engine would draw per object with GPU-driven indirect draws, run by the render graph.
+ * @brief Drawcall Limit Fix, Community Shaders' scene renderer: draws what the engine would draw per object, with GPU-driven indirect draws or a
+ * CPU-driven pipeline, run by the render graph.
  * See docs/development/dclf-architecture.md.
  *
- * This is the feature's shell: install, engine hook thunks, lifecycle points, the menu toggle and settings UI.
- * Render thread unless noted. It is DCLF's one integration point with the rest of CS, and other CS code calls DCLF only through this header.
+ * This is the feature's shell: install, engine hook thunks, lifecycle points, the locked menu entry and settings UI.
+ * Render thread unless noted. These are the entry points for the hooks and the menu. Code that reads the shadow lights includes
+ * Features/Shadows/Native/LightSet.h instead; tools/layer-rules.txt lists who may.
  */
 struct DrawcallLimitFix : Feature
 {
@@ -21,9 +23,10 @@ struct DrawcallLimitFix : Feature
 
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override
 	{
-		return { "Replaces the game's per-object opaque draw loop with GPU-driven indirect draws on the render graph.",
-			{ "Tracks static scene geometry directly from the scene graph",
-				"Builds per-object draw tables for indirect execution" } };
+		return { T("feature.dclf.description", "Community Shaders' scene renderer. It draws the world, actors, shadows, effects and water with few draw calls."),
+			{ T("feature.dclf.key_feature_1", "Follows the scene by the engine's own events"),
+				T("feature.dclf.key_feature_2", "Culls on the GPU or the CPU, by rooms, view and depth"),
+				T("feature.dclf.key_feature_3", "Can't be switched off: the other features draw through it") } };
 	}
 
 	/** @brief SKSE kPostLoad. SceneWriterFramework's provider election, when PostPostLoad will install DCLF. */
@@ -123,7 +126,7 @@ struct DrawcallLimitFix : Feature
 	 */
 	void AfterOpaquePass();
 	/**
-	 * @brief The main pass's membrane group (FUN_1414b3d50): after the opaque pass, the blended decals and the deferred composite, before
+	 * @brief The main pass's membrane group (AE 106587): after the opaque pass, the blended decals and the deferred composite, before
 	 * the water. DCLF draws the world's membrane passes here. Render thread, inside Main::RenderWorld.
 	 */
 	void DrawMembranes();
@@ -244,7 +247,7 @@ private:
 		};
 
 		/**
-		 * @brief Main::Update's first call (AE 0x140645ea0 +0x3E) on the main thread, before the frame's job lists start: a detour on
+		 * @brief Main::Update's first call (AE 36564 +0x3E) on the main thread, before the frame's job lists start: a detour on
 		 * the function it calls (SE 68163 / AE 69510), its only caller, so plugins' hooks on the call stay outside it.
 		 * The one point every reader sees in the same frame, so the owned roots' kAccumulated writes and fade write-backs go here.
 		 */
@@ -254,7 +257,7 @@ private:
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Without Skylighting, Main::Draw's call of Precipitation::RenderOcclusion (AE FUN_1404076c0, SE FUN_1403ae920). Never called: DCLF draws the mask. */
+		/** @brief Without Skylighting, Main::Draw's call of Precipitation::RenderOcclusion (AE 26175). Never called: DCLF draws the mask. */
 		struct Main_Precipitation_RenderOcclusion
 		{
 			static void thunk();

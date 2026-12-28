@@ -19,7 +19,7 @@ unless the read is:
 What the tree still has is in tools/engine-reads-baseline.json. A file's count may only fall.
 
 Usage:
-    python tools/check-engine-reads.py                # CI mode: exit 1 when a file has more raw reads than its baseline
+    python tools/check-engine-reads.py                # CI mode: exit 1 when a file has more or fewer raw reads than its baseline
     python tools/check-engine-reads.py --update       # rewrite the baseline from the tree
     python tools/check-engine-reads.py --list [path]  # print the raw reads, all or those whose path contains the text
 """
@@ -127,7 +127,9 @@ def main() -> int:
     more = {rel: n for rel, n in counts.items() if n > baseline.get(rel, 0)}
     fewer = [rel for rel, n in baseline.items() if counts.get(rel, 0) < n]
     if fewer:
-        print(f"Engine reads: {len(fewer)} file(s) have fewer raw reads than the baseline; lower it with --update")
+        print("Engine reads: fewer raw reads than the baseline. Lower it with --update, or later changes can add as many:")
+        for rel in fewer:
+            print(f"  {rel}: {counts.get(rel, 0)}, baseline {baseline[rel]}")
     if more:
         print("Raw reads of engine memory added (see src/Snapshot/EngineReads.h):")
         for rel, n in more.items():
@@ -136,6 +138,7 @@ def main() -> int:
             "Render-side code takes the value from the snapshot or a ticket part. A capture on the game thread reads it through "
             "CS_ENGINE_READ. A read that needs neither says why with `// engine-read: <reason>`."
         )
+    if more or fewer:
         return 1
     print(f"Engine reads: OK ({sum(counts.values())} raw reads left in {len(counts)} files)")
     return 0

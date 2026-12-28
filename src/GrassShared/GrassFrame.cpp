@@ -9,7 +9,7 @@ namespace GrassShared
 	{
 		// Written by the settings UI and the render thread, read by DCLF: each publish swaps in a whole snapshot.
 		org::async::PublishedValue<const CullSettings> settings;
-		org::async::PublishedValue<const Collision> collision;
+		org::async::PublishedValue<const CollisionConstants> collision;
 
 		std::atomic<WindSource> windSource{ nullptr };
 	}
@@ -40,12 +40,12 @@ namespace GrassShared
 		return source && source(a_eye, a_waveStep, a_out);
 	}
 
-	void PublishCollision(const Collision& published)
+	void PublishCollision(const CollisionConstants& published)
 	{
-		collision.Publish(std::make_shared<const Collision>(published));
+		collision.Publish(std::make_shared<const CollisionConstants>(published));
 	}
 
-	bool LatestCollision(Collision& out)
+	bool LatestCollision(CollisionConstants& out)
 	{
 		auto snapshot = collision.Load();
 		if (!snapshot)

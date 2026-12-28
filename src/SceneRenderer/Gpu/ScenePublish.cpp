@@ -156,7 +156,7 @@ namespace SceneRenderer::ScenePublish
 
 		/**
 		* @brief An entry's other half from a_values: false when one it needs is missing. Mirrors FrameValues' StoreListedRoot, StoreFadeNode
-		* and StoreForwardSort.
+		* and StoreForwardSort, which still read the engine for the first person. CS_DCLF_VALUE_CHECK=n compares the two at every n-th cut.
 		*/
 		bool Compose(const SceneValues& a_values, NodeReads& a_nodes, const void* a_geometry, const void* a_listedRoot, bool a_layer, OtherHalf& a_out, EntryKeys& a_keys)
 		{
@@ -177,7 +177,7 @@ namespace SceneRenderer::ScenePublish
 			if (root && root->bound[3] >= 0.0f)
 				std::memcpy(a_out.half, root->bound, sizeof(root->bound));
 			else
-				a_out.half[3] = std::numeric_limits<float>::max();
+				std::ranges::copy(kUnboundedSunEntry, a_out.half);
 			// The fade node.
 			const auto* property = geometry.property ? a_values.Find<SceneValues::kProperties>(geometry.property) : nullptr;
 			if (geometry.property && !property)
@@ -223,13 +223,10 @@ namespace SceneRenderer::ScenePublish
 					const auto* node = a_nodes.Find(sort);
 					if (!node)
 						return false;
-					std::uint32_t key = index;
-					if (sort == fadeNode && !inputs->place.ordered)
-						key = 0xFFFFu - (std::min)(key, 0xFFFEu);
 					a_out.half[8] = node->bound[0];
 					a_out.half[9] = node->bound[1];
 					a_out.half[10] = node->bound[2];
-					a_out.half[11] = std::bit_cast<float>(key + 1);
+					a_out.half[11] = ForwardSortOrdinal(index, sort == fadeNode && !inputs->place.ordered);
 				}
 			} else
 				a_keys.keys[EntryKeys::kSort] = inputs->place.ordered;
@@ -275,6 +272,7 @@ namespace SceneRenderer::ScenePublish
 			std::uint64_t installs = 0;
 			ankerl::unordered_dense::set<const void*> changed;  // move keys of entries whose value changed since the last table
 			std::uint64_t number = 0;                           // the last table's
+			std::uint64_t placementWrites = 0;                  // Placement::write of the last one
 			std::shared_ptr<const SceneTable> newest;           // the last table
 			ValueLane::Latest latest;
 			std::vector<const void*> written;                                  // what latest changed that other halves read, not composed yet
@@ -509,7 +507,7 @@ namespace SceneRenderer::ScenePublish
 		std::atomic<std::uint32_t> g_cutsWaiting{ 0 };
 		bool CutsWait() { return g_cutsWaiting.load(std::memory_order_relaxed) != 0; }
 
-		// The colours that external emittance points at (FUN_141480fc0): Sky's, regions' and light forms'. The engine writes them in place. A few fixed addresses.
+		// The colours that external emittance points at (AE 105659): Sky's, regions' and light forms'. The engine writes them in place. A few fixed addresses.
 		struct ColourWrite
 		{
 			const void* key = nullptr;
@@ -537,7 +535,7 @@ namespace SceneRenderer::ScenePublish
 					inputs.pointers = a_value;
 					copies.Write<Kind>(a_key, std::move(inputs));
 				} else if constexpr (Kind == SceneValues::kPlacements)
-					copies.Write<Kind>(a_key, PlacementEntry(a_write, a_bytes));
+					copies.Write<Kind>(a_key, PlacementEntry(a_write, a_bytes, ++state.placementWrites));
 				else {
 					if (const auto* held = copies.Written().Find<Kind>(a_key))
 						composes = !ComposesAlike(*held, a_value);

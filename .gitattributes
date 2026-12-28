@@ -8,6 +8,9 @@
 # Ensure patch files always use LF line endings
 *.patch text eol=lf
 
+# Written by tools: make-shipped-shaders.py and collect-shader-variants.py
+package/ShaderCacheORG/pack/*.txt linguist-generated
+
 # Binaries are never text
 *.exe binary
 *.dll binary

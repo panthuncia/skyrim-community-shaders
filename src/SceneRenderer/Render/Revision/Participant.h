@@ -22,7 +22,7 @@ namespace SceneRenderer
 		std::array<bool, Extensions::kDrawFamilies> familyOn{};
 		std::array<bool, kViews> viewOn{};
 		std::array<ZBucketPlan, 2> zPlans;
-		std::shared_ptr<const SetClassPlan> classPlan;
+		std::shared_ptr<const PlainBucketPlan> plainPlan;
 		std::array<std::vector<LatchedCopy>, 2> mainLatched;
 		// One hash over the pipeline slot lookups that the requirements and shapes read.
 		std::uint64_t lookupsWitness = 0;

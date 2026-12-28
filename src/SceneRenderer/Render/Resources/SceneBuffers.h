@@ -3,7 +3,6 @@
 // The scene's GPU tables shared by every epoch, and readers for the root states and cull bindings. Render thread.
 // Features include this header directly, so it must stay self-contained.
 
-// volk must come before every Vulkan header in this translation unit.
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/RootStates.h"

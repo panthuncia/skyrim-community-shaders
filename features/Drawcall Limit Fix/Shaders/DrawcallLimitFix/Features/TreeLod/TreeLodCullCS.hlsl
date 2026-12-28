@@ -26,24 +26,24 @@ cbuffer TreeLodCullConstants : register(b0)
 	uint Padding0;
 }
 
-static const uint kMaxGroupInstances = 75;
-static const uint kShapeRowBytes = 32;
-static const uint kInstanceBytes = 32;
+static const uint kMaxGroupInstances = 75;  // Mirrors kMaxGroupInstances
+static const uint kShapeRowBytes = 32;      // Mirrors sizeof(TreeInstances::ShapeRow)
+static const uint kInstanceBytes = 32;      // Mirrors sizeof(TreeInstances::Instance)
 // TreeInstances::DrawRow's shapeSlots, and its copy of TreeWindCB (TreeWind.hlsli), all zero without Tree Wind.
-static const uint kDrawShapeSlots = 44;
-static const uint kDrawWind = 64;
+static const uint kDrawShapeSlots = 44;  // Mirrors offsetof(TreeInstances::DrawRow, shapeSlots)
+static const uint kDrawWind = 64;        // Mirrors offsetof(TreeInstances::DrawRow, wind)
 // TreeInstances::VisibleHeader. The three draws' DrawInstanced arguments, the retest count, then the visible indices.
-static const uint kPhaseOneInstances = 4;
-static const uint kPhaseTwoInstances = 20;
-static const uint kColourInstances = 36;
-static const uint kRetestCount = 48;
-static const uint kVisibleHeaderBytes = 64;
+static const uint kPhaseOneInstances = 4;    // Mirrors offsetof(TreeInstances::VisibleHeader, phaseOne) + 4
+static const uint kPhaseTwoInstances = 20;   // Mirrors offsetof(TreeInstances::VisibleHeader, phaseTwo) + 4
+static const uint kColourInstances = 36;     // Mirrors offsetof(TreeInstances::VisibleHeader, colour) + 4
+static const uint kRetestCount = 48;         // Mirrors offsetof(TreeInstances::VisibleHeader, retests)
+static const uint kVisibleHeaderBytes = 64;  // Mirrors sizeof(TreeInstances::VisibleHeader)
 
 // Tests the HZB only in cull mode 2 with an HZB bound.
 bool Occluded(float4x4 a_viewProj, float3 a_centre, float a_radius)
 {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	if ((latch.Load(LatchOffset + 16) & 0xFu) < 2)
+	if ((latch.Load(LatchOffset + kLatchCullFlags) & 0xFu) < 2)
 		return false;
 	HzbView view;
 	view.ViewProj = a_viewProj;
@@ -51,7 +51,7 @@ bool Occluded(float4x4 a_viewProj, float3 a_centre, float a_radius)
 	view.Index = HzbIndex;
 	view.BaseSize = HzbUnpackSize(HzbSizePacked);
 	view.Mips = HzbMips;
-	view.UvScale = HzbUnpackUvScale(latch.Load(LatchOffset + 24));
+	view.UvScale = HzbUnpackUvScale(latch.Load(LatchOffset + kLatchHzbUvScale));
 	return HzbTest(view, a_centre, a_radius).Occluded;
 }
 

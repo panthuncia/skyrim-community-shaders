@@ -199,7 +199,7 @@ namespace SceneRenderer
 		if (main && !Scene::FrameView::Get().NotDrawingYet())
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e)
 				if (const auto& traits = EpochTraitsOf(e);
-					!rv.covered[e] && rv.engine[e] == EngineState::None && RenderGraph::Frame::Recipes::Table::CoveredSegment(traits.segment))
+					!rv.covered[e] && rv.notDrawn[e] == NotDrawnReason::None && RenderGraph::Frame::Recipes::Table::CoveredSegment(traits.segment))
 					RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::Uncovered, RenderGraph::Frame::SegmentId::Count,
 						fmt::format("DCLF: the {} epoch of frame {} is not covered: {}", traits.name, frame, CoverageState()));
 		for (const auto& slot : ViewSlots())
@@ -236,9 +236,9 @@ namespace SceneRenderer
 				inputs = fmt::format(" [shape {}, recording {}{}]", active->Fragment(R::kShapeSlot + e) != nullptr, recording, why);
 			}
 			epochs += fmt::format("{}{} {}{}{}", e ? ", " : "", EpochTraitsOf(e).name,
-				s.revisions.covered[e]                     ? std::string("covered") :
-				s.revisions.engine[e] != EngineState::None ? fmt::format("the engine's ({})", EngineStateName(s.revisions.engine[e])) :
-															 std::string("UNCOVERED"),
+				s.revisions.covered[e]                          ? std::string("covered") :
+				s.revisions.notDrawn[e] != NotDrawnReason::None ? fmt::format("not drawn ({})", NotDrawnReasonName(s.revisions.notDrawn[e])) :
+																  std::string("UNCOVERED"),
 				EpochTraitsOf(e).claims ? " (claims)" : "", inputs);
 		}
 		std::string builds;
@@ -332,14 +332,14 @@ namespace SceneRenderer
 			if (traits.dormant)
 				rv.covered[e] = false;
 			const bool shape = active && active->Fragment(R::kShapeSlot + e) != nullptr;
-			const bool hostEngine = traits.hostedBy != kNoEpoch && rv.engine[traits.hostedBy] != EngineState::None;
-			rv.engine[e] = rv.covered[e]  ? EngineState::None :
-			               traits.dormant ? EngineState::Dormant :
-			               notDrawing     ? EngineState::NotDrawing :
-			               loading        ? EngineState::LoadScreen :
-			               !shape         ? EngineState::NoShape :
-			               hostEngine     ? EngineState::HostEngine :
-			                                EngineState::None;
+			const bool hostNotDrawn = traits.hostedBy != kNoEpoch && rv.notDrawn[traits.hostedBy] != NotDrawnReason::None;
+			rv.notDrawn[e] = rv.covered[e]  ? NotDrawnReason::None :
+			                 traits.dormant ? NotDrawnReason::Dormant :
+			                 notDrawing     ? NotDrawnReason::NotDrawing :
+			                 loading        ? NotDrawnReason::LoadScreen :
+			                 !shape         ? NotDrawnReason::NoShape :
+			                 hostNotDrawn   ? NotDrawnReason::HostNotDrawn :
+			                                  NotDrawnReason::None;
 		}
 		bool ran = false;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {

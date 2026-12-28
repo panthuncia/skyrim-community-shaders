@@ -35,7 +35,7 @@ cbuffer OrgBindings : register(b0)
 };
 
 // OrgEngineConstantsAt's Viewport member: eight uints before it.
-static const uint kOrgViewportByteOffset = 32;
+static const uint kOrgViewportByteOffset = 32;  // Mirrors offsetof(ConstantsAt, viewport)
 
 struct FullscreenVSOutput
 {

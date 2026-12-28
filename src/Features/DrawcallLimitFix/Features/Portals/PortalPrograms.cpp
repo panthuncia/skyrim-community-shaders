@@ -1,7 +1,6 @@
 // Portal programs: each depth commit publishes the frame's encoding into an immutable pooled backing sized to it. Every execution
 // that reads it retains it until GPU retirement. Also holds the member batch's scratch.
 
-// Helpers.h first, in its own include block, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Resources/Helpers.h"
 
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"

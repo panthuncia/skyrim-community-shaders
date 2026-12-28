@@ -1,5 +1,8 @@
 // The AMD GPU capture: starts AMD's Radeon Developer Panel command line tool beside the game, reads its output, and adds its
 // files to the diagnostic capture (RadeonPanel.h).
+//
+// Written against the RadeonDeveloperPanelCLI in the mod's bin folder. Its output is not a documented format: after an update of the tool,
+// check the lines matched in OnLine, or a finished capture is not noticed and the section ends only at its time limit.
 
 #include "RadeonPanel.h"
 
@@ -155,7 +158,7 @@ namespace Diagnostics::Sections::Radeon
 				return Mode::Off;
 			if (const auto mode = FromKey(found->get<std::string>()))
 				return *mode;
-			logger::warn("[AMD capture] {}: Mode {} is not off, profile, profile-traced, memory or crash; the capture is off", path.string(), found->get<std::string>());
+			logger::warn("[AMD capture] {}: Mode {} is not off, profile, profile-traced, memory or crash; the capture is off", Util::PathHelpers::ToUtf8(path), found->get<std::string>());
 			return Mode::Off;
 		}
 
@@ -308,7 +311,7 @@ namespace Diagnostics::Sections::Radeon
 				// It is in the tool's folder, whose path is not read back: its encoding is the tool's choice, and a user name can be in it.
 				const auto path = a_tool.dir / saved->substr(saved->find_last_of("\\/") + 1);
 				auto numbered = path;
-				numbered.replace_filename(fmt::format("{}-{}{}", path.stem().string(), a_tool.results.size() + 1, path.extension().string()));
+				numbered.replace_filename(path.stem().wstring() + L"-" + std::to_wstring(a_tool.results.size() + 1) + path.extension().wstring());
 				std::error_code error;
 				std::filesystem::rename(path, numbered, error);
 				a_tool.results.push_back({ error ? path : numbered, std::string(a_line) });
@@ -326,9 +329,10 @@ namespace Diagnostics::Sections::Radeon
 			}
 		}
 
-		/** @brief Reads the tool's output until it exits: into cli.log, the kept tail, and the state. Its own thread. */
+		/** @brief Reads the tool's output until it exits: into cli.log, the kept tail, and the state. A thread of its own: it blocks in a pipe read for the session. */
 		void ReadOutput()
 		{
+			SetThreadDescription(GetCurrentThread(), L"CS AMD capture tool output");
 			auto& tool = Get();
 			std::ofstream log(tool.dir / "cli.log", std::ios::binary);
 			std::string pending;

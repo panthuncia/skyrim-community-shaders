@@ -24,6 +24,7 @@
 #include "RenderGraph/ShaderHazards.h"
 #include "RenderGraphRuntimeInternal.h"
 #include "Scheduling/EngineJobs.h"
+#include "Utils/CompiledShaders.h"
 
 namespace
 {
@@ -455,9 +456,15 @@ void RenderGraphRuntime::StartShaderCompiler()
 	impl->shaderCompiler->Configure([](org::services::ServiceTask a_task) {
 		return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Background, "ORG shader compile", std::move(a_task));
 	});
+	{
+		org::services::ShaderCompiler::Inspector check;
 #	if defined(CS_SHADER_CHECK)
-	impl->shaderCompiler->Inspect(RenderGraph::MakeShaderHazardCheck(*impl->shaderCompiler));
+		check = RenderGraph::MakeShaderHazardCheck(*impl->shaderCompiler);
 #	endif
+		check = Util::CompiledShaders::Inspect(std::move(check));
+		if (check)
+			impl->shaderCompiler->Inspect(std::move(check));
+	}
 	// A reload means files may have changed, so the store must read them again. This listener also runs after a publish, which changes no files.
 	PipelineRegistry()->AddListener([sourcesGeneration = PipelineRegistry()->SourcesGeneration()]() mutable {
 		const auto current = PipelineRegistry()->SourcesGeneration();

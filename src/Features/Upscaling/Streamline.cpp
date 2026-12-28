@@ -388,7 +388,7 @@ bool Streamline::Initialize()
 	pref.numPathsToPlugins = 1;
 	pref.engine = sl::EngineType::eCustom;
 	pref.engineVersion = "1.0";
-	pref.projectId = "a0f57b54-1daf-4934-90ae-c4035c19df04";
+	pref.projectId = "f8776929-c969-43bd-ac2b-294b4de58aac";
 	if (Switches::On("CS_SL_VERBOSE"))
 		pref.logLevel = sl::LogLevel::eVerbose;
 	else

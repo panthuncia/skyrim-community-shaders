@@ -8,6 +8,7 @@
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
+#include "Utils/SoleOwner.h"
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -263,7 +264,7 @@ namespace SceneRenderer::Scene
 					retiring.references.emplace_back(std::move(pin));
 				event->pins.clear();
 				// The scene tree may still read a capture (TreeLane). Then the last of the two lets go of its references.
-				if (event->captured.use_count() == 1) {
+				if (Util::SoleOwner(event->captured)) {
 					for (auto& pin : event->captured->pins)
 						retiring.references.emplace_back(std::move(pin));
 					event->captured->pins.clear();
@@ -438,7 +439,7 @@ namespace SceneRenderer::Scene
 		for (const auto& [record, fields] : mirror.TakeChanges()) {
 			++recordFollowStats.records;
 			const auto [type, key] = SceneMirror::TypeOfKey(record);
-			if (type == 1) {
+			if (type == RecordType::Geometry) {
 				const std::uint8_t dependents = dependentsOf(kGeometryFieldDependents, fields);
 				follow(static_cast<RE::BSGeometry*>(const_cast<void*>(key)), dependents);  // lifetime-ok: a key
 				const auto* geometry = (dependents & kShadingRow) ? mirror.Geometry(key) : nullptr;
@@ -447,7 +448,7 @@ namespace SceneRenderer::Scene
 				continue;
 			}
 			// Any field of an alpha record is its entries' classification.
-			const std::uint8_t dependents = type == 2 ? dependentsOf(kPropertyFieldDependents, fields) : kClassification;
+			const std::uint8_t dependents = type == RecordType::Property ? dependentsOf(kPropertyFieldDependents, fields) : kClassification;
 			if (const auto* entries = (dependents & kClassification) ? propertyDependents.Find(key) : nullptr)
 				for (auto* geometry : *entries)
 					follow(geometry, dependents);
@@ -508,7 +509,7 @@ namespace SceneRenderer::Scene
 		auto body = [&](std::size_t a_begin, std::size_t a_end) {
 			DCLF_ZONE("CS.DCLF.Scene.Mirror.PrepareShards");
 			for (std::size_t j = a_begin; j < a_end; ++j)
-				SceneMirror::Prepare(*captures[j / SceneMirror::kTypes], static_cast<std::uint32_t>(j % SceneMirror::kTypes), frame, mirrorPreps[j / SceneMirror::kTypes]);
+				SceneMirror::Prepare(*captures[j / SceneMirror::kTypes], static_cast<RecordType>(j % SceneMirror::kTypes), frame, mirrorPreps[j / SceneMirror::kTypes]);
 		};
 		DCLF_ZONE("CS.DCLF.Scene.Mirror.Prepare");
 		if (UsePool(records, kMirrorFanoutRecords))
@@ -558,7 +559,7 @@ namespace SceneRenderer::Scene
 				const auto sharers = a_mirror.GeometriesOfSkin(skinUpdate->skin);
 				a_mirror.UpdateTaking(a_event.update);
 				for (const void* sharer : sharers)
-					DCLF::Diagnostics::Notify(DCLF::Diagnostics::MirrorUpdateApplied{ 1, sharer, a_event.update.fields });
+					DCLF::Diagnostics::Notify(DCLF::Diagnostics::MirrorUpdateApplied{ RecordType::Geometry, sharer, a_event.update.fields });
 				return;
 			}
 			const auto [type, key] = a_mirror.UpdateTaking(a_event.update);
@@ -566,9 +567,9 @@ namespace SceneRenderer::Scene
 			// Entries named by a trait or skin input are classified again at the next delta walk, not polled every frame. So is a geometry
 			// whose renderer field changed alone (Extensions::PushPaletteUnitsUpdate): its geometry slot and palette block come from its
 			// palette units, which only a full write reads.
-			if (key && type == 0 && (a_event.update.fields & (SceneCapture::NodeRecord::kControllers | SceneCapture::NodeRecord::kBody)))
+			if (key && type == RecordType::Node && (a_event.update.fields & (SceneCapture::NodeRecord::kControllers | SceneCapture::NodeRecord::kBody)))
 				a_mirrorMotionNodes.insert(key);
-			else if (key && type == 1 &&
+			else if (key && type == RecordType::Geometry &&
 					 (a_event.update.fields & (SceneCapture::GeometryRecord::kSkin | SceneCapture::GeometryRecord::kRenderer)))
 				a_mirrorSkinGeometries.insert(key);
 			if (hidden)
@@ -605,7 +606,7 @@ namespace SceneRenderer::Scene
 					ApplyMirrorAttach(mirror, mirrorPreps, *event, nextPrep);
 					// The parent's record takes the new child after the child's own, in this same event, so no batch parts the two.
 					if (event->update.fields) {
-						const void* parent = SceneMirror::TypeOf(event->update).second;
+						const void* parent = SceneMirror::TypeOf(event->update).key;
 						ApplyMirrorUpdate(mirror, *event, mirrorMotionNodes, mirrorSkinGeometries, batchHidden, propertyChanged);
 						if (!mirror.Node(parent))
 							unparented.push_back({ event->node, parent, event->ancestors, event->update.sequence, a_batch.heldDetachRounds });
@@ -686,9 +687,11 @@ namespace SceneRenderer::Scene
 				if (const auto sequence = mirror.LeftAfter(a_entry.ancestors, a_entry.sequence)) {
 					DetachFromMirror(root, sequence);
 				} else {
-					// The parent's own capture may be on its way: every one numbered before the floor has been applied, and a thread between
-					// the engine's attach and its hook has had two game updates to push.
-					if (a_entry.sequence >= a_batch.floor || a_batch.heldDetachRounds < a_entry.round + 2)
+					// The parent's own capture may be on its way: every one numbered before the floor has been applied, but a thread may
+					// still be between the engine's attach and its hook, which nothing here can see. It gets this many game updates to
+					// push. A wrong guess is counted (Miss::Unmirrored) and only has the attach captured again.
+					constexpr std::uint64_t kUpdatesForAHookInFlight = 2;
+					if (a_entry.sequence >= a_batch.floor || a_batch.heldDetachRounds < a_entry.round + kUpdatesForAHookInFlight)
 						return false;
 					const void* missing = nullptr;
 					bool recorded = false;
@@ -960,7 +963,7 @@ namespace SceneRenderer::Scene
 				announced.insert(dependents->begin(), dependents->end());
 		};
 		// Nodes in the frame's capture are judged by the capture's bit. An event after the capture may be newer, as when first person hides
-		// the third-person skeleton (FUN_140736150). Such a key is announced again at the first pass with a newer capture.
+		// the third-person skeleton (AE 40476). Such a key is announced again at the first pass with a newer capture.
 		const auto& globals = FrameGlobals::Current();
 		if (std::exchange(verdictViewRootBits, globals.viewRootBits) != globals.viewRootBits)
 			for (const auto* root : viewRoots)

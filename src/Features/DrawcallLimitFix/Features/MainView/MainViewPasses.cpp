@@ -7,9 +7,9 @@
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
-#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
+#include "SceneRenderer/Render/Resources/FrameSlots.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/IndexPool.h"
 #include "SceneRenderer/Render/Revision/Epochs.h"
@@ -18,6 +18,7 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/RemoteControl/GpuCounters.h"
+#include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
@@ -155,10 +156,10 @@ namespace SceneRenderer::Draws
 		}
 
 		/** @brief Whether any bucket draws the second pass's range a_slot. */
-		bool RangeDrawn(const SetClassPlan& a_plan, std::uint32_t a_slot)
+		bool RangeDrawn(const PlainBucketPlan& a_plan, std::uint32_t a_slot)
 		{
-			const auto holds = [](const std::vector<SetClassPlan::PlainBucket>& a_buckets, std::uint32_t a_group) {
-				return std::ranges::any_of(a_buckets, [&](const SetClassPlan::PlainBucket& a_bucket) { return a_bucket.group == a_group; });
+			const auto holds = [](const std::vector<PlainBucketPlan::PlainBucket>& a_buckets, std::uint32_t a_group) {
+				return std::ranges::any_of(a_buckets, [&](const PlainBucketPlan::PlainBucket& a_bucket) { return a_bucket.group == a_group; });
 			};
 			return a_slot < kDecalGroups ? holds(a_plan.decals, a_slot + 1) : holds(a_plan.terrain, a_slot - kDecalGroups + 1);
 		}
@@ -179,7 +180,7 @@ namespace SceneRenderer::Draws
 			decalBegin.debugName = "DCLF decals";
 			decalDepthBegin.debugName = "DCLF decal depth";  // depth only
 			const auto& frame = a_pass.frame;
-			const auto& plan = *frame.classPlan;
+			const auto& plan = *frame.plainPlan;
 			bool anyDecals = false;      // any range of the second pass drawn
 			bool anyDecalDepth = false;  // any depth-prepass range drawn
 			for (const auto& range : Extensions::MainRanges().drawn)
@@ -206,7 +207,7 @@ namespace SceneRenderer::Draws
 					commands.vt->endDebugLabel(&commands);
 			};
 			const RenderGraph::BufferRef sequencesRef = SceneRenderer::Draws::RecordingBufferRef(a_recording, a_bindings.sequences);
-			const auto counts = a_recording.Resolve(a_bindings.classCounts).GetHandle();
+			const auto counts = a_recording.Resolve(a_bindings.plainCounts).GetHandle();
 			auto beginPass = [&](const rhi::PassBeginInfo& a_begin) {
 				commands.BeginPass(a_begin);
 				commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
@@ -334,7 +335,7 @@ namespace SceneRenderer::Draws
 				if (resources->terrainDepth)
 					bindings.terrainDepth = a_builder.DepthReadWrite(resources->terrainDepth).View();
 			} else {
-				bindings.classCounts = a_builder.IndirectArguments(*resources->classCounts).Resource();
+				bindings.plainCounts = a_builder.IndirectArguments(*resources->plainCounts).Resource();
 				a_builder.ShaderResource(*resources->sequences, noViews);
 				bindings.pool = a_builder.IndexBuffer(*resources->pool->indices);
 				if (resources->scene->vertexStream)
@@ -372,7 +373,7 @@ namespace SceneRenderer::Draws
 		{
 			PreparedDraws prepared{};
 			auto frame = CurrentFrame(a_preparation, segment);
-			if (!frame || (!depth && !frame->classPlan) || !frame->indirect.valid)
+			if (!frame || (!depth && !frame->plainPlan) || !frame->indirect.valid)
 				return prepared;
 			prepared.phaseTwo = phaseTwo;
 			prepared.zPrepass = depth;

@@ -42,6 +42,15 @@ namespace RenderGraph::Frame::PostChain
 	/** @brief Which steps of Main::RenderWorld's image space scopes are on, from the snapshot. The defaults without one. Render owner. */
 	WorldFields ReadWorld();
 
+	/**
+	 * @brief Refraction geometry's normals were drawn this frame, which turns the refraction effect on. The state is CS's: the engine's
+	 * functions for the two flags it had are all replaced. Render owner.
+	 */
+	void NoteRefractionDrawn();
+	bool RefractionDrawn();
+	/** @brief The refraction effect ran, so the next needs new normals. Render owner. */
+	void ClearRefractionDrawn();
+
 	/** @brief Whether the world post chain is running now. Render owner. */
 	bool InChain();
 

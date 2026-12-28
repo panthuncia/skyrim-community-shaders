@@ -27,7 +27,7 @@ namespace DCLF::Diagnostics
 	/** @brief A hook's update was applied to the mirror. `key` is null when the mirror holds no record. */
 	struct MirrorUpdateApplied
 	{
-		std::uint8_t type;
+		SceneRenderer::RecordType type;
 		const void* key;
 		std::uint32_t fields;
 	};

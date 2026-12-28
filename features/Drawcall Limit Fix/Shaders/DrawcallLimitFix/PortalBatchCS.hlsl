@@ -21,13 +21,13 @@ cbuffer PortalBatchConstants : register(b0)
 	StructuredBuffer<PortalQuery> queries = ResourceDescriptorHeap[QueriesIndex];
 	const PortalQuery query = queries[index];
 	RWStructuredBuffer<uint2> results = ResourceDescriptorHeap[ResultsIndex];
-	if ((query.Flags & 0x80000000u) != 0u) {
+	if ((query.Flags & kPortalQueryJudged) != 0u) {
 		results[query.Destination] = uint2(query.Generation, query.Program);
 		return;
 	}
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	ByteAddressBuffer programs = ResourceDescriptorHeap[latch.Load(LatchOffset + kLatchPortalPrograms)];
 	const int verdict = PortalTest(programs, query.Program, query.Bound.xyz, query.Bound.w,
-		(query.Flags & (1u << 11)) != 0, (query.Flags & (1u << 12)) != 0, (query.Flags & (1u << 20)) != 0);
+		(query.Flags & kPortalNodeAlwaysDraw) != 0, (query.Flags & kPortalNodePreprocessed) != 0, (query.Flags & kPortalNodeNotVisible) != 0);
 	results[query.Destination] = uint2(query.Generation, asuint(verdict));
 }

@@ -760,7 +760,7 @@ namespace SceneRenderer::Scene
 			return Ineligible::Switch;
 		// Billboard outranks switch and ordered in parentReason, so the chain walk below applies their tests too.
 		const bool underBillboard = a_tracked.parentReason == Ineligible::Billboard;
-		// A particle system under billboards needs no turn. The engine updates it in 0x140d3e650 and its UpdateWorldData (0x140dd4c90)
+		// A particle system under billboards needs no turn. The engine updates it in AE 71061 and its UpdateWorldData (AE 74508)
 		// is empty, so the engine draws the last update's world, which the snapshot copies.
 		const bool underBillboardIsOurs = !underBillboard || [&] {
 			const auto leaf = mirror.Leaf(a_tracked.geometry.get());
@@ -788,7 +788,7 @@ namespace SceneRenderer::Scene
 		const void* key = a_tracked.geometry.get();
 		std::uint32_t depth = 0;
 		for (const auto* record = mirror.Node(key); record; child = key, key = record->parent, record = key ? mirror.Node(key) : nullptr, ++depth) {
-			// The first-person root's kHidden belongs to the view, since the engine toggles it within the frame (FUN_140736150 at the camera
+			// The first-person root's kHidden belongs to the view, since the engine toggles it within the frame (AE 40476 at the camera
 			// switch). The chain stops before it.
 			if (ViewRootOf(key) != Api::kNoViewSet)
 				break;

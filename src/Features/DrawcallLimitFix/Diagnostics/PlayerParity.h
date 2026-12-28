@@ -81,8 +81,8 @@ namespace DCLF::Diagnostics::PlayerParity
 	/** @brief Clears the offenders at the coordinator's next check. */
 	void Clear();
 
-	/** @brief Writes the report to a_path, or beside the log when empty. Returns its path, or why it was not written. Main or render thread. */
-	std::string WriteReport(const std::filesystem::path& a_path = {});
+	/** @brief Writes the report to a_path. Returns its path, or why it was not written. Main or render thread. */
+	std::string WriteReport(const std::filesystem::path& a_path);
 
 	/** @brief The menu section. */
 	void DrawPanel();

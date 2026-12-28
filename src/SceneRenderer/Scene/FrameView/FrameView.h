@@ -9,11 +9,12 @@
 #include <atomic>
 #include <deque>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <utility>
 #include <vector>
+
+#include <Render/Runtime/PushStack.h>
 
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Scene/Channels.h"
@@ -29,6 +30,9 @@ namespace SceneRenderer
 	struct FrameGlobals;
 	struct EntrySpace;
 	struct PipelineCatalog;
+
+	/** @brief A load hold can start inside a frame, before its first clear, and then DCLF's epochs are not submitted. Render thread. */
+	bool EpochsRun();
 }
 
 namespace DCLF
@@ -153,7 +157,7 @@ namespace SceneRenderer::Scene
 		/** @brief Game thread, in the game half, not during a load. */
 		void ServeFrameRequests();
 		/**
-		 * @brief NiSwitchNode::OnVisible's catch-up (AE 0x140d29700), run outside the cull. True when it ran.
+		 * @brief NiSwitchNode::OnVisible's catch-up (AE 70590), run outside the cull. True when it ran.
 		 * Game thread only, since engine code writes the subtree's transforms.
 		 */
 		static bool CatchUpSwitch(RE::NiSwitchNode& a_switch);
@@ -326,11 +330,17 @@ namespace SceneRenderer::Scene
 		/**
 		 * @brief Import leases of cleared geometry slots, held until the GPU retires the execution. In-flight frames read those
 		 * buffers by device address, which holds no reference, so the memory would otherwise be reused.
+		 * Any thread. Each lease goes to exactly one taker.
 		 */
 		std::vector<std::shared_ptr<const void>> TakeRetiredImports()
 		{
-			const std::scoped_lock lock(retiredImportsLock);
-			return std::exchange(frameRetiredImports, {});
+			std::vector<std::shared_ptr<const void>> imports;
+			retiredImports.Drain([&](RetiredImports* a_taken) {
+				const std::unique_ptr<RetiredImports> taken(a_taken);
+				retiredImportCount.fetch_sub(taken->imports.size(), std::memory_order_relaxed);
+				imports.insert(imports.end(), std::make_move_iterator(taken->imports.begin()), std::make_move_iterator(taken->imports.end()));
+			});
+			return imports;
 		}
 		std::vector<FadeSeedItem> TakeComponentSeeds(Api::CoordinatorComponentId a_component)
 		{
@@ -390,9 +400,14 @@ namespace SceneRenderer::Scene
 		std::vector<const RE::NiAVObject*> frameSwitchChanges;
 		bool frameSwitchResync = true;
 		bool switchResyncNext = false;  // NoteLoadingScreen: EntryOwnership rereads every switch from the next frame start
-		// The game half's frame start adds to the list and the render thread's commits take it, so both go through the lock.
-		std::mutex retiredImportsLock;
-		std::vector<std::shared_ptr<const void>> frameRetiredImports;
+		// The game half's frame start pushes them. The render thread's commits and the end of a world take them all.
+		struct RetiredImports
+		{
+			std::vector<std::shared_ptr<const void>> imports;
+			RetiredImports* next = nullptr;
+		};
+		org::runtime::IntrusiveStack<RetiredImports, &RetiredImports::next> retiredImports;
+		std::atomic<std::size_t> retiredImportCount{ 0 };  // for the holder table
 		std::vector<std::shared_ptr<const PlacementPlan>> framePlans;
 		std::vector<ShadingItem> frameShading;
 		std::vector<std::vector<FadeSeedItem>> frameComponentSeeds;  // by coordinator component

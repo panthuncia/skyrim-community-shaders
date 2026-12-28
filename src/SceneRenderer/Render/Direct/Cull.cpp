@@ -37,9 +37,8 @@ namespace SceneRenderer::Direct
 		constexpr std::uint32_t kNoRoot = 0xFFFFFFFFu;
 		constexpr std::uint32_t kNoProgram = 0xFFFFFFFFu;  // must match Portals' kPortalNoProgram
 		constexpr std::uint32_t kDrawAll = 0xFFFFu;
-		// The frustum stamp word holds the stamp in the low 28 bits and the fade test's drop in bit 31.
-		constexpr std::uint32_t kStampMask = 0x0FFFFFFFu;
-		constexpr std::uint32_t kStampFadeHidden = 0x80000000u;
+		constexpr std::uint32_t kStampMask = Draws::kFrustumStampMask;
+		constexpr std::uint32_t kStampFadeHidden = Draws::kFrustumFadeHidden;
 		// Skylighting's occlusion map draws nothing with a bound radius of 32 or less.
 		constexpr float kOcclusionMinRadius = 32.0f;
 
@@ -239,7 +238,7 @@ namespace SceneRenderer::Direct
 			}
 		}
 
-		/** @brief ViewCull.hlsli's ViewCullParabolicMask (FUN_14151a1e0). Keep its sqrt, subtraction order and strict comparisons. */
+		/** @brief ViewCull.hlsli's ViewCullParabolicMask (AE 108609). Keep its sqrt, subtraction order and strict comparisons. */
 		std::uint32_t ParabolicSphereMask(const float a_bound[4], const std::array<float, 4>& a_sphere, const std::array<float, 4>& a_plane, bool a_bothSides)
 		{
 			const float dx = a_bound[0] - a_sphere[0], dy = a_bound[1] - a_sphere[1], dz = a_bound[2] - a_sphere[2];

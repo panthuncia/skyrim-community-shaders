@@ -43,7 +43,7 @@ namespace DCLF
 	};
 
 	/**
-	 * @brief The frame's local spot and point shadow lights, as the main pass's light selection (FUN_1414fcf80) sees them.
+	 * @brief The frame's local spot and point shadow lights, as the main pass's light selection (AE 107784) sees them.
 	 * An object takes a light when that light's cull kept it, except landscape objects skip lights whose +0x61 is clear.
 	 * Light Limit Fix's ShadowBitMask is the OR of the taken lights' maskIndex bits.
 	 */
@@ -81,7 +81,7 @@ namespace DCLF
 		static void AdoptPlainLights(std::shared_ptr<const PlainLights> a_lights);
 
 		/**
-		 * @brief The point light table used without Light Limit Fix, in SetupGeometry's order (FUN_1414df650): shadow lights first, then
+		 * @brief The point light table used without Light Limit Fix, in SetupGeometry's order (AE 107313): shadow lights first, then
 		 * the adopted plain lights, blended to the render's presentation time. Without adopted ones they are read here, except on the render thread.
 		 * When a_capacity is too small, the plain lights nearest to the eye are kept.
 		 * Render thread, after the lights have accumulated.

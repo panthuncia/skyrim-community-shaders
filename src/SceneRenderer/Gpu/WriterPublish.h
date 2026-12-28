@@ -85,7 +85,7 @@ namespace SceneRenderer::WriterPublish
 	// root another caller updated (NiAVObject::Update on its 3D root) or whose geometry FrameValues starts drawing is republished at
 	// the sync point, on the main thread. A record holds, for each geometry FrameValues draws of the actor, the placement row's transform
 	// half (world, previous world, bound) and the skin palette CS computes from the bone world transforms (as the engine's
-	// UpdateSkinInstance does, AE 0x140e4ff90). Geometries are keys only: readers never follow them.
+	// UpdateSkinInstance does, AE 77461). Geometries are keys only: readers never follow them.
 
 	/** @brief What published an actor record. */
 	enum class ActorSource : std::uint8_t

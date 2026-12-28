@@ -60,6 +60,7 @@ struct LocalExposure : public PostProcessFeature
 		float LogLuminanceMax;
 		float Padding1[2];
 	};
+	static_assert(sizeof(LocalExposureCB) == 80 && offsetof(LocalExposureCB, LogLuminanceMax) == 68, "LocalExposure/common.hlsli's LocalExposureConstants has this layout");
 
 	/**
 	 * @brief The constants, latched by the pass (Passes/LocalExposure.cpp).

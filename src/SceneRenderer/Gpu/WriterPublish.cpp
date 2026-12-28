@@ -195,8 +195,8 @@ namespace SceneRenderer::WriterPublish
 #pragma float_control(precise, on, push)
 #pragma STDC FP_CONTRACT OFF
 			/**
-			* @brief One bone's palette rows: a_world * a_skinToBone summed as the engine's NiTransform multiply (AE 0x1402ff370) does, then
-			* stored as UpdateSkinInstance (AE 0x140e4ff90) stores them: rotation times scale, translation in w. Precise, so the bits match.
+			* @brief One bone's palette rows: a_world * a_skinToBone summed as the engine's NiTransform multiply (AE 20324) does, then
+			* stored as UpdateSkinInstance (AE 77461) stores them: rotation times scale, translation in w. Precise, so the bits match.
 			*/
 			void BoneRows(const RE::NiTransform& a_world, const RE::NiTransform& a_skinToBone, std::array<float, 4>* a_out)
 			{
@@ -1148,7 +1148,7 @@ namespace SceneRenderer::WriterPublish
 		stl::detour_thunk<Actors::PlayerUpdate3D>(REL::RelocationID(39446, 40522));
 		// Root updates by other callers publish through SWF_HOOK_OBJECT_UPDATE (SubscribeObjectWriters).
 		if (!Actors::ActorBody::func.address() || !Actors::PlayerUpdate3D::func.address())
-			SKSE::stl::report_and_fail("simulation snapshot: the actor family's writers could not be detoured");
+			::RenderGraph::Fatal("simulation snapshot", "the actor family's writers could not be detoured");
 		logger::info(
 			"[SimPub] actors: publishing at the per-actor world pass job (SE 40367 / AE 41381), the player's 3D update (SE 39446 / AE 40522), "
 			"the sync point's republish, and with HDT-SMP the capture's republish of the actors whose bones it moved");

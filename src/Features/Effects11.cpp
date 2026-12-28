@@ -45,6 +45,11 @@ void Effects11::NoteSettingsWrite()
 	const std::lock_guard lock(s_mutex);
 	auto& settingManager = SettingManager::GetSingleton();
 	std::uint32_t toggles = 0;
+	// With Effects11 off nothing draws the rays, so their textures are not kept.
+	if (!settingManager.GetValue<bool>("UseEffect", "GLOBAL")) {
+		raysToggles = 0;
+		return;
+	}
 	if (settingManager.GetValue<bool>("EnableVolumetricRays", "EFFECT"))
 		toggles |= kVolumetricRaysBit;
 	if (settingManager.GetValue<bool>("EnableSunRays", "EFFECT"))

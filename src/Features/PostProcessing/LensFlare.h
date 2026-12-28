@@ -110,6 +110,7 @@ struct LensFlare : public PostProcessFeature
 		// Per-ghost kernel scales packed as 2 × float4 (Ultra mode)
 		float GhostKernelScalesPacked[8];
 	};
+	static_assert(sizeof(LensFlareCB) == 304 && offsetof(LensFlareCB, GhostKernelScalesPacked) == 272, "LensFlare/lensflare_constants.hlsli has this layout");
 
 	struct DebugSettings
 	{

@@ -29,7 +29,7 @@ struct LandscapeSeamsFix : EngineFix
 {
 	std::string GetName() override { return "Landscape Seams Fix"; }
 
-	void Install() override;
+	Result Install() override;
 
 	static LandscapeSeamsFix& GetInstance();
 	/** @brief Start-up: the fix's rows in the holder table (Snapshot/Holders.h). */

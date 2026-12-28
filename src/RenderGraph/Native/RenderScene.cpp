@@ -1,7 +1,7 @@
 // Native's world frame skeleton driven by CS. See RenderScene.h.
-// Main::RenderScene (AE 1.6.1170 0x140644360, SE 1.5.97 0x1405b1710): the TLS task tag and a flag around the call, the reflections'
+// Main::RenderScene (AE 36558, SE 35559): the TLS task tag and a flag around the call, the reflections'
 // camera (415299), the clear colour, BSShaderManager::State's and the first-person accumulator's eye, AE 107122 (the first-person
-// camera at DrawWorld's eye), the main menu test, then Main::RenderPlayerView (AE 0x1406444b0, SE 0x1405b1860), whose calls the driver
+// camera at DrawWorld's eye), the main menu test, then Main::RenderPlayerView (AE 36559, SE 35560), whose calls the driver
 // follows one by one (offsets below, SE then AE).
 
 #include "RenderGraph/Native/RenderScene.h"

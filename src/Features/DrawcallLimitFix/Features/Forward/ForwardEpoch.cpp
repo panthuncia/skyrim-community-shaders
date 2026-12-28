@@ -47,7 +47,7 @@ namespace DCLF::Features::Forward
 				auto& pipelines = DrawPipelines::Get();
 				pipelines.RequestRefraction();
 				if (resources && resources->refractionNormals && CS_ENGINE_READ(Shaders, RecordTime, globals::game::utilityShader)) {
-					// The engine's write mask for write mode 2 with blending off (FUN_1414b4860). Refraction is outside the deferred pass.
+					// The engine's write mask for write mode 2 with blending off (AE 106599). Refraction is outside the deferred pass.
 					static const std::uint8_t writeMask = [] {
 						D3D11_BLEND_DESC desc{};
 						::RenderGraph::Engine::Pipeline::EngineBlendState(0, 0, 2, 0)->GetDesc(&desc);

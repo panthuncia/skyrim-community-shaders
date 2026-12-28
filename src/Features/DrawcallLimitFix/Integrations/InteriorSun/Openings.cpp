@@ -300,7 +300,8 @@ namespace DCLF::Integrations::InteriorSun::Openings
 				for (const float value : row->world)
 					hash = Mix(hash, std::bit_cast<std::uint32_t>(value));
 				placed->content += hash;
-				// A row without a bound has the largest radius, a hidden one a negative one.
+				// A row without a bound has the largest radius. The hash leaves out whether a row is hidden: only the player's own body
+				// has hidden rows, and a shape that the game hides leaves the shell.
 				if (row->bound[3] > 0.0f && row->bound[3] < 1.0e30f)
 					placed->bounds.push_back({ row->bound[0], row->bound[1], row->bound[2], row->bound[3] });
 			}

@@ -1,4 +1,4 @@
-// The pulled builds' source rewrite. Standard library only, so an offline tool can build it as the game does.
+// The pulled builds' source rewrite. Standard library only: tools/pulled-source builds it, so CI compiles what the game does.
 #include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
 
 #include <cctype>
@@ -151,6 +151,21 @@ namespace SceneRenderer::PulledSource
 			++a_rewrite.samplers;
 		}
 
+		// Whether a line that no rewrite took still declares a register the rows hold. A pulled draw binds nothing there.
+		bool DeclaresRowRegister(const std::string& a_line, const Options& a_options)
+		{
+			static const std::regex declared(R"(\bregister\s*\(\s*([tsb])(\d{1,4})\b)");
+			const std::string code = a_line.substr(0, a_line.find("//"));
+			for (std::sregex_iterator it(code.begin(), code.end(), declared), end; it != end; ++it) {
+				const char kind = (*it)[1].str()[0];
+				const auto slot = std::stoul((*it)[2].str());
+				if (kind == 't' ? MaterialTexture(a_options, slot) || slot == a_options.shadowMaskSlot :
+					kind == 's' ? slot < a_options.samplerSlots :
+								  slot <= 2 || slot == 4)  // DrawPipelinesImpl.h, CheckPulledBindings
+					return true;
+			}
+			return false;
+		}
 	}
 
 	std::unordered_set<std::string> EagerRowNames(const std::vector<std::filesystem::path>& a_files)
@@ -196,7 +211,8 @@ namespace SceneRenderer::PulledSource
 	/**
 	 * @brief Rewrites a shader for a pulled build, so its row inputs are read from the rows the draw's sequence names instead of bound.
 	 * A plain draw call binds once for draws of many pipeline slots, so nothing it binds may come from a row.
-	 * Works line by line so each replacement stays in its #if branch. Returns an error when a block's line is not one it knows.
+	 * Works line by line so each replacement stays in its #if branch. Returns an error for a block's line, or a
+	 * declaration of a register the rows hold, that is not one it knows.
 	 */
 	Result Rewrite(std::string_view a_source, const Options& a_options)
 	{
@@ -211,7 +227,7 @@ namespace SceneRenderer::PulledSource
 		std::string line;
 		auto fail = [&](const std::string& a_line) {
 			Result failed;
-			failed.error = std::format("{} line not understood: {}", rewrite.blockName, a_line);
+			failed.error = std::format("{} block, not understood: {}", rewrite.blockName, a_line);
 			return failed;
 		};
 		while (std::getline(in, line)) {
@@ -235,10 +251,16 @@ namespace SceneRenderer::PulledSource
 				PulledTexture(m, rewrite);
 			} else if (std::regex_match(line, m, sampler) && std::stoul(m[4].str()) < a_options.samplerSlots) {  // s0-s15
 				PulledSampler(m, rewrite);
+			} else if (DeclaresRowRegister(line, a_options)) {
+				Result failed;
+				failed.error = std::format("a declaration of the draw's rows, not understood: {}", line);
+				return failed;
 			} else {
 				out << line << "\n";
 			}
 		}
+		if (rewrite.inBlock)
+			return fail("the file ends inside it");
 		Result result;
 		result.source = out.str();
 		result.textures = rewrite.textures;

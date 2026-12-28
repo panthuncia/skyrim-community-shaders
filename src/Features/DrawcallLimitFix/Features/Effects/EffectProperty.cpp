@@ -39,7 +39,7 @@ namespace DCLF::Features::Effects
 
 	const void* EffectEmissive(const RE::BSShaderProperty& a_property)
 	{
-		// FUN_141480fc0 re-points emittanceColor as it does a Lighting property's emissiveColor.
+		// The engine (AE 105659) re-points emittanceColor as it does a Lighting property's emissiveColor.
 		return static_cast<const RE::BSEffectShaderProperty&>(a_property).emittanceColor;
 	}
 
@@ -72,14 +72,14 @@ namespace DCLF::Features::Effects
 
 	void SampleEffectShading(Api::MaterialPortShading& a_shading)
 	{
-		// As SetupGeometry (0x1414eab10) writes PropertyColor. Alpha is the material's base alpha times the fade node's currentFade.
+		// As SetupGeometry (AE 107527) writes PropertyColor. Alpha is the material's base alpha times the fade node's currentFade.
 		// Free: the inputs are the property's record, taken in its write hooks; otherwise they are read here.
 		const auto inputs = a_shading.inputs ? *a_shading.inputs : ReadShadingInputs(a_shading.property);
 		auto& row = a_shading.out;
 		auto& shading = row.shading;
 		shading.materialData[0] = shading.materialData[1] = 0.0f;
 		shading.materialData[2] = a_shading.member && inputs.hasMaterial ? inputs.materialAlpha : inputs.alpha;
-		// 1 picks the cloud light, as FUN_1414fcf80 does for a kCloudLOD property. 0 picks the sun.
+		// 1 picks the cloud light, as the engine's light choice (AE 107784) does for a kCloudLOD property. 0 picks the sun.
 		const bool cloudLight = (inputs.flags & static_cast<std::uint64_t>(RE::BSShaderProperty::EShaderPropertyFlag::kCloudLOD)) != 0;
 		shading.materialData[3] = cloudLight ? 1.0f : 0.0f;
 		shading.emitColor[0] = inputs.hasEmissive ? inputs.emissive[0] : 1.0f;

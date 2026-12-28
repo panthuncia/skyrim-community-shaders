@@ -24,6 +24,17 @@ namespace SceneRenderer
 		Count
 	};
 
+	/** @brief The timed parts of a main epoch's commit on the render thread, in the order the report prints them. */
+	enum class CommitPart : std::uint8_t
+	{
+		FrameTextures,
+		FrameBlocks,
+		Uploads,
+		Rest,
+		Count
+	};
+	inline constexpr std::array<const char*, static_cast<std::size_t>(CommitPart::Count)> kCommitPartNames{ "frame textures and patches", "frame blocks", "payload uploads", "rest" };
+
 	/** @brief The main epochs' counters, per report interval unless noted. */
 	struct IndirectDrawStats
 	{
@@ -37,7 +48,7 @@ namespace SceneRenderer
 		std::uint64_t uploadBytes = 0;  // last epoch
 		double cpuMs = 0.0;             // last epoch, assembly and epoch
 		// The render thread's part of the main epochs, summed since the last report, by stage.
-		std::array<double, 7> commitUs{};
+		std::array<double, static_cast<std::size_t>(CommitPart::Count)> commitUs{};
 		std::uint32_t commitEpochs = 0;
 		std::uint32_t notReady = 0;  // epochs skipped (mirrors, targets or pipelines not ready)
 		// Frame textures (t16 up) a record reads that the pass had not bound at the commit, last epoch.
@@ -66,7 +77,7 @@ namespace SceneRenderer
 		std::uint32_t terrainNearTested = 0, terrainNear = 0, terrainCpuTested = 0, terrainCpuNear = 0;
 		bool terrainCpu = false;
 		// Colour draws dropped: no bucket for their set index, or the bucket was full.
-		std::uint32_t classUnplanned = 0, classOverflow = 0;
+		std::uint32_t unplannedDraws = 0, bucketOverflow = 0;
 		// Deferred range inputs through the culling, and their draws dropped for want of a bucket or room.
 		std::uint32_t deferredTested = 0, deferredInView = 0, deferredOccluded = 0, deferredDropped = 0;
 		// Inputs found under a fade root, and those dropped past their fade-out distance.
@@ -124,7 +135,7 @@ namespace SceneRenderer
 		// GPU culling counters of one sampled view, read back a few frames after its epoch.
 		std::uint32_t cullDrawn = 0, cullRejected = 0, cullTested = 0;
 		// The sampled view's caster inputs and the ones dropped before culling, by reason.
-		std::uint32_t cullClass = 0, cullSunEntryOut = 0, cullMinRadius = 0, cullRootFading = 0, cullRowsLost = 0;
+		std::uint32_t cullCasters = 0, cullSunEntryOut = 0, cullMinRadius = 0, cullRootFading = 0, cullRowsLost = 0;
 		std::uint32_t cullSampledView = ~0u, cullSampledMode = 0;
 		// Casters per render mode at the last epoch, and set members a mode could not draw. The latter is a defect.
 		std::array<std::uint32_t, 3> casters{};

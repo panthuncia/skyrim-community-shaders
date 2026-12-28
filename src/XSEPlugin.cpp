@@ -8,6 +8,7 @@
 #include "Diagnostics/Sections/RadeonPanel.h"
 #include "Diagnostics/Sections/Recovery.h"
 #include "Diagnostics/Sections/Sections.h"
+#include "EngineFix.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/GraphicsAPI.h"
@@ -27,7 +28,7 @@
 #include "NativeMenu/NativeMenu.h"
 #include "Presets/UnifiedPresetCatalog.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/DeviceLoss.h"
 #include "RenderGraph/Native/Native.h"
@@ -113,6 +114,8 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	CrashDump::Start();
 	logger::info("Loaded {} {} (build {})", Plugin::NAME, Plugin::VERSION.string(), Plugin::BUILD_DESCRIBE);
 	UsePixelSizes();
+	// Before the first message a player can get.
+	I18n::GetSingleton()->InitEarly();
 	// The renderer does not support VR's engine loop, and there is no other one. Before anything of CS's is installed.
 	if (REL::Module::IsVR())
 		RenderGraph::Fatal("Skyrim VR", "Community Shaders has no renderer for this game",
@@ -183,9 +186,6 @@ SKSE_PLUGIN_QUERY(const SKSE::QueryInterface*, SKSE::PluginInfo* pluginInfo)
 
 void MessageHandler(SKSE::MessagingInterface::Message* message)
 {
-	// DCLF's features registered their switches at kPostPostLoad: the names read before that are checked now.
-	if (message->type == SKSE::MessagingInterface::kDataLoaded)
-		SwitchRegistry::CheckPendingReads();
 	switch (message->type) {
 	case SKSE::MessagingInterface::kPreLoadGame:
 	case SKSE::MessagingInterface::kNewGame:
@@ -254,6 +254,8 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 		}
 	case SKSE::MessagingInterface::kDataLoaded:
 		{
+			// The scene renderer's features registered their switches at kPostPostLoad: the names read before that are checked now.
+			SwitchRegistry::CheckPendingReads();
 			CrashDump::KeepFilter();
 			for (auto it = errors.begin(); it != errors.end(); ++it) {
 				auto& errorMessage = *it;
@@ -294,6 +296,11 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 
 				Feature::ForEachLoadedFeature("DataLoaded", [](Feature* feature) { feature->DataLoaded(); });
 				Snapshot::EngineReads::InstallExitReport();
+				// Every hook is in by now. One that finds no room ends the game.
+				if (const auto left = SKSE::GetTrampoline().free_size(); left < 512)
+					logger::warn("[Hooks] only {} bytes are left in the trampoline: raise the size in AllocTrampoline", left);
+				else
+					logger::info("[Hooks] {} bytes are left in the trampoline", left);
 
 				NativeMenu::Register();
 			}
@@ -326,8 +333,8 @@ bool Load()
 
 	auto state = globals::state;
 
-	// Initialize i18n system (loads English fallback and discovers available locales)
-	I18n::GetSingleton()->Init();
+	// InitEarly's own lines went to the log that SKSE::Init replaced.
+	logger::info("[I18n] Language: {}", I18n::GetSingleton()->GetCurrentLocale());
 
 	state->Load();
 	state->LoadTheme();  // Load the active theme preset
@@ -406,15 +413,6 @@ bool Load()
 
 	if (!LoadLibrary(L"Data/SKSE/Plugins/EngineFixes.dll")) {
 		pushMissingDllError(stl::utf16_to_utf8(L"Data/SKSE/Plugins/EngineFixes.dll").value_or("<unicode conversion error>"s));
-	}
-
-	// Empty RequiredDLLs array, if necessary we can add a dll here in the future without needing to modify the plugin loading logic.
-	const std::array<LPCWSTR, 0> requiredDLLs{};
-
-	for (const auto dll : requiredDLLs) {
-		if (!LoadLibrary(dll)) {
-			pushMissingDllError(stl::utf16_to_utf8(dll).value_or("<unicode conversion error>"s));
-		}
 	}
 
 	if (errors.empty()) {

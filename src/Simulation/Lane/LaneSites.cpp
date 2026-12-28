@@ -21,6 +21,44 @@ namespace Simulation::Lane
 
 	namespace detail
 	{
+		/** @brief Main::Update's calls that run on lane passes only (LaneCall). The last five exist on AE only. */
+		enum class Call
+		{
+			StartFrameJobs,
+			Trees,
+			WaitForList1,
+			Projectiles,
+			Hazards,
+			MagicCasters,
+			ImageSpace,  // SE only: AE's block has ImageSpaceGate
+			ScreenSplatter,
+			Grid,
+			PendingProjectiles,
+			TempNodes,
+			ProcessLists,
+			LevelChecks,
+			MoveQueue,
+			PackageLocations,
+			AnimPositions,
+			SyncPositions,
+			Count
+		};
+		/** @brief The same for the calls that take the delta (LaneCallDelta). */
+		enum class DeltaCall
+		{
+			InterfaceEffects,
+			TempEffects,
+			Count
+		};
+		/** @brief The player's parts in the frame jobs (PlayerInChain). */
+		enum class PlayerPart
+		{
+			Animation,
+			Movement,
+			Update3D,
+			Equips
+		};
+
 		/** @brief A call or jump site: SE function id and offset, AE function id and offset (the same on AE 1.6.1170 and 1.7.104). */
 		std::uintptr_t At(int a_seFn, std::ptrdiff_t a_seOff, int a_aeFn, std::ptrdiff_t a_aeOff)
 		{
@@ -134,7 +172,7 @@ namespace Simulation::Lane
 		};
 
 		/** @brief A lane call site with integer arguments: skipped on a main-only pass. Main thread. */
-		template <int N>
+		template <Call C>
 		struct LaneCall
 		{
 			static std::uintptr_t thunk(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d)
@@ -147,13 +185,13 @@ namespace Simulation::Lane
 		};
 
 		/** @brief A lane call site whose second argument is the delta in XMM1. */
-		template <int N>
+		template <DeltaCall C>
 		struct LaneCallDelta
 		{
 			static void thunk(void* a_this, float a_delta)
 			{
 				// The temp effects' call (SE +0x53C / AE +0x8E6): HDT-SMP's read window opens here, for its bone writes at +0x9DC, until the capture.
-				if constexpr (N == 1)
+				if constexpr (C == DeltaCall::TempEffects)
 					Tail::OpenWindow(Tail::WindowSite::TempEffects);
 				if (g_mainOnly)
 					return;
@@ -175,7 +213,7 @@ namespace Simulation::Lane
 		};
 
 		/** @brief A player part inside the frame jobs: skipped while the main thread runs it. Job threads. */
-		template <int N>
+		template <PlayerPart P>
 		struct PlayerInChain
 		{
 			static std::uintptr_t thunk(std::uintptr_t a, std::uintptr_t b, std::uintptr_t c, std::uintptr_t d)
@@ -201,6 +239,8 @@ namespace Simulation::Lane
 
 		// The shader timers' callback (SE 527658 / AE 414570): Main::GetShaderTimerValue. Its deltas (timers 1 and 3) are the main
 		// iteration's on a lane pass, so the wind timer and the shaders step once per pass by the pass's time.
+		// The callback returns one of the two globals unchanged, so the comparison is exact. While both are equal the game runs at normal
+		// speed, and the pass's two times are equal too.
 		using ShaderTimerFn = float (*)(std::int32_t, bool);
 		ShaderTimerFn g_shaderTimer = nullptr;
 		float ShaderTimer(std::int32_t a_index, bool a_menu)
@@ -345,37 +385,37 @@ namespace Simulation::Lane
 				"does not run");
 
 		stl::write_thunk_call<ClearLists>(clear.at);
-		stl::write_thunk_call<LaneCall<0>>(start.at);
+		stl::write_thunk_call<LaneCall<Call::StartFrameJobs>>(start.at);
 		stl::write_thunk_call<UpdatePlayer>(player.at);
-		stl::write_thunk_call<LaneCall<1>>(trees.at);
-		stl::write_thunk_call<LaneCall<2>>(w1.at);
-		stl::write_thunk_call<LaneCall<3>>(projectiles.at);
-		stl::write_thunk_call<LaneCall<4>>(hazards.at);
-		stl::write_thunk_call<LaneCall<5>>(casters.at);
+		stl::write_thunk_call<LaneCall<Call::Trees>>(trees.at);
+		stl::write_thunk_call<LaneCall<Call::WaitForList1>>(w1.at);
+		stl::write_thunk_call<LaneCall<Call::Projectiles>>(projectiles.at);
+		stl::write_thunk_call<LaneCall<Call::Hazards>>(hazards.at);
+		stl::write_thunk_call<LaneCall<Call::MagicCasters>>(casters.at);
 		if (ae)
 			stl::write_thunk_call<ImageSpaceGate>(imageSpace.at);
 		else
-			stl::write_thunk_call<LaneCall<6>>(imageSpace.at);
-		stl::write_thunk_call<LaneCall<7>>(splatter.at);
-		stl::write_thunk_call<LaneCallDelta<0>>(interfaceEffects.at);
-		stl::write_thunk_call<LaneCall<8>>(grid.at);
-		stl::write_thunk_call<LaneCallDelta<1>>(tempEffects.at);
-		stl::write_thunk_call<LaneCall<9>>(finishProjectiles.at);
-		stl::write_thunk_call<LaneCall<10>>(tempNodes.at);
+			stl::write_thunk_call<LaneCall<Call::ImageSpace>>(imageSpace.at);
+		stl::write_thunk_call<LaneCall<Call::ScreenSplatter>>(splatter.at);
+		stl::write_thunk_call<LaneCallDelta<DeltaCall::InterfaceEffects>>(interfaceEffects.at);
+		stl::write_thunk_call<LaneCall<Call::Grid>>(grid.at);
+		stl::write_thunk_call<LaneCallDelta<DeltaCall::TempEffects>>(tempEffects.at);
+		stl::write_thunk_call<LaneCall<Call::PendingProjectiles>>(finishProjectiles.at);
+		stl::write_thunk_call<LaneCall<Call::TempNodes>>(tempNodes.at);
 		stl::write_thunk_call<TimeManager>(timeManager.at);
-		stl::write_thunk_call<LaneCall<11>>(lists[0].at);
+		stl::write_thunk_call<LaneCall<Call::ProcessLists>>(lists[0].at);
 		if (ae) {
-			stl::write_thunk_call<LaneCall<12>>(lists[1].at);
-			stl::write_thunk_call<LaneCall<13>>(lists[2].at);
-			stl::write_thunk_call<LaneCall<14>>(lists[3].at);
-			stl::write_thunk_call<LaneCall<15>>(lists[4].at);
-			stl::write_thunk_call<LaneCall<16>>(lists[5].at);
+			stl::write_thunk_call<LaneCall<Call::LevelChecks>>(lists[1].at);
+			stl::write_thunk_call<LaneCall<Call::MoveQueue>>(lists[2].at);
+			stl::write_thunk_call<LaneCall<Call::PackageLocations>>(lists[3].at);
+			stl::write_thunk_call<LaneCall<Call::AnimPositions>>(lists[4].at);
+			stl::write_thunk_call<LaneCall<Call::SyncPositions>>(lists[5].at);
 		}
-		stl::write_thunk_jmp<PlayerInChain<0>>(playerAnim.at);
+		stl::write_thunk_jmp<PlayerInChain<PlayerPart::Animation>>(playerAnim.at);
 		stl::write_thunk_call<FootIk::Clear>(footIkClear.at);
-		stl::write_thunk_call<PlayerInChain<1>>(playerMove.at);
-		stl::write_thunk_call<PlayerInChain<2>>(player3D.at);
-		stl::write_thunk_call<PlayerInChain<3>>(playerEquips.at);
+		stl::write_thunk_call<PlayerInChain<PlayerPart::Movement>>(playerMove.at);
+		stl::write_thunk_call<PlayerInChain<PlayerPart::Update3D>>(player3D.at);
+		stl::write_thunk_call<PlayerInChain<PlayerPart::Equips>>(playerEquips.at);
 		stl::write_thunk_call<Player3DWait>(player3DWait.at);
 		// First at the frame-job wait: the deferred time manager must run before the per-iteration sky and grass jobs read the delta.
 		if (!RenderGraph::Engine::MainTick::AddFirst("the simulation lane's sync point", AtFrameJobsJoined))

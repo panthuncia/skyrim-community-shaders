@@ -24,7 +24,7 @@ permissions:
 
 jobs:
     unit-tests:
-        name: Scene settings generator and policy tests
+        name: Python tests
         if: ${{ !github.event.pull_request.draft }}
         runs-on: ubuntu-latest
         steps:

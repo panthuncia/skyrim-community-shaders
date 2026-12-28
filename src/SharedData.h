@@ -37,6 +37,7 @@ struct alignas(16) SharedDataCB
 	float PreExposureHistoryRatio = 1.0f;
 };
 STATIC_ASSERT_ALIGNAS_16(SharedDataCB);
+static_assert(sizeof(SharedDataCB) == 688 && offsetof(SharedDataCB, PreExposureHistoryRatio) == 684, "Common/SharedData.hlsli's SharedData has this layout");
 
 struct SharedLighting
 {

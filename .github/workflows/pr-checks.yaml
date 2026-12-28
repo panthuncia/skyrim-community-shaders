@@ -28,6 +28,14 @@ on:
             - "src/Features/**"
             - "package/Shaders/**"
             - "tests/**/CMakeLists.txt"
+            - "tools/build-dxvk.ps1"
+            - "tools/build-streamline.ps1"
+            - "tools/stage-dxvk-dlls.ps1"
+            - "tools/validate-shaders.py"
+            - "tools/validate_changed_shaders.py"
+            - "tools/check-dual-target-shaders.py"
+            - "tools/pulled-source/**"
+            - "tools/shader-check/**"
             - ".github/configs/**"
 
 # Least-privilege defaults; individual jobs override where needed.
@@ -85,7 +93,13 @@ jobs:
                         - 'vcpkg-configuration.json'
                         - '.gitmodules'
                         - 'extern/**'
+                        - 'cmake/**'
                         - 'tests/**/CMakeLists.txt'
+                        - 'tools/build-dxvk.ps1'
+                        - 'tools/build-streamline.ps1'
+                        - 'tools/stage-dxvk-dlls.ps1'
+                        # CMake builds it into the plugin.
+                        - 'tools/shader-check/**'
                       cmake:
                         - 'CMakeLists.txt'
                         - 'CMakePresets.json'
@@ -104,6 +118,8 @@ jobs:
                         # The sweep runs from the PR checkout, and reads from the C++ sources
                         # which shader files the code names.
                         - 'tools/validate-shaders.py'
+                        - 'tools/pulled-source/**'
+                        - 'tools/shader-check/**'
                         - 'tools/check-dual-target-shaders.py'
                         - 'tools/validate_changed_shaders.py'
                         - 'src/**'

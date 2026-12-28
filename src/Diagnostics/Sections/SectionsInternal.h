@@ -31,6 +31,9 @@ namespace Diagnostics::Sections
 	/** @brief A file's text, only its head and tail when it is longer than both. Nothing when it cannot be read. Any thread. */
 	std::optional<std::string> ReadClipped(const std::filesystem::path& a_path);
 
+	/** @brief shader-variants/: the lists of shaders and pipelines this player's game used (Util::CompiledShaders::VariantLists). */
+	void WriteVariantLists(Capture::Writer& a_writer);
+
 	void InstallHost();
 	void RegisterEnvironment();
 	void RegisterFrameCapture();

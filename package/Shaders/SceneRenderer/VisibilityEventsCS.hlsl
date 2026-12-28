@@ -11,6 +11,7 @@
 // Both kinds of word also carry the reset epoch they were reported in. The host raises it when its decoder starts again (a new
 // world, grown words), and a word of an earlier epoch counts as never reported.
 
+#include "SceneRenderer/BuildDrawsLatch.hlsli"
 #include "SceneRenderer/FadeRoots.hlsli"
 
 // Must match VisibilityEventsConstants in GpuLayouts.h.
@@ -28,18 +29,18 @@ cbuffer VisibilityEventsConstants : register(b0)
 	uint ObjectSlots;          // object threads, the scene's object capacity
 }
 
-static const uint kNoObject = 0xFFFFFFFFu;
+static const uint kNoObject = 0xFFFFFFFFu;  // Mirrors Fades::kNoObject
 // The stamp in the low 28 bits, the fade drop in bit 31.
-static const uint kFrustumStampMask = 0x0FFFFFFFu;
-static const uint kFrustumFadeHidden = 0x80000000u;
+static const uint kFrustumStampMask = 0x0FFFFFFFu;   // Mirrors kFrustumStampMask
+static const uint kFrustumFadeHidden = 0x80000000u;  // Mirrors kFrustumFadeHidden
 // A four-word header with the appended count, which may pass capacity, the run's stamp and the reset epoch, which the host writes.
 // Then four words per event.
-static const uint kHeaderWords = 4;
-static const uint kKindRoot = 0;
-static const uint kKindObject = 1;
-static const uint kBitVisible = 1u << 0;     // root InView, or an object stamped and not fade-hidden
-static const uint kBitVerdict = 1u << 2;     // FadeStateCS updated the root's listing this frame
-static const uint kBitFadeHidden = 1u << 3;  // an object stamped in view but dropped by its root's fade
+static const uint kHeaderWords = 4;  // Mirrors kVisibilityEventHeaderWords
+static const uint kKindRoot = 0;     // Mirrors kVisibilityKindRoot
+static const uint kKindObject = 1;   // Mirrors kVisibilityKindObject
+static const uint kBitVisible = 1u << 0;     // Mirrors kVisibilityBitVisible. Root InView, or an object stamped and not fade-hidden
+static const uint kBitVerdict = 1u << 2;     // Mirrors kVisibilityBitVerdict. FadeStateCS updated the root's listing this frame
+static const uint kBitFadeHidden = 1u << 3;  // Mirrors kVisibilityBitFadeHidden. An object stamped in view but dropped by its root's fade
 // A reported word: the bits, and the reset epoch above them.
 static const uint kReportedEpochShift = 4;
 static const uint kReportedBits = (1u << kReportedEpochShift) - 1u;

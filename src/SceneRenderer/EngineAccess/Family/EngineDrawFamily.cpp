@@ -40,7 +40,7 @@ namespace SceneRenderer::Family
 {
 	namespace
 	{
-		// CreateDepthBiasViewportOffsets' table (SE 0x141794530, AE 0x1419db270). A bias mode takes its entry off the maximum depth.
+		// CreateDepthBiasViewportOffsets' table (SE 288654, AE 238731). A bias mode takes its entry off the maximum depth.
 		constexpr std::array<float, 12> kBiasViewportOffsets{ 0.0f, 1.5e-5f, 0.0f, 0.0f, 0.0f, 0.0f, 2.6e-5f, 1.5e-5f, 2.8e-5f, 1.7e-5f, 3e-5f, 1.9e-5f };
 
 		struct Setup
@@ -103,6 +103,14 @@ namespace SceneRenderer::Family
 		default:
 			return "none";
 		}
+	}
+
+	std::uint64_t VertexDescOf(const RE::BSShader& a_shader, std::uint32_t a_descriptor)
+	{
+		for (const auto& entry : a_shader.vertexShaders)
+			if (entry && entry->id == a_descriptor)
+				return entry->vertexDesc;
+		return 0;
 	}
 
 	GeometryResult LatchGeometry(const TriShape* a_shape, std::uint32_t a_start, std::uint32_t a_triangles, std::uint64_t a_shaderVertexDesc,
@@ -280,11 +288,14 @@ namespace SceneRenderer::Family
 		return ids;
 	}
 
-	bool DrawnLater(std::string_view a_why) { return a_why.find(DCLF::GpuTextures::kLaterBatch) != std::string_view::npos; }
-
-	void RefusalLog::Report(std::string_view a_reason, std::string_view a_detail)
+	PassResult ResultOf(const Util::Outcome& a_failure)
 	{
-		if (DrawnLater(a_reason) || DrawnLater(a_detail)) {
+		return DCLF::GpuTextures::OnItsWay(a_failure) ? PassResult::LeftOut : PassResult::Failed;
+	}
+
+	void RefusalLog::Report(PassResult a_result, std::string_view a_reason, std::string_view a_detail)
+	{
+		if (a_result == PassResult::LeftOut) {
 			(void)later.Report(a_reason, a_detail);
 			LoadHold::NoteLag();
 			return;
@@ -585,15 +596,5 @@ namespace SceneRenderer::Family
 	std::size_t RecentOwners::Held()
 	{
 		return Recent().current.size() + Recent().previous.size();
-	}
-
-	void MarkRefractionNormals()
-	{
-		static constexpr Engine::Offset kNormalsBegun{ { 415291 }, { 528345 } };  // Byte. Set once the normals are cleared this frame.
-		static constexpr Engine::Offset kNormalsDrawn{ { 415292 }, { 528346 } };  // Byte. ISRefraction's IsActive reads it.
-		static REL::Relocation<std::uint8_t*> normalsBegun{ REL::Offset(kNormalsBegun) };
-		static REL::Relocation<std::uint8_t*> normalsDrawn{ REL::Offset(kNormalsDrawn) };
-		*normalsBegun = 1;
-		*normalsDrawn = 1;
 	}
 }

@@ -17,7 +17,7 @@ namespace SceneRenderer
 	/**
 	 * @brief Placement rows for geometry under NiBillboardNodes, which DCLF turns to the camera each render draws with.
 	 *
-	 * The engine turns a billboard during culling (NiBillboardNode::OnVisible, 0x140d3f720), so the worlds below one are those of
+	 * The engine turns a billboard during culling (NiBillboardNode::OnVisible, AE 71063), so the worlds below one are those of
 	 * whichever camera culled it last. DCLF reads none of them. A sample holds what the turn starts from, and the frame values' upload
 	 * turns it, after the presentation blend and with the render's drawn camera, so every pass reads one finished row.
 	 *
@@ -28,7 +28,7 @@ namespace SceneRenderer
 		/** @brief An NiBillboardNode's face mode, userFlags (+0x128) & 7. */
 		std::uint32_t BillboardFaceMode(const void* a_node);
 
-		/** @brief A camera's world axes and position, as 0x140d3e650 reads them: its rotation's columns are forward, up and right. */
+		/** @brief A camera's world axes and position, as AE 71061 reads them: its rotation's columns are forward, up and right. */
 		struct Viewer
 		{
 			RE::NiPoint3 forward, up, right, eye;
@@ -40,7 +40,7 @@ namespace SceneRenderer
 			}
 		};
 
-		/** @brief A billboard node's rotation as 0x140d3e650 turns it to a camera, from its rotation and place before the turn. */
+		/** @brief A billboard node's rotation as AE 71061 turns it to a camera, from its rotation and place before the turn. */
 		RE::NiMatrix3 TurnedRotation(const RE::NiMatrix3& a_base, const RE::NiPoint3& a_pivot, std::uint32_t a_mode, const Viewer& a_camera);
 
 		/**

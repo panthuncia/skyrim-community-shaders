@@ -46,7 +46,7 @@ namespace RenderGraph::Engine::ImageSpace
 {
 	namespace
 	{
-		/** @brief The first level whose source height is at most 16 (RenderSSAO, SE 0x1412ebd70), at the height of kSAO_CAMERAZ, a_main. 0 for none. */
+		/** @brief The first level whose source height is at most 16 (RenderSSAO, SE 100520), at the height of kSAO_CAMERAZ, a_main. 0 for none. */
 		std::uint32_t ContrastLevel(std::uint32_t a_levels, const Engine::Targets::Shape& a_main)
 		{
 			const auto height = a_main.height;
@@ -358,14 +358,10 @@ namespace RenderGraph::Engine::ImageSpace
 				std::string error;
 				auto spec = MakeStepSpec(step.desc, part.count, error);
 				if (!spec) {
-					logger::info("[ORG] ImageSpace: world step {} has no pass ({})", step.desc.name, error);
+					logger::info("[ORG] ImageSpace: world step {} has no pass in this setup ({})", step.desc.name, error);
 					continue;
 				}
 				const auto entry = AddStep(*table, p, step.key, spec);
-				if (entry == kGateEntries) {
-					logger::error("[ORG] ImageSpace: the world steps do not fit a stage's rows; {} has no pass", step.desc.name);
-					continue;
-				}
 				passes.push_back(StepPassDesc(table, p, entry, client, spec));
 			}
 			auto desc = PartClientDesc(partIndex, std::move(passes));

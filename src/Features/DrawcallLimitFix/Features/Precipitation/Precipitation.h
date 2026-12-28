@@ -7,13 +7,13 @@
 // The game half takes the precipitation geometry into the frame ticket, and the render half computes each pass's constants and draws
 // them through the family's client after the forward epoch (PrecipitationNative.cpp).
 
-#include "Features/DrawcallLimitFix/Features/Water/Water.h"
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
+#include "SceneRenderer/EngineAccess/Family/LitHeaders.h"
 
 #include <d3d11.h>
 #include <winrt/base.h>
@@ -84,8 +84,8 @@ namespace DCLF::Features::Precipitation
 	struct DrawLatch
 	{
 		DrawConstants constants;
-		std::byte strictLights[Water::kStrictLightBytes];
-		std::byte directionalShadow[Water::kDirectionalShadowBytes];
+		std::byte strictLights[Family::LitHeaders::kStrictLightBytes];
+		std::byte directionalShadow[Family::LitHeaders::kDirectionalShadowBytes];
 	};
 	static_assert(sizeof(DrawLatch) % 16 == 0, "a draw's latch region keeps 16-byte rows");
 
@@ -99,11 +99,11 @@ namespace DCLF::Features::Precipitation
 		DrawLatch latch{};
 	};
 
-	/** @brief A draw's run. Particle.hlsl's push block uses the water's header layout. */
+	/** @brief A draw's run. Its headers are Family::LitHeaders'. */
 	struct Run
 	{
 		std::vector<Draw> draws;
-		std::array<std::uint32_t, Water::kHeaderRegisters.size()> headerIndices{};
+		std::array<std::uint32_t, Family::LitHeaders::kRegisters.size()> headerIndices{};
 		Family::Owners owners;
 	};
 
@@ -133,7 +133,7 @@ namespace DCLF::Features::Precipitation
 		/** @brief How the client reads the published id a bound header or slot exports. */
 		Family::InputResult ReadPublished(std::string_view a_id, std::uint32_t& a_index);
 		/** @brief The program for a key, or null. a_building is set true when null means it is still building on the program service. */
-		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building);
+		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building);
 		/** @brief Keeps a refused draw's imports and leases as long as a run's. */
 		void Keep(Family::Owners&& a_owners);
 		/** @brief Runs the anchor with a_run's draws. False means they were not drawn, and that is logged. */

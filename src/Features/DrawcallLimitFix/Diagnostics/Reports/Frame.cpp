@@ -203,11 +203,9 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 			logger::warn("[DCLF] frame textures (last colour epoch): {} reads of registers the commit could not resolve, which read zero:{}", draws.frameTexturesMissing, registers);
 		}
 		if (draws.commitEpochs) {
-			static constexpr std::array<const char*, 7> kCommitParts{ "join", "lookups", "frame textures and patches", "frame blocks",
-				"payload uploads", "drawn set", "rest" };
 			std::string commitParts;
-			for (std::size_t i = 0; i < kCommitParts.size(); ++i)
-				commitParts += fmt::format("{}{} {:.1f}", commitParts.empty() ? "" : ", ", kCommitParts[i], draws.commitUs[i] / draws.commitEpochs);
+			for (std::size_t i = 0; i < SceneRenderer::kCommitPartNames.size(); ++i)
+				commitParts += fmt::format("{}{} {:.1f}", commitParts.empty() ? "" : ", ", SceneRenderer::kCommitPartNames[i], draws.commitUs[i] / draws.commitEpochs);
 			logger::info("[DCLF] main epoch commit on the render thread, us per epoch over {} epochs: {}", draws.commitEpochs, commitParts);
 			SceneRenderer::IndirectDraws::Get().ResetCommitTimings();
 		}
@@ -227,11 +225,11 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 				shadow.executeMs / frames);
 			if (shadow.views)
 				logger::info("{}", SceneRenderer::IndirectDraws::Get().ShadowCapabilityReport());
-			if (shadow.cullTested || shadow.cullClass)
+			if (shadow.cullTested || shadow.cullCasters)
 				logger::info(
 					"[DCLF] shadow culling (view {} mode {:#x}, sampled): {} of the caster class, {} outside the sun's entry, {} small, {} under a fading root; "
 					"{} tested, {} drawn, {} rejected by the frustum, {} lost for want of a caster row",
-					shadow.cullSampledView, shadow.cullSampledMode, shadow.cullClass, shadow.cullSunEntryOut, shadow.cullMinRadius, shadow.cullRootFading,
+					shadow.cullSampledView, shadow.cullSampledMode, shadow.cullCasters, shadow.cullSunEntryOut, shadow.cullMinRadius, shadow.cullRootFading,
 					shadow.cullTested, shadow.cullDrawn, shadow.cullRejected, shadow.cullRowsLost);
 			logger::info("[DCLF] shadow views by the set: the set's casters {} / {} / {} (plain / clamped / paraboloid, last epoch); {} members a shadow build could not draw{}{}; {} face regions uploaded",
 				shadow.casters[0], shadow.casters[1], shadow.casters[2], shadow.setWaiting, shadow.setWaiting ? " <- SET SHADOW" : "",
@@ -264,8 +262,8 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 										(draws.terrainNearTested == draws.terrainCpuTested && draws.terrainNear == draws.terrainCpuNear) ? " <- OK" : " <- TB NEAR"));
 		// Colour draws dropped for want of a bucket or room. There must be none.
 		if (indirect.ready)
-			logger::info("[DCLF] plain buckets (sampled frame): {} colour draws without a bucket, {} past their bucket's capacity{}", draws.classUnplanned,
-				draws.classOverflow, draws.classUnplanned || draws.classOverflow ? " <- BUCKET DROP" : " <- OK");
+			logger::info("[DCLF] plain buckets (sampled frame): {} colour draws without a bucket, {} past their bucket's capacity{}", draws.unplannedDraws,
+				draws.bucketOverflow, draws.unplannedDraws || draws.bucketOverflow ? " <- BUCKET DROP" : " <- OK");
 		// Printed only while a deferred range has inputs.
 		if (draws.deferredTested || draws.deferredDropped)
 			logger::info("[DCLF] deferred ranges (sampled frame): {} inputs tested, {} in the frustum, {} occluded, {} draws dropped (no bucket or no room){}",

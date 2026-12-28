@@ -32,6 +32,7 @@
 #include "SceneRenderer/Extensions/VertexStreams.h"
 #include "SceneRenderer/Extensions/ViewCommon.h"
 #include "SceneRenderer/Extensions/Views.h"
+#include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Settings/Switches.h"
@@ -419,6 +420,10 @@ namespace SceneRenderer::Extensions
 						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} takes t{}-t{}, which overlap {}'s", a_who, a_contributor.name,
 																	   registers.front(), registers.back(), other.name));
 			// The feature texture slots are frozen by the row header and the HLSL decode.
+			constexpr std::uint32_t first = PulledSource::kFirstFeatureTexture, end = first + kFeatureTextureSlots;
+			if (!registers.empty() && (registers.front() < first || registers.back() >= end))
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} takes t{}-t{}, outside the features' t{}-t{}", a_who, a_contributor.name,
+															   registers.front(), registers.back(), first, end - 1));
 			if (a_lists.materialTextureRegisters + registers.size() > kFeatureTextureSlots)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s material contributor {} takes registers past kFeatureTextureSlots", a_who, a_contributor.name));
 			if (a_lists.materialWitnessWords + a_contributor.witnessWords > kMaterialContributorWitnessWords)

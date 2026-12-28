@@ -110,7 +110,7 @@ namespace DCLF::Features::Water::WaterScene
 			out.layerSlot = state.layerSlot;
 			out.reason = state.reason;
 			out.veto = state.veto;
-			out.waitCause = state.waitCause;
+			out.waiting = state.waiting;
 			out.waitWhy = state.waitWhy;
 			out.classified = state.classified;
 			out.leafWaiting = state.leafWaiting;
@@ -144,6 +144,7 @@ namespace DCLF::Features::Water::WaterScene
 			return out;
 		}
 
+		// The component's state is in the pool, so this only has to be not null.
 		std::shared_ptr<void> MakeCensusComponent() { return std::make_shared<int>(0); }
 
 		void WalkEnded(const Api::CoordinatorComponentContext& a_context)

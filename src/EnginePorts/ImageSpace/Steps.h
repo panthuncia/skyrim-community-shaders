@@ -2,12 +2,17 @@
 
 // Step groups: what the world, post chain, start and menu steps share. A step is one engine ImageSpace effect draw as a CS pass,
 // held by a CS stage. CS computes its rows and stages them for the pass (StepSource.h).
+//
+// Who writes the state. Chain(), World(), Menu(), Start(), NativeSteps::Get() and NativePost::R() are the render owner's: the game thread
+// hands over its values in the snapshot's ImageSpace block and touches none of them. So is IS(), but for what Setup fills and the flow map's
+// two fields, which MakeFlowMap and PublishFlowMap set on the main thread. A StepGroup's builds are made on the render thread.
 
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/StepKeys.h"
 #include "EnginePorts/Targets/TargetRef.h"
 #include "RenderGraph/AnchorPasses.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
@@ -110,7 +115,7 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief The size of what a step writes, as InputExtentOf. */
 	Extent OutputExtentOf(const Spec& a_spec);
 
-	/** @brief Null with a_error when the effect is not covered or a texture is missing. */
+	/** @brief Null with a_error when the engine has not made one of its targets, as with HDR or SSAO off. */
 	std::shared_ptr<const Spec> MakeStepSpec(const StepDesc& a_desc, std::uint32_t a_entry, std::string& a_error);
 
 	/** @brief No copy entry. */
@@ -410,14 +415,14 @@ namespace RenderGraph::Engine::ImageSpace
 		std::vector<std::shared_ptr<Build>> builds;  // oldest first
 	};
 
-	/** @brief Adds a step's pass to a_table's part at its next entry. The entry, or kGateEntries when the part is full. */
+	/** @brief Adds a step's pass to a_table's part at its next entry, which it returns. The step lists are fixed, so a full part is fatal. */
 	template <std::size_t Parts>
 	std::uint32_t AddStep(StepTable<Parts>& a_table, std::uint8_t a_part, const StepKey& a_key, std::shared_ptr<const Spec> a_spec, bool a_drawn = true)
 	{
 		auto& part = a_table.parts[a_part];
 		const auto entry = part.count;
 		if (entry >= kGateEntries || part.rowBase + entry >= 256)
-			return kGateEntries;
+			RenderGraph::Fatal("ImageSpace", fmt::format("the steps do not fit a part's {} gate entries and its stage's 256 rows", kGateEntries));
 		++part.count;
 		part.keys[entry] = a_key;
 		part.specs[entry] = std::move(a_spec);

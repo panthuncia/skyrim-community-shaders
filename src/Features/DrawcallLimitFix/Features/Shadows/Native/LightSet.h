@@ -8,13 +8,16 @@
 // selection global is read while recording. The engine's shadow light objects stay the selection's working storage on the game side
 // (its camera ports keep the sun's smoothing and the accumulators there). The set holds no references: a reference would change the
 // engine's own lifetime tests (the queued lights' orphan sweep, the sun light's teardown at a cell change), so lights are keys only.
+// A lens flare's texture views are held, which no such test looks at.
 
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
+#include "EnginePorts/ImageSpace/LensFlareData.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RE/N/NiFrustum.h"
 #include "RE/N/NiPoint3.h"
@@ -22,7 +25,6 @@
 
 namespace RE
 {
-	class BSLensFlareRenderData;
 	class BSShaderAccumulator;
 	class BSShadowLight;
 	class ShadowSceneNode;
@@ -31,6 +33,11 @@ namespace RE
 namespace SceneRenderer
 {
 	class ShadowViews;
+}
+
+namespace DCLF
+{
+	struct LightSelectionFrame;
 }
 
 namespace DCLF::Features::Shadows::Sun
@@ -104,7 +111,7 @@ namespace DCLF::Features::Shadows::Native
 		// The shadow maps: what the light lacks for them (null for nothing), and its draws.
 		const char* missing = nullptr;
 		std::vector<MapDraw> draws;
-		const RE::BSLensFlareRenderData* lensFlare = nullptr;  // set when the light has a lens flare and lens flares are on
+		std::optional<RenderGraph::Engine::ImageSpace::LensFlareData> lensFlare;  // set when the light has a lens flare and lens flares are on
 		// The game half, for the render side's pick (PickLights): the light's index in activeShadowLights, and a frustum
 		// light's camera, which the drawn camera's frustum is tested against.
 		std::uint32_t order = 0;
@@ -118,8 +125,9 @@ namespace DCLF::Features::Shadows::Native
 	{
 		std::uint32_t filterMode = 0, filterBits = 0;
 		bool sceneShadows = false;
-		bool focusTargets = false;  // FUN_1414cec50: the scene's shadows on and a focus target listed
-		// The focus targets' count and each one's FocusShadowFadeParam (SetupTechnique, AE 0x1414fa160): 1 near, fading to 0 by distance.
+		bool focusTargets = false;  // AE 107156: the scene's shadows on and a focus target listed
+		// The focus targets' count and each one's FocusShadowFadeParam (SetupTechnique, AE 107759): 1 near, 0 at the far
+		// distance and negative past it.
 		std::uint32_t focusCount = 0;
 		std::array<float, 4> focusFade{};
 		float poisson = 0.0f, resolution = 1.0f, farParam = 0.0f, biasScale = 0.0f, sunBiasScale = 0.0f, secondBiasScale = 0.0f;
@@ -143,7 +151,7 @@ namespace DCLF::Features::Shadows::Native
 	struct CasterBoards
 	{
 		std::shared_ptr<const ShadowViews> views;
-		std::shared_ptr<const void> selection;  // LightSelection::Frame
+		std::shared_ptr<const LightSelectionFrame> selection;
 		std::shared_ptr<const Sun::SunFrame> sun;
 		std::shared_ptr<const Local::LightFrame> lights;
 		std::shared_ptr<const Local::FocusFrame> focus;

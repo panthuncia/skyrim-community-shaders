@@ -609,7 +609,7 @@ namespace DCLF::Features::Sky::SkyDraws
 		return client ? client->inputs.Resolve(a_id, a_index) : Family::InputResult::NotListed;
 	}
 
-	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
+	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building)
 	{
 		return GetState().programs.Get(a_key, a_building);
 	}
@@ -619,7 +619,7 @@ namespace DCLF::Features::Sky::SkyDraws
 		return GetState().programs.Epoch();
 	}
 
-	std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
+	std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, bool* a_building)
 	{
 		return GetState().effects.Get(a_key, a_building);
 	}

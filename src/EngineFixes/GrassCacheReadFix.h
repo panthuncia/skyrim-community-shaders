@@ -17,5 +17,5 @@ struct GrassCacheReadFix : EngineFix
 {
 	std::string GetName() override { return "Grass Cache Read Fix"; }
 
-	void Install() override;
+	Result Install() override;
 };

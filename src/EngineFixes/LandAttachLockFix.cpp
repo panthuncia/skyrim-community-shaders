@@ -30,16 +30,15 @@ namespace
 				func(a_land, a_withCollision);
 				return;
 			}
-			auto& lock = TerrainManagerLock();
-			lock.Lock();
+			RE::BSSpinLockGuard guard(TerrainManagerLock());
 			func(a_land, a_withCollision);
-			lock.Unlock();
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 }
 
-void LandAttachLockFix::Install()
+EngineFix::Result LandAttachLockFix::Install()
 {
 	stl::detour_thunk<AttachQuadMeshes>(REL::RelocationID(18334, 18750));
+	return Detoured<AttachQuadMeshes>() ? Result::Applied : Refuse("TESObjectLAND::AttachQuadMeshes could not be hooked");
 }

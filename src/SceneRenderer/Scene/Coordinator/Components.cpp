@@ -361,9 +361,9 @@ namespace SceneRenderer::Scene
 		ForEachComponent(&ComponentEntry::accumulate, &Api::CoordinatorComponent::Accumulate::patched, a_slot, patch);
 	}
 
-	void Coordinator::ComponentsRewritten(std::uint32_t a_slot, bool a_written, std::uint32_t a_rangesBefore, std::uint32_t a_rangesNow)
+	void Coordinator::ComponentsRewritten(std::uint32_t a_slot, bool a_written)
 	{
-		const Api::SlotRewrite rewrite{ a_written, a_rangesBefore, a_rangesNow };
+		const Api::SlotRewrite rewrite{ a_written };
 		ForEachComponent(&ComponentEntry::walk, &Api::CoordinatorComponent::Walk::rewritten, a_slot, rewrite);
 	}
 
@@ -478,8 +478,8 @@ namespace SceneRenderer::Scene
 		state.reason = static_cast<std::uint8_t>(entry.candidateReason);
 		state.veto = entry.veto;
 		if (const std::uint32_t slot = entry.slot != kNoObjectSlot ? entry.slot : entry.layerSlot; slot != kNoObjectSlot) {
-			state.waitCause = slot < setWaitCause.size() ? setWaitCause[slot] : std::uint8_t{ 0 };
-			state.waitWhy = slot < setWaitWhy.size() ? setWaitWhy[slot] : std::uint8_t{ 0 };
+			state.waiting = slot < setWaitCause.size() && setWaitCause[slot];
+			state.waitWhy = slot < setWaitWhy.size() ? static_cast<WaitReason>(setWaitWhy[slot]) : WaitReason{};
 			state.resident = IsResidentSlot(slot);
 		}
 		return state;

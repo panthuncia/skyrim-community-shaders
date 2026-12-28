@@ -117,8 +117,8 @@ ORG_PUSH_BLOCK(OPENINGS_ORG_RESOURCES(ORG_HANDLE))
 OPENINGS_ORG_RESOURCES(ORG_RESOURCE)
 
 static const uint NoRegion = 0xffffffffu;
-static const uint RegionWords = 3u;
-static const uint Reduction = 4u;
+static const uint RegionWords = 3u;  // Mirrors Openings::kRegionWords
+static const uint Reduction = 4u;    // Mirrors Openings::kReduction
 static const uint Tile = 16u;
 static const uint Interior = 8u;
 static const uint Halo = (Tile - Interior) / 2u;

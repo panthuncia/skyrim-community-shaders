@@ -20,6 +20,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -47,10 +48,10 @@ namespace RenderGraph::Engine::ImageSpace
 			const float* reinhardWhite = nullptr;    // 391342
 			const float* filmicWhite = nullptr;      // 391345
 			const float* saturationBoost = nullptr;  // 391312
-			const float* contrastBoost = nullptr;    // 391305, map 391324
-			const float* contrastBoostMap = nullptr;
-			const float* brightnessBoost = nullptr;  // 391309, map 391321
+			const float* brightnessBoost = nullptr;  // 391305 fGlobalBrightnessBoost, map 391324 fGlobalMapBrightnessBoost
 			const float* brightnessBoostMap = nullptr;
+			const float* contrastBoost = nullptr;  // 391309 fGlobalContrastBoost, map 391321 fGlobalMapContrastBoost
+			const float* contrastBoostMap = nullptr;
 			const float* adaptSpeed = nullptr;     // 391330 fGlobalEyeAdaptSpeedScale
 			const float* adaptStrength = nullptr;  // 391333 fGlobalEyeAdaptStrengthScale
 			const float* menuTimer = nullptr;      // 391327 fConstHDRAdaptTimerForMenu
@@ -69,13 +70,12 @@ namespace RenderGraph::Engine::ImageSpace
 			const float* taaThreshold = nullptr;  // 391611 fTAAEffectThreshold
 			// The engine's adapted luminance, its target at +8 (391303). Read only for the engine's clears (TakeAdaptationClear).
 			RE::ImageSpaceTexture* adapted = nullptr;  // 391302
-			// The bloom blur's weights by radius (0x142033cf8: 0xF0 bytes per radius, a float4 per tap, the weight in x).
+			// The bloom blur's weights by radius (AE 391300 +0x108: 0xF0 bytes per radius, a float4 per tap, the weight in x).
 			const std::byte* blurWeights = nullptr;       // 391307 - 0xE8
 			const bool* eof = nullptr;                    // 391055 gEnableEOFImageSpace
 			const bool* hdr = nullptr;                    // 391301
 			const std::uint32_t* frameCounter = nullptr;  // 411489
 			// The slot effects.
-			bool* refractionDrawn = nullptr;           // 415291 and 415292: refraction geometry was drawn; IsActive reads +1, Render clears both
 			const std::int32_t* underwater = nullptr;  // 391008: 1 or 2 under water, which picks the depth of field's underwater forms
 			// 415121 to 415127: the underwater fog the Fogged composites take. TESWaterSystem::Update writes them each update from the
 			// current water type: its colour times a colour multiplier the update keeps, the multiplier's w, then the fog far, near and amount.
@@ -94,10 +94,10 @@ namespace RenderGraph::Engine::ImageSpace
 		Globals& G();
 
 		void ResolveGlobals();
-		inline constexpr float kDofEpsilon = 1.1920929e-07f;  // 0x1417afdc0, FLT_EPSILON
+		inline constexpr float kDofEpsilon = 1.1920929e-07f;  // FLT_EPSILON
 
-		/** @brief ImageSpaceManager +0xC8 to +0x15C: the blended ImageSpace data (HDR, cinematic, tint, fade, blurs, DoF). */
-		inline constexpr std::uintptr_t kDataFirst = 0xC8, kDataEnd = 0x15C;
+		/** @brief ImageSpaceManager's RE::ImageSpaceData, the blended ImageSpace data. */
+		inline constexpr std::uintptr_t kData = 0xC8;
 
 		/**
 		* @brief The frame's inputs. Values only, no pointers. The game's part (GameInputs) comes from the snapshot. The rest is render state, read at A, B or the
@@ -117,8 +117,6 @@ namespace RenderGraph::Engine::ImageSpace
 			bool fullBlurAtLeast2 = false;        // the full-screen blur's camera test (Main::RenderWorld)
 			// The end-of-frame entry: Upscaling's call-site hook turns TAA on just before it.
 			bool taa = false;
-
-			float D(std::uintptr_t a_offset) const { return data[(a_offset - kDataFirst) / 4]; }
 		};
 
 		/** @brief CS's post state, kept between frames. */
@@ -157,6 +155,8 @@ namespace RenderGraph::Engine::ImageSpace
 			// Main::RenderWorld's camera test for the full-screen blur, kept by CS per render (StepBlurCamera).
 			std::array<float, 3> blurRotation{}, blurPosition{};
 			bool blurMoved = false;
+			// The flag get hit last gave the blur it shares with the full-screen blur (radius 2). None until get hit draws: the engine's holds.
+			std::optional<bool> hitBlurDynamic;
 		};
 		/**
 		* @brief The save screenshot's copy. Its request numbers are the snapshot's save screenshot counts. Render owner, but for Completed,
@@ -225,8 +225,8 @@ namespace RenderGraph::Engine::ImageSpace
 		Extent OutputExtent(const StepKey& a_key);
 
 		/**
-		* @brief The rows and thread groups of a pass of the engine's separable compute blur (AE 0x1414d40b0 and 0x1414d42d0, rows from
-		* 0x1414d44d0), over the whole input. a_grid is the shader's GRIDSIZE_X or GRIDSIZE_Y.
+		* @brief The rows and thread groups of a pass of the engine's separable compute blur (AE 107209 and AE 107210, rows from
+		* AE 107211), over the whole input. a_grid is the shader's GRIDSIZE_X or GRIDSIZE_Y.
 		*/
 		void SetBlurCs(NativeStep& a_step, bool a_vertical, std::uint32_t a_grid);
 
@@ -236,21 +236,24 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief Stages a predicted step as the frame's own, from its rows. Returns whether its pass was queued: false when the step lags. */
 		bool Stage(const NativeStep& a_step);
 
-		/** @brief The shadow state's render targets as a container leaves them: a_target as RT0 (none for -1), nothing else bound. */
+		/**
+		* @brief The shadow state's render targets as a container leaves them: a_target as RT0 (none for -1), nothing else bound. The Scaleform
+		* port reads them for a display the snapshot has no target for (ReadEngineTargets).
+		*/
 		void KeepTargets(std::int32_t a_target);
 
 		/** @brief The native HDR effect into a_output, in its own scope, as the engine's end-of-frame effects ran it. */
 		void RunHdr(std::int32_t a_output);
 
 		/**
-		* @brief Native: the menu scene's HDR effect (UI3DSceneManager::Render's RenderEndOfFrameEffects with an override; AE 0x140972590),
+		* @brief Native: the menu scene's HDR effect (UI3DSceneManager::Render's RenderEndOfFrameEffects with an override; AE 52727),
 		* staged with CS's rows into the menu composite's steps, through the tonemap call site as the world's. False without the frame's inputs.
 		*/
 		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override);
 
 		/**
 		* @brief Native: the local map's ISLocalMap (LocalMapRenderer::Render's RenderEffect(0x62) from kLOCAL_MAP_SWAP into kLOCAL_MAP, AE
-		* 0x140242e00), staged with CS's rows into its menu composite step: row 0 = (1 / width, 1 / height) of the local map's size, rows 1 to 3 = its form.
+		* AE 16335), staged with CS's rows into its menu composite step: row 0 = (1 / width, 1 / height) of the local map's size, rows 1 to 3 = its form.
 		*/
 		bool RunLocalMap(const LocalMapForm& a_form);
 	}

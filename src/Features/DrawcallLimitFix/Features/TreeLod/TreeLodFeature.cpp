@@ -15,7 +15,7 @@ namespace DCLF::Features::TreeLod
 		Api::FrameGlobalsSlot sunAmbientSlot;  // install
 
 		/**
-		 * @brief AmbientColor as BSDistantTreeShader::SetupTechnique (AE 0x1414eca50) writes it: the ambient colour of the sun's NiLight, which
+		 * @brief AmbientColor as BSDistantTreeShader::SetupTechnique (AE 107551) writes it: the ambient colour of the sun's NiLight, which
 		 * is the fog's original colour on tree LOD in reflections. DCLF's frame start, game side.
 		 */
 		void CaptureSunAmbient(float* a_out)

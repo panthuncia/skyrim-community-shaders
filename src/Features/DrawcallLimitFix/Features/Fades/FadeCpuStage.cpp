@@ -38,6 +38,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -104,11 +105,17 @@ namespace DCLF::Features::Fades
 		};
 		std::atomic<FrameStorage*> freeStorage{ nullptr };
 
+		FrameStorage* takenStorage = nullptr;  // producer only: taken from freeStorage and not used yet
+
+		/**
+		 * @brief Producer only. Takes the whole free list in one exchange and hands it out from takenStorage. Popping a single entry would
+		 * read its next pointer while another thread may take the entry and give it back.
+		 */
 		FrameStorage* TakeStorage()
 		{
-			FrameStorage* storage = freeStorage.load(std::memory_order_acquire);
-			while (storage && !freeStorage.compare_exchange_weak(storage, storage->next, std::memory_order_acq_rel, std::memory_order_acquire)) {}
-			return storage ? storage : new FrameStorage();
+			if (!takenStorage)
+				takenStorage = freeStorage.exchange(nullptr, std::memory_order_acquire);
+			return takenStorage ? std::exchange(takenStorage, takenStorage->next) : new FrameStorage();
 		}
 		/** @brief Called by the last cull to release the storage. Any thread. */
 		void GiveBackStorage(FrameStorage* a_storage)
@@ -331,8 +338,8 @@ namespace DCLF::Features::Fades
 			const std::uint32_t count = a_input.programs.size() > kPortalSetBytes / 4 ? a_input.programs[kPortalSetBytes / 4] : 0u;
 			if (a_program >= count || (a_root.bits & kFadeRootPreprocessed))
 				return CameraInView(a_input, a_root.bits, a_centre, radius);
-			const std::uint32_t flags = ((a_root.bits & kFadeRootAlwaysDraw) ? 1u << 11 : 0u) | ((a_root.bits & kFadeRootPreprocessed) ? 1u << 12 : 0u) |
-			                            ((a_root.bits & kFadeRootPreprocessHidden) ? 1u << 20 : 0u);
+			const std::uint32_t flags = ((a_root.bits & kFadeRootAlwaysDraw) ? ::DCLF::Portals::kPortalNodeAlwaysDraw : 0u) | ((a_root.bits & kFadeRootPreprocessed) ? ::DCLF::Portals::kPortalNodePreprocessed : 0u) |
+			                            ((a_root.bits & kFadeRootPreprocessHidden) ? ::DCLF::Portals::kPortalNodeNotVisible : 0u);
 			return ::DCLF::Portals::PortalTestCpu(a_input.programs, a_program, a_centre, radius, flags) == 1;
 		}
 
@@ -363,7 +370,7 @@ namespace DCLF::Features::Fades
 			}
 			const std::uint32_t level = std::min(a_effective.levels & 0xFu, 3u);
 			word |= level << Direct::kRootLodShift;
-			if (((a_effective.levels >> 8) & 0x70u) != 0x20u && level < 3 && static_cast<int>(a_effective.blend * 31.0f) > 0)
+			if (((a_effective.levels >> 8) & kFadeTransitionMask) != kFadeTransitionSettled && level < 3 && static_cast<int>(a_effective.blend * 31.0f) > 0)
 				word |= Direct::kRootLodCopy;
 			return word;
 		}

@@ -82,15 +82,17 @@ namespace Vram
 	Snapshot Current(double a_maxAgeSeconds = 0.5);
 
 	/**
-	 * @brief Writes the snapshot as JSON under a_directory, named a_fileName, or a stamped CommunityShaders-VRAM-<ms>.json when
-	 * a_fileName is empty. Returns the file, empty on failure. Render thread.
+	 * @brief The snapshot as JSON. Render thread.
 	 *
 	 * Beside the rows, heaps and reconciliation it lists what keeps memory alive: every engine texture with its age
 	 * and holder counts (joined to its ORG rows by uid, so a texture with retired backings shows more than one), a histogram of
 	 * those counts (the usual count is the mode's; the rest are held by something more), and the replaced graph versions that
 	 * something still holds.
 	 */
-	std::filesystem::path WriteJson(const std::filesystem::path& a_directory, std::string_view a_fileName = {});
+	std::string JsonText();
+
+	/** @brief Writes JsonText as a stamped CommunityShaders-VRAM-<ms>.json under a_directory. Returns the file, empty on failure. Render thread. */
+	std::filesystem::path WriteJson(const std::filesystem::path& a_directory);
 
 	/**
 	 * @brief The process's device-local usage as the driver reports it, from the same heaps Current reads. 0 when unknown. Any thread.

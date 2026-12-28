@@ -27,7 +27,9 @@ namespace SceneRenderer::SceneCapture
 	 * @brief Engine scene values as the scene work reads them. The scene work reads no engine memory. The hook that changed a value
 	 * captures it on the writer's thread and the event applies it to the mirror in order. The mirror parity uses the same capture
 	 * functions, so a field differing with no event names a missed writer.
-	 * Only what holds still between writer events is a record. Per-frame values belong to FrameValues. Records hold no references.
+	 * Only what holds still between writer events is a record. Per-frame values belong to FrameValues. Records hold no reference to a scene object: its
+	 * address is a key. They do hold the buffers and textures they name, a skin's mesh and the name, which the engine may let go of while a
+	 * frame still draws them.
 	 */
 
 	struct NodeRecord

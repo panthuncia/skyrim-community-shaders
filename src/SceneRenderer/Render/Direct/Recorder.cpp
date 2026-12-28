@@ -283,7 +283,7 @@ namespace SceneRenderer::Direct
 			return true;
 		}
 
-		// BuildDrawsCS.hlsl's kObjectCrossfadeCopy.
+		// The object word's bit for a LOD cross-fade copy.
 		constexpr std::uint32_t kCrossfadeCopyBit = 1u << 30;
 		constexpr std::uint32_t kRecorderDrawAll = 0xFFFFu;
 
@@ -399,7 +399,7 @@ namespace SceneRenderer::Direct
 			const bool rows = BindsRows(a_context.pass);
 			const rhi::CommandSignatureHandle signature = rows ? buffer.rowsSignature : SignatureFor(buffer, a_context.layout);
 			if (!signature.valid())
-				return;
+				::RenderGraph::Fatal("Drawcall Limit Fix", "a batch has indirect runs and its pass has no draw signature");
 			const std::span<const IndirectRun> runs(a_batch.runs + a_batch.runStart[a_part], a_batch.runStart[a_part + 1] - a_batch.runStart[a_part]);
 			const org::services::IndirectRunSource source{ .signature = signature, .buffer = buffer.buffer, .stride = IndirectDrawStride(), .argumentsOffset = rows ? 0u : buffer.argumentsOffset };
 			org::services::IndirectRunState state{ .bound = a_context.boundPipeline, .wordsPushed = a_context.runWordsPushed, .binds = a_context.binds, .pushes = a_context.pushes, .indirects = a_context.indirects };
@@ -614,22 +614,22 @@ namespace SceneRenderer::Direct
 		                                                                              0u;
 		if (!flag)
 			return;
-		const std::uint32_t before = a_context.drawn;
 		for (const CulledBatch* culled : a_batches) {
 			if (!culled || !culled->batch)
 				continue;
 			if (a_context.indirect && culled->hasRuns) {
-				RecordRuns(a_context, *culled, a_group);
+				RecordRuns(a_context, *culled, a_group);  // counts its own draws
 				continue;
 			}
+			const std::uint32_t before = a_context.drawn;
 			const ViewBatch& batch = *culled->batch;
 			for (std::uint32_t k = 0; k < culled->count; ++k) {
 				const std::uint32_t lane = culled->lanes[k];
 				if (FlagsOf(batch, lane) & flag)
 					DrawLane(a_context, batch, lane, culled->objectWords[k], MaskOf(*culled, k));
 			}
+			CountDrawn(a_context, a_context.drawn - before);
 		}
-		CountDrawn(a_context, a_context.drawn - before);
 	}
 
 	ForwardSortRow ForwardSortRowOf(const BindlessPlacement& a_row)

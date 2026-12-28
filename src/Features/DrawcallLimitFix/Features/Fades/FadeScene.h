@@ -14,6 +14,7 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/ComputeProgram.h"
+#include <ORGModuleServices/Async/PublishedValue.h>
 #include <ORGModuleServices/GrowableBufferTypes.h>
 #include <Render/Runtime/PushStack.h>
 #include <Resources/Buffers/Buffer.h>
@@ -35,10 +36,6 @@ namespace SceneRenderer
 
 namespace DCLF::Features::Fades
 {
-	struct FadeWriteBack;
-	/** @brief Drops a dying write-back from the census. Any thread. */
-	void ForgetWriteBackCensus(const FadeWriteBack* a_writeBack);
-
 	/**
 	 * @brief Host side of the fade write-back. Event batches reach the write-back task through a lock-free stack.
 	 * A frame whose epoch did not run loses nothing, because FadeStateCS did not run either.
@@ -56,8 +53,10 @@ namespace DCLF::Features::Fades
 		// Render thread only. By region, the scene frame its run stepped.
 		Draws::ArmedRegions<std::uint32_t> armed;
 		org::runtime::IntrusiveStack<Batch, &Batch::next> batches;
-		// Owned by the write-back task. Per root slot, the scene frame of the last applied event, so a late older list cannot overwrite it.
-		std::vector<std::uint32_t> appliedFrame;
+		// Per root slot, the scene frame of the last applied event, so a late older list cannot overwrite it. Only the write-back task
+		// writes it, and publishes a larger one when the roots outgrow it. A census reads it meanwhile.
+		using AppliedFrames = std::vector<std::atomic<std::uint32_t>>;
+		org::async::PublishedValue<AppliedFrames> appliedFrame;
 		std::atomic<bool> running{ false };
 		/**
 		 * @brief Stores a task judged, in event order, for the main thread to write. The task touches no engine memory.
@@ -94,11 +93,7 @@ namespace DCLF::Features::Fades
 			pendingBatches.fetch_add(1, std::memory_order_relaxed);
 			batches.Push(a_batch);
 		}
-		~FadeWriteBack()
-		{
-			ForgetWriteBackCensus(this);
-			delete ready.exchange(nullptr);
-		}
+		~FadeWriteBack() { delete ready.exchange(nullptr); }
 		static std::uint64_t BytesFor(std::uint32_t a_events) { return (kFadeEventHeaderWords + std::uint64_t(a_events) * kFadeEventWords) * sizeof(std::uint32_t); }
 	};
 
@@ -157,7 +152,7 @@ namespace DCLF::Features::Fades
 		std::uint64_t pendingBatches = 0, readyStores = 0;
 		std::size_t appliedFrameSize = 0;
 	};
-	/** @brief Reads the last kicked write-back under the census lock. Any thread. */
+	/** @brief Reads the last kicked write-back while it lives. Its task may be running, so the numbers are not all of one moment. Any thread. */
 	WriteBackCensus PeekWriteBackCensus();
 
 	/** @brief Seeds waiting for a kick, for the diagnostic capture. Any thread. */

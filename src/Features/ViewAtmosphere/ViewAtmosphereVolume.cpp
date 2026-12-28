@@ -56,7 +56,7 @@ namespace
 	constexpr std::string_view kName = "Atmosphere and Fog";
 	constexpr const char* kInjectShader = "ViewAtmosphere/LightScattering.cs.hlsl";
 	constexpr const char* kIntegrateShader = "ViewAtmosphere/Integrate.cs.hlsl";
-	constexpr const char* kPyramidBaseShader = "Common/HiZ/GrassHiZCS.hlsl";
+	constexpr const char* kPyramidBaseShader = "Common/HiZ/FarthestDepth4x4CS.hlsl";
 	constexpr const char* kPyramidMipsShader = "Common/HiZ/SPD.hlsl";
 	// LightScattering.cs.hlsl's push block: the shared handles, the table, the engine local shadows' latch, the pyramid's, the grid,
 	// the medium's parameters and the shadow light.
@@ -65,7 +65,7 @@ namespace
 	constexpr std::uint32_t kIntegrateWords = 4 + 2 + 1 + 1;
 	constexpr std::uint32_t kGrids = 3;
 
-	// GrassHiZCS.hlsl's HIZ_DOWNSAMPLE_FACTOR, and what SPD.hlsl makes from the base: a group covers 64x64 texels down to one.
+	// FarthestDepth4x4CS.hlsl's HIZ_DOWNSAMPLE_FACTOR, and what SPD.hlsl makes from the base: a group covers 64x64 texels down to one.
 	constexpr std::uint32_t kPyramidFactor = 4;
 	constexpr std::uint32_t kPyramidOutputs = 6;
 	constexpr std::uint32_t kPyramidTile = 1u << kPyramidOutputs;
@@ -417,8 +417,7 @@ void ViewAtmosphereVolume::Observe()
 	auto& lights = globals::features::lightLimitFix;
 	if (lights.loaded) {
 		seen.localShadows = lights.IsLocalShadowCacheActive() && lights.LocalShadowsOnGraph();
-		ExponentialHeightFog::EngineLocalShadows shadows{};
-		seen.engineShadows = RenderGraph::DepthViewSource::Of(globals::features::exponentialHeightFog.BuildEngineLocalShadowData(shadows));
+		seen.engineShadows = RenderGraph::DepthViewSource::Of(ExponentialHeightFog::EngineLocalShadowMaps());
 	}
 	if (globals::features::terrainShadows.IsShadowMapReady())
 		seen.terrain = TerrainShadowsPasses::kShadowHeightId;
@@ -469,7 +468,9 @@ ViewAtmosphere::Parameters ViewAtmosphereVolume::Stage()
 	const auto shadow = Deferred::LatchDirectionalShadow();
 	staged.latch.light = shadow.light;
 	const bool localLights = useFog && fog.settings.volumetricFogEnabled && lights.loaded;
-	const bool engineShadows = localLights && fog.BuildEngineLocalShadowData(staged.latch.engineShadows) != nullptr;
+	const bool engineShadows = localLights && ExponentialHeightFog::EngineLocalShadowMaps() != nullptr;
+	if (engineShadows)
+		staged.latch.engineShadows = lights.DrawnShadowLights();
 	parameters.flags.z = ViewAtmosphere::InputFlags{ .directionalShadow = shadow.map != nullptr,
 		.ibl = useFog && ibl.loaded && ibl.settings.EnableIBL && !ibl.IsDisabledForCurrentScene(),
 		.probes = globals::features::skylighting.loaded,

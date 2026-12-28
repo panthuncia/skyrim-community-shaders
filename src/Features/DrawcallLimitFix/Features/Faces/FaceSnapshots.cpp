@@ -5,6 +5,7 @@
 #include "Snapshot/Holders.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/TripleSlots.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
@@ -26,15 +27,12 @@ namespace DCLF::Features::Faces
 	{
 		// The first table's entries. A power of two.
 		constexpr std::uint32_t kFirstEntries = 1024;
-		// latest holds the slot index in bits 0-1, plus a flag for a snapshot the reader has not taken.
-		constexpr std::uint32_t kSlotMask = 3;
-		constexpr std::uint32_t kFresh = 4;
 		// Probing continues past a tombstone, and an insert may reuse it.
 		const RE::NiNode* const kTombstone = reinterpret_cast<const RE::NiNode*>(std::uintptr_t{ 1 });
 
 		/**
 		 * @brief A shape's positions as the engine keeps them, one float4 a vertex. BSDynamicLines has BSDynamicTriShape's fields in
-		 * another order (its own lock and unlock, AE FUN_141504630 and FUN_141504700; the class is laid out the same on SE).
+		 * another order (its own lock and unlock, AE 108150 and AE 108151; the class is laid out the same on SE).
 		 */
 		struct DynamicData
 		{
@@ -105,12 +103,10 @@ namespace DCLF::Features::Faces
 			org::async::LeasedArraySlots<float, 3> storage;
 			// The writer sets this before publishing the slot. The reader reads it after taking the slot.
 			std::array<std::uint64_t, 3> slotGeneration{};
-			std::atomic<std::uint32_t> latest{ 1 };
-			std::uint32_t writeSlot = 0;  // one writer at a time, a job then the stage join
+			::RenderGraph::Frame::TripleSlots handover;  // one writer at a time, a job then the stage join
 			// The writer's: the slot published last, unchanged until a later publication gives it back, and each shape's data it copied.
 			std::uint32_t publishedSlot = 0;
 			std::vector<const void*> publishedData;
-			std::uint32_t readSlot = 2;
 			// The captures asked for and not taken yet. Whoever raises it from 0 is the triple buffer's writer until it is 0 again, and
 			// takes the captures asked for meanwhile too, so no writer waits and the last data is always published.
 			std::atomic<std::uint32_t> captures{ 0 };
@@ -254,7 +250,7 @@ namespace DCLF::Features::Faces
 
 		void CaptureOwned(Record& a_record, bool a_locked)
 		{
-			float* out = a_record.storage.PrepareWrite(a_record.writeSlot, a_record.floats).data();
+			float* out = a_record.storage.PrepareWrite(a_record.handover.WriteSlot(), a_record.floats).data();
 			auto& data = a_record.publishedData;
 			data.clear();
 			for (const auto& shape : a_record.shapes) {
@@ -272,10 +268,9 @@ namespace DCLF::Features::Faces
 					std::memcpy(out + shape.offset, source, std::size_t(count) * 16);
 				data.push_back(source);
 			}
-			a_record.publishedSlot = a_record.writeSlot;
-			a_record.slotGeneration[a_record.writeSlot] = generation.fetch_add(1, std::memory_order_relaxed) + 1;
-			const auto previous = a_record.latest.exchange(a_record.writeSlot | kFresh, std::memory_order_acq_rel);
-			a_record.writeSlot = previous & kSlotMask;
+			a_record.publishedSlot = a_record.handover.WriteSlot();
+			a_record.slotGeneration[a_record.publishedSlot] = generation.fetch_add(1, std::memory_order_relaxed) + 1;
+			a_record.handover.Publish();
 		}
 
 		bool Matches(const Record& a_record, const std::vector<Record::Shape>& a_shapes) const
@@ -338,7 +333,7 @@ namespace DCLF::Features::Faces
 	}
 
 	/**
-	 * @brief The whole morph job of one head (FUN_1404334e0), on the job's thread. A detour of the job, not of the morph call in it: other
+	 * @brief The whole morph job of one head (AE 26999), on the job's thread. A detour of the job, not of the morph call in it: other
 	 * plugins hook that call and write the head's positions after the engine's morph, and one of them can always hook it after us. Around
 	 * the job, the copy sees what all of them wrote. The job drops its reference to the head, so afterwards the head is only a key.
 	 */
@@ -378,7 +373,7 @@ namespace DCLF::Features::Faces
 
 	namespace
 	{
-		// The job of one head, FUN_1404334e0. Job_Face_morphing calls JobList::Finish at +0x4D, the same offset on SE.
+		// The job of one head (AE 26999). Job_Face_morphing calls JobList::Finish at +0x4D, the same offset on SE.
 		constexpr Engine::Offset kMorphJob{ { 26999 }, { 26418 } };
 		constexpr Engine::Offset kJoinCallSite{ { 39096, 0x4d }, { 38139, 0x4d } };
 	}
@@ -424,11 +419,8 @@ namespace DCLF::Features::Faces
 		++d.walk;
 		d.FreeRetired();
 		for (auto* record : d.live) {
-			if (record->latest.load(std::memory_order_relaxed) & kFresh) {
-				const auto previous = record->latest.exchange(record->readSlot, std::memory_order_acq_rel);
-				record->readSlot = previous & kSlotMask;
+			if (record->handover.Take() == ::RenderGraph::Frame::TripleSlots::Taken::Newest)
 				a_published.push_back(record->head.get());
-			}
 			if (!record->staleReported && record->stale.load(std::memory_order_relaxed)) {
 				record->staleReported = true;
 				a_stale.push_back(record->head.get());
@@ -442,13 +434,13 @@ namespace DCLF::Features::Faces
 		auto* record = d.Lookup(a_head);
 		if (!record)
 			return {};
-		const auto generation = record->slotGeneration[record->readSlot];
+		const auto generation = record->slotGeneration[record->handover.ReadSlot()];
 		if (generation == 0)
 			return {};
 		for (const auto& shape : record->shapes) {
 			if (shape.shape.get() != a_shape || !shape.vertexCount)
 				continue;
-			auto owner = record->storage.Acquire(record->readSlot);
+			auto owner = record->storage.Acquire(record->handover.ReadSlot());
 			const float* positions = owner->data() + shape.offset;
 			return { false, positions, shape.vertexCount, generation, std::move(owner) };
 		}
@@ -519,16 +511,13 @@ namespace DCLF::Features::Faces
 			record->seenWalk = d.walk;
 			// The first snapshot, after the record is in the table: a morph job that missed the record had already written the data.
 			// The fence keeps the copy's reads behind the table's stores (MorphHook has the other one).
-			if (record->slotGeneration[record->readSlot] == 0) {
+			if (record->slotGeneration[record->handover.ReadSlot()] == 0) {
 				std::atomic_thread_fence(std::memory_order_seq_cst);
 				d.Capture(*record, true);
-				if (record->latest.load(std::memory_order_relaxed) & kFresh) {
-					const auto previous = record->latest.exchange(record->readSlot, std::memory_order_acq_rel);
-					record->readSlot = previous & kSlotMask;
-				}
+				record->handover.Take();
 			}
 		}
-		const auto generation = record->slotGeneration[record->readSlot];
+		const auto generation = record->slotGeneration[record->handover.ReadSlot()];
 		for (const auto& shape : record->shapes) {
 			if (shape.shape.get() != a_shape)
 				continue;
@@ -538,7 +527,7 @@ namespace DCLF::Features::Faces
 			// the record stale, which the walk rebuilds and captures again.
 			if (generation == 0)
 				return { .waiting = true };
-			auto owner = record->storage.Acquire(record->readSlot);
+			auto owner = record->storage.Acquire(record->handover.ReadSlot());
 			const float* positions = owner->data() + shape.offset;
 			return { false, positions, shape.vertexCount, generation, std::move(owner) };
 		}

@@ -1,10 +1,11 @@
 // Particle snapshots: update-slot thunks capture each followed system, and the renders expand the snapshots into their
-// palettes on DCLF's pool. The expansion ports FUN_140e51320.
+// palettes on DCLF's pool. The expansion is the engine's (AE 77463) on CS's copy.
 
 #include "Features/DrawcallLimitFix/Features/Particles/ParticleSnapshots.h"
 #include "Snapshot/Holders.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/TripleSlots.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
@@ -29,25 +30,22 @@ namespace DCLF::Features::Particles
 
 	namespace
 	{
-		// NiParticleSystem's vtable slots UpdateDownwardPass and UpdateSelectedDownwardPass, and what they hold (AE 0x140dd48a0, 0x140dd4910).
+		// NiParticleSystem's vtable slots UpdateDownwardPass and UpdateSelectedDownwardPass, and what they hold (AE 74501, AE 74502).
 		constexpr std::size_t kUpdateDownwardSlot = 0x2C;
 		constexpr std::size_t kUpdateSelectedSlot = 0x2D;
 		constexpr Engine::Offset kUpdateDownward{ { 74501 }, { 72801 } };
 		constexpr Engine::Offset kUpdateSelected{ { 74502 }, { 72802 } };
-		// NiParticles +0x160: four distances (ushort) of the draw's per-particle fade by the camera's distance (FUN_140d40ba0).
+		// NiParticles +0x160: four distances (ushort) of the draw's per-particle fade by the camera's distance (AE 71101).
 		constexpr std::size_t kParticlesFadeDistances = 0x160;
-		// FUN_140e51320's constants: rotated particles with faded alpha at or under this get no size (DAT_1417743ec), and the vertex colour scale (DAT_141ad29a8).
+		// The expansion's constants: rotated particles with faded alpha at or under this get no size, and the vertex colour scale.
 		constexpr float kRotatedAlphaCut = 0.05f;
 		constexpr float kColourScale = 255.0f;
 		// SetupGeometry's IndexedTexCoord block holds 0x80 rows, zero past the data's offsets.
 		constexpr std::uint32_t kSubtextureRows = 0x80;
-		// latest: the slot index in bits 0-1, and whether it holds a snapshot the reader has not taken.
-		constexpr std::uint32_t kSlotMask = 3;
-		constexpr std::uint32_t kFresh = 4;
 
 		Api::MoveWriterId moveWriter;
 
-		// FUN_140d40ba0: the particle's alpha factor by its distance from the camera (a_distances: NiParticles +0x160..+0x166).
+		// The particle's alpha factor by its distance from the camera (a_distances: kParticlesFadeDistances).
 		float DistanceFade(const float (&a_distances)[4], const float (&a_eye)[3], const float (&a_position)[3])
 		{
 			const float farStart = a_distances[1];
@@ -64,7 +62,7 @@ namespace DCLF::Features::Particles
 			return 0.0f;
 		}
 
-		// FUN_140e51320's vertex colour: each channel times 255 truncated (cvttss2si), its low byte; red lowest.
+		// The vertex colour: each channel times 255, truncated toward zero, its low byte. Red is lowest.
 		std::uint32_t PackColour(const float (&a_colour)[4], float a_fade)
 		{
 			const auto channel = [](float a_value) { return static_cast<std::uint32_t>(static_cast<std::int64_t>(a_value * kColourScale)); };
@@ -72,7 +70,7 @@ namespace DCLF::Features::Particles
 			       (channel(a_colour[0]) & 0xFF);
 		}
 
-		// FUN_140d4ff00: the engine's quicksort by depth, farthest first. Same partitioning so ties fall the same way.
+		// Farthest first. The order of particles at equal depth is the engine's (AE 71490), which decides how they blend, so not std::sort.
 		void SortByDepth(std::uint16_t* a_order, const float* a_depth, int a_first, int a_last)
 		{
 			while (true) {
@@ -122,7 +120,7 @@ namespace DCLF::Features::Particles
 			float fadeDistances[4]{};
 			bool worldSpace = false;
 			bool rotations = false;
-			// The data's aspect flags (FUN_140e51320, without rotations). +0x88 aligns the long axis with the projected velocity, and +0x89
+			// The data's aspect flags (AE 77463, without rotations). +0x88 aligns the long axis with the projected velocity, and +0x89
 			// scales the aspect by that speed using +0x6c to +0x78.
 			bool alignVelocity = false, speedAspect = false;
 			float aspect[4]{};
@@ -130,9 +128,7 @@ namespace DCLF::Features::Particles
 		};
 
 		std::array<Slot, 3> slots;
-		std::atomic<std::uint32_t> latest{ 1 };
-		std::uint32_t writeSlot = 0;  // the writer's
-		std::uint32_t readSlot = 2;   // the producer's
+		::RenderGraph::Frame::TripleSlots handover;  // the reader is the producer
 		std::atomic<bool> writing{ false };
 		std::uint64_t written = 0;  // the writer's sequence
 		// The engine passes a system twice a frame, so an update pass with no system update and no movement copies nothing.
@@ -165,7 +161,7 @@ namespace DCLF::Features::Particles
 			return snorm(x) | std::uint32_t(snorm(y)) << 16;
 		}
 
-		// The texture rect FUN_1414bde90's TexCoordIndex applies to a particle: IndexedTexCoord[index], the identity without subtextures.
+		// The texture rect the TexCoordIndex vertex stage applies to a particle: IndexedTexCoord[index], the identity without subtextures.
 		void RectOf(const RE::NiParticlesData& a_data, std::uint32_t a_particle, float (&a_rect)[4])
 		{
 			const auto& p = a_data.GetParticlesRuntimeData();
@@ -188,7 +184,7 @@ namespace DCLF::Features::Particles
 		}
 
 		/**
-		 * @brief FUN_140e51f00: each particle's ring of points from its oldest, a strip of fewer than two drawing nothing.
+		 * @brief The engine's strip expansion (AE 77464): each particle's ring of points from its oldest, a strip of fewer than two drawing nothing.
 		 * Returns false when the strips past kMaxStripPoints were left out.
 		 */
 		bool FillStrips(const RE::NiParticlesData& a_data, std::vector<float>& a_rows)
@@ -302,7 +298,7 @@ namespace DCLF::Features::Particles
 			a_slot.worldBound[1] = bound.center.y;
 			a_slot.worldBound[2] = bound.center.z;
 			a_slot.worldBound[3] = bound.radius;
-			// Strips keep their space: SetupGeometry (0x1414eab10) folds the bound's centre into the world for quads only.
+			// Strips keep their space: SetupGeometry (AE 107527) folds the bound's centre into the world for quads only.
 			const auto centre = strips ? RE::NiPoint3{} : a_system.GetModelData().modelBound.center;
 			a_slot.modelCentre[0] = centre.x;
 			a_slot.modelCentre[1] = centre.y;
@@ -380,11 +376,10 @@ namespace DCLF::Features::Particles
 				record->captured = true;
 				record->capturedTime = time;
 				record->capturedWorld = a_system.world;
-				auto& slot = record->slots[record->writeSlot];
+				auto& slot = record->slots[record->handover.WriteSlot()];
 				FillSlot(a_system, slot);
 				slot.sequence = ++record->written;
-				const std::uint32_t previous = record->latest.exchange(record->writeSlot | kFresh, std::memory_order_acq_rel);
-				record->writeSlot = previous & kSlotMask;
+				record->handover.Publish();
 				record->writing.store(false, std::memory_order_release);
 				captures.fetch_add(1, std::memory_order_relaxed);
 				// The move event lets the scene pass's light path take the system only when it moves.
@@ -416,8 +411,8 @@ namespace DCLF::Features::Particles
 		using Particle = ParticleSnapshots::Record::Particle;
 
 		/**
-		 * @brief The camera in a system's model space and its quads' axes, as FUN_140e51320 computes them.
-		 * For aligned quads the axes and aspect carry over from one particle to the next, as the engine's registers do.
+		 * @brief The camera in a system's model space and its quads' axes.
+		 * For aligned quads the axes and aspect carry over from one particle to the next, in draw order.
 		 */
 		struct QuadFrame
 		{
@@ -448,7 +443,7 @@ namespace DCLF::Features::Particles
 			a_frame.aspect = a_slot.aspect[0];
 		}
 
-		// Back to front by distance along the camera's forward (FUN_140d4fcb0, then FUN_140d4ff00).
+		// Back to front by distance along the camera's forward (AE 71489, then AE 71490).
 		void OrderBackToFront(std::vector<std::uint16_t>& order, std::vector<float>& depth, const Slot& a_slot, const ParticleSnapshots::Camera& a_camera,
 			std::uint32_t a_count)
 		{
@@ -541,7 +536,7 @@ namespace DCLF::Features::Particles
 			std::copy_n(a_particle.rect, 4, a_out + 16);
 		}
 
-		// The model bound's centre is folded into the translation, as BSEffectShader::SetupGeometry does for particles (0x1414eab10).
+		// The model bound's centre is folded into the translation, as BSEffectShader::SetupGeometry does for particles (AE 107527).
 		void PlacementOf(const Slot& a_slot, ParticleSnapshots::Expanded& a_out)
 		{
 			const auto& r = a_slot.world.rotate.entry;
@@ -558,7 +553,7 @@ namespace DCLF::Features::Particles
 			a_out.worldSpace = a_slot.worldSpace;
 		}
 
-		/** @brief Expands a_slot faced to a_camera into a_rows, back to front, as FUN_140e51320 does. True for aligned quads. */
+		/** @brief Expands a_slot faced to a_camera into a_rows, back to front. True for aligned quads. */
 		bool ExpandSlot(const Slot& a_slot, std::vector<std::uint16_t>& a_order, std::vector<float>& a_depth, const ParticleSnapshots::Camera& a_camera,
 			std::uint32_t a_quads, float* a_rows, ParticleSnapshots::Expanded& a_out)
 		{
@@ -592,9 +587,8 @@ namespace DCLF::Features::Particles
 	void ParticleSnapshots::CopyStrips(Record& a_record, std::uint32_t a_points, float* a_rows, Expanded& a_out)
 	{
 		a_out = {};
-		if (a_record.latest.load(std::memory_order_acquire) & kFresh)
-			a_record.readSlot = a_record.latest.exchange(a_record.readSlot, std::memory_order_acq_rel) & kSlotMask;
-		const auto& slot = a_record.slots[a_record.readSlot];
+		a_record.handover.Take();
+		const auto& slot = a_record.slots[a_record.handover.ReadSlot()];
 		const std::size_t floats = std::size_t(a_points) * kRowsPerStripPoint * 4;
 		// A block smaller than the snapshot belongs to a record the walk is about to write again.
 		const std::size_t used = slot.sequence && slot.strips.size() <= floats ? slot.strips.size() : 0;
@@ -615,9 +609,8 @@ namespace DCLF::Features::Particles
 	{
 		a_out = {};
 		holds.fetch_add(1, std::memory_order_relaxed);
-		if (a_record.latest.load(std::memory_order_acquire) & kFresh)
-			a_record.readSlot = a_record.latest.exchange(a_record.readSlot, std::memory_order_acq_rel) & kSlotMask;
-		const auto& slot = a_record.slots[a_record.readSlot];
+		a_record.handover.Take();
+		const auto& slot = a_record.slots[a_record.handover.ReadSlot()];
 		if (!slot.sequence) {
 			withoutSnapshot.fetch_add(1, std::memory_order_relaxed);
 			return nullptr;

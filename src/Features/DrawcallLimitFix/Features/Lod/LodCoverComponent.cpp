@@ -49,7 +49,7 @@ namespace DCLF::Features::Lod::Covers
 			// Held out on purpose, as a glow sprite that Light Limit Fix draws as a light. It may never join the set.
 			if (entry.veto == Api::kVetoHold)
 				return true;
-			return entry.resident && !entry.waitCause && !entry.veto;
+			return entry.resident && !entry.waiting && !entry.veto;
 		}
 
 		void ApplyCover(const CoverContext& a_context, Api::EngineChannelId a_channel, const Api::Stacked& a_event)

@@ -19,12 +19,15 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
+#include "Utils/SoleOwner.h"
 #include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
 #include <OpenRenderGraph/Host/GpuPoint.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
+#include <algorithm>
 #include <bit>
+#include <vector>
 
 namespace SceneRenderer
 {
@@ -38,7 +41,7 @@ namespace SceneRenderer
 			latch.dispatch[1] = 1;
 			latch.dispatch[2] = 1;
 			latch.drawCount = a_inputs;
-			latch.visibilityStamp = a_frame & 0x0FFFFFFFu;  // 28 bits, BuildDrawsCS keeps flags in the top bits
+			latch.visibilityStamp = a_frame & kFrustumStampMask;  // 28 bits, BuildDrawsCS keeps flags in the top bits
 			latch.placementsIndex = FrameValues::Get().PlacementsIndex();
 			latch.fadeSeedsIndex = a_seedsIndex;
 			LatchCullCamera(latch, a_view.viewProj, a_view.eye);
@@ -589,7 +592,7 @@ namespace SceneRenderer
 			return notReady(ShadowNotReady::Setup);
 		const auto indirect = FrameShadowIndirectState();
 		if (!indirect.valid) {
-			engine.ShadowNotReady(6, "no shadow pipeline in the set yet");
+			engine.ShadowNotReady(ShadowEngine::ShadowWait::Pipelines, "no shadow pipeline in the set yet");
 			return notReady(ShadowNotReady::Pipelines);
 		}
 		const auto& tables = Scene::FrameView::Get().GetTables();
@@ -677,16 +680,16 @@ namespace SceneRenderer
 			engine.holdableViews |= engine.heldViews;
 			// Views that share draw arguments must not draw in the same frame, or they overwrite each other's draws.
 			if (revisionShape) {
-				std::uint64_t ownersSeen = 0;
+				std::vector<std::uint32_t> ownersSeen;
 				const auto& views = revisionShape->views;
 				for (std::size_t v = 0; v < views.size() && v < 64; ++v) {
 					if (!((active >> v) & 1) || views[v].slot >= resources->drawArgsOwner.size())
 						continue;
-					const std::uint64_t bit = 1ull << (resources->drawArgsOwner[views[v].slot] % 64);
+					const std::uint32_t owner = resources->drawArgsOwner[views[v].slot];
 					static std::uint32_t reported = 0;
-					if ((ownersSeen & bit) && reported++ < 8)
+					if (std::ranges::find(ownersSeen, owner) != ownersSeen.end() && reported++ < 8)
 						logger::error("[DCLF] shadow views that share draw arguments drew in one frame (slot {})", views[v].slot);
-					ownersSeen |= bit;
+					ownersSeen.push_back(owner);
 				}
 			}
 			// On the CPU pipeline the shadow site culls and draws. The recording holds only the latched and index pool copies.
@@ -817,7 +820,7 @@ namespace SceneRenderer
 	void ShadowEngine::ResetIdleShadowPayloads()
 	{
 		for (auto& payload : shadowPayloadPool)
-			if (payload.use_count() == 1)
+			if (Util::SoleOwner(payload))
 				payload->Reset();
 	}
 
@@ -826,7 +829,7 @@ namespace SceneRenderer
 		// Reset idle payloads so they keep nothing alive.
 		ResetIdleShadowPayloads();
 		for (auto& payload : shadowPayloadPool)
-			if (payload.use_count() == 1)
+			if (Util::SoleOwner(payload))
 				return payload;
 		return shadowPayloadPool.emplace_back(std::make_shared<ShadowPayload>());
 	}
@@ -856,13 +859,13 @@ namespace SceneRenderer
 			} else {
 				armed.armed = false;
 				const bool read = readback->Read(armed.range, armed.source, armed.stamp, [&](const std::uint32_t* a_words) {
-					a_stats.cullDrawn = a_words[0];
-					a_stats.cullRejected = a_words[1];
-					a_stats.cullTested = a_words[2];
-					a_stats.cullSunEntryOut = a_words[3];
-					a_stats.cullMinRadius = a_words[4];
-					a_stats.cullRootFading = a_words[5];
-					a_stats.cullClass = a_words[16];
+					a_stats.cullDrawn = a_words[Draws::kCountDrawnWord];
+					a_stats.cullRejected = a_words[Draws::kCountCulledWord];
+					a_stats.cullTested = a_words[Draws::kCountTestedWord];
+					a_stats.cullSunEntryOut = a_words[Draws::kCountSunEntryOutWord];
+					a_stats.cullMinRadius = a_words[Draws::kCountMinRadiusWord];
+					a_stats.cullRootFading = a_words[Draws::kCountRootFadingWord];
+					a_stats.cullCasters = a_words[Draws::kCountCastersWord];
 					a_stats.cullRowsLost = a_words[Draws::kCountCasterRowsLostWord];
 					a_stats.cullSampledView = armed.view;
 					a_stats.cullSampledMode = armed.mode;

@@ -124,12 +124,9 @@ void Upscaling::DrawSettings()
 
 	ImGui::SeparatorText(T(TKEY("display_header"), "Display"));
 	{
-		// SL-VSYNC-011, as the Streamline sample does it: DLSS-G reports whether vsync is usable
-		// while generating, and the toggle is disabled and shown as off only when it says no --
-		// rather than assuming DLSS-G always precludes it.
-		const bool vsyncForcedOff = IsFrameGenerationActive() && GetFrameGenMethod() == FrameGenMethod::kDLSSG &&
-		                            !Streamline::GetSingleton()->IsDLSSGVsyncSupported();
-		if (vsyncForcedOff) {
+		// As the Streamline sample does it: the toggle is disabled and shown as off only when DLSS-G
+		// says that vsync is not usable, rather than assuming DLSS-G always precludes it.
+		if (IsVsyncForcedOff()) {
 			bool effectiveVsync = false;
 			DrawToggleStepper(T(TKEY("vsync"), "Vertical Synchronisation"), &effectiveVsync, /*disabled=*/true);
 			ImGui::SameLine();
@@ -361,18 +358,27 @@ void Upscaling::LoadSettings(json& o_json)
 	for (const char* name : { "frameLimitMode", "frameGenerationForceEnable", "frameGenerationAllowInMenus", "streamlineLogLevel" })
 		if (o_json.contains(name))
 			logger::info("[Upscaling] The saved setting {} is from an earlier version and is no longer used", name);
-
-	constexpr auto enumCount = 5;
-	if (settings.upscaleMethod >= static_cast<uint>(enumCount)) {
-		logger::warn("[Upscaling] Loaded upscaleMethod {} out of range, clamping to {}", settings.upscaleMethod.Get(), enumCount - 1);
-		settings.upscaleMethod = enumCount - 1;
+	// Released versions wrote the frame generation switch under this name. o_json holds the defaults too, so it always has the new
+	// name: only the user's edits and the Baseline packs say whether somebody set it. The old switch was on by default, but it had no effect on a
+	// display below 120 Hz unless it was forced. So "on" is taken over only where it did something.
+	if (const auto saved = o_json.find("frameGenerationMode"); saved != o_json.end() && saved->is_number_integer() && !globals::state->IsSettingChosen(this, "frameGeneration")) {
+		const auto forced = o_json.find("frameGenerationForceEnable");
+		const bool ran = (forced != o_json.end() && forced->is_number_integer() && forced->get<int>() != 0) || GetRefreshRate(GetDesktopWindow()) >= 120.0;
+		settings.frameGeneration = saved->get<int>() != 0 && ran;
+		logger::info("[Upscaling] Frame generation is {}, from the saved setting frameGenerationMode = {} of an earlier version{}",
+			settings.frameGeneration.Get() ? "on" : "off", saved->get<int>(), ran ? "" : ", which did not generate frames on this display");
 	}
-	if (settings.upscaleMethodNoDLSS >= static_cast<uint>(enumCount) ||
+
+	constexpr auto lastMethod = static_cast<uint>(UpscaleMethod::kXeSS);
+	if (settings.upscaleMethod > lastMethod) {
+		logger::warn("[Upscaling] Loaded upscaleMethod {} out of range, using the default", settings.upscaleMethod.Get());
+		settings.upscaleMethod = static_cast<uint>(UpscaleMethod::kFSR);
+	}
+	if (settings.upscaleMethodNoDLSS > lastMethod ||
 		settings.upscaleMethodNoDLSS == static_cast<uint>(UpscaleMethod::kDLSS))
 		settings.upscaleMethodNoDLSS = static_cast<uint>(UpscaleMethod::kFSR);
 
-	constexpr auto fgMethodCount = 2;
-	if (settings.frameGenMethod >= static_cast<uint>(fgMethodCount))
+	if (settings.frameGenMethod > static_cast<uint>(FrameGenMethod::kDLSSG))
 		settings.frameGenMethod = static_cast<uint>(FrameGenMethod::kDLSSG);
 
 	if (settings.reflexLowLatencyMode && !settings.reflexEnabled) {

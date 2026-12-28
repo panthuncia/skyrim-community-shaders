@@ -13,7 +13,7 @@ namespace SceneRenderer::Draws
 	{
 		std::uint32_t rootsIndex = 0, statesIndex = 0, frameIndex = 0;
 		std::uint32_t latchIndex = 0, latchOffset = 0;
-		std::uint32_t outIndices[2]{};        // indexed by the scene frame's parity
+		std::uint32_t outIndices[2]{};        // indexed by the render's parity (FrameView::RenderSerial)
 		std::uint32_t rootProgramsIndex = 0;  // StructuredBuffer<uint>, one program per root
 		std::uint32_t animatedIndex = 0;      // StructuredBuffer<uint>, per root the scene frame of its last animation update
 		std::uint32_t eventsIndex = 0;        // RWStructuredBuffer<uint> of FadeEvent

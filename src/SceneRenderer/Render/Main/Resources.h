@@ -3,7 +3,6 @@
 // The main epochs' graph resources, bindings, bucket plans and shape inputs. The render thread owns them.
 // Their buffers grow to what the revision producer requires. Self-contained so features can include it.
 
-// volk must come before every Vulkan header, so FrameLayout.h goes first in its own include block.
 #include "RenderGraph/BufferRef.h"
 #include "SceneRenderer/Render/Main/FrameLayout.h"
 #include "SceneRenderer/Render/Resources/FrameTextureTables.h"
@@ -113,7 +112,7 @@ namespace SceneRenderer::Draws
 		Versioned sequences;
 		std::shared_ptr<org::Buffer> count;
 		// A count word per plain bucket of the colour segment. BuildDraws appends through them. Zeroed by the colour commit.
-		Versioned classCounts;
+		Versioned plainCounts;
 		std::array<Versioned, 2> zBucketCounts;
 		std::shared_ptr<IndexPool> pool;
 		std::shared_ptr<const ComputeProgram> buildDraws, clearPortalQueries, preparePortalQueries;
@@ -186,7 +185,7 @@ namespace SceneRenderer::Draws
 		org::DeclaredViewToken depth;
 		org::DeclaredViewToken terrainDepth;
 		org::ResourceBindingToken sequences;
-		org::ResourceBindingToken classCounts;
+		org::ResourceBindingToken plainCounts;
 		org::ResourceBindingToken pool, bucketCounts;
 		std::array<org::ResourceBindingToken, Extensions::kDrawFamilies> familyArguments;
 		std::array<org::ResourceBindingToken, Extensions::kDrawFamilies> familyIndices;  // a family's own index buffer, if it declares one
@@ -222,7 +221,7 @@ namespace SceneRenderer::Draws
 	 * @brief The colour segment's plain draw buckets, one per set index and range, sized from the capacities of the slots with that
 	 * set index. The map goes into the latch.
 	 */
-	struct SetClassPlan
+	struct PlainBucketPlan
 	{
 		// Header [set indices, main, terrain, decal, Range0 and Range1 bucket counts, 0, 0]. Then for each kind with buckets, in that
 		// order, each set index's bucket (kNoBucket for none) and each bucket's (first, capacity).
@@ -252,7 +251,7 @@ namespace SceneRenderer::Draws
 		 * (DeferredMapHeaderWord) and their count words follow the decal buckets'. Empty without a deferred family's key.
 		 */
 		std::array<std::vector<DeferredCall>, kDeferredRanges> deferred;
-		bool operator==(const SetClassPlan&) const = default;
+		bool operator==(const PlainBucketPlan&) const = default;
 		std::uint32_t DeferredBuckets() const
 		{
 			std::size_t buckets = 0;
@@ -260,16 +259,16 @@ namespace SceneRenderer::Draws
 				buckets += range.size();
 			return static_cast<std::uint32_t>(buckets);
 		}
-		// classCounts' words in order: main, terrain, decal and deferred buckets.
+		// plainCounts' words in order: main, terrain, decal and deferred buckets.
 		std::uint32_t Words() const { return static_cast<std::uint32_t>(main.size() + terrain.size() + decals.size()) + DeferredBuckets(); }
 		std::uint32_t DecalCountWord(std::size_t a_bucket) const { return static_cast<std::uint32_t>(main.size() + terrain.size() + a_bucket); }
 		std::uint32_t TerrainCountWord(std::size_t a_bucket) const { return static_cast<std::uint32_t>(main.size() + a_bucket); }
 		std::uint32_t MainCountWord(std::size_t a_bucket) const { return static_cast<std::uint32_t>(a_bucket); }
 	};
-	void PlanSetClasses(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, SetClassPlan& a_out);
+	void PlanPlainBuckets(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, PlainBucketPlan& a_out);
 	/** @brief The deferred map header word of range a_range, which holds its bucket count. Must match BuildDrawsCS.hlsl. */
 	inline constexpr std::uint32_t DeferredMapHeaderWord(std::uint32_t a_range) { return 4 + a_range; }
-	static_assert(DeferredMapHeaderWord(kDeferredRanges - 1) < kClassHeaderWords);
+	static_assert(DeferredMapHeaderWord(kDeferredRanges - 1) < kPlainMapHeaderWords);
 
 	/** @brief A main epoch's frame block sizes per stage and register, which its latched copies take. */
 	struct FrameBlockSizes
@@ -280,7 +279,7 @@ namespace SceneRenderer::Draws
 
 	/** @brief A main commit's latched copies, in write order and packed as LatchedUploads packs them. */
 	std::vector<LatchedCopy> MainLatchedLayout(const Resources& a_resources, bool a_depthOnly, const FrameBlockSizes& a_blocks, std::uint32_t a_buckets,
-		std::uint32_t a_classWords);
+		std::uint32_t a_plainWords);
 	/** @brief The bytes a layout takes of its latch block's slot. */
 	std::size_t LatchedBytes(const std::vector<LatchedCopy>& a_copies);
 
@@ -296,7 +295,7 @@ namespace SceneRenderer::Draws
 	{
 		bool depthOnly = false;
 		std::uint32_t sequenceDraws = 0, sequenceDecals = 0;
-		std::shared_ptr<const SetClassPlan> classPlan;
+		std::shared_ptr<const PlainBucketPlan> plainPlan;
 		std::array<std::uint32_t, kTerrainGroups> terrainCapacity{};
 		std::uint32_t forwardCapacity = 0;
 		std::uint32_t refractionCapacity = 0;
@@ -304,7 +303,7 @@ namespace SceneRenderer::Draws
 		rhi::DescriptorHeapHandle resourceHeap{}, samplerHeap{};
 		IndirectState indirect{};
 		std::array<std::shared_ptr<const FamilyPipelines>, Extensions::kDrawFamilies> families{};
-		std::uint32_t cullMode = 0;
+		CullMode cullMode = CullMode::Off;
 		std::shared_ptr<const org::LatchBlock> latch;
 		MainLatchLayout latchLayout;
 		std::vector<PassFrame::ZCall> zCalls;
@@ -312,7 +311,7 @@ namespace SceneRenderer::Draws
 		LatchedList latched;
 	};
 	/** @brief A segment's shape inputs from the layout. The caller fills the latch and descriptor heaps. */
-	MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly, std::uint32_t a_cullMode);
+	MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly, CullMode a_cullMode);
 	std::shared_ptr<PassFrame> MakeMainShape(const MainShapeInputs& a_in);
 
 	/**

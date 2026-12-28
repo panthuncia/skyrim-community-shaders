@@ -297,9 +297,17 @@ namespace RenderGraph::Frame::Revision
 	namespace detail
 	{
 		/**
+		* @brief How long the world draws before its first layout is adopted. The host has no event for "every graph the world runs has
+		* reported what it uses": an epoch the scene never runs reports nothing. So this only bounds how many layouts a start goes
+		* through, and any value draws the same picture. Too short, and a layout of a part of the passes is adopted: what it doesn't
+		* name stays in the graphs' own memory until the next proposal, which costs one more revision. Too long, and the memory a
+		* layout saves comes later.
+		*/
+		constexpr std::chrono::seconds kFirstLayoutRest{ 2 };
+
+		/**
 		* @brief The layout to adopt next, or null. The menu and the first loading screen run a few stages only, and a layout made from them
-		* would be wrong for the world's passes. So the first one has to be computed after the world has drawn, with the two seconds
-		* its graphs take to report what they use. Render thread.
+		* leaves out the world's passes. So the first one has to be computed after the world has drawn. Render thread.
 		*/
 		std::shared_ptr<const org::FramePlacementVersion> LayoutToAdopt(org::GraphHost& a_host)
 		{
@@ -312,7 +320,7 @@ namespace RenderGraph::Frame::Revision
 				const auto latest = a_host.LatestFramePlacement();
 				s_beforeWorld = latest ? latest->Id() : 0;
 			}
-			if (std::chrono::steady_clock::now() - *s_firstWorld < std::chrono::seconds(2))
+			if (std::chrono::steady_clock::now() - *s_firstWorld < kFirstLayoutRest)
 				return nullptr;
 			auto proposed = a_host.ProposedFramePlacement();
 			return proposed && proposed->Id() > s_beforeWorld ? proposed : nullptr;

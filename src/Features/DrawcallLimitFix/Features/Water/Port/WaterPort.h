@@ -25,24 +25,24 @@ namespace DCLF::Features::Water::Port
 	// Address Library ids of what the setup functions read. The comments give SE 1.5.97's addresses.
 	namespace Address
 	{
-		inline constexpr Engine::Offset kViewProjJittered{ { 391664 }, { 513713 } };    // bool 0x141e103a0: WorldViewProj uses the jittered view-projection
-		inline constexpr Engine::Offset kSunDir{ { 415113 }, { 528168 } };              // float[4] 0x143233640
-		inline constexpr Engine::Offset kSunColor{ { 415117 }, { 528172 } };            // float[4] 0x143233650
-		inline constexpr Engine::Offset kWaterLighting{ { 414848 }, { 527901 } };       // float[4] 0x143232d18: multiplies the water colours
-		inline constexpr Engine::Offset kDefaultFogColor{ { 410515 }, { 523935 } };     // float[3] 0x1430135f0: the fog colours without a fog property
-		inline constexpr Engine::Offset kSsrIntensity{ { 391666 }, { 513715 } };        // float 0x141e103b0: SSRParams.x while SSR is on
-		inline constexpr Engine::Offset kSsrBlur{ { 391669 }, { 513717 } };             // float 0x141e103c8: SSRParams.y
-		inline constexpr Engine::Offset kSsrPerturbation{ { 391672 }, { 513719 } };     // float 0x141e103e0: SSRParams2.x
+		inline constexpr Engine::Offset kViewProjJittered{ { 391664 }, { 513713 } };    // bool: WorldViewProj uses the jittered view-projection
+		inline constexpr Engine::Offset kSunDir{ { 415113 }, { 528168 } };              // float[4]
+		inline constexpr Engine::Offset kSunColor{ { 415117 }, { 528172 } };            // float[4]
+		inline constexpr Engine::Offset kWaterLighting{ { 414848 }, { 527901 } };       // float[4]: multiplies the water colours
+		inline constexpr Engine::Offset kDefaultFogColor{ { 410515 }, { 523935 } };     // float[3]: the fog colours without a fog property
+		inline constexpr Engine::Offset kSsrIntensity{ { 391666 }, { 513715 } };        // float: SSRParams.x while SSR is on
+		inline constexpr Engine::Offset kSsrBlur{ { 391669 }, { 513717 } };             // float: SSRParams.y
+		inline constexpr Engine::Offset kSsrPerturbation{ { 391672 }, { 513719 } };     // float: SSRParams2.x
 		inline constexpr Engine::Offset kFlowmapSource{ { 414616 }, { 527694 } };       // NiPointer<NiSourceTexture>: SetupGeometry binds its view at t8
 		inline constexpr Engine::Offset kWhiteTexture{ { 411503 }, { 525021 } };        // NiSourceTexture*: a normal map slot without a texture
-		inline constexpr Engine::Offset kFlowmapSize{ { 414596 }, { 527644 } };         // std::int32_t 0x1431d0e10 (Unified Water's gFlowMapSize)
-		inline constexpr Engine::Offset kMeshFlowCellOffset{ { 415109 }, { 528164 } };  // float[2] 0x143233630 (Unified Water's gDisplacementMeshFlowCellOffset)
-		inline constexpr Engine::Offset kDisplacementOffset{ { 415129 }, { 528184 } };  // float[4] 0x143233680 (Unified Water's gDisplacementCellTexCoordOffset)
-		inline constexpr Engine::Offset kCameraUnderwater{ { 415111 }, { 528166 } };    // bool 0x143233638: TESWaterSystem::SetUnderwaterVariables writes it
-		inline constexpr Engine::Offset kWaterEnabled{ { 391120 }, { 513342 } };        // bool 0x141e0e350: TESWaterSystem::Enable writes it
-		inline constexpr Engine::Offset kLocalMapPasses{ { 414746 }, { 527793 } };      // bool 0x1431d1d30: GetRenderPasses takes the local map's path
-		inline constexpr Engine::Offset kWaterLOD{ { 402322 }, { 516171 } };            // NiNode* 0x142f23e98: BGSTerrainManager's "WaterLOD" node
-		inline constexpr Engine::Offset kReflectionTimer{ { 390953 }, { 513213 } };     // float 0x142033080: SetupMaterial's ReflectionColor.w
+		inline constexpr Engine::Offset kFlowmapSize{ { 414596 }, { 527644 } };         // std::int32_t (Unified Water's gFlowMapSize)
+		inline constexpr Engine::Offset kMeshFlowCellOffset{ { 415109 }, { 528164 } };  // float[2] (Unified Water's gDisplacementMeshFlowCellOffset)
+		inline constexpr Engine::Offset kDisplacementOffset{ { 415129 }, { 528184 } };  // float[4] (Unified Water's gDisplacementCellTexCoordOffset)
+		inline constexpr Engine::Offset kCameraUnderwater{ { 415111 }, { 528166 } };    // bool: TESWaterSystem::SetUnderwaterVariables writes it
+		inline constexpr Engine::Offset kWaterEnabled{ { 391120 }, { 513342 } };        // bool: TESWaterSystem::Enable writes it
+		inline constexpr Engine::Offset kLocalMapPasses{ { 414746 }, { 527793 } };      // bool: GetRenderPasses takes the local map's path
+		inline constexpr Engine::Offset kWaterLOD{ { 402322 }, { 516171 } };            // NiNode*: BGSTerrainManager's "WaterLOD" node
+		inline constexpr Engine::Offset kReflectionTimer{ { 390953 }, { 513213 } };     // float: SetupMaterial's ReflectionColor.w
 	}
 
 	// The engine's variable indices, as BSWaterShader writes them through the bound shader's constant table (VS at +0x50 + i,
@@ -108,11 +108,23 @@ namespace DCLF::Features::Water::Port
 	std::string_view VsName(VsVariable a_variable);
 	std::string_view PsName(PsVariable a_variable);
 
-	/** @brief One float4 row as the engine writes it. written has a bit per component: the others keep whatever the buffer held. */
+	/**
+	* @brief One float4 row as the engine writes it. written has a bit per component. The mask is for merging rows that share a register
+	* (Assemble). A draw reads an unwritten component as zero.
+	*/
 	struct Row
 	{
 		std::array<float, 4> v{};
 		std::uint8_t written = 0;
+
+		/** @brief The row as a draw reads it. */
+		std::array<float, 4> OrZero() const
+		{
+			std::array<float, 4> out{};
+			for (std::size_t c = 0; c < out.size(); ++c)
+				out[c] = ((written >> c) & 1u) ? v[c] : 0.0f;
+			return out;
+		}
 	};
 
 	/** @brief SetupTechnique's switch: the raw descriptor of a pass id. */

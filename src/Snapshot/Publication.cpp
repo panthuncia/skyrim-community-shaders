@@ -301,7 +301,11 @@ namespace Snapshot
 			return x * x + y * y + z * z;
 		}
 
-		/** @brief The core fields, from game data, and the events they imply against the previous snapshot. */
+		/**
+		* @brief The core fields, from game data, and the events they imply against the previous snapshot.
+		* It also writes engine state, in this order: the menu and player fields are read first, then SetupSunAndSky sets the camera's
+		* FOV and moves the sky, then the camera is taken.
+		*/
 		void FillCore(FrameSnapshot& a_snapshot, const FrameSnapshot* a_previous, Producer& a_game)
 		{
 			a_snapshot.menus = CaptureMenus(true);
@@ -416,7 +420,11 @@ namespace Snapshot
 			Retire::LetGo(std::move(snapshot));
 		}
 
-		void Publish(std::shared_ptr<FrameSnapshot> a_fresh)
+		/**
+		* @brief Hands a_fresh to the render side. It takes the only pointer the snapshot can be written through and gives back a const one:
+		* from here on nobody writes it.
+		*/
+		std::shared_ptr<const FrameSnapshot> Publish(std::shared_ptr<FrameSnapshot>&& a_fresh)
 		{
 			auto& stats = Counters();
 			// What the render side did not adopt hands its events to the fresh one.
@@ -434,8 +442,9 @@ namespace Snapshot
 				MotionTrace::OnPublish(*a_fresh, Game().previousPlayer);
 			std::shared_ptr<const FrameSnapshot> published = std::move(a_fresh);
 			Retire::LetGo(std::exchange(Game().previous, published));
-			Slot().Post(std::make_unique<std::shared_ptr<const FrameSnapshot>>(std::move(published)));
+			Slot().Post(std::make_unique<std::shared_ptr<const FrameSnapshot>>(published));
 			stats.published.fetch_add(1, std::memory_order_relaxed);
+			return published;
 		}
 
 		std::shared_ptr<FrameSnapshot> Build();
@@ -467,8 +476,8 @@ namespace Snapshot
 				// routed payload. Main::DrawFrame's own park would come after the publish. A menu that freezes its background can open in the
 				// same update's UI pump, which runs on the main thread when no frame jobs run (the simulation lane's main-only pass).
 				Routed::Park();
-				Publish(fresh);
-				LogFirst(*fresh);
+				const auto published = Publish(std::move(fresh));
+				LogFirst(*published);
 				{
 					const SideEffects::RenderHalfScope scope;
 					func(a_main);
@@ -504,8 +513,7 @@ namespace Snapshot
 				else if (!renderHere)
 					Routed::RunPresentHooks();  // other plugins' hooks at End's timer call, on this thread where DrawFrame's End runs them
 				Routed::RunEndCallHook();
-				Publish(a_fresh);
-				LogFirst(*a_fresh);
+				LogFirst(*Publish(std::move(a_fresh)));
 				if (renderHere) {
 					Routed::RenderHalf();
 					return;
@@ -606,8 +614,8 @@ namespace Snapshot
 			Builder builder(*fresh, previous);
 			// The core block first: feature captures may read it through Builder::Built().
 			CaptureCore(builder);
-			// Native: RenderWaterEffects' game half, before the feature captures read what the water update sets (the underwater state and
-			// effects, the water shader's globals).
+			// Native: RenderWaterEffects' game half, which writes the engine's water state. It runs before the feature captures, which read what
+			// the water update sets (the underwater state and effects, the water shader's globals).
 			RenderGraph::Engine::Native::WaterEffects::Capture(*fresh);
 			for (const auto capture : game.captures)
 				capture(builder);

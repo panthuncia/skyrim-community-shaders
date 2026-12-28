@@ -113,6 +113,8 @@ A hook on a **call** that `RenderPlayerView` makes still runs. CS calls the call
 - SSE Engine Fixes replaces the water's flow timer in `BSWaterShader::SetupMaterial`. CS reads the plugin's timer (`WaterPortCapture.cpp`).
 - A plugin that measures the frame between `Main::Update` and Present, as Shadow Boost does, measures the game's update and not the drawing. It
   then always chooses its longest shadow and object distances. Turn it off, or set its maximums to the distances you want.
+- A detour of `BSImagespaceShader::Render`, its explicit-target form, `DispatchComputeShader` or `ImageSpaceManager::RenderEffect` that lies over
+  CS's own is removed before the first frame. The game's code behind it draws through D3D11, which draws nothing here. The log names the module.
 - Replacing the pixel shader of an engine ImageSpace effect has no effect. The log names it once. The local map (`ISLocalMap`) is the exception: a
   replaced shader there says that a mod wants its own map, and `ImageSpace::ReadLocalMapLook` picks the look that CS's shader draws. Local Map Upgrade
   names its look in a message, Local Map Enhanced's comes from its settings file, and the map of any other mod gets the scene's colours. While the
@@ -224,8 +226,10 @@ never acquires its DirectInput mouse.
 - A process has one Raw Input target per device class. A plugin that registers the mouse, or acquires a DirectInput mouse of its own, takes it from
   CS. CS checks once a second and takes it back. After three losses in a minute it reads the DirectInput mouse at 1 kHz instead. For a plugin that
   needs Raw Input, turn off "Read the Mouse With Raw Input" in Camera Latency Fix.
-- `ClipCursor`, `SetCursorPos`, `ShowCursor` and `SetCapture` are detoured for the whole process, and don't act while the game's window is not in the
-  foreground (`src/Input/CursorGate.h`). Plugins confine the cursor without asking who has the focus.
+- Eleven user32 functions are detoured for the whole process (`src/Input/CursorGate.h`), because plugins confine the cursor without asking who has
+  the focus. They act as usual while the game's window is in the foreground. While another program is, `ClipCursor`, `SetCursorPos`, `ShowCursor`,
+  `SetCursor` and `SetCapture` don't touch its cursor, and `SetForegroundWindow`, `SetActiveWindow`, `SetFocus` and `BringWindowToTop` can't bring the
+  game's window back. `ShowWindow` and `SetWindowPos` still change the window, but don't activate it.
 
 **Motion Interpolation.** A frame shows moving objects between their last two samples, so a plugin's transform is drawn up to one game update late.
 

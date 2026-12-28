@@ -37,7 +37,7 @@ endforeach()
 if(_cs_org_missing)
     message(
         FATAL_ERROR
-        "Render graph: ${_cs_org_missing} not found under CS_ORG_ROOT=${CS_ORG_ROOT}"
+        "Render graph: ${_cs_org_missing} not found under CS_ORG_ROOT=${CS_ORG_ROOT}; run: git submodule update --init --recursive"
     )
 endif()
 
@@ -197,16 +197,16 @@ endif()
 # The Vulkan SDK's DXC: it has SPIR-V code generation (the Windows SDK's does not).
 # Forward slashes: the install script would read the variable's backslashes as escapes.
 file(TO_CMAKE_PATH "$ENV{VULKAN_SDK}" _vulkan_sdk)
-foreach(_dll IN ITEMS dxcompiler.dll dxil.dll)
-    if(EXISTS "${_vulkan_sdk}/Bin/${_dll}")
-        list(APPEND CS_DXC_RUNTIME_DLLS "${_vulkan_sdk}/Bin/${_dll}")
-    endif()
-endforeach()
-if(NOT CS_DXC_RUNTIME_DLLS)
+if(NOT EXISTS "${_vulkan_sdk}/Bin/dxcompiler.dll")
     message(
         FATAL_ERROR
-        "VULKAN_SDK (${_vulkan_sdk}) has no dxcompiler.dll, without which no shader compiles in game"
+        "VULKAN_SDK (${_vulkan_sdk}) has no Bin/dxcompiler.dll, without which no shader compiles in game"
     )
+endif()
+list(APPEND CS_DXC_RUNTIME_DLLS "${_vulkan_sdk}/Bin/dxcompiler.dll")
+# The validator that signs shaders for D3D12. Newer SDKs have it inside dxcompiler.dll and ship no dxil.dll.
+if(EXISTS "${_vulkan_sdk}/Bin/dxil.dll")
+    list(APPEND CS_DXC_RUNTIME_DLLS "${_vulkan_sdk}/Bin/dxil.dll")
 endif()
 
 # The render-graph compute passes compile their HLSL at runtime through ORGModuleServices' programs
@@ -370,17 +370,8 @@ target_compile_options(
         "$<$<CONFIG:RELEASE>:${SC_RELEASE_OPTS}>"
 )
 target_link_libraries(${PROJECT_NAME} PRIVATE ORGModuleServices::SphereCull)
-# The CPU cull's paraboloid and portal kernels (SceneRenderer/Render/Direct/CullSimd.h): each file built for its instruction set alone, without
-# the game's PCH (built for the baseline), and chosen at run time by what the CPU supports.
-set(_cs_dclf_simd ${CMAKE_SOURCE_DIR}/src/SceneRenderer/Render/Direct)
-set_source_files_properties(
-    ${_cs_dclf_simd}/CullAvx2.cpp
-    PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS /arch:AVX2
-)
-set_source_files_properties(
-    ${_cs_dclf_simd}/CullAvx512.cpp
-    PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS /arch:AVX512
-)
+# The CPU cull's paraboloid and portal kernels.
+include(${CMAKE_CURRENT_LIST_DIR}/CullKernels.cmake)
 # The presentation blend's kernels (SceneRenderer/Gpu/Blend/Kernels.h), built the same way.
 include(${CMAKE_CURRENT_LIST_DIR}/BlendKernels.cmake)
 message(STATUS "Drawcall Limit Fix: built")

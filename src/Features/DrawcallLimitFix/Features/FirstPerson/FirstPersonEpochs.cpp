@@ -5,6 +5,7 @@
 #include "Utils/Zones.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Native/RenderScene.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
@@ -163,7 +164,7 @@ namespace DCLF::Features::FirstPerson
 			break;
 		}
 		if (Direct::RefractionBegun())
-			Family::MarkRefractionNormals();
+			::RenderGraph::Frame::PostChain::NoteRefractionDrawn();
 		++f.colourEpochs;
 	}
 

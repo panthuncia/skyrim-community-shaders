@@ -27,8 +27,9 @@ namespace SceneRenderer
 				const auto* entry = a_catalog ? a_catalog->FindForward(key) : nullptr;
 				failed = entry && entry->failed;
 				const bool toCome = !faces.pipeline.valid() && !failed;
-				building = toCome && impl->familyExpected[d];
-				waited = (toCome && impl->familyOwned[d]) || waited;
+				const std::uint8_t decided = impl->FamilyState(d);
+				building = toCome && (decided & Impl::kFamilyExpected);
+				waited = (toCome && (decided & Impl::kFamilyOwned)) || waited;
 			}
 			faces.building.store(building, std::memory_order_release);
 			faces.failed.store(failed, std::memory_order_release);
@@ -53,7 +54,7 @@ namespace SceneRenderer
 				Api::DrawFamilyFaceRow query{ *scene, true, own.row, nullptr };
 				return faces.row && faces.row(query);
 			};
-			state.facesOwned[d] = ViewDrawable(a_view) && impl->ViewCovered(a_view) && own.ready && impl->familyOwned[d] && scene && rowDraws();
+			state.facesOwned[d] = ViewDrawable(a_view) && impl->ViewCovered(a_view) && own.ready && (impl->FamilyState(d) & Impl::kFamilyOwned) && scene && rowDraws();
 		}
 	}
 

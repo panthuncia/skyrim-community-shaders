@@ -657,6 +657,27 @@ namespace RenderGraph::Engine::Tripwire
 		TW_FAIL(a_levels);
 	}
 
+	// Everything another plugin makes is made on its own device, so that device also says what it can make.
+	HRESULT STDMETHODCALLTYPE DeviceHandle::CheckFormatSupport(DXGI_FORMAT a_format, UINT* a_support)
+	{
+		TW_DEVICE_SITE(CheckFormatSupport);
+		TW_FOREIGN_DEVICE(CheckFormatSupport(a_format, a_support));
+		if (twNative)
+			return twNative->checkFormatSupport(a_format, a_support);
+		TW_FAIL(a_support);
+	}
+
+	HRESULT STDMETHODCALLTYPE DeviceHandle::CheckFeatureSupport(D3D11_FEATURE a_feature, void* a_data, UINT a_size)
+	{
+		TW_DEVICE_SITE(CheckFeatureSupport);
+		TW_FOREIGN_DEVICE(CheckFeatureSupport(a_feature, a_data, a_size));
+		if (twNative)
+			return twNative->checkFeatureSupport(a_feature, a_data, a_size);
+		core.Record(twSite.slot, twSite.method, twCaller, false, {});
+		Detail::ZeroBytes(a_data, a_size);
+		return E_FAIL;
+	}
+
 	namespace
 	{
 		/** @brief Once per plugin, so that a crash inside DXVK on one of its deferred contexts has an explanation in the log. */
@@ -991,25 +1012,5 @@ namespace RenderGraph::Engine::Tripwire
 	}
 
 #undef TW_SWAP_CHAIN_SITE
-
-	HRESULT STDMETHODCALLTYPE DeviceHandle::CheckFeatureSupport(D3D11_FEATURE a_feature, void* a_data, UINT a_size)
-	{
-		void* const twCaller = _ReturnAddress();
-		if (const auto* native = NativeOf(core))
-			return native->checkFeatureSupport(a_feature, a_data, a_size);
-		core.Record(static_cast<std::uint16_t>(Slot::CheckFeatureSupport), "CheckFeatureSupport", twCaller, false, {});
-		Detail::ZeroBytes(a_data, a_size);
-		return E_FAIL;
-	}
-
-	HRESULT STDMETHODCALLTYPE DeviceHandle::CheckFormatSupport(DXGI_FORMAT a_format, UINT* a_support)
-	{
-		void* const twCaller = _ReturnAddress();
-		if (const auto* native = NativeOf(core))
-			return native->checkFormatSupport(a_format, a_support);
-		core.Record(static_cast<std::uint16_t>(Slot::CheckFormatSupport), "CheckFormatSupport", twCaller, false, {});
-		Detail::Zero(a_support);
-		return E_FAIL;
-	}
 
 }

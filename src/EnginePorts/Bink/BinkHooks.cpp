@@ -7,6 +7,7 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameAnchorsHost.h"
 #include "Utils/Logging.h"
 
 #include <algorithm>
@@ -78,7 +79,7 @@ namespace RenderGraph::Engine::Bink
 				main ? "the main thread" : "under Renderer::Lock", FrameAnchors::IsRenderOwner() ? "" : " (the claim did not take: the tick is a tap error)");
 		}
 
-		/** @brief The engine's in-frame flag (SE 0x14302c8e0, set by Renderer::Begin), from the BGSMoviePlayer's vfunc +0x58 as the tick reads it. */
+		/** @brief The engine's in-frame flag (SE 525009, set by Renderer::Begin), from the BGSMoviePlayer's vfunc +0x58 as the tick reads it. */
 		bool EngineInFrame()
 		{
 			static REL::Relocation<void**> player{ REL::RelocationID(525733, 412214) };

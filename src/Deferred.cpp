@@ -100,7 +100,7 @@ void Deferred::ReflectionsPrepasses()
 	state->activeReflections = true;
 	state->UpdateSharedData(false);
 
-	Feature::ForEachLoadedFeature("ReflectionsPrepass", [](Feature* feature) { feature->ReflectionsPrepass(); }, true);
+	Feature::ForEachLoadedFeature("ReflectionsPrepass", [](Feature* feature) { feature->ReflectionsPrepass(); }, &Feature::FrameCallbacks::reflectionsPrepass);
 	FrameAnchors::Run(FrameAnchors::Anchor::ReflectionsPrepass);
 	{
 		ZoneScopedN("CS.ViewAtmosphere.ObserveReflection");
@@ -122,7 +122,7 @@ void Deferred::EarlyPrepasses()
 	// The shadow maps have just been rendered.
 	CopyShadowLightData();
 
-	Feature::ForEachLoadedFeature("EarlyPrepass", [](Feature* feature) { feature->EarlyPrepass(); }, true);
+	Feature::ForEachLoadedFeature("EarlyPrepass", [](Feature* feature) { feature->EarlyPrepass(); }, &Feature::FrameCallbacks::earlyPrepass);
 	FrameAnchors::Run(FrameAnchors::Anchor::EarlyPrepass);
 }
 
@@ -134,7 +134,7 @@ void Deferred::PrepassPasses()
 		ZoneScopedN("CS.ViewAtmosphere.Prepare");
 		globals::features::viewAtmosphere.Prepare();
 	}
-	Feature::ForEachLoadedFeature("Prepass", [](Feature* feature) { feature->Prepass(); }, true);
+	Feature::ForEachLoadedFeature("Prepass", [](Feature* feature) { feature->Prepass(); }, &Feature::FrameCallbacks::prepass);
 	FrameAnchors::Run(FrameAnchors::Anchor::Prepass);
 }
 
@@ -510,7 +510,7 @@ void Deferred::WorldOpaqueEnd()
 
 	EndDeferred();
 
-	// The main pass's membrane group (FUN_1414b3d50) follows the blended decals. DCLF draws the world's membranes here.
+	// The main pass's membrane group (AE 106587) follows the blended decals. DCLF draws the world's membranes here.
 	if (globals::state->inWorld && globals::features::drawcallLimitFix.loaded)
 		globals::features::drawcallLimitFix.DrawMembranes();
 }

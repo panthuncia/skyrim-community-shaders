@@ -8,7 +8,7 @@
 #define DCLF_BINDLESS
 #include "Common/DCLFObjects.hlsli"
 
-// Must match FadePixelRows.cpp's Constants.
+// Must match FadePixelRows.cpp's PixelRowsConstants.
 cbuffer PixelRowsConstants : register(b0)
 {
 	uint LatchIndex;       // ByteAddressBuffer, the segment's BuildDrawsLatch block
@@ -18,11 +18,11 @@ cbuffer PixelRowsConstants : register(b0)
 	uint2 Padding;
 }
 
-// BuildDrawsLatch's frameRowsRef, two words, and frameRowsCount.
-static const uint kLatchFrameRows = 356;
-static const uint kPixelObjectRowBytes = 48;  // sizeof(DCLFPixelObjectRow)
-// Must match numthreads times kGroups in FadePixelRows.cpp.
-static const uint kThreads = 64 * 64;
+// frameRowsRef, two words, and frameRowsCount.
+static const uint kLatchFrameRows = 356;                     // Mirrors offsetof(BuildDrawsLatch, frameRowsRef)
+static const uint kPixelObjectRowBytes = 48;                 // Mirrors kPixelObjectRowBytes: sizeof(DCLFPixelObjectRow)
+static const uint kPixelRowsGroups = 64;                     // Mirrors kPixelRowsGroups  // Mirrors kPixelRowsGroups
+static const uint kDispatchThreads = 64 * kPixelRowsGroups;  // numthreads times the groups
 
 // A texture register's descriptor in the frame record.
 uint RecordTexture(uint a_register) { return DeviceLoad(uint, DeviceRefAdd(RecordTextures, 4u * a_register), 4); }
@@ -44,7 +44,7 @@ uint RecordTexture(uint a_register) { return DeviceLoad(uint, DeviceRefAdd(Recor
 	placements.GetDimensions(placementCount, stride);
 	const uint known = min(objectCount, placementCount);
 	const DCLFLodFadeFrameData frame = DeviceLoad(DCLFLodFadeFrameData, LodFadeFrame, 16);
-	[loop] for (uint object = id.x; object < rows.z; object += kThreads)
+	[loop] for (uint object = id.x; object < rows.z; object += kDispatchThreads)
 	{
 		// A slot past the payload's objects or the frame's placements is no draw's, so its row is 0.
 		DCLFPixelObjectRow row = (DCLFPixelObjectRow)0;

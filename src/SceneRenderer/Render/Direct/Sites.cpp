@@ -28,6 +28,7 @@
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Snapshot/Holders.h"
+#include "Utils/SoleOwner.h"
 #include "Utils/ThreadSide.h"
 #include "Utils/Zones.h"
 
@@ -377,7 +378,7 @@ namespace SceneRenderer::Direct::detail
 		{
 			if (a_view.staged.load(std::memory_order_acquire))
 				return;
-			ThreadSide::RefuseRenderWait("the pool's sort of a forward view");
+			ThreadSide::ReportRenderWait("the pool's sort of a forward view");
 			DCLF_ZONE("CS.DCLF.Cpu.AwaitForwardSort");
 			while (!a_view.staged.load(std::memory_order_acquire))
 				std::this_thread::yield();
@@ -460,13 +461,19 @@ namespace SceneRenderer::Direct::detail
 		return a_view.arrived[a_index];
 	}
 
-	/** @brief Waits for batch a_index. Later batches are kept as they arrive. */
+	/**
+	 * @brief Waits for batch a_index. Later batches are kept as they arrive.
+	 *
+	 * A worker gets a site's recording only once its culls are in, so there this returns at once. A recording the render thread makes
+	 * itself has no such gate: reaching the loop there breaks the rule that the render thread waits for no job, so it is counted and
+	 * the log names the place.
+	 */
 	const CulledBatch& Await(SiteRun& a_run, SiteView& a_view, std::size_t a_index)
 	{
 		if (const auto* batch = DrainView(a_view, a_index))
 			return *batch;
 		Add(a_run.slot->waits, 1u);
-		ThreadSide::RefuseRenderWait("a view's cull");
+		ThreadSide::ReportRenderWait("a view's cull");
 		// One zone per stretch the recording thread waits on the workers.
 		DCLF_ZONE("CS.DCLF.Cpu.AwaitBatch");
 		for (;;) {
@@ -966,7 +973,9 @@ namespace SceneRenderer::Direct::detail
 			return;
 		DCLF_ZONE("CS.DCLF.Cpu.SlotWait");
 		const auto start = Clock::now();
-		(void)(*s.timeline)->HostWait(a_slot.signal);
+		// The slot's buffers are written again next, so going on without the wait could overwrite what the GPU still reads.
+		if ((*s.timeline)->HostWait(a_slot.signal) != rhi::Result::Ok)
+			::RenderGraph::Fatal("Drawcall Limit Fix", "the wait for a CPU pipeline frame on the GPU failed");
 		++s.window.slotWaits;
 		s.window.slotWaitMs += MicrosecondsSince(start) / 1000.0;
 	}
@@ -986,9 +995,7 @@ namespace SceneRenderer::Direct::detail
 		 */
 		std::shared_ptr<ForwardRows> NewForwardRows(FrameSlot& a_slot)
 		{
-			if (a_slot.forwardRows && a_slot.forwardRows.use_count() == 1) {
-				// Pairs with the release of the job's reference, whose writes this frame's job overwrites.
-				std::atomic_thread_fence(std::memory_order_acquire);
+			if (a_slot.forwardRows && Util::SoleOwner(a_slot.forwardRows)) {
 				a_slot.forwardRows->filled.store(false, std::memory_order_relaxed);
 			} else {
 				a_slot.forwardRows = std::make_shared<ForwardRows>();
@@ -1076,16 +1083,13 @@ namespace SceneRenderer::Direct::detail
 
 		/**
 		 * @brief Render thread. Makes the instance word signatures (D3D12 below Shader Model 6.8), once. A root constant argument names its
-		 * root signature, so each layout the recorders bind needs its own. False while the pipelines have no layouts yet.
+		 * root signature, so each layout the recorders bind needs its own.
 		 */
-		bool EnsureLayoutSignatures()
+		void EnsureLayoutSignatures(const DirectDrawLayouts& a_layouts)
 		{
 			auto& s = S();
 			if (s.layoutSignatures.back().signature)
-				return true;
-			const auto layouts = GetDirectDrawLayouts();
-			if (!layouts.main.valid() || !layouts.shadow.valid())
-				return false;
+				return;
 			rhi::IndirectArg args[2]{};
 			args[0].kind = rhi::IndirectArgKind::Constant;
 			args[0].u.rootConstants = { 0, kDrawPushInstance, 1 };
@@ -1093,14 +1097,13 @@ namespace SceneRenderer::Direct::detail
 			rhi::CommandSignatureDesc desc{};
 			desc.args = { args, 2 };
 			desc.byteStride = IndirectDrawStride();
-			const std::array<rhi::PipelineLayoutHandle, 2> bound{ layouts.main, layouts.shadow };
+			const std::array<rhi::PipelineLayoutHandle, 2> bound{ a_layouts.main, a_layouts.shadow };
 			for (std::size_t i = 0; i < bound.size(); ++i) {
 				auto& entry = s.layoutSignatures[i];
 				entry.layout = bound[i];
 				if (s.device.CreateCommandSignature(desc, bound[i], entry.signature) != rhi::Result::Ok || !entry.signature)
 					::RenderGraph::Fatal("Drawcall Limit Fix", "a D3D12 indirect draws' signature could not be made");
 			}
-			return true;
 		}
 
 		/** @brief Render thread. Grows the slot's draw buffer to what its last frame used plus slack. */
@@ -1108,21 +1111,20 @@ namespace SceneRenderer::Direct::detail
 		{
 			auto& s = S();
 			const std::uint32_t reserved = a_slot.drawCursor.exchange(0, std::memory_order_relaxed);
+			// Without pipelines (not made yet, or the device cannot run them) nothing draws. The slot's next frame tries again.
+			const auto layouts = GetDirectDrawLayouts();
+			if (!layouts.main.valid() || !layouts.shadow.valid())
+				return;
 			if (!s.indirectSignature) {
 				rhi::IndirectArg draw{};
 				draw.kind = rhi::IndirectArgKind::DrawIndexed;
 				rhi::CommandSignatureDesc desc{};
 				desc.args = { &draw, 1 };
 				desc.byteStride = IndirectDrawStride();
-				if (s.device.CreateCommandSignature(desc, {}, s.indirectSignature) != rhi::Result::Ok) {
-					logger::error("[DCLF] CPU pipeline: the indirect draws' signature could not be made; its views draw directly");
-					return;
-				}
+				if (s.device.CreateCommandSignature(desc, {}, s.indirectSignature) != rhi::Result::Ok || !s.indirectSignature)
+					::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's indirect draws' signature could not be made");
 			}
 			if (::RenderGraph::Backend::BoundDrawRows() && !s.rowsSignature) {
-				const auto layouts = GetDirectDrawLayouts();
-				if (!layouts.main.valid())
-					return;
 				const auto args = BoundRowsDrawArguments();
 				rhi::CommandSignatureDesc desc{};
 				desc.args = { args.data(), static_cast<std::uint32_t>(args.size()) };
@@ -1132,8 +1134,8 @@ namespace SceneRenderer::Direct::detail
 			}
 			// D3D12 below Shader Model 6.8 writes the instance word through a per-layout signature. Else the draws start past it.
 			const bool instanceWord = ::RenderGraph::Backend::D3D12InstanceWord();
-			if (instanceWord && !EnsureLayoutSignatures())
-				return;
+			if (instanceWord)
+				EnsureLayoutSignatures(layouts);
 			if (a_slot.drawBuffer && reserved <= a_slot.indirect.capacity)
 				return;
 			const std::uint32_t capacity = std::max(kMinimumIndirectDraws, reserved + reserved / 4);
@@ -1147,10 +1149,8 @@ namespace SceneRenderer::Direct::detail
 			resource.Map(&mapped);
 			// Only the CPU writes the draws, before the passes that read them are submitted, so the graph has nothing to order.
 			const RenderGraph::BufferRef ref = RenderGraph::MakeBufferRef(s.device, resource.GetHandle(), IndirectDrawPrefix(), std::source_location::current());
-			if (!mapped || !ref) {
-				logger::error("[DCLF] CPU pipeline: the indirect draws' buffer has no {}; its views draw directly", mapped ? "buffer view ref" : "mapping");
-				return;
-			}
+			if (!mapped || !ref)
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the CPU pipeline's indirect draws' buffer has no {}", mapped ? "buffer view ref" : "mapping"));
 			a_slot.indirect = { s.indirectSignature->GetHandle(), instanceWord ? std::span<const LayoutSignature>(s.layoutSignatures) : std::span<const LayoutSignature>{},
 				s.rowsSignature ? s.rowsSignature->GetHandle() : rhi::CommandSignatureHandle{}, instanceWord ? 0u : IndirectDrawPrefix(), resource.GetHandle(), ref,
 				static_cast<std::byte*>(mapped), capacity, &a_slot.drawCursor };
@@ -1178,53 +1178,6 @@ namespace SceneRenderer::Direct::detail
 namespace SceneRenderer::Direct
 {
 	using namespace detail;
-
-	void detail::RecordLatch::Expect(std::uint32_t a_count)
-	{
-		std::scoped_lock guard(lock);
-		if (!open)
-			pending += a_count;
-	}
-
-	void detail::RecordLatch::Arrive()
-	{
-		std::vector<std::function<void()>> ready;
-		{
-			std::scoped_lock guard(lock);
-			if (open || --pending)
-				return;
-			open = true;
-			ready.swap(waiters);
-		}
-		for (auto& then : ready)
-			then();
-	}
-
-	void detail::RecordLatch::Open()
-	{
-		std::vector<std::function<void()>> ready;
-		{
-			std::scoped_lock guard(lock);
-			if (open)
-				return;
-			open = true;
-			ready.swap(waiters);
-		}
-		for (auto& then : ready)
-			then();
-	}
-
-	void detail::RecordLatch::Then(std::function<void()> a_then)
-	{
-		{
-			std::scoped_lock guard(lock);
-			if (!open) {
-				waiters.push_back(std::move(a_then));
-				return;
-			}
-		}
-		a_then();
-	}
 
 	namespace
 	{
@@ -1592,8 +1545,8 @@ namespace SceneRenderer::Direct
 		}
 
 		/**
-		 * @brief Adds a focus mark view per focus target to a depth run: the main list with the main camera, frustum culled, only the
-		 * target's members, stamping nothing. Target i's view sets stencil i + 1. Returns the views added.
+		 * @brief Adds a focus mark view per focus target to a depth run: the main list with the main camera, only the target's
+		 * members, stamping nothing. No frustum test, since the caller's cull frame may be the last frame's. Target i's view sets stencil i + 1. Returns the views added.
 		 */
 		std::uint32_t AddFocusMarkViews(FrameSlot& a_slot, SiteRun& a_run, const Draws::BuildDrawsLatch& a_latch,
 			const std::array<std::uint32_t, Api::ShadowFocusTargets::kMax>& a_roots, std::uint32_t a_count)
@@ -1793,7 +1746,7 @@ namespace SceneRenderer::Direct
 		return slot && slot->refractionBegun;
 	}
 
-	void* TakeWaterRun(std::uint32_t a_range, bool a_alternate)
+	detail::SiteRun* TakeWaterRun(std::uint32_t a_range, bool a_alternate)
 	{
 		auto* slot = S().current;
 		if (!slot || !slot->ownsEpochs || a_range >= slot->waterRuns.size())
@@ -1805,10 +1758,17 @@ namespace SceneRenderer::Direct
 		return run;
 	}
 
-	bool RecordWaterDraws(void* a_run, rhi::CommandList& a_list, std::span<const WaterTarget> a_colours, const WaterTarget& a_depth)
+	void WhenWaterRunRecordable(const detail::SiteRun& a_run, std::function<void()> a_ready)
 	{
-		auto* run = static_cast<SiteRun*>(a_run);
-		if (!run || !run->valid || !run->water)
+		if (a_run.water)
+			a_run.water->drawable->Then(std::move(a_ready));
+		else
+			a_ready();
+	}
+
+	bool RecordWaterDraws(detail::SiteRun* a_run, rhi::CommandList& a_list, std::span<const WaterTarget> a_colours, const WaterTarget& a_depth)
+	{
+		if (!a_run || !a_run->valid || !a_run->water)
 			return false;
 		// The draws read the colour commit's uploads (sequences, rows, frame record), which another epoch wrote.
 		auto full = rhi::FullMemoryBarrier();
@@ -1816,8 +1776,8 @@ namespace SceneRenderer::Direct
 		barrier.globals = { &full, 1u };
 		a_list.Barriers(barrier);
 		const auto start = Clock::now();
-		RecordWaterSite(a_list, *run, a_colours, a_depth);
-		Add(run->slot->counters.recordUs[static_cast<std::size_t>(run->site)], MicrosecondsSince(start));
+		RecordWaterSite(a_list, *a_run, a_colours, a_depth);
+		Add(a_run->slot->counters.recordUs[static_cast<std::size_t>(a_run->site)], MicrosecondsSince(start));
 		return true;
 	}
 

@@ -1,5 +1,6 @@
 // The water reflection faces' capture and frame start: each face's camera and targets, the faces' pipelines and resources after
-// tree LOD's decision, coverage, and the nodes the update hides. Render thread.
+// tree LOD's decision, coverage, and the nodes the update hides. Render thread, except CullHiddenByUpdate,
+// which runs at a capture point.
 
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionView.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
@@ -123,7 +124,7 @@ namespace DCLF::Features::Reflection
 
 	void CullHiddenByUpdate(Api::CullHiddenNodes& a_nodes)
 	{
-		// TESWaterReflections::Update (AE 0x140520570) hides the player's 3D while it renders the faces, then restores it.
+		// TESWaterReflections::Update (AE 32160) hides the player's 3D while it renders the faces, then restores it.
 		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
 			a_nodes.Add(player->Get3D(false));
 		// It hides the water objects' shapes around the faces too.

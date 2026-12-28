@@ -1,7 +1,6 @@
 // Tree LOD drawn per face by a trees view: the per-face cull, the faces' draw pass, each epoch commit's row, and the lists' units.
 // The lists, rows and latch belong to Core's view machinery and are sized by the faces' data.
 
-// ViewEpoch.h first, because volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/PassContext.h"

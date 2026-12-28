@@ -1,10 +1,13 @@
 #pragma once
 
+// The scene revision: the versions a scene snapshot was recorded with. What a frame adopts is the frame revision, RenderGraph/Frame/Revision.h.
+
 #include "SceneRenderer/Gpu/ShapeFields.h"
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Epochs/ViewEpoch.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Revision/Epochs.h"
+#include "SceneRenderer/Render/Revision/RecordingIndex.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
 #include "Snapshot/Holders.h"
 #include "Utils/Hash.h"
@@ -86,7 +89,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const org::IResourceVersions> frameVersions;
 		std::uint64_t frameVersionsSerial = 0;
 
-		/** @brief What makes a post new (ShapeFields.h). A member added above must be added here. The generations only number the posts. */
+		/** @brief What makes a post new (ShapeFields.h). A member added above must be added here; without it the structured binding does not compile. The generations only number the posts. */
 		auto Fields() const
 		{
 			using enum FieldUse;
@@ -228,11 +231,7 @@ namespace SceneRenderer::Draws
 		/** @brief The recording of own variant a_variant where only the hosted epochs in a_drawn record work. */
 		std::size_t IndexOf(std::size_t a_variant, std::uint32_t a_drawn) const
 		{
-			std::size_t absent = 0, dimension = 0;
-			for (std::uint32_t rest = hosted; rest; rest &= rest - 1, ++dimension)
-				if (!(a_drawn & rest & (0u - rest)))
-					absent |= std::size_t(1) << dimension;
-			return a_variant + Variants() * absent;
+			return RecordingIndex(hosted, Variants(), a_variant, a_drawn);
 		}
 	};
 	/**

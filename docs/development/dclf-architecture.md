@@ -5,6 +5,7 @@ shadows. The engine's own render of the world is never entered. An object DCLF d
 
 This page explains how it works: what exists, who owns which data, on which thread, in what order, and why.
 
+- [glossary.md](./glossary.md): the words used here, such as lane, ticket, publication, epoch and latch, and where each lives.
 - [dclf-layout.md](./dclf-layout.md): the folders, and the contracts that features build on.
 - [dclf-validation.md](./dclf-validation.md): switches, checks, and how to test a change.
 - [render-thread.md](./render-thread.md): the game thread and the render thread. Read it first if "ticket" and "snapshot" mean nothing to you.
@@ -12,6 +13,16 @@ This page explains how it works: what exists, who owns which data, on which thre
 
 Paths are relative to `src/`, or to `src/Features/DrawcallLimitFix/` when they start with `Features/`, `Integrations/` or `Schedule/`.
 `ORGModuleServices` (OMS) is the library of render services that DCLF shares with other ORG programs.
+
+## Glossary
+
+- **Lane:** a queue whose jobs run one at a time, on any executor thread. It is not a thread. It owns its data, so that needs no lock.
+- **Game half, render half:** the parts of a frame on the game thread and on the render thread.
+- **Ticket:** the immutable values that the game half of a frame hands to a render. A repeated render reads the same ticket.
+- **Publication:** the tables and claims of one scene pass, immutable once published.
+- **Cut:** the scene's values as of one point in the order of the writes.
+- **Chain:** the frame values' jobs in the order they were kicked. Each builds on the rows that the one before left.
+- **Copy group:** the worker jobs of one game update (`Snapshot/CopyGroup.h`). They read what the update published, and nothing waits for them.
 
 ## Overview
 
@@ -38,11 +49,13 @@ publishes nothing.
 
 1. **DCLF owns all culling.** Nothing reads the engine's culling or registration results.
 2. **No per-view lists.** The scene is one list. What an object takes part in is a bit mask of view types, which each view's GPU cull tests.
-3. **The normal path trusts its producers.** Checks only observe. There are no caps and no fallbacks: a buffer that is too small grows.
+3. **The normal path trusts its producers.** Checks only observe. There are no fallbacks. Buffers grow. The few fixed limits (grass kinds,
+   triangles of one grass mesh) are in the feature's layout header, and what is past one is logged as not drawn.
 4. **Events, not polls.** State that mirrors the engine's follows the engine's writers. A change that no event reports is a defect to find. Re-reading
    on a timer would hide it.
 5. **Lock-free by construction.** Threads exchange immutable publications, messages and pooled buffer versions.
 6. **One owner, one code path.** DCLF owns the data of what it draws. There is no second way to get the same result, and no switch back to an old one.
+   Water has two evaluations: the scene set's in `Water.hlsl`, and `Water/Port` for water outside the set. A change to one goes into the other.
 
 The [CPU-driven pipeline](#the-cpu-driven-pipeline), used in interiors, is the exception to "on the GPU" and to policy 2.
 The [hidden sweep](./engine-rules.md#the-one-exception-to-rule-6) is the exception to policy 4.
@@ -187,7 +200,8 @@ and rain are not tracked objects but [draw families](#what-the-engine-still-draw
 The scene lane reads no engine memory. A hook captures the changed value on the writer's thread, and the event applies it to the mirror
 (`SceneRenderer/Scene/Model/SceneMirror.h`, `SceneRenderer/EngineAccess/Capture/SceneCapture.h`).
 
-- **Records hold no references.** Keys are addresses, and a detach drops the records.
+- **Records hold no reference to a scene object.** Its address is a key, and a detach drops the records. They do hold the buffers and textures they name, a skin's
+  mesh and the name, which the engine may let go of while a frame still draws them.
 - **Only what holds still between writes is a record.** Transforms, bounds, fades and palettes are frame values.
 - **Numbers decide the order.** Each capture and update takes a number before it reads. An older value that arrives late does not replace a newer one.
 - **A changed record finds its readers by its fields** (`Coordinator::FollowRecordChanges`). A table says for each field whether the object must be classified, bound or shaded again.
@@ -304,6 +318,16 @@ publishes. A producer's push wakes it (`SceneRenderer/Scene/SceneWake.h`). A wak
 
 **Prepare on the pool, apply on the lane.** Each heavy phase runs in two parts. The pool evaluates chunks from inputs that do not change, and each chunk writes only its own
 results. The lane then stores them in chunk order. So slots, logs and counters have one writer, and the result does not depend on timing.
+
+Example: a plugin swaps a mesh's shader property.
+
+1. The SWF hook calls `OnSceneWrite`, which captures the leaf's records on the writer's thread (`PushLeafUpdate`).
+2. `SceneTracker` puts them on its stack with a number taken before the read, and wakes the lane.
+3. `CollectEvents` and `ApplyEvents` put them into `SceneMirror`. `FollowRecordChanges` lists what must be classified, bound or shaded again.
+4. `ClassifyObjects` evaluates the object again. `BindObjects` binds it to its pipeline and material slots (a _join_). From then on it is a _resident_.
+5. `ResolveLookups` fetches texture and pipeline indices. `CommitSet` asks `DecideSlot` whether everything is ready, and makes the object a _member_ or notes why it
+   waits.
+6. `PublishIfDue` publishes the tables and the set as one `ScenePublication`. The next frame that installs it draws the object.
 
 ### Persistent draw state
 
@@ -811,7 +835,8 @@ Effect-shaded particle systems are drawn in the forward sort (`Features/Particle
 - **Writer.** A thunk after the system's update copies its particles into a triple-buffered record. It takes no lock, waits for nothing and holds no engine
   reference.
 - **Reader.** FrameValues' producer expands the newest record into the frame's palettes, faced to the frame's camera with the engine's sort and fade: five rows
-  a particle. `Effect.hlsl` reads the corners from there (`DCLF_PARTICLE_PULL`).
+  a particle. `Effect.hlsl` reads the corners from there (`DCLF_PARTICLE_PULL`). It stays on the CPU because the quads are sorted for blending, and
+  aligned ones take their axes from the particle before.
 - **Strip systems** (`StripRows.cpp`): the same, with a ribbon's points. They do not face the camera.
 - **Master systems** (`MasterParticles.cpp`: torches, mist, blood sprays) hang under no parent. The particle manager lists them and removes one whose
   reference count falls below 3, so DCLF tracks them by key and holds no reference.

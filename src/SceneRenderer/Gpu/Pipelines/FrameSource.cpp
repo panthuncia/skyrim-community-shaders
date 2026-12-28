@@ -1,12 +1,13 @@
 // The D3D12 builds' frame rewrite.
 #include "SceneRenderer/Gpu/Pipelines/FrameSource.h"
 
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Gpu/Pipelines/FramePush.h"
 
 #include <bit>
 #include <cctype>
 #include <format>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace SceneRenderer::FrameSource
@@ -231,8 +232,8 @@ namespace SceneRenderer::FrameSource
 							return Fail(std::format("packoffset not understood: {}", statement));
 						std::uint32_t component = 0;
 						if (p < rest.size() && rest[p] == '.') {
-							const auto c = std::string_view("xyzw").find(rest[p + 1]);
-							if (p + 1 >= rest.size() || c == std::string_view::npos)
+							const auto c = p + 1 < rest.size() ? std::string_view("xyzw").find(rest[p + 1]) : std::string_view::npos;
+							if (c == std::string_view::npos)
 								return Fail(std::format("packoffset not understood: {}", statement));
 							component = static_cast<std::uint32_t>(c);
 							p += 2;

@@ -8,6 +8,7 @@
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/Retire.h"
 #include "Utils/D3D.h"
+#include "Utils/Logging.h"
 
 #include <winrt/base.h>
 
@@ -78,6 +79,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 
 		struct Uploads
 		{
+			// GFx queues on the thread that runs a movie, and the replay takes them. Held to move entries, never for a copy or an upload.
 			std::mutex mutex;
 			std::deque<Upload> queue;
 		};
@@ -96,6 +98,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		/** @brief The live CS textures, for the census. A texture is in it from CreateTexture to its destructor. */
 		struct Registry
 		{
+			// GFx makes and drops textures on several threads. The census reads under it.
 			std::mutex mutex;
 			std::unordered_set<const Texture*> textures;
 			std::uint64_t serial = 0;
@@ -137,7 +140,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			a_slot = a_value;
 		}
 
-		/** @brief GTexture's and GRenderTarget's CallHandlers (SE 0x1410344b0): each change handler's OnChange(renderer, event). */
+		/** @brief GTexture's and GRenderTarget's CallHandlers (SE 86490): each change handler's OnChange(renderer, event). */
 		void CallHandlers(std::uint8_t a_multiple, void* a_handlers, void* a_renderer, std::int32_t a_event)
 		{
 			using OnChange = void (*)(void*, void*, std::int32_t);
@@ -222,6 +225,17 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return a_format == DXGI_FORMAT_A8_UNORM ? 1u : 4u;
 		}
 
+		/** @brief A row of RGB pixels as RGBA with opaque alpha. */
+		void ExpandRgb(const std::uint8_t* a_from, std::uint8_t* a_to, std::uint32_t a_width)
+		{
+			for (std::uint32_t x = 0; x < a_width; ++x, a_from += 3, a_to += 4) {
+				a_to[0] = a_from[0];
+				a_to[1] = a_from[1];
+				a_to[2] = a_from[2];
+				a_to[3] = 0xFF;
+			}
+		}
+
 		void Queue(Upload a_upload)
 		{
 			auto& uploads = UiResources::Queue();
@@ -299,7 +313,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		}
 
 		/**
-		 * @brief InitTexture (slot 1, SE 0x140f602c0): the image's top level, converted as the D3D1x renderer converts it. The UI's
+		 * @brief InitTexture (slot 1, SE 82865): the image's top level, converted as the D3D1x renderer converts it. The UI's
 		 * samplers read no other level.
 		 */
 		bool TextureInit(Texture* a_self, const RE::GImageBase* a_image, std::uint32_t)
@@ -342,18 +356,9 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			std::vector<std::uint8_t> rgba;
 			D3D11_SUBRESOURCE_DATA data{ image.data, image.pitch, 0 };
 			if (format == kImageRGB) {
-				// RGBA with opaque alpha.
 				rgba.resize(std::size_t(image.width) * 4 * image.height);
-				for (std::uint32_t y = 0; y < image.height; ++y) {
-					const std::uint8_t* from = image.data + std::size_t(y) * image.pitch;
-					std::uint8_t* to = rgba.data() + std::size_t(y) * image.width * 4;
-					for (std::uint32_t x = 0; x < image.width; ++x, from += 3, to += 4) {
-						to[0] = from[0];
-						to[1] = from[1];
-						to[2] = from[2];
-						to[3] = 0xFF;
-					}
-				}
+				for (std::uint32_t y = 0; y < image.height; ++y)
+					ExpandRgb(image.data + std::size_t(y) * image.pitch, rgba.data() + std::size_t(y) * image.width * 4, image.width);
 				data = { rgba.data(), image.width * 4, 0 };
 			}
 			a_self->desc = {};
@@ -371,7 +376,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return true;
 		}
 
-		/** @brief InitDynamicTexture (slot 2, SE 0x140f5f4f0): a texture filled with 0x40, mappable or a render target by usage. */
+		/** @brief InitDynamicTexture (slot 2, SE 82859): a texture filled with 0x40, mappable or a render target by usage. */
 		bool TextureInitDynamic(Texture* a_self, std::int32_t a_width, std::int32_t a_height, std::uint32_t a_format, std::int32_t a_mipmaps, std::uint32_t a_usage)
 		{
 			a_self->made = static_cast<std::uint8_t>(TextureMade::Dynamic);
@@ -414,7 +419,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		}
 
 		/**
-		 * @brief Update (slot 3, SE 0x140f63b10): each rectangle of a_image into the level, as an upload in stream order.
+		 * @brief Update (slot 3, SE 82940): each rectangle of a_image into the level, as an upload in stream order.
 		 * The glyph cache writes through it.
 		 */
 		void TextureUpdate(Texture* a_self, std::int32_t a_level, std::int32_t a_count, const RE::GTexture::UpdateRect* a_rects, const RE::GImageBase* a_image)
@@ -427,6 +432,13 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				RenderGraph::Fatal("Scaleform", "GFx updated a compressed texture by rectangles, which the D3D1x renderer cannot do either");
 			const std::uint32_t bpp = format == kImageARGB ? 4u : format == kImageRGB ? 3u :
 			                                                                            1u;
+			// An RGB image's texture was made as RGBA. The copy to the GPU reads the texture's pixel size, so the bytes must have it.
+			const std::uint32_t texelBytes = format == kImageRGB ? 4u : bpp;
+			if (texelBytes != BytesPerPixel(a_self->desc.Format)) {
+				static Util::ReasonLog s_mismatch("[ORG] Scaleform: a texture update is left out", spdlog::level::warn);
+				(void)s_mismatch.Report("its image has another pixel size than the texture");
+				return;
+			}
 			const auto sequence = g_uploadSequence.load(std::memory_order_acquire);
 			if (OverwritesDrawn(*a_self, a_level, a_count, a_rects) && !StartVersion(*a_self, sequence)) {
 				static std::atomic_flag logged;
@@ -445,11 +457,17 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				upload.subresource = static_cast<UINT>(a_level);
 				upload.box = { static_cast<UINT>(rect.dest.x), static_cast<UINT>(rect.dest.y), 0, static_cast<UINT>(rect.dest.x) + width,
 					static_cast<UINT>(rect.dest.y) + height, 1 };
-				upload.rowPitch = width * bpp;
+				upload.rowPitch = width * texelBytes;
 				upload.bytes.resize(std::size_t(upload.rowPitch) * height);
 				const std::uint8_t* from = a_image->data + std::size_t(a_image->pitch) * rect.src.top + std::size_t(bpp) * rect.src.left;
-				for (std::uint32_t row = 0; row < height; ++row)
-					std::memcpy(upload.bytes.data() + std::size_t(row) * upload.rowPitch, from + std::size_t(row) * a_image->pitch, upload.rowPitch);
+				for (std::uint32_t row = 0; row < height; ++row) {
+					auto* to = upload.bytes.data() + std::size_t(row) * upload.rowPitch;
+					const auto* source = from + std::size_t(row) * a_image->pitch;
+					if (format == kImageRGB)
+						ExpandRgb(source, reinterpret_cast<std::uint8_t*>(to), width);
+					else
+						std::memcpy(to, source, upload.rowPitch);
+				}
 				UiResources::Queue(std::move(upload));
 				a_self->updates.fetch_add(1, std::memory_order_relaxed);
 				a_self->lastUploadSequence.store(sequence, std::memory_order_relaxed);
@@ -532,7 +550,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		}
 
 		/**
-		 * @brief InitTexture from a D3D11 texture (slot 12, SE 0x140f601d0). An engine texture is kept with a reference and gets a
+		 * @brief InitTexture from a D3D11 texture (slot 12, SE 82864). An engine texture is kept with a reference and gets a
 		 * view. Another plugin's texture lives on the side device (ForeignDraws), which native cannot read, so the texture is a
 		 * native copy of its contents instead: plugins that draw their own icons (PNG icon injectors) make them once from a file.
 		 */
@@ -611,7 +629,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return a_self;
 		}
 
-		/** @brief InitRenderTarget(target, depth, stencil) (slot 1, SE 0x140f5f920): the depth is the stencil texture when no depth is given. */
+		/** @brief InitRenderTarget(target, depth, stencil) (slot 1, SE 82861): the depth is the stencil texture when no depth is given. */
 		bool TargetInit(RenderTarget* a_self, RE::GTexture* a_target, RE::GTexture* a_depth, RE::GTexture* a_stencil)
 		{
 			a_self->rtv = nullptr;
@@ -627,7 +645,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return true;
 		}
 
-		/** @brief InitRenderTarget with the engine's views (slot 7, SE 0x140f5faa0): borrowed, as the D3D1x renderer keeps them. */
+		/** @brief InitRenderTarget with the engine's views (slot 7, SE 82862): borrowed, as the D3D1x renderer keeps them. */
 		bool TargetInitViews(RenderTarget* a_self, void* const* a_views)
 		{
 			a_self->rtv = static_cast<ID3D11RenderTargetView*>(a_views[0]);

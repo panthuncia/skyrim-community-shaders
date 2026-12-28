@@ -14,7 +14,8 @@ struct ID3D11ShaderResourceView;
  * The engine holds a shell: a texture and view with the file's description and no storage. A bind of the shell reads its window, an
  * ordinary texture holding mips [top, last]. Windows are built on background threads, through whatever scheduler the renderer installed,
  * which is how its graph gates its objects on them. One low-priority worker decides the windows from the demand the renderer gives it.
- * Nothing here knows about the renderer, and nothing here iterates objects or materials on a game thread.
+ * Nothing here knows about the scene renderer: demand comes in through the functions below, and the textures are made through the
+ * native device. Nothing here iterates objects or materials on a game thread.
  */
 namespace TextureStreaming
 {
@@ -149,6 +150,7 @@ namespace TextureStreaming
 		std::function<void(TextureId a_id, std::uint64_t a_revision, std::uint32_t a_top)> post;  // any thread, never blocks; later runs BuildWindowAsync
 		std::function<void(TextureId a_id)> retire;                                               // the worker's: the texture is gone
 	};
+	/** @brief Once, on the main thread at plugin load. */
 	void SetScheduler(Scheduler a_scheduler);
 
 	/** @brief A shell's window changed, or its first one came after a failed load. a_shell is an identity: it may not be dereferenced. On the building thread, outside every lock here. */

@@ -5,12 +5,12 @@
 #include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
-#include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Readback/FoliageDemand.h"
 #include "SceneRenderer/Render/Resources/DrawIds.h"
 #include "SceneRenderer/Render/Resources/FoliageLayout.h"
+#include "SceneRenderer/Render/Resources/FrameSlots.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 
 #include "RenderGraph/ComputeProgram.h"
@@ -72,9 +72,9 @@ namespace SceneRenderer::Draws
 			if (!HasFoliageBuffers(a_preparation, a_records))
 				return nullptr;
 			auto frame = CurrentFrame(a_preparation, a_segment);
-			if (!frame || !frame->indirect.valid || !frame->classPlan)
+			if (!frame || !frame->indirect.valid || !frame->plainPlan)
 				return nullptr;
-			const auto& main = frame->classPlan->main;
+			const auto& main = frame->plainPlan->main;
 			const auto last = main.begin() + std::min<std::size_t>(main.size(), kBuckets);
 			if (std::none_of(main.begin(), last, [&](const auto& a_bucket) { return LightsFoliage(frame->indirect, a_bucket.set); }))
 				return nullptr;
@@ -114,7 +114,7 @@ namespace SceneRenderer::Draws
 			if (a_stages.frameTextures)
 				frameWords[kFramePushTextures] = a_stages.frameTextures->First(a_recording.Run());
 			commands.PushConstants(rhi::ShaderStage::Compute, 0, kFramePushBinding, 0, kFramePushWords, frameWords.data());
-			const auto& main = frame.classPlan->main;
+			const auto& main = frame.plainPlan->main;
 			for (std::uint32_t b = 0; b < std::min<std::size_t>(main.size(), kBuckets); ++b) {
 				if (!LightsFoliage(frame.indirect, main[b].set))
 					continue;

@@ -53,7 +53,7 @@ render thread is **parked**:
 | A loading screen                                                               | the thread that runs it                          |
 | A movie                                                                        | the movie's thread                               |
 
-A park happens when the route changes, or as the game closes, and lasts at most one render. It is the only time the threads wait for each other. Code that needs "the thread that renders now" asks
+A park happens when the route changes, or as the game closes, and lasts at most one render. Several threads can ask at once, and each waits for the frame's end (`Native/ParkGate.h`). It is the only time the threads wait for each other. Code that needs "the thread that renders now" asks
 `FrameAnchors::IsRenderOwner()`.
 
 **Lockstep** (the "Multithreaded engine" setting off, or `CS_ORG_NATIVE_LOCKSTEP`): there is no render thread. The game thread runs both halves in order, without
@@ -91,6 +91,12 @@ Paths are under `src/`.
 | Tasks for the game thread, writes to engine state                                                 | `Utils/GameThread.{h,cpp}`                                                |
 | Checks of which thread touches what                                                               | `Utils/ThreadSide.{h,cpp}`, `Utils/ThreadOwned.h`                         |
 | The simulation lane and what it publishes                                                         | `Simulation/Lane/Lane.h`, `Simulation/Publication.h`                      |
+
+Three names that don't explain themselves:
+
+- **Tripwire** (`EnginePorts/Tripwire/`): the stand-in for the engine's D3D11 device. Its handles report a use nobody ported.
+- **Skeleton** (`EnginePorts/Skeleton/`): the engine's own clears and depth copies, as graph passes. It has nothing to do with bones.
+- **Holders** (`Snapshot/Holders.h`): the list of everything in CS that holds engine objects, and when each lets go ([lifetimes.md](./lifetimes.md)).
 
 ## 3. One routed update, step by step
 

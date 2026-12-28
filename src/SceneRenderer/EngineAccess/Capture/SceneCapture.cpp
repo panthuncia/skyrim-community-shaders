@@ -42,7 +42,7 @@ namespace SceneRenderer::SceneCapture
 		using Engine::At;
 
 		constexpr std::uint32_t kMaxDepth = 64;
-		// +0x109 bits written every frame: 0x40 by the cull (FUN_140d1c5f0), 0x20 by strip particles and the cell update pass (FUN_1402b41a0).
+		// +0x109 bits written every frame: 0x40 by the cull (AE 70270), 0x20 by strip particles and the cell update pass (AE 18894).
 		constexpr std::uint8_t kFade109FrameBits = 0x60;
 
 		std::atomic<std::uint64_t> attaches{ 0 }, records{ 0 }, ns{ 0 }, mainThreadCaptures{ 0 }, mainThreadNs{ 0 }, outOfWorld{ 0 };
@@ -92,11 +92,11 @@ namespace SceneRenderer::SceneCapture
 			return source && source->source;
 		}
 
-		// currentFade (+0x130) with the flags' fade bits (+0xF4), the LOD level (+0x152 & 0xF) and the screen-door byte (+0x154).
+		// currentFade (+0x130) with the flags' fade bits, the LOD level (+0x152 & 0xF) and the screen-door byte (+0x154).
 		void CaptureFadeState(const RE::NiAVObject& a_node, NodeRecord& a_out)
 		{
 			a_out.currentFade = At<float>(&a_node, 0x130);
-			a_out.fadeFlags = At<std::uint32_t>(&a_node, 0xF4) & ((1u << 14) | (1u << 15));
+			a_out.fadeFlags = Engine::FlagsOf(&a_node) & (Engine::kFlagFadedIn | Engine::kFlagFadeSettled);
 			a_out.fadeLevel = At<std::uint8_t>(&a_node, 0x152) & 0xF;
 			a_out.fadeDoor = At<std::uint8_t>(&a_node, 0x154);
 		}
@@ -300,7 +300,7 @@ namespace SceneRenderer::SceneCapture
 			r.vertexCount = shape.vertexCount;
 			r.triangleCount = LevelGeometryType(r.type) ? CaptureLevels(a_geometry, r.type, 0, r.levelEnds[0]) : shape.triangleCount;
 		}
-		// A particle geometry builds its vertices from the particle data at each draw (FUN_1414f2ad0). Its particles are ParticleSnapshots'.
+		// A particle geometry builds its vertices from the particle data at each draw (AE 107637). Its particles are ParticleSnapshots'.
 		if (r.type == static_cast<std::uint8_t>(RE::BSGeometry::Type::kParticles) || r.type == static_cast<std::uint8_t>(RE::BSGeometry::Type::kStripParticles)) {
 			static const REL::Relocation<const RE::NiRTTI*> systemRtti{ RE::NiParticleSystem::Ni_RTTI };
 			static const REL::Relocation<const RE::NiRTTI*> stripRtti{ RE::BSStripParticleSystem::Ni_RTTI };
@@ -333,7 +333,7 @@ namespace SceneRenderer::SceneCapture
 			r.skinData = skin->skinData.get();
 			r.boneCount = skin->skinData ? skin->skinData->GetBoneCount() : 0u;
 			// A skinned decal (BSSkinnedDecalTriShape, the blood on an actor) shares its target's skin instance, partitions and all, but
-			// draws its own renderer data once with the whole palette: its vfunc 0x1B0 sends SetupAndDrawPass (0x1414f3dc0) past the
+			// draws its own renderer data once with the whole palette: its vfunc 0x1B0 sends SetupAndDrawPass (AE 107644) past the
 			// partition loop. So it has no skin mesh and no dismember flags.
 			static const REL::Relocation<std::uintptr_t> skinnedDecalVtable{ RE::VTABLE_BSSkinnedDecalTriShape[0] };
 			const bool skinnedDecal = *reinterpret_cast<const std::uintptr_t*>(&a_geometry) == skinnedDecalVtable.address();

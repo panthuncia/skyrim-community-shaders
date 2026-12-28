@@ -23,7 +23,7 @@ namespace SceneRenderer
 	ID3D11BlendState* ForwardBlendState(std::uint32_t a_blendMode, std::uint32_t a_alphaToCoverage, std::uint32_t a_writeMode, std::uint32_t a_extra);
 
 	/**
-	 * @brief The depth-bias mode the engine's decal groups draw with (FUN_1414b3bb0, FUN_1414b3d50, checked against real draws).
+	 * @brief The depth-bias mode the engine's decal groups draw with (AE 106586, AE 106587, checked against real draws).
 	 * Opaque decals use 6 + disableSunShadows while ToggleDepthBias is set. Blended decals always use 10 + disableSunShadows.
 	 */
 	std::uint32_t DecalDepthBiasMode(std::uint32_t a_decalGroup);

@@ -104,6 +104,29 @@ namespace Simulation::Lane
 				std::uint32_t* set = nullptr;
 				std::uint32_t saved = 0;
 			};
+
+			/** @brief The lane step's time in the engine's globals, for a job that runs outside the lane pass. The main pass's comes back at its end. */
+			class LaneTimeScope
+			{
+			public:
+				LaneTimeScope()
+				{
+					*g_delta = g_laneGame;
+					*g_realDelta = g_laneReal;
+					*g_frameAnimTime = g_laneGame;
+				}
+				~LaneTimeScope()
+				{
+					*g_delta = game;
+					*g_realDelta = real;
+					*g_frameAnimTime = anim;
+				}
+				LaneTimeScope(const LaneTimeScope&) = delete;
+				LaneTimeScope& operator=(const LaneTimeScope&) = delete;
+
+			private:
+				const float game = *g_delta, real = *g_realDelta, anim = *g_frameAnimTime;
+			};
 		}
 	}
 
@@ -198,7 +221,12 @@ namespace Simulation::Lane
 			};
 
 			/** @brief A tail writer CS's capture reads: Particles (SE 38132 / AE 39088), Animated cell object update (SE 38143 / AE 39100). */
-			template <int N>
+			enum class Writer
+			{
+				Particles,
+				AnimatedCellObjects
+			};
+			template <Writer W>
 			struct WriterJob
 			{
 				static void thunk(void* a_data)
@@ -330,16 +358,10 @@ namespace Simulation::Lane
 				g_headRun = true;
 				{
 					const AsJobThread asJob;
-					const float mainGame = *g_delta, mainReal = *g_realDelta, mainAnim = *g_frameAnimTime;
-					*g_delta = g_laneGame;
-					*g_realDelta = g_laneReal;
-					*g_frameAnimTime = g_laneGame;
+					const LaneTimeScope laneTime;
 					JobStub<kGarbage>::func(nullptr);
 					JobStub<kRefMovement>::func(nullptr);
 					JobStub<kHavokReset>::func(nullptr);
-					*g_delta = mainGame;
-					*g_realDelta = mainReal;
-					*g_frameAnimTime = mainAnim;
 				}
 				g_headDone.store(1, std::memory_order_release);
 				g_headDone.notify_all();
@@ -394,10 +416,7 @@ namespace Simulation::Lane
 				{
 					// The deferred jobs run as the job threads would have: the lane step's time in the globals, their events on set 0.
 					const AsJobThread asJob;
-					const float mainGame = *g_delta, mainReal = *g_realDelta, mainAnim = *g_frameAnimTime;
-					*g_delta = g_laneGame;
-					*g_realDelta = g_laneReal;
-					*g_frameAnimTime = g_laneGame;
+					const LaneTimeScope laneTime;
 					// What waited from list 4, in its order: the collision damage drain (Cell animations' end), the player's Ragdoll post
 					// physics, VM render-safe, IO.
 					Physics::AtJoin();
@@ -426,9 +445,6 @@ namespace Simulation::Lane
 					g_deferred[kPollControls].store(0);
 					for (auto n = g_deferred[kFaceMorphing].exchange(0); n; --n)
 						JobStub<kFaceMorphing>::func(nullptr);
-					*g_delta = mainGame;
-					*g_realDelta = mainReal;
-					*g_frameAnimTime = mainAnim;
 				}
 				// The housekeeping round robin's FaceGen case, after face morphing, on the main thread as in vanilla.
 				RunOwedFaceGen();
@@ -566,8 +582,8 @@ namespace Simulation::Lane
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
 
-			// Main::UpdateHousekeeping runs one of seven cases per update, by this counter (AE 0x143187558, SE 0x142f26f58). Case 2 steps
-			// the FaceGen manager (AE 0x14042b420 on BSFaceGenManager), the FaceGen DB's release queue, the background manager and the
+			// Main::UpdateHousekeeping runs one of seven cases per update, by this counter (AE 403534, SE 517026). Case 2 steps
+			// the FaceGen manager (AE 26826 on BSFaceGenManager), the FaceGen DB's release queue, the background manager and the
 			// model DB's two buckets.
 			std::int32_t* g_housekeepingCase = nullptr;
 			constexpr std::int32_t kFaceGenCase = 2;
@@ -670,14 +686,8 @@ namespace Simulation::Lane
 			{
 				if (!WaterCollisions::g_waterOwed.exchange(false, std::memory_order_acq_rel))
 					return;
-				const float mainGame = *g_delta, mainReal = *g_realDelta, mainAnim = *g_frameAnimTime;
-				*g_delta = g_laneGame;
-				*g_realDelta = g_laneReal;
-				*g_frameAnimTime = g_laneGame;
+				const LaneTimeScope laneTime;
 				WaterCollisions::func(WaterCollisions::g_waterDelta.load(std::memory_order_relaxed));
-				*g_delta = mainGame;
-				*g_realDelta = mainReal;
-				*g_frameAnimTime = mainAnim;
 			}
 
 			/** @brief The round robin's case counter, from its switch (`mov eax, [rip+d]; cmp eax, 6`), or null. */
@@ -706,7 +716,9 @@ namespace Simulation::Lane
 				// With few CPUs the tail takes them from the main, render and copy group threads, and the main rate falls (by about a
 				// quarter at 4 CPUs). Below 8 the lane step is joined inside its pass.
 				DWORD_PTR processMask = 0, systemMask = 0;
-				const auto cpus = ::GetProcessAffinityMask(::GetCurrentProcess(), &processMask, &systemMask) ? std::popcount(static_cast<std::uint64_t>(processMask)) : 0;
+				// The mask is 0 for a process with threads in several processor groups, which has more than 64 CPUs to run on.
+				(void)::GetProcessAffinityMask(::GetCurrentProcess(), &processMask, &systemMask);
+				const int cpus = processMask ? std::popcount(static_cast<std::uint64_t>(processMask)) : static_cast<int>(::GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
 				if (cpus < kMinCpus) {
 					logger::info("[Lane] tail: {} CPUs (fewer than {}); the lane step is joined inside the lane pass", cpus, kMinCpus);
 					return false;
@@ -747,8 +759,8 @@ namespace Simulation::Lane
 																  patch ? fmt::format("patched by {}", Check::ModuleName(Check::BranchTarget(patch))) : "not the engine's code, and no plugin's hook covers it"));
 					}
 				}
-				// The step time is SetFrameDelta's other store, just below the frame delta (AE 0x14202c688 / 0x14202c68c, SE 0x141e083a8 / ac),
-				// and the psi-step size just above it (AE 0x14202c690, SE 0x141e083b0).
+				// The step time is SetFrameDelta's other store, just below the frame delta (AE 389089 / AE 389090, SE 512261 / 512262),
+				// and the psi-step size just above it (AE 389091, SE 512263).
 				PatchReads(g_delta, g_frameAnimTime, g_havokFrameDelta, g_havokFrameDelta - 1, g_havokFrameDelta + 1);
 				stl::write_thunk_call<UiPumpGate>(uiGate);
 				stl::write_thunk_call<NrsProcessLists>(nrsLists);
@@ -775,8 +787,8 @@ namespace Simulation::Lane
 				detour(static_cast<JobStub<kPostProcess>*>(nullptr), REL::RelocationID(38136, 39092));
 				detour(static_cast<JobStub<kFaceMorphing>*>(nullptr), REL::RelocationID(38139, 39096));
 				detour(static_cast<JobStub<kPostReset>*>(nullptr), REL::RelocationID(38142, 39099));
-				detour(static_cast<WriterJob<0>*>(nullptr), REL::RelocationID(38132, 39088));
-				detour(static_cast<WriterJob<1>*>(nullptr), REL::RelocationID(38143, 39100));
+				detour(static_cast<WriterJob<Writer::Particles>*>(nullptr), REL::RelocationID(38132, 39088));
+				detour(static_cast<WriterJob<Writer::AnimatedCellObjects>*>(nullptr), REL::RelocationID(38143, 39100));
 				detour(static_cast<ActorJob*>(nullptr), REL::RelocationID(40430, 41446));
 				detour(static_cast<MainUpdate*>(nullptr), REL::RelocationID(35565, 36564));
 				detour(static_cast<ResetGame*>(nullptr), REL::RelocationID(35593, 36601));

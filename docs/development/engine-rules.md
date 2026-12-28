@@ -1,7 +1,9 @@
 # Engine rules
 
 The rules every change to the render engine follows, on one page: which thread runs what, what may wait, how values cross threads,
-and which helper to use. Read it before writing code that runs in a frame. The linked pages hold the reasons and the details.
+and which helper to use. Read it before writing code that runs in a frame. The linked pages hold the reasons and the details. Where another
+page repeats one of these rules, this page is the rule and the other explains it. Cite them as ER-6. The [glossary](./glossary.md) explains
+the words that are CS's own.
 
 Community Shaders draws the game itself through [OpenRenderGraph](https://github.com/panthuncia/OpenRenderGraph) (ORG). The default
 API is Vulkan, and D3D12 runs the same code. The game has no D3D11 device, and rendering has a thread of its own. Write GPU work for the
@@ -9,20 +11,20 @@ graph only.
 
 ## The threads
 
-| Thread                | What it does                                                                         | What it may read                                                                                                               | What it may wait for                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| Game (main) thread    | Game logic, the snapshot capture, the frame's game half, every write to engine state | Engine memory inside its write hooks and capture scopes, `Snapshot::Building()`. [One exception](#the-one-exception-to-rule-6) | The update cap, and a park of the render thread at a route change                          |
-| Render thread         | Adopts the newest snapshot, writes the run's latches and gates, submits, presents    | `Snapshot::Current()`, the ticket and payload it adopted, its own state                                                        | **The GPU finishing a frame** (`PacePresent`), and the frame limiter's sleep. Nothing else |
-| ORG submission thread | Admits epochs, records late batches, submits to the queues                           | The epoch it was handed                                                                                                        | Its next epoch, GPU timelines and its own late recorders                                   |
-| Engine job            | An entry of one of Skyrim's job lists, on a host thread. The snapshot starts only when the update's jobs up to the render-safe barrier have run | Engine state its job owns                                                                                                    | Other engine jobs. Never the render or submission thread, a late recording or the GPU      |
-| Simulation lane       | NPCs, Havok and the world at their own rate                                          | Engine state it owns during a step                                                                                             | Its schedule                                                                               |
-| Input thread          | Raw Input and XInput, added to running totals                                        | Its devices                                                                                                                    | Its poll timer                                                                             |
-| Shared executor       | Scene lanes, frame values, culling, program and graph builds, streaming              | The immutable input each job was given                                                                                         | Nothing on a frame-critical lane. Blocking file work goes to the streaming class           |
+| Thread                | What it does                                                                                                                                    | What it may read                                                                                                               | What it may wait for                                                                       |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Game (main) thread    | Game logic, the snapshot capture, the frame's game half, every write to engine state                                                            | Engine memory inside its write hooks and capture scopes, `Snapshot::Building()`. [One exception](#the-one-exception-to-rule-6) | The update cap, and a park of the render thread at a route change                          |
+| Render thread         | Adopts the newest snapshot, writes the run's latches and gates, submits, presents                                                               | `Snapshot::Current()`, the ticket and payload it adopted, its own state                                                        | **The GPU finishing a frame** (`PacePresent`), and the frame limiter's sleep. Nothing else |
+| ORG submission thread | Admits epochs, records late batches, submits to the queues                                                                                      | The epoch it was handed                                                                                                        | Its next epoch, GPU timelines and its own late recorders                                   |
+| Engine job            | An entry of one of Skyrim's job lists, on a host thread. The snapshot starts only when the update's jobs up to the render-safe barrier have run | Engine state its job owns                                                                                                      | Other engine jobs. Never the render or submission thread, a late recording or the GPU      |
+| Simulation lane       | NPCs, Havok and the world at their own rate                                                                                                     | Engine state it owns during a step                                                                                             | Its schedule                                                                               |
+| Input thread          | Raw Input and XInput, added to running totals                                                                                                   | Its devices                                                                                                                    | Its poll timer                                                                             |
+| Shared executor       | Scene lanes, frame values, culling, program and graph builds, streaming                                                                         | The immutable input each job was given                                                                                         | Nothing on a frame-critical lane. Blocking file work goes to the streaming class           |
 
 Notes:
 
-- **The simulation lane may be missing.** Some game versions, and plugins that hook `Main::Update`, keep it off. Rendering must work
-  without it, so never make correctness depend on it.
+- **The simulation lane may be missing.** The player can turn it off, and with fewer than 8 CPUs or with a Havok mod we have not
+  checked its steps don't overlap the main thread. Rendering must work without it, so never make correctness depend on it.
 - **The render owner can change.** Menus that pause, loading screens and movies render on the thread that produces them while the render
   thread is parked. Code that needs "the thread that renders now" asks `FrameAnchors::IsRenderOwner()`.
 - **The executor is shared outside CS too.** It is [SSETaskSchedulingFramework](../../extern/SSETaskSchedulingFramework/README.md)'s scheduler, which
@@ -30,9 +32,10 @@ Notes:
   when SKSE has loaded them (`Scheduling/TaskFramework.h`). CS is its renderer: other plugins' tasks and loops together get at most half of the
   workers, and none of the frame lanes. No call of `Executor` waits for another
   plugin's work: they share only the scheduler's queues, whose locks last for one push or pop.
-- **Two known exceptions to the wait rule.** With the console's volumetric lighting flags (TVL) on, the render thread takes `Renderer::Lock` to call the
+- **Three known exceptions to the wait rule.** With the console's volumetric lighting flags (TVL) on, the render thread takes `Renderer::Lock` to call the
   engine's effect. When another plugin's draws read an engine texture, the present waits until the copy they read is on the queue
-  (`EngineMirrors::Refresh`). Don't add another.
+  (`EngineMirrors::Refresh`). While another plugin hooks both the menus' `PostDisplay` and Present, its two hooks take turns
+  (`ForeignDraws::SerializeForeignHook`). Don't add another.
 
 [render-thread.md](./render-thread.md) describes the frame step by step.
 
@@ -42,14 +45,25 @@ Notes:
 
 1. **The render thread waits only for the GPU.** No lock another thread can hold for long, no future, no job join, no readback wait. If a
    value is not ready, draw with the last complete one. There is no "small" wait here: each one ties frame rates together.
-2. **Cross-thread data is lock-free by construction.** One thread owns each piece of mutable state. It hands others an immutable value,
-   published whole. Don't share a container behind a mutex, and don't clear and refill something another thread reads.
+2. **On the frame's path, cross-thread data is lock-free by construction.** One thread owns each piece of mutable state. It hands others an
+   immutable value, published whole. Don't share a container behind a mutex, and don't clear and refill something another thread reads.
+   This is a rule about frames, not a promise that CS has no locks. [Where a lock is allowed](#where-a-lock-is-allowed) says where one is right.
 3. **Frames never wait for asynchronous work.** A texture, mesh, pipeline or graph build gates _readiness_: the object joins the scene
    when everything it needs is ready. Until then the frame draws without it, or with its previous version.
 4. **Express "when X is ready" as a requirement in the state graph** (`Exact`, `LatestAtLeast`, `ReadyGate`, `LifetimeHold` in
    `ORGModuleServices/Async/ArtifactIdentity.h`). Don't write callback lists, pending lists or polls.
 5. **No frame counts or time windows as a fix.** "Wait three frames" and "ignore this for 100 ms" hide an ordering fault. Find the hook, event
-   or completion that says the thing happened.
+   or completion that says the thing happened. A limit is not a fix: a budget, a cache's age or a watchdog may be a number when the result is
+   right for every value of it. Say so at the constant.
+
+#### Where a lock is allowed
+
+- **Where no frame waits for it**: registration at start-up, caches that only background jobs use, reports, the log.
+- **On the render thread, only a lock that every holder keeps for a few instructions**, such as one push or one swap. No holder waits, calls the
+  driver or the engine, or runs somebody else's callback while it has the lock. Say so in the comment at the mutex.
+
+What is promised is that no thread stops the render thread for the length of its own work. A thread that the system suspends while it holds
+such a short lock can still delay a frame, so what every frame hands over goes through `LatestSlot` or `EventQueue` and takes none.
 
 #### The order of waits
 
@@ -60,7 +74,9 @@ to know:
 
 - ORG's sequencer is taken by every thread that submits. Nobody waits for a recording, a submission or the GPU while holding it.
 - The engine and plugins make textures and buffers on any thread. Making one submits its first contents (`Creations` in
-  `src/RenderGraph/Native/NativeDeviceInternal.h`) and never waits for them. The code that hands the resource to a graph checks that they are in.
+  `src/RenderGraph/Native/NativeDeviceInternal.h`) and never waits for them. A texture the graph tracks can go through the context instead
+  (`Immediate`: made off the render thread, or without contents), which waits for its oldest submission when all of its 64 slots are in use. The code
+  that hands the resource to a graph checks that they are in.
 
 Development builds stop at a wait that breaks this (`org::runtime::NoteLateWait`). Call it ahead of a new blocking wait of this kind.
 
@@ -69,14 +85,17 @@ Development builds stop at a wait that breaks this (`org::runtime::NoteLateWait`
 6. **Read engine memory only in the hook that sees it written, or in a snapshot capture.** Everything downstream reads CS's records.
    Don't walk the scene each frame to look for changes. See [engine-mirror.md](./engine-mirror.md). The hidden bits have
    [an exception](#the-one-exception-to-rule-6). Don't add another.
+   `tools/check-engine-reads.py` counts the reads that don't say where they run. Such a read is not a race by itself: much of the older code that
+   runs in the game half has no mark. The number may only fall, so mark yours (`CS_ENGINE_READ`, `CaptureScope`, `ThreadSide::ExpectGame`).
 7. **Write engine state only through `GameThread::Write`.** The menu runs on the render thread, so a settings callback must not
    write engine state directly.
 8. **An engine writer that CS replays or replaces reports through the same Scene Writer Framework (SWF) hook family**
    (`NotifyWritten`, `Write`). A private side channel would miss other mods' writes.
 9. **Engine objects are released on the game thread.** Hold one with `Snapshot::EngineRef`, and add a row to the holder table. Never wait to be the
    last holder. See [lifetimes.md](./lifetimes.md).
-10. **An engine patch checks the bytes it replaces**, and a mismatch is fatal. Detours of the engine's handle methods must keep
-    `OuterCaller` working ([mod-compatibility.md](./mod-compatibility.md)).
+10. **An engine patch checks the bytes it replaces.** A patch the renderer needs is fatal on a mismatch. An engine fix (`src/EngineFixes`) is
+    optional: it logs why it was refused, and the game goes on. Detours of the engine's handle methods must keep `OuterCaller` working
+    ([mod-compatibility.md](./mod-compatibility.md)).
     CS drives the frame, so most of the engine's render functions are never entered, and a hook on one is silent. Port its work instead. A
     hook that does run is declared beside its install with `NativeHooks::Reached` (`src/Utils/NativeHooks.h`), and its thunk calls `Fired`.
     `tools/check-native-hooks.py` fails without that.
@@ -120,11 +139,16 @@ then, and attaches armour and weapons to the graph without asking whether anothe
     Mouse and gamepad rotation is applied late and never blended.
 14. **Cull with the camera that is drawn.** Work that depends on the view runs on the render side from `FrameCamera::View()`. Don't widen a frustum
     or add a guard angle to cover late camera movement.
-15. **Read settings with `.Adopted()`** in code that runs in a frame. The plain value may already belong to the next frame.
+15. **Read a `CS::Setting` with `.Adopted()`** in code that runs in a frame. The plain value may already belong to the next frame. A setting that
+    decides what is built (a client's key, a program's defines, a texture's size), or that must change in the same frame as one that does, is a
+    `CS::Setting`. A plain member is fine for a value that only a commit reads: the menu and the commits run on the same thread. Code on another
+    thread takes it from the snapshot or an `AdoptedSetting`.
 
 ### The graph
 
-16. **Declare every access and let the graph synchronize.** No barrier, delay or `order` value to order one pass after another.
+16. **Declare every access and let the graph synchronize.** No barrier and no delay to order one pass after another. Passes of
+    one anchor that touch the same resource run by their `order`, so `order` states which result a reader gets. Don't use it to hide an access
+    you did not declare.
 17. **Recordings are kept.** A pass is recorded once and replayed. Per-frame values go through a latch, work that is on or off through a run gate.
 18. **Rebuilds in play are the exception.** Use gates by default. A per-frame value in a client's key rebuilds the graph every frame. Game state may
     trigger a rebuild only if it changes rarely and doesn't flip back and forth, the feature can appear a few frames late, and the
@@ -169,7 +193,8 @@ Look here before you write a queue, a cache or a thread.
 | Read an engine object                                  | `CS_ENGINE_READ`, in a capture                                                                                                                                 | `src/Snapshot/EngineReads.h`                                                                          |
 | Assert which thread owns some state                    | `ThreadSide::OwnedBy<Side, T>` for a value, `ThreadSide::ExpectRender`, `ExpectGame` for code                                                                  | `src/Utils/ThreadOwned.h`, `ThreadSide.h`                                                             |
 
-- **Don't use `std::atomic<std::shared_ptr>` for a new per-frame hand-off.** MSVC's version takes a lock. `LatestSlot` does not.
+- **Don't use `std::atomic<std::shared_ptr>` for a new per-frame hand-off.** MSVC's version takes a lock. `LatestSlot` does not. It is fine for a value that
+  changes when something is built or a setting changes.
 - **Don't start a thread.** Use a lane on the shared executor. If you really need one, give it an OS name
   where it is created.
 
@@ -184,20 +209,16 @@ The rules are in [shader-rules.md](./shader-rules.md). These cause the most trou
 
 ## Before you hand over a change
 
-| Check                           | Command                                                                                        |
-| ------------------------------- | ---------------------------------------------------------------------------------------------- |
-| It compiles                     | `./BuildDevFast.bat`                                                                           |
-| Shaders build for both backends | `python tools/check-dual-target-shaders.py <file>`                                             |
-| All variants of a shader build  | `python tools/validate-shaders.py --from-source --filter <file>`                               |
-| Include layers                  | `python tools/layer-check.py`                                                                  |
-| Shaders of separate downloads   | `python tools/check-separate-shaders.py`                                                       |
-| Hooks on the engine's rendering | `python tools/check-native-hooks.py`                                                           |
-| Holders and engine lifetimes    | `python tools/check-holders.py`, `python tools/check-engine-lifetimes.py`                      |
-| Writes to game state            | `python tools/check-game-writes.py`                                                            |
-| Raw reads of engine memory      | `python tools/check-engine-reads.py` (`--list <file>` shows them)                              |
-| Menu text and debug sections    | `python tools/check-hardcoded-ui-strings.py --check`, `python tools/check-debug-sections.py`   |
-| Translations                    | `python tools/extract-i18n.py --write`, then `python tools/sort-i18n.py --write --prune-extra` |
-| It works in game                | Start it on Vulkan, at a save near your change                                                 |
+| Check                           | Command                                                                                                                                                              |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Everything that needs no build  | `pre-commit run --all-files`: include layers, hooks on the engine, engine addresses, holders and lifetimes, reads and writes of game state, translations, formatting |
+| It compiles                     | `./BuildDevFast.bat`                                                                                                                                                 |
+| Shaders build for both backends | `python tools/check-dual-target-shaders.py <file>`                                                                                                                   |
+| All variants of a shader build  | `python tools/validate-shaders.py --from-source --filter <file>`                                                                                                     |
+| Constants C++ and shaders share | `python tools/check-shader-constants.py` (`--verbose` lists the pairs): scalars with a `Mirrors` comment. It doesn't read struct layouts, vectors or arrays |
+| Shaders of separate downloads   | `python tools/check-separate-shaders.py`                                                                                                                             |
+| Menu text and debug sections    | `python tools/check-hardcoded-ui-strings.py --check`, `python tools/check-debug-sections.py`                                                                         |
+| It works in game                | Start it on Vulkan, at a save near your change                                                                                                                       |
 
 All of them must pass.
 

@@ -6,7 +6,12 @@
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
 
-// The shadow engine holds all state for the shadow and occlusion views: resources, capability and catalog, placements,
+// The shadow engine draws every shadow view of a frame in one epoch: sun cascades, spot, point and focus lights, the sky occlusion map and
+// the precipitation mask. It shares the cull shader and the scene list with the main view. Its own part is what the main view does not
+// have: a list of views that changes every frame, depth pipelines by raster state, casters kept by feature bits, and maps held from
+// earlier frames.
+//
+// It holds all state for those views: resources, capability and catalog, placements,
 // captured views, and the kept build state. It is the shadow revision participant, implemented in ShadowRevision.cpp.
 // It reaches the rest of the implementation only through ShadowHost or parameters, never the whole Impl.
 // Members are touched from different threads. Each says which.
@@ -214,11 +219,24 @@ namespace SceneRenderer
 		void NoteShadowViewModes(std::array<bool, kShadowModeCount>& a_modeUsed, std::array<ModeRasterStates, kShadowModeCount>& a_modeRasterStates);
 		void NoteShadowEpochDrawn(const ShadowPayload& a_payload, const std::array<bool, kShadowModeCount>& a_modeUsed, std::uint32_t a_frame, const org::RunRef& a_run,
 			std::uint32_t a_mapsDrawn, double a_occlusionMs, IndirectDraws::ShadowStats& a_stats);
-		std::uint32_t shadowLoggedReasons = 0;
-		bool ShadowNotReady(std::uint32_t a_reason, const char* a_what)
+		/** @brief What the shadow views wait for. Each is logged once. */
+		enum class ShadowWait : std::uint32_t
 		{
-			if (!((shadowLoggedReasons >> a_reason) & 1)) {
-				shadowLoggedReasons |= 1u << a_reason;
+			Graph,
+			Signatures,  // the dispatch signatures, and the views' constant block views
+			Addresses,   // a buffer's device address
+			MapTexture,
+			MapDescription,
+			MapImport,
+			Pipelines,
+		};
+		std::uint32_t shadowLoggedReasons = 0;
+		/** @brief Render thread. Logs a_what the first time a_reason holds the shadow views back. Always false. */
+		bool ShadowNotReady(ShadowWait a_reason, const char* a_what)
+		{
+			const std::uint32_t bit = 1u << static_cast<std::uint32_t>(a_reason);
+			if (!(shadowLoggedReasons & bit)) {
+				shadowLoggedReasons |= bit;
 				logger::info("[DCLF] shadow views not ready: {}", a_what);
 			}
 			return false;

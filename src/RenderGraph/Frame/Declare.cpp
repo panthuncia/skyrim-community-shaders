@@ -22,6 +22,9 @@
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <set>
+#include <string>
+#include <utility>
 
 namespace RenderGraph::Frame
 {
@@ -103,6 +106,9 @@ namespace RenderGraph::Frame
 						out[i] = a_values.Serial(indices[i]);
 				return out;
 			}
+
+			/** @brief a_snapshot's values for the functions of the declaration a_owner, which may read only these dependencies. */
+			Inputs ValuesOf(const void* a_snapshot, std::string_view a_owner) const { return Inputs(a_snapshot, indices, a_owner); }
 		};
 
 		using DeclaredExtent = std::array<unsigned int, 3>;
@@ -222,6 +228,7 @@ namespace RenderGraph::Frame
 			std::vector<std::weak_ptr<Detail::ProgramDeclaration>> programs;
 			struct StartCheck
 			{
+				std::string name;
 				DependencyState dependencies;
 				std::function<bool(const Inputs&)> ready;
 				bool passed = false;  // for the newest values it saw
@@ -257,7 +264,7 @@ namespace RenderGraph::Frame
 				if (a_program.adoptedKey && a_program.adoptedKey->serials == serials)
 					return a_program.adoptedKey->key;
 			}
-			return a_program.functions.key(a_values);
+			return a_program.functions.key(a_program.dependencies.ValuesOf(a_values.Snapshot(), a_program.name));
 		}
 
 		/** @brief The build of a_key, or null when it is not built. Render thread. */
@@ -344,7 +351,8 @@ namespace RenderGraph::Frame
 																	"declared texture is graph-only (or a native-owned export) and born undefined, so declare it "
 																	"Persistent or History",
 															a_name));
-			const auto desc = a_desc(Inputs(nullptr));
+			const auto newest = declaration->dependencies.ValuesOf(nullptr, declaration->name);
+			const auto desc = a_desc(newest);
 			auto twin = std::make_shared<Twin>(desc, a_name, a_options);
 			if (!*twin)
 				RenderGraph::Fatal("frame declaration", fmt::format("{} could not be made", a_name));
@@ -355,7 +363,7 @@ namespace RenderGraph::Frame
 			auto* typed = twin.get();
 			declaration->asked = ExtentOfDesc(desc);
 			if (a_renew)
-				declaration->renewed = a_renew(Inputs(nullptr));
+				declaration->renewed = a_renew(newest);
 			declaration->renew = std::move(a_renew);
 			declaration->twin = std::move(twin);
 			if constexpr (std::is_same_v<Twin, GraphResources::Texture3D>)
@@ -478,6 +486,18 @@ namespace RenderGraph::Frame
 		}
 	}
 
+	void Inputs::CheckDeclared([[maybe_unused]] std::uint32_t a_index, [[maybe_unused]] std::string_view a_variable) const
+	{
+#ifndef CS_RELEASE_PROFILE
+		if (!declared || std::ranges::contains(*declared, a_index))
+			return;
+		// Declarations are evaluated on the render owner only.
+		static std::set<std::pair<std::string, std::string>> s_logged;
+		if (s_logged.emplace(reader, a_variable).second)
+			logger::error("[ORG] frame declaration: {} reads {}, which it does not declare: a change of it leaves the old result in place", reader, a_variable);
+#endif
+	}
+
 	template <class T>
 	T Inputs::Get(Vars::Var<T> a_variable) const
 	{
@@ -485,6 +505,7 @@ namespace RenderGraph::Frame
 		const auto index = a_variable.index != Vars::kNoTableIndex ? a_variable.index : Vars::Lane::IndexOf(a_variable.name);
 		if (index == UINT32_MAX)
 			RenderGraph::Fatal("frame declaration", fmt::format("{} is no frame variable", a_variable.name));
+		CheckDeclared(index, a_variable.name);
 		const org::services::Variable<T> variable{ index };
 		if (const auto* values = DeclaredSnapshotOf(snapshot); values && index < values->Size())
 			return values->Get(variable);
@@ -511,6 +532,7 @@ namespace RenderGraph::Frame
 		if (!a_id)
 			RenderGraph::Fatal("frame declaration", "a read of a setting that is not bound (CS::Setting::Bind)");
 		const auto index = Vars::Lane::SettingIndex(a_id, {}, nullptr, 0);
+		CheckDeclared(index, CS::SettingRegistry::Name(a_id));
 		if (const auto* values = DeclaredSnapshotOf(snapshot); values && index != UINT32_MAX && index < values->Size()) {
 			const auto& value = values->Get(org::services::Variable<Vars::Lane::SettingValue>{ index });
 			if (value.size != a_size)
@@ -589,6 +611,7 @@ namespace RenderGraph::Frame
 		{
 			std::string name;
 			Dependencies dependencies;
+			DependencyState resolved;
 			Texture2DDescFn desc2D;
 			Texture3DDescFn desc3D;
 			// The description at declaration. Make changes only its extent.
@@ -621,6 +644,7 @@ namespace RenderGraph::Frame
 			RequireSizes(a_dependencies, state, a_name);
 			auto declaration = std::make_shared<Detail::TransientDeclaration>();
 			declaration->name = std::move(a_name);
+			declaration->resolved = std::move(state);
 			declaration->dependencies = std::move(a_dependencies);
 			declaration->options = a_options;
 			return declaration;
@@ -648,7 +672,7 @@ namespace RenderGraph::Frame
 		if (!a_desc.desc)
 			RenderGraph::Fatal("frame declaration", fmt::format("{} has no description", a_name));
 		auto declaration = MakeTransientDeclaration(std::move(a_name), std::move(a_desc.dependencies), a_options);
-		declaration->base2D = a_desc.desc(Inputs(nullptr));
+		declaration->base2D = a_desc.desc(declaration->resolved.ValuesOf(nullptr, declaration->name));
 		declaration->desc2D = std::move(a_desc.desc);
 		return DeclaredTransient2D(std::move(declaration));
 	}
@@ -658,7 +682,7 @@ namespace RenderGraph::Frame
 		if (!a_desc)
 			RenderGraph::Fatal("frame declaration", fmt::format("{} has no description", a_name));
 		auto declaration = MakeTransientDeclaration(std::move(a_name), std::move(a_dependencies), a_options);
-		declaration->base3D = a_desc(Inputs(nullptr));
+		declaration->base3D = a_desc(declaration->resolved.ValuesOf(nullptr, declaration->name));
 		declaration->desc3D = std::move(a_desc);
 		return DeclaredTransient3D(std::move(declaration));
 	}
@@ -678,13 +702,14 @@ namespace RenderGraph::Frame
 	template <class Twin>
 	typename DeclaredTransient<Twin>::Extent DeclaredTransient<Twin>::ExtentAt(const Inputs& a_values) const
 	{
+		const auto values = declaration->resolved.ValuesOf(a_values.Snapshot(), declaration->name);
 		if constexpr (std::is_same_v<Twin, GraphResources::Texture3D>) {
-			const auto desc = declaration->desc3D(a_values);
+			const auto desc = declaration->desc3D(values);
 			if (ShapeDiffers(desc, declaration->base3D))
 				RenderGraph::Fatal("frame declaration", fmt::format("{}'s description changed more than its extent", declaration->name));
 			return ExtentOfDesc(desc);
 		} else {
-			const auto desc = declaration->desc2D(a_values);
+			const auto desc = declaration->desc2D(values);
 			if (ShapeDiffers(desc, declaration->base2D))
 				RenderGraph::Fatal("frame declaration", fmt::format("{}'s description changed more than its extent", declaration->name));
 			return ExtentOfDesc(desc);
@@ -745,7 +770,7 @@ namespace RenderGraph::Frame
 		declaration->name = a_name;
 		declaration->dependencies.Resolve(a_dependencies, a_name);
 		RequireSizes(a_dependencies, declaration->dependencies, a_name);
-		const auto desc = a_desc(Inputs(nullptr));
+		const auto desc = a_desc(declaration->dependencies.ValuesOf(nullptr, declaration->name));
 		if (!(desc.MiscFlags & D3D11_RESOURCE_MISC_BUFFER_STRUCTURED) || !desc.StructureByteStride)
 			RenderGraph::Fatal("frame declaration", fmt::format("{} is no structured buffer", a_name));
 		declaration->shape = desc;
@@ -806,7 +831,7 @@ namespace RenderGraph::Frame
 	void DeclareStartCheck(std::string_view a_name, const Dependencies& a_dependencies, std::function<bool(const Inputs&)> a_ready)
 	{
 		RequireRenderOwner(fmt::format("the start check of {}", a_name));
-		DeclarationRegistry::StartCheck check{ .ready = std::move(a_ready) };
+		DeclarationRegistry::StartCheck check{ .name = std::string(a_name), .ready = std::move(a_ready) };
 		check.dependencies.Resolve(a_dependencies, a_name);
 		DeclarationsOf().startChecks.push_back(std::move(check));
 	}
@@ -947,7 +972,6 @@ namespace RenderGraph::Frame
 				return {};
 			registry.evaluated = values;
 			registry.dirty = false;
-			const Inputs inputs(&a_values);
 			std::erase_if(registry.textures, [](const auto& a_weak) { return a_weak.expired(); });
 			for (const auto& weak : registry.textures) {
 				const auto texture = weak.lock();
@@ -956,6 +980,7 @@ namespace RenderGraph::Frame
 				const bool born = std::exchange(texture->bornPending, false);
 				if (!changed && !born)
 					continue;
+				const auto inputs = texture->dependencies.ValuesOf(&a_values, texture->name);
 				const auto extent = EvaluateTexture(*texture, inputs);
 				// A new renew count asks for a new version at the same extent.
 				const auto renewed = texture->renew ? texture->renew(inputs) : texture->renewed;
@@ -973,7 +998,7 @@ namespace RenderGraph::Frame
 				const bool born = std::exchange(buffer->bornPending, false);
 				if (!changed && !born)
 					continue;
-				const auto elements = BufferElements(*buffer, buffer->desc(inputs));
+				const auto elements = BufferElements(*buffer, buffer->desc(buffer->dependencies.ValuesOf(&a_values, buffer->name)));
 				if (elements == buffer->asked && !born)
 					continue;
 				buffer->asked = elements;
@@ -987,7 +1012,7 @@ namespace RenderGraph::Frame
 				if (!changed && !client->invalid)
 					continue;
 				client->invalid = false;
-				if (auto need = EvaluateClient(*client, inputs))
+				if (auto need = EvaluateClient(*client, client->dependencies.ValuesOf(&a_values, client->id)))
 					needs.push_back(std::move(*need));
 			}
 			return needs;
@@ -999,14 +1024,13 @@ namespace RenderGraph::Frame
 			std::erase_if(registry.programs, [](const auto& a_weak) { return a_weak.expired(); });
 			// The service's gating builds too: fixed programs queued after setup. DCLF's engine draw programs gate nothing.
 			bool ready = Programs::Collect();
-			const Inputs inputs(&a_values);
 			for (const auto& weak : registry.programs) {
 				const auto program = weak.lock();
 				CollectProgramBuilds(*program);
 				const bool changed = program->dependencies.Changed(a_values);
 				// The key function runs only here, and only for a change. For() and the adoption reuse the key.
 				if (changed || std::exchange(program->invalid, false)) {
-					program->wanted = program->functions.key(inputs);
+					program->wanted = program->functions.key(program->dependencies.ValuesOf(&a_values, program->name));
 					RememberKey(*program, a_values, program->wanted);
 				}
 				if (FindProgram(*program, program->wanted))
@@ -1021,10 +1045,9 @@ namespace RenderGraph::Frame
 		bool ClientsReady(const org::services::VariableSnapshot& a_values)
 		{
 			bool ready = true;
-			const Inputs inputs(&a_values);
 			for (auto& check : DeclarationsOf().startChecks) {
 				if (check.dependencies.Changed(a_values) || !check.passed)
-					check.passed = check.ready(inputs);
+					check.passed = check.ready(check.dependencies.ValuesOf(&a_values, check.name));
 				ready &= check.passed;
 			}
 			return ready;
@@ -1082,7 +1105,6 @@ namespace RenderGraph::Frame
 			// A registration is the frame's once the adopted values give its key: the revision that carried them waited for its builds.
 			// The key is asked only of values as new as the registration's. Older ones cannot give it, and their programs may never have
 			// been built for the key function's state now: a program declared after them, or a plan that skips a file that did not build.
-			const Inputs values(adopted.get());
 			// Copied, since an adopted call may declare.
 			const auto clients = registry.clients;
 			for (const auto& weak : clients) {
@@ -1092,7 +1114,7 @@ namespace RenderGraph::Frame
 					std::erase_if(client->states, [](const Detail::RegistrationState& a_state) { return a_state.registration.expired(); });
 				if (!client || !client->adoptPending || !client->registered || adopted->Serial() < client->registeredSerial)
 					continue;
-				const auto key = client->functions.key(values);
+				const auto key = client->functions.key(client->dependencies.ValuesOf(adopted.get(), client->id));
 				if (!key || !client->functions.equal(key.get(), client->key.get()))
 					continue;
 				client->adoptPending = false;

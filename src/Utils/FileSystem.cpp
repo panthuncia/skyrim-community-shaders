@@ -2,6 +2,7 @@
 #include "FileRename.h"
 #include "Globals.h"
 #include "RenderGraph/Native/RenderThread.h"
+#include "Utils/Modules.h"
 #include <Windows.h>
 #include <cmath>
 #include <commdlg.h>
@@ -184,13 +185,10 @@ namespace Util
 		std::filesystem::path GetCurrentModuleRealPath()
 		{
 			try {
-				HMODULE selfModule = nullptr;
-				if (!GetModuleHandleExW(
-						GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-						reinterpret_cast<LPCWSTR>(&GetCurrentModuleRealPath),
-						&selfModule)) {
+				const auto selfModule = Util::ModuleAt(reinterpret_cast<const void*>(&GetCurrentModuleRealPath));
+				if (!selfModule)
 					return {};
-				}
+				// Mod Organizer 2 makes GetModuleFileNameW (Util::ModulePath) give the virtual path. This call it leaves alone.
 				wchar_t buffer[MAX_PATH]{};
 				DWORD size = GetModuleFileNameExW(GetCurrentProcess(), selfModule, buffer, MAX_PATH);
 				if (size == 0 || size == MAX_PATH) {

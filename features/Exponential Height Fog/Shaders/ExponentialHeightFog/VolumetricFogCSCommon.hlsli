@@ -26,6 +26,7 @@
 #endif
 
 #define VolumetricFogGridSize VOLUMETRIC_FOG_GRID_SIZE
+// The bits are ExponentialHeightFog::VolumetricFogInput in C++.
 #define VolumetricFogHasDirectionalShadowMap ((VOLUMETRIC_FOG_FLAGS & 1u) != 0u)
 #define VolumetricFogHasConservativeDepth ((VOLUMETRIC_FOG_FLAGS & 2u) != 0u)
 #define VolumetricFogHasIBL ((VOLUMETRIC_FOG_FLAGS & 4u) != 0u)

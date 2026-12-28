@@ -34,7 +34,7 @@ namespace SceneRenderer::Draws
 			DecalSortBindings Declare(org::PassBuilder& a_builder)
 			{
 				a_builder.PreferQueue(org::QueueKind::Graphics);
-				return { a_builder.UnorderedAccess(*resources->sequences).View(), a_builder.ShaderResource(*resources->classCounts).View() };
+				return { a_builder.UnorderedAccess(*resources->sequences).View(), a_builder.ShaderResource(*resources->plainCounts).View() };
 			}
 
 			void Revision(std::vector<std::uint64_t>&) const {}
@@ -43,10 +43,10 @@ namespace SceneRenderer::Draws
 			{
 				DecalSortFrame prepared{};
 				const auto frame = CurrentFrame(a_preparation, RenderGraphRuntime::Segment::MainOpaque);
-				if (!frame || !frame->classPlan || !BuildsDraws(a_preparation, *resources, RenderGraphRuntime::Segment::MainOpaque))
+				if (!frame || !frame->plainPlan || !BuildsDraws(a_preparation, *resources, RenderGraphRuntime::Segment::MainOpaque))
 					return prepared;
 				prepared.program = resources->forwardSort;
-				const auto& plan = *frame->classPlan;
+				const auto& plan = *frame->plainPlan;
 				for (std::size_t b = 0; b < plan.decals.size(); ++b) {
 					const auto& bucket = plan.decals[b];
 					if (!bucket.capacity)

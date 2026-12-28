@@ -2,7 +2,6 @@
 
 #include "EnginePorts/Scaleform/UiResources.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Utils/Align.h"
 
 #include <algorithm>
 #include <cstring>
@@ -13,11 +12,11 @@ namespace RenderGraph::Engine::Scaleform
 	{
 		using Layout::Field;
 
-		// The renderer's 255.0 (SE 0x1415535d8) and 1.0 (SE 0x1415232d8).
+		// The renderer's 255.0 (SE 233746) and 1.0 (SE 228662).
 		constexpr float kByteMax = 255.0f;
 		constexpr float kAddLimit = 1.0f;
 
-		/** @brief GMatrix3D from a GMatrix2D (SE 0x140ed8630). */
+		/** @brief GMatrix3D from a GMatrix2D (SE 80551). */
 		void From2D(const float (&a_m)[6], float (&a_out)[16])
 		{
 			a_out[0] = a_m[0];
@@ -36,7 +35,7 @@ namespace RenderGraph::Engine::Scaleform
 			a_out[15] = 1.0f;
 		}
 
-		/** @brief a_out = a_a * a_b (SE 0x140ed9430), each sum in the renderer's order so results match bit for bit. */
+		/** @brief a_out = a_a * a_b (SE 80559), each sum in the renderer's order so results match bit for bit. */
 		void Multiply(float (&a_out)[16], const float (&a)[16], const float (&b)[16])
 		{
 			a_out[0] = a[0] * b[0] + b[4] * a[1] + a[2] * b[8] + a[3] * b[12];
@@ -57,14 +56,14 @@ namespace RenderGraph::Engine::Scaleform
 			a_out[15] = a[12] * b[3] + a[13] * b[7] + b[11] * a[14] + a[15] * b[15];
 		}
 
-		/** @brief The fill style's colour transform and whether an add exceeds 1 (SE 0x140f63350). */
+		/** @brief The fill style's colour transform and whether an add exceeds 1 (SE 82915). */
 		void SetStyleCxform(Layout::FillStyle& a_style, const float (&a_cxform)[8])
 		{
 			std::memcpy(a_style.cxform, a_cxform, sizeof(a_style.cxform));
 			a_style.cxformAdds = (a_style.cxform[1] > kAddLimit || a_style.cxform[3] > kAddLimit || a_style.cxform[5] > kAddLimit || a_style.cxform[7] > kAddLimit) ? 1 : 0;
 		}
 
-		/** @brief FillStyle::SetBitmap (SE 0x140f632c0). */
+		/** @brief FillStyle::SetBitmap (SE 82914). */
 		void SetStyleBitmap(Layout::FillStyle& a_style, const Layout::FillTexture& a_texture, const float (&a_cxform)[8])
 		{
 			a_style.mode = 2;
@@ -141,7 +140,7 @@ namespace RenderGraph::Engine::Scaleform
 		Multiply(local, temp, a_state.worldMatrix);
 		std::memcpy(temp, local, sizeof(temp));
 		Multiply(local, temp, a_state.viewPerspective);
-		// SE 0x140eda2f0 transposes it into the vertex constants' rows.
+		// The renderer (SE 80576) transposes it into the vertex constants' rows.
 		for (int row = 0; row < 4; ++row)
 			for (int column = 0; column < 4; ++column)
 				a_mvp[row][column] = local[column * 4 + row];
@@ -208,7 +207,7 @@ namespace RenderGraph::Engine::Scaleform
 
 	void RendererState::FillStyleGouraud(std::int32_t a_type, const Layout::FillTexture* a_texture0, const Layout::FillTexture* a_texture1, bool a_texture2)
 	{
-		// SE 0x140f63580. Without any texture only the colour transform changes. Stage 1 keeps its texture unless one is given.
+		// The style's set (SE 82920). Without any texture only the colour transform changes. Stage 1 keeps its texture unless one is given.
 		if (!a_texture0 && !a_texture1 && !a_texture2) {
 			SetStyleCxform(fill, cxform);
 			fill.textures[0].texture = nullptr;
@@ -243,26 +242,6 @@ namespace RenderGraph::Engine::Scaleform
 		return info;
 	}
 
-	std::uint32_t UiStream::Append(const void* a_bytes, std::size_t a_size)
-	{
-		const std::size_t offset = Util::AlignUp<std::size_t>(payload.size(), 16);
-		payload.resize(offset + a_size);
-		if (a_size)
-			std::memcpy(payload.data() + offset, a_bytes, a_size);
-		return static_cast<std::uint32_t>(offset);
-	}
-
-	UiCommand& UiStream::Add(UiOp a_op, const void* a_bytes, std::size_t a_size)
-	{
-		UiCommand command{ .op = a_op };
-		if (a_size) {
-			command.payload = Append(a_bytes, a_size);
-			command.size = static_cast<std::uint32_t>(a_size);
-		}
-		commands.push_back(command);
-		return commands.back();
-	}
-
 	void UiStream::NoteTexture(const RE::GTexture* a_texture)
 	{
 		if (!a_texture)
@@ -273,9 +252,7 @@ namespace RenderGraph::Engine::Scaleform
 		const auto index = static_cast<std::uint32_t>(textures.size());
 		textures.push_back(std::move(info));
 		named[a_texture] = index;
-		auto& command = Add(UiOp::Texture);
-		command.a = static_cast<std::int32_t>(index);
-		command.key = a_texture;
+		Add<UiOp::Texture>({ .info = index }).key = a_texture;
 	}
 
 	StreamHeader UiStream::EndState() const
@@ -289,10 +266,11 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::BeginDisplay:
 				{
 					// TranslateBeginDisplay's state changes for a display it captures.
-					state.videoModeSet = c.b != 0;
+					const auto display = c.Get<UiOp::BeginDisplay>();
+					state.videoModeSet = display.videoModeSet;
 					if (state.videoModeSet)
 						state.world3D = false;
-					inDisplay = state.videoModeSet && c.a >= 0;
+					inDisplay = state.videoModeSet && display.targets >= 0;
 					if (!inDisplay)
 						break;
 					end.blendStack.clear();
@@ -314,7 +292,7 @@ namespace RenderGraph::Engine::Scaleform
 				std::memcpy(state.cxform, floats(c), sizeof(state.cxform));
 				break;
 			case UiOp::PushBlendMode:
-				BlendStackPush(end.blendMode, end.blendStack, static_cast<std::uint32_t>(c.a));
+				BlendStackPush(end.blendMode, end.blendStack, static_cast<std::uint32_t>(c.Get<UiOp::PushBlendMode>().mode));
 				break;
 			case UiOp::PopBlendMode:
 				BlendStackPop(end.blendMode, end.blendStack);
@@ -331,11 +309,17 @@ namespace RenderGraph::Engine::Scaleform
 					std::memcpy(state.worldMatrix, At(c), sizeof(state.worldMatrix));
 				break;
 			case UiOp::SetVertexData:
-				state.SetVertexData(nullptr, c.a, c.b);
-				break;
+				{
+					const auto array = c.Get<UiOp::SetVertexData>();
+					state.SetVertexData(nullptr, array.count, array.format);
+					break;
+				}
 			case UiOp::SetIndexData:
-				state.SetIndexData(nullptr, c.a, c.b);
-				break;
+				{
+					const auto array = c.Get<UiOp::SetIndexData>();
+					state.SetIndexData(nullptr, array.count, array.format);
+					break;
+				}
 			case UiOp::DrawIndexedTriList:
 			case UiOp::DrawLineStrip:
 			case UiOp::DrawBitmaps:
@@ -349,13 +333,13 @@ namespace RenderGraph::Engine::Scaleform
 				state.LineStyleDisable();
 				break;
 			case UiOp::LineStyleColor:
-				state.LineStyleColor(static_cast<std::uint32_t>(c.a));
+				state.LineStyleColor(c.Get<UiOp::LineStyleColor>().colour);
 				break;
 			case UiOp::FillStyleDisable:
 				state.FillStyleDisable();
 				break;
 			case UiOp::FillStyleColor:
-				state.FillStyleColor(static_cast<std::uint32_t>(c.a));
+				state.FillStyleColor(c.Get<UiOp::FillStyleColor>().colour);
 				break;
 			case UiOp::FillStyleBitmap:
 				state.FillStyleBitmap(*reinterpret_cast<const Layout::FillTexture*>(At(c)));
@@ -363,7 +347,8 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::FillStyleGouraud:
 				{
 					const auto* fills = reinterpret_cast<const Layout::FillTexture*>(At(c));
-					state.FillStyleGouraud(c.a, (c.b & 1) ? &fills[0] : nullptr, (c.b & 2) ? &fills[1] : nullptr, (c.b & 4) != 0);
+					const auto gouraud = c.Get<UiOp::FillStyleGouraud>();
+					state.FillStyleGouraud(gouraud.type, gouraud.texture0 ? &fills[0] : nullptr, gouraud.texture1 ? &fills[1] : nullptr, gouraud.texture2);
 					break;
 				}
 			default:

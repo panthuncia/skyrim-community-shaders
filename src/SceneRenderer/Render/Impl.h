@@ -21,6 +21,7 @@ namespace SceneRenderer
 #include "SceneRenderer/Render/Impl/Views.h"
 #include "SceneRenderer/Render/Revision/Participant.h"
 #include "SceneRenderer/Render/Shadow/ShadowEngine.h"
+#include "Utils/SoleOwner.h"
 
 #include <atomic>
 #include <Render/RunRef.h>
@@ -89,7 +90,7 @@ namespace SceneRenderer
 		/** @brief Makes room in the index pool for every geometry, relaying out a fragmented pool. */
 		void RequireIndexPool(GrowthBuild& a_build, SceneBuffers& a_scene, const SceneTables& a_tables, std::uint32_t a_generation);
 		// Grows the main latch's layout when it holds fewer entries than asked.
-		void ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets = 0, std::uint32_t a_classMapWords = 0);
+		void ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets = 0, std::uint32_t a_plainMapWords = 0);
 		/** @brief Lays out every latch block. Call once per make, after every reserve. */
 		void RequireLatches(GrowthBuild& a_build);
 
@@ -166,18 +167,21 @@ namespace SceneRenderer
 		}
 		// Builds ahead run one at a time in publication order, so they can share these buffers.
 		std::shared_ptr<SceneBuffers> scene;
-		// This frame's draw family decisions. The game half decides them while the render side reads them: atomic.
-		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyOwned{};
-		// Families whose last decision waited for pipelines. They are not drawn.
-		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyWaiting{};
-		// Families whose last decision found nothing to draw. A view that shows their root is complete without them.
-		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyEmpty{};
-		// Families of an exterior whose pipelines are still to come, with something to draw or not.
-		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyBuilding{};
-		// The same families when their pipelines cannot be built: they never come.
-		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyFailed{};
-		// Families the last decision asked the pipelines of for an exterior.
-		std::array<std::atomic<bool>, Extensions::kDrawFamilies> familyExpected{};
+		/** @brief What the last decision found of a draw family. */
+		enum FamilyStateBit : std::uint8_t
+		{
+			kFamilyOwned = 1u << 0,     // DCLF draws it
+			kFamilyWaiting = 1u << 1,   // not drawn: it waited for its pipelines
+			kFamilyEmpty = 1u << 2,     // not drawn: it has nothing to draw. A view that shows its root is complete without it
+			kFamilyExpected = 1u << 3,  // an exterior asked for its pipelines, with something to draw or not
+			kFamilyBuilding = 1u << 4,  // expected, and its pipelines are still to come
+			kFamilyFailed = 1u << 5,    // expected, but its pipelines cannot be built: they never come
+		};
+		// By draw family: FamilyStateBit. The game half writes a family's bits in one store, so a reader on the render side sees one
+		// decision and not parts of two.
+		std::array<std::atomic<std::uint8_t>, Extensions::kDrawFamilies> familyState{};
+		/** @brief Any thread. A family's bits as last decided. */
+		std::uint8_t FamilyState(std::size_t a_family) const { return familyState[a_family].load(std::memory_order_acquire); }
 		// The render side's last published family state, and the game half's copy while it decides (one value per decision).
 		org::async::PublishedValue<const FamilyRenderState> familyRenderState;
 		std::shared_ptr<const FamilyRenderState> familyInputs;
@@ -231,7 +235,7 @@ namespace SceneRenderer
 		void ResetIdlePayloads()
 		{
 			for (auto& payload : payloadPool)
-				if (payload.use_count() == 1)
+				if (Util::SoleOwner(payload))
 					payload->Reset();
 			mainCache.ResetIdleBodies();
 			shadowEngine->ResetIdleShadowPayloads();
@@ -240,7 +244,7 @@ namespace SceneRenderer
 		{
 			ResetIdlePayloads();
 			for (auto& payload : payloadPool)
-				if (payload.use_count() == 1)
+				if (Util::SoleOwner(payload))
 					return payload;
 			return payloadPool.emplace_back(std::make_shared<MainPayload>());
 		}
@@ -282,7 +286,7 @@ namespace SceneRenderer
 		// The volumes of the last view commit that takes them (TakesShadowVolumes), clamped to its layout.
 		std::vector<GpuShadowVolume> viewShadowVolumes;
 		std::vector<std::uint32_t> zBucketZeros;
-		std::vector<std::uint32_t> classCountZeros;
+		std::vector<std::uint32_t> plainCountZeros;
 
 		void ServeRevisionRequests();
 		/** @brief Render thread. Serves the revision code's requests, polls the build manager, and posts moved revision inputs. */

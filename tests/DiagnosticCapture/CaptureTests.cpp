@@ -154,7 +154,7 @@ namespace
 		return { std::istreambuf_iterator<char>(in), {} };
 	}
 
-	/** @brief Unzips a_zip with Windows' tar and returns its files by name inside the capture's folder. */
+	/** @brief Unzips a_zip with Windows' tar, started in the zip's folder, and returns its files by name inside the capture's folder. */
 	std::map<std::string, std::string> Unzip(const std::filesystem::path& a_zip)
 	{
 		const auto out = root / "unzipped";
@@ -162,9 +162,11 @@ namespace
 		std::filesystem::create_directories(out);
 		wchar_t* windows = nullptr;
 		_wdupenv_s(&windows, nullptr, L"SystemRoot");
-		const auto command = L"\"\"" + std::wstring(windows ? windows : L"C:\\Windows") + L"\\System32\\tar.exe\" -xf \"" + a_zip.wstring() + L"\" -C \"" + out.wstring() + L"\"\"";
+		const auto command = L"\"\"" + std::wstring(windows ? windows : L"C:\\Windows") + L"\\System32\\tar.exe\" -xf \"" + a_zip.filename().wstring() + L"\" -C \"" + out.filename().wstring() + L"\"\"";
 		std::free(windows);
+		std::filesystem::current_path(root);
 		Check(_wsystem(command.c_str()) == 0, "the zip can be read");
+		std::filesystem::current_path(root.parent_path());  // a current folder cannot be removed
 		std::map<std::string, std::string> files;
 		for (const auto& entry : std::filesystem::recursive_directory_iterator(out))
 			if (entry.is_regular_file())
@@ -285,17 +287,25 @@ namespace
 		Check(both("d:\\home\\tamsin\\a C:\\Users\\Tamsin~1\\b") == "%DOCUMENTS%\\a %USERPROFILE%\\b", "each path has its own name");
 	}
 
+	/** @brief Plugins hold editor IDs in a code page. One must not cost its whole file. */
+	void TestJsonText()
+	{
+		Check(JsonText(nlohmann::json("caf\xE9")) == "\"caf\xEF\xBF\xBD\"", "a byte that is no UTF-8 is replaced");
+	}
+
 	/** @brief A text file that cannot be read may name the user, so it is not in the zip. */
 	void TestUnreadableFile()
 	{
+		bool whole = false;
 		HANDLE held = INVALID_HANDLE_VALUE;
-		Check(PackageFiles("held", [&](Writer& a_writer) {
+		const auto write = [&](Writer& a_writer) {
 			std::ofstream(a_writer.Folder() / "held.txt") << "text";
 			held = CreateFileW((a_writer.Folder() / "held.txt").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-		}),
-			"files with a held one are packaged");
+		};
+		Check(PackageFiles("held", write, [&] { whole = true; }), "files with a held one are packaged");
 		Check(StepTo(Phase::Idle), "the packaging with a held file ends");
 		Check(held != INVALID_HANDLE_VALUE && !lastResult.empty() && lastResult.extension() != ".zip", "a file that cannot be redacted stops the zip");
+		Check(!whole, "a zip that failed is not reported as whole");
 		CloseHandle(held);
 		std::filesystem::remove_all(lastResult);
 	}
@@ -311,6 +321,44 @@ namespace
 		Check(StepTo(Phase::Idle), "the late cancel ends");
 		RunWorker();
 		Check(CaptureFolders() == 0 && lastResult.empty(), "the late cancel leaves no zip and no result");
+	}
+
+	/** @brief The files a zip is made from may be deleted only when a_whenWhole runs: never after a cancel, however late. */
+	void TestWholeZip()
+	{
+		int whole = 0;
+		const auto whenWhole = [&] {
+			++whole;
+			Check(lastResult.extension() == ".zip" && std::filesystem::exists(lastResult), "the zip has its name when it is reported as whole");
+		};
+		const auto package = [&](bool a_cancelInWrite) {
+			const auto write = [a_cancelInWrite](Writer& a_writer) {
+				a_writer.Text("logs/last.log", "the only copy");
+				if (a_cancelInWrite)
+					Cancel();
+			};
+			lastResult.clear();
+			Check(PackageFiles("last session", write, whenWhole), "files are packaged");
+		};
+		const auto ended = [&](const std::string& a_name) {
+			Check(StepTo(Phase::Idle), std::format("the packaging cancelled {} ends", a_name));
+			RunWorker();
+			Check(whole == 0 && lastResult.empty() && CaptureFolders() == 0, std::format("a packaging cancelled {} does not let go of its files", a_name));
+		};
+		package(false);
+		Cancel();
+		ended("before it ran");
+		package(true);
+		ended("while it wrote");
+		package(false);
+		RunWorker();
+		Check(CaptureFolders() == 1, "the zip is there before the render thread knows");
+		Cancel();
+		ended("after the zip was made");
+		package(false);
+		Check(StepTo(Phase::Idle), "the packaging ends");
+		Check(whole == 1, "a whole zip is reported once");
+		std::filesystem::remove(lastResult);
 	}
 
 	/** @brief Files that are already there become a zip without a window. */
@@ -352,7 +400,8 @@ namespace
 int main(int a_argc, char** a_argv)
 {
 	const bool leak = a_argc > 1 && std::string_view(a_argv[1]) == "leak";
-	root = std::filesystem::temp_directory_path() / std::format("cs-capture-tests-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+	// A Greek and a Cyrillic letter: no code page but UTF-8 has both, so every path here is one that a user name can make.
+	root = std::filesystem::temp_directory_path() / std::format(L"cs-capture-tests-\u03A9\u0416-{}", std::chrono::steady_clock::now().time_since_epoch().count());
 	std::filesystem::create_directories(root);
 	SetHost({
 		.folder = [] { return root; },
@@ -437,7 +486,9 @@ int main(int a_argc, char** a_argv)
 	Check(CaptureFolders() == 0 && lastResult.empty(), "the cancel while packaging leaves no files and no result");
 
 	TestFiles();
+	TestWholeZip();
 	TestRedaction();
+	TestJsonText();
 	TestUnreadableFile();
 	TestLateCancel();
 

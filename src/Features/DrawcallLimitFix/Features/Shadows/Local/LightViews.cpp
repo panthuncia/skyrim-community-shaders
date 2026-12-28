@@ -70,7 +70,7 @@ namespace DCLF::Features::Shadows::Local
 			view.portalContext = portalContext;
 			view.valid = true;
 		}
-		// A point light's cull (FUN_141519d20, from Accumulate's request): descriptor 0's camera and the light's radius for every view.
+		// A point light's cull (AE 108602, from Accumulate's request): descriptor 0's camera and the light's radius for every view.
 		if (const_cast<RE::BSShadowLight*>(a_light)->GetIsParabolicLight() && !light.views.empty() && light.views[0].valid)
 			if (const auto* camera = data.shadowmapDescriptors[0].camera.get()) {
 				const auto& r = camera->world.rotate.entry;

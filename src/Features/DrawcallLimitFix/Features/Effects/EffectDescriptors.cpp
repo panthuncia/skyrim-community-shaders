@@ -43,14 +43,14 @@ namespace DCLF::Features::Effects
 			a_draw.particles = ParticleGeometryType(a_leaf.Type());
 			a_draw.decal = !a_draw.particles && (f & (Bit(Flag::kDecal) | Bit(Flag::kDynamicDecal))) != 0;
 			a_draw.blending = a_leaf.AlphaBlending();
-			// A material alpha below one is blended whatever the alpha property says (GetRenderPasses, 0x1414bd890), alpha over unless the
-			// property has a blend of its own (the alpha setup, FUN_14150bc80).
+			// A material alpha below one is blended whatever the alpha property says (GetRenderPasses, AE 106876), alpha over unless the
+			// property has a blend of its own (the alpha setup, AE 108321).
 			const bool translucent = a_property.materialAlpha < 1.0f;
 			// Opaque effects such as forge coals draw through decal group 1. Only passes that are hint 0 every frame qualify.
 			// When a fade drops property alpha below one the engine blends it, but DCLF keeps it opaque (dclf-architecture.md, "Opaque effects").
 			const bool opaqueEffects = Extensions::ObjectClassOn(Api::ObjectClass::OpaqueEffect);
 			a_draw.opaque = !a_draw.blending && !a_draw.decal && !translucent;
-			// GetRenderPasses (0x1414bd890) makes an unblended Falloff or particle pass hint 1, so it goes to the forward epoch drawn unblended.
+			// GetRenderPasses (AE 106876) makes an unblended Falloff or particle pass hint 1, so it goes to the forward epoch drawn unblended.
 			// So does a sky object's pass outside the sky (hint 0x12, geometry group 13), which the engine draws with the clouds.
 			if (a_draw.opaque && ((f & (Bit(Flag::kFalloff) | Bit(Flag::kBillboard))) || a_draw.particles))
 				a_draw.opaque = false;
@@ -69,7 +69,7 @@ namespace DCLF::Features::Effects
 			return Ineligible::None;
 		}
 
-		// Mirrors the pass descriptor that FUN_1414bde90 builds.
+		// Mirrors the pass descriptor of GetRenderPasses' descriptor build (AE 106881).
 		std::uint32_t EffectPassOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, bool a_particles)
 		{
 			const std::uint64_t f = a_property.flags;
@@ -104,7 +104,7 @@ namespace DCLF::Features::Effects
 				d |= Soft;
 			if (f & Bit(Flag::kWeaponBlood))
 				d |= Blood;
-			// The engine also tests a global (AE 0x142033508), which is 1 in the executable and which nothing in the game writes.
+			// The engine also tests a global (AE 391119), which is 1 in the executable and which nothing in the game writes.
 			if (f & Bit(Flag::kEffectLighting))
 				d |= Lighting;
 			if (a_property.feature & kEffectHasGreyscalePath) {
@@ -128,7 +128,7 @@ namespace DCLF::Features::Effects
 		{
 			using namespace EffectFlag;
 			const std::uint32_t d = a_pass;
-			// Split as SetupTechnique does (FUN_141521300, FUN_141521310), then cleared as State::ModifyShaderLookup does.
+			// Split as SetupTechnique does (AE 108972, AE 108973), then cleared as State::ModifyShaderLookup does.
 			// Deferred is set on the pixel stage only for decals and opaque effects.
 			constexpr std::uint32_t kPermutationBits = GrayscaleToColor | GrayscaleToAlpha | IgnoreTexAlpha;
 			a_out = {};
@@ -149,7 +149,7 @@ namespace DCLF::Features::Effects
 				return;
 			}
 			if (a_draw.decal) {
-				// Matches BSEffectShader::SetupGeometry (0x1414eab10). Write mode is 11 without MotionVectorsNormals, else 10 for opaque.
+				// Matches BSEffectShader::SetupGeometry (AE 107527). Write mode is 11 without MotionVectorsNormals, else 10 for opaque.
 				a_out.decalGroup = a_draw.blending ? 2u : 1u;
 				a_out.decalBlendMode = a_draw.blendMode;
 				a_out.decalWriteMode = (!a_draw.blending && (d & MotionVectorsNormals)) ? 10u : 11u;
@@ -164,7 +164,7 @@ namespace DCLF::Features::Effects
 
 	bool EffectSkinned(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf)
 	{
-		// Use the geometry's own vertex description (+0x148), as FUN_1414bde90 does. The renderer data's reads as unskinned for skinned shapes.
+		// Use the geometry's own vertex description (+0x148), as the descriptor build (AE 106881) does. The renderer data's reads as unskinned for skinned shapes.
 		constexpr std::uint64_t kVertexSkinned = 0x1004000000000000ull;
 		const std::uint64_t vertexDesc = a_leaf.geometry ? a_leaf.geometry->shapeVertexDesc : 0;
 		// A shape flagged without a skin instance has no bones: the engine draws it with the last skin's. Here it is a rigid shape.
@@ -184,7 +184,7 @@ namespace DCLF::Features::Effects
 
 	std::uint32_t EffectVariantsOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf)
 	{
-		// Variants are what BSEffectShaderProperty::GetRenderPasses (0x1414bd890) and BSEffectShader's setup do that the port does not.
+		// Variants are what BSEffectShaderProperty::GetRenderPasses (AE 106876) and BSEffectShader's setup do that the port does not.
 		const std::uint64_t f = a_property.flags;
 		std::uint32_t variants = 0;
 		if (ParticleGeometryType(a_leaf.Type())) {

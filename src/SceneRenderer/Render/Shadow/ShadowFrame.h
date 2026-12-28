@@ -120,7 +120,7 @@ namespace SceneRenderer::Draws
 		// and target load and store. The first variant has all of them and the latch is written against it.
 		std::uint64_t activeViews = ~0ull;
 
-		/** @brief The shape's field list (ShapeFields.h). A member added above must be added here. */
+		/** @brief The shape's field list (ShapeFields.h). A member added above must be added here; without it the structured binding does not compile. */
 		auto Fields() const
 		{
 			using enum FieldUse;
@@ -166,8 +166,6 @@ namespace SceneRenderer::Draws
 		std::vector<Versioned> drawArgs;
 		// The slot whose arguments each slot uses. Slots past the end own theirs.
 		std::vector<std::uint32_t> drawArgsOwner;
-		/** @brief Whether this slot owns its arguments. A pass declares each buffer once. */
-		bool OwnsDrawArgs(std::size_t a_slot) const { return a_slot >= drawArgsOwner.size() || drawArgsOwner[a_slot] == a_slot; }
 		std::vector<std::shared_ptr<org::Buffer>> count;
 		// Per view slot, one count word per bucket.
 		std::vector<Versioned> bucketCounts;

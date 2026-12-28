@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -44,16 +45,56 @@ namespace SceneRenderer
 	};
 	PublishedScene LatestPublishedScene();
 
-	/**
-	 * @brief Why a bound object waits to join the set, with a name for the logs. kSetTransientWaits marks the reasons a load's objects
-	 * settle from by themselves, which is what a load's hold waits on.
-	 */
-	inline constexpr std::size_t kSetWaitReasons = 14;
-	inline constexpr std::array<const char*, kSetWaitReasons> kSetWaitReasonNames{ "pipeline", "material", "shadow mask", "shared lookups", "geometry",
-		"decal slot", "layer partner", "shadow pipelines", "reflection pipeline", "constants", "scene buffers' growth", "refraction pipeline",
-		"past the scene buffers (shadow)", "shadow diffuse" };
-	inline constexpr std::uint32_t kSetTransientWaits = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 7) | (1u << 9) | (1u << 10) |
-	                                                    (1u << 12) | (1u << 13);
+	/** @brief Why a bound object waits to join the set. */
+	enum class WaitReason : std::uint8_t
+	{
+		Pipeline,
+		Material,
+		ShadowMask,
+		SharedLookups,
+		Geometry,
+		DecalSlot,
+		LayerPartner,
+		ShadowPipelines,
+		ReflectionPipeline,
+		Constants,
+		BufferGrowth,
+		RefractionPipeline,
+		PastShadowBuffers,
+		ShadowDiffuse,
+		Count
+	};
+	inline constexpr std::size_t kSetWaitReasons = static_cast<std::size_t>(WaitReason::Count);
+
+	struct WaitReasonRow
+	{
+		WaitReason reason;
+		const char* name;  // for the logs
+		bool transient;    // a load's objects settle from it by themselves, so a load's hold waits for it
+	};
+	inline constexpr std::array<WaitReasonRow, kSetWaitReasons> kSetWaits{ {
+		{ WaitReason::Pipeline, "pipeline", true },
+		{ WaitReason::Material, "material", true },
+		{ WaitReason::ShadowMask, "shadow mask", true },
+		{ WaitReason::SharedLookups, "shared lookups", true },
+		{ WaitReason::Geometry, "geometry", true },
+		{ WaitReason::DecalSlot, "decal slot", false },
+		{ WaitReason::LayerPartner, "layer partner", false },
+		{ WaitReason::ShadowPipelines, "shadow pipelines", true },
+		{ WaitReason::ReflectionPipeline, "reflection pipeline", false },
+		{ WaitReason::Constants, "constants", true },
+		{ WaitReason::BufferGrowth, "scene buffers' growth", true },
+		{ WaitReason::RefractionPipeline, "refraction pipeline", false },
+		{ WaitReason::PastShadowBuffers, "past the scene buffers (shadow)", true },
+		{ WaitReason::ShadowDiffuse, "shadow diffuse", true },
+	} };
+	static_assert([] {
+		for (std::size_t why = 0; why < kSetWaitReasons; ++why)
+			if (kSetWaits[why].reason != static_cast<WaitReason>(why))
+				return false;
+		return true;
+	}(),
+		"kSetWaits has one row for each WaitReason, in its order");
 
 	/** @brief Everything a frame reads of the scene, complete and immutable. The game half installs the newest one whole. */
 	struct ScenePublication
@@ -86,7 +127,7 @@ namespace SceneRenderer
 		{
 			std::uint32_t count = 0;
 			for (std::size_t why = 0; why < kSetWaitReasons; ++why)
-				count += (kSetTransientWaits >> why) & 1u ? waiting[why] : 0u;
+				count += kSetWaits[why].transient ? waiting[why] : 0u;
 			return count;
 		}
 		// The lookups the draws were built with and the catalog they were resolved from.
@@ -122,7 +163,7 @@ namespace SceneRenderer
 			// The skin partition the mirror holds, never dereferenced. RaceMenu's body morphs store a new partition straight into the skin
 			// instance with no hook, so the producer compares against this and captures the geometry again when they differ.
 			const void* skinPartition = nullptr;
-			// The engine moves the first-person skeleton's translations into its root's space later in the game half (FUN_1414cb020), so the
+			// The engine moves the first-person skeleton's translations into its root's space later in the game half (AE 107123), so the
 			// producer never samples it. The game half takes its row at its start, before the shift.
 			bool firstPerson = false;
 			// A palette rows class's block is filled by the class's registration every frame, as for a particle system's quads.
@@ -223,13 +264,57 @@ namespace SceneRenderer
 		std::vector<std::vector<std::shared_ptr<const void>>> componentDeltas;
 	};
 
-	/** @brief A pass that changed none of these publishes nothing. */
+	/** @brief A value that has no default, so an initializer that leaves it out doesn't compile. */
+	template <class T>
+	struct Needed
+	{
+		T value;
+		constexpr Needed(T a_value) : value(a_value) {}
+		bool operator==(const Needed&) const = default;
+	};
+
+	/**
+	 * @brief A pass that changed none of these publishes nothing.
+	 * A table or log that a publication carries needs a member here, or DeltasPending. Otherwise a pass that changed only that publishes nothing.
+	 */
 	struct PublishKey
 	{
-		std::array<std::uint64_t, 15> words{};
-		std::array<std::uint64_t, 6> lookups{};
-		const void* catalog = nullptr;
+		Needed<std::uint64_t> tablesGeneration;
+		Needed<std::uint64_t> changeLog;
+		Needed<std::uint64_t> geometryLog;
+		Needed<std::uint64_t> materialLog;
+		Needed<std::uint64_t> extrasLog;
+		Needed<std::uint64_t> versionCounter;
+		Needed<std::uint64_t> constantsStamp;
+		Needed<std::uint64_t> familyStamps;
+		Needed<std::uint64_t> objects;
+		Needed<std::uint64_t> geometries;
+		Needed<std::uint64_t> pipelines;
+		Needed<std::uint64_t> materials;
+		Needed<std::uint64_t> entryCandidates;
+		Needed<std::uint64_t> commitToggles;
+		Needed<std::uint64_t> streamRows;
+		Needed<Lookups::Key> lookups;
+		Needed<const void*> catalog;
 		bool operator==(const PublishKey&) const = default;
+
+		/** @brief The report's name of each member, in their order. */
+		static constexpr std::array kNames{ "tables generation", "change log", "geometry log", "material log", "extras log", "version counter", "constants stamp",
+			"family stamps", "objects", "geometries", "pipelines", "materials", "entry candidates", "commit toggles", "stream rows", "lookups", "catalog" };
+		/** @brief Whether each member differs, in kNames' order. */
+		std::array<bool, kNames.size()> Moved(const PublishKey& a_before) const
+		{
+			// The binding names every member, so a new one doesn't compile until it is here and in kNames.
+			const auto members = [](const PublishKey& a_key) {
+				const auto& [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16] = a_key;
+				return std::tie(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16);
+			};
+			const auto now = members(*this), before = members(a_before);
+			static_assert(std::tuple_size_v<decltype(members(a_before))> == kNames.size());
+			return [&]<std::size_t... I>(std::index_sequence<I...>) {
+				return std::array<bool, sizeof...(I)>{ !(std::get<I>(now) == std::get<I>(before))... };
+			}(std::make_index_sequence<kNames.size()>{});
+		}
 	};
 	namespace Scene
 	{

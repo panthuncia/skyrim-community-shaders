@@ -73,7 +73,7 @@ namespace SceneRenderer::Eligibility
 		const auto entryClass = a_leaf.parent ? Extensions::EntryClassOf(g.type, a_leaf.parent->kind) : Api::EntryClass::None;
 		const bool entryShape = entryClass != Api::EntryClass::None && Extensions::EntryClassTaken(entryClass);
 		// A multi-index shape draws every pass as a tri-shape except its main-pass layer (hint 12), which draws from the second index list,
-		// or a skin's own partitions (Coordinator::ResolveLayerGeometrySlot), as DCLF's layer object. Shadow modes register only the main property's passes (FUN_1414b2a60), so it casts as a tri-shape.
+		// or a skin's own partitions (Coordinator::ResolveLayerGeometrySlot), as DCLF's layer object. Shadow modes register only the main property's passes (AE 106576), so it casts as a tri-shape.
 		const bool multiIndex = MultiIndexGeometryType(g.type);
 		const auto layerVerdict = [&] {
 			if (!g.layerProperty || EmptyLayer(a_leaf))
@@ -145,7 +145,7 @@ namespace SceneRenderer::Eligibility
 
 	Ineligible Layer(const SceneCapture::LeafView& a_leaf, LightingDescriptors* a_descriptors, const AccumulatedPass* a_accumulated)
 	{
-		// The layer's passes are GetRenderPasses of the additional property (FUN_1414b2330), with the geometry's alpha and skin.
+		// The layer's passes are GetRenderPasses of the additional property (AE 106570), with the geometry's alpha and skin.
 		const auto* layer = SceneCapture::LeafView::Lighting(a_leaf.layer);
 		if (!layer)
 			return Ineligible::NotLightingShader;

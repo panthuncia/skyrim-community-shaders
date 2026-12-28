@@ -6,7 +6,7 @@
 
 namespace Util
 {
-	/** @brief Mixes value into signature, boost::hash_combine style. */
+	/** @brief Mixes value into signature, boost::hash_combine style. For the keys of hash tables and signatures in memory. Don't store the result. */
 	inline void CombineHash(std::size_t& signature, std::size_t value) noexcept
 	{
 		signature ^= value + 0x9E3779B9u + (signature << 6) + (signature >> 2);
@@ -14,7 +14,7 @@ namespace Util
 
 	/**
 	 * @brief Fibonacci hashing: the top a_bits bits of a_key times 2^64 / phi, for a table of 2^a_bits slots (1 to 63 bits).
-	 * Spreads keys that differ only in their low bits, such as aligned addresses.
+	 * Spreads keys that differ only in their low bits, such as aligned addresses. For a table's slot, never stored.
 	 */
 	constexpr std::uint64_t FibonacciHash(std::uint64_t a_key, unsigned a_bits) noexcept
 	{
@@ -26,6 +26,7 @@ namespace Util
 	 *
 	 * Mix folds in one whole word per step. Bytes folds in one byte per step, the textbook FNV-1a.
 	 * The two give different values for the same data, so a hash that is stored or compared keeps the form it used.
+	 * Some are on disk, in Unified Water's cache for one, so what it returns must never change.
 	 */
 	struct Fnv1a
 	{

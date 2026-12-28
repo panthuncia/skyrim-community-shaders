@@ -21,8 +21,8 @@ namespace SceneRenderer::Draws
 		for (const auto& counts : a_resources.zBucketCounts)
 			if (counts)
 				out.push_back({ nullptr, counts });
-		if (a_resources.classCounts)
-			out.push_back({ nullptr, a_resources.classCounts });
+		if (a_resources.plainCounts)
+			out.push_back({ nullptr, a_resources.plainCounts });
 		for (const auto& frameBuffer : a_resources.frameBuffers)
 			if (frameBuffer.copy)
 				out.push_back({ frameBuffer.copy, nullptr });
@@ -42,7 +42,7 @@ namespace SceneRenderer::Draws
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.sequences"), resources->sequences);
 			RegisterSceneBuffers(a_graph, *resources->scene);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.draw-count"), resources->count);
-			Register(a_graph, org::ResourceIdentifier("cs.dclf.class-counts"), resources->classCounts);
+			Register(a_graph, org::ResourceIdentifier("cs.dclf.plain-counts"), resources->plainCounts);
 			// Read by address, but readers declare it so the graph orders them after the latched copies.
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.frame-constants"), resources->frameConstants);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.z.bucket-counts"), resources->zBucketCounts[0]);

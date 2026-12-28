@@ -33,7 +33,7 @@ namespace PostChain
 
 			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
 			{
-				// The shader skips pixels past this frame's dynamic size.
+				// The shader skips pixels past the display size.
 				const auto& border = static_cast<Border&>(a_feature);
 				a_commit.Write(constants, border.Constants(a_commit.DisplaySize()));
 				if (!globals::features::upscaling.IsFrameGenerationActive())
@@ -76,7 +76,7 @@ namespace PostChain
 				// The output takes kMAIN_COPY's format.
 				auto image = a_builder.CreateImage("PostProcessing::Border::Output", shape.mainCopyFormat, D3D11_BIND_UNORDERED_ACCESS);
 				const auto constants = a_builder.Latch<Border::BorderCB>();
-				// The dispatch covers kMAIN. The shader skips what is past the dynamic size in the constants.
+				// The dispatch covers kMAIN. The shader skips what is past the display size in the constants.
 				a_builder.Dispatch({ .name = "draw",
 					.program = LoadProgram(a_builder),
 					.bindings = { Bind::Srv(a_builder.Current()), Bind::Srv(a_inputs.depth), Bind::Uav(image), Bind::Latch(constants) },

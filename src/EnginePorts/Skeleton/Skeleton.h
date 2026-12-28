@@ -29,6 +29,19 @@ namespace RenderGraph::Engine::Skeleton
 	/** @brief Deferred::DeferredPasses: the finished opaque depth into kPOST_ZPREPASS_COPY. False when the skeleton could not take it. */
 	bool CopyPostZPrepassDepth();
 
+	/**
+	 * @brief Open while Main::RenderDepth runs. The main depth is cleared elsewhere too, as in a menu's 3D scene, and only the clear made
+	 * in this scope is the Z-prepass's. Render thread.
+	 */
+	class DepthPassScope
+	{
+	public:
+		DepthPassScope();
+		~DepthPassScope();
+		DepthPassScope(const DepthPassScope&) = delete;
+		DepthPassScope& operator=(const DepthPassScope&) = delete;
+	};
+
 	// CS's RenderWorld driver: the clears and the copy the engine's resolve functions made, by target, in their place in the
 	// frame. Each goes where the engine's call would have gone. False when the skeleton could not take it. Render owner.
 

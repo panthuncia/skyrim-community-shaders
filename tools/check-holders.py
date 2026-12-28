@@ -106,7 +106,7 @@ def main(argv):
     shrank = [(f, now.get(f, 0), c) for f, c in baseline.items() if now.get(f, 0) < c]
     unknown = [(f, n, row) for f, n, row in marked if row not in names]
     if shrank:
-        print("Counts below the baseline (run with --update to lower it):")
+        print("Counts below the baseline. Lower it with --update, or later changes can add as many:")
         for f, count, allowed in shrank:
             print(f"  {f}: {count}, baseline {allowed}")
     for f, number, row in unknown:
@@ -120,7 +120,7 @@ def main(argv):
         print()
         print("Register a row for the holder (src/Snapshot/Holders.h) and end the declaration with")
         print("`// holder: <row name>`.")
-    if grew or unknown:
+    if grew or shrank or unknown:
         return 1
     print("Holder check passed.")
     return 0

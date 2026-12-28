@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <fstream>
+#include <memory>
 #include <vector>
 
 namespace Diagnostics::Sections::Recovery
@@ -45,7 +46,8 @@ namespace Diagnostics::Sections::Recovery
 		std::optional<Found> found;
 		std::vector<fs::path> finished;  // folders of captures whose zip is whole
 		fs::path root;
-		fs::path note;  // this session's. Empty: another game runs from the same folder, and the files are its own
+		std::string unreadable;  // why AtLoad gave up
+		fs::path note;           // this session's. Empty: another game runs from the same folder, and the files are its own
 
 		std::uint64_t Ticks(const FILETIME& a_time) { return static_cast<std::uint64_t>(a_time.dwHighDateTime) << 32 | a_time.dwLowDateTime; }
 
@@ -222,56 +224,86 @@ namespace Diagnostics::Sections::Recovery
 			return fmt::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC", utc.wYear, utc.wMonth, utc.wDay, utc.wHour, utc.wMinute, utc.wSecond);
 		}
 
-		void CopyIn(Capture::Writer& a_writer, const fs::path& a_from, const std::string& a_to)
+		/** @brief False when the file is not in the capture. The manifest says why. */
+		bool CopyIn(Capture::Writer& a_writer, const fs::path& a_from, const std::string& a_to)
 		{
 			auto extension = Util::ToLower(ToUtf8(a_from.extension()));
 			if (extension == ".log" || extension == ".txt" || extension == ".json") {
 				if (auto text = ReadClipped(a_from))
-					a_writer.Text(a_to, std::move(*text));
-				else
-					a_writer.Note(a_to, "failed: could not read it");
-				return;
+					return a_writer.Text(a_to, std::move(*text));
+				a_writer.Note(a_to, "failed: could not read it");
+				return false;
 			}
 			std::error_code error;
 			if (const auto size = fs::file_size(a_from, error); !error && size > kLargestDump) {
 				a_writer.Note(a_to, fmt::format("left out: it has {} bytes", size));
-				return;
+				return false;
 			}
 			const auto to = a_writer.Folder() / Util::PathHelpers::FromUtf8(a_to);
 			fs::create_directories(to.parent_path(), error);
 			fs::copy_file(a_from, to, fs::copy_options::overwrite_existing, error);
 			a_writer.Note(a_to, error ? "failed: " + error.message() : "ok");
+			return !error;
 		}
 
-		/** @brief Packaging worker. */
-		void WriteFound(Capture::Writer& a_writer, const Found& a_found)
+		/** @brief Copies a cut-off capture's folder, as much of it as can be read. False when a part is missing. */
+		bool CopyCutOff(Capture::Writer& a_writer, const fs::path& a_folder)
+		{
+			const auto to = a_writer.Folder() / "cut-off" / a_folder.filename();
+			std::error_code error, failed;
+			fs::create_directories(to, failed);
+			fs::recursive_directory_iterator at(a_folder, error);
+			for (; !error && at != fs::recursive_directory_iterator(); at.increment(error)) {
+				if (a_writer.Cancelled())
+					return false;
+				const auto target = to / at->path().lexically_relative(a_folder);
+				std::error_code one;
+				if (at->is_directory(one))
+					fs::create_directories(target, one);
+				else if (!one)
+					fs::copy_file(at->path(), target, fs::copy_options::overwrite_existing, one);
+				if (one && !failed)
+					failed = one;
+			}
+			if (error)
+				failed = error;
+			a_writer.Note("cut-off/" + ToUtf8(a_folder.filename()), failed ? "failed: not all of it could be copied: " + failed.message() : "ok, as far as it was written");
+			return !failed;
+		}
+
+		/**
+		 * @brief Only copies: the originals stay until the zip is whole. True when everything that is deleted then is in the capture.
+		 * Packaging worker.
+		 */
+		bool WriteFound(Capture::Writer& a_writer, const Found& a_found)
 		{
 			nlohmann::ordered_json files = nlohmann::ordered_json::array();
+			bool whole = true;
+			// The logs first: the next start keeps only the newest session's, and finds these in the folder if the game ends before the zip.
 			for (const auto& log : a_found.logs)
-				CopyIn(a_writer, log, "logs/" + ToUtf8(log.filename()));
+				whole &= CopyIn(a_writer, log, "logs/" + ToUtf8(log.filename()));
+			WriteVariantLists(a_writer);
 			for (const auto& name : { "CommunityShaders-DCLF.ini", "CommunityShaders.env" })
 				if (std::error_code error; fs::exists(root / name, error))
 					if (auto text = ReadClipped(root / name))
 						a_writer.Text("logs/" + std::string(name), std::move(*text));
 			for (const auto& [path, kind] : a_found.files) {
-				CopyIn(a_writer, path, "faults/" + ToUtf8(path.filename()));
+				// These are never deleted, so a missing one does not count.
+				(void)CopyIn(a_writer, path, "faults/" + ToUtf8(path.filename()));
 				files.push_back({ { "file", ToUtf8(path.filename()) }, { "of", NameOf(kind) } });
 			}
 			for (const auto& folder : a_found.cutOff) {
 				if (a_writer.Cancelled())
-					return;
-				const auto name = "cut-off/" + ToUtf8(folder.filename());
-				std::error_code error;
-				fs::create_directories(a_writer.Folder() / "cut-off", error);
-				fs::rename(folder, a_writer.Folder() / "cut-off" / folder.filename(), error);
-				a_writer.Note(name, error ? "failed: " + error.message() : "ok, as far as it was written");
+					return false;
+				whole &= CopyCutOff(a_writer, folder);
 			}
 			a_writer.Manifest("recovered", { { "end", NameOf(a_found.end) }, { "started", TimeText(a_found.started) }, { "foundAt", TimeText(a_found.ended) }, { "faults", std::move(files) } });
-			ForgetLogs();
+			return whole;
 		}
 	}
 
-	void AtLoad()
+	/** @brief Reads the last session's note and starts this session's. Throws on a note whose values have other types than ours. */
+	static void ReadLast()
 	{
 		const auto folder = logger::log_directory();
 		if (!folder)
@@ -320,9 +352,32 @@ namespace Diagnostics::Sections::Recovery
 		found = std::move(look);
 	}
 
+	void AtLoad()
+	{
+		// This runs before the log exists and before anything catches. A damaged note must not end the start.
+		try {
+			ReadLast();
+		} catch (const std::exception& e) {
+			unreadable = e.what();
+			if (root.empty())
+				return;
+			std::error_code error;
+			fs::remove(root / kNote, error);
+			fs::remove(root / kRecord, error);
+			// This session still needs its own note, or nothing is offered after a crash of it.
+			if (note.empty()) {
+				note = root / kNote;
+				GameExit::OnExit(&EndedWell);
+			}
+			WriteNote();
+		}
+	}
+
 	void LogFound()
 	{
-		if (note.empty())
+		if (!unreadable.empty())
+			logger::warn("[Capture] the last session's end could not be read: {}", unreadable);
+		else if (note.empty())
 			logger::info("[Capture] another game uses this log folder: its last session is not looked at");
 		if (found)
 			logger::info("[Capture] the last session's end: {}; {} fault files, {} cut-off captures. The menu offers to package them", NameOf(found->end), found->files.size(),
@@ -357,10 +412,18 @@ namespace Diagnostics::Sections::Recovery
 
 	bool Package()
 	{
-		if (!found || !Capture::PackageFiles("recovery", [taken = *found](Capture::Writer& a_writer) { WriteFound(a_writer, taken); }))
+		if (!found)
 			return false;
-		found.reset();
-		return true;
+		// The worker writes it, and the render thread reads it once the packaging is done.
+		const auto whole = std::make_shared<bool>(false);
+		return Capture::PackageFiles(
+			"recovery", [taken = *found, whole](Capture::Writer& a_writer) { *whole = WriteFound(a_writer, taken); },
+			[whole] {
+				if (*whole)
+					Discard();
+				else
+					logger::warn("[Capture] the zip lacks a part of the last session's files, so they are kept and still offered");
+			});
 	}
 
 	void Discard()

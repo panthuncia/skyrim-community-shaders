@@ -1,5 +1,5 @@
 // Native's routed game updates and their render half. See RenderThread.h.
-// Main::DrawFrame (AE 1.6.1170 0x140643c00 id 36555, SE 1.5.97 0x1405b1020 id 35556): the order the game frame and the render half
+// Main::DrawFrame (AE 36555, SE 35556): the order the game frame and the render half
 // follow.
 
 #include "RenderGraph/Native/RenderThread.h"
@@ -19,6 +19,7 @@
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/FreeSlice.h"
 #include "RenderGraph/Native/Native.h"
+#include "RenderGraph/Native/ParkGate.h"
 #include "RenderGraph/Native/PluginPresents.h"
 #include "RenderGraph/Native/SceneClient.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -79,19 +80,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 			return target && target != drawInterface ? reinterpret_cast<DrawInterfaceCall>(target) : nullptr;
 		}
 
-		/** @brief The render thread and its park handshake. */
-		struct Thread
-		{
-			std::mutex mutex;
-			std::condition_variable changed;
-			bool started = false;
-			bool parkAsked = false;  // a producer asked the render thread to stop after its frame
-			bool parked = false;     // the render thread stopped (or has not rendered yet)
-			bool inDialog = false;   // the render thread waits for the player in a dialog, inside a frame
-			bool closing = false;    // StopForClose's work runs: the render thread stays in the dialog
-			std::atomic<bool> running{ false };
-		};
-
 		/** @brief The real presents, for the threads in ServeForeignPresent. */
 		struct Presents
 		{
@@ -101,10 +89,10 @@ namespace RenderGraph::Engine::Native::RenderThread
 		};
 		Presents& g_presents = *new Presents;  // never destroyed: the render thread runs until the process ends
 
-		Thread& Get()
+		ParkGate& Gate()
 		{
-			static auto* thread = new Thread;  // never destroyed: the thread runs until the process ends
-			return *thread;
+			static auto* gate = new ParkGate;  // never destroyed: the render thread runs until the process ends
+			return *gate;
 		}
 
 		void Loop()
@@ -115,21 +103,12 @@ namespace RenderGraph::Engine::Native::RenderThread
 			::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 			// Its Begins adopt the newest published snapshot and publish no frame-only one.
 			const Frame::Driver::GameSnapshotRenderScope scope;
-			auto& thread = Get();
+			auto& gate = Gate();
 			for (;;) {
-				{
-					std::unique_lock lock(thread.mutex);
-					if (thread.parkAsked) {
-						// Another thread drives the host while this one is parked: no late recording may still run.
-						RenderGraphRuntime::Get().JoinLateRecording();
-						thread.parked = true;
-						thread.running.store(false, std::memory_order_release);
-						thread.changed.notify_all();
-						thread.changed.wait(lock, [&] { return !thread.parkAsked; });
-						thread.parked = false;
-						thread.running.store(true, std::memory_order_release);
-					}
-				}
+				gate.StandIfAsked([&] {
+					// Another thread drives the host while this one is parked: no late recording may still run.
+					RenderGraphRuntime::Get().JoinLateRecording();
+				});
 				RenderHalf();
 			}
 		}
@@ -148,7 +127,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		 * screen's) runs them in place, as the site would. A plugin that hooks the site later is taken at the next Adopt: its hook
 		 * leads on to EndCall, which goes on to the target before it.
 		 */
-		namespace PresentHooks
+		namespace EndTimerHooks
 		{
 			using Call = void (*)(std::int32_t);
 			constexpr std::size_t kMaxHooks = 16;
@@ -310,7 +289,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 					logger::info(
 						"[ORG native] Main::DrawFrame's call of Renderer::End is hooked by {}; the hook runs on the game thread at each routed "
 						"update's end",
-						PresentHooks::Owner(target));
+						EndTimerHooks::Owner(target));
 				});
 				t_running = true;
 				reinterpret_cast<decltype(&EngineEnd::thunk)>(target)(RE::BSGraphics::Renderer::GetSingleton());  // engine-read: the hooked call's own argument, on the game thread
@@ -480,7 +459,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		/** @brief Before a routed render's End: other plugins' hooks on its timer call and on the present go to the game thread. */
 		void AdoptPluginHooks()
 		{
-			PresentHooks::Adopt();
+			EndTimerHooks::Adopt();
 			if (t_renderThread)
 				PluginPresents::Adopt();
 		}
@@ -641,7 +620,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		using End = void (*)(RE::BSGraphics::Renderer*);
 		static REL::Relocation<End> end{ REL::RelocationID(75461, 77246) };
 		// CS's frame start: claim, adoption, OnAdopted, OnBegin. No lock is needed: the other producers park the render thread
-		// before they begin a frame, so Begins never overlap.
+		// before they begin a frame, so none of theirs overlaps one of its own.
 		Frame::Driver::StartRendererFrame();
 		const auto& snapshot = Snapshot::Current();
 		const auto* payload = snapshot ? PayloadOf(*snapshot) : nullptr;
@@ -706,7 +685,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 	void NoteWindowResize(RE::BSGraphics::Renderer* a_renderer)
 	{
 		RECT client{};
-		if (!::GetClientRect(Access::Field<HWND>(a_renderer, 0x58), &client) || client.right <= 0 || client.bottom <= 0)
+		const auto window = reinterpret_cast<HWND>(a_renderer->GetRuntimeData().renderWindows[0].hWnd);
+		if (!::GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0)
 			return;
 		const auto width = static_cast<std::uint32_t>(client.right), height = static_cast<std::uint32_t>(client.bottom);
 		// The render target manager's screen size (SE 524970, AE 411451), which Begin's body set from the client area. Game code reads
@@ -761,6 +741,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	void InstallHooks()
 	{
+		if (const char* missing = sceneClient.Missing())
+			RenderGraph::Fatal("native render thread", fmt::format("the scene renderer did not set its callback {}", missing));
 		stl::detour_thunk<DrawFrame>(REL::RelocationID(35556, 36555));
 		stl::detour_thunk<SetActive>(REL::RelocationID(35598, 36606));
 		const auto windowApply = REL::RelocationID(75454, 77239).address();
@@ -768,7 +750,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		stl::write_thunk_call<WindowPosition, 6>(windowApply + REL::Relocate(0x164, 0x14B));
 		if (!DrawFrame::func.address())
 			RenderGraph::Fatal("native render thread", "Main::DrawFrame could not be hooked, so its frames could not park the render thread");
-		PresentHooks::Install();
+		EndTimerHooks::Install();
 		EndCallHook::Install();
 	}
 
@@ -779,37 +761,23 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	void RunPresentHooks()
 	{
-		PresentHooks::RunAtUpdateEnd();
+		EndTimerHooks::RunAtUpdateEnd();
 	}
 
 	void OnPublished()
 	{
-		auto& thread = Get();
-		std::unique_lock lock(thread.mutex);
-		if (!thread.started) {
-			thread.started = true;
-			thread.running.store(true, std::memory_order_release);
-			std::thread(&Loop).detach();
-			logger::info("[ORG native] render thread: started at the first routed update; it renders the published snapshots from here on");
+		if (!Gate().StartOrResume())
 			return;
-		}
-		if (thread.parkAsked) {
-			thread.parkAsked = false;
-			thread.changed.notify_all();
-		}
+		std::thread(&Loop).detach();
+		logger::info("[ORG native] render thread: started at the first routed update; it renders the published snapshots from here on");
 	}
 
 	void Park()
 	{
-		if (t_renderThread)
-			return;
-		auto& thread = Get();
-		std::unique_lock lock(thread.mutex);
-		if (!thread.started || thread.parkAsked)
+		if (t_renderThread || Gate().Stands())
 			return;
 		const auto start = std::chrono::steady_clock::now();
-		thread.parkAsked = true;
-		thread.changed.wait(lock, [&] { return thread.parked; });
+		Gate().Park();
 		// Another thread presents meanwhile: the render thread's waits are measured again once it resumes.
 		FreeSlice::ResetHistory();
 		CountWait(Wait::Park, std::chrono::steady_clock::now() - start);
@@ -817,44 +785,26 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	void StopForClose(const std::function<void()>& a_work)
 	{
-		auto& thread = Get();
-		std::unique_lock lock(thread.mutex);
-		if (thread.started) {
-			// Another producer may have asked already, and the frame may still run.
-			thread.parkAsked = true;
-			thread.changed.wait(lock, [&] { return thread.parked || thread.inDialog; });
-		}
-		thread.closing = true;
-		lock.unlock();
+		Gate().ParkForClose();
 		a_work();
-		lock.lock();
-		thread.closing = false;
-		thread.changed.notify_all();
+		Gate().EndClose();
 	}
 
 	void EnterDialog()
 	{
-		if (!t_renderThread)
-			return;
-		auto& thread = Get();
-		const std::scoped_lock lock(thread.mutex);
-		thread.inDialog = true;
-		thread.changed.notify_all();
+		if (t_renderThread)
+			Gate().EnterDialog();
 	}
 
 	void LeaveDialog()
 	{
-		if (!t_renderThread)
-			return;
-		auto& thread = Get();
-		std::unique_lock lock(thread.mutex);
-		thread.changed.wait(lock, [&] { return !thread.closing; });
-		thread.inDialog = false;
+		if (t_renderThread)
+			Gate().LeaveDialog();
 	}
 
 	bool Running()
 	{
-		return Get().running.load(std::memory_order_acquire);
+		return Gate().Running();
 	}
 
 	void CountWait(Wait a_wait, std::chrono::steady_clock::duration a_duration)

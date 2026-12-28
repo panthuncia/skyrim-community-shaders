@@ -18,6 +18,8 @@
  *     DiffuseIBLBlock block{ a_recording.Index(env), a_recording.Index(ibl), sampler.Index() };
  *     program->Dispatch(a_recording, ShaderBindings::Data(block), 1, 1, 1);
  *
+ * AnchorPasses::Builder refuses a pass whose bindings do not add up to constantWords.
+ *
  * Per-frame values go in a LATCH entry, so the recording does not depend on them and can be prepared ahead.
  */
 namespace ShaderBindings

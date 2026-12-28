@@ -22,6 +22,7 @@ DEFAULT_SHADERS = [
     "tests/Shaders/OrgSharedConstantsSampleCS.hlsl",
     "features/IBL/Shaders/IBL/DiffuseIBLCS.hlsl",
     "features/Grass Collision/Shaders/GrassCollision/CollisionUpdateCS.hlsl",
+    "docs/new-feature-template/New Feature/Shaders/NewFeature/SaturationCS.hlsl",
 ]
 MAX_PUSH_BYTES = 128
 # The render graph adds these to every program (RenderGraph/ProgramBuild.cpp).
@@ -109,7 +110,7 @@ def push_bytes(dxc, dxil):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("shaders", nargs="*", help="Shader paths, repo-relative or absolute (default: DEFAULT_SHADERS, the samples and two features)")
+    parser.add_argument("shaders", nargs="*", help="Shader paths, repo-relative or absolute (default: DEFAULT_SHADERS: the samples, two features and the feature template)")
     parser.add_argument("--dxc", help="dxc.exe (default: the Vulkan SDK's)")
     parser.add_argument("--spirv-val", help="spirv-val.exe (default: beside dxc.exe, when present)")
     parser.add_argument("--shader-check", help="shader-check.exe (default: build/shader-check, when built; see tools/shader-check/CMakeLists.txt)")

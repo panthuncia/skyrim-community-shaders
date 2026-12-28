@@ -35,7 +35,7 @@ After a pull that changes the PCH's list of headers, CMake may not rebuild the P
 - **Respect the include layers** (`tools/layer-rules.txt`, checked by `python tools/layer-check.py`). A lower layer that includes a higher one pulls
   the higher one's headers into every file that uses it.
 - **Nothing that changes with each commit belongs in the PCH,** also not through a generated header.
-- **No project headers in the PCH.** `include/PCHRenderGraph.h` takes only stable submodule headers, and none that include Vulkan's: volk must come
+- **No more project headers in the PCH.** The five at the end of `PCH.h` stay, because hundreds of files rely on them. `include/PCHRenderGraph.h` takes only stable submodule headers, and none that include Vulkan's: volk must come
   first.
 - **File-local names must be unique within a batch,** in all trees of `SC_UNITY_DIRS`. Prefer names that say what they are (not just `State` or
   `Table`) in anonymous namespaces. Qualify namespaces that a neighbour could shadow (`SceneRenderer::Engine::`, not `Engine::`). A new file can move

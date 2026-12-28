@@ -141,7 +141,7 @@ namespace Snapshot::FrameCamera
 	std::array<float, 2> Jitter();
 
 	/**
-	* @brief NiCamera::WorldPtToScreenPt3 (AE 0x140d2c5b0) with a_view's worldToCam and port: a_out's x and y in the port, z the depth.
+	* @brief NiCamera::WorldPtToScreenPt3 (AE 70639) with a_view's worldToCam and port: a_out's x and y in the port, z the depth.
 	* False, a_out untouched, when the point's w is within a_epsilon (the engine's tolerance is 1e-5). Any thread.
 	*/
 	bool WorldToScreen(const CameraView& a_view, const RE::NiPoint3& a_point, RE::NiPoint3& a_out, float a_epsilon);

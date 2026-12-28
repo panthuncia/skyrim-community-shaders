@@ -14,6 +14,7 @@
 #include "../Overlays/PresetOverlays.h"
 #include "../PresetManager.h"
 #include "Features/Effects11.h"
+#include "Features/Effects11/PresetPath.h"
 #include "Features/Effects11/SettingsPatches.h"
 #include "Features/Effects11/ShaderPatches.h"
 
@@ -468,7 +469,12 @@ void Effect::LoadTextureFiles()
 		if (file.empty() || textureFiles.contains(file))
 			continue;
 
-		const auto path = PresetManager::GetSingleton().GetENBSeriesPath() / file;
+		const auto folder = PresetManager::GetSingleton().GetENBSeriesPath();
+		const auto path = PresetPath::Inside(folder, folder, file);
+		if (path.empty()) {
+			logger::warn("[EFFECTS11] {}: texture file '{}' is outside the preset's folder and is not loaded", GetName(), file);
+			continue;
+		}
 		auto image = std::make_shared<DirectX::ScratchImage>();
 		HRESULT hr = DirectX::LoadFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, *image);
 		// PNG color-space metadata must not add hardware sRGB decoding to preset LUT values.

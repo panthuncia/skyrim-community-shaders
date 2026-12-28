@@ -21,8 +21,8 @@ namespace DCLF::Features::Faces
 	 * shapes under any other node, such as RaceMenu's face overlays.
 	 *
 	 * This way no draw or upload reads a shape's dynamic data. One hook runs after each head's whole morph job
-	 * (AE 1.6.1170 0x1404334e0), so it also copies what other plugins' hooks on the morph call wrote. Another runs after the stage join
-	 * (0x1406d36fd), for the shapes no morph job writes. The first snapshot is the scene walk's, when it adds the shapes: the morph
+	 * (AE 26999), so it also copies what other plugins' hooks on the morph call wrote. Another runs after the stage join
+	 * (AE 39096 +0x4D), for the shapes no morph job writes. The first snapshot is the scene walk's, when it adds the shapes: the morph
 	 * stage does not run while a load's hold pauses the game, and never queues some heads.
 	 *
 	 * A record holds the dynamic shapes directly under one node (its head). No morph job runs for a node that is not a face node, and

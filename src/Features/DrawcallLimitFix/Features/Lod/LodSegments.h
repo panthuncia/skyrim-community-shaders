@@ -14,8 +14,8 @@ namespace DCLF::LodSegments
 {
 	// Object LOD segments (AE 1.6.1170). A LOD BSSubIndexTriShape has one segment per cell of its terrain node.
 	// The terrain manager disables the segments of attached cells so loaded cells and LOD do not overlap.
-	// FUN_140e31160 disables a segment and FUN_140e31130 enables it. Both set the shape's dirty byte.
-	// When dirty, the draw (FUN_1414f2ad0) first merges consecutive enabled segments into runs (FUN_140e31180),
+	// AE 76790 disables a segment and AE 76789 enables it. Both set the shape's dirty byte.
+	// When dirty, the draw (AE 107637) first merges consecutive enabled segments into runs (AE 76791),
 	// then issues one DrawIndexed per run. A non-segmented shape draws whole.
 	struct Segment
 	{

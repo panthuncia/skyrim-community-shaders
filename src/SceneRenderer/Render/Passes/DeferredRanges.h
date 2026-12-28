@@ -14,6 +14,10 @@ namespace rhi
 
 namespace SceneRenderer::Direct
 {
+	namespace detail
+	{
+		struct SiteRun;
+	}
 	struct WaterTarget;
 }
 
@@ -27,7 +31,7 @@ namespace SceneRenderer::Draws
 	 * a_range, drawn into the target set a_variant picks now with the programs the range picks now (Direct::RecordWaterDraws), or null:
 	 * not a CPU-driven graph, the range is not registered, or the commit opened none.
 	 */
-	void* TakeCpuRange(std::uint32_t a_range, std::uint32_t& a_variant);
+	Direct::detail::SiteRun* TakeCpuRange(std::uint32_t a_range, std::uint32_t& a_variant);
 
 	/**
 	 * @brief Render thread, at a deferred range's engine batch in a GPU-driven frame. The colour commit's draws of range a_range, into the target set a_variant

@@ -1,7 +1,7 @@
-// The screen blood from game data. The game-side capture runs Main::RenderWorld's light flare setup and copies
-// the block; the render side builds the draws from ScreenSplatter's root and camera as the engine's cull, RenderBatches,
-// BSBloodSplatterShader::SetupTechnique and SetupGeometry would make them (AE 1.6.1170: GetRenderPasses 0x1414c1490, SetupTechnique
-// 0x1414c18b0, SetupGeometry 0x1414c1a60, the light flare setup 0x1414c1e00).
+// The screen blood from game data. The game-side capture runs Main::RenderWorld's light flare setup, and copies
+// its block and the splatter root's geometries. The render side builds the draws from them as the engine's cull, RenderBatches,
+// BSBloodSplatterShader::SetupTechnique and SetupGeometry would make them (AE 1.6.1170: GetRenderPasses AE 106964, SetupTechnique
+// AE 106975, SetupGeometry AE 106976, the light flare setup AE 106979).
 
 #include "Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatter.h"
 #include "Snapshot/EngineReads.h"
@@ -172,7 +172,7 @@ namespace DCLF::Features::BloodSplatter
 			return false;
 		}
 		a_out = block->draws;
-		// The flare setup's screen part with the drawn camera (AE 0x1414c1e00 after its point): the scale is how much the
+		// The flare setup's screen part with the drawn camera (AE 106979 after its point): the scale is how much the
 		// camera faces the point, and LightLoc the point in the port, mapped to -1..1, or the setup's default when it does not project.
 		const auto& drawn = Snapshot::FrameCamera::View();
 		if (!block->hasFlarePoint || !drawn.valid)
@@ -213,14 +213,6 @@ namespace DCLF::Features::BloodSplatter
 		{
 			static Family::RefusalLog log("[DCLF] blood splatter: a draw is left out");
 			return log;
-		}
-
-		std::uint64_t VertexDescOf(const RE::BSShader& a_shader, std::uint32_t a_technique)
-		{
-			for (const auto& entry : a_shader.vertexShaders)
-				if (entry && entry->id == a_technique)
-					return entry->vertexDesc;
-			return 0;
 		}
 
 		/** @brief This frame's run. Null when there is nothing to draw. A draw that cannot be made is left out, logged once. */
@@ -300,9 +292,10 @@ namespace DCLF::Features::BloodSplatter
 					} else {
 						prepared.key.colourFormats[0] = format;
 						bool building = false;
-						prepared.program = BloodSplatterDraws::Program(prepared.key, *shader, &building);
+						prepared.program = BloodSplatterDraws::Program(prepared.key, &building);
 						if (!prepared.program)
-							Refusals().Report(std::format("descriptor {:#x}", pixelDescriptor), building ? Family::kProgramBuilding : "its program cannot be built");
+							Refusals().Report(building ? Family::PassResult::LeftOut : Family::PassResult::Failed, std::format("descriptor {:#x}", pixelDescriptor),
+								building ? Family::kProgramBuilding : "its program cannot be built");
 					}
 				}
 				if (!prepared.program)
@@ -312,7 +305,7 @@ namespace DCLF::Features::BloodSplatter
 				draw.program = prepared.program;
 				Family::Geometry geometry;
 				std::string detail;
-				if (const auto result = Family::LatchGeometry(input.shape, 0, input.triangles, VertexDescOf(*shader, technique), D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+				if (const auto result = Family::LatchGeometry(input.shape, 0, input.triangles, Family::VertexDescOf(*shader, technique), D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
 						geometry, owners, &detail);
 					result != Family::GeometryResult::Ok) {
 					Refusals().Report(std::format("geometry: {}", Family::ReasonOf(result)), detail);
@@ -345,7 +338,7 @@ namespace DCLF::Features::BloodSplatter
 					Util::Outcome failure;
 					if (Family::SlotTexture(input.views[t], GpuTextures::ViewKind::Texture2D, GpuTextures::Tag(GpuTextures::Source::FrameSlot, t), c.textures[t], owners,
 							&failure) != Family::SlotResult::Ok) {
-						Refusals().Report(std::format("t{} cannot be read", t), GpuTextures::DescribeFailure(input.views[t], t, failure));
+						Refusals().Report(Family::ResultOf(failure), std::format("t{} cannot be read", t), GpuTextures::DescribeFailure(input.views[t], t, failure));
 						texturesOk = false;
 					}
 				}

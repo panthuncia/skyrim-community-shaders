@@ -17,7 +17,7 @@ namespace SceneRenderer::GeometryPort
 {
 
 	/**
-	 * @brief The per-frame inputs of a pipeline's PerGeometry block, as BSLightingShader::SetupGeometry (AE 0x1414dd040) would compute them now.
+	 * @brief The per-frame inputs of a pipeline's PerGeometry block, as BSLightingShader::SetupGeometry (AE 107300) would compute them now.
 	 * Sampled once per game half. After that nothing of the engine is read.
 	 * Assumes Community Shaders' world-space patch at AE SetupGeometry+0x71, so the model-space branches never run.
 	 */
@@ -25,22 +25,22 @@ namespace SceneRenderer::GeometryPort
 	{
 		// ShadowSceneNode[0]->sunLight. Without it nothing below is meaningful.
 		bool sun = false;
-		// PS DirLightDirection (3): D3DXVec3Normalize(-NiDirectionalLight+0x140), through the engine's own import (0x1417502e0).
+		// PS DirLightDirection (3): D3DXVec3Normalize(-NiDirectionalLight+0x140), through the engine's own import (AE 417053).
 		float dirLightDirection[3]{};
-		// PS DirLightColor (4): NiLight diffuse (+0x11c) x (NiLight fade +0x134 x ImageSpaceManager (*0x14332a6a0) +0xe0).
+		// PS DirLightColor (4): NiLight diffuse (+0x11c) x (NiLight fade +0x134 x ImageSpaceManager (*AE 414660) +0xe0).
 		float dirLightColor[3]{};
-		// PS DirectionalAmbient (5): BSShaderManager::State+0xc8 (0x142033128), a 3x3 then a column. Stored as the 3x3's rows with the column in w.
+		// PS DirectionalAmbient (5): BSShaderManager::State+0xc8 (AE 390984), a 3x3 then a column. Stored as the 3x3's rows with the column in w.
 		float directionalAmbient[12]{};
 		// VS EyePosition (2), xyz: the accumulator's eye less posAdjust. Zero in a scene drawn with its own camera, which sets both.
 		float eyePosition[3]{};
-		// PS SSRParams (16), xyz: the settings at 0x142034e80 and 0x142034e98, and the auxiliary-target switch 0x14338ca08.
-		// The switch is 1 only inside the post-resolve-depth passes FUN_1414b3390 and FUN_1414b3f20.
+		// PS SSRParams (16), xyz: the settings at AE 391427 and AE 391430, and the auxiliary-target switch AE 415095.
+		// The switch is 1 only inside the post-resolve-depth passes AE 106584 and AE 106588.
 		float ssrParams[3]{};
-		// VS WorldMapOverlayParameters (8) and PS WorldMapOverlayParametersPS (17) for WorldMap passes: 0x14332a4f0 and 0x14332a500.
+		// VS WorldMapOverlayParameters (8) and PS WorldMapOverlayParametersPS (17) for WorldMap passes: AE 414639 and AE 414642.
 		float worldMapVS[4]{};
 		float worldMapPS[4]{};
 		// PS AmbientSpecularTintAndFresnelPower (6) for AmbientSpecular passes, which include every True PBR pass.
-		// Vanilla SetupGeometry does not write it. SSE Engine Fixes patches it in around 0x1414ddb5c, copying BSShaderManager::State+0xfc.
+		// Vanilla SetupGeometry does not write it. SSE Engine Fixes patches it in around AE 107300 + 0xb1c, copying BSShaderManager::State+0xfc.
 		// ambientSpecularFix is set when that patch is present.
 		bool ambientSpecularFix = false;
 		float ambientSpecular[4]{};

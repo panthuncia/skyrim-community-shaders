@@ -150,43 +150,46 @@ namespace FrameAnchors
 		std::shared_ptr<org::Resource> plain;
 	};
 
-	/** @brief The anchors, in the order a frame reaches them. */
+	/**
+	* @brief The points of a frame where a feature's passes run, in the order a frame reaches them. Each comment says what is finished
+	* there and what is not; the code that runs the anchor is in brackets. Frame/RecipeTable.h has the exact order, with every client.
+	*/
 	enum class Anchor : std::uint32_t
 	{
-		ReflectionsPrepass,  // BSCubeMapCamera::RenderCubemap, after the features' ReflectionsPrepass (Deferred::ReflectionsPrepasses)
-		SkyReflections,      // a reflection face's sky batch (Drawcall Limit Fix's sky family), once per face drawn
-		EarlyPrepass,        // Main::RenderShadowMaps returned, after the features' EarlyPrepass (Deferred::EarlyPrepasses)
-		DepthDone,           // Main::RenderDepth returned (Terrain Blending's depth hook), before the features' Prepass
-		Prepass,             // the main pass's first opaque batch, after the features' Prepass (Deferred::PrepassPasses)
-		Sky,                 // the main pass's sky batch (Drawcall Limit Fix's sky family), just before its opaque draws
-		DeferredPasses,      // the opaque pass done, after the final depth copy, before SSGI, SSS and the composite
-		DeferredComposite,   // after SSGI, SSS and the cubemap update, where the deferred composite runs
-		PostComposite,       // the end of the deferred passes, after the composite, where Effects11's rays run
-		PostProcessing,      // Upscaling::AroundEndOfFrame, before the upscaler
-		Upscale,             // Upscaling::AroundEndOfFrame: the upscaler's evaluate and the display pair, before the end-of-frame effects
-		Tonemap,             // the ImageSpace HDR tonemap's render, before Effects11 and Post Processing replace or follow it
-		FrameGeneration,     // Upscaling::AroundEndOfFrame, after the end-of-frame effects, where frame generation's inputs are captured
-		Present,             // IDXGISwapChain::Present, before the overlay, HDR output and frame generation
-		Overlay,             // the overlay's draw (OverlayRenderer::FinalizeImGuiFrame), after ImGui built its frame, before HDR output
-		HDROutput,           // HDRDisplay's output composite (ApplyHDR), after the overlay and other mods' Present hooks, before the present
-		Capture,             // the screenshot capture (ScreenshotFeature::ProcessCaptureRequest), after HDR output, before the native Present
-		// The engine's own clears and copies on the graph. They run zero or more times a frame, so they are listed last.
-		EngineShadowClear,  // a shadow map slice's clear (Renderer::ApplyState in BSShadowLight::RenderShadowmap)
-		EngineFrameClear,   // every other engine clear (ApplyState, SetDirtyStates, Renderer::ClearColor and ClearDepthStencil)
-		EngineDepthCopy,    // the main depth copied into kPOST_ZPREPASS_COPY (Main::RenderDepth, FinishAccumulating, DeferredPasses)
-		// Each Scaleform display's EndDisplay, several times a frame.
+		ReflectionsPrepass,  // before the frame's reflection cubemap faces. Nothing of the frame's world is drawn (Deferred::ReflectionsPrepasses)
+		SkyReflections,      // a reflection face's sky, once for each face the frame draws (Drawcall Limit Fix's sky family)
+		EarlyPrepass,        // the shadow maps are drawn, the main depth is not (Deferred::EarlyPrepasses)
+		DepthDone,           // the Z-prepass is drawn and copied to kPOST_ZPREPASS_COPY; no colour is drawn (Terrain Blending)
+		Prepass,             // as DepthDone, with the sun's shadow mask drawn too. The last point before the G-buffer (Deferred::PrepassPasses)
+		Sky,                 // the main view's sky, drawn before the opaque objects (Drawcall Limit Fix's sky family)
+		DeferredPasses,      // the G-buffer is full, and its depth is final and copied. The scene is not lit yet: ambient occlusion and GI go here (Deferred::DeferredPasses)
+		DeferredComposite,   // the lit opaque world is put together in kMAIN (Deferred::DeferredPasses)
+		PostComposite,       // the lit opaque world is in kMAIN; no water, no blended objects (Deferred::DeferredPasses)
+		PostProcessing,      // the whole world is in kMAIN, in HDR at render size, first person included. Not upscaled, not tonemapped
+		Upscale,             // the upscaler, then the scene at display size for what draws after it (Upscaling::AroundEndOfFrame)
+		Tonemap,             // the tonemap's place, still HDR before it. Effects11 replaces it, Post Processing follows it
+		FrameGeneration,     // the finished picture without the interface, where frame generation's inputs are taken (Upscaling::AroundEndOfFrame)
+		Present,             // the game's interface is drawn; the overlay is not (CS's present hook)
+		Overlay,             // CS's own menu and overlays, over the interface (ImGuiRenderer)
+		HDROutput,           // everything is drawn: the output composite for an HDR display (HDRDisplay)
+		Capture,             // the picture as the display gets it, for the screenshot. The last point of a frame
+		// The game's own clears and copies on the graph. They run zero or more times a frame, so they are listed last.
+		EngineShadowClear,  // a shadow map slice's clear, where Drawcall Limit Fix's shadow views do not clear it
+		EngineFrameClear,   // every other clear
+		EngineDepthCopy,    // the main depth copied into kPOST_ZPREPASS_COPY: after the Z-prepass, and again when the opaque world is drawn
+		// Each Scaleform display's end, several times a frame.
 		Interface,
-		// The engine's ImageSpace draws the graph makes in the engine's place, a batch at a time.
+		// The ImageSpace draws the graph makes in the engine's place, a batch at a time.
 		ImageSpace,
-		// The engine draw families DCLF draws at their own calls, such as shadow masks, water, precipitation and screen blood.
+		// The engine draw families that CS draws at points of their own, such as shadow masks, water, precipitation and screen blood.
 		// Several runs a frame, so it is listed out of frame order.
 		EngineDraws,
 		// The sun's occlusion query. An anchor of its own: an inactive client's passes run in other clients' runs, and their query reset
 		// and resolve would overwrite unread counts.
 		EngineQueries,
-		// Volumetric Lighting's GPU work, once a frame where the engine's VL blur would dispatch.
+		// The volumetric light, once a frame, after first person and before the ImageSpace composites that add it to the scene.
 		VolumetricLighting,
-		// The engine's copy of kMAIN into "kMAIN Copy", once or twice a frame.
+		// kMAIN copied into "kMAIN Copy", for the water's refraction and for the post chain.
 		EngineCopy,
 		Count
 	};
@@ -241,6 +244,8 @@ namespace FrameAnchors
 	*/
 	struct ClientDesc
 	{
+		// Every client. Most need nothing below.
+
 		std::string id;
 		std::vector<PassDesc> passes;
 		std::function<void(org::RenderGraph&)> registerResources;
@@ -248,11 +253,15 @@ namespace FrameAnchors
 		std::function<bool()> active;
 		bool sharedConstants = false;
 		std::vector<std::shared_ptr<RenderGraph::RunGate>> gates;
+		// Clients that follow what became of their work.
+
 		// After the stage that holds the client was submitted with what this tap's commit wrote, once per tap. Its Run returned by then.
 		std::function<void(const Point&)> executed;
 		// At the tap, right after the commit wrote its values. For a caller that checks whether its Run reached the client. No
 		// submission yet, so nothing counts as done here.
 		std::function<void(const Point&)> tapped;
+		// Clients whose work the frame's start decides, or that one stage run taps several times.
+
 		// Whether the client works this frame, read at BeginFrame from settings and scene state, never from this frame's hooks.
 		// Off means its passes record only barriers and its commit is skipped. Null means always on.
 		std::function<bool()> declared;
@@ -268,26 +277,26 @@ namespace FrameAnchors
 		bool segmentOnly = false;
 		// Make passes instance by instance, so the taps' order holds across targets. Scaleform displays draw over earlier ones.
 		bool instanceMajor = false;
-		// Which registration this is. DeclareClient sets it; leave it empty. A run finds the registration its schedule holds by id, and
+		// Set by the declaration and the registration. Leave these empty.
+
+		// Which registration this is (Detail::DeclareClient). A run finds the registration its schedule holds by id, and
 		// calls that one's commit, so an older registration works until the build with the new one is in. Whether there is work is
 		// the newest registration's to say (active). Held finds an older one's state by this number (Placement::generation).
 		std::uint64_t generation = 0;
 		// Lives as long as this registration, for the owner of its state (Declare sets it).
 		std::shared_ptr<const void> registration;
-		// The rows the passes carry, a bit each. Set when the client registers; leave it empty.
+		// The rows the passes carry, a bit each (Register).
 		std::array<std::uint64_t, 4> passRows{};
 	};
 
 	/** @brief An anchor's name, as the logs and docs give it ("DeferredPasses"). */
 	const char* Name(Anchor a_anchor);
 
-	/** @brief The ticket's revision value for a pass whose Record reads its run's slot (not a frame revision).
-	*  Recorded at execution it never changes. Recorded ahead, every call is new, so the ticket is prepared again after the commit. */
-	inline void CommitReadTicket(bool a_atExecution, std::vector<std::uint64_t>& a_out)
-	{
-		static std::atomic<std::uint64_t> ticketSerial{ 0 };
-		a_out.push_back(a_atExecution ? 0 : ticketSerial.fetch_add(1, std::memory_order_relaxed) + 1);
-	}
+	/**
+	 * @brief A revision value no pass gave before, for a pass recorded ahead whose Record reads its run's slot: its recording is made
+	 * again for every run. Any thread.
+	 */
+	std::uint64_t UniqueRevision();
 
 	// Register is private to Declare (Frame/DeclareRegistration.h): features register through Frame::DeclareClient.
 
@@ -334,12 +343,6 @@ namespace FrameAnchors
 	*  It is the thread that last began an engine frame. A false answer is always safe. Revisions adopt on
 	*  the render owner. */
 	bool IsRenderOwner();
-
-	/** @brief Makes the calling thread the render owner, at each engine frame start (Renderer::Begin, SE 75460, AE 77245). */
-	void ClaimRenderOwnership();
-
-	/** @brief Records the calling thread as the engine's main thread. SKSE loads plugins there. */
-	void LatchMainThread();
 
 	/**
 	* @brief How imports change. The first import of an id makes its slot, with every view the texture's
@@ -460,47 +463,6 @@ namespace FrameAnchors
 	/** @brief A CS point that ends stage a_segment and is no anchor. Does nothing outside the stage's window. Render owner. */
 	RunResult TapPoint(RenderGraph::Frame::SegmentId a_segment);
 
-	/** @brief Ends the world steps of stage a_segment for this frame (the post chain's steps of the post+UI stage). Their anchors' later
-	*  taps go to the stage's other steps or to none, as after a stage that ended. Render owner. */
-	void EndWorldSteps(RenderGraph::Frame::SegmentId a_segment);
-
 	/** @brief Whether stage a_segment is open and its world steps take taps now. Render owner. */
 	bool WorldStepsOpen(RenderGraph::Frame::SegmentId a_segment);
-
-	/** @brief At Renderer::Begin, each declared segment takes its slot's schedule for the frame. Nothing waits.
-	*  A segment with no schedule on the attached build is absent, with graph 0. */
-	void BeginFrame(RenderGraph::Frame::Description& a_frame);
-
-	/** @brief The CS stages' epochs. Empty before Initialize. */
-	std::vector<std::uint32_t> SegmentEpochs();
-
-	/** @brief GPU work is about to be submitted. Stages whose commit point this is commit first. Render owner. */
-	void BeforeGpuWork(const char* a_why, std::uint32_t a_segment = UINT32_MAX);
-
-	// What RenderGraphRuntime asks of the anchors.
-
-	/** @brief Whether a segment value is a CS stage's that is not in the frame: the runtime leaves it out everywhere. */
-	bool IsUnusedSegment(std::uint32_t a_segment);
-
-	/** @brief A CS stage segment's names for events, logs and the profiler. */
-	struct SegmentNames
-	{
-		const char* label;
-		const char* inputs;
-		const char* profiler;
-	};
-	const SegmentNames* NamesOf(std::uint32_t a_segment);
-
-	/** @brief Setup's build point. Builds the graphs waiting clients need before the first frame. Returns whether all joined.
-	*  After the first present builds go to the build manager, and this returns false. */
-	bool BuildPending(std::string_view a_caller);
-
-	/** @brief Before the first frame, asks for the UI stage's recording for every slot. Nothing waits; each slot switches it in once recorded. */
-	void PrimeStages(std::string_view a_caller);
-
-	/** @brief Inserts the CS stages' epochs into a_epochs at their place in the frame. The first call fixes the stages for the session. */
-	void AddToFrame(std::vector<std::uint32_t>& a_epochs);
-
-	/** @brief Initialize, once, with the host made and no graph built: adds the anchors' extension. */
-	void Attach(org::GraphHost& a_host);
 }

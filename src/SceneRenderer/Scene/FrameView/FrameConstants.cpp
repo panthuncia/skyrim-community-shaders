@@ -88,8 +88,8 @@ namespace SceneRenderer::Scene
 
 	FrameView::ProjectedTextures FrameView::ProjectedTextures::Of(const RE::BSGraphics::State* a_state)
 	{
-		// What BSLightingShader::SetupGeometry binds for a ProjectedUV pass (SE 0x1412f2bb0, AE 0x1414dd040), read from the start of
-		// BSGraphics::State (SE 0x14302c890, AE 0x14328cc20). DCLF takes all four even when projected normals are off.
+		// What BSLightingShader::SetupGeometry binds for a ProjectedUV pass (SE 100565, AE 107300), read from the start of
+		// BSGraphics::State (SE 524998, AE 411479). DCLF takes all four even when projected normals are off.
 		static_assert(kSlots[0] == 3 && kSlots[1] == 8 && kSlots[2] == 10 && kSlots[3] == 11);
 		const auto* engineState = reinterpret_cast<RE::NiSourceTexture* const*>(a_state);
 		if (!engineState)

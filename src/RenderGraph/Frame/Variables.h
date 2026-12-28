@@ -1,7 +1,7 @@
 #pragma once
 
 #include "EnginePorts/Targets/TargetRef.h"
-#include "Features/Upscaling/PresentationConfig.h"
+#include "RenderGraph/Frame/PresentationConfig.h"
 #include "Utils/Setting.h"
 
 #include <cstddef>

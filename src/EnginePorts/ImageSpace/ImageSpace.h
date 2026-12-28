@@ -14,6 +14,10 @@
 /**
 * @brief The engine's ImageSpace draws on the render graph.
 *
+* Two sources, one table. The world's effects are computed from the snapshot and staged by CS (the Native*.cpp files compute, the *Steps.cpp
+* files declare the passes). Menus still call the engine's effect functions: Hooks.cpp catches the draw and looks up the same table. A new
+* world effect takes the first way.
+*
 * Each engine effect step is a CS pass held by a CS stage (WorldSteps.cpp, ChainSteps.cpp, StartSteps.cpp, MenuSteps.cpp), which
 * draws through its run gate with CS's HLSL for the effect. In the world chain CS computes each step's rows from the game's values,
 * with no engine draw (NativeSteps, NativePost). A menu's copies come from a hook on the engine's draw, which is withheld

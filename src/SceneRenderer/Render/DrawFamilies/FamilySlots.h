@@ -4,7 +4,6 @@
 // A new family needs its enum value, its slot here, its pipeline lane slot (DrawFamilyLaneSlots.h) and the feature's
 // registration. The family's GPU layout belongs to its feature. Self-contained so features can include it.
 
-// volk must come before every Vulkan header, so SceneBuffers.h goes first.
 #include "SceneRenderer/Api/DrawFamilies.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/SceneResources.h"

@@ -192,7 +192,7 @@ std::string TerrainShadows::DescribeState() const
 	j["needsFullRefresh"] = TerrainShadowsPasses::Get().NeedsRefresh();
 	j["nextStripe"] = shadowUpdateIdx;
 	j["timeJump"] = { { "handled", handledTimeJumpRefreshGeneration }, { "asked", Util::GetCompletedCelestialTransitionGeneration() } };
-	return j.dump(1);
+	return Diagnostics::Capture::JsonText(j);
 }
 
 void TerrainShadows::DataLoaded()

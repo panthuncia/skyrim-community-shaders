@@ -5,6 +5,7 @@
 1. **Build.** The [README](../../README.md) lists what to install. Then run `./BuildDev.bat` once: it makes the DLL and the full mod folder. After
    that, `./BuildDevFast.bat` builds the DLL alone and is the fastest.
 2. **Read [Engine rules](./engine-rules.md).** One page: the threads, what may wait, how data crosses threads, and which helper to use.
+   The [Glossary](./glossary.md) explains the words.
 3. **Start the game** with your build and look at a place you know. [Debugging](./debugging.md) says how to choose the graphics API.
 4. **Copy [the feature template](../new-feature-template/NewFeatureReadme.md)**, register it, and see it change the picture.
 5. **Read [Writing ORG passes](./org-passes.md)** while you turn the template into your own feature.
@@ -30,6 +31,7 @@
 **The engine**
 
 - **[Engine rules](./engine-rules.md)** - The threads, the rules every change to the renderer follows, and which helper to use
+- **[Glossary](./glossary.md)** - The words this code uses in a sense of its own, and where each lives
 - **[The render thread](./render-thread.md)** - Snapshots, the two halves of a frame, interpolation, and the rules that keep them correct
 - **[Lifetimes](./lifetimes.md)** - Who may hold engine objects, and where they are released
 - **[Engine mirror rule](./engine-mirror.md)** - Engine memory is read only in its write hooks. Where values come from and how to add one
@@ -77,7 +79,7 @@
 
 - **Fast shader deployment:** `cmake --build build/ALL --target COPY_SHADERS`
 - **Full build with deployment:** `.\BuildRelease.bat ALL-WITH-AUTO-DEPLOYMENT`
-- **Validate shader permutations:** `tools/validate-shaders.py` (see `.claude/CLAUDE.md` "Shader validation")
+- **Validate shader permutations:** `tools/validate-shaders.py` (see [the validation configs](../../.github/configs/README.md) and [Shader Workflow](./shader-workflow.md))
 - **Create a worktree with submodules + local preset:** `pwsh ./tools/new-worktree.ps1 -Name my-branch`
 - **Install optional git alias:** `pwsh ./tools/install-worktree-alias.ps1`
 

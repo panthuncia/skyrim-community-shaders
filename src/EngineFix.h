@@ -1,5 +1,9 @@
 ﻿#pragma once
 
+#include <string>
+#include <string_view>
+#include <vector>
+
 /**
  * @brief Base class for Skyrim engine bug fixes applied via binary patching.
  *
@@ -13,8 +17,16 @@ struct EngineFix
 	/** @brief Returns the human-readable name of this fix (used in log messages). */
 	virtual std::string GetName() = 0;
 
-	/** @brief Applies the engine fix. Override in subclasses to perform patching. */
-	virtual void Install() {}
+	/** @brief What Install did. */
+	enum class Result
+	{
+		Applied,
+		NotNeeded,  // nothing to fix here, for example on this game version
+		Refused,    // the engine's code is not what the fix expects; Install has logged why
+	};
+
+	/** @brief Applies the engine fix. A fix is optional: one that can't be applied says why (Refuse), and the game goes on without it. */
+	virtual Result Install() = 0;
 
 	/** @brief Requests shader permutations this fix selects at draw time, so they precompile with the rest. */
 	virtual void GenerateShaderPermutations(RE::BSShader*) {}
@@ -25,6 +37,17 @@ struct EngineFix
 	static void InstallOnDataLoadedFixes();
 	/** @brief Generates shader permutations for all fixes installed before shaders load. */
 	static void GenerateAllShaderPermutations(RE::BSShader* a_shader);
+
+protected:
+	/** @brief Logs why the fix is not applied. */
+	Result Refuse(std::string_view a_reason);
+
+	/** @brief Whether every one of these detours went in: stl::detour_thunk leaves func null when it fails. */
+	template <class... Hooks>
+	static bool Detoured()
+	{
+		return ((Hooks::func.address() != 0) && ...);
+	}
 
 private:
 	static const std::vector<EngineFix*>& GetOnPostPostLoadFixesList();

@@ -24,7 +24,7 @@ namespace DCLF::Features::Lod
 		}
 
 		/**
-		 * @brief BGSTerrainChunk::Prepare (SE 0x1404ae090, AE 0x140509cd0), before the chunk's first attach. It gives the land mesh a
+		 * @brief BGSTerrainChunk::Prepare (SE 30947, AE 31750), before the chunk's first attach. It gives the land mesh a
 		 * material of its own and then stores the terrain noise texture into it with no setter, so the capture its SetMaterial made
 		 * still names the default normal map.
 		 */

@@ -64,7 +64,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		MenuDepth,    // a menu model's depth pass (UI3DSceneManager::Render's StartAccumulating, with keepDepth)
 		MenuColour,   // its colour pass (UI3DSceneManager::Render's SubmitAccumulator)
 		MenuShadow,   // the loading screen model's shadow maps (UI3DSceneManager::Render's call that renders its shadow lights)
-		// The world's membrane passes (the main pass's membrane group, FUN_1414b3d50): enchantment glows, hit shaders, Detect Life. CS
+		// The world's membrane passes (the main pass's membrane group, AE 106587): enchantment glows, hit shaders, Detect Life. CS
 		// computes them too (Native::RenderWorldMembranes), because DCLF's objects never reach the engine's accumulator.
 		WorldMembrane,
 		// The same passes on the first-person arms and what they hold, between first person's opaque and blended draws (the first-person
@@ -365,7 +365,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			GeometryPort::Units a_units = GeometryPort::Units::Scene);
 
 		/**
-		 * @brief A root of the local map's culls. A cell's node children (FUN_140243ea0) are culled by the frustum (cull mode 3) from their
+		 * @brief A root of the local map's culls. A cell's node children (AE 16343) are culled by the frustum (cull mode 3) from their
 		 * children down, shown whatever their hidden flag and their stale bound. The other roots take the local map process's own mode,
 		 * which keeps every object outside hidden subtrees.
 		 */
@@ -381,7 +381,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			RE::NiCamera* camera = nullptr;
 			RE::NiAVObject* fogRoot = nullptr;  // renderer +0x30358, culled into the fog of war batch
 			bool fogOfWar = false;              // the fog of war batch runs
-			bool water = false;                 // water draws: an exterior that is not a small world (the render's 0x142033510)
+			bool water = false;                 // water draws: an exterior that is not a small world (the engine's global AE 391120)
 			std::vector<LocalMapRoot> roots;    // the land and objects batch's
 		};
 		/** @brief The local map's camera and roots, read from the renderer and the loaded cells as its render reads them. */
@@ -406,7 +406,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		LocalMapPass LocalMapPassOf(const RE::BSGeometry& a_geometry, View a_view, bool a_water);
 
 		/**
-		 * @brief The render's tree detail while it lives: each loaded tree's LOD switch shows child 1 (FUN_140438580(BSTreeManager, 1)).
+		 * @brief The render's tree detail while it lives: each loaded tree's LOD switch shows child 1 (AE 27097, called with 1).
 		 * The switches get their children back at its end, since a plugin's map is copied while the world is played.
 		 */
 		class LocalMapTreeDetail
@@ -425,7 +425,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		Inputs SampleLocalMapInputs(const RE::NiCamera& a_camera);
 
 		/**
-		 * @brief The water port's frame inputs as BSWaterShader sees them in the local map's render (AE 0x140242e00): the local map camera's
+		 * @brief The water port's frame inputs as BSWaterShader sees them in the local map's render (AE 16335): the local map camera's
 		 * posAdjust, matrices and planes, no previous camera, the accumulator's zero eye, render mode 0x12 with the local map's pass branch,
 		 * no raw water target.
 		 */
@@ -584,12 +584,11 @@ namespace DCLF::Features::MenuViews::Scenes
 				std::uint32_t address = 0, filter = 0;
 			};
 			Slot normals;  // t4
-			const RE::BSShader* shader = nullptr;
 		};
 		/** @brief The engine's water shader object (GetRenderPasses' pass shader). Null before the engine makes it. */
 		RE::BSShader* WaterShader();
 		/**
-		 * @brief The water pass a_facts make in the local map (BSWaterShaderProperty::GetRenderPasses' local map branch, AE 0x1414c02e0),
+		 * @brief The water pass a_facts make in the local map (BSWaterShaderProperty::GetRenderPasses' local map branch, AE 106945),
 		 * with BSWaterShader's Setup functions through the water port. False, with why, when it cannot.
 		 */
 		bool ComputeWater(const Water::Port::FrameInputs& a_frame, const WaterFacts& a_facts, WaterResult& a_out, std::string& a_why);
@@ -641,39 +640,75 @@ namespace DCLF::Features::MenuViews::Scenes
 		};
 		/**
 		 * @brief The Utility pass a_geometry registers into a_view's accumulator (GetRenderPasses in the depth or shadow map render mode),
-		 * with its constants (BSUtilityShader::SetupTechnique AE 0x1414fa160, SetupMaterial 0x1414faa60, SetupGeometry 0x1414fae40). It
+		 * with its constants (BSUtilityShader::SetupTechnique AE 107759, SetupMaterial AE 107760, SetupGeometry AE 107762). It
 		 * reads the geometry, and of a_view neither the viewport nor the FrameBuffer rows. False with an empty a_why when the geometry
 		 * has no pass there; false with a_why when CS cannot compute it. A capture point.
 		 */
 		bool ComputeUtility(const UtilityView& a_view, const RE::BSGeometry& a_geometry, UtilityResult& a_out, std::string& a_why);
 
+		/** @brief Why a draw was not added to a run: nothing (it was, or it has no pass there), or a kind and its text for the log. */
+		class NotDrawn
+		{
+		public:
+			enum class Kind : std::uint8_t
+			{
+				None,
+				Building,     // its program builds on the program service (the next session prebuilds it)
+				Streaming,    // a texture is pending, or its full window is not loaded yet
+				NoBuffers,    // a geometry with no renderer buffers yet (a head part still loading): the engine draws nothing for it either
+				NoPositions,  // a dynamic shape the world pass does not draw yet, such as a head that has just loaded
+				Hidden,       // a membrane whose object the world pass does not draw now, so there is nothing for its glow to lie on
+				Refused,      // CS cannot draw it
+			};
+
+			/** @brief Refused with a_text, a literal, or None for null. */
+			constexpr NotDrawn(const char* a_text) :
+				kind(a_text ? Kind::Refused : Kind::None), text(a_text) {}
+			/** @brief A kind that has one text. */
+			constexpr NotDrawn(Kind a_kind, const char* a_text) :
+				kind(a_kind), text(a_text) {}
+
+			explicit constexpr operator bool() const { return kind != Kind::None; }
+			constexpr const char* Text() const { return text ? text : ""; }
+
+			/** @brief Whether the draw is only left out of this render: a later one can take it. */
+			constexpr bool LeftOut() const { return kind != Kind::None && kind != Kind::Refused; }
+			/**
+			 * @brief Whether the draw can be made later without anything else asking for it: its texture streams in, or its shader or
+			 * program is being built. A shader that failed to compile is not waited for.
+			 */
+			constexpr bool Waits() const { return kind == Kind::Streaming || kind == Kind::Building; }
+
+		private:
+			Kind kind;
+			const char* text;
+		};
+
+		inline constexpr NotDrawn kBuilding{ NotDrawn::Kind::Building, "its program is still building" };
+		inline constexpr NotDrawn kStreaming{ NotDrawn::Kind::Streaming, "a texture it samples is still streaming in" };
+		inline constexpr NotDrawn kNoBuffers{ NotDrawn::Kind::NoBuffers, "no renderer buffers" };
+		inline constexpr NotDrawn kNoPositions{ NotDrawn::Kind::NoPositions, "the scene has no positions of its dynamic shape yet" };
+		inline constexpr NotDrawn kHidden{ NotDrawn::Kind::Hidden, "the scene does not draw its object now" };
+
 		/**
-		 * @brief Appends a_geometry's Utility draw in a_view to a_run (none when it has no pass there). Null when added or when it has none,
-		 * else why not; LeftOut tells the reasons that leave a draw out of this render only.
+		 * @brief Appends a_geometry's Utility draw in a_view to a_run (none when it has no pass there).
 		 */
-		const char* AddUtility(const UtilityView& a_view, const RE::BSGeometry& a_geometry, Run& a_run, std::string& a_detail);
+		NotDrawn AddUtility(const UtilityView& a_view, const RE::BSGeometry& a_geometry, Run& a_run, std::string& a_detail);
 		/** @brief AddUtility from a copy: a_result, which ComputeUtility gave for a view of the same camera, and its shape. Reads no geometry. */
-		const char* AddUtility(const UtilityView& a_view, const UtilityResult& a_result, const ShapeFacts& a_shape, Run& a_run, std::string& a_detail);
+		NotDrawn AddUtility(const UtilityView& a_view, const UtilityResult& a_result, const ShapeFacts& a_shape, Run& a_run, std::string& a_detail);
 		/** @brief Appends a land draw of the local map from its copied facts. a_frame is the run's FrameBuffer rows' offset, ~0u for none yet. */
-		const char* AddLand(const Inputs& a_in, const LightingFacts& a_facts, const ShapeFacts& a_shape, Run& a_run, std::uint32_t& a_frame, std::string& a_detail);
+		NotDrawn AddLand(const Inputs& a_in, const LightingFacts& a_facts, const ShapeFacts& a_shape, Run& a_run, std::uint32_t& a_frame, std::string& a_detail);
 		/** @brief Appends a water draw of the local map (ComputeWater) from its copied facts, with the local map camera's FrameBuffer rows. */
-		const char* AddWater(const Water::Port::FrameInputs& a_frame, const WaterFacts& a_facts, const ShapeFacts& a_shape, const UtilityView& a_view, Run& a_run,
+		NotDrawn AddWater(const Water::Port::FrameInputs& a_frame, const WaterFacts& a_facts, const ShapeFacts& a_shape, const UtilityView& a_view, Run& a_run,
 			std::string& a_detail);
-		/** @brief Whether a draw's refusal only leaves it out of this render: a program still building, no buffers yet, a streaming texture. */
-		bool LeftOut(const char* a_why);
 		/**
-		 * @brief Whether a refused draw can be made later without anything else asking for it: its texture streams in, or its shader or
-		 * program is being built. A shader that failed to compile is not waited for. a_detail is the refusal's.
-		 */
-		bool Waits(const char* a_why);
-		/**
-		 * @brief A draw's refusal: one that only leaves it out of this render (LeftOut) is logged when a_leftOut counts its
+		 * @brief A draw's refusal: one that only leaves it out of this render (NotDrawn::LeftOut) is logged when a_leftOut counts its
 		 * first, any other is a warning once per reason. a_scene names the scene for the log, a_batch the draw's batch.
 		 */
-		void Refuse(const char* a_scene, std::string_view a_batch, const RE::BSGeometry& a_geometry, const char* a_why, const std::string& a_detail,
+		void Refuse(const char* a_scene, std::string_view a_batch, const RE::BSGeometry& a_geometry, NotDrawn a_why, const std::string& a_detail,
 			std::uint64_t& a_leftOut);
 		/** @brief Refuse, for a draw known by its geometry's name only. */
-		void Refuse(const char* a_scene, std::string_view a_batch, const char* a_name, const char* a_why, const std::string& a_detail, std::uint64_t& a_leftOut);
+		void Refuse(const char* a_scene, std::string_view a_batch, const char* a_name, NotDrawn a_why, const std::string& a_detail, std::uint64_t& a_leftOut);
 
 		/** @brief FrameBuffer rows for a camera: SetCameraData's camera rows, no previous camera, the frame's ratios. */
 		void UtilityFrameRows(const RE::NiCamera& a_camera, float (*a_out)[4]);
@@ -681,7 +716,7 @@ namespace DCLF::Features::MenuViews::Scenes
 
 		/**
 		 * @brief A loading model's shadow lights, depth pass and shadow masks for a render of scheme 4 with its depth pass, in
-		 * UI3DSceneManager::Render's order (MenuScenesShadows.cpp): FUN_140973210's light loop by CS's ports (camera update, keep, mask
+		 * UI3DSceneManager::Render's order (MenuScenesShadows.cpp): the menu light loop (AE 52729) by CS's ports (camera update, keep, mask
 		 * index, scissor, Accumulate's bookkeeping, Render's targets, slices and light transforms) with each map drawn from the menu
 		 * geometry, then the depth pass of a_passes (the colour pass's SceneGeometry) into kMAIN's depth, then the menu masks. A draw CS
 		 * cannot compute is left out and logged.
@@ -752,7 +787,7 @@ namespace DCLF::Features::MenuViews::Scenes
 
 		/**
 		 * @brief Whether a_object is a fade node whose fadeAmount is 0 (Actor::SetAlpha, a fade out that ended). BSFadeNode::OnVisible
-		 * (SE 0x14128fe30, AE 0x141479f50) doesn't go on to its children then, so nothing under it is drawn, a membrane included. Fade type 6
+		 * (SE 98848, AE 105485) doesn't go on to its children then, so nothing under it is drawn, a membrane included. Fade type 6
 		 * doesn't ask for the amount.
 		 */
 		bool FadedAway(const RE::NiAVObject& a_object);
@@ -761,23 +796,14 @@ namespace DCLF::Features::MenuViews::Scenes
 		MembraneFacts FactsOf(const RE::BSGeometry& a_geometry);
 
 		/**
-		 * @brief The membrane pass descriptor BSLightingShaderProperty::GetRenderPasses (AE 0x1414adfb0) adds for a Lighting property with
+		 * @brief The membrane pass descriptor BSLightingShaderProperty::GetRenderPasses (AE 106516) adds for a Lighting property with
 		 * effect data (an enchantment glow), or 0 when it adds none. It adds no pass at all with alpha 0. Any other alpha or fade leaves the
-		 * membrane as it is: its colour comes from the effect data alone (AE 0x1414ebbe0).
+		 * membrane as it is: its colour comes from the effect data alone (AE 107529).
 		 */
 		std::uint32_t MembranePassOf(const MembraneFacts& a_facts);
 
 		/** @brief Whether a_facts' membrane has a block-out texture, which cuts holes into its host. */
 		bool CutsHoles(const MembraneFacts& a_facts);
-
-		/** @brief The reason a draw is left out while its program builds on the program service (the next session prebuilds it). */
-		inline constexpr const char* kBuilding = "its program is still building";
-
-		/** @brief A membrane whose object the world pass does not draw now, so there is nothing for its glow to lie on. */
-		inline constexpr const char* kNotDrawn = "the scene does not draw its object now";
-
-		/** @brief A dynamic shape the world pass does not draw yet, such as a head that has just loaded. */
-		inline constexpr const char* kNoPositions = "the scene has no positions of its dynamic shape yet";
 
 		/**
 		 * @brief The draw's geometry by device address, and its index count. A skin whose palette update makes no matrices (a first-person
@@ -785,7 +811,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * menu scene's draw reads its geometry: Render runs right after the root's update on the same thread, under the manager's lock, so
 		 * the palette update and the skin are read where the scene is written, as the engine's own render reads them.
 		 */
-		const char* AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
+		NotDrawn AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
 			RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex, std::string& a_detail,
 			const MembraneFacts* a_facts = nullptr, bool a_layer = false);
 
@@ -794,7 +820,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * fade (0 for a menu model). a_copied: the facts are the game half's copy, which
 		 * the draw reads instead of the geometry's values.
 		 */
-		const char* AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, bool a_closestPoint, const std::array<std::int32_t, kMaxColours>& a_targets,
+		NotDrawn AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, bool a_closestPoint, const std::array<std::int32_t, kMaxColours>& a_targets,
 			Run& a_run, std::uint32_t& a_frame, std::string& a_detail);
 
 		/**
@@ -802,11 +828,11 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * hint 14, technique 0x102082): depth only, a little nearer than the host, wherever the texture's green reaches the data's
 		 * reference. What is drawn into the holes afterwards is the membrane, which takes the same bias. The host fails its depth test there.
 		 */
-		const char* AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
+		NotDrawn AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
 			std::uint32_t& a_frame, std::string& a_detail);
 
 		/**
-		 * @brief The main pass's membrane group (FUN_1414b3d50, after the opaque pass and the deferred composite, before the
+		 * @brief The main pass's membrane group (AE 106587, after the opaque pass and the deferred composite, before the
 		 * water): the membrane passes of the shader effects' targets (every ShaderReferenceEffect's attach root), computed as the menu
 		 * scenes' membranes are, into kMAIN with its depth. Render thread, at Deferred::WorldOpaqueEnd's end. A membrane CS cannot compute
 		 * is left out and logged once by reason.
@@ -814,7 +840,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		void RenderWorldMembranes();
 
 		/**
-		 * @brief The engine's groups 11 and 12 (FUN_1414b3390, after the water) but their hosts: the holes of every block-out texture, then
+		 * @brief The engine's groups 11 and 12 (AE 106584, after the water) but their hosts: the holes of every block-out texture, then
 		 * those textures' membranes. The forward epoch that follows draws the hosts first (kLaneBlockOutHost).
 		 */
 		void RenderWorldBlockOut();
@@ -845,11 +871,11 @@ namespace DCLF::Features::MenuViews::Scenes
 		/** @brief How a_view's client reads the published id a bound slot exports. */
 		Family::InputResult ReadPublished(View a_view, std::string_view a_id, std::uint32_t& a_index);
 		/** @brief The program for a key, one per shader. Null when it cannot be built. */
-		std::shared_ptr<const void> UtilityProgram(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building = nullptr);
+		std::shared_ptr<const void> UtilityProgram(const Family::ProgramKey& a_key, bool* a_building = nullptr);
 		/** @brief a_building, when given, is set when null means the program is still building on the program service. */
-		std::shared_ptr<const void> LightingProgram(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building = nullptr);
-		std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building = nullptr);
-		std::shared_ptr<const void> WaterProgram(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building = nullptr);
+		std::shared_ptr<const void> LightingProgram(const Family::ProgramKey& a_key, bool* a_building = nullptr);
+		std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, bool* a_building = nullptr);
+		std::shared_ptr<const void> WaterProgram(const Family::ProgramKey& a_key, bool* a_building = nullptr);
 		/** @brief The format of a_view's import a_index, or 0 without one. */
 		std::uint32_t ColourFormat(View a_view, std::uint32_t a_index);
 		std::uint32_t DepthFormat(View a_view);

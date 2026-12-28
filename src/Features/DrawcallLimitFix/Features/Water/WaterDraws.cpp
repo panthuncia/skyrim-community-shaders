@@ -51,9 +51,9 @@ namespace DCLF::Features::Water::WaterDraws
 		{
 			SharedConstants::Handles shared;
 			ShaderBindings::Latch draw, strictLights;
-			std::array<ShaderBindings::Handle, kHeadersBeforeShadow> headers;                                // t17 to t77
-			ShaderBindings::Latch directionalShadow;                                                         // t98
-			std::array<ShaderBindings::Handle, kHeaderRegisters.size() - kHeadersBeforeShadow> lateHeaders;  // t102, t103
+			std::array<ShaderBindings::Handle, Family::LitHeaders::kBeforeShadow> headers;                                              // t17 to t77
+			ShaderBindings::Latch directionalShadow;                                                                                    // t98
+			std::array<ShaderBindings::Handle, Family::LitHeaders::kRegisters.size() - Family::LitHeaders::kBeforeShadow> lateHeaders;  // t102, t103
 		};
 		static_assert(sizeof(WaterBlock) == 120, "Water.hlsl's push block is 120 bytes");
 
@@ -144,6 +144,16 @@ namespace DCLF::Features::Water::WaterDraws
 				return !a_frame.client || (!a_frame.client->claimedRuns.Holds(a_recording.Run()) && a_frame.client->draws.Skips(a_recording.Run()));
 			}
 
+			/** @brief A worker gets the recording only once the claimed water's culls are in, so it never waits on the pool work that makes them. */
+			static void WhenRecordable(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording, std::function<void()> a_ready)
+			{
+				const auto claimed = a_frame.client ? a_frame.client->claimedRuns.Find(a_recording.Run()) : nullptr;
+				if (claimed && claimed->water.cpuRun)
+					Direct::WhenWaterRunRecordable(*claimed->water.cpuRun, std::move(a_ready));
+				else
+					a_ready();
+			}
+
 			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
 				if (!a_frame.client)
@@ -175,8 +185,8 @@ namespace DCLF::Features::Water::WaterDraws
 					block.draw = ShaderBindings::LatchOf(*storage.latch, latchRun, offset);
 					block.strictLights = ShaderBindings::LatchOf(*storage.latch, latchRun, offset + static_cast<std::uint32_t>(offsetof(DrawLatch, strictLights)));
 					block.directionalShadow = ShaderBindings::LatchOf(*storage.latch, latchRun, offset + static_cast<std::uint32_t>(offsetof(DrawLatch, directionalShadow)));
-					std::copy_n(headers.begin(), kHeadersBeforeShadow, block.headers.begin());
-					std::copy(headers.begin() + kHeadersBeforeShadow, headers.end(), block.lateHeaders.begin());
+					std::copy_n(headers.begin(), Family::LitHeaders::kBeforeShadow, block.headers.begin());
+					std::copy(headers.begin() + Family::LitHeaders::kBeforeShadow, headers.end(), block.lateHeaders.begin());
 
 					std::array<RasterProgram::Colour, 2> colours{};
 					const std::uint32_t colourCount = Water::TargetsOf(run.view);
@@ -265,7 +275,7 @@ namespace DCLF::Features::Water::WaterDraws
 				return;
 			using Colour = RE::RENDER_TARGET;
 			using Depth = RE::RENDER_TARGET_DEPTHSTENCIL;
-			a_inputs.Add(Family::RegisteredIdsAt(kHeaderRegisters));
+			a_inputs.Add(Family::RegisteredIdsAt(Family::LitHeaders::kRegisters));
 			a_inputs.Add(Family::RegisteredIdsAt(Integrations::PhysicalSky::kLatchedTextureRegisters));
 			a_inputs.Add(Integrations::PhysicalSky::LatchedMediumIds());
 			// The view medium's cloud depth, which Extended Horizon's far water reads (Water.hlsl, ApplyFarWaterMedium).
@@ -403,7 +413,7 @@ namespace DCLF::Features::Water::WaterDraws
 		return client ? client->inputs.Resolve(a_id, a_index) : Family::InputResult::NotListed;
 	}
 
-	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
+	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building)
 	{
 		DCLF_ZONE("CS.DCLF.Water.Program");
 		return GetState().programs.Get(a_key, a_building);

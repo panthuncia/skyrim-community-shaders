@@ -10,6 +10,7 @@
 #include "DrawcallLimitFix/Diagnostics/Reports/FrameSummary.h"
 #include "DrawcallLimitFix/Diagnostics/TelemetryProfile.h"
 #include "DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
+#include "EnginePorts/Skeleton/Skeleton.h"
 #include "Features/DrawcallLimitFix/Features/FeatureList.h"
 #include "Features/DrawcallLimitFix/Features/HiddenNodes/HiddenNodes.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
@@ -90,6 +91,7 @@
 
 namespace
 {
+
 	// The render graph's frame and CS's frame call DCLF through these, set before any frame runs.
 	[[maybe_unused]] const bool clientHooksSet = [] {
 		RenderGraph::Frame::Driver::wantsWideBackground = [] {
@@ -107,6 +109,8 @@ namespace
 			.depthPassDrawn = [] { globals::features::drawcallLimitFix.DepthPassDrawn(); },
 			.ticketSuperseded = [](const std::shared_ptr<const void>& a_old, const std::shared_ptr<const void>& a_fresh) { globals::features::drawcallLimitFix.NativeTicketSuperseded(a_old, a_fresh); },
 			.expectTicket = [](std::shared_ptr<const void> a_ticket) { globals::features::drawcallLimitFix.ExpectNativeTicket(std::move(a_ticket)); },
+			.epochsRun = [] { return SceneRenderer::EpochsRun(); },
+			.drawsShadowViews = [] { return SceneRenderer::ShadowViews::Get().DclfDraws(); },
 		};
 		return true;
 	}();
@@ -487,27 +491,12 @@ void DrawcallLimitFix::Prepass()
 	SceneRenderer::FrameDriver::Get().Prepass();
 }
 
-namespace
-{
-	bool inDepthPass = false;  // render thread
-}
-
-namespace SceneRenderer
-{
-	/** @brief The main depth is cleared elsewhere too, as in a menu's 3D scene, and only RenderDepth's clear is the Z-prepass's. Render thread. */
-	bool InDepthPass()
-	{
-		return inDepthPass;
-	}
-}
-
 void DrawcallLimitFix::Hooks::Main_RenderDepth::thunk(bool a_firstPerson, bool a_a2)
 {
 	NativeHooks::Fired<Main_RenderDepth>();
-	inDepthPass = true;
+	const RenderGraph::Engine::Skeleton::DepthPassScope scope;
 	// CS's frame does Main::RenderDepth's work itself; the engine's function is not entered.
 	RenderGraph::Engine::Native::RenderDepth(a_firstPerson, a_a2);
-	inDepthPass = false;
 }
 
 void DrawcallLimitFix::DepthPassDrawn()
@@ -616,7 +605,7 @@ void DrawcallLimitFix::DrawMembranes()
 	DCLF::Features::MenuViews::DrawWorldMembranes();
 }
 
-#define I18N_KEY_PREFIX "feature.drawcall_limit_fix."
+#define I18N_KEY_PREFIX "feature.dclf."
 namespace
 {
 	/** @brief The rule violations a release build kept running past (Frame::Driver::ViolationWarnings), until the game exits. */
@@ -683,11 +672,11 @@ void DrawcallLimitFix::DrawSettings()
 	auto toggles = SceneRenderer::Toggles::Get().Requested();
 	if (ImGui::TreeNodeEx(T("feature.dclf.draws.title", "How DCLF draws"), ImGuiTreeNodeFlags_DefaultOpen)) {
 		ImGui::TextWrapped("%s", T("feature.dclf.draws.intro", "Each takes effect at the next frame, and Save Settings keeps it."));
-		int cull = toggles.cullMode;
+		int cull = std::to_underlying(toggles.cullMode);
 		const char* const cullModes[] = { T("feature.dclf.draws.culling_off", "Off"), T("feature.dclf.draws.culling_frustum", "Frustum"),
 			T("feature.dclf.draws.culling_occlusion", "Frustum and occlusion") };
 		if (ImGui::Combo(T("feature.dclf.draws.gpu_culling", "GPU culling"), &cull, cullModes, static_cast<int>(std::size(cullModes))))
-			toggles.cullMode = static_cast<std::uint8_t>(cull);
+			toggles.cullMode = static_cast<SceneRenderer::CullMode>(cull);
 		// The pipeline choice and the CPU-driven pipeline's options. Save Settings keeps the pipeline choice. The CPU options are seeded by their switches only.
 		int pipeline = static_cast<int>(toggles.pipeline);
 		const char* const pipelines[] = { T("feature.dclf.draws.pipeline_auto", "Auto"), T("feature.dclf.draws.pipeline_gpu", "GPU-driven"),
@@ -699,7 +688,7 @@ void DrawcallLimitFix::DrawSettings()
 				"GPU-driven: the draws culled and recorded on the GPU. CPU-driven: culled on DCLF's worker threads and drawn with direct draws "
 				"recorded into the frame's command lists. Auto draws exteriors GPU-driven and interiors CPU-driven. Takes "
 				"effect at the next graph build (entering or leaving an interior builds it); Save Settings keeps it (CS_DCLF_PIPELINE seeds it)."));
-		ImGui::Text(T("feature.dclf.draws.now", "Now: %s-driven (%s)"), SceneRenderer::Draws::AttachedGraphConditions().cpuPipeline ? "CPU" : "GPU",
+		ImGui::Text(SceneRenderer::Draws::AttachedGraphConditions().cpuPipeline ? T("feature.dclf.draws.now_cpu", "Now: CPU-driven (%s)") : T("feature.dclf.draws.now_gpu", "Now: GPU-driven (%s)"),
 			SceneRenderer::Draws::AttachedGraphConditions().interior ? T("feature.dclf.draws.interior", "interior") : T("feature.dclf.draws.exterior", "exterior"));
 		if (SceneRenderer::Draws::GpuPipelineSupported() == SceneRenderer::Draws::GpuPipelineSupport::None)
 			ImGui::TextWrapped("%s", T("feature.dclf.draws.cpu_forced", "This GPU or driver has no counted indirect draws: every cell draws CPU-driven."));
@@ -742,12 +731,12 @@ namespace
 	 */
 	json DefaultSettings()
 	{
-		const auto defaults = SceneRenderer::DefaultToggles();
+		const SceneRenderer::ToggleSet defaults;
 		json toggles = json::object();
 		toggles[std::string(SceneRenderer::kPlainSnowSparkleName)] = defaults.plainSnowSparkle;
 		json settings = json::object();
 		settings["Toggles"] = std::move(toggles);
-		settings["CullMode"] = defaults.cullMode;
+		settings["CullMode"] = std::to_underlying(defaults.cullMode);
 		settings["Pipeline"] = std::string(SceneRenderer::PipelineName(defaults.pipeline));
 		if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt)
 			settings["CompatibilityMonitor"] = false;
@@ -779,7 +768,7 @@ void DrawcallLimitFix::SaveSettings(json& o_json)
 	write(toggles, savedToggles, std::string(SceneRenderer::kPlainSnowSparkleName), SceneRenderer::Switch::PlainSnowSparkle,
 		requested.plainSnowSparkle == seeded.plainSnowSparkle, requested.plainSnowSparkle);
 	o_json["Toggles"] = std::move(toggles);
-	write(o_json, saved, "CullMode", SceneRenderer::Switch::Cull, requested.cullMode == seeded.cullMode, requested.cullMode);
+	write(o_json, saved, "CullMode", SceneRenderer::Switch::Cull, requested.cullMode == seeded.cullMode, std::to_underlying(requested.cullMode));
 	write(o_json, saved, "Pipeline", SceneRenderer::Switch::CpuPipeline, requested.pipeline == seeded.pipeline, std::string(SceneRenderer::PipelineName(requested.pipeline)));
 	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt) {
 		const bool monitor = DCLF::Diagnostics::PlayerParity::Requested();
@@ -818,9 +807,9 @@ void DrawcallLimitFix::ApplySavedSettings()
 		}
 	}
 	if (const auto cull = savedSettings.find("CullMode"); cull != savedSettings.end() && cull->is_number_unsigned() && SceneRenderer::SwitchValue(SceneRenderer::Switch::Cull).empty() &&
-														  cull->get<std::uint32_t>() <= 2 && cull->get<std::uint8_t>() != requested.cullMode) {
-		requested.cullMode = cull->get<std::uint8_t>();
-		applied += fmt::format("{}cull {}", applied.empty() ? "" : ", ", requested.cullMode);
+														  cull->get<std::uint32_t>() <= 2 && cull->get<std::uint8_t>() != std::to_underlying(requested.cullMode)) {
+		requested.cullMode = static_cast<SceneRenderer::CullMode>(cull->get<std::uint8_t>());
+		applied += fmt::format("{}cull {}", applied.empty() ? "" : ", ", std::to_underlying(requested.cullMode));
 	}
 	// The pipeline choice, unless CS_DCLF_PIPELINE set it.
 	if (const auto saved = savedSettings.find("Pipeline"); saved != savedSettings.end() && saved->is_string() && SceneRenderer::SwitchValue(SceneRenderer::Switch::CpuPipeline).empty())

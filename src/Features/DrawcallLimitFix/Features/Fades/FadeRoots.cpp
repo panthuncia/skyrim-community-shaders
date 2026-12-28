@@ -2,6 +2,7 @@
 // The coordinator component lists one row per root, holds a reference to its node, and updates the row on engine events.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeNodeFields.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
@@ -66,7 +67,8 @@ namespace SceneRenderer::Scene
 		struct FadeRootState
 		{
 			RootMembers members;
-			// The owned roots' nodes, as EntryOwnership posted them.
+			// The owned roots' nodes, as EntryOwnership posted them. It posts the whole set, and only when the set changes (empty at a
+			// world's end), so a table reset keeps it: who owns a root did not change, and nothing would post it again.
 			ankerl::unordered_dense::set<const void*> owned;
 			// Node references by root slot. Retirement keeps them alive while a published version still names the root.
 			std::vector<RE::NiPointer<RE::NiAVObject>> owners;

@@ -33,7 +33,6 @@ namespace SceneRenderer
 		return !Scene::FrameView::Get().NotDrawingYet();
 	}
 
-	/** @brief A load hold can start inside a frame, before its first clear, and then DCLF's epochs are not submitted. Render thread. */
 	bool EpochsRun()
 	{
 		return DrawsWorld() && !LoadHold::Active();
@@ -181,9 +180,9 @@ namespace SceneRenderer::Scene
 				append(frameComponentSeeds[c], deltas.componentSeeds[c]);
 			append(frameSwitchChanges, deltas.switches);
 			frameSwitchResync = frameSwitchResync || std::exchange(deltas.switchResync, false);
-			{
-				const std::scoped_lock lock(retiredImportsLock);
-				append(frameRetiredImports, deltas.retiredImports);
+			if (!deltas.retiredImports.empty()) {
+				retiredImportCount.fetch_add(deltas.retiredImports.size(), std::memory_order_relaxed);
+				retiredImports.Push(new RetiredImports{ .imports = std::exchange(deltas.retiredImports, {}) });
 			}
 			for (std::size_t c = 0; c < deltas.classMembers.size(); ++c) {
 				if (!deltas.classMembers[c].empty())
@@ -466,9 +465,7 @@ namespace SceneRenderer::Scene
 			.end = endGame,
 			.order = H::EndOrder::FrameViewGame });
 		H::Register({ .name = "DCLF.FrameView.RetiredImports", .bound = H::Bound::World, .side = H::Side::Any, .count = [] {
-						 auto& v = Get();
-						 std::scoped_lock lock(v.retiredImportsLock);
-						 return H::Count{ .items = v.frameRetiredImports.size() };
+						 return H::Count{ .items = Get().retiredImportCount.load(std::memory_order_relaxed) };
 					 },
 			.holds = "an import retired by a publication, waiting for a render commit",
 			.end = endGame,

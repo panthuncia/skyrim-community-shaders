@@ -39,6 +39,24 @@ subfolder of `Data/ShaderCacheORG/pack/shaders`, read in name order and never wr
 installed: that run saves only what the first lacks. Use the package's own build, its own shader files and default settings. A store made from other
 files never hits, and the compiler (`dxcompiler.dll`) must be the package's, because it is part of the key.
 
+### What players met that the package lacks
+
+A player's game writes down what it had to make. A diagnostic capture and "Package its logs" take the lists along, in `shader-variants/`:
+
+| File                       | What it lists                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------------- |
+| `dclf-pipelines-<api>.txt` | the scene renderer's pipelines this player's sessions used                              |
+| `engine-draw-programs.txt` | the pipelines of the other engine draws                                                 |
+| `compiled-shaders.txt`     | shaders compiled although the package ships some: file, entry point, target and defines |
+
+All three keep what earlier sessions met, so the capture need not come from the first start. The log names up to 200 compiled shaders that no earlier
+session of this version had listed ("Shader compiled, not in the package"), and `compiled-shaders.txt` stops at 20,000 lines: a log that names none does
+not mean that nothing was compiled. A player or mod that changes a shader file compiles every variant of it, so look for shaders that several players met.
+
+`python tools/collect-shader-variants.py <package folder> <capture.zip>...` shows what is new, and `--write` adds the new pipelines and programs to
+the lists in `package/ShaderCacheORG/pack`. The next cold run builds them, so `make-shipped-shaders.py` then finds their shaders in its cache. Compiled
+shaders that no list asks for need a cold run with the settings that use them. Never ship a player's own compiled files.
+
 ## Reading the log
 
 A line per batch says what happened, with these counts:

@@ -2,6 +2,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
 
+#include "Features/DrawcallLimitFix/Features/Fades/FadeNodeFields.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -23,7 +24,7 @@ namespace DCLF::Features::Fades
 	namespace
 	{
 		/**
-		 * @brief Placement snaps. FUN_14147aa20, called from the cell attach, sets a fade node's fade, snap radius and last visible frame.
+		 * @brief Placement snaps. AE 105493, called from the cell attach, sets a fade node's fade, snap radius and last visible frame.
 		 * A root listed before its snap must be reseeded from the node.
 		 */
 		// No wake needed, because the snap's cell attach already wakes the pass.
@@ -174,7 +175,7 @@ namespace DCLF::Features::Fades
 		for (const bool firstPerson : { false, true }) {
 			auto* root = player ? player->Get3D(firstPerson) : nullptr;
 			auto* node = root ? root->AsFadeNode() : nullptr;
-			const Seen now{ node, node ? SceneRenderer::Engine::At<float>(node, 0x100) : 0.0f };
+			const Seen now{ node, node ? SceneRenderer::Engine::At<float>(node, FadeNodeField::kFadeAmount) : 0.0f };
 			if (now == seen[firstPerson])
 				continue;
 			seen[firstPerson] = now;

@@ -331,7 +331,10 @@ namespace RenderGraph::Engine::Native::FreeSlice
 			[[maybe_unused]] char text[32];
 			[[maybe_unused]] const int length = std::snprintf(text, sizeof(text), "%s drain", kWindowNames[static_cast<std::size_t>(a_window)]);
 			ZoneText(text, length > 0 ? static_cast<std::size_t>(length) : 0);
+			s.ran = true;
+			s.runStart = Clock::now();
 			const std::uint32_t freed = device.FreeAllDeferred();
+			s.runEnd = Clock::now();
 			s.items = freed;
 			s.bytes = stats.bytes[0] + stats.bytes[1];
 			s.empty = true;
@@ -425,7 +428,9 @@ namespace RenderGraph::Engine::Native::FreeSlice
 			// (End comes after that wait). Reflex's sleep has no condition to read: its wake time is absolute, so the slice and the
 			// sleep after it together are the wait.
 			const double wouldBe = s.readySeen ? Ms(s.readyAt - s.begin) : Ms(now - s.begin);
-			history->Add(wouldBe);
+			// A drain comes before the first read of the condition, so its own time would count as waiting.
+			if (s.level != Level::Drain)
+				history->Add(wouldBe);
 			if (s.readySeen && s.ran)
 				overrunMs = (std::max)(Ms(s.runEnd - s.readyAt), 0.0);
 		} else if (s.window == Window::Limiter || s.window == Window::Inactive) {

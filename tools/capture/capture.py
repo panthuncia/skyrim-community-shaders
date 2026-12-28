@@ -119,6 +119,8 @@ def pixel(args):
 
 
 def mesh(args):
+    if args.x is not None and args.y is None:
+        raise CaptureError("give x and y, or neither")
     capture = Capture.open(args.capture)
     if args.mesh:
         lines = meshes.by_number(capture, args.mesh)

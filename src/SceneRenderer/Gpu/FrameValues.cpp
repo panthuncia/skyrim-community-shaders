@@ -33,8 +33,7 @@ namespace SceneRenderer
 				a_out[2] = bound.center.z;
 				a_out[3] = bound.radius;
 			} else {
-				a_out[0] = a_out[1] = a_out[2] = 0.0f;
-				a_out[3] = std::numeric_limits<float>::max();
+				std::ranges::copy(kUnboundedSunEntry, a_out);
 			}
 		}
 
@@ -91,7 +90,7 @@ namespace SceneRenderer
 				if (const auto* lighting = netimmerse_cast<RE::BSLightingShaderProperty*>(data.shaderProperty.get()); lighting && lighting->material)
 					blended = static_cast<const RE::BSLightingShaderMaterialBase*>(lighting->material)->materialAlpha < 1.0f;
 			// A fading part (hint 9) draws with its root's parts as one group at the fade node's centre, last child first.
-			// This matches the engine (FUN_1414b2330). Sorted by each part's own bound, a faded head is a dark mask over the hair.
+			// This matches the engine (AE 106570). Sorted by each part's own bound, a faded head is a dark mask over the hair.
 			const auto* property = data.shaderProperty.get();
 			const auto* fadeNode = Engine::Lifetime::FadeNodeOf(a_geometry, property);
 			const auto ancestors = AncestorsOf(a_geometry, fadeNode);
@@ -106,13 +105,11 @@ namespace SceneRenderer
 			std::uint32_t index = 0;
 			if (!ordered || !OrdinalUnder(*ordered, a_geometry, index))
 				return;
-			if (ordered == fading)
-				index = 0xFFFFu - (std::min)(index, 0xFFFEu);
 			const auto& bound = ordered->worldBound;
 			a_out[0] = bound.center.x;
 			a_out[1] = bound.center.y;
 			a_out[2] = bound.center.z;
-			a_out[3] = std::bit_cast<float>(index + 1);
+			a_out[3] = ForwardSortOrdinal(index, ordered == fading);
 		}
 	}
 
@@ -171,7 +168,7 @@ namespace SceneRenderer
 		auto finished = chainDone.load(std::memory_order_acquire);
 		if (finished + 1 >= a_chain)
 			return;
-		ThreadSide::RefuseRenderWait("the frame values jobs kicked before");
+		ThreadSide::ReportRenderWait("the frame values jobs kicked before");
 		for (; finished + 1 < a_chain; finished = chainDone.load(std::memory_order_acquire))
 			chainDone.wait(finished, std::memory_order_acquire);
 	}
@@ -487,7 +484,7 @@ namespace SceneRenderer
 		for (std::size_t c = 0; c < job.paletteInputs.size(); ++c)
 			if (const auto* entry = Extensions::PaletteRows(static_cast<Api::FrameValueItemClass>(c + 1)); entry && entry->contribution.kick)
 				entry->contribution.kick({ seq, job.paletteInputs[c] });
-		// The first-person members the game half sampled before Main::Draw's first-person shift (FUN_1414cb020).
+		// The first-person members the game half sampled before Main::Draw's first-person shift (AE 107123).
 		if (a_rootViews)
 			job.rootViewSamples = std::move(a_rootViews->samples);
 		TracyCZoneEnd(kRoot);
@@ -499,7 +496,7 @@ namespace SceneRenderer
 		// Its place in kick order first, then its two conditions, which may already hold: the job's scene table and the copy group's start.
 		s.chain.PushSampling(seq, [&s, pending](std::uint64_t a_chain) {
 			pending->job.chain = a_chain;
-			// RunSample ends the member once the engine reads are done; the release here covers a job that never reached them.
+			// RunSample ends the member once the job has what it needs from the step; the release here covers a job that never reached them.
 			if (!::RenderGraph::Frame::SharedExecutor().DispatchFrameCritical(SceneScheduler::Scope(), "frame values sampling", [&s, pending](const auto&) {
 					s.RunPendingSample(*pending);
 					pending->member.Release();
@@ -588,6 +585,7 @@ namespace SceneRenderer
 
 	bool FrameValues::Kick(std::shared_ptr<const FrameGlobals> a_globals, std::uint64_t a_ticketSample)
 	{
+		ThreadSide::ExpectRender("the frame values' kick");
 		auto& s = *impl;
 		s.kicked = false;
 		TracyCZoneN(kBind, "CS.DCLF.FV.K.BindAndRetire", true);
@@ -703,11 +701,13 @@ namespace SceneRenderer
 
 	void FrameValues::SetLatePoses(std::shared_ptr<const LatePoses::FramePlan> a_plan)
 	{
+		ThreadSide::ExpectRender("the frame values' late poses");
 		impl->late.plan = std::move(a_plan);
 	}
 
 	void FrameValues::UseLatePoses()
 	{
+		ThreadSide::ExpectRender("the frame values' late poses");
 		auto& s = *impl;
 		if (!s.kicked || !s.late.active)
 			return;
@@ -734,6 +734,7 @@ namespace SceneRenderer
 
 	void FrameValues::LatchScatter(const org::RunRef& a_run)
 	{
+		ThreadSide::ExpectRender("the frame values' scatter latch");
 		auto& s = *impl;
 		if (!s.kicked || !s.scatterHeader || s.scatterTaken) {
 			// A run that skips the scatter reads a zero latch. The block is cleared before each submission, so this write only
@@ -759,6 +760,7 @@ namespace SceneRenderer
 
 	void FrameValues::ReturnScatter()
 	{
+		ThreadSide::ExpectRender("the frame values' scatter");
 		impl->scatterTaken = false;
 	}
 
@@ -830,6 +832,7 @@ namespace SceneRenderer
 
 	void FrameValues::EndFrame()
 	{
+		ThreadSide::ExpectRender("the frame values' frame end");
 		auto& s = *impl;
 		if (!s.kicked)
 			return;

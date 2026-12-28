@@ -22,9 +22,9 @@ namespace DCLF::Features::TreeLod
 		// The family's records (its layout: TreeInstancesLayout.h) and engine shapes.
 		namespace Layout = ::DCLF::TreeInstances;
 
-		// The refill FUN_140504a40 and the shape's AddGroup and RemoveGroup (vfuncs 0x1E0, 0x1E8) are SceneWriterFramework's tree LOD calls.
-		constexpr Engine::Offset kBlockUpdate{ { 31659 }, { 30838 } };                    // FUN_140503f70(block): refills the groups not up to date
-		constexpr Engine::Offset kBlockUpdateSite{ { 31838, 0x1cf }, { 31051, 0x1df } };  // its one call, in the node update (FUN_140510730)
+		// The refill AE 31665 and the shape's AddGroup and RemoveGroup (vfuncs 0x1E0, 0x1E8) are SceneWriterFramework's tree LOD calls.
+		constexpr Engine::Offset kBlockUpdate{ { 31659 }, { 30838 } };                    // AE 31659(block): refills the groups not up to date
+		constexpr Engine::Offset kBlockUpdateSite{ { 31838, 0x1cf }, { 31051, 0x1df } };  // its one call, in the node update (AE 31838)
 		// The tree types: 0x28-byte entries (width +4, height +8, base shape +0x20) and their count. A type past the count takes the first entry.
 		constexpr Engine::Offset kTreeTypes{ { 402201 }, { 516088 } }, kTreeTypeCount{ { 402203 }, { 516090 } };
 		constexpr std::size_t kTreeTypeBytes = 0x28;
@@ -56,7 +56,6 @@ namespace DCLF::Features::TreeLod
 				Event event{ shape, std::vector<Layout::Instance>(count), Event::Kind::Add };
 				if (count)
 					std::memcpy(event.instances.data(), data, count * sizeof(Layout::Instance));
-				// The mesh's buffers are held until the render thread leases them.
 				const auto& translate = shape->local.translate;
 				event.translate = { translate.x, translate.y, translate.z };
 				const auto* types = Engine::Global<const std::byte*>(kTreeTypes);
@@ -65,6 +64,7 @@ namespace DCLF::Features::TreeLod
 					const auto* entry = types + (type < Engine::Global<std::uint32_t>(kTreeTypeCount) ? type * kTreeTypeBytes : 0);
 					event.extent = std::max(*reinterpret_cast<const float*>(entry + 4), *reinterpret_cast<const float*>(entry + 8));
 				}
+				// The mesh's buffers are held until the render thread leases them.
 				if (const auto* renderer = shape->GetGeometryRuntimeData().rendererData) {
 					event.mesh.key = renderer;
 					event.mesh.vertexBuffer.copy_from(reinterpret_cast<ID3D11Buffer*>(renderer->vertexBuffer));

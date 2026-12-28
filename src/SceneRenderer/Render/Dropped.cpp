@@ -1,9 +1,11 @@
 #include "SceneRenderer/Render/Dropped.h"
 
+#include <algorithm>
+#include <array>
 #include <map>
 #include <mutex>
-#include <set>
 #include <string>
+#include <utility>
 
 namespace SceneRenderer
 {
@@ -15,9 +17,11 @@ namespace SceneRenderer
 		struct Reason
 		{
 			std::uint64_t count = 0;
-			std::set<std::string, std::less<>> names;
+			std::array<std::string, kNamesPerReason> names;
+			std::size_t named = 0;  // of names
 		};
 
+		// The render thread takes it too, so a holder only counts and compares. What allocates, frees or logs runs outside it.
 		std::mutex lock;
 		std::map<std::string, Reason, std::less<>> reasons;  // keyed "family: reason"
 
@@ -30,13 +34,28 @@ namespace SceneRenderer
 
 	void NoteDropped(std::string_view a_family, std::string_view a_reason, std::string_view a_name)
 	{
-		std::scoped_lock guard(lock);
-		auto& reason = reasons[fmt::format("{}: {}", a_family, a_reason)];
-		++reason.count;
-		if (reason.names.size() < kNamesPerReason && reason.names.emplace(a_name).second)
+		decltype(reasons) noted;
+		noted.try_emplace(fmt::format("{}: {}", a_family, a_reason));
+		auto entry = noted.extract(noted.begin());
+		std::string name(a_name);
+		std::uint64_t count = 0;
+		std::size_t named = 0;  // how many names the reason has with this one, or 0 when this one is not new
+		{
+			std::scoped_lock guard(lock);
+			auto held = reasons.insert(std::move(entry));
+			entry = std::move(held.node);  // freed after the lock
+			auto& reason = held.position->second;
+			count = ++reason.count;
+			const auto end = reason.names.begin() + reason.named;
+			if (reason.named < kNamesPerReason && std::find(reason.names.begin(), end, name) == end) {
+				*end = std::move(name);
+				named = ++reason.named;
+			}
+		}
+		if (named)
 			logger::warn("[DCLF] {}: '{}' is not drawn: {}{}", a_family, a_name, a_reason,
-				reason.names.size() == kNamesPerReason ? " (further ones of this reason are counted, not named)" : "");
-		else if (PowerOfTen(reason.count) && reason.count >= 10)
-			logger::warn("[DCLF] {}: {} objects not drawn so far: {}", a_family, reason.count, a_reason);
+				named == kNamesPerReason ? " (further ones of this reason are counted, not named)" : "");
+		else if (PowerOfTen(count) && count >= 10)
+			logger::warn("[DCLF] {}: {} objects not drawn so far: {}", a_family, count, a_reason);
 	}
 }

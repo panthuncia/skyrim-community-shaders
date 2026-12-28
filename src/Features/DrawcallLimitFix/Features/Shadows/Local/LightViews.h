@@ -62,7 +62,7 @@ namespace DCLF::Features::Shadows::Local
 	LightFrame& LightsBoard();
 
 	/**
-	 * @brief Computes a kept local shadow light's views into the board, at CalculateActiveShadowCasterLights' (0x1414cc570) return.
+	 * @brief Computes a kept local shadow light's views into the board, at CalculateActiveShadowCasterLights' (AE 107137) return.
 	 * By then its UpdateCamera (vfunc 0x10) has run. Nothing here reads a cull or the renderer's state at draw time. The first of a
 	 * frame drops the last frame's.
 	 */

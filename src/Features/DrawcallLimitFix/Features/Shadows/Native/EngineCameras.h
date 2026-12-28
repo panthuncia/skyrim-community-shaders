@@ -18,7 +18,7 @@ namespace DCLF::Features::Shadows::Native::EngineCameras
 	{
 		constexpr std::size_t kSize = 0x188;
 		using Constructor = RE::NiCamera* (*)(void*);
-		static const REL::Relocation<Constructor> construct{ REL::RelocationID(69258, 70624) };  // AE 0x140d2afa0
+		static const REL::Relocation<Constructor> construct{ REL::RelocationID(69258, 70624) };
 		void* memory = RE::MemoryManager::GetSingleton()->Allocate(kSize, 0, false);
 		return memory ? construct(memory) : nullptr;
 	}
@@ -29,13 +29,13 @@ namespace DCLF::Features::Shadows::Native::EngineCameras
 		constexpr std::size_t kSize = 0x180;
 		constexpr std::uint32_t kArgument = 99;
 		using Constructor = RE::BSShaderAccumulator* (*)(void*, std::uint32_t);
-		static const REL::Relocation<Constructor> construct{ REL::RelocationID(99920, 106564) };  // AE 0x1414b1cf0
+		static const REL::Relocation<Constructor> construct{ REL::RelocationID(99920, 106564) };
 		const SceneRenderer::Engine::ScopedMemoryContext context(kMemoryContext);
 		void* memory = RE::MemoryManager::GetSingleton()->Allocate(kSize, 0, false);
 		return memory ? construct(memory, kArgument) : nullptr;
 	}
 
-	/** @brief Port of NiCamera::SetViewFrustum (AE FUN_140d2b0e0, SE FUN_140c651d0). The near plane is kept within the camera's limits. */
+	/** @brief Port of NiCamera::SetViewFrustum (AE 70626, SE 69260). The near plane is kept within the camera's limits. */
 	inline void SetViewFrustum(RE::NiCamera& a_camera, const RE::NiFrustum& a_frustum)
 	{
 		auto& data = a_camera.GetRuntimeData2();

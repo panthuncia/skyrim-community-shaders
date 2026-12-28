@@ -1,6 +1,7 @@
 #pragma once
 
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
+#include "SceneRenderer/Scene/Model/Publication.h"
 #include "SceneRenderer/Scene/Model/SceneSet.h"
 #include "SceneRenderer/Settings/Toggles.h"
 
@@ -46,7 +47,7 @@ namespace SceneRenderer::Scene
 		// The catalog the waiting slots were last asked with. Held so no other catalog can take its address.
 		std::shared_ptr<const PipelineCatalog> setReadinessCatalog;
 		std::vector<std::uint8_t> setWaitCause;    // per slot: what it waits on
-		std::vector<std::uint8_t> setWaitWhy;      // per slot: the first reason of its last wait
+		std::vector<std::uint8_t> setWaitWhy;      // per slot: the first WaitReason of its last wait
 		std::uint64_t setShadowModes = ~0ull;      // the shadow modes and states caster readiness was last taken under
 		std::uint32_t setPhaseMask = ~0u;          // the phases DCLF draws at the last commit
 		std::shared_ptr<SetSnapshot> setBuilding;  // the next publication, kept current by each commit
@@ -73,7 +74,7 @@ namespace SceneRenderer::Scene
 			std::uint8_t phases = 0;  // every phase it takes part in if ready for all, else 0
 			bool wait = false;        // takes part in a phase it is not ready for
 			bool partial = false;
-			std::array<std::uint8_t, 8> whys{};  // waiting reasons in order (waitingBy's index)
+			std::array<WaitReason, 8> whys{};  // in order
 			std::uint8_t whyCount = 0;
 		};
 	};

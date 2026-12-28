@@ -3,8 +3,6 @@
 #include "EnginePorts/MainTick.h"
 #include "RenderGraph/Fatal.h"
 
-// Addresses and layouts are from Ghidra (AE 1.6.1170 and SE 1.5.97).
-
 namespace Scheduling::EngineJobs
 {
 	namespace
@@ -83,7 +81,7 @@ namespace Scheduling::EngineJobs
 			}
 		}
 
-		/** @brief "Wait For Shadow Culling" (AE 0x1406d2800, SE 0x140640130): mov edx,5; lea ecx,[rdx-4]; jmp WaitForJobTask. */
+		/** @brief "Wait For Shadow Culling" (AE 39059, SE 38103): mov edx,5; lea ecx,[rdx-4]; jmp WaitForJobTask. */
 		bool IsShadowCullingWait(std::uintptr_t a_fn)
 		{
 			static constexpr std::array<std::uint8_t, 9> kBody = { 0xBA, 0x05, 0x00, 0x00, 0x00, 0x8D, 0x4A, 0xFC, 0xE9 };

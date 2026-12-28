@@ -36,13 +36,13 @@ static const uint kRaySceneFirstPerson = 0x40;  // placed for the first-person c
 static const uint kRaySceneGrass = 0x80;        // around the eye, as planted: the wind does not move it here. Only with CS_DCLF_RAY_SCENE_GRASS.
 
 // The kinds of surface: Surface in RayEligibility.h.
-static const uint kRaySceneSurfaceSolid = 0;
-static const uint kRaySceneSurfaceBlended = 1;
-static const uint kRaySceneSurfaceEffect = 2;
-static const uint kRaySceneSurfaceWater = 3;
-static const uint kRaySceneSurfaceShadowOnly = 4;
-static const uint kRaySceneSurfaceFirstPerson = 5;
-static const uint kRaySceneSurfaceGrass = 6;
+static const uint kRaySceneSurfaceSolid = 0;        // Mirrors Surface::Solid
+static const uint kRaySceneSurfaceBlended = 1;      // Mirrors Surface::Blended
+static const uint kRaySceneSurfaceEffect = 2;       // Mirrors Surface::Effect
+static const uint kRaySceneSurfaceWater = 3;        // Mirrors Surface::Water
+static const uint kRaySceneSurfaceShadowOnly = 4;   // Mirrors Surface::ShadowOnly
+static const uint kRaySceneSurfaceFirstPerson = 5;  // Mirrors Surface::FirstPerson
+static const uint kRaySceneSurfaceGrass = 6;        // Mirrors Surface::Grass
 
 // RaySceneObject::Geometry of grass and of tree LOD: this, and the mesh's slot.
 static const uint kRaySceneGrassGeometry = 0x100000, kRaySceneTreeLodGeometry = 0x200000;
@@ -104,7 +104,7 @@ struct RaySceneObject
 	uint Normal, NormalSampler;  // of the normal map, or 0: effects, water and shadow casters have none here
 	uint Padding;
 };
-static const uint kRaySceneLayoutDeformed = 1u << 24;
+static const uint kRaySceneLayoutDeformed = 1u << 24;  // Mirrors RayScene::kMeshDeformed
 
 // A partition of a deformed object. Must match PartRow in RayRegistry.h.
 struct RayScenePart

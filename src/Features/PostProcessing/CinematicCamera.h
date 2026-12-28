@@ -5,8 +5,8 @@
 // A CPU-side controller that unifies the physical camera parameters (filmback,
 // lens, focus, exposure) consumed by the post processing effects. It owns no
 // shaders and adds no passes: each effect reads the per-frame immutable
-// PhysicalCameraState and adapts it to its own existing settings (per-effect
-// adapters in Draw()). The controller has no knowledge of individual features,
+// PhysicalCameraState and adapts it to its own existing settings (where it
+// fills its constants). The controller has no knowledge of individual features,
 // and shaders have no knowledge of the controller.
 //
 // The controller is also the only writer of PlayerCamera::worldFOV. It applies

@@ -10,7 +10,7 @@
  * development builds a game draw outside the engine's draw functions is a tap error; CS_ORG_ENGINE_CENSUS_TAP=0 turns that off.
  * CS code that reads what the engine bound asks the engine's context (Tripwire::EngineContext).
  */
-namespace RenderGraph::Engine::Flush
+namespace RenderGraph::Engine::DrawCensus
 {
 	/** @brief Installs the DispatchCSShader detour and the context observer. Must run before any other DispatchCSShader detour. */
 	void Install();

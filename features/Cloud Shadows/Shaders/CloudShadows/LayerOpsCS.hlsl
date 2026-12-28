@@ -20,7 +20,7 @@ cbuffer OrgBindings : register(b0)
 };
 
 // A face a clear writes (scatter only), in an entry's low half.
-static const uint kZero = 0xFFFE;
+static const uint kZero = 0xFFFE;  // Mirrors kZeroWord
 
 uint PackedWord(uint index)
 {

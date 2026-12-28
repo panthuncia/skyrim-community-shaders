@@ -4,6 +4,7 @@
 
 #	include "DxvkLoader.h"
 #	include "Globals.h"
+#	include "Utils/FileSystem.h"
 
 #	include <GFSDK_Aftermath.h>
 #	include <GFSDK_Aftermath_Defines.h>
@@ -67,7 +68,7 @@ namespace
 			if (::LoadLibraryW(path.c_str()))
 				return true;
 			logger::warn("[Aftermath] {} could not be loaded (error {}); GPU crash dumps unavailable",
-				path.string(), ::GetLastError());
+				Util::PathHelpers::ToUtf8(path), ::GetLastError());
 			return false;
 		}();
 		return s_loaded;
@@ -106,9 +107,9 @@ namespace
 		                      std::format("gpu-crash-{}.nv-gpudmp", IncidentStamp());
 		const auto path = g_dumpDir / name;
 		if (WriteFile(path, a_dump, a_size))
-			logger::critical("[Aftermath] GPU crash dump written to {}", path.string());
+			logger::critical("[Aftermath] GPU crash dump written to {}", Util::PathHelpers::ToUtf8(path));
 		else
-			logger::error("[Aftermath] failed to write GPU crash dump to {}", path.string());
+			logger::error("[Aftermath] failed to write GPU crash dump to {}", Util::PathHelpers::ToUtf8(path));
 		if (const auto lost = g_lostGraphMarkers.load(std::memory_order_relaxed))
 			logger::warn("[Aftermath] {} ORG checkpoints were omitted: the table of their names is full", lost);
 		spdlog::default_logger()->flush();
@@ -219,7 +220,7 @@ bool Aftermath::Enable()
 	}
 
 	g_enabled.store(true, std::memory_order_release);
-	logger::info("[Aftermath] GPU crash dumps armed; dumps will be written to {}", g_dumpDir.string());
+	logger::info("[Aftermath] GPU crash dumps armed; dumps will be written to {}", Util::PathHelpers::ToUtf8(g_dumpDir));
 	return true;
 }
 

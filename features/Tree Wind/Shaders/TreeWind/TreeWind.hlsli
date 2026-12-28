@@ -43,7 +43,7 @@ namespace TreeWind
 
 #if defined(TREE_WIND_BEND_ROW)
 	// A vertex's bend weight, tree random, tree scale and distance from the trunk, worked out from its position and its tree.
-	// Mirrors TreeShapes::BendRows (src/Features/TreeWind/TreeShapes.h). A shape's trees hold consecutive vertices, so the tree's
+	// Must match TreeShapes::BendRows (src/Features/TreeWind/TreeShapes.h). A shape's trees hold consecutive vertices, so the tree's
 	// row is the one before this group of 32 plus the trees that start in the group up to this vertex.
 	float4 GetBendData(float3 positionMS, uint vertexID)
 	{

@@ -171,7 +171,7 @@ namespace SceneRenderer
 		bool liveStale = true;                             // a frame skipped the switch changes, so memberLive is read again
 		Counters counters;
 		std::atomic<bool> countersWanted{ false };
-		std::shared_ptr<const Counters> countersTaken;  // atomic accesses: Update stores, TakeCounters takes
+		std::atomic<std::shared_ptr<const Counters>> countersTaken;  // Update stores, TakeCounters takes
 		/** @brief Ends the report window: the entries as they stand with the counters so far. */
 		void EndWindow();
 

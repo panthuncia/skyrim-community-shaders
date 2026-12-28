@@ -14,17 +14,16 @@ namespace
 	constexpr std::uintptr_t ReleaseAt = 0x19b;          // call qword ptr [rdx + 0x10]
 }
 
-void ScaleformTargetReleaseFix::Install()
+EngineFix::Result ScaleformTargetReleaseFix::Install()
 {
 	// 1.6.1170 and SE take no reference and release none. The GOG build (1.6.1179) has 1.7.99's AddTexture, so it needs the fix too.
 	if (!Util::VersionedRelocation::IsAtLeastAE1799() && !Util::Runtime::IsGog())
-		return;
+		return Result::NotNeeded;
 
 	const auto addTexture = REL::ID(84469).address();
-	if (!REL::verify_code(addTexture + WrapThenReleaseAt, WrapThenRelease)) {
-		logger::warn("[Engine Fixes] {} not applied: unexpected code in BSScaleformImageLoader::AddTexture (another mod or an unverified runtime)", GetName());
-		return;
-	}
+	if (!REL::verify_code(addTexture + WrapThenReleaseAt, WrapThenRelease))
+		return Refuse("unexpected code in BSScaleformImageLoader::AddTexture; another mod changed it");
 	constexpr std::uint8_t nop3[] = { 0x0F, 0x1F, 0x00 };
 	REL::safe_write(addTexture + ReleaseAt, nop3, sizeof(nop3));
+	return Result::Applied;
 }

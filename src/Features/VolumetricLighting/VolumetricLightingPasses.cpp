@@ -47,7 +47,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -156,7 +155,7 @@ namespace
 		explicit operator bool() const { return width >= 32 && height >= 32 && depth > 0; }
 	};
 
-	/** @brief The density volume's description. The engine's accumulation volume format (AE 0x1414c5fa0). */
+	/** @brief The density volume's description. The engine's accumulation volume format. */
 	D3D11_TEXTURE3D_DESC VolumeDesc(const VolumeSize& a_size)
 	{
 		CD3D11_TEXTURE3D_DESC desc(DXGI_FORMAT_R16_FLOAT, (std::max)(a_size.width, 1u), (std::max)(a_size.height, 1u), (std::max)(a_size.depth, 1u), 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
@@ -285,8 +284,6 @@ namespace
 		// in the same run, so its builds alias it.
 		std::shared_ptr<GraphResources::Texture3D> volume;
 		VolumeSize size;
-		// Written at its builds. A published input not declarable yet leaves the generate out.
-		mutable std::array<std::atomic<bool>, kGateEntries> passMade{};
 	};
 
 	/** @brief This frame's work, from RenderNative until ApplyNative runs it. */
@@ -328,12 +325,27 @@ namespace
 		return value;
 	}
 
-	// The sun shadow light: State::shadowSceneNode[0] +0x210, its NiLight at +0x48.
-	std::uintptr_t SunShadowLight()
+	/** @brief The sun shadow light's NiLight, from BSShaderManager::State::shadowSceneNode[0]. Null without a sun. */
+	const RE::NiLight* SunShadowLight()
 	{
-		const auto node = Global<std::uintptr_t>(513211, 390951);
-		return node ? At<std::uintptr_t>(node, 0x210) : 0;
+		const auto* node = Global<const RE::ShadowSceneNode*>(513211, 390951);
+		const auto* sun = node ? node->GetRuntimeData().sunShadowDirLight : nullptr;
+		return sun ? sun->light.get() : nullptr;
 	}
+
+	// The descriptor's floats are the weather's render data.
+	using RenderData = RE::BSVolumetricLightingRenderData;
+	static_assert(sizeof(RenderData) == sizeof(Block::descriptor));
+
+	const RenderData& DataOf(const std::array<float, 12>& a_descriptor)
+	{
+		return *reinterpret_cast<const RenderData*>(a_descriptor.data());
+	}
+
+	// No CommonLib type has these: DrawWorld's switch that turns VL off with the INI's, and the VL apply effect's request for a frame
+	// without the temporal blend.
+	constexpr std::size_t kDrawWorldNoVL = 0x51;
+	constexpr std::size_t kApplyNoTemporal = 0x9;
 
 	/** @brief Game-side state the block carries from update to update. Game thread. */
 	struct GameState
@@ -378,10 +390,10 @@ namespace
 			const auto* cell = tes ? tes->interiorCell : nullptr;
 			block.enabled = feature.NativeEnabled(cell != nullptr, cell && InteriorSun::CellHasSun(cell));
 		}
-		// The VL render's test: off while DrawWorld +0x51 and an INI switch are both set, or while 415052 is set.
+		// The VL render's test: off while DrawWorld's switch and an INI switch are both set, or while 415052 is set.
 		static REL::Relocation<const std::uint8_t* (*)()> drawWorld{ REL::RelocationID(100403, 107121) };
 		const auto* world = drawWorld();
-		block.active = !((world && world[0x51] && Global<bool>(513414, 391215)) || Global<bool>(528107, 415052));
+		block.active = !((world && world[kDrawWorldNoVL] && Global<bool>(513414, 391215)) || Global<bool>(528107, 415052));
 		if (!std::exchange(game.descriptorRead, true))
 			std::memcpy(game.descriptor.data(), Descriptor(), sizeof(game.descriptor));
 		const bool renders = block.enabled && block.active;
@@ -389,9 +401,10 @@ namespace
 		if (renders && Global<bool>(527941, 414914))
 			std::memcpy(game.descriptor.data(), &Global<float>(527717, 414627), sizeof(game.descriptor));
 		block.descriptor = game.descriptor;
-		if (const auto sun = SunShadowLight()) {
-			const auto light = At<std::uintptr_t>(sun, 0x48);
-			const float x = At<float>(light, 0x7c), y = At<float>(light, 0x88), z = At<float>(light, 0x94);
+		if (const auto* niLight = SunShadowLight()) {
+			// A light shines along its world X axis, the rotation's first column.
+			const auto& rotation = niLight->world.rotate.entry;
+			const float x = rotation[0][0], y = rotation[1][0], z = rotation[2][0];
 			const float length = std::sqrt(y * y + x * x + z * z);
 			if (length > 1.0e-6f) {
 				const float inverse = 1.0f / length;
@@ -404,7 +417,6 @@ namespace
 			// luminance of Physical Sky's full sun it is 1 at noon, as the engine's sun is, and keeps its relative change over the day
 			// and night. Without the override the engine's own colour of this update is the light's diffuse.
 			auto& linear = globals::features::linearLighting;
-			const auto* niLight = reinterpret_cast<const RE::NiLight*>(light);
 			const auto& diffuse = niLight->GetLightRuntimeData().diffuse;
 			block.sunWorking = false;
 			block.sunDiffuse = { diffuse.red, diffuse.green, diffuse.blue };
@@ -433,39 +445,39 @@ namespace
 		block.acescg = block.linearLighting && linear.IsACEScgActive();
 		block.cascadeFlag = Global<std::int32_t>(513334, 391108) == 1;
 		block.temporal = TemporalFactor();
-		// The apply effect's no-temporal request (+0x9): it is taken here.
-		if (const auto manager = Global<std::uintptr_t>(527731, 414660); renders && manager)
-			if (const auto apply = At<std::uintptr_t>(manager, 0x170); apply && At<bool>(apply, 0x9)) {
-				*reinterpret_cast<bool*>(apply + 0x9) = false;
+		// The apply effect's no-temporal request: it is taken here.
+		if (const auto* manager = Global<const RE::ImageSpaceManager*>(527731, 414660); renders && manager)
+			if (const auto apply = reinterpret_cast<std::uintptr_t>(manager->GetRuntimeData().BSImagespaceShaderISApplyVolumetricLighting.get()); apply && At<bool>(apply, kApplyNoTemporal)) {
+				*reinterpret_cast<bool*>(apply + kApplyNoTemporal) = false;
 				++game.noTemporal;
 			}
 		block.noTemporal = game.noTemporal;
-		// The noise scroll (AE 0x1414c57a0's tail): the wind's direction scaled by the density settings and a random factor per axis, by
+		// The noise scroll, as the engine's generate steps it: the wind's direction scaled by the density settings and a random factor per axis, by
 		// the frame's delta. Once per game update, where the engine stepped once per VL render.
 		if (renders) {
-			const auto& d = game.descriptor;
-			const float step = Simulation::FrameSeconds() * d[6];
+			const auto& density = DataOf(game.descriptor).density;
+			const float step = Simulation::FrameSeconds() * density.size;
 			const float scale = Global<float>(513203, 390935);
 			const float angle = Global<float>(527660, 414577);
 			std::uniform_real_distribution<float> unit(0.0f, 1.0f);
 			const float r0 = unit(game.random), r1 = unit(game.random), r2 = unit(game.random);
-			game.noiseOffset[1] += step * (std::cos(angle) * d[7] * scale * r1);
-			game.noiseOffset[2] += step * (r2 * d[8]);
-			game.noiseOffset[0] -= r0 * (std::sin(angle) * d[7] * scale) * step;
+			game.noiseOffset[1] += step * (std::cos(angle) * density.windSpeed * scale * r1);
+			game.noiseOffset[2] += step * (r2 * density.fallingSpeed);
+			game.noiseOffset[0] -= r0 * (std::sin(angle) * density.windSpeed * scale) * step;
 		}
 		block.noiseOffset = game.noiseOffset;
 		a_builder.Set(block);
 	}
 
 	/**
-	* @brief The generate's constants (AE 0x1414c57a0, SE 0x1412dc510) from the block and CS's frame: the main camera's view-projection
+	* @brief The generate's constants, laid out as the engine's, from the block and CS's frame: the main camera's view-projection
 	* and its inverse, the sun's cascades as the shadow pass left them, the splits, the sun direction, the volume size, the noise scroll
 	* and the eye, the density settings. a_counter is the VL counter before this render.
 	*/
 	std::array<Float4, kGenerateRows> GenerateRows(const Block& a_block, const Snapshot::CameraView& a_camera, const VolumeSize& a_size, std::uint32_t a_counter)
 	{
 		std::array<Float4, kGenerateRows> rows{};
-		const auto& d = a_block.descriptor;
+		const auto& data = DataOf(a_block.descriptor);
 		const auto transpose = [&](std::size_t a_row, const std::array<float, 16>& a_m) {
 			for (std::size_t r = 0; r < 4; ++r)
 				rows[a_row + r] = { a_m[r], a_m[4 + r], a_m[8 + r], a_m[12 + r] };
@@ -497,9 +509,9 @@ namespace
 		rows[18][0] = a_block.cascadeFlag ? 1.0f : 0.0f;
 		rows[19] = { a_block.sunDirection[0], a_block.sunDirection[1], a_block.sunDirection[2], 0.0f };
 		rows[20] = { static_cast<float>(a_size.width), static_cast<float>(a_size.height), static_cast<float>(a_size.depth), 0.0f };
-		rows[21] = { a_block.noiseOffset[0] + eye.x, a_block.noiseOffset[1] + eye.y, a_block.noiseOffset[2] + eye.z, 1.0f / d[6] };
+		rows[21] = { a_block.noiseOffset[0] + eye.x, a_block.noiseOffset[1] + eye.y, a_block.noiseOffset[2] + eye.z, 1.0f / data.density.size };
 		rows[22] = { eye.x, eye.y, eye.z, static_cast<float>(a_counter & 7) };
-		rows[23] = { d[9], d[10], d[5], 0.0f };
+		rows[23] = { data.phaseFunction.contribution, data.phaseFunction.scattering, data.density.contribution, 0.0f };
 		return rows;
 	}
 }
@@ -552,36 +564,27 @@ struct VolumetricLightingPasses::Impl
 		return a_loaded ? std::string(a_id) : std::string();
 	}
 
-	/** @brief Null, logged, when it cannot be made. */
-	std::shared_ptr<org::RenderPass> MakeStep(const VLRegistration& a_registration, std::uint32_t a_entry, std::string_view a_name,
-		const std::function<void(AnchorPasses::Builder&)>& a_add)
+	/** @brief One step's pass, at a graph build. Fatal when it cannot be made. */
+	std::shared_ptr<org::RenderPass> MakeStep(std::string_view a_name, const std::function<void(AnchorPasses::Builder&)>& a_add)
 	{
 		AnchorPasses::Builder builder(kAnchor, kClientId, 0, fixed->latch, fixed->gate);
 		a_add(builder);
-		auto passes = builder.Take();
-		std::shared_ptr<org::RenderPass> pass;
-		if (builder.Failed() || passes.empty() || !passes.front().make)
-			logger::error("{}: the pass {} could not be made ({}); its work is skipped", kLogPrefix, a_name, builder.Failure());
-		else
-			pass = passes.front().make();
-		if (a_entry < kGateEntries)
-			a_registration.passMade[a_entry] = pass != nullptr;
+		const auto passes = builder.TakeOrFatal(kName);
+		auto pass = passes.empty() ? nullptr : passes.front().make();
+		if (!pass)
+			Fatal(fmt::format("the pass {} could not be made", a_name));
 		return pass;
 	}
 
-	/** @brief False, logged, when the engine's table lacks one at this build. */
-	bool Samplers(std::span<const SamplerModes> a_modes, std::span<AnchorPasses::Bind> a_out, std::string_view a_pass)
+	/** @brief The engine's samplers as push words. Fatal when the engine's table lacks one. */
+	void Samplers(std::span<const SamplerModes> a_modes, std::span<AnchorPasses::Bind> a_out, std::string_view a_pass)
 	{
 		for (std::size_t i = 0; i < a_modes.size(); ++i) {
 			const auto index = Sampler(a_modes[i]);
-			if (index == UINT32_MAX) {
-				logger::error("{}: {}: the engine's sampler (address {}, filter {}) has no graph form at this build; the pass is left out", kLogPrefix, a_pass,
-					a_modes[i].address, a_modes[i].filter);
-				return false;
-			}
+			if (index == UINT32_MAX)
+				Fatal(fmt::format("{}: the engine's sampler (address {}, filter {}) has no graph form", a_pass, a_modes[i].address, a_modes[i].filter));
 			a_out[i] = AnchorPasses::Bind::Handle(index);
 		}
-		return true;
 	}
 
 	// ---- Declarations ----
@@ -681,18 +684,14 @@ struct VolumetricLightingPasses::Impl
 		made->shadowmap = FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kSHADOWMAPS_ESRAM));
 		made->shadowmapVL = FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM));
 		if (!made->targets[0] || !made->targets[1] || !made->targets[2] || !made->motionVectors || !made->depth || !made->previousDepth || !made->shadowmap ||
-			!made->shadowmapVL) {
-			logger::error("{}: an engine target or depth could not be imported", kLogPrefix);
-			return false;
-		}
+			!made->shadowmapVL)
+			Fatal("an engine target or depth could not be imported");
 		winrt::com_ptr<ID3D11Resource> resource;
 		inputs.noiseGradient->GetResource(resource.put());
 		const auto texture = resource.try_as<ID3D11Texture2D>();
 		made->noiseGradient = texture ? FrameAnchors::ImportTexture("cs.d3d11.volumetric-lighting.noise-gradient", { .texture = texture.get(), .srv = inputs.noiseGradient, .immutable = true }) : nullptr;
-		if (!made->noiseGradient) {
-			logger::error("{}: the sky's noise gradient texture could not be imported", kLogPrefix);
-			return false;
-		}
+		if (!made->noiseGradient)
+			Fatal("the sky's noise gradient texture could not be imported");
 		made->shadowHeights = inputs.shadowHeights;
 		made->cloudShadows = inputs.cloudShadows;
 		made->clouds = inputs.clouds;
@@ -708,7 +707,7 @@ struct VolumetricLightingPasses::Impl
 			passes.Add(a_name, a_kind, std::move(a_make), a_kind == FrameAnchors::PassKind::Copy);
 		};
 		add("noise", FrameAnchors::PassKind::Compute, [this, shared] {
-			return MakeStep(*shared, kNoiseEntry, "noise", [&](AnchorPasses::Builder& a_builder) {
+			return MakeStep("noise", [&](AnchorPasses::Builder& a_builder) {
 				a_builder.Add(AnchorPasses::Dispatch{ .name = "noise",
 					.program = fixed->noise.Get(),
 					.bindings = { AnchorPasses::Bind::Uav(fixed->noiseVolume->Graph()), AnchorPasses::Bind::Latch(offsetof(LatchData, noise)) },
@@ -721,10 +720,7 @@ struct VolumetricLightingPasses::Impl
 			const std::string cloudIds[] = { shared->clouds ? std::string(VolumetricCloudsPasses::kShadowVolumeId) : std::string(),
 				shared->clouds ? std::string(VolumetricCloudsPasses::kCloudShadowMeanId) : std::string() };
 			std::array<AnchorPasses::Bind, 3> samplers{};
-			if (!Samplers(std::array{ kClampPoint, kClampLinear, kNoiseModes }, samplers, "generate")) {
-				shared->passMade[kGenerateEntry] = false;
-				return nullptr;
-			}
+			Samplers(std::array{ kClampPoint, kClampLinear, kNoiseModes }, samplers, "generate");
 			const auto feature = [](const std::string& a_id) { return a_id.empty() ? AnchorPasses::Bind::Unused() : AnchorPasses::Bind::Published(a_id); };
 			// The entry maps are one texel outside an interior with mapped windows, which reads as none, as the null texture does.
 			const auto window = [&](std::uint32_t a_cascade) {
@@ -739,7 +735,7 @@ struct VolumetricLightingPasses::Impl
 			if (fixed->windows)
 				for (std::uint32_t c = 0; c < DCLF::Integrations::InteriorSun::WindowEntries::kCascades; ++c)
 					bindings.push_back(window(c));
-			return MakeStep(*shared, kGenerateEntry, "generate", [&](AnchorPasses::Builder& a_builder) {
+			return MakeStep("generate", [&](AnchorPasses::Builder& a_builder) {
 				a_builder.Add(AnchorPasses::Dispatch{ .name = "generate",
 					.program = fixed->generate.Get(),
 					.bindings = bindings,
@@ -753,11 +749,8 @@ struct VolumetricLightingPasses::Impl
 			add(fmt::format("apply.{}", o), FrameAnchors::PassKind::Render, [this, shared, twin, output, previous, o]() -> std::shared_ptr<org::RenderPass> {
 				const auto name = fmt::format("apply.{}", o);
 				std::array<AnchorPasses::Bind, 6> samplers{};
-				if (!Samplers(std::array{ kClampLinear, kClampLinear, kClampLinear, kWrapPoint, kClampLinear, kClampLinear }, samplers, name)) {
-					shared->passMade[ApplyEntry(o)] = false;
-					return nullptr;
-				}
-				return MakeStep(*shared, ApplyEntry(o), name, [&](AnchorPasses::Builder& a_builder) {
+				Samplers(std::array{ kClampLinear, kClampLinear, kClampLinear, kWrapPoint, kClampLinear, kClampLinear }, samplers, name);
+				return MakeStep(name, [&](AnchorPasses::Builder& a_builder) {
 					AnchorPasses::Draw draw{};
 					draw.name = name;
 					draw.program = fixed->apply.Get();
@@ -775,7 +768,7 @@ struct VolumetricLightingPasses::Impl
 			});
 			const auto swap = made->targets[2];
 			add(fmt::format("blur-h.{}", o), FrameAnchors::PassKind::Compute, [this, shared, output, swap, o] {
-				return MakeStep(*shared, BlurHEntry(o), fmt::format("blur-h.{}", o), [&](AnchorPasses::Builder& a_builder) {
+				return MakeStep(fmt::format("blur-h.{}", o), [&](AnchorPasses::Builder& a_builder) {
 					a_builder.Add(AnchorPasses::Dispatch{ .name = fmt::format("blur-h.{}", o),
 						.program = fixed->blurH.Get(),
 						.bindings = { AnchorPasses::Bind::Shared(), AnchorPasses::Bind::Srv(output), AnchorPasses::Bind::Srv(shared->depth), AnchorPasses::Bind::Uav(swap),
@@ -784,7 +777,7 @@ struct VolumetricLightingPasses::Impl
 				});
 			});
 			add(fmt::format("blur-v.{}", o), FrameAnchors::PassKind::Compute, [this, shared, previous, swap, o] {
-				return MakeStep(*shared, BlurVEntry(o), fmt::format("blur-v.{}", o), [&](AnchorPasses::Builder& a_builder) {
+				return MakeStep(fmt::format("blur-v.{}", o), [&](AnchorPasses::Builder& a_builder) {
 					a_builder.Add(AnchorPasses::Dispatch{ .name = fmt::format("blur-v.{}", o),
 						.program = fixed->blurV.Get(),
 						.bindings = { AnchorPasses::Bind::Shared(), AnchorPasses::Bind::Srv(swap), AnchorPasses::Bind::Srv(shared->depth), AnchorPasses::Bind::Uav(previous),
@@ -795,7 +788,7 @@ struct VolumetricLightingPasses::Impl
 		}
 		// The main depth goes into kMAIN_COPY, which next frame's apply reads at t6.
 		add("depth-copy", FrameAnchors::PassKind::Copy, [this, shared] {
-			return MakeStep(*shared, kDepthCopyEntry, "depth-copy", [&](AnchorPasses::Builder& a_builder) {
+			return MakeStep("depth-copy", [&](AnchorPasses::Builder& a_builder) {
 				a_builder.Add(AnchorPasses::Copy{ .name = "depth-copy",
 					.source = shared->depth,
 					.target = shared->previousDepth,
@@ -805,7 +798,7 @@ struct VolumetricLightingPasses::Impl
 					.gate = kDepthCopyEntry });
 			});
 		});
-		a_client.passes = passes.Take();
+		a_client.passes = passes.TakeOrFatal("Volumetric Lighting");
 		a_client.registerResources = [fixedState = fixed, shared](org::RenderGraph& a_graph) {
 			fixedState->noiseVolume->Register(a_graph);
 			RenderGraph::Frame::RegisterTransients(a_graph, { shared->volume.get() });
@@ -864,7 +857,7 @@ struct VolumetricLightingPasses::Impl
 		if (!result)
 			skip(fmt::format("the anchor's run did not submit (status {})", static_cast<std::uint32_t>(result.status)));
 		else if (!opened)
-			skip("the frame's graph does not hold the client yet (until the revision that registered it is adopted), or a pass was left out");
+			skip("the frame's graph does not hold the client yet (until the revision that registered it is adopted)");
 		else {
 			history.Written(historyKey);
 			++Rendered().counter;
@@ -878,12 +871,6 @@ struct VolumetricLightingPasses::Impl
 	{
 		committed.reset();
 		if (!run)
-			return;
-		// A pass this build left out (logged at the build) leaves the frame without volumetric lighting.
-		for (const auto entry : { kGenerateEntry, ApplyEntry(run->output), BlurHEntry(run->output), BlurVEntry(run->output) })
-			if (!a_registration.passMade[entry])
-				return;
-		if (run->noise && !a_registration.passMade[kNoiseEntry])
 			return;
 		// An older registration's volume has another size. Its build draws nothing for this frame.
 		if (run->size != a_registration.size)
@@ -940,15 +927,15 @@ struct VolumetricLightingPasses::Impl
 		const auto& camera = Snapshot::FrameCamera::View();
 		if (!camera.valid)
 			Fatal("a world frame's snapshot has no main camera");
-		const auto& d = block->descriptor;
+		const auto& data = DataOf(block->descriptor);
 		const auto rows = GenerateRows(*block, camera, size, rendered.counter);
 		pending.size = size;
-		pending.rangeFactor = d[11];
+		pending.rangeFactor = data.samplingRepartition.rangeFactor;
 		std::copy(rows.begin(), rows.end(), pending.generateConstants.begin());
 		pending.generateConstants[kGenerateRows] = { pending.rangeFactor != 0.0f ? 1.0f / pending.rangeFactor : 0.0f, 0.0f, 0.0f, 0.0f };
 		// The apply writes the target the counter's parity names once the run counts (RenderPostProcess: ~counter & 1 is the one it reads).
 		pending.output = (rendered.counter + 1) & 1u;
-		pending.intensity = d[0] / static_cast<float>(size.depth);
+		pending.intensity = data.intensity / static_cast<float>(size.depth);
 		// A request for no temporal blend applies once, to the first render after it.
 		if (!std::exchange(rendered.noTemporalRead, true))
 			rendered.noTemporalSeen = block->noTemporal;
@@ -1067,13 +1054,14 @@ std::array<float, 3> VolumetricLightingPasses::NativeColour()
 	const auto* block = Snapshot::CurrentBlock<Block>();
 	if (!block)
 		return {};
-	const auto& d = block->descriptor;
+	const auto& data = DataOf(block->descriptor);
 	const auto& sun = block->sunDiffuse;
+	const float blend = data.customColor.contribution;
 	// A working-space sun blends with the weather's colour in the working space; an engine sun blends in game units first.
-	std::array<float, 3> custom{ d[2], d[3], d[4] };
+	std::array<float, 3> custom{ data.color.red, data.color.green, data.color.blue };
 	if (block->sunWorking && block->linearLighting)
 		LinearLighting::SRGBToWorking(custom.data(), block->acescg);
-	std::array<float, 3> colour{ (custom[0] - sun[0]) * d[1] + sun[0], (custom[1] - sun[1]) * d[1] + sun[1], (custom[2] - sun[2]) * d[1] + sun[2] };
+	std::array<float, 3> colour{ (custom[0] - sun[0]) * blend + sun[0], (custom[1] - sun[1]) * blend + sun[1], (custom[2] - sun[2]) * blend + sun[2] };
 	if (!block->sunWorking && block->linearLighting)
 		LinearLighting::SRGBToWorking(colour.data(), block->acescg);
 	return colour;

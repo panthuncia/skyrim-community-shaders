@@ -176,6 +176,8 @@ namespace CameraLatency::LateLook
 	{
 		std::uint64_t renders = 0, corrected = 0, historyResets = 0;
 		std::array<std::uint64_t, static_cast<std::size_t>(LookLock::Count)> locked{};
+		/** @brief Renders the lock a_lock kept from a correction. */
+		std::uint64_t LockedBy(LookLock a_lock) const { return locked[static_cast<std::size_t>(a_lock)]; }
 		// Renders not corrected for another reason than a lock: no look block in the snapshot, no main camera to turn, nothing to
 		// turn, a camera rotation without a right axis.
 		std::uint64_t noBlock = 0, noView = 0, noInput = 0, degenerate = 0;

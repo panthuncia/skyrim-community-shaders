@@ -396,8 +396,8 @@ namespace DCLF
 		static bool EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out);
 		/** @brief Makes the sampler at a key once, from the engine's state at a_tableKey with its anisotropy capped. */
 		std::uint32_t SamplerAt(std::size_t a_key, std::size_t a_tableKey, UINT a_maxAnisotropy, Stats& a_stats);
-		// The null views by NullViewKind, made when first asked for.
-		std::array<org::OwnedDescriptorBinding, static_cast<std::size_t>(org::runtime::NullViewKind::Count)> nullViews{};
+		// The null views by NullViewKind, made when any thread first asks for one, and never replaced.
+		std::array<org::async::PublishedValue<const org::OwnedDescriptorBinding>, static_cast<std::size_t>(org::runtime::NullViewKind::Count)> nullViews;
 
 		~Impl()
 		{
@@ -867,7 +867,6 @@ namespace DCLF
 					return Refused(a_entry, Reject::NotImage, std::format("its view is {} but its GPU resource is kind {}", structured ? "a buffer's" : "an image's", static_cast<int>(info.kind)));
 			}
 			if (structured && ::RenderGraph::Backend::IsD3D12()) {
-				// On D3D12 the description carries the ID3D12Resource in the VkBuffer's place.
 				const auto& buffer = info.buffer;
 				if (buffer.offset % 4)
 					return Refused(a_entry, Reject::Import, "its buffer offset is not a multiple of 4");
@@ -880,7 +879,7 @@ namespace DCLF
 				if (buffer.offset % 4 || !(buffer.usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT))
 					return Refused(a_entry, Reject::Import, "its buffer has a bad offset or no device address");
 				rhi::vulkan::ImportedBufferDesc import{};
-				import.buffer = buffer.buffer;
+				import.buffer = reinterpret_cast<VkBuffer>(buffer.buffer);
 				import.size = buffer.offset + buffer.size;
 				import.usage = buffer.usage;
 				import.debugName = "DCLF imported structured buffer";
@@ -1464,9 +1463,8 @@ namespace DCLF
 					why = found->second.why;
 			}
 		}
-		// Outside a recording nothing is on its way.
-		if (a_outcome.Waits() && a_outcome.wake != Util::Wake::ContextPublished)
-			why += std::format(" ({})", kLaterBatch);
+		if (OnItsWay(a_outcome))
+			why += " (a later batch takes it)";
 		return std::format("'{}' in slot t{} ({}): {}", texture.name, a_slot, texture.shape, why);
 	}
 
@@ -1570,26 +1568,27 @@ namespace DCLF
 
 	std::uint32_t GpuTextures::NullIndex(org::runtime::NullViewKind a_kind)
 	{
-		static_assert(org::runtime::NullViewKind{} == org::runtime::NullViewKind::Texture2D, "the default kind is a Texture2D");
-		auto& binding = impl->nullViews[static_cast<std::size_t>(a_kind)];
-		if (!binding) {
-			std::shared_ptr<org::runtime::IDescriptorService> retained;
-			auto* service = Impl::ServiceNow(retained);
-			if (!service)
-				return kInvalid;
-			binding = service->Null(RenderGraphRuntime::Get().DeviceOwner(), a_kind);
-			if (!binding) {
-				logger::warn("[DCLF] Null descriptors are unsupported (VK_EXT_robustness2 nullDescriptor)");
-				return kInvalid;
-			}
-		}
-		return binding.Index();
+		return NullBinding(a_kind).index;
 	}
 
 	GpuTextures::Binding GpuTextures::NullBinding(org::runtime::NullViewKind a_kind)
 	{
-		const auto index = NullIndex(a_kind);
-		return { index, impl->nullViews[static_cast<std::size_t>(a_kind)].Owner() };
+		static_assert(org::runtime::NullViewKind{} == org::runtime::NullViewKind::Texture2D, "the default kind is a Texture2D");
+		const auto binding = impl->nullViews[static_cast<std::size_t>(a_kind)].LoadOrPublish([&]() -> std::shared_ptr<const org::OwnedDescriptorBinding> {
+			std::shared_ptr<org::runtime::IDescriptorService> retained;
+			auto* service = Impl::ServiceNow(retained);
+			if (!service)
+				return nullptr;
+			auto made = service->Null(RenderGraphRuntime::Get().DeviceOwner(), a_kind);
+			if (!made) {
+				logger::warn("[DCLF] Null descriptors are unsupported (VK_EXT_robustness2 nullDescriptor)");
+				return nullptr;
+			}
+			return std::make_shared<const org::OwnedDescriptorBinding>(std::move(made));
+		});
+		if (!binding)
+			return {};
+		return { binding->Index(), binding->Owner() };
 	}
 
 	bool GpuTextures::Impl::EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out)

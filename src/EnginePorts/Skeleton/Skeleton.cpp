@@ -18,6 +18,7 @@
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/Native/NativeInterop.h"
+#include "RenderGraph/Native/SceneClient.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "Utils/Logging.h"
@@ -49,20 +50,12 @@
 #include <tuple>
 #include <vector>
 
-namespace SceneRenderer
-{
-	// From DCLF's ShadowViews.cpp. Render thread.
-	bool DrawsShadowViews();
-	// From DCLF's FrameView.cpp. False during a load hold.
-	bool EpochsRun();
-	// From DrawcallLimitFix.cpp.
-	bool InDepthPass();
-}
-
 namespace RenderGraph::Engine::Skeleton
 {
 	namespace
 	{
+		bool inDepthPass = false;  // a DepthPassScope is open; render thread
+
 		using FrameAnchors::Anchor;
 		namespace RF = ::RenderGraph::Frame;
 		using ColourTarget = RE::RENDER_TARGETS;
@@ -137,7 +130,20 @@ namespace RenderGraph::Engine::Skeleton
 
 		/**
 		* @brief Where a world frame's clear or copy runs. Own means the skeleton's own anchor.
-		* Otherwise the pass joins the graph of the epoch that writes the target first after the engine's call.
+		* Otherwise the pass joins the graph of the epoch that writes the target first after the engine's call. HostFor picks the host:
+		*
+		* | Target                                     | Host                                                        |
+		* | ------------------------------------------ | ----------------------------------------------------------- |
+		* | Shadow slices                              | ShadowView. PreDepthShadows when that view draws none       |
+		* | Main depth, depth and stencil              | ZPrepass. PreDepth when that prepass does not run           |
+		* | Main depth, stencil only. The shadow mask  | EngineDraws                                                 |
+		* | Main colour and the normals                | Prepass                                                     |
+		* | TAA mask                                   | Prepass. PostChain inside the post chain                    |
+		* | Water targets, kMAIN_ONLY_ALPHA            | ImageSpace. PostChain for the latter inside the post chain  |
+		* | Underwater mask                            | PostChain                                                   |
+		*
+		* A host whose graph does not hold the clear yet (a revision being built) skips it for that frame, with a line in the log.
+		* A menu scene's clears have no host. They run at a Place of the UI stage.
 		*/
 		enum class Host : std::uint8_t
 		{
@@ -1122,7 +1128,7 @@ namespace RenderGraph::Engine::Skeleton
 
 		/**
 		* @brief The targets of TAA's UI form (the menu steps in ImageSpace/MenuSteps.cpp): its mask, cleared as the mask step binds it, and
-		* the history and kMAIN_ONLY_ALPHA, which a TAA reset clears too (AE 0x1414d8e20).
+		* the history and kMAIN_ONLY_ALPHA, which a TAA reset clears too (AE 107273).
 		*/
 		bool UiTaaClears(const Target& a_target)
 		{
@@ -1348,12 +1354,12 @@ namespace RenderGraph::Engine::Skeleton
 			if (!kHostInfo[h].dclf || !WorldFrame() || a_build.hosted[h].empty())
 				return false;
 			// DCLF epochs run only once DCLF draws the world. The shadow epoch draws the views only if that frame's coverage decision took them.
-			if (!RenderGraph::Frame::Driver::Current().sceneDraws || !SceneRenderer::EpochsRun())
+			if (!RenderGraph::Frame::Driver::Current().sceneDraws || !Native::sceneClient.epochsRun())
 				return false;
-			if (a_host == Host::ShadowView && !SceneRenderer::DrawsShadowViews())
+			if (a_host == Host::ShadowView && !Native::sceneClient.drawsShadowViews())
 				return false;
 			// Menu 3D scenes also clear the main depth. Only RenderDepth's clear belongs to the Z-prepass.
-			if (a_host == Host::ZPrepass && !SceneRenderer::InDepthPass())
+			if (a_host == Host::ZPrepass && !inDepthPass)
 				return false;
 			return GroupOf(a_group).hostedBuilt[h].load(std::memory_order_acquire) == a_build.generation;
 		}
@@ -1417,7 +1423,11 @@ namespace RenderGraph::Engine::Skeleton
 			return true;
 		}
 
-		/** @brief False when the caller makes its call: a clear the skeleton has no pass for at the native context (not a_engineSite). */
+		/**
+		* @brief Finds the pass for one clear and opens its gate. In order: a clear nothing reads is dropped, a place of an open UI stage
+		* takes it, then a DCLF host whose graph holds it, then that host's place in a CS stage. A clear with none of them is a tap error.
+		* False when the caller makes its call: a clear the skeleton has no pass for at the native context (not a_engineSite).
+		*/
 		bool Take(const Target& a_target, ID3D11View* a_view, std::uint32_t a_flags, Pending a_pending, bool a_engineSite)
 		{
 			// In world frames the pre-depth stage's face sky clears the faces. Other frame kinds never read them, and the next world frame's
@@ -1475,7 +1485,7 @@ namespace RenderGraph::Engine::Skeleton
 				return unplaced("no open stage has a place for it");
 			// The pre-depth stage's place comes after DCLF's shadow view. In a frame where that view draws the slices but its build does
 			// not host their clears yet, a clear there would wipe what it drew, so the clear lags instead.
-			if (host == Host::ShadowView && RenderGraph::Frame::Driver::Current().sceneDraws && SceneRenderer::EpochsRun() && SceneRenderer::DrawsShadowViews()) {
+			if (host == Host::ShadowView && RenderGraph::Frame::Driver::Current().sceneDraws && Native::sceneClient.epochsRun() && Native::sceneClient.drawsShadowViews()) {
 				static Util::ReasonLog s_hostLag("[ORG] engine skeleton: a shadow map clear lags (DCLF's shadow view draws the slices, and its build does not host the clear yet); nothing clears it this frame");
 				s_hostLag.Report(TargetName(a_target));
 				return true;
@@ -1611,7 +1621,7 @@ namespace RenderGraph::Engine::Skeleton
 				.mayNotWrite = entry.has_value() });
 			FrameAnchors::ClientDesc client{};
 			client.id = id;
-			client.passes = builder.Take();
+			client.passes = builder.TakeOrFatal("engine copies");
 			if (gate)
 				client.gates = { gate };
 			if (a_at == CopyAt::Own) {
@@ -1946,6 +1956,9 @@ namespace RenderGraph::Engine::Skeleton
 			}
 		}
 	}
+
+	DepthPassScope::DepthPassScope() { inDepthPass = true; }
+	DepthPassScope::~DepthPassScope() { inDepthPass = false; }
 
 	void BeginFrame()
 	{

@@ -4,6 +4,9 @@
 #include "SceneRenderer/Scene/SceneWake.h"
 #include "Snapshot/Holders.h"
 
+#include <optional>
+#include <tuple>
+
 // The scene pump: the pass mode, the publication key and its pacing, and what a pass holds for the frame.
 // A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
 
@@ -16,9 +19,8 @@ namespace SceneRenderer::Scene
 		std::uint64_t unpublishedNs = 0;
 		std::uint32_t unpublishedFrame = 0;
 		using PublishKey = SceneRenderer::PublishKey;
-		PublishKey publishedKey;
-		bool publishedKeyValid = false;
-		bool publishForced = false;  // an input TakeCoordinatorInputs took publishes
+		std::optional<PublishKey> publishedKey;  // the last publication's, empty before the first
+		bool publishForced = false;              // an input TakeCoordinatorInputs took publishes
 		// The last publication's tracked geometries (SceneCoverage), and the layout they were copied at.
 		std::shared_ptr<const SceneCoverage::Tracked> publishedTracked;
 		std::uint64_t publishedTrackedLayout = 0;

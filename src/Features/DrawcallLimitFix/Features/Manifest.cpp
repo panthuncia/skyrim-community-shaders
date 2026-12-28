@@ -1,10 +1,9 @@
-// Compile-time checks of the constants the features' code shares with the shaders and Core, where the install can't see the other side.
+// Compile-time checks of the C++ constants the features, Core and the shaders have to agree on, where the install can't see the other side.
+// No compiler reads both languages: tools/check-shader-constants.py compares the shaders' copies.
 // Clashes between features (registers, frame constant rows, object and property bits, view phases and bits, engine roots) end the game at the
 // install, which names both (SceneRenderer/Extensions/Registry.cpp).
 
-// ViewEpoch.h first, because volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/Decals/Decals.h"
-#include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/Reflection.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
@@ -19,6 +18,7 @@
 #include "Features/DrawcallLimitFix/Integrations/TruePBR/TruePBRIntegration.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
+#include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
 #include "SceneRenderer/Render/Epochs/ViewEpoch.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Scene/Model/Records.h"
@@ -38,7 +38,7 @@ namespace DCLF::Features
 		// ascending order, so together they must be t80 on without a gap.
 		constexpr bool FeatureTextureSlotsDecoded()
 		{
-			std::uint32_t next = 80;
+			std::uint32_t next = PulledSource::kFirstFeatureTexture;
 			for (const auto registers : { std::span<const std::uint32_t>(Integrations::TruePBR::kTextureRegisters), std::span<const std::uint32_t>(Integrations::TerrainHelper::kTextureRegisters) })
 				for (const std::uint32_t r : registers)
 					if (r != next++)
@@ -52,27 +52,18 @@ namespace DCLF::Features
 	// so the sum is the mask.
 	static_assert(Integrations::SubsurfaceScattering::kObjectBeastRace + TreeWind::kObjectTreeAnim + kObjectFadeTest + kObjectHeightTest == kFeatureObjectFlags,
 		"a feature's object flag is Core's (outside kFeatureObjectFlags) or another feature's, or kFeatureObjectFlags holds a bit no feature declares");
-	// The root test's bits (27, 28), which DCLFObjects.hlsli and BuildDrawsCS mirror.
-	static_assert(kObjectFadeTest == 1u << 27 && kObjectHeightTest == 1u << 28, "the root test's object flags are not the shaders' bits 27 and 28");
-	// DCLFRecordFlags bit 0, which Lighting.hlsl reads as IsBeastRace.
-	static_assert(Integrations::SubsurfaceScattering::kRecordBeastRace == 1u << 0, "Subsurface Scattering's record bit is not Lighting.hlsl's DCLFRecordFlags bit 0");
-	// DCLFRecordFlags bit 3, which Lighting.hlsl reads as Terrain Variation's mesh flag. A refraction draw's record has its falloff there.
-	static_assert(Integrations::TerrainVariation::kRecordMeshVariation == 1u << 3 && Integrations::TerrainVariation::kRecordMeshVariation == kRecordRefractionFalloff,
-		"Terrain Variation's record bit is not Lighting.hlsl's DCLFRecordFlags bit 3, which only a refraction draw's record shares");
-	// DCLFRecordFlags bit 4, which Lighting.hlsl reads as the opt-out of the fade into the ground.
-	static_assert(Integrations::ExtendedMaterials::kRecordNoGroundBlend == 1u << 4 && Integrations::ExtendedMaterials::kRecordNoGroundBlend == kRecordRefractionClamp,
-		"Extended Materials' record bit is not Lighting.hlsl's DCLFRecordFlags bit 4, which only a refraction draw's record shares");
+	// Two features' record bits are also a refraction draw's, which never carries the features'.
+	static_assert(Integrations::TerrainVariation::kRecordMeshVariation == kRecordRefractionFalloff,
+		"Terrain Variation's record bit is not the one that only a refraction draw's record shares");
+	static_assert(Integrations::ExtendedMaterials::kRecordNoGroundBlend == kRecordRefractionClamp,
+		"Extended Materials' record bit is not the one that only a refraction draw's record shares");
 	static_assert(Integrations::AdvancedSkin::kSkinPerGeometryRegister == 7, "a per-draw buffer's register is not its HLSL's");
 	// DCLFObjectRecord's RoomIndex, the record's first word.
 	static_assert(offsetof(BindlessObject, ancestorValue) == Integrations::LightLimitFix::kRoomRecordWord * 4, "Light Limit Fix's record word is not DCLFObjectRecord's RoomIndex");
-	// BuildDrawsCS.hlsl's kViewFirstPerson. Reflection's and the occlusion maps' bits have no HLSL mirror, since their culls read them as data.
-	static_assert(FirstPerson::kViewFirstPerson == 1u << 11, "FirstPerson's view bit is not BuildDrawsCS's kViewFirstPerson");
-	// BuildDrawsCS.hlsl's kViewWater, kDeferredSection, kDeferredRanges and kCountDeferred* counters.
-	static_assert(Draws::kViewWater == 1u << 12 && (Draws::kViewWater & Draws::kColourViewBits) && !(Draws::kViewWater & Draws::kDepthViewBits),
-		"kViewWater is not BuildDrawsCS's bit 12, or the colour segment does not cull it, or the depth segment does");
-	static_assert(Draws::kDeferredRanges == Api::kDeferredRanges && Draws::DeferredMapHeaderWord(0) == 4 && Draws::kCountDeferredTestedWord * 4 == 176 &&
-					  Draws::kCountDeferredDroppedWord * 4 == 188,
-		"the deferred ranges are not BuildDrawsCS's sections and counters");
+	static_assert((Draws::kViewWater & Draws::kColourViewBits) && !(Draws::kViewWater & Draws::kDepthViewBits),
+		"the colour segment does not cull kViewWater, or the depth segment does");
+	static_assert(Draws::kDeferredRanges == Api::kDeferredRanges && Draws::DeferredMapHeaderWord(0) == 4,
+		"the deferred ranges are not the Api's, or their sections are not at BuildDrawsCS's kDeferredSection");
 	static_assert(Reflection::kFaces <= Draws::kMaxViewFaces, "the reflection's faces are past Core's kMaxViewFaces");
 	// BindlessObject and BindlessShading mirror the frozen DCLFObjects.hlsli, so neither size nor place may move.
 	static_assert(sizeof(BindlessObject) == 64 && sizeof(BindlessShading) == 128, "an object row is not DCLFObjects.hlsli's size");
@@ -99,12 +90,12 @@ namespace DCLF::Features
 	static_assert(Draws::kMainRangeSlotCount == static_cast<std::uint32_t>(Api::MainRangeSlot::Count) && Draws::kDecalGroups == Api::kFixedMainRanges,
 		"Api::MainRangeSlot is not GpuLayouts.h's range slots");
 	static_assert(static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) == Draws::kDecalGroups, "the terrain groups' slots do not follow the decal groups'");
-	// Decal group bits g draw in slot Fixed(g - 1).
-	static_assert(static_cast<std::uint32_t>(Decals::kOpaqueRange) == 1 - 1 && static_cast<std::uint32_t>(Decals::kBlendedRange) == 2 - 1 &&
-					  static_cast<std::uint32_t>(Decals::kLayerRange) == 3 - 1,
+	// Group bits count from 1, since 0 is no group: decal group g draws in slot Fixed(g - 1), terrain group g in Appended(g - 1).
+	constexpr auto slotOfGroup = [](std::uint32_t a_group) { return a_group - 1; };
+	static_assert(static_cast<std::uint32_t>(Decals::kOpaqueRange) == slotOfGroup(1) && static_cast<std::uint32_t>(Decals::kBlendedRange) == slotOfGroup(2) &&
+					  static_cast<std::uint32_t>(Decals::kLayerRange) == slotOfGroup(3),
 		"Decals' range slots are not its groups' (ObjectDecalGroup - 1)");
-	// Terrain group bits g draw in slot Appended(g - 1).
-	static_assert(static_cast<std::uint32_t>(Integrations::TerrainBlending::kTerrainRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 1 - 1 &&
-					  static_cast<std::uint32_t>(Integrations::TerrainBlending::kNoBlendRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 2 - 1,
+	static_assert(static_cast<std::uint32_t>(Integrations::TerrainBlending::kTerrainRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + slotOfGroup(1) &&
+					  static_cast<std::uint32_t>(Integrations::TerrainBlending::kNoBlendRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + slotOfGroup(2),
 		"Terrain Blending's range slots are not its terrain groups' (Appended0 + group - 1)");
 }
