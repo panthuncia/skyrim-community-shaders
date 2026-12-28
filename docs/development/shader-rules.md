@@ -313,7 +313,7 @@ ORG and BasicRHI; never assume a fixed heap layout in a shader.
 **Rule.** A shader reads only texels and bytes that some pass wrote this frame, or that the resource promises.
 
 - A dispatch rounded up to its group size has lanes past the frame. Clamp reads to the frame and drop stores outside it.
-- A transcribed shader that relies on D3D's out-of-bounds rules uses `ORG_LOAD_OR_ZERO` and `ORG_STORE_INSIDE`
+- A shader that relies on D3D's out-of-bounds rules uses `ORG_LOAD_OR_ZERO` and `ORG_STORE_INSIDE`
   (`package/Shaders/Common/OrgTexelBounds.hlsli`).
 - A latch block names what a run reads where nothing was written: `Unwritten::Zero` (the default, cleared before each
   submission) or `Unwritten::Keep` (the last values written) (`extern/OpenRenderGraph/include/Render/LatchBlock.h`).

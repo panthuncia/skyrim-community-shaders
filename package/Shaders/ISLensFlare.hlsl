@@ -1,5 +1,5 @@
-// BSLensFlare: one sprite of a lens flare, transcribed from the vanilla DXBC. The engine has no source file name for this
-// shader (its originalShaderName is null), so ShaderCache maps it to this file. The constant names are the engine's
+// BSLensFlare: one sprite of a lens flare. The engine has no source file name for this shader (its originalShaderName is
+// null), so ShaderCache maps it to this file. The constant names are the engine's
 // (the BSLensFlare constructor) and it fills them by name; the registers are vanilla's.
 
 // The pass (EnginePorts/ImageSpace). One pass draws every sprite of the frame, a quad each. Each sprite has a record in the

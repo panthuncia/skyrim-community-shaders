@@ -1,5 +1,5 @@
-// ISCopySubRegionCS: copies a rectangle of one texture into another, transcribed from the vanilla DXBC. The snow and
-// water passes use it. The engine uploads the constants whole (SetComputeShaderConstants), so only their layout matters.
+// ISCopySubRegionCS: copies a rectangle of one texture into another. The snow and water passes use it. The engine
+// uploads the constants whole (SetComputeShaderConstants), so only their layout matters.
 
 // The pass (EnginePorts/ImageSpace): t0 and u0 from the heap, and the constants the engine uploaded for this dispatch (CS b0)
 // from the engine-constants capture through the pass's latch. The water's flow copies read a different loaded texture each

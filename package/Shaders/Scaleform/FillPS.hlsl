@@ -1,5 +1,4 @@
-// Scaleform GFx 3.3's fill pixel shaders (GRendererD3D1x, the exe's PS-A table), transcribed from the HLSL source the exe
-// embeds beside the bytecode.
+// Scaleform GFx 3.3's fill pixel shaders (GRendererD3D1x, the game's first pixel shader table).
 //
 // PS_KIND, the game renderer's pixel shader index (its member +0x240 + 8 * index):
 //    1 solid colour                     2 bitmap (cxform x texture)           3 bitmap, multiply
@@ -24,7 +23,7 @@ static Texture2D tex0 = ResourceDescriptorHeap[Texture0Index];
 static Texture2D tex1 = ResourceDescriptorHeap[Texture1Index];
 static SamplerState samp = SamplerDescriptorHeap[Sampler0Index];
 
-/** @brief The variant's colour: the embedded source's statements, with its inputs as parameters. */
+/** @brief The variant's colour, from the vertex stage's outputs. */
 float4 FillColor(float4 color0, float4 factor, float2 tc0, float2 tc1)
 {
 	float4 ocolor;
