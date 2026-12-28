@@ -825,7 +825,7 @@ namespace SceneRenderer::Scene
 		DCLF_ZONE("CS.DCLF.Scene.PublishScene");
 		// A pass whose only changes are frame deltas publishes the last tables again. The snapshot builder then reposts the last snapshot.
 		const auto& pace = paceStats;
-		bool deltasOnly = publishedKeyValid && !publishForced && publishedTables && setApply.empty() && !setSnapshotDirty &&
+		bool deltasOnly = publishedKey && !publishForced && publishedTables && setApply.empty() && !setSnapshotDirty &&
 		                  publicationJoined.empty() &&
 		                  componentSeedRequests.empty() && switchesApplied.empty() && !switchResync && !tables.ClassMemberChangesPending() &&
 		                  componentDeltaRequests.empty() && CurrentPublishKey() == publishedKey;

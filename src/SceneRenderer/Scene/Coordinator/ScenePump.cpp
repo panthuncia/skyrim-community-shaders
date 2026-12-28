@@ -284,8 +284,8 @@ namespace SceneRenderer::Scene
 					moved += fmt::format("{}{} {}", moved.empty() ? "" : ", ", PublishKey::kNames[w], p.keyMoved[w]);
 			static constexpr std::array<const char*, 10> kDeltaNames{ "joined", "placement plan", "plans held", "shading named", "seed requests",
 				"switches applied", "switch resync", "retired imports", "class member changes", "component deltas" };
-			static constexpr std::array<const char*, 6> kLookupsNames{ "instance", "versions/generation", "shadow/shared", "material log", "changes",
-				"chunk writes" };
+			static constexpr std::array kLookupsNames{ "instance", "versions/generation", "shadow/shared", "material log", "changes", "chunk writes" };
+			static_assert(kLookupsNames.size() == std::tuple_size_v<Lookups::Key>, "a name for each word of Lookups::ChangeKey");
 			std::string deltas, lookupsWords;
 			for (std::size_t d = 0; d < kDeltaNames.size(); ++d)
 				if (p.deltaPending[d])
@@ -318,7 +318,7 @@ namespace SceneRenderer::Scene
 	bool Coordinator::PublicationDue(PublishReason& a_why) const
 	{
 		// Otherwise a publication posted now would only replace the last one in the work slot. The pass defers and its changes stay pending.
-		if (!publishedKeyValid || !publicationSequence)
+		if (!publishedKey || !publicationSequence)
 			return a_why = PublishReason::First, true;
 		if (passTookFrameInputs || (passSources & (1u << static_cast<std::uint32_t>(SceneWake::FrameInput))))
 			return a_why = PublishReason::Frame, true;
@@ -383,7 +383,7 @@ namespace SceneRenderer::Scene
 	{
 		// A pass that changed none of these publishes nothing, and the last publication's snapshot stands.
 		const PublishKey key = CurrentPublishKey();
-		const std::array<bool, 5> causes{ !publishedKeyValid || publishForced, !setApply.empty(), setSnapshotDirty, DeltasPending(),
+		const std::array<bool, 5> causes{ !publishedKey || publishForced, !setApply.empty(), setSnapshotDirty, DeltasPending(),
 			!(key == publishedKey) };
 		bool needed = false;
 		for (std::size_t c = 0; c < causes.size(); ++c)
@@ -402,12 +402,12 @@ namespace SceneRenderer::Scene
 			for (std::size_t d = 0; d < deltas.size(); ++d)
 				paceStats.deltaPending[d] += deltas[d];
 		}
-		if (causes.back() && publishedKeyValid) {
-			const auto moved = key.Moved(publishedKey);
+		if (causes.back() && publishedKey) {
+			const auto moved = key.Moved(*publishedKey);
 			for (std::size_t w = 0; w < moved.size(); ++w)
 				paceStats.keyMoved[w] += moved[w];
-			for (std::size_t w = 0; w < key.lookups.size(); ++w)
-				paceStats.lookupsMoved[w] += key.lookups[w] != publishedKey.lookups[w];
+			for (std::size_t w = 0; w < paceStats.lookupsMoved.size(); ++w)
+				paceStats.lookupsMoved[w] += key.lookups.value[w] != publishedKey->lookups.value[w];
 		}
 		return true;
 	}
@@ -415,7 +415,6 @@ namespace SceneRenderer::Scene
 	void Coordinator::NotePublished()
 	{
 		publishedKey = CurrentPublishKey();
-		publishedKeyValid = true;
 		publishForced = false;
 	}
 
