@@ -477,7 +477,7 @@ namespace SceneRenderer
 		// A new display size: main resources for it are being made off the render thread or are with the builds already
 		// (FollowDisplaySize). The frame takes them with the first scene made for them, and runs these until then.
 		const auto followed = [&](std::uint32_t a_width, std::uint32_t a_height) { return target.Width == a_width && target.Height == a_height; };
-		if (sameShape && !Scene::FrameView::Get().NotDrawingYet() &&
+		if (sameShape && Scene::FrameView::Get().EverDrew() &&
 			((pendingResources && followed(pendingResources->width, pendingResources->height)) || (sizing && followed(sizing->width, sizing->height))))
 			return true;
 		// Once DCLF draws, its graphs and snapshot hold these resources. Only a display size change carries new ones.
@@ -555,9 +555,10 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::FollowDisplaySize()
 	{
-		// Before DCLF draws, Setup makes the resources again at the colour pass's size.
+		// Before DCLF first draws, Setup makes the resources again at the colour pass's size. After that also a frame that draws no world
+		// (a load) follows the size, so the next world's first scene is made for it.
 		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host || !resources || Scene::FrameView::Get().NotDrawingYet())
+		if (!host || !resources || !Scene::FrameView::Get().EverDrew())
 			return;
 		namespace Vars = RenderGraph::Frame::Vars;
 		// The colour pass's size: kMAIN's (Vars::WorldSize).
