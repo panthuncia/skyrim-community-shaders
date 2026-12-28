@@ -586,6 +586,12 @@ namespace FrameAnchors
 		return IndexOf(a_anchor) < kAnchors ? kAnchorNames[IndexOf(a_anchor)] : "unknown";
 	}
 
+	std::uint64_t UniqueRevision()
+	{
+		static std::atomic<std::uint64_t> s_newest{ 0 };
+		return s_newest.fetch_add(1, std::memory_order_relaxed) + 1;
+	}
+
 	const SegmentNames* NamesOf(std::uint32_t a_segment)
 	{
 		for (const auto& declared : declaredInfo)

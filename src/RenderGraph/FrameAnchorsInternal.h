@@ -9,6 +9,7 @@
 #include "RenderGraph/Frame/RecipeTable.h"
 #include "RenderGraph/Frame/RevisionRecordings.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"

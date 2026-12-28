@@ -3,6 +3,7 @@
 #include "RenderGraph/Frame/FrameDescription.h"
 #include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
 #include <array>
