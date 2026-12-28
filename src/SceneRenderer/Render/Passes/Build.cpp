@@ -253,6 +253,7 @@ namespace SceneRenderer::Draws
 			if (HasFoliageBuffers(a_preparation, a_bindings.foliageRecords)) {
 				views.Set(constants, constants.memberClaimsIndex, a_bindings.foliageRecords);
 				views.Set(constants, constants.memberQueriesIndex, a_bindings.foliageNumbers);
+				constants.foliagePoseGroups = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, resources->scene->foliage->posed));
 			}
 			if (Sorts()) {
 				views.Set(constants, constants.sortCountsIndex, a_bindings.sortCounts);

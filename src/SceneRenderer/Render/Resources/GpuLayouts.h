@@ -346,11 +346,10 @@ namespace SceneRenderer::Draws
 		// Each geometry's first index in the index pool, for shadow views and the depth segment.
 		std::uint32_t poolFirstsIndex;
 		std::uint32_t rootProgramsIndex;
-		// Colour segment only.
-		std::uint32_t forwardBase;
-		std::uint32_t forwardCapacity;
-		// Colour segment only. The refraction range starts at forwardBase + 2 * forwardCapacity.
-		std::uint32_t refractionCapacity;
+		std::uint32_t unused0;
+		// The pose groups the posed foliage vertices have room for, for the depth phases. An object past them is drawn by the raster draws.
+		std::uint32_t foliagePoseGroups;
+		std::uint32_t unused1;
 		// Colour segment only.
 		std::uint32_t classCountsIndex;
 		std::uint32_t memberQueriesIndex = 0, memberResultsIndex = 0, memberClaimsIndex = 0;

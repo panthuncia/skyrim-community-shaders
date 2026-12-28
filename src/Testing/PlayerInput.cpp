@@ -814,6 +814,7 @@ namespace Testing
 	{
 		if (!Configured() || REL::Module::IsVR())
 			return;
+		InstallDirectUpdate();
 		stl::write_vfunc<0xAD, PlayerUpdate>(RE::VTABLE_PlayerCharacter[0]);
 		g_playerHooked.store(true, std::memory_order_release);
 		logger::info("[Testing] hooked PlayerCharacter::Update for the fly command");

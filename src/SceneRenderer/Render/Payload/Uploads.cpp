@@ -18,6 +18,7 @@
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/Epochs/ScheduleExecutor.h"
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Readback/FoliageDemand.h"
 #include "SceneRenderer/Render/Resources/DepthPyramids.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
 #include "SceneRenderer/Scene/Coordinator/Coordinator.h"
@@ -573,6 +574,8 @@ namespace SceneRenderer
 		a_latch.sunCascadeOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + MainLatchLayout::CascadeOffset();
 		a_latch.localShadowOffset = static_cast<std::uint32_t>(latchBlock.Offset(a_latchRun)) + layout.ShadowVolumeOffset();
 		DCLF::Diagnostics::Notify(DCLF::Diagnostics::CullLatchWritten{ a_latch, false });
+		if (const auto& foliage = a_commit.resources->scene->foliage)
+			foliage->demand->Commit(a_latchRun, a_latch.visibilityStamp);
 	}
 
 	// Writes the revision's class table and map, which BuildDraws routes every colour draw by.

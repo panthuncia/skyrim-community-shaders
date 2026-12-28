@@ -54,11 +54,11 @@ namespace DCLF::Features::Grass
 			const auto& adopted = impl->Adopted();
 			const auto missed = missedCommits;
 			a_text += fmt::format(
-				"[DCLF] grass draws: {} ({} depth commits, {} shape slots and {} buckets sent; tables {} instance, {} shape, {} bucket and {} mesh "
+				"[DCLF] grass draws: {} ({} depth commits, {} shape slots and {} buckets sent; tables {} of {} instance, {} shape, {} bucket and {} mesh "
 				"slots; {} buckets waiting for a texture, {} drawing the tables' last changes while they grow; {} commits "
 				"that could not draw){}\n",
 				IndirectDraws::Get().DrawFamilyOwned(Api::DrawFamily::Grass) ? "drawn" : "not drawn", tables->uploads, tables->shapesSent, tables->bucketsSent,
-				Draws::NamedUnits(adopted, tables->instances), Draws::NamedUnits(adopted, tables->shapes), Draws::NamedUnits(adopted, tables->buckets),
+				tables->sentInstanceSlots, Draws::NamedUnits(adopted, tables->instances), Draws::NamedUnits(adopted, tables->shapes), Draws::NamedUnits(adopted, tables->buckets),
 				Draws::NamedUnits(adopted, tables->meshes), tables->unboundBuckets, tables->outgrown, missed,
 				missed ? " <- GRASS HOLES" : "");
 			tables->uploads = tables->shapesSent = tables->bucketsSent = tables->unboundBuckets = tables->outgrown = 0;

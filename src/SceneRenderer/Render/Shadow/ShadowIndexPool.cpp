@@ -2,9 +2,12 @@
 // Covers creation, the update at each commit, and the capacity the producer requires.
 
 #include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Resources/TableSizes.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 
 namespace SceneRenderer
 {
@@ -24,9 +27,9 @@ namespace SceneRenderer
 			pool->dispatchSignature = CreateDispatchSignature(a_device, pool->program->layout->GetHandle());
 			if (!pool->dispatchSignature)
 				::RenderGraph::Fatal("Drawcall Limit Fix", "the index pool's dispatch signature could not be created");
-			// Units are 16-bit indices. The pool is DCLF's largest table, so it grows by a quarter rather than to a power of two.
+			// Units are 16-bit indices. The pool is DCLF's largest table, so it has little headroom.
 			pool->indices = MakeVersioned(CreateWords(kInitialPoolIndices / 2, true, "cs.dclf.index-pool"),
-				{ .extent = { 0, sizeof(std::uint16_t), 4 }, .policy = org::services::GrowthPolicy::Headroom(25, 2) });
+				{ .extent = { 0, sizeof(std::uint16_t), 4 }, .policy = TableSizes::kIndexPool.Growth(), .shrink = TableSizes::kIndexPool.Shrink() });
 			pool->firsts = MakeVersioned(CreateWords(kInitialGeometries, false, "cs.dclf.pool-firsts"), { .extent = { 0, 4, 4 } });
 			auto copies = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, 1024u, 4 * sizeof(std::uint32_t), false);
 			copies->SetName("cs.dclf.pool-copies");
@@ -138,6 +141,7 @@ namespace SceneRenderer
 		auto take = [&](std::uint32_t a_slot) {
 			const std::uint32_t indices = PoolIndicesOf(a_tables, a_slot);
 			b.total = b.total + indices - b.indices[a_slot];
+			b.arrived += indices != b.indices[a_slot] ? indices : 0;
 			b.indices[a_slot] = indices;
 		};
 		if (!b.cursor.Continues(a_tables.geometryLog, a_generation) || b.indices.size() > count) {
@@ -158,7 +162,11 @@ namespace SceneRenderer
 		b.cursor.Advance(a_tables.geometryLog);
 		// Require the slack, and a newer version if the last one was found fragmented.
 		auto& buffers = SceneBufferSet::Get();
-		buffers.Require(a_build, p.indices, Draws::PoolSlack(b.total));
+		const std::uint64_t held = buffers.Units(a_build, p.indices), need = Draws::PoolSlack(b.total);
+		const bool due = b.turnover.Due(TableSizes::kIndexPool, held, need, b.total, std::exchange(b.arrived, 0));
+		// Behind a loading screen the old cells are gone and the new ones still come in, so the need says nothing yet.
+		const bool shrink = due && !Scene::FrameView::IsLoadingScreenUp() && PooledBackings::RoomFor(TableSizes::kIndexPool.Fresh(need) * sizeof(std::uint16_t));
+		buffers.Require(a_build, p.indices, TableSizes::Ask(held, need, shrink));
 		buffers.RequireNewer(a_build, p.indices, p.fragmentedAt.load(std::memory_order_relaxed));
 		UnitGroup{}.Add(p.firsts).Add(p.copies).Require(a_build, std::max(count, 1u));
 	}

@@ -43,8 +43,15 @@ namespace SceneRenderer
 
 		/**
 		 * @brief The shrink policy for every growable scene buffer (CS_DCLF_SHRINK). By default a buffer asked at most a quarter of its
-		 * capacity for 5 s shrinks. Off means grow-only and eager means at once.
+		 * capacity for 5 s shrinks. Off means grow-only and eager means at once. The largest tables have rules of their own (TableSizes.h),
+		 * which off turns off too.
 		 */
 		const org::services::ShrinkPolicy& Shrink();
+
+		/**
+		 * @brief Any thread. Whether a table's new version of a_bytes fits in video memory beside everything in use now, the version it replaces
+		 * too. A change of size that can wait asks this first. What must grow goes to the memory gate instead.
+		 */
+		bool RoomFor(std::uint64_t a_bytes);
 	}
 }

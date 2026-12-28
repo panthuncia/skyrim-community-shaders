@@ -382,7 +382,7 @@ How the logs stay correct without a lock:
 
 **Lights** have a lane of their own (`SceneRenderer/Gpu/SceneLightLane.h`), on the main thread, where Light Limit Fix reads them.
 
-`CS_DCLF_VALUE_CHECK=n` compares the values with the engine's at every n-th cut and finds writes that no hook reported.
+`CS_DCLF_VALUE_CHECK=n` compares the values, skins' palettes among them, with the engine's at every n-th cut and finds writes that no hook reported.
 
 ### The scene tree
 
@@ -410,6 +410,8 @@ All growable buffers are versions in pooled memory (`SceneRenderer/Gpu/PooledBac
   submission, and memory is reused once the clock has passed it.
 - **Work may wait only for work that is already submitted.** Before the present, the frame's own work may not be. `SealedGpuPoint()` names the last point that is safe to wait for.
 - **Shrinking.** A buffer that the scene used at most a quarter of for some seconds goes back to a size that fits (`CS_DCLF_SHRINK`).
+  The index pool, the grass instances and the posed foliage have rules of their own (`TableSizes.h`). Each waits for an event, because a new version costs a copy or an
+  upload, and stays as it is when video memory has no room for both versions.
 - **Destruction** happens on the graph's cleanup lane, never on the render thread.
 
 ### Descriptor ownership
@@ -966,7 +968,8 @@ The main view's alpha-tested trees are lit in compute from IDs too (`Features/Fo
   logged (`[DCLF] foliage visibility`). Without it trees draw as other objects do. `CS_DCLF_FOLIAGE_VISBUF=0` turns it off.
 - `foliage.lists` sorts the pixels by pipeline and material, `foliage.pose` runs the vertex stage for the visible draws, and `foliage.light` runs the pixel
   stage's code.
-- A draw that finds no room in the records or the posed vertices is drawn as an ordinary object.
+- A draw that finds no room in the records or the posed vertices is drawn as an ordinary object. The posed vertices grow to what the frames asked for, which
+  is read back without a wait (`FoliageDemand.h`).
 - `CS_DCLF_FOLIAGE_CHECK=1` draws both ways and compares.
 - Interiors, other views and trees with projected or PBR materials do not use it.
 

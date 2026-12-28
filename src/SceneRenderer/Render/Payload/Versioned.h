@@ -2,6 +2,7 @@
 
 // Features include this header directly, so it must stay self-contained.
 
+#include <ORGModuleServices/ElasticCapacity.h>
 #include <ORGModuleServices/GrowableBufferSet.h>
 #include <ORGModuleServices/GrowableBufferTypes.h>
 #include <ORGModuleServices/GrowthPolicy.h>
@@ -10,6 +11,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 
 namespace SceneRenderer::Draws
 {
@@ -30,6 +32,8 @@ namespace SceneRenderer::Draws
 		org::services::GrowthPolicy policy = org::services::GrowthPolicy::Doubling();
 		org::services::GrowableContents contents = org::services::GrowableContents::Fresh;
 		org::services::GrowableCapture capture;  // Capture's
+		// A shrink rule of the buffer's own. Without one it has the scene's (PooledBackings::Shrink), which CS_DCLF_SHRINK=off also turns off here.
+		std::optional<org::services::ShrinkPolicy> shrink;
 	};
 
 	/** @brief Any thread. Creates the first version and registers it with the scene's set. */

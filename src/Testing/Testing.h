@@ -29,7 +29,7 @@ namespace Testing
 
 	/**
 	 * @brief SKSEPlugin_Load, with the engine hooks, in a test run only: the commands' engine hooks (PlayerCharacter::Update, where the
-	 * "fly" command steps). Not on VR.
+	 * "fly" command steps) and the reader of the scene's cuts that "direct-update" compares with. Not on VR.
 	 */
 	void InstallCommandHooks();
 
