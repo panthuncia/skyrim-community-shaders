@@ -53,7 +53,9 @@ public:
 		float temporal = 0.0f;                // the weather's temporal factor (SE 100298, AE 107015)
 		bool linearLighting = false;          // Linear Lighting is active: the VL colour goes to its working space
 		bool acescg = false;                  // that working space is ACEScg
-		std::uint32_t noTemporal = 0;         // apply requests with no temporal blend so far (the apply effect's +0x9, taken here)
+		// The sky's noise gradient, which the apply reads. Null before it loads. The engine keeps it for the session.
+		ID3D11ShaderResourceView* noiseGradient = nullptr;
+		std::uint32_t noTemporal = 0;  // apply requests with no temporal blend so far (the apply effect's +0x9, taken here)
 		bool operator==(const Block&) const = default;
 	};
 

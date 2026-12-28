@@ -187,6 +187,7 @@ namespace
 	/** @brief The noise gradient the apply binds at t4 (SE 100475, AE 107193), the same one the sky binds. Null before it loads. */
 	ID3D11ShaderResourceView* NoiseGradientView()
 	{
+		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
 		const auto* holder = *reinterpret_cast<const std::byte* const*>(REL::RelocationID(525022, 411504).address());
 		if (!holder)
 			return nullptr;
@@ -445,6 +446,7 @@ namespace
 		block.acescg = block.linearLighting && linear.IsACEScgActive();
 		block.cascadeFlag = Global<std::int32_t>(513334, 391108) == 1;
 		block.temporal = TemporalFactor();
+		block.noiseGradient = NoiseGradientView();
 		// The apply effect's no-temporal request: it is taken here.
 		if (const auto* manager = Global<const RE::ImageSpaceManager*>(527731, 414660); renders && manager)
 			if (const auto apply = reinterpret_cast<std::uintptr_t>(manager->GetRuntimeData().BSImagespaceShaderISApplyVolumetricLighting.get()); apply && At<bool>(apply, kApplyNoTemporal)) {
@@ -655,7 +657,8 @@ struct VolumetricLightingPasses::Impl
 	void Observe()
 	{
 		VLInputs seen;
-		seen.noiseGradient = NoiseGradientView();
+		if (const auto* block = Snapshot::CurrentBlock<Block>())
+			seen.noiseGradient = block->noiseGradient;
 		auto& terrainShadows = globals::features::terrainShadows;
 		auto& cloudShadows = globals::features::cloudShadows;
 		seen.shadowHeights = FeatureInput(!fixed->vanilla && terrainShadows.loaded, TerrainShadowsPasses::kShadowHeightId);
