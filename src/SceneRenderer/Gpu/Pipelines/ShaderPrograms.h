@@ -209,7 +209,7 @@ namespace SceneRenderer
 			return !(a_pixel & kWorldMap) && technique < 32 && !(kOthers & (1u << technique));
 		}
 		/**
-		 * @brief Whether a key's colour pipeline keeps the late depth test: it may write depth (DrawPipelines' BuildLighting: sparkle
+		 * @brief Whether a key's colour pipeline keeps the late depth test: it may write depth (DrawPipelines::Impl::Build: sparkle
 		 * decals, blended terrain and depth-writing forward draws) and may drop fragments, by discard or alpha to coverage.
 		 */
 		static constexpr bool LateDepthOf(const PipelineKey& a_key)

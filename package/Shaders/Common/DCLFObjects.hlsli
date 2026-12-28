@@ -66,7 +66,7 @@ struct DCLFShadingRow
 #	include "SceneRenderer/FadeRows.hlsli"
 
 #	if defined(DCLF_PULLED)
-// A plain indirect draw's push data (DrawPipelines.h, kPulledPush*): pushed once per draw call, so nothing in it is a draw's
+// A plain indirect draw's push data (DrawPipelines.h, kZDrawPush* and kDirectDrawPush*): pushed once per draw call, so nothing in it is a draw's
 // own. The draw's sequence (its first one's buffer view ref here, indexed by the draw's instance) holds its object word, its rows'
 // device addresses and its geometry's buffers' refs, which the vertex stage reads (Utility.hlsl, the shadow views; LightingVertexStages.hlsli, the
 // Z-prepass). The second word pair is a device address the layout reads: the shadow views' material rows. The CPU-driven
@@ -154,14 +154,14 @@ static const bool DCLFSunMiss = (DCLFObjectWord & 0x80000000u) != 0;
 // The object rows, by the draw's object index. A structured buffer, because a per-draw constant buffer address reads no faster on
 // NVIDIA (dclf-architecture.md, "Object rows").
 StructuredBuffer<DCLFObjectRecord> DCLFObjects : register(t127);
-// The placement rows, by the same index (IndirectDraws: kPlacementBufferRegister).
+// The placement rows, by the same index (DrawPipelines.h: kPlacementBufferRegister).
 StructuredBuffer<DCLFPlacement> DCLFPlacements : register(t123);
-// The frame's bone palettes (IndirectDraws: kPaletteBufferRegister; FrameValues): a skinned object's block holds its
+// The frame's bone palettes (DrawPipelines.h: kPaletteBufferRegister; FrameValues): a skinned object's block holds its
 // current palette, then the previous frame's (DCLFBoneOffset, DCLFPreviousBoneOffset).
 StructuredBuffer<float4> DCLFPalettes : register(t122);
-// The per-object extras rows (IndirectDraws: kExtrasBufferRegister), at DCLFExtraOffset.
+// The per-object extras rows (DrawPipelines.h: kExtrasBufferRegister), at DCLFExtraOffset.
 StructuredBuffer<float4> DCLFExtras : register(t126);
-// The frame's shading rows (IndirectDraws: kShadingBufferRegister; FrameValues), by the object index: both stages (the vertex stage's
+// The frame's shading rows (DrawPipelines.h: kShadingBufferRegister; FrameValues), by the object index: both stages (the vertex stage's
 // for a tree's wind until its entry).
 StructuredBuffer<DCLFShadingRow> DCLFShading : register(t121);
 // The trees' wind (TreeWindCS.hlsl): three rows an entry, TreeParams, WindTimers and the
@@ -523,8 +523,8 @@ float DCLFWorldBoundRadius(uint a_object) { return DCLFPlacements[a_object].Boun
 // What GetRenderPasses and SetupGeometry put on a pass's alpha (MaterialData.z): the property's alpha times its fade node's
 // currentFade, and for a LOD cross-fade's copy (the draw's object word bit 30: BuildDrawsCS, kObjectCrossfadeCopy) the
 // cross-fade factor (+0x14C) instead. Read from the object's fade root (DCLFRecordFlags bits 9-31, its slot + 1) in
-// FadeStateCS's state, else (a generation it has not updated yet) its seed, else its row's, the row read as 0 when no fade update has
-// reached the node (BuildDrawsCS's SeedState); 1 without a root, or with a row the frame does not hold (generation 0: none bound, or freed).
+// FadeStateCS's state, else (a generation it has not updated yet) its seed, else its row's, read as 0 when no fade update has
+// reached the node (FadeUnreached); 1 without a root, or with a row the frame does not hold (generation 0: none bound, or freed).
 float DCLFAlphaFadeFrom(StructuredBuffer<DCLFObjectRecord> a_objects, StructuredBuffer<FadeRootStatic> a_roots, StructuredBuffer<FadeNodeState> a_states,
 	StructuredBuffer<FadeRootStatic> a_seeds, uint a_object, bool a_copy)
 {
@@ -539,10 +539,10 @@ float DCLFAlphaFadeFrom(StructuredBuffer<DCLFObjectRecord> a_objects, Structured
 		state = row.Initial;
 		uint seeds, stride;
 		a_seeds.GetDimensions(seeds, stride);
-		const uint at = 2u * (root - 1) + ((row.Bits & (1u << 23)) != 0u ? 1u : 0u);  // FadeSeedRow (kFadeRootSeedOdd)
+		const uint at = FadeSeedRow(root - 1, row.Bits);
 		if (at < seeds && a_seeds[at].Generation == row.Generation)
 			state = a_seeds[at].Initial;
-		else if (state.CurrentFade >= 1 && (state.Flags & ((1u << 14) | (1u << 15))) == 0)  // kFadeFlagFadedIn, kFadeFlagSettled
+		else if (FadeUnreached(state.CurrentFade, state.Flags))
 			state.CurrentFade = 0;
 	}
 	return a_copy ? state.Blend : state.CurrentFade;

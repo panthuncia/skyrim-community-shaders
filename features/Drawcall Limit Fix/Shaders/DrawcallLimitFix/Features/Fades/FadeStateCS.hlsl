@@ -279,8 +279,6 @@ uint OnVisible(inout FadeNodeState s, FadeRootStatic r, float3 c)
 static const uint kFadeRootAlwaysDraw = 1u << 20;
 static const uint kFadeRootPreprocessed = 1u << 21;
 static const uint kFadeRootPreprocessHidden = 1u << 22;
-// Picks which of the slot's two seed rows is this generation's.
-static const uint kFadeRootSeedOdd = 1u << 23;
 // A LOD type stored after the seed was read. It replaces the state's.
 static const uint kFadeRootTypeShift = 24;
 static const uint kFadeRootTyped = 1u << 28;
@@ -297,7 +295,7 @@ bool MergeSeed(uint a_slot, inout FadeRootStatic a_root)
 	StructuredBuffer<FadeRootStatic> seeds = ResourceDescriptorHeap[seedsIndex];
 	uint count, stride;
 	seeds.GetDimensions(count, stride);
-	const uint at = 2u * a_slot + ((a_root.Bits & kFadeRootSeedOdd) != 0u ? 1u : 0u);
+	const uint at = FadeSeedRow(a_slot, a_root.Bits);
 	if (at >= count)
 		return false;
 	FadeRootStatic seed = seeds[at];

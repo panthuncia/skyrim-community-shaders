@@ -83,23 +83,20 @@ static uint FadeStatesIndex;
 // The frame's fade seeds, two rows per slot.
 static uint FadeSeedsIndex;
 
-// A root's state until FadeStateCS first updates its generation: its seed, else the row's. The seed carries what the engine's
-// first OnVisible does before the node's first draw (FadeState::FirstUpdate): a node long unseen goes to 1 or 0 by its fade
-// value, and a tree or plant takes one step. The row is the mirror's, without that update, so a row fade of 1 without
-// kFadeFlagFadedIn or kFadeFlagSettled (a node no fade update has reached, whose first update decides its fade from the
-// distance) reads as faded out. Keep in step with DCLFAlphaFadeFrom (DCLFObjects.hlsli) and VisibilityEventsCS's TrackFade.
+// A root's state until FadeStateCS first updates its generation (FadeRows.hlsli). DCLFAlphaFadeFrom (DCLFObjects.hlsli) and
+// VisibilityEventsCS's TrackFade take it the same way.
 FadeNodeState SeedState(uint a_root, FadeRootStatic a_row)
 {
 	if (FadeSeedsIndex != 0) {
 		StructuredBuffer<FadeRootStatic> seeds = ResourceDescriptorHeap[FadeSeedsIndex];
 		uint count, stride;
 		seeds.GetDimensions(count, stride);
-		const uint at = 2u * a_root + ((a_row.Bits & (1u << 23)) != 0u ? 1u : 0u);
+		const uint at = FadeSeedRow(a_root, a_row.Bits);
 		if (at < count && seeds[at].Generation == a_row.Generation)
 			return seeds[at].Initial;
 	}
 	FadeNodeState state = a_row.Initial;
-	if (state.CurrentFade >= 1.0 && (state.Flags & (kFadeFlagFadedIn | kFadeFlagSettled)) == 0)
+	if (FadeUnreached(state.CurrentFade, state.Flags))
 		state.CurrentFade = 0.0;
 	return state;
 }
@@ -595,7 +592,6 @@ static const uint kCountDeferredDropped = 188;
 static const uint kCountMemberStaleRooted = 192;
 static const uint kCountMemberStale = 196;
 static const uint kCountMemberRejected = 200;
-// Word 204 is unused.
 // Casters a shadow view dropped for want of a caster row.
 static const uint kCountCasterRowsLost = 208;
 
@@ -1685,7 +1681,6 @@ void LoadShadowView(ShadowBuildView a_view)
 	RWByteAddressBuffer used = ResourceDescriptorHeap[PushCountIndex];
 	uint first;
 	used.InterlockedAdd(0, rows, first);
-	// On D3D12 a raw GetDimensions of a structured view gives elements, not bytes.
 	RWByteAddressBuffer firsts = ResourceDescriptorHeap[PushSequencesIndex];
 	firsts.Store(inputs.Load(inputOffset + 32) * 4, first + rows <= CasterRowCapacity ? first : 0xFFFFFFFFu);
 }

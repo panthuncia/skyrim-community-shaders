@@ -69,8 +69,6 @@ bool Append(uint a_slot, uint a_generation, uint a_kind, uint a_bits)
 	return true;
 }
 
-// Keep these the same as Records.h's FadeRootStatic seed rows and BuildDrawsCS.hlsl's RootState.
-static const uint kFadeRootSeedOdd = 1u << 23;
 // The fade track word: the drawn fade in 1/65535ths, then where it came from (1 FadeStateCS's state, 2 the seed, 3 the listed row),
 // then the state's InView, Serviced and Drawn verdicts.
 static const uint kTrackSourceShift = 16;
@@ -102,14 +100,13 @@ uint TrackFade(uint a_slot, FadeRootStatic a_root, uint a_last)
 		StructuredBuffer<FadeRootStatic> seeds = ResourceDescriptorHeap[seedsIndex];
 		uint count, stride;
 		seeds.GetDimensions(count, stride);
-		const uint at = 2u * a_slot + ((a_root.Bits & kFadeRootSeedOdd) != 0u ? 1u : 0u);
+		const uint at = FadeSeedRow(a_slot, a_root.Bits);
 		if (at < count && seeds[at].Generation == a_root.Generation) {
 			state = seeds[at].Initial;
 			source = 2u;
 		}
 	}
-	// A row no fade update has reached reads as faded out (BuildDrawsCS's SeedState).
-	if (source == 3u && state.CurrentFade >= 1.0f && (state.Flags & ((1u << 14) | (1u << 15))) == 0u)
+	if (source == 3u && FadeUnreached(state.CurrentFade, state.Flags))
 		state.CurrentFade = 0.0f;
 	const uint fade = uint(saturate(state.CurrentFade) * 65535.0f + 0.5f);
 	const uint word = fade | (source << kTrackSourceShift) | ((verdict & kFadeVerdictInView) != 0u ? kTrackInView : 0u) |

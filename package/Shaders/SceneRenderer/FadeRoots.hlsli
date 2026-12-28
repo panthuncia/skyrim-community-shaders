@@ -51,8 +51,6 @@ struct FadeFrame
 	uint MapHides;  // 1 while the world map hides the world
 };
 
-static const uint kFadeFlagFadedIn = 1u << 14;
-static const uint kFadeFlagSettled = 1u << 15;
 static const uint kFadeFlagLodInUpdate = 1u << 27;
 static const uint kFadeVerdictInView = 1u << 0;
 static const uint kFadeVerdictAboveLimit = 1u << 1;
