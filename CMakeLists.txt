@@ -694,6 +694,7 @@ target_sources(
 
 # Compile-time settings (module scanning off, unity builds for dev presets).
 include(cmake/BuildSpeed.cmake)
+include(cmake/FeatureTemplate.cmake)
 
 # #######################################################################################################################
 # # clang-format

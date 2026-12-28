@@ -147,13 +147,13 @@ jobs:
                   "CS_SIGN_PFX=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Append
 
             # The runners have no Nsight Aftermath SDK, so its option (on by default for local builds)
-            # is off here.
+            # is off here. The feature template compiles with the plugin, so that it keeps up with the interfaces.
             - name: Build using run-cmake
               uses: lukka/run-cmake@v10
               with:
                   configurePreset: ${{ matrix.compiler.cmake-preset }}
                   buildPreset: ${{ matrix.compiler.cmake-preset }}
-                  configurePresetAdditionalArgs: "['-DAFTERMATH=OFF']"
+                  configurePresetAdditionalArgs: "['-DAFTERMATH=OFF', '-DCS_BUILD_TEMPLATE=ON']"
               env:
                   CS_SIGN_PASSWORD: ${{ inputs.sign && secrets.CS_SIGNING_PFX_PASSWORD || '' }}
 

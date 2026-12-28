@@ -1,7 +1,7 @@
 # Making a new feature
 
 This folder is a small feature that works: it scales the saturation of the world with one compute pass on the render graph. Copy it, make sure
-it runs, then change it into yours.
+it runs, then change it into yours. CI compiles it with the plugin (`CS_BUILD_TEMPLATE`), so it matches today's interfaces.
 
 If you have a feature written for D3D11, read [porting-features.md](../development/porting-features.md) as well.
 
@@ -36,7 +36,7 @@ Don't create D3D11 resources or call the D3D11 context. There is no D3D11 device
 
 1. `src/Globals.h`: `struct NewFeature;` with the other forward declarations, and `extern NewFeature newFeature;` in `globals::features`.
 2. `src/Globals.cpp`: include the header, and add `NewFeature newFeature{};` in `globals::features`.
-3. `src/Feature.cpp`: include the header, and add `&globals::features::newFeature` to the list in `GetFeatureList()`.
+3. `src/Feature.cpp`: include the header, and add `globals::features::newFeature` to the list in `GetFeatureList()`.
 4. `src/RenderGraph/Frame/RecipeTable.h`: add `"cs.new-feature"` to the `clients` of the step it runs in. The template uses the `PostComposite` step.
    Without this the game stops at startup and names the client.
 
