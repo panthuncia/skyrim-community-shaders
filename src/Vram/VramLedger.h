@@ -47,7 +47,7 @@ namespace Vram
 		std::uint64_t size = 0;
 		std::uint64_t usage = 0;  // process-wide (VK_EXT_memory_budget)
 		std::uint64_t budget = 0;
-		std::uint64_t attributed = 0;  // rows' bytes in this heap (ORG's device rows go to the largest device-local heap)
+		std::uint64_t attributed = 0;  // rows' bytes in this heap (ORG's device rows go to the largest device-local heap, its others to system memory)
 		bool usageAtBudget = false;    // the driver reports the usage at the budget (AMD's clamp): the real usage may be higher
 	};
 
