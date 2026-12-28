@@ -14,11 +14,6 @@
 
 namespace
 {
-	// The game's inputs (ShaderPrograms.cpp, PulledOptions): the engine's texture registers but the shadow mask's, and the features'
-	// material textures, t80 on (DCLFObjects.hlsli, DCLFMaterialTextureIndex). CS_DCLF_STAGE_DUMP writes the game's list.
-	constexpr std::size_t kEngineTextures = 16;
-	constexpr std::size_t kFirstFeatureTexture = 80, kFeatureTextures = 18;
-
 	int Run(const std::filesystem::path& a_shaders, const std::filesystem::path& a_output, const std::vector<std::string>& a_files)
 	{
 		std::vector<std::filesystem::path> sources;
@@ -27,7 +22,10 @@ namespace
 				sources.push_back(entry.path());
 		const auto eager = SceneRenderer::PulledSource::EagerRowNames(sources);
 
-		SceneRenderer::PulledSource::Options options;
+		// The game's inputs (ShaderPrograms.cpp, PulledOptions): the engine's texture registers but the shadow mask's, and the features'
+		// material textures. CS_DCLF_STAGE_DUMP writes the game's list.
+		using namespace SceneRenderer::PulledSource;
+		Options options;
 		options.eager = &eager;
 		for (std::size_t r = 0; r < kEngineTextures; ++r)
 			options.materialTexture[r] = r != options.shadowMaskSlot;
