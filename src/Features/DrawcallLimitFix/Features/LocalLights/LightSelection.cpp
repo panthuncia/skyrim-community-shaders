@@ -323,6 +323,14 @@ namespace DCLF
 		if (!node || !camera)
 			return;
 		auto& runtime = node->GetRuntimeData();
+		// Forget the lights that left the scene before anything looks one up: a new light can get a freed one's address, and one that is
+		// not walked would then keep the old light's rooms. A light still in the scene keeps the rooms it had.
+		const auto gone = [&](const auto& a_entry) {
+			return a_entry.first != runtime.sunShadowDirLight &&
+			       std::none_of(runtime.activeShadowLights.begin(), runtime.activeShadowLights.end(), [&](const auto& a_pointer) { return a_pointer.get() == a_entry.first; });
+		};
+		std::erase_if(focusFlags, gone);
+		std::erase_if(lightRooms, gone);
 		std::uint32_t kept = 0, slot = 0, mask = 0;
 		// focusFound mirrors the engine's 0x14338c912.
 		const bool focusOn = Global<std::uint8_t>(Engine::Address::kFocusShadows) != 0 && Global<std::uint32_t>(Engine::Address::kFocusTargetCount) != 0;
@@ -472,23 +480,6 @@ namespace DCLF
 			for (const auto* light : std::span(frame.focusHosts).subspan(1))
 				const_cast<RE::BSShadowLight*>(light)->GetRuntimeData().drawFocusShadows = false;
 			frame.focusHosts.resize(1);
-		}
-		// Prune lights that are gone, because a freed light's address may be reused.
-		if (focusFlags.size() > 64) {
-			std::unordered_map<const RE::BSShadowLight*, bool> live;
-			for (const auto& pointer : runtime.activeShadowLights)
-				if (const auto it = focusFlags.find(pointer.get()); it != focusFlags.end())
-					live.insert(*it);
-			if (frame.sun)
-				live.insert_or_assign(frame.sun, focusFlags[frame.sun]);
-			focusFlags = std::move(live);
-		}
-		if (lightRooms.size() > 64) {
-			std::unordered_map<const RE::BSShadowLight*, PortalViews::LightRooms> live;
-			for (const auto& pointer : runtime.activeShadowLights)
-				if (const auto it = lightRooms.find(pointer.get()); it != lightRooms.end())
-					live.insert(std::move(*it));
-			lightRooms = std::move(live);
 		}
 		// A light kept again takes this walk's context.
 		for (const auto& selected : frame.locals) {
