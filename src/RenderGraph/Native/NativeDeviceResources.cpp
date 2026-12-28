@@ -463,6 +463,8 @@ namespace RenderGraph::Engine::Native
 				return DXGI_FORMAT_R32G32B32A32_FLOAT;
 			case DXGI_FORMAT_R16G16_TYPELESS:
 				return DXGI_FORMAT_R16G16_FLOAT;
+			case DXGI_FORMAT_R32G32B32_TYPELESS:
+				return DXGI_FORMAT_R32G32B32_FLOAT;
 			case DXGI_FORMAT_R32G32_TYPELESS:
 				return DXGI_FORMAT_R32G32_FLOAT;
 			case DXGI_FORMAT_R8_TYPELESS:
@@ -475,6 +477,12 @@ namespace RenderGraph::Engine::Native
 				return DXGI_FORMAT_BC2_UNORM;
 			case DXGI_FORMAT_BC3_TYPELESS:
 				return DXGI_FORMAT_BC3_UNORM;
+			case DXGI_FORMAT_BC4_TYPELESS:
+				return DXGI_FORMAT_BC4_UNORM;
+			case DXGI_FORMAT_BC5_TYPELESS:
+				return DXGI_FORMAT_BC5_UNORM;
+			case DXGI_FORMAT_BC6H_TYPELESS:
+				return DXGI_FORMAT_BC6H_UF16;
 			case DXGI_FORMAT_BC7_TYPELESS:
 				return DXGI_FORMAT_BC7_UNORM;
 			default:
@@ -1538,10 +1546,10 @@ namespace RenderGraph::Engine::Native
 			NativeImageInfo image = a_record.image;
 			image.image = current;
 			auto import = ::RenderGraph::ImportRawImage(g_device->Rhi(), image, a_record.name.c_str());
-			if (!import) {
-				logger::error("[ORG native] {}: its texture moved, and the new image could not be imported for the context", a_record.name);
-				return false;
-			}
+			// An import only wraps an image that exists, so neither short memory nor a freed texture fails it. Going on would draw with the
+			// old image, which is about to be freed.
+			if (!import)
+				::RenderGraph::Fatal("native textures", fmt::format("{}: its texture moved, and the new image could not be imported for the context", a_record.name));
 			auto old = a_record.Rebind(std::move(import), image);
 			// A batch rekeys together, since one record may move into an image another record of the batch left.
 			if (a_rekeys)
