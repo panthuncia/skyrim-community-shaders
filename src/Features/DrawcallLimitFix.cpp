@@ -692,11 +692,11 @@ void DrawcallLimitFix::DrawSettings()
 	auto toggles = SceneRenderer::Toggles::Get().Requested();
 	if (ImGui::TreeNodeEx(T("feature.dclf.draws.title", "How DCLF draws"), ImGuiTreeNodeFlags_DefaultOpen)) {
 		ImGui::TextWrapped("%s", T("feature.dclf.draws.intro", "Each takes effect at the next frame, and Save Settings keeps it."));
-		int cull = toggles.cullMode;
+		int cull = std::to_underlying(toggles.cullMode);
 		const char* const cullModes[] = { T("feature.dclf.draws.culling_off", "Off"), T("feature.dclf.draws.culling_frustum", "Frustum"),
 			T("feature.dclf.draws.culling_occlusion", "Frustum and occlusion") };
 		if (ImGui::Combo(T("feature.dclf.draws.gpu_culling", "GPU culling"), &cull, cullModes, static_cast<int>(std::size(cullModes))))
-			toggles.cullMode = static_cast<std::uint8_t>(cull);
+			toggles.cullMode = static_cast<SceneRenderer::CullMode>(cull);
 		// The pipeline choice and the CPU-driven pipeline's options. Save Settings keeps the pipeline choice. The CPU options are seeded by their switches only.
 		int pipeline = static_cast<int>(toggles.pipeline);
 		const char* const pipelines[] = { T("feature.dclf.draws.pipeline_auto", "Auto"), T("feature.dclf.draws.pipeline_gpu", "GPU-driven"),
@@ -751,12 +751,12 @@ namespace
 	 */
 	json DefaultSettings()
 	{
-		const auto defaults = SceneRenderer::DefaultToggles();
+		const SceneRenderer::ToggleSet defaults;
 		json toggles = json::object();
 		toggles[std::string(SceneRenderer::kPlainSnowSparkleName)] = defaults.plainSnowSparkle;
 		json settings = json::object();
 		settings["Toggles"] = std::move(toggles);
-		settings["CullMode"] = defaults.cullMode;
+		settings["CullMode"] = std::to_underlying(defaults.cullMode);
 		settings["Pipeline"] = std::string(SceneRenderer::PipelineName(defaults.pipeline));
 		if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt)
 			settings["CompatibilityMonitor"] = false;
@@ -788,7 +788,7 @@ void DrawcallLimitFix::SaveSettings(json& o_json)
 	write(toggles, savedToggles, std::string(SceneRenderer::kPlainSnowSparkleName), SceneRenderer::Switch::PlainSnowSparkle,
 		requested.plainSnowSparkle == seeded.plainSnowSparkle, requested.plainSnowSparkle);
 	o_json["Toggles"] = std::move(toggles);
-	write(o_json, saved, "CullMode", SceneRenderer::Switch::Cull, requested.cullMode == seeded.cullMode, requested.cullMode);
+	write(o_json, saved, "CullMode", SceneRenderer::Switch::Cull, requested.cullMode == seeded.cullMode, std::to_underlying(requested.cullMode));
 	write(o_json, saved, "Pipeline", SceneRenderer::Switch::CpuPipeline, requested.pipeline == seeded.pipeline, std::string(SceneRenderer::PipelineName(requested.pipeline)));
 	if constexpr (DCLF::Diagnostics::PlayerParity::kBuilt) {
 		const bool monitor = DCLF::Diagnostics::PlayerParity::Requested();
@@ -827,9 +827,9 @@ void DrawcallLimitFix::ApplySavedSettings()
 		}
 	}
 	if (const auto cull = savedSettings.find("CullMode"); cull != savedSettings.end() && cull->is_number_unsigned() && SceneRenderer::SwitchValue(SceneRenderer::Switch::Cull).empty() &&
-														  cull->get<std::uint32_t>() <= 2 && cull->get<std::uint8_t>() != requested.cullMode) {
-		requested.cullMode = cull->get<std::uint8_t>();
-		applied += fmt::format("{}cull {}", applied.empty() ? "" : ", ", requested.cullMode);
+														  cull->get<std::uint32_t>() <= 2 && cull->get<std::uint8_t>() != std::to_underlying(requested.cullMode)) {
+		requested.cullMode = static_cast<SceneRenderer::CullMode>(cull->get<std::uint8_t>());
+		applied += fmt::format("{}cull {}", applied.empty() ? "" : ", ", std::to_underlying(requested.cullMode));
 	}
 	// The pipeline choice, unless CS_DCLF_PIPELINE set it.
 	if (const auto saved = savedSettings.find("Pipeline"); saved != savedSettings.end() && saved->is_string() && SceneRenderer::SwitchValue(SceneRenderer::Switch::CpuPipeline).empty())

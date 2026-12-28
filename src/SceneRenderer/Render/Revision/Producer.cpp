@@ -830,7 +830,7 @@ namespace SceneRenderer
 			if (!inputs.mainKnown[shape] || !a_make.indirect.valid)
 				continue;
 			const bool depthOnly = shape == kDepthShape;
-			auto in = MainShapeInputsOf(a_layout, depthOnly, producer.toggles.cullMode);
+			auto in = MainShapeInputsOf(a_layout, depthOnly, std::to_underlying(producer.toggles.cullMode));
 			in.latch = a_sealed.Latch(handles.main);
 			in.latchLayout = producer.latches.main;
 			in.viewport = inputs.viewport[shape];
@@ -939,7 +939,7 @@ namespace SceneRenderer
 		mix(inputs.resourceHeap.generation);
 		mix(inputs.samplerHeap.index);
 		mix(inputs.samplerHeap.generation);
-		mix(producer.toggles.cullMode);
+		mix(std::to_underlying(producer.toggles.cullMode));
 		group = kKeyLookups;
 		mix(a_make.lookupsWitness);
 		mix(ShadowRowsWitness(lookups, inputs.shadowPlacements, producer.occlusionLayouts));

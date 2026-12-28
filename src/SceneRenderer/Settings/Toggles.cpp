@@ -26,11 +26,11 @@ namespace SceneRenderer
 
 		ToggleSet FromSwitches()
 		{
-			ToggleSet set = DefaultToggles();
+			ToggleSet set;
 			const auto& cull = SwitchValue(Switch::Cull);
-			set.cullMode = cull == "occlusion" ? 2 :
-			               cull == "frustum"   ? 1 :
-			               cull == "off"       ? 0 :
+			set.cullMode = cull == "occlusion" ? CullMode::Occlusion :
+			               cull == "frustum"   ? CullMode::Frustum :
+			               cull == "off"       ? CullMode::Off :
 			                                     set.cullMode;
 			if (!cull.empty() && cull != "occlusion" && cull != "frustum" && cull != "off")
 				logger::warn("[DCLF] CS_DCLF_CULL={}: not a cull mode (occlusion, frustum, off); the default", cull);
@@ -44,15 +44,6 @@ namespace SceneRenderer
 				set.plainSnowSparkle = value == "1";
 			return set;
 		}
-	}
-
-	ToggleSet DefaultToggles()
-	{
-		ToggleSet set;
-		set.cullMode = 2;  // frustum and occlusion, on every GPU
-		set.pipeline = Pipeline::Auto;
-		set.plainSnowSparkle = true;
-		return set;
 	}
 
 	std::string_view PipelineName(Pipeline a_pipeline)
@@ -97,7 +88,7 @@ namespace SceneRenderer
 
 	std::uint64_t Toggles::Pack(const ToggleSet& a_set)
 	{
-		std::uint64_t word = a_set.cullMode & 3u;
+		std::uint64_t word = std::to_underlying(a_set.cullMode) & 3u;
 		word |= (a_set.plainSnowSparkle ? 1u : 0u) << kPlainSnowSparkleBit;
 		word |= static_cast<std::uint64_t>(a_set.pipeline) << kPipelineBit;
 		return word;
@@ -106,7 +97,7 @@ namespace SceneRenderer
 	ToggleSet Toggles::Unpack(std::uint64_t a_word)
 	{
 		ToggleSet set;
-		set.cullMode = static_cast<std::uint8_t>(a_word & 3u);
+		set.cullMode = static_cast<CullMode>(a_word & 3u);
 		set.plainSnowSparkle = ((a_word >> kPlainSnowSparkleBit) & 1u) != 0;
 		set.pipeline = static_cast<Pipeline>((a_word >> kPipelineBit) & 3u);
 		return set;

@@ -15,7 +15,7 @@ std::vector<std::string> DCLF::Reports::FrameSummary()
 	const auto active = SceneRenderer::ActiveToggles();
 	const auto& stats = SceneRenderer::Scene::Coordinator::Get().GetStats();
 	const auto pipelineOf = [&](bool a_interior) { return SceneRenderer::Draws::CpuPipelineForCell(active, a_interior) ? "cpu" : "gpu"; };
-	lines.push_back(fmt::format("Active: cull {}, pipeline {} (interiors {}, exteriors {}), {} {}", active.cullMode, SceneRenderer::PipelineName(active.pipeline),
+	lines.push_back(fmt::format("Active: cull {}, pipeline {} (interiors {}, exteriors {}), {} {}", std::to_underlying(active.cullMode), SceneRenderer::PipelineName(active.pipeline),
 		pipelineOf(true), pipelineOf(false), SceneRenderer::kPlainSnowSparkleName, active.plainSnowSparkle ? 1 : 0));
 	lines.push_back(fmt::format("Tracked geometry: {} (under {} category nodes)", stats.tracked, stats.categoryNodes));
 	lines.push_back(fmt::format("Objects this frame: {}, geometries: {}, pipelines: {}", stats.objects, stats.geometries, stats.pipelines));
