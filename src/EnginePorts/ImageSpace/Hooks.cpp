@@ -263,7 +263,7 @@ namespace RenderGraph::Engine::ImageSpace
 				{ Slot::kGetHit, "the hit effect" },
 				{ Slot::kFirstBlur, "the blurs of the hit effect" },
 				{ Slot::kFirstBloomBlur, "the bloom" },
-				{ 0x1e, "the HDR effect" },
+				{ Slot::kHdr, "the HDR effect" },
 			} };
 			for (const auto& [index, what] : kContainers)
 				if (index < manager->effects.free_idx())

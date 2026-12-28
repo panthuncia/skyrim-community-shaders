@@ -105,8 +105,9 @@ namespace RenderGraph::Engine::ImageSpace
 
 			/**
 			* @brief Main::RenderWorld's camera test for the full-screen blur (inlined in AE 107142, SE 100424 calls it), once per render from the
-			* snapshot's main camera: the camera moved when its position or its rotation's diagonal grew by more than kBlurCameraRate relative
-			* to the last render. The test is signed, as the engine's is: a value that falls doesn't count, and the blur's strength matches. The engine runs it only while a_gate holds, and its blur reads the result.
+			* snapshot's main camera. The camera moved when a part of its position, or of its rotation's diagonal, changed by more than
+			* kBlurCameraRate of its last value, in the direction away from zero. A change towards zero does not count, as in the engine, so the
+			* blur's strength matches. The engine runs the test only while a_gate holds, and its blur reads the result.
 			*/
 			void StepBlurCamera(const Snapshot::CameraView* a_camera, bool a_gate)
 			{
@@ -925,8 +926,8 @@ namespace RenderGraph::Engine::ImageSpace
 			a_in.filmicWhite = *g.filmicWhite;
 			a_in.saturationBoost = *g.saturationBoost;
 			a_in.brightnessBoost = a_in.worldMap ? *g.brightnessBoostMap : *g.brightnessBoost;
-			a_in.adaptSpeed = *g.adaptSpeed;
 			a_in.contrastBoost = a_in.worldMap ? *g.contrastBoostMap : *g.contrastBoost;
+			a_in.adaptSpeed = *g.adaptSpeed;
 			a_in.adaptStrength = *g.adaptStrength;
 			a_in.bloomBoost = a_in.worldMap ? *g.bloomBoostMap : *g.bloomBoost;
 			a_in.frameTime = *g.frameTime;
