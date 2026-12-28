@@ -13,6 +13,7 @@ import argparse
 import re
 import sys
 import zipfile
+import zlib
 from collections import Counter
 from pathlib import Path
 
@@ -24,6 +25,7 @@ FORMS = {
     PROGRAMS: re.compile(r"[\w()-]{1,64}\t[0-9 ]{1,2000}"),
     SHADERS: re.compile(r"(?:spirv|dxil)(?:\t[\w ./()+-]{1,200}){3}\t[\w =.,()+-]{0,4000}"),
 }
+LAYOUT = re.compile(r"# key layout [0-9A-F]{1,16}")
 MOST_BYTES = 32 << 20
 
 
@@ -31,7 +33,8 @@ def split(data, name):
     """A list's version line (or empty) and its valid lines, in order, and how many lines were not of the list's form."""
     lines = data.decode("utf-8", errors="replace").splitlines()
     head = lines.pop(0) if lines and lines[0].startswith("#") else ""
-    good = [line.rstrip() for line in lines if FORMS[name].fullmatch(line.rstrip())]
+    # A shader without defines ends in the tab before them, so only spaces go.
+    good = [line.rstrip(" ") for line in lines if FORMS[name].fullmatch(line.rstrip(" "))]
     return head, list(dict.fromkeys(good)), sum(1 for line in lines if line.strip()) - len(good)
 
 
@@ -53,19 +56,22 @@ def read_report(path):
 
 
 def new_lines(package_list, reports, name):
-    """The lines of the reports' lists that the package's lacks. A pipeline list of another key layout is left out."""
+    """The list's version line, the lines of the reports' lists that the package's lacks, and how many lists of another key layout were left
+    out. A package without the list gets the key layout of the first report that has one."""
     head, known, _ = split(package_list.read_bytes(), name) if package_list.is_file() else ("", [], 0)
     seen, new, skipped = set(known), [], 0
     for report in reports:
         if name not in report:
             continue
         their_head, lines, _ = report[name]
+        if not head and not known and LAYOUT.fullmatch(their_head):
+            head = their_head
         if their_head != head:
             skipped += 1
             continue
         new += [line for line in lines if line not in seen]
         seen.update(lines)
-    return new, skipped
+    return head, new, skipped
 
 
 def main(arguments=None):
@@ -83,7 +89,7 @@ def main(arguments=None):
     for index, path in enumerate(options.captures, 1):
         try:
             report = read_report(path)
-        except (OSError, zipfile.BadZipFile, NotImplementedError, RuntimeError) as error:
+        except (OSError, zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError) as error:
             print(f"capture {index}: left out, it cannot be read ({type(error).__name__})")
             continue
         bad = sum(entry[2] for entry in report.values())
@@ -91,10 +97,11 @@ def main(arguments=None):
         reports.append(report)
 
     for name in (*PIPELINES, PROGRAMS):
-        new, skipped = new_lines(pack / name, reports, name)
+        head, new, skipped = new_lines(pack / name, reports, name)
         print(f"{name}: {len(new)} new" + (f", {skipped} lists of another key layout left out" if skipped else ""))
         if options.write and new:
             text = (pack / name).read_text(encoding="utf-8").rstrip("\n") if (pack / name).is_file() else ""
+            text = text or head
             (pack / name).write_text("\n".join(filter(None, [text, *new])) + "\n", encoding="utf-8", newline="\n")
 
     # Shaders of different versions are counted apart: a newer package may ship what an older one lacked.
