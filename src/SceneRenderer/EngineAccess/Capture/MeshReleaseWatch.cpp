@@ -36,21 +36,17 @@ namespace SceneRenderer::MeshReleaseWatch
 			EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(a_holder.geometry)));
 		}
 
-		void ReleaseHolders()
-		{
-			holders.Drain([](Holder&& a_holder) { Release(std::move(a_holder)); });
-		}
-
 		namespace H = ::Snapshot::Holders;
 		[[maybe_unused]] const bool g_holders = H::Register({ .name = "DCLF.MeshReleaseWatch.Holders",
 			.bound = H::Bound::World,
 			.side = H::Side::Any,
 			.count = [] { return H::Count{ .items = holders.Count() }; },
 			.holds = "a geometry whose mesh the main thread's next check compares",
-			.end = &ReleaseHolders,
+			.end = &CheckHolders,
 			.endSide = H::Side::Game });
-		// A scene pass still under way at the world's end can name one more, and no frame checks it then.
-		[[maybe_unused]] const bool g_outOfWorldDrain = H::AddOutOfWorldDrain(H::Side::Game, &ReleaseHolders);
+		// The scene lane still names shapes out of the world, and no frame checks them then. A plugin may replace a mesh of the player
+		// during a loading screen.
+		[[maybe_unused]] const bool g_outOfWorldDrain = H::AddOutOfWorldDrain(H::Side::Game, &CheckHolders);
 
 		/** @brief On the plugin's thread, before the engine's release. a_mesh is a key from here on. */
 		void OnPluginRelease(const void* a_mesh, const void* a_caller)

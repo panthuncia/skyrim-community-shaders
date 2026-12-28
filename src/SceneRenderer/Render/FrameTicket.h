@@ -40,6 +40,7 @@ namespace SceneRenderer
 		std::uint64_t snapshot = 0;     // the snapshot it was made for (Snapshot::CurrentId at the game half)
 		std::uint32_t sceneStep = 0;    // the scene step its game half began (a repeated render moves on)
 		std::uint64_t publication = 0;  // the installed publication's sequence, 0 for none
+		std::uint64_t world = 0;        // the world it belongs to (Snapshot::Holders::WorldStamp)
 		bool loading = false;           // a loading screen is up (FrameView::IsLoadingScreenUp)
 		bool utilityShader = false;     // the engine's utility shader exists (its shadow techniques)
 		std::shared_ptr<const FrameGlobals> globals;

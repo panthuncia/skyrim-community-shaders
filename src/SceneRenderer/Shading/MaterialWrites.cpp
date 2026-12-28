@@ -496,17 +496,20 @@ namespace SceneRenderer::MaterialWrites
 			return *writer;
 		}
 
+		bool OnlyFollowed(const EffectProperty& a_property) { return a_property->GetRefCount() <= 1; }
+
 		void ReleaseEffect(EffectProperty a_property)
 		{
 			EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(a_property)));
 		}
 
 		[[maybe_unused]] const bool g_followedHolder = Snapshot::Holders::Register({ .name = "MaterialWrites.FollowedEffects",
-			.bound = Snapshot::Holders::Bound::World,
+			.bound = Snapshot::Holders::Bound::Record,
 			.side = Snapshot::Holders::Side::Game,
 			.count = [] { return Snapshot::Holders::Count{ .items = Repeated().followed.Size() }; },
-			.holds = "an effect property a plugin's update gave a material, until nothing else holds it",
-			.end = [] { Repeated().followed.Clear(&ReleaseEffect); } });
+			.holds = "an effect property a plugin's update gave a material, until nothing else holds it" });
+		// The writer does not run out of the world, and an effect of an object that stays loaded is followed on after it.
+		[[maybe_unused]] const bool g_followedDrain = Snapshot::Holders::AddOutOfWorldDrain(Snapshot::Holders::Side::Game, [] { Repeated().followed.DropUnused(&OnlyFollowed, &ReleaseEffect); });
 
 		/** @brief Whether the scene work captures a_property's material through an effect port that is on. */
 		bool EffectWithMaterial(const RE::BSShaderProperty& a_property)
@@ -673,7 +676,7 @@ namespace SceneRenderer::Api
 		// The writer returned on this thread, so these reads are its write point's.
 		const Engine::LiveReads::HookScope hook;
 		writer.followed.Compare(
-			[](const EffectProperty& a_property) { return a_property->GetRefCount() <= 1; },
+			&OnlyFollowed,
 			[](const EffectProperty& a_property) { return Seen(*a_property); },
 			[](const EffectProperty& a_property, const ValuesSeen& a_before, const ValuesSeen& a_now) {
 				if (a_now.material != a_before.material)

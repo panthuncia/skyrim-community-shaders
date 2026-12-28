@@ -560,7 +560,9 @@ namespace DCLF::Features::TreeWind
 		// Main thread. The attached LOD shapes to capture again under changed settings.
 		// Never destroyed, because nothing may release engine objects while the process is torn down.
 		auto& recapture = *new std::vector<RE::NiPointer<RE::BSGeometry>>();
-		[[maybe_unused]] const bool g_recaptureHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeLodWind.Recapture", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = recapture.size() }; }, .holds = "an attached LOD shape waiting to be captured under the changed settings", .end = [] { recapture.clear(); } });
+		// A world's end dropped shapes still waiting. LOD stays attached across it, so the next frame start asks for them again.
+		bool recaptureAgain = false;
+		[[maybe_unused]] const bool g_recaptureHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeLodWind.Recapture", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = recapture.size() }; }, .holds = "an attached LOD shape waiting to be captured under the changed settings", .end = [] { recaptureAgain = recaptureAgain || !std::exchange(recapture, {}).empty(); } });
 
 		/**
 		 * @brief Main thread, at the frame start: a change of the settings captures every attached LOD shape again, a few a frame,
@@ -571,7 +573,8 @@ namespace DCLF::Features::TreeWind
 			const auto& treeWind = globals::features::treeWind;
 			const std::uint32_t mode = !treeWind.loaded || !treeWind.settings.Enabled.Adopted() ? 0u : kModeSways | (treeWind.settings.TreeModSupport.Adopted() ? kModeTreeMods : 0u);
 			// Stored before the walk: a shape attached during it is captured with the new mode.
-			if (captureMode.exchange(mode, std::memory_order_acq_rel) != mode) {
+			const bool again = std::exchange(recaptureAgain, false);
+			if (captureMode.exchange(mode, std::memory_order_acq_rel) != mode || again) {
 				recapture.clear();
 				if (const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton()); tes && tes->lodLandRoot)
 					RE::BSVisit::TraverseScenegraphGeometries(tes->lodLandRoot, [&](RE::BSGeometry* a_geometry) {

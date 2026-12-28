@@ -90,9 +90,15 @@ int main()
 	run = Compare(followed);
 	Require(run.dropped == 1 && run.moved.empty() && followed.Size() == 1, "a property only the list held stayed");
 
-	std::size_t cleared = 0;
-	followed.Clear([&](Held) { ++cleared; });
-	Require(cleared == 1 && followed.Size() == 0 && other.use_count() == 1, "the world's end left a property held");
+	// Out of the world only the unused go: an object that stays loaded is followed on.
+	const auto dropUnused = [&] {
+		std::size_t dropped = 0;
+		followed.DropUnused([](const Held& a_held) { return a_held.use_count() <= 1; }, [&](Held) { ++dropped; });
+		return dropped;
+	};
+	Require(dropUnused() == 0 && followed.Size() == 1, "a property the game still holds was dropped");
+	other.reset();
+	Require(dropUnused() == 1 && followed.Size() == 0, "a property only the list held stayed out of the world");
 	std::puts("FollowedWritesTests: passed");
 	return 0;
 }

@@ -151,7 +151,7 @@ namespace SceneRenderer
 		 */
 		void TicketSuperseded(const FrameTicket& a_old, const FrameTicket* a_fresh);
 		/**
-		 * @brief Main thread, when the world ends (the main menu opens after a game was loaded). Lets go of DCLF's last world scene.
+		 * @brief Main thread, when the world ends (a loading screen starts, or the main menu opens). Lets go of DCLF's last world scene.
 		 * Until the next world frame nothing replaces it, so without this the publication, its tables' geometry leases and the engine
 		 * references handed back since would keep the whole world in memory. Holders::End runs the World rows' game-side ends here; the
 		 * render side runs its own at its next frame end that draws no world, the scene lane at its next pass.
@@ -213,6 +213,8 @@ namespace SceneRenderer
 		 * frame's Begin.
 		 */
 		std::shared_ptr<const FrameTicket> GameFrameStart(std::uint64_t a_snapshot, bool a_takeScene);
+		/** @brief Render owner, before a_ticket's render: lets go of an ended world that no frame without a world followed. */
+		static void EndWorldBefore(const FrameTicket& a_ticket);
 		/** @brief Makes a_ticket the one the render side renders. */
 		void RenderTicket(std::shared_ptr<const FrameTicket> a_ticket);
 		/** @brief The render half, once per render: reads only the ticket, the snapshot and CS's frame. */

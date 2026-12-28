@@ -14,10 +14,12 @@ rules apply to every holder, and what the checks below read.
 | `Record`  | as long as the scene mirror records the object | the mirror's let-go of that record       |
 | `Process` | caches, pools, persistent targets              | never ended, so the row states its limit |
 
-The world ends when the main menu opens and at a game reset. A door, a `coc` or a fast travel is a load inside a
-world. A save load from inside the world ends the world. In-game menus and the frozen world end nothing. The main
-menu's own 3D, and whatever the engine keeps attached across a world's end (the worldspace's LOD), is `Record`
-bound: its pins follow the engine's detach, not the world.
+The world ends when a loading screen starts, when the main menu opens and at a game reset. So a door, a `coc` or a
+fast travel frees the scene of the area being left before the next area loads. In-game menus and the frozen world end
+nothing. The main menu's own 3D, and whatever the engine keeps attached across a world's end (the player, the
+worldspace's LOD, cells that stay in the grid), is `Record` bound: its pins follow the engine's detach, not the world.
+A row's end must not drop work that such an object still needs, because its attach does not come again: do the work, or
+let the next world's evaluation ask for it again.
 
 ## Sides
 

@@ -396,6 +396,7 @@ namespace SceneRenderer
 		ScenePassWakeBatch wakes;
 		// Both halves at the frame start point, after the frame's Begin: a frame on one thread.
 		MakeTicket(Snapshot::LastGameId(), false);
+		EndWorldBefore(*gameTicket);
 		RenderTicket(gameTicket);
 		// The rest of the driver's game half reads the update's globals, not the render side's adopted ones.
 		FrameGlobals::BeginGameHalf(ticket->globals);
@@ -440,8 +441,18 @@ namespace SceneRenderer
 		}
 	}
 
+	void FrameDriver::EndWorldBefore(const FrameTicket& a_ticket)
+	{
+		namespace H = ::Snapshot::Holders;
+		if (H::EndsDue(H::Scope::World, H::Side::Render) && H::Current(a_ticket.world))
+			H::RunEnds(H::Scope::World, H::Side::Render);
+	}
+
 	void FrameDriver::ExpectTicket(std::shared_ptr<const FrameTicket> a_ticket)
 	{
+		// Before this render's Begin adopts the new world's first scene, which the ends would drop with the old one's.
+		if (a_ticket)
+			EndWorldBefore(*a_ticket);
 		expected = std::move(a_ticket);
 	}
 
@@ -490,6 +501,7 @@ namespace SceneRenderer
 		const Snapshot::EngineReads::CaptureScope capture;
 		auto t = std::make_shared<FrameTicket>();
 		t->snapshot = a_snapshot;
+		t->world = ::Snapshot::Holders::WorldStamp();
 		// Start a load's hold before anything checks whether a load screen is up.
 		LoadHold::OnFrameStart();
 		LoadedCapture::Update();
