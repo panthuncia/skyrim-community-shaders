@@ -112,6 +112,10 @@ namespace DCLF::Diagnostics
 		diagnostics.setParityTicket = SetParityCopies().TicketOf(run, a_written);
 	}
 
+	/**
+	 * @brief With CS_DCLF_PARITY only. In order: judge the frames whose copies came in, print the counts every so often, remember this
+	 * frame. It reads only, and never changes a draw.
+	 */
 	void CheckSetParity(const MainEpochDone& a_epoch)
 	{
 		if (a_epoch.depthOnly || !a_epoch.depth)

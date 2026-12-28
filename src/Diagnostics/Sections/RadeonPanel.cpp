@@ -1,5 +1,8 @@
 // The AMD GPU capture: starts AMD's Radeon Developer Panel command line tool beside the game, reads its output, and adds its
 // files to the diagnostic capture (RadeonPanel.h).
+//
+// Written against the RadeonDeveloperPanelCLI in the mod's bin folder. Its output is not a documented format: after an update of the tool,
+// check the lines matched in OnLine, or a finished capture is not noticed and the section ends only at its time limit.
 
 #include "RadeonPanel.h"
 

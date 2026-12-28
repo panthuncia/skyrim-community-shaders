@@ -9,6 +9,11 @@
 // host over both MCP and REST. Each is namespaced to avoid collisions in devbench's
 // shared registry; the action / kind / inputSchema shapes are stable so clients can
 // rely on them.
+//
+// What a tool may change: the features' settings and on/off state, the global settings, the developer flags and the shader cache. It may
+// start captures and counter traces and reload pipelines. The files these write lie in CS's own folders: a tool gives a label, never a
+// path. Settings change on the render thread (RunOnRenderThread), and the shader cache's files are deleted on the main thread. Who may
+// call is the DevBench plugin's business: without it, nothing here is registered.
 
 #ifdef DEVBENCH_BRIDGE_ENABLED
 

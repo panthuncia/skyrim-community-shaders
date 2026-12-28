@@ -6,8 +6,13 @@
 /**
  * @brief The game runtimes CS's engine patches are checked against.
  *
- * On any other runtime the plugin stops the game when it loads. Offsets that differ between runtimes are written as
- * Util::VersionedRelocation::Select(se, ae, ae1799) next to the site (DCLF: Engine::Offset's ae17 field).
+ * On any other runtime the plugin stops the game when it loads. How to write a value that differs between them, next to its site:
+ *
+ * - the same on every AE build: REL::RelocationID and REL::Relocate;
+ * - different from 1.7.99 on: Util::VersionedRelocation::Select(se, ae, ae1799), in DCLF Engine::Offset's ae17 field. 1.7.99 is where
+ *   the layout changed; 1.7.104 is the build of that line CS supports;
+ * - different on GOG: IsGog() inside the AE value;
+ * - code that behaves differently as a whole: REL::Module::IsAE(), or Running().
  *
  * The GOG build, 1.6.1179, is 1.6.1170's code at other addresses: it uses AE's Address Library ids, and the functions CS
  * patches have 1.6.1170's bytes there, except where Steam calls were taken out (Main::Update's render begin, the mouse poll)

@@ -100,6 +100,8 @@ namespace Diagnostics::Sections
 						a_error.empty() ? Util::Colors::GetSuccess() : Util::Colors::GetWarning());
 				},
 		});
+		// Packaging blocks one of the Streaming class's threads until the zip is done, minutes with AMD's tool. The others go on, so never
+		// post a second blocking job of a capture beside it.
 		Capture::SetThread(Capture::Thread::Worker, [](std::string_view a_name, std::function<void()> a_job) {
 			return RenderGraph::Frame::Detach(RenderGraph::Frame::Executor::Streaming, a_name, std::move(a_job));
 		});

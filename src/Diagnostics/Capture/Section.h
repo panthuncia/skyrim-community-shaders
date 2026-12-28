@@ -155,7 +155,8 @@ namespace Diagnostics::Capture
 		void Note(std::string a_section, std::string a_state);
 
 		/**
-		 * @brief Runs a_job on a_thread. The section is done only when its jobs are. a_name is the manifest's key when the thread refuses
+		 * @brief Runs a_job on a_thread. For Thread::Render it runs before this returns, and for the others later, so capture by value there.
+		 * The section is done only when its jobs are. a_name is the manifest's key when the thread refuses
 		 * the job, the job throws or it misses the section's deadline.
 		 */
 		void RunOn(Thread a_thread, std::string a_name, std::function<void(Answer&)> a_job);

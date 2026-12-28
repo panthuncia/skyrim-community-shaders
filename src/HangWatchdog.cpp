@@ -131,6 +131,8 @@ namespace HangWatchdog
 				const char* name;
 				REL::RelocationID id;
 			};
+			// The names are ours, after the functions that take the lock. An entry is right while its owner names the thread that is inside such
+			// a function: check that after a game update.
 			const EngineLock locks[] = {
 				{ "queued level checks", REL::RelocationID(517924, 404440) },
 				{ "ActivateRef", REL::RelocationID(514940, 401080) },

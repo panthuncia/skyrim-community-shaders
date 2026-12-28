@@ -77,7 +77,8 @@ namespace CrashDump
 
 		/**
 		 * @brief Whether a fault at this address is dumped at first chance: one in the DLLs of other plugins' D3D11 device (DXVK), in ntdll, in
-		 * Engine Fixes or in its tbbmalloc.dll. None has a __try that expects it. A fault in ntdll is almost always a corrupt heap, which
+		 * Engine Fixes or in its tbbmalloc.dll. We know of none with a __try that expects it; a wrong guess costs a pause and a dump nobody
+		 * needed. A fault in ntdll is almost always a corrupt heap, which
 		 * ends the process by fail-fast with no unhandled filter. Engine Fixes routes the game's heap to its tbbmalloc, so a fault there is a corrupt game heap; a crash logger's filter
 		 * that runs first then often faults or hangs on that heap while it symbolizes, and the unhandled filter never comes.
 		 */
