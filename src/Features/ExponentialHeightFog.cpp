@@ -141,6 +141,7 @@ namespace
 		CS::GpuField<&FogCpu::volumetricFogNoiseThreshold, &FogGpu::volumetricFogNoiseThreshold>,
 		CS::GpuField<&FogCpu::volumetricFogNoiseVelocity, &FogGpu::volumetricFogNoiseVelocity>,
 		CS::GpuColour<&FogCpu::originalFogColorOverride, &FogGpu::originalFogColorOverride>>;
+	static_assert(FogGpuBlock::kMappedBytes == sizeof(FogGpu) - sizeof(FogGpu::pad3) - sizeof(FogGpu::pad0), "a fog constant has no entry in the map");
 }
 
 ExponentialHeightFog::GpuSettings ExponentialHeightFog::GetCommonBufferData() const
