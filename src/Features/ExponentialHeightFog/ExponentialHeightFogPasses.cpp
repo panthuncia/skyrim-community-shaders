@@ -929,7 +929,7 @@ struct ExponentialHeightFogPasses::Impl
 			addVolume(true);
 		else
 			add("far.clear", FrameAnchors::PassKind::Compute, [shared] { return std::make_shared<ClearPass>(shared); });
-		client.passes = passes.Take();
+		client.passes = passes.TakeOrFatal("Exponential Height Fog");
 		client.registerResources = [shared](org::RenderGraph& a_graph) {
 			shared->textures->nearVolume.Register(a_graph);
 			shared->textures->farVolume.Register(a_graph);

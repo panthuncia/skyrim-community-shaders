@@ -1611,7 +1611,7 @@ namespace RenderGraph::Engine::Skeleton
 				.mayNotWrite = entry.has_value() });
 			FrameAnchors::ClientDesc client{};
 			client.id = id;
-			client.passes = builder.Take();
+			client.passes = builder.TakeOrFatal("engine copies");
 			if (gate)
 				client.gates = { gate };
 			if (a_at == CopyAt::Own) {
