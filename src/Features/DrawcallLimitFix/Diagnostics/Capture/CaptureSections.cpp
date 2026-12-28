@@ -693,18 +693,17 @@ namespace DCLF::CaptureSections
 
 		// The mesh check adds the object picture to the anchor frame, which frame/contents takes before these begin.
 		Diagnostics::MeshCapture::Install(&Installed);
-		Capture::Register({ .name = "screen/", .stage = Stage::Contents, .order = 0 }, std::make_unique<ScreenBuffers>());
-		Capture::Register({ .name = "mesh/", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .deadline = 60s, .order = 10 }, std::make_unique<Meshes>());
-		Capture::Register({ .name = "pass-stats.csv", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .order = 20 }, std::make_unique<PassStatistics>());
+		Capture::Register({ .name = "screen/", .stage = Stage::Contents, .order = Capture::kOrderScreen }, std::make_unique<ScreenBuffers>());
+		Capture::Register({ .name = "mesh/", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .deadline = 60s, .order = Capture::kOrderMesh }, std::make_unique<Meshes>());
+		Capture::Register({ .name = "pass-stats.csv", .stage = Stage::Contents, .perturbs = Perturbs::Yes, .order = Capture::kOrderPassStatistics }, std::make_unique<PassStatistics>());
 
-		Capture::Register({ .name = "reports", .order = -100 }, std::make_unique<ReportWindow>());
-		Capture::Register({ .name = "telemetry", .order = -90 }, std::make_unique<Telemetry>());
+		Capture::Register({ .name = "reports", .order = Capture::kOrderReports }, std::make_unique<ReportWindow>());
+		Capture::Register({ .name = "telemetry", .order = Capture::kOrderTelemetry }, std::make_unique<Telemetry>());
 		Capture::Register({ .name = "scene" }, std::make_unique<SceneState>());
 		Capture::Register({ .name = "water/" }, std::make_unique<Water>());
 		Capture::Register({ .name = "portals.txt" }, std::make_unique<PortalDump>());
 		Capture::Register({ .name = "portals/" }, std::make_unique<PortalRows>());
-		// After the counters' section, whose measurement it waits for.
-		Capture::Register({ .name = "intel/isa", .stage = Stage::Finish, .deadline = std::chrono::minutes(4), .order = 10 }, std::make_unique<IntelCode>());
+		Capture::Register({ .name = "intel/isa", .stage = Stage::Finish, .deadline = std::chrono::minutes(4), .order = Capture::kOrderIntelCode }, std::make_unique<IntelCode>());
 		Capture::Register({ .name = "pipelines, compatibility", .stage = Stage::Finish }, std::make_unique<SessionReports>());
 	}
 }

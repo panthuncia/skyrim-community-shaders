@@ -306,12 +306,12 @@ namespace Diagnostics::Sections
 			else
 				reportNote = "skipped: the device has no VK_EXT_device_memory_report, or BASICRHI_DEVICE_MEMORY_REPORT=0 turned it off";
 			j["deviceMemoryReportState"] = reportNote;
-			const auto folder = a_context.Folder("end");
-			const auto written = Util::FileHelpers::WriteFileAtomically(folder / "driver-memory.json", Capture::JsonText(j), "capture");
-			a_context.Note("end/driver-memory.json", written ? "ok" : "failed: could not write the file");
+			const auto answer = a_context.Expect("end/driver-memory.json");
+			answer->File("end/driver-memory.json", Capture::JsonText(j));
+			answer->Done();
 			a_context.Note("end/driver-memory.json/deviceMemoryReport", reportNote);
 
-			const auto csv = folder / "live-memory.csv";
+			const auto csv = a_context.Folder("end") / "live-memory.csv";
 			const auto result = device->WriteLiveMemoryCsv(Util::PathHelpers::ToUtf8(csv).c_str());
 			if (result == rhi::Result::Ok)
 				a_context.Note("end/live-memory.csv", "ok (and live-memory.csv.resources.csv)");
@@ -378,11 +378,7 @@ namespace Diagnostics::Sections
 			static void Take(Capture::Context& a_context, const std::string& a_label)
 			{
 				const auto name = a_label + "/vram";
-				try {
-					a_context.Note(name, Vram::WriteJson(a_context.Folder(a_label), "vram.json").empty() ? "failed: not written" : "ok");
-				} catch (const std::exception& e) {
-					a_context.Note(name, fmt::format("failed: {}", e.what()));
-				}
+				a_context.RunOn(Capture::Thread::Render, name, [a_label, name](Capture::Answer& a_answer) { a_answer.File(a_label + "/vram.json", Vram::JsonText(), name); });
 			}
 		};
 

@@ -4,6 +4,7 @@
 
 #include "Section.h"
 
+#include <map>
 #include <optional>
 #include <span>
 
@@ -36,7 +37,7 @@ namespace Diagnostics::Capture
 	 * @brief A text as it is at the window's end, or at its start and its end. a_read runs on a_thread and gets "start" or "end". A throw
 	 * is the file's failure.
 	 */
-	void RegisterSnapshot(std::string a_file, Thread a_thread, Moment a_moment, std::function<std::string(std::string_view a_label)> a_read, int a_order = 0);
+	void RegisterSnapshot(std::string a_file, Thread a_thread, Moment a_moment, std::function<std::string(std::string_view a_label)> a_read, int a_order = kOrderDefault);
 
 	/** @brief What a recorder's section calls. Render thread. Those left empty do nothing. */
 	struct Recorder
@@ -106,6 +107,8 @@ namespace Diagnostics::Capture
 		void Sample();
 		std::size_t Rows() const { return width ? cells.size() / width : 0; }
 		std::uint64_t Dropped() const { return dropped; }
+		/** @brief Rows whose source threw, by the source's first column. Those cells are empty, which is not zero. */
+		const std::map<std::string, std::uint64_t>& Failed() const { return failed; }
 		/** @brief A column's place, for Value. */
 		static std::optional<std::size_t> Column(std::string_view a_name);
 		double Value(std::size_t a_row, std::size_t a_column) const { return cells[a_row * width + a_column].value; }
@@ -116,5 +119,6 @@ namespace Diagnostics::Capture
 		std::size_t width = 0, capacity = 0;
 		std::vector<Cell> cells;
 		std::uint64_t dropped = 0;
+		std::map<std::string, std::uint64_t> failed;
 	};
 }

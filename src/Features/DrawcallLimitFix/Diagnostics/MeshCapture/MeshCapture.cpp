@@ -139,6 +139,8 @@ namespace DCLF::Diagnostics::MeshCapture
 					work(*held);
 				} catch (const std::exception& e) {
 					job->error = e.what();
+				} catch (...) {
+					job->error = "unknown error";
 				}
 				job->done.store(true, std::memory_order_release);
 			});

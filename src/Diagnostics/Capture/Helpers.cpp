@@ -105,9 +105,8 @@ namespace Diagnostics::Capture
 
 	void RegisterRing(Section a_section, std::function<Files(const Keys&, const Keys&)> a_read)
 	{
-		// Ahead of every other section: the ring goes on while the worker writes.
 		a_section.stage = Stage::AsPlayed;
-		a_section.order = -1000;
+		a_section.order = kOrderRings;
 		Register(std::move(a_section), std::make_unique<RingSection>(std::move(a_read)));
 	}
 
@@ -125,6 +124,7 @@ namespace Diagnostics::Capture
 			width += columns.names.size();
 		capacity = a_rows;
 		dropped = 0;
+		failed.clear();
 		cells.clear();
 		cells.reserve(width * capacity);
 	}
@@ -141,6 +141,7 @@ namespace Diagnostics::Capture
 			try {
 				columns.sample(row);
 			} catch (...) {
+				++failed[columns.names.empty() ? std::string() : columns.names.front()];
 			}
 			cells.resize(end);
 		}

@@ -2,8 +2,10 @@
 
 // How code outside the core puts something into a capture. Register a Contributor at install, or use one of the helpers in Helpers.h.
 //
-// - Begin, Poll, Sample, End and Cancel run on the render thread and never wait. Write runs on the packaging worker and reads only what the
-//   contributor already took: no engine memory, nothing another thread still changes.
+// - Begin, Poll, Sample, End and Cancel run on the render thread and never wait for another thread or the GPU. They hand text to the worker
+//   as a File. Only code that writes its own files (BasicRHI's memory CSVs, the UI trace) writes them there, after the frames it looked at.
+// - Write runs on the packaging worker and reads only what the contributor already took: no engine memory, nothing another thread still
+//   changes.
 // - Work for another thread goes through Context::RunOn. The core counts the answers and notes the ones that miss the deadline.
 // - A contributor that throws is noted as failed and cancelled. The others go on.
 // - After Cancel nothing the contributor turned on is still on. Armed says so, for the tests.
@@ -41,6 +43,27 @@ namespace Diagnostics::Capture
 		Yes  // not in AsPlayed, whose sections show the frame as the player had it
 	};
 
+	/** @brief Where a section stands in its stage: the lower first. A name says what has to come before it. */
+	enum Order : int
+	{
+		// AsPlayed.
+		kOrderRings = -1000,        // each ring is cut to the start before anything else runs: it goes on while the worker writes
+		kOrderFrame = -10,          // before every section that disturbs the frames
+		// Contents.
+		kOrderFrameContents = -5,   // takes the anchor frame, which the screen and mesh sections need
+		kOrderScreen = 0,           // after frame/contents
+		kOrderMesh = 10,            // after frame/contents
+		kOrderPassStatistics = 20,  // after the sections that look at the anchor frame
+		kOrderEngineWaits = 100,    // after every section that holds the window's start for seconds
+		kOrderGpuTiming = 1000,     // last: the window's frames are timed without the other sections' passes
+		// Window.
+		kOrderReports = -100,       // first: puts the reports so far into the log, before the others look
+		kOrderTelemetry = -90,      // after the reports
+		kOrderDefault = 0,
+		// Finish.
+		kOrderIntelCode = 10,       // after the Intel counters, whose measurement it waits for
+	};
+
 	struct Section
 	{
 		std::string name;  // the manifest's key for what concerns the whole section: a skip, a failure, a missed deadline
@@ -48,7 +71,7 @@ namespace Diagnostics::Capture
 		Perturbs perturbs = Perturbs::No;
 		std::uint64_t maxBytes = 0;                  // of the files it writes through the core; a file past it is left out. 0: no limit
 		std::chrono::milliseconds deadline{ 3000 };  // for Poll: from Begin in the stages before the window, from the window's end otherwise
-		int order = 0;                               // within the stage, the lower first; equal ones in the order they registered
+		int order = kOrderDefault;                   // equal ones run in the order they registered
 	};
 
 	/** @brief The capture's folder on the disk. A cancelled capture's is deleted once nothing holds it, so nothing writes into it again. */

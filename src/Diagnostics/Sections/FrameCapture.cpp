@@ -172,8 +172,7 @@ namespace Diagnostics::Sections
 
 	void RegisterFrameCapture()
 	{
-		// The frame as played, before any other section disturbs the frames.
-		Capture::Register({ .name = "frame/", .stage = Capture::Stage::AsPlayed, .maxBytes = 512ull << 20, .deadline = std::chrono::milliseconds(8000), .order = -10 },
+		Capture::Register({ .name = "frame/", .stage = Capture::Stage::AsPlayed, .maxBytes = 512ull << 20, .deadline = std::chrono::milliseconds(8000), .order = Capture::kOrderFrame },
 			std::make_unique<FrameCapture>());
 	}
 }
