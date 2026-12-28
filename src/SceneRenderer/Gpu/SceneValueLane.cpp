@@ -111,6 +111,9 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			return !owner || Engine::Lifetime::SkinBonesReadable(a_geometry, *owner);
 		}
 
+		std::uint64_t PaletteHash(std::span<const std::array<float, 4>> a_rows) { return ValueTypes::HashOf(a_rows.data(), a_rows.size_bytes()); }
+		std::uint64_t PaletteHash(const Placement& a_of) { return a_of.palette ? PaletteHash(*a_of.palette) : 0; }
+
 		/** @brief a_geometry's placement, its turn's and palette's rows in a_bytes. a_worldUpdated: the engine's world update has written the place. */
 		PlacementWrite ReadPlacement(const RE::BSGeometry& a_geometry, PlacementSampler a_sample, bool a_worldUpdated, Bytes& a_bytes)
 		{
@@ -580,6 +583,10 @@ namespace SceneRenderer::ScenePublish::ValueLane
 					PlacementWrite write;
 					sample(geometry, row, write.moving, write.drawnIsWorld);
 					std::memcpy(write.transform, &row, sizeof(write.transform));
+					// Here the hash is the palette's alone, 0 without one to compare.
+					static thread_local Palette palette;
+					if (geometry.GetGeometryRuntimeData().skinInstance && PaletteReadable(geometry) && WriterPublish::SamplePaletteRows(geometry, palette))
+						write.hash = PaletteHash(palette);
 					return write;
 				});
 			read(reads->pointers, entry.key, [&] { return ReadPointers(geometry); });
@@ -682,16 +689,20 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			[&](const NodeValues& a_held, const NodeValues& a_read) {
 				return fmt::format("has {} fade {} {:02X} {}, is {} fade {} {:02X} {}", four(a_held.bound), a_held.currentFade, a_held.lodType, a_held.ignoreFade, four(a_read.bound), a_read.currentFade, a_read.lodType, a_read.ignoreFade);
 			});
-		// Its world and its bound. The previous world comes to rest without a write that a hook sees.
+		// Its world, its bound and its bones' palette. The previous world comes to rest without a write that a hook sees.
 		compare(
 			reads->places, "the placement",
 			[](const PlacementEntry& a_held, const PlacementWrite& a_read) {
 				const auto* held = a_held.values.transform;
-				return !a_held.worldUpdated || (!std::memcmp(held, a_read.transform, 12 * sizeof(float)) && !std::memcmp(held + 24, a_read.transform + 24, 4 * sizeof(float)));
+				return !a_held.worldUpdated || (!std::memcmp(held, a_read.transform, 12 * sizeof(float)) && !std::memcmp(held + 24, a_read.transform + 24, 4 * sizeof(float)) &&
+												   (!a_read.hash || PaletteHash(a_held.values) == a_read.hash));
 			},
 			[&](const PlacementEntry& a_held, const PlacementWrite& a_read) {
 				const auto place = [&](const float* a_of) { return fmt::format("at ({:.3f} {:.3f} {:.3f}), bound {}", a_of[3], a_of[7], a_of[11], four(a_of + 24)); };
-				return fmt::format("has {}, is {}", place(a_held.values.transform), place(a_read.transform));
+				auto out = fmt::format("has {}, is {}", place(a_held.values.transform), place(a_read.transform));
+				if (a_read.hash)
+					out += fmt::format("; has palette {:016X} ({} rows), is {:016X}", PaletteHash(a_held.values), a_held.values.palette ? a_held.values.palette->size() : 0, a_read.hash);
+				return out;
 			});
 		compare(
 			reads->pointers, "the properties", [](const GeometryValues& a_held, const GeometryValues& a_read) { return a_held == a_read; },

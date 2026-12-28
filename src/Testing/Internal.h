@@ -213,6 +213,12 @@ namespace Testing
 	/** @brief The "plain-hidden" command (PlainHidden.cpp): the hidden bit of a part of the player or of a static stored as CommonLib's SetAppCulled does. */
 	void RegisterPlainHiddenCommand();
 
+	/** @brief The "direct-update" command (DirectUpdate.cpp): a node's UpdateDownwardPass called as a plugin calls it, and the palette published after it. */
+	void RegisterDirectUpdateCommand();
+
+	/** @brief At plugin load in a test run: the "direct-update" command's reader of the scene's cuts. */
+	void InstallDirectUpdate();
+
 	/** @brief The loaded actor nearest to the player, dead ones too, or null (IedProbe.cpp). */
 	RE::Actor* NearestNpc();
 

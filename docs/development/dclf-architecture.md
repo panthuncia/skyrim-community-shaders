@@ -382,7 +382,7 @@ How the logs stay correct without a lock:
 
 **Lights** have a lane of their own (`SceneRenderer/Gpu/SceneLightLane.h`), on the main thread, where Light Limit Fix reads them.
 
-`CS_DCLF_VALUE_CHECK=n` compares the values with the engine's at every n-th cut and finds writes that no hook reported.
+`CS_DCLF_VALUE_CHECK=n` compares the values, skins' palettes among them, with the engine's at every n-th cut and finds writes that no hook reported.
 
 ### The scene tree
 

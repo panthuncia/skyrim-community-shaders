@@ -167,7 +167,7 @@ namespace SceneRenderer::Scene
 	inline std::array<std::atomic<std::uint64_t>, Extensions::kMoveWriterSlots> moveWriterCalls{};
 	// Core's writers at their slots. Empty slots belong to reserved writers, named at their reservation.
 	inline std::array<std::string_view, Extensions::kMoveWriterSlots> moveWriterNames{ "animation", "reference 3D position", {}, {}, {}, "graph animation",
-		"update pass", {}, {}, "projectile 3D" };
+		"update pass", {}, "animation start", "projectile 3D", "direct update" };
 	inline void CountMove(std::size_t a_writer) { moveWriterCalls[a_writer].fetch_add(1, std::memory_order_relaxed); }
 
 	/**
