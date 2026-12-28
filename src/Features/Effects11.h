@@ -223,7 +223,7 @@ public:
 	static constexpr std::uint32_t kVolumetricRaysBit = 1u;
 	static constexpr std::uint32_t kSunRaysBit = 2u;
 	static constexpr std::uint32_t kMoonRaysBit = 4u;
-	CS::Setting<std::uint32_t> raysToggles = 0;        // EnableVolumetricRays, EnableSunRays and EnableMoonRays, a bit each
+	CS::Setting<std::uint32_t> raysToggles = 0;        // EnableVolumetricRays, EnableSunRays and EnableMoonRays, a bit each. 0 while UseEffect is off
 	CS::Setting<std::uint32_t> shaderCacheClears = 0;  // ClearShaderCache calls: the rays' programs are built again
 
 	/**
