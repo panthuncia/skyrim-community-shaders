@@ -87,7 +87,6 @@ BARE_IDS = {
     ("src/EngineFixes/TextureDoubleReleaseFix.cpp", 77322): ("ae17", "gog"),  # Install returns unless IsAtLeastAE1799 or IsGog
     ("src/Features/UnifiedWater.cpp", 564236): ("ae17",),  # inside IsAE() && IsAtLeast(1.7.99)
     ("src/Features/ExtendedMaterials/TerrainVTBake.cpp", 564236): ("ae17",),  # inside IsAE() && IsAtLeast(1.7.99)
-    ("src/RenderGraph/Native/WaterEffects.cpp", 415082): AE_BOTH,  # IsAE() ? REL::ID : REL::Offset
     ("src/StallProbe.cpp", 40522): AE_BOTH,  # inside IsAE()
     ("src/Utils/Game.cpp", 15443): AE_BOTH,  # inside IsAE()
     ("src/Utils/Game.cpp", 25746): ("se",),  # the else of IsAE()
