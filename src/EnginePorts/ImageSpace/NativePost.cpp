@@ -84,7 +84,6 @@ namespace RenderGraph::Engine::ImageSpace
 			constexpr float kGetHitRadius = 2.0f;         // get hit's blurs take radius 2's weights
 			constexpr float kWorldMapTexel = 0.5f;        // the world map's texel row scale
 
-
 			/** @brief The full-screen blur's reset camera values (AE 388561): Main::RenderWorld stores them when there is no world camera. */
 			constexpr float kBlurCameraReset = 1.0f;
 
@@ -767,30 +766,29 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief A menu scene's ImageSpace data in a_data: a_override as ImageSpaceManager's copy (AE 105687: clear
-			* AE 107113, copy AE 107114, clear) and finish (AE 105690, AE 107115) make it, in their float operations. Data 0x6C to
-			* 0x83 keep what a_data held (the HDR effect reads none of it).
+			* @brief Makes a_data a menu scene's ImageSpace data: a_override as ImageSpaceManager's copy (AE 105687: clear
+			* AE 107113, copy AE 107114, clear) and finish (AE 105690, AE 107115) make it, in their float operations. The radial blur's
+			* values keep what a_data held (the HDR effect reads none of them).
 			*/
-			void MenuData(const MenuOverride& a_override, std::array<float, 37>& a_data)
+			void MenuData(const MenuOverride& a_override, GameInputs& a_data)
 			{
-				std::ranges::copy(a_override, a_data.begin());
-				// The copy keeps +0x30 at +0x98 and scales +0x34 to +0x3C by it; the finish divides them back while +0x30 is positive.
-				const float kept = a_data[12];
-				a_data[13] = kept * a_data[13];
-				a_data[14] = a_data[14] * kept;
-				a_data[15] = kept * a_data[15];
-				if (0.0f < a_data[12]) {
-					const float inverse = 1.0f / a_data[12];
-					a_data[12] = kept;
-					a_data[13] = inverse * a_data[13];
-					a_data[14] = inverse * a_data[14];
-					a_data[15] = inverse * a_data[15];
+				static_assert(sizeof(MenuOverride) == sizeof(a_data.base));
+				std::memcpy(static_cast<void*>(&a_data.base), a_override.data(), sizeof(a_data.base));
+				// The copy multiplies the tint's colour by its amount, and the finish divides it again while the amount is positive.
+				auto& [amount, colour] = a_data.base.tint;
+				colour.red *= amount;
+				colour.green *= amount;
+				colour.blue *= amount;
+				if (0.0f < amount) {
+					const float inverse = 1.0f / amount;
+					colour.red *= inverse;
+					colour.green *= inverse;
+					colour.blue *= inverse;
 				}
-				// Cleared: +0x50 to +0x6B and +0x84; the finish then copies +0x40 to +0x4C into +0x84 to +0x90.
-				for (std::uint32_t i = 20; i < 27; ++i)
-					a_data[i] = 0.0f;
-				for (std::uint32_t i = 0; i < 4; ++i)
-					a_data[33 + i] = a_data[16 + i];
+				// The fade, the blur radius, the double vision and the radial blur's strength are cleared. The modifiers' depth of field is the base's.
+				std::fill_n(a_data.mod.begin(), RE::ImageSpaceModData::kRadialBlurStrength + 1, 0.0f);
+				static_assert(sizeof(a_data.base.depthOfField) == (RE::ImageSpaceModData::kDOFMode - RE::ImageSpaceModData::kDOFStrength + 1) * sizeof(float));
+				std::memcpy(&a_data.mod[RE::ImageSpaceModData::kDOFStrength], &a_data.base.depthOfField, sizeof(a_data.base.depthOfField));
 			}
 
 			/** @brief A menu scene's HDR steps from a_source into a_final: the world HDR effect's, from a_data with the adaptation reset (AE 107184). */
@@ -1261,7 +1259,7 @@ namespace RenderGraph::Engine::ImageSpace
 			auto f = r.frame;
 			if (!f.read)
 				return false;
-			MenuData(a_override, f.data);
+			MenuData(a_override, f);
 			const auto held = Menu().group.Held(0);
 			if (!Menu().group.Registered())
 				return true;

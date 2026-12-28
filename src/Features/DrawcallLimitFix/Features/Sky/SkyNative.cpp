@@ -70,11 +70,11 @@ namespace DCLF::Features::Sky::Native
 		// The shadow state's stencil reference at a face's sky batch.
 		constexpr std::uint32_t kFaceStencilRef = 255;
 
-		/** @brief The ImageSpace data's sky brightness (ImageSpaceManager +0xE4), PParams.y's other factor. */
+		/** @brief The ImageSpace data's sky scale, PParams.y's other factor. */
 		float SkyBrightness()
 		{
 			const auto* block = Snapshot::CurrentBlock<::RenderGraph::Engine::ImageSpace::Block>();
-			return block && block->inputs.read ? block->inputs.At(0xE4) : 0.0f;
+			return block && block->inputs.read ? block->inputs.base.hdr.skyScale : 0.0f;
 		}
 
 		// BSSkyShaderProperty fields (SetupGeometry, GetRenderPasses).

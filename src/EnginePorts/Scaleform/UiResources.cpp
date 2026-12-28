@@ -469,7 +469,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 					auto* to = upload.bytes.data() + std::size_t(row) * upload.rowPitch;
 					const auto* source = from + std::size_t(row) * a_image->pitch;
 					if (format == kImageRGB)
-						ExpandRgb(source, to, width);
+						ExpandRgb(source, reinterpret_cast<std::uint8_t*>(to), width);
 					else
 						std::memcpy(to, source, upload.rowPitch);
 				}
