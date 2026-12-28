@@ -740,9 +740,9 @@ namespace DCLF::Features::Grass
 			} else if (!Bind(a_row, &DrawRow::shadowMaskIndex, mask)) {
 				return false;
 			}
-			GrassShared::Collision collision;
+			GrassShared::CollisionConstants collision;
 			if (GrassShared::LatestCollision(collision) && BindCollision(a_row))
-				a_row.Plain().collision = collision.perFrame;
+				a_row.Plain().collision = collision;
 			else
 				a_row.Unbind(&DrawRow::collisionIndex, DescriptorIndex::Sentinel(~0u));
 			return true;

@@ -213,6 +213,16 @@ uint DCLFSequenceObjectWord(DeviceRef a_sequence)
 	return (DCLFDirectFlags & 1u) != 0 ? DCLFObjectWordOverride : DeviceLoad(uint, DeviceRefAdd(a_sequence, 20));
 }
 
+// A pulled draw's vertex stream (DrawSequence's two vertex buffer views at bytes 24 and 40: ref, size, stride).
+DCLFStream DCLFSequenceStream(DeviceRef a_sequence, uint a_stream)
+{
+	const uint4 view = DeviceLoad(uint4, DeviceRefAdd(a_sequence, 24 + a_stream * 16));
+	DCLFStream stream;
+	stream.address = view.xy;
+	stream.stride = view.w;
+	return stream;
+}
+
 // A pulled draw's rows as refs (xy the pipeline row's, zw the material row's), from DrawSequence bytes 4-19: the pipeline row's device
 // address, then the material row's, which the frame record's backings turn into refs (DCLFRefFromBacking, DCLFMaterialRowRef). A
 // direct draw with kDirectFlagRelativeRows holds offsets from the rows' bases its list pushes (DCLFRowBases, refs): the CPU pipeline's

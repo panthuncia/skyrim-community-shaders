@@ -413,9 +413,7 @@ bool GrassCollision::StepSharedWind(const float (&a_eye)[3], float a_waveStep, G
 		return false;
 	Wind::Update();
 	self.AdvanceStormTime(a_waveStep);
-	const GrassWindCB constants = self.StepWindConstants({ a_eye[0], a_eye[1], a_eye[2] });
-	static_assert(sizeof(constants) == sizeof(a_out.constants));
-	std::memcpy(a_out.constants.data(), &constants, sizeof(constants));
+	a_out.constants = self.StepWindConstants({ a_eye[0], a_eye[1], a_eye[2] });
 	a_out.stormTime[0] = static_cast<float>(self.stormTimeExtra);
 	a_out.stormTime[1] = static_cast<float>(self.stormTimeExtraPrev);
 	a_out.followShared = self.settings.WindFollowShared;
@@ -831,10 +829,7 @@ void GrassCollision::EarlyPrepass()
 	// DCLF's grass reads these at the depth commit, later on this thread. They place the texture's cells, so DCLF must draw with this
 	// frame's values: they are published every frame. A draw with an older frame's values reads each cell where the eye was then, and
 	// the grass bends ahead of a moving player.
-	static_assert(sizeof(PerFrame) <= sizeof(GrassShared::Collision::perFrame));
-	GrassShared::Collision published;
-	std::memcpy(published.perFrame.data(), &perFrameData, sizeof(PerFrame));
-	GrassShared::PublishCollision(published);
+	GrassShared::PublishCollision(perFrameData);
 }
 
 void GrassCollision::SetupResources()

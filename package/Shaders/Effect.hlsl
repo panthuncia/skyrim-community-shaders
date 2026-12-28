@@ -72,6 +72,8 @@ struct EffectOrgDraw
 };
 // A TEXCOORD_INDEX draw's indexed texture coordinates (b11, 128 rows) follow its EffectOrgDraw (752 bytes) in the latch.
 #	define EFFECT_ORG_INDEXED_TEXCOORDS 752
+// Particle rows follow those, for a native menu scene's particles.
+#	define EFFECT_ORG_PARTICLE_ROWS (EFFECT_ORG_INDEXED_TEXCOORDS + 128 * 16)
 
 #	include "Common/OrgSceneDraw.hlsli"
 
@@ -383,7 +385,7 @@ float GetProjectedV(float3 worldPosition)
 // A native menu scene's particles (MenuScenesNative.cpp) have no block of their own: their rows follow the draw's indexed texture
 // coordinates in the latch, pulled by the vertex's index in a quad index list.
 #		define EFFECT_ORG_PARTICLES
-float4 ParticleRow(uint a_row) { return asfloat(OrgLatch_EffectDraw.Load4(OrgOffset_EffectDraw + EFFECT_ORG_INDEXED_TEXCOORDS + 2048 + a_row * 16)); }
+float4 ParticleRow(uint a_row) { return asfloat(OrgLatch_EffectDraw.Load4(OrgOffset_EffectDraw + EFFECT_ORG_PARTICLE_ROWS + a_row * 16)); }
 #	elif defined(DCLF_PARTICLE_PULL)
 float4 ParticleRow(uint a_row) { return DCLFPalettes[a_row]; }
 #	endif
@@ -804,13 +806,7 @@ VS_OUTPUT DCLFPulledVertex(uint index, uint a_instance)
 	VS_OUTPUT vsout = DCLFShade(DCLFParticleInput(index));
 #			else
 	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
-	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));  // ref, size, stride
-	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));
-	DCLFStream first, second;
-	first.address = vertexBuffer.xy;
-	first.stride = vertexBuffer.w;
-	second.address = streamBuffer.xy;
-	second.stride = streamBuffer.w;
+	const DCLFStream first = DCLFSequenceStream(sequence, 0), second = DCLFSequenceStream(sequence, 1);
 	VS_OUTPUT vsout = DCLFShade(DCLFPulledInput(index, first, second));
 #			endif
 	vsout.DCLFDrawInstance = a_instance;

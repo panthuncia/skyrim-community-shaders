@@ -67,19 +67,7 @@ public:
 	};
 	STATIC_ASSERT_ALIGNAS_16(BoundingBoxPacked);
 
-	struct alignas(16) PerFrame
-	{
-		float2 PosOffset;              // cell origin in camera model space
-		DirectX::XMUINT2 ArrayOrigin;  // xy: array origin (clipmap wrapping)
-
-		DirectX::XMINT2 ValidMargin;
-		float TimeDelta;
-		uint BoundingBoxCount;
-
-		float CameraHeightDelta;
-		float3 pad0;
-	};
-	STATIC_ASSERT_ALIGNAS_16(PerFrame);
+	using PerFrame = GrassShared::CollisionConstants;
 
 	Settings settings;
 
@@ -152,7 +140,7 @@ public:
 	/** @brief Grass wind strength multiplier: 1 in calm weather, up to 1 + Storm Sway Boost in a full storm. */
 	[[nodiscard]] float GetWindSwayScale() const;
 
-	struct GrassWindCB;
+	using GrassWindCB = GrassShared::WindConstants;
 	/** @brief The grass wind constants for this frame, stepped from the last call's. Once per drawn frame. */
 	GrassWindCB StepWindConstants(const RE::NiPoint3& eyePosition);
 	/** @brief GrassShared's wind source, for DCLF's grass draws. */
@@ -161,7 +149,7 @@ public:
 	void AdvanceStormTime(float a_step);
 
 	// Gust envelope samples for the gust front: this many, spanning +/- this many seconds around now. GrassWind.hlsli reads them with GustSample.
-	static constexpr uint32_t kGustTableSize = 64;
+	static constexpr uint32_t kGustTableSize = GrassShared::WindConstants::kGustSamples;
 	static constexpr float kGustTableHalfWindow = 8.0f;
 	// The shader hard-codes these two numbers in its table lookup (GrassWind.hlsli); change both together.
 	static_assert(kGustTableSize == 64 && kGustTableHalfWindow == 8.0f, "the gust lookup in GrassWind.hlsli must match");
@@ -173,35 +161,6 @@ public:
 	{
 		return -kGustTableHalfWindow + (2.0f * kGustTableHalfWindow) * static_cast<float>(i) / static_cast<float>(kGustTableSize - 1);
 	}
-
-	// DCLF's grass cull reads it from its wind row (GrassCullCS.hlsl), for GrassWind.hlsli.
-	struct alignas(16) GrassWindCB
-	{
-		// Gust strength setting, 0-2: scales the gust envelope the shader looks up per instance.
-		float gust;
-		// Flutter gain (strength and rain; the storm gust peak is divided out): the shake is this times the gust at the instance. Phase now and last frame in radians.
-		float flutter;
-		float flutterPhase;
-		float flutterPrevPhase;
-
-		// Gust front: wind direction (unit) and seconds of delay per world unit along it. 0 = the gust reaches everything at once.
-		float frontDir[2];
-		float frontSecondsPerUnit;
-		// Scale of the rolling ripple, 0-1 (lowered in storms).
-		float rippleScale;
-
-		// The gust envelope at now + (-kGustTableHalfWindow .. +kGustTableHalfWindow) seconds, kGustTableSize samples.
-		float gustTable[kGustTableSize];
-
-		// Storm waves: weight 0-1 (storminess) and irregularity 0-1. The storm wave time is per bucket.
-		float stormWave;
-		float stormVariation;
-		// Last frame's time in seconds: the shader reads last frame's gust this far back in the table (0 = same as now).
-		float gustPrevSeconds;
-		float pad1;
-	};
-	STATIC_ASSERT_ALIGNAS_16(GrassWindCB);
-	static_assert(sizeof(GrassWindCB) == 304 && offsetof(GrassWindCB, gustTable) == 32 && offsetof(GrassWindCB, gustPrevSeconds) == 296);
 
 	// Extra storm wave time, now and last frame.
 	double stormTimeExtra = 0.0;

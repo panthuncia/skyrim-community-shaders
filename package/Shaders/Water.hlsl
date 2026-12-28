@@ -723,19 +723,13 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 }
 #		elif defined(DCLF_PULLED)
 // The deferred ranges' plain draws: SV_VertexID is the geometry's vertex index (the index pool's indices, vertex offset 0), and the
-// draw's sequence holds its geometry's two vertex buffer views (ref, size, stride) at bytes 24 and 40.
+// draw's sequence holds its geometry's two vertex buffer views (DCLFSequenceStream).
 VS_OUTPUT DCLFWaterPulledVertex(uint a_index, uint a_instance)
 {
 	const DeviceRef sequence = DCLFWaterSequence(a_instance);
 	DCLFWaterVertexStatics();
 	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
-	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));
-	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));
-	DCLFStream first, second;
-	first.address = vertexBuffer.xy;
-	first.stride = vertexBuffer.w;
-	second.address = streamBuffer.xy;
-	second.stride = streamBuffer.w;
+	const DCLFStream first = DCLFSequenceStream(sequence, 0), second = DCLFSequenceStream(sequence, 1);
 	VS_OUTPUT vsout = WaterVertex(WaterPulledInput(a_index, first, second));
 	vsout.DCLFDrawInstance = a_instance;
 	return vsout;
