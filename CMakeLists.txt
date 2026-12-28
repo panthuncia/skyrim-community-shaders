@@ -895,6 +895,34 @@ if(CS_D3D12_AGILITY_DLL)
 endif()
 
 # Prebuilt runtimes ship from package/; locally built fork plugins are staged below.
+# The prebuilt upscaling and latency runtimes must be the reviewed files: a new version changes its line in the list with it.
+set(_RUNTIME_HASHES "${CMAKE_SOURCE_DIR}/cmake/runtime-dlls.sha256")
+set_property(
+    DIRECTORY
+    APPEND
+    PROPERTY CMAKE_CONFIGURE_DEPENDS "${_RUNTIME_HASHES}"
+)
+file(STRINGS "${_RUNTIME_HASHES}" _RUNTIME_LINES)
+foreach(_line IN LISTS _RUNTIME_LINES)
+    if(NOT _line MATCHES "^([0-9a-f]+)  (.+)$")
+        message(FATAL_ERROR "Not a sha256sum line in ${_RUNTIME_HASHES}: ${_line}")
+    endif()
+    set(_expected "${CMAKE_MATCH_1}")
+    set(_runtime
+        "${CMAKE_SOURCE_DIR}/package/SKSE/Plugins/CommunityShaders/bin/${CMAKE_MATCH_2}"
+    )
+    if(NOT EXISTS "${_runtime}")
+        message(FATAL_ERROR "Missing runtime: ${_runtime}")
+    endif()
+    file(SHA256 "${_runtime}" _actual)
+    if(NOT _actual STREQUAL _expected)
+        message(
+            FATAL_ERROR
+            "${_runtime} is not the file cmake/runtime-dlls.sha256 lists"
+        )
+    endif()
+endforeach()
+
 # FSR requires the pinned Vulkan runtime to be present and unmodified.
 set(_FFX_VK_RUNTIME
     "${CMAKE_SOURCE_DIR}/package/SKSE/Plugins/CommunityShaders/bin/amd_fidelityfx_vk.dll"
@@ -944,6 +972,8 @@ endif()
 
 # Only stage plugins requested by Streamline initialization. Explicit paths make
 # a missing build output fail package installation instead of silently omitting it.
+# These four come from our Streamline fork, as Develop builds: FSR and XeSS as plugins, and the interposer that loads them. A
+# Production interposer refuses plugins without NVIDIA's signature.
 set(_SL_FORK_DLLS)
 foreach(_plugin IN ITEMS sl.interposer sl.fsr sl.fsr_g sl.xess)
     list(
