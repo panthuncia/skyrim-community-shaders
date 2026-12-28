@@ -59,7 +59,7 @@ namespace Snapshot
 
 	/**
 	* @brief Builds and publishes a frame-only snapshot (FrameSnapshot's id rule): the last snapshot's world data with this frame's
-	* kind, menus, load epoch and events, and a fresh UI stream holder in native. Renderer::Begin, before Adopt, inside Renderer::Lock.
+	* kind, menus, load epoch and events, and a fresh UI stream holder. Renderer::Begin, before Adopt, inside Renderer::Lock.
 	*/
 	void CaptureFrame(FrameSource a_source);
 

@@ -16,7 +16,6 @@
 #include "Features/LightLimitFix/LocalShadowsPasses.h"
 
 #include <Render/Runtime/NullViews.h>
-#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <span>

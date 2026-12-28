@@ -4,9 +4,6 @@
 // the shadow ports (Shadows/Native), each map and the depth pass as Utility draws CS computes, the masks through the shadow
 // mask family. No engine render function runs.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"

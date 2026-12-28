@@ -1,5 +1,4 @@
 #include "Features/PhysicalSky.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 
 #include <cctype>
@@ -436,8 +435,6 @@ bool CloudStormManager::Replacement::Replaces(const RE::BSGeometry* geometry) co
 
 Util::ScreenRect CloudStormSet::ScreenRect(float bottomZ, uint32_t width, uint32_t viewHeight, float2 weatherAltitude, float curvatureRadius) const
 {
-	if (REL::Module::IsVR())
-		return active.empty() ? Util::ScreenRect{} : Util::ScreenRect{ 0, 0, width, viewHeight };
 	const auto camera = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
 	Util::ScreenRect rect;
 	for (const auto& storm : active) {

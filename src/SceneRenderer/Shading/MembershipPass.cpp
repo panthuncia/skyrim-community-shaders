@@ -30,7 +30,6 @@ namespace SceneRenderer
 			// GetRenderPasses' hint: 0 opaque, 2 or 3 decal by whether its alpha blends, 1 blended.
 			a_out.hint = descriptors.opaqueInDecalGroup ? 0u : descriptors.decalGroup ? descriptors.decalGroup + 1 :
 			                                                                            1u;
-			a_out.lodRow = SceneCapture::LodRowOf(a_leaf, &a_port);
 			return true;
 		}
 
@@ -87,7 +86,6 @@ namespace SceneRenderer
 			a_out.passEnum = a_out.technique + 0x4800002Du;
 			a_out.hint = hint;
 			a_out.fading = fading;
-			a_out.lodRow = SceneCapture::LodRowOf(a_leaf, lighting);
 			a_out.sunTest = (sun & 0x2000u) != 0;
 			return true;
 		}

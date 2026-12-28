@@ -7,7 +7,7 @@
 // during the load, so each run can differ. This file keeps the player's last controllers referenced, so a new
 // one never has an address the plugin knows.
 //
-// It also makes the engine call the plugin sets the camera's near distance in, which native doesn't need for itself.
+// It also makes the engine call the plugin sets the camera's near distance in, which CS doesn't need for itself.
 
 namespace Compat::ImprovedCamera
 {

@@ -12,10 +12,10 @@ namespace RenderGraph::Engine::Skeleton
 namespace RenderGraph::Engine::Skeleton::Sites
 {
 	/** @brief True when the skeleton takes the clear: a stage or host runs it. False means the caller calls the context now. */
-	bool TakeColourClear(ID3D11DeviceContext* a_context, ID3D11RenderTargetView* a_view, const FLOAT a_colour[4]);
+	bool TakeColourClear(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4]);
 
 	/** @brief As TakeColourClear. */
-	bool TakeDepthClear(ID3D11DeviceContext* a_context, ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil);
+	bool TakeDepthClear(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil);
 
 	// Clears and copies that reach the immediate context outside the patched sites. Each runs on the graph now.
 	// False lets the context record it. Render owner, never inside an anchor's run.

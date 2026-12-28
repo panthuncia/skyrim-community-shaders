@@ -1,8 +1,5 @@
 // The shadow set: the shadow views' rasterizer states, pipelines, set versions and indirect state.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
@@ -248,7 +245,7 @@ namespace SceneRenderer
 		auto built = std::make_shared<Built>();
 		AddUsage(vertex, false, built->usage[kColorVariant]);
 		AddUsage(pixel, true, built->usage[kColorVariant]);
-		// No vertex input state. It is bound by its draws, not from an execution set.
+		// No vertex input state: the vertex stage pulls its attributes.
 		PipelineDesc desc(a_layout, a_program->vertex, a_program->pixel, a_state.depthFormat);
 		desc.raster.rs.cull = (a_key.rasterFlags & kRasterTwoSided) ? rhi::CullMode::None : a_state.cull;
 		desc.raster.rs.frontCCW = a_state.frontCCW;
@@ -262,7 +259,7 @@ namespace SceneRenderer
 		desc.depth.ds.depthWrite = true;
 		desc.depth.ds.depthFunc = rhi::CompareOp::Less;
 		desc.Create(a_device, built->pipelines[kColorVariant], "shadow");
-		built->discards = FragmentFactsOf(a_program->pixel).defersDepth;
+		built->discards = DefersDepth(a_program->pixel);
 		return built;
 	}
 

@@ -1,5 +1,5 @@
 // Linear Lighting: its material contributor, which writes SpecularColor in the working space as LightingMaterialUpload does,
-// and the working space the other ported upload hooks read.
+// and the working space that the Effect port and the shading rows read.
 
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"

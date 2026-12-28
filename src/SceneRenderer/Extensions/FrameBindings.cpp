@@ -1,6 +1,5 @@
 // The registered frame bindings' values and registers.
 
-// Internal.h first, because volk must precede every Vulkan header in the translation unit.
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"

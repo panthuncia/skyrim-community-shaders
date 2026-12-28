@@ -132,26 +132,8 @@ static sl::Result cs_RecordFrameGenInputs(uint32_t a_renderWidth, uint32_t a_ren
 	auto record = [=](void* a_list, std::span<const ExternalImageInfo> a_infos) {
 		std::array<sl::Resource, 3> resources{};
 		std::array<sl::SubresourceRange, 3> ranges{};
-		for (std::size_t i = 0; i < a_infos.size() && i < resources.size(); ++i) {
-			const auto& info = a_infos[i];
-			if (d3d12) {
-				resources[i] = sl::Resource{ sl::ResourceType::eTex2d, info.native, static_cast<uint32_t>(info.state) };
-			} else {
-				resources[i] = sl::Resource{ sl::ResourceType::eTex2d, info.native, nullptr, reinterpret_cast<void*>(info.view), static_cast<uint32_t>(info.state) };
-				resources[i].width = info.width;
-				resources[i].height = info.height;
-				resources[i].nativeFormat = info.format;
-				resources[i].mipLevels = info.mips;
-				resources[i].arrayLayers = info.layers;
-				resources[i].usage = info.usage;
-				ranges[i].aspectMask = cs_ImageAspect(static_cast<VkFormat>(info.format));
-				ranges[i].baseMipLevel = 0;
-				ranges[i].levelCount = info.mips;
-				ranges[i].baseArrayLayer = 0;
-				ranges[i].layerCount = info.layers;
-				resources[i].next = &ranges[i];
-			}
-		}
+		for (std::size_t i = 0; i < a_infos.size() && i < resources.size(); ++i)
+			cs_DescribeImage(a_infos[i], d3d12, resources[i], ranges[i]);
 		sl::Extent renderExtent{ 0, 0, a_renderWidth, a_renderHeight };
 		sl::Extent outputExtent{ 0, 0, a_outputWidth, a_outputHeight };
 		// Lifecycles that make no copy: the prepare reads the depth and the motion vectors in this list, and the hudless stays as it
@@ -212,48 +194,26 @@ static bool cs_EnsureDLSSGConstants(uint32_t a_displayWidth, uint32_t a_displayH
  * @brief DLSS-G's tags as the UI stage's pass, after the hudless copy (UpscalingPasses::QueueFrameGenInputs): the depth, motion
  * vector and hudless tags on the pass's command list. Each is tagged valid only now, so Streamline copies it in the state the
  * pass declares, and DLSS-G reads the copies at the present. DLSS-G has no evaluate. Everything the recording uses is captured
- * by value, so a replayed recording tags again.
+ * by value, so a replayed recording tags again. False when the frame's pass is not queued.
  */
-static sl::Result cs_RecordDLSSGInputs(uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_displayWidth, uint32_t a_displayHeight,
-	bool* a_queued)
+static bool cs_RecordDLSSGInputs(uint32_t a_renderWidth, uint32_t a_renderHeight, uint32_t a_displayWidth, uint32_t a_displayHeight)
 {
 	using RenderGraph::Engine::Native::ExternalImageInfo;
-	*a_queued = false;
 	sl::FrameToken* token = RenderFrameToken();
 	if (!token)
-		return sl::Result::eOk;
+		return false;
 	static uint32_t s_queuedFrame = UINT32_MAX;
 	const uint32_t frame = g_sl.renderFrameId.load(std::memory_order_acquire);
-	if (s_queuedFrame == frame) {
-		*a_queued = true;
-		return sl::Result::eOk;
-	}
+	if (s_queuedFrame == frame)
+		return true;
 	const sl::ViewportHandle viewport = g_sl.viewport;
 
 	const bool d3d12 = RenderGraph::Backend::IsD3D12();
 	auto record = [=](void* a_list, std::span<const ExternalImageInfo> a_infos) {
 		std::array<sl::Resource, 3> resources{};
 		std::array<sl::SubresourceRange, 3> ranges{};
-		for (std::size_t i = 0; i < a_infos.size() && i < resources.size(); ++i) {
-			const auto& info = a_infos[i];
-			if (d3d12) {
-				resources[i] = sl::Resource{ sl::ResourceType::eTex2d, info.native, static_cast<uint32_t>(info.state) };
-			} else {
-				resources[i] = sl::Resource{ sl::ResourceType::eTex2d, info.native, nullptr, reinterpret_cast<void*>(info.view), static_cast<uint32_t>(info.state) };
-				resources[i].width = info.width;
-				resources[i].height = info.height;
-				resources[i].nativeFormat = info.format;
-				resources[i].mipLevels = info.mips;
-				resources[i].arrayLayers = info.layers;
-				resources[i].usage = info.usage;
-				ranges[i].aspectMask = cs_ImageAspect(static_cast<VkFormat>(info.format));
-				ranges[i].baseMipLevel = 0;
-				ranges[i].levelCount = info.mips;
-				ranges[i].baseArrayLayer = 0;
-				ranges[i].layerCount = info.layers;
-				resources[i].next = &ranges[i];
-			}
-		}
+		for (std::size_t i = 0; i < a_infos.size() && i < resources.size(); ++i)
+			cs_DescribeImage(a_infos[i], d3d12, resources[i], ranges[i]);
 		sl::Extent renderExtent{ 0, 0, a_renderWidth, a_renderHeight };
 		sl::Extent displayExtent{ 0, 0, a_displayWidth, a_displayHeight };
 		std::array<sl::ResourceTag, 3> tags{
@@ -269,15 +229,14 @@ static sl::Result cs_RecordDLSSGInputs(uint32_t a_renderWidth, uint32_t a_render
 		return true;
 	};
 	if (!UpscalingPasses::Get().QueueFrameGenInputs("Streamline DLSS-G inputs", std::move(record)))
-		return sl::Result::eOk;
+		return false;
 	static std::once_flag logged;
 	std::call_once(logged, [] { logger::info("[Streamline] DLSS-G's inputs are the UI stage's pass"); });
-	*a_queued = true;
 	s_queuedFrame = frame;
-	return sl::Result::eOk;
+	return true;
 }
 
-bool Streamline::EvaluateFSRFrameGen(bool a_hudless,
+void Streamline::EvaluateFSRFrameGen(bool a_hudless,
 	uint32_t a_renderWidth, uint32_t a_renderHeight,
 	uint32_t a_outputWidth, uint32_t a_outputHeight,
 	float a_jitterX, float a_jitterY)
@@ -285,15 +244,15 @@ bool Streamline::EvaluateFSRFrameGen(bool a_hudless,
 	// The UI stage's pass records the prepare after the hudless copy, inside the stage's epoch, on frame generation's own viewport.
 	// The interpolation runs at the present.
 	if (!initialized || !featureFSRFG)
-		return false;
+		return;
 	if (!a_hudless) {
 		NoteFrameGenSkip("no hudless colour");
-		return false;
+		return;
 	}
 
-	if (!UpscalingPasses::Get().RecordsFrameGenInputs()) {
+	if (!UpscalingPasses::Get().IsActive()) {
 		NoteFrameGenSkip("the graph holds no inputs pass");
-		return false;
+		return;
 	}
 	bool queued = false;
 	const sl::Result res = cs_RecordFrameGenInputs(a_renderWidth, a_renderHeight, a_outputWidth, a_outputHeight, a_jitterX, a_jitterY, &queued);
@@ -304,7 +263,6 @@ bool Streamline::EvaluateFSRFrameGen(bool a_hudless,
 		s_loggedRes = res;
 		logger::info("[Streamline] FSR FG-prepare (UI stage pass) result={} render={}x{}", static_cast<int>(res), a_renderWidth, a_renderHeight);
 	}
-	return res == sl::Result::eOk && queued;
 }
 
 bool Streamline::EnsureFSRFGPresentState()
@@ -549,7 +507,7 @@ void Streamline::TagDLSSGResources(bool a_hudless, uint32_t a_renderWidth, uint3
 
 	// Every gameplay frame has its constants, tagged or not.
 	const bool constants = cs_EnsureDLSSGConstants(a_displayWidth, a_displayHeight, a_jitterX, a_jitterY);
-	if (!a_hudless || !UpscalingPasses::Get().RecordsFrameGenInputs()) {
+	if (!a_hudless || !UpscalingPasses::Get().IsActive()) {
 		cs_NoteDlssgTagSkip("the graph holds no hudless colour");
 		ClearDLSSGTags();
 		return;
@@ -564,9 +522,7 @@ void Streamline::TagDLSSGResources(bool a_hudless, uint32_t a_renderWidth, uint3
 		ClearDLSSGTags();
 		return;
 	}
-	bool queued = false;
-	(void)cs_RecordDLSSGInputs(a_renderWidth, a_renderHeight, a_displayWidth, a_displayHeight, &queued);
-	if (queued) {
+	if (cs_RecordDLSSGInputs(a_renderWidth, a_renderHeight, a_displayWidth, a_displayHeight)) {
 		g_sl.dlssgTaggedThisFrame = true;
 		cs_NoteDlssgTagSkip(nullptr);
 	} else {

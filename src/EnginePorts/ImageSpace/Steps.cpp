@@ -209,7 +209,6 @@ namespace RenderGraph::Engine::ImageSpace
 		spec->permutation = a_desc.permutation;
 		auto& key = spec->key;
 		key.effect = static_cast<std::uint32_t>(effect);
-		key.compute = info.compute;
 		key.output = name(a_desc.output);
 		key.output1 = a_desc.output1 ? name(a_desc.output1) : -1;
 		key.output2 = a_desc.output2 ? name(a_desc.output2) : -1;
@@ -271,14 +270,17 @@ namespace RenderGraph::Engine::ImageSpace
 				spec->format1 = format(a_desc.output1, spec->output1);
 			if (spec->output2)
 				spec->format2 = format(a_desc.output2, spec->output2);
-			const auto shift = a_desc.output.mip == AnchorPasses::kAllMips ? 0u : a_desc.output.mip;
-			const float width = static_cast<float>((std::max)(spec->width >> shift, 1u));
-			const float height = static_cast<float>((std::max)(spec->height >> shift, 1u));
 			spec->latchViewport = a_desc.area != StepArea::Full && !info.geometry && !info.vertexStage;
-			key.viewport = OriginViewport(width, height);
 		}
 		WantSpecProgram(*spec);
 		return spec;
+	}
+
+	void AllRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows)
+	{
+		for (std::uint32_t entry = 0; entry < a_part.count; ++entry)
+			if (const auto row = a_part.RowOf(entry); row < 256)
+				a_rows[row / 64] |= 1ull << (row % 64);
 	}
 
 	bool RowOn(Frame::SegmentId a_segment, std::uint32_t a_row)
@@ -312,20 +314,19 @@ namespace RenderGraph::Engine::ImageSpace
 		return desc;
 	}
 
-	bool StageStep(PostClient& a_client, std::uint32_t a_entry, const Spec* a_spec, std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups)
+	void StageStep(PostClient& a_client, std::uint32_t a_entry, const Spec* a_spec, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
 	{
 		auto& state = IS();
 #if !defined(CS_RELEASE_PROFILE)
 		if (a_spec)
 			CheckSizeRows(*a_spec, a_effect);
 #endif
-		Pending pending{ .entry = a_entry, .compute = a_compute, .groups = a_groups };
+		Pending pending{ .entry = a_entry, .compute = kEffects[a_effect].compute, .groups = a_groups };
 		std::vector<std::shared_ptr<const void>> blocks;
-		StepSource::StepConstants(pending, blocks, a_spec, a_effect, a_compute);
+		StepSource::StepConstants(pending, blocks, a_spec, a_effect);
 		a_client.batch.push_back(std::move(pending));
 		for (auto& block : blocks)
 			state.postKeep.push_back(std::move(block));
 		++state.taken;
-		return true;
 	}
 }

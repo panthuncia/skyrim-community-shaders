@@ -170,13 +170,6 @@ namespace DCLF::Integrations::SubsurfaceScattering
 				rect.right = std::min(rect.right, whole.right);
 				rect.bottom = std::min(rect.bottom, whole.bottom);
 			}
-
-			static bool wholeLogged = false, rectLogged = false;
-			if (unknown && !std::exchange(wholeLogged, true))
-				logger::info("[DCLF] subsurface scattering runs over the whole render size: {} ({} skin objects; logged once)", unknown, frameSkin.size());
-			else if (!unknown && skinRects.count && !std::exchange(rectLogged, true))
-				logger::info("[DCLF] subsurface scattering runs over {} rects of {}x{}, the first {}x{} at {},{} ({} skin objects; logged once)", skinRects.count,
-					whole.right, whole.bottom, skinRects.rects[0].Width(), skinRects.rects[0].Height(), skinRects.rects[0].left, skinRects.rects[0].top, frameSkin.size());
 			return skinRects;
 		}
 

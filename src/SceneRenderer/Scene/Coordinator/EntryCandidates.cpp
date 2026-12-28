@@ -7,18 +7,13 @@
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 
-#include <array>
-#include <atomic>
-#include <map>
-#include <numeric>
-
 namespace SceneRenderer::Scene
 {
 	namespace
 	{
-		/** @brief Runs across the pool from the scene task, since nothing writes the coordinator's state meanwhile. */
+		/** @brief Runs across the pool, since nothing writes the coordinator's state meanwhile. */
 		template <class Scope, class Verdict>
-		void DirtyVerdicts(bool a_parallel, std::size_t a_count, std::vector<std::pair<bool, std::uint64_t>>& a_out, Scope&& a_scope, Verdict&& a_verdict)
+		void DirtyVerdicts(std::size_t a_count, std::vector<std::pair<bool, std::uint64_t>>& a_out, Scope&& a_scope, Verdict&& a_verdict)
 		{
 			a_out.resize(a_count);
 			auto run = [&](std::size_t a_begin, std::size_t a_end) {
@@ -27,10 +22,7 @@ namespace SceneRenderer::Scene
 				for (std::size_t i = a_begin; i < a_end; ++i)
 					a_out[i] = a_verdict(i);
 			};
-			if (a_parallel)
-				::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.EntryCandidates.Verdicts", a_count, 128, run);
-			else
-				run(0, a_count);
+			::RenderGraph::Frame::SharedExecutor().ParallelFor("CS.DCLF.Scene.EntryCandidates.Verdicts", a_count, 128, run);
 		}
 
 		/** @brief Gives a released geometry a row again in the entry that holds its root. Repeats until none is left. */
@@ -143,7 +135,7 @@ namespace SceneRenderer::Scene
 			entriesDirty.erase(std::unique(entriesDirty.begin(), entriesDirty.end()), entriesDirty.end());
 			const bool switchNodes = Extensions::ParentAdmits(Api::EngineParent::Switch, Api::ParentLeaves::SelectedLeaves);
 			std::vector<std::pair<bool, std::uint64_t>> verdicts;
-			DirtyVerdicts(inSceneTask, entriesDirty.size(), verdicts, [this] { return ShardScope(*this, true); }, [&](std::size_t a_index) {
+			DirtyVerdicts(entriesDirty.size(), verdicts, [this] { return ShardScope(*this, true); }, [&](std::size_t a_index) {
 				bool candidate = false;
 				// A sum of hashes, so a geometry listed again at the end changes nothing.
 				std::uint64_t signature = 0;
@@ -166,10 +158,7 @@ namespace SceneRenderer::Scene
 			for (std::size_t i = 0; i < entriesDirty.size(); ++i) {
 				const auto* root = entriesDirty[i];
 				const auto [candidate, signature] = verdicts[i];
-				bool written = false;
-				if (candidate ? entryCandidateSet.insert(root).second : entryCandidateSet.erase(root) != 0) {
-					written = true;
-				}
+				bool written = candidate ? entryCandidateSet.insert(root).second : entryCandidateSet.erase(root) != 0;
 				if (candidate) {
 					const auto [slot, inserted] = ownSignature.try_emplace(root, signature);
 					if (!inserted && slot->second != signature) {
@@ -183,7 +172,7 @@ namespace SceneRenderer::Scene
 				if (written) {
 					const auto dependents = candidate ? rootDependents.find(root) : rootDependents.end();
 					const bool listed = dependents != rootDependents.end();
-					entryTable.Set(root, listed ? &dependents->second : nullptr, candidateVersions, [&](RE::BSGeometry* a_geometry) { return std::pair{ FindObject(a_geometry), OwnVerdictOf(a_geometry) }; }, listed ? planOf(root) : nullptr);
+					entryTable.Set(root, listed ? &dependents->second : nullptr, candidateVersions, geometryOf, listed ? planOf(root) : nullptr);
 				}
 			}
 			entriesDirty.clear();
@@ -196,7 +185,7 @@ namespace SceneRenderer::Scene
 			[&](const RE::NiAVObject* a_root) {
 				const auto dependents = rootDependents.find(a_root);
 				const bool listed = dependents != rootDependents.end();
-				entryTable.Set(a_root, listed ? &dependents->second : nullptr, candidateVersions, [&](RE::BSGeometry* a_geometry) { return std::pair{ FindObject(a_geometry), OwnVerdictOf(a_geometry) }; }, listed ? planOf(a_root) : nullptr);
+				entryTable.Set(a_root, listed ? &dependents->second : nullptr, candidateVersions, geometryOf, listed ? planOf(a_root) : nullptr);
 			});
 		if (entryTable.changed || !entryCandidates)
 			entryCandidates = entryTable.Publish(entryCandidatesGeneration, publicationSequence + 1, [this](const RE::NiAVObject* a_root) { return OwnedRoot(a_root); });

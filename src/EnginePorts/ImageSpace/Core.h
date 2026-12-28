@@ -24,7 +24,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -111,8 +110,6 @@ namespace RenderGraph::Engine::ImageSpace
 		std::uint32_t targets = 1;  // render targets, or a dispatch's UAVs
 		// SAO composite only. Adds s9 and the six feature resources CS headers read.
 		bool features = false;
-		// The effect keeps the viewport the previous effect left, so each shape implies the full-target one.
-		bool keepsViewport = false;
 		// Draws its own geometry, not the quad. Its vertex stage pulls it by device address from the latch.
 		bool geometry = false;
 		bool vertexStage = false;
@@ -170,17 +167,16 @@ namespace RenderGraph::Engine::ImageSpace
 		{ Effects::ISWaterDisplacementClearSimulation, "ISWaterDisplacementClearSimulation", "ISWaterDisplacement.hlsl", 0, 0, 0 },
 		{ Effects::ISWaterDisplacementTexOffset, "ISWaterDisplacementTexOffset", "ISWaterDisplacement.hlsl", 1, 0b1, 1 },
 		{ Effects::ISWaterWadingHeightmap, "ISWaterWadingHeightmap", "ISWaterDisplacement.hlsl", 1, 0b1, 1 },
-		{ Effects::ISWaterDisplacementWadingRipple, "ISWaterDisplacementWadingRipple", "ISWaterDisplacement.hlsl", 0, 0, 0, 0, false, 1, false,
-			false, true },
+		{ Effects::ISWaterDisplacementWadingRipple, "ISWaterDisplacementWadingRipple", "ISWaterDisplacement.hlsl", 0, 0, 0, 0, false, 1, false, true },
 		{ Effects::ISCompositeVolumetricLighting, "ISCompositeVolumetricLighting", "ISCompositeLensFlareVolumetricLighting.hlsl", 2, 0b01, 2 },
 		// Lens flares (SE 100274, in RenderWorldPostProcess). The visibility pass reads depth and writes a texel per light into
 		// kLENSFLAREVIS. Each sprite draws the engine's sprite quad: t0 is its loaded texture, read by heap index, t1 the visibility.
 		{ Effects::ISLensFlareVisibility, "ISLensFlareVisibility", "LensFlare.hlsl", 1, 0b1, 1, 0, false },
-		{ Effects::ISLensFlare, "ISLensFlare", "ISLensFlare.hlsl", 2, 0b11, 1, 0, false, 1, false, false, true, true, false, 0b01 },
+		{ Effects::ISLensFlare, "ISLensFlare", "ISLensFlare.hlsl", 2, 0b11, 1, 0, false, 1, false, true, true, false, 0b01 },
 		{ Effects::ISSAOCameraZ, "ISSAOCameraZ", "ISSAOCameraZ.hlsl", 1, 0b1, 1 },
 		{ Effects::ISMinify, "ISMinify", "ISSAOMinify.hlsl", 1, 0b1, 1 },
 		{ Effects::ISMinifyContrast, "ISMinifyContrast", "ISSAOMinify.hlsl", 1, 0b1, 1 },
-		{ kFocusDepthEffect, "FocusDepthCS", "RenderGraph/FocusDepthCS.hlsl", 1, 0b1, 0, 0, true, 1, false, false, false, false, false, 0, true },
+		{ kFocusDepthEffect, "FocusDepthCS", "RenderGraph/FocusDepthCS.hlsl", 1, 0b1, 0, 0, true, 1, false, false, false, false, 0, true },
 		{ Effects::ISSAORawAO, "ISSAORawAO", "ISSAORawAO.hlsl", 4, 0b1111, 4 },
 		{ Effects::ISSAORawAONoTemporal, "ISSAORawAONoTemporal", "ISSAORawAO.hlsl", 4, 0b0011, 4 },
 		{ Effects::ISSAOBlurH, "ISSAOBlurH", "ISSAOBlur.hlsl", 1, 0b1, 1 },
@@ -199,10 +195,10 @@ namespace RenderGraph::Engine::ImageSpace
 		{ Effects::ISDepthOfField, "ISDepthOfField", "ISDepthOfField.hlsl", 5, 0b01111, 5, 0, false },
 		{ Effects::ISDepthOfFieldFogged, "ISDepthOfFieldFogged", "ISDepthOfField.hlsl", 5, 0b01111, 5, 0, false },
 		{ Effects::ISDepthOfFieldMaskedFogged, "ISDepthOfFieldMaskedFogged", "ISDepthOfField.hlsl", 5, 0b10111, 5, 0, false },
-		{ Effects::ISDistantBlur, "ISDistantBlur", "ISDepthOfField.hlsl", 5, 0b01111, 5, 0, false, 1, false, true },
-		{ Effects::ISDistantBlurFogged, "ISDistantBlurFogged", "ISDepthOfField.hlsl", 5, 0b01111, 5, 0, false, 1, false, true },
-		{ Effects::ISDistantBlurMaskedFogged, "ISDistantBlurMaskedFogged", "ISDepthOfField.hlsl", 5, 0b10111, 5, 0, false, 1, false, true },
-		{ Effects::ISRefraction, "ISRefraction", "ISRefraction.hlsl", 2, 0b11, 2, 0, false, 1, false, true },
+		{ Effects::ISDistantBlur, "ISDistantBlur", "ISDepthOfField.hlsl", 5, 0b01111, 5, 0, false },
+		{ Effects::ISDistantBlurFogged, "ISDistantBlurFogged", "ISDepthOfField.hlsl", 5, 0b01111, 5, 0, false },
+		{ Effects::ISDistantBlurMaskedFogged, "ISDistantBlurMaskedFogged", "ISDepthOfField.hlsl", 5, 0b10111, 5, 0, false },
+		{ Effects::ISRefraction, "ISRefraction", "ISRefraction.hlsl", 2, 0b11, 2, 0, false },
 		{ Effects::ISRadialBlur, "ISRadialBlur", "ISRadialBlur.hlsl", 1, 0b1, 1, 0, false },
 		{ Effects::ISRadialBlurMedium, "ISRadialBlurMedium", "ISRadialBlur.hlsl", 1, 0b1, 1, 0, false },
 		{ Effects::ISRadialBlurHigh, "ISRadialBlurHigh", "ISRadialBlur.hlsl", 1, 0b1, 1, 0, false },
@@ -218,7 +214,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// t0 image, t1 water history, t2 motion vectors, t3 depth, t4 water mask. Writes kMAIN and the next history.
 		{ Effects::ISWaterBlend, "ISWaterBlend", "ISWaterBlend.hlsl", 5, 0b11111, 5, 0, false, 2 },
 		// Water.hlsl's UNDERWATERMASK form over the engine's own geometry.
-		{ Effects::ISUnderwaterMask, "ISUnderwaterMask", "Water.hlsl", 0, 0, 0, 0, false, 1, false, false, true },
+		{ Effects::ISUnderwaterMask, "ISUnderwaterMask", "Water.hlsl", 0, 0, 0, 0, false, 1, false, true },
 		// t0 image, t1 history, t2 motion vectors, t3 depth, t4 TAA mask, t5 alpha. Writes the image and the next history.
 		{ Effects::ISTemporalAA, "ISTemporalAA", "ISTemporalAA.hlsl", 6, 0b111111, 6, 0, false, 2 },
 		// Vanilla's water form, in the world TAA's place with bTAAWater: the world form's slots, then t5 the normals (water in z)
@@ -226,10 +222,10 @@ namespace RenderGraph::Engine::ImageSpace
 		{ Effects::ISTemporalAA_Water, "ISTemporalAA_Water", "ISTemporalAA.hlsl", 7, 0x7F, 7, 0, false, 3 },
 		{ Effects::ISLocalMap, "ISLocalMap", "ISLocalMap.hlsl", 1, 0b1, 1, 0, false },
 		// Sixteen loaded tint masks, read by heap index from the latch.
-		{ Effects::ISAlphaBlend, "ISAlphaBlend", "ISAlphaBlend.hlsl", 16, 0xFFFF, 16, 0, false, 1, false, false, false, false, false, 0xFFFF },
-		{ Effects::ISMap, "ISMap", "ISMap.hlsl", 0, 0, 0, 0, false, 1, false, false, false, false, true },
-		{ Effects::ISNoiseScrollAndBlend, "ISNoiseScrollAndBlend", "ISNoise.hlsl", 0, 0, 0, 0, false, 1, false, false, false, false, true },
-		{ Effects::ISNoiseNormalmap, "ISNoiseNormalmap", "ISNoise.hlsl", 0, 0, 0, 0, false, 1, false, false, false, false, true },
+		{ Effects::ISAlphaBlend, "ISAlphaBlend", "ISAlphaBlend.hlsl", 16, 0xFFFF, 16, 0, false, 1, false, false, false, false, 0xFFFF },
+		{ Effects::ISMap, "ISMap", "ISMap.hlsl", 0, 0, 0, 0, false, 1, false, false, false, true },
+		{ Effects::ISNoiseScrollAndBlend, "ISNoiseScrollAndBlend", "ISNoise.hlsl", 0, 0, 0, 0, false, 1, false, false, false, true },
+		{ Effects::ISNoiseNormalmap, "ISNoiseNormalmap", "ISNoise.hlsl", 0, 0, 0, 0, false, 1, false, false, false, true },
 	});
 
 	/** @brief An engine blend state packed by value from its four blend-table fields. kNoBlend for a dispatch. */
@@ -258,20 +254,8 @@ namespace RenderGraph::Engine::ImageSpace
 		std::array<std::uint32_t, kMaxSlots> address{};
 		std::array<std::uint32_t, kMaxSlots> filter{};
 		std::uint32_t blend = kNoBlend;
-		bool compute = false;
-		// Viewport as float bits. Values within 1/64 of a pixel snap to it.
-		std::array<std::uint32_t, 6> viewport{};
 		std::int32_t depth = -1;
 		std::uint32_t depthMode = 0, stencilMode = 0, stencilRef = 0;
-		bool scissored = false;
-		std::array<std::int32_t, 4> scissor{};
-
-		auto Tie() const
-		{
-			return std::tie(effect, output, output1, output2, inputs, address, filter, blend, compute, viewport, depth, depthMode, stencilMode, stencilRef, scissored, scissor);
-		}
-		bool operator<(const ShapeKey& a_other) const { return Tie() < a_other.Tie(); }
-		bool operator==(const ShapeKey& a_other) const { return Tie() == a_other.Tie(); }
 	};
 
 	struct Spec
@@ -347,10 +331,8 @@ namespace RenderGraph::Engine::ImageSpace
 
 	struct EffectScope
 	{
-		const RE::BSImagespaceShader* shader = nullptr;
 		std::size_t effect = 0;
 		bool covered = false;
-		bool compute = false;
 		std::string_view refusal{};  // why a covered effect's call cannot be a step, a literal. Empty when it can
 	};
 
@@ -365,7 +347,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	struct ImageSpaceState
 	{
-		bool installed = false;
 		bool on = false;  // set by Setup, whose failures are fatal
 		bool flushing = false;
 		std::unordered_map<const void*, std::int32_t> effectOf;
@@ -409,8 +390,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/** @brief Render owner. The covered effect of an engine shader object, or -1. The capture looks a few effects up with ManagerShader. */
 	std::int32_t EffectOf(const RE::BSImagespaceShader* a_shader);
-
-	std::int32_t EffectNamed(std::string_view a_name);
 
 	/**
 	* @brief The engine target an SRV reads, as an input name, or -1. A mip view target (a field view of one mip of another target)
@@ -517,12 +496,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/** @brief Once a frame, on the render owner's first ImageSpace call. */
 	void BeginFrame();
-
-	/** @brief Values within 1/64 of a pixel snap to it, as ReadViewport snaps the engine's. */
-	float SnapToPixel(float a_value);
-
-	/** @brief Snapped as ReadViewport snaps the engine's. */
-	std::array<std::uint32_t, 6> OriginViewport(float a_width, float a_height);
 
 	/** @brief The CS stages' ImageSpace clients. */
 	enum class PostPart : std::uint8_t

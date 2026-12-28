@@ -989,7 +989,6 @@ namespace DCLF
 
 		static bool HasWindow(ID3D11ShaderResourceView* a_view) { return WindowOf(a_view) != nullptr; }
 
-		/** @brief An entry for a_view that the registry's lookups do not find. Call under the registry lock. */
 		static ViewKind KindOfView(ID3D11ShaderResourceView& a_view)
 		{
 			D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
@@ -1010,6 +1009,7 @@ namespace DCLF
 			}
 		}
 
+		/** @brief An entry for a_view that the registry's lookups do not find. Call under the registry lock. */
 		static std::shared_ptr<Entry> MakeEntry(const std::shared_ptr<Registry>& a_registry, const ImportContext& a_context, ID3D11ShaderResourceView* a_view)
 		{
 			auto entry = a_context.cleanup->Make<Entry>();

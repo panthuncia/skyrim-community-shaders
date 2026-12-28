@@ -2,7 +2,7 @@
 
 // Forward: DCLF's blended objects, sorted back to front and drawn at the main pass's blended draw point, plus refraction geometry drawn into the refraction normals. Both run in the forward epoch.
 // Core owns the parts other features share: the forward ranges, the sort, and the shared epoch's submission.
-// The CPU pipeline's forward site draws both, in either pipeline.
+// The CPU pipeline's forward site draws both.
 // See dclf-architecture.md, "The forward epoch".
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

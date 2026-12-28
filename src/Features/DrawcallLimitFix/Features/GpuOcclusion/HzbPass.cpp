@@ -1,6 +1,5 @@
 // Switches Core's depth pyramids on and rebuilds the main view's from the main depth in the depth epoch, with OMS's HZB pass.
 
-// Main/Resources.h first: volk must precede every Vulkan header of the translation unit.
 #include "Features/DrawcallLimitFix/Features/GpuOcclusion/GpuOcclusion.h"
 #include "SceneRenderer/Extensions/DepthPyramid.h"
 #include "SceneRenderer/Extensions/PassContext.h"

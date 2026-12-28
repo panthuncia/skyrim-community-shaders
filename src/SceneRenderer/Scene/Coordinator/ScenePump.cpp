@@ -19,9 +19,6 @@
 
 #include <algorithm>
 #include <format>
-#include <ranges>
-#include <sstream>
-#include <type_traits>
 
 namespace SceneRenderer
 {
@@ -126,7 +123,7 @@ namespace SceneRenderer::Scene
 		static auto* pump = &::RenderGraph::Frame::MakeLane(
 			{ "DCLF scene pass", ::RenderGraph::Frame::Executor::Scene, org::async::TaskDispatch::Controlled },
 			[this] { ScenePass(); });
-		// A returned retirement does not wake, since that could wake a pass whose drop returns the next one.
+		// In the world a returned retirement does not wake, since that could wake a pass whose drop returns the next one.
 		scenePump.store(pump, std::memory_order_release);
 		Snapshot::Holders::SetWaker(Snapshot::Holders::Side::SceneLane, [] { WakeScenePass(SceneWake::Holders); });
 		// Catches what was pushed before the pump existed.
@@ -282,7 +279,7 @@ namespace SceneRenderer::Scene
 		key.words = { tablesGeneration, tables.changeLog.End(), tables.geometryLog.End(), tables.materialLog.End(), tables.extrasBlockLog.End(),
 			tables.versionCounter, tables.constantsStamp, tables.families.StampSum(), tables.objects.size(), tables.geometries.size(),
 			tables.pipelines.size(), tables.materials.size(), entryCandidatesGeneration, setCommitToggles,
-			constantsPostStats.pipelinesApplied, tables.streamStamp };
+			tables.streamStamp };
 		key.lookups = lookups.ChangeKey();
 		key.catalog = lookupsCatalog.get();
 		return key;
@@ -304,10 +301,6 @@ namespace SceneRenderer::Scene
 		publishForced = false;
 	}
 
-}
-
-namespace SceneRenderer::Scene
-{
 	bool Coordinator::RegisterHolders()
 	{
 		namespace H = ::Snapshot::Holders;

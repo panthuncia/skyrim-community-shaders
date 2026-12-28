@@ -86,7 +86,7 @@ menu use, `Thread::Game` for engine data and what a game hook writes. It returns
 ## Before you open a pull request
 
 - [ ] It builds, and the shader builds for every backend.
-- [ ] It works on Vulkan and on D3D12 (the menu's graphics API setting, or the test configurations `native-vulkan` and `native-d3d12`).
+- [ ] It works on Vulkan and on D3D12 (the menu's graphics API setting, or `CS_ORG_NATIVE_BACKEND=d3d12`).
 - [ ] It works after a resolution or upscaler change, a loading screen and a cell change.
 - [ ] Turning it off in the menu removes its effect. Settings save and load.
 - [ ] A GPU-heavy feature can be switched off by the user.

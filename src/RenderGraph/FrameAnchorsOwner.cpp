@@ -1,8 +1,5 @@
 // Frame anchors: which thread is the main thread, and which thread owns rendering.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "RenderGraph/FrameAnchorsInternal.h"
 
 #include "Diagnostics/History/MenuTimes.h"

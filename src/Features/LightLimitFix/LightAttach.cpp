@@ -18,10 +18,9 @@ namespace LightAttach
 	{
 		// The per-frame dynamic light call: inlined in ShadowSceneNode::ProcessQueuedLights on AE (same offset on 1.6 and 1.7).
 		constexpr std::uintptr_t kDynamicEnableCallOffset = 0x6E2;
-		// On SE 1.5.97 and VR 1.4.15 the same call sits in ShadowSceneNode::PurgeStaleLights, which the address library does not cover on VR.
+		// On SE 1.5.97 the same call sits in ShadowSceneNode::PurgeStaleLights.
 		constexpr std::uintptr_t kSePurgeEnableCallRva = 0x12BE843;
-		constexpr std::uintptr_t kVrPurgeEnableCallRva = 0x12FC2C3;
-		// Longest run of frames an unchanged light skips its walk; the fork measured 600 within 0.4 ms of 60.
+		// Longest run of frames an unchanged light skips its walk. A longer one saves hardly any more.
 		constexpr std::uint32_t kRefreshFrames = 60;
 
 		std::mutex trackerLock;
@@ -132,7 +131,7 @@ namespace LightAttach
 	{
 		const auto callSite = REL::Module::IsAE() ?
 		                          REL::RelocationID(99701, 106335).address() + kDynamicEnableCallOffset :
-		                          REL::Offset(REL::Module::IsVR() ? kVrPurgeEnableCallRva : kSePurgeEnableCallRva).address();
+		                          REL::Offset(kSePurgeEnableCallRva).address();
 		// Another plugin's hook here (e.g. Shadow Scene Node Crash Fix) is kept as the next link, so its guard still runs on walks.
 		const bool hooked = Util::VersionedRelocation::IsCallHookedByPlugin(callSite);
 		if (!hooked && !Util::VersionedRelocation::IsCallTo(callSite, REL::RelocationID(99708, 106342).address())) {

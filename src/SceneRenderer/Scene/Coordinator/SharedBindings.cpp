@@ -168,51 +168,49 @@ namespace SceneRenderer::Scene
 			lookups.pipelines.resize(tables.pipelines.size());
 		// Only the masks that may have moved. Every used one when a row's bindings moved.
 		auto* frameMask = FrameGlobals::Current().shadowMaskHeld.get();
-		{
-			auto& w = sb.work;
-			bool sweep = false;
-			// The shadow mask's view names a new image after a resize (GpuTextures::NoteViewChanged), so its import was superseded.
-			sweep |= !a_relocated.complete || (frameMask && std::ranges::find(a_relocated.views, frameMask) != a_relocated.views.end());
-			const std::size_t rowsSeen = sb.techniqueSeen.size();
-			sb.techniqueSeen.resize(tables.techniqueConstants.size(), 0);
-			for (std::size_t r = 0; r < tables.techniqueConstants.size(); ++r) {
-				const std::uint32_t version = tables.techniqueConstants[r].valid ? tables.techniqueConstants[r].bindingVersion : 0u;
-				sweep |= r < rowsSeen && sb.techniqueSeen[r] != version;
-				sb.techniqueSeen[r] = version;
-			}
-			const auto& used = tables.usedPipelineBits;
-			sb.usedSeen.resize(used.size(), 0);
-			for (std::size_t word = 0; word < used.size(); ++word) {
-				for (std::uint64_t added = used[word] & ~sb.usedSeen[word]; added; added &= added - 1)
-					sb.MarkMask(static_cast<std::uint32_t>(word * 64 + std::countr_zero(added)));
-				sb.usedSeen[word] = used[word];
-			}
-			auto stands = [&](std::uint32_t a_slot) {
-				const auto& mask = sb.masks[a_slot];
-				const auto& technique = tables.TechniqueOf(a_slot).value;
-				auto* view = technique.shadowMask ? technique.shadowMaskTexture : nullptr;
-				const auto& entry = lookups.pipelines[a_slot];
-				return mask.settled && mask.wanted == technique.shadowMask && entry.shadowMaskView == view && !MaskSuperseded(lookups, entry);
-			};
-			auto resolve = [&](std::uint32_t a_slot) {
-				if (a_slot >= tables.pipelines.size() || !tables.PipelineUsed(a_slot) || !tables.TechniqueConstantsValid(a_slot))
-					return;  // marked again when used (the used set) or valid (its row's version moves)
-				++w.masksChecked;
-				w.masksResolved += ResolveMaskBinding(a_slot, frameMask) ? 1 : 0;
-				if (!stands(a_slot))
-					sb.MarkMask(a_slot);  // asked for, or held on its previous view: looked up again next pass
-			};
-			const auto dirty = std::exchange(sb.dirty, {});
+		auto& w = sb.work;
+		bool sweep = false;
+		// The shadow mask's view names a new image after a resize (GpuTextures::NoteViewChanged), so its import was superseded.
+		sweep |= !a_relocated.complete || (frameMask && std::ranges::find(a_relocated.views, frameMask) != a_relocated.views.end());
+		const std::size_t rowsSeen = sb.techniqueSeen.size();
+		sb.techniqueSeen.resize(tables.techniqueConstants.size(), 0);
+		for (std::size_t r = 0; r < tables.techniqueConstants.size(); ++r) {
+			const std::uint32_t version = tables.techniqueConstants[r].valid ? tables.techniqueConstants[r].bindingVersion : 0u;
+			sweep |= r < rowsSeen && sb.techniqueSeen[r] != version;
+			sb.techniqueSeen[r] = version;
+		}
+		const auto& used = tables.usedPipelineBits;
+		sb.usedSeen.resize(used.size(), 0);
+		for (std::size_t word = 0; word < used.size(); ++word) {
+			for (std::uint64_t added = used[word] & ~sb.usedSeen[word]; added; added &= added - 1)
+				sb.MarkMask(static_cast<std::uint32_t>(word * 64 + std::countr_zero(added)));
+			sb.usedSeen[word] = used[word];
+		}
+		auto stands = [&](std::uint32_t a_slot) {
+			const auto& mask = sb.masks[a_slot];
+			const auto& technique = tables.TechniqueOf(a_slot).value;
+			auto* view = technique.shadowMask ? technique.shadowMaskTexture : nullptr;
+			const auto& entry = lookups.pipelines[a_slot];
+			return mask.settled && mask.wanted == technique.shadowMask && entry.shadowMaskView == view && !MaskSuperseded(lookups, entry);
+		};
+		auto resolve = [&](std::uint32_t a_slot) {
+			if (a_slot >= tables.pipelines.size() || !tables.PipelineUsed(a_slot) || !tables.TechniqueConstantsValid(a_slot))
+				return;  // marked again when used (the used set) or valid (its row's version moves)
+			++w.masksChecked;
+			w.masksResolved += ResolveMaskBinding(a_slot, frameMask) ? 1 : 0;
+			if (!stands(a_slot))
+				sb.MarkMask(a_slot);  // asked for, or held on its previous view: looked up again next pass
+		};
+		const auto dirty = std::exchange(sb.dirty, {});
+		for (const std::uint32_t slot : dirty)
+			if (slot < sb.masks.size())
+				sb.masks[slot].listed = false;
+		if (sweep) {
+			++w.maskSweeps;
+			Tables::ForEachBit(tables.usedPipelineBits, resolve);
+		} else {
 			for (const std::uint32_t slot : dirty)
-				if (slot < sb.masks.size())
-					sb.masks[slot].listed = false;
-			if (sweep) {
-				++w.maskSweeps;
-				Tables::ForEachBit(tables.usedPipelineBits, resolve);
-			} else {
-				for (const std::uint32_t slot : dirty)
-					resolve(slot);
-			}
+				resolve(slot);
 		}
 	}
 

@@ -13,12 +13,9 @@
 namespace DCLF::Portals
 {
 	/**
-	 * @brief PortalTestAt on the CPU: 1 in view, 0 culled, -1 no program.
+	 * @brief PortalTestAt on the CPU for the main camera's programs, at word 0: 1 in view, 0 culled, -1 no program.
 	 * a_nodeFlags bits: always-draw 11, preprocessed 12, preprocess-hidden 20. A member's query passes 0.
 	 */
-	int PortalTestCpuAt(std::span<const std::uint32_t> a_words, std::size_t a_baseWord, std::uint32_t a_program, const float a_centre[3], float a_radius,
-		std::uint32_t a_nodeFlags);
-	/** @brief PortalTestCpu for the main camera's programs, at word 0. */
 	int PortalTestCpu(std::span<const std::uint32_t> a_programs, std::uint32_t a_program, const float a_centre[3], float a_radius, std::uint32_t a_nodeFlags);
 
 	/**

@@ -233,7 +233,7 @@ namespace RenderGraph::Engine::Targets
 	namespace detail
 	{
 		/**
-		* @brief Native, at DeclareSet: SizesFor must give what the engine's set gives. The first set is checked as made; then the engine's
+		* @brief At DeclareSet: SizesFor must give what the engine's set gives. The first set is checked as made; then the engine's
 		* set runs again at other sizes with the create detours only recording (Probing), and the screen size, the level count and the
 		* render target manager's property tables are put back. A target sized otherwise by one rule at every size (another plugin's
 		* change) gets that rule; any other difference is fatal, naming the targets. Main thread, before the render thread starts.

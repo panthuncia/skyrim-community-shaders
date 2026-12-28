@@ -1,8 +1,6 @@
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "RenderGraph/Native/Native.h"
 
-#include "Utils/Switches.h"
-
 #include "EnginePorts/Pipeline/StateConversion.h"
 #include "Globals.h"
 #include "Utils/Logging.h"
@@ -40,7 +38,6 @@ namespace RenderGraph::Engine::Pipeline
 	{
 		return Describe<BlendDescription>(a_object, [](BlendDescription& a_description) {
 			BlendFromD3D11(a_description.d3d, a_description.rhi, a_description.error);
-			a_description.readsBlendFactor = ReadsBlendFactor(a_description.d3d);
 			a_description.dualSource = UsesDualSource(a_description.d3d);
 		});
 	}
@@ -56,7 +53,6 @@ namespace RenderGraph::Engine::Pipeline
 	{
 		return Describe<RasterDescription>(a_object, [](RasterDescription& a_description) {
 			a_description.rhi = RasterFromD3D11(a_description.d3d);
-			a_description.scissorEnable = a_description.d3d.ScissorEnable != FALSE;
 		});
 	}
 

@@ -55,23 +55,6 @@ namespace SceneRenderer::Draws
 		const SetupPrograms::Compute kShadowViews{ "DCLF shadow views", [] { return BuildDrawsDesc(L"ShadowViews"); } };
 		const SetupPrograms::Compute kForwardSort{ "DCLF forward sort",
 			[] { return ComputeProgram::Desc{ .source = kForwardSortShader, .constantWords = kForwardSortConstantWords, .defines = SequenceDefines() }; } };
-		// OMS's scatter, built for DrawSequence: each class's first slot is staged in instanceCount and its first sort key in
-		// firstInstance, and the sorted sequences get 1 and 0 back there.
-		const SetupPrograms::Compute kSortScatter{ "DCLF draw sort", [] {
-													  const org::services::SortScatterLayout layout{ .rankBits = kSortRankBits,
-														  .ranges = true,
-														  .rangeSlotWord = static_cast<std::uint32_t>(offsetof(DrawSequence, instanceCount)),
-														  .rangeKeyWord = static_cast<std::uint32_t>(offsetof(DrawSequence, firstInstance)),
-														  .rangeSlotValue = 1,
-														  .rangeKeyValue = 0 };
-													  return ComputeProgram::Desc{ .source = org::services::kSortScatterShader, .constantWords = kSortSequencesConstantWords, .defines = org::services::SortScatterDefines(layout) };
-												  } };
-		const SetupPrograms::Compute kBlockScan{ "DCLF draw sort", [] {
-													return ComputeProgram::Desc{ .source = org::services::kPrefixSumShader, .entry = org::services::kPrefixSumBlockScanEntry, .constantWords = org::services::kPrefixSumConstantWords };
-												} };
-		const SetupPrograms::Compute kBlockOffsets{ "DCLF draw sort", [] {
-													   return ComputeProgram::Desc{ .source = org::services::kPrefixSumShader, .entry = org::services::kPrefixSumBlockOffsetsEntry, .constantWords = org::services::kPrefixSumConstantWords };
-												   } };
 		const SetupPrograms::Compute kVisibilityEvents{ "DCLF visibility events",
 			[] { return ComputeProgram::Desc{ .source = kVisibilityEventsShader, .constantWords = kVisibilityEventsConstantWords }; } };
 
@@ -428,7 +411,6 @@ namespace SceneRenderer::Draws
 			a_next.passStats = a_from.passStats;
 			a_next.forwardSort = a_from.forwardSort;
 			a_next.graphBuffers = a_from.graphBuffers;
-			a_next.sort = a_from.sort;
 			a_next.depthCommitted = a_from.depthCommitted;
 			a_next.views = a_from.views;
 		}
@@ -473,7 +455,7 @@ namespace SceneRenderer
 		// A new display size: main resources for it are being made off the render thread or are with the builds already
 		// (FollowDisplaySize). The frame takes them with the first scene made for them, and runs these until then.
 		const auto followed = [&](std::uint32_t a_width, std::uint32_t a_height) { return target.Width == a_width && target.Height == a_height; };
-		if (sameShape && !Scene::FrameView::Get().NotDrawingYet() &&
+		if (sameShape && Scene::FrameView::Get().EverDrew() &&
 			((pendingResources && followed(pendingResources->width, pendingResources->height)) || (sizing && followed(sizing->width, sizing->height))))
 			return true;
 		// Once DCLF draws, its graphs and snapshot hold these resources. Only a display size change carries new ones.
@@ -551,9 +533,10 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::FollowDisplaySize()
 	{
-		// Before DCLF draws, Setup makes the resources again at the colour pass's size.
+		// Before DCLF first draws, Setup makes the resources again at the colour pass's size. After that also a frame that draws no world
+		// (a load) follows the size, so the next world's first scene is made for it.
 		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host || !resources || Scene::FrameView::Get().NotDrawingYet())
+		if (!host || !resources || !Scene::FrameView::Get().EverDrew())
 			return;
 		namespace Vars = RenderGraph::Frame::Vars;
 		// The colour pass's size: kMAIN's (Vars::WorldSize).
@@ -663,9 +646,6 @@ namespace SceneRenderer
 		a_state.dispatchSignature = CreateDispatchSignature(a_device, a_state.buildDraws->layout->GetHandle());
 		if (!a_state.dispatchSignature)
 			return NotReady(7, "the BuildDraws dispatch signature could not be created");
-		// BuildDraws appends in thread order, so without a sort by pipeline nearly every sequence would switch pipeline.
-		a_state.sort = DrawSort::Create(std::make_shared<const org::services::PrefixSumPrograms>(org::services::PrefixSumPrograms{ kBlockScan.Get(), kBlockOffsets.Get() }), kSortScatter.Get(),
-			firstLayout.sequenceDraws);
 		const GrowableSpec bucketWords{ .extent = { 0, 4, 4 }, .policy = org::services::GrowthPolicy::Doubling(64) };
 		a_state.zBucketCounts[0] = MakeVersioned(CreateWords(64, true, "cs.dclf.z.bucket-counts"), bucketWords);
 		a_state.zBucketCounts[1] = MakeVersioned(CreateWords(64, true, "cs.dclf.z.bucket-counts2"), bucketWords);
@@ -879,22 +859,16 @@ namespace SceneRenderer
 		return true;
 	}
 
-	void IndirectDraws::Impl::ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets, std::uint32_t a_classes,
-		std::uint32_t a_classMapWords)
+	void IndirectDraws::Impl::ReserveMainLatch(std::uint32_t a_cascades, std::uint32_t a_shadowVolumes, std::uint32_t a_buckets, std::uint32_t a_classMapWords)
 	{
 		auto& latches = producer.latches;
 		auto& layout = latches.main;
-		if (!latches.mainLaidOut || (a_cascades <= layout.cascades && a_shadowVolumes <= layout.shadowVolumes && a_buckets <= layout.buckets && a_classes <= layout.classes &&
+		if (!latches.mainLaidOut || (a_cascades <= layout.cascades && a_shadowVolumes <= layout.shadowVolumes && a_buckets <= layout.buckets &&
 										a_classMapWords <= layout.classMapWords))
 			return;
-		if (a_classes > layout.classes) {
-			const std::uint32_t grown = org::services::GrowthPolicy::Doubling(16).NextAs(layout.classes, a_classes);
-			logger::info("[DCLF] state classes in the main latch: {} grown to {}", layout.classes, grown);
-			layout.classes = grown;
-		}
 		if (a_classMapWords > layout.classMapWords) {
 			const std::uint32_t grown = org::services::GrowthPolicy::Doubling(256).NextAs(layout.classMapWords, a_classMapWords);
-			logger::info("[DCLF] set indices in the main latch's class map: {} grown to {}", layout.classMapWords, grown);
+			logger::info("[DCLF] words in the main latch's bucket map: {} grown to {}", layout.classMapWords, grown);
 			layout.classMapWords = grown;
 		}
 		if (a_buckets > layout.buckets) {

@@ -77,7 +77,6 @@ namespace SceneRenderer
 	{
 		// The frame whose build point already ran at Renderer::Begin.
 		std::uint64_t s_buildPointFrame = 0;
-		// DCLF's scene source (RegisterSceneSource).
 		// Render owner: IndirectDraws::SceneRecordedFrames at the last Begin.
 		std::uint64_t s_sceneRecordedSeen = 0;
 
@@ -99,6 +98,14 @@ namespace SceneRenderer
 		{
 			static auto* returns = new SceneReturns;
 			return *returns;
+		}
+
+		/** @brief Raises Returns().taken to a_serial. */
+		void NoteTaken(std::uint64_t a_serial)
+		{
+			auto& taken = Returns().taken;
+			for (std::uint64_t seen = taken.load(std::memory_order_acquire); a_serial > seen && !taken.compare_exchange_weak(seen, a_serial, std::memory_order_acq_rel);) {
+			}
 		}
 	}
 
@@ -209,10 +216,7 @@ namespace SceneRenderer
 			}
 		source.taken = [](const std::shared_ptr<const void>& a_scene) {
 			IndirectDraws::Get().SceneTaken(a_scene);
-			auto& taken = Returns().taken;
-			const std::uint64_t serial = IndirectDraws::SerialOf(a_scene);
-			for (std::uint64_t seen = taken.load(std::memory_order_acquire); serial > seen && !taken.compare_exchange_weak(seen, serial, std::memory_order_acq_rel);) {
-			}
+			NoteTaken(IndirectDraws::SerialOf(a_scene));
 		};
 		source.adopt = [](const std::shared_ptr<const void>& a_scene) { IndirectDraws::Get().InstallScene(a_scene); };
 		source.drop = [](const std::shared_ptr<const void>& a_scene, Revision::FragmentDrop a_why, std::string_view a_text, std::span<const std::uint32_t> a_epochs) {
@@ -364,6 +368,7 @@ namespace SceneRenderer
 		ScenePassWakeBatch wakes;
 		// Both halves at the frame start point, after the frame's Begin: a frame on one thread.
 		MakeTicket(Snapshot::LastGameId(), false);
+		EndWorldBefore(*gameTicket);
 		RenderTicket(gameTicket);
 		// The rest of the driver's game half reads the update's globals, not the render side's adopted ones.
 		FrameGlobals::BeginGameHalf(ticket->globals);
@@ -407,8 +412,18 @@ namespace SceneRenderer
 		}
 	}
 
+	void FrameDriver::EndWorldBefore(const FrameTicket& a_ticket)
+	{
+		namespace H = ::Snapshot::Holders;
+		if (H::EndsDue(H::Scope::World, H::Side::Render) && H::Current(a_ticket.world))
+			H::RunEnds(H::Scope::World, H::Side::Render);
+	}
+
 	void FrameDriver::ExpectTicket(std::shared_ptr<const FrameTicket> a_ticket)
 	{
+		// Before this render's Begin adopts the new world's first scene, which the ends would drop with the old one's.
+		if (a_ticket)
+			EndWorldBefore(*a_ticket);
 		expected = std::move(a_ticket);
 	}
 
@@ -454,6 +469,7 @@ namespace SceneRenderer
 		const Snapshot::EngineReads::CaptureScope capture;
 		auto t = std::make_shared<FrameTicket>();
 		t->snapshot = a_snapshot;
+		t->world = ::Snapshot::Holders::WorldStamp();
 		// Start a load's hold before anything checks whether a load screen is up.
 		LoadHold::OnFrameStart();
 		LoadedCapture::Update();
@@ -583,7 +599,7 @@ namespace SceneRenderer
 		auto& draws = IndirectDraws::Get();
 		// Each render has its own scene step: the epochs' once-a-frame guards and commits are keyed by it.
 		view.StepRender(t.sceneStep, first);
-		// Native: the render side reads what its ticket's game half installed, not what a newer game half installs meanwhile.
+		// The render side reads what its ticket's game half installed, not what a newer game half installs meanwhile.
 		view.AdoptInstalledFrame(t.installed);
 		FrameGlobals::Adopt(t.globals);
 		{
@@ -705,9 +721,7 @@ namespace SceneRenderer
 	{
 		const std::uint64_t serial = IndirectDraws::SerialOf(a_fragment.value);
 		IndirectDraws::Get().ScenePassedOver(a_fragment.value);
-		auto& taken = Returns().taken;
-		for (std::uint64_t seen = taken.load(std::memory_order_acquire); serial > seen && !taken.compare_exchange_weak(seen, serial, std::memory_order_acq_rel);) {
-		}
+		NoteTaken(serial);
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::make_shared<RenderGraph::Frame::Revision::Fragment>(std::move(a_fragment)));
 	}
 
@@ -842,7 +856,7 @@ namespace SceneRenderer
 		static std::uint32_t reportedFrame = ~0u;
 		if (const std::uint32_t frame = Scene::FrameView::Get().SceneStep(); std::exchange(reportedFrame, frame) != frame)
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::RenderThreadReport{ frame });
-		// Native's render thread leaves the load screen note to the game half (each ticket's), which owns the scene pass's load state
+		// The render thread leaves the load screen note to the game half (each ticket's), which owns the scene pass's load state
 		// and the switch events' thread.
 		if (!RenderGraph::Engine::Native::RenderThread::OnRenderThread())
 			Scene::FrameView::Get().NoteLoadingScreen(Scene::FrameView::LoadingScreenInFrame());

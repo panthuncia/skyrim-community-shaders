@@ -22,7 +22,7 @@ This page says what exists, who owns it and in what order it runs. Other pages:
 | Frame anchors           | `src/RenderGraph/FrameAnchors.h`       | The points in a frame where a feature's passes run.                                               |
 | The recipe              | `src/RenderGraph/Frame/RecipeTable.h`  | The whole frame as one table: stages in order, their steps, and the clients each step holds.      |
 | Frame revisions         | `src/RenderGraph/Frame/Revision.h`     | How sizes, settings and graphs change between two frames.                                         |
-| Native mode             | `src/RenderGraph/Native/`              | The device, the D3D11 stand-ins, the present, the render thread's loop.                           |
+| The device and present  | `src/RenderGraph/Native/`              | The device, the D3D11 stand-ins, the present, the render thread's loop.                           |
 | Engine ports            | `src/EnginePorts/`                     | The engine's own rendering on the graph: targets, textures, buffers, ImageSpace, Scaleform, Bink. |
 
 ## How a frame runs
@@ -79,42 +79,15 @@ An import or a version may only change at that adoption point. Anywhere else it 
 
 An epoch that fails to build, prepare or submit stops the game (`RenderGraph::Fatal`) with the epoch's name and the error. A stage's failed build also
 names its clients. A frame that would otherwise be drawn wrongly, such as work no stage took, is a **tap error**
-(`src/RenderGraph/Frame/FrameDriver.h`). It stops the game only in builds with `CS_STOP_ON_MISMATCH`: Dev-Fast, the lab builds made from it, and Debug.
+(`src/RenderGraph/Frame/FrameDriver.h`). It stops the game only in builds with `CS_STOP_ON_MISMATCH`: Dev-Fast and Debug.
 Every build that may reach a player (`ALL`, `PR`, `Release`, and so everything CI makes) leaves the work out, logs the error and shows a warning in
 the menu. `CS_ORG_MISMATCH_FATAL=0` or `=1` overrides that for a run.
 
 ## Frame anchors: attaching feature passes
 
 A feature attaches its passes to an anchor. The feature's group of passes is a _client_, declared once at setup with `Frame::DeclareClient` and named
-at a step in the recipe table. [org-passes.md](./org-passes.md) shows how. The anchors, roughly in frame order:
-
-| Anchor                                  | Where it runs                                                                               |
-| --------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `ReflectionsPrepass`                    | `Deferred::ReflectionsPrepasses`: each reflection cubemap render                            |
-| `SkyReflections`                        | a reflection face's sky, once per face (DCLF's sky)                                         |
-| `EngineShadowClear`, `EngineFrameClear` | the engine's shadow and frame target clears                                                 |
-| `EarlyPrepass`                          | `Deferred::EarlyPrepasses`, after the shadow maps                                           |
-| `EngineDepthCopy`                       | the engine's copies of the main depth to `kPOST_ZPREPASS_COPY`                              |
-| `DepthDone`                             | after the depth prepass, for Terrain Blending                                               |
-| `Prepass`                               | `Deferred::PrepassPasses`, before the main pass's first opaque batch                        |
-| `Sky`                                   | the main pass's sky, drawn just before DCLF's opaque draws                                  |
-| `DeferredPasses`                        | `Deferred::DeferredPasses`, after the final depth copy                                      |
-| `DeferredComposite`                     | the deferred composite                                                                      |
-| `PostComposite`                         | the end of `Deferred::DeferredPasses`, for Effects11's rays                                 |
-| `EngineDraws`                           | engine draws the graph makes: shadow masks, water, precipitation, blood, menu scenes, glare |
-| `EngineCopy`                            | the engine's copy of `kMAIN` that refraction reads                                          |
-| `EngineQueries`                         | the sun's occlusion queries                                                                 |
-| `ImageSpace`                            | batches of the engine's ImageSpace effects                                                  |
-| `VolumetricLighting`                    | the engine's volumetric lighting, once a frame                                              |
-| `PostProcessing`                        | before the upscaler                                                                         |
-| `Upscale`                               | the upscaler and the change to display size                                                 |
-| `Tonemap`                               | the tonemap, with the FX runtime's and Post Processing's effects                            |
-| `FrameGeneration`                       | after the end-of-frame effects: the frame without interface, frame generation's inputs      |
-| `Interface`                             | each Scaleform display                                                                      |
-| `Present`                               | CS's present hook, before the overlay                                                       |
-| `Overlay`                               | CS's ImGui frame                                                                            |
-| `HDROutput`                             | HDR's output composite                                                                      |
-| `Capture`                               | screenshots                                                                                 |
+at a step in the recipe table. [org-passes.md](./org-passes.md) shows how. The anchors and where each
+runs are in `enum class Anchor` (`src/RenderGraph/FrameAnchors.h`).
 
 `EngineQueries` is apart from `EngineDraws` because a query heap is reset and resolved in the pass: a client that runs without drawing would overwrite
 counts nobody read yet.
@@ -149,7 +122,7 @@ to `FrameAnchors::HoldForRun`, which lets go when the GPU is done.
 
 An SDK's GPU work (Streamline, FSR, XeSS) is recorded inside a graph pass, into the pass's own list. The pass binds the graph's descriptor heaps again
 afterwards. Do new SDK work the same way. An SDK that reads descriptor heaps in a command buffer of its own, right behind an epoch that binds heaps,
-computed from wrong descriptors on NVIDIA. Its output changed from frame to frame while its inputs were right, and an idle device hid it.
+reads wrong descriptors on NVIDIA.
 
 `RenderGraphRuntime::EmitCommands` records commands outside any epoch, between full barriers. It is for the few things that cannot be a pass.
 
@@ -203,11 +176,11 @@ So a memory block with one written resource in it is never given back. Allocate 
 ## Hazard: driver frees on a thread the GPU waits for
 
 **Rule.** ORG's host thread and the render thread never free driver memory. Frees go to the runtime's deleter thread (`org::Runtime::RetireDetached`,
-`DestroyDetached`).
+`DestroyDetached`). The one exception is an allocation that would otherwise end the game: the memory gate (`src/RenderGraph/MemoryWait.h`) then
+retires finished resources on the thread that asked.
 
 **Why.** On Windows, freeing a GPU address can wait for the GPU inside the kernel. The GPU may be waiting for a timeline value that only later work
-gives, and the host thread or the render thread prepares that work. A free on either one is then a deadlock. It showed on AMD's driver, when many old
-graphs' resources retired in one frame.
+gives, and the host thread or the render thread prepares that work. A free on either one is then a deadlock.
 
 For the same reason a deletion waits for more than ORG's own queues: values signalled outside ORG are noted with `Runtime::NoteExternalPoint`, and a
 batch is not sealed while a submission holds values it has not published (`Runtime::AssignmentScope`).
@@ -223,7 +196,7 @@ allocations.
 **What the driver does.** Shaders get textures as descriptor indices in root constants. The driver makes versions of a shader with the constants'
 values built in. After a size change our lists push the new textures' indices, and the driver can still run a version with the old ones. The shader
 then reads a destroyed texture and the device is lost. In a build with `CS_GPU_LEDGER`, `ORG_GPU_LEDGER=2` with `ORG_GPU_LEDGER_HANDLES=1` shows the
-pushed words in the device loss report: only new indices, and a fault on an old texture. It has not been seen on Vulkan or other vendors.
+pushed words in the device loss report: only new indices, and a fault on an old texture.
 
 **The workaround**, only on NVIDIA with D3D12 (`OpenRenderGraph/DriverWorkarounds.h`): a revision that changes the display or render size makes its
 new textures and buffers in the descriptor slots of the ones they replace. An index that is built in then names the new texture. The slots may only be
@@ -255,9 +228,9 @@ timed as a whole unless `CS_ORG_RECORDING_TIMESTAMPS=1`. Upload lists are not in
 
 To see what the graph executes (passes, barriers, waits between queues), use the [schedule inspector](./render-graph-schedule.md).
 
-## Native mode
+## The device, startup and the present
 
-CS makes the device, answers the engine's D3D11 calls and presents. This is the only mode; the code is in `src/RenderGraph/Native/`.
+CS makes the device, answers the engine's D3D11 calls and presents. The code is in `src/RenderGraph/Native/`.
 
 ### Startup
 
@@ -294,7 +267,7 @@ for the swap chain's frame-latency object, because D3D12's Present does not wait
 Other plugins may draw overlays through D3D11. They get a side device, DXVK on Vulkan and D3D11On12 on D3D12 (`src/EnginePorts/Tripwire/ForeignDraws.h`). What
 they draw goes into a texture that CS draws over the frame.
 
-### Native mode on D3D12
+### On D3D12
 
 The Graphics API menu, or `CS_ORG_NATIVE_BACKEND=d3d12`, picks D3D12. The rest of the code is the same, except:
 
@@ -336,7 +309,7 @@ The objects in the engine's `ID3D11*` fields are tripwire handles (`src/EnginePo
 interfaces and returns its description. Every other method fails harmlessly and logs its caller once, as module and offset, so the log's tripwire
 lines name code that still expects a real D3D11 device. `CS_ORG_TRIPWIRE_LOG=1` adds reports with counts.
 
-- A wrapping handle has another object behind it and forwards calls to it. The device, context and swap chain wrap nothing; native mode answers them.
+- A wrapping handle has another object behind it and forwards calls to it. The device, context and swap chain wrap nothing; CS answers them.
 - `Tripwire::GraphResourceOf(pointer)` gives the ORG resource behind a handle.
 - The last release can come from any thread. The ORG resource goes through `ReleaseAfterGpu`, so the memory outlives the GPU's use.
 - Never give a handle to another D3D11 device, such as the one for other plugins' overlays. It takes the object for one of its own class and crashes.

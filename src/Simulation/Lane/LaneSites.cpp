@@ -10,7 +10,6 @@
 #include "Features/CameraLatencyFix/UpdateChain.h"
 #include "RenderGraph/Fatal.h"
 #include "Utils/FrameTiming.h"
-#include "Utils/Runtime.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <array>
@@ -284,9 +283,6 @@ namespace Simulation::Lane
 	{
 		g_frameAnimTime = reinterpret_cast<float*>(REL::RelocationID(516940, 403447).address());
 		g_complex = reinterpret_cast<std::uint32_t*>(REL::RelocationID(516932, 403438).address());
-		// The sites, struct offsets and job lists are for these runtimes.
-		if (!Util::Runtime::In(Util::Runtime::kAll))
-			RenderGraph::Fatal("simulation lane", fmt::format("it was checked on {}, and this game is {}", Util::Runtime::Names(Util::Runtime::kAll), REL::Module::get().version().string()));
 
 		struct Site
 		{

@@ -65,9 +65,9 @@ namespace SceneRenderer::SkinPartitionWatch
 			.side = H::Side::Any,
 			.count = [] { std::lock_guard lock(holderLock); return H::Count{ .items = holders.size() }; },
 			.holds = "a geometry whose skin partition the main thread's next check reads",
-			.end = [] { Release(TakeHolders()); } });
+			.end = &CheckHolders });
 		// A sampling job still under way at the world's end can name one more, and no frame checks it then.
-		[[maybe_unused]] const bool g_outOfWorldDrain = H::AddOutOfWorldDrain(H::Side::Game, [] { Release(TakeHolders()); });
+		[[maybe_unused]] const bool g_outOfWorldDrain = H::AddOutOfWorldDrain(H::Side::Game, &CheckHolders);
 
 		void Publish() { watchedCount.store(static_cast<std::uint32_t>(watched.size()), std::memory_order_relaxed); }
 

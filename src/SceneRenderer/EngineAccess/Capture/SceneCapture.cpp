@@ -753,17 +753,4 @@ namespace SceneRenderer::SceneCapture
 		c.materialsUncounted = materialsUncounted.exchange(0, std::memory_order_relaxed);
 		return c;
 	}
-
-	std::uint32_t LodRowOf(const LeafView& a_leaf, const PropertyRecord* a_property)
-	{
-		const auto* fadeNode = a_property && a_property->fadeNode ? a_leaf.FadeNodeOf(a_property) : nullptr;
-		if (!a_leaf.node || !(a_leaf.node->flags & static_cast<std::uint32_t>(RE::NiAVObject::Flag::kMeshLOD)) || !fadeNode)
-			return 3;
-		return fadeNode->fadeLevel;
-	}
-
-	std::uint32_t LodRowOf(const RE::BSRenderPass& a_pass)
-	{
-		return a_pass.LODMode.index + (a_pass.LODMode.singleLevel ? 4u : 0u);
-	}
 }

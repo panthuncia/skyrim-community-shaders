@@ -1,5 +1,3 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "Features/ExtendedMaterials/TerrainVTPasses.h"
 
@@ -39,7 +37,6 @@
 #include <cmath>
 #include <cstring>
 #include <format>
-#include <mutex>
 #include <set>
 
 namespace

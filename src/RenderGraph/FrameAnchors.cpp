@@ -1,9 +1,6 @@
 // Frame anchors: the recipe table's stages as the anchors read them, client registration, the anchors' shared state,
 // and the graph extension that puts each stage's passes into its builds.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameAnchorsInternal.h"
 #include "RenderGraph/FrameClock.h"

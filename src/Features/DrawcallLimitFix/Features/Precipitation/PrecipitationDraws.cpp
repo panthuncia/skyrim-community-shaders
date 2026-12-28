@@ -2,9 +2,6 @@
 // The client is the sun stage's first step, and the pass records its draws at execution.
 // The client is declared at setup and registered by the next frame revision.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Precipitation/Precipitation.h"
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
@@ -267,9 +264,9 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 		return client ? client->inputs.Resolve(a_id, a_index) : Family::InputResult::NotListed;
 	}
 
-	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building)
+	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
 	{
-		return GetState().programs.Get(a_key, a_shader, a_building);
+		return GetState().programs.Get(a_key, a_building);
 	}
 
 	void Keep(Family::Owners&& a_owners)

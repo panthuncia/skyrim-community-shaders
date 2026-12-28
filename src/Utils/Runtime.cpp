@@ -21,13 +21,4 @@ namespace Util::Runtime
 		}
 		return out.empty() ? std::string("no runtime") : out;
 	}
-
-	bool Gate(std::string_view a_port, Set a_checked)
-	{
-		if (In(a_checked))
-			return true;
-		logger::info("[{}] not installed: its engine sites are checked on {} only, and this game is {}{}", a_port, Names(a_checked),
-			REL::Module::get().version().string("."), REL::Module::IsVR() ? " (VR)" : "");
-		return false;
-	}
 }

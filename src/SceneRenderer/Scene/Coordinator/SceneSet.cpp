@@ -139,9 +139,8 @@ namespace SceneRenderer::Scene
 	void Coordinator::LeaveSet(std::uint32_t a_slot, std::uint8_t a_lost, bool a_partner)
 	{
 		// A claim is the whole object, so losing any phase loses all of them.
-		if (a_slot < setPhasesNext.size() && (setPhasesNext[a_slot] & a_lost))
-			a_lost = setPhasesNext[a_slot];
 		if (a_slot < setPhasesNext.size() && (setPhasesNext[a_slot] & a_lost)) {
+			a_lost = setPhasesNext[a_slot];
 			setPhasesNext[a_slot] &= static_cast<std::uint8_t>(~a_lost);
 			// The set's phases are keyed by base geometry, and are this slot's only while it owns that geometry.
 			if (const auto* geometry = a_slot < setGeometry.size() ? setGeometry[a_slot] : nullptr; geometry && setBuilding) {
@@ -329,18 +328,12 @@ namespace SceneRenderer::Scene
 					waiting(why);
 					member = false;
 				}
-				std::uint32_t slotWhy = 0;
-				if (member && !IndirectDraws::Get().ViewSlotReady(view, &tables, &lookups, lookupsCatalog.get(), a_slot, &slotWhy)) {
+				if (member && !IndirectDraws::Get().ViewSlotReady(view, &tables, &lookups, lookupsCatalog.get(), a_slot)) {
 					waiting(8);
 					member = false;
 				}
 				if (!member)
 					phases &= static_cast<std::uint8_t>(~entry.phase);
-				if (!member) {
-					d.rootViewHeld = true;
-					d.heldWhyCount = d.whyCount;
-					d.rootViewSlotWhy = slotWhy;
-				}
 			} else if (!IndirectDraws::Get().ViewSlotReady(view, &tables, &lookups, lookupsCatalog.get(), a_slot)) {
 				// The reflection's faces need the slot's forward pipeline in the catalog the revision resolves from.
 				waiting(8);
@@ -888,7 +881,6 @@ namespace SceneRenderer::Scene
 		++pumpStats.published;
 		// Deltas first, so whoever adopts the publication finds its node on the log.
 		deltas.publication = publication->sequence;
-		deltas.commitFrame = publication->commitFrame;
 		deltas.eventNs = publication->eventNs;
 		deltas.eventFrame = publication->eventFrame;
 		deltas.stamp = passWorld;
@@ -978,7 +970,6 @@ namespace SceneRenderer::Scene
 	void Coordinator::RunSceneWork()
 	{
 		// A record bound in this pass is committed in it and published with it or the next publishing pass.
-		inSceneTask = true;
 		const auto workStart = std::chrono::steady_clock::now();
 		{
 			DCLF_ZONE("CS.DCLF.Scene.TakeAheadContext");
@@ -1017,7 +1008,7 @@ namespace SceneRenderer::Scene
 			}
 			DCLF_ZONE("CS.DCLF.Scene.ApplyGateOutcomes");
 			if (applied)
-				ComponentsChannelKeys(Api::ChannelApply::AfterBatch);
+				ComponentsChannelKeys(Api::ChannelApply::AfterBatch, nullptr);
 		}
 		// Out of the world no frame runs the walk that frees slots, and no publication takes the open batch. The first pass after the
 		// end resets the tables as at a load (EndWorldTables), and the batch is closed here. It goes once the publications made before are let go, which the frame side does when
@@ -1033,7 +1024,6 @@ namespace SceneRenderer::Scene
 		}
 		if (!full) {
 			++pumpStats.eventsOnly;
-			inSceneTask = false;
 			return;
 		}
 		{
@@ -1085,7 +1075,6 @@ namespace SceneRenderer::Scene
 		}
 		[[maybe_unused]] const double workMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - workStart).count();
 		TracyPlot("CS.DCLF.SceneWorkMs", workMs);
-		inSceneTask = false;
 	}
 
 	void Coordinator::EndWorldTables()
@@ -1288,7 +1277,6 @@ namespace SceneRenderer::Scene
 		void ForUnpublished(SceneTables& a_left, SceneTables& a_right, Column&& a_column)
 		{
 			a_column(a_left.objectSeen, a_right.objectSeen);
-			a_column(a_left.geometryTemplate, a_right.geometryTemplate);
 			a_column(a_left.geometrySlots, a_right.geometrySlots);
 			a_column(a_left.pipelineSlots, a_right.pipelineSlots);
 			a_column(a_left.materialSlots, a_right.materialSlots);
@@ -1321,12 +1309,6 @@ namespace SceneRenderer::Scene
 		}
 
 		template <class Member>
-		void ForPipelineFamily(SceneTables& a_left, SceneTables& a_right, Member&& a_member)
-		{
-			SceneTables::PipelineFamily(a_left, a_right, a_member);
-		}
-
-		template <class Member>
 		void ForConstantsFamily(SceneTables& a_left, SceneTables& a_right, Member&& a_member)
 		{
 			a_member(a_left.pipelineConstants, a_right.pipelineConstants);
@@ -1338,7 +1320,7 @@ namespace SceneRenderer::Scene
 			ForLoggedColumns(a_left, a_right, [](auto& a_x, auto& a_y, std::uint32_t) { a_x.swap(a_y); });
 			ForSidedColumns(a_left, a_right, [](auto& a_x, auto& a_y, auto) { a_x.swap(a_y); });
 			ForUnpublished(a_left, a_right, [](auto& a_x, auto& a_y) { std::swap(a_x, a_y); });
-			ForPipelineFamily(a_left, a_right, [](auto& a_x, auto& a_y) { a_x.swap(a_y); });
+			SceneTables::PipelineFamily(a_left, a_right, [](auto& a_x, auto& a_y) { a_x.swap(a_y); });
 			ForConstantsFamily(a_left, a_right, [](auto& a_x, auto& a_y) { std::swap(a_x, a_y); });
 			std::swap(a_left.families, a_right.families);
 			ForGeometryColumns(a_left, a_right, [](auto& a_x, auto& a_y) { a_x.swap(a_y); });
@@ -1664,7 +1646,6 @@ namespace SceneRenderer::Scene
 			std::shared_ptr<State> state;
 			std::vector<std::uint32_t> slots, causes;
 			std::vector<std::uint8_t> marks;
-			std::uint64_t dispatched = 0, runByLane = 0, waited = 0;
 		};
 
 		TablesSpare& Spare()
@@ -1725,10 +1706,8 @@ namespace SceneRenderer::Scene
 					// Not started yet, so the lane runs it and the job finds it claimed.
 					CatchUpTables(*spare.target, *spare.source, spare);
 					spare.state->busy.store(false, std::memory_order_relaxed);
-					++spare.runByLane;
 				} else {
 					spare.state->busy.wait(true, std::memory_order_acquire);
-					++spare.waited;
 				}
 			}
 			spare.source.reset();
@@ -1762,7 +1741,6 @@ namespace SceneRenderer::Scene
 			auto state = std::make_shared<TablesSpare::State>();
 			state->busy.store(true, std::memory_order_relaxed);
 			spare.state = state;
-			++spare.dispatched;
 			// The job reads the snapshots by address. The pool and the spare's source hold them until the lane finishes it.
 			auto job = [target = spare.target, source = spare.source.get(), state = std::move(state)]() {
 				if (state->claimed.exchange(true, std::memory_order_acq_rel))
@@ -1907,7 +1885,7 @@ namespace SceneRenderer::Scene
 		}
 		if (!plan.keepPipelines) {
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.PipelineFamily");
-			ForPipelineFamily(snapshot, tables, assign);
+			SceneTables::PipelineFamily(snapshot, tables, assign);
 		}
 		{
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Geometry");

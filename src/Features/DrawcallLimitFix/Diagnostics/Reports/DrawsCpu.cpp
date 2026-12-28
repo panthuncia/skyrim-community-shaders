@@ -4,6 +4,7 @@
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Snapshot/ViewBatches.h"
+#include "SceneRenderer/Settings/Toggles.h"
 #include "Utils/ThreadSide.h"
 
 // The CPU-driven pipeline's report line ([CPU]).

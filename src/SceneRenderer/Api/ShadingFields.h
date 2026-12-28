@@ -30,13 +30,12 @@ namespace SceneRenderer::Api
 
 	/**
 	 * @brief One membership change for a slot of a published entry class. A group of 0 means the slot is not a member.
-	 * clear drops all members. resetValue hands the value out again even if the owner's did not change.
+	 * clear drops all members.
 	 */
 	struct ClassMemberChange
 	{
 		std::uint32_t slot = 0;
 		std::uint64_t group = 0, identity = 0;
-		bool resetValue = false;
 		bool clear = false;
 	};
 

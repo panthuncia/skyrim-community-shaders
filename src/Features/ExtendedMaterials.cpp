@@ -202,9 +202,6 @@ void ExtendedMaterials::SetupResources()
 		return;
 	}
 	TerrainVTPasses::Get().Setup();
-	// Without the render graph there are no resources to page into.
-	if (!TerrainVTPasses::Get().IsActive())
-		return;
 	terrainPages = std::make_shared<TerrainPages>(terrainVT, terrainVTBake, lodTerrain);
 	terrainPages->Setup();
 }

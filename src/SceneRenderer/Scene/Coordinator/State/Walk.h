@@ -30,11 +30,10 @@ namespace SceneRenderer::Scene
 		{
 			kTraitEntryClass = 1u << 0,  // a per-frame entry class's entry (a face shape; the report's "face")
 			kTraitOwnerClass = 1u << 1,  // a per-frame owner class's entry (EntryClassContribution::everyFrame; the report's "actor")
-			// 1u << 2 is unused but the report still names the bits.
-			kTraitSkin = 1u << 3,
-			kTraitAnimatedShading = 1u << 4,  // a controller on its shader or alpha property: its shading is named by events, never per frame
-			kTraitMoves = 1u << 5,            // a controller or a non-fixed rigid body on its chain, or a geometry type contribution's mover (its toggle on)
-			kTraitRootMoves = 1u << 6,        // its reference root's subtree moves (RootMoves)
+			kTraitSkin = 1u << 2,
+			kTraitAnimatedShading = 1u << 3,  // a controller on its shader or alpha property: its shading is named by events, never per frame
+			kTraitMoves = 1u << 4,            // a controller or a non-fixed rigid body on its chain, or a geometry type contribution's mover (its toggle on)
+			kTraitRootMoves = 1u << 5,        // its reference root's subtree moves (RootMoves)
 		};
 		static constexpr std::size_t kFanoutGrain = 64;
 		static constexpr std::size_t kFanoutMinEntries = 128;
@@ -86,7 +85,6 @@ namespace SceneRenderer::Scene
 			std::uint16_t drawnRanges = 0;
 			bool lodChain = false;
 			bool mapHidden = false;          // under a node the world map hides (kObjectMapHidden)
-			bool skinCandidate = false;      // in this walk's skinnedObjects
 			std::uint32_t boneRows = 0;      // 0 without a palette, or with one that does not fit
 			std::uint32_t particleRows = 0;  // a particle member's block of the frame's palettes (its palette rows class's rule)
 			std::uint8_t shadowReject = 0;
@@ -142,6 +140,5 @@ namespace SceneRenderer::Scene
 			std::uint64_t live = 0;
 			std::uint32_t evaluatedMax = 0;
 		} delta;
-		std::vector<RE::BSGeometry*> skinnedObjects;  // this walk's, in object order
 	};
 }

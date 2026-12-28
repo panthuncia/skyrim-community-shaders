@@ -57,16 +57,15 @@ namespace SceneRenderer
 
 	/**
 	 * @brief Main thread, at install. Registers and reads a feature's switch.
-	 * Fails the install for a taken name or both an after and a before. Anchors are checked once every feature registered.
+	 * Fails the install for a taken name.
 	 */
 	Api::SwitchId RegisterSwitch(const Api::FeatureSwitch& a_switch, std::string_view a_feature);
-	/** @brief Main thread, at the end of install. Fails the install for an anchor that names no switch or loops back. */
-	void CheckSwitchAnchors();
+	/** @brief Main thread, once every feature and integration registered its switches (Api::FeatureSwitchesRegistered). */
+	void NoteFeatureSwitchesRegistered();
 	/** @brief Whether any parity or diagnostic switch other than the shader build's is set to something but 0. Sets the report pace. */
 	bool AnyObserverSwitch();
-	/** @brief A switch's name, Core's or a feature's, or empty. */
+	/** @brief A switch's name. */
 	std::string_view SwitchName(Switch a_switch);
-	std::string_view SwitchName(Api::SwitchId a_switch);
 	/** @brief Any thread after registration. A feature switch's value, or empty. */
 	const std::string& SwitchValue(Api::SwitchId a_switch);
 	/** @brief Whether a feature's switch is set to "1". */

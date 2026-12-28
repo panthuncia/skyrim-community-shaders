@@ -1,6 +1,5 @@
 // The shadow-view entries: the features' contributions and what the shadow engine reads of them.
 
-// Internal.h first, because volk must precede every Vulkan header in the translation unit.
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Registry.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -42,8 +41,6 @@ namespace SceneRenderer::Extensions
 				a_set.phaseOfMode[Draws::OcclusionModeOf(v)] = map.phase;
 				if (!map.registered)
 					continue;
-				a_set.occluderPhases |= map.phase;
-				a_set.occluderViewBits |= map.viewBit;
 				a_set.readinessOrder[a_set.readinessCount++] = map.phase;
 			}
 			// A focus view belongs to the focus source whatever its host. Directional is the sun, frustum a spot light, parabolic a point light.

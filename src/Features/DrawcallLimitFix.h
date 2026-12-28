@@ -50,7 +50,7 @@ struct DrawcallLimitFix : Feature
 	void PreparePipelineStages();
 	/**
 	 * @brief SKSE kDataLoaded, main thread, once Community Shaders' startup compile is done or skipped. Queues every pipeline the
-	 * pipeline manifests list, so no DCLF pipeline builds in play. Does nothing when DCLF is not installed.
+	 * pipeline manifests list, so no DCLF pipeline builds in play. Does nothing while the render graph is not active.
 	 */
 	void StartPipelinePrecompile();
 	/** @brief Any thread. */
@@ -134,7 +134,7 @@ struct DrawcallLimitFix : Feature
 	/** @brief After Main_RenderShadowMaps returns. Runs the shadow epoch with the occlusion maps OcclusionReady took. */
 	void AfterShadowMaps();
 
-	/** @brief Game thread: the start of the skeleton driver's game half (PrepareFrame), once per routed update. */
+	/** @brief Game thread: the start of CS's frame driver's game half (PrepareFrame), once per routed update. */
 	void OnNativeGameHalfStart();
 	/**
 	* @brief Render owner: a routed render's DCLF frame start, before the render's Renderer::Begin (ExpectTicket: the Begin's
@@ -146,7 +146,7 @@ struct DrawcallLimitFix : Feature
 	std::shared_ptr<const void> NativeGameTicket() const;
 	/** @brief Game thread, at a publish: a_old's routed snapshot was never rendered; a_fresh's ticket takes its scene if it has none. */
 	void NativeTicketSuperseded(const std::shared_ptr<const void>& a_old, const std::shared_ptr<const void>& a_fresh);
-	/** @brief Main thread: the end of the skeleton driver's game half (before Main::Draw's tail), every render. */
+	/** @brief Main thread: the end of CS's frame driver's game half (before Main::Draw's tail), every render. */
 	void OnNativeGameHalfEnd();
 
 	/**
@@ -165,8 +165,6 @@ struct DrawcallLimitFix : Feature
 	bool OcclusionDrawn(OcclusionMap a_map);
 	/** @brief Once the map's camera is set up. DCLF's view of the map, from that camera. */
 	void OcclusionView(OcclusionMap a_map);
-	/** @brief Render thread, at Present. Whether to skip the present and keep the last frame, during a load without a loading menu. */
-	bool LoadHoldsPresents() const;
 	/** @brief Any thread. Whether the loading screen, or the last picture, stays up until the world is ready to show. */
 	bool LoadHeld() const;
 	/** @brief Before the shadow maps. Without Skylighting, sets up the precipitation mask DCLF draws this frame. */

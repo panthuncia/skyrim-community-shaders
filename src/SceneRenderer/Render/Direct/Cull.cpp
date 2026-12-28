@@ -576,7 +576,7 @@ namespace SceneRenderer::Direct
 		// An observer's frame stays a GPU frame. The GPU's states stay bound, and the next CPU frame restarts visibility.
 		if (arm.observer)
 			return { std::move(arm.set), frame, true };
-		// Visibility restarts unless the last armed render was the one before. Steps skip the numbers native's game half takes.
+		// Visibility restarts unless the last armed render was the one before. Steps skip the numbers the game half takes.
 		const std::uint64_t render = Scene::FrameView::Get().RenderSerial();
 		if (!arm.everArmed || arm.lastRender + 1 != render)
 			visibilityResetFrame.store(kResetAsked | frame, std::memory_order_release);

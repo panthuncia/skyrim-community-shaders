@@ -77,15 +77,6 @@ namespace ShaderConstants
 		const int32_t LandscapeTexture6GlintParameters = 49;
 
 		const int32_t MaterialObjectRGBScale = 50;  // Projected material RGB scale in xyz, fuzz roughness in w
-
-		const int32_t ShadowSampleParam = -1;
-		const int32_t EndSplitDistances = -1;
-		const int32_t StartSplitDistances = -1;
-		const int32_t DephBiasParam = -1;
-		const int32_t ShadowLightParam = -1;
-		const int32_t ShadowMapProj = -1;
-		const int32_t InvWorldMat = -1;
-		const int32_t PreviousWorldMat = -1;
 	};
 }
 

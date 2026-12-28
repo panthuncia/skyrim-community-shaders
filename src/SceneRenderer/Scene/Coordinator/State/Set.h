@@ -75,10 +75,6 @@ namespace SceneRenderer::Scene
 			bool partial = false;
 			std::array<std::uint8_t, 8> whys{};  // waiting reasons in order (waitingBy's index)
 			std::uint8_t whyCount = 0;
-			bool rootViewExcluded = false;      // observed runs: a CategoryRoot view's slot its view takes no part in
-			bool rootViewHeld = false;          // a CategoryRoot view's slot held out of its view
-			std::uint8_t heldWhyCount = 0;      // the reasons noted before it was held out
-			std::uint32_t rootViewSlotWhy = 0;  // IndirectDraws::ViewSlotReady's cause
 		};
 	};
 }

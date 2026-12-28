@@ -133,7 +133,6 @@ namespace SceneRenderer::Extensions
 		std::uint8_t rootPhases = 0;  // exclusive phases
 		std::uint8_t lodPhases = 0;   // beside the main phase
 		std::uint32_t viewBits = 0;
-		std::uint32_t rootViewBits = 0;
 		// The CategoryRoot views, in slot order.
 		std::array<Api::ViewSetId, kViewSets> rootViews{};
 		std::uint32_t rootCount = 0;
@@ -144,8 +143,6 @@ namespace SceneRenderer::Extensions
 		Api::ViewSetId plainKeyView = Api::kNoViewSet;
 		// Per root, its view root contribution's owned, or null. A draw family's faces root is owned by the family's entry instead.
 		std::array<bool (*)(const Api::ViewRootFrame&), kViewRoots> rootOwned{};
-		// Roots of the view root contributions. A residue watch covers these besides the owned ones.
-		std::uint32_t rootBits = 0;
 		std::vector<Api::CullHiddenSource> cullHiddenSources;
 	};
 

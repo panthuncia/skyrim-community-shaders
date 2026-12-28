@@ -5,9 +5,6 @@
 // First person's membranes have no client: DCLF's first-person colour epoch holds their pass, between its opaque and blended draws,
 // and its commit takes their run.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/UiTargets.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
@@ -551,24 +548,24 @@ namespace DCLF::Features::MenuViews::Scenes::SceneDraws
 		return client ? client->inputs.Resolve(a_id, a_index) : Family::InputResult::NotListed;
 	}
 
-	std::shared_ptr<const void> UtilityProgram(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building)
+	std::shared_ptr<const void> UtilityProgram(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
 	{
-		return GetState().utility.Get(a_key, a_shader, a_building);
+		return GetState().utility.Get(a_key, a_building);
 	}
 
-	std::shared_ptr<const void> LightingProgram(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building)
+	std::shared_ptr<const void> LightingProgram(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
 	{
-		return GetState().lighting.Get(a_key, a_shader, a_building);
+		return GetState().lighting.Get(a_key, a_building);
 	}
 
-	std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building)
+	std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
 	{
-		return GetState().effect.Get(a_key, a_shader, a_building);
+		return GetState().effect.Get(a_key, a_building);
 	}
 
-	std::shared_ptr<const void> WaterProgram(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building)
+	std::shared_ptr<const void> WaterProgram(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
 	{
-		return GetState().water.Get(a_key, a_shader, a_building);
+		return GetState().water.Get(a_key, a_building);
 	}
 
 	std::uint32_t ColourFormat(View a_view, std::uint32_t a_index)

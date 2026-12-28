@@ -1,4 +1,4 @@
-// The native device and its queues: BasicRHI device creation (features DXVK enabled, Streamline), stage 3's device and
+// The native device and its queues: BasicRHI device creation (the device extensions and features, Streamline), stage 3's device and
 // swap chain entry, the device handle's IDXGIDevice1, the queue lock, and the device's lifetime (g_device, Shutdown).
 
 #include "EnginePorts/Tripwire/ForeignDraws/DxvkInterop.h"

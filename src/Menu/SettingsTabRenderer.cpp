@@ -113,6 +113,7 @@ namespace
 		{ Ids::kHeaderEffects, "menu.settings.use_monochrome_cs_logo", "Use Monochrome CS Logo" },
 		{ Ids::kHeaderEffects, "menu.settings.center_header_title", "Center Header Title" },
 		{ Ids::kHeaderEffects, "menu.settings.menu_fade", "Menu Fade" },
+		{ Ids::kHeaderEffects, "menu.settings.use_hardware_cursor", "Use Hardware Cursor" },
 		{ Ids::kHeaderEffects, "menu.settings.use_custom_cursor", "Use Custom Theme Cursor" },
 	};
 
@@ -874,8 +875,8 @@ void SettingsTabRenderer::RenderHeaderEffectsSection()
 	Util::CheckboxTip(T("menu.settings.center_header_title", "Center Header Title"), &themeSettings.CenterHeader, T("menu.settings.center_header_title_tooltip", "Centers the Community Shaders title and logo in the header title bar"));
 
 	Util::CheckboxTip(T("menu.settings.show_status_bar", "Show Status Bar"), &themeSettings.ShowFooter, T("menu.settings.show_status_bar_tooltip",
-																											"Shows a bar at the bottom of the window with unsaved changes, shader compilation, "
-																											"failed shaders and feature issues, plus the GPU and game version"));
+																											"Shows a bar at the bottom of the window with unsaved changes, shader compilation "
+																											"and feature issues, plus the GPU and game version"));
 
 	Util::SeparatorTextWithFont(T("menu.settings.visual_effects", "Visual Effects"), Menu::FontRole::Subheading);
 

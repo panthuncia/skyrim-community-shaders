@@ -1,8 +1,5 @@
 #include "RealRainPasses.h"
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Textures/NullTextures.h"
 #include "Features/ExponentialHeightFog.h"

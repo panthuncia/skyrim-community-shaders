@@ -76,7 +76,7 @@ namespace Snapshot
 		constexpr float kCutTurnCos = 0.5f;
 		// A player move larger than this in one update without a loading screen is a teleport.
 		constexpr float kTeleportDistance = FrameCamera::kJumpDistance;
-		// The side effects log one line per this many game updates (native).
+		// The side effects log one line per this many game updates.
 		constexpr std::uint64_t kSideEffectLineUpdates = 600;
 
 		/** @brief The producers' state. The thread that holds the publish claim (g_publishing). */
@@ -489,9 +489,9 @@ namespace Snapshot
 			{
 				namespace Routed = RenderGraph::Engine::Native::RenderThread;
 				a_fresh->nativeFrame = Routed::GameFrame(a_main, *a_fresh);
-				// The update's game side ends here. The seal releases the engine's next writers (stages 5-9);
-				// the main thread publishes and paces meanwhile. The update's game-side end and the test steps run after the frame-job wait (UpdateEndAtTick):
-				// they can run engine code (a coc), which must not run beside the group or the engine's lists.
+				// The update's game side ends here. The seal releases the engine's next writers (stages 5-9); the main thread publishes
+				// and paces meanwhile. The update's game-side end runs after the frame-job wait (UpdateEndAtTick): it can run engine code,
+				// which must not run beside the group or the engine's lists.
 				CopyGroup::Seal();
 				Game().updateEnd = a_fresh;
 				const bool interfaceInline = static_cast<const Routed::FramePayload*>(a_fresh->nativeFrame.get())->interfaceInline;
@@ -557,8 +557,6 @@ namespace Snapshot
 
 	void InstallHooks()
 	{
-		if (REL::Module::IsVR())
-			return;
 		stl::write_thunk_call<MainUpdate_DrawFrame>(REL::RelocationID(35565, 36564).address() + Util::VersionedRelocation::Select(0x5D2, 0xA97, 0xAA9));
 		// Every update seals a group, with or without DCLF, so its barrier callback goes in with the seal.
 		CopyGroup::Install();

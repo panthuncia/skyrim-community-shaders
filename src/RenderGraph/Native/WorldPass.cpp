@@ -203,7 +203,7 @@ namespace RenderGraph::Engine::Native::WorldPass
 
 	bool WaterBlendRuns(std::uint32_t a_flags)
 	{
-		// TAA's water history (ImageSpaceManager +0x1f0 +0x38) off; TAA's form is CS's (TaaForm), 1 after the water mask point.
+		// TAA's water history (ImageSpaceManager +0x1f0 +0x38) off; TAA's form is CS's (SetTaaForm), 1 after the water mask point.
 		const auto& frame = Scene::Current();
 		if (!frame.valid || frame.taaWaterHistory || taaForm != 1)
 			return false;
@@ -245,11 +245,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 	void SetRawWater(bool a_raw)
 	{
 		rawWater = a_raw;
-	}
-
-	std::int32_t TaaForm()
-	{
-		return taaForm;
 	}
 
 	void SetTaaForm(std::int32_t a_form)

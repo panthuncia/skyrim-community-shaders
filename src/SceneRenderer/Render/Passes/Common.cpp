@@ -43,12 +43,6 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	void DrawSort::Register(org::RenderGraph& a_graph) const
-	{
-		for (const auto& buffer : { counts, offsets, blockSums })
-			a_graph.RegisterResource(org::ResourceIdentifier(buffer->GetName()), buffer);
-	}
-
 	void RegisterSceneBuffers(org::RenderGraph& a_graph, const SceneBuffers& a_scene)
 	{
 		if (a_scene.pool) {

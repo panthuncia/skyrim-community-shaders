@@ -12,7 +12,7 @@ namespace DCLF::Features::HiddenNodes
 
 	Api::Feature Feature()
 	{
-		// Early hooks, because the kept scene lists and Features/Lod's gates follow the hidden events.
+		// Early hooks, because the LOD gates follow the hidden events.
 		return { "hidden-nodes", &Install, &InstallStores };
 	}
 }

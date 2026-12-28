@@ -90,9 +90,8 @@ namespace DCLF::Reports
 			for (std::size_t i = 0; i < Scene::moveWriterCalls.size(); ++i)
 				if (const auto calls = Scene::moveWriterCalls[i].exchange(0, std::memory_order_relaxed))
 					writers += fmt::format("{}{} {}", writers.empty() ? "" : ", ", Scene::moveWriterNames[i], calls);
-			if (p.roots || p.rootsGated)
-				line = fmt::format("[DCLF] placement plan: roots: {} listed ({} of still roots on a move event), {} left for want of a move event", p.roots, p.stillRoots,
-					p.rootsGated);
+			if (p.roots)
+				line = fmt::format("[DCLF] placement plan: roots: {} listed ({} of still roots on a move event)", p.roots, p.stillRoots);
 			if (!writers.empty())
 				line += fmt::format("{}move writers' calls: {}", line.empty() ? "[DCLF] placement plan: " : "; ", writers);
 			if (p.fadeRootsUnmirrored)
@@ -252,11 +251,11 @@ namespace DCLF::Reports
 			V::componentsReportText(s, Api::ReportPoint::SceneCoordinatorSegments, text);
 			text += MirrorLines(s);
 			text += MirrorReadLines(s);
-			if (auto& r = V::referenceStats(s); r.pins || r.live || r.refused || r.properties || r.propertiesRefused) {
+			if (auto& r = V::referenceStats(s); r.pins || r.refused || r.properties || r.propertiesRefused) {
 				text += fmt::format(
-					"[DCLF] references: {} pins in the batches' captures; {} references made from pins, {} from a live walk's pointers, {} refused (no pin); "
+					"[DCLF] references: {} pins in the batches' captures; {} references made from pins, {} refused (no pin); "
 					"{} tracked geometries' properties held anew, {} with no pin; {} record pins{}{}\n",
-					r.pins, r.pinned, r.live, r.refused, r.properties, r.propertiesRefused, r.recordPins,
+					r.pins, r.pinned, r.refused, r.properties, r.propertiesRefused, r.recordPins,
 					r.propertiesRefused ? " <- UNPINNED PROPERTY; first: " : "", r.firstPropertyRefused);
 				// The fade nodes the tree and fade-root owners are copied from.
 				if (r.fadeNodes || r.fadeNodesRefused || r.fadeRootsUnowned)
@@ -310,8 +309,6 @@ namespace DCLF::Reports
 					t.switchChanges / n, t.switchCatchUps / n, catchUpUs, t.switchReclassified / n);
 				V::componentsReportText(s, Api::ReportPoint::SceneCoordinatorDelta, text);
 				text += '\n';
-				if (auto& rootMotion = V::rootMotion(s); rootMotion.size() > (1u << 16))
-					rootMotion.clear();
 				t = {};
 			}
 			return text;
@@ -387,8 +384,8 @@ namespace DCLF::Reports
 			if (V::residentStats(s).frames) {
 				const auto r = s.TakeResidentStats();
 				const double rf = std::max<double>(static_cast<double>(r.frames), 1.0);
-				logger::info("[DCLF] scene membership: {:.0f} objects bound a frame ({} frames); {} records queued, {} joined, {} failed ({} the engine's pass, {} no record, {} a frame verdict, {} material or extras; {} waited for a material record), {} rewritten ({} kept their binding), {} released, {} layers or bases unpaired",
-					r.resident / rf, r.frames, r.membershipQueued, r.joined, r.failed, r.failedBy[0], r.failedBy[1], r.failedBy[2], r.failedBy[3], r.materialWaits, r.rewritten, r.membershipKept, r.released,
+				logger::info("[DCLF] scene membership: {:.0f} objects bound a frame ({} frames); {} records queued, {} joined, {} failed ({} no record, {} a frame verdict, {} material or extras; {} waited for a material record), {} rewritten ({} kept their binding), {} released, {} layers or bases unpaired",
+					r.resident / rf, r.frames, r.membershipQueued, r.joined, r.failed, r.failedBy[0], r.failedBy[1], r.failedBy[2], r.materialWaits, r.rewritten, r.membershipKept, r.released,
 					r.layerUnpaired);
 			}
 			if (!FullStatistics()) {
@@ -499,7 +496,7 @@ namespace DCLF::Reports
 				}
 				logger::info("[DCLF] scene pass CPU (the coordinator's, per whole pass): {:.3f} ms (max {:.3f}) over {} passes; by part: {}; other {:.3f}", fullMs / fullPasses,
 					fullMaxMs, wholePasses, sceneParts, (fullMs - covered) / fullPasses);
-				static constexpr std::array<const char*, 8> kTraitNames{ "face", "actor", "switch", "skin", "animated shading", "moves", "root moves", "?" };
+				static constexpr std::array<const char*, 8> kTraitNames{ "face", "actor", "skin", "animated shading", "moves", "root moves", "?", "?" };
 				std::string traits;
 				for (std::size_t i = 0; i < stats.lightByTrait.size(); ++i)
 					if (stats.lightByTrait[i])

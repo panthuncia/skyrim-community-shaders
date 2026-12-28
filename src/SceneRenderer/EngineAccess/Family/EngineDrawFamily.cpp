@@ -2,7 +2,6 @@
 
 // volk must precede every Vulkan header in this translation unit.
 #include "Snapshot/Holders.h"
-#include <rhi_interop_vulkan.h>
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
@@ -86,7 +85,7 @@ namespace SceneRenderer::Family
 
 	std::uint32_t RenderFrame()
 	{
-		// Not gFrameCounter: in native that moves once per game update, and a repeated render must still start a new frame.
+		// Not gFrameCounter: that moves once per game update, and a repeated render must still start a new frame.
 		return static_cast<std::uint32_t>(::RenderGraph::FrameClock::BeginFrame());
 	}
 

@@ -578,7 +578,7 @@ namespace DCLF::Integrations::AdvancedSkin
 		materialPool = a_context.RegisterFrameRowSet(
 			{ .name = "skin-materials", .stride = sizeof(MaterialRow), .kick = &KickMaterials, .sample = &SampleMaterials, .send = &SendMaterials, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return materialRows.load(std::memory_order_acquire); } });
 		a_context.RegisterFrameBinding({ .name = "skin materials SRV", .textureRegister = kMaterialTableRegister, .select = &SelectMaterialTable });
-		// Actor-owned surfaces only, by decision. A skin surface no actor owns keeps row 0 (skin off).
+		// Actor-owned surfaces only. A skin surface no actor owns keeps row 0 (skin off).
 		a_context.RegisterShadingField({ .name = "skin material", .field = Api::ShadingRowField::SkinMaterial, .members = Api::EntryClass::ActorOwned, .membership = &MaterialMembership, .capture = &CaptureMaterials, .rowsOf = materialPool, .rowWord = 0 });
 		// SkinPerGeometry (b7), bound per draw. DCLF's draws take it from the shading row and the material table instead.
 		a_context.DeclarePerDrawBuffer({ .name = "SkinPerGeometry", .stage = Api::ShaderStage::Pixel, .constantRegister = kSkinPerGeometryRegister });

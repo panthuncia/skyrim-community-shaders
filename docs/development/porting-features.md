@@ -51,7 +51,7 @@ Ask about each hook: **does the function I hook still run?** A hook on game logi
 
 ### 1. Take pictures of the original
 
-This build has no D3D11 mode, so your reference is the build your feature was written for: an older Community Shaders release or your old branch. Run
+Your reference is the build your feature was written for: an older Community Shaders release or your old branch. Run
 it, take pictures where the feature matters, with the same save, weather and time, and keep them. Every later question ("is it too dark?") is answered
 by comparing.
 

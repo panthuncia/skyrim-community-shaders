@@ -89,11 +89,9 @@ public:
 	/**
 	 * Distance from the eye within which terrain gets a separate depth pass and can blend over objects: a terrain block whose bound
 	 * comes within this of the eye is drawn into the terrain depth and offset into the main depth. Drawcall Limit Fix's GPU test is
-	 * the same (kTerrainDepthDistance).
+	 * the same.
 	 */
 	static constexpr float kBlendDistance = 1024.0f;
-	/** @brief kBlendDistance, under the name Drawcall Limit Fix's terrain classification reads. */
-	static constexpr float kTerrainDepthDistance = kBlendDistance;
 
 	/**
 	 * @brief Runs the main depth pass with Terrain Blending's work around it: the blended depth named in the depth table, then the
@@ -102,8 +100,8 @@ public:
 	void AroundDepthPass(void (*a_render)(bool, bool), bool a1, bool a2);
 
 	/**
-	 * @brief The view of the graph's blended depth (a_16bit: the R16 one) that the depth table and D3D11 readers get. Null while the
-	 * graph does not hold a blend.
+	 * @brief The view of the graph's blended depth (a_16bit: the R16 one) that the depth table names. Null while the graph does not
+	 * hold a blend.
 	 */
 	ID3D11ShaderResourceView* GetBlendedDepthSRV(bool a_16bit = false) const;
 

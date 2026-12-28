@@ -107,12 +107,10 @@ struct DoF : public PostProcessFeature
 	/** @brief One frame of DoF (PrepareFrame). */
 	struct Frame
 	{
-		bool run = false;             // false: the image stays as it is this frame (Target Focus without a target)
-		bool postSmoothing = false;   // the two post smoothing passes run
-		bool adaptiveGather = false;  // the setting, or a Cinematic Camera lens
-		bool cameraLens = false;      // a Cinematic Camera lens
-		size_t gatherQuality = 0;     // 0: four rings, 1: five
-		int customShapeIndex = 0;     // the custom aperture, when constants.BokehMode is 1
+		bool run = false;            // false: the image stays as it is this frame (Target Focus without a target)
+		bool postSmoothing = false;  // the two post smoothing passes run
+		bool cameraLens = false;     // a Cinematic Camera lens
+		int customShapeIndex = 0;    // the custom aperture, when constants.BokehMode is 1
 		DoFCB constants{};
 	};
 #pragma warning(pop)

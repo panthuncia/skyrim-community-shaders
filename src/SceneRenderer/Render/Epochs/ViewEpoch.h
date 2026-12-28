@@ -3,7 +3,6 @@
 // Views drawn by epochs of their own, the reflection's faces and first person, and their frame state.
 // Captured and committed on the render thread. Their shapes come from the revision producer. Features include this header.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/BufferRef.h"
 #include "SceneRenderer/Api/Passes.h"

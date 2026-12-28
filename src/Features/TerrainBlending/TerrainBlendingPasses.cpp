@@ -1,11 +1,6 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "Snapshot/EngineReads.h"
-
-TerrainBlendingPasses::TerrainBlendingPasses() = default;
-TerrainBlendingPasses::~TerrainBlendingPasses() = default;
 
 #include "Features/TerrainBlending.h"
 #include "Globals.h"
@@ -29,6 +24,9 @@ TerrainBlendingPasses::~TerrainBlendingPasses() = default;
 
 #include <array>
 #include <utility>
+
+TerrainBlendingPasses::TerrainBlendingPasses() = default;
+TerrainBlendingPasses::~TerrainBlendingPasses() = default;
 
 namespace
 {
@@ -422,5 +420,5 @@ void TerrainBlendingPasses::Blend()
 	// Idle: the schedule lags (BeforeDepth logged it), so the blended depth keeps the last frame's. A failed run is fatal.
 	if (ran.status == FrameAnchors::RunStatus::Failed || ran.status == FrameAnchors::RunStatus::Refused)
 		Fatal(fmt::format("the DepthDone anchor did not run (status {})", static_cast<int>(ran.status)));
-	frame = ran ? FrameBlend::Written : FrameBlend::Missed;
+	frame = FrameBlend::Done;
 }

@@ -1,9 +1,6 @@
 // The local map's scene for CS (LocalMapRenderer::Render, AE 16335, in 1.6.1170 at 0x140242e00, SE 16094): its camera and roots as the render reads
 // them, CS's visibility for its ortho camera (DCLF's SIMD sphere cull, no engine cull), and the pass each visible geometry makes.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "Compat/Compat.h"
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -346,7 +343,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The local map's pass: LOD with normal texture coordinates, +1 with vertex colours. The engine's local map passes carry
 		// no Reflections or Cubemap bit, whatever the property's flags 0x40 and 0x4000.
 		const std::uint32_t descriptor = 0x4802u + (((object.vertexDescLow >> 0x16) & 0x3Cu) ? 1u : 0u);
-		a_out.descriptor = descriptor;
 		a_out.shader = shader;
 		a_out.vertex = a_out.pixel = descriptor;
 		globals::state->ModifyShaderLookup(*shader, a_out.vertex, a_out.pixel);

@@ -1,6 +1,6 @@
 #pragma once
 
-// The full-resolution scene depth Screen Space Shadows' graph passes trace in. Include <rhi_interop_vulkan.h> before it.
+// The full-resolution scene depth Screen Space Shadows' graph passes trace in.
 
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"

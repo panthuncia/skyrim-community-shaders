@@ -4,6 +4,7 @@
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
 #include "State.h"
 #include "Util.h"
+#include "Utils/ComScope.h"
 #include "Utils/FileSystem.h"
 
 #include "ColorSpace.h"
@@ -351,17 +352,8 @@ ColorGrading::LutLoad::Result ColorGrading::LutLoad::Run()
 	if (resolvedPath == knownPath && writeTime == knownWriteTime)
 		return Result::Unchanged;
 
-	// WIC needs COM on the thread that decodes. A thread already in another apartment keeps it.
-	const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-	const struct ComScope
-	{
-		HRESULT result;
-		~ComScope()
-		{
-			if (SUCCEEDED(result))
-				CoUninitialize();
-		}
-	} comScope{ com };
+	// WIC needs COM on the thread that decodes.
+	const Util::ComScope com;
 
 	DirectX::ScratchImage loaded;
 	const auto ext = Util::ToLower(resolvedPath.extension().string());

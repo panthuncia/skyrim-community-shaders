@@ -14,6 +14,7 @@
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Observe/LeaseEvents.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
 #include "SceneRenderer/Render/FrameDriver.h"
@@ -787,7 +788,9 @@ namespace SceneRenderer
 		snapshotPosted.store(posting.serial, std::memory_order_relaxed);
 		RenderGraph::Frame::Revision::PublishFragment(std::move(posting));
 		snapshotsBuilt.fetch_add(1, std::memory_order_relaxed);
-		snapshotTimings.Push(b.timing);
+		// Only the statistics report empties the records, here and below.
+		if (DCLF::Reports::FullStatistics())
+			snapshotTimings.Push(b.timing);
 	}
 
 	std::shared_ptr<const void> IndirectDraws::AdoptedPublication() const
@@ -895,7 +898,7 @@ namespace SceneRenderer
 		}
 		s.snapshotStale = false;
 		++s.snapshotsAdopted;
-		if (const auto& publication = snapshot->publication)
+		if (const auto& publication = snapshot->publication; publication && DCLF::Reports::FullStatistics())
 			s.adoptionLatency.push_back(frame >= publication->commitFrame ? frame - publication->commitFrame : 0u);
 		// Hand the replaced snapshot back so it is released on the builder, not here.
 		{
@@ -1115,7 +1118,7 @@ namespace SceneRenderer
 
 	void IndirectDraws::NoteEventAdoption(double a_ms, std::uint32_t a_frames)
 	{
-		if (!impl)
+		if (!impl || !DCLF::Reports::FullStatistics())
 			return;
 		impl->eventAdoptionMs.push_back(a_ms);
 		impl->eventAdoptionFrames.push_back(a_frames);

@@ -122,7 +122,7 @@ namespace RenderGraph::Engine::Scaleform
 	/** @brief A GRenderer call. The arguments' meaning depends on the op; copied data lives in the stream's payload. */
 	enum class UiOp : std::uint8_t
 	{
-		BeginDisplay,  // payload: BeginDisplayArgs; a = the targets' index, b = video mode set
+		BeginDisplay,  // payload: BeginDisplayArgs; a = the targets' index, b = video mode set, c = the replay reads the engine's targets
 		EndDisplay,
 		SetMatrix,      // payload: float[6]
 		SetUserMatrix,  // payload: float[6]
@@ -132,8 +132,8 @@ namespace RenderGraph::Engine::Scaleform
 		SetPerspective3D,    // payload: float[16]
 		SetView3D,           // payload: float[16]
 		SetWorld3D,          // payload: float[16], or none for null
-		SetVertexData,       // payload: the array; a = count, b = format
-		SetIndexData,        // payload: the array; a = count, b = format
+		SetVertexData,       // payload: the array; a = count, b = format, c = 0 for a null array
+		SetIndexData,        // payload: the array; a = count, b = format, c = 0 for a null array
 		DrawIndexedTriList,  // a = base, d = start, e = triangles
 		DrawLineStrip,       // a = base, b = lines
 		LineStyleDisable,

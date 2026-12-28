@@ -10,7 +10,6 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
 #include "SceneRenderer/Render/LoadHold.h"
-#include <rhi_interop_vulkan.h>
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "ShaderCache.h"

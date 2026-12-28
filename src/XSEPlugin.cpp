@@ -113,7 +113,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	CrashDump::Start();
 	logger::info("Loaded {} {} (build {})", Plugin::NAME, Plugin::VERSION.string(), Plugin::BUILD_DESCRIBE);
 	UsePixelSizes();
-	// VR's engine loop was never checked against the render graph, which is the only renderer. Before anything of CS's is installed.
+	// The renderer does not support VR's engine loop, and there is no other one. Before anything of CS's is installed.
 	if (REL::Module::IsVR())
 		RenderGraph::Fatal("Skyrim VR", "Community Shaders has no renderer for this game",
 			{ .what = T("ui.fatal.vr", "This version of Community Shaders does not support Skyrim VR."),
@@ -158,8 +158,8 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 		Plugin::BUILD_DESCRIBE,
 		Plugin::BUILD_HASH.empty() ? "unknown" : Plugin::BUILD_HASH,
 		Plugin::BUILD_DIRTY ? " (dirty)" : "");
-	// Every write_call/write_branch stub (14 bytes) comes from this block; 1 KiB ran out at about 73 hooks. DCLF's
-	// switch events take about 400 bytes of it for their patched stores' stubs.
+	// Every write_call/write_branch stub (14 bytes) comes from this block, which holds about 290. DCLF's switch events take about 400
+	// bytes of it for their patched stores' stubs.
 	SKSE::AllocTrampoline(1 << 12);
 	return Load();
 }

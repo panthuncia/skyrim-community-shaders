@@ -1,5 +1,3 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/AnchorPasses.h"
 
@@ -256,7 +254,7 @@ namespace RenderGraph::AnchorPasses
 				frame.viewport.width = (std::min)(frame.viewport.width, size.width > area.x ? size.width - area.x : 0u);
 				frame.viewport.height = (std::min)(frame.viewport.height, size.height > area.y ? size.height - area.y : 0u);
 			}
-			if (!draw.dynamicViewport && (frame.viewport.width != area.width || frame.viewport.height != area.height))
+			if (frame.viewport.width != area.width || frame.viewport.height != area.height)
 				frame.clippedViewport = rhi::Viewport{ .x = static_cast<float>(area.x),
 					.y = static_cast<float>(area.y),
 					.width = static_cast<float>(area.width),
@@ -331,8 +329,7 @@ namespace RenderGraph::AnchorPasses
 				RasterProgram::DrawDesc desc{ .colours = { colours.data(), colourCount },
 					.depth = a_bindings.depth ? &depth : nullptr,
 					.viewport = a_frame.viewport,
-					.dynamicViewport = a_frame.clippedViewport ? a_frame.clippedViewport : draw.dynamicViewport,
-					.scissor = draw.scissor,
+					.dynamicViewport = a_frame.clippedViewport,
 					.constants = words.Span(),
 					.debugName = draw.name.c_str(),
 					.stencilReference = draw.stencilReference };

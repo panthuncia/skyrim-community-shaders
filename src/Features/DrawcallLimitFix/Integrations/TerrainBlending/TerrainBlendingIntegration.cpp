@@ -50,7 +50,7 @@ namespace DCLF::Integrations::TerrainBlending
 			a_eyeDistance[0] = terrainEye.x;
 			a_eyeDistance[1] = terrainEye.y;
 			a_eyeDistance[2] = terrainEye.z;
-			a_eyeDistance[3] = ::TerrainBlending::kTerrainDepthDistance;
+			a_eyeDistance[3] = ::TerrainBlending::kBlendDistance;
 			return true;
 		}
 

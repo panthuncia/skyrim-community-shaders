@@ -599,11 +599,6 @@ struct PhysicalSky final : public Feature
 	void SetCloudAltitudes();
 	/// Works out the frame's cloud constants and stages them for the cloud passes (VolumetricCloudsRender.cpp).
 	void RenderVolumetricClouds();
-	struct VolumetricCloudRenderState;
-	/// Works out the cloud light direction and the render size.
-	void ResolveVolumetricCloudFrame(VolumetricCloudRenderState& f);
-	/// Fills the cloud constants, updates storm lighting and motion, and stages the frame (VolumetricCloudsPasses).
-	void StageVolumetricClouds(const VolumetricCloudRenderState& f);
 	/// Rebuilds the low-cloud slab preview used by DrawCloudLayerProfile().
 	void RenderCloudCrossSection();
 };

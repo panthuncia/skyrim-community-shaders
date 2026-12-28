@@ -3,7 +3,6 @@
 #include "EnginePorts/CodeCheck.h"
 #include "RenderGraph/Fatal.h"
 #include "Snapshot/Retire.h"
-#include "Utils/Runtime.h"
 
 #include <atomic>
 #include <cstddef>
@@ -257,8 +256,6 @@ namespace Snapshot::StealthLights
 
 	void InstallHooks()
 	{
-		if (REL::Module::IsVR() || !Util::Runtime::Gate("stealth lights", Util::Runtime::kAll))
-			return;
 		const auto calculate = REL::RelocationID(38900, 39946).address();
 		const auto los = calculate + 0x123;
 		const auto maskPick = calculate + REL::Relocate(0x161, 0x16B);

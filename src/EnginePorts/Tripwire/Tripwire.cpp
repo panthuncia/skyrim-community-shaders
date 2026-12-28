@@ -883,7 +883,7 @@ namespace RenderGraph::Engine::Tripwire
 			}
 			const std::string detail = a_detail();
 			const auto message = fmt::format("[ORG] tripwire: {}::{}{} from {}, {} (handle \"{}\")", InterfaceName(a_core.kind), a_method,
-				detail.empty() ? std::string() : fmt::format("({})", detail), where, a_forwarded ? "forwarded to D3D11" : "failed",
+				detail.empty() ? std::string() : fmt::format("({})", detail), where, a_forwarded ? "forwarded" : "failed",
 				a_core.Name());
 			logger::warn("{}", message);
 		}
@@ -1059,7 +1059,7 @@ namespace RenderGraph::Engine::Tripwire
 				const bool texture = a_core.kind == Kind::Texture1D || a_core.kind == Kind::Texture2D || a_core.kind == Kind::Texture3D;
 				if (texture && !a_core.Wrapped() && !name.empty()) {
 					const auto* services = Detail::nativeServices.load(std::memory_order_acquire);
-					if (const auto owner = a_core.Owner(); owner && services && services->nameResource)
+					if (const auto owner = a_core.Owner(); owner && services)
 						services->nameResource(owner.get(), name);
 				}
 				a_core.SetName(std::move(name));

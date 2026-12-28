@@ -173,7 +173,7 @@ void DCLFGrassStatics(uint a_bucket)
 	FogNearColor = float4(0, 0, 0, dirLightColor.w);
 	AmbientColor = DCLFGrassDrawFloat4(kRowAmbientColor).xyz;
 	ScaleMask = asfloat(DeviceLoad(uint3, DeviceRefAdd(DCLFGrassBucketRow, kBucketScaleMask), 4));
-	// What CS's SetupGeometry hook puts in the permutation block for a sphere-normal property (Hooks.cpp, GrassSphereNormal).
+	// The permutation bit of a sphere-normal property.
 	Permutation::ExtraShaderDescriptor = (DCLFGrassBucketFlags & kBucketSphereNormal) ? Permutation::ExtraFlags::GrassSphereNormal : 0;
 }
 
@@ -195,7 +195,7 @@ Texture2D<float4> GrassCollisionTexture()
 #			undef GRASS_COLLISION_CURRENT_ONLY
 #		endif
 #		undef GRASS_COLLISION_REGULAR_GRASS
-// Grass Collision's GrassCollisionPerFrame block (b11), copied into the draw row at kRowCollision in its layout.
+// Grass Collision's frame block, copied into the draw row at kRowCollision in its layout.
 void DCLFGrassCollisionStatics()
 {
 	const DeviceRef block = DeviceRefAdd(DCLFGrassDraw(), kRowCollision);

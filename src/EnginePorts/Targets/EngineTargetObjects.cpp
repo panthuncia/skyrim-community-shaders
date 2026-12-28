@@ -534,7 +534,6 @@ namespace RenderGraph::Engine::Targets
 			// Game code reads the size (Scaleform's movie layout, the menu cursor's bounds). It is written on the game thread;
 			// the render side takes its sizes from the adopted variables.
 			GameThread::Write(GameWrite::kScreenSizeAfterResize, [size] { WriteGameScreenSize(size); });
-			state.adoptedSize = size;
 			logger::info("[ORG] engine target set: adopted {}x{} ({} targets pointed at new versions)", display.width, display.height, retargeted);
 		}
 	}

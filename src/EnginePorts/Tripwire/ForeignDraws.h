@@ -82,13 +82,6 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	/** @brief Whether a call from a_caller is another plugin's that ForeignDraws records (switch on). Any thread. */
 	bool IsForeign(const void* a_caller);
 
-	/**
-	 * @brief IsForeign for the caller the innermost OuterCaller names, looked up through other plugins' patches of the method. A detour
-	 * that feeds CS's tables from the engine's calls asks it after naming its caller: another plugin's call is its own work, may come
-	 * from any thread, and must not reach them. False without an OuterCaller on this thread.
-	 */
-	bool OuterIsForeign();
-
 	/** @brief The caller to judge a call from a_caller by: the one an OuterCaller names when a_caller is CS's code, else a_caller. */
 	const void* JudgedCaller(const void* a_caller);
 

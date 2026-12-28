@@ -1,6 +1,6 @@
 #pragma once
 
-// A main segment's shape (PassFrame), the frame buffers and the sorts.
+// A main segment's shape (PassFrame), the frame buffers and the decal sort's constants.
 // The commits and the shape producer make them, and the render thread records against them. Self-contained so features can include it.
 
 // volk must come before every Vulkan header.
@@ -12,11 +12,8 @@
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "Utils/Zones.h"
-#include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/ComputeProgram.h"
-#include <ORGModuleServices/Passes/PrefixSumPass.h>
-#include <ORGModuleServices/Passes/SortScatter.h>
 #include <Render/LatchBlock.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
@@ -29,30 +26,10 @@
 #include <span>
 #include <vector>
 
-namespace org
-{
-	class RenderGraph;
-}
-
 namespace SceneRenderer::Draws
 {
 	struct ZBucketPlan;
 	struct SetClassPlan;
-	/**
-	 * @brief A state class's sub-range of each colour range, and its sort keys. A capacity of 0 means the class draws
-	 * nothing there and no call is made.
-	 */
-	struct SetClassRanges
-	{
-		struct Range
-		{
-			std::uint32_t first = 0, capacity = 0;
-			bool operator==(const Range&) const = default;
-		};
-		std::array<Range, kClassRanges> ranges{};
-		std::uint32_t keyBase = 0, size = 0;
-		bool operator==(const SetClassRanges&) const = default;
-	};
 	/**
 	 * @brief A deferred range's plain draw bucket: one set index's draws, with its plain pipeline, the one it has in the frames that draw
 	 * the range's alternate programs (the same pipeline for a key with one program) and its stencil reference. The draws
@@ -76,8 +53,6 @@ namespace SceneRenderer::Draws
 	 */
 	struct PassFrame
 	{
-		// The colour segment's state class sub-ranges, in creation order. Empty in the depth segment, whose draws are bucketed.
-		std::vector<SetClassRanges> classes;
 		std::array<std::uint32_t, kTerrainGroups> terrainCapacity{};
 		// MainLayout's. The CPU pipeline draws both. 0 for a scene without such draws.
 		std::uint32_t forwardCapacity = 0;
@@ -116,8 +91,8 @@ namespace SceneRenderer::Draws
 		LatchedList latched;
 		MainLatchLayout latchLayout;
 		// The tables BuildDraws finds each draw's bucket in, and the plain buckets the passes record. Both are part of the shape: a
-		// pipeline that starts to draw can change them alone (a decal's, in a state class that already has decals), and the latch's
-		// copies are written once per shape. A draw whose pipeline has no bucket there is dropped.
+		// pipeline that starts to draw can change them alone, and the latch's copies are written once per shape. A draw whose pipeline
+		// has no bucket there is dropped.
 		std::shared_ptr<const ZBucketPlan> zPlan;
 		std::shared_ptr<const SetClassPlan> classPlan;
 
@@ -125,12 +100,12 @@ namespace SceneRenderer::Draws
 		auto Fields() const
 		{
 			using enum FieldUse;
-			const auto& [classes_, terrainCapacity_, forwardCapacity_, refractionCapacity_, deferred_, sequenceDraws_, sequenceDecals_, cullMode_, width_, height_, minDepth_,
+			const auto& [terrainCapacity_, forwardCapacity_, refractionCapacity_, deferred_, sequenceDraws_, sequenceDecals_, cullMode_, width_, height_, minDepth_,
 				maxDepth_, resourceHeap_, samplerHeap_, indirect_, families_, latch_, zCalls_, latched_, latchLayout_, zPlan_, classPlan_] = *this;
 			return std::make_tuple(FieldOf("latch", latch_), FieldOf("sequenceDraws", sequenceDraws_), FieldOf("sequenceDecals", sequenceDecals_),
 				FieldOf("terrainCapacity", terrainCapacity_), FieldOf("forwardCapacity", forwardCapacity_), FieldOf("refractionCapacity", refractionCapacity_),
 				FieldOf("cullMode", cullMode_), FieldOf("width", width_), FieldOf("height", height_), FieldOf("minDepth", minDepth_), FieldOf("maxDepth", maxDepth_),
-				FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_), FieldOf("classes", classes_), FieldOf("deferred", deferred_),
+				FieldOf("resourceHeap", resourceHeap_), FieldOf("samplerHeap", samplerHeap_), FieldOf("deferred", deferred_),
 				FieldOf("zCalls", zCalls_), FieldOf("latched", latched_), FieldOf("indirect", indirect_), FieldOf<Contents>("families", families_),
 				FieldOf<Contents>("zPlan", zPlan_), FieldOf<Contents>("classPlan", classPlan_), FieldOf<Implied>("latchLayout", latchLayout_));
 		}
@@ -160,9 +135,6 @@ namespace SceneRenderer::Draws
 		bool operator==(const TablesContentEpochs&) const = default;
 	};
 
-	// OMS's counting-sort scatter (SortScatter.hlsl) over the colour sequences.
-	using SortSequencesConstants = org::services::SortScatterConstants;
-	constexpr std::uint32_t kSortSequencesConstantWords = org::services::kSortScatterConstantWords;
 	/**
 	 * @brief ForwardSortCS.hlsl's push constants. BuildDraws appends a bucket's visible decals to its staging half with their sort
 	 * key, and the sort writes the sorted half its plain draw reads.
@@ -180,73 +152,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kForwardSortGroup = 64;  // must match ForwardSortCS.hlsl
 	/** @brief Whether a colour shape's deferred range a_range has any bucket. */
 	inline bool DeferredRangeDrawn(const PassFrame& a_frame, std::uint32_t a_range) { return a_range < kDeferredRanges && !a_frame.deferred[a_range].empty(); }
-	constexpr std::uint32_t kSortSequencesGroup = org::services::kSortScatterGroupSize;
-	// The rank word holds the sort key in its top 12 bits and the rank below. A draw range past this is a hard failure
-	// until ranks get a word of their own. BuildDrawsCS's kSortRankBits.
-	constexpr std::uint32_t kSortRankBits = 20;
-	constexpr std::uint32_t kSortRankLimit = 1u << kSortRankBits;
-	static_assert(DrawPipelines::kMaxPipelines <= (1u << 12));
-
-	/**
-	 * @brief Sorts the colour segment's sequences by pipeline. BuildDraws counts per sort key, OMS's prefix sum turns counts into first
-	 * slots, and SortSequencesPass writes each class's sequences grouped by pipeline. Shadow views are not sorted because it gained nothing.
-	 */
-	struct DrawSort
-	{
-		std::shared_ptr<org::Buffer> counts, offsets, blockSums;
-		Versioned staging, ranks;
-		std::shared_ptr<const org::services::PrefixSumPrograms> prefixSum;
-		std::shared_ptr<const ComputeProgram> scatter;
-		bool countsZeroed = false;  // render thread
-
-		static constexpr std::uint32_t kKeys = DrawPipelines::kMaxPipelines;
-
-		/** @brief With the programs queued at setup (SetupPrograms). Staging and ranks are sized for a_draws. */
-		static std::shared_ptr<DrawSort> Create(std::shared_ptr<const org::services::PrefixSumPrograms> a_prefixSum, std::shared_ptr<const ComputeProgram> a_scatter, std::uint32_t a_draws)
-		{
-			auto sort = std::make_shared<DrawSort>();
-			sort->prefixSum = std::move(a_prefixSum);
-			sort->scatter = std::move(a_scatter);
-			sort->counts = CreateWords(kKeys, true, "cs.dclf.sort-counts");
-			sort->offsets = CreateWords(kKeys, true, "cs.dclf.sort-offsets");
-			sort->blockSums = CreateWords(org::services::PrefixSumBlocks(kKeys), true, "cs.dclf.sort-block-sums");
-			// Sized exactly, since the main layout already grows by doubling.
-			sort->staging = MakeVersioned(CreateWords(std::uint64_t(a_draws) * sizeof(DrawSequence) / 4, true, "cs.dclf.sort-staging"),
-				{ .extent = { 0, sizeof(DrawSequence), 4 }, .policy = org::services::GrowthPolicy::Headroom(0) });
-			sort->ranks = MakeVersioned(CreateWords(a_draws, true, "cs.dclf.sort-ranks"), { .extent = { 0, 4, 4 }, .policy = org::services::GrowthPolicy::Headroom(0) });
-			return sort;
-		}
-
-		/** @brief Registers the sort's plain buffers. Staging and ranks are versioned and their passes declare them. */
-		void Register(org::RenderGraph& a_graph) const;
-
-		/**
-		 * @brief The scan pass, which also clears the counts so they stay zero whether or not a build ran. An inactive execution
-		 * must follow one whose counts nothing raised since.
-		 */
-		std::shared_ptr<org::RenderPass> ScanPass(std::function<bool(const org::PassPrepareContext&)> a_active = {}) const
-		{
-			org::services::PrefixSumDesc scan{};
-			scan.programs = prefixSum;
-			scan.counts = counts;
-			scan.offsets = offsets;
-			scan.blockSums = blockSums;
-			scan.elements = kKeys;
-			scan.clearCounts = true;
-			scan.active = std::move(a_active);
-			return org::services::MakePrefixSumPass(std::move(scan));
-		}
-
-		template <class Uploads>
-		void ZeroCountsOnce(Uploads& a_uploads)
-		{
-			if (countsZeroed)
-				return;
-			static const std::array<std::uint32_t, kKeys> zeros{};
-			a_uploads(counts, zeros.data(), sizeof(zeros), 0);
-			countsZeroed = true;
-		}
-	};
 
 	struct PassStats;
 

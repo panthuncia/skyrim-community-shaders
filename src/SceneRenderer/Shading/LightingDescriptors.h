@@ -141,7 +141,6 @@ namespace SceneRenderer
 	/** @brief Render thread. This frame's decal fade thresholds, from the engine's settings. */
 	DecalFadeFrame SampleDecalFadeFrame();
 	/** @brief The draw's LOD fade word: LOD type and which fades apply. */
-	inline constexpr std::uint32_t kLodFadeTypeMask = 0xFu;
 	inline constexpr std::uint32_t kLodFadeSpecular = 1u << 4;  // MaterialData.y, and SSRParams.w with kLodFadeSsr
 	inline constexpr std::uint32_t kLodFadeEnvmap = 1u << 5;    // MaterialData.x
 	inline constexpr std::uint32_t kLodFadeSsr = 1u << 6;       // the pass writes SSRParams.w, render flag 2 clear
@@ -201,8 +200,6 @@ namespace SceneRenderer
 		std::uint32_t passEnum = 0;   // diagnostics only
 		// BSRenderPass+0x1C: the batch renderer's geometry group, and which decal group for decals.
 		std::uint32_t hint = 0;
-		// LODMode as a row of the engine's partition table, index + singleLevel * 4. Picks the skin partitions the main camera draws.
-		std::uint32_t lodRow = 3;
 		// A synthetic pass whose technique carries the sun's bits, for the GPU to drop on a cascade miss.
 		bool sunTest = false;
 		// A resident pass. The accumulate phase patches its record once and keeps the patch.

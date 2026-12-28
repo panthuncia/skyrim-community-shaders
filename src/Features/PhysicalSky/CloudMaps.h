@@ -36,7 +36,7 @@ public:
 
 	/**
 	* @brief A map for a manager. The graph holds it while a copy of the returned pointer lives.
-	* It is Persistent, exported (SRV and UAV) and cleared once before its first use. Bind flags become SRV and UAV,
+	* It is Persistent, exported (SRV) and cleared once before its first use. Bind flags become SRV and UAV,
 	* misc flags are dropped. A failure is fatal.
 	*/
 	static CloudMap2D MakeTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, bool a_array = false);

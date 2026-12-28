@@ -67,7 +67,7 @@ namespace DCLF::PortalShapes
 	/** @brief FUN_140e16f70's and the shapes' camera: a world position. */
 	struct V
 	{
-		float x, y, z;
+		float x = 0.0f, y = 0.0f, z = 0.0f;
 	};
 	inline V Sub(const V& a, const V& b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
 	inline V Add(const V& a, const V& b) { return { a.x + b.x, a.y + b.y, a.z + b.z }; }

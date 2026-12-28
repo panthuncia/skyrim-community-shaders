@@ -576,7 +576,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		struct WaterResult
 		{
 			Water::DrawConstants constants{};
-			std::uint32_t descriptor = 0, vertex = 0, pixel = 0;
+			std::uint32_t vertex = 0, pixel = 0;
 			DrawState state;
 			struct Slot
 			{
@@ -766,8 +766,6 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * membrane as it is: its colour comes from the effect data alone (AE 0x1414ebbe0).
 		 */
 		std::uint32_t MembranePassOf(const MembraneFacts& a_facts);
-
-		std::uint32_t MembranePassOf(const RE::BSGeometry& a_geometry);
 
 		/** @brief Whether a_facts' membrane has a block-out texture, which cuts holes into its host. */
 		bool CutsHoles(const MembraneFacts& a_facts);

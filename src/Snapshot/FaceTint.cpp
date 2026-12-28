@@ -9,7 +9,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Publication.h"
-#include "Utils/Runtime.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <atomic>
@@ -111,7 +110,7 @@ namespace Snapshot::FaceTint
 			return texture;
 		}
 
-		/** @brief The player's own face texture in native, once the race menu made one. */
+		/** @brief The player's own face texture, once the race menu made one. */
 		RE::NiPointer<RE::NiSourceTexture>& PlayerTexture()
 		{
 			// Never destroyed, as GameSide's.
@@ -124,7 +123,7 @@ namespace Snapshot::FaceTint
 		/**
 		* @brief The texture a job with no head draws for, or null. The race menu's tint changes (SE 51521, AE 52396) queue such a job and
 		* point the player's face material at a new NiSourceTexture named kPlayerFaceTint, whose only view is kPLAYER_FACEGEN_TINT's: the
-		* engine's face reads the shared target. In native that target only holds a bake until the next one, so the face gets one texture
+		* engine's face reads the shared target. That target only holds a bake until the next one, so the face gets one texture
 		* of its own, which stays the material's through every later change.
 		*/
 		RE::NiSourceTexture* PlayerFaceTint(std::uint32_t a_width, std::uint32_t a_height)
@@ -314,8 +313,6 @@ namespace Snapshot::FaceTint
 
 	void InstallHooks()
 	{
-		if (REL::Module::IsVR() || !Util::Runtime::Gate("face tint", Util::Runtime::kAll))
-			return;
 		RemoveCall("Main::DrawFrame's FaceGen::UpdatePending", REL::RelocationID(35556, 36555).address() + REL::Relocate(0x15D, 0x162));
 		RemoveCall("the loading loop's FaceGen::UpdatePending",
 			REL::RelocationID(38085, 39039).address() + Util::VersionedRelocation::Select(0x19F, 0x19F, 0x1A5));

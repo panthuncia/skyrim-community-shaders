@@ -222,7 +222,7 @@ namespace DCLF::Integrations::ExtendedMaterials
 			state.skipped = {};
 		}
 
-		// The published ids, so commits read the graph resources, ordered after the bake at Prepass. They have no D3D11 views.
+		// The published ids, so commits read the graph resources, ordered after the bake at Prepass.
 		template <const std::string_view& Id>
 		std::string_view VirtualTextureId()
 		{

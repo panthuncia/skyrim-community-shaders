@@ -25,7 +25,6 @@ namespace RenderGraph::Engine::Pipeline
 	{
 		D3D11_BLEND_DESC d3d{};
 		rhi::BlendState rhi{};
-		bool readsBlendFactor = false;  ///< the engine's factor is always 1
 		bool dualSource = false;
 		std::string error;
 	};
@@ -40,7 +39,6 @@ namespace RenderGraph::Engine::Pipeline
 	{
 		D3D11_RASTERIZER_DESC d3d{};
 		rhi::RasterState rhi{};
-		bool scissorEnable = false;  ///< no rhi field. False means the pass sets a scissor covering the target.
 	};
 
 	/** @name Lookups. a_object may be a tripwire handle or a D3D11 object.

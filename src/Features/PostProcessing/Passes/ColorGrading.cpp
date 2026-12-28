@@ -1,5 +1,3 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "Features/PostProcessing/PostEffect.h"
 
@@ -126,20 +124,22 @@ namespace PostChain
 		public:
 			ColorGradingRun(const RenderGraph::Frame::DeclaredTexture3D& a_lut, LatchRegion<ColorGrading::ColorCB> a_constants, GateEntry a_bakeGate,
 				std::shared_ptr<RunReadback> a_curve, LatchRegion<org::RunReadback::Stamp> a_curveStamp, ExternalTwins a_external,
-				ExternalVersions a_externalVersions) :
+				ExternalVersions a_externalVersions, std::uint32_t a_tonemapId) :
 				lut(a_lut), constants(a_constants), bakeGate(a_bakeGate), curve(std::move(a_curve)), curveStamp(a_curveStamp),
-				external(std::move(a_external)), externalVersions(a_externalVersions) {}
+				external(std::move(a_external)), externalVersions(a_externalVersions), tonemapId(a_tonemapId) {}
 
 			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
 			{
 				auto& grading = static_cast<ColorGrading&>(a_feature);
 				auto data = grading.BuildConstants();
-				// Until the build for a new set of LUTs runs, this one has other textures bound, so it keeps the constants it last drew them with.
-				if (ActiveExternalVersions(grading) == externalVersions)
+				// This build has its own LUTs bound and its own tonemapper compiled in. Until the build for new ones runs, it keeps the
+				// constants it last drew with: the tonemap parameters mean something else to each tonemapper.
+				const bool sameLuts = ActiveExternalVersions(grading) == externalVersions;
+				if (sameLuts && grading.TonemapId() == tonemapId)
 					lastData = data;
 				else if (lastData)
 					data = *lastData;
-				else
+				else if (!sameLuts)
 					DropExternalLuts(data);
 				a_commit.Write(constants, data);
 				// The curve preview: every run draws the ramp and copies it back, and the menu takes it while the preview is open.
@@ -184,7 +184,8 @@ namespace PostChain
 			LatchRegion<org::RunReadback::Stamp> curveStamp;
 			ExternalTwins external;                         // held while the build runs
 			ExternalVersions externalVersions;              // what external binds, 0 for an empty slot
-			std::optional<ColorGrading::ColorCB> lastData;  // the last constants whose LUTs were the ones this build binds
+			std::uint32_t tonemapId;                        // the tonemapper the programs were compiled with
+			std::optional<ColorGrading::ColorCB> lastData;  // the last constants that fit this build's LUTs and tonemapper
 			std::array<char, sizeof(ColorGrading::ColorCB)> lutKey{};
 			bool lutValid = false;
 			// Until Executed.
@@ -299,7 +300,8 @@ namespace PostChain
 				curve->AddTexture(a_builder, "curve-readback", 0, curveImage.graph.Plain(), samples, 1);
 				if (a_builder.Failed())
 					return nullptr;
-				return std::make_shared<ColorGradingRun>(lut, constants, bakeGate, curve, curveStamp, bound, boundVersions);
+				return std::make_shared<ColorGradingRun>(lut, constants, bakeGate, curve, curveStamp, bound, boundVersions,
+					static_cast<std::uint32_t>(a_inputs.observed.back()));
 			}
 
 		private:

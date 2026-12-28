@@ -1,11 +1,8 @@
 #include "SubsurfaceScatteringPasses.h"
 
+#include "Deferred.h"
 #include "RenderGraph/Fatal.h"
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
-#include "Deferred.h"
 #include "Features/SubsurfaceScattering.h"
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
@@ -13,7 +10,6 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
@@ -30,10 +26,8 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <functional>
 #include <optional>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 

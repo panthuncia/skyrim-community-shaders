@@ -59,24 +59,21 @@ namespace SceneRenderer
 	inline namespace DrawPipelinesDetail
 	{
 		/**
-		 * @brief Which of FragDepth and SampleMask a fragment program writes, for its state class, and whether it defeats early depth testing by
-		 * discarding or writing depth, sample mask or memory. Such shadow pipelines go in the discarding class, drawn after the others.
+		 * @brief Whether a fragment program defeats early depth testing by discarding or writing depth, sample mask or memory. Such shadow
+		 * pipelines are drawn after the others.
 		 */
-		inline DxilStages::FragmentFacts FragmentFactsOf(std::span<const std::byte> a_module)
+		inline bool DefersDepth(std::span<const std::byte> a_module)
 		{
 			if (DxilStages::IsDxil(a_module))
-				return DxilStages::Fragment(a_module);
+				return DxilStages::Fragment(a_module).defersDepth;
 			const auto facts = org::services::SpirvFragment(a_module);
-			return { .defersDepth = !facts.known || facts.discards || facts.writesMemory || facts.exportsDepth || facts.exportsSampleMask,
-				.exportsDepth = facts.exportsDepth,
-				.exportsSampleMask = facts.exportsSampleMask };
+			return !facts.known || facts.discards || facts.writesMemory || facts.exportsDepth || facts.exportsSampleMask;
 		}
 		inline constexpr std::uint32_t kMaxLoggedFailures = 8;
 
 		// Register classes as shifted by the SPIR-V builds, set 0.
 		inline constexpr std::uint32_t kRecordAddressBinding = kDrawPushBinding;
 		// The vertex stage may declare t99 to t127. The pixel-only registers inside the run are mapped too.
-		inline constexpr std::uint32_t kObjectBufferBinding = kBindingShiftT + kObjectBufferRegister;
 		inline constexpr std::uint32_t kVertexTextureBinding = kBindingShiftT + kVertexTextureFirst;
 		inline constexpr std::uint32_t kVertexTextureCount = kObjectBufferRegister - kVertexTextureFirst + 1;
 		inline constexpr std::uint32_t kDescriptorHeapBindings = 1000000;  // DXC's ResourceDescriptorHeap bindings
@@ -308,100 +305,6 @@ namespace SceneRenderer
 		/** @brief The pulled ranges of the vertex or the pixel stage, for a compute stage built from it. */
 		std::vector<rhi::LayoutBindingRange> ComputeLayoutRanges(rhi::ShaderStage a_stage);
 		std::vector<rhi::LayoutBindingRange> ShadowLayoutRanges();
-
-		/**
-		 * @brief Everything of one variant's pipeline but its shader modules, which keys a state class.
-		 */
-		struct PipelineStateDesc
-		{
-			rhi::RasterState raster{};
-			rhi::DepthStencilState depth{};
-			rhi::BlendState blend{};
-			rhi::RenderTargets targets{};
-			rhi::Format depthFormat = rhi::Format::Unknown;
-			rhi::PrimitiveTopology topology = rhi::PrimitiveTopology::TriangleList;
-			std::uint32_t outputLocations = 0;
-			bool hasPixel = false, exportsDepth = false, exportsSampleMask = false, defersDepth = false;
-		};
-		/** @brief A state class's key, both variants' state, since a set index selects the same entry in both variants' sets. */
-		struct StateClassKey
-		{
-			std::array<PipelineStateDesc, kVariantCount> variants{};
-		};
-
-		/**
-		 * @brief Each field of a_state as SameState compares them. Blend attachments are expanded as the Vulkan backend does
-		 * (rhi_vulkan.cpp), and floats compare by bits.
-		 */
-		template <class Field>
-		void StateFields(const PipelineStateDesc& a_state, Field&& a_field)
-		{
-			const auto& r = a_state.raster;
-			a_field("fill", static_cast<std::uint64_t>(r.fill));
-			a_field("cull", static_cast<std::uint64_t>(r.cull));
-			a_field("frontCCW", r.frontCCW);
-			a_field("depthBias", std::bit_cast<std::uint32_t>(r.depthBias));
-			a_field("depthBiasClamp", std::bit_cast<std::uint32_t>(r.depthBiasClamp));
-			a_field("slopeScaledDepthBias", std::bit_cast<std::uint32_t>(r.slopeScaledDepthBias));
-			a_field("conservative", r.conservative);
-			a_field("depthEnable", a_state.depth.depthEnable);
-			a_field("depthWrite", a_state.depth.depthWrite);
-			a_field("depthFunc", static_cast<std::uint64_t>(a_state.depth.depthFunc));
-			const auto& b = a_state.blend;
-			a_field("alphaToCoverage", b.alphaToCoverage);
-			a_field("independentBlend", b.independentBlend);
-			const std::uint32_t attachments = std::min<std::uint32_t>(std::max(a_state.targets.count, b.numAttachments), 8);
-			a_field("blend attachments", attachments);
-			for (std::uint32_t i = 0; i < attachments; ++i) {
-				const auto& a = b.attachments[std::min(i, b.numAttachments ? b.numAttachments - 1 : 0u)];
-				a_field("blend enable", (std::uint64_t(i) << 32) | (a.enable ? 1u : 0u));
-				a_field("blend colour", (std::uint64_t(i) << 32) | (std::uint64_t(a.srcColor) << 16) | (std::uint64_t(a.dstColor) << 8) | std::uint64_t(a.colorOp));
-				a_field("blend alpha", (std::uint64_t(i) << 32) | (std::uint64_t(a.srcAlpha) << 16) | (std::uint64_t(a.dstAlpha) << 8) | std::uint64_t(a.alphaOp));
-				a_field("write mask", (std::uint64_t(i) << 32) | static_cast<std::uint64_t>(a.writeMask));
-			}
-			a_field("targets", a_state.targets.count);
-			for (std::uint32_t i = 0; i < a_state.targets.count && i < 8; ++i)
-				a_field("target format", (std::uint64_t(i) << 32) | static_cast<std::uint64_t>(a_state.targets.formats[i]));
-			a_field("depth format", static_cast<std::uint64_t>(a_state.depthFormat));
-			a_field("topology", static_cast<std::uint64_t>(a_state.topology));
-			a_field("output locations", a_state.outputLocations);
-			a_field("pixel stage", a_state.hasPixel);
-			a_field("FragDepth", a_state.exportsDepth);
-			a_field("SampleMask", a_state.exportsSampleMask);
-			a_field("defers depth", a_state.defersDepth);
-		}
-
-		/** @brief Whether two keys are one state class. */
-		inline bool SameState(const StateClassKey& a_left, const StateClassKey& a_right)
-		{
-			for (std::uint32_t v = 0; v < kVariantCount; ++v) {
-				std::vector<std::pair<const char*, std::uint64_t>> left, right;
-				StateFields(a_left.variants[v], [&](const char* a_name, std::uint64_t a_value) { left.emplace_back(a_name, a_value); });
-				StateFields(a_right.variants[v], [&](const char* a_name, std::uint64_t a_value) { right.emplace_back(a_name, a_value); });
-				// Names by their text. They are string literals, and each StateFields instantiation may hold its own copy of them
-				// (a build without string pooling, /Od), so comparing their pointers would make every pipeline a state class of its own.
-				if (!std::ranges::equal(left, right, [](const auto& a_a, const auto& a_b) {
-						return std::string_view(a_a.first) == std::string_view(a_b.first) && a_a.second == a_b.second;
-					}))
-					return false;
-			}
-			return true;
-		}
-		struct StateClassHash
-		{
-			using is_avalanching = void;
-			std::uint64_t operator()(const StateClassKey& a_key) const noexcept
-			{
-				std::uint64_t hash = 0xcbf29ce484222325ull;
-				for (const auto& variant : a_key.variants)
-					StateFields(variant, [&](const char*, std::uint64_t a_value) { hash = ankerl::unordered_dense::detail::wyhash::mix(hash ^ a_value, 0x9E3779B97F4A7C15ull); });
-				return hash;
-			}
-		};
-		struct StateClassEqual
-		{
-			bool operator()(const StateClassKey& a_left, const StateClassKey& a_right) const { return SameState(a_left, a_right); }
-		};
 	}
 
 	struct DrawPipelines::Impl
@@ -412,8 +315,7 @@ namespace SceneRenderer
 			std::uint32_t slot = kNotReady;
 			bool failed = false;
 		};
-		/** @brief A class position whose pipeline left (Lane::classMembers), and a free index's or free group's Z group. */
-		static constexpr std::uint32_t kFreeMember = ~0u;
+		/** @brief A free index's or free group's Z group. */
 		static constexpr std::uint32_t kNoZGroup = ~0u;
 		/** @brief A RequestShadow key, with the casters' key and occlusion view for the warnings. */
 		struct ShadowRequest
@@ -424,15 +326,12 @@ namespace SceneRenderer
 		};
 
 		/**
-		 * @brief One version of the main set: its pipelines, their state classes and Z groups. A version nothing references is brought up to
+		 * @brief One version of the main set: its pipelines and their Z groups. A version nothing references is brought up to
 		 * the lane's set and published. Recordings keep the version they used, so its pipelines live as long as they do.
 		 */
 		struct SetVersion
 		{
-			std::vector<std::uint32_t> classes;  // each state class's positions, free ones included, and 0 for one without members
-			// By set index: class << kSetClassShift | index in the class. kNoSetClass for a free index.
-			std::vector<std::uint32_t> classOf;
-			// Held while a recording holds the version. Null at a free index.
+			// By set index. Held while a recording holds the version. Null at a free index.
 			std::vector<org::services::PipelinePayload> pipelines;
 			// kNoZGroup for a free index, and for a free group's first.
 			std::vector<std::uint32_t> zGroupOf, zGroupFirst;
@@ -536,7 +435,7 @@ namespace SceneRenderer
 			bool frontCCW = false;
 		};
 		// Render thread. Each is asked of the lane only once.
-		std::array<std::atomic<bool>, kDrawFamilyLanes> familyAsked{};  // native's game half asks (the draw families' decision)
+		std::array<std::atomic<bool>, kDrawFamilyLanes> familyAsked{};  // the game half asks (the draw families' decision)
 		bool refractionAsked = false;
 		ankerl::unordered_dense::set<ForwardPipelineKey, ForwardPipelineKeyHash> forwardAsked;
 		rhi::PipelineLayoutHandle ShadowLayout() const { return shadowLayout->GetHandle(); }
@@ -751,12 +650,8 @@ namespace SceneRenderer
 			std::array<rhi::PipelinePtr, Api::kDeferredRanges> pulledDeferredAlternate;
 			// Its stencil reference in each range (DeferredDrawsOf).
 			std::array<std::uint8_t, Api::kDeferredRanges> deferredStencil{};
-			// A DeferredRanges key's: only pulledDeferred is drawn, so it has no state class and no set pipelines.
-			bool deferredOnly = false;
 			ZPipelineKey zKey;
 			std::shared_ptr<const ConstantTables> tables;
-			// Not the pulled depth pipeline's state, which plain draws bind.
-			StateClassKey stateClass;
 		};
 
 		/** @brief The engine's state behind a key's RasterStateBits, read once and kept in RHI terms so builds never touch D3D11. */
@@ -959,12 +854,6 @@ namespace SceneRenderer
 			ankerl::unordered_dense::map<ZPipelineKey, std::uint32_t, ZPipelineKeyHash> zGroups;
 			std::vector<std::array<RegisterUsage, kVariantCount>> usage;
 			std::vector<std::shared_ptr<const ConstantTables>> constantTables;
-			// State classes in admission order, each pipeline's class word, and each class's members by position, kFreeMember where
-			// one left. A new member takes a free position first, so a class grows only with its live members.
-			std::vector<std::uint32_t> classOf;
-			std::vector<std::vector<std::uint32_t>> classMembers;
-			std::vector<std::vector<std::uint32_t>> classFree;
-			ankerl::unordered_dense::map<StateClassKey, std::uint32_t, StateClassHash, StateClassEqual> classIndex;
 			// The keys the scene's published uses name, with the slot that named each first (UsedPipelineKeys). Only these stay
 			// admitted. Any other build warms the caches and is dropped.
 			ankerl::unordered_dense::map<PipelineKey, std::uint32_t, PipelineKeyHash> used;
@@ -991,7 +880,6 @@ namespace SceneRenderer
 			// When the scene first named each key not yet resident, until the catalog names it.
 			ankerl::unordered_dense::map<PipelineKey, std::chrono::steady_clock::time_point, PipelineKeyHash> usedSince;
 			Residency residency;
-			std::atomic<std::uint32_t> stateClasses{ 0 }, largestClass{ 0 };
 			std::uint64_t revision = 0;
 			bool dirty = false;  // publish the catalog at the end of the pass
 			struct ProgramFamilyCounters
@@ -1327,9 +1215,9 @@ namespace SceneRenderer
 		 * and the catalog is published again. This is the one reload step for every kind.
 		 */
 		void AdoptLivePipelines();
-		/** @brief a_index's Z-prepass group and state class. */
+		/** @brief Puts a_index in its Z-prepass group. */
 		void IndexMainBuilt(std::uint32_t a_index, const Built& a_built);
-		/** @brief Rebuilds the main set's groups and classes from its pipelines, in index order, with no free positions. */
+		/** @brief Rebuilds the main set's Z groups from its pipelines, in index order. */
 		void ReindexMainSet();
 		/** @brief Admits completed builds, publishes a set version and hands out their indices. */
 		void AdmitLane();
@@ -1436,27 +1324,6 @@ namespace SceneRenderer
 				mask = blend.bs.attachments[0];
 				mask.enable = a_mask && mask.enable;
 				mask.writeMask = static_cast<rhi::ColorWriteEnable>(a_mask ? 0x7 : 0);
-			}
-			/** @brief The state class part: everything Create passes but the modules, plus the pixel module's fragment interface. */
-			PipelineStateDesc State(const SpirvReflection& a_pixel) const
-			{
-				PipelineStateDesc state;
-				state.raster = raster.rs;
-				state.depth = depth.ds;
-				state.blend = blend.bs;
-				state.targets = targets.rt;
-				state.depthFormat = depthFormat.dsv;
-				state.topology = topology;
-				state.hasPixel = hasPixel;
-				if (hasPixel) {
-					const std::span<const std::byte> module(static_cast<const std::byte*>(pixel.bytecode.data), pixel.bytecode.size);
-					state.outputLocations = a_pixel.outputLocations;
-					const auto facts = FragmentFactsOf(module);
-					state.exportsDepth = facts.exportsDepth;
-					state.exportsSampleMask = facts.exportsSampleMask;
-					state.defersDepth = facts.defersDepth;
-				}
-				return state;
 			}
 			void Create(rhi::Device a_device, rhi::PipelinePtr& a_out, std::string_view a_what) const
 			{
@@ -1601,10 +1468,5 @@ namespace SceneRenderer
 		/** @brief One shadow pipeline, depth only with LESS and writes. A two-sided caster draws without culling, as the engine's Utility pass does. */
 		static org::services::PipelinePayload BuildShadow(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, ShadowPipelineKey a_key,
 			const ShaderPrograms::ShadowProgram* a_program, ShadowRasterState a_state);
-
-		/** @brief a_index's place in its state class: a free position if the class has one, else a new one. Makes the class when it is the first. */
-		void AdmitToClass(const Built& a_built, std::uint32_t a_index);
-		/** @brief Brings a_version's state classes to the lane's members. */
-		void ApplyClasses(SetVersion& a_version);
 	};
 }

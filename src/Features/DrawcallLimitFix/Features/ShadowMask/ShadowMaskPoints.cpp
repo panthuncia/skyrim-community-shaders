@@ -1,9 +1,6 @@
 // The world's and the menu scenes' shadow masks: their clear, and the draws computed from the shadow lights (ShadowMaskNative.cpp) run at
 // the anchor. Render thread.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
 #include "Snapshot/EngineReads.h"

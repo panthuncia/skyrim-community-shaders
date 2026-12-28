@@ -1,8 +1,5 @@
 // Frame anchors: where a client's work goes this frame (Place, Stage), and why it may not draw.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "RenderGraph/FrameAnchorsInternal.h"
 
 #include <OpenRenderGraph/Host/GraphHostClass.h>

@@ -34,12 +34,12 @@ namespace SceneRenderer::EffectDataShapes
 			return *newest;
 		}
 
-		/** @brief Main thread. a_read: the properties are in the world, so one that has data by now goes to the scene's records. */
-		void DrainAsked(bool a_read)
+		/** @brief Main thread. A property that has data by now goes to the scene's records. */
+		void DrainAsked()
 		{
 			AskedStack().Drain([&](Asked&& a_asked) {
 				askedCount.fetch_sub(1, std::memory_order_relaxed);
-				const auto* lighting = a_read ? netimmerse_cast<const RE::BSLightingShaderProperty*>(a_asked.property.get()) : nullptr;
+				const auto* lighting = netimmerse_cast<const RE::BSLightingShaderProperty*>(a_asked.property.get());
 				if (lighting && lighting->effectData)
 					Scene::PushPropertyUpdate(lighting, SceneCapture::PropertyRecord::kEffectData);
 				EngineReleases::Release(RE::NiPointer<RE::NiRefObject>(std::move(a_asked.property)));
@@ -76,7 +76,7 @@ namespace SceneRenderer::EffectDataShapes
 	std::shared_ptr<const List> Take()
 	{
 		if (!AskedStack().Empty())
-			DrainAsked(true);
+			DrainAsked();
 		return Newest().Load();
 	}
 
@@ -96,9 +96,9 @@ namespace SceneRenderer::EffectDataShapes
 	namespace
 	{
 		namespace H = ::Snapshot::Holders;
-		[[maybe_unused]] const bool g_askedRow = H::Register({ .name = "DCLF.EffectDataShapes.Asked", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = askedCount.load(std::memory_order_relaxed) }; }, .holds = "a property whose caller may be storing effect data", .end = [] { DrainAsked(false); }, .endSide = H::Side::Game });
+		[[maybe_unused]] const bool g_askedRow = H::Register({ .name = "DCLF.EffectDataShapes.Asked", .bound = H::Bound::World, .side = H::Side::Game, .count = [] { return H::Count{ .items = askedCount.load(std::memory_order_relaxed) }; }, .holds = "a property whose caller may be storing effect data", .end = &DrainAsked, .endSide = H::Side::Game });
 		[[maybe_unused]] const bool g_outOfWorldDrain = H::AddOutOfWorldDrain(H::Side::Game, [] {
-			DrainAsked(false);
+			DrainAsked();
 			Newest().Collect();
 		});
 		[[maybe_unused]] const bool g_listRow = H::Register({ .name = "DCLF.EffectDataShapes.List", .bound = H::Bound::World, .side = H::Side::Any, .count = [] {

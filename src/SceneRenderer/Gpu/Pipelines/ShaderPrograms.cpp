@@ -589,8 +589,8 @@ namespace SceneRenderer
 			// has one instance, so the instance is the same in all its lanes, which the compiler can't tell. Other vendors may mix draws.
 			if (!a_pixel && a_pulled && amdVulkan)
 				request.defines.push_back({ L"DCLF_VERTEX_WAVE_ONE_DRAW", L"1" });
-			// Device-generated vertex stages pull their attributes from the draw's push data. No pipeline has input assembly, which an
-			// execution set would otherwise have to share.
+			// The unpulled vertex stages, for the CPU pipeline's pushed draws, take their buffers from the draw's push data. No pipeline has
+			// input assembly.
 			if (!a_pixel && !a_pulled && (a_sourceName == kSourcePath || a_family)) {
 				request.defines.push_back({ L"DCLF_PULLED_VERTICES", L"1" });
 				a_vertexAttributes = VertexAttributesOf(request.defines, a_sourceName == kSourcePath, a_lighting.shaderType.get());

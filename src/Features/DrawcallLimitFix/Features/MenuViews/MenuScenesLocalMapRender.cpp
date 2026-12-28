@@ -2,9 +2,6 @@
 // the scene into a LocalMapRequest, the second makes the draws of the copy. The map menu runs both at once inside the UI stage. A
 // plugin's map is copied on the game thread and drawn by the render thread, which gets the copy with a frame ticket.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Shading/MaterialPort.h"

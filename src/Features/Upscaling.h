@@ -160,7 +160,6 @@ public:
 	virtual void RestoreDefaultSettings() override;
 	virtual void DataLoaded() override;
 
-	virtual void Load() override;
 	/** @brief What the feature decided and from what, for a diagnostic capture. Render thread. */
 	std::string DescribeState() const;
 	virtual void PostPostLoad() override;

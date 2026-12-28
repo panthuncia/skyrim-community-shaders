@@ -84,7 +84,7 @@ namespace Simulation::Physics
 		// One word holds who uses the world: the main thread's player phase (kWorldFront), its main tick (kWorldTick, Player3D and the
 		// equip queue), a plugin's main-thread world work (kWorldPlugin), a join that waits for the tail
 		// (kWorldJoining), and the tail's step proper with its input set (kWorldStep). The Cell animations job holds the step until a player
-		// phase has ended after the lane pass released it (by default), or the main thread idles 0.5 ms after its tick or sleeps in the
+		// phase has ended after the lane pass released it, or the main thread idles 0.5 ms after its tick or sleeps in the
 		// update-rate cap (kWorldIdle), or a join waits: the step then runs beside the middle of a main pass (cull, capture, game frame),
 		// where the main thread does not use the world. The step proper itself waits while a player phase, tick or plugin's work
 		// runs, unless a join waits; a player phase, tick or plugin's work that finds it running waits for its end.

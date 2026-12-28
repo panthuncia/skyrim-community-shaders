@@ -141,7 +141,7 @@ Report what your change adds or saves in its own passes, hooks or jobs. A whole 
 
 - `DXVK_DEBUG=hang` records how far the GPU got. Set it before you try to catch a lost device: without it the loss says nothing.
 - Then do the same with `CS_ORG_NATIVE_VALIDATION=1`.
-- Leave the menu's "Crash dump (RGD)" mode off unless you need it: AMD's crash capture has frozen and crashed the game at start.
+- Leave the menu's "Crash dump (RGD)" mode off unless you need it: AMD's crash capture can freeze or crash the game at start.
 - The GPU memory ledger names memory that was reused or freed while the GPU still used it. `ORG_GPU_LEDGER=2`
   turns all of it on, and its findings are `[GPULEDGER]` lines; a device loss or a GPU stall also leaves `GpuLedger-<n>.json` beside
   the log. It is only in builds with `CS_GPU_LEDGER` (Dev-Fast and debug builds). For a fault that needs full speed, compare

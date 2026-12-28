@@ -67,10 +67,10 @@ namespace RenderGraph::Engine::ImageSpace
 			return nullptr;
 		}
 
-		void StepConstants(Pending& a_pending, std::vector<std::shared_ptr<const void>>& a_blocks, const Spec* a_spec, std::size_t a_effect, bool a_compute)
+		void StepConstants(Pending& a_pending, std::vector<std::shared_ptr<const void>>& a_blocks, const Spec* a_spec, std::size_t a_effect)
 		{
 			auto& native = NativeSteps::Get();
-			if (a_compute) {
+			if (kEffects[a_effect].compute) {
 				const std::span<const std::byte> rows(native.rows.bytes.data(), native.rows.size);
 				if (rows.empty())
 					RenderGraph::Fatal(kEffects[a_effect].effectName, "nothing wrote compute constants for its dispatch");

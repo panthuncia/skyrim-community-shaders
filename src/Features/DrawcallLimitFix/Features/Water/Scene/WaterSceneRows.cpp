@@ -79,14 +79,6 @@ namespace DCLF::Features::Water::WaterScene
 			*static_cast<WaterRows*>(a_to) = *static_cast<const WaterRows*>(a_from);
 		}
 
-		bool SameRows(const void* a_left, const void* a_right)
-		{
-			const auto& x = *static_cast<const WaterRows*>(a_left);
-			const auto& y = *static_cast<const WaterRows*>(a_right);
-			return x.generations == y.generations && x.free == y.free && x.rows.size() == y.rows.size() &&
-			       (x.rows.empty() || std::memcmp(x.rows.data(), y.rows.data(), x.rows.size() * sizeof(WaterObjectRow)) == 0);
-		}
-
 		void ClearRows(void* a_columns)
 		{
 			auto& rows = *static_cast<WaterRows*>(a_columns);
@@ -620,7 +612,7 @@ namespace DCLF::Features::Water::WaterScene
 
 	void RegisterRows(Api::InstallContext& a_context)
 	{
-		rowFamily = a_context.RegisterTableFamily({ .name = "water rows", .make = &MakeRows, .assign = &AssignRows, .same = &SameRows, .clear = &ClearRows, .recycle = &RecycleRow, .recordWord = kWaterRecordWord, .rows = &RowCount });
+		rowFamily = a_context.RegisterTableFamily({ .name = "water rows", .make = &MakeRows, .assign = &AssignRows, .clear = &ClearRows, .recycle = &RecycleRow, .recordWord = kWaterRecordWord, .rows = &RowCount });
 		component = a_context.RegisterCoordinatorComponent({ .name = "water-rows", .make = &MakeRowsComponent, .residency = { .resident = &ListWater, .left = &UnlistWater } });
 		rowsScene = a_context.RegisterSceneResources(
 			{ .name = "water-rows", .setup = &SetupRowsScene, .registerGraph = &RegisterRowsGraph, .require = &RequireRows, .fit = &FitRows, .latched = &LatchedFrame });

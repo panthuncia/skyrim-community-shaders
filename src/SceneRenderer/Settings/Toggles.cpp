@@ -1,4 +1,4 @@
-// Toggles: the flag table with seeds and menu entries, the packed active set, and its writes through a setting.
+// Toggles: the seeds, the packed active set, and its writes through a setting.
 #include "SceneRenderer/Settings/Toggles.h"
 
 #include "RenderGraph/Frame/Variables.h"
@@ -14,18 +14,8 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		using S = ToggleSet;
-		constexpr std::string_view kOn = "1";
-
-		constexpr ToggleInfo kToggles[] = {
-			{ &S::plainSnowSparkle, Switch::PlainSnowSparkle, kOn, "plain snow sparkle", {}, "Sparkle on plain snow layers",
-				"Glacier and ice snow layers carry a material without sparkle values, so the engine reads whatever memory follows it (in practice no "
-				"sparkle). On: DCLF gives them the snow material's default sparkle. Off: no sparkle." },
-		};
-
-		// The packed word's low 32 bits: cullMode in the low two, then each flag in kToggles order.
-		constexpr std::uint32_t kFirstFlagBit = 2;
-		static_assert(kFirstFlagBit + std::size(kToggles) <= 32);
+		// The packed word's low 32 bits: cullMode in the low two, then plainSnowSparkle.
+		constexpr std::uint32_t kPlainSnowSparkleBit = 2;
 		// The high word holds the pipeline, in two bits.
 		constexpr std::uint32_t kPipelineBit = 32;
 		constexpr std::string_view kPipelineNames[] = { "auto", "gpu", "cpu" };
@@ -50,10 +40,8 @@ namespace SceneRenderer
 					logger::warn("[DCLF] CS_DCLF_PIPELINE={}: not a pipeline (auto, gpu, cpu); auto", name);
 				set.pipeline = pipeline.value_or(set.pipeline);
 			}
-			for (const auto& toggle : kToggles) {
-				if (const auto& value = SwitchValue(toggle.seed); !value.empty())
-					SetToggleValue(set, toggle, value == toggle.onValue);
-			}
+			if (const auto& value = SwitchValue(Switch::PlainSnowSparkle); !value.empty())
+				set.plainSnowSparkle = value == "1";
 			return set;
 		}
 	}
@@ -63,8 +51,7 @@ namespace SceneRenderer
 		ToggleSet set;
 		set.cullMode = 2;  // frustum and occlusion, on every GPU
 		set.pipeline = Pipeline::Auto;
-		for (const auto& toggle : kToggles)
-			SetToggleValue(set, toggle, true);
+		set.plainSnowSparkle = true;
 		return set;
 	}
 
@@ -89,11 +76,6 @@ namespace SceneRenderer
 		return a_view == static_cast<std::size_t>(Direct::ViewType::Water) ? "water" : std::string_view{};
 	}
 
-	std::span<const ToggleInfo> ToggleTable()
-	{
-		return kToggles;
-	}
-
 	Toggles& Toggles::Get()
 	{
 		static Toggles toggles;
@@ -115,21 +97,17 @@ namespace SceneRenderer
 
 	std::uint64_t Toggles::Pack(const ToggleSet& a_set)
 	{
-		std::uint32_t bits = a_set.cullMode & 3u;
-		for (std::uint32_t i = 0; i < std::size(kToggles); ++i)
-			bits |= (a_set.*kToggles[i].member ? 1u : 0u) << (kFirstFlagBit + i);
-		std::uint64_t word = bits;
+		std::uint64_t word = a_set.cullMode & 3u;
+		word |= (a_set.plainSnowSparkle ? 1u : 0u) << kPlainSnowSparkleBit;
 		word |= static_cast<std::uint64_t>(a_set.pipeline) << kPipelineBit;
 		return word;
 	}
 
 	ToggleSet Toggles::Unpack(std::uint64_t a_word)
 	{
-		const auto bits = static_cast<std::uint32_t>(a_word);
 		ToggleSet set;
-		set.cullMode = static_cast<std::uint8_t>(bits & 3u);
-		for (std::uint32_t i = 0; i < std::size(kToggles); ++i)
-			set.*kToggles[i].member = ((bits >> (kFirstFlagBit + i)) & 1u) != 0;
+		set.cullMode = static_cast<std::uint8_t>(a_word & 3u);
+		set.plainSnowSparkle = ((a_word >> kPlainSnowSparkleBit) & 1u) != 0;
 		set.pipeline = static_cast<Pipeline>((a_word >> kPipelineBit) & 3u);
 		return set;
 	}

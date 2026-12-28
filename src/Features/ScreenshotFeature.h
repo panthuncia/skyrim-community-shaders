@@ -30,7 +30,7 @@ struct ScreenshotFeature : public Feature
 	virtual void DrawSettings() override;
 	virtual void LoadSettings(json& a_json) override;
 	virtual void SaveSettings(json& a_json) override;
-	/** @brief Called after all features are loaded: the vanilla screenshot setting, and the render graph's Capture anchor. */
+	/** @brief Called after all features are loaded: applies the vanilla screenshot setting. */
 	virtual void PostPostLoad() override;
 	/** @brief Registers the render graph's capture copy (ScreenshotPasses). */
 	virtual void SetupResources() override;

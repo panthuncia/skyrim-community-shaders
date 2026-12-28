@@ -4,7 +4,6 @@
 #include <OpenRenderGraph/Host/EpochBuilds.h>
 #include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostStatistics.h>
-#include <rhi_interop_vulkan.h>
 
 #include "RenderGraphRuntimeInternal.h"
 

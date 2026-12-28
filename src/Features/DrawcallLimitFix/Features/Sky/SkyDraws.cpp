@@ -2,9 +2,6 @@
 // A third client draws the sun's occlusion draw with an ORG query, and a fourth draws the sun glare.
 // The clients are declared at setup and registered by the first frame revision.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
 #include "SceneRenderer/EngineAccess/Family/FamilyClient.h"
@@ -612,9 +609,9 @@ namespace DCLF::Features::Sky::SkyDraws
 		return client ? client->inputs.Resolve(a_id, a_index) : Family::InputResult::NotListed;
 	}
 
-	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building)
+	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
 	{
-		return GetState().programs.Get(a_key, a_shader, a_building);
+		return GetState().programs.Get(a_key, a_building);
 	}
 
 	std::uint64_t ProgramEpoch()
@@ -622,9 +619,9 @@ namespace DCLF::Features::Sky::SkyDraws
 		return GetState().programs.Epoch();
 	}
 
-	std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building)
+	std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
 	{
-		return GetState().effects.Get(a_key, a_shader, a_building);
+		return GetState().effects.Get(a_key, a_building);
 	}
 
 	void Keep(Family::Owners&& a_owners)

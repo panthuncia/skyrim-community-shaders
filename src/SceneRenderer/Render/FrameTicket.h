@@ -40,6 +40,7 @@ namespace SceneRenderer
 		std::uint64_t snapshot = 0;     // the snapshot it was made for (Snapshot::CurrentId at the game half)
 		std::uint32_t sceneStep = 0;    // the scene step its game half began (a repeated render moves on)
 		std::uint64_t publication = 0;  // the installed publication's sequence, 0 for none
+		std::uint64_t world = 0;        // the world it belongs to (Snapshot::Holders::WorldStamp)
 		bool loading = false;           // a loading screen is up (FrameView::IsLoadingScreenUp)
 		bool utilityShader = false;     // the engine's utility shader exists (its shadow techniques)
 		std::shared_ptr<const FrameGlobals> globals;
@@ -47,7 +48,7 @@ namespace SceneRenderer
 		std::uint64_t valuesSample = 0;                        // the newest frame values sampling job at its game half: its renders upload no later ticket's rows
 		// The features' values (RegisterTicketPart). Mutable for the folds of a ticket no render took, on the game thread before the publish.
 		mutable std::array<std::shared_ptr<const void>, kTicketParts> parts;
-		// Native's routed updates: the scene fragment the game half took out of the post and installed the claims of. The ticket's first
+		// Routed updates: the scene fragment the game half took out of the post and installed the claims of. The ticket's first
 		// render hands it to the frame revision at its Begin (FrameDriver::ExpectTicket); a repeat hands nothing. Render side only.
 		mutable std::optional<RenderGraph::Frame::Revision::Fragment> scene;
 		mutable std::atomic<bool> rendered{ false };  // a render took the ticket

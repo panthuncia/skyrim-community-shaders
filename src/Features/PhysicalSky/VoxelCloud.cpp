@@ -1,6 +1,4 @@
 #include "Features/PhysicalSky.h"
-#include "Snapshot/EngineReads.h"
-#include "Snapshot/FrameCamera.h"
 
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
 #include "Features/PhysicalSky/CloudMaps.h"
@@ -330,8 +328,6 @@ Util::ScreenRect VoxelCloudSet::ScreenRect(float bottomZ, uint32_t width, uint32
 {
 	if (active.empty())
 		return {};
-	if (REL::Module::IsVR())
-		return { 0, 0, width, height };
 	Util::ScreenRect rect;
 	for (const auto& cloud : active) {
 		// Match the longest local lighting probe, as for storm screen rectangles.

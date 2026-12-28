@@ -1,8 +1,5 @@
 // Buffer view refs from the graph host's device. Built with OpenRenderGraph only.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "RenderGraph/BufferRefs.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"

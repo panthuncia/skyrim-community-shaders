@@ -137,7 +137,6 @@ namespace RenderGraph::Engine::ImageSpace
 			std::uint8_t group = 0;
 			std::size_t effect = 0;
 			NativeSteps::Rows rows;
-			bool compute = false;
 			std::array<std::uint32_t, 3> groups{};
 			std::shared_ptr<Frame::HistoryReset::Order> reset;  // TAA's, when this frame starts its history again
 		};
@@ -155,7 +154,7 @@ namespace RenderGraph::Engine::ImageSpace
 			bool taaResetNow = false;
 			::RenderGraph::Frame::HistoryReset taaHistory;       // TAAHistory0 and 1
 			::RenderGraph::Frame::TemporalHistory waterHistory;  // the water blend's last output, kWATER_1 or kWATER_2 by the frame's parity (native)
-			// Native: Main::RenderWorld's camera test for the full-screen blur, kept by CS per render (StepBlurCamera).
+			// Main::RenderWorld's camera test for the full-screen blur, kept by CS per render (StepBlurCamera).
 			std::array<float, 3> blurRotation{}, blurPosition{};
 			bool blurMoved = false;
 		};

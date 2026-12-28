@@ -20,6 +20,7 @@
 #include "Menu/TextureViewer.h"
 #include "State.h"
 #include "Utils/Clipboard.h"
+#include "Utils/ComScope.h"
 #include "Utils/FileSystem.h"
 #include "Utils/GameThread.h"
 
@@ -617,17 +618,8 @@ void ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
 
 void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
 {
-	// WIC needs COM on the thread that encodes. A thread already in another apartment keeps it.
-	const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-	const struct ComScope
-	{
-		HRESULT result;
-		~ComScope()
-		{
-			if (SUCCEEDED(result))
-				CoUninitialize();
-		}
-	} comScope{ com };
+	// WIC needs COM on the thread that encodes.
+	const Util::ComScope com;
 	auto& screenshot = a_screenshot;
 	// Let go once the file is written, whichever way this returns.
 	const auto keep = std::move(screenshot.keep);

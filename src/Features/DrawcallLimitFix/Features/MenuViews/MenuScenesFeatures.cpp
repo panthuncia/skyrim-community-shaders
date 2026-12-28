@@ -3,7 +3,6 @@
 
 // volk must precede every Vulkan header in this translation unit.
 #include <DirectXTex.h>
-#include <rhi_interop_vulkan.h>
 
 #include "Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"

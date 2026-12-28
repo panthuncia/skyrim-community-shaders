@@ -533,8 +533,7 @@ namespace SceneRenderer
 		return impl && Extensions::ViewRegistered(a_view) && impl->View(a_view).LaneTargets().colour != DXGI_FORMAT_UNKNOWN;
 	}
 
-	bool IndirectDraws::ViewSlotReady(Api::ViewSetId a_view, const void* a_tables, const void* a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot,
-		std::uint32_t* a_why) const
+	bool IndirectDraws::ViewSlotReady(Api::ViewSetId a_view, const void* a_tables, const void* a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot) const
 	{
 		if (Extensions::ViewEntryOf(a_view).membership == Api::ViewMembership::LodTechniques) {
 			// Resolve from a_catalog, as the revision shapes do, never from the render thread's per-frame pipeline list.
@@ -549,32 +548,25 @@ namespace SceneRenderer
 			ForwardPipelineKey key;
 			return p < tables.pipelines.size() && ViewForwardKey(a_view, tables, p, 0, key) && ForwardPipelineOf(a_catalog, key, targets).valid();
 		}
-		// a_why codes: 1 no catalog or targets, 2 a forward key the forward part cannot draw, 3 no key of the view's,
-		// 4 pipeline not in a_catalog, 5 no Z-prepass group pipeline.
-		auto fail = [&](std::uint32_t a_cause) {
-			if (a_why)
-				*a_why = a_cause;
-			return false;
-		};
 		const auto& tables = *static_cast<const SceneTables*>(a_tables);
 		const auto& state = impl->View(a_view);
 		const ForwardTargets targets = state.LaneTargets();
 		if (!a_catalog || targets.colour == DXGI_FORMAT_UNKNOWN || a_slot >= tables.objects.size())
-			return fail(1);
+			return false;
 		const std::uint32_t p = tables.objects[a_slot].pipelineIndex;
 		// A forward key draws with the main set's colour pipeline.
 		if (p < tables.pipelines.size() && RasterForward(tables.pipelines[p].rasterFlags))
-			return IndirectStateValid(*a_catalog) || fail(2);
+			return IndirectStateValid(*a_catalog);
 		if (p < tables.pipelines.size() && LeftOut(state, tables.pipelines[p].passDescriptor))
 			return true;
 		ForwardPipelineKey key;
 		if (p >= tables.pipelines.size() || !ViewForwardKey(a_view, tables, p, 0, key))
-			return fail(3);
+			return false;
 		if (!ForwardPipelineOf(a_catalog, key, targets).valid())
-			return fail(4);
+			return false;
 		// Read in place, because building the indirect state per slot copied every pipeline's handles.
 		const auto* lookups = static_cast<const Lookups*>(a_lookups);
 		const auto setIndex = lookups && p < lookups->pipelines.size() ? lookups->pipelines[p].setIndex : Lookups::kNone;
-		return (setIndex != Lookups::kNone && ZGroupPipelineReady(*a_catalog, setIndex)) || fail(5);
+		return setIndex != Lookups::kNone && ZGroupPipelineReady(*a_catalog, setIndex);
 	}
 }

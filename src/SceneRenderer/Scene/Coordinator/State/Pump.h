@@ -40,6 +40,5 @@ namespace SceneRenderer::Scene
 			std::uint32_t firstFrame = 0, lastFrame = 0, framesWithPass = 0, passesThisFrame = 0, maxPassesInFrame = 0;
 			bool any = false;
 		} pumpStats;
-		bool inSceneTask = false;  // inside a scene pass on the lane
 	};
 }

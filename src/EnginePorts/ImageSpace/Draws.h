@@ -55,12 +55,12 @@ namespace RenderGraph::Engine::ImageSpace
 
 	/** @brief Runs a_call with a_shader's effect as the current one. A reason in a_ineligible refuses its step. */
 	template <class Call>
-	void WithEffect(const RE::BSImagespaceShader* a_shader, bool a_compute, std::string_view a_ineligible, Call&& a_call)
+	void WithEffect(const RE::BSImagespaceShader* a_shader, std::string_view a_ineligible, Call&& a_call)
 	{
 		auto& state = IS();
 		const auto index = EffectOf(a_shader);
-		EffectScope scope{ .shader = a_shader, .effect = index >= 0 ? static_cast<std::size_t>(index) : 0, .compute = a_compute };
-		if (index >= 0 && kEffects[scope.effect].compute == a_compute) {
+		EffectScope scope{ .effect = index >= 0 ? static_cast<std::size_t>(index) : 0 };
+		if (index >= 0 && !kEffects[scope.effect].compute) {
 			scope.covered = true;
 			scope.refusal = a_ineligible;
 		}

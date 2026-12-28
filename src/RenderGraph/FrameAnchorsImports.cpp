@@ -1,9 +1,6 @@
 // Frame anchors: engine textures imported into the graph. An image has one graph slot. A new texture of the same shape
 // under an id becomes that slot's next version, adopted with a frame revision.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "RenderGraph/FrameAnchorsInternal.h"
 
 #include "EnginePorts/Targets/EngineTargetSet.h"

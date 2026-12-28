@@ -33,7 +33,7 @@ namespace DCLF::Integrations::AdvancedSkin
 				if (change.clear)
 					owners.Clear();
 				else
-					owners.Set(change.slot, change.group, change.identity, change.resetValue);
+					owners.Set(change.slot, change.group, change.identity);
 			}
 		}
 

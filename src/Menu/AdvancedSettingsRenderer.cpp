@@ -314,10 +314,10 @@ void AdvancedSettingsRenderer::RenderDeveloperSection()
 		globals::features::cameraLatencyFix.DrawDeveloperOptions();
 	}
 
-	// Engine object addresses, for attaching a debugger; each button copies its address
 	ImGui::Spacing();
 	DrawShaderStoreDetails(shaderCache);
 
+	// Engine object addresses, for attaching a debugger; each button copies its address
 	Util::SeparatorTextWithFont(T("menu.advanced.addresses", "Addresses"), Menu::FontRole::Subheading);
 	{
 		auto Renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);

@@ -125,11 +125,11 @@ namespace SceneRenderer
 			return values;
 		}
 
-		// The features' switches, each read as it registered and listed next to the row its anchor names.
+		// The features' switches, each read as it registered.
 		// Written only at install, before DCLF's threads start. Read-only after.
 		struct Registered
 		{
-			std::string name, description, after, before;
+			std::string name, description;
 			Kind kind = Kind::Feature;
 			Reduced reduced = Reduced::Never;
 			std::string value;
@@ -141,35 +141,14 @@ namespace SceneRenderer
 			return registered;
 		}
 
-		/** @brief Calls a_row for the features' rows anchored at a_name, each surrounded by the rows anchored at it in turn. a_listed marks those listed. */
-		template <class Row>
-		void ListAnchoredAt(Row& a_row, std::vector<std::uint8_t>& a_listed, std::string Registered::* a_anchor, std::string_view a_name)
-		{
-			const auto& registered = RegisteredSwitches();
-			for (std::size_t i = 0; i < registered.size(); ++i)
-				if (!a_listed[i] && registered[i].*a_anchor == a_name) {
-					a_listed[i] = 1;
-					const auto& entry = registered[i];
-					ListAnchoredAt(a_row, a_listed, &Registered::before, entry.name);
-					a_row(std::string_view(entry.name), entry.kind, entry.reduced, entry.value);
-					ListAnchoredAt(a_row, a_listed, &Registered::after, entry.name);
-				}
-		}
-
-		/** @brief Calls a_row for every switch row in listing order. */
+		/** @brief Calls a_row for every switch: Core's, then the features' in registration order. */
 		template <class Row>
 		void ForEachRow(Row&& a_row)
 		{
-			const auto& registered = RegisteredSwitches();
-			std::vector<std::uint8_t> listed(registered.size(), 0);
-			for (const auto& entry : kCore) {
-				ListAnchoredAt(a_row, listed, &Registered::before, entry.name);
+			for (const auto& entry : kCore)
 				a_row(entry.name, Read().kind[static_cast<std::size_t>(entry.id)], entry.reduced, SwitchValue(entry.id));
-				ListAnchoredAt(a_row, listed, &Registered::after, entry.name);
-			}
-			for (std::size_t i = 0; i < registered.size(); ++i)
-				if (!listed[i])
-					a_row(std::string_view(registered[i].name), registered[i].kind, registered[i].reduced, registered[i].value);
+			for (const auto& entry : RegisteredSwitches())
+				a_row(std::string_view(entry.name), entry.kind, entry.reduced, entry.value);
 		}
 
 		bool IsReduced(Reduced a_rule, const std::string& a_value)
@@ -208,15 +187,9 @@ namespace SceneRenderer
 		for (const auto& entry : registered)
 			if (entry.name == a_switch.name)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered the switch {} twice", a_feature, a_switch.name));
-		// Its anchor may be a switch a later feature registers, so CheckSwitchAnchors checks it at the end.
-		if (!a_switch.before.empty() && !a_switch.after.empty())
-			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s switch {} is listed before {} and after {}", a_feature, a_switch.name, a_switch.before,
-														   a_switch.after));
 		auto& entry = registered.emplace_back();
 		entry.name = a_switch.name;
 		entry.description = a_switch.description;
-		entry.after = a_switch.after;
-		entry.before = a_switch.before;
 		entry.kind = static_cast<Kind>(a_switch.kind);
 		entry.reduced = a_switch.reduced == Api::SwitchReduced::UnlessOne ? Reduced::UnlessOne : a_switch.reduced == Api::SwitchReduced::Zero ? Reduced::Zero :
 		                                                                                                                                        Reduced::Never;
@@ -239,24 +212,7 @@ namespace SceneRenderer
 
 	bool Api::FeatureSwitchesRegistered() { return featureSwitchesRegistered.load(std::memory_order_acquire); }
 
-	void CheckSwitchAnchors()
-	{
-		// A row no Core row lists has an anchor that names no switch, or anchors that loop back to it.
-		const auto& registered = RegisteredSwitches();
-		std::vector<std::uint8_t> listed(registered.size(), 0);
-		auto none = [](std::string_view, Kind, Reduced, const std::string&) {};
-		for (const auto& entry : kCore) {
-			ListAnchoredAt(none, listed, &Registered::before, entry.name);
-			ListAnchoredAt(none, listed, &Registered::after, entry.name);
-		}
-		for (std::size_t i = 0; i < registered.size(); ++i) {
-			const auto& entry = registered[i];
-			if (!listed[i] && (!entry.after.empty() || !entry.before.empty()))
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the switch {} is listed {} {}, which no switch is (or its anchors loop)", entry.name,
-															   entry.after.empty() ? "before" : "after", entry.after.empty() ? entry.before : entry.after));
-		}
-		featureSwitchesRegistered.store(true, std::memory_order_release);
-	}
+	void NoteFeatureSwitchesRegistered() { featureSwitchesRegistered.store(true, std::memory_order_release); }
 
 	bool AnyObserverSwitch()
 	{
@@ -272,12 +228,6 @@ namespace SceneRenderer
 	std::string_view SwitchName(Switch a_switch)
 	{
 		return static_cast<std::size_t>(a_switch) < std::size(kCore) ? kCore[static_cast<std::size_t>(a_switch)].name : std::string_view{};
-	}
-
-	std::string_view SwitchName(Api::SwitchId a_switch)
-	{
-		const auto& registered = RegisteredSwitches();
-		return a_switch.index < registered.size() ? std::string_view(registered[a_switch.index].name) : std::string_view{};
 	}
 
 	const std::string& SwitchValue(Api::SwitchId a_switch)

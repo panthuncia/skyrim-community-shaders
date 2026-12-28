@@ -38,10 +38,9 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		/**
-		* @brief Every engine target is exported: the export is the marker for a user outside the graphs. Each
-		* version is an ORG texture and its D3D11
-		* texture a native handle over it (Options::nativeOwned), which follows ORG's moves and placements. kFRAMEBUFFER joins
-		* native's swap chain slot and keeps native's own images.
+		* @brief Every engine target is exported: the export is the marker for a user outside the graphs. Each version is an ORG
+		* texture and its D3D11 texture a native handle over it (Options::nativeOwned), which follows ORG's moves and placements.
+		* kFRAMEBUFFER joins native's swap chain slot and keeps native's own images.
 		*
 		* Each target's lifetime comes from one table (ColourLifetime, DepthLifetime):
 		* - Transient: contents that live within one frame, so the frame placement may place their versions: the
@@ -399,6 +398,9 @@ namespace RenderGraph::Engine::Targets
 		state.storageCheck = a_check;
 	}
 
+	/** @brief Puts tripwire handles in the fields and fills Identify's map. */
+	static void InstallHandles();
+
 	void DeclareSet()
 	{
 		if (!RenderGraphRuntime::Get().IsActive())
@@ -532,7 +534,7 @@ namespace RenderGraph::Engine::Targets
 			logger::warn("[ORG] engine target set: the noise volume's INI size (iVolumetricLightingNoiseTexture*:Display) is not readable; it is not declared");
 		}
 
-		// Version 0's objects, in place of the engine's first D3D11 objects.
+		// Version 0's objects, in place of the engine's first objects.
 		for (std::uint32_t i = 0; i < kColourSlots; ++i)
 			if (state.colours[i].mode == Mode::Backed || state.colours[i].mode == Mode::Unbacked)
 				BuildColour(i, table.colours[i]);
@@ -595,8 +597,7 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		state.adopted = table;
-		state.adoptedSize = ReadEngineSize();
-		state.wanted = state.adoptedSize;
+		state.wanted = ReadEngineSize();
 		Frame::Revision::OnVersionsAdopted([] { OnVersionsAdopted(); });
 		g_declared.store(true, std::memory_order_release);
 		logger::info("[ORG] engine target set: {} targets declared, {} without memory, at {}x{}; kFRAMEBUFFER in format {}", declared, unbacked, display.width,
@@ -608,14 +609,8 @@ namespace RenderGraph::Engine::Targets
 		InstallHandles();
 	}
 
-	void InstallHandles()
+	static void InstallHandles()
 	{
-		if (g_handles.load(std::memory_order_acquire))
-			return;
-		if (!g_declared.load(std::memory_order_acquire)) {
-			logger::warn("[ORG] engine target set: the handles were asked for before the set was declared; they come with DeclareSet");
-			return;
-		}
 		if (!DeviceIsHandle())
 			RenderGraph::Fatal("engine targets", "the engine's device and context are not tripwire handles, so the target fields cannot hold handles");
 		auto& state = Set();

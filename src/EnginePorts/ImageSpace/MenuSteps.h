@@ -84,9 +84,9 @@ namespace RenderGraph::Engine::ImageSpace
 	* build the frame runs. A draw with no pass, or with no open stage holding the client, is a mismatch. Before the stage's first
 	* build it is lag.
 	*/
-	bool TakeMenuStep(std::size_t a_effect);
+	void TakeMenuStep(std::size_t a_effect);
 
-	bool StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect);
+	void StageMenuKey(const StepKey& a_key, bool a_known, std::size_t a_effect);
 
 	/** @brief RenderEffect's arguments, for the key of a copy outside the world chain. */
 	struct MenuEffectCall

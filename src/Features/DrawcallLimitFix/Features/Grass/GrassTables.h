@@ -70,7 +70,6 @@ namespace DCLF::Features::Grass
 
 	// One group per mesh slot copies the mesh's indices into the index arena, every frame before the draws.
 	inline constexpr const char* kGrassIndicesShader = "DrawcallLimitFix/Features/Grass/GrassIndicesCS.hlsl";
-	inline constexpr std::uint32_t kGrassIndicesGroup = 64;
 	struct GrassIndicesConstants
 	{
 		std::uint32_t meshesIndex = 0, arenaIndex = 0, meshSlots = 0, drawsIndex = 0;
@@ -120,7 +119,7 @@ namespace DCLF::Features::Grass
 	};
 
 	// Words posted with the revision's inputs, so the tables can grow to the mirror's slot counts.
-	inline constexpr std::uint32_t kInstanceSlotsInput = 0, kShapeSlotsInput = 1, kBucketSlotsInput = 2, kMeshSlotsInput = 3, kArenaIndicesInput = 4, kInputWords = 5;
+	inline constexpr std::uint32_t kInstanceSlotsInput = 0, kShapeSlotsInput = 1, kMeshSlotsInput = 2, kArenaIndicesInput = 3, kInputWords = 4;
 	inline constexpr std::uint32_t kArenaUnitIndices = 2;  // the arena is made of 32-bit words
 
 	/** @brief Null before the scene's tables are made, or without them. */

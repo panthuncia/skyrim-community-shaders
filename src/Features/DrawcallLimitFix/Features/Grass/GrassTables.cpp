@@ -574,7 +574,6 @@ namespace DCLF::Features::Grass
 			const auto& mirror = RenderMirror();
 			a_words[kInstanceSlotsInput] = mirror.InstanceSlots();
 			a_words[kShapeSlotsInput] = mirror.ShapeSlots();
-			a_words[kBucketSlotsInput] = mirror.BucketSlots();
 			a_words[kMeshSlotsInput] = mirror.MeshSlots();
 			a_words[kArenaIndicesInput] = mirror.IndexArenaWanted();
 		}

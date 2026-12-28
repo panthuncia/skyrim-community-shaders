@@ -637,10 +637,6 @@ namespace RenderGraph::Engine::ImageSpace
 				Single(a_part, 5, a_ldr, E::ISRadialBlurHigh, "radialblur.high", kPoint, {}, {}, StepArea::Render);
 				SlotCopy(a_part, 5, a_ldr, "radialblur");
 			}
-			static constexpr std::array<E::ImageSpaceEffectEnum, 7> kBlurHdr{ E::ISBlur3, E::ISBlur5, E::ISBlur7, E::ISBlur9, E::ISBlur11, E::ISBlur13, E::ISBlur15 };
-			static constexpr std::array<E::ImageSpaceEffectEnum, 7> kBlurLdr{ E::ISNonHDRBlur3, E::ISNonHDRBlur5, E::ISNonHDRBlur7, E::ISNonHDRBlur9, E::ISNonHDRBlur11,
-				E::ISNonHDRBlur13, E::ISNonHDRBlur15 };
-			E::ImageSpaceEffectEnum BlurOf(std::uint32_t a_radiusIndex) const { return chain.blurHdr[a_radiusIndex] ? kBlurHdr[a_radiusIndex] : kBlurLdr[a_radiusIndex]; }
 			void Inner(std::uint8_t a_part, std::int32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, std::uint32_t a_occurrence, bool a_blended,
 				StepDesc a_desc, bool a_final = false)
 			{
@@ -655,7 +651,7 @@ namespace RenderGraph::Engine::ImageSpace
 					d.inputs[0] = Image(a_ldr);
 					Inner(a_part, 7, a_ldr, E::ISCopy, 0, false, std::move(d));
 				}
-				const auto blur = BlurOf(1);
+				const auto blur = SlotBlurOf(1);
 				const std::array<std::pair<const OwnedTarget*, const OwnedTarget*>, 4> kBlurs{ { { &chain.getHitA, &chain.getHitB }, { &chain.getHitB, &chain.getHitSwap },
 					{ &chain.getHitSwap, &chain.getHitB }, { &chain.getHitB, &chain.getHitA } } };
 				for (std::uint32_t k = 0; k < kBlurs.size(); ++k) {
@@ -683,10 +679,10 @@ namespace RenderGraph::Engine::ImageSpace
 				for (std::uint32_t r = 0; r < 7; ++r) {
 					StepDesc h{ .name = fmt::format("fullblur.blur{}.h", r), .output = Owned(chain.fullBlurSwap) };
 					h.inputs[0] = Owned(chain.fullBlurDown);
-					Inner(a_part, 6, a_ldr, BlurOf(r), 0, false, std::move(h));
+					Inner(a_part, 6, a_ldr, SlotBlurOf(r), 0, false, std::move(h));
 					StepDesc v{ .name = fmt::format("fullblur.blur{}.v", r), .output = Owned(chain.fullBlurDown) };
 					v.inputs[0] = Owned(chain.fullBlurSwap);
-					Inner(a_part, 6, a_ldr, BlurOf(r), 1, false, std::move(v));
+					Inner(a_part, 6, a_ldr, SlotBlurOf(r), 1, false, std::move(v));
 				}
 				for (const bool blended : { false, true }) {
 					// Below radius 1 the engine alpha blends (mode 1) over the copy.
@@ -1198,7 +1194,7 @@ namespace RenderGraph::Engine::ImageSpace
 		return false;
 	}
 
-	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups)
+	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
 	{
 		auto& state = IS();
 		auto& chain = Chain();
@@ -1235,7 +1231,7 @@ namespace RenderGraph::Engine::ImageSpace
 				key = routedKey;
 				routedReader = true;
 			}
-		} else if (key.scope == WorldScope::LdrSlot && !a_compute && chain.scratchWritten && !chain.scratchRead) {
+		} else if (key.scope == WorldScope::LdrSlot && !kEffects[a_effect].compute && chain.scratchWritten && !chain.scratchRead) {
 			auto routedKey = key;
 			routedKey.variant |= Variant::kDofRouted;
 			// The downsample only reads the scratch. The composite after it leaves the image in the final target. Any other effect reads
@@ -1274,31 +1270,20 @@ namespace RenderGraph::Engine::ImageSpace
 		const bool saveShot = key.scope == WorldScope::Screenshot;
 		if (saveShot)
 			QueueThrough();
-		const auto staged = client.batch.size();
-		StageStep(client, entry, part.SpecOf(entry), a_effect, a_compute, a_groups);
-		if (saveShot && client.batch.size() > staged)
+		StageStep(client, entry, part.SpecOf(entry), a_effect, a_groups);
+		if (saveShot)
 			client.batch.back().shot = &NativePost::SaveShot();
-		// A step whose constants could not be staged opens nothing.
-		if (client.batch.size() > staged && part.copyBack[entry] != kNoCopy)
+		if (part.copyBack[entry] != kNoCopy)
 			client.batch.push_back({ .entry = part.copyBack[entry] });
-		const bool queued = client.batch.size() > staged;
 		// Only a routed tonemap that drew wrote the scratch.
-		if (queued) {
-			chain.scratchWritten |= routedTonemap;
-			chain.scratchRead |= routedReader;
-			if (direct)
-				Engine::Targets::DisplayFill::ColourDrawn();
-		}
-		return queued;
+		chain.scratchWritten |= routedTonemap;
+		chain.scratchRead |= routedReader;
+		if (direct)
+			Engine::Targets::DisplayFill::ColourDrawn();
+		return true;
 	}
 
-	bool LensFlareStepNow(std::size_t a_effect)
-	{
-		const auto id = kEffects[a_effect].id;
-		return (id == Effects::ISLensFlareVisibility || id == Effects::ISLensFlare) && IS().on && Chain().group.Registered() && Frame::PostChain::InChain();
-	}
-
-	bool TakeLensFlareStep(std::size_t a_effect)
+	void TakeLensFlareStep(std::size_t a_effect)
 	{
 		auto& state = IS();
 		auto& chain = Chain();
@@ -1309,19 +1294,28 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto find = chain.group.Find(key);
 		// Behind: the engine draws for variables the build the frame runs was not made for, such as a new size.
 		if (!chain.group.Draws(find, segment, what, "in the world post chain"))
-			return true;
+			return;
 		const auto entry = find.at.entry;
 		const auto& part = find.Part();
 		auto& client = state.post[static_cast<std::size_t>(chain.group.PartOf(find.at.part))];
 		// The group is always on, so a row off is a build made without it, and a pass not made was left out by its graph build (MakePass).
 		if (!RowOn(segment, part.RowOf(entry)) || !part.Made(entry) || !part.SpecOf(entry)) {
 			Frame::Driver::NoteStepLag(segment, client.id, what());
-			return true;
+			return;
 		}
 		if (id == Effects::ISLensFlareVisibility)
-			return StageStep(client, entry, part.SpecOf(entry), a_effect, false, {});
-		StageLensFlareSprite(client, entry, part.count);
-		return true;
+			StageStep(client, entry, part.SpecOf(entry), a_effect, {});
+		else
+			StageLensFlareSprite(client, entry, part.count);
+	}
+
+	Effects::ImageSpaceEffectEnum SlotBlurOf(std::uint32_t a_radiusIndex)
+	{
+		using E = Effects;
+		constexpr std::array<E::ImageSpaceEffectEnum, 7> kHdr{ E::ISBlur3, E::ISBlur5, E::ISBlur7, E::ISBlur9, E::ISBlur11, E::ISBlur13, E::ISBlur15 };
+		constexpr std::array<E::ImageSpaceEffectEnum, 7> kLdr{ E::ISNonHDRBlur3, E::ISNonHDRBlur5, E::ISNonHDRBlur7, E::ISNonHDRBlur9, E::ISNonHDRBlur11,
+			E::ISNonHDRBlur13, E::ISNonHDRBlur15 };
+		return Chain().blurHdr[a_radiusIndex] ? kHdr[a_radiusIndex] : kLdr[a_radiusIndex];
 	}
 
 	void OpenThrough()

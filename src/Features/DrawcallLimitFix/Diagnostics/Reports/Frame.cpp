@@ -153,11 +153,11 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 				familyLanes += fmt::format("{} (lane): {} requested, {} built, {} failed{}, frames waited {}; ", family.label, family.requested, family.ready, family.failed,
 					family.failed ? " <- FAILED" : "", family.waits);
 		logger::info(
-			"[DCLF] indirect pipelines: {} requested, {} in the set, {} failed ({} Z-prepass pipelines, {} without a pixel stage; {} state classes, the largest of {}); "
+			"[DCLF] indirect pipelines: {} requested, {} in the set, {} failed ({} Z-prepass pipelines, {} without a pixel stage); "
 			"resident {}, released {} ({} keys three times or more, at most {}), built and dropped {}, built again {}; play's waits for a key {} ({:.1f} ms mean, {:.1f} ms longest, over 1/2/4 frames {}/{}/{}); "
 			"shadow: {} requested, {} in the set, {} failed; "
 			"set versions published {} (waited {} frames), shadow {} (waited {}); {}forward (lane): {} requested, {} built, {} failed{}, frames waited {}",
-			indirect.requested, indirect.ready, indirect.failed, indirect.zPipelines, indirect.zDepthOnly, indirect.stateClasses, indirect.largestClass,
+			indirect.requested, indirect.ready, indirect.failed, indirect.zPipelines, indirect.zDepthOnly,
 			indirect.resident, indirect.released, indirect.keysReleasedThrice, indirect.mostReleases, indirect.dropped, indirect.recreated, indirect.waits, indirect.waitMeanMs, indirect.waitLongestMs, indirect.waitsOver1,
 			indirect.waitsOver2, indirect.waitsOver4, indirect.shadowRequested, indirect.shadowReady, indirect.shadowFailed,
 			indirect.setPublishes, indirect.setWaits, indirect.shadowSetPublishes, indirect.shadowSetWaits, familyLanes, indirect.forwardRequested, indirect.forwardReady,
@@ -262,10 +262,10 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 				!draws.terrainCpu ? std::string() :
 									fmt::format("; the CPU over the same inputs: {} tested, {} near{}", draws.terrainCpuTested, draws.terrainCpuNear,
 										(draws.terrainNearTested == draws.terrainCpuTested && draws.terrainNear == draws.terrainCpuNear) ? " <- OK" : " <- TB NEAR"));
-		// Colour draws dropped for want of a state class sub-range. There must be none.
-		if (indirect.stateClasses)
-			logger::info("[DCLF] state classes (sampled frame): {} colour draws without a class sub-range, {} past their sub-range's capacity{}", draws.classUnplanned,
-				draws.classOverflow, draws.classUnplanned || draws.classOverflow ? " <- SET CLASS DROP" : " <- OK");
+		// Colour draws dropped for want of a bucket or room. There must be none.
+		if (indirect.ready)
+			logger::info("[DCLF] plain buckets (sampled frame): {} colour draws without a bucket, {} past their bucket's capacity{}", draws.classUnplanned,
+				draws.classOverflow, draws.classUnplanned || draws.classOverflow ? " <- BUCKET DROP" : " <- OK");
 		// Printed only while a deferred range has inputs.
 		if (draws.deferredTested || draws.deferredDropped)
 			logger::info("[DCLF] deferred ranges (sampled frame): {} inputs tested, {} in the frustum, {} occluded, {} draws dropped (no bucket or no room){}",

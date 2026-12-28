@@ -47,7 +47,7 @@ public:
 	/** @brief Returns whether feature support is final for this session. */
 	[[nodiscard]] bool IsFeatureSupportResolved() const { return deviceSet || unavailable; }
 
-	/** @brief Disables interposition when no Streamline feature is configured. */
+	/** @brief Marks Streamline unavailable for the session: it could not be brought up. */
 	void MarkUnavailable() { unavailable = true; }
 	[[nodiscard]] bool IsUnavailable() const { return unavailable; }
 	/** @brief Whether the game runs on a GPU known not to be NVIDIA's, where DLSS, DLSS-G and Reflex are never asked for. */
@@ -99,7 +99,7 @@ public:
 	static void FreeUnusedUpscalers(std::optional<UpscalerMemory::Kind> a_running);
 
 	/** @brief Prepares FSR frame generation independently of the active upscaler. a_hudless: the frame's hudless colour was copied. */
-	[[nodiscard]] bool EvaluateFSRFrameGen(bool a_hudless,
+	void EvaluateFSRFrameGen(bool a_hudless,
 		uint32_t a_renderWidth, uint32_t a_renderHeight,
 		uint32_t a_outputWidth, uint32_t a_outputHeight,
 		float a_jitterX, float a_jitterY);

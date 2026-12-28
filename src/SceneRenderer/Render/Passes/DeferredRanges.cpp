@@ -1,7 +1,6 @@
 // The deferred ranges' draws: what the colour segment culled into a deferred range, handed to the CS stage whose pass draws it, bucket
 // by bucket. Each bucket is one plain indexed indirect draw with its own stencil reference.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Passes/DeferredRanges.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/PassContext.h"

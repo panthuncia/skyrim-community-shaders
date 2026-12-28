@@ -13,7 +13,7 @@ namespace RenderGraph::Engine::Scaleform
 	{
 		using Layout::Field;
 
-		// The renderer's 255.0 (DAT_1415535d8) and 1.0 (DAT_1415232d8).
+		// The renderer's 255.0 (SE 0x1415535d8) and 1.0 (SE 0x1415232d8).
 		constexpr float kByteMax = 255.0f;
 		constexpr float kAddLimit = 1.0f;
 

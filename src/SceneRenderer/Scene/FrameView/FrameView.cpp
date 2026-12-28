@@ -95,7 +95,7 @@ namespace SceneRenderer::Scene
 		auto inputs = std::make_unique<FrameInputs>();
 		inputs->globals = frameGlobals;
 		inputs->frame = gameStep;
-		// The frame's own capture: native's game half has bound none yet here, and the render owner's latest moves on its thread.
+		// The frame's own capture: the game half has bound none yet here, and the render owner's latest moves on its thread.
 		inputs->membershipWitness = frameGlobals->membershipWitness;
 		inputs->toggles = Toggles::Get().Active();
 		inputs->togglesGeneration = Toggles::Get().Generation();
@@ -158,6 +158,8 @@ namespace SceneRenderer::Scene
 		using Log = org::async::PublicationLog<PublicationDeltas>;
 		Log::Node* at = deltasCursor ? deltasCursor : channels.publicationLog.First();
 		const std::uint64_t upTo = fresh ? adopted->sequence : (installed ? installed->sequence : 0);
+		std::uint64_t oldestNs = 0;
+		std::uint32_t oldestFrame = 0;
 		auto append = [](auto& a_to, auto& a_from) {
 			a_to.insert(a_to.end(), std::make_move_iterator(a_from.begin()), std::make_move_iterator(a_from.end()));
 			a_from.clear();
@@ -188,40 +190,26 @@ namespace SceneRenderer::Scene
 					Extensions::ForwardClassMembers(static_cast<Api::EntryClass>(c), deltas.classMembers[c]);
 				deltas.classMembers[c].clear();
 			}
+			installNotes.push_back(std::move(deltas.joined));
+			if (frameComponentDeltas.size() < deltas.componentDeltas.size())
+				frameComponentDeltas.resize(deltas.componentDeltas.size());
+			for (std::size_t c = 0; c < deltas.componentDeltas.size(); ++c)
+				append(frameComponentDeltas[c], deltas.componentDeltas[c]);
+			if (deltas.eventNs && (!oldestNs || deltas.eventNs < oldestNs)) {
+				oldestNs = deltas.eventNs;
+				oldestFrame = deltas.eventFrame;
+			}
 		}
 		deltasCursor = at;
 		frameSwitchResync = frameSwitchResync || std::exchange(switchResyncNext, false);
 		if (fresh) {
-			// Never past the frame inputs' cursor.
-			const std::uint64_t sequence = adopted->sequence;
-			Log::Node* note = notesCursor ? notesCursor : channels.publicationLog.First();
-			Log::Node* const bound = deltasCursor ? deltasCursor : channels.publicationLog.First();
-			std::uint64_t oldestNs = 0;
-			std::uint32_t oldestFrame = 0;
-			while (note != bound) {
-				Log::Node* next = Log::Next(note);
-				if (!next || next->value.publication > sequence)
-					break;
-				note = next;
-				auto& deltas = note->value;
-				installNotes.push_back(std::move(deltas.joined));
-				if (frameComponentDeltas.size() < deltas.componentDeltas.size())
-					frameComponentDeltas.resize(deltas.componentDeltas.size());
-				for (std::size_t c = 0; c < deltas.componentDeltas.size(); ++c)
-					append(frameComponentDeltas[c], deltas.componentDeltas[c]);
-				if (deltas.eventNs && (!oldestNs || deltas.eventNs < oldestNs)) {
-					oldestNs = deltas.eventNs;
-					oldestFrame = deltas.eventFrame;
-				}
-			}
-			notesCursor = note;
 			if (oldestNs) {
 				const auto nowNs = Util::SteadyNowNs();
 				IndirectDraws::Get().NoteEventAdoption(nowNs > oldestNs ? static_cast<double>(nowNs - oldestNs) / 1.0e6 : 0.0, SceneStep() >= oldestFrame ? SceneStep() - oldestFrame : 0u);
 			}
-			channels.publicationLog.Release(note);
+			channels.publicationLog.Release(at);
 			TracyPlot("CS.DCLF.InstallDelayFrames", static_cast<std::int64_t>(SceneStep() - adopted->commitFrame));
-			publicationStats.skipped += installed ? sequence - installed->sequence - 1 : 0;
+			publicationStats.skipped += installed ? adopted->sequence - installed->sequence - 1 : 0;
 			ReturnPublication(installed.Take());
 			installed = std::move(adopted);
 			installPending = true;
@@ -323,7 +311,7 @@ namespace SceneRenderer::Scene
 		}
 		if (!dropped)
 			return;
-		deltasCursor = notesCursor = at;
+		deltasCursor = at;
 		channels.publicationLog.Release(at);
 	}
 

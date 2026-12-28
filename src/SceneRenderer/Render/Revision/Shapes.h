@@ -3,7 +3,6 @@
 // The shapes an epoch's recording is prepared for, as its passes read them. A feature's pass reads its own epoch's shapes.
 // Self-contained because features include it.
 
-// volk must precede every Vulkan header in this translation unit (Main/Resources.h first).
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Render/Main/FrameLayout.h"
 #include "SceneRenderer/Render/Main/Resources.h"
@@ -55,8 +54,6 @@ namespace SceneRenderer::Draws
 		}
 		return nullptr;
 	}
-
-	static_assert(DrawPipelines::kMaxPipelines == 4096, "BuildDrawsCS.hlsl's kSortKeys");
 
 	/** @brief Whether BuildDraws runs in the segment. Keep in step with BuildDrawsPass::Prepare. */
 	inline bool BuildsDraws(const org::PassPrepareContext& a_preparation, const Resources& a_resources, RenderGraphRuntime::Segment a_segment)

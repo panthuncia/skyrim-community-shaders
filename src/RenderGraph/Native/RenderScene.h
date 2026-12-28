@@ -18,7 +18,7 @@ struct LightLimitFixLights;
 /**
 * @brief Native's world frame skeleton driven by CS.
 *
-* Main::DrawFrame's calls of Main::RenderScene go to CS's driver in native: the world's (SE 35556 +0x2DC, AE 36555 +0x4C8), and the one
+* Main::DrawFrame's calls of Main::RenderScene go to CS's driver: the world's (SE 35556 +0x2DC, AE 36555 +0x4C8), and the one
 * that draws a freezing menu's background into kMENUBG once (SE 35558 +0x78, AE 36555 +0x284). Neither
 * Main::RenderScene (SE 35559, AE 36558) nor Main::RenderPlayerView (SE 35560, AE 36559) is entered. The driver runs, in their order:
 *

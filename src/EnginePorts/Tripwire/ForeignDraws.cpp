@@ -63,7 +63,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			std::vector<EngineMirrors::MirrorPtr> mirrors;
 			std::vector<ID3D11Resource*> writes;
 			std::uint64_t order = 0;  // its place among all lists cut, on any thread (NextOrder)
-			bool once = false;        // draws, copies or computes into the plugin's own resources, so it runs exactly once (native)
+			bool once = false;        // draws, copies or computes into the plugin's own resources, so it runs exactly once
 			bool overlay = false;     // draws on the overlay, which runs again whenever the overlay is made anew
 			bool keep = false;        // writes data its plugin may not write again (maps, depth clears): run even when it was replaced
 			bool ran = false;
@@ -1018,11 +1018,6 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	{
 		a_caller = EffectiveCaller(a_caller);
 		return !IsGameCode(a_caller) && !IsOwnCode(a_caller) && Enabled();
-	}
-
-	bool OuterIsForeign()
-	{
-		return t_outerCaller && !IsGameCode(t_outerCaller) && !IsOwnCode(t_outerCaller) && Enabled();
 	}
 
 	namespace

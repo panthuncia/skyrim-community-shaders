@@ -170,6 +170,9 @@ namespace RenderGraph::Engine::ImageSpace
 		std::shared_ptr<StepTable<Parts>> table = std::make_shared<StepTable<Parts>>();
 	};
 
+	/** @brief Turns on every row of a_part, for a client whose passes only work where their gate entry is open. */
+	void AllRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows);
+
 	/** @brief Whether the frame's schedule of a_segment has a_row on. Render owner. */
 	bool RowOn(Frame::SegmentId a_segment, std::uint32_t a_row);
 
@@ -434,7 +437,7 @@ namespace RenderGraph::Engine::ImageSpace
 		return { .name = fmt::format("{}.{}", a_client.id, a_spec->name),
 			.anchor = Anchor::ImageSpace,
 			.order = static_cast<std::int32_t>(a_entry),
-			.kind = a_spec->key.compute ? FrameAnchors::PassKind::Compute : FrameAnchors::PassKind::Render,
+			.kind = kEffects[a_spec->key.effect].compute ? FrameAnchors::PassKind::Compute : FrameAnchors::PassKind::Render,
 			.make =
 				[table = a_table, a_part, a_entry, spec = a_spec, latch = std::shared_ptr<const org::LatchBlock>(a_client.latch),
 					gate = std::shared_ptr<const RunGate>(a_client.gate), id = a_client.id] {
@@ -456,5 +459,5 @@ namespace RenderGraph::Engine::ImageSpace
 	* @brief Stages the armed step's constants for its pass.
 	* a_spec is the entry's spec in the build the frame runs, or null for a copy.
 	*/
-	bool StageStep(PostClient& a_client, std::uint32_t a_entry, const Spec* a_spec, std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups);
+	void StageStep(PostClient& a_client, std::uint32_t a_entry, const Spec* a_spec, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups);
 }

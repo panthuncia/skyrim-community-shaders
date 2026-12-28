@@ -3,7 +3,6 @@
 #include "RenderGraph/Fatal.h"
 #include "Scheduling/EngineJobs.h"
 #include "Simulation/Step.h"
-#include "Utils/Runtime.h"
 #include "Utils/Switches.h"
 
 #include <tsf/tsf_embed.h>
@@ -57,9 +56,7 @@ namespace Scheduling::TaskFramework
 				logger::info("[EngineJobs] Skyrim's JobThreads run its job lists: {}", state.reason);
 				return;
 			}
-			if (Util::Runtime::In(Util::Runtime::kAll))
-				Fail(fmt::format("the shared task scheduler ({}) could not take over Skyrim's job lists: {}", NameOf(a_provider), state.reason));
-			logger::info("[EngineJobs] Skyrim's JobThreads run its job lists: {}", state.reason);
+			Fail(fmt::format("the shared task scheduler ({}) could not take over Skyrim's job lists: {}", NameOf(a_provider), state.reason));
 		}
 
 		Connection Make()

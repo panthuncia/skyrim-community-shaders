@@ -1,6 +1,4 @@
 // RenderGraphRuntime's resource interop: D3D11 resources described for the graph, and graph resources wrapped as D3D11 ones.
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "RenderGraphRuntimeInternal.h"
 

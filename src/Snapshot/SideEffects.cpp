@@ -25,7 +25,6 @@
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "Snapshot/ShadowCameras.h"
-#include "Utils/Runtime.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <ORGModuleServices/Cpu/SphereCull.h>
@@ -66,7 +65,7 @@ namespace Snapshot::SideEffects
 		struct Stats
 		{
 			std::uint64_t updates = 0, engineStagesSkipped = 0;
-			std::uint64_t decalsAccepted = 0, decalsStuck = 0, fadeEnables = 0;
+			std::uint64_t decalsAccepted = 0, fadeEnables = 0;
 			std::uint64_t actors = 0, actorsInView = 0, actorsHidden = 0, actorsFadedIn = 0, actorsNoFadeNode = 0;
 			// Where the pre-cull's spheres came from: the actor family's published records, the live root bound, or the actor's last
 			// sphere because the live bound read zero (the lane was rebuilding it).
@@ -255,12 +254,6 @@ namespace Snapshot::SideEffects
 				++stats.decalsAccepted;
 			}
 			manager->simpleDecals.clear();
-			// Nothing should wait for a test: a decal in state 3 or 4 here is stuck.
-			for (const auto& effect : manager->decals) {
-				const auto* simple = effect ? netimmerse_cast<RE::BSTempEffectSimpleDecal*>(effect.get()) : nullptr;
-				if (simple && (simple->state == kDecalAwaitingTest || simple->state == kDecalAwaitingTest + 1))
-					++stats.decalsStuck;
-			}
 		}
 
 		/**
@@ -394,7 +387,7 @@ namespace Snapshot::SideEffects
 		/**
 		* @brief The sphere the actor pre-cull tests for a_actor. Job threads can rebuild an NPC's bounds while the
 		* capture runs, and a read of the root's bound mid-update can see radius 0 and drop an actor in view for one
-		* update (the focus shadows' target list, which skips kNotVisible actors, then switched an NPC for a frame). The
+		* update (the focus shadows' target list skips kNotVisible actors, so it would change for a frame). The
 		* sphere is the union of the geometry bounds of the actor's newest published record, which is what the render draws. An actor
 		* with no record yet (DCLF lists none of its geometry) has only its root bound; a radius of zero keeps its last sphere.
 		*/
@@ -710,8 +703,8 @@ namespace Snapshot::SideEffects
 		/**
 		* @brief The post-render list's Sky (SE 38131, AE 39087), Shared particles (SE 38140, AE 39097) and Update grass (SE 38141, AE
 		* 39098) jobs. A job thread that reaches one only counts it; the main thread runs it after the update's
-		* frame-job wait (AtFrameJobsJoined), before any other main-tick work. That is where the job ran last before: it was among the
-		* last list's entries, which the wait joins, and the wait's callbacks ran after it. So Sky::Update, the grass fades and the shared
+		* frame-job wait (AtFrameJobsJoined), before any other main-tick work. In the engine the job is among the last list's
+		* entries, which the wait joins, so it runs before the wait's callbacks there too. So Sky::Update, the grass fades and the shared
 		* particles' upkeep run once per main iteration on the main thread, as Sky::Update's nine main-thread callers already do.
 		*/
 		enum PostRenderJob : std::uint32_t
@@ -778,8 +771,6 @@ namespace Snapshot::SideEffects
 
 	void InstallHooks()
 	{
-		if (REL::Module::IsVR() || !Util::Runtime::Gate("snapshot side effects", Util::Runtime::kAll))
-			return;
 		// The stage signals inside the render half.
 		stl::detour_thunk<SetStageEvent>(REL::RelocationID(68165, 69514));
 		if (!SetStageEvent::func.address())
@@ -941,11 +932,11 @@ namespace Snapshot::SideEffects
 		const double perUpdate = s.updates ? 1.0 / static_cast<double>(s.updates) : 0.0;
 		return fmt::format(
 				   "[Snapshot] side effects over {} updates: stages 5-9 signalled {} times by CS at the seal, {} engine signals skipped; "
-				   "frame counter {}; render-unsafe bit cleared {} times (last mask {:#x} to {:#x}); decals accepted {} ({} stuck in the test states); fade enables {}; "
+				   "frame counter {}; render-unsafe bit cleared {} times (last mask {:#x} to {:#x}); decals accepted {}; fade enables {}; "
 				   "actor pre-cull {:.1f} actors an update, {:.1f} in view, {:.1f} not visible, {:.1f} faded in, {:.1f} without a fade node "
 				   "(spheres {:.1f} published, {:.1f} live, {:.2f} held over a zero live bound)",
 				   s.updates, signalled, s.engineStagesSkipped, FrameCounter(), maskClears, maskBefore, maskAfter, s.decalsAccepted,
-				   s.decalsStuck, s.fadeEnables, double(s.actors) * perUpdate, double(s.actorsInView) * perUpdate, double(s.actorsHidden) * perUpdate,
+				   s.fadeEnables, double(s.actors) * perUpdate, double(s.actorsInView) * perUpdate, double(s.actorsHidden) * perUpdate,
 				   double(s.actorsFadedIn) * perUpdate, double(s.actorsNoFadeNode) * perUpdate, double(s.actorsPublished) * perUpdate,
 				   double(s.actorsLive) * perUpdate, double(s.actorsHeld) * perUpdate) +
 		       fmt::format(

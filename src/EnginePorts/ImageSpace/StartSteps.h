@@ -81,5 +81,5 @@ namespace RenderGraph::Engine::ImageSpace
 	* A step past the build's instances, or with no pass, is a mismatch unless the engine draws for newer variables. StartSteps::outcome
 	* says what became of it.
 	*/
-	bool TakeStartStep(std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups);
+	void TakeStartStep(std::size_t a_effect, std::array<std::uint32_t, 3> a_groups);
 }

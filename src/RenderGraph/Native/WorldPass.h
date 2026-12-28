@@ -145,12 +145,9 @@ namespace RenderGraph::Engine::Native::WorldPass
 	bool RawWater();
 
 	/**
-	* @brief TAA's form, which the engine kept at ImageSpaceManager +0x1f0 +0x2c: 1 in a render whose water mask point ran, else 0.
-	* The water blend's test reads it. Render thread.
+	* @brief Sets TAA's form at the water mask point of each render: 1 when the point ran, else 0. The engine kept it at ImageSpaceManager
+	* +0x1f0 +0x2c. WaterBlendRuns reads it. Render thread.
 	*/
-	std::int32_t TaaForm();
-
-	/** @brief Sets TaaForm, at the water mask point of each render. */
 	void SetTaaForm(std::int32_t a_form);
 
 	/** @brief Whether native's RenderDepth driver is running on this thread. */

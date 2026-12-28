@@ -740,7 +740,7 @@ VS_OUTPUT main(VS_PARTICLE_INPUT particleInput)
 	return DCLFShade(DCLFParticleInput(particleInput.VertexID));
 }
 #	elif defined(DCLF_PULLED_VERTICES) || defined(DCLF_PULLED) || defined(EFFECT_ORG)
-// Drawcall Limit Fix's device-generated draws (Lighting.hlsl's DCLF_PULLED_VERTICES main): the vertex's attributes loaded from the
+// Drawcall Limit Fix's draws (Lighting.hlsl's DCLF_PULLED_VERTICES main): the vertex's attributes loaded from the
 // geometry's buffers in the draw's push data, decoded as the engine's input layout for the draw's vertex layout has
 // them, the input assembler's defaults where it lacks one.
 // The attributes read here must match the mask the pipelines check the geometry's layout against (ShaderPrograms.cpp,
@@ -968,7 +968,6 @@ Texture2D<float4> DCLFEffectSoftDepth : register(t118);
 // The pixel stage's constants, from the draw's latch (EffectOrgDraw).
 static float4 CameraDataEffect = EffectDraw.PSTechnique[0];
 static float2 VPOSOffset = EffectDraw.PSTechnique[1].xy;
-static float2 FilteringParam = EffectDraw.PSTechnique[1].zw;
 #	endif  // DCLF_BINDLESS
 
 #	if defined(EFFECT_ORG)

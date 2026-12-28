@@ -68,14 +68,6 @@ namespace RenderGraph::Engine::ImageSpace
 				a_values.Get(Frame::Vars::DisplaySize()) };
 		}
 
-		/** @brief All on. Each pass only works where the engine opens its gate entry. */
-		void StartRows(const StepPart& a_part, std::array<std::uint64_t, 4>& a_rows)
-		{
-			for (std::uint32_t entry = 0; entry < a_part.count; ++entry)
-				if (const auto row = a_part.RowOf(entry); row < 256)
-					a_rows[row / 64] |= 1ull << (row % 64);
-		}
-
 		/**
 		* @brief The start client's registration for a_build's key. Its declaration registers it when the revision starts, and the
 		* revision switches its build in. Render thread.
@@ -134,11 +126,6 @@ namespace RenderGraph::Engine::ImageSpace
 			client.batch.clear();
 			std::vector<FrameAnchors::PassDesc> passes;
 			for (auto& step : steps) {
-				if (part.count >= kGateEntries) {
-					logger::error("[ORG] ImageSpace: the start steps do not fit the gate's {} entries ({} displacement slots); {} and later have no pass",
-						kGateEntries, a_key.slots, step.desc.name);
-					break;
-				}
 				std::string error;
 				auto spec = MakeStepSpec(step.desc, part.count, error);
 				if (!spec) {
@@ -150,7 +137,7 @@ namespace RenderGraph::Engine::ImageSpace
 				passes.push_back(StepPassDesc(table, 0, entry, client, spec));
 			}
 			auto desc = PartClientDesc(static_cast<std::size_t>(PostPart::Start), std::move(passes));
-			desc.rows = [rows = std::shared_ptr<const StepTable<1>>(table)](std::array<std::uint64_t, 4>& a_rows) { StartRows(rows->parts[0], a_rows); };
+			desc.rows = [rows = std::shared_ptr<const StepTable<1>>(table)](std::array<std::uint64_t, 4>& a_rows) { AllRows(rows->parts[0], a_rows); };
 			// Each water update and flow copy taps its own instances, and the frame's taps add up.
 			desc.repeats = true;
 			desc.segmentOnly = true;
@@ -219,7 +206,7 @@ namespace RenderGraph::Engine::ImageSpace
 		Start().group.Declare({ PostPart::Start }, Frame::DependsOn(Frame::Vars::EngineImageSpace(), Frame::Vars::DisplaySize()), [](const Frame::Inputs& a_in) { return StartKeyOf(a_in); }, [](StartBuild& a_build) { BuildStartSteps(a_build); });
 	}
 
-	bool TakeStartStep(std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups)
+	void TakeStartStep(std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)
 	{
 		auto& state = IS();
 		auto& start = Start();
@@ -246,24 +233,21 @@ namespace RenderGraph::Engine::ImageSpace
 			// A load can ask for more flow copies than a frame has passes for: the rest go to the next frames.
 			if (!start.group.Held(0))
 				Frame::Driver::NoteStepLag(segment, client.id, what());
-			return true;
+			return;
 		}
 		const StepKey key{ scope, id, variant };
 		const auto find = start.group.Find(key);
 		if (!start.group.Draws(find, segment, what, "in the water effects"))
-			return true;
+			return;
 		const auto entry = find.at.entry;
 		const auto& part = find.Part();
 		// Every row is on, so a row off is a build the key left it out of. A pass not made was left out by its graph build (MakePass).
 		if (!RowOn(segment, part.RowOf(entry)) || !part.Made(entry)) {
 			Frame::Driver::NoteStepLag(segment, client.id, what());
-			return true;
+			return;
 		}
 		start.outcome = StartOutcome::Dropped;
-		const auto before = client.batch.size();
-		StageStep(client, entry, part.SpecOf(entry), a_effect, a_compute, a_groups);
-		if (client.batch.size() == before)
-			return true;
+		StageStep(client, entry, part.SpecOf(entry), a_effect, a_groups);
 		auto& pending = client.batch.back();
 		if (id == E::ISWaterDisplacementWadingRipple || id == E::ISUnderwaterMask) {
 			auto why = StageGeometry(pending);
@@ -276,7 +260,7 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!why.empty()) {
 				client.batch.pop_back();
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment, fmt::format("{}'s geometry could not be staged: {}", kEffects[a_effect].effectName, why));
-				return true;
+				return;
 			}
 		} else if (id == E::ISCopySubRegionCS) {
 			// BGSAutoWater loads these and never writes them, so the graph exempts them from declarations. Held until the run retires.
@@ -288,16 +272,15 @@ namespace RenderGraph::Engine::ImageSpace
 					// Its pass goes to the next copy, so textures still loading do not hold up the ones that are there.
 					--start.flows;
 					start.outcome = StartOutcome::Waits;
-					return true;
+					return;
 				}
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
 					fmt::format("a flow copy's source texture has no heap index: {}", ::DCLF::GpuTextures::DescribeFailure(view, 0, outcome)));
-				return true;
+				return;
 			}
 			pending.at.source = binding.index;
 			pending.source = std::move(binding.owner);
 		}
 		start.outcome = StartOutcome::Staged;
-		return true;
 	}
 }

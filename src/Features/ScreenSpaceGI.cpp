@@ -12,7 +12,6 @@
 #include "Utils/GameThread.h"
 #include "Utils/GameWrites.h"
 
-#include <array>
 #include <string_view>
 
 #define I18N_KEY_PREFIX "feature.screen_space_gi."

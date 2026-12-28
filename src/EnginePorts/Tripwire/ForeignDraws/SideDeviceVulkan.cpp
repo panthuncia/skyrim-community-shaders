@@ -112,7 +112,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 					return nullptr;
 				}
 				// The copy moves bytes as they are: DXVK must have picked the engine image's own format (a depth format it does not
-				// support becomes another, as in native).
+				// support becomes another).
 				if (static_cast<std::uint32_t>(info.image.format) != source.nativeFormat || info.image.extent.width != desc.Width ||
 					info.image.extent.height != desc.Height) {
 					logger::warn("[ORG] foreign draws: {}: DXVK's image (format {}, {}x{}) does not match the engine's (format {}, {}x{})", a_name,

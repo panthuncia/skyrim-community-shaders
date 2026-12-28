@@ -75,7 +75,7 @@ namespace Snapshot::EngineReads
 		}
 
 		/**
-		* @brief Engine memory only render code writes in native: the target tables,
+		* @brief Engine memory only render code writes: the target tables,
 		* BSGraphics::State, the shadow state, the shader state, the bound state and the current accumulator. Reading it is not a read
 		* of game state once the game thread runs no engine render code. Every other object is game-mutated.
 		*/
@@ -98,7 +98,7 @@ namespace Snapshot::EngineReads
 		/**
 		* @brief A live read of the game's camera while native records a world frame. The frame draws from FrameCamera::View(), which
 		* the presentation blend and late look move off the game camera, so placing, culling or fading by the game's camera there is
-		* wrong in every render drawn from elsewhere. Logged once per site; the test report lists the sites (camera_record_reads).
+		* wrong in every render drawn from elsewhere. Logged once per site.
 		*/
 		void WarnCameraRead(const Site& a_site)
 		{

@@ -149,7 +149,6 @@ namespace SceneRenderer
 		std::atomic<std::uint64_t> categoryEdits{ 0 };
 		std::unique_ptr<const std::vector<const void*>> categoryCurrent;                       // game thread
 		org::async::Retired<std::unique_ptr<const std::vector<const void*>>> categoryRetired;  // game thread: replaced, maybe still read
-		std::atomic<std::uint32_t> renderThread{ 0 };
 		// Compared by the hooks, never dereferenced.
 		std::atomic<const RE::NiAVObject*> unheldOwner{ nullptr };
 		std::atomic<std::uint64_t> unheldEdits{ 0 };
@@ -337,7 +336,6 @@ namespace SceneRenderer
 		LoadedCapture::NoteWrite(a_parent ? a_parent : a_child->parent);  // lifetime-ok: in its hook
 		auto* event = new Event{};
 		event->type = EventType::Attached;
-		event->thread = static_cast<std::uint32_t>(::GetCurrentThreadId());
 		event->node.reset(a_child);
 		CollectAncestors(a_child, event->ancestors);
 		// Before the capture looks whether the child is in the world: a detach above it on another thread then has the later number.
@@ -411,7 +409,6 @@ namespace SceneRenderer
 			return;
 		auto* event = new Event{};
 		event->type = EventType::Detached;
-		event->thread = static_cast<std::uint32_t>(::GetCurrentThreadId());
 		event->unheldExit = unheldExit;
 		event->detachedRoot = a_child;
 		CollectAncestors(a_child, event->ancestors);
@@ -569,8 +566,6 @@ namespace SceneRenderer
 
 	void SceneTracker::WatchCategoryNodes(std::vector<const void*> a_nodes)
 	{
-		if (const auto thread = static_cast<std::uint32_t>(::GetCurrentThreadId()); renderThread.exchange(thread, std::memory_order_relaxed) != thread)
-			logger::info("[DCLF] scene tracker: the game thread is {}", thread);
 		std::erase(a_nodes, nullptr);
 		std::ranges::sort(a_nodes);
 		a_nodes.erase(std::unique(a_nodes.begin(), a_nodes.end()), a_nodes.end());

@@ -380,9 +380,7 @@ namespace SceneRenderer
 		rowsChanged += marked + rootViewMarked;
 		paletteRowsChanged += paletteMarked + rootViewPaletteMarked;
 		movers += liveMovers;
-		moversDue += dueMovers.size();
 		roots += liveRoots;
-		rootsDue += dueRoots.size();
 		for (const auto slot : listedSlots)
 			listed[slot] = 0;
 		for (const auto block : listedBlocks)

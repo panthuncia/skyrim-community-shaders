@@ -7,23 +7,17 @@
 #include "CSEditor/EditorWindow.h"
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/Engine.h"
-#include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Pipeline/EngineHooks.h"
-#include "EnginePorts/Skeleton/Skeleton.h"
 #include "EnginePorts/Targets/EngineTargets.h"
-#include "EnginePorts/Textures/EngineTextures.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "HangWatchdog.h"
-#include "RenderGraph/Fatal.h"
 #include "RenderGraph/GpuTimingSource.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
 #include "Simulation/Lane/Lane.h"
 #include "Utils/FormReload.h"
 #include "Utils/GameThread.h"
 #include "Utils/NativeHooks.h"
-#include "Utils/Runtime.h"
-#include "Utils/Switches.h"
 #include "Utils/SystemInfo.h"
 #include "Utils/VersionedRelocation.h"
 #include <intrin.h>
@@ -46,7 +40,6 @@
 #include "Util.h"
 
 #include "CSEditor/SceneManager/WeatherTransition.h"
-#include "EnginePorts/Bink/Bink.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "Features/DrawcallLimitFix.h"
 #include "Features/Effects11.h"
@@ -54,14 +47,11 @@
 #include "Features/HDRDisplay.h"
 #include "Features/InteriorSun.h"
 #include "Features/PerformanceOverlay.h"
-#include "Features/PostProcessing.h"
 #include "Features/ProceduralAurora.h"
-#include "Features/RealRain.h"
 #include "Features/RemoteControl/FrameRecorder.h"
 #include "Features/RemoteControl/GpuCounters.h"
 #include "Features/RenderDoc.h"
 #include "Features/ScreenshotFeature.h"
-#include "Features/Skin.h"
 #include "Features/SkySync.h"
 #include "Features/Upscaling.h"
 #include "Features/Upscaling/NativePresenter.h"
@@ -73,7 +63,6 @@
 #include "Utils/ImportCallSites.h"
 #include "Vram/BlockTrim.h"
 
-#include <intrin.h>
 #include <unordered_map>
 
 namespace
@@ -465,7 +454,7 @@ struct IDXGISwapChain_Present
 			// presenting without owning rendering drains too: it copies what the owner's epochs draw.
 			// The render owner's present is an entry on the submission thread's queue, after the frame's epochs, so it does not drain
 			// (Native's QueuePresent).
-			const bool holdsPresent = globals::features::drawcallLimitFix.loaded && globals::features::drawcallLimitFix.LoadHoldsPresents() &&
+			const bool holdsPresent = globals::features::drawcallLimitFix.loaded && DrawcallLimitFix::PresentsHeld() &&
 			                          !globals::features::upscaling.IsFrameGenerationActive();
 			// The present stays queued with frame generation on: the swap chain's layer presents on the submission thread.
 			const bool queuedPresent = !holdsPresent && RenderGraphRuntime::Get().QueuesPresent();
@@ -649,19 +638,22 @@ HRESULT WINAPI hk_D3D11CreateDeviceAndSwapChain(
 
 	logger::info("[Display] The game creates its device on {}", Util::WStringToString(adapterDesc.Description));
 
-	DXGI_SWAP_CHAIN_DESC modifiedDesc = *pSwapChainDesc;
-
 	if (globals::features::hdrDisplay.loaded) {
-		modifiedDesc.BufferDesc.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
-		modifiedDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-		if (modifiedDesc.BufferCount < 2)
-			modifiedDesc.BufferCount = 2;
+		logger::info("[HDR] Upgrading swap chain format from {} to R10G10B10A2_UNORM", static_cast<int>(pSwapChainDesc->BufferDesc.Format));
+		pSwapChainDesc->BufferDesc.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
+	}
 
-		logger::info("[HDR] Upgraded swap chain: R10G10B10A2_UNORM + FLIP_DISCARD");
+	if (globals::features::upscaling.loaded) {
+		auto refreshRate = Upscaling::GetRefreshRate(pSwapChainDesc->OutputWindow);
+		if (refreshRate < 1.0) {
+			logger::warn("[Upscaling] Windows gave no refresh rate for the display; 60 Hz is used until it does");
+			refreshRate = 60.0;
+		}
+		globals::features::upscaling.refreshRate = refreshRate;
 	}
 
 	// There is no D3D11 device: BasicRHI's device and ORG's swap chain, with tripwire handles for the engine.
-	return RenderGraph::Engine::Native::CreateDeviceAndSwapChain(pAdapter, &modifiedDesc, ppSwapChain, ppDevice, pFeatureLevel, ppImmediateContext);
+	return RenderGraph::Engine::Native::CreateDeviceAndSwapChain(pAdapter, pSwapChainDesc, ppSwapChain, ppDevice, pFeatureLevel, ppImmediateContext);
 }
 
 struct ID3D11Device_CreateVertexShader
@@ -887,8 +879,6 @@ namespace Hooks
 				stl::detour_vfunc<3, ID3D11Device_CreateBuffer>(globals::d3d::device);
 			RenderGraph::Engine::Buffers::InstallDeviceHooks(globals::d3d::device);
 
-			globals::InstallD3DHooks(globals::d3d::context);
-
 			globals::menu->Init();
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
@@ -974,7 +964,7 @@ namespace Hooks
 
 	/**
 	 * @brief The engine's WindowProc asking the renderer for a new client size (WM_SIZE, WM_WINDOWPOSCHANGED, WM_DPICHANGED; SE 35635
-	 * +0xA1, AE 36649 +0xA5). Native only: the engine's resize never runs. The game thread takes the window's client size and
+	 * +0xA1, AE 36649 +0xA5). The engine's resize never runs. The game thread takes the window's client size and
 	 * writes what game code reads of it; the render side resizes CS's resources from the snapshot's event (RenderThread).
 	 */
 	struct WindowProc_RequestWindowResize
@@ -1012,22 +1002,8 @@ namespace Hooks
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	// kSNOW / kSNOW_SWAP are created at R8G8B8A8_UNORM by vanilla; the snow shader
-	// writes accumulated wetness/sparkle values that exceed the 8-bit range and
-	// quantize into visible banding on tessellated snow. Promote to fp16 for headroom.
-	struct CreateRenderTarget_Snow
-	{
-		static void thunk(RE::BSGraphics::Renderer* This, RE::RENDER_TARGETS::RENDER_TARGET a_target, RE::BSGraphics::RenderTargetProperties* a_properties)
-		{
-			NativeHooks::Fired<CreateRenderTarget_Snow>();
-			const auto saved = *a_properties;
-			a_properties->format.set(RE::BSGraphics::Format::kR16G16B16A16_FLOAT);
-			func(This, a_target, a_properties);
-			*a_properties = saved;
-		}
-		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
+	// The engine makes kSNOW_SWAP with 8 bits. The SAO composite reads the scene from it, a copy of kMAIN, so it needs the range of a
+	// float format.
 	struct CreateRenderTarget_SnowSwap
 	{
 		static void thunk(RE::BSGraphics::Renderer* This, RE::RENDER_TARGETS::RENDER_TARGET a_target, RE::BSGraphics::RenderTargetProperties* a_properties)
@@ -1041,11 +1017,7 @@ namespace Hooks
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	// kNORMAL_TAAMASK_SSRMASK and its swap need UAV bind because DeferredCompositeCS
-	// writes vanilla-encoded normals through UAV1 (`normals.UAV` in Deferred::DeferredPasses),
-	// which feeds the post-pass vanilla SSAO chain (ISSAORawAO -> ISSAOComposite). Without
-	// these hooks the UAV is null, the CS write is silently dropped, and vanilla SSAO reads
-	// uninitialized data and produces hard wedge-shaped shadow artifacts.
+	// The deferred composite writes the normals through a UAV. The SAO and reflection steps read them.
 	struct CreateRenderTarget_Normals
 	{
 		static void thunk(RE::BSGraphics::Renderer* This, RE::RENDER_TARGETS::RENDER_TARGET a_target, RE::BSGraphics::RenderTargetProperties* a_properties)
@@ -1200,11 +1172,7 @@ namespace Hooks
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	/**
-	 * @brief Installs hooks, detours, and memory patches for graphics, input, and rendering subsystems.
-	 *
-	 * Sets up function hooks and virtual method overrides for shader management, input polling, rendering pipeline stages, compute shader dispatch, material setup, batch rendering, and window procedure handling. Applies memory patches to adjust render pass cache sizes and offsets. Installs additional update hooks for frame timing and Reflex frame pacing where applicable.
-	 */
+	/** @brief Installs the hooks into the engine's frame, input, render target creation and window procedure. */
 	void Install()
 	{
 		logger::info("Hooking BSImageSpace::Init::IBLF");
@@ -1229,10 +1197,8 @@ namespace Hooks
 		logger::info("Hooking WndProcHandler");
 		stl::write_thunk_call<RegisterClassA_Hook, 6>(REL::VariantID(75591, 77226, 0xDC4B90).address() + REL::VariantOffset(0x8E, 0x15C, 0x99).offset());
 		// The call is at +0xA5 on AE 1.6.1170 and 1.7.104 (where the function it calls has a new Address Library id, 524254).
-		if (Util::Runtime::Gate("native window resize request", Util::Runtime::kAll)) {
-			logger::info("Hooking WindowProc's window resize request (native: a snapshot event)");
-			stl::write_thunk_call<WindowProc_RequestWindowResize>(REL::RelocationID(35635, 36649).address() + REL::Relocate(0xA1, 0xA5));
-		}
+		logger::info("Hooking WindowProc's window resize request (a snapshot event)");
+		stl::write_thunk_call<WindowProc_RequestWindowResize>(REL::RelocationID(35635, 36649).address() + REL::Relocate(0xA1, 0xA5));
 
 		logger::info("Hooking BSShaderRenderTargets::Create");
 		stl::detour_thunk<BSShaderRenderTargets_Create>(REL::RelocationID(100458, 107175));
@@ -1240,7 +1206,6 @@ namespace Hooks
 
 		logger::info("Hooking BSShaderRenderTargets::Create::CreateRenderTarget(s)");
 		stl::write_thunk_call<CreateRenderTarget_Main>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x3F0, 0x3F3));
-		stl::write_thunk_call<CreateRenderTarget_Snow>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x406, 0x409));
 		stl::write_thunk_call<CreateRenderTarget_SnowSwap>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x41C, 0x41F));
 		stl::write_thunk_call<CreateRenderTarget_Normals>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x458, 0x45B));
 		stl::write_thunk_call<CreateRenderTarget_NormalsSwap>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x46B, 0x46E));
@@ -1252,7 +1217,7 @@ namespace Hooks
 		stl::write_thunk_call<CreateDepthStencil_PrecipitationMask>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0x1245, 0x123B));
 		stl::write_thunk_call<CreateCubemapRenderTarget_Reflections>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0xA25, 0xA25));
 		stl::write_thunk_call<CreateDepthStencil_Reflections>(REL::RelocationID(100458, 107175).address() + REL::Relocate(0xA59, 0xA59));
-		NativeHooks::Reached<CreateRenderTarget_Main, CreateRenderTarget_Snow, CreateRenderTarget_SnowSwap, CreateRenderTarget_Normals, CreateRenderTarget_NormalsSwap,
+		NativeHooks::Reached<CreateRenderTarget_Main, CreateRenderTarget_SnowSwap, CreateRenderTarget_Normals, CreateRenderTarget_NormalsSwap,
 			CreateRenderTarget_MotionVectors, CreateRenderTarget_RefractionNormals, CreateRenderTarget_UnderwaterMask,
 			CreateDepthStencil_PrecipitationMask, CreateCubemapRenderTarget_Reflections, CreateDepthStencil_Reflections>();
 
@@ -1301,13 +1266,11 @@ namespace Hooks
 		Aftermath::Enable();
 
 		RenderGraph::Engine::Native::CheckStartup();
-		if (!globals::features::upscaling.loaded) {
-			logger::info("Hooking D3D11CreateDeviceAndSwapChain");
-			SKSE::PatchIAT(hk_D3D11CreateDeviceAndSwapChain, "d3d11.dll", "D3D11CreateDeviceAndSwapChain");
-			// The IAT patch alone does not survive RenderDoc; see RedirectImportCallSites.
-			Util::RedirectImportCallSites(::GetModuleHandleW(nullptr), "d3d11.dll", "D3D11CreateDeviceAndSwapChain",
-				reinterpret_cast<void*>(&hk_D3D11CreateDeviceAndSwapChain));
-		}
+		logger::info("Hooking D3D11CreateDeviceAndSwapChain");
+		SKSE::PatchIAT(hk_D3D11CreateDeviceAndSwapChain, "d3d11.dll", "D3D11CreateDeviceAndSwapChain");
+		// The IAT patch alone does not survive RenderDoc; see RedirectImportCallSites.
+		Util::RedirectImportCallSites(::GetModuleHandleW(nullptr), "d3d11.dll", "D3D11CreateDeviceAndSwapChain",
+			reinterpret_cast<void*>(&hk_D3D11CreateDeviceAndSwapChain));
 
 		logger::info("Hooking CreateDXGIFactory");
 		const auto dxgiOriginal = SKSE::PatchIAT(hk_CreateDXGIFactory, "dxgi.dll", "CreateDXGIFactory");

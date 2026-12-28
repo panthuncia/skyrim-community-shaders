@@ -242,7 +242,7 @@ namespace Snapshot
 							   { a == b } -> std::convertible_to<bool>;
 						   };
 
-	/** @brief The UI command stream (Snapshot/UiCommandStream.h). Native only. */
+	/** @brief The UI command stream (Snapshot/UiCommandStream.h). */
 	struct UiCommandStream;
 
 	/**
@@ -271,10 +271,10 @@ namespace Snapshot
 		bool worldLoaded = false;                                  // the player has 3D and a parent cell: a frozen menu can draw the world behind it
 		bool firstPersonShown = false;                             // the player's first-person root is not hidden at the capture's start (Main::RenderPlayerView's test)
 		bool thirdPersonShown = false;                             // the player's third-person root is not hidden at the capture's start (a pov switch hides it)
-		bool motionInterp = false;                                 // native: presentation interpolation on at this capture (PresentationClock::LatchCapture)
+		bool motionInterp = false;                                 // presentation interpolation on at this capture (PresentationClock::LatchCapture)
 		EngineValues engine{};                                     // what the frame driver sets its engine variables from at the adoption
-		std::shared_ptr<const UiCommandStream> ui;                 // the UI command stream (native; set at the update's DrawInterface end)
-		std::shared_ptr<const void> nativeFrame;                   // native: a routed update's render payload (Native/RenderThread.h), else null
+		std::shared_ptr<const UiCommandStream> ui;                 // the UI command stream (set at the update's DrawInterface end)
+		std::shared_ptr<const void> nativeFrame;                   // a routed update's render payload (Native/RenderThread.h), else null
 		std::shared_ptr<const Simulation::Publication::Step> sim;  // the simulation publication's newest step
 		std::chrono::steady_clock::time_point published{};         // when Publish posted it (the render thread's latency counts)
 		Events events{};

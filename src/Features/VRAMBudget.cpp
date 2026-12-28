@@ -6,7 +6,6 @@
 #include "EnginePorts/MainTick.h"
 #include "Globals.h"
 #include "Menu.h"
-#include "Utils/Switches.h"
 #include "Utils/UI.h"
 
 #define I18N_KEY_PREFIX "feature.vram_budget."

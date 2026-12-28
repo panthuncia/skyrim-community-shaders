@@ -146,7 +146,7 @@ namespace RenderGraph::Engine::ImageSpace
 				Field<bool>(base, 0x211) = false;
 				Field<std::uint64_t>(base, 0x218) = (std::max)(std::uint64_t{ 1 }, static_cast<std::uint64_t>(*G().frameCounter));
 				if (s_inFlight <= 16)
-					logger::info("[ORG] native post chain: save screenshot {} copied by the render side, completed for the game", s_inFlight);
+					logger::info("[ORG] post chain: save screenshot {} copied by the render side, completed for the game", s_inFlight);
 				s_inFlight = 0;
 			}
 			// +0x211 stays set while the copy is pending, so the handshake asks for nothing more meanwhile.

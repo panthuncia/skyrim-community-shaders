@@ -138,12 +138,12 @@ namespace TextureStreaming
 	};
 
 	/**
-	 * @brief BuildWindow for a scheduled build: the file is read on this thread, and the window may be made later on the render thread.
+	 * @brief BuildWindow for a scheduled build: the file is read and the window made on this thread, and the render thread installs it later.
 	 * @return What to wait for, or null when the window is in place on return (built on D3D11, or the build failed).
 	 */
 	std::shared_ptr<PendingWindow> BuildWindowAsync(TextureId a_id, std::uint32_t a_top);
 
-	/** @brief Where window builds run. Without one, the worker runs them itself, and new loads stay the engine's. Empty to stop. */
+	/** @brief Where window builds run. Without one, new loads stay the engine's. */
 	struct Scheduler
 	{
 		std::function<void(TextureId a_id, std::uint64_t a_revision, std::uint32_t a_top)> post;  // any thread, never blocks; later runs BuildWindowAsync

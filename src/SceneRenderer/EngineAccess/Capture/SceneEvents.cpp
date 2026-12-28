@@ -548,7 +548,7 @@ namespace SceneRenderer::Scene
 				EffectDataShapes::NoteAsked(*property);
 		}
 
-		// SceneWriterFramework's movers, counted by writer slot. Slots 2-4 are reserved for Features/Actors.
+		// SceneWriterFramework's movers, counted by writer slot. The features' writers take the free slots (ReserveMoveWriter).
 		void OnMoved(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto& event = *reinterpret_cast<const SWF_MovedEvent*>(a_event);

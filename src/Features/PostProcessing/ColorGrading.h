@@ -282,11 +282,9 @@ struct ColorGrading : public PostProcessFeature
 	 */
 	ColorCB BuildConstants();
 
-	/** @brief The TONEMAP_FUNC the shaders are built with for the current tonemapper (OpenDRT's when it is on). */
-	std::string_view TonemapFunctionName() const { return TonemapFunctionName(TonemapId()); }
 	/** @brief The selected tonemapper as a number: 0 for OpenDRT, else its place in the list plus one. */
 	std::uint32_t TonemapId() const { return settings.useOpenDrt ? 0u : static_cast<std::uint32_t>(tonemapperType) + 1u; }
-	/** @brief The shader function of a TonemapId. */
+	/** @brief The TONEMAP_FUNC the shaders are built with for a TonemapId. */
 	static std::string_view TonemapFunctionName(std::uint32_t a_id);
 
 	/**

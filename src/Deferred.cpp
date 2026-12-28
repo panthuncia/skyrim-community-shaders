@@ -69,7 +69,7 @@ namespace
 		{ REFLECTANCE, "Deferred::Reflectance", DXGI_FORMAT_R11G11B10_FLOAT },
 		{ NORMALROUGHNESS, "Deferred::NormalRoughness", DXGI_FORMAT_R10G10B10A2_UNORM },
 		{ MASKS, "Deferred::Masks", DXGI_FORMAT_R11G11B10_FLOAT },
-		// Masks2 holds vertexAO; fp16 to allow blending.
+		// Masks2 holds vertexAO; UNORM16 can be blended.
 		{ MASKS2, "Deferred::Masks2", DXGI_FORMAT_R16_UNORM },
 		// TAA water history buffers need RGBA16: alpha stores premultiplied coverage for ISWaterBlend.
 		{ RE::RENDER_TARGETS::kWATER_1, "Deferred::Water1", DXGI_FORMAT_R16G16B16A16_FLOAT },
@@ -187,7 +187,6 @@ void Deferred::DeferredPasses()
 	// Deferred Composite
 	{
 		ZoneScopedN("CS.Deferred.CompositeInputs");
-		// The render graph's passes here; the ORG composite among them.
 		auto& composite = DeferredComposite::Get();
 		composite.SetFrame({ .interior = interior,
 			.ssgiSpecular = ssgi.loaded && ssgi.FrameSpecularGI(),
@@ -200,9 +199,7 @@ void Deferred::DeferredPasses()
 		if (composite.Lagged()) {
 			static Util::ReasonLog s_lag("[ORG] Deferred composite: the composite lags (its stage's schedule does not hold it yet); nothing composites this frame");
 			s_lag.Report("first build");
-		} else if (composite.Composited()) {
-			// The graph composited.
-		} else {
+		} else if (!composite.Composited()) {
 			RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::Refused, RenderGraph::Frame::SegmentId::Count,
 				fmt::format("the deferred composite could not run on the graph: {}", composite.Refusal()));
 		}
@@ -342,7 +339,7 @@ namespace
 bool Deferred::GetDirectionalShadowLightData(DirectionalShadowLightData& a_out)
 {
 	ZoneScoped;
-	// Native's render side reads the casters' light set, made on the game side after the maps' bookkeeping.
+	// CS's render side reads the casters' light set, made on the game side after the maps' bookkeeping.
 	if (const auto* set = DCLF::Features::Shadows::Native::RenderSet(); set && !Snapshot::EngineReads::InCapture()) {
 		if (!set->sun.light)
 			return false;
@@ -481,7 +478,7 @@ void Deferred::Hooks::Main_RenderWorld::thunk(bool a1)
 	auto* const state = globals::state;
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 	state->inWorld = true;
-	// Native drives Main::RenderWorld's work itself; the engine's function is not entered.
+	// CS drives Main::RenderWorld's work itself; the engine's function is not entered.
 	RenderGraph::Engine::Native::RenderWorld(a1);
 
 	state->inWorld = false;
@@ -535,7 +532,7 @@ void Deferred::Hooks::Main_RenderFirstPersonView::thunk(bool, bool)
 	NativeHooks::Fired<Main_RenderFirstPersonView>();
 	auto* const state = globals::state;
 	state->permutationData.ExtraShaderDescriptor |= static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
-	// Native draws first person itself; the engine's function is not entered.
+	// CS draws first person itself; the engine's function is not entered.
 	RenderGraph::Engine::Native::RenderFirstPersonView();
 	state->permutationData.ExtraShaderDescriptor &= ~static_cast<uint32_t>(State::ExtraShaderDescriptors::InWorld);
 }

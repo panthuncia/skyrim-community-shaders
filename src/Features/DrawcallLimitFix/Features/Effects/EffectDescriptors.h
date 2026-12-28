@@ -51,7 +51,6 @@ namespace DCLF::Features::Effects
 	};
 	constexpr std::array<std::string_view, kEffectVariantCount> kEffectVariantNames{ "shape", "skinned", "decal",
 		"particle: not ported", "particle: class", "particle: no data" };
-	inline constexpr std::uint32_t kEffectVariantParticles = kEffectVariantParticle | kEffectVariantParticleClass | kEffectVariantParticleData;
 	std::uint32_t EffectVariantsOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);
 	/** @brief Needs the property's kSkinned and a skinned vertex description, as FUN_1414bde90 does, and a skin instance. */
 	bool EffectSkinned(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);

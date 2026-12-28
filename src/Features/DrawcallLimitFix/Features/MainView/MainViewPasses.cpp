@@ -1,7 +1,6 @@
 // The main opaque pass: DCLF's draws in the Z-prepass (both phases) and in the main colour pass, plus the draw families' and
 // main ranges' draws.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/MainView/MainView.h"
 #include "SceneRenderer/Api/Epochs.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
@@ -23,6 +22,7 @@
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <rhi.h>
+#include <rhi_interop_vulkan.h>
 
 #include <algorithm>
 #include <array>
@@ -154,27 +154,39 @@ namespace SceneRenderer::Draws
 				stats->Resolve(commands, statsSlot, depthKind);
 		}
 
-		/** @brief The colour segment's passes, whose plain bucket draws share one layout, push data and index buffer. */
-		struct ColourPasses
+		/** @brief Whether any bucket draws the second pass's range a_slot. */
+		bool RangeDrawn(const SetClassPlan& a_plan, std::uint32_t a_slot)
 		{
-			rhi::PassBeginInfo mainBegin;
-			rhi::PassBeginInfo decalBegin;
-			rhi::PassBeginInfo decalDepthBegin;
-			bool anyDecals = false;      // any range of the second pass drawn
-			bool anyDecalDepth = false;  // any depth-prepass range drawn
-		};
-
-		/** @brief Whether any state class draws the second pass's range a_slot. */
-		bool RangeDrawn(const PassFrame& a_frame, std::uint32_t a_slot)
-		{
-			return std::ranges::any_of(a_frame.classes, [&](const SetClassRanges& a_class) { return a_class.ranges[ClassRangeOfSlot(a_slot)].capacity != 0; });
+			const auto holds = [](const std::vector<SetClassPlan::PlainBucket>& a_buckets, std::uint32_t a_group) {
+				return std::ranges::any_of(a_buckets, [&](const SetClassPlan::PlainBucket& a_bucket) { return a_bucket.group == a_group; });
+			};
+			return a_slot < kDecalGroups ? holds(a_plan.decals, a_slot + 1) : holds(a_plan.terrain, a_slot - kDecalGroups + 1);
 		}
 
-		/** @brief Records the colour passes: decal depth, main draws and families, then the second pass. */
-		void RecordColourExecution(const PassBindings& a_bindings, const PreparedDraws& a_prepared, org::PassRecordContext& a_recording, const MainRecording& a_pass,
-			const ColourPasses& a_passes, void* const a_nvCommands)
+		/**
+		 * @brief The colour segment's draws: decal depth, main draws and families, then the second pass. The main pass tests EQUAL against
+		 * the Z-prepass and writes no depth.
+		 * Opaque decal depth goes first, so a host fragment under an opaque decal fails EQUAL as with the engine's decal group.
+		 */
+		void RecordColourDraws(const PassBindings& a_bindings, const PreparedDraws& a_prepared, org::PassRecordContext& a_recording, const MainRecording& a_pass,
+			std::array<rhi::ColorAttachment, kColorTargets>& a_colors)
 		{
+			void* const nvCommands = GpuCounters::CommandBufferRangesActive() ? rhi::vulkan::get_cmd_list(a_pass.commands) : nullptr;
+			rhi::PassBeginInfo mainBegin = a_pass.begin, decalBegin = a_pass.begin, decalDepthBegin = a_pass.begin;
+			mainBegin.colors = { a_colors.data(), a_prepared.targetCount };
+			mainBegin.debugName = "DCLF main opaque";
+			decalBegin.colors = { a_colors.data(), a_prepared.targetCount };
+			decalBegin.debugName = "DCLF decals";
+			decalDepthBegin.debugName = "DCLF decal depth";  // depth only
 			const auto& frame = a_pass.frame;
+			const auto& plan = *frame.classPlan;
+			bool anyDecals = false;      // any range of the second pass drawn
+			bool anyDecalDepth = false;  // any depth-prepass range drawn
+			for (const auto& range : Extensions::MainRanges().drawn)
+				if (RangeDrawn(plan, range.slot)) {
+					anyDecals = true;
+					anyDecalDepth = anyDecalDepth || range.depthPrepass;
+				}
 			auto& commands = a_pass.commands;
 			auto* stats = a_pass.stats;
 			const std::uint32_t statsSlot = a_pass.statsSlot;
@@ -186,14 +198,13 @@ namespace SceneRenderer::Draws
 				static constexpr float kMint[4] = { 0.1f, 0.74f, 0.61f, 1.0f };
 				if (labels)
 					commands.vt->beginDebugLabel(&commands, kMint, a_name);
-				return GpuCounters::PushCommandBufferRange(a_nvCommands, a_name);
+				return GpuCounters::PushCommandBufferRange(nvCommands, a_name);
 			};
 			auto endSubRange = [&](bool a_pushed) {
-				GpuCounters::PopCommandBufferRange(a_nvCommands, a_pushed);
+				GpuCounters::PopCommandBufferRange(nvCommands, a_pushed);
 				if (labels)
 					commands.vt->endDebugLabel(&commands);
 			};
-			const auto& plan = *frame.classPlan;
 			const RenderGraph::BufferRef sequencesRef = SceneRenderer::Draws::RecordingBufferRef(a_recording, a_bindings.sequences);
 			const auto counts = a_recording.Resolve(a_bindings.classCounts).GetHandle();
 			auto beginPass = [&](const rhi::PassBeginInfo& a_begin) {
@@ -214,9 +225,9 @@ namespace SceneRenderer::Draws
 							bucket.capacity);
 				}
 			};
-			if (a_passes.anyDecalDepth) {
+			if (anyDecalDepth) {
 				const bool part = subRange("cs.dclf.colour.decal-depth");
-				beginPass(a_passes.decalDepthBegin);
+				beginPass(decalDepthBegin);
 				for (const auto& range : Extensions::MainRanges().drawn)
 					if (range.depthPrepass)
 						decalDraws(range.slot, true);
@@ -226,7 +237,7 @@ namespace SceneRenderer::Draws
 			if (stats)
 				stats->Start(commands, statsSlot, PassStats::kColour);
 			const bool mainPart = subRange("cs.dclf.colour.main");
-			beginPass(a_passes.mainBegin);
+			beginPass(mainBegin);
 			if (stats)
 				stats->Begin(commands, statsSlot, PassStats::kColour);
 			{
@@ -266,11 +277,11 @@ namespace SceneRenderer::Draws
 
 			// The second pass draws decals after every opaque draw, in engine order, LESS_EQUAL with the engine's decal bias.
 			// Terrain Blending's terrain and no-blend meshes go before the blended group, as that feature replays them.
-			if (a_passes.anyDecals) {
+			if (anyDecals) {
 				const bool decalPart = subRange("cs.dclf.colour.decals");
 				if (stats)
 					stats->Start(commands, statsSlot, PassStats::kDecals);
-				beginPass(a_passes.decalBegin);
+				beginPass(decalBegin);
 				if (stats)
 					stats->Begin(commands, statsSlot, PassStats::kDecals);
 				// The ranges are in Extensions::MainRanges order. Terrain groups are unsorted, so their buckets draw in any order.
@@ -292,34 +303,12 @@ namespace SceneRenderer::Draws
 				endSubRange(decalPart);
 			}
 		}
-
-		/**
-		 * @brief The colour segment's draws. The main pass tests EQUAL against the Z-prepass and writes no depth.
-		 * Opaque decal depth goes first, so a host fragment under an opaque decal fails EQUAL as with the engine's decal group.
-		 */
-		void RecordColourDraws(const PassBindings& a_bindings, const PreparedDraws& a_prepared, org::PassRecordContext& a_recording, const MainRecording& a_pass,
-			std::array<rhi::ColorAttachment, kColorTargets>& a_colors)
-		{
-			void* const nvCommands = GpuCounters::CommandBufferRangesActive() ? rhi::vulkan::get_cmd_list(a_pass.commands) : nullptr;
-			ColourPasses passes{ .mainBegin = a_pass.begin, .decalBegin = a_pass.begin, .decalDepthBegin = a_pass.begin };
-			passes.mainBegin.colors = { a_colors.data(), a_prepared.targetCount };
-			passes.mainBegin.debugName = "DCLF main opaque";
-			passes.decalBegin.colors = { a_colors.data(), a_prepared.targetCount };
-			passes.decalBegin.debugName = "DCLF decals";
-			passes.decalDepthBegin.debugName = "DCLF decal depth";  // depth only
-			for (const auto& range : Extensions::MainRanges().drawn)
-				if (RangeDrawn(a_pass.frame, range.slot)) {
-					passes.anyDecals = true;
-					passes.anyDecalDepth = passes.anyDecalDepth || range.depthPrepass;
-				}
-			RecordColourExecution(a_bindings, a_prepared, a_recording, a_pass, passes, nvCommands);
-		}
 	}
 
 	class MainOpaquePass final : public org::TypedRenderGraphPass<MainOpaquePass, PreparedDraws, PassBindings>
 	{
 	public:
-		// depth records the main depth shape. phaseTwo draws what the rebuilt HZB brought back.
+		// depth records the main depth shape. phaseTwo draws what the rebuilt HZB brought back, in the depth shape only.
 		MainOpaquePass(std::shared_ptr<Resources> a_resources, RenderGraphRuntime::Segment a_segment, bool a_depth, bool a_interior, bool a_phaseTwo = false) :
 			resources(std::move(a_resources)), segment(a_segment), depth(a_depth), phaseTwo(a_phaseTwo), interior(a_interior) {}
 
@@ -382,11 +371,8 @@ namespace SceneRenderer::Draws
 		PreparedDraws Prepare(const PassBindings& a_bindings, const org::PassPrepareContext& a_preparation) const
 		{
 			PreparedDraws prepared{};
-			const auto now = segment;
-			auto frame = CurrentFrame(a_preparation, now);
-			if (!frame || (!depth && frame->classes.empty()) || !frame->indirect.valid)
-				return prepared;
-			if (phaseTwo && !depth)
+			auto frame = CurrentFrame(a_preparation, segment);
+			if (!frame || (!depth && !frame->classPlan) || !frame->indirect.valid)
 				return prepared;
 			prepared.phaseTwo = phaseTwo;
 			prepared.zPrepass = depth;
@@ -415,8 +401,6 @@ namespace SceneRenderer::Draws
 			auto& commands = a_recording.Commands();
 			commands.SetDescriptorHeaps(frame.resourceHeap, frame.samplerHeap);
 			const bool zPrepass = a_prepared.zPrepass;
-			if (a_prepared.phaseTwo && !zPrepass)
-				return;
 			const auto sequences = a_recording.Resolve(a_bindings.sequences).GetHandle();
 			rhi::PassBeginInfo begin{};
 			begin.width = frame.width;

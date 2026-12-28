@@ -45,7 +45,7 @@ namespace SceneRenderer::Scene
 		bool categoryWalkOpen = false;
 		struct ReferenceStats
 		{
-			std::uint64_t pins = 0, pinned = 0, live = 0, refused = 0;
+			std::uint64_t pins = 0, pinned = 0, refused = 0;
 			std::uint64_t recordPins = 0;                         // the record pins held
 			std::uint64_t properties = 0, propertiesRefused = 0;  // a tracked geometry's properties held anew, and with no pin
 			std::uint64_t fadeNodes = 0, fadeNodesRefused = 0;    // their fade nodes held anew, and with no pin

@@ -205,7 +205,7 @@ namespace DCLF::Features::Portals
 					scene->current.reset();
 					static std::uint64_t failed = 0;  // render thread
 					if (std::has_single_bit(++failed))
-						logger::error("[DCLF][structural-gap] portal programs not published at frame {}: {}. Occurrences: {}", a_commit.frame, e.what(), failed);
+						logger::error("[DCLF] portal programs not published at frame {}: {}. Occurrences: {}", a_commit.frame, e.what(), failed);
 				}
 			}
 			if (scene->current)

@@ -1,4 +1,4 @@
-// The main view's culling: BuildDraws (both phases) and the sort's scatter.
+// The main view's culling: BuildDraws (both phases).
 
 #include "RenderGraph/LinearDispatch.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
@@ -20,7 +20,6 @@ namespace SceneRenderer::Draws
 	{
 		org::DeclaredViewToken sequences, count, hzb, visibility, frustum;
 		org::DeclaredViewToken memberQueries, memberResults;
-		org::DeclaredViewToken sortCounts, sortStaging, sortRanks;
 		org::DeclaredViewToken fadeRoots;
 		org::DeclaredViewToken bucketCounts, poolFirsts;        // the depth segment's buckets and the pool's firsts
 		org::DeclaredViewToken rootPrograms;                    // each root's portal program, for the main member queries
@@ -155,7 +154,7 @@ namespace SceneRenderer::Draws
 					bindings.retestDispatch = a_builder.UnorderedAccess(resources->retestDispatch).View();
 				}
 			}
-			// Colour refraction draws are pooled too. Other colour draws append through their class counts.
+			// The colour draws are pooled too, and append through their buckets' counts.
 			if (segment == RenderGraphRuntime::Segment::MainOpaque && resources->pool)
 				bindings.poolFirsts = a_builder.ShaderResource(*resources->pool->firsts).View();
 			if (segment == RenderGraphRuntime::Segment::MainOpaque && resources->classCounts)
@@ -166,11 +165,6 @@ namespace SceneRenderer::Draws
 			if (const auto& foliage = resources->scene->foliage; foliage && !conditions.interior) {
 				bindings.foliageRecords = a_builder.UnorderedAccess(org::ResourceResolverAndRange(*foliage->records->BufferVersions())).View();
 				bindings.foliageNumbers = a_builder.UnorderedAccess(*foliage->numbers).View();
-			}
-			if (Sorts()) {
-				bindings.sortCounts = a_builder.UnorderedAccess(resources->sort->counts).View();
-				bindings.sortStaging = a_builder.UnorderedAccess(*resources->sort->staging).View();
-				bindings.sortRanks = a_builder.UnorderedAccess(*resources->sort->ranks).View();
 			}
 			return bindings;
 		}
@@ -255,13 +249,6 @@ namespace SceneRenderer::Draws
 				views.Set(constants, constants.memberQueriesIndex, a_bindings.foliageNumbers);
 				constants.foliagePoseGroups = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, resources->scene->foliage->posed));
 			}
-			if (Sorts()) {
-				views.Set(constants, constants.sortCountsIndex, a_bindings.sortCounts);
-				views.Set(constants, constants.sortStagingIndex, a_bindings.sortStaging);
-				views.Set(constants, constants.sortRanksIndex, a_bindings.sortRanks);
-			}
-			constants.phaseTwoBase = frame->sequenceDraws;
-			constants.decalBase = 2 * frame->sequenceDraws;
 			constants.decalStride = frame->sequenceDecals;
 			if (now == RenderGraphRuntime::Segment::MainOpaque && resources->classCounts)
 				views.Set(constants, constants.classCountsIndex, a_bindings.classCounts);
@@ -310,9 +297,6 @@ namespace SceneRenderer::Draws
 		}
 
 	private:
-		// Only the colour segment sorts. Depth draws are bucketed.
-		bool Sorts() const { return resources->sort && segment != RenderGraphRuntime::Segment::ZPrepass; }
-
 		std::shared_ptr<Resources> resources;
 		GraphConditions conditions;  // the build's
 		RenderGraphRuntime::Segment segment;
@@ -324,79 +308,5 @@ namespace SceneRenderer::Draws
 		std::uint32_t a_phase, bool a_queries)
 	{
 		return std::make_shared<BuildDrawsPass>(std::move(a_resources), a_conditions, a_segment, a_phase, a_queries);
-	}
-
-	struct SortSequencesBindings
-	{
-		org::DeclaredViewToken staging, ranks, offsets, count, sequences;
-	};
-
-	struct SortSequencesFrame
-	{
-		std::shared_ptr<const ComputeProgram> program;
-		SortSequencesConstants constants{};
-		std::uint32_t groups = 0;
-	};
-
-	/** @brief The sort's scatter over the draws' full range. Threads past the count return. */
-	class SortSequencesPass final : public org::TypedRenderGraphPass<SortSequencesPass, SortSequencesFrame, SortSequencesBindings>
-	{
-	public:
-		SortSequencesPass(std::shared_ptr<Resources> a_resources, RenderGraphRuntime::Segment a_segment) :
-			resources(std::move(a_resources)), segment(a_segment) {}
-
-		SortSequencesBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			SortSequencesBindings bindings{};
-			bindings.staging = a_builder.ShaderResource(*resources->sort->staging).View();
-			bindings.ranks = a_builder.ShaderResource(*resources->sort->ranks).View();
-			bindings.offsets = a_builder.ShaderResource(resources->sort->offsets).View();
-			bindings.count = a_builder.ShaderResource(resources->count).View();
-			bindings.sequences = a_builder.UnorderedAccess(*resources->sequences).View();
-			return bindings;
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(static_cast<std::uint64_t>(segment)); }
-
-		SortSequencesFrame Prepare(const SortSequencesBindings&, const org::PassPrepareContext& a_preparation) const
-		{
-			SortSequencesFrame prepared{};
-			if (!BuildsDraws(a_preparation, *resources, segment))
-				return prepared;
-			// Main plain buckets are written in place by BuildDraws, so a scatter would copy stale staging over them.
-			if (const auto shape = CurrentFrame(a_preparation, segment); shape && shape->classPlan && !shape->classPlan->main.empty())
-				return prepared;
-			prepared.program = resources->sort->scatter;
-			auto& constants = prepared.constants;
-			constants.stride = static_cast<std::uint32_t>(sizeof(DrawSequence));
-			const auto frame = CurrentFrame(a_preparation, segment);
-			constants.limit = frame ? frame->sequenceDraws : 0;
-			prepared.groups = (constants.limit + kSortSequencesGroup - 1) / kSortSequencesGroup;
-			return prepared;
-		}
-
-		static void Record(const SortSequencesBindings& a_bindings, const SortSequencesFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			if (!a_frame.program || !a_frame.groups)
-				return;
-			auto constants = a_frame.constants;
-			constants.itemsIndex = a_recording.Index(a_bindings.staging);
-			constants.ranksIndex = a_recording.Index(a_bindings.ranks);
-			constants.offsetsIndex = a_recording.Index(a_bindings.offsets);
-			constants.countIndex = a_recording.Index(a_bindings.count);
-			constants.outputIndex = a_recording.Index(a_bindings.sequences);
-			a_frame.program->Dispatch(a_recording, std::span<const std::uint32_t>(reinterpret_cast<const std::uint32_t*>(&constants), kSortSequencesConstantWords),
-				a_frame.groups, 1, 1);
-		}
-
-	private:
-		std::shared_ptr<Resources> resources;
-		RenderGraphRuntime::Segment segment;
-	};
-
-	std::shared_ptr<org::RenderPass> MakeSortSequencesPass(std::shared_ptr<Resources> a_resources, RenderGraphRuntime::Segment a_segment)
-	{
-		return std::make_shared<SortSequencesPass>(std::move(a_resources), a_segment);
 	}
 }

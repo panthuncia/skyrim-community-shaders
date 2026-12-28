@@ -100,8 +100,8 @@ private:
 /// World-placed storm instances and supercell NDF generation.
 struct CloudStormManager
 {
-	/// What the active storms hide of the engine's sky. Built whole on the render side and never changed, so the culls (in native
-	/// the game thread's shadow cull) can hold one while the next is built. The render side names references by form id; the
+	/// What the active storms hide of the engine's sky. Built whole on the render side and never changed, so the culls
+	/// (the game thread's shadow cull) can hold one while the next is built. The render side names references by form id; the
 	/// game side looks them up (PhysicalSky::ResolveSkyReplacement), so the render side never reads the form table.
 	struct Replacement
 	{

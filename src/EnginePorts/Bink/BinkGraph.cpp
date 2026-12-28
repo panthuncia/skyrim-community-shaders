@@ -61,9 +61,6 @@ namespace RenderGraph::Engine::Bink
 	}
 }
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Bink/Bink.h"
 #include "EnginePorts/UiTargets.h"
 #include "Globals.h"
@@ -174,8 +171,7 @@ namespace RenderGraph::Engine::Bink::Graph
 		struct TargetsKey
 		{
 			DrawTarget framebuffer;
-			DrawTarget hdrUi;
-			bool hdrUiWanted = false;  // HDR Display has a UI texture
+			DrawTarget hdrUi;  // empty when HDR Display has no UI texture
 			bool operator==(const TargetsKey&) const = default;
 		};
 
@@ -437,7 +433,6 @@ namespace RenderGraph::Engine::Bink::Graph
 			const auto targets = UiTargets::Current(a_in);
 			TargetsKey key;
 			key.framebuffer = { targets.backBuffer, rhi::helpers::ToRHI(targets.backBufferFormat) };
-			key.hdrUiWanted = static_cast<bool>(targets.hdrUi);
 			// HDR Display's UI texture is R8G8B8A8_UNORM, as its RTV.
 			if (targets.hdrUi)
 				key.hdrUi = { targets.hdrUi, rhi::Format::R8G8B8A8_UNorm };
@@ -463,7 +458,7 @@ namespace RenderGraph::Engine::Bink::Graph
 				logger::error("[ORG] Bink: the framebuffer cannot be drawn onto: {}", why);
 				return false;
 			}
-			if (const char* why = a_key.hdrUiWanted ? Refusal(a_key.hdrUi) : nullptr) {
+			if (const char* why = a_key.hdrUi.resource ? Refusal(a_key.hdrUi) : nullptr) {
 				logger::error("[ORG] Bink: HDR's UI texture cannot be drawn onto: {}", why);
 				return false;
 			}

@@ -123,15 +123,12 @@ namespace SceneRenderer::Scene
 		stats.unstableCauses.fill(0);
 		stats.techniqueRejects.fill(0);
 		stats.notTriShapeByType.fill(0);
-		stats.shadowMaskPipelines = 0;
 		stats.materialsEvaluated = 0;
 		stats.derivedHits = 0;
 		stats.skinned = stats.boneRows = 0;
 		stats.projectedUV = stats.landBlend = 0;
 		stats.shadowCasters = 0;
 		stats.shadowRejects = {};
-
-		skinnedObjects.clear();
 	}
 
 	namespace
@@ -194,7 +191,7 @@ namespace SceneRenderer::Scene
 		// A classification stands until an event writes the entry again. A per-frame entry class is classified every time.
 		const bool cached = !classifiedEveryFrame && entry.candidateFrame != 0;
 		if (cached) {
-			if (!EvaluateKeptVerdict(entry, leaf, c, a_out))
+			if (!FinishVerdict(entry, leaf, entry.candidateReason, c, a_out))
 				return;
 		} else if (!EvaluateStaticVerdict(entry, leaf, c, a_out, timer)) {
 			return;
@@ -210,20 +207,18 @@ namespace SceneRenderer::Scene
 		EvaluateShadowInputs(leaf, rootAdmitted, a_out);
 	}
 
-	bool Coordinator::EvaluateKeptVerdict(const Tracked& entry, const SceneCapture::LeafView& leaf, EvalCounters& a_counters, EvalResult& a_out) const
+	bool Coordinator::FinishVerdict(const Tracked& entry, const SceneCapture::LeafView& leaf, Ineligible reason, EvalCounters& a_counters, EvalResult& a_out) const
 	{
 		auto& c = a_counters;
-		bool shadowOnly = false;  // not the main pass's, but a caster the shadow epochs draw (kObjectShadowOnly)
-		const Ineligible reason = entry.candidateReason;
 		++c.ineligible[static_cast<std::size_t>(reason)];
 		a_out.reason = reason;
 		if (reason == Ineligible::NotTriShape)
 			++c.notTriShapeByType[leaf.geometry->type & 15];
 		a_out.focusOnly = HiddenFocusCaster(entry, reason, leaf);
-		shadowOnly = reason != Ineligible::None && !RootAdmitted(entry, leaf.Type()) &&
-		             (Eligibility::ShadowOnlyCaster(reason, leaf) || a_out.focusOnly);
-		a_out.shadowOnly = shadowOnly;
-		if (reason != Ineligible::None && !shadowOnly) {
+		// Not the main pass's, but a caster the shadow epochs draw (kObjectShadowOnly).
+		a_out.shadowOnly = reason != Ineligible::None && !RootAdmitted(entry, leaf.Type()) &&
+		                   (Eligibility::ShadowOnlyCaster(reason, leaf) || a_out.focusOnly);
+		if (reason != Ineligible::None && !a_out.shadowOnly) {
 			a_out.write = EvalResult::Write::Rejected;
 			return false;
 		}
@@ -233,9 +228,7 @@ namespace SceneRenderer::Scene
 	bool Coordinator::EvaluateStaticVerdict(const Tracked& entry, const SceneCapture::LeafView& leaf,
 		EvalCounters& a_counters, EvalResult& a_out, PartTimer& timer) const
 	{
-		auto& c = a_counters;
 		auto& d = a_out.delta;
-		bool shadowOnly = false;  // not the main pass's, but a caster the shadow epochs draw (kObjectShadowOnly)
 		LightingDescriptors descriptors;
 		Ineligible reason = Eligibility::Static(leaf, &descriptors, nullptr, RootAdmitted(entry, leaf.Type()));
 		timer.Add(BuildPart::ClassifyStatic);
@@ -245,21 +238,9 @@ namespace SceneRenderer::Scene
 		d.candidateSet = true;
 		d.candidateFrame = PassStamp();
 		d.candidateReason = reason;
-		++c.ineligible[static_cast<std::size_t>(reason)];
-		a_out.reason = reason;
 		if (reason == Ineligible::Technique)
-			++c.techniqueRejects[descriptors.rejectedTechnique & 63];
-		if (reason == Ineligible::NotTriShape)
-			++c.notTriShapeByType[leaf.geometry->type & 15];
-		a_out.focusOnly = HiddenFocusCaster(entry, reason, leaf);
-		shadowOnly = reason != Ineligible::None && !RootAdmitted(entry, leaf.Type()) &&
-		             (Eligibility::ShadowOnlyCaster(reason, leaf) || a_out.focusOnly);
-		a_out.shadowOnly = shadowOnly;
-		if (reason != Ineligible::None && !shadowOnly) {
-			a_out.write = EvalResult::Write::Rejected;
-			return false;
-		}
-		return true;
+			++a_counters.techniqueRejects[descriptors.rejectedTechnique & 63];
+		return FinishVerdict(entry, leaf, reason, a_counters, a_out);
 	}
 
 	namespace
@@ -301,7 +282,6 @@ namespace SceneRenderer::Scene
 			a_out.drawnRanges = LevelRangesOf(leaf);
 		a_out.lodChain = lodChain;
 		if (leaf.Skinned() && Extensions::ObjectClassOn(Api::ObjectClass::Skinned)) {
-			a_out.skinCandidate = true;
 			const std::uint32_t rows = SkinPalettes::RowsOf(*leaf.geometry);
 			if (SkinPalettes::Fits(rows))
 				a_out.boneRows = rows;
@@ -420,7 +400,7 @@ namespace SceneRenderer::Scene
 			return Refuse(geometry, a_bucket, shadowOnly);
 
 		std::uint32_t objectBoneRows = 0;
-		ObjectRecord object = RecordOfWrite(geometry, leaf, r, geometrySlot, timer, objectBoneRows);
+		ObjectRecord object = RecordOfWrite(leaf, r, geometrySlot, timer, objectBoneRows);
 		// Past the last early return, so a slot is only taken by a record that is written.
 		const std::uint32_t slotBefore = trackedEntry->slot;
 		const std::uint32_t meshBefore = slotBefore != kNoObjectSlot ? tables.objects[slotBefore].geometryIndex : Tables::kSlotFree;
@@ -515,7 +495,7 @@ namespace SceneRenderer::Scene
 			kCauses[cause], described.empty() ? "none" : described, unstableLogged == kMaxLogged ? "; no more such lines this session" : "");
 	}
 
-	ObjectRecord Coordinator::RecordOfWrite(RE::BSGeometry* geometry, const SceneCapture::LeafView& leaf, const EvalResult& r, std::uint32_t geometrySlot,
+	ObjectRecord Coordinator::RecordOfWrite(const SceneCapture::LeafView& leaf, const EvalResult& r, std::uint32_t geometrySlot,
 		PartTimer& timer, std::uint32_t& objectBoneRows)
 	{
 		const bool shadowOnly = r.shadowOnly;
@@ -535,15 +515,12 @@ namespace SceneRenderer::Scene
 			                (leaf.AlphaBlending() ? kObjectAlphaBlended : 0u);
 		// FrameValues runs the engine's palette update itself (AE FUN_140e4ff90), which sizes the palette by the bone count.
 		// So the block is placed by that count here.
-		if (r.skinCandidate) {
+		if (r.boneRows) {
 			timer.Add(BuildPart::Record);
-			skinnedObjects.push_back(geometry);
-			if (r.boneRows) {
-				objectBoneRows = r.boneRows;
-				object.flags |= kObjectPaletteBlock;
-				++stats.skinned;
-				stats.boneRows += r.boneRows;
-			}
+			objectBoneRows = r.boneRows;
+			object.flags |= kObjectPaletteBlock;
+			++stats.skinned;
+			stats.boneRows += r.boneRows;
 			timer.Add(BuildPart::Skinning);
 		}
 		if (r.particleRows) {
@@ -595,7 +572,6 @@ namespace SceneRenderer::Scene
 		const auto& leaf = r.leaf;
 		const bool shadowOnly = r.shadowOnly;
 		const std::uint16_t drawnRanges = r.drawnRanges;
-		ResolveSunEntry(*trackedEntry, *geometry);
 		tables.listedRoot[objectId] = trackedEntry->entryRoot;
 		tables.hasFadeNode[objectId] = leaf.property && leaf.property->fadeNode ? 1 : 0;
 		if (face.positions)
@@ -1011,14 +987,13 @@ namespace SceneRenderer::Scene
 			{ tables.occlusionTechnique[kOcclusionSky][a_slot], tables.occlusionTechnique[kOcclusionPrecipitation][a_slot] } };
 	}
 
-	bool Coordinator::KeepSkin(RE::BSGeometry* a_geometry, Tracked& a_tracked, const EvalResult& a_result)
+	bool Coordinator::KeepSkin(Tracked& a_tracked, const EvalResult& a_result)
 	{
 		// The slot half of the light path's skin check. A skin, dismember or rigid-body change reclassifies the entry instead.
 		const std::uint32_t slot = a_tracked.slot;
 		const std::uint32_t rows = a_result.skinRows;
 		if (!(tables.objects[slot].flags & kObjectPaletteBlock) || rows != tables.boneRows[slot])
 			return false;
-		skinnedObjects.push_back(a_geometry);
 		++stats.lightSkins;
 		++stats.skinned;
 		stats.boneRows += rows;
@@ -1143,7 +1118,7 @@ namespace SceneRenderer::Scene
 		}
 	}
 
-	bool Coordinator::OwnRoot(const RE::NiAVObject* a_root, bool a_live)
+	bool Coordinator::OwnRoot(const RE::NiAVObject* a_root)
 	{
 		// An unheld root is never owned. The engine frees it when its count drops, and an owner would keep it alive for good.
 		if (const auto unheld = alwaysRenderRoots.find(a_root); unheld != alwaysRenderRoots.end() && !unheld->second.root) {
@@ -1154,11 +1129,7 @@ namespace SceneRenderer::Scene
 		if (owner)
 			return true;
 		// Never a reference from a key alone.
-		if (!(owner = Pinned(a_root)) && a_live) {
-			++referenceStats.live;
-			owner.reset(const_cast<RE::NiAVObject*>(a_root));
-		}
-		if (owner)
+		if ((owner = Pinned(a_root)))
 			return true;
 		++referenceStats.refused;
 		rootOwners.erase(a_root);
@@ -1283,12 +1254,6 @@ namespace SceneRenderer::Scene
 		return PerFrameFrom(traits, a_result.mayRecord);
 	}
 
-	bool Coordinator::UsePool(std::size_t a_count, std::size_t a_least) const
-	{
-		// The pool only from the scene lane, never the render thread, since ParallelFor waits.
-		return inSceneTask && a_count >= a_least;
-	}
-
 	void Coordinator::EvaluateEntry(std::size_t a_index, bool a_light, EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const
 	{
 		RE::BSGeometry* geometry = order[a_index].geometry;
@@ -1355,7 +1320,7 @@ namespace SceneRenderer::Scene
 			a_out.mayRecord = reason == Ineligible::None || Eligibility::ShadowOnlyCaster(reason, a_out.leaf) ||
 			                  HiddenFocusCaster(entry, reason, a_out.leaf);
 			if (a_out.mayRecord && !(a_out.traits & kTraitEntryClass) && !owner.ownMotion) {
-				a_out.rootCandidate = entry.sunEntryResolved ? entry.entryRoot : static_cast<const RE::NiAVObject*>(MirrorSunEntry(geometry));
+				a_out.rootCandidate = entry.entryRoot;
 				if (a_out.rootCandidate) {
 					const auto [motion, inserted] = a_counters.rootMotion.try_emplace(a_out.rootCandidate, false);
 					if (inserted)
@@ -1438,7 +1403,7 @@ namespace SceneRenderer::Scene
 
 	bool Coordinator::MergeLight(RE::BSGeometry* geometry, Tracked& entry, EvalResult& r, PartTimer& a_timer)
 	{
-		if (!r.lightSkin || KeepSkin(geometry, entry, r)) {
+		if (!r.lightSkin || KeepSkin(entry, r)) {
 			for (std::uint32_t bit = 0; bit < stats.lightByTrait.size(); ++bit)
 				stats.lightByTrait[bit] += (entry.lightTraits >> bit) & 1u;
 			const bool recorded = r.lightRecorded;
@@ -1745,7 +1710,7 @@ namespace SceneRenderer::Scene
 		const bool addressesHold = perFrameLayout == trackedLayout;
 		if (perFrameWalked)
 			stats.perFrameRelookups += addressesHold ? 0 : 1;
-		// A per-frame entry is taken when an event names it, or always while move events are not gating. A witness walk takes every one.
+		// A per-frame entry is taken when an event names it, or always while move events are not gating.
 		for (std::size_t i = 0; perFrameWalked && i < perFrameSet.size();) {
 			auto& item = perFrameSet[i];
 			if (!addressesHold) {

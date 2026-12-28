@@ -12,7 +12,6 @@
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
-#include <rhi_interop_vulkan.h>
 
 #include "GrassShared/GrassFrame.h"
 

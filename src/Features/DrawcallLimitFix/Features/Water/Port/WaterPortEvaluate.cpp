@@ -326,7 +326,7 @@ namespace DCLF::Features::Water::Port
 		ps[11] = Copy(a_material, kDepthProperties);
 		ps[6] = Copy(a_material, kAmplitude);
 
-		// Linear Lighting's WaterMaterialUpload: working-space rgb times the working-space water lighting. w stays the engine's.
+		// Linear Lighting: working-space rgb times the working-space water lighting. w stays the engine's.
 		if (a_frame.linearLighting) {
 			const auto lighting = ToWorking(RE::NiColor{ light[0], light[1], light[2] });
 			auto rewrite = [&](Row& a_row, std::size_t a_offset) {

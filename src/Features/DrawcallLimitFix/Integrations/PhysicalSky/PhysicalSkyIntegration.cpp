@@ -1,9 +1,6 @@
 // Physical Sky: its pixel-stage resources as frame textures, and as the engine draw families' handles. The render thread's
 // callbacks read the feature live.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 

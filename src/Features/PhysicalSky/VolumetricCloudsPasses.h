@@ -6,7 +6,6 @@
 #include <array>
 #include <cstdint>
 #include <d3d11.h>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -113,10 +112,6 @@ public:
 	*/
 	void FollowVersions(PhysicalSky& a_feature);
 
-	/** @brief The cloud inputs' source (CloudInputs::Gather). A frame with clouds and no source is fatal. */
-	using InputSource = std::function<bool(const PhysicalSky&, CloudInputs::Inputs&)>;
-	void SetInputSource(InputSource a_source);
-
 	/**
 	* @brief At SetupVolumetricResources' end, with the textures made, once a session. Queues the programs and makes the
 	* gate and latch. A failure is fatal.
@@ -164,5 +159,4 @@ private:
 	VolumetricCloudsPasses();
 
 	std::shared_ptr<Impl> impl;
-	InputSource inputs;
 };

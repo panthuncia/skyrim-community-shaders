@@ -731,7 +731,7 @@ namespace SceneRenderer::Extensions
 				// A SceneStack channel's events live on the scene's stack, so there is no queue to drain.
 				if (a_channel.name.empty() || (a_channel.kind != Api::ChannelKind::SceneStack && !a_channel.drain))
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} registered an incomplete engine channel", feature));
-				if (FindEngineChannel(a_channel.name))
+				if (std::ranges::find(lists.engineChannels, a_channel.name, &EngineChannelEntry::name) != lists.engineChannels.end())
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s engine channel {} has a name another channel has", feature, a_channel.name));
 				if (lists.engineChannels.size() >= kEngineChannelSlots)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s engine channel {} is one past kEngineChannelSlots: grow it first", feature, a_channel.name));
@@ -771,14 +771,6 @@ namespace SceneRenderer::Extensions
 			Api::MoveWriterId ReserveMoveWriter(std::string_view a_name) override { return Extensions::ReserveMoveWriter(a_name); }
 			void RegisterFrameVSVariablePatch() override { NoteFrameVSVariablePatch(); }
 
-			Api::EngineChannelId FindEngineChannel(std::string_view a_name) const override
-			{
-				for (std::uint32_t c = 0; c < lists.engineChannels.size(); ++c)
-					if (lists.engineChannels[c].name == a_name)
-						return { c };
-				return {};
-			}
-
 			Api::TableFamilyId RegisterTableFamily(const Api::TableFamily& a_family) override
 			{
 				if (a_family.name.empty() || !a_family.make || !a_family.assign || !a_family.clear || !a_family.recycle)
@@ -788,7 +780,7 @@ namespace SceneRenderer::Extensions
 				// The row needs a bit above its shift, and a shifted or biased row needs a record word to ride in.
 				if (a_family.recordShift >= 32 || ((a_family.recordShift || a_family.recordBias || !a_family.recordTag) && a_family.recordWord == ~0u))
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s table family {} packs its record reference past the word, or into none", feature, a_family.name));
-				lists.tableFamilies.push_back({ std::string(a_family.name), a_family.make, a_family.assign, a_family.assignRow, a_family.same, a_family.clear, a_family.recycle, a_family.rowsEnd,
+				lists.tableFamilies.push_back({ std::string(a_family.name), a_family.make, a_family.assign, a_family.assignRow, a_family.clear, a_family.recycle, a_family.rowsEnd,
 					a_family.recordWord, a_family.recordShift, a_family.recordBias, a_family.recordTag, a_family.journaled, a_family.rows });
 				return { static_cast<std::uint32_t>(lists.tableFamilies.size() - 1) };
 			}
@@ -1276,8 +1268,7 @@ namespace SceneRenderer::Extensions
 			if (integration.install)
 				integration.install(context);
 		}
-		// Switch anchors may name a switch a later feature registered.
-		CheckSwitchAnchors();
+		NoteFeatureSwitchesRegistered();
 		// Classify inputs needed by name may come from a later feature or an integration.
 		BindClassifyInputNeeds(lists.classifyInputNeeds);
 		BindEngineChannelNeeds(lists.engineChannelNeeds);

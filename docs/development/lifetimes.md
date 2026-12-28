@@ -14,10 +14,12 @@ rules apply to every holder, and what the checks below read.
 | `Record`  | as long as the scene mirror records the object | the mirror's let-go of that record       |
 | `Process` | caches, pools, persistent targets              | never ended, so the row states its limit |
 
-The world ends when the main menu opens and at a game reset. A door, a `coc` or a fast travel is a load inside a
-world. A save load from inside the world ends the world. In-game menus and the frozen world end nothing. The main
-menu's own 3D, and whatever the engine keeps attached across a world's end (the worldspace's LOD), is `Record`
-bound: its pins follow the engine's detach, not the world.
+The world ends when a loading screen starts, when the main menu opens and at a game reset. So a door, a `coc` or a
+fast travel frees the scene of the area being left before the next area loads. In-game menus and the frozen world end
+nothing. The main menu's own 3D, and whatever the engine keeps attached across a world's end (the player, the
+worldspace's LOD, cells that stay in the grid), is `Record` bound: its pins follow the engine's detach, not the world.
+A row's end must not drop work that such an object still needs, because its attach does not come again: do the work, or
+let the next world's evaluation ask for it again.
 
 ## Sides
 
@@ -67,6 +69,8 @@ objects, `PlayerCharacter` included, and their IDs can change with the load orde
   (`Util::FormReload::Register` outside a feature).
 - A worker that reads forms holds a `Util::FormReload::Reading` while it does, and reads none when that is false.
 
+To test it, run `ForceReset` in the console during play.
+
 ## The release lanes
 
 | Lane                                                                 | What goes through it                                | Drained                                                          |
@@ -102,8 +106,8 @@ objects, `PlayerCharacter` included, and their IDs can change with the load orde
 3. Annotate the member: `RE::NiPointer<RE::NiAVObject> held;  // holder: Feature.Thing`.
 4. Engine references the row lets go of go to `EngineReleases`, not out of scope on the thread that happens to
    run the end.
-5. Run a config that leaves a world, with a `holders-json` step after it and `world_zero = true`: a `World` row
-   that does not reach zero fails it.
+5. Load a save, go to the main menu and wait. The log must say `[HOLDERS] world <n> released in <n> frames`. A line
+   `[HOLDERS] held past world end: <row> ...` names a row that kept something.
 
 A submodule exposes statistics getters only; its rows are adapters in CS (`RenderGraph/RenderGraphRuntimeHolders.cpp`).
 

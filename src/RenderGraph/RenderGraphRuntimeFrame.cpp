@@ -1,7 +1,5 @@
 // RenderGraphRuntime's frame boundaries: frame pacing, Renderer::Begin, the seal after a present, the submission thread's
 // queue, and owners released once the GPU's work is done.
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/Frame/RevisionRecordings.h"

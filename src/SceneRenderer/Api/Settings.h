@@ -33,18 +33,13 @@ namespace SceneRenderer::Api
 		explicit operator bool() const { return index != ~0u; }
 	};
 
-	/**
-	 * @brief A switch, read once from the environment or the switches file when registered.
-	 * after or before places it in the startup summary next to another switch. With neither it goes last.
-	 */
+	/** @brief A switch, read once from the environment or the switches file when registered. */
 	struct FeatureSwitch
 	{
 		std::string_view name;  // CS_DCLF_...
 		SwitchKind kind = SwitchKind::Feature;
 		SwitchReduced reduced = SwitchReduced::Never;
 		std::string_view description;
-		std::string_view after;
-		std::string_view before;  // set at most one of after and before
 	};
 
 	/**

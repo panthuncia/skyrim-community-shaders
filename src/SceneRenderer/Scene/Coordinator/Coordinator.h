@@ -1,7 +1,7 @@
 #pragma once
 
 // The scene coordinator. It owns the tracked set, the scene mirror, the slot tables and the publications the frame installs.
-// It runs on the scene lane, one pass at a time, woken by producers through SceneWake. Under the inline parities a pass runs in the frame.
+// It runs on the scene lane, one pass at a time, woken by producers through SceneWake.
 // FUN_ addresses in this folder are AE 1.6.1170's.
 // The frame reaches it only through Scene::Channels and the publications.
 // Its state is split into private bases, one per header in State/.
@@ -156,7 +156,6 @@ namespace SceneRenderer
 			std::uint32_t geometries = 0;
 			std::uint32_t pipelines = 0;
 			std::uint32_t materials = 0;
-			std::uint32_t shadowMaskPipelines = 0;  // pipelines whose technique binds the shadow mask (not derived yet)
 			std::uint32_t categoryNodes = 0;
 			std::uint64_t attachedEvents = 0;
 			std::uint64_t detachedEvents = 0;
@@ -267,7 +266,7 @@ namespace SceneRenderer
 			std::uint64_t materialWaits = 0;          // joins that waited for a material capture
 			std::uint64_t membershipKept = 0;         // members written again whose binding stands
 			std::uint64_t layerUnpaired = 0;          // a base or a layer that joined without the other, and left again
-			std::array<std::uint64_t, 4> failedBy{};  // (unused), no record, a frame verdict, material or extras
+			std::array<std::uint64_t, 3> failedBy{};  // no record, a frame verdict, material or extras
 		};
 		ResidentStats TakeResidentStats() { return std::exchange(residentStats, {}); }
 		struct AccumulateInputStats
@@ -515,8 +514,8 @@ namespace SceneRenderer
 		void PublishEffectData();
 		void UnlistDependents(RE::BSGeometry* a_geometry, Tracked& a_tracked, bool a_root);
 		void UnlistCategoryMember(RE::BSGeometry* a_geometry, Tracked& a_tracked);
-		/** @brief a_live means a_root is a live walk's pointer rather than a batch pin. */
-		bool OwnRoot(const RE::NiAVObject* a_root, bool a_live);
+		/** @brief Makes a_root's owner from its pin. False when it has none. */
+		bool OwnRoot(const RE::NiAVObject* a_root);
 		void ReleaseRootOwner(const RE::NiAVObject* a_root);
 		RE::NiPointer<RE::NiAVObject> OwnedRoot(const RE::NiAVObject* a_root);
 
@@ -537,7 +536,6 @@ namespace SceneRenderer
 			return Api::kNoViewSet;
 		}
 		bool ViewRoot(const void* a_node) const { return ViewRootOf(a_node) != Api::kNoViewSet; }
-		bool ViewRootEntry(const RE::NiNode* a_categoryNode) const { return ViewRoot(a_categoryNode); }
 		const RE::NiNode* FirstViewRoot() const
 		{
 			for (const auto* root : viewRoots)
@@ -548,8 +546,8 @@ namespace SceneRenderer
 
 		/** @brief Where AddGeometry's unpinned geometry was found, from the mirror's records. */
 		std::string DescribeUnpinned(const void* a_geometry, const void* a_categoryNode) const;
-		/** @brief With neither a pin nor a_live the geometry is left out and counted. */
-		void AddGeometry(RE::BSGeometry* a_geometry, RE::NiNode* a_categoryNode, Ineligible a_parentReason, bool a_live, GeometryPrep& a_prep);
+		/** @brief Without a pin the geometry is left out and counted. */
+		void AddGeometry(RE::BSGeometry* a_geometry, RE::NiNode* a_categoryNode, Ineligible a_parentReason, GeometryPrep& a_prep);
 		HeldKeys HeldKeysOf(const void* a_geometry) const;
 		void PrepareSubtreeWalk(RE::NiAVObject* a_root, SubtreeSource a_source, SubtreePrep& a_out) const;
 		void PrepareGeometry(RE::BSGeometry* a_geometry, Ineligible a_reason, const RE::NiNode* a_category, GeometryPrep& a_out) const;
@@ -565,7 +563,6 @@ namespace SceneRenderer
 		 * @brief The cascade cull (FUN_140e305c0) walks only the objectArray entries the full-frustum cull (FUN_141511f30) passed.
 		 * A static's entry is its reference root, an actor's is its cell's container, a terrain block's is its nearest BSMultiBoundNode.
 		 */
-		void ResolveSunEntry(Tracked& a_tracked, const RE::BSGeometry& a_geometry);
 		const void* MirrorSunEntry(const void* a_geometry) const;
 
 		/**
@@ -615,7 +612,6 @@ namespace SceneRenderer
 			const auto it = movedFrame.find(a_key);
 			return it != movedFrame.end() && sceneFrame - it->second <= 1;
 		}
-		const void* MoveKeyOf(const RE::BSGeometry& a_geometry, const RE::NiNode* a_categoryNode) const;
 		/** @brief Whether anything under a reference root moves, so its sun entry's bound is not fixed. Walked once per root. */
 		bool RootMoves(const RE::NiAVObject* a_root, const bool* a_now = nullptr);
 		bool RootMovesNow(const RE::NiAVObject* a_root) const;
@@ -679,6 +675,8 @@ namespace SceneRenderer
 		/** @brief Empties the slot and retires it. The caller has checked that nothing else owns it. */
 		void FreeObjectSlot(std::uint32_t a_slot, const char* a_why);
 		std::uint32_t AcquireLayerSlot(Tracked& a_tracked, RE::BSGeometry* a_geometry, std::uint32_t a_base);
+		/** @brief A free slot, or a new one, given to the entry's geometry. */
+		std::uint32_t TakeObjectSlot(const Tracked& a_tracked, RE::BSGeometry* a_geometry);
 		void ReleaseLayerSlot(Tracked& a_entry);
 		/** @brief A layer slot draws its layer's property. */
 		RE::BSShaderProperty* SlotProperty(std::uint32_t a_slot) const;
@@ -832,7 +830,7 @@ namespace SceneRenderer
 		std::uint32_t PerFrameTraitsOf(bool a_entryClassTrait, bool a_ownerClassTrait, const RE::NiNode* a_categoryNode, const RE::BSGeometry& a_geometry) const;
 		/** @brief a_full writes it in full even if it only moved. */
 		void Schedule(RE::BSGeometry* a_geometry, Tracked& a_tracked, bool a_full = true);
-		bool KeepSkin(RE::BSGeometry* a_geometry, Tracked& a_tracked, const EvalResult& a_result);
+		bool KeepSkin(Tracked& a_tracked, const EvalResult& a_result);
 		void Reclassify(RE::BSGeometry* a_geometry, Tracked& a_tracked);
 		void MoveBucket(Tracked& a_tracked, Ineligible a_bucket);
 		void FinishDeltaWalk(PartTimer& a_timer);
@@ -841,8 +839,7 @@ namespace SceneRenderer
 		void FollowMovedGeometry();
 		void ScheduleRefreshedGeometry(PartTimer& a_timer);
 		/**
-		 * @brief Evaluations are pure and merges run in index order. Fan-out mode 0 runs each in turn, 1 evaluates all then merges,
-		 * 2 merges pool chunks as they finish.
+		 * @brief Evaluations are pure and merges run in index order. A large round merges the pool's chunks as they finish.
 		 */
 		void EvaluateRound(PartTimer& a_timer, std::size_t a_first);
 		void EvaluateStreamed(PartTimer& a_timer, std::size_t a_first, std::size_t a_count, std::size_t a_chunks, bool a_light, bool a_profileKinds,
@@ -850,8 +847,8 @@ namespace SceneRenderer
 		/** @brief Pure. */
 		void EvaluateEntry(std::size_t a_index, bool a_light, EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const;
 		void EvaluateWrite(RE::BSGeometry* a_geometry, const Tracked& a_tracked, EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const;
-		/** @brief False when rejected with no record. */
-		bool EvaluateKeptVerdict(const Tracked& a_tracked, const SceneCapture::LeafView& a_leaf, EvalCounters& a_counters, EvalResult& a_out) const;
+		/** @brief Notes the verdict. False when it is rejected with no record. */
+		bool FinishVerdict(const Tracked& a_tracked, const SceneCapture::LeafView& a_leaf, Ineligible a_reason, EvalCounters& a_counters, EvalResult& a_out) const;
 		/** @brief False when rejected with no record. */
 		bool EvaluateStaticVerdict(const Tracked& a_tracked, const SceneCapture::LeafView& a_leaf,
 			EvalCounters& a_counters, EvalResult& a_out, PartTimer& a_timer) const;
@@ -883,7 +880,7 @@ namespace SceneRenderer
 		/** @brief Tables::kSlotFree means the buffers are unstable and the entry was rebucketed. */
 		std::uint32_t ResolveWriteGeometry(RE::BSGeometry* a_geometry, const SceneCapture::GeometryRecord& a_record, const EvalResult& a_result, PartTimer& a_timer,
 			Ineligible& a_bucket);
-		ObjectRecord RecordOfWrite(RE::BSGeometry* a_geometry, const SceneCapture::LeafView& a_leaf, const EvalResult& a_result, std::uint32_t a_geometrySlot,
+		ObjectRecord RecordOfWrite(const SceneCapture::LeafView& a_leaf, const EvalResult& a_result, std::uint32_t a_geometrySlot,
 			PartTimer& a_timer, std::uint32_t& a_boneRows);
 		void MergeShadowColumns(std::uint32_t a_slot, std::uint32_t a_geometrySlot, const SceneCapture::LeafView& a_leaf, const EvalResult& a_result,
 			ObjectRecord& a_object);
@@ -893,8 +890,8 @@ namespace SceneRenderer
 		/** @brief Must run in chunk order. */
 		void MergeCounters(EvalCounters& a_counters);
 		void MergeMirrorReads(MirrorReadStats& a_counts);
-		/** @brief Whether a_count items go to the pool: from the scene lane alone, and from a_least of them. */
-		bool UsePool(std::size_t a_count, std::size_t a_least = kFanoutMinEntries) const;
+		/** @brief Whether a_count items go to the pool, from a_least of them. Only a scene pass may ask, since ParallelFor waits. */
+		static bool UsePool(std::size_t a_count, std::size_t a_least = kFanoutMinEntries) { return a_count >= a_least; }
 		/** @brief Classifications follow the object's events, not the switches, so a live toggle the classification reads drops them all. */
 		void InvalidateVerdicts();
 
@@ -961,6 +958,9 @@ namespace SceneRenderer
 		void ComponentsSlotWritten(std::uint32_t a_slot);
 		/** @brief Runs right before the slot's object is reset. */
 		void ComponentsSlotReleased(std::uint32_t a_slot);
+		/** @brief Calls the hook a_hook of the group a_group of every registered component that has it, in the order registered. */
+		template <class Hooks, class Component, class Hook, class... Args>
+		void ForEachComponent(Hooks Component::* a_group, Hook Hooks::* a_hook, const Args&... a_args);
 		/** @brief Runs before the entries under the switch are scheduled. */
 		void ComponentsSwitched(const void* a_switch);
 		void ComponentsAdmitted(std::span<const void* const> a_roots);
@@ -980,8 +980,8 @@ namespace SceneRenderer
 		void ComponentsListed(RE::BSGeometry& a_geometry, const Tracked& a_tracked, Api::EntryClass a_class);
 		Api::CoordinatorComponent::Resolution ComponentsResolve(Api::EntryWrite& a_write, Api::EntryClass a_class);
 		void ComponentsStreamed(std::uint32_t a_slot, Api::EntryWrite& a_write, Api::EntryClass a_class);
-		void ComponentsChannelKeys(Api::ChannelApply a_apply, const EventBatch& a_batch);
-		void ComponentsChannelKeys(Api::ChannelApply a_apply);
+		/** @brief Without a batch the components get no keys. */
+		void ComponentsChannelKeys(Api::ChannelApply a_apply, const EventBatch* a_batch);
 		/** @brief a_veto is Api::kVetoHold, kVetoObserve or 0. */
 		void SetEntryVeto(const void* a_entry, std::uint8_t a_veto);
 		Api::ObservedState ObservedSlotOf(std::uint32_t a_slot) const;

@@ -443,10 +443,7 @@ DoF::Frame DoF::PrepareFrame(float a_width, float a_height)
 	}
 
 	frame.postSmoothing = renderSettings.PostBlurSmoothing >= 0.01f;
-	// A Cinematic Camera lens always gathers: the compatibility blur cannot draw its aperture.
 	frame.cameraLens = cam != nullptr;
-	frame.adaptiveGather = frame.cameraLens || renderSettings.UseAdaptiveGather;
-	frame.gatherQuality = (size_t)std::clamp(renderSettings.GatherQuality.Get(), 0, 1);
 
 	const uint halfResX = std::max(1u, (uint)a_width / 2);
 	const uint halfResY = std::max(1u, (uint)a_height / 2);

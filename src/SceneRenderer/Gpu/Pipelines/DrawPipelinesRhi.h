@@ -1,6 +1,6 @@
 #pragma once
 
-// BasicRHI view of DrawPipelines for the graph pass. Include after rhi_interop_vulkan.h.
+// BasicRHI view of DrawPipelines for the graph pass.
 
 #include <array>
 #include <cstddef>
@@ -25,9 +25,6 @@ namespace SceneRenderer
 	struct IndirectState
 	{
 		rhi::PipelineLayoutHandle layout{};
-		std::vector<std::uint32_t> classes;  // each state class's positions, in creation order
-		// By set index: class << kSetClassShift | index in the class. BuildDraws routes colour draws by it.
-		std::vector<std::uint32_t> classOf;
 		// Z-prepass groups by set index, each group's pulled depth pipeline, and the plain draw layout and signature.
 		std::vector<std::uint32_t> zGroups;
 		std::vector<rhi::PipelineHandle> zPipelines;
@@ -69,17 +66,16 @@ namespace SceneRenderer
 		bool valid = false;
 
 		/**
-		 * @brief What a recording is made with (ShapeFields.h). The handles by set index are compared too: one can appear, or go
-		 * null, without any class changing.
+		 * @brief What a recording is made with (ShapeFields.h). The handles by set index are compared too: one can appear, or go null.
 		 */
 		auto Fields() const
 		{
 			using enum FieldUse;
-			const auto& [layout_, classes_, classOf_, zGroups_, zPipelines_, zAlphaTested_, zMarkPipelines_, zFoliageIds_, foliagePose_, foliageLight_,
+			const auto& [layout_, zGroups_, zPipelines_, zAlphaTested_, zMarkPipelines_, zFoliageIds_, foliagePose_, foliageLight_,
 				foliagePoseLayout_, foliageLightLayout_, foliageFrontCCW_, plainColour_, colour_, depth_, plainDepth_, deferred_,
 				deferredAlternate_, deferredStencil_, zLayout_, zDrawSignature_, colourDrawSignature_, refraction_, refractionLines_, refractionFormat_, refractionLayout_, refractionDrawSignature_, version_, valid_] = *this;
-			return std::make_tuple(FieldOf("indirect.valid", valid_), FieldOf<Versioned>("indirect.layout", layout_), FieldOf<Versioned>("indirect.classes", classes_),
-				FieldOf<Versioned>("indirect.classOf", classOf_), FieldOf<Versioned>("indirect.zGroups", zGroups_), FieldOf<Versioned>("indirect.zPipelines", zPipelines_),
+			return std::make_tuple(FieldOf("indirect.valid", valid_), FieldOf<Versioned>("indirect.layout", layout_),
+				FieldOf<Versioned>("indirect.zGroups", zGroups_), FieldOf<Versioned>("indirect.zPipelines", zPipelines_),
 				FieldOf<Versioned>("indirect.zAlphaTested", zAlphaTested_), FieldOf<Versioned>("indirect.zMarkPipelines", zMarkPipelines_),
 				FieldOf<Versioned>("indirect.zFoliageIds", zFoliageIds_), FieldOf<Versioned>("indirect.foliagePose", foliagePose_),
 				FieldOf<Versioned>("indirect.foliageLight", foliageLight_), FieldOf<Versioned>("indirect.foliagePoseLayout", foliagePoseLayout_),

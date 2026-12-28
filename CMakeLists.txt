@@ -56,7 +56,7 @@ option(
 )
 option(
     CS_STOP_ON_MISMATCH
-    "Stop the game when a frame does not match its declaration (a tap error, a sealed write, a wrong recipe), so a developer sees it at once. Without it the frame's work is left out, logged, and named in the menu. The Dev-Fast preset turns it on, also for the optimized lab builds made from it. Debug builds always have it. Never for users' builds: ALL, PR and Release ship."
+    "Stop the game when a frame does not match its declaration (a tap error, a sealed write, a wrong recipe), so a developer sees it at once. Without it the frame's work is left out, logged, and named in the menu. The Dev-Fast preset turns it on, also for optimized builds made from it. Debug builds always have it. Never for users' builds: ALL, PR and Release ship."
     ${CS_SHADER_CHECK}
 )
 option(

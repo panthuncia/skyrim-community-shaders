@@ -10,6 +10,7 @@
 #include "RenderGraph/Frame/OneShot.h"
 #include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/Frame/Revision.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
@@ -116,8 +117,9 @@ namespace SceneRenderer::LoadHold
 			a_start.serial = next.serial;
 			newest = a_start;
 			started.Publish(std::make_shared<const Start>(a_start));
+			// The hold first: the render side, ending the last one's comparison, takes the wish back and then looks for a hold.
+			current.store(next, std::memory_order_seq_cst);
 			SceneCoverage::Want(true);
-			current.store(next, std::memory_order_release);
 		}
 
 		/** @brief Render side. The hold a_from says moves to a_state. False when the game side changed it meanwhile. */
@@ -835,8 +837,14 @@ namespace SceneRenderer::LoadHold
 		{
 			static void thunk(bool a_active)
 			{
-				if (a_active)
+				if (a_active) {
 					OnLoadBegin();
+					// The scene of the area being left goes now, so its memory is free for the area that loads. What stays loaded (the
+					// player, LOD, cells of the same grid) keeps its records and joins again after the load. A load in one of the update's
+					// jobs keeps the scene until its successor comes: the ends run on the main thread only.
+					if (::FrameAnchors::IsMainThread())
+						FrameDriver::Get().LeaveWorld();
+				}
 				func(a_active);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;

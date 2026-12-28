@@ -12,7 +12,6 @@
 #include "Globals.h"
 #include "Snapshot/Publication.h"
 
-#include <array>
 #include <cstdint>
 
 namespace DCLF::Integrations::InteriorSun

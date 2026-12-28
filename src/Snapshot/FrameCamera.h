@@ -74,7 +74,7 @@ namespace Snapshot::FrameCamera
 	bool PastUpscale();
 
 	/**
-	* @brief The render frame's main camera as a view: the adopted snapshot's, turned by late look in native (Camera Latency Fix). What
+	* @brief The render frame's main camera as a view: the adopted snapshot's, turned by late look (Camera Latency Fix). What
 	* the frame is drawn with, for render-side readers that cull or place by the camera (frustum planes, view direction). Its position
 	* is where the camera is, and native's per-frame block takes it as CameraPosAdjust (the eye), so it can differ from the snapshot's
 	* camera position by the presentation blend and a late look orbit. Render owner.
@@ -112,7 +112,7 @@ namespace Snapshot::FrameCamera
 
 	/**
 	* @brief The render frame's body turn: the drawn camera's heading less the heading the presentation blend gives the camera's
-	* samples. Valid in native third person while the player's heading follows look input (not free rotation, not mounted). Render
+	* samples. Valid in third person while the player's heading follows look input (not free rotation, not mounted). Render
 	* owner, after the frame's camera is taken.
 	*/
 	const BodyTurn& PlayerBodyTurn();

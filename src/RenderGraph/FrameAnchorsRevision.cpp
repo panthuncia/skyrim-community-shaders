@@ -1,8 +1,5 @@
 // Frame anchors: the stages' recordings for a frame revision, and their install when the revision is adopted.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "RenderGraph/FrameAnchorsInternal.h"
 
 #include "RenderGraph/Fatal.h"

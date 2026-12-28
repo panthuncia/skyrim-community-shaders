@@ -109,7 +109,7 @@ namespace SceneRenderer
 		 */
 		void SceneFrameStart();
 		/**
-		 * @brief Native, game thread: a routed update's game half (Native::Scene::PrepareRouted, at the SetupSunAndSky point). Takes DCLF's
+		 * @brief Game thread: a routed update's game half (Native::Scene::PrepareRouted, at the SetupSunAndSky point). Takes DCLF's
 		 * newest posted scene fragment into a new ticket and installs its claims (none new: the publication the render side adopted
 		 * last). The render half renders the ticket later (SceneRenderStart).
 		 */
@@ -144,14 +144,14 @@ namespace SceneRenderer
 		};
 		TicketCounts TakeTicketCounts();
 		/**
-		 * @brief Native, game thread, at a publish: a_old's snapshot was never rendered (a newer publish
+		 * @brief Game thread, at a publish: a_old's snapshot was never rendered (a newer publish
 		 * replaced it before a render took it). Its scene fragment goes to a_fresh when a_fresh took none, and its parts fold into it.
 		 * a_fresh is null when the newer snapshot brought no ticket (a menu that freezes its background, a loading screen, a movie):
 		 * the next ticket made takes the parts then.
 		 */
 		void TicketSuperseded(const FrameTicket& a_old, const FrameTicket* a_fresh);
 		/**
-		 * @brief Main thread, when the world ends (the main menu opens after a game was loaded). Lets go of DCLF's last world scene.
+		 * @brief Main thread, when the world ends (a loading screen starts, or the main menu opens). Lets go of DCLF's last world scene.
 		 * Until the next world frame nothing replaces it, so without this the publication, its tables' geometry leases and the engine
 		 * references handed back since would keep the whole world in memory. Holders::End runs the World rows' game-side ends here; the
 		 * render side runs its own at its next frame end that draws no world, the scene lane at its next pass.
@@ -175,12 +175,12 @@ namespace SceneRenderer
 		/** @brief After Present, in menus too. Ends the frame and writes its report. */
 		void EndFrame();
 		/**
-		 * @brief Native, game thread: the start of the skeleton driver's game half, every render. From DCLF's frame start to GameHalfEnd
+		 * @brief Game thread: the start of CS's frame driver's game half, every render. From DCLF's frame start to GameHalfEnd
 		 * the rest of the game half reads the ticket's frame globals (FrameGlobals::BeginGameHalf).
 		 */
 		void GameHalfStart();
 		/**
-		 * @brief Native, main thread: the end of the skeleton driver's game half, every render. The late poses are confirmed here: the
+		 * @brief Main thread: the end of CS's frame driver's game half, every render. The late poses are confirmed here: the
 		 * render half changes no scene graph, so the depth commit would see the same nodes.
 		 */
 		void GameHalfEnd();
@@ -213,6 +213,8 @@ namespace SceneRenderer
 		 * frame's Begin.
 		 */
 		std::shared_ptr<const FrameTicket> GameFrameStart(std::uint64_t a_snapshot, bool a_takeScene);
+		/** @brief Render owner, before a_ticket's render: lets go of an ended world that no frame without a world followed. */
+		static void EndWorldBefore(const FrameTicket& a_ticket);
 		/** @brief Makes a_ticket the one the render side renders. */
 		void RenderTicket(std::shared_ptr<const FrameTicket> a_ticket);
 		/** @brief The render half, once per render: reads only the ticket, the snapshot and CS's frame. */

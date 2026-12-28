@@ -1,5 +1,3 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "Features/PostProcessing/PostEffect.h"
 
@@ -8,7 +6,6 @@
 #include "Features/PostProcessing/HistogramAutoExposure.h"
 #include "Features/PostProcessing/LocalExposure.h"
 #include "Features/PostProcessing/PhysicalLens.h"
-#include "Globals.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Revision.h"
@@ -18,7 +15,6 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
-#include "State.h"
 
 #include <ORGModuleServices/Passes/GenerateMipsPass.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
@@ -723,7 +719,7 @@ namespace PostChain
 				constants->WriteValue(run, kGhostSeedOffset, drawGhosts ? kGhostSeed : std::array<uint32_t, 32>{});
 				constants->WriteValue(run, kPlanSeedOffset, drawGhosts ? kPlanSeed : std::array<uint32_t, 4>{});
 
-				lens.compositeReads = { .cameraMap = mapped, .flare = drawGhosts, .diffraction = composite };
+				lens.compositeReads = { .cameraMap = mapped, .flare = drawGhosts };
 			}
 
 			void ExecutedRun()

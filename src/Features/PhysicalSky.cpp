@@ -14,7 +14,6 @@
 #include "CSEditor/SceneManager/SceneSettingsContextRules.h"
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
 #include "Effects11.h"
-#include "Features/PhysicalSky/CloudInputs.h"
 #include "Features/PhysicalSky/CloudMaps.h"
 #include "Features/PhysicalSky/PhysicalSkyInternal.h"
 #include "Features/PhysicalSky/PhysicalSkyPasses.h"
@@ -451,8 +450,6 @@ void PhysicalSky::SetupResources()
 	PhysicalSkyPasses::Get().Setup();
 	// After the managers made their maps.
 	CloudMaps::Get().Setup(*this);
-	// The cloud renderer reads the generators' outputs.
-	VolumetricCloudsPasses::Get().SetInputSource(&CloudInputs::Gather);
 }
 
 bool PhysicalSky::CloudInputsReady() const

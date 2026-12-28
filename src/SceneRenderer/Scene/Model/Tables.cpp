@@ -276,24 +276,16 @@ namespace SceneRenderer
 		objectGeometry.clear();
 		objectIdentity.clear();
 		objectGroup.clear();
-		geometries.clear();
 		geometryLog.Invalidate();
 		++geometryShapes;
-		pipelines.clear();
-		materials.clear();
-		materialVersion.clear();
-		pipelineBindingVersion.clear();
 		ancestorValue.clear();
 		families.Clear();
-		for (auto& members : classMembers)
-			members.objects.clear();
+		ClearFrame();
 		drawnRanges.clear();
-		geometryTemplate.clear();
 		techniqueKeys.clear();
 		techniqueRow.clear();
 		techniqueConstants.clear();
 		NoteConstantsWrite();
-		permutations.clear();
 		NotePipelinesWrite();
 		draws.clear();
 		rangeOrdinal.clear();
@@ -324,11 +316,6 @@ namespace SceneRenderer
 		streamRow.clear();
 		shadowDiffuse.clear();
 		shadowMaterial.clear();
-		shadowTextureSet.clear();
-		shadowTextureSeen.clear();
-		shadowKeysUsed.clear();
-		for (auto& keys : occlusionKeysUsed)
-			keys.clear();
 		objectSeen.clear();
 		sceneFlags.clear();
 		layerBase.clear();

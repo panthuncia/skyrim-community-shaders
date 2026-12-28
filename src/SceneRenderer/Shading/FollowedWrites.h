@@ -40,26 +40,26 @@ namespace SceneRenderer::MaterialWrites
 		template <class Unused, class Read, class Moved, class Drop>
 		void Compare(Unused&& a_unused, Read&& a_read, Moved&& a_moved, Drop&& a_drop)
 		{
-			std::erase_if(entries, [&](Entry& a_entry) {
-				if (a_unused(a_entry.property)) {
-					a_drop(std::move(a_entry.property));
-					return true;
+			DropUnused(a_unused, a_drop);
+			for (auto& entry : entries) {
+				const ValuesSeen now = a_read(entry.property);
+				if (now != entry.seen) {
+					a_moved(entry.property, entry.seen, now);
+					entry.seen = now;
 				}
-				const ValuesSeen now = a_read(a_entry.property);
-				if (now != a_entry.seen) {
-					a_moved(a_entry.property, a_entry.seen, now);
-					a_entry.seen = now;
-				}
-				return false;
-			});
+			}
 		}
 
-		/** @brief Gives every property to a_drop. */
-		template <class Drop>
-		void Clear(Drop&& a_drop)
+		/** @brief Gives each property that only this list still holds (a_unused) to a_drop. */
+		template <class Unused, class Drop>
+		void DropUnused(Unused&& a_unused, Drop&& a_drop)
 		{
-			for (auto& entry : std::exchange(entries, {}))
-				a_drop(std::move(entry.property));
+			std::erase_if(entries, [&](Entry& a_entry) {
+				if (!a_unused(a_entry.property))
+					return false;
+				a_drop(std::move(a_entry.property));
+				return true;
+			});
 		}
 
 		std::size_t Size() const { return entries.size(); }

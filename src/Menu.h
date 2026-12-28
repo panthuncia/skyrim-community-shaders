@@ -173,7 +173,7 @@ public:
 	void DrawOverlay();
 	/** @brief Draws the detached weather details editor window */
 	void DrawWeatherDetailsWindow();
-	/** @brief Draws the render graph's schedule and memory windows while they are open (RenderGraph/ScheduleWindow.h, MemoryWindow.h); nothing without the render graph */
+	/** @brief Draws the render graph's schedule and memory windows while they are open (RenderGraph/ScheduleWindow.h, MemoryWindow.h) */
 	void DrawRenderGraphWindows();
 
 	/** @brief Translates raw Skyrim input events into the internal key event queue */

@@ -1,10 +1,7 @@
 // volk must precede every Vulkan header in this translation unit.
 #include "Snapshot/Holders.h"
-#include <rhi_interop_vulkan.h>
 
 #include "TextureStreaming/GraphWindows.h"
-
-#include "Utils/Switches.h"
 
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"

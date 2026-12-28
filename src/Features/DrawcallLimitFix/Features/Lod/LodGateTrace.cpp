@@ -39,8 +39,6 @@ namespace DCLF::Features::Lod::Gates::Trace
 			return state;
 		}
 
-		double Ms(std::uint64_t a_from, std::uint64_t a_to) { return a_from && a_to > a_from ? static_cast<double>(a_to - a_from) * 1e-6 : 0.0; }
-
 		/** @brief Milliseconds from the window's start, negative before it. */
 		double WindowMs(const State& a_state, std::uint64_t a_ns)
 		{
@@ -119,8 +117,8 @@ namespace DCLF::Features::Lod::Gates::Trace
 		out.forced = row.forced;
 		out.flipped = row.flipped;
 		out.open = !row.retired && !row.flipped;
-		out.ageMs = Ms(row.openNs, row.flipped ? row.flipNs : row.retired ? row.retiredNs :
-																			state.endNs);
+		out.ageMs = GateMs(row.openNs, row.flipped ? row.flipNs : row.retired ? row.retiredNs :
+																				state.endNs);
 		out.pending = row.pending;
 		out.unmirrored = row.unmirrored;
 		return out;
@@ -141,8 +139,8 @@ namespace DCLF::Features::Lod::Gates::Trace
 			                                                                                                                                    "open";
 			const auto at = [&](std::uint64_t a_ns) { return a_ns ? fmt::format("{:.1f}", WindowMs(state, a_ns)) : std::string(); };
 			out += fmt::format("{},{},{},{},{},{:.1f},{},{},{},{},{},{},{}\n", token, name, at(row.openNs), row.flipped ? at(row.flipNs) : std::string(), at(row.retiredNs),
-				Ms(row.openNs, row.flipped ? row.flipNs : row.retired ? row.retiredNs :
-																		state.endNs),
+				GateMs(row.openNs, row.flipped ? row.flipNs : row.retired ? row.retiredNs :
+																			state.endNs),
 				row.incomingRoots, row.outgoingRoots, row.incomingGeometries,
 				row.outgoingGeometries, row.pending, row.maxPending, row.unmirrored);
 		}

@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <string_view>
 #include <utility>
 
@@ -24,7 +23,6 @@ namespace SceneRenderer
 
 	/**
 	 * @brief The settings that can change while the game runs: the cull mode, the pipeline and plain snow's sparkle. Each is seeded from its CS_DCLF_* switch and then edited from the menu. Unset, they default to the tested configuration.
-	 * kToggles describes every flag. cullMode and pipeline are not table flags and are handled beside it.
 	 * What DCLF draws is not a toggle: every object class a feature takes is DCLF's.
 	 */
 	struct ToggleSet
@@ -55,25 +53,8 @@ namespace SceneRenderer
 	/** @brief A Direct::ViewType's name in toggles and reports, or empty past the last. */
 	std::string_view CpuViewName(std::size_t a_view);
 
-	/** @brief One flag of ToggleSet: its seed and menu entry. */
-	struct ToggleInfo
-	{
-		bool ToggleSet::* member;
-		Switch seed;
-		std::string_view onValue;  // the seed value, besides unset, that turns it on
-		std::string_view name;     // shown on the "This frame" line
-		std::string_view section;  // the menu heading this flag opens, or empty
-		const char* label;
-		const char* tooltip;  // or nullptr
-	};
-
-	/** @brief A flag's value in a_set. */
-	inline bool ToggleValue(const ToggleSet& a_set, const ToggleInfo& a_info) { return a_set.*a_info.member; }
-	/** @brief Sets a flag in a_set. */
-	inline void SetToggleValue(ToggleSet& a_set, const ToggleInfo& a_info, bool a_value) { a_set.*a_info.member = a_value; }
-
-	/** @brief Every flag in menu order. */
-	std::span<const ToggleInfo> ToggleTable();
+	/** @brief ToggleSet::plainSnowSparkle's name in the saved settings and reports. */
+	inline constexpr std::string_view kPlainSnowSparkleName = "plain snow sparkle";
 
 	/**
 	 * @brief The requested, active and frame toggle sets.
@@ -105,7 +86,7 @@ namespace SceneRenderer
 		ToggleSet Active() const { return Unpack(active.load(std::memory_order_relaxed)); }
 
 		/**
-		 * @brief Any thread. The installed publication's set, or the active one before the first. Inside native's game half, the set
+		 * @brief Any thread. The installed publication's set, or the active one before the first. Inside the game half, the set
 		 * its frame start installed; anywhere else, the render side's (its adopted ticket's).
 		 */
 		ToggleSet Frame() const;
@@ -132,7 +113,7 @@ namespace SceneRenderer
 		CS::Setting<std::uint64_t> requested;  // the packed requested set
 		std::atomic<std::uint64_t> active{ 0 };
 		std::atomic<std::uint64_t> frame{ 0 };
-		std::atomic<std::uint64_t> gameFrame{ 0 };  // native's game half
+		std::atomic<std::uint64_t> gameFrame{ 0 };  // the game half's
 		std::atomic<std::uint32_t> generation{ 0 };
 	};
 

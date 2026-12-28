@@ -52,9 +52,8 @@ namespace DCLF::Features::LocalLights
 			std::vector<std::uint32_t> rootGate;  // By root slot.
 			std::uint64_t columnKey = 0;          // Moves with every change of the column.
 			bool columnBuilt = false;
-			LogCursor changes;                    // The tables' change log, as far as the column follows it.
-			std::vector<std::uint32_t> column;    // By object slot.
-			std::vector<std::uint8_t> ownsChain;  // By object slot: it has no root, and its gate is its own chain.
+			LogCursor changes;                  // The tables' change log, as far as the column follows it.
+			std::vector<std::uint32_t> column;  // By object slot.
 			// Immutable copy, because the CPU pipeline's culls read it off the render thread.
 			std::shared_ptr<const std::vector<std::uint32_t>> published;
 
@@ -159,15 +158,12 @@ namespace DCLF::Features::LocalLights
 			const auto place = [&](std::uint32_t a_slot) {
 				const auto root = roots.RootOf(a_slot);
 				std::uint32_t gate = 0;
-				std::uint8_t own = 0;
 				if (root < a_gates.rootGate.size() && roots.NodeOf(root))
 					gate = a_gates.rootGate[root];
 				else if (const auto* geometry = a_tables.objectGeometry[a_slot]) {
 					Portals::ChainOf(geometry, chain);
 					gate = a_gates.Intern(chain);
-					own = 1;
 				}
-				a_gates.ownsChain[a_slot] = own;
 				return std::exchange(a_gates.column[a_slot], gate) != gate;
 			};
 			const std::size_t slots = a_tables.objectGeometry.size();
@@ -176,7 +172,6 @@ namespace DCLF::Features::LocalLights
 			if (!a_gates.columnBuilt || a_gates.column.size() != slots || !a_gates.changes.Continues(a_tables.changeLog, tablesGeneration)) {
 				a_gates.columnBuilt = changed = true;
 				a_gates.column.assign(slots, 0u);
-				a_gates.ownsChain.assign(slots, 0u);
 				for (std::uint32_t o = 0; o < slots; ++o)
 					place(o);
 				a_gates.changes.Restart(tablesGeneration);
@@ -303,7 +298,7 @@ namespace DCLF::Features::LocalLights
 				} catch (const std::exception& e) {
 					static std::uint64_t rejected = 0;  // Render thread.
 					if (std::has_single_bit(++rejected))
-						logger::error("[DCLF][structural-gap] point-light context publication rejected at frame {}: {}. Occurrences: {}", a_commit.frame, e.what(), rejected);
+						logger::error("[DCLF] point-light context publication rejected at frame {}: {}. Occurrences: {}", a_commit.frame, e.what(), rejected);
 					return;
 				}
 			} else if (scene->current->gatesDescriptor)

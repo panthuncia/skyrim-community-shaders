@@ -47,7 +47,7 @@ namespace DCLF::Features::ParticleShader
 	{
 	public:
 		static Snapshots& Get();
-		/** @brief Start-up: the snapshots\' rows in the holder table (Snapshot/Holders.h). */
+		/** @brief Start-up: the snapshots' rows in the holder table (Snapshot/Holders.h). */
 		static bool RegisterHolders();
 
 		/** @brief Installs the writer's thunk after checking the slot. Main thread, at install. */

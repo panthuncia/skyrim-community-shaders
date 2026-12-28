@@ -3,9 +3,6 @@
 #include "RenderGraph/Native/Native.h"
 #include "Snapshot/EngineReads.h"
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Skeleton/SkeletonSites.h"
 
 #include "EnginePorts/Targets/DisplayFill.h"
@@ -908,7 +905,7 @@ namespace RenderGraph::Engine::Skeleton
 			case ColourTarget::kNORMAL_TAAMASK_SSRMASK:
 			case ColourTarget::kNORMAL_TAAMASK_SSRMASK_SWAP:
 				return Host::Prepass;
-			// Native's world frame clears it with kMAIN, before the rain that writes it. The post chain clears it again when TAA is turned
+			// CS's world frame clears it with kMAIN, before the rain that writes it. The post chain clears it again when TAA is turned
 			// on, before TAA reads it.
 			case ColourTarget::kTEMPORAL_AA_MASK:
 				return RenderGraph::Frame::PostChain::InChain() ? Host::PostChain : Host::Prepass;
@@ -2036,14 +2033,14 @@ namespace RenderGraph::Engine::Skeleton
 	{
 		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 		auto* view = renderer ? REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[a_target].RTV) : nullptr;
-		return view && Sites::TakeColourClear(globals::d3d::context, view, a_colour);
+		return view && Sites::TakeColourClear(view, a_colour);
 	}
 
 	bool ClearDepth(RE::RENDER_TARGET_DEPTHSTENCIL a_target, std::uint32_t a_flags)
 	{
 		auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 		auto* view = renderer ? REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[a_target].views[0]) : nullptr;
-		return view && Sites::TakeDepthClear(globals::d3d::context, view, a_flags, 1.0f, 0);
+		return view && Sites::TakeDepthClear(view, a_flags, 1.0f, 0);
 	}
 
 	bool CopyMain()
@@ -2059,7 +2056,7 @@ namespace RenderGraph::Engine::Skeleton
 
 	namespace Sites
 	{
-		bool TakeColourClear(ID3D11DeviceContext*, ID3D11RenderTargetView* a_view, const FLOAT a_colour[4])
+		bool TakeColourClear(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4])
 		{
 			if (!Usable() || !a_colour)
 				return false;
@@ -2067,7 +2064,7 @@ namespace RenderGraph::Engine::Skeleton
 			return target && Take(*target, a_view, 0, ColourPending(a_colour), true);
 		}
 
-		bool TakeDepthClear(ID3D11DeviceContext*, ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil)
+		bool TakeDepthClear(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil)
 		{
 			const auto target = DepthClearTarget(a_view, a_flags, a_depth, a_stencil);
 			if (!target)

@@ -16,7 +16,7 @@ namespace RenderGraph::Frame::MemoryDemand
 /**
 * @brief The engine's side of the engine target set (EngineTargetSet.h): the four create detours and native resizes.
 *
-* The engine makes its set once, with D3D11 before the graph exists. Engine::Setup then declares every target (DeclareSet), and
+* The engine makes its set once, before the graph exists. Engine::Setup then declares every target (DeclareSet), and
 * the fields get tripwire handles over the declared textures for the session. The engine making a colour, depth or cube target
 * after that is fatal: its own resize never runs, and Resize does its work. Resize raises the shapes, and the revision that carries
 * them points the handles at the new versions at its adoption.
@@ -35,17 +35,12 @@ namespace RenderGraph::Engine::Targets
 	bool Probing();
 
 	/**
-	* @brief Native, a window resize to a_width x a_height: the set's part of the engine's resize, without the engine's set. Every
+	* @brief A window resize to a_width x a_height: the set's part of the engine's resize, without the engine's set. Every
 	* target takes the size BSShaderRenderTargets::Create gives it at that screen (checked against the engine at DeclareSet), the
 	* shape variables are raised so the next revision makes the new versions, and the engine gets the level count of its camera depth
-	* now. False, doing nothing, outside native or at the size the set already has. Render owner. Fatal on any failure.
+	* now. False, doing nothing, at the size the set already has. Render owner. Fatal on any failure.
 	*/
 	bool Resize(std::uint32_t a_width, std::uint32_t a_height);
-
-	/**
-	* @brief Puts tripwire handles in the fields, at DeclareSet's end. Fills Identify's map. Once; later calls do nothing.
-	*/
-	void InstallHandles();
 
 	/** @brief Fatal when a colour target's field no longer holds the set's handle (a feature wrote it). Render thread. */
 	void CheckFields(std::string_view a_where);

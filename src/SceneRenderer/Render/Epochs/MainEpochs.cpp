@@ -59,7 +59,7 @@ namespace SceneRenderer
 		const auto& traits = EpochTraitsOf(a_epoch);
 		auto& f = impl->sharedEpochs[a_epoch];
 		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
-		// Once a frame. The engine's blended draw has two call sites, under water before the water and otherwise after it.
+		// Once a frame: under water before the water, otherwise after it.
 		if (f.submittedFrame == frame)
 			return {};
 		++f.reached;
@@ -309,7 +309,7 @@ namespace SceneRenderer
 		// Only the colour epoch reads back culling counters, since both epochs write the same count buffer.
 		if (ok) {
 			const MainPayload* depth = !depthOnly && impl->committedFrame[kAsyncZPrepass] == Scene::FrameView::Get().SceneStep() ? impl->committedPayload[kAsyncZPrepass] : nullptr;
-			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, depth, depthOnly, impl->InstalledPayload(), stats });
+			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainEpochDone{ resources, *committed, depth, depthOnly, stats });
 		}
 
 		stats.cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();

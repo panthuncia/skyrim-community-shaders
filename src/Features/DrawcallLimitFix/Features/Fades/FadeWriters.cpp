@@ -184,7 +184,9 @@ namespace DCLF::Features::Fades
 				children(a_node, a_process, a_arg);
 		}
 
-		struct FadeOnVisible
+		/** @brief One hook per a_site, each with its own original. */
+		template <int a_site>
+		struct NodeOnVisible
 		{
 			static void thunk(void* a_node, RE::NiCullingProcess* a_process, std::int32_t a_arg)
 			{
@@ -197,21 +199,9 @@ namespace DCLF::Features::Fades
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-
+		using FadeOnVisible = NodeOnVisible<0>;
 		/** @brief BSLeafAnimNode::OnVisible (AE 0x14147c9c0). Skips the leaf LOD step and the +0x13C store. */
-		struct LeafOnVisible
-		{
-			static void thunk(void* a_node, RE::NiCullingProcess* a_process, std::int32_t a_arg)
-			{
-				if (!FadeWrittenByDclf(a_node)) {
-					func(a_node, a_process, a_arg);
-					return;
-				}
-				onVisibleFadeSkipped.fetch_add(1, std::memory_order_relaxed);
-				WrittenFadeOnVisible(a_node, a_process, a_arg);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
+		using LeafOnVisible = NodeOnVisible<1>;
 
 		/** @brief BSTreeNode::OnVisible (AE 0x14147d3c0). Keeps the height test and skips the LOD stores at +0x153 and +0x14C. */
 		struct TreeOnVisible

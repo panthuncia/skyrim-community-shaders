@@ -1,8 +1,5 @@
 // The engine draw families' programs.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "SceneRenderer/EngineAccess/Family/EngineDrawProgram.h"
 #include "Utils/Zones.h"
 
@@ -659,7 +656,7 @@ namespace SceneRenderer::Family
 		return counts;
 	}
 
-	std::shared_ptr<const RasterProgram> EngineDrawPrograms::Get(const ProgramKey& a_key, const RE::BSShader&, bool* a_building)
+	std::shared_ptr<const RasterProgram> EngineDrawPrograms::Get(const ProgramKey& a_key, bool* a_building)
 	{
 		if (a_building)
 			*a_building = false;

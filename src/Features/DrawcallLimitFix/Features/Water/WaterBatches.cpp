@@ -4,9 +4,6 @@
 // does not draw (the wading displacement mesh, and any water the scene path refuses) are computed here (WaterNative.cpp) and drawn by
 // the anchor's pass (WaterDraws.cpp). A batch that cannot be computed is not drawn: a family defect, its reason logged once.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Water/Draw/WaterDraw.h"
 #include "Features/DrawcallLimitFix/Features/Water/Water.h"

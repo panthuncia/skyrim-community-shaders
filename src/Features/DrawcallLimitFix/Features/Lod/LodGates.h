@@ -34,7 +34,7 @@ namespace DCLF::Features::Lod::LodGates
 	/** @brief Installs the thunks and detours. Called once. */
 	void Install();
 	/**
-	 * @brief Checks every hook site before anything is written. A detour that fails to attach forces DCLF off,
+	 * @brief Checks every hook site before anything is written. A detour that fails to attach is fatal,
 	 * because only the detours give stolen LOD handles back.
 	 */
 	void Preflight();

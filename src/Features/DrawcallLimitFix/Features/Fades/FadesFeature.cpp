@@ -46,7 +46,7 @@ namespace DCLF::Features::Fades
 			a_out.objectFlags = (a_input.node->kind & SceneCapture::kKindTree) ? kObjectHeightTest : 0u;
 		}
 
-		// Mixes the globals FadeDistanceOf reads. Keep the order MembershipWitness used, or the witness changes.
+		// Mixes the globals FadeDistanceOf reads. The order is part of MembershipWitness's value.
 		void RootGlobalsKey(const Api::RootTestInput& a_input, std::uint32_t& a_witness)
 		{
 			const auto& g = a_input.globals;

@@ -171,15 +171,6 @@ namespace SceneRenderer::Scene
 	inline void CountMove(std::size_t a_writer) { moveWriterCalls[a_writer].fetch_add(1, std::memory_order_relaxed); }
 
 	/**
-	 * @brief A node whose kHidden bit a patched store changed, riding in its mirror update. The source is Features/HiddenNodes.
-	 */
-	struct HiddenEvent
-	{
-		const void* key = nullptr;
-		std::uint32_t site = 0;  // the patched store's index
-		bool hidden = false;     // the bit's value after the store
-	};
-	/**
 	 * @brief On the storing thread after the store. Pushes the mirror's bit and the hidden event in one update, so both land in the same batch.
 	 */
 	void PushHiddenUpdate(const void* a_object, std::uint32_t a_site);

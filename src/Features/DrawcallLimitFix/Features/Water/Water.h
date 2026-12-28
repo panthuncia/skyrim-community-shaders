@@ -94,8 +94,6 @@ namespace DCLF::Features::Water
 
 	/** @brief The headers before the directional shadow record in the push block. */
 	inline constexpr std::size_t kHeadersBeforeShadow = 18;
-	/** @brief Deferred's directional shadow record (ShadowSampling.hlsli), written by the CPU and copied into each draw's latch. */
-	inline constexpr std::uint32_t kDirectionalShadowRegister = 98;
 
 	/** @brief The rows of each engine constant group the latch takes (Water.hlsl's packoffsets). */
 	inline constexpr std::array<std::uint32_t, 6> kGroupRows{ 1, 6, 14, 5, 14, 22 };  // VS b0, b1, b2, PS b0, b1, b2

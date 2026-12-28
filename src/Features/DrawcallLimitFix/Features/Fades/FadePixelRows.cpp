@@ -90,7 +90,7 @@ namespace SceneRenderer::Draws
 
 		void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(resources->frameConstantsAddress); }
 
-		PixelRowsPrepared Prepare(const PixelRowsBindings& a_bindings, [[maybe_unused]] const org::PassPrepareContext& a_preparation) const
+		PixelRowsPrepared Prepare(const PixelRowsBindings& a_bindings, const org::PassPrepareContext& a_preparation) const
 		{
 			const auto frame = CurrentFrame(a_preparation, segment);
 			if (!program || !frame || !frame->latch || !BuildsDraws(a_preparation, *resources, segment))
@@ -100,11 +100,6 @@ namespace SceneRenderer::Draws
 		}
 
 		static void Record(const PixelRowsBindings&, const PixelRowsPrepared& a_frame, org::PassRecordContext& a_recording)
-		{
-			RecordRows(a_recording, a_frame);
-		}
-
-		static void RecordRows(org::PassRecordContext& a_recording, const PixelRowsPrepared& a_frame)
 		{
 			if (!a_frame.program || !a_frame.latch || !a_frame.frameConstants)
 				return;

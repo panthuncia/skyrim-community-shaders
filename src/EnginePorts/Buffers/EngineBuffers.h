@@ -34,7 +34,7 @@ namespace RenderGraph::Engine::Buffers
 	/** @brief Any thread. The one handler of such releases. The game's own releases and CS's don't reach it. */
 	void SetPluginReleaseHandler(PluginReleaseHandler a_handler);
 
-	/** @brief After InitD3D. Detours the device's CreateBuffer when requested. */
+	/** @brief After InitD3D. Detours the device's CreateBuffer. */
 	void InstallDeviceHooks(ID3D11Device* a_device);
 
 	/** @brief After Present, on the presenting thread. The geometry history counts the frame. */

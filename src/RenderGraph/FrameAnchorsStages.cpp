@@ -1,9 +1,6 @@
 // Frame anchors: the stages' frame work. Each frame takes a schedule per stage at Begin. Taps stage the clients' values,
 // and a stage's last tap commits them and submits its work. Also the runs at anchors and the stages' build keys.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "RenderGraph/FrameAnchorsInternal.h"
 #include "RenderGraph/FrameClock.h"
 

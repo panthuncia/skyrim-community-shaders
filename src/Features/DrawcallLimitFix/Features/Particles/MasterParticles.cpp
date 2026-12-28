@@ -26,7 +26,7 @@ namespace DCLF::Features::Particles::MasterParticles
 	namespace
 	{
 		// The particle manager's global and its lock (BSReadWriteLock at the global + 8). FUN_140e2a520 clears an idle master's slot with
-		// SetAt when it has fewer than 3 references and no live particles. AE 1.6.1170 and SE 1.5.97 match; AE 1.7.104 is checked by CallsTo.
+		// SetAt when it has fewer than 3 references and no live particles. Install checks the call on every runtime.
 		constexpr Engine::Offset kManager{ { 411270 }, { 524630 } };                     // 0x143284b88 / 0x143024208
 		constexpr Engine::Offset kRemovalCall{ { 76601, 0x69 }, { 74853, 0x69 } };       // 0x140e2a589 / 0x140d53029
 		constexpr Engine::Offset kArraySetAt{ { 70322 }, { 68970 } };                    // 0x140d1ee40 / 0x140c59560

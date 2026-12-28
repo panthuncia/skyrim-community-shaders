@@ -1,7 +1,5 @@
 // RenderGraphRuntime's GPU timings: ORG's pass timestamps read back per completed epoch, aggregated per segment for the
 // profiler and the menu.
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "RenderGraphRuntimeInternal.h"
 #include "State.h"

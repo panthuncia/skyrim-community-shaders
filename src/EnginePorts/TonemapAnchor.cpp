@@ -3,6 +3,7 @@
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/UiTargets.h"
+#include "Features/Effects11.h"
 #include "Features/Effects11/Passes/FxRuntime.h"
 #include "Features/PostProcessing.h"
 #include "Features/PostProcessing/PostProcessingPasses.h"
@@ -48,7 +49,7 @@ namespace RenderGraph::Engine
 
 	namespace
 	{
-		bool RunTonemapAnchor(std::uint32_t a_input, std::uint32_t a_output)
+		void RunTonemapAnchor(std::uint32_t a_input, std::uint32_t a_output)
 		{
 			TonemapTargets targets;
 			if (!ImageSpace::ChainTonemapTargets(targets))
@@ -62,18 +63,17 @@ namespace RenderGraph::Engine
 			FxRuntime::Get().Prepare(fx);
 			if (globals::features::postProcessing.loaded)
 				PostProcessingPasses::Get().BeforeTonemap(targets);
-			return FrameAnchors::Run({ .anchor = FrameAnchors::Anchor::Tonemap, .input = static_cast<std::int32_t>(a_input), .output = static_cast<std::int32_t>(a_output) });
+			FrameAnchors::Run({ .anchor = FrameAnchors::Anchor::Tonemap, .input = static_cast<std::int32_t>(a_input), .output = static_cast<std::int32_t>(a_output) });
 		}
 	}
 
 	bool TonemapCallSite(std::uint32_t a_input, std::uint32_t a_output)
 	{
 		auto* state = globals::state;
-		const auto output = static_cast<RE::RENDER_TARGET>(a_output);
 		// The ORG FX runtime, Post Processing's graph chain and the Tonemap anchor's epoch.
 		RunTonemapAnchor(a_input, a_output);
-		// Effects11 replaces the pass outright. HandlePostProcessing then fixes up the render-target state the pass would have set.
-		if (state->HandlePostProcessing(output))
+		// Effects 11 replaces the pass outright.
+		if (state->GetTonemapOwner() == State::TonemapOwner::kEffects11 && globals::features::effects11.RenderTonemap())
 			return false;
 		state->PublishTonemapOwner();
 		return true;

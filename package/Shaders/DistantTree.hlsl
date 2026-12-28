@@ -32,7 +32,7 @@ cbuffer DCLFTreePush : register(b190)
 };
 DeviceRef DCLFTreeDraw() { return DCLFTreeDrawAddress; }
 DeviceRef DCLFTreeDrawAt(uint a_offset) { return DeviceRefAdd(DCLFTreeDraw(), a_offset); }
-// TreeLod::DrawRow: its tables' refs.
+// TreeInstances::DrawRow: its tables' refs.
 DeviceRef DCLFTreeTable(uint a_offset) { return DeviceLoad(uint2, DCLFTreeDrawAt(a_offset), 8); }
 static const uint kDCLFTreeInstances = 0, kDCLFTreeShapes = 8, kDCLFTreeMeshes = 16, kDCLFTreeVisible = 24;
 static const uint kDCLFTreeTexture = 32, kDCLFTreeSampler = 36, kDCLFTreeAlphaRef = 40, kDCLFTreeWind = 64;
@@ -44,7 +44,7 @@ ByteAddressBuffer DCLFTreeMeshBuffer(DeviceRef a_ref)
 	return ResourceDescriptorHeap[NonUniformResourceIndex(a_ref.x)];
 }
 #define DCLFTreeMeshLoad(T, a_ref) DCLFTreeMeshBuffer(a_ref).Load<T>((a_ref).y)
-// TreeLod::VisibleHeader, before the visible list: phase 1's instance count, where phase 2's instances start.
+// TreeInstances::VisibleHeader, before the visible list: phase 1's instance count, where phase 2's instances start.
 static const uint kDCLFTreeHeaderBytes = 64, kDCLFTreePhaseOneInstances = 4;
 
 #if defined(VSHADER)

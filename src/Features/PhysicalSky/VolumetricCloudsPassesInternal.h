@@ -5,12 +5,7 @@
 // The pass declarations live in their own file because they are long; the rest of the client stays in
 // VolumetricCloudsPasses.cpp. Include this only from those two files.
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
-#include "Snapshot/EngineReads.h"
-#include "Snapshot/FrameCamera.h"
 
 #include "Features/PhysicalSky/CloudInputs.h"
 #include "Features/PhysicalSky/CloudMaps.h"
@@ -20,12 +15,9 @@
 #include "Deferred.h"
 #include "EnginePorts/Targets/TargetRef.h"
 #include "EnginePorts/Textures/GpuTextures.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
 #include "Features/PhysicalSky/PhysicalSkyPasses.h"
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
-#include "Features/ViewAtmosphere.h"
-#include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
 #include "RenderGraph/Fatal.h"
@@ -35,12 +27,8 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
-#include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RasterProgram.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
-#include "RenderGraph/ShaderBindings.h"
-#include "State.h"
 #include <Render/RunReadback.h>
 #include <Render/Runtime/NullViews.h>
 
@@ -53,8 +41,6 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <format>
-#include <limits>
 #include <map>
 #include <optional>
 #include <span>
@@ -466,7 +452,7 @@ namespace VolumetricCloudsPassesDetail
 	};
 }
 
-// Both including files use these names unqualified, as when they were file-local.
+// Both including files use these names unqualified.
 using namespace VolumetricCloudsPassesDetail;
 
 struct VolumetricCloudsPasses::Impl

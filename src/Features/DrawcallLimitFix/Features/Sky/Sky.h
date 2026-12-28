@@ -116,7 +116,7 @@ namespace DCLF::Features::Sky
 		View view = View::Main;
 		std::uint32_t face = 0;
 		std::vector<Draw> draws;
-		std::uint32_t sceneDepthIndex = GpuTextures::kInvalid;  // t17 when not kSceneDepth: its import, or a published id's index
+		std::uint32_t sceneDepthIndex = GpuTextures::kInvalid;  // t17 when not kSceneDepth: the published id's index
 		bool sceneDepthNull = false;                            // t17 is the depth target itself, or nothing: a null view
 		std::array<std::uint32_t, 4> headerIndices{};           // kHeaderRegisters: imports, published ids' indices or null views
 		Integrations::PhysicalSky::LatchedHandles physSky{};    // Physical Sky's resources and samplers, latched with every draw

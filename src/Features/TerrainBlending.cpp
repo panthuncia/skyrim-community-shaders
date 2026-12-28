@@ -64,7 +64,7 @@ void TerrainBlending::SaveSettings(json& o_json)
 namespace
 {
 	/**
-	 * @brief Takes the depth fields' own views again when they wrap the saved ones. InstallHandles (EngineTargets.h) puts tripwire
+	 * @brief Takes the depth fields' own views again when they wrap the saved ones. DeclareSet (EngineTargetSet.h) puts tripwire
 	 * handles in the fields after SetupResources saved the real views. Restoring those would drop the handles.
 	 */
 	void RefreshDepthBackups(TerrainBlending& a_singleton)
@@ -116,8 +116,7 @@ std::string TerrainBlending::DescribeState() const
 	j["blendsDepth"] = BlendsDepth();
 	// The terrain virtual texture replaces the depth blend.
 	j["terrainVT"] = { { "used", useTerrainVT }, { "active", extendedMaterials.loaded && extendedMaterials.TerrainVTActive() } };
-	j["onGraph"] = graph.IsActive();
-	j["graphHoldsBlend"] = graph.IsActive() && graph.Holds();
+	j["graphHoldsBlend"] = graph.Holds();
 	j["eye"] = { eyePosition.x, eyePosition.y, eyePosition.z };
 	return j.dump(1);
 }

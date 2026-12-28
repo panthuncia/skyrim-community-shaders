@@ -32,7 +32,7 @@ namespace Compat::ImprovedCamera
 
 		/**
 		* @brief The mod chooses the world camera's near distance inside its detour of NiCamera's set-perspective function (SE 69273, AE 70643).
-		* The engine calls that several times a frame around its depth shift (SE 100408, AE 107126), which native replaces. Without a call the
+		* The engine calls that several times a frame around its depth shift (SE 100408, AE 107126), which CS replaces. Without a call the
 		* distance stays what it was, and what is close to the eye on a horse or at a forge is cut away. So this makes the depth shift's last
 		* call, with its arguments. Main thread, at an update's end: the next update's capture reads the frustum.
 		*/

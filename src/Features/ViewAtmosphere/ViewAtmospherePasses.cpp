@@ -1,9 +1,6 @@
 #include "ViewAtmospherePasses.h"
 #include "Snapshot/FrameCamera.h"
 
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Textures/NullTextures.h"
 #include "Features/DynamicCubemaps.h"
@@ -517,7 +514,7 @@ void ViewAtmospherePasses::Prepass()
 	// staged while the adopted revision runs it; otherwise the frame has no medium.
 	impl->volume.Observe();
 	impl->frameParameters = SharedVolumeActive() ? impl->volume.Stage() : ViewAtmosphere::Parameters{};
-	// What the composite reads is not a variable yet. A change is an event, so the next revision makes its key again.
+	// What the composite reads is not a revision variable, so a change is an event: the next revision makes its key again.
 	// Physical Sky's checks but its toggle (worldspace, interior, shaders), which the toggle joins in the key.
 	const auto& sky = globals::features::physicalSky;
 	auto seen = impl->Observe();

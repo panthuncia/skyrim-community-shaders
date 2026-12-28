@@ -70,7 +70,7 @@ namespace DCLF::Features
 	// BuildDrawsCS.hlsl's kViewWater, kDeferredSection, kDeferredRanges and kCountDeferred* counters.
 	static_assert(Draws::kViewWater == 1u << 12 && (Draws::kViewWater & Draws::kColourViewBits) && !(Draws::kViewWater & Draws::kDepthViewBits),
 		"kViewWater is not BuildDrawsCS's bit 12, or the colour segment does not cull it, or the depth segment does");
-	static_assert(Draws::kDeferredRanges == Api::kDeferredRanges && Draws::DeferredMapHeaderWord(0) == 5 && Draws::kCountDeferredTestedWord * 4 == 176 &&
+	static_assert(Draws::kDeferredRanges == Api::kDeferredRanges && Draws::DeferredMapHeaderWord(0) == 4 && Draws::kCountDeferredTestedWord * 4 == 176 &&
 					  Draws::kCountDeferredDroppedWord * 4 == 188,
 		"the deferred ranges are not BuildDrawsCS's sections and counters");
 	static_assert(Reflection::kFaces <= Draws::kMaxViewFaces, "the reflection's faces are past Core's kMaxViewFaces");
@@ -95,15 +95,10 @@ namespace DCLF::Features
 	// Each family's reference is two words. The install doesn't compare them.
 	static_assert(Water::WaterScene::kWaterRecordWord + 2 <= TreeWind::kLodRecordWord && TreeWind::kLodRecordWord + 2 <= TreeWind::kTreeRecordWord,
 		"two table families' record words overlap");
-	// The main range slots are BuildDrawsCS's ranges: the decal groups' (count words 19, 20, 27) and the terrain groups' (28, 29).
+	// The main range slots are the decal groups, then the terrain groups.
 	static_assert(Draws::kMainRangeSlotCount == static_cast<std::uint32_t>(Api::MainRangeSlot::Count) && Draws::kDecalGroups == Api::kFixedMainRanges,
 		"Api::MainRangeSlot is not GpuLayouts.h's range slots");
-	static_assert(Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Fixed0)) == Draws::kCountDecalGroupWord &&
-					  Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Fixed1)) == Draws::kCountDecalGroupWord + 1 &&
-					  Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Fixed2)) == Draws::kCountDecalLayerWord &&
-					  Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0)) == Draws::kCountTerrainGroupWord &&
-					  Draws::MainRangeCountWord(static_cast<std::uint32_t>(Api::MainRangeSlot::Appended1)) == Draws::kCountTerrainGroupWord + 1,
-		"a main range slot does not read BuildDrawsCS's count word for it");
+	static_assert(static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) == Draws::kDecalGroups, "the terrain groups' slots do not follow the decal groups'");
 	// Decal group bits g draw in slot Fixed(g - 1).
 	static_assert(static_cast<std::uint32_t>(Decals::kOpaqueRange) == 1 - 1 && static_cast<std::uint32_t>(Decals::kBlendedRange) == 2 - 1 &&
 					  static_cast<std::uint32_t>(Decals::kLayerRange) == 3 - 1,

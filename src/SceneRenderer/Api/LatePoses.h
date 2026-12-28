@@ -6,8 +6,6 @@
 // The plugin sets a tiny local scale and restores it by the next frame's start, so a hidden node's world scale ends up far below its parent's.
 // DCLF looks for that at the game half's end. The next frame's producer applies the same shrink to a second copy of the placement and palette rows.
 // Epochs from the depth commit on read that copy when the frame's own check confirms the hide. A hide that starts shows one frame late.
-//
-// This stands in for an API that sets view masks on geometry, and will be replaced by it.
 
 #include <string_view>
 

@@ -100,16 +100,11 @@ struct PhysicalLens : PostProcessFeature
 	std::uint64_t GhostPathsVersion() const { return ghostPathsVersion; }
 	/// For the settings readout. The pass resolves the focus.
 	void SetResolvedFocus(float metres) { resolvedFocusM = metres; }
-	// C4324: the aligned diffraction block pads the struct.
-#pragma warning(push)
-#pragma warning(disable: 4324)
 	/// What Composite reads this frame, set by this effect's commit before Composite's.
 	struct CompositeReads
 	{
 		bool cameraMap = false, flare = false;
-		PhysicalLensImaging::DiffractionParameters diffraction{};
 	} compositeReads;
-#pragma warning(pop)
 
 	static constexpr unsigned SourceCount = PhysicalLensOptics::SourceCount, TileCount = 64 * 36, CandidateCount = 2 * TileCount;
 

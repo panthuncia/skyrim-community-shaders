@@ -81,13 +81,10 @@ namespace DCLF::Schedule
 			"fades.events",
 			"core.z.direct",
 		};
-		// The colour epoch: the build, the sort by pipeline, the decal buckets' sort, the colour draws, then the copy of the texture
-		// feedback they wrote.
+		// The colour epoch: the build, the decal buckets' sort, the colour draws, then the copy of the texture feedback they wrote.
 		constexpr std::string_view kMainColour[] = {
 			"core.latched-copies",
 			"core.build-draws",
-			"core.sort-scan",
-			"core.sort-scatter",
 			"core.forward-sort",
 			"grass.lighting",
 			"grass.resolve",

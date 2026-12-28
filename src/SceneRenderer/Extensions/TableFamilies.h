@@ -141,8 +141,6 @@ namespace SceneRenderer::Extensions
 		 * Returns the kept and replayed families as a bit per registration.
 		 */
 		std::uint32_t Publish(const TableFamilies& a_from, bool a_replayable, std::array<std::uint64_t, kTableFamilySlots>& a_kept);
-		/** @brief Whether a_family matches a_other's rows, references and tags. Used by the replay parity. */
-		bool Same(std::uint32_t a_family, const TableFamilies& a_other) const;
 		std::uint64_t StampOf(std::uint32_t a_family) const { return a_family < entries.size() ? entries[a_family].stamp : 0; }
 		/**
 		 * @brief Scene lane, live tables. Trims each journaled family's journal to the content epoch its commit hook last reported sent.

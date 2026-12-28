@@ -217,10 +217,7 @@ namespace DCLF
 	private:
 		PortalViews() = default;
 
-		struct Vec3
-		{
-			float x = 0.0f, y = 0.0f, z = 0.0f;
-		};
+		using Vec3 = PortalShapes::V;
 		using Quad = std::array<Vec3, 4>;
 		using Flags = std::array<std::uint8_t, 4>;
 		/** @brief The engine's scratch on an occlusion box while its state is 1. */

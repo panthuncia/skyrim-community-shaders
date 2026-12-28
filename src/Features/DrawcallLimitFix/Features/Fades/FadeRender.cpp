@@ -111,7 +111,6 @@ namespace DCLF::Features::Fades
 		RegisterCommit(a_context);
 		RegisterPasses(a_context);
 		RegisterPixelRows(a_context);
-		// The named-address parity looks these names up.
 		a_context.RegisterFrameBinding({ .name = "fade states SRV", .textureRegister = kFadeStatesRegister, .select = &SelectStatesBinding });
 		a_context.RegisterFrameBinding({ .name = "fade roots SRV", .textureRegister = kFadeRootsRegister, .select = &SelectRootsBinding });
 		a_context.RegisterFrameBinding({ .name = "fade seeds SRV", .textureRegister = kFadeSeedsRegister, .select = &SelectSeedsBinding });

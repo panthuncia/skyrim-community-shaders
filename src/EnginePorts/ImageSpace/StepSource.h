@@ -60,6 +60,6 @@ namespace RenderGraph::Engine::ImageSpace
 		* the step's rows, and for a draw CS's FrameBuffer. a_spec is the step's spec in the build the
 		* frame runs, or null for a copy. Missing constants are fatal.
 		*/
-		void StepConstants(Pending& a_pending, std::vector<std::shared_ptr<const void>>& a_blocks, const Spec* a_spec, std::size_t a_effect, bool a_compute);
+		void StepConstants(Pending& a_pending, std::vector<std::shared_ptr<const void>>& a_blocks, const Spec* a_spec, std::size_t a_effect);
 	}
 }

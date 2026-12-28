@@ -24,7 +24,6 @@ namespace SceneRenderer::Api
 	 * Callbacks run on the scene lane and never per object.
 	 *
 	 * - assignRow: optional, for journaled families. Copies one marked row, so a publication can replay only the marked rows.
-	 * - same: optional. Used by the CS_DCLF_PERSISTENT_PARITY replay check.
 	 */
 	struct TableFamily
 	{
@@ -32,7 +31,6 @@ namespace SceneRenderer::Api
 		std::shared_ptr<void> (*make)() = nullptr;
 		void (*assign)(void* a_to, const void* a_from) = nullptr;
 		void (*assignRow)(void* a_to, const void* a_from, std::uint32_t a_row) = nullptr;
-		bool (*same)(const void* a_left, const void* a_right) = nullptr;
 		void (*clear)(void* a_columns) = nullptr;
 		void (*recycle)(void* a_columns, std::uint32_t a_row) = nullptr;
 		// Reference values from here up name no row and carry the feature's own meaning, such as TreeWind's nodeless trees.

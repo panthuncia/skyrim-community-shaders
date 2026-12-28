@@ -36,7 +36,7 @@ namespace DCLF::Diagnostics
 	void CheckMeshLease(const MeshRowSent& a_sent);
 	// CS_DCLF_PARITY: set parity (SetParity.cpp).
 	void CheckSetParity(const MainEpochDone& a_epoch);
-	// CS_DCLF_PARITY. State class sub-ranges against the shape's class plan.
+	// CS_DCLF_PARITY. The colour segment's plain buckets against the shape's plan.
 	void CheckSetClassParity(const MainEpochDone& a_epoch);
 	// CS_DCLF_PARITY. Kept stores against rebuilds.
 	void MirrorExtras(const ExtrasSending& a_sending);

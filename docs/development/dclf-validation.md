@@ -1,6 +1,6 @@
 # DCLF validation
 
-How to check a change to DCLF, the scene renderer: its switches, the parity checks, the lines its reports print, test runs, and what to do after a crash.
+How to check a change to DCLF, the scene renderer: its switches, the parity checks, the lines its reports print, how to test, and what to do after a crash.
 [debugging.md](./debugging.md) helps you pick a tool. [dclf-architecture.md](./dclf-architecture.md) describes the renderer.
 
 ## Switches
@@ -9,8 +9,8 @@ How to check a change to DCLF, the scene renderer: its switches, the parity chec
 
 ### How switches are read
 
-- Everything reads through `src/Utils/Switches.h`. The environment wins, then a test configuration's `[dclf_ini]`, then `CommunityShaders-DCLF.ini`
-  beside the log, a flat `NAME=value` file.
+- Everything reads through `src/Utils/Switches.h`. The environment wins, then `CommunityShaders-DCLF.ini` beside the log, a flat
+  `NAME=value` file.
 - `CommunityShaders.env`, also beside the log, is written into the environment at load. A variable that is already set wins. The Vulkan loader and
   DXVK read only the environment, so their variables go there.
 - The files exist because Mod Organizer 2 gives the game an environment of its own: variables a launcher sets may never arrive.
@@ -69,7 +69,7 @@ harmless.
 | Check                                   | Compares                                                                           | A fault's tag                                                                                                                                                                                       |
 | --------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Set parity (`SetParity.cpp`)            | The set of objects with what the GPU drew, read back some frames later             | `<- SET PARITY`: drawn by nobody, drawn outside the set, or in only one of depth and colour. `<- FADE`: rejected by the fade test while the engine shows it. `<- CLAIMS`: claims and members differ |
-| Set classes (`SetClassParity.cpp`)      | Each drawn sequence's pipeline with the bucket and the state class it was drawn in | `<- SET CLASS`; `<- SET CLASS DROP`: a draw was dropped                                                                                                                                             |
+| Plain buckets (`SetClassParity.cpp`)    | Each drawn sequence with its object's set indices and the bucket it was drawn in   | `<- PLAIN BUCKETS`; `<- BUCKET DROP`: a draw was dropped                                                                                                                                            |
 | Kept stores (`KeptChecks.cpp`)          | Records, draws and bounds that are kept, with ones computed again. Every 60 frames | `<- DIFFER`; `<- UNSAMPLED`: an object whose shading row nobody wrote                                                                                                                               |
 | Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame            | `<- MIRROR`: a change that no hook reported                                                                                                                                                         |
 
@@ -145,7 +145,7 @@ layer reads its own settings from the environment:
   synchronization and GPU-assisted validation.
 - It stops after 10 reports of one id, which hides how many places have the fault. `VK_KHRONOS_VALIDATION_DUPLICATE_MESSAGE_LIMIT=400` raises that.
 
-Core validation must be clean. The run `native-vulkan+core-validation` covers the menus, upscalers, frame generation, a resize and cell loads. Synchronization
+Core validation must be clean. Check the menus, upscalers, frame generation, a resize and cell loads. Synchronization
 validation doesn't check DCLF's main passes, because it doesn't see reads through descriptor heaps.
 
 **Messages that are not ours.** They come from the vendors' SDKs:
@@ -197,7 +197,7 @@ validation doesn't check DCLF's main passes, because it doesn't see reads throug
 
 - For a fault in the first frames, start the game, leave soon after the world is there, and start it again at once.
 - An intermittent fault needs many tries per variant. Run the unchanged build again at the end: a GPU fault can leave a state that outlives the process.
-- `CS_DCLF_PIPELINE=cpu` tells the GPU's culling and generated draws from the rest.
+- `CS_DCLF_PIPELINE=cpu` tells the GPU's culling and indirect draws from the rest.
 
 ## Engine behaviour that DCLF departs from
 

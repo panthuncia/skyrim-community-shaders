@@ -1540,8 +1540,8 @@ void EditorWindow::Draw()
 {
 	if (open) {
 		lightEditor.GatherLights();
-		// The viewport setting and HDR can change while the editor is open.
-		if (IsViewportActive())
+		// The viewport setting and HDR can change while the editor is open. Play Mode gives the game its input, so its menus show.
+		if (IsViewportActive() || previewMode == PreviewMode::PlayMode)
 			ShowGameMenus();
 		else
 			HideGameMenus();

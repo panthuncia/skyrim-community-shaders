@@ -41,7 +41,6 @@ namespace SceneRenderer
 		using Engine::Global;
 
 		// Address Library ids. The readers' notes name each.
-		constexpr Engine::Offset kShadowGlobal{ { 391108 }, { 513334 } };
 		constexpr std::size_t kAccumulatorDeferredShadow = 0x178;
 		constexpr Engine::Offset kLodRadiusBase{ { 390882 }, { 513158 } };
 		constexpr Engine::Offset kLodExponentScale{ { 390887 }, { 513163 } };
@@ -113,7 +112,7 @@ namespace SceneRenderer
 		/**
 		 * @brief The first-person subtree's bits, kept up to date by its events and applied at the frame's start and the first-person culls.
 		 * The live tree is walked only when membership changed. A detached key leaves at once, so a freed and reused address is a new node.
-		 * Game thread only: both points run there in every mode (native's game half takes the culls' point), so nothing locks it.
+		 * Game thread only: both points run there in every mode (the game half takes the culls' point), so nothing locks it.
 		 */
 		struct Subtree
 		{
@@ -306,7 +305,6 @@ namespace SceneRenderer
 		g->refractionEnd = iniRefractionEnd.Get();
 		g->decalStart = iniDecalStart.Get();
 		g->decalEnd = iniDecalEnd.Get();
-		g->shadowGlobal = Global<std::uint8_t>(kShadowGlobal);
 		if (const auto* accumulator = Global<std::uint8_t*>(Engine::Address::kMainAccumulator)) {
 			g->accumulator = true;
 			g->accumulatorDeferredShadow = accumulator[kAccumulatorDeferredShadow];

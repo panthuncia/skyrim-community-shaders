@@ -30,11 +30,6 @@ namespace Util
 	 */
 	std::string FormatMilliseconds(float ms);
 	/**
-	 * Formats a float value as microseconds, using 2 decimal places.
-	 * Returns '0 us' for exact zero values.
-	 */
-	std::string FormatMicroseconds(float us);
-	/**
 	 * Formats a float value as a percentage string with 1 decimal place.
 	 */
 	std::string FormatPercent(float percent);

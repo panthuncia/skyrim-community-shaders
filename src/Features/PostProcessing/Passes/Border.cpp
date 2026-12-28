@@ -1,5 +1,3 @@
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "Features/PostProcessing/PostEffect.h"
 
@@ -7,8 +5,6 @@
 #include "Features/Upscaling.h"
 #include "Globals.h"
 #include "RenderGraph/ShaderBindings.h"
-
-#include <Resources/ExternalTextureResource.h>
 
 namespace PostChain
 {

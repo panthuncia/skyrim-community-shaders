@@ -90,11 +90,6 @@ namespace SceneRenderer::Draws
 
 		static void Record(const TextureTransformsBindings&, const TextureTransformsPrepared& a_frame, org::PassRecordContext& a_recording)
 		{
-			RecordApply(a_recording, a_frame);
-		}
-
-		static void RecordApply(org::PassRecordContext& a_recording, const TextureTransformsPrepared& a_frame)
-		{
 			if (!a_frame.program || !a_frame.latch)
 				return;
 			Constants constants{};

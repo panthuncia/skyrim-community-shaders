@@ -798,7 +798,7 @@ namespace RenderGraph::Engine::Scaleform
 		/** @brief CheckFilterSupport (SE 82825 / AE 84948): multi-pass (3) for large or multi-pass blurs, else one pass (1). */
 		std::uint32_t CheckFilterSupport(void*, const std::uint8_t* a_params)
 		{
-			constexpr float kOnePassArea = 32.0f;  // DAT_14158142c
+			constexpr float kOnePassArea = 32.0f;  // SE 0x14158142c
 			float blurX = 0.0f, blurY = 0.0f;
 			std::uint32_t passes = 0;
 			std::memcpy(&blurX, a_params + 4, sizeof(blurX));

@@ -15,9 +15,9 @@ namespace SceneRenderer
 {
 	/**
 	 * @brief The scene's event stack: attaches, detaches, hook value updates and channel events, from any thread.
-	 * SceneWriterFramework hooks the NiNode child functions, and this subscribes to them. A detach collects the subtree's leaves on the detaching
-	 * thread while it is still intact. Every event goes onto one lock-free stack so they apply in push order. References are released with
-	 * their batch on the main thread.
+	 * SceneWriterFramework hooks the NiNode child functions, and this subscribes to them. A detach names only its root; the scene pass finds what
+	 * was under it in the mirror. Every event goes onto one lock-free stack so they apply in push order. References are released with their
+	 * batch on the main thread.
 	 */
 	class SceneTracker
 	{
@@ -54,7 +54,6 @@ namespace SceneRenderer
 			// Push time (steady clock, ns) and frame, for latency reports.
 			std::uint64_t stampNs = 0;
 			std::uint32_t stampFrame = 0;
-			std::uint32_t thread = 0;  // for the cell trace
 			// A Stacked event's channel, wake, token, pinned roots (held in `pins`) and named roots (keys only, the pusher holds them).
 			std::uint32_t stackedChannel = ~0u;
 			bool stackedWakes = false;

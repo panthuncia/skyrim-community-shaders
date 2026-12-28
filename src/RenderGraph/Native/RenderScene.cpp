@@ -26,7 +26,6 @@
 #include "Utils/EngineCalls.h"
 #include "Utils/Logging.h"
 #include "Utils/NativeHooks.h"
-#include "Utils/Runtime.h"
 #include "Utils/VersionedRelocation.h"
 
 #include "Globals.h"
@@ -58,7 +57,7 @@ namespace RenderGraph::Engine::Native::Scene
 
 		/**
 		* @brief A call of Main::RenderPlayerView (SE, AE and AE 1.7.104 offsets): the function its CALL leads to, past a diagnostic's counting
-		* stub. Each is CS's hook chain in native, which enters no engine function. A point still leading to the engine's own function (a
+		* stub. Each is CS's hook chain, which enters no engine function. A point still leading to the engine's own function (a
 		* feature that did not hook it) is logged once: the engine's function then runs, as it did inside RenderPlayerView.
 		*/
 		template <class F>
@@ -103,7 +102,7 @@ namespace RenderGraph::Engine::Native::Scene
 		/**
 		* @brief RenderPlayerView's start: the list processes take the world camera and its frustum. Game side: the queued lights' walk
 		* (ProcessAllQueuedLights) tests each light against the first process's planes and camera, and DCLF's primary cull and the
-		* shadow casters' AfterFullFrustum point read them. Their resets (AE 76557) are not made: nothing fills the processes in native,
+		* shadow casters' AfterFullFrustum point read them. Their resets (AE 76557) are not made: nothing fills the processes,
 		* since the list culls do not run.
 		*/
 		void SetListProcessCameras(RE::NiCamera* a_camera)
@@ -375,7 +374,7 @@ namespace RenderGraph::Engine::Native::Scene
 			// +0x841, RenderWorld.
 			Point<void (*)(bool)>(0x831, 0x841, 0x85E, "RenderWorld")(a_frame.menuMode);
 			if (a_frame.firstPerson) {
-				// +0x8CE, Main::ClearMasks: DCLF's sun mask hook and the first-person hook (which makes no engine call in native).
+				// +0x8CE, Main::ClearMasks: DCLF's sun mask hook and the first-person hook (which makes no engine call).
 				Point<void (*)()>(0x8BE, 0x8CE, 0x8EB, "ClearMasks")();
 				// +0x954, the first-person view.
 				Point<void (*)(bool, bool)>(0x944, 0x954, 0x971, "RenderFirstPersonView")(a_frame.menuMode, a_frame.controlDriven);
@@ -389,7 +388,7 @@ namespace RenderGraph::Engine::Native::Scene
 				Point<void (*)()>(0xA6A, 0xA73, 0xA90, "RenderScreenSplatter")();
 		}
 
-		/** @brief Main::RenderScene and Main::RenderPlayerView in native: see RenderScene.h. Main thread, inside Main::DrawFrame. */
+		/** @brief Main::RenderScene and Main::RenderPlayerView: see RenderScene.h. Main thread, inside Main::DrawFrame. */
 		void RenderScene(RE::Main* a_main, std::uint32_t a_target)
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();
@@ -429,8 +428,6 @@ namespace RenderGraph::Engine::Native::Scene
 
 	void InstallHooks()
 	{
-		if (REL::Module::IsVR() || !Util::Runtime::Gate("native frame skeleton", Util::Runtime::kAll))
-			return;
 		const auto world = REL::RelocationID(35556, 36555).address() + REL::Relocate(0x2DC, 0x4C8);
 		const auto frozen = REL::RelocationID(35558, 36555).address() + REL::Relocate(0x78, 0x284);
 		const auto check = [](std::uintptr_t a_site, const char* a_what) {

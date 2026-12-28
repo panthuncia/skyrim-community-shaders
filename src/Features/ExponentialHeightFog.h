@@ -149,7 +149,6 @@ public:
 		DirectX::XMUINT4 farGridSizeAndFlags = {};
 		float4 farInvGridSizeAndNearFade = {};
 		float4 farGridZParams = {};
-		float4 farRange = {};  // x = far start depth, y = far end depth, zw = unused
 	};
 	STATIC_ASSERT_ALIGNAS_16(VolumetricFogCB);
 

@@ -165,9 +165,8 @@ uint FoliagePackAxis(float3 a_axis)
 }
 #	endif  // DCLF_FOLIAGE_POSE
 #elif defined(DCLF_PULLED_VERTICES)
-// Drawcall Limit Fix's device-generated draws (the colour pass, and the depth variants): one execution set's call switches
-// pipelines per draw, and so vertex layouts, which no input assembly can follow (an execution set's pipelines share their vertex
-// input state). The draw's push data carries its geometry's buffers (DCLFObjects.hlsli, DCLFPushData) and its pipeline row's
+// The CPU pipeline's pushed draws (the colour pass, and the depth variants). No DCLF pipeline has input assembly.
+// The draw's push data carries its geometry's buffers (DCLFObjects.hlsli, DCLFPushData) and its pipeline row's
 // address, whose row holds the layout; the object statics above keep their initialisers (the object word is pushed too).
 VS_OUTPUT main(uint index : SV_VertexID)
 {

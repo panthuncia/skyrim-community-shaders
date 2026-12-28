@@ -200,8 +200,7 @@ namespace RenderGraph::Engine::Targets
 			std::vector<std::uint32_t> storageTargets;  // PlanStorage's
 			StorageCheck storageCheck = nullptr;
 			ShapeTable adopted{};  // what the field handles point at
-			EngineSize adoptedSize{};
-			EngineSize wanted{};  // the last resize's
+			EngineSize wanted{};   // the last resize's
 			std::unordered_map<const void*, TargetRef> identify;
 			// The INI values BSShaderRenderTargets::Create sizes targets with (SizesFor). Read at DeclareSet.
 			struct SizeSettings
@@ -286,7 +285,7 @@ namespace RenderGraph::Engine::Targets
 		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11UnorderedAccessView>& a_out);
 		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11DepthStencilView>& a_out);
 
-		/** @brief A view of a_resource, or none over nothing (an unbacked handle). Fatal when D3D11 refuses it. */
+		/** @brief A view of a_resource, or none over nothing (an unbacked handle). Fatal when it can't be made. */
 		template <class T, class D>
 		void MakeView(FieldObject<T, D>& a_field, ID3D11Resource* a_resource, const D& a_desc, const std::string& a_name)
 		{

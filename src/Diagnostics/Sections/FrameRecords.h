@@ -1,6 +1,6 @@
 #pragma once
 
-// What frame/ and frame/b/ share: the request for one frame's submissions, and its files. Includers must include <rhi_interop_vulkan.h> first.
+// What frame/ and frame/b/ share: the request for one frame's submissions, and its files.
 
 #include "SectionsInternal.h"
 

@@ -212,16 +212,16 @@ namespace RenderGraph::Engine::ImageSpace
 	* @brief Stages a chain step by its key in the build the frame runs (NativePost.cpp). The tonemap, TAA and the depth of field take their routed
 	* form when the held build has it. Returns whether the step's pass was queued: a step that lags draws nothing this frame.
 	*/
-	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, bool a_compute, std::array<std::uint32_t, 3> a_groups);
-
-	/** @brief Whether a lens flare step can be taken now: inside the world post chain, with its steps registered. Render owner. */
-	bool LensFlareStepNow(std::size_t a_effect);
+	bool StageChainKey(StepKey a_key, std::uint8_t a_group, std::size_t a_effect, std::array<std::uint32_t, 3> a_groups);
 
 	/**
 	* @brief Matches a lens flare draw to its pass in the build the frame runs. The visibility pass stages like any step. Each sprite
 	* stages a record for the one sprite pass.
 	*/
-	bool TakeLensFlareStep(std::size_t a_effect);
+	void TakeLensFlareStep(std::size_t a_effect);
+
+	/** @brief The blur effect the full-screen blur and get hit draw for radius index a_radiusIndex (0 to 6). Render owner. */
+	Effects::ImageSpaceEffectEnum SlotBlurOf(std::uint32_t a_radiusIndex);
 
 	/** @brief In a routed frame whose TAA and depth of field drew nothing, copies the scratch into the final target. Render owner. */
 	void OpenThrough();

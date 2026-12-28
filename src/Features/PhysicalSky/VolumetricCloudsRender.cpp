@@ -22,17 +22,26 @@ namespace
 	using VolumetricCloudsDetail::CloudMsCoefficients;
 	using VolumetricCloudsDetail::CloudVelocity;
 	using VolumetricCloudsDetail::KilometersToGameUnits;
-}
 
-/** @brief Values one RenderVolumetricClouds call works out in one step and uses in later ones. */
-struct PhysicalSky::VolumetricCloudRenderState
-{
-	float3 cloudLightDir;
-	float2 textureDim;
-	float2 frameDim;
-	uint32_t renderW = 0;
-	uint32_t renderH = 0;
-};
+	/** @brief The direction the clouds are lit from: the scene's directional light, as the capture found it, or the sun. */
+	float3 CloudLightDirection(const float3& a_sunDir, bool a_useSun)
+	{
+		// Ground shadow directions may be elevation-clamped or switched to a moon
+		// while elevated clouds are still sunlit. Trace their actual solar column.
+		if (a_useSun)
+			return a_sunDir;
+		const auto* block = Snapshot::CurrentBlock<PhysicalSky::Block>();
+		if (!block || !block->sunLight)
+			return a_sunDir;
+		const auto& direction = block->sunLightDirection;
+		const float3 light{ -direction.x, -direction.y, -direction.z };
+		const float lengthSq = light.x * light.x + light.y * light.y + light.z * light.z;
+		if (!(lengthSq > 1e-6f))
+			return a_sunDir;
+		const float invLength = 1.0f / std::sqrt(lengthSq);
+		return { light.x * invLength, light.y * invLength, light.z * invLength };
+	}
+}
 
 void PhysicalSky::BindCloudPlacement()
 {
@@ -81,32 +90,8 @@ void PhysicalSky::RenderVolumetricClouds()
 		volHistoryUnifiedMedium = unified;
 	}
 	volumetricNeutralCleared = false;
-	VolumetricCloudRenderState f;
-	ResolveVolumetricCloudFrame(f);
-	StageVolumetricClouds(f);
-}
 
-void PhysicalSky::ResolveVolumetricCloudFrame(VolumetricCloudRenderState& f)
-{
-	float3 cloudLightDir = cbData.sunDir;
-	// The scene's directional light, as the capture found it (PhysicalSky::Block).
-	if (const Block* frameBlock = Snapshot::CurrentBlock<Block>(); frameBlock && frameBlock->sunLight) {
-		const auto& direction = frameBlock->sunLightDirection;
-		cloudLightDir = float3{ -direction.x, -direction.y, -direction.z };
-		const float lengthSq = cloudLightDir.x * cloudLightDir.x + cloudLightDir.y * cloudLightDir.y + cloudLightDir.z * cloudLightDir.z;
-		if (lengthSq > 1e-6f) {
-			const float invLength = 1.0f / std::sqrt(lengthSq);
-			cloudLightDir.x *= invLength;
-			cloudLightDir.y *= invLength;
-			cloudLightDir.z *= invLength;
-		} else {
-			cloudLightDir = cbData.sunDir;
-		}
-	}
-	// Ground shadow directions may be elevation-clamped or switched to a moon
-	// while elevated clouds are still sunlit. Trace their actual solar column.
-	if (cbData.volCloudUseSun != 0)
-		cloudLightDir = cbData.sunDir;
+	const float3 cloudLightDir = CloudLightDirection(cbData.sunDir, cbData.volCloudUseSun != 0);
 	// textureDim: the screen targets' size, which the passes address their pixels against; frameDim: the render area in it. The
 	// world's targets are the render size and it draws into all of them, so the two are the same.
 	const auto render = Util::RenderSize();
@@ -114,21 +99,6 @@ void PhysicalSky::ResolveVolumetricCloudFrame(VolumetricCloudRenderState& f)
 	const float2 frameDim = { std::max(textureDim.x, 1.0f), std::max(textureDim.y, 1.0f) };
 	const uint32_t renderW = static_cast<uint32_t>(frameDim.x);
 	const uint32_t renderH = static_cast<uint32_t>(frameDim.y);
-
-	f.cloudLightDir = cloudLightDir;
-	f.textureDim = textureDim;
-	f.frameDim = frameDim;
-	f.renderW = renderW;
-	f.renderH = renderH;
-}
-
-void PhysicalSky::StageVolumetricClouds(const VolumetricCloudRenderState& f)
-{
-	const auto& cloudLightDir = f.cloudLightDir;
-	const auto& textureDim = f.textureDim;
-	const auto& frameDim = f.frameDim;
-	const uint32_t renderW = f.renderW;
-	const uint32_t renderH = f.renderH;
 
 	auto& low = settings.cloudLayer.low;
 	auto& cirrus = settings.cloudLayer.cirrus;

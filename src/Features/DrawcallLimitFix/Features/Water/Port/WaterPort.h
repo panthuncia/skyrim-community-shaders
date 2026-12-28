@@ -2,7 +2,7 @@
 
 // The water port: every BSWaterShader constant computed from engine objects without the engine's setup.
 // BSWaterShader SetupTechnique, SetupMaterial and SetupGeometry (SE 100601-100605, AE 107362-107365) and
-// BSWaterShaderProperty::GetRenderPasses (WaterPasses.h) as pure functions, with the rewrites CS's own hooks apply.
+// BSWaterShaderProperty::GetRenderPasses (WaterPasses.h) as pure functions, with the changes CS's features make.
 // The outputs are split by scope: a material row,
 // an object row, a frame row, and the object-by-frame geometry rows. Assemble puts them in the latch's layout (Water.h DrawConstants).
 // DCLF's water rows and the batch hooks' computed draws (WaterNative.cpp) both come from them.
@@ -100,7 +100,7 @@ namespace DCLF::Features::Water::Port
 		std::uint8_t group = 0;
 		std::uint8_t row = 0;
 		std::uint8_t rows = 0;
-		bool present = true;  // false: the D3D11 shader has no such variable
+		bool present = true;  // false: the shader has no such variable
 	};
 	Placement PlacementOf(VsVariable a_variable);
 	Placement PlacementOf(PsVariable a_variable);
@@ -156,8 +156,8 @@ namespace DCLF::Features::Water::Port
 		bool waterEnabled = false;
 		bool localMapPasses = false;
 		bool rawWater = false;
-		// CS's hooks
-		bool linearLighting = false;  // Linear Lighting rewrites the colours (WaterMaterialUpload, WaterGeometryUpload)
+		// CS's features
+		bool linearLighting = false;  // Linear Lighting converts the colours
 		struct Flowmap
 		{
 			bool active = false;  // Unified Water rewrites the draw's flowmap values (UnifiedWater::GetFlowRewrite)

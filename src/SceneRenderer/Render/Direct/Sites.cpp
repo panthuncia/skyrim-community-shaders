@@ -1,7 +1,6 @@
 // The CPU-driven pipeline's draw sites. Culls are dispatched at each trigger, and each site epoch's late pass records its
 // direct draws into the epoch's own command list.
 
-// Main/Resources.h first: volk must precede every Vulkan header of the translation unit.
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
@@ -1515,23 +1514,6 @@ namespace SceneRenderer::Direct
 	namespace
 	{
 		/** @brief ExecuteEpoch's work. a_submitted tells whether ORG submitted the epoch, which a run emitted unexecuted is not. */
-		bool ExecuteEpochOnce(RenderGraphRuntime::Segment a_segment, const std::function<void()>& a_body, std::shared_ptr<const void> a_owner, bool& a_submitted);
-	}
-
-	bool ExecuteEpoch(RenderGraphRuntime::Segment a_segment, const std::function<void()>& a_body, std::shared_ptr<const void> a_owner)
-	{
-		auto& values = FrameValues::Get();
-		const bool scatterTakenBefore = values.ScatterTaken();
-		bool submitted = false;
-		const bool result = ExecuteEpochOnce(a_segment, a_body, std::move(a_owner), submitted);
-		// An epoch that took the frame values' scatter and was not submitted never ran it. A later epoch of the frame takes it.
-		if (!submitted && !scatterTakenBefore)
-			values.ReturnScatter();
-		return result;
-	}
-
-	namespace
-	{
 		bool ExecuteEpochOnce(RenderGraphRuntime::Segment a_segment, const std::function<void()>& a_body, std::shared_ptr<const void> a_owner, bool& a_submitted)
 		{
 			auto& s = S();
@@ -1552,6 +1534,18 @@ namespace SceneRenderer::Direct
 			a_submitted = ExecuteInlineEpoch(a_segment, a_body, std::move(a_owner));
 			return a_submitted;
 		}
+	}
+
+	bool ExecuteEpoch(RenderGraphRuntime::Segment a_segment, const std::function<void()>& a_body, std::shared_ptr<const void> a_owner)
+	{
+		auto& values = FrameValues::Get();
+		const bool scatterTakenBefore = values.ScatterTaken();
+		bool submitted = false;
+		const bool result = ExecuteEpochOnce(a_segment, a_body, std::move(a_owner), submitted);
+		// An epoch that took the frame values' scatter and was not submitted never ran it. A later epoch of the frame takes it.
+		if (!submitted && !scatterTakenBefore)
+			values.ReturnScatter();
+		return result;
 	}
 
 	namespace

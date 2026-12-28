@@ -29,7 +29,7 @@ namespace RenderGraph::Engine::Skeleton
 	/** @brief Deferred::DeferredPasses: the finished opaque depth into kPOST_ZPREPASS_COPY. False when the skeleton could not take it. */
 	bool CopyPostZPrepassDepth();
 
-	// Native's RenderWorld driver: the clears and the copy the engine's resolve functions made, by target, in their place in the
+	// CS's RenderWorld driver: the clears and the copy the engine's resolve functions made, by target, in their place in the
 	// frame. Each goes where the engine's call would have gone. False when the skeleton could not take it. Render owner.
 
 	/** @brief A colour target's clear, as a state flush clears a target bound with SRTM_CLEAR. */
@@ -41,6 +41,6 @@ namespace RenderGraph::Engine::Skeleton
 	/** @brief kMAIN into its copy, as SetRenderTarget's force-copy restore (SRTM_FORCE_COPY_RESTORE) of kMAIN makes it. */
 	bool CopyMain();
 
-	/** @brief Native's RenderDepth driver: the main depth into kPOST_ZPREPASS_COPY, as Main::RenderDepth's last act copies it. */
+	/** @brief CS's RenderDepth driver: the main depth into kPOST_ZPREPASS_COPY, as Main::RenderDepth's last act copies it. */
 	bool CopyDepthPassDepth();
 }

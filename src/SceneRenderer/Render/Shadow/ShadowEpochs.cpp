@@ -691,17 +691,12 @@ namespace SceneRenderer
 			}
 			// On the CPU pipeline the shadow site culls and draws. The recording holds only the latched and index pool copies.
 			// The frame's first DCLF epoch: its scatter copies the frame values before any pass reads them, in a run that is submitted.
-			if (revision.direct) {
-				if (revision.recordings && !revision.recordings->recordings.empty()) {
-					FrameValues::Get().LatchScatter(latchRun);
-					impl->SubmitRevisionRecording(epoch, *revision.recordings,
-						Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape->Value<ShadowVariants>()->shapes, active));
-				}
-				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, in.sunEntryProcesses });
-			} else {
+			if (!revision.direct || (revision.recordings && !revision.recordings->recordings.empty())) {
 				FrameValues::Get().LatchScatter(latchRun);
 				impl->SubmitRevisionRecording(epoch, *revision.recordings, Draws::ShadowVariantToSubmit(commit, latchRun, revision.shape->Value<ShadowVariants>()->shapes, active));
 			}
+			if (revision.direct)
+				Direct::ShadowCommitted({ revisionShape, resources, &adopted, directViews, in.sunEntryProcesses });
 			owners.Seal(impl->scene.get());
 			blocksMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - blocksStart).count();
 			{

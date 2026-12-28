@@ -169,7 +169,7 @@ namespace
 		// The diffuse alpha is the layer's height for the bake's height blend. A PBR set's height is its displacement
 		// map (slot 3) scaled about 0.5 by displacementScale, and 0.5 (no relief) without one, as loaded terrain reads it.
 		// A legacy diffuse opaque down to its 1x1 mip holds no height either (TerrainColorHeight).
-		// shortcut: Terrain Helper displacement maps of legacy sets are not read; the diffuse alpha stands in.
+		// Terrain Helper displacement maps of legacy sets are not read; the diffuse alpha stands in.
 		pbr = float4{};
 		if (const auto* pbrData = globals::features::truePBR.GetPBRTextureSetData(textureSet)) {
 			const char* heightPath = textureSet->GetTexturePath(static_cast<RE::BSTextureSet::Texture>(3));
@@ -274,8 +274,7 @@ namespace
 					float opacity;
 					std::memcpy(&position, buffer.data() + entry, sizeof(position));
 					std::memcpy(&opacity, buffer.data() + entry + 4, sizeof(opacity));
-					// shortcut: opacity * 255 per layer with the base taking the rest, as LandscapeSeamsFix reads
-					// loadedData; verify against a loaded cell's percents if layers look too strong.
+					// Opacity * 255 per layer with the base taking the rest, as LandscapeSeamsFix reads loadedData.
 					if (position < kQuadGrid)
 						current->weight[position] = static_cast<uint8_t>(std::clamp(std::lround(opacity * 255.0f), 0l, 255l));
 				}
@@ -625,7 +624,7 @@ uint8_t LodTerrain::AcquireLayer(RE::FormID landTextureID, std::vector<uint8_t>&
 		if (slice != kPaletteSize && paletteOwner[slice] == 0)
 			break;
 	}
-	// shortcut: a full palette leaves the layer out of the blend; raise kPaletteSize if busy worldspaces show gaps.
+	// A full palette leaves the layer out of the blend.
 	if (slice == kPaletteSize) {
 		static bool warned = false;
 		if (!std::exchange(warned, true))

@@ -33,18 +33,13 @@ namespace DCLF::Integrations::AdvancedSkin
 		/** @brief Sizes for the diagnostic capture: actors and indexed slots. */
 		std::size_t GroupCount() const { return groups.size(); }
 		std::size_t SlotCount() const { return slots.size(); }
-		void Set(std::uint32_t slot, std::uint64_t group, std::uint64_t identity, bool resetValue = false)
+		void Set(std::uint32_t slot, std::uint64_t group, std::uint64_t identity)
 		{
 			if (slots.size() <= slot)
 				slots.resize(std::size_t(slot) + 1);
 			auto& old = slots[slot];
-			if (old.group == group && old.identity == identity) {
-				if (group && resetValue && !old.pending) {
-					groups[groupIndex.at(group)].pending.push_back(slot);
-					old.pending = true;
-				}
+			if (old.group == group && old.identity == identity)
 				return;
-			}
 			if (old.group) {
 				const auto at = groupIndex.at(old.group);
 				auto& entry = groups[at];

@@ -1,7 +1,5 @@
 // RenderGraphRuntime's shaders: the runtime DXC compiler, the pipeline registry, and shader hot reload (file changes and
 // Shader Defines changes).
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "RenderGraphRuntimeInternal.h"
 

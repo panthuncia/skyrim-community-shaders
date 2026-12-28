@@ -1,7 +1,6 @@
 // The shadow epoch's passes: the views' latched copies, the index pool copies, one culling dispatch for every view, the views'
 // draws and the cull counter readback. The occlusion maps' views ride along with the shadow views.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
@@ -34,6 +33,7 @@
 #include <Render/PreparedTablePublisher.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <rhi.h>
+#include <rhi_interop_vulkan.h>
 
 #include <array>
 #include <cstddef>
@@ -109,7 +109,7 @@ namespace SceneRenderer::Draws
 			constants.sequencesIndex = a_recording.Index(a_bindings.firsts);
 			constants.countIndex = a_recording.Index(a_bindings.used);
 			constants.visibilityIndex = a_recording.Index(a_bindings.rows);
-			constants.phaseTwoBase = a_prepared.rowCapacity;
+			constants.casterRowCapacity = a_prepared.rowCapacity;
 			commands.PushConstants(rhi::ShaderStage::Compute, 0, 0, 0, kBuildDrawsConstantWords, reinterpret_cast<const std::uint32_t*>(&constants));
 			commands.ExecuteIndirect(a_prepared.signature, at.buffer->GetAPIResource().GetHandle(), region + a_prepared.dispatchOffset, {}, 0, 1);
 		}
@@ -176,7 +176,7 @@ namespace SceneRenderer::Draws
 
 		void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(FadeRows() ? 1u : 0u); }
 
-		ShadowBuildPrepared Prepare(const ShadowBuildBindings& a_bindings, [[maybe_unused]] const org::PassPrepareContext& a_preparation) const
+		ShadowBuildPrepared Prepare(const ShadowBuildBindings& a_bindings, const org::PassPrepareContext& a_preparation) const
 		{
 			ShadowBuildPrepared prepared{};
 			const auto frame = CurrentShadowFrame(a_preparation);
@@ -196,7 +196,6 @@ namespace SceneRenderer::Draws
 				row.casterFirstsIndex = a_preparation.Resolve(a_bindings.casterFirsts).index;
 				row.countIndex = a_preparation.Resolve(a_bindings.count[view.slot]).index;
 				row.bucketCountsIndex = a_preparation.Resolve(a_bindings.bucketCounts[view.slot]).index;
-				row.sequenceDraws = view.sequenceDraws;
 				rows.push_back(row);
 			}
 			if (rows.empty())
@@ -311,7 +310,7 @@ namespace SceneRenderer::Draws
 
 		void Revision(std::vector<std::uint64_t>&) const {}
 
-		ShadowPrepared Prepare(const ShadowPassBindings& a_bindings, [[maybe_unused]] const org::PassPrepareContext& a_preparation) const
+		ShadowPrepared Prepare(const ShadowPassBindings& a_bindings, const org::PassPrepareContext& a_preparation) const
 		{
 			ShadowPrepared prepared{};
 			auto frame = CurrentShadowFrame(a_preparation);

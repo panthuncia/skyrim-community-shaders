@@ -13,6 +13,7 @@
 #include <ankerl/unordered_dense.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <deque>
@@ -171,6 +172,32 @@ namespace DCLF::Features::Portals::History
 			NotReached,  // its room's program was not reached by the walk
 			Program,     // its program's portal or occluder tests
 			Other,       // cull mode 2, a zero radius, no program
+			Count
+		};
+
+		/** @brief Answers while in the drawn view. */
+		struct Tally
+		{
+			std::array<std::uint32_t, static_cast<std::size_t>(Cull::Count)> answers{};
+			std::uint32_t inView = 0;
+			// Where the game camera's walk (the context's words) and the drawn camera's disagree: the game's culls it, or the drawn's.
+			std::uint32_t gameOnly = 0, drawnOnly = 0;
+
+			void Add(Cull a_cull)
+			{
+				++inView;
+				++answers[static_cast<std::size_t>(a_cull)];
+			}
+			std::uint32_t Of(Cull a_cull) const { return answers[static_cast<std::size_t>(a_cull)]; }
+			Tally& operator+=(const Tally& a_other)
+			{
+				for (std::size_t i = 0; i < answers.size(); ++i)
+					answers[i] += a_other.answers[i];
+				inView += a_other.inView;
+				gameOnly += a_other.gameOnly;
+				drawnOnly += a_other.drawnOnly;
+				return *this;
+			}
 		};
 
 		struct Run
@@ -181,9 +208,7 @@ namespace DCLF::Features::Portals::History
 
 		struct RootTrack
 		{
-			std::uint32_t inView = 0, visible = 0, viewPlane = 0, notReached = 0, program = 0, other = 0;
-			// Frames where the game camera's walk (the context's words) and the drawn camera's disagree: the game's culls it, or the drawn's.
-			std::uint32_t gameOnly = 0, drawnOnly = 0;
+			Tally tally;
 			std::vector<Run> runs;  // consecutive frames with the same answer, in the drawn view only
 			std::size_t runsLeftOut = 0;
 			bool flipped = false;  // visible in one frame and culled in another while in the drawn view
@@ -193,7 +218,7 @@ namespace DCLF::Features::Portals::History
 		{
 			bool evaluated = false;
 			const char* skipped = "";
-			std::uint32_t inView = 0, visible = 0, viewPlane = 0, notReached = 0, program = 0, other = 0, gameOnly = 0, drawnOnly = 0;
+			Tally tally;
 		};
 
 		/** @brief Tests every root against each frame's programs and drawn view. Fills a_counts per view row and a_tracks per root. */
@@ -236,8 +261,6 @@ namespace DCLF::Features::Portals::History
 					if (root.bound[3] <= 0.0f || !ShadowCameras::SphereInside(centre, root.bound[3], drawn))
 						continue;
 					auto& track = a_tracks[i];
-					++counts.inView;
-					++track.inView;
 					int verdict = -1;
 					PortalModel::Verdict detail;
 					try {
@@ -258,28 +281,8 @@ namespace DCLF::Features::Portals::History
 						cull = Cull::NotReached;
 					else if (detail.reason == R::kRejected)
 						cull = Cull::Program;
-					switch (cull) {
-					case Cull::Visible:
-						++counts.visible;
-						++track.visible;
-						break;
-					case Cull::ViewPlane:
-						++counts.viewPlane;
-						++track.viewPlane;
-						break;
-					case Cull::NotReached:
-						++counts.notReached;
-						++track.notReached;
-						break;
-					case Cull::Program:
-						++counts.program;
-						++track.program;
-						break;
-					case Cull::Other:
-						++counts.other;
-						++track.other;
-						break;
-					}
+					counts.tally.Add(cull);
+					track.tally.Add(cull);
 					if (view.drawn) {
 						int gameVerdict = -1;
 						try {
@@ -287,11 +290,11 @@ namespace DCLF::Features::Portals::History
 						} catch (const std::exception&) {
 						}
 						if (verdict == 1 && gameVerdict == 0) {
-							++counts.gameOnly;
-							++track.gameOnly;
+							++counts.tally.gameOnly;
+							++track.tally.gameOnly;
 						} else if (verdict == 0 && gameVerdict == 1) {
-							++counts.drawnOnly;
-							++track.drawnOnly;
+							++counts.tally.drawnOnly;
+							++track.tally.drawnOnly;
 						}
 					}
 					if (verdict == 1)
@@ -308,7 +311,7 @@ namespace DCLF::Features::Portals::History
 				}
 			}
 			for (auto& track : a_tracks)
-				track.flipped = track.visible && track.visible < track.inView;
+				track.flipped = track.tally.Of(Cull::Visible) && track.tally.Of(Cull::Visible) < track.tally.inView;
 		}
 
 		std::string ViewsCsv(const Recording& a_r, const std::vector<ViewCounts>& a_counts)
@@ -337,8 +340,10 @@ namespace DCLF::Features::Portals::History
 				else
 					out += "0,,,";
 				const auto& c = a_counts[v];
+				const auto& t = c.tally;
 				if (c.evaluated)
-					fmt::format_to(it, "1,{},{},{},{},{},{},{},{}\n", c.inView, c.visible, c.viewPlane, c.notReached, c.program, c.other, c.gameOnly, c.drawnOnly);
+					fmt::format_to(it, "1,{},{},{},{},{},{},{},{}\n", t.inView, t.Of(Cull::Visible), t.Of(Cull::ViewPlane), t.Of(Cull::NotReached), t.Of(Cull::Program),
+						t.Of(Cull::Other), t.gameOnly, t.drawnOnly);
 				else
 					fmt::format_to(it, "0 ({}),,,,,,,,\n", c.skipped);
 			}
@@ -347,12 +352,13 @@ namespace DCLF::Features::Portals::History
 
 		std::string RootLine(const RootRecord& a_root, const RootTrack& a_track)
 		{
+			const auto& t = a_track.tally;
 			std::string out = fmt::format(
 				"'{}' {:#x} ({:.0f} {:.0f} {:.0f}) r {:.0f}: room {}{}, program {}, flags {:#x}; in the drawn view {} frames: visible {}, "
 				"view plane {}, not reached {}, program {}, other {}; culled by the game walk only {}, by the drawn walk only {}",
 				a_root.name, a_root.node, a_root.bound[0], a_root.bound[1], a_root.bound[2], a_root.bound[3], a_root.room, a_root.under,
-				a_root.program == kPortalNoProgram ? std::string("none") : std::to_string(a_root.program), a_root.flags, a_track.inView, a_track.visible,
-				a_track.viewPlane, a_track.notReached, a_track.program, a_track.other, a_track.gameOnly, a_track.drawnOnly);
+				a_root.program == kPortalNoProgram ? std::string("none") : std::to_string(a_root.program), a_root.flags, t.inView, t.Of(Cull::Visible),
+				t.Of(Cull::ViewPlane), t.Of(Cull::NotReached), t.Of(Cull::Program), t.Of(Cull::Other), t.gameOnly, t.drawnOnly);
 			for (const auto& run : a_track.runs)
 				out += fmt::format("\n    frames {}-{}: {}", run.first, run.last, run.why);
 			if (a_track.runsLeftOut)
@@ -392,13 +398,13 @@ namespace DCLF::Features::Portals::History
 			}
 			std::vector<std::size_t> viewPlane, flipped, gameOnly, drawnOnly;
 			for (std::size_t i = 0; i < a_tracks.size(); ++i) {
-				if (a_tracks[i].viewPlane)
+				if (a_tracks[i].tally.Of(Cull::ViewPlane))
 					viewPlane.push_back(i);
 				if (a_tracks[i].flipped)
 					flipped.push_back(i);
-				if (a_tracks[i].gameOnly)
+				if (a_tracks[i].tally.gameOnly)
 					gameOnly.push_back(i);
-				if (a_tracks[i].drawnOnly)
+				if (a_tracks[i].tally.drawnOnly)
 					drawnOnly.push_back(i);
 			}
 			const auto section = [&](std::string_view a_title, const std::vector<std::size_t>& a_roots) {
@@ -419,25 +425,22 @@ namespace DCLF::Features::Portals::History
 			// Per room: the roots in the drawn view, and how often its program culled them.
 			struct RoomTotal
 			{
-				std::uint32_t roots = 0, inView = 0, visible = 0, notReached = 0, program = 0, viewPlane = 0, other = 0, gameOnly = 0, drawnOnly = 0;
+				std::uint32_t roots = 0;
+				Tally tally;
 			};
 			std::map<std::int64_t, RoomTotal> rooms;
 			for (std::size_t i = 0; i < a_tracks.size(); ++i) {
-				auto& t = rooms[a_r.roots[i].room];
-				++t.roots;
-				t.inView += a_tracks[i].inView;
-				t.visible += a_tracks[i].visible;
-				t.notReached += a_tracks[i].notReached;
-				t.program += a_tracks[i].program;
-				t.viewPlane += a_tracks[i].viewPlane;
-				t.other += a_tracks[i].other;
-				t.gameOnly += a_tracks[i].gameOnly;
-				t.drawnOnly += a_tracks[i].drawnOnly;
+				auto& total = rooms[a_r.roots[i].room];
+				++total.roots;
+				total.tally += a_tracks[i].tally;
 			}
 			out += "\n[per room: root-frames in the drawn view, by answer]\n";
-			for (const auto& [room, t] : rooms)
+			for (const auto& [room, total] : rooms) {
+				const auto& t = total.tally;
 				out += fmt::format("room {}: {} roots; {} in view: visible {}, not reached {}, program {}, view plane {}, other {}; game walk only {}, drawn walk only {}\n",
-					room, t.roots, t.inView, t.visible, t.notReached, t.program, t.viewPlane, t.other, t.gameOnly, t.drawnOnly);
+					room, total.roots, t.inView, t.Of(Cull::Visible), t.Of(Cull::NotReached), t.Of(Cull::Program), t.Of(Cull::ViewPlane), t.Of(Cull::Other), t.gameOnly,
+					t.drawnOnly);
+			}
 			return out;
 		}
 

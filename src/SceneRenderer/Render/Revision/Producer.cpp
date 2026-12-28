@@ -80,84 +80,42 @@ namespace SceneRenderer
 
 		namespace
 		{
-			/**
-			 * @brief A slot's state class and colour range. Must route the same way as BuildDrawsCS does by object flags.
-			 * False when the slot has no pipeline in the set version, or no class call draws it, as with the forward family.
-			 */
-			bool SlotClassRange(const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, std::uint32_t a_slot, std::uint32_t& a_class,
-				std::uint32_t& a_range)
+			/** @brief Whether the colour segment's main, terrain or decal buckets draw a slot. False without a pipeline in the set version. */
+			bool SlotPlainDrawn(const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, std::uint32_t a_slot)
 			{
 				if (a_slot >= a_lookups.pipelines.size() || a_slot >= a_tables.pipelines.size())
 					return false;
 				const auto& entry = a_lookups.pipelines[a_slot];
 				const auto& key = a_tables.pipelines[a_slot];
-				if (entry.setIndex == Lookups::kNone || !(entry.key == key) || entry.setIndex >= a_indirect.classOf.size() || a_indirect.classOf[entry.setIndex] == kNoSetClass)
+				if (entry.setIndex == Lookups::kNone || !(entry.key == key) || entry.setIndex >= a_indirect.plainColour.size() || !a_indirect.plainColour[entry.setIndex].valid())
 					return false;
-				// The deferred ranges draw these keys, never a class call, and the CPU pipeline draws the forward family.
+				// The deferred ranges draw their families, and the CPU pipeline draws the forward one.
 				const std::uint32_t flags = key.rasterFlags;
-				if (Extensions::FamilyRules(flags).deferredRanges || (RasterForward(flags) && !RasterDecalGroup(flags)))
-					return false;
-				a_class = a_indirect.classOf[entry.setIndex] >> kSetClassShift;
-				if (const std::uint32_t group = RasterDecalGroup(flags))
-					a_range = ClassRangeOfSlot(group - 1);
-				else if (const std::uint32_t terrain = RasterTerrainGroup(flags))
-					a_range = ClassRangeOfSlot(kDecalGroups + terrain - 1);
-				else
-					a_range = kClassRangeMain;
-				return a_class < a_indirect.classes.size();
+				return !Extensions::FamilyRules(flags).deferredRanges && (!RasterForward(flags) || RasterDecalGroup(flags));
 			}
 
-			/** @brief Lay out a_plan's sub-ranges from their capacities, and fill its latch words. */
-			void LayOutSetClasses(const MainLayout& a_layout, const IndirectState& a_indirect, std::span<const std::array<bool, kDecalGroups>> a_decals,
-				std::span<const std::uint32_t> a_mainSets, std::span<const std::uint32_t> a_terrainSets,
-				std::span<const std::uint32_t> a_terrainGroups, std::span<const std::uint32_t> a_decalGroups, std::span<const std::uint64_t> a_decalPasses,
-				SetClassPlan& a_plan)
+			/** @brief Lay out a_plan's main, terrain and decal buckets from their set indices' capacities, and fill the map's sections. */
+			void LayOutSetClasses(const MainLayout& a_layout, const IndirectState& a_indirect, std::span<const std::uint32_t> a_mainSets,
+				std::span<const std::uint32_t> a_terrainSets, std::span<const std::uint32_t> a_terrainGroups, std::span<const std::uint32_t> a_decalGroups,
+				std::span<const std::uint64_t> a_decalPasses, SetClassPlan& a_plan)
 			{
-				auto& classes = a_plan.classes;
-				std::uint32_t keys = 0, main = 0, decals = 0;
-				std::array<std::uint32_t, kTerrainGroups> terrain{ a_layout.sequenceDraws, a_layout.sequenceDraws + a_layout.terrainCapacity[0] };
-				for (std::size_t c = 0; c < classes.size(); ++c) {
-					auto& ranges = classes[c].ranges;
-					classes[c].keyBase = keys;
-					classes[c].size = a_indirect.classes[c];
-					keys += classes[c].size;
-					ranges[kClassRangeMain].first = main;
-					main += ranges[kClassRangeMain].capacity;
-					for (std::uint32_t g = 0; g < kTerrainGroups; ++g) {
-						auto& range = ranges[ClassRangeOfSlot(kDecalGroups + g)];
-						range.first = terrain[g];
-						terrain[g] += range.capacity;
-					}
-				}
-				for (std::uint32_t g = 0; g < kDecalGroups; ++g)
-					for (std::size_t c = 0; c < classes.size(); ++c)
-						if (a_decals[c][g])
-							classes[c].ranges[ClassRangeOfSlot(g)] = { static_cast<std::uint32_t>(2ull * a_layout.sequenceDraws + std::uint64_t(decals++) * a_layout.sequenceDecals),
-								a_layout.sequenceDecals };
-				a_plan.decalRanges = decals;
-				a_plan.table.assign(kClassHeaderWords, 0u);
-				a_plan.table[0] = static_cast<std::uint32_t>(classes.size());
-				a_plan.table[1] = kClassRanges;
-				for (const auto& entry : classes) {
-					const std::size_t at = a_plan.table.size();
-					a_plan.table.resize(at + kClassWords, 0u);
-					a_plan.table[at] = entry.keyBase;
-					a_plan.table[at + 1] = entry.size;
-					for (std::uint32_t r = 0; r < kClassRanges; ++r) {
-						a_plan.table[at + 2 + 2 * r] = entry.ranges[r].first;
-						a_plan.table[at + 3 + 2 * r] = entry.ranges[r].capacity;
-					}
-				}
+				const std::size_t sets = a_indirect.plainColour.size();
 				a_plan.map.assign(kClassHeaderWords, 0u);
-				a_plan.map[0] = static_cast<std::uint32_t>(a_indirect.classOf.size());
-				a_plan.map.insert(a_plan.map.end(), a_indirect.classOf.begin(), a_indirect.classOf.end());
-				// Plain buckets for one range. Every set index in a class has a plain colour pipeline, or its build would have failed.
+				a_plan.map[0] = static_cast<std::uint32_t>(sets);
+				const auto section = [&](std::uint32_t a_header, const std::vector<std::uint32_t>& a_bucketOf, const std::vector<SetClassPlan::PlainBucket>& a_buckets) {
+					a_plan.map[a_header] = static_cast<std::uint32_t>(a_buckets.size());
+					a_plan.map.insert(a_plan.map.end(), a_bucketOf.begin(), a_bucketOf.end());
+					for (const auto& bucket : a_buckets) {
+						a_plan.map.push_back(bucket.first);
+						a_plan.map.push_back(bucket.capacity);
+					}
+				};
 				const auto plan = [&](std::span<const std::uint32_t> a_sets, std::span<const std::uint32_t> a_groups, std::span<std::uint32_t> a_firsts,
-									  std::uint32_t a_halves, std::vector<SetClassPlan::PlainBucket>& a_buckets, std::uint32_t a_count) {
+									  std::vector<SetClassPlan::PlainBucket>& a_buckets, std::uint32_t a_header) {
 					a_buckets.clear();
 					if (std::ranges::none_of(a_sets, [](std::uint32_t a_capacity) { return a_capacity != 0; }))
 						return;
-					std::vector<std::uint32_t> bucketOf(a_indirect.classOf.size(), kNoBucket);
+					std::vector<std::uint32_t> bucketOf(sets, kNoBucket);
 					for (std::uint32_t g = 0; g < a_firsts.size(); ++g)
 						for (std::uint32_t set = 0; set < a_sets.size(); ++set) {
 							const std::uint32_t group = a_groups.empty() ? 0u : a_groups[set];
@@ -165,30 +123,24 @@ namespace SceneRenderer
 								continue;
 							bucketOf[set] = static_cast<std::uint32_t>(a_buckets.size());
 							a_buckets.push_back({ set, a_firsts[g], a_sets[set], group });
-							a_firsts[g] += a_halves * a_sets[set];
+							a_firsts[g] += a_sets[set];
 						}
-					a_plan.map[a_count] = static_cast<std::uint32_t>(a_buckets.size());
-					a_plan.map.insert(a_plan.map.end(), bucketOf.begin(), bucketOf.end());
-					for (const auto& bucket : a_buckets) {
-						a_plan.map.push_back(bucket.first);
-						a_plan.map.push_back(bucket.capacity);
-					}
+					section(a_header, bucketOf, a_buckets);
 				};
-				// The forward section has no buckets: the CPU pipeline's forward site draws the forward family.
 				std::array<std::uint32_t, 1> mainFirst{ 0u };
 				std::array<std::uint32_t, kTerrainGroups> terrainFirsts{ a_layout.sequenceDraws, a_layout.sequenceDraws + a_layout.terrainCapacity[0] };
-				plan(a_mainSets, {}, mainFirst, 1, a_plan.main, 2);
+				plan(a_mainSets, {}, mainFirst, a_plan.main, 1);
 				// The buckets whose foliage compute passes light. The passes' tables have room for the first of them.
 				const std::size_t mainRows = a_plan.map.size() - 2 * a_plan.main.size();
 				for (std::size_t b = 0; b < std::min<std::size_t>(a_plan.main.size(), FoliageLayout::kBuckets); ++b)
 					if (LightsFoliage(a_indirect, a_plan.main[b].set))
 						a_plan.map[mainRows + 2 * b + 1] |= FoliageLayout::kMainBucketFoliage;
-				plan(a_terrainSets, a_terrainGroups, terrainFirsts, 1, a_plan.terrain, 3);
-				// Decal buckets take two decal sub-ranges per set index, after the classes' ones.
+				plan(a_terrainSets, a_terrainGroups, terrainFirsts, a_plan.terrain, 2);
+				// A decal bucket takes two decal sub-ranges: BuildDraws appends to the first, and the sort writes the second, which is drawn.
 				a_plan.decals.clear();
+				a_plan.decalRanges = 0;
 				if (std::ranges::any_of(a_decalGroups, [](std::uint32_t a_group) { return a_group != 0; })) {
-					std::vector<std::uint32_t> bucketOf(a_indirect.classOf.size(), kNoBucket);
-					std::uint32_t ranges = decals;
+					std::vector<std::uint32_t> bucketOf(sets, kNoBucket);
 					// The engine draws a group's passes in ascending pass order, so a face's paint goes under its brows and beard.
 					std::vector<std::uint32_t> order;
 					for (std::uint32_t set = 0; set < a_decalGroups.size(); ++set)
@@ -197,17 +149,12 @@ namespace SceneRenderer
 					std::ranges::sort(order, {}, [&](std::uint32_t a_set) { return std::tuple{ a_decalGroups[a_set], a_decalPasses[a_set], a_set }; });
 					for (const std::uint32_t set : order) {
 						bucketOf[set] = static_cast<std::uint32_t>(a_plan.decals.size());
-						a_plan.decals.push_back({ set, static_cast<std::uint32_t>(2ull * a_layout.sequenceDraws + std::uint64_t(ranges) * a_layout.sequenceDecals),
+						a_plan.decals.push_back({ set,
+							static_cast<std::uint32_t>(2ull * a_layout.sequenceDraws + std::uint64_t(a_plan.decalRanges) * a_layout.sequenceDecals),
 							a_layout.sequenceDecals, a_decalGroups[set] });
-						ranges += 2;
+						a_plan.decalRanges += 2;
 					}
-					a_plan.decalRanges = ranges;
-					a_plan.map[4] = static_cast<std::uint32_t>(a_plan.decals.size());
-					a_plan.map.insert(a_plan.map.end(), bucketOf.begin(), bucketOf.end());
-					for (const auto& bucket : a_plan.decals) {
-						a_plan.map.push_back(bucket.first);
-						a_plan.map.push_back(bucket.capacity);
-					}
+					section(3, bucketOf, a_plan.decals);
 				}
 			}
 		}
@@ -224,10 +171,9 @@ namespace SceneRenderer
 				for (auto& range : a_plan.deferred)
 					range.clear();
 				const auto slots = static_cast<std::uint32_t>(std::min(a_layout.slotCapacity.size(), a_tables.pipelines.size()));
-				const auto sets = static_cast<std::uint32_t>(a_indirect.classOf.size());
+				const auto sets = static_cast<std::uint32_t>(a_indirect.plainColour.size());
 				std::uint64_t first = std::uint64_t(a_layout.sequenceDraws) + a_layout.terrainCapacity[0] + a_layout.terrainCapacity[1];
-				std::uint32_t countWord = static_cast<std::uint32_t>(a_plan.classes.size()) * kClassRanges +
-				                          static_cast<std::uint32_t>(a_plan.main.size() + a_plan.terrain.size() + a_plan.decals.size());
+				std::uint32_t countWord = static_cast<std::uint32_t>(a_plan.main.size() + a_plan.terrain.size() + a_plan.decals.size());
 				std::uint32_t missing = kNoBucket, missingRange = 0;
 				for (std::uint32_t r = 0; r < kDeferredRanges; ++r) {
 					auto& buckets = a_plan.deferred[r];
@@ -282,40 +228,33 @@ namespace SceneRenderer
 		void PlanSetClasses(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, SetClassPlan& a_out)
 		{
 			a_out = {};
-			a_out.classes.resize(a_indirect.classes.size());
-			std::vector<std::array<bool, kDecalGroups>> decals(a_indirect.classes.size());
-			std::vector<std::uint32_t> mainSets(a_indirect.classOf.size(), 0u), terrainSets(a_indirect.classOf.size(), 0u),
-				terrainGroups(a_indirect.classOf.size(), 0u), decalGroups(a_indirect.classOf.size(), 0u);
-			std::vector<std::uint64_t> decalPasses(a_indirect.classOf.size(), ~0ull);
+			const std::size_t sets = a_indirect.plainColour.size();
+			std::vector<std::uint32_t> mainSets(sets, 0u), terrainSets(sets, 0u), terrainGroups(sets, 0u), decalGroups(sets, 0u);
+			std::vector<std::uint64_t> decalPasses(sets, ~0ull);
 			const auto slots = static_cast<std::uint32_t>(std::min(a_layout.slotCapacity.size(), a_tables.pipelines.size()));
 			for (std::uint32_t p = 0; p < slots; ++p) {
-				std::uint32_t c = 0, r = 0;
-				if (!SlotClassRange(a_lookups, a_tables, a_indirect, p, c, r))
+				if (!SlotPlainDrawn(a_lookups, a_tables, a_indirect, p))
 					continue;
-				if (r >= ClassRangeOfSlot(0) && r < ClassRangeOfSlot(kDecalGroups)) {
-					decals[c][r - ClassRangeOfSlot(0)] = true;
-					const std::uint32_t set = a_lookups.pipelines[p].setIndex;
-					decalGroups[set] = r - ClassRangeOfSlot(0) + 1;
+				// Must route the same way as BuildDrawsCS does by object flags.
+				const auto& key = a_tables.pipelines[p];
+				const std::uint32_t set = a_lookups.pipelines[p].setIndex;
+				if (const std::uint32_t decal = RasterDecalGroup(key.rasterFlags)) {
+					decalGroups[set] = decal;
 					// The engine's Effect passes are numbered below the Lighting ones.
-					const auto& key = a_tables.pipelines[p];
 					decalPasses[set] = std::min(decalPasses[set], (std::uint64_t(key.rasterFlags & kRasterEffect ? 0u : 1u) << 32) | key.passDescriptor);
-				} else
-					a_out.classes[c].ranges[r].capacity += a_layout.slotCapacity[p];
-				if (r == kClassRangeMain)
-					mainSets[a_lookups.pipelines[p].setIndex] += a_layout.slotCapacity[p];
-				else if (r >= ClassRangeOfSlot(kDecalGroups) && r < ClassRangeOfSlot(kDecalGroups + kTerrainGroups)) {
-					const std::uint32_t set = a_lookups.pipelines[p].setIndex;
+				} else if (const std::uint32_t terrain = RasterTerrainGroup(key.rasterFlags)) {
 					terrainSets[set] += a_layout.slotCapacity[p];
-					terrainGroups[set] = r - ClassRangeOfSlot(kDecalGroups) + 1;
-				}
+					terrainGroups[set] = terrain;
+				} else
+					mainSets[set] += a_layout.slotCapacity[p];
 			}
-			LayOutSetClasses(a_layout, a_indirect, decals, mainSets, terrainSets, terrainGroups, decalGroups, decalPasses, a_out);
+			LayOutSetClasses(a_layout, a_indirect, mainSets, terrainSets, terrainGroups, decalGroups, decalPasses, a_out);
 			PlanDeferredRanges(a_layout, a_lookups, a_tables, a_indirect, a_out);
 			static std::atomic<std::uint64_t> lastBuckets{ ~0ull };
 			const std::uint64_t buckets = std::uint64_t(a_out.main.size()) | (std::uint64_t(a_out.terrain.size()) << 16) | (std::uint64_t(a_out.decals.size()) << 32);
 			if (lastBuckets.exchange(buckets, std::memory_order_relaxed) != buckets)
 				logger::info("[DCLF] plain buckets: main {}, terrain {}, decals {} (of {} set indices, {} with main slots)", a_out.main.size(),
-					a_out.terrain.size(), a_out.decals.size(), a_indirect.classOf.size(),
+					a_out.terrain.size(), a_out.decals.size(), sets,
 					std::ranges::count_if(mainSets, [](std::uint32_t a_capacity) { return a_capacity != 0; }));
 		}
 
@@ -354,8 +293,7 @@ namespace SceneRenderer
 			if (a_depthOnly)
 				add(a_resources.retestDispatch.get(), sizeof(kRetestDispatchReset), 0);
 			if (!a_depthOnly) {
-				add(a_resources.count.get(), 4 * sizeof(std::uint32_t), kCountDecalGroupWord * sizeof(std::uint32_t));
-				add(a_resources.count.get(), sizeof(std::uint32_t), kCountDecalLayerWord * sizeof(std::uint32_t));
+				add(a_resources.count.get(), 2 * sizeof(std::uint32_t), kCountDecalsCulledWord * sizeof(std::uint32_t));
 				add(a_resources.count.get(), kTerrainGroups * sizeof(std::uint32_t), kCountTerrainGroupWord * sizeof(std::uint32_t));
 				add(a_resources.count.get(), 2 * sizeof(std::uint32_t), kCountClassUnplannedWord * sizeof(std::uint32_t));
 				add(a_resources.count.get(), 4 * sizeof(std::uint32_t), kCountDeferredTestedWord * sizeof(std::uint32_t));
@@ -426,8 +364,6 @@ namespace SceneRenderer
 			// may hold more draws, and the commit would find the shape short. The depth segment uses plain bucketed draws instead.
 			if (!a_in.depthOnly) {
 				frame->classPlan = a_in.classPlan;
-				if (a_in.classPlan)
-					frame->classes = a_in.classPlan->classes;
 				frame->terrainCapacity = a_in.terrainCapacity;
 				frame->forwardCapacity = a_in.forwardCapacity;
 				frame->refractionCapacity = a_in.refractionCapacity;
@@ -774,7 +710,7 @@ namespace SceneRenderer
 		const auto& latches = producer.latches;
 		if (inputs.scene)
 			RequireSceneTables(a_build, *inputs.scene, tables);
-		// Must come before RequireMain, which lays out sub-ranges by its state classes.
+		// Must come before RequireMain, which lays out a bucket per set index.
 		a_make.indirect = a_make.catalog ? GetIndirectState(*a_make.catalog) : IndirectState{};
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)
 			a_make.familyOn[d] = CatalogFamilyPipelines(a_make.catalog, static_cast<Api::DrawFamily>(d), a_make.familyPipelines[d]);

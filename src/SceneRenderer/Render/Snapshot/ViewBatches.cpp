@@ -222,7 +222,6 @@ namespace SceneRenderer::Draws
 			::RenderGraph::Fatal("DCLF view batches", fmt::format("version {} of the sequences failed: {}", done->write, done->error));
 		}
 		building->sequencesVersion = done->version;
-		building->sequencesAddress = done->version->lease->address;
 		// Not a raw ref, because the CPU sites declare the sequences and the frame publishes their version.
 		building->sequencesRef = SequencesRefOf(*done->version);
 		set = std::move(building);

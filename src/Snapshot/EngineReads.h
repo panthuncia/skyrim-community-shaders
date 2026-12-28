@@ -54,13 +54,13 @@ namespace Snapshot::EngineReads
 
 	/** @brief The frame kinds the counters split by, RenderGraph::Frame::Kind's values. */
 	inline constexpr std::uint32_t kKinds = 5;
-	/** @brief Each frame kind's key in the detectors' tables and test reports, by RenderGraph::Frame::Kind value. */
+	/** @brief Each frame kind's key in the detectors' tables, by RenderGraph::Frame::Kind value. */
 	inline constexpr std::array<const char*, kKinds> kKindKeys{ "world", "frozen_world", "main_menu", "loading", "bink" };
 	/** @brief 0 for the thread that began the current frame, 1 for any other. */
 	inline constexpr std::uint32_t kThreads = 2;
 
 	/**
-	* @brief The parts of a native world frame the render thread runs, for the render-half counts: Record is the skeleton driver's
+	* @brief The parts of a native world frame the render thread runs, for the render-half counts: Record is CS's frame driver's
 	* render half (RecordFrame and every stage it records), FrameEnd the Present hook's body.
 	*/
 	enum class Half : std::uint8_t
@@ -103,7 +103,7 @@ namespace Snapshot::EngineReads
 		std::atomic<std::uint64_t> ui{ 0 };          // live reads made inside the ImGui frame (also counted in live)
 		std::atomic<std::uint64_t> half[kHalves]{};  // live reads outside the ImGui frame inside a RenderHalfScope in world frames (also counted in live)
 		std::atomic<std::uint64_t> frameStart{ 0 };  // live reads made inside a FrameStartScope (also counted in live)
-		std::atomic<bool> warned{ false };           // a live camera read in native's record half was logged
+		std::atomic<bool> warned{ false };           // a live camera read in the record half was logged
 		std::atomic<bool> misplaced{ false };        // a live read was Misplaced (development builds)
 		std::atomic<std::uint64_t> live[kThreads][kKinds]{};
 	};

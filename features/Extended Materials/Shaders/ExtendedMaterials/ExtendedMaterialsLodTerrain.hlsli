@@ -16,7 +16,8 @@
 
 ORG_HEADER_SRV(Texture2D<uint4>, LodTerrainData, 27)
 
-// The constants are a buffer of float4 rows (t33): Drawcall Limit Fix's draws keep b13 for their frame block. Rows, not one structure: a structure this size is over D3D's 2048-byte stride limit.
+// The constants are a buffer of float4 rows (t33): Drawcall Limit Fix's draws keep b13 for their frame block. Rows, not
+// one structure: a structure this size is over D3D's 2048-byte stride limit.
 ORG_HEADER_SRV(StructuredBuffer<float4>, LodTerrainConstants, 33)
 #define LodTerrainWindow LodTerrainConstants[0]
 #define LodTerrainCell asint(LodTerrainConstants[1])
@@ -64,8 +65,7 @@ bool LodTerrainQuad(int2 quad, uint2 v, out int2 vertexTexel, out uint2 slices)
 
 /// Terrain surface height and geometric normal at absolute `world` from the LAND vertex heights, bilinear over the
 /// 128-unit grid; false where the cell is not loaded or has no heights.
-/// shortcut: bilinear, where the engine mesh is two triangles per grid square; within a unit or two on steep
-/// slopes, so match the triangle split if blends visibly float.
+/// Bilinear, where the engine mesh is two triangles per grid square: within a unit or two on steep slopes.
 bool LodTerrainElevation(float2 world, out float z, out float3 normal)
 {
 	z = 0.0;
@@ -104,7 +104,7 @@ bool LodTerrainElevation(float2 world, out float z, out float3 normal)
 #define EM_LOD_TERRAIN_SNAP_FADE_CELLS 2.0
 // A vertex hanging farther than this below the LAND is a block's skirt, not its surface: above the height error of LOD
 // surfaces, below the skirt depth of LOD generators.
-// shortcut: skirts shallower than this still flatten; mark skirt vertices in the mesh if a generator makes them.
+// Skirts shallower than this still flatten.
 #define EM_LOD_TERRAIN_SKIRT_DEPTH 128.0
 
 /// World-space z offset that moves LOD land vertex `world` (camera-relative) onto the LAND surface, so the LOD edge

@@ -16,7 +16,6 @@
  * present's copy go through it. Each submission lists the graph resources it uses, and its barriers come from the same ledgers
  * the graphs use, so the next graph starts from the right state. It always starts with a full memory barrier, since work it
  * records on untracked resources moves them itself and the ledgers do not see that.
- * Includers must include <rhi_interop_vulkan.h> first, so volk precedes any Vulkan header.
  */
 namespace RenderGraph::ExternalWork
 {

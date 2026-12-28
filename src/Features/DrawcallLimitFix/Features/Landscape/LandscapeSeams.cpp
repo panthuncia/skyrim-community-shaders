@@ -48,7 +48,6 @@ namespace DCLF::Features::Landscape
 			std::shared_ptr<const void> sealed;
 			std::uint64_t version = 0;  // value's (LandscapeSeamsDrawn)
 			bool complete = false;
-			bool waiting = false;  // a new source's textures are asked for and the last complete value is drawn
 		};
 		// The quad data's slot in the shading row. It names a quad table row, not a descriptor.
 		constexpr std::size_t kDataSlot = 1;
@@ -301,7 +300,6 @@ namespace DCLF::Features::Landscape
 			// A rebuild gives the quad new resources. Until every texture of the new source is bound, the quad keeps its last complete
 			// value, which still holds the old resources.
 			if (!valid && previous.complete && sameGeometry && !inserted && (sourceChanged || viewsChanged)) {
-				previous.waiting = true;
 				++heldSources;
 				a_capture.Put(a_slot, previous.value, previous.sealed);
 				return true;
@@ -340,7 +338,6 @@ namespace DCLF::Features::Landscape
 				drawnMoved = true;
 			}
 			previous.complete = valid;
-			previous.waiting = false;
 			if (valid) {
 				previous.value = value;
 				previous.sealed = sealed;

@@ -4,7 +4,6 @@
 // plain draws and the frame slot addresses a draw pass pushes. Also the common passes a feature's epoch is made of: latched
 // copies, the latched BuildDraws dispatch and the shadow index pool copies. Self-contained so feature passes can include it.
 
-// volk must come before every Vulkan header, so Main/Resources.h goes first.
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRef.h"
 #include "SceneRenderer/Api/Passes.h"

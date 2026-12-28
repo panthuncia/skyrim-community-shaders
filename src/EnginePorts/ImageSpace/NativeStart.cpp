@@ -136,7 +136,7 @@ namespace RenderGraph::Engine::ImageSpace
 					const auto effect = NativePost::EffectIndex(Effects::ISWaterDisplacementClearSimulation);
 					StepSource::SetRows(NativePost::RowsOf(effect));
 					const ArmedStep armed(effect, ShaderOf(effect));
-					TakeStartStep(effect, false, {});
+					TakeStartStep(effect, {});
 					if (start.outcome != StartOutcome::Waits) {
 						waiting.clear = false;
 						a_simulation.newest = RE::RENDER_TARGET::kWATER_DISPLACEMENT;
@@ -170,7 +170,7 @@ namespace RenderGraph::Engine::ImageSpace
 							continue;
 						}
 					}
-					TakeStartStep(effect, false, {});
+					TakeStartStep(effect, {});
 					if (start.outcome == StartOutcome::Waits)
 						break;
 					if (start.outcome == StartOutcome::Staged && !ripple)
@@ -199,7 +199,7 @@ namespace RenderGraph::Engine::ImageSpace
 					StepSource::SetRows(rows);
 					const ArmedStep armed(effect, ShaderOf(effect));
 					NativeSteps::Get().flowSource = copy.source.get();
-					TakeStartStep(effect, true, { (copy.region[2] + 7) >> 3, (copy.region[3] + 7) >> 3, 1 });
+					TakeStartStep(effect, { (copy.region[2] + 7) >> 3, (copy.region[3] + 7) >> 3, 1 });
 					return start.outcome != StartOutcome::Waits;
 				});
 				start.scope = WorldScope::None;
@@ -219,7 +219,7 @@ namespace RenderGraph::Engine::ImageSpace
 					if (const char* why = NativeSteps::BuildShape(a_mask.quad.get(), NativeSteps::Get().sprite))
 						Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::PreDepth, fmt::format("the native underwater mask has no quad: {}", why));
 					else {
-						TakeStartStep(effect, false, {});
+						TakeStartStep(effect, {});
 						start.maskDrawn |= start.outcome == StartOutcome::Staged;
 					}
 				}

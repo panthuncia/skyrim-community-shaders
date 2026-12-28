@@ -9,11 +9,11 @@
 * - the input set: keyframed-body drives (SE 76268 / AE 78100) from any thread but the stepping one go into an input set.
 *   The stepping thread applies the set at the next step's start, so each drive uses the step time of the step that integrates it.
 *   A lane step's time inputs are kept and put back at its step's start.
-* - the tail's step: in an overlapped lane step the Havok step leaves the lane pass's wait and heads the overlapped
-*   tail (Simulation::Lane). The step starts once the next main pass's player phase has ended, the main thread sleeps in the
+* - the tail's step: in an overlapped lane step the Havok step leaves the lane pass's wait and heads the overlapped tail
+*   (Simulation::Lane). The step starts once the next main pass's player phase has ended, the main thread sleeps in the
 *   update-rate cap, or a join waits. The main thread's player phase and main tick never run beside the step proper: the step
-*   waits for them, and they wait for it. Below 8 CPUs, outside native, and while a Havok plugin that is not checked
-*   is loaded (Compat::UncheckedHavokMods), no lane step is overlapped: each runs whole inside its pass.
+*   waits for them, and they wait for it. Below 8 CPUs, and while a Havok plugin that is not checked is loaded
+*   (Compat::UncheckedHavokMods), no lane step is overlapped: each runs whole inside its pass.
 *   Contact results written on the step's thread (the player's water state and underwater camera, collision damage and trap
 *   hits on the player, telekinesis contacts) reach game code at the join, up to one lane period (16.7 ms at 60 Hz) later than
 *   without the lane.

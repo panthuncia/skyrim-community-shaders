@@ -1,10 +1,6 @@
 #include "SunRaysPasses.h"
 
 #include "RenderGraph/Fatal.h"
-#include "Utils/Switches.h"
-
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
 
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "Features/CloudShadows.h"

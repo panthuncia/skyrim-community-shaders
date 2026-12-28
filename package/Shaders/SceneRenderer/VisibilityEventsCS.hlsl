@@ -38,7 +38,6 @@ static const uint kHeaderWords = 4;
 static const uint kKindRoot = 0;
 static const uint kKindObject = 1;
 static const uint kBitVisible = 1u << 0;     // root InView, or an object stamped and not fade-hidden
-static const uint kBitInMargin = 1u << 1;    // reserved for widened planes, not produced yet
 static const uint kBitVerdict = 1u << 2;     // FadeStateCS updated the root's listing this frame
 static const uint kBitFadeHidden = 1u << 3;  // an object stamped in view but dropped by its root's fade
 // A reported word: the bits, and the reset epoch above them.
