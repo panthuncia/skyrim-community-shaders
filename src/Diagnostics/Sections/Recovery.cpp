@@ -247,6 +247,7 @@ namespace Diagnostics::Sections::Recovery
 		void WriteFound(Capture::Writer& a_writer, const Found& a_found)
 		{
 			nlohmann::ordered_json files = nlohmann::ordered_json::array();
+			WriteVariantLists(a_writer);
 			for (const auto& log : a_found.logs)
 				CopyIn(a_writer, log, "logs/" + ToUtf8(log.filename()));
 			for (const auto& name : { "CommunityShaders-DCLF.ini", "CommunityShaders.env" })

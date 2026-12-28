@@ -89,6 +89,7 @@ Text files have the profile path replaced with `%USERPROFILE%`, and a Documents 
 | `compat.txt`                                          | The [compatibility monitor's](./dclf-validation.md#the-compatibility-monitor) report, when it is on                                                                                                                                                                                                                                |
 | `amd/`, `intel/`                                      | [GPU captures](#amd-and-intel-gpu-captures)                                                                                                                                                                                                                                                                                        |
 | `screenshot.png`, `logs/`                             | The anchor frame's picture; the logs, `CommunityShaders-DCLF.ini`, `CommunityShaders.env` and hang reports                                                                                                                                                                                                                         |
+| `shader-variants/`                                    | The [shaders and pipelines](./shader-cache.md#what-players-met-that-the-package-lacks) the player's game used                                                                                                                                                                                                                      |
 
 ## AMD and Intel GPU captures
 
@@ -237,7 +238,7 @@ builds, size and upscaler changes, skipped epochs, long frames), `frames.csv` (t
 ## After a crash, a hang or a lost device
 
 Nothing new runs in a crash handler. Each session leaves the note `CommunityShaders.session` beside the log and deletes it when it closes. A start
-that finds one looks for what that session left (`src/Diagnostics/Sections/Recovery.h`), and the menu offers "Package its logs". That zip has `logs/`,
+that finds one looks for what that session left (`src/Diagnostics/Sections/Recovery.h`), and the menu offers "Package its logs". That zip has `logs/`, `shader-variants/`,
 `faults/` (dumps, hang reports, GPU files) and `cut-off/` (unfinished captures); `recovered` in its manifest says how the session ended. A dump is
 memory, so the profile path in it is not replaced.
 

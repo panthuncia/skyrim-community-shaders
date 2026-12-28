@@ -25,6 +25,7 @@
 #include "RenderGraph/ShaderHazards.h"
 #include "RenderGraphRuntimeInternal.h"
 #include "Scheduling/EngineJobs.h"
+#include "Utils/CompiledShaders.h"
 
 namespace
 {
@@ -462,6 +463,7 @@ void RenderGraphRuntime::StartShaderCompiler()
 		check = RenderGraph::MakeShaderHazardCheck(*impl->shaderCompiler);
 #	endif
 		check = RenderGraph::PassCapture::Inspect(std::move(check));
+		check = Util::CompiledShaders::Inspect(std::move(check));
 		if (check)
 			impl->shaderCompiler->Inspect(std::move(check));
 	}

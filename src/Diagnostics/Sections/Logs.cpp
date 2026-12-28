@@ -1,8 +1,9 @@
 // logs/: CommunityShaders.log, the switch files, the watchdog's hang reports, and the logs and device fault dump of DXVK, which draws
-// what other plugins ask of D3D11.
+// what other plugins ask of D3D11. shader-variants/: what the game used that a package could ship.
 
 #include "SectionsInternal.h"
 
+#include "Utils/CompiledShaders.h"
 #include "Utils/FileSystem.h"
 #include "Utils/Format.h"
 
@@ -21,6 +22,7 @@ namespace Diagnostics::Sections
 		public:
 			void Write(Capture::Writer& a_writer) override
 			{
+				WriteVariantLists(a_writer);
 				const auto folder = logger::log_directory();
 				if (!folder)
 					return;
@@ -70,6 +72,17 @@ namespace Diagnostics::Sections
 		if (size <= kLogHead + kLogTail)
 			return read(0, size);
 		return read(0, kLogHead) + fmt::format("\n\n[... {} bytes left out by the capture ...]\n\n", size - kLogHead - kLogTail) + read(size - kLogTail, kLogTail);
+	}
+
+	void WriteVariantLists(Capture::Writer& a_writer)
+	{
+		for (const auto& path : Util::CompiledShaders::VariantLists()) {
+			const auto target = "shader-variants/" + Util::PathHelpers::ToUtf8(path.filename());
+			if (auto text = ReadClipped(path))
+				a_writer.Text(target, std::move(*text));
+			else
+				a_writer.Note(target, "failed: could not read it");
+		}
 	}
 
 	void RegisterLogs() { Capture::Register({ .name = "logs/", .stage = Capture::Stage::Finish, .order = 100 }, std::make_unique<Logs>()); }
