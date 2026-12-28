@@ -96,20 +96,6 @@ namespace
 		static inline REL::Relocation<Arg(Arg, Arg, Arg, Arg)> func;
 	};
 
-	/** @brief The one rel32 call to a_target in [a_function, a_function + a_length), or 0 if there is none or more than one. */
-	std::uintptr_t FindOnlyCall(std::uintptr_t a_function, std::size_t a_length, std::uintptr_t a_target)
-	{
-		std::uintptr_t found = 0;
-		for (std::uintptr_t at = a_function; at + 5 <= a_function + a_length; ++at) {
-			if (Util::VersionedRelocation::IsCallTo(at, a_target)) {
-				if (found)
-					return 0;
-				found = at;
-			}
-		}
-		return found;
-	}
-
 	/** @brief The first rel32 call to a_target in [a_function, a_function + a_length), or 0. */
 	std::uintptr_t FindFirstCall(std::uintptr_t a_function, std::size_t a_length, std::uintptr_t a_target)
 	{
@@ -123,6 +109,8 @@ namespace
 
 void ReferencesMapLockFix::Install()
 {
+	using Util::VersionedRelocation::FindOnlyCall;
+
 	const bool ae = REL::Module::IsAE();
 	const auto take = REL::RelocationID(35003, 35909).address();
 	// The cell take is about 0x1a0 bytes on SE and 0x350 on AE; the changes map lookup comes after the list leaves the map.

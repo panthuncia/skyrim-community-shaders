@@ -74,6 +74,11 @@ AE_BOTH = ("ae", "ae17")
 # Bare REL::ID(n) uses: (file, id) -> the runtimes that reach the lookup, read from the branch around it.
 BARE_IDS = {
     ("src/EngineFixes/CellFreeDeferFix.cpp", 18437): ("se",),  # ClearDataSE, written only when not IsAE()
+    ("src/EngineFixes/IdleTimersLockFix.cpp", 39004): AE_BOTH,  # inside if (ae)
+    ("src/EngineFixes/IdleTimersLockFix.cpp", 24603): AE_BOTH,  # inside if (ae)
+    ("src/EngineFixes/IdleTimersLockFix.cpp", 10854): AE_BOTH,  # inside if (ae)
+    ("src/EngineFixes/IdleTimersLockFix.cpp", 68163): AE_BOTH,  # inside if (ae)
+    ("src/EngineFixes/IdleTimersLockFix.cpp", 38049): ("se",),  # the else of if (ae)
     ("src/EngineFixes/ReferencesMapLockFix.cpp", 18243): AE_BOTH,  # inside IsAE()
     ("src/EngineFixes/ReferencesMapLockFix.cpp", 35570): AE_BOTH,  # inside IsAE()
     ("src/EngineFixes/ReferencesMapLockFix.cpp", 35604): AE_BOTH,  # inside IsAE()
