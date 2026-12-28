@@ -77,7 +77,7 @@ namespace DCLF::Integrations::InteriorSun
 		bool HoldCascades()
 		{
 			const auto& sun = globals::features::interiorSun;
-			return sun.loaded && sun.settings.StabilizeShadows && sun.isInteriorWithSun.load(std::memory_order_relaxed);
+			return sun.loaded && sun.settings.StabilizeShadows.Adopted() && sun.isInteriorWithSun.load(std::memory_order_relaxed);
 		}
 
 		// Force Double-Sided Rendering. A sunlit interior keeps both sets of pipelines, so the setting changes without a hitch there, and
