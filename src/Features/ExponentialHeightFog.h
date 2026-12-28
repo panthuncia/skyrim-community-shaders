@@ -135,6 +135,23 @@ public:
 	/** @brief Reports whether height fog contributes in the current scene. */
 	bool IsActive() const { return loaded && settings.enabled && !IsSuppressed() && !IsHiddenInWorldMap(); }
 
+	/** @brief The inputs a volumetric fog pass may sample: the bits of a grid's flags. The VolumetricFogHas... macros in VolumetricFogCSCommon.hlsli test the same bits. */
+	enum VolumetricFogInput : std::uint32_t
+	{
+		kFogDirectionalShadowMap = 1u << 0,
+		kFogConservativeDepth = 1u << 1,
+		kFogIBL = 1u << 2,
+		kFogSkylighting = 1u << 3,
+		kFogPrevConservativeDepth = 1u << 4,
+		kFogLocalLights = 1u << 5,
+		kFogLocalShadowCache = 1u << 6,
+		kFogEngineLocalShadows = 1u << 7,
+		kFogTerrainShadows = 1u << 8,
+		kFogCloudShadows = 1u << 9,
+		kFogPhysSkyTransmittance = 1u << 10,
+		kFogPhysSkyShadowVolume = 1u << 11,
+	};
+
 	/** @brief The volumetric fog passes' constants, latched (the shaders' VolumetricFogConstants). */
 	struct VolumetricFogCB
 	{

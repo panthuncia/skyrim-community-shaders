@@ -396,14 +396,14 @@ ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const
 	};
 
 	const uint32_t sharedFlags =
-		(a_inputs.directionalShadow ? 1u : 0u) |
-		(a_inputs.depth ? 2u : 0u) |
-		(a_inputs.ibl ? 4u : 0u) |
-		(a_inputs.skylighting ? 8u : 0u) |
-		(a_inputs.terrainShadows ? 256u : 0u) |
-		(a_inputs.cloudShadows ? 512u : 0u) |
-		(a_inputs.physSkyTransmittance ? 1024u : 0u) |
-		(a_inputs.physSkyShadowVolume ? 2048u : 0u);
+		(a_inputs.directionalShadow ? kFogDirectionalShadowMap : 0u) |
+		(a_inputs.depth ? kFogConservativeDepth : 0u) |
+		(a_inputs.ibl ? kFogIBL : 0u) |
+		(a_inputs.skylighting ? kFogSkylighting : 0u) |
+		(a_inputs.terrainShadows ? kFogTerrainShadows : 0u) |
+		(a_inputs.cloudShadows ? kFogCloudShadows : 0u) |
+		(a_inputs.physSkyTransmittance ? kFogPhysSkyTransmittance : 0u) |
+		(a_inputs.physSkyShadowVolume ? kFogPhysSkyShadowVolume : 0u);
 
 	VolumetricFogCB cb{};
 	cb.gridSizeAndFlags = {
@@ -411,10 +411,10 @@ ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const
 		gridSize.y,
 		gridSize.z,
 		sharedFlags |
-			(a_inputs.depth && a_inputs.historyValid && a_inputs.depthHistory ? 16u : 0u) |
-			(a_inputs.localLights ? 32u : 0u) |
-			(a_inputs.localShadows ? 64u : 0u) |
-			(a_inputs.engineLocalShadows ? 128u : 0u)
+			(a_inputs.depth && a_inputs.historyValid && a_inputs.depthHistory ? kFogPrevConservativeDepth : 0u) |
+			(a_inputs.localLights ? kFogLocalLights : 0u) |
+			(a_inputs.localShadows ? kFogLocalShadowCache : 0u) |
+			(a_inputs.engineLocalShadows ? kFogEngineLocalShadows : 0u)
 	};
 	cb.invGridSizeAndNearFade = float4{
 		1.0f / static_cast<float>(gridSize.x),
@@ -429,7 +429,7 @@ ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const
 		farGridSize.y,
 		farGridSize.z,
 		sharedFlags |
-			(a_inputs.depth && a_inputs.historyValidFar && a_inputs.depthHistoryFar ? 16u : 0u)
+			(a_inputs.depth && a_inputs.historyValidFar && a_inputs.depthHistoryFar ? kFogPrevConservativeDepth : 0u)
 	};
 	cb.farInvGridSizeAndNearFade = float4{
 		1.0f / static_cast<float>(farGridSize.x),
