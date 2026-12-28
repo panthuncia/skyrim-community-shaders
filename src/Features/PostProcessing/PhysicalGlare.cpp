@@ -485,7 +485,7 @@ PhysicalGlare::GlareCB PhysicalGlare::BuildConstants(const Settings& a_effective
 		.PaddingRatio = a_effective.PaddingRatio,
 		.ScreenWidth = a_width,
 		.ScreenHeight = a_height,
-		.ChannelIndex = 0,
+		.Padding = 0,
 		.FresnelExponent = a_effective.FresnelExponent,
 		.ChromaticSpread = a_effective.ChromaticSpread,
 		.ApertureSize = 1.0f / std::max(a_effective.FStop, 1.0f),

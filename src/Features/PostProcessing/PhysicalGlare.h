@@ -116,8 +116,8 @@ struct PhysicalGlare : public PostProcessFeature
 		float ScreenWidth;
 		float ScreenHeight;
 
-		// --- Row 3: Channel + optical ---
-		uint ChannelIndex;
+		// --- Row 3: Optical ---
+		uint Padding;
 		float FresnelExponent;
 		float ChromaticSpread;
 		float ApertureSize;

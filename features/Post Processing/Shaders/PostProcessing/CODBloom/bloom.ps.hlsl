@@ -3,14 +3,9 @@
 /// http://www.iryoku.com/next-generation-post-processing-in-call-of-duty-advanced-warfare
 ///
 /// Fullscreen-triangle bloom chain. Each mip pass renders into its target mip
-/// with a viewport sized to that mip. The upsample accumulation is done by
-/// fixed-function blending: the PS emits the upsample contribution scaled by
-/// UpsampleMult and the blend stage adds it to the destination mip
-/// pre-multiplied by CurrentMipMult (SrcBlend = ONE, DestBlend = BLEND_FACTOR,
-/// blend factor = CurrentMipMult).
-/// The ORG chain (Passes/CODBloom.cpp) cannot set a blend factor per frame: its
-/// upsample returns CurrentMipMult in alpha and blends with DestBlend =
-/// SRC_ALPHA instead, with alpha not written.
+/// with a viewport sized to that mip. The upsample passes add up by
+/// fixed-function blending: the shader returns CurrentMipMult in alpha, and the
+/// blend multiplies the target by source alpha (alpha is not written).
 
 // The chain (Passes/CODBloom.cpp) gives heap handles in the push block and each pass's constants from its latch. The
 // thresholds read the scene pre-exposure from SharedData, so the push block comes before the headers that declare it.

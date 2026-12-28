@@ -24,7 +24,7 @@ namespace PostChain
 
 			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
 			{
-				// The dynamic size is this frame's, so it goes to the constants.
+				// The display size is this frame's, so it goes to the constants.
 				a_commit.Write(constants, static_cast<Vignette&>(a_feature).Constants(a_commit.DisplaySize()));
 			}
 
