@@ -16,10 +16,10 @@
 
 namespace SceneRenderer::Draws
 {
-	/** @brief A quarter of slack over the held indices, to absorb fragmentation before a relayout. */
+	/** @brief An eighth of slack over the held indices, to absorb fragmentation before a relayout. A new pool has more (TableSizes::kIndexPool). */
 	constexpr std::uint64_t PoolSlack(std::uint64_t a_indices)
 	{
-		return a_indices + a_indices / 4;
+		return a_indices + a_indices / 8;
 	}
 
 	struct IndexRanges

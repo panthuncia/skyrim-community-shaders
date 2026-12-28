@@ -8,6 +8,7 @@
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Resources/IndexRanges.h"
+#include "SceneRenderer/Render/Resources/TableSizes.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 
 #include "RenderGraph/ComputeProgram.h"
@@ -30,7 +31,7 @@ namespace SceneRenderer::Draws
 		Versioned copies;   // this commit's copies
 		// The versions the last update filled. A new indices version is laid out again and every range recopied.
 		org::services::FilledVersion indicesFilled, firstsFilled;
-		// The serial of an indices version found fragmented despite twice the room. The producer then requires a newer version.
+		// The serial of an indices version found fragmented despite its slack. The producer then requires a newer version.
 		// A serial alone, so relaxed order is enough.
 		std::atomic<std::uint64_t> fragmentedAt{ 0 };
 		// The revision producer's bound, every slot's index count kept from the log.
@@ -39,6 +40,8 @@ namespace SceneRenderer::Draws
 			LogCursor cursor;
 			std::vector<std::uint32_t> indices;
 			std::uint64_t total = 0;
+			std::uint64_t arrived = 0;      // indices of slots that changed since the last requirement
+			TableSizes::Turnover turnover;  // when the pool may shrink
 		} bound;
 		std::shared_ptr<const ComputeProgram> program;
 		rhi::CommandSignaturePtr dispatchSignature;

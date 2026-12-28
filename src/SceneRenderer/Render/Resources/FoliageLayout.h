@@ -8,7 +8,7 @@ namespace SceneRenderer::Draws::FoliageLayout
 	inline constexpr std::uint32_t kNumbers = 32768;  // draws with a record
 	inline constexpr std::uint32_t kRecordBytes = 136;
 	inline constexpr std::uint32_t kPoseGroupVertices = 64;
-	inline constexpr std::uint32_t kPoseGroups = 32768;
+	inline constexpr std::uint32_t kPoseGroups = 32768;  // the most: the tables have this many, the posed vertices what the frames want
 	inline constexpr std::uint32_t kPosedBytes = 48;
 	inline constexpr std::uint32_t kGroupPixels = 64;
 

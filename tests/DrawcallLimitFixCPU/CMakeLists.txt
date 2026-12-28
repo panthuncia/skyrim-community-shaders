@@ -54,6 +54,8 @@ dclf_test(DclfHookStateTests HookStateTests.cpp)
 dclf_test(DclfSceneStepsTests SceneStepsTests.cpp)
 dclf_test(DclfLeasedPlaceTests LeasedPlaceTests.cpp)
 dclf_test(DclfMovedBuffersTests MovedBuffersTests.cpp)
+# When the largest tables grow and shrink.
+dclf_test(DclfTableSizesTests TableSizesTests.cpp)
 dclf_test(DclfSharedCountTests SharedCountTests.cpp)
 dclf_test(DclfLoadedCaptureTests LoadedCaptureTests.cpp)
 dclf_test(DclfHiddenSweepTests HiddenSweepTests.cpp)
