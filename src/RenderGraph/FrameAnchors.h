@@ -150,43 +150,46 @@ namespace FrameAnchors
 		std::shared_ptr<org::Resource> plain;
 	};
 
-	/** @brief The anchors, in the order a frame reaches them. */
+	/**
+	* @brief The points of a frame where a feature's passes run, in the order a frame reaches them. Each comment says what is finished
+	* there and what is not; the code that runs the anchor is in brackets. Frame/RecipeTable.h has the exact order, with every client.
+	*/
 	enum class Anchor : std::uint32_t
 	{
-		ReflectionsPrepass,  // BSCubeMapCamera::RenderCubemap, after the features' ReflectionsPrepass (Deferred::ReflectionsPrepasses)
-		SkyReflections,      // a reflection face's sky batch (Drawcall Limit Fix's sky family), once per face drawn
-		EarlyPrepass,        // Main::RenderShadowMaps returned, after the features' EarlyPrepass (Deferred::EarlyPrepasses)
-		DepthDone,           // Main::RenderDepth returned (Terrain Blending's depth hook), before the features' Prepass
-		Prepass,             // the main pass's first opaque batch, after the features' Prepass (Deferred::PrepassPasses)
-		Sky,                 // the main pass's sky batch (Drawcall Limit Fix's sky family), just before its opaque draws
-		DeferredPasses,      // the opaque pass done, after the final depth copy, before SSGI, SSS and the composite
-		DeferredComposite,   // after SSGI, SSS and the cubemap update, where the deferred composite runs
-		PostComposite,       // the end of the deferred passes, after the composite, where Effects11's rays run
-		PostProcessing,      // Upscaling::AroundEndOfFrame, before the upscaler
-		Upscale,             // Upscaling::AroundEndOfFrame: the upscaler's evaluate and the display pair, before the end-of-frame effects
-		Tonemap,             // the ImageSpace HDR tonemap's render, before Effects11 and Post Processing replace or follow it
-		FrameGeneration,     // Upscaling::AroundEndOfFrame, after the end-of-frame effects, where frame generation's inputs are captured
-		Present,             // IDXGISwapChain::Present, before the overlay, HDR output and frame generation
-		Overlay,             // the overlay's draw (OverlayRenderer::FinalizeImGuiFrame), after ImGui built its frame, before HDR output
-		HDROutput,           // HDRDisplay's output composite (ApplyHDR), after the overlay and other mods' Present hooks, before the present
-		Capture,             // the screenshot capture (ScreenshotFeature::ProcessCaptureRequest), after HDR output, before the native Present
-		// The engine's own clears and copies on the graph. They run zero or more times a frame, so they are listed last.
-		EngineShadowClear,  // a shadow map slice's clear (Renderer::ApplyState in BSShadowLight::RenderShadowmap)
-		EngineFrameClear,   // every other engine clear (ApplyState, SetDirtyStates, Renderer::ClearColor and ClearDepthStencil)
-		EngineDepthCopy,    // the main depth copied into kPOST_ZPREPASS_COPY (Main::RenderDepth, FinishAccumulating, DeferredPasses)
-		// Each Scaleform display's EndDisplay, several times a frame.
+		ReflectionsPrepass,  // before the frame's reflection cubemap faces. Nothing of the frame's world is drawn (Deferred::ReflectionsPrepasses)
+		SkyReflections,      // a reflection face's sky, once for each face the frame draws (Drawcall Limit Fix's sky family)
+		EarlyPrepass,        // the shadow maps are drawn, the main depth is not (Deferred::EarlyPrepasses)
+		DepthDone,           // the Z-prepass is drawn and copied to kPOST_ZPREPASS_COPY; no colour is drawn (Terrain Blending)
+		Prepass,             // as DepthDone, with the sun's shadow mask drawn too. The last point before the G-buffer (Deferred::PrepassPasses)
+		Sky,                 // the main view's sky, drawn before the opaque objects (Drawcall Limit Fix's sky family)
+		DeferredPasses,      // the G-buffer is full, and its depth is final and copied. The scene is not lit yet: ambient occlusion and GI go here (Deferred::DeferredPasses)
+		DeferredComposite,   // the lit opaque world is put together in kMAIN (Deferred::DeferredPasses)
+		PostComposite,       // the lit opaque world is in kMAIN; no water, no blended objects (Deferred::DeferredPasses)
+		PostProcessing,      // the whole world is in kMAIN, in HDR at render size, first person included. Not upscaled, not tonemapped
+		Upscale,             // the upscaler, then the scene at display size for what draws after it (Upscaling::AroundEndOfFrame)
+		Tonemap,             // the tonemap's place, still HDR before it. Effects11 replaces it, Post Processing follows it
+		FrameGeneration,     // the finished picture without the interface, where frame generation's inputs are taken (Upscaling::AroundEndOfFrame)
+		Present,             // the game's interface is drawn; the overlay is not (CS's present hook)
+		Overlay,             // CS's own menu and overlays, over the interface (ImGuiRenderer)
+		HDROutput,           // everything is drawn: the output composite for an HDR display (HDRDisplay)
+		Capture,             // the picture as the display gets it, for the screenshot. The last point of a frame
+		// The game's own clears and copies on the graph. They run zero or more times a frame, so they are listed last.
+		EngineShadowClear,  // a shadow map slice's clear, where Drawcall Limit Fix's shadow views do not clear it
+		EngineFrameClear,   // every other clear
+		EngineDepthCopy,    // the main depth copied into kPOST_ZPREPASS_COPY: after the Z-prepass, and again when the opaque world is drawn
+		// Each Scaleform display's end, several times a frame.
 		Interface,
-		// The engine's ImageSpace draws the graph makes in the engine's place, a batch at a time.
+		// The ImageSpace draws the graph makes in the engine's place, a batch at a time.
 		ImageSpace,
-		// The engine draw families DCLF draws at their own calls, such as shadow masks, water, precipitation and screen blood.
+		// The engine draw families that CS draws at points of their own, such as shadow masks, water, precipitation and screen blood.
 		// Several runs a frame, so it is listed out of frame order.
 		EngineDraws,
 		// The sun's occlusion query. An anchor of its own: an inactive client's passes run in other clients' runs, and their query reset
 		// and resolve would overwrite unread counts.
 		EngineQueries,
-		// Volumetric Lighting's GPU work, once a frame where the engine's VL blur would dispatch.
+		// The volumetric light, once a frame, after first person and before the ImageSpace composites that add it to the scene.
 		VolumetricLighting,
-		// The engine's copy of kMAIN into "kMAIN Copy", once or twice a frame.
+		// kMAIN copied into "kMAIN Copy", for the water's refraction and for the post chain.
 		EngineCopy,
 		Count
 	};

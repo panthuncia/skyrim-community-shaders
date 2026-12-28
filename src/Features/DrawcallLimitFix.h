@@ -21,9 +21,9 @@ struct DrawcallLimitFix : Feature
 
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override
 	{
-		return { "Replaces the game's per-object opaque draw loop with GPU-driven indirect draws on the render graph.",
-			{ "Tracks static scene geometry directly from the scene graph",
-				"Builds per-object draw tables for indirect execution" } };
+		return { T("feature.drawcall_limit_fix.description", "Draws the game's world: everything in it and its shadows, culled and drawn on the GPU. Community Shaders cannot run without it."),
+			{ T("feature.drawcall_limit_fix.key_feature_1", "Follows the scene as the game changes it"),
+				T("feature.drawcall_limit_fix.key_feature_2", "Draws many objects with one draw call") } };
 	}
 
 	/** @brief SKSE kPostLoad. SceneWriterFramework's provider election, when PostPostLoad will install DCLF. */

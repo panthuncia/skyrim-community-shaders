@@ -25,8 +25,8 @@ namespace RenderGraph::Frame::Recipes::Table
 	using Anchor = FrameAnchors::Anchor;
 	using Segment = RenderGraphRuntime::Segment;
 
-	// Prepass holds thirteen.
-	inline constexpr std::size_t kMaxNames = 13;
+	// Room for a few more: Prepass, the fullest step, holds thirteen. Raise it when a step is full.
+	inline constexpr std::size_t kMaxNames = 16;
 	inline constexpr std::size_t kMaxSteps = 38;
 	inline constexpr std::size_t kMaxEpochs = 10;
 	inline constexpr std::size_t kMaxCommitBefore = 20;
@@ -254,6 +254,7 @@ namespace RenderGraph::Frame::Recipes::Table
 				{ .anchor = Anchor::EngineDraws, .clients = { "cs.sky.glare" } },
 				{ .anchor = Anchor::VolumetricLighting, .clients = { "cs.volumetric-lighting" }, .whole = true },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.composites" } },
+				// No client yet: the place for effects on the HDR scene before the upscaler. Post Processing itself runs at the tonemap.
 				{ .anchor = Anchor::PostProcessing, .whole = true },
 				{ .anchor = Anchor::Upscale, .clients = { "cs.upscaling.evaluate", "cs.upscaling.display", "cs.engine.skeleton.display-fill" }, .whole = true },
 				{ .anchor = Anchor::ImageSpace, .clients = { "cs.engine.imagespace.post.hdr" } },

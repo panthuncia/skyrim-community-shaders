@@ -4,6 +4,9 @@ This page says where Drawcall Limit Fix's code lies, which contracts its feature
 it follows. How DCLF works is in [dclf-architecture.md](./dclf-architecture.md). Switches and checks are in
 [dclf-validation.md](./dclf-validation.md).
 
+`SceneRenderer` is the renderer's core. DCLF is the name for what is built on it: the kinds of objects, the views, and the feature in the menu.
+The feature keeps its old name because settings, switches and the log use it.
+
 ## The target
 
 There are two trees. `src/SceneRenderer/` is the core: the scene, its tables, the passes every view shares. It knows no feature.
