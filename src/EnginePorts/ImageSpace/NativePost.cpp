@@ -73,6 +73,7 @@ namespace RenderGraph::Engine::ImageSpace
 			constexpr float kFilmicD = 0.06f;
 			constexpr float kFilmicPower = -2.2f;
 			constexpr float kAdaptRate = 0.01f;
+			constexpr float kBlurCameraRate = 0.01f;
 			constexpr float kAdaptFrames = 30.0f;
 			constexpr float kAdaptMaxStep = 1.0f / 6.0f;  // the engine's longest update (BSTimer's clamp after a load)
 			constexpr float kBlurCentre = 7.0f;
@@ -105,8 +106,8 @@ namespace RenderGraph::Engine::ImageSpace
 
 			/**
 			* @brief Main::RenderWorld's camera test for the full-screen blur (inlined in AE 107142, SE 100424 calls it), once per render from the
-			* snapshot's main camera: the camera moved when its position or its rotation's diagonal changed by more than kAdaptRate relative to
-			* the last render. The engine runs it only while a_gate holds, and its blur reads the result.
+			* snapshot's main camera: the camera moved when its position or its rotation's diagonal grew by more than kBlurCameraRate relative
+			* to the last render. The test is signed, as the engine's is: a value that falls doesn't count, and the blur's strength matches. The engine runs it only while a_gate holds, and its blur reads the result.
 			*/
 			void StepBlurCamera(const Snapshot::CameraView* a_camera, bool a_gate)
 			{
@@ -122,7 +123,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const std::array<float, 3> rotation{ a_camera->rotation.entry[0][0], a_camera->rotation.entry[1][1], a_camera->rotation.entry[2][2] };
 				bool moved = false;
 				for (std::size_t i = 0; i < 3; ++i)
-					moved = moved || (position[i] - r.blurPosition[i]) / r.blurPosition[i] > kAdaptRate || (rotation[i] - r.blurRotation[i]) / r.blurRotation[i] > kAdaptRate;
+					moved = moved || (position[i] - r.blurPosition[i]) / r.blurPosition[i] > kBlurCameraRate || (rotation[i] - r.blurRotation[i]) / r.blurRotation[i] > kBlurCameraRate;
 				r.blurMoved = moved;
 				r.blurPosition = position;
 				r.blurRotation = rotation;

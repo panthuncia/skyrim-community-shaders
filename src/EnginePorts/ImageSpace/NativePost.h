@@ -236,7 +236,10 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief Stages a predicted step as the frame's own, from its rows. Returns whether its pass was queued: false when the step lags. */
 		bool Stage(const NativeStep& a_step);
 
-		/** @brief The shadow state's render targets as a container leaves them: a_target as RT0 (none for -1), nothing else bound. */
+		/**
+		* @brief The shadow state's render targets as a container leaves them: a_target as RT0 (none for -1), nothing else bound. The Scaleform
+		* port reads them for a display the snapshot has no target for (ReadEngineTargets).
+		*/
 		void KeepTargets(std::int32_t a_target);
 
 		/** @brief The native HDR effect into a_output, in its own scope, as the engine's end-of-frame effects ran it. */

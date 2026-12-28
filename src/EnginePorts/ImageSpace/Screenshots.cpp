@@ -39,7 +39,7 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief The vanilla screenshot files the engine asked for since the last capture. Any thread: Papyrus calls in from its own. */
 			struct VanillaScreenshots
 			{
-				std::mutex lock;
+				std::mutex lock;  // held to add a name or take the list, never while a file is written or the game is called
 				std::vector<std::filesystem::path> files;
 				std::uint32_t count = 0;                                             // game thread: every file taken into a snapshot so far
 				std::array<std::filesystem::path, Block::kScreenshotRing> recent{};  // game thread: file n at n % kScreenshotRing

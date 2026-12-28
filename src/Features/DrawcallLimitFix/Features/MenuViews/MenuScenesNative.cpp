@@ -1,6 +1,8 @@
 // The menu scenes' draws: what a menu scene's Lighting draws bind,
 // computed by CS from the menu's scene graph, its scene node's lights and camera, through DCLF's ports (EvaluateTechnique,
 // MaterialPort, GeometryPort) and Light Limit Fix's light rows. No engine setup function runs. Addresses are AE 1.6.1170's.
+// This is a second evaluation beside the scene's: a menu's objects have no scene record, which is what the scene's evaluator reads. A change
+// to a shader's constants goes into both.
 
 // volk must precede every Vulkan header in this translation unit.
 #include <DirectXTex.h>

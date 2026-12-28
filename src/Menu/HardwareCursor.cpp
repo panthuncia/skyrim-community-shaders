@@ -30,7 +30,7 @@ namespace HardwareCursor
 		struct Shared
 		{
 			std::atomic<int> wanted{ kOff };
-			std::mutex mutex;
+			std::mutex mutex;            // held to move theme in or out, never while a cursor is made or the system is called
 			std::optional<Theme> theme;  // the newest one the window thread has not taken
 		};
 

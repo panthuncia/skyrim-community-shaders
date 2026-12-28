@@ -84,6 +84,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 
 		struct Uploads
 		{
+			// GFx queues on the thread that runs a movie, and the replay takes them. Held to move entries, never for a copy or an upload.
 			std::mutex mutex;
 			std::deque<Upload> queue;
 		};
@@ -102,6 +103,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		/** @brief The live CS textures, for the census. A texture is in it from CreateTexture to its destructor. */
 		struct Registry
 		{
+			// GFx makes and drops textures on several threads. The census reads under it.
 			std::mutex mutex;
 			std::unordered_set<const Texture*> textures;
 			std::uint64_t serial = 0;

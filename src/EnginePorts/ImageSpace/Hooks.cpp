@@ -316,7 +316,8 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief Puts CS's hook back where an engine call still has to reach it: the entries other code was laid over, and the Render of the copy
-		* effect, which the engine's menu copies draw with.
+		* effect, which the engine's menu copies draw with. The engine's own bodies draw through D3D11, which has no device here. So a hook that
+		* calls the function it replaced, or draws by itself, draws nothing, and CS's pass would be missing too.
 		*/
 		void RestoreHooks()
 		{
@@ -336,7 +337,8 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!effect)
 				return;
 			const auto slot = *reinterpret_cast<const std::uintptr_t*>(effect) + sizeof(std::uintptr_t);
-			if (IsOtherPlugins(*reinterpret_cast<const std::uintptr_t*>(slot))) {
+			if (const auto found = *reinterpret_cast<const std::uintptr_t*>(slot); IsOtherPlugins(found)) {
+				logger::warn("[ORG] image effects: {} replaced the copy effect's Render; the game's is put back, so that hook no longer runs", CodeCheck::ModuleName(found));
 				const auto render = REL::RelocationID(100950, 107732).address();
 				REL::safe_write(slot, &render, sizeof(render));
 			}

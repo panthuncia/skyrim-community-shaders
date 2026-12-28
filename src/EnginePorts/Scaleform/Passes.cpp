@@ -84,7 +84,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		constexpr std::uint32_t kInstances = 48;
 		// Scratch images for GFx render targets. A blur needs its source and two intermediates, plus one for a nested target.
 		constexpr std::uint32_t kScratchTargets = 4;
-		// A kept staging region unused for this many frames is let go.
+		// A kept staging region unused for this many frames is let go. It frees memory, it doesn't order work.
 		constexpr std::uint64_t kStagingIdleFrames = 60;
 		constexpr rhi::Format kScratchFormat = rhi::Format::R8G8B8A8_UNorm;
 
@@ -1629,6 +1629,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 
 		// The render thread never builds a pipeline. One the adopted revision does not have is wanted (once): the next revision
 		// starts once it is built. Until that revision is adopted the segment is held back. A failed build is fatal.
+		// The whole segment waits, since a missing fill or mask would show wrong shapes. A missing texture leaves out only its own draws: it
+		// can take long, and the text around it is still useful. NoteLateProgram names each late state once.
 		state.pendingPrograms.assign(a_display.commands.size(), nullptr);
 		bool building = false;
 		for (std::size_t i = 0; i < a_display.commands.size(); ++i) {
