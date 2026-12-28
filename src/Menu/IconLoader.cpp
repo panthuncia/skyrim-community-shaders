@@ -6,6 +6,7 @@
 #include "Menu.h"
 #include "Menu/ThemeManager.h"
 #include "Utils/D3D.h"
+#include "Utils/FileLane.h"
 #include "Utils/FileSystem.h"
 
 #include <algorithm>
@@ -365,50 +366,93 @@ namespace Util::IconLoader
 			};
 		}
 
-		void LoadThemeSpecificIcons(Menu* menu, ID3D11Device* device, const std::vector<IconDefinition>& iconDefs)
+		/** @brief Where one icon's picture may be, best first. */
+		struct IconSource
 		{
-			const auto& selectedTheme = menu->GetSettings().SelectedThemePreset;
-			if (selectedTheme.empty()) {
-				return;
-			}
+			std::string themed;  // the theme's own, empty: it can't replace this icon
+			std::string base;
+			std::string coloured;  // for a monochrome icon that is missing
+		};
 
-			std::filesystem::path themeIconsPath = Util::PathHelpers::GetThemesPath() / selectedTheme;
-			if (!std::filesystem::exists(themeIconsPath) || !std::filesystem::is_directory(themeIconsPath)) {
-				logger::debug("LoadThemeSpecificIcons: Theme folder does not exist: {}", themeIconsPath.string());
-				return;
-			}
+		struct LoadedIcon
+		{
+			winrt::com_ptr<ID3D11ShaderResourceView> texture;
+			ImVec2 size{};
+		};
 
-			logger::info("LoadThemeSpecificIcons: Checking for custom icons in theme '{}' at path: {}", selectedTheme, themeIconsPath.string());
-
-			int iconsOverridden = 0;
-
-			for (const auto& iconDef : iconDefs) {
-				// The monochrome logo is the white base the theme list tints per theme; a theme's coloured cs-logo.png must not replace it
-				if (iconDef.texture == &GetIcons().logoMonochrome.texture)
-					continue;
-
-				std::filesystem::path iconPath = themeIconsPath / std::filesystem::path(iconDef.filename).filename();
-
-				logger::trace("LoadThemeSpecificIcons: Checking for icon: {}", iconPath.string());
-
-				if (std::filesystem::exists(iconPath)) {
-					if (*iconDef.texture) {
-						(*iconDef.texture)->Release();
-						*iconDef.texture = nullptr;
-					}
-
-					if (Util::LoadTextureFromFile(device, iconPath.string().c_str(), iconDef.texture, *iconDef.size)) {
-						logger::debug("LoadThemeSpecificIcons: Loaded custom icon: {}", iconPath.filename().string());
-						iconsOverridden++;
-					}
+		/** @brief The sources of a_defs' icons, in their order. */
+		std::vector<IconSource> GetIconSources(const Menu& menu, const std::vector<IconDefinition>& a_defs)
+		{
+			const std::string basePath = Util::PathHelpers::GetIconsPath().string() + "\\";
+			const auto& selectedTheme = menu.GetSettings().SelectedThemePreset;
+			const auto themeIconsPath = Util::PathHelpers::GetThemesPath() / selectedTheme;
+			std::vector<IconSource> sources;
+			for (const auto& iconDef : a_defs) {
+				IconSource source;
+				source.base = basePath + iconDef.filename;
+				if (const size_t pos = source.base.find("\\Monochrome"); pos != std::string::npos) {
+					source.coloured = source.base;
+					source.coloured.erase(pos, 11);  // Remove "\Monochrome"
 				}
+				// The monochrome logo is the white base the theme list tints per theme; a theme's coloured cs-logo.png must not replace it
+				if (!selectedTheme.empty() && iconDef.texture != &GetIcons().logoMonochrome.texture)
+					source.themed = (themeIconsPath / std::filesystem::path(iconDef.filename).filename()).string();
+				sources.push_back(std::move(source));
 			}
+			return sources;
+		}
 
-			if (iconsOverridden > 0) {
-				logger::info("LoadThemeSpecificIcons: Loaded {} custom icon(s) from theme '{}'", iconsOverridden, selectedTheme);
+		/** @brief Any thread. The icons of a_sources, in their order. One that can't be read has no texture. */
+		std::vector<LoadedIcon> ReadIcons(const std::vector<IconSource>& a_sources)
+		{
+			std::vector<LoadedIcon> icons;
+			int iconsLoaded = 0;
+			int iconsThemed = 0;
+			for (const auto& source : a_sources) {
+				LoadedIcon icon;
+				const auto load = [&](const std::string& a_path) {
+					return !a_path.empty() && Util::LoadTextureFromFile(globals::d3d::device, a_path.c_str(), icon.texture.put(), icon.size);
+				};
+				if (load(source.themed))
+					++iconsThemed;
+				else if (!load(source.base) && !load(source.coloured))
+					logger::warn("Failed to load the menu icon {}", source.base);
+				if (icon.texture)
+					++iconsLoaded;
+				icons.push_back(std::move(icon));
 			}
+			logger::info("Loaded {}/{} menu icons, {} of them the theme's", iconsLoaded, a_sources.size(), iconsThemed);
+			return icons;
+		}
+
+		/** @brief Replaces the icons the menu shows. False, and nothing changes, when none was read. */
+		bool InstallIcons(const std::vector<IconDefinition>& a_defs, std::vector<LoadedIcon> a_icons)
+		{
+			if (std::ranges::none_of(a_icons, [](const LoadedIcon& a_icon) { return a_icon.texture != nullptr; }))
+				return false;
+			GetIcons().ReleaseAll();
+			for (size_t i = 0; i < a_defs.size() && i < a_icons.size(); ++i) {
+				if (!a_icons[i].texture)
+					continue;
+				*a_defs[i].texture = a_icons[i].texture.detach();
+				*a_defs[i].size = a_icons[i].size;
+			}
+			return true;
 		}
 	}  // namespace
+
+	void UpdateReload(Menu& menu)
+	{
+		// Never destroyed: an icon not taken yet may outlive the device.
+		static auto* read = new Util::FileRead<std::vector<LoadedIcon>>();
+		if (auto icons = read->Take(); icons && !InstallIcons(GetIconDefinitions(&menu), std::move(*icons)))
+			logger::warn("The menu keeps its icons: none of the new ones could be read");
+		// One read at a time, so the icons also follow a setting that changes every frame.
+		if (PendingReload() && !read->Pending() && globals::d3d::device) {
+			PendingReload() = false;
+			read->Start(Util::MenuFiles(), [sources = GetIconSources(menu, GetIconDefinitions(&menu))] { return ReadIcons(sources); });
+		}
+	}
 
 	bool InitializeMenuIcons(Menu* menu)
 	{
@@ -416,50 +460,11 @@ namespace Util::IconLoader
 			logger::warn("InitializeMenuIcons: Menu pointer is null");
 			return false;
 		}
-
-		ID3D11Device* device = globals::d3d::device;
-		if (!device) {
+		if (!globals::d3d::device) {
 			logger::warn("InitializeMenuIcons: D3D device is null");
 			return false;
 		}
-
-		std::string basePath = Util::PathHelpers::GetIconsPath().string() + "\\";
-		logger::info("InitializeMenuIcons: Loading icons from base path: {}", basePath);
-
-		auto iconDefs = GetIconDefinitions(menu);
-
-		GetIcons().ReleaseAll();
-
-		bool anyIconLoaded = false;
-		int iconsLoaded = 0;
-
-		for (const auto& iconDef : iconDefs) {
-			std::string fullPath = basePath + iconDef.filename;
-			if (Util::LoadTextureFromFile(device, fullPath.c_str(), iconDef.texture, *iconDef.size)) {
-				iconsLoaded++;
-				anyIconLoaded = true;
-			} else {
-				// If monochrome icon failed to load, try fallback to colored version
-				std::string fallbackPath = fullPath;
-				const size_t pos = fallbackPath.find("\\Monochrome");
-				if (pos != std::string::npos) {
-					fallbackPath.erase(pos, 11);  // Remove "\Monochrome"
-					if (Util::LoadTextureFromFile(device, fallbackPath.c_str(), iconDef.texture, *iconDef.size)) {
-						iconsLoaded++;
-						anyIconLoaded = true;
-					} else {
-						logger::warn("InitializeMenuIcons: Failed to load icon from: {} (and fallback: {})", fullPath, fallbackPath);
-					}
-				} else {
-					logger::warn("InitializeMenuIcons: Failed to load icon from: {}", fullPath);
-				}
-			}
-		}
-
-		logger::info("InitializeMenuIcons: Loaded {}/{} icons successfully", iconsLoaded, iconDefs.size());
-
-		LoadThemeSpecificIcons(menu, device, iconDefs);
-
-		return anyIconLoaded;
+		const auto iconDefs = GetIconDefinitions(menu);
+		return InstallIcons(iconDefs, ReadIcons(GetIconSources(*menu, iconDefs)));
 	}
 }

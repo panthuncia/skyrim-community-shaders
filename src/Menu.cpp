@@ -790,7 +790,7 @@ void Menu::Init()
 		logger::warn("Menu::Init() - Failed to load UI icons. Will fallback to text buttons");
 	}
 
-	Util::CursorLoader::Reload(this);
+	Util::CursorLoader::Load(*this);
 
 	// Detours must land before any feature draws, and this is the first guaranteed render-thread
 	// point; Install logs its own failure and leaves the interceptor inert.
@@ -1091,22 +1091,9 @@ void Menu::DrawOverlay()
 			logger::warn("Menu::DrawOverlay() - Font reload failed, will retry next frame");
 	}
 
-	// Deferred icon reload, before rendering
-	if (Util::IconLoader::PendingReload() && canReload) {
-		if (Util::IconLoader::InitializeMenuIcons(this))
-			Util::IconLoader::PendingReload() = false;
-		else
-			logger::warn("Menu::DrawOverlay() - Icon reload failed, will retry next frame");
-	}
-
-	if (pendingCursorReload && canReload) {
-		static Util::OnceFlag loggedCursorReloadRetry;
-		if (Util::CursorLoader::Reload(this)) {
-			pendingCursorReload = false;
-			loggedCursorReloadRetry.Reset();
-		} else if (loggedCursorReloadRetry.First()) {
-			logger::warn("Menu::DrawOverlay() - Cursor reload deferred (will retry when ready)");
-		}
+	if (canReload) {
+		Util::IconLoader::UpdateReload(*this);
+		Util::CursorLoader::UpdateReload(*this, pendingCursorReload);
 	}
 
 	OverlayRenderer::RenderOverlay(

@@ -889,21 +889,29 @@ bool UnifiedPresetCatalog::EnsureArtwork(PackInfo& pack)
 	if (pack.artworkLoaded)
 		return true;
 
-	LoadTextureSRV(pack.logoPath, pack.logoSRV);
-	LoadTextureSRV(pack.coverPath, pack.coverSRV);
-	// List thumbs need something: fall back to cover when logo is missing/unloadable.
-	if (!pack.logoSRV && pack.coverSRV)
-		pack.logoSRV = pack.coverSRV;
-
-	pack.screenshotSRVs.clear();
-	pack.screenshotSRVs.reserve(pack.screenshotPaths.size());
-	for (const auto& shot : pack.screenshotPaths) {
-		winrt::com_ptr<ID3D11ShaderResourceView> srv;
-		if (LoadTextureSRV(shot, srv))
-			pack.screenshotSRVs.push_back(std::move(srv));
+	if (auto artwork = pack.artworkRead.Take()) {
+		pack.logoSRV = std::move(artwork->logo);
+		pack.coverSRV = std::move(artwork->cover);
+		pack.screenshotSRVs = std::move(artwork->screenshots);
+		pack.artworkLoaded = true;
+		return true;
 	}
-	pack.artworkLoaded = true;
-	return true;
+	if (!pack.artworkRead.Pending())
+		pack.artworkRead.Start(Util::MenuFiles(), [logo = pack.logoPath, cover = pack.coverPath, screenshots = pack.screenshotPaths] {
+			PackInfo::Artwork artwork;
+			LoadTextureSRV(logo, artwork.logo);
+			LoadTextureSRV(cover, artwork.cover);
+			// List thumbs need something: fall back to cover when logo is missing/unloadable.
+			if (!artwork.logo && artwork.cover)
+				artwork.logo = artwork.cover;
+			for (const auto& shot : screenshots) {
+				winrt::com_ptr<ID3D11ShaderResourceView> srv;
+				if (LoadTextureSRV(shot, srv))
+					artwork.screenshots.push_back(std::move(srv));
+			}
+			return artwork;
+		});
+	return false;
 }
 
 void UnifiedPresetCatalog::ReleaseAllArtwork()
@@ -913,6 +921,7 @@ void UnifiedPresetCatalog::ReleaseAllArtwork()
 		pack.coverSRV = nullptr;
 		pack.screenshotSRVs.clear();
 		pack.artworkLoaded = false;
+		pack.artworkRead.Cancel();
 	}
 }
 

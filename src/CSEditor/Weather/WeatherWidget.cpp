@@ -1636,16 +1636,15 @@ ID3D11ShaderResourceView* WeatherWidget::GetCloudTexture(int layerIndex)
 
 	const auto resourcePath = WeatherUtils::TexturePath::Normalize(WeatherUtils::TexturePath::BuildResourcePath(texturePath));
 	auto [entry, inserted] = cloudTextureCache.try_emplace(resourcePath);
-	if (!inserted)
-		return entry->second.get();
-
-	ID3D11ShaderResourceView* srv = nullptr;
-	ImVec2 textureSize;
-
-	if (Util::LoadDDSTextureFromFile(globals::d3d::device, resourcePath.c_str(), &srv, textureSize)) {
-		entry->second.attach(srv);
-		return srv;
-	}
-
-	return nullptr;
+	auto& preview = entry->second;
+	if (inserted)
+		preview.read.Start(Util::MenuFiles(), [resourcePath] {
+			winrt::com_ptr<ID3D11ShaderResourceView> srv;
+			ImVec2 textureSize;
+			Util::LoadDDSTextureFromFile(globals::d3d::device, resourcePath.c_str(), srv.put(), textureSize);
+			return srv;
+		});
+	if (auto srv = preview.read.Take())
+		preview.srv = std::move(*srv);
+	return preview.srv.get();
 }

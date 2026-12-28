@@ -2,6 +2,7 @@
 
 #include "../Widget.h"
 #include "DALCSettings.h"
+#include "Utils/FileLane.h"
 
 using TESWeather = RE::TESWeather;
 using ColorTypes = TESWeather::ColorTypes;
@@ -91,8 +92,13 @@ public:
 		CaptureVanillaSettings();
 	}
 
-	// Null entries cache failed loads until the cache is cleared.
-	std::map<std::string, winrt::com_ptr<ID3D11ShaderResourceView>> cloudTextureCache;
+	/** @brief A cloud layer's preview. Null while it is read, and after a failed read until the cache is cleared. */
+	struct CloudPreview
+	{
+		winrt::com_ptr<ID3D11ShaderResourceView> srv;
+		Util::FileRead<winrt::com_ptr<ID3D11ShaderResourceView>> read;
+	};
+	std::map<std::string, CloudPreview> cloudTextureCache;
 
 	/** @brief Renders the full weather editor UI with tabs for properties, DALC, atmosphere, clouds, fog, and records. */
 	void DrawWidget() override;
