@@ -173,6 +173,7 @@ struct PhysicalGlare : public PostProcessFeature
 		float KernelScale;
 		float _pad11;
 	};
+	static_assert(sizeof(GlareCB) == 192 && offsetof(GlareCB, KernelScale) == 184, "GlareCB must match GlareConstants in glare.hlsli");
 
 	// What a PSF is generated from: it is regenerated only when one of these changes.
 	struct PSFParams

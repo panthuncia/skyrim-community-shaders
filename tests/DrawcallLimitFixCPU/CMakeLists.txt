@@ -96,6 +96,8 @@ dclf_test(UpscalerMemoryTests UpscalerMemoryTests.cpp)
 # When the readers of the cloud occlusion may use it.
 dclf_test(CloudCaptureWindowTests CloudCaptureWindowTests.cpp)
 if(WIN32)
+    # Which files an Effects11 preset may name.
+    dclf_test(PresetPathTests PresetPathTests.cpp)
     # The scene mirror's source itself, over stand-ins for the engine's names.
     dclf_test(DclfSceneMirrorTests SceneMirrorTests.cpp)
     target_include_directories(DclfSceneMirrorTests BEFORE PRIVATE Stubs)

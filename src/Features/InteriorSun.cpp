@@ -40,15 +40,30 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	GlobalVolumetricIntensity,
 	InteriorVolumetricIntensity)
 
+InteriorSun::InteriorSun()
+{
+	const auto bind = [](auto& a_setting, std::string_view a_name) { a_setting.Bind(CS::SettingRegistry::Declare(fmt::format("InteriorSun.{}", a_name))); };
+	bind(settings.ForceDoubleSidedRendering, "ForceDoubleSidedRendering");
+	bind(settings.InteriorShadowDistance, "InteriorShadowDistance");
+	bind(settings.WindowShadows, "WindowShadows");
+	bind(settings.DetectOpenings, "DetectOpenings");
+	bind(settings.TraceOpeningRims, "TraceOpeningRims");
+	bind(settings.StabilizeShadows, "StabilizeShadows");
+	bind(settings.MinimumOpeningWidth, "MinimumOpeningWidth");
+	bind(settings.MaximumOpeningWidth, "MaximumOpeningWidth");
+	bind(settings.MinimumDepthDrop, "MinimumDepthDrop");
+	bind(settings.MinimumRimCoverage, "MinimumRimCoverage");
+}
+
 void InteriorSun::DrawSettings()
 {
-	ImGui::Checkbox(T(TKEY("force_double_sided"), "Force Double-Sided Rendering"), &settings.ForceDoubleSidedRendering);
+	Util::Checkbox(T(TKEY("force_double_sided"), "Force Double-Sided Rendering"), settings.ForceDoubleSidedRendering);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("force_double_sided_tooltip"),
 							  "Disables backface culling during sun shadowmap rendering in interiors. "
 							  "Will prevent most light leaking through unmasked/unprepared interiors at a small performance cost. "));
 	}
-	ImGui::SliderFloat(T(TKEY("interior_shadow_distance"), "Interior Shadow Distance"), &settings.InteriorShadowDistance, 1000.0f, 8000.0f);
+	Util::SliderFloat(T(TKEY("interior_shadow_distance"), "Interior Shadow Distance"), settings.InteriorShadowDistance, 1000.0f, 8000.0f);
 	if (auto _tt = Util::HoverTooltipWrapper()) {
 		ImGui::Text("%s", T(TKEY("interior_shadow_distance_tooltip"),
 							  "Sets the distance shadows are rendered at in interiors. "
@@ -57,30 +72,30 @@ void InteriorSun::DrawSettings()
 	ImGui::SliderFloat(T(TKEY("window_glow_multiplier"), "Window Glow Multiplier"), &settings.WindowGlowMultiplier, kWindowGlowMin, kWindowGlowMax, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 	if (auto _tt = Util::HoverTooltipWrapper())
 		ImGui::TextWrapped("%s", T(TKEY("window_glow_tooltip"), "Scales Emissive Multiple on interior shapes with External Emittance, Own Emit, and a matching window texture. A value of 1 preserves the mesh's glow."));
-	ImGui::Checkbox(T(TKEY("window_shadows"), "Sunlight Through Windows Only"), &settings.WindowShadows);
+	Util::Checkbox(T(TKEY("window_shadows"), "Sunlight Through Windows Only"), settings.WindowShadows);
 	if (auto _tt = Util::HoverTooltipWrapper())
 		ImGui::TextWrapped("%s", T(TKEY("window_shadows_tooltip"), "Lets the sun into a room only through its windows and holes. Windows need a rule file (InteriorSunWindows.json) that names their textures. Holes are found by Detect Physical Openings. With that off, a room without such windows keeps its usual sunlight."));
 	{
 		Util::DisableGuard disabled(!settings.WindowShadows);
-		ImGui::Checkbox(T(TKEY("detect_openings"), "Detect Physical Openings"), &settings.DetectOpenings);
+		Util::Checkbox(T(TKEY("detect_openings"), "Detect Physical Openings"), settings.DetectOpenings);
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextWrapped("%s", T(TKEY("detect_openings_tooltip"), "Finds holes in a room's walls and roof and lets the sun in through them. In a room without any, the sun is shut out."));
 	}
 	{
 		Util::DisableGuard disabled(!settings.WindowShadows || !settings.DetectOpenings);
-		ImGui::Checkbox(T(TKEY("trace_opening_rims"), "Trace Opening Rims"), &settings.TraceOpeningRims);
+		Util::Checkbox(T(TKEY("trace_opening_rims"), "Trace Opening Rims"), settings.TraceOpeningRims);
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextWrapped("%s", T(TKEY("trace_opening_rims_tooltip"), "Follow irregular rock edges in the shadow map. Min Depth Drop sets the clearance required behind the rim."));
-		ImGui::SliderFloat(T(TKEY("minimum_opening_width"), "Min Opening Width"), &settings.MinimumOpeningWidth, kSmallestOpeningWidth, kLargestOpeningWidth, "%.0f", ImGuiSliderFlags_AlwaysClamp);
-		ImGui::SliderFloat(T(TKEY("maximum_opening_width"), "Max Opening Width"), &settings.MaximumOpeningWidth, 0.0f, kLargestOpeningWidth, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+		Util::SliderFloat(T(TKEY("minimum_opening_width"), "Min Opening Width"), settings.MinimumOpeningWidth, kSmallestOpeningWidth, kLargestOpeningWidth, "%.0f", ImGuiSliderFlags_AlwaysClamp);
+		Util::SliderFloat(T(TKEY("maximum_opening_width"), "Max Opening Width"), settings.MaximumOpeningWidth, 0.0f, kLargestOpeningWidth, "%.0f", ImGuiSliderFlags_AlwaysClamp);
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextWrapped("%s", T(TKEY("maximum_opening_width_tooltip"), "Set a width in game units to admit gaps between opposing edges, such as roof boards. Zero uses the entire enclosed opening."));
-		ImGui::SliderFloat(T(TKEY("minimum_depth_drop"), "Min Depth Drop"), &settings.MinimumDepthDrop, 8.0f, 512.0f, "%.0f");
-		ImGui::SliderInt(T(TKEY("minimum_rim_coverage"), "Min Rim Coverage"), &settings.MinimumRimCoverage, 1, 100, "%d%%");
+		Util::SliderFloat(T(TKEY("minimum_depth_drop"), "Min Depth Drop"), settings.MinimumDepthDrop, 8.0f, 512.0f, "%.0f");
+		Util::SliderInt(T(TKEY("minimum_rim_coverage"), "Min Rim Coverage"), settings.MinimumRimCoverage, 1, 100, "%d%%");
 		if (auto _tt = Util::HoverTooltipWrapper())
 			ImGui::TextUnformatted(T(TKEY("minimum_rim_coverage_tooltip"), "Complete an enclosed opening when this percentage of its rim meets Min Depth Drop. Lower values admit more of a shallow, angled rim."));
 	}
-	ImGui::Checkbox(T(TKEY("stabilize_shadows"), "Stabilize Shadows"), &settings.StabilizeShadows);
+	Util::Checkbox(T(TKEY("stabilize_shadows"), "Stabilize Shadows"), settings.StabilizeShadows);
 	if (auto _tt = Util::HoverTooltipWrapper())
 		ImGui::TextWrapped("%s", T(TKEY("stabilize_shadows_tooltip"), "Locks the interior sun shadow maps to a fixed world grid so window light and shadow edges stay still while the camera moves. Costs a little shadow resolution."));
 
@@ -101,7 +116,7 @@ void InteriorSun::LoadSettings(json& o_json)
 	settings.MinimumOpeningWidth = Util::ClampFinite(settings.MinimumOpeningWidth, Settings{}.MinimumOpeningWidth, kSmallestOpeningWidth, kLargestOpeningWidth);
 	settings.MaximumOpeningWidth = Util::ClampFinite(settings.MaximumOpeningWidth, Settings{}.MaximumOpeningWidth, 0.0f, kLargestOpeningWidth);
 	settings.MinimumDepthDrop = Util::ClampFinite(settings.MinimumDepthDrop, Settings{}.MinimumDepthDrop, 8.0f, 512.0f);
-	settings.MinimumRimCoverage = std::clamp(settings.MinimumRimCoverage, 1, 100);
+	settings.MinimumRimCoverage = std::clamp(settings.MinimumRimCoverage.Get(), 1, 100);
 	settings.WindowGlowMultiplier = Util::ClampFinite(settings.WindowGlowMultiplier, Settings{}.WindowGlowMultiplier, kWindowGlowMin, kWindowGlowMax);
 	for (auto* intensity : { &settings.GlobalDirectionalIntensity, &settings.InteriorDirectionalIntensity, &settings.GlobalVolumetricIntensity, &settings.InteriorVolumetricIntensity })
 		*intensity = Util::ClampFinite(*intensity, 1.0f, 0.0f, kMaxIntensity);
@@ -161,14 +176,14 @@ void InteriorSun::Capture(Snapshot::Builder& a_builder)
 		block.cell = tes->interiorCell->GetFormID();
 	}
 	const auto& settings = globals::features::interiorSun.settings;
-	block.unculledCasters = settings.ForceDoubleSidedRendering;
-	block.windows = settings.WindowShadows;
-	block.detectOpenings = settings.DetectOpenings;
-	block.traceOpeningRims = settings.TraceOpeningRims;
-	block.minimumOpeningWidth = settings.MinimumOpeningWidth;
-	block.maximumOpeningWidth = settings.MaximumOpeningWidth;
-	block.minimumDepthDrop = std::clamp(settings.MinimumDepthDrop, 8.0f, 512.0f);
-	block.minimumRimCoverage = static_cast<std::uint32_t>(std::clamp(settings.MinimumRimCoverage, 1, 100));
+	block.unculledCasters = settings.ForceDoubleSidedRendering.Adopted();
+	block.windows = settings.WindowShadows.Adopted();
+	block.detectOpenings = settings.DetectOpenings.Adopted();
+	block.traceOpeningRims = settings.TraceOpeningRims.Adopted();
+	block.minimumOpeningWidth = settings.MinimumOpeningWidth.Adopted();
+	block.maximumOpeningWidth = settings.MaximumOpeningWidth.Adopted();
+	block.minimumDepthDrop = std::clamp(settings.MinimumDepthDrop.Adopted(), 8.0f, 512.0f);
+	block.minimumRimCoverage = static_cast<std::uint32_t>(std::clamp(settings.MinimumRimCoverage.Adopted(), 1, 100));
 	a_builder.Set(block);
 	// Under the world map the engine uses the exterior's distance, though the cell stays loaded.
 	globals::features::interiorSun.UpdateInteriorShadowDistance(block.cellHasSun && Util::IsInterior());
@@ -220,7 +235,7 @@ void InteriorSun::UpdateInteriorShadowDistance(bool a_sunlitInterior)
 {
 	if (!gInteriorShadowDistance || !gShadowDistance)
 		return;
-	const float distance = settings.InteriorShadowDistance;
+	const float distance = settings.InteriorShadowDistance.Adopted();
 	if (*gInteriorShadowDistance == distance && (!a_sunlitInterior || *gShadowDistance == distance))
 		return;
 	GameThread::Write(GameWrite::kInteriorShadowDistance, [this, distance] {

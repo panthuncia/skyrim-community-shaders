@@ -42,7 +42,7 @@ public:
 	/**
 	* @brief Stages a new heightmap and writes the HeightMap variable. It switches in with the frame revision that carries it.
 	* @param a_image Mip 0 of the DDS, copied before this returns.
-	* @return False before Setup. A heightmap it cannot take is fatal.
+	* @return False before Setup, or, logged, for a heightmap it cannot take.
 	*/
 	bool SetHeightmap(const DirectX::Image& a_image);
 

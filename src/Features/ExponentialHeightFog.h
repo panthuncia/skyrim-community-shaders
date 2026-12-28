@@ -135,6 +135,23 @@ public:
 	/** @brief Reports whether height fog contributes in the current scene. */
 	bool IsActive() const { return loaded && settings.enabled && !IsSuppressed() && !IsHiddenInWorldMap(); }
 
+	/** @brief The inputs a volumetric fog pass may sample: the bits of a grid's flags. The VolumetricFogHas... macros in VolumetricFogCSCommon.hlsli test the same bits. */
+	enum VolumetricFogInput : std::uint32_t
+	{
+		kFogDirectionalShadowMap = 1u << 0,
+		kFogConservativeDepth = 1u << 1,
+		kFogIBL = 1u << 2,
+		kFogSkylighting = 1u << 3,
+		kFogPrevConservativeDepth = 1u << 4,
+		kFogLocalLights = 1u << 5,
+		kFogLocalShadowCache = 1u << 6,
+		kFogEngineLocalShadows = 1u << 7,
+		kFogTerrainShadows = 1u << 8,
+		kFogCloudShadows = 1u << 9,
+		kFogPhysSkyTransmittance = 1u << 10,
+		kFogPhysSkyShadowVolume = 1u << 11,
+	};
+
 	/** @brief The volumetric fog passes' constants, latched (the shaders' VolumetricFogConstants). */
 	struct VolumetricFogCB
 	{
@@ -187,14 +204,11 @@ public:
 	/** @brief The directional shadow map's comparison sampler, for this fog's passes and Atmosphere and Fog's. */
 	static D3D11_SAMPLER_DESC ShadowSamplerDesc();
 
-	/** @brief The engine's local shadow lights, one per shadow mask channel. */
+	/** @brief The local lights that drew shadow maps this frame (LightLimitFix::DrawnShadowLights). Atmosphere and Fog's volume reads the same data. */
 	using EngineLocalShadows = std::array<LightLimitFix::LocalShadowData, LightLimitFix::SHADOW_MASK_CHANNEL_COUNT>;
 
-	/**
-	 * @brief Fills a_shadows with the engine's local shadow lights. Atmosphere and Fog's volume reads the same data.
-	 * @return The engine's shadow map array view they index, or null when there is none (a_shadows untouched).
-	 */
-	ID3D11ShaderResourceView* BuildEngineLocalShadowData(EngineLocalShadows& a_shadows) const;
+	/** @brief The shadow map array EngineLocalShadows' lights index (kSHADOWMAPS), or null before the engine made it. */
+	static ID3D11ShaderResourceView* EngineLocalShadowMaps();
 
 private:
 	friend class ExponentialHeightFogPasses;

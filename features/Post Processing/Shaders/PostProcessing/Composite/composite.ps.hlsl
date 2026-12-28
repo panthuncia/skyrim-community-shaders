@@ -15,41 +15,8 @@
 // pre-exposure is read from SharedData, so the push block, which holds its handles, comes before the headers that
 // declare it.
 
-// HistogramAutoExposure::AutoExposureCB (its padding is never read).
-struct AutoExposureConstants
-{
-	float2 AdaptArea;
-	float2 AdaptationRange;
-	float AdaptLerp;
-	float ExposureCompensation;
-	float PurkinjeStartEV;
-	float PurkinjeMaxEV;
-	float PurkinjeStrength;
-	float ExposureTarget;
-};
-
-// LocalExposure::LocalExposureCB, up to the last member read.
-struct LocalExposureConstants
-{
-	float ManualExposure;
-	float Strength;
-	float HighlightContrast;
-	float ShadowContrast;
-	float DetailStrength;
-	float BaseBlend;
-	float BlurRadius;
-	float MiddleGreyBias;
-	float HighlightThreshold;
-	float ShadowThreshold;
-	float HighlightThresholdStrength;
-	float ShadowThresholdStrength;
-	uint InputWidth;
-	uint InputHeight;
-	uint BlurredWidth;
-	uint BlurredHeight;
-	float LogLuminanceMin;
-	float LogLuminanceMax;
-};
+#include "PostProcessing/HistogramAutoExposure/common.hlsli"
+#include "PostProcessing/LocalExposure/common.hlsli"
 
 // Composite::CompositeCB: the final bloom/flare sampling parameters.
 struct CompositeConstants

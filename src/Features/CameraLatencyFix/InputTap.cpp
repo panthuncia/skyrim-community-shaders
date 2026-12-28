@@ -123,13 +123,15 @@ namespace CameraLatency::InputTap
 		}
 	}
 
+	bool SiteIsEngines()
+	{
+		return LookHooks::IsEngineBranch("the mouse poll's device read", MouseReadSite(), 0xE8);
+	}
+
 	void Install()
 	{
 		Input::Thread::Start();
-		const auto site = MouseReadSite();
-		if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8)
-			SKSE::stl::report_and_fail("Camera Latency Fix: the mouse poll's device read is not the engine's call (another mod patched it)");
-		stl::write_thunk_call<MouseRead>(site);
+		stl::write_thunk_call<MouseRead>(MouseReadSite());
 		Get().installed.store(true, std::memory_order_release);
 		logger::info("[CameraLatencyFix] input tap: the mouse poll's device read is served by the input thread");
 	}
@@ -144,7 +146,7 @@ namespace CameraLatency::InputTap
 		if (!Installed())
 			return {};
 		const auto site = MouseReadSite();
-		return { { "BSWin32MouseDevice::Poll's device read (call)", site, false, MouseRead::func.address(), 0 } };
+		return { { "BSWin32MouseDevice::Poll's device read (call)", site, false, MouseRead::func.address() } };
 	}
 
 	TapCounts Consumed()

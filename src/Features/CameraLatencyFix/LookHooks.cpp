@@ -86,6 +86,21 @@ namespace CameraLatency::LookHooks
 		};
 	}
 
+	bool IsEngineBranch(std::string_view a_name, std::uintptr_t a_site, std::uint8_t a_opcode)
+	{
+		const auto found = *reinterpret_cast<const std::uint8_t*>(a_site);
+		if (found != a_opcode) {
+			logger::warn("[CameraLatencyFix] {} at {:#x} is not the engine's code (byte {:#04x}, not {:#04x}): another plugin patched it", a_name,
+				CC::Offset(a_site), found, a_opcode);
+			return false;
+		}
+		const auto target = CC::BranchTarget(a_site);
+		if (CC::InGameCode(target))
+			return true;
+		logger::warn("[CameraLatencyFix] {} at {:#x} is hooked by {}", a_name, CC::Offset(a_site), CC::ModuleName(target));
+		return false;
+	}
+
 	std::vector<std::string> Lines()
 	{
 		std::vector<std::string> lines;
@@ -115,10 +130,7 @@ namespace CameraLatency::LookHooks
 			if (CC::InGameCode(CC::FollowJumps(hook.next)))
 				if (const auto patches = Patches(CC::FollowJumps(hook.next)); !patches.empty())
 					next += fmt::format(" (patched: {})", fmt::join(patches, "; "));
-			std::string dropped;
-			if (hook.replaced && !CC::InGameCode(CC::FollowJumps(hook.replaced)))
-				dropped = fmt::format("; replaced {}'s hook, which does not run", Where(hook.replaced));
-			lines.push_back(fmt::format("CS hook {}: {}; {}{}", hook.name, held, next, dropped));
+			lines.push_back(fmt::format("CS hook {}: {}; {}", hook.name, held, next));
 		}
 
 		// The vtables of everything between a mouse report and the camera's rotation.

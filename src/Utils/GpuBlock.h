@@ -7,6 +7,7 @@
 
 #include "Utils/Setting.h"
 
+#include <cstddef>
 #include <type_traits>
 
 namespace CS
@@ -46,6 +47,18 @@ namespace CS
 			else
 				return (a_value);
 		}
+
+		template <class Owner, class Member>
+		constexpr std::size_t MemberBytes(Member Owner::*)
+		{
+			return sizeof(Member);
+		}
+
+		template <class Field>
+		inline constexpr std::size_t kTargetBytes = 0;
+
+		template <auto a_Source, auto a_Target, GpuConvert a_Convert>
+		inline constexpr std::size_t kTargetBytes<GpuField<a_Source, a_Target, a_Convert>> = MemberBytes(a_Target);
 	}
 
 	/**
@@ -57,6 +70,9 @@ namespace CS
 	template <class Gpu, class... Fields>
 	struct GpuBlock
 	{
+		/** @brief The size of the mapped GPU fields together. Compared with sizeof(Gpu) less its padding, it shows a field without an entry. */
+		static constexpr std::size_t kMappedBytes = (Detail::kTargetBytes<Fields> + ...);
+
 		/** @brief Fills a block from a_settings. a_colour converts each colour entry in place. */
 		template <class Settings, class ColourHook>
 		static Gpu Fill(const Settings& a_settings, ColourHook&& a_colour)

@@ -7,6 +7,7 @@
 
 #include <ORGModuleServices/Async/PublishedValue.h>
 
+#include <array>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -449,6 +450,11 @@ struct LightLimitFix : OverlayFeature
 	static uint32_t LocalShadowResolutionFor(uint32_t a_setting, uint32_t a_engineResolution);
 	/** @brief Whether the frame has the cache and its slot data, which readers name by LocalShadowsPasses' published ids. Render thread. */
 	bool LocalShadowsOnGraph() const;
+	/**
+	 * @brief Render thread, from the shadow maps' return: how to look up the maps this frame drew for the local lights, by shadowMaskIndex. A
+	 * channel with no drawn light is zero. Params2.z is the light's slice of kSHADOWMAPS, and Params2.w that array's texel size.
+	 */
+	static std::array<LocalShadowData, SHADOW_MASK_CHANNEL_COUNT> DrawnShadowLights();
 	/** @brief Draws the experimental local shadow settings. */
 	void DrawLocalShadowSettings();
 	void DrawLightAttachSettings();

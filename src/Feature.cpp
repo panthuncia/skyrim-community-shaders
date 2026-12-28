@@ -231,7 +231,7 @@ const std::vector<Feature*>& Feature::GetFeatureList()
 		&globals::features::terrainBlending,
 		&globals::features::terrainHelper,
 		&globals::features::volumetricLighting,
-		&globals::features::viewAtmosphere,
+		&globals::features::viewAtmosphere,  // before Exponential Height Fog, whose setup reads its switch
 		&globals::features::lodBlending,
 		&globals::features::hairSpecular,
 		&globals::features::interiorSun,

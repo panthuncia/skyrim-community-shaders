@@ -292,7 +292,6 @@ void SubsurfaceScattering::SetupResources()
 
 void SubsurfaceScattering::AfterDeferredPasses()
 {
-	SubsurfaceScatteringPasses::Get().AfterDeferredPasses();
 	validMaterials = false;
 }
 

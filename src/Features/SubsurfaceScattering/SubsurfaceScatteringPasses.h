@@ -25,13 +25,6 @@ public:
 	*/
 	void Setup(const D3D11_TEXTURE2D_DESC& a_desc);
 
-	/**
-	* @brief After the DeferredPasses anchor. Logs the first frame that ran no passes.
-	*/
-	void AfterDeferredPasses();
-
-	/** @brief The client's commit, on the render thread: this frame's DeferredPasses ran the passes. */
-	void NoteRan();
 	~SubsurfaceScatteringPasses();
 
 private:

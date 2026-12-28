@@ -151,10 +151,8 @@ namespace
 			const std::uint32_t end = Refresh ? spec.maxDispatches : (std::min)(1u, spec.maxDispatches);
 			for (std::uint32_t i = first; i < end; ++i) {
 				// Each stripe reads the one before it.
-				if (i > first) {
-					const rhi::GlobalBarrier global = rhi::FullMemoryBarrier();
-					a_recording.Commands().Barriers(rhi::BarrierBatch{ {}, {}, { &global, 1 } });
-				}
+				if (i > first)
+					a_recording.UavBarrier();
 				const ShadowUpdateBlock block{ a_recording.Index(a_bindings.heightMap), a_recording.Index(a_bindings.shadowHeights),
 					ShaderBindings::LatchOf(*spec.latch, run, i * static_cast<std::uint32_t>(sizeof(Constants))) };
 				spec.gate->Dispatch(a_recording, *spec.program, ShaderBindings::Data(block), i);
@@ -295,12 +293,15 @@ bool TerrainShadowsPasses::SetHeightmap(const DirectX::Image& a_image)
 {
 	if (!IsActive())
 		return false;
-	if (a_image.width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || a_image.height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
-		Fatal(fmt::format("a {}x{} heightmap is larger than a texture can be", a_image.width, a_image.height));
+	// The heightmap is a file from a mod: one that can't be used leaves its worldspace without terrain shadows.
+	if (a_image.width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || a_image.height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION) {
+		logger::error("[ORG] Terrain Shadows: a {}x{} heightmap is larger than a texture can be", a_image.width, a_image.height);
+		return false;
+	}
 	DirectX::ScratchImage converted;
 	const DirectX::Image* image = nullptr;
 	if (!ToHeightFormat(a_image, converted, image))
-		Fatal(fmt::format("the heightmap's format {} cannot be converted to R16_UNORM", static_cast<int>(a_image.format)));
+		return false;
 	auto next = std::make_shared<Heightmap>();
 	next->id = ++impl->lastId;
 	next->width = static_cast<std::uint32_t>(image->width);
@@ -335,6 +336,9 @@ bool TerrainShadowsPasses::Submit(std::span<const TerrainShadows::ShadowUpdateCB
 	if (!IsActive() || !impl->current || a_dispatches.empty() || !a_groups)
 		return false;
 	auto& heightmap = *impl->current;
+	// A full refresh that has not run yet stays: a single stripe in its place would let the old sun's shadows fade out stripe by stripe.
+	if (heightmap.pendingRefresh && !a_refresh && !heightmap.pending.empty())
+		return true;
 	const auto count = (std::min)(static_cast<std::uint32_t>(a_dispatches.size()), heightmap.maxDispatches);
 	heightmap.pending.assign(a_dispatches.begin(), a_dispatches.begin() + count);
 	heightmap.pendingGroups = a_groups;

@@ -18,6 +18,7 @@
 #include "PostProcessing/PhysicalLens.h"
 #include "PostProcessing/Vignette.h"
 #include "Snapshot/FrameSnapshot.h"
+#include "Snapshot/ImageSpaceValues.h"
 #include "Snapshot/Publication.h"
 
 #include <map>
@@ -142,7 +143,7 @@ struct PostProcessing : Feature
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::PostProcessing;
 
-		RE::ImageSpaceData imageSpace{};  // the ImageSpace manager's data, with the override or current base data as its base
+		Snapshot::ImageSpaceValues imageSpace{};  // the ImageSpace manager's data, with the override or current base data as its base
 
 		bool cameraValid = false;                                                                           // the Cinematic Camera published a state
 		CinematicCamera::PhysicalCameraState camera{};                                                      // valid while cameraValid
@@ -168,13 +169,7 @@ struct PostProcessing : Feature
 		bool raceMenu = false;                                             // RaceMenu is open: focus on the player
 		Target player{};
 
-		bool operator==(const Block& a_other) const
-		{
-			return std::memcmp(&imageSpace, &a_other.imageSpace, sizeof(imageSpace)) == 0 && cameraValid == a_other.cameraValid &&
-			       camera == a_other.camera && cameraFov == a_other.cameraFov && cameraTarget == a_other.cameraTarget && dofTarget == a_other.dofTarget &&
-			       consoleRefSet == a_other.consoleRefSet && consoleRef == a_other.consoleRef && raceMenu == a_other.raceMenu &&
-			       player == a_other.player;
-		}
+		bool operator==(const Block&) const = default;
 	};
 
 	/**

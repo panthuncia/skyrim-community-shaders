@@ -6,7 +6,6 @@
 #include "Simulation/Lane/Lane.h"
 
 #include <atomic>
-#include <cstring>
 #include <utility>
 
 namespace CameraLatency::UpdateChain
@@ -20,8 +19,6 @@ namespace CameraLatency::UpdateChain
 			std::atomic<bool> polledEarly{ false };
 			std::atomic<std::uint64_t> earlyPolls{ 0 }, jobSkips{ 0 }, jobPolls{ 0 }, playerUpdates{ 0 }, lanePolls{ 0 };
 			bool polledForLane = false;  // main thread: the player's update polled in this pass, where no frame job does
-			// The Poll controls job's tail jump target before CS's branch replaced it: the game's PollInputDevices, or a hook CS drops.
-			std::uintptr_t jobOriginalTarget = 0;
 		};
 
 		State& Get()
@@ -48,7 +45,13 @@ namespace CameraLatency::UpdateChain
 			return ui && main && ui->numPausesGame == 0 && !main->GetRuntimeData().freezeTime;
 		}
 
-		// The serving thread's "Poll controls" job body (SE 35575, AE 36578) ends in a tail jump to PollInputDevices at +0x23.
+		/** @brief The tail jump to PollInputDevices that ends the serving thread's "Poll controls" job body (SE 35575, AE 36578). */
+		std::uintptr_t PollJumpSite()
+		{
+			return REL::RelocationID(35575, 36578).address() + 0x23;
+		}
+
+		// Takes the place of the job's tail jump.
 		struct PollControlsJob
 		{
 			static void thunk(RE::BSInputDeviceManager* a_manager, float a_delta)
@@ -97,17 +100,14 @@ namespace CameraLatency::UpdateChain
 		};
 	}
 
+	bool SiteIsEngines()
+	{
+		return LookHooks::IsEngineBranch("the Poll controls job's tail jump", PollJumpSite(), 0xE9);
+	}
+
 	void Install()
 	{
-		const auto jump = REL::RelocationID(35575, 36578).address() + 0x23;
-		if (*reinterpret_cast<const std::uint8_t*>(jump) != 0xE9)
-			SKSE::stl::report_and_fail("Camera Latency Fix: the Poll controls job has no tail jump to the input poll (another mod patched it)");
-		{
-			std::int32_t relative = 0;
-			std::memcpy(&relative, reinterpret_cast<const void*>(jump + 1), sizeof(relative));
-			Get().jobOriginalTarget = jump + 5 + relative;
-		}
-		SKSE::GetTrampoline().write_branch<5>(jump, PollControlsJob::thunk);
+		SKSE::GetTrampoline().write_branch<5>(PollJumpSite(), PollControlsJob::thunk);
 		stl::write_vfunc<0xAD, PlayerUpdate>(RE::VTABLE_PlayerCharacter[0]);
 		g_installed.store(true, std::memory_order_release);
 		logger::info("[CameraLatencyFix] early poll: hooked PlayerCharacter::Update and the Poll controls job");
@@ -147,12 +147,9 @@ namespace CameraLatency::UpdateChain
 		if (!Installed())
 			return hooks;
 		const auto poll = REL::Relocation<std::uintptr_t>{ REL::RelocationID(67315, 68617) }.address();
-		const auto jobOriginal = Get().jobOriginalTarget;
-		// The job's thunk calls PollInputDevices itself: a hook another plugin put on the tail jump before CS does not run.
-		hooks.push_back({ "Poll controls job's tail jump to PollInputDevices", REL::RelocationID(35575, 36578).address() + 0x23, false, poll,
-			jobOriginal != poll ? jobOriginal : 0 });
+		hooks.push_back({ "Poll controls job's tail jump to PollInputDevices", PollJumpSite(), false, poll });
 		const auto vtable = REL::Relocation<std::uintptr_t>{ RE::VTABLE_PlayerCharacter[0] }.address();
-		hooks.push_back({ "PlayerCharacter::Update (vtable slot 0xAD)", vtable + 0xAD * sizeof(std::uintptr_t), true, PlayerUpdate::func.address(), 0 });
+		hooks.push_back({ "PlayerCharacter::Update (vtable slot 0xAD)", vtable + 0xAD * sizeof(std::uintptr_t), true, PlayerUpdate::func.address() });
 		return hooks;
 	}
 }
