@@ -1,6 +1,5 @@
 // The structures of the meshes that no object slot has.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayMeshSet.h"

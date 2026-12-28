@@ -623,7 +623,7 @@ namespace Snapshot
 				if (interfaceInline)
 					Routed::Park();
 				else if (!renderHere)
-					Routed::RunPresentHooks();  // other plugins' hooks at End's timer call, on this thread where DrawFrame's End runs them
+					Routed::RunEndTimerHooks();  // other plugins' hooks at End's timer call, on this thread where DrawFrame's End runs them
 				Routed::RunEndCallHook();
 				LogFirst(*Publish(std::move(a_fresh)));
 				if (renderHere) {

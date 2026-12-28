@@ -1,6 +1,5 @@
 // Grass in the ray scene: a structure per grass mesh, and the pass that makes instances of the clusters around the eye.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayGrass.h"

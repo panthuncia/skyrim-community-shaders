@@ -69,8 +69,7 @@ namespace SceneRenderer::Scene
 		struct MaterialApplyItem
 		{
 			std::uint32_t slot = 0;
-			std::uint32_t signature = 0;  // the signature's (its applied record)
-			std::uint8_t changed = 0;     // bit 0: the record (its textures), bit 1: frame floats
+			std::uint8_t changed = 0;  // bit 0: the record (its textures), bit 1: frame floats
 		};
 		std::vector<MaterialApplyItem> materialApplyItems;
 		// A rewrite may fail for an Advanced Skin key not set up yet, and is retried while the capture is held.

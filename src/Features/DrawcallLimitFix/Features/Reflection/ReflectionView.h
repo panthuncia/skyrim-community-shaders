@@ -3,7 +3,6 @@
 // The water reflection's own frame state: this update's captured faces, the cube and the report counters. Render thread.
 // Included by the feature's sources.
 
-// ViewEpoch.h first, because volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/Reflection/Reflection.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionFaces.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

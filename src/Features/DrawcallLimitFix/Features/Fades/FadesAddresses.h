@@ -24,7 +24,7 @@ namespace DCLF::Features::Fades::Address
 	inline constexpr SceneRenderer::Engine::Offset kFadeBlendTime{ { 390881 }, { 513157 } };
 	inline constexpr SceneRenderer::Engine::Offset kFadeAmountTime{ { 414542 }, { 527615 } };
 	// AE reads four separate threshold floats. SE's 98851 indexes two float arrays by node kind, 1 for a fade node and 4 for a tree.
-	inline constexpr std::uint64_t kSeLodFadeFarArray = 527618, kSeLodFadeNearArray = 527624;  // SE 527618, SE 527624
+	inline constexpr std::uint64_t kSeLodFadeFarArray = 527618, kSeLodFadeNearArray = 527624;
 	inline constexpr std::uint32_t kSeLodKindFade = 1, kSeLodKindTree = 4;
 	inline constexpr SceneRenderer::Engine::Offset kLodFadeFar{ { 414546 }, { kSeLodFadeFarArray, 4 * kSeLodKindFade } };
 	inline constexpr SceneRenderer::Engine::Offset kLodFadeNear{ { 414553 }, { kSeLodFadeNearArray, 4 * kSeLodKindFade } };

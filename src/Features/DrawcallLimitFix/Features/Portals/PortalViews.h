@@ -4,7 +4,6 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <span>
 #include <string>
 #include <thread>
@@ -18,6 +17,7 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 
 namespace RE
@@ -347,9 +347,11 @@ namespace DCLF
 			bool listsRead = false;
 			ankerl::unordered_dense::set<const void*> listEntries;
 		};
-		std::mutex rootDumpLock;
-		std::shared_ptr<const RootDumpInput> rootDumpInput;  // set by DumpFinish, taken by DumpJudgedRoots
-		std::atomic<std::uint64_t> dumps{ 0 };               // ProgramsVersion counts them: each has every root judged again
+		/** @brief A dump whose roots no judge has written yet hands its destinations to the next one's. */
+		static void JoinRootDumps(const RootDumpInput& a_older, RootDumpInput& a_newer);
+		// Posted by DumpFinish, taken by DumpJudgedRoots. Every full judge looks, dump or not, so it must not be a lock.
+		::RenderGraph::Frame::LatestSlot<RootDumpInput, ::RenderGraph::Frame::Joined<&JoinRootDumps>> rootDumpInput;
+		std::atomic<std::uint64_t> dumps{ 0 };  // ProgramsVersion counts them: each has every root judged again
 		/** @brief Writes the engine's scene list entries by the room above each, and fills a_input's entry set. At DumpFinish. */
 		void DumpSceneLists(RootDumpInput& a_input);
 		/** @brief "room i" (its index in the graph's list), or "unbound". */

@@ -4,7 +4,6 @@
 // This is a second evaluation beside the scene's: a menu's objects have no scene record, which is what the scene's evaluator reads. A change
 // to a shader's constants goes into both.
 
-// volk must precede every Vulkan header in this translation unit.
 #include <DirectXTex.h>
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"

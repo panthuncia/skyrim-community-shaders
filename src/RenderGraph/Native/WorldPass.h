@@ -40,7 +40,7 @@ namespace RenderGraph::Engine::Native::WorldPass
 	/**
 	* @brief What the points read of game data, captured on the game thread (native world snapshots): the LOD depth shift. Inside its
 	* windows the engine's resolve functions lower the depth range's maximum to a constant (SE 100407 / AE 107125) while the console's
-	* ToggleDepthShift is on, and narrow the world camera's near plane for the engine's own LOD draws, which native does not make.
+	* ToggleDepthShift is on, and bring the world camera's far plane nearer for the engine's own LOD draws, which native does not make.
 	*/
 	struct Block
 	{

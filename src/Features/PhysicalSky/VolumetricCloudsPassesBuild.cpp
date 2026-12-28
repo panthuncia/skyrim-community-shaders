@@ -2,7 +2,6 @@
 // in the order the graph runs them (pass order follows declaration order).
 // They are kept apart from VolumetricCloudsPasses.cpp, which stages each frame's work, because they are long.
 
-// volk must precede every Vulkan header in this translation unit.
 #include <Resources/GloballyIndexedResource.h>
 
 #include "Features/PhysicalSky/VolumetricCloudsPassesInternal.h"

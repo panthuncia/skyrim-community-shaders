@@ -1,6 +1,5 @@
 // DrawPipelines' public face, the pipeline lane's pass, and the engine states the builds read.
 
-// volk must precede every Vulkan header in this translation unit.
 #include "Utils/Zones.h"
 
 #include "RenderGraph/Async/EventQueue.h"
@@ -356,7 +355,6 @@ namespace SceneRenderer
 		result.zPipelines = counters.zPipelines.load(std::memory_order_relaxed);
 		result.zDepthOnly = counters.zDepthOnly.load(std::memory_order_relaxed);
 		result.setPublishes = counters.setPublishes.load(std::memory_order_relaxed);
-		result.setWaits = counters.setWaits.load(std::memory_order_relaxed);
 		for (std::size_t f = 0; f < Extensions::kProgramFamilies; ++f) {
 			const auto& programCounters = impl->lane.programFamilyCounters[f];
 			result.families[f] = { programCounters.requested.load(std::memory_order_relaxed), programCounters.ready.load(std::memory_order_relaxed),
@@ -369,7 +367,6 @@ namespace SceneRenderer
 		result.buildsInFlight = Impl::buildsInFlight.load(std::memory_order_relaxed);
 		result.playBuildsFinished = Impl::playBuildsFinished.load(std::memory_order_relaxed);
 		result.shadowSetPublishes = shadowCounters.setPublishes.load(std::memory_order_relaxed);
-		result.shadowSetWaits = shadowCounters.setWaits.load(std::memory_order_relaxed);
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f) {
 			const auto& family = Extensions::DrawFamilies()[f];
 			const auto& familyCounters = impl->lane.families[f].counters;

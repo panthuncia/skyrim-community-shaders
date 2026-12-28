@@ -274,8 +274,6 @@ namespace Vram
 					row.category = "ORG/Allocator";
 					row.bytes = bytes;
 					row.deviceLocal = video;
-					if (!video)
-						row.heapIndex = 1;  // system memory (ReadHeaps); video rows go to heap 0 with ORG's other rows
 					if (!video && owner.spilledBytes)
 						row.detail = fmt::format("{:.1f} MB spilled from video memory", MiB(owner.spilledBytes));
 					row.flags = counted ? 0u : (kRowNotCounted | kRowInternal);
@@ -436,17 +434,19 @@ namespace Vram
 					AppendAllocatorOwners(graph);
 			}
 
-			// ORG's rows carry no heap index: its device-local memory goes to the largest device-local heap.
-			std::uint32_t graphHeap = ~0u;
+			// ORG's tracked rows carry no heap index: its device-local memory goes to the largest device-local heap, the rest to system memory.
+			std::uint32_t graphHeap = ~0u, systemHeap = ~0u;
 			std::uint64_t largest = 0;
-			for (const auto& heap : snapshot.heaps)
-				if (heap.deviceLocal && heap.size > largest) {
+			for (const auto& heap : snapshot.heaps) {
+				if (!heap.deviceLocal) {
+					systemHeap = heap.index;
+				} else if (heap.size > largest) {
 					largest = heap.size;
 					graphHeap = heap.index;
 				}
+			}
 			for (auto& row : graph.rows) {
-				if (row.deviceLocal)
-					row.heapIndex = graphHeap;
+				row.heapIndex = row.deviceLocal ? graphHeap : systemHeap;
 				snapshot.rows.push_back(row);
 			}
 

@@ -1,6 +1,6 @@
 #pragma once
 
-// Lane, half, ticket, cut and chain: docs/development/dclf-architecture.md, "Glossary".
+// Lane, half, ticket, cut and chain: docs/development/glossary.md.
 
 #include "SceneRenderer/Api/LightRecords.h"
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"

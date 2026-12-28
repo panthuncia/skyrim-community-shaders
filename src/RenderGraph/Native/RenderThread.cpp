@@ -238,7 +238,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 				const auto count = g_count.load(std::memory_order_acquire);
 				if (!count)
 					return;
-				ZoneScopedN("CS.Native.PresentHooks");
+				ZoneScopedN("CS.Native.EndTimerHooks");
 				static std::once_flag s_first;
 				std::call_once(s_first, [&] {
 					logger::info("[ORG native] Renderer::End's timer call: {} hook target(s) run on the game thread ({}) at the routed update's end",
@@ -266,7 +266,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		 * 1024 it wraps to 0 and the engine destroys the actor while it is in use.
 		 *
 		 * A routed update runs no DrawFrame, so the game thread runs the hook at the update's end. The hook goes on to Renderer::End,
-		 * which returns at once there: the render half runs the frame's End, and RunPresentHooks the hooks inside it.
+		 * which returns at once there: the render half runs the frame's End, and RunEndTimerHooks the hooks inside it.
 		 */
 		namespace EndCallHook
 		{
@@ -789,7 +789,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		EndCallHook::Run();
 	}
 
-	void RunPresentHooks()
+	void RunEndTimerHooks()
 	{
 		EndTimerHooks::RunAtUpdateEnd();
 	}

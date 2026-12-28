@@ -284,7 +284,7 @@ namespace SceneRenderer::Scene
 						const std::uint32_t slot = slots[i];
 						bool floatsChanged = false;
 						const bool recordChanged = MaterialSources::ApplyFrameComponents(live, tables.materials[slot], tables.materialSlotKey[slot].second, &floatsChanged);
-						items[i] = { slot, 0, static_cast<std::uint8_t>((recordChanged ? 1u : 0u) | (floatsChanged ? 2u : 0u)) };
+						items[i] = { slot, static_cast<std::uint8_t>((recordChanged ? 1u : 0u) | (floatsChanged ? 2u : 0u)) };
 					}
 				}))
 				r.appliedPooled += slots.size();

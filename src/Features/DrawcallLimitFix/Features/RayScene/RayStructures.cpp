@@ -2,7 +2,6 @@
 // limits, and what the GPU is done with. A run's results are its own evidence: a mesh's address reaches the instances in the
 // same commands that build its structure, and its state moves on only once the run's stamp came back.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayStructures.h"

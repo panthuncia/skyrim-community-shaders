@@ -5,7 +5,7 @@
 // The engine presents on the thread that updates the game, once per frame. Plugins rely on that: they draw from a Present hook and
 // from menu hooks and expect one thread and one order. Native's render thread presents, beside the game's next update and as often
 // as it renders. So the render thread's present goes past the plugins' hooks, and the game thread calls them once at each routed
-// update's end, after the hooks on Renderer::End (RenderThread::RunPresentHooks). That call ends at CS's own hook: nothing is
+// update's end, after the hooks on Renderer::End (RenderThread::RunEndTimerHooks). That call ends at CS's own hook: nothing is
 // presented, and the plugin gets the last real present's result. The hooks' draws reach the screen through ForeignDraws like any other draw
 // of the game thread. The render thread waits for none of this.
 //
