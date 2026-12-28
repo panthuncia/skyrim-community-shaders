@@ -253,12 +253,21 @@ namespace RenderGraph::Engine::ImageSpace
 					if (IsOtherPlugins(table[slot]))
 						LogReplaced(fmt::format("{} ({})", a_what, part), table[slot]);
 			};
-			constexpr std::array<std::pair<std::uint16_t, const char*>, 10> kContainers{ { { 0, "the world map's blur" }, { 1, "refraction" }, { 2, "FXAA" },
-				{ 3, "the depth of field" }, { 5, "the radial blur" }, { 6, "the full-screen blur" }, { 7, "the hit effect" }, { 9, "the blurs of the hit effect" },
-				{ 0x17, "the bloom" }, { 0x1e, "the HDR effect" } } };
+			constexpr std::array<std::pair<std::uint32_t, const char*>, 10> kContainers{ {
+				{ Slot::kWorldMap, "the world map's blur" },
+				{ Slot::kRefraction, "refraction" },
+				{ Slot::kFxaa, "FXAA" },
+				{ Slot::kDepthOfField, "the depth of field" },
+				{ Slot::kRadialBlur, "the radial blur" },
+				{ Slot::kFullScreenBlur, "the full-screen blur" },
+				{ Slot::kGetHit, "the hit effect" },
+				{ Slot::kFirstBlur, "the blurs of the hit effect" },
+				{ Slot::kFirstBloomBlur, "the bloom" },
+				{ 0x1e, "the HDR effect" },
+			} };
 			for (const auto& [index, what] : kContainers)
 				if (index < manager->effects.free_idx())
-					check(manager->effects[index], what);
+					check(manager->effects[static_cast<std::uint16_t>(index)], what);
 			for (std::size_t i = 0; i < kEffects.size(); ++i)
 				check(ShaderOf(i), kEffects[i].effectName);
 		}

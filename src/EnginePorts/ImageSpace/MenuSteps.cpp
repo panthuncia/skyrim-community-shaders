@@ -37,6 +37,10 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief The composites' clients, in their declarations' order. */
 		constexpr std::array<PostPart, 5> kMenuParts{ PostPart::Menu, PostPart::Frozen, PostPart::FaceTint, PostPart::BookPages, PostPart::LocalMap };
 
+		/** @brief The parts of the frozen composite and of the face tint, one entry each. */
+		constexpr std::uint8_t kFrozenPart = 1;
+		constexpr std::uint8_t kTintPart = 2;
+
 		/** @brief The part of the book page copies, one entry per kBOOK_TEXT target. */
 		constexpr std::uint8_t kBookPart = 3;
 
@@ -194,18 +198,18 @@ namespace RenderGraph::Engine::ImageSpace
 				// The frozen composite, the face tint and the local map's effect are entry 0 of their own clients, the book pages entries of
 				// theirs. Other steps take the menu client's next entry.
 				const bool book = step.key.scope == WorldScope::MenuCopy && step.key.effect == Effects::ISCopy && Variant::InOf(step.key.variant) == kLoadedSource;
-				const auto p = static_cast<std::uint8_t>(step.key == FrozenKey() ? 1 : step.key == TintKey()              ? 2 :
-																				   book                                   ? kBookPart :
-																				   step.key.effect == Effects::ISLocalMap ? kLocalMapPart :
-																															0);
+				const auto p = static_cast<std::uint8_t>(step.key == FrozenKey() ? kFrozenPart : step.key == TintKey()              ? kTintPart :
+																							 book                                   ? kBookPart :
+																							 step.key.effect == Effects::ISLocalMap ? kLocalMapPart :
+																																	  0);
 				auto& owner = state.post[static_cast<std::size_t>(kMenuParts[p])];
 				const auto entry = table->parts[p].count;
-				if (entry >= kGateEntries || (p != 0 && p != kBookPart && entry != 0))
+				if (p != 0 && p != kBookPart && entry != 0)
 					continue;
 				std::string error;
 				auto spec = MakeStepSpec(step.desc, entry, error);
 				if (!spec) {
-					logger::info("[ORG] ImageSpace: menu step {} has no pass ({})", step.desc.name, error);
+					logger::info("[ORG] ImageSpace: menu step {} has no pass in this setup ({})", step.desc.name, error);
 					continue;
 				}
 				AddStep(*table, p, step.key, spec);
@@ -227,7 +231,7 @@ namespace RenderGraph::Engine::ImageSpace
 			for (std::size_t part = 0; part < kMenuParts.size(); ++part)
 				if (!partPasses[part].empty())
 					a_build.descs[part] = makeDesc(kMenuParts[part], std::move(partPasses[part]));
-			if (!a_build.descs[1] && !a_build.key.hdr)
+			if (!a_build.descs[kFrozenPart] && !a_build.key.hdr)
 				logger::info("[ORG] ImageSpace: the frozen composite has no pass; a menu over a frozen world draws no frozen frame");
 			logger::info(
 				"[ORG] ImageSpace: the menus' and the loading screen's composites are CS passes: {} passes ({} luminance levels), built "

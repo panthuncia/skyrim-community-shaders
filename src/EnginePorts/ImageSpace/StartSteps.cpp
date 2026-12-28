@@ -129,7 +129,7 @@ namespace RenderGraph::Engine::ImageSpace
 				std::string error;
 				auto spec = MakeStepSpec(step.desc, part.count, error);
 				if (!spec) {
-					logger::info("[ORG] ImageSpace: start step {} has no pass ({})", step.desc.name, error);
+					logger::info("[ORG] ImageSpace: start step {} has no pass in this setup ({})", step.desc.name, error);
 					continue;
 				}
 				// Most instances are empty most frames, so they record at execution and unused ones skip and fold their barriers.

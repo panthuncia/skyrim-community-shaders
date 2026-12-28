@@ -358,14 +358,10 @@ namespace RenderGraph::Engine::ImageSpace
 				std::string error;
 				auto spec = MakeStepSpec(step.desc, part.count, error);
 				if (!spec) {
-					logger::info("[ORG] ImageSpace: world step {} has no pass ({})", step.desc.name, error);
+					logger::info("[ORG] ImageSpace: world step {} has no pass in this setup ({})", step.desc.name, error);
 					continue;
 				}
 				const auto entry = AddStep(*table, p, step.key, spec);
-				if (entry == kGateEntries) {
-					logger::error("[ORG] ImageSpace: the world steps do not fit a stage's rows; {} has no pass", step.desc.name);
-					continue;
-				}
 				passes.push_back(StepPassDesc(table, p, entry, client, spec));
 			}
 			auto desc = PartClientDesc(partIndex, std::move(passes));

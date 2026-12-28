@@ -39,6 +39,30 @@ namespace RenderGraph::Engine::ImageSpace
 		MenuCopy,  // ImageSpaceManager::RenderEffect with ISCopy
 	};
 
+	/**
+	* @brief The end-of-frame effects by their place in ImageSpaceManager::effects, which is also the order the engine draws them in and
+	* their bit in PostFields::slots. From kDepthOfField on they draw after the tonemap when the frame uses the LDR target.
+	*/
+	namespace Slot
+	{
+		inline constexpr std::uint32_t kWorldMap = 0;
+		inline constexpr std::uint32_t kRefraction = 1;
+		inline constexpr std::uint32_t kFxaa = 2;
+		inline constexpr std::uint32_t kDepthOfField = 3;
+		inline constexpr std::uint32_t kUnused = 4;  // no effect in the engine
+		inline constexpr std::uint32_t kRadialBlur = 5;
+		inline constexpr std::uint32_t kFullScreenBlur = 6;
+		inline constexpr std::uint32_t kGetHit = 7;
+		inline constexpr std::uint32_t kCount = 8;
+
+		// Two rows of blur effects in the same list, one entry a radius. The full-screen blur and get hit draw with the first.
+		inline constexpr std::uint32_t kFirstBlur = 9;
+		inline constexpr std::uint32_t kFirstBloomBlur = 0x17;
+
+		/** @brief Whether a slot can draw after the tonemap. */
+		constexpr bool AfterTonemap(std::uint32_t a_slot) { return a_slot >= kDepthOfField && a_slot < kCount; }
+	}
+
 	struct StepKey
 	{
 		WorldScope scope = WorldScope::None;
@@ -104,13 +128,13 @@ namespace RenderGraph::Engine::ImageSpace
 		constexpr std::int32_t InOf(std::uint16_t a_variant) { return a_variant >> 8; }
 
 		/**
-		* @brief A draw inside slot 6 (the full-screen blur) or 7 (get hit), by the occurrence of its shader in the slot, and whether the
+		* @brief A draw inside the full-screen blur's or get hit's slot, by the occurrence of its shader in the slot, and whether the
 		* full-screen blur's last draw blends. Bit 10 marks an inner draw, so none shares a key with a slot's own draws.
 		*/
-		constexpr std::uint16_t Inner(std::int32_t a_slot, Effects::ImageSpaceEffectEnum a_effect, std::uint32_t a_occurrence, bool a_blended)
+		constexpr std::uint16_t Inner(std::uint32_t a_slot, Effects::ImageSpaceEffectEnum a_effect, std::uint32_t a_occurrence, bool a_blended)
 		{
-			const bool blends = a_slot == 6 && a_blended && a_effect == Effects::ISHDRDownSample4 && a_occurrence == 1;
-			return static_cast<std::uint16_t>((blends ? 0x8000u : 0u) | (a_occurrence & 7u) << 12 | (a_slot == 7 ? 0x800u : 0u) | 0x400u);
+			const bool blends = a_slot == Slot::kFullScreenBlur && a_blended && a_effect == Effects::ISHDRDownSample4 && a_occurrence == 1;
+			return static_cast<std::uint16_t>((blends ? 0x8000u : 0u) | (a_occurrence & 7u) << 12 | (a_slot == Slot::kGetHit ? 0x800u : 0u) | 0x400u);
 		}
 
 		/** @brief A luminance level. The last of a_levels levels carries a_parity, which picks the adapted target it writes. */
