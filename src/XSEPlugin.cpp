@@ -4,11 +4,11 @@
 #include "Compat/LocalMapUpgrade.h"
 #include "CrashDump.h"
 #include "Deferred.h"
-#include "EngineFix.h"
 #include "Diagnostics/Sections/IntelPanel.h"
 #include "Diagnostics/Sections/RadeonPanel.h"
 #include "Diagnostics/Sections/Recovery.h"
 #include "Diagnostics/Sections/Sections.h"
+#include "EngineFix.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "EngineZones.h"
 #include "Features/DrawcallLimitFix.h"
@@ -121,6 +121,8 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
 	CrashDump::Start();
 	logger::info("Loaded {} {} (build {})", Plugin::NAME, Plugin::VERSION.string(), Plugin::BUILD_DESCRIBE);
 	UsePixelSizes();
+	// Before the first message a player can get.
+	I18n::GetSingleton()->InitEarly();
 	// The renderer does not support VR's engine loop, and there is no other one. Before anything of CS's is installed.
 	if (REL::Module::IsVR())
 		RenderGraph::Fatal("Skyrim VR", "Community Shaders has no renderer for this game",
@@ -347,8 +349,8 @@ bool Load()
 
 	auto state = globals::state;
 
-	// Initialize i18n system (loads English fallback and discovers available locales)
-	I18n::GetSingleton()->Init();
+	// InitEarly's own lines went to the log that SKSE::Init replaced.
+	logger::info("[I18n] Language: {}", I18n::GetSingleton()->GetCurrentLocale());
 
 	state->Load();
 	state->LoadTheme();  // Load the active theme preset
