@@ -170,6 +170,7 @@ namespace SceneRenderer
 		{
 			ViewLists,
 			Streaming,  // without what moves
+			RayScene,   // the sphere column alone
 			Count
 		};
 		/** @brief Any thread. Asks the next producer for every slot's bound. Costly, so made only when asked. Latest wins. */

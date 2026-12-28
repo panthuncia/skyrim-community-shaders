@@ -1706,7 +1706,7 @@ namespace SceneRenderer::Draws
 				dirty.Mark(m);
 		}
 		dirty.cursor.Advance(tables.materialLog);
-		Extensions::BuildPayloadProducts({ rows, tables, dirty.slots, dirty.every, nullptr }, rows.products, body.products);
+		Extensions::BuildPayloadProducts({ rows, tables, dirty.slots, dirty.every, nullptr, in.tablesGeneration }, rows.products, body.products);
 		rows.products = body.products;
 		dirty.Clear();
 		TracyCZoneEnd(textureListZone);

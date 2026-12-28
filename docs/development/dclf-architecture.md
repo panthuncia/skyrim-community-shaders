@@ -88,15 +88,15 @@ on to the next.
 
 An **epoch** is a part of the frame that is submitted at once. Epochs, their passes and their order are one table, `Schedule/Frame.cpp`:
 
-| Epoch                    | Trigger                | What it does                                                                                                                      |
-| ------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `shadow`                 | `shadow-maps.after`    | Writes the frame values, culls and draws every shadow view and occlusion map                                                      |
-| `main.depth`             | `depth.committed`      | Portals, cull, depth draws, depth pyramid, second cull and draws; grass and tree LOD culls; fades, tree wind; visibility readback |
-| `reflection`, `fp.depth` | hosted by `main.depth` | The water reflection's faces, first person's depth                                                                                |
-| `terrain-vt`             | `depth.committed`      | Extended Materials' terrain bake                                                                                                  |
-| `main.colour`            | `opaque.after`         | Cull, decal sort, grass and foliage lighting, colour draws                                                                        |
-| `forward`                | `blended.draw`         | Blended objects and refraction                                                                                                    |
-| `fp.colour`              | `fp.colour-render`     | First person's colour                                                                                                             |
+| Epoch                    | Trigger                | What it does                                                                                                                                              |
+| ------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shadow`                 | `shadow-maps.after`    | Writes the frame values, culls and draws every shadow view and occlusion map                                                                              |
+| `main.depth`             | `depth.committed`      | Portals, cull, depth draws, depth pyramid, second cull and draws; grass and tree LOD culls; fades, tree wind; the ray scene's builds; visibility readback |
+| `reflection`, `fp.depth` | hosted by `main.depth` | The water reflection's faces, first person's depth                                                                                                        |
+| `terrain-vt`             | `depth.committed`      | Extended Materials' terrain bake                                                                                                                          |
+| `main.colour`            | `opaque.after`         | Cull, decal sort, grass and foliage lighting, colour draws                                                                                                |
+| `forward`                | `blended.draw`         | Blended objects and refraction                                                                                                                            |
+| `fp.colour`              | `fp.colour-render`     | First person's colour                                                                                                                                     |
 
 - **Claims epochs.** The main and forward epochs decide the frame's claims (`EpochDef::claims`): a frame that claims an object must run the epoch
   that draws it.
@@ -235,7 +235,7 @@ between job threads.
 - **Hides that belong to a render are not scene changes.** The engine hides the player around the reflection's faces, for example. These bits are captured with the
   frame (`FrameGlobals::cullHidden`).
 - **The world map hides the world by a value.** While its scene is up, the engine hides the category nodes of every loaded cell. The objects stay in the set, marked
-  `kObjectMapHidden`, and `FrameGlobals::mapHidesWorld` (`SceneRenderer/EngineAccess/Capture/MapScene.h`) makes every view and the fades skip them. So
+  `kObjectMapHidden`, and `FrameGlobals::mapHidesWorld` (`SceneRenderer/EngineAccess/Capture/MapScene.h`) makes every view, the fades and the ray scene skip them. So
   nothing joins again when the map closes, and the world shows in that frame. When the map opens, the views wait for the first publication that was judged with the map open
   (`FrameView::MapHidesWorld`).
 - **Plugins' own stores** are seen by no stub. The [hidden sweep](./engine-rules.md#the-one-exception-to-rule-6) finds them and makes them ordinary hidden events.
@@ -953,7 +953,7 @@ Dense grass is bound by its vertices, so the main view runs them once (`Features
   triangles of a mesh start with the same vertex. `SV_PrimitiveID` would also name the triangle, but it stops the hardware from sharing vertices.
 - A resolve pass shades each pixel once. It takes derivatives from the triangle, because neighbour pixels can belong to other triangles.
 - Each LOD tier has a texture row in its bucket's entry (`GrassInstances::BucketEntry`), so all tiers share the programs. A LOD mesh with a diffuse of its own
-  is drawn with its own textures, any other with the full mesh's. The vertex, resolve and feedback stages read the same row.
+  is drawn with its own textures, any other with the full mesh's. The vertex, resolve and feedback stages read the same row. The ray scene takes the full mesh.
 - The light's slow terms are computed once per instance (`GrassLightingPass`), for up to `kLitInstances` instances. The rest are lit per pixel.
 - A later draw can cover a pixel and leave its ID. The resolve compares the triangle's depth with the depth buffer and skips such a pixel.
 
