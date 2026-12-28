@@ -363,18 +363,23 @@ void Upscaling::LoadSettings(json& o_json)
 	for (const char* name : { "frameLimitMode", "frameGenerationForceEnable", "frameGenerationAllowInMenus", "streamlineLogLevel" })
 		if (o_json.contains(name))
 			logger::info("[Upscaling] The saved setting {} is from an earlier version and is no longer used", name);
-
-	constexpr auto enumCount = 5;
-	if (settings.upscaleMethod >= static_cast<uint>(enumCount)) {
-		logger::warn("[Upscaling] Loaded upscaleMethod {} out of range, clamping to {}", settings.upscaleMethod.Get(), enumCount - 1);
-		settings.upscaleMethod = enumCount - 1;
+	// Released versions wrote the frame generation switch under this name. o_json holds the defaults too, so it always has the new
+	// name: only the user's edits and the Baseline packs say whether somebody set it.
+	if (const auto saved = o_json.find("frameGenerationMode"); saved != o_json.end() && saved->is_number_integer() && !globals::state->IsSettingChosen(this, "frameGeneration")) {
+		settings.frameGeneration = saved->get<int>() != 0;
+		logger::info("[Upscaling] Frame generation is {}, from the saved setting frameGenerationMode of an earlier version", settings.frameGeneration.Get() ? "on" : "off");
 	}
-	if (settings.upscaleMethodNoDLSS >= static_cast<uint>(enumCount) ||
+
+	constexpr auto lastMethod = static_cast<uint>(UpscaleMethod::kXeSS);
+	if (settings.upscaleMethod > lastMethod) {
+		logger::warn("[Upscaling] Loaded upscaleMethod {} out of range, using the default", settings.upscaleMethod.Get());
+		settings.upscaleMethod = static_cast<uint>(UpscaleMethod::kFSR);
+	}
+	if (settings.upscaleMethodNoDLSS > lastMethod ||
 		settings.upscaleMethodNoDLSS == static_cast<uint>(UpscaleMethod::kDLSS))
 		settings.upscaleMethodNoDLSS = static_cast<uint>(UpscaleMethod::kFSR);
 
-	constexpr auto fgMethodCount = 2;
-	if (settings.frameGenMethod >= static_cast<uint>(fgMethodCount))
+	if (settings.frameGenMethod > static_cast<uint>(FrameGenMethod::kDLSSG))
 		settings.frameGenMethod = static_cast<uint>(FrameGenMethod::kDLSSG);
 
 	if (settings.reflexLowLatencyMode && !settings.reflexEnabled) {
