@@ -57,38 +57,12 @@ namespace
 	// reason was never loaded, or turned itself off during boot, and must stay off.
 	std::unordered_set<Feature*> g_toggledOffFeatures;
 
-	// Current render frame, used as a coarse "enqueued at" stamp so callers can poll
-	// inspect(kind=state) until frame_count advances past it (i.e. a queued
-	/**
-	 * @brief Retrieves the current render frame count.
-	 *
-	 * Safe to call from any thread.
-	 *
-	 * @return uint The current frame count, or 0 if global state is unavailable.
-	 */
+	/** @brief The render thread's current frame, 0 before there is any state. A caller polls inspect(kind=state) until it is past this one. Any thread. */
 	uint EnqueuedFrame()
 	{
 		return globals::state ? globals::state->frameCountAtomic.load(std::memory_order_relaxed) : 0u;
 	}
 
-	// Shared C-ABI handler body. The whole request — parse, dispatch, dump — is wrapped
-	// so NO exception ever crosses the DLL boundary, and a_write is called exactly once.
-	// `a_build` is a plain function pointer (no captures) so this composes with the
-	/**
-	 * @brief Wraps a DevBench tool handler to safely marshal exceptions into JSON error responses.
-	 *
-	 * Parses JSON arguments from the input string, invokes the builder function, and writes
-	 * the resulting JSON response to the sink via the provided callback. All exceptions are
-	 * caught and converted to standardized JSON error objects to prevent C++ exceptions from
-	 * crossing the DLL boundary.
-	 *
-	 * @param a_tool Registered tool name, recorded as the last request for the Developer Tools panel.
-	 * @param a_build Function that builds a JSON response from parsed request arguments.
-	 * @param a_argsJson JSON-formatted request arguments as a string; null or empty string
-	 *                   defaults to an empty JSON object.
-	 * @param a_sink Opaque destination handle passed to the write callback.
-	 * @param a_write Callback function invoked exactly once to write the serialized JSON response.
-	 */
 	std::mutex g_lastRequestMutex;
 	std::optional<DevBenchBridge::Request> g_lastRequest;
 
@@ -98,6 +72,15 @@ namespace
 		return a_json.dump(-1, ' ', false, json::error_handler_t::replace);
 	}
 
+	/**
+	 * @brief The body of every tool handler: parses the arguments, calls a_build and writes its answer. No exception crosses the DLL
+	 * boundary: each becomes a JSON error. a_write is called exactly once.
+	 *
+	 * @param a_tool Registered tool name, recorded as the last request for the Developer Tools panel.
+	 * @param a_build Builds the answer from the arguments. A plain function pointer, as the C interface's handlers are.
+	 * @param a_argsJson The arguments as JSON text; null or empty means none.
+	 * @param a_sink Passed on to a_write.
+	 */
 	void RunHandler(const char* a_tool, json (*a_build)(const json&), const char* a_argsJson, void* a_sink, DevBenchAPI::WriteFn a_write)
 	{
 		DevBenchBridge::NoteRequest(a_tool);
@@ -132,17 +115,24 @@ namespace
 	/**
 	 * @brief Runs a_run on the render thread and waits up to 5 seconds for its result. DevBench's listener thread.
 	 *
-	 * A job may change settings, so one that has not begun when the wait ends does nothing: its caller was told that it failed.
+	 * A job may change settings, so one that has not begun when the wait ends does nothing: its caller was told that it failed. One that
+	 * has begun finishes, and its caller is told that.
 	 *
 	 * @return What a_run returned, or an error object when it threw or did not run in time.
 	 */
 	json RunOnRenderThread(std::function<json()> a_run)
 	{
 		auto prom = std::make_shared<std::promise<json>>();
-		auto cancelled = std::make_shared<std::atomic<bool>>(false);
+		enum class Job : std::uint8_t
+		{
+			Waiting,
+			Begun,
+			Cancelled
+		};
+		auto state = std::make_shared<std::atomic<Job>>(Job::Waiting);
 		auto fut = prom->get_future();
-		RenderJobs().Push([prom, cancelled, run = std::move(a_run)]() {
-			if (cancelled->load(std::memory_order_acquire))
+		RenderJobs().Push([prom, state, run = std::move(a_run)]() {
+			if (auto waiting = Job::Waiting; !state->compare_exchange_strong(waiting, Job::Begun))
 				return;
 			try {
 				prom->set_value(run());
@@ -153,7 +143,8 @@ namespace
 			}
 		});
 		if (fut.wait_for(std::chrono::milliseconds(5000)) != std::future_status::ready) {
-			cancelled->store(true, std::memory_order_release);
+			if (auto waiting = Job::Waiting; !state->compare_exchange_strong(waiting, Job::Cancelled))
+				return json{ { "error", "the job began but did not end within 5000ms; it will finish" } };
 			return json{ { "error", "the render thread did not run the job within 5000ms (no frame drawn?)" } };
 		}
 		return fut.get();
@@ -161,15 +152,9 @@ namespace
 
 	// ---- feature: list / get / set / reset / toggle -----------------------------------
 
-	// Build one feature entry, including restart-gated metadata so `list` answers
 	/**
-	 * @brief Constructs a JSON object describing a feature's state and any pending restart-required changes.
-	 *
-	 * Includes feature metadata (name, version, category, load state, etc.) and, if the feature
-	 * has restart-required fields, an array of those fields with their pending status determined
-	 * by comparing boot values against current live settings.
-	 *
-	 * @return json Feature entry with metadata and optional restart fields array.
+	 * @brief A feature's entry in the answers: its metadata, and each setting that needs a restart with whether it differs from the value
+	 * the game started with.
 	 */
 	json FeatureEntry(Feature* f)
 	{
@@ -365,7 +350,7 @@ namespace
 	 *               Optional `filter` parameter narrows profiler results to entries whose name contains the filter string.
 	 * @return JSON object with the requested inspection data, or an error object if `kind` is missing or unsupported.
 	 *         For `kind="state"`, includes plugin name and frame count.
-	 *         For `kind="profiler"`, includes GPU/CPU timing statistics and per-pass history samples.
+	 *         For `kind="profiler"`, includes GPU timing statistics and per-pass history samples.
 	 *         For `kind="shadercache"`, includes compilation status and task/failure counts.
 	 */
 
@@ -653,7 +638,7 @@ namespace
 	 *
 	 * Captures run over the next frames on the render thread, so `capture` only queues one and returns its id; poll
 	 * `result` (or wait for the communityshaders.nvperf.completed event) for its counters. No call here touches the
-	 * immediate context, so none marshals to the main thread.
+	 * device, so none goes to the render thread.
 	 */
 	json BuildNvPerfResult(const json& a_args)
 	{

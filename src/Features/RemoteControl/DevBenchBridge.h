@@ -6,14 +6,8 @@
 //
 // The implementation compiles only with -DDEVBENCH_BRIDGE_ENABLED (set by CMake when the
 // `devbench-api` port is available); otherwise this file compiles to an empty Install().
-// When built in, Install() is still a runtime no-op if no devbench host is present — so
-/**
- * Registers the project's tools with the devbench host.
- *
- * Fetches the devbench interface and registers the project's tools for remote
- * control. If the devbench host is not present or the bridge was compiled with
- * the feature disabled, this function is a no-op.
- */
+// When built in, Install() still does nothing if no devbench host is there, so players without devbench pay nothing.
+
 #include <filesystem>
 #include <optional>
 #include <string>
