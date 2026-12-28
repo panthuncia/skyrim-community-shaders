@@ -74,10 +74,10 @@ namespace
 	void PoseSizes()
 	{
 		constexpr std::uint32_t most = 32'768;
-		Require(PoseGroupsFor(0, most) == kLeastPoseGroups, "no foliage keeps the least size");
-		Require(PoseGroupsFor(1'365, most) == 2'048 && PoseGroupsFor(1'366, most) == 4'096, "half as much again, to a power of two");
+		Require(PoseGroupsFor(0, most) == kPoseGroupStep, "no foliage keeps one step");
+		Require(PoseGroupsFor(1'638, most) == 2'048 && PoseGroupsFor(1'640, most) == 4'096, "a quarter more, in steps");
 		Require(PoseGroupsFor(30'000, most) == most && PoseGroupsFor(~0u, most) == most, "never past the most");
-		Require(PoseGroupsFor(500, 1'000) == 1'000, "nor when the most is below the least size");
+		Require(PoseGroupsFor(500, 1'000) == 1'000, "nor when the most is below a step");
 	}
 
 	void PoseDemands()
@@ -87,13 +87,18 @@ namespace
 		const auto full = [](std::uint32_t) { return false; };
 		PoseDemand demand;
 		Require(!demand.Note(100, 0, most, fits), "a small demand moves nothing");
-		Require(!demand.Note(5'000, 0, most, full) && demand.groups == kLeastPoseGroups, "without room the size stays");
+		Require(!demand.Note(20'000, 0, most, fits) && !demand.Note(100, 0, most, fits), "one frame's spike moves nothing");
+		Require(!demand.Note(5'000, 0, most, fits), "the first frame of a new demand waits for a second");
+		Require(!demand.Note(5'000, 0, most, full) && demand.groups == kPoseGroupStep, "without room the size stays");
 		Require(demand.Note(5'000, 0, most, fits) && demand.groups == 8'192, "the next frame asks again");
+		Require(!demand.Note(7'000, 0, most, fits) && !demand.Note(7'000, 0, most, fits), "the room above the need is there to be used");
 		Require(!demand.Note(0, 0, most, fits) && demand.groups == 8'192, "looking away keeps the size");
-		Require(!demand.Note(0, 1, most, fits) && demand.groups == 8'192, "a load keeps what the last place used");
+		Require(!demand.Note(0, 1, most, fits) && !demand.Note(0, 1, most, fits) && demand.groups == 8'192, "a load keeps what the last place used");
 		Require(!demand.Note(100, 1, most, fits), "nothing shrinks between loads");
-		Require(!demand.Note(0, 2, most, full) && demand.groups == 8'192, "a shrink without room is skipped");
-		Require(demand.Note(0, 3, most, fits) && demand.groups == kLeastPoseGroups, "a load after a place with little foliage shrinks");
+		Require(!demand.Note(0, 2, most, full) && !demand.Note(0, 2, most, full) && demand.groups == 8'192, "a shrink without room is skipped");
+		Require(!demand.Note(5'000, 3, most, fits) && !demand.Note(5'000, 3, most, fits), "a new place that wants the size keeps it");
+		Require(!demand.Note(0, 4, most, fits) && !demand.Note(0, 4, most, fits), "so does one after it");
+		Require(!demand.Note(0, 5, most, fits) && demand.Note(0, 5, most, fits) && demand.groups == kPoseGroupStep, "the second place with little foliage shrinks");
 	}
 }
 

@@ -3,9 +3,9 @@
 // How big the scene's largest growable tables are made, and when they get smaller. No GPU objects.
 
 #include <algorithm>
-#include <bit>
 #include <chrono>
 #include <cstdint>
+#include <utility>
 
 #include <ORGModuleServices/ElasticCapacity.h>
 #include <ORGModuleServices/GrowthPolicy.h>
@@ -77,43 +77,53 @@ namespace SceneRenderer::Draws::TableSizes
 		}
 	};
 
-	/** @brief The posed foliage vertices, in pose groups: powers of two between these. a_most is the largest number a shader may use. */
-	inline constexpr std::uint32_t kLeastPoseGroups = 2048;
+	/** @brief The posed foliage vertices, in pose groups: steps of this many. a_most is the largest number a shader may use. */
+	inline constexpr std::uint32_t kPoseGroupStep = 2048;
 	constexpr std::uint32_t PoseGroupsFor(std::uint32_t a_wanted, std::uint32_t a_most)
 	{
-		// Half as much again, so that turning the camera does not pass the size at once.
-		const std::uint64_t room = std::max<std::uint64_t>(std::uint64_t(a_wanted) + a_wanted / 2, std::min(kLeastPoseGroups, a_most));
-		return room >= a_most ? a_most : std::min<std::uint32_t>(std::bit_ceil(static_cast<std::uint32_t>(room)), a_most);
+		// A quarter more, so that turning the camera does not pass the size at once.
+		const std::uint64_t room = std::uint64_t(a_wanted) + a_wanted / 4;
+		return static_cast<std::uint32_t>(std::min<std::uint64_t>(std::max<std::uint64_t>((room + kPoseGroupStep - 1) / kPoseGroupStep, 1) * kPoseGroupStep, a_most));
 	}
 
-	/** @brief The posed vertices' table is asked for in PoseGroupsFor's sizes, so it needs no headroom, and the next size down is a half. */
-	inline constexpr Rule kPosedFoliage{ .headroomPercent = 0, .least = 1, .shrinkAtPercent = 50 };
+	/** @brief The posed vertices' table is asked for in PoseGroupsFor's sizes, so it needs no headroom. */
+	inline constexpr Rule kPosedFoliage{ .headroomPercent = 0, .least = 1, .shrinkAtPercent = 75 };
 
-	/** @brief The pose groups to hold, from what the frames wanted. It grows when a frame wants more, and shrinks when a load begins. */
+	/** @brief The pose groups to hold, from what the frames wanted. It grows when they come near the size, and shrinks after a load. */
 	struct PoseDemand
 	{
-		std::uint32_t groups = kLeastPoseGroups;
-		std::uint32_t peak = 0;  // the most a frame wanted since the last load began
+		std::uint32_t groups = kPoseGroupStep;
+		std::uint32_t last = 0;  // what the frame before wanted
+		std::uint32_t peak = 0;  // the most wanted since the last load began
 		std::uint64_t load = 0;  // the load epoch of `peak`
+		std::uint32_t left = 0;  // the peak of the place before
+		bool arrived = false;    // the frame before was the first after a load
 
 		/**
-		 * @brief Takes what a frame wanted. A new size is taken only when a_fits(groups) says that it fits beside the present one.
-		 * Otherwise the size stays, and the next frame asks again. Returns whether the size moved.
+		 * @brief Takes what a frame wanted. After a camera cut one frame has no depth to hide objects with and wants far more than the view
+		 * needs, so what two frames in a row wanted counts. The raster draws take what such a frame has no room for. A new size is taken
+		 * only when a_fits(groups) says that it fits beside the present one. Otherwise the size stays, and the next frame asks again.
+		 * Returns whether the size moved.
 		 */
 		template <class FitsIn>
 		constexpr bool Note(std::uint32_t a_wanted, std::uint64_t a_load, std::uint32_t a_most, FitsIn&& a_fits)
 		{
-			bool shrink = false;
-			std::uint32_t target = PoseGroupsFor(a_wanted, a_most);
+			const std::uint32_t steady = std::min(a_wanted, std::exchange(last, a_wanted));
+			std::uint32_t target = PoseGroupsFor(steady, a_most);
+			bool move = steady > groups - groups / 8 && target > groups;
 			if (load != a_load) {
-				// The place that was left says how much is usual here.
-				target = std::max(target, PoseGroupsFor(peak, a_most));
-				shrink = target < groups;
+				// The frame before was of the place that was left. The next one is the second of this place, and decides.
 				load = a_load;
-				peak = 0;
+				left = std::exchange(peak, 0);
+				arrived = true;
+				return false;
 			}
-			peak = std::max(peak, a_wanted);
-			if ((target <= groups && !shrink) || !a_fits(target))
+			if (std::exchange(arrived, false)) {
+				target = std::max(target, PoseGroupsFor(left, a_most));
+				move = move || target <= groups / 4 * 3;
+			}
+			peak = std::max(peak, steady);
+			if (!move || !a_fits(target))
 				return false;
 			groups = target;
 			return true;

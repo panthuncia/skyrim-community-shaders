@@ -62,7 +62,7 @@ namespace SceneRenderer::Draws
 		// drawn by the raster draws until a larger one is adopted.
 		made->demand = std::make_shared<FoliageDemand>();
 		constexpr std::uint32_t groupBytes = kPoseGroupVertices * kPosedBytes;
-		made->posed = MakeVersioned(CreateWords(TableSizes::kLeastPoseGroups * groupBytes / 4, true, "cs.dclf.foliage-posed"),
+		made->posed = MakeVersioned(CreateWords(TableSizes::kPoseGroupStep * groupBytes / 4, true, "cs.dclf.foliage-posed"),
 			{ .extent = { 0, groupBytes, 4 }, .policy = TableSizes::kPosedFoliage.Growth(), .shrink = TableSizes::kPosedFoliage.Shrink() });
 		made->tables = sized("cs.dclf.foliage-tables", [](std::uint32_t a_width, std::uint32_t a_height) { return kLights / 4 + LightGroups(a_width, a_height) * 2; });
 		made->pixels = sized("cs.dclf.foliage-pixels", [](std::uint32_t a_width, std::uint32_t a_height) { return std::max(a_width * a_height, 1u); });

@@ -54,8 +54,11 @@ namespace SceneRenderer::Draws
 			const auto fits = [](std::uint32_t a_groups) {
 				return PooledBackings::RoomFor(std::uint64_t(a_groups) * FoliageLayout::kPoseGroupVertices * FoliageLayout::kPosedBytes);
 			};
-			if (words[1] == stamps[region] && demand.Note(words[0], Snapshot::LoadEpoch(), FoliageLayout::kPoseGroups, fits))
+			if (words[1] == stamps[region] && demand.Note(words[0], Snapshot::LoadEpoch(), FoliageLayout::kPoseGroups, fits)) {
 				groups.store(demand.groups, std::memory_order_relaxed);
+				logger::info("[DCLF] posed foliage: room for {} pose groups ({:.0f} MB) asked for; the last frame wanted {}", demand.groups,
+					double(demand.groups) * FoliageLayout::kPoseGroupVertices * FoliageLayout::kPosedBytes / 1048576.0, words[0]);
+			}
 		}
 		stamps[region] = a_stamp;
 		stamped[region] = true;

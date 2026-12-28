@@ -49,6 +49,6 @@ namespace SceneRenderer::Draws
 		std::array<std::uint32_t, kReadbackRanges> stamps{};
 		std::array<bool, kReadbackRanges> stamped{};
 		TableSizes::PoseDemand demand;
-		std::atomic<std::uint32_t> groups{ TableSizes::kLeastPoseGroups };
+		std::atomic<std::uint32_t> groups{ TableSizes::kPoseGroupStep };
 	};
 }
