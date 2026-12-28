@@ -5341,7 +5341,7 @@
     "menu.capture.last_session_discard": "Discard",
     "menu.capture.last_session_hang": "In the last session the game stopped responding.",
     "menu.capture.last_session_package": "Package its logs",
-    "menu.capture.last_session_tooltip": "Writes one zip to send to the developer, with that session's logs, crash and hang reports, and a capture that was cut off. A crash dump holds small parts of the game's memory.",
+    "menu.capture.last_session_tooltip": "Writes one zip to send to the developer, with that session's logs, crash and hang reports, and a capture that was cut off. A crash dump holds small parts of the game's memory, which can include your Windows user name and folder names. Send it only to someone you trust.",
     "menu.capture.last_session_unknown": "The last session did not end normally.",
     "menu.capture.open": "Diagnostic capture...",
     "menu.capture.open_tooltip": "Opens the page that records a problem into one zip to send to the developer.",

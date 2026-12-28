@@ -59,7 +59,7 @@ namespace CaptureControls
 			if (auto _tt = Util::HoverTooltipWrapper())
 				ImGui::TextUnformatted(T(TKEY("last_session_tooltip"),
 					"Writes one zip to send to the developer, with that session's logs, crash and hang reports, and a capture that was cut off. "
-					"A crash dump holds small parts of the game's memory."));
+					"A crash dump holds small parts of the game's memory, which can include your Windows user name and folder names. Send it only to someone you trust."));
 			ImGui::SameLine();
 			if (Util::Button(T(TKEY("last_session_discard"), "Discard")))
 				Recovery::Discard();
