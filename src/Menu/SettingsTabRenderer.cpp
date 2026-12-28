@@ -113,6 +113,7 @@ namespace
 		{ Ids::kHeaderEffects, "menu.settings.use_monochrome_cs_logo", "Use Monochrome CS Logo" },
 		{ Ids::kHeaderEffects, "menu.settings.center_header_title", "Center Header Title" },
 		{ Ids::kHeaderEffects, "menu.settings.menu_fade", "Menu Fade" },
+		{ Ids::kHeaderEffects, "menu.settings.use_hardware_cursor", "Use Hardware Cursor" },
 		{ Ids::kHeaderEffects, "menu.settings.use_custom_cursor", "Use Custom Theme Cursor" },
 	};
 
