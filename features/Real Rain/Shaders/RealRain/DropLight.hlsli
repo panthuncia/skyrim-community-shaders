@@ -104,7 +104,9 @@ namespace Raindrop
 	// every view direction, drawn once a frame by DropSkyLight.hlsl so the shells and curtains read it in one lookup. It
 	// changes only with the sky, so a coarse grid holds it. Rows are spaced by the square root of the height, so they
 	// crowd around the horizon, where the light turns from ground to sky within HorizonBlend
-	static const uint2 SkyTableSize = uint2(64, 32);  // Mirrors RealRain::kSkyTableWidth and kSkyTableHeight
+	static const uint SkyTableWidth = 64;   // Mirrors kSkyTableWidth
+	static const uint SkyTableHeight = 32;  // Mirrors kSkyTableHeight
+	static const uint2 SkyTableSize = uint2(SkyTableWidth, SkyTableHeight);
 
 	/** @brief Table coordinate of a view direction: x wraps with the azimuth, y runs from straight down to straight up. */
 	float2 SkyTableCoord(float3 direction)

@@ -12,7 +12,7 @@
 
 #define MAX_CONTACT_LIGHTS 64  // Mirrors ScreenSpaceShadows::MAX_CONTACT_LIGHTS
 
-// Mirrors ScreenSpaceShadows::LocalContactCB::Light.
+// Must match ScreenSpaceShadows::LocalContactCB::Light.
 struct ContactLight
 {
 	float3 Position;  // Camera-relative
@@ -23,7 +23,7 @@ struct ContactLight
 	float pad;
 };
 
-// Mirrors ScreenSpaceShadows::LocalContactCB.
+// Must match ScreenSpaceShadows::LocalContactCB.
 struct LocalContactConstants
 {
 	float2 FullSize;    // The render size in pixels

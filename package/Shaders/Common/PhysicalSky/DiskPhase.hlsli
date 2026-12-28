@@ -2,7 +2,7 @@
 #define PHYSICAL_SKY_DISK_PHASE_HLSLI
 
 // Symmetric fourth-root cosine mapping resolves both narrow forward and backward lobes.
-static const uint DISK_PHASE_LUT_SIZE = 2048u;
+static const uint DISK_PHASE_LUT_SIZE = 2048u;  // Mirrors PhysicalSky::kDiskPhaseLutSize
 // A graph shader that lists the LUT in its own resources defines PS_DISK_PHASE_DECLARED.
 #ifndef PS_DISK_PHASE_DECLARED
 #	include "Common/OrgResources.hlsli"

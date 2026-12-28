@@ -7,14 +7,14 @@
 
 #include "SceneRenderer/FadeRoots.hlsli"
 
-static const uint kFadeRootPlanMask = 0x3u;
-static const uint kFadeRootFade = 0;
-static const uint kFadeRootLeaf = 1;
-static const uint kFadeRootTree = 2;
-static const uint kFadeRootOther = 3;
-static const uint kFadeRootBitsShift = 8;
-static const uint kFadeRootTreeLod = 1u << 16;
-static const uint kFadeRootTreeThresholds = 1u << 17;
+static const uint kFadeRootPlanMask = 0x3u;            // Mirrors kFadeRootPlanMask
+static const uint kFadeRootFade = 0;                   // Mirrors kFadeRootFade
+static const uint kFadeRootLeaf = 1;                   // Mirrors kFadeRootLeaf
+static const uint kFadeRootTree = 2;                   // Mirrors kFadeRootTree
+static const uint kFadeRootOther = 3;                  // Mirrors kFadeRootOther
+static const uint kFadeRootBitsShift = 8;              // Mirrors kFadeRootBitsShift
+static const uint kFadeRootTreeLod = 1u << 16;         // Mirrors kFadeRootTreeLod
+static const uint kFadeRootTreeThresholds = 1u << 17;  // Mirrors kFadeRootTreeThresholds
 
 // The frame the roots are stepped in. The caller sets it.
 static FadeFrame F;

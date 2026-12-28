@@ -23,10 +23,10 @@ struct ProbeValues
 };
 
 // Words of the results. Must match RayProbe.cpp.
-static const uint kSceneStamp = 0;
-static const uint kRays = 1;
-static const uint kHits = 2;
-static const uint kWords = 4;
+static const uint kSceneStamp = 0;  // Mirrors kSceneStamp
+static const uint kRays = 1;        // Mirrors Word::kRays
+static const uint kHits = 2;        // Mirrors kHits
+static const uint kWords = 4;       // Mirrors Word::kWords
 
 [numthreads(1, 1, 1)] void Begin() {
 	RWStructuredBuffer<uint> results = ResourceDescriptorHeap[ResultsIndex];

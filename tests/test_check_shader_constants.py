@@ -45,8 +45,8 @@ class ShaderConstantsTest(unittest.TestCase):
 
     def test_equal_values_pass(self):
         for hlsl in (
-            "static const uint kMaxFaces = 6;",
-            "static const uint kCountTested = 12;",
+            "static const uint kMaxFaces = 6;  // Mirrors kMaxFaces",
+            "static const uint kCountTested = 12;  // Mirrors kCountTestedWord * 4: a byte offset",
             "static const uint kFlags = 20;  // Mirrors offsetof(Latch, flags)",
             "// Mirrors offsetof(Latch, flags) / 4\nstatic const uint kFlagsWord = 5;",
             "static const uint kBytes = 2 * 16;  // Mirrors sizeof(Draws::Latch)",
@@ -60,8 +60,8 @@ class ShaderConstantsTest(unittest.TestCase):
 
     def test_a_different_value_fails(self):
         for hlsl in (
-            "static const uint kMaxFaces = 5;",
-            "static const uint kCountTested = 16;",
+            "static const uint kMaxFaces = 5;  // Mirrors kMaxFaces",
+            "static const uint kCountTested = 16;  // Mirrors kCountTestedWord * 4",
             "static const uint kFlags = 16;  // Mirrors offsetof(Latch, flags)",
             "static const uint FAR = 4;  // Mirrors Reason::kFar",
         ):
@@ -75,6 +75,33 @@ class ShaderConstantsTest(unittest.TestCase):
         ):
             with self.subTest(hlsl=hlsl):
                 self.assertEqual(self.check(hlsl)[0], 1)
+
+    def test_a_rename_on_one_side_fails(self):
+        shader = "static const uint kMaxFaces = 6;  // Mirrors kMaxFaces"
+        self.assertEqual(self.check(shader)[0], 0)
+        code, output = self.check(shader, LATCH.replace("kMaxFaces", "kFaceLimit"))
+        self.assertEqual(code, 1)
+        self.assertIn("which is no constant in src/", output)
+
+    def test_a_shared_name_without_a_marker_fails(self):
+        for hlsl in ("static const uint kMaxFaces = 6;", "static const uint kCountTested = 12;"):
+            with self.subTest(hlsl=hlsl):
+                code, output = self.check(hlsl)
+                self.assertEqual(code, 1)
+                self.assertIn("has the name of", output)
+
+    def test_a_marker_that_compares_nothing_fails(self):
+        for hlsl in (
+            "static const uint2 kFaces = uint2(6, 6);  // Mirrors kMaxFaces",
+            "static const uint kFaces[1] = { 6 };  // Mirrors kMaxFaces",
+            "// Mirrors Draws::Latch\nstruct Latch\n{\n\tuint flags;\n};",
+            "// Mirrors kMaxFaces\n\nstatic const uint kFaces = 6;",
+            "// Mirrors kMaxFaces\nstatic const uint kFaces = 6;  // Mirrors kMaxFaces",
+        ):
+            with self.subTest(hlsl=hlsl):
+                code, output = self.check(hlsl)
+                self.assertEqual(code, 1)
+                self.assertIn("nothing compares it", output)
 
     def test_other_constants_are_left_alone(self):
         code, output = self.check("static const uint kLocal = 9;\nstatic const uint THREADS = 8;")

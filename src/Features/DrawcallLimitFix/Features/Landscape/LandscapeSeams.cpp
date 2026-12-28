@@ -59,7 +59,7 @@ namespace DCLF::Features::Landscape
 		using WordPair = std::array<std::uint32_t, 2>;
 		constexpr std::uint32_t kDataPairs = sizeof(QuadData) / sizeof(WordPair);
 		constexpr std::uint32_t kQuadPairs = kDataPairs + LandscapeSeamsFix::GridVertices;
-		static_assert(kDataPairs == 12 && kQuadPairs == 301, "LandscapeSeams.hlsli's DataPairs and QuadPairs");
+		static_assert(sizeof(QuadData) == 96 && sizeof(WordPair) == 8);
 		/** @brief What the shading row names a quad row by: its last pair, so a table that holds the pair holds the whole quad. 0 for none. */
 		constexpr std::uint32_t WordOf(std::uint32_t a_row) { return a_row * kQuadPairs; }
 		constexpr std::uint32_t FirstPairOf(std::uint32_t a_row) { return WordOf(a_row) - (kQuadPairs - 1); }

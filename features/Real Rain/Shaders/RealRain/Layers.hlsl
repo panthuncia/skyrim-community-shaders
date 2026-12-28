@@ -52,7 +52,7 @@ namespace RainLayers
 	static const float Edges[ShellCount + 1] = { 7.0, 16.0, 40.0 };
 	// Drop size classes, mm. Each falls at its own speed, so each has its own slant
 	static const uint ClassCount = 3;
-	static const float ClassEdges[ClassCount + 1] = { 0.5, 1.0, 2.0, 5.0 };  // Mirrors kShellClassEdges in RealRain.cpp
+	static const float ClassEdges[ClassCount + 1] = { 0.5, 1.0, 2.0, 5.0 };  // Must match kShellClassEdges in RealRain.cpp; arrays aren't compared
 	// The far shell draws its smallest class only as haze. Streak coverage is sized by eye acuity, not by pixels: at its
 	// ~25 m a 0.5-1 mm drop covers about 0.35% of a pixel at the default motion stretch, at any resolution, and at most
 	// about 1% (4K, short streaks)

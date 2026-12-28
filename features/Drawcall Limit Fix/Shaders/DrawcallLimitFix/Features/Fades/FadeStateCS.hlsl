@@ -32,20 +32,20 @@ cbuffer FadeStateConstants : register(b0)
 	uint PortalResultsIndex;
 }
 
-static const uint kNoObject = 0xFFFFFFFFu;
-static const uint kFadeRootEntryOwned = 1u << 19;
-static const uint kFadeRootMapHiddenShift = 18;
-static const uint kFadeEventHeaderWords = 4;
-static const uint kFadeEventWords = 8;  // FadeRecords.h, FadeEvent
+static const uint kNoObject = 0xFFFFFFFFu;         // Mirrors Fades::kNoObject
+static const uint kFadeRootEntryOwned = 1u << 19;  // Mirrors kFadeRootEntryOwned
+static const uint kFadeRootMapHiddenShift = 18;    // Mirrors kFadeRootMapHiddenShift
+static const uint kFadeEventHeaderWords = 4;       // Mirrors kFadeEventHeaderWords
+static const uint kFadeEventWords = 8;             // Mirrors kFadeEventWords
 
 // The main camera's cull test for the root, as Process1 (AE 76553) makes it before OnVisible, through DCLF's portal programs.
-static const uint kFadeRootAlwaysDraw = 1u << 20;
-static const uint kFadeRootPreprocessed = 1u << 21;
-static const uint kFadeRootPreprocessHidden = 1u << 22;
+static const uint kFadeRootAlwaysDraw = 1u << 20;        // Mirrors kFadeRootAlwaysDraw
+static const uint kFadeRootPreprocessed = 1u << 21;      // Mirrors kFadeRootPreprocessed
+static const uint kFadeRootPreprocessHidden = 1u << 22;  // Mirrors kFadeRootPreprocessHidden
 // A LOD type stored after the seed was read. It replaces the state's.
-static const uint kFadeRootTypeShift = 24;
-static const uint kFadeRootTyped = 1u << 28;
-static const uint kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw | kFadeRootPreprocessed |
+static const uint kFadeRootTypeShift = 24;                                                                                                                         // Mirrors kFadeRootTypeShift
+static const uint kFadeRootTyped = 1u << 28;                                                                                                                       // Mirrors kFadeRootTyped
+static const uint kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw | kFadeRootPreprocessed |  // Mirrors kFadeRootNodeBits
                                       kFadeRootPreprocessHidden;
 
 // The row the update takes, matching Records.h's MergeFadeSeed. False when there is no seed of its generation yet.

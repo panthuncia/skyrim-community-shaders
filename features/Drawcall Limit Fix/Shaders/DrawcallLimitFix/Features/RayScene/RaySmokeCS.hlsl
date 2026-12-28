@@ -14,8 +14,8 @@ cbuffer SmokeConstants : register(b0)
 	uint Padding0;
 }
 
-static const uint kRays = 4;
-static const uint kRayWords = 8;
+static const uint kRays = 4;      // Mirrors RayScene::kRays
+static const uint kRayWords = 8;  // Mirrors kRayWords
 
 // Hit, instance id, front face, distance.
 uint4 Trace(uint a_flags, float a_x)

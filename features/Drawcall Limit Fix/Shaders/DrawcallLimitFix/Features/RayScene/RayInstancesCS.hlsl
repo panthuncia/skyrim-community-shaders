@@ -70,30 +70,30 @@ struct ShadingRow
 	float4 Rest[7];
 };
 
-static const uint kGeometryMask = 0x000FFFFF;  // Mirrors kRowGeometryMask
-static const uint kSurfaceShift = 20;          // Mirrors kRowSurfaceShift
-static const uint kEffect = 1u << 23;          // Mirrors kRowEffect
-static const uint kSeeThrough = 1u << 24;      // Mirrors kRowSeeThrough
-static const uint kAdds = 1u << 25;            // Mirrors kRowAdds
-static const uint kLodLand = 1u << 26;         // Mirrors kRowLodLand
-static const uint kSways = 1u << 27;           // Mirrors kRowSways
-static const uint kObjectLod = 1u << 28;       // Mirrors kRowObjectLod
-static const uint kFading = 1u << 29;          // Mirrors kRowFading
-static const uint kCutout = 1u << 30;          // Mirrors kRowCutout
-static const uint kTwoSided = 1u << 31;        // Mirrors kRowTwoSided
-static const uint kVertexAlpha = 1u << 23;     // Mirrors kMaterialVertexAlpha
-static const uint kMaterialMapHidden = 1u << 22;
-static const uint kMaterialSlotMask = 0x003FFFFF;
+static const uint kGeometryMask = 0x000FFFFF;      // Mirrors kRowGeometryMask
+static const uint kSurfaceShift = 20;              // Mirrors kRowSurfaceShift
+static const uint kEffect = 1u << 23;              // Mirrors kRowEffect
+static const uint kSeeThrough = 1u << 24;          // Mirrors kRowSeeThrough
+static const uint kAdds = 1u << 25;                // Mirrors kRowAdds
+static const uint kLodLand = 1u << 26;             // Mirrors kRowLodLand
+static const uint kSways = 1u << 27;               // Mirrors kRowSways
+static const uint kObjectLod = 1u << 28;           // Mirrors kRowObjectLod
+static const uint kFading = 1u << 29;              // Mirrors kRowFading
+static const uint kCutout = 1u << 30;              // Mirrors kRowCutout
+static const uint kTwoSided = 1u << 31;            // Mirrors kRowTwoSided
+static const uint kVertexAlpha = 1u << 23;         // Mirrors kMaterialVertexAlpha
+static const uint kMaterialMapHidden = 1u << 22;   // Mirrors kMaterialMapHidden
+static const uint kMaterialSlotMask = 0x003FFFFF;  // Mirrors kMaterialSlotMask
 
-static const uint kTestSkipAlpha = 1u << 0;      // cutouts are solid
-static const uint kTestLateMovers = 1u << 1;     // moving objects are where they were a frame ago
-static const uint kTestSkipFades = 1u << 2;      // objects that faded out stay
-static const uint kTestSolidSurfaces = 1u << 3;  // every kind of surface has the solid ones' mask too
-static const uint kMapHides = 1u << 4;           // the world map hides the world: no object of it is in the structure
+static const uint kTestSkipAlpha = 1u << 0;      // Mirrors kTestSkipAlpha: cutouts are solid
+static const uint kTestLateMovers = 1u << 1;     // Mirrors kTestLateMovers: moving objects are where they were a frame ago
+static const uint kTestSkipFades = 1u << 2;      // Mirrors kTestSkipFades: objects that faded out stay
+static const uint kTestSolidSurfaces = 1u << 3;  // Mirrors kTestSolidSurfaces: every kind of surface has the solid ones' mask too
+static const uint kMapHides = 1u << 4;           // Mirrors kMapHides: the world map hides the world, so no object of it is in the structure
 
-static const uint kMaterialRowBytes = 1024;
+static const uint kMaterialRowBytes = 1024;  // Mirrors kMaterialRowBytes
 static const uint kMaterialRowTexcoord = 32;
-static const uint kMaterialRowHeader = 768;
+static const uint kMaterialRowHeader = 768;                        // Mirrors kMaterialRowHeader
 static const uint kMaterialRowTextures = kMaterialRowHeader + 16;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, textures)
 static const uint kMaterialRowSamplers = kMaterialRowHeader + 80;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, samplers)
 

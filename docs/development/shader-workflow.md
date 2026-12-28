@@ -122,8 +122,8 @@ and keep `LATCH` for small blocks, indexed tables and data over 64 KB:
   shader and the C++ struct expand (`package/Shaders/Common/ConstantFields.hlsli`, `src/RenderGraph/ConstantFields.h`).
   `CS_ASSERT_CONSTANT_LAYOUT(Struct, FIELDS)` then fails the build when C++ places a field elsewhere than cbuffer packing does.
   New constant blocks use this.
-- A single number that both sides need, such as an offset, a flag or a size, gets the same `k` name on both, or a comment on the
-  shader's line: `// Mirrors offsetof(Struct, field)`. `tools/check-shader-constants.py` compares the two.
+- A single number that both sides need, such as an offset, a flag or a size, gets a comment on the shader's line that names
+  the C++ side: `// Mirrors kName` or `// Mirrors offsetof(Struct, field)`. `tools/check-shader-constants.py` compares the two. It reads scalars only.
 
 The latch owns the views: one per offset, made on first use and released with the memory after the GPU has finished with it.
 `features/Screen Space GI/Shaders/ScreenSpaceGI/Constants.hlsli` is an example.

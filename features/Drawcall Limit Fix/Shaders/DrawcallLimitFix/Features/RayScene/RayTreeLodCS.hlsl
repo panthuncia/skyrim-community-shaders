@@ -27,7 +27,7 @@ cbuffer TreeLodConstants : register(b0)
 	uint Padding2;
 }
 
-static const uint kClear = 0;
+static const uint kClear = 0;  // Mirrors TreeLodSet::Mode::kClear
 
 // TreeInstancesLayout.h: DrawRow, then the rows it names.
 static const uint kInstances = 0;           // Mirrors offsetof(TreeInstances::DrawRow, instances)

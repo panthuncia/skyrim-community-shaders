@@ -365,7 +365,7 @@ static const uint kDCLFMaterialRowHeader = 768;   // Mirrors kMaterialRowHeader
 static const uint kDCLFPipelineRowHeader = 1536;  // Mirrors kPipelineRowHeader
 static const uint kDCLFPermutationBlock = 1280;   // Mirrors kPipelineRowPermutation. One block, both stages
 // The reflection view's bit in a view's bits (Features/Reflection/Reflection.h, kViewReflection; the frame lighting block's c14.x).
-static const uint kDCLFViewReflection = 1u << 7;
+static const uint kDCLFViewReflection = 1u << 7;  // Mirrors Reflection::kViewReflection
 #		if defined(VSHADER)
 static const uint kDCLFMaterialBlock = 0;    // Mirrors kMaterialRowVS
 static const uint kDCLFTechniqueBlock = 0;   // Mirrors kPipelineRowTechniqueVS

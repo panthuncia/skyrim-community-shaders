@@ -26,9 +26,9 @@ cbuffer TreeLodCullConstants : register(b0)
 	uint Padding0;
 }
 
-static const uint kMaxGroupInstances = 75;
-static const uint kShapeRowBytes = 32;  // Mirrors sizeof(TreeInstances::ShapeRow)
-static const uint kInstanceBytes = 32;  // Mirrors sizeof(TreeInstances::Instance)
+static const uint kMaxGroupInstances = 75;  // Mirrors kMaxGroupInstances
+static const uint kShapeRowBytes = 32;      // Mirrors sizeof(TreeInstances::ShapeRow)
+static const uint kInstanceBytes = 32;      // Mirrors sizeof(TreeInstances::Instance)
 // TreeInstances::DrawRow's shapeSlots, and its copy of TreeWindCB (TreeWind.hlsli), all zero without Tree Wind.
 static const uint kDrawShapeSlots = 44;  // Mirrors offsetof(TreeInstances::DrawRow, shapeSlots)
 static const uint kDrawWind = 64;        // Mirrors offsetof(TreeInstances::DrawRow, wind)
