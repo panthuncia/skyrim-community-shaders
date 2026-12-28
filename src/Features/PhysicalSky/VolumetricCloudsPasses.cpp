@@ -548,12 +548,17 @@ bool CloudFrameStager::StageVoxelLightingAndSH()
 	// The lighting cache is built only into the target the adopted registration binds. A registration without it (the cache is
 	// made with the placements, a revision before the graph registers it) or with an older one leaves the cache to build again.
 	const auto adoptedKey = state.client.Adopted();
-	const auto lightingTarget = adoptedKey ? adoptedKey->observed.inputs.voxelLighting : FrameAnchors::Texture{};
-	if (lightingTarget != state.voxelLightingTarget) {
-		state.voxelLightingTarget = lightingTarget;
+	// The volumes count too: a reload or another asset in a slot can bring new ones for the same cache and placements.
+	VoxelLightingMaps maps;
+	if (adoptedKey) {
+		const auto& inputs = adoptedKey->observed.inputs;
+		maps = { inputs.voxelLighting, inputs.voxelModeling, inputs.voxelDistance };
+	}
+	if (maps != state.voxelLightingMaps) {
+		state.voxelLightingMaps = maps;
 		f.voxelCloudManager.InvalidateLighting();
 	}
-	if (a_frame.voxelActive && lightingTarget)
+	if (a_frame.voxelActive && maps.lighting)
 		if (const auto update = f.voxelCloudManager.PlanLighting(f.cloudPlacement.Voxels(), c.dirlightDir)) {
 			Impl::Put(frame, kVoxelUpdateOffset, std::array<std::uint32_t, 4>{ (*update)[0], (*update)[1], 0u, 0u });
 			state.Open(frame, kVoxelLighting, 64, 64, ((*update)[1] + 3u) / 4u);

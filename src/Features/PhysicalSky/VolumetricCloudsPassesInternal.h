@@ -337,6 +337,16 @@ namespace VolumetricCloudsPassesDetail
 		bool operator==(const ShadowVolumeKey&) const = default;
 	};
 
+	/** @brief The maps a registration binds for the voxel clouds' light: the cache, and the volumes it is computed from. */
+	struct VoxelLightingMaps
+	{
+		FrameAnchors::Texture lighting;
+		std::array<FrameAnchors::Texture, 8> modeling;
+		std::array<FrameAnchors::Texture, 8> distance;
+
+		bool operator==(const VoxelLightingMaps&) const = default;
+	};
+
 	/** @brief The client's key: what the last Stage found, and the screen targets' extent the copies bake in. */
 	struct CloudClientKey
 	{
@@ -513,7 +523,7 @@ struct VolumetricCloudsPasses::Impl
 	RenderGraph::Frame::OneShot middleBoundsShot{ "the middle cloud bounds" };
 	RenderGraph::Frame::OneShot heightBoundsShot{ "the cloud height bounds" };
 	std::shared_ptr<const CloudClientKey> boundsRegistration;  // whose maps the bounds were last asked for
-	FrameAnchors::Texture voxelLightingTarget;                 // the voxel lighting cache the adopted registration binds, when PlanLighting last ran
+	VoxelLightingMaps voxelLightingMaps;                       // what the adopted registration bound for the voxel lighting when PlanLighting last ran
 	ShadowVolumeKey shadowKey;                                 // what the raw shadow volume was last marched from
 	float3 shadowIncrement{};                                  // and the step it marched with, from which the resample takes its sub-voxel offsets
 	bool shadowMarchedLastRun = false;
