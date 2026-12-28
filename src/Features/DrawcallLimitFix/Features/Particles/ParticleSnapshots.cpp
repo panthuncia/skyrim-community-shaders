@@ -5,6 +5,7 @@
 #include "Snapshot/Holders.h"
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/TripleSlots.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
@@ -41,9 +42,6 @@ namespace DCLF::Features::Particles
 		constexpr float kColourScale = 255.0f;
 		// SetupGeometry's IndexedTexCoord block holds 0x80 rows, zero past the data's offsets.
 		constexpr std::uint32_t kSubtextureRows = 0x80;
-		// latest: the slot index in bits 0-1, and whether it holds a snapshot the reader has not taken.
-		constexpr std::uint32_t kSlotMask = 3;
-		constexpr std::uint32_t kFresh = 4;
 
 		Api::MoveWriterId moveWriter;
 
@@ -130,9 +128,7 @@ namespace DCLF::Features::Particles
 		};
 
 		std::array<Slot, 3> slots;
-		std::atomic<std::uint32_t> latest{ 1 };
-		std::uint32_t writeSlot = 0;  // the writer's
-		std::uint32_t readSlot = 2;   // the producer's
+		::RenderGraph::Frame::TripleSlots handover;  // the reader is the producer
 		std::atomic<bool> writing{ false };
 		std::uint64_t written = 0;  // the writer's sequence
 		// The engine passes a system twice a frame, so an update pass with no system update and no movement copies nothing.
@@ -380,11 +376,10 @@ namespace DCLF::Features::Particles
 				record->captured = true;
 				record->capturedTime = time;
 				record->capturedWorld = a_system.world;
-				auto& slot = record->slots[record->writeSlot];
+				auto& slot = record->slots[record->handover.WriteSlot()];
 				FillSlot(a_system, slot);
 				slot.sequence = ++record->written;
-				const std::uint32_t previous = record->latest.exchange(record->writeSlot | kFresh, std::memory_order_acq_rel);
-				record->writeSlot = previous & kSlotMask;
+				record->handover.Publish();
 				record->writing.store(false, std::memory_order_release);
 				captures.fetch_add(1, std::memory_order_relaxed);
 				// The move event lets the scene pass's light path take the system only when it moves.
@@ -592,9 +587,8 @@ namespace DCLF::Features::Particles
 	void ParticleSnapshots::CopyStrips(Record& a_record, std::uint32_t a_points, float* a_rows, Expanded& a_out)
 	{
 		a_out = {};
-		if (a_record.latest.load(std::memory_order_acquire) & kFresh)
-			a_record.readSlot = a_record.latest.exchange(a_record.readSlot, std::memory_order_acq_rel) & kSlotMask;
-		const auto& slot = a_record.slots[a_record.readSlot];
+		a_record.handover.Take();
+		const auto& slot = a_record.slots[a_record.handover.ReadSlot()];
 		const std::size_t floats = std::size_t(a_points) * kRowsPerStripPoint * 4;
 		// A block smaller than the snapshot belongs to a record the walk is about to write again.
 		const std::size_t used = slot.sequence && slot.strips.size() <= floats ? slot.strips.size() : 0;
@@ -615,9 +609,8 @@ namespace DCLF::Features::Particles
 	{
 		a_out = {};
 		holds.fetch_add(1, std::memory_order_relaxed);
-		if (a_record.latest.load(std::memory_order_acquire) & kFresh)
-			a_record.readSlot = a_record.latest.exchange(a_record.readSlot, std::memory_order_acq_rel) & kSlotMask;
-		const auto& slot = a_record.slots[a_record.readSlot];
+		a_record.handover.Take();
+		const auto& slot = a_record.slots[a_record.handover.ReadSlot()];
 		if (!slot.sequence) {
 			withoutSnapshot.fetch_add(1, std::memory_order_relaxed);
 			return nullptr;

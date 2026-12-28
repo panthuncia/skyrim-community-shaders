@@ -74,6 +74,8 @@ dclf_test(DclfFollowedWritesTests FollowedWritesTests.cpp)
 dclf_test(DclfIndexContentsTests IndexContentsTests.cpp)
 # When a stage's build key asks for a build.
 dclf_test(BuildKeyTests BuildKeyTests.cpp)
+# The three slots a writer and a reader hand over without waiting.
+dclf_test(TripleSlotsTests TripleSlotsTests.cpp)
 dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
 # The distance fade of decals.
 dclf_test(DclfLodFadeTests LodFadeTests.cpp)
