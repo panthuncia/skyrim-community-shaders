@@ -135,7 +135,7 @@ namespace SceneRenderer
 		const FrameTicket* Ticket() const { return ticket.get(); }
 		/**
 		 * @brief Since the last take: the tickets made, those no render took, renders whose ticket's scene was not the one the frame
-		 * revision had adopted (they draw no DCLF work), scenes a superseded ticket handed on, and scenes a ticket that retired without
+		 * revision had adopted (they draw the scene adopted before), scenes a superseded ticket handed on, and scenes a ticket that retired without
 		 * handing its scene put back in the post (returned) or let go for a newer one (released).
 		 */
 		struct TicketCounts
