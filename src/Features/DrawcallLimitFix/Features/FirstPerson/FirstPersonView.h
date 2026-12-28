@@ -2,7 +2,6 @@
 
 // The first-person view's own frame state. Core keeps the rest of the view's slot in IndirectDraws::ViewState.
 
-// ViewEpoch.h first: volk must precede every Vulkan header of the translation unit.
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Views.h"

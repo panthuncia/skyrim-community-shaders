@@ -1,4 +1,3 @@
-// volk must precede every Vulkan header in this translation unit.
 #include "RenderGraph/Frame/Variables.h"
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>

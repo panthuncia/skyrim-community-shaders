@@ -1,6 +1,5 @@
 // The choice of the deformed objects a run poses (RayPoses.h).
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayPoses.h"

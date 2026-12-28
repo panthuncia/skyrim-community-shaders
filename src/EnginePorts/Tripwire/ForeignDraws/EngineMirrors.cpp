@@ -1,4 +1,3 @@
-// volk must precede every Vulkan header in this translation unit (ExternalWork.h).
 #include "Snapshot/Holders.h"
 
 #include "EnginePorts/Tripwire/ForeignDraws/EngineMirrors.h"

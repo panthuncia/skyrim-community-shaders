@@ -2,7 +2,6 @@
 // It proves the device, the descriptor, the shader and the graph's declarations without the scene. Each asked run copies its
 // inputs, builds both structures and traces again.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayScene.h"

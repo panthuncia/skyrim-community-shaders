@@ -1,7 +1,6 @@
 // The agreement check: rays through the depth pass's pixels against the depth it left, and the structures' census. It says whether
 // the ray scene holds what the main view draws, where it draws it.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayPoses.h"

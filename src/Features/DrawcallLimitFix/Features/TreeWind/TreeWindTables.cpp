@@ -1,7 +1,6 @@
 // Tree wind's table family and coordinator component: tree slots for residents that draw under a tree node, with their owned nodes
 // and seed requests, and the members whose wind TreeWindCS writes.
 
-// TreeWindScene.h first, because volk must precede every Vulkan header.
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindTables.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

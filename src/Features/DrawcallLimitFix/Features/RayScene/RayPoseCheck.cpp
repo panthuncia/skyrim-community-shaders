@@ -2,7 +2,6 @@
 // positions the object has, before the run poses any. An object the run leaves alone must have that pose already. An object the run poses
 // must not have had it.
 
-// Main/Resources.h first, because volk must precede every Vulkan header.
 #include "SceneRenderer/Render/Main/Resources.h"
 
 #include "Features/DrawcallLimitFix/Features/RayScene/RayPoses.h"
