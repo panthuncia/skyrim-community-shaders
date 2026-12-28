@@ -43,7 +43,7 @@ namespace DCLF::Features::TreeWind
 		}
 
 		/**
-		 * @brief One object's tree-animation constants as SetupGeometry computes them (Func6 at 1414dd040, case 0xc).
+		 * @brief One object's tree-animation constants as BSLightingShader::SetupGeometry (AE 107300) computes them for the tree technique.
 		 * Skips the previousWindTimer write.
 		 */
 		void DeriveTreeAnim(const Api::ShadingDerivation& a_derivation)

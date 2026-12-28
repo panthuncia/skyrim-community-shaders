@@ -35,7 +35,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 	std::size_t OwnedCount();
 	/** @brief Main thread, at Main::Update's entry. No tree is written before the first. */
 	void AtUpdateEntry();
-	/** @brief Writes the owned trees' multibound results from DCLF's verdicts before the tree list loop. AE only. */
+	/** @brief Writes the owned trees' multibound results from DCLF's verdicts before the tree list loop. */
 	void BeforeListLoop(std::byte* a_manager);
 	void AfterListLoop();
 
