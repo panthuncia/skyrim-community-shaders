@@ -171,7 +171,7 @@ namespace TextureStreaming
 			std::uint32_t brokenTicks = 0;                                     // since the last try of a file that counts as broken
 			float distanceFootprint = std::numeric_limits<float>::infinity();  // this tick's demand: the finest noted of each kind
 			float visibleFootprint = std::numeric_limits<float>::infinity();
-			std::uint32_t wantedTop = 0;
+			std::atomic<std::uint32_t> wantedTop{ 0 };
 		};
 
 		std::shared_mutex g_mutex;
@@ -1012,10 +1012,10 @@ namespace TextureStreaming
 				const auto resident = t.residentTop.load(std::memory_order_acquire);
 				const bool has = resident != Policy::kNoWindow;
 				const auto side = [&](std::uint32_t a_top) { return std::max(std::max(t.desc.Width, t.desc.Height) >> a_top, 1u); };
-				out << t.path << '\t' << t.desc.Width << '\t' << t.desc.Height << '\t' << t.baseTop << '\t' << (has ? static_cast<int>(resident) : -1) << '\t' << t.wantedTop << '\t'
+				out << t.path << '\t' << t.desc.Width << '\t' << t.desc.Height << '\t' << t.baseTop << '\t' << (has ? static_cast<int>(resident) : -1) << '\t' << t.wantedTop.load(std::memory_order_relaxed) << '\t'
 				    << (t.pendingTop == Policy::kNoWindow ? -1 : static_cast<int>(t.pendingTop)) << '\t' << t.pendingTicks << '\t' << t.visibleFootprint << '\t' << t.distanceFootprint << '\t'
 				    << t.pinned.load(std::memory_order_relaxed) << '\t' << t.failures.Count() << '\t' << (has ? t.bytesFrom[resident] : 0) << '\t'
-				    << t.bytesFrom[t.wantedTop] << '\t' << t.fullBytes << '\t' << side(0) << '\t' << (has ? side(resident) : 0u) << '\t' << side(t.wantedTop) << '\n';
+				    << t.bytesFrom[t.wantedTop.load(std::memory_order_relaxed)] << '\t' << t.fullBytes << '\t' << side(0) << '\t' << (has ? side(resident) : 0u) << '\t' << side(t.wantedTop.load(std::memory_order_relaxed)) << '\n';
 			}
 			logger::info("[TextureStreaming] wrote {} textures to {}", a_textures.size(), Util::PathHelpers::ToUtf8(a_path));
 		}
@@ -1031,7 +1031,7 @@ namespace TextureStreaming
 				return "pinned to full size";
 			if (resident >= a_texture.baseTop)
 				return "at the smallest size";
-			if (a_texture.wantedTop > resident)
+			if (a_texture.wantedTop.load(std::memory_order_relaxed) > resident)
 				return "larger than wanted";
 			return std::isfinite(a_texture.visibleFootprint) ? "wanted on screen" : "wanted by distance";
 		}
@@ -1044,7 +1044,7 @@ namespace TextureStreaming
 				const auto& t = *texture;
 				const auto resident = t.residentTop.load(std::memory_order_acquire);
 				const bool has = resident != Policy::kNoWindow;
-				streamed.push_back({ t.path, CauseOf(t), t.pinnedBy.load(std::memory_order_relaxed), has ? t.bytesFrom[resident] : 0, has ? t.bytesFrom[t.wantedTop] : 0, t.fullBytes });
+				streamed.push_back({ t.path, CauseOf(t), t.pinnedBy.load(std::memory_order_relaxed), has ? t.bytesFrom[resident] : 0, has ? t.bytesFrom[t.wantedTop.load(std::memory_order_relaxed)] : 0, t.fullBytes });
 			}
 			Report::Write(a_why, GetStats(), streamed);
 		}
@@ -1188,7 +1188,7 @@ namespace TextureStreaming
 			for (auto& texture : textures) {
 				auto& t = *texture;
 				if (!hasWindow(t)) {
-					t.wantedTop = t.baseTop;
+					t.wantedTop.store(t.baseTop, std::memory_order_relaxed);
 					if (t.GaveUp()) {
 						const auto resident = t.residentTop.load(std::memory_order_acquire);
 						const auto top = resident == Policy::kNoWindow ? kBaseTop : WantedTop(t, pullback.distance, pullback.visible);
@@ -1206,7 +1206,7 @@ namespace TextureStreaming
 				std::uint32_t wanted = WantedTop(t, pullback.distance, pullback.visible);
 				if (force >= 0 && !t.pinned.load(std::memory_order_relaxed))
 					wanted = LimitTop(t, static_cast<std::uint32_t>(force));
-				t.wantedTop = wanted;
+				t.wantedTop.store(wanted, std::memory_order_relaxed);
 				wantedBytes += t.bytesFrom[wanted];
 				// A pinned texture (a holder that keeps its first import: grass, tree LOD, the engine draw families) counts as on screen: its
 				// upgrade to the full window loads whatever the allowance says, as a visible one's, or the holder would wait for it forever.
@@ -1287,9 +1287,9 @@ namespace TextureStreaming
 				for (auto& texture : textures) {
 					auto& t = *texture;
 					const auto resident = t.residentTop.load(std::memory_order_acquire);
-					if (!hasWindow(t) || t.pendingTop != Policy::kNoWindow || t.wantedTop <= resident)
+					if (!hasWindow(t) || t.pendingTop != Policy::kNoWindow || t.wantedTop.load(std::memory_order_relaxed) <= resident)
 						continue;
-					surplus.push_back({ &t, t.wantedTop, 0, t.bytesFrom[resident] - t.bytesFrom[t.wantedTop], false, false });
+					surplus.push_back({ &t, t.wantedTop.load(std::memory_order_relaxed), 0, t.bytesFrom[resident] - t.bytesFrom[t.wantedTop.load(std::memory_order_relaxed)], false, false });
 				}
 				std::sort(surplus.begin(), surplus.end(), [](const Candidate& a_a, const Candidate& a_b) { return a_a.bytes > a_b.bytes; });
 				std::uint64_t over = committed - allowance;
@@ -1615,7 +1615,7 @@ namespace TextureStreaming
 			return false;
 		a_path = texture->path;
 		a_residentTop = texture->residentTop.load(std::memory_order_acquire);
-		a_wantedTop = texture->wantedTop;
+		a_wantedTop = texture->wantedTop.load(std::memory_order_relaxed);
 		return true;
 	}
 

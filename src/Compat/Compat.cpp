@@ -2,6 +2,7 @@
 
 #include <Windows.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <string>
@@ -34,6 +35,7 @@ namespace Compat
 			{ "Local Map Upgrade", L"LocalMapUpgrade.dll" },
 			{ "Local Map Enhanced", L"LocalMapEnhanced.dll" },
 		} };
+		static_assert(std::ranges::none_of(kKnown, [](const Known& a_known) { return a_known.dll.empty(); }), "a Mod has no row in kKnown");
 
 		// Mods that CS asks nothing about. Their names in the log help to read a report.
 		constexpr Known kNamedOnly[] = {
