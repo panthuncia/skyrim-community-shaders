@@ -1,5 +1,6 @@
 #include "CellFreeDeferFix.h"
 
+#include "EngineFixes/DeferredFrees.h"
 #include "Testing/Testing.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/VersionedRelocation.h"
@@ -7,16 +8,13 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-
-#include <Render/Runtime/PushStack.h>
+#include <memory>
+#include <utility>
 
 namespace
 {
 	using Clock = std::chrono::steady_clock;
 
-	// A slot holds the epoch its thread's current loader task began in, or kIdle.
-	constexpr std::uint64_t kIdle = UINT64_MAX;
-	constexpr std::size_t kSlots = 8;
 	constexpr std::size_t kPendingWarning = 1024;
 	constexpr std::uint32_t kTemporaryFlag = 1u << 14;  // TESForm::RecordFlags::kTemporary
 
@@ -26,9 +24,7 @@ namespace
 	std::ptrdiff_t g_cellDataOffset = 0;               // TESObjectCELL::cellData: 0x60 / 0x68
 	constexpr std::ptrdiff_t kCellFlagsOffset = 0x40;  // cellFlags; bit 0 is kInterior
 
-	std::atomic<std::uint64_t> g_epoch{ 1 };
-	std::array<std::atomic<std::uint64_t>, kSlots> g_slots{};
-	std::atomic<std::uint32_t> g_slotsClaimed{ 0 };
+	EngineFixes::ReaderEpochs g_loaderTasks;  // a run is one task of the loader thread
 	thread_local int t_slot = -1;
 
 	/** @brief The cell whose destructor DropCell is running without the free, and the exterior data block kept from it. */
@@ -38,18 +34,15 @@ namespace
 	struct Pending
 	{
 		Pending* next;
+		std::uint64_t stamp;
 		void* cell;
 		void* data;
-		std::uint64_t stamp;
 		Clock::time_point time;
 	};
 
-	// The kept blocks, a lock-free stack. Touched by the dropping threads (the grid purge runs on the main thread, or on CS's
-	// simulation lane when it runs the game's update) and once by the exit report; never by the loader, which shares only the
-	// slots with them. Only whole chains are pushed and only the whole stack is taken, never one entry: a push links to
-	// whatever the head is when its exchange succeeds, so a head freed and allocated again in between does no harm (no ABA).
-	// What is left at process end stays: the entries hold engine blocks, which nothing may free then.
-	org::runtime::IntrusiveStack<Pending, &Pending::next, org::runtime::QueueTeardown::Leak> g_pending;
+	// The kept blocks. The grid purge drops them, on the main thread or on CS's simulation lane when it runs the game's update; the exit
+	// report drains them once.
+	EngineFixes::DeferredFrees<Pending> g_pending;
 	std::atomic<std::size_t> g_pendingCount{ 0 };
 	std::atomic<std::size_t> g_pendingBytes{ 0 };
 
@@ -66,62 +59,23 @@ namespace
 	std::atomic<std::int64_t> g_maxWaitMs{ 0 };
 	std::atomic<bool> g_warnedPending{ false };
 
-	/** @brief True while a loader task that began at or before a_stamp may still be running. */
-	bool Covered(std::uint64_t a_stamp)
-	{
-		for (const auto& slot : g_slots)
-			if (slot.load(std::memory_order_seq_cst) <= a_stamp)
-				return true;
-		return false;
-	}
-
 	std::size_t EntryBytes(const Pending& a_entry)
 	{
 		return g_cellSize + (a_entry.data ? kExteriorDataSize : 0);
 	}
 
-	/** @brief Pushes the chain a_first .. a_last. The release publishes the entries, and the drops they stand for, to the thread that takes them. */
-	void Push(Pending* a_first, Pending* a_last)
-	{
-		g_pending.PushChain(a_first, a_last);
-	}
-
-	/**
-	 * @brief Takes the whole stack, frees the blocks no running loader task can still hold and pushes the rest back. Each entry is
-	 * this thread's alone in between; a drain that runs meanwhile does not see it and leaves it to the next one.
-	 *
-	 * Why a free is safe: say a task found the cell in cellMap. Its slot's exchange came before that read, and the read before the
-	 * drop's unlink was visible, so the exchange came before the unlink, which came before the drop's epoch increment and its push.
-	 * Taking the entry (acquire, against the push's release) puts the slot loads below after all of them, on whichever thread
-	 * drains. So the loads see the task's epoch, which is at most the stamp and keeps the entry, or what the loader stored there
-	 * later. That is kIdle or a later task's epoch, stored after the task's last read, and the load acquires it, so the free comes
-	 * after that read. The exchange and the increment are locked instructions, which keep the engine's plain accesses to cellMap
-	 * on their side of them on x86.
-	 */
+	/** @brief Frees the blocks no running loader task can still hold: a task finds a cell only in cellMap, which the drop took it out of. */
 	void Drain()
 	{
-		Pending *first = nullptr, *last = nullptr;
-		for (auto* entry = g_pending.TakeAll(); entry;) {
-			auto* next = entry->next;
-			if (Covered(entry->stamp)) {
-				entry->next = first;
-				first = entry;
-				if (!last)
-					last = entry;
-			} else {
-				g_pendingCount.fetch_sub(1, std::memory_order_relaxed);
-				g_pendingBytes.fetch_sub(EntryBytes(*entry), std::memory_order_relaxed);
-				if (entry->data)
-					RE::free(entry->data);
-				RE::free(entry->cell);
-				g_freedLate.fetch_add(1, std::memory_order_relaxed);
-				Util::AtomicMax(g_maxWaitMs, static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - entry->time).count()));
-				delete entry;
-			}
-			entry = next;
-		}
-		if (first)
-			Push(first, last);
+		g_pending.Drain(g_loaderTasks, [](const Pending& a_entry) {
+			g_pendingCount.fetch_sub(1, std::memory_order_relaxed);
+			g_pendingBytes.fetch_sub(EntryBytes(a_entry), std::memory_order_relaxed);
+			if (a_entry.data)
+				RE::free(a_entry.data);
+			RE::free(a_entry.cell);
+			g_freedLate.fetch_add(1, std::memory_order_relaxed);
+			Util::AtomicMax(g_maxWaitMs, static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - a_entry.time).count()));
+		});
 	}
 
 	using DeletingDtor = void (*)(void*, std::uint32_t);
@@ -140,21 +94,17 @@ namespace
 		using Run = bool (*)(void*);
 		const auto run = (*reinterpret_cast<Run**>(a_task))[5];
 		if (t_slot < 0) {
-			const auto claimed = g_slotsClaimed.fetch_add(1, std::memory_order_relaxed);
-			if (claimed >= kSlots) {
+			t_slot = g_loaderTasks.Claim();
+			if (t_slot < 0) {
 				// Only one BackgroundProcessThread exists; a run here keeps the vanilla race, counted.
 				g_slotOverflow.fetch_add(1, std::memory_order_relaxed);
 				return run(a_task);
 			}
-			t_slot = static_cast<int>(claimed);
 		}
-		auto& slot = g_slots[t_slot];
-		const bool outer = slot.load(std::memory_order_relaxed) == kIdle;
-		if (outer)
-			slot.exchange(g_epoch.load(std::memory_order_seq_cst), std::memory_order_seq_cst);  // xchg: before the run's loads
+		const bool outer = g_loaderTasks.Begin(t_slot);
 		const bool result = run(a_task);
 		if (outer)
-			slot.store(kIdle, std::memory_order_release);
+			g_loaderTasks.End(t_slot);
 		return result;
 	}
 
@@ -176,8 +126,8 @@ namespace
 		Drain();
 		// After the unlink (the drop removed the cell from cellMap under the map's lock just before): a run that loads a
 		// later epoch reads cellMap after this and cannot find the cell.
-		const auto stamp = g_epoch.fetch_add(1, std::memory_order_seq_cst);
-		if (!Covered(stamp)) {
+		const auto stamp = g_loaderTasks.Stamp();
+		if (!g_loaderTasks.Covered(stamp)) {
 			g_immediate.fetch_add(1, std::memory_order_relaxed);
 			deletingDtor(a_cell, 1);
 			return;
@@ -185,7 +135,7 @@ namespace
 		t_droppingCell = reinterpret_cast<std::uintptr_t>(a_cell);
 		t_keptData = nullptr;
 		deletingDtor(a_cell, 0);  // the destructor, unchanged; the exterior data hook keeps that block
-		auto* entry = new Pending{ nullptr, a_cell, t_keptData, stamp, Clock::now() };
+		std::unique_ptr<Pending> entry(new Pending{ nullptr, stamp, a_cell, t_keptData, Clock::now() });
 		t_droppingCell = 0;
 		t_keptData = nullptr;
 		g_deferred.fetch_add(1, std::memory_order_relaxed);
@@ -194,7 +144,7 @@ namespace
 		const auto count = g_pendingCount.fetch_add(1, std::memory_order_relaxed) + 1;
 		Util::AtomicMax(g_pendingMax, count);
 		Util::AtomicMax(g_pendingBytesMax, g_pendingBytes.fetch_add(bytes, std::memory_order_relaxed) + bytes);
-		Push(entry, entry);
+		g_pending.Push(std::move(entry));
 		if (count > kPendingWarning && !g_warnedPending.exchange(true, std::memory_order_relaxed))
 			logger::warn("[Engine Fixes] Cell Free Defer: {} purged cells wait for a background loader task that began before them", count);
 	}
@@ -257,8 +207,6 @@ EngineFix::Result CellFreeDeferFix::Install()
 	if (!REL::verify_code(dropSite, dropBytes) || !REL::verify_code(runSite, runBytes) || !Util::VersionedRelocation::IsCallTo(dataSite, dataTarget))
 		return Refuse("unexpected code at the cell drop, the loader's task run or the cell destructor; another mod changed it");
 
-	for (auto& slot : g_slots)
-		slot.store(kIdle, std::memory_order_relaxed);
 	g_mainThread = GetCurrentThreadId();
 
 	auto& trampoline = SKSE::GetTrampoline();

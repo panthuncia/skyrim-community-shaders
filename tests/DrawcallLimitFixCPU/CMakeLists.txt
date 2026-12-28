@@ -68,6 +68,11 @@ dclf_test(DclfArmedRegionsTests ArmedRegionsTests.cpp)
 # The names of who keeps an old scene version.
 dclf_test(VersionHoldsTests VersionHoldsTests.cpp)
 dclf_test(LightAttachGateTests LightAttachGateTests.cpp)
+# The events of a snapshot nobody adopted, and the mailbox whose values hold changes.
+dclf_test(SnapshotEventsTests SnapshotEventsTests.cpp)
+dclf_test(LatestSlotTests LatestSlotTests.cpp)
+# A purged cell's block, freed once no loader task can hold it.
+dclf_test(DeferredFreesTests DeferredFreesTests.cpp)
 # The kept texture transforms, against a read of every entry.
 dclf_test(DclfTexcoordFollowTests TexcoordFollowTests.cpp)
 dclf_test(DclfPushStackTests PushStackTests.cpp)
