@@ -56,10 +56,10 @@ namespace DCLF::Features::Lod::LodGates
 		// SE 31048 (AE 31835). See FullRebuildSE.
 		inline constexpr Offset kFullRebuild{ { 31802, 0x37e }, { 31017, 0x381 } };
 		// The call sites' callees.
-		inline constexpr Offset kObjectAttach{ { 31581 }, { 30741 } };       // AE 31581(block)
-		inline constexpr Offset kTerrainAttach{ { 31737 }, { 30934 } };      // AE 31737(block)
+		inline constexpr Offset kObjectAttach{ { 31581 }, { 30741 } };       // attaches an object block, its argument
+		inline constexpr Offset kTerrainAttach{ { 31737 }, { 30934 } };      // attaches a terrain block, its argument
 		inline constexpr Offset kRetireRecurse{ { 31840 }, { 31053 } };      // AE 31840(node, bits): AE 31839 on the node and its subtree
-		inline constexpr Offset kRootsHiddenTail{ { 31742 }, { 30939 } };    // AE 31742(0)
+		inline constexpr Offset kRootsHiddenTail{ { 31742 }, { 30939 } };    // where the function ends with the LOD roots hidden: see kRootsHiddenReturn
 		inline constexpr Offset kFullRebuildCallee{ { 31828 }, { 31048 } };  // SE inlines AE 31828: see kFullRebuild
 		// Detoured.
 		inline constexpr Offset kLodDrain{ { 31915 }, { 31102 } };           // AE 31915: the swaps' drain (Func2s), from AE 31802 under the manager's lock
@@ -71,7 +71,7 @@ namespace DCLF::Features::Lod::LodGates
 		inline constexpr Offset kTerrainCacheFlush{ { 31743 }, { 30940 } };  // AE 31743(0): the terrain block cache flushed (LOD off, the map)
 		inline constexpr Offset kObjectCacheFlush{ { 31586 }, { 30745 } };   // AE 31586(0): the object block cache flushed
 		// The engine's own retirement, as AE 31839 runs it.
-		inline constexpr Offset kDetachObject{ { 31577 }, { 30739 } };    // AE 31577(block)
+		inline constexpr Offset kDetachObject{ { 31577 }, { 30739 } };    // detaches an object block, its argument
 		inline constexpr Offset kDetachTerrain{ { 31739 }, { 30936 } };   // AE 31739(block): unregisters its LOD water too
 		inline constexpr Offset kReleaseObject{ { 31633 }, { 30811 } };   // AE 31633(handle): one reference (SE: (cache, handle), Release)
 		inline constexpr Offset kReleaseTerrain{ { 31794 }, { 31007 } };  // AE 31794(handle) (SE: (cache, handle))
