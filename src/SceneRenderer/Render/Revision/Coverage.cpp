@@ -4,6 +4,7 @@
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
+#include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Render/Direct/Sites.h"
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
@@ -287,7 +288,8 @@ namespace SceneRenderer
 		// Records how many frames passed between a growth's adoption and the first draws that use its versions.
 		if (current && snapshot && growthAdoptedFrame != ~0u) {
 			const std::uint32_t frameNow = Scene::FrameView::Get().SceneStep();
-			growthToDraws.push_back(frameNow >= growthAdoptedFrame ? frameNow - growthAdoptedFrame : 0u);
+			if (DCLF::Reports::FullStatistics())
+				growthToDraws.push_back(frameNow >= growthAdoptedFrame ? frameNow - growthAdoptedFrame : 0u);
 			growthAdoptedFrame = ~0u;
 		}
 		// CPU pipeline. An epoch needs its shape, the view batches and a live site. If it has CPU pipeline passes it also needs a
