@@ -71,8 +71,8 @@ WeatherManager::WeatherList WeatherManager::ReadWeatherList()
 			continue;  // Skip empty weather entries
 		}
 		// The settings and the effects read this file, and saving the preset writes it.
-		const auto folder = PresetManager::GetSingleton().GetENBSeriesPath();
-		if (PresetPath::Inside(folder, folder, fileName).empty()) {
+		const auto file = PresetPath::NameInside(PresetManager::GetSingleton().GetENBSeriesPath(), fileName);
+		if (file.empty()) {
 			logger::warn("[WeatherManager] {} skipped: its file '{}' is outside the preset's folder", sectionName, fileName);
 			continue;
 		}
@@ -87,7 +87,7 @@ WeatherManager::WeatherList WeatherManager::ReadWeatherList()
 		}
 
 		WeatherEntry entry;
-		entry.fileName = fileName;
+		entry.fileName = file.string();
 		ParseWeatherIDs(weatherIDs.data(), entry.weatherIDs);
 
 		for (uint32_t weatherID : entry.weatherIDs)
