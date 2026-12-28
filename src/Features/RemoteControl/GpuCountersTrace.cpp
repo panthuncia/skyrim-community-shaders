@@ -519,8 +519,8 @@ namespace GpuCounters::Trace
 				json metrics = json::object();
 				for (const auto& [label, value] : row.metrics)
 					metrics[label] = std::isnan(value) ? json(nullptr) : json(value);
-				rows.push_back({ { "name", row.name }, { "group", row.group }, { "queue", row.queue }, { "timeUs", row.timeUs }, { "timeMinUs", row.timeMinUs },
-					{ "timeMaxUs", row.timeMaxUs }, { "occurrencesPerFrame", row.occurrencesPerFrame }, { "samples", row.samples }, { "stats", StatsJson(row.stats) },
+				rows.push_back({ { "name", row.name }, { "group", row.group }, { "queue", row.queue }, { "nested", row.nested }, { "timeUs", row.timeUs },
+					{ "timeMinUs", row.timeMinUs }, { "timeMaxUs", row.timeMaxUs }, { "occurrencesPerFrame", row.occurrencesPerFrame }, { "samples", row.samples }, { "stats", StatsJson(row.stats) },
 					{ "metrics", std::move(metrics) } });
 			}
 			json groups = json::array();
@@ -581,6 +581,7 @@ namespace GpuCounters::Trace
 			struct Series
 			{
 				std::string name, queue, group;
+				std::string range;  // the range's name without its queue, which the filters match. Empty for a span
 				bool graphics = true;
 				bool nested = false;    // a part of a pass (inside its range): out of the frame total, which its pass already counts
 				bool replayed = false;  // seen in a kept recording's own queries
@@ -713,13 +714,15 @@ namespace GpuCounters::Trace
 					auto& entry = samples[range.sample][range.name];
 					entry.values.resize(metrics.size());
 					entry.weights.resize(metrics.size());
-					const double time = timeIndex < range.values.size() && !std::isnan(range.values[timeIndex]) ? range.values[timeIndex] : 0.0;
+					const bool timed = timeIndex < range.values.size() && !std::isnan(range.values[timeIndex]);
+					const double time = timed ? range.values[timeIndex] : 0.0;
 					entry.time += time;
 					entry.occurrences += 1.0;
 					for (std::size_t m = 0; m < metrics.size() && m < range.values.size(); ++m) {
 						if (m == timeIndex || std::isnan(range.values[m]))
 							continue;
-						const double weight = detail::IsSummed(metrics[m]) ? 1.0 : time;
+						// Without a time every occurrence counts the same, as in a single capture.
+						const double weight = detail::IsSummed(metrics[m]) || !timed ? 1.0 : time;
 						entry.values[m] += range.values[m] * weight;
 						entry.weights[m] += weight;
 					}
@@ -872,11 +875,12 @@ namespace GpuCounters::Trace
 			const auto& t = a_runner.request.t;
 			auto& run = a_runner.timestamps;
 			std::vector<std::pair<double, std::uint16_t>> current(run.series.size());
-			const auto addSeries = [&](const std::string& a_key, Timestamps::Queue a_queue, bool a_nested, std::string a_group) -> std::size_t {
+			const auto addSeries = [&](const std::string& a_key, std::string a_range, Timestamps::Queue a_queue, bool a_nested, std::string a_group) -> std::size_t {
 				const auto [found, inserted] = run.index.try_emplace(a_key, run.series.size());
 				if (inserted) {
 					Runner::Series series;
 					series.name = a_key;
+					series.range = std::move(a_range);
 					series.queue = QueueName(a_queue);
 					series.graphics = a_queue == Timestamps::Queue::Graphics;
 					series.nested = a_nested;
@@ -900,7 +904,7 @@ namespace GpuCounters::Trace
 						usPerTick = range.usPerTick;
 					}
 				// A group name no group has: out of every group's sum and "other".
-				const auto at = addSeries("span:" + span.name, Timestamps::Queue::Graphics, true, "(span)");
+				const auto at = addSeries("span:" + span.name, {}, Timestamps::Queue::Graphics, true, "(span)");
 				if (first <= last) {
 					current[at].first = static_cast<double>(last - first) * usPerTick;
 					current[at].second = 1;
@@ -912,7 +916,7 @@ namespace GpuCounters::Trace
 				const bool graphics = range.queue == Timestamps::Queue::Graphics;
 				const auto key = graphics ? range.name : std::format("{} [{}]", range.name, QueueName(range.queue));
 				// Another queue's ticks overlap the graphics queue's work: its rows stay out of the groups and the total.
-				const auto at = addSeries(key, range.queue, range.nested, graphics ? GroupOf(t, range.name) : std::string{});
+				const auto at = addSeries(key, range.name, range.queue, range.nested, graphics ? GroupOf(t, range.name) : std::string{});
 				auto& [time, occurrences] = current[at];
 				time += range.us;
 				occurrences = static_cast<std::uint16_t>(std::min<std::uint32_t>(occurrences + 1u, 0xffffu));
@@ -972,12 +976,20 @@ namespace GpuCounters::Trace
 				for (std::size_t i = 0; i < a_times.size(); ++i)
 					sums[i] += a_times[i];
 			};
+			const auto groupOf = [](const auto& a_entry) { return a_entry.group.empty() ? std::string("other") : a_entry.group; };
+			// The groups with a whole pass. They leave out parts of passes, whose time the passes already hold.
+			std::set<std::string> passGroups;
+			for (const auto& series : run.series)
+				if (series.graphics && !series.nested)
+					passGroups.insert(groupOf(series));
+			const auto inGroup = [&](const auto& a_entry) { return !a_entry.nested || !passGroups.contains(groupOf(a_entry)); };
 			std::uint32_t replayed = 0, otherQueue = 0;
 			for (const auto& series : run.series) {
 				Row row;
 				row.name = series.name;
 				row.group = series.group;
 				row.queue = series.queue;
+				row.nested = series.nested;
 				const auto times = filtered(series.times);
 				const auto occurrences = filtered(series.occurrences);
 				row.stats = Summarize(times, t);
@@ -995,8 +1007,8 @@ namespace GpuCounters::Trace
 				if (series.graphics) {
 					if (!series.nested)
 						report.totalUs += row.timeUs;
-					if (!t.groups.empty())
-						addToGroup(row.group.empty() ? std::string("other") : row.group, times);
+					if (!t.groups.empty() && inGroup(row))
+						addToGroup(groupOf(row), times);
 				} else {
 					++otherQueue;
 				}
@@ -1016,7 +1028,7 @@ namespace GpuCounters::Trace
 					report.warnings.push_back(std::format("series file '{}' could not be written", Util::PathHelpers::ToUtf8(path)));
 				csv << "frame,hitch";
 				for (const auto& series : run.series)
-					csv << ',' << series.name << (series.graphics ? std::string() : std::format("[{}]", series.queue));
+					csv << ',' << series.name;
 				csv << '\n';
 				for (std::uint32_t f = 0; f < run.frames; ++f) {
 					csv << f << ',' << (kept[f] ? 0 : 1);
@@ -1034,7 +1046,7 @@ namespace GpuCounters::Trace
 			for (const auto& name : groupNames) {
 				GroupRow entry{ name };
 				for (const auto& row : report.rows)
-					if (row.queue == "graphics" && (row.group == name || (name == "other" && row.group.empty()))) {
+					if (row.queue == "graphics" && groupOf(row) == name && inGroup(row)) {
 						entry.timeUs += row.timeUs;
 						++entry.ranges;
 					}
@@ -1052,7 +1064,7 @@ namespace GpuCounters::Trace
 			if (!replayed)
 				report.warnings.push_back("no range came from a recording kept across frames: the scene's passes were not timed");
 			for (const auto& filter : t.ranges)
-				if (!std::ranges::any_of(run.series, [&](const Runner::Series& series) { return detail::NameMatches(filter, series.name); }))
+				if (!std::ranges::any_of(run.series, [&](const Runner::Series& series) { return !series.range.empty() && detail::NameMatches(filter, series.range); }))
 					report.warnings.push_back(std::format("range filter '{}' matched no timestamped range", filter));
 			if (report.outlierSamples)
 				report.warnings.push_back(std::format("{} of {} frames dropped as hitches (selected total beyond 1.5x the median's)", report.outlierSamples, run.frames));
@@ -1110,9 +1122,12 @@ namespace GpuCounters::Trace
 			auto published = std::make_shared<const Report>(std::move(report));
 			a_runner.active = false;
 			a_runner.captureId = 0;
+			// The report first: a client that polls the status asks for the result as soon as it reads done.
+			{
+				std::lock_guard lock(a_runner.mutex);
+				a_runner.latest = published;
+			}
 			SetStatus(a_runner, published->success ? State::Done : State::Failed, published->error);
-			std::lock_guard lock(a_runner.mutex);
-			a_runner.latest = std::move(published);
 		}
 
 		// Queues the plan's next capture through the capture front end; false while it is busy with another.
@@ -1437,6 +1452,7 @@ namespace GpuCounters::Trace
 				row.name = entry.value("name", "");
 				row.group = entry.value("group", "");
 				row.queue = entry.value("queue", "");
+				row.nested = entry.value("nested", false);
 				row.stats = StatsFrom(entry);
 				row.timeUs = entry.value("timeUs", 0.0);
 				row.timeMinUs = entry.value("timeMinUs", 0.0);

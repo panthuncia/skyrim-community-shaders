@@ -53,7 +53,8 @@
  *   game (headless: startFrame presents after the load) and the rebuild, discards settlingFrames frames, then samples every
  *   frame until every row and group converges, maxSamples frames, or timeoutFrames frames; then turns them off. A row is a
  *   range's time per frame (every occurrence summed; 0 in a frame without it), its time the mean. A range on the compute queue is its own row ("<name> [compute]", queue "compute"), left out of the groups and
- *   the total: it overlaps the graphics queue's work. A frame whose total is beyond 1.5x the median's is a hitch and dropped,
+ *   the total: it overlaps the graphics queue's work. A part of a pass is its own row too, left out of the total and of a group that
+ *   holds whole passes. A group of parts only sums its parts. A frame whose total is beyond 1.5x the median's is a hitch and dropped,
  *   as is a frame whose epochs did not all come back. "metrics", "samples" and "repeats" do not apply.
  *
  * Headless: CS_NVPERF_TEMPLATE=<name> runs a trace once a game loaded (CS_NVPERF_LABEL names its report, default the
@@ -127,8 +128,9 @@ namespace GpuCounters::Trace
 	struct Row
 	{
 		std::string name;
-		std::string group;  // its report group, or empty
-		std::string queue;  // timestamps: "graphics", "compute" or "copy"; NvPerf: empty
+		std::string group;    // its report group, or empty
+		std::string queue;    // timestamps: "graphics", "compute" or "copy"; NvPerf: empty
+		bool nested = false;  // timestamps: a part of a pass, whose own row holds its time too
 		double occurrencesPerFrame = 0.0;
 		double timeUs = 0.0;  // NvPerf: the median; timestamps: the mean
 		double timeMinUs = 0.0, timeMaxUs = 0.0;
