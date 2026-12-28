@@ -639,7 +639,7 @@ namespace RenderGraph::Engine::ImageSpace
 			void Inner(std::uint8_t a_part, std::uint32_t a_slot, bool a_ldr, E::ImageSpaceEffectEnum a_effect, std::uint32_t a_occurrence, bool a_blended,
 				StepDesc a_desc, bool a_final = false)
 			{
-				const auto variant = Variant::Inner(a_slot, a_effect, a_occurrence, a_blended);
+				const auto variant = Variant::Inner(a_slot, a_occurrence, a_blended);
 				Add(a_part, SlotGroup(a_slot, a_ldr), a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, a_effect, variant, std::move(a_desc),
 					a_final);
 			}

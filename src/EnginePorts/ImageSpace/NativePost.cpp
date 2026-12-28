@@ -582,7 +582,7 @@ namespace RenderGraph::Engine::ImageSpace
 				bool a_vertical, std::uint32_t a_occurrence)
 			{
 				const auto effect = SlotBlurOf(a_r);
-				auto step = Step(a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, effect, Variant::Inner(a_slot, effect, a_occurrence, false),
+				auto step = Step(a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, effect, Variant::Inner(a_slot, a_occurrence, false),
 					SlotGroup(a_slot, a_ldr));
 				const auto radius = a_f.slotBlurRadius[a_r];
 				const float fraction = [&] {
@@ -626,7 +626,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto group = SlotGroup(Slot::kFullScreenBlur, a_ldr);
 				const float amount = a_f.Mod(RE::ImageSpaceModData::kBlurRadius);
 				{
-					auto down = Step(scope, E::ISHDRDownSample4, Variant::Inner(Slot::kFullScreenBlur, E::ISHDRDownSample4, 0, false), group);
+					auto down = Step(scope, E::ISHDRDownSample4, Variant::Inner(Slot::kFullScreenBlur, 0, false), group);
 					const auto [w, h] = InputExtent(down.key, 0);
 					SetId(down.rows, 0, 0.0f);
 					SetId(down.rows, 1, 1.0f / w, 1.0f / h);
@@ -641,7 +641,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 				{
 					const bool blended = amount < 1.0f;
-					auto up = Step(scope, E::ISHDRDownSample4, Variant::Inner(Slot::kFullScreenBlur, E::ISHDRDownSample4, 1, blended), group);
+					auto up = Step(scope, E::ISHDRDownSample4, Variant::Inner(Slot::kFullScreenBlur, 1, blended), group);
 					const auto [w, h] = OutputExtent(up.key);
 					SetId(up.rows, 0, a_f.fullBlurLegacy ? 1.0f : 0.0f);
 					SetId(up.rows, 1, 1.0f / w, 1.0f / h, (std::min)(amount, 1.0f), 0.0f);
@@ -661,10 +661,10 @@ namespace RenderGraph::Engine::ImageSpace
 				std::vector<NativeStep> steps;
 				const auto scope = a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot;
 				const auto group = SlotGroup(Slot::kGetHit, a_ldr);
-				steps.push_back(Step(scope, E::ISCopy, Variant::Inner(Slot::kGetHit, E::ISCopy, 0, false), group));
+				steps.push_back(Step(scope, E::ISCopy, Variant::Inner(Slot::kGetHit, 0, false), group));
 				for (std::uint32_t k = 0; k < 4; ++k)
 					steps.push_back(SlotBlurStep(a_f, Slot::kGetHit, a_ldr, 1, kGetHitRadius, a_f.getHitDynamic, k % 2 == 0, k));
-				auto vision = Step(scope, E::ISDoubleVision, Variant::Inner(Slot::kGetHit, E::ISDoubleVision, 0, false), group);
+				auto vision = Step(scope, E::ISDoubleVision, Variant::Inner(Slot::kGetHit, 0, false), group);
 				const float strength = a_f.Mod(RE::ImageSpaceModData::kDoubleVisionStrength);
 				const float angle = a_f.timer * kGetHitTurn;
 				SetId(vision.rows, 0, 0.0f, 0.0f, a_f.getHitScale * a_f.getHitAmount, a_f.getHitAmount);

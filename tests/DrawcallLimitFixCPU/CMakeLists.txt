@@ -86,6 +86,11 @@ dclf_test(CameraAnglesTests CameraAnglesTests.cpp)
 # What late look turns the drawn camera by.
 dclf_test(LookMathTests LookMathTests.cpp)
 dclf_test(DueMenuTests DueMenuTests.cpp)
+# The UI command stream's records: arguments and payloads come back as recorded.
+dclf_test(UiCommandTests UiCommandTests.cpp)
+# The image space steps' keys, and the order of the water displacement's passes.
+dclf_test(StepVariantsTests StepVariantsTests.cpp)
+dclf_test(DisplacementSlotsTests DisplacementSlotsTests.cpp)
 dclf_test(HistoryResetTests HistoryResetTests.cpp)
 dclf_test(SlotParityTests SlotParityTests.cpp)
 dclf_test(UpscalerMemoryTests UpscalerMemoryTests.cpp)

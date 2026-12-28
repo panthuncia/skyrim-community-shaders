@@ -85,19 +85,20 @@ namespace RenderGraph::Engine::Scaleform
 			const auto& c = a_command;
 			switch (c.op) {
 			case UiOp::Texture:
-				a_replay.textures[c.key] = static_cast<std::uint32_t>(c.a);
+				a_replay.textures[c.key] = c.Get<UiOp::Texture>().info;
 				break;
 			case UiOp::BeginDisplay:
 				{
+					const auto display = c.Get<UiOp::BeginDisplay>();
 					const auto& args = PayloadAs<BeginDisplayArgs>(a_stream, c);
 					Viewport viewport;
 					std::memcpy(&viewport, args.viewport, sizeof(viewport));
-					state.videoModeSet = c.b != 0;
-					const DisplayTargets* targets = c.a >= 0 ? &a_stream.targets[c.a] : nullptr;
-					// A record-only stream reads the engine's targets here (c): its recorded entry is GFx's current target, for a
+					state.videoModeSet = display.videoModeSet;
+					const DisplayTargets* targets = display.targets >= 0 ? &a_stream.targets[display.targets] : nullptr;
+					// A record-only stream reads the engine's targets here: its recorded entry is GFx's current target, for a
 					// shadow state that names none.
 					DisplayTargets engine;
-					if (c.c) {
+					if (display.readsEngineTargets) {
 						switch (ReadEngineTargets(engine, true, a_replay.target)) {
 						case EngineTargets::Read:
 							targets = &engine;
@@ -125,7 +126,7 @@ namespace RenderGraph::Engine::Scaleform
 				std::memcpy(state.cxform, a_stream.At(c), sizeof(state.cxform));
 				break;
 			case UiOp::PushBlendMode:
-				TranslatePushBlendMode(static_cast<std::uint32_t>(c.a));
+				TranslatePushBlendMode(static_cast<std::uint32_t>(c.Get<UiOp::PushBlendMode>().mode));
 				break;
 			case UiOp::PopBlendMode:
 				TranslatePopBlendMode();
@@ -142,32 +143,42 @@ namespace RenderGraph::Engine::Scaleform
 					std::memcpy(state.worldMatrix, a_stream.At(c), sizeof(state.worldMatrix));
 				break;
 			case UiOp::SetVertexData:
-				state.SetVertexData(c.c ? a_stream.At(c) : nullptr, c.a, c.b);
-				a_replay.vertexAt = c.c ? std::optional<std::size_t>(c.payload) : std::nullopt;
-				break;
+				{
+					const auto array = c.Get<UiOp::SetVertexData>();
+					state.SetVertexData(array.present ? a_stream.At(c) : nullptr, array.count, array.format);
+					a_replay.vertexAt = array.present ? std::optional<std::size_t>(c.payload) : std::nullopt;
+					break;
+				}
 			case UiOp::SetIndexData:
-				state.SetIndexData(c.c ? a_stream.At(c) : nullptr, c.a, c.b);
-				a_replay.indexAt = c.c ? std::optional<std::size_t>(c.payload) : std::nullopt;
-				break;
+				{
+					const auto array = c.Get<UiOp::SetIndexData>();
+					state.SetIndexData(array.present ? a_stream.At(c) : nullptr, array.count, array.format);
+					a_replay.indexAt = array.present ? std::optional<std::size_t>(c.payload) : std::nullopt;
+					break;
+				}
 			case UiOp::DrawIndexedTriList:
-				if (Capturing())
-					TranslateDrawIndexedTriList(state, c.a, c.d, c.e);
+				if (Capturing()) {
+					const auto draw = c.Get<UiOp::DrawIndexedTriList>();
+					TranslateDrawIndexedTriList(state, draw.base, draw.start, draw.triangles);
+				}
 				break;
 			case UiOp::DrawLineStrip:
-				if (Capturing())
-					TranslateDrawLineStrip(state, c.a, c.b);
+				if (Capturing()) {
+					const auto draw = c.Get<UiOp::DrawLineStrip>();
+					TranslateDrawLineStrip(state, draw.base, draw.lines);
+				}
 				break;
 			case UiOp::LineStyleDisable:
 				state.LineStyleDisable();
 				break;
 			case UiOp::LineStyleColor:
-				state.LineStyleColor(static_cast<std::uint32_t>(c.a));
+				state.LineStyleColor(c.Get<UiOp::LineStyleColor>().colour);
 				break;
 			case UiOp::FillStyleDisable:
 				state.FillStyleDisable();
 				break;
 			case UiOp::FillStyleColor:
-				state.FillStyleColor(static_cast<std::uint32_t>(c.a));
+				state.FillStyleColor(c.Get<UiOp::FillStyleColor>().colour);
 				break;
 			case UiOp::FillStyleBitmap:
 				state.FillStyleBitmap(PayloadAs<FillTexture>(a_stream, c));
@@ -175,19 +186,21 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::FillStyleGouraud:
 				{
 					const auto* textures = &PayloadAs<FillTexture>(a_stream, c);
-					state.FillStyleGouraud(c.a, (c.b & 1) ? &textures[0] : nullptr, (c.b & 2) ? &textures[1] : nullptr, (c.b & 4) != 0);
+					const auto gouraud = c.Get<UiOp::FillStyleGouraud>();
+					state.FillStyleGouraud(gouraud.type, gouraud.texture0 ? &textures[0] : nullptr, gouraud.texture1 ? &textures[1] : nullptr, gouraud.texture2);
 					break;
 				}
 			case UiOp::DrawBitmaps:
 				if (Capturing()) {
-					const auto* bitmaps = c.a > 0 ? &PayloadAs<BitmapDesc>(a_stream, c) : nullptr;
-					const auto* matrix = &PayloadAs<float>(a_stream, c, sizeof(BitmapDesc) * static_cast<std::size_t>((std::max)(c.a, 0)));
-					TranslateDrawBitmaps(state, bitmaps, c.a, const_cast<RE::GTexture*>(c.key), matrix);
+					const auto count = c.Get<UiOp::DrawBitmaps>().count;
+					const auto* bitmaps = count > 0 ? &PayloadAs<BitmapDesc>(a_stream, c) : nullptr;
+					const auto* matrix = &PayloadAs<float>(a_stream, c, sizeof(BitmapDesc) * static_cast<std::size_t>((std::max)(count, 0)));
+					TranslateDrawBitmaps(state, bitmaps, count, const_cast<RE::GTexture*>(c.key), matrix);
 				}
 				break;
 			case UiOp::BeginSubmitMask:
 				if (Capturing())
-					TranslateBeginSubmitMask(state, c.a);
+					TranslateBeginSubmitMask(state, c.Get<UiOp::BeginSubmitMask>().mode);
 				break;
 			case UiOp::EndSubmitMask:
 				if (Capturing())
@@ -212,8 +225,9 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::PushRenderTarget:
 				if (Capturing() && c.size) {
 					Flush();
+					const auto target = c.Get<UiOp::PushRenderTarget>();
 					TranslatePushRenderTarget(state, &PayloadAs<float>(a_stream, c),
-						PushedTarget{ const_cast<RE::GTexture*>(c.key), static_cast<std::uint32_t>(c.a), static_cast<std::uint32_t>(c.b) });
+						PushedTarget{ const_cast<RE::GTexture*>(c.key), target.width, target.height });
 				}
 				break;
 			case UiOp::PopRenderTarget:
@@ -225,12 +239,13 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::SetDisplayRenderTarget:
 				if (TakesDisplayTarget()) {
 					Flush();
-					TranslateSetDisplayTarget(c.a >= 0 ? &a_stream.targets[c.a] : nullptr);
+					const auto index = c.Get<UiOp::SetDisplayRenderTarget>().targets;
+					TranslateSetDisplayTarget(index >= 0 ? &a_stream.targets[index] : nullptr);
 				}
 				break;
 			case UiOp::ForeignLayer:
 				// Other plugins' draws made before the next display, which draws them under its movie.
-				QueueForeignLayer(Tripwire::ForeignDraws::UiLayerView(c.a));
+				QueueForeignLayer(Tripwire::ForeignDraws::UiLayerView(c.Get<UiOp::ForeignLayer>().layer));
 				break;
 			}
 		}
@@ -411,19 +426,15 @@ namespace RenderGraph::Engine::Scaleform
 			if (recorder.vertexPending) {
 				recorder.vertexPending = false;
 				const std::size_t size = mirror.vertexData ? static_cast<std::size_t>((std::max)(mirror.vertexCount, 0)) * mirror.vertexStride : 0;
-				auto& command = a_stream.Add(UiOp::SetVertexData, mirror.vertexData, size);
-				command.a = mirror.vertexCount;
-				command.b = mirror.vertexFormat;
-				command.c = mirror.vertexData != nullptr;
+				a_stream.Add<UiOp::SetVertexData>({ .count = mirror.vertexCount, .format = mirror.vertexFormat, .present = mirror.vertexData != nullptr },
+					mirror.vertexData, size);
 			}
 			if (a_indices && recorder.indexPending) {
 				recorder.indexPending = false;
 				const std::size_t size = mirror.indexData ? static_cast<std::size_t>((std::max)(mirror.indexCount, 0)) * IndexSize(mirror.indexFormat) : 0;
-				auto& command = a_stream.Add(UiOp::SetIndexData, mirror.indexData, size);
-				command.a = mirror.indexCount;
-				command.b = mirror.indexFormat == DXGI_FORMAT_R16_UINT ? 1 : mirror.indexFormat == DXGI_FORMAT_R32_UINT ? 2 :
-				                                                                                                          0;
-				command.c = mirror.indexData != nullptr;
+				const std::int32_t format = mirror.indexFormat == DXGI_FORMAT_R16_UINT ? 1 : mirror.indexFormat == DXGI_FORMAT_R32_UINT ? 2 :
+				                                                                                                                          0;
+				a_stream.Add<UiOp::SetIndexData>({ .count = mirror.indexCount, .format = format, .present = mirror.indexData != nullptr }, mirror.indexData, size);
 			}
 		}
 
@@ -474,7 +485,7 @@ namespace RenderGraph::Engine::Scaleform
 				return;
 			auto& stream = Stream();
 			if (foreignLayer >= 0)
-				stream.Add(UiOp::ForeignLayer).a = foreignLayer;
+				stream.Add<UiOp::ForeignLayer>({ .layer = foreignLayer });
 			DisplayTargets targets;
 			std::int32_t targetIndex = -1;
 			// A record-only producer reads no engine state: the replay reads the engine's targets, and the stream keeps GFx's
@@ -486,10 +497,7 @@ namespace RenderGraph::Engine::Scaleform
 			}
 			BeginDisplayArgs args{ *a_background, {}, a_x0, a_x1, a_y0, a_y1 };
 			std::memcpy(args.viewport, a_viewport, sizeof(args.viewport));
-			auto& command = stream.Add(UiOp::BeginDisplay, &args, sizeof(args));
-			command.a = targetIndex;
-			command.b = videoMode;
-			command.c = targetsAtReplay;
+			stream.Add<UiOp::BeginDisplay>({ .targets = targetIndex, .videoModeSet = videoMode, .readsEngineTargets = targetsAtReplay }, &args, sizeof(args));
 		}
 
 		void EndDisplay(void*)
@@ -523,7 +531,7 @@ namespace RenderGraph::Engine::Scaleform
 				targetIndex = static_cast<std::int32_t>(stream.targets.size());
 				stream.targets.push_back(std::move(targets));
 			}
-			stream.Add(UiOp::SetDisplayRenderTarget).a = targetIndex;
+			stream.Add<UiOp::SetDisplayRenderTarget>({ .targets = targetIndex });
 		}
 
 		void DrawBlurRect(void*, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const void* a_params)
@@ -563,7 +571,7 @@ namespace RenderGraph::Engine::Scaleform
 		void PushBlendMode(void*, std::uint32_t a_mode)
 		{
 			if (Recording())
-				RecordPlain(UiOp::PushBlendMode).a = static_cast<std::int32_t>(a_mode);
+				Stream().Add<UiOp::PushBlendMode>({ .mode = static_cast<std::int32_t>(a_mode) });
 		}
 
 		void PopBlendMode(void*)
@@ -580,10 +588,7 @@ namespace RenderGraph::Engine::Scaleform
 			RecordArrays(stream, true);
 			RecordWorld(stream);
 			RecordStyleTextures(stream, Rec().mirror.fill);
-			auto& command = stream.Add(UiOp::DrawIndexedTriList);
-			command.a = a_base;
-			command.d = a_start;
-			command.e = a_triangles;
+			stream.Add<UiOp::DrawIndexedTriList>({ .base = a_base, .start = a_start, .triangles = a_triangles });
 		}
 
 		void DrawLineStrip(void*, std::int32_t a_base, std::int32_t a_lines)
@@ -594,9 +599,7 @@ namespace RenderGraph::Engine::Scaleform
 			RecordArrays(stream, false);
 			RecordWorld(stream);
 			RecordStyleTextures(stream, Rec().mirror.line);
-			auto& command = stream.Add(UiOp::DrawLineStrip);
-			command.a = a_base;
-			command.b = a_lines;
+			stream.Add<UiOp::DrawLineStrip>({ .base = a_base, .lines = a_lines });
 		}
 
 		void DrawBitmaps(void*, const BitmapDesc* a_bitmaps, std::int32_t, std::int32_t a_start, std::int32_t a_count, RE::GTexture* a_texture,
@@ -613,15 +616,13 @@ namespace RenderGraph::Engine::Scaleform
 				std::memcpy(bytes.data(), a_bitmaps + a_start, sizeof(BitmapDesc) * static_cast<std::size_t>(count));
 			if (a_matrix)
 				std::memcpy(bytes.data() + sizeof(BitmapDesc) * static_cast<std::size_t>(count), a_matrix, sizeof(float) * 6);
-			auto& command = stream.Add(UiOp::DrawBitmaps, bytes.data(), bytes.size());
-			command.a = count;
-			command.key = a_texture;
+			stream.Add<UiOp::DrawBitmaps>({ .count = count }, bytes.data(), bytes.size()).key = a_texture;
 		}
 
 		void BeginSubmitMask(void*, std::int32_t a_mode)
 		{
 			if (Recording())
-				RecordPlain(UiOp::BeginSubmitMask).a = a_mode;
+				Stream().Add<UiOp::BeginSubmitMask>({ .mode = a_mode });
 		}
 
 		void EndSubmitMask(void*)
@@ -708,7 +709,7 @@ namespace RenderGraph::Engine::Scaleform
 				return;
 			Rec().mirror.LineStyleColor(*a_color);
 			if (Recording())
-				RecordPlain(UiOp::LineStyleColor).a = static_cast<std::int32_t>(*a_color);
+				Stream().Add<UiOp::LineStyleColor>({ .colour = *a_color });
 		}
 
 		void FillStyleDisable(void*)
@@ -726,7 +727,7 @@ namespace RenderGraph::Engine::Scaleform
 				return;
 			Rec().mirror.FillStyleColor(*a_color);
 			if (Recording())
-				RecordPlain(UiOp::FillStyleColor).a = static_cast<std::int32_t>(*a_color);
+				Stream().Add<UiOp::FillStyleColor>({ .colour = *a_color });
 		}
 
 		void FillStyleBitmap(void*, const FillTexture* a_texture)
@@ -750,9 +751,8 @@ namespace RenderGraph::Engine::Scaleform
 				textures[0] = *a_texture0;
 			if (a_texture1)
 				textures[1] = *a_texture1;
-			auto& command = Stream().Add(UiOp::FillStyleGouraud, textures, sizeof(textures));
-			command.a = a_type;
-			command.b = (a_texture0 ? 1 : 0) | (a_texture1 ? 2 : 0) | (a_texture2 ? 4 : 0);
+			Stream().Add<UiOp::FillStyleGouraud>(
+				{ .type = a_type, .texture0 = a_texture0 != nullptr, .texture1 = a_texture1 != nullptr, .texture2 = a_texture2 != nullptr }, textures, sizeof(textures));
 		}
 
 		// The D3D1x renderer's own slots past drawing, which are CS's.
@@ -873,10 +873,9 @@ namespace RenderGraph::Engine::Scaleform
 			if (Recording()) {
 				auto& stream = Stream();
 				stream.NoteTexture(pushed.texture);
-				auto& command = stream.Add(UiOp::PushRenderTarget, a_frame, sizeof(float) * 4);
-				command.key = pushed.texture;
-				command.a = static_cast<std::int32_t>(pushed.width);
-				command.b = static_cast<std::int32_t>(pushed.height);
+				stream.Add<UiOp::PushRenderTarget>({ .width = pushed.width, .height = pushed.height }, a_frame,
+						  sizeof(float) * 4)
+					.key = pushed.texture;
 			}
 			// The D3D1x push's field of view and Y flip (SE 291823 holds 55).
 			constexpr float kPushFov = 55.0f;
@@ -1323,12 +1322,13 @@ namespace RenderGraph::Engine::Scaleform
 		for (auto it = stream.commands.rbegin(); it != stream.commands.rend(); ++it) {
 			if (it->key != a_texture)
 				continue;
-			if (it->op == UiOp::Texture && stream.textures[static_cast<std::size_t>(it->a)].view != view)
+			if (it->op == UiOp::Texture && stream.textures[it->Get<UiOp::Texture>().info].view != view)
 				return false;
 			if (it->op != UiOp::DrawBitmaps)
 				continue;
-			const auto* bitmaps = it->a > 0 ? &PayloadAs<BitmapDesc>(stream, *it) : nullptr;
-			for (std::int32_t i = 0; i < it->a; ++i) {
+			const auto count = it->Get<UiOp::DrawBitmaps>().count;
+			const auto* bitmaps = count > 0 ? &PayloadAs<BitmapDesc>(stream, *it) : nullptr;
+			for (std::int32_t i = 0; i < count; ++i) {
 				const auto& uv = bitmaps[i].texCoords;
 				if (uv[0] < a_uv[2] && uv[2] > a_uv[0] && uv[1] < a_uv[3] && uv[3] > a_uv[1])
 					return true;

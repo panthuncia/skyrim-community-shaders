@@ -2,6 +2,7 @@
 
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
+#include "EnginePorts/ImageSpace/DisplacementSlots.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
@@ -48,7 +49,7 @@ namespace RenderGraph::Engine::ImageSpace
 	*/
 	constexpr std::int32_t DisplacementSlotTarget(std::uint32_t a_slot)
 	{
-		return static_cast<std::int32_t>(a_slot % 2 == 0 ? RE::RENDER_TARGET::kWATER_DISPLACEMENT_SWAP : RE::RENDER_TARGET::kWATER_DISPLACEMENT);
+		return static_cast<std::int32_t>(SlotWritesSecond(a_slot) ? RE::RENDER_TARGET::kWATER_DISPLACEMENT_SWAP : RE::RENDER_TARGET::kWATER_DISPLACEMENT);
 	}
 
 	/** @brief What became of the step TakeStartStep was called for. */

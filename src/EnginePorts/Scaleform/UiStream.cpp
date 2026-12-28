@@ -2,7 +2,6 @@
 
 #include "EnginePorts/Scaleform/UiResources.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Utils/Align.h"
 
 #include <algorithm>
 #include <cstring>
@@ -243,26 +242,6 @@ namespace RenderGraph::Engine::Scaleform
 		return info;
 	}
 
-	std::uint32_t UiStream::Append(const void* a_bytes, std::size_t a_size)
-	{
-		const std::size_t offset = Util::AlignUp<std::size_t>(payload.size(), 16);
-		payload.resize(offset + a_size);
-		if (a_size)
-			std::memcpy(payload.data() + offset, a_bytes, a_size);
-		return static_cast<std::uint32_t>(offset);
-	}
-
-	UiCommand& UiStream::Add(UiOp a_op, const void* a_bytes, std::size_t a_size)
-	{
-		UiCommand command{ .op = a_op };
-		if (a_size) {
-			command.payload = Append(a_bytes, a_size);
-			command.size = static_cast<std::uint32_t>(a_size);
-		}
-		commands.push_back(command);
-		return commands.back();
-	}
-
 	void UiStream::NoteTexture(const RE::GTexture* a_texture)
 	{
 		if (!a_texture)
@@ -273,9 +252,7 @@ namespace RenderGraph::Engine::Scaleform
 		const auto index = static_cast<std::uint32_t>(textures.size());
 		textures.push_back(std::move(info));
 		named[a_texture] = index;
-		auto& command = Add(UiOp::Texture);
-		command.a = static_cast<std::int32_t>(index);
-		command.key = a_texture;
+		Add<UiOp::Texture>({ .info = index }).key = a_texture;
 	}
 
 	StreamHeader UiStream::EndState() const
@@ -289,10 +266,11 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::BeginDisplay:
 				{
 					// TranslateBeginDisplay's state changes for a display it captures.
-					state.videoModeSet = c.b != 0;
+					const auto display = c.Get<UiOp::BeginDisplay>();
+					state.videoModeSet = display.videoModeSet;
 					if (state.videoModeSet)
 						state.world3D = false;
-					inDisplay = state.videoModeSet && c.a >= 0;
+					inDisplay = state.videoModeSet && display.targets >= 0;
 					if (!inDisplay)
 						break;
 					end.blendStack.clear();
@@ -314,7 +292,7 @@ namespace RenderGraph::Engine::Scaleform
 				std::memcpy(state.cxform, floats(c), sizeof(state.cxform));
 				break;
 			case UiOp::PushBlendMode:
-				BlendStackPush(end.blendMode, end.blendStack, static_cast<std::uint32_t>(c.a));
+				BlendStackPush(end.blendMode, end.blendStack, static_cast<std::uint32_t>(c.Get<UiOp::PushBlendMode>().mode));
 				break;
 			case UiOp::PopBlendMode:
 				BlendStackPop(end.blendMode, end.blendStack);
@@ -331,11 +309,17 @@ namespace RenderGraph::Engine::Scaleform
 					std::memcpy(state.worldMatrix, At(c), sizeof(state.worldMatrix));
 				break;
 			case UiOp::SetVertexData:
-				state.SetVertexData(nullptr, c.a, c.b);
-				break;
+				{
+					const auto array = c.Get<UiOp::SetVertexData>();
+					state.SetVertexData(nullptr, array.count, array.format);
+					break;
+				}
 			case UiOp::SetIndexData:
-				state.SetIndexData(nullptr, c.a, c.b);
-				break;
+				{
+					const auto array = c.Get<UiOp::SetIndexData>();
+					state.SetIndexData(nullptr, array.count, array.format);
+					break;
+				}
 			case UiOp::DrawIndexedTriList:
 			case UiOp::DrawLineStrip:
 			case UiOp::DrawBitmaps:
@@ -349,13 +333,13 @@ namespace RenderGraph::Engine::Scaleform
 				state.LineStyleDisable();
 				break;
 			case UiOp::LineStyleColor:
-				state.LineStyleColor(static_cast<std::uint32_t>(c.a));
+				state.LineStyleColor(c.Get<UiOp::LineStyleColor>().colour);
 				break;
 			case UiOp::FillStyleDisable:
 				state.FillStyleDisable();
 				break;
 			case UiOp::FillStyleColor:
-				state.FillStyleColor(static_cast<std::uint32_t>(c.a));
+				state.FillStyleColor(c.Get<UiOp::FillStyleColor>().colour);
 				break;
 			case UiOp::FillStyleBitmap:
 				state.FillStyleBitmap(*reinterpret_cast<const Layout::FillTexture*>(At(c)));
@@ -363,7 +347,8 @@ namespace RenderGraph::Engine::Scaleform
 			case UiOp::FillStyleGouraud:
 				{
 					const auto* fills = reinterpret_cast<const Layout::FillTexture*>(At(c));
-					state.FillStyleGouraud(c.a, (c.b & 1) ? &fills[0] : nullptr, (c.b & 2) ? &fills[1] : nullptr, (c.b & 4) != 0);
+					const auto gouraud = c.Get<UiOp::FillStyleGouraud>();
+					state.FillStyleGouraud(gouraud.type, gouraud.texture0 ? &fills[0] : nullptr, gouraud.texture1 ? &fills[1] : nullptr, gouraud.texture2);
 					break;
 				}
 			default:
