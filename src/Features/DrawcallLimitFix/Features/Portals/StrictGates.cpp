@@ -2,24 +2,31 @@
 
 #include "Features/DrawcallLimitFix/Features/Portals/StrictGates.h"
 
-#include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalProgramsCpu.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/LiveReads.h"
+#include "SceneRenderer/Render/Direct/Cull.h"
 
 #include <algorithm>
-#include <cstring>
+#include <utility>
 
 namespace DCLF::Portals
 {
 	namespace
 	{
-		struct Set
+		constexpr std::size_t kContextEntryWords = sizeof(ContextEntry) / 4;
+
+		/** @brief Process1's compound test on a strict light's room program (no view planes). */
+		bool StrictProgramPass(std::span<const std::uint32_t> a_words, std::size_t a_base, std::uint32_t a_program, const float a_centre[3], float a_radius)
 		{
-			float plane[6][4];
-			std::uint32_t mask, pad[3];
-		};
-		static_assert(sizeof(Set) == kPortalSetBytes);
+			const CheckedWords w{ a_words };
+			// No such program, or one without operators, gates nothing.
+			if (a_program >= w[a_base + kPortalSetBytes / 4] || w[a_base + kPortalHeaderBytes / 4 + std::size_t(a_program) * (kPortalDirectoryBytes / 4) + 1] == 0u)
+				return true;
+			return PortalProgramWalk(a_words, a_base, a_program, a_centre, a_radius);
+		}
 	}
 
 	ProgramWords::ProgramWords(std::span<const std::uint32_t> a_words) :
@@ -27,7 +34,6 @@ namespace DCLF::Portals
 	{
 		if (words.size() >= kPortalHeaderBytes / 4) {
 			count = words[kPortalSetBytes / 4];
-			records = words[kPortalSetBytes / 4 + 1];
 			// A directory that does not fit is no program at all.
 			if (kPortalHeaderBytes / 4 + std::size_t(count) * (kPortalDirectoryBytes / 4) > words.size())
 				count = 0;
@@ -49,32 +55,6 @@ namespace DCLF::Portals
 	{
 		const auto* entry = Entry(a_program);
 		return entry && entry[1] != 0;
-	}
-
-	bool ProgramWords::Pass(std::uint32_t a_program, const float a_centre[3], float a_radius) const
-	{
-		const auto* entry = Entry(a_program);
-		if (!entry)
-			return false;
-		const std::size_t recordsBase = kPortalHeaderBytes / 4 + std::size_t(count) * (kPortalDirectoryBytes / 4);
-		const std::size_t setsBase = recordsBase + std::size_t(records) * (kPortalOpBytes / 4);
-		std::uint32_t op = entry[3];
-		// The shader's loop: a producer invariant failure never accepts a bound.
-		for (std::uint32_t step = 0; step < entry[7] && op < entry[1]; ++step) {
-			const std::size_t at = recordsBase + (std::size_t(entry[4]) + op) * (kPortalOpBytes / 4);
-			if (at + 4 > words.size())
-				return false;
-			const auto* record = words.data() + at;
-			if (record[0] == PortalBytecode::kAccept || record[0] == PortalBytecode::kReject)
-				return record[0] == PortalBytecode::kAccept;
-			const std::size_t setAt = setsBase + (std::size_t(entry[5]) + record[1]) * (kPortalSetBytes / 4);
-			if (record[1] >= entry[2] || setAt + kPortalSetBytes / 4 > words.size())
-				return false;
-			Set set;
-			std::memcpy(&set, words.data() + setAt, sizeof(set));
-			op = PortalBytecode::Test(set, record[0], a_centre, a_radius) ? record[2] : record[3];
-		}
-		return false;
 	}
 
 	bool GateFactsOf(const void* a_object, ScenePublish::GateFacts& a_out)
@@ -171,5 +151,32 @@ namespace DCLF::Portals
 			return kPortalNoProgram;
 		const auto verdict = Evaluate(a_chain, a_context);
 		return verdict.open ? verdict.program : kGateClosed;
+	}
+
+	bool StrictGateRejectsCpu(const Direct::StrictGates& a_gates, std::uint32_t a_context, std::uint32_t a_object, const float a_centre[3], float a_radius)
+	{
+		const CheckedWords gates{ a_gates.gates }, atlas{ a_gates.atlas };
+		if (a_gates.gates.size() < kGateHeaderWords || a_gates.atlas.size() < 4 || a_gates.objectGates.empty())
+			return false;
+		// A publication of another atlas, or a context it does not hold, gates nothing.
+		const std::uint32_t gateCount = gates[0], contexts = gates[1];
+		if (gates[2] != atlas[2] || gates[3] != atlas[3] || a_context >= contexts || a_context >= atlas[0] || gateCount == 0u)
+			return false;
+		std::uint32_t gate = a_object < a_gates.objectGates.size() ? a_gates.objectGates[a_object] : 0u;
+		gate = gate < gateCount ? gate : 0u;
+		const std::uint32_t verdict = gates[kGateHeaderWords + std::size_t(gate) * contexts + a_context];
+		if (verdict == kGateClosed)
+			return true;
+		if (verdict == kPortalNoProgram)
+			return false;
+		// ContextEntry::programsBase: absolute bytes into the atlas.
+		const std::uint32_t baseBytes = atlas[4 + std::size_t(a_context) * kContextEntryWords + 6];
+		return !StrictProgramPass(a_gates.atlas, baseBytes / 4, verdict, a_centre, a_radius);
+	}
+
+	Direct::StrictGates StrictGatesOf(std::span<const std::uint32_t> a_gates, std::span<const std::uint32_t> a_atlas, std::span<const std::uint32_t> a_objectGates,
+		std::shared_ptr<const void> a_hold)
+	{
+		return { a_gates, a_atlas, a_objectGates, &StrictGateRejectsCpu, std::move(a_hold) };
 	}
 }

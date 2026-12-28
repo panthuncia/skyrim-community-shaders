@@ -4,7 +4,6 @@
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightContextResources.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalProgramsCpu.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Features/Portals/StrictGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"

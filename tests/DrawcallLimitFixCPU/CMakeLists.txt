@@ -111,4 +111,26 @@ if(WIN32)
         DclfBlendKernelTests
         PRIVATE ORGModuleServices::SphereCull
     )
+    # The CPU cull's wide kernels, each instruction set the CPU has against the scalar form.
+    include(../../cmake/CullKernels.cmake)
+    dclf_test(DclfCullKernelsTests CullKernelsTests.cpp)
+    # The portal programs' forms on the CPU against each other: the reference, the walk of one bound and the batch at every kernel.
+    dclf_test(DclfPortalProgramsCpuTests PortalProgramsCpuTests.cpp)
+    target_sources(
+        DclfPortalProgramsCpuTests
+        PRIVATE
+            ../../src/Features/DrawcallLimitFix/Features/Portals/PortalProgramsCpu.cpp
+    )
+    foreach(target DclfCullKernelsTests DclfPortalProgramsCpuTests)
+        target_sources(
+            ${target}
+            PRIVATE
+                ${_cs_cull_kernels}/CullAvx2.cpp
+                ${_cs_cull_kernels}/CullAvx512.cpp
+        )
+        target_link_libraries(
+            ${target}
+            PRIVATE ORGModuleServices::SphereCull
+        )
+    endforeach()
 endif()

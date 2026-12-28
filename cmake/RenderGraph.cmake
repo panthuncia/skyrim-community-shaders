@@ -374,17 +374,8 @@ target_compile_options(
         "$<$<CONFIG:RELEASE>:${SC_RELEASE_OPTS}>"
 )
 target_link_libraries(${PROJECT_NAME} PRIVATE ORGModuleServices::SphereCull)
-# The CPU cull's paraboloid and portal kernels (SceneRenderer/Render/Direct/CullSimd.h): each file built for its instruction set alone, without
-# the game's PCH (built for the baseline), and chosen at run time by what the CPU supports.
-set(_cs_dclf_simd ${CMAKE_SOURCE_DIR}/src/SceneRenderer/Render/Direct)
-set_source_files_properties(
-    ${_cs_dclf_simd}/CullAvx2.cpp
-    PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS /arch:AVX2
-)
-set_source_files_properties(
-    ${_cs_dclf_simd}/CullAvx512.cpp
-    PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS /arch:AVX512
-)
+# The CPU cull's paraboloid and portal kernels.
+include(${CMAKE_CURRENT_LIST_DIR}/CullKernels.cmake)
 # The presentation blend's kernels (SceneRenderer/Gpu/Blend/Kernels.h), built the same way.
 include(${CMAKE_CURRENT_LIST_DIR}/BlendKernels.cmake)
 message(STATUS "Drawcall Limit Fix: built")
