@@ -1,5 +1,5 @@
 name: "Setup Build Environment"
-description: "Sets up Visual Studio with its Clang, vcpkg, and caching for build jobs. Requires code to be checked out first."
+description: "Sets up Visual Studio, LLVM, vcpkg, and caching for build jobs. Requires code to be checked out first."
 inputs:
     cache-key-suffix:
         description: "A suffix to make the cache key unique (e.g., validation, tests)"
@@ -48,7 +48,6 @@ runs:
                   "--quiet", "--wait", "--norestart", "--nocache", `
                   "--add", "Microsoft.VisualStudio.Workload.VCTools", `
                   "--add", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", `
-                  "--add", "Microsoft.VisualStudio.Component.VC.Llvm.Clang", `
                   "--add", "Microsoft.VisualStudio.Component.Windows11SDK.26100" `
                   -Wait -NoNewWindow -PassThru
               $successExitCodes = @(0, 3010) # 3010 = ERROR_SUCCESS_REBOOT_REQUIRED
@@ -68,6 +67,33 @@ runs:
           uses: TheMrMilchmann/setup-msvc-dev@v4.0.0
           with:
               arch: x64
+
+        # Visual Studio's own Clang moves to the next major version with an update, and cmake/toolchains/clang-cl.cmake takes only one.
+        # Unpacked and not installed, so the runner's own LLVM stays as it is.
+        - name: Install LLVM
+          shell: pwsh
+          run: |
+              $version = '22.1.8'
+              $sha256 = '16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c'
+              $file = "LLVM-$version-win64.exe"
+              $installer = Join-Path $env:RUNNER_TEMP $file
+              Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/$file" -OutFile $installer
+              if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne $sha256) {
+                throw "$file does not have the pinned SHA-256"
+              }
+
+              $llvm = "C:\LLVM\$version"
+              7z x $installer "-o$llvm" -y -bso0 -bsp0
+              if ($LASTEXITCODE -ne 0) {
+                throw "Unpacking $file failed with exit code $LASTEXITCODE"
+              }
+              Remove-Item $installer
+              foreach ($tool in 'clang-cl', 'lld-link', 'llvm-lib', 'llvm-mt') {
+                if (-not (Test-Path (Join-Path $llvm "bin\$tool.exe"))) {
+                  throw "$file has no bin\$tool.exe"
+                }
+              }
+              "CS_LLVM_DIR=$llvm" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
         # The SDK's DXC ships with the mod and compiles its shaders on the player's machine, so its version is pinned: shader
         # validation and every release use the same compiler.
@@ -129,15 +155,12 @@ runs:
               if (-not $version) {
                   throw "MSVC version not found"
               }
-              # Every Clang that cmake/toolchains/clang-cl.cmake can pick, so a cache never holds objects of another one.
-              $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-              $clang = & $vswhere -sort -products * -find 'VC\Tools\Llvm\x64\bin\clang-cl.exe' | ForEach-Object {
-                  if ((& $_ --version | Out-String) -match 'clang version ([0-9.]+)') { $Matches[1] }
+              # The Clang that cmake/toolchains/clang-cl.cmake takes, so a cache never holds objects of another one. A cached build
+              # folder also holds the compiler's path: when LLVM comes from another place, change the word before its version too.
+              if ((& "$env:CS_LLVM_DIR\bin\clang-cl.exe" --version | Out-String) -notmatch 'clang version ([0-9.]+)') {
+                  throw "Clang's version not found"
               }
-              if (-not $clang) {
-                  throw "Visual Studio's Clang not found"
-              }
-              Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version-clang$($clang -join '-')" -Encoding UTF8
+              Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version-llvm$($Matches[1])" -Encoding UTF8
               Remove-Item "dummy.cpp" -ErrorAction SilentlyContinue
 
         - name: Setup vcpkg
