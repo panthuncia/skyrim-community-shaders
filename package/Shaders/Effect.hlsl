@@ -845,8 +845,7 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	DCLFDrawVertexLayout = EffectDraw.VertexLayout;
 	const uint indexNumber = EffectDraw.FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(EffectDraw.IndexAddress, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(EffectDraw.IndexAddress, indexNumber);
 #			if defined(EFFECT_ORG_PARTICLES)
 	return DCLFShade(OrgParticleInput(index));
 #			else

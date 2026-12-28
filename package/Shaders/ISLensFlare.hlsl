@@ -79,8 +79,7 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 	// The vertex as the input assembler reads it: its 16-bit index, then its attributes.
 	const uint indexNumber = record.VertexConstants.w + a_vertexID % SpritesAt.VerticesPerSprite;
 	const DeviceRef indices = DeviceRef(record.Buffers.z, record.Buffers.w);
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(indices, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(indices, indexNumber);
 	DCLFDrawVertexLayout = record.Layout.xy;
 	DCLFStream first = { DeviceRef(record.Buffers.x, record.Buffers.y), record.Layout.z };
 	DCLFStream second = { DeviceRef(0, 0), 0u };

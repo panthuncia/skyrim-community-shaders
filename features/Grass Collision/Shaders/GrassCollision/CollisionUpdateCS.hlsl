@@ -55,7 +55,7 @@ groupshared uint SharedTileActive;
 	float2 cellCentreMS = cellID + 0.5 - TEXTURE_SIZE / 2;
 	cellCentreMS = cellCentreMS / TEXTURE_SIZE * WORLD_SIZE + PerFrameCB.PosOffset.xy;
 
-	// Check if the cell is newly added
+	// Newly exposed clipmap texels must not reuse stale collision.
 	uint2 validMin = (uint2)max(0, PerFrameCB.ValidMargin.xy);
 	uint2 validMax = TEXTURE_SIZE - 1 + (uint2)min(0, PerFrameCB.ValidMargin.xy);
 	bool isValid = all(cellID >= validMin) && all(cellID <= validMax);
@@ -69,7 +69,7 @@ groupshared uint SharedTileActive;
 		previousCollision = Collision[dispatchThreadId.xy].xy;
 		previousCollision = lerp(ZRANGE.x, ZRANGE.y, previousCollision);
 
-		// Apply camera height change
+		// Keep stored heights relative to the current camera.
 		previousCollision += PerFrameCB.CameraHeightDelta;
 
 		collision = previousCollision + fadeRate;
@@ -77,9 +77,7 @@ groupshared uint SharedTileActive;
 
 	for (uint i = 0; i < PerFrameCB.BoundingBoxCount; i++) {
 		BoundingBoxPacked boundingBox = SharedBoundingBoxes[i];
-		// Test high level collision
 		if (all((cellCentreMS >= boundingBox.MinExtent) & (cellCentreMS <= boundingBox.MaxExtent))) {
-			// Process collision data
 			for (uint j = boundingBox.IndexStart; j < boundingBox.IndexEnd; j++) {
 				float4 collisionInstance = CollisionInstances[j];
 				float radius = collisionInstance.w;

@@ -8,7 +8,7 @@
 // which the port writes into the latch's PerFrame words (this form reads no PerFrame). The pixel stage writes 1 and reads nothing.
 // One push block serves both stages.
 #		define ORG_SHARED_CONSTANTS
-#		include "Common/DeviceRef.hlsli"
+#		include "Common/DCLFVertexPull.hlsli"
 #		include "Common/OrgEngineConstants.hlsli"
 #		include "Common/OrgResources.hlsli"
 #		define UNDERWATERMASK_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(LATCH, OrgEngineConstantsAt, PerGeometryAt, 2)
@@ -32,8 +32,7 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 	const DeviceRef indices = DeviceRef(PerGeometryAt.FrameSize, PerGeometryAt.Source);
 	const uint stride = PerGeometryAt.Padding & 0xFFFF;
 	const uint indexNumber = (PerGeometryAt.Padding >> 16) + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(indices, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(indices, indexNumber);
 	const float4 position = asfloat(DeviceLoad(uint4, DeviceRefAdd(vertices, index * stride)));
 
 	VS_OUTPUT vsout;
@@ -711,8 +710,7 @@ VS_INPUT WaterPullVertex(uint a_vertexID)
 {
 	DCLFDrawVertexLayout = WaterDraw.VertexLayout;
 	const uint indexNumber = WaterDraw.FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(WaterDraw.IndexAddress, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(WaterDraw.IndexAddress, indexNumber);
 	DCLFStream first = { WaterDraw.VertexAddress, WaterDraw.VertexStride };
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	return WaterPulledInput(index, first, second);

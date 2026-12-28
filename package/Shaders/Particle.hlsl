@@ -490,8 +490,7 @@ VS_OUTPUT ParticleVertex(VS_INPUT input)
 VS_INPUT ParticlePullVertex(uint a_vertexID)
 {
 	const uint indexNumber = ParticleDraw.FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(ParticleDraw.IndexAddress, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(ParticleDraw.IndexAddress, indexNumber);
 
 	VS_INPUT input = (VS_INPUT)0;
 	DCLFDrawVertexLayout = ParticleDraw.VertexLayout;
