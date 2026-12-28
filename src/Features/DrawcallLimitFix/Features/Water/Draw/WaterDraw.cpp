@@ -31,11 +31,11 @@ namespace DCLF::Features::Water::Indirect
 		/** @brief Whether a vertex layout has a vertex colour, which makes the stencil pass 6E (Port::DeriveRenderPasses' hasColors). */
 		constexpr bool HasColours(std::uint64_t a_vertexLayout) { return ((static_cast<std::uint32_t>(a_vertexLayout) >> 0x16) & 0x3C) != 0; }
 
-		/** @brief The mask's program: the Stencil technique, with Vc when the geometry has colours (Port::RawDescriptor of 6D or 6E). */
+		/** @brief The mask's program: the Stencil technique, with Vc when the geometry has colours (Port::RawDescriptor). */
 		Api::DeferredKey MaskProgramKey(const Api::DeferredKey& a_key)
 		{
 			auto key = a_key;
-			key.vertexDescriptor = key.pixelDescriptor = Port::RawDescriptor(HasColours(a_key.vertexLayout) ? 0x5C00006Eu : 0x5C00006Du);
+			key.vertexDescriptor = key.pixelDescriptor = Port::RawDescriptor(HasColours(a_key.vertexLayout) ? Port::kMaskColorsPass : Port::kMaskPass);
 			return key;
 		}
 

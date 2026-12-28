@@ -91,6 +91,7 @@ static const uint kRowFeedback = 240;
 static const uint kRowIndexArena = 248;
 static const uint kRowCull = 256;
 static const uint kRowWind = 384;
+static const uint kRowWindStormWave = kRowWind + 288;  // after the gust table: storm wave, variation, last frame's seconds
 static const uint kRowWindStormTime = kRowWind + 304;
 static const uint kRowWindEnabled = kRowWind + 312;
 static const uint kRowWindEngineStrength = kRowWind + 316;

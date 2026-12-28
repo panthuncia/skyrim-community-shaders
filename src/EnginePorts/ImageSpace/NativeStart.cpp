@@ -3,6 +3,7 @@
 
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
+#include "EnginePorts/ImageSpace/DisplacementSlots.h"
 #include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/ImageSpace/MenuSteps.h"
 #include "EnginePorts/ImageSpace/NativePost.h"
@@ -76,32 +77,11 @@ namespace RenderGraph::Engine::ImageSpace
 				native.rows.size = static_cast<std::uint32_t>(bytes.size());
 			}
 
-			/** @brief The displacement slots the frame's steps took so far. */
-			struct SlotCursor
+			DisplacementPass PassOf(Step::Kind a_kind)
 			{
-				std::uint32_t slots = 0;  // the build's
-				std::uint32_t slot = 0;
-				int pass = -1;  // the slot's last pass taken, in the slot's order (PassOf), or -1
-
-				static int PassOf(Step::Kind a_kind) { return a_kind == Step::Kind::TexOffset ? 0 : a_kind == Step::Kind::Ripple ? 1 :
-				                                                                                                                   2; }
-
-				/** @brief Moves to the next pass of a_kind into a_target. False when the build has none left. */
-				bool Take(Step::Kind a_kind, std::int32_t a_target)
-				{
-					const int wanted = PassOf(a_kind);
-					auto at = slot;
-					if (DisplacementSlotTarget(at) != a_target)
-						++at;
-					else if (pass >= wanted)
-						at += 2;
-					if (at >= slots)
-						return false;
-					slot = at;
-					pass = wanted;
-					return true;
-				}
-			};
+				return a_kind == Step::Kind::TexOffset ? DisplacementPass::TexOffset : a_kind == Step::Kind::Ripple ? DisplacementPass::Ripple :
+				                                                                                                      DisplacementPass::Heightmap;
+			}
 
 			/** @brief The most quad steps that wait for a frame. Past it the oldest go: a simulation further behind would catch up too late. */
 			constexpr std::size_t kMostWaiting = 64;
@@ -150,7 +130,7 @@ namespace RenderGraph::Engine::ImageSpace
 					const bool ripple = step.kind == Step::Kind::Ripple;
 					const std::int32_t target = ripple ? a_simulation.newest :
 					                                     static_cast<std::int32_t>(RE::RENDER_TARGET::kWATER_DISPLACEMENT) + RE::RENDER_TARGET::kWATER_DISPLACEMENT_SWAP - a_simulation.newest;
-					if (!cursor.Take(step.kind, target))
+					if (!cursor.Take(PassOf(step.kind), target == RE::RENDER_TARGET::kWATER_DISPLACEMENT_SWAP))
 						break;
 					start.slot = cursor.slot;
 					std::size_t count = 1;

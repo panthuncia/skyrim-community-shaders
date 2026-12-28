@@ -14,7 +14,7 @@ namespace DCLF::Features::TreeWind::TreeWalk
 {
 	namespace
 	{
-		// SE's call is in FUN_1403df7d0. AE's is in FUN_1404381e0's near list loop, right after the bones' wind.
+		// SE's call is in a function of its own. AE's is in the tree manager's near list loop, right after the bones' wind.
 		constexpr Engine::Offset kWalkUpdateCall{ { 27095, 0x315 }, { 26517, 0x10e } };
 		constexpr std::array<std::uint8_t, 6> kWalkUpdateBytes{ 0xFF, 0x90, 0x68, 0x01, 0x00, 0x00 };
 		constexpr std::size_t kUpdateSelectedSlot = 0x2D;  // NiAVObject::UpdateSelectedDownwardPass (vtable +0x168)

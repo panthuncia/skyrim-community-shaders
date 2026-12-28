@@ -1,10 +1,9 @@
 // ISTemporalAA_Water (TAA_BLEND_WATER): vanilla's TAA form that CS's ISTemporalAA.hlsl does not rewrite, and which it includes.
 //
-// Transcribed from the vanilla DXBC (shadersfx/shaders011.fxp, the groups after ISSnowSSS) one instruction per line. Temporaries
-// are uint4 raw bits, as DXBC registers are; float work goes through asfloat. Literals are hex so each keeps every bit.
+// Temporaries are uint4 raw bits; float work goes through asfloat. Literals are hex so each keeps every bit.
 //
-// The engine uploads PerGeometry as one 0x60-byte block (AE 0x14151ff70), not by name, so its rows are fixed. Their values come
-// from AE 0x1414d9a80: c0 inverse size and the dynamic-resolution UV limit, c1 the jitter, c2 the four neighbour weights,
+// The engine uploads PerGeometry as one 0x60-byte block (AE 108791), not by name, so its rows are fixed. Their values come
+// from AE 107278: c0 inverse size and the dynamic-resolution UV limit, c1 the jitter, c2 the four neighbour weights,
 // c3 one texel's UV step, c4 the blend weights, c5 the near and far planes, the menu flag and the mask threshold.
 //
 // Slots: t0 source, t1 history, t2 motion vectors, t3 depth, t4 the TAA mask, t5 the normals target whose z marks water,

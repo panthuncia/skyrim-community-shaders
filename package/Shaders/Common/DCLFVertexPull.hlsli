@@ -3,6 +3,13 @@
 
 #include "Common/DeviceRef.hlsli"
 
+// Index a_number of a 16-bit index buffer. Loads are 32-bit words, and a word holds two indices, the even one in its low half.
+uint DCLFPullIndex16(DeviceRef a_indices, uint a_number)
+{
+	const uint word = DeviceLoad(uint, DeviceRefAdd(a_indices, (a_number * 2) & ~3u));
+	return (a_number & 1) ? (word >> 16) : (word & 0xFFFF);
+}
+
 // Drawcall Limit Fix's vertex pulling: no DCLF pipeline has input assembly, so every DCLF vertex stage loads its vertex's attributes
 // itself, decoded as the engine's input layout for the vertex layout has them. Its own header,
 // apart from the object rows (DCLFObjects.hlsli, which includes it), so that a draw family's stage that binds none of those rows and

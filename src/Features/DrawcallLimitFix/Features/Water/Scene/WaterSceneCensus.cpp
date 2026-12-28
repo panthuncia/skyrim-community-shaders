@@ -144,6 +144,7 @@ namespace DCLF::Features::Water::WaterScene
 			return out;
 		}
 
+		// The component's state is in the pool, so this only has to be not null.
 		std::shared_ptr<void> MakeCensusComponent() { return std::make_shared<int>(0); }
 
 		void WalkEnded(const Api::CoordinatorComponentContext& a_context)

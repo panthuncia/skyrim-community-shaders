@@ -185,10 +185,8 @@ namespace RenderGraph::Engine::ImageSpace
 	std::shared_ptr<const Spec> MakeStepSpec(const StepDesc& a_desc, std::uint32_t a_entry, std::string& a_error)
 	{
 		const auto effect = EffectIndexOf(a_desc.effect);
-		if (effect < 0) {
-			a_error = "its effect is not covered";
-			return nullptr;
-		}
+		if (effect < 0)
+			RenderGraph::Fatal("ImageSpace", fmt::format("step {} draws an effect that has no row in kEffects", a_desc.name));
 		const auto& info = kEffects[static_cast<std::size_t>(effect)];
 		const auto name = [](const StepTexture& a_texture) {
 			if (a_texture.engine >= 0)

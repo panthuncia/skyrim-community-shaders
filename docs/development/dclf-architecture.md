@@ -39,11 +39,13 @@ publishes nothing.
 
 1. **DCLF owns all culling.** Nothing reads the engine's culling or registration results.
 2. **No per-view lists.** The scene is one list. What an object takes part in is a bit mask of view types, which each view's GPU cull tests.
-3. **The normal path trusts its producers.** Checks only observe. There are no caps and no fallbacks: a buffer that is too small grows.
+3. **The normal path trusts its producers.** Checks only observe. There are no fallbacks. Buffers grow. The few fixed limits (grass kinds,
+   triangles of one grass mesh) are in the feature's layout header, and what is past one is logged as not drawn.
 4. **Events, not polls.** State that mirrors the engine's follows the engine's writers. A change that no event reports is a defect to find. Re-reading
    on a timer would hide it.
 5. **Lock-free by construction.** Threads exchange immutable publications, messages and pooled buffer versions.
 6. **One owner, one code path.** DCLF owns the data of what it draws. There is no second way to get the same result, and no switch back to an old one.
+   Water has two evaluations: the scene set's in `Water.hlsl`, and `Water/Port` for water outside the set. A change to one goes into the other.
 
 The [CPU-driven pipeline](#the-cpu-driven-pipeline), used in interiors, is the exception to "on the GPU" and to policy 2.
 The [hidden sweep](./engine-rules.md#the-one-exception-to-rule-6) is the exception to policy 4.
@@ -812,7 +814,8 @@ Effect-shaded particle systems are drawn in the forward sort (`Features/Particle
 - **Writer.** A thunk after the system's update copies its particles into a triple-buffered record. It takes no lock, waits for nothing and holds no engine
   reference.
 - **Reader.** FrameValues' producer expands the newest record into the frame's palettes, faced to the frame's camera with the engine's sort and fade: five rows
-  a particle. `Effect.hlsl` reads the corners from there (`DCLF_PARTICLE_PULL`).
+  a particle. `Effect.hlsl` reads the corners from there (`DCLF_PARTICLE_PULL`). It stays on the CPU because the quads are sorted for blending, and
+  aligned ones take their axes from the particle before.
 - **Strip systems** (`StripRows.cpp`): the same, with a ribbon's points. They do not face the camera.
 - **Master systems** (`MasterParticles.cpp`: torches, mist, blood sprays) hang under no parent. The particle manager lists them and removes one whose
   reference count falls below 3, so DCLF tracks them by key and holds no reference.

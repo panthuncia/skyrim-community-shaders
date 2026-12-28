@@ -26,7 +26,7 @@ namespace DCLF::Features::BloodSplatter
 	{
 		// Main::RenderWorld's light flare setup: LightLoc, the flare scale and the HDR target, from the world camera.
 		inline constexpr Engine::Offset kFlareSetup{ { 106979 }, { 100269 } };
-		// The point the flare setup aims at (AE FUN_1414a51a0): the eye plus the sun's direction or the near lights' blend, from the
+		// The point the flare setup aims at (AE 106384): the eye plus the sun's direction or the near lights' blend, from the
 		// eye and the camera's forward. AE 1.7.104 gave it a new id (the flare setup's call at +0x73).
 		inline constexpr Engine::Offset kFlarePoint{ { 106384 }, { 99740 }, { 527758 } };
 		// What it writes, and what ScreenSplatter::Update writes, for SetupGeometry and SetupTechnique.
@@ -134,7 +134,7 @@ namespace DCLF::Features::BloodSplatter
 		/** @brief Whether the batch is taken now. A tap error when not. */
 		bool CanTake();
 		/** @brief The program for a key, or null. a_building is set true when null means it is still building on the program service. */
-		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building);
+		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building);
 		/** @brief Keeps a batch's imports and leases alive as long as a run would, when it ran nothing. */
 		void Keep(Family::Owners&& a_owners);
 		/** @brief False means the draws were not drawn. Logged. */

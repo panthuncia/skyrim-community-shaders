@@ -139,7 +139,7 @@ namespace DCLF::Features::Landscape
 			bool refused = false;    // the import failed: asked again only once the view moved
 			std::uint32_t used = 0;  // the capture that last used it
 		};
-		constexpr std::uint32_t kViewEvictAfter = 300;  // captures a view may go unused before its binding is dropped
+		constexpr std::uint32_t kViewEvictAfter = 300;  // captures a view may go unused before its binding is dropped. Only memory depends on this number, never the picture.
 		struct ViewBindings
 		{
 			GpuTextures::Replies replies;

@@ -1,5 +1,4 @@
-// Scaleform GFx 3.3's fill vertex shaders (GRendererD3D1x, the exe's VS-A table), transcribed from the HLSL source the exe
-// embeds beside the bytecode.
+// Scaleform GFx 3.3's fill vertex shaders (GRendererD3D1x, the game's first vertex shader table).
 //
 // VS_KIND, the game renderer's vertex shader index:
 //   1 XY16i, one texgen (the solid, bitmap and line draws)   2 glyph: XY32f, TEXCOORD0, COLOR0 (DrawBitmaps)

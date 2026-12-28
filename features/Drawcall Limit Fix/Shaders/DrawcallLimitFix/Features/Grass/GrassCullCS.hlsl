@@ -128,7 +128,7 @@ void LoadGrassWind(ByteAddressBuffer a_draw)
 {
 	const float4 a = asfloat(a_draw.Load4(kRowWind));
 	const float4 b = asfloat(a_draw.Load4(kRowWind + 16));
-	const float3 c = asfloat(a_draw.Load3(kRowWind + 288));
+	const float3 c = asfloat(a_draw.Load3(kRowWindStormWave));
 	Gust = a.x;
 	Flutter = a.y;
 	FlutterPhase = a.z;
@@ -312,6 +312,9 @@ float2 TierWeights(Cull a_cull, float a_projPx, uint a_bucketFlags)
 // Whether Grass Collision can displace an instance at a_viewXY, relative to the eye: false where no actor is and the grass has recovered.
 // CollisionUpdateCS judges a tile by the displacement of instances up to this reach. Larger ones always count.
 static const float kCollisionTileMaxReach = 256.0;
+// The displacement texture's cells a side and the units it covers: GrassCollision.hlsli's TEXTURE_SIZE and WORLD_SIZE.
+static const int kCollisionCells = 512;
+static const float kCollisionUnits = 4096.0;
 bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_reach)
 {
 	const uint maskIndex = a_draw.Load(kRowCollisionMask);
@@ -321,14 +324,14 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 		return true;
 	const uint4 frame = a_draw.Load4(kRowCollision);
 	// The vertex stage samples near the instance's root: a vertex's own offset counts 5%, and the filter takes the cells around it.
-	const float2 cell = ((a_viewXY - asfloat(frame.xy)) / 4096.0 + 0.5) * 512.0;
+	const float2 cell = ((a_viewXY - asfloat(frame.xy)) / kCollisionUnits + 0.5) * kCollisionCells;
 	int2 low = int2(floor(cell - 3.5)), high = int2(floor(cell + 3.5));
-	if (any(high < 0) || any(low >= 512))
+	if (any(high < 0) || any(low >= kCollisionCells))
 		return false;
-	low = clamp(low, 0, 511);
-	high = clamp(high, 0, 511);
+	low = clamp(low, 0, kCollisionCells - 1);
+	high = clamp(high, 0, kCollisionCells - 1);
 	// At most two tiles wide, and the texture wraps at its array origin.
-	const uint2 tileLow = ((uint2(low) + frame.zw) & 511u) >> 3, tileHigh = ((uint2(high) + frame.zw) & 511u) >> 3;
+	const uint2 tileLow = ((uint2(low) + frame.zw) & uint(kCollisionCells - 1)) >> 3, tileHigh = ((uint2(high) + frame.zw) & uint(kCollisionCells - 1)) >> 3;
 	Texture2D<unorm float> mask = ResourceDescriptorHeap[maskIndex];
 	return max(max(mask.Load(int3(tileLow, 0)), mask.Load(int3(tileHigh, 0))),
 			   max(mask.Load(int3(tileHigh.x, tileLow.y, 0)), mask.Load(int3(tileLow.x, tileHigh.y, 0)))) > 0.0;

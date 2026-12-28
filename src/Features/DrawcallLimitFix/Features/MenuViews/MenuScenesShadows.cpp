@@ -1,6 +1,6 @@
 // A loading model's shadow lights, depth pass and shadow masks in a menu scene render. UI3DSceneManager::Render (AE 52727)
-// with scheme 4 and its depth pass renders the menu scene node's shadow lights (FUN_140973210, AE 1.6.1170), a depth pass into
-// kMAIN's depth and the menu masks (FUN_140972f70) before its colour pass. CS does each from the scene graph: the light loop through
+// with scheme 4 and its depth pass renders the menu scene node's shadow lights (AE 52729), a depth pass into
+// kMAIN's depth and the menu masks (AE 52728) before its colour pass. CS does each from the scene graph: the light loop through
 // the shadow ports (Shadows/Native), each map and the depth pass as Utility draws CS computes, the masks through the shadow
 // mask family. No engine render function runs.
 
@@ -27,7 +27,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 {
 	namespace
 	{
-		/** @brief FUN_1414a4030 (AE 106367) on the menu scene node: every kept slot emptied, its light's mask index reset. */
+		/** @brief As the engine (AE 106367) on the menu scene node: every kept slot emptied, its light's mask index reset. */
 		void ResetKept(RE::ShadowSceneNode& a_node)
 		{
 			for (auto& light : a_node.GetRuntimeData().shadowLightsAccum)
@@ -38,7 +38,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/**
-		 * @brief FUN_1414a3fb0 (AE 106365) with one slot, as the menu's loop calls it. The world's keep (NativeCasters) also tells DCLF's
+		 * @brief The engine's keep (AE 106365) with one slot, as the menu's loop calls it. The world's keep (NativeCasters) also tells DCLF's
 		 * frame driver; a menu light is no DCLF view, so it does not.
 		 */
 		void Keep(RE::ShadowSceneNode& a_node, RE::BSShadowLight* a_light, std::uint32_t a_slot)
@@ -91,7 +91,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		{
 			for (auto* geometry : a_geometry) {
 				std::string detail;
-				if (const char* why = AddUtility(a_view, *geometry, a_run, detail))
+				if (const NotDrawn why = AddUtility(a_view, *geometry, a_run, detail))
 					Refuse("menu scenes", NameOf(a_view.view), *geometry, why, detail, GetShadowState().leftOut);
 			}
 		}
@@ -187,7 +187,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (!node)
 			::RenderGraph::Fatal("menu scenes", "a loading model's render with no menu scene node");
 
-		// FUN_140973210, which scheme 4 runs while iLoadingMenuShadowLightFlags is set: the first four active shadow lights whose camera
+		// The menu light loop (AE 52729), which scheme 4 runs while iLoadingMenuShadowLightFlags is set: the first four active shadow lights whose camera
 		// update passes are kept, each with the next mask channel, its scissor and its Accumulate bookkeeping; the others return their maps.
 		static const REL::Relocation<const std::int32_t*> shadowFlags{ RELOCATION_ID(510351, 383327) };
 		auto shadows = std::make_shared<Run>();
@@ -199,8 +199,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				auto* light = pointer.get();
 				if (!light)
 					continue;
-				if (light->GetIsDirectionalLight())
-					::RenderGraph::Fatal("menu scenes", "a directional shadow light in a menu scene");
+				// CS has no cascades for a menu scene. A mod's model can hold such a light, which then shines without a shadow.
+				if (light->GetIsDirectionalLight()) {
+					static Util::ReasonLog s_directional("[DCLF] menu scenes: a light casts no shadow", spdlog::level::warn);
+					(void)s_directional.Report("a directional shadow light in a loading screen's model");
+					Shadows::Native::ReturnShadowmaps(*light);
+					continue;
+				}
 				if (kept < kMaxShadowSlices && Shadows::Native::UpdateLightCamera(*light, a_camera)) {
 					Keep(*node, light, count);
 					light->GetRuntimeData().maskIndex = kept;
@@ -240,7 +245,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		AddDraws(view, geometry, *depth);
 		SubmitRun(std::move(depth));
 
-		// The menu masks (FUN_140972f70) from the kept lights, the depth pass's depth and the menu camera.
+		// The menu masks (AE 52728) from the kept lights, the depth pass's depth and the menu camera.
 		ShadowMask::DrawMenuMasks(a_in.eye);
 		if (GetShadowState().renders++ == 0)
 			logger::info("[DCLF] menu scenes: the first native loading model render with its shadow maps and depth pass");

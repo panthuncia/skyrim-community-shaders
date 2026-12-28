@@ -2,8 +2,8 @@
 #define __ORG_TEXEL_BOUNDS_DEPENDENCY_HLSL__
 
 // Texel loads and stores that keep D3D's rules outside a texture on every backend. D3D reads 0 there and drops the store.
-// Vulkan promises neither, so the texel is tested first. Shaders transcribed from vanilla DXBC rely on those rules at
-// their edges.
+// Vulkan promises neither, so the texel is tested first. Some of the engine's effects rely on those
+// rules at their edges.
 //
 //   const float4 fetched = ORG_LOAD_OR_ZERO(InputTex, int3(x, y, mip));
 //   ORG_STORE_INSIDE(OutputTex, uint2(x, y), value);

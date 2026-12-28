@@ -91,6 +91,7 @@ namespace DCLF::Features::Water::WaterScene
 			static_cast<WaterRows*>(a_columns)->free.push_back(a_row);
 		}
 
+		// The component's state is in the pool, so this only has to be not null.
 		std::shared_ptr<void> MakeRowsComponent() { return std::make_shared<int>(0); }
 
 		std::uint32_t RowCount(const void* a_columns)
@@ -402,7 +403,8 @@ namespace DCLF::Features::Water::WaterScene
 			state.gameTime = building ? building->gameTime : 0.0;
 			for (const auto slot : a_capture.changedObjects)
 				ResolveSlot(state, a_capture, slot);
-			// A material swap or a reused slot shows here even when its shading was not published again. A slot that leaves takes
+			// An exception to "events, not polls": the engine can replace a water material without a new shading publication, and no event
+			// reports it. The walk compares pointers and writes only the slots that changed. A slot that leaves takes
 			// the last member's place, which this backward walk has already seen.
 			for (std::size_t i = state.members.size(); i-- > 0;)
 				ResolveSlot(state, a_capture, state.members[i]);
@@ -419,14 +421,10 @@ namespace DCLF::Features::Water::WaterScene
 		WaterMaterialRow GpuRowOf(const Port::MaterialRow& a_row)
 		{
 			WaterMaterialRow out;
-			const auto copy = [](const Port::Row& a_from, std::array<float, 4>& a_to) {
-				for (std::uint32_t c = 0; c < 4; ++c)
-					a_to[c] = (a_from.written & (1u << c)) ? a_from.v[c] : 0.0f;
-			};
 			for (std::size_t r = 0; r < out.vs.size(); ++r)
-				copy(a_row.vs[r], out.vs[r]);
+				out.vs[r] = a_row.vs[r].OrZero();
 			for (std::size_t r = 0; r < out.ps.size(); ++r)
-				copy(a_row.ps[r], out.ps[r]);
+				out.ps[r] = a_row.ps[r].OrZero();
 			return out;
 		}
 
@@ -548,14 +546,6 @@ namespace DCLF::Features::Water::WaterScene
 				a_select.index = FrameValues::Get().RowSetIndex(materialPool);
 		}
 
-		std::array<float, 4> Float4(const Port::Row& a_row)
-		{
-			std::array<float, 4> out{};
-			for (std::uint32_t c = 0; c < 4; ++c)
-				out[c] = (a_row.written & (1u << c)) ? a_row.v[c] : 0.0f;
-			return out;
-		}
-
 		std::array<float, 4> Switches(bool a_x, bool a_y, bool a_z, bool a_w)
 		{
 			return { a_x ? 1.0f : 0.0f, a_y ? 1.0f : 0.0f, a_z ? 1.0f : 0.0f, a_w ? 1.0f : 0.0f };
@@ -569,12 +559,12 @@ namespace DCLF::Features::Water::WaterScene
 			auto at = [&](FrameRowEntry a_entry) -> std::array<float, 4>& { return out.rows[static_cast<std::size_t>(a_entry)]; };
 			// With the Depth bit, so VPOSOffset is written. The other rows do not depend on the descriptor.
 			const auto technique = Port::EvaluateTechnique(Port::Flag::kDepth, a_frame);
-			at(QPosAdjust) = Float4(technique.qPosAdjust);
-			at(VposOffset) = Float4(technique.vposOffset);
-			at(PosAdjust) = Float4(technique.posAdjust);
-			at(CameraData) = Float4(technique.cameraData);
-			at(SunDir) = Float4(technique.sunDir);
-			at(SunColor) = Float4(technique.sunColor);
+			at(QPosAdjust) = technique.qPosAdjust.OrZero();
+			at(VposOffset) = technique.vposOffset.OrZero();
+			at(PosAdjust) = technique.posAdjust.OrZero();
+			at(CameraData) = technique.cameraData.OrZero();
+			at(SunDir) = technique.sunDir.OrZero();
+			at(SunColor) = technique.sunColor.OrZero();
 			at(Eye) = { a_frame.eyePosition[0], a_frame.eyePosition[1], a_frame.eyePosition[2], a_frame.timer };
 			const auto& uw = a_frame.unifiedWater;
 			at(Flowmap) = { static_cast<float>(a_frame.flowmapSize), a_frame.meshFlowCellOffset[0], a_frame.meshFlowCellOffset[1], uw.active ? 1.0f : 0.0f };

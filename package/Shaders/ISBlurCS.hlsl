@@ -1,5 +1,4 @@
-// The game's separable compute blur, transcribed from the vanilla shader so it can build with DXC. The defines are the
-// game's (BSImagespaceShader::GetShaderMacros), one set per blur CS draws:
+// The game's separable compute blur. The defines are the game's (BSImagespaceShader::GetShaderMacros), one set per blur CS draws:
 //
 //   Reflection     TEXTAP=9  BLUR_SCALE=2 SIGMA=2  OUTPUT_CHANNEL_COUNT=4
 //   Depth of field TEXTAP=5  BLUR_SCALE=1 SIGMA=1  DEPTH_THRESHOLD=0.04f (three channels)

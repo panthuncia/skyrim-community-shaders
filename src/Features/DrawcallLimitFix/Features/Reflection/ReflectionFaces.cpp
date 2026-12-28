@@ -33,7 +33,7 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 		namespace Address
 		{
 			inline constexpr Engine::Offset kUpdateCall{ { 32174, 0xc1c }, { 31383, 0x8a0 } };  // TESWaterReflections::Update's call
-			// The update's LOD add-roots. AE calls FUN_1405275e0(camera, root). SE calls the shared array append FUN_1401d05c0 directly,
+			// The update's LOD add-roots. AE has a function for it (AE 32258). SE calls the shared array append (SE 15623) directly,
 			// so AddLodRoot's first argument is the array there. It only forwards it.
 			inline constexpr std::array<Engine::Offset, 3> kAddRootCalls{ { { { 32160, 0x29d }, { 31373, 0x28e } }, { { 32160, 0x2b6 }, { 31373, 0x2ae } }, { { 32160, 0x2cf }, { 31373, 0x2ce } } } };
 		}
@@ -55,7 +55,7 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 		FaceStats faceStats;
 
 		/**
-		 * @brief BSCubeMapCamera::SetFace's orientation (AE 0x1414ed500, SE 0x1412fe0e0): the world rotation's rows, its columns the
+		 * @brief BSCubeMapCamera::SetFace's orientation (AE 107563, SE 100722): the world rotation's rows, its columns the
 		 * view direction, up and right in D3D's cube map conventions (+X, -X, +Y, -Y, +Z, -Z).
 		 */
 		constexpr std::array<std::array<float, 9>, 6> kFaceRotations{ {
@@ -107,7 +107,7 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			return view;
 		}
 
-		/** @brief TESWaterReflections::Update (0x140520570) at TESWaterSystem::Update's call. Its add-roots note theirs from none. */
+		/** @brief TESWaterReflections::Update (AE 32160) at TESWaterSystem::Update's call. Its add-roots note theirs from none. */
 		struct Update
 		{
 			static void thunk(void* a_reflection)
@@ -161,10 +161,11 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			std::shared_ptr<Sky::Run> run;
 			if (!a_noSky) {
 				std::string why;
-				run = Sky::PrepareFace(view, why);
+				Family::PassResult result;
+				run = Sky::PrepareFace(view, result, why);
 				if (!run) {
 					++faceStats.left;
-					Refusals().Report(fmt::format("face {}", a_face), why);
+					Refusals().Report(result, fmt::format("face {}", a_face), why);
 					faceStats.leftWhy = std::move(why);
 					return false;
 				}
@@ -224,7 +225,7 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 		}
 		// Preflight checked every call. The hooks chain onto whatever they call.
 		stl::write_thunk_call<Update>(base + kUpdateCall);
-		// LOD land 0x14315b898, LOD objects 0x14315b8a0, LOD trees 0x14315b880.
+		// LOD land AE 402324, LOD objects AE 402325, LOD trees AE 402321.
 		stl::write_thunk_call<AddLodRoot<kReflectLand>>(base + kAddRootCalls[0]);
 		stl::write_thunk_call<AddLodRoot<kReflectObjects>>(base + kAddRootCalls[1]);
 		stl::write_thunk_call<AddLodRoot<kReflectTrees>>(base + kAddRootCalls[2]);
@@ -238,7 +239,7 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 
 	std::array<float, 4> FaceClearColour()
 	{
-		// TESWaterReflections::Update (AE 0x140520858) sets the renderer's clear colour to the sky's lower colour times
+		// TESWaterReflections::Update (AE 32160 +0x2E8) sets the renderer's clear colour to the sky's lower colour times
 		// BSShaderManager::State's inverse frame buffer range, with alpha 0. CS's water update skips that call, so the colour is made here.
 		std::array<float, 4> colour{};
 		const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);

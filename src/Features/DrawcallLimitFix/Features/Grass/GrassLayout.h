@@ -6,6 +6,7 @@
 // GrassCullCS.hlsl, GrassArgsCS.hlsl and RunGrass.hlsl mirror these structs byte for byte. Change both together.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "GrassShared/GrassFrame.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Gpu/OwnedRows.h"
 
@@ -200,7 +201,7 @@ namespace DCLF::GrassInstances
 	/** @brief Grass Collision's grass wind (GrassShared::WindFrame), which the cull applies to each instance's wave. */
 	struct WindRow
 	{
-		std::array<std::byte, 304> constants{};  // GrassCollision::GrassWindCB
+		GrassShared::WindConstants constants{};
 		float stormTime[2]{};                    // extra wave time, now and the previous frame's
 		std::uint32_t enabled = 0;
 		float engineStrength = 0.0f;  // the sway strength without the grass wind's scale, for underwater grass
@@ -221,7 +222,8 @@ namespace DCLF::GrassInstances
 		DescriptorIndex collisionIndex = DescriptorIndex::Sentinel(~0u);  // ~0u means no collision displacement
 		std::uint32_t bucketSlots = 0;
 		DescriptorIndex collisionMaskIndex = DescriptorIndex::Sentinel(~0u);  // Grass Collision's tile mask; ~0u counts every tile as active
-		std::array<std::byte, 64> collision{};                                // GrassCollision::PerFrame
+		GrassShared::CollisionConstants collision{};
+		std::uint32_t collisionPad[4]{};
 		DescriptorIndex wrapSampler;                                          // linear, wrapping on every axis: Skylighting's probe volume
 		std::uint32_t pad = 0;
 		RenderGraph::BufferRef light;     // the light table

@@ -7,7 +7,7 @@
 #if !defined(RIPPLE_MAKER_WADING)
 #	define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
 #endif
-#include "Common/DeviceRef.hlsli"
+#include "Common/DCLFVertexPull.hlsli"
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"
 #if defined(TEXCOORD_OFFSET)
@@ -45,8 +45,7 @@ VS_INPUT PullRippleVertex(uint a_vertexID)
 	const DeviceRef indices = DeviceRef(PerGeometryAt.FrameSize, PerGeometryAt.Source);
 	const uint stride = PerGeometryAt.Padding & 0xFFFF;
 	const uint indexNumber = (PerGeometryAt.Padding >> 16) + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(indices, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(indices, indexNumber);
 	VS_INPUT input;
 	input.Position = asfloat(DeviceLoad(uint4, DeviceRefAdd(vertices, index * stride)));
 	input.TexCoord = 0.0.xx;

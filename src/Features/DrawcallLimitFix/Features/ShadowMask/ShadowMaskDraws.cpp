@@ -326,7 +326,7 @@ namespace DCLF::Features::ShadowMask::ShadowMaskDraws
 		return true;
 	}
 
-	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader&, bool* a_building)
+	std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building)
 	{
 		return GetState().programs.Get(a_key, a_building);
 	}

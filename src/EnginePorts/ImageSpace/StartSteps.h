@@ -2,6 +2,7 @@
 
 #include "EnginePorts/ImageSpace/ChainSteps.h"
 #include "EnginePorts/ImageSpace/Core.h"
+#include "EnginePorts/ImageSpace/DisplacementSlots.h"
 #include "EnginePorts/ImageSpace/NativeSteps.h"
 #include "EnginePorts/ImageSpace/Steps.h"
 #include "EnginePorts/ImageSpace/WorldSteps.h"
@@ -14,8 +15,8 @@
 namespace RenderGraph::Engine::ImageSpace
 {
 	/**
-	* @brief The most heightmap steps one water update can run (ImageSpaceEffectWaterDisplacement's Render, SE 0x141303da0,
-	* AE 0x1414ef370). The update adds the frame's game delta to its clock, then steps while the clock is more than one step
+	* @brief The most heightmap steps one water update can run (ImageSpaceEffectWaterDisplacement's Render, SE 100799,
+	* AE 107582). The update adds the frame's game delta to its clock, then steps while the clock is more than one step
 	* ahead of the steps. So it carries at most one step into a frame and runs at most ceil(delta / step) steps.
 	* The delta comes from BSTimer::Update (66987 / 68244), the same on SE and AE:
 	* - each sample is the fixed step in fixed mode (iFPSClamp), else the frame's time, set to 1/6 s past 166.7 ms;
@@ -48,7 +49,7 @@ namespace RenderGraph::Engine::ImageSpace
 	*/
 	constexpr std::int32_t DisplacementSlotTarget(std::uint32_t a_slot)
 	{
-		return static_cast<std::int32_t>(a_slot % 2 == 0 ? RE::RENDER_TARGET::kWATER_DISPLACEMENT_SWAP : RE::RENDER_TARGET::kWATER_DISPLACEMENT);
+		return static_cast<std::int32_t>(SlotWritesSecond(a_slot) ? RE::RENDER_TARGET::kWATER_DISPLACEMENT_SWAP : RE::RENDER_TARGET::kWATER_DISPLACEMENT);
 	}
 
 	/** @brief What became of the step TakeStartStep was called for. */

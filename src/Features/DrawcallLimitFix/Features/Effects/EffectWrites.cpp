@@ -59,7 +59,7 @@ namespace DCLF::Features::Effects
 		};
 		thread_local std::vector<Update> updates;
 
-		// A colour controller of any other type writes a property colour (table 0x1435ef2e8), so the shading is resampled.
+		// A colour controller of any other type writes a property colour (table AE 415358), so the shading is resampled.
 		void EffectControllerUpdate(const SWF_EventHeader* a_event, bool a_propertyColour)
 		{
 			if (SceneWriter::IsPre(a_event)) {
@@ -139,7 +139,7 @@ namespace DCLF::Features::Effects
 			Api::NotePropertyShading(property);
 		}
 
-		// BSEffectShaderMaterial::CopyMembers (0x1414e9cf0) rewrites the material in place.
+		// BSEffectShaderMaterial::CopyMembers (AE 107511) rewrites the material in place.
 		void OnEffectCopyMembers(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			Api::NoteMaterialWritten(SceneWriter::Arg<RE::BSShaderMaterial*>(a_event, 0));

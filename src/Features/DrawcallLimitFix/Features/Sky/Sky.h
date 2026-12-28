@@ -148,10 +148,10 @@ namespace DCLF::Features::Sky
 
 	/**
 	 * @brief Render thread. A face's sky run, drawn without the engine's face render. PrepareFace computes its draws from the Sky
-	 * object list, before CS's reflection prepasses. Null, with a_why, when the face cannot be drawn now. A run without draws when the
+	 * object list, before CS's reflection prepasses. Null, with a_result and a_why, when the face cannot be drawn now. A run without draws when the
 	 * sky shows nothing in the face: it is not to be submitted, and the caller clears the face, which a run's first draw does otherwise.
 	 */
-	std::shared_ptr<Run> PrepareFace(const FaceView& a_view, std::string& a_why);
+	std::shared_ptr<Run> PrepareFace(const FaceView& a_view, Family::PassResult& a_result, std::string& a_why);
 
 	/** @brief What CS's reflection prepasses bound for the faces: read once a frame, shared by its faces. */
 	struct FaceInputs
@@ -212,11 +212,11 @@ namespace DCLF::Features::Sky
 		/** @brief How a_view's client reads the published id a bound header or t17 exports. */
 		Family::InputResult ReadPublished(View a_view, std::string_view a_id, std::uint32_t& a_index);
 		/** @brief The program for a key, or null. a_building is set true when null means it is still building on the program service. */
-		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building = nullptr);
+		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building = nullptr);
 		/** @brief Changes when a program Program returned may be replaced (Family::EngineDrawPrograms::Epoch), so a kept one is dropped. */
 		std::uint64_t ProgramEpoch();
 		/** @brief The Effect.hlsl program for a sky-object effect's key, or null, as Program. */
-		std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, const RE::BSShader& a_shader, bool* a_building = nullptr);
+		std::shared_ptr<const void> EffectProgram(const Family::ProgramKey& a_key, bool* a_building = nullptr);
 		/** @brief Keeps a batch's imports and leases alive when it ran nothing, so the next batches find them. */
 		void Keep(Family::Owners&& a_owners);
 		/** @brief Runs a_run's anchor. False means its draws were not drawn, and that is logged. */

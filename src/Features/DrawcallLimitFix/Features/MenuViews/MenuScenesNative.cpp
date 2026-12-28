@@ -1,6 +1,8 @@
 // The menu scenes' draws: what a menu scene's Lighting draws bind,
 // computed by CS from the menu's scene graph, its scene node's lights and camera, through DCLF's ports (EvaluateTechnique,
 // MaterialPort, GeometryPort) and Light Limit Fix's light rows. No engine setup function runs. Addresses are AE 1.6.1170's.
+// This is a second evaluation beside the scene's: a menu's objects have no scene record, which is what the scene's evaluator reads. A change
+// to a shader's constants goes into both.
 
 // volk must precede every Vulkan header in this translation unit.
 #include <DirectXTex.h>
@@ -170,7 +172,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief The alpha test reference with the exe's bias: the threshold times 1/255 plus a bias just under it (the constants at
-		 * AE 0x141ad2810 and 0x141abfc44); a threshold of 4 adds 1/255 more.
+		 * AE 188104 and AE 255217); a threshold of 4 adds 1/255 more.
 		 */
 		float BiasedAlphaRefOf(std::uint8_t a_threshold)
 		{
@@ -244,7 +246,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	/**
 	 * @brief The scene node's shadow lights' dimmers as MistMenu's shadow render leaves them (scheme 4 with iLoadingMenuShadowLightFlags set,
-	 * FUN_140973210): for each active shadow light in order, until four were visible, the camera update (vtable +0x80, AE 0x14151b620) sets
+	 * AE 52729): for each active shadow light in order, until four were visible, the camera update (vtable +0x80, AE 108625) sets
 	 * it to 1 when the light's bound sphere is in the camera's frustum and, for a light that fades by distance, (d^2 - r^2) times the
 	 * camera's LOD adjust is below the shadow fade distance (SE 528316, AE 415264); else to 0.
 	 */
@@ -286,7 +288,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	{
 		// DirLightColor scales by the ImageSpace data's HDR multiplier. MistMenu's scenes (main menu, loading model) have no world update
 		// behind them, so the engine's draws read the override's (manager +0xB0), which its last render copied into the current data
-		// (AE 0x141482ba0). Over a world, the game's blend replaces the current data each update.
+		// (AE 105687). Over a world, the game's blend replaces the current data each update.
 		const auto* imageSpace = RE::ImageSpaceManager::GetSingleton();
 		const auto* override = imageSpace && a_manager.GetSchemeData().currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading ?
 		                           imageSpace->GetOverrideBaseData() :
@@ -330,7 +332,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	{
 		/**
 		 * @brief TextureProj's rows for a pass without a projection of its own: the columns of World x the ProjectedUV projection, or, for
-		 * an Envmap pass, of the projection alone. World is absolute, as SetupGeometry (AE 0x1414dd040) puts the eye back into it.
+		 * an Envmap pass, of the projection alone. World is absolute, as SetupGeometry (AE 107300) puts the eye back into it.
 		 */
 		std::array<float, 12> ProjectionRows(const RE::NiTransform& a_world, bool a_projectionAlone)
 		{
@@ -557,7 +559,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					c.psGeometry[r][i] = 0.0f;
 			const auto maskChannels = PointLightRows(a_in, a_facts.lights, a_in.eye, c);
 			if (a_in.shadowMaps && a_facts.lights.shadow) {
-				// The point light routine (AE 0x1414df650) zeroes ShadowLightMaskSelect, then gives each shadow light its mask channel.
+				// The point light routine (AE 107313) zeroes ShadowLightMaskSelect, then gives each shadow light its mask channel.
 				ConstantBlock select;
 				select.Reset();
 				std::ranges::copy(maskChannels, &select.floats[psLayout.offset[kPSShadowLightMaskSelect]]);
@@ -666,7 +668,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return &a_block.floats[a_layout.offset[a_variable]];
 		}
 
-		/** @brief BSEffectShader::SetupTechnique's rows (AE 0x1414ea2c0): the scene graph's fog, as Lighting's, and FilteringParam. */
+		/** @brief BSEffectShader::SetupTechnique's rows (AE 107524): the scene graph's fog, as Lighting's, and FilteringParam. */
 		void EffectTechnique(const Inputs& a_in, std::uint32_t a_pass, const StageLayout& a_vsLayout, const StageLayout& a_psLayout,
 			EffectSceneConstants& a_c)
 		{
@@ -714,7 +716,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/**
-		 * @brief A lit Effect pass's light rows (SetupGeometry, AE 0x1414eab10): DLightColor from light 0 (the HDR multiplier times its fade
+		 * @brief A lit Effect pass's light rows (SetupGeometry, AE 107527): DLightColor from light 0 (the HDR multiplier times its fade
 		 * times its colour at +0x14c), then up to four point lights' PLightPosition (in model space, or less the eye for a skinned pass),
 		 * PLightingRadiusInverseSquared (of the radius over the world scale, unskinned) and PLightColor (LOD dimmer times fade times
 		 * diffuse); the rest zero. Linear Lighting converts the colours.
@@ -749,7 +751,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					colour[2] = scale * read(bytes, 0x154);
 				}
 			}
-			// The inverse world (AE 0x140e19a20), then D3DXVec3TransformCoord with it.
+			// The inverse world (AE 76220), then D3DXVec3TransformCoord with it.
 			const auto& t = a_geometry.world;
 			const auto& m = t.rotate.entry;
 			const float inverse = 1.0f / t.scale;
@@ -857,7 +859,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			a_out.pixel = derived.pixel;
 			a_out.rawPixel = derived.rawPixel;
 			if (a_out.pass & Effects::EffectFlag::ProjectedUv) {
-				// SetupGeometry (AE 0x1414eab10) copies MatProj from where a multi-index shape has its projection, and so from past the end of
+				// SetupGeometry (AE 107527) copies MatProj from where a multi-index shape has its projection, and so from past the end of
 				// any other shape. Those take a Lighting pass's projection instead, as DCLF's own draws do (Effect.hlsl, EffectProjectionRow).
 				if (MultiIndexGeometryType(leaf.view.Type())) {
 					std::array<float, kExtraRows * 4> rows{};
@@ -930,11 +932,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		Pack(a_out.record.vs, vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[1], Effects::kEffectVSFirstVariable[1], c.vsMaterial, kEffectVSMaterialRows);
 		Pack(a_out.record.ps, psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[1], Effects::kEffectPSFirstVariable[1], c.psMaterial, kEffectPSMaterialRows);
 
-		// PerGeometry (SetupGeometry, AE 0x1414eab10): World and PreviousWorld less posAdjust, and PropertyColor.
+		// PerGeometry (SetupGeometry, AE 107527): World and PreviousWorld less posAdjust, and PropertyColor.
 		ConstantBlock vs2, ps2;
 		vs2.Reset();
 		ps2.Reset();
-		// A quad system's World folds its model bound's centre into the translation (SetupGeometry, AE 0x1414eab10). A skinned pass
+		// A quad system's World folds its model bound's centre into the translation (SetupGeometry, AE 107527). A skinned pass
 		// writes no World: its palettes place it.
 		if (!(a_out.pass & EF::Skinned)) {
 			const auto& centre = a_facts.modelCentre;
@@ -1115,7 +1117,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				return false;
 			}
 			const auto& data = *a_facts.data;
-			// The descriptors as SetupTechnique splits them (FUN_141521300, FUN_141521310) and State::ModifyShaderLookup clears them.
+			// The descriptors as SetupTechnique splits them (AE 108972, AE 108973) and State::ModifyShaderLookup clears them.
 			constexpr std::uint32_t kPermutationBits = EF::GrayscaleToColor | EF::GrayscaleToAlpha | EF::IgnoreTexAlpha;
 			a_out.pass = d;
 			a_out.rawPixel = d & ~EF::SkyObject;
@@ -1127,7 +1129,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			auto& c = a_out.constants;
 			EffectTechnique(a_in, a_out.pass, vsLayout, psLayout, c);
 
-			// SetupMaterial (AE 0x1414ea6c0) writes no constants for a membrane; it binds the Lighting material's textures. SetupTechnique set
+			// SetupMaterial (AE 107525) writes no constants for a membrane; it binds the Lighting material's textures. SetupTechnique set
 			// the base texture's filter.
 			auto& record = a_out.record;
 			record.kind = Effects::kMaterialKindEffect;
@@ -1148,7 +1150,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (d & (EF::GrayscaleToColor | EF::GrayscaleToAlpha))
 				bind(4, data.paletteTexture.get(), 0, 1);
 
-			// SetupGeometry (AE 0x1414eab10) and its membrane setup (AE 0x1414ebbe0).
+			// SetupGeometry (AE 107527) and its membrane setup (AE 107529).
 			ConstantBlock vs2, ps2;
 			vs2.Reset();
 			ps2.Reset();
@@ -1220,7 +1222,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/**
-		 * @brief A membrane pass's states, drawn in the accumulator's membrane group (accumulation hint 3, FUN_1414b3d50): the effect data's
+		 * @brief A membrane pass's states, drawn in the accumulator's membrane group (accumulation hint 3, AE 106587): the effect data's
 		 * blend, depth test without write, depth bias mode 10 (11 with a_closestPoint), back faces culled, write mode 11. False for a blend
 		 * pair the membrane setup leaves as it finds it.
 		 */
@@ -1232,7 +1234,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// previous draw's blend for the others, so those take the closest mode here too.
 			a_out = {};
 			a_out.blend = DrawnBlendModeOf(static_cast<std::uint16_t>((std::to_underlying(a_facts.data->srcBlend) << 1) | (std::to_underlying(a_facts.data->destBlend) << 5)));
-			// The membrane group (FUN_1414b3d50): depth test without write and bias mode 10, plus one with the accumulator's +0x51; the
+			// The membrane group (AE 106587): depth test without write and bias mode 10, plus one with the accumulator's +0x51; the
 			// membrane setup culls back faces and turns the alpha test off; SetupGeometry writes mode 11 for a hint 3 pass.
 			a_out.depth = 1;
 			a_out.depthBias = a_closestPoint ? 11u : 10u;
@@ -1266,8 +1268,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/**
-		 * @brief Whether a_geometry's pass has accumulation hint 1, the accumulator's blended list (FUN_1414f50b0, batch renderer +0xF0), as
-		 * GetRenderPasses gives it. BSEffectShaderProperty (AE 0x1414bd890): not a decal or billboard, and the property's alpha below one,
+		 * @brief Whether a_geometry's pass has accumulation hint 1, the accumulator's blended list (AE 107669, batch renderer +0xF0), as
+		 * GetRenderPasses gives it. BSEffectShaderProperty (AE 106876): not a decal or billboard, and the property's alpha below one,
 		 * the alpha property blending, a particle system or falloff. BSLightingShaderProperty: the material's alpha below one, or the alpha
 		 * property blending.
 		 */
@@ -1290,7 +1292,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief Whether a_geometry's own pass draws nothing in a menu. A Lighting material with alpha zero registers no pass, and a
-		 * refracting property registers one refraction pass, which the engine draws for the world and first person only (FUN_1414b4860).
+		 * refracting property registers one refraction pass, which the engine draws for the world and first person only (AE 106599).
 		 */
 		bool Undrawn(const RE::BSGeometry& a_geometry)
 		{
@@ -1303,7 +1305,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 * @brief A decal's group as GetRenderPasses gives it: 2 for an opaque decal (hint 2), 3 for a blended one (hint 3), 0 for anything
 		 * else. The engine draws both groups after every plain batch: a face's paint, brows and hairline over the face, a blade's blood
 		 * over the blade. A Lighting decal (DCLF's world rule, MembershipPass) is blended when its material alpha is below one or the alpha
-		 * property blends; a refracting one is one Utility pass instead. An Effect decal (AE 0x1414bd890) is blended when the alpha property
+		 * property blends; a refracting one is one Utility pass instead. An Effect decal (AE 106876) is blended when the alpha property
 		 * blends, nothing else counts; kTempRefraction with kDynamicDecal makes no pass.
 		 */
 		std::uint32_t DecalGroup(const RE::BSGeometry& a_geometry)
@@ -1329,7 +1331,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief An Effect decal's states in its group's function. SetupGeometry keeps the group's depth mode for a decal pass: the opaque
-		 * group (FUN_1414b3bb0) tests and writes depth; the blended group (FUN_1414b3d50) tests only, with bias mode 10, or 11 with the
+		 * group (AE 106586) tests and writes depth; the blended group (AE 106587) tests only, with bias mode 10, or 11 with the
 		 * closest point sort. The blended group's render flag 4 applies the alpha property's blend and test.
 		 */
 		void EffectDecalState(std::uint32_t a_group, bool a_closestPoint, DrawState& a_state)
@@ -1376,8 +1378,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				return false;
 			technique = ShadowUtilityTechnique(flags, testing) | ShadowModeBits(0xC);
 		} else if (a_view.view == View::LocalMap) {
-			// GetRenderPasses_LocalMap (vtable 0x2C, AE 0x1414afb00, SE 0x1412c7cd0) in render mode 0x12: none for a skinned or refracting
-			// property, a blended one, or one whose fade times material alpha is below 1 (the constant at SE 0x1415232d8).
+			// GetRenderPasses_LocalMap (vtable 0x2C, AE 106518, SE 99873) in render mode 0x12: none for a skinned or refracting
+			// property, a blended one, or one whose fade times material alpha is below 1 (the constant at SE 228662).
 			if ((flags & 0x8002) || blending)
 				return false;
 			auto* fadeNode = SceneRenderer::Engine::Lifetime::FadeNodeOf(a_geometry, property);
@@ -1464,14 +1466,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		using ::RenderGraph::Engine::Tripwire::Unwrap;
 
-		/** @brief A geometry with no renderer buffers yet (a head part still loading): the engine draws nothing for it either. */
-		constexpr const char* kNoBuffers = "no renderer buffers";
-
-		/** @brief A texture still streaming in (pending, or its full window not loaded yet): a later render takes it. */
-		constexpr const char* kStreaming = "a texture it samples is still streaming in";
-
 		/**
-		 * @brief The draw's states as the engine's batch leaves them: the alpha property's blend (FUN_14150bc80) and test, the depth flags,
+		 * @brief The draw's states as the engine's batch leaves them: the alpha property's blend (AE 108321) and test, the depth flags,
 		 * two-sided culling, and the write mode the menu render left (1 after a depth pass and for kMAIN, 12 into the back buffer).
 		 */
 		DrawState StateOf(const RE::BSGeometry& a_geometry, const RE::BSShaderProperty& a_property, bool a_effect, std::int32_t a_target)
@@ -1614,7 +1610,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	namespace
 	{
 		/** @brief Leases a_shape's buffers and gives a draw their refs, layout and range. */
-		const char* LatchShape(const ShapeFacts& a_shape, bool a_dynamic, Run& a_run, Draw& a_draw,
+		NotDrawn LatchShape(const ShapeFacts& a_shape, bool a_dynamic, Run& a_run, Draw& a_draw,
 			RenderGraph::BufferRef& a_vertexRef, RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex,
 			std::string& a_detail)
 		{
@@ -1638,7 +1634,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 	}
 
-	const char* AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
+	NotDrawn AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
 		RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex, std::string& a_detail,
 		const MembraneFacts* a_facts, bool a_layer)
 	{
@@ -1654,7 +1650,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 		if (a_facts) {
 			if (a_facts->shape->skinMesh && !(a_facts->object && a_facts->object->paletteRows))
-				return kNotDrawn;
+				return kHidden;
 			return LatchShape(*a_facts->shape, dynamic, a_run, a_draw, a_vertexRef, a_indexRef, a_layout, a_stride, a_firstIndex, a_detail);
 		}
 		const auto shape = ShapeFactsOf(a_geometry, a_layer);
@@ -1688,7 +1684,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/** @brief a_shape's buffers for a_draw, whose constants a_constants take their refs. */
 		template <class Constants>
-		const char* AddShape(const DrawnShape& a_shape, Run& a_run, Draw& a_draw, Constants& a_constants, std::string& a_detail)
+		NotDrawn AddShape(const DrawnShape& a_shape, Run& a_run, Draw& a_draw, Constants& a_constants, std::string& a_detail)
 		{
 			auto& c = a_constants;
 			if (a_shape.live)
@@ -1700,7 +1696,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/** @brief A texture slot of a material record and its sampler. A slot the record leaves unwritten reads the null view. */
-		const char* AddTexture(ID3D11ShaderResourceView* a_view, std::uint32_t a_address, std::uint32_t a_filter, std::uint32_t a_slot, Run& a_run, std::uint32_t& a_index,
+		NotDrawn AddTexture(ID3D11ShaderResourceView* a_view, std::uint32_t a_address, std::uint32_t a_filter, std::uint32_t a_slot, Run& a_run, std::uint32_t& a_index,
 			std::uint32_t& a_sampler, std::string& a_detail, Kind a_kind = Kind::Texture2D)
 		{
 			auto* view = Unwrap(a_view);
@@ -1806,7 +1802,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/** @brief The Lighting draw a_facts make, with a_shape's buffers. */
-		const char* DrawLighting(const Inputs& a_in, const LightingFacts& a_facts, const DrawnShape& a_shape, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
+		NotDrawn DrawLighting(const Inputs& a_in, const LightingFacts& a_facts, const DrawnShape& a_shape, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
 			std::uint32_t& a_frame, std::string& a_detail)
 		{
 			LightingResult r;
@@ -1843,7 +1839,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			c.baseTextureIsWorking = permutation.baseTextureIsWorking;
 			// RenderToUI is for menu scenes, not the local map.
 			c.renderToUI = a_run.view == View::LocalMap ? 0u : permutation.renderToUI;
-			if (const char* why = AddShape(a_shape, a_run, draw, c, a_detail))
+			if (const NotDrawn why = AddShape(a_shape, a_run, draw, c, a_detail))
 				return why;
 			auto null = GpuTextures::Get().NullOf(Kind::Texture2D);
 			if (null.index == GpuTextures::kInvalid)
@@ -1854,7 +1850,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			for (std::uint32_t t = 0; t < kLightingSlots; ++t) {
 				const bool written = (r.record.textureWritten >> t) & 1;
 				const std::uint32_t filter = r.record.filterModes[t] == kUnwrittenFilterMode ? 0u : r.record.filterModes[t];
-				if (const char* why = AddTexture(written ? r.record.textures[t] : nullptr, r.record.addressModes[t], filter, t, a_run, c.textures[t], c.samplers[t], a_detail,
+				if (const NotDrawn why = AddTexture(written ? r.record.textures[t] : nullptr, r.record.addressModes[t], filter, t, a_run, c.textures[t], c.samplers[t], a_detail,
 						LightingSlotKind(a_facts.pixel, t)))
 					return why;
 			}
@@ -1888,7 +1884,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/** @brief A menu model's Lighting draw, read from its geometry now. */
-		const char* AddLighting(const Inputs& a_in, const RE::BSGeometry& a_geometry, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
+		NotDrawn AddLighting(const Inputs& a_in, const RE::BSGeometry& a_geometry, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
 			std::uint32_t& a_frame, std::string& a_detail)
 		{
 			LightingFacts facts;
@@ -1899,7 +1895,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto group = DecalGroup(a_geometry);
 			if (group == 2)
 				state.depthBias = DecalDepthBiasMode(1, a_in.closestPoint);
-			// A blended decal (hint 3) draws in the membrane group's state (FUN_1414b3d50): depth tested, not written, bias mode 10, one
+			// A blended decal (hint 3) draws in the membrane group's state (AE 106587): depth tested, not written, bias mode 10, one
 			// more with the closest point sort.
 			// A block-out host is in the hosts' group instead, with depth written and no bias.
 			if (group == 3 && !CutsHoles(Native::FactsOf(a_geometry))) {
@@ -1909,8 +1905,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return DrawLighting(a_in, facts, { .live = &a_geometry }, a_targets, a_run, a_frame, a_detail);
 		}
 
-		/** @brief The draw of a multi-index shape's layer (accumulation hint 12), in the opaque decals' state and without the alpha property (FUN_1414b3bb0). */
-		const char* AddLayer(const Inputs& a_in, const RE::BSGeometry& a_geometry, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
+		/** @brief The draw of a multi-index shape's layer (accumulation hint 12), in the opaque decals' state and without the alpha property (AE 106586). */
+		NotDrawn AddLayer(const Inputs& a_in, const RE::BSGeometry& a_geometry, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
 			std::uint32_t& a_frame, std::string& a_detail)
 		{
 			LightingFacts facts;
@@ -1925,9 +1921,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/**
-		 * @brief A particle system's quads as the engine draws them (FUN_140e51320): CS expands the system's state, read right after the
+		 * @brief A particle system's quads as the engine draws them (AE 77463): CS expands the system's state, read right after the
 		 * update half, faced to the menu camera, and the draw pulls them by a quad index list. A strip system's ribbons
-		 * (FUN_140e51f00) take two quads a point. a_block gets the latch region: room for the constants, the indexed
+		 * (AE 77464) take two quads a point. a_block gets the latch region: room for the constants, the indexed
 		 * texture coordinates (row 0 the identity rect, the rects being resolved per particle), then five rows a particle or strip point.
 		 * No particles leaves the draw's index count 0.
 		 */
@@ -1982,7 +1978,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/** @brief An Effect draw (an Effect property's pass or a Lighting property's membrane) from its computed constants and states. */
-		const char* AddEffect(const Inputs& a_in, const RE::BSGeometry& a_geometry, const EffectResult& a_result, const DrawState& a_state,
+		NotDrawn AddEffect(const Inputs& a_in, const RE::BSGeometry& a_geometry, const EffectResult& a_result, const DrawState& a_state,
 			const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run, std::uint32_t& a_frame, std::string& a_detail, const MembraneFacts* a_facts = nullptr)
 		{
 			Draw draw{};
@@ -2020,7 +2016,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				// No particles: the engine draws nothing.
 				if (!draw.indexCount)
 					return nullptr;
-			} else if (const char* why = AddGeometry(a_geometry, a_run, draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail, a_facts))
+			} else if (const NotDrawn why = AddGeometry(a_geometry, a_run, draw, c.vertexRef, c.indexRef, c.vertexLayout, c.vertexStride, c.firstIndex, a_detail, a_facts))
 				return why;
 			auto null = GpuTextures::Get().NullOf(Kind::Texture2D);
 			if (null.index == GpuTextures::kInvalid)
@@ -2031,7 +2027,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			for (std::uint32_t t = 0; t < kEffectSlots; ++t) {
 				const bool written = t < kEffectSlotsRead && ((a_result.record.textureWritten >> t) & 1);
 				const std::uint32_t filter = a_result.record.filterModes[t] == kUnwrittenFilterMode ? 0u : a_result.record.filterModes[t];
-				if (const char* why = AddTexture(written ? a_result.record.textures[t] : nullptr, written ? a_result.record.addressModes[t] : 0u, written ? filter : 0u, t, a_run, c.textures[t],
+				if (const NotDrawn why = AddTexture(written ? a_result.record.textures[t] : nullptr, written ? a_result.record.addressModes[t] : 0u, written ? filter : 0u, t, a_run, c.textures[t],
 						c.samplers[t], a_detail))
 					return why;
 			}
@@ -2042,7 +2038,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (a_result.holes)
 				draw.key.variant |= kEffectHolesVariant;
 			bool building = false;
-			draw.program = SceneDraws::EffectProgram(draw.key, *shader, &building);
+			draw.program = SceneDraws::EffectProgram(draw.key, &building);
 			if (!draw.program)
 				return building ? kBuilding : "its ORG program cannot be built";
 			if (a_result.vertex & Effects::EffectFlag::Skinned) {
@@ -2052,7 +2048,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				} else if (!a_facts->object || !a_facts->object->paletteRows) {
 					// The render half never reads the skin: the game may be writing it.
 					a_detail = "no palettes";
-					return kNotDrawn;
+					return kHidden;
 				}
 			}
 			draw.frameOffset = FrameOffset(a_in, a_run, a_frame);
@@ -2074,7 +2070,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 	}
 
-	const char* AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, bool a_closestPoint, const std::array<std::int32_t, kMaxColours>& a_targets,
+	NotDrawn AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, bool a_closestPoint, const std::array<std::int32_t, kMaxColours>& a_targets,
 		Run& a_run, std::uint32_t& a_frame, std::string& a_detail)
 	{
 		EffectResult result;
@@ -2089,13 +2085,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return AddEffect(a_in, *a_facts.geometry, result, state, a_targets, a_run, a_frame, a_detail, a_copied ? &a_facts : nullptr);
 	}
 
-	const char* AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
+	NotDrawn AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
 		std::uint32_t& a_frame, std::string& a_detail)
 	{
 		EffectResult result;
 		if (!ComputeMembrane(a_in, a_facts, result, a_detail, true))
 			return "its block-out constants could not be computed";
-		// BSUtilityShader::SetupGeometry's states for GRAYSCALE_MASK (AE 0x1414fae40): bias mode 1, depth tested and written, no colour, the
+		// BSUtilityShader::SetupGeometry's states for GRAYSCALE_MASK (AE 107762): bias mode 1, depth tested and written, no colour, the
 		// property's culling, and the data's reference.
 		DrawState state;
 		state.write = 0;
@@ -2120,7 +2116,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		/**
 		 * @brief Appends a_object's visible geometry, depth first, as the menu's cull keeps it: hidden subtrees and bounds outside the
 		 * camera's frustum are skipped, a switch node gives its active child, and a billboard turns to the camera. A BSOrderedNode opens a group of its own
-		 * (StartGroupingAlphas, AE 0x1414f50d0) in visit order; its geometry registers into the nearest one.
+		 * (StartGroupingAlphas, AE 107670) in visit order; its geometry registers into the nearest one.
 		 */
 		void Walk(RE::NiAVObject* a_object, const RE::NiCamera& a_camera, const ShadowCameras::Planes& a_planes, std::int32_t a_group, std::vector<Visible>& a_out,
 			std::vector<const RE::NiNode*>& a_groups)
@@ -2159,7 +2155,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		{
 			std::array<bool, 8> schemesLogged{};  // a scheme's first render with passes is logged
 			std::array<std::uint64_t, 8> schemeRenders{};
-			std::uint64_t leftOut = 0;          // draws left out of a render that a later one can take (LeftOut)
+			std::uint64_t leftOut = 0;          // draws left out of a render that a later one can take (NotDrawn::LeftOut)
 			std::uint64_t placesFrame = ~0ull;  // the frame placesUsed counts
 			std::uint32_t placesUsed = 0;       // the menu scene places this frame's renders took (kMenuScenePlaces)
 		};
@@ -2174,7 +2170,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	namespace
 	{
 		/** @brief The Utility draw a_result makes in a_view, with a_shape's buffers. */
-		const char* DrawUtility(const UtilityView& a_view, const UtilityResult& a_result, const DrawnShape& a_shape, Run& a_run, std::string& a_detail)
+		NotDrawn DrawUtility(const UtilityView& a_view, const UtilityResult& a_result, const DrawnShape& a_shape, Run& a_run, std::string& a_detail)
 		{
 			const auto& r = a_result;
 			auto* shader = RE::BSUtilityShader::GetSingleton();
@@ -2196,12 +2192,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (const char* why = DescribeStates(draw, r.state))
 				return why;
 			UtilitySceneConstants c = r.constants;
-			if (const char* why = AddShape(a_shape, a_run, draw, c, a_detail))
+			if (const NotDrawn why = AddShape(a_shape, a_run, draw, c, a_detail))
 				return why;
 			// UTILITY_ORG_SCENE reads t0 and t7; every other slot, and t0 without a texture, gets the null view and the first sampler.
 			for (std::uint32_t slot = 0; slot < kUtilitySlots; ++slot) {
 				if (slot == 0 && r.textured) {
-					if (const char* why = AddTexture(r.texture, r.address, r.filter, slot, a_run, c.textures[slot], c.samplers[slot], a_detail))
+					if (const NotDrawn why = AddTexture(r.texture, r.address, r.filter, slot, a_run, c.textures[slot], c.samplers[slot], a_detail))
 						return why;
 					continue;
 				}
@@ -2236,7 +2232,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 	}
 
-	const char* AddUtility(const UtilityView& a_view, const RE::BSGeometry& a_geometry, Run& a_run, std::string& a_detail)
+	NotDrawn AddUtility(const UtilityView& a_view, const RE::BSGeometry& a_geometry, Run& a_run, std::string& a_detail)
 	{
 		UtilityResult result;
 		if (!ComputeUtility(a_view, a_geometry, result, a_detail))
@@ -2244,7 +2240,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return DrawUtility(a_view, result, { .live = &a_geometry }, a_run, a_detail);
 	}
 
-	const char* AddUtility(const UtilityView& a_view, const UtilityResult& a_result, const ShapeFacts& a_shape, Run& a_run, std::string& a_detail)
+	NotDrawn AddUtility(const UtilityView& a_view, const UtilityResult& a_result, const ShapeFacts& a_shape, Run& a_run, std::string& a_detail)
 	{
 		return DrawUtility(a_view, a_result, { .copied = &a_shape }, a_run, a_detail);
 	}
@@ -2256,7 +2252,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return state;
 	}
 
-	const char* AddLand(const Inputs& a_in, const LightingFacts& a_facts, const ShapeFacts& a_shape, Run& a_run, std::uint32_t& a_frame, std::string& a_detail)
+	NotDrawn AddLand(const Inputs& a_in, const LightingFacts& a_facts, const ShapeFacts& a_shape, Run& a_run, std::uint32_t& a_frame, std::string& a_detail)
 	{
 		return DrawLighting(a_in, a_facts, { .copied = &a_shape }, { kLocalMapSwapTarget, -1, -1 }, a_run, a_frame, a_detail);
 	}
@@ -2266,34 +2262,24 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return Family::MenuViewport(a_target, static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN), a_state.depthBias);
 	}
 
-	bool LeftOut(const char* a_why)
-	{
-		return a_why == kBuilding || a_why == kNoBuffers || a_why == kStreaming || a_why == kNoPositions || a_why == kNotDrawn;
-	}
-
-	bool Waits(const char* a_why)
-	{
-		return a_why == kStreaming || a_why == kBuilding;
-	}
-
-	void Refuse(const char* a_scene, std::string_view a_batch, const RE::BSGeometry& a_geometry, const char* a_why, const std::string& a_detail,
+	void Refuse(const char* a_scene, std::string_view a_batch, const RE::BSGeometry& a_geometry, NotDrawn a_why, const std::string& a_detail,
 		std::uint64_t& a_leftOut)
 	{
 		Refuse(a_scene, a_batch, a_geometry.name.c_str() ? a_geometry.name.c_str() : "?", a_why, a_detail, a_leftOut);
 	}
 
-	void Refuse(const char* a_scene, std::string_view a_batch, const char* a_name, const char* a_why, const std::string& a_detail, std::uint64_t& a_leftOut)
+	void Refuse(const char* a_scene, std::string_view a_batch, const char* a_name, NotDrawn a_why, const std::string& a_detail, std::uint64_t& a_leftOut)
 	{
-		if (LeftOut(a_why)) {
+		if (a_why.LeftOut()) {
 			if (a_leftOut++ == 0)
-				logger::info("[DCLF] {}: {} draw {} is left out of this render: {} ({})", a_scene, a_batch, a_name, a_why, a_detail);
+				logger::info("[DCLF] {}: {} draw {} is left out of this render: {} ({})", a_scene, a_batch, a_name, a_why.Text(), a_detail);
 			return;
 		}
 		// A plugin can put anything in a menu's scene, so a draw CS cannot compute is no reason to stop the game.
 		// Once per object and reason, so one bad object does not hide the next.
 		static Util::ReasonLog s_refused("[DCLF] An object in a menu is not drawn", spdlog::level::warn);
-		s_refused.Report(std::format("'{}' ({}, {}): {}", a_name, a_scene, a_batch, a_why), a_detail);
-		NoteDropped("menu scenes", a_why, std::format("{}' in '{}", a_name, a_scene));
+		s_refused.Report(std::format("'{}' ({}, {}): {}", a_name, a_scene, a_batch, a_why.Text()), a_detail);
+		NoteDropped("menu scenes", a_why.Text(), std::format("{}' in '{}", a_name, a_scene));
 	}
 
 	void SceneGeometry(RE::NiAVObject* a_root, const RE::NiCamera& a_camera, bool a_closestPoint, std::vector<ScenePass>& a_out)
@@ -2306,7 +2292,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		Walk(a_root, a_camera, planes, -1, visible, groupNodes);
 
 		// The batches first, in registration (scene) order, then the decal groups, then the membrane group (FinishAccumulating's
-		// FUN_1414b3d50), then the block-out holes, their membranes and their hosts (FUN_1414b3390), before the blended list.
+		// AE 106587), then the block-out holes, their membranes and their hosts (AE 106584), before the blended list.
 		using PassKind = ScenePass::Kind;
 		std::vector<RE::BSGeometry*> list;
 		std::vector<std::vector<RE::BSGeometry*>> groups(groupNodes.size());
@@ -2346,7 +2332,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				a_out.push_back({ geometry, a_kind });
 		};
 		addDecals(decals[0], PassKind::Own);
-		addDecals(layers, PassKind::Layer);  // FUN_1414b3bb0 draws their group after the opaque decals', the same way
+		addDecals(layers, PassKind::Layer);  // the engine (AE 106586) draws their group after the opaque decals', the same way
 		addDecals(decals[1], PassKind::Own);
 		std::vector<RE::BSGeometry*> cut;
 		for (const auto& v : visible)
@@ -2362,7 +2348,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		for (const auto& group : hosts)
 			for (auto* geometry : group)
 				a_out.push_back({ geometry });
-		// The blended list, merge sorted far to near (a stable sort), drawn with the ordered groups (FUN_1414f5330): the last opened
+		// The blended list, merge sorted far to near (a stable sort), drawn with the ordered groups (AE 107673): the last opened
 		// group is the stack's top, drawn whole, in registration order, before the list's head when its bound lies farther.
 		const auto key = [&](const RE::NiBound& a_bound) {
 			const auto& r = a_camera.world.rotate.entry;
@@ -2390,7 +2376,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		return accumulator && reinterpret_cast<const std::uint8_t*>(accumulator)[0x51] != 0;
 	}
 
-	const char* AddWater(const Water::Port::FrameInputs& a_frame, const WaterFacts& a_facts, const ShapeFacts& a_shape, const UtilityView& a_view, Run& a_run, std::string& a_detail)
+	NotDrawn AddWater(const Water::Port::FrameInputs& a_frame, const WaterFacts& a_facts, const ShapeFacts& a_shape, const UtilityView& a_view, Run& a_run, std::string& a_detail)
 	{
 		WaterResult r;
 		if (!ComputeWater(a_frame, a_facts, r, a_detail))
@@ -2406,12 +2392,12 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		if (const char* why = DescribeStates(draw, r.state))
 			return why;
 		auto& c = r.constants;
-		if (const char* why = AddShape(DrawnShape{ .copied = &a_shape }, a_run, draw, c, a_detail))
+		if (const NotDrawn why = AddShape(DrawnShape{ .copied = &a_shape }, a_run, draw, c, a_detail))
 			return why;
 		// LOD's pixel stage reads t4 (and t3 with Reflections, which the local map's passes never carry); every other slot is null.
 		for (std::uint32_t t = 0; t < Water::kMaterialSlots; ++t) {
 			const auto slot = t == 4 ? r.normals : WaterResult::Slot{};
-			if (const char* why = AddTexture(slot.view, slot.address, slot.filter, t, a_run, c.textures[t], c.samplers[t], a_detail, Water::MaterialKind(t)))
+			if (const NotDrawn why = AddTexture(slot.view, slot.address, slot.filter, t, a_run, c.textures[t], c.samplers[t], a_detail, Water::MaterialKind(t)))
 				return why;
 		}
 		bool building = false;
@@ -2521,7 +2507,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The page targets get their memory once the book is open. Until its pages are drawn the book would show empty ones.
 		if (scheme == static_cast<std::int32_t>(RE::INTERFACE_LIGHT_SCHEME::kBook) && !::RenderGraph::Engine::Scaleform::BookPagesDrawn())
 			return 0;
-		// No menu pushes scheme 5 (the light scheme push, AE 0x1409738f0, has callers for 0 to 4, 6 and 7 only). What the engine would set
+		// No menu pushes scheme 5 (the light scheme push, AE 52735, has callers for 0 to 4, 6 and 7 only). What the engine would set
 		// for such a scene (its targets, its TAA) is not known here.
 		if (scheme == 5) {
 			if (!root->GetChildren().empty())
@@ -2563,7 +2549,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			camera = RE::Main::WorldRootCamera();
 		if (!camera)
 			return 0;
-		// The light update dims each light by the culling process's frustum and camera (AE 0x141508eb0), which the engine's cull of its
+		// The light update dims each light by the culling process's frustum and camera (AE 108278), which the engine's cull of its
 		// last render left on the menu's culling process. CS does not cull with it, so it sets them for the menu camera first.
 		if (auto* culler = a_manager->cullingProcess) {
 			culler->camera = camera;
@@ -2603,7 +2589,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (!property)
 				continue;
 			std::string detail;
-			const char* why = nullptr;
+			NotDrawn why = nullptr;
 			if (kind == ScenePass::Kind::Holes)
 				why = AddHoles(in, FactsOf(*geometry), false, targets, *run, frame, detail);
 			else if (kind == ScenePass::Kind::Membrane)
@@ -2624,7 +2610,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// A draw whose program still builds or whose texture streams in is left out until a later render can take it, as the engine
 			// draw families do.
 			if (why) {
-				leftOut = std::format("{}: {} ({})", geometry->name.c_str() ? geometry->name.c_str() : "?", why, detail);
+				leftOut = std::format("{}: {} ({})", geometry->name.c_str() ? geometry->name.c_str() : "?", why.Text(), detail);
 				Refuse("menu scenes", std::format("scheme {} {}", scheme, magic_enum::enum_name(static_cast<RE::INTERFACE_LIGHT_SCHEME>(scheme))), *geometry, why, detail, native.leftOut);
 			}
 		}

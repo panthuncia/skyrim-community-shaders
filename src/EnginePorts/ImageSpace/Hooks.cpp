@@ -253,12 +253,21 @@ namespace RenderGraph::Engine::ImageSpace
 					if (IsOtherPlugins(table[slot]))
 						LogReplaced(fmt::format("{} ({})", a_what, part), table[slot]);
 			};
-			constexpr std::array<std::pair<std::uint16_t, const char*>, 10> kContainers{ { { 0, "the world map's blur" }, { 1, "refraction" }, { 2, "FXAA" },
-				{ 3, "the depth of field" }, { 5, "the radial blur" }, { 6, "the full-screen blur" }, { 7, "the hit effect" }, { 9, "the blurs of the hit effect" },
-				{ 0x17, "the bloom" }, { 0x1e, "the HDR effect" } } };
+			constexpr std::array<std::pair<std::uint32_t, const char*>, 10> kContainers{ {
+				{ Slot::kWorldMap, "the world map's blur" },
+				{ Slot::kRefraction, "refraction" },
+				{ Slot::kFxaa, "FXAA" },
+				{ Slot::kDepthOfField, "the depth of field" },
+				{ Slot::kRadialBlur, "the radial blur" },
+				{ Slot::kFullScreenBlur, "the full-screen blur" },
+				{ Slot::kGetHit, "the hit effect" },
+				{ Slot::kFirstBlur, "the blurs of the hit effect" },
+				{ Slot::kFirstBloomBlur, "the bloom" },
+				{ 0x1e, "the HDR effect" },
+			} };
 			for (const auto& [index, what] : kContainers)
 				if (index < manager->effects.free_idx())
-					check(manager->effects[index], what);
+					check(manager->effects[static_cast<std::uint16_t>(index)], what);
 			for (std::size_t i = 0; i < kEffects.size(); ++i)
 				check(ShaderOf(i), kEffects[i].effectName);
 		}
@@ -307,7 +316,8 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief Puts CS's hook back where an engine call still has to reach it: the entries other code was laid over, and the Render of the copy
-		* effect, which the engine's menu copies draw with.
+		* effect, which the engine's menu copies draw with. The engine's own bodies draw through D3D11, which has no device here. So a hook that
+		* calls the function it replaced, or draws by itself, draws nothing, and CS's pass would be missing too.
 		*/
 		void RestoreHooks()
 		{
@@ -327,7 +337,8 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!effect)
 				return;
 			const auto slot = *reinterpret_cast<const std::uintptr_t*>(effect) + sizeof(std::uintptr_t);
-			if (IsOtherPlugins(*reinterpret_cast<const std::uintptr_t*>(slot))) {
+			if (const auto found = *reinterpret_cast<const std::uintptr_t*>(slot); IsOtherPlugins(found)) {
+				logger::warn("[ORG] image effects: {} replaced the copy effect's Render; the game's is put back, so that hook no longer runs", CodeCheck::ModuleName(found));
 				const auto render = REL::RelocationID(100950, 107732).address();
 				REL::safe_write(slot, &render, sizeof(render));
 			}

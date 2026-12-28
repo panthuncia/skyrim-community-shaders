@@ -119,7 +119,7 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		const char* BuildSpriteFrom(const RE::BSImagespaceShader& a_shader, const std::pair<float, float>& a_output, const float* a_constants, std::uint32_t a_rows,
-			const void* a_geometry, std::int32_t a_target, const RE::NiTexture* a_texture, State::Sprite& a_out)
+			const void* a_geometry, std::int32_t a_target, ID3D11ShaderResourceView* a_view, State::Sprite& a_out)
 		{
 			a_out = {};
 			const auto* base = reinterpret_cast<const std::byte*>(&a_shader);
@@ -159,12 +159,10 @@ namespace RenderGraph::Engine::ImageSpace
 				return "a sprite that is not a TriShape";
 			a_out.shape = geometry->GetGeometryRuntimeData().rendererData;
 			a_out.triangles = static_cast<const RE::BSTriShape*>(geometry)->GetTrishapeRuntimeData().triangleCount;
-			if (a_target >= 0) {
+			if (a_target >= 0)
 				a_out.target = a_target;
-			} else if (a_texture) {
-				const auto* renderer = *reinterpret_cast<const std::byte* const*>(reinterpret_cast<const std::byte*>(a_texture) + 0x48);
-				a_out.view = renderer ? Tripwire::Unwrap(*reinterpret_cast<ID3D11ShaderResourceView* const*>(renderer + 0x10)) : nullptr;
-			}
+			else
+				a_out.view = a_view;
 			return nullptr;
 		}
 

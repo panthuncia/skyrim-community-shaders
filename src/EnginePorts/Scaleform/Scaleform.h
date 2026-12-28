@@ -12,9 +12,9 @@ namespace Snapshot
  *
  * The engine's GRendererD3D1x object gets a vtable copy with every D3D1x slot but the destructor taken by CS. It records every call
  * into the UI stream (UiStream.h), draws the stream's replay, and keeps GFx's textures, render targets and video mode itself
- * (UiResources.h). Each display of the replay is drawn on the render thread by the Interface anchor's epoch with transcribed game
- * shaders. A render target GFx pushes inside a display is drawn into a scratch image. Draws the graph cannot take are left out and
- * counted. A setup failure is fatal.
+ * (UiResources.h). Each display of the replay is drawn on the render thread by the Interface anchor's epoch with the shaders in
+ * package/Shaders/Scaleform. A render target GFx pushes inside a display is drawn into a scratch image. Draws
+ * the graph cannot take are left out and counted. A setup failure is fatal.
  */
 namespace RenderGraph::Engine::Scaleform
 {

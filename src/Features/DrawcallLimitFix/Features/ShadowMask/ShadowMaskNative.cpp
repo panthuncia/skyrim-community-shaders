@@ -18,6 +18,7 @@
 #include "Globals.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/PublishedResources.h"
+#include "SceneRenderer/EngineAccess/Family/ProgramCache.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "ShaderCache.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
@@ -119,15 +120,6 @@ namespace DCLF::Features::ShadowMask::Native
 			return d;
 		}
 
-		/** @brief The vertex shader's VertexDesc for a vertex descriptor: the engine keys its layout on the vanilla shader's. */
-		std::uint64_t VertexDescOf(const RE::BSShader& a_shader, std::uint32_t a_descriptor)
-		{
-			for (const auto& entry : a_shader.vertexShaders)
-				if (entry && entry->id == a_descriptor)
-					return entry->vertexDesc;
-			return 0;
-		}
-
 		/** @brief Writes a_row's xyzw. */
 		void Row(float (*a_rows)[4], std::uint32_t a_row, float a_x, float a_y, float a_z, float a_w)
 		{
@@ -189,8 +181,8 @@ namespace DCLF::Features::ShadowMask::Native
 			std::uint64_t vertexDesc = 0;  // the screen quad's vertex shader's
 		};
 
-		std::vector<CachedProgram> s_programs;  // render thread
-		std::uint64_t s_programsEpoch = 0;      // ShadowMaskDraws::ProgramEpoch when s_programs was filled
+		// The inputs come from fixed engine tables, so only a changed target format makes new entries.
+		Family::ProgramCache<CachedProgram, 64> s_programs;  // render thread
 
 		/** @brief kSHADOW_MASK's format by its view, read once a view. */
 		std::uint32_t FormatOf(ID3D11RenderTargetView* a_rtv)
@@ -426,12 +418,8 @@ namespace DCLF::Features::ShadowMask::Native
 				.sceneShadows = a_frame.sceneShadows,
 				.filterBits = a_frame.filterBits,
 				.colourFormat = a_frame.colourFormat };
-			if (const auto epoch = ShadowMaskDraws::ProgramEpoch(); epoch != s_programsEpoch) {
-				s_programs.clear();
-				s_programsEpoch = epoch;
-			}
-			auto cached = std::ranges::find(s_programs, inputs, &CachedProgram::inputs);
-			if (cached == s_programs.end()) {
+			const auto* cached = s_programs.Find(ShadowMaskDraws::ProgramEpoch(), inputs);
+			if (!cached) {
 				CachedProgram entry{ .inputs = inputs };
 				const std::uint32_t vertexDescriptor = VertexDescriptorOf(technique, a_frame.sceneShadows);
 				std::uint32_t pixelDescriptor = PixelDescriptorOf(technique, a_frame.filterBits);
@@ -446,17 +434,14 @@ namespace DCLF::Features::ShadowMask::Native
 					return PassResult::Failed;
 				}
 				entry.key.colourFormats[0] = a_frame.colourFormat;
-				entry.vertexDesc = VertexDescOf(*a_frame.shader, vertexDescriptor);
+				entry.vertexDesc = Family::VertexDescOf(*a_frame.shader, vertexDescriptor);
 				bool building = false;
-				entry.program = ShadowMaskDraws::Program(entry.key, *a_frame.shader, &building);
+				entry.program = ShadowMaskDraws::Program(entry.key, &building);
 				if (!entry.program) {
 					a_why = std::format("descriptor {:#x}: {}", pixelDescriptor, building ? Family::kProgramBuilding : "its program cannot be built");
 					return building ? PassResult::LeftOut : PassResult::Failed;
 				}
-				// Bounded: the inputs come from fixed engine tables, so only a changed target format makes new entries.
-				if (s_programs.size() >= 64)
-					s_programs.clear();
-				cached = s_programs.insert(s_programs.end(), std::move(entry));
+				cached = &s_programs.Add(std::move(entry));
 			}
 			a_draw.key = cached->key;
 			a_draw.program = cached->program;
@@ -611,7 +596,7 @@ namespace DCLF::Features::ShadowMask::Native
 				a_run.draws.push_back(std::move(draw));
 				break;
 			case PassResult::LeftOut:
-				LeftOut().Report(why);
+				LeftOut().Report(PassResult::LeftOut, why);
 				break;
 			case PassResult::Failed:
 				a_why = std::move(why);

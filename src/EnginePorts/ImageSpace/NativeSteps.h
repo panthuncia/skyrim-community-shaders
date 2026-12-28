@@ -57,7 +57,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 		/**
 		* @brief What input slot a_slot of a draw reads, from its effect's texture list as the generic SetupGeometry binds it (texture
-		* a_slot + 1, 0x1414e8bc0): an engine target in a_target, else a loaded texture's view (unwrapped) in a_view. False for a depth
+		* a_slot + 1, AE 107486): an engine target in a_target, else a loaded texture's view (unwrapped) in a_view. False for a depth
 		* texture, which the list names by its own index. A loaded texture is checked first: the texture form of RenderEffect (99029 /
 		* 105680) leaves that index at 0.
 		*/
@@ -73,19 +73,19 @@ namespace RenderGraph::Engine::ImageSpace
 		const char* BuildRowsFrom(const RE::BSImagespaceShader& a_shader, const float* a_constants, std::uint32_t a_rows, Rows& a_out);
 
 		/**
-		* @brief The rows the generic SetupGeometry (AE 0x1414f8500) copies into PS b2: the param's pixel constants (+0x40), one float4 per
+		* @brief The rows the generic SetupGeometry (AE 107729) copies into PS b2: the param's pixel constants (+0x40), one float4 per
 		* name the shader lists (+0x160), each at its offset in the pixel shader's table. None when the shader's +0x1A0 is set.
 		*/
 		const char* BuildRows(const RE::BSImagespaceShader& a_shader, const void* a_param, Rows& a_out);
 
 		/**
-		* @brief A lens flare sprite's draw as the generic SetupGeometry (AE 0x1414f8500) and RenderPassImmediately would make it into an
+		* @brief A lens flare sprite's draw as the generic SetupGeometry (AE 107729) and RenderPassImmediately would make it into an
 		* output of a_output's size: VS b2 row table[0] = (0, 0, 0.5 / width, 0.5 / height), rows
 		* 1 to n - 1 (n at +0x148) from a_constants (a_rows float4 rows, what the engine keeps in the param's +0x30 group); the quad's whole
-		* index range; slot 0 from a_target, an engine target, else the loaded texture a_texture's view (+0x48 -> +0x10).
+		* index range; slot 0 from a_target, an engine target, else a_view, a loaded texture's raw view.
 		*/
 		const char* BuildSpriteFrom(const RE::BSImagespaceShader& a_shader, const std::pair<float, float>& a_output, const float* a_constants, std::uint32_t a_rows,
-			const void* a_geometry, std::int32_t a_target, const RE::NiTexture* a_texture, State::Sprite& a_out);
+			const void* a_geometry, std::int32_t a_target, ID3D11ShaderResourceView* a_view, State::Sprite& a_out);
 
 		/** @brief A geometry step's shape (a wading ripple, a water shape the underwater mask draws): the TriShape's renderer data and its whole index range, as the dispatcher draws it. */
 		const char* BuildShape(const void* a_geometry, State::Sprite& a_out);

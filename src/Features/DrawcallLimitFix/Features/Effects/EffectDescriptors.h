@@ -25,7 +25,7 @@ namespace SceneRenderer
 namespace DCLF::Features::Effects
 {
 	/**
-	 * @brief Builds the pass and shader descriptors as GetRenderPasses (0x1414bd890) and FUN_1414bde90 would.
+	 * @brief Builds the pass and shader descriptors as GetRenderPasses (AE 106876) and its descriptor build (AE 106881) would.
 	 * Returns why the pass is not drawn, or None.
 	 */
 	Ineligible DeriveEffectDescriptors(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out);
@@ -52,7 +52,7 @@ namespace DCLF::Features::Effects
 	constexpr std::array<std::string_view, kEffectVariantCount> kEffectVariantNames{ "shape", "skinned", "decal",
 		"particle: not ported", "particle: class", "particle: no data" };
 	std::uint32_t EffectVariantsOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);
-	/** @brief Needs the property's kSkinned and a skinned vertex description, as FUN_1414bde90 does, and a skin instance. */
+	/** @brief Needs the property's kSkinned and a skinned vertex description, as the descriptor build (AE 106881) does, and a skin instance. */
 	bool EffectSkinned(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf);
 	/** @brief Returns 0 when the particle pass is taken. */
 	std::uint32_t ParticleRejectionOf(const SceneCapture::LeafView& a_leaf);

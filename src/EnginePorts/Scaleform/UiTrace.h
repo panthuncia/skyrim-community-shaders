@@ -22,7 +22,8 @@ namespace RenderGraph::Engine::Scaleform
  * While it records, the replay (Renderer.cpp) and the graph path (Passes.cpp) report each stream, display, draw, left-out draw,
  * texture and segment, and the commit reports what each texture resolved to. Write() turns that into CSV tables, a summary,
  * the CS UI texture census and image dumps of the textures the traced draws read, with a README on how to read them.
- * Off, each hook site costs one relaxed atomic load. Render thread throughout.
+ * Off, each hook site costs one relaxed atomic load. While it records, every entry takes the trace's lock, so none
+ * depends on its caller's thread.
  */
 namespace RenderGraph::Engine::Scaleform::UiTrace
 {

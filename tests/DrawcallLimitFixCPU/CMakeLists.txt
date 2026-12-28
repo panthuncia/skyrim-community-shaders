@@ -81,6 +81,8 @@ dclf_test(DclfFollowedWritesTests FollowedWritesTests.cpp)
 dclf_test(DclfIndexContentsTests IndexContentsTests.cpp)
 # When a stage's build key asks for a build.
 dclf_test(BuildKeyTests BuildKeyTests.cpp)
+# The three slots a writer and a reader hand over without waiting.
+dclf_test(TripleSlotsTests TripleSlotsTests.cpp)
 dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)
 # The distance fade of decals.
 dclf_test(DclfLodFadeTests LodFadeTests.cpp)
@@ -127,6 +129,11 @@ dclf_test(DclfRecordingIndexTests RecordingIndexTests.cpp)
 # What late look turns the drawn camera by.
 dclf_test(LookMathTests LookMathTests.cpp)
 dclf_test(DueMenuTests DueMenuTests.cpp)
+# The UI command stream's records: arguments and payloads come back as recorded.
+dclf_test(UiCommandTests UiCommandTests.cpp)
+# The image space steps' keys, and the order of the water displacement's passes.
+dclf_test(StepVariantsTests StepVariantsTests.cpp)
+dclf_test(DisplacementSlotsTests DisplacementSlotsTests.cpp)
 dclf_test(HistoryResetTests HistoryResetTests.cpp)
 dclf_test(SlotParityTests SlotParityTests.cpp)
 # How the render thread is made to stand, with several threads that ask.

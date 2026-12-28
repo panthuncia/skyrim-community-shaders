@@ -32,6 +32,7 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/UndeclaredAccess.h"
+#include "Utils/Logging.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
@@ -83,7 +84,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		constexpr std::uint32_t kInstances = 48;
 		// Scratch images for GFx render targets. A blur needs its source and two intermediates, plus one for a nested target.
 		constexpr std::uint32_t kScratchTargets = 4;
-		// A kept staging region unused for this many frames is let go.
+		// A kept staging region unused for this many frames is let go. It frees memory, it doesn't order work.
 		constexpr std::uint64_t kStagingIdleFrames = 60;
 		constexpr rhi::Format kScratchFormat = rhi::Format::R8G8B8A8_UNorm;
 
@@ -332,7 +333,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 
 		/**
 		 * @brief The renderer's blend states. Indices 9 to 15 repeat 1 to 7 with source factor One for premultiplied filter output,
-		 * read from SE 0x1417c2588.
+		 * read from SE 292046.
 		 */
 		rhi::BlendAttachment BlendOf(std::uint8_t a_index)
 		{
@@ -1466,11 +1467,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		/** @brief Logs a graph path error once per reason. Not a readiness state. */
 		void Failure(const char* a_reason)
 		{
-			static std::vector<const char*> logged;
-			if (std::ranges::find(logged, a_reason) != logged.end())
-				return;
-			logged.push_back(a_reason);
-			logger::error("[ORG] Scaleform: a segment did not draw on the graph ({}); it is left out", a_reason);
+			static Util::ReasonLog s_failures("[ORG] Scaleform: a segment did not draw on the graph and is left out", spdlog::level::err);
+			s_failures.Report(a_reason);
 		}
 
 		const char* ReasonOf(FrameAnchors::RunStatus a_status)
@@ -1631,6 +1629,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 
 		// The render thread never builds a pipeline. One the adopted revision does not have is wanted (once): the next revision
 		// starts once it is built. Until that revision is adopted the segment is held back. A failed build is fatal.
+		// The whole segment waits, since a missing fill or mask would show wrong shapes. A missing texture leaves out only its own draws: it
+		// can take long, and the text around it is still useful. NoteLateProgram names each late state once.
 		state.pendingPrograms.assign(a_display.commands.size(), nullptr);
 		bool building = false;
 		for (std::size_t i = 0; i < a_display.commands.size(); ++i) {

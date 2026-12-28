@@ -12,7 +12,7 @@ namespace DCLF::Features::Particles
 {
 	namespace
 	{
-		// A particle's vertices are pulled from the system's palette block, by the quads the engine's own index list names (FUN_140e4d280).
+		// A particle's vertices are pulled from the system's palette block, by the quads the engine's own index list names (AE 77401).
 		bool GeometrySource(Api::PaletteGeometrySource& a_source)
 		{
 			return Extensions::QuadPatternSource(a_source.units, a_source);

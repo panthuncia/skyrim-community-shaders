@@ -99,12 +99,12 @@ namespace DCLF::Features
 	static_assert(Draws::kMainRangeSlotCount == static_cast<std::uint32_t>(Api::MainRangeSlot::Count) && Draws::kDecalGroups == Api::kFixedMainRanges,
 		"Api::MainRangeSlot is not GpuLayouts.h's range slots");
 	static_assert(static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) == Draws::kDecalGroups, "the terrain groups' slots do not follow the decal groups'");
-	// Decal groups 1, 2 and 3 (ObjectDecalGroup) draw in fixed slots 0, 1 and 2.
-	static_assert(static_cast<std::uint32_t>(Decals::kOpaqueRange) == 0 && static_cast<std::uint32_t>(Decals::kBlendedRange) == 1 &&
-					  static_cast<std::uint32_t>(Decals::kLayerRange) == 2,
+	// Group bits count from 1, since 0 is no group: decal group g draws in slot Fixed(g - 1), terrain group g in Appended(g - 1).
+	constexpr auto slotOfGroup = [](std::uint32_t a_group) { return a_group - 1; };
+	static_assert(static_cast<std::uint32_t>(Decals::kOpaqueRange) == slotOfGroup(1) && static_cast<std::uint32_t>(Decals::kBlendedRange) == slotOfGroup(2) &&
+					  static_cast<std::uint32_t>(Decals::kLayerRange) == slotOfGroup(3),
 		"Decals' range slots are not its groups' (ObjectDecalGroup - 1)");
-	// Terrain groups 1 and 2 draw in appended slots 0 and 1.
-	static_assert(static_cast<std::uint32_t>(Integrations::TerrainBlending::kTerrainRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) &&
-					  static_cast<std::uint32_t>(Integrations::TerrainBlending::kNoBlendRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + 1,
+	static_assert(static_cast<std::uint32_t>(Integrations::TerrainBlending::kTerrainRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + slotOfGroup(1) &&
+					  static_cast<std::uint32_t>(Integrations::TerrainBlending::kNoBlendRange) == static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) + slotOfGroup(2),
 		"Terrain Blending's range slots are not its terrain groups' (Appended0 + group - 1)");
 }

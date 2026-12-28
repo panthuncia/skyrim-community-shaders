@@ -6,6 +6,7 @@
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
+#include "RenderGraph/Frame/PostChain.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
@@ -28,7 +29,7 @@ namespace DCLF::Features::Forward
 		(void)FrameAnchors::TapPoint(::RenderGraph::Frame::SegmentId::Deferred);
 		Extensions::TriggerScope trigger(blendedDraw);
 		if (SubmitForwardEpoch())
-			Family::MarkRefractionNormals();
+			::RenderGraph::Frame::PostChain::NoteRefractionDrawn();
 	}
 
 	void BindTrigger(Api::InstallContext& a_context)

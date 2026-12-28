@@ -71,8 +71,7 @@ VS_INPUT BloodSplatterPullVertex(uint a_vertexID)
 {
 	DCLFDrawVertexLayout = BloodDraw.VertexLayout;
 	const uint indexNumber = BloodDraw.FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(BloodDraw.IndexAddress, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(BloodDraw.IndexAddress, indexNumber);
 	DCLFStream first = { BloodDraw.VertexAddress, BloodDraw.VertexStride };
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	DCLFStreamsAt(index, first, second);

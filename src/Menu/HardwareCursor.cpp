@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <memory>
 #include <mutex>
 #include <optional>
 
@@ -19,17 +20,24 @@ namespace HardwareCursor
 
 		constexpr int kOff = ImGuiMouseCursor_None - 1;  // the menu shows no cursor; ImGuiMouseCursor_None is a menu cursor that is hidden
 
+		/** @brief The theme's images and the scale to make cursors of them at. */
+		struct Theme
+		{
+			std::shared_ptr<const Images> images;
+			float scale = 0.0f;
+		};
+
 		struct Shared
 		{
 			std::atomic<int> wanted{ kOff };
-			std::mutex mutex;
-			std::optional<Handles> rebuilt;  // the theme's cursors, for the window thread to take
+			std::mutex mutex;            // held to move theme in or out, never while a cursor is made or the system is called
+			std::optional<Theme> theme;  // the newest one the window thread has not taken
 		};
 
 		// The ImGui frame's side.
 		struct Frame
 		{
-			Images images;
+			std::shared_ptr<const Images> images = std::make_shared<const Images>();
 			bool dirty = false;
 			float scale = 0.0f;
 			HWND window = nullptr;
@@ -227,13 +235,19 @@ namespace HardwareCursor
 			static Window s_window;
 			auto& window = s_window;
 			auto& shared = GetShared();
-			std::optional<Handles> rebuilt;
+			std::optional<Theme> theme;
 			{
 				std::scoped_lock lock(shared.mutex);
-				rebuilt.swap(shared.rebuilt);
+				theme.swap(shared.theme);
 			}
-			if (rebuilt)
-				std::swap(window.handles, *rebuilt);
+			// Built here and not by the frame that asks: scaling the images takes long, and that frame is the render thread's.
+			Handles replaced{};
+			if (theme) {
+				replaced = std::exchange(window.handles, {});
+				for (std::size_t i = 0; i < window.handles.size(); ++i)
+					if (const auto& image = (*theme->images)[i]; !image.pixels.empty())
+						window.handles[i] = Build(image, theme->scale);
+			}
 
 			const int wanted = shared.wanted.load(std::memory_order_acquire);
 			if (wanted != kOff) {
@@ -271,15 +285,14 @@ namespace HardwareCursor
 			}
 
 			// After SetCursor: a cursor in use must not be destroyed.
-			if (rebuilt)
-				DestroyAll(*rebuilt);
+			DestroyAll(replaced);
 		}
 	}
 
 	void SetImages(Images a_images)
 	{
 		auto& frame = GetFrame();
-		frame.images = std::move(a_images);
+		frame.images = std::make_shared<const Images>(std::move(a_images));
 		frame.dirty = true;
 	}
 
@@ -292,17 +305,11 @@ namespace HardwareCursor
 		frame.window = a_window;
 
 		if (frame.dirty || frame.scale != a_scale) {
-			Handles handles{};
-			for (std::size_t i = 0; i < handles.size(); ++i)
-				if (!frame.images[i].pixels.empty())
-					handles[i] = Build(frame.images[i], a_scale);
-			std::optional<Handles> untaken(handles);
+			std::optional<Theme> theme(Theme{ .images = frame.images, .scale = a_scale });
 			{
 				std::scoped_lock lock(shared.mutex);
-				untaken.swap(shared.rebuilt);
+				theme.swap(shared.theme);
 			}
-			if (untaken)
-				DestroyAll(*untaken);
 			frame.dirty = false;
 			frame.scale = a_scale;
 			PostMessageW(a_window, ApplyMessage(), 0, 0);

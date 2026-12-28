@@ -291,8 +291,8 @@ namespace DCLF::Features::Shadows::Native
 				const std::uint32_t before = index;
 				auto& captured = set->lights.emplace_back(Engine::PrepareLightMaps(*light, index));
 				// The selection queues a kept light with lens flare data for the gather (AE 107157).
-				if (lensFlares)
-					captured.lensFlare = light->lensFlareData;
+				if (lensFlares && light->lensFlareData)
+					captured.lensFlare = RenderGraph::Engine::ImageSpace::ReadLensFlare(*light->lensFlareData);
 				const auto kept = std::ranges::find(selection->locals, light, &LightSelection::Selected::light);
 				captured.order = kept != selection->locals.end() ? kept->order : 0;
 				const auto& descriptors = light->GetRuntimeData().shadowmapDescriptors;

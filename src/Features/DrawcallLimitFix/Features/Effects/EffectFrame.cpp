@@ -24,7 +24,7 @@ namespace DCLF::Features::Effects
 {
 	namespace
 	{
-		/** @brief Far, near and far - near, as SetupTechnique (0x1414ea2c0) passes them for a Soft pass. */
+		/** @brief Far, near and far - near, as SetupTechnique (AE 107524) passes them for a Soft pass. */
 		void SampleEffectCamera(float (&a_out)[4])
 		{
 			namespace WorldPass = ::RenderGraph::Engine::Native::WorldPass;
@@ -38,7 +38,7 @@ namespace DCLF::Features::Effects
 			a_out[3] = 0.0f;
 		}
 
-		/** @brief Weapon blood's AlphaTestRef.yz globals (0x1433dccf0, 0x1433dccf4), written only by BSTempEffectWeaponBlood. Game side. */
+		/** @brief Weapon blood's AlphaTestRef.yz globals (AE 415167, AE 415168), written only by BSTempEffectWeaponBlood. Game side. */
 		std::array<float, 4> CaptureEffectBlood()
 		{
 			static const REL::Relocation<const float*> globals{ REL::Offset(Address::kEffectBlood) };
@@ -47,7 +47,7 @@ namespace DCLF::Features::Effects
 		}
 
 		/**
-		 * @brief DLightColor as SetupGeometry (0x1414eab10) writes it from light 0. Fade (+0x134) times HDR multiplier times NiLight +0x14c.
+		 * @brief DLightColor as SetupGeometry (AE 107527) writes it from light 0. Fade (+0x134) times HDR multiplier times NiLight +0x14c.
 		 * A kCloudLOD property uses the cloud light (ShadowSceneNode +0x208) instead of the sun (+0x200).
 		 */
 		std::array<float, 4> CaptureLightZero(bool a_cloud)

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT AND (LicenseRef-GPL-3.0-with-Modding-Exception WITH GPL-3.0-linking-source-exception)
 // Original code Copyright (c) 2022 Ilya Perapechka (MIT), modifications GPL-3.0 with Modding Exception (see EXCEPTIONS.md)
 
+// Which build is which: docs/development/shader-workflow.md, "Dual-target shaders".
+
 #if defined(CS_ORG_BINDLESS)
 // The ORG build of the engine's Effect draws, drawn by Drawcall Limit Fix's menu scenes family
 // (Features/DrawcallLimitFix/Features/MenuViews): a menu model's glow and the main menu's mist; and by its sky family
@@ -72,6 +74,8 @@ struct EffectOrgDraw
 };
 // A TEXCOORD_INDEX draw's indexed texture coordinates (b11, 128 rows) follow its EffectOrgDraw (752 bytes) in the latch.
 #	define EFFECT_ORG_INDEXED_TEXCOORDS 752
+// Particle rows follow those, for a native menu scene's particles.
+#	define EFFECT_ORG_PARTICLE_ROWS (EFFECT_ORG_INDEXED_TEXCOORDS + 128 * 16)
 
 #	include "Common/OrgSceneDraw.hlsli"
 
@@ -383,7 +387,7 @@ float GetProjectedV(float3 worldPosition)
 // A native menu scene's particles (MenuScenesNative.cpp) have no block of their own: their rows follow the draw's indexed texture
 // coordinates in the latch, pulled by the vertex's index in a quad index list.
 #		define EFFECT_ORG_PARTICLES
-float4 ParticleRow(uint a_row) { return asfloat(OrgLatch_EffectDraw.Load4(OrgOffset_EffectDraw + EFFECT_ORG_INDEXED_TEXCOORDS + 2048 + a_row * 16)); }
+float4 ParticleRow(uint a_row) { return asfloat(OrgLatch_EffectDraw.Load4(OrgOffset_EffectDraw + EFFECT_ORG_PARTICLE_ROWS + a_row * 16)); }
 #	elif defined(DCLF_PARTICLE_PULL)
 float4 ParticleRow(uint a_row) { return DCLFPalettes[a_row]; }
 #	endif
@@ -402,7 +406,7 @@ float4 ParticleColor(uint a_packed)
 #	if (defined(DCLF_PARTICLE_PULL) || defined(EFFECT_ORG_PARTICLES)) && !defined(STRIP_PARTICLES)
 // A particle's corner from its five rows (ParticleSnapshots::Expand writes them, back to front): the particle's four corners - the
 // position relative to the model bound's centre (the placement's translation carries it, as SetupGeometry's World does) and the colour
-// packed as FUN_140e51320 packs it, red lowest - then its subtexture rect, which the engine's vertex stage applies to the corner's
+// packed as the engine's particle expansion (AE 77463) packs it, red lowest - then its subtexture rect, which the engine's vertex stage applies to the corner's
 // texture coordinates from its static stream: (0, 1), (1, 1), (1, 0), (0, 0).
 VS_INPUT ParticleCornerInput(uint a_corner, float4 a_vertex, float4 a_rect)
 {
@@ -804,13 +808,7 @@ VS_OUTPUT DCLFPulledVertex(uint index, uint a_instance)
 	VS_OUTPUT vsout = DCLFShade(DCLFParticleInput(index));
 #			else
 	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
-	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));  // ref, size, stride
-	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));
-	DCLFStream first, second;
-	first.address = vertexBuffer.xy;
-	first.stride = vertexBuffer.w;
-	second.address = streamBuffer.xy;
-	second.stride = streamBuffer.w;
+	const DCLFStream first = DCLFSequenceStream(sequence, 0), second = DCLFSequenceStream(sequence, 1);
 	VS_OUTPUT vsout = DCLFShade(DCLFPulledInput(index, first, second));
 #			endif
 	vsout.DCLFDrawInstance = a_instance;
@@ -823,19 +821,7 @@ VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_ST
 {
 	DCLF_ADD_START_INSTANCE(a_instance);
 	VS_OUTPUT vsout = (VS_OUTPUT)0;
-	// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
-	// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
-	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (AGENTS.md).
-	[loop] for (uint pass = 0; pass < 64; ++pass)
-	{
-		const uint drawInstance = WaveReadLaneFirst(a_instance);
-		[branch] if (min(drawInstance ^ a_instance, 63u - pass) == 0u)
-		{
-			const bool last = pass == 63u;
-			vsout = DCLFPulledVertex(index, last ? a_instance : drawInstance);
-			break;
-		}
-	}
+	DCLF_FOR_EACH_DRAW(a_instance, vsout = DCLFPulledVertex(index, drawInstance));
 	return vsout;
 }
 #		elif defined(EFFECT_ORG)
@@ -845,8 +831,7 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	DCLFDrawVertexLayout = EffectDraw.VertexLayout;
 	const uint indexNumber = EffectDraw.FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(EffectDraw.IndexAddress, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(EffectDraw.IndexAddress, indexNumber);
 #			if defined(EFFECT_ORG_PARTICLES)
 	return DCLFShade(OrgParticleInput(index));
 #			else
@@ -954,9 +939,9 @@ cbuffer DCLFFrameLighting : register(b13)
 	// The Lighting variant's DLightColor (SetupGeometry: the pass's light 0, the scene's sun light, its NiDirectionalLight +0x14c colour times
 	// its fade and the HDR multiplier): the frame's (EffectConstants.h, kEffectLightFrameRow).
 	float4 DCLFEffectDLightColor : packoffset(c18);
-	// Blood's AlphaTestRef.yz (SetupGeometry: the weapon blood's two globals, 0x1433dccf0 and 0x1433dccf4): the frame's (kEffectBloodFrameRow).
+	// Blood's AlphaTestRef.yz (SetupGeometry: the weapon blood's two globals, AE 415167 and AE 415168): the frame's (kEffectBloodFrameRow).
 	float4 DCLFEffectBlood : packoffset(c19);
-	// The Lighting variant's DLightColor for a kCloudLOD property: light 0 is then the scene's cloud light (FUN_1414fcf80: ShadowSceneNode
+	// The Lighting variant's DLightColor for a kCloudLOD property: light 0 is then the scene's cloud light (AE 107784: ShadowSceneNode
 	// +0x208), read as c18 is (kEffectCloudLightFrameRow). The object's shading row says which (MaterialData.w).
 	float4 DCLFEffectCloudLightColor : packoffset(c20);
 };
@@ -1866,19 +1851,7 @@ PS_OUTPUT main(PS_INPUT input)
 {
 #		if !defined(DCLF_UNKEYED_DRAWS)
 	PS_OUTPUT psout = (PS_OUTPUT)0;
-	// At most a wave's lanes of passes: on the last, every lane still waiting takes its own draw, unkeyed, rather than loop until
-	// the device is lost (a miscompiled exit). One call site: a second inlined copy of the stage makes the pass many times slower
-	// on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2 (AGENTS.md).
-	[loop] for (uint pass = 0; pass < 64; ++pass)
-	{
-		const uint drawInstance = WaveReadLaneFirst(input.DCLFDrawInstance);
-		[branch] if (min(drawInstance ^ input.DCLFDrawInstance, 63u - pass) == 0u)
-		{
-			const bool last = pass == 63u;
-			psout = DCLFPulledPixel(input, last ? input.DCLFDrawInstance : drawInstance);
-			break;
-		}
-	}
+	DCLF_FOR_EACH_DRAW(input.DCLFDrawInstance, psout = DCLFPulledPixel(input, drawInstance));
 	return psout;
 #		else
 	return DCLFPulledPixel(input, input.DCLFDrawInstance);

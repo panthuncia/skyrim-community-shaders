@@ -1,7 +1,7 @@
-// Scaleform GFx 3.3's filter pixel shaders (GRendererD3D1x, the exe's PS-B table), transcribed from the HLSL source the exe
-// embeds: blurs, drop shadows, glows and bevels (DrawBlurRect) and the colour matrix (DrawColorMatrixRect).
+// Scaleform GFx 3.3's filter pixel shaders (GRendererD3D1x, the game's second pixel shader table, PS-B):
+// blurs, drop shadows, glows and bevels (DrawBlurRect) and the colour matrix (DrawColorMatrixRect).
 //
-// FILTER, one per distinct embedded source (in the exe's order), and the PS-B slots that use it:
+// FILTER, one per distinct shader, and the PS-B slots that use it:
 //    1 inner shadow (slot 1)             2 inner highlight (2, 6)          3 inner shadow knockout (5)
 //    4-6: 1-3, multiply (3; 4, 8; 7)
 //    7 outer shadow (9)                  8 outer highlight (10)            9 outer highlight knockout (14)
@@ -161,7 +161,7 @@ static Texture2D tex = ResourceDescriptorHeap[FilterSourceIndex];
 static SamplerState tex_s = SamplerDescriptorHeap[FilterSampler0Index];
 #endif
 
-/** @brief The variant's colour: the embedded source's statements, with its input as the parameter. */
+/** @brief The variant's colour at a texture coordinate. */
 float4 FilterColor(float2 tc)
 {
 	float4 fcolor;

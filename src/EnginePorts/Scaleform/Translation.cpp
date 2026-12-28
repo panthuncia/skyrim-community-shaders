@@ -1043,7 +1043,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		// Maps the filter pixel shader table's slot to FilterPS.hlsl's FILTER.
 		constexpr std::array<std::uint8_t, 27> kFilterOfSlot{ 0, 1, 2, 4, 5, 3, 2, 6, 5, 7, 8, 11, 12, 10, 9, 14, 13, 15, 15, 17, 17, 19, 21, 20, 22, 23, 24 };
 
-		/** @brief Where a slot's constants go in its 32-float PSConstants, from the renderer's offset table at SE 0x141e0ac70. -1 for none. */
+		/** @brief Where a slot's constants go in its 32-float PSConstants, from the renderer's offset table at SE 512616. -1 for none. */
 		struct FilterLayout
 		{
 			std::int32_t offset, scolor, scolor2, srctexscale, texscale;

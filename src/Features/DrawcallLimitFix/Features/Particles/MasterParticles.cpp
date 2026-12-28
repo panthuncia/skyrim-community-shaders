@@ -25,13 +25,13 @@ namespace DCLF::Features::Particles::MasterParticles
 {
 	namespace
 	{
-		// The particle manager's global and its lock (BSReadWriteLock at the global + 8). FUN_140e2a520 clears an idle master's slot with
+		// The particle manager's global and its lock (BSReadWriteLock at the global + 8). The manager's update (AE 76601) clears an idle master's slot with
 		// SetAt when it has fewer than 3 references and no live particles. Install checks the call on every runtime.
-		constexpr Engine::Offset kManager{ { 411270 }, { 524630 } };                     // 0x143284b88 / 0x143024208
-		constexpr Engine::Offset kRemovalCall{ { 76601, 0x69 }, { 74853, 0x69 } };       // 0x140e2a589 / 0x140d53029
-		constexpr Engine::Offset kArraySetAt{ { 70322 }, { 68970 } };                    // 0x140d1ee40 / 0x140c59560
-		constexpr Engine::Offset kResetRemoveAll{ { 36601, 0x584 }, { 35593, 0x475 } };  // 0x140649254 / 0x1405b5905
-		constexpr Engine::Offset kRemoveAll{ { 70295 }, { 68944 } };                     // FUN_140d1d630 / FUN_140c58020 (SWF's removeAllChildren)
+		constexpr Engine::Offset kManager{ { 411270 }, { 524630 } };
+		constexpr Engine::Offset kRemovalCall{ { 76601, 0x69 }, { 74853, 0x69 } };
+		constexpr Engine::Offset kArraySetAt{ { 70322 }, { 68970 } };
+		constexpr Engine::Offset kResetRemoveAll{ { 36601, 0x584 }, { 35593, 0x475 } };
+		constexpr Engine::Offset kRemoveAll{ { 70295 }, { 68944 } };  // removeAllChildren, as SWF names it
 
 		constexpr std::size_t kChildrenArray = 0x110;    // NiNode::children (the NiTObjectArray SetAt is called on)
 		constexpr std::size_t kMasterRemovable = 0x166;  // byte: the master may be removed once idle
@@ -58,7 +58,7 @@ namespace DCLF::Features::Particles::MasterParticles
 
 		// Shared by the game thread's category capture, exclusive for the removal hook, so no removal lands between a master's listing
 		// and its capture's pushes. Lock order is gate, then the manager's lock. The removal hook runs on a job thread holding no lock
-		// (UpdateParticleSystemManagerJob 0x1402c7470), so nothing holds the manager's lock while waiting for the gate.
+		// (UpdateParticleSystemManagerJob, AE 19206), so nothing holds the manager's lock while waiting for the gate.
 		std::shared_mutex gate;
 		bool installed = false;
 		bool observing = false;  // install: CS_DCLF_STATS, the observers' report (Lines) is read
@@ -233,7 +233,7 @@ namespace DCLF::Features::Particles::MasterParticles
 	{
 		HookSites::RequireKnown("the particle manager's master removal", SitesKnown());
 		if (SitesKnown())
-			HookSites::RequireCall("the particle manager's master removal (FUN_140e2a520's SetAt of an idle master's slot)", REL::Offset(kRemovalCall).address());
+			HookSites::RequireCall("the particle manager's master removal (AE 76601, SetAt of an idle master's slot)", REL::Offset(kRemovalCall).address());
 	}
 
 	void Install(Api::InstallContext& a_context)

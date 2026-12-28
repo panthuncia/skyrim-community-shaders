@@ -27,13 +27,9 @@ namespace RenderGraph::Frame::PostChain
 	namespace
 	{
 		// Engine globals the chain reads, each the value the engine's own test reads (SE 1.5.97 / AE 1.6.1170).
-		// The refraction effect's IsActive: set where refraction geometry draws and cleared by the effect, both on the render side.
-		constexpr REL::RelocationID kRefractionDrawn{ 528346, 415292 };
 		// ImageSpaceEffectHDR::Render (100465 / 107183) state. The last-level parity flips on each render.
 		constexpr REL::RelocationID kLuminanceStopAt2{ 513488, 391336 };
 		constexpr REL::RelocationID kLuminanceStopOverride{ 528106, 415051 };
-
-		constexpr std::uintptr_t kBloomRadius = 0xcc;  // the ImageSpaceManager's bloom radius, a float; the same on SE and AE
 
 		constexpr std::uint32_t kDownsampleTarget = 26;  // kHDR_DOWNSAMPLE0, whose size sets the luminance chain's level count
 
@@ -45,7 +41,8 @@ namespace RenderGraph::Frame::PostChain
 
 		struct State
 		{
-			bool inChain = false;  // while RunWorld runs
+			bool inChain = false;          // while RunWorld runs
+			bool refractionDrawn = false;  // since the refraction effect last ran
 			// UpdateJitter's index into the State tables.
 			std::uint32_t jitterIndex = 0;
 			bool jitterIndexRead = false;
@@ -58,6 +55,10 @@ namespace RenderGraph::Frame::PostChain
 			return state;
 		}
 	}
+
+	void NoteRefractionDrawn() { Get().refractionDrawn = true; }
+	bool RefractionDrawn() { return Get().refractionDrawn; }
+	void ClearRefractionDrawn() { Get().refractionDrawn = false; }
 
 	void RunWorld(std::uint32_t a_target)
 	{
@@ -113,12 +114,12 @@ namespace RenderGraph::Frame::PostChain
 			return fields;
 		fields.read = true;
 		fields.ldr = in->usesLdr;
-		fields.slots = in->eof ? static_cast<std::uint8_t>(in->gameSlots | (Global<bool>(kRefractionDrawn) ? 2u : 0u)) : std::uint8_t(0);
+		fields.slots = in->eof ? static_cast<std::uint8_t>(in->gameSlots | (RefractionDrawn() ? 2u : 0u)) : std::uint8_t(0);
 		if (globals::features::postProcessing.SkipsVanillaDoF())
 			fields.slots &= static_cast<std::uint8_t>(~kDepthOfFieldSlot);
 		fields.hdr = in->hdr;
 		fields.effects11 = globals::state && globals::state->PeekTonemapOwner() == ::State::TonemapOwner::kEffects11;
-		fields.bloom = static_cast<std::uint8_t>(std::clamp(static_cast<std::int32_t>(in->At(kBloomRadius)) - 1, 0, 6));
+		fields.bloom = static_cast<std::uint8_t>(std::clamp(static_cast<std::int32_t>(in->base.hdr.bloomBlurRadius) - 1, 0, 6));
 		fields.taa = Util::GetTemporal();
 		// Upscaling turns the engine's TAA on just before the end-of-frame effects and off after, so the flag at Begin says nothing.
 		auto& upscaling = globals::features::upscaling;

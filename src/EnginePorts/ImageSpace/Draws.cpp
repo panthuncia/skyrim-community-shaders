@@ -71,7 +71,7 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/**
-		* @brief The shadow state base Render (AE 0x1414f88b0) leaves behind, without its draw: the effect's output (its first texture,
+		* @brief The shadow state base Render (AE 107732) leaves behind, without its draw: the effect's output (its first texture,
 		* ImageSpaceEffect +0x48 -> ImageSpaceTexture +0x8) as render target 0 (77456), the other targets and the depth target unbound.
 		* Later engine and CS code reads the current target (the Scaleform displays, the end-of-frame copies), so a native step keeps it.
 		*/
@@ -169,7 +169,7 @@ namespace RenderGraph::Engine::ImageSpace
 		auto* manager = CS_ENGINE_READ(ImageSpace, RecordTime, RE::ImageSpaceManager::GetSingleton());
 		if (!manager)
 			return "no ImageSpaceManager";
-		// When +0x58 is set, RenderEffect draws the dynamic-resolution quad at +0x50 instead of +0x48 (SE 0x141297b40, AE 0x141481ff0).
+		// When +0x58 is set, RenderEffect draws the dynamic-resolution quad at +0x50 instead of +0x48 (SE 99027, AE 105676).
 		// VR's layout differs.
 		if (a_geometryEffect)
 			return {};
@@ -222,7 +222,7 @@ namespace RenderGraph::Engine::ImageSpace
 			NoPassDraw(a_shader, false, why);
 			return;
 		}
-		// Base Render (AE 0x1414f88b0) runs the shader's PreRender before its draw and PostRender after; an effect's own work can
+		// Base Render (AE 107732) runs the shader's PreRender before its draw and PostRender after; an effect's own work can
 		// live there (nested steps take their own draws in the engine's order).
 		auto* shader = const_cast<RE::BSImagespaceShader*>(a_shader);
 		shader->PreRender();

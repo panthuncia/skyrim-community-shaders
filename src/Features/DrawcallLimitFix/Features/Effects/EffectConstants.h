@@ -74,7 +74,7 @@ namespace DCLF::Features::Effects
 	/** @brief Must be the first port registered, after Core's Lighting at 0. RegisterPort checks this. */
 	inline constexpr std::uint8_t kMaterialKindEffect = 1;
 
-	// Pass descriptor bits, as built by FUN_1414bde90 and named in ShaderCache.h's EffectShaderFlags.
+	// Pass descriptor bits, as GetRenderPasses' descriptor build (AE 106881) makes them and named in ShaderCache.h's EffectShaderFlags.
 	namespace EffectFlag
 	{
 		inline constexpr std::uint32_t Vc = 1u << 0;

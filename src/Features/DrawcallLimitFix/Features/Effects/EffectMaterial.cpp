@@ -18,7 +18,7 @@ namespace DCLF::Features::Effects
 	namespace
 	{
 		constexpr std::uint32_t kEffectMaterialBytes = 0x88;
-		// BSEffectShaderMaterial fields that SetupMaterial (0x1414ea6c0) reads.
+		// BSEffectShaderMaterial fields that SetupMaterial (AE 107525) reads.
 		constexpr std::uint16_t kFalloff = 0x38;  // start angle, stop angle, start opacity, stop opacity
 		constexpr std::uint16_t kBaseColor = 0x48;
 		constexpr std::uint16_t kSourceTexture = 0x58;
@@ -30,7 +30,7 @@ namespace DCLF::Features::Effects
 		// Texture transforms are double-buffered, 8 bytes apart, as in Lighting.
 		constexpr std::uint16_t kTexcoordOffset = 0x0c;
 		constexpr std::uint16_t kTexcoordScale = 0x1c;
-		// 1/255 with the engine's exact bits (0x141ad2810).
+		// 1/255 with the engine's exact bits (AE 188104).
 		constexpr std::uint32_t kInverse255Bits = 0x3b808081u;
 		constexpr std::uint32_t kFilterBilinear = 1;
 		constexpr std::uint32_t kFilterAnisotropic = 3;

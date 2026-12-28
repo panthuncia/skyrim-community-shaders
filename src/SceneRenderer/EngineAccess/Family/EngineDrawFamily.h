@@ -92,6 +92,9 @@ namespace SceneRenderer::Family
 	 */
 	inline constexpr std::uint64_t kEveryAttribute = ~0ull;
 
+	/** @brief The VertexDesc of the engine's own vertex shader for a descriptor, which its input layouts are keyed on. 0 without one. */
+	std::uint64_t VertexDescOf(const RE::BSShader& a_shader, std::uint32_t a_descriptor);
+
 	/**
 	 * @brief The draw's geometry with both buffers leased into a_owners. Checks the 16-bit index range against the index buffer, and
 	 * the stride against the R32G32B32A32 position the vertex stage pulls. a_detail gets a refusal's numbers for the log.
@@ -174,10 +177,21 @@ namespace SceneRenderer::Family
 	/** @brief InputResult in words, for a log. */
 	const char* ReasonOf(InputResult a_result);
 
+	/** @brief What came of one draw. A draw that is not Drawn leaves the rest of its batch as it is. */
+	enum class PassResult : std::uint8_t
+	{
+		Drawn,
+		LeftOut,  // its program still builds or a texture still streams in: a later batch draws it
+		Failed,   // it cannot be drawn, now or later
+	};
+
+	/** @brief What a texture that gave no binding does to its draw. */
+	PassResult ResultOf(const Util::Outcome& a_failure);
+
 	/**
 	 * @brief Why a family left out work it should have drawn. Nothing else draws it, so a report is a tap error (TapError::Refused) that
-	 * names the family and the object. A program still building or a texture still streaming in is not one: its reason holds
-	 * GpuTextures::kLaterBatch, it is logged once, and a load hold waits for it (LoadHold::NoteLag).
+	 * names the family and the object. Work that is LeftOut is not one: it is logged once, and a load hold waits for it
+	 * (LoadHold::NoteLag).
 	 */
 	class RefusalLog
 	{
@@ -185,16 +199,15 @@ namespace SceneRenderer::Family
 		explicit RefusalLog(std::string a_prefix) :
 			prefix(a_prefix), later(std::move(a_prefix), spdlog::level::warn) {}
 
-		/** @brief Render thread. Reports a_reason, with a_detail when given. */
-		void Report(std::string_view a_reason, std::string_view a_detail = {});
+		/** @brief Render thread. Reports work that Failed, with a_detail when given. */
+		void Report(std::string_view a_reason, std::string_view a_detail = {}) { Report(PassResult::Failed, a_reason, a_detail); }
+		/** @brief Render thread. The same for work that Failed or was LeftOut. */
+		void Report(PassResult a_result, std::string_view a_reason, std::string_view a_detail = {});
 
 	private:
 		std::string prefix;
 		Util::ReasonLog later;
 	};
-
-	/** @brief Whether a refusal's reason says that a later batch draws the object (GpuTextures::kLaterBatch). */
-	bool DrawnLater(std::string_view a_why);
 
 	/** @brief The reason for a draw whose program the program service has not built yet. */
 	inline constexpr const char* kProgramBuilding = "its program is still building (a later batch takes it)";
@@ -317,10 +330,4 @@ namespace SceneRenderer::Family
 	 * stage's schedule has it on. Anything else is a tap error that names the family and the client, and nothing draws the batch.
 	 */
 	bool HeldForBatch(std::string_view a_family, std::string_view a_client, bool a_registered, std::uint32_t a_segment, FrameAnchors::Anchor a_anchor);
-
-	/**
-	 * @brief Render thread. Sets the flags FUN_1414b4860 sets once refraction normals are drawn, so ISRefraction runs. The effect
-	 * clears both when it renders.
-	 */
-	void MarkRefractionNormals();
 }

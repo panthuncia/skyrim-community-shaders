@@ -6,6 +6,7 @@
 
 #include "Features/DrawcallLimitFix/Features/ParticleShader/ParticleShader.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Async/TripleSlots.h"
 #include "SceneRenderer/Api/Feature.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -25,12 +26,6 @@ namespace DCLF::Features::ParticleShader
 		// live particles outgrow it (AE 70953) and writes the quads under the geometry's lock. Slot 0x2D writes no quads.
 		constexpr std::size_t kUpdateDownwardSlot = 0x2C;
 		constexpr Engine::Offset kUpdateDownward{ { 107058 }, { 100342 } };
-		// latest: the slot in bits 0-1, whether the reader has not taken it, and the snapshot's quads from bit 3. The reader decides
-		// whether a snapshot fits its block from this word alone, so it never reads a slot the writer may take back.
-		constexpr std::uint32_t kSlotMask = 3;
-		constexpr std::uint32_t kFresh = 4;
-		constexpr std::uint32_t kQuadsShift = 3;
-
 	}
 
 	std::uint32_t AllocatedQuads(const RE::BSGeometry& a_geometry)
@@ -43,9 +38,7 @@ namespace DCLF::Features::ParticleShader
 	{
 	public:
 		std::array<Slot, 3> slots;
-		std::atomic<std::uint32_t> latest{ 1 };
-		std::uint32_t writeSlot = 0;  // the writer's
-		std::uint32_t readSlot = 2;   // the reader's
+		::RenderGraph::Frame::TripleSlots handover;  // a snapshot's note is its quads
 		std::atomic<bool> writing{ false };
 		std::uint64_t written = 0;  // the writer's sequence
 		// The block's quads, which the reader tells the writer, and the allocation the writer last asked a bigger block for.
@@ -207,12 +200,11 @@ namespace DCLF::Features::ParticleShader
 				// Another thread is writing it because the engine updated it twice at once. That capture stands.
 				contended.fetch_add(1, std::memory_order_relaxed);
 			} else {
-				auto& slot = record->slots[record->writeSlot];
+				auto& slot = record->slots[record->handover.WriteSlot()];
 				FillSlot(a_geometry, slot);
 				slot.sequence = ++record->written;
 				const std::uint32_t quads = slot.quads;
-				const std::uint32_t previous = record->latest.exchange(record->writeSlot | kFresh | (quads << kQuadsShift), std::memory_order_acq_rel);
-				record->writeSlot = previous & kSlotMask;
+				record->handover.Publish(quads);
 				// The allocation outgrew the block: a re-capture sizes a new block from it. Asked once per allocation.
 				const std::uint32_t block = record->blockQuads.load(std::memory_order_relaxed);
 				const std::uint32_t allocated = AllocatedQuads(a_geometry);
@@ -239,20 +231,10 @@ namespace DCLF::Features::ParticleShader
 	const Snapshots::Slot* Snapshots::Take(Record& a_record, std::uint32_t a_blockQuads)
 	{
 		a_record.blockQuads.store(a_blockQuads, std::memory_order_relaxed);
-		// The writer can publish a bigger snapshot between the test and the exchange, so only the tested word is taken.
-		std::uint32_t latest = a_record.latest.load(std::memory_order_acquire);
-		while (latest & kFresh) {
-			if ((latest >> kQuadsShift) > a_blockQuads) {
-				unfit.fetch_add(1, std::memory_order_relaxed);
-				break;
-			}
-			if (a_record.latest.compare_exchange_weak(latest, a_record.readSlot, std::memory_order_acq_rel, std::memory_order_acquire)) {
-				a_record.readSlot = latest & kSlotMask;
-				break;
-			}
-		}
+		if (a_record.handover.TakeIf([&](std::uint32_t a_quads) { return a_quads <= a_blockQuads; }) == ::RenderGraph::Frame::TripleSlots::Taken::Refused)
+			unfit.fetch_add(1, std::memory_order_relaxed);
 		// The taken snapshot can be from before the object got a smaller block.
-		const auto& slot = a_record.slots[a_record.readSlot];
+		const auto& slot = a_record.slots[a_record.handover.ReadSlot()];
 		if (!slot.sequence || slot.quads > a_blockQuads) {
 			withoutSnapshot.fetch_add(1, std::memory_order_relaxed);
 			return nullptr;

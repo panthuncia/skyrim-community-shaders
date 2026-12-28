@@ -115,6 +115,8 @@ A hook on a **call** that `RenderPlayerView` makes still runs. CS calls the call
 - SSE Engine Fixes replaces the water's flow timer in `BSWaterShader::SetupMaterial`. CS reads the plugin's timer (`WaterPortCapture.cpp`).
 - A plugin that measures the frame between `Main::Update` and Present, as Shadow Boost does, measures the game's update and not the drawing. It
   then always chooses its longest shadow and object distances. Turn it off, or set its maximums to the distances you want.
+- A detour of `BSImagespaceShader::Render`, its explicit-target form, `DispatchComputeShader` or `ImageSpaceManager::RenderEffect` that lies over
+  CS's own is removed before the first frame. The game's code behind it draws through D3D11, which draws nothing here. The log names the module.
 - Replacing the pixel shader of an engine ImageSpace effect has no effect. The log names it once. The local map (`ISLocalMap`) is the exception: a
   replaced shader there says that a mod wants its own map, and `ImageSpace::ReadLocalMapLook` picks the look that CS's shader draws. Local Map Upgrade
   names its look in a message, Local Map Enhanced's comes from its settings file, and the map of any other mod gets the scene's colours. While the
