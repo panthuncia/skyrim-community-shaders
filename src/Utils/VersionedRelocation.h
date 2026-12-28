@@ -62,6 +62,20 @@ namespace Util::VersionedRelocation
 		return GetCallTarget(a_callSite) == a_target;
 	}
 
+	/** @brief The one rel32 call to a_target in [a_function, a_function + a_length), or 0 if there is none or more than one. */
+	[[nodiscard]] inline std::uintptr_t FindOnlyCall(std::uintptr_t a_function, std::size_t a_length, std::uintptr_t a_target) noexcept
+	{
+		std::uintptr_t found = 0;
+		for (std::uintptr_t at = a_function; at + 5 <= a_function + a_length; ++at) {
+			if (IsCallTo(at, a_target)) {
+				if (found)
+					return 0;
+				found = at;
+			}
+		}
+		return found;
+	}
+
 	/** @brief True if the rel32 CALL at a_callSite targets code outside the game's executable segment, i.e. another plugin's hook. */
 	[[nodiscard]] inline bool IsCallHookedByPlugin(std::uintptr_t a_callSite) noexcept
 	{

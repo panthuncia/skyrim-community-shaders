@@ -72,9 +72,9 @@ namespace CrashDump
 		}
 
 		/**
-		 * @brief Whether a fault at this address is dumped at first chance: one in the DLLs of other plugins' D3D11 device (DXVK), in ntdll or in
-		 * Engine Fixes. None has a __try that expects it. A fault in ntdll is almost always a corrupt heap, which ends the process by fail-fast with no unhandled
-		 * filter. Engine Fixes routes the game's heap to its tbbmalloc, so a fault there is a corrupt game heap; a crash logger's filter
+		 * @brief Whether a fault at this address is dumped at first chance: one in the DLLs of other plugins' D3D11 device (DXVK), in ntdll, in
+		 * Engine Fixes or in its tbbmalloc.dll. None has a __try that expects it. A fault in ntdll is almost always a corrupt heap, which
+		 * ends the process by fail-fast with no unhandled filter. Engine Fixes routes the game's heap to its tbbmalloc, so a fault there is a corrupt game heap; a crash logger's filter
 		 * that runs first then often faults or hangs on that heap while it symbolizes, and the unhandled filter never comes.
 		 */
 		bool DumpsAtFirstChance(const void* a_address)
@@ -84,7 +84,7 @@ namespace CrashDump
 				!module)
 				return false;
 			return module == GetModuleHandleA("dxvk_d3d11.dll") || module == GetModuleHandleA("dxvk_dxgi.dll") || module == GetModuleHandleA("ntdll.dll") ||
-			       module == GetModuleHandleA("EngineFixes.dll");
+			       module == GetModuleHandleA("EngineFixes.dll") || module == GetModuleHandleA("tbbmalloc.dll");
 		}
 
 		/** @brief Walks a faulting thread's stack for functions of both NVIDIA's Vulkan driver and DXGI. Nothing here has a destructor: a fault ends it. */
