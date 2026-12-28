@@ -367,9 +367,9 @@ namespace SceneRenderer::Scene
 		ForEachComponent(&ComponentEntry::accumulate, &Api::CoordinatorComponent::Accumulate::patched, a_slot, patch);
 	}
 
-	void Coordinator::ComponentsRewritten(std::uint32_t a_slot, bool a_written, std::uint32_t a_rangesBefore, std::uint32_t a_rangesNow)
+	void Coordinator::ComponentsRewritten(std::uint32_t a_slot, bool a_written)
 	{
-		const Api::SlotRewrite rewrite{ a_written, a_rangesBefore, a_rangesNow };
+		const Api::SlotRewrite rewrite{ a_written };
 		ForEachComponent(&ComponentEntry::walk, &Api::CoordinatorComponent::Walk::rewritten, a_slot, rewrite);
 	}
 

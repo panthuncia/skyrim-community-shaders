@@ -4,7 +4,7 @@
   "src/EnginePorts/ImageSpace/ChainSteps.cpp": 3,
   "src/EnginePorts/ImageSpace/MenuSteps.cpp": 2,
   "src/EnginePorts/ImageSpace/NativePost.cpp": 6,
-  "src/EnginePorts/ImageSpace/NativeWorld.cpp": 21,
+  "src/EnginePorts/ImageSpace/NativeWorld.cpp": 5,
   "src/EnginePorts/ImageSpace/Screenshots.cpp": 3,
   "src/EnginePorts/ImageSpace/Steps.cpp": 1,
   "src/EnginePorts/ImageSpace/WorldSteps.cpp": 1,

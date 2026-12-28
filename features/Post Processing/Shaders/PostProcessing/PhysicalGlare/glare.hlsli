@@ -28,8 +28,8 @@ struct GlareConstants
 	float ScreenWidth;
 	float ScreenHeight;
 
-	// Row 3: channel and optics
-	uint ChannelIndex;  // Kept for the layout
+	// Row 3: optics
+	uint Padding;
 	float FresnelExponent;
 	float ChromaticSpread;
 	float ApertureSize;

@@ -19,6 +19,18 @@ namespace
 		std::cerr << "FAILED: '" << a_name << "' gives '" << file.string() << "', not '" << expected.string() << "'\n";
 		++failures;
 	}
+
+	/** @brief a_name kept and added to a_base later is a_expected below kBase, or refused when a_expected is empty. */
+	void ExpectKept(std::string_view a_name, std::string_view a_expected, const std::filesystem::path& a_base = kBase)
+	{
+		const auto kept = PresetPath::NameInside(a_base, a_name);
+		const auto file = kept.empty() ? kept : (a_base / kept.string()).lexically_normal();
+		const auto expected = a_expected.empty() ? std::filesystem::path() : (kBase / a_expected).lexically_normal();
+		if (file == expected && kept.is_relative())
+			return;
+		std::cerr << "FAILED: '" << a_name << "' kept as '" << kept.string() << "' gives '" << file.string() << "', not '" << expected.string() << "'\n";
+		++failures;
+	}
 }
 
 int main()
@@ -58,6 +70,16 @@ int main()
 		++failures;
 	}
 	Expect("noise.dds", "noise.dds", kBase, "C:/Games/Skyrim/Data/enbseries/");
+
+	// A weather file's name is kept, and joined to the folder when the file is read and saved.
+	ExpectKept("weather.ini", "weather.ini");
+	ExpectKept("weathers/clear.ini", "weathers/clear.ini");
+	ExpectKept("weathers\\..\\clear.ini", "clear.ini");
+	ExpectKept("\\\\host\\share\\clear.ini", "host/share/clear.ini");
+	ExpectKept("\\folder\\clear.ini", "folder/clear.ini");
+	ExpectKept("..\\clear.ini", "");
+	ExpectKept("C:\\clear.ini", "");
+	ExpectKept("\\folder\\clear.ini", "folder/clear.ini", "C:/Games/Skyrim/Data/enbseries/");
 
 	return failures ? 1 : 0;
 }

@@ -355,11 +355,11 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief The end-of-frame slots before the tonemap. Part 1. */
 			void AddPreTonemapSlots()
 			{
-				Single(1, 0, false, E::ISWorldMap, "worldmap", kLinear, displayDepth, kPoint, StepArea::Render);
-				Single(1, 0, false, E::ISWorldMapNoSkyBlur, "worldmap.nosky", kLinear, displayDepth, kPoint, StepArea::Render);
-				SlotCopy(1, 0, false, "worldmap");
-				Single(1, 1, false, E::ISRefraction, "refraction", kLinear, Engine(T::kREFRACTION_NORMALS), kPoint, StepArea::Render);
-				SlotCopy(1, 1, false, "refraction");
+				Single(1, Slot::kWorldMap, false, E::ISWorldMap, "worldmap", kLinear, displayDepth, kPoint, StepArea::Render);
+				Single(1, Slot::kWorldMap, false, E::ISWorldMapNoSkyBlur, "worldmap.nosky", kLinear, displayDepth, kPoint, StepArea::Render);
+				SlotCopy(1, Slot::kWorldMap, false, "worldmap");
+				Single(1, Slot::kRefraction, false, E::ISRefraction, "refraction", kLinear, Engine(T::kREFRACTION_NORMALS), kPoint, StepArea::Render);
+				SlotCopy(1, Slot::kRefraction, false, "refraction");
 				if (key.refractionDirect) {
 					// Refraction writes every texel of its image and reads the scene around it. From kMAIN it needs no scratch target.
 					StepDesc d{ .name = "refraction.direct", .output = displayMain, .area = StepArea::Render };
@@ -369,8 +369,8 @@ namespace RenderGraph::Engine::ImageSpace
 					d.samplers[1] = kPoint;
 					Add(1, SlotGroup(Slot::kRefraction, false), WorldScope::PreSlot, E::ISRefraction, Variant::kRefractionDirect, std::move(d));
 				}
-				Single(1, 2, false, E::ISFXAA, "fxaa", kLinear);
-				SlotCopy(1, 2, false, "fxaa");
+				Single(1, Slot::kFxaa, false, E::ISFXAA, "fxaa", kLinear);
+				SlotCopy(1, Slot::kFxaa, false, "fxaa");
 				Dof(1, false);
 				Radial(1, false);
 				FullBlur(1, false);

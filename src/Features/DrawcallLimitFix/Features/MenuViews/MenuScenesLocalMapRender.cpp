@@ -401,8 +401,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief Draws a plugin's map at the start of the UI stage, before the displays that may show it. Each request is drawn once, so a
-		 * ticket rendered again draws none. It waits here while the targets have no memory, a shader compiles or a texture streams in (unless newer maps keep coming), and
-		 * while the map menu draws its own map into the same targets. The frame waits for none of these.
+		 * ticket rendered again draws none. It waits here while the targets have no memory, a shader compiles or a texture streams in
+		 * (unless newer maps keep coming), and while the map menu draws its own map into the same targets. The frame waits for none of
+		 * these.
 		 */
 		void DrawRequestedMap(bool a_mapMenu)
 		{

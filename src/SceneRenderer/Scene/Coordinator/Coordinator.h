@@ -1012,7 +1012,7 @@ namespace SceneRenderer
 		/** @brief Runs before the tables are cleared. */
 		void ComponentsReset();
 		void ComponentsAccumulated(std::uint32_t a_slot, std::uint64_t a_chain);
-		void ComponentsRewritten(std::uint32_t a_slot, bool a_written, std::uint32_t a_rangesBefore, std::uint32_t a_rangesNow);
+		void ComponentsRewritten(std::uint32_t a_slot, bool a_written);
 		void ComponentsJoinsDone();
 		void ComponentsWalkBegun();
 		void ComponentsScheduling(bool a_full);

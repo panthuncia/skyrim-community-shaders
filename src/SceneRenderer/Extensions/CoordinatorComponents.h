@@ -157,12 +157,11 @@ namespace SceneRenderer::Api
 		std::uint64_t chain;
 	};
 
-	/** @brief A walk's rewrite of a slot: whether its scene half was rewritten, and its drawn ranges before and after. */
+	/** @brief A walk's rewrite of a slot: whether its scene half was rewritten. */
 	class SlotRewrite
 	{
 	public:
 		bool written;
-		std::uint32_t rangesBefore, rangesNow;
 	};
 
 	/**

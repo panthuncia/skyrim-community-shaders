@@ -26,9 +26,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		using Engine::At;
 		using Engine::Global;
 
-		// LocalMapRenderer's fields the render reads.
-		constexpr std::size_t kRendererCamera = 0x302b8;   // NiCamera*: the ortho local map camera
-		constexpr std::size_t kRendererFogRoot = 0x30358;  // NiPointer<NiAVObject>: the fog of war's root
 		// The fog of war batch runs while this byte is set (AE 359696, SE 501260).
 		constexpr Engine::Offset kFogOfWar{ { 359696 }, { 501260 } };
 		// The main ShadowSceneNode's portal graph, which the main camera walk binds to the first list process's entry, and the graph's
@@ -65,8 +62,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	LocalMapScene CollectLocalMap(const void* a_renderer)
 	{
 		LocalMapScene scene;
-		scene.camera = At<RE::NiCamera*>(a_renderer, kRendererCamera);
-		scene.fogRoot = At<RE::NiPointer<RE::NiAVObject>>(a_renderer, kRendererFogRoot).get();
+		const auto* renderer = static_cast<const RE::LocalMapMenu::LocalMapCullingProcess*>(a_renderer)->GetRendererData();
+		scene.camera = renderer->camera.camera.get();
+		scene.fogRoot = renderer->unk30358.get();  // the fog of war's root
 		scene.fogOfWar = Global<std::uint8_t>(kFogOfWar) != 0;
 		auto* tes = RE::TES::GetSingleton();
 		auto* interior = tes ? tes->interiorCell : nullptr;
@@ -342,7 +340,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The local map's pass: LOD with normal texture coordinates, +1 with vertex colours. The engine's local map passes carry
 		// no Reflections or Cubemap bit, whatever the property's flags 0x40 and 0x4000.
 		const std::uint32_t descriptor = 0x4802u + (((object.vertexDescLow >> 0x16) & 0x3Cu) ? 1u : 0u);
-		a_out.shader = shader;
 		a_out.vertex = a_out.pixel = descriptor;
 		globals::state->ModifyShaderLookup(*shader, a_out.vertex, a_out.pixel);
 		const auto rows = Port::Assemble(Port::EvaluateTechnique(descriptor, a_frame), Port::EvaluateMaterial(a_facts.material, a_frame), Port::EvaluateObject(object, descriptor, a_frame),

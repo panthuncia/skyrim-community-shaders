@@ -53,6 +53,16 @@ namespace PresetPath
 		return file;
 	}
 
+	/**
+	 * @brief The name of Inside's file below a_base, for a caller that keeps it and adds it to a_base later. Empty when the file is not
+	 * below a_base. Adding a_name itself would be wrong: a name that starts at a root, such as a network path, replaces a_base.
+	 */
+	inline std::filesystem::path NameInside(const std::filesystem::path& a_base, std::string_view a_name)
+	{
+		const auto file = Inside(a_base, a_base, a_name);
+		return file.empty() ? file : file.lexically_relative(a_base.lexically_normal());
+	}
+
 	/** @brief Inside for an include: the first of a_folders that has the file, else a_base, where it may be missing. */
 	inline std::filesystem::path FindInside(const std::filesystem::path& a_base, const std::vector<std::filesystem::path>& a_folders, std::string_view a_name)
 	{

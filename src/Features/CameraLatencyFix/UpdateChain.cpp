@@ -3,7 +3,6 @@
 #include "Features/CameraLatencyFix.h"
 #include "Features/CameraLatencyFix/LateLook.h"
 #include "Globals.h"
-#include "RenderGraph/Fatal.h"
 #include "Simulation/Lane/Lane.h"
 
 #include <atomic>

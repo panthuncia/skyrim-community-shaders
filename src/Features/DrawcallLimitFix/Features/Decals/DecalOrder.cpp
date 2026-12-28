@@ -236,12 +236,8 @@ namespace DCLF::Features::Decals
 		void Rewritten(const Api::CoordinatorComponentContext& a_context, std::uint32_t a_slot, const Api::SlotRewrite& a_rewrite)
 		{
 			auto& order = a_context.State<DecalOrder>();
-			// A rewritten decal may have moved in the scene graph.
+			// A rewritten decal may have moved in the scene graph, or have other ranges now, which its slot count follows.
 			if (a_rewrite.written && order.memberDecals.contains(a_slot))
-				order.decalsChanged.push_back(a_slot);
-			// A decal's slot count follows its ranges.
-			using Context = Api::CoordinatorComponentContext;
-			if (Context::RangeSpanOf(a_rewrite.rangesBefore) != Context::RangeSpanOf(a_rewrite.rangesNow))
 				order.decalsChanged.push_back(a_slot);
 		}
 	}

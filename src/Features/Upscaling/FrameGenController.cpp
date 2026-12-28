@@ -50,9 +50,9 @@ namespace FrameGen
 	PresentationConfig Controller::Presentation(Method a_method)
 	{
 		const auto& upscaling = globals::features::upscaling;
-		// A presentation layer's swap chain has the vsync baked in, so DLSS-G's own vsync limit (SL-VSYNC-011) applies here.
-		const bool dlssgNoVsync = a_method == Method::kDLSSG && !Streamline::GetSingleton()->IsDLSSGVsyncSupported();
-		return { .method = a_method, .hdr = IsHDRActive(), .vsync = upscaling.settings.vsync && !dlssgNoVsync };
+		// A presentation layer's swap chain has the vsync baked in, so DLSS-G's own vsync limit applies here, for the method wanted and
+		// not the one that runs now.
+		return { .method = a_method, .hdr = IsHDRActive(), .vsync = upscaling.settings.vsync && !Upscaling::IsVsyncForcedOff(a_method == Method::kDLSSG) };
 	}
 
 	void Controller::RequestPresentation(Method a_method, const char* a_reason)

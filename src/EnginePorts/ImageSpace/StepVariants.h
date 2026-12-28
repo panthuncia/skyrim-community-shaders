@@ -28,6 +28,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// Two rows of blur effects in the same list, one entry a radius. The full-screen blur and get hit draw with the first.
 		inline constexpr std::uint32_t kFirstBlur = 9;
 		inline constexpr std::uint32_t kFirstBloomBlur = 0x17;
+		inline constexpr std::uint32_t kHdr = 0x1e;  // adaptation and the tonemap
 
 		/** @brief Whether a slot can draw after the tonemap. */
 		constexpr bool AfterTonemap(std::uint32_t a_slot) { return a_slot >= kDepthOfField && a_slot < kCount; }
@@ -85,7 +86,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return static_cast<std::uint16_t>(((a_in & 0x7f) << 8) | (a_out & 0xff));
 		}
 
-		/** @brief The read target an InOut variant names. */
+		/** @brief The read target an InOut variant names. For MenuCopy variants only: MenuParity's bit is not masked. */
 		constexpr std::int32_t InOf(std::uint16_t a_variant) { return a_variant >> 8; }
 
 		/**

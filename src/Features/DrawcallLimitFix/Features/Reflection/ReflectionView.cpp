@@ -1,5 +1,6 @@
 // The water reflection faces' capture and frame start: each face's camera and targets, the faces' pipelines and resources after
-// tree LOD's decision, coverage, and the nodes the update hides. Render thread.
+// tree LOD's decision, coverage, and the nodes the update hides. Render thread, except CullHiddenByUpdate,
+// which runs at a capture point.
 
 #include "Features/DrawcallLimitFix/Features/Reflection/ReflectionView.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"

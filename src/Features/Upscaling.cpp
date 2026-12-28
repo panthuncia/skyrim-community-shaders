@@ -126,12 +126,9 @@ void Upscaling::DrawSettings()
 
 	ImGui::SeparatorText(T(TKEY("display_header"), "Display"));
 	{
-		// SL-VSYNC-011, as the Streamline sample does it: DLSS-G reports whether vsync is usable
-		// while generating, and the toggle is disabled and shown as off only when it says no --
-		// rather than assuming DLSS-G always precludes it.
-		const bool vsyncForcedOff = IsFrameGenerationActive() && GetFrameGenMethod() == FrameGenMethod::kDLSSG &&
-		                            !Streamline::GetSingleton()->IsDLSSGVsyncSupported();
-		if (vsyncForcedOff) {
+		// As the Streamline sample does it: the toggle is disabled and shown as off only when DLSS-G
+		// says that vsync is not usable, rather than assuming DLSS-G always precludes it.
+		if (IsVsyncForcedOff()) {
 			bool effectiveVsync = false;
 			DrawToggleStepper(T(TKEY("vsync"), "Vertical Synchronisation"), &effectiveVsync, /*disabled=*/true);
 			ImGui::SameLine();

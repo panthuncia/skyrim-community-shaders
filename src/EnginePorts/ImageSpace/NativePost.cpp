@@ -105,8 +105,9 @@ namespace RenderGraph::Engine::ImageSpace
 
 			/**
 			* @brief Main::RenderWorld's camera test for the full-screen blur (inlined in AE 107142, SE 100424 calls it), once per render from the
-			* snapshot's main camera: the camera moved when its position or its rotation's diagonal grew by more than kBlurCameraRate relative
-			* to the last render. The test is signed, as the engine's is: a value that falls doesn't count, and the blur's strength matches. The engine runs it only while a_gate holds, and its blur reads the result.
+			* snapshot's main camera. The camera moved when a part of its position, or of its rotation's diagonal, changed by more than
+			* kBlurCameraRate of its last value, in the direction away from zero. A change towards zero does not count, as in the engine, so the
+			* blur's strength matches. The engine runs the test only while a_gate holds, and its blur reads the result.
 			*/
 			void StepBlurCamera(const Snapshot::CameraView* a_camera, bool a_gate)
 			{
@@ -210,7 +211,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 				SetId(a_tonemap, 0, 0.0f);
 				SetId(a_tonemap, 1, a_f.base.hdr.receiveBloomThreshold, white, a_f.filmic ? 1.0f : 0.0f, 0.0f);
-				SetId(a_tonemap, 2, a_f.saturationBoost + a_f.base.cinematic.saturation, 0.0f, a_f.base.cinematic.contrast + a_f.brightnessBoost, a_f.base.cinematic.brightness + a_f.contrastBoost);
+				SetId(a_tonemap, 2, a_f.saturationBoost + a_f.base.cinematic.saturation, 0.0f, a_f.base.cinematic.contrast + a_f.contrastBoost, a_f.base.cinematic.brightness + a_f.brightnessBoost);
 				SetId(a_tonemap, 3, a_f.base.tint.color.red, a_f.base.tint.color.green, a_f.base.tint.color.blue, a_f.base.tint.amount);
 				if (!a_adapt)
 					return;
@@ -857,10 +858,10 @@ namespace RenderGraph::Engine::ImageSpace
 			g.reinhardWhite = At<float>(513492, 391342);
 			g.filmicWhite = At<float>(513494, 391345);
 			g.saturationBoost = At<float>(513472, 391312);
-			g.contrastBoost = At<float>(513467, 391305);
-			g.contrastBoostMap = At<float>(513480, 391324);
-			g.brightnessBoost = At<float>(513470, 391309);
-			g.brightnessBoostMap = At<float>(513478, 391321);
+			g.brightnessBoost = At<float>(513467, 391305);
+			g.brightnessBoostMap = At<float>(513480, 391324);
+			g.contrastBoost = At<float>(513470, 391309);
+			g.contrastBoostMap = At<float>(513478, 391321);
 			g.adaptSpeed = At<float>(513484, 391330);
 			g.adaptStrength = At<float>(513486, 391333);
 			g.menuTimer = At<float>(513482, 391327);
@@ -924,8 +925,8 @@ namespace RenderGraph::Engine::ImageSpace
 			a_in.reinhardWhite = *g.reinhardWhite;
 			a_in.filmicWhite = *g.filmicWhite;
 			a_in.saturationBoost = *g.saturationBoost;
-			a_in.contrastBoost = a_in.worldMap ? *g.contrastBoostMap : *g.contrastBoost;
 			a_in.brightnessBoost = a_in.worldMap ? *g.brightnessBoostMap : *g.brightnessBoost;
+			a_in.contrastBoost = a_in.worldMap ? *g.contrastBoostMap : *g.contrastBoost;
 			a_in.adaptSpeed = *g.adaptSpeed;
 			a_in.adaptStrength = *g.adaptStrength;
 			a_in.bloomBoost = a_in.worldMap ? *g.bloomBoostMap : *g.bloomBoost;

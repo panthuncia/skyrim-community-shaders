@@ -248,7 +248,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	 * @brief The scene node's shadow lights' dimmers as MistMenu's shadow render leaves them (scheme 4 with iLoadingMenuShadowLightFlags set,
 	 * AE 52729): for each active shadow light in order, until four were visible, the camera update (vtable +0x80, AE 108625) sets
 	 * it to 1 when the light's bound sphere is in the camera's frustum and, for a light that fades by distance, (d^2 - r^2) times the
-	 * camera's LOD adjust is below the shadow fade distance (SE 528316, AE 415264); else to 0.
+	 * camera's LOD adjust is below the shadow fade distance (SE 528316, AE 415264); else to 0. A directional light is not listed: its
+	 * draws take it as a plain light (SelectLights), which keeps its own dimmer.
 	 */
 	std::vector<std::pair<const RE::BSLight*, float>> ShadowLightDimmers(const RE::UI3DSceneManager& a_manager, const RE::NiCamera& a_camera)
 	{
@@ -262,7 +263,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		ShadowCameras::FrustumPlanes(camera.viewFrustum, a_camera.world, planes);
 		std::uint32_t visible = 0;
 		for (const auto& light : a_manager.GetRuntimeData().shadowSceneNode->GetRuntimeData().activeShadowLights) {
-			if (!light || !light->light || visible >= kMaxShadowSlices)
+			if (!light || !light->light || light->GetIsDirectionalLight() || visible >= kMaxShadowSlices)
 				continue;
 			const auto* niLight = light->light.get();
 			const float radius = niLight->GetLightRuntimeData().radius.x;
@@ -375,10 +376,14 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (a_in.localMap)
 				return;
 			for (const auto& light : data.activeShadowLights)
-				if (light && light->light && lights(*light)) {
+				if (light && light->light && !light->GetIsDirectionalLight() && lights(*light)) {
 					push(light.get());
 					++a_out.shadow;
 				}
+			// RenderShadowsAndDepth gives a directional light no mask channel, so it is no shadow light of the draw. Those come first.
+			for (const auto& light : data.activeShadowLights)
+				if (light && light->light && light->GetIsDirectionalLight() && lights(*light))
+					push(light.get());
 			for (const auto& light : data.activeLights)
 				if (light && light->light && lights(*light))
 					push(light.get());
@@ -1824,9 +1829,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				return why;
 			if (draw.intoHdrUi && !state.blend)
 				draw.key.variant = kLightingOpaqueVariant;
-			auto* shader = EngineShaders::Lighting();
-			if (!shader)
-				return "no Lighting shader";
 			LightingSceneConstants c = r.constants;
 			c.alphaTestRef = state.alphaRef;
 			// CS's permutation block (Hooks.cpp's shader setup): the raw descriptors, the lookup's runtime bits off the pixel one.
@@ -1855,7 +1857,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					return why;
 			}
 			bool building = false;
-			draw.program = SceneDraws::LightingProgram(draw.key, *shader, &building);
+			draw.program = SceneDraws::LightingProgram(draw.key, &building);
 			if (!draw.program)
 				return building ? kBuilding : "its ORG program cannot be built";
 			if (a_facts.vertex & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::Skinned)) {
@@ -2173,9 +2175,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		NotDrawn DrawUtility(const UtilityView& a_view, const UtilityResult& a_result, const DrawnShape& a_shape, Run& a_run, std::string& a_detail)
 		{
 			const auto& r = a_result;
-			auto* shader = RE::BSUtilityShader::GetSingleton();
-			if (!shader)
-				return "no Utility shader";
 			Draw draw{};
 			draw.shader = Shader::Utility;
 			draw.key.descriptor = r.vertex;
@@ -2209,7 +2208,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					return "its sampler modes have no graph sampler";
 			}
 			bool building = false;
-			draw.program = SceneDraws::UtilityProgram(draw.key, *shader, &building);
+			draw.program = SceneDraws::UtilityProgram(draw.key, &building);
 			if (!draw.program)
 				return building ? kBuilding : "its ORG program cannot be built";
 			if (r.vertex & 0x4u) {
@@ -2401,7 +2400,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				return why;
 		}
 		bool building = false;
-		draw.program = SceneDraws::WaterProgram(draw.key, *r.shader, &building);
+		draw.program = SceneDraws::WaterProgram(draw.key, &building);
 		if (!draw.program)
 			return building ? kBuilding : "its ORG program cannot be built";
 		const auto frame = std::as_bytes(std::span<const float[4]>(a_view.frame, kFrameRows));
@@ -2428,15 +2427,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	void QueueLocalMapPrograms()
 	{
-		// The engine's shader objects pass through EngineDrawPrograms::Get, which reads only the key. Before the engine has made them (CS's
-		// setup can come first), the queue waits for the first menu scene render, which comes before any local map.
-		const RE::BSShader* utility = RE::BSUtilityShader::GetSingleton();
-		const RE::BSShader* lighting = LightingShader();
-		const RE::BSShader* waterShaderObject = WaterShader();
+		// The programs need only their keys. The engine's shader objects tell whether it has made its shaders yet: CS's setup can come
+		// first, and then the queue waits for the first menu scene render, which comes before any local map.
+		const bool shadersMade = RE::BSUtilityShader::GetSingleton() && LightingShader() && WaterShader();
 		auto& state = GetLocalMapQueue();
 		if (state.done)
 			return;
-		if (!utility || !lighting || !waterShaderObject) {
+		if (!shadersMade) {
 			state.pending = true;
 			return;
 		}
@@ -2451,11 +2448,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (MapColours(a_view, { kLocalMapSwapTarget, -1, -1 }, 1, draw) || DescribeStates(draw, a_state))
 				return;
 			if (a_shader == Shader::Utility)
-				SceneDraws::UtilityProgram(draw.key, *utility);
+				SceneDraws::UtilityProgram(draw.key);
 			else if (a_shader == Shader::Lighting)
-				SceneDraws::LightingProgram(draw.key, *lighting);
+				SceneDraws::LightingProgram(draw.key);
 			else
-				SceneDraws::WaterProgram(draw.key, *waterShaderObject);
+				SceneDraws::WaterProgram(draw.key);
 			++queued;
 		};
 		using UF = SIE::ShaderCache::UtilityShaderFlags;

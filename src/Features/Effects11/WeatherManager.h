@@ -14,7 +14,7 @@ public:
 
 	struct WeatherEntry
 	{
-		std::string fileName;
+		std::string fileName;  ///< below the preset's folder (PresetPath::NameInside)
 		std::vector<uint32_t> weatherIDs;
 	};
 
