@@ -40,9 +40,15 @@ EngineFix::Result AutoDynamicResolutionFix::Install()
 			continue;
 		RemoveCall(GetName(), "Main::DrawFrame's auto-scale call", drawFrame + offset + ApplyCallOffset);
 		logger::info("[Engine Fixes] {}: removed the auto-scale step at Main::DrawFrame+{:#x}", GetName(), offset + ApplyCallOffset);
-		return removedSetDrs ? Result::Applied : Refuse("Main::DrawFrame no longer calls Main::SetDRS at +0x2D; another mod changed it");
+		if (removedSetDrs)
+			return Result::Applied;
+		logger::warn("[Engine Fixes] {} partly applied: Main::DrawFrame no longer calls Main::SetDRS at +0x2D; another mod changed it", GetName());
+		return Result::Refused;
 	}
-	return Refuse("Main::DrawFrame's auto-scale step not found; bEnableAutoDynamicResolution is still cleared");
+	if (!removedSetDrs)
+		return Refuse("Main::DrawFrame's dynamic resolution call and auto-scale step not found; bEnableAutoDynamicResolution is still cleared");
+	logger::warn("[Engine Fixes] {} partly applied: the dynamic resolution call is removed, but Main::DrawFrame's auto-scale step was not found; bEnableAutoDynamicResolution is still cleared", GetName());
+	return Result::Refused;
 }
 
 EngineFix::Result AutoDynamicResolutionIniFix::Install()
