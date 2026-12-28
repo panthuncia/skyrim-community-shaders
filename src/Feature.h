@@ -422,7 +422,7 @@ public:
 	 * @param frameCallback For a frame callback: the one it is, so that features without it are passed over, with no zone.
 	 */
 	template <typename Func>
-	static inline void ForEachLoadedFeature([[maybe_unused]] std::string_view methodName, Func&& callback, bool FrameCallbacks::*frameCallback = nullptr)
+	static inline void ForEachLoadedFeature([[maybe_unused]] std::string_view methodName, Func&& callback, bool FrameCallbacks::* frameCallback = nullptr)
 	{
 		for (auto* feature : GetFeatureList()) {
 			if (!feature->loaded || (frameCallback && !(feature->frameCallbacks.*frameCallback)))

@@ -414,7 +414,7 @@ void Streamline::CaptureFSRFrameGenState()
 		// frame prepared for another one means that order broke.
 		if (state.foreignPreparedFrames != 0)
 			RenderGraph::Fatal("frame generation", fmt::format("FSR-FG presented {} frame(s) with another frame's prepared inputs; the native submission order broke",
-				state.foreignPreparedFrames));
+													   state.foreignPreparedFrames));
 		// Report every change in the presented count: a periodic sample cannot tell a steady 1 from
 		// a 2 that briefly fell to 1 between samples, so it would hide generation dropping out.
 		static uint32_t s_fsrLastPresented = UINT32_MAX;

@@ -50,8 +50,8 @@ public:
 	// Guarded by shaderDefinesMutex; read it through GetDefinesString().
 	std::string shaderDefinesString = "";
 	DefinesPtr shaderDefines = std::make_shared<const Defines>();  // the user's defines, then the feature defines; needed to avoid dangling pointers
-	Defines userShaderDefines;  // parsed from shaderDefinesString
-	std::vector<std::string> featureShaderDefines;  // set by features through SetFeatureDefine()
+	Defines userShaderDefines;                                     // parsed from shaderDefinesString
+	std::vector<std::string> featureShaderDefines;                 // set by features through SetFeatureDefine()
 	// Guarded by shaderDefinesMutex. Moves when shaderDefines changes; each revision's list is kept (GetDefinesAt).
 	std::uint64_t shaderDefinesRevision = 1;
 	std::vector<DefinesPtr> shaderDefinesHistory{ shaderDefines };  // index: revision - 1

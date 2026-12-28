@@ -33,7 +33,7 @@ namespace
 		{
 			Timer* local;
 			Timer** heap;
-		};                   // 08
+		};  // 08
 		std::uint32_t size;  // 10
 		std::uint32_t pad14;
 

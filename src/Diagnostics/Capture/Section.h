@@ -47,8 +47,8 @@ namespace Diagnostics::Capture
 	enum Order : int
 	{
 		// AsPlayed.
-		kOrderRings = -1000,        // each ring is cut to the start before anything else runs: it goes on while the worker writes
-		kOrderFrame = -10,          // before every section that disturbs the frames
+		kOrderRings = -1000,  // each ring is cut to the start before anything else runs: it goes on while the worker writes
+		kOrderFrame = -10,    // before every section that disturbs the frames
 		// Contents.
 		kOrderFrameContents = -5,   // takes the anchor frame, which the screen and mesh sections need
 		kOrderScreen = 0,           // after frame/contents
@@ -57,11 +57,11 @@ namespace Diagnostics::Capture
 		kOrderEngineWaits = 100,    // after every section that holds the window's start for seconds
 		kOrderGpuTiming = 1000,     // last: the window's frames are timed without the other sections' passes
 		// Window.
-		kOrderReports = -100,       // first: puts the reports so far into the log, before the others look
-		kOrderTelemetry = -90,      // after the reports
+		kOrderReports = -100,   // first: puts the reports so far into the log, before the others look
+		kOrderTelemetry = -90,  // after the reports
 		kOrderDefault = 0,
 		// Finish.
-		kOrderIntelCode = 10,       // after the Intel counters, whose measurement it waits for
+		kOrderIntelCode = 10,  // after the Intel counters, whose measurement it waits for
 	};
 
 	struct Section
