@@ -770,7 +770,9 @@ namespace Simulation::Lane
 				// With few CPUs the tail takes them from the main, render and copy group threads, and the main rate falls (by about a
 				// quarter at 4 CPUs). Below 8 the lane step is joined inside its pass.
 				DWORD_PTR processMask = 0, systemMask = 0;
-				const auto cpus = ::GetProcessAffinityMask(::GetCurrentProcess(), &processMask, &systemMask) ? std::popcount(static_cast<std::uint64_t>(processMask)) : 0;
+				// The mask is 0 for a process with threads in several processor groups, which has more than 64 CPUs to run on.
+				(void)::GetProcessAffinityMask(::GetCurrentProcess(), &processMask, &systemMask);
+				const int cpus = processMask ? std::popcount(static_cast<std::uint64_t>(processMask)) : static_cast<int>(::GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
 				if (cpus < kMinCpus) {
 					logger::info("[Lane] tail: {} CPUs (fewer than {}); the lane step is joined inside the lane pass", cpus, kMinCpus);
 					return false;

@@ -152,7 +152,7 @@ namespace DCLF::Integrations::LightLimitFix::ParticleSprites
 		bool HidesSprites()
 		{
 			const auto& feature = globals::features::lightLimitFix;
-			return feature.loaded && feature.settings.EnableParticleLights && feature.settings.EnableParticleLightsCulling;
+			return feature.loaded && feature.settings.EnableParticleLights.Adopted() && feature.settings.EnableParticleLightsCulling.Adopted();
 		}
 
 		std::shared_ptr<void> MakeSpriteState() { return std::make_shared<SpriteState>(); }

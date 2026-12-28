@@ -427,6 +427,17 @@ void TruePBR::RestoreDefaultSettings()
 
 #undef I18N_KEY_PREFIX
 
+namespace
+{
+	/** @brief The row of Drawcall Limit Fix's table that a_data makes. */
+	TruePBR::HybridMaterial RowOf(const TruePBR::PBRMaterialObjectData& a_data)
+	{
+		const auto& g = a_data.glintParameters;
+		return { a_data.baseColorScale, a_data.roughness, a_data.specularLevel, g.enabled, {},
+			{ g.screenSpaceScale, 40.f - g.logMicrofacetDensity, g.microfacetRoughness, g.densityRandomization } };
+	}
+}
+
 void TruePBR::SetupResources()
 {
 	SetupTextureSetData();
@@ -434,8 +445,12 @@ void TruePBR::SetupResources()
 	if (pbrMaterialObjects.empty())
 		SetupMaterialObjectData();
 
+	if (pbrMaterialObjects.empty())
+		return;
+	auto rows = std::make_shared<HybridMaterials>(pbrMaterialObjects.size());
 	for (const auto& [editorId, data] : pbrMaterialObjects)
-		UpdateMaterialObjectBinding(data);
+		(*rows)[data.bindingIndex] = RowOf(data);
+	hybridMaterials.store(std::move(rows));
 }
 
 void TruePBR::Prepass()
@@ -497,12 +512,10 @@ const RE::BSFixedString& TruePBR::GetMaterialObjectKey() const
 
 void TruePBR::UpdateMaterialObjectBinding(const PBRMaterialObjectData& data)
 {
-	const auto& g = data.glintParameters;
 	const auto held = hybridMaterials.load();
 	auto next = held ? std::make_shared<HybridMaterials>(*held) : std::make_shared<HybridMaterials>();
 	next->resize(pbrMaterialObjects.size());
-	(*next)[data.bindingIndex] = { data.baseColorScale, data.roughness, data.specularLevel, g.enabled, {},
-		{ g.screenSpaceScale, 40.f - g.logMicrofacetDensity, g.microfacetRoughness, g.densityRandomization } };
+	(*next)[data.bindingIndex] = RowOf(data);
 	hybridMaterials.store(std::move(next));
 }
 

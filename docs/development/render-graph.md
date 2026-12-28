@@ -124,7 +124,7 @@ client's key.
 
 ### Engine draws the graph takes over
 
-The engine's context keeps every bind and drops every draw and dispatch (`src/EnginePorts/Flush/Flush.h`), so work no client takes is not drawn. Each
+The engine's context keeps every bind and drops every draw and dispatch (`src/EnginePorts/DrawCensus/DrawCensus.h`), so work no client takes is not drawn. Each
 dropped draw is logged once per caller. `CS_ORG_ENGINE_DRAW_TAP=1` makes it a tap error. A game draw outside the engine's known draw functions is one
 already (`CS_ORG_ENGINE_CENSUS_TAP=0` logs it instead).
 

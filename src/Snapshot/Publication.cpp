@@ -609,8 +609,10 @@ namespace Snapshot
 				const bool interfaceInline = static_cast<const Routed::FramePayload*>(a_fresh->nativeFrame.get())->interfaceInline;
 				// The cadence test mode's dropped update is never published: its events go to the next one's.
 				if (!a_renders) {
-					if (Game().dropped)
+					if (Game().dropped) {
+						a_fresh->events.MergeOlder(Game().dropped->events);
 						Routed::Superseded(*Game().dropped, *a_fresh);
+					}
 					Retire::LetGo(std::exchange(Game().dropped, std::move(a_fresh)));
 					return;
 				}

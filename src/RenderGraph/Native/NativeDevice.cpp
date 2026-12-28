@@ -129,6 +129,8 @@ namespace RenderGraph::Engine::Native
 		/**
 		 * @brief Enables the features CS's and other plugins' shaders may use: every supported core feature except
 		 * robustBufferAccess and sparse binding, plus null descriptors and the graph's requested Vulkan 1.2 features.
+		 * robustImageAccess, the capture replay of buffer addresses and multi-device addresses are on with the rest. Nothing here
+		 * needs them, and what they cost has not been measured.
 		 */
 		struct FeatureHook
 		{

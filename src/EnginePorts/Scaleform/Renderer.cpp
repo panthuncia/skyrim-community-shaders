@@ -853,7 +853,7 @@ namespace RenderGraph::Engine::Scaleform
 		}
 
 		/**
-		 * @brief PushRenderTarget, CS's port of SE 82887: the frame is saved and the target becomes current, then the
+		 * @brief PushRenderTarget, in place of the engine's (SE 82887): the frame is saved and the target becomes current, then the
 		 * D3D1x push's vtable calls are made the same way (a camera for the target's frame through GFx's MakeViewAndPersp3D, then
 		 * SetView3D, SetPerspective3D and no world matrix), so the stream gets the same commands.
 		 */
@@ -898,7 +898,7 @@ namespace RenderGraph::Engine::Scaleform
 		}
 
 		/**
-		 * @brief PopRenderTarget, CS's port of SE 82882: a pooled target lets its depth-stencil go (the flag
+		 * @brief PopRenderTarget, in place of the engine's (SE 82882): a pooled target lets its depth-stencil go (the flag
 		 * PushTempRenderTarget set), the saved target becomes current again and its 3D matrices are set back through the slots.
 		 */
 		void PopRenderTarget(void* a_renderer)

@@ -1,4 +1,3 @@
-// volk must precede every Vulkan header in this translation unit.
 #include "Snapshot/Holders.h"
 
 #include "TextureStreaming/GraphWindows.h"

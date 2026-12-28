@@ -173,14 +173,33 @@ namespace RenderGraph::Engine::Targets
 
 		/**
 		* @brief How the engine sizes one axis of a target, learned from its own set when another plugin sizes the target unlike the
-		* stock engine (HDLocalMap makes the local map full size): the screen's side shifted right by shift, or a fixed size.
+		* stock engine (HDLocalMap makes the local map full size): the screen's side shifted right, a fixed size, or, when neither gives
+		* every size it was seen at, the proportion it had to the screen the game started with.
 		*/
 		struct AxisRule
 		{
-			bool fixed = false;
-			std::uint32_t value = 0;  // the shift, or the fixed size
+			enum class Kind : std::uint8_t
+			{
+				Shift,
+				Fixed,
+				Proportion,
+			};
+			Kind kind = Kind::Shift;
+			std::uint32_t value = 0;  // the shift, the fixed size, or the size at a screen side of `screen`
+			std::uint32_t screen = 1;
 
-			std::uint32_t For(std::uint32_t a_side) const { return fixed ? value : a_side >> value; }
+			/** @brief The size for a screen side of a_side. A proportion is rounded to the nearest texel, so `screen` itself gives `value`. */
+			std::uint32_t For(std::uint32_t a_side) const
+			{
+				switch (kind) {
+				case Kind::Fixed:
+					return value;
+				case Kind::Proportion:
+					return static_cast<std::uint32_t>((std::uint64_t(a_side) * value + screen / 2) / screen);
+				default:
+					return a_side >> value;
+				}
+			}
 		};
 
 		/** @brief A learned size for one target; unset (the stock rule) when learned is false. */
@@ -188,6 +207,9 @@ namespace RenderGraph::Engine::Targets
 		{
 			bool learned = false;
 			AxisRule width, height;
+
+			/** @brief Whether it is only certain at the screen the game started with. */
+			bool Estimated() const { return learned && (width.kind == AxisRule::Kind::Proportion || height.kind == AxisRule::Kind::Proportion); }
 		};
 
 		struct SetState

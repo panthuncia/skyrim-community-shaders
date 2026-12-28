@@ -1,6 +1,6 @@
 #include "Features/DrawcallLimitFix/Features/MenuViews/PluginMapScenes.h"
 
-#include "EnginePorts/Flush/Flush.h"
+#include "EnginePorts/DrawCensus/DrawCensus.h"
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/Tripwire/ForeignDraws.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
@@ -172,7 +172,7 @@ namespace DCLF::Features::MenuViews::PluginMapScenes
 		stl::detour_thunk<EndRenderer>(REL::RelocationID(16093, 16334));
 		if (!MakeRenderer::func.address() || !EndRenderer::func.address())
 			::RenderGraph::Fatal("menu views", "a detour of the local map renderer's constructor or destructor did not attach");
-		::RenderGraph::Engine::Flush::SetForeignSubmit(&TakeSubmit);
+		::RenderGraph::Engine::DrawCensus::SetForeignSubmit(&TakeSubmit);
 		::RenderGraph::Engine::ImageSpace::SetForeignLocalMap(&TakeEffect);
 	}
 }
