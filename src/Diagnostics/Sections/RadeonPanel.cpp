@@ -326,9 +326,10 @@ namespace Diagnostics::Sections::Radeon
 			}
 		}
 
-		/** @brief Reads the tool's output until it exits: into cli.log, the kept tail, and the state. Its own thread. */
+		/** @brief Reads the tool's output until it exits: into cli.log, the kept tail, and the state. A thread of its own: it blocks in a pipe read for the session. */
 		void ReadOutput()
 		{
+			SetThreadDescription(GetCurrentThread(), L"CS AMD capture tool output");
 			auto& tool = Get();
 			std::ofstream log(tool.dir / "cli.log", std::ios::binary);
 			std::string pending;
