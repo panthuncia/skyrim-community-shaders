@@ -286,6 +286,8 @@ namespace FrameAnchors
 			std::map<std::string, std::shared_ptr<EngineImport>, std::less<>> imports;  // by graph id. Ids of one image share an entry
 			std::vector<std::weak_ptr<EngineImport>> loose;                             // the owners of ShareImage's slots no id names
 			std::uint64_t serial = 0;                                                   // bumped by every Publish
+			// The atomic shared_ptrs here are written when a build attaches or a stage's key changes, not in each frame, so the short lock in
+			// MSVC's version does not matter.
 			std::atomic<std::shared_ptr<const Snapshot>> snapshot;
 			// The stages with an epoch in the frame: all of them once AddToFrame ran.
 			std::array<bool, kDeclared> declaredEpochs{};

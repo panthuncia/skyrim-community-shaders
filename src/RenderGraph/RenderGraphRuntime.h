@@ -65,7 +65,7 @@ public:
 	*  segment and includes it in its revision. */
 	enum class Segment : std::uint32_t
 	{
-		// Drawcall Limit Fix's epochs. Features/DrawcallLimitFix/Schedule/Frame.cpp lists the passes of each.
+		// The scene renderer's slots of the frame. This header knows no more of the renderer than their names and order: Features/DrawcallLimitFix/Schedule/Frame.cpp lists the passes of each.
 		ZPrepass,          // the main view's depth, after the shadow maps and the depth clear. The first-person depth goes in after it
 		MainOpaque,        // the opaque world's G-buffer, after the Prepass clients and the sky
 		ShadowView,        // every shadow view's casters, before the main depth

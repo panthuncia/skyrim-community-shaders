@@ -184,13 +184,13 @@ public:
 	 */
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() { return {}; }
 
-	/** @brief Allocates GPU resources (textures, buffers) needed by this feature. */
+	/** @brief Once, on the game thread, when the device and the render graph exist. Set the feature's graph port up here. A failure is fatal. */
 	virtual void SetupResources() {}
-	// All loaded features have finished allocating resources.
+	/** @brief As SetupResources, after every loaded feature's. */
 	virtual void PostSetupResources() {}
 	virtual void ModifySharedLighting(SharedLighting&) {}
 
-	/** @brief Releases and recreates transient state (e.g. on resolution change). */
+	/** @brief Render thread, after each present: the feature's state of the frame that was just shown. */
 	virtual void Reset() {}
 
 	virtual void DrawSettings() {}
@@ -211,13 +211,17 @@ public:
 	};
 	FrameCallbacks frameCallbacks;  // set from the feature's type when GetFeatureList is made
 
-	/** @brief Per-frame work executed before the reflections pass. */
+	// The three below run on the render thread, once per render, just before the anchor of the same name (FrameAnchors.h). A render can
+	// repeat or skip a game update (Snapshot::GameStep). They are for CPU work, such as filling a list the client's commit reads. GPU work
+	// is a render graph pass (docs/new-feature-template): a draw or dispatch made here on the engine's context is dropped.
+
+	/** @brief Before the frame's reflection cubemap faces. */
 	virtual void ReflectionsPrepass() {}
 
-	/** @brief Per-frame work executed before the main rendering pass. */
+	/** @brief After the Z-prepass and before the G-buffer. */
 	virtual void Prepass() {}
 
-	/** @brief Per-frame work after shadow rendering and before Prepass. */
+	/** @brief After the shadow maps and before the Z-prepass. */
 	virtual void EarlyPrepass() {}
 
 	/**
@@ -232,10 +236,10 @@ public:
 	 */
 	virtual void GenerateShaderPermutations(RE::BSShader*) {}
 
-	/** @brief Called during SKSE Load -- earliest hook point, only for critical hooks like D3D. */
+	/** @brief Main thread, at SKSE's Load: the earliest point, only for critical hooks like D3D. */
 	virtual void Load() {}
 
-	/** @brief Called after all game data files have been loaded. */
+	/** @brief Main thread, after the game's data files are loaded. */
 	virtual void DataLoaded() {}
 
 	/**
@@ -247,13 +251,13 @@ public:
 	/** @brief Main thread, render thread parked: the game has loaded its forms again. Their IDs may have changed. */
 	virtual void FormsReloaded() {}
 
-	/** @brief Invalidates session state before loading a save or on starting a new game. */
+	/** @brief Main thread, before a save loads or a new game starts: forget the session. */
 	virtual void GameReset() {}
 
-	/** @brief Called after loading an existing save. */
+	/** @brief Main thread, after a save has loaded. */
 	virtual void GameLoaded() {}
 
-	/** @brief Called after all SKSE plugins have finished PostLoad. */
+	/** @brief Main thread, after every SKSE plugin finished PostLoad. */
 	virtual void PostPostLoad() {}
 
 	/**
