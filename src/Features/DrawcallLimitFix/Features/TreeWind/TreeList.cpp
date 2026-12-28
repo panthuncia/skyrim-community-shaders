@@ -12,8 +12,8 @@ namespace DCLF::Features::TreeWind::TreeList
 {
 	namespace
 	{
-		constexpr Engine::Offset kListLoop{ { 27094 }, { 26498 } };                  // FUN_140437e50(manager, process): the tree list's loop
-		constexpr Engine::Offset kListLoopCall{ { 27093, 0xb1 }, { 26497, 0xb6 } };  // its call in FUN_140437d40 (the manager's update, Main::Update 0x140646176)
+		constexpr Engine::Offset kListLoop{ { 27094 }, { 26498 } };                  // (manager, process): the tree list's loop
+		constexpr Engine::Offset kListLoopCall{ { 27093, 0xb1 }, { 26497, 0xb6 } };  // its call in the manager's update
 
 		struct ListLoop
 		{

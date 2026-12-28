@@ -1,7 +1,7 @@
 // The first-person view's per-frame setup and its view callbacks. Render thread.
 //
-// The skeleton's members draw with the camera the engine sets up for first person (FUN_1414cb020), in world space.
-// The engine moves the root to the origin around its own draws (FUN_1414ce9d0). DCLF never reads the skeleton then,
+// The skeleton's members draw with the camera the engine sets up for first person (AE 107123), in world space.
+// The engine moves the root to the origin around its own draws (AE 107150). DCLF never reads the skeleton then,
 // because FrameValues takes its rows and palettes at the frame's start.
 
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPersonView.h"
@@ -44,7 +44,7 @@ namespace DCLF::Features::FirstPerson
 			return node && SceneRenderer::Engine::At<float>(node, 0x100) == 0.0f && (SceneRenderer::Engine::At<std::uint8_t>(node, 0x153) & 0xF) != 6;
 		}
 
-		// Recomputes Main::Draw's first-person flag (cVar23, AE 0x1406444b0). The root's bit is the update's snapshot's, taken before
+		// Recomputes Main::Draw's first-person flag (AE 36559). The root's bit is the update's snapshot's, taken before
 		// the water update hides the root (which runs in the capture). The camera check reads the current state at
 		// PlayerCamera +0x28, not the free camera at +0xD0. Game half.
 		bool FirstPersonLatch()
@@ -62,7 +62,7 @@ namespace DCLF::Features::FirstPerson
 			return latch;
 		}
 
-		// The colour targets are kMAIN and the motion vectors, as FUN_1414cb6d0 binds them. The depth is kPOST_ZPREPASS_COPY's DSV
+		// The colour targets are kMAIN and the motion vectors, as the engine (AE 107129) binds them. The depth is kPOST_ZPREPASS_COPY's DSV
 		// format from CS's target set, not the renderer's table, which a resize rewrites. Returns true when they changed.
 		bool CaptureFirstPersonTargets(const TargetFormats& a_formats)
 		{
@@ -230,7 +230,7 @@ namespace DCLF::Features::FirstPerson
 
 	void CullHiddenSkeleton(Api::CullHiddenNodes& a_nodes)
 	{
-		// Main::Draw (AE 0x1406444b0) keeps the skeleton hidden for every view except its own first-person draw.
+		// Main::Draw (AE 36559) keeps the skeleton hidden for every view except its own first-person draw.
 		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
 			const RE::NiAVObject* thirdPerson = player->Get3D(false);
 			const RE::NiAVObject* firstPerson = player->Get3D(true);

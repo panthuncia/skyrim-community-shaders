@@ -143,7 +143,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			a_slot = a_value;
 		}
 
-		/** @brief GTexture's and GRenderTarget's CallHandlers (SE 0x1410344b0): each change handler's OnChange(renderer, event). */
+		/** @brief GTexture's and GRenderTarget's CallHandlers (SE 86490): each change handler's OnChange(renderer, event). */
 		void CallHandlers(std::uint8_t a_multiple, void* a_handlers, void* a_renderer, std::int32_t a_event)
 		{
 			using OnChange = void (*)(void*, void*, std::int32_t);
@@ -316,7 +316,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		}
 
 		/**
-		 * @brief InitTexture (slot 1, SE 0x140f602c0): the image's top level, converted as the D3D1x renderer converts it. The UI's
+		 * @brief InitTexture (slot 1, SE 82865): the image's top level, converted as the D3D1x renderer converts it. The UI's
 		 * samplers read no other level.
 		 */
 		bool TextureInit(Texture* a_self, const RE::GImageBase* a_image, std::uint32_t)
@@ -379,7 +379,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return true;
 		}
 
-		/** @brief InitDynamicTexture (slot 2, SE 0x140f5f4f0): a texture filled with 0x40, mappable or a render target by usage. */
+		/** @brief InitDynamicTexture (slot 2, SE 82859): a texture filled with 0x40, mappable or a render target by usage. */
 		bool TextureInitDynamic(Texture* a_self, std::int32_t a_width, std::int32_t a_height, std::uint32_t a_format, std::int32_t a_mipmaps, std::uint32_t a_usage)
 		{
 			a_self->made = static_cast<std::uint8_t>(TextureMade::Dynamic);
@@ -422,7 +422,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		}
 
 		/**
-		 * @brief Update (slot 3, SE 0x140f63b10): each rectangle of a_image into the level, as an upload in stream order.
+		 * @brief Update (slot 3, SE 82940): each rectangle of a_image into the level, as an upload in stream order.
 		 * The glyph cache writes through it.
 		 */
 		void TextureUpdate(Texture* a_self, std::int32_t a_level, std::int32_t a_count, const RE::GTexture::UpdateRect* a_rects, const RE::GImageBase* a_image)
@@ -554,7 +554,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		}
 
 		/**
-		 * @brief InitTexture from a D3D11 texture (slot 12, SE 0x140f601d0). An engine texture is kept with a reference and gets a
+		 * @brief InitTexture from a D3D11 texture (slot 12, SE 82864). An engine texture is kept with a reference and gets a
 		 * view. Another plugin's texture lives on the side device (ForeignDraws), which native cannot read, so the texture is a
 		 * native copy of its contents instead: plugins that draw their own icons (PNG icon injectors) make them once from a file.
 		 */
@@ -633,7 +633,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return a_self;
 		}
 
-		/** @brief InitRenderTarget(target, depth, stencil) (slot 1, SE 0x140f5f920): the depth is the stencil texture when no depth is given. */
+		/** @brief InitRenderTarget(target, depth, stencil) (slot 1, SE 82861): the depth is the stencil texture when no depth is given. */
 		bool TargetInit(RenderTarget* a_self, RE::GTexture* a_target, RE::GTexture* a_depth, RE::GTexture* a_stencil)
 		{
 			a_self->rtv = nullptr;
@@ -649,7 +649,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			return true;
 		}
 
-		/** @brief InitRenderTarget with the engine's views (slot 7, SE 0x140f5faa0): borrowed, as the D3D1x renderer keeps them. */
+		/** @brief InitRenderTarget with the engine's views (slot 7, SE 82862): borrowed, as the D3D1x renderer keeps them. */
 		bool TargetInitViews(RenderTarget* a_self, void* const* a_views)
 		{
 			a_self->rtv = static_cast<ID3D11RenderTargetView*>(a_views[0]);

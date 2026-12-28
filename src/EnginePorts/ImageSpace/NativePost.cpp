@@ -65,27 +65,27 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		namespace
 		{
-			// Code constants of the engine's formulas (AE .rdata, read in Ghidra).
-			constexpr float kFilmicBias = 0.004f;         // 0x141ad2814
-			constexpr float kFilmicA = 6.2f;              // 0x141abb4c0
-			constexpr float kFilmicB = 0.5f;              // 0x141ad285c
-			constexpr float kFilmicC = 1.7f;              // 0x14179b0e4
-			constexpr float kFilmicD = 0.06f;             // 0x141abb4b8
-			constexpr float kFilmicPower = -2.2f;         // 0x141abb4c4
-			constexpr float kAdaptRate = 0.01f;           // 0x141ad2818
-			constexpr float kAdaptFrames = 30.0f;         // 0x141ad28e0
+			// Code constants of the engine's formulas (AE's).
+			constexpr float kFilmicBias = 0.004f;
+			constexpr float kFilmicA = 6.2f;
+			constexpr float kFilmicB = 0.5f;
+			constexpr float kFilmicC = 1.7f;
+			constexpr float kFilmicD = 0.06f;
+			constexpr float kFilmicPower = -2.2f;
+			constexpr float kAdaptRate = 0.01f;
+			constexpr float kAdaptFrames = 30.0f;
 			constexpr float kAdaptMaxStep = 1.0f / 6.0f;  // the engine's longest update (BSTimer's clamp after a load)
-			constexpr float kBlurCentre = 7.0f;           // 0x1417a6970
-			constexpr float kDofNoRange = -1.0e8f;        // 0x141abf108
+			constexpr float kBlurCentre = 7.0f;
+			constexpr float kDofNoRange = -1.0e8f;
 			// The depth of field's compute blur shaders' thread groups (ISBlurCS.hlsl's GRIDSIZE_X and GRIDSIZE_Y for 112 and 113).
 			constexpr std::uint32_t kDofGridX = 480, kDofGridY = 270;
-			constexpr float kGetHitTurn = 0.0017453278f;  // 0x141ac58d0: the timer to the double vision's angle (SE: / 3600 * 2 pi)
-			constexpr float kGetHitRadius = 2.0f;         // 0x141ad288c: get hit's blurs take radius 2's weights
-			constexpr float kWorldMapTexel = 0.5f;        // 0x141ad285c: the world map's texel row scale
+			constexpr float kGetHitTurn = 0.0017453278f;  // the timer to the double vision's angle (SE: / 3600 * 2 pi)
+			constexpr float kGetHitRadius = 2.0f;         // get hit's blurs take radius 2's weights
+			constexpr float kWorldMapTexel = 0.5f;        // the world map's texel row scale
 
 			static_assert(sizeof(GameInputs::data) == kDataEnd - kDataFirst);
 
-			/** @brief The full-screen blur's reset camera values (AE 0x142029cd8): Main::RenderWorld stores them when there is no world camera. */
+			/** @brief The full-screen blur's reset camera values (AE 388561): Main::RenderWorld stores them when there is no world camera. */
 			constexpr float kBlurCameraReset = 1.0f;
 
 			/** @brief The effect in the manager's slot a_slot, or 0. */
@@ -500,7 +500,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 			/**
 			* @brief The depth of field (ImageSpaceEffectDepthOfField::Render and UpdateParams, AE 107385 and 107388; the underwater form
-			* 0x1414e5610): the downsample, the compute blur and the composites its step flags turn on. SlotGap says which flags it draws.
+			* AE 107391): the downsample, the compute blur and the composites its step flags turn on. SlotGap says which flags it draws.
 			*/
 			std::vector<NativeStep> DofSteps(const ImageSpaceFrame& a_f, bool a_ldr)
 			{
@@ -541,7 +541,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto& fog = a_f.underwaterFog;
 				if (flags[0]) {
 					// The downsample's rows (the end of UpdateParams, skipped in the underwater override): the source's texel size and the
-					// four taps of its Setup (0x142033bb0).
+					// four taps of its Setup (AE 391299).
 					auto down = SlotStep(3, a_ldr, E::ISHDRDownSample4);
 					const auto [w, h] = InputExtent(down.key, 0);
 					SetId(down.rows, 0, 1.0f);
@@ -771,8 +771,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief A menu scene's ImageSpace data in a_data: a_override as ImageSpaceManager's copy (AE 0x141482ba0: clear
-			* 0x1414cab10, copy 0x1414cab40, clear) and finish (AE 0x141482c90, 0x1414cabb0) make it, in their float operations. Data 0x6C to
+			* @brief A menu scene's ImageSpace data in a_data: a_override as ImageSpaceManager's copy (AE 105687: clear
+			* AE 107113, copy AE 107114, clear) and finish (AE 105690, AE 107115) make it, in their float operations. Data 0x6C to
 			* 0x83 keep what a_data held (the HDR effect reads none of it).
 			*/
 			void MenuData(const MenuOverride& a_override, std::array<float, 37>& a_data)
@@ -797,12 +797,12 @@ namespace RenderGraph::Engine::ImageSpace
 					a_data[33 + i] = a_data[16 + i];
 			}
 
-			/** @brief A menu scene's HDR steps from a_source into a_final: the world HDR effect's, from a_data with the adaptation reset (AE 0x1414d13c0). */
+			/** @brief A menu scene's HDR steps from a_source into a_final: the world HDR effect's, from a_data with the adaptation reset (AE 107184). */
 			std::vector<NativeStep> MenuHdrSteps(const ImageSpaceFrame& a_frame, PostState& a_state, std::int32_t a_source, std::int32_t a_final, std::uint32_t a_levels)
 			{
 				a_state.adapted = false;
 				a_state.resetPending = false;
-				// The menu render swaps the framebuffer range for 1 around its draws (AE 0x140972590: 414582 and 414583 from constants), which
+				// The menu render swaps the framebuffer range for 1 around its draws (AE 52727: 414582 and 414583 from constants), which
 				// the bloom blur's rows read.
 				auto frame = a_frame;
 				frame.range = 1.0f;
@@ -1009,7 +1009,7 @@ namespace RenderGraph::Engine::ImageSpace
 			if (const auto radial = EffectAt(5))
 				if (const auto* list = Field<RE::ImageSpaceEffect* const*>(radial, 0x18); list && list[0])
 					a_in.radialEffect = effectAmong({ Effects::ISRadialBlur, Effects::ISRadialBlurMedium, Effects::ISRadialBlurHigh }, list[0]);
-			// The world map (slot 0) draws the one shader its Setup picked (AE 0x1414fdb70: with or without the sky blur).
+			// The world map (slot 0) draws the one shader its Setup picked (AE 107801: with or without the sky blur).
 			a_in.worldMapEffect = -1;
 			if (const auto map = EffectAt(0)) {
 				if (const auto* list = Field<RE::ImageSpaceEffect* const*>(map, 0x18); list && list[0])

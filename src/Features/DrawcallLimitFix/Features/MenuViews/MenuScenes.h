@@ -64,7 +64,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		MenuDepth,    // a menu model's depth pass (UI3DSceneManager::Render's StartAccumulating, with keepDepth)
 		MenuColour,   // its colour pass (UI3DSceneManager::Render's SubmitAccumulator)
 		MenuShadow,   // the loading screen model's shadow maps (UI3DSceneManager::Render's call that renders its shadow lights)
-		// The world's membrane passes (the main pass's membrane group, FUN_1414b3d50): enchantment glows, hit shaders, Detect Life. CS
+		// The world's membrane passes (the main pass's membrane group, AE 106587): enchantment glows, hit shaders, Detect Life. CS
 		// computes them too (Native::RenderWorldMembranes), because DCLF's objects never reach the engine's accumulator.
 		WorldMembrane,
 		// The same passes on the first-person arms and what they hold, between first person's opaque and blended draws (the first-person
@@ -365,7 +365,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			GeometryPort::Units a_units = GeometryPort::Units::Scene);
 
 		/**
-		 * @brief A root of the local map's culls. A cell's node children (FUN_140243ea0) are culled by the frustum (cull mode 3) from their
+		 * @brief A root of the local map's culls. A cell's node children (AE 16343) are culled by the frustum (cull mode 3) from their
 		 * children down, shown whatever their hidden flag and their stale bound. The other roots take the local map process's own mode,
 		 * which keeps every object outside hidden subtrees.
 		 */
@@ -381,7 +381,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			RE::NiCamera* camera = nullptr;
 			RE::NiAVObject* fogRoot = nullptr;  // renderer +0x30358, culled into the fog of war batch
 			bool fogOfWar = false;              // the fog of war batch runs
-			bool water = false;                 // water draws: an exterior that is not a small world (the render's 0x142033510)
+			bool water = false;                 // water draws: an exterior that is not a small world (the engine's global AE 391120)
 			std::vector<LocalMapRoot> roots;    // the land and objects batch's
 		};
 		/** @brief The local map's camera and roots, read from the renderer and the loaded cells as its render reads them. */
@@ -406,7 +406,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		LocalMapPass LocalMapPassOf(const RE::BSGeometry& a_geometry, View a_view, bool a_water);
 
 		/**
-		 * @brief The render's tree detail while it lives: each loaded tree's LOD switch shows child 1 (FUN_140438580(BSTreeManager, 1)).
+		 * @brief The render's tree detail while it lives: each loaded tree's LOD switch shows child 1 (AE 27097, called with 1).
 		 * The switches get their children back at its end, since a plugin's map is copied while the world is played.
 		 */
 		class LocalMapTreeDetail
@@ -425,7 +425,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		Inputs SampleLocalMapInputs(const RE::NiCamera& a_camera);
 
 		/**
-		 * @brief The water port's frame inputs as BSWaterShader sees them in the local map's render (AE 0x140242e00): the local map camera's
+		 * @brief The water port's frame inputs as BSWaterShader sees them in the local map's render (AE 16335): the local map camera's
 		 * posAdjust, matrices and planes, no previous camera, the accumulator's zero eye, render mode 0x12 with the local map's pass branch,
 		 * no raw water target.
 		 */
@@ -589,7 +589,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		/** @brief The engine's water shader object (GetRenderPasses' pass shader). Null before the engine makes it. */
 		RE::BSShader* WaterShader();
 		/**
-		 * @brief The water pass a_facts make in the local map (BSWaterShaderProperty::GetRenderPasses' local map branch, AE 0x1414c02e0),
+		 * @brief The water pass a_facts make in the local map (BSWaterShaderProperty::GetRenderPasses' local map branch, AE 106945),
 		 * with BSWaterShader's Setup functions through the water port. False, with why, when it cannot.
 		 */
 		bool ComputeWater(const Water::Port::FrameInputs& a_frame, const WaterFacts& a_facts, WaterResult& a_out, std::string& a_why);
@@ -641,7 +641,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		};
 		/**
 		 * @brief The Utility pass a_geometry registers into a_view's accumulator (GetRenderPasses in the depth or shadow map render mode),
-		 * with its constants (BSUtilityShader::SetupTechnique AE 0x1414fa160, SetupMaterial 0x1414faa60, SetupGeometry 0x1414fae40). It
+		 * with its constants (BSUtilityShader::SetupTechnique AE 107759, SetupMaterial AE 107760, SetupGeometry AE 107762). It
 		 * reads the geometry, and of a_view neither the viewport nor the FrameBuffer rows. False with an empty a_why when the geometry
 		 * has no pass there; false with a_why when CS cannot compute it. A capture point.
 		 */
@@ -681,7 +681,7 @@ namespace DCLF::Features::MenuViews::Scenes
 
 		/**
 		 * @brief A loading model's shadow lights, depth pass and shadow masks for a render of scheme 4 with its depth pass, in
-		 * UI3DSceneManager::Render's order (MenuScenesShadows.cpp): FUN_140973210's light loop by CS's ports (camera update, keep, mask
+		 * UI3DSceneManager::Render's order (MenuScenesShadows.cpp): the menu light loop (AE 52729) by CS's ports (camera update, keep, mask
 		 * index, scissor, Accumulate's bookkeeping, Render's targets, slices and light transforms) with each map drawn from the menu
 		 * geometry, then the depth pass of a_passes (the colour pass's SceneGeometry) into kMAIN's depth, then the menu masks. A draw CS
 		 * cannot compute is left out and logged.
@@ -752,7 +752,7 @@ namespace DCLF::Features::MenuViews::Scenes
 
 		/**
 		 * @brief Whether a_object is a fade node whose fadeAmount is 0 (Actor::SetAlpha, a fade out that ended). BSFadeNode::OnVisible
-		 * (SE 0x14128fe30, AE 0x141479f50) doesn't go on to its children then, so nothing under it is drawn, a membrane included. Fade type 6
+		 * (SE 98848, AE 105485) doesn't go on to its children then, so nothing under it is drawn, a membrane included. Fade type 6
 		 * doesn't ask for the amount.
 		 */
 		bool FadedAway(const RE::NiAVObject& a_object);
@@ -761,9 +761,9 @@ namespace DCLF::Features::MenuViews::Scenes
 		MembraneFacts FactsOf(const RE::BSGeometry& a_geometry);
 
 		/**
-		 * @brief The membrane pass descriptor BSLightingShaderProperty::GetRenderPasses (AE 0x1414adfb0) adds for a Lighting property with
+		 * @brief The membrane pass descriptor BSLightingShaderProperty::GetRenderPasses (AE 106516) adds for a Lighting property with
 		 * effect data (an enchantment glow), or 0 when it adds none. It adds no pass at all with alpha 0. Any other alpha or fade leaves the
-		 * membrane as it is: its colour comes from the effect data alone (AE 0x1414ebbe0).
+		 * membrane as it is: its colour comes from the effect data alone (AE 107529).
 		 */
 		std::uint32_t MembranePassOf(const MembraneFacts& a_facts);
 
@@ -806,7 +806,7 @@ namespace DCLF::Features::MenuViews::Scenes
 			std::uint32_t& a_frame, std::string& a_detail);
 
 		/**
-		 * @brief The main pass's membrane group (FUN_1414b3d50, after the opaque pass and the deferred composite, before the
+		 * @brief The main pass's membrane group (AE 106587, after the opaque pass and the deferred composite, before the
 		 * water): the membrane passes of the shader effects' targets (every ShaderReferenceEffect's attach root), computed as the menu
 		 * scenes' membranes are, into kMAIN with its depth. Render thread, at Deferred::WorldOpaqueEnd's end. A membrane CS cannot compute
 		 * is left out and logged once by reason.
@@ -814,7 +814,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		void RenderWorldMembranes();
 
 		/**
-		 * @brief The engine's groups 11 and 12 (FUN_1414b3390, after the water) but their hosts: the holes of every block-out texture, then
+		 * @brief The engine's groups 11 and 12 (AE 106584, after the water) but their hosts: the holes of every block-out texture, then
 		 * those textures' membranes. The forward epoch that follows draws the hosts first (kLaneBlockOutHost).
 		 */
 		void RenderWorldBlockOut();

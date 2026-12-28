@@ -12,7 +12,7 @@ namespace DCLF::Features::Decals
 {
 	namespace
 	{
-		// Covers append (FUN_1401fdfb0) and the erase paths (FUN_1401fdc80, FUN_1401fdcb0, FUN_1401fdd50, FUN_1401fde40).
+		// Covers append (AE 15294) and the erase paths (AE 15288, AE 15289, AE 15290, AE 15291).
 		// Runs after the call, so the node already holds its new decals.
 		void OnDecalArrayEdit(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{

@@ -11,7 +11,7 @@ namespace DCLF::Features::Billboards
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterParent({ .parent = Api::EngineParent::Billboard, .leaves = Api::ParentLeaves::TurnedShapes });
-			// 0x140d3e650 runs each child's UpdateDownwardPass before ParticleSnapshots takes its snapshot.
+			// NiBillboardNode's pass (AE 71061) runs each child's UpdateDownwardPass before ParticleSnapshots takes its snapshot.
 			a_context.RegisterParent({ .parent = Api::EngineParent::Billboard, .leaves = Api::ParentLeaves::ParticleSystems });
 		}
 	}

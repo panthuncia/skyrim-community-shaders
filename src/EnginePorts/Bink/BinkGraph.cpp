@@ -22,7 +22,7 @@ namespace RenderGraph::Engine::Bink
 		const float stepX = a_scale / screenWidth;
 		const float stepY = a_scale / screenHeight;
 
-		// BSMovie::CreateTileQuad (SE 0x1410a2720) maps a screen rectangle, 0..1 with y down, to clip space.
+		// BSMovie::CreateTileQuad (SE 87910) maps a screen rectangle, 0..1 with y down, to clip space.
 		auto add = [&](std::uint32_t a_column, std::uint32_t a_row, float a_left, float a_top, float a_width, float a_height) {
 			TileDesc tileDesc;
 			tileDesc.x = a_column * a_tileSize;

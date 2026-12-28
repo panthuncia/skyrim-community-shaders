@@ -77,7 +77,7 @@ namespace DCLF::Features::Grass
 		// from BSGrassShader::SetupGeometry and SetupTechnique.
 		enum GameValue : std::uint32_t
 		{
-			kWindTimer,     // the timer at 0x142033090
+			kWindTimer,     // the timer at AE 390957
 			kWindStrength,  // the grass wind clamped to 60, times fWindGrassMultiplier:Display
 			kShadowClamp,   // the sun's direction .w
 			kFogNearW,      // the sun's colour .w

@@ -40,7 +40,7 @@ namespace DCLF::Features::Water::WaterScene
 		constexpr std::uint32_t kVsVariables = static_cast<std::uint32_t>(Port::VsVariable::Count);
 		constexpr std::uint32_t kPsVariables = static_cast<std::uint32_t>(Port::PsVariable::Count);
 
-		// BSWaterShaderMaterial's texture fields, and the slots SetupMaterial (SE 100604, 0x1412f6a70) binds them to.
+		// BSWaterShaderMaterial's texture fields, and the slots SetupMaterial (SE 100604) binds them to.
 		constexpr std::uint16_t kStaticReflection = kMaterialStaticReflection;  // t3, unless the material's +0x17D byte picks the global cube
 		constexpr std::uint16_t kNormal1 = kMaterialNormal1;                    // t4
 		constexpr std::uint16_t kNormal2 = kMaterialNormal2;                    // t5

@@ -5,7 +5,7 @@
 //   It is the node BGSTerrainManager hands out (Address Library 516171 / 402322); TES's constructor takes it (SE 516930).
 //   TESWaterSystem::AddLODWater (SE 31404) attaches a terrain chunk's 'Water' BSMultiBoundNode under it after AddWater, and
 //   Unified Water's BGSTerrainBlock_Attach does the same with its tiles. Both are AttachChild calls, so they are structural events.
-// - Procedural water: TESWaterSystem::waterRoot (+0x90), a plain NiNode the water system's constructor (SE 0x1404c5050)
+// - Procedural water: TESWaterSystem::waterRoot (+0x90), a plain NiNode the water system's constructor (SE 31381)
 //   attaches under TES::objRoot ("ObjectLODRoot"). AddWater (SE 31388) attaches BGSAutoWater's clones under it.
 // - Cell water and water inside statics (a horse trough, 'Water1024'): under objRoot's BSMultiBoundNode children. Core already
 //   tracks those as category nodes, so they need no root here. An entry has one category node, the nearest, so nothing is

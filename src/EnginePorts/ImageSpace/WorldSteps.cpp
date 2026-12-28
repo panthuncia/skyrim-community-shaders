@@ -46,7 +46,7 @@ namespace RenderGraph::Engine::ImageSpace
 {
 	namespace
 	{
-		/** @brief The first level whose source height is at most 16 (RenderSSAO, SE 0x1412ebd70), at the height of kSAO_CAMERAZ, a_main. 0 for none. */
+		/** @brief The first level whose source height is at most 16 (RenderSSAO, SE 100520), at the height of kSAO_CAMERAZ, a_main. 0 for none. */
 		std::uint32_t ContrastLevel(std::uint32_t a_levels, const Engine::Targets::Shape& a_main)
 		{
 			const auto height = a_main.height;

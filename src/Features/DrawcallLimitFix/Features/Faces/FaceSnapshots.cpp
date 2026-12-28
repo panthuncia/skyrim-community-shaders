@@ -34,7 +34,7 @@ namespace DCLF::Features::Faces
 
 		/**
 		 * @brief A shape's positions as the engine keeps them, one float4 a vertex. BSDynamicLines has BSDynamicTriShape's fields in
-		 * another order (its own lock and unlock, AE FUN_141504630 and FUN_141504700; the class is laid out the same on SE).
+		 * another order (its own lock and unlock, AE 108150 and AE 108151; the class is laid out the same on SE).
 		 */
 		struct DynamicData
 		{
@@ -338,7 +338,7 @@ namespace DCLF::Features::Faces
 	}
 
 	/**
-	 * @brief The whole morph job of one head (FUN_1404334e0), on the job's thread. A detour of the job, not of the morph call in it: other
+	 * @brief The whole morph job of one head (AE 26999), on the job's thread. A detour of the job, not of the morph call in it: other
 	 * plugins hook that call and write the head's positions after the engine's morph, and one of them can always hook it after us. Around
 	 * the job, the copy sees what all of them wrote. The job drops its reference to the head, so afterwards the head is only a key.
 	 */
@@ -378,7 +378,7 @@ namespace DCLF::Features::Faces
 
 	namespace
 	{
-		// The job of one head, FUN_1404334e0. Job_Face_morphing calls JobList::Finish at +0x4D, the same offset on SE.
+		// The job of one head (AE 26999). Job_Face_morphing calls JobList::Finish at +0x4D, the same offset on SE.
 		constexpr Engine::Offset kMorphJob{ { 26999 }, { 26418 } };
 		constexpr Engine::Offset kJoinCallSite{ { 39096, 0x4d }, { 38139, 0x4d } };
 	}

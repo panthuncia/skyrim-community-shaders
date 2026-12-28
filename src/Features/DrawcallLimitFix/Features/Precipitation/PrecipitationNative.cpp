@@ -5,8 +5,8 @@
 // and draws them through the family's client at the main pass's blended draw point, after the forward epoch, where the engine's
 // grouped alphas draw them. It reads only the ticket, the snapshot's occlusion block, CS's state and the renderer's targets.
 //
-// The engine functions this follows (AE 1.6.1170): GetRenderPasses 0x1414c6890 (AE 107044), SetupTechnique 0x14150cb20 (AE 108346),
-// SetupGeometry 0x14150ccc0 (AE 108347).
+// The engine functions this follows (AE 1.6.1170): GetRenderPasses (AE 107044), SetupTechnique (AE 108346),
+// SetupGeometry (AE 108347).
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Precipitation/Precipitation.h"

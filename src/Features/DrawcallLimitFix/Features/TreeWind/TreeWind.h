@@ -22,7 +22,7 @@ namespace DCLF::Features::TreeWind
 	namespace Address
 	{
 		inline constexpr Engine::Offset kTreeManager{ { 400330 }, { 514181 } };         // BSTreeManager*
-		inline constexpr Engine::Offset kTreeFirstMultiBound{ { 105606 }, { 98955 } };  // FUN_14147d640(tree node): its object (+0x118), its first child's AsMultiBoundNode (vfunc 0x30), or null
+		inline constexpr Engine::Offset kTreeFirstMultiBound{ { 105606 }, { 98955 } };  // (tree node): its object (+0x118), its first child's AsMultiBoundNode (vfunc 0x30), or null
 		inline constexpr Engine::Offset kTreeWindFadeStart{ { 390974 }, { 513234 } };   // float: the tree wind fade start
 		inline constexpr Engine::Offset kTreeWindFadeEnd{ { 390975 }, { 513235 } };     // float: the tree wind fade end
 		inline constexpr Engine::Offset kTreeWindTimerScale{ { 207170 }, { 259742 } };  // float: the tree wind timer scale
@@ -35,7 +35,7 @@ namespace DCLF::Features::TreeWind
 
 	/**
 	 * @brief A tree's static row, from which TreeWindCS clocks a listed BSLeafAnimNode or BSTreeNode.
-	 * It replaces the engine's tree manager (FUN_1404381e0): timer +0x164, camera distance +0x158 within range manager +0x80, and
+	 * It replaces the engine's tree manager (AE 27095): timer +0x164, camera distance +0x158 within range manager +0x80, and
 	 * gust amplitude +0x15C = 0.25 * sum over k in {1,3,5,7} of sin(k * pi * manager+0x78 * timer) * model scale (+0xB0).
 	 */
 	struct TreeStatic

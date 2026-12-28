@@ -170,7 +170,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief The alpha test reference with the exe's bias: the threshold times 1/255 plus a bias just under it (the constants at
-		 * AE 0x141ad2810 and 0x141abfc44); a threshold of 4 adds 1/255 more.
+		 * AE 188104 and AE 255217); a threshold of 4 adds 1/255 more.
 		 */
 		float BiasedAlphaRefOf(std::uint8_t a_threshold)
 		{
@@ -244,7 +244,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 	/**
 	 * @brief The scene node's shadow lights' dimmers as MistMenu's shadow render leaves them (scheme 4 with iLoadingMenuShadowLightFlags set,
-	 * FUN_140973210): for each active shadow light in order, until four were visible, the camera update (vtable +0x80, AE 0x14151b620) sets
+	 * AE 52729): for each active shadow light in order, until four were visible, the camera update (vtable +0x80, AE 108625) sets
 	 * it to 1 when the light's bound sphere is in the camera's frustum and, for a light that fades by distance, (d^2 - r^2) times the
 	 * camera's LOD adjust is below the shadow fade distance (SE 528316, AE 415264); else to 0.
 	 */
@@ -286,7 +286,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	{
 		// DirLightColor scales by the ImageSpace data's HDR multiplier. MistMenu's scenes (main menu, loading model) have no world update
 		// behind them, so the engine's draws read the override's (manager +0xB0), which its last render copied into the current data
-		// (AE 0x141482ba0). Over a world, the game's blend replaces the current data each update.
+		// (AE 105687). Over a world, the game's blend replaces the current data each update.
 		const auto* imageSpace = RE::ImageSpaceManager::GetSingleton();
 		const auto* override = imageSpace && a_manager.GetSchemeData().currentlightScheme == RE::INTERFACE_LIGHT_SCHEME::kLoading ?
 		                           imageSpace->GetOverrideBaseData() :
@@ -330,7 +330,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 	{
 		/**
 		 * @brief TextureProj's rows for a pass without a projection of its own: the columns of World x the ProjectedUV projection, or, for
-		 * an Envmap pass, of the projection alone. World is absolute, as SetupGeometry (AE 0x1414dd040) puts the eye back into it.
+		 * an Envmap pass, of the projection alone. World is absolute, as SetupGeometry (AE 107300) puts the eye back into it.
 		 */
 		std::array<float, 12> ProjectionRows(const RE::NiTransform& a_world, bool a_projectionAlone)
 		{
@@ -557,7 +557,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					c.psGeometry[r][i] = 0.0f;
 			const auto maskChannels = PointLightRows(a_in, a_facts.lights, a_in.eye, c);
 			if (a_in.shadowMaps && a_facts.lights.shadow) {
-				// The point light routine (AE 0x1414df650) zeroes ShadowLightMaskSelect, then gives each shadow light its mask channel.
+				// The point light routine (AE 107313) zeroes ShadowLightMaskSelect, then gives each shadow light its mask channel.
 				ConstantBlock select;
 				select.Reset();
 				std::ranges::copy(maskChannels, &select.floats[psLayout.offset[kPSShadowLightMaskSelect]]);
@@ -666,7 +666,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return &a_block.floats[a_layout.offset[a_variable]];
 		}
 
-		/** @brief BSEffectShader::SetupTechnique's rows (AE 0x1414ea2c0): the scene graph's fog, as Lighting's, and FilteringParam. */
+		/** @brief BSEffectShader::SetupTechnique's rows (AE 107524): the scene graph's fog, as Lighting's, and FilteringParam. */
 		void EffectTechnique(const Inputs& a_in, std::uint32_t a_pass, const StageLayout& a_vsLayout, const StageLayout& a_psLayout,
 			EffectSceneConstants& a_c)
 		{
@@ -714,7 +714,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/**
-		 * @brief A lit Effect pass's light rows (SetupGeometry, AE 0x1414eab10): DLightColor from light 0 (the HDR multiplier times its fade
+		 * @brief A lit Effect pass's light rows (SetupGeometry, AE 107527): DLightColor from light 0 (the HDR multiplier times its fade
 		 * times its colour at +0x14c), then up to four point lights' PLightPosition (in model space, or less the eye for a skinned pass),
 		 * PLightingRadiusInverseSquared (of the radius over the world scale, unskinned) and PLightColor (LOD dimmer times fade times
 		 * diffuse); the rest zero. Linear Lighting converts the colours.
@@ -749,7 +749,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					colour[2] = scale * read(bytes, 0x154);
 				}
 			}
-			// The inverse world (AE 0x140e19a20), then D3DXVec3TransformCoord with it.
+			// The inverse world (AE 76220), then D3DXVec3TransformCoord with it.
 			const auto& t = a_geometry.world;
 			const auto& m = t.rotate.entry;
 			const float inverse = 1.0f / t.scale;
@@ -857,7 +857,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			a_out.pixel = derived.pixel;
 			a_out.rawPixel = derived.rawPixel;
 			if (a_out.pass & Effects::EffectFlag::ProjectedUv) {
-				// SetupGeometry (AE 0x1414eab10) copies MatProj from where a multi-index shape has its projection, and so from past the end of
+				// SetupGeometry (AE 107527) copies MatProj from where a multi-index shape has its projection, and so from past the end of
 				// any other shape. Those take a Lighting pass's projection instead, as DCLF's own draws do (Effect.hlsl, EffectProjectionRow).
 				if (MultiIndexGeometryType(leaf.view.Type())) {
 					std::array<float, kExtraRows * 4> rows{};
@@ -930,11 +930,11 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		Pack(a_out.record.vs, vsLayout, Effects::kEffectVSPlaces, Effects::kEffectVSGroups[1], Effects::kEffectVSFirstVariable[1], c.vsMaterial, kEffectVSMaterialRows);
 		Pack(a_out.record.ps, psLayout, Effects::kEffectPSPlaces, Effects::kEffectPSGroups[1], Effects::kEffectPSFirstVariable[1], c.psMaterial, kEffectPSMaterialRows);
 
-		// PerGeometry (SetupGeometry, AE 0x1414eab10): World and PreviousWorld less posAdjust, and PropertyColor.
+		// PerGeometry (SetupGeometry, AE 107527): World and PreviousWorld less posAdjust, and PropertyColor.
 		ConstantBlock vs2, ps2;
 		vs2.Reset();
 		ps2.Reset();
-		// A quad system's World folds its model bound's centre into the translation (SetupGeometry, AE 0x1414eab10). A skinned pass
+		// A quad system's World folds its model bound's centre into the translation (SetupGeometry, AE 107527). A skinned pass
 		// writes no World: its palettes place it.
 		if (!(a_out.pass & EF::Skinned)) {
 			const auto& centre = a_facts.modelCentre;
@@ -1115,7 +1115,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				return false;
 			}
 			const auto& data = *a_facts.data;
-			// The descriptors as SetupTechnique splits them (FUN_141521300, FUN_141521310) and State::ModifyShaderLookup clears them.
+			// The descriptors as SetupTechnique splits them (AE 108972, AE 108973) and State::ModifyShaderLookup clears them.
 			constexpr std::uint32_t kPermutationBits = EF::GrayscaleToColor | EF::GrayscaleToAlpha | EF::IgnoreTexAlpha;
 			a_out.pass = d;
 			a_out.rawPixel = d & ~EF::SkyObject;
@@ -1127,7 +1127,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			auto& c = a_out.constants;
 			EffectTechnique(a_in, a_out.pass, vsLayout, psLayout, c);
 
-			// SetupMaterial (AE 0x1414ea6c0) writes no constants for a membrane; it binds the Lighting material's textures. SetupTechnique set
+			// SetupMaterial (AE 107525) writes no constants for a membrane; it binds the Lighting material's textures. SetupTechnique set
 			// the base texture's filter.
 			auto& record = a_out.record;
 			record.kind = Effects::kMaterialKindEffect;
@@ -1148,7 +1148,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			if (d & (EF::GrayscaleToColor | EF::GrayscaleToAlpha))
 				bind(4, data.paletteTexture.get(), 0, 1);
 
-			// SetupGeometry (AE 0x1414eab10) and its membrane setup (AE 0x1414ebbe0).
+			// SetupGeometry (AE 107527) and its membrane setup (AE 107529).
 			ConstantBlock vs2, ps2;
 			vs2.Reset();
 			ps2.Reset();
@@ -1220,7 +1220,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/**
-		 * @brief A membrane pass's states, drawn in the accumulator's membrane group (accumulation hint 3, FUN_1414b3d50): the effect data's
+		 * @brief A membrane pass's states, drawn in the accumulator's membrane group (accumulation hint 3, AE 106587): the effect data's
 		 * blend, depth test without write, depth bias mode 10 (11 with a_closestPoint), back faces culled, write mode 11. False for a blend
 		 * pair the membrane setup leaves as it finds it.
 		 */
@@ -1232,7 +1232,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			// previous draw's blend for the others, so those take the closest mode here too.
 			a_out = {};
 			a_out.blend = DrawnBlendModeOf(static_cast<std::uint16_t>((std::to_underlying(a_facts.data->srcBlend) << 1) | (std::to_underlying(a_facts.data->destBlend) << 5)));
-			// The membrane group (FUN_1414b3d50): depth test without write and bias mode 10, plus one with the accumulator's +0x51; the
+			// The membrane group (AE 106587): depth test without write and bias mode 10, plus one with the accumulator's +0x51; the
 			// membrane setup culls back faces and turns the alpha test off; SetupGeometry writes mode 11 for a hint 3 pass.
 			a_out.depth = 1;
 			a_out.depthBias = a_closestPoint ? 11u : 10u;
@@ -1266,8 +1266,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/**
-		 * @brief Whether a_geometry's pass has accumulation hint 1, the accumulator's blended list (FUN_1414f50b0, batch renderer +0xF0), as
-		 * GetRenderPasses gives it. BSEffectShaderProperty (AE 0x1414bd890): not a decal or billboard, and the property's alpha below one,
+		 * @brief Whether a_geometry's pass has accumulation hint 1, the accumulator's blended list (AE 107669, batch renderer +0xF0), as
+		 * GetRenderPasses gives it. BSEffectShaderProperty (AE 106876): not a decal or billboard, and the property's alpha below one,
 		 * the alpha property blending, a particle system or falloff. BSLightingShaderProperty: the material's alpha below one, or the alpha
 		 * property blending.
 		 */
@@ -1290,7 +1290,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief Whether a_geometry's own pass draws nothing in a menu. A Lighting material with alpha zero registers no pass, and a
-		 * refracting property registers one refraction pass, which the engine draws for the world and first person only (FUN_1414b4860).
+		 * refracting property registers one refraction pass, which the engine draws for the world and first person only (AE 106599).
 		 */
 		bool Undrawn(const RE::BSGeometry& a_geometry)
 		{
@@ -1303,7 +1303,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 * @brief A decal's group as GetRenderPasses gives it: 2 for an opaque decal (hint 2), 3 for a blended one (hint 3), 0 for anything
 		 * else. The engine draws both groups after every plain batch: a face's paint, brows and hairline over the face, a blade's blood
 		 * over the blade. A Lighting decal (DCLF's world rule, MembershipPass) is blended when its material alpha is below one or the alpha
-		 * property blends; a refracting one is one Utility pass instead. An Effect decal (AE 0x1414bd890) is blended when the alpha property
+		 * property blends; a refracting one is one Utility pass instead. An Effect decal (AE 106876) is blended when the alpha property
 		 * blends, nothing else counts; kTempRefraction with kDynamicDecal makes no pass.
 		 */
 		std::uint32_t DecalGroup(const RE::BSGeometry& a_geometry)
@@ -1329,7 +1329,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		/**
 		 * @brief An Effect decal's states in its group's function. SetupGeometry keeps the group's depth mode for a decal pass: the opaque
-		 * group (FUN_1414b3bb0) tests and writes depth; the blended group (FUN_1414b3d50) tests only, with bias mode 10, or 11 with the
+		 * group (AE 106586) tests and writes depth; the blended group (AE 106587) tests only, with bias mode 10, or 11 with the
 		 * closest point sort. The blended group's render flag 4 applies the alpha property's blend and test.
 		 */
 		void EffectDecalState(std::uint32_t a_group, bool a_closestPoint, DrawState& a_state)
@@ -1376,8 +1376,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				return false;
 			technique = ShadowUtilityTechnique(flags, testing) | ShadowModeBits(0xC);
 		} else if (a_view.view == View::LocalMap) {
-			// GetRenderPasses_LocalMap (vtable 0x2C, AE 0x1414afb00, SE 0x1412c7cd0) in render mode 0x12: none for a skinned or refracting
-			// property, a blended one, or one whose fade times material alpha is below 1 (the constant at SE 0x1415232d8).
+			// GetRenderPasses_LocalMap (vtable 0x2C, AE 106518, SE 99873) in render mode 0x12: none for a skinned or refracting
+			// property, a blended one, or one whose fade times material alpha is below 1 (the constant at SE 228662).
 			if ((flags & 0x8002) || blending)
 				return false;
 			auto* fadeNode = SceneRenderer::Engine::Lifetime::FadeNodeOf(a_geometry, property);
@@ -1471,7 +1471,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		constexpr const char* kStreaming = "a texture it samples is still streaming in";
 
 		/**
-		 * @brief The draw's states as the engine's batch leaves them: the alpha property's blend (FUN_14150bc80) and test, the depth flags,
+		 * @brief The draw's states as the engine's batch leaves them: the alpha property's blend (AE 108321) and test, the depth flags,
 		 * two-sided culling, and the write mode the menu render left (1 after a depth pass and for kMAIN, 12 into the back buffer).
 		 */
 		DrawState StateOf(const RE::BSGeometry& a_geometry, const RE::BSShaderProperty& a_property, bool a_effect, std::int32_t a_target)
@@ -1899,7 +1899,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			const auto group = DecalGroup(a_geometry);
 			if (group == 2)
 				state.depthBias = DecalDepthBiasMode(1, a_in.closestPoint);
-			// A blended decal (hint 3) draws in the membrane group's state (FUN_1414b3d50): depth tested, not written, bias mode 10, one
+			// A blended decal (hint 3) draws in the membrane group's state (AE 106587): depth tested, not written, bias mode 10, one
 			// more with the closest point sort.
 			// A block-out host is in the hosts' group instead, with depth written and no bias.
 			if (group == 3 && !CutsHoles(Native::FactsOf(a_geometry))) {
@@ -1909,7 +1909,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			return DrawLighting(a_in, facts, { .live = &a_geometry }, a_targets, a_run, a_frame, a_detail);
 		}
 
-		/** @brief The draw of a multi-index shape's layer (accumulation hint 12), in the opaque decals' state and without the alpha property (FUN_1414b3bb0). */
+		/** @brief The draw of a multi-index shape's layer (accumulation hint 12), in the opaque decals' state and without the alpha property (AE 106586). */
 		const char* AddLayer(const Inputs& a_in, const RE::BSGeometry& a_geometry, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
 			std::uint32_t& a_frame, std::string& a_detail)
 		{
@@ -1925,9 +1925,9 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		}
 
 		/**
-		 * @brief A particle system's quads as the engine draws them (FUN_140e51320): CS expands the system's state, read right after the
+		 * @brief A particle system's quads as the engine draws them (AE 77463): CS expands the system's state, read right after the
 		 * update half, faced to the menu camera, and the draw pulls them by a quad index list. A strip system's ribbons
-		 * (FUN_140e51f00) take two quads a point. a_block gets the latch region: room for the constants, the indexed
+		 * (AE 77464) take two quads a point. a_block gets the latch region: room for the constants, the indexed
 		 * texture coordinates (row 0 the identity rect, the rects being resolved per particle), then five rows a particle or strip point.
 		 * No particles leaves the draw's index count 0.
 		 */
@@ -2095,7 +2095,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		EffectResult result;
 		if (!ComputeMembrane(a_in, a_facts, result, a_detail, true))
 			return "its block-out constants could not be computed";
-		// BSUtilityShader::SetupGeometry's states for GRAYSCALE_MASK (AE 0x1414fae40): bias mode 1, depth tested and written, no colour, the
+		// BSUtilityShader::SetupGeometry's states for GRAYSCALE_MASK (AE 107762): bias mode 1, depth tested and written, no colour, the
 		// property's culling, and the data's reference.
 		DrawState state;
 		state.write = 0;
@@ -2120,7 +2120,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		/**
 		 * @brief Appends a_object's visible geometry, depth first, as the menu's cull keeps it: hidden subtrees and bounds outside the
 		 * camera's frustum are skipped, a switch node gives its active child, and a billboard turns to the camera. A BSOrderedNode opens a group of its own
-		 * (StartGroupingAlphas, AE 0x1414f50d0) in visit order; its geometry registers into the nearest one.
+		 * (StartGroupingAlphas, AE 107670) in visit order; its geometry registers into the nearest one.
 		 */
 		void Walk(RE::NiAVObject* a_object, const RE::NiCamera& a_camera, const ShadowCameras::Planes& a_planes, std::int32_t a_group, std::vector<Visible>& a_out,
 			std::vector<const RE::NiNode*>& a_groups)
@@ -2306,7 +2306,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		Walk(a_root, a_camera, planes, -1, visible, groupNodes);
 
 		// The batches first, in registration (scene) order, then the decal groups, then the membrane group (FinishAccumulating's
-		// FUN_1414b3d50), then the block-out holes, their membranes and their hosts (FUN_1414b3390), before the blended list.
+		// AE 106587), then the block-out holes, their membranes and their hosts (AE 106584), before the blended list.
 		using PassKind = ScenePass::Kind;
 		std::vector<RE::BSGeometry*> list;
 		std::vector<std::vector<RE::BSGeometry*>> groups(groupNodes.size());
@@ -2346,7 +2346,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				a_out.push_back({ geometry, a_kind });
 		};
 		addDecals(decals[0], PassKind::Own);
-		addDecals(layers, PassKind::Layer);  // FUN_1414b3bb0 draws their group after the opaque decals', the same way
+		addDecals(layers, PassKind::Layer);  // the engine (AE 106586) draws their group after the opaque decals', the same way
 		addDecals(decals[1], PassKind::Own);
 		std::vector<RE::BSGeometry*> cut;
 		for (const auto& v : visible)
@@ -2362,7 +2362,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		for (const auto& group : hosts)
 			for (auto* geometry : group)
 				a_out.push_back({ geometry });
-		// The blended list, merge sorted far to near (a stable sort), drawn with the ordered groups (FUN_1414f5330): the last opened
+		// The blended list, merge sorted far to near (a stable sort), drawn with the ordered groups (AE 107673): the last opened
 		// group is the stack's top, drawn whole, in registration order, before the list's head when its bound lies farther.
 		const auto key = [&](const RE::NiBound& a_bound) {
 			const auto& r = a_camera.world.rotate.entry;
@@ -2521,7 +2521,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The page targets get their memory once the book is open. Until its pages are drawn the book would show empty ones.
 		if (scheme == static_cast<std::int32_t>(RE::INTERFACE_LIGHT_SCHEME::kBook) && !::RenderGraph::Engine::Scaleform::BookPagesDrawn())
 			return 0;
-		// No menu pushes scheme 5 (the light scheme push, AE 0x1409738f0, has callers for 0 to 4, 6 and 7 only). What the engine would set
+		// No menu pushes scheme 5 (the light scheme push, AE 52735, has callers for 0 to 4, 6 and 7 only). What the engine would set
 		// for such a scene (its targets, its TAA) is not known here.
 		if (scheme == 5) {
 			if (!root->GetChildren().empty())
@@ -2563,7 +2563,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			camera = RE::Main::WorldRootCamera();
 		if (!camera)
 			return 0;
-		// The light update dims each light by the culling process's frustum and camera (AE 0x141508eb0), which the engine's cull of its
+		// The light update dims each light by the culling process's frustum and camera (AE 108278), which the engine's cull of its
 		// last render left on the menu's culling process. CS does not cull with it, so it sets them for the menu camera first.
 		if (auto* culler = a_manager->cullingProcess) {
 			culler->camera = camera;

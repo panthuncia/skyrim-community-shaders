@@ -1,7 +1,7 @@
 // The sky's draws, from the sky root the frame ticket holds: its sky objects' passes and its sky-object effects.
 // Render thread.
-// The engine functions this follows (AE 1.6.1170): BSSkyShaderProperty::GetRenderPasses 0x1414e6fd0, RenderBatches 0x1414b4fe0 and
-// its group step 0x1414f39c0, BSSkyShader::SetupTechnique 0x1414e5d00 and SetupGeometry 0x1414e6030, the transform 0x1414aaf10.
+// The engine functions this follows (AE 1.6.1170): BSSkyShaderProperty::GetRenderPasses AE 107438, RenderBatches AE 106609 and
+// its group step AE 107642, BSSkyShader::SetupTechnique AE 107402 and SetupGeometry AE 107403, the transform AE 106462.
 
 #include "Features/DrawcallLimitFix/Features/Sky/SkyNative.h"
 #include "EnginePorts/ImageSpace/ImageSpaceBlock.h"
@@ -63,7 +63,7 @@ namespace DCLF::Features::Sky::Native
 			inline constexpr Engine::Offset kSkyShader{ { 415143 }, { 528198 } };       // BSSkyShader*: the sun query's pass shader
 		}
 
-		// FinishAccumulating's alpha reference for the sky batch (AE 0x1414b2d90: 0.5019608).
+		// FinishAccumulating's alpha reference for the sky batch (AE 106583: 0.5019608).
 		constexpr float kFaceAlphaRef = 128.0f / 255.0f;
 		// The shadow state's stencil reference at a face's sky batch.
 		constexpr std::uint32_t kFaceStencilRef = 255;
@@ -191,7 +191,7 @@ namespace DCLF::Features::Sky::Native
 				}
 			}
 
-			/** @brief BSSkyShader::RestoreTechnique (0x1412fa810). */
+			/** @brief BSSkyShader::RestoreTechnique (SE 100637). */
 			void Restore()
 			{
 				blend = 0;
@@ -814,7 +814,7 @@ namespace DCLF::Features::Sky::Native
 		};
 
 		/**
-		 * @brief GetRenderPasses' pass id for a sky object type (AE 0x1414e6fd0). The sun glare's (0x5C006072) is outside the sky
+		 * @brief GetRenderPasses' pass id for a sky object type (AE 107438). The sun glare's (0x5C006072) is outside the sky
 		 * batch's range: Order leaves it out of the batch, and BuildGlare draws it at the post-resolve's end.
 		 */
 		std::uint32_t PassIdOf(const RE::BSShaderProperty* a_property, std::uint32_t a_type)
@@ -848,7 +848,7 @@ namespace DCLF::Features::Sky::Native
 			return technique >= 4 && technique <= 6;
 		}
 
-		/** @brief FindTechniqueGroup's sub-group (SE 0x141308bb0): 4 for property flag bit 54, else two-sided (bit 36) and alpha test. */
+		/** @brief FindTechniqueGroup's sub-group (SE 100866): 4 for property flag bit 54, else two-sided (bit 36) and alpha test. */
 		std::uint32_t SubGroupOf(const RE::BSGeometry* a_geometry, const RE::BSShaderProperty* a_property)
 		{
 			const auto flags = Engine::At<std::uint64_t>(a_property, 0x38);
@@ -860,7 +860,7 @@ namespace DCLF::Features::Sky::Native
 		}
 
 		/**
-		 * @brief An NiBillboardNode above sky objects, as the game half took it: its world before the turn (0x140d3e650 rebuilds it from
+		 * @brief An NiBillboardNode above sky objects, as the game half took it: its world before the turn (AE 71061 rebuilds it from
 		 * the parent's world and its local) and its face mode. The engine turns it to the camera in the cull (NiBillboardNode::OnVisible),
 		 * which does not run, so the draws turn its leaves to their view's camera (Turn).
 		 */
@@ -1059,7 +1059,7 @@ namespace DCLF::Features::Sky::Native
 			return nullptr;
 		}
 
-		/** @brief A billboard node's base and face mode (0x140d3e650: the parent's world times its local, before the turn). */
+		/** @brief A billboard node's base and face mode (AE 71061: the parent's world times its local, before the turn). */
 		Billboard TakeBillboard(const RE::NiNode& a_node)
 		{
 			return { a_node.parent ? a_node.parent->world * a_node.local : a_node.local, PlacementRows::BillboardFaceMode(&a_node) };
@@ -1288,7 +1288,7 @@ namespace DCLF::Features::Sky::Native
 			cull.passes.clear();
 			cull.effects.clear();
 			cull.noBounds = !a_face;
-			// TESWaterReflections::Update holds the sky root always drawn while it renders the faces (AE 0x140520570).
+			// TESWaterReflections::Update holds the sky root always drawn while it renders the faces (AE 32160).
 			cull.Visit(0, a_face);
 			a_effects.assign(cull.effects.rbegin(), cull.effects.rend());
 			Order(cull.passes, a_batch, a_clouds);
@@ -1490,9 +1490,9 @@ namespace DCLF::Features::Sky::Native
 
 		/**
 		 * @brief The shadow state for a sky-object effect's pass in group 13's pass list, from the state the list's last pass left: the
-		 * list's cull mode for the pass (kept by a face's render flags 0x108) and its alpha test (RenderPersistentPassList, AE 0x1414f19d0),
-		 * then BSEffectShader::SetupGeometry's (AE 0x1414eab10): the depth mode of the depth flags, the sky object's depth bias mode 2, and
-		 * the alpha property's blend (FUN_14150bc80).
+		 * list's cull mode for the pass (kept by a face's render flags 0x108) and its alpha test (RenderPersistentPassList, AE 107630),
+		 * then BSEffectShader::SetupGeometry's (AE 107527): the depth mode of the depth flags, the sky object's depth bias mode 2, and
+		 * the alpha property's blend (AE 108321).
 		 */
 		void EffectModes(const SkyEffect& a_effect, bool a_face, Modes& a_modes)
 		{

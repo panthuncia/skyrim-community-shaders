@@ -1,6 +1,6 @@
 // Bink's tile copy: one textured quad per 256x256 tile of a decoded video frame.
 //
-// The engine's own pair (SE 1.5.97 VS 0x141e0bcd0, PS 0x141e0bf10; AE 1.6.1170 0x1420300b0 and 0x1420302f0, the same bytes)
+// The engine's own pair (vertex and pixel: SE 512659 and 512660, AE 390230 and 390231, the same bytes)
 // has no HLSL in the executable. This is that pair written out. Each stage does what the engine's does:
 // - VS: position.xyz with w = 1, TEXCOORD passed through.
 // - PS: TexBase sampled at TEXCOORD, with red and blue swapped. The CPU decoder writes each pixel in BGRA order into an
@@ -8,7 +8,7 @@
 //
 // The pass (src/EnginePorts/Bink/BinkGraph.cpp) has no vertex buffer. The vertex stage makes the engine's quad from the tile's
 // rectangle in the push block. Its corners are top left, bottom left, bottom right, top right, as BSMovie::CreateTileQuad (SE
-// 0x1410a2720) builds them, drawn as triangles 0-1-2 and 0-2-3. Every tile is one region of a single movie texture there, so
+// SE 87910) builds them, drawn as triangles 0-1-2 and 0-2-3. Every tile is one region of a single movie texture there, so
 // the push block also gives the tile's texture coordinates in it, and the pixel stage clamps to that region.
 
 #include "Common/OrgResources.hlsli"

@@ -132,7 +132,7 @@ namespace RenderGraph::Engine::ImageSpace
 						add(step.key.scope, step.key.effect, step.key.variant, std::move(d));
 					}
 			}
-			// kMAIN with every channel written, and kMENUBG with alpha write mode 1 (SE 0x1412e2550).
+			// kMAIN with every channel written, and kMENUBG with alpha write mode 1 (SE 100412).
 			{
 				// The copy hides the whole scene. kMAIN's alpha is not that: a loading screen's model is drawn over a clear to alpha 0.
 				StepDesc d{ .name = "copy.main", .output = interfaceTarget, .permutation = permutation };

@@ -1,5 +1,5 @@
-// Native's lens flares (the engine's gather, SE 100274 / AE 106988, and its parts: AE 0x1414c2a90 the visible flares and their history
-// slots, 0x1414c33b0 a flare's screen position and fade, 0x1414c3810 a sprite's constants), computed by CS and staged as the lens flare
+// Native's lens flares (the engine's gather, SE 100274 / AE 106988, and its parts: AE 106989 the visible flares and their history
+// slots, AE 106993 a flare's screen position and fade, AE 106994 a sprite's constants), computed by CS and staged as the lens flare
 // steps with no engine call. The game inputs come from the snapshot's ImageSpace block; the lights from the shadow light set the native
 // caster selection made (Shadows/Native/LightSet.h): each kept light with lens flare data, as values. A flare's history (how many frames
 // in a row it was seen, and its texel in kLENSFLAREVIS) is kept per light here, by render frame, where the engine kept it in the light
@@ -42,9 +42,9 @@ namespace RenderGraph::Engine::ImageSpace
 				constexpr std::uint32_t kSlots = 16;         // kLENSFLAREVIS's texels, one per flare seen
 				constexpr std::uint32_t kNewFlares = 15;     // the gather stops taking flares that need a texel at this many
 				constexpr std::uint32_t kMostFlares = 16;    // and stops after this many flares seen
-				constexpr float kEpsilon = 1.0e-6f;          // DAT_141ad27f8, NiPoint3::Unitize's
-				constexpr float kScreenTolerance = 1.0e-5f;  // DAT_1417afdc4, WorldPtToScreenPt3's
-				constexpr float kAngularFadeBase = 255.0f;   // DAT_141ad29a8
+				constexpr float kEpsilon = 1.0e-6f;          // NiPoint3::Unitize's
+				constexpr float kScreenTolerance = 1.0e-5f;  // WorldPtToScreenPt3's
+				constexpr float kAngularFadeBase = 255.0f;
 				// The sprites' history weights (AE 391126, SE 513347; the same table on both): row (rotation + 4 * (frames seen - 1, at most 3)),
 				// one weight per kLENSFLAREVIS channel, so a flare's visibility averages the frames it was seen in.
 				constexpr std::array<std::array<float, 4>, 16> kHistoryWeights{ {
@@ -94,7 +94,7 @@ namespace RenderGraph::Engine::ImageSpace
 					return state;
 				}
 
-				/** @brief NiPoint3::Unitize (AE 0x1402b08d0). */
+				/** @brief NiPoint3::Unitize (AE 18829). */
 				RE::NiPoint3 Unitize(const RE::NiPoint3& a_v)
 				{
 					const float length = std::sqrt(a_v.x * a_v.x + a_v.y * a_v.y + a_v.z * a_v.z);
@@ -125,7 +125,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 
 				/**
-				* @brief One frame's flares as the gather (AE 0x1414c2a90) finds them: a flare in view and close enough continues its texel when it
+				* @brief One frame's flares as the gather (AE 106989) finds them: a flare in view and close enough continues its texel when it
 				* was seen the frame before, else waits for a free one. a_lights are the set's lights in the selection's order; those with lens
 				* flare data are the engine's queue. Returns how many flares were seen. a_s.lights becomes this frame's lights.
 				*/
@@ -222,7 +222,7 @@ namespace RenderGraph::Engine::ImageSpace
 					return seen;
 				}
 
-				/** @brief A flare's place this frame (AE 0x1414c33b0): its sprites' screen position and rotation, colour, fade and view factor. */
+				/** @brief A flare's place this frame (AE 106993): its sprites' screen position and rotation, colour, fade and view factor. */
 				struct Placement
 				{
 					Float4 position{};       // the sprites' vertex row: screen x, y and z (1 for the sun)
@@ -281,7 +281,7 @@ namespace RenderGraph::Engine::ImageSpace
 					std::uint32_t flags;  // 1: turns with its angle from the centre; 2: pixel row 0's w is 1
 				};
 
-				/** @brief A sprite's constants (AE 0x1414c3810) as the param's groups hold them: vertex constants 0 and 1, pixel constants 0 to 3. */
+				/** @brief A sprite's constants (AE 106994) as the param's groups hold them: vertex constants 0 and 1, pixel constants 0 to 3. */
 				struct SpriteConstants
 				{
 					std::array<float, 2 * 4> vertex{};

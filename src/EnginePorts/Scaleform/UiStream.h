@@ -102,7 +102,7 @@ namespace RenderGraph::Engine::Scaleform
 		void FillStyleGouraud(std::int32_t a_type, const Layout::FillTexture* a_texture0, const Layout::FillTexture* a_texture1, bool a_texture2);
 	};
 
-	/** @brief GRenderer::Cxform::TransformColor (SE 0x140f45060): a BGRA colour through a colour transform, clamped to bytes. */
+	/** @brief GRenderer::Cxform::TransformColor (SE 82378): a BGRA colour through a colour transform, clamped to bytes. */
 	std::uint32_t TransformColor(const float (&a_cxform)[8], std::uint32_t a_color);
 
 	/** @brief The D3D1x renderer's ApplyMatrix in 3D (SE 82817 / AE 84940): the vertex constants' mvp rows. Updates the cached product. */

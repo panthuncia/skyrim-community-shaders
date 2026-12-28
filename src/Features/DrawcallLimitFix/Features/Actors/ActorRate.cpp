@@ -1,6 +1,6 @@
 // Keeps off-screen actors animating at full rate when they cast a shadow.
 // A high actor the pre-cull left kNotVisible animates at full rate only if its skin property holds this frame's gFrameCounter
-// (Actor::ModifyAnimationUpdateData, 0x1406a37ef). Only the engine's depth and shadow registrations write that stamp,
+// (Actor::ModifyAnimationUpdateData, AE 38054 +0x9F). Only the engine's depth and shadow registrations write that stamp,
 // so it is lost once DCLF replaces those culls. We stamp every high actor whose bound lies in one of the last scene
 // frame's shadow views. Runs on the main thread at Main::Update's entry, when no job runs. The render side refits the sun's
 // cascades to each render's drawn camera; those boards come back through PostDrawnSun and count too.

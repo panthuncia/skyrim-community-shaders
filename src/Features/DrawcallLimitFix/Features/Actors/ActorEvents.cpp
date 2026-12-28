@@ -20,7 +20,7 @@ namespace DCLF::Features::Actors
 		Api::MoveWriterId actor3DPosition, skyCellSkin, ragdoll;
 		Api::EngineChannelId fadeAmounts;
 
-		// Actor::SetAlpha (vfunc 0xE1, 0x1406c1a50) writes fadeAmount (+0x100) on the 3D root and the first-person root.
+		// Actor::SetAlpha (vfunc 0xE1, AE 38722) writes fadeAmount (+0x100) on the 3D root and the first-person root.
 		// PRE saves both roots in scratch[0..1] and their fadeAmount in scratch[2..3].
 		void OnSetAlpha(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
@@ -53,7 +53,7 @@ namespace DCLF::Features::Actors
 			Extensions::PushReservedMove(skyCellSkin, SceneWriter::Arg<RE::Actor*>(a_event, 0), Api::MoveReach::WithPlacements);
 		}
 
-		// FUN_140770dc0's list: the actors' handles at +0x30, their count at +0x40.
+		// The ragdoll job's (AE 41373) list: the actors' handles at +0x30, their count at +0x40.
 		void OnRagdollJob(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto* list = SceneWriter::Arg<const std::byte*>(a_event, 0);

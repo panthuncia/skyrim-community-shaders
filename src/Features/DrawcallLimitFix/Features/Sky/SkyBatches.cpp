@@ -197,7 +197,7 @@ namespace DCLF::Features::Sky
 			return a_inputs.colourFormats[0] && a_inputs.depthFormat;
 		}
 
-		/** @brief The sun's occlusion draw into the query a_bracket began, as FUN_1414b4c00 draws it. A draw that cannot run skips the bracket. */
+		/** @brief The sun's occlusion draw into the query a_bracket began, as the engine (AE 106604) draws it. A draw that cannot run skips the bracket. */
 		void DrawSun(const Native::PassObject& a_object, Queries::Bracket& a_bracket)
 		{
 			Family::BeginBatch();

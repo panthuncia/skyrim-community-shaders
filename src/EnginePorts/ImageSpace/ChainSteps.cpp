@@ -343,7 +343,7 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief The VL composite into kMAIN. Part 0. */
 			void AddComposites()
 			{
-				// The composite at the render size (AE 0x1414d45f0), additive into kMAIN: t0 the VL of the frame's parity.
+				// The composite at the render size (AE 107213), additive into kMAIN: t0 the VL of the frame's parity.
 				for (std::uint16_t p = 0; p < 2; ++p) {
 					StepDesc d{ .name = fmt::format("composite.vl.p{}", p), .output = Engine(T::kMAIN), .blend = PackBlend(5, 0, 2, 0), .area = StepArea::Render };
 					d.inputs[0] = Engine(T::kIMAGESPACE_VOLUMETRIC_LIGHTING + p);

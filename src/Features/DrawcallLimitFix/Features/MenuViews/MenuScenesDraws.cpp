@@ -645,7 +645,7 @@ namespace DCLF::Features::MenuViews::Scenes
 	{
 		constexpr std::array<std::int32_t, 1> kLocalMapTargets{ kLocalMapSwapTarget };
 		// An item menu's model (scene types 0-2 and 7) draws straight into the target its menu's movie drew into, the interface's.
-		// UI3DSceneManager::Render (AE 0x140972590) binds no colour target for it.
+		// UI3DSceneManager::Render (AE 52727) binds no colour target for it.
 		constexpr std::array<std::int32_t, 3> kMenuColourTargets{ kMainTarget, kFramebufferTarget, kHdrUiTarget };
 		// First person's opaque draws' targets. A membrane writes only the first.
 		constexpr std::array<std::int32_t, 2> kFirstPersonTargets{ kMainTarget, kMotionVectorTarget };

@@ -13,11 +13,11 @@ namespace RenderGraph::Engine::Scaleform
 	{
 		using Layout::Field;
 
-		// The renderer's 255.0 (SE 0x1415535d8) and 1.0 (SE 0x1415232d8).
+		// The renderer's 255.0 (SE 233746) and 1.0 (SE 228662).
 		constexpr float kByteMax = 255.0f;
 		constexpr float kAddLimit = 1.0f;
 
-		/** @brief GMatrix3D from a GMatrix2D (SE 0x140ed8630). */
+		/** @brief GMatrix3D from a GMatrix2D (SE 80551). */
 		void From2D(const float (&a_m)[6], float (&a_out)[16])
 		{
 			a_out[0] = a_m[0];
@@ -36,7 +36,7 @@ namespace RenderGraph::Engine::Scaleform
 			a_out[15] = 1.0f;
 		}
 
-		/** @brief a_out = a_a * a_b (SE 0x140ed9430), each sum in the renderer's order so results match bit for bit. */
+		/** @brief a_out = a_a * a_b (SE 80559), each sum in the renderer's order so results match bit for bit. */
 		void Multiply(float (&a_out)[16], const float (&a)[16], const float (&b)[16])
 		{
 			a_out[0] = a[0] * b[0] + b[4] * a[1] + a[2] * b[8] + a[3] * b[12];
@@ -57,14 +57,14 @@ namespace RenderGraph::Engine::Scaleform
 			a_out[15] = a[12] * b[3] + a[13] * b[7] + b[11] * a[14] + a[15] * b[15];
 		}
 
-		/** @brief The fill style's colour transform and whether an add exceeds 1 (SE 0x140f63350). */
+		/** @brief The fill style's colour transform and whether an add exceeds 1 (SE 82915). */
 		void SetStyleCxform(Layout::FillStyle& a_style, const float (&a_cxform)[8])
 		{
 			std::memcpy(a_style.cxform, a_cxform, sizeof(a_style.cxform));
 			a_style.cxformAdds = (a_style.cxform[1] > kAddLimit || a_style.cxform[3] > kAddLimit || a_style.cxform[5] > kAddLimit || a_style.cxform[7] > kAddLimit) ? 1 : 0;
 		}
 
-		/** @brief FillStyle::SetBitmap (SE 0x140f632c0). */
+		/** @brief FillStyle::SetBitmap (SE 82914). */
 		void SetStyleBitmap(Layout::FillStyle& a_style, const Layout::FillTexture& a_texture, const float (&a_cxform)[8])
 		{
 			a_style.mode = 2;
@@ -141,7 +141,7 @@ namespace RenderGraph::Engine::Scaleform
 		Multiply(local, temp, a_state.worldMatrix);
 		std::memcpy(temp, local, sizeof(temp));
 		Multiply(local, temp, a_state.viewPerspective);
-		// SE 0x140eda2f0 transposes it into the vertex constants' rows.
+		// The renderer (SE 80576) transposes it into the vertex constants' rows.
 		for (int row = 0; row < 4; ++row)
 			for (int column = 0; column < 4; ++column)
 				a_mvp[row][column] = local[column * 4 + row];
@@ -208,7 +208,7 @@ namespace RenderGraph::Engine::Scaleform
 
 	void RendererState::FillStyleGouraud(std::int32_t a_type, const Layout::FillTexture* a_texture0, const Layout::FillTexture* a_texture1, bool a_texture2)
 	{
-		// SE 0x140f63580. Without any texture only the colour transform changes. Stage 1 keeps its texture unless one is given.
+		// The style's set (SE 82920). Without any texture only the colour transform changes. Stage 1 keeps its texture unless one is given.
 		if (!a_texture0 && !a_texture1 && !a_texture2) {
 			SetStyleCxform(fill, cxform);
 			fill.textures[0].texture = nullptr;

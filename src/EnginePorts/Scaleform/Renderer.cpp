@@ -798,7 +798,7 @@ namespace RenderGraph::Engine::Scaleform
 		/** @brief CheckFilterSupport (SE 82825 / AE 84948): multi-pass (3) for large or multi-pass blurs, else one pass (1). */
 		std::uint32_t CheckFilterSupport(void*, const std::uint8_t* a_params)
 		{
-			constexpr float kOnePassArea = 32.0f;  // SE 0x14158142c
+			constexpr float kOnePassArea = 32.0f;  // SE 237628
 			float blurX = 0.0f, blurY = 0.0f;
 			std::uint32_t passes = 0;
 			std::memcpy(&blurX, a_params + 4, sizeof(blurX));
@@ -807,14 +807,14 @@ namespace RenderGraph::Engine::Scaleform
 			return (passes > 1 || kOnePassArea < blurY * blurX) ? 3u : 1u;
 		}
 
-		/** @brief GetRenderStats (SE 0x140f5f460): CS keeps no D3D1x statistics, so they read zero. */
+		/** @brief GetRenderStats (SE 82853): CS keeps no D3D1x statistics, so they read zero. */
 		void GetRenderStats(void*, std::uint8_t* a_stats, bool)
 		{
 			if (a_stats)
 				std::memset(a_stats, 0, 0x14);
 		}
 
-		/** @brief ReleaseResources (SE 0x140f62240): CS's objects need no device reset, so nothing is let go. */
+		/** @brief ReleaseResources (SE 82893): CS's objects need no device reset, so nothing is let go. */
 		void ReleaseResources(void*)
 		{
 			static std::atomic_flag logged;
@@ -828,14 +828,14 @@ namespace RenderGraph::Engine::Scaleform
 			UiResources::SetVideoMode(a_device, a_context);
 		}
 
-		/** @brief ResetVideoMode (SE 0x140f62ec0). */
+		/** @brief ResetVideoMode (SE 82908). */
 		bool ResetVideoMode(void*)
 		{
 			UiResources::ResetVideoMode();
 			return true;
 		}
 
-		/** @brief GetDisplayStatus (SE 0x140f5ce60): 1 (no video mode) until one is set, then 0. */
+		/** @brief GetDisplayStatus (SE 82824): 1 (no video mode) until one is set, then 0. */
 		std::uint32_t GetDisplayStatus(void*)
 		{
 			return UiResources::VideoModeSet() ? 0u : 1u;
@@ -877,7 +877,7 @@ namespace RenderGraph::Engine::Scaleform
 				command.a = static_cast<std::int32_t>(pushed.width);
 				command.b = static_cast<std::int32_t>(pushed.height);
 			}
-			// The D3D1x push's field of view and Y flip (SE 0x1417be7b4 holds 55).
+			// The D3D1x push's field of view and Y flip (SE 291823 holds 55).
 			constexpr float kPushFov = 55.0f;
 			float view[16]{}, perspective[16]{};
 			for (int i = 0; i < 4; ++i)
@@ -1361,7 +1361,7 @@ namespace RenderGraph::Engine::Scaleform
 	namespace
 	{
 		/**
-		* @brief MenuManager::DrawInterface's display loop (AE 0x140fa4f00) without its render state. The engine's loop: the TLS memory
+		* @brief MenuManager::DrawInterface's display loop (AE 82084) without its render state. The engine's loop: the TLS memory
 		* context 0x46, the movie lock, the menu stack lock (SE 525557 / AE 412033), then from the topmost menu that hides the ones below
 		* it (flag 0x200) or the bottom up to the top, each menu's PostDisplay (vfunc +0x30), then the render pass free list's returns
 		* (SE 100722 / AE 107502). Left out: the per-frame buffers, the target and depth binds, ApplyState, each menu's viewport, VParams

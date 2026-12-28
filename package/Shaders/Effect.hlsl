@@ -402,7 +402,7 @@ float4 ParticleColor(uint a_packed)
 #	if (defined(DCLF_PARTICLE_PULL) || defined(EFFECT_ORG_PARTICLES)) && !defined(STRIP_PARTICLES)
 // A particle's corner from its five rows (ParticleSnapshots::Expand writes them, back to front): the particle's four corners - the
 // position relative to the model bound's centre (the placement's translation carries it, as SetupGeometry's World does) and the colour
-// packed as FUN_140e51320 packs it, red lowest - then its subtexture rect, which the engine's vertex stage applies to the corner's
+// packed as the engine's particle expansion (AE 77463) packs it, red lowest - then its subtexture rect, which the engine's vertex stage applies to the corner's
 // texture coordinates from its static stream: (0, 1), (1, 1), (1, 0), (0, 0).
 VS_INPUT ParticleCornerInput(uint a_corner, float4 a_vertex, float4 a_rect)
 {
@@ -954,9 +954,9 @@ cbuffer DCLFFrameLighting : register(b13)
 	// The Lighting variant's DLightColor (SetupGeometry: the pass's light 0, the scene's sun light, its NiDirectionalLight +0x14c colour times
 	// its fade and the HDR multiplier): the frame's (EffectConstants.h, kEffectLightFrameRow).
 	float4 DCLFEffectDLightColor : packoffset(c18);
-	// Blood's AlphaTestRef.yz (SetupGeometry: the weapon blood's two globals, 0x1433dccf0 and 0x1433dccf4): the frame's (kEffectBloodFrameRow).
+	// Blood's AlphaTestRef.yz (SetupGeometry: the weapon blood's two globals, AE 415167 and AE 415168): the frame's (kEffectBloodFrameRow).
 	float4 DCLFEffectBlood : packoffset(c19);
-	// The Lighting variant's DLightColor for a kCloudLOD property: light 0 is then the scene's cloud light (FUN_1414fcf80: ShadowSceneNode
+	// The Lighting variant's DLightColor for a kCloudLOD property: light 0 is then the scene's cloud light (AE 107784: ShadowSceneNode
 	// +0x208), read as c18 is (kEffectCloudLightFrameRow). The object's shading row says which (MaterialData.w).
 	float4 DCLFEffectCloudLightColor : packoffset(c20);
 };

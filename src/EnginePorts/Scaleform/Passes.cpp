@@ -332,7 +332,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 
 		/**
 		 * @brief The renderer's blend states. Indices 9 to 15 repeat 1 to 7 with source factor One for premultiplied filter output,
-		 * read from SE 0x1417c2588.
+		 * read from SE 292046.
 		 */
 		rhi::BlendAttachment BlendOf(std::uint8_t a_index)
 		{

@@ -1,6 +1,6 @@
 // The draws of the water DCLF does not claim (WaterNative.h). Render thread.
-// The engine functions this follows (AE 1.6.1170): RenderBatches 0x1414b4fe0, its technique walk 0x1414f37c0 and group step
-// 0x1414f39c0, the pass draw 0x1414f3dc0, BSWaterShader::SetupTechnique 0x1414e0df0 and SetupGeometry 0x1414e1890 (which also
+// The engine functions this follows (AE 1.6.1170): RenderBatches AE 106609, its technique walk AE 107640 and group step
+// AE 107642, the pass draw AE 107644, BSWaterShader::SetupTechnique AE 107362 and SetupGeometry AE 107365 (which also
 // binds the textures). The constants are the water port's (Port/WaterPort.h).
 
 #include "Features/DrawcallLimitFix/Features/Water/WaterNative.h"

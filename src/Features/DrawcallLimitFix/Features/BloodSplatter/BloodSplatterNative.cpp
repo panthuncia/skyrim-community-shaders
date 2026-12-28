@@ -1,7 +1,7 @@
 // The screen blood from game data. The game-side capture runs Main::RenderWorld's light flare setup and copies
 // the block; the render side builds the draws from ScreenSplatter's root and camera as the engine's cull, RenderBatches,
-// BSBloodSplatterShader::SetupTechnique and SetupGeometry would make them (AE 1.6.1170: GetRenderPasses 0x1414c1490, SetupTechnique
-// 0x1414c18b0, SetupGeometry 0x1414c1a60, the light flare setup 0x1414c1e00).
+// BSBloodSplatterShader::SetupTechnique and SetupGeometry would make them (AE 1.6.1170: GetRenderPasses AE 106964, SetupTechnique
+// AE 106975, SetupGeometry AE 106976, the light flare setup AE 106979).
 
 #include "Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatter.h"
 #include "Snapshot/EngineReads.h"
@@ -172,7 +172,7 @@ namespace DCLF::Features::BloodSplatter
 			return false;
 		}
 		a_out = block->draws;
-		// The flare setup's screen part with the drawn camera (AE 0x1414c1e00 after its point): the scale is how much the
+		// The flare setup's screen part with the drawn camera (AE 106979 after its point): the scale is how much the
 		// camera faces the point, and LightLoc the point in the port, mapped to -1..1, or the setup's default when it does not project.
 		const auto& drawn = Snapshot::FrameCamera::View();
 		if (!block->hasFlarePoint || !drawn.valid)

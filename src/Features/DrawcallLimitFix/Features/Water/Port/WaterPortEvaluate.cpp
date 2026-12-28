@@ -48,7 +48,7 @@ namespace DCLF::Features::Water::Port
 		constexpr std::size_t kFogAmount = 0x160;
 		constexpr std::size_t kFresnelAmount = 0x170;
 
-		// The constants the engine's code holds (SE 0x14152fa30, 0x1418654a0 and 0x14152d040; the same values on AE).
+		// The constants the engine's code holds (SE 229957, 305338 and 229662; the same values on AE).
 		constexpr float kSpecularRadiusScale = std::bit_cast<float>(0x3DCCCCCDu);  // 0.1
 		// TextureProj's texture space: x and y halved and offset by a half, as rows.
 		const XMFLOAT4X4 kTextureSpace{ 0.5f, 0.0f, 0.0f, 0.5f, 0.0f, 0.5f, 0.0f, 0.5f, 0.0f, 0.0f, 0.5f, 0.5f, 0.0f, 0.0f, 0.0f, 1.0f };
@@ -76,7 +76,7 @@ namespace DCLF::Features::Water::Port
 			a_row.written |= static_cast<std::uint8_t>(1u << a_component);
 		}
 
-		/** @brief FUN_1412c3440 (SE) / FUN_1414aaf10 (AE): the object's matrix in rows, scaled rotation and translation less a_posAdjust. */
+		/** @brief The object's matrix in rows (SE 99814, AE 106462): scaled rotation and translation less a_posAdjust. */
 		XMFLOAT4X4 ObjectMatrix(const RE::NiTransform& a_world, const std::array<float, 3>& a_posAdjust)
 		{
 			const auto& r = a_world.rotate.entry;
@@ -405,7 +405,7 @@ namespace DCLF::Features::Water::Port
 		// PreviousWorld is the current world with the previous position adjust, not the object's previous world.
 		const auto previous = ObjectMatrix(a_object.world, a_frame.previousPosAdjust);
 		out.previousWorld = Rows(Store(XMMatrixTranspose(XMLoadFloat4x4(&previous))));
-		// FUN_1412f83b0: the texture space times the transposed world-view-projection, stored as it is (its columns are rows).
+		// The texture space times the transposed world-view-projection, stored as it is, as its columns are rows (SE 100609).
 		out.textureProj = Rows(Store(XMMatrixMultiply(XMLoadFloat4x4(&kTextureSpace), XMLoadFloat4x4(&worldViewProj))));
 		const auto& p = a_object.plane;
 		const auto& eye = a_frame.eyePosition;

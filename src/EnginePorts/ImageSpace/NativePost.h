@@ -70,7 +70,7 @@ namespace RenderGraph::Engine::ImageSpace
 			const float* taaThreshold = nullptr;  // 391611 fTAAEffectThreshold
 			// The engine's adapted luminance, its target at +8 (391303). Read only for the engine's clears (TakeAdaptationClear).
 			RE::ImageSpaceTexture* adapted = nullptr;  // 391302
-			// The bloom blur's weights by radius (0x142033cf8: 0xF0 bytes per radius, a float4 per tap, the weight in x).
+			// The bloom blur's weights by radius (AE 391300 +0x108: 0xF0 bytes per radius, a float4 per tap, the weight in x).
 			const std::byte* blurWeights = nullptr;       // 391307 - 0xE8
 			const bool* eof = nullptr;                    // 391055 gEnableEOFImageSpace
 			const bool* hdr = nullptr;                    // 391301
@@ -95,7 +95,7 @@ namespace RenderGraph::Engine::ImageSpace
 		Globals& G();
 
 		void ResolveGlobals();
-		inline constexpr float kDofEpsilon = 1.1920929e-07f;  // 0x1417afdc0, FLT_EPSILON
+		inline constexpr float kDofEpsilon = 1.1920929e-07f;  // FLT_EPSILON
 
 		/** @brief ImageSpaceManager +0xC8 to +0x15C: the blended ImageSpace data (HDR, cinematic, tint, fade, blurs, DoF). */
 		inline constexpr std::uintptr_t kDataFirst = 0xC8, kDataEnd = 0x15C;
@@ -228,8 +228,8 @@ namespace RenderGraph::Engine::ImageSpace
 		Extent OutputExtent(const StepKey& a_key);
 
 		/**
-		* @brief The rows and thread groups of a pass of the engine's separable compute blur (AE 0x1414d40b0 and 0x1414d42d0, rows from
-		* 0x1414d44d0), over the whole input. a_grid is the shader's GRIDSIZE_X or GRIDSIZE_Y.
+		* @brief The rows and thread groups of a pass of the engine's separable compute blur (AE 107209 and AE 107210, rows from
+		* AE 107211), over the whole input. a_grid is the shader's GRIDSIZE_X or GRIDSIZE_Y.
 		*/
 		void SetBlurCs(NativeStep& a_step, bool a_vertical, std::uint32_t a_grid);
 
@@ -246,14 +246,14 @@ namespace RenderGraph::Engine::ImageSpace
 		void RunHdr(std::int32_t a_output);
 
 		/**
-		* @brief Native: the menu scene's HDR effect (UI3DSceneManager::Render's RenderEndOfFrameEffects with an override; AE 0x140972590),
+		* @brief Native: the menu scene's HDR effect (UI3DSceneManager::Render's RenderEndOfFrameEffects with an override; AE 52727),
 		* staged with CS's rows into the menu composite's steps, through the tonemap call site as the world's. False without the frame's inputs.
 		*/
 		bool RunMenuHdr(std::int32_t a_source, std::int32_t a_final, const MenuOverride& a_override);
 
 		/**
 		* @brief Native: the local map's ISLocalMap (LocalMapRenderer::Render's RenderEffect(0x62) from kLOCAL_MAP_SWAP into kLOCAL_MAP, AE
-		* 0x140242e00), staged with CS's rows into its menu composite step: row 0 = (1 / width, 1 / height) of the local map's size, rows 1 to 3 = its form.
+		* AE 16335), staged with CS's rows into its menu composite step: row 0 = (1 / width, 1 / height) of the local map's size, rows 1 to 3 = its form.
 		*/
 		bool RunLocalMap(const LocalMapForm& a_form);
 	}

@@ -24,7 +24,7 @@ namespace DCLF::Features::TreeWind
 
 		const void* AsLeafAnimNode(const RE::BSFadeNode* a_fadeNode)
 		{
-			// The engine's "no node" sentinel (0x14332a2a0 holds a pointer to it) counts as null.
+			// The engine's "no node" sentinel (AE 414561 holds a pointer to it) counts as null.
 			if (!a_fadeNode || a_fadeNode == Engine::EmptyFadeNode())
 				return nullptr;
 			const auto* vtable = *reinterpret_cast<const std::uintptr_t* const*>(a_fadeNode);

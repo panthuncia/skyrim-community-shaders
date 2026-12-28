@@ -1,5 +1,5 @@
 // Drawcall Limit Fix. Tree wind on the GPU.
-// The engine's tree manager (FUN_1404381e0) advances each BSLeafAnimNode's and BSTreeNode's clock and gust, and SetupGeometry case 0xc turns the node into
+// The engine's tree manager (AE 27095) advances each BSLeafAnimNode's and BSTreeNode's clock and gust, and SetupGeometry case 0xc turns the node into
 // TreeParams and WindTimers. This pass makes the same from the same inputs, so nothing reads tree nodes per frame.
 // One thread per wind entry. Entry 0 is the nodeless trees', entry s + 1 is tree slot s. A row with a new generation starts from the
 // node's values. The buffers alternate by frame and the next frame draws this one's, so nothing waits for this pass.
@@ -67,8 +67,8 @@ struct TreeClock
 
 static const uint kNodelessTree = 0xFFFFFFFEu;
 
-// FUN_140438950(x, 3). A quarter of the sum of sin(k pi x) for k = 1, 3, 5, 7, using the engine's argument reduction and odd
-// polynomial (constants at 0x141846e64), summed in its order.
+// A quarter of the sum of sin(k pi x) for k = 1, 3, 5, 7, using the engine's argument reduction and odd
+// polynomial, summed in its order (AE 27108, called with 3).
 float Gust(float a_x)
 {
 	precise float4 v = a_x * float4(3.14159274f, 9.42477798f, 15.7079639f, 21.9911499f);

@@ -48,22 +48,22 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		namespace
 		{
-			// Code constants of the containers (AE .rdata, read in Ghidra; SE's have the same values).
-			constexpr std::array<float, 3> kSsrPoint{ 0.0f, 0.0f, 1.0f };  // 0x1417ebc60: the point the ray march's row 1 takes to view space
-			// 0x141aba790, 770, 780, 760: the mask downsample's four taps, in the order the reflections pass copies them.
+			// Code constants of the containers (AE's; SE's have the same values).
+			constexpr std::array<float, 3> kSsrPoint{ 0.0f, 0.0f, 1.0f };  // the point the ray march's row 1 takes to view space
+			// The mask downsample's four taps, in the order the reflections pass copies them.
 			constexpr std::array<std::array<float, 4>, 4> kSsrMaskTaps{ { { -1.0f, -1.0f, 0.25f, 0.0f }, { -1.0f, 1.0f, 0.25f, 0.0f }, { 1.0f, -1.0f, 0.25f, 0.0f },
 				{ 1.0f, 1.0f, 0.25f, 0.0f } } };
-			constexpr float kSaoAngle = 7.3145906e-10f;                                  // 0x141abd0b0: pi / 2^32, a random 32-bit number to an angle
-			constexpr float kSaoProjection = -2.0f;                                      // 0x1417e5604
-			constexpr float kSaoRadiusScale = 100.0f;                                    // 0x141ad2954
-			constexpr float kSaoPowerExponent = 6.0f;                                    // 0x141ad28bc
-			constexpr float kSaoDepthScale = 0.01f;                                      // 0x141ad2818
-			constexpr float kSaoMinifyHalf = 0.5f;                                       // 0x141ad285c
-			constexpr float kSunLength = 1.0e-6f;                                        // 0x141ad27f8
-			constexpr std::array<float, 4> kNoFogRange{ 5000000.0f, 0.1f, 1.0f, 0.0f };  // 0x141abbf40: fog with equal near and far
-			constexpr float kSparkleNoiseDensity = -0.5f;                                // 0x141ad2acc
-			constexpr float kSsrCompositeScale = 0.8f;                                   // 0x141ad2868
-			constexpr float kWaterMoveScale = 0.025f;                                    // 0x14189eac8
+			constexpr float kSaoAngle = 7.3145906e-10f;  // pi / 2^32, a random 32-bit number to an angle
+			constexpr float kSaoProjection = -2.0f;
+			constexpr float kSaoRadiusScale = 100.0f;
+			constexpr float kSaoPowerExponent = 6.0f;
+			constexpr float kSaoDepthScale = 0.01f;
+			constexpr float kSaoMinifyHalf = 0.5f;
+			constexpr float kSunLength = 1.0e-6f;
+			constexpr std::array<float, 4> kNoFogRange{ 5000000.0f, 0.1f, 1.0f, 0.0f };  // fog with equal near and far
+			constexpr float kSparkleNoiseDensity = -0.5f;
+			constexpr float kSsrCompositeScale = 0.8f;
+			constexpr float kWaterMoveScale = 0.025f;
 
 			/** @brief The reflections pass's and RenderSSAO's settings: the snapshot's. */
 			WorldSettings WorldSettingsNow()
@@ -81,7 +81,7 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief A compute shader's grid size, from its first macro as the engine's blur reads it (AE 0x1414d40b0: the shader's vfunc 0x68,
+			* @brief A compute shader's grid size, from its first macro as the engine's blur reads it (AE 107209: the shader's vfunc 0x68,
 			* GRIDSIZE_X or GRIDSIZE_Y). Read once per shader.
 			*/
 			std::uint32_t GridSize(std::uintptr_t a_shader, std::string_view a_name)
@@ -100,7 +100,7 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief The reflections pass's inputs. */
 			struct ReflectionInputs
 			{
-				std::uint16_t normals = 0;  // the normals parity (AE 0x1414d0490)
+				std::uint16_t normals = 0;  // the normals parity (AE 107177)
 				std::int32_t divider = 0;   // 0 without the mask downsample
 				bool blur = false;
 				std::array<float, 4> ray{};
@@ -119,7 +119,7 @@ namespace RenderGraph::Engine::ImageSpace
 				in.blur = s.ssrBlur;
 				const float radius = s.ssrRay[0];
 				in.ray = { radius, s.ssrRay[1], s.ssrRay[2], 1.0f / radius };
-				// The ray march's row 1: the camera data's view matrix (+0x30, row vectors) applied to the point (AE 0x1414d54b0): the
+				// The ray march's row 1: the camera data's view matrix (+0x30, row vectors) applied to the point (AE 107239): the
 				// drawn camera's view (the snapshot's camera placed by the presentation blend and turned by late look), built the same way as
 				// SetCameraData's. The ray march takes this row as the water's up direction in view space and reads depth and projection from
 				// the same drawn camera's frame block, so the snapshot's own view would tilt every reflection by late look's pitch.
@@ -135,7 +135,7 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief The reflections pass's steps (AE 107146, its ray march 0x1414d54b0 and blur 0x1414d3fe0): the mask downsample at divider 2
+			* @brief The reflections pass's steps (AE 107146, its ray march AE 107239 and blur AE 107207): the mask downsample at divider 2
 			* or 3, the ray march into kSSR_RAW, and the blur into kSSR_BLURRED0 and kSSR.
 			*/
 			std::vector<NativeStep> ReflectionSteps(const ReflectionInputs& a_in)
@@ -540,7 +540,7 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/**
-		* @brief Whether the engine cleared its adaptation since the last call (AE 0x1414d13c0: the race, mist and map menus and a console
+		* @brief Whether the engine cleared its adaptation since the last call (AE 107184: the race, mist and map menus and a console
 		* command). The clear only empties the engine's adapted target, and only while it holds one. Nothing else sets the target, as CS
 		* draws the HDR effect, so this gives it one again. Which one does not matter: no reader uses it. Game thread.
 		*/

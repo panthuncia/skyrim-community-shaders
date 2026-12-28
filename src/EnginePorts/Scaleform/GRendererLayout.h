@@ -14,11 +14,11 @@ namespace RE
  */
 namespace RenderGraph::Engine::Scaleform::Layout
 {
-	// A GRenderTargetD3D1x's views, which PopRenderTarget binds (SE 0x140f61270, AE 0x14104be10).
+	// A GRenderTargetD3D1x's views, which PopRenderTarget binds (SE 82882, AE 85001).
 	inline constexpr std::size_t kRenderTargetRtv = 0x50;  // ID3D11RenderTargetView*
 	inline constexpr std::size_t kRenderTargetDsv = 0x58;  // ID3D11DepthStencilView*
 	// The target's GTextureD3D1x* and the size its pusher asked for, which PushRenderTarget uses as the viewport.
-	// See SE 0x140f61830 and PushTempRenderTarget at SE 0x140f61c70.
+	// See the renderer's code at SE 82887 and PushTempRenderTarget at SE 82888.
 	inline constexpr std::size_t kRenderTargetTexture = 0x38;
 	inline constexpr std::size_t kRenderTargetWidth = 0x60;   // std::uint32_t
 	inline constexpr std::size_t kRenderTargetHeight = 0x64;  // std::uint32_t

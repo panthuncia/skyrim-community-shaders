@@ -28,13 +28,13 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 	{
 		using namespace Engine;
 
-		// AE 1.6.1170. The list's writers are SWF_HOOK_TREE_ANIM_*: add FUN_1404376f0, remove FUN_140437840, clear FUN_140437ae0.
+		// AE 1.6.1170. The list's writers are SWF_HOOK_TREE_ANIM_*: add AE 27088, remove AE 27089, clear AE 27090.
 		constexpr std::size_t kAnimationList = 0x50;    // BSTArray<NiAVObject*> (a reference each, taken by hand)
 		constexpr std::size_t kLock = 0x18;             // BSSpinLock (owner, count), the animation list's
 		constexpr std::size_t kTreeLock = 0x10;         // BSSpinLock of the tree list
 		constexpr std::size_t kMultiBound = 0x128;      // BSMultiBoundNode's BSMultiBound
 		constexpr std::size_t kMultiBoundShape = 0x18;  // BSMultiBound's BSMultiBoundShape
-		constexpr std::size_t kShapeResult = 0x10;      // the cull result FUN_140437e50 reads: 0 stale, 1 in, 2 out
+		constexpr std::size_t kShapeResult = 0x10;      // the cull result the list loop (AE 27094) reads: 0 stale, 1 in, 2 out
 
 		using List = RE::BSTArray<RE::NiAVObject*>;
 
@@ -47,7 +47,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		// Nodes DCLF took off the list, each holding the list's reference. Changed under the manager's lock from any thread.
 		// Never destroyed, because nothing may release engine objects while the process is torn down.
 		auto& detached = *new ankerl::unordered_dense::map<const RE::NiAVObject*, RE::NiAVObject*>();
-		// Nodes the engine added (FUN_1404376f0), for the main thread to take off again if owned. Identity only.
+		// Nodes the engine added (AE 27088), for the main thread to take off again if owned. Identity only.
 		auto& added = *new RenderGraph::Frame::EventQueue<const RE::NiAVObject*>();
 		std::atomic<std::uint32_t> held{ 0 };
 
@@ -272,7 +272,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		auto* manager = Manager();
 		// Read without the lock. These are only a count and a time, for the report.
 		if (manager) {
-			c.updateMs = At<float>(manager, 0x7C);  // the manager's own measure of its last update (FUN_140437d40)
+			c.updateMs = At<float>(manager, 0x7C);  // the manager's own measure of its last update (AE 27093)
 			c.listed = std::atomic_ref<std::uint32_t>(At<std::uint32_t>(manager, kAnimationList + 0x10)).load(std::memory_order_relaxed);
 		}
 		c.installed = installed;

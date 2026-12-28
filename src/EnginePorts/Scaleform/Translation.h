@@ -73,9 +73,9 @@ namespace RenderGraph::Engine::Scaleform::Translation
 		kGetContext = 57,
 	};
 
-	// The renderer's 1/255 (SE 0x141540648), used as it uses it so results match bit for bit.
+	// The renderer's 1/255 (SE 231895), used as it uses it so results match bit for bit.
 	constexpr float kByteToUnit = 0.003921568859368563f;
-	// GRenderer blend modes 0-14 to the renderer's blend states, from the table at SE 0x1417d4468.
+	// GRenderer blend modes 0-14 to the renderer's blend states, from the table at SE 292132.
 	constexpr std::array<std::uint8_t, 15> kBlendStates{ 1, 1, 1, 4, 1, 5, 6, 1, 2, 3, 1, 7, 7, 1, 1 };
 	constexpr std::uint32_t kBlendMultiply = 3;
 	constexpr std::uint32_t kBlendDarken = 6;
@@ -314,7 +314,7 @@ namespace RenderGraph::Engine::Scaleform::Translation
 
 	/**
 	 * @brief DrawColorMatrixRect as a graph draw with FILTER 23, or 24 for Multiply and Darken. The constants match what the
-	 * D3D1x renderer writes at SE 0x140f5e840. A source the graph cannot read is left out.
+	 * D3D1x renderer writes at SE 82837. A source the graph cannot read is left out.
 	 */
 	void CaptureColorMatrix(RendererState& a_state, RE::GTexture* a_source, const float* a_sourceRect, const float* a_destRect, const float* a_matrix);
 
