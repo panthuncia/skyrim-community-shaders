@@ -67,7 +67,7 @@ namespace
 		{ "PhysicalSky/CloudCrossSection.cs.hlsl", L"main", 9 },
 	} };
 
-	/** @brief A generated map's twin. */
+	/** @brief A generated map: its graph texture, and whether a manager still holds it. */
 	struct Twin
 	{
 		std::shared_ptr<GraphResources::Resource> resource;

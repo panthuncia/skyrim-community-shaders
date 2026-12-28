@@ -217,7 +217,12 @@ namespace
 		}
 	};
 
-	/** @brief Fixed from the build on, so its recording is the same every frame. */
+	/**
+	 * @brief Fixed from the build on, so its recording is the same every frame.
+	 *
+	 * The state machine spreads one update over several frames. Every dispatch is recorded once and takes its group count from the
+	 * latch, zero when it is not due. So the words of its block are data, resolved to heap indices when the pass records.
+	 */
 	struct Plan
 	{
 		std::shared_ptr<const Programs> programs;  // keeps the dispatches' programs

@@ -704,7 +704,7 @@ struct ExponentialHeightFogPasses::Impl
 		const auto dependencies = DependsOn(Vars::DisplaySize(), quality.nearPixelSize, quality.nearSlices, quality.middlePixelSize, quality.middleSlices);
 		// Atmosphere and Fog sets up first (the feature list's order), so its switch can be read here.
 		if (ViewAtmospherePasses::Get().SharedVolumeDependencies().empty())
-			RenderGraph::Fatal(ExponentialHeightFogPasses::kName, "Atmosphere and Fog's render graph path is not set up before the fog's");
+			RenderGraph::Fatal(ExponentialHeightFogPasses::kName, "Atmosphere and Fog must come before Exponential Height Fog in the feature list");
 		auto existenceDependencies = DependsOn(fog.enabled, fog.volumetricFogEnabled, fog.volumetricFogExtinctionScale, fog.fogDensity, fog.fogDensity2);
 		for (const auto& dependency : ViewAtmospherePasses::Get().SharedVolumeDependencies())
 			existenceDependencies.push_back(dependency);

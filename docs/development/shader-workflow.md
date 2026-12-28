@@ -105,7 +105,7 @@ and keep `LATCH` for small blocks, indexed tables and data over 64 KB:
 - The shader declares `CBUFFER` and reads the fields as `ORG_CB(Name).field`. When many functions read
   them, copy them once into a `static const` struct: it is faster than reading the buffer at every use. Copy a member that holds the
   fields, not the buffer itself: DXC leaves fields of such a copy undefined in DXIL. Index arrays in the buffer, not in a copy.
-- List the fields once, with `CONSTANT_FIELD(type, name)` and `CONSTANT_FIELD_ARRAY(type, name, count)`, in an `.hlsli` that both the
+- In a new constant block, list the fields once, with `CONSTANT_FIELD(type, name)` and `CONSTANT_FIELD_ARRAY(type, name, count)`, in an `.hlsli` that both the
   shader and the C++ struct expand (`package/Shaders/Common/ConstantFields.hlsli`, `src/RenderGraph/ConstantFields.h`).
   `CS_ASSERT_CONSTANT_LAYOUT(Struct, FIELDS)` then fails the build when C++ places a field elsewhere than cbuffer packing does.
 

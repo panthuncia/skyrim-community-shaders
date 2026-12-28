@@ -7,6 +7,9 @@ If you have a feature written for D3D11, read [porting-features.md](../developme
 
 Read [engine-rules.md](../development/engine-rules.md) first. [org-passes.md](../development/org-passes.md) explains every graph type used here.
 
+The ports in the tree are older than this template and differ in small ways. Copy the template, not a port. The smallest real port to read is
+IBL (`src/Features/IBL/`).
+
 ## What is in it
 
 | File                                               | What it does                                                                        |

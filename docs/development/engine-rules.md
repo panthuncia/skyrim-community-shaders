@@ -120,11 +120,15 @@ then, and attaches armour and weapons to the graph without asking whether anothe
     Mouse and gamepad rotation is applied late and never blended.
 14. **Cull with the camera that is drawn.** Work that depends on the view runs on the render side from `FrameCamera::View()`. Don't widen a frustum
     or add a guard angle to cover late camera movement.
-15. **Read settings with `.Adopted()`** in code that runs in a frame. The plain value may already belong to the next frame.
+15. **Read settings with `.Adopted()`** in code that runs in a frame. The plain value may already belong to the next frame. A setting must be a
+    `CS::Setting` when it decides which passes or textures exist, or when the game thread reads it. A plain value that only goes into the
+    frame's constants may stay plain: the menu and the frame's constants are both on the render thread.
 
 ### The graph
 
-16. **Declare every access and let the graph synchronize.** No barrier, delay or `order` value to order one pass after another.
+16. **Declare every access and let the graph synchronize.** No barrier and no delay to order one pass after another. Passes of
+    one anchor that touch the same resource run by their `order`, so `order` states which result a reader gets. Don't use it to hide an access
+    you did not declare.
 17. **Recordings are kept.** A pass is recorded once and replayed. Per-frame values go through a latch, work that is on or off through a run gate.
 18. **Rebuilds in play are the exception.** Use gates by default. A per-frame value in a client's key rebuilds the graph every frame. Game state may
     trigger a rebuild only if it changes rarely and doesn't flip back and forth, the feature can appear a few frames late, and the
