@@ -43,6 +43,8 @@ dclf_test(DclfSkinIndicesTests SkinIndicesTests.cpp)
 # A graph program's own defines and the common ones, at each of its builds.
 dclf_test(DclfCommonDefinesTests CommonDefinesTests.cpp)
 dclf_test(DclfOwnerValuesTests OwnerValuesTests.cpp)
+# A setting read on one thread while another adopts a new value.
+dclf_test(AdoptedSettingCellTests AdoptedSettingCellTests.cpp)
 # The scene tree: every order of a small engine's messages, against the engine and against the plain scene that checks it in the game.
 dclf_test(DclfSceneTreeTests SceneTreeTests.cpp)
 # The write hooks' values: every order of a small engine's threads.

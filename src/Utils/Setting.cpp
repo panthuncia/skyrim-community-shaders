@@ -46,28 +46,6 @@ namespace CS
 			std::memcpy(a_binding.raised.data(), a_binding.address, a_binding.size);
 		}
 
-		/** @brief Stores a_size bytes as a_cell's adopted value. Under the table's lock. */
-		void StoreAdopted(AdoptedSettingCell& a_cell, const void* a_bytes, std::size_t a_size)
-		{
-			a_cell.size = a_size;
-			if (a_size <= sizeof(std::uint64_t)) {
-				std::uint64_t word = 0;
-				std::memcpy(&word, a_bytes, a_size);
-				a_cell.word.store(word, std::memory_order_release);
-			} else
-				std::memcpy(a_cell.bytes.data(), a_bytes, a_size);
-		}
-
-		/** @brief Copies a_cell's adopted value into a_out. Under the table's lock. */
-		void LoadAdopted(const AdoptedSettingCell& a_cell, void* a_out)
-		{
-			if (a_cell.size <= sizeof(std::uint64_t)) {
-				const std::uint64_t word = a_cell.word.load(std::memory_order_acquire);
-				std::memcpy(a_out, &word, a_cell.size);
-			} else
-				std::memcpy(a_out, a_cell.bytes.data(), a_cell.size);
-		}
-
 		void CallSettingHook(SettingRegistry::RaiseHook a_hook, SettingVariableId a_id, std::string_view a_name, const std::vector<std::byte>& a_bytes)
 		{
 			if (a_hook)
@@ -106,7 +84,7 @@ namespace CS
 		if (a_hook && !previous)
 			for (const auto& [id, binding] : table.bindings)
 				if (const auto cell = table.cells.find(id); cell != table.cells.end() && binding.size <= kAdoptedSettingCapacity)
-					StoreAdopted(*cell->second, binding.raised.data(), binding.size);
+					cell->second->Store(binding.raised.data(), binding.size);
 		adopting.store(a_hook != nullptr, std::memory_order_release);
 		return previous;
 	}
@@ -131,9 +109,9 @@ namespace CS
 			cell = std::make_unique<AdoptedSettingCell>();
 		// Until a revision adopts another value, the bound value is the adopted one. A cell that has a value while revisions run keeps
 		// it: storing a new instance's default would stay, since setting the old value again changes no revision.
-		const bool adopted = adopting.load(std::memory_order_acquire) && cell->size == a_size;
+		const bool adopted = adopting.load(std::memory_order_acquire) && cell->Size() == a_size;
 		if (a_size <= kAdoptedSettingCapacity && !adopted)
-			StoreAdopted(*cell, binding.raised.data(), a_size);
+			cell->Store(binding.raised.data(), a_size);
 		return cell.get();
 	}
 
@@ -232,8 +210,8 @@ namespace CS
 		const auto cell = table.cells.find(a_id);
 		if (binding == table.bindings.end() || cell == table.cells.end() || binding->second.size != a_size || a_size > kAdoptedSettingCapacity)
 			return false;
-		LoadAdopted(*cell->second, a_before);
-		StoreAdopted(*cell->second, a_bytes, a_size);
+		cell->second->Load(a_before, a_size);
+		cell->second->Store(a_bytes, a_size);
 		return true;
 	}
 
@@ -243,12 +221,5 @@ namespace CS
 		std::scoped_lock lock(table.mutex);
 		const auto found = table.cells.find(a_id);
 		return found == table.cells.end() ? nullptr : found->second.get();
-	}
-
-	void SettingRegistry::ReadAdopted(const AdoptedSettingCell& a_cell, void* a_out, std::size_t a_size)
-	{
-		auto& table = Settings();
-		std::scoped_lock lock(table.mutex);
-		std::memcpy(a_out, a_cell.bytes.data(), a_size);
 	}
 }
