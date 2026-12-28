@@ -101,7 +101,7 @@ namespace DCLF::Portals
 			return -1;
 		const std::size_t entry = kHeaderWords + std::size_t(a_program) * kEntryWords;
 		const std::uint32_t flags = w[entry], ops = w[entry + 1], cullMode = w[entry + 6];
-		const bool alwaysDraw = (a_nodeFlags >> 11) & 1u, preprocessed = (a_nodeFlags >> 12) & 1u, hidden = (a_nodeFlags >> 20) & 1u;
+		const bool alwaysDraw = a_nodeFlags & kPortalNodeAlwaysDraw, preprocessed = a_nodeFlags & kPortalNodePreprocessed, hidden = a_nodeFlags & kPortalNodeNotVisible;
 		if (a_radius == 0.0f && !alwaysDraw)
 			return 0;
 		// A room the walk did not reach is not culled into.

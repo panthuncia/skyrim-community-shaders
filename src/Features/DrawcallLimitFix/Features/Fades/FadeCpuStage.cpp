@@ -340,8 +340,8 @@ namespace DCLF::Features::Fades
 			const std::uint32_t count = a_input.programs.size() > kPortalSetBytes / 4 ? a_input.programs[kPortalSetBytes / 4] : 0u;
 			if (a_program >= count || (a_root.bits & kFadeRootPreprocessed))
 				return CameraInView(a_input, a_root.bits, a_centre, radius);
-			const std::uint32_t flags = ((a_root.bits & kFadeRootAlwaysDraw) ? 1u << 11 : 0u) | ((a_root.bits & kFadeRootPreprocessed) ? 1u << 12 : 0u) |
-			                            ((a_root.bits & kFadeRootPreprocessHidden) ? 1u << 20 : 0u);
+			const std::uint32_t flags = ((a_root.bits & kFadeRootAlwaysDraw) ? ::DCLF::Portals::kPortalNodeAlwaysDraw : 0u) | ((a_root.bits & kFadeRootPreprocessed) ? ::DCLF::Portals::kPortalNodePreprocessed : 0u) |
+			                            ((a_root.bits & kFadeRootPreprocessHidden) ? ::DCLF::Portals::kPortalNodeNotVisible : 0u);
 			return ::DCLF::Portals::PortalTestCpu(a_input.programs, a_program, a_centre, radius, flags) == 1;
 		}
 

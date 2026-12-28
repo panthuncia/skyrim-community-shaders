@@ -2,7 +2,9 @@
 // Node reads are the game thread's, in the game half. The update itself is FadeUpdate.cpp.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeNodeFields.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesAddresses.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalProgramsCpu.h"  // the node bits
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Native/Native.h"
@@ -182,11 +184,11 @@ namespace DCLF::FadeState
 	{
 		const float lodAdjust = gameEye[3].load(std::memory_order_relaxed);
 		if (lodAdjust == 0.0f)
-			return At<float>(&a_node, 0x144);
+			return At<float>(&a_node, Features::Fades::FadeNodeField::kLodMetric);
 		const float special = Global<float>(Engine::Address::kFadeSpecialA);
 		if (!UnorderedEqual(special, Global<float>(Engine::Address::kFadeSpecialB)))
 			return special;
-		const float divisor = Global<float>(Engine::Address::kFadeTypeDivisors + (At<std::uint8_t>(&a_node, 0x153) & 0xFu) * 4);
+		const float divisor = Global<float>(Engine::Address::kFadeTypeDivisors + (At<std::uint8_t>(&a_node, Features::Fades::FadeNodeField::kLodType) & 0xFu) * 4);
 		const float scale = divisor > 0.0f ? lodAdjust / divisor : Global<float>(Engine::Address::kFadeDefaultScale);
 		const RE::NiPoint3 eye{ gameEye[0].load(std::memory_order_relaxed), gameEye[1].load(std::memory_order_relaxed), gameEye[2].load(std::memory_order_relaxed) };
 		return a_node.worldBound.center.GetDistance(eye) * scale * Global<float>(Engine::Address::kMetricScale);
@@ -194,16 +196,17 @@ namespace DCLF::FadeState
 
 	FadeNodeState ReadNode(const RE::NiAVObject& a_node)
 	{
+		namespace Field = Features::Fades::FadeNodeField;
 		FadeNodeState state;
-		state.flags = At<std::uint32_t>(&a_node, 0xF4) & kFadeFlagMask;
-		state.currentFade = At<float>(&a_node, 0x130);
-		state.snapRadius = At<float>(&a_node, 0x134);
-		state.lastVisible = At<std::int32_t>(&a_node, 0x13C);
-		state.amountFade = At<float>(&a_node, 0x140);
-		state.metric = At<float>(&a_node, 0x144);
-		state.previousMetric = At<float>(&a_node, 0x148);
-		state.blend = At<float>(&a_node, 0x14C);
-		state.levels = At<std::uint8_t>(&a_node, 0x152) | (std::uint32_t(At<std::uint8_t>(&a_node, 0x153)) << 8);
+		state.flags = At<std::uint32_t>(&a_node, SceneRenderer::Engine::kObjectFlags) & kFadeFlagMask;
+		state.currentFade = At<float>(&a_node, Field::kCurrentFade);
+		state.snapRadius = At<float>(&a_node, Field::kSnapRadius);
+		state.lastVisible = At<std::int32_t>(&a_node, Field::kLastVisible);
+		state.amountFade = At<float>(&a_node, Field::kAmountFade);
+		state.metric = At<float>(&a_node, Field::kLodMetric);
+		state.previousMetric = At<float>(&a_node, Field::kPreviousMetric);
+		state.blend = At<float>(&a_node, Field::kBlend);
+		state.levels = At<std::uint8_t>(&a_node, Field::kLodLevel) | (std::uint32_t(At<std::uint8_t>(&a_node, Field::kLodType)) << 8);
 		return state;
 	}
 
@@ -235,17 +238,17 @@ namespace DCLF::FadeState
 		FadeRootStatic row;
 		row.initial = ReadNode(a_node);
 		row.radius = At<float>(&a_node, 0xF0);
-		row.fadeAmount = At<float>(&a_node, 0x100);
-		row.nearDistance = At<float>(&a_node, 0x128);
-		row.farDistance = At<float>(&a_node, 0x12C);
+		row.fadeAmount = At<float>(&a_node, Features::Fades::FadeNodeField::kFadeAmount);
+		row.nearDistance = At<float>(&a_node, Features::Fades::FadeNodeField::kNearDistance);
+		row.farDistance = At<float>(&a_node, Features::Fades::FadeNodeField::kFarDistance);
 		row.object = 0;
 		const std::uint8_t flags109 = At<std::uint8_t>(&a_node, 0x109);
 		const bool tree = a_node.GetRTTI() == reinterpret_cast<const RE::NiRTTI*>(base + kTreeRtti);
 		row.bits = PlanOf(a_node) | (std::uint32_t(flags109) << kFadeRootBitsShift) | (TreeLodSelected(a_node) ? kFadeRootTreeLod : 0u) |
 		           (tree ? kFadeRootTreeThresholds : 0u);
-		const std::uint32_t objectFlags = At<std::uint32_t>(&a_node, 0xF4);
-		row.bits |= ((objectFlags & (1u << 11)) ? kFadeRootAlwaysDraw : 0u) | ((objectFlags & (1u << 12)) ? kFadeRootPreprocessed : 0u) |
-		            ((objectFlags & (1u << 20)) ? kFadeRootPreprocessHidden : 0u);
+		const std::uint32_t objectFlags = At<std::uint32_t>(&a_node, SceneRenderer::Engine::kObjectFlags);
+		row.bits |= ((objectFlags & Portals::kPortalNodeAlwaysDraw) ? kFadeRootAlwaysDraw : 0u) | ((objectFlags & Portals::kPortalNodePreprocessed) ? kFadeRootPreprocessed : 0u) |
+		            ((objectFlags & Portals::kPortalNodeNotVisible) ? kFadeRootPreprocessHidden : 0u);
 		// The LOD step's scale. Uses the engine's own CRT logf and powf, in its order, to match bit for bit.
 		row.lodScale = 1.0f;
 		if (flags109 & 2) {

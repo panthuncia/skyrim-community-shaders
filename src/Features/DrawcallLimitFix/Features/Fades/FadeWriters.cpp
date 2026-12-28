@@ -2,6 +2,7 @@
 // animation job threads, cull threads in the OnVisible detours, and the render side reading its ticket's batch.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeNodeFields.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"  // WriteFadeStores
 #include "Features/DrawcallLimitFix/Features/Fades/FadeState.h"
@@ -39,14 +40,10 @@ namespace DCLF::Features::Fades
 
 		// Field offsets are the same on SE and AE. These are fields BSFadeNode::OnVisible (AE 105485) reads.
 		constexpr std::uint32_t kFlagFadeSettled = 1u << 15;
-		constexpr std::size_t kFadeAmount = 0x100;
-		constexpr std::size_t kCurrentFade = 0x130;
 		constexpr SceneRenderer::Engine::Offset kAnimatedFadeCallSite{ { 19384, 0xe4 }, { 18972, 0xe4 } };  // AE 19384 (UpdateAnimationJob) -> AE 105486
 		constexpr SceneRenderer::Engine::Offset kNodeOnVisible{ { 70307 }, { 68956 } };                     // NiNode::OnVisible
 		constexpr std::size_t kNodeBoundZ = 0xEC;                                                           // NiAVObject::worldBound.center.z
 		constexpr std::size_t kProcessCameraUpdates = 0x11C;                                                // byte: NiCullingProcess::cameraRelatedUpdates
-		constexpr std::size_t kFadeLodType = 0x153;                                                         // byte, LOD type in the low nibble
-		constexpr std::size_t kLodMetric = 0x144;                                                           // float
 
 		// Lock-free queue of the animation job's fade updates. The inputs are the same for every call in one animation update.
 		// The first caller claims and publishes them. Later callers compare and set animatedVaried if they differ.
@@ -162,11 +159,11 @@ namespace DCLF::Features::Fades
 		bool ShowsChildren(const void* a_node, bool a_cameraUpdates)
 		{
 			const float one = Global<float>(Address::kFloatOne);
-			const float amount = At<float>(a_node, kFadeAmount), current = At<float>(a_node, kCurrentFade);
+			const float amount = At<float>(a_node, FadeNodeField::kFadeAmount), current = At<float>(a_node, FadeNodeField::kCurrentFade);
 			const bool settled = (At<std::uint32_t>(a_node, kObjectFlags) & kFlagFadeSettled) && amount == one && current == one;
 			if (!Global<std::uint8_t>(Engine::Address::kFadesOn) || settled)
 				return true;
-			if (a_cameraUpdates && (At<std::uint8_t>(a_node, kFadeLodType) & 0xF) == 6 &&
+			if (a_cameraUpdates && (At<std::uint8_t>(a_node, FadeNodeField::kLodType) & 0xF) == 6 &&
 				!(Global<float>(Engine::Address::kFadeSpecialA) != Global<float>(Engine::Address::kFadeSpecialB)))
 				return true;
 			return !(current <= 0.0f || amount == 0.0f);
@@ -233,7 +230,7 @@ namespace DCLF::Features::Fades
 					const auto* property = system->GetGeometryRuntimeData().shaderProperty.get();
 					// Several systems under one node may store at once, all nearly the same value.
 					if (auto* node = property ? Lifetime::FadeNodeOf(*system, property) : nullptr; node && !(FlagsOf(node) & kFlagFadeSettled))
-						std::atomic_ref<float>(At<float>(node, kLodMetric)).store(FadeState::MetricNow(*node), std::memory_order_relaxed);
+						std::atomic_ref<float>(At<float>(node, FadeNodeField::kLodMetric)).store(FadeState::MetricNow(*node), std::memory_order_relaxed);
 				}
 				return func(a_modifier, a_time, a_data, a_positions, a_radii, a_rotations);
 			}

@@ -9,4 +9,6 @@ struct PortalQuery
 	uint Destination;
 	uint Generation;
 };
+// PortalQuery::Flags: the query runs no program, and Program is its verdict.
+static const uint kPortalQueryJudged = 0x80000000u;
 #endif

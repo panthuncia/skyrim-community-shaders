@@ -2,6 +2,7 @@
 // The coordinator component lists one row per root, holds a reference to its node, and updates the row on engine events.
 
 #include "Features/DrawcallLimitFix/Features/Fades/FadeRoots.h"
+#include "Features/DrawcallLimitFix/Features/Fades/FadeNodeFields.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeScene.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadeWriters.h"
 #include "Features/DrawcallLimitFix/Features/Fades/FadesInternal.h"
@@ -96,7 +97,8 @@ namespace SceneRenderer::Scene
 		struct FadeRootState
 		{
 			RootMembers members;
-			// The owned roots' nodes, as EntryOwnership posted them.
+			// The owned roots' nodes, as EntryOwnership posted them. It posts the whole set, and only when the set changes (empty at a
+			// world's end), so a table reset keeps it: who owns a root did not change, and nothing would post it again.
 			ankerl::unordered_dense::set<const void*> owned;
 			// Node references by root slot. Retirement keeps them alive while a published version still names the root.
 			std::vector<RE::NiPointer<RE::NiAVObject>> owners;
@@ -638,6 +640,7 @@ namespace SceneRenderer::Scene
 		const auto& state = a_context.State<FadeRootState>();
 		const auto list = Extensions::RootListOf(a_context.tables);
 		const auto& mirror = a_context.Mirror();
+		namespace Field = DCLF::Features::Fades::FadeNodeField;
 		const auto writeBack = DCLF::Features::Fades::PeekWriteBackCensus(true);
 		const auto cullFrame = Direct::LatestCullFrame();
 		RE::NiPoint3 player{};
@@ -662,8 +665,8 @@ namespace SceneRenderer::Scene
 			++listed;
 			const auto& row = list.rows[r];
 			// Listed nodes are held, so the read is safe. The values may be mid-write.
-			const float nodeAmount = Engine::At<float>(node, 0x100);
-			const float current = Engine::At<float>(node, 0x130);
+			const float nodeAmount = Engine::At<float>(node, Field::kFadeAmount);
+			const float current = Engine::At<float>(node, Field::kCurrentFade);
 			const auto* record = mirror.Node(node);
 			const bool differs = row.fadeAmount != nodeAmount || (record && record->fadeAmount != nodeAmount);
 			if (!(nodeAmount < 1.0f || current < 1.0f || differs))
@@ -696,8 +699,8 @@ namespace SceneRenderer::Scene
 			entry["attached"] = node->parent != nullptr;
 			entry["has3D"] = identity.has3D;
 			entry["distance"] = candidate.distance;
-			entry["node"] = { { "fadeAmount", FloatOrNull(true, Engine::At<float>(node, 0x100)) }, { "currentFade", FloatOrNull(true, Engine::At<float>(node, 0x130)) },
-				{ "amountFade", FloatOrNull(true, Engine::At<float>(node, 0x140)) } };
+			entry["node"] = { { "fadeAmount", FloatOrNull(true, Engine::At<float>(node, Field::kFadeAmount)) }, { "currentFade", FloatOrNull(true, Engine::At<float>(node, Field::kCurrentFade)) },
+				{ "amountFade", FloatOrNull(true, Engine::At<float>(node, Field::kAmountFade)) } };
 			entry["mirrorFadeAmount"] = FloatOrNull(record != nullptr, record ? record->fadeAmount : 0.0f);
 			entry["row"] = { { "fadeAmount", FloatOrNull(true, row.fadeAmount) }, { "seedCurrentFade", FloatOrNull(true, row.initial.currentFade) },
 				{ "generation", row.generation }, { "object", row.object }, { "plan", PlanName(row.bits) }, { "bits", BitNames(row.bits) } };
