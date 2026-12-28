@@ -75,6 +75,8 @@ struct TerrainShadowsPasses::Heightmap
 	bool pendingRefresh = false;
 	// Render thread. A full refresh ran in a graph holding this heightmap's client and its upload.
 	bool refreshed = false;
+	// Render thread. A commit took a full refresh, and its stage was not submitted yet. A dropped stage leaves it set.
+	bool refreshTaken = false;
 };
 
 struct TerrainShadowsPasses::Impl
@@ -191,7 +193,7 @@ namespace
 		a_latch.Write(run, 0, std::as_bytes(std::span(a_heightmap.pending)));
 		for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(a_heightmap.pending.size()); ++i)
 			a_gate.OpenDispatch(i, a_heightmap.pendingGroups);
-		a_heightmap.refreshed = a_heightmap.refreshed || a_heightmap.pendingRefresh;
+		a_heightmap.refreshTaken = a_heightmap.pendingRefresh;
 		a_heightmap.pending.clear();
 	}
 
@@ -236,6 +238,8 @@ namespace
 		a_client.commit = [heightmap, latch, gate](const FrameAnchors::Point&) { Commit(*heightmap, *latch, *gate); };
 		a_client.active = [heightmap] { return !heightmap->pending.empty(); };
 		a_client.executed = [heightmap, sealed = std::make_shared<bool>(false)](const FrameAnchors::Point&) {
+			if (std::exchange(heightmap->refreshTaken, false))
+				heightmap->refreshed = true;
 			// The upload, its only write, went with the first submission after it was staged, so it is in by this run's. ORG may
 			// move the heightmap from here on (ReadOnly).
 			if (!std::exchange(*sealed, true))
@@ -349,6 +353,11 @@ bool TerrainShadowsPasses::Submit(std::span<const TerrainShadows::ShadowUpdateCB
 bool TerrainShadowsPasses::NeedsRefresh() const
 {
 	return IsActive() && impl->current && !impl->current->refreshed;
+}
+
+bool TerrainShadowsPasses::RefreshDue() const
+{
+	return NeedsRefresh() || (IsActive() && impl->current && impl->current->refreshTaken);
 }
 
 bool TerrainShadowsPasses::HasHeightmap() const

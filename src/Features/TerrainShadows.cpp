@@ -410,7 +410,7 @@ void TerrainShadows::EarlyPrepass()
 		return;
 
 	// The render graph asks for refreshes until one ran with the new heightmap's client (its revision is adopted a few frames later).
-	const bool refreshImmediately = needRefresh || timeJumpRefresh || TerrainShadowsPasses::Get().NeedsRefresh();
+	const bool refreshImmediately = needRefresh || timeJumpRefresh || TerrainShadowsPasses::Get().RefreshDue();
 	needRefresh = false;
 
 	if (UpdateShadow(refreshImmediately) && timeJumpRefresh)
