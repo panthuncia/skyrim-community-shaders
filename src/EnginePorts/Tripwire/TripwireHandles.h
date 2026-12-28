@@ -73,7 +73,12 @@ namespace RenderGraph::Engine::Tripwire
 		std::string Name() const;
 		void SetName(std::string a_name);
 
-		/** @brief The wrapped object. Retarget may swap it; the old one lives until ServiceRetired, so a stale load stays valid. */
+		/**
+		* @brief The wrapped object. Retarget may swap it. The old one, like an old state, goes through ServiceRetired and is freed once the
+		* GPU finished the work submitted by then. That is a grace period and not a hold: nothing counts the readers. It is enough for
+		* a reader that loads and takes its reference in a few instructions, as those below do. A thread suspended between the two for
+		* several frames would read freed memory, so a caller must not keep the raw pointer.
+		*/
 		IUnknown* Wrapped() const { return wrapped.load(std::memory_order_acquire); }
 		/** @brief The ORG resource the handle stands for now. */
 		std::shared_ptr<org::Resource> Graph() const
@@ -430,7 +435,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 
 		Desc CurrentDesc() const { return descs[current.load(std::memory_order_acquire)]; }
-		/** @brief Render owner only. Fills the spare copy, then flips to it. */
+		/** @brief Render owner only. Fills the spare copy, then flips to it. Two retargets while one CurrentDesc copies could tear it: they are a frame apart, and the copy takes a few instructions. */
 		void SetDesc(const Desc& a_desc)
 		{
 			const std::uint8_t next = current.load(std::memory_order_relaxed) ^ 1u;
@@ -473,7 +478,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 
 		Desc CurrentDesc() const { return descs[current.load(std::memory_order_acquire)]; }
-		/** @brief Render owner only. Fills the spare copy, then flips to it. */
+		/** @brief Render owner only. Fills the spare copy, then flips to it. Two retargets while one CurrentDesc copies could tear it: they are a frame apart, and the copy takes a few instructions. */
 		void SetDesc(const Desc& a_desc)
 		{
 			const std::uint8_t next = current.load(std::memory_order_relaxed) ^ 1u;
