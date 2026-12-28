@@ -2,6 +2,7 @@
 
 The rules every change to the render engine follows, on one page: which thread runs what, what may wait, how values cross threads,
 and which helper to use. Read it before writing code that runs in a frame. The linked pages hold the reasons and the details.
+The [Glossary](./glossary.md) explains the words.
 
 Community Shaders draws the game itself through [OpenRenderGraph](https://github.com/panthuncia/OpenRenderGraph) (ORG). The default
 API is Vulkan, and D3D12 runs the same code. The game has no D3D11 device, and rendering has a thread of its own. Write GPU work for the

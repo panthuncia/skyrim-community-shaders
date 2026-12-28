@@ -5,6 +5,7 @@ shadows. The engine's own render of the world is never entered. An object DCLF d
 
 This page explains how it works: what exists, who owns which data, on which thread, in what order, and why.
 
+- [glossary.md](./glossary.md): the words used here, such as lane, ticket, publication, epoch and latch, and where each lives.
 - [dclf-layout.md](./dclf-layout.md): the folders, and the contracts that features build on.
 - [dclf-validation.md](./dclf-validation.md): switches, checks, and how to test a change.
 - [render-thread.md](./render-thread.md): the game thread and the render thread. Read it first if "ticket" and "snapshot" mean nothing to you.

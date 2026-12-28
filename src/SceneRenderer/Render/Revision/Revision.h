@@ -1,5 +1,7 @@
 #pragma once
 
+// The scene revision: the versions a scene snapshot was recorded with. What a frame adopts is the frame revision, RenderGraph/Frame/Revision.h.
+
 #include "SceneRenderer/Gpu/ShapeFields.h"
 #include "SceneRenderer/Render/Epochs/BuildState.h"
 #include "SceneRenderer/Render/Epochs/ViewEpoch.h"
