@@ -95,10 +95,13 @@ namespace
 		Require(!demand.Note(0, 0, most, fits) && demand.groups == 8'192, "looking away keeps the size");
 		Require(!demand.Note(0, 1, most, fits) && !demand.Note(0, 1, most, fits) && demand.groups == 8'192, "a load keeps what the last place used");
 		Require(!demand.Note(100, 1, most, fits), "nothing shrinks between loads");
-		Require(!demand.Note(0, 2, most, full) && !demand.Note(0, 2, most, full) && demand.groups == 8'192, "a shrink without room is skipped");
+		Require(!demand.Note(0, 2, most, full) && !demand.Note(0, 2, most, full) && demand.groups == 8'192, "without room it does not shrink");
 		Require(!demand.Note(5'000, 3, most, fits) && !demand.Note(5'000, 3, most, fits), "a new place that wants the size keeps it");
 		Require(!demand.Note(0, 4, most, fits) && !demand.Note(0, 4, most, fits), "so does one after it");
 		Require(!demand.Note(0, 5, most, fits) && demand.Note(0, 5, most, fits) && demand.groups == kPoseGroupStep, "the second place with little foliage shrinks");
+		Require(!demand.Note(5'000, 6, most, fits) && demand.Note(5'000, 6, most, fits) && demand.groups == 8'192, "foliage again");
+		Require(!demand.Note(0, 7, most, fits) && !demand.Note(0, 7, most, fits) && !demand.Note(0, 8, most, fits), "a load, and another");
+		Require(!demand.Note(0, 8, most, full) && demand.Note(0, 8, most, fits) && demand.groups == kPoseGroupStep, "a shrink without room is asked for again");
 	}
 }
 

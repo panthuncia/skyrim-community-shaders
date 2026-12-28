@@ -97,7 +97,7 @@ namespace SceneRenderer::Draws::TableSizes
 		std::uint32_t peak = 0;  // the most wanted since the last load began
 		std::uint64_t load = 0;  // the load epoch of `peak`
 		std::uint32_t left = 0;  // the peak of the place before
-		bool arrived = false;    // the frame before was the first after a load
+		bool arrived = false;    // from the first frame after a load until its size is decided
 
 		/**
 		 * @brief Takes what a frame wanted. After a camera cut one frame has no depth to hide objects with and wants far more than the view
@@ -118,12 +118,16 @@ namespace SceneRenderer::Draws::TableSizes
 				arrived = true;
 				return false;
 			}
-			if (std::exchange(arrived, false)) {
+			if (arrived) {
 				target = std::max(target, PoseGroupsFor(left, a_most));
 				move = move || target <= groups / 4 * 3;
 			}
 			peak = std::max(peak, steady);
-			if (!move || !a_fits(target))
+			// A shrink that does not fit is asked for again too.
+			if (move && !a_fits(target))
+				return false;
+			arrived = false;
+			if (!move)
 				return false;
 			groups = target;
 			return true;
