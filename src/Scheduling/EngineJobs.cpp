@@ -176,7 +176,7 @@ namespace Scheduling::EngineJobs
 													{ "frame_rounds", g_frameRounds.load() }, { "render_safe_rounds", g_renderSafeRounds.load() } });
 		}
 
-		/** @brief "Wait For Shadow Culling" (AE 0x1406d2800, SE 0x140640130): mov edx,5; lea ecx,[rdx-4]; jmp WaitForJobTask. */
+		/** @brief "Wait For Shadow Culling" (AE 39059, SE 38103): mov edx,5; lea ecx,[rdx-4]; jmp WaitForJobTask. */
 		bool IsShadowCullingWait(std::uintptr_t a_fn)
 		{
 			for (std::uint32_t i = 0, n = g_watchedCount.load(std::memory_order_acquire); i < n; ++i)

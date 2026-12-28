@@ -17,7 +17,7 @@ namespace Snapshot::StealthLights
 	{
 		// The sums' colour average (SE 247774, AE 198129: 1/3).
 		constexpr float kThird = 1.0f / 3.0f;
-		// The attach walk skips a light whose NiLight fade is at or below this (AE 0x1417743ec: 0.05).
+		// The attach walk skips a light whose NiLight fade is at or below this (AE 187053: 0.05).
 		constexpr float kAttachMinFade = 0.05f;
 		// The player branch's mask has one bit per shadow light.
 		constexpr std::uint32_t kMaskBits = 32;

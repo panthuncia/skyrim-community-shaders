@@ -510,7 +510,7 @@ void Deferred::WorldOpaqueEnd()
 
 	EndDeferred();
 
-	// The main pass's membrane group (FUN_1414b3d50) follows the blended decals. DCLF draws the world's membranes here.
+	// The main pass's membrane group (AE 106587) follows the blended decals. DCLF draws the world's membranes here.
 	if (globals::state->inWorld && globals::features::drawcallLimitFix.loaded)
 		globals::features::drawcallLimitFix.DrawMembranes();
 }

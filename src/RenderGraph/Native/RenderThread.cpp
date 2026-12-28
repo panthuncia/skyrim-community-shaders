@@ -1,5 +1,5 @@
 // Native's routed game updates and their render half. See RenderThread.h.
-// Main::DrawFrame (AE 1.6.1170 0x140643c00 id 36555, SE 1.5.97 0x1405b1020 id 35556): the order the game frame and the render half
+// Main::DrawFrame (AE 36555, SE 35556): the order the game frame and the render half
 // follow.
 
 #include "RenderGraph/Native/RenderThread.h"
@@ -133,7 +133,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		 * screen's) runs them in place, as the site would. A plugin that hooks the site later is taken at the next Adopt: its hook
 		 * leads on to EndCall, which goes on to the target before it.
 		 */
-		namespace PresentHooks
+		namespace EndTimerHooks
 		{
 			using Call = void (*)(std::int32_t);
 			constexpr std::size_t kMaxHooks = 16;
@@ -295,7 +295,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 					logger::info(
 						"[ORG native] Main::DrawFrame's call of Renderer::End is hooked by {}; the hook runs on the game thread at each routed "
 						"update's end",
-						PresentHooks::Owner(target));
+						EndTimerHooks::Owner(target));
 				});
 				t_running = true;
 				reinterpret_cast<decltype(&EngineEnd::thunk)>(target)(RE::BSGraphics::Renderer::GetSingleton());  // engine-read: the hooked call's own argument, on the game thread
@@ -465,7 +465,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		/** @brief Before a routed render's End: other plugins' hooks on its timer call and on the present go to the game thread. */
 		void AdoptPluginHooks()
 		{
-			PresentHooks::Adopt();
+			EndTimerHooks::Adopt();
 			if (t_renderThread)
 				PluginPresents::Adopt();
 		}
@@ -715,7 +715,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 	void NoteWindowResize(RE::BSGraphics::Renderer* a_renderer)
 	{
 		RECT client{};
-		if (!::GetClientRect(Access::Field<HWND>(a_renderer, 0x58), &client) || client.right <= 0 || client.bottom <= 0)
+		const auto window = reinterpret_cast<HWND>(a_renderer->GetRuntimeData().renderWindows[0].hWnd);
+		if (!::GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0)
 			return;
 		const auto width = static_cast<std::uint32_t>(client.right), height = static_cast<std::uint32_t>(client.bottom);
 		// The render target manager's screen size (SE 524970, AE 411451), which Begin's body set from the client area. Game code reads
@@ -779,7 +780,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 		stl::write_thunk_call<WindowPosition, 6>(windowApply + REL::Relocate(0x164, 0x14B));
 		if (!DrawFrame::func.address())
 			RenderGraph::Fatal("native render thread", "Main::DrawFrame could not be hooked, so its frames could not park the render thread");
-		PresentHooks::Install();
+		EndTimerHooks::Install();
 		EndCallHook::Install();
 	}
 
@@ -790,7 +791,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	void RunPresentHooks()
 	{
-		PresentHooks::RunAtUpdateEnd();
+		EndTimerHooks::RunAtUpdateEnd();
 	}
 
 	void OnPublished()

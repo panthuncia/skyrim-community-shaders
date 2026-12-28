@@ -20,8 +20,8 @@ namespace Snapshot
 * The game thread runs CS's game frame in its place (GameFrame): DrawFrame's game items in its order (the menus' PreDisplay, the
 * WorldPtToScreenPt3 camera, the driver's game half between the scrap heap's mark and release, the volumetric lighting flag, the frame
 * jobs, the UI recorded without render state, the save screenshot request, the scene graph's and the render passes' upkeep), and hands
-* the render half a FramePayload, which the snapshot carries. The render half (RenderHalf) draws it from the payload alone: Begin's CS
-* part (adoption and frame start) and the part of its body a routed render needs, DCLF's render half from the payload's ticket and the
+* the render half a FramePayload, which the snapshot carries. The render half (RenderHalf) draws it from the payload. Of the engine it touches only the
+* renderer's own state: Begin's CS part (adoption and frame start) and the part of its body a routed render needs, DCLF's render half from the payload's ticket and the
 * driver's render half, the UI point's replay and Renderer::End (CS's Present hook: the render side's frame end only), all without
 * Renderer::Lock. Only a render that runs engine code (volumetric lighting, the interface drawn inline) takes the lock, around the
 * engine's Begin body and around that code and End. A window resize runs no engine code (ApplyWindowResize). A repeated render draws

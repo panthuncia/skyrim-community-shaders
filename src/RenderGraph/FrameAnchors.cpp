@@ -432,8 +432,10 @@ namespace FrameAnchors
 		}
 
 		/**
-		* @brief Guards the anchors' state against a feature registering during a load.
-		* Recursive since run callbacks may register. Never take Renderer::Lock under it. The host's thread never takes it.
+		* @brief Guards the anchors' state against a feature registering or importing on another thread during a load.
+		* The render owner takes it for each tap. It is held for long only where builds are waited for, at setup. A change of the render
+		* owner drains the last owner's epochs before it takes it. Recursive since run callbacks may register. Never take Renderer::Lock
+		* under it. The host's thread never takes it.
 		*/
 		std::unique_lock<std::recursive_mutex> Guard()
 		{

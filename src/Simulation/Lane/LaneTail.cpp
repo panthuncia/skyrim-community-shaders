@@ -614,8 +614,8 @@ namespace Simulation::Lane
 				static inline REL::Relocation<decltype(thunk)> func;
 			};
 
-			// Main::UpdateHousekeeping runs one of seven cases per update, by this counter (AE 0x143187558, SE 0x142f26f58). Case 2 steps
-			// the FaceGen manager (AE 0x14042b420 on BSFaceGenManager), the FaceGen DB's release queue, the background manager and the
+			// Main::UpdateHousekeeping runs one of seven cases per update, by this counter (AE 403534, SE 517026). Case 2 steps
+			// the FaceGen manager (AE 26826 on BSFaceGenManager), the FaceGen DB's release queue, the background manager and the
 			// model DB's two buckets.
 			std::int32_t* g_housekeepingCase = nullptr;
 			constexpr std::int32_t kFaceGenCase = 2;
@@ -801,8 +801,8 @@ namespace Simulation::Lane
 																  patch ? fmt::format("patched by {}", Check::ModuleName(Check::BranchTarget(patch))) : "not the engine's code, and no plugin's hook covers it"));
 					}
 				}
-				// The step time is SetFrameDelta's other store, just below the frame delta (AE 0x14202c688 / 0x14202c68c, SE 0x141e083a8 / ac),
-				// and the psi-step size just above it (AE 0x14202c690, SE 0x141e083b0).
+				// The step time is SetFrameDelta's other store, just below the frame delta (AE 389089 / AE 389090, SE 512261 / 512262),
+				// and the psi-step size just above it (AE 389091, SE 512263).
 				PatchReads(g_delta, g_frameAnimTime, g_havokFrameDelta, g_havokFrameDelta - 1, g_havokFrameDelta + 1);
 				stl::write_thunk_call<UiPumpGate>(uiGate);
 				stl::write_thunk_call<NrsProcessLists>(nrsLists);

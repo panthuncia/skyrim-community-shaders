@@ -287,6 +287,8 @@ namespace FrameAnchors
 			std::map<std::string, std::shared_ptr<EngineImport>, std::less<>> imports;  // by graph id. Ids of one image share an entry
 			std::vector<std::weak_ptr<EngineImport>> loose;                             // the owners of ShareImage's slots no id names
 			std::uint64_t serial = 0;                                                   // bumped by every Publish
+			// These atomics change with a build or a revision, not with a frame, and the build lane and the render owner both read them. So
+			// they are no LatestSlot, which has one reader.
 			std::atomic<std::shared_ptr<const Snapshot>> snapshot;
 			// The stages with an epoch in the frame: all of them once AddToFrame ran.
 			std::array<bool, kDeclared> declaredEpochs{};

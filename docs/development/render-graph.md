@@ -27,6 +27,21 @@ This page says what exists, who owns it and in what order it runs. Other pages:
 
 ## How a frame runs
 
+The words the code uses:
+
+| Word     | Meaning                                                                                                                          |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Epoch    | One graph and its submission. A frame is a fixed row of them.                                                                    |
+| Stage    | A part of the frame in the recipe table: a CS stage or one of DCLF's graphs. The code also says "declared segment" for a CS one. |
+| Segment  | A stage's number (`SegmentId`). Each CS stage has one epoch, so the two numbers name the same thing.                             |
+| Step     | One entry of a CS stage's list: an anchor and the clients it holds.                                                              |
+| Anchor   | A named point of the frame where features' passes run.                                                                           |
+| Client   | A feature's group of passes with its callbacks, registered under an id.                                                          |
+| Tap      | Reaching an anchor: the clients write their values for the frame. The stage submits them later.                                  |
+| Revision | A set of new sizes, settings and graphs that one frame takes as a whole.                                                         |
+| Twin     | CS's object for a texture or buffer of the graph (`GraphResources.h`).                                                           |
+| Latch    | Memory a kept recording reads and a tap writes, so per-frame values need no new recording.                                       |
+
 **Epochs.** A frame is a fixed sequence of epochs. Each epoch has a graph of its own, compiled once and kept. A frame prepares, records and submits it
 again, and a pass whose inputs did not change keeps its command list. How ORG does this is in `extern/OpenRenderGraph/docs/persistent-epochs.md`. One
 `ResourceSequencer` serves every graph, so a pass that reads what an earlier epoch wrote waits for that write, also over queues.
@@ -328,7 +343,7 @@ The ones used most for the graph:
 | Switch                                | Effect                                                                            |
 | ------------------------------------- | --------------------------------------------------------------------------------- |
 | `CS_ORG_NATIVE_BACKEND=vulkan\|d3d12` | The graphics API, over the menu's choice.                                         |
-| `CS_ORG_NATIVE_VALIDATION=1`          | API validation. `SARP_D3D12_GPU_VALIDATION=1` adds GPU-based validation on D3D12. |
+| `CS_ORG_NATIVE_VALIDATION=1`          | API validation. `SARP_D3D12_GPU_VALIDATION=1` (BasicRHI's own switch) adds GPU-based validation on D3D12. |
 | `BASICRHI_VK_CRASH_MARKERS=1`         | GPU crash markers and fault reports on Vulkan.                                    |
 | `ORG_FRAME_PLACEMENT=0`               | Each graph packs its own transients, instead of one layout for the whole frame.   |
 | `CS_ORG_DROP_COMMIT_TEST=<n>`         | Drops a stage's work every nth commit, to test work that must happen once.        |

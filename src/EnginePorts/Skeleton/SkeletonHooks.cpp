@@ -33,7 +33,7 @@ namespace RenderGraph::Engine::Skeleton
 			static void thunk(RE::BSGraphics::Renderer* a_renderer)
 			{
 				if (a_renderer && CS_ENGINE_READ(ShadowState, CapturePoint, globals::game::shadowState)) {
-					// As the original reads it (AE 0x140e4fcf0). kNONE is left to it.
+					// As the original reads it (AE 77450). kNONE is left to it.
 					const auto index = static_cast<std::uint32_t>(CS_ENGINE_READ(ShadowState, CapturePoint, globals::game::shadowState)->GetRuntimeData().renderTargets[0]);
 					if (index < RE::RENDER_TARGET::kTOTAL) {
 						auto* view = REX::W32::AsReal(a_renderer->GetRuntimeData().renderTargets[index].RTV);
@@ -63,15 +63,15 @@ namespace RenderGraph::Engine::Skeleton
 		const std::array<Site, 7>& PatchSites()
 		{
 			static const std::array<Site, 7> sites{ {
-				// Renderer::ApplyState (SE 0x140d6a330, AE 0x140e44850).
+				// Renderer::ApplyState (SE 75462, AE 77247).
 				{ "ApplyState cube clear", REL::RelocationID(75462, 77247), 0x85, 0x85, kClearTarget, 6, reinterpret_cast<void*>(&ClearTargetSite) },
 				{ "ApplyState target clear", REL::RelocationID(75462, 77247), 0xE1, 0xE1, kClearTarget, 6, reinterpret_cast<void*>(&ClearTargetSite) },
 				{ "ApplyState depth clear", REL::RelocationID(75462, 77247), 0x184, 0x184, kClearDepth, 6, reinterpret_cast<void*>(&ClearDepthSite) },
-				// BSGraphics::SetDirtyStates (SE 0x140d705b0, AE 0x140e4b5b0).
+				// BSGraphics::SetDirtyStates (SE 75580, AE 77386).
 				{ "SetDirtyStates cube clear", REL::RelocationID(75580, 77386), 0x8F, 0x8F, kClearTarget, 6, reinterpret_cast<void*>(&ClearTargetSite) },
 				{ "SetDirtyStates target clear", REL::RelocationID(75580, 77386), 0xF1, 0xF1, kClearTarget, 6, reinterpret_cast<void*>(&ClearTargetSite) },
 				{ "SetDirtyStates depth clear", REL::RelocationID(75580, 77386), 0x1B5, 0x1BC, kClearDepth, 6, reinterpret_cast<void*>(&ClearDepthSite) },
-				// Renderer::ClearDepthStencil (SE 0x140d6a810, AE 0x140e44d30).
+				// Renderer::ClearDepthStencil (SE 75466, AE 77252).
 				{ "ClearDepthStencil", REL::RelocationID(75466, 77252), 0x48, 0x48, kClearDepthR9, 7, reinterpret_cast<void*>(&ClearDepthSite) },
 			} };
 			return sites;

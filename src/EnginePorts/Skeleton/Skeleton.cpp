@@ -1113,7 +1113,7 @@ namespace RenderGraph::Engine::Skeleton
 
 		/**
 		* @brief The targets of TAA's UI form (the menu steps in ImageSpace/MenuSteps.cpp): its mask, cleared as the mask step binds it, and
-		* the history and kMAIN_ONLY_ALPHA, which a TAA reset clears too (AE 0x1414d8e20).
+		* the history and kMAIN_ONLY_ALPHA, which a TAA reset clears too (AE 107273).
 		*/
 		bool UiTaaClears(const Target& a_target)
 		{
