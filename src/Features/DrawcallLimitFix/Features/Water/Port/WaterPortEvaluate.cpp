@@ -239,15 +239,15 @@ namespace DCLF::Features::Water::Port
 	std::uint32_t RawDescriptor(std::uint32_t a_passEnum)
 	{
 		switch (a_passEnum) {
-		case 0x5C00006B:
+		case kSimplePass:
 			return 0x5800;
-		case 0x5C00006C:
+		case kSimpleColorsPass:
 			return 0x5801;
-		case 0x5C00006D:
-		case 0x5C00006F:
+		case kMaskPass:
+		case kWadingMaskPass:
 			return 0x5000;
-		case 0x5C00006E:
-		case 0x5C000070:
+		case kMaskColorsPass:
+		case kWadingMaskColorsPass:
 			return 0x5001;
 		default:
 			return a_passEnum - kSurfacePassBase;

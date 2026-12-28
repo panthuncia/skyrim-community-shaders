@@ -10,6 +10,7 @@
 #include "RenderGraph/Native/WaterEffects.h"
 #include "RenderGraph/Native/WorldPass.h"
 #include "SceneRenderer/EngineAccess/Family/DrawHelpers.h"
+#include "SceneRenderer/EngineAccess/Family/EngineModes.h"
 #include "SceneRenderer/EngineAccess/Family/ProgramCache.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
@@ -56,8 +57,6 @@ namespace DCLF::Features::Water::Native
 		// BSWaterShaderMaterial's texture fields (SetupGeometry): the static cube at +0x38, the normal maps at +0x40..+0x50, the flow
 		// normals at +0x58, and the byte that picks the global cube.
 		constexpr std::size_t kStaticCube = 0x38, kNormal1 = 0x40, kNormal2 = 0x48, kNormal3 = 0x50, kFlowNormals = 0x58, kGlobalCubeByte = 0x17D;
-		// The first of the two wading mask passes (the Stencil technique of a wading property).
-		constexpr std::uint32_t kWadingMaskFirst = 0x5C00006F;
 
 		template <std::size_t N>
 		void PutRows(const std::array<Port::Row, N>& a_rows, float (*a_out)[4])
@@ -102,20 +101,20 @@ namespace DCLF::Features::Water::Native
 				Modes m;
 				m.depth = world.depthMode;
 				m.stencilRef = 255;
-				m.cull = 1;
-				m.write = 1;
+				m.cull = Family::Mode::kCullBack;
+				m.write = Family::Mode::kWriteOpaque;
 				return m;
 			}
 
 			/**
 			 * @brief SetupTechnique for a raw descriptor, after the group step: no culling, and the Stencil and Simple
-			 * passes (0x5C00006B..70) write the mask's channels, the others kMAIN or kRAW_WATER.
+			 * passes write the mask's channels, the others kMAIN or kRAW_WATER.
 			 */
 			void Technique(std::uint32_t a_passEnum, std::uint32_t a_batchBlend)
 			{
-				cull = 0;
+				cull = Family::Mode::kCullNone;
 				blend = a_batchBlend;
-				write = a_passEnum - 0x5C00006Bu < 6 ? 9u : 1u;
+				write = a_passEnum - Port::kSimplePass < Port::kSurfacePassBase - Port::kSimplePass ? Family::Mode::kWriteWaterMask : Family::Mode::kWriteOpaque;
 			}
 
 			/**
@@ -129,28 +128,28 @@ namespace DCLF::Features::Water::Native
 				const std::uint32_t index = std::has_single_bit(a_bit) && a_bit <= 0x80 ? static_cast<std::uint32_t>(std::countr_zero(a_bit)) : 0xFFu;
 				stencil = 0;
 				stencilRef = 0xFF;
-				if (a_passEnum - kWadingMaskFirst < 2) {
+				if (a_passEnum - Port::kWadingMaskPass < 2) {
 					// The wading mask increments where a surface wrote the water type's bit: modes 0x20-0x26 for bits 2-0x80.
-					depth = 1;
+					depth = Family::Mode::kDepthTest;
 					depthBias = 1;
 					if (index >= 1 && index <= 7)
 						stencil = 0x1F + index;
 				} else if (!(a_descriptor & Port::Flag::kWading)) {
 					if (technique == Port::kTechniqueStencil) {
 						// The mask writes the water type's bit: modes 2-9 for bits 1-0x80, the bit as reference.
-						depth = a_stamp ? 1 : 3;
+						depth = a_stamp ? Family::Mode::kDepthTest : Family::Mode::kDepthTestWrite;
 						if (index <= 7) {
 							stencil = 2 + index;
 							stencilRef = a_bit;
 						}
 					} else {
-						depth = 1;
+						depth = Family::Mode::kDepthTest;
 						stencil = 0x1E;
 						stencilRef = 1;
 					}
 				} else {
 					// A wading surface draws where its mask incremented the bit: modes 0xE-0x14, reference the bit and 1.
-					depth = 1;
+					depth = Family::Mode::kDepthTest;
 					depthBias = 1;
 					if (index >= 1 && index <= 7) {
 						stencil = 0xD + index;
@@ -658,7 +657,7 @@ namespace DCLF::Features::Water::Native
 				take(geometry, property, out->shapes);
 				const auto& shape = out->shapes.back();
 				// Its stencil pass is a wading mask: by the wading flag, or by the id the engine cached.
-				if ((shape.object.object.waterFlags & 1u) || shape.cachedStencil - kWadingMaskFirst < 2)
+				if ((shape.object.object.waterFlags & 1u) || shape.cachedStencil - Port::kWadingMaskPass < 2)
 					tested |= WaterTypeBit(shape.object.object.stencilBit);
 			}
 			for (const void* entry : tested ? std::span<const void* const>(byClaim.drawn) : std::span<const void* const>()) {
@@ -701,7 +700,7 @@ namespace DCLF::Features::Water::Native
 			static thread_local std::vector<Wading> t_wading;
 			t_wading.clear();
 			for (const auto& pass : a_out)
-				if (pass.passEnum - kWadingMaskFirst < 2)
+				if (pass.passEnum - Port::kWadingMaskPass < 2)
 					if (const auto bit = WaterTypeBit(pass.shape->object.object.stencilBit))
 						t_wading.push_back({ bit, sphereOf(pass.shape->bound) });
 			if (t_wading.empty())
@@ -715,7 +714,7 @@ namespace DCLF::Features::Water::Native
 					continue;
 				const auto passes = Port::DeriveRenderPasses(shape.object.object, kMainRenderMode, a_port);
 				const auto& stencil = passes.stencil;
-				if (stencil.present && stencil.passEnum < kWadingMaskFirst && stencil.passEnum >= a_inputs.first && stencil.passEnum <= a_inputs.last)
+				if (stencil.present && stencil.passEnum < Port::kWadingMaskPass && stencil.passEnum >= a_inputs.first && stencil.passEnum <= a_inputs.last)
 					a_out.push_back({ &shape, stencil.passEnum, true });
 			}
 		}

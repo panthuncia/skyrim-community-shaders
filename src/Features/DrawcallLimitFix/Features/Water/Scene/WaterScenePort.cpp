@@ -167,7 +167,7 @@ namespace DCLF::Features::Water::WaterScene
 			const std::uint32_t flags = shape.waterFlags;
 			c.attributes = ((flags & 0x2) ? Classification::kLodBit : 0u) | ((flags & 0x1) ? Classification::kWading : 0u) |
 			               (c.surfaceHint == 13 ? Classification::kHint13 : 0u) |
-			               ((c.stencilPass == 0x5C00006Eu || c.stencilPass == 0x5C000070u) ? Classification::kVertexColors : 0u) |
+			               ((c.stencilPass == Port::kMaskColorsPass || c.stencilPass == Port::kWadingMaskColorsPass) ? Classification::kVertexColors : 0u) |
 			               ((flags & 0x8000) ? Classification::kFlowmap : 0u) | (a_leaf.Skinned() ? Classification::kSkinned : 0u);
 			if (a_leaf.Skinned())
 				c.refusal = Skinned;
