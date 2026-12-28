@@ -18,6 +18,7 @@ autoload_save = "CSLabCalm"
 # Vel'dun UI replaces the menus, and the reference shots show the game's own.
 mods_off = ["Skyrim Engine Telemetry", "Vel'dun UI"]
 god_mode = true                  # console "tgm" at world-ready before the config's own steps: many configs start fights (bandits, Save95), and a hurt player's low-health effect spoils shots
+survival_prompt = false          # no "Enable Survival Mode?" box: it pauses a new game and covers shots
 
 [expect]
 live_frames = 0              # the two-shot frozen-image check: off. N: shots N frames apart must differ

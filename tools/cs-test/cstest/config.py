@@ -32,6 +32,7 @@ FIXED = {
     "build": {"stage": str, "shader_cache": str, "cs_off": bool, "cs_off_s": int},
     # game.data_files: folders under tools/cs-test/data copied into the slot's Data for the run only (test-only assets).
     # game.god_mode: a console "tgm" at world-ready before the config's own world-ready steps (see god_mode_steps).
+    # game.survival_prompt: whether Survival Mode may ask "Enable Survival Mode?" in a new game (see lab.skip_survival_prompt).
     # game.mods_on: MO2 mods the profile leaves disabled, put on top of the enabled ones for the run only. Their plugins go into
     # the slot's plugins.txt after the profile's own, for the run only.
     # game.autoload_save: the save "autoload" loads (empty: the lab character's newest).
@@ -39,7 +40,7 @@ FIXED = {
     # first.env on top and first.steps for steps, and it may end in any way: by itself, or killed once its log holds first.kill_at_log.
     # The run's checks are the second game's.
     "game": {"save": str, "cell": str, "mods_off": list, "mods_on": list, "autoload_mod": str, "autoload_save": str, "uncapped": bool,
-             "data_files": list, "god_mode": bool},
+             "data_files": list, "god_mode": bool, "survival_prompt": bool},
     "timeouts": {"launch": int, "compile": int, "load": int, "step_wait": int},
     # expect.shot_refs: the shots compared with their kept references after a passed run (shotref.py).
     # expect.log: texts that must each be in the run's logs or a mod's (skse/); expect.no_log: texts that must not be in the run's.
@@ -458,6 +459,7 @@ def flatten(merged, schema, name):
         "mods_on": list(game.get("mods_on", [])),
         "uncapped": uncapped,
         "data_files": list(game.get("data_files", [])),
+        "survival_prompt": bool(game.get("survival_prompt", False)),
         # An uncapped run is exclusive too: other games would take GPU and CPU time from it.
         "exclusive": bool(run.get("exclusive", False)) or uncapped,
         # Only one run of each of these kinds goes at a time (lab.take_slots).

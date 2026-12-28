@@ -409,6 +409,8 @@ def prepare_slot(paths, lab, slot, stage, stage_mod, contract, harness, command,
         tweaks.write_text(DISPLAY_TWEAKS_UNCAPPED, encoding="utf-8")
         log("Uncapped: SSE Display Tweaks' vsync and limiter off for this run")
     ignore_skip_key(slot, log)
+    if not harness.get("survival_prompt"):
+        lab_mod.skip_survival_prompt(slot, log)
     for name in harness.get("data_files", []):
         copy_data_files(slot, name, log)
     # The shader store's size limit: a stage's cache holds every graph mode's shaders, more than the default 4 GB. A config's

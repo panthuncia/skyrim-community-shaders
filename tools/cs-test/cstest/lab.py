@@ -21,6 +21,7 @@ import fnmatch
 import json
 import os
 import shutil
+import struct
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -374,6 +375,31 @@ def build_slot(lab, slot, mods, stage_mod, log=print, plugins_only=False):
     copies = sum(1 for e in entries.values() if e.mode == "copy")
     log(f"Slot {slot.number}: {len(entries)} files in Data ({copies} copied, the rest hard links); {placed + root_placed} placed, "
         f"{deleted + root_deleted} deleted, in {time.monotonic() - started:.1f} s")
+
+
+SURVIVAL_PLUGIN = "ccqdrsse001-survivalmode.esl"
+SURVIVAL_PROMPTED = b"Survival_PlayerHasBeenPrompted"
+
+
+def skip_survival_prompt(slot, log=print):
+    """Marks Survival Mode's "Enable Survival Mode?" as already asked, in the slot's own copy of its plugin. The box pauses the game and
+    covers shots, and a Release build has no steps to close it. Survival Mode stays off. The slot's file is a link to the
+    installed game's, so a changed copy takes its place. The next run's slot build puts the link back."""
+    path = next((p for p in slot.data.iterdir() if p.name.lower() == SURVIVAL_PLUGIN), None)
+    if path is None:
+        return False
+    data = bytearray(path.read_bytes())
+    # The global's record: EDID with the name, FNAM with the type, FLTV with the value.
+    name = data.find(b"EDID" + (len(SURVIVAL_PROMPTED) + 1).to_bytes(2, "little") + SURVIVAL_PROMPTED + b"\0")
+    value = data.find(b"FLTV\x04\x00", name, name + 64) if name >= 0 else -1
+    if value < 0:
+        raise LabError(f"{path.name} has no global {SURVIVAL_PROMPTED.decode()}: the Survival Mode prompt would pause the run")
+    data[value + 6:value + 10] = struct.pack("<f", 1.0)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_bytes(data)
+    temporary.replace(path)
+    log(f"Slot {slot.number}: the Survival Mode prompt is off")
+    return True
 
 
 def plugins_of(folder):

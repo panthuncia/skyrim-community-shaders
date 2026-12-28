@@ -411,3 +411,22 @@ def test_mirror_ignores_a_file_gone_since_the_listing(tmp_path, monkeypatch):
     monkeypatch.setattr(lab_mod.os, "unlink", held)
     with pytest.raises(lab_mod.LabError):
         lab_mod.mirror(source, target, exact=True)
+
+
+def test_survival_prompt_off_leaves_the_installed_game_alone(tmp_path):
+    name = b"Survival_PlayerHasBeenPrompted\0"
+    plugin = b"GLOB....EDID" + len(name).to_bytes(2, "little") + name + b"FNAM\x01\x00fFLTV\x04\x00" + bytes(4) + b"rest"
+    installed = tmp_path / "ccQDRSSE001-SurvivalMode.esl"
+    installed.write_bytes(plugin)
+    slot = type("Slot", (), {"data": tmp_path / "Data", "number": 0})()
+    slot.data.mkdir()
+    linked = slot.data / installed.name
+    os.link(installed, linked)
+    assert lab_mod.skip_survival_prompt(slot, log=lambda _: None)
+    assert installed.read_bytes() == plugin
+    assert linked.read_bytes() == plugin.replace(b"FLTV\x04\x00" + bytes(4), b"FLTV\x04\x00\x00\x00\x80\x3f")
+
+
+def test_survival_prompt_without_the_plugin(tmp_path):
+    slot = type("Slot", (), {"data": tmp_path, "number": 0})()
+    assert not lab_mod.skip_survival_prompt(slot, log=lambda _: None)

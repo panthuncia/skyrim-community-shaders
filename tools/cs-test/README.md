@@ -117,7 +117,8 @@ Three commands stand for the console steps most configs share (`cstest/steps.py`
 `[[steps]]` tables with `at`, `frames`, `do`, `arg`, `wait`, `wait_s` and `await` mean the same and still load.
 
 **Pin the scene** of a config with shots: guards and animals move, and the clock and the weather run. `game.god_mode`, on in `base`, puts
-a `tgm` at world-ready unless the steps have one of their own.
+a `tgm` at world-ready unless the steps have one of their own. `game.survival_prompt`, off in `base`, keeps Survival Mode's question from
+pausing a new game, in Release builds too.
 
 **A flight** is `fly <signal>:<speed>:<height>:<x,y;...|random:<seed>:<legs>>`. Its options `:from=`, `:for=`, `:settle=`, `:start=<signal>` and
 `:marks=<signal>@<s>,...` replay a part and give signals on the way. `--set fly.segment=N` flies only the Nth 20 seconds
