@@ -227,6 +227,13 @@ namespace Switches
 
 	void ApplyEnvironmentFile()
 	{
+		{
+			// A switch keeps the value it had when first read, so one read before this ignores the file.
+			auto& state = Get();
+			std::scoped_lock lock(state.mutex);
+			for (const auto& [name, value] : state.values)
+				logger::error("[Switches] {} was read before CommunityShaders.env", name);
+		}
 		const auto directory = Directory();
 		if (directory.empty())
 			return;

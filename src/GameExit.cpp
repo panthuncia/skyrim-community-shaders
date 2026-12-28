@@ -35,7 +35,8 @@ namespace GameExit
 
 		/**
 		 * @brief Waits until the engine's save thread has written every queued save, and ends it. The save manager's destructor does the
-		 * same: the thread empties its queue before it looks at the flag. It waits for no other thread.
+		 * same: the thread empties its queue before it looks at the flag. It waits for no other thread. No limit, as in the engine: a save
+		 * that is cut short is lost.
 		 */
 		void FinishEngineSaves()
 		{
@@ -48,6 +49,8 @@ namespace GameExit
 			auto& state = thread.GetThreadRuntimeData();
 			std::atomic_ref(state.isRunnning).store(false, std::memory_order_release);
 			::SetEvent(state.haveTask.event);
+			// The hang watchdog is off by now, so this line is all that shows where a game that never ends stands.
+			logger::info("[Exit] waiting for the engine's saves");
 			::WaitForSingleObject(thread.thread, INFINITE);
 		}
 

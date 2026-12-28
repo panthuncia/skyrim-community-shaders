@@ -316,6 +316,11 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 				Feature::ForEachLoadedFeature("DataLoaded", [](Feature* feature) { feature->DataLoaded(); });
 				// Last, so its call-site zones chain onto every hook already written at those sites.
 				EngineZones::Install();
+				// Every hook is in by now. One that finds no room ends the game.
+				if (const auto left = SKSE::GetTrampoline().free_size(); left < 512)
+					logger::warn("[Hooks] only {} bytes are left in the trampoline: raise the size in AllocTrampoline", left);
+				else
+					logger::info("[Hooks] {} bytes are left in the trampoline", left);
 
 				NativeMenu::Register();
 			}
