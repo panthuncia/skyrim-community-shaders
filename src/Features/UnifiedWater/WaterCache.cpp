@@ -957,9 +957,12 @@ bool WaterCache::TryReadCacheFromFile(const std::string& name, WorldSpaceHeader&
 		return false;
 	}
 
-	std::error_code ec;
-	const auto fileSize = fs::file_size(path, ec);
-	if (ec || fileSize < sizeof(header) || header.dataCount < 0 || static_cast<std::uintmax_t>(header.dataCount) > (fileSize - sizeof(header)) / sizeof(T)) {
+	// From the open file. Under a mod manager's virtual folder a query by path may not find a file that was just written.
+	ifs.seekg(0, std::ios::end);
+	const auto end = static_cast<std::streamoff>(ifs.tellg());
+	ifs.seekg(sizeof(header));
+	const auto fileSize = static_cast<std::uintmax_t>(std::max<std::streamoff>(end, 0));
+	if (!ifs || fileSize < sizeof(header) || header.dataCount < 0 || static_cast<std::uintmax_t>(header.dataCount) > (fileSize - sizeof(header)) / sizeof(T)) {
 		logger::error("[Unified Water] [Cache] Payload size mismatch for '{}'", path.string());
 		return false;
 	}
