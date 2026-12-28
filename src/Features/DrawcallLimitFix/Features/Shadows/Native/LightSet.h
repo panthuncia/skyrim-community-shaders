@@ -8,13 +8,16 @@
 // selection global is read while recording. The engine's shadow light objects stay the selection's working storage on the game side
 // (its camera ports keep the sun's smoothing and the accumulators there). The set holds no references: a reference would change the
 // engine's own lifetime tests (the queued lights' orphan sweep, the sun light's teardown at a cell change), so lights are keys only.
+// A lens flare's texture views are held, which no such test looks at.
 
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
+#include "EnginePorts/ImageSpace/LensFlareData.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RE/N/NiFrustum.h"
 #include "RE/N/NiPoint3.h"
@@ -22,7 +25,6 @@
 
 namespace RE
 {
-	class BSLensFlareRenderData;
 	class BSShaderAccumulator;
 	class BSShadowLight;
 	class ShadowSceneNode;
@@ -104,7 +106,7 @@ namespace DCLF::Features::Shadows::Native
 		// The shadow maps: what the light lacks for them (null for nothing), and its draws.
 		const char* missing = nullptr;
 		std::vector<MapDraw> draws;
-		const RE::BSLensFlareRenderData* lensFlare = nullptr;  // set when the light has a lens flare and lens flares are on
+		std::optional<RenderGraph::Engine::ImageSpace::LensFlareData> lensFlare;  // set when the light has a lens flare and lens flares are on
 		// The game half, for the render side's pick (PickLights): the light's index in activeShadowLights, and a frustum
 		// light's camera, which the drawn camera's frustum is tested against.
 		std::uint32_t order = 0;

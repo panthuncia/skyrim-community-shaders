@@ -82,10 +82,10 @@ namespace RenderGraph::Engine::ImageSpace
 		* @brief A lens flare sprite's draw as the generic SetupGeometry (AE 107729) and RenderPassImmediately would make it into an
 		* output of a_output's size: VS b2 row table[0] = (0, 0, 0.5 / width, 0.5 / height), rows
 		* 1 to n - 1 (n at +0x148) from a_constants (a_rows float4 rows, what the engine keeps in the param's +0x30 group); the quad's whole
-		* index range; slot 0 from a_target, an engine target, else the loaded texture a_texture's view (+0x48 -> +0x10).
+		* index range; slot 0 from a_target, an engine target, else a_view, a loaded texture's raw view.
 		*/
 		const char* BuildSpriteFrom(const RE::BSImagespaceShader& a_shader, const std::pair<float, float>& a_output, const float* a_constants, std::uint32_t a_rows,
-			const void* a_geometry, std::int32_t a_target, const RE::NiTexture* a_texture, State::Sprite& a_out);
+			const void* a_geometry, std::int32_t a_target, ID3D11ShaderResourceView* a_view, State::Sprite& a_out);
 
 		/** @brief A geometry step's shape (a wading ripple, a water shape the underwater mask draws): the TriShape's renderer data and its whole index range, as the dispatcher draws it. */
 		const char* BuildShape(const void* a_geometry, State::Sprite& a_out);

@@ -1,9 +1,9 @@
 #pragma once
 
 #include "Compat/LocalMapLook.h"
+#include "EnginePorts/ImageSpace/LensFlareData.h"
 #include "Snapshot/FrameSnapshot.h"
 
-#include "RE/B/BSLensFlareRenderData.h"
 #include "RE/I/ImageSpaceData.h"
 
 #include <array>
@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 
 namespace RenderGraph::Engine::ImageSpace
 {
@@ -113,7 +114,7 @@ namespace RenderGraph::Engine::ImageSpace
 	struct LensFlareInputs
 	{
 		bool on = false;                                 // ToggleLensFlare's flag
-		const RE::BSLensFlareRenderData* sun = nullptr;  // the weather's sun flare, a form's data
+		std::optional<LensFlareData> sun;                // the weather's sun flare, while lens flares are on
 		std::array<float, 3> sunDirection{};             // to the sun
 		float sunVisibility = 0.0f;                      // the sun flare's strength, 0 when the sun is hidden
 		std::array<float, 3> sunTint{};                  // the sky's sun flare colour
