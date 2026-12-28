@@ -2,7 +2,7 @@
 
 // DCLF's draw pipelines. The layout constants here (push words, row layouts, fixed texture registers) are shared with the shaders
 // and must change together with them. Also the catalog the pipeline lane publishes, and DrawPipelines, which owns that lane.
-// Lane: docs/development/dclf-architecture.md, "Glossary".
+// Lane: docs/development/glossary.md.
 
 #include <array>
 #include <bit>
@@ -441,8 +441,8 @@ namespace SceneRenderer
 			std::uint32_t buildsInFlight = 0;
 			// Pipeline builds finished, without the startup step's background ones.
 			std::uint32_t playBuildsFinished = 0;
-			// Set versions published, and admissions that waited because every version was still held.
-			std::uint32_t setPublishes = 0, setWaits = 0, shadowSetPublishes = 0, shadowSetWaits = 0;
+			// Set versions published.
+			std::uint32_t setPublishes = 0, shadowSetPublishes = 0;
 			// Frames that wanted a pipeline not yet in their catalog draw nothing with it meanwhile.
 			struct DrawFamilyCounters
 			{
