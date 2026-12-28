@@ -155,7 +155,7 @@ namespace
 		explicit operator bool() const { return width >= 32 && height >= 32 && depth > 0; }
 	};
 
-	/** @brief The density volume's description. The engine's accumulation volume format (AE 0x1414c5fa0). */
+	/** @brief The density volume's description. The engine's accumulation volume format. */
 	D3D11_TEXTURE3D_DESC VolumeDesc(const VolumeSize& a_size)
 	{
 		CD3D11_TEXTURE3D_DESC desc(DXGI_FORMAT_R16_FLOAT, (std::max)(a_size.width, 1u), (std::max)(a_size.height, 1u), (std::max)(a_size.depth, 1u), 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
@@ -325,12 +325,27 @@ namespace
 		return value;
 	}
 
-	// The sun shadow light: State::shadowSceneNode[0] +0x210, its NiLight at +0x48.
-	std::uintptr_t SunShadowLight()
+	/** @brief The sun shadow light's NiLight, from BSShaderManager::State::shadowSceneNode[0]. Null without a sun. */
+	const RE::NiLight* SunShadowLight()
 	{
-		const auto node = Global<std::uintptr_t>(513211, 390951);
-		return node ? At<std::uintptr_t>(node, 0x210) : 0;
+		const auto* node = Global<const RE::ShadowSceneNode*>(513211, 390951);
+		const auto* sun = node ? node->GetRuntimeData().sunShadowDirLight : nullptr;
+		return sun ? sun->light.get() : nullptr;
 	}
+
+	// The descriptor's floats are the weather's render data.
+	using RenderData = RE::BSVolumetricLightingRenderData;
+	static_assert(sizeof(RenderData) == sizeof(Block::descriptor));
+
+	const RenderData& DataOf(const std::array<float, 12>& a_descriptor)
+	{
+		return *reinterpret_cast<const RenderData*>(a_descriptor.data());
+	}
+
+	// No CommonLib type has these: DrawWorld's switch that turns VL off with the INI's, and the VL apply effect's request for a frame
+	// without the temporal blend.
+	constexpr std::size_t kDrawWorldNoVL = 0x51;
+	constexpr std::size_t kApplyNoTemporal = 0x9;
 
 	/** @brief Game-side state the block carries from update to update. Game thread. */
 	struct GameState
@@ -375,10 +390,10 @@ namespace
 			const auto* cell = tes ? tes->interiorCell : nullptr;
 			block.enabled = feature.NativeEnabled(cell != nullptr, cell && InteriorSun::CellHasSun(cell));
 		}
-		// The VL render's test: off while DrawWorld +0x51 and an INI switch are both set, or while 415052 is set.
+		// The VL render's test: off while DrawWorld's switch and an INI switch are both set, or while 415052 is set.
 		static REL::Relocation<const std::uint8_t* (*)()> drawWorld{ REL::RelocationID(100403, 107121) };
 		const auto* world = drawWorld();
-		block.active = !((world && world[0x51] && Global<bool>(513414, 391215)) || Global<bool>(528107, 415052));
+		block.active = !((world && world[kDrawWorldNoVL] && Global<bool>(513414, 391215)) || Global<bool>(528107, 415052));
 		if (!std::exchange(game.descriptorRead, true))
 			std::memcpy(game.descriptor.data(), Descriptor(), sizeof(game.descriptor));
 		const bool renders = block.enabled && block.active;
@@ -386,9 +401,10 @@ namespace
 		if (renders && Global<bool>(527941, 414914))
 			std::memcpy(game.descriptor.data(), &Global<float>(527717, 414627), sizeof(game.descriptor));
 		block.descriptor = game.descriptor;
-		if (const auto sun = SunShadowLight()) {
-			const auto light = At<std::uintptr_t>(sun, 0x48);
-			const float x = At<float>(light, 0x7c), y = At<float>(light, 0x88), z = At<float>(light, 0x94);
+		if (const auto* niLight = SunShadowLight()) {
+			// A light shines along its world X axis, the rotation's first column.
+			const auto& rotation = niLight->world.rotate.entry;
+			const float x = rotation[0][0], y = rotation[1][0], z = rotation[2][0];
 			const float length = std::sqrt(y * y + x * x + z * z);
 			if (length > 1.0e-6f) {
 				const float inverse = 1.0f / length;
@@ -401,7 +417,6 @@ namespace
 			// luminance of Physical Sky's full sun it is 1 at noon, as the engine's sun is, and keeps its relative change over the day
 			// and night. Without the override the engine's own colour of this update is the light's diffuse.
 			auto& linear = globals::features::linearLighting;
-			const auto* niLight = reinterpret_cast<const RE::NiLight*>(light);
 			const auto& diffuse = niLight->GetLightRuntimeData().diffuse;
 			block.sunWorking = false;
 			block.sunDiffuse = { diffuse.red, diffuse.green, diffuse.blue };
@@ -430,39 +445,39 @@ namespace
 		block.acescg = block.linearLighting && linear.IsACEScgActive();
 		block.cascadeFlag = Global<std::int32_t>(513334, 391108) == 1;
 		block.temporal = TemporalFactor();
-		// The apply effect's no-temporal request (+0x9): it is taken here.
-		if (const auto manager = Global<std::uintptr_t>(527731, 414660); renders && manager)
-			if (const auto apply = At<std::uintptr_t>(manager, 0x170); apply && At<bool>(apply, 0x9)) {
-				*reinterpret_cast<bool*>(apply + 0x9) = false;
+		// The apply effect's no-temporal request: it is taken here.
+		if (const auto* manager = Global<const RE::ImageSpaceManager*>(527731, 414660); renders && manager)
+			if (const auto apply = reinterpret_cast<std::uintptr_t>(manager->GetRuntimeData().BSImagespaceShaderISApplyVolumetricLighting.get()); apply && At<bool>(apply, kApplyNoTemporal)) {
+				*reinterpret_cast<bool*>(apply + kApplyNoTemporal) = false;
 				++game.noTemporal;
 			}
 		block.noTemporal = game.noTemporal;
-		// The noise scroll (AE 0x1414c57a0's tail): the wind's direction scaled by the density settings and a random factor per axis, by
+		// The noise scroll, as the engine's generate steps it: the wind's direction scaled by the density settings and a random factor per axis, by
 		// the frame's delta. Once per game update, where the engine stepped once per VL render.
 		if (renders) {
-			const auto& d = game.descriptor;
-			const float step = Simulation::FrameSeconds() * d[6];
+			const auto& density = DataOf(game.descriptor).density;
+			const float step = Simulation::FrameSeconds() * density.size;
 			const float scale = Global<float>(513203, 390935);
 			const float angle = Global<float>(527660, 414577);
 			std::uniform_real_distribution<float> unit(0.0f, 1.0f);
 			const float r0 = unit(game.random), r1 = unit(game.random), r2 = unit(game.random);
-			game.noiseOffset[1] += step * (std::cos(angle) * d[7] * scale * r1);
-			game.noiseOffset[2] += step * (r2 * d[8]);
-			game.noiseOffset[0] -= r0 * (std::sin(angle) * d[7] * scale) * step;
+			game.noiseOffset[1] += step * (std::cos(angle) * density.windSpeed * scale * r1);
+			game.noiseOffset[2] += step * (r2 * density.fallingSpeed);
+			game.noiseOffset[0] -= r0 * (std::sin(angle) * density.windSpeed * scale) * step;
 		}
 		block.noiseOffset = game.noiseOffset;
 		a_builder.Set(block);
 	}
 
 	/**
-	* @brief The generate's constants (AE 0x1414c57a0, SE 0x1412dc510) from the block and CS's frame: the main camera's view-projection
+	* @brief The generate's constants, laid out as the engine's, from the block and CS's frame: the main camera's view-projection
 	* and its inverse, the sun's cascades as the shadow pass left them, the splits, the sun direction, the volume size, the noise scroll
 	* and the eye, the density settings. a_counter is the VL counter before this render.
 	*/
 	std::array<Float4, kGenerateRows> GenerateRows(const Block& a_block, const Snapshot::CameraView& a_camera, const VolumeSize& a_size, std::uint32_t a_counter)
 	{
 		std::array<Float4, kGenerateRows> rows{};
-		const auto& d = a_block.descriptor;
+		const auto& data = DataOf(a_block.descriptor);
 		const auto transpose = [&](std::size_t a_row, const std::array<float, 16>& a_m) {
 			for (std::size_t r = 0; r < 4; ++r)
 				rows[a_row + r] = { a_m[r], a_m[4 + r], a_m[8 + r], a_m[12 + r] };
@@ -494,9 +509,9 @@ namespace
 		rows[18][0] = a_block.cascadeFlag ? 1.0f : 0.0f;
 		rows[19] = { a_block.sunDirection[0], a_block.sunDirection[1], a_block.sunDirection[2], 0.0f };
 		rows[20] = { static_cast<float>(a_size.width), static_cast<float>(a_size.height), static_cast<float>(a_size.depth), 0.0f };
-		rows[21] = { a_block.noiseOffset[0] + eye.x, a_block.noiseOffset[1] + eye.y, a_block.noiseOffset[2] + eye.z, 1.0f / d[6] };
+		rows[21] = { a_block.noiseOffset[0] + eye.x, a_block.noiseOffset[1] + eye.y, a_block.noiseOffset[2] + eye.z, 1.0f / data.density.size };
 		rows[22] = { eye.x, eye.y, eye.z, static_cast<float>(a_counter & 7) };
-		rows[23] = { d[9], d[10], d[5], 0.0f };
+		rows[23] = { data.phaseFunction.contribution, data.phaseFunction.scattering, data.density.contribution, 0.0f };
 		return rows;
 	}
 }
@@ -912,15 +927,15 @@ struct VolumetricLightingPasses::Impl
 		const auto& camera = Snapshot::FrameCamera::View();
 		if (!camera.valid)
 			Fatal("a world frame's snapshot has no main camera");
-		const auto& d = block->descriptor;
+		const auto& data = DataOf(block->descriptor);
 		const auto rows = GenerateRows(*block, camera, size, rendered.counter);
 		pending.size = size;
-		pending.rangeFactor = d[11];
+		pending.rangeFactor = data.samplingRepartition.rangeFactor;
 		std::copy(rows.begin(), rows.end(), pending.generateConstants.begin());
 		pending.generateConstants[kGenerateRows] = { pending.rangeFactor != 0.0f ? 1.0f / pending.rangeFactor : 0.0f, 0.0f, 0.0f, 0.0f };
 		// The apply writes the target the counter's parity names once the run counts (RenderPostProcess: ~counter & 1 is the one it reads).
 		pending.output = (rendered.counter + 1) & 1u;
-		pending.intensity = d[0] / static_cast<float>(size.depth);
+		pending.intensity = data.intensity / static_cast<float>(size.depth);
 		// A request for no temporal blend applies once, to the first render after it.
 		if (!std::exchange(rendered.noTemporalRead, true))
 			rendered.noTemporalSeen = block->noTemporal;
@@ -1039,13 +1054,14 @@ std::array<float, 3> VolumetricLightingPasses::NativeColour()
 	const auto* block = Snapshot::CurrentBlock<Block>();
 	if (!block)
 		return {};
-	const auto& d = block->descriptor;
+	const auto& data = DataOf(block->descriptor);
 	const auto& sun = block->sunDiffuse;
+	const float blend = data.customColor.contribution;
 	// A working-space sun blends with the weather's colour in the working space; an engine sun blends in game units first.
-	std::array<float, 3> custom{ d[2], d[3], d[4] };
+	std::array<float, 3> custom{ data.color.red, data.color.green, data.color.blue };
 	if (block->sunWorking && block->linearLighting)
 		LinearLighting::SRGBToWorking(custom.data(), block->acescg);
-	std::array<float, 3> colour{ (custom[0] - sun[0]) * d[1] + sun[0], (custom[1] - sun[1]) * d[1] + sun[1], (custom[2] - sun[2]) * d[1] + sun[2] };
+	std::array<float, 3> colour{ (custom[0] - sun[0]) * blend + sun[0], (custom[1] - sun[1]) * blend + sun[1], (custom[2] - sun[2]) * blend + sun[2] };
 	if (!block->sunWorking && block->linearLighting)
 		LinearLighting::SRGBToWorking(colour.data(), block->acescg);
 	return colour;
