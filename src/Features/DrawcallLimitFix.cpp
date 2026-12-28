@@ -91,6 +91,8 @@
 
 namespace
 {
+	bool inDepthPass = false;  // Main::RenderDepth runs. Render thread.
+
 	// The render graph's frame and CS's frame call DCLF through these, set before any frame runs.
 	[[maybe_unused]] const bool clientHooksSet = [] {
 		RenderGraph::Frame::Driver::wantsWideBackground = [] {
@@ -108,6 +110,9 @@ namespace
 			.depthPassDrawn = [] { globals::features::drawcallLimitFix.DepthPassDrawn(); },
 			.ticketSuperseded = [](const std::shared_ptr<const void>& a_old, const std::shared_ptr<const void>& a_fresh) { globals::features::drawcallLimitFix.NativeTicketSuperseded(a_old, a_fresh); },
 			.expectTicket = [](std::shared_ptr<const void> a_ticket) { globals::features::drawcallLimitFix.ExpectNativeTicket(std::move(a_ticket)); },
+			.epochsRun = [] { return SceneRenderer::EpochsRun(); },
+			.drawsShadowViews = [] { return SceneRenderer::ShadowViews::Get().DclfDraws(); },
+			.inDepthPass = [] { return inDepthPass; },
 		};
 		return true;
 	}();
@@ -494,20 +499,6 @@ void DrawcallLimitFix::Prepass()
 {
 	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::Prepass);
 	SceneRenderer::FrameDriver::Get().Prepass();
-}
-
-namespace
-{
-	bool inDepthPass = false;  // render thread
-}
-
-namespace SceneRenderer
-{
-	/** @brief The main depth is cleared elsewhere too, as in a menu's 3D scene, and only RenderDepth's clear is the Z-prepass's. Render thread. */
-	bool InDepthPass()
-	{
-		return inDepthPass;
-	}
 }
 
 void DrawcallLimitFix::Hooks::Main_RenderDepth::thunk(bool a_firstPerson, bool a_a2)

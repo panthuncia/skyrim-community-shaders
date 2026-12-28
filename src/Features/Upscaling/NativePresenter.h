@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Features/Upscaling/PresentationConfig.h"
+#include "RenderGraph/Frame/PresentationConfig.h"
 
 #include <rhi.h>
 

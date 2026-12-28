@@ -770,6 +770,8 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	void InstallHooks()
 	{
+		if (const char* missing = sceneClient.Missing())
+			RenderGraph::Fatal("native render thread", fmt::format("the scene renderer did not set its callback {}", missing));
 		stl::detour_thunk<DrawFrame>(REL::RelocationID(35556, 36555));
 		stl::detour_thunk<SetActive>(REL::RelocationID(35598, 36606));
 		const auto windowApply = REL::RelocationID(75454, 77239).address();

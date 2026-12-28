@@ -33,7 +33,6 @@ namespace SceneRenderer
 		return !Scene::FrameView::Get().NotDrawingYet();
 	}
 
-	/** @brief A load hold can start inside a frame, before its first clear, and then DCLF's epochs are not submitted. Render thread. */
 	bool EpochsRun()
 	{
 		return DrawsWorld() && !LoadHold::Active();

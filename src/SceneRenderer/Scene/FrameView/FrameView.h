@@ -29,6 +29,9 @@ namespace SceneRenderer
 	struct FrameGlobals;
 	struct EntrySpace;
 	struct PipelineCatalog;
+
+	/** @brief A load hold can start inside a frame, before its first clear, and then DCLF's epochs are not submitted. Render thread. */
+	bool EpochsRun();
 }
 
 namespace DCLF

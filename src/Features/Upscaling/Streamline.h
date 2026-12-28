@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Features/Upscaling/PresentationConfig.h"
 #include "Features/Upscaling/UpscalerMemory.h"
+#include "RenderGraph/Frame/PresentationConfig.h"
 
 #include <cstdint>
 #include <d3d11.h>

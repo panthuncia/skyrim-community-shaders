@@ -4,7 +4,7 @@
 #include <format>
 #include <string_view>
 
-// What the swap chain presents with. A narrow header, since the frame variables (RenderGraph/Frame/Variables.h) carry it.
+// What the swap chain presents with. The frame variables (RenderGraph/Frame/Variables.h) carry it.
 namespace FrameGen
 {
 	enum class Method : uint8_t

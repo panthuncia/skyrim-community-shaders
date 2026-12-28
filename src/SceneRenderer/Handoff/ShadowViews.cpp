@@ -393,10 +393,4 @@ namespace SceneRenderer
 		const auto it = accumulatorToView.find(a_accumulator);
 		return it == accumulatorToView.end() ? ~0u : it->second;
 	}
-
-	/** @brief ShadowViews::DclfDraws, for the engine ports. They must not include the renderer, so they declare it themselves. */
-	bool DrawsShadowViews()
-	{
-		return ShadowViews::Get().DclfDraws();
-	}
 }
