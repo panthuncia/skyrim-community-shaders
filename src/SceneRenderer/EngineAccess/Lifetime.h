@@ -14,9 +14,9 @@
 // - Anything else needs a "lifetime-ok: why it is alive" comment on its line, so a reviewer can find it.
 // - tools/check-engine-lifetimes.py fails CI on new raw reads of these fields outside this file.
 //
-// Engine facts these rules rest on (Ghidra, SE 1.5.97 and AE 1.6.1170):
+// Engine facts these rules rest on (SE 1.5.97 and AE 1.6.1170):
 // - Every way a node lets go of a child clears the child's parent (+0x30) and sets its parent index (+0x38) to 0xFFFFFFFF before it
-//   releases its reference: NiNode's destructor (AE 0x140d1e930; SE 0x140c59230, through 0x140c58020), DetachChild (slots 0x37,
+//   releases its reference: NiNode's destructor, DetachChild (slots 0x37,
 //   0x38), DetachChildAt (0x39, 0x3A) and SetAt (0x3B, 0x3C, for the child it replaces). So a held object's parent chain names only
 //   live nodes. BSParticleSystemManager::AttachChild never sets parent: its children look detached, which is the safe side.
 // - The chain is only stable while no other thread changes the graph: the engine's own threads at engine time, or DCLF's sync

@@ -74,12 +74,12 @@ namespace Snapshot::PrecipitationOcclusion
 	};
 
 	/**
-	* @brief Port of Precipitation::ComputeProjection, operation for operation. a_adjust, when set, changes the frustum before the
+	* @brief Replaces Precipitation::ComputeProjection (AE 26185, SE 25643) and gives the same camera to the bit. a_adjust, when set, changes the frustum before the
 	* camera's SetViewFrustum clamps its near plane (Skylighting's quarter hook).
 	*/
 	MapCamera Compute(const ProjectionInputs& a_inputs, void (*a_adjust)(RE::NiFrustum&) = nullptr);
 
-	/** @brief Port of Precipitation::RenderMask's occlusion projection: the camera's view-projection with the eye's offset, in the engine's layout (transposed). */
+	/** @brief The occlusion projection Precipitation::RenderMask sets: the camera's view-projection with the eye's offset, in the engine's layout (transposed). */
 	std::array<float, 16> Projection(const MapCamera& a_camera, const RE::NiPoint3& a_eye);
 
 	/** @brief A camera view's eye: its position and forward. */

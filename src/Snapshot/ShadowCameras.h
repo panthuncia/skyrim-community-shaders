@@ -1,7 +1,7 @@
 #pragma once
 
-// Ports of the engine's camera, plane and viewport arithmetic, so DCLF can derive its own cameras.
-// The ports follow the engine operation for operation so results match it to the bit. Do not "simplify" the math.
+// The engine's camera, plane and viewport arithmetic, so DCLF can derive its own cameras.
+// It does each operation in the engine's order, so results match the engine's to the bit. Do not "simplify" the math.
 // Self-contained.
 
 #include <array>
@@ -66,14 +66,14 @@ namespace DCLF::ShadowCameras
 	Corners FrustumCorners(const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world);
 	/** @brief Whether a corner is inside all six planes, or an edge between corners crosses into them. Tests all six, whatever the mask. */
 	bool CornersOrEdgesInside(const Corners& a_points, const Planes& a_planes);
-	/** @brief Port of AE 108306 (SE 101312): whether two cameras' view frusta intersect. */
+	/** @brief Whether two cameras' view frusta intersect, as the engine's test (AE 108306, SE 101312) answers it. */
 	bool FrustaIntersect(const RE::NiCamera& a_view, const RE::NiCamera& a_light);
 	/** @brief The same test with the view given by its frustum and world transform (the drawn camera, for example). */
 	bool FrustaIntersect(const RE::NiFrustum& a_viewFrustum, const RE::NiTransform& a_viewWorld, const RE::NiCamera& a_light);
 	/** @brief The same test with both views given by their frustum and world transform. */
 	bool FrustaIntersect(const RE::NiFrustum& a_viewFrustum, const RE::NiTransform& a_viewWorld, const RE::NiFrustum& a_lightFrustum,
 		const RE::NiTransform& a_lightWorld);
-	/** @brief Port of BSMultiBoundSphere's plane test (AE 76396, SE 74665) against the active planes. NaN counts as outside. */
+	/** @brief Whether a sphere is inside the active planes, as BSMultiBoundSphere's test (AE 76396, SE 74665) answers it. NaN counts as outside. */
 	bool SphereInside(const float (&a_centre)[3], float a_radius, const Planes& a_planes);
 	/**
 	 * @brief The lodFade test of the shadow lights' UpdateCamera: whether a light at a_position with a_radius is past the lodFade cutoff

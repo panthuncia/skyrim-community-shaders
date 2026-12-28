@@ -1,4 +1,4 @@
-// Ports of the engine's camera, plane and viewport math. Keep the engine's operation order so results match bit for bit.
+// The engine's camera, plane and viewport math, in the engine's operation order, so results match its own bit for bit.
 
 #include "Snapshot/ShadowCameras.h"
 
@@ -14,13 +14,13 @@ namespace DCLF::ShadowCameras
 {
 	void FrustumPlanes(const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world, Planes& a_out)
 	{
-		// Port of AE 70808. The view direction is rotation column 0, up is column 1 and right is column 2.
+		// Gives NiFrustumPlanes' planes as its setup does (AE 70808), so culling agrees with the engine. The view direction is rotation column 0, up is column 1 and right is column 2.
 		const auto& r = a_world.rotate.entry;
 		const float dir[3] = { r[0][0], r[1][0], r[2][0] };
 		const float up[3] = { r[0][1], r[1][1], r[2][1] };
 		const float right[3] = { r[0][2], r[1][2], r[2][2] };
 		const float eye[3] = { a_world.translate.x, a_world.translate.y, a_world.translate.z };
-		// Port of AE 70803. It sums in this order: d = (p.y * n.y + n.x * p.x) + p.z * n.z.
+		// The same bits as NiPlane from a normal and a point (AE 70803), which sums in this order: d = (p.y * n.y + n.x * p.x) + p.z * n.z.
 		auto plane = [&](std::uint32_t a_index, const float (&a_n)[3], const float (&a_p)[3]) {
 			auto& p = a_out.plane[a_index];
 			p[0] = a_n[0];
@@ -213,7 +213,7 @@ namespace DCLF::ShadowCameras
 
 	void CameraMatrices(const RE::NiTransform& a_world, const RE::NiFrustum& a_frustum, const std::array<float, 4>& a_port, Camera& a_out)
 	{
-		// Port of AE 77510, with the arguments AE 77520 passes.
+		// The matrices the engine draws a camera with (AE 77510, called by AE 77520), in the same order of operations.
 		const auto& r = a_world.rotate.entry;
 		auto& v = a_out.view;
 		v = { r[0][2], r[0][1], r[0][0], 0.0f, r[1][2], r[1][1], r[1][0], 0.0f, r[2][2], r[2][1], r[2][0], 0.0f, 0.0f, 0.0f, 0.0f, 1.0f };
@@ -250,7 +250,7 @@ namespace DCLF::ShadowCameras
 
 	std::array<float, 16> Multiply(const std::array<float, 16>& a_a, const std::array<float, 16>& a_b)
 	{
-		// Port of AE 30067. Each row is (x * B0 + z * B2) + (y * B1 + w * B3), in that order.
+		// The engine's 4x4 product (AE 30067). Each row is (x * B0 + z * B2) + (y * B1 + w * B3), in that order.
 		std::array<float, 16> out;
 		for (std::uint32_t row = 0; row < 4; ++row) {
 			const float* a = a_a.data() + row * 4;
@@ -266,7 +266,7 @@ namespace DCLF::ShadowCameras
 	RE::NiFrustum ShadowmapFrustum(const RE::NiFrustum& a_frustum, const std::array<std::int32_t, 4>& a_port, bool a_parabolic, std::uint32_t a_width,
 		std::uint32_t a_height, bool& a_toTexture)
 	{
-		// Port of RenderShadowmap's tail (AE 107604 + 0x178 on). The port's differences are unsigned, as the engine converts them.
+		// What RenderShadowmap (AE 107604) does to the frustum once it has set its target. The port's differences are unsigned, as the engine converts them.
 		RE::NiFrustum frustum = a_frustum;
 		a_toTexture = frustum.bOrtho && !a_parabolic;
 		float top = frustum.fTop, bottom = frustum.fBottom;

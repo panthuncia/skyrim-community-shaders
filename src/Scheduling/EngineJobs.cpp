@@ -6,8 +6,6 @@
 #include "StallProbe.h"
 #include "Testing/Testing.h"
 
-// Addresses and layouts are from Ghidra (AE 1.6.1170 and SE 1.5.97).
-
 namespace Scheduling::EngineJobs
 {
 	namespace

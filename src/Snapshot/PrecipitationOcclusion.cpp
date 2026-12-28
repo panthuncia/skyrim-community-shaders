@@ -101,7 +101,7 @@ namespace Snapshot::PrecipitationOcclusion
 
 	MapCamera Compute(const ProjectionInputs& a_inputs, void (*a_adjust)(RE::NiFrustum&))
 	{
-		// Port of AE 26185 (SE 25643). Both runtimes group every sum the same way.
+		// The same bits as Precipitation::ComputeProjection (AE 26185, SE 25643). Both runtimes group every sum the same way.
 		RE::NiPoint3 d = a_inputs.direction;
 		if (!(std::fabs(d.y) + std::fabs(d.x) + std::fabs(d.z) >= kZeroDirection))
 			d = { -kFallback.x, -kFallback.y, -kFallback.z };
