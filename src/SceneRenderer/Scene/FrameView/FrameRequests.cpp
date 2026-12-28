@@ -188,6 +188,9 @@ namespace SceneRenderer::Scene
 		/**
 		 * @brief A cheap check that the category nodes may have changed. A missed change means geometry under a new node is never tracked,
 		 * so it folds in everything CaptureCategories reads to find nodes.
+		 * The exception is a cell that loads and isn't attached yet. The capture only takes its category nodes to hide them from the world map
+		 * (CategoryCapture::mapHidden). Following each such cell here would capture again for every one that streams in, so what arrives under it
+		 * joins at the next capture, at the latest when the cell attaches.
 		 */
 		std::uint64_t ReadCategorySignature(std::vector<const void*>* a_watch)
 		{
