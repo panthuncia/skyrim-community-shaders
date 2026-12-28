@@ -49,13 +49,14 @@ namespace
 
 	// Mirrors RainLayers::FieldScale in Layers.hlsl and RainCurtains::Scale in Curtains.hlsl
 	constexpr std::uint32_t kQuarter = 4;
-	constexpr std::uint32_t kFieldSlices = 4;         // Mirrors TexShellFields in Layers.hlsl
-	constexpr std::uint32_t kSkyTableWidth = 64;      // Mirrors Raindrop::SkyTableSize in DropLight.hlsli
-	constexpr std::uint32_t kSkyTableHeight = 32;     //
-	constexpr std::uint32_t kShellVertices = 64 * 6;  // RainLayers::Segments quads
-	constexpr std::uint32_t kGroup = 8;               // The dispatches' group size
-	constexpr float kHistoryWeight = 0.9f;            // Share of the history kept at kHistoryRate
-	constexpr float kHistoryRate = 60.0f;             // Frames per second that share was set for
+	constexpr std::uint32_t kFieldSlices = 4;      // Mirrors TexShellFields in Layers.hlsl
+	constexpr std::uint32_t kSkyTableWidth = 64;   // Mirrors Raindrop::SkyTableSize in DropLight.hlsli
+	constexpr std::uint32_t kSkyTableHeight = 32;  //
+	constexpr std::uint32_t kShellSegments = 64;   // Sides of a shell's cone
+	constexpr std::uint32_t kShellVertices = kShellSegments * 6;
+	constexpr std::uint32_t kGroup = 8;     // The dispatches' group size
+	constexpr float kHistoryWeight = 0.9f;  // Share of the history kept at kHistoryRate
+	constexpr float kHistoryRate = 60.0f;   // Frames per second that share was set for
 
 	// The push blocks of the shaders' resource lists: the shared constants, the sampler, two latches, then one handle an entry
 	constexpr std::uint32_t kCommonWords = 4 + 1 + 2 + 2;

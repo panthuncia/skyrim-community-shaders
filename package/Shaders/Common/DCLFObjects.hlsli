@@ -21,7 +21,7 @@ struct DCLFObjectRecord
 	// buffers (b3 and b11). Only read when DCLF_BINDLESS_DRAW is also defined. The record carries them either way, so the two builds
 	// share one layout.
 	int RoomIndex;
-	uint DCLFRecordFlags;  // bit 0: Subsurface Scattering's IsBeastRace, per actor; bit 1: alpha blended (LightingConstants.h, kRecord*)
+	uint DCLFRecordFlags;  // kDCLFRecord* bits, by the kind of draw
 	float AlphaTestRef;
 	// The specular and envmap LOD fades the pass applies (bit 4 specular, 5 envmap, 6 SSRParams.w with specular), made by the
 	// draw from the frame's camera (Lighting.hlsl, DCLFFrameLighting c6-c12) while the placement's fade node has them apply
@@ -178,7 +178,7 @@ StructuredBuffer<float4> DCLFTreeWind : register(t124);
 #		include "Common/DCLFVertexPull.hlsli"
 #		if defined(DCLF_PULLED)
 // A pulled draw's own (its vertex stage reads them from its sequence, DCLF_PULLED above).
-static const uint kDCLFSequenceStride = 136;  // BuildDrawsCS's DrawSequence
+static const uint kDCLFSequenceStride = 136;  // Mirrors sizeof(DrawSequence). BuildDrawsCS's DrawSequence
 
 // A pulled draw's sequence, by its instance: the vertex stage's SV_InstanceID, or the pixel stage's flat copy of it.
 // An indirect run's draw (kDirectFlagDrawRecords; Direct/Recorder.h, IndirectDraw): its instance names its record in the frame's draw
@@ -333,19 +333,19 @@ float DCLFRowFloat(DCLFMaterialRow a_row, uint a_offset) { return asfloat(DCLFMa
 uint DCLFRowUint(DCLFMaterialRow a_row, uint a_offset) { return DCLFMaterialLoad(uint, a_row, a_offset); }
 uint3 DCLFRowUint3(DCLFMaterialRow a_row, uint a_offset) { return DCLFMaterialLoad(uint3, a_row, a_offset); }
 #		endif
-static const uint kDCLFMaterialRowHeader = 768;
-static const uint kDCLFPipelineRowHeader = 1536;
-static const uint kDCLFPermutationBlock = 1280;  // one block, both stages
+static const uint kDCLFMaterialRowHeader = 768;   // Mirrors kMaterialRowHeader
+static const uint kDCLFPipelineRowHeader = 1536;  // Mirrors kPipelineRowHeader
+static const uint kDCLFPermutationBlock = 1280;   // Mirrors kPipelineRowPermutation. One block, both stages
 // The reflection view's bit in a view's bits (Features/Reflection/Reflection.h, kViewReflection; the frame lighting block's c14.x).
 static const uint kDCLFViewReflection = 1u << 7;
 #		if defined(VSHADER)
-static const uint kDCLFMaterialBlock = 0;
-static const uint kDCLFTechniqueBlock = 0;
-static const uint kDCLFGeometryBlock = 512;
+static const uint kDCLFMaterialBlock = 0;    // Mirrors kMaterialRowVS
+static const uint kDCLFTechniqueBlock = 0;   // Mirrors kPipelineRowTechniqueVS
+static const uint kDCLFGeometryBlock = 512;  // Mirrors kPipelineRowGeometryVS
 #		else
-static const uint kDCLFMaterialBlock = 256;
-static const uint kDCLFTechniqueBlock = 256;
-static const uint kDCLFGeometryBlock = 768;
+static const uint kDCLFMaterialBlock = 256;   // Mirrors kMaterialRowPS
+static const uint kDCLFTechniqueBlock = 256;  // Mirrors kPipelineRowTechniquePS
+static const uint kDCLFGeometryBlock = 768;   // Mirrors kPipelineRowGeometryPS
 #		endif
 #		if defined(DCLF_DEPTH_TEX) && defined(PSHADER)
 // The Z-prepass's alpha-tested pixel stage (DCLF_DEPTH_TEX): the diffuse texture's and sampler's heap indices, which its vertex stage
@@ -444,8 +444,8 @@ float3x3 DCLFRowFloat3x3(DCLFMaterialRow a_row, uint a_offset)
 {
 	return float3x3(DCLFRowFloat3(a_row, a_offset), DCLFRowFloat3(a_row, a_offset + 16), DCLFRowFloat3(a_row, a_offset + 32));
 }
-#	endif  // DCLF_PULLED
-static const uint kDCLFNodelessTree = 0xFFFFFFFEu;
+#	endif                                          // DCLF_PULLED
+static const uint kDCLFNodelessTree = 0xFFFFFFFEu;  // Mirrors TreeWind::kNodelessTree
 
 // The draw's LOD fade word (LightingDescriptors.h): its fade node's LOD type (bits 0-3) and the fades its pass applies, while
 // the node has them apply; 0 when nothing fades and MaterialData's fades are the property's.
@@ -493,7 +493,14 @@ float2 DCLFWindTimersOf(uint a_object)
 // 1.5 steps, so a pair can differ by 4 once each is rounded. The nudge is at least that
 // distance, in world units, along the view. Depth is about 1 - near / w, so a distance d is near * d / w of clip z. a_near is the view's
 // near plane.
-static const uint kDCLFRecordDecalNudge = 1u << 8;
+static const uint kDCLFRecordDecalNudge = 1u << 8;  // Mirrors kRecordDecalNudge
+
+// The other bits of DCLFRecordFlags. A bit's meaning is its kind of draw's: a refraction draw has kDCLFRefraction* in bits 2 to 7.
+static const uint kDCLFRecordBeastRace = 1u << 0;          // Mirrors kRecordBeastRace. Subsurface Scattering's, per actor
+static const uint kDCLFRecordAlphaBlended = 1u << 1;       // Mirrors kRecordAlphaBlended
+static const uint kDCLFRecordMeshVariation = 1u << 3;      // Mirrors kRecordMeshVariation. Terrain Variation's
+static const uint kDCLFRecordNoGroundBlend = 1u << 4;      // Mirrors kRecordNoGroundBlend. Extended Materials'
+static const uint kDCLFRecordSuppressEmittance = 1u << 3;  // Mirrors kRecordEffectSuppressEmittance. An effect draw's
 static const float kDCLFDecalDepthNudge = 1.0 / 1048576.0;
 static const float kDCLFDecalFloatSteps = 4.0;
 float4 DCLFDecalNudged(float4 a_position, uint a_object, float a_near)
@@ -575,7 +582,7 @@ float DCLFLodFadeAt(float a_metric, float a_start, float a_end)
 
 // What GetRenderPasses multiplies a decal's alpha by (LodFade.h, DecalLodFade): the fade at its fade node's metric, or without a fade
 // node at a metric of the distance to its own bound (AE 0x141ab5b94: 1 / 30000 a unit). 1 for what does not fade as a decal.
-static const float kDCLFDecalBoundMetric = 1.0 / 30000.0;
+static const float kDCLFDecalBoundMetric = 1.0 / 30000.0;  // Mirrors kDecalBoundMetric
 float DCLFDecalLodFade(DCLFLodFadeFrameData a_frame, float4 a_node, float4 a_bound)
 {
 	const uint word = uint(max(a_node.w, 0.0f));

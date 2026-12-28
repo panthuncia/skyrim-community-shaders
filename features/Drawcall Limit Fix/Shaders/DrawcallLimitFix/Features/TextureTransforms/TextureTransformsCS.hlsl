@@ -24,9 +24,9 @@ struct TextureTransformRow
 };
 
 // BuildDrawsLatch words from GpuLayouts.h.
-static const uint kLatchStageWord = 300;
-static const uint kLatchMaterialRowsRef = 384;
-static const uint kLatchAnimatedRowsRef = 392;
+static const uint kLatchStageWord = 300;        // Mirrors offsetof(BuildDrawsLatch, stageWord)
+static const uint kLatchMaterialRowsRef = 384;  // Mirrors offsetof(BuildDrawsLatch, materialRowsRef)
+static const uint kLatchAnimatedRowsRef = 392;  // Mirrors offsetof(BuildDrawsLatch, animatedRowsRef)
 // DrawPipelines.h's kMaterialRowBytes and kMaterialRowHeader.
 static const uint kMaterialRowBytes = 1024;
 static const uint kMaterialRowHeader = 768;

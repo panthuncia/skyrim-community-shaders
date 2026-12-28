@@ -34,9 +34,15 @@ DeviceRef DCLFTreeDraw() { return DCLFTreeDrawAddress; }
 DeviceRef DCLFTreeDrawAt(uint a_offset) { return DeviceRefAdd(DCLFTreeDraw(), a_offset); }
 // TreeInstances::DrawRow: its tables' refs.
 DeviceRef DCLFTreeTable(uint a_offset) { return DeviceLoad(uint2, DCLFTreeDrawAt(a_offset), 8); }
-static const uint kDCLFTreeInstances = 0, kDCLFTreeShapes = 8, kDCLFTreeMeshes = 16, kDCLFTreeVisible = 24;
-static const uint kDCLFTreeTexture = 32, kDCLFTreeSampler = 36, kDCLFTreeAlphaRef = 40, kDCLFTreeWind = 64;
-static const uint kDCLFTreeGroupInstances = 75;
+static const uint kDCLFTreeInstances = 0;        // Mirrors offsetof(TreeInstances::DrawRow, instances)
+static const uint kDCLFTreeShapes = 8;           // Mirrors offsetof(TreeInstances::DrawRow, shapes)
+static const uint kDCLFTreeMeshes = 16;          // Mirrors offsetof(TreeInstances::DrawRow, meshes)
+static const uint kDCLFTreeVisible = 24;         // Mirrors offsetof(TreeInstances::DrawRow, visible)
+static const uint kDCLFTreeTexture = 32;         // Mirrors offsetof(TreeInstances::DrawRow, textureIndex)
+static const uint kDCLFTreeSampler = 36;         // Mirrors offsetof(TreeInstances::DrawRow, samplerIndex)
+static const uint kDCLFTreeAlphaRef = 40;        // Mirrors offsetof(TreeInstances::DrawRow, alphaRef)
+static const uint kDCLFTreeWind = 64;            // Mirrors offsetof(TreeInstances::DrawRow, wind)
+static const uint kDCLFTreeGroupInstances = 75;  // Mirrors TreeInstances::kMaxGroupInstances
 // One draw holds every tree type, so the lanes of a vertex wave read different meshes' buffers.
 // Their index stays non-uniform even where DEVICE_REF_ASSUME_UNIFORM makes other refs uniform.
 ByteAddressBuffer DCLFTreeMeshBuffer(DeviceRef a_ref)
@@ -45,7 +51,8 @@ ByteAddressBuffer DCLFTreeMeshBuffer(DeviceRef a_ref)
 }
 #define DCLFTreeMeshLoad(T, a_ref) DCLFTreeMeshBuffer(a_ref).Load<T>((a_ref).y)
 // TreeInstances::VisibleHeader, before the visible list: phase 1's instance count, where phase 2's instances start.
-static const uint kDCLFTreeHeaderBytes = 64, kDCLFTreePhaseOneInstances = 4;
+static const uint kDCLFTreeHeaderBytes = 64;       // Mirrors sizeof(TreeInstances::VisibleHeader)
+static const uint kDCLFTreePhaseOneInstances = 4;  // Mirrors offsetof(TreeInstances::VisibleHeader, phaseOne) + 4
 
 #if defined(VSHADER)
 struct VS_INPUT

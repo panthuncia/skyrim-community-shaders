@@ -54,7 +54,6 @@ struct Row
 	uint Swaying;        // the geometry's index plus one of a rigid tree's own mesh, or 0
 };
 
-
 // Must match MeshRow in RayRegistry.h.
 struct Mesh
 {
@@ -71,18 +70,18 @@ struct ShadingRow
 	float4 Rest[7];
 };
 
-static const uint kGeometryMask = 0x000FFFFF;
-static const uint kSurfaceShift = 20;
-static const uint kEffect = 1u << 23;
-static const uint kSeeThrough = 1u << 24;
-static const uint kAdds = 1u << 25;
-static const uint kLodLand = 1u << 26;
-static const uint kSways = 1u << 27;
-static const uint kObjectLod = 1u << 28;
-static const uint kFading = 1u << 29;
-static const uint kCutout = 1u << 30;
-static const uint kTwoSided = 1u << 31;
-static const uint kVertexAlpha = 1u << 23;
+static const uint kGeometryMask = 0x000FFFFF;  // Mirrors kRowGeometryMask
+static const uint kSurfaceShift = 20;          // Mirrors kRowSurfaceShift
+static const uint kEffect = 1u << 23;          // Mirrors kRowEffect
+static const uint kSeeThrough = 1u << 24;      // Mirrors kRowSeeThrough
+static const uint kAdds = 1u << 25;            // Mirrors kRowAdds
+static const uint kLodLand = 1u << 26;         // Mirrors kRowLodLand
+static const uint kSways = 1u << 27;           // Mirrors kRowSways
+static const uint kObjectLod = 1u << 28;       // Mirrors kRowObjectLod
+static const uint kFading = 1u << 29;          // Mirrors kRowFading
+static const uint kCutout = 1u << 30;          // Mirrors kRowCutout
+static const uint kTwoSided = 1u << 31;        // Mirrors kRowTwoSided
+static const uint kVertexAlpha = 1u << 23;     // Mirrors kMaterialVertexAlpha
 static const uint kMaterialMapHidden = 1u << 22;
 static const uint kMaterialSlotMask = 0x003FFFFF;
 
@@ -95,8 +94,8 @@ static const uint kMapHides = 1u << 4;           // the world map hides the worl
 static const uint kMaterialRowBytes = 1024;
 static const uint kMaterialRowTexcoord = 32;
 static const uint kMaterialRowHeader = 768;
-static const uint kMaterialRowTextures = kMaterialRowHeader + 16;
-static const uint kMaterialRowSamplers = kMaterialRowHeader + 80;
+static const uint kMaterialRowTextures = kMaterialRowHeader + 16;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, textures)
+static const uint kMaterialRowSamplers = kMaterialRowHeader + 80;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, samplers)
 
 // A root's state, or the seed that decides its first frame in view (BuildDrawsCS.hlsl, RootState).
 FadeNodeState RootState(uint a_root, FadeRootStatic a_row)

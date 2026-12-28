@@ -64,7 +64,7 @@ struct CloudStormData
 	float4 plumeLower = {}, plumeUpper = {};
 	float4 lifecycle = {};  // Scene activation in x. The cached NDF uses authored strength.
 };
-static_assert(sizeof(CloudStormData) == 1840);
+static_assert(sizeof(CloudStormParcel) == 112 && sizeof(CloudStormData) == 1840 && offsetof(CloudStormData, msCalibration) == 112 && offsetof(CloudStormData, parcels) == 896);
 
 /// The placed storms and their motion.
 struct CloudStormSet

@@ -33,14 +33,22 @@ cbuffer GrassConstants : register(b0)
 }
 
 static const uint kClear = 0, kCount = 1, kLimit = 2, kPlace = 3;
-static const uint kRings = 64;
+static const uint kRings = 64;  // Mirrors kGrassRings
 
 // GrassLayout.h: DrawRow, then the strides and fields of the rows it names.
-static const uint kInstances = 0, kShapes = 8, kBuckets = 16, kMeshes = 24, kOwners = 32;
-static const uint kInstanceSlots = 56, kMaxDistSq = 256 + 28;
-static const uint kBucketBytes = 288, kMeshBytes = 48, kShapeBytes = 32, kInstanceBytes = 32;
-static const uint kBucketTextures = 192;  // the full mesh's diffuse, then its layoutTexel
-static const uint kNone = 0xFFFFFFFFu;
+static const uint kInstances = 0;         // Mirrors offsetof(GrassInstances::DrawRow, instances)
+static const uint kShapes = 8;            // Mirrors offsetof(GrassInstances::DrawRow, shapes)
+static const uint kBuckets = 16;          // Mirrors offsetof(GrassInstances::DrawRow, buckets)
+static const uint kMeshes = 24;           // Mirrors offsetof(GrassInstances::DrawRow, meshes)
+static const uint kOwners = 32;           // Mirrors offsetof(GrassInstances::DrawRow, owners)
+static const uint kInstanceSlots = 56;    // Mirrors offsetof(GrassInstances::DrawRow, instanceSlots)
+static const uint kMaxDistSq = 256 + 28;  // Mirrors offsetof(GrassInstances::DrawRow, cull) + offsetof(CullRow, maxDistSq)
+static const uint kBucketBytes = 288;     // Mirrors sizeof(BucketEntry)
+static const uint kMeshBytes = 48;        // Mirrors sizeof(GrassInstances::MeshRow)
+static const uint kShapeBytes = 32;       // Mirrors sizeof(GrassInstances::ShapeRow)
+static const uint kInstanceBytes = 32;    // Mirrors sizeof(GrassInstances::Instance)
+static const uint kBucketTextures = 192;  // Mirrors offsetof(BucketEntry, textures). The full mesh's diffuse, then its layoutTexel
+static const uint kNone = 0xFFFFFFFFu;    // Mirrors kNoIndices
 static const uint kBucketTruePbr = 1u << 0;
 
 DeviceRef Table(uint a_offset) { return DeviceLoad(uint2, DeviceRefAdd(Draw, a_offset), 8); }

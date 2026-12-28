@@ -172,7 +172,7 @@ namespace Raindrop
 	// Smallest falloff softening, game units^2 (~10 cm): keeps lights with no size from blowing up in drops passing
 	// through them. Mirrors RealRain::kMinLightSoftening
 	static const float MinLightDistanceSq = 49.0;
-	// Mirrors LightLimitFix::SCALED_UNITS_SQ (0.8 m^2 in game units), so the drops match its inverse-square lights
+	// The same as SCALED_UNITS_SQ in LightLimitFix/Attenuation.hlsli (0.8 m^2 in game units), so the drops match its inverse-square lights
 	static const float ScaledUnitsSq = 0.8 * METRES_TO_UNITS * METRES_TO_UNITS;
 
 	/** @brief A light from the rain's list. */

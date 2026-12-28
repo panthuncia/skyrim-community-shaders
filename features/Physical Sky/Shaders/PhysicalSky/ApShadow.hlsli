@@ -11,7 +11,7 @@ namespace AtmosphereShadow
 	// the light count (0 or 1) and a uint the pass may use.
 	static Texture2DArray<float4> TexDirectShadows = ResourceDescriptorHeap[OrgHandle_TexDirectShadows];
 	static ByteAddressBuffer ShadowLightLatch = ResourceDescriptorHeap[OrgHandle_ApShadowLight];
-	static const uint kShadowLightBytes = 352;
+	static const uint kShadowLightBytes = 352;  // Mirrors sizeof(DirectionalShadowLightData)
 
 	uint ShadowLightCount() { return ShadowLightLatch.Load(OrgOffset_ApShadowLight + kShadowLightBytes); }
 

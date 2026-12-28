@@ -44,9 +44,9 @@ struct EffectOrgDraw
 	float4 ObjectPad[4];
 	float4 VSGeometry[9];  // VS b2 from c6: MatProj, EyePosition (c12, not read), PosAdjust, TexcoordOffsetMembrane
 #		define EFFECT_ORG_VS_GEOMETRY(a_row) EffectDraw.VSGeometry[(a_row) - 6]
-// Mirrors EffectObjectRows::Fog: which fog this shader leaves out, because the pixel gets it elsewhere.
-#		define EFFECT_ORG_FOG_NO_VANILLA 1  // ISSAOComposite's, while PostWaterComposite is off
-#		define EFFECT_ORG_FOG_NO_MEDIUM 2   // the view medium's, while PostWaterComposite is on
+// Which fog this shader leaves out, because the pixel gets it elsewhere.
+#		define EFFECT_ORG_FOG_NO_VANILLA 1  // Mirrors EffectObjectRows::Fog::kNoVanilla. ISSAOComposite's, while PostWaterComposite is off
+#		define EFFECT_ORG_FOG_NO_MEDIUM 2   // Mirrors EffectObjectRows::Fog::kNoMedium. The view medium's, while PostWaterComposite is on
 #	else
 	float4 VSGeometry[15];  // VS b2: World, PreviousWorld, MatProj, EyePosition (c12), PosAdjust, TexcoordOffsetMembrane
 #		define EFFECT_ORG_VS_GEOMETRY(a_row) EffectDraw.VSGeometry[a_row]
@@ -1033,7 +1033,7 @@ static const float4 DLightColor = DCLFShading[DCLFObjectIndex].MaterialData.w > 
 #		if defined(DCLF_PULLED)
 static bool DCLFSuppressExternalEmittance;  // the pulled main's
 #		else
-static const bool DCLFSuppressExternalEmittance = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 0x8u) != 0;
+static const bool DCLFSuppressExternalEmittance = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordSuppressEmittance) != 0;
 #		endif
 #	endif  // DCLF_BINDLESS
 
@@ -1856,7 +1856,7 @@ PS_OUTPUT DCLFPulledPixel(PS_INPUT input, uint a_instance)
 	PropertyColor = float4(DCLFShading[DCLFObjectIndex].EmitColor.xyz,
 		DCLFShading[DCLFObjectIndex].MaterialData.z * DCLFAlphaFade(DCLFObjectIndex, (DCLFObjectWord & 0x40000000u) != 0));
 	DLightColor = DCLFShading[DCLFObjectIndex].MaterialData.w > 0.5 ? DCLFEffectCloudLightColor : DCLFEffectDLightColor;
-	DCLFSuppressExternalEmittance = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 0x8u) != 0;
+	DCLFSuppressExternalEmittance = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordSuppressEmittance) != 0;
 	return DCLFShadePS(input);
 }
 

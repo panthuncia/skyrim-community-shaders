@@ -87,9 +87,9 @@ static const uint kTreeLodPixels = 41;
 static const uint kTreeLodMatch = 42;
 static const uint kTreeLodActive = 43;
 static const uint kTreeLodFront = 44;
-static const uint kCounters = 48;
-static const uint kSampleCount = 8;
-static const uint kSampleWords = 5;
+static const uint kCounters = 48;    // Mirrors kAgreementCounters
+static const uint kSampleCount = 8;  // Mirrors kAgreementSamples
+static const uint kSampleWords = 5;  // Mirrors kAgreementSampleWords
 static const float kGrassBound = 24.0f;
 
 // a_depth: as the depth buffer has it, between 0 and DepthRange.

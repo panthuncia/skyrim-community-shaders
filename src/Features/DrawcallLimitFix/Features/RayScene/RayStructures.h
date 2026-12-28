@@ -57,6 +57,9 @@ namespace DCLF::Features::RayScene
 		std::uint32_t surfacesMissing[8] = {};
 	};
 	static_assert(sizeof(FrameRow) == 128 && static_cast<std::size_t>(Surface::Count) <= 8);
+	static_assert(offsetof(FrameRow, activeInstances) == 20 && offsetof(FrameRow, missingInstances) == 24 && offsetof(FrameRow, waitingInstances) == 28 &&
+				  offsetof(FrameRow, movingInstances) == 40 && offsetof(FrameRow, treeLods) == 52 && offsetof(FrameRow, surfacesActive) == 64 &&
+				  offsetof(FrameRow, surfacesMissing) == 96);
 
 	/** @brief An object slot's row for the shaders that trace: RaySceneObject in Common/RayScene.hlsli. Only the GPU writes it. */
 	struct ObjectRow

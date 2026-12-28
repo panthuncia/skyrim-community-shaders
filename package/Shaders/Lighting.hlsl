@@ -1319,7 +1319,7 @@ float3 GetWorldMapBaseColor(float3 sampledBaseColor, float3 workingBaseColor, fl
 // Terrain Helper's height map flags: per material, so from the draw's material row (the permutation is the pipeline's). Set before
 // anything reads them, from the row: MaterialRowHeader::featureFlags (DrawPipelines.h).
 static uint DCLFTerrainHelperFlags;
-static const uint kDCLFMaterialFeatureFlags = 984;
+static const uint kDCLFMaterialFeatureFlags = 984;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, featureFlags)
 #			define TERRAIN_HELPER_FLAGS DCLFTerrainHelperFlags
 #		else
 #			define TERRAIN_HELPER_FLAGS Permutation::ExtraFeatureDescriptor
@@ -1328,7 +1328,7 @@ static const uint kDCLFMaterialFeatureFlags = 984;
 // The pyramid of the material's one height texture, or null (ExtendedMaterialsHeightPyramid.hlsli): the parallax or True PBR
 // displacement texture's red, or the environment mask's alpha, as the material's feature has it (Integrations/ExtendedMaterials/
 // ParallaxHeights.cpp). From the draw's material row: MaterialRowHeader::heightBounds (DrawPipelines.h).
-static const uint kDCLFMaterialHeightBounds = 992;
+static const uint kDCLFMaterialHeightBounds = 992;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, heightBounds)
 uint2 DCLFMeshHeightBounds()
 {
 #			if defined(DCLF_PULLED)
@@ -2069,7 +2069,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	StochasticOffsets meshOffset = (StochasticOffsets)0;
 #		if defined(TERRAIN_VARIATION_MESH)
 	// Drawcall Limit Fix: per mesh, from the object record's bit 3 (the permutation is the pipeline's), with the menu's setting beside it.
-	const bool applyMeshTV = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 8u) != 0 && SharedData::terrainVariationSettings.enableMeshSupport != 0;
+	const bool applyMeshTV = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordMeshVariation) != 0 && SharedData::terrainVariationSettings.enableMeshSupport != 0;
 	[branch] if (applyMeshTV)
 	{
 		meshOffset = ComputeStochasticOffsetsMesh(uvOriginal, input.Position.xy);
@@ -3021,7 +3021,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	const float2 groundDY = positionDY.xy + groundFold * positionDY.z;
 	// Drawcall Limit Fix's kRecordNoGroundBlend, and the first-person view, whose hands and weapon are held in front of the ground:
 	// CameraPosAdjust.w is its depth range, 0 in the other views.
-	const bool keepsOutOfGround = ((DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 16u) | (uint)(FrameBuffer::CameraPosAdjust.w > 0.0)) != 0;
+	const bool keepsOutOfGround = ((DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordNoGroundBlend) | (uint)(FrameBuffer::CameraPosAdjust.w > 0.0)) != 0;
 	// Menu models are not placed in the world, so CameraPosAdjust gives them no absolute position to find the ground with.
 	[branch] if ((inWorld || inReflection) && SharedData::terrainBlendingSettings.Enabled && !keepsOutOfGround)
 	{
@@ -4705,7 +4705,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	}
 #				if defined(DCLF_BINDLESS)
 	// Drawcall Limit Fix: per actor, from the object record (the permutation is the pipeline's).
-	const bool beastRace = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & 1u) != 0;
+	const bool beastRace = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordBeastRace) != 0;
 #				else
 	const bool beastRace = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsBeastRace) != 0;
 #				endif

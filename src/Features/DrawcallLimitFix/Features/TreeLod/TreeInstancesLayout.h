@@ -64,7 +64,9 @@ namespace DCLF::TreeInstances
 		// Tree Wind's TreeWindCB for this frame, read by the vertex stage at kDCLFTreeWind. Zero (still) without the feature.
 		float wind[5][4]{};
 	};
-	static_assert(sizeof(DrawRow) == 144 && offsetof(DrawRow, wind) == 64);
+	static_assert(sizeof(DrawRow) == 144 && offsetof(DrawRow, instances) == 0 && offsetof(DrawRow, shapes) == 8 && offsetof(DrawRow, meshes) == 16 &&
+				  offsetof(DrawRow, visible) == 24 && offsetof(DrawRow, textureIndex) == 32 && offsetof(DrawRow, samplerIndex) == 36 &&
+				  offsetof(DrawRow, alphaRef) == 40 && offsetof(DrawRow, shapeSlots) == 44 && offsetof(DrawRow, wind) == 64);
 	/**
 	 * @brief The visible list's header: three DrawInstanced argument sets (phase 1 depth, phase 2 depth, colour) and the retest count.
 	 * The depth commit writes it with no instances.
@@ -74,7 +76,8 @@ namespace DCLF::TreeInstances
 		std::uint32_t phaseOne[4]{}, phaseTwo[4]{}, colour[4]{};
 		std::uint32_t retests = 0, pad[3]{};
 	};
-	static_assert(sizeof(VisibleHeader) == 64);
+	static_assert(sizeof(VisibleHeader) == 64 && offsetof(VisibleHeader, phaseOne) == 0 && offsetof(VisibleHeader, phaseTwo) == 16 && offsetof(VisibleHeader, colour) == 32 &&
+				  offsetof(VisibleHeader, retests) == 48);
 	inline constexpr std::uint32_t kVisibleHeaderWords = sizeof(VisibleHeader) / 4;
 
 	/** @brief Whether a geometry's shader property is a BSDistantTreeShaderProperty. Any thread. */
