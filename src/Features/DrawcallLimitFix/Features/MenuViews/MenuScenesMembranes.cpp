@@ -67,19 +67,19 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			}
 
 			/** @brief Logs a membrane left out for a reason not logged before. */
-			void Refuse(const RE::BSGeometry& a_geometry, const char* a_why, const std::string& a_detail)
+			void Refuse(const RE::BSGeometry& a_geometry, NotDrawn a_why, const std::string& a_detail)
 			{
 				const char* name = a_geometry.name.c_str() ? a_geometry.name.c_str() : "?";
-				if (LeftOut(a_why)) {
+				if (a_why.LeftOut()) {
 					if (!std::exchange(leftOutLogged, true))
-						logger::info("[DCLF] {} membranes: {} is left out of this frame: {} ({})", what, name, a_why, a_detail);
+						logger::info("[DCLF] {} membranes: {} is left out of this frame: {} ({})", what, name, a_why.Text(), a_detail);
 					return;
 				}
-				NoteDropped("membranes", a_why, name);
-				if (std::ranges::find(refused, std::string(a_why)) != refused.end() || refused.size() >= 32)
+				NoteDropped("membranes", a_why.Text(), name);
+				if (std::ranges::find(refused, std::string(a_why.Text())) != refused.end() || refused.size() >= 32)
 					return;
-				refused.emplace_back(a_why);
-				logger::warn("[DCLF] {} membranes: {} is not drawn: {} ({}); further membranes refused for this reason are not logged", what, name, a_why, a_detail);
+				refused.emplace_back(a_why.Text());
+				logger::warn("[DCLF] {} membranes: {} is not drawn: {} ({}); further membranes refused for this reason are not logged", what, name, a_why.Text(), a_detail);
 			}
 
 			/** @brief Logs the first frame with draws: a_draws of a_found membranes, which a_taken says were handed on. */
@@ -361,20 +361,20 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		 * (Motion Interpolation), which its upload job may still be writing: only the slot is known here. A dynamic shape's positions are
 		 * copied. Null when placed, else why not.
 		 */
-		const char* PlaceOf(const MembraneCopy& a_copy, MembraneFacts& a_facts, EffectObjectRows& a_out, Run& a_run)
+		NotDrawn PlaceOf(const MembraneCopy& a_copy, MembraneFacts& a_facts, EffectObjectRows& a_out, Run& a_run)
 		{
 			const auto& tables = Scene::FrameView::Get().GetTables();
 			const auto slot = ObjectSlotOf(tables, a_copy.geometry.get());
 			a_out.placements = FrameValues::Get().PlacementsIndex();
 			// First person's own fade nodes are not the world camera's to fade.
 			if (slot == ~0u || !a_out.placements || (a_run.view != View::FirstPersonMembrane && FadedOut(tables, slot, a_copy.fadedOut)))
-				return kNotDrawn;
+				return kHidden;
 			a_out.slot = slot;
 			if (a_copy.skinned) {
 				a_out.palettes = FrameValues::Get().PalettesIndex();
 				a_out.paletteRows = slot < tables.boneRows.size() ? tables.boneRows[slot] : 0u;
 				if (!a_out.palettes || !a_out.paletteRows)
-					return kNotDrawn;
+					return kHidden;
 				const auto at = PaletteRowsOf(tables.boneOffset[slot], a_out.paletteRows);
 				a_out.currentPalette = at.current;
 				a_out.previousPalette = at.previous;
@@ -416,13 +416,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			std::string detail;
 			const auto add = [&](const MembraneFacts& a_facts, bool a_holes) {
 				detail.clear();
-				if (const char* why = a_holes ? AddHoles(a_in, a_facts, true, a_targets, *run, frame, detail) :
-				                                AddMembrane(a_in, a_facts, true, kClosestPoint, a_targets, *run, frame, detail))
+				if (const NotDrawn why = a_holes ? AddHoles(a_in, a_facts, true, a_targets, *run, frame, detail) :
+				                                   AddMembrane(a_in, a_facts, true, kClosestPoint, a_targets, *run, frame, detail))
 					a_log.Refuse(*a_facts.geometry, why, detail);
 			};
 			for (const auto* copy : a_geometries) {
 				Placed placed{ .facts = FactsOf(*copy) };
-				if (const char* why = PlaceOf(*copy, placed.facts, placed.object, *run)) {
+				if (const NotDrawn why = PlaceOf(*copy, placed.facts, placed.object, *run)) {
 					a_log.Refuse(*placed.facts.geometry, why, {});
 					continue;
 				}

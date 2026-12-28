@@ -91,7 +91,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		{
 			for (auto* geometry : a_geometry) {
 				std::string detail;
-				if (const char* why = AddUtility(a_view, *geometry, a_run, detail))
+				if (const NotDrawn why = AddUtility(a_view, *geometry, a_run, detail))
 					Refuse("menu scenes", NameOf(a_view.view), *geometry, why, detail, GetShadowState().leftOut);
 			}
 		}

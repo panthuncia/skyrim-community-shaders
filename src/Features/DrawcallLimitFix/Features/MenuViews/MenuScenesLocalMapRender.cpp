@@ -74,7 +74,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 			{
 				Batch batch = Batch::Object;
 				std::uint32_t name = 0;
-				const char* why = nullptr;
+				NotDrawn why = nullptr;
 				std::string detail;
 			};
 
@@ -257,7 +257,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				request(a_request), water(SampleLocalMapWater(a_request.in, a_request.water)), mapView(ViewFor(View::LocalMap)), fogView(ViewFor(View::LocalMapFog)) {}
 
 			/** @brief Appends a_entry's draw to a_run, whose land rows are at a_frame. Null when added, else why not. */
-			const char* Add(const LocalMapRequest::Entry& a_entry, Run& a_run, std::uint32_t& a_frame, std::string& a_detail) const
+			NotDrawn Add(const LocalMapRequest::Entry& a_entry, Run& a_run, std::uint32_t& a_frame, std::string& a_detail) const
 			{
 				switch (a_entry.batch) {
 				case MapBatch::Land:
@@ -343,10 +343,10 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				const auto& entry = a_request.order[i];
 				const bool ofFog = entry.batch == MapBatch::Fog;
 				std::string detail;
-				const char* why = draws.Add(entry, ofFog ? *fog : *map, ofFog ? fogFrame : mapFrame, detail);
+				const NotDrawn why = draws.Add(entry, ofFog ? *fog : *map, ofFog ? fogFrame : mapFrame, detail);
 				if (!why)
 					continue;
-				if (a_blockedBy && Waits(why)) {
+				if (a_blockedBy && why.Waits()) {
 					*a_blockedBy = i;
 					if (a_whole)
 						return false;
@@ -424,8 +424,8 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 				Run probe{ .view = entry.batch == MapBatch::Fog ? View::LocalMapFog : View::LocalMap };
 				std::uint32_t frame = ~0u;
 				std::string detail;
-				const char* why = LocalMapDraws(*request).Add(entry, probe, frame, detail);
-				if (why && Waits(why))
+				const NotDrawn why = LocalMapDraws(*request).Add(entry, probe, frame, detail);
+				if (why.Waits())
 					return;
 			}
 			state.blockedBy = ~0u;

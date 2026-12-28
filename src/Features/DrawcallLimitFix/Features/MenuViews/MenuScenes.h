@@ -647,33 +647,69 @@ namespace DCLF::Features::MenuViews::Scenes
 		 */
 		bool ComputeUtility(const UtilityView& a_view, const RE::BSGeometry& a_geometry, UtilityResult& a_out, std::string& a_why);
 
+		/** @brief Why a draw was not added to a run: nothing (it was, or it has no pass there), or a kind and its text for the log. */
+		class NotDrawn
+		{
+		public:
+			enum class Kind : std::uint8_t
+			{
+				None,
+				Building,     // its program builds on the program service (the next session prebuilds it)
+				Streaming,    // a texture is pending, or its full window is not loaded yet
+				NoBuffers,    // a geometry with no renderer buffers yet (a head part still loading): the engine draws nothing for it either
+				NoPositions,  // a dynamic shape the world pass does not draw yet, such as a head that has just loaded
+				Hidden,       // a membrane whose object the world pass does not draw now, so there is nothing for its glow to lie on
+				Refused,      // CS cannot draw it
+			};
+
+			/** @brief Refused with a_text, a literal, or None for null. */
+			constexpr NotDrawn(const char* a_text) :
+				kind(a_text ? Kind::Refused : Kind::None), text(a_text) {}
+			/** @brief A kind that has one text. */
+			constexpr NotDrawn(Kind a_kind, const char* a_text) :
+				kind(a_kind), text(a_text) {}
+
+			explicit constexpr operator bool() const { return kind != Kind::None; }
+			constexpr const char* Text() const { return text ? text : ""; }
+
+			/** @brief Whether the draw is only left out of this render: a later one can take it. */
+			constexpr bool LeftOut() const { return kind != Kind::None && kind != Kind::Refused; }
+			/**
+			 * @brief Whether the draw can be made later without anything else asking for it: its texture streams in, or its shader or
+			 * program is being built. A shader that failed to compile is not waited for.
+			 */
+			constexpr bool Waits() const { return kind == Kind::Streaming || kind == Kind::Building; }
+
+		private:
+			Kind kind;
+			const char* text;
+		};
+
+		inline constexpr NotDrawn kBuilding{ NotDrawn::Kind::Building, "its program is still building" };
+		inline constexpr NotDrawn kStreaming{ NotDrawn::Kind::Streaming, "a texture it samples is still streaming in" };
+		inline constexpr NotDrawn kNoBuffers{ NotDrawn::Kind::NoBuffers, "no renderer buffers" };
+		inline constexpr NotDrawn kNoPositions{ NotDrawn::Kind::NoPositions, "the scene has no positions of its dynamic shape yet" };
+		inline constexpr NotDrawn kHidden{ NotDrawn::Kind::Hidden, "the scene does not draw its object now" };
+
 		/**
-		 * @brief Appends a_geometry's Utility draw in a_view to a_run (none when it has no pass there). Null when added or when it has none,
-		 * else why not; LeftOut tells the reasons that leave a draw out of this render only.
+		 * @brief Appends a_geometry's Utility draw in a_view to a_run (none when it has no pass there).
 		 */
-		const char* AddUtility(const UtilityView& a_view, const RE::BSGeometry& a_geometry, Run& a_run, std::string& a_detail);
+		NotDrawn AddUtility(const UtilityView& a_view, const RE::BSGeometry& a_geometry, Run& a_run, std::string& a_detail);
 		/** @brief AddUtility from a copy: a_result, which ComputeUtility gave for a view of the same camera, and its shape. Reads no geometry. */
-		const char* AddUtility(const UtilityView& a_view, const UtilityResult& a_result, const ShapeFacts& a_shape, Run& a_run, std::string& a_detail);
+		NotDrawn AddUtility(const UtilityView& a_view, const UtilityResult& a_result, const ShapeFacts& a_shape, Run& a_run, std::string& a_detail);
 		/** @brief Appends a land draw of the local map from its copied facts. a_frame is the run's FrameBuffer rows' offset, ~0u for none yet. */
-		const char* AddLand(const Inputs& a_in, const LightingFacts& a_facts, const ShapeFacts& a_shape, Run& a_run, std::uint32_t& a_frame, std::string& a_detail);
+		NotDrawn AddLand(const Inputs& a_in, const LightingFacts& a_facts, const ShapeFacts& a_shape, Run& a_run, std::uint32_t& a_frame, std::string& a_detail);
 		/** @brief Appends a water draw of the local map (ComputeWater) from its copied facts, with the local map camera's FrameBuffer rows. */
-		const char* AddWater(const Water::Port::FrameInputs& a_frame, const WaterFacts& a_facts, const ShapeFacts& a_shape, const UtilityView& a_view, Run& a_run,
+		NotDrawn AddWater(const Water::Port::FrameInputs& a_frame, const WaterFacts& a_facts, const ShapeFacts& a_shape, const UtilityView& a_view, Run& a_run,
 			std::string& a_detail);
-		/** @brief Whether a draw's refusal only leaves it out of this render: a program still building, no buffers yet, a streaming texture. */
-		bool LeftOut(const char* a_why);
 		/**
-		 * @brief Whether a refused draw can be made later without anything else asking for it: its texture streams in, or its shader or
-		 * program is being built. A shader that failed to compile is not waited for. a_detail is the refusal's.
-		 */
-		bool Waits(const char* a_why);
-		/**
-		 * @brief A draw's refusal: one that only leaves it out of this render (LeftOut) is logged when a_leftOut counts its
+		 * @brief A draw's refusal: one that only leaves it out of this render (NotDrawn::LeftOut) is logged when a_leftOut counts its
 		 * first, any other is a warning once per reason. a_scene names the scene for the log, a_batch the draw's batch.
 		 */
-		void Refuse(const char* a_scene, std::string_view a_batch, const RE::BSGeometry& a_geometry, const char* a_why, const std::string& a_detail,
+		void Refuse(const char* a_scene, std::string_view a_batch, const RE::BSGeometry& a_geometry, NotDrawn a_why, const std::string& a_detail,
 			std::uint64_t& a_leftOut);
 		/** @brief Refuse, for a draw known by its geometry's name only. */
-		void Refuse(const char* a_scene, std::string_view a_batch, const char* a_name, const char* a_why, const std::string& a_detail, std::uint64_t& a_leftOut);
+		void Refuse(const char* a_scene, std::string_view a_batch, const char* a_name, NotDrawn a_why, const std::string& a_detail, std::uint64_t& a_leftOut);
 
 		/** @brief FrameBuffer rows for a camera: SetCameraData's camera rows, no previous camera, the frame's ratios. */
 		void UtilityFrameRows(const RE::NiCamera& a_camera, float (*a_out)[4]);
@@ -770,22 +806,13 @@ namespace DCLF::Features::MenuViews::Scenes
 		/** @brief Whether a_facts' membrane has a block-out texture, which cuts holes into its host. */
 		bool CutsHoles(const MembraneFacts& a_facts);
 
-		/** @brief The reason a draw is left out while its program builds on the program service (the next session prebuilds it). */
-		inline constexpr const char* kBuilding = "its program is still building";
-
-		/** @brief A membrane whose object the world pass does not draw now, so there is nothing for its glow to lie on. */
-		inline constexpr const char* kNotDrawn = "the scene does not draw its object now";
-
-		/** @brief A dynamic shape the world pass does not draw yet, such as a head that has just loaded. */
-		inline constexpr const char* kNoPositions = "the scene has no positions of its dynamic shape yet";
-
 		/**
 		 * @brief The draw's geometry by device address, and its index count. A skin whose palette update makes no matrices (a first-person
 		 * hand on a loading model) is left out. A world membrane (a_facts) reads only the game half's buffers and the drawn palettes. A
 		 * menu scene's draw reads its geometry: Render runs right after the root's update on the same thread, under the manager's lock, so
 		 * the palette update and the skin are read where the scene is written, as the engine's own render reads them.
 		 */
-		const char* AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
+		NotDrawn AddGeometry(const RE::BSGeometry& a_geometry, Run& a_run, Draw& a_draw, RenderGraph::BufferRef& a_vertexRef,
 			RenderGraph::BufferRef& a_indexRef, std::uint32_t* a_layout, std::uint32_t& a_stride, std::uint32_t& a_firstIndex, std::string& a_detail,
 			const MembraneFacts* a_facts = nullptr, bool a_layer = false);
 
@@ -794,7 +821,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * fade (0 for a menu model). a_copied: the facts are the game half's copy, which
 		 * the draw reads instead of the geometry's values.
 		 */
-		const char* AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, bool a_closestPoint, const std::array<std::int32_t, kMaxColours>& a_targets,
+		NotDrawn AddMembrane(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, bool a_closestPoint, const std::array<std::int32_t, kMaxColours>& a_targets,
 			Run& a_run, std::uint32_t& a_frame, std::string& a_detail);
 
 		/**
@@ -802,7 +829,7 @@ namespace DCLF::Features::MenuViews::Scenes
 		 * hint 14, technique 0x102082): depth only, a little nearer than the host, wherever the texture's green reaches the data's
 		 * reference. What is drawn into the holes afterwards is the membrane, which takes the same bias. The host fails its depth test there.
 		 */
-		const char* AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
+		NotDrawn AddHoles(const Inputs& a_in, const MembraneFacts& a_facts, bool a_copied, const std::array<std::int32_t, kMaxColours>& a_targets, Run& a_run,
 			std::uint32_t& a_frame, std::string& a_detail);
 
 		/**
