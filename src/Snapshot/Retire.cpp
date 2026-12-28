@@ -37,6 +37,7 @@ namespace Snapshot
 
 		// The engine lane's time per game update. What is left waits for the next update (the main thread: engine destructors
 		// touch Havok and renderer state unlocked, so they cannot move to a worker). A load screen's updates drain everything.
+		// These three limits only spread the work: an entry goes after its GPU work for any value of them.
 		constexpr std::int64_t kEngineBudgetUs = 2000;
 		// A done entry waits at most this many drains for the budget; then it is let go whatever the time.
 		constexpr std::uint64_t kMostCarries = 240;

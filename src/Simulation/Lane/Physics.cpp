@@ -154,6 +154,7 @@ namespace Simulation::Physics
 		// The main tick's end, counted and timed: a main thread that starts no player phase soon after it (a capped rate waits there,
 		// or the next pass is a lane pass, which joins first) lets the step start.
 		std::atomic<std::uint64_t> g_tickEnds{ 0 }, g_tickEndNs{ 0 };
+		// A guess that the main thread is idle, and too early is safe: a player phase and the step still take turns by the bits above.
 		constexpr std::uint64_t kIdleAfterTickNs = 500'000;
 
 		void WakeWorld() noexcept

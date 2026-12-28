@@ -10,6 +10,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -240,6 +241,8 @@ namespace Simulation::Lane
 				std::uint32_t laneOn = 0;      // +4
 				float copies[kCopies]{};       // +8: delta, QFrameAnimTime, the Havok frame delta, the Havok step time, its step size
 			};
+			static_assert(offsetof(CaveState, mainThread) == 0 && offsetof(CaveState, laneOn) == 4 && offsetof(CaveState, copies) == 8 && sizeof(CaveState) == 8 + 4 * kCopies,
+				"CaveCode (LaneTailReads.cpp) writes these offsets into machine code");
 			extern CaveState g_cave;
 			extern std::uint32_t g_cavesPatched;
 			void PatchReads(const void* a_delta, const void* a_anim, const void* a_havok, const void* a_step, const void* a_stepSize);

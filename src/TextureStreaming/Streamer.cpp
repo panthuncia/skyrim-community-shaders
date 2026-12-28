@@ -68,6 +68,7 @@ namespace TextureStreaming
 		constexpr std::uint64_t kWindowSlackShare = 8;  // a part in this many of the windows' bytes: see MeasureAllowance
 		constexpr std::size_t kMaxReleasesPerTick = 16;
 		// After a change of worldspace, for this long (about 8 s, through most loads), what is not wanted goes at once: the last place's demand is over.
+		// It only decides how early unwanted detail goes. What is wanted stays for any value.
 		constexpr std::uint32_t kWorldChangeTicks = 32;
 
 		std::uint32_t SwitchNumber(std::string_view a_name, std::uint32_t a_default)

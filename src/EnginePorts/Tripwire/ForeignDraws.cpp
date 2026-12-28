@@ -40,7 +40,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 	{
 		using Clock = std::chrono::steady_clock;
 
-		/** @brief A list not replaced by its thread's boundary for this long is dropped: the thread stopped reaching boundaries. */
+		/**
+		 * @brief A list not replaced by its thread's boundary for this long is dropped: the thread stopped reaching boundaries.
+		 * It only bounds how long the last picture of a thread that stopped drawing stays.
+		 */
 		constexpr auto kStaleList = std::chrono::seconds(1);
 
 		/**
