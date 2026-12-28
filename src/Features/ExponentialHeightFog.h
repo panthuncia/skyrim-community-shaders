@@ -187,14 +187,11 @@ public:
 	/** @brief The directional shadow map's comparison sampler, for this fog's passes and Atmosphere and Fog's. */
 	static D3D11_SAMPLER_DESC ShadowSamplerDesc();
 
-	/** @brief The engine's local shadow lights, one per shadow mask channel. */
+	/** @brief The local lights that drew shadow maps this frame (LightLimitFix::DrawnShadowLights). Atmosphere and Fog's volume reads the same data. */
 	using EngineLocalShadows = std::array<LightLimitFix::LocalShadowData, LightLimitFix::SHADOW_MASK_CHANNEL_COUNT>;
 
-	/**
-	 * @brief Fills a_shadows with the engine's local shadow lights. Atmosphere and Fog's volume reads the same data.
-	 * @return The engine's shadow map array view they index, or null when there is none (a_shadows untouched).
-	 */
-	ID3D11ShaderResourceView* BuildEngineLocalShadowData(EngineLocalShadows& a_shadows) const;
+	/** @brief The shadow map array EngineLocalShadows' lights index (kSHADOWMAPS), or null before the engine made it. */
+	static ID3D11ShaderResourceView* EngineLocalShadowMaps();
 
 private:
 	friend class ExponentialHeightFogPasses;

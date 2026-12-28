@@ -5,7 +5,6 @@
 
 #include "Effects11.h"
 #include "Effects11/SettingManager.h"
-#include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/ExponentialHeightFog/ExponentialHeightFogPasses.h"
 #include "Features/InteriorSun.h"
 #include "Features/LightLimitFix.h"
@@ -356,84 +355,10 @@ ExponentialHeightFog::GridSizes ExponentialHeightFog::GridSizesFor(float2 a_size
 	return sizes;
 }
 
-ID3D11ShaderResourceView* ExponentialHeightFog::BuildEngineLocalShadowData(EngineLocalShadows& a_shadows) const
+ID3D11ShaderResourceView* ExponentialHeightFog::EngineLocalShadowMaps()
 {
 	auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-	if (!renderer)
-		return nullptr;
-	auto& depthStencil = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS];
-	if (!depthStencil.texture || !depthStencil.depthSRV)
-		return nullptr;
-	// On the render side no light holds a slice: the casters gave every light's maps back on the game side (the light set's
-	// capture). So no entry is written, and no light is read.
-	if (DCLF::Features::Shadows::Native::RenderSet() && !Snapshot::EngineReads::InCapture())
-		return REX::W32::AsReal(depthStencil.depthSRV);
-	auto* smState = CS_ENGINE_READ(ShaderManagerState, RecordTime, globals::game::smState);
-	if (!smState || !smState->shadowSceneNode[0])
-		return nullptr;
-	auto* shadowSceneNode = smState->shadowSceneNode[0];
-
-	D3D11_TEXTURE2D_DESC textureDesc{};
-	REX::W32::AsReal(depthStencil.texture)->GetDesc(&textureDesc);
-	D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
-	REX::W32::AsReal(depthStencil.depthSRV)->GetDesc(&viewDesc);
-	if (viewDesc.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE2DARRAY || textureDesc.Width != textureDesc.Height)
-		return nullptr;
-	const uint32_t firstSlice = viewDesc.Texture2DArray.FirstArraySlice;
-	const uint32_t sliceCount = std::min(textureDesc.ArraySize, LightLimitFix::ENGINE_SHADOW_MAP_SLICES);
-	const float texel = 1.0f / static_cast<float>(std::max(textureDesc.Width >> viewDesc.Texture2DArray.MostDetailedMip, 1u));
-	std::array<RE::BSShadowLight*, LightLimitFix::SHADOW_MASK_CHANNEL_COUNT> shadowLights{};
-	std::array<uint32_t, LightLimitFix::SHADOW_MASK_CHANNEL_COUNT> maskClaims{};
-	std::array<uint32_t, LightLimitFix::ENGINE_SHADOW_MAP_SLICES> sliceClaims{};
-	const auto& runtimeData = shadowSceneNode->GetRuntimeData();
-	for (const auto& entry : runtimeData.activeShadowLights) {
-		auto* light = entry.get();
-		if (!light || light == runtimeData.sunShadowDirLight || !light->light || !LightLimitFix::IsShadowMapRendered(shadowSceneNode, light))
-			continue;
-		const auto& lightData = light->GetRuntimeData();
-		if (lightData.shadowmapDescriptors.empty())
-			continue;
-		const auto& descriptor = lightData.shadowmapDescriptors[0];
-		const uint32_t slice = descriptor.shadowmapIndex;
-		if (descriptor.renderTarget != RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS || slice >= sliceCount ||
-			slice < firstSlice || slice - firstSlice >= viewDesc.Texture2DArray.ArraySize)
-			continue;
-		shadowLights[lightData.maskIndex] = light;
-		maskClaims[lightData.maskIndex]++;
-		sliceClaims[slice]++;
-	}
-
-	auto& shadows = a_shadows;
-	const auto& eye = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
-	for (uint32_t i = 0; i < shadows.size(); i++) {
-		auto* light = shadowLights[i];
-		if (!light || maskClaims[i] != 1)
-			continue;
-		const auto& lightData = light->GetRuntimeData();
-		const auto& descriptor = lightData.shadowmapDescriptors[0];
-		if (sliceClaims[descriptor.shadowmapIndex] != 1)
-			continue;
-		uint32_t type = LightLimitFix::LOCAL_SHADOW_TYPE_SPOT;
-		float falloff = LightLimitFix::LOCAL_SHADOW_DEFAULT_SPOT_FALLOFF;
-		if (light->GetIsParabolicLight()) {
-			type = light->shadowMapCount == 2 ? LightLimitFix::LOCAL_SHADOW_TYPE_OMNI : LightLimitFix::LOCAL_SHADOW_TYPE_HEMISPHERE;
-		} else if (light->GetIsFrustumLight()) {
-			const float spotFalloff = static_cast<RE::BSShadowFrustumLight*>(light)->GetShadowFrustumLightRuntimeData().falloff;
-			if (std::isfinite(spotFalloff) && spotFalloff > 0.0f)
-				falloff = spotFalloff;
-		} else {
-			continue;
-		}
-		auto& data = shadows[i];
-		static_assert(sizeof(data.ShadowProj) == sizeof(descriptor.lightTransform));
-		std::memcpy(&data.ShadowProj, &descriptor.lightTransform, sizeof(data.ShadowProj));
-		for (int column = 0; column < 4; column++)
-			data.ShadowProj.m[3][column] = static_cast<float>(static_cast<double>(eye.x) * data.ShadowProj.m[0][column] + static_cast<double>(eye.y) * data.ShadowProj.m[1][column] + static_cast<double>(eye.z) * data.ShadowProj.m[2][column] + static_cast<double>(data.ShadowProj.m[3][column]));
-		data.Params = float4{ static_cast<float>(type), light->light->GetLightRuntimeData().radius.x, lightData.shadowBiasScale * LightLimitFix::LOCAL_SHADOW_DEPTH_BIAS, 1.0f };
-		data.Params2 = float4{ falloff, 0.0f, static_cast<float>(descriptor.shadowmapIndex - firstSlice), texel };
-		data.Origin = float4{ eye.x, eye.y, eye.z, 0.0f };
-	}
-	return REX::W32::AsReal(depthStencil.depthSRV);
+	return renderer ? REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS].depthSRV) : nullptr;
 }
 
 ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const ConstantInputs& a_inputs, bool& a_farGridEnabled) const

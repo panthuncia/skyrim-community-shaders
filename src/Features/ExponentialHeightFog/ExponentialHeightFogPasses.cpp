@@ -1069,7 +1069,8 @@ bool ExponentialHeightFogPasses::Prepass()
 			seen.inputs[kLocalShadowMaps] = { nullptr, std::string(LocalShadowsPasses::kCacheId), true };
 			inputs.localShadows = true;
 		}
-		if (auto* view = fog.BuildEngineLocalShadowData(data.engineShadows)) {
+		if (auto* view = ExponentialHeightFog::EngineLocalShadowMaps()) {
+			data.engineShadows = lightLimitFix.DrawnShadowLights();
 			seen.inputs[kEngineShadowMaps] = ShadowMap(view, "cs.exp-height-fog.engine-shadow-maps");
 			if (!seen.inputs[kEngineShadowMaps])
 				Fatal("the engine's shadow maps cannot be imported");

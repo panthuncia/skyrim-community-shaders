@@ -11,13 +11,18 @@
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
+#include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Native/RenderScene.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/Logging.h"
 
+#include <array>
 #include <bit>
+#include <cmath>
+#include <utility>
+#include <vector>
 
 using LLFDetail::BlendedPosition;
 using LLFDetail::kActorKey;
@@ -62,6 +67,26 @@ namespace
 		// Read with the maps' draws (PrepareLightMaps), not with the snapshot's caster inputs.
 		a_info.radius = a_light.hasNiLight ? a_light.radius : 0.0f;
 		return true;
+	}
+
+	/** @brief The lookup's shadow type (LOCAL_SHADOW_TYPE_*), and a spot light's falloff. */
+	std::pair<uint32_t, float> ShadowTypeOf(const LocalShadowRenderInfo& a_info)
+	{
+		float spotFalloff = LightLimitFix::LOCAL_SHADOW_DEFAULT_SPOT_FALLOFF;
+		if (a_info.parabolic)
+			return { a_info.maps == 2 ? LightLimitFix::LOCAL_SHADOW_TYPE_OMNI : LightLimitFix::LOCAL_SHADOW_TYPE_HEMISPHERE, spotFalloff };
+		if (a_info.frustum && std::isfinite(a_info.spotFalloff) && a_info.spotFalloff > 0.0f)
+			spotFalloff = a_info.spotFalloff;
+		return { LightLimitFix::LOCAL_SHADOW_TYPE_SPOT, spotFalloff };
+	}
+
+	/** @brief A light transform, which takes world positions, made to take positions relative to a_eye. */
+	float4x4 RelativeTo(const float4& a_eye, const DirectX::XMFLOAT4X4& a_transform)
+	{
+		float4x4 out(a_transform);
+		for (int column = 0; column < 4; column++)
+			out.m[3][column] = static_cast<float>(static_cast<double>(a_eye.x) * a_transform.m[0][column] + static_cast<double>(a_eye.y) * a_transform.m[1][column] + static_cast<double>(a_eye.z) * a_transform.m[2][column] + static_cast<double>(a_transform.m[3][column]));
+		return out;
 	}
 }
 
@@ -670,15 +695,7 @@ void LightLimitFix::CopyLocalShadowMaps()
 		DirectX::XMMATRIX projection = DirectX::XMLoadFloat4x4(&info.lightTransform);
 		DirectX::XMStoreFloat4x4(&caster->shadowProj, projection);
 
-		uint32_t type = LOCAL_SHADOW_TYPE_SPOT;
-		float spotFalloff = LOCAL_SHADOW_DEFAULT_SPOT_FALLOFF;
-		if (info.parabolic) {
-			type = info.maps == 2 ? LOCAL_SHADOW_TYPE_OMNI : LOCAL_SHADOW_TYPE_HEMISPHERE;
-		} else if (info.frustum) {
-			if (std::isfinite(info.spotFalloff) && info.spotFalloff > 0.0f)
-				spotFalloff = info.spotFalloff;
-		}
-
+		const auto [type, spotFalloff] = ShadowTypeOf(info);
 		caster->shadowParams = float4{ static_cast<float>(type), info.radius, info.biasScale * LOCAL_SHADOW_DEPTH_BIAS * biasTexelScale, 1.0f };
 		caster->shadowParams2 = float4{ spotFalloff, 0.0f, 0.0f, 0.0f };
 		if (caster->lastRenderedFrame != 0)
@@ -719,9 +736,7 @@ void LightLimitFix::CopyLocalShadowMaps()
 		if (caster.slice < 0 || caster.lastRenderedFrame == 0 || static_cast<uint32_t>(caster.slice) >= localShadowCacheSlots)
 			continue;
 		LocalShadowData data{};
-		data.ShadowProj = caster.shadowProj;
-		for (int column = 0; column < 4; column++)
-			data.ShadowProj.m[3][column] = static_cast<float>(static_cast<double>(eye.x) * caster.shadowProj.m[0][column] + static_cast<double>(eye.y) * caster.shadowProj.m[1][column] + static_cast<double>(eye.z) * caster.shadowProj.m[2][column] + static_cast<double>(caster.shadowProj.m[3][column]));
+		data.ShadowProj = RelativeTo(eye, caster.shadowProj);
 		data.Params = caster.shadowParams;
 		if (static_cast<uint32_t>(caster.shadowParams.x) != LOCAL_SHADOW_TYPE_SPOT)
 			data.Params.w = GetLocalShadowFadeIn(caster, frame);
@@ -736,6 +751,34 @@ void LightLimitFix::CopyLocalShadowMaps()
 	}
 
 	LocalShadowsPasses::Get().SetFrame({ copies.data(), copyCount }, std::as_bytes(std::span(localShadowFrameData.data(), localShadowFrameData.size())));
+}
+
+std::array<LightLimitFix::LocalShadowData, LightLimitFix::SHADOW_MASK_CHANNEL_COUNT> LightLimitFix::DrawnShadowLights()
+{
+	std::array<LocalShadowData, SHADOW_MASK_CHANNEL_COUNT> shadows{};
+	const auto* lightSet = DCLF::Features::Shadows::Native::RenderSet();
+	if (!lightSet)
+		return shadows;
+	const auto engine = RenderGraph::Frame::Revision::Adopted().Get(RenderGraph::Frame::Vars::EngineShadowMap());
+	const float texel = 1.0f / static_cast<float>(std::max(engine.size.width, 1u));
+	const auto& eye = Snapshot::FrameCamera::Main().GetCameraPosAdjust();
+	// Only drawn views: another light's slice holds no depth of its own. The render's pick gave each light a channel and a slice of its own.
+	static std::vector<DCLF::Integrations::LightLimitFix::LocalShadowView> views;
+	static std::vector<const RE::BSShadowLight*> dropped;
+	DCLF::Integrations::LightLimitFix::DrawnLocalShadowViews(views, dropped);
+	for (const auto& view : views) {
+		LocalShadowRenderInfo info{};
+		const auto* light = lightSet->Find(view.light);
+		if (!light || !ReadLocalShadowRenderInfo(*light, info) || info.maskIndex >= shadows.size())
+			continue;
+		const auto [type, spotFalloff] = ShadowTypeOf(info);
+		auto& data = shadows[info.maskIndex];
+		data.ShadowProj = RelativeTo(eye, info.lightTransform);
+		data.Params = float4{ static_cast<float>(type), info.radius, info.biasScale * LOCAL_SHADOW_DEPTH_BIAS, 1.0f };
+		data.Params2 = float4{ spotFalloff, 0.0f, static_cast<float>(view.slice), texel };
+		data.Origin = float4{ eye.x, eye.y, eye.z, 0.0f };
+	}
+	return shadows;
 }
 
 bool LightLimitFix::LocalShadowsOnGraph() const

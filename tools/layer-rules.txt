@@ -62,7 +62,6 @@ except SceneRenderer/Shading/LightingConstants.cpp -> Features/DrawcallLimitFix/
 except SceneRenderer/Shading/LightingConstants.cpp -> Features/LinearLighting.h: see above
 
 # CS features read DCLF's native shadow light set and local shadow views: needs an Api/ shadow lights contract.
-except Features/ExponentialHeightFog.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h: see above
 except Features/LightLimitFix.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h: see above
 except Features/LightLimitFix.cpp -> Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h: see above
 except Features/LightLimitFix/LocalShadows.cpp -> Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h: see above
