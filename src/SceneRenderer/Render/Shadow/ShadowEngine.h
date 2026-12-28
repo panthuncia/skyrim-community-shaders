@@ -6,7 +6,12 @@
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
 
-// The shadow engine holds all state for the shadow and occlusion views: resources, capability and catalog, placements,
+// The shadow engine draws every shadow view of a frame in one epoch: sun cascades, spot, point and focus lights, the sky occlusion map and
+// the precipitation mask. It shares the cull shader and the scene list with the main view. Its own part is what the main view does not
+// have: a list of views that changes every frame, depth pipelines by raster state, casters kept by feature bits, and maps held from
+// earlier frames.
+//
+// It holds all state for those views: resources, capability and catalog, placements,
 // captured views, and the kept build state. It is the shadow revision participant, implemented in ShadowRevision.cpp.
 // It reaches the rest of the implementation only through ShadowHost or parameters, never the whole Impl.
 // Members are touched from different threads. Each says which.

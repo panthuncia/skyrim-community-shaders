@@ -173,7 +173,7 @@ namespace SceneRenderer::Draws
 		// Each pipeline slot's bucket. Part of the shape, as PassFrame::zPlan is.
 		std::shared_ptr<const std::vector<std::uint32_t>> map;
 
-		/** @brief The shape's field list (ShapeFields.h). A member added above must be added here. */
+		/** @brief The shape's field list (ShapeFields.h). A member added above must be added here; without it the structured binding does not compile. */
 		auto Fields() const
 		{
 			using enum FieldUse;

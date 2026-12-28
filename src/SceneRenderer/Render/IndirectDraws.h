@@ -7,6 +7,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "RenderGraph/Frame/Revision.h"
@@ -114,6 +115,9 @@ namespace SceneRenderer
 	 *
 	 * Each DCLF draw point is an epoch: Z-prepass, colour, forward, shadow views, reflection faces and first person. An epoch
 	 * submits a recording made ahead of time and only writes per-frame data into it. Nothing is built during the frame.
+	 *
+	 * The one entrance to Render/ for the scene model and the features. The implementation is split by subject (Impl/, Epochs/, Revision/,
+	 * Shadow/), and in an interior the same epochs draw what the CPU culled (Direct/). Each method names the thread that may call it.
 	 *
 	 * Threads: the scene lane resolves lookups and readiness, the snapshot builder makes payloads and revisions, the main thread
 	 * writes the cull side effects at Main::Update's entry, and the render thread does the rest. They hand off through

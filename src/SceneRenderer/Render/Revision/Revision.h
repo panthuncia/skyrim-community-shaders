@@ -87,7 +87,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const org::IResourceVersions> frameVersions;
 		std::uint64_t frameVersionsSerial = 0;
 
-		/** @brief What makes a post new (ShapeFields.h). A member added above must be added here. The generations only number the posts. */
+		/** @brief What makes a post new (ShapeFields.h). A member added above must be added here; without it the structured binding does not compile. The generations only number the posts. */
 		auto Fields() const
 		{
 			using enum FieldUse;

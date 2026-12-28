@@ -399,7 +399,7 @@ namespace SceneRenderer
 		// The posts below wake the coordinator once, when this scope ends.
 		ScenePassWakeBatch wakes;
 		// Both halves at the frame start point, after the frame's Begin: a frame on one thread.
-		MakeTicket(Snapshot::LastGameId(), false);
+		MakeTicket(Snapshot::LastGameId(), TicketScene::Adopted);
 		EndWorldBefore(*gameTicket);
 		RenderTicket(gameTicket);
 		// The rest of the driver's game half reads the update's globals, not the render side's adopted ones.
@@ -411,7 +411,7 @@ namespace SceneRenderer
 	{
 		const StallProbe::SlowScope slow("dclf: game start", nullptr, kPartUs);
 		ScenePassWakeBatch wakes;
-		MakeTicket(Snapshot::LastGameId(), true);
+		MakeTicket(Snapshot::LastGameId(), TicketScene::Taken);
 		// The rest of the driver's game half reads the update's globals, not the render side's adopted ones.
 		FrameGlobals::BeginGameHalf(gameTicket->globals);
 	}
@@ -479,13 +479,13 @@ namespace SceneRenderer
 		ticket = std::move(a_ticket);
 	}
 
-	void FrameDriver::MakeTicket(std::uint64_t a_snapshot, bool a_takeScene)
+	void FrameDriver::MakeTicket(std::uint64_t a_snapshot, TicketScene a_scene)
 	{
 		::Snapshot::Holders::Begin(::Snapshot::Holders::Scope::World);
 		auto previous = std::move(gameTicket);
 		{
 			const StallProbe::SlowScope slow("dclf: ticket", nullptr, kPartUs);
-			gameTicket = GameFrameStart(a_snapshot, a_takeScene);
+			gameTicket = GameFrameStart(a_snapshot, a_scene);
 		}
 		ticketsMade.fetch_add(1, std::memory_order_relaxed);
 		if (!previous)
@@ -499,7 +499,7 @@ namespace SceneRenderer
 		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Frame, std::move(previous));
 	}
 
-	std::shared_ptr<const FrameTicket> FrameDriver::GameFrameStart(std::uint64_t a_snapshot, bool a_takeScene)
+	std::shared_ptr<const FrameTicket> FrameDriver::GameFrameStart(std::uint64_t a_snapshot, TicketScene a_scene)
 	{
 		// The game half reads and writes the engine once per game update: its reads are the update's capture.
 		const Snapshot::EngineReads::CaptureScope capture;
@@ -547,7 +547,7 @@ namespace SceneRenderer
 			const StallProbe::SlowScope slow("dclf: hand over", nullptr, kPartUs);
 			RenderThreadBudget::Part exchange(RenderThreadBudget::Bucket::Exchange);
 			std::shared_ptr<const void> publication;
-			if (a_takeScene) {
+			if (a_scene == TicketScene::Taken) {
 				t->scene = RenderGraph::Frame::Revision::TakePostedFragment();
 				publication = t->scene ? draws.PublicationOf(t->scene->value) : renderAdopted.Load();
 			} else

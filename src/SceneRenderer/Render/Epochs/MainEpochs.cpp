@@ -223,28 +223,28 @@ namespace SceneRenderer
 		// Revision inputs only the capture has: the viewport, the depth range and the largest frame block sizes seen. A smaller block
 		// is zeroed past its bytes. Taken whether or not the epoch is submitted, so revisions never wait for a commit.
 		{
-			auto& parity = impl->mainEpochInputs;
+			auto& inputs = impl->mainEpochInputs;
 			const std::size_t shape = depthOnly ? kDepthShape : kColourShape;
-			const std::array<MainViewport, 2> viewportsBefore = { parity.viewport[kDepthShape], parity.viewport[kColourShape] };
-			const FrameBlockSizes sizesBefore = parity.blockSizes[shape];
-			const bool knownBefore = parity.known[shape];
+			const std::array<MainViewport, 2> viewportsBefore = { inputs.viewport[kDepthShape], inputs.viewport[kColourShape] };
+			const FrameBlockSizes sizesBefore = inputs.blockSizes[shape];
+			const bool knownBefore = inputs.known[shape];
 			// The colour epoch's EQUAL test passes only where it rasterises the Z-prepass's depths, so both shapes take one depth range,
 			// written together: posted one at a time, a revision could pair one frame's range with another's. The range is the
 			// snapshot's, the same for both epochs of a frame, and it moves while a plugin such as Improved Camera changes the near plane.
 			// The size comes from the revision the recordings name (PostRevisionInputs), never the engine's live viewport.
 			for (const std::size_t each : { kDepthShape, kColourShape }) {
-				parity.viewport[each].minDepth = capture.minDepth;
-				parity.viewport[each].maxDepth = capture.maxDepth;
+				inputs.viewport[each].minDepth = capture.minDepth;
+				inputs.viewport[each].maxDepth = capture.maxDepth;
 			}
 			for (std::uint32_t slot = 0; slot < kConstantBufferRegisters; ++slot) {
-				auto& sizes = parity.blockSizes[shape];
+				auto& sizes = inputs.blockSizes[shape];
 				sizes.vs[slot] = std::max(sizes.vs[slot], static_cast<std::uint32_t>(blocks.vs[slot].size()));
 				sizes.ps[slot] = std::max(sizes.ps[slot], static_cast<std::uint32_t>(blocks.ps[slot].size()));
 			}
-			parity.known[shape] = true;
+			inputs.known[shape] = true;
 			// Post revision inputs only when they moved.
-			const bool viewportsMoved = !(viewportsBefore[0] == parity.viewport[kDepthShape]) || !(viewportsBefore[1] == parity.viewport[kColourShape]);
-			if (!knownBefore || viewportsMoved || !(sizesBefore == parity.blockSizes[shape]))
+			const bool viewportsMoved = !(viewportsBefore[0] == inputs.viewport[kDepthShape]) || !(viewportsBefore[1] == inputs.viewport[kColourShape]);
+			if (!knownBefore || viewportsMoved || !(sizesBefore == inputs.blockSizes[shape]))
 				impl->PostRevisionInputs();
 		}
 		// The frame slots the builds ahead are made for. Taken on frames without claims too,

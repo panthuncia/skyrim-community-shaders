@@ -87,8 +87,39 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kInitialPoolIndices = 1u << 23;  // shadow index pool, 16 MB
 	constexpr std::uint32_t kNoRecord = ~0u;
 	constexpr std::uint32_t kNoSkip = ~0u;
-	// BuildDrawsCS counter words. [0] is drawn, [1] culled, [2] tested. The rest are named below.
+	// BuildDrawsCS counter words. [0] is drawn, [1] culled, [2] tested. Words 3 to 18 are named in the shader (kCount...),
+	// the rest here, by number. Free: 19, 20, 27, 32 to 39 and 51.
 	constexpr std::uint32_t kCountWords = 91;
+	// Decal counters.
+	constexpr std::uint32_t kCountDecalsCulledWord = 21;
+	constexpr std::uint32_t kCountDecalsTestedWord = 22;
+	// Sun test counters. Inputs tested, and those that missed every cascade.
+	constexpr std::uint32_t kCountSunTestedWord = 23;
+	constexpr std::uint32_t kCountSunMissedWord = 24;
+	// Fade test counters. Inputs tested in the frustum, and those it hid.
+	constexpr std::uint32_t kCountFadeTestedWord = 25;
+	constexpr std::uint32_t kCountFadeHiddenWord = 26;
+	// Terrain counters. The group words are tallies. The draws read their buckets' counts in classCounts.
+	constexpr std::uint32_t kCountTerrainGroupWord = 28;  // group 1 at word 28, group 2 at word 29
+	constexpr std::uint32_t kCountTerrainNearTestedWord = 30;
+	constexpr std::uint32_t kCountTerrainNearWord = 31;
+	// Colour draws dropped: their set index has no bucket, or the bucket is full. Both must stay 0.
+	constexpr std::uint32_t kCountClassUnplannedWord = 40;
+	constexpr std::uint32_t kCountClassOverflowWord = 41;
+	// Length of depth phase 1's retest list. Phase 2's threads stop there.
+	constexpr std::uint32_t kCountRetestsWord = 42;
+	constexpr std::uint32_t kCountBelowTexelsWord = 43;
+	// Deferred range counters: inputs tested, in the frustum, rejected by the HZB, and draws dropped for want of a bucket or room.
+	// Must match BuildDrawsCS.hlsl.
+	constexpr std::uint32_t kCountDeferredTestedWord = 44;
+	constexpr std::uint32_t kCountDeferredInViewWord = 45;
+	constexpr std::uint32_t kCountDeferredOccludedWord = 46;
+	constexpr std::uint32_t kCountDeferredDroppedWord = 47;
+	// Main phase 1's member stamp rejections: inputs under a fade root with no result for this frame, other inputs with none, and
+	// results whose test said not visible. Must match BuildDrawsCS.hlsl.
+	constexpr std::uint32_t kCountMemberStaleRootedWord = 48;
+	constexpr std::uint32_t kCountMemberStaleWord = 49;
+	constexpr std::uint32_t kCountMemberRejectedWord = 50;
 	// Casters a shadow view dropped because it ran out of caster rows.
 	constexpr std::uint32_t kCountCasterRowsLostWord = 52;
 	// The foliage visibility path's counters (FoliageVisibility.hlsli): numbers and pose groups asked for, objects drawn as before for want of
@@ -112,36 +143,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint32_t kCountFoliageBadIdWord = 87;
 	/** @brief Zeros uploaded to reset the counters. */
 	inline constexpr std::uint32_t kZeroCounts[kCountWords] = {};
-	// Sun test counters. Inputs tested, and those that missed every cascade.
-	constexpr std::uint32_t kCountSunTestedWord = 23;
-	constexpr std::uint32_t kCountSunMissedWord = 24;
-	// Fade test counters. Inputs tested in the frustum, and those it hid.
-	constexpr std::uint32_t kCountFadeTestedWord = 25;
-	constexpr std::uint32_t kCountFadeHiddenWord = 26;
-	// Decal counters.
-	constexpr std::uint32_t kCountDecalsCulledWord = 21;
-	constexpr std::uint32_t kCountDecalsTestedWord = 22;
-	// Terrain counters. The group words are tallies. The draws read their buckets' counts in classCounts.
-	constexpr std::uint32_t kCountTerrainGroupWord = 28;  // group 1 at word 28, group 2 at word 29
-	constexpr std::uint32_t kCountTerrainNearTestedWord = 30;
-	constexpr std::uint32_t kCountTerrainNearWord = 31;
-	// Colour draws dropped: their set index has no bucket, or the bucket is full. Both must stay 0.
-	constexpr std::uint32_t kCountClassUnplannedWord = 40;
-	constexpr std::uint32_t kCountClassOverflowWord = 41;
-	// Length of depth phase 1's retest list. Phase 2's threads stop there.
-	constexpr std::uint32_t kCountRetestsWord = 42;
-	constexpr std::uint32_t kCountBelowTexelsWord = 43;
-	// Deferred range counters: inputs tested, in the frustum, rejected by the HZB, and draws dropped for want of a bucket or room.
-	// Must match BuildDrawsCS.hlsl.
-	constexpr std::uint32_t kCountDeferredTestedWord = 44;
-	constexpr std::uint32_t kCountDeferredInViewWord = 45;
-	constexpr std::uint32_t kCountDeferredOccludedWord = 46;
-	constexpr std::uint32_t kCountDeferredDroppedWord = 47;
-	// Main phase 1's member stamp rejections: inputs under a fade root with no result for this frame, other inputs with none, and
-	// results whose test said not visible. Word 51 is unused. Must match BuildDrawsCS.hlsl.
-	constexpr std::uint32_t kCountMemberStaleRootedWord = 48;
-	constexpr std::uint32_t kCountMemberStaleWord = 49;
-	constexpr std::uint32_t kCountMemberRejectedWord = 50;
 	// Phase 2's dispatch reset value. Phase 1 adds one group per 64 retests.
 	inline constexpr std::uint32_t kRetestDispatchReset[4] = { 0, 1, 1, 0 };
 	constexpr const char* kBuildDrawsShader = "SceneRenderer/BuildDrawsCS.hlsl";

@@ -223,14 +223,18 @@ namespace SceneRenderer
 		void AfterOpaquePass();
 
 	private:
+		/** @brief Which scene a ticket's game half installs. */
+		enum class TicketScene : std::uint8_t
+		{
+			Adopted,  // the one the frame revision adopted at this frame's Begin
+			Taken,    // the newest posted one, taken by the game half before the render's Begin (routed updates)
+		};
 		/** @brief Makes the next ticket. The last one retires, unused when no render took it. */
-		void MakeTicket(std::uint64_t a_snapshot, bool a_takeScene);
+		void MakeTicket(std::uint64_t a_snapshot, TicketScene a_scene);
 		/**
-		 * @brief The game half: everything the frame start reads or writes of the engine, once per game update. a_takeScene: the game half
-		 * picks the scene (routed updates, before the render's Begin); else it installs the one the frame revision adopted at this
-		 * frame's Begin.
+		 * @brief The game half: everything the frame start reads or writes of the engine, once per game update.
 		 */
-		std::shared_ptr<const FrameTicket> GameFrameStart(std::uint64_t a_snapshot, bool a_takeScene);
+		std::shared_ptr<const FrameTicket> GameFrameStart(std::uint64_t a_snapshot, TicketScene a_scene);
 		/** @brief Render owner, before a_ticket's render: lets go of an ended world that no frame without a world followed. */
 		static void EndWorldBefore(const FrameTicket& a_ticket);
 		/** @brief Makes a_ticket the one the render side renders. */
