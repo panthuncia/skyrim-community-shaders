@@ -145,7 +145,7 @@ void LightLimitFix::AddParticleLightsToBuffer(eastl::vector<LightData>& a_lights
 {
 	namespace Clocks = Snapshot::PresentationClock;
 	particleLightCount = 0;
-	if (!settings.EnableParticleLights)
+	if (!settings.EnableParticleLights.Adopted())
 		return;
 	// The newest complete block. A render that repeats a snapshot finds the same one and blends on; one that comes after several
 	// updates finds the last of them.

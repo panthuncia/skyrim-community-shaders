@@ -558,8 +558,8 @@ struct LightLimitFix : OverlayFeature
 
 	struct Settings
 	{
-		bool EnableParticleLights = true;
-		bool EnableParticleLightsCulling = true;
+		CS::Setting<bool> EnableParticleLights = true;
+		CS::Setting<bool> EnableParticleLightsCulling = true;
 		bool EnableLightsVisualisation = false;
 		uint LightsVisualisationMode = 0;
 		// The cache's shape follows these.
