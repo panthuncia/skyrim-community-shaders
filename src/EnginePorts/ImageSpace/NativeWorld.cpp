@@ -28,6 +28,7 @@
 #include "RenderGraph/Native/EngineAccess.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/WorldPass.h"
+#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
@@ -323,7 +324,7 @@ namespace RenderGraph::Engine::ImageSpace
 				NativeSteps::Rows rows;  // the eleven rows every form shares
 			};
 
-			CompositeInputs ReadComposite(std::uintptr_t a_sao)
+			CompositeInputs ReadComposite()
 			{
 				const auto s = WorldSettingsNow();
 				CompositeInputs in;
@@ -361,10 +362,8 @@ namespace RenderGraph::Engine::ImageSpace
 				std::array<float, 3> colour{};
 				switch (s.sparkleColourMode) {
 				case 0:
-					colour = { Field<float>(a_sao, 0x58), Field<float>(a_sao, 0x5c), Field<float>(a_sao, 0x60) };
-					break;
 				case 1:
-					colour = { Field<float>(a_sao, 0x64), Field<float>(a_sao, 0x68), Field<float>(a_sao, 0x6c) };
+					colour = s.saoColours[s.sparkleColourMode];
 					break;
 				case 2:
 					colour = s.sunColour;
@@ -524,11 +523,17 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto light = Field<std::uintptr_t>(sunLight, 0x48);
 				s.sunColour = { Field<float>(light, 0x11c), Field<float>(light, 0x120), Field<float>(light, 0x124) };
 			}
-			if (const auto base = ManagerBase()) {
+			if (const auto base = reinterpret_cast<std::uintptr_t>(CS_ENGINE_READ(ImageSpace, CapturePoint, RE::ImageSpaceManager::GetSingleton()))) {
 				const auto reflections = Field<std::uintptr_t>(base, 0x1c0);
 				s.ssrOn = reflections && Field<bool>(reflections, 0x10);
 				const auto sao = Field<std::uintptr_t>(base, 0x1c8);
 				s.saoOn = sao && Field<bool>(sao, 0x50);
+				if (sao) {
+					s.saoColours = { { { Field<float>(sao, 0x58), Field<float>(sao, 0x5c), Field<float>(sao, 0x60) },
+						{ Field<float>(sao, 0x64), Field<float>(sao, 0x68), Field<float>(sao, 0x6c) } } };
+				}
+				const auto blend = Field<std::uintptr_t>(base, 0x200);
+				s.waterBlend = blend && Field<bool>(blend, 0x08);
 			}
 			if (const auto fog = w.portalFog(*w.portalIndex)) {
 				s.portalFog = true;
@@ -669,7 +674,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ZoneScopedN("CS.PostNative.Ssao");
 			if (a_composite)
-				StageScope({ CompositeStep(ReadComposite(Field<std::uintptr_t>(ManagerBase(), 0x1c8))) });
+				StageScope({ CompositeStep(ReadComposite()) });
 			else
 				StageScope(SsaoSteps(ReadSsao()));
 		}
@@ -677,8 +682,7 @@ namespace RenderGraph::Engine::ImageSpace
 		void RunWaterBlend()
 		{
 			ZoneScopedN("CS.PostNative.WaterBlend");
-			const auto blend = Field<std::uintptr_t>(ManagerBase(), 0x200);
-			if (!Field<bool>(blend, 0x08))
+			if (!WorldSettingsNow().waterBlend)
 				return;
 			// As WaterBlendStep's histories: odd parity writes kWATER_2 and reads kWATER_1.
 			const bool odd = Frame::Driver::Current().parity != 0;

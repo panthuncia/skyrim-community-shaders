@@ -96,12 +96,13 @@ namespace RenderGraph::Engine::ImageSpace
 		float sparkleMaxDistance = 0, sparkleShadow = 0;
 		std::int32_t sparkleColourMode = 0;
 		std::array<float, 3> sparkleColour{};
+		std::array<std::array<float, 3>, 2> saoColours{};  // the SAO effect's two colours (+0x58, +0x64), the sparkles' in modes 0 and 1
 		float ssrCompositeA = 0, ssrCompositeB = 0;
 		// The SAO composite's sun: the sun shadow light's direction (zero without one) and the sun light's diffuse.
 		std::array<float, 3> sunDirection{}, sunColour{};
 		// The scope helpers' active flags, which only the console's toggles write: the reflections' (manager +0x1c0 +0x10) and SAO's
-		// (+0x1c8 +0x50).
-		bool ssrOn = false, saoOn = false;
+		// (+0x1c8 +0x50). And the water blend effect's (+0x200 +0x08).
+		bool ssrOn = false, saoOn = false, waterBlend = false;
 		// The composite's fog: the current portal graph's fog property (SE 98984 / AE 105637), and its values at +0x38 to +0x54
 		// (the two colours, the near and far range) and +0x84, +0x88.
 		bool portalFog = false;
@@ -113,13 +114,13 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief The lens flares' game inputs (the gather's, SE 100274 / AE 106988): the sun's flare as Sun::Update and the weather set it. */
 	struct LensFlareInputs
 	{
-		bool on = false;                                 // ToggleLensFlare's flag
-		std::optional<LensFlareData> sun;                // the weather's sun flare, while lens flares are on
-		std::array<float, 3> sunDirection{};             // to the sun
-		float sunVisibility = 0.0f;                      // the sun flare's strength, 0 when the sun is hidden
-		std::array<float, 3> sunTint{};                  // the sky's sun flare colour
-		float fadeDistance = 0.0f;                       // a light flare fades out over this distance past its radius
-		float intensity = 0.0f;                          // SetLensFlareGlobalIntensity
+		bool on = false;                      // ToggleLensFlare's flag
+		std::optional<LensFlareData> sun;     // the weather's sun flare, while lens flares are on
+		std::array<float, 3> sunDirection{};  // to the sun
+		float sunVisibility = 0.0f;           // the sun flare's strength, 0 when the sun is hidden
+		std::array<float, 3> sunTint{};       // the sky's sun flare colour
+		float fadeDistance = 0.0f;            // a light flare fades out over this distance past its radius
+		float intensity = 0.0f;               // SetLensFlareGlobalIntensity
 
 		bool operator==(const LensFlareInputs&) const = default;
 	};
