@@ -4,6 +4,7 @@
 // the mask textures AE 107763 / SE 100980, the mask projections AE 107764 / SE 100981, the descriptors AE 109050 and
 // AE 109051 / SE 101730 and SE 101731.
 
+#include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
@@ -397,6 +398,7 @@ namespace DCLF::Features::ShadowMask::Native
 				return PassResult::Failed;
 			}
 			const auto mask = a_light.maskIndex;
+			static_assert(LightSelection::kMaxLights == 4);  // one light to each of the mask's channels
 			if (mask > 3) {
 				a_why = std::format("a shadow light on mask channel {}", mask);
 				return PassResult::Failed;

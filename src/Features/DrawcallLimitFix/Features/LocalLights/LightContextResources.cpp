@@ -270,7 +270,8 @@ namespace DCLF::Features::LocalLights
 				return;
 			}
 			const auto& words = selection->portalContexts;
-			// Commit hooks run unguarded on the render thread: a rejected or unallocated atlas publishes nothing this frame.
+			// Commit hooks run unguarded on the render thread. Without a publication every reader takes the frustum alone, which draws more and
+			// hides nothing, so a rejected or unallocated atlas is not fatal.
 			if (!scene->current || scene->current->frame != a_commit.frame ||
 				scene->current->generation != (words.size() >= 4 ? std::uint64_t(words[2]) | (std::uint64_t(words[3]) << 32) : 0)) {
 				scene->current.reset();

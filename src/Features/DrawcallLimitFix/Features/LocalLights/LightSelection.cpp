@@ -10,6 +10,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
@@ -506,10 +507,13 @@ namespace DCLF
 		static std::uint64_t publication = 0;
 		if (++publication == 0)
 			++publication;
-		// A failed encode publishes nothing instead of throwing.
+		// Contexts past the size a byte address can hold publish nothing, and the lights then draw by their frusta alone. A context that breaks
+		// the format is an error in the code that made it.
 		try {
 			frame.portalContexts = Portals::EncodeContexts(contexts, publication);
-		} catch (const std::exception& e) {
+		} catch (const std::logic_error& e) {
+			::RenderGraph::Fatal("point-light portal contexts", e.what());
+		} catch (const std::overflow_error& e) {
 			frame.portalContexts.clear();
 			for (auto& selected : frame.locals)
 				selected.portalContextIndex = ~0u;
