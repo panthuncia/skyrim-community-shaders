@@ -47,13 +47,13 @@ namespace DCLF::Features::Shadows::Native
 	/** @brief What RefitSun did. */
 	struct SunRefit
 	{
-		bool refitted = false;        // a_board was written
-		bool same = false;            // the drawn camera is the fitted one
-		std::uint32_t moved = 0;      // cascades whose box changed
-		std::uint32_t grown = 0;      // of those, the ones that also grew
-		std::uint32_t mismatched = 0; // bit i: cascade i kept its box because its light transform is not the one its fitted box makes
-		double shift = 0.0;           // the largest move, in texels
-		double growth = 1.0;          // the largest growth of a box's side
+		bool refitted = false;         // a_board was written
+		bool same = false;             // the drawn camera is the fitted one
+		std::uint32_t moved = 0;       // cascades whose box changed
+		std::uint32_t grown = 0;       // of those, the ones that also grew
+		std::uint32_t mismatched = 0;  // bit i: cascade i kept its box because its light transform is not the one its fitted box makes
+		double shift = 0.0;            // the largest move, in texels
+		double growth = 1.0;           // the largest growth of a box's side
 	};
 
 	/**

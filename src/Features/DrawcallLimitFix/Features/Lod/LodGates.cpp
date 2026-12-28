@@ -179,6 +179,8 @@ namespace DCLF::Features::Lod::LodGates
 
 		// State and token share one word, so an exchange with a stale token on a reused gate fails.
 		// Open, Flipping, Flipped, then Released. Or Open then Forced.
+		// A gate whose new blocks never become drawable still ends: geometry with a verdict counts as ready (GateGeometryReady), a detach
+		// takes a root out of the gate, and one left with no new root is forced here.
 		enum State : std::uint64_t
 		{
 			kFree = 0,

@@ -52,11 +52,14 @@ static const uint kFadeRootTyped = 1u << 28;
 static const uint kFadeRootNodeBits = kFadeRootPlanMask | (0xFFu << kFadeRootBitsShift) | kFadeRootTreeThresholds | kFadeRootAlwaysDraw | kFadeRootPreprocessed |
                                       kFadeRootPreprocessHidden;
 
+// BuildDrawsLatch::fadeSeedsIndex, the frame's seeds (GpuLayouts.h).
+static const uint kLatchFadeSeeds = 288;
+
 // The row the update takes, matching Records.h's MergeFadeSeed. False when there is no seed of its generation yet.
 bool MergeSeed(uint a_slot, inout FadeRootStatic a_root)
 {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
-	const uint seedsIndex = latch.Load(LatchOffset + 288);
+	const uint seedsIndex = latch.Load(LatchOffset + kLatchFadeSeeds);
 	if (seedsIndex == 0)
 		return false;
 	StructuredBuffer<FadeRootStatic> seeds = ResourceDescriptorHeap[seedsIndex];

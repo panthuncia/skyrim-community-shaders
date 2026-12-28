@@ -42,7 +42,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 	constexpr std::size_t kNiAVObjectFlags = 0xF4;  // NiAVObject flags: bit 0 hides the light, and UpdateCamera then does nothing
 	constexpr std::size_t kUnitsPerTexel = 0xCC;    // ShadowmapDescriptor::unitsPerTexel: CommonLib says uint32, the engine stores a float
 	constexpr std::size_t kLightPending = 0xD0;     // BSLight::unk0D0, cleared at the end
-	constexpr std::uint32_t kMaxCascades = 3;       // the light's split arrays hold 3; the engine does not check
+	constexpr std::uint32_t kEngineCascades = 3;    // the light's split arrays hold 3; the engine does not check
 
 	// The engine's constants, by their ids.
 	constexpr float kMovedDistance = 0.01f;   // AE 187068, SE 229975
@@ -593,7 +593,7 @@ namespace DCLF::Features::Shadows::Native::SunCameraImpl
 		bool valid = false;
 		float halfX = 0.0f, halfY = 0.0f;
 	};
-	std::array<HeldCascade, kMaxCascades> heldCascades{};
+	std::array<HeldCascade, kEngineCascades> heldCascades{};
 
 	/**
 	 * @brief Holds a cascade's extent and moves its box by whole texels of it, so a moving or turning camera neither changes the texel
@@ -854,9 +854,9 @@ namespace DCLF::Features::Shadows::Native
 		const float firstSliceSetting = *data.firstSliceDistance;
 		const float firstSlice = firstSliceSetting > kMinFirstSlice ? firstSliceSetting : kMinFirstSlice;
 		const float evenFirst = shadowDistance / static_cast<float>(count);
-		std::array<float, kMaxCascades> splits{};
+		std::array<float, kEngineCascades> splits{};
 		splits[0] = (evenFirst < firstSlice ? evenFirst : firstSlice) / shadowDistance;
-		const std::uint32_t cascades = count < kMaxCascades ? count : kMaxCascades;
+		const std::uint32_t cascades = count < kEngineCascades ? count : kEngineCascades;
 		if (count > 1) {
 			const float step = 1.0f / static_cast<float>(count - 1);
 			for (std::uint32_t i = 1; i < cascades; ++i)
