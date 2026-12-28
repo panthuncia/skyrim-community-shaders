@@ -611,7 +611,7 @@ void DrawcallLimitFix::DrawMembranes()
 	DCLF::Features::MenuViews::DrawWorldMembranes();
 }
 
-#define I18N_KEY_PREFIX "feature.drawcall_limit_fix."
+#define I18N_KEY_PREFIX "feature.dclf."
 namespace
 {
 	/** @brief The rule violations a release build kept running past (Frame::Driver::ViolationWarnings), until the game exits. */
@@ -694,7 +694,7 @@ void DrawcallLimitFix::DrawSettings()
 				"GPU-driven: the draws culled and recorded on the GPU. CPU-driven: culled on DCLF's worker threads and drawn with direct draws "
 				"recorded into the frame's command lists. Auto draws exteriors GPU-driven and interiors CPU-driven. Takes "
 				"effect at the next graph build (entering or leaving an interior builds it); Save Settings keeps it (CS_DCLF_PIPELINE seeds it)."));
-		ImGui::Text(T("feature.dclf.draws.now", "Now: %s-driven (%s)"), SceneRenderer::Draws::AttachedGraphConditions().cpuPipeline ? "CPU" : "GPU",
+		ImGui::Text(SceneRenderer::Draws::AttachedGraphConditions().cpuPipeline ? T("feature.dclf.draws.now_cpu", "Now: CPU-driven (%s)") : T("feature.dclf.draws.now_gpu", "Now: GPU-driven (%s)"),
 			SceneRenderer::Draws::AttachedGraphConditions().interior ? T("feature.dclf.draws.interior", "interior") : T("feature.dclf.draws.exterior", "exterior"));
 		if (SceneRenderer::Draws::GpuPipelineSupported() == SceneRenderer::Draws::GpuPipelineSupport::None)
 			ImGui::TextWrapped("%s", T("feature.dclf.draws.cpu_forced", "This GPU or driver has no counted indirect draws: every cell draws CPU-driven."));

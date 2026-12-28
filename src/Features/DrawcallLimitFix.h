@@ -4,10 +4,11 @@
 #include "SceneRenderer/Api/RayScene.h"
 
 /**
- * @brief Drawcall Limit Fix: draws what the engine would draw per object with GPU-driven indirect draws, run by the render graph.
+ * @brief Drawcall Limit Fix, Community Shaders' scene renderer: draws what the engine would draw per object, with GPU-driven indirect draws or a
+ * CPU-driven pipeline, run by the render graph.
  * See docs/development/dclf-architecture.md.
  *
- * This is the feature's shell: install, engine hook thunks, lifecycle points, the menu toggle and settings UI.
+ * This is the feature's shell: install, engine hook thunks, lifecycle points, the locked menu entry and settings UI.
  * Render thread unless noted. These are the entry points for the hooks and the menu. Code that reads the shadow lights includes
  * Features/Shadows/Native/LightSet.h instead; tools/layer-rules.txt lists who may.
  */
@@ -22,9 +23,10 @@ struct DrawcallLimitFix : Feature
 
 	virtual std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override
 	{
-		return { "Replaces the game's per-object opaque draw loop with GPU-driven indirect draws on the render graph.",
-			{ "Tracks static scene geometry directly from the scene graph",
-				"Builds per-object draw tables for indirect execution" } };
+		return { T("feature.dclf.description", "Community Shaders' scene renderer. It draws the world, actors, shadows, effects and water with few draw calls."),
+			{ T("feature.dclf.key_feature_1", "Follows the scene by the engine's own events"),
+				T("feature.dclf.key_feature_2", "Culls on the GPU or the CPU, by rooms, view and depth"),
+				T("feature.dclf.key_feature_3", "Can't be switched off: the other features draw through it") } };
 	}
 
 	/** @brief SKSE kPostLoad. SceneWriterFramework's provider election, when PostPostLoad will install DCLF. */
