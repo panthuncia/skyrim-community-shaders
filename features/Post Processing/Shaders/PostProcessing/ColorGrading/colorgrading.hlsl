@@ -2,7 +2,19 @@
 
 // The constants (ColorGrading::ColorCB, filled by Passes/ColorGrading.cpp) are the constant buffer ColorGradingFrame (struct
 // ColorConstants). Apply.hlsli copies each field into a static of the same name.
-#define COLOR_GRADING_RESOURCES(X) X(SRV, Texture2D<float4>, TexColor, 0) X(SRV, Texture3D<float4>, TexLUT, 1) X(UAV, RWTexture3D<float4>, RWLUT, 0) X(SAMPLER, SamplerState, GradingSampler, 0) X(SRV, Texture3D<float4>, TexDisplayLut0, 2) X(SRV, Texture3D<float4>, TexDisplayLut1, 3) X(SRV, Texture3D<float4>, TexDisplayLut2, 4) X(SRV, Texture3D<float4>, TexDisplayLut3, 5) X(SRV, Texture3D<float4>, TexFinishingLut0, 6) X(SRV, Texture3D<float4>, TexFinishingLut1, 7) X(SRV, Texture3D<float4>, TexFinishingLut2, 8) X(SRV, Texture3D<float4>, TexFinishingLut3, 9)
+#define COLOR_GRADING_RESOURCES(X)                 \
+	X(SRV, Texture2D<float4>, TexColor, 0)         \
+	X(SRV, Texture3D<float4>, TexLUT, 1)           \
+	X(UAV, RWTexture3D<float4>, RWLUT, 0)          \
+	X(SAMPLER, SamplerState, GradingSampler, 0)    \
+	X(SRV, Texture3D<float4>, TexDisplayLut0, 2)   \
+	X(SRV, Texture3D<float4>, TexDisplayLut1, 3)   \
+	X(SRV, Texture3D<float4>, TexDisplayLut2, 4)   \
+	X(SRV, Texture3D<float4>, TexDisplayLut3, 5)   \
+	X(SRV, Texture3D<float4>, TexFinishingLut0, 6) \
+	X(SRV, Texture3D<float4>, TexFinishingLut1, 7) \
+	X(SRV, Texture3D<float4>, TexFinishingLut2, 8) \
+	X(SRV, Texture3D<float4>, TexFinishingLut3, 9)
 ORG_PUSH_BLOCK(COLOR_GRADING_RESOURCES(ORG_HANDLE) ORG_HANDLE(CBUFFER, ColorConstants, ColorGradingFrame, 1))
 COLOR_GRADING_RESOURCES(ORG_RESOURCE)
 

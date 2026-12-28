@@ -60,6 +60,8 @@ struct LocalExposure : public PostProcessFeature
 		float LogLuminanceMax;
 		float Padding1[2];
 	};
+	static_assert(sizeof(LocalExposureCB) == 80 && offsetof(LocalExposureCB, LogLuminanceMax) == 68,
+		"LocalExposureCB must match LocalExposureConstants in LocalExposure/common.hlsli");
 
 	/**
 	 * @brief The constants, latched by the pass (Passes/LocalExposure.cpp).

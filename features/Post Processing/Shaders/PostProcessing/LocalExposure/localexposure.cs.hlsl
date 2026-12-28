@@ -16,32 +16,7 @@
 // (LocalExposure::LocalExposureCB) from its latch. Each entry point reads only some of the resources: the others'
 // handles are never dereferenced. The scene pre-exposure is read from SharedData, so the push block, which holds its
 // handles, comes before the headers that declare it.
-struct LocalExposureConstants
-{
-	float ManualExposure;
-	float Strength;
-	float HighlightContrast;
-	float ShadowContrast;
-
-	float DetailStrength;
-	float BaseBlend;
-	float BlurRadius;
-	float MiddleGreyBias;
-
-	float HighlightThreshold;
-	float ShadowThreshold;
-	float HighlightThresholdStrength;
-	float ShadowThresholdStrength;
-
-	uint InputWidth;
-	uint InputHeight;
-	uint BlurredWidth;
-	uint BlurredHeight;
-
-	float LogLuminanceMin;
-	float LogLuminanceMax;
-	float2 Padding1;
-};
+#include "PostProcessing/LocalExposure/common.hlsli"
 
 #define LOCAL_EXPOSURE_RESOURCES(X)                    \
 	X(SHARED, ConstantBuffer, Shared, 0)               \
