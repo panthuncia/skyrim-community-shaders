@@ -45,7 +45,7 @@ namespace DCLF::Integrations::AdvancedSkin
 		constexpr std::size_t kSkinDetailEnabled = 2 * 4 + 3;  // SkinData::skinDetailParams.w
 		constexpr std::uint32_t kSkinViewEvictAfter = 300;     // captures a view may go unused before its binding is dropped
 		// A kept slot is still resolved this often, so Skin keeps observing its geometry (it prunes after 600 frames) and its views
-		// stay in use. It also bounds how long a change no key covers, such as a new owner on the same node, takes to show.
+		// stay in use. A geometry without a surface record has no owner in its key, so a new owner there shows at the next refresh.
 		constexpr std::uint32_t kSkinRefreshCaptures = 120;
 
 		struct MaterialRowHash
@@ -77,7 +77,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			std::shared_ptr<const void> owners;  // the row's descriptors, handed out with every put of it
 		};
 
-		/** @brief What Skin's resolve reads from a geometry, besides its owner. The same key and Skin revision give the same material. */
+		/** @brief What Skin's resolve reads from a geometry. The same key and Skin revision give the same material. */
 		struct SurfaceKey
 		{
 			const void* geometry = nullptr;
@@ -89,6 +89,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			const void* parent = nullptr;
 			const void* alpha = nullptr;
 			std::uint64_t flags = 0;
+			RE::ActorHandle owner;  // from a surface record only
 			bool blending = false;
 			bool active = false;
 			bool operator==(const SurfaceKey&) const = default;
@@ -120,7 +121,7 @@ namespace DCLF::Integrations::AdvancedSkin
 			return key;
 		}
 
-		/** @brief KeyOf from a surface record: the same fields, no engine read. */
+		/** @brief KeyOf from a surface record: the same fields and the owner, no engine read. */
 		SurfaceKey KeyOf(RE::BSGeometry* a_geometry, const Skin::SurfaceInputs& a_inputs, bool a_active)
 		{
 			SurfaceKey key{ .geometry = a_geometry, .active = a_active };
@@ -138,6 +139,7 @@ namespace DCLF::Integrations::AdvancedSkin
 				key.textureSet = a_inputs.textureSet;
 				key.diffuse = a_inputs.diffuse;
 				key.normal = a_inputs.normal;
+				key.owner = a_inputs.owner;
 			}
 			return key;
 		}
