@@ -47,7 +47,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -285,8 +284,6 @@ namespace
 		// in the same run, so its builds alias it.
 		std::shared_ptr<GraphResources::Texture3D> volume;
 		VolumeSize size;
-		// Written at its builds. A published input not declarable yet leaves the generate out.
-		mutable std::array<std::atomic<bool>, kGateEntries> passMade{};
 	};
 
 	/** @brief This frame's work, from RenderNative until ApplyNative runs it. */
@@ -552,36 +549,27 @@ struct VolumetricLightingPasses::Impl
 		return a_loaded ? std::string(a_id) : std::string();
 	}
 
-	/** @brief Null, logged, when it cannot be made. */
-	std::shared_ptr<org::RenderPass> MakeStep(const VLRegistration& a_registration, std::uint32_t a_entry, std::string_view a_name,
-		const std::function<void(AnchorPasses::Builder&)>& a_add)
+	/** @brief One step's pass, at a graph build. Fatal when it cannot be made. */
+	std::shared_ptr<org::RenderPass> MakeStep(std::string_view a_name, const std::function<void(AnchorPasses::Builder&)>& a_add)
 	{
 		AnchorPasses::Builder builder(kAnchor, kClientId, 0, fixed->latch, fixed->gate);
 		a_add(builder);
-		auto passes = builder.Take();
-		std::shared_ptr<org::RenderPass> pass;
-		if (builder.Failed() || passes.empty() || !passes.front().make)
-			logger::error("{}: the pass {} could not be made ({}); its work is skipped", kLogPrefix, a_name, builder.Failure());
-		else
-			pass = passes.front().make();
-		if (a_entry < kGateEntries)
-			a_registration.passMade[a_entry] = pass != nullptr;
+		const auto passes = builder.TakeOrFatal(kName);
+		auto pass = passes.empty() ? nullptr : passes.front().make();
+		if (!pass)
+			Fatal(fmt::format("the pass {} could not be made", a_name));
 		return pass;
 	}
 
-	/** @brief False, logged, when the engine's table lacks one at this build. */
-	bool Samplers(std::span<const SamplerModes> a_modes, std::span<AnchorPasses::Bind> a_out, std::string_view a_pass)
+	/** @brief The engine's samplers as push words. Fatal when the engine's table lacks one. */
+	void Samplers(std::span<const SamplerModes> a_modes, std::span<AnchorPasses::Bind> a_out, std::string_view a_pass)
 	{
 		for (std::size_t i = 0; i < a_modes.size(); ++i) {
 			const auto index = Sampler(a_modes[i]);
-			if (index == UINT32_MAX) {
-				logger::error("{}: {}: the engine's sampler (address {}, filter {}) has no graph form at this build; the pass is left out", kLogPrefix, a_pass,
-					a_modes[i].address, a_modes[i].filter);
-				return false;
-			}
+			if (index == UINT32_MAX)
+				Fatal(fmt::format("{}: the engine's sampler (address {}, filter {}) has no graph form", a_pass, a_modes[i].address, a_modes[i].filter));
 			a_out[i] = AnchorPasses::Bind::Handle(index);
 		}
-		return true;
 	}
 
 	// ---- Declarations ----
@@ -681,18 +669,14 @@ struct VolumetricLightingPasses::Impl
 		made->shadowmap = FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kSHADOWMAPS_ESRAM));
 		made->shadowmapVL = FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM));
 		if (!made->targets[0] || !made->targets[1] || !made->targets[2] || !made->motionVectors || !made->depth || !made->previousDepth || !made->shadowmap ||
-			!made->shadowmapVL) {
-			logger::error("{}: an engine target or depth could not be imported", kLogPrefix);
-			return false;
-		}
+			!made->shadowmapVL)
+			Fatal("an engine target or depth could not be imported");
 		winrt::com_ptr<ID3D11Resource> resource;
 		inputs.noiseGradient->GetResource(resource.put());
 		const auto texture = resource.try_as<ID3D11Texture2D>();
 		made->noiseGradient = texture ? FrameAnchors::ImportTexture("cs.d3d11.volumetric-lighting.noise-gradient", { .texture = texture.get(), .srv = inputs.noiseGradient, .immutable = true }) : nullptr;
-		if (!made->noiseGradient) {
-			logger::error("{}: the sky's noise gradient texture could not be imported", kLogPrefix);
-			return false;
-		}
+		if (!made->noiseGradient)
+			Fatal("the sky's noise gradient texture could not be imported");
 		made->shadowHeights = inputs.shadowHeights;
 		made->cloudShadows = inputs.cloudShadows;
 		made->clouds = inputs.clouds;
@@ -708,7 +692,7 @@ struct VolumetricLightingPasses::Impl
 			passes.Add(a_name, a_kind, std::move(a_make), a_kind == FrameAnchors::PassKind::Copy);
 		};
 		add("noise", FrameAnchors::PassKind::Compute, [this, shared] {
-			return MakeStep(*shared, kNoiseEntry, "noise", [&](AnchorPasses::Builder& a_builder) {
+			return MakeStep("noise", [&](AnchorPasses::Builder& a_builder) {
 				a_builder.Add(AnchorPasses::Dispatch{ .name = "noise",
 					.program = fixed->noise.Get(),
 					.bindings = { AnchorPasses::Bind::Uav(fixed->noiseVolume->Graph()), AnchorPasses::Bind::Latch(offsetof(LatchData, noise)) },
@@ -721,10 +705,7 @@ struct VolumetricLightingPasses::Impl
 			const std::string cloudIds[] = { shared->clouds ? std::string(VolumetricCloudsPasses::kShadowVolumeId) : std::string(),
 				shared->clouds ? std::string(VolumetricCloudsPasses::kCloudShadowMeanId) : std::string() };
 			std::array<AnchorPasses::Bind, 3> samplers{};
-			if (!Samplers(std::array{ kClampPoint, kClampLinear, kNoiseModes }, samplers, "generate")) {
-				shared->passMade[kGenerateEntry] = false;
-				return nullptr;
-			}
+			Samplers(std::array{ kClampPoint, kClampLinear, kNoiseModes }, samplers, "generate");
 			const auto feature = [](const std::string& a_id) { return a_id.empty() ? AnchorPasses::Bind::Unused() : AnchorPasses::Bind::Published(a_id); };
 			// The entry maps are one texel outside an interior with mapped windows, which reads as none, as the null texture does.
 			const auto window = [&](std::uint32_t a_cascade) {
@@ -739,7 +720,7 @@ struct VolumetricLightingPasses::Impl
 			if (fixed->windows)
 				for (std::uint32_t c = 0; c < DCLF::Integrations::InteriorSun::WindowEntries::kCascades; ++c)
 					bindings.push_back(window(c));
-			return MakeStep(*shared, kGenerateEntry, "generate", [&](AnchorPasses::Builder& a_builder) {
+			return MakeStep("generate", [&](AnchorPasses::Builder& a_builder) {
 				a_builder.Add(AnchorPasses::Dispatch{ .name = "generate",
 					.program = fixed->generate.Get(),
 					.bindings = bindings,
@@ -753,11 +734,8 @@ struct VolumetricLightingPasses::Impl
 			add(fmt::format("apply.{}", o), FrameAnchors::PassKind::Render, [this, shared, twin, output, previous, o]() -> std::shared_ptr<org::RenderPass> {
 				const auto name = fmt::format("apply.{}", o);
 				std::array<AnchorPasses::Bind, 6> samplers{};
-				if (!Samplers(std::array{ kClampLinear, kClampLinear, kClampLinear, kWrapPoint, kClampLinear, kClampLinear }, samplers, name)) {
-					shared->passMade[ApplyEntry(o)] = false;
-					return nullptr;
-				}
-				return MakeStep(*shared, ApplyEntry(o), name, [&](AnchorPasses::Builder& a_builder) {
+				Samplers(std::array{ kClampLinear, kClampLinear, kClampLinear, kWrapPoint, kClampLinear, kClampLinear }, samplers, name);
+				return MakeStep(name, [&](AnchorPasses::Builder& a_builder) {
 					AnchorPasses::Draw draw{};
 					draw.name = name;
 					draw.program = fixed->apply.Get();
@@ -775,7 +753,7 @@ struct VolumetricLightingPasses::Impl
 			});
 			const auto swap = made->targets[2];
 			add(fmt::format("blur-h.{}", o), FrameAnchors::PassKind::Compute, [this, shared, output, swap, o] {
-				return MakeStep(*shared, BlurHEntry(o), fmt::format("blur-h.{}", o), [&](AnchorPasses::Builder& a_builder) {
+				return MakeStep(fmt::format("blur-h.{}", o), [&](AnchorPasses::Builder& a_builder) {
 					a_builder.Add(AnchorPasses::Dispatch{ .name = fmt::format("blur-h.{}", o),
 						.program = fixed->blurH.Get(),
 						.bindings = { AnchorPasses::Bind::Shared(), AnchorPasses::Bind::Srv(output), AnchorPasses::Bind::Srv(shared->depth), AnchorPasses::Bind::Uav(swap),
@@ -784,7 +762,7 @@ struct VolumetricLightingPasses::Impl
 				});
 			});
 			add(fmt::format("blur-v.{}", o), FrameAnchors::PassKind::Compute, [this, shared, previous, swap, o] {
-				return MakeStep(*shared, BlurVEntry(o), fmt::format("blur-v.{}", o), [&](AnchorPasses::Builder& a_builder) {
+				return MakeStep(fmt::format("blur-v.{}", o), [&](AnchorPasses::Builder& a_builder) {
 					a_builder.Add(AnchorPasses::Dispatch{ .name = fmt::format("blur-v.{}", o),
 						.program = fixed->blurV.Get(),
 						.bindings = { AnchorPasses::Bind::Shared(), AnchorPasses::Bind::Srv(swap), AnchorPasses::Bind::Srv(shared->depth), AnchorPasses::Bind::Uav(previous),
@@ -795,7 +773,7 @@ struct VolumetricLightingPasses::Impl
 		}
 		// The main depth goes into kMAIN_COPY, which next frame's apply reads at t6.
 		add("depth-copy", FrameAnchors::PassKind::Copy, [this, shared] {
-			return MakeStep(*shared, kDepthCopyEntry, "depth-copy", [&](AnchorPasses::Builder& a_builder) {
+			return MakeStep("depth-copy", [&](AnchorPasses::Builder& a_builder) {
 				a_builder.Add(AnchorPasses::Copy{ .name = "depth-copy",
 					.source = shared->depth,
 					.target = shared->previousDepth,
@@ -864,7 +842,7 @@ struct VolumetricLightingPasses::Impl
 		if (!result)
 			skip(fmt::format("the anchor's run did not submit (status {})", static_cast<std::uint32_t>(result.status)));
 		else if (!opened)
-			skip("the frame's graph does not hold the client yet (until the revision that registered it is adopted), or a pass was left out");
+			skip("the frame's graph does not hold the client yet (until the revision that registered it is adopted)");
 		else {
 			history.Written(historyKey);
 			++Rendered().counter;
@@ -878,12 +856,6 @@ struct VolumetricLightingPasses::Impl
 	{
 		committed.reset();
 		if (!run)
-			return;
-		// A pass this build left out (logged at the build) leaves the frame without volumetric lighting.
-		for (const auto entry : { kGenerateEntry, ApplyEntry(run->output), BlurHEntry(run->output), BlurVEntry(run->output) })
-			if (!a_registration.passMade[entry])
-				return;
-		if (run->noise && !a_registration.passMade[kNoiseEntry])
 			return;
 		// An older registration's volume has another size. Its build draws nothing for this frame.
 		if (run->size != a_registration.size)

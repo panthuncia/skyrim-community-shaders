@@ -200,6 +200,21 @@ namespace
 		std::vector<Word> block;
 		std::uint32_t groups = 0;
 		bool barrier = false;
+
+		/** @brief The push words the block takes. */
+		std::uint32_t Words() const
+		{
+			std::uint32_t count = 0;
+			for (const auto& word : block) {
+				if (word.kind == Word::Kind::Shared)
+					count += 4;
+				else if (word.kind == Word::Kind::Latch)
+					count += 2;
+				else
+					++count;
+			}
+			return count;
+		}
 	};
 
 	/** @brief Fixed from the build on, so its recording is the same every frame. */
@@ -228,7 +243,12 @@ namespace
 	{
 	public:
 		explicit GatedComputePass(std::shared_ptr<const Plan> a_plan) :
-			plan(std::move(a_plan)) {}
+			plan(std::move(a_plan))
+		{
+			for (const auto& dispatch : plan->dispatches)
+				if (const auto program = dispatch.program->Get(); dispatch.Words() != program->constantWords)
+					RenderGraph::Fatal(DynamicCubemapsPasses::kName, fmt::format("a dispatch pushes {} words, its program takes {}", dispatch.Words(), program->constantWords));
+		}
 
 		GatedBindings Declare(org::PassBuilder& a_builder)
 		{
@@ -270,9 +290,7 @@ namespace
 			for (const auto& dispatch : current->dispatches) {
 				std::uint32_t count = 0;
 				const auto push = [&](std::uint32_t a_word) {
-					if (count < words.size())
-						words[count] = a_word;
-					++count;
+					words[count++] = a_word;
 				};
 				for (const auto& word : dispatch.block) {
 					switch (word.kind) {
@@ -299,9 +317,6 @@ namespace
 				}
 				const auto program = dispatch.program->Get();
 				const auto& compute = *program;
-				// A block that does not match the program's records nothing. This is a programming error.
-				if (count != compute.constantWords)
-					continue;
 				if (dispatch.barrier)
 					a_recording.UavBarrier();
 				compute.DispatchIndirect(a_recording, std::span<const std::uint32_t>(words.data(), count), *current->latch, dispatch.groups);

@@ -316,7 +316,10 @@ namespace
 		return static_cast<UINT>(std::bit_width((std::max)({ a_width, a_height, a_depth, 1u })));
 	}
 
-	/** @brief A file texture as a graph handle, imported once. Empty, logged, when it cannot be. */
+	/**
+	* @brief A file texture as a graph handle, imported once. Empty, logged, when it cannot be: a preset can name any file, so one the
+	* graph can't take must not end the game.
+	*/
 	std::shared_ptr<Import> ImportOf(ID3D11ShaderResourceView* a_srv)
 	{
 		auto& imports = Imports();
