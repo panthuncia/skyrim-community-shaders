@@ -92,6 +92,12 @@ Paths are under `src/`.
 | Checks of which thread touches what                                                               | `Utils/ThreadSide.{h,cpp}`, `Utils/ThreadOwned.h`                         |
 | The simulation lane and what it publishes                                                         | `Simulation/Lane/Lane.h`, `Simulation/Publication.h`                      |
 
+Three names that don't explain themselves:
+
+- **Tripwire** (`EnginePorts/Tripwire/`): the stand-in for the engine's D3D11 device. Its handles report a use nobody ported.
+- **Skeleton** (`EnginePorts/Skeleton/`): the engine's own clears and depth copies, as graph passes. It has nothing to do with bones.
+- **Holders** (`Snapshot/Holders.h`): the list of everything in CS that holds engine objects, and when each lets go ([lifetimes.md](./lifetimes.md)).
+
 ## 3. One routed update, step by step
 
 **Game thread** (`MainUpdate_DrawFrame` in `Snapshot/Publication.cpp`):

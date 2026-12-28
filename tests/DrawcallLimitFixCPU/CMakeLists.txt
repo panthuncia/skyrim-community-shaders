@@ -88,6 +88,10 @@ dclf_test(HistoryResetTests HistoryResetTests.cpp)
 dclf_test(SlotParityTests SlotParityTests.cpp)
 # How the render thread is made to stand, with several threads that ask.
 dclf_test(ParkGateTests ParkGateTests.cpp)
+# A presentation clock fed with even, late, skipped and missing samples.
+dclf_test(ClockSourceTests ClockSourceTests.cpp)
+# The input thread's value, read while it is written.
+dclf_test(SeqlockTests SeqlockTests.cpp)
 dclf_test(UpscalerMemoryTests UpscalerMemoryTests.cpp)
 # When the readers of the cloud occlusion may use it.
 dclf_test(CloudCaptureWindowTests CloudCaptureWindowTests.cpp)

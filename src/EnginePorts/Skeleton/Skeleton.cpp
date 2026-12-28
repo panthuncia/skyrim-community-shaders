@@ -128,7 +128,20 @@ namespace RenderGraph::Engine::Skeleton
 
 		/**
 		* @brief Where a world frame's clear or copy runs. Own means the skeleton's own anchor.
-		* Otherwise the pass joins the graph of the epoch that writes the target first after the engine's call.
+		* Otherwise the pass joins the graph of the epoch that writes the target first after the engine's call. HostFor picks the host:
+		*
+		* | Target                                     | Host                                                        |
+		* | ------------------------------------------ | ----------------------------------------------------------- |
+		* | Shadow slices                              | ShadowView. PreDepthShadows when that view draws none       |
+		* | Main depth, depth and stencil              | ZPrepass. PreDepth when that prepass does not run           |
+		* | Main depth, stencil only. The shadow mask  | EngineDraws                                                 |
+		* | Main colour and the normals                | Prepass                                                     |
+		* | TAA mask                                   | Prepass. PostChain inside the post chain                    |
+		* | Water targets, kMAIN_ONLY_ALPHA            | ImageSpace. PostChain for the latter inside the post chain  |
+		* | Underwater mask                            | PostChain                                                   |
+		*
+		* A host whose graph does not hold the clear yet (a revision being built) skips it for that frame, with a line in the log.
+		* A menu scene's clears have no host. They run at a Place of the UI stage.
 		*/
 		enum class Host : std::uint8_t
 		{
@@ -1408,7 +1421,11 @@ namespace RenderGraph::Engine::Skeleton
 			return true;
 		}
 
-		/** @brief False when the caller makes its call: a clear the skeleton has no pass for at the native context (not a_engineSite). */
+		/**
+		* @brief Finds the pass for one clear and opens its gate. In order: a clear nothing reads is dropped, a place of an open UI stage
+		* takes it, then a DCLF host whose graph holds it, then that host's place in a CS stage. A clear with none of them is a tap error.
+		* False when the caller makes its call: a clear the skeleton has no pass for at the native context (not a_engineSite).
+		*/
 		bool Take(const Target& a_target, ID3D11View* a_view, std::uint32_t a_flags, Pending a_pending, bool a_engineSite)
 		{
 			// In world frames the pre-depth stage's face sky clears the faces. Other frame kinds never read them, and the next world frame's
