@@ -342,7 +342,6 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		// The local map's pass: LOD with normal texture coordinates, +1 with vertex colours. The engine's local map passes carry
 		// no Reflections or Cubemap bit, whatever the property's flags 0x40 and 0x4000.
 		const std::uint32_t descriptor = 0x4802u + (((object.vertexDescLow >> 0x16) & 0x3Cu) ? 1u : 0u);
-		a_out.shader = shader;
 		a_out.vertex = a_out.pixel = descriptor;
 		globals::state->ModifyShaderLookup(*shader, a_out.vertex, a_out.pixel);
 		const auto rows = Port::Assemble(Port::EvaluateTechnique(descriptor, a_frame), Port::EvaluateMaterial(a_facts.material, a_frame), Port::EvaluateObject(object, descriptor, a_frame),
