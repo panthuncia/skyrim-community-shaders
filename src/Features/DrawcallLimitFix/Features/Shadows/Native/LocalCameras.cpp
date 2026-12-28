@@ -48,7 +48,7 @@ namespace DCLF::Features::Shadows::Native
 			std::uint32_t& FocusCount() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount); }
 			std::byte*& FocusTargets() { return SceneRenderer::Engine::Global<std::byte*>(SceneRenderer::Engine::Address::kFocusTargets); }  // 16 bytes each, the node at +8
 			float& FocusDistance() { return Global<float>(513753, 391721); }                                                                 // the focus port's falloff distance (450)
-			std::uint32_t& FocusMapSize() { return Global<std::uint32_t>(513751, 391718); }                                                  // AE 391718: the focus shadow map size (2048)
+			std::uint32_t& FocusMapSize() { return Global<std::uint32_t>(513751, 391718); }                                                  // the focus shadow map size (2048)
 			std::uint32_t& ShadowFreeMask() { return SceneRenderer::Engine::Global<std::uint32_t>(Engine::Address::kShadowFreeMask); }
 			std::uint32_t& CameraInsideMask() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowInsideMask); }
 			std::uint32_t& ScreenWidth() { return Global<std::uint32_t>(524978, 411459); }
