@@ -614,9 +614,9 @@ namespace SceneRenderer
 		const MainLatchLayout& latchLayout = shape.latchLayout;
 		// Per-frame values go through the latch. The epoch's first pass copies them.
 		auto latched = LatchedUploads(shape.latched, uploads, org::host::CurrentRun(*RenderGraphRuntime::Get().Host()));
-		auto lap = [&, last = std::chrono::steady_clock::now()](std::size_t a_part) mutable {
+		auto lap = [&, last = std::chrono::steady_clock::now()](CommitPart a_part) mutable {
 			const auto now = std::chrono::steady_clock::now();
-			a_stats.commitUs[a_part] += std::chrono::duration<double, std::micro>(now - last).count();
+			a_stats.commitUs[static_cast<std::size_t>(a_part)] += std::chrono::duration<double, std::micro>(now - last).count();
 			last = now;
 		};
 		const MainCommit commit{ a_capture, in, a_payload, a_resources, a_stats, a_bindingOwners, tables, parts, adopted, uploads, latched, shape,
@@ -637,14 +637,14 @@ namespace SceneRenderer
 			DCLF_ZONE("CS.DCLF.CMP.WriteFrameRecord");
 			WriteFrameRecord(commit, latchRun, frameTextures);
 		}
-		lap(2);
+		lap(CommitPart::FrameTextures);
 		TracyCZoneEnd(cTex);
 
 		TracyCZoneN(cSlots, "CS.DCLF.CMP.LatchFrameSlots", true);
 		LatchFrameSlots(commit, a_blocks);
 		TracyCZoneEnd(cSlots);
 
-		lap(3);
+		lap(CommitPart::FrameBlocks);
 		TracyCZoneN(cStreams, "CS.DCLF.CMP.SceneStreamsAndHooks", true);
 		// The visibility readback reads the root states the depth epoch steps, so it is armed after the commit hooks.
 		UploadSceneStreams(commit);
@@ -655,10 +655,8 @@ namespace SceneRenderer
 		ZeroCommitCounts(commit);
 		CopyResidentStats(commit);
 
-		lap(4);
+		lap(CommitPart::Uploads);
 		CopyBuildStats(commit);
-		lap(6);
-		lap(5);
 
 		TracyCZoneEnd(cCounts);
 		TracyCZoneN(cLatch, "CS.DCLF.CMP.CullLatch", true);
@@ -711,7 +709,7 @@ namespace SceneRenderer
 				FrameValues::Get().LatchScatter(latchRun);
 			SubmitRevisionRecording(revisionEpoch, recordings, recordings.IndexOf(variant, hostedDrawn));
 		}
-		lap(6);
+		lap(CommitPart::Rest);
 		return true;
 	}
 
