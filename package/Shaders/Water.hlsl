@@ -264,8 +264,8 @@ static const uint kDCLFWaterFrameUnifiedWaterFlow = 8;  // Mirrors FrameRowEntry
 static const uint kDCLFWaterFrameFlags = 9;             // Mirrors FrameRowEntry::Flags. Y 1 in an interior, else 0
 static const uint kDCLFWaterFramePresentation = 10;     // Mirrors FrameRowEntry::Presentation. X the game seconds from the material rows' capture to the render's game time
 // The water flags and descriptor bits ObjectUV and CellTexCoordOffset depend on (Port::EvaluateObject).
-static const uint kDCLFWaterFlagVertexColors = 0x100;
-static const uint kDCLFWaterFlagFlowmap = 0x8000;
+static const uint kDCLFWaterFlagVertexColors = 0x100;  // Mirrors Port::kWaterFlagVertexColors
+static const uint kDCLFWaterFlagFlowmap = 0x8000;      // Mirrors Port::kWaterFlagFlowmap
 // CS's bit (WaterScene::kRowGlobalCube): the material reads the global reflection cube, the frame's kREFLECTIONS at GlobalCubeMapTex.
 static const uint kDCLFWaterFlagGlobalCube = 0x80000000;  // Mirrors WaterScene::kRowGlobalCube
 static const uint kDCLFWaterDescriptorFlowmap = 1u << 9;  // Mirrors Flag::kFlowmap

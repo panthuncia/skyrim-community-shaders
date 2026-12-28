@@ -367,9 +367,9 @@ namespace DCLF::Features::Water::Port
 		}
 
 		// ObjectUV: 1 in x for property bit 8, the flowmap's size and offset with kEnableFlowmap, else 0 in x. Only those are written.
-		if (a_object.waterFlags & 0x100)
+		if (a_object.waterFlags & kWaterFlagVertexColors)
 			Set(out.objectUV, 0, 1.0f);
-		else if (a_object.waterFlags & 0x8000) {
+		else if (a_object.waterFlags & kWaterFlagFlowmap) {
 			Set(out.objectUV, 0, static_cast<float>(flowmapSize));
 			Set(out.objectUV, 1, meshFlowCellOffset[0]);
 			Set(out.objectUV, 2, 1.0f - meshFlowCellOffset[1]);
