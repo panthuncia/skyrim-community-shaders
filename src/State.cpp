@@ -1144,7 +1144,7 @@ spdlog::level::level_enum State::GetLogLevel()
 
 void State::SetDefines(std::string a_defines)
 {
-	std::vector<std::pair<std::string, std::string>> parsedDefines;
+	Defines parsedDefines;
 	std::string definesString;
 	auto defines = pystring::split(a_defines, ";");
 	for (const auto& define : defines) {
@@ -1196,7 +1196,7 @@ void State::PublishShaderDefines()
 	}
 	if (defines == *shaderDefines)
 		return;
-	shaderDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>(std::move(defines));
+	shaderDefines = std::make_shared<const Defines>(std::move(defines));
 	shaderDefinesHistory.push_back(shaderDefines);
 	shaderDefinesRevision = shaderDefinesHistory.size();
 	logger::info("Shader Defines compiled: {} (revision {})", compiled, shaderDefinesRevision);
@@ -1205,12 +1205,12 @@ void State::PublishShaderDefines()
 
 void State::PublishCommonDefines()
 {
-	std::vector<std::pair<std::string, std::string>> defines;
+	Defines defines;
 	for (auto* feature : Feature::GetFeatureList())
 		if (feature->loaded)
 			for (const auto& [name, value] : feature->GetCommonShaderDefines())
 				defines.emplace_back(name, value);
-	std::vector<std::pair<std::string, std::string>> imageSpace;
+	Defines imageSpace;
 	for (auto* feature : Feature::GetFeatureList()) {
 		if (!feature->loaded || !feature->HasShaderDefine(RE::BSShader::Type::ImageSpace))
 			continue;
@@ -1222,7 +1222,7 @@ void State::PublishCommonDefines()
 	if (imageSpace != *imageSpaceDefines) {
 		// First, for the same reason as in JoinCommonDefines.
 		commonDefinesRevision.fetch_add(1, std::memory_order_acq_rel);
-		imageSpaceDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>(std::move(imageSpace));
+		imageSpaceDefines = std::make_shared<const Defines>(std::move(imageSpace));
 	}
 	featureCommonDefines = std::move(defines);
 	JoinCommonDefines();
@@ -1242,7 +1242,7 @@ void State::JoinCommonDefines()
 	logger::info("Graph programs' common defines: {}", names);
 	// First, so a pipeline reload that has a pipeline built with the new list also sees that the list moved.
 	commonDefinesRevision.fetch_add(1, std::memory_order_acq_rel);
-	commonDefines = std::make_shared<const std::vector<std::pair<std::string, std::string>>>(std::move(defines));
+	commonDefines = std::make_shared<const Defines>(std::move(defines));
 }
 
 std::string State::GetDefinesString()
@@ -1251,19 +1251,19 @@ std::string State::GetDefinesString()
 	return shaderDefinesString;
 }
 
-std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> State::GetDefines()
+State::DefinesPtr State::GetDefines()
 {
 	std::scoped_lock lock(shaderDefinesMutex);
 	return shaderDefines;
 }
 
-std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> State::GetCommonDefines()
+State::DefinesPtr State::GetCommonDefines()
 {
 	std::scoped_lock lock(shaderDefinesMutex);
 	return commonDefines;
 }
 
-std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> State::GetImageSpaceDefines()
+State::DefinesPtr State::GetImageSpaceDefines()
 {
 	std::scoped_lock lock(shaderDefinesMutex);
 	return imageSpaceDefines;
@@ -1275,7 +1275,7 @@ std::uint64_t State::GetDefinesRevision()
 	return shaderDefinesRevision;
 }
 
-std::shared_ptr<const std::vector<std::pair<std::string, std::string>>> State::GetDefinesAt(std::uint64_t a_revision)
+State::DefinesPtr State::GetDefinesAt(std::uint64_t a_revision)
 {
 	std::scoped_lock lock(shaderDefinesMutex);
 	return a_revision >= 1 && a_revision <= shaderDefinesHistory.size() ? shaderDefinesHistory[a_revision - 1] : nullptr;

@@ -929,21 +929,22 @@ namespace Hooks
 				menu->focusChanged = true;
 			}
 			// Only update atomics from the window thread; SL/FFX calls stay on the render thread.
+			const auto focus = [](bool a_focused) {
+				Upscaling::NotifyWindowFocus(a_focused);
+				Vram::BlockTrim::NotifyFocus(a_focused);
+			};
 			switch (a_msg) {
 			case WM_ACTIVATEAPP:
-				Upscaling::NotifyWindowFocus(a_wParam != FALSE);
-				Vram::BlockTrim::NotifyFocus(a_wParam != FALSE);
+				focus(a_wParam != FALSE);
 				break;
 			case WM_ACTIVATE:
-				Upscaling::NotifyWindowFocus(LOWORD(a_wParam) != WA_INACTIVE);
-				Vram::BlockTrim::NotifyFocus(LOWORD(a_wParam) != WA_INACTIVE);
+				focus(LOWORD(a_wParam) != WA_INACTIVE);
 				break;
 			case WM_SETFOCUS:
-				Upscaling::NotifyWindowFocus(true);
-				Vram::BlockTrim::NotifyFocus(true);
+				focus(true);
 				break;
 			case WM_KILLFOCUS:
-				Upscaling::NotifyWindowFocus(false);
+				focus(false);
 				break;
 			case WM_DISPLAYCHANGE:
 				// Windows' HDR switch sends it too.

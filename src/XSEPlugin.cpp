@@ -197,9 +197,6 @@ SKSE_PLUGIN_QUERY(const SKSE::QueryInterface*, SKSE::PluginInfo* pluginInfo)
 
 void MessageHandler(SKSE::MessagingInterface::Message* message)
 {
-	// DCLF's features registered their switches at kPostPostLoad: the names read before that are checked now.
-	if (message->type == SKSE::MessagingInterface::kDataLoaded)
-		SwitchRegistry::CheckPendingReads();
 	// The test runner's milestones (kPostPostLoad's comes after the features').
 	if (message->type != SKSE::MessagingInterface::kPostPostLoad)
 		Testing::OnSkseMessage(message->type);
@@ -276,6 +273,8 @@ void MessageHandler(SKSE::MessagingInterface::Message* message)
 		}
 	case SKSE::MessagingInterface::kDataLoaded:
 		{
+			// The scene renderer's features registered their switches at kPostPostLoad: the names read before that are checked now.
+			SwitchRegistry::CheckPendingReads();
 			CrashDump::KeepFilter();
 			for (auto it = errors.begin(); it != errors.end(); ++it) {
 				auto& errorMessage = *it;
@@ -429,15 +428,6 @@ bool Load()
 
 	if (!LoadLibrary(L"Data/SKSE/Plugins/EngineFixes.dll")) {
 		pushMissingDllError(stl::utf16_to_utf8(L"Data/SKSE/Plugins/EngineFixes.dll").value_or("<unicode conversion error>"s));
-	}
-
-	// Empty RequiredDLLs array, if necessary we can add a dll here in the future without needing to modify the plugin loading logic.
-	const std::array<LPCWSTR, 0> requiredDLLs{};
-
-	for (const auto dll : requiredDLLs) {
-		if (!LoadLibrary(dll)) {
-			pushMissingDllError(stl::utf16_to_utf8(dll).value_or("<unicode conversion error>"s));
-		}
 	}
 
 	if (errors.empty()) {
