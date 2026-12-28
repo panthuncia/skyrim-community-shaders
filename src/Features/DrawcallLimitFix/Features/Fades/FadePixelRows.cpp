@@ -40,8 +40,7 @@ namespace SceneRenderer::Draws
 		struct PixelRowsConstants
 		{
 			std::uint32_t latchIndex = 0, latchOffset = 0;
-			std::uint32_t recordTexturesLo = 0, recordTexturesHi = 0;
-			std::uint32_t lodFadeFrameLo = 0, lodFadeFrameHi = 0;
+			RenderGraph::BufferRef recordTextures, lodFadeFrame;
 			std::uint32_t padding[2]{};
 		};
 		static_assert(sizeof(PixelRowsConstants) == 32);
@@ -106,14 +105,10 @@ namespace SceneRenderer::Draws
 				return;
 			auto& commands = a_recording.Commands();
 			const org::RunRef& run = a_recording.Run();
-			const RenderGraph::BufferRef textures = a_frame.frameConstants + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes + offsetof(DrawBindings, textures);
-			const RenderGraph::BufferRef lodFadeFrame = a_frame.frameConstants + LodFadeFrameAddress(0);
 			PixelRowsConstants constants{};
 			SetLatchWords(constants, *a_frame.latch, run);
-			constants.recordTexturesLo = textures.viewSlot;
-			constants.recordTexturesHi = textures.byteOffset;
-			constants.lodFadeFrameLo = lodFadeFrame.viewSlot;
-			constants.lodFadeFrameHi = lodFadeFrame.byteOffset;
+			constants.recordTextures = a_frame.frameConstants + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes + offsetof(DrawBindings, textures);
+			constants.lodFadeFrame = a_frame.frameConstants + LodFadeFrameAddress(0);
 			const rhi::GlobalBarrier global = rhi::FullMemoryBarrier();
 			const rhi::BarrierBatch batch{ {}, {}, { &global, 1 } };
 			if (!a_frame.outerBarriers) {

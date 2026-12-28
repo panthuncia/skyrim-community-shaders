@@ -168,7 +168,7 @@ namespace DCLF::Features::Shadows::Native
 		out.sunBiasScale = SceneRenderer::Engine::Global<float>(Address::kSunBiasScale);
 		out.secondBiasScale = SceneRenderer::Engine::Global<float>(Address::kSecondBiasScale);
 		// SetupTechnique's FocusShadowFadeParam: each target's squared distance (the first float of its 16-byte entry) fades it out
-		// between start * far^2 and far^2.
+		// between start * far^2 and far^2. Past that it is negative, as in the engine, and the mask's min() then ignores the target.
 		out.focusCount = (std::min)(SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount), 4u);
 		if (out.focusCount) {
 			const float fadeEnd = SceneRenderer::Engine::Global<float>(Address::kFocusFadeFar);
@@ -280,7 +280,7 @@ namespace DCLF::Features::Shadows::Native
 		 */
 		void PickLights(LightSet& a_set, const ::Snapshot::CameraView& a_drawn)
 		{
-			const auto* selection = static_cast<const LightSelection::Frame*>(a_set.boards.selection.get());
+			const auto* selection = a_set.boards.selection.get();
 			if (!selection || !a_set.boards.views)
 				return;
 			RE::NiTransform world;

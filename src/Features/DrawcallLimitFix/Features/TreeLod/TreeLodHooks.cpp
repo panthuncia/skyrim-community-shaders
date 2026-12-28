@@ -56,7 +56,6 @@ namespace DCLF::Features::TreeLod
 				Event event{ shape, std::vector<Layout::Instance>(count), Event::Kind::Add };
 				if (count)
 					std::memcpy(event.instances.data(), data, count * sizeof(Layout::Instance));
-				// The mesh's buffers are held until the render thread leases them.
 				const auto& translate = shape->local.translate;
 				event.translate = { translate.x, translate.y, translate.z };
 				const auto* types = Engine::Global<const std::byte*>(kTreeTypes);
@@ -65,6 +64,7 @@ namespace DCLF::Features::TreeLod
 					const auto* entry = types + (type < Engine::Global<std::uint32_t>(kTreeTypeCount) ? type * kTreeTypeBytes : 0);
 					event.extent = std::max(*reinterpret_cast<const float*>(entry + 4), *reinterpret_cast<const float*>(entry + 8));
 				}
+				// The mesh's buffers are held until the render thread leases them.
 				if (const auto* renderer = shape->GetGeometryRuntimeData().rendererData) {
 					event.mesh.key = renderer;
 					event.mesh.vertexBuffer.copy_from(reinterpret_cast<ID3D11Buffer*>(renderer->vertexBuffer));

@@ -304,7 +304,7 @@ namespace DCLF
 	const LightSelection::Frame* LightSelection::Current(std::uint32_t a_sceneFrame) const
 	{
 		if (const auto* boards = Features::Shadows::Native::AdoptedBoards())
-			return static_cast<const Frame*>(boards->selection.get());
+			return boards->selection.get();
 		return frame.valid && frame.sceneFrame == a_sceneFrame ? &frame : nullptr;
 	}
 

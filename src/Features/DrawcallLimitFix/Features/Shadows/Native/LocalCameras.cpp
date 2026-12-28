@@ -96,6 +96,7 @@ namespace DCLF::Features::Shadows::Native
 				Parabolic,
 			};
 
+			// By the exact class. The ports stand in for these classes' own methods, and a plugin's subclass keeps its overrides.
 			Kind KindOf(const RE::BSShadowLight& a_light)
 			{
 				static const std::uintptr_t directional = REL::Relocation<std::uintptr_t>{ RE::VTABLE_BSShadowDirectionalLight[0] }.address();
@@ -367,7 +368,7 @@ namespace DCLF::Features::Shadows::Native
 			const float m01 = m[0][1], m11 = m[1][1], m21 = m[2][1];
 			auto& descriptor = data.focusShadowmapDescriptors[i];
 			if (!descriptor.camera)
-				descriptor.camera.reset(EngineCameras::NewCamera());
+				descriptor.camera.reset(EngineCameras::NewCamera());  // the engine sets no context around this one
 			auto* camera = descriptor.camera.get();
 			const auto* target = *reinterpret_cast<const RE::NiAVObject* const*>(FocusTargets() + static_cast<std::size_t>(i) * 16 + 8);
 			if (!camera || !target)

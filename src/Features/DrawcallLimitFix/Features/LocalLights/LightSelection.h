@@ -21,6 +21,63 @@ namespace RE
 
 namespace DCLF
 {
+	/** @brief What a scene frame's selections kept. Outside LightSelection, so the light set can name it without this header. */
+	struct LightSelectionFrame
+	{
+		struct Selected
+		{
+			const RE::BSShadowLight* light = nullptr;
+			std::uint32_t slot = 0;                  // shadowLightsAccum slot.
+			std::uint32_t maskIndex = 0;             // +0x520
+			Portals::ContextHold portalContext;      // An owned snapshot, never the walk's scratch.
+			std::uint32_t portalContextIndex = ~0u;  // Entry in portalContexts, or ~0u without a strict context.
+			std::uint32_t portalWalk = 0;            // PortalViews::LightWalk
+			std::uint32_t order = 0;                 // The light's index in activeShadowLights.
+			bool seen = true;                        // The game camera sees it (a candidate may be kept unseen).
+		};
+		/**
+		 * @brief A light kept by any selection of the scene frame. When a frame selects more than once the atlas holds the contexts of
+		 * every selection.
+		 */
+		struct FrameLight
+		{
+			const RE::BSShadowLight* light = nullptr;
+			Portals::ContextHold portalContext;
+			std::uint32_t portalContextIndex = ~0u;
+			std::uint32_t portalWalk = 0;
+		};
+
+		std::uint32_t sceneFrame = ~0u;
+		std::uint32_t selections = 0;         // Selections this frame. locals holds the last one's.
+		std::vector<FrameLight> frameLights;  // In first-kept order.
+		const FrameLight* LightOf(const RE::BSShadowLight* a_light) const
+		{
+			for (const auto& entry : frameLights)
+				if (entry.light == a_light)
+					return &entry;
+			return nullptr;
+		}
+		const RE::BSShadowLight* sun = nullptr;  // Null when the sun does not draw.
+		std::uint32_t sunSlots = 0;
+		std::vector<Selected> locals;                 // The candidates after the sun.
+		std::vector<const RE::BSShadowLight*> slots;  // shadowLightsAccum. Null marks a slot a light took but did not fill.
+		std::vector<const RE::BSShadowLight*> focusHosts;
+		std::uint32_t focusCount = 0;               // At most 4.
+		std::vector<std::uint32_t> portalContexts;  // The camera's context, then frameLights' strict contexts.
+		// CS_DCLF_STATS: the spot lights left out by the candidates' cap, with their cameras. The render side counts
+		// the renders whose drawn view meets one.
+		struct MissedSpot
+		{
+			const RE::BSShadowLight* light = nullptr;  // a key
+			RE::NiTransform world;
+			RE::NiFrustum frustum;
+		};
+		std::vector<MissedSpot> missedSpots;
+		// The lights that failed their own tests or shared no room with the camera. Light Limit Fix's rotation leaves them out.
+		std::vector<const RE::BSShadowLight*> refused;
+		bool valid = false;
+	};
+
 	/**
 	 * @brief Which shadow lights draw, in place of CalculateActiveShadowCasterLights (AE 107137). Game half.
 	 * The engine keeps at most four lights, the sun first, each visible and sharing a room with the camera.
@@ -41,60 +98,9 @@ namespace DCLF
 	class LightSelection
 	{
 	public:
-		struct Selected
-		{
-			const RE::BSShadowLight* light = nullptr;
-			std::uint32_t slot = 0;                  // shadowLightsAccum slot.
-			std::uint32_t maskIndex = 0;             // +0x520
-			Portals::ContextHold portalContext;      // An owned snapshot, never the walk's scratch.
-			std::uint32_t portalContextIndex = ~0u;  // Entry in Frame::portalContexts, or ~0u without a strict context.
-			std::uint32_t portalWalk = 0;            // PortalViews::LightWalk
-			std::uint32_t order = 0;                 // The light's index in activeShadowLights.
-			bool seen = true;                        // The game camera sees it (a candidate may be kept unseen).
-		};
-		/**
-		 * @brief A light kept by any selection of the scene frame. When a frame selects more than once the atlas holds the contexts of
-		 * every selection.
-		 */
-		struct FrameLight
-		{
-			const RE::BSShadowLight* light = nullptr;
-			Portals::ContextHold portalContext;
-			std::uint32_t portalContextIndex = ~0u;
-			std::uint32_t portalWalk = 0;
-		};
-		struct Frame
-		{
-			std::uint32_t sceneFrame = ~0u;
-			std::uint32_t selections = 0;         // Selections this frame. locals holds the last one's.
-			std::vector<FrameLight> frameLights;  // In first-kept order.
-			const FrameLight* LightOf(const RE::BSShadowLight* a_light) const
-			{
-				for (const auto& entry : frameLights)
-					if (entry.light == a_light)
-						return &entry;
-				return nullptr;
-			}
-			const RE::BSShadowLight* sun = nullptr;  // Null when the sun does not draw.
-			std::uint32_t sunSlots = 0;
-			std::vector<Selected> locals;                 // The candidates after the sun.
-			std::vector<const RE::BSShadowLight*> slots;  // shadowLightsAccum. Null marks a slot a light took but did not fill.
-			std::vector<const RE::BSShadowLight*> focusHosts;
-			std::uint32_t focusCount = 0;               // At most 4.
-			std::vector<std::uint32_t> portalContexts;  // The camera's context, then frameLights' strict contexts.
-			// CS_DCLF_STATS: the spot lights left out by the candidates' cap, with their cameras. The render side counts
-			// the renders whose drawn view meets one.
-			struct MissedSpot
-			{
-				const RE::BSShadowLight* light = nullptr;  // a key
-				RE::NiTransform world;
-				RE::NiFrustum frustum;
-			};
-			std::vector<MissedSpot> missedSpots;
-			// The lights that failed their own tests or shared no room with the camera. Light Limit Fix's rotation leaves them out.
-			std::vector<const RE::BSShadowLight*> refused;
-			bool valid = false;
-		};
+		using Frame = LightSelectionFrame;
+		using Selected = Frame::Selected;
+		using FrameLight = Frame::FrameLight;
 
 		/** @brief The most lights a render keeps, with the sun: the shadow mask's four channels. */
 		static constexpr std::uint32_t kMaxLights = 4;
