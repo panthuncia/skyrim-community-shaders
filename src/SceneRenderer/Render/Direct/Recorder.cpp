@@ -399,7 +399,7 @@ namespace SceneRenderer::Direct
 			const bool rows = BindsRows(a_context.pass);
 			const rhi::CommandSignatureHandle signature = rows ? buffer.rowsSignature : SignatureFor(buffer, a_context.layout);
 			if (!signature.valid())
-				return;
+				::RenderGraph::Fatal("Drawcall Limit Fix", "a batch has indirect runs and its pass has no draw signature");
 			const std::span<const IndirectRun> runs(a_batch.runs + a_batch.runStart[a_part], a_batch.runStart[a_part + 1] - a_batch.runStart[a_part]);
 			const org::services::IndirectRunSource source{ .signature = signature, .buffer = buffer.buffer, .stride = IndirectDrawStride(), .argumentsOffset = rows ? 0u : buffer.argumentsOffset };
 			org::services::IndirectRunState state{ .bound = a_context.boundPipeline, .wordsPushed = a_context.runWordsPushed, .binds = a_context.binds, .pushes = a_context.pushes, .indirects = a_context.indirects };

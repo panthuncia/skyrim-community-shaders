@@ -821,9 +821,10 @@ namespace SceneRenderer::Draws
 		if (!ObjectFits(tables, o, in.addresses.fit) && !ObjectDecalGroup(object.flags))
 			return false;
 		if (object.flags & kObjectNoBindings)
-			return object.geometryIndex < tables.geometries.size() && !ObjectDecalGroup(object.flags);
+			return !ObjectDecalGroup(object.flags);
+		// An object with bindings holds its slots, and the tables never shrink. The object loop reads both tables unchecked.
 		if (object.pipelineIndex >= pipelineBlocks.size() || object.pipelineIndex >= tables.pipelines.size() || object.geometryIndex >= tables.geometries.size())
-			return false;
+			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("object {} names pipeline slot {} and geometry slot {} past the scene's tables", o, object.pipelineIndex, object.geometryIndex));
 		const auto& geometry = tables.geometries[object.geometryIndex];
 		if (!geometry.vertexAddress || !geometry.indexAddress)
 			return false;
@@ -1017,7 +1018,7 @@ namespace SceneRenderer::Draws
 	{
 		const auto& object = tables.objects[o];
 		// Not drawable. The ranges word names the decal's slots, each a zero-count draw.
-		return { 0, 0, object.geometryIndex < tables.geometries.size() ? object.geometryIndex : 0u, object.flags, { MainMaskOf(tables, o) }, o, tables.rangeOrdinal[o],
+		return { 0, 0, object.geometryIndex, object.flags, { MainMaskOf(tables, o) }, o, tables.rangeOrdinal[o],
 			o < tables.drawnRanges.size() ? tables.drawnRanges[o] : 0u };
 	}
 

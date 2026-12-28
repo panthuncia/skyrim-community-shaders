@@ -1097,16 +1097,13 @@ namespace SceneRenderer::Direct::detail
 
 		/**
 		 * @brief Render thread. Makes the instance word signatures (D3D12 below Shader Model 6.8), once. A root constant argument names its
-		 * root signature, so each layout the recorders bind needs its own. False while the pipelines have no layouts yet.
+		 * root signature, so each layout the recorders bind needs its own.
 		 */
-		bool EnsureLayoutSignatures()
+		void EnsureLayoutSignatures(const DirectDrawLayouts& a_layouts)
 		{
 			auto& s = S();
 			if (s.layoutSignatures.back().signature)
-				return true;
-			const auto layouts = GetDirectDrawLayouts();
-			if (!layouts.main.valid() || !layouts.shadow.valid())
-				return false;
+				return;
 			rhi::IndirectArg args[2]{};
 			args[0].kind = rhi::IndirectArgKind::Constant;
 			args[0].u.rootConstants = { 0, kDrawPushInstance, 1 };
@@ -1114,14 +1111,13 @@ namespace SceneRenderer::Direct::detail
 			rhi::CommandSignatureDesc desc{};
 			desc.args = { args, 2 };
 			desc.byteStride = IndirectDrawStride();
-			const std::array<rhi::PipelineLayoutHandle, 2> bound{ layouts.main, layouts.shadow };
+			const std::array<rhi::PipelineLayoutHandle, 2> bound{ a_layouts.main, a_layouts.shadow };
 			for (std::size_t i = 0; i < bound.size(); ++i) {
 				auto& entry = s.layoutSignatures[i];
 				entry.layout = bound[i];
 				if (s.device.CreateCommandSignature(desc, bound[i], entry.signature) != rhi::Result::Ok || !entry.signature)
 					::RenderGraph::Fatal("Drawcall Limit Fix", "a D3D12 indirect draws' signature could not be made");
 			}
-			return true;
 		}
 
 		/** @brief Render thread. Grows the slot's draw buffer to what its last frame used plus slack. */
@@ -1129,21 +1125,20 @@ namespace SceneRenderer::Direct::detail
 		{
 			auto& s = S();
 			const std::uint32_t reserved = a_slot.drawCursor.exchange(0, std::memory_order_relaxed);
+			// Without pipelines (not made yet, or the device cannot run them) nothing draws. The slot's next frame tries again.
+			const auto layouts = GetDirectDrawLayouts();
+			if (!layouts.main.valid() || !layouts.shadow.valid())
+				return;
 			if (!s.indirectSignature) {
 				rhi::IndirectArg draw{};
 				draw.kind = rhi::IndirectArgKind::DrawIndexed;
 				rhi::CommandSignatureDesc desc{};
 				desc.args = { &draw, 1 };
 				desc.byteStride = IndirectDrawStride();
-				if (s.device.CreateCommandSignature(desc, {}, s.indirectSignature) != rhi::Result::Ok) {
-					logger::error("[DCLF] CPU pipeline: the indirect draws' signature could not be made; its views draw directly");
-					return;
-				}
+				if (s.device.CreateCommandSignature(desc, {}, s.indirectSignature) != rhi::Result::Ok || !s.indirectSignature)
+					::RenderGraph::Fatal("Drawcall Limit Fix", "the CPU pipeline's indirect draws' signature could not be made");
 			}
 			if (::RenderGraph::Backend::BoundDrawRows() && !s.rowsSignature) {
-				const auto layouts = GetDirectDrawLayouts();
-				if (!layouts.main.valid())
-					return;
 				const auto args = BoundRowsDrawArguments();
 				rhi::CommandSignatureDesc desc{};
 				desc.args = { args.data(), static_cast<std::uint32_t>(args.size()) };
@@ -1153,8 +1148,8 @@ namespace SceneRenderer::Direct::detail
 			}
 			// D3D12 below Shader Model 6.8 writes the instance word through a per-layout signature. Else the draws start past it.
 			const bool instanceWord = ::RenderGraph::Backend::D3D12InstanceWord();
-			if (instanceWord && !EnsureLayoutSignatures())
-				return;
+			if (instanceWord)
+				EnsureLayoutSignatures(layouts);
 			if (a_slot.drawBuffer && reserved <= a_slot.indirect.capacity)
 				return;
 			const std::uint32_t capacity = std::max(kMinimumIndirectDraws, reserved + reserved / 4);
@@ -1168,10 +1163,8 @@ namespace SceneRenderer::Direct::detail
 			resource.Map(&mapped);
 			// Only the CPU writes the draws, before the passes that read them are submitted, so the graph has nothing to order.
 			const RenderGraph::BufferRef ref = RenderGraph::MakeBufferRef(s.device, resource.GetHandle(), IndirectDrawPrefix(), std::source_location::current());
-			if (!mapped || !ref) {
-				logger::error("[DCLF] CPU pipeline: the indirect draws' buffer has no {}; its views draw directly", mapped ? "buffer view ref" : "mapping");
-				return;
-			}
+			if (!mapped || !ref)
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the CPU pipeline's indirect draws' buffer has no {}", mapped ? "buffer view ref" : "mapping"));
 			a_slot.indirect = { s.indirectSignature->GetHandle(), instanceWord ? std::span<const LayoutSignature>(s.layoutSignatures) : std::span<const LayoutSignature>{},
 				s.rowsSignature ? s.rowsSignature->GetHandle() : rhi::CommandSignatureHandle{}, instanceWord ? 0u : IndirectDrawPrefix(), resource.GetHandle(), ref,
 				static_cast<std::byte*>(mapped), capacity, &a_slot.drawCursor };
@@ -1566,8 +1559,8 @@ namespace SceneRenderer::Direct
 		}
 
 		/**
-		 * @brief Adds a focus mark view per focus target to a depth run: the main list with the main camera, frustum culled, only the
-		 * target's members, stamping nothing. Target i's view sets stencil i + 1. Returns the views added.
+		 * @brief Adds a focus mark view per focus target to a depth run: the main list with the main camera, only the target's
+		 * members, stamping nothing. No frustum test, since the caller's cull frame may be the last frame's. Target i's view sets stencil i + 1. Returns the views added.
 		 */
 		std::uint32_t AddFocusMarkViews(FrameSlot& a_slot, SiteRun& a_run, const Draws::BuildDrawsLatch& a_latch,
 			const std::array<std::uint32_t, Api::ShadowFocusTargets::kMax>& a_roots, std::uint32_t a_count)
