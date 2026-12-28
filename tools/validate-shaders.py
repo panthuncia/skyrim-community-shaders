@@ -7,7 +7,8 @@
   .github/configs/feature-shader-variants.json. Each is built with no global defines, with Linear Lighting, and with Linear Lighting plus
   ACEScg (LinearLighting::GetCommonShaderDefines).
 
-DXC validates what it builds. With tools/shader-check built, it also looks for SPIR-V that a GPU driver compiles wrongly.
+DXC validates what it builds. With tools/shader-check built, it also looks for SPIR-V that a GPU driver compiles wrongly. With
+tools/pulled-source built, it also compiles the form of the engine's shaders whose source the game rewrites.
 Exit code 0 when every build passes.
 
 Usage:
@@ -50,10 +51,12 @@ PASS = ["CS_ORG_BINDLESS=1"]
 PASS_SHADERS = {"Sky.hlsl", "BloodSplatter.hlsl"}
 SCENE_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl", "RunGrass.hlsl", "DistantTree.hlsl", "Utility.hlsl", "Particle.hlsl"}
 # Plain indirect draws read their rows themselves. Every draw of the first set is one; the second set is also built for pushed draws.
-# So are Lighting.hlsl and Effect.hlsl, but that form only compiles after the game rewrites their source (PulledSource.cpp).
+# The game rewrites the second set's source for it (PulledSource.cpp, which tools/pulled-source runs here). The third set's compiles
+# only after that.
 PULLED = [*SCENE, "DCLF_PULLED=1"]
 PULLED_SHADERS = {"RunGrass.hlsl", "DistantTree.hlsl"}
-BOTH_FORMS_SHADERS = {"Water.hlsl", "Particle.hlsl"}
+BOTH_FORMS_SHADERS = {"Lighting.hlsl", "Effect.hlsl", "Water.hlsl", "Particle.hlsl"}
+REWRITE_ONLY_SHADERS = {"Lighting.hlsl", "Effect.hlsl"}
 
 SUFFIX_STAGES = [(".cs.hlsl", "cs"), ("CS.hlsl", "cs"), (".ps.hlsl", "ps"), ("PS.hlsl", "ps"), (".vs.hlsl", "vs"), ("VS.hlsl", "vs")]
 
@@ -69,6 +72,7 @@ class Build(NamedTuple):
     hlsl_version: str
     shifts: bool
     name: str
+    rewritten: bool = False  # from the source tools/pulled-source writes
 
 
 def assemble_from_source(target):
@@ -111,7 +115,9 @@ def game_builds(config):
             for entry in stage_config["entries"]:
                 defines = dict.fromkeys([stage_define, *stage_config.get("common_defines", []), *entry.get("defines", [])])
                 for form, scene in game_forms(shader["file"], stage, defines):
-                    yield Build(shader["file"], stage, "main", (*defines, *form), "2018", scene, entry["entry"])
+                    rewritten = shader["file"] in BOTH_FORMS_SHADERS and "DCLF_PULLED_ROWS=1" in form
+                    name = f"{entry['entry']} (pulled)" if rewritten else entry["entry"]
+                    yield Build(shader["file"], stage, "main", (*defines, *form), "2018", scene, name, rewritten)
 
 
 def stage_of(shader):
@@ -187,6 +193,13 @@ def affected_shaders(shader_dir, changed):
     return affected
 
 
+def rewrite_sources(tool, shader_dir, target):
+    """The game's rewrite of the shaders that are built in both forms, in a folder of their own."""
+    result = subprocess.run([str(tool), str(shader_dir), str(target), *sorted(BOTH_FORMS_SHADERS)], capture_output=True, text=True, errors="replace")
+    if result.returncode:
+        sys.exit(f"the pulled builds' source rewrite failed:\n{result.stderr or result.stdout}")
+
+
 def compile_one(tools, shader_dir, build, output_format, output):
     flags = tools["spirv"] + (SCENE_SHIFTS if build.shifts else []) if output_format == "spirv" else []
     command = [str(tools["dxc"]), "-nologo", "-HV", build.hlsl_version, "-T", f"{build.stage}_6_6", "-E", build.entry, *flags, "-I", str(shader_dir)]
@@ -195,7 +208,7 @@ def compile_one(tools, shader_dir, build, output_format, output):
     check = tools["shader_check"] if output_format == "spirv" else None
     if check:
         command.append("-Zi")  # so a finding has its line, and an annotation in the source counts
-    result = subprocess.run([*command, "-Fo", str(output), str(shader_dir / build.shader)], capture_output=True, text=True, errors="replace")
+    result = subprocess.run([*command, "-Fo", str(output), str((tools["rewritten"] if build.rewritten else shader_dir) / build.shader)], capture_output=True, text=True, errors="replace")
     text = result.stdout + result.stderr
     if result.returncode == 0 and check:
         result = subprocess.run([str(check), str(output)], capture_output=True, text=True, errors="replace")
@@ -215,6 +228,8 @@ def main():
     parser.add_argument("--from-source", action="store_true", help="assemble package/ and features/ shaders into a temporary folder")
     parser.add_argument("--dxc", help="dxc.exe (default: the Vulkan SDK's)")
     parser.add_argument("--shader-check", help="shader-check.exe (default: build/shader-check, when built; see tools/shader-check/CMakeLists.txt)")
+    parser.add_argument("--pulled-source", type=Path, default=ROOT / "build/pulled-source/pulled-source.exe",
+                        help="pulled-source.exe (default: build/pulled-source, when built; see tools/pulled-source/CMakeLists.txt)")
     parser.add_argument("--format", choices=FORMATS, action="append", help="default: both")
     parser.add_argument("--filter", metavar="REGEX", help="only the builds whose '<shader>: <variant>' matches")
     parser.add_argument("--every", type=int, default=1, metavar="N", help="only every Nth build, for a quick look")
@@ -257,6 +272,12 @@ def main():
         if args.filter:
             builds = [build for build in builds if re.search(args.filter, f"{build.shader}: {build.name}")]
         builds = builds[:: args.every]
+        rewrites = args.pulled_source.is_file()
+        if not rewrites:
+            builds = [build._replace(rewritten=False) for build in builds if not (build.rewritten and build.shader in REWRITE_ONLY_SHADERS)]
+        elif any(build.rewritten for build in builds):
+            tools["rewritten"] = Path(temp, "Rewritten")
+            rewrite_sources(args.pulled_source, shader_dir, tools["rewritten"])
         tasks = [(build, output_format) for build in builds for output_format in args.format or FORMATS]
         with ThreadPoolExecutor(args.jobs) as pool:
             errors = list(pool.map(lambda task: compile_one(tools, shader_dir, *task[1], output_dir / str(task[0])), enumerate(tasks)))
@@ -273,6 +294,8 @@ def main():
     print(f"{len(tasks)} compiles of {len({build.shader for build in builds})} shaders, {failed.total()} failed")
     if not tools["shader_check"]:
         print("driver hazards: NOT CHECKED, build/shader-check/shader-check.exe is not built (tools/shader-check/CMakeLists.txt)")
+    if "game" in sets and not rewrites:
+        print("pulled Lighting and Effect: NOT CHECKED, build/pulled-source/pulled-source.exe is not built (tools/pulled-source/CMakeLists.txt)")
     return 1 if failed or unlisted else 0
 
 

@@ -369,6 +369,15 @@ jobs:
                   if ($LASTEXITCODE -ne 0) { throw 'Building shader-check failed' }
                   python tools/shader-check/tests/run_tests.py
                   if ($LASTEXITCODE -ne 0) { throw "shader-check's tests failed" }
+            # Rewrites Lighting and Effect as the game does, so the step below also compiles the form that most objects draw with.
+            - name: Build pulled-source
+              if: steps.check-hlsl.outputs.skip != 'true'
+              shell: pwsh
+              run: |
+                  cmake -S tools/pulled-source -B build/pulled-source -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/toolchains/clang-cl.cmake"
+                  if ($LASTEXITCODE -ne 0) { throw 'Configuring pulled-source failed' }
+                  cmake --build build/pulled-source
+                  if ($LASTEXITCODE -ne 0) { throw 'Building pulled-source failed' }
             # Every shader and variant, to SPIR-V and to DXIL, with the Vulkan SDK's DXC, which is the one that ships.
             # --shader-dir stays on build/ALL: prepare-shaders always populates
             # the ALL preset; inputs.cmake-preset only selects the C++ tier.

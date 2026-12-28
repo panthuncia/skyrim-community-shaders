@@ -72,6 +72,14 @@ dclf_test(DclfPushStackTests PushStackTests.cpp)
 # A plugin that goes on storing into the materials it gave.
 dclf_test(DclfFollowedWritesTests FollowedWritesTests.cpp)
 dclf_test(DclfIndexContentsTests IndexContentsTests.cpp)
+# The two source rewrites of the pulled builds: what they make, and what they refuse.
+dclf_test(DclfSourceRewriteTests SourceRewriteTests.cpp)
+target_sources(
+    DclfSourceRewriteTests
+    PRIVATE
+        ../../src/SceneRenderer/Gpu/Pipelines/FrameSource.cpp
+        ../../src/SceneRenderer/Gpu/Pipelines/PulledSource.cpp
+)
 # When a stage's build key asks for a build.
 dclf_test(BuildKeyTests BuildKeyTests.cpp)
 dclf_test(DclfChangeOrderTests ChangeOrderTests.cpp)

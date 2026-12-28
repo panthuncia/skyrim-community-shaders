@@ -1,4 +1,4 @@
-// The pulled builds' source rewrite. Standard library only, so an offline tool can build it as the game does.
+// The pulled builds' source rewrite. Standard library only: tools/pulled-source builds it, so CI compiles what the game does.
 #include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
 
 #include <cctype>

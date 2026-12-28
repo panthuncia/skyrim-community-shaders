@@ -19,3 +19,7 @@ All are edited by hand:
 - **A new define in every engine shader**: add it to the `common_defines` of the file's stage.
 
 Check with `python tools/validate-shaders.py --from-source --filter MyShader`.
+
+Most objects draw with a form of Lighting and Effect whose source the game rewrites when it reads the file
+(`src/SceneRenderer/Gpu/Pipelines/PulledSource.cpp`). The script compiles that form too when `tools/pulled-source` is built: its
+`CMakeLists.txt` has the two commands. Without it, the script says that this form was not checked.
