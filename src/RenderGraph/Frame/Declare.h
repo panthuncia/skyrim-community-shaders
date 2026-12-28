@@ -120,12 +120,24 @@ namespace RenderGraph::Frame
 		explicit Inputs(const void* a_snapshot) :
 			snapshot(a_snapshot) {}
 
+		/**
+		 * @brief The values for a declaration's own functions. a_declared are its variables' indices. A read of another variable is logged
+		 * as an error under a_reader, outside the release profile: its change would not evaluate the declaration again, so what it made
+		 * would keep the old value. Both must outlive the Inputs.
+		 */
+		Inputs(const void* a_snapshot, const std::vector<std::uint32_t>& a_declared, std::string_view a_reader) :
+			snapshot(a_snapshot), declared(&a_declared), reader(a_reader) {}
+
 		/** @brief The org::services::VariableSnapshot read, or null for the newest written values. */
 		const void* Snapshot() const { return snapshot; }
 
 	private:
 		void ReadSetting(CS::SettingVariableId a_id, void* a_out, std::size_t a_size) const;
+		void CheckDeclared(std::uint32_t a_index, std::string_view a_variable) const;
+
 		const void* snapshot = nullptr;
+		const std::vector<std::uint32_t>* declared = nullptr;
+		std::string_view reader;
 	};
 
 	namespace Detail
@@ -282,9 +294,9 @@ namespace RenderGraph::Frame
 	* them at one Begin. Its passes write it before they read it, in one run of one stage. No later run, epoch or frame reads it,
 	* and it is never published. Render thread.
 	*
-	* A Transient DeclareTexture2D/3D is the same contract with versions in place of registrations. It is placed only by ORG's
-	* frame placement, while each registration's transient is also aliased in its stage's own pools. New transients may use
-	* either.
+	* A Transient DeclareTexture2D/3D is the same contract with versions in place of registrations. Use it for a new transient: a
+	* resize then needs no new registration. It is placed only by ORG's frame placement. DeclaredTransient is for a texture that
+	* has to share its stage's own pools, which alias each registration's transients too.
 	*/
 	template <class Twin>
 	class DeclaredTransient

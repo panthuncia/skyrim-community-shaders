@@ -9,6 +9,7 @@
 #include "RenderGraph/Fatal.h"
 
 #include <array>
+#include <cstddef>
 #include <cstring>
 #include <vector>
 
@@ -190,9 +191,13 @@ namespace Simulation::Lane
 				for (const auto& site : kStepReadSites)
 					find(site.se, site.ae, ae ? site.limitAe : site.limitSe, site.copy, ae ? site.expectedAe : site.expectedSe);
 				static SKSE::Trampoline trampoline("CS simulation lane tail");
-				trampoline.create(found.size() * 96);
+				// Room for each read's cave. CaveCode's longest one is well below it.
+				constexpr std::size_t kMaxCaveBytes = 96;
+				trampoline.create(found.size() * kMaxCaveBytes);
 				for (const auto& read : found) {
 					const auto code = CaveCode(read.at, read.length, read.copy, read.global);
+					if (code.size() > kMaxCaveBytes)
+						RenderGraph::Fatal("simulation lane", "a frame-delta read's cave is larger than its room");
 					auto* cave = static_cast<std::uint8_t*>(trampoline.allocate(code.size()));
 					std::memcpy(cave, code.data(), code.size());
 					const auto rel = reinterpret_cast<std::intptr_t>(cave) - static_cast<std::intptr_t>(read.at + 5);

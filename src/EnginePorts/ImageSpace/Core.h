@@ -18,6 +18,7 @@
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -303,6 +304,7 @@ namespace RenderGraph::Engine::ImageSpace
 		// The jitter a display-size step takes off the UV it samples a render-size texture at (Upscaling::RenderJitterUv).
 		std::array<float, 2> jitterUv{};
 	};
+	static_assert(offsetof(ConstantsAt, viewport) == 32, "kOrgViewportByteOffset in RenderGraph/FullscreenLatchViewportVS.hlsl");
 
 	/** @brief Mirrors OrgEngineSourcesAt in Common/OrgEngineConstants.hlsli. */
 	using SourcesAt = std::array<std::uint32_t, kMaxSlots>;

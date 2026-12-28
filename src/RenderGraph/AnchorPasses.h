@@ -44,7 +44,7 @@ namespace RenderGraph
 *
 * A port lists its steps instead of writing a pass class for each. Each pass is made from an immutable spec at its anchor's build,
 * and its revision is that spec, so its recording is kept. Per-frame values arrive through the client's latch and run gate.
-* Use a Builder in the client's Setup and register ClientDesc{ .passes = builder.Take() } with its shared constants and gate.
+* Use a Builder in the client's Setup and register ClientDesc{ .passes = builder.TakeOrFatal("Feature name") } with its shared constants and gate.
 */
 namespace RenderGraph::AnchorPasses
 {
@@ -158,7 +158,8 @@ namespace RenderGraph::AnchorPasses
 		FrameAnchors::Texture depth;
 		bool depthReadOnly = true;
 		std::uint32_t stencilReference = 0;  // the stencil test's and REPLACE's reference (RasterProgram::DrawDesc)
-		// The draw's four indirect words, at this offset of a buffer a GPU pass wrote. A gate entry then only says whether the run draws.
+		// The draw's four indirect words, at this offset of a buffer a GPU pass wrote. The gate can't
+		// close it: a kept recording draws again with the counts it finds. So write zero counts on a run without the draw.
 		std::shared_ptr<org::Resource> arguments;
 		std::uint32_t argumentsOffset = 0;
 		// The handle table, read through the Bind::Table entry of bindings (see Dispatch::table).
@@ -173,7 +174,8 @@ namespace RenderGraph::AnchorPasses
 		std::vector<Bind> bindings;
 		std::array<std::uint32_t, 3> groups{ 1, 1, 1 };
 		std::optional<std::uint32_t> gate;  // the builder's run gate entry (its counts replace groups)
-		// The group counts, at this offset of a buffer a GPU pass wrote. A gate entry then only says whether the run dispatches.
+		// The group counts, at this offset of a buffer a GPU pass wrote. The gate can't close
+		// it: a kept recording dispatches again with the counts it finds. So write zero counts on a run without the dispatch.
 		std::shared_ptr<org::Resource> arguments;
 		std::uint32_t argumentsOffset = 0;
 		// How many dispatches the pass makes, with consecutive gate entries from gate and their number in Bind::Step. There is no barrier
@@ -248,7 +250,7 @@ namespace RenderGraph::AnchorPasses
 		std::uint32_t a_height);
 
 	/** @brief Collects one client's passes for one anchor, named "<prefix>.<step>" with rising order keys.
-	*  A step that cannot be made fails the builder. Take returns what was added. */
+	*  A step that cannot be made fails the builder and is left out. */
 	class Builder
 	{
 	public:
@@ -274,12 +276,14 @@ namespace RenderGraph::AnchorPasses
 		/** @brief Whether a pass reads CS's shared constants (Bind::Shared): the client then sets ClientDesc::sharedConstants. */
 		bool ReadsSharedConstants() const { return sharedConstants; }
 
-		/** @brief The passes added, for ClientDesc::passes. */
+		/**
+		 * @brief The passes added, for a caller that asks Failed() and handles it: a failed builder's list lacks the steps that failed.
+		 * Others use TakeOrFatal.
+		 */
 		std::vector<FrameAnchors::PassDesc> Take() { return std::move(passes); }
 
 		/**
-		 * @brief Take, for a client whose make function cannot fail: a failed builder is fatal, naming a_area and the failure.
-		 * A make function's false is fatal anyway (Frame::Declare), so this says where.
+		 * @brief The passes added, for ClientDesc::passes. A failed builder is fatal, naming a_area and the failure.
 		 */
 		std::vector<FrameAnchors::PassDesc> TakeOrFatal(std::string_view a_area);
 

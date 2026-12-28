@@ -877,7 +877,6 @@ namespace DCLF
 					return Refused(a_entry, Reject::NotImage, std::format("its view is {} but its GPU resource is kind {}", structured ? "a buffer's" : "an image's", static_cast<int>(info.kind)));
 			}
 			if (structured && ::RenderGraph::Backend::IsD3D12()) {
-				// On D3D12 the description carries the ID3D12Resource in the VkBuffer's place.
 				const auto& buffer = info.buffer;
 				if (buffer.offset % 4)
 					return Refused(a_entry, Reject::Import, "its buffer offset is not a multiple of 4");
@@ -890,7 +889,7 @@ namespace DCLF
 				if (buffer.offset % 4 || !(buffer.usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT))
 					return Refused(a_entry, Reject::Import, "its buffer has a bad offset or no device address");
 				rhi::vulkan::ImportedBufferDesc import{};
-				import.buffer = buffer.buffer;
+				import.buffer = reinterpret_cast<VkBuffer>(buffer.buffer);
 				import.size = buffer.offset + buffer.size;
 				import.usage = buffer.usage;
 				import.debugName = "DCLF imported structured buffer";

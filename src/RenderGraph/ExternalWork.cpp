@@ -2,7 +2,7 @@
 #include "RenderGraph/ExternalWork.h"
 
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/HostHooks.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 

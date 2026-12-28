@@ -2,6 +2,7 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 
+#include "EnginePorts/MainTick.h"
 #include "Features/TextureStreaming.h"
 #include "Globals.h"
 #include "Policy.h"
@@ -67,6 +68,7 @@ namespace TextureStreaming
 		constexpr std::uint64_t kWindowSlackShare = 8;  // a part in this many of the windows' bytes: see MeasureAllowance
 		constexpr std::size_t kMaxReleasesPerTick = 16;
 		// After a change of worldspace, for this long (about 8 s, through most loads), what is not wanted goes at once: the last place's demand is over.
+		// It only decides how early unwanted detail goes. What is wanted stays for any value.
 		constexpr std::uint32_t kWorldChangeTicks = 32;
 
 		std::uint32_t SwitchNumber(std::string_view a_name, std::uint32_t a_default)
@@ -968,25 +970,25 @@ namespace TextureStreaming
 		}
 
 		std::atomic<const void*> g_playerWorld{ nullptr };
-		std::atomic<bool> g_worldTaskQueued{ false };
+		std::atomic<bool> g_worldAsked{ false };
 
-		// Where the player is: a form only the main thread may follow, so read there, once per tick at most. All interiors count as one place of
+		// Where the player is: a form only the main thread may follow, so its tick reads it, once for each time the worker asks. All interiors count as one place of
 		// their own, and going from one to another is not a change: the plain wait for a downgrade covers it.
 		void ReadPlayerWorld()
 		{
+			if (!g_worldAsked.exchange(false, std::memory_order_relaxed))
+				return;
 			static const char interiors = 0;
 			if (const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
 				// No cell while a load has the player between places: the place stays what it was.
 				if (const auto* cell = player->GetParentCell())
 					g_playerWorld.store(cell->IsInteriorCell() ? static_cast<const void*>(&interiors) : cell->GetRuntimeData().worldSpace, std::memory_order_relaxed);
 			}
-			g_worldTaskQueued.store(false, std::memory_order_relaxed);
 		}
 
 		void CheckWorld(Controller& a_controller)
 		{
-			if (const auto tasks = SKSE::GetTaskInterface(); tasks && !g_worldTaskQueued.exchange(true, std::memory_order_relaxed))
-				tasks->AddTask(&ReadPlayerWorld);
+			g_worldAsked.store(true, std::memory_order_relaxed);
 			const void* world = g_playerWorld.load(std::memory_order_relaxed);
 			if (world != a_controller.world) {
 				// The first place the player is seen in is no change of place.
@@ -1576,8 +1578,11 @@ namespace TextureStreaming
 
 	void SetScheduler(Scheduler a_scheduler)
 	{
-		std::unique_lock lock(g_hooksMutex);
-		g_scheduler = std::move(a_scheduler);
+		{
+			std::unique_lock lock(g_hooksMutex);
+			g_scheduler = std::move(a_scheduler);
+		}
+		RenderGraph::Engine::MainTick::Add("texture streaming's world check", &ReadPlayerWorld);
 	}
 
 	void SetWindowListener(std::function<void(const ID3D11ShaderResourceView*)> a_listener)

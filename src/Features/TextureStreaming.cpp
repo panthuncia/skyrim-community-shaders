@@ -114,5 +114,13 @@ void TextureStreamingFeature::Apply()
 	settings.BudgetMB = std::clamp(settings.BudgetMB, kMinBudget, kMaxBudget);
 	settings.VisibleOffset = std::clamp(settings.VisibleOffset, 0.0f, TextureStreaming::Policy::kMaxVisibleOffset);
 	settings.BaseSize = std::clamp(settings.BaseSize, kMinBase, kMaxBase);
-	TextureStreaming::SetSettings({ settings.Distance, settings.Feedback, settings.DistanceScale, settings.BaseSize, settings.RateMB, settings.BudgetMB, settings.VisibleOffset });
+	TextureStreaming::SetSettings({
+		.distance = settings.Distance,
+		.feedback = settings.Feedback,
+		.distanceScale = settings.DistanceScale,
+		.baseSize = settings.BaseSize,
+		.rateMB = settings.RateMB,
+		.budgetMB = settings.BudgetMB,
+		.visibleOffset = settings.VisibleOffset,
+	});
 }

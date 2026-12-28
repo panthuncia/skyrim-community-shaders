@@ -1,8 +1,10 @@
 #pragma once
 
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/FrameDescription.h"
 #include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
 #include <array>
@@ -98,9 +100,10 @@ namespace RenderGraph::Frame::Recipes::Table
 		bool opensLast = false;
 		// A new description switches every frame slot at once, when all are ready. For the UI stage, whose description follows the frame kind.
 		bool switchesEverySlot = false;
-		// The stage's first steps that belong to world frames: they take taps only in a kind whose recipe draws the world, and only until
-		// the world's part of the stage ends (FrameAnchors::EndWorldSteps). The post chain's steps of the post+UI stage.
-		std::uint8_t worldSteps = 0;
+		// The steps before the first step at this anchor belong to world frames: they take taps only in a kind whose recipe draws the world,
+		// and only until the world's part of the stage ends (FrameAnchors::EndWorldSteps). The post chain's steps of the post+UI stage.
+		// Count: the stage has none.
+		Anchor worldUntil = Anchor::Count;
 		// A point-ended stage commits just before any of these epochs is submitted (FrameAnchors::BeforeGpuWork), if it has not ended yet.
 		SegmentList commitBefore = Segments({});
 		std::string_view commit;  // where it commits, for the recipe print
@@ -304,7 +307,7 @@ namespace RenderGraph::Frame::Recipes::Table
 			} },
 			.opensLast = true,
 			.switchesEverySlot = true,
-			.worldSteps = 9,
+			.worldUntil = Anchor::FrameGeneration,
 			.commit = "just before the present",
 			.epochs = { Own(StageSegment(SegmentId::Ui)) } },
 	} };
@@ -349,7 +352,7 @@ namespace RenderGraph::Frame::Recipes::Table
 		for (const auto& kind : kKinds)
 			if (kind.kind == a_kind && (kind.capture == Capture::Any || (kind.capture == Capture::Yes) == a_capture))
 				return kind;
-		return kKinds.back();
+		RenderGraph::Fatal("frame recipe", "a frame kind has no recipe");
 	}
 
 	// What is derived from the table.
@@ -358,6 +361,17 @@ namespace RenderGraph::Frame::Recipes::Table
 	{
 		std::uint32_t count = 0;
 		while (count < kMaxSteps && !a_stage.steps[count].Empty())
+			++count;
+		return count;
+	}
+
+	/** @brief How many of a stage's first steps are world steps (Stage::worldUntil). */
+	constexpr std::uint32_t WorldSteps(const Stage& a_stage)
+	{
+		if (a_stage.worldUntil == Anchor::Count)
+			return 0;
+		std::uint32_t count = 0;
+		while (count < kMaxSteps && a_stage.steps[count].anchor != a_stage.worldUntil)
 			++count;
 		return count;
 	}
@@ -376,7 +390,7 @@ namespace RenderGraph::Frame::Recipes::Table
 		for (const auto& stage : kStageTable)
 			if (static_cast<std::uint32_t>(stage.segment) == a_segment)
 				return stage;
-		return kStageTable.back();
+		RenderGraph::Fatal("frame recipe", "a segment is no CS stage's");
 	}
 
 	/** @brief The anchors a CS stage has a step at, a bit each. */
@@ -441,11 +455,8 @@ namespace RenderGraph::Frame::Recipes::Table
 				for (std::uint32_t k = steps; k < kMaxSteps; ++k)
 					if (!stage.steps[k].Empty())
 						return false;
-				// The world steps leave at least the stage's end after them.
-				if (stage.worldSteps != 0 && stage.worldSteps + 1u >= steps)
-					return false;
-				// The post chain ends the world steps (EndWorldSteps) before frame generation's step taps, which comes right after them.
-				if (stage.worldSteps != 0 && stage.steps[stage.worldSteps].anchor != Anchor::FrameGeneration)
+				// The step that ends the world steps exists, after at least one of them and before the stage's end.
+				if (stage.worldUntil != Anchor::Count && (WorldSteps(stage) == 0 || WorldSteps(stage) + 1u >= steps))
 					return false;
 				// Exactly one epoch, the stage's own.
 				if (EpochCount(stage) != 1 || stage.epochs[0].segment != StageSegment(stage.segment))
@@ -460,6 +471,15 @@ namespace RenderGraph::Frame::Recipes::Table
 		}
 		if (cs != kSegments)
 			return false;
+		// Each frame kind has exactly one recipe, with the capture frame and without it (KindOf).
+		for (std::uint32_t k = 0; k < static_cast<std::uint32_t>(Kind::Count); ++k)
+			for (const bool capture : { false, true }) {
+				std::uint32_t recipes = 0;
+				for (const auto& kind : kKinds)
+					recipes += static_cast<std::uint32_t>(kind.kind) == k && (kind.capture == Capture::Any || (kind.capture == Capture::Yes) == capture) ? 1 : 0;
+				if (recipes != 1)
+					return false;
+			}
 		// An anchor a stage holds wholly has no step in any other stage.
 		for (std::uint32_t d = 0; d < kSegments; ++d)
 			for (std::uint32_t o = 0; o < kSegments; ++o)

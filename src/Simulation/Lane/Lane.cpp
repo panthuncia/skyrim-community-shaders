@@ -57,9 +57,9 @@ namespace Simulation::Lane
 		// The foot IK raycast DB (BGSFootIkRaycastInterfaceDB; its pointer is SE 514961 / AE 401101). It keeps one 0x38-byte entry per
 		// actor: the handle at +0x08, a free mark at +0x2E and at +0x30 the "foot IK holds the height" flag. The foot IK's ground
 		// raycasts set the flag during the actor's animation update. While it is set, the movement's bhkCharacterMoveFinishEvent handler
-		// (SE 0x140731a50 / AE 0x1407c8ca0) keeps the location's z instead of taking the controller's, and the 3D update's root motion
-		// (SE 0x1407314a0 / AE 0x1407c8560) adds the animation's motion instead of easing toward the controller. The Player animation job
-		// (SE 38099 / AE 39055) clears every flag (SE 0x1404e83d0 / AE 0x140542e40) right before the player's animation, so the player's
+		// (SE 42528 / AE 43691) keeps the location's z instead of taking the controller's, and the 3D update's root motion
+		// (SE 42527 / AE 43690) adds the animation's motion instead of easing toward the controller. The Player animation job
+		// (SE 38099 / AE 39055) clears every flag (SE 31986 / AE 32740) right before the player's animation, so the player's
 		// movement and 3D update always read the flag its last animation set.
 		// With the lane, the player's animation runs on the main thread every pass. The player's part of the clear runs with it
 		// (PlayerMovementAndAnimation), and the job's clear on a lane step leaves the player's flag alone (FootIk::Clear). The job's clear

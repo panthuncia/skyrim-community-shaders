@@ -805,7 +805,7 @@ struct VolumetricLightingPasses::Impl
 					.gate = kDepthCopyEntry });
 			});
 		});
-		a_client.passes = passes.Take();
+		a_client.passes = passes.TakeOrFatal("Volumetric Lighting");
 		a_client.registerResources = [fixedState = fixed, shared](org::RenderGraph& a_graph) {
 			fixedState->noiseVolume->Register(a_graph);
 			RenderGraph::Frame::RegisterTransients(a_graph, { shared->volume.get() });

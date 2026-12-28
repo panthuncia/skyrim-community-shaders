@@ -28,7 +28,7 @@
 #include "NativeMenu/NativeMenu.h"
 #include "Presets/UnifiedPresetCatalog.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/DeviceLoss.h"
 #include "RenderGraph/Native/Native.h"

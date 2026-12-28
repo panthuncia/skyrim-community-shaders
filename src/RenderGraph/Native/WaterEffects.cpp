@@ -250,7 +250,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			building = nullptr;
 		}
 
-		// TESWaterSystem::RenderDisplacement and ImageSpaceEffectWaterDisplacement's Render (SE 0x141303da0, AE 0x1414ef370).
+		// TESWaterSystem::RenderDisplacement and ImageSpaceEffectWaterDisplacement's Render (SE 100799, AE 107582).
 
 		/** @brief The ripple queue arrays: current and previous positions (TESWaterSystem::AddRipple appends; the effect drains). */
 		using RippleArray = RE::BSTArray<std::array<float, 2>>;
@@ -295,7 +295,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				std::memcpy(a_step.ids[id].data(), param->pixelConstantGroup + id * 4u, 16);
 		}
 
-		/** @brief Sets a_id to (x, y, z, w), as the param setter (SE 0x1412d66f0, AE 0x1414bed50) does. */
+		/** @brief Sets a_id to (x, y, z, w), as the param setter (SE 100198, AE 106905) does. */
 		void SetId(DisplacementStep& a_step, std::uint32_t a_id, float a_x, float a_y = 0.0f, float a_z = 0.0f, float a_w = 0.0f)
 		{
 			if (a_id >= a_step.count)
@@ -469,7 +469,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 					RenderGraph::Fatal("native water effects", "the underwater mask render ran outside the capture's water update");
 				if (!a_effect || !*reinterpret_cast<const bool*>(a_effect + 1))
 					return a_pass;
-				// The rows: four corners at a 0x10 stride (SE 0x143233590, AE 415082).
+				// The rows: four corners at a 0x10 stride (SE 528137, AE 415082).
 				const auto* rows = REL::Module::IsAE() ? reinterpret_cast<const float*>(REL::ID(415082).address()) :
 				                                         reinterpret_cast<const float*>(REL::Offset(0x3233590).address());
 				std::array<float, 12> corners{};

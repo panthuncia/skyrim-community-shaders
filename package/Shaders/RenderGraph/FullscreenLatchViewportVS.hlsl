@@ -34,7 +34,7 @@ cbuffer OrgBindings : register(b0)
 	uint OrgViewportLatchOffset;
 };
 
-// OrgEngineConstantsAt's Viewport member: eight uints before it.
+// The offset of OrgEngineConstantsAt's Viewport. ConstantsAt (EnginePorts/ImageSpace/Core.h) checks it.
 static const uint kOrgViewportByteOffset = 32;
 
 struct FullscreenVSOutput

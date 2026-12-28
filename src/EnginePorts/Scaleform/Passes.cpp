@@ -539,8 +539,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				return bindings;
 			}
 
-			// The UI stage records it ahead, so every commit's slot is a new ticket.
-			void Revision(std::vector<std::uint64_t>& a_out) const { FrameAnchors::CommitReadTicket(false, a_out); }
+			// The UI stage records it ahead, and each commit fills another slot, so no two runs share a recording.
+			void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(FrameAnchors::UniqueRevision()); }
 
 			// A late recording worker may record it: Record reads its run's slot and gate, and the programs the commit stored there.
 			static constexpr bool kRecordOnWorker = true;

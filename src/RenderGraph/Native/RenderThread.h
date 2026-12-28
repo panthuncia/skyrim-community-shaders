@@ -18,14 +18,14 @@ namespace Snapshot
 *
 * A routed update (one that draws the world to the screen, also under a menu that pauses or the map) does not call Main::DrawFrame.
 * The game thread runs CS's game frame in its place (GameFrame): DrawFrame's game items in its order (the menus' PreDisplay, the
-* WorldPtToScreenPt3 camera, the driver's game half between the scrap heap's mark and release, the volumetric lighting flag, the frame
-* jobs, the UI recorded without render state, the save screenshot request, the scene graph's and the render passes' upkeep), and hands
-* the render half a FramePayload, which the snapshot carries. The render half (RenderHalf) draws it from the payload alone: Begin's CS
-* part (adoption and frame start) and the part of its body a routed render needs, DCLF's render half from the payload's ticket and the
-* driver's render half, the UI point's replay and Renderer::End (CS's Present hook: the render side's frame end only), all without
-* Renderer::Lock. Only a render that runs engine code (volumetric lighting, the interface drawn inline) takes the lock, around the
-* engine's Begin body and around that code and End. A window resize runs no engine code (ApplyWindowResize). A repeated render draws
-* the same payload again.
+* WorldPtToScreenPt3 camera, the driver's game half between the scrap heap's mark and release, the volumetric lighting flag, the
+* frame jobs, the UI recorded without render state, the save screenshot request, the scene graph's and the render passes' upkeep),
+* and hands the render half a FramePayload, which the snapshot carries. The render half (RenderHalf) draws it from the payload. Of
+* the engine it touches only the renderer's own state: Begin's CS part (adoption and frame start) and the part of its body a routed
+* render needs, DCLF's render half from the payload's ticket and the driver's render half, the UI point's replay and Renderer::End
+* (CS's Present hook: the render side's frame end only), all without Renderer::Lock. Only a render that runs engine code (volumetric
+* lighting, the interface drawn inline) takes the lock, around the engine's Begin body and around that code and End. A window resize
+* runs no engine code (ApplyWindowResize). A repeated render draws the same payload again.
 *
 * The render half runs on CS's render thread, created at the first routed update's publish. Its loop renders the newest published
 * snapshot, or the adopted one again when none is new, and never waits for the game. A producer that must render on its own thread
@@ -94,7 +94,9 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	/**
 	* @brief A producer that renders on its own thread: the render thread finishes its frame and stops until the next routed publish.
-	* Returns at once on the render thread, before it exists, or while parked.
+	* Returns at once on the render thread, before it exists, or while it stands. Several threads may ask at once: each waits until the
+	* frame has ended (ParkGate). It keeps the render thread away, not another producer. Hold no lock that a render
+	* takes.
 	*/
 	void Park();
 

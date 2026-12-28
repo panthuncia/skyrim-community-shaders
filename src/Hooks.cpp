@@ -59,6 +59,7 @@
 #include "Features/Upscaling/NativePresenter.h"
 #include "Features/Upscaling/Streamline.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "Snapshot/Publication.h"
 #include "Utils/FrameTiming.h"

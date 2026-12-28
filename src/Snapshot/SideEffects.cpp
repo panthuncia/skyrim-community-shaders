@@ -51,7 +51,7 @@ namespace Snapshot::SideEffects
 		constexpr std::uint32_t kFlagNotVisible = 1u << 20;    // the actor pre-cull's "not visible"
 		constexpr std::uint32_t kFlagAccumulated = 1u << 26;   // kAccumulated: passed the last cull that reached it
 		constexpr std::size_t kCurrentFade = 0x130;            // BSFadeNode::currentFade
-		// HighActorCuller::Operate's "fully faded in" threshold (AE 0x1417afdc4, SE 0x14156b7b4: 1e-5).
+		// HighActorCuller::Operate's "fully faded in" threshold (AE 190314, SE 235554: 1e-5).
 		constexpr float kFadedIn = 9.99999975e-06f;
 		// The pre-cull's bits in the actor (AE +0x27C, SE +0x274): 1 occluder-tested, 2 visible, 4 faded in.
 		constexpr std::uint32_t kActorTested = 1u, kActorVisible = 2u, kActorFadedIn = 4u;
@@ -440,7 +440,7 @@ namespace Snapshot::SideEffects
 		/**
 		* @brief HighActorCuller::Operate (AE 40335, SE 39262) for every high actor, with the main camera's frustum
 		* tested by the SIMD sphere cull: BSFadeNodeCuller::Process1's six planes on the root's world bound, then the fade threshold.
-		* The occluder test (FUN_1414a8ba0) is not repeated: a root in view and faded in counts as tested and not occluded.
+		* The occluder test (AE 106433) is not repeated: a root in view and faded in counts as tested and not occluded.
 		*/
 		void DecideActorPreCull(const FrameSnapshot& a_snapshot)
 		{
@@ -473,7 +473,7 @@ namespace Snapshot::SideEffects
 			r.clear();
 			for (const auto& handle : lists->highActorHandles) {
 				const auto actor = handle.get();
-				// The engine's list walk (AE 0x14076bff0) skips references with form flag bit 21.
+				// The engine's list walk (AE 41326) skips references with form flag bit 21.
 				if (!actor || ((actor->GetFormFlags() >> 21) & 1))
 					continue;
 				auto* root = actor->Get3D();
@@ -884,7 +884,7 @@ namespace Snapshot::SideEffects
 		// What the jobs behind stage 5 read, and list 1 to 3 of the next update.
 		WriteAnimatedVisibility();
 		// The current camera (SE 527667 / AE 414580): the world camera, as RenderPostProcess left it in the engine's world frame. Game
-		// code reads it: ImageSpaceModifierInstanceDOF's constructor and Apply take a target's distance from it (AE 0x141482cd0). The
+		// code reads it: ImageSpaceModifierInstanceDOF's constructor and Apply take a target's distance from it (AE 105692). The
 		// caster selection leaves another camera in it.
 		static REL::Relocation<RE::NiCamera**> currentCamera{ REL::RelocationID(527667, 414580) };
 		auto* const camera = RE::Main::WorldRootCamera();
