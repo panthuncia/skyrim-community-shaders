@@ -286,8 +286,8 @@ private:
 	// The scene pump's watchdog. A stopped pump is fatal, rather than keeping the last snapshot forever.
 	void WatchScenePump();
 	bool pumpLagging = false;
-	std::uint32_t pumpLagDone = 0;  // the last scene pass's frame when pumpLagSince was taken
-	std::chrono::steady_clock::time_point pumpLagSince;
+	std::uint32_t pumpLagDone = 0;   // the last scene pass's frame when pumpLagSince was taken
+	std::uint64_t pumpLagSince = 0;  // HangWatchdog::AwakeMs
 	// The settings LoadSettings read, applied to the requested toggles once they are seeded, and again at each load.
 	json savedSettings;
 	void ApplySavedSettings();

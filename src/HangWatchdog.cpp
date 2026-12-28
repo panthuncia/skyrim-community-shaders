@@ -20,6 +20,13 @@
 
 namespace HangWatchdog
 {
+	std::uint64_t AwakeMs()
+	{
+		ULONGLONG ticks = 0;  // of 100 ns
+		::QueryUnbiasedInterruptTime(&ticks);
+		return ticks / 10'000;
+	}
+
 	namespace
 	{
 		constexpr std::uint64_t kDefaultSeconds = 15;
@@ -29,22 +36,14 @@ namespace HangWatchdog
 		constexpr std::size_t kKeptReports = 6;             // older CommunityShaders-Hang-* pairs are deleted when a new one is written
 		constexpr std::uint32_t kHelperTimeoutMs = 180000;  // a dump of a large process can take a while
 
-		/** @brief Milliseconds since Windows started, without the time it slept: a sleep of the PC is not a stall. */
-		std::uint64_t Now()
-		{
-			ULONGLONG ticks = 0;  // of 100 ns
-			::QueryUnbiasedInterruptTime(&ticks);
-			return ticks / 10'000;
-		}
-
 		std::atomic<bool> started{ false };            // Start ran
 		std::atomic<bool> ignored{ false };            // Ignore ran: the process is ending
 		std::atomic<bool> watching{ false };           // its settings are read: the beats count
 		std::atomic<int> playerWaits{ 0 };             // the live PlayerWaitScopes
-		std::atomic<std::uint64_t> lastBeat{ 0 };      // Now() at the last Present; 0 before the first after Start
+		std::atomic<std::uint64_t> lastBeat{ 0 };      // AwakeMs() at the last Present; 0 before the first after Start
 		std::atomic<std::uint32_t> renderThread{ 0 };  // the thread of the last Present
 		std::uint64_t thresholdMs = kDefaultSeconds * 1000;
-		std::atomic<std::uint64_t> lastMainUpdate{ 0 };  // Now() at the last game update; 0 before the first after Start
+		std::atomic<std::uint64_t> lastMainUpdate{ 0 };  // AwakeMs() at the last game update; 0 before the first after Start
 		// The main thread and its stack's bounds, written by it before its first beat.
 		std::uint32_t mainThread = 0;
 		std::uintptr_t mainStackLow = 0, mainStackHigh = 0;
@@ -175,11 +174,11 @@ namespace HangWatchdog
 			}
 			spdlog::default_logger()->flush();
 			PruneReports(*dir);
-			const auto begin = Now();
+			const auto begin = AwakeMs();
 			std::uint32_t error = 0;
 			switch (CrashDump::RequestHangDump(a_thread, dump, text, kHelperTimeoutMs, error)) {
 			case CrashDump::HangDumpResult::Written:
-				logger::critical("[HANG] wrote {} and {} in {:.1f} s", text.filename().string(), dump.filename().string(), (Now() - begin) / 1000.0);
+				logger::critical("[HANG] wrote {} and {} in {:.1f} s", text.filename().string(), dump.filename().string(), (AwakeMs() - begin) / 1000.0);
 				break;
 			case CrashDump::HangDumpResult::Failed:
 				logger::error("[HANG] the crash dump helper could not write {} (Win32 error {}); see {} for the stacks, if written", dump.filename().string(), error,
@@ -350,18 +349,18 @@ namespace HangWatchdog
 				// makes no progress and does not present still is.
 				if (const auto progress = Progress(); progress != lastProgress) {
 					lastProgress = progress;
-					lastProgressTick = Now();
+					lastProgressTick = AwakeMs();
 				}
 				// A deactivated game is not expected to present, and its first frames back can be slow: the stall counts from when
 				// it is active again. A dialog holds the thread that draws, and the game thread too once it has to draw a frame itself.
 				// A thread that waits for its crash dump can hold up both, and may go on after it.
 				if (EngineDeactivated() || CrashDump::Writing() || playerWaits.load(std::memory_order_acquire) > 0)
-					lastExcusedTick = Now();
-				mainWatch.Check(Now(), (std::max)(lastProgressTick, lastExcusedTick));
+					lastExcusedTick = AwakeMs();
+				mainWatch.Check(AwakeMs(), (std::max)(lastProgressTick, lastExcusedTick));
 				const auto beat = (std::max)({ lastBeat.load(std::memory_order_acquire), lastProgressTick, lastExcusedTick });
 				if (lastBeat.load(std::memory_order_acquire) == 0)
 					continue;
-				const auto now = Now();
+				const auto now = AwakeMs();
 				const auto stalledMs = now > beat ? now - beat : 0;
 				if (stalledMs < kProbeMs)
 					probed = false;
@@ -447,7 +446,7 @@ namespace HangWatchdog
 	{
 		if (!watching.load(std::memory_order_acquire))
 			return;
-		const auto now = Now();
+		const auto now = AwakeMs();
 #if !defined(CS_RELEASE_PROFILE)
 		if (lastBeat.load(std::memory_order_relaxed) == 0 && testHangAt)
 			testHangAt = now + testHangAt * 1000;
@@ -468,7 +467,7 @@ namespace HangWatchdog
 	{
 		if (!watching.load(std::memory_order_acquire))
 			return;
-		const auto now = Now();
+		const auto now = AwakeMs();
 		if (lastMainUpdate.load(std::memory_order_relaxed) == 0) {
 			mainThread = GetCurrentThreadId();
 			ULONG_PTR low = 0, high = 0;
