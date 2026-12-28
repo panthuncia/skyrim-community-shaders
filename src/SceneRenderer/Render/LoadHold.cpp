@@ -49,7 +49,7 @@ namespace SceneRenderer::LoadHold
 			Idle,       // no hold
 			Closing,    // menu close kept, last loading screen iterations still present
 			Holding,    // world frames run off screen
-			Releasing,  // close posted, menu open until the UI takes it
+			Releasing,  // close on its way, menu open until the UI takes it
 		};
 
 		// The pass after the one that walked the load's cells joins the first frame's culls, so a publication whose pass took the frame
@@ -345,13 +345,19 @@ namespace SceneRenderer::LoadHold
 		void Release(const Now& a_now, const char* a_why, bool a_warn)
 		{
 			const bool menu = a_now.menu;
-			// The menu closes at the UI's next pass over its messages.
+			// The menu closes at the UI's next pass over its messages after the main thread posts the close.
 			const bool closes = menu && MenuOpenInFrame();
 			if (!MoveOn(a_now, closes ? HoldState::Releasing : HoldState::Idle))
 				return;
+			// The engine adds messages with no lock on their storage, so only its own thread posts one. A load that begins before the task
+			// runs moves the serial and keeps its own menu open.
 			if (closes)
-				if (auto* queue = RE::UIMessageQueue::GetSingleton())
-					queue->AddMessage(RE::BSFixedString(RE::LoadingMenu::MENU_NAME), RE::UI_MESSAGE_TYPE::kHide, nullptr);
+				GameThread::Write(GameWrite::kLoadingMenuClose, [serial = a_now.serial] {
+					if (Current().serial != serial)
+						return;
+					if (auto* queue = RE::UIMessageQueue::GetSingleton())
+						queue->AddMessage(RE::BSFixedString(RE::LoadingMenu::MENU_NAME), RE::UI_MESSAGE_TYPE::kHide, nullptr);
+				});
 			const double ms = MillisecondsSince(hold.begun.since);
 			const char* mode = menu ? "the loading menu kept open" : hold.begun.reentry ? "a re-entry, the presents held" :
 			                                                                              "the presents held (no loading menu)";
