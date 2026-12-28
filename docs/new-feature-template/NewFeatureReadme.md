@@ -21,7 +21,7 @@ Don't create D3D11 resources or call the D3D11 context. There is no D3D11 device
 ## 1. Copy and rename
 
 - `NewFeature.h`, `NewFeature.cpp` and `NewFeature/` go to `src/Features/`.
-- `New Feature/` goes to `features/`.
+- `New Feature/` goes to `features/`. This folder carries the display name, because the feature's package is named after it.
 - Rename the files and folders, then replace these names in them:
 
 | Template         | Yours, for example | Used for                                   |
