@@ -212,3 +212,18 @@ def test_a_builds_shipped_cache_files_reach_the_slot_and_stay_out_of_the_shared_
     lab_mod.merge_cache(lab, slot, clean=True, **QUIET)
     assert not list(lab.caches.rglob("pack"))
     assert shared_pack(lab, "s1").exists() is not cold
+
+
+def test_a_vulkan_run_does_not_cost_a_d3d12_run_its_shaders(lab):
+    a, b = lab.slot(0), lab.slot(1)
+    lab_mod.prepare_cache(lab, a, "s1", cold=False, run="r1", d3d12=True, **QUIET)
+    lab_mod.prepare_cache(lab, b, "s1", cold=False, run="r2", **QUIET)
+    compile_shader(a, text="d3d12")
+    compile_shader(b, text="vulkan")
+    assert lab_mod.merge_cache(lab, b, clean=True, **QUIET)["kept"]
+    assert lab_mod.merge_cache(lab, a, clean=True, **QUIET)["kept"]
+    assert shared_pack(lab, "s1").read_text() == "vulkan" and shared_pack(lab, "s1@d3d12").read_text() == "d3d12"
+    # A new stage's caches start from the ones for the same graphics API.
+    lab_mod.prepare_cache(lab, b, "s2", cold=False, run="r3", **QUIET)
+    lab_mod.prepare_cache(lab, a, "s2", cold=False, run="r4", d3d12=True, **QUIET)
+    assert shared_pack(lab, "s2").read_text() == "vulkan" and shared_pack(lab, "s2@d3d12").read_text() == "d3d12"

@@ -1,0 +1,21 @@
+# Exterior, interior, another exterior and back in one short run, with a picture in each.
+extends = ["base"]
+steps = """
+world-ready     console tgm
++1              console tai
++1              console tcai
++30             menu Tutorial Menu=hide
++1              console coc WhiterunDragonsreach
+world-ready+90  shot inside
++10             console coc Whiterun
+world-ready+90  shot town
++10             console coc WhiterunDragonsreach
+world-ready+90  shot inside2
++10             exit
+"""
+
+[run]
+timeout_s = 420
+
+[expect]
+reach = "world-ready"

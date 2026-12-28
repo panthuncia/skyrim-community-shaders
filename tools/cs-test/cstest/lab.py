@@ -614,9 +614,25 @@ def write_home(paths, slot, contract, prefs, plugins_off, set_ini_values, log=pr
 # <stage>.json holds the generation and the run that put it there. slot.json's cache_pending names the run whose copy is still to
 # be put back. A run leaves it when its cs-test was killed too, and the slot's next run then puts that copy back first.
 #
+# Direct3D 12 runs have a cache of their own (<stage>@d3d12): a short Vulkan run would otherwise always put its cache back while a long
+# Direct3D 12 run on the same stage compiles, and that run's shaders would be thrown away each time.
+#
 # Both functions return what they decided and why, for the run folder's cache.json.
 
 CACHE_RECORD = "cache.json"
+
+
+D3D12_CACHE = "@d3d12"  # after the stage in the name of its Direct3D 12 cache
+
+
+def cache_name(stage, d3d12):
+    """The name of a stage's shared cache for one graphics API."""
+    return stage + (D3D12_CACHE if d3d12 else "")
+
+
+def cache_owner(name):
+    """The stage a shared cache belongs to."""
+    return name.removesuffix(D3D12_CACHE)
 
 
 CACHE_FOLDER = "ShaderCacheORG"
@@ -649,10 +665,12 @@ def cache_generation(lab, stage):
 
 def newest_stage_cache(lab, exclude):
     """The stage cache a run put back last (its generation file is the newest), other than exclude's, of the same kind of build
-    (only ours has a v3 store); None without one."""
-    ours = not foreign_build(lab, exclude)
+    (only ours has a v3 store), one for the same graphics API if there is any; None without one."""
+    ours = not foreign_build(lab, cache_owner(exclude))
     states = [state for state in lab.caches.glob("*.json")
               if state.stem != exclude and (lab.caches / state.stem).is_dir() and (lab.caches / state.stem / "v3").is_dir() == ours]
+    same = [state for state in states if state.stem.endswith(D3D12_CACHE) == exclude.endswith(D3D12_CACHE)]
+    states = same or states
     if not states:
         return None
     return lab.caches / max(states, key=lambda state: state.stat().st_mtime).stem
@@ -664,7 +682,7 @@ def cache_seed(lab, stage):
     if newest:
         put_back = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(lab.stage_cache(newest.name)[1].stat().st_mtime))
         return newest, f"the stage cache put back last ({put_back}, generation {cache_generation(lab, newest.name)})"
-    if foreign_build(lab, stage):
+    if foreign_build(lab, cache_owner(stage)):
         return None, "a build without the render graph, and no other stage has a cache of that kind: empty"
     if lab.cache.exists():
         return lab.cache, "no other stage has a cache: the first shared one"
@@ -709,7 +727,7 @@ def recover_cache(lab, slot, log=print):
     return {"run": run, **end}
 
 
-def prepare_cache(lab, slot, stage, cold, log=print, run=None, keep=True):
+def prepare_cache(lab, slot, stage, cold, log=print, run=None, keep=True, d3d12=False):
     """Before a run: the slot's cache from the stage's shared one (or empty for a cold run). run names the run, and keep says
     whether its copy goes back afterwards."""
     record = {"stage": stage, "slot": slot.number}
@@ -717,6 +735,7 @@ def prepare_cache(lab, slot, stage, cold, log=print, run=None, keep=True):
     if recovered:
         record["recovered"] = recovered
     slot.set_state(cache_folder=cache_folder(lab, stage))
+    stage = cache_name(stage, d3d12)
     if cold:
         slot.set_state(cache=-1, cache_stage=None, cache_run=None, cache_pending=None)
         if slot.cache.exists():

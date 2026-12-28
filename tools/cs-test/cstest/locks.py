@@ -65,15 +65,23 @@ class Lock:
                     time.sleep(0.2)
                     owner = self.owner()
                     if owner is None:
-                        self.path.unlink(missing_ok=True)
+                        self._remove()
                         continue
                 if owner.get("pid") == os.getpid():
                     raise LockError(f"{self.path} is already held by this process ({owner.get('command', '')})")
                 if not self.is_live(owner, alive):
                     log(f"Taking over a stale lock {self.path.name} from PID {owner.get('pid')} ({owner.get('command', '')})")
-                    self.path.unlink(missing_ok=True)
+                    self._remove()
                     continue
                 return False
+
+    def _remove(self):
+        """Removes a stale file. Windows refuses while another run has the file open to read or remove it; the caller's
+        loop then looks again, and stops when that run took the lock."""
+        try:
+            self.path.unlink(missing_ok=True)
+        except PermissionError:
+            time.sleep(0.1)
 
     def acquire(self, wait_s=0, alive=procs.alive, log=print, poll_s=2):
         deadline = time.monotonic() + wait_s
