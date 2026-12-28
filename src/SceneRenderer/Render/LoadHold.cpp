@@ -118,8 +118,9 @@ namespace SceneRenderer::LoadHold
 			a_start.serial = next.serial;
 			newest = a_start;
 			started.Publish(std::make_shared<const Start>(a_start));
+			// The hold first: the render side, ending the last one's comparison, takes the wish back and then looks for a hold.
+			current.store(next, std::memory_order_seq_cst);
 			SceneCoverage::Want(true);
-			current.store(next, std::memory_order_release);
 			Testing::Holds::SetLoad(true);
 		}
 

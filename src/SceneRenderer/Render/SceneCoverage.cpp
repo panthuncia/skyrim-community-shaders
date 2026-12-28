@@ -24,7 +24,7 @@ namespace SceneRenderer::SceneCoverage
 		}
 	}
 
-	void Want(bool a_wanted) { wanted.store(a_wanted, std::memory_order_release); }
+	void Want(bool a_wanted) { wanted.store(a_wanted, std::memory_order_seq_cst); }
 
 	bool Wanted() { return wanted.load(std::memory_order_acquire); }
 
