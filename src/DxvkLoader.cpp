@@ -1,6 +1,8 @@
 #include "DxvkLoader.h"
 
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Utils/FileSystem.h"
+#include "Utils/Logging.h"
 
 #include <filesystem>
 
@@ -22,7 +24,7 @@ namespace DxvkLoader
 				return "<no module>";
 			wchar_t buf[MAX_PATH]{};
 			const DWORD n = ::GetModuleFileNameW(owner, buf, MAX_PATH);
-			return n ? std::filesystem::path(std::wstring(buf, n)).filename().string() : "<unknown module>";
+			return n ? Util::PathHelpers::ToUtf8(std::filesystem::path(std::wstring(buf, n)).filename()) : "<unknown module>";
 		}
 
 		/**
@@ -97,22 +99,26 @@ namespace DxvkLoader
 			}
 			if (const auto logDir = logger::log_directory())
 				::SetEnvironmentVariableW(L"DXVK_LOG_PATH", logDir->wstring().c_str());
+			// path::string() throws on a letter the ANSI code page doesn't have.
+			const auto dirText = Util::PathHelpers::ToUtf8(dir);
 			const auto dxgiPath = (dir / L"dxvk_dxgi.dll").wstring();
 			const auto d3d11Path = (dir / L"dxvk_d3d11.dll").wstring();
 			// dxvk_d3d11.dll imports dxvk_dxgi.dll by base name.
 			if (!::LoadLibraryExW(dxgiPath.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) {
-				logger::error("[DXVK] other plugins' device: dxvk_dxgi.dll did not load from '{}' (error {})", dir.string(), ::GetLastError());
+				logger::error("[DXVK] other plugins' device: dxvk_dxgi.dll did not load from '{}' (error {})", dirText, ::GetLastError());
 				return nullptr;
 			}
 			const HMODULE module = ::LoadLibraryExW(d3d11Path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
 			if (!module) {
-				logger::error("[DXVK] other plugins' device: dxvk_d3d11.dll did not load from '{}' (error {})", dir.string(), ::GetLastError());
+				logger::error("[DXVK] other plugins' device: dxvk_d3d11.dll did not load from '{}' (error {})", dirText, ::GetLastError());
 				return nullptr;
 			}
 			// A plugin that passes an engine handle to the device's contexts gets null in its place (a native handle wraps nothing).
 			if (const auto resolver = reinterpret_cast<void(__stdcall*)(IUnknown * (__stdcall*)(IUnknown*))>(ResolveExport(module, "dxvkSetForeignObjectResolver")))
 				resolver(&ResolveForeignObject);
-			logger::info("[DXVK] loaded from '{}' for other plugins' D3D11 device on the native Vulkan device", dir.string());
+			else
+				logger::error("[DXVK] dxvk_d3d11.dll in '{}' has no dxvkSetForeignObjectResolver, so it is not the one this version ships: a plugin that passes it an engine object can crash", dirText);
+			logger::info("[DXVK] loaded from '{}' for other plugins' D3D11 device on the native Vulkan device", dirText);
 			return module;
 		}();
 		return s_module;
