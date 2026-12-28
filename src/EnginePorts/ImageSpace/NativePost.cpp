@@ -842,8 +842,7 @@ namespace RenderGraph::Engine::ImageSpace
 					ResetAlphaBlend();
 				// Get hit's base Render gives its blur (effect 10) its own flag, which stays for the full-screen blur's next draw of it.
 				if (a_slot == 7)
-					if (auto* manager = RE::ImageSpaceManager::GetSingleton(); manager && 10 < manager->effects.free_idx() && manager->effects[10])
-						Field<bool>(reinterpret_cast<std::uintptr_t>(manager->effects[10]), 0x88) = r.frame.getHitDynamic;
+					r.hitBlurDynamic = r.frame.getHitDynamic;
 				// Refraction's Render (AE 107744) clears the flags refraction geometry sets, which its IsActive reads.
 				if (a_slot == 1) {
 					g.refractionDrawn[0] = false;
@@ -1057,6 +1056,8 @@ namespace RenderGraph::Engine::ImageSpace
 			static_cast<GameInputs&>(f) = block->inputs;
 			if (!f.read)
 				return;
+			if (r.hitBlurDynamic)
+				f.slotBlurDynamic[1] = *r.hitBlurDynamic;
 			// The engine can make these late, and their passes need a build with them: EffectOf raises the shape at the first sight.
 			for (const auto effect : { f.radialEffect, f.worldMapEffect })
 				if (effect >= 0)

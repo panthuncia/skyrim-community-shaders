@@ -20,6 +20,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -157,6 +158,8 @@ namespace RenderGraph::Engine::ImageSpace
 			// Main::RenderWorld's camera test for the full-screen blur, kept by CS per render (StepBlurCamera).
 			std::array<float, 3> blurRotation{}, blurPosition{};
 			bool blurMoved = false;
+			// The flag get hit last gave the blur it shares with the full-screen blur (radius 2). None until get hit draws: the engine's holds.
+			std::optional<bool> hitBlurDynamic;
 		};
 		/**
 		* @brief The save screenshot's copy. Its request numbers are the snapshot's save screenshot counts. Render owner, but for Completed,
