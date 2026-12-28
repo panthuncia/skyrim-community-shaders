@@ -101,7 +101,7 @@ namespace
 	{
 		const auto mean = Measure(a_job.resourcePath, a_job.linearLighting);
 		if (!mean)
-			logger::warn("[Physical Sky] Cannot read moon texture '{}'; its disc falls back to vanilla brightness", a_job.resourcePath);
+			logger::warn("[PhysicalSky] Cannot read moon texture '{}'; its disc falls back to vanilla brightness", a_job.resourcePath);
 		Cache().finished.Push({ std::move(a_job), mean });
 	}
 }

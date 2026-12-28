@@ -2166,7 +2166,7 @@ namespace
 void EditorWindow::DropForms()
 {
 	if (HasUnsavedChanges())
-		logger::warn("[CS Editor] the game loads its data again: unsaved changes are lost");
+		logger::warn("[CSEditor] the game loads its data again: unsaved changes are lost");
 	open = false;
 	promptedTool = nullptr;
 	toolPromptProceed = nullptr;

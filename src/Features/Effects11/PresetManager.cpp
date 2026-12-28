@@ -139,7 +139,7 @@ void PresetManager::DiscoverPresets()
 	discovered = true;
 	EnsureDefaultSelection();
 
-	logger::info("[Effects11] Discovered {} preset(s); active='{}'",
+	logger::info("[EFFECTS11] Discovered {} preset(s); active='{}'",
 		presets.size(), FormatPresetIdForLog(activePresetId));
 }
 
@@ -203,16 +203,16 @@ bool PresetManager::SetActivePreset(const std::string& id)
 
 	const auto* preset = FindPreset(id);
 	if (!preset) {
-		logger::warn("[Effects11] Unknown preset id '{}'", FormatPresetIdForLog(id));
+		logger::warn("[EFFECTS11] Unknown preset id '{}'", FormatPresetIdForLog(id));
 		return false;
 	}
 	if (!preset->valid) {
-		logger::warn("[Effects11] Cannot activate invalid preset '{}': {}", preset->displayName, preset->invalidReason);
+		logger::warn("[EFFECTS11] Cannot activate invalid preset '{}': {}", preset->displayName, preset->invalidReason);
 		return false;
 	}
 
 	activePresetId = id;
-	logger::info("[Effects11] Active preset set to '{}'", FormatPresetIdForLog(id));
+	logger::info("[EFFECTS11] Active preset set to '{}'", FormatPresetIdForLog(id));
 	return true;
 }
 
@@ -241,7 +241,7 @@ bool PresetManager::SwitchPreset(const std::string& id, bool saveCurrent)
 	if (saveCurrent) {
 		// Switching reloads from disk, so a failed write would lose its edits
 		if (const auto* current = FindPreset(activePresetId); current && current->valid && !Overlays::Manager::GetSingleton().SavePreset()) {
-			logger::error("[Effects11] Preset switch stopped: the preset or an overlay could not be saved");
+			logger::error("[EFFECTS11] Preset switch stopped: the preset or an overlay could not be saved");
 			return false;
 		}
 	}
@@ -267,7 +267,7 @@ bool PresetManager::CanExportActivePreset() const
 bool PresetManager::ExportActivePresetTo(const std::filesystem::path& destRoot, bool saveCurrent)
 {
 	if (destRoot.empty()) {
-		logger::error("[Effects11] Export failed: destination root is empty");
+		logger::error("[EFFECTS11] Export failed: destination root is empty");
 		return false;
 	}
 
@@ -276,27 +276,27 @@ bool PresetManager::ExportActivePresetTo(const std::filesystem::path& destRoot, 
 
 	const auto* current = FindPreset(activePresetId);
 	if (!current || !current->valid) {
-		logger::error("[Effects11] Export failed: active preset '{}' is missing or invalid",
+		logger::error("[EFFECTS11] Export failed: active preset '{}' is missing or invalid",
 			FormatPresetIdForLog(activePresetId));
 		return false;
 	}
 
 	if (saveCurrent && !Overlays::Manager::GetSingleton().SavePreset()) {
-		logger::error("[Effects11] Export failed: the preset or an overlay could not be saved");
+		logger::error("[EFFECTS11] Export failed: the preset or an overlay could not be saved");
 		return false;
 	}
 
 	const auto sourceRoot = GetActivePresetRoot();
 	std::string sourceReason;
 	if (!ValidateLibraryPreset(sourceRoot, sourceReason)) {
-		logger::error("[Effects11] Export failed: active preset root '{}' is invalid ({})",
+		logger::error("[EFFECTS11] Export failed: active preset root '{}' is invalid ({})",
 			Util::PathHelpers::ToUtf8(sourceRoot), sourceReason);
 		return false;
 	}
 
 	std::error_code ec;
 	if (std::filesystem::equivalent(sourceRoot, destRoot, ec)) {
-		logger::info("[Effects11] Export skipped copy; '{}' is already the active preset root", Util::PathHelpers::ToUtf8(destRoot));
+		logger::info("[EFFECTS11] Export skipped copy; '{}' is already the active preset root", Util::PathHelpers::ToUtf8(destRoot));
 		return true;
 	}
 
@@ -312,14 +312,14 @@ bool PresetManager::ExportActivePresetTo(const std::filesystem::path& destRoot, 
 
 	std::filesystem::copy_file(srcIni, destIni, std::filesystem::copy_options::overwrite_existing, ec);
 	if (ec) {
-		logger::error("[Effects11] Export failed copying '{}': {}", Util::PathHelpers::ToUtf8(srcIni), ec.message());
+		logger::error("[EFFECTS11] Export failed copying '{}': {}", Util::PathHelpers::ToUtf8(srcIni), ec.message());
 		return false;
 	}
 
 	std::filesystem::copy(srcSeries, destSeries,
 		std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, ec);
 	if (ec) {
-		logger::error("[Effects11] Export failed copying '{}': {}", Util::PathHelpers::ToUtf8(srcSeries), ec.message());
+		logger::error("[EFFECTS11] Export failed copying '{}': {}", Util::PathHelpers::ToUtf8(srcSeries), ec.message());
 		return false;
 	}
 
@@ -329,16 +329,16 @@ bool PresetManager::ExportActivePresetTo(const std::filesystem::path& destRoot, 
 		std::filesystem::copy_file(srcLocal, destRoot / "enblocal.ini",
 			std::filesystem::copy_options::overwrite_existing, ec);
 		if (ec)
-			logger::warn("[Effects11] Export could not copy enblocal.ini: {}", ec.message());
+			logger::warn("[EFFECTS11] Export could not copy enblocal.ini: {}", ec.message());
 	}
 
 	std::string destReason;
 	if (!ValidateLibraryPreset(destRoot, destReason)) {
-		logger::error("[Effects11] Export wrote an invalid layout at '{}': {}", Util::PathHelpers::ToUtf8(destRoot), destReason);
+		logger::error("[EFFECTS11] Export wrote an invalid layout at '{}': {}", Util::PathHelpers::ToUtf8(destRoot), destReason);
 		return false;
 	}
 
-	logger::info("[Effects11] Exported active preset '{}' to '{}'",
+	logger::info("[EFFECTS11] Exported active preset '{}' to '{}'",
 		FormatPresetIdForLog(activePresetId), Util::PathHelpers::ToUtf8(destRoot));
 	return true;
 }
