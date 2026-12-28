@@ -23,13 +23,13 @@ How to check a change to DCLF, the scene renderer: its switches, the parity chec
 
 The ones to know first:
 
-| Switch                      | Effect                                                                                                                                                           |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CS_DCLF_PARITY=1`          | [Parity checks](#parity-checks)                                                                                                                                  |
-| `CS_DCLF_STATS=1`           | The full report every 300 frames. `CS_DCLF_PASS_STATS` adds counts per pass, `CS_DCLF_PROFILE` times of the scene phases (and slows them)                        |
-| `CS_DCLF_RELEASE_GUARD=1`   | Counts engine objects whose last reference is dropped on DCLF's threads. Their destructors can take a collision object out of Havok's world, which crashes there |
-| `CS_DCLF_STAGE_DUMP=<dir>`  | The compile inputs of every shader stage, to compile them outside the game                                                                                       |
-| `CS_DCLF_PORTAL_DUMP=1`     | The lines below                                                                                                                                                  |
+| Switch                     | Effect                                                                                                                                                           |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CS_DCLF_PARITY=1`         | [Parity checks](#parity-checks)                                                                                                                                  |
+| `CS_DCLF_STATS=1`          | The full report every 300 frames. `CS_DCLF_PASS_STATS` adds counts per pass, `CS_DCLF_PROFILE` times of the scene phases (and slows them)                        |
+| `CS_DCLF_RELEASE_GUARD=1`  | Counts engine objects whose last reference is dropped on DCLF's threads. Their destructors can take a collision object out of Havok's world, which crashes there |
+| `CS_DCLF_STAGE_DUMP=<dir>` | The compile inputs of every shader stage, to compile them outside the game                                                                                       |
+| `CS_DCLF_PORTAL_DUMP=1`    | The lines below                                                                                                                                                  |
 
 ### Portal dump lines
 
@@ -66,12 +66,12 @@ harmless.
 
 `CS_DCLF_PARITY=1` runs these:
 
-| Check                                   | Compares                                                                           | A fault's tag                                                                                                                                                                                       |
-| --------------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Set parity (`SetParity.cpp`)            | The set of objects with what the GPU drew, read back some frames later             | `<- SET PARITY`: drawn by nobody, drawn outside the set, or in only one of depth and colour. `<- FADE`: rejected by the fade test while the engine shows it. `<- CLAIMS`: claims and members differ |
-| Plain buckets (`SetClassParity.cpp`)    | Each drawn sequence with its object's set indices and the bucket it was drawn in   | `<- PLAIN BUCKETS`; `<- BUCKET DROP`: a draw was dropped                                                                                                                                            |
-| Kept stores (`KeptChecks.cpp`)          | Records, draws and bounds that are kept, with ones computed again. Every 60 frames | `<- DIFFER`; `<- UNSAMPLED`: an object whose shading row nobody wrote                                                                                                                               |
-| Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame            | `<- MIRROR`: a change that no hook reported                                                                                                                                                         |
+| Check                                   | Compares                                                                           | A fault's tag                                                                                                                                                                                                                                                                                                                 |
+| --------------------------------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Set parity (`SetParity.cpp`)            | The set of objects with what the GPU drew, read back some frames later             | `<- SET PARITY`: drawn by nobody, drawn outside the set, or in only one of depth and colour. `<- FADE`: rejected by the fade test while the engine shows it. `<- CLAIMS`: claims and members differ. `<- WRONG CULLS`: the GPU rejected what its own query has in view. `<- LOST PLACE`: a placed object's row is empty again |
+| Plain buckets (`SetClassParity.cpp`)    | Each drawn sequence with its object's set indices and the bucket it was drawn in   | `<- PLAIN BUCKETS`; `<- BUCKET DROP`: a draw was dropped                                                                                                                                                                                                                                                                      |
+| Kept stores (`KeptChecks.cpp`)          | Records, draws and bounds that are kept, with ones computed again. Every 60 frames | `<- DIFFER`; `<- UNSAMPLED`: an object whose shading row nobody wrote                                                                                                                                                                                                                                                         |
+| Mirror parity (`SceneMirrorParity.cpp`) | A slice of the engine's live objects with the scene mirror, every frame            | `<- MIRROR`: a change that no hook reported                                                                                                                                                                                                                                                                                   |
 
 Reading a log:
 

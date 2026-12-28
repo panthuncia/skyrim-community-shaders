@@ -64,7 +64,7 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 		const auto tickets = FrameDriver::Get().TakeTicketCounts();
 		logger::info(
 			"[DCLF] frame-start tickets: {} made, {} retired unused, {} renders whose ticket's "
-			"scene was not adopted (no DCLF draws), {} scenes handed on from a ticket no render took; of the scenes a retired ticket never handed "
+			"scene was not adopted yet (they drew the scene adopted before), {} scenes handed on from a ticket no render took; of the scenes a retired ticket never handed "
 			"on, {} went back to the post and {} were let go for a newer one",
 			tickets.made, tickets.unrendered, tickets.unpaired, tickets.carried, tickets.returned, tickets.released);
 	}

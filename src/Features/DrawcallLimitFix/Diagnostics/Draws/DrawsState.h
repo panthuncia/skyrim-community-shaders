@@ -54,6 +54,11 @@ namespace DCLF::Diagnostics
 			HeldTables<"draw check readback"> tables;
 			// Frustum stamps, and per member whether its live bound is inside the depth frustum. Culling must not reject one inside.
 			std::vector<std::uint32_t> frustumWords;
+			// The queries the GPU's cull answered, by object (PortalQueries.hlsli): the bound, program and flags it really used.
+			std::vector<std::uint32_t> queries;
+			std::array<float, 16> cullViewProj{};
+			// The draws were built from an older scene than the frame's, whose claims say nothing of them.
+			bool otherTables = false;
 			std::vector<std::uint8_t> inView;
 			std::vector<std::array<float, 4>> bound;
 			// The walk's portal program words. A rejection in view is judged again on the CPU against them.
@@ -80,9 +85,12 @@ namespace DCLF::Diagnostics
 			std::uint32_t gapsInView = 0, gapsNew = 0, gapsAfterOutside = 0, gapsBeforeOutside = 0;
 			// Members rejected with their live bound in view, by frustum and by fade, and how many were skinned.
 			std::uint32_t rejectedInView = 0, fadeHiddenInView = 0, skinnedInView = 0, inViewSamples = 0, fadeSamples = 0;
-			// The frustum's in-view rejections judged again on the CPU with this frame's program words.
-			// Each is culled there too, in view there and flagged, in view by the newer preprocessed flags, or unjudged.
-			std::uint32_t programCulled = 0, programInView = 0, programPreprocessed = 0, programUnjudged = 0;
+			// The frustum's in-view rejections judged again on the CPU with the GPU's queries and this frame's program words.
+			// Each is culled there too, in view there and flagged, of an object with no place yet, or unjudged.
+			std::uint32_t programCulled = 0, programInView = 0, notPlaced = 0, programUnjudged = 0;
+			// Members whose row had a place and is empty again.
+			std::uint32_t lostPlace = 0, lostPlaceSamples = 0;
+			std::uint32_t otherTables = 0;  // frames with SetParityFrame::otherTables
 			// Fade-rejected in view while the engine (still culling the root) has its node fully faded in.
 			// Main claims outside the set are drawn by nobody. Unclaimed members are drawn twice.
 			std::uint32_t claimedOutside = 0, unclaimedMembers = 0, claimSamples = 0;
@@ -94,6 +102,7 @@ namespace DCLF::Diagnostics
 			std::uint8_t last = 0;
 			// The current culled run. drawnBy is 1 for outside the set, 2 for DCLF.
 			std::uint8_t run = 0, runClass = 0, runVerdict = 0, runInView = 0, drawnBy = 0, runDrawnBy = 0;
+			bool placed = false;  // its row had a place since it became resident
 		};
 		ankerl::unordered_dense::map<const RE::BSGeometry*, GapHistory> gapHistory;
 

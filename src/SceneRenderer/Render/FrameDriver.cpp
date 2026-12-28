@@ -585,8 +585,8 @@ namespace SceneRenderer
 		const Snapshot::EngineReads::FrameStartScope frameStartReads;
 		const auto& t = *ticket;
 		const bool first = !t.rendered.exchange(true, std::memory_order_acq_rel);
-		// The render draws DCLF's work only when the frame revision adopted the publication the ticket installed. A routed render whose
-		// ticket's fragment was held for a revision still in preparation, or dropped, draws none.
+		// Whether the frame revision adopted the publication the ticket installed. A ticket's fragment can be held for a revision still in
+		// preparation, or dropped. The render then draws the scene adopted before, whose slots stay its own while it is held.
 		const bool paired = AdoptedSequence() == t.publication;
 		if (!paired)
 			ticketsUnpaired.fetch_add(1, std::memory_order_relaxed);
