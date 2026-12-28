@@ -26,8 +26,8 @@ namespace SceneRenderer::GeometryPort
 
 		static_assert(std::is_same_v<FrameLighting, std::array<float, 24>>);
 
-		// Address Library ids SetupGeometry (AE 0x1414dd040) reads.
-		constexpr Engine::Offset kVec3NormalizeImport{ { 417053 }, { 228300 } };  // D3DXVec3Normalize's IAT slot (the thunk at 0x14153d3da)
+		// Address Library ids SetupGeometry (AE 107300) reads.
+		constexpr Engine::Offset kVec3NormalizeImport{ { 417053 }, { 228300 } };  // D3DXVec3Normalize's IAT slot (the thunk at AE 109818)
 		constexpr std::size_t kImageSpaceHdr = 0xe0;
 		constexpr std::size_t kBSLightNiLight = 0x48;  // BSLight -> NiLight*
 		constexpr std::size_t kNiLightFade = 0x134;
@@ -42,8 +42,8 @@ namespace SceneRenderer::GeometryPort
 
 		/**
 		 * @brief Whether SSE Engine Fixes' BSLightingAmbientSpecular fix is in SetupGeometry. The fix jmp5s over the Specular test
-		 * `test dword [r13+0x94], 0x200` (41 F7 85 94 00 00 00 00 02 00 00), at a build-dependent offset, AE 1.6.1170 0x1414de2b1.
-		 * It then copies the ambient specular at 0x14203315c into PerGeometry PS 6. Found by the instruction: the whole test means absent,
+		 * `test dword [r13+0x94], 0x200` (41 F7 85 94 00 00 00 00 02 00 00), at a build-dependent offset: AE 107300 + 0x1271 on 1.6.1170.
+		 * It then copies the ambient specular at AE 390997 into PerGeometry PS 6. Found by the instruction: the whole test means absent,
 		 * the jmp5 plus the test's last six bytes means present. Checked after load, since SKSE plugins patch at load.
 		 */
 		bool AmbientSpecularFixInstalled()
@@ -143,7 +143,7 @@ namespace SceneRenderer::GeometryPort
 		const auto* imageSpace = Global<const std::byte* const>(Engine::Address::kImageSpaceManager);
 		if (light && imageSpace) {
 			frame.sun = true;
-			// DirLightColor (0x1414dd5d5): the fade times the HDR multiplier, then each channel.
+			// DirLightColor (AE 107300 + 0x595): the fade times the HDR multiplier, then each channel.
 			const float fade = At<const float>(light, kNiLightFade);
 			const float scale = fade * (a_hdr ? *a_hdr : At<const float>(imageSpace, kImageSpaceHdr));
 			const auto& linearLighting = globals::features::linearLighting;
@@ -157,7 +157,7 @@ namespace SceneRenderer::GeometryPort
 			frame.dirLightColor[0] = colour.red;
 			frame.dirLightColor[1] = colour.green;
 			frame.dirLightColor[2] = colour.blue;
-			// DirLightDirection (0x1414dd622): the direction negated with a sign flip (xorps 0x141ad3130; SE's multiply by -1.0 gives the same bits),
+			// DirLightDirection (AE 107300 + 0x5e2): the direction negated with a sign flip (xorps AE 187065; SE's multiply by -1.0 gives the same bits),
 			// then normalized through the engine's own D3DXVec3Normalize import, so the bits match on this machine.
 			const float negated[3] = { -At<const float>(light, kNiLightDirection), -At<const float>(light, kNiLightDirection + 4),
 				-At<const float>(light, kNiLightDirection + 8) };
@@ -166,7 +166,7 @@ namespace SceneRenderer::GeometryPort
 			normalize(frame.dirLightDirection, negated);
 		}
 
-		// DirectionalAmbient (0x1414dd957): row r is the 3x3's row r with the column's entry r (floats 9-11) as w.
+		// DirectionalAmbient (AE 107300 + 0x917): row r is the 3x3's row r with the column's entry r (floats 9-11) as w.
 		std::optional<::LinearLighting::EngineAmbient> engineAmbient;
 		if (a_units == Units::Engine)
 			engineAmbient = globals::features::linearLighting.GetEngineAmbient();
@@ -178,12 +178,12 @@ namespace SceneRenderer::GeometryPort
 			frame.directionalAmbient[r * 4 + 3] = ambient[9 + r];
 		}
 
-		// SSRParams.xyz (0x1414de283): x, then y + x, then the auxiliary-target switch. addss gives the same bits either way round.
+		// SSRParams.xyz (AE 107300 + 0x1243): x, then y + x, then the auxiliary-target switch. addss gives the same bits either way round.
 		frame.ssrParams[0] = Global<const float>(kSsrX);
 		frame.ssrParams[1] = Global<const float>(kSsrY) + Global<const float>(kSsrX);
 		frame.ssrParams[2] = Global<const float>(kSsrAuxiliary);
 
-		// The world map rows (FUN_140e53b10: a float4 copy each).
+		// The world map rows (AE 77477: a float4 copy each).
 		std::memcpy(frame.worldMapVS, &Global<const float>(kWorldMapVS), sizeof(frame.worldMapVS));
 		std::memcpy(frame.worldMapPS, &Global<const float>(kWorldMapPS), sizeof(frame.worldMapPS));
 
@@ -205,15 +205,15 @@ namespace SceneRenderer::GeometryPort
 
 		WriteFrameValues(raw, a_frame, a_out);
 
-		// NumLightNumShadowLight.xy (0x1414dda7c): the raw technique's light counts in bits 3-5 and 6-8. Both point light arrays are then zeroed.
-		// The point light routine (FUN_1414df650) only runs for a light count above 0, so ShadowLightMaskSelect stays unwritten.
+		// NumLightNumShadowLight.xy (AE 107300 + 0xa3c): the raw technique's light counts in bits 3-5 and 6-8. Both point light arrays are then zeroed.
+		// The point light routine (AE 107313) only runs for a light count above 0, so ShadowLightMaskSelect stays unwritten.
 		float* counts = VariableAt(a_out.ps, psLayout, kPSNumLights);
 		counts[0] = static_cast<float>(static_cast<std::int32_t>((raw >> 3) & 7));
 		counts[1] = static_cast<float>(static_cast<std::int32_t>((raw >> 6) & 7));
 		for (const std::uint32_t v : { kPSPointLightPosition, kPSPointLightColor })
 			std::fill_n(VariableAt(a_out.ps, psLayout, v), psLayout.size[v], 0.0f);
 
-		// The world map rows (0x1414de0b1), WorldMap passes only.
+		// The world map rows (AE 107300 + 0x1071), WorldMap passes only.
 		if (raw & kWorldMap) {
 			std::memcpy(VariableAt(a_out.vs, vsLayout, kVSWorldMapOverlay), a_frame.worldMapVS, sizeof(a_frame.worldMapVS));
 			std::memcpy(VariableAt(a_out.ps, psLayout, kPSWorldMapOverlay), a_frame.worldMapPS, sizeof(a_frame.worldMapPS));

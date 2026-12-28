@@ -163,7 +163,7 @@ namespace SceneRenderer::PlacementRows
 		V up = a_camera.up, right = a_camera.right;
 		bool turned = true;
 		if (a_mode == 3 || a_mode == 4) {
-			// FUN_140d3f240: the axes turned by the rotation taking toward onto the direction from the pivot to the camera.
+			// AE 71062: the axes turned by the rotation taking toward onto the direction from the pivot to the camera.
 			V d{ a_camera.eye.x - a_pivot.x, a_camera.eye.y - a_pivot.y, a_camera.eye.z - a_pivot.z };
 			const float lengthSq = d.y * d.y + d.x * d.x + d.z * d.z;
 			if (lengthSq < kNear) {
@@ -254,7 +254,7 @@ namespace SceneRenderer::PlacementRows
 		if (const auto* skin = a_geometry.GetGeometryRuntimeData().skinInstance.get())
 			BonesUnder(*chain.front().first, *skin, bones, bound);
 		auto rows = std::make_shared<TurnRows>(4 * (chain.size() + 1) + 6 * bones.size());
-		// The outermost node's base as 0x140d3e650 rebuilds it before turning.
+		// The outermost node's base as AE 71061 rebuilds it before turning.
 		const auto* outermost = chain.back().first;
 		StoreRows(outermost->parent ? outermost->parent->world * outermost->local : outermost->local, rows->data());  // lifetime-ok: as above
 		auto* next = rows->data() + 3 * (chain.size() + 1);

@@ -190,7 +190,7 @@ namespace SceneRenderer
 		 */
 		bool Evaluate(const MaterialSnapshot& a_snapshot, std::uint32_t a_passDescriptor, const MaterialFrame& a_frame, MaterialRecord& a_out);
 
-		/** @brief Vanilla BSLightingShader::SetupMaterial (1414dc310) for the vanilla material classes. */
+		/** @brief Vanilla BSLightingShader::SetupMaterial (AE 107298) for the vanilla material classes. */
 		bool EvaluateVanilla(const MaterialSnapshot& a_snapshot, std::uint32_t a_passDescriptor, const VanillaFrame& a_frame, MaterialRecord& a_out);
 		/** @brief The vanilla classes' texture field offsets. Sets a_count rather than adding to it. */
 		void VanillaTextureFields(const RE::BSShaderMaterial& a_material, std::uint16_t* a_out, std::uint32_t& a_count);

@@ -274,7 +274,7 @@ namespace SceneRenderer
 	{
 		DXGI_FORMAT colour = DXGI_FORMAT_UNKNOWN;
 		DXGI_FORMAT depth = DXGI_FORMAT_UNKNOWN;
-		// Second colour attachment for first-person motion vectors (FUN_1414cb6d0 slot 1). Unknown means one attachment.
+		// Second colour attachment for first-person motion vectors (AE 107129 slot 1). Unknown means one attachment.
 		DXGI_FORMAT colour2 = DXGI_FORMAT_UNKNOWN;
 
 		bool operator==(const ForwardTargets&) const = default;

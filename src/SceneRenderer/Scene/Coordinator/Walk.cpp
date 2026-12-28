@@ -505,7 +505,7 @@ namespace SceneRenderer::Scene
 		if (leaf.AlphaTesting())
 			object.flags |= kObjectAlphaTest | (static_cast<std::uint32_t>(leaf.alpha->threshold) << kObjectAlphaThresholdShift) |
 			                (leaf.AlphaBlending() ? kObjectAlphaBlended : 0u);
-		// FrameValues runs the engine's palette update itself (AE FUN_140e4ff90), which sizes the palette by the bone count.
+		// FrameValues runs the engine's palette update itself (AE 77461), which sizes the palette by the bone count.
 		// So the block is placed by that count here.
 		if (r.boneRows) {
 			timer.Add(BuildPart::Record);
@@ -688,7 +688,7 @@ namespace SceneRenderer::Scene
 	std::uint32_t Coordinator::ResolveGeometrySlot(const SceneCapture::GeometryRecord& a_geometry, PartTimer& a_timer)
 	{
 		// A palette geometry draws its class's geometry slot, vertices pulled from its palette block: a particle system the renderer's
-		// own quads (FUN_1414f2ad0 type 1). One slot per capacity bucket, keyed by a DCLF address.
+		// own quads (AE 107637 type 1). One slot per capacity bucket, keyed by a DCLF address.
 		const auto itemClass = !a_geometry.mesh && a_geometry.particles.palette ? Extensions::GeometryTypeContributionOf(a_geometry.type).itemClass :
 		                                                                          Api::FrameValueItemClass::None;
 		if (itemClass != Api::FrameValueItemClass::None) {
@@ -735,7 +735,7 @@ namespace SceneRenderer::Scene
 
 	std::uint32_t Coordinator::ResolveEntryRangeSlots(const SceneCapture::GeometryRecord& a_geometry, const std::vector<Api::EntryRange>& a_ranges, PartTimer& a_timer)
 	{
-		// As the engine draws it (FUN_1414f2ad0 type 8), DrawIndexed per range.
+		// As the engine draws it (AE 107637 type 8), DrawIndexed per range.
 		if (!a_geometry.rendererData || a_ranges.empty())
 			return Tables::kSlotFree;
 		std::uint32_t first = Tables::kSlotFree, previous = Tables::kSlotFree;
@@ -772,11 +772,11 @@ namespace SceneRenderer::Scene
 
 	std::uint32_t Coordinator::ResolveLayerGeometrySlot(const SceneCapture::GeometryRecord& a_geometry, PartTimer& a_timer)
 	{
-		// The engine draws every pass of a skinned shape by its skin's partitions (BSBatchRenderer::RenderPassImmediately, AE 0x1414f3dc0,
+		// The engine draws every pass of a skinned shape by its skin's partitions (BSBatchRenderer::RenderPassImmediately, AE 107644,
 		// and NiSkinPartition::Unk_25), a layer's too: it covers the whole shape.
 		if (a_geometry.mesh)
 			return ResolveGeometrySlot(a_geometry, a_timer);
-		// Any other shape as the engine's hint-12 draw (FUN_140e465d0): the second index list (altIndexBuffer) as R16, from index 0.
+		// Any other shape as the engine's hint-12 draw (AE 77264): the second index list (altIndexBuffer) as R16, from index 0.
 		if (!a_geometry.rendererData || !a_geometry.altIndexBuffer || !a_geometry.altPrimCount)
 			return Tables::kSlotFree;
 		GeometrySource source;

@@ -113,7 +113,7 @@ namespace SceneRenderer
 
 	/**
 	 * @brief The ProjectedUV projection, row-major: the engine's fixed rotation about Z, from absolute world space. SetupGeometry moves it
-	 * to the eye and FUN_1414aaf10 takes the eye away again, so it has no translation.
+	 * to the eye and AE 106462 takes the eye away again, so it has no translation.
 	 */
 	inline constexpr std::array<float, 16> kProjectedUvProjection{ 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
 
@@ -127,7 +127,7 @@ namespace SceneRenderer
 		float landBlend[4]{};
 		// VS b13 c4-c7: TextureProj's rows are the columns of World x this, or this alone for Envmap.
 		std::array<float, 16> projection = kProjectedUvProjection;
-		// PS b13 c16: ProjectedUVParams3 from FUN_1414e00c0's globals: diffuse and detail tiling, 0, and the projected-normals switch.
+		// PS b13 c16: ProjectedUVParams3 from AE 107327's globals: diffuse and detail tiling, 0, and the projected-normals switch.
 		float projectedGlobals[4]{};
 	};
 	static_assert(sizeof(ExtrasFrame) == 96);
@@ -143,7 +143,7 @@ namespace SceneRenderer
 	inline constexpr float kTextureProjWorld = 0.0f, kTextureProjProjection = 1.0f, kTextureProjShape = 2.0f;
 	/**
 	 * @brief Writes the TextureProj and ProjectedUVParams rows of a ProjectedUV pass of a_property on a_leaf into its extras rows
-	 * (kExtraRow*), as SetupGeometry's ProjectedUV block and FUN_1414e00c0 make them, and returns the kTextureProj* they are for.
+	 * (kExtraRow*), as SetupGeometry's ProjectedUV block and AE 107327 make them, and returns the kTextureProj* they are for.
 	 */
 	float WriteProjectedRows(const SceneCapture::LeafView& a_leaf, const SceneCapture::PropertyRecord& a_property, std::uint32_t a_technique, std::span<float, kExtraRows * 4> a_rows);
 
@@ -280,7 +280,7 @@ namespace SceneRenderer
 	}
 	/**
 	 * @brief Whether a_key's family keeps the alpha threshold as its reference whatever the alpha test.
-	 * This is the Effect Blood permutation, whose AlphaTestRef.x SetupGeometry (0x1414eab10) writes as threshold / 255.
+	 * This is the Effect Blood permutation, whose AlphaTestRef.x SetupGeometry (AE 107527) writes as threshold / 255.
 	 */
 	inline bool FamilyAlphaRefKey(const PipelineKey& a_key) { return (a_key.passDescriptor & Extensions::FamilyRules(a_key.rasterFlags).records.alphaRefPassBits) != 0; }
 	/** @brief The alpha test reference: threshold / 255 when alpha tested or a Blood effect, else 0. */
@@ -317,7 +317,7 @@ namespace SceneRenderer
 		float sunEntry[4];
 		// The fade-out tests' centre and the draw's LOD fades' centre.
 		float lodFadeNode[4];
-		// The forward sort key. A blended leaf under a BSOrderedNode draws in that node's group by depth and child order, per FUN_1414b39d0.
+		// The forward sort key. A blended leaf under a BSOrderedNode draws in that node's group by depth and child order, per AE 106585.
 		// Holds the nearest such node's bound centre, and in w as int bits the leaf's 1-based depth-first ordinal. All 0 otherwise.
 		float forwardSort[4];
 	};

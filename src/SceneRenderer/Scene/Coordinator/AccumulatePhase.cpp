@@ -468,7 +468,7 @@ namespace SceneRenderer::Scene
 		permutation.vertexShaderDescriptor = key.runtimeVertex;
 		permutation.pixelShaderDescriptor = key.runtimePixel;
 		permutation.extraShaderDescriptor = static_cast<std::uint32_t>(State::ExtraShaderDescriptors::InWorld);
-		// AdditiveLighting sets destination blend ONE. Only blended decals and forward objects (FUN_1414b39d0's flag 4) apply their alpha property.
+		// AdditiveLighting sets destination blend ONE. Only blended decals and forward objects (AE 106585's flag 4) apply their alpha property.
 		// A raw-permutation port reads the descriptors as the engine passed them.
 		if (!rules.rawPermutation && (descriptors.decalGroup == 2 || descriptors.forward) && alphaBlending &&
 			static_cast<RE::NiAlphaProperty::AlphaFunction>((alpha->flags >> 5) & 0xF) == RE::NiAlphaProperty::AlphaFunction::kOne)  // GetDestBlendMode
@@ -997,7 +997,7 @@ namespace SceneRenderer::Scene
 		// As Terrain Blending's replay sets it.
 		if (descriptors.terrainGroup)
 			rasterFlags |= PackTerrainRasterFlags(descriptors.terrainGroup, descriptors.terrainGroup == 1 ? 1u : 0u, 1u);
-		// As the engine's blended draw (FUN_1414b39d0) leaves it, or its block-out group for a block-out host.
+		// As the engine's blended draw (AE 106585) leaves it, or its block-out group for a block-out host.
 		if (descriptors.forward)
 			rasterFlags |= PackForwardRasterFlags(descriptors.forwardBlendMode, descriptors.forwardWriteMode, descriptors.forwardDepthTest, descriptors.forwardDepthWrite);
 		if (descriptors.forward && descriptors.forwardDecalGroup)

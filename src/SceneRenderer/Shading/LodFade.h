@@ -10,7 +10,7 @@
 namespace SceneRenderer
 {
 	/**
-	 * @brief Inputs for the draw's specular and envmap LOD fades, as BSFadeNode::OnVisible (FUN_14147b110) and GetRenderPasses (FUN_14147c470) give them.
+	 * @brief Inputs for the draw's specular and envmap LOD fades, as BSFadeNode::OnVisible (AE 105506) and GetRenderPasses (AE 105554) give them.
 	 * DCLF keeps both features at any distance and fades to 0 past the end, which matches a dropped feature. Uploaded to PS b13, c6-c13.
 	 */
 	struct LodFadeFrame
@@ -18,12 +18,12 @@ namespace SceneRenderer
 		float eye[3]{};          // main camera world position
 		float lodAdjust = 1.0f;  // NiCamera::lodAdjust
 		float specularStart = 0.0f, specularEnd = 0.0f, envmapStart = 0.0f, envmapEnd = 0.0f;
-		float metricScale = 0.0f;     // metric per scaled distance (0x141aa6300)
-		float defaultScale = 0.0f;    // scale when the LOD type's divisor is not positive (0x141ad2840)
-		float metricOverride = 0.0f;  // metric every node takes when overridden (0x14332a254 against 0x141769578)
+		float metricScale = 0.0f;     // metric per scaled distance (AE 252903)
+		float defaultScale = 0.0f;    // scale when the LOD type's divisor is not positive (AE 470010)
+		float metricOverride = 0.0f;  // metric every node takes when overridden (AE 414551 against AE 186426)
 		float overridden = 0.0f;      // 1 when metricOverride applies
-		float divisors[16]{};         // per LOD type (+0x153 & 0xF), lodAdjust / divisor (0x142032e00)
-		// 1 when BSFadeNode::OnVisible updates the metric (0x142032dfd). Otherwise nodes keep their fades.
+		float divisors[16]{};         // per LOD type (+0x153 & 0xF), lodAdjust / divisor (AE 390867)
+		// 1 when BSFadeNode::OnVisible updates the metric (AE 390866). Otherwise nodes keep their fades.
 		float fadesOn = 0.0f;
 		// GetRenderPasses' refraction LOD fade thresholds.
 		float refractionStart = 0.0f, refractionEnd = 0.0f;
@@ -44,7 +44,7 @@ namespace SceneRenderer
 	inline constexpr float kLodFadeDecal = 32.0f;     // the decal fade does
 	inline constexpr float kLodFadeNodeless = 64.0f;  // a decal that fades by its own bound
 
-	/** @brief The metric per unit from the eye to a decal's own bound, without a fade node: 1 / 30000 (AE 0x141ab5b94, SE 0x14185ca34). */
+	/** @brief The metric per unit from the eye to a decal's own bound, without a fade node: 1 / 30000 (AE 254670, SE 304439). */
 	inline constexpr float kDecalBoundMetric = 1.0f / 30000.0f;
 
 	/** @brief Whether a property's flags make GetRenderPasses fade it as a decal: kDecal or kDynamicDecal, without kNoFade and kMultiIndexSnow. */

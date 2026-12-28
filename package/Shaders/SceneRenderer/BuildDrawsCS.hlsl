@@ -989,7 +989,7 @@ bool StampFrustum(ByteAddressBuffer a_inputs, uint a_inputOffset, uint a_flags, 
 		const uint previous = frustumStamps.Load(a_objectIndex * 4);
 		const bool wasInView = (previous & kFrustumStampMask) == PreviousVisibilityStamp;
 		const bool wasHidden = wasInView && (previous & kFrustumFadeHidden) != 0;
-		// FUN_14147b110 scales the distance by the camera's LOD factor for a positive fade distance, or by a constant for a negative one.
+		// AE 105506 scales the distance by the camera's LOD factor for a positive fade distance, or by a constant for a negative one.
 		const float distance = length(fade.xyz - FadeEye.xyz) * (fade.w > 0.0 ? FadeEye.w : 1.0);
 		fadeHidden = distance > abs(fade.w) && (!wasInView || wasHidden);
 		if (a_count) {

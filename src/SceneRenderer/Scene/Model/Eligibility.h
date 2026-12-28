@@ -45,7 +45,7 @@ namespace SceneRenderer::Eligibility
 
 	/**
 	 * @brief Whether a BSOrderedNode above a_leaf orders its draws. The engine gives the ordered group only to blended passes
-	 * (FUN_1414b2330), so an opaque leaf draws in the normal opaque path and DCLF can take it.
+	 * (AE 106570), so an opaque leaf draws in the normal opaque path and DCLF can take it.
 	 */
 	inline bool OrderedLeaf(const SceneCapture::LeafView& a_leaf)
 	{

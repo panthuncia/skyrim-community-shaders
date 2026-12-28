@@ -319,7 +319,7 @@ namespace SceneRenderer::Family
 	bool HeldForBatch(std::string_view a_family, std::string_view a_client, bool a_registered, std::uint32_t a_segment, FrameAnchors::Anchor a_anchor);
 
 	/**
-	 * @brief Render thread. Sets the flags FUN_1414b4860 sets once refraction normals are drawn, so ISRefraction runs. The effect
+	 * @brief Render thread. Sets the flags AE 106599 sets once refraction normals are drawn, so ISRefraction runs. The effect
 	 * clears both when it renders.
 	 */
 	void MarkRefractionNormals();

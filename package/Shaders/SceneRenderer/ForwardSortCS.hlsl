@@ -2,9 +2,9 @@
 // Each thread ranks one staged draw in the engine's blended order and writes it to that rank of the sorted half,
 // restoring the three words. Every sorted slot below the count is written exactly once.
 //
-// The engine's order (FUN_1414b39d0) sorts the blended list by view distance, farthest first (FUN_1414e8fc0, stable), and merges
-// in ordered node groups by their node's distance (0x1414f55e0). A group draws whole in child order, before a nearer list pass
-// and after one at its distance or farther (FUN_1414f5330). Ties break by group, ordinal, object index and first index, so the
+// The engine's order (AE 106585) sorts the blended list by view distance, farthest first (AE 107494, stable), and merges
+// in ordered node groups by their node's distance (AE 107675). A group draws whole in child order, before a nearer list pass
+// and after one at its distance or farther (AE 107673). Ties break by group, ordinal, object index and first index, so the
 // order is the same every frame whatever the atomic append gave. Draws equal in all of those take their staged order: each needs a
 // rank of its own, or a sorted slot stays unwritten.
 //

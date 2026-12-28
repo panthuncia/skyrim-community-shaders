@@ -28,7 +28,7 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		// SWF reports every child edit, including subclass overrides and the remove-all (FUN_140d1d630). Detaches arrive before the engine's,
+		// SWF reports every child edit, including subclass overrides and the remove-all (AE 70295). Detaches arrive before the engine's,
 		// attaches after. A move is pushed whole at its attach, so no scene pass takes its detach alone and erases what the attach keeps.
 		struct MoveGroup
 		{

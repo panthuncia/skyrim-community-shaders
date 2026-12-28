@@ -122,7 +122,7 @@ namespace SceneRenderer::Engine
 	}
 
 	/**
-	 * @brief The engine's "no fade node", a parentless BSFadeNode (0x14332a2a0) alive for the whole process. Every shader property's
+	 * @brief The engine's "no fade node", a parentless BSFadeNode (AE 414561) alive for the whole process. Every shader property's
 	 * fadeNode starts pointing at it, and the engine's readers treat it as null. Terrain, object LOD and non-fade-root references keep it.
 	 */
 	inline constexpr Offset kEmptyFadeNode{ { 414561 }, { 527632 } };  // NiPointer<BSFadeNode>
@@ -131,7 +131,7 @@ namespace SceneRenderer::Engine
 		return Global<const void*>(kEmptyFadeNode);
 	}
 
-	// Engine addresses DCLF reads or calls. The comments' addresses are AE 1.6.1170's.
+	// Engine addresses DCLF reads or calls. AE numbers in the comments are Address Library ids too.
 	namespace Address
 	{
 		inline constexpr Offset kMainAccumulator{ { 415009 }, { 528064 } };         // BSShaderAccumulator*: the main camera's (render mode 0)
@@ -153,32 +153,32 @@ namespace SceneRenderer::Engine
 		inline constexpr Offset kScreenDoorFades{ { 391102 }, { 513330 } };         // byte: screen-door fades are on
 		inline constexpr Offset kNoSunShadowDir{ { 390962 }, { 513222 } };          // byte: GetRenderPasses gives no pass ShadowDir
 		inline constexpr Offset kTreeOnVisible{ { 105604 }, { 98953 } };            // BSTreeNode::OnVisible (the height test, BSLeafAnimNode's, the LOD fix-up)
-		inline constexpr Offset kFadeUpdate{ { 105486 }, { 98849 } };               // FUN_14147a160(node, fadeAmount, camera): BSFadeNode's fade state machine
-		inline constexpr Offset kLodLevelUpdate{ { 105487 }, { 98850 } };           // FUN_14147a430(node, float distance): the leaf and tree LOD transition (+0x152)
+		inline constexpr Offset kFadeUpdate{ { 105486 }, { 98849 } };               // (node, fadeAmount, camera): BSFadeNode's fade state machine
+		inline constexpr Offset kLodLevelUpdate{ { 105487 }, { 98850 } };           // (node, float distance): the leaf and tree LOD transition (+0x152)
 		inline constexpr Offset kShadowSceneNode{ { 390951 }, { 513211 } };         // ShadowSceneNode*: the main one (BSShaderManager::State's first; its +0x304 the wind magnitude)
 		inline constexpr Offset kFocusTargetCount{ { 414625 }, { 527703 } };        // the focus targets' count
-		inline constexpr Offset kFocusTargets{ { 414623 }, { 527701 } };            // 0x14332a488: the focus targets, 16 bytes each ({float distance; NiAVObject* node})
-		inline constexpr Offset kFocusShadows{ { 390932 }, { 513201 } };            // byte, 0x142032fd0: the focus shadows setting
-		inline constexpr Offset kShadowLightCount{ { 415036 }, { 528091 } };        // std::uint32_t, 0x14338c904: gLastFrameEnabledShadowCasterLightsCount2
-		inline constexpr Offset kShadowInsideMask{ { 415038 }, { 528093 } };        // std::uint32_t, 0x14338c90c: the shadow lights whose sphere holds the camera
-		inline constexpr Offset kTlsIndex{ { 415542 }, { 528600 } };                // std::uint32_t, 0x1435f0878: the executable's TLS index
+		inline constexpr Offset kFocusTargets{ { 414623 }, { 527701 } };            // the focus targets, 16 bytes each ({float distance; NiAVObject* node})
+		inline constexpr Offset kFocusShadows{ { 390932 }, { 513201 } };            // byte: the focus shadows setting
+		inline constexpr Offset kShadowLightCount{ { 415036 }, { 528091 } };        // std::uint32_t: gLastFrameEnabledShadowCasterLightsCount2
+		inline constexpr Offset kShadowInsideMask{ { 415038 }, { 528093 } };        // std::uint32_t: the shadow lights whose sphere holds the camera
+		inline constexpr Offset kTlsIndex{ { 415542 }, { 528600 } };                // std::uint32_t: the executable's TLS index
 		inline constexpr Offset kLightingShader{ { 415094 }, { 528150 } };          // BSLightingShader*: the instance its constructor writes
 		inline constexpr Offset kImageSpaceManager{ { 414660 }, { 527731 } };       // ImageSpaceManager*; the HDR multiplier at +0xe0
-		inline constexpr Offset kHighDetailRange{ { 390958 }, { 513218 } };         // float[4]: the loaded grid's centre and half extents (FUN_141480ab0)
+		inline constexpr Offset kHighDetailRange{ { 390958 }, { 513218 } };         // float[4]: the loaded grid's centre and half extents (AE 105650)
 		inline constexpr Offset kHighDetailMargin{ { 470029 }, { 249190 } };        // float: taken off the high detail range's z and w (15)
-		inline constexpr Offset kProjectedTiling{ { 391644 }, { 513700 } };         // float: ProjectedUV's first tiling (FUN_1414e00c0)
+		inline constexpr Offset kProjectedTiling{ { 391644 }, { 513700 } };         // float: ProjectedUV's first tiling (AE 107327)
 		inline constexpr Offset kProjectedTiling2{ { 391647 }, { 513702 } };        // float: its second tiling
 		inline constexpr Offset kProjectedNormals{ { 391635 }, { 513694 } };        // byte: the projected-normals switch
-		inline constexpr Offset kMaterialRelease{ { 107720 }, { 100935 } };         // FUN_1414f7a40(manager, material): a material reference dropped (AE ID 107720)
-		inline constexpr Offset kMaterialManager{ { 403555 }, { 517047 } };         // the material database (AE ID 403555)
-		inline constexpr Offset kMaterialDatabaseLock{ { 415284 }, { 528338 } };    // BSSpinLock, 0x1435ef070: held by the database's take and release
+		inline constexpr Offset kMaterialRelease{ { 107720 }, { 100935 } };         // (manager, material): a material reference dropped
+		inline constexpr Offset kMaterialManager{ { 403555 }, { 517047 } };         // the material database
+		inline constexpr Offset kMaterialDatabaseLock{ { 415284 }, { 528338 } };    // BSSpinLock: held by the database's take and release
 		inline constexpr Offset kFloatControllerTargets{ { 415317 }, { 528371 } };  // std::uint32_t per type: the float controller's material float index
 		inline constexpr Offset kColorControllerTargets{ { 415344 }, { 528398 } };  // std::uint32_t per type: the colour controller's material byte offset
 		inline constexpr Offset kStagesReset{ { 69510 }, { 68163 } };               // Main::Update's first call's function (its only caller)
-		inline constexpr Offset kUpdateSkinInstance{ { 77461 }, { 75655 } };        // FUN_140e4ff90(skin, world): a skin instance's palette update
-		inline constexpr Offset kFrameCounter{ { 411489 }, { 525008 } };            // std::uint32_t gFrameCounter: Renderer::End (0x140e4482b) increments it
+		inline constexpr Offset kUpdateSkinInstance{ { 77461 }, { 75655 } };        // (skin, world): a skin instance's palette update
+		inline constexpr Offset kFrameCounter{ { 411489 }, { 525008 } };            // std::uint32_t gFrameCounter: Renderer::End (AE 77246 + 0xbb) increments it
 		inline constexpr Offset kParabolaSide{ { 391880 }, { 513819 } };            // float: ParabolaParam.y
-		inline constexpr Offset kDepthBiasEnabled{ { 390939 }, { 513197 } };        // byte: ToggleDepthBias (read by FUN_1414b3bb0)
+		inline constexpr Offset kDepthBiasEnabled{ { 390939 }, { 513197 } };        // byte: ToggleDepthBias (read by AE 106586)
 	}
 
 	/**
@@ -343,7 +343,7 @@ namespace SceneRenderer::Engine
 
 	inline bool SwitchSelects(const RE::NiSwitchNode& a_switch, const RE::NiAVObject* a_child)
 	{
-		// NiSwitchNode::OnVisible (AE 140d29700) brings a newly selected child up to date in the cull, after this walk read its transforms. So it
+		// NiSwitchNode::OnVisible (AE 70590) brings a newly selected child up to date in the cull, after this walk read its transforms. So it
 		// does not count as selected for that frame.
 		const auto selection = SelectionOf(a_switch, ReadSwitch(a_switch));
 		return selection.child && selection.child == a_child && selection.current;

@@ -64,7 +64,7 @@ namespace SceneRenderer
 		CachedSetting iniSpecularEnd{ "fSpecularLODFadeEnd:LightingShader", 0.10f };
 		CachedSetting iniEnvmapStart{ "fEnvmapLODFadeStart:LightingShader", 0.09f };
 		CachedSetting iniEnvmapEnd{ "fEnvmapLODFadeEnd:LightingShader", 0.10f };
-		// GetRenderPasses' refraction LOD fade settings, AE 0x142033408 and 0x142033420.
+		// GetRenderPasses' refraction LOD fade settings, AE 391090 and AE 391093.
 		CachedSetting iniRefractionStart{ "fRefractionLODFadeStart:LightingShader", 0.025f };
 		CachedSetting iniRefractionEnd{ "fRefractionLODFadeEnd:LightingShader", 0.03f };
 		CachedSetting iniDecalStart{ "fDecalLODFadeStart:LightingShader", 0.05f };

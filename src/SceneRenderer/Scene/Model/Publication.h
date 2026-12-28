@@ -162,7 +162,7 @@ namespace SceneRenderer
 			// The skin partition the mirror holds, never dereferenced. RaceMenu's body morphs store a new partition straight into the skin
 			// instance with no hook, so the producer compares against this and captures the geometry again when they differ.
 			const void* skinPartition = nullptr;
-			// The engine moves the first-person skeleton's translations into its root's space later in the game half (FUN_1414cb020), so the
+			// The engine moves the first-person skeleton's translations into its root's space later in the game half (AE 107123), so the
 			// producer never samples it. The game half takes its row at its start, before the shift.
 			bool firstPerson = false;
 			// A palette rows class's block is filled by the class's registration every frame, as for a particle system's quads.

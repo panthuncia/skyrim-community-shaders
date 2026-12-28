@@ -1,5 +1,5 @@
 // The scene's event handlers. Each SceneWriterFramework hook pushes the mirror's update and the scene pass's event on the writer's thread.
-// FUN_ addresses are AE 1.6.1170's.
+// AE numbers in comments are Address Library ids.
 
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "RenderGraph/Fatal.h"
@@ -61,7 +61,7 @@ namespace SceneRenderer::Scene
 			return Engine::FlagsOf(a_fade) & (Engine::kFlagFadedIn | Engine::kFlagFadeSettled);
 		}
 
-		// BSFadeNode::OnVisible (slot 0x34) and FUN_14147a160, the fade state machine: currentFade, the door state (+0x154) and the
+		// BSFadeNode::OnVisible (slot 0x34) and AE 105486, the fade state machine: currentFade, the door state (+0x154) and the
 		// fade bits. A first update that snaps a new node in leaves its fade at 1 and only sets the faded-in bit.
 		void OnFadeValues(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
@@ -80,7 +80,7 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		/** @brief FUN_14147a430 (node, level), the only writer of the fade node's LOD level (+0x152 & 0xF). */
+		/** @brief AE 105487, the only writer of the fade node's LOD level (+0x152 & 0xF). */
 		void OnLodLevel(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* fade = Arg<RE::BSFadeNode*>(a_event, 0);
@@ -93,7 +93,7 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		// Sky::SetColor (0x14040d970) writes a weather-blend colour in place, and external emittance may point at it.
+		// Sky::SetColor (AE 26238) writes a weather-blend colour in place, and external emittance may point at it.
 		void OnSkySetColor(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* colour = Arg<RE::NiColor*>(a_event, 1);
@@ -109,7 +109,7 @@ namespace SceneRenderer::Scene
 		}
 
 		/**
-		* @brief The cell's emittance update (FUN_1402b4390), which also writes the colour of each light form that objects of the cell take
+		* @brief The cell's emittance update (AE 18895), which also writes the colour of each light form that objects of the cell take
 		* their external emittance from. A form's colour is black until the first such update, which comes after the objects are attached
 		* and point at it. Regions' colours go through Sky::SetColor.
 		*/
@@ -139,7 +139,7 @@ namespace SceneRenderer::Scene
 							changed.push_back(&light->emittanceColor);
 		}
 
-		// FUN_141480fc0 (object, &colour) points external emittance at a colour. The colour is a classification input, so this is a property event.
+		// AE 105659 points external emittance at a colour. The colour is a classification input, so this is a property event.
 		void OnSetExternalEmittance(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			if (IsPre(a_event)) {
@@ -170,7 +170,7 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		// FUN_1402d1280 and FUN_1402d5090 place a reference's 3D in its cell. They write the LOD type inline at +0x153 and snap only on
+		// AE 19413 and AE 19450 place a reference's 3D in its cell. They write the LOD type inline at +0x153 and snap only on
 		// one branch, so read the statics after the call.
 		void OnCellPlaceReference(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
@@ -181,14 +181,14 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		// FUN_140b44490 rebuilds the rigid body's motion in place. Every motion type path ends here.
+		// AE 61518 rebuilds the rigid body's motion in place. Every motion type path ends here.
 		void OnRigidBodyMotionType(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			if (auto* body = Arg<RE::hkpRigidBody*>(a_event, 0))
 				PushNodeUpdate(RE::TESHavokUtilities::FindCollidableObject(*body->GetCollidable()), SceneCapture::NodeRecord::kBody);
 		}
 
-		// NiObjectNET::RemoveController (0x140d269a0).
+		// NiObjectNET::RemoveController (AE 70517).
 		void OnRemoveController(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			auto* target = Arg<RE::NiObjectNET*>(a_event, 0);
@@ -200,7 +200,7 @@ namespace SceneRenderer::Scene
 				PushPropertyUpdate(netimmerse_cast<RE::BSShaderProperty*>(target), SceneCapture::PropertyRecord::kControllers);
 		}
 
-		// NiObjectNET::PrependController (FUN_140d268d0).
+		// NiObjectNET::PrependController (AE 70515).
 		void OnPrependController(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			auto* target = Arg<RE::NiObjectNET*>(a_event, 0);
@@ -215,7 +215,7 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		// FUN_140ea55a0: a node's transform from its rigid body.
+		// AE 78382: a node's transform from its rigid body.
 		void OnHavokNodeTransform(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			auto* collision = Arg<RE::NiCollisionObject*>(a_event, 0);
@@ -223,7 +223,7 @@ namespace SceneRenderer::Scene
 			WriterPublish::OnHavokNode(collision->sceneObject);
 		}
 
-		// BSDismemberSkinInstance::UpdateDismemberPartion (0x14021a530) and the two writers below store visible after a load. The mirror finds the geometry by its skin.
+		// BSDismemberSkinInstance::UpdateDismemberPartion (AE 15753) and the two writers below store visible after a load. The mirror finds the geometry by its skin.
 		void PushSkinShown(const RE::BSDismemberSkinInstance* a_skin)
 		{
 			if (!a_skin)
@@ -241,13 +241,13 @@ namespace SceneRenderer::Scene
 			PushSkinShown(Arg<RE::BSDismemberSkinInstance*>(a_event, 0));
 		}
 
-		// FUN_140218200 stores an armor's shown partitions inline, on a job thread.
+		// AE 15715 stores an armor's shown partitions inline, on a job thread.
 		void OnBipedDismemberPartitions(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			PushSkinShown(Arg<RE::BSDismemberSkinInstance*>(a_event, 2));
 		}
 
-		// FUN_140d31df0 shows every partition under an object inline, on a loader thread for a head attach. It calls itself for each child, so
+		// AE 70775 shows every partition under an object inline, on a loader thread for a head attach. It calls itself for each child, so
 		// each geometry has its own event.
 		void OnDismemberShowAll(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
@@ -272,13 +272,13 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		// FUN_1402ad800 stores a land's landscape properties into its four quads (+0x128) after their attach.
+		// AE 18791 stores a land's landscape properties into its four quads (+0x128) after their attach.
 		void OnLandSetupProperties(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			ForEachLandQuad(Arg<RE::TESObjectLAND*>(a_event, 0), [](RE::BSGeometry& a_geometry) { PushLeafUpdate(a_geometry); });
 		}
 
-		// FUN_1402ad0e0 gives each quad's material its LOD blend textures (+0xF8, +0x100) and landBlendParams (+0x108) after the cell's
+		// AE 18789 gives each quad's material its LOD blend textures (+0xF8, +0x100) and landBlendParams (+0x108) after the cell's
 		// attach. The record otherwise holds null for t13 and t15.
 		void OnLandBlendParams(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
@@ -296,7 +296,7 @@ namespace SceneRenderer::Scene
 			return object ? object->AsGeometry() : nullptr;
 		}
 
-		// FUN_1414abd10 sets projected UV flags and params inline on every Lighting or grass property under the object.
+		// AE 106480 sets projected UV flags and params inline on every Lighting or grass property under the object.
 		void OnPropertiesProjectedUV(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			if (auto* geometry = GeometryArg(a_event, 0))
@@ -304,14 +304,14 @@ namespace SceneRenderer::Scene
 					SceneCapture::PropertyRecord::kFlags | SceneCapture::PropertyRecord::kProjected);
 		}
 
-		// BSGeometry::AttachProperty (0x140267cf0) sets the alpha property (+0x120) after attach, as object LOD blocks do.
+		// BSGeometry::AttachProperty (AE 17348) sets the alpha property (+0x120) after attach, as object LOD blocks do.
 		void OnGeometryAttachAlpha(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			if (auto* geometry = Arg<RE::BSGeometry*>(a_event, 0))
 				PushLeafUpdate(*geometry);
 		}
 
-		// FUN_1414ab770 writes the alpha test threshold (+0x32) inline every frame of a fade, and FUN_1401e95a0 swaps it for harvested flora.
+		// AE 106474 writes the alpha test threshold (+0x32) inline every frame of a fade, and AE 14867 swaps it for harvested flora.
 		// A changed threshold is a structural event, since static flora is never rewritten otherwise. Unchanged values push nothing.
 		void OnAlphasSetThreshold(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
@@ -374,7 +374,7 @@ namespace SceneRenderer::Scene
 			MaterialWrites::NoteShading(property);
 		}
 
-		// FUN_1414ab580 sets weapon blood: the hidden bit, kWeaponBlood, and alpha blend bits cleared inline (& 0xFE01).
+		// AE 106472 sets weapon blood: the hidden bit, kWeaponBlood, and alpha blend bits cleared inline (& 0xFE01).
 		void OnWeaponBloodGeometry(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			if (auto* geometry = GeometryArg(a_event, 0)) {
@@ -385,7 +385,7 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		// FUN_140e880e0 releases a node's collision object (+0x40) as an equipped item loses physics. The node is at visit +0x10.
+		// AE 77888 releases a node's collision object (+0x40) as an equipped item loses physics. The node is at visit +0x10.
 		void OnReleaseCollisionObject(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			if (IsPre(a_event)) {
@@ -395,14 +395,14 @@ namespace SceneRenderer::Scene
 				PushNodeUpdate(reinterpret_cast<RE::NiAVObject*>(a_scratch[0]), SceneCapture::NodeRecord::kBody);
 		}
 
-		// bhkWorld::InitHavok (0x140e86ad0) moves a collision object between nodes and clears the source's +0x40 inline.
+		// bhkWorld::InitHavok (AE 77863) moves a collision object between nodes and clears the source's +0x40 inline.
 		void OnHavokInit(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			PushNodeUpdate(Arg<RE::NiAVObject*>(a_event, 1), SceneCapture::NodeRecord::kBody);
 			PushNodeUpdate(Arg<RE::NiAVObject*>(a_event, 2), SceneCapture::NodeRecord::kBody);
 		}
 
-		// The 3D's LOD type (+0x153 & 0xF) after an inline writer: Papyrus Disable with a fade (FUN_140a3db90, type 9) or Enable (0x14034c9f0).
+		// The 3D's LOD type (+0x153 & 0xF) after an inline writer: Papyrus Disable with a fade (AE 56491, type 9) or Enable (AE 22095).
 		void PushReferenceFadeType(RE::TESObjectREFR* a_reference)
 		{
 			auto* root = a_reference ? a_reference->Get3D() : nullptr;
@@ -422,13 +422,13 @@ namespace SceneRenderer::Scene
 			PushReferenceFadeType(Arg<RE::TESObjectREFR*>(a_event, 2));
 		}
 
-		// FUN_140e8bd40, NiAVObject::SetCollisionObject (+0x40). A loader's clutter gets its body after the capture.
+		// AE 77979, NiAVObject::SetCollisionObject (+0x40). A loader's clutter gets its body after the capture.
 		void OnSetCollisionObject(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			PushNodeUpdate(Arg<RE::NiAVObject*>(a_event, 0), SceneCapture::NodeRecord::kBody);
 		}
 
-		// FUN_14147c1e0 sets one shader flag on every property under the object, inline rather than through SetFlags.
+		// AE 105548 sets one shader flag on every property under the object, inline rather than through SetFlags.
 		void OnPropertiesSetFlag(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			if (auto* geometry = GeometryArg(a_event, 0)) {
@@ -438,7 +438,7 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		// FUN_14147c690 sets the fade node (+0x60) of every shader property under the object.
+		// AE 105575 sets the fade node (+0x60) of every shader property under the object.
 		void OnPropertiesSetFadeNode(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			// A leaf update, not a property update, because only the leaf carries a reference. Otherwise an entry attached before the fade node was set would leave its root unlisted.
@@ -446,13 +446,13 @@ namespace SceneRenderer::Scene
 				PushLeafUpdate(*geometry);
 		}
 
-		// FUN_14147a9b0 is the fade range's only writer (+0x128, +0x12C).
+		// AE 105491 is the fade range's only writer (+0x128, +0x12C).
 		void OnFadeSetRange(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			PushNodeUpdate(Arg<RE::BSFadeNode*>(a_event, 0), SceneCapture::NodeRecord::kFadeNear | SceneCapture::NodeRecord::kFadeFar);
 		}
 
-		// FUN_14147aa00 sets the fade node's LOD type (+0x153 & 0xF).
+		// AE 105492 sets the fade node's LOD type (+0x153 & 0xF).
 		void OnFadeSetLodType(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			PushNodeUpdate(Arg<RE::BSFadeNode*>(a_event, 0), SceneCapture::NodeRecord::kFadeType);
@@ -493,7 +493,7 @@ namespace SceneRenderer::Scene
 			PushPropertyUpdate(property, SceneCapture::PropertyRecord::kAlphaValue);
 		}
 
-		// BSShaderProperty::SetFlags (0x14147bee0).
+		// BSShaderProperty::SetFlags (AE 105540).
 		void OnPropertySetFlags(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* property = Arg<RE::BSShaderProperty*>(a_event, 0);
@@ -507,7 +507,7 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		// BSShaderProperty::SetMaterial (0x14147bff0).
+		// BSShaderProperty::SetMaterial (AE 105544).
 		void OnPropertySetMaterial(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* property = Arg<RE::BSShaderProperty*>(a_event, 0);
@@ -543,7 +543,7 @@ namespace SceneRenderer::Scene
 			}
 		}
 
-		// The engine's effect data setter (0x140267da0).
+		// The engine's effect data setter (AE 17356).
 		void OnEffectDataSet(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			const auto* property = Arg<RE::BSShaderProperty*>(a_event, 0);

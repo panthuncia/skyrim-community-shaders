@@ -33,12 +33,12 @@ namespace SceneRenderer
 	/** @brief What SetupTechnique reads of the engine, sampled at the frame's start so EvaluateTechnique depends only on its inputs. */
 	struct TechniqueInputs
 	{
-		std::array<float, 4> highDetailRange{};          // LodHighDetailRange (0x2033094), less the margin 0x1ad28d0 in z and w
+		std::array<float, 4> highDetailRange{};          // LodHighDetailRange (AE 390958), less the margin AE 470029 in z and w
 		ID3D11ShaderResourceView* shadowMask = nullptr;  // kSHADOW_MASK's view
 		std::uint32_t shadowMaskFilter = 0;              // t14's filter mode (iShadowMaskQuarter)
 		bool shadowMaskSized = false;                    // the texture exists, so shadowMaskInverseSize holds 1/width, 1/height
 		std::array<float, 2> shadowMaskInverseSize{};
-		bool fog = false;  // the scene graph's fog property (FUN_1414dfad0)
+		bool fog = false;  // the scene graph's fog property (AE 107320)
 		float fogNear = 0.0f, fogFar = 0.0f, fogPower = 0.0f, fogClamp = 0.0f;
 		std::array<float, 3> fogNearColor{}, fogFarColor{};
 		float invFrameBufferRange = 0.0f;
@@ -76,10 +76,10 @@ namespace SceneRenderer
 		std::uint8_t accumulatorDeferredShadow = 0, noSunShadowDir = 0, screenDoorFades = 0;
 		// The fade update's constants.
 		std::uint8_t fadesOn = 0, fadeLodUpdates = 0;
-		float fadeSpecialA = 0.0f, fadeSpecialB = 0.0f;  // 0x332a254, the metric override, and 0x1769578
+		float fadeSpecialA = 0.0f, fadeSpecialB = 0.0f;  // AE 414551, the metric override, and AE 186426
 		float fadeDistanceMult = 0.0f, fadeOutThreshold = 0.0f, fadeDefaultScale = 0.0f, metricScale = 0.0f;
 		std::array<float, 16> fadeTypeDivisors{};
-		float lodRadiusBase = 0.0f, lodExponentScale = 0.0f, lodPowBase = 0.0f;  // FUN_14147a430's scale: 0x2032e40, 0x2032e54, 0x2032e44
+		float lodRadiusBase = 0.0f, lodExponentScale = 0.0f, lodPowBase = 0.0f;  // AE 105487's scale: AE 390882, AE 390887, AE 390883
 		std::array<float, 3> eye{};
 		float lodAdjust = 0.0f;
 		// The pipelines' PerGeometry frame (GeometryPort::SamplePipelineFrame) taken here.

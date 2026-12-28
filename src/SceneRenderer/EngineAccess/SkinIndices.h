@@ -18,8 +18,8 @@ namespace SceneRenderer::SkinIndices
 		std::uint8_t lodByte = 0;
 	};
 
-	// NiSkinPartition::Unk_25 (AE 140d43a10) draws partition i when this table is non-zero at (index + singleLevel * 4) * 3 + the
-	// partition's LOD byte (+0x42). Read from AE 1.6.1170 at 0x14202a030, which nothing writes. SE has the same bytes.
+	// NiSkinPartition::Unk_25 (AE 71151) draws partition i when this table is non-zero at (index + singleLevel * 4) * 3 + the
+	// partition's LOD byte (+0x42). Read from AE 388631, which nothing writes. SE has the same bytes.
 	inline constexpr std::array<std::uint8_t, 24> kLodTable{ 0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 };
 	inline constexpr std::uint32_t kNeverDrawn = 3;
 

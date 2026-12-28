@@ -196,8 +196,8 @@ namespace SceneRenderer::WriterPublish
 #pragma float_control(precise, on, push)
 #pragma STDC FP_CONTRACT OFF
 			/**
-			* @brief One bone's palette rows: a_world * a_skinToBone summed as the engine's NiTransform multiply (AE 0x1402ff370) does, then
-			* stored as UpdateSkinInstance (AE 0x140e4ff90) stores them: rotation times scale, translation in w. Precise, so the bits match.
+			* @brief One bone's palette rows: a_world * a_skinToBone summed as the engine's NiTransform multiply (AE 20324) does, then
+			* stored as UpdateSkinInstance (AE 77461) stores them: rotation times scale, translation in w. Precise, so the bits match.
 			*/
 			void BoneRows(const RE::NiTransform& a_world, const RE::NiTransform& a_skinToBone, std::array<float, 4>* a_out)
 			{

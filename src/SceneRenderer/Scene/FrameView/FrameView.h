@@ -154,7 +154,7 @@ namespace SceneRenderer::Scene
 		/** @brief Game thread, in the game half, not during a load. */
 		void ServeFrameRequests();
 		/**
-		 * @brief NiSwitchNode::OnVisible's catch-up (AE 0x140d29700), run outside the cull. True when it ran.
+		 * @brief NiSwitchNode::OnVisible's catch-up (AE 70590), run outside the cull. True when it ran.
 		 * Game thread only, since engine code writes the subtree's transforms.
 		 */
 		static bool CatchUpSwitch(RE::NiSwitchNode& a_switch);

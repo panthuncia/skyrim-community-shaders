@@ -91,7 +91,7 @@ namespace SceneRenderer
 				if (const auto* lighting = netimmerse_cast<RE::BSLightingShaderProperty*>(data.shaderProperty.get()); lighting && lighting->material)
 					blended = static_cast<const RE::BSLightingShaderMaterialBase*>(lighting->material)->materialAlpha < 1.0f;
 			// A fading part (hint 9) draws with its root's parts as one group at the fade node's centre, last child first.
-			// This matches the engine (FUN_1414b2330). Sorted by each part's own bound, a faded head is a dark mask over the hair.
+			// This matches the engine (AE 106570). Sorted by each part's own bound, a faded head is a dark mask over the hair.
 			const auto* property = data.shaderProperty.get();
 			const auto* fadeNode = Engine::Lifetime::FadeNodeOf(a_geometry, property);
 			const auto ancestors = AncestorsOf(a_geometry, fadeNode);
@@ -502,7 +502,7 @@ namespace SceneRenderer
 		for (std::size_t c = 0; c < job.paletteInputs.size(); ++c)
 			if (const auto* entry = Extensions::PaletteRows(static_cast<Api::FrameValueItemClass>(c + 1)); entry && entry->contribution.kick)
 				entry->contribution.kick({ seq, job.paletteInputs[c] });
-		// The first-person members the game half sampled before Main::Draw's first-person shift (FUN_1414cb020).
+		// The first-person members the game half sampled before Main::Draw's first-person shift (AE 107123).
 		if (a_rootViews)
 			job.rootViewSamples = std::move(a_rootViews->samples);
 		TracyCZoneEnd(kRoot);

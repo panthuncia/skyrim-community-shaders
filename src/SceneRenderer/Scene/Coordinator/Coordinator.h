@@ -2,7 +2,7 @@
 
 // The scene coordinator. It owns the tracked set, the scene mirror, the slot tables and the publications the frame installs.
 // It runs on the scene lane, one pass at a time, woken by producers through SceneWake.
-// FUN_ addresses in this folder are AE 1.6.1170's.
+// AE numbers in this folder's comments are Address Library ids.
 // The frame reaches it only through Scene::Channels and the publications.
 // Its state is split into private bases, one per header in State/.
 
@@ -415,7 +415,7 @@ namespace SceneRenderer
 		Stats stats;
 		/**
 		 * @brief A material reference taken and dropped the engine's way (AE). Equal properties share one material from the database
-		 * (manager 0x143187758), and its release (FUN_1414f7a40) removes it from the database at zero. A BSTSmartPointer would just delete it.
+		 * (manager AE 403555), and its release (AE 107720) removes it from the database at zero. A BSTSmartPointer would just delete it.
 		 */
 		class MaterialReference
 		{
@@ -600,7 +600,7 @@ namespace SceneRenderer
 		void EraseTracked(RE::BSGeometry* a_geometry, const char* a_why = "erased");
 
 		/**
-		 * @brief The cascade cull (FUN_140e305c0) walks only the objectArray entries the full-frustum cull (FUN_141511f30) passed.
+		 * @brief The cascade cull (AE 76773) walks only the objectArray entries the full-frustum cull (AE 108492) passed.
 		 * A static's entry is its reference root, an actor's is its cell's container, a terrain block's is its nearest BSMultiBoundNode.
 		 */
 		const void* MirrorSunEntry(const void* a_geometry) const;

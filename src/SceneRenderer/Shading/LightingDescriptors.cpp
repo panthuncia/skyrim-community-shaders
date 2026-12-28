@@ -307,7 +307,7 @@ namespace SceneRenderer
 			const AccumulatedPass* a_accumulated, LightingDescriptors& a_out, bool a_layer, std::uint64_t f, bool blending)
 		{
 			if (a_layer) {
-				// A multi-index shape's layer: every pass goes in geometry group 2 with hint 12, and FUN_1414b3bb0 draws it after the opaque decals
+				// A multi-index shape's layer: every pass goes in geometry group 2 with hint 12, and AE 106586 draws it after the opaque decals
 				// with their state. That is DCLF's decal group 3, between opaque and blended.
 				if (!Extensions::ObjectClassOn(Api::ObjectClass::Decal))
 					return Ineligible::Decal;
@@ -370,14 +370,14 @@ namespace SceneRenderer
 				a_out.refraction = true;
 				a_out.refractionFalloff = (f & Bit(Flag::kRefractionFalloff)) != 0;
 				a_out.refractionClamp = (f & Bit(Flag::kNonProjectiveShadows)) != 0;
-				// The draw's state per FUN_1414b4860: depth tested and not written, no blending.
+				// The draw's state per AE 106599: depth tested and not written, no blending.
 				a_out.forward = true;
 				a_out.forwardBlendMode = 0;
 				a_out.forwardDepthTest = true;
 				a_out.forwardDepthWrite = false;
 			}
 
-			// Blended geometry draws after the deferred composite, as the engine's blended draw (FUN_1414b39d0) does, with write mode 11.
+			// Blended geometry draws after the deferred composite, as the engine's blended draw (AE 106585) does, with write mode 11.
 			// A fading pass (hint 9) draws the same way. The engine tests depth but never writes it, so faded actors rely on draw order to hide
 			// their own back parts. No fixed order hides both hair behind a head and a mouth inside it, so a fading part writes depth as its opaque pass would.
 			const bool fading = a_accumulated && a_accumulated->hint == kFadingHint && !a_layer;
@@ -393,14 +393,14 @@ namespace SceneRenderer
 				a_out.decalGroup = a_out.decalBlendMode = a_out.decalWriteMode = 0;
 			} else if (translucent && a_out.decalGroup == 0 && !a_layer && a_out.terrainGroup == 0 &&
 					   Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
-				// SetupAlphaBlend (FUN_14150bc80) uses source-alpha blending for material fades even without NiAlphaProperty blending.
+				// SetupAlphaBlend (AE 108321) uses source-alpha blending for material fades even without NiAlphaProperty blending.
 				// Mode 0 would make hidden outfit meshes with alpha 0 draw opaque.
 				a_out.forward = true;
 				a_out.forwardBlendMode = blending ? DrawnBlendModeOf(*alpha) : 1u;
 				a_out.forwardDepthTest = (f & Bit(Flag::kZBufferTest)) != 0;
 				a_out.forwardDepthWrite = (f & Bit(Flag::kZBufferWrite)) != 0;
 			} else if (a_property.blockOut && a_out.decalGroup == 0 && !a_layer && a_out.terrainGroup == 0 && Extensions::ObjectClassOn(Api::ObjectClass::Forward)) {
-				// Effect data with a block-out texture cuts holes into its host. The engine (FUN_1414b3390, groups 11 and 12) keeps such a
+				// Effect data with a block-out texture cuts holes into its host. The engine (AE 106584, groups 11 and 12) keeps such a
 				// host out of the Z-prepass and draws it opaque after the water: first the holes' depth, a little nearer than the host, then
 				// the membrane, then the host, which fails its depth test in the holes. MenuScenesMembranes.cpp draws the first two.
 				a_out.forward = true;
@@ -446,7 +446,7 @@ namespace SceneRenderer
 				d |= Bit(LightingFlag::BackLighting);
 			if (f & Bit(Flag::kAnisotropicLighting))
 				d |= Bit(LightingFlag::AnisoLighting);
-			// GetRenderPasses (1414adfb0) gives every decal without kMultiIndexSnow DoAlphaTest, whatever its alpha property.
+			// GetRenderPasses (AE 106516) gives every decal without kMultiIndexSnow DoAlphaTest, whatever its alpha property.
 			if (a_leaf.AlphaTesting() ||
 				((f & (Bit(Flag::kDecal) | Bit(Flag::kDynamicDecal))) && !(f & Bit(Flag::kMultiIndexSnow))))
 				d |= Bit(LightingFlag::DoAlphaTest);
@@ -500,7 +500,7 @@ namespace SceneRenderer
 		std::uint32_t d = derived;
 		if (a_accumulated) {
 			// A registered pass gives only kRegisteredPassBits. The rest is the derivation's, and the shadow bits StaticShadowBits'.
-			// A layer's pass has no shadow bits, because the registrations write light masks on the main property alone (FUN_1414b2140).
+			// A layer's pass has no shadow bits, because the registrations write light masks on the main property alone (AE 106567).
 			d = (derived & ~kRegisteredPassBits) | (a_accumulated->technique & kRegisteredPassBits) | (a_layer ? 0u : StaticShadowBits(a_leaf, false, &a_property));
 			// Screen-door fade: Lighting.hlsl discards against a 4x4 pattern, so the object stays opaque and the Z-prepass dithers identically.
 		}

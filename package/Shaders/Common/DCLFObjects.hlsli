@@ -560,7 +560,7 @@ struct DCLFLodFadeFrameData
 	uint4 ViewBits;      // unread: the view's bits (FrameSlots.h, kViewBitsPixelFrameOffset)
 	float4 Decals;       // the decals' start and end (LodFade.h, DecalFadeFrame)
 };
-// The fade node's LOD metric under the frame's camera (FUN_14147b110's +0x144): the distance to its bound centre, scaled by
+// The fade node's LOD metric under the frame's camera (AE 105506's +0x144): the distance to its bound centre, scaled by
 // lodAdjust over its LOD type's divisor (the default scale when that is not positive), times the metric scale.
 float DCLFLodMetric(DCLFLodFadeFrameData a_frame, float3 a_node, uint a_type)
 {
@@ -570,7 +570,7 @@ float DCLFLodMetric(DCLFLodFadeFrameData a_frame, float3 a_node, uint a_type)
 	const float scale = divisor > 0 ? a_frame.Eye.w / divisor : a_frame.Metric.y;
 	return length(a_node - a_frame.Eye.xyz) * scale * a_frame.Metric.x;
 }
-// GetRenderPasses' fade at a metric (FUN_14147c470): 1 up to the start, 0 past the end, where the engine drops the feature.
+// GetRenderPasses' fade at a metric (AE 105554): 1 up to the start, 0 past the end, where the engine drops the feature.
 float DCLFLodFadeAt(float a_metric, float a_start, float a_end)
 {
 	if (a_end < a_metric)
@@ -581,7 +581,7 @@ float DCLFLodFadeAt(float a_metric, float a_start, float a_end)
 }
 
 // What GetRenderPasses multiplies a decal's alpha by (LodFade.h, DecalLodFade): the fade at its fade node's metric, or without a fade
-// node at a metric of the distance to its own bound (AE 0x141ab5b94: 1 / 30000 a unit). 1 for what does not fade as a decal.
+// node at a metric of the distance to its own bound (AE 254670: 1 / 30000 a unit). 1 for what does not fade as a decal.
 static const float kDCLFDecalBoundMetric = 1.0 / 30000.0;  // Mirrors kDecalBoundMetric
 float DCLFDecalLodFade(DCLFLodFadeFrameData a_frame, float4 a_node, float4 a_bound)
 {
@@ -626,7 +626,7 @@ DCLFPixelObjectRow DCLFPixelObjectRowOf(StructuredBuffer<DCLFObjectRecord> a_obj
 	row.MaterialData.w = shading.MaterialData.w;
 	row.EmitColorSSR = float4(shading.EmitColor.xyz, (fades & (1u << 4)) ? ((fades & (1u << 6)) ? specular : 0) : shading.EmitColor.w);
 	row.CopyAlpha = shading.MaterialData.z * DCLFAlphaFadeFrom(a_objects, a_roots, a_states, a_seeds, a_object, true);
-	// The engine's reference is the threshold times the property's alpha, which carries the fade (FUN_14150bae0: int(threshold * alpha)
+	// The engine's reference is the threshold times the property's alpha, which carries the fade (AE 108317: int(threshold * alpha)
 	// / 255), so a fading cut-out keeps its shape while its alpha drops.
 	row.AlphaTestRef = floor(round(a_objects[a_object].AlphaTestRef * 255.0) * row.MaterialData.z) / 255.0;
 	row.Padding = 0;

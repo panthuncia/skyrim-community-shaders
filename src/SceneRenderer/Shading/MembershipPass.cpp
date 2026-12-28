@@ -44,16 +44,16 @@ namespace SceneRenderer
 				return false;
 			const std::uint64_t flags = lighting->flags;
 			const bool blended = a_leaf.AlphaBlending();
-			// Settled state, not the current fade. GetRenderPasses (1414adfb0) draws a screen-door fade of an opaque material as the plain
+			// Settled state, not the current fade. GetRenderPasses (AE 106516) draws a screen-door fade of an opaque material as the plain
 			// opaque pass. A blended fade (hint 9) is handled below.
 			const bool translucent = lighting->materialAlpha < 1.0f || blended;
 			// The ShadowDir and DefShadow bits (13, 14), for the settled state, because a member's fade is the GPU's. BuildDraws drops them on a
-			// cascade miss. A layer takes none, since registrations write light masks on the main property alone (FUN_1414b2140).
+			// cascade miss. A layer takes none, since registrations write light masks on the main property alone (AE 106567).
 			std::uint32_t sun = a_layer ? 0u : StaticShadowBits(a_leaf, true);
 			std::uint32_t hint = 0;
 			bool fading = false;
 			if (a_layer) {
-				// Every pass of a layer is hint 12 (FUN_1414b2330), whose draw applies no alpha property and does not blend.
+				// Every pass of a layer is hint 12 (AE 106570), whose draw applies no alpha property and does not blend.
 				hint = kLayerHint;
 			} else if (flags & 0x8004ull) {
 				// Refraction is one Utility RENDER_NORMAL pass, hint 4, whatever the alpha.

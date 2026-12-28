@@ -1393,7 +1393,7 @@ namespace SceneRenderer
 			std::uint8_t a_colours, bool a_visibility, TargetFormats a_targets, rhi::BlendState a_blend, bool a_frontCCW, std::string_view a_label);
 
 		/**
-		 * @brief The refraction pipeline. FUN_1414b4860 binds kREFRACTION_NORMALS alone as RT0 with depth LESS_EQUAL and no writes.
+		 * @brief The refraction pipeline. AE 106599 binds kREFRACTION_NORMALS alone as RT0 with depth LESS_EQUAL and no writes.
 		 * No culling, because the pixel stage discards one-sided back faces itself.
 		 */
 		static org::services::PipelinePayload BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderPrograms::ShadowProgram* a_program,

@@ -152,7 +152,7 @@ namespace SceneRenderer
 		/** @brief Render thread, at the depth commit. Draws from here read the late twins. The shadow epoch keeps the base buffers. */
 		void UseLatePoses();
 		/**
-		 * @brief Game half of the frame start, before Main::Draw moves the skeleton into its root's space (FUN_1414cb020). Applies
+		 * @brief Game half of the frame start, before Main::Draw moves the skeleton into its root's space (AE 107123). Applies
 		 * a_plans to the first-person members and samples those a_claims holds (none when null). The producer never samples them.
 		 */
 		std::shared_ptr<RootViews> TakeRootViews(const std::vector<std::shared_ptr<const PlacementPlan>>& a_plans, const SetSnapshot* a_claims);

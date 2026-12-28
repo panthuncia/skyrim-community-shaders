@@ -1119,7 +1119,7 @@ namespace SceneRenderer::Scene
 				announced.insert(dependents->begin(), dependents->end());
 		};
 		// Nodes in the frame's capture are judged by the capture's bit. An event after the capture may be newer, as when first person hides
-		// the third-person skeleton (FUN_140736150). Such a key is announced again at the first pass with a newer capture.
+		// the third-person skeleton (AE 40476). Such a key is announced again at the first pass with a newer capture.
 		const auto& globals = FrameGlobals::Current();
 		if (std::exchange(verdictViewRootBits, globals.viewRootBits) != globals.viewRootBits)
 			for (const auto* root : viewRoots)

@@ -510,7 +510,7 @@ namespace SceneRenderer::ScenePublish
 		std::atomic<std::uint32_t> g_cutsWaiting{ 0 };
 		bool CutsWait() { return g_cutsWaiting.load(std::memory_order_relaxed) != 0; }
 
-		// The colours that external emittance points at (FUN_141480fc0): Sky's, regions' and light forms'. The engine writes them in place. A few fixed addresses.
+		// The colours that external emittance points at (AE 105659): Sky's, regions' and light forms'. The engine writes them in place. A few fixed addresses.
 		struct ColourWrite
 		{
 			const void* key = nullptr;
