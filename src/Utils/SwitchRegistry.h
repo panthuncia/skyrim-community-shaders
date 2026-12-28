@@ -12,11 +12,11 @@ namespace SwitchRegistry
 	/** @brief What a switch is for. DCLF's startup summary groups its switches by this. DCLF's Api::SwitchKind has the same order. */
 	enum class Kind : std::uint8_t
 	{
-		Feature,
-		Parity,
-		Diagnostic,
-		Test,
-		Other,
+		Feature,     ///< changes how the game runs or draws
+		Parity,      ///< checks CS's data against the engine's
+		Diagnostic,  ///< a log, a measurement, or a changed setting that narrows a fault down
+		Test,        ///< for the lab: Release builds ignore it
+		Other,       ///< none given; a row of the table needs one of the others
 	};
 
 	/** @brief One switch of the table. */
