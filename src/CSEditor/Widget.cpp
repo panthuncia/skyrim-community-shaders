@@ -60,6 +60,7 @@ void Widget::Save()
 			logger::error("{}: Failed to write settings file: {}", GetEditorID(), file);
 			return;
 		}
+		FormEditSources::NoteUserFile(GetFormKey(), true);
 		EditorWindow::GetSingleton()->OnWidgetJsonAttachmentChanged(this);
 	} catch (const std::exception& e) {
 		logger::error("{}: Unexpected error saving settings file: {}", GetEditorID(), e.what());
@@ -68,7 +69,7 @@ void Widget::Save()
 
 void Widget::Load(bool showNotification)
 {
-	const std::string filePath = FormEditSources::ResolveFile(GetFormKey()).string();
+	auto [filePath, document, error] = FormEditSources::Read(GetFormKey());
 
 	if (filePath.empty()) {
 		js = json();
@@ -87,8 +88,6 @@ void Widget::Load(bool showNotification)
 			EditorWindow::GetSingleton()->ShowNotification(message, color);
 	};
 
-	std::string error;
-	auto document = Util::FileHelpers::ReadJsonFile(filePath, "editor widget settings", 0, &error);
 	if (!document && error.empty()) {
 		logger::warn("Failed to open settings file: {}", filePath);
 		notify(FormatName(T(TKEY("failed_open_file"), "Failed to open file for {}"), GetEditorID()), Util::Colors::GetWarning());
@@ -123,6 +122,7 @@ void Widget::Delete()
 
 	try {
 		std::filesystem::remove(filePath);
+		FormEditSources::NoteUserFile(GetFormKey(), false);
 
 		// The active preset's file, when it has one, takes over from the deleted user file.
 		Load(false);
@@ -144,16 +144,7 @@ void Widget::Delete()
 
 bool Widget::HasSavedFile() const
 {
-	return CheckSavedFile().value_or(false);
-}
-
-std::optional<bool> Widget::CheckSavedFile() const
-{
-	std::error_code ec;
-	const bool exists = std::filesystem::exists(GetSaveFilePath(), ec);
-	if (ec)
-		return std::nullopt;
-	return exists;
+	return FormEditSources::HasUserFile(GetFormKey());
 }
 
 std::optional<Widget::PackBadge> Widget::GetPackBadge() const

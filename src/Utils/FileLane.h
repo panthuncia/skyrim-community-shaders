@@ -70,6 +70,9 @@ namespace Util
 			return value;
 		}
 
+		/** @brief Drops the read and its result. */
+		void Cancel() { newest.reset(); }
+
 	private:
 		struct Result
 		{
