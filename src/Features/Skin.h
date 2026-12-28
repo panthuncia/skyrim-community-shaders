@@ -1,16 +1,21 @@
 #pragma once
 
 #include "I18n/I18n.h"
+#include "RenderGraph/Async/EventQueue.h"
+#include "RenderGraph/Async/LatestSlot.h"
 #include "Skin/Editor/Files.h"
 #include "Skin/Editor/ResourceBrowser.h"
 #include "Skin/Editor/TextureTools.h"
 #include "Skin/Material/Library.h"
 #include "Skin/Persistence/Characters.h"
+#include "Skin/Runtime/FileJobs.h"
 #include "Skin/Runtime/Surfaces.h"
 #include "Skin/Runtime/Textures.h"
 #include "Snapshot/FrameSnapshot.h"
 
-#include <mutex>
+#include <atomic>
+#include <functional>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -23,7 +28,7 @@ struct Skin : Feature
 	}
 	/** @brief Start-up: Skin's rows in the holder table (Snapshot/Holders.h). */
 	static bool RegisterHolders();
-	/** @brief Main thread, at the world's end: drops the geometry entries no editor surface names, as a prune does once they aged. */
+	/** @brief Main thread, at the world's end: drops the geometry entries. */
 	static void LeaveWorld();
 	std::string GetName() override { return "Advanced Skin"; }
 	std::string GetDisplayName() override { return T("feature.skin.name", "Advanced Skin"); }
@@ -85,7 +90,8 @@ struct Skin : Feature
 		float4 WetParams{ 512.0f, 0.7f, 10.0f, 4.0f };
 		/// Mod folder that receives material files saved by the editor; empty means the game's Data folder.
 		std::string MaterialOutputFolder;
-	} settings;
+		bool operator==(const Settings&) const = default;
+	} settings;  ///< The render side's. The game side reads the copy in its Inputs.
 
 	struct alignas(16) SkinData
 	{
@@ -109,8 +115,8 @@ struct Skin : Feature
 		std::optional<float> previewWetness;                                                      ///< The editor's preview sweat, replacing the actor's wetness.
 	};
 	/**
-	 * @brief Resolves a geometry's material for Drawcall Limit Fix's rows, from its live engine state. Observes the geometry, so a new
-	 * one is prepared at the next Prepass. Render thread.
+	 * @brief Resolves a geometry's material for Drawcall Limit Fix's rows, from its live engine state. A material file or texture that is
+	 * still being read is left out, and MaterialRevision changes when it is there. Game side.
 	 */
 	GeometryMaterial ResolveGeometryMaterial(RE::BSGeometry* a_geometry, RE::BSShaderProperty* a_property);
 
@@ -147,13 +153,13 @@ struct Skin : Feature
 	static void ReadSurfaceKeys(RE::BSGeometry* a_geometry, SurfaceInputs& a_out);
 	/** @brief The whole surface: ReadSurfaceKeys, then the texture keys, part flags and target. */
 	static SurfaceInputs ReadSurface(RE::BSGeometry* a_geometry);
-	/** @brief ResolveGeometryMaterial from a surface record instead of the engine. a_geometry is a key the entry holds. Locked. */
+	/** @brief ResolveGeometryMaterial from a surface record instead of the engine. a_geometry is a key the entry holds. Game side. */
 	GeometryMaterial ResolveGeometryMaterial(RE::BSGeometry* a_geometry, const SurfaceInputs& a_inputs);
 	/**
 	 * @brief Changes whenever ResolveGeometryMaterial could return something else for a geometry whose property, material,
-	 * textures and parent are unchanged. Drawcall Limit Fix keeps a geometry's material until it changes. Render thread.
+	 * textures and parent are unchanged. Drawcall Limit Fix keeps a geometry's material until it changes. Game side.
 	 */
-	uint64_t MaterialRevision();
+	uint64_t MaterialRevision() const;
 	/// The detail normal sampler (s15).
 	static D3D11_SAMPLER_DESC DetailSamplerDesc();
 	enum class Layer
@@ -171,10 +177,41 @@ struct Skin : Feature
 	};
 
 private:
-	struct TextureEntry
+	/**
+	 * @brief What the game side reads of the settings and the editor: the render side posts a whole new one at every change
+	 * (Invalidate), and the capture takes the newest.
+	 */
+	struct Inputs
 	{
-		SkinTextures::Resource resource;
-		bool prepared = false;
+		Settings settings;
+		uint64_t revision = 0;       ///< Counts the changes.
+		uint64_t materialFiles = 0;  ///< Changes when the material files must be read again.
+		uint64_t textureFiles = 0;   ///< Changes when the textures must be read again.
+		bool editorOpen = false;     ///< The drafts below preview only while the editor is open.
+		std::string draftKey;
+		SkinMaterials::Changes material;
+		std::string draftTarget;
+		SkinCharacters::Customization character;
+		float previewWetness = -1.0f;
+	};
+	using MaterialCache = SkinFiles::Cache<SkinLibrary::Entry>;
+	using TextureCache = SkinFiles::Cache<SkinTextures::Resource>;
+	/** @brief The texture materials as one side sees them: its own cache of the files, under the editor's draft. Made for one call. */
+	struct Materials
+	{
+		MaterialCache& files;
+		bool editorOpen;
+		const std::string& draftKey;
+		const SkinMaterials::Changes& draft;
+		bool waiting = false;  ///< A file asked for is still being read; its last content, or none, was used.
+
+		/// Never null: an empty entry while the first read is under way.
+		SkinLibrary::Pointer Find(const std::string& a_key);
+		SkinMaterials::Material Base(const std::string& a_key);
+		bool HasMaterialOverride(const std::string& a_key);
+		bool HasOverride(const std::string& a_key, const SkinCharacters::Customization* a_customization);
+		std::string ActiveKey(const std::string& a_diffuseKey, const std::string& a_normalKey, const SkinCharacters::Customization* a_customization);
+		SkinMaterials::Material Compose(const std::string& a_key, const SkinCharacters::Customization* a_customization);
 	};
 	struct GeometryEntry
 	{
@@ -193,12 +230,13 @@ private:
 		std::string normalKey;
 		std::string activeKey;
 		SkinMaterials::Material effective;
-		std::array<std::shared_ptr<TextureEntry>, SkinMaterials::TextureCount> textures;
-		std::string diagnostic;
+		std::array<TextureCache::Pointer, SkinMaterials::TextureCount> textures;
 		uint32_t frame = 0;
 		uint64_t revision = 0;
 		uint64_t characterRevision = 0;
+		uint64_t finishedLoads = 0;
 		bool ready = false;
+		bool waiting = false;  ///< Prepared without a file or texture that is still being read.
 		bool head = false;
 		bool thickness = false;
 		bool stale = false;  ///< Its actor no longer owns it, or its property is not a skin's (RevalidateOwners).
@@ -208,14 +246,14 @@ private:
 	 * reads properties, so it is game-side work, at the snapshot capture.
 	 */
 	void RevalidateOwners(const Snapshot::FrameSnapshot* a_snapshot);
-	/** @brief Drops entries no draw observed for 600 render frames. Game side, at the capture. Locked. */
+	/** @brief Drops the entries no draw observed for 600 render frames, and the textures only they used. Game side, at the capture. */
 	void PruneGeometries();
 	/** @brief Whether a_entry is stale: its actor no longer owns a_geometry, or its property is not compatible. Game-side reads, no lock. */
 	static bool IsStale(RE::BSGeometry* a_geometry, const GeometryEntry& a_entry);
 	static void Capture(Snapshot::Builder& a_builder);
 	/**
 	 * @brief Fills WetnessBlock: reads each loaded actor's stamina, water and position, and steps its fades by the update's game
-	 * time. Game side, under the lock.
+	 * time. Game side.
 	 */
 	void CaptureWetness(Snapshot::Builder& a_builder);
 	/** @brief An actor's fading wetness. Game side. */
@@ -235,7 +273,6 @@ private:
 	{
 		struct Surface
 		{
-			RE::NiPointer<RE::BSGeometry> geometry;
 			std::string diffuseKey;
 			std::string normalKey;
 			SkinSurfaces::Description description;
@@ -260,8 +297,9 @@ private:
 		std::vector<Surface> surfaces;
 		uint32_t lastRefresh = 0;
 		std::string filter;
-		std::string key;  ///< Selected skin texture; the material draft always belongs to it.
-		std::string draftKey;
+		std::string key;            ///< Selected skin texture.
+		std::string draftKey;       ///< The texture the draft is of. Differs from key while that texture's file is read.
+		uint64_t draftRequest = 0;  ///< The newest LoadMaterialDraft. An older one's result is dropped.
 		SkinMaterials::Changes material, materialBaseline;
 		std::string fingerprintWarning;
 		bool recordFingerprint = true;
@@ -275,6 +313,7 @@ private:
 		SkinTextures::Resource thumbnail;
 		std::string thumbnailKey;
 		std::string generatedDDS;
+		bool building = false;  ///< The texture tools' DDS is being made.
 		bool generatedDetail = false;
 		bool open = false;
 		bool discardConfirmed = false;
@@ -286,50 +325,57 @@ private:
 		int channel = 0;
 		int texturePreview = 0;
 		int textureRoleFilter = 0;
+		uint32_t worldsEnded = 0;  ///< The worldsEnded this editor followed.
 	};
-	std::recursive_mutex mutex;
-	std::unordered_map<RE::BSGeometry*, GeometryEntry> geometries;
-	std::unordered_map<std::string, std::shared_ptr<TextureEntry>> textures;
-	std::unordered_map<std::string, SkinLibrary::Pointer> library;
-	std::unordered_map<uint32_t, ActorWetnessCacheEntry> actorWetnessMap;
-	Editor editor;
-	uint64_t revision = 1;
-	uint64_t characterRevision = 0;
-	uint64_t preparedRevision = 0;  ///< Counts Prepass's changes to geometry entries and textures.
-	/// What ResolveGeometryMaterial reads besides a geometry's entry, as MaterialRevision last saw it.
-	struct MaterialInputs
-	{
-		uint64_t revision = 0, characterRevision = 0, preparedRevision = 0;
-		bool enableSkin = false;
-		SkinMaterials::Parameters defaultProfile;
-		float extraSkinWetness = 0.0f;
-		float4 wetParams;
-		bool editorOpen = false;
-		float previewWetness = -1.0f;
-		std::string draftKey, draftTarget;
-		bool operator==(const MaterialInputs&) const = default;
-	} materialInputs;
-	uint64_t materialRevision = 0;
-	uint32_t lastPrune = 0;         ///< the render frame of the last geometry prune
-	uint32_t lastTexturePrune = 0;  ///< the render frame of the last texture prune
+	/// What a file job hands back to the editor. Runs on the thread that draws the menu.
+	using EditorResult = std::function<void(Skin&)>;
 
-	void Invalidate(bool a_resources = false);
-	std::shared_ptr<TextureEntry> RequestTexture(const std::string& a_path);
-	SkinLibrary::Pointer FindMaterial(const std::string& a_key);
-	SkinMaterials::Material BaseMaterial(const std::string& a_key);
-	bool HasMaterialOverride(const std::string& a_key);
-	bool HasOverride(const std::string& a_key, const SkinCharacters::Customization* a_customization);
-	std::string ResolveActiveKey(const std::string& a_diffuseKey, const std::string& a_normalKey, const SkinCharacters::Customization* a_customization);
+	// The game side's: the captures, and the resolves of Drawcall Limit Fix's game half.
+	std::unique_ptr<const Inputs> inputs = std::make_unique<Inputs>();
+	SkinCharacters::Snapshot characters = std::make_shared<const SkinCharacters::State>();
+	std::unordered_map<RE::BSGeometry*, GeometryEntry> geometries;
+	MaterialCache library{ &SkinLibrary::Read };
+	TextureCache textures{ &SkinTextures::Load };
+	std::unordered_map<uint32_t, ActorWetnessCacheEntry> actorWetnessMap;
+	uint64_t staleRevision = 0;  ///< Counts the changes of entries' stale flags.
+	uint64_t finishedLoads = 0;  ///< SkinFiles::FinishedLoads at the last capture.
+	uint32_t lastPrune = 0;      ///< the render frame of the last prune
+
+	// The render side's: the settings, the editor and the menu.
+	Editor editor;
+	MaterialCache editorLibrary{ &SkinLibrary::Read };
+	TextureCache debugTextures{ &SkinTextures::Load };
+	Settings postedSettings;  ///< The settings of the last Inputs.
+	uint64_t revision = 0, materialFiles = 0, textureFiles = 0;
+
+	// Between them.
+	RenderGraph::Frame::LatestSlot<Inputs, RenderGraph::Frame::WholeValue> postedInputs;
+	std::atomic<uint32_t> worldsEnded{ 0 };       ///< GameReset counts; the editor lets go of its character.
+	std::atomic<std::size_t> geometryCount{ 0 };  ///< For the holder table.
+
+	/** @brief Posts new Inputs. Render side, after every change of the settings or the drafts. */
+	void Invalidate();
+	/** @brief Invalidate, and the material files are read again; with a_textures also the textures. */
+	void ReloadFiles(bool a_textures);
+	/** @brief Takes the newest Inputs, character files and finished loads. Game side. */
+	void TakeInputs();
+	void Prepare(GeometryEntry& a_entry);
 	const SkinCharacters::Customization* EditorCustomization() const;
-	const SkinCharacters::Customization* FindCustomization(const std::string& a_target, const SkinCharacters::State& a_state) const;
-	SkinMaterials::Material Compose(const std::string& a_key, const SkinCharacters::Customization* a_customization, Layer a_upTo);
-	void Prepare(GeometryEntry& a_entry, const SkinCharacters::State& a_state);
-	SkinData MakeData(const SkinMaterials::Material& a_material, bool a_head) const;
+	Materials EditorMaterials() { return { editorLibrary, editor.open, editor.draftKey, editor.material }; }
+	static SkinData MakeData(const Settings& a_settings, const SkinMaterials::Material& a_material, bool a_head);
 	GeometryEntry& Observe(RE::BSGeometry* a_geometry, RE::BSShaderProperty* a_property);
 	GeometryEntry& Observe(RE::BSGeometry* a_geometry, const SurfaceInputs& a_inputs);
 	GeometryMaterial MaterialOf(GeometryEntry& a_entry, GeometryMaterial a_result);
 
 	// Editor
+	/**
+	 * @brief Runs a_work as a file job. What it returns runs on the menu's thread once the job is done (TakeEditorResults); if it throws, the
+	 * message is shown and a_failed runs instead. a_save: it writes a player's file, so the game's exit waits for it.
+	 */
+	void RunJob(std::function<EditorResult()> a_work, bool a_save = false, EditorResult a_failed = {});
+	/** @brief Runs the finished jobs' results, and drops the character of a world that ended. */
+	void TakeEditorResults();
+	static RenderGraph::Frame::EventQueue<EditorResult, 64>& EditorResults();
 	bool MaterialDirty() const;
 	bool CharacterDirty() const;
 	bool LayerDirty(Layer a_layer) const;

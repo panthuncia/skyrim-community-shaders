@@ -2,6 +2,7 @@
 
 #include "Diagnostics/Sections/Recovery.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
+#include "Features/Skin/Runtime/FileJobs.h"
 #include "Globals.h"
 #include "HangWatchdog.h"
 #include "NativeMenu/NativeMenu.h"
@@ -78,6 +79,7 @@ namespace GameExit
 				WriteEnginePreferences();
 				RenderThread::StopForClose([] {
 					NativeMenu::FinishSaves();
+					SkinFiles::FinishSaves();
 					logger::info("[Exit] the game's saves and settings are written; the process ends before the engine's shutdown");
 					auto& handlers = GetHandlers();
 					{
@@ -116,6 +118,7 @@ namespace GameExit
 		Diagnostics::Sections::Recovery::Closing();
 		RenderThread::StopForClose([] {
 			NativeMenu::FinishSaves();
+			SkinFiles::FinishSaves();
 			RenderGraph::Engine::Tripwire::Stop();
 			RenderGraph::Engine::Native::Shutdown();
 		});
@@ -128,6 +131,9 @@ namespace GameExit
 	void LoopEnds()
 	{
 		Diagnostics::Sections::Recovery::Closing();
-		RenderThread::StopForClose([] { NativeMenu::FinishSaves(); });
+		RenderThread::StopForClose([] {
+			NativeMenu::FinishSaves();
+			SkinFiles::FinishSaves();
+		});
 	}
 }
