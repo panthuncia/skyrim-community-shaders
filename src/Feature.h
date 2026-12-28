@@ -204,17 +204,21 @@ public:
 	/** @brief Draws the UI shown when this feature failed to load. */
 	virtual void DrawUnloadedUI();
 
-	// The default frame callbacks below note that they ran, so ForEachLoadedFeature skips a feature's empty callback from then on.
-	// An override must not call them.
+	/** @brief Which of the per-frame callbacks below a feature overrides. ForEachLoadedFeature passes over the others. */
+	struct FrameCallbacks
+	{
+		bool reflectionsPrepass = false, prepass = false, earlyPrepass = false;
+	};
+	FrameCallbacks frameCallbacks;  // set from the feature's type when GetFeatureList is made
 
 	/** @brief Per-frame work executed before the reflections pass. */
-	virtual void ReflectionsPrepass() { t_defaultCallbackRan = true; }
+	virtual void ReflectionsPrepass() {}
 
 	/** @brief Per-frame work executed before the main rendering pass. */
-	virtual void Prepass() { t_defaultCallbackRan = true; }
+	virtual void Prepass() {}
 
 	/** @brief Per-frame work after shadow rendering and before Prepass. */
-	virtual void EarlyPrepass() { t_defaultCallbackRan = true; }
+	virtual void EarlyPrepass() {}
 
 	/**
 	 * @brief Called during disk-cache shader loading to generate additional shader permutations.
@@ -407,26 +411,17 @@ public:
 		return a_buffer.data();
 	}
 
-	inline static thread_local bool t_defaultCallbackRan = false;
-
 	/**
 	 * @brief Invokes a callback on every loaded feature with optional Tracy profiling.
 	 * @param methodName Label for the Tracy zone (e.g. "Reset", "Prepass").
 	 * @param callback Callable receiving a Feature* for each loaded feature.
-	 * @param skipDefault Only for the frame callbacks, on the render thread: a feature whose callback is the empty default is
-	 * skipped after its first call, with no zone.
+	 * @param frameCallback For a frame callback: the one it is, so that features without it are passed over, with no zone.
 	 */
 	template <typename Func>
-	static inline void ForEachLoadedFeature([[maybe_unused]] std::string_view methodName, Func&& callback, bool skipDefault = false)
+	static inline void ForEachLoadedFeature([[maybe_unused]] std::string_view methodName, Func&& callback, bool FrameCallbacks::*frameCallback = nullptr)
 	{
-		const auto& features = GetFeatureList();
-		// One per call site, since each passes its own lambda type.
-		static std::vector<std::uint8_t> s_defaultOnly;
-		if (skipDefault && s_defaultOnly.size() != features.size())
-			s_defaultOnly.assign(features.size(), 0);
-		for (std::size_t i = 0; i < features.size(); ++i) {
-			auto* feature = features[i];
-			if (!feature->loaded || (skipDefault && s_defaultOnly[i]))
+		for (auto* feature : GetFeatureList()) {
+			if (!feature->loaded || (frameCallback && !(feature->frameCallbacks.*frameCallback)))
 				continue;
 #ifdef TRACY_ENABLE
 			const bool tracy = TracyIsConnected;
@@ -435,10 +430,7 @@ public:
 				FormatZoneName(name, feature->GetShortName(), methodName);
 			ZoneTransientN(___tracy_feature_zone, name, tracy);
 #endif
-			t_defaultCallbackRan = false;
 			callback(feature);
-			if (skipDefault && t_defaultCallbackRan)
-				s_defaultOnly[i] = 1;
 		}
 	}
 };
