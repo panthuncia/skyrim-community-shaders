@@ -1087,7 +1087,7 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 		// The pair follows the luminance chain's last level. One texel like the first level while the levels have no pair.
 		for (std::uint32_t parity = 0; parity < 2; ++parity)
-			DeclareKept(chain.adapt[parity], kAdaptedIds[parity], Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::EngineImageSpace()),
+			DeclareKept(chain.adapt[parity], kAdaptedIds[parity], Frame::DependsOn(Frame::Vars::DisplaySize(), Frame::Vars::EngineTargetShapes(), Frame::Vars::EngineImageSpace()),
 				[parity](const Frame::Inputs& a_in, D3D11_TEXTURE2D_DESC& a_desc) {
 					const auto levels = a_in.Get(Frame::Vars::EngineImageSpace()).luminanceLevels;
 					if (HdrLevelsFit(levels))

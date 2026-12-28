@@ -203,7 +203,7 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void DeclareStartSteps()
 	{
-		Start().group.Declare({ PostPart::Start }, Frame::DependsOn(Frame::Vars::EngineImageSpace(), Frame::Vars::DisplaySize()), [](const Frame::Inputs& a_in) { return StartKeyOf(a_in); }, [](StartBuild& a_build) { BuildStartSteps(a_build); });
+		Start().group.Declare({ PostPart::Start }, Frame::DependsOn(Frame::Vars::EngineImageSpace(), Frame::Vars::EngineTargetShapes(), Frame::Vars::DisplaySize()), [](const Frame::Inputs& a_in) { return StartKeyOf(a_in); }, [](StartBuild& a_build) { BuildStartSteps(a_build); });
 	}
 
 	void TakeStartStep(std::size_t a_effect, std::array<std::uint32_t, 3> a_groups)

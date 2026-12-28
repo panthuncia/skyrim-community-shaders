@@ -711,7 +711,7 @@ void ScreenSpaceGIPasses::Setup()
 		// places it (ORG_FRAME_PLACEMENT). Otherwise each version has memory of its own. One texel below full resolution.
 		const auto declareScratch = [&](const char* a_name, DXGI_FORMAT a_format, bool a_specular) {
 			return Frame::DeclareTexture2D(
-				a_name, DependsOn(Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser),
+				a_name, DependsOn(Vars::RenderSize(), s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableBlur),
 				[a_format, a_specular](const Frame::Inputs& a_in) {
 					const auto config = Config::For(a_in);
 					const bool exists = config.enabled && config.FullRes() && (!a_specular || config.specular);
@@ -762,7 +762,7 @@ void ScreenSpaceGIPasses::Setup()
 		next->noise = AnchorPasses::TextureOf(*next->noiseTexture);
 		// The define settings choose the programs. The first is built here, the others on the programs lane, before the
 		// revision that needs them starts.
-		next->programs = Frame::DeclareProgram("ScreenSpaceGI::Chain", DependsOn(s.ResolutionMode, s.EnableTemporalDenoiser, s.EnableGI, s.EnableExperimentalSpecularGI), [](const Frame::Inputs& a_in) { return ProgramConfig::Of(Config::For(a_in)); }, [device = org::host::Device(*host), defines = ResolveDefines()](const ProgramConfig& a_config) { return LoadPrograms(device, *defines, a_config); });
+		next->programs = Frame::DeclareProgram("ScreenSpaceGI::Chain", DependsOn(s.ResolutionMode, s.Enabled, s.EnableGI, s.EnableExperimentalSpecularGI, s.EnableTemporalDenoiser, s.EnableBlur), [](const Frame::Inputs& a_in) { return ProgramConfig::Of(Config::For(a_in)); }, [device = org::host::Device(*host), defines = ResolveDefines()](const ProgramConfig& a_config) { return LoadPrograms(device, *defines, a_config); });
 		if (!next->programs)
 			Fatal("its programs could not be built");
 		auto* self = next.get();

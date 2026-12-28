@@ -219,7 +219,7 @@ void HDRDisplayPasses::Setup()
 
 	using RenderGraph::Frame::DependsOn;
 	impl->client = RenderGraph::Frame::DeclareClient<CompositeKey, const Inputs>(
-		kClientId, DependsOn(Vars::DisplaySize()),
+		kClientId, DependsOn(Vars::DisplaySize(), Vars::HdrEnabled()),
 		[](const RenderGraph::Frame::Inputs& a_in) -> std::optional<CompositeKey> {
 			auto& self = Get();
 			if (!self.impl)
