@@ -152,6 +152,15 @@ namespace SceneRenderer
 		static_assert(sizeof(BindlessShading::skinPerGeometry) <= sizeof(ShadingFieldValue::value));
 	}
 
+	/**
+	 * Three owners share this state, and each member's comment names its own:
+	 * - Game half: what the next sampling job is given, and what the game side kicks.
+	 * - Chain: the sampling and upload jobs. They run on pool threads, one at a time in the order they were kicked. WaitTurn gives a job the
+	 *   chain's members and EndTurn hands them to the next, so they need no lock.
+	 * - Render thread: the frame's kicked buffers, its scatter and what the last submission still holds.
+	 * What the game half hands a render goes through a ticket (Staged): the sampling job fills it, and the upload of a render that names the
+	 * same sample or a later one applies it.
+	 */
 	struct FrameValues::Impl : FrameValues::Counts<std::atomic<std::uint64_t>>
 	{
 		enum Part : std::size_t

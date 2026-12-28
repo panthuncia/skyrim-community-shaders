@@ -258,6 +258,16 @@ namespace SceneRenderer
 	 *
 	 * An opaque object sets at most bit 0. Decal, terrain and forward keys carry indices of the engine's state objects,
 	 * which DrawPipelines reads back from the engine's tables (EngineStates.h) rather than re-deriving them.
+	 *
+	 * A key is hashed and written to the pack's manifest as words, so its bits have fixed places. Some mean different things by key
+	 * family, and the Raster* functions below read those by the family:
+	 *
+	 * bit   Lighting key            Effect or particle key   refraction key (kRasterRefraction)
+	 * 20    kRasterHairNormalFlow   kRasterSourceAlphaBlend  kRasterRefractionLines
+	 * 21-23 Api::LightingKeyBits'   the family's own         none
+	 *       claimant
+	 * 30    kRasterWireframe        kRasterWireframe         kRasterRefractionFalloff
+	 * 31    kRasterLines            kRasterLines             kRasterRefractionClamp
 	 */
 	enum PipelineRasterFlags : std::uint32_t
 	{
@@ -280,9 +290,10 @@ namespace SceneRenderer
 		// An Effect or particle shader key whose alpha Linear Lighting decodes (State::ExtraShaderDescriptors::SourceAlphaBlend). The
 		// blend mode cannot tell it: several blend functions share one. Not an engine state index, so RasterStateBits leaves it out.
 		kRasterSourceAlphaBlend = 1u << 20,
-		// On Lighting keys the same bit: hair whose normal map also holds the flow (State::ExtraShaderDescriptors::HairNormalFlow).
+		// On Lighting keys: hair whose normal map also holds the flow (State::ExtraShaderDescriptors::HairNormalFlow). Nothing reads it. It
+		// only keeps the two kinds of hair's keys apart.
 		kRasterHairNormalFlow = kRasterSourceAlphaBlend,
-		// The next three bits mean different things by key family. On Lighting keys they belong to Api::LightingKeyBits' claimant.
+		// Three bits.
 		kRasterLightingSpareShift = 21,
 		// Group 1 blends with depth LESS_EQUAL and writes. Group 2 does not blend and tests EQUAL. No depth bias.
 		kRasterTerrainGroupShift = 24,
@@ -294,15 +305,17 @@ namespace SceneRenderer
 		kRasterRefraction = 1u << 29,
 		kRasterRefractionFalloff = 1u << 30,
 		kRasterRefractionClamp = 1u << 31,
-		// The same bit on a key without kRasterRefraction: the triangles' edges alone. Not an engine state index, so RasterStateBits
+		// On a key without kRasterRefraction: the triangles' edges alone. Not an engine state index, so RasterStateBits
 		// leaves it out.
 		kRasterWireframe = kRasterRefractionFalloff,
 		// Likewise: the index list holds lines, not triangles.
 		kRasterLines = kRasterRefractionClamp,
-		// And the same for a key with kRasterRefraction, on a bit such a key has no other use for.
+		// The same for a key with kRasterRefraction.
 		kRasterRefractionLines = kRasterSourceAlphaBlend,
 	};
 	inline constexpr std::uint32_t kRasterLightingSpareMask = 7u << kRasterLightingSpareShift;
+	static_assert(kRasterHairNormalFlow == 1u << 20 && kRasterRefractionLines == 1u << 20 && kRasterWireframe == 1u << 30 && kRasterLines == 1u << 31,
+		"the bits that key families share are not the table's");
 
 	inline constexpr std::uint32_t RasterDecalGroup(std::uint32_t a_flags) { return (a_flags >> kRasterDecalGroupShift) & 3u; }
 	inline constexpr std::uint32_t RasterDepthBiasMode(std::uint32_t a_flags) { return (a_flags >> kRasterDepthBiasShift) & 15u; }

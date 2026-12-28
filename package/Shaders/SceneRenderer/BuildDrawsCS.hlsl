@@ -62,6 +62,14 @@ cbuffer BuildDrawsConstants : register(b0)
 	uint RetestDispatchIndex;
 }
 
+// Some entry points use a word for something else. Their names for it:
+#define ShadowViewsIndex PushSequencesIndex
+#define ShadowViewRows PushCountIndex
+#define FaceCount RootProgramsIndex
+#define FaceBucketStride MemberQueriesIndex
+#define MainFoliageNumbersIndex MemberQueriesIndex
+#define MainFoliageRecordsIndex MemberClaimsIndex
+
 // The view being built. From the push constants, or under ShadowViews from each view's row in turn.
 static uint SequencesIndex;
 static uint CountIndex;
@@ -1558,8 +1566,8 @@ void BuildInput(uint draw, DrawInputWords a_words)
 
 [numthreads(64, 1, 1)] void main(uint3 dispatchID : SV_DispatchThreadID) {
 	LoadLatch();
-	FoliageRecordsIndex = MemberClaimsIndex;
-	FoliageNumbersIndex = MemberQueriesIndex;
+	FoliageRecordsIndex = MainFoliageRecordsIndex;
+	FoliageNumbersIndex = MainFoliageNumbersIndex;
 	uint draw = dispatchID.x;
 	// Phase 2 runs over phase 1's retest list, one entry per input left OccludedRetest.
 	if (CullPhase() == kPhaseTwo && RetestsIndex != 0) {
@@ -1595,18 +1603,17 @@ void BuildInput(uint draw, DrawInputWords a_words)
 {
 	LoadLatch();
 	const uint draw = dispatchID.x;
-	const uint faces = RootProgramsIndex;
 	ByteAddressBuffer inputs = ResourceDescriptorHeap[InputsBuffer];
 	DrawInputWords words = (DrawInputWords)0;
 	uint viewMask = 0;
 	bool loaded = false;
-	[loop] for (uint face = 0; face < faces; ++face)
+	[loop] for (uint face = 0; face < FaceCount; ++face)
 	{
 		if (face != 0) {
 			LatchOffset = PushLatchOffset + face * kLatchBytes;
 			LoadViewLatch();
 		}
-		BucketCountsBase = face * MemberQueriesIndex * 4;
+		BucketCountsBase = face * FaceBucketStride * 4;
 		if (draw >= DrawCount)
 			continue;
 		if (!loaded) {
@@ -1647,9 +1654,9 @@ void LoadShadowView(ShadowBuildView a_view)
 // All shadow epoch views in one dispatch, a thread per input and view. y is the views' table row, so a group shares its view.
 // A view's sequences take slots in its atomics' order, as in main. A y past the rows does nothing.
 [numthreads(64, 1, 1)] void ShadowViews(uint3 dispatchID : SV_DispatchThreadID) {
-	if (dispatchID.y >= PushCountIndex)
+	if (dispatchID.y >= ShadowViewRows)
 		return;
-	StructuredBuffer<ShadowBuildView> views = ResourceDescriptorHeap[PushSequencesIndex];
+	StructuredBuffer<ShadowBuildView> views = ResourceDescriptorHeap[ShadowViewsIndex];
 	LoadShadowView(views[dispatchID.y]);
 	const uint draw = dispatchID.x;
 	// A zero latch has no inputs.

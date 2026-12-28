@@ -2,6 +2,7 @@
 
 // DCLF's draw pipelines. The layout constants here (push words, row layouts, fixed texture registers) are shared with the shaders
 // and must change together with them. Also the catalog the pipeline lane publishes, and DrawPipelines, which owns that lane.
+// Lane: docs/development/dclf-architecture.md, "Glossary".
 
 #include <array>
 #include <bit>

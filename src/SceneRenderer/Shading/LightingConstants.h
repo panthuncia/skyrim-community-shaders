@@ -4,9 +4,12 @@
 // instead of per-pipeline constants, the object, shading and placement rows, and cbuffer packing.
 // Sample* read the engine on the thread that captures it. The rest are pure.
 
+#include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -325,6 +328,13 @@ namespace SceneRenderer
 	// A placement's bound radius while its ticket hides it (the player's third-person body after a pov switch to first person). Every
 	// view's cull drops the row: BuildDrawsCS's BuildInput and the CPU pipeline's lane test.
 	inline constexpr float kHiddenBoundRadius = -1.0f;
+	/** @brief A placement's sun entry without a listed root: a sphere that every cascade takes. */
+	inline constexpr std::array<float, 4> kUnboundedSunEntry{ 0.0f, 0.0f, 0.0f, (std::numeric_limits<float>::max)() };
+	/** @brief forwardSort's w for a leaf's depth-first a_index under its node. a_lastFirst for a fading root's parts, which draw last child first. */
+	inline float ForwardSortOrdinal(std::uint32_t a_index, bool a_lastFirst)
+	{
+		return std::bit_cast<float>((a_lastFirst ? 0xFFFFu - (std::min)(a_index, 0xFFFEu) : a_index) + 1);
+	}
 	// Must match the shaders' float4 row indices.
 	static_assert(offsetof(BindlessPlacement, bound) == 6 * 16 && offsetof(BindlessPlacement, sunEntry) == 7 * 16 && offsetof(BindlessPlacement, lodFadeNode) == 8 * 16 &&
 				  offsetof(BindlessPlacement, forwardSort) == 9 * 16);

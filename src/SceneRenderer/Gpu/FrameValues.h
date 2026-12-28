@@ -1,5 +1,7 @@
 #pragma once
 
+// Lane, half, ticket, cut and chain: docs/development/dclf-architecture.md, "Glossary".
+
 #include "RenderGraph/BufferRef.h"
 
 #include "SceneRenderer/Api/FrameValues.h"
