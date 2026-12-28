@@ -41,6 +41,11 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	CrownColor,
 	DisabledWorldspaces)
 
+ProceduralAurora::ProceduralAurora()
+{
+	settings.Enabled.Bind(CS::SettingRegistry::Declare("ProceduralAurora.Enabled"));
+}
+
 namespace
 {
 	struct ColorPreset
@@ -254,7 +259,7 @@ void ProceduralAurora::ApplyPreset(int index)
 
 bool ProceduralAurora::IsActive() const
 {
-	return loaded && settings.Enabled && !globals::features::effects11.OwnsFeature(E11Handoff::Feature::ProceduralAurora);
+	return loaded && settings.Enabled.Adopted() && !globals::features::effects11.OwnsFeature(E11Handoff::Feature::ProceduralAurora);
 }
 
 float ProceduralAurora::GetCoronaAmount(float storm) const
@@ -306,7 +311,7 @@ void ProceduralAurora::DrawSettings()
 	if (!scenePage)
 		lastMenuDraw = std::chrono::steady_clock::now();
 
-	ImGui::Checkbox(T(TKEY("enabled"), "Enabled"), &settings.Enabled);
+	Util::Checkbox(T(TKEY("enabled"), "Enabled"), settings.Enabled);
 	if (!scenePage)
 		DrawTonight(GetNight());
 	ImGui::Spacing();
