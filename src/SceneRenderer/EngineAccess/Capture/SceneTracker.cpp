@@ -271,10 +271,13 @@ namespace SceneRenderer
 		Push(a_event);
 	}
 
+	// The nearest ones. What is above only matters for noticing that it left the world.
+	static constexpr std::size_t kMaxAncestors = 32;
+
 	void SceneTracker::CollectAncestors(const RE::NiAVObject* a_node, std::vector<const void*>& a_out)
 	{
 		// On the hook's thread, while the engine holds the chain.
-		for (const RE::NiAVObject* parent = a_node ? a_node->parent : nullptr; parent && a_out.size() < 32; parent = parent->parent)
+		for (const RE::NiAVObject* parent = a_node ? a_node->parent : nullptr; parent && a_out.size() < kMaxAncestors; parent = parent->parent)
 			a_out.push_back(parent);
 	}
 

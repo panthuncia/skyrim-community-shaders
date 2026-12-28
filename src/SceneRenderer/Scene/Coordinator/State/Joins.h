@@ -33,7 +33,7 @@ namespace SceneRenderer::Scene
 				Skip,    // not a record to bind (free, shadow only, another entry's slot, not this walk's, verdict not None)
 				Kept,    // a member whose binding stands (MemberBindingStands)
 				Failed,  // no membership pass
-				Pass,    // a membership pass: joined by BuildAccumulatePhase
+				Pass,    // a membership pass: joined by BindObjects
 			};
 			Kind kind = Kind::Skip;
 			RE::BSGeometry* geometry = nullptr;

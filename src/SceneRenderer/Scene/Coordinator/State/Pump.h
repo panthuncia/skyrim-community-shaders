@@ -40,7 +40,7 @@ namespace SceneRenderer::Scene
 			std::uint64_t passes = 0, published = 0, deferred = 0, folded = 0;  // full passes, publications, deferred passes, of them folded
 			std::array<std::uint64_t, static_cast<std::size_t>(PublishReason::Count)> byReason{};
 			std::array<std::uint64_t, 5> neededBy{};
-			std::array<std::uint64_t, std::tuple_size_v<decltype(PublishKey::words)> + 2> keyMoved{};
+			std::array<std::uint64_t, PublishKey::kNames.size()> keyMoved{};
 			std::array<std::uint64_t, 10> deltaPending{};
 			std::array<std::uint64_t, 6> lookupsMoved{};
 			std::uint32_t frames = 0, lastFrame = ~0u, passesThisFrame = 0, maxPasses = 0, publishedThisFrame = 0, maxPublished = 0;

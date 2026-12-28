@@ -281,16 +281,6 @@ namespace SceneRenderer
 		};
 		AccumulateInputStats TakeAccumulateInputStats();
 
-		/** @brief Scene writes what does not depend on the main pass. Accumulate patches in what the main pass draws with. Object indices are fixed from Scene on. */
-		enum class Phase : std::uint32_t
-		{
-			Scene,
-			Accumulate
-		};
-
-		/** @brief Builds one half of the tables from the tracked set. */
-		void BuildFrame(Phase a_phase);
-
 		using RevisionRequest = SceneRenderer::RevisionRequest;
 		using ScenePublication = SceneRenderer::ScenePublication;
 		struct ConstantsPostStats
@@ -863,7 +853,7 @@ namespace SceneRenderer
 		bool UnderMapNode(const Tracked& a_tracked) const;
 		/** @brief True when changed. */
 		bool WriteObjectExtras(std::uint32_t a_object);
-		void BuildScenePhase();
+		void ClassifyObjects();
 		/** @brief a_keepIndices keeps object indices for a delta walk. */
 		void BeginWalk(bool a_keepIndices = false);
 
@@ -947,7 +937,7 @@ namespace SceneRenderer
 		/** @brief Classifications follow the object's events, not the switches, so a live toggle the classification reads drops them all. */
 		void InvalidateVerdicts();
 
-		void BuildAccumulatePhase();
+		void BindObjects();
 		struct JoinFrame;
 		struct JoinBinding;
 		void RunJoins(JoinFrame& a_frame);

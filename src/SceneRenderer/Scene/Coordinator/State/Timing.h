@@ -51,7 +51,7 @@ namespace SceneRenderer
 		FaceWalk,          // the components' walk end (ComponentsWalkEnded: Features/Faces' regions)
 		Shading,           // NameShadingEvents: the shading events' slots named for FrameValues
 		Placements,        // PublishPlacementPlan: the roots taken, and the walk's plan for FrameValues
-		Joins,             // BuildAccumulatePhase, new pipelines' blocks, bindings, lookups
+		Joins,             // BindObjects, new pipelines' blocks, bindings, lookups
 		Commit,            // CommitSet, after the joins
 		Publish,           // PublishScene: set applied, claims checked, tables and lookups published
 		// Nested in the parts above, the two halves of each fan-out.

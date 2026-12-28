@@ -27,6 +27,22 @@
 
 namespace SceneRenderer::Scene
 {
+	// The slots of SceneWriterFramework's own writers, SWF_MOVE_*. The features' come after them (ReserveMoveWriter).
+	static constexpr std::size_t kEngineMoveWriters = SWF_MOVE_DIRECT_UPDATE + 1;
+
+	constinit std::array<std::string_view, Extensions::kMoveWriterSlots> moveWriterNames = [] {
+		std::array<std::string_view, Extensions::kMoveWriterSlots> names{};
+		names[SWF_MOVE_ANIMATION_GRAPH_PLACE] = "animation";
+		names[SWF_MOVE_REFERENCE_3D_POSITION] = "reference 3D position";
+		names[SWF_MOVE_GRAPH_ANIMATION] = "graph animation";
+		names[SWF_MOVE_SELECTIVE_UPDATE] = "update pass";
+		names[SWF_MOVE_PROJECTILE_3D] = "projectile 3D";
+		names[SWF_MOVE_ANIMATION_START] = "animation start";
+		names[SWF_MOVE_DIRECT_UPDATE] = "direct update";
+		return names;
+	}();
+	static_assert(kEngineMoveWriters == 7, "a new SWF_MOVE_* writer needs its name above");
+
 	// Each handler takes the values it compares into scratch on PRE and pushes on POST, on the writer's thread.
 	namespace
 	{
@@ -40,14 +56,13 @@ namespace SceneRenderer::Scene
 		std::uintptr_t Bits(float a_value) { return std::bit_cast<std::uint32_t>(a_value); }
 		float FloatOf(std::uintptr_t a_word) { return std::bit_cast<float>(static_cast<std::uint32_t>(a_word)); }
 
-		// The flags' fade bits (+0xF4: 14 faded in, 15 settled).
 		std::uint32_t FadeFlags(const RE::BSFadeNode* a_fade)
 		{
-			return *reinterpret_cast<const std::uint32_t*>(reinterpret_cast<const std::byte*>(a_fade) + 0xF4) & ((1u << 14) | (1u << 15));
+			return Engine::FlagsOf(a_fade) & (Engine::kFlagFadedIn | Engine::kFlagFadeSettled);
 		}
 
 		// BSFadeNode::OnVisible (slot 0x34) and FUN_14147a160, the fade state machine: currentFade, the door state (+0x154) and the
-		// fade bits. A first update that snaps a new node in leaves its fade at 1 and only sets bit 14.
+		// fade bits. A first update that snaps a new node in leaves its fade at 1 and only sets the faded-in bit.
 		void OnFadeValues(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* fade = Arg<RE::BSFadeNode*>(a_event, 0);
@@ -548,15 +563,14 @@ namespace SceneRenderer::Scene
 				EffectDataShapes::NoteAsked(*property);
 		}
 
-		// SceneWriterFramework's movers, counted by writer slot. The features' writers take the free slots (ReserveMoveWriter).
+		// SceneWriterFramework's movers, counted at their own numbers.
 		void OnMoved(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto& event = *reinterpret_cast<const SWF_MovedEvent*>(a_event);
-			static constexpr std::size_t kSlots[] = { 0, 1, 5, 6, 9, 8, 10 };
 			PushMove(event.key);
 			WriterPublish::OnMoved(event.key, event.writer, event.keyKind);
-			if (event.writer < std::size(kSlots))
-				CountMove(kSlots[event.writer]);
+			if (event.writer < kEngineMoveWriters)
+				CountMove(event.writer);
 		}
 
 		// A plugin's scene write made through SWF: a property swapped on a geometry, or an alpha property's flags.
@@ -772,9 +786,9 @@ namespace SceneRenderer::Scene
 		const auto* node = static_cast<const RE::NiAVObject*>(event.node);
 		if (node) {
 			SceneTracker::Get().PushWritten([&] {
-				// The event comes before the store of bit 14 (faded in), so the record takes the bit the store will leave.
+				// The event comes before the store of the faded-in bit, so the record takes the bit the store will leave.
 				auto record = SceneCapture::CaptureNodeFields(*node, SceneCapture::NodeRecord::kFadeCurrent);
-				record.fadeFlags = (record.fadeFlags & ~(1u << 14)) | (event.value >= 1.0f ? 1u << 14 : 0u);
+				record.fadeFlags = (record.fadeFlags & ~Engine::kFlagFadedIn) | (event.value >= 1.0f ? Engine::kFlagFadedIn : 0u);
 				return SceneCapture::Update{ SceneCapture::NodeRecord::kFadeCurrent, std::move(record) };
 			});
 		}

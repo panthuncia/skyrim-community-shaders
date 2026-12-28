@@ -238,7 +238,8 @@ namespace SceneRenderer::Scene
 		PipelineKey key{};
 	};
 
-	void Coordinator::BuildAccumulatePhase()
+	/** @brief The accumulate phase of a pass: patches in what the main pass draws the objects with. */
+	void Coordinator::BindObjects()
 	{
 		DCLF_ZONE("CS.DCLF.Accumulate.Tables");
 		if (!sceneBuilt)

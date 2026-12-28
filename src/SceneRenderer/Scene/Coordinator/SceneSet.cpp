@@ -76,7 +76,7 @@ namespace SceneRenderer::Scene
 				return;
 		}
 		const auto leaf = mirror.Leaf(geometry);
-		NoteDropped("first person", a_reason, leaf ? leaf.node->name.c_str() : "");
+		NoteDropped(Extensions::ViewEntryOf(ViewRootOfSlot(a_slot)).name, a_reason, leaf ? leaf.node->name.c_str() : "");
 	}
 
 	Api::ViewSetId Coordinator::ViewRootOfSlot(std::uint32_t a_slot) const
@@ -358,6 +358,7 @@ namespace SceneRenderer::Scene
 			d.phases = phases;
 			return d;
 		}
+		// Not ready for all: `d.phases` stays 0.
 		d.partial = phases != 0;
 		return d;
 	}
@@ -1065,13 +1066,13 @@ namespace SceneRenderer::Scene
 		{
 			// The bindings are made once, after the joins, since nothing before the commit reads them.
 			DCLF_ZONE("CS.DCLF.Scene.Walk");
-			BuildFrame(Phase::Scene);
+			ClassifyObjects();
 		}
 		{
 			DCLF_SCENE_PART(Joins, "CS.DCLF.Scene.Joins");
 			{
 				DCLF_ZONE("CS.DCLF.Scene.Accumulate");
-				BuildFrame(Phase::Accumulate);
+				BindObjects();
 			}
 			{
 				DCLF_ZONE("CS.DCLF.Scene.MakeNewPipelineConstants");

@@ -92,11 +92,11 @@ namespace SceneRenderer::SceneCapture
 			return source && source->source;
 		}
 
-		// currentFade (+0x130) with the flags' fade bits (+0xF4), the LOD level (+0x152 & 0xF) and the screen-door byte (+0x154).
+		// currentFade (+0x130) with the flags' fade bits, the LOD level (+0x152 & 0xF) and the screen-door byte (+0x154).
 		void CaptureFadeState(const RE::NiAVObject& a_node, NodeRecord& a_out)
 		{
 			a_out.currentFade = At<float>(&a_node, 0x130);
-			a_out.fadeFlags = At<std::uint32_t>(&a_node, 0xF4) & ((1u << 14) | (1u << 15));
+			a_out.fadeFlags = Engine::FlagsOf(&a_node) & (Engine::kFlagFadedIn | Engine::kFlagFadeSettled);
 			a_out.fadeLevel = At<std::uint8_t>(&a_node, 0x152) & 0xF;
 			a_out.fadeDoor = At<std::uint8_t>(&a_node, 0x154);
 		}

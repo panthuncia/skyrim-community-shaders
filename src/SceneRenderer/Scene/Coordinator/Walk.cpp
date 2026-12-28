@@ -36,19 +36,11 @@ namespace SceneRenderer::Scene
 		}
 	}
 
-	void Coordinator::BuildFrame(Phase a_phase)
-	{
-		if (a_phase == Phase::Scene)
-			BuildScenePhase();
-		else
-			BuildAccumulatePhase();
-	}
-
 	/**
 	 * @brief The scene phase of a pass: everything independent of the accumulator, with one object record per eligible object.
-	 * The records leave the accumulator's half unset. BuildAccumulatePhase patches them by object index, which is fixed from here on.
+	 * The records leave the accumulator's half unset. BindObjects patches them by object index, which is fixed from here on.
 	 */
-	void Coordinator::BuildScenePhase()
+	void Coordinator::ClassifyObjects()
 	{
 		{
 			DCLF_SCENE_PART(Prologue, "CS.DCLF.Scene.Prologue");

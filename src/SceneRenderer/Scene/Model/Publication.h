@@ -263,13 +263,45 @@ namespace SceneRenderer
 		std::vector<std::vector<std::shared_ptr<const void>>> componentDeltas;
 	};
 
-	/** @brief A pass that changed none of these publishes nothing. */
+	/**
+	 * @brief A pass that changed none of these publishes nothing.
+	 * A table or log that a publication carries needs a member here, or DeltasPending. Otherwise a pass that changed only that publishes nothing.
+	 */
 	struct PublishKey
 	{
-		std::array<std::uint64_t, 15> words{};
+		std::uint64_t tablesGeneration = 0;
+		std::uint64_t changeLog = 0;
+		std::uint64_t geometryLog = 0;
+		std::uint64_t materialLog = 0;
+		std::uint64_t extrasLog = 0;
+		std::uint64_t versionCounter = 0;
+		std::uint64_t constantsStamp = 0;
+		std::uint64_t familyStamps = 0;
+		std::uint64_t objects = 0;
+		std::uint64_t geometries = 0;
+		std::uint64_t pipelines = 0;
+		std::uint64_t materials = 0;
+		std::uint64_t entryCandidates = 0;
+		std::uint64_t commitToggles = 0;
+		std::uint64_t streamRows = 0;
 		std::array<std::uint64_t, 6> lookups{};
 		const void* catalog = nullptr;
 		bool operator==(const PublishKey&) const = default;
+
+		/** @brief The report's name of each member. */
+		static constexpr std::array<const char*, 17> kNames{ "tables generation", "change log", "geometry log", "material log", "extras log",
+			"version counter", "constants stamp", "family stamps", "objects", "geometries", "pipelines", "materials", "entry candidates", "commit toggles",
+			"stream rows", "lookups", "catalog" };
+		/** @brief Whether each member differs, in kNames' order. */
+		std::array<bool, kNames.size()> Moved(const PublishKey& a_before) const
+		{
+			return { tablesGeneration != a_before.tablesGeneration, changeLog != a_before.changeLog, geometryLog != a_before.geometryLog,
+				materialLog != a_before.materialLog, extrasLog != a_before.extrasLog, versionCounter != a_before.versionCounter,
+				constantsStamp != a_before.constantsStamp, familyStamps != a_before.familyStamps, objects != a_before.objects,
+				geometries != a_before.geometries, pipelines != a_before.pipelines, materials != a_before.materials,
+				entryCandidates != a_before.entryCandidates, commitToggles != a_before.commitToggles, streamRows != a_before.streamRows,
+				lookups != a_before.lookups, catalog != a_before.catalog };
+		}
 	};
 	namespace Scene
 	{
