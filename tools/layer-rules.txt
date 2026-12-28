@@ -72,7 +72,6 @@ except SceneRenderer/Shading/LightingConstants.cpp -> Features/DrawcallLimitFix/
 except SceneRenderer/Shading/LightingConstants.cpp -> Features/LinearLighting.h
 
 because CS features read DCLF's native shadow light set and local shadow views: needs an Api/ shadow lights contract.
-except Features/ExponentialHeightFog.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h
 except Features/LightLimitFix.cpp -> Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h
 except Features/LightLimitFix.cpp -> Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h
 except Features/LightLimitFix/LocalShadows.cpp -> Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h
@@ -141,7 +140,6 @@ except RenderGraph/Frame/PostChain.cpp -> Features/VolumetricLighting/Volumetric
 
 because The device, the render thread and the frame driver ask the upscaler for sizes and settings and use its presenter: need a presentation contract below the features.
 except RenderGraph/Frame/FrameDriver.cpp -> Features/Upscaling.h
-except RenderGraph/Frame/Variables.h -> Features/Upscaling/PresentationConfig.h
 except RenderGraph/Native/NativeDeviceInternal.h -> Features/Upscaling.h
 except RenderGraph/Native/NativeDeviceInternal.h -> Features/Upscaling/NativePresenter.h
 except RenderGraph/Native/NativeDeviceInternal.h -> Features/Upscaling/Streamline.h

@@ -5,6 +5,8 @@
 
 #include "RenderGraph/BufferRef.h"
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <type_traits>
