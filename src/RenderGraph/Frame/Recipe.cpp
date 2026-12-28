@@ -265,7 +265,7 @@ namespace RenderGraph::Frame::Recipes
 		return false;
 	}
 
-	/** @brief The kind's recipe as one line: "menu scene (tickets) | UI". */
+	/** @brief The kind's recipe as one line, with a mark on the fragment sources' stages: "shadows* | pre-depth | depth* | ...". */
 	static std::string DescribeKind(Kind a_kind, bool a_capture)
 	{
 		const auto& recipe = Table::KindOf(a_kind, a_capture);
