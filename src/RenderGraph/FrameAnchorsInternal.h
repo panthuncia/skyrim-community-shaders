@@ -119,7 +119,7 @@ namespace FrameAnchors
 			for (std::uint32_t d = 0; d < kDeclared; ++d) {
 				const auto& stage = Table::CsStage(d);
 				out[d] = { RenderGraphRuntime::StageSegment(d), stage.steps.data(), Table::StepCount(stage), stage.names, stage.opensLast, stage.switchesEverySlot,
-					stage.worldSteps, stage.commitBefore };
+					Table::WorldSteps(stage), stage.commitBefore };
 			}
 			return out;
 		}
