@@ -202,8 +202,8 @@ namespace SceneRenderer::Draws
 			if (!entry.taken || !entry.contribution.hostReady || entry.contribution.hostReady())
 				continue;
 			++gpuRangeStats[r].unready;
-			static std::atomic<bool> logged{ false };
-			if (!logged.exchange(true, std::memory_order_relaxed))
+			static std::array<std::atomic<bool>, kDeferredRanges> logged{};
+			if (!logged[r].exchange(true, std::memory_order_relaxed))
 				logger::info("[DCLF] deferred range {}: the stage pass that draws it is not in the frame's graphs yet, so the frame claims no draws", entry.name);
 			return false;
 		}

@@ -23,6 +23,7 @@
 #include "Snapshot/Publication.h"
 #include "Snapshot/Retire.h"
 #include "Snapshot/ShadowCameras.h"
+#include "Utils/SoleOwner.h"
 #include "Utils/Zones.h"
 
 #include "EnginePorts/Pipeline/Descriptions.h"
@@ -600,7 +601,7 @@ namespace DCLF::Features::Water::Native
 			static std::array<std::shared_ptr<SceneShapes>, 4> spares;
 			std::shared_ptr<SceneShapes> out;
 			for (auto& spare : spares) {
-				if (spare && spare.use_count() == 1) {
+				if (spare && Util::SoleOwner(spare)) {
 					out = spare;
 					break;
 				}

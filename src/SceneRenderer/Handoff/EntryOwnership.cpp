@@ -484,13 +484,13 @@ namespace SceneRenderer
 			++it->entries;
 		}
 		std::ranges::sort(window.rejected, std::ranges::greater{}, &Counters::Rejection::entries);
-		std::atomic_store(&countersTaken, std::shared_ptr<const Counters>(std::make_shared<Counters>(std::exchange(counters, {}))));
+		countersTaken.store(std::make_shared<const Counters>(std::exchange(counters, {})), std::memory_order_release);
 	}
 
 	std::shared_ptr<const EntryOwnership::Counters> EntryOwnership::TakeCounters()
 	{
 		countersWanted.store(true, std::memory_order_release);
-		return std::atomic_exchange(&countersTaken, std::shared_ptr<const Counters>{});
+		return countersTaken.exchange(nullptr, std::memory_order_acq_rel);
 	}
 
 	void EntryOwnership::Install()

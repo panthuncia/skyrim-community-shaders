@@ -1,6 +1,7 @@
 // The view epochs' recording: their passes (cull, a trees view's draw family, draws), their PassDefs and
 // graph extension.
 
+#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
@@ -23,16 +24,13 @@ namespace SceneRenderer
 				return nullptr;
 			}
 
-			/** @brief The build state's part of the view a pass is made for. Empty when the build has no such view, and then no pass is added. */
+			/** @brief The build state's part of the view a pass is made for. Passes are gathered only for a view of the build whose passes are ready. */
 			ViewBuild ViewBuildOf(const Api::PassContext& a_context)
 			{
 				if (a_context.build)
 					if (const auto* view = a_context.build->ViewOf(a_context.View().get()))
 						return *view;
-				static std::atomic<bool> logged{ false };
-				if (!logged.exchange(true))
-					logger::error("[DCLF] a view pass was made without its view in the build state; it is left out");
-				return {};
+				::RenderGraph::Fatal("Drawcall Limit Fix", "a view pass was made without its view in the build state");
 			}
 
 			struct BuildBindings
@@ -377,8 +375,6 @@ namespace SceneRenderer
 			std::shared_ptr<org::RenderPass> ViewLatchedCopies(const Api::PassContext& a_context)
 			{
 				auto view = ViewBuildOf(a_context);
-				if (!view.resources)
-					return nullptr;
 				const auto kind = view.resources->traits->kind;
 				return MakeLatchedCopiesPass(a_context.Conditions(), [view = std::move(view), scene = a_context.Main()->scene] { return ViewLatchedTargets(view, *scene); }, [kind](const org::PassPrepareContext& a_preparation) {
 					const auto frame = CurrentViewFrame(a_preparation, kind);
@@ -388,7 +384,7 @@ namespace SceneRenderer
 			std::shared_ptr<org::RenderPass> ViewBuildDraws(const Api::PassContext& a_context)
 			{
 				auto view = ViewBuildOf(a_context);
-				return view.main ? std::make_shared<ViewBuildDrawsPass>(a_context.View(), std::move(view.main)) : nullptr;
+				return std::make_shared<ViewBuildDrawsPass>(a_context.View(), std::move(view.main));
 			}
 
 			/** @brief The set's draw pass in a_mode when a_stage is one of its stages (Api::ViewPipelineStages), else none. */
@@ -396,8 +392,7 @@ namespace SceneRenderer
 			{
 				if (!HasViewStage(*a_context.View()->traits, a_stage))
 					return nullptr;
-				auto view = ViewBuildOf(a_context);
-				return view.main ? std::make_shared<DrawPass>(std::move(view), a_mode) : nullptr;
+				return std::make_shared<DrawPass>(ViewBuildOf(a_context), a_mode);
 			}
 
 			// A set without a depth stage, the reflection, draws its faces in one epoch. First person draws its depth in the depth

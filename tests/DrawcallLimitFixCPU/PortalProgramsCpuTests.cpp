@@ -128,7 +128,7 @@ namespace
 				std::vector<int> expected(bounds.x.size());
 				for (std::size_t i = 0; i < bounds.x.size(); ++i) {
 					const float c[]{ bounds.x[i], bounds.y[i], bounds.z[i] };
-					for (const std::uint32_t nodeFlags : { 0u, 1u << 11, 1u << 12, (1u << 12) | (1u << 20) }) {
+					for (const std::uint32_t nodeFlags : { 0u, Portals::kPortalNodeAlwaysDraw, Portals::kPortalNodePreprocessed, Portals::kPortalNodePreprocessed | Portals::kPortalNodeNotVisible }) {
 						const int model = PortalModel::Visible(words, p, c, bounds.r[i], nodeFlags).visible;
 						CHECK(Portals::PortalTestCpu(words, p, c, bounds.r[i], nodeFlags) == model);
 						if (!nodeFlags)

@@ -19,6 +19,7 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
+#include "Utils/SoleOwner.h"
 #include "Utils/Switches.h"
 #include "Utils/Zones.h"
 
@@ -848,7 +849,7 @@ namespace SceneRenderer
 	void ShadowEngine::ResetIdleShadowPayloads()
 	{
 		for (auto& payload : shadowPayloadPool)
-			if (payload.use_count() == 1)
+			if (Util::SoleOwner(payload))
 				payload->Reset();
 	}
 
@@ -857,7 +858,7 @@ namespace SceneRenderer
 		// Reset idle payloads so they keep nothing alive.
 		ResetIdleShadowPayloads();
 		for (auto& payload : shadowPayloadPool)
-			if (payload.use_count() == 1)
+			if (Util::SoleOwner(payload))
 				return payload;
 		return shadowPayloadPool.emplace_back(std::make_shared<ShadowPayload>());
 	}

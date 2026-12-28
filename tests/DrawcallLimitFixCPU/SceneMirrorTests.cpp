@@ -547,7 +547,7 @@ namespace
 			attach(scene, 5, property(kOverlayMaterial, 1.0f, true));
 			Check(shows(scene, 0.5f, false), "an attach older than its material's values takes them");
 			const auto changes = scene.mirror.TakeChanges();
-			const auto change = changes.find(SceneMirror::Key(kProperty, 2));
+			const auto change = changes.find(SceneMirror::Key(kProperty, RecordType::Property));
 			Check(change != changes.end() && change->second == (PropertyRecord::kMaterialAlpha | PropertyRecord::kMaterialOther), "and they are reported");
 			attach(scene, 8, property(kOverlayMaterial, 0.25f, true));
 			Check(shows(scene, 0.25f, true), "a capture newer than the values read the material itself");

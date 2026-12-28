@@ -16,7 +16,7 @@ find_package(unordered_dense CONFIG REQUIRED)
 find_package(fmt CONFIG REQUIRED)
 function(dclf_test name source)
     add_executable(${name} ${source})
-    target_compile_features(${name} PRIVATE cxx_std_20)
+    target_compile_features(${name} PRIVATE cxx_std_23)
     target_include_directories(
         ${name}
         PRIVATE

@@ -8,7 +8,7 @@
 #define DCLF_BINDLESS
 #include "Common/DCLFObjects.hlsli"
 
-// Must match FadePixelRows.cpp's Constants.
+// Must match FadePixelRows.cpp's PixelRowsConstants.
 cbuffer PixelRowsConstants : register(b0)
 {
 	uint LatchIndex;       // ByteAddressBuffer, the segment's BuildDrawsLatch block

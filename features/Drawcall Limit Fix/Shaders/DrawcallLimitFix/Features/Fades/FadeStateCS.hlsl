@@ -3,7 +3,7 @@
 // The engine updates a BSFadeNode's fade and LOD state in OnVisible whenever the main camera's cull finds its bound in view.
 // This pass does the same for every fade root a DCLF member draws under, one thread per root slot. A row whose generation differs
 // from its static row's is new and starts from the node's values. The update itself is FadeUpdate.hlsli.
-// It runs a frame ahead on the compute queue and publishes into one of two outputs by frame parity. The builds read the other
+// It runs a frame ahead on the compute queue and publishes into one of two outputs by the render's parity. The builds read the other
 // one, so nothing waits for this pass.
 
 #include "Common/LinearDispatch.hlsli"
@@ -248,7 +248,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 	PortalQuery query = (PortalQuery)0;
 	query.Destination = slot;
 	query.Generation = F.SceneFrame;
-	query.Flags = 0x80000000u;  // rejected unless a live, seeded root fills this slot
+	query.Flags = kPortalQueryJudged;  // rejected unless a live, seeded root fills this slot
 	if (slot < F.RootCount) {
 		StructuredBuffer<FadeRootStatic> roots = ResourceDescriptorHeap[RootsIndex];
 		FadeRootStatic root = roots[slot];

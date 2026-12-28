@@ -1047,7 +1047,7 @@ static const uint kStampOnlyViews = (1u << 8) | (1u << 9) | (1u << 10) | (1u << 
 	if (objectIndex >= capacity)
 		return;
 	PortalQuery query = (PortalQuery)0;
-	query.Flags = 0x80000000u;
+	query.Flags = kPortalQueryJudged;
 	query.Destination = objectIndex;
 	query.Generation = VisibilityStamp;
 	queries[objectIndex] = query;
@@ -1072,7 +1072,7 @@ static const uint kStampOnlyViews = (1u << 8) | (1u << 9) | (1u << 10) | (1u << 
 		return;  // ObjectFits prevents admission beyond the published batch.
 	PortalQuery query = (PortalQuery)0;
 	query.Bound = ObjectRow(objectIndex, kObjectBoundRow);
-	query.Flags = 0x80000000u;
+	query.Flags = kPortalQueryJudged;
 	query.Destination = objectIndex;
 	query.Generation = VisibilityStamp;
 	query.Program = Culled(query.Bound.xyz, query.Bound.w) ? 0u : 1u;

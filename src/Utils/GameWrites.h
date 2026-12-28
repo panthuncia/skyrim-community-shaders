@@ -87,6 +87,7 @@ enum class GameWrite : std::uint8_t
 	// The render graph.
 	kScreenSizeAfterResize,
 	// The scene renderer.
+	kLoadingMenuClose,
 	kMistMenuEnd,
 	// The menu's and the test runner's commands.
 	kTestConditions,
@@ -159,6 +160,7 @@ namespace GameThread
 		{ GameWrite::kSkySyncWorldspaces, "Sky Sync's disabled worldspaces", kMainTick },
 		{ GameWrite::kSkySyncLightColors, "Sky Sync: the light colours Physical Sky changed", kMainTick },
 		{ GameWrite::kScreenSizeAfterResize, "the engine's screen size after a resize", kMainTick },
+		{ GameWrite::kLoadingMenuClose, "Drawcall Limit Fix: the loading menu's close after a load", kMainTick },
 		{ GameWrite::kMistMenuEnd, "Drawcall Limit Fix: the Mist Menu's end after a load", kMainTick },
 		{ GameWrite::kTestConditions, "Run test conditions", kMainTick },
 		{ GameWrite::kDevelopmentConditions, "Run development conditions", kMainTick },

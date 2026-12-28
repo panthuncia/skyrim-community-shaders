@@ -5,6 +5,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
+#include "Features/DrawcallLimitFix/Features/Portals/PortalProgramsCpu.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
@@ -478,7 +479,7 @@ namespace DCLF::PortalModel
 	};
 
 	/**
-	 * @brief PortalTestAt on the CPU. a_nodeFlags bits: always-draw 11, preprocessed 12, preprocess-hidden 20.
+	 * @brief PortalPrograms.hlsli's PortalTest on the CPU. a_nodeFlags holds the Portals::kPortalNode bits.
 	 * Throws on an encoding the producer's invariants exclude, where the GPU rejects the bound.
 	 */
 	inline Verdict Visible(std::span<const std::uint32_t> a_words, std::uint32_t a_program, const float a_centre[3], float a_radius, std::uint32_t a_nodeFlags)
@@ -498,7 +499,7 @@ namespace DCLF::PortalModel
 		const std::size_t entry = kDirectory + std::size_t(a_program) * kEntry;
 		const std::uint32_t flags = word(entry), ops = word(entry + 1), sets = word(entry + 2), firstOp = word(entry + 3);
 		const std::uint32_t firstRecord = word(entry + 4), firstSet = word(entry + 5), cullMode = word(entry + 6);
-		const bool alwaysDraw = (a_nodeFlags >> 11) & 1, preprocessed = (a_nodeFlags >> 12) & 1, hidden = (a_nodeFlags >> 20) & 1;
+		const bool alwaysDraw = a_nodeFlags & Portals::kPortalNodeAlwaysDraw, preprocessed = a_nodeFlags & Portals::kPortalNodePreprocessed, hidden = a_nodeFlags & Portals::kPortalNodeNotVisible;
 		if (a_radius == 0.0f && !alwaysDraw)
 			return { 0, Reason::kZeroRadius };
 		if (a_program != 0 && !(flags & kPortalReached))

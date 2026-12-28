@@ -8,6 +8,7 @@
 #include "SceneRenderer/EngineAccess/LiveReads.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
+#include "Utils/SoleOwner.h"
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -288,7 +289,7 @@ namespace SceneRenderer::Scene
 					retiring.references.emplace_back(std::move(pin));
 				event->pins.clear();
 				// The scene tree may still read a capture (TreeLane). Then the last of the two lets go of its references.
-				if (event->captured.use_count() == 1) {
+				if (Util::SoleOwner(event->captured)) {
 					for (auto& pin : event->captured->pins)
 						retiring.references.emplace_back(std::move(pin));
 					event->captured->pins.clear();

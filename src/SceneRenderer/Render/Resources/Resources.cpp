@@ -4,6 +4,7 @@
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/BufferRefs.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/Relocation/Holders.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -569,7 +570,7 @@ namespace SceneRenderer
 				SetUpHzb(*next, device);
 				next->dispatchSignature = CreateDispatchSignature(device, buildDraws->layout->GetHandle());
 				next->portalQuerySignature = CreateDispatchSignature(device, preparePortalQueries->layout->GetHandle());
-				job->failed = !next->dispatchSignature || !next->portalQuerySignature;
+				job->failed = !next->dispatchSignature || !next->portalQuerySignature || (Extensions::DepthPyramidOf() && !next->hzbPyramid);
 				job->made = std::move(next);
 				job->done.store(true, std::memory_order_release);
 			};
@@ -585,11 +586,9 @@ namespace SceneRenderer
 		if (!sizing->done.load(std::memory_order_acquire) || pendingResources)
 			return;
 		const auto job = std::move(sizing);
-		if (job->failed) {
-			IndirectDraws::NoteInputChanged(fmt::format(
-				"the main resources for the display size {}x{} could not be made (no dispatch signature, or the build executor refused the job)", job->width, job->height));
-			return;
-		}
+		if (job->failed)
+			::RenderGraph::Fatal("Drawcall Limit Fix",
+				fmt::format("the main resources for the display size {}x{} could not be made (no dispatch signature, no depth pyramid, or the build executor refused the job)", job->width, job->height));
 		auto next = job->made;
 		CopySizeless(*next, *resources);
 		pendingResources = std::move(next);
