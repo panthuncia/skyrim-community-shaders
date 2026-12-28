@@ -980,7 +980,9 @@ namespace SceneRenderer::Direct::detail
 			return;
 		DCLF_ZONE("CS.DCLF.Cpu.SlotWait");
 		const auto start = Clock::now();
-		(void)(*s.timeline)->HostWait(a_slot.signal);
+		// The slot's buffers are written again next, so going on without the wait could overwrite what the GPU still reads.
+		if ((*s.timeline)->HostWait(a_slot.signal) != rhi::Result::Ok)
+			::RenderGraph::Fatal("Drawcall Limit Fix", "the wait for a CPU pipeline frame on the GPU failed");
 		++s.window.slotWaits;
 		s.window.slotWaitMs += MicrosecondsSince(start) / 1000.0;
 	}
