@@ -33,7 +33,7 @@
     - Install [Git LFS](https://git-lfs.com/) and run `git lfs install`
     - Edit the `PATH` environment variable and add the Git.exe install path as a new value
 - [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows) with `VULKAN_SDK` set by the installer
-- [Python 3](https://www.python.org/downloads/)
+- [Python 3.10 or newer](https://www.python.org/downloads/)
     - Install the DXVK build tools with `python -m pip install meson ninja`
 - [7-Zip](https://www.7-zip.org/) for the compressed AIO archive
 
@@ -59,7 +59,8 @@ Install them manually only if you want them in everywhere.
 - [Address Library for SKSE](https://www.nexusmods.com/skyrimspecialedition/mods/32444)
     - Needed for SSE/AE
 - [SSE Engine Fixes](https://www.nexusmods.com/skyrimspecialedition/mods/17230)
-- A Vulkan-capable GPU with a current vendor graphics driver
+- One of these game versions: Skyrim Special Edition 1.5.97, Anniversary Edition 1.6.1170 or 1.7.104, or the GOG version 1.6.1179. Skyrim VR is not supported. On another version the plugin stops the game with a message
+- A GPU and a current driver that support Vulkan 1.3, or DirectX 12 with Shader Model 6.6. If the GPU lacks a needed feature, a message names it at the start of the game
 
 ## Build Instructions
 
@@ -75,7 +76,7 @@ git -C extern/Streamline lfs pull
 
 ### Visual Studio build
 
-Open `./skyrim-community-shaders` with Visual Studio's "Open Folder" feature for editing and CMake integration. Use `BuildRelease.bat` from the repository root for a complete build; it builds the pinned DXVK and Streamline dependencies before configuring CMake. The AIO folder is written to `./build/ALL/aio`, and the distributable archive is written to `./dist/`.
+Open `./skyrim-community-shaders` with Visual Studio's "Open Folder" feature for editing and CMake integration. Use `BuildRelease.bat` from the repository root for a complete build with all diagnostics, or `BuildReleaseProfile.bat` for the build that players get; both build the pinned DXVK and Streamline dependencies before configuring CMake. The AIO folder is written to `./build/ALL/aio`, and the distributable archive is written to `./dist/`.
 
 Every preset builds with Clang and Ninja, so there is no Visual Studio solution file. The `ALL-VS2022` preset uses Visual Studio 2022's libraries, and needs LLVM 22 installed as above.
 
@@ -108,7 +109,7 @@ cmake --install ./build/ALL --config Release --prefix $MOD_FOLDER
 # Notes
 
 - If you prefer to run the VC environment manually, launch Developer PowerShell or the x64 Native Tools prompt instead of calling vcvarsall.bat directly from PowerShell.
-- `BuildRelease.bat` is the supported one-command release build and fails if the required DXVK or Streamline outputs cannot be produced.
+- `BuildRelease.bat` makes an optimized package with all diagnostics. `BuildReleaseProfile.bat` makes the package that is released. Both fail if the required DXVK or Streamline outputs cannot be produced.
 - Runtime DLLs and their notices are staged under `SKSE/Plugins/CommunityShaders/bin`.
 
 #### Build a package
