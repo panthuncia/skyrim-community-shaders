@@ -296,7 +296,7 @@ namespace SceneRenderer::LoadHold
 			if (a_publication)
 				for (std::size_t why = 0; why < kSetWaitReasons; ++why)
 					if (const auto count = a_publication->waiting[why])
-						text += fmt::format("{}{} {}{}", text.empty() ? "" : ", ", kSetWaitReasonNames[why], count, (kSetTransientWaits >> why) & 1u ? "" : " (not waited for)");
+						text += fmt::format("{}{} {}{}", text.empty() ? "" : ", ", kSetWaits[why].name, count, kSetWaits[why].transient ? "" : " (not waited for)");
 			return text.empty() ? "none" : text;
 		}
 
@@ -305,7 +305,7 @@ namespace SceneRenderer::LoadHold
 			std::string peaks;
 			for (std::size_t why = 0; why < kSetWaitReasons; ++why)
 				if (hold.peakWaiting[why])
-					peaks += fmt::format("{}{} {} in {} frames", peaks.empty() ? "" : ", ", kSetWaitReasonNames[why], hold.peakWaiting[why], hold.waitedReasons[why]);
+					peaks += fmt::format("{}{} {} in {} frames", peaks.empty() ? "" : ", ", kSetWaits[why].name, hold.peakWaiting[why], hold.waitedReasons[why]);
 			return fmt::format(
 				"the load's publication {} frames, waiting objects {} frames (at most: {}), claims changing {} frames, draw families {} frames, a "
 				"family's programs or textures {} frames, a view not covered {} frames, geometries not in the scene yet {} frames (at most {}), the startup pipeline step {} frames, window-clip casters {} frames, the map's frame revision {} frames",
@@ -445,7 +445,7 @@ namespace SceneRenderer::LoadHold
 			hold.peakMissing = (std::max)(hold.peakMissing, missing);
 			if (fresh)
 				for (std::size_t why = 0; why < kSetWaitReasons; ++why)
-					if ((kSetTransientWaits >> why) & 1u) {
+					if (kSetWaits[why].transient) {
 						hold.peakWaiting[why] = (std::max)(hold.peakWaiting[why], publication->waiting[why]);
 						hold.waitedReasons[why] += publication->waiting[why] ? 1u : 0u;
 					}
@@ -521,7 +521,7 @@ namespace SceneRenderer::LoadHold
 			std::string peaks;
 			for (std::size_t why = 0; why < kSetWaitReasons; ++why)
 				if (after.peakWaiting[why])
-					peaks += fmt::format("{}{} {}", peaks.empty() ? "" : ", ", kSetWaitReasonNames[why], after.peakWaiting[why]);
+					peaks += fmt::format("{}{} {}", peaks.empty() ? "" : ", ", kSetWaits[why].name, after.peakWaiting[why]);
 			const bool any = !peaks.empty() || after.familyFrames;
 			if (any || after.logged)
 				logger::info("[DCLF] not ready, not drawn: objects waiting, at most: {}; {} of {} frames with a draw family waiting; last {:.0f} ms",

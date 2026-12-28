@@ -186,6 +186,10 @@ namespace SceneRenderer
 	constexpr std::array<std::string_view, 20> kLightingTechniqueNames{ "none", "envmap", "glowmap", "parallax", "facegen",
 		"facegenRGBTint", "hair", "parallaxOcc", "MTLand", "LODLand", "snow", "multilayerParallax", "treeAnim", "LODObjects",
 		"multiIndexSparkle", "LODObjectHD", "eye", "cloud", "LODLandNoise", "MTLandLODBlend" };
+	inline constexpr std::uint32_t kLightingTechniqueHair = 6;
+	static_assert(kLightingTechniqueNames[kLightingTechniqueHair] == "hair");
+	/** @brief A Lighting pass descriptor's technique. */
+	constexpr std::uint32_t LightingTechniqueOf(std::uint32_t a_passDescriptor) { return (a_passDescriptor >> 24) & 0x3f; }
 	inline std::string_view LightingTechniqueName(std::uint32_t a_technique)
 	{
 		return a_technique == 63 ? std::string_view("refraction") : a_technique < kLightingTechniqueNames.size() ? kLightingTechniqueNames[a_technique] :
@@ -234,7 +238,7 @@ namespace SceneRenderer
 	 */
 	inline bool HairProjection(std::uint32_t a_descriptor)
 	{
-		return ((a_descriptor >> 24) & 0x3f) == 6 && (a_descriptor & kPassProjectedUV) != 0;
+		return LightingTechniqueOf(a_descriptor) == kLightingTechniqueHair && (a_descriptor & kPassProjectedUV) != 0;
 	}
 
 	/**

@@ -4,6 +4,7 @@
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Shadow/ShadowEpochs.h"
+#include "SceneRenderer/Scene/Model/Publication.h"
 #include "Snapshot/EngineReads.h"
 
 namespace SceneRenderer
@@ -282,27 +283,22 @@ namespace SceneRenderer
 		return impl->shadowEngine->shadowCapability.load(std::memory_order_acquire);
 	}
 
-	bool IndirectDraws::PhaseReady(const void* a_tables, const Lookups& a_lookups, std::uint32_t a_slot, std::uint8_t a_phase, std::uint32_t* a_why) const
+	std::optional<WaitReason> IndirectDraws::PhaseWait(const void* a_tables, const Lookups& a_lookups, std::uint32_t a_slot, std::uint8_t a_phase) const
 	{
-		auto no = [a_why](std::uint32_t a_reason) {
-			if (a_why)
-				*a_why = a_reason;
-			return false;
-		};
 		const auto& tables = *static_cast<const SceneTables*>(a_tables);
 		const auto& lookups = a_lookups;
 		if (a_slot >= tables.objects.size() || a_slot >= tables.shadowTechnique.size())
-			return no(7);
+			return WaitReason::ShadowPipelines;
 		const auto& object = tables.objects[a_slot];
 		if (object.geometryIndex >= tables.geometries.size())
-			return no(7);
+			return WaitReason::ShadowPipelines;
 		// A slot past the scene buffers has no input until they grow.
 		if (!FitsScene(&tables, a_slot, true))
-			return no(12);
+			return WaitReason::PastShadowBuffers;
 		// Use the lookups' immutable inputs, not the render thread's readyModes, which grow over time. With none yet, the caster waits.
 		const auto* inputs = static_cast<const ShadowLookupInputs*>(lookups.shadowInputs.get());
 		if (!inputs)
-			return no(7);
+			return WaitReason::ShadowPipelines;
 		// Fade is culled on the GPU, so nothing waits for the engine's cull. As in BuildKeptShadow, each state of the object's class
 		// in the phase's modes needs its pipeline, and an alpha-tested technique needs its diffuse imported.
 		for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
@@ -318,17 +314,17 @@ namespace SceneRenderer
 				VertexLayoutOf(tables.geometries[object.geometryIndex].vertexDesc) };
 			const auto slot = lookups.shadowSlots.find(key);
 			if (slot == lookups.shadowSlots.end())
-				return no(7);
+				return WaitReason::ShadowPipelines;
 			for (const std::uint32_t state : states)
 				if (lookups.ShadowMapPipeline(m, state, slot->second) == Lookups::kNone)
-					return no(7);
+					return WaitReason::ShadowPipelines;
 			if (technique & 0x80) {
 				auto* diffuse = a_slot < tables.shadowDiffuse.size() ? tables.shadowDiffuse[a_slot] : nullptr;
 				const auto texture = diffuse ? lookups.shadowTextures.find(diffuse) : lookups.shadowTextures.end();
 				if (texture == lookups.shadowTextures.end() || texture->second == Lookups::kNone)
-					return no(13);
+					return WaitReason::ShadowDiffuse;
 			}
 		}
-		return true;
+		return std::nullopt;
 	}
 }

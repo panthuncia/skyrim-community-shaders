@@ -44,16 +44,56 @@ namespace SceneRenderer
 	};
 	PublishedScene LatestPublishedScene();
 
-	/**
-	 * @brief Why a bound object waits to join the set, with a name for the logs. kSetTransientWaits marks the reasons a load's objects
-	 * settle from by themselves, which is what a load's hold waits on.
-	 */
-	inline constexpr std::size_t kSetWaitReasons = 14;
-	inline constexpr std::array<const char*, kSetWaitReasons> kSetWaitReasonNames{ "pipeline", "material", "shadow mask", "shared lookups", "geometry",
-		"decal slot", "layer partner", "shadow pipelines", "reflection pipeline", "constants", "scene buffers' growth", "refraction pipeline",
-		"past the scene buffers (shadow)", "shadow diffuse" };
-	inline constexpr std::uint32_t kSetTransientWaits = (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 4) | (1u << 7) | (1u << 9) | (1u << 10) |
-	                                                    (1u << 12) | (1u << 13);
+	/** @brief Why a bound object waits to join the set. The logs print the numbers too. */
+	enum class WaitReason : std::uint8_t
+	{
+		Pipeline,
+		Material,
+		ShadowMask,
+		SharedLookups,
+		Geometry,
+		DecalSlot,
+		LayerPartner,
+		ShadowPipelines,
+		ReflectionPipeline,
+		Constants,
+		BufferGrowth,
+		RefractionPipeline,
+		PastShadowBuffers,
+		ShadowDiffuse,
+		Count
+	};
+	inline constexpr std::size_t kSetWaitReasons = static_cast<std::size_t>(WaitReason::Count);
+
+	struct WaitReasonRow
+	{
+		WaitReason reason;
+		const char* name;  // for the logs
+		bool transient;    // a load's objects settle from it by themselves, so a load's hold waits for it
+	};
+	inline constexpr std::array<WaitReasonRow, kSetWaitReasons> kSetWaits{ {
+		{ WaitReason::Pipeline, "pipeline", true },
+		{ WaitReason::Material, "material", true },
+		{ WaitReason::ShadowMask, "shadow mask", true },
+		{ WaitReason::SharedLookups, "shared lookups", true },
+		{ WaitReason::Geometry, "geometry", true },
+		{ WaitReason::DecalSlot, "decal slot", false },
+		{ WaitReason::LayerPartner, "layer partner", false },
+		{ WaitReason::ShadowPipelines, "shadow pipelines", true },
+		{ WaitReason::ReflectionPipeline, "reflection pipeline", false },
+		{ WaitReason::Constants, "constants", true },
+		{ WaitReason::BufferGrowth, "scene buffers' growth", true },
+		{ WaitReason::RefractionPipeline, "refraction pipeline", false },
+		{ WaitReason::PastShadowBuffers, "past the scene buffers (shadow)", true },
+		{ WaitReason::ShadowDiffuse, "shadow diffuse", true },
+	} };
+	static_assert([] {
+		for (std::size_t why = 0; why < kSetWaitReasons; ++why)
+			if (kSetWaits[why].reason != static_cast<WaitReason>(why))
+				return false;
+		return true;
+	}(),
+		"kSetWaits has one row for each WaitReason, in its order");
 
 	/** @brief Everything a frame reads of the scene, complete and immutable. The game half installs the newest one whole. */
 	struct ScenePublication
@@ -86,7 +126,7 @@ namespace SceneRenderer
 		{
 			std::uint32_t count = 0;
 			for (std::size_t why = 0; why < kSetWaitReasons; ++why)
-				count += (kSetTransientWaits >> why) & 1u ? waiting[why] : 0u;
+				count += kSetWaits[why].transient ? waiting[why] : 0u;
 			return count;
 		}
 		// The lookups the draws were built with and the catalog they were resolved from.

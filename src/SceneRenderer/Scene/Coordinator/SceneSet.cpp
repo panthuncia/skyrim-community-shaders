@@ -87,45 +87,45 @@ namespace SceneRenderer::Scene
 		return entry != tracked.end() ? ViewRootOf(entry->second.categoryNode) : Api::kNoViewSet;
 	}
 
-	bool Coordinator::MainReady(std::uint32_t a_slot, std::uint32_t& a_why) const
+	std::optional<WaitReason> Coordinator::MainWait(std::uint32_t a_slot) const
 	{
-		return MainReadyWith(a_slot, tables.objects[a_slot].pipelineIndex, tables.objects[a_slot].materialIndex, a_why);
+		return MainWaitWith(a_slot, tables.objects[a_slot].pipelineIndex, tables.objects[a_slot].materialIndex);
 	}
 
-	bool Coordinator::MainReadyWith(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material, std::uint32_t& a_why) const
+	std::optional<WaitReason> Coordinator::MainWaitWith(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material) const
 	{
 		// What a main build's pair resolution needs from this pass's lookups. A member that fails the tables' own checks is a defect set parity reports.
 		const auto& object = tables.objects[a_slot];
 		const std::uint32_t p = a_pipeline, m = a_material;
 		if ((object.flags & kObjectNoBindings) || !PipelineDrawableIn(tables, lookups, p))
-			return a_why = 0, false;
+			return WaitReason::Pipeline;
 		// A refraction object is not drawn until the catalog has the refraction pipeline.
 		if (const std::uint32_t raster = tables.pipelines[p].rasterFlags; RasterRefraction(raster) && !(lookupsCatalog && lookupsCatalog->RefractionOf(raster).pipeline))
-			return a_why = 11, false;
+			return WaitReason::RefractionPipeline;
 		if (m >= lookups.materials.size() || m >= tables.materialSlotKey.size() || !lookups.materials[m].resolved || lookups.materials[m].key != tables.materialSlotKey[m])
-			return a_why = 1, false;
+			return WaitReason::Material;
 		if (!tables.PipelineConstantsCurrent(p) || !tables.TechniqueConstantsValid(p))
-			return a_why = 9, false;
+			return WaitReason::Constants;
 		if (tables.TechniqueShadowMask(p) && lookups.pipelines[p].shadowMaskIndex == Lookups::kNone)
-			return a_why = 2, false;
+			return WaitReason::ShadowMask;
 		if (!lookups.samplersResolved || lookups.nullTexture == Lookups::kNone)
-			return a_why = 3, false;
-		// A ProjectedUV pipeline, except Hair (technique 6), binds the projected textures.
+			return WaitReason::SharedLookups;
+		// A ProjectedUV pipeline, except Hair, binds the projected textures.
 		const auto& family = Extensions::FamilyRules(tables.pipelines[p].rasterFlags);
-		if (const auto pass = tables.pipelines[p].passDescriptor; (pass & family.projectedPassBit) && (family.kind || ((pass >> 24) & 0x3f) != 6))
+		if (const auto pass = tables.pipelines[p].passDescriptor; (pass & family.projectedPassBit) && (family.kind || LightingTechniqueOf(pass) != kLightingTechniqueHair))
 			for (const auto index : lookups.projectedTextures)
 				if (index == Lookups::kNone)
-					return a_why = 3, false;
+					return WaitReason::SharedLookups;
 		if (object.geometryIndex >= tables.geometries.size() || !tables.geometries[object.geometryIndex].vertexAddress ||
 			!tables.geometries[object.geometryIndex].indexAddress)
-			return a_why = 4, false;
+			return WaitReason::Geometry;
 		if (!IndirectDraws::Get().FitsScene(&tables, a_slot, false))
-			return a_why = 10, false;
+			return WaitReason::BufferGrowth;
 		// A decal needs its ordered slots in its group's range, one per range it draws.
 		if (const std::uint32_t group = ObjectDecalGroup(object.flags))
 			if (a_slot >= tables.rangeOrdinal.size() || tables.rangeOrdinal[a_slot] >= tables.rangeCount[group - 1])
-				return a_why = 5, false;
-		return true;
+				return WaitReason::DecalSlot;
+		return std::nullopt;
 	}
 
 	void Coordinator::QueueSet(std::uint32_t a_slot)
@@ -307,16 +307,16 @@ namespace SceneRenderer::Scene
 		if (!phases) {
 			return d;
 		}
-		auto waiting = [&](std::uint32_t a_why) {
+		auto waiting = [&](WaitReason a_why) {
 			d.wait = true;
 			if (d.whyCount < d.whys.size())
-				d.whys[d.whyCount++] = static_cast<std::uint8_t>(a_why);
+				d.whys[d.whyCount++] = a_why;
 		};
 		// The main phase needs its binding. Shadow and occlusion phases draw from the record alone.
 		if (phases & kSetMain) {
 			bool main = IsResidentSlot(a_slot);
-			if (std::uint32_t why = 0; main && !MainReady(a_slot, why)) {
-				waiting(why);
+			if (const auto why = main ? MainWait(a_slot) : std::nullopt) {
+				waiting(*why);
 				main = false;
 			}
 			if (!main)
@@ -330,27 +330,27 @@ namespace SceneRenderer::Scene
 			if (entry.membership == Api::ViewMembership::CategoryRoot) {
 				// A first-person view draws with the main rows and bindings, plus its own pipelines in the catalog.
 				bool member = IsResidentSlot(a_slot);
-				if (std::uint32_t why = 0; member && !MainReady(a_slot, why)) {
-					waiting(why);
+				if (const auto why = member ? MainWait(a_slot) : std::nullopt) {
+					waiting(*why);
 					member = false;
 				}
 				if (member && !IndirectDraws::Get().ViewSlotReady(view, &tables, &lookups, lookupsCatalog.get(), a_slot)) {
-					waiting(8);
+					waiting(WaitReason::ReflectionPipeline);
 					member = false;
 				}
 				if (!member)
 					phases &= static_cast<std::uint8_t>(~entry.phase);
 			} else if (!IndirectDraws::Get().ViewSlotReady(view, &tables, &lookups, lookupsCatalog.get(), a_slot)) {
 				// The reflection's faces need the slot's forward pipeline in the catalog the revision resolves from.
-				waiting(8);
+				waiting(WaitReason::ReflectionPipeline);
 				phases &= static_cast<std::uint8_t>(~entry.phase);
 			}
 		}
 		const auto& shadowViews = Extensions::ShadowViewsSet();
 		for (std::uint32_t r = 0; r < shadowViews.readinessCount; ++r) {
 			const std::uint8_t phase = shadowViews.readinessOrder[r];
-			if (std::uint32_t why = 7; (phases & phase) && !IndirectDraws::Get().PhaseReady(&tables, lookups, a_slot, phase, &why)) {
-				waiting(why);
+			if (const auto why = (phases & phase) ? IndirectDraws::Get().PhaseWait(&tables, lookups, a_slot, phase) : std::nullopt) {
+				waiting(*why);
 				phases &= ~phase;
 			}
 		}
@@ -496,10 +496,11 @@ namespace SceneRenderer::Scene
 		if (a_partial && decision.partial)
 			*a_partial = true;
 		for (std::uint8_t w = 0; w < decision.whyCount; ++w) {
-			const std::uint32_t why = decision.whys[w];
+			const WaitReason reason = decision.whys[w];
+			const auto why = static_cast<std::uint8_t>(reason);
 			if (!setWaitCause[a_slot])
-				setWaitWhy[a_slot] = static_cast<std::uint8_t>(why);
-			setWaitCause[a_slot] |= WaitCauseOf(why);
+				setWaitWhy[a_slot] = why;
+			setWaitCause[a_slot] |= WaitCauseOf(reason);
 			++setStats.waitingBy[why];
 			if (setStats.firstWaiting.empty())
 				if (const auto* geometry = tables.objectGeometry[a_slot])
@@ -538,13 +539,13 @@ namespace SceneRenderer::Scene
 			++(a_phases ? setStats.joined : setStats.left);
 		if (before && !a_phases) {
 			const std::uint8_t participation = live ? SetParticipation(a_slot, drawn) : std::uint8_t{ 0 };
-			const std::size_t cause = !live                                                   ? 0 :
-			                          !participation                                          ? 1 :
-			                          ((participation & kSetMain) && !IsResidentSlot(a_slot)) ? 2 :
-			                          (a_slot < setWaitCause.size() && setWaitCause[a_slot])  ? 3 :
-			                                                                                    4;
-			++setStats.leftBy[cause];
-			if (cause == 3 && a_slot < setWaitWhy.size())
+			const LeaveCause cause = !live                                                   ? LeaveCause::NotBuilt :
+			                         !participation                                          ? LeaveCause::NoPhase :
+			                         ((participation & kSetMain) && !IsResidentSlot(a_slot)) ? LeaveCause::NotBound :
+			                         (a_slot < setWaitCause.size() && setWaitCause[a_slot])  ? LeaveCause::Waiting :
+			                                                                                   LeaveCause::Other;
+			++setStats.leftBy[static_cast<std::size_t>(cause)];
+			if (cause == LeaveCause::Waiting && a_slot < setWaitWhy.size())
 				++setStats.leftWaiting[(std::min<std::size_t>)(setWaitWhy[a_slot], setStats.leftWaiting.size() - 1)];
 		}
 		// The set's phases are keyed by base geometry, so a layer is a member with its base.
@@ -592,7 +593,7 @@ namespace SceneRenderer::Scene
 				bool partnerWait = false;
 				std::uint8_t partnerPhases = CommitDecideSlot(partner, a_commit, partnerWait);
 				if (!(phases & kSetMain) != !(partnerPhases & kSetMain)) {
-					++setStats.waitingBy[6];
+					++setStats.waitingBy[static_cast<std::size_t>(WaitReason::LayerPartner)];
 					setWaitCause[slot] |= kWaitOther;
 					setWaitCause[partner] |= kWaitOther;
 					phases = 0;
@@ -853,7 +854,6 @@ namespace SceneRenderer::Scene
 		publication->claims = publicationClaims ? publicationClaims : std::make_shared<const SetSnapshot>();
 		publication->lackingCount = setLackingCount;
 		// Read by a load's hold.
-		static_assert(std::tuple_size_v<decltype(SetStats::waitingBy)> == kSetWaitReasons, "the published waiting reasons are SetStats::waitingBy's");
 		publication->built = sceneBuilt;
 		for (const std::uint32_t slot : setWaiting)
 			if (slot < setWaitingMark.size() && setWaitingMark[slot] && slot < setWaitWhy.size())

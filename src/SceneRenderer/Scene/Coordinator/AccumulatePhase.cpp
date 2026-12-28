@@ -407,8 +407,7 @@ namespace SceneRenderer::Scene
 
 		if (rebindingMembers.erase(objectId)) {
 			// A drawn member switches binding in the publication that can draw it, and draws its current one until then.
-			if (std::uint32_t why = 0; !MainReadyWith(objectId, binding.pipelineSlot, binding.materialSlot, why) ||
-									   RefractionGroupWaits(objectId, trackedEntry->moveKey, binding.pipelineSlot)) {
+			if (MainWaitWith(objectId, binding.pipelineSlot, binding.materialSlot) || RefractionGroupWaits(objectId, trackedEntry->moveKey, binding.pipelineSlot)) {
 				StageBinding(objectId, binding.pipelineSlot, binding.materialSlot);
 				residentJoining.erase(a_entry.geometry);
 				return;
@@ -765,33 +764,32 @@ namespace SceneRenderer::Scene
 			const auto entry = geometry ? tracked.find(const_cast<RE::BSGeometry*>(geometry)) : tracked.end();
 			if (entry == tracked.end() || entry->second.moveKey != a_group)
 				continue;
-			if (std::uint32_t why = 0; !MainReadyWith(slot, staged.pipeline.slot, staged.material.slot, why) && StagedWaitSettles(slot, staged.pipeline.slot, why))
+			if (const auto why = MainWaitWith(slot, staged.pipeline.slot, staged.material.slot); why && StagedWaitSettles(slot, staged.pipeline.slot, *why))
 				return true;
 		}
 		return false;
 	}
 
-	bool Coordinator::StagedWaitSettles(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_why) const
+	bool Coordinator::StagedWaitSettles(std::uint32_t a_slot, std::uint32_t a_pipeline, WaitReason a_why) const
 	{
-		// MainReadyWith's reasons. A pipeline (0, 9) or the refraction pipeline (11) settles when its build ends; the catalog marks a
-		// failed one for good. A material (1) settles when its textures are answered, a failed load with the null view. The shadow mask
-		// (2), samplers (3) and geometry buffers (4) are lookups the next publication fills. A decal's ordered slots (5) and the
-		// indirect draw's room (10) are limits no event promises to lift.
+		// A pipeline settles when its build ends; the catalog marks a failed one for good. A material settles when its textures are
+		// answered, a failed load with the null view. The shadow mask, samplers and geometry buffers are lookups the next publication
+		// fills. A decal's ordered slots and the indirect draw's room are limits no event promises to lift.
 		switch (a_why) {
-		case 0:
-		case 9:
+		case WaitReason::Pipeline:
+		case WaitReason::Constants:
 			{
 				if (a_slot < tables.objects.size() && (tables.objects[a_slot].flags & kObjectNoBindings))
 					return false;
 				const auto* entry = lookupsCatalog && a_pipeline < tables.pipelines.size() ? lookupsCatalog->Find(tables.pipelines[a_pipeline]) : nullptr;
 				return !entry || !entry->failed;
 			}
-		case 11:
+		case WaitReason::RefractionPipeline:
 			return !lookupsCatalog || a_pipeline >= tables.pipelines.size() || !lookupsCatalog->RefractionOf(tables.pipelines[a_pipeline].rasterFlags).failed;
-		case 1:
-		case 2:
-		case 3:
-		case 4:
+		case WaitReason::Material:
+		case WaitReason::ShadowMask:
+		case WaitReason::SharedLookups:
+		case WaitReason::Geometry:
 			return true;
 		default:
 			return false;

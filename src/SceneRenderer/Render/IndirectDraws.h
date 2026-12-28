@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -41,6 +42,7 @@ namespace DCLF
 
 namespace SceneRenderer
 {
+	enum class WaitReason : std::uint8_t;
 	struct Lookups;
 	struct FrameValueTarget;
 	struct LookupsResolveState;
@@ -150,10 +152,10 @@ namespace SceneRenderer
 		 */
 		void DecideShadowCoverage();
 		/**
-		 * @brief Scene lane. Whether the object's shadow pipelines and alpha-tested diffuse are ready for a phase.
-		 * a_why gets SetStats::waitingBy's index (7 shadow pipeline, 12 past the scene buffers, 13 diffuse not imported).
+		 * @brief Scene lane. What the object waits for in a shadow phase: its pipelines, its alpha-tested diffuse's import or room in the
+		 * scene buffers. Empty when it is ready.
 		 */
-		bool PhaseReady(const void* a_tables, const Lookups& a_lookups, std::uint32_t a_slot, std::uint8_t a_phase, std::uint32_t* a_why = nullptr) const;
+		std::optional<WaitReason> PhaseWait(const void* a_tables, const Lookups& a_lookups, std::uint32_t a_slot, std::uint8_t a_phase) const;
 		/**
 		 * @brief Whether the object fits the scene buffers the next builds use. One that does not would be drawn by nobody, so it waits.
 		 * Reads the coordinator's copy of the fits, never the render thread's.

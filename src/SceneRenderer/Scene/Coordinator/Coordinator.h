@@ -364,6 +364,16 @@ namespace SceneRenderer
 		/** @brief One scene pass. Publishes only when something changed. */
 		void RunSceneWork();
 		std::pair<std::uint64_t, std::string> TakeUndrawnClaims() { return { std::exchange(undrawnClaims, 0), std::exchange(undrawnFirst, {}) }; }
+		/** @brief Why a member left the set. */
+		enum class LeaveCause : std::uint8_t
+		{
+			NotBuilt,  // the scene isn't built
+			NoPhase,   // it takes part in no phase
+			NotBound,  // the joins dropped its binding
+			Waiting,   // it waits (WaitReason)
+			Other,     // its layer partner, or a phase of the whole object
+			Count
+		};
 		struct SetStats
 		{
 			std::uint64_t commits = 0, evaluated = 0, joined = 0, left = 0, readinessEvents = 0, resyncs = 0;
@@ -373,11 +383,11 @@ namespace SceneRenderer
 			std::uint64_t publications = 0;
 			std::uint64_t patchedMember = 0;    // must be 0: the joins patched a member's binding (CommitSet keeps rebinds out)
 			std::uint64_t leftAfterCommit = 0;  // slots taken out of the commit's phases after it (LeaveSet)
-			// Why a bound object waits, by readiness source. Index 8 is the reflection's forward pipeline.
-			std::array<std::uint64_t, 14> waitingBy{};
+			std::array<std::uint64_t, kSetWaitReasons> waitingBy{};  // by WaitReason
 			// Why a member left, by its commit's verdict.
-			std::array<std::uint64_t, 5> leftBy{};
-			std::array<std::uint64_t, 14> leftWaiting{};
+			std::array<std::uint64_t, static_cast<std::size_t>(LeaveCause::Count)> leftBy{};
+			std::uint64_t LeftBy(LeaveCause a_cause) const { return leftBy[static_cast<std::size_t>(a_cause)]; }
+			std::array<std::uint64_t, kSetWaitReasons> leftWaiting{};
 			std::uint64_t waitingRequeued = 0;  // waiting slots taken again for a readiness source they wait on
 			std::uint64_t fitRequeued = 0;      // members taken again because the scene buffers' fit moved below them
 			std::string firstWaiting;
@@ -957,8 +967,8 @@ namespace SceneRenderer
 		void LeaveMainForRebind(std::uint32_t a_slot);
 		bool RebindKeepsDrawing(std::uint32_t a_slot) const;
 		bool RefractionGroupWaits(std::uint32_t a_slot, const void* a_group, std::uint32_t a_pipeline) const;
-		/** @brief Whether a staged binding not ready for reason a_why (MainReadyWith's) will be settled by a build or a load. */
-		bool StagedWaitSettles(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_why) const;
+		/** @brief Whether a staged binding that waits for a_why (MainWaitWith's) will be settled by a build or a load. */
+		bool StagedWaitSettles(std::uint32_t a_slot, std::uint32_t a_pipeline, WaitReason a_why) const;
 		void StageBinding(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material);
 		void UnstageBinding(std::uint32_t a_slot);
 		void RequestSettledPipeline(const OrderEntry& a_entry, const JoinResult& a_result);
@@ -1055,25 +1065,32 @@ namespace SceneRenderer
 
 		/** @brief Counts claimed phases the publication's records do not draw. Any count is a defect. */
 		void CheckClaimsDrawable();
-		static constexpr std::uint8_t WaitCauseOf(std::uint32_t a_why)
+		/** @brief The readiness source that lifts a wait. */
+		static constexpr std::uint8_t WaitCauseOf(WaitReason a_why)
 		{
 			switch (a_why) {
-			case 0:
-			case 1:
-			case 2:
-			case 3:
+			case WaitReason::Pipeline:
+			case WaitReason::Material:
+			case WaitReason::ShadowMask:
+			case WaitReason::SharedLookups:
 				return kWaitLookups;
-			case 7:
-			case 13:
+			case WaitReason::ShadowPipelines:
+			case WaitReason::ShadowDiffuse:
 				return kWaitShadow;
-			case 9:
+			case WaitReason::Constants:
 				return kWaitConstants;
-			case 10:
-			case 12:
+			case WaitReason::BufferGrowth:
+			case WaitReason::PastShadowBuffers:
 				return kWaitFit;
-			default:
-				return kWaitOther;
+			case WaitReason::Geometry:
+			case WaitReason::DecalSlot:
+			case WaitReason::LayerPartner:
+			case WaitReason::ReflectionPipeline:
+			case WaitReason::RefractionPipeline:
+			case WaitReason::Count:
+				break;
 			}
+			return kWaitOther;
 		}
 		void NoteSetPhases(const RE::BSGeometry* a_geometry) { setPhaseLog.Push(a_geometry); }
 		std::size_t TakeClaimsEntry();
@@ -1105,10 +1122,10 @@ namespace SceneRenderer
 		void CommitComponentsSettle(SetCommit& a_commit);
 		/** @brief Hold applies nothing. Observe applies nothing but records what it would have applied. */
 		std::uint8_t VetoedPhases(std::uint32_t a_slot, std::uint8_t a_phases, bool a_wait, std::uint32_t a_drawn, bool a_live);
-		/** @brief a_why is the waitingBy index when not ready. */
-		bool MainReady(std::uint32_t a_slot, std::uint32_t& a_why) const;
-		/** @brief MainReady for a rebind's pipeline and material, before the slot is bound to them. */
-		bool MainReadyWith(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material, std::uint32_t& a_why) const;
+		/** @brief Why the slot can't be drawn in the main view yet. Empty when it can. */
+		std::optional<WaitReason> MainWait(std::uint32_t a_slot) const;
+		/** @brief MainWait for a rebind's pipeline and material, before the slot is bound to them. */
+		std::optional<WaitReason> MainWaitWith(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material) const;
 		Api::ViewSetId ViewRootOfSlot(std::uint32_t a_slot) const;
 
 		void PublishTables();
