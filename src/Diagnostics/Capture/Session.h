@@ -55,6 +55,7 @@ namespace Diagnostics::Capture
 		std::unique_ptr<Entry> own;     // PackageFiles' section, which is not in the registry
 		Notes notes;                    // the manifest's sections; a later note under the same key replaces the earlier one
 		std::function<void()> stopLog;
+		std::function<void()> whenWhole;  // PackageFiles'
 
 		// The packaging's result, read by the render thread once packaged is set.
 		std::filesystem::path result;

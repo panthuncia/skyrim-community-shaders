@@ -296,14 +296,16 @@ namespace
 	/** @brief A text file that cannot be read may name the user, so it is not in the zip. */
 	void TestUnreadableFile()
 	{
+		bool whole = false;
 		HANDLE held = INVALID_HANDLE_VALUE;
-		Check(PackageFiles("held", [&](Writer& a_writer) {
+		const auto write = [&](Writer& a_writer) {
 			std::ofstream(a_writer.Folder() / "held.txt") << "text";
 			held = CreateFileW((a_writer.Folder() / "held.txt").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
-		}),
-			"files with a held one are packaged");
+		};
+		Check(PackageFiles("held", write, [&] { whole = true; }), "files with a held one are packaged");
 		Check(StepTo(Phase::Idle), "the packaging with a held file ends");
 		Check(held != INVALID_HANDLE_VALUE && !lastResult.empty() && lastResult.extension() != ".zip", "a file that cannot be redacted stops the zip");
+		Check(!whole, "a zip that failed is not reported as whole");
 		CloseHandle(held);
 		std::filesystem::remove_all(lastResult);
 	}
@@ -319,6 +321,44 @@ namespace
 		Check(StepTo(Phase::Idle), "the late cancel ends");
 		RunWorker();
 		Check(CaptureFolders() == 0 && lastResult.empty(), "the late cancel leaves no zip and no result");
+	}
+
+	/** @brief The files a zip is made from may be deleted only when a_whenWhole runs: never after a cancel, however late. */
+	void TestWholeZip()
+	{
+		int whole = 0;
+		const auto whenWhole = [&] {
+			++whole;
+			Check(lastResult.extension() == ".zip" && std::filesystem::exists(lastResult), "the zip has its name when it is reported as whole");
+		};
+		const auto package = [&](bool a_cancelInWrite) {
+			const auto write = [a_cancelInWrite](Writer& a_writer) {
+				a_writer.Text("logs/last.log", "the only copy");
+				if (a_cancelInWrite)
+					Cancel();
+			};
+			lastResult.clear();
+			Check(PackageFiles("last session", write, whenWhole), "files are packaged");
+		};
+		const auto ended = [&](const std::string& a_name) {
+			Check(StepTo(Phase::Idle), std::format("the packaging cancelled {} ends", a_name));
+			RunWorker();
+			Check(whole == 0 && lastResult.empty() && CaptureFolders() == 0, std::format("a packaging cancelled {} does not let go of its files", a_name));
+		};
+		package(false);
+		Cancel();
+		ended("before it ran");
+		package(true);
+		ended("while it wrote");
+		package(false);
+		RunWorker();
+		Check(CaptureFolders() == 1, "the zip is there before the render thread knows");
+		Cancel();
+		ended("after the zip was made");
+		package(false);
+		Check(StepTo(Phase::Idle), "the packaging ends");
+		Check(whole == 1, "a whole zip is reported once");
+		std::filesystem::remove(lastResult);
 	}
 
 	/** @brief Files that are already there become a zip without a window. */
@@ -446,6 +486,7 @@ int main(int a_argc, char** a_argv)
 	Check(CaptureFolders() == 0 && lastResult.empty(), "the cancel while packaging leaves no files and no result");
 
 	TestFiles();
+	TestWholeZip();
 	TestRedaction();
 	TestJsonText();
 	TestUnreadableFile();
