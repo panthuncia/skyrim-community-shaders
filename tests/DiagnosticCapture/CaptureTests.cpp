@@ -287,6 +287,12 @@ namespace
 		Check(both("d:\\home\\tamsin\\a C:\\Users\\Tamsin~1\\b") == "%DOCUMENTS%\\a %USERPROFILE%\\b", "each path has its own name");
 	}
 
+	/** @brief Plugins hold editor IDs in a code page. One must not cost its whole file. */
+	void TestJsonText()
+	{
+		Check(JsonText(nlohmann::json("caf\xE9")) == "\"caf\xEF\xBF\xBD\"", "a byte that is no UTF-8 is replaced");
+	}
+
 	/** @brief A text file that cannot be read may name the user, so it is not in the zip. */
 	void TestUnreadableFile()
 	{
@@ -441,6 +447,7 @@ int main(int a_argc, char** a_argv)
 
 	TestFiles();
 	TestRedaction();
+	TestJsonText();
 	TestUnreadableFile();
 	TestLateCancel();
 

@@ -4,6 +4,7 @@
 
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshCapture.h"
 
+#include "Diagnostics/Capture/Helpers.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/ScreenshotFeature.h"
 #include "Globals.h"
@@ -185,7 +186,7 @@ namespace DCLF::Diagnostics::MeshCapture
 				{ "objectsCompared", a_run.scene.compared }, { "objectsStale", a_run.scene.stale.size() },
 				{ "withoutChecksum", unchecked }, { "bytesRead", totals.bytes }, { "bytesKept", totals.keptBytes }, { "leftOutOfBytes", totals.leftOut },
 				{ "copyMs", totals.copyMs }, { "checkMs", totals.checkMs }, { "ms", std::chrono::duration<double, std::milli>(Clock::now() - a_run.start).count() } };
-			return j.dump(1);
+			return ::Diagnostics::Capture::JsonText(j);
 		}
 
 		/** @brief The folder's files. A worker's. */

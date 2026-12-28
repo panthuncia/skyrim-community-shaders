@@ -29,7 +29,7 @@ namespace Diagnostics::Sections
 			for (const auto& change : history.changes)
 				j["changes"].push_back({ { "frame", change.frame }, { "variable", change.variable }, { "change", change.change }, { "writer", change.writer } });
 			j["dropped"] = history.dropped;
-			return j.dump(1);
+			return Capture::JsonText(j);
 		}
 
 		// A dropped capture still holds the graphs' runs. Render thread.

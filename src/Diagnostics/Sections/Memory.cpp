@@ -158,7 +158,7 @@ namespace Diagnostics::Sections
 				if (live.counted)
 					j["basicRhiLedger"] = LedgerJson(live);
 			}
-			return j.dump(1);
+			return Capture::JsonText(j);
 		}
 
 		/**
@@ -270,7 +270,7 @@ namespace Diagnostics::Sections
 				{ "leftToTheEngine", stats.passedThrough } };
 			j["settings"] = { { "distance", settings.distance }, { "feedback", settings.feedback }, { "budgetMB", settings.budgetMB }, { "rateMB", settings.rateMB },
 				{ "onScreenOffset", settings.visibleOffset } };
-			return j.dump(1);
+			return Capture::JsonText(j);
 		}
 
 		/** @brief end/'s driver-memory.json and BasicRHI's live memory CSVs, each noted. Render thread. */
@@ -307,7 +307,7 @@ namespace Diagnostics::Sections
 				reportNote = "skipped: the device has no VK_EXT_device_memory_report, or BASICRHI_DEVICE_MEMORY_REPORT=0 turned it off";
 			j["deviceMemoryReportState"] = reportNote;
 			const auto folder = a_context.Folder("end");
-			const auto written = Util::FileHelpers::WriteFileAtomically(folder / "driver-memory.json", j.dump(1), "capture");
+			const auto written = Util::FileHelpers::WriteFileAtomically(folder / "driver-memory.json", Capture::JsonText(j), "capture");
 			a_context.Note("end/driver-memory.json", written ? "ok" : "failed: could not write the file");
 			a_context.Note("end/driver-memory.json/deviceMemoryReport", reportNote);
 

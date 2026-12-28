@@ -1,5 +1,6 @@
 // The packaging: every section's files, the redaction, the manifest, and the zip made with Windows' tar.exe. Packaging worker.
 
+#include "Helpers.h"
 #include "Session.h"
 
 #include <algorithm>
@@ -164,8 +165,7 @@ namespace Diagnostics::Capture
 			j["sections"] = std::move(sections);
 			if (!a_zipError.empty())
 				j["zip"] = a_zipError;
-			// A section's text may hold bytes that are no UTF-8 (a mod's file name): they are replaced.
-			WriteFile(s.Dir() / "manifest.json", Redact(j.dump(1, ' ', false, nlohmann::json::error_handler_t::replace)));
+			WriteFile(s.Dir() / "manifest.json", Redact(JsonText(j)));
 		}
 
 	private:

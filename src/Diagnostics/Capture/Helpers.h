@@ -19,6 +19,9 @@ namespace Diagnostics::Capture
 	};
 	using Files = std::vector<File>;
 
+	/** @brief a_value as text. Bytes that are no UTF-8 (a plugin's editor ID, a mod's file name) are replaced: a strict dump throws on them. */
+	inline std::string JsonText(const nlohmann::json& a_value) { return a_value.dump(1, ' ', false, nlohmann::json::error_handler_t::replace); }
+
 	/** @brief Writes a_files, each noted with its own state once it is written. Packaging worker. */
 	void WriteFiles(Writer& a_writer, Files a_files);
 
