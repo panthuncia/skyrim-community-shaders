@@ -156,7 +156,7 @@ namespace RenderGraph::Engine::Native
 			rhi::ResourcePtr resource;
 			std::string name;
 			std::string debugName;                      // under the registry's lock: the last name D3D11 code gave it
-			std::atomic<uint64_t> committedBytes{ 0 };  // an image's own allocation, set once its shape is
+			std::atomic<uint64_t> committedBytes{ 0 };  // the size of an image with an allocation of its own, 0 for a placed one; set once its shape is
 			std::uint64_t nativeBuffer = 0;             // the VkBuffer on Vulkan, the ID3D12Resource* on D3D12
 			VkDeviceSize offset = 0;                    // where the buffer starts in nativeBuffer (a packed D3D12 buffer shares its resource)
 			VkDeviceAddress address = 0;                // 0 when the buffer has none

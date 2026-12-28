@@ -563,7 +563,8 @@ namespace RenderGraph::Engine::Native
 			auto record = std::make_shared<NativeResource>();
 			record->name = a_request.name;
 			NoteRequest(*record, a_request);
-			if (!(exempt && a_request.data && MakePlacedImage(*record, desc)) &&
+			const bool placed = exempt && a_request.data && MakePlacedImage(*record, desc);
+			if (!placed &&
 				(org::memory::CreateCommittedResource(Rhi(), desc, record->resource) != rhi::Result::Ok || !record->resource)) {
 				LogRefused(a_request, fmt::format("BasicRHI could not create the image (resource format {}, flags {:#x})", static_cast<int>(format),
 										  static_cast<uint32_t>(desc.resourceFlags)));
@@ -577,9 +578,12 @@ namespace RenderGraph::Engine::Native
 				return E_FAIL;
 			}
 			record->shape.viewFormat = viewFormat;
-			rhi::ResourceAllocationInfo allocation{};
-			Rhi().GetResourceAllocationInfo(&desc, 1, &allocation);
-			record->committedBytes.store(allocation.sizeInBytes, std::memory_order_release);
+			// The allocator already reports a placed image, under its owner label.
+			if (!placed) {
+				rhi::ResourceAllocationInfo allocation{};
+				Rhi().GetResourceAllocationInfo(&desc, 1, &allocation);
+				record->committedBytes.store(allocation.sizeInBytes, std::memory_order_release);
+			}
 
 			if (exempt) {
 				record->readyValue = InitializeShaderRead(*record, a_request, format, mips, layers, depth);
