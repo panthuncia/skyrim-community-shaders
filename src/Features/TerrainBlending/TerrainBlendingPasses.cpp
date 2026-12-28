@@ -335,7 +335,7 @@ void TerrainBlendingPasses::Setup()
 	// frame with the adopted Enabled on runs the anchor. Setup's build point observes the inputs, so the setup build holds it.
 	const std::weak_ptr<Impl> weak = next;
 	next->client = DeclareClient<BlendInputs>(
-		kClientId, DependsOn(globals::features::terrainBlending.settings.Enabled, next->observedTerrainDepth.Var()),
+		kClientId, DependsOn(next->observedTerrainDepth.Var()),
 		[weak](const Inputs& a_in) -> std::optional<BlendInputs> {
 			const auto current = weak.lock();
 			if (!current)
