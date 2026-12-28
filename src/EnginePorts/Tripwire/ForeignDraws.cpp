@@ -82,7 +82,19 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return s_order.fetch_add(1, std::memory_order_relaxed) + 1;
 		}
 
-		/** @brief One recording thread's deferred context and its latest finished lists. */
+		/**
+		 * @brief One recording thread's deferred context and its latest finished lists.
+		 *
+		 * The thread's calls go into one open list, from the first call after a cut (touched) to the next cut:
+		 * - A cut makes one Piece of the list and clears what describes the list: touched, drew, dispatched, once, overlay, keep and
+		 *   what goes with them (TakeOpen). NoteWork cuts where the work changes between the overlay and the plugin's own resources,
+		 *   EndThreadFrame at the thread's frame boundary, and EndOpenList on a thread that has none. RunCompute makes no Piece: it
+		 *   runs a list of compute at once.
+		 * - A cut inside a frame keeps the binds (carried), so the plugin's next calls find the state it set. The boundary clears them.
+		 * - A map can't stay open over a cut. While one is open there is none, and the one Piece may then be both once and overlay.
+		 * - A poisoned list is not cut inside a frame. Its end drops it, and its binds with it.
+		 * onOverlay to streamOutput describe the binds, not the list, so a cut leaves them and only ResetBlend sets them back.
+		 */
 		struct ThreadRecord
 		{
 			// The owning thread only.
@@ -2212,7 +2224,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		PieceRunner run(*side);
 		const auto taken = RunUnshown(run);
 
-		// Each ring under its lock for the whole compose: the top overlay's, then the UI layers'.
+		// Each ring under its lock for the whole compose: the top overlay's, then the UI layers', so no reader sees a texture half made.
+		// Only the driver runs under them, no plugin's code, and what takes a ring's lock elsewhere holds no lock of the side device.
 		struct Job
 		{
 			NativeRing* ring;

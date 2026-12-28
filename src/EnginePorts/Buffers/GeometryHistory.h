@@ -1,11 +1,13 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <vector>
 
 namespace org
@@ -17,12 +19,14 @@ namespace RenderGraph::Engine::Buffers
 {
 	/**
 	 * @brief The last Capacity events of one writer. A new event replaces the oldest, so the memory is fixed.
-	 * One thread writes. Read, on any thread, leaves out events the writer may be replacing meanwhile.
+	 * One thread writes. Read, on any thread, leaves out events the writer may be replacing meanwhile: it may copy a torn one, and then
+	 * drops it. That is a formal data race, accepted for a diagnostic.
 	 */
 	template <class T, std::size_t Capacity>
 	class EventRing
 	{
 		static_assert((Capacity & (Capacity - 1)) == 0);
+		static_assert(std::is_trivially_copyable_v<T>, "a torn copy must be harmless to drop");
 
 	public:
 		void Push(const T& a_event)
