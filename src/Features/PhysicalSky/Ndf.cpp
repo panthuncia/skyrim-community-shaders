@@ -7,6 +7,7 @@
 #include "Util.h"
 
 #include <DDSTextureLoader.h>
+#include <DirectXTex.h>
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
@@ -26,38 +27,96 @@ std::string NdfTextureManager::Key(const std::filesystem::path& path)
 	return result;
 }
 
-void NdfTextureManager::EnsureLoaded(const std::string& path)
+Util::FileLane& PhysicalSkyFiles()
 {
-	if (!path.empty() && !loadResults.contains(Key(std::filesystem::u8path(path))))
-		LoadTexture(std::filesystem::u8path(path));
+	static auto* lane = new Util::FileLane("Physical Sky files");
+	return *lane;
+}
+
+namespace
+{
+	/** @brief Worker. Whether the file is an uncompressed texture with one mip, which gets a whole chain. */
+	bool WantsMips(const DirectX::TexMetadata& a_metadata)
+	{
+		return a_metadata.mipLevels == 1 && (a_metadata.width > 1 || a_metadata.height > 1) && a_metadata.dimension == DirectX::TEX_DIMENSION_TEXTURE2D &&
+		       !DirectX::IsCompressed(a_metadata.format) && !DirectX::IsTypeless(a_metadata.format);
+	}
+
+	/** @brief Worker. */
+	NdfTextureManager::Loaded ReadCloudTexture(const std::filesystem::path& a_path)
+	{
+		NdfTextureManager::Loaded loaded;
+		DirectX::TexMetadata metadata;
+		if (SUCCEEDED(DirectX::GetMetadataFromDDSFile(a_path.c_str(), DirectX::DDS_FLAGS_NONE, metadata)) && WantsMips(metadata)) {
+			DirectX::ScratchImage source, chain;
+			if (SUCCEEDED(DirectX::LoadFromDDSFile(a_path.c_str(), DirectX::DDS_FLAGS_NONE, nullptr, source)) &&
+				SUCCEEDED(DirectX::GenerateMipMaps(source.GetImages(), source.GetImageCount(), source.GetMetadata(),
+					DirectX::TEX_FILTER_DEFAULT | DirectX::TEX_FILTER_FORCE_NON_WIC, 0, chain)))
+				loaded.result = DirectX::CreateShaderResourceView(globals::d3d::device, chain.GetImages(), chain.GetImageCount(), chain.GetMetadata(), loaded.view.put());
+		}
+		if (!loaded.view)
+			loaded.result = DirectX::CreateDDSTextureFromFile(globals::d3d::device, a_path.c_str(), nullptr, loaded.view.put());
+		return loaded;
+	}
+}
+
+void NdfTextureManager::EnsureLoaded(const std::string& path, bool optional)
+{
+	if (path.empty())
+		return;
+	const auto key = Key(std::filesystem::u8path(path));
+	if (const auto load = loads.find(key); load != loads.end())
+		load->second.optional &= optional;
+	else if (!loadResults.contains(key))
+		LoadTexture(std::filesystem::u8path(path), optional);
+}
+
+bool NdfTextureManager::Waiting(const std::string& path) const
+{
+	const auto key = Key(std::filesystem::u8path(path));
+	return loads.contains(key) && !loadResults.contains(key);
+}
+
+bool NdfTextureManager::Absent(const std::string& path) const
+{
+	const auto found = loadResults.find(Key(std::filesystem::u8path(path)));
+	return found != loadResults.end() && found->second == S_FALSE;
 }
 
 void NdfTextureManager::Reload()
 {
-	std::vector<std::string> paths;
 	for (const auto& [path, result] : loadResults)
-		paths.push_back(path);
-	for (const auto& path : paths)
-		LoadTexture(std::filesystem::u8path(path));
+		LoadTexture(std::filesystem::u8path(path), result == S_FALSE);
 }
 
-bool NdfTextureManager::LoadTexture(std::filesystem::path path)
+void NdfTextureManager::LoadTexture(const std::filesystem::path& path, bool optional)
 {
 	if (path.empty())
-		return false;
-	const auto key = Key(path);
-	winrt::com_ptr<ID3D11ShaderResourceView> loaded;
-	const HRESULT result = DirectX::CreateDDSTextureFromFile(globals::d3d::device, globals::d3d::context,
-		path.wstring().c_str(), nullptr, loaded.put());
-	loadResults[key] = result;
-	if (FAILED(result)) {
-		texList.erase(key);
-		logger::warn("Cloud texture load failed: {} (0x{:08X})", key, static_cast<uint32_t>(result));
-	} else {
-		texList[key] = std::move(loaded);
-	}
-	++revision;
-	return SUCCEEDED(result);
+		return;
+	auto& load = loads[Key(path)];
+	load.optional = optional;
+	load.read.Start(PhysicalSkyFiles(), [path] { return ReadCloudTexture(path); });
+}
+
+void NdfTextureManager::TakeLoaded()
+{
+	std::erase_if(loads, [this](auto& item) {
+		auto& [key, load] = item;
+		auto loaded = load.read.Take();
+		if (!loaded)
+			return false;
+		const bool missing = loaded->result == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) || loaded->result == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND);
+		loadResults[key] = load.optional && missing ? S_FALSE : loaded->result;
+		if (SUCCEEDED(loaded->result)) {
+			texList[key] = std::move(loaded->view);
+		} else {
+			texList.erase(key);
+			if (!load.optional || !missing)
+				logger::warn("Cloud texture load failed: {} (0x{:08X})", key, static_cast<uint32_t>(loaded->result));
+		}
+		++revision;
+		return true;
+	});
 }
 
 void NdfTextureManager::DrawUI()
@@ -68,6 +127,7 @@ void NdfTextureManager::DrawUI()
 	}
 	ImGui::SameLine();
 	if (Util::Button(T(TKEY("remove"), "Remove"))) {
+		loads.erase(Key(std::filesystem::u8path(uiPath)));
 		loadResults[Key(std::filesystem::u8path(uiPath))] = S_FALSE;
 		if (texList.erase(Key(std::filesystem::u8path(uiPath))))
 			++revision;
@@ -103,8 +163,7 @@ namespace nlohmann
 			return;
 		std::vector<std::string> tex_list = j;
 		for (auto& tex : tex_list)
-			if (!v.LoadTexture(std::filesystem::u8path(tex)))
-				logger::warn("Loading texture manager from config: Texture {} missing.", tex);
+			v.LoadTexture(std::filesystem::u8path(tex));
 	}
 }
 
@@ -306,7 +365,7 @@ namespace
 					a_path = choice;
 			ImGui::EndCombo();
 		}
-		if (!a_path.empty() && !NdfManager::IsTextureNdf(textures.Query(a_path), a_channels))
+		if (!a_path.empty() && !textures.Waiting(a_path) && !NdfManager::IsTextureNdf(textures.Query(a_path), a_channels))
 			Util::Text::WrappedWarning("%s", T(TKEY("ndf_incompatible_texture"), "Missing or incompatible texture; using generated input (local influences are skipped)."));
 	}
 }
@@ -444,6 +503,9 @@ bool NdfManager::UpdateNdf(const NdfSettings& settings, NdfTextureManager& textu
 	}
 	for (const auto& path : paths)
 		textures.EnsureLoaded(path);
+	// The last maps stay until every texture the settings name was read.
+	if (std::ranges::any_of(paths, [&](const auto& path) { return textures.Waiting(path); }))
+		return false;
 	sourcePaths = std::move(paths);
 	if (!texHeight || !texModeling)
 		return false;
@@ -651,16 +713,11 @@ NdfTextureSet NdfManager::QueryTextures(const TexNdfSettings& settings, NdfTextu
 	return IsTexturePair(maps) ? maps : NdfTextureSet{};
 }
 
-NdfTextureSet NdfManager::GetNdf(const NdfSettings& settings, NdfTextureManager& textures)
+NdfTextureSet NdfManager::GetNdf() const
 {
 	if (!generatedValid || !texHeight || !texModeling)
 		return {};
-	if (settings.type == NdfType::Texture && generatedData.imported) {
-		if (const auto maps = QueryTextures(settings.texture, textures); maps && maps.height == generatedSources[5] && maps.modeling == generatedSources[4])
-			return { texHeight, maps.modeling };
-		return {};
-	}
-	return { texHeight, texModeling };
+	return { texHeight, generatedData.imported ? generatedSources[4] : CloudTexture(texModeling) };
 }
 
 CirrusSettings::CirrusSettings()
@@ -699,6 +756,7 @@ bool MidCloudMapManager::Update(const MidCloudSettings& settings, NdfTextureMana
 	if (valid && key.Matches(settings.weather, settings.heightPower, settings.bands.displacement) && textureRevision == textures.revision &&
 		noiseRevision == ndf.GetWeatherNoiseRevision())
 		return false;
+	bool waiting = false;
 	std::vector<std::pair<MidCloudWeatherState, float>> states;
 	for (const auto& endpoint : settings.weather.states) {
 		try {
@@ -707,9 +765,13 @@ bool MidCloudMapManager::Update(const MidCloudSettings& settings, NdfTextureMana
 				continue;
 			auto state = endpoint.at("value").get<MidCloudWeatherState>();
 			textures.EnsureLoaded(state.localMap);
+			waiting |= textures.Waiting(state.localMap);
 			states.emplace_back(std::move(state), weight);
 		} catch (const nlohmann::json::exception&) {}
 	}
+	// The last map stays until the textures of the new states were read.
+	if (valid && waiting)
+		return false;
 	Submit(settings, textures, ndf, states);
 	key.Set(settings.weather, settings.heightPower, settings.bands.displacement);
 	textureRevision = textures.revision;
@@ -848,6 +910,7 @@ bool CirrusMapManager::Update(const CirrusSettings& settings, NdfTextureManager&
 	if (generatedValid && generatedKey.Matches(settings.weather, uvSize) && generatedRevision == textures.revision &&
 		noiseRevision == ndf.GetRevision() && generatedWind.x == wind.x && generatedWind.y == wind.y)
 		return false;
+	bool waiting = false;
 	std::vector<CirrusWeatherState> states;
 	std::vector<float> weights;
 	for (const auto& endpoint : settings.weather.states) {
@@ -857,11 +920,15 @@ bool CirrusMapManager::Update(const CirrusSettings& settings, NdfTextureManager&
 				continue;
 			auto state = endpoint.at("value").get<CirrusWeatherState>();
 			textures.EnsureLoaded(state.localMap);
+			waiting |= textures.Waiting(state.localMap);
 			states.push_back(std::move(state));
 			weights.push_back(weight);
 		} catch (const nlohmann::json::exception&) {
 		}
 	}
+	// The last maps stay until the textures of the new states were read.
+	if (generatedValid && waiting)
+		return false;
 	const bool hadOutputs = bool(outputs);
 	outputs = {};
 	auto* patterns = textures.Query(patternPath);
@@ -987,7 +1054,7 @@ static void DrawLayerWeatherState(SceneBlend& weather, NdfTextureManager& textur
 	Util::HoverTip(T(TKEY("cirrus_local_blend_tooltip"), "Interpolate fades toward the local map, so it can also clear clouds. Maximum keeps the larger of the two values and never clears clouds."));
 	ImGui::EndDisabled();
 	textures.EnsureLoaded(state.localMap);
-	if (!state.localMap.empty() && !NdfManager::IsTextureNdf(textures.Query(state.localMap), 3))
+	if (!state.localMap.empty() && !textures.Waiting(state.localMap) && !NdfManager::IsTextureNdf(textures.Query(state.localMap), 3))
 		Util::Text::WrappedWarning("%s", T(TKEY("cirrus_local_missing"), "Missing or incompatible local map; using the generated coverage and type."));
 	if (changed && editable) {
 		SceneBlend selection;
@@ -1014,7 +1081,7 @@ void CirrusMapManager::DrawSettings(CirrusSettings& cirrus, CloudLightingSetting
 		ImGui::TextWrapped("%s", T(TKEY("cirrus_altitude_hint"), "Height controls the cloud sheet and its atmospheric lighting. It does not extend the low-cloud ray march."));
 	if (!SceneWidgetInterceptor::IsArmed()) {
 		textures.EnsureLoaded("Data/Textures/PhysicalSky/cirrus.dds");
-		if (!NdfManager::IsTextureNdf(textures.Query("Data/Textures/PhysicalSky/cirrus.dds"), 3))
+		if (!textures.Waiting("Data/Textures/PhysicalSky/cirrus.dds") && !NdfManager::IsTextureNdf(textures.Query("Data/Textures/PhysicalSky/cirrus.dds"), 3))
 			Util::Text::WrappedWarning("%s", T(TKEY("cirrus_patterns_missing"), "Cirrus requires a linear RGB cirrus.dds. If it is missing or incompatible, only cirrus is disabled."));
 	}
 	DrawLayerWeatherState<false>(cirrus.weather, textures);

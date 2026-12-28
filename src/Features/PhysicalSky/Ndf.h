@@ -2,19 +2,43 @@
 
 #include "Features/PhysicalSky/CloudTexture.h"
 #include "Utils/ChangeKey.h"
+#include "Utils/FileLane.h"
 #include "Utils/SceneBlend.h"
 #include "Utils/Serialize.h"
 
+/** @brief The lane Physical Sky reads its textures and instance files on. */
+Util::FileLane& PhysicalSkyFiles();
+
+/**
+ * @brief The clouds' file textures by path. A worker reads and decodes them. The render side asks for them, takes the finished ones
+ * in TakeLoaded, and counts revision up when one arrives.
+ */
 struct NdfTextureManager
 {
+	/** @brief What a worker made of one file. */
+	struct Loaded
+	{
+		winrt::com_ptr<ID3D11ShaderResourceView> view;
+		HRESULT result = E_FAIL;
+	};
+
 	std::string name;
 	uint64_t revision = 0;
 	ankerl::unordered_dense::map<std::string, winrt::com_ptr<ID3D11ShaderResourceView>> texList;
+	/** @brief The finished loads. S_FALSE: an optional file that does not exist, or a texture the player removed. */
 	ankerl::unordered_dense::map<std::string, HRESULT> loadResults;
 
-	bool LoadTexture(std::filesystem::path path);
-	void EnsureLoaded(const std::string& path);
+	/** @brief Reads the file, again if it was read before. The old texture stays until the new one is there. A missing optional file is no failure. */
+	void LoadTexture(const std::filesystem::path& path, bool optional = false);
+	/** @brief Asks for the file once. */
+	void EnsureLoaded(const std::string& path, bool optional = false);
 	void Reload();
+	/** @brief Once a frame, before the textures are used. */
+	void TakeLoaded();
+	/** @brief The file's first read has not finished. */
+	bool Waiting(const std::string& path) const;
+	/** @brief The file is optional and does not exist. */
+	bool Absent(const std::string& path) const;
 	static std::string Key(const std::filesystem::path& path);
 
 	inline ID3D11ShaderResourceView* Query(const std::string& path) const
@@ -35,6 +59,13 @@ struct NdfTextureManager
 
 	std::string uiPath;
 	void DrawUI();
+
+	struct Load
+	{
+		Util::FileRead<Loaded> read;
+		bool optional = false;
+	};
+	ankerl::unordered_dense::map<std::string, Load> loads;  // the reads under way
 };
 
 namespace nlohmann
@@ -246,7 +277,8 @@ struct NdfManager
 	static void DrawNdfNoise(NdfSettings& settings, NdfTextureManager& textures);
 
 	bool UpdateNdf(const NdfSettings& settings, NdfTextureManager& textures);
-	NdfTextureSet GetNdf(const NdfSettings& settings, NdfTextureManager& textures);
+	/** @brief The maps UpdateNdf last made, none before the first. */
+	NdfTextureSet GetNdf() const;
 
 	const std::array<CloudTexture, 4>& GetNoiseInputs() const { return noiseInputs; }
 	uint64_t GetRevision() const { return generatedRevision; }

@@ -112,6 +112,7 @@ struct CloudStormManager
 		bool Replaces(const RE::BSGeometry* geometry) const;
 	};
 
+	/// Reads the instance files on a worker. The last instances stay until then.
 	void LoadInstances();
 	/// Applies the resolved scene selection and advances interrupted or instantaneous transitions.
 	void Update(NdfTextureManager& textures, const CloudTexture& pattern, uint64_t noiseRevision,
@@ -131,8 +132,18 @@ struct CloudStormManager
 	CloudTexture Modeling() const { return modeling; }
 
 private:
+	struct InstanceFiles
+	{
+		std::map<std::string, CloudStormSettings> instances;
+		std::string error;
+	};
+	static InstanceFiles ReadInstances();
+	/// Applies the instance files a worker read.
+	void TakeInstances();
 	std::map<std::string, CloudStormSettings> instances;
 	std::string selected, error;
+	Util::FileRead<InstanceFiles> instanceRead;
+	bool instancesRequested = false;
 	struct NdfKey
 	{
 		uint64_t textureRevision;

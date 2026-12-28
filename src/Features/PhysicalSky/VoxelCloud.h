@@ -61,9 +61,10 @@ struct VoxelCloudSet
 struct VoxelCloudManager
 {
 	static constexpr uint32_t kAssetSlots = 8;
+	/** @brief Reads the instance files on a worker. The last assets and volumes stay until the new ones are there. */
 	void LoadInstances();
 	void Update(const SceneBlend& selection, const std::string& worldspace, bool enabled);
-	/** Load the shared noise independently of whether a voxel placement is active. */
+	/** Asks for the shared noise independently of whether a voxel placement is active. Null until a worker read it. */
 	ID3D11ShaderResourceView* Noise();
 	/**
 	* @brief Picks the slices of the lighting cache to build this frame, for the cloud renderer (VolumetricCloudsPasses), which dispatches it.
@@ -85,18 +86,35 @@ struct VoxelCloudManager
 	CloudTexture Lighting() const { return lighting; }
 
 private:
+	/** @brief An asset's volumes (modeling, distance) or the noise volume, as a worker read them. */
+	struct Volumes
+	{
+		std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 2> views;
+		std::string error;
+	};
 	struct Resource
 	{
 		std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 2> views;
+		Util::FileRead<Volumes> read;
 		bool attempted = false;
 	};
+	struct AssetFiles
+	{
+		std::map<std::string, VoxelCloudAsset> assets;
+		std::string error;
+	};
+	static AssetFiles ReadAssets();
+	/** @brief Applies what the workers read. Only Update calls it, as it replaces the views bindings names. */
+	void TakeLoaded();
 	std::map<std::string, VoxelCloudAsset> assets;
 	std::map<std::string, Resource> resources;
 	VoxelCloudSet clouds;
 	uint64_t mapSet = 0;
 	std::array<ID3D11ShaderResourceView*, kAssetSlots * 2 + 1> bindings{};
 	winrt::com_ptr<ID3D11ShaderResourceView> noiseVoxel;
+	Util::FileRead<Volumes> noiseRead;
 	bool noiseAttempted = false;
+	Util::FileRead<AssetFiles> assetRead;
 	CloudMap2D lighting;
 	std::vector<VoxelCloudData> lightingGeometry;
 	float3 lightingDirection{};
