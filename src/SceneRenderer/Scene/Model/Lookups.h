@@ -176,7 +176,8 @@ namespace SceneRenderer
 		std::uint32_t ShadowAlphaSampler() const { return samplers.back(); }
 
 		/** @brief Equal while nothing was written. */
-		std::array<std::uint64_t, 6> ChangeKey() const
+		using Key = std::array<std::uint64_t, 6>;
+		Key ChangeKey() const
 		{
 			return { instance, (std::uint64_t(versionCounter) << 32) | generation, (std::uint64_t(shadowGeneration) << 32) | sharedVersion, materialLog.End(),
 				changes, pipelines.Writes() + materials.Writes() };

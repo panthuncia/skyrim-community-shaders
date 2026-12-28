@@ -344,7 +344,7 @@ namespace SceneRenderer
 				SceneBufferSet::Require(a_build, a_latch, static_cast<std::uint32_t>(bytes), 0);
 		}
 
-		MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly, std::uint32_t a_cullMode)
+		MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly, CullMode a_cullMode)
 		{
 			MainShapeInputs in;
 			in.depthOnly = a_depthOnly;
@@ -830,7 +830,7 @@ namespace SceneRenderer
 			if (!inputs.mainKnown[shape] || !a_make.indirect.valid)
 				continue;
 			const bool depthOnly = shape == kDepthShape;
-			auto in = MainShapeInputsOf(a_layout, depthOnly, std::to_underlying(producer.toggles.cullMode));
+			auto in = MainShapeInputsOf(a_layout, depthOnly, producer.toggles.cullMode);
 			in.latch = a_sealed.Latch(handles.main);
 			in.latchLayout = producer.latches.main;
 			in.viewport = inputs.viewport[shape];

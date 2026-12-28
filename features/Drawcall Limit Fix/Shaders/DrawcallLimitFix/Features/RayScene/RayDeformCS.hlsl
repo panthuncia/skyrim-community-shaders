@@ -38,11 +38,11 @@ cbuffer DeformJob : register(b0)
 	float4 Lowered;     // the loaded cells' centre and half extents
 }
 
-static const uint kDeformLowers = 1u << 0;
-static const uint kDeformOtherWind = 1u << 1;
-static const uint kDeformClear = 1u << 2;  // the results
-static const uint kDeformWeigh = 1u << 3;  // how far bone weights are from summing to one, and the most of the wind a vertex takes. Else: how far the pose is from the positions
-static const uint kDeformRowShift = 8;
+static const uint kDeformLowers = 1u << 0;     // Mirrors kDeformLowers
+static const uint kDeformOtherWind = 1u << 1;  // Mirrors kDeformOtherWind
+static const uint kDeformClear = 1u << 2;      // Mirrors kDeformClear: the results
+static const uint kDeformWeigh = 1u << 3;      // Mirrors kDeformWeigh: how far bone weights are from summing to one, and the most of the wind a vertex takes. Else: how far the pose is from the positions
+static const uint kDeformRowShift = 8;         // Mirrors kDeformRowShift
 
 // Must match BindlessShading in LightingConstants.h.
 struct ShadingRow
@@ -57,8 +57,8 @@ static StructuredBuffer<float4> DCLFPalettes = ResourceDescriptorHeap[PalettesIn
 
 #include "Common/Skinned.hlsli"
 
-static const uint kPositionBytes = 12;
-static const uint kStreamBytes = 16;  // Mirrors kStreamVertexBytes
+static const uint kPositionBytes = 12;  // Mirrors BodyBuilds::kPositionBytes
+static const uint kStreamBytes = 16;    // Mirrors kStreamVertexBytes
 
 // How far the wind moves a vertex along its normal (Lighting.hlsl, GetTreeShiftVector).
 float Sway(float3 a_position, float a_weight)

@@ -31,10 +31,10 @@ cbuffer VisibilityEventsConstants : register(b0)
 	uint TrackLatchOffset;
 }
 
-static const uint kNoObject = 0xFFFFFFFFu;
+static const uint kNoObject = 0xFFFFFFFFu;  // Mirrors Fades::kNoObject
 // The stamp in the low 28 bits, the fade drop in bit 31.
-static const uint kFrustumStampMask = 0x0FFFFFFFu;
-static const uint kFrustumFadeHidden = 0x80000000u;
+static const uint kFrustumStampMask = 0x0FFFFFFFu;   // Mirrors kFrustumStampMask
+static const uint kFrustumFadeHidden = 0x80000000u;  // Mirrors kFrustumFadeHidden
 // A four-word header with the appended count, which may pass capacity, the run's stamp and the reset epoch, which the host writes.
 // Then four words per event.
 static const uint kHeaderWords = 4;  // Mirrors kVisibilityEventHeaderWords
@@ -71,10 +71,10 @@ bool Append(uint a_slot, uint a_generation, uint a_kind, uint a_bits)
 
 // The fade track word: the drawn fade in 1/65535ths, then where it came from (1 FadeStateCS's state, 2 the seed, 3 the listed row),
 // then the state's InView, Serviced and Drawn verdicts.
-static const uint kTrackSourceShift = 16;
-static const uint kTrackInView = 1u << 18;
-static const uint kTrackServiced = 1u << 19;
-static const uint kTrackDrawn = 1u << 20;
+static const uint kTrackSourceShift = 16;     // Mirrors kTrackSourceShift
+static const uint kTrackInView = 1u << 18;    // Mirrors kTrackInView
+static const uint kTrackServiced = 1u << 19;  // Mirrors kTrackServiced
+static const uint kTrackDrawn = 1u << 20;     // Mirrors kTrackDrawn
 
 // The fade the frame's draws read for the root, as BuildDrawsCS's RootState and DCLFAlphaFade take it, as a track word. Appends an
 // event when it moved a 64th or its source or verdicts changed since a_last, and returns the word now reported.

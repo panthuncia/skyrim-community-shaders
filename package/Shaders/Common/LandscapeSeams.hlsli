@@ -33,13 +33,13 @@ namespace LandscapeSeams
 	// Drawcall Limit Fix's quad table (Features/Landscape/LandscapeSeams.cpp), a frame binding. A quad is QuadPairs elements: its
 	// QuadData, then the packed weights of its 17x17 vertices. The shading row's slot 1 names its last element, 0 for no quad.
 	StructuredBuffer<uint2> DCLFSeamQuads : register(t39);
-	static const uint DataPairs = 12;
-	static const uint QuadPairs = 301;
+	static const uint DataPairs = 12;   // Mirrors Landscape::kDataPairs
+	static const uint QuadPairs = 301;  // Mirrors Landscape::kQuadPairs
 
 	// Each of the row's texture words holds a descriptor in its low DescriptorBits. A borrowed layer's first two words hold the descriptor
 	// of its height map above those, HeightBits in each (Features/Landscape/LandscapeSeams.cpp, PackHeights).
-	static const uint DescriptorBits = 20;
-	static const uint HeightBits = 10;
+	static const uint DescriptorBits = 20;  // Mirrors kDescriptorBits
+	static const uint HeightBits = 10;      // Mirrors kHeightBits
 	static const uint DescriptorMask = (1u << DescriptorBits) - 1u;
 
 	uint RowWord(uint index)

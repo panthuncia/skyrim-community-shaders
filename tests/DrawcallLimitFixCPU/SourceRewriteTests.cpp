@@ -56,6 +56,13 @@ namespace
 		Require(!Pulled("cbuffer PerMaterial : register(b1)\n{\n\tdouble Tint : packoffset(c2);\n};\n").error.empty(), "an unknown type is an error");
 		Require(!Pulled("cbuffer PerMaterial : register(b1)\n{\n\tfloat4 Tint : packoffset(c2.\n};\n").error.empty(), "a cut annotation is an error");
 		Require(!Pulled("cbuffer PerMaterial : register(b1)\n{\n\tfloat4 Tint : packoffset(c2);\n").error.empty(), "a block without an end is an error");
+		// A declaration of the rows' registers in a form the rewrite doesn't know would read what nothing binds.
+		for (const std::string_view line : { "Texture2D<float4> A : register(t3, space1);", "Texture2D<float4> A : register (t3);", "Texture2DMS<float4> A : register(t3);",
+				 "Texture2D<float4> Mask[2] : register(t14);", "\t: register(t3);", "SamplerState S : register (s3);", "cbuffer PerDraw : register(b1)" }) {
+			const auto result = Pulled(line);
+			Require(result.source.empty() && Has(result.error, line), "an unknown declaration of a row's register is an error with its line");
+		}
+		Require(Pulled("Texture2D<float4> A : register(t20, space1);  // not register(t3)\ncbuffer Frame : register (b12)\n").error.empty(), "others stay");
 	}
 
 	void Frame()

@@ -19,7 +19,7 @@ static const uint4 LevelInfos = asuint(OrgEngineRow(PerGeometryAt, 1));  // xy: 
 static const float ContrastScale = OrgEngineRow(PerGeometryAt, 2).x;
 
 static const uint LastPointLevel = 4;
-static const uint FocusLevel = 10;
+static const uint FocusLevel = 10;  // Mirrors ImageSpace::kFocusLevel
 
 // The part of levels 5 to 9 the focus texel reads, from each level's first texel. It is under 64 texels a side at level 5 for any
 // screen at least 1024 wide, and halves with each level.

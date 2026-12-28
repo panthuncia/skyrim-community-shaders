@@ -964,7 +964,7 @@ namespace SceneRenderer
 
 	std::string_view DrawPipelines::Impl::ProgramFailureReason(const ProgramFailure& a_failure)
 	{
-		return a_failure.compile.empty() ? "a source of its program is missing" : "its program does not compile (the compiler's messages are logged above)";
+		return a_failure.compile.empty() ? "there is no shader compiler" : "its program does not compile (the compiler's messages are logged above)";
 	}
 
 	void DrawPipelines::Impl::FailProgram(const ProgramFailure& a_failure)

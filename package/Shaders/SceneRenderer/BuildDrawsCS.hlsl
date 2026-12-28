@@ -216,11 +216,11 @@ static uint PipelineMapOffset;
 static uint SlotLayoutsOffset;  // a shadow view's key slot vertex layouts, 0 for none
 // Main colour pass. kSunTestOn when the sun test applies, and the cascades' latch offset.
 static uint SunState;
-static const uint kSunTestOn = 0x80000000u;
+static const uint kSunTestOn = 0x80000000u;  // Mirrors kSunTestOn
 static uint SunCascadeOffset;
 // A sun view's full-frustum processes' latch offset, shared by the slot's sun views. 0 for no entry test.
 static uint SunEntryOffset;
-static const uint kSunRegionHeader = 16;
+static const uint kSunRegionHeader = 16;        // Mirrors kSunRegionHeader
 static const uint kSunCascadeBytes = 208;       // Mirrors sizeof(GpuCascade)
 static const uint kSunEntryProcessBytes = 112;  // Mirrors sizeof(SunEntryProcess)
 // Colour pass. Local shadow lights' latch offset. 0 for none.
@@ -264,7 +264,7 @@ static const uint kObjectBoundRow = 6;     // Mirrors offsetof(BindlessPlacement
 static const uint kObjectSunEntryRow = 7;  // Mirrors offsetof(BindlessPlacement, sunEntry) / 16
 static const uint kObjectFadeNodeRow = 8;  // Mirrors offsetof(BindlessPlacement, lodFadeNode) / 16
 // The frame's DCLFPixelObjectRow per object.
-static const uint kPixelObjectRowBytes = 48;
+static const uint kPixelObjectRowBytes = 48;  // Mirrors kPixelObjectRowBytes
 // The frame's 160-byte placement rows. A move rewrites the row, never the inputs.
 static uint PlacementsIndex;
 // The installed publication's payload buffers.
@@ -458,7 +458,7 @@ bool OutsideSunEntry(float4 a_entry)
 }
 
 // kNoPipeline drops the draw rather than execute an index outside the set. The CPU never lets an input reach it.
-static const uint kNoPipeline = 0xFFFFFFFFu;
+static const uint kNoPipeline = 0xFFFFFFFFu;  // Mirrors SceneRenderer::kNoPipeline
 uint DrawPipeline(uint a_input)
 {
 	if (PipelineMapOffset == 0)
@@ -477,21 +477,21 @@ static const uint kPhaseTwo = 2;
 static const uint kPhaseColour = 3;
 
 // Frustum rejection is final. A phase 1 occlusion rejection is provisional, since it uses last frame's depth.
-static const uint kVisibilityOccludedRetest = 0;
-static const uint kVisibilityVisible = 1;
-static const uint kVisibilityRejectedFinal = 2;
+static const uint kVisibilityOccludedRetest = 0;  // Mirrors kVisibilityOccludedRetest
+static const uint kVisibilityVisible = 1;         // Mirrors kVisibilityVisible
+static const uint kVisibilityRejectedFinal = 2;   // Mirrors kVisibilityRejectedFinal
 // Written only by the colour segment, for an object it drew with no verdict published this frame.
-static const uint kVisibilityUnpublished = 3;
+static const uint kVisibilityUnpublished = 3;  // Mirrors kVisibilityUnpublished
 // Verdict in bits 0-1, depth-drawn bit 2, colour-drawn bit 3, stamp above. Depth without colour, or the reverse, is visible damage.
-static const uint kVisibilityVerdictMask = 3;
-static const uint kVisibilityDepthDrawn = 4;
-static const uint kVisibilityColourDrawn = 8;
-static const uint kVisibilityStampShift = 4;
+static const uint kVisibilityVerdictMask = 3;  // Mirrors kVisibilityVerdictMask
+static const uint kVisibilityDepthDrawn = 4;   // Mirrors kVisibilityDepthDrawn
+static const uint kVisibilityColourDrawn = 8;  // Mirrors kVisibilityColourDrawn
+static const uint kVisibilityStampShift = 4;   // Mirrors kVisibilityStampShift
 // A deferred range object's (water's) verdict. Visible means appended; the others name the test that dropped it. Nothing on the GPU
 // reads these words back. The diagnostic capture reads them (Features/Water/Diagnostics/WaterShapes.h).
-static const uint kDeferredFrustum = kVisibilityRejectedFinal;
-static const uint kDeferredOccluded = kVisibilityOccludedRetest;  // the HZB. Final: no phase 2 runs over deferred inputs
-static const uint kDeferredUndrawable = kVisibilityUnpublished;   // the input has no drawable key
+static const uint kDeferredFrustum = kVisibilityRejectedFinal;    // Mirrors kDeferredFrustum
+static const uint kDeferredOccluded = kVisibilityOccludedRetest;  // Mirrors kDeferredOccluded: the HZB. Final: no phase 2 runs over deferred inputs
+static const uint kDeferredUndrawable = kVisibilityUnpublished;   // Mirrors kDeferredUndrawable: the input has no drawable key
 // A clamped shadow view pancakes casters in front of its near plane onto it, so keep them.
 bool NoNearPlane() { return (CullFlags & kCullNoNearPlane) != 0; }
 // The volumetric lighting copy of a cascade: no object casts into that copy alone, so its view draws nothing.
@@ -516,96 +516,96 @@ uint KeyWord() { return (CullFlags >> kCullKeyShift) & 3; }
 
 // Object flags from Records.h. The object word also marks a draw that misses every cascade, for the pixel stage.
 static const uint kObjectMapHiddenShift = 23;
-static const uint kObjectMapHidden = 1u << kObjectMapHiddenShift;
-static const uint kObjectSunTest = 1u << 26;
-static const uint kObjectSunMiss = 1u << 31;
+static const uint kObjectMapHidden = 1u << kObjectMapHiddenShift;  // Mirrors kObjectMapHidden
+static const uint kObjectSunTest = 1u << 26;                       // Mirrors kObjectSunTest
+static const uint kObjectSunMiss = 1u << 31;                       // Mirrors kObjectSunMiss
 // The object word's local shadow lights, and a landscape flag.
-static const uint kObjectLocalShadowShift = 26;
-static const uint kObjectLandscapeLights = 1u << 29;
+static const uint kObjectLocalShadowShift = 26;       // Mirrors kObjectLocalShadowShift
+static const uint kObjectLandscapeLights = 1u << 29;  // Mirrors kObjectLandscapeLights
 // Under a fade root with a fade-out distance, phase 1 drops it past that distance unless it was in view last frame.
-static const uint kObjectFadeTest = 1u << 27;
+static const uint kObjectFadeTest = 1u << 27;  // Mirrors kObjectFadeTest
 // A resident tree, dropped by phase 1 where BSTreeNode::OnVisible's height test would.
-static const uint kObjectHeightTest = 1u << 28;
+static const uint kObjectHeightTest = 1u << 28;  // Mirrors kObjectHeightTest
 // A decal, group in bits 20-21. Never an occluder or depth input. The colour segment tests it once against this frame's HZB and
 // stages it with its ordinal, by which ForwardSortCS puts a bucket's decals in the engine's order.
-static const uint kObjectDecal = 1u << 7;
+static const uint kObjectDecal = 1u << 7;  // Mirrors kObjectDecal
 // With kObjectDecal this is kObjectFocusOnly. No other shadow input carries kObjectDecal.
-static const uint kObjectShadowOnly = 1u << 24;
-static const uint kObjectFocusOnly = kObjectShadowOnly | kObjectDecal;
-static const uint kObjectDecalGroupShift = 20;
+static const uint kObjectShadowOnly = 1u << 24;                         // Mirrors kObjectShadowOnly
+static const uint kObjectFocusOnly = kObjectShadowOnly | kObjectDecal;  // Mirrors kObjectFocusOnly
+static const uint kObjectDecalGroupShift = 20;                          // Mirrors kObjectDecalGroupShift
 // Without kObjectDecal the same bits are a terrain group. 1 is Terrain Blending's terrain, 2 the meshes it redraws after.
 // The depth segment sends a group 1 draw within the near distance to its bucket's twin.
 uint TerrainGroup(uint a_flags) { return (a_flags & kObjectDecal) != 0 ? 0 : (a_flags >> kObjectDecalGroupShift) & 3; }
-static const uint kBucketTerrainPair = 0x80000000u;
+static const uint kBucketTerrainPair = 0x80000000u;  // Mirrors kBucketTerrainPair
 // A forward or refraction object. The CPU pipeline draws it.
-static const uint kObjectForward = 0x80000000u;
+static const uint kObjectForward = 0x80000000u;  // Mirrors kObjectForward
 static const uint kBucketFoliage = 0x20000000u;  // Mirrors FoliageLayout::kZBucketFoliage. A Z-prepass bucket whose pixel stage writes IDs
 // A deferred range family's object (water). The colour segment culls it once and appends it to the buckets of every deferred range
 // its set index has one in. GpuLayouts.h's kViewWater.
-static const uint kViewWater = 1u << 12;
+static const uint kViewWater = 1u << 12;  // Mirrors kViewWater
 // Matches TerrainBlending.cpp's test exactly.
 bool TerrainNearOf(float4 a_bound) { return distance(a_bound.xyz, TerrainNear.xyz) - a_bound.w <= TerrainNear.w; }
 // This input may get a sequence. The depth segment submits every candidate so the published visibility is complete.
-static const uint kInputDrawable = 1u << 16;
+static const uint kInputDrawable = 1u << 16;  // Mirrors kInputDrawable
 
 // Counter words in the count buffer, zeroed before the dispatch.
-static const uint kCountDrawn = 0;   // sequences written
-static const uint kCountCulled = 4;  // rejected by this frame's culling
-static const uint kCountTested = 8;  // looked at by the culling at all
+static const uint kCountDrawn = 0;   // Mirrors kCountDrawnWord * 4: sequences written
+static const uint kCountCulled = 4;  // Mirrors kCountCulledWord * 4: rejected by this frame's culling
+static const uint kCountTested = 8;  // Mirrors kCountTestedWord * 4: looked at by the culling at all
 // What a shadow view drops before culling.
-static const uint kCountSunEntryOut = 12;
-static const uint kCountMinRadius = 16;
-static const uint kCountRootFading = 20;
-static const uint kCountCasters = 64;
-static const uint kCountOccluded = 24;  // rejected by the HZB rather than by the frustum
+static const uint kCountSunEntryOut = 12;  // Mirrors kCountSunEntryOutWord * 4
+static const uint kCountMinRadius = 16;    // Mirrors kCountMinRadiusWord * 4
+static const uint kCountRootFading = 20;   // Mirrors kCountRootFadingWord * 4
+static const uint kCountCasters = 64;      // Mirrors kCountCastersWord * 4
+static const uint kCountOccluded = 24;     // Mirrors kCountOccludedWord * 4: rejected by the HZB rather than by the frustum
 // What the HZB held under tested objects, to tell a suspicious rejection count from an empty or full HZB.
-static const uint kCountHzbNear = 28;     // farthest depth ~0, the build wrote nothing
-static const uint kCountHzbFar = 32;      // ~1, all far plane, nothing can be occluded
-static const uint kCountHzbSampled = 36;  // the denominator for the two above
+static const uint kCountHzbNear = 28;     // Mirrors kCountHzbNearWord * 4: farthest depth ~0, the build wrote nothing
+static const uint kCountHzbFar = 32;      // Mirrors kCountHzbFarWord * 4: farthest depth ~1, all far plane, nothing can be occluded
+static const uint kCountHzbSampled = 36;  // Mirrors kCountHzbSampledWord * 4: the denominator for the two above
 // One rejection, recorded in full.
-static const uint kSampleTaken = 40;
-static const uint kSampleFarthest = 44;
-static const uint kSampleNearestZ = 48;
-static const uint kSampleUvMin = 52;
-static const uint kSampleUvMax = 56;
-static const uint kSampleMip = 60;
-static const uint kCountDrawnPhaseTwo = 68;      // sequences phase 2 appended, and the count its draw reads
-static const uint kCountRescuedByPhaseTwo = 72;  // objects phase 1 rejected and the rebuilt HZB brought back
+static const uint kSampleTaken = 40;             // Mirrors kSampleTakenWord * 4
+static const uint kSampleFarthest = 44;          // Mirrors kSampleFarthestWord * 4
+static const uint kSampleNearestZ = 48;          // Mirrors kSampleNearestZWord * 4
+static const uint kSampleUvMin = 52;             // Mirrors kSampleUvMinWord * 4
+static const uint kSampleUvMax = 56;             // Mirrors kSampleUvMaxWord * 4
+static const uint kSampleMip = 60;               // Mirrors kSampleMipWord * 4
+static const uint kCountDrawnPhaseTwo = 68;      // Mirrors kCountDrawnPhaseTwoWord * 4: sequences phase 2 appended, and the count its draw reads
+static const uint kCountRescuedByPhaseTwo = 72;  // Mirrors kCountRescuedByPhaseTwoWord * 4: objects phase 1 rejected and the rebuilt HZB brought back
 // The decals' tallies.
-static const uint kCountDecalsCulled = 84;
-static const uint kCountDecalsTested = 88;
+static const uint kCountDecalsCulled = 84;  // Mirrors kCountDecalsCulledWord * 4
+static const uint kCountDecalsTested = 88;  // Mirrors kCountDecalsTestedWord * 4
 // Sun test inputs tested, and those that missed every cascade.
-static const uint kCountSunTested = 92;
-static const uint kCountSunMissed = 96;
+static const uint kCountSunTested = 92;  // Mirrors kCountSunTestedWord * 4
+static const uint kCountSunMissed = 96;  // Mirrors kCountSunMissedWord * 4
 // Fade test inputs found in the frustum, and those dropped.
-static const uint kCountFadeTested = 100;
-static const uint kCountFadeHidden = 104;
+static const uint kCountFadeTested = 100;  // Mirrors kCountFadeTestedWord * 4
+static const uint kCountFadeHidden = 104;  // Mirrors kCountFadeHiddenWord * 4
 // Terrain group draws appended, then phase 1's terrain group 1 inputs and those found near.
-static const uint kCountTerrainGroup1 = 112;  // Mirrors kCountTerrainGroupWord * 4
-static const uint kCountTerrainNearTested = 120;
-static const uint kCountTerrainNear = 124;
+static const uint kCountTerrainGroup1 = 112;      // Mirrors kCountTerrainGroupWord * 4
+static const uint kCountTerrainNearTested = 120;  // Mirrors kCountTerrainNearTestedWord * 4
+static const uint kCountTerrainNear = 124;        // Mirrors kCountTerrainNearWord * 4
 // Colour draws dropped: their set index has no bucket, or the bucket is full.
-static const uint kCountUnplanned = 160;
-static const uint kCountBucketOverflow = 164;
+static const uint kCountUnplanned = 160;       // Mirrors kCountUnplannedWord * 4
+static const uint kCountBucketOverflow = 164;  // Mirrors kCountBucketOverflowWord * 4
 // Phase 1's retest list length, and a sun view's casters below the size threshold.
-static const uint kCountRetests = 168;
-static const uint kCountBelowTexels = 172;
+static const uint kCountRetests = 168;      // Mirrors kCountRetestsWord * 4
+static const uint kCountBelowTexels = 172;  // Mirrors kCountBelowTexelsWord * 4
 // Deferred range inputs tested, in the frustum, rejected by the HZB, and draws dropped for want of a bucket or room.
-static const uint kCountDeferredTested = 176;
-static const uint kCountDeferredInView = 180;
-static const uint kCountDeferredOccluded = 184;
-static const uint kCountDeferredDropped = 188;
+static const uint kCountDeferredTested = 176;    // Mirrors kCountDeferredTestedWord * 4
+static const uint kCountDeferredInView = 180;    // Mirrors kCountDeferredInViewWord * 4
+static const uint kCountDeferredOccluded = 184;  // Mirrors kCountDeferredOccludedWord * 4
+static const uint kCountDeferredDropped = 188;   // Mirrors kCountDeferredDroppedWord * 4
 // Main phase 1's member stamp rejections: inputs under a fade root with no result for this frame, other inputs with none, and
 // results whose test said not visible.
-static const uint kCountMemberStaleRooted = 192;
-static const uint kCountMemberStale = 196;
-static const uint kCountMemberRejected = 200;
+static const uint kCountMemberStaleRooted = 192;  // Mirrors kCountMemberStaleRootedWord * 4
+static const uint kCountMemberStale = 196;        // Mirrors kCountMemberStaleWord * 4
+static const uint kCountMemberRejected = 200;     // Mirrors kCountMemberRejectedWord * 4
 // Casters a shadow view dropped for want of a caster row.
-static const uint kCountCasterRowsLost = 208;
+static const uint kCountCasterRowsLost = 208;  // Mirrors kCountCasterRowsLostWord * 4
 
 // The stamp in the low 28 bits, and whether the fade test dropped the object that frame.
-static const uint kFrustumStampMask = 0x0FFFFFFFu;
-static const uint kFrustumFadeHidden = 0x80000000u;
+static const uint kFrustumStampMask = 0x0FFFFFFFu;   // Mirrors kFrustumStampMask
+static const uint kFrustumFadeHidden = 0x80000000u;  // Mirrors kFrustumFadeHidden
 
 // The bucket map (Resources.h, PlainBucketPlan::map): a header with each section's bucket count, then the sections. A section holds each
 // set index's bucket, then each bucket's first sequence and capacity.
@@ -613,7 +613,8 @@ static const uint kPlainMapHeaderBytes = 32;                                 // 
 static const uint kNoPlainBucket = 0xFFFFFFFFu;                              // Mirrors Draws::kNoBucket. GpuLayouts.h, kNoBucket
 static const uint kMainSection = 1, kTerrainSection = 2, kDecalSection = 3;  // their header words
 // The deferred ranges' sections follow, one per range (Resources.h, DeferredMapHeaderWord).
-static const uint kDeferredSection = 4, kDeferredRanges = 2;
+static const uint kDeferredSection = 4;
+static const uint kDeferredRanges = 2;  // Mirrors Draws::kDeferredRanges
 // In a main bucket's capacity: compute passes light the foliage of it that has a record.
 static const uint kPlainBucketFoliage = 0x80000000u;  // Mirrors FoliageLayout::kMainBucketFoliage
 // A set index's bucket in a section, with its range and count word. False for none.
@@ -649,30 +650,30 @@ bool PlainBucketOf(uint a_section, uint a_set, out uint a_bucket, out uint2 a_ra
 // DrawInput from GpuLayouts.h, 64 bytes.
 static const uint kInputStride = 64;  // Mirrors sizeof(DrawInput)
 // GeometryDraw from GpuLayouts.h, 48 bytes.
-static const uint kGeometryStride = 48;  // Mirrors sizeof(GeometryDraw)
-static const uint kNoNextRange = 0xFFFFFFFFu;
+static const uint kGeometryStride = 48;        // Mirrors sizeof(GeometryDraw)
+static const uint kNoNextRange = 0xFFFFFFFFu;  // Mirrors kNoNextRange
 // An input's ranges word (Records.h). 0 draws its whole geometry once.
 // A chain (object LOD's shown segments): every slot is linked from the first, with the count in the low bits. 0 of them draws nothing.
-static const uint kRangeChain = 1u << 15;
+static const uint kRangeChain = 1u << 15;  // Mirrors kRangeChain
 // A LOD skin: a level draws the first GeometryDraw::lodEnds of the indices, and level 3 all of them.
-static const uint kRangeLod = 1u << 14;
-static const uint kRangeChainCount = kRangeLod - 1;
+static const uint kRangeLod = 1u << 14;              // Mirrors kRangeLod
+static const uint kRangeChainCount = kRangeLod - 1;  // Mirrors kRangeChainCount
 // DrawSequence from Records.h, 136 bytes, 4-byte packed. Words 1-24 are the push data, laid out as DrawPipelines.h's kDrawPush*.
 // The pad keeps pushed addresses 8-byte aligned for BasicRHI. Slot 1's vertex view is a face shape's positions, else slot 0 again.
-static const uint kSequenceStride = 136;  // Mirrors sizeof(DrawSequence)
-static const uint kSequenceDrawOffset = 116;
+static const uint kSequenceStride = 136;      // Mirrors sizeof(DrawSequence)
+static const uint kSequenceDrawOffset = 116;  // Mirrors kSequenceDrawOffset
 // The staged sort key words that ForwardSortCS reads.
 static const uint kSequenceInstanceCount = 120;  // Mirrors offsetof(DrawSequence, instanceCount)
 static const uint kSequenceVertexOffset = 128;   // Mirrors offsetof(DrawSequence, vertexOffset)
 static const uint kSequenceFirstInstance = 132;  // Mirrors offsetof(DrawSequence, firstInstance)
 // The rows' blocks, as DrawPipelines.h's kPipelineRow* and kMaterialRowPS.
-static const uint kPipelineRowTechniquePS = 256;
-static const uint kPipelineRowGeometryVS = 512;
-static const uint kPipelineRowGeometryPS = 768;
-static const uint kPipelineRowPermutation = 1280;
-static const uint kMaterialRowPS = 256;
-static const uint kIndexFormatR16 = 57;     // DXGI_FORMAT_R16_UINT
-static const uint kNoStream = 0xFFFFFFFFu;  // Mirrors kNoStreamRow
+static const uint kPipelineRowTechniquePS = 256;   // Mirrors kPipelineRowTechniquePS
+static const uint kPipelineRowGeometryVS = 512;    // Mirrors kPipelineRowGeometryVS
+static const uint kPipelineRowGeometryPS = 768;    // Mirrors kPipelineRowGeometryPS
+static const uint kPipelineRowPermutation = 1280;  // Mirrors kPipelineRowPermutation
+static const uint kMaterialRowPS = 256;            // Mirrors kMaterialRowPS
+static const uint kIndexFormatR16 = 57;            // Mirrors detail::kIndexFormatR16: DXGI_FORMAT_R16_UINT
+static const uint kNoStream = 0xFFFFFFFFu;         // Mirrors kNoStreamRow
 
 // Reserves the numbers and the posed vertices' room of an object's draws in the depth phases, and starts their records.
 // Returns the first draw's number, or kFoliageNumbers when the object is drawn as before.

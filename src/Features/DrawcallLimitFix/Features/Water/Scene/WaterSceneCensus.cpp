@@ -110,7 +110,7 @@ namespace DCLF::Features::Water::WaterScene
 			out.layerSlot = state.layerSlot;
 			out.reason = state.reason;
 			out.veto = state.veto;
-			out.waitCause = state.waitCause;
+			out.waiting = state.waiting;
 			out.waitWhy = state.waitWhy;
 			out.classified = state.classified;
 			out.leafWaiting = state.leafWaiting;

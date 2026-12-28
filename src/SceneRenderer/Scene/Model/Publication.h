@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -44,7 +45,7 @@ namespace SceneRenderer
 	};
 	PublishedScene LatestPublishedScene();
 
-	/** @brief Why a bound object waits to join the set. The logs print the numbers too. */
+	/** @brief Why a bound object waits to join the set. */
 	enum class WaitReason : std::uint8_t
 	{
 		Pipeline,
@@ -263,44 +264,56 @@ namespace SceneRenderer
 		std::vector<std::vector<std::shared_ptr<const void>>> componentDeltas;
 	};
 
+	/** @brief A value that has no default, so an initializer that leaves it out doesn't compile. */
+	template <class T>
+	struct Needed
+	{
+		T value;
+		constexpr Needed(T a_value) : value(a_value) {}
+		bool operator==(const Needed&) const = default;
+	};
+
 	/**
 	 * @brief A pass that changed none of these publishes nothing.
 	 * A table or log that a publication carries needs a member here, or DeltasPending. Otherwise a pass that changed only that publishes nothing.
 	 */
 	struct PublishKey
 	{
-		std::uint64_t tablesGeneration = 0;
-		std::uint64_t changeLog = 0;
-		std::uint64_t geometryLog = 0;
-		std::uint64_t materialLog = 0;
-		std::uint64_t extrasLog = 0;
-		std::uint64_t versionCounter = 0;
-		std::uint64_t constantsStamp = 0;
-		std::uint64_t familyStamps = 0;
-		std::uint64_t objects = 0;
-		std::uint64_t geometries = 0;
-		std::uint64_t pipelines = 0;
-		std::uint64_t materials = 0;
-		std::uint64_t entryCandidates = 0;
-		std::uint64_t commitToggles = 0;
-		std::uint64_t streamRows = 0;
-		std::array<std::uint64_t, 6> lookups{};
-		const void* catalog = nullptr;
+		Needed<std::uint64_t> tablesGeneration;
+		Needed<std::uint64_t> changeLog;
+		Needed<std::uint64_t> geometryLog;
+		Needed<std::uint64_t> materialLog;
+		Needed<std::uint64_t> extrasLog;
+		Needed<std::uint64_t> versionCounter;
+		Needed<std::uint64_t> constantsStamp;
+		Needed<std::uint64_t> familyStamps;
+		Needed<std::uint64_t> objects;
+		Needed<std::uint64_t> geometries;
+		Needed<std::uint64_t> pipelines;
+		Needed<std::uint64_t> materials;
+		Needed<std::uint64_t> entryCandidates;
+		Needed<std::uint64_t> commitToggles;
+		Needed<std::uint64_t> streamRows;
+		Needed<Lookups::Key> lookups;
+		Needed<const void*> catalog;
 		bool operator==(const PublishKey&) const = default;
 
-		/** @brief The report's name of each member. */
-		static constexpr std::array<const char*, 17> kNames{ "tables generation", "change log", "geometry log", "material log", "extras log",
-			"version counter", "constants stamp", "family stamps", "objects", "geometries", "pipelines", "materials", "entry candidates", "commit toggles",
-			"stream rows", "lookups", "catalog" };
+		/** @brief The report's name of each member, in their order. */
+		static constexpr std::array kNames{ "tables generation", "change log", "geometry log", "material log", "extras log", "version counter", "constants stamp",
+			"family stamps", "objects", "geometries", "pipelines", "materials", "entry candidates", "commit toggles", "stream rows", "lookups", "catalog" };
 		/** @brief Whether each member differs, in kNames' order. */
 		std::array<bool, kNames.size()> Moved(const PublishKey& a_before) const
 		{
-			return { tablesGeneration != a_before.tablesGeneration, changeLog != a_before.changeLog, geometryLog != a_before.geometryLog,
-				materialLog != a_before.materialLog, extrasLog != a_before.extrasLog, versionCounter != a_before.versionCounter,
-				constantsStamp != a_before.constantsStamp, familyStamps != a_before.familyStamps, objects != a_before.objects,
-				geometries != a_before.geometries, pipelines != a_before.pipelines, materials != a_before.materials,
-				entryCandidates != a_before.entryCandidates, commitToggles != a_before.commitToggles, streamRows != a_before.streamRows,
-				lookups != a_before.lookups, catalog != a_before.catalog };
+			// The binding names every member, so a new one doesn't compile until it is here and in kNames.
+			const auto members = [](const PublishKey& a_key) {
+				const auto& [m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16] = a_key;
+				return std::tie(m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15, m16);
+			};
+			const auto now = members(*this), before = members(a_before);
+			static_assert(std::tuple_size_v<decltype(members(a_before))> == kNames.size());
+			return [&]<std::size_t... I>(std::index_sequence<I...>) {
+				return std::array<bool, sizeof...(I)>{ !(std::get<I>(now) == std::get<I>(before))... };
+			}(std::make_index_sequence<kNames.size()>{});
 		}
 	};
 	namespace Scene

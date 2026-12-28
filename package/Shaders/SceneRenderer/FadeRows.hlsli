@@ -31,9 +31,9 @@ struct FadeRootStatic
 	uint Generation;
 };
 
-static const uint kFadeFlagFadedIn = 1u << 14;
-static const uint kFadeFlagSettled = 1u << 15;
-static const uint kFadeRootSeedOdd = 1u << 23;
+static const uint kFadeFlagFadedIn = 1u << 14;  // Mirrors kFadeFlagFadedIn
+static const uint kFadeFlagSettled = 1u << 15;  // Mirrors kFadeFlagSettled
+static const uint kFadeRootSeedOdd = 1u << 23;  // Mirrors kFadeRootSeedOdd
 
 // A root's state until FadeStateCS first updates its generation is its seed, while the seed row's generation is the root's, else the
 // root row's Initial. The seed carries what the engine's first OnVisible does before the node's first draw (FadeState::FirstUpdate):

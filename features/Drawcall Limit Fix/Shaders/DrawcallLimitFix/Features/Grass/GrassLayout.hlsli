@@ -3,11 +3,11 @@
 
 // Byte offsets and flags of grass's GPU rows, for every shader that reads them. Must match GrassLayout.h, which describes the fields.
 
-static const uint kTiers = 3;
-static const uint kLitInstances = 65536;
-static const uint kMaxDrawSlots = kTiers * 1024;
-static const uint kNoIndices = 0xFFFFFFFFu;
-static const uint kNoMesh = 0xFFFFFFFFu;
+static const uint kTiers = 3;                     // Mirrors kTiers
+static const uint kLitInstances = 65536;          // Mirrors kLitInstances
+static const uint kMaxDrawSlots = kTiers * 1024;  // Mirrors kMaxDrawSlots
+static const uint kNoIndices = 0xFFFFFFFFu;       // Mirrors kNoIndices
+static const uint kNoMesh = 0xFFFFFFFFu;          // Mirrors kNoMesh
 
 static const uint kInstanceBytes = 32;       // Mirrors sizeof(GrassInstances::Instance)
 static const uint kInstanceLightBytes = 32;  // Mirrors sizeof(GrassInstances::InstanceLight)
@@ -51,20 +51,20 @@ static const uint kBucketPbrParams4 = 176;      // Mirrors offsetof(BucketRow, p
 static const uint kBucketTextures = 192;        // Mirrors offsetof(BucketEntry, textures). Per tier
 static const uint kTextureRowBytes = 32;        // Mirrors sizeof(GrassInstances::TextureRow)
 
-static const uint kBucketTruePbr = 1u << 0;
-static const uint kBucketSphereNormal = 1u << 1;
-static const uint kBucketTierOne = 1u << 2;
-static const uint kBucketTierTwo = 1u << 3;
-static const uint kBucketWindStill = 1u << 4;
-static const uint kBucketUnderwater = 1u << 5;
-static const uint kBucketPinBase = 1u << 6;  // shifted by the tier
-static const uint kBucketNoMaps = 1u << 9;   // shifted by the tier
+static const uint kBucketTruePbr = 1u << 0;       // Mirrors kBucketTruePbr
+static const uint kBucketSphereNormal = 1u << 1;  // Mirrors kBucketSphereNormal
+static const uint kBucketTierOne = 1u << 2;       // Mirrors kBucketTierOne
+static const uint kBucketTierTwo = 1u << 3;       // Mirrors kBucketTierTwo
+static const uint kBucketWindStill = 1u << 4;     // Mirrors kBucketWindStill
+static const uint kBucketUnderwater = 1u << 5;    // Mirrors kBucketUnderwater
+static const uint kBucketPinBase = 1u << 6;       // Mirrors kBucketPinBase: shifted by the tier
+static const uint kBucketNoMaps = 1u << 9;        // Mirrors kBucketNoMaps: shifted by the tier
 
 // InstanceFrame: the wind halfs, then the fade (unorm16) with the flags in the high 16 bits, then the light number.
-static const uint kFrameBytes = 12;  // Mirrors sizeof(GrassInstances::InstanceFrame)
-static const uint kFrameTierMask = 3;
-static const uint kFrameCollision = 1u << 2;
-static const uint kFrameSimpleShading = 1u << 3;
+static const uint kFrameBytes = 12;               // Mirrors sizeof(GrassInstances::InstanceFrame)
+static const uint kFrameTierMask = 3;             // Mirrors kFrameTierMask
+static const uint kFrameCollision = 1u << 2;      // Mirrors kFrameCollision
+static const uint kFrameSimpleShading = 1u << 3;  // Mirrors kFrameSimpleShading
 
 // DrawRow: the tables' refs first.
 static const uint kRowInstances = 0;                        // Mirrors offsetof(GrassInstances::DrawRow, instances)
@@ -96,28 +96,28 @@ static const uint kRowWindStormTime = kRowWind + 304;       // Mirrors offsetof(
 static const uint kRowWindEnabled = kRowWind + 312;         // Mirrors offsetof(GrassInstances::DrawRow, wind) + offsetof(WindRow, enabled)
 static const uint kRowWindEngineStrength = kRowWind + 316;  // Mirrors offsetof(GrassInstances::DrawRow, wind) + offsetof(WindRow, engineStrength)
 
-static const uint kCullMidLod = 1u << 0;
-static const uint kCullFarLod = 1u << 1;
-static const uint kCullOcclusion = 1u << 2;
+static const uint kCullMidLod = 1u << 0;     // Mirrors kCullMidLod
+static const uint kCullFarLod = 1u << 1;     // Mirrors kCullFarLod
+static const uint kCullOcclusion = 1u << 2;  // Mirrors kCullOcclusion
 
 // The draws buffer: DrawsHeader, two count arrays, then a DrawArgs array per depth phase.
-static const uint kPhaseOneDraws = 0;       // Mirrors offsetof(DrawsHeader, phaseOneDraws)
-static const uint kPhaseTwoDraws = 4;       // Mirrors offsetof(DrawsHeader, phaseTwoDraws)
-static const uint kColourDraws = 8;         // Mirrors offsetof(DrawsHeader, colourDraws)
-static const uint kRetests = 16;            // Mirrors offsetof(DrawsHeader, retests)
-static const uint kTested = 20;             // Mirrors offsetof(DrawsHeader, tested)
-static const uint kPhaseOneInstances = 24;  // Mirrors offsetof(DrawsHeader, phaseOneInstances)
-static const uint kPhaseTwoInstances = 28;  // Mirrors offsetof(DrawsHeader, phaseTwoInstances)
-static const uint kStatLive = 32;           // Mirrors offsetof(DrawsHeader, stats) + 4 * kStatLive
-static const uint kStatOutside = 36;        // Mirrors offsetof(DrawsHeader, stats) + 4 * kStatOutside
-static const uint kStatThinned = 40;        // Mirrors offsetof(DrawsHeader, stats) + 4 * kStatThinned
-static const uint kStatFaded = 44;          // Mirrors offsetof(DrawsHeader, stats) + 4 * kStatFaded
-static const uint kStatFar = 48;            // Mirrors offsetof(DrawsHeader, stats) + 4 * kStatFar
-static const uint kStatCopies = 52;         // Mirrors offsetof(DrawsHeader, stats) + 4 * kStatCopies
-static const uint kCountsOffset = 64;
-static const uint kPhaseOneCountsOffset = kCountsOffset + kMaxDrawSlots * 4;
-static const uint kPhaseOneArgs = kPhaseOneCountsOffset + kMaxDrawSlots * 4;
-static const uint kDrawArgsBytes = 24;  // Mirrors sizeof(GrassInstances::DrawArgs). The first instance word, then the arguments
-static const uint kPhaseTwoArgs = kPhaseOneArgs + kMaxDrawSlots * kDrawArgsBytes;
+static const uint kPhaseOneDraws = 0;                                              // Mirrors offsetof(DrawsHeader, phaseOneDraws)
+static const uint kPhaseTwoDraws = 4;                                              // Mirrors offsetof(DrawsHeader, phaseTwoDraws)
+static const uint kColourDraws = 8;                                                // Mirrors offsetof(DrawsHeader, colourDraws)
+static const uint kRetests = 16;                                                   // Mirrors offsetof(DrawsHeader, retests)
+static const uint kTested = 20;                                                    // Mirrors offsetof(DrawsHeader, tested)
+static const uint kPhaseOneInstances = 24;                                         // Mirrors offsetof(DrawsHeader, phaseOneInstances)
+static const uint kPhaseTwoInstances = 28;                                         // Mirrors offsetof(DrawsHeader, phaseTwoInstances)
+static const uint kStatLive = 32;                                                  // Mirrors offsetof(DrawsHeader, stats) + 4 * kStatLive
+static const uint kStatOutside = 36;                                               // Mirrors offsetof(DrawsHeader, stats) + 4 * kStatOutside
+static const uint kStatThinned = 40;                                               // Mirrors offsetof(DrawsHeader, stats) + 4 * kStatThinned
+static const uint kStatFaded = 44;                                                 // Mirrors offsetof(DrawsHeader, stats) + 4 * kStatFaded
+static const uint kStatFar = 48;                                                   // Mirrors offsetof(DrawsHeader, stats) + 4 * kStatFar
+static const uint kStatCopies = 52;                                                // Mirrors offsetof(DrawsHeader, stats) + 4 * kStatCopies
+static const uint kCountsOffset = 64;                                              // Mirrors kCountsOffset
+static const uint kPhaseOneCountsOffset = kCountsOffset + kMaxDrawSlots * 4;       // Mirrors kPhaseOneCountsOffset
+static const uint kPhaseOneArgs = kPhaseOneCountsOffset + kMaxDrawSlots * 4;       // Mirrors kPhaseOneArgs
+static const uint kDrawArgsBytes = 24;                                             // Mirrors sizeof(GrassInstances::DrawArgs). The first instance word, then the arguments
+static const uint kPhaseTwoArgs = kPhaseOneArgs + kMaxDrawSlots * kDrawArgsBytes;  // Mirrors kPhaseTwoArgs
 
 #endif  // DCLF_GRASS_LAYOUT_HLSLI

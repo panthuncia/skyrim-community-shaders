@@ -20,7 +20,7 @@ ORG_RESOURCE(SAMPLER, SamplerState, GradingSampler, 2)
 
 #include "PostProcessing/ColorGrading/Include/OpenDRTConfig.hlsli"
 
-#define MAX_EXTERNAL_LUTS 4
+#define MAX_EXTERNAL_LUTS 4  // Mirrors ColorGrading::kMaxExternalLuts
 
 struct DisplayTransformLutSlotCB
 {

@@ -112,7 +112,7 @@ namespace SceneRenderer
 	struct ProgramFailure
 	{
 		bool failed = false;
-		std::string compile;  // the stage's messages; empty when a source is missing, so nothing was compiled
+		std::string compile;  // the stage's messages; empty without a compiler, so nothing was compiled
 	};
 
 	/**
@@ -462,7 +462,6 @@ namespace SceneRenderer
 		std::array<std::unique_ptr<DrawFamilyEntry>, kDrawFamilyLanes> drawFamilyEntries;
 		std::array<std::unique_ptr<ForwardEntry>, kDrawFamilyLanes> drawFamilyForwardEntries;
 		std::array<ankerl::unordered_dense::map<std::uint64_t, std::unique_ptr<FamilyEntry>>, Extensions::kProgramFamilies> familyEntries;
-		std::atomic<bool> sourcesMissing{ false };  // Lighting.hlsl could not be read
 		std::atomic<std::uint32_t> loggedFailures{ 0 };
 		std::uint64_t entriesGeneration = 0;
 		// Utility programs count apart. Read by GetStats on any thread.

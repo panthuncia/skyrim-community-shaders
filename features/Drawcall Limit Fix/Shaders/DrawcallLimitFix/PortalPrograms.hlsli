@@ -12,22 +12,22 @@
 #	define DCLF_PORTAL_UNIFORM_SCAN 1
 #endif
 
-static const uint kPortalSetBytes = 112;
-static const uint kPortalHeaderBytes = kPortalSetBytes + 16;
-static const uint kPortalDirectoryBytes = 32;
-static const uint kPortalOpBytes = 16;
-static const uint kPortalNoProgram = 0xFFFFFFFFu;
+static const uint kPortalSetBytes = 112;                      // Mirrors kPortalSetBytes
+static const uint kPortalHeaderBytes = kPortalSetBytes + 16;  // Mirrors kPortalHeaderBytes
+static const uint kPortalDirectoryBytes = 32;                 // Mirrors kPortalDirectoryBytes
+static const uint kPortalOpBytes = 16;                        // Mirrors kPortalOpBytes
+static const uint kPortalNoProgram = 0xFFFFFFFFu;             // Mirrors kPortalNoProgram
 // A record's kind (PortalBytecode.h). Accept and reject end the program, the other two test a plane set.
-static const uint kPortalOpAccept = 2u;
-static const uint kPortalOpReject = 3u;
-static const uint kPortalOpPortal = 7u;
-static const uint kPortalOpOccluder = 8u;
+static const uint kPortalOpAccept = 2u;    // Mirrors PortalBytecode::kAccept
+static const uint kPortalOpReject = 3u;    // Mirrors PortalBytecode::kReject
+static const uint kPortalOpPortal = 7u;    // Mirrors PortalBytecode::kPortal
+static const uint kPortalOpOccluder = 8u;  // Mirrors PortalBytecode::kOccluder
 // The node flags the test reads (NiAVObject::Flag): kAlwaysDraw, kPreProcessedNode, kNotVisible.
 static const uint kPortalNodeAlwaysDraw = 1u << 11;
 static const uint kPortalNodePreprocessed = 1u << 12;
 static const uint kPortalNodeNotVisible = 1u << 20;
-static const uint kPortalReached = 1u << 0;
-static const uint kPortalSkipView = 1u << 1;
+static const uint kPortalReached = 1u << 0;   // Mirrors kPortalReached
+static const uint kPortalSkipView = 1u << 1;  // Mirrors kPortalSkipView
 
 // Plane distance in the engine's order, y then x then z, less the constant.
 float PortalDistance(float4 a_plane, float3 a_point)

@@ -29,11 +29,11 @@ namespace Raindrop
 	// Drop size distribution N(D) = N0 exp(-lambda D), lambda = a R^-0.21 per mm at rain rate R in mm/h.
 	// a = 4.1 for steady rain (Marshall-Palmer), 3.0 for thunderstorms (Joss et al. 1968, more large drops).
 	// Truncated to 0.5 mm (smaller never shows) and 5 mm (larger drops break up)
-	static const float SteadySlope = 4.1;
-	static const float StormSlope = 3.0;
-	static const float SteadyIntercept = 8000.0;  // Marshall-Palmer N0, drops per m^3 per mm of diameter
-	static const float MinimumDiameter = 0.5;
-	static const float MaximumDiameter = 5.0;
+	static const float SteadySlope = 4.1;         // Mirrors kSteadySlope
+	static const float StormSlope = 3.0;          // Mirrors kStormSlope
+	static const float SteadyIntercept = 8000.0;  // Mirrors kSteadyIntercept: Marshall-Palmer N0, drops per m^3 per mm of diameter
+	static const float MinimumDiameter = 0.5;     // Mirrors kMinimumDiameter
+	static const float MaximumDiameter = 5.0;     // Mirrors kMaximumDiameter
 
 	float RainRate()
 	{
@@ -58,7 +58,7 @@ namespace Raindrop
 		const float l = DiameterRate();
 		return count * l / max(exp(-l * MinimumDiameter) - exp(-l * MaximumDiameter), 1e-6);
 	}
-	static const float ReferenceDiameter = 0.92;  // mm: the drop the engine's fall speed stands for (mean speed in heavy rain)
+	static const float ReferenceDiameter = 0.92;  // Mirrors kReferenceDiameter. mm: the drop the engine's fall speed stands for (mean speed in heavy rain)
 	static const float SpeedSteps = 8.0;          // Mirrors RealRain::kFallSpeedSteps
 
 	// Sphere-averaged Schlick terms for water: light a sub-pixel drop transmits (two interfaces) and reflects
@@ -196,7 +196,7 @@ namespace Raindrop
 
 	/**
 	 * @brief Storm wind swing at a gust time, -1 to 1. Two incommensurate 10-25 s periods so it never repeats.
-	 * Mirrors RealRain::StormSwing.
+	 * Must match RealRain::StormSwing.
 	 */
 	float StormSwing(float time)
 	{
@@ -243,7 +243,7 @@ namespace Raindrop
 
 	/**
 	 * @brief Two independent smooth value noises in [-1, 1] over a unit lattice, from one hash per corner. x is
-	 * GustNoise(position, seed). Mirrors GustField::Noise2 in RealRain.cpp.
+	 * GustNoise(position, seed). Must match GustField::Noise2 in RealRain.cpp.
 	 */
 	float2 GustNoise2(float3 position, uint seed)
 	{

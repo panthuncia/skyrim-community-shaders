@@ -53,20 +53,20 @@ static const uint kFoliagePoses = kFoliageLists + kFoliageNumbers * kFoliageList
 static const uint kFoliageLights = kFoliagePoses + kFoliagePoseGroups * 4;  // Mirrors FoliageLayout::kLights
 
 // Words of the draw count buffer (BuildDrawsCS).
-static const uint kCountFoliageNumbers = 212;     // numbers asked for
-static const uint kCountFoliagePoseGroups = 216;  // pose groups asked for
-static const uint kCountFoliageRaster = 220;      // objects drawn as before for want of room
-static const uint kCountFoliagePixels = 224;      // pixels listed
-static const uint kCountFoliageBadIds = 228;      // IDs that name no draw or vertex. Must stay 0
-static const uint kCountFoliageUnlit = 232;       // IDs of draws the colour segment drew as before or not at all
-static const uint kCountFoliageChecked = 236;     // the ID check's pixels
-static const uint kCountFoliageOutside = 240;     // of those, outside their triangle
-static const uint kCountFoliageMissed = 244;      // of those the depth test left out, as hidden, which the raster draw lit the same. A hole
-static const uint kCountFoliageHidden = 248;      // of those, which the depth test left out
+static const uint kCountFoliageNumbers = 212;     // Mirrors kCountFoliageNumbersWord * 4: numbers asked for
+static const uint kCountFoliagePoseGroups = 216;  // Mirrors kCountFoliagePoseGroupsWord * 4: pose groups asked for
+static const uint kCountFoliageRaster = 220;      // Mirrors kCountFoliageRasterWord * 4: objects drawn as before for want of room
+static const uint kCountFoliagePixels = 224;      // Mirrors kCountFoliagePixelsWord * 4: pixels listed
+static const uint kCountFoliageBadIds = 228;      // Mirrors kCountFoliageBadIdsWord * 4: IDs that name no draw or vertex. Must stay 0
+static const uint kCountFoliageUnlit = 232;       // Mirrors kCountFoliageUnlitWord * 4: IDs of draws the colour segment drew as before or not at all
+static const uint kCountFoliageChecked = 236;     // Mirrors kCountFoliageCheckedWord * 4: the ID check's pixels
+static const uint kCountFoliageOutside = 240;     // Mirrors kCountFoliageOutsideWord * 4: of those, outside their triangle
+static const uint kCountFoliageMissed = 244;      // Mirrors kCountFoliageMissedWord * 4: of those the depth test left out, as hidden, which the raster draw lit the same. A hole
+static const uint kCountFoliageHidden = 248;      // Mirrors kCountFoliageHiddenWord * 4: of those, which the depth test left out
 // Of the others, by main target: the pixels whose value is not the raster draw's, the differences' sum in 1/1024, and the largest's bits.
-static const uint kCountFoliageDiffers = 252;
-static const uint kCountFoliageDifference = 284;
-static const uint kCountFoliageLargest = 316;
-static const uint kCountFoliageBadId = 348;  // one of the IDs that name nothing: its words, the draws numbered, its draw's vertices
+static const uint kCountFoliageDiffers = 252;     // Mirrors kCountFoliageDiffersWord * 4
+static const uint kCountFoliageDifference = 284;  // Mirrors kCountFoliageDifferenceWord * 4
+static const uint kCountFoliageLargest = 316;     // Mirrors kCountFoliageLargestWord * 4
+static const uint kCountFoliageBadId = 348;       // Mirrors kCountFoliageBadIdWord * 4: one of the IDs that name nothing: its words, the draws numbered, its draw's vertices
 
 #endif  // __SCENE_RENDERER_FOLIAGE_VISIBILITY_DEPENDENCY_HLSL__

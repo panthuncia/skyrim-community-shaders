@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 """Compare the constants that C++ and the shaders both write down: offsets, flags, sizes and limits of what one side makes and the other reads.
 
-A compiler sees only its own side, so a number changed on one of them builds and draws wrong. This check reads both. A shader constant is
-compared when either
+A compiler sees only its own side, so a number changed on one of them builds and draws wrong. This check reads both. It compares a scalar
+shader constant, or a define, with what the comment on its line, or on a line of its own right above, says it mirrors:
 
-- the comment on its line, or the one that ends on the line above, says what it mirrors:
     static const uint Segments = 64;       // Mirrors RealRain::kLayerSegments
     static const uint kLatchCullEye = 368; // Mirrors offsetof(BuildDrawsLatch, cullEye)
-  Also sizeof(T), an enumerator with its scope, and a sum or product of them. A size or an offset is what a static_assert in src/ says
-  it is, with == and a number, so the C++ compiler has checked it. What the comment names must exist and have a value; or
-- a C++ constant has the same name, and the name starts with k and a capital. C++'s kNameWord is the same as the shader's kName, which counts
-  bytes, and so is its kNameOffset. If the shader's comments name a C++ file that has the
-  constant ("Must match GrassLayout.h"), that file's is meant. Otherwise every C++ constant of that name has to agree.
 
-LOCAL lists the names that only happen to be the same. A pair of one name that the script can't evaluate is listed with --verbose, and is
-an error where a comment asks for the comparison.
+Also sizeof(T), an enumerator with its scope, and a sum or product of them. A size or an offset is what a static_assert in src/ says it is,
+with == and a number, so the C++ compiler has checked it. A name needs as much of its scope as tells it from others of other values.
+
+These are errors, so that no copy leaves the check without a word:
+
+- a comment names something that src/ doesn't have, or that has no value this script can work out;
+- a comment belongs to no constant this script reads: vectors, arrays, structs and functions are not compared;
+- a shader constant has no comment but the name of a C++ constant (or of its byte offset, kNameOffset or kNameWord), and starts with k and
+  a capital. LOCAL lists the names that only happen to be the same.
 
 Exit code 0 when every pair agrees.
 
@@ -36,14 +37,12 @@ from cpp_code import strip_code
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# A shader file's names for values of its own, which C++ uses for something else.
+# A shader file's names for values of its own, which C++ uses for something else, and what they are.
 LOCAL = {
-    "ContentsReduce.cs.hlsl": ("kGroup",),
-    "FrameValuesScatterCS.hlsl": ("kThreads",),
-    "GrassCullCS.hlsl": ("kPi",),
-    "GrassIndicesCS.hlsl": ("kThreads",),
-    "PixelRowsCS.hlsl": ("kThreads",),
-    "RayAgreementCS.hlsl": ("kSamples",),
+    "ContentsReduce.cs.hlsl": {"kGroup": "its own numthreads"},
+    "FrameValuesScatterCS.hlsl": {"kThreads": "its own numthreads"},
+    "GrassCullCS.hlsl": {"kPi": "pi"},
+    "GrassIndicesCS.hlsl": {"kThreads": "its own numthreads"},
 }
 
 HLSL_CONSTANT = re.compile(r"\bstatic\s+const\s+(?:uint|int|float|half|bool|min16float|min16uint|uint16_t|float16_t)\s+(\w+\s*=[^;{]*);")
@@ -51,12 +50,11 @@ HLSL_DEFINE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+([^\n]+)$", re.M
 HLSL_DEFAULT = re.compile(r"^[ \t]*#[ \t]*ifndef[ \t]+(\w+)", re.M)
 CPP_CONSTANT = re.compile(r"\bconstexpr\s+(?:static\s+|inline\s+)*(?:const\s+)?[\w:]+(?:\s*<[^<>;=]*>)?\s+(\w+\s*(?:=|\{)[^;]*);|\bstatic\s+const\s+(?:std::)?\w+\s+(\w+\s*=[^;]*);")
 CPP_SCOPE = re.compile(r"\bnamespace\s+([\w:]+)\s*$|\b(?:struct|class|union)\s+(?:\w+\([^()]*\)\s+)?(\w+)[^;(){}=]*$|\benum\s+(?:class\s+|struct\s+)?(\w*)[^;(){}=]*$")
-CPP_NAME = r"(?:(?:\w+::)+\w+|k[A-Z]\w*|[A-Z][A-Z0-9]*_[A-Z0-9_]+)\b(?!\()"
+CPP_NAME = r"(?:(?:\w+::)+\w+|k[A-Z]\w*|[A-Z][A-Z0-9]*_[A-Z0-9_]+)\b(?!\(|::)"
 CPP_TERM = rf"(?:(?:sizeof|offsetof)\([\w:, ]+\)|{CPP_NAME})"
-MIRRORS = re.compile(rf"\bMirrors\s+({CPP_TERM}(?:\s*[-+*/]\s*(?:\d+\b|{CPP_TERM}))*)")
+MIRRORS = re.compile(rf"\bMirrors[ \t]+({CPP_TERM}(?:[ \t]*[-+*/][ \t]*(?:\d+\b|{CPP_TERM}))*)")
 STATIC_ASSERT = re.compile(r"\bstatic_assert\s*\(")
 LAYOUT_FACT = re.compile(r"\s*\(*\s*(sizeof|offsetof)\s*\(\s*([\w:]+)\s*(?:,\s*([\w.\[\]]+)\s*)?\)\s*==\s*([^=]+?)\s*\Z", re.S)
-CPP_FILE = re.compile(r"\b(\w+\.(?:h|cpp))\b")
 SHARED_NAME = re.compile(r"k[A-Z]\w*\Z")
 
 
@@ -152,27 +150,39 @@ def enumerators(code, brace, scope, path):
         previous = match[1]
 
 
-def hlsl_constants(path):
+class Marker(NamedTuple):
+    mirrors: str  # what it says the constant mirrors
+    path: Path
+    line: int
+
+
+def read_hlsl(path):
+    """A shader file's constants, each with the marker that belongs to it or None, and all of the file's markers."""
     source = path.read_text(encoding="utf-8", errors="replace")
     code = strip_code(source)
-    lines = source.splitlines()
+    code_lines = code.splitlines()
+    markers = {}
+    for match in MIRRORS.finditer(source):
+        if not code[match.start() : match.end()].strip():  # in a comment
+            markers.setdefault(line_of(source, match.start()), []).append(Marker(match[1], path, line_of(source, match.start())))
 
     def marker(line):
-        """The C++ name that the comment at a constant's line, or right above it, gives."""
-        own = lines[line - 1].partition("//")[2]
-        above = lines[line - 2].strip() if line > 1 else ""
-        match = MIRRORS.search(own) or (MIRRORS.search(above) if above.startswith(("//", "*", "/*")) else None)
-        return match[1] if match else None
+        """The marker at a constant's line, or in a comment right above it."""
+        own = markers.get(line)
+        above = markers.get(line - 1) if line > 1 and not code_lines[line - 2].strip() else None
+        return (own or above or [None])[0]
 
-    defaults = set(HLSL_DEFAULT.findall(code))
+    constants = []
     for match in HLSL_CONSTANT.finditer(code):
-        for name, text in declarators(match[1]):
-            line = line_of(code, match.start())
-            yield Constant(name, text, path, line), marker(line)
+        line = line_of(code, match.start())
+        constants += [(Constant(name, text, path, line), marker(line)) for name, text in declarators(match[1])]
+    defaults = set(HLSL_DEFAULT.findall(code))
     for match in HLSL_DEFINE.finditer(code):
         line = line_of(code, match.start())
-        # A default that C++ overrides with a define is no copy.
-        yield Constant(match[1], match[2].strip(), path, line), None if match[1] in defaults else marker(line)
+        # A default that C++ overrides with a define is no copy, unless its comment says so.
+        if marker(line) or match[1] not in defaults:
+            constants.append((Constant(match[1], match[2].strip(), path, line), marker(line)))
+    return constants, [marker for of_line in markers.values() for marker in of_line]
 
 
 class Unknown(Exception):
@@ -266,7 +276,7 @@ def only_value(evaluator, constants):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--verbose", action="store_true", help="list the pairs, and the constants without a value")
+    parser.add_argument("--verbose", action="store_true", help="list the pairs")
     args = parser.parse_args()
 
     cpp_by_name, layout = defaultdict(list), defaultdict(list)
@@ -292,12 +302,13 @@ def main():
                 return only_value(cpp_values, [constant for constant in named(name) if constant != user])
             scopes.pop()
 
-    hlsl, hlsl_by_name, cpp_files = [], defaultdict(list), {}
+    hlsl, hlsl_by_name, markers = [], defaultdict(list), []
     roots = [ROOT / "package/Shaders", *sorted((ROOT / "features").glob("*/Shaders"))]
     for path in sorted(path for root in roots for path in root.rglob("*") if path.suffix in (".hlsl", ".hlsli")):
-        cpp_files[path] = set(CPP_FILE.findall(path.read_text(encoding="utf-8", errors="replace")))
-        for constant, mirrors in hlsl_constants(path):
-            hlsl.append((constant, mirrors))
+        constants, file_markers = read_hlsl(path)
+        hlsl += constants
+        markers += file_markers
+        for constant, _ in constants:
             hlsl_by_name[constant.name].append(constant)
 
     def resolve_hlsl(name, user):
@@ -310,26 +321,30 @@ def main():
         return f"{constant.path.relative_to(ROOT).as_posix()}:{constant.line}"
 
     def same_name(name):
-        """The C++ constants of a shader constant's name. A counter word's offset is four bytes for each word in front of it."""
-        words = [word._replace(text=f"{word.name} * 4") for word in cpp_by_name.get(f"{name}Word", [])]
-        return cpp_by_name.get(name) or cpp_by_name.get(f"{name}Offset") or words
+        """The C++ constants of a shader constant's name, or of the byte offset it stands for."""
+        return cpp_by_name.get(name) or cpp_by_name.get(f"{name}Offset") or cpp_by_name.get(f"{name}Word")
 
     def partners_of(constant, mirrors):
         """The C++ constants a shader constant has to agree with."""
-        if mirrors and not re.fullmatch(r"[\w:]+", mirrors):
+        if not re.fullmatch(r"[\w:]+", mirrors):
             return [Constant(mirrors, mirrors, constant.path, constant.line)]  # an expression, which the C++ side's evaluator works out
-        found = named(mirrors) if mirrors else same_name(constant.name)
-        return [partner for partner in found if partner.path.name in cpp_files[constant.path]] or found
+        return named(mirrors)
 
-    errors, pairs, unknown, used_local = [], 0, [], set()
-    for constant, mirrors in hlsl:
-        if not mirrors and (not SHARED_NAME.match(constant.name) or not same_name(constant.name)):
-            continue
-        if not mirrors and constant.name in LOCAL.get(constant.path.name, ()):
-            used_local.add((constant.path.name, constant.name))
-            continue
-        partners = partners_of(constant, mirrors)
+    used = {marker for _, marker in hlsl if marker}
+    errors = [f"{where(marker)}: \"Mirrors {marker.mirrors}\" belongs to no scalar constant, so nothing compares it" for marker in markers if marker not in used]
+    pairs, used_local = 0, set()
+    for constant, marker in hlsl:
         label = f"{where(constant)}: {constant.name}"
+        if not marker:
+            if not SHARED_NAME.match(constant.name) or not (cpp := same_name(constant.name)):
+                continue
+            if constant.name in LOCAL.get(constant.path.name, ()):
+                used_local.add((constant.path.name, constant.name))
+            else:
+                errors.append(f"{label} has the name of {cpp[0].name} ({where(cpp[0])}). Say \"// Mirrors\" and what it copies, or list it in LOCAL")
+            continue
+        mirrors = marker.mirrors
+        partners = partners_of(constant, mirrors)
         if not partners:
             errors.append(f"{label} mirrors {mirrors}, which is no constant in src/")
             continue
@@ -337,8 +352,7 @@ def main():
             value = hlsl_values.value(constant)
             theirs = [(partner, cpp_values.value(partner)) for partner in partners]
         except Unknown:
-            side = mirrors if partners[0].path == constant.path else where(partners[0])
-            (errors if mirrors else unknown).append(f"{label} or its C++ side ({side}) has no value this script can work out")
+            errors.append(f"{label} or its C++ side ({mirrors}) has no value this script can work out")
             continue
         different = [f"{partner.name} = {other} ({where(partner)})" for partner, other in theirs if not same(value, other)]
         if different and len(different) < len(theirs):
@@ -352,12 +366,9 @@ def main():
     for file, name in sorted({(file, name) for file, names in LOCAL.items() for name in names} - used_local):
         errors.append(f"LOCAL has {file}'s {name}, which is no longer a name on both sides")
 
-    if args.verbose:
-        for line in unknown:
-            print(f"no value: {line}")
     for error in errors:
         print(error)
-    print(f"{pairs} shader constants compared with C++, {len(errors)} errors, {len(unknown)} without a value")
+    print(f"{pairs} shader constants compared with C++, {len(errors)} errors")
     return 1 if errors else 0
 
 

@@ -18,6 +18,7 @@
 #include "Features/DrawcallLimitFix/Integrations/TruePBR/TruePBRIntegration.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
+#include "SceneRenderer/Gpu/Pipelines/PulledSource.h"
 #include "SceneRenderer/Render/Epochs/ViewEpoch.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Scene/Model/Records.h"
@@ -37,7 +38,7 @@ namespace DCLF::Features
 		// ascending order, so together they must be t80 on without a gap.
 		constexpr bool FeatureTextureSlotsDecoded()
 		{
-			std::uint32_t next = 80;
+			std::uint32_t next = PulledSource::kFirstFeatureTexture;
 			for (const auto registers : { std::span<const std::uint32_t>(Integrations::TruePBR::kTextureRegisters), std::span<const std::uint32_t>(Integrations::TerrainHelper::kTextureRegisters) })
 				for (const std::uint32_t r : registers)
 					if (r != next++)

@@ -13,6 +13,10 @@
 
 namespace DCLF::Features::Water::Port
 {
+	// Bits of PassShape::waterFlags that Water.hlsl tests too, in an object row's flags.
+	inline constexpr std::uint32_t kWaterFlagVertexColors = 0x100;
+	inline constexpr std::uint32_t kWaterFlagFlowmap = 0x8000;
+
 	// The pass descriptor bits (ShaderCache::WaterShaderFlags) and techniques.
 	namespace Flag
 	{
@@ -111,9 +115,9 @@ namespace DCLF::Features::Water::Port
 		const bool lod = (flags & 0x2) != 0;
 		const bool wading = (flags & 0x1) != 0;  // also the hint 13 surface and the 6F/70 stencil pass
 		const bool alphaDepth = (flags & 0x200) != 0;
-		const bool vc = (flags & 0x100) != 0 || alphaDepth;
+		const bool vc = (flags & kWaterFlagVertexColors) != 0 || alphaDepth;
 		const bool cubemap = (flags & 0x4000) != 0;
-		const bool flowmap = (flags & 0x8000) != 0;
+		const bool flowmap = (flags & kWaterFlagFlowmap) != 0;
 		const bool blendNormals = (flags & 0x10000) != 0;
 		const bool hasUv = (a_shape.vertexDescLow & 0xF00) != 0;
 		const bool hasColors = ((a_shape.vertexDescLow >> 0x16) & 0x3C) != 0;

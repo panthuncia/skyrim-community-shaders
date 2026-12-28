@@ -65,7 +65,7 @@ struct TreeClock
 	uint3 Padding;
 };
 
-static const uint kNodelessTree = 0xFFFFFFFEu;
+static const uint kNodelessTree = 0xFFFFFFFEu;  // Mirrors kNodelessTree
 
 // A quarter of the sum of sin(k pi x) for k = 1, 3, 5, 7, using the engine's argument reduction and odd
 // polynomial, summed in its order (AE 27108, called with 3).

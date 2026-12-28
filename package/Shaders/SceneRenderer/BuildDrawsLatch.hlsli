@@ -41,19 +41,19 @@ static const uint kLatchPyramidCamera = 416;            // Mirrors offsetof(Buil
 static const uint kLatchBytes = 432;                    // Mirrors sizeof(BuildDrawsLatch)
 
 // The latch's cullFlags, named as in GpuLayouts.h. The mode is in bits 0-3, the phase in bits 4-7 and the view's key word from kCullKeyShift.
-static const uint kCullNoNearPlane = 0x200;
-static const uint kCullNoCasters = 0x800;
-static const uint kCullSunEntry = 0x1000;
-static const uint kCullMinRadius = 0x2000;
-static const uint kCullFadeOnVisible = 0x4000;
-static const uint kCullMinTexels = 0x8000;
-static const uint kCullKeyShift = 16;
-static const uint kCullParabolic = 0x80000;
-static const uint kCullParabolicBack = 0x100000;
-static const uint kCullParabolicBothSides = 0x200000;
-static const uint kCullSphere = 0x400000;
-static const uint kCullMinProjected = 0x800000;
+static const uint kCullNoNearPlane = 0x200;            // Mirrors kCullNoNearPlane
+static const uint kCullNoCasters = 0x800;              // Mirrors kCullNoCasters
+static const uint kCullSunEntry = 0x1000;              // Mirrors kCullSunEntry
+static const uint kCullMinRadius = 0x2000;             // Mirrors kCullMinRadius
+static const uint kCullFadeOnVisible = 0x4000;         // Mirrors kCullFadeOnVisible
+static const uint kCullMinTexels = 0x8000;             // Mirrors kCullMinTexels
+static const uint kCullKeyShift = 16;                  // Mirrors kCullKeyShift
+static const uint kCullParabolic = 0x80000;            // Mirrors kCullParabolic
+static const uint kCullParabolicBack = 0x100000;       // Mirrors kCullParabolicBack
+static const uint kCullParabolicBothSides = 0x200000;  // Mirrors kCullParabolicBothSides
+static const uint kCullSphere = 0x400000;              // Mirrors kCullSphere
+static const uint kCullMinProjected = 0x800000;        // Mirrors kCullMinProjected
 static const uint kCullMapHidesShift = 24;
-static const uint kCullMapHides = 1u << kCullMapHidesShift;
+static const uint kCullMapHides = 1u << kCullMapHidesShift;  // Mirrors kCullMapHides
 
 #endif  // DCLF_BUILD_DRAWS_LATCH_HLSLI

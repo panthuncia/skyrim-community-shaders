@@ -4,7 +4,7 @@
 
 #include "Common/OrgResources.hlsli"
 
-static const uint kBlocks = 36;  // Mirrors kBlocks (TerrainVTPasses.cpp). Blocks per side
+static const uint kBlocks = 36;  // Mirrors TerrainVT::kTileTexels / 4: a tile's blocks per side
 
 // A run (C++: TerrainVTPasses) encodes a row of tiles at once: a texture per slice, tile t at x = 144 t, and
 // z = slice + 4 t. Tile t's blocks go to x = 36 t: the normals and RMAOS to Blocks' slices, albedo and height to SmallBlocks'.

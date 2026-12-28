@@ -303,7 +303,7 @@ namespace SceneRenderer::Draws
 		rhi::DescriptorHeapHandle resourceHeap{}, samplerHeap{};
 		IndirectState indirect{};
 		std::array<std::shared_ptr<const FamilyPipelines>, Extensions::kDrawFamilies> families{};
-		std::uint32_t cullMode = 0;
+		CullMode cullMode = CullMode::Off;
 		std::shared_ptr<const org::LatchBlock> latch;
 		MainLatchLayout latchLayout;
 		std::vector<PassFrame::ZCall> zCalls;
@@ -311,7 +311,7 @@ namespace SceneRenderer::Draws
 		LatchedList latched;
 	};
 	/** @brief A segment's shape inputs from the layout. The caller fills the latch and descriptor heaps. */
-	MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly, std::uint32_t a_cullMode);
+	MainShapeInputs MainShapeInputsOf(const MainLayout& a_layout, bool a_depthOnly, CullMode a_cullMode);
 	std::shared_ptr<PassFrame> MakeMainShape(const MainShapeInputs& a_in);
 
 	/**

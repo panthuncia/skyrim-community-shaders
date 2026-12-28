@@ -27,7 +27,7 @@ static const uint kInstanceCountOffset = 120;         // Mirrors offsetof(DrawSe
 static const uint kFirstIndexOffset = 124;            // Mirrors offsetof(DrawSequence, firstIndex). The DrawIndexed arguments' firstIndex
 static const uint kVertexOffsetOffset = 128;          // Mirrors offsetof(DrawSequence, vertexOffset)
 static const uint kFirstInstanceOffset = 132;         // Mirrors offsetof(DrawSequence, firstInstance)
-static const uint kObjectIndexMask = (1u << 26) - 1;  // Records.h, kObjectIndexMask
+static const uint kObjectIndexMask = (1u << 26) - 1;  // Mirrors kObjectIndexMask
 static const uint kTile = 64;                         // Mirrors kForwardSortGroup. The thread group, IndirectDraws' kForwardSortGroup
 
 struct SortKey

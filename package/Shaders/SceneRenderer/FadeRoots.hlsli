@@ -51,20 +51,20 @@ struct FadeFrame
 	uint MapHides;  // 1 while the world map hides the world
 };
 
-static const uint kFadeFlagLodInUpdate = 1u << 27;
+static const uint kFadeFlagLodInUpdate = 1u << 27;  // Mirrors kFadeFlagLodInUpdate
 // The node's byte +0x153 (FadeNodeState::Levels bits 8-15). Must match Records.h, which says what each means.
-static const uint kFadeLodTypeMask = 0xFu;
-static const uint kFadeTransitionMask = 0x70u;
-static const uint kFadeTransitionDownNext = 0x00u;
-static const uint kFadeTransitionDown = 0x10u;
-static const uint kFadeTransitionSettled = 0x20u;
-static const uint kFadeTransitionUp = 0x30u;
-static const uint kFadeTransitionUpNext = 0x40u;
-static const uint kFadeTransitionMoved = 0x80u;
-static const uint kFadeVerdictInView = 1u << 0;
-static const uint kFadeVerdictAboveLimit = 1u << 1;
-static const uint kFadeVerdictServiced = 1u << 2;
-static const uint kFadeVerdictDrawn = 1u << 3;
-static const uint kFadeVerdictAnimated = 1u << 4;
+static const uint kFadeLodTypeMask = 0xFu;           // Mirrors kFadeLodTypeMask
+static const uint kFadeTransitionMask = 0x70u;       // Mirrors kFadeTransitionMask
+static const uint kFadeTransitionDownNext = 0x00u;   // Mirrors kFadeTransitionDownNext
+static const uint kFadeTransitionDown = 0x10u;       // Mirrors kFadeTransitionDown
+static const uint kFadeTransitionSettled = 0x20u;    // Mirrors kFadeTransitionSettled
+static const uint kFadeTransitionUp = 0x30u;         // Mirrors kFadeTransitionUp
+static const uint kFadeTransitionUpNext = 0x40u;     // Mirrors kFadeTransitionUpNext
+static const uint kFadeTransitionMoved = 0x80u;      // Mirrors kFadeTransitionMoved
+static const uint kFadeVerdictInView = 1u << 0;      // Mirrors kFadeVerdictInView
+static const uint kFadeVerdictAboveLimit = 1u << 1;  // Mirrors kFadeVerdictAboveLimit
+static const uint kFadeVerdictServiced = 1u << 2;    // Mirrors kFadeVerdictServiced
+static const uint kFadeVerdictDrawn = 1u << 3;       // Mirrors kFadeVerdictDrawn
+static const uint kFadeVerdictAnimated = 1u << 4;    // Mirrors kFadeVerdictAnimated
 
 #endif
