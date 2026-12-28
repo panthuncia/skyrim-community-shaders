@@ -335,6 +335,12 @@ namespace Diagnostics::Sections::Recovery
 			std::error_code error;
 			fs::remove(root / kNote, error);
 			fs::remove(root / kRecord, error);
+			// This session still needs its own note, or nothing is offered after a crash of it.
+			if (note.empty()) {
+				note = root / kNote;
+				GameExit::OnExit(&EndedWell);
+			}
+			WriteNote();
 		}
 	}
 

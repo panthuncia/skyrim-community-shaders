@@ -364,10 +364,14 @@ void Upscaling::LoadSettings(json& o_json)
 		if (o_json.contains(name))
 			logger::info("[Upscaling] The saved setting {} is from an earlier version and is no longer used", name);
 	// Released versions wrote the frame generation switch under this name. o_json holds the defaults too, so it always has the new
-	// name: only the user's edits and the Baseline packs say whether somebody set it.
+	// name: only the user's edits and the Baseline packs say whether somebody set it. The old switch was on by default, but it had no effect on a
+	// display below 120 Hz unless it was forced. So "on" is taken over only where it did something.
 	if (const auto saved = o_json.find("frameGenerationMode"); saved != o_json.end() && saved->is_number_integer() && !globals::state->IsSettingChosen(this, "frameGeneration")) {
-		settings.frameGeneration = saved->get<int>() != 0;
-		logger::info("[Upscaling] Frame generation is {}, from the saved setting frameGenerationMode of an earlier version", settings.frameGeneration.Get() ? "on" : "off");
+		const auto forced = o_json.find("frameGenerationForceEnable");
+		const bool ran = (forced != o_json.end() && forced->is_number_integer() && forced->get<int>() != 0) || GetRefreshRate(GetDesktopWindow()) >= 120.0;
+		settings.frameGeneration = saved->get<int>() != 0 && ran;
+		logger::info("[Upscaling] Frame generation is {}, from the saved setting frameGenerationMode = {} of an earlier version{}",
+			settings.frameGeneration.Get() ? "on" : "off", saved->get<int>(), ran ? "" : ", which did not generate frames on this display");
 	}
 
 	constexpr auto lastMethod = static_cast<uint>(UpscaleMethod::kXeSS);

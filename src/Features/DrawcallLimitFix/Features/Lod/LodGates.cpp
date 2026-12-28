@@ -48,19 +48,19 @@ namespace DCLF::Features::Lod::LodGates
 		inline constexpr Offset kTerrainDowngradeRetire{ { 31884, 0x71 }, { 31087, 0x81 } };  // ...: AE 31840(child, 1), once per child
 		// InitialLoad swaps (vtables AE 204782 objects, AE 204776 terrain) load a node with nothing loaded above it.
 		// They attach only and retire nothing.
-		inline constexpr Offset kObjectInitialAttach{ { 31908, 0x49 }, { 31100, 0x5c } };   // BGSQueuedObjectInitialLoad::Func2 (AE 31908): AE 31581(node's block)
-		inline constexpr Offset kTerrainInitialAttach{ { 31888, 0x11 }, { 31090, 0x11 } };  // BGSQueuedTerrainInitialLoad::Func2 (AE 31888): AE 31737(item's block)
+		inline constexpr Offset kObjectInitialAttach{ { 31908, 0x49 }, { 31100, 0x5c } };   // BGSQueuedObjectInitialLoad::Func2: AE 31581(node's block)
+		inline constexpr Offset kTerrainInitialAttach{ { 31888, 0x11 }, { 31090, 0x11 } };  // BGSQueuedTerrainInitialLoad::Func2: AE 31737(item's block)
 		// Forced releases: AE 31802's early return with the LOD roots hidden (tail `jmp` to AE 31742) and its full rebuild.
 		inline constexpr Offset kRootsHiddenReturn{ { 31802, 0xb4 }, { 31017, 0xb4 } };
 		// AE calls AE 31828(manager, root, .., .., 1). SE inlines it, so the site is the inlined body's first call,
-		// SE 31048 (AE's AE 31835). See FullRebuildSE.
+		// SE 31048 (AE 31835). See FullRebuildSE.
 		inline constexpr Offset kFullRebuild{ { 31802, 0x37e }, { 31017, 0x381 } };
 		// The call sites' callees.
 		inline constexpr Offset kObjectAttach{ { 31581 }, { 30741 } };       // AE 31581(block)
 		inline constexpr Offset kTerrainAttach{ { 31737 }, { 30934 } };      // AE 31737(block)
 		inline constexpr Offset kRetireRecurse{ { 31840 }, { 31053 } };      // AE 31840(node, bits): AE 31839 on the node and its subtree
 		inline constexpr Offset kRootsHiddenTail{ { 31742 }, { 30939 } };    // AE 31742(0)
-		inline constexpr Offset kFullRebuildCallee{ { 31828 }, { 31048 } };  // AE 31828 (SE: SE 31048, see kFullRebuild)
+		inline constexpr Offset kFullRebuildCallee{ { 31828 }, { 31048 } };  // SE inlines AE 31828: see kFullRebuild
 		// Detoured.
 		inline constexpr Offset kLodDrain{ { 31915 }, { 31102 } };           // AE 31915: the swaps' drain (Func2s), from AE 31802 under the manager's lock
 		inline constexpr Offset kRetire{ { 31839 }, { 31052 } };             // AE 31839(node, bits): a node's blocks detached and released (1 terrain, 2 objects)
