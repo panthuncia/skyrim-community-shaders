@@ -15,11 +15,8 @@ namespace SkinFiles
 	 */
 	void Post(std::function<void()> a_job);
 
-	/** @brief Any thread. Post for a job that writes a player's file: the game's exit waits for it (FinishSaves). */
+	/** @brief Any thread. Post for a job that writes a player's file: the game's exit waits for it (Util::FileLane::FinishSaves). */
 	void PostSave(std::function<void()> a_job);
-
-	/** @brief Main thread, as the game closes and while the workers still run: waits until every posted save is written. */
-	void FinishSaves();
 
 	/** @brief Any thread. Counts the caches' finished loads. Who waits for one asks again when this changes. */
 	std::uint64_t FinishedLoads();
