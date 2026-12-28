@@ -53,6 +53,10 @@ void CameraLatencyFix::DrawDeveloperOptions()
 
 void CameraLatencyFix::DrawSettings()
 {
+	if (!CameraLatency::InputTap::Installed())
+		Util::Text::WrappedWarning("%s", T(TKEY("not_installed"),
+											 "Another mod changed the game's input code, so this fix is not running and the settings below do nothing. "
+											 "CommunityShaders.log has the details."));
 	{
 		const bool tdm = CameraLatency::LateLook::TrueDirectionalMovementLoaded();
 		auto _ = Util::DisableGuard(!lateLook || tdm);
@@ -116,8 +120,16 @@ void CameraLatencyFix::DrawDebugSection()
 
 void CameraLatencyFix::PostPostLoad()
 {
-	CameraLatency::UpdateChain::Install();
-	CameraLatency::InputTap::Install();
+	// Each part needs the other: late look applies the tap's counts at the early poll. So both are checked first, and neither goes in
+	// when another plugin holds one of the sites.
+	const bool poll = CameraLatency::UpdateChain::SiteIsEngines();
+	const bool tap = CameraLatency::InputTap::SiteIsEngines();
+	if (poll && tap) {
+		CameraLatency::UpdateChain::Install();
+		CameraLatency::InputTap::Install();
+	} else {
+		logger::warn("[CameraLatencyFix] the early poll and late look are not installed: the game reads its input itself");
+	}
 	CameraLatency::LateLook::Install();
 }
 

@@ -741,10 +741,10 @@ namespace CameraLatency::LateLook
 	{
 		std::vector<LookHooks::OwnHook> hooks;
 		if (CameraShake::func.address())
-			hooks.push_back({ "PlayerCamera::ApplyCameraShake (entry)", REL::RelocationID(49896, 50829).address(), false, CameraShake::func.address(), 0 });
+			hooks.push_back({ "PlayerCamera::ApplyCameraShake (entry)", REL::RelocationID(49896, 50829).address(), false, CameraShake::func.address() });
 		if (FreeRotationMode::func.address()) {
 			const auto vtable = REL::Relocation<std::uintptr_t>{ RE::VTABLE_ThirdPersonState[0] }.address();
-			hooks.push_back({ "ThirdPersonState::SetFreeRotationMode (vtable slot 0xD)", vtable + 0xD * sizeof(std::uintptr_t), true, FreeRotationMode::func.address(), 0 });
+			hooks.push_back({ "ThirdPersonState::SetFreeRotationMode (vtable slot 0xD)", vtable + 0xD * sizeof(std::uintptr_t), true, FreeRotationMode::func.address() });
 		}
 		return hooks;
 	}
