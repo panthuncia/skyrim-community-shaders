@@ -441,7 +441,8 @@ namespace GraphResources
 		* of it and the wrap's views. Native-owned: an ORG texture with a native handle over it. Otherwise: a BasicRHI image that
 		* native wraps, imported into the graph in the layout the wrap rests it in. Throws when a step fails. Any thread when
 		* a_recipe.layout is set; the render thread for a first version, whose image waits for D3D11 when its graph texture fails.
-		* Registers nothing: the twin registers the image once it takes the version.
+		* An image that is imported into the graph is in the image registry from then on. Any other the twin registers once it takes the
+		* version.
 		*/
 		MadeExport MakeExport(const TextureShape& a_shape, const std::string& a_name, Export a_views, const ExportRecipe& a_recipe)
 		{

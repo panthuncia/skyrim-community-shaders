@@ -426,9 +426,10 @@ namespace RenderGraph::Engine::Native
 				std::array<rhi::TextureBarrier, 4> barriers{};
 				uint32_t count = 0;
 				for (auto* used : a_used) {
-					if (!used || used->kind != NativeResource::Kind::Image || !used->resource || !used->restsShaderRead.load(std::memory_order_acquire) ||
-						count == barriers.size())
+					if (!used || used->kind != NativeResource::Kind::Image || !used->resource || !used->restsShaderRead.load(std::memory_order_acquire))
 						continue;
+					if (count == barriers.size())
+						::RenderGraph::Fatal("native context", "an operation names more than 4 images that rest in shader-read");
 					auto& barrier = barriers[count++];
 					barrier.texture = used->resource->GetHandle();
 					barrier.range = { 0, used->shape.mips, 0, used->shape.layers, 0, 1 };
@@ -756,7 +757,7 @@ namespace RenderGraph::Engine::Native
 			 * buffer it does not place, and when the allocator cannot place it (logged once); the caller then makes a committed buffer.
 			 */
 			bool MakePlacedBuffer(NativeResource& a_record, const rhi::ResourceDesc& a_desc);
-			/** @brief A small exempt image made with contents, placed in ORG's allocator blocks instead of an allocation of its own. Vulkan only. */
+			/** @brief A small exempt image made with contents, placed in ORG's allocator blocks instead of an allocation of its own. */
 			bool MakePlacedImage(NativeResource& a_record, const rhi::ResourceDesc& a_desc);
 
 			/** @brief Fills a buffer record's native handle and address. */
@@ -790,7 +791,8 @@ namespace RenderGraph::Engine::Native
 				const rhi::ResourcePtr& a_upload, const std::vector<InitialCopy>& a_copies, rhi::ResourceLayout a_layout, rhi::ResourceAccessType a_access);
 
 			/**
-			 * @brief Writes a new image's initial data and moves it into Common. Waits for the GPU so the image is ready when the handle exists.
+			 * @brief Writes a new image's initial data and moves it into Common. No wait: the record's
+			 * readyValue is the value of Creations it is ready at.
 			 * Common is what graph executions return host-made and tracked textures to, and what the context's raw operations expect.
 			 */
 			bool Initialize(NativeResource& a_record, const rhi::Resource& a_texture, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips,

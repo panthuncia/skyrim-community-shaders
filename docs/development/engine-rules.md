@@ -74,7 +74,8 @@ to know:
 
 - ORG's sequencer is taken by every thread that submits. Nobody waits for a recording, a submission or the GPU while holding it.
 - The engine and plugins make textures and buffers on any thread. Making one submits its first contents (`Creations` in
-  `src/RenderGraph/Native/NativeDeviceInternal.h`) and never waits for them. The code that hands the resource to a graph checks that they are in.
+  `src/RenderGraph/Native/NativeDeviceInternal.h`) and never waits for them. A texture the graph tracks can go through the context instead
+  (`Immediate`: made off the render thread, or without contents), which waits for its oldest submission when all of its 64 slots are in use. The code that hands the resource to a graph checks that they are in.
 
 Development builds stop at a wait that breaks this (`org::runtime::NoteLateWait`). Call it ahead of a new blocking wait of this kind.
 
