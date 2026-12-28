@@ -18,6 +18,7 @@
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -42,35 +43,41 @@ namespace RenderGraph::Engine::ImageSpace
 	// GpuTextures' log tag for ImageSpace's imports.
 	inline constexpr std::uint32_t kImageSpaceTag = ::DCLF::GpuTextures::Tag(::DCLF::GpuTextures::Source::FrameSlot, 0);
 
-	/** @brief Bits on a ShapeKey input that name a depth SRV or a cubemap instead of a render target. */
-	inline constexpr std::int32_t kDepthInput = 0x10000;
-	inline constexpr std::int32_t kCubeInput = 0x20000;
-	/** @brief Names outside the engine's target tables: the water flow map, and a source read by the latched heap index. */
-	inline constexpr std::int32_t kFlowMapOutput = 0x40000;
-	inline constexpr std::int32_t kLatchSourceInput = 0x80000;
-	/** @brief One of the engine's default textures, by DefaultTextureOf's index. ISTemporalAA's t5 gets one when Upscaling turns vanilla TAA off. */
-	inline constexpr std::int32_t kDefaultTextureInput = 0x1000000;  // above the mip bits (kMipShift)
-	/** @brief HDR Display's float scene texture, the post chain's final target while HDR is on. */
-	inline constexpr std::int32_t kHdrSceneOutput = 0x2000000;
 	/**
-	* @brief HDR Display's UI texture, the interface's target while HDR is on (Engine::UiTargets). What a step hides of the scene goes
-	* in its alpha.
+	* @brief A target's name is one std::int32_t: an engine table's index in bits 0-15, a kind in bits 16-19 or 24-27, and a mip in bits
+	* 20-23. Without a kind it is a render target. The kinds, in bit order:
 	*/
-	inline constexpr std::int32_t kHdrUiOutput = 0x8000000;
-	/**
-	* @brief The display pair (Engine::Targets::DisplayColour, DisplayDepth): the scene after the upscale. Named with kMAIN's index
-	* (DisplayMain) or, with kDepthInput, main depth's (DisplayMainDepth), so a lookup by index finds the target the pair copies.
-	*/
-	inline constexpr std::int32_t kDisplayTarget = 0x4000000;
-	inline constexpr std::int32_t kKindBits = kDepthInput | kCubeInput | kFlowMapOutput | kLatchSourceInput | kDefaultTextureInput | kHdrSceneOutput | kHdrUiOutput |
-	                                          kDisplayTarget;
-	inline constexpr std::int32_t kDisplayMain = kDisplayTarget | static_cast<std::int32_t>(RE::RENDER_TARGET::kMAIN);
-	inline constexpr std::int32_t kDisplayMainDepth = kDisplayTarget | kDepthInput | static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
 	inline constexpr std::int32_t kInputIndexMask = 0xFFFF;
+	/** @brief A depth target's SRV, and a cubemap. */
+	inline constexpr std::int32_t kDepthInput = 1 << 16;
+	inline constexpr std::int32_t kCubeInput = 1 << 17;
+	/** @brief Names outside the engine's target tables: the water flow map, and a source read by the latched heap index. */
+	inline constexpr std::int32_t kFlowMapOutput = 1 << 18;
+	inline constexpr std::int32_t kLatchSourceInput = 1 << 19;
 	/** @brief A render target that views one mip of another target's texture is named by that target plus mip + 1 in these bits. */
 	inline constexpr std::int32_t kMipShift = 20;
 	inline constexpr std::int32_t kMipBits = 0xF << kMipShift;
 	inline constexpr std::uint32_t kMaxMip = 14;
+	/** @brief One of the engine's default textures, by DefaultTextureOf's index. ISTemporalAA's t5 gets one when Upscaling turns vanilla TAA off. */
+	inline constexpr std::int32_t kDefaultTextureInput = 1 << 24;
+	/** @brief HDR Display's float scene texture, the post chain's final target while HDR is on. */
+	inline constexpr std::int32_t kHdrSceneOutput = 1 << 25;
+	/**
+	* @brief The display pair (Engine::Targets::DisplayColour, DisplayDepth): the scene after the upscale. Named with kMAIN's index
+	* (DisplayMain) or, with kDepthInput, main depth's (DisplayMainDepth), so a lookup by index finds the target the pair copies.
+	*/
+	inline constexpr std::int32_t kDisplayTarget = 1 << 26;
+	/**
+	* @brief HDR Display's UI texture, the interface's target while HDR is on (Engine::UiTargets). What a step hides of the scene goes
+	* in its alpha.
+	*/
+	inline constexpr std::int32_t kHdrUiOutput = 1 << 27;
+	inline constexpr std::int32_t kKindBits = kDepthInput | kCubeInput | kFlowMapOutput | kLatchSourceInput | kDefaultTextureInput | kHdrSceneOutput | kHdrUiOutput |
+	                                          kDisplayTarget;
+	static_assert(std::popcount(static_cast<std::uint32_t>(kKindBits)) == 8, "two kinds of target name share a bit");
+	static_assert((kKindBits & (kMipBits | kInputIndexMask)) == 0, "a kind of target name overlaps the index or the mip");
+	inline constexpr std::int32_t kDisplayMain = kDisplayTarget | static_cast<std::int32_t>(RE::RENDER_TARGET::kMAIN);
+	inline constexpr std::int32_t kDisplayMainDepth = kDisplayTarget | kDepthInput | static_cast<std::int32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
 
 	constexpr std::int32_t WithMip(std::int32_t a_target, std::uint32_t a_mip)
 	{
@@ -123,109 +130,109 @@ namespace RenderGraph::Engine::ImageSpace
 
 	// Read masks follow each source's code for the effect's defines.
 	inline constexpr auto kEffects = std::to_array<EffectInfo>({
-		{ Effects::ISHDRDownSample16, "ISHDRDownSample16", "ISHDR.hlsl", 3, 0b001, 3 },
+		{ .id = Effects::ISHDRDownSample16, .effectName = "ISHDRDownSample16", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
 		// Also drawn outside the HDR effect into kLDR_DOWNSAMPLE0.
-		{ Effects::ISHDRDownSample4, "ISHDRDownSample4", "ISHDR.hlsl", 3, 0b001, 3, 0, false },
-		{ Effects::ISHDRDownSample16Lum, "ISHDRDownSample16Lum", "ISHDR.hlsl", 3, 0b001, 3 },
-		{ Effects::ISHDRDownSample4RGB2Lum, "ISHDRDownSample4RGB2Lum", "ISHDR.hlsl", 3, 0b001, 3 },
-		{ Effects::ISHDRDownSample4LumClamp, "ISHDRDownSample4LumClamp", "ISHDR.hlsl", 3, 0b001, 3 },
-		{ Effects::ISHDRDownSample16LumClamp, "ISHDRDownSample16LumClamp", "ISHDR.hlsl", 3, 0b001, 3 },
-		{ Effects::ISHDRDownSample4LightAdapt, "ISHDRDownSample4LightAdapt", "ISHDR.hlsl", 3, 0b011, 3 },
-		{ Effects::ISHDRDownSample16LightAdapt, "ISHDRDownSample16LightAdapt", "ISHDR.hlsl", 3, 0b011, 3 },
-		{ Effects::ISBrightPassBlur3, "ISBrightPassBlur3", "ISBlur.hlsl", 2, 0b11, 2 },
-		{ Effects::ISBrightPassBlur5, "ISBrightPassBlur5", "ISBlur.hlsl", 2, 0b11, 2 },
-		{ Effects::ISBrightPassBlur7, "ISBrightPassBlur7", "ISBlur.hlsl", 2, 0b11, 2 },
-		{ Effects::ISBrightPassBlur9, "ISBrightPassBlur9", "ISBlur.hlsl", 2, 0b11, 2 },
-		{ Effects::ISBrightPassBlur11, "ISBrightPassBlur11", "ISBlur.hlsl", 2, 0b11, 2 },
-		{ Effects::ISBrightPassBlur13, "ISBrightPassBlur13", "ISBlur.hlsl", 2, 0b11, 2 },
-		{ Effects::ISBrightPassBlur15, "ISBrightPassBlur15", "ISBlur.hlsl", 2, 0b11, 2 },
+		{ .id = Effects::ISHDRDownSample4, .effectName = "ISHDRDownSample4", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
+		{ .id = Effects::ISHDRDownSample16Lum, .effectName = "ISHDRDownSample16Lum", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
+		{ .id = Effects::ISHDRDownSample4RGB2Lum, .effectName = "ISHDRDownSample4RGB2Lum", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
+		{ .id = Effects::ISHDRDownSample4LumClamp, .effectName = "ISHDRDownSample4LumClamp", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
+		{ .id = Effects::ISHDRDownSample16LumClamp, .effectName = "ISHDRDownSample16LumClamp", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
+		{ .id = Effects::ISHDRDownSample4LightAdapt, .effectName = "ISHDRDownSample4LightAdapt", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b011, .samplers = 3 },
+		{ .id = Effects::ISHDRDownSample16LightAdapt, .effectName = "ISHDRDownSample16LightAdapt", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b011, .samplers = 3 },
+		{ .id = Effects::ISBrightPassBlur3, .effectName = "ISBrightPassBlur3", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
+		{ .id = Effects::ISBrightPassBlur5, .effectName = "ISBrightPassBlur5", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
+		{ .id = Effects::ISBrightPassBlur7, .effectName = "ISBrightPassBlur7", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
+		{ .id = Effects::ISBrightPassBlur9, .effectName = "ISBrightPassBlur9", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
+		{ .id = Effects::ISBrightPassBlur11, .effectName = "ISBrightPassBlur11", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
+		{ .id = Effects::ISBrightPassBlur13, .effectName = "ISBrightPassBlur13", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
+		{ .id = Effects::ISBrightPassBlur15, .effectName = "ISBrightPassBlur15", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
 		// Blur composites: t0 only, without BRIGHTPASS.
-		{ Effects::ISBlur3, "ISBlur3", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
-		{ Effects::ISBlur5, "ISBlur5", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
-		{ Effects::ISBlur7, "ISBlur7", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
-		{ Effects::ISBlur9, "ISBlur9", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
-		{ Effects::ISBlur11, "ISBlur11", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
-		{ Effects::ISBlur13, "ISBlur13", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
-		{ Effects::ISBlur15, "ISBlur15", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
-		{ Effects::ISNonHDRBlur3, "ISNonHDRBlur3", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
-		{ Effects::ISNonHDRBlur5, "ISNonHDRBlur5", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
-		{ Effects::ISNonHDRBlur7, "ISNonHDRBlur7", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
-		{ Effects::ISNonHDRBlur9, "ISNonHDRBlur9", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
-		{ Effects::ISNonHDRBlur11, "ISNonHDRBlur11", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
-		{ Effects::ISNonHDRBlur13, "ISNonHDRBlur13", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
-		{ Effects::ISNonHDRBlur15, "ISNonHDRBlur15", "ISBlur.hlsl", 2, 0b01, 2, 0, false },
+		{ .id = Effects::ISBlur3, .effectName = "ISBlur3", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISBlur5, .effectName = "ISBlur5", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISBlur7, .effectName = "ISBlur7", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISBlur9, .effectName = "ISBlur9", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISBlur11, .effectName = "ISBlur11", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISBlur13, .effectName = "ISBlur13", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISBlur15, .effectName = "ISBlur15", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISNonHDRBlur3, .effectName = "ISNonHDRBlur3", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISNonHDRBlur5, .effectName = "ISNonHDRBlur5", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISNonHDRBlur7, .effectName = "ISNonHDRBlur7", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISNonHDRBlur9, .effectName = "ISNonHDRBlur9", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISNonHDRBlur11, .effectName = "ISNonHDRBlur11", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISNonHDRBlur13, .effectName = "ISNonHDRBlur13", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
+		{ .id = Effects::ISNonHDRBlur15, .effectName = "ISNonHDRBlur15", .source = "ISBlur.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
 		// HDR tonemap: t0 bloom, t1 scene, t2 luminance. A passthrough with Post Processing on.
-		{ Effects::ISHDRTonemapBlendCinematic, "ISHDRTonemapBlendCinematic", "ISHDR.hlsl", 3, 0b111, 3 },
-		{ Effects::ISHDRTonemapBlendCinematicFade, "ISHDRTonemapBlendCinematicFade", "ISHDR.hlsl", 3, 0b111, 3 },
-		{ Effects::ISCopy, "ISCopy", "ISCopy.hlsl", 1, 0b1, 1, 0, false },
-		{ Effects::ISCopyDynamicFetchDisabled, "ISCopyDynamicFetchDisabled", "ISCopy.hlsl", 1, 0b1, 1, 0, false },
-		{ Effects::ISCopyCustomViewport, "ISCopyCustomViewport", "ISCopy.hlsl", 1, 0b1, 1, 0, false },
-		{ Effects::ISCopyGrayScale, "ISCopyGrayScale", "ISCopy.hlsl", 1, 0b1, 1, 0, false },
+		{ .id = Effects::ISHDRTonemapBlendCinematic, .effectName = "ISHDRTonemapBlendCinematic", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b111, .samplers = 3 },
+		{ .id = Effects::ISHDRTonemapBlendCinematicFade, .effectName = "ISHDRTonemapBlendCinematicFade", .source = "ISHDR.hlsl", .slots = 3, .reads = 0b111, .samplers = 3 },
+		{ .id = Effects::ISCopy, .effectName = "ISCopy", .source = "ISCopy.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
+		{ .id = Effects::ISCopyDynamicFetchDisabled, .effectName = "ISCopyDynamicFetchDisabled", .source = "ISCopy.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
+		{ .id = Effects::ISCopyCustomViewport, .effectName = "ISCopyCustomViewport", .source = "ISCopy.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
+		{ .id = Effects::ISCopyGrayScale, .effectName = "ISCopyGrayScale", .source = "ISCopy.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		// t0 image, t1 its blurred copy.
-		{ Effects::ISDoubleVision, "ISDoubleVision", "ISDoubleVision.hlsl", 2, 0b11, 2, 0, false },
+		{ .id = Effects::ISDoubleVision, .effectName = "ISDoubleVision", .source = "ISDoubleVision.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
 		// Water displacement simulation. The ripple makers draw one quad per ripple.
-		{ Effects::ISWaterDisplacementClearSimulation, "ISWaterDisplacementClearSimulation", "ISWaterDisplacement.hlsl", 0, 0, 0 },
-		{ Effects::ISWaterDisplacementTexOffset, "ISWaterDisplacementTexOffset", "ISWaterDisplacement.hlsl", 1, 0b1, 1 },
-		{ Effects::ISWaterWadingHeightmap, "ISWaterWadingHeightmap", "ISWaterDisplacement.hlsl", 1, 0b1, 1 },
-		{ Effects::ISWaterDisplacementWadingRipple, "ISWaterDisplacementWadingRipple", "ISWaterDisplacement.hlsl", 0, 0, 0, 0, false, 1, false, true },
-		{ Effects::ISCompositeVolumetricLighting, "ISCompositeVolumetricLighting", "ISCompositeLensFlareVolumetricLighting.hlsl", 2, 0b01, 2 },
+		{ .id = Effects::ISWaterDisplacementClearSimulation, .effectName = "ISWaterDisplacementClearSimulation", .source = "ISWaterDisplacement.hlsl", .slots = 0, .reads = 0, .samplers = 0 },
+		{ .id = Effects::ISWaterDisplacementTexOffset, .effectName = "ISWaterDisplacementTexOffset", .source = "ISWaterDisplacement.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
+		{ .id = Effects::ISWaterWadingHeightmap, .effectName = "ISWaterWadingHeightmap", .source = "ISWaterDisplacement.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
+		{ .id = Effects::ISWaterDisplacementWadingRipple, .effectName = "ISWaterDisplacementWadingRipple", .source = "ISWaterDisplacement.hlsl", .slots = 0, .reads = 0, .samplers = 0, .geometry = true },
+		{ .id = Effects::ISCompositeVolumetricLighting, .effectName = "ISCompositeVolumetricLighting", .source = "ISCompositeLensFlareVolumetricLighting.hlsl", .slots = 2, .reads = 0b01, .samplers = 2 },
 		// Lens flares (SE 100274, in RenderWorldPostProcess). The visibility pass reads depth and writes a texel per light into
 		// kLENSFLAREVIS. Each sprite draws the engine's sprite quad: t0 is its loaded texture, read by heap index, t1 the visibility.
-		{ Effects::ISLensFlareVisibility, "ISLensFlareVisibility", "LensFlare.hlsl", 1, 0b1, 1, 0, false },
-		{ Effects::ISLensFlare, "ISLensFlare", "ISLensFlare.hlsl", 2, 0b11, 1, 0, false, 1, false, true, true, false, 0b01 },
-		{ Effects::ISSAOCameraZ, "ISSAOCameraZ", "ISSAOCameraZ.hlsl", 1, 0b1, 1 },
-		{ Effects::ISMinify, "ISMinify", "ISSAOMinify.hlsl", 1, 0b1, 1 },
-		{ Effects::ISMinifyContrast, "ISMinifyContrast", "ISSAOMinify.hlsl", 1, 0b1, 1 },
-		{ kFocusDepthEffect, "FocusDepthCS", "RenderGraph/FocusDepthCS.hlsl", 1, 0b1, 0, 0, true, 1, false, false, false, false, 0, true },
-		{ Effects::ISSAORawAO, "ISSAORawAO", "ISSAORawAO.hlsl", 4, 0b1111, 4 },
-		{ Effects::ISSAORawAONoTemporal, "ISSAORawAONoTemporal", "ISSAORawAO.hlsl", 4, 0b0011, 4 },
-		{ Effects::ISSAOBlurH, "ISSAOBlurH", "ISSAOBlur.hlsl", 1, 0b1, 1 },
-		{ Effects::ISSAOBlurV, "ISSAOBlurV", "ISSAOBlur.hlsl", 1, 0b1, 1 },
+		{ .id = Effects::ISLensFlareVisibility, .effectName = "ISLensFlareVisibility", .source = "LensFlare.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
+		{ .id = Effects::ISLensFlare, .effectName = "ISLensFlare", .source = "ISLensFlare.hlsl", .slots = 2, .reads = 0b11, .samplers = 1, .geometry = true, .vertexStage = true, .latched = 0b01 },
+		{ .id = Effects::ISSAOCameraZ, .effectName = "ISSAOCameraZ", .source = "ISSAOCameraZ.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
+		{ .id = Effects::ISMinify, .effectName = "ISMinify", .source = "ISSAOMinify.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
+		{ .id = Effects::ISMinifyContrast, .effectName = "ISMinifyContrast", .source = "ISSAOMinify.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
+		{ .id = kFocusDepthEffect, .effectName = "FocusDepthCS", .source = "RenderGraph/FocusDepthCS.hlsl", .slots = 1, .reads = 0b1, .samplers = 0, .compute = true, .own = true },
+		{ .id = Effects::ISSAORawAO, .effectName = "ISSAORawAO", .source = "ISSAORawAO.hlsl", .slots = 4, .reads = 0b1111, .samplers = 4 },
+		{ .id = Effects::ISSAORawAONoTemporal, .effectName = "ISSAORawAONoTemporal", .source = "ISSAORawAO.hlsl", .slots = 4, .reads = 0b0011, .samplers = 4 },
+		{ .id = Effects::ISSAOBlurH, .effectName = "ISSAOBlurH", .source = "ISSAOBlur.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
+		{ .id = Effects::ISSAOBlurV, .effectName = "ISSAOBlurV", .source = "ISSAOBlur.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		// t0 source, t1 kSAO, t2 depth, t3 SSR mask, t6 reflections. t4 and t5 are not read.
 		// CS's IBL and fog headers also read their features' outputs.
-		{ Effects::ISSAOCompositeSAO, "ISSAOCompositeSAO", "ISSAOComposite.hlsl", 7, 0b1001111, 7, 0, false, 1, true },
-		{ Effects::ISSAOCompositeFog, "ISSAOCompositeFog", "ISSAOComposite.hlsl", 7, 0b1001101, 7, 0, false, 1, true },
-		{ Effects::ISSAOCompositeSAOFog, "ISSAOCompositeSAOFog", "ISSAOComposite.hlsl", 7, 0b1001111, 7, 0, false, 1, true },
+		{ .id = Effects::ISSAOCompositeSAO, .effectName = "ISSAOCompositeSAO", .source = "ISSAOComposite.hlsl", .slots = 7, .reads = 0b1001111, .samplers = 7, .features = true },
+		{ .id = Effects::ISSAOCompositeFog, .effectName = "ISSAOCompositeFog", .source = "ISSAOComposite.hlsl", .slots = 7, .reads = 0b1001101, .samplers = 7, .features = true },
+		{ .id = Effects::ISSAOCompositeSAOFog, .effectName = "ISSAOCompositeSAOFog", .source = "ISSAOComposite.hlsl", .slots = 7, .reads = 0b1001111, .samplers = 7, .features = true },
 		// SSR: mask downsample, ray march (t4 is the cubemap CS binds), then the compute blur.
-		{ Effects::ISDownsampleIgnoreBrightest, "ISDownsampleIgnoreBrightest", "ISDownsample.hlsl", 3, 0b001, 3 },
-		{ Effects::ISReflectionsRayTracing, "ISReflectionsRayTracing", "ISReflectionsRayTracing.hlsl", 5, 0b11111, 4, 0b10000 },
-		{ Effects::ISReflectionBlurHCS, "ISReflectionBlurHCS", "ISBlurCS.hlsl", 2, 0b01, 2, 0, true },
-		{ Effects::ISReflectionBlurVCS, "ISReflectionBlurVCS", "ISBlurCS.hlsl", 2, 0b01, 2, 0, true },
+		{ .id = Effects::ISDownsampleIgnoreBrightest, .effectName = "ISDownsampleIgnoreBrightest", .source = "ISDownsample.hlsl", .slots = 3, .reads = 0b001, .samplers = 3 },
+		{ .id = Effects::ISReflectionsRayTracing, .effectName = "ISReflectionsRayTracing", .source = "ISReflectionsRayTracing.hlsl", .slots = 5, .reads = 0b11111, .samplers = 4, .cubes = 0b10000 },
+		{ .id = Effects::ISReflectionBlurHCS, .effectName = "ISReflectionBlurHCS", .source = "ISBlurCS.hlsl", .slots = 2, .reads = 0b01, .samplers = 2, .compute = true },
+		{ .id = Effects::ISReflectionBlurVCS, .effectName = "ISReflectionBlurVCS", .source = "ISBlurCS.hlsl", .slots = 2, .reads = 0b01, .samplers = 2, .compute = true },
 		// End-of-frame chain. DoF: t0 image, t1 blurred, t2 depth, t3 average depth or t4 mask with MASKED.
-		{ Effects::ISDepthOfField, "ISDepthOfField", "ISDepthOfField.hlsl", 5, 0b01111, 5, 0, false },
-		{ Effects::ISDepthOfFieldFogged, "ISDepthOfFieldFogged", "ISDepthOfField.hlsl", 5, 0b01111, 5, 0, false },
-		{ Effects::ISDepthOfFieldMaskedFogged, "ISDepthOfFieldMaskedFogged", "ISDepthOfField.hlsl", 5, 0b10111, 5, 0, false },
-		{ Effects::ISDistantBlur, "ISDistantBlur", "ISDepthOfField.hlsl", 5, 0b01111, 5, 0, false },
-		{ Effects::ISDistantBlurFogged, "ISDistantBlurFogged", "ISDepthOfField.hlsl", 5, 0b01111, 5, 0, false },
-		{ Effects::ISDistantBlurMaskedFogged, "ISDistantBlurMaskedFogged", "ISDepthOfField.hlsl", 5, 0b10111, 5, 0, false },
-		{ Effects::ISRefraction, "ISRefraction", "ISRefraction.hlsl", 2, 0b11, 2, 0, false },
-		{ Effects::ISRadialBlur, "ISRadialBlur", "ISRadialBlur.hlsl", 1, 0b1, 1, 0, false },
-		{ Effects::ISRadialBlurMedium, "ISRadialBlurMedium", "ISRadialBlur.hlsl", 1, 0b1, 1, 0, false },
-		{ Effects::ISRadialBlurHigh, "ISRadialBlurHigh", "ISRadialBlur.hlsl", 1, 0b1, 1, 0, false },
-		{ Effects::ISFXAA, "ISFXAA", "ISFXAA.hlsl", 1, 0b1, 1, 0, false },
+		{ .id = Effects::ISDepthOfField, .effectName = "ISDepthOfField", .source = "ISDepthOfField.hlsl", .slots = 5, .reads = 0b01111, .samplers = 5 },
+		{ .id = Effects::ISDepthOfFieldFogged, .effectName = "ISDepthOfFieldFogged", .source = "ISDepthOfField.hlsl", .slots = 5, .reads = 0b01111, .samplers = 5 },
+		{ .id = Effects::ISDepthOfFieldMaskedFogged, .effectName = "ISDepthOfFieldMaskedFogged", .source = "ISDepthOfField.hlsl", .slots = 5, .reads = 0b10111, .samplers = 5 },
+		{ .id = Effects::ISDistantBlur, .effectName = "ISDistantBlur", .source = "ISDepthOfField.hlsl", .slots = 5, .reads = 0b01111, .samplers = 5 },
+		{ .id = Effects::ISDistantBlurFogged, .effectName = "ISDistantBlurFogged", .source = "ISDepthOfField.hlsl", .slots = 5, .reads = 0b01111, .samplers = 5 },
+		{ .id = Effects::ISDistantBlurMaskedFogged, .effectName = "ISDistantBlurMaskedFogged", .source = "ISDepthOfField.hlsl", .slots = 5, .reads = 0b10111, .samplers = 5 },
+		{ .id = Effects::ISRefraction, .effectName = "ISRefraction", .source = "ISRefraction.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
+		{ .id = Effects::ISRadialBlur, .effectName = "ISRadialBlur", .source = "ISRadialBlur.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
+		{ .id = Effects::ISRadialBlurMedium, .effectName = "ISRadialBlurMedium", .source = "ISRadialBlur.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
+		{ .id = Effects::ISRadialBlurHigh, .effectName = "ISRadialBlurHigh", .source = "ISRadialBlur.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
+		{ .id = Effects::ISFXAA, .effectName = "ISFXAA", .source = "ISFXAA.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		// World map depth blur. NoSkyBlur leaves the sky sharp.
-		{ Effects::ISWorldMap, "ISWorldMap", "ISWorldMap.hlsl", 2, 0b11, 2, 0, false },
-		{ Effects::ISWorldMapNoSkyBlur, "ISWorldMapNoSkyBlur", "ISWorldMap.hlsl", 2, 0b11, 2, 0, false },
+		{ .id = Effects::ISWorldMap, .effectName = "ISWorldMap", .source = "ISWorldMap.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
+		{ .id = Effects::ISWorldMapNoSkyBlur, .effectName = "ISWorldMapNoSkyBlur", .source = "ISWorldMap.hlsl", .slots = 2, .reads = 0b11, .samplers = 2 },
 		// Reads depth at t1 (DEPTH_THRESHOLD).
-		{ Effects::ISDepthOfFieldBlurHCS, "ISDepthOfFieldBlurHCS", "ISBlurCS.hlsl", 2, 0b11, 2, 0, true },
-		{ Effects::ISDepthOfFieldBlurVCS, "ISDepthOfFieldBlurVCS", "ISBlurCS.hlsl", 2, 0b11, 2, 0, true },
+		{ .id = Effects::ISDepthOfFieldBlurHCS, .effectName = "ISDepthOfFieldBlurHCS", .source = "ISBlurCS.hlsl", .slots = 2, .reads = 0b11, .samplers = 2, .compute = true },
+		{ .id = Effects::ISDepthOfFieldBlurVCS, .effectName = "ISDepthOfFieldBlurVCS", .source = "ISBlurCS.hlsl", .slots = 2, .reads = 0b11, .samplers = 2, .compute = true },
 		// t0 to u0, no sampler. Main::RenderWaterEffects' flow copies read their source by heap index.
-		{ Effects::ISCopySubRegionCS, "ISCopySubRegionCS", "ISCopySubRegionCS.hlsl", 1, 0b1, 0, 0, true },
+		{ .id = Effects::ISCopySubRegionCS, .effectName = "ISCopySubRegionCS", .source = "ISCopySubRegionCS.hlsl", .slots = 1, .reads = 0b1, .samplers = 0, .compute = true },
 		// t0 image, t1 water history, t2 motion vectors, t3 depth, t4 water mask. Writes kMAIN and the next history.
-		{ Effects::ISWaterBlend, "ISWaterBlend", "ISWaterBlend.hlsl", 5, 0b11111, 5, 0, false, 2 },
+		{ .id = Effects::ISWaterBlend, .effectName = "ISWaterBlend", .source = "ISWaterBlend.hlsl", .slots = 5, .reads = 0b11111, .samplers = 5, .targets = 2 },
 		// Water.hlsl's UNDERWATERMASK form over the engine's own geometry.
-		{ Effects::ISUnderwaterMask, "ISUnderwaterMask", "Water.hlsl", 0, 0, 0, 0, false, 1, false, true },
+		{ .id = Effects::ISUnderwaterMask, .effectName = "ISUnderwaterMask", .source = "Water.hlsl", .slots = 0, .reads = 0, .samplers = 0, .geometry = true },
 		// t0 image, t1 history, t2 motion vectors, t3 depth, t4 TAA mask, t5 alpha. Writes the image and the next history.
-		{ Effects::ISTemporalAA, "ISTemporalAA", "ISTemporalAA.hlsl", 6, 0b111111, 6, 0, false, 2 },
+		{ .id = Effects::ISTemporalAA, .effectName = "ISTemporalAA", .source = "ISTemporalAA.hlsl", .slots = 6, .reads = 0b111111, .samplers = 6, .targets = 2 },
 		// Vanilla's water form, in the world TAA's place with bTAAWater: the world form's slots, then t5 the normals (water in z)
 		// and t6 the water history. Writes the image, the next history and the next water history.
-		{ Effects::ISTemporalAA_Water, "ISTemporalAA_Water", "ISTemporalAA.hlsl", 7, 0x7F, 7, 0, false, 3 },
-		{ Effects::ISLocalMap, "ISLocalMap", "ISLocalMap.hlsl", 1, 0b1, 1, 0, false },
+		{ .id = Effects::ISTemporalAA_Water, .effectName = "ISTemporalAA_Water", .source = "ISTemporalAA.hlsl", .slots = 7, .reads = 0x7F, .samplers = 7, .targets = 3 },
+		{ .id = Effects::ISLocalMap, .effectName = "ISLocalMap", .source = "ISLocalMap.hlsl", .slots = 1, .reads = 0b1, .samplers = 1 },
 		// Sixteen loaded tint masks, read by heap index from the latch.
-		{ Effects::ISAlphaBlend, "ISAlphaBlend", "ISAlphaBlend.hlsl", 16, 0xFFFF, 16, 0, false, 1, false, false, false, false, 0xFFFF },
-		{ Effects::ISMap, "ISMap", "ISMap.hlsl", 0, 0, 0, 0, false, 1, false, false, false, true },
-		{ Effects::ISNoiseScrollAndBlend, "ISNoiseScrollAndBlend", "ISNoise.hlsl", 0, 0, 0, 0, false, 1, false, false, false, true },
-		{ Effects::ISNoiseNormalmap, "ISNoiseNormalmap", "ISNoise.hlsl", 0, 0, 0, 0, false, 1, false, false, false, true },
+		{ .id = Effects::ISAlphaBlend, .effectName = "ISAlphaBlend", .source = "ISAlphaBlend.hlsl", .slots = 16, .reads = 0xFFFF, .samplers = 16, .latched = 0xFFFF },
+		{ .id = Effects::ISMap, .effectName = "ISMap", .source = "ISMap.hlsl", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
+		{ .id = Effects::ISNoiseScrollAndBlend, .effectName = "ISNoiseScrollAndBlend", .source = "ISNoise.hlsl", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
+		{ .id = Effects::ISNoiseNormalmap, .effectName = "ISNoiseNormalmap", .source = "ISNoise.hlsl", .slots = 0, .reads = 0, .samplers = 0, .rastersNothing = true },
 	});
 
 	/** @brief An engine blend state packed by value from its four blend-table fields. kNoBlend for a dispatch. */

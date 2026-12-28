@@ -83,7 +83,6 @@ namespace RenderGraph::Engine::ImageSpace
 			constexpr float kGetHitRadius = 2.0f;         // get hit's blurs take radius 2's weights
 			constexpr float kWorldMapTexel = 0.5f;        // the world map's texel row scale
 
-			static_assert(sizeof(GameInputs::data) == kDataEnd - kDataFirst);
 
 			/** @brief The full-screen blur's reset camera values (AE 388561): Main::RenderWorld stores them when there is no world camera. */
 			constexpr float kBlurCameraReset = 1.0f;
@@ -200,19 +199,19 @@ namespace RenderGraph::Engine::ImageSpace
 			void HdrParams(const ImageSpaceFrame& a_f, NativeSteps::Rows& a_tonemap, bool a_fade, NativeSteps::Rows* a_adapt)
 			{
 				if (a_fade)
-					SetId(a_tonemap, 4, a_f.D(0x11c), a_f.D(0x120), a_f.D(0x124), a_f.D(0x118));
+					SetId(a_tonemap, 4, a_f.Mod(RE::ImageSpaceModData::kFadeR), a_f.Mod(RE::ImageSpaceModData::kFadeG), a_f.Mod(RE::ImageSpaceModData::kFadeB), a_f.Mod(RE::ImageSpaceModData::kFadeAmount));
 				float white = 0.0f;
 				if (!a_f.filmic) {
-					const float scale = a_f.reinhardWhite * a_f.D(0xdc);
+					const float scale = a_f.reinhardWhite * a_f.base.hdr.white;
 					white = 1.0f / (scale * scale);
 				} else {
-					const float x = (std::max)(a_f.filmicWhite * a_f.D(0xdc) - kFilmicBias, 0.0f);
+					const float x = (std::max)(a_f.filmicWhite * a_f.base.hdr.white - kFilmicBias, 0.0f);
 					white = std::pow(((x * kFilmicA + kFilmicB) * x) / ((x * kFilmicA + kFilmicC) * x + kFilmicD), kFilmicPower);
 				}
 				SetId(a_tonemap, 0, 0.0f);
-				SetId(a_tonemap, 1, a_f.D(0xd8), white, a_f.filmic ? 1.0f : 0.0f, 0.0f);
-				SetId(a_tonemap, 2, a_f.saturationBoost + a_f.D(0xec), 0.0f, a_f.D(0xf4) + a_f.brightnessBoost, a_f.D(0xf0) + a_f.contrastBoost);
-				SetId(a_tonemap, 3, a_f.D(0xfc), a_f.D(0x100), a_f.D(0x104), a_f.D(0xf8));
+				SetId(a_tonemap, 1, a_f.base.hdr.receiveBloomThreshold, white, a_f.filmic ? 1.0f : 0.0f, 0.0f);
+				SetId(a_tonemap, 2, a_f.saturationBoost + a_f.base.cinematic.saturation, 0.0f, a_f.base.cinematic.contrast + a_f.brightnessBoost, a_f.base.cinematic.brightness + a_f.contrastBoost);
+				SetId(a_tonemap, 3, a_f.base.tint.color.red, a_f.base.tint.color.green, a_f.base.tint.color.blue, a_f.base.tint.amount);
 				if (!a_adapt)
 					return;
 				// The engine adapts once a frame by that frame's time (shader timer 1), or by fConstHDRAdaptTimerForMenu while a menu pauses
@@ -220,8 +219,8 @@ namespace RenderGraph::Engine::ImageSpace
 				// adapts in the same seconds however often the snapshot renders.
 				const float frameTime = Native::RenderThread::Running() ? (std::min)(Snapshot::Render().delta, kAdaptMaxStep) : a_f.frameTime;
 				const float dt = (a_f.menu ? a_f.menuTimer : frameTime) * kAdaptFrames;
-				const float speed = a_f.adaptSpeed * a_f.D(0xc8);
-				const float strong = std::pow((std::max)(1.0f - (kAdaptRate / (a_f.adaptStrength * a_f.D(0xe8))) * speed, 0.0f), dt);
+				const float speed = a_f.adaptSpeed * a_f.base.hdr.eyeAdaptSpeed;
+				const float strong = std::pow((std::max)(1.0f - (kAdaptRate / (a_f.adaptStrength * a_f.base.hdr.eyeAdaptStrength)) * speed, 0.0f), dt);
 				const float plain = std::pow((std::max)(1.0f - speed * kAdaptRate, 0.0f), dt);
 				SetId(*a_adapt, 0, 0.0f);
 				SetId(*a_adapt, 2, 0.0f, 0.0f, 1.0f - plain, 1.0f - strong);
@@ -240,7 +239,7 @@ namespace RenderGraph::Engine::ImageSpace
 					const auto step = *HdrStepOf(a_place, a_effect, a_parity, a_level, a_levels, a_last);
 					return Step(step.key.scope, step.key.effect, step.key.variant, step.group);
 				};
-				const bool fade = a_f.D(0x118) > 0.0f;
+				const bool fade = a_f.Mod(RE::ImageSpaceModData::kFadeAmount) > 0.0f;
 				const auto tonemapEffect = fade ? E::ISHDRTonemapBlendCinematicFade : E::ISHDRTonemapBlendCinematic;
 				auto tonemap = hdrStep(tonemapEffect, 0);
 				auto adaptRows = RowsOf(EffectIndex(E::ISHDRDownSample16LightAdapt));
@@ -296,8 +295,8 @@ namespace RenderGraph::Engine::ImageSpace
 				// The bloom: the blur effect of the radius index, its bright pass then its blur (ImageSpaceEffectBlur::UpdateParams). Post
 				// Processing's bloom replaces it.
 				if (!(globals::features::postProcessing.loaded && PostProcessing::SkipsVanillaBloom())) {
-					const auto r = static_cast<std::uint32_t>(std::clamp(static_cast<std::int32_t>(a_f.D(0xcc)) - 1, 0, 6));
-					const float threshold = a_f.bloomBoost + a_f.D(0xd0);
+					const auto r = static_cast<std::uint32_t>(std::clamp(static_cast<std::int32_t>(a_f.base.hdr.bloomBlurRadius) - 1, 0, 6));
+					const float threshold = a_f.bloomBoost + a_f.base.hdr.bloomThreshold;
 					const auto radius = a_f.blurRadius[r];
 					const float fraction = [&] {
 						const float value = 1.0f - (static_cast<float>(radius) - static_cast<float>(r + 1));
@@ -319,7 +318,7 @@ namespace RenderGraph::Engine::ImageSpace
 						}
 					};
 					if (a_f.blurBright[r]) {
-						SetId(bright.rows, 0, threshold, a_f.D(0xd4));
+						SetId(bright.rows, 0, threshold, a_f.base.hdr.bloomScale);
 						fill(bright.rows, 2, vertical);
 					} else {
 						fill(bright.rows, 1, vertical);
@@ -475,8 +474,8 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				std::vector<NativeStep> steps;
 				auto step = SlotStep(5, a_ldr, kEffects[static_cast<std::size_t>(a_f.radialEffect)].id);
-				SetId(step.rows, 0, a_f.D(0x130), a_f.D(0x134), a_f.D(0x138), a_f.D(0x13c));
-				SetId(step.rows, 1, a_f.D(0x144), a_f.D(0x148), a_f.D(0x140), 0.0f);
+				SetId(step.rows, 0, a_f.Mod(RE::ImageSpaceModData::kRadialBlurStrength), a_f.Mod(RE::ImageSpaceModData::kRadialBlurRampup), a_f.Mod(RE::ImageSpaceModData::kRadialBlurStart), a_f.Mod(RE::ImageSpaceModData::kRadialBlurRampdown));
+				SetId(step.rows, 1, a_f.Mod(RE::ImageSpaceModData::kRadialBlurCenterX), a_f.Mod(RE::ImageSpaceModData::kRadialBlurCenterY), a_f.Mod(RE::ImageSpaceModData::kRadialBlurDownStart), 0.0f);
 				SetLegacySelector(step, a_f.radialDynamic);
 				steps.push_back(std::move(step));
 				return steps;
@@ -510,10 +509,10 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto bitsOf = [](float a_mode) { return static_cast<std::uint64_t>(static_cast<std::int64_t>(a_mode)); };
 				// The ImageSpace data's DoF, or the underwater data's when the player is under water (mode 2).
 				const bool fromUnderwater = a_f.underwater == 2 && a_f.underwaterData;
-				float strength = fromUnderwater ? a_f.underwaterDof[0] : a_f.D(0x14c);
-				float distance = fromUnderwater ? a_f.underwaterDof[1] : a_f.D(0x150);
-				float range = fromUnderwater ? a_f.underwaterDof[2] : a_f.D(0x154);
-				const auto bits = bitsOf(fromUnderwater ? a_f.underwaterDof[3] : a_f.D(0x158));
+				float strength = fromUnderwater ? a_f.underwaterDof[0] : a_f.Mod(RE::ImageSpaceModData::kDOFStrength);
+				float distance = fromUnderwater ? a_f.underwaterDof[1] : a_f.Mod(RE::ImageSpaceModData::kDOFDistance);
+				float range = fromUnderwater ? a_f.underwaterDof[2] : a_f.Mod(RE::ImageSpaceModData::kDOFRange);
+				const auto bits = bitsOf(fromUnderwater ? a_f.underwaterDof[3] : a_f.Mod(RE::ImageSpaceModData::kDOFMode));
 				const auto form = static_cast<std::uint32_t>(bits & 3u);
 				const float notDistant = form > 1 ? 0.0f : 1.0f;
 				const float noBlurFar = (bits & 1u) ? 0.0f : 1.0f;
@@ -608,7 +607,7 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief The full-screen blur's radius from manager +0x128: rounded up (down below zero), at least 2 while the camera moved. */
 			std::int32_t FullBlurDrawnRadius(const ImageSpaceFrame& a_f)
 			{
-				const float amount = a_f.D(0x128);
+				const float amount = a_f.Mod(RE::ImageSpaceModData::kBlurRadius);
 				auto radius = static_cast<std::int32_t>(amount);
 				if (radius != INT32_MIN && static_cast<float>(radius) != amount && !std::signbit(amount))
 					++radius;
@@ -629,7 +628,7 @@ namespace RenderGraph::Engine::ImageSpace
 				std::vector<NativeStep> steps;
 				const auto scope = a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot;
 				const auto group = SlotGroup(6, a_ldr);
-				const float amount = a_f.D(0x128);
+				const float amount = a_f.Mod(RE::ImageSpaceModData::kBlurRadius);
 				{
 					auto down = Step(scope, E::ISHDRDownSample4, Variant::Inner(6, E::ISHDRDownSample4, 0, false), group);
 					const auto [w, h] = InputExtent(down.key, 0);
@@ -670,7 +669,7 @@ namespace RenderGraph::Engine::ImageSpace
 				for (std::uint32_t k = 0; k < 4; ++k)
 					steps.push_back(SlotBlurStep(a_f, 7, a_ldr, 1, kGetHitRadius, a_f.getHitDynamic, k % 2 == 0, k));
 				auto vision = Step(scope, E::ISDoubleVision, Variant::Inner(7, E::ISDoubleVision, 0, false), group);
-				const float strength = a_f.D(0x12c);
+				const float strength = a_f.Mod(RE::ImageSpaceModData::kDoubleVisionStrength);
 				const float angle = a_f.timer * kGetHitTurn;
 				SetId(vision.rows, 0, 0.0f, 0.0f, a_f.getHitScale * a_f.getHitAmount, a_f.getHitAmount);
 				SetId(vision.rows, 1, std::sin(angle) * strength, std::cos(angle) * strength, 1.0f, 1.0f);
@@ -826,28 +825,24 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief One end-of-frame slot: its steps staged natively, then what its Render writes that engine code reads (refraction's drawn
-			* flags, the underwater mask's flag).
+			* @brief One end-of-frame slot: its steps staged natively, then the state its Render leaves for the slots and
+			* frames after it.
 			*/
 			void RunSlot(std::uint32_t a_slot, bool a_ldr)
 			{
 				auto& r = R();
-				const auto& g = G();
 				ZoneScopedN("CS.PostNative.SlotEffect");
 				const auto steps = SlotSteps(r.frame, a_slot, a_ldr);
 				for (const auto& step : steps)
 					Stage(step);
 				// The full-screen blur sets alpha blend mode 1 around its blended upsample and leaves mode 0.
-				if (a_slot == 6 && r.frame.D(0x128) < 1.0f)
+				if (a_slot == 6 && r.frame.Mod(RE::ImageSpaceModData::kBlurRadius) < 1.0f)
 					ResetAlphaBlend();
 				// Get hit's base Render gives its blur (effect 10) its own flag, which stays for the full-screen blur's next draw of it.
 				if (a_slot == 7)
 					r.hitBlurDynamic = r.frame.getHitDynamic;
-				// Refraction's Render (AE 107744) clears the flags refraction geometry sets, which its IsActive reads.
-				if (a_slot == 1) {
-					g.refractionDrawn[0] = false;
-					g.refractionDrawn[1] = false;
-				}
+				if (a_slot == 1)
+					Frame::PostChain::ClearRefractionDrawn();
 			}
 		}
 	}
@@ -891,7 +886,6 @@ namespace RenderGraph::Engine::ImageSpace
 			g.eof = At<bool>(513299, 391055);
 			g.hdr = At<bool>(513463, 391301);
 			g.frameCounter = At<std::uint32_t>(525008, 411489);
-			g.refractionDrawn = At<bool>(528345, 415291);
 			g.underwater = At<std::int32_t>(513267, 391008);
 			for (std::uint64_t i = 0; i < 7; ++i) {
 				g.underwaterFog[i] = At<float>(528176 + i, 415121 + i);
@@ -923,7 +917,9 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto base = reinterpret_cast<std::uintptr_t>(CS_ENGINE_READ(ImageSpace, CapturePoint, RE::ImageSpaceManager::GetSingleton()));
 			if (!g.ready || !base)
 				return;
-			std::memcpy(a_in.data.data(), reinterpret_cast<const void*>(base + kDataFirst), sizeof(a_in.data));
+			const auto* data = reinterpret_cast<const RE::ImageSpaceData*>(base + kData);
+			static_cast<RE::ImageSpaceBaseData&>(a_in.base) = data->baseData;
+			std::memcpy(a_in.mod.data(), data->modData.data, sizeof(a_in.mod));
 			a_in.filmic = *g.filmic;
 			a_in.worldMap = *g.worldMap;
 			a_in.adaptOff = *g.adaptOff;
@@ -1081,8 +1077,7 @@ namespace RenderGraph::Engine::ImageSpace
 			f.slots = f.gameSlots;
 			if (globals::features::postProcessing.SkipsVanillaDoF())
 				f.slots &= static_cast<std::uint8_t>(~Frame::PostChain::kDepthOfFieldSlot);
-			// Refraction's IsActive returns this flag, which its geometry's draws set on the render side.
-			if (f.eof && G().refractionDrawn[1])
+			if (f.eof && Frame::PostChain::RefractionDrawn())
 				f.slots |= 1u << 1;
 			// CS's VL render, from the snapshot.
 			f.volumetric = VolumetricLightingPasses::NativeActive();

@@ -76,7 +76,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const bool* hdr = nullptr;                    // 391301
 			const std::uint32_t* frameCounter = nullptr;  // 411489
 			// The slot effects.
-			bool* refractionDrawn = nullptr;           // 415291 and 415292: refraction geometry was drawn; IsActive reads +1, Render clears both
 			const std::int32_t* underwater = nullptr;  // 391008: 1 or 2 under water, which picks the depth of field's underwater forms
 			// 415121 to 415127: the underwater fog the Fogged composites take. TESWaterSystem::Update writes them each update from the
 			// current water type: its colour times a colour multiplier the update keeps, the multiplier's w, then the fog far, near and amount.
@@ -97,8 +96,8 @@ namespace RenderGraph::Engine::ImageSpace
 		void ResolveGlobals();
 		inline constexpr float kDofEpsilon = 1.1920929e-07f;  // FLT_EPSILON
 
-		/** @brief ImageSpaceManager +0xC8 to +0x15C: the blended ImageSpace data (HDR, cinematic, tint, fade, blurs, DoF). */
-		inline constexpr std::uintptr_t kDataFirst = 0xC8, kDataEnd = 0x15C;
+		/** @brief ImageSpaceManager's RE::ImageSpaceData, the blended ImageSpace data. */
+		inline constexpr std::uintptr_t kData = 0xC8;
 
 		/**
 		* @brief The frame's inputs. Values only, no pointers. The game's part (GameInputs) comes from the snapshot. The rest is render state, read at A, B or the
@@ -118,8 +117,6 @@ namespace RenderGraph::Engine::ImageSpace
 			bool fullBlurAtLeast2 = false;        // the full-screen blur's camera test (Main::RenderWorld)
 			// The end-of-frame entry: Upscaling's call-site hook turns TAA on just before it.
 			bool taa = false;
-
-			float D(std::uintptr_t a_offset) const { return data[(a_offset - kDataFirst) / 4]; }
 		};
 
 		/** @brief CS's post state, kept between frames. */

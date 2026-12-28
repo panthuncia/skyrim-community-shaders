@@ -4,13 +4,23 @@
 #include "Snapshot/FrameSnapshot.h"
 
 #include "RE/B/BSLensFlareRenderData.h"
+#include "RE/I/ImageSpaceData.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 
 namespace RenderGraph::Engine::ImageSpace
 {
+	/** @brief The engine's ImageSpace values, comparable so that an unchanged block is recognised. They have no padding. */
+	struct ImageSpaceBase : RE::ImageSpaceBaseData
+	{
+		bool operator==(const ImageSpaceBase& a_other) const { return std::memcmp(this, &a_other, sizeof(*this)) == 0; }
+	};
+	static_assert(sizeof(ImageSpaceBase) == sizeof(RE::ImageSpaceBaseData));
+
 	/**
 	* @brief The game data the native post chain computes its ImageSpace effects from: the blended ImageSpace data, the effect
 	* selection the game decides (the end-of-frame slots), and the settings the formulas read. One function fills it
@@ -19,8 +29,10 @@ namespace RenderGraph::Engine::ImageSpace
 	struct GameInputs
 	{
 		bool read = false;  // the ImageSpace manager exists
-		// ImageSpaceManager +0xC8 to +0x15C: the blended ImageSpace data (HDR, cinematic, tint, fade, blurs, depth of field).
-		std::array<float, 37> data{};
+		// The blended ImageSpace data: the ImageSpace's own (HDR, cinematic, tint), and the modifiers' (fade, blurs, depth of field) up to
+		// the depth of field's mode, the last that is read.
+		ImageSpaceBase base{};
+		std::array<float, RE::ImageSpaceModData::kDOFMode + 1> mod{};
 		// HDR and adaptation settings (:Display), with the world map forms already picked.
 		bool filmic = false, worldMap = false, adaptOff = false, stopAt2 = false, menu = false;
 		float reinhardWhite = 0, filmicWhite = 0, saturationBoost = 0, contrastBoost = 0, brightnessBoost = 0, adaptSpeed = 0, adaptStrength = 0, bloomBoost = 0;
@@ -55,14 +67,14 @@ namespace RenderGraph::Engine::ImageSpace
 		bool fullBlurDynamic = false, fullBlurLegacy = false, getHitDynamic = false;
 		float getHitScale = 0, getHitAmount = 0, timer = 0;
 
-		/** @brief The ImageSpace data at the manager offset a_offset (+0xC8 to +0x158). */
-		float At(std::uintptr_t a_offset) const { return data[(a_offset - 0xC8) / 4]; }
+		/** @brief A modifier, by its RE::ImageSpaceModData index. */
+		float Mod(std::size_t a_index) const { return mod[a_index]; }
 
 		/** @brief Whether the depth of field's range may follow the depth in view (mode bit 7). Its composite then reads a coarse mip of SAO's camera depth. */
 		bool FocusFromDepth() const
 		{
 			const auto dynamic = [](float a_mode) { return (static_cast<std::uint64_t>(static_cast<std::int64_t>(a_mode)) & 0x80u) != 0; };
-			return dynamic(At(0x158)) || (underwaterData && dynamic(underwaterDof[3]));
+			return dynamic(Mod(RE::ImageSpaceModData::kDOFMode)) || (underwaterData && dynamic(underwaterDof[3]));
 		}
 
 		bool operator==(const GameInputs&) const = default;
