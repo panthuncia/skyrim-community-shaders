@@ -361,7 +361,7 @@ namespace SceneRenderer
 			NoPhase,   // it takes part in no phase
 			NotBound,  // the joins dropped its binding
 			Waiting,   // it waits (WaitReason)
-			Other,     // its layer partner, or a phase of the whole object
+			Other,     // a phase of the whole object
 			Count
 		};
 		struct SetStats

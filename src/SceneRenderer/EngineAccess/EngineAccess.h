@@ -208,7 +208,7 @@ namespace SceneRenderer::Engine
 	// NiAVObject::flags and the bits DCLF reads and writes.
 	constexpr std::size_t kObjectFlags = 0xF4;
 	constexpr std::uint32_t kFlagHidden = 1u << 0;        // kHidden (app-culled)
-	constexpr std::uint32_t kFlagFadedIn = 1u << 14;      // a fade node's: it has faded in once
+	constexpr std::uint32_t kFlagFadedIn = 1u << 14;      // a fade node's: its fade's target is in
 	constexpr std::uint32_t kFlagFadeSettled = 1u << 15;  // a fade node's: its fade no longer changes
 	constexpr std::uint32_t kFlagAccumulated = 1u << 26;  // kAccumulated: passed the last cull that reached it
 
