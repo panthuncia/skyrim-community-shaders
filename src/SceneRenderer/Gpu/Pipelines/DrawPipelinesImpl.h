@@ -185,11 +185,7 @@ namespace SceneRenderer
 			bool operator==(const ZPipelineKey&) const = default;
 		};
 		static_assert(std::has_unique_object_representations_v<ZPipelineKey>);
-		struct ZPipelineKeyHash
-		{
-			using is_avalanching = void;
-			std::uint64_t operator()(const ZPipelineKey& a_key) const noexcept { return ankerl::unordered_dense::detail::wyhash::hash(&a_key, sizeof(a_key)); }
-		};
+		using ZPipelineKeyHash = BytesHash<ZPipelineKey>;
 
 		inline void AddUsage(const SpirvReflection& a_module, bool a_pixel, RegisterUsage& a_usage)
 		{

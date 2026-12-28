@@ -84,11 +84,7 @@ namespace SceneRenderer
 		bool operator==(const ProgramDescriptors&) const = default;
 	};
 	static_assert(std::has_unique_object_representations_v<ProgramDescriptors>);
-	struct ProgramDescriptorsHash
-	{
-		using is_avalanching = void;
-		std::uint64_t operator()(const ProgramDescriptors& a_key) const noexcept { return ankerl::unordered_dense::detail::wyhash::hash(&a_key, sizeof(a_key)); }
-	};
+	using ProgramDescriptorsHash = BytesHash<ProgramDescriptors>;
 
 	/**
 	 * @brief A compiled stage's binary (SPIR-V or DXIL): immutable bytes shared with the stage cache's artifact, which owns the one copy.

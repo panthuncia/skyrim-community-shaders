@@ -311,11 +311,7 @@ namespace SceneRenderer
 	static_assert(DrawFamilyLaneSlotOf(Api::DrawFamily::TreeInstances).forwardFlags == ForwardPipelineKey::kForwardTreeLod,
 		"the TreeInstances family's lane slot is not ForwardPipelineKey::kForwardTreeLod");
 	static_assert(DrawFamilyLaneSlotOf(Api::DrawFamily::Grass).forwardFlags == 0, "the Grass family has no faces, so no forward key flags");
-	struct ForwardPipelineKeyHash
-	{
-		using is_avalanching = void;
-		std::uint64_t operator()(const ForwardPipelineKey& a_key) const noexcept { return ankerl::unordered_dense::detail::wyhash::hash(&a_key, sizeof(a_key)); }
-	};
+	using ForwardPipelineKeyHash = BytesHash<ForwardPipelineKey>;
 
 	/** @brief Render target and depth formats of the native main pass. */
 	struct TargetFormats

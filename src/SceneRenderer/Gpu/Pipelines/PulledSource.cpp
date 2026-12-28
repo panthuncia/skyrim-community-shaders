@@ -211,7 +211,7 @@ namespace SceneRenderer::PulledSource
 		std::string line;
 		auto fail = [&](const std::string& a_line) {
 			Result failed;
-			failed.error = std::format("{} line not understood: {}", rewrite.blockName, a_line);
+			failed.error = std::format("{} block, not understood: {}", rewrite.blockName, a_line);
 			return failed;
 		};
 		while (std::getline(in, line)) {
@@ -239,6 +239,8 @@ namespace SceneRenderer::PulledSource
 				out << line << "\n";
 			}
 		}
+		if (rewrite.inBlock)
+			return fail("the file ends inside it");
 		Result result;
 		result.source = out.str();
 		result.textures = rewrite.textures;
