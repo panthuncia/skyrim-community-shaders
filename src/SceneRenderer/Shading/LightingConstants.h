@@ -39,11 +39,11 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kVSWorld = VSVariable("World");
 	inline constexpr std::uint32_t kVSPreviousWorld = VSVariable("PreviousWorld");
 	inline constexpr std::uint32_t kVSLandBlendParams = VSVariable("LandBlendParams");  // MTLand, per object
-	inline constexpr std::uint32_t kVSTreeParams = VSVariable("TreeParams");       // TreeAnim wind, per object
+	inline constexpr std::uint32_t kVSTreeParams = VSVariable("TreeParams");            // TreeAnim wind, per object
 	inline constexpr std::uint32_t kVSWindTimers = VSVariable("WindTimers");
-	inline constexpr std::uint32_t kVSTextureProj = VSVariable("TextureProj");       // ProjectedUV, per object
-	inline constexpr std::uint32_t kVSLeftEyeCenter = VSVariable("LeftEyeCenter");     // first PerMaterial VS variable
-	inline constexpr std::uint32_t kVSTexcoordOffset = VSVariable("TexcoordOffset");   // the frame's, because texture transforms patch the rows
+	inline constexpr std::uint32_t kVSTextureProj = VSVariable("TextureProj");          // ProjectedUV, per object
+	inline constexpr std::uint32_t kVSLeftEyeCenter = VSVariable("LeftEyeCenter");      // first PerMaterial VS variable
+	inline constexpr std::uint32_t kVSTexcoordOffset = VSVariable("TexcoordOffset");    // the frame's, because texture transforms patch the rows
 	inline constexpr std::uint32_t kVSHighDetailRange = VSVariable("HighDetailRange");  // first PerTechnique VS variable
 	inline constexpr std::uint32_t kPSNumLights = PSVariable("NumLightNumShadowLight");
 	inline constexpr std::uint32_t kPSPointLightPosition = PSVariable("PointLightPosition");
@@ -54,9 +54,9 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kPSShadowLightMaskSelect = PSVariable("ShadowLightMaskSelect");
 	inline constexpr std::uint32_t kPSProjectedUVParams = PSVariable("ProjectedUVParams");  // ProjectedUV, per object: 12, 13 (colour), 14 (globals)
 	inline constexpr std::uint32_t kPSSSRParams = PSVariable("SSRParams");
-	inline constexpr std::uint32_t kPSFogColor = PSVariable("FogColor");      // first PerTechnique PS variable
+	inline constexpr std::uint32_t kPSFogColor = PSVariable("FogColor");          // first PerTechnique PS variable
 	inline constexpr std::uint32_t kPSLODTexParams = PSVariable("LODTexParams");  // first PerMaterial PS variable
-	inline constexpr std::uint32_t kPSIBLParams = PSVariable("IBLParams");     // read by no Lighting stage. A record keeps its first.
+	inline constexpr std::uint32_t kPSIBLParams = PSVariable("IBLParams");        // read by no Lighting stage. A record keeps its first.
 
 	constexpr std::uint64_t VariableBits(std::uint32_t a_first, std::uint32_t a_last)
 	{

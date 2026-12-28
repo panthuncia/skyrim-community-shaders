@@ -317,7 +317,8 @@ namespace DCLF
 			// "dclf:cull=off|frustum|occlusion" sets GPU culling's live mode.
 			if (command.rfind("dclf:cull=", 0) == 0) {
 				const std::string value = command.substr(10);
-				a_toggles.cullMode = value == "occlusion" ? SceneRenderer::CullMode::Occlusion : value == "frustum" ? SceneRenderer::CullMode::Frustum : SceneRenderer::CullMode::Off;
+				a_toggles.cullMode = value == "occlusion" ? SceneRenderer::CullMode::Occlusion : value == "frustum" ? SceneRenderer::CullMode::Frustum :
+				                                                                                                      SceneRenderer::CullMode::Off;
 				return true;
 			}
 			// "dclf:pipeline=auto|gpu|cpu" applies with the revision that carries it.

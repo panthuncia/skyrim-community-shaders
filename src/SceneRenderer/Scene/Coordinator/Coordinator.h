@@ -371,8 +371,8 @@ namespace SceneRenderer
 			// Objects out of the set although some phases are ready. A claim covers the whole object.
 			std::uint64_t partial = 0;
 			std::uint64_t publications = 0;
-			std::uint64_t patchedMember = 0;    // must be 0: the joins patched a member's binding (CommitSet keeps rebinds out)
-			std::uint64_t leftAfterCommit = 0;  // slots taken out of the commit's phases after it (LeaveSet)
+			std::uint64_t patchedMember = 0;                         // must be 0: the joins patched a member's binding (CommitSet keeps rebinds out)
+			std::uint64_t leftAfterCommit = 0;                       // slots taken out of the commit's phases after it (LeaveSet)
 			std::array<std::uint64_t, kSetWaitReasons> waitingBy{};  // by WaitReason
 			// Why a member left, by its commit's verdict.
 			std::array<std::uint64_t, static_cast<std::size_t>(LeaveCause::Count)> leftBy{};
