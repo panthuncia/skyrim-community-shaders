@@ -119,8 +119,6 @@ namespace SceneRenderer::Draws
 			std::uint64_t materialsWritten = 0, materialRowsWritten = 0;
 			std::uint32_t missingVertexConstants = 0, missingPixelConstants = 0;
 			std::uint32_t rowTableConflicts = 0, conflictMaterial = 0, conflictPipeline = 0;
-			// Region pairs that cannot draw, counted per resolution.
-			std::array<std::uint32_t, static_cast<std::size_t>(Skip::Count)> skipped{};
 			std::vector<std::uint32_t> missingTextures;
 			// Each re-resolved pair's verdict, applied in check order.
 			struct Verdict
@@ -191,8 +189,7 @@ namespace SceneRenderer::Draws
 			decltype(MainBody::decalCount)& decalCount = body.decalCount;
 			const bool colourBuilt = segmentIn[kAsyncColour] != nullptr;
 
-			std::array<std::array<std::uint64_t, kConstantBufferRegisters>, 2> frameVS{}, framePS{};
-			std::array<std::uint32_t, 2> frameVSBits{}, framePSBits{};  // the registers above that are bound (bit per register)
+			std::array<std::uint32_t, 2> frameVSBits{}, framePSBits{};  // per segment, the frame constant registers it supplies (bit per register)
 			std::vector<PipelineBlocks> pipelineBlocks;
 
 			void Reset();
@@ -360,22 +357,13 @@ namespace SceneRenderer::Draws
 
 	void MainBuild::FrameRegisters()
 	{
-		// An unsupplied frame slot stays zero, which the constants check rejects for any pipeline reading it.
-		frameVS = {};
-		framePS = {};
+		// The constants check rejects any pipeline that reads a register its segment does not supply.
 		frameVSBits = framePSBits = {};
 		for (std::size_t j = 0; j < segmentIn.size(); ++j) {
-			if (!segmentIn[j])
+			if (!segmentIn[j] || !segmentIn[j]->addresses.frameConstants)
 				continue;
-			const auto& segment = *segmentIn[j];
-			for (std::uint32_t slot = 0; slot < kConstantBufferRegisters; ++slot) {
-				if ((segment.vsFrameMask >> slot) & 1)
-					frameVS[j][slot] = segment.addresses.frameConstants + FrameSlotOffset(false, slot);
-				if ((segment.psFrameMask >> slot) & 1)
-					framePS[j][slot] = segment.addresses.frameConstants + FrameSlotOffset(true, slot);
-				frameVSBits[j] |= frameVS[j][slot] ? 1u << slot : 0u;
-				framePSBits[j] |= framePS[j][slot] ? 1u << slot : 0u;
-			}
+			frameVSBits[j] = segmentIn[j]->vsFrameMask;
+			framePSBits[j] = segmentIn[j]->psFrameMask;
 		}
 	}
 
@@ -508,8 +496,6 @@ namespace SceneRenderer::Draws
 				fmt::format("material slot {} with pipeline slot {}", a_work.conflictMaterial, a_work.conflictPipeline));
 			out.rowTableConflicts += a_work.rowTableConflicts;
 		}
-		for (std::size_t reason = 0; reason < body.skipped.size(); ++reason)
-			body.skipped[reason] += a_work.skipped[reason];
 		for (const std::uint32_t texture : a_work.missingTextures)
 			if (body.missingNext < body.missingTextures.size())
 				body.missingTextures[body.missingNext++] = texture;
@@ -1278,12 +1264,10 @@ namespace SceneRenderer::Draws
 				ResolvedBindings resolved;
 				ResolvePair(m, p, pipelineBlocks[p], rows.materials[m], resolved, verdict.registers, a_work);
 				if (resolved.skipReason != kNoSkip) {
-					// Counted once per resolution.
 					verdict.ok = false;
 					verdict.skip = resolved.skipReason;
 					if (resolved.skipReason == static_cast<std::uint32_t>(Skip::Texture))
 						a_work.missingTextures.push_back(resolved.missingTexture);
-					++a_work.skipped[resolved.skipReason];
 				} else {
 					verdict.slot = resolved.recordIndex;
 				}

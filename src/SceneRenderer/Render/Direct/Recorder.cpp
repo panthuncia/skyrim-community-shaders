@@ -614,22 +614,22 @@ namespace SceneRenderer::Direct
 		                                                                              0u;
 		if (!flag)
 			return;
-		const std::uint32_t before = a_context.drawn;
 		for (const CulledBatch* culled : a_batches) {
 			if (!culled || !culled->batch)
 				continue;
 			if (a_context.indirect && culled->hasRuns) {
-				RecordRuns(a_context, *culled, a_group);
+				RecordRuns(a_context, *culled, a_group);  // counts its own draws
 				continue;
 			}
+			const std::uint32_t before = a_context.drawn;
 			const ViewBatch& batch = *culled->batch;
 			for (std::uint32_t k = 0; k < culled->count; ++k) {
 				const std::uint32_t lane = culled->lanes[k];
 				if (FlagsOf(batch, lane) & flag)
 					DrawLane(a_context, batch, lane, culled->objectWords[k], MaskOf(*culled, k));
 			}
+			CountDrawn(a_context, a_context.drawn - before);
 		}
-		CountDrawn(a_context, a_context.drawn - before);
 	}
 
 	ForwardSortRow ForwardSortRowOf(const BindlessPlacement& a_row)
