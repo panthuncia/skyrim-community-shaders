@@ -1,6 +1,8 @@
 @echo off
 
 rem Usage: BuildRelease.bat [BUILD_PRESET] [CONFIGURE_PRESET]
+rem Without a preset it makes the optimized package with every diagnostic (ALL).
+rem BuildReleaseProfile.bat makes what players get.
 rem Configure runs automatically when build\<CONFIGURE_PRESET>\CMakeCache.txt
 rem is missing. CONFIGURE_PRESET defaults to BUILD_PRESET. One-click wrappers:
 rem BuildDev.bat, BuildDevFast.bat, BuildPR.bat, BuildDebug.bat.

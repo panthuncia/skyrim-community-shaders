@@ -182,15 +182,10 @@ jobs:
               shell: pwsh
               run: |
                   $aioDir = '${{ matrix.compiler.build-dir }}/aio'
-                  $runtimeDir = Join-Path $aioDir 'SKSE/Plugins/CommunityShaders/bin'
+                  # The runtimes that lie in package/, then those that CMake adds (cs_ship_runtime in CMakeLists.txt).
                   $required = @(
                     'amd_fidelityfx_dx12.dll',
                     'amd_fidelityfx_vk.dll',
-                    'dxcompiler.dll',
-                    'dxvk_d3d11.dll',
-                    'dxvk_dxgi.dll',
-                    'dxvk.license.txt',
-                    'fidelityfx.license.txt',
                     'libxess.dll',
                     'NvLowLatencyVk.dll',
                     'nvngx_dlss.dll',
@@ -200,25 +195,19 @@ jobs:
                     'sl.common.dll',
                     'sl.dlss.dll',
                     'sl.dlss_g.dll',
-                    'sl.fsr.dll',
-                    'sl.fsr_g.dll',
-                    'sl.interposer.dll',
                     'sl.pcl.dll',
                     'sl.reflex.dll',
-                    'sl.xess.dll',
-                    'streamline.license.txt',
-                    'xess.license.txt',
-                    'xess.third-party-programs.txt'
-                  )
+                    'streamline.license.txt'
+                  ) | ForEach-Object { "SKSE/Plugins/CommunityShaders/bin/$_" }
+                  $required += @(Get-Content '${{ matrix.compiler.build-dir }}/runtime_paths.txt')
+                  if ('SKSE/Plugins/CommunityShaders/D3D12/D3D12Core.dll' -notin $required) {
+                    throw 'The build has no D3D12 Agility SDK runtime'
+                  }
                   $missing = @($required | Where-Object {
-                    -not (Test-Path (Join-Path $runtimeDir $_) -PathType Leaf)
+                    -not (Test-Path (Join-Path $aioDir $_) -PathType Leaf)
                   })
                   if ($missing.Count -ne 0) {
                     throw "AIO is missing required runtimes: $($missing -join ', ')"
-                  }
-
-                  if (-not (Test-Path (Join-Path $aioDir 'SKSE/Plugins/CommunityShaders/D3D12/D3D12Core.dll') -PathType Leaf)) {
-                    throw 'AIO is missing the D3D12 Agility SDK runtime'
                   }
 
                   # The core package, which players install without the AIO. The PR preset makes none.
@@ -226,12 +215,11 @@ jobs:
                     $zip = [IO.Compression.ZipFile]::OpenRead($_.FullName)
                     $entries = $zip.Entries.FullName -replace '\\', '/'
                     $zip.Dispose()
-                    $files = @($required | ForEach-Object { "CommunityShaders/bin/$_" }) + @(
-                      'CommunityShaders.dll',
-                      'CommunityShadersCrashDump.exe',
-                      'CommunityShaders/D3D12/D3D12Core.dll'
+                    $files = $required + @(
+                      'SKSE/Plugins/CommunityShaders.dll',
+                      'SKSE/Plugins/CommunityShadersCrashDump.exe'
                     )
-                    $missing = @($files | Where-Object { "SKSE/Plugins/$_" -notin $entries })
+                    $missing = @($files | Where-Object { $_ -notin $entries })
                     if ($missing.Count -ne 0) {
                       throw "$($_.Name) is missing: $($missing -join ', ')"
                     }
