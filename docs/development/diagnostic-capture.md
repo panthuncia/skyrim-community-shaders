@@ -240,7 +240,8 @@ builds, size and upscaler changes, skipped epochs, long frames), `frames.csv` (t
 Nothing new runs in a crash handler. Each session leaves the note `CommunityShaders.session` beside the log and deletes it when it closes. A start
 that finds one looks for what that session left (`src/Diagnostics/Sections/Recovery.h`), and the menu offers "Package its logs". That zip has `logs/`, `shader-variants/`,
 `faults/` (dumps, hang reports, GPU files) and `cut-off/` (unfinished captures); `recovered` in its manifest says how the session ended. A dump is
-memory, so the profile path in it is not replaced.
+memory, so the profile path in it is not replaced. The kept logs and the unfinished captures are copied, and deleted only once the zip is whole:
+after a cancel or a failed zip the menu offers them again.
 
 ## Adding something to the zip
 

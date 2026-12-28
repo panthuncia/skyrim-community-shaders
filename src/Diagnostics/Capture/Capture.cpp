@@ -259,6 +259,9 @@ namespace Diagnostics::Capture
 			lastError = done->error;
 			Log(std::format("[Capture] {}: written to {}{}", done->id, Utf8(lastResult), lastError.empty() ? "" : " (" + lastError + ")"));
 			host.written(lastResult, lastError);
+			// Here and not on the worker: until this function took the session, a cancel could still delete the zip.
+			if (done->whenWhole && done->error.empty())
+				done->whenWhole();
 		}
 
 		void Refuse(std::string a_error)
@@ -449,7 +452,7 @@ namespace Diagnostics::Capture
 		Log(std::format("[Capture] armed for {:.0f} s{}", armedSeconds, a_immediate ? "" : "; it starts once the menu is closed"));
 	}
 
-	bool PackageFiles(std::string a_name, std::function<void(Writer&)> a_write)
+	bool PackageFiles(std::string a_name, std::function<void(Writer&)> a_write, std::function<void()> a_whenWhole)
 	{
 		if (phase.load(std::memory_order_relaxed) != Phase::Idle)
 			return false;
@@ -463,6 +466,7 @@ namespace Diagnostics::Capture
 		s->ended = true;
 		s->own = std::make_unique<Entry>(Section{ .name = std::move(a_name), .stage = Stage::Finish }, std::make_unique<FilesSection>(std::move(a_write)));
 		s->sections.push_back({ .entry = s->own.get(), .state = Running::State::Ready });
+		s->whenWhole = std::move(a_whenWhole);
 		session = std::move(s);
 		StartPackaging();
 		return true;

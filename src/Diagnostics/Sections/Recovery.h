@@ -38,12 +38,15 @@ namespace Diagnostics::Sections::Recovery
 	/** @brief The process is ended on purpose, without the exit handlers. */
 	void EndedWell();
 
-	/** @brief What the menu offers, until it is packaged or discarded. Render thread. */
+	/** @brief What the menu offers, until its zip is whole or it is discarded. Render thread. */
 	std::optional<End> Offered();
 
-	/** @brief Packages it as a capture. False when a capture runs. Render thread. */
+	/**
+	 * @brief Packages it as a capture. What the zip holds is discarded once the zip is whole; after a cancel or a failure it is still
+	 * offered. False when a capture runs. Render thread.
+	 */
 	bool Package();
 
-	/** @brief Forgets it and deletes the cut-off captures. The fault files stay. Render thread. */
+	/** @brief Forgets it and deletes the kept logs and the cut-off captures. The fault files stay. Render thread. */
 	void Discard();
 }
