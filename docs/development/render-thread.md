@@ -53,7 +53,7 @@ render thread is **parked**:
 | A loading screen                                                               | the thread that runs it                          |
 | A movie                                                                        | the movie's thread                               |
 
-A park happens when the route changes, or as the game closes, and lasts at most one render. It is the only time the threads wait for each other. Code that needs "the thread that renders now" asks
+A park happens when the route changes, or as the game closes, and lasts at most one render. Several threads can ask at once, and each waits for the frame's end (`Native/ParkGate.h`). It is the only time the threads wait for each other. Code that needs "the thread that renders now" asks
 `FrameAnchors::IsRenderOwner()`.
 
 **Lockstep** (the "Multithreaded engine" setting off, or `CS_ORG_NATIVE_LOCKSTEP`): there is no render thread. The game thread runs both halves in order, without

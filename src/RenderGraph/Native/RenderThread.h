@@ -94,7 +94,9 @@ namespace RenderGraph::Engine::Native::RenderThread
 
 	/**
 	* @brief A producer that renders on its own thread: the render thread finishes its frame and stops until the next routed publish.
-	* Returns at once on the render thread, before it exists, or while parked.
+	* Returns at once on the render thread, before it exists, or while it stands. Several threads may ask at once: each waits until the
+	* frame has ended (ParkGate). It keeps the render thread away, not another producer. Hold no lock that a render
+	* takes.
 	*/
 	void Park();
 
