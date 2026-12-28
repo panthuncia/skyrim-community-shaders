@@ -175,7 +175,7 @@ struct CloudMaps::Impl
 	};
 	// The work waiting for a commit, by manager, oldest first. Work whose steps a registration does not hold yet waits for the
 	// one that does. Each commit runs at most one update per manager, so one update's steps never mix with another's in a run.
-	std::map<std::string, std::deque<Queued>> queues;
+	std::map<std::string, std::deque<Queued>, std::less<>> queues;
 	// Each manager's updates committed to a run so far.
 	std::map<std::string, std::uint64_t, std::less<>> committed;
 
@@ -633,6 +633,14 @@ std::uint64_t CloudMaps::Committed(std::string_view a_owner) const
 		return 0;
 	const auto found = impl->committed.find(a_owner);
 	return found == impl->committed.end() ? 0 : found->second;
+}
+
+bool CloudMaps::Idle(std::string_view a_owner) const
+{
+	if (!impl)
+		return true;
+	const auto found = impl->queues.find(a_owner);
+	return found == impl->queues.end() || found->second.empty();
 }
 
 void CloudMaps::EndFrame()

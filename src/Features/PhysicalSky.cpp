@@ -892,5 +892,8 @@ void PhysicalSky::Prepass()
 			volHistoryFrameDim = float2{};
 			cloudAmbientValid = false;
 		}
+	} else if (IsActive() && VolumetricCloudsEnabled()) {
+		// The sky waits for the cloud noise (CloudInputsReady), so the noise's steps must reach the render graph while it is off.
+		CloudMaps::Get().EndFrame();
 	}
 }
