@@ -1,8 +1,8 @@
 // The shadow masks' draws computed from the shadow lights' values (Shadows/Native/LightSet.h). Render thread.
-// The engine functions this follows (AE 1.6.1170, SE 1.5.97): the world's masks 0x1414cd6a0 / 0x1412e3b80, a menu scene's masks
-// 0x140972f70 / 0x1408d2d70, BSUtilityShader::SetupTechnique 0x1414fa160 / 0x14130df90 and SetupGeometry 0x1414fae40 / 0x14130ec70,
-// the mask textures 0x1414fbab0 / 0x14130f960, the mask projections 0x1414fbd30 / 0x14130fbe0, the descriptors 0x1415221e0 and
-// 0x141522260 / 0x141334900 and 0x141334970.
+// The engine functions this follows (AE 1.6.1170, SE 1.5.97): the world's masks AE 107141 / SE 100423, a menu scene's masks
+// AE 52728 / SE 51856, BSUtilityShader::SetupTechnique AE 107759 / SE 100976 and SetupGeometry AE 107762 / SE 100979,
+// the mask textures AE 107763 / SE 100980, the mask projections AE 107764 / SE 100981, the descriptors AE 109050 and
+// AE 109051 / SE 101730 and SE 101731.
 
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
@@ -49,11 +49,11 @@ namespace DCLF::Features::ShadowMask::Native
 		}
 
 		// Read-only constants of the setup (the same values on both runtimes).
-		constexpr float kSplitCount = 4.0f;             // DAT_141ac07b0 / DAT_141867188, the int 4: EndSplitDistances.y, StartSplitDistances.w
-		constexpr float kNearParam = 1.0e8f;            // DAT_1418af8b0 / DAT_141667cd0: ShadowLightParam.z for a light with +0x63 clear
-		constexpr float kBiasFactor = 0.00025f;         // DAT_141ac1d48 / DAT_141868784
-		constexpr float kSecondBiasAe = 8.333334e-05f;  // AE DAT_141ac1d44: SE multiplies kBiasFactor by kThird instead
-		constexpr float kThird = 0.33333334f;           // SE DAT_1415d6764
+		constexpr float kSplitCount = 4.0f;             // AE 255253 / SE 305513, the int 4: EndSplitDistances.y, StartSplitDistances.w
+		constexpr float kNearParam = 1.0e8f;            // AE 208217 / SE 262344: ShadowLightParam.z for a light with +0x63 clear
+		constexpr float kBiasFactor = 0.00025f;         // AE 255329 / SE 305660
+		constexpr float kSecondBiasAe = 8.333334e-05f;  // AE 255328: SE multiplies kBiasFactor by kThird instead
+		constexpr float kThird = 0.33333334f;           // SE 247774
 
 		// The rows of PS b0 and PS b2 (Utility.hlsl's packoffsets).
 		constexpr std::uint32_t kVPOSOffset = 0, kShadowSampleParam = 1, kEndSplits = 2, kStartSplits = 3, kFocusFade = 4;
@@ -96,7 +96,7 @@ namespace DCLF::Features::ShadowMask::Native
 		}
 
 		/**
-		 * @brief FUN_141522260 (AE 109051): the pixel descriptor of a mask technique, with the filter's bits at 17-20. SE and
+		 * @brief AE 109051: the pixel descriptor of a mask technique, with the filter's bits at 17-20. SE and
 		 * AE 1.6 read the filter global as a mask: bits 0-2 set bits 17-19. AE 1.7 reads it as a number: 1-4 set bit 17, 18,
 		 * 19 or 20, and any other value sets none.
 		 */
@@ -137,7 +137,7 @@ namespace DCLF::Features::ShadowMask::Native
 		}
 
 		/**
-		 * @brief A light map's projection less the position adjustment (FUN_1414fbd30): the matrix with its translation row moved by
+		 * @brief A light map's projection less the position adjustment (AE 107764): the matrix with its translation row moved by
 		 * a_adjust, transposed. a_rows gets the transpose's first a_count rows. The sums keep the engine's order.
 		 */
 		void Projection(const float* a_m, const RE::NiPoint3& a_adjust, bool a_cascade, float (*a_rows)[4], std::uint32_t a_count)
@@ -254,7 +254,7 @@ namespace DCLF::Features::ShadowMask::Native
 					// are not read.
 					adjust = *a_menuEye;
 				} else {
-					// The snapshot's main camera, which RenderShadowMasks would set (SetCameraData, the current camera). FUN_1414fbd30 takes a
+					// The snapshot's main camera, which RenderShadowMasks would set (SetCameraData, the current camera). AE 107764 takes a
 					// lighting offset off it while the scene's shadows are off, when the world has no masks.
 					const auto& eye = Snapshot::FrameCamera::Main().data.CameraPosAdjust;
 					adjust = { eye.x, eye.y, eye.z };
@@ -289,7 +289,7 @@ namespace DCLF::Features::ShadowMask::Native
 					return false;
 				}
 				writeTable = reinterpret_cast<const std::uint32_t*>(REL::Offset(a_view == View::World ? Address::kWorldBlend : Address::kMenuBlend).address());
-				// FUN_1414cec50: focus shadows when the scene's shadows are on and a focus target is listed.
+				// AE 107156: focus shadows when the scene's shadows are on and a focus target is listed.
 				focusTargets = a_settings.focusTargets;
 				focusCount = a_settings.focusCount;
 				focusFade = a_settings.focusFade;
@@ -307,7 +307,7 @@ namespace DCLF::Features::ShadowMask::Native
 			// FocusShadowFadeParam, one per focus target, for every technique.
 			for (std::uint32_t i = 0; i < a_frame.focusCount; ++i)
 				rows[kFocusFade][i] = a_frame.focusFade[i];
-			// FUN_1414fa160 (AE 107759) takes the Poisson radius for filters 2 and 3, and on AE 1.7 for 4 as well.
+			// AE 107759 takes the Poisson radius for filters 2 and 3, and on AE 1.7 for 4 as well.
 			const bool poisson = a_frame.filterMode - 2u < (Util::Runtime::Running() == Util::Runtime::Game::Ae17104 ? 3u : 2u);
 			if (!(a_technique & 0x200000u)) {
 				rows[kEndSplits][0] = a_slice;
@@ -355,7 +355,7 @@ namespace DCLF::Features::ShadowMask::Native
 		{
 			auto* rows = a_c.psGeometry;
 			const auto& descriptors = a_light.descriptors;
-			// FUN_1414fbd30: a light that is neither a frustum nor a paraboloid light has a map per cascade, each a 4x3.
+			// AE 107764: a light that is neither a frustum nor a paraboloid light has a map per cascade, each a 4x3.
 			const bool cascades = a_light.kind == LightKind::Directional;
 			if (cascades) {
 				const auto count = (std::min)(a_light.maps, 3u);
@@ -488,7 +488,7 @@ namespace DCLF::Features::ShadowMask::Native
 			std::array<ID3D11ShaderResourceView*, kSlots> views{};
 			views[2] = Unwrap(depths[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].depthSRV);
 			views[4] = Unwrap(depths[target].depthSRV);
-			// FUN_1414fbab0: a light that draws focus shadows binds kSHADOWMAPS, which holds the focus maps from slice 4, at t6.
+			// AE 107763: a light that draws focus shadows binds kSHADOWMAPS, which holds the focus maps from slice 4, at t6.
 			const bool focus = a_light.drawFocusShadows && (technique & 0x100u);
 			if (focus)
 				views[kFocusMapSlot] = Unwrap(depths[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS].depthSRV);

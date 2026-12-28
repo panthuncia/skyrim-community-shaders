@@ -26,7 +26,7 @@ namespace DCLF::Portals
 		Kind kind = Kind::Camera;
 		std::uint32_t frame = 0;
 		std::uint64_t generation = 0, roomsGeneration = 0;
-		// Not the accumulation process's sphere and plane. FUN_141519d20 sets those per shadow-map descriptor, so an accumulation consumer supplies its own.
+		// Not the accumulation process's sphere and plane. AE 108602 sets those per shadow-map descriptor, so an accumulation consumer supplies its own.
 		std::array<float, 4> walkSphere{}, walkPlane{};
 		bool strict = false, bothSides = true;
 		std::vector<std::uint32_t> programs;
@@ -41,7 +41,7 @@ namespace DCLF::Portals
 		// The main walk's graph copy, for the render side's walk at the drawn camera (PortalViews::WalkCopy). Null in a light's context
 		// and without a graph.
 		std::shared_ptr<const GraphCopy> graph;
-		// The crossed portals' shared nodes, which its visibility map holds with an empty frustum (Traverse, 0x1414a4804). Identities only, never dereferenced.
+		// The crossed portals' shared nodes, which its visibility map holds with an empty frustum (Traverse, AE 106378+0x624). Identities only, never dereferenced.
 		std::vector<const void*> sharedNodes;
 	};
 	using ContextHold = std::shared_ptr<const Context>;

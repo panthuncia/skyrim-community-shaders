@@ -1,4 +1,4 @@
-// Main::RenderWorld (AE 1.6.1170 0x1414cdaa0, SE 1.5.97 0x1412e3ec0), driven by CS. See RenderWorld.h.
+// Main::RenderWorld (AE 107142, SE 100424), driven by CS. See RenderWorld.h.
 
 #include "Features/DrawcallLimitFix/Native/RenderWorld.h"
 
@@ -84,7 +84,7 @@ namespace RenderGraph::Engine::Native
 				DCLF::Features::Forward::NativeBlendedDraw();
 				DCLF::Features::Precipitation::NativePrecipitation();
 			}
-			// The post-resolve's last batch, RenderBatches(0x5C006072): the sun glare over everything drawn so far (AE 0x1414b3390).
+			// The post-resolve's last batch, RenderBatches(0x5C006072): the sun glare over everything drawn so far (AE 106584).
 			// First person draws it in RenderFirstPersonView instead.
 			if (!a_firstPerson) {
 				const WorldPass::Scope glare(WorldPass::Point::SunGlare);

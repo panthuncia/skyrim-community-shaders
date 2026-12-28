@@ -304,7 +304,7 @@ namespace SceneRenderer::Draws
 			}
 		}
 
-		/** @brief Imports the engine's refraction normals (kREFRACTION_NORMALS), bound as RT0 for group 5 by FUN_1414b4860.
+		/** @brief Imports the engine's refraction normals (kREFRACTION_NORMALS), bound as RT0 for group 5 by AE 106599.
 		 * Without them DCLF draws no refraction. */
 		void ImportRefractionNormals(Resources& a_state)
 		{
@@ -1187,7 +1187,7 @@ namespace SceneRenderer
 
 	bool IndirectDraws::Impl::ImportViewDepthTarget(ViewKind a_kind)
 	{
-		// A DepthTarget view, such as first person's kPOST_ZPREPASS_COPY (FUN_1414cb6d0): the slot CS's target set declared for it, which
+		// A DepthTarget view, such as first person's kPOST_ZPREPASS_COPY (AE 107129): the slot CS's target set declared for it, which
 		// stays the same for the session and follows the target's versions. The renderer's table is not read: a resize rewrites it.
 		namespace Targets = RenderGraph::Engine::Targets;
 		constexpr auto kDepth = Targets::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY);

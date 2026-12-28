@@ -332,7 +332,7 @@ namespace DCLF
 		std::erase_if(focusFlags, gone);
 		std::erase_if(lightRooms, gone);
 		std::uint32_t kept = 0, slot = 0, mask = 0;
-		// focusFound mirrors the engine's 0x14338c912.
+		// focusFound mirrors the engine's AE 415041.
 		const bool focusOn = Global<std::uint8_t>(Engine::Address::kFocusShadows) != 0 && Global<std::uint32_t>(Engine::Address::kFocusTargetCount) != 0;
 		bool focusFound = false;
 		if (!Global<std::uint8_t>(Engine::Address::kSunOff) && runtime.sunShadowDirLight) {
@@ -364,7 +364,7 @@ namespace DCLF
 		const bool history = Features::Portals::History::Active();
 		std::vector<Candidate> noted;
 		NoteFirstSeen(runtime.activeShadowLights);
-		// A light that passed the tests: the engine walks it here (FUN_1414a2530) and leaves the walk's edge flags on the shapes.
+		// A light that passed the tests: the engine walks it here (AE 106342) and leaves the walk's edge flags on the shapes.
 		const auto keepLight = [&](const RE::BSShadowLight* light, std::uint32_t a_order, bool a_seen) {
 			PortalViews::Get().CommitLightWalk();
 			const auto& rooms = lightRooms.at(light);

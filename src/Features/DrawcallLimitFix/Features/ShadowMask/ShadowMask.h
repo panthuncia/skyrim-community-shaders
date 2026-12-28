@@ -116,7 +116,7 @@ namespace DCLF::Features::ShadowMask
 			std::string& a_why, const RE::NiPoint3* a_menuEye = nullptr);
 
 		/**
-		 * @brief FUN_1415221e0: the vertex descriptor of a raw Utility technique (the technique less 0x2B). a_sceneShadows: the scene's
+		 * @brief AE 109050: the vertex descriptor of a raw Utility technique (the technique less 0x2B). a_sceneShadows: the scene's
 		 * shadows are on (MaskSettings::sceneShadows), which only a mask technique depends on.
 		 */
 		std::uint32_t VertexDescriptorOf(std::uint32_t a_raw, bool a_sceneShadows = false);

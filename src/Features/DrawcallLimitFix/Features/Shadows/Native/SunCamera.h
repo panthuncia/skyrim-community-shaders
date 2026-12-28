@@ -1,6 +1,6 @@
 #pragma once
 
-// A port of BSShadowDirectionalLight::UpdateCamera (vtable slot 0x10; AE 0x141512230, SE 0x1413251c0). It sets up the sun's
+// A port of BSShadowDirectionalLight::UpdateCamera (vtable slot 0x10; AE 108496, SE 101499). It sets up the sun's
 // shadow cascades for a view camera: the smoothed sun direction, the full-frustum camera and its culling planes, each cascade's
 // split distances, camera, texel snapping, clip planes, viewport and accumulator. It writes the same fields the engine's function
 // writes, in place, and returns what it returns.

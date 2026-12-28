@@ -355,7 +355,7 @@ namespace SceneRenderer
 		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::Capture);
 		SupplyFixedBlocks(a_out);
 		// The forward epoch draws at the blended draw, which the post-resolve (SE 99939, AE 106584) runs right after writing the per-frame
-		// block with flag 4 (AE 0x140e45680): FrameParams.z is 1 there. Lighting's forward stage needs it for fog and fade. The colour
+		// block with flag 4 (AE 77258): FrameParams.z is 1 there. Lighting's forward stage needs it for fog and fade. The colour
 		// epoch's Lighting is all deferred, so it does not notice. A constant: no bound block is read.
 		if (auto& perFrame = a_out.ps[kPerFrameVertexRegister]; !a_depthOnly && perFrame.size() >= kFrameParamsZOffset + sizeof(float))
 			std::memcpy(perFrame.data() + kFrameParamsZOffset, &kBlendedFrameParamsZ, sizeof(float));

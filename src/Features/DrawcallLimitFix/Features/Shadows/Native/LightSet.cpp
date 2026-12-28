@@ -105,7 +105,7 @@ namespace DCLF::Features::Shadows::Native
 		}
 		out.descriptors = ReadDescriptors(a_light);
 		if (out.drawFocusShadows) {
-			// FUN_1414fbd30 projects one focus descriptor per focus target.
+			// AE 107764 projects one focus descriptor per focus target.
 			const auto count = (std::min)(SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount), 4u);
 			const auto& focus = data.focusShadowmapDescriptors;
 			out.focus.resize(count);

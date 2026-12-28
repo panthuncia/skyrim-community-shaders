@@ -23,7 +23,7 @@ namespace DCLF::Features::Fades
 	namespace
 	{
 		/**
-		 * @brief Placement snaps. FUN_14147aa20, called from the cell attach, sets a fade node's fade, snap radius and last visible frame.
+		 * @brief Placement snaps. AE 105493, called from the cell attach, sets a fade node's fade, snap radius and last visible frame.
 		 * A root listed before its snap must be reseeded from the node.
 		 */
 		// No wake needed, because the snap's cell attach already wakes the pass.

@@ -239,7 +239,7 @@ namespace SceneRenderer::Direct
 			}
 		}
 
-		/** @brief ViewCull.hlsli's ViewCullParabolicMask (FUN_14151a1e0). Keep its sqrt, subtraction order and strict comparisons. */
+		/** @brief ViewCull.hlsli's ViewCullParabolicMask (AE 108609). Keep its sqrt, subtraction order and strict comparisons. */
 		std::uint32_t ParabolicSphereMask(const float a_bound[4], const std::array<float, 4>& a_sphere, const std::array<float, 4>& a_plane, bool a_bothSides)
 		{
 			const float dx = a_bound[0] - a_sphere[0], dy = a_bound[1] - a_sphere[1], dz = a_bound[2] - a_sphere[2];

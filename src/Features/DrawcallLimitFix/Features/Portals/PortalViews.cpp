@@ -1,6 +1,6 @@
 // Portal and occluder programs for the main camera and the shadow lights, built on the game thread.
 // Each function names the engine function it ports (AE 1.6.1170). The arithmetic keeps the engine's grouping wherever it decides
-// a comparison, so results match bit for bit.
+// a comparison, so that the results can match the engine's to the last bit on AE.
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Utils/Clocks.h"
@@ -80,7 +80,10 @@ namespace DCLF
 			return visible;
 		}
 
-		/** @brief Runs a program: a_test(token, set) answers each test. */
+		/**
+		 * @brief Runs a program: a_test(token, set) answers each test. One that reaches no verdict, because it loops or jumps past its
+		 * end, counts as visible: the walk then opens the portal, which draws more and hides nothing.
+		 */
 		template <class F>
 		bool RunProgram(const PortalModel::Program& a_program, F&& a_test)
 		{
@@ -99,7 +102,7 @@ namespace DCLF
 			return true;
 		}
 
-		/** @brief FUN_140e19490 / FUN_140e1a030: a quickhull of eight integer points, evaluated in float. */
+		/** @brief AE 76219 / AE 76226: a quickhull of eight integer points, evaluated in float. */
 		struct Hull
 		{
 			struct Node
@@ -193,7 +196,7 @@ namespace DCLF
 			}
 		};
 
-		// The box's faces (0x1419d2680): two triangles each; the plane is the first three, the quad (t0, t1, t2, t5).
+		// The box's faces, in the engine's order: two triangles each; the plane is the first three, the quad (t0, t1, t2, t5).
 		constexpr std::array<std::array<std::uint32_t, 6>, 6> kBoxFaces{ { { 0, 1, 2, 0, 2, 3 }, { 5, 1, 0, 5, 0, 4 }, { 3, 2, 6, 3, 6, 7 }, { 6, 5, 4, 4, 6, 7 },
 			{ 0, 3, 7, 0, 7, 4 }, { 2, 1, 5, 2, 5, 6 } } };
 
@@ -262,7 +265,7 @@ namespace DCLF
 			sharedPrograms = std::move(programs);
 			sharedNodes = std::move(nodes);
 		}
-		// The always-render list grows as the graph's pending list (+0x78) moves into it (FUN_140e15490), when a reference touches two
+		// The always-render list grows as the graph's pending list (+0x78) moves into it (AE 76141), when a reference touches two
 		// or more portals as it is placed.
 		const auto* children = At<const void* const*>(a_graph, kGraphAlwaysRender);
 		const std::uint32_t count = children ? At<std::uint32_t>(a_graph, kGraphAlwaysRenderCount) : 0;
@@ -282,9 +285,9 @@ namespace DCLF
 
 	void PortalViews::BuildShared()
 	{
-		// DrawWorld_BuildSceneLists (AE 0x14064c3e0) and ShadowSceneNode::OnVisible (0x1414a05c0) go through every portal of each popped
-		// room. The first time a shared node comes up, BuildSharedCompoundFrustum (0x1414a4a70) puts its frustum in the visibility map, and
-		// BSPortalSharedNode::OnVisible (0x140e24740) culls the node's children through it in the process's cull mode. A shared node that
+		// DrawWorld_BuildSceneLists (AE 36643+0x7c0) and ShadowSceneNode::OnVisible (AE 106322+0x210) go through every portal of each popped
+		// room. The first time a shared node comes up, BuildSharedCompoundFrustum (AE 106379) puts its frustum in the visibility map, and
+		// BSPortalSharedNode::OnVisible (AE 76448) culls the node's children through it in the process's cull mode. A shared node that
 		// no popped room has a portal to is never culled into, so its children are not drawn.
 		frame.shared.resize(sharedNodes.size());
 		frame.sharedReached.assign(sharedNodes.size(), 0);
@@ -317,7 +320,7 @@ namespace DCLF
 
 	void PortalViews::CopyMasked(Program& a_out, const Program& a_parent, const void* a_portal)
 	{
-		// FUN_140e33740: a set the portal lies wholly inside with no edge clipped is turned off for the child room.
+		// AE 76838: a set the portal lies wholly inside with no edge clipped is turned off for the child room.
 		PortalModel::CopyMasked(a_out, a_parent, [&](const PlaneSet& a_set) {
 			const bool inside = PortalVsSetEdges(a_portal, a_set);
 			const auto& f = edgeFlags[a_portal];
@@ -327,7 +330,7 @@ namespace DCLF
 
 	PortalViews::Quad PortalViews::Corners(const void* a_object) const
 	{
-		// BSPortal::sub (0x140e230c0): A = hx * column 0, B = hy * column 2.
+		// BSPortal::sub (AE 76426): A = hx * column 0, B = hy * column 2.
 		const auto* a_quad = Obj(a_object);
 		const float cx = At<float>(a_quad, kShapeCentre), cy = At<float>(a_quad, kShapeCentre + 4), cz = At<float>(a_quad, kShapeCentre + 8);
 		const float hx = At<float>(a_quad, kShapeHalfX), hy = At<float>(a_quad, kShapeHalfY);
@@ -340,7 +343,7 @@ namespace DCLF
 
 	PortalViews::PlaneSet PortalViews::PortalPlanes(const void* a_quad, const Vec3& a_eye)
 	{
-		// FUN_140e233b0: the quad's plane, then its four edges through the camera. Slot 1 is the zero plane, off, and clipped edges are off.
+		// AE 76429: the quad's plane, then its four edges through the camera. Slot 1 is the zero plane, off, and clipped edges are off.
 		const auto c = Corners(a_quad);
 		PlaneSet out;
 		out.mask = 0x3F;
@@ -374,7 +377,7 @@ namespace DCLF
 
 	void PortalViews::AddPortal(Program& a_program, const void* a_portal)
 	{
-		// FUN_140e32710: a portal test against the portal's planes from the camera, all six on (off within 5 units of its plane).
+		// AE 76829: a portal test against the portal's planes from the camera, all six on (off within 5 units of its plane).
 		const auto c = Corners(a_portal);
 		const auto p = PlaneFromPoints(c[0].x, c[0].y, c[0].z, c[1].x, c[1].y, c[1].z, c[2].x, c[2].y, c[2].z);
 		const std::uint32_t s = a_program.freePlane;
@@ -388,7 +391,7 @@ namespace DCLF
 
 	void PortalViews::AddPlane(Program& a_program, const void* a_plane)
 	{
-		// FUN_140e32a40: an occlusion plane, or with an accepted neighbour on the same side the linked pair.
+		// AE 76832: an occlusion plane, or with an accepted neighbour on the same side the linked pair.
 		const void* links[4];
 		for (std::size_t i = 0; i < 4; ++i)
 			links[i] = At<const void*>(Obj(a_plane), kPlaneLinks[i]);
@@ -437,7 +440,7 @@ namespace DCLF
 
 	bool PortalViews::AddBox(Program& a_program, const void* a_box)
 	{
-		// FUN_140e32fe0: OR(not wholly inside set 0, not wholly inside set 1); both sets copied, counted only when the box is valid.
+		// AE 76833: OR(not wholly inside set 0, not wholly inside set 1); both sets copied, counted only when the box is valid.
 		auto& scratch = boxes[a_box];
 		const bool ok = BoxSilhouette(a_box, scratch);
 		const std::uint32_t s = a_program.freePlane;
@@ -462,7 +465,7 @@ namespace DCLF
 
 	void PortalViews::AddOccluderTop(Program& a_program, const void* a_occluder, bool& a_needOpen)
 	{
-		// FUN_140e32920: an occluder of the start room's or unbound space's frustum, opening the AND on the first one used.
+		// AE 76831: an occluder of the start room's or unbound space's frustum, opening the AND on the first one used.
 		auto& state = states[a_occluder];
 		if (!Plane(a_occluder)) {
 			bool ok = false;
@@ -507,7 +510,7 @@ namespace DCLF
 
 	void PortalViews::AddOccluderRoom(Program& a_program, const void* a_occluder, const Program* a_parent)
 	{
-		// FUN_140e32860: an occluder of a room reached through a portal. A plane counts only once accepted this frame, and nothing in
+		// AE 76830: an occluder of a room reached through a portal. A plane counts only once accepted this frame, and nothing in
 		// the walk accepts one, so only graph planes accepted at Build take part.
 		if (!Plane(a_occluder)) {
 			bool ok = false;
@@ -535,7 +538,7 @@ namespace DCLF
 
 	bool PortalViews::QuadVsSet(const PlaneSet& a_set, const Quad& a_quad, Flags& a_flags)
 	{
-		// FUN_140e164e0: whether the quad meets the frustum, and which edges are clipped (written unless wholly outside a plane).
+		// AE 76164: whether the quad meets the frustum, and which edges are clipped (written unless wholly outside a plane).
 		std::array<std::uint32_t, 4> outside{};
 		for (std::uint32_t p = 0; p < 6; ++p) {
 			if (!((a_set.mask >> p) & 1))
@@ -585,7 +588,7 @@ namespace DCLF
 					return true;
 			}
 		}
-		// FUN_140e16390 on the diagonals against the side planes.
+		// AE 76163 on the diagonals against the side planes.
 		const auto crosses = [&](const Vec3& a, const Vec3& b, const std::array<float, 4>& pl) {
 			const float den2 = (pl[0] * (b.x - a.x) + pl[1] * (b.y - a.y)) + pl[2] * (b.z - a.z);
 			if (den2 == 0.0f)
@@ -607,7 +610,7 @@ namespace DCLF
 
 	bool PortalViews::AllCornersInside(const Quad& a_quad, const PlaneSet& a_set)
 	{
-		// FUN_140e23cf0.
+		// AE 76435.
 		for (std::uint32_t p = 0; p < 6; ++p)
 			if ((a_set.mask >> p) & 1)
 				for (const auto& c : a_quad)
@@ -618,7 +621,7 @@ namespace DCLF
 
 	bool PortalViews::PortalVsSetEdges(const void* a_portal, const PlaneSet& a_set)
 	{
-		// FUN_140e23a50: false when the portal is wholly outside a plane; the edge flags from the corners' outside masks.
+		// AE 76434: false when the portal is wholly outside a plane; the edge flags from the corners' outside masks.
 		const auto c = Corners(a_portal);
 		std::array<std::uint32_t, 4> m{};
 		bool result = true;
@@ -644,7 +647,7 @@ namespace DCLF
 
 	bool PortalViews::WithinFrustumDistFirst(const void* a_quad, const PlaneSet& a_planes, const Vec3& a_eye)
 	{
-		// BSOcclusionPlane::WithinFrustumDistFirst (0x140e23e10). A camera within 5 units of a portal's plane and over it sees the portal.
+		// BSOcclusionPlane::WithinFrustumDistFirst (AE 76436). A camera within 5 units of a portal's plane and over it sees the portal.
 		const auto c = Corners(a_quad);
 		const auto p = PlaneFromPoints(c[0].x, c[0].y, c[0].z, c[1].x, c[1].y, c[1].z, c[2].x, c[2].y, c[2].z);
 		const float dP = ((a_eye.x * p[0] + a_eye.y * p[1]) + a_eye.z * p[2]) - p[3];
@@ -674,8 +677,8 @@ namespace DCLF
 
 	bool PortalViews::PlaneJudged(const void* a_plane)
 	{
-		// FUN_1414a8ba0, HighActorCuller::Operate's occluder test, which judges every untested graph occluder before Main::Update's walk.
-		// It tests the eye-relative corners (FUN_140e23920) and takes a one-sided plane only with the eye behind it (FUN_140e242d0).
+		// AE 106433, HighActorCuller::Operate's occluder test, which judges every untested graph occluder before Main::Update's walk.
+		// It tests the eye-relative corners (AE 76433) and takes a one-sided plane only with the eye behind it (AE 76438).
 		const auto c = Corners(a_plane);
 		const auto& e = camera.eye;
 		Quad relative;
@@ -690,7 +693,7 @@ namespace DCLF
 
 	bool PortalViews::TestQuadProgram(const Program& a_program, const void* a_quad)
 	{
-		// FUN_140e322e0: the program run on a quad (portal tests write its edge flags).
+		// AE 76822: the program run on a quad (portal tests write its edge flags).
 		if (a_program.freeOp == 0)
 			return true;
 		const auto corners = Corners(a_quad);
@@ -701,7 +704,7 @@ namespace DCLF
 
 	bool PortalViews::TestShapeProgram(const Program& a_program, const void* a_box) const
 	{
-		// FUN_140e32400: the program run on a box's bound shape (its WithinFrustum, vfunc 0x29, and CompletelyWithinFrustum, 0x2A).
+		// AE 76823: the program run on a box's bound shape (its WithinFrustum, vfunc 0x29, and CompletelyWithinFrustum, 0x2A).
 		const void* shape = At<const void*>(Obj(a_box), kBoxBound);
 		if (a_program.freeOp == 0 || !shape)
 			return true;
@@ -712,7 +715,7 @@ namespace DCLF
 
 	bool PortalViews::BoxInView(const void* a_box) const
 	{
-		// FUN_140e21750: false with the camera inside, wholly outside a view plane, or with no overlap on the box's axes.
+		// AE 76410: false with the camera inside, wholly outside a view plane, or with no overlap on the box's axes.
 		const auto* box = Obj(a_box);
 		const void* shape = At<const void*>(box, kBoxBound);
 		const RE::NiPoint3 eye{ camera.eye.x, camera.eye.y, camera.eye.z };
@@ -756,7 +759,7 @@ namespace DCLF
 
 	bool PortalViews::BoxSilhouette(const void* a_box, BoxScratch& a_scratch)
 	{
-		// FUN_140e21090: cached while the box's state is set this frame. Else the silhouette planes from the projected corners' hull.
+		// AE 76408: cached while the box's state is set this frame. Else the silhouette planes from the projected corners' hull.
 		if (const auto it = states.find(a_box); it != states.end() && it->second != 0)
 			return it->second == 1;
 		const auto k = BoxCorners(Obj(a_box));
@@ -769,7 +772,7 @@ namespace DCLF
 		const float nearDistance = At<float>(cam, kCameraFrustum + 0x10);
 		float x = 0.0f, y = 0.0f;
 		const auto project = [&](const V& p) {
-			// FUN_140d2c5b0 (WorldPtToScreen): on failure x, y keep the last corner's.
+			// AE 70639 (WorldPtToScreen): on failure x, y keep the last corner's.
 			const float w = std::abs(((p.x * m[12] + p.y * m[13]) + p.z * m[14]) + m[15]);
 			if (w <= 1e-5f)
 				return;
@@ -827,7 +830,7 @@ namespace DCLF
 
 	bool PortalViews::BoxRefine(const void* a_box, BoxScratch& a_scratch) const
 	{
-		// FUN_140e22220: the silhouette edges the camera-relative frustum clips taken off; valid when a back face meets it.
+		// AE 76413: the silhouette edges the camera-relative frustum clips taken off; valid when a back face meets it.
 		const auto& g = camera.relative;
 		const auto k = BoxCorners(Obj(a_box));
 		std::array<V, 8> rel{};
@@ -875,7 +878,7 @@ namespace DCLF
 
 	void PortalViews::Walk(const void* a_graph, const void* a_startRoom, bool a_isFirst)
 	{
-		// FUN_1414a41e0: a FIFO over the rooms from the start (or unbound space), each portal crossed once.
+		// AE 106378: a FIFO over the rooms from the start (or unbound space), each portal crossed once.
 		if (a_isFirst)
 			frame.visibleUnbound = false;
 		if (dump.active)
@@ -1102,7 +1105,7 @@ namespace DCLF
 
 	void PortalViews::Build()
 	{
-		// FUN_1401a43c0 at the game camera, as the engine walks: its rooms answer the engine's questions (Main::IsRoomVisible,
+		// AE 13408 at the game camera, as the engine walks: its rooms answer the engine's questions (Main::IsRoomVisible,
 		// SharesRoom, the shared nodes). The render side walks the graph's copy again
 		// at the drawn camera (PortalViews::WalkCopy).
 		DCLF_ZONE("CS.DCLF.PortalViews");
@@ -1210,7 +1213,7 @@ namespace DCLF
 			copyMs = Util::TicksToMs(Util::ClockTicks() - copyStart);
 		}
 		crossed.clear();
-		states.clear();  // FUN_1401a4a00, before the walk
+		states.clear();  // AE 13409, before the walk
 		boxes.clear();
 		nearPoint = SetCamera(cam);
 		if (dump.active)
@@ -1221,7 +1224,7 @@ namespace DCLF
 
 	RE::NiPoint3 PortalViews::SetCamera(const std::byte* a_camera)
 	{
-		// The process's planes (NiCullingProcess::SetFrustum through the camera) and FUN_140e16f70's camera-relative copy.
+		// The process's planes (NiCullingProcess::SetFrustum through the camera) and AE 76165's camera-relative copy.
 		camera.camera = a_camera;
 		const auto& world = *reinterpret_cast<const RE::NiTransform*>(a_camera + kCameraRotation);
 		const auto& frustum = *reinterpret_cast<const RE::NiFrustum*>(a_camera + kCameraFrustum);
@@ -1332,7 +1335,7 @@ namespace DCLF
 
 	void PortalViews::WalkFrom(const void* a_graph, const RE::NiPoint3& a_nearPoint)
 	{
-		// Judge the graph's planes before the walk, as the actor culler does (FUN_1414a8ba0). A linked pair needs its neighbour accepted.
+		// Judge the graph's planes before the walk, as the actor culler does (AE 106433). A linked pair needs its neighbour accepted.
 		Each(a_graph, kGraphOccluders, [&](const void* a_occluder) {
 			if (a_occluder && Plane(a_occluder))
 				states[a_occluder] = PlaneJudged(a_occluder) ? 1 : 2;
@@ -1374,7 +1377,7 @@ namespace DCLF
 
 	bool PortalViews::ParabolicVisible(const Parabolic& a_parabolic, const void* a_portal)
 	{
-		// TestBaseVisibility2 (0x14151a120) uses the portal's sphere. Outside the light's sphere culls. With +0x30200 set, the light's
+		// TestBaseVisibility2 (AE 108607) uses the portal's sphere. Outside the light's sphere culls. With +0x30200 set, the light's
 		// second hemisphere, every sphere inside is seen.
 		const float cx = At<float>(a_portal, kShapeCentre), cy = At<float>(a_portal, kShapeCentre + 4), cz = At<float>(a_portal, kShapeCentre + 8);
 		const float hx = At<float>(a_portal, kShapeHalfX), hy = At<float>(a_portal, kShapeHalfY);
@@ -1392,7 +1395,7 @@ namespace DCLF
 
 	void PortalViews::WalkLight(const void* a_light, LightRooms& a_rooms)
 	{
-		// FUN_1414a2530 for a shadow light (vfunc 0x18 true).
+		// AE 106342 for a shadow light (vfunc 0x18 true).
 		const auto* sceneNode = Global<const std::byte*>(Engine::Address::kShadowSceneNode);
 		const void* graph = sceneNode ? At<const void*>(sceneNode, kSceneNodeGraph) : nullptr;
 		const std::uint32_t roomCount = graph ? At<std::uint32_t>(graph, kGraphRoomCount) : 0;
@@ -1406,7 +1409,7 @@ namespace DCLF
 		}
 		if (!niLight)
 			return;
-		// FUN_141509a00 (hidden, or faded under 0.05) and FUN_141509520 (on an object node) walk nothing.
+		// AE 108285 (hidden, or faded under 0.05) and AE 108281 (on an object node) walk nothing.
 		if ((At<std::uint32_t>(niLight, 0xF4) & 1) || 0.05f > At<float>(niLight, 0x134) || At<const void*>(a_light, 0x130))
 			return;
 		const auto* rooms = At<const void* const*>(graph, kGraphRooms);
@@ -1415,7 +1418,7 @@ namespace DCLF
 		const float radius = At<float>(niLight, 0x128);
 		a_rooms.rooms.clear();
 		if (!At<std::uint8_t>(a_light, 0x47)) {
-			// Not portal-strict: unbound space, and every room whose bound meets the light's sphere (FUN_141509080, FUN_140e14120).
+			// Not portal-strict: unbound space, and every room whose bound meets the light's sphere (AE 108279, AE 76118).
 			a_rooms.visibleUnbound = true;
 			const RE::NiBound bound{ { position.x, position.y, position.z }, radius };
 			for (std::uint32_t i = 0; i < roomCount; ++i)
@@ -1425,8 +1428,8 @@ namespace DCLF
 			a_rooms.walk = kLightBounds;
 			return;
 		}
-		// The light's room process camera (+0x128 -> +0x18). Before the engine has made one, use what FUN_1414a6400 would, the NiCamera
-		// constructor's (FUN_140d2afa0, then FUN_140d2c910 at identity).
+		// The light's room process camera (+0x128 -> +0x18). Before the engine has made one, use what AE 106400 would, the NiCamera
+		// constructor's (AE 70624, then AE 70641 at identity).
 		{
 			auto* bytes = lightCamera.data();
 			const auto* roomProcess = At<const std::byte*>(a_light, 0x128);
@@ -1445,7 +1448,7 @@ namespace DCLF
 			std::memcpy(bytes + kCameraEye, &world.translate, sizeof(world.translate));
 		}
 		const auto& r = world.rotate.entry;
-		// FUN_141519d20: the plane through the light along its camera's forward (the rotation's first column).
+		// AE 108602: the plane through the light along its camera's forward (the rotation's first column).
 		const auto* lightProcess = At<const std::byte*>(a_light, 0x128);
 		const Parabolic sphere{ position, radius, { r[0][0], r[1][0], r[2][0], (position.y * r[1][0] + r[0][0] * position.x) + position.z * r[2][0] },
 			lightProcess && At<std::uint64_t>(lightProcess, 0x30200) != 0 };
@@ -1557,7 +1560,7 @@ namespace DCLF
 			for (std::uint32_t k = 0; k < sharedCount; ++k)
 				entries[1 + roomCount + k].program = frame.sharedReached[k] ? &frame.shared[k] : nullptr;
 			// The always-render children: ShadowSceneNode::OnVisible culls them last, with the list process's frustum cleared once it has
-			// gone through a popped room (0x1414a0629, 0x1414a0760), else with unbound space's still in place.
+			// gone through a popped room (AE 106322+0x279, AE 106322+0x3b0), else with unbound space's still in place.
 			static const Program kViewOnly{};
 			auto& last = entries[count - 1];
 			last.program = frame.accumulated.empty() ? &frame.unbound : &kViewOnly;
@@ -1691,7 +1694,7 @@ namespace DCLF
 
 	bool PortalViews::VisibleSet::Visible(const void* a_key) const
 	{
-		// Main::IsRoomVisible (0x140649f20). True for no node, a non-room key or no entry. A shared node is held if its portal's
+		// Main::IsRoomVisible (AE 36618). True for no node, a non-room key or no entry. A shared node is held if its portal's
 		// entrance or exit room is (+0x140 -> +0x118, +0x120).
 		if (!a_key || !graph)
 			return true;

@@ -60,7 +60,7 @@ namespace DCLF::Portals
 		bool IsPortal(const void* a_plane) const;
 		/** @brief A multibound shape's class. */
 		PortalShapes::Ports::Bound BoundOf(const void* a_shape) const;
-		/** @brief BSMultiBoundRoom::QPointWithin (0x140e08ce0): the room's multibound, or one joined to it, holds the point. */
+		/** @brief BSMultiBoundRoom::QPointWithin (AE 75890): the room's multibound, or one joined to it, holds the point. */
 		bool RoomHolds(const void* a_room, const float a_point[3]) const;
 
 		std::size_t Objects() const { return objects.size(); }

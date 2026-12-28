@@ -3,9 +3,9 @@
 // bookkeeping and lists the light's views, then DrawLightMaps captures them for the shadow epoch and clears the slices. The
 // first runs on the game side right after the caster selection, into the light set
 // (Native/LightSet.h), the second on the render side.
-// Ports of BSShadowDirectionalLight::Render (AE 0x141511d60, SE 0x141324c30), BSShadowFrustumLight::Render (AE 0x14151aac0,
-// SE 0x14132d040), BSShadowParabolicLight::Render (AE 0x14151bd10, SE 0x14132e4e0) and BSShadowLight::RenderShadowmap (AE 0x1414f0cf0,
-// SE 0x141305610).
+// Ports of BSShadowDirectionalLight::Render (AE 108489, SE 101495), BSShadowFrustumLight::Render (AE 108616,
+// SE 101613), BSShadowParabolicLight::Render (AE 108627, SE 101624) and BSShadowLight::RenderShadowmap (AE 107604,
+// SE 100820).
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/Engine.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/ShadowEngineAddresses.h"

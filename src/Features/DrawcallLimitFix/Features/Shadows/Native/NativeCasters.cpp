@@ -1,6 +1,6 @@
 // The frame's shadow light selection and shadow maps (see NativeCasters.h). Ports of Main::CalculateAndDrawShadowCasterLights
-// (AE 0x1414cbb90, SE 0x1412e2660 with its sun part 0x1412e2e10), CalculateActiveShadowCasterLights (AE 0x1414cc570, SE 0x1412e2f60; its
-// loop is LightSelection's) and Main::RenderShadowMaps (AE 0x1414cbff0, SE 0x1412e2a60).
+// (AE 107132, SE 100414 with its sun part SE 100418), CalculateActiveShadowCasterLights (AE 107137, SE 100419; its
+// loop is LightSelection's) and Main::RenderShadowMaps (AE 107133, SE 100415).
 // Of those functions' work only what DCLF or the game reads is here: DCLF draws every shadow view from its own tables, so no light's
 // casters are culled or registered, and the main camera's scene lists are neither built nor registered. The game-visible effects of the
 // main culls are Snapshot/SideEffects.h's. The selection and the shadow maps' bookkeeping run in the game half and hand the render side
@@ -50,12 +50,12 @@ namespace DCLF::Features::Shadows::Native
 
 		// The selection's globals (AE address).
 		std::uint32_t& LightCount() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowLightCount); }
-		std::uint32_t& MaskCounter() { return Global<std::uint32_t>(528092, 415037); }  // 0x14338c908: the next mask index
+		std::uint32_t& MaskCounter() { return Global<std::uint32_t>(528092, 415037); }  // AE 415037: the next mask index
 		std::uint32_t& InsideMask() { return SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kShadowInsideMask); }
-		std::uint8_t& FocusFound() { return Global<std::uint8_t>(528096, 415041); }                 // 0x14338c912
-		std::uint32_t& KeptLights() { return Global<std::uint32_t>(528090, 415035); }               // 0x14338c900: gLastFrameEnabledShadowCasterLightCount
-		RE::BSShadowLight*& LastFocusHost() { return Global<RE::BSShadowLight*>(528315, 415267); }  // 0x1433dcfb8
-		std::uint8_t& LensFlaresOn() { return Global<std::uint8_t>(513349, 391128); }               // 0x142033658: lens flares are on
+		std::uint8_t& FocusFound() { return Global<std::uint8_t>(528096, 415041); }               
+		std::uint32_t& KeptLights() { return Global<std::uint32_t>(528090, 415035); }               // AE 415035: gLastFrameEnabledShadowCasterLightCount
+		RE::BSShadowLight*& LastFocusHost() { return Global<RE::BSShadowLight*>(528315, 415267); }
+		std::uint8_t& LensFlaresOn() { return Global<std::uint8_t>(513349, 391128); }               // AE 391128: lens flares are on
 		RE::ShadowSceneNode* SceneNode() { return SceneRenderer::Engine::Global<RE::ShadowSceneNode*>(SceneRenderer::Engine::Address::kShadowSceneNode); }
 
 		constexpr std::uint32_t kMemoryContext = 0x1D;  // the TLS memory context the shadow lights' Render runs under
@@ -71,7 +71,7 @@ namespace DCLF::Features::Shadows::Native
 
 		using AfterFullFrustumFn = void (*)(RE::ShadowSceneNode*, void*);
 
-		/** @brief FUN_1414a4030 (AE 106367): every shadowLightsAccum slot emptied, its light's mask index reset. */
+		/** @brief AE 106367: every shadowLightsAccum slot emptied, its light's mask index reset. */
 		void ResetAccumulated(RE::ShadowSceneNode& a_node)
 		{
 			auto& accumulated = a_node.GetRuntimeData().shadowLightsAccum;
@@ -83,7 +83,7 @@ namespace DCLF::Features::Shadows::Native
 			}
 		}
 
-		/** @brief FUN_1414a3fb0 (AE 106365): a_light into a_slots slots from a_first. A light it displaces loses its mask index. */
+		/** @brief AE 106365: a_light into a_slots slots from a_first. A light it displaces loses its mask index. */
 		void Keep(RE::ShadowSceneNode& a_node, RE::BSShadowLight* a_light, std::uint32_t a_first, std::uint32_t a_slots)
 		{
 			auto& accumulated = a_node.GetRuntimeData().shadowLightsAccum;
@@ -185,7 +185,7 @@ namespace DCLF::Features::Shadows::Native
 	void PlaceKeptLights(RE::ShadowSceneNode& a_node)
 	{
 		// CalculateActiveShadowCasterLights places each kept shadow light again every frame (ShadowSceneNode::UpdateLight, SE 99708,
-		// AE 106342, called at AE 0x1414cc7c9): PlaceShadowLight walks the portal graph from the light and rewrites its rooms (+0xD8),
+		// AE 106342, called at AE 107137+0x259): PlaceShadowLight walks the portal graph from the light and rewrites its rooms (+0xD8),
 		// portals (+0xF0) and shared nodes (+0x108), and the rooms' light lists. Light Limit Fix's room flags read those lists, so
 		// without this a light keeps the rooms its add found, which depend on load order (a light added while the graph had no rooms
 		// is not placed at all).
@@ -278,7 +278,7 @@ namespace DCLF::Features::Shadows::Native
 				CS_ENGINE_READ_MARK(ShadowLights, CapturePoint);
 				const std::uint32_t before = index;
 				auto& captured = set->lights.emplace_back(Engine::PrepareLightMaps(*light, index));
-				// The selection queues a kept light with lens flare data for the gather (AE 0x1414cec70).
+				// The selection queues a kept light with lens flare data for the gather (AE 107157).
 				if (lensFlares)
 					captured.lensFlare = light->lensFlareData;
 				const auto kept = std::ranges::find(selection->locals, light, &LightSelection::Selected::light);

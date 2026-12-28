@@ -208,7 +208,7 @@ namespace SceneRenderer::Draws
 		bool sharedLightZeroed = false;
 		// Copies of the main pass's frame buffers, filled by the commit from the registered frame data. Replaced whole because the revision producer reads them.
 		org::async::PublishedValue<const std::vector<FrameBuffer>> frameBuffers;
-		// Reflection: DCLF's depth, cleared per face. First person: kPOST_ZPREPASS_COPY, which FUN_1414cb6d0 binds as its pass's depth.
+		// Reflection: DCLF's depth, cleared per face. First person: kPOST_ZPREPASS_COPY, which AE 107129 binds as its pass's depth.
 		std::shared_ptr<org::PixelBuffer> depth;
 		FrameAnchors::Texture target;
 		ID3D11Texture2D* targetTexture = nullptr;

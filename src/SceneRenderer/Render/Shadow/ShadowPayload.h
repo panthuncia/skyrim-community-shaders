@@ -67,7 +67,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t frameNumber = 0;
 		std::array<bool, kShadowModeCount> modeUsed{};
 		std::array<ModeRasterStates, kShadowModeCount> modeRasterStates{};
-		// The sun's full-frustum processes as the engine's full-frustum cull (FUN_141511f30) just used them.
+		// The sun's full-frustum processes as the engine's full-frustum cull (AE 108492) just used them.
 		// An object whose entry is outside all of them is never a candidate for the sun's cascade culls.
 		std::vector<SunEntryProcess> sunEntryProcesses;
 		ResourceAddresses addresses{};

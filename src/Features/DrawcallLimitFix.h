@@ -125,7 +125,7 @@ struct DrawcallLimitFix : Feature
 	 */
 	void AfterOpaquePass();
 	/**
-	 * @brief The main pass's membrane group (FUN_1414b3d50): after the opaque pass, the blended decals and the deferred composite, before
+	 * @brief The main pass's membrane group (AE 106587): after the opaque pass, the blended decals and the deferred composite, before
 	 * the water. DCLF draws the world's membrane passes here. Render thread, inside Main::RenderWorld.
 	 */
 	void DrawMembranes();
@@ -253,7 +253,7 @@ private:
 		};
 
 		/**
-		 * @brief Main::Update's first call (AE 0x140645ea0 +0x3E) on the main thread, before the frame's job lists start: a detour on
+		 * @brief Main::Update's first call (AE 36564 +0x3E) on the main thread, before the frame's job lists start: a detour on
 		 * the function it calls (SE 68163 / AE 69510), its only caller, so plugins' hooks on the call stay outside it.
 		 * The one point every reader sees in the same frame, so the owned roots' kAccumulated writes and fade write-backs go here.
 		 */
@@ -263,7 +263,7 @@ private:
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Without Skylighting, Main::Draw's call of Precipitation::RenderOcclusion (AE FUN_1404076c0, SE FUN_1403ae920). Never called: DCLF draws the mask. */
+		/** @brief Without Skylighting, Main::Draw's call of Precipitation::RenderOcclusion (AE 26175). Never called: DCLF draws the mask. */
 		struct Main_Precipitation_RenderOcclusion
 		{
 			static void thunk();

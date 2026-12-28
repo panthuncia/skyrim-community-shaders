@@ -68,7 +68,7 @@ namespace SceneRenderer::Draws
 	static_assert(kShadowPerFrameOffset % 256 == 0 && kShadowViewSlotBytes % 256 == 0 && kShadowFrameRecordOffset % 256 == 0 &&
 				  kShadowArenaBlocksOffset % 256 == 0 && kShadowZeroBlockBytes % 256 == 0);
 	// Depth targets: [0] cascades and spot lights, [1] point and focus lights, [2] the volumetric copy of each cascade, which
-	// draws only batch group 15 (FUN_1414b44f0). [3] is depth target 10 as Skylighting swaps it in, [4] the precipitation mask.
+	// draws only batch group 15 (AE 106592). [3] is depth target 10 as Skylighting swaps it in, [4] the precipitation mask.
 	constexpr std::uint32_t kShadowLightTarget = 1;
 	constexpr std::uint32_t kFirstOcclusionTarget = 3;
 	constexpr std::uint32_t kShadowDepthTargets = kFirstOcclusionTarget + kOcclusionViews;
@@ -678,13 +678,13 @@ namespace SceneRenderer::Draws
 	// Skylighting's occlusion size test. A bound radius <= 32 draws nothing.
 	constexpr std::uint32_t kCullMinRadius = 0x2000;
 	// Occlusion maps drop occluders under a fade root that OnVisible stops at, matching Precipitation::SetupMask's cull.
-	// Set while the engine's fades are on (0x142032dfd).
+	// Set while the engine's fades are on (AE 390866).
 	constexpr std::uint32_t kCullFadeOnVisible = 0x4000;
 	// A sun caster whose bound projects to fewer texels than the threshold draws nothing.
 	// DCLF is the only source of those casters, so a culled one casts no shadow at all.
 	constexpr std::uint32_t kCullMinTexels = 0x8000;
 	// A point light hemisphere (BSParabolicCullingProcess), tested against the light's sphere and plane instead of frustum corners.
-	// Follows FUN_14151a1e0's codes (ParabolicSphereMask).
+	// Follows AE 108609's codes (ParabolicSphereMask).
 	constexpr std::uint32_t kCullParabolic = 0x80000;
 	constexpr std::uint32_t kCullParabolicBack = 0x100000;
 	constexpr std::uint32_t kCullParabolicBothSides = 0x200000;
