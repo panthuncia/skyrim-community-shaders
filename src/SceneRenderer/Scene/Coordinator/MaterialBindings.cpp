@@ -56,6 +56,9 @@ namespace SceneRenderer::Scene
 			}
 			mb.arrived[a_reply.view] = std::move(a_reply.binding);
 		});
+		// The null bindings are published with the import context that any answer needs, so after the drain every answer taken finds them.
+		// Bind needs them to tell a cube slot from a flat one.
+		TakeFixedBindings();
 		for (const std::uint32_t slot : waiting)
 			ResolveMaterialBinding(slot);
 		mb.arrived.clear();
