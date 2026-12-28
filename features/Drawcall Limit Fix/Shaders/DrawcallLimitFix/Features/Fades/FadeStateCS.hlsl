@@ -40,7 +40,7 @@ static const uint kFadeRootMapHiddenShift = 18;
 static const uint kFadeEventHeaderWords = 4;
 static const uint kFadeEventWords = 8;  // FadeRecords.h, FadeEvent
 
-// The main camera's cull test for the root, as Process1 (AE 0x140e28390) makes it before OnVisible, through DCLF's portal programs.
+// The main camera's cull test for the root, as Process1 (AE 76553) makes it before OnVisible, through DCLF's portal programs.
 static const uint kFadeRootAlwaysDraw = 1u << 20;
 static const uint kFadeRootPreprocessed = 1u << 21;
 static const uint kFadeRootPreprocessHidden = 1u << 22;
@@ -280,7 +280,7 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 			} else {
 				query.Bound.w = PortalRadiusWithMargin(query.Bound.w, LatchCullEye(latch, LatchOffset).w);
 				query.Program = program;
-				query.Flags = ((root.Bits & kFadeRootAlwaysDraw) != 0u ? 1u << 11 : 0u) | ((root.Bits & kFadeRootPreprocessed) != 0u ? 1u << 12 : 0u) | ((root.Bits & kFadeRootPreprocessHidden) != 0u ? 1u << 20 : 0u);
+				query.Flags = ((root.Bits & kFadeRootAlwaysDraw) != 0u ? kPortalNodeAlwaysDraw : 0u) | ((root.Bits & kFadeRootPreprocessed) != 0u ? kPortalNodePreprocessed : 0u) | ((root.Bits & kFadeRootPreprocessHidden) != 0u ? kPortalNodeNotVisible : 0u);
 			}
 		}
 	}

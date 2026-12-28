@@ -35,11 +35,23 @@ namespace DCLF::PortalShapes
 	constexpr std::size_t kCameraRotation = 0x7C, kCameraEye = 0xA0, kCameraWorldToCam = 0x110, kCameraFrustum = 0x150,
 						  kCameraViewport = 0x174;
 
+	// A BSLight: whether portals bound it, its NiLight, the culling process its walk runs, and the object node it hangs on.
+	constexpr std::size_t kLightPortalStrict = 0x47, kLightNiLight = 0x48, kLightProcess = 0x128, kLightObjectNode = 0x130;
+	// Its NiLight: the node flags (bit 0 hidden), the radius and the fade.
+	constexpr std::size_t kNiLightFlags = 0xF4, kNiLightRadius = 0x128, kNiLightFade = 0x134;
+	// A culling process: its camera, and the second accumulator a two-sided paraboloid fills.
+	constexpr std::size_t kProcessCamera = 0x18, kProcessBackAccumulator = 0x30200;
+	constexpr std::size_t kFrustumNear = 0x10;       // NiFrustum::fNear
+	constexpr float kLightWalkMinFade = 0.05f;       // a dimmer light walks no rooms
+	constexpr std::uint32_t kMaxParentOps = 25;      // a child room starts without its parent's program when that holds more
+
 	// A light's room process camera, as the NiCamera constructor (AE 70624) and AE 70641 at identity leave it. Nothing updates it after.
 	constexpr float kLightWorldToCam[16]{ 0.0f, 0.0f, 2.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f, -2.0f, 1.0f, 0.0f, 0.0f, 0.0f };
 	constexpr float kLightFrustum[6]{ -0.5f, 0.5f, 0.5f, -0.5f, 1.0f, 2.0f };
 	constexpr float kLightViewport[4]{ 0.0f, 1.0f, 1.0f, 0.0f };
 
+	using PortalBytecode::kAccept;
+	using PortalBytecode::kReject;
 	using PortalModel::Dist;
 	using PortalModel::IsOpen;
 	using PortalModel::IsTest;

@@ -28,6 +28,6 @@ cbuffer PortalBatchConstants : register(b0)
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	ByteAddressBuffer programs = ResourceDescriptorHeap[latch.Load(LatchOffset + kLatchPortalPrograms)];
 	const int verdict = PortalTest(programs, query.Program, query.Bound.xyz, query.Bound.w,
-		(query.Flags & (1u << 11)) != 0, (query.Flags & (1u << 12)) != 0, (query.Flags & (1u << 20)) != 0);
+		(query.Flags & kPortalNodeAlwaysDraw) != 0, (query.Flags & kPortalNodePreprocessed) != 0, (query.Flags & kPortalNodeNotVisible) != 0);
 	results[query.Destination] = uint2(query.Generation, asuint(verdict));
 }

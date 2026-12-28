@@ -90,8 +90,8 @@ namespace DCLF
 			std::uint32_t i = a_program.firstOp;
 			for (std::uint32_t guard = 0; guard < 4096 && i < a_program.ops.size(); ++guard) {
 				const std::uint32_t t = a_program.ops[i].word;
-				if (t == 2 || t == 3)
-					return t == 2;
+				if (t == kAccept || t == kReject)
+					return t == kAccept;
 				bool result = false;
 				if (IsTest(t) && i + 1 < a_program.ops.size()) {
 					const std::uint32_t s = a_program.ops[i + 1].word;
@@ -1025,8 +1025,8 @@ namespace DCLF
 		auto& g = frame.rooms[found];
 		const Program& f = ProgramAt(a_parent, a_parentUnbound);
 		Reset(g);
-		// The operator limit: a parent of 26 operators or more is dropped (the child then skips the view test).
-		const Program* parent = f.freeOp <= 0x19 ? &f : nullptr;
+		// The operator limit: a parent past it is dropped (the child then skips the view test).
+		const Program* parent = f.freeOp <= kMaxParentOps ? &f : nullptr;
 		const bool andOpen = (parent && parent->freeOp != 0) || occluders != 0;
 		if (andOpen)
 			Emit(g, kAnd);
@@ -1399,7 +1399,7 @@ namespace DCLF
 		const auto* sceneNode = Global<const std::byte*>(Engine::Address::kShadowSceneNode);
 		const void* graph = sceneNode ? At<const void*>(sceneNode, kSceneNodeGraph) : nullptr;
 		const std::uint32_t roomCount = graph ? At<std::uint32_t>(graph, kGraphRoomCount) : 0;
-		const auto* niLight = At<const std::byte*>(a_light, 0x48);
+		const auto* niLight = At<const std::byte*>(a_light, kLightNiLight);
 		a_rooms.walk = kLightUntouched;
 		a_rooms.context.reset();
 		lightFlagsPending = false;
@@ -1409,15 +1409,15 @@ namespace DCLF
 		}
 		if (!niLight)
 			return;
-		// AE 108285 (hidden, or faded under 0.05) and AE 108281 (on an object node) walk nothing.
-		if ((At<std::uint32_t>(niLight, 0xF4) & 1) || 0.05f > At<float>(niLight, 0x134) || At<const void*>(a_light, 0x130))
+		// AE 108285 (hidden, or faded out) and AE 108281 (on an object node) walk nothing.
+		if ((At<std::uint32_t>(niLight, kNiLightFlags) & 1) || kLightWalkMinFade > At<float>(niLight, kNiLightFade) || At<const void*>(a_light, kLightObjectNode))
 			return;
 		const auto* rooms = At<const void* const*>(graph, kGraphRooms);
 		const auto& world = *reinterpret_cast<const RE::NiTransform*>(niLight + kCameraRotation);
 		const Vec3 position{ world.translate.x, world.translate.y, world.translate.z };
-		const float radius = At<float>(niLight, 0x128);
+		const float radius = At<float>(niLight, kNiLightRadius);
 		a_rooms.rooms.clear();
-		if (!At<std::uint8_t>(a_light, 0x47)) {
+		if (!At<std::uint8_t>(a_light, kLightPortalStrict)) {
 			// Not portal-strict: unbound space, and every room whose bound meets the light's sphere (AE 108279, AE 76118).
 			a_rooms.visibleUnbound = true;
 			const RE::NiBound bound{ { position.x, position.y, position.z }, radius };
@@ -1432,8 +1432,8 @@ namespace DCLF
 		// constructor's (AE 70624, then AE 70641 at identity).
 		{
 			auto* bytes = lightCamera.data();
-			const auto* roomProcess = At<const std::byte*>(a_light, 0x128);
-			const auto* processCamera = roomProcess ? At<const std::byte*>(roomProcess, 0x18) : nullptr;
+			const auto* roomProcess = At<const std::byte*>(a_light, kLightProcess);
+			const auto* processCamera = roomProcess ? At<const std::byte*>(roomProcess, kProcessCamera) : nullptr;
 			if (processCamera) {
 				std::memcpy(bytes + kCameraWorldToCam, processCamera + kCameraWorldToCam, 0x40);
 				std::memcpy(bytes + kCameraFrustum, processCamera + kCameraFrustum, 0x1C);
@@ -1449,22 +1449,46 @@ namespace DCLF
 		}
 		const auto& r = world.rotate.entry;
 		// AE 108602: the plane through the light along its camera's forward (the rotation's first column).
-		const auto* lightProcess = At<const std::byte*>(a_light, 0x128);
+		const auto* lightProcess = At<const std::byte*>(a_light, kLightProcess);
 		const Parabolic sphere{ position, radius, { r[0][0], r[1][0], r[2][0], (position.y * r[1][0] + r[0][0] * position.x) + position.z * r[2][0] },
-			lightProcess && At<std::uint64_t>(lightProcess, 0x30200) != 0 };
+			lightProcess && At<std::uint64_t>(lightProcess, kProcessBackAccumulator) != 0 };
 		// Swap in the light's frame, camera, crossed portals and a copy of the edge flags. The engine's flags live on shared shapes, so
 		// CommitLightWalk keeps the copy only for a kept light. The box frustum and occluder states stay the main camera's.
+		// The scope puts the main camera's back, also when an allocation below throws.
+		struct LightState
+		{
+			PortalViews& views;
+			Camera& light;
+
+			LightState(PortalViews& a_views, Camera& a_light, const Parabolic& a_sphere) :
+				views(a_views), light(a_light)
+			{
+				Swap();
+				views.parabolic = &a_sphere;
+			}
+			~LightState()
+			{
+				views.parabolic = nullptr;
+				Swap();
+			}
+			LightState(const LightState&) = delete;
+			LightState& operator=(const LightState&) = delete;
+
+			void Swap()
+			{
+				std::swap(views.camera, light);
+				std::swap(views.frame, views.lightFrame);
+				std::swap(views.crossed, views.lightCrossed);
+				std::swap(views.edgeFlags, views.lightEdgeFlags);
+			}
+		};
 		Camera light = camera;
 		light.camera = lightCamera.data();
 		light.eye = position;
 		light.view = {};
 		light.view.mask = 0;
-		std::swap(camera, light);
-		std::swap(frame, lightFrame);
-		std::swap(crossed, lightCrossed);
 		lightEdgeFlags = edgeFlags;
-		std::swap(edgeFlags, lightEdgeFlags);
-		parabolic = &sphere;
+		const LightState state(*this, light, sphere);
 		frame.graph = graph;
 		frame.valid = true;
 		frame.sceneFrame = Scene::FrameView::Get().SceneStep();
@@ -1473,7 +1497,7 @@ namespace DCLF
 		frame.accumulated.clear();
 		frame.visibleUnbound = false;
 		crossed.clear();
-		const float nearDistance = At<float>(lightCamera.data(), kCameraFrustum + 0x10);
+		const float nearDistance = At<float>(lightCamera.data(), kCameraFrustum + kFrustumNear);
 		const RE::NiPoint3 nearPoint{ nearDistance * r[0][0] + position.x, nearDistance * r[1][0] + position.y, nearDistance * r[2][0] + position.z };
 		bool any = false;
 		for (std::uint32_t i = 0; i < roomCount; ++i)
@@ -1503,11 +1527,6 @@ namespace DCLF
 			context->programs[kPortalHeaderBytes / 4 + 6] = 4;
 		a_rooms.context = std::move(context);
 		lightFlagsPending = true;
-		parabolic = nullptr;
-		std::swap(edgeFlags, lightEdgeFlags);
-		std::swap(crossed, lightCrossed);
-		std::swap(frame, lightFrame);
-		std::swap(camera, light);
 	}
 
 	void PortalViews::StampMainStep(std::uint32_t a_step)
@@ -1565,7 +1584,7 @@ namespace DCLF
 			auto& last = entries[count - 1];
 			last.program = frame.accumulated.empty() ? &frame.unbound : &kViewOnly;
 		}
-		// Encode runs from Build's exit guard and inside the light walk's swapped state, so it must not throw.
+		// Encode runs from Build's exit guard, so a program it cannot lower is logged and not thrown.
 		PortalModel::Encode(a_header, entries, a_words, [](const PortalModel::EncodeError& a_error) {
 			static std::atomic<std::uint64_t> rejected{ 0 };  // the game half and the render side both encode
 			if (const auto count = rejected.fetch_add(1, std::memory_order_relaxed) + 1; std::has_single_bit(count))
