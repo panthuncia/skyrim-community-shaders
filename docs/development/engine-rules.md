@@ -21,8 +21,8 @@ graph only.
 
 Notes:
 
-- **The simulation lane may be missing.** Some game versions, and plugins that hook `Main::Update`, keep it off. Rendering must work
-  without it, so never make correctness depend on it.
+- **The simulation lane may be missing.** The player can turn it off, and with fewer than 8 CPUs or with a Havok mod we have not
+  checked its steps don't overlap the main thread. Rendering must work without it, so never make correctness depend on it.
 - **The render owner can change.** Menus that pause, loading screens and movies render on the thread that produces them while the render
   thread is parked. Code that needs "the thread that renders now" asks `FrameAnchors::IsRenderOwner()`.
 - **The executor is shared outside CS too.** It is [SSETaskSchedulingFramework](../../extern/SSETaskSchedulingFramework/README.md)'s scheduler, which
