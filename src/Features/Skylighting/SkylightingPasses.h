@@ -79,7 +79,7 @@ public:
 	void ClearFirstMap();
 
 	/**
-	* @brief Any thread. Raises a_feature's reset count, so the next revision makes new versions of the volumes.
+	* @brief Render thread. Raises a_feature's reset count, so the next revision makes new versions of the volumes.
 	*/
 	void QueueReset(Skylighting& a_feature);
 	~SkylightingPasses();
