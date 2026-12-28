@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -106,11 +107,17 @@ namespace DCLF::Features::Fades
 		};
 		std::atomic<FrameStorage*> freeStorage{ nullptr };
 
+		FrameStorage* takenStorage = nullptr;  // producer only: taken from freeStorage and not used yet
+
+		/**
+		 * @brief Producer only. Takes the whole free list in one exchange and hands it out from takenStorage. Popping a single entry would
+		 * read its next pointer while another thread may take the entry and give it back.
+		 */
 		FrameStorage* TakeStorage()
 		{
-			FrameStorage* storage = freeStorage.load(std::memory_order_acquire);
-			while (storage && !freeStorage.compare_exchange_weak(storage, storage->next, std::memory_order_acq_rel, std::memory_order_acquire)) {}
-			return storage ? storage : new FrameStorage();
+			if (!takenStorage)
+				takenStorage = freeStorage.exchange(nullptr, std::memory_order_acquire);
+			return takenStorage ? std::exchange(takenStorage, takenStorage->next) : new FrameStorage();
 		}
 		/** @brief Called by the last cull to release the storage. Any thread. */
 		void GiveBackStorage(FrameStorage* a_storage)
