@@ -32,9 +32,10 @@ Notes:
   when SKSE has loaded them (`Scheduling/TaskFramework.h`). CS is its renderer: other plugins' tasks and loops together get at most half of the
   workers, and none of the frame lanes. No call of `Executor` waits for another
   plugin's work: they share only the scheduler's queues, whose locks last for one push or pop.
-- **Two known exceptions to the wait rule.** With the console's volumetric lighting flags (TVL) on, the render thread takes `Renderer::Lock` to call the
+- **Three known exceptions to the wait rule.** With the console's volumetric lighting flags (TVL) on, the render thread takes `Renderer::Lock` to call the
   engine's effect. When another plugin's draws read an engine texture, the present waits until the copy they read is on the queue
-  (`EngineMirrors::Refresh`). Don't add another.
+  (`EngineMirrors::Refresh`). While another plugin hooks both the menus' `PostDisplay` and Present, its two hooks take turns
+  (`ForeignDraws::SerializeForeignHook`). Don't add another.
 
 [render-thread.md](./render-thread.md) describes the frame step by step.
 
@@ -52,7 +53,8 @@ Notes:
 4. **Express "when X is ready" as a requirement in the state graph** (`Exact`, `LatestAtLeast`, `ReadyGate`, `LifetimeHold` in
    `ORGModuleServices/Async/ArtifactIdentity.h`). Don't write callback lists, pending lists or polls.
 5. **No frame counts or time windows as a fix.** "Wait three frames" and "ignore this for 100 ms" hide an ordering fault. Find the hook, event
-   or completion that says the thing happened.
+   or completion that says the thing happened. A limit is not a fix: a budget, a cache's age or a watchdog may be a number when the result is
+   right for every value of it. Say so at the constant.
 
 #### Where a lock is allowed
 

@@ -10,6 +10,7 @@
 #include "SceneRenderer/Render/Readback/FoliageDemand.h"
 #include "SceneRenderer/Render/Resources/DrawIds.h"
 #include "SceneRenderer/Render/Resources/FoliageLayout.h"
+#include "SceneRenderer/Render/Resources/FrameSlots.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
 
 #include "RenderGraph/ComputeProgram.h"

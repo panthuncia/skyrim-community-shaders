@@ -131,7 +131,9 @@ namespace DCLF
 				return true;
 			}
 			if (command == "dclf:compat-report") {
-				logger::info("[DCLF] test command: compatibility report {}", Diagnostics::PlayerParity::WriteReport());
+				if (const auto directory = SKSE::log::log_directory())
+					logger::info("[DCLF] test command: compatibility report {}",
+						Diagnostics::PlayerParity::WriteReport(*directory / fmt::format("CommunityShaders-DCLF-Compat-{}.txt", Util::FileStamp())));
 				return true;
 			}
 			// "dclf:foreign-write=<n>" fakes a foreign plugin's write for the monitor to find. It stores the alpha threshold of up to n
