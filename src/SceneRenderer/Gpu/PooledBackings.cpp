@@ -3,10 +3,13 @@
 
 #include "RenderGraph/Relocation/Holders.h"
 #include "RenderGraph/RenderGraphRuntime.h"
+#include "SceneRenderer/Render/Resources/TableSizes.h"
+#include "Vram/Target.h"
 
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/ElasticCapacity.h>
 #include <ORGModuleServices/GraphHostBackings.h>
+#include <OpenRenderGraph/DeviceMemory.h>
 #include <Resources/Buffers/Buffer.h>
 
 #include <cstdlib>
@@ -70,5 +73,12 @@ namespace SceneRenderer::PooledBackings
 	{
 		static constexpr auto policy = org::services::BackingShrinkPolicy(org::services::BackingShrink::Settled);
 		return policy;
+	}
+
+	bool RoomFor(std::uint64_t a_bytes)
+	{
+		// Without the allocator's figures nothing says that it is full.
+		rhi::ma::Budget local{}, system{};
+		return !org::memory::AllocatorBudget(local, system) || Draws::TableSizes::Fits(local.usageBytes, Vram::Target().Highest(local.budgetBytes), a_bytes);
 	}
 }

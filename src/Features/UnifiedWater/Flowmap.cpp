@@ -9,6 +9,7 @@
 #include "WaterCache.h"
 #include <DDSTextureLoader.h>
 #include <DirectXTex.h>
+#include <fstream>
 
 namespace
 {
@@ -110,12 +111,14 @@ namespace
 			expected += slicePitch;
 		}
 
-		std::error_code ec;
-		const auto size = std::filesystem::file_size(path, ec);
-		if (ec) {
-			logger::warn("[Unified Water] [Flowmap] Can't read the size of {}: {}", path.string(), ec.message());
+		// From the open file. Under a mod manager's virtual folder a new file may open and read well while a query by its path finds nothing.
+		std::ifstream file(path, std::ios::binary | std::ios::ate);
+		const std::streamoff end = file ? static_cast<std::streamoff>(file.tellg()) : -1;
+		if (end < 0) {
+			logger::warn("[Unified Water] [Flowmap] Can't read the size of {}", path.string());
 			return false;
 		}
+		const auto size = static_cast<uintmax_t>(end);
 		if (size < expected) {
 			logger::warn("[Unified Water] [Flowmap] {} is incomplete: {} of {} bytes", path.string(), size, expected);
 			return false;

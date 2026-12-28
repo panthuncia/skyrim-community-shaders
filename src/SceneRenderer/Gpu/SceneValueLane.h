@@ -75,7 +75,7 @@ namespace SceneRenderer::ScenePublish
 		bool drawnIsWorld = false;
 		bool worldUpdated = false;
 		std::uint8_t unused[3]{};  // no padding: the bytes up to here are hashed
-		std::uint64_t hash = 0;    // and the rows'
+		std::uint64_t hash = 0;    // and the rows'. The value check's reads have the palette's alone
 	};
 	static_assert(offsetof(PlacementWrite, unused) == 117 && sizeof(PlacementWrite) == 128);
 	/** @brief Which placement the lane has. The placement itself is in its readers' copies alone. */

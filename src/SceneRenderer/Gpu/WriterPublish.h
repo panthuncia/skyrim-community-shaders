@@ -253,7 +253,8 @@ namespace SceneRenderer::WriterPublish
 	// - the animated reference roots' world updates that job queues (SE 36019 / AE 36995, SWF_HOOK_UPDATE_CELL_NODE), at each one's end:
 	//   they write the subtree after the cells' world pass, so without this hook their values reach the records a step late.
 	// - any other caller's NiAVObject::Update of a reference's 3D (SWF_HOOK_OBJECT_UPDATE) and a switch's catch-up of its new child
-	//   (OnSubtreeUpdated), on the caller's thread.
+	//   (OnSubtreeUpdated), on the caller's thread;
+	// - a plugin's own call of a node's UpdateDownwardPass (SWF_MOVE_DIRECT_UPDATE), on the plugin's thread.
 	// Records are keyed by geometry; geometries are keys only, never followed by readers.
 
 	/** @brief At plugin load, after Simulation::Publication::Install: the object family's hooks. */

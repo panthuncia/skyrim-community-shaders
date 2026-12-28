@@ -42,8 +42,15 @@ namespace SceneRenderer
 		std::uint32_t PerFrameSpares();
 
 		/**
-		 * @brief The shrink policy for every growable scene buffer: one asked at most a quarter of its capacity for 5 s shrinks.
+		 * @brief The shrink policy for every growable scene buffer: one asked at most a quarter of its capacity for 5 s shrinks. The largest
+		 * tables have rules of their own (TableSizes.h).
 		 */
 		const org::services::ShrinkPolicy& Shrink();
+
+		/**
+		 * @brief Any thread. Whether a table's new version of a_bytes fits in video memory beside everything in use now, the version it replaces
+		 * too. A change of size that can wait asks this first. What must grow goes to the memory gate instead.
+		 */
+		bool RoomFor(std::uint64_t a_bytes);
 	}
 }

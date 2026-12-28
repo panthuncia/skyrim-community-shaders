@@ -15,17 +15,20 @@
 
 namespace SceneRenderer::Draws
 {
+	class FoliageDemand;
+
 	/**
 	 * @brief The foliage visibility path's buffers (FoliageLayout.h). The declared ones exist when the ID target does, and are otherwise one
-	 * element each.
+	 * element each. The versioned ones are the scene's.
 	 */
 	struct FoliageBuffers
 	{
 		::RenderGraph::Frame::DeclaredBuffer records;  // a draw's rows and the place of its posed vertices, by its number
 		::RenderGraph::Frame::DeclaredBuffer tables;
 		::RenderGraph::Frame::DeclaredBuffer pixels;  // the screen's foliage pixels, list by list
-		::RenderGraph::Frame::DeclaredBuffer posed;
-		Versioned numbers;  // each object's first number
+		Versioned posed;                              // the posed vertices, in pose groups
+		std::shared_ptr<FoliageDemand> demand;        // how many groups `posed` must hold
+		Versioned numbers;                            // each object's first number
 	};
 
 	/** @brief Render thread, at setup: the ID target. Exteriors only, since an interior's frames draw no IDs. */

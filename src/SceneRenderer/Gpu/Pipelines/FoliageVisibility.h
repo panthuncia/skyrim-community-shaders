@@ -23,7 +23,7 @@ namespace SceneRenderer
 		bool Supported();
 
 		/**
-		 * @brief Whether a Lighting program of these descriptors has the path's stages: alpha-tested trees whose alpha is the diffuse
+		 * @brief Whether a Lighting program of these descriptors has the path's stages: deferred, alpha-tested trees whose alpha is the diffuse
 		 * texture's at the mesh's own coordinates.
 		 */
 		bool ProgramHasStages(std::uint32_t a_pixelDescriptor, std::uint32_t a_runtimeVertex);

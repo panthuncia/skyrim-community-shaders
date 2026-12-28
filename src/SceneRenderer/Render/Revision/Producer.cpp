@@ -11,6 +11,7 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Readback/FoliageDemand.h"
 #include "SceneRenderer/Render/Resources/FoliageLayout.h"
 #include "SceneRenderer/Render/Resources/FrameRecords.h"
 #include "Utils/Hash.h"
@@ -584,6 +585,7 @@ namespace SceneRenderer
 		if (const auto& s = a_inputs.scene) {
 			MixWitness(hash, s->visibilityEvents && s->visibilityReadback ? s->visibilityReadback->list->Wanted() : 0u);
 			MixWitness(hash, s->pool ? s->pool->fragmentedAt.load(std::memory_order_relaxed) : 0u);
+			MixWitness(hash, s->foliage ? s->foliage->demand->Groups() : 0u);
 		}
 		if (a_inputs.main)
 			targets(a_inputs.main->latchedTargets);

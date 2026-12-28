@@ -152,6 +152,8 @@ if (swf)
 - **`Write`** makes the store. Prefer it where a kind exists: `SWF_WRITE_HIDDEN`, `SWF_WRITE_SHADER_PROPERTY`, `SWF_WRITE_ALPHA_PROPERTY`,
   `SWF_WRITE_ALPHA_FLAGS`. It reports nothing when the field already has the value, so it can't report a store made before it.
 - **`NotifyWritten`** reports a store that is already made. Call it on the thread that made it.
+- **A model you move** needs no report when the engine's update writes its worlds: `NiAVObject::Update` on any object, or your own call of a
+  node's `UpdateDownwardPass`. A direct `UpdateDownwardPass` call on a shape or a light is not seen, so call it on the node above.
 
 | You changed                                                                                                                   | Report                                                 |
 | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |

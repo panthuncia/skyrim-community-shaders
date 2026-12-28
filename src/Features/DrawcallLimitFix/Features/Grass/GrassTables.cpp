@@ -16,6 +16,7 @@
 #include "SceneRenderer/Extensions/SceneResources.h"
 #include "SceneRenderer/Gpu/NamedRefs.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
+#include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Observe/Hooks.h"
 #include "SceneRenderer/Observe/LeaseEvents.h"
 #include "SceneRenderer/Observe/Observation.h"
@@ -27,6 +28,8 @@
 #include "SceneRenderer/Render/Resources/Helpers.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"
 #include "SceneRenderer/Render/Resources/SceneBuffers.h"
+#include "SceneRenderer/Render/Resources/TableSizes.h"
+#include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "Snapshot/EngineReads.h"
@@ -52,6 +55,7 @@
 
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -65,6 +69,8 @@ namespace DCLF::Features::Grass
 
 		static_assert(TextureFeedback::kGrassSlots == kMaxDrawSlots);
 
+		// An instance slot's bytes in the four tables that have a row per slot.
+		constexpr std::uint64_t kInstanceSlotBytes = sizeof(Instance) + sizeof(std::uint32_t) + sizeof(InstanceFrame) + kVisibleUnitBytes;
 		constexpr std::uint32_t kInitialInstances = 256 * 1024, kInitialShapes = 4096, kInitialMeshes = 256;
 
 		// The engine's per-frame grass values in the frame's globals (game side, DCLF's frame start). The values are reverse-engineered
@@ -479,14 +485,16 @@ namespace DCLF::Features::Grass
 			tables->lighting = kLightingProgram.Get();
 			const std::uint32_t instances = kInitialInstances;
 			// Instance tables grow by a quarter, not to a power of two. Large lists reach millions of instances at 72 bytes each.
-			auto make = [](std::uint32_t a_units, std::uint32_t a_unitBytes, bool a_uav, const char* a_name, org::services::GrowthPolicy a_policy = {}) {
-				return Draws::MakeVersioned(Draws::CreateWords(std::uint64_t(a_units) * a_unitBytes / 4, a_uav, a_name), { .extent = { 0, a_unitBytes, 4 }, .policy = a_policy });
+			auto make = [](std::uint32_t a_units, std::uint32_t a_unitBytes, bool a_uav, const char* a_name, org::services::GrowthPolicy a_policy = {},
+							std::optional<org::services::ShrinkPolicy> a_shrink = std::nullopt) {
+				return Draws::MakeVersioned(Draws::CreateWords(std::uint64_t(a_units) * a_unitBytes / 4, a_uav, a_name), { .extent = { 0, a_unitBytes, 4 }, .policy = a_policy, .shrink = a_shrink });
 			};
-			constexpr auto instanceGrowth = org::services::GrowthPolicy::Headroom(25, 1024);
-			tables->instances = make(instances, sizeof(Instance), false, "cs.dclf.grass-instances", instanceGrowth);
-			tables->owners = make(instances, 4, false, "cs.dclf.grass-owners", instanceGrowth);
-			tables->frame = make(instances, sizeof(InstanceFrame), true, "cs.dclf.grass-frame", instanceGrowth);
-			tables->visible = make(instances, kVisibleUnitBytes, true, "cs.dclf.grass-visible", instanceGrowth);
+			constexpr auto instanceGrowth = Draws::TableSizes::kGrassInstances.Growth();
+			constexpr auto instanceShrink = Draws::TableSizes::kGrassInstances.Shrink();
+			tables->instances = make(instances, sizeof(Instance), false, "cs.dclf.grass-instances", instanceGrowth, instanceShrink);
+			tables->owners = make(instances, 4, false, "cs.dclf.grass-owners", instanceGrowth, instanceShrink);
+			tables->frame = make(instances, sizeof(InstanceFrame), true, "cs.dclf.grass-frame", instanceGrowth, instanceShrink);
+			tables->visible = make(instances, kVisibleUnitBytes, true, "cs.dclf.grass-visible", instanceGrowth, instanceShrink);
 			tables->shapes = make(kInitialShapes, sizeof(ShapeRow), false, "cs.dclf.grass-shapes");
 			tables->buckets = make(kMaxBuckets, sizeof(BucketEntry), false, "cs.dclf.grass-buckets");
 			tables->meshes = make(kInitialMeshes, sizeof(MeshRow), false, "cs.dclf.grass-meshes");
@@ -530,6 +538,22 @@ namespace DCLF::Features::Grass
 			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.grass-indices"), tables.indexArena);
 		}
 
+		/**
+		 * @brief The four tables with a row per instance slot. New ones get every instance from the mirror again, which is a long upload for the
+		 * thread that renders. So they shrink while a load's hold keeps the loading menu open: the old place's grass is gone then, and no frame
+		 * shows the upload. In play they shrink only when at most a quarter is used, which leaves little to upload.
+		 */
+		void RequireInstances(Draws::GrowthBuild& a_build, const GrassTables& a_tables, std::uint64_t a_need)
+		{
+			constexpr auto& rule = Draws::TableSizes::kGrassInstances;
+			auto& set = Draws::SceneBufferSet::Get();
+			const bool held = Scene::FrameView::LoadingMenuOpen() && !Scene::FrameView::IsLoadingScreenUp();
+			const auto units = set.Units(a_build, a_tables.instances);
+			const bool shrink = (held || a_need <= units / 4) && rule.Low(units, a_need) && SceneRenderer::PooledBackings::RoomFor(rule.Fresh(a_need) * kInstanceSlotBytes);
+			for (const auto* table : { &a_tables.instances, &a_tables.owners, &a_tables.frame, &a_tables.visible })
+				set.Require(a_build, *table, Draws::TableSizes::Ask(set.Units(a_build, *table), a_need, shrink));
+		}
+
 		// Never below the first capacity. Shrinking in an interior left the first exterior commits unable to fit grass, so none drew.
 		// The floors cost about 17 MB.
 		void Require(const Api::SceneResourcesRequirements& a_requirements)
@@ -538,7 +562,7 @@ namespace DCLF::Features::Grass
 			const auto& inputs = a_requirements.inputs;
 			auto& set = Draws::SceneBufferSet::Get();
 			const auto floor = [&](std::uint32_t a_input, std::uint32_t a_initial) { return std::max<std::uint64_t>(inputs[a_input], a_initial); };
-			Draws::UnitGroup{}.Add(tables.instances).Add(tables.owners).Add(tables.frame).Add(tables.visible).Require(a_requirements.build, floor(kInstanceSlotsInput, kInitialInstances));
+			RequireInstances(a_requirements.build, tables, floor(kInstanceSlotsInput, kInitialInstances));
 			set.Require(a_requirements.build, tables.shapes, floor(kShapeSlotsInput, kInitialShapes));
 			set.Require(a_requirements.build, tables.buckets, kMaxBuckets);
 			set.Require(a_requirements.build, tables.meshes, floor(kMeshSlotsInput, kInitialMeshes));
@@ -775,13 +799,15 @@ namespace DCLF::Features::Grass
 				a_tables.ready.store(true, std::memory_order_release);
 		}
 
-		// Whether every table's current version holds the rows sent so far. A version made since then holds undefined memory.
+		// Whether every table's current version holds the rows sent so far. A version made since then holds undefined memory, and a smaller one
+		// may have no room for the last sent instances in the tables the GPU fills.
 		bool HoldsSentRows(const Draws::NamedVersions& a_sealed, const GrassTables& a_tables)
 		{
 			const auto& filled = a_tables.filled;
 			return filled[0].Holds(a_sealed.Of(*a_tables.instances)) && filled[1].Holds(a_sealed.Of(*a_tables.owners)) &&
 			       filled[2].Holds(a_sealed.Of(*a_tables.shapes)) && filled[3].Holds(a_sealed.Of(*a_tables.buckets)) &&
-			       filled[4].Holds(a_sealed.Of(*a_tables.meshes));
+			       filled[4].Holds(a_sealed.Of(*a_tables.meshes)) &&
+			       a_tables.sentInstanceSlots <= std::min(a_sealed.Of(*a_tables.frame).units, a_sealed.Of(*a_tables.visible).units);
 		}
 
 		// When the mirror outgrows the tables, it keeps its changes and the commit draws the last sent state until growth is adopted.

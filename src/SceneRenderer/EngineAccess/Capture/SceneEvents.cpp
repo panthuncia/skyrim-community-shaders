@@ -552,7 +552,7 @@ namespace SceneRenderer::Scene
 		void OnMoved(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
 			const auto& event = *reinterpret_cast<const SWF_MovedEvent*>(a_event);
-			static constexpr std::size_t kSlots[] = { 0, 1, 5, 6, 9 };
+			static constexpr std::size_t kSlots[] = { 0, 1, 5, 6, 9, 8, 10 };
 			PushMove(event.key);
 			WriterPublish::OnMoved(event.key, event.writer, event.keyKind);
 			if (event.writer < std::size(kSlots))

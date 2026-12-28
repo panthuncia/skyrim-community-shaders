@@ -82,10 +82,10 @@ namespace SceneRenderer::Extensions
 	 */
 	void PushPaletteUnitsUpdate(const RE::BSGeometry* a_geometry);
 	/** @brief Most move writers the report counts, Core's and reserved. Grow it before reserving more. */
-	inline constexpr std::uint32_t kMoveWriterSlots = 11;
+	inline constexpr std::uint32_t kMoveWriterSlots = 13;
 	/**
 	 * @brief Main thread, before DCLF's threads start and before the writer's hooks go in. Reserves a named move writer.
-	 * Core's writers keep slots 0, 1, 5, 6 and 9, and reserved ones fill the free slots in order, so report order stays stable.
+	 * Core's writers keep slots 0, 1, 5, 6, 8, 9 and 10, and reserved ones fill the free slots in order, so report order stays stable.
 	 */
 	Api::MoveWriterId ReserveMoveWriter(std::string_view a_name);
 	/** @brief Any thread, in a reserved writer's hook after the write. Reports that a_key moved. A null key is counted but not pushed. */

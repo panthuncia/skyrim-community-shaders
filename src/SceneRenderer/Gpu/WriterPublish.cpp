@@ -764,6 +764,31 @@ namespace SceneRenderer::WriterPublish
 				PublishRecords(a_key);
 			}
 
+			/**
+			* @brief A plugin called a node's UpdateDownwardPass itself: every world under the node is written, bones included. A still reference
+			* has no later update that would publish them. On the plugin's thread, after the call, as OnObjectUpdate is for NiAVObject::Update.
+			*/
+			void OnDirectUpdate(const void* a_key, std::uint32_t a_keyKind)
+			{
+				if (a_keyKind == SWF_MOVED_KEY_NODE) {
+					// A node inside a model has no reference of its own. All that is under it answers to the one above.
+					const auto* node = static_cast<const RE::NiAVObject*>(a_key);  // lifetime-ok: the plugin's call that just returned was on it
+					if (const auto* owner = OwnerOf(node); owner && owner->GetFormType() != RE::FormType::ActorCharacter)
+						PublishKey(owner);
+					else
+						// Under no reference, or a part of an actor, whose own writers publish the rest of it.
+						ScenePublish::PublishPlacementsUnder(node);
+					return;
+				}
+				const auto* reference = static_cast<const RE::TESObjectREFR*>(a_key);  // lifetime-ok: its 3D was just updated
+				if (reference->GetFormType() != RE::FormType::ActorCharacter)
+					PublishKey(reference);
+				else if (!Actors::t_inWriter) {
+					Actors::MarkDirty(reference->GetFormID());
+					Actors::Publish(reference, ActorSource::Foreign);
+				}
+			}
+
 			/** @brief A SceneWriterFramework moved event: the writer's movers publish. */
 			void OnMoved(const void* a_key, std::uint32_t a_swfWriter, std::uint32_t a_keyKind)
 			{
@@ -786,6 +811,9 @@ namespace SceneRenderer::WriterPublish
 									const void* owner = object->GetUserData();
 									PublishKey(owner ? owner : object);
 								}
+					return;
+				case SWF_MOVE_DIRECT_UPDATE:
+					OnDirectUpdate(a_key, a_keyKind);
 					return;
 				default:
 					return;

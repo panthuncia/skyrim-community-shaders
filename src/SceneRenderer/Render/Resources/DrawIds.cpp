@@ -6,7 +6,9 @@
 #include "RenderGraph/Frame/Variables.h"
 #include "SceneRenderer/Gpu/Pipelines/FoliageVisibility.h"
 #include "SceneRenderer/Render/DrawFamilies/FamilySlots.h"
+#include "SceneRenderer/Render/Readback/FoliageDemand.h"
 #include "SceneRenderer/Render/Resources/FoliageLayout.h"
+#include "SceneRenderer/Render/Resources/TableSizes.h"
 
 namespace SceneRenderer::Draws
 {
@@ -56,7 +58,12 @@ namespace SceneRenderer::Draws
 		};
 		auto made = std::make_shared<FoliageBuffers>();
 		made->records = fixed("cs.dclf.foliage-records", kNumbers * kRecordBytes / 4);
-		made->posed = fixed("cs.dclf.foliage-posed", kPoseGroups * kPoseGroupVertices * kPosedBytes / 4);
+		// A new version needs no copy: the pose pass writes the vertices each frame before the lighting reads them. An object without room is
+		// drawn by the raster draws until a larger one is adopted.
+		made->demand = std::make_shared<FoliageDemand>();
+		constexpr std::uint32_t groupBytes = kPoseGroupVertices * kPosedBytes;
+		made->posed = MakeVersioned(CreateWords(TableSizes::kPoseGroupStep * groupBytes / 4, true, "cs.dclf.foliage-posed"),
+			{ .extent = { 0, groupBytes, 4 }, .policy = TableSizes::kPosedFoliage.Growth(), .shrink = TableSizes::kPosedFoliage.Shrink() });
 		made->tables = sized("cs.dclf.foliage-tables", [](std::uint32_t a_width, std::uint32_t a_height) { return kLights / 4 + LightGroups(a_width, a_height) * 2; });
 		made->pixels = sized("cs.dclf.foliage-pixels", [](std::uint32_t a_width, std::uint32_t a_height) { return std::max(a_width * a_height, 1u); });
 		made->numbers = MakeVersioned(CreateWords(a_objects, true, "cs.dclf.foliage-numbers"), { .extent = { 0, 4, 4 } });

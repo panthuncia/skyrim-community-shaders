@@ -71,6 +71,8 @@ namespace SceneRenderer::Draws
 		org::services::GrowableBufferSpec spec{ .extent = a_spec.extent, .policy = a_spec.policy, .contents = a_spec.contents, .capture = std::move(a_spec.capture) };
 		// Gives memory back once the scene asks for much less.
 		spec.shrink = PooledBackings::Shrink();
+		if (a_spec.shrink && spec.shrink.Shrinks())
+			spec.shrink = *a_spec.shrink;
 		// Layouts and diagnostics read the device address. Shaders read the buffer view ref.
 		spec.address = true;
 		return set.Make(std::move(a_first), std::move(spec));

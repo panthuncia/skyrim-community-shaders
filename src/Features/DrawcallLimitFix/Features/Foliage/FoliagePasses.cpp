@@ -9,6 +9,7 @@
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
+#include "SceneRenderer/Render/Readback/FoliageDemand.h"
 #include "SceneRenderer/Render/Resources/DrawIds.h"
 #include "SceneRenderer/Render/Resources/FoliageLayout.h"
 #include "SceneRenderer/Render/Revision/Shapes.h"
@@ -245,7 +246,7 @@ namespace SceneRenderer::Draws
 			bindings.arguments = a_builder.IndirectArguments(Slot(foliage.tables));
 			bindings.tables = a_builder.ShaderResource(Slot(foliage.tables)).View();
 			bindings.records = a_builder.ShaderResource(Slot(foliage.records)).View();
-			bindings.posed = a_builder.UnorderedAccess(Slot(foliage.posed)).View();
+			bindings.posed = a_builder.UnorderedAccess(*foliage.posed).View();
 			if (resources->scene->vertexStream)
 				a_builder.ShaderResource(*resources->scene->vertexStream, noViews);
 			DeclareFrameBuffers(a_builder, *resources, FrameRecordKind::Colour);
@@ -306,7 +307,7 @@ namespace SceneRenderer::Draws
 			bindings.arguments = a_builder.IndirectArguments(Slot(foliage.tables));
 			bindings.tables = a_builder.ShaderResource(Slot(foliage.tables)).View();
 			bindings.records = a_builder.ShaderResource(Slot(foliage.records)).View();
-			bindings.posed = a_builder.ShaderResource(Slot(foliage.posed)).View();
+			bindings.posed = a_builder.ShaderResource(*foliage.posed).View();
 			bindings.pixels = a_builder.ShaderResource(Slot(foliage.pixels)).View();
 			bindings.ids = a_builder.ShaderResource(::RenderGraph::AnchorPasses::TextureOf(*resources->scene->drawIds)).View();
 			bindings.depth = a_builder.ShaderResource(resources->nativeDepth).View();
@@ -370,6 +371,14 @@ namespace DCLF::Features::Foliage
 				return nullptr;
 			return std::make_shared<Pass>(a_context.Main(), a_context.segment);
 		}
+
+		std::shared_ptr<org::RenderPass> MakeDemand(const Api::PassContext& a_context)
+		{
+			const auto& main = a_context.Main();
+			if (a_context.Interior() || !main->scene->foliage || !main->count)
+				return nullptr;
+			return Draws::FoliageDemand::MakePass(main->scene->foliage->demand, main->count);
+		}
 	}
 
 	void RegisterPasses(Api::InstallContext& a_context)
@@ -377,5 +386,6 @@ namespace DCLF::Features::Foliage
 		a_context.RegisterPass({ .key = "foliage.lists", .passName = "cs.dclf.foliage-lists", .make = &Make<Draws::FoliageListsPass> });
 		a_context.RegisterPass({ .key = "foliage.pose", .passName = "cs.dclf.foliage-pose", .make = &Make<Draws::FoliagePosePass> });
 		a_context.RegisterPass({ .key = "foliage.light", .passName = "cs.dclf.foliage-light", .make = &Make<Draws::FoliageLightPass> });
+		a_context.RegisterPass({ .key = "foliage.demand", .passName = "cs.dclf.foliage-demand", .kind = Api::PassKind::Copy, .make = &MakeDemand });
 	}
 }

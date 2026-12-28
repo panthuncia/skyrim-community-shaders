@@ -7,11 +7,13 @@
 
 #include <algorithm>
 
+#include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsView.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/Reports.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Render/FrameDriver.h"
-#include "SceneRenderer/Render/Resources/FoliageLayout.h"
+#include "SceneRenderer/Render/Resources/IndexPool.h"
+#include "SceneRenderer/Render/Resources/SceneBuffers.h"
 
 #include "Deferred.h"
 #include "EnginePorts/Textures/GpuTextures.h"
@@ -82,13 +84,19 @@ void DCLF::Reports::Stats(std::uint32_t frame, SceneRenderer::FrameDriver::Count
 			if (draws.cullRescuedByPhaseTwo || draws.cullDrawnPhaseTwo || draws.cullRetests)
 				logger::info("[DCLF] two-phase culling: phase 2 ran over the {} inputs phase 1 left to retest, brought back {} objects the stale HZB had rejected, and drew depth for {} of them",
 					draws.cullRetests, draws.cullRescuedByPhaseTwo, draws.cullDrawnPhaseTwo);
+			const auto* impl = Diagnostics::DrawsView::Find();
+			const auto* scene = impl ? impl->scene.get() : nullptr;
 			if (draws.foliageNumbers) {
 				logger::info("[DCLF] foliage IDs: {} draws numbered, {} pose groups of {}, {} objects drawn as before for want of room; {} pixels lit from IDs, {} of draws not lit so",
-					draws.foliageNumbers, draws.foliagePoseGroups, SceneRenderer::Draws::FoliageLayout::kPoseGroups, draws.foliageRaster, draws.foliagePixels, draws.foliageUnlit);
+					draws.foliageNumbers, draws.foliagePoseGroups, scene && scene->foliage ? SceneRenderer::Draws::NamedUnits(impl->Adopted(), scene->foliage->posed) : 0, draws.foliageRaster, draws.foliagePixels, draws.foliageUnlit);
 				if (draws.foliageBadIds)
 					logger::error("[DCLF] foliage IDs: {} pixels name no draw or vertex, one of them {:08X} {:08X} of {} draws, its draw with {} vertices", draws.foliageBadIds,
 						draws.foliageBadId[0], draws.foliageBadId[1], draws.foliageBadId[2], draws.foliageBadId[3]);
 			}
+			if (scene && scene->pool)
+				logger::info("[DCLF] index pool: {} indices held of {} ({:.0f} of {:.0f} MB)", scene->pool->indicesHeld,
+					SceneRenderer::Draws::NamedUnits(impl->Adopted(), scene->pool->indices), scene->pool->indicesHeld * 2.0 / 1048576.0,
+					SceneRenderer::Draws::NamedUnits(impl->Adopted(), scene->pool->indices) * 2.0 / 1048576.0);
 			if (draws.hzbSampled)
 				logger::info("[DCLF] HZB: {} footprints sampled, {} came back all-near (~0), {} all-far (~1)",
 					draws.hzbSampled, draws.hzbNear, draws.hzbFar);

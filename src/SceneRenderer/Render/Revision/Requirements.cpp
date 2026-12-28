@@ -8,6 +8,7 @@
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
 #include "SceneRenderer/Render/Internal.h"
+#include "SceneRenderer/Render/Readback/FoliageDemand.h"
 
 #include <ORGModuleServices/ElasticCapacity.h>
 
@@ -119,8 +120,10 @@ namespace SceneRenderer
 		objects.Add(s.frameValues[std::size_t(FV::Placements)]).Add(s.frameValues[std::size_t(FV::PlacementsLate)]).Add(s.frameValues[std::size_t(FV::Shading)]);
 		if (inputs.main)
 			objects.Add(inputs.main->visibility).Add(inputs.main->frustum).Add(inputs.main->retests);
-		if (s.foliage)
+		if (s.foliage) {
 			objects.Add(s.foliage->numbers);
+			buffers.Require(a_build, s.foliage->posed, s.foliage->demand->Groups());
+		}
 		if (inputs.shadow)
 			objects.Add(inputs.shadow->visibility).Add(inputs.shadow->casterFirsts);
 		objects.Require(a_build, a_tables.objects.size());

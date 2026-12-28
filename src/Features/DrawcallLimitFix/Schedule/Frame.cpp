@@ -97,6 +97,7 @@ namespace DCLF::Schedule
 			"main-view.colour",
 			"diag.after-colour",
 			"core.direct",
+			"foliage.demand",
 			"texture-streaming.feedback-readback",
 		};
 		// The forward epoch: the CPU pipeline's forward site sorts and draws the blended draws and the refraction normals, in either pipeline.

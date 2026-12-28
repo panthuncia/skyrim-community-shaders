@@ -56,10 +56,10 @@ cbuffer BuildDrawsConstants : register(b0)
 	uint PoolFirstsIndex;
 	// Main query preparation. Each root's program. Draw construction reads MemberResultsIndex instead. ViewFaces: the set's face count.
 	uint RootProgramsIndex;
-	// Not read here. The CPU pipeline draws the forward family.
-	uint ForwardBase;
-	uint ForwardCapacity;
-	uint RefractionCapacity;
+	uint Unused0;
+	// Main depth phases. The pose groups the posed foliage vertices have room for.
+	uint FoliagePoseGroups;
+	uint Unused1;
 	// Colour segment. A count word per class and range. 0 elsewhere.
 	uint ClassCountsIndex;
 	uint MemberQueriesIndex;  // ViewFaces: each face's bucket count words, the stride of its face-major counts. Main: the foliage numbers
@@ -787,7 +787,7 @@ uint ReserveFoliage(RWByteAddressBuffer a_count, ByteAddressBuffer a_geometries,
 		uint number, pose;
 		a_count.InterlockedAdd(kCountFoliageNumbers, a_links, number);
 		a_count.InterlockedAdd(kCountFoliagePoseGroups, groups, pose);
-		const bool room = number + a_links <= kFoliageNumbers && pose + groups <= kFoliagePoseGroups;
+		const bool room = number + a_links <= kFoliageNumbers && pose + groups <= FoliagePoseGroups;
 		RWByteAddressBuffer records = ResourceDescriptorHeap[FoliageRecordsIndex];
 		geometry = a_geometry;
 		uint poser = number, posed = 0;
