@@ -669,6 +669,7 @@ namespace SceneRenderer
 			return;
 		}
 		const auto& sealed = *seal.named;
+		DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainVersionsSealed{ *inputs.main, sealed });
 		// Must run before any shape is made from the set.
 		if (const auto& s = inputs.scene) {
 			Extensions::SealSceneResources(sealed, s->sceneResources);

@@ -1,5 +1,5 @@
-// Plain bucket parity. Every kInterval-th colour epoch, BuildDraws' bucket sequences and count words are copied to staging and
-// read a few epochs later without waiting. Each drawn sequence must be in the bucket of a set index its object's inputs have.
+// Plain bucket parity. The colour epoch's bucket sequences and count words are copied to the host after its draws, and every
+// kInterval-th epoch's copy is checked. Each drawn sequence must be in the bucket of a set index its object's inputs have.
 // A draw in another bucket would get that bucket's pipeline.
 
 #include "DrawsState.h"
@@ -7,78 +7,31 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Observers.h"
 #include "SceneRenderer/Observe/DrawEvents.h"
+#include "SceneRenderer/Render/Epochs/GraphConditions.h"
+
+#include <OpenRenderGraph/Host/HostAccess.h>
 
 namespace DCLF::Diagnostics
 {
 	namespace
 	{
-		constexpr std::uint32_t kReadDelay = 3;   // colour epochs before the first read
-		constexpr std::uint32_t kReadTries = 60;  // colour epochs to retry a copy still in flight before giving up
-
-		/** @brief A staging copy of a_source, after the epoch in D3D11 stream order. Null when none was made. */
-		winrt::com_ptr<ID3D11Buffer> Staging(ID3D11Buffer* a_source)
+		/** @brief The sequences, the count words and the buckets' counts, in this order. */
+		ColourCopies& PlainBucketCopies()
 		{
-			winrt::com_ptr<ID3D11Buffer> buffer;
-			if (!a_source)
-				return buffer;
-			D3D11_BUFFER_DESC desc{};
-			a_source->GetDesc(&desc);
-			desc.Usage = D3D11_USAGE_STAGING;
-			desc.BindFlags = 0;
-			desc.MiscFlags = 0;
-			desc.StructureByteStride = 0;
-			desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-			if (FAILED(globals::d3d::device->CreateBuffer(&desc, nullptr, buffer.put())))
-				return {};
-			globals::d3d::context->CopyResource(buffer.get(), a_source);
-			return buffer;
+			// Never destroyed: graphs and recordings hold its readbacks.
+			static auto* copies = new ColourCopies("cs.dclf.plain-bucket-copy", [](const Draws::Resources& a_resources) {
+				return std::vector<ColourCopies::Source>{ { a_resources.sequences, nullptr }, { nullptr, a_resources.count }, { a_resources.classCounts, nullptr } };
+			});
+			return *copies;
 		}
-
-		std::uint32_t BufferBytes(ID3D11Buffer* a_buffer)
-		{
-			D3D11_BUFFER_DESC desc{};
-			a_buffer->GetDesc(&desc);
-			return desc.ByteWidth;
-		}
-
-		/** @brief The staged buffers mapped together without waiting. False if one is still in flight or a map failed, and then none stays mapped. */
-		struct Mapped
-		{
-			std::array<D3D11_MAPPED_SUBRESOURCE, 3> maps{};
-			std::array<ID3D11Buffer*, 3> buffers{};
-			std::uint32_t mappedCount = 0;
-			HRESULT failure = S_OK;
-
-			bool Map(const DrawsState::SetClassReadback& a_readback)
-			{
-				buffers = { a_readback.sequences.get(), a_readback.count.get(), a_readback.classCounts.get() };
-				for (; mappedCount < buffers.size(); ++mappedCount) {
-					failure = globals::d3d::context->Map(buffers[mappedCount], 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &maps[mappedCount]);
-					if (FAILED(failure)) {
-						Unmap();
-						return false;
-					}
-				}
-				return true;
-			}
-			void Unmap()
-			{
-				for (std::uint32_t b = 0; b < mappedCount; ++b)
-					globals::d3d::context->Unmap(buffers[b], 0);
-				mappedCount = 0;
-			}
-			~Mapped() { Unmap(); }
-		};
 
 		/** @brief Checks the readback against its shape and logs the verdict. */
-		void CheckReadback(const DrawsState::SetClassReadback& a_readback, const Mapped& a_mapped)
+		void CheckReadback(const DrawsState::SetClassReadback& a_readback, std::span<const std::span<const std::uint32_t>> a_words)
 		{
-			const auto* sequences = static_cast<const DrawSequence*>(a_mapped.maps[0].pData);
-			const auto* count = static_cast<const std::uint32_t*>(a_mapped.maps[1].pData);
-			const auto* classCounts = static_cast<const std::uint32_t*>(a_mapped.maps[2].pData);
-			const std::uint64_t sequenceSlots = BufferBytes(a_readback.sequences.get()) / sizeof(DrawSequence);
-			const std::uint32_t countWords = BufferBytes(a_readback.count.get()) / sizeof(std::uint32_t);
-			const std::uint32_t classCountWords = BufferBytes(a_readback.classCounts.get()) / sizeof(std::uint32_t);
+			const auto* sequences = reinterpret_cast<const DrawSequence*>(a_words[0].data());
+			const auto count = a_words[1], classCounts = a_words[2];
+			const std::uint64_t sequenceSlots = a_words[0].size_bytes() / sizeof(DrawSequence);
+			const std::size_t countWords = count.size(), classCountWords = classCounts.size();
 			const auto& plan = *a_readback.plan;
 			ParityCounter parity;
 			std::uint64_t draws = 0, decalDraws = 0, otherDraws = 0;
@@ -128,57 +81,60 @@ namespace DCLF::Diagnostics
 				"{} without a bucket, {} over capacity; {} checks, {} failed",
 				a_readback.armedEpoch, plan.main.size() + plan.terrain.size() + plan.decals.size(), draws, otherDraws, decalDraws, unplanned, overflow, parity.checks,
 				parity.mismatches);
-			if (!parity.mismatches)
+			if (!parity.mismatches && !draws)
+				logger::info("{} <- NOTHING JUDGED: no draw was in a bucket", line);
+			else if (!parity.mismatches)
 				logger::info("{} <- OK", line);
 			else
 				logger::warn("{} <- PLAIN BUCKETS; first: {}", line, parity.first);
 		}
 	}
 
+	void GrowSetClassCopies(const MainVersionsSealed& a_sealed) { PlainBucketCopies().Grow(a_sealed.resources, a_sealed.sealed); }
+
+	void AppendSetClassPass(const MainGraphPasses& a_passes) { PlainBucketCopies().AppendPass(a_passes.resources, a_passes.epoch, a_passes.out); }
+
+	void ReadSetClassCopies(const CullLatchWritten& a_written)
+	{
+		auto* host = RenderGraphRuntime::Get().Host();
+		if (a_written.depthOnly || !host)
+			return;
+		auto& state = DrawsState::Get();
+		const auto run = org::host::CurrentRun(*host);
+		if (auto& readback = state.setClass; readback && readback->ticket.lease == run.lease) {
+			if (!ColourCopies::Read(readback->ticket, [&](std::span<const std::span<const std::uint32_t>> a_words) { CheckReadback(*readback, a_words); }))
+				logger::warn("[DCLF] plain buckets (GPU, colour epoch {}): its copy holds another epoch's words; not checked", readback->armedEpoch);
+			readback.reset();
+		}
+		state.setClassTicket = PlainBucketCopies().TicketOf(run, a_written);
+	}
+
 	void CheckSetClassParity(const MainEpochDone& a_epoch)
 	{
 		auto& state = DrawsState::Get();
-		auto& readback = state.setClass;
 		if (a_epoch.depthOnly)
 			return;
-		if (readback) {
-			if (readback->framesLeft && --readback->framesLeft)
-				return;
-			Mapped mapped;
-			if (!mapped.Map(*readback)) {
-				// Still in flight, so retry on the next colour epoch for a while. Never wait.
-				if (mapped.failure != DXGI_ERROR_WAS_STILL_DRAWING || ++readback->tries >= kReadTries) {
-					logger::warn("[DCLF] plain buckets (GPU, colour epoch {}): the readback could not be mapped ({:#x}, {} tries); not checked", readback->armedEpoch,
-						static_cast<std::uint32_t>(mapped.failure), readback->tries);
-					readback.reset();
-				}
-				return;
-			}
-			CheckReadback(*readback, mapped);
-			mapped.Unmap();
-			readback.reset();
+		auto ticket = std::exchange(state.setClassTicket, std::nullopt);
+		if (state.setClass)
 			return;
-		}
 		if ((state.setClassEpochs++ % Reports::kInterval) != Reports::kInterval / 2)
 			return;
-		const auto& resources = a_epoch.resources;
-		if (!resources || !resources->count || !resources->classCounts)
+		const std::uint32_t armedEpoch = state.setClassEpochs - 1;
+		if (!ticket) {
+			logger::info("[DCLF] plain buckets (GPU, colour epoch {}): not checked, {}", armedEpoch,
+				Draws::AttachedGraphConditions().cpuPipeline ? "the CPU draws the view" : "the epoch made no copy");
 			return;
+		}
 		// The adopted revision's shape, which holds its buckets.
 		const auto& active = DrawsView::Get().revisions.active;
 		const auto epoch = Draws::EpochOfShape(Draws::ShapeKind::Main, static_cast<std::uint32_t>(kColourShape));
 		const auto shape = active ? active->Get<PassFrame>(DrawsView::Impl::SceneRevisions::kShapeSlot + epoch) : nullptr;
 		if (!shape || !shape->classPlan)
 			return;
-		// The versions the adopted set names, which need not be the buffers' current ones.
-		const auto& adopted = DrawsView::Get().Adopted();
-		auto namedSequences = adopted.Find(*resources->sequences);
-		auto* const sequencesView = state.setClassSequences.Of(namedSequences ? std::move(namedSequences) : resources->sequences->Current());
-		auto* const classCountsView = state.setClassCounts.Of(adopted.Find(*resources->classCounts));
-		if (!sequencesView || !classCountsView)
-			return;
-		DrawsState::SetClassReadback armed;
+		auto& armed = state.setClass.emplace();
+		armed.ticket = std::move(*ticket);
 		armed.plan = shape->classPlan;
+		armed.armedEpoch = armedEpoch;
 		// Each object's set indices, from the payload's inputs. The checked buckets hold no refraction or deferred range draws.
 		const Draws::MainPayload& payload = a_epoch.payload;
 		auto note = [&](const Draws::DrawInput& a_input) {
@@ -192,12 +148,5 @@ namespace DCLF::Diagnostics
 			note(*payload.resident.At(i));
 		for (const auto& input : payload.body->inputList)
 			note(input);
-		armed.sequences = Staging(sequencesView);
-		armed.count = Staging(WrappedVersion::WrapWords(*resources->count).get());
-		armed.classCounts = Staging(classCountsView);
-		armed.armedEpoch = state.setClassEpochs - 1;
-		armed.framesLeft = kReadDelay;
-		if (armed.sequences && armed.count && armed.classCounts)
-			readback = std::move(armed);
 	}
 }

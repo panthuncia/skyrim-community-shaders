@@ -2,6 +2,7 @@
 
 // DrawsState: the draw observers' state between hook points. Render thread unless noted.
 
+#include "ColourCopies.h"
 #include "DrawsView.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Observe/ParityCounter.h"
@@ -10,37 +11,6 @@
 
 namespace DCLF::Diagnostics
 {
-	/**
-	 * @brief A D3D11 view of a versioned buffer's version as 32-bit words, for immediate-context readbacks.
-	 * It holds the version, so the view never outlives its backing.
-	 */
-	struct WrappedVersion
-	{
-		/** @brief A D3D11 view of a word buffer. */
-		static auto WrapWords(org::Buffer& a_buffer)
-		{
-			CD3D11_BUFFER_DESC desc(static_cast<UINT>(a_buffer.GetSize()), D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(std::uint32_t));
-			return RenderGraphRuntime::Get().WrapBuffer(a_buffer, desc);
-		}
-
-		std::shared_ptr<const org::BufferVersion> wrapped;
-		winrt::com_ptr<ID3D11Buffer> view;
-
-		ID3D11Buffer* Of(const Draws::Versioned& a_buffer) { return Of(a_buffer ? a_buffer->Current() : nullptr); }
-		/** @brief A view of the given version, which need not be the current one. */
-		ID3D11Buffer* Of(std::shared_ptr<const org::BufferVersion> a_version)
-		{
-			auto current = std::move(a_version);
-			if (!current || !current->buffer)
-				return nullptr;
-			if (!view || wrapped != current) {
-				view = WrapWords(*current->buffer);
-				wrapped = std::move(current);
-			}
-			return view.get();
-		}
-	};
-
 	/** @brief Draw diagnostics state. The main path never reads it. */
 	struct DrawsState
 	{
@@ -50,39 +20,40 @@ namespace DCLF::Diagnostics
 			return state;
 		}
 
-		// Set parity. Copied after a colour epoch and read a few epochs later without waiting.
+		// Plain bucket parity. The epoch being checked, until its copy is read.
 		struct SetClassReadback
 		{
-			winrt::com_ptr<ID3D11Buffer> sequences, count, classCounts;
+			ColourCopies::Ticket ticket;
 			std::shared_ptr<const SetClassPlan> plan;
 			// Per object, the set indices of the payload inputs naming it. Each of its draws must be in the bucket of one of these.
 			ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> setsOf;
-			std::uint32_t framesLeft = 0, tries = 0;
-			std::uint32_t armedEpoch = 0;  // setClassEpochs when copied
+			std::uint32_t armedEpoch = 0;  // setClassEpochs when armed
 		};
 		std::optional<SetClassReadback> setClass;
+		std::optional<ColourCopies::Ticket> setClassTicket;  // the committed epoch's copy
 		std::uint32_t setClassEpochs = 0;
-		WrappedVersion setClassSequences, setClassCounts;
 
 		// The colour commit's last culling latch (sun test), and the depth commit's last terrain near test.
 		BuildDrawsLatch sunUpload{};
 		std::array<float, 4> terrainNearUpload{};
 
-		// Set parity. One snapshot per frame in flight, read back a few frames later.
+		// Set parity. One snapshot per frame in flight, compared once its copy is read.
 		struct SetParityFrame
 		{
-			winrt::com_ptr<ID3D11Buffer> staging;
-			std::uint32_t frame = 0;   // the scene step, which the GPU's words carry
-			std::uint64_t render = 0;  // the render's ordinal: steps skip the numbers game halves take, so only this tells consecutive renders
-			std::uint32_t framesLeft = 0;
+			std::optional<ColourCopies::Ticket> ticket;  // the copy still out
+			// The GPU's visibility words, by object. Empty when the CPU drew the frame, or when its copy was lost.
+			std::vector<std::uint32_t> words;
+			std::uint32_t frame = 0;                            // the scene step, which the GPU's words carry
+			std::uint64_t render = 0;                           // the render's ordinal: steps skip the numbers game halves take, so only this tells consecutive renders
 			std::vector<std::uint8_t> depthState, colourState;  // MainBody::objectState of the two builds
-			// Per object. Bit 0 in the main set, bit 1 bound, bit 2 alpha tested, bit 3 kObjectMember disagrees with the set.
+			// Per object. Bit 0 in the main set, bit 1 bound, bit 2 alpha tested, bit 3 kObjectMember disagrees with the set,
+			// bit 4 a deferred range's object, which only the colour segment culls.
 			std::vector<std::uint8_t> flags;
 			std::vector<const RE::BSGeometry*> geometry;
 			// Keeps every named geometry alive until the readback.
 			HeldTables<"draw check readback"> tables;
 			// Frustum stamps, and per member whether its live bound is inside the depth frustum. Culling must not reject one inside.
-			winrt::com_ptr<ID3D11Buffer> frustumStaging;
+			std::vector<std::uint32_t> frustumWords;
 			std::vector<std::uint8_t> inView;
 			std::vector<std::array<float, 4>> bound;
 			// The walk's portal program words. A rejection in view is judged again on the CPU against them.
@@ -91,8 +62,7 @@ namespace DCLF::Diagnostics
 			std::vector<std::uint8_t> claims;
 		};
 		std::deque<SetParityFrame> setParityFrames;
-		std::vector<winrt::com_ptr<ID3D11Buffer>> setParityStaging;  // released stagings, reused
-		WrappedVersion setParityVisibility, setParityFrustum;
+		std::optional<ColourCopies::Ticket> setParityTicket;  // the committed epoch's copy
 		struct SetParityCounts
 		{
 			std::uint32_t frames = 0, framesWithDamage = 0, skipped = 0;

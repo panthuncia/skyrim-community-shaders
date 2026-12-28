@@ -1,5 +1,6 @@
-// Set parity. The frame's set against what the GPU drew. Each colour epoch's visibility words are copied with the CPU's side
-// and read three frames later. It reports members drawn by nobody, double draws, segment disagreements, claim mismatches and gaps.
+// Set parity. The frame's set against what the GPU drew. Each colour epoch's visibility words are copied to the host after its draws,
+// and compared with the CPU's side of that frame once they arrive. It reports members drawn by nobody, double draws, segment
+// disagreements, claim mismatches and gaps. A frame the CPU drew has no such words: only its claims and records are checked.
 
 #include "DrawsState.h"
 #include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
@@ -11,12 +12,25 @@
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/Shadow/ShadowBuild.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
+
+#include <OpenRenderGraph/Host/HostAccess.h>
 
 namespace DCLF::Diagnostics
 {
 	namespace
 	{
+		/** @brief The visibility words, then the frustum stamps. */
+		ColourCopies& SetParityCopies()
+		{
+			// Never destroyed: graphs and recordings hold its readbacks.
+			static auto* copies = new ColourCopies("cs.dclf.set-parity-copy", [](const Draws::Resources& a_resources) {
+				return std::vector<ColourCopies::Source>{ { a_resources.visibility, nullptr }, { a_resources.frustum, nullptr } };
+			});
+			return *copies;
+		}
+
 		/** @brief The root bound the fade stage tested a_root with in a_frame, against the live root node. */
 		std::string RootBoundText(const Direct::CullFrame& a_frame, std::uint32_t a_root, std::uint32_t a_generation, const RE::NiAVObject* a_node)
 		{
@@ -46,57 +60,63 @@ namespace DCLF::Diagnostics
 		}
 	}
 
+	void GrowSetParityCopies(const MainVersionsSealed& a_sealed) { SetParityCopies().Grow(a_sealed.resources, a_sealed.sealed); }
+
+	void AppendSetParityPass(const MainGraphPasses& a_passes) { SetParityCopies().AppendPass(a_passes.resources, a_passes.epoch, a_passes.out); }
+
+	void ReadSetParityCopies(const CullLatchWritten& a_written)
+	{
+		auto* host = RenderGraphRuntime::Get().Host();
+		if (a_written.depthOnly || !host)
+			return;
+		auto& diagnostics = DrawsState::Get();
+		const auto run = org::host::CurrentRun(*host);
+		for (auto& waiting : diagnostics.setParityFrames) {
+			if (!waiting.ticket || waiting.ticket->lease != run.lease)
+				continue;
+			if (!ColourCopies::Read(*waiting.ticket, [&](std::span<const std::span<const std::uint32_t>> a_words) {
+					waiting.words.assign(a_words[0].begin(), a_words[0].end());
+					waiting.frustumWords.assign(a_words[1].begin(), a_words[1].end());
+				}))
+				++diagnostics.setParity.skipped;
+			waiting.ticket.reset();
+		}
+		diagnostics.setParityTicket = SetParityCopies().TicketOf(run, a_written);
+	}
+
 	void CheckSetParity(const MainEpochDone& a_epoch)
 	{
 		if (a_epoch.depthOnly || !a_epoch.depth)
 			return;
-		const auto& a_resources = a_epoch.resources;
 		const MainPayload& a_depth = *a_epoch.depth;
 		const MainPayload& a_colour = a_epoch.payload;
 		auto& diagnostics = DrawsState::Get();
 		auto& setParityFrames = diagnostics.setParityFrames;
-		auto& setParityStaging = diagnostics.setParityStaging;
 		auto& gapHistory = diagnostics.gapHistory;
 		using SetParityFrame = DrawsState::SetParityFrame;
 		// A gap's first frame, by what rejected it.
 		static constexpr const char* kGapClasses[] = { "?", "the frustum", "an owned fade root", "the resident fade test",
 			"past the frustum and fade (HZB or tree height)", "no frustum stamp", "no verdict this frame" };
-		auto* context = globals::d3d::context;
 		auto& counts = diagnostics.setParity;
 
-		// The oldest snapshot, once its copy has had time to land.
-		for (auto& waiting : setParityFrames)
-			if (waiting.framesLeft)
-				--waiting.framesLeft;
-		while (!setParityFrames.empty() && setParityFrames.front().framesLeft == 0) {
+		// The frames whose copies are in, oldest first.
+		while (!setParityFrames.empty() && !setParityFrames.front().ticket) {
 			auto snapshot = std::move(setParityFrames.front());
 			setParityFrames.pop_front();
-			D3D11_MAPPED_SUBRESOURCE mapped{};
-			if (FAILED(context->Map(snapshot.staging.get(), 0, D3D11_MAP_READ, 0, &mapped))) {
-				++counts.skipped;
-				continue;
-			}
-			const auto* words = static_cast<const std::uint32_t*>(mapped.pData);
+			const auto& words = snapshot.words;
+			const bool drawnByGpu = !words.empty();
 			const std::uint32_t stamp = snapshot.frame & 0x0FFFFFFFu;
-			D3D11_MAPPED_SUBRESOURCE frustumMapped{};
-			const std::uint32_t* frustum = nullptr;
-			std::size_t frustumWords = 0;
-			if (snapshot.frustumStaging && SUCCEEDED(context->Map(snapshot.frustumStaging.get(), 0, D3D11_MAP_READ, 0, &frustumMapped))) {
-				D3D11_BUFFER_DESC frustumDesc{};
-				snapshot.frustumStaging->GetDesc(&frustumDesc);
-				frustum = static_cast<const std::uint32_t*>(frustumMapped.pData);
-				frustumWords = frustumDesc.ByteWidth / sizeof(std::uint32_t);
-				// No stamp of this frame at all means phase 1 wrote no feedback yet.
-				if (std::none_of(frustum, frustum + std::min(frustumWords, snapshot.flags.size()), [&](std::uint32_t a_word) { return (a_word & 0x0FFFFFFFu) == stamp; })) {
-					context->Unmap(snapshot.frustumStaging.get(), 0);
-					frustum = nullptr;
-				}
-			}
+			const std::size_t frustumWords = snapshot.frustumWords.size();
+			// No stamp of this frame at all means phase 1 wrote no feedback yet.
+			const auto* frustum = std::any_of(snapshot.frustumWords.begin(), snapshot.frustumWords.begin() + std::min(frustumWords, snapshot.flags.size()),
+									  [&](std::uint32_t a_word) { return (a_word & 0x0FFFFFFFu) == stamp; }) ?
+			                          snapshot.frustumWords.data() :
+			                          nullptr;
 			bool damaged = false;
 			const Api::RootListView roots = snapshot.tables ? Extensions::RootListOf(*snapshot.tables) : Api::RootListView{};
 			for (std::size_t o = 0; o < snapshot.flags.size(); ++o) {
-				const std::uint32_t word = words[o];
-				const bool current = (word >> 4) == stamp;
+				const std::uint32_t word = o < words.size() ? words[o] : 0u;
+				const bool current = drawnByGpu && (word >> 4) == stamp;
 				const std::uint32_t verdict = current ? (word & 3) : ~0u;
 				const bool depthDrawn = current && (word & 4);
 				const bool colourDrawn = current && (word & 8);
@@ -107,11 +127,10 @@ namespace DCLF::Diagnostics
 				counts.depthDrawnTotal += depthDrawn;
 				counts.colourDrawnTotal += colourDrawn;
 				const char* kind = nullptr;
-				// A forward object is colour-only like a decal, with no depth input and no frustum stamp.
+				// The GPU builds no forward object, since the CPU draws that family in either pipeline. Its word says nothing.
 				const bool forward = snapshot.tables && o < snapshot.tables->objects.size() && (snapshot.tables->objects[o].flags & kObjectForward);
-				const bool decal = (o < snapshot.colourState.size() && snapshot.colourState[o] == kObjectStateDecal) || forward;
-				// With the forward family on the CPU the GPU builds none of them, so its words say nothing.
-				const bool forwardOnCpu = forward && !Draws::AttachedGraphConditions().cpuPipeline;
+				// A deferred range's object is in the colour segment only, like a decal.
+				const bool colourOnly = (o < snapshot.colourState.size() && snapshot.colourState[o] == kObjectStateDecal) || forward || (flags & 16);
 				counts.recordDisagrees += (flags & 8) ? 1 : 0;
 				if (!member && (depthDrawn || colourDrawn)) {
 					++counts.outsideDrawn;
@@ -121,23 +140,23 @@ namespace DCLF::Diagnostics
 							geometry && geometry->name.c_str() ? geometry->name.c_str() : "?", depthDrawn ? "depth" : "", colourDrawn ? " colour" : "");
 					}
 				}
-				// Only the colour segment's decal pass draws a decal, so a decal is only checked for being in the set and undrawn.
-				if (!decal && depthDrawn && !colourDrawn) {
+				// The depth segment draws no colour-only object, so one is only checked for being in the set and undrawn.
+				if (!colourOnly && depthDrawn && !colourDrawn) {
 					kind = "depth without colour";
 					++counts.depthOnly;
 					counts.alphaDepthOnly += alpha;
-				} else if (!decal && colourDrawn && !depthDrawn) {
+				} else if (!colourOnly && colourDrawn && !depthDrawn) {
 					kind = verdict == 3 ? "colour without depth (no verdict this frame)" : "colour without depth";
 					++counts.colourOnly;
 					counts.colourUnpublished += verdict == 3;
 					counts.alphaColourOnly += alpha;
-				} else if (member && !colourDrawn && !forwardOnCpu) {
+				} else if (drawnByGpu && member && !colourDrawn && !forward) {
 					// The frustum stamp is set for objects phase 1 found inside, with the fade drop in the top bit. Without the stamp the frustum
 					// rejected it. With it and no drop, the HZB did.
 					const std::uint32_t frustumWord = frustum && o < frustumWords ? frustum[o] : 0u;
 					const bool passedFrustum = (frustumWord & 0x0FFFFFFFu) == stamp;
 					const bool fadeHidden = passedFrustum && (frustumWord & 0x80000000u);
-					if (verdict == 2 && frustum && !decal && (fadeHidden || !passedFrustum) && o < snapshot.inView.size() && snapshot.inView[o]) {
+					if (verdict == 2 && frustum && !colourOnly && (fadeHidden || !passedFrustum) && o < snapshot.inView.size() && snapshot.inView[o]) {
 						// Rejected with its live bound in view. By the frustum means culling read a stale bound. By fade it is only
 						// counted.
 						++(fadeHidden ? counts.fadeHiddenInView : counts.rejectedInView);
@@ -242,7 +261,7 @@ namespace DCLF::Diagnostics
 					}
 				}
 				// Gap detector by geometry, since object indices are rebuilt every frame. A gap is 1 to 8 renders in the set and GPU-culled.
-				if (const auto* geometry = o < snapshot.geometry.size() ? snapshot.geometry[o] : nullptr) {
+				if (const auto* geometry = drawnByGpu && !forward && o < snapshot.geometry.size() ? snapshot.geometry[o] : nullptr) {
 					const bool kept = flags & 2;
 					const std::uint8_t state = !kept ? 0 : (member && !colourDrawn) ? 2 :
 					                                                                  1;
@@ -319,23 +338,17 @@ namespace DCLF::Diagnostics
 						(flags & 2) ? "bound" : "not bound", member ? ", in the set" : "", (flags & 8) ? ", RECORD DISAGREES" : "");
 				}
 			}
-			context->Unmap(snapshot.staging.get(), 0);
-			setParityStaging.push_back(std::move(snapshot.staging));
-			if (frustum)
-				context->Unmap(snapshot.frustumStaging.get(), 0);
-			if (snapshot.frustumStaging)
-				setParityStaging.push_back(std::move(snapshot.frustumStaging));
 			++counts.frames;
 			counts.framesWithDamage += damaged;
 			if (counts.frames == 300) {
-				// No verdict at all: the CPU culls the view, or the frame wrote none to the buffer read here. Nothing below was tested then.
+				// No verdict at all: the CPU drew every frame, or no copy came in. Then only the claims and the records were checked.
 				static constexpr const char* kNothingJudged = " <- NOTHING JUDGED: no GPU verdict was read";
 				logger::info("[DCLF] set parity over {} frames ({} with damage, {} unread): depth without colour {} ({} alpha tested), colour without depth {} ({} alpha tested, {} with no verdict), in the set and drawn by nobody {} ({} alpha tested); in the set and GPU-culled {}; drawn outside the set {}; records disagreeing with the set {}; per frame {:.0f} depth draws, {:.0f} colour draws{}",
 					counts.frames, counts.framesWithDamage, counts.skipped, counts.depthOnly, counts.alphaDepthOnly, counts.colourOnly, counts.alphaColourOnly,
 					counts.colourUnpublished, counts.memberUndrawn, counts.alphaMemberUndrawn, counts.memberCulled, counts.outsideDrawn, counts.recordDisagrees,
 					double(counts.depthDrawnTotal) / counts.frames, double(counts.colourDrawnTotal) / counts.frames,
-					!counts.judged                                                                                                 ? kNothingJudged :
 					counts.depthOnly || counts.colourOnly || counts.memberUndrawn || counts.outsideDrawn || counts.recordDisagrees ? " <- SET PARITY" :
+					!counts.judged                                                                                                 ? kNothingJudged :
 																																	 " <- OK");
 				// Counted only are fade rejections and frustum rejections the CPU program also culls or reads from later flags.
 				// Flagged are frustum rejections the CPU has in view.
@@ -365,65 +378,22 @@ namespace DCLF::Diagnostics
 			}
 		}
 
-		// Copy this frame's words and the CPU side, only when the depth build is this frame's too.
+		// Keep this frame's CPU side until its words are in, only when the depth build is this frame's too.
 		if (&a_depth == &a_colour || setParityFrames.size() >= 8)
 			return;
-		auto* const visibilityView = diagnostics.setParityVisibility.Of(a_resources->visibility);
-		if (!visibilityView)
-			return;
-		auto* const frustumView = diagnostics.setParityFrustum.Of(a_resources->frustum);
 		SetParityFrame snapshot;
-		D3D11_BUFFER_DESC desc{};
-		visibilityView->GetDesc(&desc);
-		// Drop released stagings of another size, since the visibility buffer grew.
-		while (!setParityStaging.empty() && !snapshot.staging) {
-			D3D11_BUFFER_DESC held{};
-			setParityStaging.back()->GetDesc(&held);
-			if (held.ByteWidth == desc.ByteWidth)
-				snapshot.staging = std::move(setParityStaging.back());
-			setParityStaging.pop_back();
-		}
-		if (!snapshot.staging) {
-			desc.Usage = D3D11_USAGE_STAGING;
-			desc.BindFlags = 0;
-			desc.MiscFlags = 0;
-			desc.StructureByteStride = 0;
-			desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-			if (FAILED(globals::d3d::device->CreateBuffer(&desc, nullptr, snapshot.staging.put())))
-				return;
-		}
-		context->CopyResource(snapshot.staging.get(), visibilityView);
-		if (frustumView) {
-			while (!setParityStaging.empty() && !snapshot.frustumStaging) {
-				D3D11_BUFFER_DESC held{};
-				setParityStaging.back()->GetDesc(&held);
-				if (held.ByteWidth == desc.ByteWidth)
-					snapshot.frustumStaging = std::move(setParityStaging.back());
-				setParityStaging.pop_back();
-			}
-			D3D11_BUFFER_DESC staging = desc;
-			staging.Usage = D3D11_USAGE_STAGING;
-			staging.BindFlags = 0;
-			staging.MiscFlags = 0;
-			staging.StructureByteStride = 0;
-			staging.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-			if (snapshot.frustumStaging || SUCCEEDED(globals::d3d::device->CreateBuffer(&staging, nullptr, snapshot.frustumStaging.put())))
-				context->CopyResource(snapshot.frustumStaging.get(), frustumView);
-		}
 		// The frame the epochs drew, not the one the payloads were built in ahead.
 		snapshot.frame = Scene::FrameView::Get().SceneStep();
 		snapshot.render = Scene::FrameView::Get().RenderSerial();
-		snapshot.framesLeft = 3;
 		snapshot.depthState = a_depth.body->objectState;
 		snapshot.colourState = a_colour.body->objectState;
 		// Only a publication's tables. The coordinator's own are not the render thread's to hold.
 		snapshot.tables = Scene::FrameView::Get().AcceptedTables();
-		if (!snapshot.tables) {
-			setParityStaging.push_back(std::move(snapshot.staging));
-			if (snapshot.frustumStaging)
-				setParityStaging.push_back(std::move(snapshot.frustumStaging));
+		if (!snapshot.tables)
 			return;
-		}
+		snapshot.ticket = std::exchange(diagnostics.setParityTicket, std::nullopt);
+		if (!snapshot.ticket && !Draws::AttachedGraphConditions().cpuPipeline)
+			++counts.skipped;
 		const auto& tables = Scene::FrameView::Get().GetTables();
 		const std::size_t objects = tables.objects.size();
 		// A member that GPU culling kept and neither segment drew is drawn by nobody.
@@ -443,6 +413,8 @@ namespace DCLF::Diagnostics
 			// The record the builds read must agree, since kObjectMember is the set's bit.
 			if (((objectFlags & kObjectMember) != 0) != ((flags & 1) != 0))
 				flags |= 8;
+			if (Draws::MainMaskOf(tables, o) & Draws::kViewWater)
+				flags |= 16;
 			snapshot.flags[o] = flags;
 		}
 		// The engine's frustum verdict per member, using the same corner test as BuildDrawsCS's Culled.

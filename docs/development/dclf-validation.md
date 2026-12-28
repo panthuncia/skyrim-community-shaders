@@ -79,6 +79,8 @@ and a record that names a freed slot is made harmless.
 Reading a log:
 
 - `<- OK` is a pass. A line that checked nothing has no verdict.
+- `<- NOTHING JUDGED` is not a pass. Set parity and the plain buckets read what the GPU-driven pipeline culled and drew. In a cell that the CPU
+  pipeline draws, set parity checks only the claims and the records, and the plain buckets say `not checked, the CPU draws the view`.
 - Read every report, not only the last. Each covers its own window.
 - A flag that the unchanged build also shows in the same run is not yours. Anything else is, until shown otherwise.
 

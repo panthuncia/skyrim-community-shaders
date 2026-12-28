@@ -25,6 +25,7 @@ namespace DCLF::Diagnostics
 	struct GeometryPosted;
 	struct MeshRowSent;
 	struct MainGraphPasses;
+	struct MainVersionsSealed;
 
 	// Culling counters, every run.
 	void NoteCullLatch(const CullLatchWritten& a_written);
@@ -35,9 +36,15 @@ namespace DCLF::Diagnostics
 	// Rows against the leases they read through, every development run (LeaseCheck.cpp).
 	void CheckGeometryLeases(const GeometryPosted& a_posted);
 	void CheckMeshLease(const MeshRowSent& a_sent);
-	// CS_DCLF_PARITY: set parity (SetParity.cpp).
+	// CS_DCLF_PARITY: set parity (SetParity.cpp). The words' host copies, their reads at a colour commit, and the check.
+	void GrowSetParityCopies(const MainVersionsSealed& a_sealed);
+	void AppendSetParityPass(const MainGraphPasses& a_passes);
+	void ReadSetParityCopies(const CullLatchWritten& a_written);
 	void CheckSetParity(const MainEpochDone& a_epoch);
-	// CS_DCLF_PARITY. The colour segment's plain buckets against the shape's plan.
+	// CS_DCLF_PARITY. The colour segment's plain buckets against the shape's plan (SetClassParity.cpp), in the same steps.
+	void GrowSetClassCopies(const MainVersionsSealed& a_sealed);
+	void AppendSetClassPass(const MainGraphPasses& a_passes);
+	void ReadSetClassCopies(const CullLatchWritten& a_written);
 	void CheckSetClassParity(const MainEpochDone& a_epoch);
 	// CS_DCLF_PARITY. Kept stores against rebuilds.
 	void MirrorExtras(const ExtrasSending& a_sending);

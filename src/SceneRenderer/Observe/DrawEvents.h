@@ -59,6 +59,13 @@ namespace DCLF::Diagnostics
 		std::vector<org::ExternalPassDesc>& out;
 	};
 
+	/** @brief The buffer versions the next revision names for the main resources. Snapshot builder, before that revision is recorded. */
+	struct MainVersionsSealed
+	{
+		const Draws::Resources& resources;
+		const Draws::NamedVersions& sealed;
+	};
+
 	// ---- Stores the builds keep, on the builder's thread or the render thread while the builder is idle.
 
 	/**
