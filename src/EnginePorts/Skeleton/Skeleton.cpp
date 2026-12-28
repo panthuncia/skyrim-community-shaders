@@ -55,14 +55,14 @@ namespace SceneRenderer
 	bool DrawsShadowViews();
 	// From DCLF's FrameView.cpp. False during a load hold.
 	bool EpochsRun();
-	// From DrawcallLimitFix.cpp.
-	bool InDepthPass();
 }
 
 namespace RenderGraph::Engine::Skeleton
 {
 	namespace
 	{
+		bool inDepthPass = false;  // a DepthPassScope is open; render thread
+
 		using FrameAnchors::Anchor;
 		namespace RF = ::RenderGraph::Frame;
 		using ColourTarget = RE::RENDER_TARGETS;
@@ -1353,7 +1353,7 @@ namespace RenderGraph::Engine::Skeleton
 			if (a_host == Host::ShadowView && !SceneRenderer::DrawsShadowViews())
 				return false;
 			// Menu 3D scenes also clear the main depth. Only RenderDepth's clear belongs to the Z-prepass.
-			if (a_host == Host::ZPrepass && !SceneRenderer::InDepthPass())
+			if (a_host == Host::ZPrepass && !inDepthPass)
 				return false;
 			return GroupOf(a_group).hostedBuilt[h].load(std::memory_order_acquire) == a_build.generation;
 		}
@@ -1946,6 +1946,9 @@ namespace RenderGraph::Engine::Skeleton
 			}
 		}
 	}
+
+	DepthPassScope::DepthPassScope() { inDepthPass = true; }
+	DepthPassScope::~DepthPassScope() { inDepthPass = false; }
 
 	void BeginFrame()
 	{

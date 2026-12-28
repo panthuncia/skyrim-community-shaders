@@ -8,7 +8,8 @@
  * See docs/development/dclf-architecture.md.
  *
  * This is the feature's shell: install, engine hook thunks, lifecycle points, the menu toggle and settings UI.
- * Render thread unless noted. It is DCLF's one integration point with the rest of CS, and other CS code calls DCLF only through this header.
+ * Render thread unless noted. These are the entry points for the hooks and the menu. Code that reads the shadow lights includes
+ * Features/Shadows/Native/LightSet.h instead; tools/layer-rules.txt lists who may.
  */
 struct DrawcallLimitFix : Feature
 {
