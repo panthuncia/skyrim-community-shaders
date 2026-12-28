@@ -56,11 +56,15 @@ namespace SceneRenderer::Engine
 			}
 			return offset;
 		}
+
+		/** @brief Stops the game: code uses an address that this runtime lacks. Out of line, so the conversion stays small. */
+		[[noreturn]] void UnknownOffset(std::uint64_t a_ae, std::uint64_t a_se);
 	}
 
 	/**
 	 * @brief An engine address on each supported runtime: AE, SE, and AE 1.7.104 where it differs. An empty id means not found for
-	 * that runtime, and whatever uses it must not install there.
+	 * that runtime, and whatever uses it must not install there: ask Known() or Get() first. The conversion ends the game, since a read
+	 * at offset 0 would take the module's header for data.
 	 */
 	struct Offset
 	{
@@ -88,7 +92,13 @@ namespace SceneRenderer::Engine
 			return id->id ? detail::Resolve(id->id) + id->at : 0;
 		}
 		[[nodiscard]] bool Known() const { return Get() != 0; }
-		operator std::uintptr_t() const { return Get(); }
+		operator std::uintptr_t() const
+		{
+			const auto offset = Get();
+			if (!offset) [[unlikely]]
+				detail::UnknownOffset(ae.id, se.id);
+			return offset;
+		}
 	};
 
 	/** @brief A module global at a_offset. */
