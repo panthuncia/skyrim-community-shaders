@@ -22,6 +22,23 @@ namespace DCLF
 
 namespace SceneRenderer
 {
+	/** @brief A record's kind. Its value is the low bits of SceneMirror::Key, and the row of the counters by kind. */
+	enum class RecordType : std::uint8_t
+	{
+		Node,
+		Geometry,
+		Property,
+		Alpha,
+		Count
+	};
+
+	/** @brief A record's kind and the object it describes. */
+	struct RecordKey
+	{
+		RecordType type;
+		const void* key = nullptr;
+	};
+
 	/**
 	 * @brief The coordinator's copy of the engine's scene, built from the records the hooks captured and applied in event order.
 	 * Only ApplyEvents writes it. Pool evaluations read it while it is unchanged. CS_DCLF_PARITY checks it against live captures.
@@ -33,10 +50,10 @@ namespace SceneRenderer
 	public:
 		using KeySet = ankerl::unordered_dense::set<const void*>;
 		using FieldMap = ankerl::unordered_dense::map<std::uintptr_t, std::uint32_t>;
-		static std::uintptr_t Key(const void* a_object, std::uint8_t a_type) { return reinterpret_cast<std::uintptr_t>(a_object) | a_type; }
-		static std::pair<std::uint8_t, const void*> TypeOfKey(std::uintptr_t a_key) { return { static_cast<std::uint8_t>(a_key & 3u), reinterpret_cast<const void*>(a_key & ~std::uintptr_t{ 3 }) }; }
-		/** @brief The record type (node 0, geometry 1, property 2, alpha 3) and key of an update. */
-		static std::pair<std::uint8_t, const void*> TypeOf(const SceneCapture::Update& a_update);
+		static std::uintptr_t Key(const void* a_object, RecordType a_type) { return reinterpret_cast<std::uintptr_t>(a_object) | std::to_underlying(a_type); }
+		static RecordKey TypeOfKey(std::uintptr_t a_key) { return { static_cast<RecordType>(a_key & 3u), reinterpret_cast<const void*>(a_key & ~std::uintptr_t{ 3 }) }; }
+		/** @brief The kind and key of the record an update writes. The key is null when the update names a skin alone. */
+		static RecordKey TypeOf(const SceneCapture::Update& a_update);
 
 		/** @brief A capture's records copied off the lane, so Apply can move them in instead of copying. */
 		struct Prepared
@@ -46,8 +63,8 @@ namespace SceneRenderer
 			std::vector<SceneCapture::PropertyRecord> properties;
 			std::vector<SceneCapture::AlphaRecord> alphas;
 		};
-		/** @brief Pure. Reads the capture alone, so it runs on any thread in any order. a_kind is node 0, geometry 1, property 2, alpha 3. */
-		static void Prepare(const SceneCapture::Records& a_records, std::uint32_t a_kind, std::uint32_t a_frame, Prepared& a_out);
+		/** @brief Pure. Reads the capture alone, so it runs on any thread in any order. Copies the records of one kind. */
+		static void Prepare(const SceneCapture::Records& a_records, RecordType a_type, std::uint32_t a_frame, Prepared& a_out);
 		/** @brief Newest wins. With a_prepared the records are moved in. */
 		void Apply(const SceneCapture::Records& a_records, Prepared* a_prepared = nullptr);
 		/** @brief Parity only. None should be kept. */
@@ -86,13 +103,13 @@ namespace SceneRenderer
 		 */
 		void Evict(const void* a_key, std::string_view a_what);
 		/**
-		 * @brief Returns the record's type and key, with a null key when the mirror holds no record. An object out of the world has none.
+		 * @brief Returns the record's kind and key, with a null key when the mirror holds no record. An object out of the world has none.
 		 * An update that names a skin alone goes to every geometry on it, and returns a null key. Updates apply in the order of their
 		 * numbers however they are pushed: the later ones of its record go on again.
 		 */
-		std::pair<std::uint8_t, const void*> Update(const SceneCapture::Update& a_update);
+		RecordKey Update(const SceneCapture::Update& a_update);
 		/** @brief Update that moves a_update's record into the replay log. Its fields, leaf, sequence and hidden site stay for other readers. */
-		std::pair<std::uint8_t, const void*> UpdateTaking(SceneCapture::Update& a_update);
+		RecordKey UpdateTaking(SceneCapture::Update& a_update);
 		/** @brief Returns a copy, since an update may change the set. */
 		std::vector<const void*> PropertiesOfMaterial(const void* a_material) const;
 		/** @brief What the property records cache of a material. Each part has the number of its read, or 0 when it is not given. */
@@ -200,7 +217,7 @@ namespace SceneRenderer
 					text += fmt::format("{}{}", text.empty() ? "" : "+", Record::kFieldNames[f]);
 			return text;
 		}
-		static constexpr std::size_t kTypes = 4;
+		static constexpr std::size_t kTypes = std::to_underlying(RecordType::Count);
 		static constexpr std::uint32_t kMaxFields = 32;  // a record's fields at most (their bits)
 
 	private:
@@ -218,7 +235,7 @@ namespace SceneRenderer
 		ankerl::unordered_dense::map<const void*, Counted<SceneCapture::PropertyRecord>> properties;
 		ankerl::unordered_dense::map<const void*, Counted<SceneCapture::AlphaRecord>> alphas;
 		FieldMap changes;
-		void NoteChange(const void* a_key, std::uint8_t a_type, std::uint32_t a_fields);
+		void NoteChange(const void* a_key, RecordType a_type, std::uint32_t a_fields);
 		// RaceMenu's overlays share their base's skin instance, so a skin's update applies to every geometry on it.
 		struct Sharers
 		{
@@ -289,11 +306,11 @@ namespace SceneRenderer
 		KeySet gated;              // SetGated
 		bool replaying = false;
 		std::uint64_t replayed = 0, stale = 0, superseded = 0;
-		std::pair<std::uint8_t, const void*> UpdateRecord(const SceneCapture::Update& a_update);
+		RecordKey UpdateRecord(const SceneCapture::Update& a_update);
 		/** @brief Applies an update that names a skin alone to one geometry, if it still has that skin and draws by it. */
 		void UpdateSharer(const SceneCapture::Update& a_update, const void* a_geometry);
 		/** @brief Applies the updates of a_key's record numbered after a_after again, and a geometry's skin's, in the order of their numbers. */
-		void Replay(std::uint8_t a_type, const void* a_key, std::uint64_t a_after);
+		void Replay(RecordType a_type, const void* a_key, std::uint64_t a_after);
 		std::uint64_t applied = 0, detached = 0, updates = 0, updatesUnheld = 0;
 		std::uint64_t evictions = 0, evictedRecords = 0, lightEvictions = 0;  // lights: ShadowSceneNode's queued removal, no detach
 		std::string firstEviction;

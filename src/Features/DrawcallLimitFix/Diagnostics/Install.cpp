@@ -25,7 +25,7 @@ namespace DCLF::Diagnostics
 		Subscribe<EntryRangesChanged>([](const EntryRangesChanged& a_event) { MeshHistory::NoteEntryRanges(a_event.shape, a_event.ranges); });
 		Subscribe<MirrorCaptureApplied>([](const MirrorCaptureApplied& a_event) { MeshHistory::NoteCapture(a_event.records); });
 		Subscribe<MirrorUpdateApplied>([](const MirrorUpdateApplied& a_event) {
-			if (a_event.type == 1 && a_event.key && (a_event.fields & SceneRenderer::SceneCapture::GeometryRecord::kRenderer))
+			if (a_event.type == SceneRenderer::RecordType::Geometry && a_event.key && (a_event.fields & SceneRenderer::SceneCapture::GeometryRecord::kRenderer))
 				MeshHistory::NoteUpdate(a_event.key);
 		});
 		Subscribe<MirrorDetached>([](const MirrorDetached& a_event) { MeshHistory::NoteDetach(a_event.geometries); });

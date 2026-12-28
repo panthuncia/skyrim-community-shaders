@@ -481,7 +481,7 @@ namespace SceneRenderer::Scene
 		for (const auto& [record, fields] : mirror.TakeChanges()) {
 			++recordFollowStats.records;
 			const auto [type, key] = SceneMirror::TypeOfKey(record);
-			if (type == 1) {
+			if (type == RecordType::Geometry) {
 				const std::uint8_t dependents = dependentsOf(kGeometryFieldDependents, fields);
 				follow(static_cast<RE::BSGeometry*>(const_cast<void*>(key)), dependents);  // lifetime-ok: a key
 				const auto* geometry = (dependents & kShadingRow) ? mirror.Geometry(key) : nullptr;
@@ -490,7 +490,7 @@ namespace SceneRenderer::Scene
 				continue;
 			}
 			// Any field of an alpha record is its entries' classification.
-			const std::uint8_t dependents = type == 2 ? dependentsOf(kPropertyFieldDependents, fields) : kClassification;
+			const std::uint8_t dependents = type == RecordType::Property ? dependentsOf(kPropertyFieldDependents, fields) : kClassification;
 			if (const auto* entries = (dependents & kClassification) ? propertyDependents.Find(key) : nullptr)
 				for (auto* geometry : *entries)
 					follow(geometry, dependents);
@@ -555,7 +555,7 @@ namespace SceneRenderer::Scene
 		auto body = [&](std::size_t a_begin, std::size_t a_end) {
 			DCLF_ZONE("CS.DCLF.Scene.Mirror.PrepareShards");
 			for (std::size_t j = a_begin; j < a_end; ++j)
-				SceneMirror::Prepare(*captures[j / SceneMirror::kTypes], static_cast<std::uint32_t>(j % SceneMirror::kTypes), frame, mirrorPreps[j / SceneMirror::kTypes]);
+				SceneMirror::Prepare(*captures[j / SceneMirror::kTypes], static_cast<RecordType>(j % SceneMirror::kTypes), frame, mirrorPreps[j / SceneMirror::kTypes]);
 		};
 		DCLF_ZONE("CS.DCLF.Scene.Mirror.Prepare");
 		const auto start = std::chrono::steady_clock::now();
@@ -609,7 +609,7 @@ namespace SceneRenderer::Scene
 				const auto sharers = a_mirror.GeometriesOfSkin(skinUpdate->skin);
 				a_mirror.UpdateTaking(a_event.update);
 				for (const void* sharer : sharers)
-					DCLF::Diagnostics::Notify(DCLF::Diagnostics::MirrorUpdateApplied{ 1, sharer, a_event.update.fields });
+					DCLF::Diagnostics::Notify(DCLF::Diagnostics::MirrorUpdateApplied{ RecordType::Geometry, sharer, a_event.update.fields });
 				return;
 			}
 			const auto [type, key] = a_mirror.UpdateTaking(a_event.update);
@@ -617,9 +617,9 @@ namespace SceneRenderer::Scene
 			// Entries named by a trait or skin input are classified again at the next delta walk, not polled every frame. So is a geometry
 			// whose renderer field changed alone (Extensions::PushPaletteUnitsUpdate): its geometry slot and palette block come from its
 			// palette units, which only a full write reads.
-			if (key && type == 0 && (a_event.update.fields & (SceneCapture::NodeRecord::kControllers | SceneCapture::NodeRecord::kBody)))
+			if (key && type == RecordType::Node && (a_event.update.fields & (SceneCapture::NodeRecord::kControllers | SceneCapture::NodeRecord::kBody)))
 				a_mirrorMotionNodes.insert(key);
-			else if (key && type == 1 &&
+			else if (key && type == RecordType::Geometry &&
 					 (a_event.update.fields & (SceneCapture::GeometryRecord::kSkin | SceneCapture::GeometryRecord::kRenderer)))
 				a_mirrorSkinGeometries.insert(key);
 			if (hidden)
@@ -675,7 +675,7 @@ namespace SceneRenderer::Scene
 					ApplyMirrorAttach(mirror, mirrorPreps, *event, nextPrep);
 					// The parent's record takes the new child after the child's own, in this same event, so no batch parts the two.
 					if (event->update.fields) {
-						const void* parent = SceneMirror::TypeOf(event->update).second;
+						const void* parent = SceneMirror::TypeOf(event->update).key;
 						ApplyMirrorUpdate(mirror, *event, mirrorMotionNodes, mirrorSkinGeometries, batchHidden, propertyChanged);
 						if (!mirror.Node(parent))
 							unparented.push_back({ event->node, parent, event->ancestors, event->update.sequence, a_batch.heldDetachRounds });
