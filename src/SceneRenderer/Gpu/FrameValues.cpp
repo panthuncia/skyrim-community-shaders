@@ -171,7 +171,7 @@ namespace SceneRenderer
 		auto finished = chainDone.load(std::memory_order_acquire);
 		if (finished + 1 >= a_chain)
 			return;
-		ThreadSide::RefuseRenderWait("the frame values jobs kicked before");
+		ThreadSide::ReportRenderWait("the frame values jobs kicked before");
 		for (; finished + 1 < a_chain; finished = chainDone.load(std::memory_order_acquire))
 			chainDone.wait(finished, std::memory_order_acquire);
 	}

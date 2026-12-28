@@ -190,7 +190,7 @@ load without Community Shaders: it names any message box shown before the load e
 | Fewer features                                     | `CS_DISABLE_FEATURES`. Such a run compiles on demand: give its first shot `wait = "shaders"`                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 At exit the log names each declared hook that never ran (`[Native hooks]`). A run fails on any line the log should never have: a graph
-resource made at the wrong size, a clipped attachment, or a render-thread wait that `ThreadSide::RefuseRenderWait` refused.
+resource made at the wrong size, a clipped attachment, or a render-thread wait that `ThreadSide::ReportRenderWait` reported.
 
 The steps run in `Testing::OnGamePresent`, after the engine's frame-job wait: a step can run engine code, such as a `coc`, which must
 not run beside the engine's job lists. Start a config with `tgm` where NPCs are hostile; the pinned-scene steps also stop AI and combat.

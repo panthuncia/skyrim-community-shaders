@@ -61,7 +61,7 @@ namespace ThreadSide
 			Note(a_what, a_where, "game");
 	}
 
-	void RefuseRenderWait(std::string_view a_what, std::source_location a_where)
+	void ReportRenderWait(std::string_view a_what, std::source_location a_where)
 	{
 		namespace RenderThread = RenderGraph::Engine::Native::RenderThread;
 		if (!RenderThread::OnRenderThread() && (RenderThread::Running() || !::FrameAnchors::IsMainThread()))

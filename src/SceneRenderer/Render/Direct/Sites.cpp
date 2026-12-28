@@ -379,7 +379,7 @@ namespace SceneRenderer::Direct::detail
 		{
 			if (a_view.staged.load(std::memory_order_acquire))
 				return;
-			ThreadSide::RefuseRenderWait("the pool's sort of a forward view");
+			ThreadSide::ReportRenderWait("the pool's sort of a forward view");
 			DCLF_ZONE("CS.DCLF.Cpu.AwaitForwardSort");
 			while (!a_view.staged.load(std::memory_order_acquire))
 				std::this_thread::yield();
@@ -482,7 +482,7 @@ namespace SceneRenderer::Direct::detail
 		if (const auto* batch = DrainView(a_view, a_index))
 			return *batch;
 		Add(a_run.slot->waits, 1u);
-		ThreadSide::RefuseRenderWait("a view's cull");
+		ThreadSide::ReportRenderWait("a view's cull");
 		// One zone per stretch the recording thread waits on the workers.
 		DCLF_ZONE("CS.DCLF.Cpu.AwaitBatch");
 		for (;;) {
