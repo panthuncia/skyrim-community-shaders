@@ -7,6 +7,7 @@
 #include "SceneRenderer/Extensions/CoordinatorComponents.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 #include "SceneRenderer/Observe/Spread.h"
+#include "SceneRenderer/Scene/Model/Publication.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/Clocks.h"
 
@@ -53,7 +54,7 @@ namespace DCLF::Features::Lod::Gates
 		std::uint64_t oldestNs = 0;
 		std::uint32_t open = 0, flipped = 0, unmirrored = 0, noIncoming = 0;
 		std::uint64_t unclassified = 0, noRecord = 0, unbound = 0, partial = 0;
-		std::array<std::uint64_t, 16> waitingBy{};
+		std::array<std::uint64_t, kSetWaitReasons> waitingBy{};
 		for (const auto& [token, gate] : lodGates) {
 			if (gate.state != LodGate::State::Open) {
 				++flipped;
@@ -73,8 +74,8 @@ namespace DCLF::Features::Lod::Gates
 					++unclassified;
 				else if (slot == kNoObjectSlot)
 					++noRecord;
-				else if (entry.waitCause)
-					++waitingBy[(std::min<std::size_t>)(entry.waitWhy, waitingBy.size() - 1)];
+				else if (entry.waiting)
+					++waitingBy[static_cast<std::size_t>(entry.waitWhy)];
 				else if (!entry.resident)
 					++unbound;
 				else
@@ -84,12 +85,12 @@ namespace DCLF::Features::Lod::Gates
 		std::string waiting;
 		for (std::size_t why = 0; why < waitingBy.size(); ++why)
 			if (waitingBy[why])
-				waiting += fmt::format("{}{} {}", waiting.empty() ? "" : ", ", why, waitingBy[why]);
+				waiting += fmt::format("{}{} {}", waiting.empty() ? "" : ", ", kSetWaits[why].name, waitingBy[why]);
 		auto text = fmt::format(
 			"[DCLF] LOD gates: {} opened, {} flipped, {} retired flipped, {} forced ({} before their flip), {} outcomes for no gate, {} roots taken "
 			"by a later gate, {} roots detached, {} with no incoming root; {} incoming and {} outgoing geometries tagged, {} held out at flips ({} held "
 			"out now); request to flip: ms (p50/p95/max) {}, frames (p50/p95/max) {}; now {} open (oldest {:.1f} ms), {} flipped awaiting their "
-			"release's outcome; blockers: unmirrored roots {}, unclassified {}, no record {}, not bound {}, waiting (by the set's waiting-for index) {}, "
+			"release's outcome; blockers: unmirrored roots {}, unclassified {}, no record {}, not bound {}, waiting ({}), "
 			"a phase short or its layer partner {}",
 			s.opened, s.flipped, s.retiredFlipped, s.retiredForced, s.forcedOpen, s.unknownOutcomes, s.superseded, s.rootsDetached, s.emptyIncoming, s.taggedIncoming,
 			s.taggedOutgoing, s.heldOut, gateHeldOutCount, Percentiles(s.requestToFlipMs), Percentiles(s.requestToFlipFrames), open, GateMs(oldestNs, now), flipped,

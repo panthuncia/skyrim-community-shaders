@@ -484,8 +484,8 @@ namespace SceneRenderer::Scene
 		state.reason = static_cast<std::uint8_t>(entry.candidateReason);
 		state.veto = entry.veto;
 		if (const std::uint32_t slot = entry.slot != kNoObjectSlot ? entry.slot : entry.layerSlot; slot != kNoObjectSlot) {
-			state.waitCause = slot < setWaitCause.size() ? setWaitCause[slot] : std::uint8_t{ 0 };
-			state.waitWhy = slot < setWaitWhy.size() ? setWaitWhy[slot] : std::uint8_t{ 0 };
+			state.waiting = slot < setWaitCause.size() && setWaitCause[slot];
+			state.waitWhy = slot < setWaitWhy.size() ? static_cast<WaitReason>(setWaitWhy[slot]) : WaitReason{};
 			state.resident = IsResidentSlot(slot);
 		}
 		return state;

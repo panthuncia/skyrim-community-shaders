@@ -505,7 +505,7 @@ namespace SceneRenderer::Scene
 			++setStats.waitingBy[why];
 			if (setStats.firstWaiting.empty())
 				if (const auto* geometry = tables.objectGeometry[a_slot])
-					setStats.firstWaiting = fmt::format("'{}' (slot {}, reason {})", NameOf(geometry), a_slot, why);
+					setStats.firstWaiting = fmt::format("'{}' (slot {}, {})", NameOf(geometry), a_slot, kSetWaits[why].name);
 		}
 		return decision.phases;
 	}
@@ -595,8 +595,11 @@ namespace SceneRenderer::Scene
 				std::uint8_t partnerPhases = CommitDecideSlot(partner, a_commit, partnerWait);
 				if (!(phases & kSetMain) != !(partnerPhases & kSetMain)) {
 					++setStats.waitingBy[static_cast<std::size_t>(WaitReason::LayerPartner)];
-					setWaitCause[slot] |= kWaitOther;
-					setWaitCause[partner] |= kWaitOther;
+					for (const std::uint32_t held : { slot, partner }) {
+						if (!setWaitCause[held])
+							setWaitWhy[held] = static_cast<std::uint8_t>(WaitReason::LayerPartner);
+						setWaitCause[held] |= kWaitOther;
+					}
 					phases = 0;
 					partnerPhases = 0;
 				}

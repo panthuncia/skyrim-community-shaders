@@ -17,6 +17,11 @@
 #include <utility>
 #include <vector>
 
+namespace SceneRenderer
+{
+	enum class WaitReason : std::uint8_t;
+}
+
 namespace DCLF::Features::Water::Shapes
 {
 	namespace Detail
@@ -52,8 +57,9 @@ namespace DCLF::Features::Water::Shapes
 		const char* refusal = "";  // the port's classification
 		std::uint32_t slot = ~0u, layerSlot = ~0u;
 		std::uint8_t reason = 0;  // Core's candidate verdict (Ineligible)
-		std::uint8_t veto = 0, waitCause = 0, waitWhy = 0;
-		bool classified = false, leafWaiting = false, resident = false;
+		std::uint8_t veto = 0;
+		WaitReason waitWhy{};  // of its last wait
+		bool waiting = false, classified = false, leafWaiting = false, resident = false;
 		const char* hidden = nullptr;   // the nearest app-culled node at or above the shape, or null
 		std::uint32_t hiddenDepth = 0;  // 0 is the shape itself
 		std::uint64_t gate = 0;         // the LOD gate whose mark is on the shape or an ancestor, 0 for none
