@@ -55,18 +55,18 @@ Set Saturation to 0 and the world turns grey. Now you have a working starting po
 
 ## 4. Make it yours
 
-| You want to                                          | Do this                                                                                                                         |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| You want to                                          | Do this                                                                                                                                                         |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Run at another point of the frame                    | Pick another anchor (`enum class Anchor` in `src/RenderGraph/FrameAnchors.h` lists them, each with where it runs). Change it in the `Builder` and in the recipe |
-| Read depth, normals or albedo                        | `Bind::Srv(FrameAnchors::EngineTexture(...))`. `src/Features/SubsurfaceScattering/SubsurfaceScatteringPasses.cpp` reads several |
-| Keep a texture of your own                           | `Frame::DeclareTexture2D`, and register it in `registerResources` (org-passes.md, "Resources")                                  |
-| Use CS's camera and shared data                      | Add `Bind::Shared()` and set `sharedConstants`. `src/Features/IBL/IBLPasses.cpp` does                                           |
-| Use game data (weather, player, time)                | Capture it in a snapshot block (org-passes.md, "Game data for a pass"). Never read engine memory in `commit`                    |
-| Pick shaders or passes by a setting                  | Put the setting in `DependsOn` and the client's key. Never put a per-frame value there                                          |
-| Turn passes on and off with the weather or the place | A run gate, not the key (org-passes.md, "Conditions")                                                                           |
-| Change a value every frame                           | Add it to the latch struct, in C++ and HLSL                                                                                     |
-| Draw scene objects                                   | A view set ([view-sets.md](../development/view-sets.md))                                                                        |
-| Explain it in a bug report                           | Keep `DescribeState` up to date (below)                                                                                         |
+| Read depth, normals or albedo                        | `Bind::Srv(FrameAnchors::EngineTexture(...))`. `src/Features/SubsurfaceScattering/SubsurfaceScatteringPasses.cpp` reads several                                 |
+| Keep a texture of your own                           | `Frame::DeclareTexture2D`, and register it in `registerResources` (org-passes.md, "Resources")                                                                  |
+| Use CS's camera and shared data                      | Add `Bind::Shared()` and set `sharedConstants`. `src/Features/IBL/IBLPasses.cpp` does                                                                           |
+| Use game data (weather, player, time)                | Capture it in a snapshot block (org-passes.md, "Game data for a pass"). Never read engine memory in `commit`                                                    |
+| Pick shaders or passes by a setting                  | Put the setting in `DependsOn` and the client's key. Never put a per-frame value there                                                                          |
+| Turn passes on and off with the weather or the place | A run gate, not the key (org-passes.md, "Conditions")                                                                                                           |
+| Change a value every frame                           | Add it to the latch struct, in C++ and HLSL                                                                                                                     |
+| Draw scene objects                                   | A view set ([view-sets.md](../development/view-sets.md))                                                                                                        |
+| Explain it in a bug report                           | Keep `DescribeState` up to date (below)                                                                                                                         |
 
 ### Its part of a diagnostic capture
 

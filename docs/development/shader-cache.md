@@ -43,11 +43,11 @@ files never hits, and the compiler (`dxcompiler.dll`) must be the package's, bec
 
 A player's game writes down what it had to make. A diagnostic capture and "Package its logs" take the lists along, in `shader-variants/`:
 
-| File                               | What it lists                                                                                 |
-| ---------------------------------- | --------------------------------------------------------------------------------------------- |
-| `dclf-pipelines-<api>.txt`         | the scene renderer's pipelines this player's sessions used                                    |
-| `engine-draw-programs.txt`         | the pipelines of the other engine draws                                                       |
-| `compiled-shaders.txt`             | shaders compiled although the package ships some: file, entry point, target and defines       |
+| File                       | What it lists                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------------- |
+| `dclf-pipelines-<api>.txt` | the scene renderer's pipelines this player's sessions used                              |
+| `engine-draw-programs.txt` | the pipelines of the other engine draws                                                 |
+| `compiled-shaders.txt`     | shaders compiled although the package ships some: file, entry point, target and defines |
 
 All three keep what earlier sessions met, so the capture need not come from the first start. The log names the first 200 compiled shaders of a session
 ("Shader compiled, not in the package"). A player or mod that changes a shader file compiles every variant of it, so look for shaders that several

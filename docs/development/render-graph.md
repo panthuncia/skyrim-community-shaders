@@ -340,13 +340,13 @@ session. A value comes from the environment, `CommunityShaders.env` or `Communit
 
 The ones used most for the graph:
 
-| Switch                                | Effect                                                                            |
-| ------------------------------------- | --------------------------------------------------------------------------------- |
-| `CS_ORG_NATIVE_BACKEND=vulkan\|d3d12` | The graphics API, over the menu's choice.                                         |
+| Switch                                | Effect                                                                                                    |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `CS_ORG_NATIVE_BACKEND=vulkan\|d3d12` | The graphics API, over the menu's choice.                                                                 |
 | `CS_ORG_NATIVE_VALIDATION=1`          | API validation. `SARP_D3D12_GPU_VALIDATION=1` (BasicRHI's own switch) adds GPU-based validation on D3D12. |
-| `BASICRHI_VK_CRASH_MARKERS=1`         | GPU crash markers and fault reports on Vulkan.                                    |
-| `ORG_FRAME_PLACEMENT=0`               | Each graph packs its own transients, instead of one layout for the whole frame.   |
-| `CS_ORG_DROP_COMMIT_TEST=<n>`         | Drops a stage's work every nth commit, to test work that must happen once.        |
+| `BASICRHI_VK_CRASH_MARKERS=1`         | GPU crash markers and fault reports on Vulkan.                                                            |
+| `ORG_FRAME_PLACEMENT=0`               | Each graph packs its own transients, instead of one layout for the whole frame.                           |
+| `CS_ORG_DROP_COMMIT_TEST=<n>`         | Drops a stage's work every nth commit, to test work that must happen once.                                |
 
 ## Building
 
