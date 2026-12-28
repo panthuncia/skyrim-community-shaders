@@ -26,16 +26,9 @@ namespace GameThread
 		*/
 		kNowOrMainTick,
 	};
-
-	/** @brief One catalogued write: its name in the logs and when it lands. */
-	struct WriteSpec
-	{
-		std::string_view what;
-		Lands lands;
-	};
 }
 
-/** @brief CS's game-state writes. Keep kWriteSpecs in the same order. */
+/** @brief CS's game-state writes. kWriteSpecs has them in the same order. */
 enum class GameWrite : std::uint8_t
 {
 	// CS Editor: weather and time.
@@ -50,6 +43,7 @@ enum class GameWrite : std::uint8_t
 	kEditorSetGameHour,
 	kEditorSetTimeScale,
 	kEditorApplyWidget,
+	kEditorReleaseWidget,
 	kEditorReinitWeather,
 	kEditorReinitCurrentWeather,
 	kSceneSetGameHour,
@@ -106,69 +100,78 @@ namespace GameThread
 {
 	using enum Lands;
 
+	/** @brief One catalogued write: its name in the logs and when it lands. */
+	struct WriteSpec
+	{
+		GameWrite write;
+		std::string_view what;
+		Lands lands;
+	};
+
 	inline constexpr std::array<WriteSpec, static_cast<std::size_t>(GameWrite::kCount)> kWriteSpecs{ {
-		{ "CS Editor: lock the weather", kNowOrMainTick },
-		{ "CS Editor: unlock the weather", kNowOrMainTick },
-		{ "CS Editor: the overlay's weather lock", kMainTick },
-		{ "CS Editor: change the weather", kMainTick },
-		{ "CS Editor: reset the weather", kMainTick },
-		{ "CS Editor: pause time", kNowOrMainTick },
-		{ "CS Editor: resume time", kNowOrMainTick },
-		{ "CS Editor: reset the timescale", kNowOrMainTick },
-		{ "CS Editor: set the game hour", kNowOrMainTick },
-		{ "CS Editor: set the timescale", kNowOrMainTick },
-		{ "CS Editor: apply a widget to its form", kNowOrMainTick },
-		{ "CS Editor: reinitialise a weather", kNowOrMainTick },
-		{ "CS Editor: reinitialise the current weather", kNowOrMainTick },
-		{ "Scene settings: set the game hour", kNowOrMainTick },
-		{ "CS Editor: hide the game's menus", kMainTick },
-		{ "CS Editor: show the game's menus", kMainTick },
-		{ "CS Editor: enter the free camera", kMainTick },
-		{ "CS Editor: leave the free camera", kMainTick },
-		{ "CS Editor: the free camera's speed", kMainTick },
-		{ "Light editor: console script", kMainTick },
-		{ "Light editor: shadow bias", kMainTick },
-		{ "Light editor: move the reference", kMainTick },
-		{ "Light editor: move the light", kMainTick },
-		{ "Light editor: the base light's flags", kMainTick },
-		{ "Light editor: put the reference back", kMainTick },
-		{ "Light editor: put the light back", kMainTick },
-		{ "Light editor: restore the base light's flags", kMainTick },
-		{ "Light editor: restore the shadow bias", kMainTick },
-		{ "Light editor: enable a rebuilt reference", kMainTick },
-		{ "Light editor: disable the reference to rebuild it", kMainTick },
-		{ "Light editor: the selected light's values", kMainTick },
-		{ "Light editor: blink the hovered light", kMainTick },
-		{ "Light editor: stop the hovered light's blink", kMainTick },
-		{ "Light editor: put the light's values back", kMainTick },
-		{ "Extended Horizon's settings", kMainTick },
-		{ "Extended Horizon's menus", kMainTick },
-		{ "Physical Sky's thunder", kMainTick },
-		{ "Physical Sky's thunder stop", kMainTick },
-		{ "Physical Sky's lightning ground pick", kMainTick },
-		{ "Post Processing: bLensFlare", kMainTick },
-		{ "Interior Sun's shadow distance", kMainTick },
-		{ "Volumetric Shadows: the focus target limit", kNowOrMainTick },
-		{ "Screen Space GI: the vanilla SSAO's toggle", kNowOrMainTick },
-		{ "TruePBR: the menu's edit of the live materials", kMainTick },
-		{ "Screenshot: bAllowScreenShot", kNowOrMainTick },
-		{ "Procedural Aurora's disabled worldspaces", kMainTick },
-		{ "Sky Sync's disabled worldspaces", kMainTick },
-		{ "Sky Sync: the light colours Physical Sky changed", kMainTick },
-		{ "the engine's screen size after a resize", kMainTick },
-		{ "Drawcall Limit Fix: the Mist Menu's end after a load", kMainTick },
-		{ "Run test conditions", kMainTick },
-		{ "Run development conditions", kMainTick },
-		{ "test: a command's game work", kMainTick },
+		{ GameWrite::kEditorLockWeather, "CS Editor: lock the weather", kNowOrMainTick },
+		{ GameWrite::kEditorUnlockWeather, "CS Editor: unlock the weather", kNowOrMainTick },
+		{ GameWrite::kEditorOverlayWeatherLock, "CS Editor: the overlay's weather lock", kMainTick },
+		{ GameWrite::kEditorChangeWeather, "CS Editor: change the weather", kMainTick },
+		{ GameWrite::kEditorResetWeather, "CS Editor: reset the weather", kMainTick },
+		{ GameWrite::kEditorPauseTime, "CS Editor: pause time", kNowOrMainTick },
+		{ GameWrite::kEditorResumeTime, "CS Editor: resume time", kNowOrMainTick },
+		{ GameWrite::kEditorResetTimeScale, "CS Editor: reset the timescale", kNowOrMainTick },
+		{ GameWrite::kEditorSetGameHour, "CS Editor: set the game hour", kNowOrMainTick },
+		{ GameWrite::kEditorSetTimeScale, "CS Editor: set the timescale", kNowOrMainTick },
+		{ GameWrite::kEditorApplyWidget, "CS Editor: apply a widget to its form", kNowOrMainTick },
+		{ GameWrite::kEditorReleaseWidget, "CS Editor: free a widget after its applies", kMainTick },
+		{ GameWrite::kEditorReinitWeather, "CS Editor: reinitialise a weather", kNowOrMainTick },
+		{ GameWrite::kEditorReinitCurrentWeather, "CS Editor: reinitialise the current weather", kNowOrMainTick },
+		{ GameWrite::kSceneSetGameHour, "Scene settings: set the game hour", kNowOrMainTick },
+		{ GameWrite::kEditorHideMenus, "CS Editor: hide the game's menus", kMainTick },
+		{ GameWrite::kEditorShowMenus, "CS Editor: show the game's menus", kMainTick },
+		{ GameWrite::kEditorEnterFreeCamera, "CS Editor: enter the free camera", kMainTick },
+		{ GameWrite::kEditorLeaveFreeCamera, "CS Editor: leave the free camera", kMainTick },
+		{ GameWrite::kEditorFreeCameraSpeed, "CS Editor: the free camera's speed", kMainTick },
+		{ GameWrite::kLightConsoleScript, "Light editor: console script", kMainTick },
+		{ GameWrite::kLightShadowBias, "Light editor: shadow bias", kMainTick },
+		{ GameWrite::kLightMoveReference, "Light editor: move the reference", kMainTick },
+		{ GameWrite::kLightMoveLight, "Light editor: move the light", kMainTick },
+		{ GameWrite::kLightBaseFlags, "Light editor: the base light's flags", kMainTick },
+		{ GameWrite::kLightPutReferenceBack, "Light editor: put the reference back", kMainTick },
+		{ GameWrite::kLightPutLightBack, "Light editor: put the light back", kMainTick },
+		{ GameWrite::kLightRestoreBaseFlags, "Light editor: restore the base light's flags", kMainTick },
+		{ GameWrite::kLightRestoreShadowBias, "Light editor: restore the shadow bias", kMainTick },
+		{ GameWrite::kLightEnableReference, "Light editor: enable a rebuilt reference", kMainTick },
+		{ GameWrite::kLightDisableReference, "Light editor: disable the reference to rebuild it", kMainTick },
+		{ GameWrite::kLightEdits, "Light editor: the selected light's values", kMainTick },
+		{ GameWrite::kLightHoverFlash, "Light editor: blink the hovered light", kMainTick },
+		{ GameWrite::kLightEndHoverFlash, "Light editor: stop the hovered light's blink", kMainTick },
+		{ GameWrite::kLightPutValuesBack, "Light editor: put the light's values back", kMainTick },
+		{ GameWrite::kExtendedHorizonSettings, "Extended Horizon's settings", kMainTick },
+		{ GameWrite::kExtendedHorizonMenus, "Extended Horizon's menus", kMainTick },
+		{ GameWrite::kThunder, "Physical Sky's thunder", kMainTick },
+		{ GameWrite::kThunderStop, "Physical Sky's thunder stop", kMainTick },
+		{ GameWrite::kLightningGroundPick, "Physical Sky's lightning ground pick", kMainTick },
+		{ GameWrite::kLensFlareIni, "Post Processing: bLensFlare", kMainTick },
+		{ GameWrite::kInteriorShadowDistance, "Interior Sun's shadow distance", kMainTick },
+		{ GameWrite::kFocusShadowLimit, "Volumetric Shadows: the focus target limit", kNowOrMainTick },
+		{ GameWrite::kVanillaSSAO, "Screen Space GI: the vanilla SSAO's toggle", kNowOrMainTick },
+		{ GameWrite::kPBRMaterials, "TruePBR: the menu's edit of the live materials", kMainTick },
+		{ GameWrite::kScreenshotIni, "Screenshot: bAllowScreenShot", kNowOrMainTick },
+		{ GameWrite::kAuroraWorldspaces, "Procedural Aurora's disabled worldspaces", kMainTick },
+		{ GameWrite::kSkySyncWorldspaces, "Sky Sync's disabled worldspaces", kMainTick },
+		{ GameWrite::kSkySyncLightColors, "Sky Sync: the light colours Physical Sky changed", kMainTick },
+		{ GameWrite::kScreenSizeAfterResize, "the engine's screen size after a resize", kMainTick },
+		{ GameWrite::kMistMenuEnd, "Drawcall Limit Fix: the Mist Menu's end after a load", kMainTick },
+		{ GameWrite::kTestConditions, "Run test conditions", kMainTick },
+		{ GameWrite::kDevelopmentConditions, "Run development conditions", kMainTick },
+		{ GameWrite::kTestCommand, "test: a command's game work", kMainTick },
 	} };
 	static_assert(
 		[] {
-			for (const auto& spec : kWriteSpecs)
-				if (spec.what.empty())
+			for (std::size_t i = 0; i < kWriteSpecs.size(); ++i)
+				if (kWriteSpecs[i].write != static_cast<GameWrite>(i) || kWriteSpecs[i].what.empty())
 					return false;
 			return true;
 		}(),
-		"every GameWrite needs its row in kWriteSpecs");
+		"every GameWrite needs its row in kWriteSpecs, in the enum's order");
 
 	/** @brief The catalogue row of a_write. */
 	constexpr const WriteSpec& Spec(GameWrite a_write)
