@@ -52,18 +52,19 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 		struct MembraneLog
 		{
 			const char* what;  // whose membranes, for the log
-			std::vector<std::string> refused;
-			std::vector<std::string> skipped;
+			Util::ReasonLog refused;
+			Util::ReasonLog skipped;
 			bool leftOutLogged = false;
 			bool drawnLogged = false;
+
+			explicit MembraneLog(const char* a_what) :
+				what(a_what), refused(std::format("[DCLF] {} membranes: one is not drawn", a_what), spdlog::level::warn),
+				skipped(std::format("[DCLF] {} membranes: a frame draws none", a_what)) {}
 
 			/** @brief Logs a_why once: a reason a frame draws none, with the frame's effect count. */
 			void Skipped(const char* a_why, std::size_t a_shapes)
 			{
-				if (std::ranges::find(skipped, std::string(a_why)) != skipped.end())
-					return;
-				skipped.emplace_back(a_why);
-				logger::info("[DCLF] {} membranes: a frame draws none: {} ({} shapes with effect data)", what, a_why, a_shapes);
+				skipped.Report(a_why, std::format("{} shapes with effect data", a_shapes));
 			}
 
 			/** @brief Logs a membrane left out for a reason not logged before. */
@@ -76,10 +77,7 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 					return;
 				}
 				NoteDropped("membranes", a_why.Text(), name);
-				if (std::ranges::find(refused, std::string(a_why.Text())) != refused.end() || refused.size() >= 32)
-					return;
-				refused.emplace_back(a_why.Text());
-				logger::warn("[DCLF] {} membranes: {} is not drawn: {} ({}); further membranes refused for this reason are not logged", what, name, a_why.Text(), a_detail);
+				refused.Report(a_why.Text(), std::format("{} ({})", name, a_detail));
 			}
 
 			/** @brief Logs the first frame with draws: a_draws of a_found membranes, which a_taken says were handed on. */
@@ -93,13 +91,13 @@ namespace DCLF::Features::MenuViews::Scenes::Native
 
 		MembraneLog& WorldLog()
 		{
-			static MembraneLog log{ .what = "world" };
+			static MembraneLog log("world");
 			return log;
 		}
 
 		MembraneLog& FirstPersonLog()
 		{
-			static MembraneLog log{ .what = "first-person" };
+			static MembraneLog log("first-person");
 			return log;
 		}
 

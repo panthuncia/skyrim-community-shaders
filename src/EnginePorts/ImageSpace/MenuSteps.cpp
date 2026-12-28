@@ -285,9 +285,8 @@ namespace RenderGraph::Engine::ImageSpace
 					owners->push_back(std::move(binding.owner));
 			}
 			if (!targets.empty()) {
-				static std::uint64_t count = 0;
-				if (count++ == 0)
-					logger::info("[ORG] ImageSpace: a loaded-texture step's slots {} hold engine targets; they read the null texture (counted, logged once)", targets);
+				static Util::ReasonLog s_targets("[ORG] ImageSpace: a loaded-texture step");
+				s_targets.Report("slots that hold engine targets read the null texture", targets);
 			}
 			a_out.sources = sources;
 			a_out.owners = std::move(owners);

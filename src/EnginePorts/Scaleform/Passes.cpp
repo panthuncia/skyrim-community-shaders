@@ -32,6 +32,7 @@
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/UndeclaredAccess.h"
+#include "Utils/Logging.h"
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
@@ -1466,11 +1467,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		/** @brief Logs a graph path error once per reason. Not a readiness state. */
 		void Failure(const char* a_reason)
 		{
-			static std::vector<const char*> logged;
-			if (std::ranges::find(logged, a_reason) != logged.end())
-				return;
-			logged.push_back(a_reason);
-			logger::error("[ORG] Scaleform: a segment did not draw on the graph ({}); it is left out", a_reason);
+			static Util::ReasonLog s_failures("[ORG] Scaleform: a segment did not draw on the graph and is left out", spdlog::level::err);
+			s_failures.Report(a_reason);
 		}
 
 		const char* ReasonOf(FrameAnchors::RunStatus a_status)
