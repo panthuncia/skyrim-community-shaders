@@ -744,7 +744,7 @@ void LightLimitFix::UpdateLights()
 			const float radius = a_captured.lightRadius;
 			light.fade *= GetLightLODDimmer(position.GetSquaredDistance(eyePositionCached) - radius * radius);
 		} else if (!a_captured.shadowLight) {
-			// A plain light dims by its distance from the drawn eye. The engine's dimmer (BSLight::CullAndFade, AE 0x141508eb0) is written
+			// A plain light dims by its distance from the drawn eye. The engine's dimmer (BSLight::CullAndFade) is written
 			// only for lights in the game camera's frustum, so a light late look turns into view would keep a stale value.
 			// CullAndFade's dimmer without its view test: 1, or the LOD fade by the distance from the drawn eye.
 			const float radius = a_captured.lightRadius;

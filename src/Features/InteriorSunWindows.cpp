@@ -292,7 +292,7 @@ namespace
 	using ShaderFlag = RE::BSShaderProperty::EShaderPropertyFlag;
 
 	/**
-	 * Runs as a mesh loads, on the loading thread, before a reference can bind an outside colour (AE 0x141480fc0), which
+	 * Runs as a mesh loads, on the loading thread, before a reference can bind an outside colour, which
 	 * clears Own Emit. A copy of a bound property lacks the flag too, but the engine copies extra data with the geometry, so the tag is
 	 * on every copy. The tag is on the geometry, not the property: plugins add extra data to the properties of glowing meshes from
 	 * threads of their own, without the engine's lock.

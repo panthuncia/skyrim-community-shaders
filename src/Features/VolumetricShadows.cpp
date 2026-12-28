@@ -15,7 +15,7 @@
 namespace
 {
 	/**
-	 * @brief The engine's focus target limit (AE 0x14332a47c, SE 0x1431d0f9c). A CRT initializer copies iNumFocusShadow:Display here
+	 * @brief The engine's focus target limit (AE 414621, SE 527699). A CRT initializer copies iNumFocusShadow:Display here
 	 * before WinMain, so the INI Setting itself is never read again. The focus target loop (AE 36589, SE 35583, from
 	 * Main::SetupSunAndSky on the game thread) clears the targets each frame and adds at most this many. With none, every focus
 	 * shadow reader sees a zero target count: the engine's shadow selection,
@@ -27,7 +27,7 @@ namespace
 		return *limit.get();
 	}
 
-	/** @brief The focus targets the loop added this frame (AE 0x14332a498, SE 0x1431d0fb8). */
+	/** @brief The focus targets the loop added this frame (AE 414625, SE 527703). */
 	std::uint32_t FocusTargetCount()
 	{
 		static REL::Relocation<std::uint32_t*> count{ REL::RelocationID(527703, 414625) };
