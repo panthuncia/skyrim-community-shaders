@@ -20,6 +20,7 @@
 
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowEpochs.h"
@@ -60,11 +61,14 @@ namespace DCLF::Features::Shadows::Native
 
 		constexpr std::uint32_t kMemoryContext = 0x1D;  // the TLS memory context the shadow lights' Render runs under
 
-		/** @brief The target of the rel32 CALL at a_site: the engine's function, or whatever hook sits on that call. */
+		/** @brief The target of the rel32 CALL at the site: the engine's function, or whatever hook sits on that call. Fatal when no CALL is there. */
 		template <class F>
 		F CallTarget(std::uint64_t a_se, std::uint64_t a_ae, std::ptrdiff_t a_seOffset, std::ptrdiff_t a_aeOffset)
 		{
 			const auto site = REL::RelocationID(a_se, a_ae).address() + (REL::Module::IsAE() ? a_aeOffset : a_seOffset);
+			if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8)
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("no call at {} +0x{:X}, where the shadow selection calls through",
+															   REL::Module::IsAE() ? a_ae : a_se, REL::Module::IsAE() ? a_aeOffset : a_seOffset));
 			const auto rel = *reinterpret_cast<const std::int32_t*>(site + 1);
 			return reinterpret_cast<F>(site + 5 + rel);
 		}
@@ -144,7 +148,9 @@ namespace DCLF::Features::Shadows::Native
 		 */
 		void AfterFullFrustum()
 		{
-			CallTarget<AfterFullFrustumFn>(100414, 107132, 0x4B, 0x15A)(SceneNode(), SceneRenderer::Engine::Global<void**>(SceneRenderer::Engine::Address::kListProcesses)[0]);
+			// Read at the first use, once every plugin has placed its hooks.
+			static const auto target = CallTarget<AfterFullFrustumFn>(100414, 107132, 0x4B, 0x15A);
+			target(SceneNode(), SceneRenderer::Engine::Global<void**>(SceneRenderer::Engine::Address::kListProcesses)[0]);
 		}
 	}
 
