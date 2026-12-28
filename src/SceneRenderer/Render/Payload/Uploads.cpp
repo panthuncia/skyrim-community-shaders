@@ -323,7 +323,7 @@ namespace SceneRenderer
 			a_latch.dispatch[1] = 1;
 			a_latch.dispatch[2] = 1;
 			a_latch.drawCount = a_cull.inputCount;
-			a_latch.cullFlags = shape.cullMode;
+			a_latch.cullFlags = std::to_underlying(shape.cullMode);
 			// The depth segment culls every candidate. The colour segment draws the members and writes every decal slot.
 			a_latch.viewBits = depthOnly ? kDepthViewBits : kColourViewBits;
 			// The depth segment publishes and the colour segment reads within one frame.

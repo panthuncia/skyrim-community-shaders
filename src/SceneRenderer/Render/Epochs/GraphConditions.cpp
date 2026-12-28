@@ -149,6 +149,6 @@ namespace SceneRenderer::Draws
 
 	bool OcclusionTested(const GraphConditions& a_conditions, const Resources& a_resources, const PassFrame& a_frame)
 	{
-		return a_resources.hzb && a_conditions.twoPassOcclusion && !a_conditions.cpuPipeline && a_frame.cullMode >= 2 && a_frame.width && a_frame.height;
+		return a_resources.hzb && a_conditions.twoPassOcclusion && !a_conditions.cpuPipeline && a_frame.cullMode == CullMode::Occlusion && a_frame.width && a_frame.height;
 	}
 }

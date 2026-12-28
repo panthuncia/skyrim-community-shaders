@@ -10,6 +10,7 @@
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
+#include "SceneRenderer/Settings/Toggles.h"
 #include "Utils/Zones.h"
 
 #include "RenderGraph/ComputeProgram.h"
@@ -59,7 +60,7 @@ namespace SceneRenderer::Draws
 		// The colour segment's deferred ranges, bucket by bucket in draw order. A later epoch sharing this shape draws them.
 		std::array<std::vector<DeferredCall>, kDeferredRanges> deferred;
 		std::uint32_t sequenceDraws = 0, sequenceDecals = 0;
-		std::uint32_t cullMode = 0;
+		CullMode cullMode = CullMode::Off;
 		std::uint32_t width = 0, height = 0;     // the main pass viewport
 		float minDepth = 0.0f, maxDepth = 1.0f;  // the engine uses [0, 0.999998]
 		rhi::DescriptorHeapHandle resourceHeap{};
