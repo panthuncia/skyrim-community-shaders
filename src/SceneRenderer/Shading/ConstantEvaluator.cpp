@@ -113,10 +113,10 @@ namespace SceneRenderer
 
 	void EvaluateTechnique(std::uint32_t a_passDescriptor, const TechniqueInputs& a_inputs, TechniqueConstants& a_out)
 	{
-		constexpr std::uint32_t kVSFogParam = 13;
-		constexpr std::uint32_t kVSFogNearColor = 14;
-		constexpr std::uint32_t kVSFogFarColor = 15;
-		constexpr std::uint32_t kPSColourOutputClamp = 20;
+		constexpr std::uint32_t kVSFogParam = VSVariable("FogParam");
+		constexpr std::uint32_t kVSFogNearColor = VSVariable("FogNearColor");
+		constexpr std::uint32_t kVSFogFarColor = VSVariable("FogFarColor");
+		constexpr std::uint32_t kPSColourOutputClamp = PSVariable("ColourOutputClamp");
 		constexpr auto kAnisotropic = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kAnisotropic);
 
 		a_out.vs.Reset();
@@ -162,7 +162,7 @@ namespace SceneRenderer
 		a_out.shadowMask = shadowLights && (a_passDescriptor & (1u << 14));
 		a_out.shadowMaskTexture = nullptr;
 		if (a_out.shadowMask) {
-			constexpr std::uint32_t kPSVPOSOffset = 11;
+			constexpr std::uint32_t kPSVPOSOffset = PSVariable("VPOSOffset");
 			a_out.shadowMaskTexture = a_inputs.shadowMask;
 			a_out.filterModes[kShadowMaskSlot] = a_inputs.shadowMaskFilter;
 			if (a_inputs.shadowMaskSized) {

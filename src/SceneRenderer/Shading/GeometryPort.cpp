@@ -66,12 +66,12 @@ namespace SceneRenderer::GeometryPort
 			return installed;
 		}
 
-		// Lighting variable indices (ShaderConstants::LightingVS / LightingPS) LightingConstants.h does not name.
-		constexpr std::uint32_t kVSWorldMapOverlay = 8;
-		constexpr std::uint32_t kPSDirLightColor = 4;
-		constexpr std::uint32_t kPSDirectionalAmbient = 5;
-		constexpr std::uint32_t kPSWorldMapOverlay = 17;
-		constexpr std::uint32_t kPSAmbientSpecular = 6;
+		// Lighting variable indices LightingConstants.h does not name.
+		constexpr std::uint32_t kVSWorldMapOverlay = VSVariable("WorldMapOverlayParameters");
+		constexpr std::uint32_t kPSDirLightColor = PSVariable("DirLightColor");
+		constexpr std::uint32_t kPSDirectionalAmbient = PSVariable("DirectionalAmbient");
+		constexpr std::uint32_t kPSWorldMapOverlay = PSVariable("WorldMapOverlayParametersPS");
+		constexpr std::uint32_t kPSAmbientSpecular = PSVariable("AmbientSpecularTintAndFresnelPower");
 
 		// Pass descriptor flags (ShaderCache.h LightingShaderFlags).
 		constexpr std::uint32_t kSpecular = 1u << 9;

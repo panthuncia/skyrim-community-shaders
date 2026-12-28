@@ -26,7 +26,7 @@ namespace DCLF::Integrations::LinearLighting
 		constexpr std::uint32_t Bit(LightingFlag a_flag) { return static_cast<std::uint32_t>(a_flag); }
 
 		// Lighting's SpecularColor, the PS variable LightingMaterialUpload rewrites.
-		constexpr std::uint32_t kPSSpecularColor = 25;
+		constexpr std::uint32_t kPSSpecularColor = PSVariable("SpecularColor");
 		constexpr std::uint16_t kSpecularColor = static_cast<std::uint16_t>(offsetof(RE::BSLightingShaderMaterialBase, specularColor));
 		constexpr std::uint16_t kSpecularColorScale = static_cast<std::uint16_t>(offsetof(RE::BSLightingShaderMaterialBase, specularColorScale));
 

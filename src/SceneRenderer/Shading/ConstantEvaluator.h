@@ -7,6 +7,8 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
+#include <string_view>
 
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Materials.h"
@@ -19,6 +21,37 @@ namespace SceneRenderer
 	/** @brief Lighting shader constant variable counts. */
 	inline constexpr std::uint32_t kLightingVSVariables = 17;
 	inline constexpr std::uint32_t kLightingPSVariables = 51;
+	// The engine's variables in the order of their indices, by the names Lighting.hlsl gives them.
+	inline constexpr std::string_view kLightingVSNames[] = { "World", "PreviousWorld", "EyePosition", "LandBlendParams", "TreeParams", "WindTimers", "TextureProj",
+		"IndexScale", "WorldMapOverlayParameters", "LeftEyeCenter", "RightEyeCenter", "TexcoordOffset", "HighDetailRange", "FogParam", "FogNearColor", "FogFarColor",
+		"Bones" };
+	inline constexpr std::string_view kLightingPSNames[] = { "NumLightNumShadowLight", "PointLightPosition", "PointLightColor", "DirLightDirection", "DirLightColor",
+		"DirectionalAmbient", "AmbientSpecularTintAndFresnelPower", "MaterialData", "EmitColor", "AlphaTestRef", "ShadowLightMaskSelect", "VPOSOffset",
+		"ProjectedUVParams", "ProjectedUVParams2", "ProjectedUVParams3", "SplitDistance", "SSRParams", "WorldMapOverlayParametersPS", "AmbientColor", "FogColor",
+		"ColourOutputClamp", "EnvmapData", "ParallaxOccData", "TintColor", "LODTexParams", "SpecularColor", "SparkleParams", "MultiLayerParallaxData",
+		"LightingEffectParams", "IBLParams", "LandscapeTexture1to4IsSnow", "LandscapeTexture5to6IsSnow", "LandscapeTexture1to4IsSpecPower",
+		"LandscapeTexture5to6IsSpecPower", "SnowRimLightParameters", "CharacterLightParams", "PBRFlags", "PBRParams1", "LandscapeTexture2PBRParams",
+		"LandscapeTexture3PBRParams", "LandscapeTexture4PBRParams", "LandscapeTexture5PBRParams", "LandscapeTexture6PBRParams", "PBRParams2",
+		"LandscapeTexture1GlintParameters", "LandscapeTexture2GlintParameters", "LandscapeTexture3GlintParameters", "LandscapeTexture4GlintParameters",
+		"LandscapeTexture5GlintParameters", "LandscapeTexture6GlintParameters", "MaterialObjectRGBScale" };
+	static_assert(std::size(kLightingVSNames) == kLightingVSVariables && std::size(kLightingPSNames) == kLightingPSVariables);
+
+	/** @brief The index of a Lighting vertex variable. An unknown name does not compile. */
+	consteval std::uint32_t VSVariable(std::string_view a_name)
+	{
+		for (std::uint32_t i = 0; i < kLightingVSVariables; ++i)
+			if (kLightingVSNames[i] == a_name)
+				return i;
+		throw "no Lighting vertex variable has this name";
+	}
+	/** @brief The index of a Lighting pixel variable. An unknown name does not compile. */
+	consteval std::uint32_t PSVariable(std::string_view a_name)
+	{
+		for (std::uint32_t i = 0; i < kLightingPSVariables; ++i)
+			if (kLightingPSNames[i] == a_name)
+				return i;
+		throw "no Lighting pixel variable has this name";
+	}
 	inline constexpr std::uint32_t kPixelTextureSlots = 16;
 	// The sampler every Lighting material row has for the terrain virtual texture. No Lighting material samples with it.
 	inline constexpr std::uint32_t kTerrainVTSamplerSlot = 7;

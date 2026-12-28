@@ -32,28 +32,28 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kPerMaterial = 1;
 	inline constexpr std::uint32_t kPerGeometry = 2;
 
-	// Lighting variable indices (ShaderConstants::LightingVS / LightingPS).
-	inline constexpr std::uint32_t kVSWorld = 0;
-	inline constexpr std::uint32_t kVSPreviousWorld = 1;
-	inline constexpr std::uint32_t kVSLandBlendParams = 3;  // MTLand, per object
-	inline constexpr std::uint32_t kVSTreeParams = 4;       // TreeAnim wind, per object
-	inline constexpr std::uint32_t kVSWindTimers = 5;
-	inline constexpr std::uint32_t kVSTextureProj = 6;       // ProjectedUV, per object
-	inline constexpr std::uint32_t kVSLeftEyeCenter = 9;     // first PerMaterial VS variable
-	inline constexpr std::uint32_t kVSTexcoordOffset = 11;   // the frame's, because texture transforms patch the rows
-	inline constexpr std::uint32_t kVSHighDetailRange = 12;  // first PerTechnique VS variable
-	inline constexpr std::uint32_t kPSNumLights = 0;
-	inline constexpr std::uint32_t kPSPointLightPosition = 1;
-	inline constexpr std::uint32_t kPSPointLightColor = 2;
-	inline constexpr std::uint32_t kPSDirLightDirection = 3;  // first PerGeometry PS variable
-	inline constexpr std::uint32_t kPSMaterialData = 7;
-	inline constexpr std::uint32_t kPSEmitColor = 8;
-	inline constexpr std::uint32_t kPSShadowLightMaskSelect = 10;
-	inline constexpr std::uint32_t kPSProjectedUVParams = 12;  // ProjectedUV, per object: 12, 13 (colour), 14 (globals)
-	inline constexpr std::uint32_t kPSSSRParams = 16;
-	inline constexpr std::uint32_t kPSFogColor = 19;      // first PerTechnique PS variable
-	inline constexpr std::uint32_t kPSLODTexParams = 24;  // first PerMaterial PS variable
-	inline constexpr std::uint32_t kPSIBLParams = 29;     // read by no Lighting stage. A record keeps its first.
+	// Lighting variable indices.
+	inline constexpr std::uint32_t kVSWorld = VSVariable("World");
+	inline constexpr std::uint32_t kVSPreviousWorld = VSVariable("PreviousWorld");
+	inline constexpr std::uint32_t kVSLandBlendParams = VSVariable("LandBlendParams");  // MTLand, per object
+	inline constexpr std::uint32_t kVSTreeParams = VSVariable("TreeParams");       // TreeAnim wind, per object
+	inline constexpr std::uint32_t kVSWindTimers = VSVariable("WindTimers");
+	inline constexpr std::uint32_t kVSTextureProj = VSVariable("TextureProj");       // ProjectedUV, per object
+	inline constexpr std::uint32_t kVSLeftEyeCenter = VSVariable("LeftEyeCenter");     // first PerMaterial VS variable
+	inline constexpr std::uint32_t kVSTexcoordOffset = VSVariable("TexcoordOffset");   // the frame's, because texture transforms patch the rows
+	inline constexpr std::uint32_t kVSHighDetailRange = VSVariable("HighDetailRange");  // first PerTechnique VS variable
+	inline constexpr std::uint32_t kPSNumLights = PSVariable("NumLightNumShadowLight");
+	inline constexpr std::uint32_t kPSPointLightPosition = PSVariable("PointLightPosition");
+	inline constexpr std::uint32_t kPSPointLightColor = PSVariable("PointLightColor");
+	inline constexpr std::uint32_t kPSDirLightDirection = PSVariable("DirLightDirection");  // first PerGeometry PS variable
+	inline constexpr std::uint32_t kPSMaterialData = PSVariable("MaterialData");
+	inline constexpr std::uint32_t kPSEmitColor = PSVariable("EmitColor");
+	inline constexpr std::uint32_t kPSShadowLightMaskSelect = PSVariable("ShadowLightMaskSelect");
+	inline constexpr std::uint32_t kPSProjectedUVParams = PSVariable("ProjectedUVParams");  // ProjectedUV, per object: 12, 13 (colour), 14 (globals)
+	inline constexpr std::uint32_t kPSSSRParams = PSVariable("SSRParams");
+	inline constexpr std::uint32_t kPSFogColor = PSVariable("FogColor");      // first PerTechnique PS variable
+	inline constexpr std::uint32_t kPSLODTexParams = PSVariable("LODTexParams");  // first PerMaterial PS variable
+	inline constexpr std::uint32_t kPSIBLParams = PSVariable("IBLParams");     // read by no Lighting stage. A record keeps its first.
 
 	constexpr std::uint64_t VariableBits(std::uint32_t a_first, std::uint32_t a_last)
 	{
@@ -67,7 +67,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kVSFirstVariable[3] = { kVSHighDetailRange, kVSLeftEyeCenter, kVSWorld };
 	inline constexpr std::uint32_t kPSFirstVariable[3] = { kPSFogColor, kPSLODTexParams, kPSDirLightDirection };
 
-	inline constexpr std::uint32_t kVSEyePosition = 2;
+	inline constexpr std::uint32_t kVSEyePosition = VSVariable("EyePosition");
 	// The bindless pixel stage reads these from DCLFFrameLighting in PS b13, so no pipeline's block changes with the sun.
 	inline constexpr std::uint32_t kFrameLightingRegister = 13;
 	inline constexpr std::uint32_t kFrameLightingRows = 6;

@@ -32,22 +32,22 @@ namespace SceneRenderer::MaterialPort
 		constexpr std::uint32_t kCharacterLight = 1u << 22;
 
 		// Lighting variable indices (kLightingVSNames, kLightingPSNames). VS through AE 388906 +0x50 +i, PS through AE 388907 +0x40 +i.
-		constexpr std::uint32_t kVSLeftEyeCenter = 9;
-		constexpr std::uint32_t kVSRightEyeCenter = 10;
-		constexpr std::uint32_t kPSEnvmapData = 21;
-		constexpr std::uint32_t kPSParallaxOccData = 22;
-		constexpr std::uint32_t kPSTintColor = 23;
-		constexpr std::uint32_t kPSLODTexParams = 24;
-		constexpr std::uint32_t kPSSpecularColor = 25;
-		constexpr std::uint32_t kPSSparkleParams = 26;
-		constexpr std::uint32_t kPSMultiLayerParallaxData = 27;
-		constexpr std::uint32_t kPSLightingEffectParams = 28;
-		constexpr std::uint32_t kPSLandscape1to4IsSnow = 30;
-		constexpr std::uint32_t kPSLandscape5to6IsSnow = 31;
-		constexpr std::uint32_t kPSLandscape1to4IsSpecPower = 32;
-		constexpr std::uint32_t kPSLandscape5to6IsSpecPower = 33;
-		constexpr std::uint32_t kPSSnowRimLightParameters = 34;
-		constexpr std::uint32_t kPSCharacterLightParams = 35;
+		constexpr std::uint32_t kVSLeftEyeCenter = VSVariable("LeftEyeCenter");
+		constexpr std::uint32_t kVSRightEyeCenter = VSVariable("RightEyeCenter");
+		constexpr std::uint32_t kPSEnvmapData = PSVariable("EnvmapData");
+		constexpr std::uint32_t kPSParallaxOccData = PSVariable("ParallaxOccData");
+		constexpr std::uint32_t kPSTintColor = PSVariable("TintColor");
+		constexpr std::uint32_t kPSLODTexParams = PSVariable("LODTexParams");
+		constexpr std::uint32_t kPSSpecularColor = PSVariable("SpecularColor");
+		constexpr std::uint32_t kPSSparkleParams = PSVariable("SparkleParams");
+		constexpr std::uint32_t kPSMultiLayerParallaxData = PSVariable("MultiLayerParallaxData");
+		constexpr std::uint32_t kPSLightingEffectParams = PSVariable("LightingEffectParams");
+		constexpr std::uint32_t kPSLandscape1to4IsSnow = PSVariable("LandscapeTexture1to4IsSnow");
+		constexpr std::uint32_t kPSLandscape5to6IsSnow = PSVariable("LandscapeTexture5to6IsSnow");
+		constexpr std::uint32_t kPSLandscape1to4IsSpecPower = PSVariable("LandscapeTexture1to4IsSpecPower");
+		constexpr std::uint32_t kPSLandscape5to6IsSpecPower = PSVariable("LandscapeTexture5to6IsSpecPower");
+		constexpr std::uint32_t kPSSnowRimLightParameters = PSVariable("SnowRimLightParameters");
+		constexpr std::uint32_t kPSCharacterLightParams = PSVariable("CharacterLightParams");
 
 		// BSLightingShaderMaterialBase fields SetupMaterial reads (offsets verified in AE 107298).
 		constexpr std::uint16_t kDiffuse = 0x48;
