@@ -341,7 +341,7 @@ namespace RenderGraph::Engine::Tripwire
 	 */
 	using ContextObserver = void (*)(std::uint16_t a_slot, void* a_caller);
 
-	/** @brief Installs the context's single observer, the engine draw census (Flush.h). Null removes it. */
+	/** @brief Installs the context's single observer, the engine draw census (DrawCensus.h). Null removes it. */
 	void SetContextObserver(ContextObserver a_observer);
 
 	/**

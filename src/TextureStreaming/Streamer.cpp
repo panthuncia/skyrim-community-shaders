@@ -171,7 +171,7 @@ namespace TextureStreaming
 			std::uint32_t brokenTicks = 0;                                     // since the last try of a file that counts as broken
 			float distanceFootprint = std::numeric_limits<float>::infinity();  // this tick's demand: the finest noted of each kind
 			float visibleFootprint = std::numeric_limits<float>::infinity();
-			std::atomic<std::uint32_t> wantedTop{ 0 };
+			std::atomic<std::uint32_t> wantedTop{ 0 };  // Describe reads it from any thread
 		};
 
 		std::shared_mutex g_mutex;
