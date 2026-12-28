@@ -226,6 +226,8 @@ void CloudPassBuilder::ImportTargets()
 	lightningCubeLum = CLOUD_TEX(texLightningCubeLum);
 	cubeStormMotion = CLOUD_TEX(texVolCubeStormMotion);
 #undef CLOUD_TEX
+	// The clouds are drawn at the Prepass anchor, when only the Z-prepass's depth is complete. Water and whatever else is drawn later
+	// does not end the march.
 	depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY));
 	groundReflection = FrameAnchors::EngineTexture(FrameAnchors::Cubemap(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS));
 	if (!depth || !groundReflection)

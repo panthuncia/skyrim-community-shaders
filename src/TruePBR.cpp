@@ -453,11 +453,6 @@ void TruePBR::SetupResources()
 	hybridMaterials.store(std::move(rows));
 }
 
-void TruePBR::Prepass()
-{
-	SetupDefaultPBRLandTextureSet();
-}
-
 void TruePBR::PostSetupResources()
 {
 	GlintsNoise::Get().Setup();

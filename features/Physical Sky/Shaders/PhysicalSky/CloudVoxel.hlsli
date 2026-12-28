@@ -76,7 +76,7 @@ float3 SampleVoxelField(Texture2DArray<float3> field, float3 uv, float mip)
 		field.SampleLevel(TransmittanceSampler, float3(uv.xy, min(lower + 1.0, float(slices - 1u))), 0.0), z - lower);
 }
 
-// SM5 resource indices must be literal. Placements sharing an asset reuse its slot.
+// The volumes are separate resources, so a switch picks one. Placements sharing an asset reuse its slot.
 #	define VOXEL_SAMPLE_CASES(texture, function, uv, mip)     \
 	case 0:                                                    \
 		result = function(VOXEL_TEXTURE(texture, 0), uv, mip); \

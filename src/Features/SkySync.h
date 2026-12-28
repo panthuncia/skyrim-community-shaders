@@ -173,6 +173,27 @@ public:
 		std::array<RE::NiPoint3, 3> directions{};     // world-space, as GetCelestialDirection gives them: sun, Masser, Secunda
 		DirectionalLightBlend blend{};                // GetDirectionalLightBlend
 		bool active = false;                          // the last Update steered the light
+
+		/** @brief What only the Debug section shows. */
+		struct Debug
+		{
+			/** @brief A moon's light colour and phase; no phase while its texture is not known. */
+			struct MoonLight
+			{
+				float4 color{};
+				std::optional<RE::Moon::Phases::Phase> phase;
+				bool operator==(const MoonLight&) const = default;
+			};
+			MoonLight masser, secunda;
+			float horizonDim = 1.0f;
+			Caster shadowTarget = Caster::Sun;
+			RE::NiPoint3 shadowDirection{ 0.0f, 0.0f, 1.0f };
+			float transitionIntensity = 1.0f;
+			float casterFade = 1.0f;
+			std::optional<float> transition;  // the caster swap's progress, 0 to 1; none while no swap runs
+			bool operator==(const Debug&) const = default;
+		} debug;
+
 		bool operator==(const Block&) const = default;
 	};
 

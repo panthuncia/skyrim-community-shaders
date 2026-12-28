@@ -67,7 +67,7 @@ public:
 
 		float3 PosOffset;  // cell origin in camera model space
 		uint _pad0;
-		uint ArrayOrigin[3];  // xyz: array origin, w: max accum frames
+		uint ArrayOrigin[3];
 		uint _pad1;
 		int ValidMargin[4];
 
