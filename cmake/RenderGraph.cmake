@@ -37,7 +37,7 @@ endforeach()
 if(_cs_org_missing)
     message(
         FATAL_ERROR
-        "Render graph: ${_cs_org_missing} not found under CS_ORG_ROOT=${CS_ORG_ROOT}"
+        "Render graph: ${_cs_org_missing} not found under CS_ORG_ROOT=${CS_ORG_ROOT}; run: git submodule update --init --recursive"
     )
 endif()
 

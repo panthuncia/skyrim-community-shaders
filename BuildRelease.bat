@@ -16,6 +16,12 @@ if NOT "%~2" == "" (
     set "configpreset=%~2"
 )
 
+rem A clone without --recursive has empty submodule folders. One is enough to tell.
+if not exist "%~dp0extern\SceneWriterFramework\cmake\SWFEmbed.cmake" (
+    echo ERROR: the submodules are missing; run: git submodule update --init --recursive
+    exit /b 1
+)
+
 echo Running build preset %preset% (configure preset %configpreset%)
 if "%preset%" == "ALL" echo TIP: use 'BuildDevFast.bat' for fast warm iteration (no optimization, no packaging)
 
