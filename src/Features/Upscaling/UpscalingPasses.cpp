@@ -78,6 +78,7 @@ namespace
 	constexpr std::int32_t kEvaluateOrder = kOrderBase - 10;
 
 	// What a frame queues for the Upscale anchor. kEvaluate: the evaluate, which writes the display pair's colour.
+	// kDisplayDepth: only makes the run draw. The display client opens its depth draw in every run it commits.
 	constexpr std::uint32_t kDisplayDepth = 1u << 1;
 	constexpr std::uint32_t kEvaluate = 1u << 2;
 

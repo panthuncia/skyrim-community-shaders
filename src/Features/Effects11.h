@@ -3,6 +3,7 @@
 #include "Effects11/SceneHandoff.h"
 #include "Effects11/SettingManager.h"
 #include "Snapshot/FrameSnapshot.h"
+#include "Snapshot/ImageSpaceValues.h"
 #include "Utils/Setting.h"
 
 #include <array>
@@ -281,24 +282,11 @@ public:
 		float3 volumetricColor{ 0, 0, 0 };
 
 		float worldFOV = 0.0f;                     // the drawn world FOV in degrees, fovOffset included (Util::GetWorldFOVDegrees)
-		RE::ImageSpaceData imageSpace{};           // the ImageSpace manager's data as it is (no base override)
+		Snapshot::ImageSpaceValues imageSpace{};           // the ImageSpace manager's data as it is (no base override)
 		bool multipleLuminanceReferences = false;  // bUseMultipleLuminanceReferences:Display
 		float reinhardWhiteScale = 1.0f;           // fReinhardWhiteScale:Display
 
-		bool operator==(const Block& a_other) const
-		{
-			return hasSky == a_other.hasSky && skyMode == a_other.skyMode && skyHidden == a_other.skyHidden && weatherPct == a_other.weatherPct &&
-			       gameHour == a_other.gameHour && currentWeather == a_other.currentWeather && previousWeather == a_other.previousWeather &&
-			       horizonColor == a_other.horizonColor && hasSun == a_other.hasSun && sunPlaced == a_other.sunPlaced &&
-			       sunVisibility == a_other.sunVisibility && sunBlendValid == a_other.sunBlendValid && sunBlend == a_other.sunBlend &&
-			       sunDirection == a_other.sunDirection && sunOffset == a_other.sunOffset && moonCaster == a_other.moonCaster &&
-			       moonColor == a_other.moonColor && moonDirection == a_other.moonDirection && sunBillboardTan == a_other.sunBillboardTan &&
-			       masserBillboardTan == a_other.masserBillboardTan && secundaBillboardTan == a_other.secundaBillboardTan && worldFOV == a_other.worldFOV &&
-			       scatteringSunColor == a_other.scatteringSunColor && directLightingUngradeScale == a_other.directLightingUngradeScale &&
-			       volumetricContribution == a_other.volumetricContribution && volumetricColor == a_other.volumetricColor &&
-			       std::memcmp(&imageSpace, &a_other.imageSpace, sizeof(imageSpace)) == 0 &&
-			       multipleLuminanceReferences == a_other.multipleLuminanceReferences && reinhardWhiteScale == a_other.reinhardWhiteScale;
-		}
+		bool operator==(const Block&) const = default;
 	};
 
 	/** @brief Fills the block. Game thread. */
