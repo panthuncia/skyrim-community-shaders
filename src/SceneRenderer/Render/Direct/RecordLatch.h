@@ -22,7 +22,10 @@ namespace SceneRenderer::Direct::detail
 			if (!open)
 				pending += a_count;
 		}
-		void Arrive() { OpenIf([this] { return --pending == 0; }); }
+		void Arrive()
+		{
+			OpenIf([this] { return --pending == 0; });
+		}
 		/** @brief Opens it now, whatever is still expected. */
 		void Open()
 		{

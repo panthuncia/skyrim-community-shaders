@@ -402,9 +402,9 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kFadeTransitionDownNext = 0x00u;  // to a lower level, from the next step on
 	inline constexpr std::uint32_t kFadeTransitionDown = 0x10u;      // the blend falls to 0
 	inline constexpr std::uint32_t kFadeTransitionSettled = 0x20u;
-	inline constexpr std::uint32_t kFadeTransitionUp = 0x30u;      // the blend rises to 1, and the level with it
-	inline constexpr std::uint32_t kFadeTransitionUpNext = 0x40u;  // to a higher level, from the next step on
-	inline constexpr std::uint32_t kFadeTransitionMoved = 0x80u;   // the last step began or ended a cross-fade
+	inline constexpr std::uint32_t kFadeTransitionUp = 0x30u;         // the blend rises to 1, and the level with it
+	inline constexpr std::uint32_t kFadeTransitionUpNext = 0x40u;     // to a higher level, from the next step on
+	inline constexpr std::uint32_t kFadeTransitionMoved = 0x80u;      // the last step began or ended a cross-fade
 	inline constexpr std::uint32_t kFadeVerdictInView = 1u << 0;      // the bound was in the frustum
 	inline constexpr std::uint32_t kFadeVerdictAboveLimit = 1u << 1;  // a tree above the height limit: no update
 	inline constexpr std::uint32_t kFadeVerdictServiced = 1u << 2;    // OnVisible ran

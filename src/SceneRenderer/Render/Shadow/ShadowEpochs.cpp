@@ -620,7 +620,7 @@ namespace SceneRenderer
 			return notReady(ShadowNotReady::Setup);
 		const auto indirect = FrameShadowIndirectState();
 		if (!indirect.valid) {
-			engine.ShadowNotReady(6, "no shadow pipeline in the set yet");
+			engine.ShadowNotReady(ShadowEngine::ShadowWait::Pipelines, "no shadow pipeline in the set yet");
 			return notReady(ShadowNotReady::Pipelines);
 		}
 		const auto& tables = Scene::FrameView::Get().GetTables();

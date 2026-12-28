@@ -679,7 +679,7 @@ namespace SceneRenderer
 		{
 			DCLF_ZONE("CS.DCLF.BF.Coverage");
 			// DCLF draws nothing before its first covered frame, or after an adoption stopped it. While it draws, an uncovered frame is
-			// a tap error, because the adopted snapshot stays current until a Begin adopts a newer one with its builds. Load screen frames draw no world (EngineState::LoadScreen).
+			// a tap error, because the adopted snapshot stays current until a Begin adopts a newer one with its builds. Load screen frames draw no world (NotDrawnReason::LoadScreen).
 			RenderThreadBudget::Part exchange(RenderThreadBudget::Bucket::Exchange);
 			const bool covered = draws.DecideCoverage();
 			coveredLast.store(covered ? view.StopsAsked() + 1 : 0, std::memory_order_release);

@@ -771,7 +771,7 @@ namespace SceneRenderer
 			posted = {};
 		}
 		// The frame revision adopts it as its scene fragment. Latest wins, and a replaced one is dropped here on the
-		// builder. Count after the post, because a waiting frame polls the count.
+		// builder.
 		RenderGraph::Frame::Revision::Fragment posting;
 		posting.serial = snapshot->serial;
 		if (snapshot->revision) {

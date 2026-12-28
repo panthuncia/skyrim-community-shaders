@@ -120,12 +120,10 @@ namespace SceneRenderer
 					building = !failed && !(build.built && build.recorded);
 				}
 			}
-			impl->familyOwned[f].store(owned, std::memory_order_release);
-			impl->familyWaiting[f].store(!owned && waits, std::memory_order_release);
-			impl->familyEmpty[f].store(!owned && empty, std::memory_order_release);
-			impl->familyBuilding[f].store(building, std::memory_order_release);
-			impl->familyFailed[f].store(failed, std::memory_order_release);
-			impl->familyExpected[f].store(expected, std::memory_order_release);
+			impl->familyState[f].store(static_cast<std::uint8_t>((owned ? Impl::kFamilyOwned : 0) | (!owned && waits ? Impl::kFamilyWaiting : 0) |
+																 (!owned && empty ? Impl::kFamilyEmpty : 0) | (expected ? Impl::kFamilyExpected : 0) |
+																 (building ? Impl::kFamilyBuilding : 0) | (failed ? Impl::kFamilyFailed : 0)),
+				std::memory_order_release);
 			if (entry.contribution.frame.owned)
 				entry.contribution.frame.owned(owned);
 		}
@@ -133,7 +131,7 @@ namespace SceneRenderer
 
 	bool IndirectDraws::DrawFamilyOwned(Api::DrawFamily a_family) const
 	{
-		return impl && impl->familyOwned[static_cast<std::size_t>(a_family)].load(std::memory_order_acquire);
+		return impl && (impl->FamilyState(static_cast<std::size_t>(a_family)) & Impl::kFamilyOwned);
 	}
 
 	std::uint32_t IndirectDraws::DrawFamiliesWaiting() const
@@ -141,8 +139,8 @@ namespace SceneRenderer
 		if (!impl)
 			return 0u;
 		std::uint32_t waiting = 0;
-		for (const auto& family : impl->familyWaiting)
-			waiting += family.load(std::memory_order_acquire) ? 1u : 0u;
+		for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f)
+			waiting += (impl->FamilyState(f) & Impl::kFamilyWaiting) ? 1u : 0u;
 		return waiting;
 	}
 
@@ -152,7 +150,7 @@ namespace SceneRenderer
 			return 0u;
 		std::uint32_t count = 0;
 		for (std::size_t f = 0; f < Extensions::kDrawFamilies; ++f) {
-			bool notReady = impl->familyWaiting[f].load(std::memory_order_acquire) || impl->familyBuilding[f].load(std::memory_order_acquire);
+			bool notReady = impl->FamilyState(f) & (Impl::kFamilyWaiting | Impl::kFamilyBuilding);
 			for (std::size_t v = 0; v < Extensions::Views().views.size() && !notReady; ++v)
 				notReady = impl->View(Api::ViewSetAt(v)).faces[f].building.load(std::memory_order_acquire);
 			count += notReady ? 1u : 0u;

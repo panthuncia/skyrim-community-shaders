@@ -214,11 +214,24 @@ namespace SceneRenderer
 		void NoteShadowViewModes(std::array<bool, kShadowModeCount>& a_modeUsed, std::array<ModeRasterStates, kShadowModeCount>& a_modeRasterStates);
 		void NoteShadowEpochDrawn(const ShadowPayload& a_payload, const std::array<bool, kShadowModeCount>& a_modeUsed, std::uint32_t a_frame, const org::RunRef& a_run,
 			std::uint32_t a_mapsDrawn, double a_occlusionMs, IndirectDraws::ShadowStats& a_stats);
-		std::uint32_t shadowLoggedReasons = 0;
-		bool ShadowNotReady(std::uint32_t a_reason, const char* a_what)
+		/** @brief What the shadow views wait for. Each is logged once. */
+		enum class ShadowWait : std::uint32_t
 		{
-			if (!((shadowLoggedReasons >> a_reason) & 1)) {
-				shadowLoggedReasons |= 1u << a_reason;
+			Graph,
+			Signatures,  // the dispatch signatures, and the views' constant block views
+			Addresses,   // a buffer's device address
+			MapTexture,
+			MapDescription,
+			MapImport,
+			Pipelines,
+		};
+		std::uint32_t shadowLoggedReasons = 0;
+		/** @brief Render thread. Logs a_what the first time a_reason holds the shadow views back. Always false. */
+		bool ShadowNotReady(ShadowWait a_reason, const char* a_what)
+		{
+			const std::uint32_t bit = 1u << static_cast<std::uint32_t>(a_reason);
+			if (!(shadowLoggedReasons & bit)) {
+				shadowLoggedReasons |= bit;
 				logger::info("[DCLF] shadow views not ready: {}", a_what);
 			}
 			return false;

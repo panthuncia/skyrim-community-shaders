@@ -123,14 +123,16 @@ namespace
 
 			FadeRootStatic root = Root((random() & 3u) | ((random() & 3u) << kFadeRootBitsShift));
 			root.bits |= (chance(2) ? kFadeRootTreeLod : 0u) | (chance(2) ? kFadeRootTreeThresholds : 0u);
-			root.fadeAmount = chance(3) ? between(0.0f, 1.0f) : chance(20) ? 0.0f : 1.0f;
+			root.fadeAmount = chance(3) ? between(0.0f, 1.0f) : chance(20) ? 0.0f :
+			                                                                 1.0f;
 			root.lodScale = between(0.5f, 2.0f);
 			root.nearDistance = between(20.0f, 200.0f);
 			root.farDistance = root.nearDistance + between(10.0f, 300.0f);
 
 			FadeNodeState state;
 			state.flags = random() & kFadeFlagMask;
-			state.currentFade = chance(2) ? 1.0f : chance(2) ? 0.0f : between(0.0f, 1.0f);
+			state.currentFade = chance(2) ? 1.0f : chance(2) ? 0.0f :
+			                                                   between(0.0f, 1.0f);
 			state.amountFade = chance(2) ? 1.0f : between(0.0f, 1.0f);
 			state.snapRadius = chance(4) ? 2000.0f : 50.0f;
 			state.lastVisible = frame.counter - static_cast<std::int32_t>(random() % 30);

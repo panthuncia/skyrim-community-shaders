@@ -473,7 +473,7 @@ namespace SceneRenderer
 		void BuildPoint();
 		/**
 		 * @brief Whether the adopted snapshot covers the main epochs. False only while DCLF does not draw (FrameView::NotDrawingYet) or
-		 * under a load screen. Otherwise false is a tap error. Each other uncovered epoch gets an EngineState; an epoch the recipe has
+		 * under a load screen. Otherwise false is a tap error. Each other uncovered epoch gets a NotDrawnReason; an epoch the recipe has
 		 * DCLF cover (Recipes::Table::CoveredSegment) with none is a tap error too (TapError::Uncovered).
 		 */
 		bool DecideCoverage();
