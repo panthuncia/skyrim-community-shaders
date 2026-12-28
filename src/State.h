@@ -18,6 +18,7 @@ using json = nlohmann::json;
 #include "SharedData.h"
 #include "Snapshot/FrameSnapshot.h"
 #include "Utils/MenuState.h"
+#include "Utils/SettingsEdits.h"
 #include <FeatureBuffer.h>
 
 #include <Hooks.h>
@@ -543,8 +544,8 @@ private:
 	/// carries them over untouched.
 	std::unordered_map<std::string, nlohmann::json> userFeatureEdits;
 	/// Per feature: edits the user handed back to the layers since the last save or load (RestoreFeatureLayers,
-	/// DropEditsUnder). True for the whole feature, else an object naming the settings. The next save drops them.
-	std::unordered_map<std::string, nlohmann::json> releasedFeatureEdits;
+	/// DropEditsUnder). The next save drops them.
+	std::unordered_map<std::string, Util::Settings::ReleasedEdits> releasedFeatureEdits;
 
 	/** @brief Defaults with the enabled Baseline packs applied, for one feature. */
 	nlohmann::json BuildFeatureBase(Feature* feature);

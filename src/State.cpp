@@ -283,6 +283,10 @@ void State::Setup()
 
 namespace
 {
+	using Util::Settings::DiffFromBase;
+	using Util::Settings::RemoveSharedSettings;
+	using Util::Settings::SharesSettings;
+
 	/** @brief Loads layered settings into a feature, putting current back when a malformed layer throws partway.
 	 *  @return Whether the layered settings were applied. */
 	bool LoadLayeredSettings(Feature* feature, json& layered, json& current)
@@ -300,62 +304,6 @@ namespace
 		}
 	}
 
-	/** @brief Equality that tolerates float noise: JSON stores float64 while features hold float32. */
-	bool ValuesMatch(const json& lhs, const json& rhs)
-	{
-		if (lhs.is_number() && rhs.is_number()) {
-			const double lhsValue = lhs.get<double>();
-			const double rhsValue = rhs.get<double>();
-			return std::abs(lhsValue - rhsValue) <= std::max(1e-6, std::abs(rhsValue) * 1e-5);
-		}
-		if (lhs.is_array() && rhs.is_array()) {
-			if (lhs.size() != rhs.size())
-				return false;
-			for (size_t index = 0; index < lhs.size(); ++index)
-				if (!ValuesMatch(lhs[index], rhs[index]))
-					return false;
-			return true;
-		}
-		if (lhs.is_object() && rhs.is_object()) {
-			if (lhs.size() != rhs.size())
-				return false;
-			for (const auto& [key, value] : lhs.items())
-				if (const auto found = rhs.find(key); found == rhs.end() || !ValuesMatch(value, *found))
-					return false;
-			return true;
-		}
-		return lhs == rhs;
-	}
-
-	/** @brief Whether edits set any setting the pack data also sets. */
-	bool SharesSettings(const json& edits, const json& packData)
-	{
-		for (const auto& [key, value] : packData.items()) {
-			const auto found = edits.find(key);
-			if (found == edits.end())
-				continue;
-			if (!value.is_object() || !found->is_object() || SharesSettings(*found, value))
-				return true;
-		}
-		return false;
-	}
-
-	/** @brief Removes from edits every setting the pack data sets, and any group left empty. */
-	void RemoveSharedSettings(json& edits, const json& packData)
-	{
-		for (const auto& [key, value] : packData.items()) {
-			const auto found = edits.find(key);
-			if (found == edits.end())
-				continue;
-			if (value.is_object() && found->is_object()) {
-				RemoveSharedSettings(*found, value);
-				if (!found->empty())
-					continue;
-			}
-			edits.erase(found);
-		}
-	}
-
 	/** @brief What one Baseline pack sets for a feature, merged across its files. */
 	json GetPackFeatureData(std::string_view packId, const std::string& featureShortName)
 	{
@@ -366,45 +314,6 @@ namespace
 		return data;
 	}
 
-	/** @brief The parts of current that differ from base: objects compare key by key, anything else whole. */
-	json DiffFromBase(const json& current, const json& base)
-	{
-		json diff = json::object();
-		if (!current.is_object())
-			return diff;
-		for (const auto& [key, value] : current.items()) {
-			const auto found = base.find(key);
-			if (found == base.end()) {
-				diff[key] = value;
-			} else if (value.is_object() && found->is_object()) {
-				if (auto nested = DiffFromBase(value, *found); !nested.empty())
-					diff[key] = std::move(nested);
-			} else if (!ValuesMatch(value, *found)) {
-				diff[key] = value;
-			}
-		}
-		return diff;
-	}
-
-	/** @brief The parts of current at the settings shape names: objects key by key, anything else whole. */
-	json SelectSettings(const json& current, const json& shape)
-	{
-		json selected = json::object();
-		if (!current.is_object() || !shape.is_object())
-			return selected;
-		for (const auto& [key, value] : shape.items()) {
-			const auto found = current.find(key);
-			if (found == current.end())
-				continue;
-			if (value.is_object() && found->is_object()) {
-				if (auto nested = SelectSettings(*found, value); !nested.empty())
-					selected[key] = std::move(nested);
-			} else {
-				selected[key] = *found;
-			}
-		}
-		return selected;
-	}
 }
 
 void State::Load(bool a_allowReload)
@@ -898,7 +807,7 @@ bool State::IsSettingChosen(Feature* feature, const std::string& key) const
 {
 	const auto name = feature->GetName();
 	const auto released = releasedFeatureEdits.find(name);
-	const bool isReleased = released != releasedFeatureEdits.end() && (released->second.is_boolean() || released->second.contains(key));
+	const bool isReleased = released != releasedFeatureEdits.end() && (released->second.all || released->second.settings.contains(key));
 	const auto edits = userFeatureEdits.find(name);
 	if (!isReleased && edits != userFeatureEdits.end() && edits->second.contains(key))
 		return true;
@@ -939,21 +848,9 @@ json State::FeatureEditsToSave(const std::string& featureName, const json& curre
 	const auto* found = GetFeatureBase(featureName);
 	const json& base = found ? *found : empty;
 	const auto stored = userFeatureEdits.find(featureName);
-	const json& storedEdits = stored != userFeatureEdits.end() ? stored->second : empty;
 	const auto released = releasedFeatureEdits.find(featureName);
-	if (released != releasedFeatureEdits.end() && released->second.is_boolean())
-		return DiffFromBase(current, base);
-
-	// A choice the user made stays theirs when it equals the base: the base moves when packs or their files change.
-	json saved = base;
-	Util::Settings::MergeSettings(saved, storedEdits);
-	json edits = DiffFromBase(current, saved);
-	Util::Settings::MergeSettings(edits, SelectSettings(current, storedEdits));
-	if (released != releasedFeatureEdits.end())
-		RemoveSharedSettings(edits, released->second);
-	// Whatever differs from the base is an edit, released or not.
-	Util::Settings::MergeSettings(edits, DiffFromBase(current, base));
-	return edits;
+	return Util::Settings::EditsToSave(current, base, stored != userFeatureEdits.end() ? stored->second : empty,
+		released != releasedFeatureEdits.end() ? released->second : Util::Settings::ReleasedEdits{});
 }
 
 void State::ReapplySettingsLayers()
@@ -1000,8 +897,8 @@ void State::DropEditsUnder(Feature* feature, const json& packData)
 {
 	// The next save drops these settings from the user's file too.
 	auto& released = releasedFeatureEdits[feature->GetName()];
-	if (!released.is_boolean())
-		Util::Settings::MergeSettings(released, packData);
+	if (!released.all)
+		Util::Settings::MergeSettings(released.settings, packData);
 	const auto& base = featureBases[feature->GetName()];
 	json current;
 	feature->SaveSettings(current);
@@ -1113,7 +1010,7 @@ void State::RestoreFeatureLayers(Feature* feature)
 {
 	SceneSettingsManager::SceneLayerGuard sceneLayerGuard;
 	// The next save drops every edit to this feature from the user's file.
-	releasedFeatureEdits[feature->GetName()] = true;
+	releasedFeatureEdits[feature->GetName()].all = true;
 	// Defaults first, so settings a partial base leaves out still reset.
 	feature->RestoreDefaultSettings();
 	const auto base = featureBases.find(feature->GetName());
