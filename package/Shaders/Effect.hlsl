@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT AND (LicenseRef-GPL-3.0-with-Modding-Exception WITH GPL-3.0-linking-source-exception)
 // Original code Copyright (c) 2022 Ilya Perapechka (MIT), modifications GPL-3.0 with Modding Exception (see EXCEPTIONS.md)
 
+// Which build is which: docs/development/shader-workflow.md, "Dual-target shaders".
+
 #if defined(CS_ORG_BINDLESS)
 // The ORG build of the engine's Effect draws, drawn by Drawcall Limit Fix's menu scenes family
 // (Features/DrawcallLimitFix/Features/MenuViews): a menu model's glow and the main menu's mist; and by its sky family

@@ -108,11 +108,23 @@ namespace DCLF::Features::Water::Port
 	std::string_view VsName(VsVariable a_variable);
 	std::string_view PsName(PsVariable a_variable);
 
-	/** @brief One float4 row as the engine writes it. written has a bit per component: the others keep whatever the buffer held. */
+	/**
+	* @brief One float4 row as the engine writes it. written has a bit per component. The mask is for merging rows that share a register
+	* (Assemble). A draw reads an unwritten component as zero.
+	*/
 	struct Row
 	{
 		std::array<float, 4> v{};
 		std::uint8_t written = 0;
+
+		/** @brief The row as a draw reads it. */
+		std::array<float, 4> OrZero() const
+		{
+			std::array<float, 4> out{};
+			for (std::size_t c = 0; c < out.size(); ++c)
+				out[c] = ((written >> c) & 1u) ? v[c] : 0.0f;
+			return out;
+		}
 	};
 
 	/** @brief SetupTechnique's switch: the raw descriptor of a pass id. */

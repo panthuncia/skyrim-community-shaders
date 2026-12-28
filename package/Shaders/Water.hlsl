@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT AND (LicenseRef-GPL-3.0-with-Modding-Exception WITH GPL-3.0-linking-source-exception)
 // Original code Copyright (c) 2022 Ilya Perapechka (MIT), modifications GPL-3.0 with Modding Exception (see EXCEPTIONS.md)
 
+// Which build is which: docs/development/shader-workflow.md, "Dual-target shaders".
+
 #if defined(UNDERWATERMASK)
 
 #	if defined(CS_ORG_BINDLESS)

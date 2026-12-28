@@ -62,8 +62,7 @@ namespace DCLF::Features::Water::Native
 		void PutRows(const std::array<Port::Row, N>& a_rows, float (*a_out)[4])
 		{
 			for (std::size_t r = 0; r < N; ++r)
-				for (std::uint32_t c = 0; c < 4; ++c)
-					a_out[r][c] = (a_rows[r].written >> c) & 1u ? a_rows[r].v[c] : 0.0f;
+				std::ranges::copy(a_rows[r].OrZero(), a_out[r]);
 		}
 
 		/** @brief A draw's program and key, by what makes them. A frame's water uses a handful. Entries hold until ProgramEpoch moves. */

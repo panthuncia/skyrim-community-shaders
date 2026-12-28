@@ -1,3 +1,5 @@
+// Which build is which: docs/development/shader-workflow.md, "Dual-target shaders".
+
 #if defined(CS_ORG_BINDLESS)
 // The ORG builds of the engine's Utility draws, drawn by Drawcall Limit Fix's engine draw families:
 // - the shadow masks (Features/DrawcallLimitFix/Features/ShadowMask): each shadow-casting light's pass over the screen quad into
