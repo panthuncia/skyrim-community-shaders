@@ -84,17 +84,12 @@ void Profiler::PushSkipSamples()
 	for (const auto& name : std::span(skipped.names).first(skipped.count)) {
 		auto it = knownTimerIndex.find(name);
 		// A render graph pass's samples arrive late and in bursts, so one still waiting means it ran.
-		if (it == knownTimerIndex.end() || ExternalPending(name))
+		if (it == knownTimerIndex.end() || std::ranges::any_of(pendingExternal, [&](const auto& a_frame) { return a_frame.second.contains(name); }))
 			continue;
 		// lastSampleFrame stays, so a pass that is always skipped still retires.
 		knownTimers[it->second].gpu.PushSample(0.0f);
 	}
 	skipped.count = 0;
-}
-
-bool Profiler::ExternalPending(const std::string& a_name) const
-{
-	return std::ranges::any_of(pendingExternal, [&](const auto& a_frame) { return a_frame.second.contains(a_name); });
 }
 
 void Profiler::AddExternalSample(std::string_view a_name, float a_gpuMs, uint64_t a_frame)

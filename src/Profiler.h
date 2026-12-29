@@ -211,7 +211,6 @@ private:
 	void CollectResults();
 	/** @brief Pushes one history sample per name for each settled frame; the newest one's times stay in activeTimers. False when none settled. */
 	bool CollectExternalFrames(std::unordered_map<std::string, float>& activeTimers);
-	bool ExternalPending(const std::string& a_name) const;
 	/** @brief The timer of this name, made on first use. */
 	KnownTimer& Known(const std::string& a_name);
 
