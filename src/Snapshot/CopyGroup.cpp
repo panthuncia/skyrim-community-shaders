@@ -78,11 +78,12 @@ namespace Snapshot::CopyGroup
 
 		using Starts = std::vector<std::pair<StartFn, Member>>;
 
-		void RunAll(Starts& a_starts)
+		/** @brief A point of a_group in the stall probe's timeline. */
+		void NotePart(StallProbe::GroupPart a_part, const Group& a_group, std::uint64_t a_ns, std::uint32_t a_first = 0, std::uint32_t a_second = 0)
 		{
-			for (auto& [fn, member] : a_starts)
-				fn(std::move(member));
-			a_starts.clear();
+			const auto ns = static_cast<std::int64_t>(a_ns);
+			if (a_group.snapshot)
+				StallProbe::OnGroupPart(a_part, ns, ns, a_group.snapshot, a_first, a_second);
 		}
 
 		void Release(const std::shared_ptr<Group>& a_group);
@@ -92,9 +93,7 @@ namespace Snapshot::CopyGroup
 		{
 			a_group.started = true;
 			a_group.startNs = Util::SteadyNowNs();
-			if (a_group.snapshot)
-				StallProbe::OnGroupPart(StallProbe::GroupPart::Start, static_cast<std::int64_t>(a_group.startNs), static_cast<std::int64_t>(a_group.startNs),
-					a_group.snapshot, a_atBarrier ? 1u : 0u, static_cast<std::uint32_t>(a_group.members.load(std::memory_order_relaxed)));
+			NotePart(StallProbe::GroupPart::Start, a_group, a_group.startNs, a_atBarrier ? 1u : 0u, static_cast<std::uint32_t>(a_group.members.load(std::memory_order_relaxed)));
 			AddSumMax(stats.openToStartNs, stats.openToStartMaxNs, a_group.startNs - a_group.openNs);
 			(a_atBarrier ? stats.barrierStarts : stats.atOnce).fetch_add(1, std::memory_order_relaxed);
 			return std::exchange(a_group.onStart, {});
@@ -104,16 +103,16 @@ namespace Snapshot::CopyGroup
 		{
 			if (a_group->snapshot)
 				StallProbe::OnLookHop(StallProbe::LookHop::GroupIn, 0.0f, 0.0f, a_group->snapshot);
-			RunAll(a_starts);
+			for (auto& [fn, member] : a_starts)
+				fn(std::move(member));
+			a_starts.clear();  // before the start's reference goes
 			Release(a_group);
 		}
 
 		void Complete(Group& a_group)
 		{
 			const auto now = Util::SteadyNowNs();
-			if (a_group.snapshot)
-				StallProbe::OnGroupPart(StallProbe::GroupPart::End, static_cast<std::int64_t>(now), static_cast<std::int64_t>(now), a_group.snapshot, 0,
-					static_cast<std::uint32_t>(a_group.members.load(std::memory_order_relaxed)));
+			NotePart(StallProbe::GroupPart::End, a_group, now, 0, static_cast<std::uint32_t>(a_group.members.load(std::memory_order_relaxed)));
 			AddSumMax(stats.startToDoneNs, stats.startToDoneMaxNs, now - a_group.startNs);
 			if (a_group.sealNs && now >= a_group.sealNs) {
 				AddSumMax(stats.sealToDoneNs, stats.sealToDoneMaxNs, now - a_group.sealNs);
@@ -150,9 +149,7 @@ namespace Snapshot::CopyGroup
 				if (Scheduling::EngineJobs::RenderSafeRounds() < round)
 					group->round = round;
 				stats.updateGroups.fetch_add(1, std::memory_order_relaxed);
-				if (group->snapshot)
-					StallProbe::OnGroupPart(StallProbe::GroupPart::Open, static_cast<std::int64_t>(group->openNs), static_cast<std::int64_t>(group->openNs), group->snapshot,
-						static_cast<std::uint32_t>(group->round), static_cast<std::uint32_t>(group->id));
+				NotePart(StallProbe::GroupPart::Open, *group, group->openNs, static_cast<std::uint32_t>(group->round), static_cast<std::uint32_t>(group->id));
 			}
 			stats.groups.fetch_add(1, std::memory_order_relaxed);
 			for (auto& start : std::exchange(a_s.nextStarts, {}))
@@ -172,11 +169,6 @@ namespace Snapshot::CopyGroup
 													   a_s.awaiting->id, a_s.awaiting->round));
 			a_s.awaiting = a_group;
 			return false;
-		}
-
-		std::uintptr_t FindStagesManager()
-		{
-			return REL::RelocationID(516849, 403108).address();
 		}
 
 		/** @brief On the host thread that ran list 4's last entry before its shadow-culling wait. */
@@ -232,7 +224,8 @@ namespace Snapshot::CopyGroup
 	void Install()
 	{
 		auto& s = Get();
-		s.stagesManager = FindStagesManager();
+		// BSThreadStagesManager's global, which WaitForJobTask (SE 68167, AE 69516) reads first.
+		s.stagesManager = REL::RelocationID(516849, 403108).address();
 		Scheduling::EngineJobs::SetRenderSafeCallback(&OnRenderSafe);
 		::Testing::RegisterExitReport([] {
 			if (const auto line = TakeStatsLine(); !line.empty())
@@ -341,8 +334,7 @@ namespace Snapshot::CopyGroup
 			s.sealedInUpdate = true;
 			group->sealNs = Util::SteadyNowNs();
 		}
-		if (group->snapshot)
-			StallProbe::OnGroupPart(StallProbe::GroupPart::Seal, static_cast<std::int64_t>(group->sealNs), static_cast<std::int64_t>(group->sealNs), group->snapshot, a_renders);
+		NotePart(StallProbe::GroupPart::Seal, *group, group->sealNs, a_renders);
 		if (started)
 			Started(group, std::move(starts));
 		if (group->refs.load(std::memory_order_acquire) == 1)
