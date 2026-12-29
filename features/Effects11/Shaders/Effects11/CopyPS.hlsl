@@ -7,7 +7,6 @@ struct DitherConstants
 	uint2 Pad;
 };
 
-// Handles in the push block (Common/OrgResources.hlsli), the values a latch region.
 #define COPY_RESOURCES(X)               \
 	X(SRV, Texture2D, SourceTexture, 0) \
 	X(LATCH, DitherConstants, Dither, 0)

@@ -10,10 +10,10 @@ public:
 	virtual void Unload() override;
 	virtual void UpdateEffectVariables() override;
 
-	/** @brief Marks whether the ORG FX runtime ran the Draw technique, whose output the next frame adapts from. */
+	/** @brief Whether the ORG FX runtime ran the Draw technique, whose output the next frame adapts from. */
 	void MarkHistoryValid(bool a_written) { hasHistory = a_written; }
 
-	/** @brief AdaptationSunMaskPS's constants (SunMaskConstants): the matrices are row-major, as the shader reads their rows. */
+	/** @brief Mirrors SunMaskConstants in AdaptationSunMaskPS.hlsl, which reads the matrices' rows. */
 	struct alignas(16) SunMaskCB
 	{
 		Matrix CameraViewProj;
@@ -26,10 +26,7 @@ public:
 	/** @brief The side of the sun mask's square texture, that of the smallest downsampled frame it reads. */
 	static constexpr uint32_t kSunMaskSize = 256;
 
-	/**
-	 * @brief The sun mask's constants for this frame. The camera and resolution are always filled. When the [PROCEDURALSUN] disc is
-	 * not to be masked, the mask leaves every pixel as it is.
-	 */
+	/** @brief This frame's constants. Without a [PROCEDURALSUN] disc to mask, the mask leaves every pixel as it is. */
 	SunMaskCB SunMaskConstants() const;
 
 private:

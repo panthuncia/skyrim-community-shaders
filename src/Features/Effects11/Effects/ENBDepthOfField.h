@@ -14,7 +14,7 @@ public:
 	/** @brief The chain that runs: the selected UIName technique, or the fallback when the effect has none. */
 	std::string GetChainTechnique() const;
 
-	/** @brief Marks which helper techniques the ORG FX runtime ran this frame, whose history the next frame blends with. */
+	/** @brief Which helper techniques the ORG FX runtime ran this frame. The next frame blends with their history. */
 	void MarkHistoryValid(bool a_aperture, bool a_focus)
 	{
 		apertureValid = a_aperture;

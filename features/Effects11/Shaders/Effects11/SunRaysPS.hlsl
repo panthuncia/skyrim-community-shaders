@@ -2,9 +2,6 @@
 // MASK draws the light's sky disc at half resolution, BLUR smears it radially towards the light,
 // and COMPOSITE adds the result to the main target.
 
-// The shared constant buffers and the included headers' resources (SharedData's depth, Cloud Shadows) are heap
-// reads through the push block (ORG_SHARED_CONSTANTS, ORG_HEADER_RESOURCES). SunRaysData changes every frame
-// and between the passes: each pass reads its own region of the frame's latch.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"

@@ -1,6 +1,4 @@
-// The shared constant buffers and the included headers' resources (SharedData's depth, Terrain and Cloud
-// Shadows) are heap reads through the push block (ORG_SHARED_CONSTANTS, ORG_HEADER_RESOURCES): the EXTERN
-// entries below. ShadowSampling's other resources are never read here: the UNREAD entries.
+// The UNREAD entries are ShadowSampling.hlsli's other resources, which nothing here reads.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"

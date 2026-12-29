@@ -348,7 +348,7 @@ namespace ENBExtender
 		org::services::fx::SourceText::ExpandStringifyMacros(source, macroNames);
 	}
 
-	// Source-based group scoping (the parsed effect lists its variables by kind, so source text is the ground truth for declaration order)
+	// Source-based group scoping (source text is the ground truth for declaration order: the parsed effect lists its variables by kind)
 
 	static bool IsHLSLType(const std::string& s)
 	{

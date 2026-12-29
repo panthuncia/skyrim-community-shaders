@@ -126,10 +126,7 @@ public:
 
 	bool performanceMode = false;
 
-	/**
-	 * @brief Writes this frame's values into the effect's variables: weather and time-of-day blending, the common ENB variables, the
-	 * extern bindings and the effect's own. The ORG FX runtime copies the values into its passes' regions.
-	 */
+	/** @brief Writes this frame's values into the effect's variables: the blended ones, the common ones, the extern bindings and its own. */
 	void UpdateEffectValues(EffectBase& effect);
 
 	/** @brief True if the effect is compiled and its enable setting (if any) is on. */

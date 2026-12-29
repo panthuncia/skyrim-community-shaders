@@ -216,20 +216,14 @@ public:
 	/** @brief Per-channel sunlight before over after the [ENVIRONMENT] direct lighting grade, from the last OverrideWeather. Game side: the frame reads Block's. */
 	float3 directLightingUngradeScale = { 1.0f, 1.0f, 1.0f };
 
-	/**
-	* @brief What the render graph's declarations follow. Not saved.
-	* The writers below raise them: Effects11's SettingManager and shader cache clears.
-	*/
+	/** @brief What the render graph's declarations follow. Not saved. */
 	static constexpr std::uint32_t kVolumetricRaysBit = 1u;
 	static constexpr std::uint32_t kSunRaysBit = 2u;
 	static constexpr std::uint32_t kMoonRaysBit = 4u;
-	CS::Setting<std::uint32_t> raysToggles = 0;        // EnableVolumetricRays, EnableSunRays and EnableMoonRays, a bit each. 0 while UseEffect is off
-	CS::Setting<std::uint32_t> shaderCacheClears = 0;  // ClearShaderCache calls: the rays' programs are built again
+	CS::Setting<std::uint32_t> raysToggles = 0;        // the bits above; 0 while UseEffect is off
+	CS::Setting<std::uint32_t> shaderCacheClears = 0;  // each builds the rays' programs again
 
-	/**
-	* @brief Any thread, with SettingManager's lock released. A setting changed, so the rays' toggles may have. Sets raysToggles. The FX
-	* chain needs no call: the ORG FX runtime observes what it is planned from.
-	*/
+	/** @brief Sets raysToggles after a setting changed. Any thread, with SettingManager's lock released. */
 	void NoteSettingsWrite();
 
 	PerFrame GetCommonBufferData();
@@ -238,7 +232,6 @@ public:
 
 	virtual void DrawSettings() override;
 	virtual void Load() override;
-	/** @brief Registers the capture. */
 	virtual void PostPostLoad() override;
 
 	/** @brief What the effects read of the game, captured once per game update. */
@@ -246,17 +239,15 @@ public:
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::Effects11;
 
-		// The sky.
 		bool hasSky = false;
 		std::uint32_t skyMode = 0;  // RE::Sky::Mode
 		bool skyHidden = false;     // kHideSky
 		float weatherPct = 0.0f;
 		float gameHour = 12.0f;
-		std::uint32_t currentWeather = 0;  // local form ids after Location Weather: what UpdateCommonData feeds the effects
+		std::uint32_t currentWeather = 0;  // local form ids after Location Weather
 		std::uint32_t previousWeather = 0;
 		float3 horizonColor{ 0, 0, 0 };
 
-		// The sun: present at all, its nodes in place, its disc's visibility and blend, and where it is.
 		bool hasSun = false;
 		bool sunPlaced = false;          // the sun's and the sky's roots exist
 		float sunVisibility = 0.0f;      // Util::GetSunVisibility
@@ -265,7 +256,7 @@ public:
 		float3 sunDirection{ 0, 0, 0 };  // Sky Sync's celestial direction
 		float3 sunOffset{ 0, 0, 0 };     // the sun root's offset from the sky root
 
-		// The moon Sky Sync lights from (its Caster value; Zenith for none), its light colour and direction.
+		// The moon Sky Sync lights from: its SkySync::Caster value (Zenith for none), light colour and direction.
 		std::uint32_t moonCaster = 0;
 		float4 moonColor{ 0, 0, 0, 0 };
 		float3 moonDirection{ 0, 0, 0 };
@@ -289,20 +280,15 @@ public:
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block. Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	/** @brief The adopted snapshot's block, or a default one (no sky) before the first. */
 	static const Block& FrameBlock(std::source_location a_where = std::source_location::current());
-	/**
-	 * @brief The block for game-side code: the game update's own snapshot (Snapshot::Building) on the game side of a running split,
-	 * else the adopted one (FrameBlock). The sky colour grade runs in the sky's update on the game thread.
-	 */
+	/** @brief The block for code that also runs on the game side: there it is the one of the snapshot the game's update built, else FrameBlock. */
 	static const Block& GameSideBlock(std::source_location a_where = std::source_location::current());
 	/**
-	 * @brief State::Setup, before the render graph's engine setup and every feature's SetupResources: loads the active preset and
-	 * settles presetActive. CS's common defines read it (EFFECTS11, and Linear Lighting drops ENABLE_LL while a preset is
-	 * active), and a program built before it would be built again, so it is settled first.
+	 * @brief Loads the active preset and settles presetActive. Runs before the render graph's setup and every feature's SetupResources:
+	 * the common defines read presetActive, so a program built earlier would be built again.
 	 */
 	void SetupPreset();
 	virtual void SetupResources() override;
@@ -325,7 +311,7 @@ public:
 	/** @brief Has the graph draw the ENB [RAYS] screen-space shafts from the sun, or from a moon at night, additively onto the main target. */
 	void DrawSunRays();
 
-	/** @brief Mirrors SunRaysData in SunRaysPS.hlsl: one sun ray pass's constants. */
+	/** @brief One sun ray pass's constants. Mirrors SunRaysData in SunRaysPS.hlsl. */
 	struct SunRaysData
 	{
 		float2 lightUV;
@@ -349,9 +335,8 @@ public:
 	void CheckCommonData();
 
 	/**
-	 * @brief For its lifetime, Effects11's settings read on native's game side (the Sky::Update hooks, while the render thread
-	 * renders) blend by the time of day and weather of the snapshot the game side last built. The
-	 * render side keeps the factors of the snapshot it renders. Does nothing anywhere else.
+	 * @brief The blend factors for SettingManager::ScopedFactors in the Sky::Update hooks, which run while the render thread renders:
+	 * those of the snapshot the game side last built. Null anywhere else.
 	 */
 	const SettingManager::Factors* GameFactors();
 	void OverridePointLightColor(float3& a_color);
@@ -369,7 +354,7 @@ public:
 	 */
 	void BlendGradedAmbient(RE::Sky* a_sky, DirectionalAmbientColors& a_graded);
 
-	/** @brief Narrows the permutation's sun bit to the sun disc, from a sky object's type (DCLF's native sky reads captured values). */
+	/** @brief Narrows the permutation's sun bit to the sun disc. Takes a BSSkyShaderProperty::SkyObject. */
 	void ModifySky(std::uint32_t a_skyObjectType);
 	/**
 	 * @brief Whether Effects11 wants to replace the vanilla tonemap this frame.
@@ -404,7 +389,7 @@ private:
 	uint tonemapReplacedFrame = UINT32_MAX;  ///< frameCount when the effect chain last wrote the tonemap output
 	std::array<bool, static_cast<size_t>(E11Handoff::Feature::Count)> handedOff{};
 
-	/** @brief The game side's factors (GameSideFactors), for Snapshot::Building()'s id. Game side. */
+	/** @brief GameFactors' result and the id of the snapshot it was made from. Game side. */
 	std::uint64_t gameFactorsSnapshot = 0;
 	SettingManager::Factors gameFactors;
 

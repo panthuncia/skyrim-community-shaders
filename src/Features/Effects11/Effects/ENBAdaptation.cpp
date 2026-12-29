@@ -63,7 +63,6 @@ void ENBAdaptation::UpdateEffectVariables()
 	auto forceMinMaxValues = settingManager.GetValue<bool>(idForceMinMax);
 
 	float adaptationTime = settingManager.GetValue<float>(idAdaptTime);
-	// Visual-only: the eye adapts by the render delta (0 while paused).
 	float deltaTime = Snapshot::VisualDelta();
 
 	float4 adaptationParameters{};

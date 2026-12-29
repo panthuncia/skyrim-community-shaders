@@ -81,7 +81,6 @@ void EffectManager::Apply()
 	Overlays::Manager::GetSingleton().LoadFiles();
 	Overlays::Manager::GetSingleton().ClearCompiledDefines();
 
-	// The ORG FX runtime reads these effects' variables; it builds again from the reloaded effects.
 	FxRuntime::Get().Invalidate();
 
 	if (auto& realRain = globals::features::realRain; realRain.loaded)
@@ -394,7 +393,6 @@ void EffectManager::UpdateCommonData()
 
 	// Update timer
 	{
-		// Visual-only: the effects' timer and frame-rate readout advance by the render delta (0 while paused).
 		auto delta = Snapshot::VisualDelta();
 
 		static double timer = 0.0;

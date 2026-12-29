@@ -1,7 +1,6 @@
 #include "Common/OrgResources.hlsli"
 
-// The matrices are rows, built into float4x4 where they are used: a latch is loaded with Load<T>, which does not keep
-// row_major (Common/OrgResources.hlsli, LATCH).
+// The matrices are rows: a latch is loaded with Load<T>, which does not keep row_major.
 struct SunMaskConstants
 {
 	float4 CameraViewProj[4];
@@ -11,7 +10,6 @@ struct SunMaskConstants
 	float4 MaskParams;
 };
 
-// Handles in the push block (Common/OrgResources.hlsli), the values a latch region.
 #define SUN_MASK_RESOURCES(X)                   \
 	X(SRV, Texture2D<float4>, SourceTexture, 0) \
 	X(SAMPLER, SamplerState, LinearSampler, 0)  \
