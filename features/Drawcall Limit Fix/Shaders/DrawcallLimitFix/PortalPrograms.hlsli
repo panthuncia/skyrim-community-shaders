@@ -47,8 +47,8 @@ bool PortalViewTest(ByteAddressBuffer a_programs, float3 a_centre, float a_radiu
 	return true;
 }
 
-// A portal test holds when no active plane has the bound wholly outside, an occluder test when any has part of it
-// outside. The first plane that says so decides either: most sets are occluders that a bound leaves at its first plane, so the others are not read.
+// A portal test holds when no active plane has the bound wholly outside, an occluder test when any has part of it outside. The first plane
+// that says so decides: a bound leaves most occluders at their first plane.
 bool PortalPlaneSetTest(ByteAddressBuffer a_programs, uint a_base, uint a_kind, float3 a_centre, float a_radius)
 {
 #ifdef DCLF_PORTAL_UNIFORM_SCAN
@@ -79,16 +79,13 @@ bool PortalPlaneSetTest(ByteAddressBuffer a_programs, uint a_base, uint a_kind, 
 #endif
 }
 
-// Forward-only compact instructions {kind, set, true target, false target}, validated on the CPU.
-// The uniform scan visits every record in order. The default follows each lane's short-circuit path.
+// Records are {kind, set, true target, false target} and only jump forward.
 bool PortalProgramRun(ByteAddressBuffer a_programs, uint4 a_entry, uint4 a_entry2, uint a_recordsBase, uint a_setsBase, float3 a_centre, float a_radius)
 {
 	const uint records = a_recordsBase + a_entry2.x * kPortalOpBytes;
 	const uint sets = a_setsBase + a_entry2.y * kPortalSetBytes;
 	uint op = a_entry.w;
-	// The programs never change once published, so these limits are not reached. They bound the loops: a GPU loop without a bound can
-	// take the device down. 4096 is the CPU encoder's own limit.
-	// Written with min rather than a guard and early return, because of AMD's equality-guard miscompile.
+	// Never reached, but a GPU loop without a bound can take the device down. 4096 is the CPU encoder's own limit.
 	const uint available = (max(a_setsBase, a_recordsBase) - a_recordsBase) / kPortalOpBytes;
 	const uint operators = min(min(a_entry.y, available - min(a_entry2.x, available)), 4096u);
 #ifdef DCLF_PORTAL_UNIFORM_SCAN
@@ -106,10 +103,9 @@ bool PortalProgramRun(ByteAddressBuffer a_programs, uint4 a_entry, uint4 a_entry
 	}
 	return accepted;
 #else
-	// A forward-only path visits each record at most once.
 	[loop] for (uint step = 0; step < min(a_entry2.w, operators); ++step)
 	{
-		// A producer invariant failure must never silently accept a bound.
+		// A broken program accepts nothing.
 		if (op >= operators)
 			return false;
 		const uint4 record = a_programs.Load4(records + op * kPortalOpBytes);
@@ -125,12 +121,11 @@ bool PortalProgramRun(ByteAddressBuffer a_programs, uint4 a_entry, uint4 a_entry
 #endif
 }
 
-// 1 in view, 0 culled, -1 no program. The flag arguments are the node's kPortalNode flags.
+// 1 in view, 0 culled, -1 no program.
 int PortalTest(ByteAddressBuffer a_programs, uint a_program, float3 a_centre, float a_radius, bool a_alwaysDraw, bool a_preprocessed, bool a_preprocessHidden)
 {
 	const uint count = a_programs.Load(kPortalSetBytes);
-	// One unsigned test also covers kPortalNoProgram. On the RX 6600 (driver 26.10.1) "a_program == kPortalNoProgram || a_program >= count"
-	// was miscompiled. Past the return it took a_program as kPortalNoProgram and skipped the room test.
+	// One unsigned test covers kPortalNoProgram too. AMD's RDNA2 compiler gets an || of the two wrong (docs/development/shader-rules.md).
 	if (a_program >= count)
 		return -1;
 	const uint directory = kPortalHeaderBytes + a_program * kPortalDirectoryBytes;
@@ -160,8 +155,7 @@ int PortalTest(ByteAddressBuffer a_programs, uint a_program, float3 a_centre, fl
 	return PortalProgramRun(a_programs, entry, entry2, recordsBase, setsBase, a_centre, a_radius) ? 1 : 0;
 }
 
-// A portal-strict point light's per-object gate. The object's gate, that gate's verdict for the light's context in the frame's atlas,
-// and the bound in the verdict's room frustum. A publication of another atlas, or a context it lacks, gates nothing.
+// A portal-strict point light's gate per object. A publication of another atlas, or a context it lacks, gates nothing.
 static const uint kStrictGateClosed = 0xFFFFFFFEu;  // Mirrors kGateClosed
 static const uint kStrictGateHeaderBytes = 32;      // Mirrors kGateHeaderWords * 4
 static const uint kContextEntryBytes = 64;          // Mirrors sizeof(ContextEntry)
@@ -191,7 +185,6 @@ bool StrictGateRejects(uint a_gatesIndex, uint a_atlasIndex, uint a_objectGatesI
 	ByteAddressBuffer atlas = ResourceDescriptorHeap[a_atlasIndex];
 	const uint4 head = gates.Load4(0);       // gates, contexts, atlas identity low, high
 	const uint4 atlasHead = atlas.Load4(0);  // contexts, buckets, identity low, high
-	// Another atlas's publication or no gates leaves no context to test.
 	const uint contexts = all(head.zw == atlasHead.zw) && head.x != 0u ? min(head.y, atlasHead.x) : 0u;
 	if (a_context >= contexts)
 		return false;

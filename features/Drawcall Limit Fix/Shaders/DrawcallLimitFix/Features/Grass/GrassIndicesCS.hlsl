@@ -1,4 +1,4 @@
-// A group per mesh slot writes the mesh's R16 indices from its leased index buffer to its range of the arena, which the grass draws bind.
+// A group per mesh slot writes the mesh's R16 indices to its range of the arena, which the grass draws bind.
 //
 // The visibility pass names a pixel's triangle by a flat value from the triangle's first vertex (SV_PrimitiveID costs the vertex reuse), so no
 // two triangles of a mesh may start with the same index: the triangle's lead. Rotating a triangle keeps its winding, so each takes one of its
@@ -21,7 +21,6 @@ static const uint kThreads = 64;
 
 groupshared uint Copies;
 
-// The indices lie in two words.
 uint3 SourceTriangle(DeviceRef a_source, uint a_triangle, uint a_vertices)
 {
 	const uint first = 3 * a_triangle;
@@ -54,8 +53,8 @@ uint3 SourceTriangle(DeviceRef a_source, uint a_triangle, uint a_vertices)
 		arena.Store(leadBytes + lead * 4, 0xFFFFFFFFu);
 	AllMemoryBarrierWithGroupSync();
 
-	// Each round, the triangles without a lead ask for their next vertex. The word is the round over the triangle, so the smallest keeps a vertex
-	// with an earlier round's triangle, and gives a free one to one of this round's.
+	// Each round, the triangles without a lead ask for their next vertex. The word has the round above the triangle, so that the minimum leaves a
+	// vertex with an earlier round's triangle.
 	[loop] for (round = 0; round < 3; ++round)
 	{
 		[loop] for (triangle_ = thread; triangle_ < triangles; triangle_ += kThreads)

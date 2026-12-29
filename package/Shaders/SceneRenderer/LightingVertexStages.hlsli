@@ -4,8 +4,7 @@
 // Decodes the attributes as the engine's input layout for DCLFDrawVertexLayout, which is set first. The Z-prepass and the colour pass share
 // it, so both compute the same positions (the colour pass tests EQUAL). The index pool draws without a vertex offset, so a_index is the
 // geometry's own vertex index.
-// The attributes read here must match the mask the pipelines check the geometry's layout against (ShaderPrograms.cpp,
-// VertexAttributesOf), or a pipeline is built for a layout that lacks one and draws its defaults.
+// The attributes must match ShaderPrograms.cpp's VertexAttributesOf, or a pipeline is built for a layout that lacks one.
 VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 {
 	DCLFStreamsAt(a_index, a_first, a_second);
@@ -34,8 +33,8 @@ VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 }
 
 #if defined(DCLF_PULLED)
-// The Z-prepass's plain indirect draws, one per pipeline, cannot bind a vertex buffer or push data per draw. So this stage reads its draw's
-// sequence, and through it the object word, material row and geometry.
+// Plain indirect draws, one per pipeline, cannot bind a vertex buffer or push data per draw. So this stage reads its draw's sequence, and
+// through it the object word, material row and geometry.
 // Set before anything reads the rows' blocks (PulledSource.cpp).
 void DCLFRowStatics(uint4 a_rows)
 {
@@ -148,8 +147,7 @@ uint FoliagePackAxis(float3 a_axis)
 }
 #	endif  // DCLF_FOLIAGE_POSE
 #elif defined(DCLF_PULLED_VERTICES)
-// The CPU pipeline's pushed draws. The push data carries the geometry's buffers, the object word and the pipeline row's address, whose row
-// holds the vertex layout.
+// The CPU pipeline's pushed draws.
 VS_OUTPUT main(uint index : SV_VertexID)
 {
 	DCLFDrawVertexLayout = DCLFPushedVertexLayout();
@@ -160,7 +158,6 @@ VS_OUTPUT main(uint index : SV_VertexID)
 	return DCLFShade(DCLFPulledInput(index, first, second));
 }
 #elif defined(LIGHTING_ORG)
-// The vertex is pulled as the input assembler reads it: its 16-bit index, then its attributes.
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	DCLFDrawVertexLayout = LightingDraw.VertexLayout;

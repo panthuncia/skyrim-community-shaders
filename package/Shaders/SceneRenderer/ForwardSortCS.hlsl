@@ -1,12 +1,10 @@
-// Sorts a decal bucket. BuildDrawsCS staged each visible draw with its sort key in three words. Each thread ranks one staged draw in the
-// engine's blended order and writes it to that rank of the sorted half, restoring the three words.
+// Sorts a decal bucket. BuildDrawsCS staged each visible draw with its sort key in three words. Each thread ranks one draw in the engine's
+// blended order, O(n^2), and writes it to that rank of the sorted half, restoring the three words.
 //
 // The engine sorts the blended list by view distance, farthest first (AE 106585, AE 107494, stable), and merges in ordered node groups by
 // their node's distance (AE 107675). A group draws whole in child order, before a nearer list pass and after one at its distance or
 // farther (AE 107673). Ties break by group, ordinal, object index and first index, whatever order the atomic append gave, then by staged
 // slot: each draw needs a rank of its own, or a sorted slot stays unwritten.
-//
-// The rank is O(n^2), reading keys through groupshared memory a tile of 64 at a time.
 
 // Must match ForwardSortConstants in Main/FrameLayout.h.
 cbuffer ForwardSortConstants : register(b0)

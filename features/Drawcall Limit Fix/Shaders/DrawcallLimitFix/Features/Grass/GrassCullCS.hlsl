@@ -1,8 +1,6 @@
 // Culls grass instances for the main camera in the depth segment's two phases.
-// Phase 1 runs one thread per instance slot: Grass Optimizations' tests, the instance's frame values for the vertex stage, then last
-// frame's HZB. Occluded instances go on the retest list. Visible ones go to their tier's range (draw slot bucket * 3 + tier) and to the
-// light table's list, which GrassLightingCS lights.
-// Phase 2 tests the retest list against the rebuilt HZB and appends after phase 1's draws.
+// Phase 1 runs a thread per instance slot: Grass Optimizations' tests, then last frame's HZB. Phase 2 tests what that hid against the rebuilt
+// HZB and appends after phase 1's draws. Visible instances go to their tier's range (draw slot bucket * 3 + tier) and to GrassLightingCS's list.
 #include "Common/LinearDispatch.hlsli"
 #include "DrawcallLimitFix/Features/Grass/GrassLayout.hlsli"
 #include "ORGModuleServices/HzbTest.hlsli"
@@ -88,13 +86,12 @@ uint2 Pcg2d(uint2 v)
 	return v;
 }
 
-// Uniform in [0, 1).
 float RandFloat(uint a_bits)
 {
 	return asfloat((a_bits & 0x007FFFFFu) | 0x3F800000u) - 1.0;
 }
 
-// Grass Optimizations' WindScalar.
+// Grass Optimizations'.
 float WindScalar(float a_basis, float a_timer)
 {
 	const float a = 0.4 * (a_basis + a_timer);
@@ -119,7 +116,6 @@ float2 StormTimers(float2 a_timers)
 	return a_timers - wrap * round(a_timers / wrap);
 }
 
-// GustSample reads the gust table in the draw row when an instance needs it.
 void LoadGrassWind(ByteAddressBuffer a_draw)
 {
 	const float4 a = asfloat(a_draw.Load4(kRowWind));
@@ -285,12 +281,12 @@ float2 TierWeights(Cull a_cull, float a_projPx, uint a_bucketFlags)
 	return float2(hasMid ? saturate((a_cull.MidLodPx + halfBand - a_projPx) * bandRcp) : 0.0, hasFar ? saturate((farStart - a_projPx) * farRcp) : 0.0);
 }
 
-// Whether Grass Collision can displace an instance at a_viewXY, relative to the eye. CollisionUpdateCS judges a tile by the displacement of
-// instances up to this reach. Larger ones always count.
+// CollisionUpdateCS judges a tile by the displacement of instances up to this reach. Larger ones always count.
 static const float kCollisionTileMaxReach = 256.0;
 // GrassCollision.hlsli's TEXTURE_SIZE and WORLD_SIZE.
 static const int kCollisionCells = 512;
 static const float kCollisionUnits = 4096.0;
+// Whether Grass Collision can displace an instance at a_viewXY, relative to the eye.
 bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_reach)
 {
 	const uint maskIndex = a_draw.Load(kRowCollisionMask);
@@ -339,7 +335,6 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	const float2 localXY = Halfs(raw0.x);
 	const float3 local = float3(localXY, f16tof32(raw0.y & 0xFFFF));
 	const float3 world = origin + local;
-	// The latch's eye, so distance and frustum use the same camera.
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	const float3 eye = LatchCullEye(latch, LatchOffset).xyz;
 	// The eye from the origin first, which skips the absolute position's rounding.
@@ -416,14 +411,14 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	const float4 times = asfloat(draw.Load4(kRowTimeBase));  // timeBase, prevTimeBase, fadeNow, fadeInTimeRcp
 	const float spawnFade = saturate((times.z - spawnStart) * times.w);
 	const float fade = distFade * spawnFade * lodFade;
-	// Also a fade that the alpha test discards everywhere, at the vertex stage's unorm16 precision.
+	// Drops a fade that the alpha test discards everywhere, too, at the vertex stage's unorm16 precision.
 	const float storedFade = round(saturate(fade) * 65535.0) / 65535.0;
 	if (fade <= cull.InvisibleFadeCull || storedFade < asfloat(buckets.Load(bucketBase + kBucketAlphaRef)) - 1e-3) {
 		Count(draws, kStatFaded);
 		return;
 	}
 
-	// Whatever occlusion says, since phase 2 reads the tier.
+	// Written before the occlusion test, since phase 2 reads the tier.
 	const float wavePeriod = asfloat(buckets.Load(bucketBase + kBucketWavePeriod));
 	const float basis = (localXY.x + localXY.y) * -0.0078125;
 	uint flags = tier;

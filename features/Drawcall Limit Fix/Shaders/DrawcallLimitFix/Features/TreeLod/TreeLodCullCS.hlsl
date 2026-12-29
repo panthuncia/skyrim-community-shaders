@@ -1,10 +1,6 @@
-// Drawcall Limit Fix. Culls tree LOD instances for the main camera in the depth segment's two phases, like every other object.
-//
-// Phase 1 runs one thread per instance record, shape slot id / 75, record id % 75. Records past the slot's count, or hidden with
-// scale 0, draw nothing. The rest are tested against the frustum and last frame's HZB. Visible ones are appended for phase 1's
-// depth draw, occluded ones go on the retest list.
-// Phase 2 retests each entry against the rebuilt HZB and appends survivors after phase 1's. The colour pass draws both phases'.
-// The depth commit zeroes the counts.
+// Culls tree LOD instances for the main camera in the depth segment's two phases.
+// Phase 1 runs a thread per instance record (shape slot id / 75, record id % 75) against the frustum and last frame's HZB. Phase 2 tests what
+// that hid against the rebuilt HZB and appends after phase 1's. The colour pass draws both phases'. The depth commit zeroes the counts.
 #include "Common/LinearDispatch.hlsli"
 #include "ORGModuleServices/HzbTest.hlsli"
 #include "SceneRenderer/CullEye.hlsli"
@@ -72,9 +68,9 @@ float SwayReach(float a_height)
 	return sway * scale * max(nearScale, 1.0) * (1.0 + max(gustStrength, 0.0));
 }
 
-// The engine's group AABB pads each instance by its type's larger extent times scale, holding the billboard any way it turns.
-// The wind's reach is added to it. HzbTest projects the sphere's cube, which is that box. The frustum's sphere holds it at sqrt(3)
-// times the radius.
+// The engine's group AABB pads each instance by its type's larger extent times scale, which holds the billboard any way it turns. The wind's
+// reach is added. HzbTest projects the sphere's cube, which is that box. The frustum's sphere holds it at sqrt(3) times the radius.
+// False for a record past the slot's count, or hidden with scale 0.
 bool Bound(uint a_index, out float3 a_centre, out float a_radius)
 {
 	const uint slot = a_index / kMaxGroupInstances;

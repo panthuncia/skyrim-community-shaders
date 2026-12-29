@@ -16,7 +16,7 @@ static const uint kFadeRootBitsShift = 8;              // Mirrors kFadeRootBitsS
 static const uint kFadeRootTreeLod = 1u << 16;         // Mirrors kFadeRootTreeLod
 static const uint kFadeRootTreeThresholds = 1u << 17;  // Mirrors kFadeRootTreeThresholds
 
-// The frame the roots are stepped in. The caller sets it.
+// Set by the caller.
 static FadeFrame F;
 
 // MINSS and MAXSS semantics. UCOMISS equality means equal or unordered.
@@ -30,7 +30,7 @@ bool Missed(FadeNodeState s) { return int(uint(F.Counter) - uint(s.LastVisible))
 bool LongUnseen(FadeNodeState s) { return s.LastVisible < int(uint(F.Counter) - (19u + F.Updates)); }
 float Divisor(uint a_type) { return F.Divisors[a_type >> 2][a_type & 3]; }
 
-// The fade value. Writes the LOD metric and the unscaled distance.
+// Also writes the LOD metric and the unscaled distance.
 float FadeValue(inout FadeNodeState s, FadeRootStatic r, float3 c, out float distance)
 {
 	const uint type = TypeOf(s);
@@ -66,7 +66,6 @@ float FadeValue(inout FadeNodeState s, FadeRootStatic r, float3 c, out float dis
 // The node's byte +0x153 with another transition.
 uint WithTransition(uint a_state153, uint a_transition) { return (a_state153 & ~kFadeTransitionMask) | a_transition; }
 
-// The LOD level and its cross-fade.
 void LodStep(inout FadeNodeState s, FadeRootStatic r, float distance)
 {
 	uint l152 = s.Levels & 0xFFu;
@@ -122,7 +121,6 @@ void LodStep(inout FadeNodeState s, FadeRootStatic r, float distance)
 	s.Levels = (s.Levels & 0xFFFF0000u) | l152 | (l153 << 8);
 }
 
-// The fade state machine.
 void FadeUpdate(inout FadeNodeState s, FadeRootStatic r, float3 c, float amount)
 {
 	float distance;
@@ -172,7 +170,6 @@ void FadeUpdate(inout FadeNodeState s, FadeRootStatic r, float3 c, float amount)
 			return;
 		}
 	}
-	// Fading out, or nothing.
 	if (!((s.Flags & kFadeFlagFadedIn) != 0 && (alwaysOut || value < F.FadeOutBelow))) {
 		const float current = s.CurrentFade;
 		if (!(current > 0.0f) || !(current < one))
@@ -191,7 +188,7 @@ void FadeUpdate(inout FadeNodeState s, FadeRootStatic r, float3 c, float amount)
 	s.Flags &= ~kFadeFlagFadedIn;
 }
 
-// BSFadeNode::OnVisible for the main camera. Whether it goes on into the children.
+// Whether BSFadeNode::OnVisible goes on into the children.
 bool FadeNodeOnVisible(inout FadeNodeState s, FadeRootStatic r, float3 c)
 {
 	const float amount = r.FadeAmount;
@@ -225,7 +222,7 @@ bool FadeNodeOnVisible(inout FadeNodeState s, FadeRootStatic r, float3 c)
 	return s.CurrentFade > 0.0f && !UnorderedEqual(amount, 0.0f);
 }
 
-// The root's update for a frame its bound is in view. The tree height test, then its class's OnVisible.
+// For a root in view: the tree height test, then its class's OnVisible.
 uint OnVisible(inout FadeNodeState s, FadeRootStatic r, float3 c)
 {
 	uint verdict = kFadeVerdictInView;

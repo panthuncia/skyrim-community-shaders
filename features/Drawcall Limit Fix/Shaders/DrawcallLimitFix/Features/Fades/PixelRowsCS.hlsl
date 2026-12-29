@@ -1,7 +1,5 @@
-// Drawcall Limit Fix. The frame's per-object pixel rows.
 // MaterialData's LOD and alpha fades, EmitColor and SSRParams.w are per draw, not per pixel, so this computes them once a frame for
-// every object slot, first in the depth segment. The pixel stages read the rows at t116. Inputs are read as the draws read them.
-// The backing comes from the latch, so a recording kept across frames writes each frame's rows.
+// every object slot, first in the depth segment. The pixel stages read the rows at t116.
 
 #include "Common/DeviceRef.hlsli"
 
@@ -24,7 +22,6 @@ static const uint kPixelObjectRowBytes = 48;                 // Mirrors kPixelOb
 static const uint kPixelRowsGroups = 64;                     // Mirrors kPixelRowsGroups
 static const uint kDispatchThreads = 64 * kPixelRowsGroups;  // numthreads times the groups
 
-// A texture register's descriptor in the frame record.
 uint RecordTexture(uint a_register) { return DeviceLoad(uint, DeviceRefAdd(RecordTextures, 4u * a_register), 4); }
 
 [numthreads(64, 1, 1)] void main(uint3 id : SV_DispatchThreadID) {

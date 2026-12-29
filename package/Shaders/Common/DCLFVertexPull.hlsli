@@ -10,8 +10,7 @@ uint DCLFPullIndex16(DeviceRef a_indices, uint a_number)
 	return (a_number & 1) ? (word >> 16) : (word & 0xFFFF);
 }
 
-// DCLF's vertex pulling: no DCLF pipeline has input assembly. A header apart from the object rows, so that a stage that binds none of them
-// (RunGrass.hlsl) can pull its vertices too.
+// No DCLF pipeline has input assembly. Apart from the object rows, so that a stage that binds none of them (RunGrass.hlsl) can pull too.
 #if defined(DCLF_PULLED) || defined(DCLF_PULLED_VERTICES)
 // Set by the stage's main before any attribute is read: from the push data (Utility.hlsl, where a call is one pipeline's), the draw's
 // pipeline row (Lighting.hlsl, Effect.hlsl) or the instance's mesh row (RunGrass.hlsl).
@@ -40,7 +39,7 @@ struct DCLFStream
 	uint stride;
 };
 
-// Moves each stream's ref to vertex a_index once, so that an attribute adds only its offset. A geometry's buffer is under 4 GB.
+// Moves each stream's ref to vertex a_index once, so that an attribute adds only its offset.
 void DCLFStreamsAt(uint a_index, inout DCLFStream a_first, inout DCLFStream a_second)
 {
 	a_first.address = DeviceRefAdd(a_first.address, a_index * a_first.stride);
@@ -63,8 +62,7 @@ DeviceRef DCLFAttribute(uint a_attribute, DCLFStream a_first, DCLFStream a_secon
 }
 
 // c / 255 correctly rounded, as the input assembler converts it. A plain division compiles to a reciprocal and a multiply, half the values
-// an ulp off, and a tree's vertex moves along its normal by its colour, so its depth would differ from the native draws'. The product by
-// 1/255 corrected by its fused remainder is exact for all 256 values.
+// an ulp off, and a tree's vertex moves along its normal by its colour. The product corrected by its fused remainder is exact for all 256.
 float4 DCLFUnorm4(uint a_word)
 {
 	precise float4 c = float4(a_word & 0xFF, (a_word >> 8) & 0xFF, (a_word >> 16) & 0xFF, a_word >> 24);
