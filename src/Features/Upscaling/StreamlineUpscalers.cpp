@@ -381,7 +381,9 @@ Streamline::EvaluationResult Streamline::EvaluateDLSS(uint32_t a_qualityMode, ui
 		return EvaluationResult::kSkipped;
 
 	sl::DLSSOptions options{};
-	options.mode = ModeOf<sl::DLSSMode>({ sl::DLSSMode::eDLAA, sl::DLSSMode::eMaxQuality, sl::DLSSMode::eBalanced, sl::DLSSMode::eMaxPerformance, sl::DLSSMode::eUltraPerformance }, a_qualityMode);
+	options.mode = ModeOf<sl::DLSSMode>({ sl::DLSSMode::eDLAA, sl::DLSSMode::eMaxQuality, sl::DLSSMode::eBalanced,
+											sl::DLSSMode::eMaxPerformance, sl::DLSSMode::eUltraPerformance },
+		a_qualityMode);
 	options.outputWidth = sizes.displayWidth;
 	options.outputHeight = sizes.displayHeight;
 	// The scene chain is always FP16 HDR.
@@ -425,7 +427,9 @@ Streamline::EvaluationResult Streamline::EvaluateXeSS(uint32_t a_qualityMode)
 
 	const auto sizes = Sizes::Current();
 	sl::XeSSOptions options{};
-	options.mode = ModeOf<sl::XeSSMode>({ sl::XeSSMode::eNativeAA, sl::XeSSMode::eQuality, sl::XeSSMode::eBalanced, sl::XeSSMode::ePerformance, sl::XeSSMode::eUltraPerformance }, a_qualityMode);
+	options.mode = ModeOf<sl::XeSSMode>({ sl::XeSSMode::eNativeAA, sl::XeSSMode::eQuality, sl::XeSSMode::eBalanced,
+											sl::XeSSMode::ePerformance, sl::XeSSMode::eUltraPerformance },
+		a_qualityMode);
 	options.outputWidth = sizes.displayWidth;
 	options.outputHeight = sizes.displayHeight;
 	options.colorBuffersHDR = sl::Boolean::eTrue;
@@ -441,7 +445,9 @@ Streamline::EvaluationResult Streamline::EvaluateFSR(uint32_t a_qualityMode, flo
 
 	const auto sizes = Sizes::Current();
 	sl::FSROptions options{};
-	options.mode = ModeOf<sl::FSRMode>({ sl::FSRMode::eNativeAA, sl::FSRMode::eMaxQuality, sl::FSRMode::eBalanced, sl::FSRMode::eMaxPerformance, sl::FSRMode::eUltraPerformance }, a_qualityMode);
+	options.mode = ModeOf<sl::FSRMode>({ sl::FSRMode::eNativeAA, sl::FSRMode::eMaxQuality, sl::FSRMode::eBalanced,
+										   sl::FSRMode::eMaxPerformance, sl::FSRMode::eUltraPerformance },
+		a_qualityMode);
 	options.outputWidth = sizes.displayWidth;
 	options.outputHeight = sizes.displayHeight;
 	options.sharpness = a_sharpness;
