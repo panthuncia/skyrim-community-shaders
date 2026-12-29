@@ -74,27 +74,20 @@ namespace DCLF::Features::Portals
 		{
 			auto scene = std::make_shared<ProgramsScene>();
 			scene->members = CreateBatch(a_setup, "cs.dclf.member-portal");
-			if (!scene->members)
-				return nullptr;
 			scene->pool = org::services::BackingPool::Create(PooledBackings::PerFrameHooks(), ::RenderGraph::Frame::Retirement::Clock(),
 				{ .name = kProgramsName, .maxPerClass = 0, .spareFree = PooledBackings::PerFrameSpares() });
-			auto standIn = a_setup.StructuredBuffer(1, 4, kStandInName);
-			if (!standIn)
-				return nullptr;
-			scene->programs = org::VersionedBuffer::CreateLateBound(std::move(standIn));
+			scene->programs = org::VersionedBuffer::CreateLateBound(a_setup.StructuredBuffer(1, 4, kStandInName));
 			return scene;
 		}
 
 		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
 		{
-			const auto& scene = a_graph.State<ProgramsScene>();
-			RegisterBatch(a_graph.graph, *scene.members);
+			RegisterBatch(a_graph.graph, *a_graph.State<ProgramsScene>().members);
 		}
 
 		void Require(const Api::SceneResourcesRequirements& a_requirements)
 		{
-			const auto& scene = a_requirements.State<ProgramsScene>();
-			const auto& batch = *scene.members;
+			const auto& batch = *a_requirements.State<ProgramsScene>().members;
 			Draws::UnitGroup{}.Add(batch.queries).Add(batch.results).Require(a_requirements.build, a_requirements.objectRows);
 		}
 
@@ -113,10 +106,7 @@ namespace DCLF::Features::Portals
 		{
 			if (const auto* scene = SceneOf(a_select.scene)) {
 				const auto& b = *scene->members;
-				if constexpr (Slot == Api::CullBindingSlot::MemberQueries)
-					a_select.Versioned(b.queries);
-				else
-					a_select.Versioned(b.results);
+				a_select.Versioned(Slot == Api::CullBindingSlot::MemberQueries ? b.queries : b.results);
 			}
 		}
 
@@ -155,22 +145,16 @@ namespace DCLF::Features::Portals
 		{
 			// The frame's ticket's graph walked at the drawn camera, or without one the game walk's words. The root
 			// programs come from the same context, so the rooms are numbered alike.
-			auto drawn = ::DCLF::Portals::DrawnPrograms();
-			std::vector<std::uint32_t> encoded;
-			if (drawn) {
-				encoded = drawn->words;
-			} else {
-				const auto frame = PortalViews::Get().FramePrograms();
-				encoded.assign(frame.begin(), frame.end());
-			}
+			const auto drawn = ::DCLF::Portals::DrawnPrograms();
+			const auto encoded = drawn ? std::span<const std::uint32_t>(drawn->words) : PortalViews::Get().FramePrograms();
 			if (History::Active())
-				NoteView(std::move(drawn));
+				NoteView(drawn);
 			if (encoded.size() < kPortalHeaderBytes / 4)
 				return nullptr;
-			if (a_scene.current && a_scene.current->words == encoded)
+			if (a_scene.current && std::ranges::equal(a_scene.current->words, encoded))
 				return a_scene.current;
 			auto publication = std::make_shared<Publication>();
-			publication->words = encoded;
+			publication->words.assign(encoded.begin(), encoded.end());
 			org::services::BackingPool::AcquireInfo acquired;
 			auto lease = std::make_shared<org::services::BackingLease>(a_scene.pool->Acquire(
 				{ .capacityClass = std::bit_ceil(std::max<std::uint64_t>(64, encoded.size())), .stride = 4, .name = "cs.dclf.portal-programs.encoding" },
