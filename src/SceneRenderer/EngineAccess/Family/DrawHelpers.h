@@ -4,6 +4,7 @@
 // the bound test of the engine's culls.
 
 #include "EnginePorts/Targets/TargetRef.h"
+#include "EnginePorts/Textures/GpuTextures.h"
 #include "RenderGraph/PublishedResources.h"
 #include "SceneRenderer/EngineAccess/Family/EngineDrawFamily.h"
 #include "Snapshot/ShadowCameras.h"
@@ -62,7 +63,7 @@ namespace SceneRenderer::Family
 	PassResult BindSlot(ID3D11ShaderResourceView* a_view, DCLF::GpuTextures::ViewKind a_kind, std::uint32_t a_slot, std::uint32_t a_address, std::uint32_t a_filter,
 		const Read& a_read, Constants& a_out, Owners& a_owners, std::string& a_why)
 	{
-		namespace GpuTextures = DCLF::GpuTextures;
+		using GpuTextures = DCLF::GpuTextures;
 		Util::Outcome failure;
 		const auto slot = SlotTexture(a_view, a_kind, GpuTextures::Tag(GpuTextures::Source::FrameSlot, a_slot), a_out.textures[a_slot], a_owners, &failure);
 		if (slot == SlotResult::Published) {
