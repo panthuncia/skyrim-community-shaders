@@ -81,11 +81,7 @@ namespace Snapshot
 	{
 		if (!std::exchange(feeding, false))
 			return;
-		for (auto it = entries.begin(); it != entries.end();)
-			if (it->second.fed != sets)
-				it = entries.erase(it);
-			else
-				++it;
+		std::erase_if(entries, [&](const auto& a_item) { return a_item.second.fed != sets; });
 	}
 
 	bool PresentationTrack::Evaluate(std::uint64_t a_key, std::span<float> a_out)

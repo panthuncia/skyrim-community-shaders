@@ -217,20 +217,21 @@ namespace Snapshot::MotionTrace
 		if (!state.on.load(std::memory_order_acquire))
 			return;
 		const auto& frame = PresentationClock::Current();
-		RenderRow row;
-		row.at = Now();
-		row.snapshot = a_snapshot.id;
-		row.epoch = frame.epoch;
-		row.active = frame.active;
-		row.historyBreak = a_historyBreak;
-		row.present = frame.present;
-		row.newest = frame.newest;
-		row.previous = frame.previous;
+		RenderRow row{
+			.at = Now(),
+			.snapshot = a_snapshot.id,
+			.epoch = frame.epoch,
+			.active = frame.active,
+			.historyBreak = a_historyBreak,
+			.present = frame.present,
+			.newest = frame.newest,
+			.previous = frame.previous,
+			.gameTime = frame.gameTime,
+			.cameraAlpha = PresentationClock::CameraAlpha(),
+			.eye = a_eye,
+		};
 		for (std::size_t c = 0; c < kClocks; ++c)
 			row.clocks[c] = PresentationClock::GetStats(static_cast<Clock>(c));
-		row.gameTime = frame.gameTime;
-		row.cameraAlpha = PresentationClock::CameraAlpha();
-		row.eye = a_eye;
 		Add(state, state.renders, state.rendersDropped, row);
 	}
 
@@ -239,12 +240,7 @@ namespace Snapshot::MotionTrace
 		auto& state = Get();
 		if (!state.on.load(std::memory_order_acquire))
 			return;
-		FirstPersonRow row;
-		row.at = Now();
-		row.id = a_id;
-		row.kind = a_kind;
-		std::copy(std::begin(a_point), std::end(a_point), row.point);
-		Add(state, state.firstPerson, state.firstPersonDropped, row);
+		Add(state, state.firstPerson, state.firstPersonDropped, FirstPersonRow{ Now(), a_id, a_kind, { a_point[0], a_point[1], a_point[2] } });
 	}
 }
 
