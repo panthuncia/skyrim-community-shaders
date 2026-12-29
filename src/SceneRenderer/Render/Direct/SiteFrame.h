@@ -288,6 +288,8 @@ namespace SceneRenderer::Direct::detail
 			slot->outstanding.fetch_sub(1, std::memory_order_acq_rel);
 		});
 	}
+	/** @brief Culls the run's views with the cull frame once it is published, except the marks of a marksOnly run, which culls them itself. */
+	void CullWithFrame(FrameSlot& a_slot, SiteRun& a_run);
 
 	inline bool DrawsIndirect(const SiteRun& a_run, const SiteView& a_view)
 	{

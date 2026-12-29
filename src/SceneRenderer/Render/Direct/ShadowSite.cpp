@@ -274,13 +274,7 @@ namespace SceneRenderer::Direct
 		if (check)
 			check->Finish();
 		DCLF_ZONE_NAMED(sCull, "CS.DCLF.Cpu.Shadow.OnCullFrame", true);
-		OnCullFrame(*slot, [slot, run = &run](const std::shared_ptr<const CullFrame>& a_frame) {
-			run->cullFrame = a_frame;
-			DispatchSiteCulls(*slot, [slot, run, a_frame] {
-				for (auto* view : run->views)
-					DispatchCulls(*slot, *run, *view, a_frame);
-			});
-		});
+		CullWithFrame(*slot, run);
 		SetPending(run);
 	}
 }

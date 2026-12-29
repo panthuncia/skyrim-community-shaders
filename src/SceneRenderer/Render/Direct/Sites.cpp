@@ -418,6 +418,18 @@ namespace SceneRenderer::Direct::detail
 		DispatchSlotJob(a_slot, "dclf cpu site culls", "site's culls", std::move(a_dispatch));
 	}
 
+	void CullWithFrame(FrameSlot& a_slot, SiteRun& a_run)
+	{
+		OnCullFrame(a_slot, [slot = &a_slot, run = &a_run](const std::shared_ptr<const CullFrame>& a_frame) {
+			run->cullFrame = a_frame;
+			DispatchSiteCulls(*slot, [slot, run, a_frame] {
+				for (auto* view : run->views)
+					if (!run->marksOnly || !view->focusMark)
+						DispatchCulls(*slot, *run, *view, a_frame);
+			});
+		});
+	}
+
 	/** @brief The last arrival dispatches main colour. */
 	void ArriveColour(FrameSlot& a_slot)
 	{
@@ -1519,14 +1531,7 @@ namespace SceneRenderer::Direct
 			const auto frame = MarkCullFrame(LatestCullFrame(), slot->set);
 			const bool markFrame = frame && a_inputs.resources->pool;
 			const std::uint32_t marks = markFrame ? AddFocusMarkViews(*slot, run, *a_inputs.latch, markRoots, markTargets) : 0u;
-			OnCullFrame(*slot, [slot, run = &run](const std::shared_ptr<const CullFrame>& a_frame) {
-				run->cullFrame = a_frame;
-				DispatchSiteCulls(*slot, [slot, run, a_frame] {
-					for (auto* view : run->views)
-						if (!view->focusMark)
-							DispatchCulls(*slot, *run, *view, a_frame);
-				});
-			});
+			CullWithFrame(*slot, run);
 			if (markTargets) {
 				++s.window.focusMarkFrames;
 				s.window.focusMarkViews += marks;
@@ -1558,13 +1563,7 @@ namespace SceneRenderer::Direct
 		slot->depthRan = true;
 		if (!slot->mainDepthCount)
 			ArriveColour(*slot);
-		OnCullFrame(*slot, [slot, run = &run](const std::shared_ptr<const CullFrame>& a_frame) {
-			run->cullFrame = a_frame;
-			DispatchSiteCulls(*slot, [slot, run, a_frame] {
-				for (auto* view : run->views)
-					DispatchCulls(*slot, *run, *view, a_frame);
-			});
-		});
+		CullWithFrame(*slot, run);
 		SetPending(run);
 	}
 
