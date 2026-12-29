@@ -83,7 +83,7 @@ namespace DCLF::Diagnostics
 			BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), fresh);
 			parity.Check(std::memcmp(&fresh, &records[r], sizeof(fresh)) == 0, [&] {
 				const auto* geometry = r < a_tables.objectGeometry.size() ? a_tables.objectGeometry[r] : nullptr;
-				return fmt::format("record {} '{}'", r, geometry && geometry->name.c_str() ? geometry->name.c_str() : "?");
+				return fmt::format("record {} '{}'", r, GeometryName(geometry));
 			});
 		}
 	}
@@ -173,7 +173,7 @@ namespace DCLF::Diagnostics
 					if (!count++) {
 						const auto* geometry = o < a_tables.objectGeometry.size() ? a_tables.objectGeometry[o] : nullptr;
 						kept.shadowMissingFirst[why] = fmt::format("'{}' (object {}, flags {:#x}, technique {:#x}, record {} against {})",
-							geometry && geometry->name.c_str() ? geometry->name.c_str() : "?", o, a_tables.objects[o].flags, a_tables.shadowTechnique[o], record,
+							GeometryName(geometry), o, a_tables.objects[o].flags, a_tables.shadowTechnique[o], record,
 							input.recordIndex);
 					}
 					fail(o, fmt::format("mode {}: an input of the per-frame build only ({})", m, why));
@@ -219,7 +219,7 @@ namespace DCLF::Diagnostics
 			s.shadingChecks += resident ? 1 : 0;
 			if (unsampled && before[slot] && s.shadingUnsampled++ == 0) {
 				const auto* geometry = slot < a_tables.objectGeometry.size() ? a_tables.objectGeometry[slot] : nullptr;
-				s.shadingFirst = fmt::format("slot {} '{}' (flags {:08X})", slot, geometry && geometry->name.c_str() ? geometry->name.c_str() : "?",
+				s.shadingFirst = fmt::format("slot {} '{}' (flags {:08X})", slot, GeometryName(geometry),
 					a_tables.objects[slot].flags);
 			}
 			before[slot] = unsampled ? 1 : 0;

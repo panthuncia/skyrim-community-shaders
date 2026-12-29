@@ -11,6 +11,9 @@
 
 namespace DCLF::Diagnostics
 {
+	/** @brief A geometry's name for the log, "?" without one. */
+	inline const char* GeometryName(const RE::BSGeometry* a_geometry) { return a_geometry ? a_geometry->name.c_str() : "?"; }
+
 	struct DrawsState
 	{
 		static DrawsState& Get()
