@@ -519,33 +519,27 @@ namespace SceneRenderer
 
 	bool IndirectDraws::ViewSlotReady(Api::ViewSetId a_view, const SceneTables& a_tables, const Lookups& a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot) const
 	{
-		if (Extensions::ViewEntryOf(a_view).membership == Api::ViewMembership::LodTechniques) {
-			// From a_catalog, as the revision shapes do, never from the render thread's per-frame pipeline list.
-			const ForwardTargets targets = impl->View(a_view).LaneTargets();  // the published copy, not the render thread's
-			if (!a_catalog || targets.colour == DXGI_FORMAT_UNKNOWN || a_slot >= a_tables.objects.size())
-				return false;
-			const std::uint32_t p = a_tables.objects[a_slot].pipelineIndex;
-			// The view does not draw it, so nothing waits on it.
-			if (p < a_tables.pipelines.size() && LeftOut(impl->View(a_view), a_tables.pipelines[p].passDescriptor))
-				return true;
-			ForwardPipelineKey key;
-			return p < a_tables.pipelines.size() && ViewForwardKey(a_view, a_tables, p, 0, key) && ForwardPipelineOf(a_catalog, key, targets).valid();
-		}
+		// From a_catalog, as the revision shapes do, never from the render thread's per-frame pipeline list.
 		const auto& state = impl->View(a_view);
-		const ForwardTargets targets = state.LaneTargets();
+		const ForwardTargets targets = state.LaneTargets();  // the published copy, not the render thread's
 		if (!a_catalog || targets.colour == DXGI_FORMAT_UNKNOWN || a_slot >= a_tables.objects.size())
 			return false;
 		const std::uint32_t p = a_tables.objects[a_slot].pipelineIndex;
+		if (p >= a_tables.pipelines.size())
+			return false;
+		const auto& pipeline = a_tables.pipelines[p];
+		const bool lod = Extensions::ViewEntryOf(a_view).membership == Api::ViewMembership::LodTechniques;
 		// A forward key draws with the main set's colour pipeline.
-		if (p < a_tables.pipelines.size() && RasterForward(a_tables.pipelines[p].rasterFlags))
+		if (!lod && RasterForward(pipeline.rasterFlags))
 			return IndirectStateValid(*a_catalog);
-		if (p < a_tables.pipelines.size() && LeftOut(state, a_tables.pipelines[p].passDescriptor))
+		// The view does not draw it, so nothing waits on it.
+		if (LeftOut(state, pipeline.passDescriptor))
 			return true;
 		ForwardPipelineKey key;
-		if (p >= a_tables.pipelines.size() || !ViewForwardKey(a_view, a_tables, p, 0, key))
+		if (!ViewForwardKey(a_view, a_tables, p, 0, key) || !ForwardPipelineOf(a_catalog, key, targets).valid())
 			return false;
-		if (!ForwardPipelineOf(a_catalog, key, targets).valid())
-			return false;
+		if (lod)
+			return true;
 		// Building the indirect state per slot would copy every pipeline's handles.
 		const auto setIndex = p < a_lookups.pipelines.size() ? a_lookups.pipelines[p].setIndex : Lookups::kNone;
 		return setIndex != Lookups::kNone && ZGroupPipelineReady(*a_catalog, setIndex);
