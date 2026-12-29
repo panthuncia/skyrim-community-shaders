@@ -47,24 +47,20 @@ namespace SceneRenderer::Draws
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.frame-constants"), resources->frameConstants);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.z.bucket-counts"), resources->zBucketCounts[0]);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.z.bucket-counts2"), resources->zBucketCounts[1]);
-			if (resources->shadowMask)
-				Register(a_graph, org::ResourceIdentifier("cs.dclf.shadow-mask"), resources->shadowMask);
+			Register(a_graph, org::ResourceIdentifier("cs.dclf.shadow-mask"), resources->shadowMask);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.visibility"), resources->visibility);
-			if (resources->frustum)
-				Register(a_graph, org::ResourceIdentifier("cs.dclf.frustum"), resources->frustum);
+			Register(a_graph, org::ResourceIdentifier("cs.dclf.frustum"), resources->frustum);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.retests"), resources->retests);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.retest-dispatch"), resources->retestDispatch);
 			for (const auto& frameBuffer : resources->frameBuffers)
 				Register(a_graph, org::ResourceIdentifier(fmt::format("cs.dclf.frame-buffer.t{}", frameBuffer.textureRegister)), frameBuffer.copy);
 			for (std::uint32_t i = 0; i < resources->targetCount; ++i)
 				Register(a_graph, org::ResourceIdentifier(fmt::format("cs.dclf.native-target{}", i)), resources->native[i]);
-			if (resources->nativeDepth)
-				Register(a_graph, org::ResourceIdentifier("cs.dclf.native-depth"), resources->nativeDepth);
+			Register(a_graph, org::ResourceIdentifier("cs.dclf.native-depth"), resources->nativeDepth);
 			if (resources->terrainDepth)
 				Register(a_graph, org::ResourceIdentifier(Extensions::NearTwin().resource), resources->terrainDepth);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.taa-mask"), resources->taaMask);
-			if (resources->refractionNormals)
-				Register(a_graph, org::ResourceIdentifier("cs.dclf.refraction-normals"), resources->refractionNormals);
+			Register(a_graph, org::ResourceIdentifier("cs.dclf.refraction-normals"), resources->refractionNormals);
 			if (resources->hzb) {
 				const auto& pyramid = *Extensions::DepthPyramidOf();
 				Register(a_graph, org::ResourceIdentifier(pyramid.resource), resources->hzb);

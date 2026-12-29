@@ -328,13 +328,11 @@ namespace SceneRenderer
 					const auto id = [&](std::string_view a_name) { return org::ResourceIdentifier(fmt::format("{}.{}", traits.prefix, a_name)); };
 					Register(a_graph, id("draw-count"), resources->count);
 					Register(a_graph, id(traits.blocks), resources->blocks);
-					if (resources->frameConstants)
-						Register(a_graph, id("frame-constants"), resources->frameConstants);
+					Register(a_graph, id("frame-constants"), resources->frameConstants);
 					if (const auto& frameBuffers = view.frameBuffers)
 						for (const auto& frameBuffer : *frameBuffers)
 							Register(a_graph, id(fmt::format("frame-buffer.t{}", frameBuffer.textureRegister)), frameBuffer.copy);
-					if (view.depth)
-						Register(a_graph, id("depth"), view.depth);
+					Register(a_graph, id("depth"), view.depth);
 					Register(a_graph, id(traits.target), view.target);
 					for (std::size_t d = 0; d < Extensions::kDrawFamilies && traits.trees; ++d)
 						if (Extensions::DrawFamilyHasFaces(static_cast<Api::DrawFamily>(d)))

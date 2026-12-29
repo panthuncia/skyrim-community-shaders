@@ -31,10 +31,8 @@ namespace SceneRenderer::Draws
 				Register(a_graph, org::ResourceIdentifier(fmt::format("cs.dclf.shadow.draw-count{}", s)), slots->count[s]);
 				Register(a_graph, org::ResourceIdentifier(fmt::format("cs.dclf.shadow.bucket-counts{}", s)), slots->bucketCounts[s]);
 			}
-			for (std::uint32_t i = 0; i < kShadowDepthTargets; ++i) {
-				if (slots->depth[i])
-					Register(a_graph, org::ResourceIdentifier(fmt::format("cs.dclf.shadow.depth{}", i)), slots->depth[i]);
-			}
+			for (std::uint32_t i = 0; i < kShadowDepthTargets; ++i)
+				Register(a_graph, org::ResourceIdentifier(fmt::format("cs.dclf.shadow.depth{}", i)), slots->depth[i]);
 		}
 
 		void GatherStructuralPasses(org::RenderGraph& a_graph, std::vector<org::ExternalPassDesc>& a_out) override
