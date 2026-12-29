@@ -5,8 +5,9 @@
 #include "Section.h"
 #include "Session.h"
 
+#include "../DrawcallLimitFixCPU/Check.h"
+
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
@@ -24,16 +25,6 @@ using namespace std::chrono_literals;
 
 namespace
 {
-	int failures = 0;
-
-	void Check(bool a_ok, std::string_view a_what)
-	{
-		if (a_ok)
-			return;
-		++failures;
-		std::printf("FAILED: %.*s\n", static_cast<int>(a_what.size()), a_what.data());
-	}
-
 	std::filesystem::path root;
 	std::deque<std::function<void()>> worker;
 	std::uint32_t frame = 0;
@@ -142,6 +133,9 @@ namespace
 		int left = 0;
 	};
 
+	/** @brief The sections that throw, by the call they do it in. */
+	constexpr std::pair<const char*, const char*> kFaulty[]{ { "bad begin", "Begin" }, { "bad poll", "Poll" }, { "bad sample", "Sample" }, { "bad end", "End" }, { "bad write", "Write" } };
+
 	void Add(std::string a_name, Stage a_stage, Behaviour a_behaviour = {}, int a_order = 0, Perturbs a_perturbs = Perturbs::No)
 	{
 		Register({ .name = a_name, .stage = a_stage, .perturbs = a_perturbs, .maxBytes = 100, .deadline = 200ms, .order = a_order },
@@ -208,11 +202,8 @@ namespace
 		const auto files = Unzip(lastResult);
 		const auto manifest = nlohmann::json::parse(files.at("manifest.json"));
 		const auto& sections = manifest["sections"];
-		Check(StartsWith(sections, "bad begin", "failed in Begin: fault"), "a throw in Begin is noted");
-		Check(StartsWith(sections, "bad poll", "failed in Poll: fault"), "a throw in Poll is noted");
-		Check(StartsWith(sections, "bad sample", "failed in Sample: fault"), "a throw in Sample is noted");
-		Check(StartsWith(sections, "bad end", "failed in End: fault"), "a throw in End is noted");
-		Check(StartsWith(sections, "bad write", "failed in Write: fault"), "a throw in Write is noted");
+		for (const auto& [name, call] : kFaulty)
+			Check(StartsWith(sections, name, std::format("failed in {}: fault", call)), std::format("a throw in {} is noted", call));
 		Check(StartsWith(sections, "bad job job", "failed: fault"), "a throw in a job is noted");
 		Check(StartsWith(sections, "never", "timed out"), "a section that never finishes is noted");
 		Check(StartsWith(sections, "never priming", "timed out"), "a section that never finishes before the window is noted");
@@ -427,11 +418,9 @@ int main(int a_argc, char** a_argv)
 	Add("first", Stage::Contents, { .polls = 3 }, 1, Perturbs::Yes);
 	Add("finish", Stage::Finish);
 	Add("large", Stage::Window, { .bytes = 101 });
-	for (const char* call : { "Begin", "Poll", "Sample", "End", "Write", "Job" }) {
-		std::string name = std::string("bad ") + call;
-		name[4] = static_cast<char>(std::tolower(name[4]));
+	for (const auto& [name, call] : kFaulty)
 		Add(name, Stage::Window, { .throwIn = call });
-	}
+	Add("bad job", Stage::Window, { .throwIn = "Job" });
 	Add("never", Stage::Window, { .never = true });
 	Add("never priming", Stage::Contents, { .never = true }, 9);
 	Add("late", Stage::Window, { .never = true, .settlesLate = true });
@@ -497,6 +486,5 @@ int main(int a_argc, char** a_argv)
 
 	std::error_code error;
 	std::filesystem::remove_all(root, error);
-	std::printf("%d failures\n", failures);
 	return failures ? 1 : 0;
 }

@@ -6,14 +6,15 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 
 inline std::atomic<int> failures = 0;
 inline std::string g_case;  // what runs now, for Require's message
 
-inline void Check(bool a_ok, const char* a_what)
+inline void Check(bool a_ok, std::string_view a_what)
 {
 	if (!a_ok) {
-		std::printf("FAILED: %s\n", a_what);
+		std::printf("FAILED: %.*s\n", static_cast<int>(a_what.size()), a_what.data());
 		++failures;
 	}
 }
