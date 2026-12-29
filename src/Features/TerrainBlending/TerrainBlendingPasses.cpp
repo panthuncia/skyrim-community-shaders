@@ -54,7 +54,7 @@ namespace
 	using Impl = TerrainBlendingPasses::Impl;
 	using RenderGraph::AnchorPasses::Bind;
 
-	/** @brief Whether objects fade into the terrain pages. A static, since other features' declarations depend on it whatever is set up first. */
+	/** @brief A static, since other features' declarations depend on it whatever is set up first. */
 	RenderGraph::Frame::Observed<bool>& PagesDraw()
 	{
 		static RenderGraph::Frame::Observed<bool> s_pages{ "TerrainBlending.TerrainPages" };
@@ -74,7 +74,6 @@ namespace
 		org::DeclaredViewToken depth;
 	};
 
-	/** @brief Clears to 1 and keeps stencil. */
 	class TerrainDepthClearPass final : public org::TypedRenderGraphPass<TerrainDepthClearPass, DepthClearFrame, DepthClearBindings>
 	{
 	public:
@@ -94,10 +93,9 @@ namespace
 
 		// A kept late batch keeps its list while SkipsAtExecution's answer holds.
 		static constexpr bool kRecordKeyedBySkip = true;
-		// A late recording worker may record it: Record reads only its run, bindings and frame data.
+		// Record reads only its run, bindings and frame data, so a late recording worker may call it.
 		static constexpr bool kRecordOnWorker = true;
 
-		// A run that left the gate closed records only barriers.
 		static bool SkipsAtExecution(const DepthClearBindings&, const DepthClearFrame& a_frame, const org::PassRecordContext& a_recording)
 		{
 			return !a_frame.gate->IsOpen(a_recording.Run(), 0);
@@ -131,7 +129,6 @@ namespace
 		std::shared_ptr<const RenderGraph::RunGate> gate;
 	};
 
-	/** @brief The clear's gate opens in the frames that blend, which draw terrain depth. */
 	void MakeClearClient(const std::shared_ptr<Impl>& a_impl, FrameAnchors::ClientDesc& a_client)
 	{
 		const auto depth = RenderGraph::AnchorPasses::TextureOf(*a_impl->terrainDepth);
@@ -160,7 +157,6 @@ namespace
 		const auto mainDepth = FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN));
 		if (!mainDepth)
 			RenderGraph::Fatal(TerrainBlendingPasses::kName, "the main depth cannot be imported into the render graph");
-		// Gated so the anchor can run in a frame phase.
 		std::shared_ptr<RenderGraph::RunGate> gate = RenderGraph::RunGate::Create(kClientId, 1);
 		RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::DepthDone, kClientId, 0, {}, gate);
 		builder.Add(RenderGraph::AnchorPasses::Dispatch{ .name = "depth-blend",
@@ -175,8 +171,8 @@ namespace
 				texture->Register(a_graph);
 		};
 		a_client.gates = { gate };
-		// One dispatch over the bound version. DepthBlend skips threads past the edge, and pixels outside a dynamic-resolution
-		// viewport are never read. The counts are per run, so a new size needs no new registration.
+		// DepthBlend skips threads past the edge, and pixels outside a dynamic-resolution viewport are never read. The counts are per
+		// run, so a new size needs no new registration.
 		a_client.commit = [gate, current = a_impl](const FrameAnchors::Point&) {
 			const auto extent = RenderGraph::Frame::Revision::Adopted().Extent(current->blendedDepth);
 			gate->OpenDispatch(0, Util::DivideRoundUp(extent[0], kGroupSize), Util::DivideRoundUp(extent[1], kGroupSize), 1);
@@ -208,7 +204,7 @@ void TerrainBlendingPasses::Setup(const D3D11_TEXTURE2D_DESC& a_mainDepth)
 	auto next = std::make_shared<Impl>();
 	using namespace RenderGraph::Frame;
 	// All have the main depth's size, since the blend reads both depths at the same texels, and the near terrain draws use the main
-	// depth's render area. Readers follow a new size's versions without a graph build.
+	// depth's render area.
 	const auto declare = [](std::string_view a_id, const D3D11_TEXTURE2D_DESC& a_desc, GraphResources::Export a_export = GraphResources::Export::None) {
 		auto texture = DeclareTexture2D(std::string(a_id), RenderSized(a_desc), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = a_export });
 		PublishedResources::Publish(*texture);
