@@ -44,26 +44,24 @@ namespace Testing
 		RE::NiPointer<RE::TESObjectREFR> StaticAhead()
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
-			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
 			RE::NiPointer<RE::TESObjectREFR> best;
-			if (!player || !tes)
+			if (!player)
 				return best;
 			const float yaw = player->GetAngleZ();
 			const RE::NiPoint3 ahead{ std::sin(yaw), std::cos(yaw), 0.0f };
 			float most = 0.0f;
-			tes->ForEachReferenceInRange(player, 3000.0f, [&](RE::TESObjectREFR* a_reference) {
-				auto* base = a_reference ? a_reference->GetBaseObject() : nullptr;
-				auto* root = base && base->Is(RE::FormType::Static) && !base->IsMarker() ? a_reference->Get3D() : nullptr;
-				if (root && !root->GetAppCulled()) {
-					const auto offset = root->worldBound.center - player->GetPosition();
-					const float distance = offset.Length();
-					const float size = distance > 0.0f ? root->worldBound.radius / distance : 0.0f;
-					if (distance > 400.0f && size < 2.0f && size > most && offset.Dot(ahead) > 0.96f * distance) {
-						most = size;
-						best.reset(a_reference);
-					}
+			ForEachReferenceNear(3000.0f, [&](RE::TESObjectREFR& a_reference) {
+				auto* base = a_reference.GetBaseObject();
+				auto* root = base && base->Is(RE::FormType::Static) && !base->IsMarker() ? a_reference.Get3D() : nullptr;
+				if (!root || root->GetAppCulled())
+					return;
+				const auto offset = root->worldBound.center - player->GetPosition();
+				const float distance = offset.Length();
+				const float size = distance > 0.0f ? root->worldBound.radius / distance : 0.0f;
+				if (distance > 400.0f && size < 2.0f && size > most && offset.Dot(ahead) > 0.96f * distance) {
+					most = size;
+					best.reset(&a_reference);
 				}
-				return RE::BSContainer::ForEachResult::kContinue;
 			});
 			return best;
 		}

@@ -209,6 +209,9 @@ namespace Testing
 	/** @brief At plugin load in a test run: the "direct-update" command's reader of the scene's cuts. */
 	void InstallDirectUpdate();
 
+	/** @brief Calls a_visit for each reference within a_radius of the player, actors and the player too. Main thread. */
+	void ForEachReferenceNear(float a_radius, const std::function<void(RE::TESObjectREFR&)>& a_visit);
+
 	/** @brief The loaded actor nearest to the player, dead ones too, or null (IedProbe.cpp). */
 	RE::Actor* NearestNpc();
 

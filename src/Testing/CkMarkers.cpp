@@ -69,15 +69,14 @@ namespace Testing
 				auto* alpha = a_geometry.GetGeometryRuntimeData().alphaProperty.get();
 				if (!alpha)
 					return;
+				alpha->alphaThreshold = a_threshold;
 				if (api) {
 					constexpr std::uint16_t kBlend = 1u << 0, kTest = 1u << 9;
 					api->Write(SWF_WRITE_ALPHA_FLAGS, alpha, static_cast<std::uint16_t>((alpha->alphaFlags & ~kBlend) | kTest));
-					alpha->alphaThreshold = a_threshold;
 					api->NotifyWritten(&a_geometry, SWF_FIELD_PROPERTIES);
 				} else {
 					alpha->SetAlphaBlending(false);
 					alpha->SetAlphaTesting(true);
-					alpha->alphaThreshold = a_threshold;
 				}
 			}
 
@@ -200,15 +199,10 @@ namespace Testing
 
 		void Show(float a_radius, bool a_swf, bool a_tested)
 		{
-			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
-			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
-			if (!player || !tes)
-				return;
 			std::vector<RE::NiPointer<RE::TESObjectREFR>> found;
-			tes->ForEachReferenceInRange(player, a_radius, [&](RE::TESObjectREFR* a_reference) {
-				if (a_reference && !a_reference->As<RE::Actor>() && std::ranges::find(g_shown, a_reference, [](const auto& a_entry) { return a_entry.reference.get(); }) == g_shown.end())
-					found.emplace_back(a_reference);
-				return RE::BSContainer::ForEachResult::kContinue;
+			ForEachReferenceNear(a_radius, [&](RE::TESObjectREFR& a_reference) {
+				if (!a_reference.As<RE::Actor>() && std::ranges::none_of(g_shown, [&](const Shown& a_entry) { return a_entry.reference.get() == &a_reference; }))
+					found.emplace_back(&a_reference);
 			});
 			Writer writer(a_swf);
 			std::uint32_t bulbs = 0, nodes = 0;
@@ -244,8 +238,8 @@ namespace Testing
 				if (!node)
 					continue;
 				auto& children = node->GetChildren();
-				for (std::uint32_t i = 0; i < children.size(); ++i)
-					if (children[static_cast<std::uint16_t>(i)] && children[static_cast<std::uint16_t>(i)]->name == kAttachedName)
+				for (std::uint16_t i = 0; i < children.size(); ++i)
+					if (children[i] && children[i]->name == kAttachedName)
 						node->DetachChildAt(i);
 				if (cullNode)
 					writer.HiddenMarker(*node, true);
@@ -305,18 +299,19 @@ namespace Testing
 		{
 			float distance = 0.0f, height = 0.0f;
 			char mode[16]{}, bulb[16]{};
-			const auto known = [&] { return std::string_view(mode) == "plain" || std::string_view(mode) == "swf"; };
+			const auto isSwf = [&] { return std::string_view(mode) == "swf"; };
+			const auto known = [&] { return isSwf() || std::string_view(mode) == "plain"; };
 			if (std::sscanf(a_arg.c_str(), "place,%f,%f", &distance, &height) == 2) {
 				AddTask([=] { Place(distance, height); });
 				return true;
 			}
 			if (const int read = std::sscanf(a_arg.c_str(), "show,%f,%15[^,],%15s", &distance, mode, bulb);
 				read >= 2 && distance > 0.0f && known() && (read == 2 || std::string_view(bulb) == "tested")) {
-				AddTask([distance, swf = std::string_view(mode) == "swf", tested = read == 3] { Show(distance, swf, tested); });
+				AddTask([distance, swf = isSwf(), tested = read == 3] { Show(distance, swf, tested); });
 				return true;
 			}
 			if (std::sscanf(a_arg.c_str(), "hide,%15s", mode) == 1 && known()) {
-				AddTask([swf = std::string_view(mode) == "swf"] { Hide(swf); });
+				AddTask([swf = isSwf()] { Hide(swf); });
 				return true;
 			}
 			if (a_arg == "describe") {

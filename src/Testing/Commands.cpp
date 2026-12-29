@@ -155,21 +155,17 @@ namespace Testing
 		template <class Filter>
 		RE::TESObjectREFR* NearestReference(float a_range, Filter&& a_filter)
 		{
-			auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-			auto* tes = CS_ENGINE_READ(TES, Other, RE::TES::GetSingleton());
-			if (!player || !tes)
-				return nullptr;
+			const auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
 			RE::TESObjectREFR* nearest = nullptr;
 			float best = 0.0f;
-			tes->ForEachReferenceInRange(player, a_range, [&](RE::TESObjectREFR* a_ref) {
-				if (a_ref && a_ref->GetBaseObject() && !a_ref->IsDisabled() && a_filter(*a_ref)) {
-					const float distance = a_ref->GetPosition().GetSquaredDistance(player->GetPosition());
-					if (!nearest || distance < best) {
-						nearest = a_ref;
-						best = distance;
-					}
+			ForEachReferenceNear(a_range, [&](RE::TESObjectREFR& a_reference) {
+				if (!a_reference.GetBaseObject() || a_reference.IsDisabled() || !a_filter(a_reference))
+					return;
+				const float distance = a_reference.GetPosition().GetSquaredDistance(player->GetPosition());
+				if (!nearest || distance < best) {
+					nearest = &a_reference;
+					best = distance;
 				}
-				return RE::BSContainer::ForEachResult::kContinue;
 			});
 			return nearest;
 		}
@@ -1242,18 +1238,14 @@ namespace Testing
 				if (std::sscanf(a_arg.c_str(), "%x,%63[^,],%f", &base, variable, &value) != 3)
 					return Refuse(a_error, "'{}' is not <base form>,<variable>,<value>", a_arg);
 				AddTask([base, name = RE::BSFixedString(variable), value] {
-					auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-					auto* tes = CS_ENGINE_READ(Scene, Other, RE::TES::GetSingleton());
 					std::uint32_t found = 0, set = 0;
-					if (player && tes)
-						tes->ForEachReferenceInRange(player, 4096.0f, [&](RE::TESObjectREFR* a_reference) {
-							const auto* object = a_reference ? a_reference->GetBaseObject() : nullptr;
-							if (object && object->GetFormID() == base) {
-								++found;
-								set += a_reference->SetGraphVariableFloat(name, value);
-							}
-							return RE::BSContainer::ForEachResult::kContinue;
-						});
+					ForEachReferenceNear(4096.0f, [&](RE::TESObjectREFR& a_reference) {
+						const auto* object = a_reference.GetBaseObject();
+						if (object && object->GetFormID() == base) {
+							++found;
+							set += a_reference.SetGraphVariableFloat(name, value);
+						}
+					});
 					logger::info("[TEST] graph-var: {} of {} references of {:08X} took {} = {}", set, found, base, name.c_str(), value);
 				});
 				return true;
@@ -1299,15 +1291,13 @@ namespace Testing
 			// run checks with it that a save starts calm.
 			RegisterTask("combat", [](const std::string&) {
 				auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
-				auto* tes = CS_ENGINE_READ(Scene, Other, RE::TES::GetSingleton());
-				if (!player || !tes)
+				if (!player)
 					return;
 				logger::info("[TEST] combat: player {}", player->IsInCombat() ? "in combat" : "not in combat");
 				std::vector<std::pair<float, RE::Actor*>> actors;
-				tes->ForEachReferenceInRange(player, 8192.0f, [&](RE::TESObjectREFR* a_reference) {
-					if (auto* actor = a_reference ? a_reference->As<RE::Actor>() : nullptr; actor && actor != player)
+				ForEachReferenceNear(8192.0f, [&](RE::TESObjectREFR& a_reference) {
+					if (auto* actor = a_reference.As<RE::Actor>(); actor && actor != player)
 						actors.emplace_back(actor->GetPosition().GetDistance(player->GetPosition()), actor);
-					return RE::BSContainer::ForEachResult::kContinue;
 				});
 				std::sort(actors.begin(), actors.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 				for (const auto& [away, actor] : actors)
@@ -2297,6 +2287,18 @@ namespace Testing
 			RegisterWait("capture-done", &Testing::CaptureTest::Done);
 			RegisterWait("capture-cancelled", &Testing::CaptureTest::CancelSettled);
 		}
+	}
+
+	void ForEachReferenceNear(float a_radius, const std::function<void(RE::TESObjectREFR&)>& a_visit)
+	{
+		auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
+		auto* tes = CS_ENGINE_READ(Scene, Other, RE::TES::GetSingleton());
+		if (player && tes)
+			tes->ForEachReferenceInRange(player, a_radius, [&](RE::TESObjectREFR* a_reference) {
+				if (a_reference)
+					a_visit(*a_reference);
+				return RE::BSContainer::ForEachResult::kContinue;
+			});
 	}
 
 	void AddTask(std::function<void()> a_task)

@@ -21,24 +21,23 @@ namespace Testing
 		std::map<std::string, RE::FormID> g_tinted;
 
 		/** @brief The nearest static in front of the player. */
-		RE::TESObjectREFR* NearestStatic(RE::PlayerCharacter& a_player, RE::TES& a_tes)
+		RE::TESObjectREFR* NearestStatic(RE::PlayerCharacter& a_player)
 		{
 			const RE::NiPoint3 ahead{ std::sin(a_player.GetAngleZ()), std::cos(a_player.GetAngleZ()), 0.0f };
 			RE::TESObjectREFR* nearest = nullptr;
 			float best = 4000.0f;
-			a_tes.ForEachReferenceInRange(&a_player, best, [&](RE::TESObjectREFR* a_reference) {
-				auto* root = a_reference && a_reference != &a_player ? a_reference->Get3D() : nullptr;
-				const auto* base = root ? a_reference->GetBaseObject() : nullptr;
+			ForEachReferenceNear(best, [&](RE::TESObjectREFR& a_reference) {
+				auto* root = a_reference.Get3D();
+				const auto* base = root ? a_reference.GetBaseObject() : nullptr;
 				if (!base || root->GetAppCulled() || !base->Is(RE::FormType::Static))
-					return RE::BSContainer::ForEachResult::kContinue;
+					return;
 				const auto to = root->worldBound.center - a_player.GetPosition();
 				const float distance = to.Length();
 				const bool sized = root->worldBound.radius > 60.0f && root->worldBound.radius < 600.0f;
 				if (sized && distance < best && to.Dot(ahead) > 0.85f * distance) {
 					best = distance;
-					nearest = a_reference;
+					nearest = &a_reference;
 				}
-				return RE::BSContainer::ForEachResult::kContinue;
 			});
 			return nearest;
 		}
@@ -47,8 +46,7 @@ namespace Testing
 		RE::NiAVObject* Target(const std::string& a_target, bool a_clear)
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
-			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
-			if (!player || !tes)
+			if (!player)
 				return nullptr;
 			if (a_target == "weapon") {
 				auto* root = player->Get3D(true);
@@ -56,7 +54,7 @@ namespace Testing
 			}
 			RE::TESObjectREFR* reference = a_clear           ? RE::TESForm::LookupByID<RE::TESObjectREFR>(g_tinted[a_target]) :
 			                               a_target == "npc" ? NearestNpc() :
-			                                                   NearestStatic(*player, *tes);
+			                                                   NearestStatic(*player);
 			if (reference)
 				g_tinted[a_target] = reference->GetFormID();
 			return reference ? reference->Get3D() : nullptr;

@@ -107,14 +107,22 @@ namespace Testing
 		for (auto& handle : lists->highActorHandles)
 			if (auto actor = handle.get(); actor && actor.get() != player) {
 				const float distance = actor->GetPosition().GetDistance(player->GetPosition());
-				if (!best || distance < bestDistance)
-					best = actor.get(), bestDistance = distance;
+				if (!best || distance < bestDistance) {
+					best = actor.get();
+					bestDistance = distance;
+				}
 			}
 		return best;
 	}
 
 	namespace
 	{
+		RE::Actor* TargetActor(bool a_npc) { return a_npc ? NearestNpc() : RE::PlayerCharacter::GetSingleton(); }
+
+		const char* DeadText(const RE::Actor& a_actor) { return a_actor.IsDead() ? " dead" : ""; }
+
+		const char* ParentName(const RE::NiAVObject& a_object) { return a_object.parent ? a_object.parent->name.c_str() : ""; }
+
 		/** @brief The rigid body behind a node's collision object, or null. */
 		RE::hkpRigidBody* BodyOf(RE::NiAVObject* a_object)
 		{
@@ -142,7 +150,7 @@ namespace Testing
 		{
 			auto& w = g_watch;
 			++w.frame;
-			RE::Actor* actor = w.npc ? NearestNpc() : RE::PlayerCharacter::GetSingleton();
+			RE::Actor* actor = TargetActor(w.npc);
 			auto* root = actor ? actor->Get3D(false) : nullptr;
 			auto* node = FindByPrefix(root, w.name);
 			if (!node) {
@@ -179,7 +187,7 @@ namespace Testing
 					"[TEST] ied watch {}: local ({:.2f} {:.2f} {:.2f}) world ({:.2f} {:.2f} {:.2f}) row ({:.2f} {:.2f} {:.2f}) "
 					"row-world ({:.2f} {:.2f} {:.2f}) seq {} source {} node '{}' parent '{}' actor {:08X}{}",
 					w.frame, now[0], now[1], now[2], now[3], now[4], now[5], now[6], now[7], now[8], now[6] - now[3], now[7] - now[4], now[8] - now[5], seq,
-					source, node->name.c_str(), node->parent ? node->parent->name.c_str() : "", actor->GetFormID(), actor->IsDead() ? " dead" : "");
+					source, node->name.c_str(), ParentName(*node), actor->GetFormID(), DeadText(*actor));
 				std::memcpy(w.last, now, sizeof(now));
 				w.any = true;
 			}
@@ -205,11 +213,12 @@ namespace Testing
 				const auto* geometry = FirstGeometry(a_object);
 				const auto world = geometry ? geometry->world.translate : a_object->world.translate;
 				const auto row = PublishedTranslation(geometry);
+				const auto* actorRoot = a_actor.Get3D(false);
+				const auto root = actorRoot ? actorRoot->world.translate : RE::NiPoint3{};
 				logger::info("[TEST] ied dump {:08X}{}: '{}' parent '{}' hidden {} world ({:.1f} {:.1f} {:.1f}) row ({:.1f} {:.1f} {:.1f}) root ({:.1f} {:.1f} {:.1f})",
-					a_actor.GetFormID(), a_actor.IsDead() ? " dead" : "", a_object->name.c_str(), a_object->parent ? a_object->parent->name.c_str() : "",
+					a_actor.GetFormID(), DeadText(a_actor), a_object->name.c_str(), ParentName(*a_object),
 					a_object->GetFlags().any(RE::NiAVObject::Flag::kHidden), world.x, world.y, world.z, row.x, row.y, row.z,
-					a_actor.Get3D(false) ? a_actor.Get3D(false)->world.translate.x : 0.0f, a_actor.Get3D(false) ? a_actor.Get3D(false)->world.translate.y : 0.0f,
-					a_actor.Get3D(false) ? a_actor.Get3D(false)->world.translate.z : 0.0f);
+					root.x, root.y, root.z);
 				return;
 			}
 			if (auto* node = a_object->AsNode())
@@ -246,28 +255,26 @@ namespace Testing
 			for (const auto& g : record->geometries) {
 				if (const auto it = attached.find(g.geometry); it != attached.end()) {
 					const auto& w = it->second->world.translate;
-					const float dx = g.transform[3] - w.x, dy = g.transform[7] - w.y, dz = g.transform[11] - w.z;
 					logger::info("[TEST] ied row {:08X}{}: '{}' parent '{}' world ({:.1f} {:.1f} {:.1f}) row-world ({:.1f} {:.1f} {:.1f}) rows {} skin {}",
-						a_actor.GetFormID(), a_actor.IsDead() ? " dead" : "", it->second->name.c_str(), it->second->parent ? it->second->parent->name.c_str() : "",
-						w.x, w.y, w.z, dx, dy, dz, g.rows, g.paletteRows != 0);
-				}
-				if (!attached.contains(g.geometry)) {
+						a_actor.GetFormID(), DeadText(a_actor), it->second->name.c_str(), ParentName(*it->second),
+						w.x, w.y, w.z, g.transform[3] - w.x, g.transform[7] - w.y, g.transform[11] - w.z, g.rows, g.paletteRows != 0);
+				} else {
 					++strays;
 					logger::info("[TEST] ied stray {:08X}{}: record seq {} geometry {} not under the actor's 3D, row ({:.1f} {:.1f} {:.1f}) rows {}",
-						a_actor.GetFormID(), a_actor.IsDead() ? " dead" : "", record->seq, fmt::ptr(g.geometry), g.transform[3], g.transform[7], g.transform[11],
+						a_actor.GetFormID(), DeadText(a_actor), record->seq, fmt::ptr(g.geometry), g.transform[3], g.transform[7], g.transform[11],
 						g.rows);
 				}
 			}
 			logger::info("[TEST] ied record {:08X}{}: {} geometries, {} not under the actor's 3D, seq {} source {}", a_actor.GetFormID(),
-				a_actor.IsDead() ? " dead" : "", record->geometries.size(), strays, record->seq, static_cast<int>(record->source));
+				DeadText(a_actor), record->geometries.size(), strays, record->seq, static_cast<int>(record->source));
 		}
 
 		bool Ied(const std::string& a_arg, std::string& a_error)
 		{
 			char verb[16]{};
 			std::sscanf(a_arg.c_str(), "%15[^,]", verb);
-			const std::string rest = a_arg.size() > std::strlen(verb) ? a_arg.substr(std::strlen(verb) + 1) : std::string{};
 			const std::string_view v(verb);
+			const std::string rest = a_arg.size() > v.size() ? a_arg.substr(v.size() + 1) : std::string{};
 			if (v == "create") {
 				// create,<form id hex>,<target node>: a custom item on the player, attached to the node (IED's node names, "NPC Head [Head]").
 				char node[128]{};
@@ -304,7 +311,7 @@ namespace Testing
 						CallForPlayer("SetItemEnabledActor", bool(on));
 						return;
 					}
-					auto* actor = g_targetNpc ? NearestNpc() : RE::PlayerCharacter::GetSingleton();
+					auto* actor = TargetActor(g_targetNpc);
 					auto* node = actor ? FindByPrefix(actor->Get3D(false), "OBJECT ") : nullptr;
 					if (node)
 						node->SetAppCulled(on);

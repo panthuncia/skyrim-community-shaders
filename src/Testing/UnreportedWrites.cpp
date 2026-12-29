@@ -115,17 +115,12 @@ namespace Testing
 			auto& w = g_watch;
 			++w.sample;
 			const auto* api = SceneRenderer::SceneWriter::Api();
-			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
-			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
-			if (!player || !tes)
-				return;
 			if (w.radius > 0.0f)
-				tes->ForEachReferenceInRange(player, w.radius, [&](RE::TESObjectREFR* a_reference) {
-					if (a_reference && !a_reference->As<RE::Actor>())
-						Visit(a_reference->Get3D(), api);
-					return RE::BSContainer::ForEachResult::kContinue;
+				ForEachReferenceNear(w.radius, [&](RE::TESObjectREFR& a_reference) {
+					if (!a_reference.As<RE::Actor>())
+						Visit(a_reference.Get3D(), api);
 				});
-			else
+			else if (auto* player = RE::PlayerCharacter::GetSingleton())  // engine-read: a main thread task of the test runner
 				Visit(player->Get3D(false), api);
 			std::erase_if(w.objects, [&](const auto& a_entry) { return a_entry.second.sample != w.sample; });
 			if (std::atomic_ref(w.framesLeft).load(std::memory_order_relaxed) == 0)
@@ -150,10 +145,7 @@ namespace Testing
 			});
 			return true;
 		}
-	}
 
-	namespace
-	{
 		struct Push
 		{
 			std::uint32_t framesLeft = 0;
@@ -214,10 +206,7 @@ namespace Testing
 			});
 			return true;
 		}
-	}
 
-	namespace
-	{
 		struct Reuse
 		{
 			RE::NiPointer<RE::BSTriShape> first, second;  // holder: Testing.MeshReuse
@@ -250,23 +239,20 @@ namespace Testing
 		/** @brief The first shape draws a copy of its TriShape at a new address, reported. */
 		void ReuseMake(float a_radius)
 		{
-			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
-			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
 			std::vector<RE::BSTriShape*> found;
-			if (player && tes)
-				tes->ForEachReferenceInRange(player, a_radius, [&](RE::TESObjectREFR* a_reference) {
-					auto* root = a_reference && !a_reference->As<RE::Actor>() ? a_reference->Get3D() : nullptr;
-					if (root && !root->GetAppCulled())
-						RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* a_geometry) {
-							auto* shape = a_geometry->GetType() == RE::BSGeometry::Type::kTriShape ? a_geometry->AsTriShape() : nullptr;
-							const auto& data = a_geometry->GetGeometryRuntimeData();
-							if (shape && !shape->GetAppCulled() && !data.skinInstance && data.rendererData && data.rendererData->vertexBuffer &&
-								data.rendererData->indexBuffer && shape->worldBound.radius > 60.0f)
-								found.push_back(shape);
-							return RE::BSVisit::BSVisitControl::kContinue;
-						});
-					return RE::BSContainer::ForEachResult::kContinue;
+			ForEachReferenceNear(a_radius, [&](RE::TESObjectREFR& a_reference) {
+				auto* root = a_reference.As<RE::Actor>() ? nullptr : a_reference.Get3D();
+				if (!root || root->GetAppCulled())
+					return;
+				RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* a_geometry) {
+					auto* shape = a_geometry->GetType() == RE::BSGeometry::Type::kTriShape ? a_geometry->AsTriShape() : nullptr;
+					const auto& data = a_geometry->GetGeometryRuntimeData();
+					if (shape && !shape->GetAppCulled() && !data.skinInstance && data.rendererData && data.rendererData->vertexBuffer &&
+						data.rendererData->indexBuffer && shape->worldBound.radius > 60.0f)
+						found.push_back(shape);
+					return RE::BSVisit::BSVisitControl::kContinue;
 				});
+			});
 			const auto meshOf = [](RE::BSTriShape* a_shape) { return a_shape->GetGeometryRuntimeData().rendererData; };
 			for (auto* first : found)
 				for (auto* second : found)
@@ -315,18 +301,11 @@ namespace Testing
 			AddTask([radius] { ReuseMake(radius); });
 			return true;
 		}
-	}
 
-	namespace
-	{
 		/** @brief Sets the vertex colour flag of every shape near the player that has none in its mesh: snowy shapes, or water. */
 		void SetColorFlags(float a_radius, bool a_water)
 		{
 			using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
-			auto* player = RE::PlayerCharacter::GetSingleton();  // engine-read: a main thread task of the test runner
-			auto* tes = RE::TES::GetSingleton();                 // engine-read: a main thread task of the test runner
-			if (!player || !tes)
-				return;
 			std::uint32_t seen = 0, set = 0, environment = 0;
 			std::string names;
 			const auto visit = [&](RE::BSGeometry* a_geometry) {
@@ -364,11 +343,9 @@ namespace Testing
 				if (auto* world = RE::Main::WorldRootNode())
 					RE::BSVisit::TraverseScenegraphGeometries(world, visit);
 			} else {
-				tes->ForEachReferenceInRange(player, a_radius, [&](RE::TESObjectREFR* a_reference) {
-					auto* root = a_reference && !a_reference->As<RE::Actor>() ? a_reference->Get3D() : nullptr;
-					if (root)
+				ForEachReferenceNear(a_radius, [&](RE::TESObjectREFR& a_reference) {
+					if (auto* root = a_reference.As<RE::Actor>() ? nullptr : a_reference.Get3D())
 						RE::BSVisit::TraverseScenegraphGeometries(root, visit);
-					return RE::BSContainer::ForEachResult::kContinue;
 				});
 			}
 			logger::info("[TEST] color-flags: {} of {} {} shapes ({} with an environment map) ask for colours their mesh lacks: {}", set, seen,
