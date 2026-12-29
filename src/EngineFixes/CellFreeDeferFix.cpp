@@ -77,13 +77,6 @@ namespace
 		});
 	}
 
-	using DeletingDtor = void (*)(void*, std::uint32_t);
-
-	DeletingDtor GetDeletingDtor(void* a_cell)
-	{
-		return (*reinterpret_cast<DeletingDtor**>(a_cell))[0];
-	}
-
 	/**
 	 * @brief Patch site B, the loader thread's task run (`task->vtbl[5](task)` in BackgroundProcessThread's loop). The epoch is published
 	 * before the run can read cellMap.
@@ -111,7 +104,7 @@ namespace
 	void DropCell(void* a_cell)
 	{
 		g_drops.fetch_add(1, std::memory_order_relaxed);
-		const auto deletingDtor = GetDeletingDtor(a_cell);
+		const auto deletingDtor = **reinterpret_cast<void (***)(void*, std::uint32_t)>(a_cell);
 		// A kTemporary cell's destructor empties the table without the cell's lock, so the kept block would not cover a walker inside the
 		// lock. Only a defining record with flag 0x4000 makes such a cell. Counted, not handled.
 		if (*reinterpret_cast<const std::uint32_t*>(reinterpret_cast<std::uintptr_t>(a_cell) + 0x10) & kTemporaryFlag)
