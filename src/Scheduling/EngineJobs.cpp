@@ -50,6 +50,13 @@ namespace Scheduling::EngineJobs
 
 		const char* NameOf(const List& a_list) { return a_list.name.empty() ? "(unnamed)" : a_list.name.c_str(); }
 
+		Watched* FindWatched(std::uintptr_t a_thunk)
+		{
+			const auto end = g_watched.begin() + g_watchedCount.load(std::memory_order_acquire);
+			const auto found = std::ranges::find(g_watched.begin(), end, a_thunk, &Watched::thunk);
+			return found != end ? &*found : nullptr;
+		}
+
 		void OnListBegins(const TSF_EngineList* a_list, void*)
 		{
 			if (a_list->engineList == g_frameList.load(std::memory_order_relaxed)) {
@@ -114,11 +121,8 @@ namespace Scheduling::EngineJobs
 						fn(barrier);
 				}
 			}
-			for (std::uint32_t i = 0, n = g_watchedCount.load(std::memory_order_acquire); i < n; ++i)
-				if (g_watched[i].thunk == a_entry->function) {
-					++g_watched[i].seen;
-					break;
-				}
+			if (auto* const watched = FindWatched(a_entry->function))
+				++watched->seen;
 		}
 
 		void Report()
@@ -176,9 +180,7 @@ namespace Scheduling::EngineJobs
 		/** @brief "Wait For Shadow Culling" (AE 39059, SE 38103): mov edx,5; lea ecx,[rdx-4]; jmp WaitForJobTask. */
 		bool IsShadowCullingWait(std::uintptr_t a_fn)
 		{
-			for (std::uint32_t i = 0, n = g_watchedCount.load(std::memory_order_acquire); i < n; ++i)
-				if (g_watched[i].thunk == a_fn)
-					a_fn = g_watched[i].original;
+			a_fn = EngineFunction(a_fn);
 			static constexpr std::array<std::uint8_t, 9> kBody = { 0xBA, 0x05, 0x00, 0x00, 0x00, 0x8D, 0x4A, 0xFC, 0xE9 };
 			if (std::memcmp(reinterpret_cast<const void*>(a_fn), kBody.data(), kBody.size()) != 0)
 				return false;
@@ -253,10 +255,8 @@ namespace Scheduling::EngineJobs
 
 	std::uintptr_t EngineFunction(std::uintptr_t a_function) noexcept
 	{
-		for (std::uint32_t i = 0, n = g_watchedCount.load(std::memory_order_acquire); i < n; ++i)
-			if (g_watched[i].thunk == a_function)
-				return g_watched[i].original;
-		return a_function;
+		const auto* const watched = FindWatched(a_function);
+		return watched ? watched->original : a_function;
 	}
 
 	void WatchFrameJob(std::uintptr_t a_thunk, std::uintptr_t a_original, const std::atomic<std::uint64_t>* a_calls, const char* a_name)
