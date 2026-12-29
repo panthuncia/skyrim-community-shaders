@@ -400,6 +400,8 @@ namespace SceneRenderer::SceneCapture
 	 * loaded texture may have no name.
 	 */
 	bool ShowsEmptyOverlay(const RE::BSLightingShaderMaterialBase& a_material);
+	/** @brief Whether its material has captures of its own: a Lighting property's, or a port's that is on. */
+	bool CapturesMaterial(const RE::BSShaderProperty& a_property);
 	PropertyRecord CaptureProperty(const RE::BSShaderProperty& a_property);
 	/**
 	 * @brief The caller keeps a_material alive (MaterialPort::TakeMaterial). Without a_readMaterial it is only a key, for a material no

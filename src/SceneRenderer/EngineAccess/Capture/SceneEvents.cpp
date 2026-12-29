@@ -307,21 +307,22 @@ namespace SceneRenderer::Scene
 				PushLeafUpdate(*geometry);
 		}
 
+		/** @brief PRE: takes the threshold. POST: whether the call changed it. */
+		bool ThresholdChanged(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, const RE::NiAlphaProperty* a_alpha)
+		{
+			if (a_alpha && IsPre(a_event))
+				a_scratch[0] = a_alpha->alphaThreshold;
+			return a_alpha && !IsPre(a_event) && a_alpha->alphaThreshold != a_scratch[0];
+		}
+
 		// AE 106474 writes the alpha test threshold (+0x32) inline every frame of a fade, and AE 14867 swaps it for harvested flora. Static flora
 		// is never rewritten otherwise, so a changed value is an event.
 		void OnAlphasSetThreshold(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 		{
 			auto* geometry = GeometryArg(a_event, 0);
 			const auto* alpha = geometry ? static_cast<const RE::NiAlphaProperty*>(geometry->GetGeometryRuntimeData().alphaProperty.get()) : nullptr;
-			if (!alpha)
-				return;
-			if (IsPre(a_event)) {
-				a_scratch[0] = alpha->alphaThreshold;
-				return;
-			}
-			if (alpha->alphaThreshold == a_scratch[0])
-				return;
-			PushAlphaChange(alpha, SceneCapture::AlphaRecord::kThreshold);
+			if (ThresholdChanged(a_event, a_scratch, alpha))
+				PushAlphaChange(alpha, SceneCapture::AlphaRecord::kThreshold);
 		}
 
 		// BSNiAlphaPropertyTestRefController::Update (slot 0x27) stores its target's threshold (+0x32) inline, on the thread of the update pass
@@ -330,13 +331,7 @@ namespace SceneRenderer::Scene
 		{
 			auto* controller = Arg<RE::NiTimeController*>(a_event, 0);
 			auto* alpha = controller ? netimmerse_cast<RE::NiAlphaProperty*>(controller->target) : nullptr;
-			if (!alpha)
-				return;
-			if (IsPre(a_event)) {
-				a_scratch[0] = alpha->alphaThreshold;
-				return;
-			}
-			if (alpha->alphaThreshold == a_scratch[0])
+			if (!ThresholdChanged(a_event, a_scratch, alpha))
 				return;
 			static std::atomic_flag logged;
 			if (!logged.test_and_set(std::memory_order_relaxed))
@@ -513,7 +508,7 @@ namespace SceneRenderer::Scene
 			if (reinterpret_cast<std::uintptr_t>(property->material) != a_scratch[0]) {
 				// The new material's capture first, so it is drained before the update that names it is applied. The hold keeps it until then.
 				SceneCapture::HoldSequence("a material swap's capture", nullptr, [&] {
-					if (netimmerse_cast<const RE::BSLightingShaderProperty*>(property) || Extensions::PortOn(Extensions::PortOfRtti(property->GetRTTI())))
+					if (SceneCapture::CapturesMaterial(*property))
 						MaterialPort::PushCaptureOf(*property, property->material);
 					ScenePublish::PublishShading(property);
 					PushPropertyChange(property, SceneCapture::PropertyRecord::kMaterial | SceneCapture::PropertyRecord::kMaterialAlpha |
@@ -753,9 +748,9 @@ namespace SceneRenderer::Extensions
 		if (--Scene::switchHoldDepth)
 			return;
 		auto held = std::exchange(Scene::heldSwitches, {});
-		std::ranges::sort(held, {}, [](const auto& a_node) { return a_node.get(); });
-		const auto [first, last] = std::ranges::unique(held, {}, [](const auto& a_node) { return a_node.get(); });
-		held.erase(first, last);
+		constexpr auto addressOf = [](const auto& a_node) { return a_node.get(); };
+		std::ranges::sort(held, {}, addressOf);
+		held.erase(std::ranges::unique(held, {}, addressOf).begin(), held.end());
 		// Each push captures the index as the hold leaves it, and the wakes fold into one.
 		ScenePassWakeBatch wakes;
 		for (const auto& node : held)

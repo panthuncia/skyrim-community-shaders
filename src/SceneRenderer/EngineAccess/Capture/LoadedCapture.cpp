@@ -9,7 +9,6 @@
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
-#include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "Testing/Testing.h"
@@ -95,8 +94,7 @@ namespace SceneRenderer::LoadedCapture
 		ReadProperty Read(const RE::BSShaderProperty& a_property, std::uint64_t a_sequence)
 		{
 			ReadProperty out;
-			if (!netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property) &&
-				!Extensions::PortOn(Extensions::PortOfRtti(const_cast<RE::BSShaderProperty&>(a_property).GetRTTI()))) {
+			if (!SceneCapture::CapturesMaterial(a_property)) {
 				out.record = SceneCapture::CaptureProperty(a_property);
 				return out;
 			}

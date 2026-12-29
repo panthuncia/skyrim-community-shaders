@@ -160,11 +160,9 @@ namespace SceneRenderer::SceneCapture
 			const auto revID = At<std::uint32_t>(&a_node, 0x134);
 			const auto* childRevID = At<const std::uint32_t*>(&a_node, 0x140);
 			const auto capacity = At<std::uint16_t>(&a_node, 0x148);
-			r.switchCurrent = r.switchIndex >= 0 && childRevID && static_cast<std::uint32_t>(r.switchIndex) < capacity &&
-			                  static_cast<std::uint32_t>(r.switchIndex) < a_node.GetChildren().capacity() && childRevID[r.switchIndex] == revID;
-			r.switchChild = nullptr;
-			if (r.switchIndex >= 0 && static_cast<std::uint32_t>(r.switchIndex) < a_node.GetChildren().capacity())
-				r.switchChild = a_node.GetChildren()[static_cast<std::uint16_t>(r.switchIndex)].get();
+			const bool selects = r.switchIndex >= 0 && static_cast<std::uint32_t>(r.switchIndex) < a_node.GetChildren().capacity();
+			r.switchCurrent = selects && childRevID && static_cast<std::uint32_t>(r.switchIndex) < capacity && childRevID[r.switchIndex] == revID;
+			r.switchChild = selects ? a_node.GetChildren()[static_cast<std::uint16_t>(r.switchIndex)].get() : nullptr;
 		}
 	}
 
@@ -386,6 +384,12 @@ namespace SceneRenderer::SceneCapture
 		return path && Util::IEquals(path, emptyTexture);
 	}
 
+	bool CapturesMaterial(const RE::BSShaderProperty& a_property)
+	{
+		return netimmerse_cast<const RE::BSLightingShaderProperty*>(&a_property) ||
+		       Extensions::PortOn(Extensions::PortOfRtti(const_cast<RE::BSShaderProperty&>(a_property).GetRTTI()));
+	}
+
 	PropertyRecord CaptureProperty(const RE::BSShaderProperty& a_property)
 	{
 		return CaptureProperty(a_property, a_property.material);
@@ -526,9 +530,7 @@ namespace SceneRenderer::SceneCapture
 		// capture takes the material's reference first, under the material database's lock, and reads it only while held.
 		auto captureProperty = [&](const void* a_property) {
 			const auto& property = *static_cast<const RE::BSShaderProperty*>(a_property);
-			const bool pushed = a_pins && (netimmerse_cast<const RE::BSLightingShaderProperty*>(&property) ||
-											  Extensions::PortOn(Extensions::PortOfRtti(const_cast<RE::BSShaderProperty&>(property).GetRTTI())));
-			if (!pushed) {
+			if (!a_pins || !CapturesMaterial(property)) {
 				a_out.properties.push_back(CaptureProperty(property));
 				return;
 			}
