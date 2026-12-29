@@ -46,13 +46,6 @@ namespace DCLF::Features::Sky
 			return log;
 		}
 
-		/** @brief The formats of the batch's targets. */
-		struct TargetFormats
-		{
-			std::array<std::uint32_t, 3> colours{};  // the main pass's targets, or the face's (one)
-			std::uint32_t depth = 0;
-		};
-
 		/** @brief The engine depth target a_view reads, or -1. */
 		std::int32_t DepthOfView(ID3D11ShaderResourceView* a_view)
 		{
@@ -90,21 +83,21 @@ namespace DCLF::Features::Sky
 		}
 
 		/** @brief Reads the main batch's targets and inputs at its RenderWorld point. */
-		bool ReadMain(Run& a_run, PublishedInputIds& a_published, TargetFormats& a_formats)
+		bool ReadMain(Run& a_run, PublishedInputIds& a_published, Native::BatchInputs& a_inputs)
 		{
 			// The targets are the driver's, not the shadow state's.
 			const auto& world = *::RenderGraph::Engine::Native::WorldPass::Current();
 			if (!ResolveHeaders(a_run.headerIndices, a_run.owners, a_published))
 				return false;
-			if (!globals::deferred || !globals::deferred->deferredPass) {
+			if (!globals::deferred->deferredPass) {
 				Refusals().Report("a main batch outside CS's deferred pass");
 				return false;
 			}
-			a_formats.depth = Family::DepthFormat(static_cast<std::uint32_t>(world.depth));
-			bool formats = a_formats.depth != 0;
-			for (std::size_t i = 0; i < a_formats.colours.size(); ++i) {
-				a_formats.colours[i] = Family::ColourFormat(static_cast<std::uint32_t>(world.colours[i]));
-				formats = formats && a_formats.colours[i];
+			a_inputs.depthFormat = Family::DepthFormat(static_cast<std::uint32_t>(world.depth));
+			bool formats = a_inputs.depthFormat != 0;
+			for (std::size_t i = 0; i < a_inputs.colourFormats.size(); ++i) {
+				a_inputs.colourFormats[i] = Family::ColourFormat(static_cast<std::uint32_t>(world.colours[i]));
+				formats = formats && a_inputs.colourFormats[i];
 			}
 			if (!formats) {
 				Refusals().Report("a main batch with a target that has no format");
@@ -115,17 +108,13 @@ namespace DCLF::Features::Sky
 			const auto engineDepth = DepthOfView(sceneDepth);
 			if (engineDepth == static_cast<std::int32_t>(kSceneDepth))
 				return true;
-			if (engineDepth >= 0) {
-				if (engineDepth != world.depth) {
-					Refusals().Report(std::format("a main batch whose scene depth (t17) is engine depth {}", engineDepth), "the client imports the Z-prepass copy");
-					return false;
-				}
+			if (!sceneDepth || engineDepth == world.depth) {
 				a_run.sceneDepthNull = true;
 				return true;
 			}
-			if (!sceneDepth) {
-				a_run.sceneDepthNull = true;
-				return true;
+			if (engineDepth >= 0) {
+				Refusals().Report(std::format("a main batch whose scene depth (t17) is engine depth {}", engineDepth), "the client imports the Z-prepass copy");
+				return false;
 			}
 			a_published.sceneDepth = PublishedResources::ExportedId(sceneDepth);
 			if (a_published.sceneDepth.empty()) {
@@ -165,18 +154,6 @@ namespace DCLF::Features::Sky
 				return false;
 			}
 			return true;
-		}
-
-		/** @brief Submits a batch's run, or keeps its imports and leases when it has no draws. */
-		void SubmitRun(std::shared_ptr<Run> a_run)
-		{
-			if (!a_run)
-				return;
-			if (a_run->draws.empty()) {
-				SkyDraws::Keep(std::move(a_run->owners));
-				return;
-			}
-			SkyDraws::Submit(std::move(a_run));
 		}
 
 		/** @brief The sun and the glare draw into kMAIN. */
@@ -230,20 +207,23 @@ namespace DCLF::Features::Sky
 		auto run = std::make_shared<Run>();
 		run->view = View::Main;
 		PublishedInputIds published;
-		TargetFormats formats;
-		if (!ReadMain(*run, published, formats) ||
+		Native::BatchInputs inputs;
+		if (!ReadMain(*run, published, inputs) ||
 			!ReadInputs(View::Main, published, run->headerIndices, run->sceneDepthIndex, run->physSky, run->owners)) {
 			SkyDraws::Keep(std::move(run->owners));
 			return;
 		}
-		const Native::BatchInputs inputs{ View::Main, formats.colours, formats.depth, run->physSky };
+		inputs.physSky = run->physSky;
 		std::string why;
 		if (!Native::BuildMain(inputs, run->draws, run->owners, why)) {
 			Refusals().Report("a main batch", why);
 			SkyDraws::Keep(std::move(run->owners));
 			return;
 		}
-		SubmitRun(std::move(run));
+		if (run->draws.empty())
+			SkyDraws::Keep(std::move(run->owners));
+		else
+			SkyDraws::Submit(std::move(run));
 	}
 
 	void SubmitSunQuery(const SunQueryBlock& a_block, std::uint64_t a_tag)
@@ -347,9 +327,8 @@ namespace DCLF::Features::Sky
 		std::uint32_t sceneDepth = GpuTextures::kInvalid;
 		inputs.readable = ResolveHeaders(inputs.headerIndices, inputs.owners, published) &&
 		                  ReadInputs(View::Face, published, inputs.headerIndices, sceneDepth, inputs.physSky, inputs.owners);
-		if (!inputs.readable) {
+		if (!inputs.readable)
 			SkyDraws::Keep(std::move(inputs.owners));
-		}
 		return inputs;
 	}
 
