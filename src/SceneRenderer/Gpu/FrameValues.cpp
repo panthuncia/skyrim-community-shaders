@@ -229,18 +229,14 @@ namespace SceneRenderer
 		for (const auto& applied : a_plans) {
 			if (!applied)
 				continue;
-			auto release = [](Plan::Item& a_item) {
-				ReleaseLater(a_item.geometry);
-				ReleaseLater(a_item.listedRoot);
-			};
 			if (applied->reset) {
 				for (auto& [geometry, item] : rootViewMovers)
-					release(item);
+					ReleaseItem(item);
 				rootViewMovers.clear();
 			}
 			for (const void* geometry : applied->moversLeft)
 				if (const auto it = rootViewMovers.find(geometry); it != rootViewMovers.end()) {
-					release(it->second);
+					ReleaseItem(it->second);
 					rootViewMovers.erase(it);
 				}
 			for (const auto& item : applied->movers) {
@@ -248,7 +244,7 @@ namespace SceneRenderer
 					continue;
 				const auto it = rootViewMovers.find(item.geometry.get());
 				if (it != rootViewMovers.end()) {
-					release(it->second);
+					ReleaseItem(it->second);
 					if (item.firstPerson)
 						it->second = item;
 					else
@@ -293,9 +289,8 @@ namespace SceneRenderer
 		a_job.registered.resize(count);
 		const Api::FrameRowSetKick kick{ a_job.seq, a_globals, a_job.shadingSlots };
 		for (std::size_t i = 0; i < count; ++i) {
-			if (registered[i].entry->perRender != a_perRender)
-				continue;
-			a_job.registered[i].input = registered[i].entry->kick(kick).input;
+			if (registered[i].entry->perRender == a_perRender)
+				a_job.registered[i].input = registered[i].entry->kick(kick).input;
 		}
 	}
 
@@ -406,8 +401,8 @@ namespace SceneRenderer
 	{
 		auto& s = *impl;
 		const auto& kickBuilding = Snapshot::Building();
-		const StallProbe::GroupPartScope kickPart(StallProbe::GroupPart::Kick, kickBuilding ? kickBuilding->id : 0);
-		const auto kickId = kickBuilding ? kickBuilding->id : 0;
+		const std::uint64_t kickId = kickBuilding ? kickBuilding->id : 0;
+		const StallProbe::GroupPartScope kickPart(StallProbe::GroupPart::Kick, kickId);
 		std::optional<StallProbe::GroupPartScope> kickStep(std::in_place, StallProbe::GroupPart::KickStep, kickId);
 		TracyCZoneN(kStart, "CS.DCLF.FV.K.FrameStartRegistered", true);
 		// Whether or not the ticket has a sampling job. Before the game-side row sets' kicks, which take what the frame starts read.
@@ -503,12 +498,10 @@ namespace SceneRenderer
 		kickStep.emplace(StallProbe::GroupPart::KickStep, kickId);
 		kickStep->Values(4);
 		DCLF_ZONE("CS.DCLF.FV.K.DispatchSample");
-		// For the stall probe: this job's rows belong to the snapshot being built.
-		const auto& building = Snapshot::Building();
-		const std::uint64_t snapshotId = StallProbe::On() && building ? building->id : 0;
 		auto pending = std::make_shared<Impl::PendingSample>();
 		pending->job = std::move(job);
-		pending->snapshotId = snapshotId;
+		// For the stall probe: this job's rows belong to the snapshot being built.
+		pending->snapshotId = StallProbe::On() ? kickId : 0;
 		// Its place in kick order first, then its two conditions, which may already hold.
 		s.chain.PushSampling(seq, [&s, pending](std::uint64_t a_chain) {
 			pending->job.chain = a_chain;
@@ -542,20 +535,11 @@ namespace SceneRenderer
 		return seq;
 	}
 
-	std::uint64_t FrameValues::NextSample() const
-	{
-		return impl->sampleSeq + 1;
-	}
+	std::uint64_t FrameValues::NextSample() const { return impl->sampleSeq + 1; }
 
-	std::uint64_t FrameValues::LastUpload() const
-	{
-		return impl->seq;
-	}
+	std::uint64_t FrameValues::LastUpload() const { return impl->seq; }
 
-	std::uint64_t FrameValues::SettledSample() const
-	{
-		return impl->settledSample.load(std::memory_order_acquire);
-	}
+	std::uint64_t FrameValues::SettledSample() const { return impl->settledSample.load(std::memory_order_acquire); }
 
 	void FrameValues::LeaveWorld()
 	{
@@ -574,11 +558,8 @@ namespace SceneRenderer
 		s.unsampled.clear();
 		if (s.plan)
 			unfinished->push_back(std::move(s.plan));
-		s.plan.reset();
-		for (auto& [geometry, item] : s.rootViewMovers) {
-			ReleaseLater(item.geometry);
-			ReleaseLater(item.listedRoot);
-		}
+		for (auto& [geometry, item] : s.rootViewMovers)
+			ReleaseItem(item);
 		s.rootViewMovers.clear();
 		// Without the upload queue no sampling job ran and none reads the plans. They hold engine references, so the main thread lets go of them.
 		if (!Available()) {
@@ -660,15 +641,8 @@ namespace SceneRenderer
 			job.bodyTurn = Snapshot::FrameCamera::PlayerBodyTurn();
 		}
 		// Faces the held class blocks (late look and the presentation blend move it off the game's).
-		if (const auto& drawnCamera = Snapshot::FrameCamera::View(); drawnCamera.valid) {
-			for (int i = 0; i < 3; ++i)
-				for (int j = 0; j < 3; ++j)
-					job.drawnCamera.rotation[i * 3 + j] = drawnCamera.rotation.entry[i][j];
-			job.drawnCamera.eye[0] = drawnCamera.position.x;
-			job.drawnCamera.eye[1] = drawnCamera.position.y;
-			job.drawnCamera.eye[2] = drawnCamera.position.z;
-			job.drawnCamera.valid = true;
-		}
+		if (const auto& drawnCamera = Snapshot::FrameCamera::View(); drawnCamera.valid)
+			job.drawnCamera = Impl::PaletteCameraOf(Impl::BlendCameraOf(drawnCamera.rotation, drawnCamera.position));
 		job.viewBatches = viewBatches;
 		job.forwardRows = std::exchange(forwardRows, nullptr);
 		job.lastScattered = lastScattered;
@@ -686,16 +660,15 @@ namespace SceneRenderer
 		TracyCZoneEnd(kReg);
 		TracyCZoneN(kLease, "CS.DCLF.FV.K.LatePoses", true);
 		// A frame with a plan writes the late twins and draws from them after the depth commit.
-		s.late.active = s.late.plan && s.targets[static_cast<std::size_t>(FrameValueBuffer::PlacementsLate)].srvIndex &&
-		                s.targets[static_cast<std::size_t>(FrameValueBuffer::PalettesLate)].srvIndex;
+		s.late.active = s.late.plan && s.IndexOf(FrameValueBuffer::PlacementsLate) && s.IndexOf(FrameValueBuffer::PalettesLate);
 		job.latePlan = s.late.active ? std::move(s.late.plan) : nullptr;
 		s.late.plan = nullptr;
 		TracyCZoneEnd(kLease);
 		job.timeline = std::move(timeline);
 		DCLF_ZONE("CS.DCLF.FV.K.Dispatch");
-		frameIndex = s.targets[static_cast<std::size_t>(FrameValueBuffer::Placements)].srvIndex;
-		paletteIndex = s.targets[static_cast<std::size_t>(FrameValueBuffer::Palettes)].srvIndex;
-		shadingIndex = s.targets[static_cast<std::size_t>(FrameValueBuffer::Shading)].srvIndex;
+		frameIndex = s.IndexOf(FrameValueBuffer::Placements);
+		paletteIndex = s.IndexOf(FrameValueBuffer::Palettes);
+		shadingIndex = s.IndexOf(FrameValueBuffer::Shading);
 		for (std::size_t i = 0; i < s.registeredIndex.size(); ++i)
 			s.registeredIndex[i] = s.targets[kFrameValueBuffers + i].srvIndex;
 		// Batches submitted from here wait for the frame's values. The upload job always signals.
@@ -736,8 +709,8 @@ namespace SceneRenderer
 		auto& s = *impl;
 		if (!s.kicked || !s.late.active)
 			return;
-		frameIndex = s.targets[static_cast<std::size_t>(FrameValueBuffer::PlacementsLate)].srvIndex;
-		paletteIndex = s.targets[static_cast<std::size_t>(FrameValueBuffer::PalettesLate)].srvIndex;
+		frameIndex = s.IndexOf(FrameValueBuffer::PlacementsLate);
+		paletteIndex = s.IndexOf(FrameValueBuffer::PalettesLate);
 	}
 
 	void FrameValues::SetBuffers(FrameValueBuffers a_buffers)
@@ -761,27 +734,20 @@ namespace SceneRenderer
 	{
 		ThreadSide::ExpectRender("the frame values' scatter latch");
 		auto& s = *impl;
+		const auto latch = ScatterLatch();
 		if (!s.kicked || !s.scatterHeader || s.scatterTaken) {
 			// The block is cleared before each submission, so this zero only makes the skip explicit. A header named here after its chunk took other
 			// staging would be read as targets.
-			if (const auto latch = ScatterLatch()) {
-				constexpr std::uint32_t kNone[2]{};
-				latch->Write(a_run, 0, std::as_bytes(std::span(kNone)));
-			}
+			constexpr std::uint32_t kNone[2]{};
+			latch->Write(a_run, 0, std::as_bytes(std::span(kNone)));
 			return;
 		}
-		const auto latch = ScatterLatch();
-		if (!latch)
-			return;
 		const std::uint32_t words[2]{ s.scatterHeader->srvIndex, static_cast<std::uint32_t>(s.scatterHeader->offset) };
 		latch->Write(a_run, 0, std::as_bytes(std::span(words)), s.scatterHeader);
 		s.scatterTaken = true;
 	}
 
-	bool FrameValues::ScatterTaken() const
-	{
-		return impl->scatterTaken;
-	}
+	bool FrameValues::ScatterTaken() const { return impl->scatterTaken; }
 
 	void FrameValues::ReturnScatter()
 	{
@@ -873,31 +839,13 @@ namespace SceneRenderer
 		s.RetireFieldOwners();
 	}
 
-	const org::async::KeptChunks<BindlessPlacement>* FrameValues::RowsIfDone() const
-	{
-		auto& s = *impl;
-		if (!s.seq || s.done.load(std::memory_order_acquire) < s.seq)
-			return nullptr;
-		return s.renderRows.get();
-	}
+	const org::async::KeptChunks<BindlessPlacement>* FrameValues::RowsIfDone() const { return impl->UploadDone() ? impl->renderRows.get() : nullptr; }
 
 	org::async::KeptElements<BindlessPlacement> FrameValues::SharedRowsIfDone() const { return RowsIfDone() ? impl->renderRows : nullptr; }
 
-	const org::async::KeptChunks<FrameValues::PaletteRow>* FrameValues::PalettesIfDone() const
-	{
-		auto& s = *impl;
-		if (!s.seq || s.done.load(std::memory_order_acquire) < s.seq)
-			return nullptr;
-		return s.renderPalettes.get();
-	}
+	const org::async::KeptChunks<FrameValues::PaletteRow>* FrameValues::PalettesIfDone() const { return impl->UploadDone() ? impl->renderPalettes.get() : nullptr; }
 
-	const org::async::KeptChunks<BindlessShading>* FrameValues::ShadingIfDone() const
-	{
-		auto& s = *impl;
-		if (!s.seq || s.done.load(std::memory_order_acquire) < s.seq)
-			return nullptr;
-		return s.renderShading.get();
-	}
+	const org::async::KeptChunks<BindlessShading>* FrameValues::ShadingIfDone() const { return impl->UploadDone() ? impl->renderShading.get() : nullptr; }
 
 	FrameValues::Counters FrameValues::TakeCounters()
 	{
@@ -962,10 +910,7 @@ namespace SceneRenderer
 		return a_buffer < kFrameValueBuffers || (a_buffer - kFrameValueBuffers < pools.size() && !pools[a_buffer - kFrameValueBuffers].gpuWritten);
 	}
 
-	bool FrameValues::Available() const
-	{
-		return RenderGraphRuntime::Get().Host() && RenderGraphRuntime::Get().FrameWaitTimeline();
-	}
+	bool FrameValues::Available() const { return RenderGraphRuntime::Get().Host() && RenderGraphRuntime::Get().FrameWaitTimeline(); }
 
 	std::vector<FrameValues::BufferStats> FrameValues::TakeBufferStats()
 	{

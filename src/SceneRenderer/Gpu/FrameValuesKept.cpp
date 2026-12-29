@@ -23,13 +23,6 @@ namespace SceneRenderer
 			return 0;
 		}
 
-		// A producer never drops an engine reference: the engine lane does.
-		void ReleaseItem(Plan::Item& a_item)
-		{
-			ReleaseLater(a_item.geometry);
-			ReleaseLater(a_item.listedRoot);
-		}
-
 		template <class Index>
 		void EraseIndex(std::vector<Index>& a_list, Index a_index)
 		{

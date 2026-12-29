@@ -102,16 +102,20 @@ namespace SceneRenderer
 				EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(a_reference)));
 		}
 
+		// A producer never drops an engine reference: the engine lane does.
+		inline void ReleaseItem(Plan::Item& a_item)
+		{
+			ReleaseLater(a_item.geometry);
+			ReleaseLater(a_item.listedRoot);
+		}
+
 		/** @brief Device-local where possible: the scatter reads video memory about three times faster, and the job writes both equally fast. */
 		constexpr auto kStagingMemory = org::FrameArena::OversizeMemory::Arena;
 		/** @brief A larger staging area goes to host memory. */
 		constexpr std::uint64_t kVideoStagingBytes = 4 * FrameValuesScatter::kStagingPartBytes;
 
 		using StagingParts = std::vector<const org::FrameArena::Region*>;
-	}
 
-	namespace
-	{
 		struct ShadingFieldRange
 		{
 			std::size_t offset = 0, bytes = 0;
@@ -178,6 +182,7 @@ namespace SceneRenderer
 		std::once_flag scatterLatchMade;
 		// Render thread. The first scatter commit after Kick takes the header.
 		FrameValueTargets targets;
+		std::uint32_t IndexOf(FrameValueBuffer a_buffer) const { return targets[static_cast<std::size_t>(a_buffer)].srvIndex; }
 		RenderGraph::Staging scatterHeader;
 		bool scatterTaken = false;
 		// Chain. What each version holds: confirmed once its scatter ran, else pending. A frame no epoch scattered is sent again.
@@ -260,6 +265,7 @@ namespace SceneRenderer
 		org::async::KeptElements<BindlessPlacement> renderRows;
 		org::async::KeptElements<PaletteRow> renderPalettes;
 		org::async::KeptElements<BindlessShading> renderShading;
+		bool UploadDone() const { return seq && done.load(std::memory_order_acquire) >= seq; }
 		// Tells a registered row set's producer whether its Kick is still the newest.
 		std::atomic<std::uint64_t> kickedSeq{ 0 };
 		std::vector<std::uint8_t> listed;
@@ -1088,10 +1094,8 @@ namespace SceneRenderer
 			impl.GatherPool(job, a_pool, a_contentEpoch, a_view, a_emit);
 		};
 		for (std::size_t i = 0; i < a_job.registered.size(); ++i) {
-			const bool perRender = registered[i].entry->perRender;
-			if ((a_pools == Pools::GameSide && perRender) || (a_pools == Pools::RenderSide && !perRender))
-				continue;
-			if (registered[i].entry->gpuWritten)
+			const auto& entry = *registered[i].entry;
+			if (entry.gpuWritten || (a_pools == Pools::GameSide && entry.perRender) || (a_pools == Pools::RenderSide && !entry.perRender))
 				continue;
 			const auto& part = a_job.registered[i];
 			Api::FrameRowSetProducer producer;
@@ -1107,7 +1111,7 @@ namespace SceneRenderer
 			producer.owner = &owner;
 			producer.pool = i;
 			producer.seeded = &seeded;
-			a_call(*registered[i].entry, producer);
+			a_call(entry, producer);
 		}
 	}
 }

@@ -328,10 +328,8 @@ namespace SceneRenderer
 			std::vector<Plan::Item>& items;
 			~HandOver()
 			{
-				for (auto& item : items) {
-					EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(item.geometry)));
-					EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(item.listedRoot)));
-				}
+				for (auto& item : items)
+					ReleaseItem(item);
 			}
 		} handOver{ carried };
 		for (const auto& item : carried)
