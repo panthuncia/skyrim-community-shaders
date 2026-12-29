@@ -115,15 +115,8 @@ namespace PostChain
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
 				const auto shape = a_builder.GetShape();
-				if (!linearSampler || !mirrorSampler) {
-					// Linear over every mip, clamped or mirrored.
-					linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
+				if (!mirrorSampler)
 					mirrorSampler = ShaderBindings::CreateSampler(rhi::SamplerDesc{ .addressU = rhi::AddressMode::Mirror, .addressV = rhi::AddressMode::Mirror });
-					if (!linearSampler || !mirrorSampler) {
-						a_builder.Fail("its samplers could not be made");
-						return nullptr;
-					}
-				}
 				if (!grid || !*grid) {
 					a_builder.Fail("its textures could not be made");
 					return nullptr;
@@ -144,7 +137,7 @@ namespace PostChain
 
 				auto programs = LoadPrograms(a_builder);
 				const auto constants = a_builder.ConstantLatch<LocalExposure::LocalExposureCB>();
-				const auto linear = Bind::Handle(linearSampler.Index());
+				const auto linear = Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 				const auto mirror = Bind::Handle(mirrorSampler.Index());
 				// Every entry takes the whole list, and each reads only its own.
 				auto bindings = [&](Bind a_color, Bind a_logLuminance, Bind a_output, Bind a_grid) {
@@ -202,7 +195,7 @@ namespace PostChain
 			}
 
 			RenderGraph::Frame::DeclaredTexture3D grid;
-			org::OwnedDescriptorBinding linearSampler, mirrorSampler;
+			org::OwnedDescriptorBinding mirrorSampler;
 		};
 	}
 

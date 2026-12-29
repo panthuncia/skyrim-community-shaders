@@ -117,7 +117,7 @@ namespace PostChain
 				a_builder.Dispatch({ .name = "blur",
 					.program = std::move(programs.blur),
 					.bindings = { Bind::Srv(input), Bind::Srv(motion), Bind::Srv(*neighborMax), Bind::Srv(a_inputs.depth), Bind::Uav(image),
-						Bind::Handle(linearSampler.Index()), Bind::Handle(pointSampler.Index()), Bind::Latch(blur) },
+						Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp), Bind::Sampler(ShaderBindings::SamplerPreset::PointClamp), Bind::Latch(blur) },
 					.groups = { (width + 7) >> 3, (height + 7) >> 3, 1 } });
 				a_builder.SetCurrent(image);
 				if (a_builder.Failed())
@@ -143,15 +143,6 @@ namespace PostChain
 			/** @brief False, with the build failed, when one cannot be made. */
 			bool Prepare(Builder& a_builder)
 			{
-				if (!linearSampler || !pointSampler) {
-					// Linear and point, clamped, every mip.
-					linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-					pointSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointClamp);
-					if (!linearSampler || !pointSampler) {
-						a_builder.Fail("its samplers could not be made");
-						return false;
-					}
-				}
 				if (!horizontal) {
 					a_builder.Fail("its horizontal grid was not declared");
 					return false;
@@ -170,7 +161,6 @@ namespace PostChain
 
 			// The engine's slots, stable for the session. The build binds them.
 			FrameAnchors::Texture motion;
-			org::OwnedDescriptorBinding linearSampler, pointSampler;
 			RenderGraph::Frame::DeclaredTexture2D horizontal;
 			std::unique_ptr<GraphResources::Texture2D> vertical, neighborMax;
 		};

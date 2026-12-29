@@ -61,6 +61,7 @@ namespace PostChain
 		constexpr const char* kResolveShader = "PostProcessing/PhysicalLensFlare/area.resolve.cs.hlsl";
 		constexpr const char* kBeamShader = "PostProcessing/PhysicalLensFlare/beam.hlsl";
 
+		constexpr auto kSampler = ShaderBindings::SamplerPreset::LinearBorder;
 		constexpr DXGI_FORMAT kFocusFormat = DXGI_FORMAT_R32_FLOAT;
 		constexpr DXGI_FORMAT kMappingFormat = DXGI_FORMAT_R32G32B32A32_FLOAT;
 		// As DoF: a commit cannot tell whether its epoch runs the new build yet, so the focus restarts for a few commits.
@@ -214,7 +215,7 @@ namespace PostChain
 			std::vector<Bind> block;
 			for (uint32_t word = 0; word < a_words; ++word) {
 				const auto entry = std::ranges::find(a_entries, word, &Placed::word);
-				block.push_back(entry == a_entries.end() ? Bind::Unused() : entry->bind);
+				block.push_back(entry == a_entries.end() ? Bind(Bind::Unused()) : entry->bind);
 				if (block.back().kind == Bind::Kind::Latch)
 					++word;
 			}
@@ -548,7 +549,7 @@ namespace PostChain
 					r.focusGate = a_builder.Gate();
 					a_builder.Dispatch({ .name = "focus",
 						.program = a_builder.Compute(kFocusShader, ShaderBindings::Words<FocusBlock>(), {}, L"UpdateFocus"),
-						.bindings = { Bind::Shared(), Bind::Latch(r.focusConstants), Bind::Srv(a_inputs.depth), Bind::Unused(), Bind::Handle(sampler.Index()), Bind::Uav(focus->Graph()) },
+						.bindings = { Bind::Shared(), Bind::Latch(r.focusConstants), Bind::Srv(a_inputs.depth), Bind::Unused(), Bind::Sampler(kSampler), Bind::Uav(focus->Graph()) },
 						.gate = r.focusGate });
 				}
 				// Every run copies it, so a kept recording can replay it. Commit takes it only while the camera is active.
@@ -901,7 +902,7 @@ namespace PostChain
 				a_builder.Dispatch({ .name = "wave-tail",
 					.program = a_builder.Compute(kTailShader, kTailWords, {}, L"BuildWaveTail"),
 					.bindings = { diffraction, Bind::Srv(waveSources), Bind::Srv(rs.waveTiles), Bind::SrvArray(wave(1)), Bind::Srv(rs.waveWorkTiles), Bind::Srv(waveDispatch),
-						Bind::UavArray(Image{ rs.waveRadiance->Graph() }), Bind::Handle(sampler.Index()) },
+						Bind::UavArray(Image{ rs.waveRadiance->Graph() }), Bind::Sampler(kSampler) },
 					.gate = r.waveTailEntry,
 					.arguments = waveDispatch });
 			}
@@ -985,7 +986,7 @@ namespace PostChain
 									  std::optional<uint32_t> a_slice, uint32_t a_band, uint32_t a_layer, uint32_t a_offset) {
 					a_builder.Draw({ .name = std::move(a_name),
 						.program = a_program,
-						.bindings = { lens, ghostPaths, Bind::Srv(rays), lensSources, Bind::Srv(jobs), Bind::Srv(bundles), Bind::Srv(*atlas), Bind::Handle(sampler.Index()),
+						.bindings = { lens, ghostPaths, Bind::Srv(rays), lensSources, Bind::Srv(jobs), Bind::Srv(bundles), Bind::Srv(*atlas), Bind::Sampler(kSampler),
 							Bind::SrvBuffer(indices->Versions()), Bind::Unused(), Bind::Unused(), Bind::Unused(), Bind::Handle(a_band), Bind::Handle(a_layer), Bind::Unused(),
 							Bind::Unused() },
 						.target = { a_target.Graph() },
@@ -1006,7 +1007,7 @@ namespace PostChain
 				a_builder.Dispatch({ .name = "resolve",
 					.program = a_builder.Compute(kResolveShader, kResolveWords, {}, L"ResolveArea"),
 					.bindings = { Bind::Srv(ghostArguments), Bind::Srv(*rs.blueViolet), Bind::Srv(*rs.areaLayers[0]), Bind::Srv(*rs.areaLayers[1]), Bind::Srv(*rs.areaLayers[2]),
-						Bind::UavArray(Image{ rs.ghosts->Graph() }), Bind::Uav(rs.waveTiles), Bind::Handle(sampler.Index()) },
+						Bind::UavArray(Image{ rs.ghosts->Graph() }), Bind::Uav(rs.waveTiles), Bind::Sampler(kSampler) },
 					.gate = r.resolveEntry });
 			}
 
@@ -1024,8 +1025,6 @@ namespace PostChain
 						imagingBuffer = MakeConstantBuffer(kImagingBytes, kImagingName);
 						tableBuffer = MakeConstantBuffer(kTableBytes, kTableName);
 						lensBuffer = MakeConstantBuffer(kLensBytes, kLensName);
-						// Linear, border, every mip.
-						sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearBorder);
 						madeMapping.reset();
 					}
 					if (!candidates) {
@@ -1079,7 +1078,7 @@ namespace PostChain
 					return false;
 				}
 				const auto made = [](const auto& a_twin) { return a_twin && *a_twin; };
-				return made(mapping) && made(focus) && constants && imagingBuffer && tableBuffer && lensBuffer && sampler && made(waveTextures[0]) &&
+				return made(mapping) && made(focus) && constants && imagingBuffer && tableBuffer && lensBuffer && made(waveTextures[0]) &&
 				       made(waveTextures[1]) && made(waveTextures[2]) && made(waveMax) && made(atlas) && made(material);
 			}
 
@@ -1148,7 +1147,6 @@ namespace PostChain
 			std::unique_ptr<GraphResources::Texture2D> focus;    // this effect's focus in km when DoF is not in the chain
 			std::shared_ptr<org::LatchBlock> constants;          // the large blocks and the argument seeds, by run
 			std::shared_ptr<org::Buffer> imagingBuffer, tableBuffer, lensBuffer;
-			org::OwnedDescriptorBinding sampler;
 			std::shared_ptr<org::Buffer> candidates, regions, sources, waveKernel, waveSources, jobs, bundles, rays, pupils;
 			std::shared_ptr<org::Buffer> planTable, planStatus, planRequests, waveDispatch, ghostArguments, planArguments;
 			std::vector<std::pair<std::string, std::shared_ptr<org::Resource>>> flareBuffers;  // registered at each build

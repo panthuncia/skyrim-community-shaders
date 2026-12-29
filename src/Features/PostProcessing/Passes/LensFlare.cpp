@@ -248,11 +248,6 @@ namespace PostChain
 				run->quarterWidth = (std::max)(run->fullWidth / 4, 1u);
 				run->quarterHeight = (std::max)(run->fullHeight / 4, 1u);
 
-				if (!MakeSamplers()) {
-					a_builder.Fail("its samplers could not be made");
-					return nullptr;
-				}
-
 				constexpr UINT uav = D3D11_BIND_UNORDERED_ACCESS;
 				const auto threshold = a_builder.CreateImage("PostProcessing::LensFlare::Threshold", kColorFormat, uav, run->halfWidth, run->halfHeight);
 				const auto ghostHalo = a_builder.CreateImage("PostProcessing::LensFlare::GhostHalo", kColorFormat, uav, run->halfWidth, run->halfHeight);
@@ -351,26 +346,17 @@ namespace PostChain
 				return static_cast<std::uint32_t>(std::clamp(a_flare.debugsettings.blurIterations, 0, 4));
 			}
 
-			/** @brief Linear, clamped or with a transparent black border. */
-			bool MakeSamplers()
+			static std::vector<Bind> FlareBindings(Bind a_input, Bind a_output, const LatchRegion<CB>& a_constants)
 			{
-				if (!colorSampler)
-					colorSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-				if (!borderSampler)
-					borderSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearBorder);
-				return colorSampler && borderSampler;
-			}
-
-			std::vector<Bind> FlareBindings(Bind a_input, Bind a_output, const LatchRegion<CB>& a_constants) const
-			{
-				return { Bind::Shared(), std::move(a_input), Bind::Handle(colorSampler.Index()), Bind::Handle(borderSampler.Index()), std::move(a_output), Bind::Latch(a_constants) };
+				return { Bind::Shared(), std::move(a_input), Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp), Bind::Sampler(ShaderBindings::SamplerPreset::LinearBorder),
+					std::move(a_output), Bind::Latch(a_constants) };
 			}
 
 			/** @brief Entries left out are unused by that entry point. */
-			std::vector<Bind> FFTBindings(const LatchRegion<CB>& a_constants, Bind a_input, Bind a_complexA, Bind a_complexB, Bind a_complexOut,
-				Bind a_colorOut) const
+			static std::vector<Bind> FFTBindings(const LatchRegion<CB>& a_constants, Bind a_input, Bind a_complexA, Bind a_complexB, Bind a_complexOut,
+				Bind a_colorOut)
 			{
-				return { std::move(a_input), Bind::Unused(), Bind::Handle(colorSampler.Index()), Bind::Handle(borderSampler.Index()), std::move(a_complexA),
+				return { std::move(a_input), Bind::Unused(), Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp), Bind::Sampler(ShaderBindings::SamplerPreset::LinearBorder), std::move(a_complexA),
 					std::move(a_complexB), std::move(a_complexOut), std::move(a_colorOut), Bind::Latch(a_constants) };
 			}
 
@@ -463,7 +449,6 @@ namespace PostChain
 				}
 			}
 
-			org::OwnedDescriptorBinding colorSampler, borderSampler;
 			// Declared once. A build uses the first of them, one per kernel group.
 			std::array<RenderGraph::Frame::DeclaredTexture2D, LensFlare::MAX_KERNEL_GROUPS> spectra;
 		};

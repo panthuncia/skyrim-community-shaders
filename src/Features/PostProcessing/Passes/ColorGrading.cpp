@@ -240,14 +240,6 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
-				if (!sampler) {
-					// Linear, clamped, every mip.
-					sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-					if (!sampler) {
-						a_builder.Fail("its sampler could not be made");
-						return nullptr;
-					}
-				}
 				if (!curve)
 					curve = RunReadback::Create("PostProcessing::ColorGrading::CurveReadback", { kCurvePartBytes });
 				if (!ramp)
@@ -265,7 +257,7 @@ namespace PostChain
 				const bool fused = Grades(a_builder.GetFusion());
 				const auto constants = a_builder.ConstantLatch<ColorGrading::ColorCB>();
 				const auto bakeGate = a_builder.Gate();
-				const auto linear = Bind::Handle(sampler.Index());
+				const auto linear = Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 				// In COLOR_GRADING_RESOURCES order: colour, LUT, RW LUT, sampler, the external LUTs, then the constants.
 				const auto bindings = [&](Bind a_color, Bind a_lut, Bind a_rwLut) {
 					std::vector<Bind> list{ a_color, a_lut, a_rwLut, linear };
@@ -354,7 +346,6 @@ namespace PostChain
 			}
 
 			RenderGraph::Frame::DeclaredTexture3D lut;
-			org::OwnedDescriptorBinding sampler;
 			std::shared_ptr<GraphResources::Texture2D> ramp;                                             // the curve preview's input: the same data for the session
 			std::shared_ptr<RunReadback> curve;                                                          // kept across builds
 			std::unordered_map<std::uint64_t, std::shared_ptr<GraphResources::Texture3D>> externalLuts;  // by resource version, from Update

@@ -21,6 +21,7 @@
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/RasterProgram.h"
+#include "RenderGraph/ShaderBindings.h"
 #include <Render/ConstantViews.h>
 #include <Render/RunReadback.h>
 
@@ -170,32 +171,29 @@ namespace PostChain
 	struct Bind : RenderGraph::AnchorPasses::Bind
 	{
 		using Base = RenderGraph::AnchorPasses::Bind;
+		using Base::Srv;
+		using Base::Uav;
 
-		static Bind Srv(const FrameAnchors::Texture& a_texture) { return { Base::Srv(a_texture) }; }
-		static Bind Srv(const Image& a_image) { return { Base::Srv(a_image.graph, a_image.mip) }; }
-		/** @brief The whole-array view, for a shader that declares Texture2DArray. */
-		static Bind SrvArray(const Image& a_image) { return { Base::SrvArray(a_image.graph, a_image.mip) }; }
-		static Bind UavArray(const Image& a_image) { return { Base::UavArray(a_image.graph, a_image.mip) }; }
-		static Bind SrvBuffer(const std::shared_ptr<org::VersionedBuffer>& a_buffer) { return { Base::SrvBuffer(a_buffer) }; }
-		static Bind ConstantBuffer(const std::shared_ptr<org::Resource>& a_buffer) { return { Base::ConstantBuffer(a_buffer) }; }
-		static Bind Uav(const FrameAnchors::Texture& a_texture) { return { Base::Uav(a_texture) }; }
-		static Bind Uav(const Image& a_image) { return { Base::Uav(a_image.graph, a_image.mip) }; }
-		/** @brief A kept twin: its slot when it is declared (versioned), so a new version needs no build. */
-		static Bind Srv(const GraphResources::Resource& a_twin, std::uint32_t a_mip = kAllMips) { return { Base::Srv(a_twin, a_mip) }; }
-		static Bind Uav(const GraphResources::Resource& a_twin, std::uint32_t a_mip = kAllMips) { return { Base::Uav(a_twin, a_mip) }; }
-		static Bind Handle(std::uint32_t a_index) { return { Base::Handle(a_index) }; }
-		static Bind Unused() { return { Base::Unused() }; }
-		static Bind Shared() { return { Base::Shared() }; }
+		Bind() = default;
+		Bind(Base a_bind) :
+			Base(std::move(a_bind)) {}
+
+		static Base Srv(const Image& a_image) { return Base::Srv(a_image.graph, a_image.mip); }
+		static Base SrvArray(const Image& a_image) { return Base::SrvArray(a_image.graph, a_image.mip); }
+		static Base Uav(const Image& a_image) { return Base::Uav(a_image.graph, a_image.mip); }
+		static Base UavArray(const Image& a_image) { return Base::UavArray(a_image.graph, a_image.mip); }
+		/** @brief The shared sampler of the preset, which lives for the session. Render thread. */
+		static Base Sampler(ShaderBindings::SamplerPreset a_preset) { return Base::Handle(ShaderBindings::Sampler(a_preset).Index()); }
 		template <class T>
-		static Bind Latch(const LatchRegion<T>& a_region)
+		static Base Latch(const LatchRegion<T>& a_region)
 		{
-			return { Base::Latch(a_region.offset) };
+			return Base::Latch(a_region.offset);
 		}
 		/** @brief A region of Builder::ConstantLatch, for a CBUFFER entry. */
 		template <class T>
-		static Bind Constants(const LatchRegion<T>& a_region)
+		static Base Constants(const LatchRegion<T>& a_region)
 		{
-			return { Base::Constants(a_region.offset) };
+			return Base::Constants(a_region.offset);
 		}
 	};
 

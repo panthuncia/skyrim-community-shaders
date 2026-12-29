@@ -5,7 +5,6 @@
 #include "RenderGraph/ShaderBindings.h"
 #include "RenderGraph/SharedConstants.h"
 
-#include <Render/OwnedDescriptorBinding.h>
 #include <rhi_helpers.h>
 
 #include <format>
@@ -72,14 +71,6 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
-				if (!sampler) {
-					// Linear, transparent black border, every mip.
-					sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearBorder);
-					if (!sampler) {
-						a_builder.Fail("its sampler could not be made");
-						return nullptr;
-					}
-				}
 				// Key's one word. Zero before the variable has a value (no graph) builds every mip.
 				const auto keyMips = a_inputs.key.empty() ? 0u : static_cast<std::uint32_t>(a_inputs.key[0]);
 				// A minimized window shrinks kMAIN_COPY below kMips levels.
@@ -100,7 +91,7 @@ namespace PostChain
 
 				auto run = std::make_shared<CODBloomRun>();
 				auto& constants = run->constants;
-				const auto linear = Bind::Handle(sampler.Index());
+				const auto linear = Bind::Sampler(ShaderBindings::SamplerPreset::LinearBorder);
 				constants[0] = a_builder.Latch<CODBloom::BloomCB>();
 				a_builder.Draw({ .name = "threshold",
 					.program = threshold,
@@ -156,7 +147,6 @@ namespace PostChain
 					.upsample = a_programs.RasterTargets(kShader, words, { accumulate }, {}, L"PS_Upsample") };
 			}
 
-			org::OwnedDescriptorBinding sampler;
 			RenderGraph::Frame::Vars::Var<std::uint32_t> usedMips;
 		};
 	}

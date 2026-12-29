@@ -212,16 +212,6 @@ namespace PostChain
 				if (!contributors.Drawn())
 					return run;
 
-				if (!linearSampler || !borderSampler) {
-					// Linear clamp for Local Exposure and Lens Flare, linear border for COD Bloom.
-					linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-					borderSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearBorder);
-					if (!linearSampler || !borderSampler) {
-						a_builder.Fail("its samplers could not be made");
-						return nullptr;
-					}
-				}
-
 				// Fused, Composite writes the grading's output, or as the last effect the posted scene or kMAIN (Fusion).
 				const auto fusion = a_builder.GetFusion();
 				const bool last = fusion == Fusion::Converted || fusion == Fusion::GradedLast;
@@ -246,8 +236,8 @@ namespace PostChain
 				const auto unusedConstants = Bind::Constants(constants);
 				std::vector<Bind> bindings{ Bind::Shared(), Bind::Srv(a_builder.Current()), srvOrUnused(hasBloom, bloom), srvOrUnused(hasFlare, flare),
 					srvOrUnused(hasGlare, glare), srvOrUnused(hasExposure, adaptation), srvOrUnused(hasLocalExposure, logLuminance),
-					srvOrUnused(hasLocalExposure, grid), srvOrUnused(hasLocalExposure, blurred), Bind::Handle(linearSampler.Index()),
-					Bind::Handle(borderSampler.Index()), hasExposure ? Bind::Constants(*autoExposure) : unusedConstants,
+					srvOrUnused(hasLocalExposure, grid), srvOrUnused(hasLocalExposure, blurred), Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp),
+					Bind::Sampler(ShaderBindings::SamplerPreset::LinearBorder), hasExposure ? Bind::Constants(*autoExposure) : unusedConstants,
 					hasLocalExposure ? Bind::Constants(*localExposure) : unusedConstants, Bind::Constants(constants) };
 				if (hasPhysical) {
 					// Without the lens's ghosts or starburst their branches stay off (HasPhysicalFlare, DiffractionEnabled), so they get placeholders.
@@ -277,9 +267,6 @@ namespace PostChain
 				run->drawn = true;
 				return run;
 			}
-
-		private:
-			org::OwnedDescriptorBinding linearSampler, borderSampler;
 		};
 	}
 

@@ -45,21 +45,13 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
-				if (!sampler) {
-					// Linear, clamped, every mip.
-					sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-					if (!sampler) {
-						a_builder.Fail("its sampler could not be made");
-						return nullptr;
-					}
-				}
 				// The output takes kMAIN_COPY's format.
 				const auto format = a_builder.GetShape().mainCopyFormat;
 				auto [lensProgram, finishProgram] = LoadPrograms(a_builder);
 				auto lens = a_builder.CreateImage("PostProcessing::Camera::Lens", format, D3D11_BIND_RENDER_TARGET);
 				auto image = a_builder.CreateImage("PostProcessing::Camera::Output", format, D3D11_BIND_RENDER_TARGET);
 				const auto constants = a_builder.Latch<Camera::CameraCB>();
-				const auto colorSampler = Bind::Handle(sampler.Index());
+				const auto colorSampler = Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 				a_builder.Draw({ .name = "lens",
 					.program = std::move(lensProgram),
 					.bindings = { Bind::Shared(), Bind::Srv(a_builder.Current()), colorSampler, Bind::Latch(constants) },
@@ -89,8 +81,6 @@ namespace PostChain
 				return { a_programs.Raster("PostProcessing/Camera/camera.ps.hlsl", words, { format }),
 					a_programs.Raster("PostProcessing/Camera/camera_finish.ps.hlsl", words, { format }) };
 			}
-
-			org::OwnedDescriptorBinding sampler;
 		};
 	}
 

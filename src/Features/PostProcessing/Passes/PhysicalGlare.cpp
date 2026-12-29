@@ -78,7 +78,6 @@ namespace PostChain
 		{
 			RenderGraph::Frame::DeclaredTexture2D apertureBase;
 			std::array<RenderGraph::Frame::DeclaredTexture2D, 3> psfSpectrum;
-			org::OwnedDescriptorBinding wrapSampler;
 			PhysicalGlare::PSFParams made{};
 			bool madeValid = false;
 		};
@@ -227,15 +226,6 @@ namespace PostChain
 				const bool tearFilm = TearFilm(a_inputs);
 				const auto& shape = a_builder.GetShape();
 
-				auto& wrapSampler = persistent.wrapSampler;
-				if (!wrapSampler) {
-					// Linear, wrapped, every mip.
-					wrapSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap);
-					if (!wrapSampler) {
-						a_builder.Fail("its sampler could not be made");
-						return nullptr;
-					}
-				}
 				const auto& apertureBase = persistent.apertureBase;
 				const auto& psfSpectrum = persistent.psfSpectrum;
 				if (!apertureBase || !*apertureBase || !std::ranges::all_of(psfSpectrum, [](const auto& a_texture) { return a_texture && *a_texture; })) {
@@ -312,7 +302,7 @@ namespace PostChain
 				dispatchFft("psf-aperture-col", colForward, work[0][1], work[0][0], true);
 				a_builder.Dispatch({ .name = "psf",
 					.program = psf,
-					.bindings = { Bind::Srv(work[0][0]), Bind::Uav(work[0][1]), Bind::Uav(work[1][1]), Bind::Uav(work[2][1]), Bind::Handle(wrapSampler.Index()), glareLatch },
+					.bindings = { Bind::Srv(work[0][0]), Bind::Uav(work[0][1]), Bind::Uav(work[1][1]), Bind::Uav(work[2][1]), Bind::Sampler(ShaderBindings::SamplerPreset::LinearWrap), glareLatch },
 					.gate = regions.psfGate });
 				for (int channel = 0; channel < 3; ++channel) {
 					dispatchFft(std::format("psf-row-{}", kChannels[channel]), rowForward, work[channel][1], work[channel][0], true);

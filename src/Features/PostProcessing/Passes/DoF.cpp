@@ -182,14 +182,6 @@ namespace PostChain
 					return nullptr;
 				}
 				const DoFShape built = Built(a_inputs);
-				if (!sampler) {
-					// Linear, mirrored, every mip.
-					sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearMirror);
-					if (!sampler) {
-						a_builder.Fail("its sampler could not be made");
-						return nullptr;
-					}
-				}
 				if (!focus) {
 					CD3D11_TEXTURE2D_DESC desc(kFocusFormat, 1, 1, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 					focus = std::make_unique<GraphResources::Texture2D>(desc, "PostProcessing::DoF::Focus",
@@ -241,7 +233,7 @@ namespace PostChain
 				gates.untouchedX = Groups(width);
 				gates.untouchedY = Groups(height);
 				const auto gatedDispatch = [&](const char* a_name, std::shared_ptr<const ComputeProgram> a_program, const Slots& a_slots, GateEntry a_gate) {
-					std::vector<Bind> bindings{ Bind::Shared(), a_slots.out, a_slots.focus, a_slots.coc, a_slots.tile, Bind::Handle(sampler.Index()),
+					std::vector<Bind> bindings{ Bind::Shared(), a_slots.out, a_slots.focus, a_slots.coc, a_slots.tile, Bind::Sampler(ShaderBindings::SamplerPreset::LinearMirror),
 						a_slots.color, a_slots.previousFocus, a_slots.depth, a_slots.cocInput, a_slots.farBlur, a_slots.nearBlur,
 						a_slots.postSmoothInput, a_slots.bokehShape, a_slots.cocHalf, a_slots.cocTile, a_slots.cocTileDilated };
 					bindings.insert(bindings.end(), a_slots.gatherColor.begin(), a_slots.gatherColor.end());
@@ -392,7 +384,6 @@ namespace PostChain
 			// Focus distance in km, updated in place each frame. It is no declared texture: Physical Lens reads it as a plain
 			// resource (its focus readback), and it never changes size.
 			std::unique_ptr<GraphResources::Texture2D> focus;
-			org::OwnedDescriptorBinding sampler;
 			DoF::Frame frame;                                  // this frame's, from Update
 			RenderGraph::Frame::TemporalHistory focusHistory;  // the last commit's focus, for the focus snap
 		};
