@@ -12,6 +12,7 @@
 #include <ORGModuleServices/Fx/FxValues.h>
 
 #include "EnginePorts/ImageSpace/ImageSpace.h"
+#include "EnginePorts/Pipeline/StateConversion.h"
 #include "EnginePorts/Targets/DisplayFill.h"
 #include "EnginePorts/Targets/EngineTargetSet.h"
 #include "EnginePorts/Textures/NullTextures.h"
@@ -567,38 +568,19 @@ namespace
 
 	// ---- helpers ----
 
+	// The parser's state enums are D3D11's, counted from 0.
+	static_assert(static_cast<int>(FxServices::AddressMode::MirrorOnce) + 1 == D3D11_TEXTURE_ADDRESS_MIRROR_ONCE &&
+				  static_cast<int>(FxServices::CompareFunc::Always) + 1 == D3D11_COMPARISON_ALWAYS &&
+				  static_cast<int>(FxServices::FilterReduction::Maximum) == D3D11_FILTER_REDUCTION_TYPE_MAXIMUM &&
+				  static_cast<int>(FxServices::BlendFactor::InvSrc1Alpha) + 1 == D3D11_BLEND_INV_SRC1_ALPHA &&
+				  static_cast<int>(FxServices::BlendOp::Max) + 1 == D3D11_BLEND_OP_MAX);
+
 	/** @brief The D3D11 description of a parsed sampler. */
 	D3D11_SAMPLER_DESC D3D11SamplerOf(const FxServices::SamplerDesc& a_sampler)
 	{
-		const auto type = [](FxServices::FilterMode a_mode) { return a_mode == FxServices::FilterMode::Point ? D3D11_FILTER_TYPE_POINT : D3D11_FILTER_TYPE_LINEAR; };
-		const auto address = [](FxServices::AddressMode a_mode) {
-			switch (a_mode) {
-			case FxServices::AddressMode::Wrap:
-				return D3D11_TEXTURE_ADDRESS_WRAP;
-			case FxServices::AddressMode::Mirror:
-				return D3D11_TEXTURE_ADDRESS_MIRROR;
-			case FxServices::AddressMode::Border:
-				return D3D11_TEXTURE_ADDRESS_BORDER;
-			case FxServices::AddressMode::MirrorOnce:
-				return D3D11_TEXTURE_ADDRESS_MIRROR_ONCE;
-			default:
-				return D3D11_TEXTURE_ADDRESS_CLAMP;
-			}
-		};
-		D3D11_FILTER_REDUCTION_TYPE reduction = D3D11_FILTER_REDUCTION_TYPE_STANDARD;
-		switch (a_sampler.reduction) {
-		case FxServices::FilterReduction::Comparison:
-			reduction = D3D11_FILTER_REDUCTION_TYPE_COMPARISON;
-			break;
-		case FxServices::FilterReduction::Minimum:
-			reduction = D3D11_FILTER_REDUCTION_TYPE_MINIMUM;
-			break;
-		case FxServices::FilterReduction::Maximum:
-			reduction = D3D11_FILTER_REDUCTION_TYPE_MAXIMUM;
-			break;
-		default:
-			break;
-		}
+		const auto type = [](FxServices::FilterMode a_mode) { return static_cast<D3D11_FILTER_TYPE>(a_mode); };
+		const auto address = [](FxServices::AddressMode a_mode) { return static_cast<D3D11_TEXTURE_ADDRESS_MODE>(static_cast<int>(a_mode) + 1); };
+		const auto reduction = static_cast<D3D11_FILTER_REDUCTION_TYPE>(a_sampler.reduction);
 		D3D11_SAMPLER_DESC desc{};
 		desc.Filter = a_sampler.anisotropic ? D3D11_ENCODE_ANISOTROPIC_FILTER(reduction) :
 		                                      D3D11_ENCODE_BASIC_FILTER(type(a_sampler.minFilter), type(a_sampler.magFilter), type(a_sampler.mipFilter), reduction);
@@ -607,7 +589,6 @@ namespace
 		desc.AddressW = address(a_sampler.addressW);
 		desc.MipLODBias = a_sampler.mipLodBias;
 		desc.MaxAnisotropy = a_sampler.maxAnisotropy;
-		// The parser's CompareFunc is D3D11_COMPARISON_FUNC minus one.
 		desc.ComparisonFunc = static_cast<D3D11_COMPARISON_FUNC>(static_cast<int>(a_sampler.compare) + 1);
 		std::copy(a_sampler.borderColor.begin(), a_sampler.borderColor.end(), desc.BorderColor);
 		desc.MinLOD = a_sampler.minLod;
@@ -647,10 +628,7 @@ namespace
 				sum += (a_desc.borderColor[i] - a_preset.color[i]) * (a_desc.borderColor[i] - a_preset.color[i]);
 			return sum;
 		};
-		const Preset* nearest = &presets[0];
-		for (const auto& preset : presets)
-			if (distance(preset) < distance(*nearest))
-				nearest = &preset;
+		const auto* nearest = std::ranges::min_element(presets, {}, distance);
 		a_desc.borderPreset = nearest->preset;
 		std::copy(std::begin(nearest->color), std::end(nearest->color), a_desc.borderColor);
 		return a_desc;
@@ -672,62 +650,17 @@ namespace
 		return binding;
 	}
 
-	rhi::BlendFactor BlendFactorOf(FxServices::BlendFactor a_factor)
+	rhi::BlendAttachment BlendOf(const FxServices::BlendTarget& a_target)
 	{
-		using F = FxServices::BlendFactor;
-		switch (a_factor) {
-		case F::Zero:
-			return rhi::BlendFactor::Zero;
-		case F::One:
-			return rhi::BlendFactor::One;
-		case F::SrcColor:
-			return rhi::BlendFactor::SrcColor;
-		case F::InvSrcColor:
-			return rhi::BlendFactor::InvSrcColor;
-		case F::SrcAlpha:
-			return rhi::BlendFactor::SrcAlpha;
-		case F::InvSrcAlpha:
-			return rhi::BlendFactor::InvSrcAlpha;
-		case F::DestAlpha:
-			return rhi::BlendFactor::DstAlpha;
-		case F::InvDestAlpha:
-			return rhi::BlendFactor::InvDstAlpha;
-		case F::DestColor:
-			return rhi::BlendFactor::DstColor;
-		case F::InvDestColor:
-			return rhi::BlendFactor::InvDstColor;
-		case F::SrcAlphaSat:
-			return rhi::BlendFactor::SrcAlphaSat;
-		case F::Factor:
-			return rhi::BlendFactor::BlendFactor;
-		case F::InvFactor:
-			return rhi::BlendFactor::InvBlendFactor;
-		case F::Src1Color:
-			return rhi::BlendFactor::Src1Color;
-		case F::InvSrc1Color:
-			return rhi::BlendFactor::InvSrc1Color;
-		case F::Src1Alpha:
-			return rhi::BlendFactor::Src1Alpha;
-		case F::InvSrc1Alpha:
-			return rhi::BlendFactor::InvSrc1Alpha;
-		}
-		return rhi::BlendFactor::One;
-	}
-
-	rhi::BlendOp BlendOpOf(FxServices::BlendOp a_op)
-	{
-		switch (a_op) {
-		case FxServices::BlendOp::Subtract:
-			return rhi::BlendOp::Sub;
-		case FxServices::BlendOp::RevSubtract:
-			return rhi::BlendOp::RevSub;
-		case FxServices::BlendOp::Min:
-			return rhi::BlendOp::Min;
-		case FxServices::BlendOp::Max:
-			return rhi::BlendOp::Max;
-		default:
-			return rhi::BlendOp::Add;
-		}
+		const auto factor = [](FxServices::BlendFactor a_factor) { return static_cast<D3D11_BLEND>(static_cast<int>(a_factor) + 1); };
+		const auto op = [](FxServices::BlendOp a_op) { return static_cast<D3D11_BLEND_OP>(static_cast<int>(a_op) + 1); };
+		D3D11_BLEND_DESC desc{};
+		desc.RenderTarget[0] = { a_target.enable, factor(a_target.src), factor(a_target.dest), op(a_target.op), factor(a_target.srcAlpha),
+			factor(a_target.destAlpha), op(a_target.opAlpha), a_target.writeMask };
+		rhi::BlendState state;
+		std::string error;  // stays empty, since the parser only gives D3D11's values
+		RenderGraph::Engine::Pipeline::BlendFromD3D11(desc, state, error);
+		return state.attachments[0];
 	}
 
 	/** @brief NULL means D3D11's default state. */
@@ -753,15 +686,7 @@ namespace
 					return false;
 				}
 				// With independent blending off D3D11 uses target 0's state anyway.
-				const auto& target = state->blend.targets[0];
-				a_state.blend.enable = target.enable;
-				a_state.blend.srcColor = BlendFactorOf(target.src);
-				a_state.blend.dstColor = BlendFactorOf(target.dest);
-				a_state.blend.colorOp = BlendOpOf(target.op);
-				a_state.blend.srcAlpha = BlendFactorOf(target.srcAlpha);
-				a_state.blend.dstAlpha = BlendFactorOf(target.destAlpha);
-				a_state.blend.alphaOp = BlendOpOf(target.opAlpha);
-				a_state.blend.writeMask = static_cast<rhi::ColorWriteEnable>(target.writeMask & 0xF);
+				a_state.blend = BlendOf(state->blend.targets[0]);
 				a_state.alphaToCoverage = state->blend.alphaToCoverage;
 			}
 			a_state.blendFactor = a_pass.blendFactor;
@@ -778,7 +703,7 @@ namespace
 				}
 				const auto& r = state->rasterizer;
 				a_state.raster.fill = r.fill == FxServices::FillMode::Wireframe ? rhi::FillMode::Wireframe : rhi::FillMode::Solid;
-				a_state.raster.cull = r.cull == FxServices::CullMode::None ? rhi::CullMode::None : (r.cull == FxServices::CullMode::Front ? rhi::CullMode::Front : rhi::CullMode::Back);
+				a_state.raster.cull = static_cast<rhi::CullMode>(r.cull);
 				a_state.raster.frontCCW = r.frontCounterClockwise;
 				a_state.raster.depthClip = r.depthClip;
 				// Depth bias needs a depth target. Effects11 sets no scissor, and the render area covers the target.
