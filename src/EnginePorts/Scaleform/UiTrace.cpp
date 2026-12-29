@@ -103,6 +103,14 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 			g_recording = Recording{};
 		}
 
+		/** @brief Counts a row of draws.csv. False past the cap. */
+		bool TakeDrawRow(Recording& a_rec)
+		{
+			const bool room = a_rec.drawRows < kMaxDraws;
+			++(room ? a_rec.drawRows : a_rec.drawsDropped);
+			return room;
+		}
+
 		std::string Facts(ID3D11ShaderResourceView* a_view, winrt::com_ptr<ID3D11Texture2D>* a_texture = nullptr)
 		{
 			Native::ResourceFacts facts{};
@@ -125,7 +133,8 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 			"resource,tripwire_wraps,native,native_serial,native_bind,native_usage,native_initial_data,native_written,native_ownership,native_promoted,"
 			"native_stored_format,native_view_format,native_swizzle\n";
 
-		void FlushTextures(Recording& a_rec)
+		/** @brief Writes the segment's texture rows and starts the next one empty. */
+		void FinishSegment(Recording& a_rec)
 		{
 			for (const auto& row : a_rec.textures) {
 				UiResources::TextureState state{};
@@ -148,6 +157,9 @@ namespace RenderGraph::Engine::Scaleform::UiTrace
 					row.binding == ~0u ? std::string() : std::to_string(row.binding), Util::CsvField(row.failure), facts);
 			}
 			a_rec.textures.clear();
+			a_rec.noProgram.clear();
+			a_rec.surface.clear();
+			a_rec.segmentDraws = a_rec.segmentLeftOut = 0;
 		}
 
 		std::string FormatSupportLines()
@@ -292,7 +304,7 @@ Tracing a missing element or a white box
 		if (--rec.presentsLeft > 0)
 			return false;
 		Detail::on.store(false, std::memory_order_relaxed);
-		FlushTextures(rec);
+		FinishSegment(rec);
 		rec.finished = true;
 		return true;
 	}
@@ -386,11 +398,8 @@ Tracing a missing element or a white box
 		auto& rec = Rec();
 		++rec.drawn;
 		++rec.segmentDraws;
-		if (rec.drawRows >= kMaxDraws) {
-			++rec.drawsDropped;
+		if (!TakeDrawRow(rec))
 			return;
-		}
-		++rec.drawRows;
 		if (a_command.kind == Command::Kind::ClearStencil) {
 			rec.draws += fmt::format("{},{},{},{},{},{},stencil clear,,,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, magic_enum::enum_name(rec.op));
 			return;
@@ -414,11 +423,8 @@ Tracing a missing element or a white box
 		++rec.leftOut;
 		++rec.segmentLeftOut;
 		++rec.leftOutReasons[a_reason];
-		if (rec.drawRows >= kMaxDraws) {
-			++rec.drawsDropped;
+		if (!TakeDrawRow(rec))
 			return;
-		}
-		++rec.drawRows;
 		rec.draws += fmt::format("{},{},{},{},{},{},left out,{},,,,,,,,,,,,,\n", rec.present, rec.stream, rec.display, rec.segment, rec.command, magic_enum::enum_name(rec.op), Util::CsvField(a_reason));
 	}
 
@@ -470,10 +476,7 @@ Tracing a missing element or a white box
 			for (const auto& row : rec.textures)
 				if (auto found = rec.viewed.find(row.info.view.get()); found != rec.viewed.end())
 					found->second.unresolved = true;
-		FlushTextures(rec);
-		rec.noProgram.clear();
-		rec.surface.clear();
-		rec.segmentDraws = rec.segmentLeftOut = 0;
+		FinishSegment(rec);
 	}
 
 	void NewSegment()
@@ -481,10 +484,7 @@ Tracing a missing element or a white box
 		std::scoped_lock lock(g_mutex);
 		auto& rec = Rec();
 		// For a segment with nothing to draw, which never reached Segment.
-		FlushTextures(rec);
-		rec.noProgram.clear();
-		rec.surface.clear();
-		rec.segmentDraws = rec.segmentLeftOut = 0;
+		FinishSegment(rec);
 		++rec.segment;
 	}
 
@@ -495,7 +495,7 @@ Tracing a missing element or a white box
 		{
 			std::scoped_lock lock(g_mutex);
 			Detail::on.store(false, std::memory_order_relaxed);
-			FlushTextures(Rec());
+			FinishSegment(Rec());
 			rec = std::move(Rec());
 			ResetRecording();
 		}
