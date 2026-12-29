@@ -5,19 +5,14 @@
 
 #include <ORGModuleServices/Async/ThreadLogs.h>
 
-#ifndef NOMINMAX
-#	define NOMINMAX
-#endif
-#include <Windows.h>
+#include "Fibers.h"
+
 #include <process.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
-#include <functional>
 #include <map>
-#include <memory>
-#include <random>
 #include <set>
 #include <string>
 #include <thread>
@@ -200,7 +195,7 @@ namespace
 		std::uint32_t kind = 0;
 	};
 
-	struct World
+	struct World : Fibers
 	{
 		struct Property
 		{
@@ -247,7 +242,6 @@ namespace
 		struct Tag;
 		using Logs = org::async::ThreadLogs<Tag, KeyWrite, ObjectWrite<NodeWrite>, ObjectWrite<PlaceWrite>, ObjectWrite<PointersWrite>, ObjectWrite<FlagsWrite>, ObjectWrite<AlphaWrite>>;
 
-		std::mt19937 random;
 		std::vector<std::unique_ptr<Object>> objects;
 		std::vector<std::unique_ptr<Property>> properties;
 		std::uint64_t number = 0;
@@ -271,7 +265,7 @@ namespace
 		const bool narrow;  // everything happens to two objects, so that many threads meet at one value
 
 		World(unsigned a_seed, bool a_narrow) :
-			random(a_seed), narrow(a_narrow)
+			Fibers(a_seed, 3), narrow(a_narrow)
 		{
 			for (int n = 0; n < 4; ++n)
 				properties.push_back(std::make_unique<Property>());
@@ -296,7 +290,6 @@ namespace
 			(void)Logs::TakeAll([](const auto&, auto) {});
 		}
 		int Any() { return narrow ? 1 + Pick(2) : 1 + Pick(13); }
-		int Pick(int a_count) { return static_cast<int>(random() % static_cast<unsigned>(a_count)); }
 		bool InWorld(const Object& a_object)
 		{
 			const Object* top = &a_object;
@@ -312,77 +305,18 @@ namespace
 				Under(*child, a_visit);
 		}
 
-		// ---- The engine's threads: fibers, each of which may stop at any Step while others go on ----
-
-		struct Thread
-		{
-			World* world = nullptr;
-			void* fiber = nullptr;
-			std::function<void()> runs;
-			bool done = false;
-		};
-		std::vector<std::unique_ptr<Thread>> running;
-		Thread* current = nullptr;  // null: the test itself, or nothing runs beside it
-		void* scheduler = nullptr;
-		bool forced = false;  // the test says who goes on: every Step stops
-
-		static void __stdcall Run(void* a_thread)
-		{
-			auto& thread = *static_cast<Thread*>(a_thread);
-			thread.runs();
-			thread.done = true;
-			thread.world->Stop();
-		}
-		void Stop() { SwitchToFiber(scheduler); }
-		/** @brief Others may go on meanwhile. */
-		void Step()
-		{
-			if (current && (forced || Pick(3) == 0))
-				Stop();
-		}
-		Thread& Start(std::function<void()> a_runs)
-		{
-			scheduler = GetCurrentFiber();
-			auto& thread = *running.emplace_back(std::make_unique<Thread>());
-			thread.world = this;
-			thread.runs = std::move(a_runs);
-			thread.fiber = CreateFiber(64 * 1024, &Run, &thread);
-			Require(thread.fiber, "no fiber");
-			return thread;
-		}
-		void Resume(Thread& a_thread)
-		{
-			current = &a_thread;
-			SwitchToFiber(a_thread.fiber);
-			current = nullptr;
-			if (!a_thread.done)
-				return;
-			DeleteFiber(a_thread.fiber);
-			std::erase_if(running, [&](const auto& a_one) { return a_one.get() == &a_thread; });
-		}
 		/** @brief To its end without a_holds. */
 		void Until(Thread& a_thread, const std::function<bool()>& a_holds)
 		{
 			while (!a_holds()) {
-				Require(std::ranges::any_of(running, [&](const auto& a_one) { return a_one.get() == &a_thread; }), "a thread ended before its stop");
+				Require(Runs(a_thread), "a thread ended before its stop");
 				Resume(a_thread);
 			}
 		}
 		void Finish(Thread& a_thread)
 		{
-			while (std::ranges::any_of(running, [&](const auto& a_one) { return a_one.get() == &a_thread; }))
+			while (Runs(a_thread))
 				Resume(a_thread);
-		}
-		/** @brief A few at a time, in any order of their steps. */
-		void Threads(int a_count)
-		{
-			while (a_count || !running.empty()) {
-				if (a_count && (running.empty() || (running.size() < 5 && Pick(4) == 0))) {
-					(void)Start([this] { One(); });
-					--a_count;
-				}
-				Resume(*running[static_cast<std::size_t>(Pick(static_cast<int>(running.size())))]);
-			}
 		}
 		void One()
 		{
@@ -942,7 +876,7 @@ namespace
 			g_case = (a_narrow ? "narrow seed " : "seed ") + std::to_string(seed);
 			World world(seed, a_narrow);
 			for (int round = 0; round < 4; ++round) {
-				world.Threads(24);
+				world.Threads(24, [&] { world.One(); });
 				world.Check();
 			}
 			all.owed += world.values.counts.owed;
