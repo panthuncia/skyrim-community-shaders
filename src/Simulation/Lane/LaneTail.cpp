@@ -651,6 +651,7 @@ namespace Simulation::Lane::detail::Tail
 	/** @brief At plugin load. False joins every lane step inside its pass. */
 	bool Install(std::uintptr_t a_mainUpdate)
 	{
+		// The caves compare thread ids. Install runs on the main thread.
 		g_cave.mainThread = ::GetCurrentThreadId();
 		// With few CPUs the tail takes them from the main, render and copy group threads, and the main rate falls (by about a quarter at 4 CPUs).
 		DWORD_PTR processMask = 0, systemMask = 0;

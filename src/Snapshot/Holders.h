@@ -66,6 +66,7 @@ namespace Snapshot::Holders
 		Default,
 	};
 
+	/** @brief The strings are literals: the table keeps the pointers. */
 	struct Row
 	{
 		const char* name = nullptr;

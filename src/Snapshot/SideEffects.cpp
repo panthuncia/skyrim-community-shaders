@@ -200,7 +200,7 @@ namespace Snapshot::SideEffects
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief AE 40336's setup. */
+		/** @brief AE 40336's setup. CS reads the frustum's near and far at the next capture (Util::GetCameraData). */
 		bool SetCullerFrustum()
 		{
 			auto* culler = Culler();
@@ -512,6 +512,7 @@ namespace Snapshot::SideEffects
 		/**
 		 * @brief The main camera's cull of a fade root in view: the LOD step of BSLeafAnimNode and BSTreeNode (AE 105588, 105604), then
 		 * BSFadeNode::OnVisible's fade part (SE 98848, AE 105485) with its LOD type 6 step or the fade state machine (SE 98849, AE 105486).
+		 * The main camera's list processes have cameraRelatedUpdates set and the tree height test off.
 		 */
 		void StepFade(std::byte* a_node, std::uint32_t a_plan, const float (&a_camera)[4])
 		{
