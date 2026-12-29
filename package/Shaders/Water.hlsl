@@ -30,8 +30,7 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 	const DeviceRef vertices = DeviceRef(PerGeometryAt.FrameSrv, PerGeometryAt.FrameOffset);
 	const DeviceRef indices = DeviceRef(PerGeometryAt.FrameSize, PerGeometryAt.Source);
 	const uint stride = PerGeometryAt.Padding & 0xFFFF;
-	const uint indexNumber = (PerGeometryAt.Padding >> 16) + a_vertexID;
-	const uint index = DCLFPullIndex16(indices, indexNumber);
+	const uint index = DCLFPullIndex16(indices, (PerGeometryAt.Padding >> 16) + a_vertexID);
 	const float4 position = asfloat(DeviceLoad(uint4, DeviceRefAdd(vertices, index * stride)));
 
 	VS_OUTPUT vsout;
@@ -674,21 +673,14 @@ VS_INPUT WaterPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 }
 
 #		if defined(CS_ORG_BINDLESS)
-/** @brief Pulls a vertex as the input assembler would. */
-VS_INPUT WaterPullVertex(uint a_vertexID)
-{
-	DCLFDrawVertexLayout = WaterDraw.VertexLayout;
-	const uint indexNumber = WaterDraw.FirstIndex + a_vertexID;
-	const uint index = DCLFPullIndex16(WaterDraw.IndexAddress, indexNumber);
-	DCLFStream first = { WaterDraw.VertexAddress, WaterDraw.VertexStride };
-	DCLFStream second = { DeviceRef(0, 0), 0u };
-	return WaterPulledInput(index, first, second);
-}
-
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	WaterOrgPermutation();
-	return WaterVertex(WaterPullVertex(a_vertexID));
+	DCLFDrawVertexLayout = WaterDraw.VertexLayout;
+	const uint index = DCLFPullIndex16(WaterDraw.IndexAddress, WaterDraw.FirstIndex + a_vertexID);
+	DCLFStream first = { WaterDraw.VertexAddress, WaterDraw.VertexStride };
+	DCLFStream second = { DeviceRef(0, 0), 0u };
+	return WaterVertex(WaterPulledInput(index, first, second));
 }
 #		elif defined(DCLF_PULLED)
 // SV_VertexID is the geometry's vertex index, and the draw's sequence holds its two vertex buffer views (DCLFSequenceStream).
@@ -2151,49 +2143,32 @@ PS_OUTPUT main(PS_INPUT input)
 #		else
 // The surface drops no fragment and exports no depth, so an early test gives the same result. Without the attribute, AMD's driver takes
 // the bindless stage for one that writes memory, tests it late and shades every hidden water pixel. The mask keeps the late test.
-#			if !defined(STENCIL)
-#				define DCLF_WATER_EARLY_DEPTH 1
-#			else
-#				define DCLF_WATER_EARLY_DEPTH 0
-#			endif
-
-/** @brief The mask's stage reads none of them. */
-void DCLFWaterPixelInputs()
+PS_OUTPUT DCLFWaterPixel(PS_INPUT input, uint a_instance)
 {
+#			if defined(DCLF_PULLED)
+	DCLFWaterSequence(a_instance);
+#			endif
+	// The mask's stage reads none of them.
 #			if !defined(STENCIL)
 	DCLFWaterPixelStatics();
 #			endif
-}
-
-#			if defined(DCLF_PULLED)
-PS_OUTPUT DCLFWaterPulledPixel(PS_INPUT input, uint a_instance)
-{
-	DCLFWaterSequence(a_instance);
-	DCLFWaterPixelInputs();
 	return WaterPixel(input);
 }
 
-#				if DCLF_WATER_EARLY_DEPTH
+#			if !defined(STENCIL)
 [earlydepthstencil]
-#				endif
-	PS_OUTPUT main(PS_INPUT input) {
-#				if !defined(DCLF_UNKEYED_DRAWS)
-		PS_OUTPUT psout = (PS_OUTPUT)0;
-		DCLF_FOR_EACH_DRAW(input.DCLFDrawInstance, psout = DCLFWaterPulledPixel(input, drawInstance));
-		return psout;
-#				else
-	return DCLFWaterPulledPixel(input, input.DCLFDrawInstance);
-#				endif
-	}
-#			else
-#				if DCLF_WATER_EARLY_DEPTH
-[earlydepthstencil]
-#				endif
-	PS_OUTPUT main(PS_INPUT input) {
-		DCLFWaterPixelInputs();
-		return WaterPixel(input);
-	}
 #			endif
+	PS_OUTPUT main(PS_INPUT input) {
+#			if !defined(DCLF_PULLED)
+		return DCLFWaterPixel(input, 0);
+#			elif defined(DCLF_UNKEYED_DRAWS)
+		return DCLFWaterPixel(input, input.DCLFDrawInstance);
+#			else
+		PS_OUTPUT psout = (PS_OUTPUT)0;
+		DCLF_FOR_EACH_DRAW(input.DCLFDrawInstance, psout = DCLFWaterPixel(input, drawInstance));
+		return psout;
+#			endif
+	}
 #		endif
 
 #	endif
