@@ -114,6 +114,19 @@ namespace SceneRenderer::Draws
 			}
 		}
 
+		/** @brief Clears an entry's shadow part, or removes the entry when the main build has no part in it. */
+		void DropShadowSide(ResidentRegion& r, std::uint32_t i)
+		{
+			if (r.sideOf[i] & kSideMain) {
+				DrawInput entry = r.inputs.Get()[i];
+				ClearShadowPart(entry);
+				r.sideOf[i] = kSideMain;
+				r.inputs.Set(i, entry);
+			} else {
+				r.RemoveEntry(r.inputs.Get()[i].objectIndex);
+			}
+		}
+
 		struct KeptShadowBuild
 		{
 			const ShadowInputs& in;
@@ -321,14 +334,7 @@ namespace SceneRenderer::Draws
 				if (!heldNow) {
 					if (i == kNoRegion || !(r.sideOf[i] & kSideShadow))
 						return;
-					if (r.sideOf[i] & kSideMain) {
-						DrawInput entry = r.inputs.Get()[i];
-						ClearShadowPart(entry);
-						r.sideOf[i] = kSideMain;
-						r.inputs.Set(i, entry);
-					} else {
-						r.RemoveEntry(o);
-					}
+					DropShadowSide(r, i);
 					++k.entriesWritten;
 					return;
 				}
@@ -381,14 +387,7 @@ namespace SceneRenderer::Draws
 			for (std::uint32_t i = static_cast<std::uint32_t>(r.sideOf.size()); i-- > 0;) {
 				if (!(r.sideOf[i] & kSideShadow))
 					continue;
-				if (r.sideOf[i] & kSideMain) {
-					DrawInput entry = r.inputs.Get()[i];
-					ClearShadowPart(entry);
-					r.sideOf[i] = kSideMain;
-					r.inputs.Set(i, entry);
-				} else {
-					r.RemoveEntry(r.inputs.Get()[i].objectIndex);
-				}
+				DropShadowSide(r, i);
 			}
 		}
 
