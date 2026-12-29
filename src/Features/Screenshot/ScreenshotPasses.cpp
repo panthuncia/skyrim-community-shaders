@@ -1,8 +1,37 @@
 #include "ScreenshotPasses.h"
 
-#include <DirectXTex.h>
+#include "EnginePorts/Targets/EngineTargetSet.h"
+#include "EnginePorts/UiTargets.h"
+#include "Globals.h"
+#include "RenderGraph/AnchorPasses.h"
+#include "RenderGraph/Frame/Declare.h"
+#include "RenderGraph/Frame/Observed.h"
+#include "RenderGraph/Frame/Variables.h"
+#include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameStaging.h"
+#include "RenderGraph/GraphResources.h"
+#include "RenderGraph/RenderGraphRuntime.h"
+#include "RenderGraph/RunGate.h"
+#include "Snapshot/Publication.h"
+#include "State.h"
 
+#include <DirectXTex.h>
+#include <OpenRenderGraph/Host/GpuPoint.h>
+#include <OpenRenderGraph/Host/HostAccess.h>
+#include <OpenRenderGraph/Host/HostOptions.h>
+#include <OpenRenderGraph/Runtime.h>
+#include <Render/PassBuilders.h>
+#include <RenderPasses/Base/TypedRenderGraphPass.h>
+#include <Resources/Buffers/Buffer.h>
+#include <Resources/ExternalTextureResource.h>
+
+#include <atomic>
+#include <chrono>
 #include <cstring>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 bool ScreenshotPasses::Crop(const Pixels& a_pixels, std::uint32_t a_x, std::uint32_t a_y, std::uint32_t a_width, std::uint32_t a_height, DXGI_FORMAT a_format,
@@ -33,37 +62,6 @@ void ScreenshotPasses::Pixels::Own()
 	data = *bytes;
 	hold = std::move(bytes);
 }
-
-#include "EnginePorts/Targets/EngineTargetSet.h"
-#include "EnginePorts/UiTargets.h"
-#include "Globals.h"
-#include "RenderGraph/AnchorPasses.h"
-#include "RenderGraph/Frame/Declare.h"
-#include "RenderGraph/Frame/Observed.h"
-#include "RenderGraph/Frame/Variables.h"
-#include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/FrameStaging.h"
-#include "RenderGraph/GraphResources.h"
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "RenderGraph/RunGate.h"
-#include "Snapshot/Publication.h"
-#include "State.h"
-
-#include <OpenRenderGraph/Host/GpuPoint.h>
-#include <OpenRenderGraph/Host/HostAccess.h>
-#include <OpenRenderGraph/Host/HostOptions.h>
-#include <OpenRenderGraph/Runtime.h>
-#include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
-#include <Resources/Buffers/Buffer.h>
-#include <Resources/ExternalTextureResource.h>
-
-#include <atomic>
-#include <chrono>
-#include <mutex>
-#include <optional>
-#include <string>
-#include <utility>
 
 namespace
 {
@@ -163,8 +161,7 @@ namespace
 			CaptureBindings bindings{};
 			bindings.source = a_builder.CopySource(source);
 			for (const auto& buffer : buffers)
-				if (buffer)
-					a_builder.CopyDestination(buffer);
+				a_builder.CopyDestination(buffer);
 			return bindings;
 		}
 
@@ -182,10 +179,8 @@ namespace
 
 		static void Record(const CaptureBindings& a_bindings, const CaptureFrame& a_frame, org::PassRecordContext& a_recording)
 		{
-			if (!a_frame.shared)
-				return;
 			const auto request = a_frame.shared->runs.Take(a_recording.Run());
-			if (!request || request->buffer >= a_frame.shared->buffers.size() || !a_frame.shared->buffers[request->buffer])
+			if (!request || request->buffer >= a_frame.shared->buffers.size())
 				return;
 			rhi::BufferTextureCopyFootprint copy{};
 			copy.texture = a_recording.Resolve(a_bindings.source).GetHandle();
@@ -232,7 +227,6 @@ namespace
 		builder.Add("copy", FrameAnchors::PassKind::Copy, [a_shared, source = a_shared->source, buffers = a_shared->buffers]() -> std::shared_ptr<org::RenderPass> {
 			return source ? std::make_shared<CapturePass>(a_shared, source, buffers) : nullptr;
 		});
-		a_client.id = kClientId;
 		a_client.passes = builder.TakeOrFatal("Screenshot");
 		for (auto& pass : a_client.passes)
 			pass.atExecution = true;
@@ -357,14 +351,9 @@ namespace
 
 	void TryTake(Shared& a_shared)
 	{
-		if (!a_shared.armed)
-			return;
-		if (!CopyBuilt(a_shared))
-			return;
 		// A tap commits only while the UI stage's build holds the copy.
-		if (!FrameAnchors::Place(kClientId).built)
-			return;
-		(void)FrameAnchors::Run(FrameAnchors::Anchor::Capture);
+		if (a_shared.armed && CopyBuilt(a_shared) && FrameAnchors::Place(kClientId).built)
+			(void)FrameAnchors::Run(FrameAnchors::Anchor::Capture);
 	}
 }
 
@@ -437,16 +426,13 @@ void ScreenshotPasses::Poll()
 		return true;
 	});
 	TryTake(shared);
-	std::vector<std::shared_ptr<Request>> lost;
-	std::erase_if(state.outstanding, [&](const std::shared_ptr<Request>& a_request) {
-		if (a_request->lost)
-			lost.push_back(a_request);
-		return a_request->lost;
+	std::erase_if(state.outstanding, [](const std::shared_ptr<Request>& a_request) {
+		if (!a_request->lost)
+			return false;
+		logger::error("[ORG] Screenshot: capture {}'s source was gone before its copy; it is lost", a_request->id);
+		a_request->onPixels({});
+		return true;
 	});
-	for (const auto& request : lost) {
-		logger::error("[ORG] Screenshot: capture {}'s source was gone before its copy; it is lost", request->id);
-		request->onPixels({});
-	}
 	if (state.outstanding.empty())
 		return;
 	// Its run was submitted since, so the newest submitted point covers its copy.
@@ -456,33 +442,28 @@ void ScreenshotPasses::Poll()
 				request->point = org::host::SubmittedPoint(*host);
 				request->submitted = true;
 			}
-	std::vector<std::shared_ptr<Request>> done;
-	for (const auto& request : state.outstanding)
-		if (request->submitted && request->point.Reached())
-			done.push_back(request);
-	for (const auto& request : done) {
-		std::erase(state.outstanding, request);
-		const auto& buffer = shared.buffers[request->buffer];
+	std::erase_if(state.outstanding, [&](const std::shared_ptr<Request>& a_request) {
+		if (!a_request->submitted || !a_request->point.Reached())
+			return false;
+		const auto& buffer = shared.buffers[a_request->buffer];
 		void* mapped = nullptr;
-		if (buffer)
-			buffer->GetAPIResource().Map(&mapped);
+		buffer->GetAPIResource().Map(&mapped);
 		if (!mapped) {
-			logger::error("[ORG] Screenshot: capture {}'s readback could not be mapped; it is lost", request->id);
-			request->onPixels({});
-			continue;
+			logger::error("[ORG] Screenshot: capture {}'s readback could not be mapped; it is lost", a_request->id);
+			a_request->onPixels({});
+			return true;
 		}
-		Pixels pixels{};
-		pixels.rowPitch = request->rowPitch;
-		pixels.width = request->width;
-		pixels.height = request->height;
-		pixels.frame = request->frame;
-		const auto size = std::size_t(request->rowPitch) * request->height;
-		pixels.data = { static_cast<const std::byte*>(mapped), size };
-		pixels.hold = state.lent.emplace_back(std::make_shared<const std::shared_ptr<org::Buffer>>(buffer));
-		logger::debug("[ORG] Screenshot: capture {} read back ({}x{}, {} bytes) after {} capture points", request->id, pixels.width, pixels.height, size,
-			shared.points - request->armedAt);
-		request->onPixels(std::move(pixels));
-	}
+		const auto size = std::size_t(a_request->rowPitch) * a_request->height;
+		logger::debug("[ORG] Screenshot: capture {} read back ({}x{}, {} bytes) after {} capture points", a_request->id, a_request->width, a_request->height, size,
+			shared.points - a_request->armedAt);
+		a_request->onPixels({ .data = { static_cast<const std::byte*>(mapped), size },
+			.hold = state.lent.emplace_back(std::make_shared<const std::shared_ptr<org::Buffer>>(buffer)),
+			.rowPitch = a_request->rowPitch,
+			.width = a_request->width,
+			.height = a_request->height,
+			.frame = a_request->frame });
+		return true;
+	});
 	const auto now = std::chrono::steady_clock::now();
 	std::erase_if(state.outstanding, [&](const std::shared_ptr<Request>& a_request) {
 		if (shared.points - a_request->armedAt < kPatience || now - a_request->armedTime < kPatienceTime)
