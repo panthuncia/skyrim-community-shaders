@@ -1,46 +1,13 @@
 
-#include "Features/PhysicalSky/VolumetricCloudsPasses.h"
-#include "Features/PhysicalSky/VolumetricCloudsPassesInternal.h"
-#include "Snapshot/FrameCamera.h"
-
-#include "Features/PhysicalSky/CloudInputs.h"
-#include "Features/PhysicalSky/CloudMaps.h"
-#include "RenderGraph/FrameClock.h"
-
-#include "Buffer.h"
-#include "Deferred.h"
-#include "EnginePorts/Targets/TargetRef.h"
 #include "Features/CloudShadows.h"
-#include "Features/CloudShadows/CloudShadowsPasses.h"
-#include "Features/PhysicalSky/PhysicalSkyPasses.h"
+#include "Features/PhysicalSky/VolumetricCloudsPassesInternal.h"
 #include "Features/TerrainShadows.h"
-#include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "Globals.h"
-#include "RenderGraph/AnchorPasses.h"
-#include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/MemoryDemand.h"
-#include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/GraphResources.h"
-#include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RasterProgram.h"
-#include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
+#include "Snapshot/FrameCamera.h"
 #include "State.h"
-#include <Render/RunReadback.h>
-
-// The handle table's names, in the shader's order.
-#include "../../../features/Physical Sky/Shaders/PhysicalSky/CloudTableList.hlsli"
-
-#include <algorithm>
-#include <cstddef>
-#include <cstring>
-#include <optional>
-#include <string>
-#include <utility>
-#include <vector>
 
 namespace
 {
@@ -163,14 +130,14 @@ namespace
 	}
 
 	/** @brief Publishes a new texture when it has an id, keeps it under its name, and registers the client again. */
-	template <class Store, class Declared>
-	auto* CloudKeep(Store& a_store, Declared a_declared, std::string_view a_publishedId)
+	template <class Store, class Declared, class... More>
+	auto* CloudKeep(Store& a_store, Declared a_declared, std::string_view a_publishedId, More... a_more)
 	{
 		const auto* texture = a_declared.Get();
 		// Published once, for the session. Readers follow the versions.
 		if (!a_publishedId.empty())
 			PublishedResources::Publish(a_publishedId, *texture);
-		const auto [_, added] = a_store.emplace(texture->Name(), std::move(a_declared));
+		const auto [_, added] = a_store.emplace(texture->Name(), typename Store::mapped_type{ std::move(a_declared), a_more... });
 		if (!added)
 			RenderGraph::Fatal("Physical Sky clouds", fmt::format("{} is made twice", texture->Name()));
 		++Twins().generation;
@@ -307,14 +274,8 @@ const GraphResources::Texture2D* VolumetricCloudsPasses::MakeScreenTarget(const 
 	auto exists = MemoryDemand::ExistsFor(MemoryDemand::Use::Clouds, ExistsWhen(settings.enabled, settings.enableVolumetricClouds));
 	if (a_lightning)
 		exists = MemoryDemand::ExistsFor(MemoryDemand::Use::Lightning, std::move(exists));
-	auto declared = DeclareTexture2D(CloudTextureName(a_name, a_publishedId), RenderSized(CloudTextureDesc(a_desc)), CloudTargetOptions(a_neutral), std::move(exists));
-	const auto* texture = declared.Get();
-	if (!a_publishedId.empty())
-		PublishedResources::Publish(a_publishedId, *texture);
-	if (!Twins().screens.emplace(texture->Name(), CloudScreenTarget{ std::move(declared), a_lightning }).second)
-		Fatal(fmt::format("{} is made twice", texture->Name()));
-	++Twins().generation;
-	return texture;
+	return CloudKeep(Twins().screens,
+		DeclareTexture2D(CloudTextureName(a_name, a_publishedId), RenderSized(CloudTextureDesc(a_desc)), CloudTargetOptions(a_neutral), std::move(exists)), a_publishedId, a_lightning);
 }
 
 const GraphResources::Texture2D* VolumetricCloudsPasses::MakeTraceTarget(const D3D11_TEXTURE2D_DESC& a_desc, const char* a_name, std::uint32_t a_tile,
@@ -435,310 +396,289 @@ namespace
 		Impl::Pending& frame;
 		PhysicalSky& f;
 		const VolumetricCloudsPasses::Frame& a_frame;
-		const PhysicalSky::VolumetricCloudCB& c;
-		const bool mapMenu;
-		const CloudStormSet& storms;
-		const bool volcanic;
+		const PhysicalSky::VolumetricCloudCB& c = *a_frame.cloud;
+		const bool mapMenu = globals::state->isMapMenuOpen;
+		const CloudStormSet& storms = f.cloudPlacement.Storms();
+		const bool volcanic = storms.VolcanicOnly();
 
-		/** @brief Puts the frame's values into the latch. */
-		void PutLatch(const CloudShadowLight& light);
-		/** @brief Opens the shadow volume pass's dispatches. */
-		void StageShadowVolume();
-		/** @brief Opens the voxel lighting and the ambient SH. @return Whether the ambient transport runs this frame. */
-		bool StageVoxelLightingAndSH();
-		/** @brief Opens the middle bounds, the upper sun depth and the height bounds when their inputs changed. */
-		void StageBounds();
-		/** @brief Opens one cascade of the ambient transport, or resets the field when it is off. */
-		void StageAmbientTransport(bool ambient);
-		/** @brief Opens the main view, or the map menu clears. */
-		void StageMainView();
-		/** @brief Opens the lightning composite, the cubemap and the history copies. */
-		void StageCompositeAndCube();
-		/** @brief Updates the feature's history state for the next frame. */
-		void FinishHistory();
+		void PutLatch(const CloudShadowLight& light)
+		{
+			// The latch's per-frame values.
+			auto cloud = c;
+			if (cloud.stormCount > kMaxLatchStorms || cloud.voxelCount > kMaxLatchVoxels || cloud.localNdfAltitude.w > float(kMaxLatchWeights)) {
+				static bool logged = false;
+				if (!std::exchange(logged, true))
+					logger::warn("[ORG] Physical Sky clouds: more storms ({}), voxel clouds ({}) or local layers ({}) than the latch holds; the rest are left out",
+						cloud.stormCount, cloud.voxelCount, cloud.localNdfAltitude.w);
+				cloud.stormCount = std::min(cloud.stormCount, kMaxLatchStorms);
+				cloud.voxelCount = std::min(cloud.voxelCount, kMaxLatchVoxels);
+				cloud.localNdfAltitude.w = std::min(cloud.localNdfAltitude.w, float(kMaxLatchWeights));
+			}
+			Impl::Put(frame, kCloudOffset, cloud);
+			Impl::Put(frame, kShadowLightOffset, light);
+			const auto& instances = storms.active;
+			const auto stormCount = std::min<std::size_t>(instances.size(), kMaxLatchStorms);
+			std::memcpy(frame.latch.data() + kStormsOffset, instances.data(), stormCount * sizeof(CloudStormData));
+			if (instances.size() == 1)
+				Impl::Put(frame, kSingleStormOffset, instances.front());
+			const auto& weights = f.cloudPlacement.Local().layerWeights;
+			std::memcpy(frame.latch.data() + kWeightsOffset, weights.data(), std::min<std::size_t>(weights.size(), kMaxLatchWeights) * sizeof(float4));
+			const auto& voxels = f.cloudPlacement.Voxels().active;
+			std::memcpy(frame.latch.data() + kVoxelsOffset, voxels.data(), std::min<std::size_t>(voxels.size(), kMaxLatchVoxels) * sizeof(VoxelCloudData));
+			const auto& channel = f.lightning.Channel();
+			std::memcpy(frame.latch.data() + kSegmentsOffset, channel.data(), std::min<std::size_t>(channel.size(), SkyLightning::kMaxSegments) * sizeof(SkyLightning::Segment));
+		}
+
+		void StageShadowVolume()
+		{
+			constexpr auto W = PhysicalSky::kShadowVolW, H = PhysicalSky::kShadowVolH, D = PhysicalSky::kShadowVolD;
+			const float shadowRangeGu = f.settings.shadowVolumeRange / Util::Units::GAME_UNIT_TO_KM;
+			const float shadowThicknessGu = std::max(c.shadowVolumeTop - c.shadowVolumeBottom, 1.f);
+			float3 ray = { -c.dirlightDir.x, -c.dirlightDir.y, -c.dirlightDir.z };
+			ray.x *= W / shadowRangeGu;
+			ray.y *= H / shadowRangeGu;
+			ray.z *= D / shadowThicknessGu;
+			const float largest = std::max({ std::abs(ray.x), std::abs(ray.y), std::abs(ray.z) });
+			const bool horizontal = std::abs(ray.x) == largest || std::abs(ray.y) == largest;
+			const bool serialColumns = !a_frame.voxelActive && c.stormCount == 0u && (!horizontal || c.middleLayer.z > 0.f);
+			const bool local = c.localNdfAltitude.z > 0.f;  // InLocalNdf's test
+			const std::uint32_t entry = a_frame.voxelActive ? kShadowVoxel :
+			                            c.stormCount == 0u  ? (serialColumns ? (local ? kShadowColumns : kShadowColumnsNoLocal) : (local ? kShadowWeather : kShadowWeatherNoLocal)) :
+			                            volcanic            ? kShadowVolcanic :
+			                                                  kShadowVolume;
+			std::array<std::uint32_t, 3> groups{};
+			if (serialColumns) {
+				const std::uint32_t columnsY = horizontal ? D : H;
+				groups = { (W + 7u) / 8u, (columnsY + 7u) / 8u, 1u };
+			} else if (horizontal) {
+				groups = { W, D, 1u };
+			} else {
+				constexpr std::uint32_t columnsPerGroup = W / D;
+				groups = { W / columnsPerGroup, H, 1u };
+			}
+			// Commit opens the march at half rate. A new place, direction, range or variant marches at once.
+			const float cellSize = shadowRangeGu / W;  // Mirrors CloudShadowVolume::GridCenter (W == H)
+			static_assert(W == H);
+			frame.shadowMarch.emplace(entry, groups);
+			frame.shadowKey = {
+				.cellX = static_cast<std::int64_t>(std::floor(a_frame.camera.x / cellSize)),
+				.cellY = static_cast<std::int64_t>(std::floor(a_frame.camera.y / cellSize)),
+				// Same x, then y, then z tie-break as renderShadowColumns and renderShadowVolume.
+				.axis = std::abs(ray.x) == largest ? 0u : (std::abs(ray.y) == largest ? 1u : 2u),
+				.bottom = c.shadowVolumeBottom,
+				.top = c.shadowVolumeTop,
+				.range = shadowRangeGu,
+				.entry = entry,
+			};
+			frame.shadowIncrement = ray / largest;
+			frame.shadowRebuild = !f.volMainHistoryValid;
+			state.Open(frame, kShadowHistoryCopy, 1);
+			state.Open(frame, kShadowResample, (W + 7u) / 8u, (H + 7u) / 8u, (D + 3u) / 4u);
+			const std::uint32_t mean = a_frame.voxelActive ? kShadowMeanVoxel : (c.stormCount == 0u ? kShadowMeanWeather : (volcanic ? kShadowMeanVolcanic : kShadowMean));
+			state.Open(frame, mean, 1, PhysicalSky::kShadowMeanHeights);
+		}
+
+		bool StageVoxelLightingAndSH()
+		{
+			// The main view and cubemap pass.
+			// The lighting cache is built only into the target the adopted registration binds. A registration without it (the cache is
+			// made with the placements, a revision before the graph registers it) or with an older one leaves the cache to build again.
+			const auto adoptedKey = state.client.Adopted();
+			// The volumes count too: a reload or another asset in a slot can bring new ones for the same cache and placements.
+			VoxelLightingMaps maps;
+			if (adoptedKey) {
+				const auto& inputs = adoptedKey->observed.inputs;
+				maps = { inputs.voxelLighting, inputs.voxelModeling, inputs.voxelDistance };
+			}
+			if (maps != state.voxelLightingMaps) {
+				state.voxelLightingMaps = maps;
+				f.voxelCloudManager.InvalidateLighting();
+			}
+			if (a_frame.voxelActive && maps.lighting)
+				if (const auto update = f.voxelCloudManager.PlanLighting(f.cloudPlacement.Voxels(), c.dirlightDir)) {
+					Impl::Put(frame, kVoxelUpdateOffset, std::array<std::uint32_t, 4>{ (*update)[0], (*update)[1], 0u, 0u });
+					state.Open(frame, kVoxelLighting, 64, 64, ((*update)[1] + 3u) / 4u);
+				}
+			state.Open(frame, kAmbientSH, 8);
+			state.Open(frame, kAmbientReduce, 1);
+			const bool ambient = !f.settings.cloudAmbientSHOnly && c.ambientStrength > 0.f && (c.msAlbedo > 0.f || c.stormCount > 0u);
+			if (ambient)
+				state.Open(frame, kAmbientLighting, 1, 5);
+			return ambient;
+		}
+
+		void StageBounds()
+		{
+			// A newly adopted registration can bind other maps or another adjustment LUT, which the bounds do not describe yet.
+			if (const auto registration = state.client.Adopted(); registration != state.boundsRegistration) {
+				state.boundsRegistration = registration;
+				f.middleBoundsDirty = f.cloudHeightBoundsDirty = true;
+			}
+			// The middle weather map is made on the graph, maybe frames after the manager's update. Its bounds are built again in the
+			// run after each committed update, so they never keep a map the update had not written yet.
+			if (const auto middleCommits = CloudMaps::Get().Committed("middle"); middleCommits != state.middleCommits) {
+				state.middleCommits = middleCommits;
+				f.middleBoundsDirty = true;
+			}
+			if (std::exchange(f.middleBoundsDirty, false))
+				state.middleBoundsShot.Request();
+			if (c.middleLayer.z > 0.f && state.middleBoundsShot.Due()) {
+				frame.middleBounds = true;
+				state.Open(frame, kMiddleBounds, PhysicalSky::kMiddleBoundsSize, PhysicalSky::kMiddleBoundsSize);
+				for (std::uint32_t mip = 1; mip < PhysicalSky::kMiddleBoundsLevels; ++mip) {
+					const auto groups = ((PhysicalSky::kMiddleBoundsSize >> mip) + 7u) / 8u;
+					state.Open(frame, kMiddleBounds + mip, groups, groups);
+				}
+			}
+			if (c.middleLayer.z > 0.f || a_frame.renderCirrus)
+				state.Open(frame, kUpperSunDepth, 32, 32);
+			// The height bounds read the NDF maps and the noise LUTs, which the graph also makes frames after their updates.
+			if (const auto& maps = CloudMaps::Get(); maps.Committed("ndf") + maps.Committed("noise") != state.ndfCommits) {
+				state.ndfCommits = maps.Committed("ndf") + maps.Committed("noise");
+				f.cloudHeightBoundsDirty = true;
+			}
+			if (std::exchange(f.cloudHeightBoundsDirty, false) || !f.volMainHistoryValid)
+				state.heightBoundsShot.Request();
+			if (state.heightBoundsShot.Due()) {
+				frame.heightBounds = true;
+				state.Open(frame, kHeightBounds, 16, 16);
+				state.Open(frame, kHeightBoundsReduce, 1);
+			}
+		}
+
+		void StageAmbientTransport(bool ambient)
+		{
+			if (ambient) {
+				const bool resetField = !f.cloudAmbientValid;
+				if (resetField) {
+					state.Open(frame, kAmbientReset, 1);
+					f.cloudAmbientIterations.fill(0);
+					f.cloudAmbientUpdateIndex = 0;
+					f.cloudAmbientValid = true;
+				}
+				static constexpr std::uint32_t schedule[] = { 0, 1, 0, 2, 0, 3 };
+				const std::uint32_t cascade = schedule[f.cloudAmbientUpdateIndex++ % std::size(schedule)];
+				const std::uint32_t width = cascade == 0 ? PhysicalSky::kCloudAmbientVolumeWidth : PhysicalSky::kCloudAmbientVolumeWidth / 2;
+				const std::uint32_t depth = width / 2;
+				const PhysicalSky::CloudAmbientVolumeCB volume{
+					.phase = a_frame.ambientPhase,
+					.cascade = cascade,
+					.width = width,
+					.reset = resetField ? 1u : 0u,
+					.iterations = ++f.cloudAmbientIterations[cascade]
+				};
+				Impl::Put(frame, kAmbientOffset, volume);
+				state.Open(frame, kAmbientBoundary, 1, 5);
+				const std::uint32_t density = a_frame.voxelActive ? kAmbientDensityVoxel : (volcanic ? kAmbientDensityVolcanic : kAmbientDensity);
+				state.Open(frame, density, width / 4, width / 4, depth / 4);
+				state.Open(frame, cascade == 0 ? kAmbientSweep : kAmbientSweepFar, 2 * width, 2 * width, 26);
+				state.Open(frame, kAmbientProject + cascade, width / 4, width / 4, depth / 4);
+				state.Open(frame, kAmbientSourceCopy + cascade, 1);
+				state.Open(frame, kAmbientLayoutIn, 1);
+				state.Open(frame, kAmbientLayout, 1);
+				state.Open(frame, kAmbientLayoutOut, 1);
+				constexpr std::uint32_t nearViewGroups = (PhysicalSky::kCloudAmbientVolumeWidth / 4) * (PhysicalSky::kCloudAmbientVolumeWidth / 4) * (PhysicalSky::kCloudAmbientVolumeDepth / 4);
+				constexpr std::uint32_t farViewGroups = nearViewGroups / 8;
+				state.Open(frame, kAmbientView, nearViewGroups + (PhysicalSky::kCloudAmbientCascadeCount - 1) * farViewGroups);
+			} else {
+				f.cloudAmbientValid = false;
+				// The SH-only main ray still reads the phase from the ambient constants.
+				Impl::Put(frame, kAmbientOffset, PhysicalSky::CloudAmbientVolumeCB{ .phase = a_frame.ambientPhase });
+			}
+		}
+
+		void StageMainView()
+		{
+			const auto lowW = a_frame.lowW, lowH = a_frame.lowH;
+			const auto voxelRect = f.cloudPlacement.Voxels().ScreenRect(c.bottomZ, lowW, lowH);
+			const bool voxelVisible = !voxelRect.Empty() && !mapMenu;
+			f.lightning.QuerySource();
+			if (!mapMenu) {
+				const PhysicalSky::CloudBoundaryCB boundary = {
+					.gridOriginSpacing = { a_frame.boundaryOrigin.x, a_frame.boundaryOrigin.y, a_frame.boundarySpacing.x, a_frame.boundarySpacing.y },
+					.fieldFrequencyWind = { c.lowNdfFrequency.x, c.lowNdfFrequency.y, a_frame.noiseWindOffset.x, a_frame.noiseWindOffset.y },
+					.shearAltitude = { c.cloudShapeShear.x, c.cloudShapeShear.y, c.lowCloudBaseAltitude, c.lowCloudTopAltitude },
+					.evolution = c.cloudEvolution,
+					.frameDimensions = { a_frame.textureDim.x, a_frame.textureDim.y, static_cast<float>(lowW), static_cast<float>(lowH) },
+					.cloudCurvatureRadius = c.cloudCurvatureRadius,
+					.bottomZ = c.bottomZ,
+					.gridCellCount = PhysicalSky::kCloudBoundaryCells,
+					.cloudFrameIndex = f.volFrameIndex,
+					.localRect = c.localNdfRect,
+					.localAltitude = c.localNdfAltitude,
+					.traceScale = c.cloudTraceScale
+				};
+				Impl::Put(frame, kBoundaryOffset, boundary);
+				frame.boundary = true;
+
+				const auto stormRect = c.stormCount ? storms.ScreenRect(c.bottomZ, lowW, lowH, { c.lowCloudTraceBottomAltitude, c.lowCloudTraceTopAltitude }, c.cloudCurvatureRadius) :
+				                                      Util::ScreenRect{};
+				const bool stormVisible = !stormRect.Empty();
+				Impl::Put(frame, kStormRectOffset, stormRect);
+				if (stormVisible)
+					state.Open(frame, kStormTiles, (lowW + 63u) / 64u, (lowH + 63u) / 64u);
+				// Ordinary pixels keep the storm-free shader; with a storm in view it skips the storm's tiles.
+				const bool weather = c.localNdfAltitude.z <= 0.f;
+				const std::uint32_t ordinary = weather ? (stormVisible ? kMainWeatherTiles : kMainWeather) : (stormVisible ? kMainWithoutStormTiles : kMainWithoutStorm);
+				state.Open(frame, ordinary, (lowW + 7u) / 8u, (lowH + 3u) / 4u);
+				if (stormVisible) {
+					const bool single = volcanic && storms.Count() == 1;
+					const std::uint32_t groupWidth = volcanic ? 16u : 8u;
+					const std::uint32_t groupHeight = volcanic && !single ? 4u : 8u;
+					state.Open(frame, single ? kMainSingleVolcanic : (volcanic ? kMainVolcanic : kMainStorm), (stormRect.Width() + groupWidth - 1u) / groupWidth,
+						(stormRect.Height() + groupHeight - 1u) / groupHeight);
+				}
+				if (voxelVisible) {
+					Impl::Put(frame, kVoxelRectOffset, voxelRect);
+					state.Open(frame, f.cloudPlacement.Voxels().Count() == 1 ? kVoxelViewSingle : kVoxelView, (lowW + 7u) / 8u, (lowH + 7u) / 8u);
+					state.Open(frame, kVoxelCopy, 1);
+				}
+				if (c.middleLayer.z > 0.f || a_frame.renderCirrus) {
+					// Below the middle layer, opaque foreground can hide whole tiles.
+					const bool classify = c.middleLayer.z > 0.f && a_frame.camera.z - c.bottomZ < c.middleLayer.x;
+					if (classify)
+						state.Open(frame, kUpperTiles, (lowW + 7u) / 8u, (lowH + 7u) / 8u);
+					state.Open(frame, classify ? kUpperViewTiles : kUpperView, (lowW + 7u) / 8u, (lowH + 7u) / 8u);
+					state.Open(frame, kUpperCopy, 1);
+				}
+				const bool fast = f.settings.cloudFastReconstruction;
+				state.Open(frame, fast ? kReprojectFast : kReproject, (a_frame.renderW + 7u) >> 3, (a_frame.renderH + 7u) >> 3);
+				const int blurRadius = std::clamp(f.settings.cloudBlurRadius, 0, 2);
+				if (blurRadius == 0)
+					state.Open(frame, kFilterCopy, 1);
+				else
+					state.Open(frame, blurRadius == 1 ? kFilter : (fast ? kFilterWideFast : kFilterWide), (a_frame.renderW + 7u) >> 3, (a_frame.renderH + 7u) >> 3);
+			} else {
+				state.Open(frame, kMapMenuClear, 1);
+			}
+		}
+
+		void StageCompositeAndCube()
+		{
+			if (!mapMenu && f.cbData.lightningColorIntensity.w > 0.f)
+				state.Open(frame, kLightningComposite, (a_frame.renderW + 7u) / 8u, (a_frame.renderH + 7u) / 8u);
+			state.Open(frame, a_frame.voxelActive ? kCubeVoxel : (volcanic ? kCubeVolcanic : kCube), PhysicalSky::kVolCubeSize / 4u, PhysicalSky::kVolCubeSize / 4u, 6);
+			state.Open(frame, kCubeUpper, PhysicalSky::kVolCubeSize / 4u, PhysicalSky::kVolCubeSize / 4u, 6);
+			state.Open(frame, kCubeReproject, (PhysicalSky::kVolCubeSize + 7u) >> 3, (PhysicalSky::kVolCubeSize + 7u) >> 3, 6);
+			if (f.lightning.HasSource())
+				state.Open(frame, kLightningCube, (PhysicalSky::kVolCubeSize + 7u) / 8u, (PhysicalSky::kVolCubeSize + 7u) / 8u, 6);
+			state.Open(frame, kHistories, 1);
+		}
+
+		void FinishHistory()
+		{
+			f.lightning.CloudFrameComplete(f.volMainHistoryValid && !mapMenu);
+			f.volMainHistoryValid = true;
+			f.volHistoryWind = f.volWind;
+			f.cloudStormManager.Storms().CommitMotion();
+			f.cloudPlacement.CommitMotion();
+			f.volHistoryViewProj = Snapshot::FrameCamera::Main().GetCameraViewProj();
+			f.volHistoryCamera = a_frame.camera;
+			f.volHistoryCurvatureRadius = c.cloudCurvatureRadius;
+			f.volHistoryFrameDim = mapMenu ? float2{} : a_frame.frameDim;
+			++f.volFrameIndex;
+		}
 	};
-}
-
-void CloudFrameStager::PutLatch(const CloudShadowLight& light)
-{
-	// The latch's per-frame values.
-	{
-		auto cloud = c;
-		if (cloud.stormCount > kMaxLatchStorms || cloud.voxelCount > kMaxLatchVoxels || cloud.localNdfAltitude.w > float(kMaxLatchWeights)) {
-			static bool logged = false;
-			if (!std::exchange(logged, true))
-				logger::warn("[ORG] Physical Sky clouds: more storms ({}), voxel clouds ({}) or local layers ({}) than the latch holds; the rest are left out",
-					cloud.stormCount, cloud.voxelCount, cloud.localNdfAltitude.w);
-			cloud.stormCount = std::min(cloud.stormCount, kMaxLatchStorms);
-			cloud.voxelCount = std::min(cloud.voxelCount, kMaxLatchVoxels);
-			cloud.localNdfAltitude.w = std::min(cloud.localNdfAltitude.w, float(kMaxLatchWeights));
-		}
-		Impl::Put(frame, kCloudOffset, cloud);
-		Impl::Put(frame, kShadowLightOffset, light);
-		const auto& instances = storms.active;
-		const auto stormCount = std::min<std::size_t>(instances.size(), kMaxLatchStorms);
-		std::memcpy(frame.latch.data() + kStormsOffset, instances.data(), stormCount * sizeof(CloudStormData));
-		if (instances.size() == 1)
-			Impl::Put(frame, kSingleStormOffset, instances.front());
-		const auto& weights = f.cloudPlacement.Local().layerWeights;
-		std::memcpy(frame.latch.data() + kWeightsOffset, weights.data(), std::min<std::size_t>(weights.size(), kMaxLatchWeights) * sizeof(float4));
-		const auto& voxels = f.cloudPlacement.Voxels().active;
-		std::memcpy(frame.latch.data() + kVoxelsOffset, voxels.data(), std::min<std::size_t>(voxels.size(), kMaxLatchVoxels) * sizeof(VoxelCloudData));
-		const auto& channel = f.lightning.Channel();
-		std::memcpy(frame.latch.data() + kSegmentsOffset, channel.data(), std::min<std::size_t>(channel.size(), SkyLightning::kMaxSegments) * sizeof(SkyLightning::Segment));
-	}
-}
-
-void CloudFrameStager::StageShadowVolume()
-{
-	{
-		constexpr auto W = PhysicalSky::kShadowVolW, H = PhysicalSky::kShadowVolH, D = PhysicalSky::kShadowVolD;
-		const float shadowRangeGu = f.settings.shadowVolumeRange / Util::Units::GAME_UNIT_TO_KM;
-		const float shadowThicknessGu = std::max(c.shadowVolumeTop - c.shadowVolumeBottom, 1.f);
-		float3 ray = { -c.dirlightDir.x, -c.dirlightDir.y, -c.dirlightDir.z };
-		ray.x *= W / shadowRangeGu;
-		ray.y *= H / shadowRangeGu;
-		ray.z *= D / shadowThicknessGu;
-		const float largest = std::max({ std::abs(ray.x), std::abs(ray.y), std::abs(ray.z) });
-		const bool horizontal = std::abs(ray.x) == largest || std::abs(ray.y) == largest;
-		const bool serialColumns = !a_frame.voxelActive && c.stormCount == 0u && (!horizontal || c.middleLayer.z > 0.f);
-		const bool local = c.localNdfAltitude.z > 0.f;  // InLocalNdf's test
-		const std::uint32_t entry = a_frame.voxelActive ? kShadowVoxel :
-		                            c.stormCount == 0u  ? (serialColumns ? (local ? kShadowColumns : kShadowColumnsNoLocal) : (local ? kShadowWeather : kShadowWeatherNoLocal)) :
-		                            volcanic            ? kShadowVolcanic :
-		                                                  kShadowVolume;
-		std::array<std::uint32_t, 3> groups{};
-		if (serialColumns) {
-			const std::uint32_t columnsY = horizontal ? D : H;
-			groups = { (W + 7u) / 8u, (columnsY + 7u) / 8u, 1u };
-		} else if (horizontal) {
-			groups = { W, D, 1u };
-		} else {
-			constexpr std::uint32_t columnsPerGroup = W / D;
-			groups = { W / columnsPerGroup, H, 1u };
-		}
-		// Commit opens the march at half rate. A new place, direction, range or variant marches at once.
-		const float cellSize = shadowRangeGu / W;  // Mirrors CloudShadowVolume::GridCenter (W == H)
-		static_assert(W == H);
-		frame.shadowMarch.emplace(entry, groups);
-		frame.shadowKey = {
-			.cellX = static_cast<std::int64_t>(std::floor(a_frame.camera.x / cellSize)),
-			.cellY = static_cast<std::int64_t>(std::floor(a_frame.camera.y / cellSize)),
-			// Same x, then y, then z tie-break as renderShadowColumns and renderShadowVolume.
-			.axis = std::abs(ray.x) == largest ? 0u : (std::abs(ray.y) == largest ? 1u : 2u),
-			.bottom = c.shadowVolumeBottom,
-			.top = c.shadowVolumeTop,
-			.range = shadowRangeGu,
-			.entry = entry,
-		};
-		frame.shadowIncrement = ray / largest;
-		frame.shadowRebuild = !f.volMainHistoryValid;
-		state.Open(frame, kShadowHistoryCopy, 1);
-		state.Open(frame, kShadowResample, (W + 7u) / 8u, (H + 7u) / 8u, (D + 3u) / 4u);
-		const std::uint32_t mean = a_frame.voxelActive ? kShadowMeanVoxel : (c.stormCount == 0u ? kShadowMeanWeather : (volcanic ? kShadowMeanVolcanic : kShadowMean));
-		state.Open(frame, mean, 1, PhysicalSky::kShadowMeanHeights);
-	}
-}
-
-bool CloudFrameStager::StageVoxelLightingAndSH()
-{
-	// The main view and cubemap pass.
-	// The lighting cache is built only into the target the adopted registration binds. A registration without it (the cache is
-	// made with the placements, a revision before the graph registers it) or with an older one leaves the cache to build again.
-	const auto adoptedKey = state.client.Adopted();
-	// The volumes count too: a reload or another asset in a slot can bring new ones for the same cache and placements.
-	VoxelLightingMaps maps;
-	if (adoptedKey) {
-		const auto& inputs = adoptedKey->observed.inputs;
-		maps = { inputs.voxelLighting, inputs.voxelModeling, inputs.voxelDistance };
-	}
-	if (maps != state.voxelLightingMaps) {
-		state.voxelLightingMaps = maps;
-		f.voxelCloudManager.InvalidateLighting();
-	}
-	if (a_frame.voxelActive && maps.lighting)
-		if (const auto update = f.voxelCloudManager.PlanLighting(f.cloudPlacement.Voxels(), c.dirlightDir)) {
-			Impl::Put(frame, kVoxelUpdateOffset, std::array<std::uint32_t, 4>{ (*update)[0], (*update)[1], 0u, 0u });
-			state.Open(frame, kVoxelLighting, 64, 64, ((*update)[1] + 3u) / 4u);
-		}
-	state.Open(frame, kAmbientSH, 8);
-	state.Open(frame, kAmbientReduce, 1);
-	const bool ambient = !f.settings.cloudAmbientSHOnly && c.ambientStrength > 0.f && (c.msAlbedo > 0.f || c.stormCount > 0u);
-	if (ambient)
-		state.Open(frame, kAmbientLighting, 1, 5);
-	return ambient;
-}
-
-void CloudFrameStager::StageBounds()
-{
-	// A newly adopted registration can bind other maps or another adjustment LUT, which the bounds do not describe yet.
-	if (const auto registration = state.client.Adopted(); registration != state.boundsRegistration) {
-		state.boundsRegistration = registration;
-		f.middleBoundsDirty = f.cloudHeightBoundsDirty = true;
-	}
-	// The middle weather map is made on the graph, maybe frames after the manager's update. Its bounds are built again in the
-	// run after each committed update, so they never keep a map the update had not written yet.
-	if (const auto middleCommits = CloudMaps::Get().Committed("middle"); middleCommits != state.middleCommits) {
-		state.middleCommits = middleCommits;
-		f.middleBoundsDirty = true;
-	}
-	if (std::exchange(f.middleBoundsDirty, false))
-		state.middleBoundsShot.Request();
-	if (c.middleLayer.z > 0.f && state.middleBoundsShot.Due()) {
-		frame.middleBounds = true;
-		state.Open(frame, kMiddleBounds, PhysicalSky::kMiddleBoundsSize, PhysicalSky::kMiddleBoundsSize);
-		for (std::uint32_t mip = 1; mip < PhysicalSky::kMiddleBoundsLevels; ++mip) {
-			const auto groups = ((PhysicalSky::kMiddleBoundsSize >> mip) + 7u) / 8u;
-			state.Open(frame, kMiddleBounds + mip, groups, groups);
-		}
-	}
-	if (c.middleLayer.z > 0.f || a_frame.renderCirrus)
-		state.Open(frame, kUpperSunDepth, 32, 32);
-	// The height bounds read the NDF maps and the noise LUTs, which the graph also makes frames after their updates.
-	if (const auto& maps = CloudMaps::Get(); maps.Committed("ndf") + maps.Committed("noise") != state.ndfCommits) {
-		state.ndfCommits = maps.Committed("ndf") + maps.Committed("noise");
-		f.cloudHeightBoundsDirty = true;
-	}
-	if (std::exchange(f.cloudHeightBoundsDirty, false) || !f.volMainHistoryValid)
-		state.heightBoundsShot.Request();
-	if (state.heightBoundsShot.Due()) {
-		frame.heightBounds = true;
-		state.Open(frame, kHeightBounds, 16, 16);
-		state.Open(frame, kHeightBoundsReduce, 1);
-	}
-}
-
-void CloudFrameStager::StageAmbientTransport(bool ambient)
-{
-	if (ambient) {
-		const bool resetField = !f.cloudAmbientValid;
-		if (resetField) {
-			state.Open(frame, kAmbientReset, 1);
-			f.cloudAmbientIterations.fill(0);
-			f.cloudAmbientUpdateIndex = 0;
-			f.cloudAmbientValid = true;
-		}
-		static constexpr std::uint32_t schedule[] = { 0, 1, 0, 2, 0, 3 };
-		const std::uint32_t cascade = schedule[f.cloudAmbientUpdateIndex++ % std::size(schedule)];
-		const std::uint32_t width = cascade == 0 ? PhysicalSky::kCloudAmbientVolumeWidth : PhysicalSky::kCloudAmbientVolumeWidth / 2;
-		const std::uint32_t depth = width / 2;
-		const PhysicalSky::CloudAmbientVolumeCB volume{
-			.phase = a_frame.ambientPhase,
-			.cascade = cascade,
-			.width = width,
-			.reset = resetField ? 1u : 0u,
-			.iterations = ++f.cloudAmbientIterations[cascade]
-		};
-		Impl::Put(frame, kAmbientOffset, volume);
-		state.Open(frame, kAmbientBoundary, 1, 5);
-		const std::uint32_t density = a_frame.voxelActive ? kAmbientDensityVoxel : (volcanic ? kAmbientDensityVolcanic : kAmbientDensity);
-		state.Open(frame, density, width / 4, width / 4, depth / 4);
-		state.Open(frame, cascade == 0 ? kAmbientSweep : kAmbientSweepFar, 2 * width, 2 * width, 26);
-		state.Open(frame, kAmbientProject + cascade, width / 4, width / 4, depth / 4);
-		state.Open(frame, kAmbientSourceCopy + cascade, 1);
-		state.Open(frame, kAmbientLayoutIn, 1);
-		state.Open(frame, kAmbientLayout, 1);
-		state.Open(frame, kAmbientLayoutOut, 1);
-		constexpr std::uint32_t nearViewGroups = (PhysicalSky::kCloudAmbientVolumeWidth / 4) * (PhysicalSky::kCloudAmbientVolumeWidth / 4) * (PhysicalSky::kCloudAmbientVolumeDepth / 4);
-		constexpr std::uint32_t farViewGroups = nearViewGroups / 8;
-		state.Open(frame, kAmbientView, nearViewGroups + (PhysicalSky::kCloudAmbientCascadeCount - 1) * farViewGroups);
-	} else {
-		f.cloudAmbientValid = false;
-		// The SH-only main ray still reads the phase from the ambient constants.
-		Impl::Put(frame, kAmbientOffset, PhysicalSky::CloudAmbientVolumeCB{ .phase = a_frame.ambientPhase });
-	}
-}
-
-void CloudFrameStager::StageMainView()
-{
-	const auto lowW = a_frame.lowW, lowH = a_frame.lowH;
-	const auto voxelRect = f.cloudPlacement.Voxels().ScreenRect(c.bottomZ, lowW, lowH);
-	const bool voxelVisible = !voxelRect.Empty() && !mapMenu;
-	f.lightning.QuerySource();
-	if (!mapMenu) {
-		const PhysicalSky::CloudBoundaryCB boundary = {
-			.gridOriginSpacing = { a_frame.boundaryOrigin.x, a_frame.boundaryOrigin.y, a_frame.boundarySpacing.x, a_frame.boundarySpacing.y },
-			.fieldFrequencyWind = { c.lowNdfFrequency.x, c.lowNdfFrequency.y, a_frame.noiseWindOffset.x, a_frame.noiseWindOffset.y },
-			.shearAltitude = { c.cloudShapeShear.x, c.cloudShapeShear.y, c.lowCloudBaseAltitude, c.lowCloudTopAltitude },
-			.evolution = c.cloudEvolution,
-			.frameDimensions = { a_frame.textureDim.x, a_frame.textureDim.y, static_cast<float>(lowW), static_cast<float>(lowH) },
-			.cloudCurvatureRadius = c.cloudCurvatureRadius,
-			.bottomZ = c.bottomZ,
-			.gridCellCount = PhysicalSky::kCloudBoundaryCells,
-			.cloudFrameIndex = f.volFrameIndex,
-			.localRect = c.localNdfRect,
-			.localAltitude = c.localNdfAltitude,
-			.traceScale = c.cloudTraceScale
-		};
-		Impl::Put(frame, kBoundaryOffset, boundary);
-		frame.boundary = true;
-
-		const auto stormRect = c.stormCount ? storms.ScreenRect(c.bottomZ, lowW, lowH, { c.lowCloudTraceBottomAltitude, c.lowCloudTraceTopAltitude }, c.cloudCurvatureRadius) :
-		                                      Util::ScreenRect{};
-		const bool stormVisible = !stormRect.Empty();
-		Impl::Put(frame, kStormRectOffset, stormRect);
-		if (stormVisible)
-			state.Open(frame, kStormTiles, (lowW + 63u) / 64u, (lowH + 63u) / 64u);
-		// Ordinary pixels keep the storm-free shader; with a storm in view it skips the storm's tiles.
-		const bool weather = c.localNdfAltitude.z <= 0.f;
-		const std::uint32_t ordinary = weather ? (stormVisible ? kMainWeatherTiles : kMainWeather) : (stormVisible ? kMainWithoutStormTiles : kMainWithoutStorm);
-		state.Open(frame, ordinary, (lowW + 7u) / 8u, (lowH + 3u) / 4u);
-		if (stormVisible) {
-			const bool single = volcanic && storms.Count() == 1;
-			const std::uint32_t groupWidth = volcanic ? 16u : 8u;
-			const std::uint32_t groupHeight = volcanic && !single ? 4u : 8u;
-			state.Open(frame, single ? kMainSingleVolcanic : (volcanic ? kMainVolcanic : kMainStorm), (stormRect.Width() + groupWidth - 1u) / groupWidth,
-				(stormRect.Height() + groupHeight - 1u) / groupHeight);
-		}
-		if (voxelVisible) {
-			Impl::Put(frame, kVoxelRectOffset, voxelRect);
-			state.Open(frame, f.cloudPlacement.Voxels().Count() == 1 ? kVoxelViewSingle : kVoxelView, (lowW + 7u) / 8u, (lowH + 7u) / 8u);
-			state.Open(frame, kVoxelCopy, 1);
-		}
-		if (c.middleLayer.z > 0.f || a_frame.renderCirrus) {
-			// Below the middle layer, opaque foreground can hide whole tiles.
-			const bool classify = c.middleLayer.z > 0.f && a_frame.camera.z - c.bottomZ < c.middleLayer.x;
-			if (classify)
-				state.Open(frame, kUpperTiles, (lowW + 7u) / 8u, (lowH + 7u) / 8u);
-			state.Open(frame, classify ? kUpperViewTiles : kUpperView, (lowW + 7u) / 8u, (lowH + 7u) / 8u);
-			state.Open(frame, kUpperCopy, 1);
-		}
-		const bool fast = f.settings.cloudFastReconstruction;
-		state.Open(frame, fast ? kReprojectFast : kReproject, (a_frame.renderW + 7u) >> 3, (a_frame.renderH + 7u) >> 3);
-		const int blurRadius = std::clamp(f.settings.cloudBlurRadius, 0, 2);
-		if (blurRadius == 0)
-			state.Open(frame, kFilterCopy, 1);
-		else
-			state.Open(frame, blurRadius == 1 ? kFilter : (fast ? kFilterWideFast : kFilterWide), (a_frame.renderW + 7u) >> 3, (a_frame.renderH + 7u) >> 3);
-	} else {
-		state.Open(frame, kMapMenuClear, 1);
-	}
-}
-
-void CloudFrameStager::StageCompositeAndCube()
-{
-	if (!mapMenu && f.cbData.lightningColorIntensity.w > 0.f)
-		state.Open(frame, kLightningComposite, (a_frame.renderW + 7u) / 8u, (a_frame.renderH + 7u) / 8u);
-	state.Open(frame, a_frame.voxelActive ? kCubeVoxel : (volcanic ? kCubeVolcanic : kCube), PhysicalSky::kVolCubeSize / 4u, PhysicalSky::kVolCubeSize / 4u, 6);
-	state.Open(frame, kCubeUpper, PhysicalSky::kVolCubeSize / 4u, PhysicalSky::kVolCubeSize / 4u, 6);
-	state.Open(frame, kCubeReproject, (PhysicalSky::kVolCubeSize + 7u) >> 3, (PhysicalSky::kVolCubeSize + 7u) >> 3, 6);
-	if (f.lightning.HasSource())
-		state.Open(frame, kLightningCube, (PhysicalSky::kVolCubeSize + 7u) / 8u, (PhysicalSky::kVolCubeSize + 7u) / 8u, 6);
-	state.Open(frame, kHistories, 1);
-}
-
-void CloudFrameStager::FinishHistory()
-{
-	f.lightning.CloudFrameComplete(f.volMainHistoryValid && !mapMenu);
-	f.volMainHistoryValid = true;
-	f.volHistoryWind = f.volWind;
-	f.cloudStormManager.Storms().CommitMotion();
-	f.cloudPlacement.CommitMotion();
-	f.volHistoryViewProj = Snapshot::FrameCamera::Main().GetCameraViewProj();
-	f.volHistoryCamera = a_frame.camera;
-	f.volHistoryCurvatureRadius = c.cloudCurvatureRadius;
-	f.volHistoryFrameDim = mapMenu ? float2{} : a_frame.frameDim;
-	++f.volFrameIndex;
 }
 
 void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
@@ -768,12 +708,7 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 
 	auto& frame = state.pending.emplace();
 	state.pendingFrame = RenderGraph::FrameClock::BeginFrame();
-	const auto& c = *a_frame.cloud;
-	const bool mapMenu = globals::state->isMapMenuOpen;
-	const auto& storms = f.cloudPlacement.Storms();
-	const bool volcanic = storms.VolcanicOnly();
-
-	CloudFrameStager stager{ state, frame, f, a_frame, c, mapMenu, storms, volcanic };
+	CloudFrameStager stager{ state, frame, f, a_frame };
 
 	stager.PutLatch(light);
 	stager.StageShadowVolume();
