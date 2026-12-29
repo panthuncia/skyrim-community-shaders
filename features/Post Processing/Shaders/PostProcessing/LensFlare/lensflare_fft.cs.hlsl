@@ -19,7 +19,6 @@ static const float EPSILON = 1e-6;
 static const int NUM_GHOSTS = 8;
 
 // ============================================================
-// Resources (Common/OrgResources.hlsli)
 // ============================================================
 
 // InputTexture: context-dependent (bokeh texture, threshold, FFT result). FlareTexture: secondary input (threshold texture

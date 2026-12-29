@@ -1,8 +1,7 @@
 #include "Common/OrgResources.hlsli"
 
-// Zeroes the motion vectors under the border, for frame generation. The motion vectors have the size the world drew at, which an
-// upscaler makes smaller than the image the border is drawn on. BufferDim is that size here. The chain runs it as Border's last
-// pass.
+// Zeroes the motion vectors under the border, for frame generation. They have the size the world drew at, which an upscaler makes
+// smaller than the image, and BufferDim is that size here.
 struct BorderConstants
 {
 	float4 BorderColor;  // color in xyz, depth threshold in w

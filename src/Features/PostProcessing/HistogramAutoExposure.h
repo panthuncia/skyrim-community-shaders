@@ -46,10 +46,7 @@ struct HistogramAutoExposure : public PostProcessFeature
 	static_assert(sizeof(AutoExposureCB) == 48);
 	static_assert(offsetof(AutoExposureCB, ExposureTarget) == 36);
 
-	/**
-	 * @brief The constants, latched by the pass (Passes/HistogramAutoExposure.cpp).
-	 * @param a_reset Whether the adaptation takes the measured value at once this frame.
-	 */
+	/** @brief a_reset: the adaptation takes the measured value at once this frame. */
 	AutoExposureCB Constants(bool a_reset) const;
 
 	/** @brief CS_Histogram's group counts for an input a_width by a_height. */
@@ -63,11 +60,11 @@ struct HistogramAutoExposure : public PostProcessFeature
 
 	virtual void DrawSettings() override;
 	virtual bool HasDebugSection() const override { return true; }
-	/** @brief The luminance histogram and the exposure readouts. Reading it back runs only while this is drawn. */
+	/** @brief Reading the histogram back runs only while this is drawn. */
 	virtual void DrawDebugSection() override;
 	void DrawCameraExposureReadout();
 
-	// The histogram readout's values, from the pass's readbacks.
+	// From the pass's readbacks.
 	std::array<uint32_t, 256> histogramData = {};
 	float adaptationValue = 0.f;
 	bool restartRequested = false;  // the pass takes it and restarts the adaptation
@@ -76,7 +73,7 @@ struct HistogramAutoExposure : public PostProcessFeature
 	int64_t exposureReadbackRequestFrame = -1;
 	int64_t adaptationReadbackFrame = -1;
 
-	/** @brief What the settings UI wants of the values read back from the frame's buffers. */
+	/** @brief The values the menu shows now. */
 	struct Readbacks
 	{
 		bool histogram = false;   // the histogram panel is open

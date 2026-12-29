@@ -50,107 +50,6 @@ uint LensFlare::NormaliseFFTResolution(int a_resolution)
 	return std::bit_ceil(clamped);
 }
 
-LensFlare::LensFlareCB LensFlare::BuildConstants(uint a_width, uint a_height) const
-{
-	LensFlareCB data = {};
-	data.ThresholdLevel = std::exp2f(settings.ThresholdEV - 3.0f);  // EV100 → linear luminance
-	data.ThresholdRange = settings.ThresholdRange;
-	data.DisableThreshold = debugsettings.disableThreshold;
-	data.GhostStrength = settings.GhostStrength;
-	data.GhostChromaShift = settings.GhostChromaShift;
-	data.HaloStrength = settings.HaloStrength;
-	data.HaloRadius = settings.HaloRadius;
-	data.HaloWidth = settings.HaloWidth;
-	data.HaloCompression = settings.HaloCompression;
-	data.HaloChromaShift = settings.HaloChromaShift;
-	data.Intensity = settings.Intensity;
-	data.FFTResolution = NormaliseFFTResolution(settings.FFTResolution);
-	std::memcpy(data.Tint, settings.Tint.data(), sizeof(float) * 3);
-	data.GLocalMask = settings.GLocalMask ? 1 : 0;
-
-	const auto* cam = owner ? owner->GetActivePhysicalCameraState() : nullptr;
-	const float fStop = cam ? cam->FNumber : settings.FStop;
-	const int apertureBlades = cam ? cam->ApertureBladeCount : settings.ApertureBlades;
-	const float apertureRotationDeg = cam ? cam->ApertureBladeRotationDeg : settings.ApertureRotation;
-
-	uint enabledMask = 0;
-	for (int i = 0; i < NUM_GHOSTS; i++) {
-		std::memcpy(&data.GhostColors[i * 4], settings.Ghosts[i].Color.data(), sizeof(float) * 4);
-		data.GhostScalesPacked[i] = settings.Ghosts[i].Scale;
-		// Effective kernel scale = global * per-ghost multiplier
-		data.GhostKernelScalesPacked[i] = settings.KernelScale * settings.Ghosts[i].KernelScale;
-		if (settings.Ghosts[i].Enabled)
-			enabledMask |= (1u << i);
-	}
-	data.ActiveGhostMask = enabledMask;
-	data.KernelScale = settings.KernelScale;
-	data.AspectRatio = (float)a_width / (float)a_height;
-	data.ApertureBlades = apertureBlades;
-	data.ApertureRotation = apertureRotationDeg * 3.14159265358979323846f / 180.0f;  // degrees → radians
-	data.ApertureSize = 1.0f / std::max(fStop, 1.0f);
-
-	// Compute PadScale based on mode
-	GhostMode mode = static_cast<GhostMode>(settings.GhostModeInt.Get());
-	float maxKernelScale = settings.KernelScale;  // Quality mode: use global directly
-	if (mode == GhostMode::Ultra) {
-		// Ultra: PadScale based on max effective scale across enabled ghosts
-		maxKernelScale = 0.0f;
-		for (int i = 0; i < NUM_GHOSTS; i++) {
-			if (settings.Ghosts[i].Enabled)
-				maxKernelScale = std::max(maxKernelScale, settings.KernelScale * settings.Ghosts[i].KernelScale);
-		}
-		if (maxKernelScale == 0.0f)
-			maxKernelScale = settings.KernelScale;  // fallback if none enabled
-	}
-	data.PadScale = std::clamp(1.0f - maxKernelScale, 0.1f, 1.0f);
-	return data;
-}
-
-std::vector<LensFlare::KernelGroup> LensFlare::KernelGroups(uint32_t a_activeGhostMask) const
-{
-	std::vector<KernelGroup> groups;
-
-	if (static_cast<GhostMode>(settings.GhostModeInt.Get()) == GhostMode::Ultra) {
-		// Group enabled ghosts by effective kernel scale (merge similar within 0.001)
-		for (int i = 0; i < NUM_GHOSTS; i++) {
-			if (!(a_activeGhostMask & (1u << i)))
-				continue;
-			float ks = settings.KernelScale * settings.Ghosts[i].KernelScale;  // effective scale
-			bool merged = false;
-			for (auto& g : groups) {
-				if (std::abs(g.kernelScale - ks) < 0.001f) {
-					g.ghostMask |= (1u << i);
-					merged = true;
-					break;
-				}
-			}
-			if (!merged) {
-				if ((int)groups.size() < MAX_KERNEL_GROUPS) {
-					groups.push_back({ ks, 1u << (uint)i });
-				} else {
-					// Overflow: merge into closest existing group
-					float bestDist = 1e9f;
-					int bestIdx = 0;
-					for (int g = 0; g < (int)groups.size(); g++) {
-						float d = std::abs(groups[g].kernelScale - ks);
-						if (d < bestDist) {
-							bestDist = d;
-							bestIdx = g;
-						}
-					}
-					groups[bestIdx].ghostMask |= (1u << i);
-				}
-			}
-		}
-	}
-
-	if (groups.empty()) {
-		// Quality mode or no Ultra groups: single pass with global KernelScale
-		groups.push_back({ settings.KernelScale, a_activeGhostMask });
-	}
-	return groups;
-}
-
 LensFlare::LensFlare()
 {
 	settings.FFTResolution.Bind(CS::SettingRegistry::Declare("PostProcessing.LensFlare.FFTResolution"));
@@ -343,4 +242,105 @@ void LensFlare::LoadSettings(json& o_json)
 void LensFlare::SaveSettings(json& o_json)
 {
 	o_json = settings;
+}
+
+std::vector<LensFlare::KernelGroup> LensFlare::KernelGroups(uint32_t a_activeGhostMask) const
+{
+	std::vector<KernelGroup> groups;
+
+	if (static_cast<GhostMode>(settings.GhostModeInt.Get()) == GhostMode::Ultra) {
+		// Group enabled ghosts by effective kernel scale (merge similar within 0.001)
+		for (int i = 0; i < NUM_GHOSTS; i++) {
+			if (!(a_activeGhostMask & (1u << i)))
+				continue;
+			float ks = settings.KernelScale * settings.Ghosts[i].KernelScale;  // effective scale
+			bool merged = false;
+			for (auto& g : groups) {
+				if (std::abs(g.kernelScale - ks) < 0.001f) {
+					g.ghostMask |= (1u << i);
+					merged = true;
+					break;
+				}
+			}
+			if (!merged) {
+				if ((int)groups.size() < MAX_KERNEL_GROUPS) {
+					groups.push_back({ ks, 1u << (uint)i });
+				} else {
+					// Overflow: merge into closest existing group
+					float bestDist = 1e9f;
+					int bestIdx = 0;
+					for (int g = 0; g < (int)groups.size(); g++) {
+						float d = std::abs(groups[g].kernelScale - ks);
+						if (d < bestDist) {
+							bestDist = d;
+							bestIdx = g;
+						}
+					}
+					groups[bestIdx].ghostMask |= (1u << i);
+				}
+			}
+		}
+	}
+
+	if (groups.empty()) {
+		// Quality mode or no Ultra groups: single pass with global KernelScale
+		groups.push_back({ settings.KernelScale, a_activeGhostMask });
+	}
+	return groups;
+}
+
+LensFlare::LensFlareCB LensFlare::BuildConstants(uint a_width, uint a_height) const
+{
+	LensFlareCB data = {};
+	data.ThresholdLevel = std::exp2f(settings.ThresholdEV - 3.0f);  // EV100 → linear luminance
+	data.ThresholdRange = settings.ThresholdRange;
+	data.DisableThreshold = debugsettings.disableThreshold;
+	data.GhostStrength = settings.GhostStrength;
+	data.GhostChromaShift = settings.GhostChromaShift;
+	data.HaloStrength = settings.HaloStrength;
+	data.HaloRadius = settings.HaloRadius;
+	data.HaloWidth = settings.HaloWidth;
+	data.HaloCompression = settings.HaloCompression;
+	data.HaloChromaShift = settings.HaloChromaShift;
+	data.Intensity = settings.Intensity;
+	data.FFTResolution = NormaliseFFTResolution(settings.FFTResolution);
+	std::memcpy(data.Tint, settings.Tint.data(), sizeof(float) * 3);
+	data.GLocalMask = settings.GLocalMask ? 1 : 0;
+
+	const auto* cam = owner ? owner->GetActivePhysicalCameraState() : nullptr;
+	const float fStop = cam ? cam->FNumber : settings.FStop;
+	const int apertureBlades = cam ? cam->ApertureBladeCount : settings.ApertureBlades;
+	const float apertureRotationDeg = cam ? cam->ApertureBladeRotationDeg : settings.ApertureRotation;
+
+	uint enabledMask = 0;
+	for (int i = 0; i < NUM_GHOSTS; i++) {
+		std::memcpy(&data.GhostColors[i * 4], settings.Ghosts[i].Color.data(), sizeof(float) * 4);
+		data.GhostScalesPacked[i] = settings.Ghosts[i].Scale;
+		// Effective kernel scale = global * per-ghost multiplier
+		data.GhostKernelScalesPacked[i] = settings.KernelScale * settings.Ghosts[i].KernelScale;
+		if (settings.Ghosts[i].Enabled)
+			enabledMask |= (1u << i);
+	}
+	data.ActiveGhostMask = enabledMask;
+	data.KernelScale = settings.KernelScale;
+	data.AspectRatio = (float)a_width / (float)a_height;
+	data.ApertureBlades = apertureBlades;
+	data.ApertureRotation = apertureRotationDeg * 3.14159265358979323846f / 180.0f;  // degrees → radians
+	data.ApertureSize = 1.0f / std::max(fStop, 1.0f);
+
+	// Compute PadScale based on mode
+	GhostMode mode = static_cast<GhostMode>(settings.GhostModeInt.Get());
+	float maxKernelScale = settings.KernelScale;  // Quality mode: use global directly
+	if (mode == GhostMode::Ultra) {
+		// Ultra: PadScale based on max effective scale across enabled ghosts
+		maxKernelScale = 0.0f;
+		for (int i = 0; i < NUM_GHOSTS; i++) {
+			if (settings.Ghosts[i].Enabled)
+				maxKernelScale = std::max(maxKernelScale, settings.KernelScale * settings.Ghosts[i].KernelScale);
+		}
+		if (maxKernelScale == 0.0f)
+			maxKernelScale = settings.KernelScale;  // fallback if none enabled
+	}
+	data.PadScale = std::clamp(1.0f - maxKernelScale, 0.1f, 1.0f);
+	return data;
 }

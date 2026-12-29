@@ -9,15 +9,14 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/common.hlsli"
 
-// The chain (Passes/MotionBlur.cpp) gives heap handles in the push block and the constants
-// (MotionBlur::ReductionPassConstantBuffer) from its latch.
+// MotionBlur::ReductionPassConstantBuffer.
 struct ReductionConstants
 {
 	float4 VelocityParams;    // x: velocity multiplier, yz: motion-vector source/display scale
 	float4 TargetResolution;  // xy: output color resolution
 };
 
-// TexVelocity: full resolution motion vectors. RWTexHorizontal: the [20 x height] output.
+// RWTexHorizontal: the [20 x height] output.
 #define HORIZONTAL_RESOURCES(X)                     \
 	X(SRV, Texture2D<float4>, TexVelocity, 0)       \
 	X(UAV, RWTexture2D<float4>, RWTexHorizontal, 0) \

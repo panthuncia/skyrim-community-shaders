@@ -12,7 +12,7 @@ struct PostProcessFeature
 {
 	virtual ~PostProcessFeature() = default;
 
-	/// The effect's on/off. A variable of the frame revisions, bound by PostProcessing (BindPipelineSettings).
+	/// The effect's on/off. A variable of the frame revisions, bound in PostProcessing::BuildPipeline.
 	CS::Setting<bool> enabled = true;
 	PostProcessing* owner = nullptr;
 

@@ -5,7 +5,6 @@
 
 struct LensFlare : public PostProcessFeature
 {
-	/** @brief Binds the settings the ORG chain declares on. */
 	LensFlare();
 
 	virtual inline std::string GetType() const override { return "Lens Flare"; }
@@ -121,26 +120,20 @@ struct LensFlare : public PostProcessFeature
 		uint8_t pad[3]{};
 	} debugsettings;
 
-	/** @brief Ghosts that share one bokeh kernel in the FFT convolution: its kernel scale and their bits. */
+	/** @brief Ghosts that share one bokeh kernel in the FFT convolution. */
 	struct KernelGroup
 	{
 		float kernelScale;
 		uint32_t ghostMask;
 	};
 
-	/** @brief The FFT size a setting asks for: a power of two in [FFT_MIN, FFT_MAX]. */
+	/** @brief Clamped to [FFT_MIN, FFT_MAX] and rounded up to a power of two. */
 	static uint NormaliseFFTResolution(int a_resolution);
 
-	/**
-	 * @brief The constants every pass starts from, for an input of a_width x a_height. FFTResolution is the
-	 * size the settings ask for; the per-pass sizes are left zero.
-	 */
+	/** @brief The constants every pass starts from, for an input of this size. The passes set their own sizes. */
 	LensFlareCB BuildConstants(uint a_width, uint a_height) const;
 
-	/**
-	 * @brief The FFT convolution's kernel groups: one per distinct ghost kernel scale in Ultra mode, at most
-	 * MAX_KERNEL_GROUPS; otherwise one with the global kernel scale and a_activeGhostMask.
-	 */
+	/** @brief One group per distinct ghost kernel scale in Ultra mode, at most MAX_KERNEL_GROUPS. Otherwise one with the global scale. */
 	std::vector<KernelGroup> KernelGroups(uint32_t a_activeGhostMask) const;
 
 	virtual void RestoreDefaultSettings() override;

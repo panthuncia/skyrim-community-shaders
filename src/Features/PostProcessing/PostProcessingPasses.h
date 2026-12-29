@@ -14,11 +14,7 @@ namespace RenderGraph::Frame
 	struct Dependency;
 }
 
-/**
-* @brief Post Processing's tonemap chain on the render graph at the Tonemap anchor.
-* A frame without a build that holds an effect draws no chain, and an effect that cannot read its
-* inputs is fatal. See PostEffect.h. Render thread.
-*/
+/** @brief Post Processing's tonemap chain on the render graph at the Tonemap anchor (PostEffect.h). Render thread. */
 class PostProcessingPasses : public RenderGraph::Port<PostProcessingPasses>
 {
 public:
@@ -27,9 +23,7 @@ public:
 	/** @brief PostProcessing::SetupResources. A failure is fatal. */
 	void Setup();
 
-	/**
-	* @brief Before the anchor runs. Decides whether the graph runs the chain, rebuilds when its shape changed, and leaves the values for the commit.
-	*/
+	/** @brief Before the anchor runs. Decides whether the graph runs the chain, rebuilds when its shape changed, and leaves the values for the commit. */
 	void BeforeTonemap(const RenderGraph::Engine::TonemapTargets& a_targets);
 
 	/** @brief After the anchor ran: the graph ran the chain this frame. */
@@ -39,9 +33,8 @@ public:
 	bool Posted() const;
 
 	/**
-	* @brief Whether the chain of a_values' revision writes ImageSpace::PostedScene, in every build of it. The chain's client and the
-	* tonemap that reads the texture both key on this, so a revision holds the reader only with the writer. False before the chain was
-	* first observed, and without the feature. Render thread.
+	* @brief Whether the chain of a_values' revision writes ImageSpace::PostedScene. The chain's client and the tonemap that reads the
+	* texture both key on this, so a revision holds the reader only with the writer. False before the chain was first observed.
 	*/
 	static bool PostsScene(const RenderGraph::Frame::Inputs& a_values);
 

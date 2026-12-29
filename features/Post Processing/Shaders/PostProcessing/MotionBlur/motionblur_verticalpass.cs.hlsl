@@ -9,7 +9,6 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/common.hlsli"
 
-// The chain (Passes/MotionBlur.cpp) gives heap handles in the push block. The pass reads no constants.
 // TexHorizontal: the [20 x height] input. RWTexVertical: the [20 x 20] output.
 #define VERTICAL_RESOURCES(X)                   \
 	X(SRV, Texture2D<float4>, TexHorizontal, 0) \

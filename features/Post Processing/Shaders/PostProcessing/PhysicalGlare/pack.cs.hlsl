@@ -2,7 +2,6 @@
 
 #include "Common/OrgResources.hlsli"
 
-// The chain (Passes/PhysicalGlare.cpp) gives heap handles in the push block.
 #define PACK_RESOURCES(X)                   \
 	X(SRV, Texture2D<float2>, TexIFFT_R, 0) \
 	X(SRV, Texture2D<float2>, TexIFFT_G, 1) \

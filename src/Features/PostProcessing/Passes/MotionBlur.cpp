@@ -31,44 +31,19 @@ namespace PostChain
 			ShaderBindings::Latch blur;
 		};
 
-		D3D11_TEXTURE2D_DESC GridDesc(UINT a_height, UINT a_width = kGrid)
+		D3D11_TEXTURE2D_DESC GridDesc(UINT a_height)
 		{
-			CD3D11_TEXTURE2D_DESC desc(kGridFormat, a_width, a_height, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-			return desc;
+			return CD3D11_TEXTURE2D_DESC(kGridFormat, kGrid, a_height, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		}
 
-		/** @brief One build's latch regions and the size its constants take. */
-		class MotionBlurRun final : public Run
-		{
-		public:
-			MotionBlurRun(LatchRegion<MotionBlur::ReductionPassConstantBuffer> a_reduction, LatchRegion<MotionBlur::MotionBlurConstantBuffer> a_blur, float2 a_size) :
-				reduction(a_reduction), blur(a_blur), size(a_size) {}
-
-			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
-			{
-				// The target resolution is the full texture size.
-				const auto constants = static_cast<MotionBlur&>(a_feature).Constants(size);
-				a_commit.Write(reduction, constants.reduction);
-				a_commit.Write(blur, constants.blur);
-			}
-
-		private:
-			LatchRegion<MotionBlur::ReductionPassConstantBuffer> reduction;
-			LatchRegion<MotionBlur::MotionBlurConstantBuffer> blur;
-			float2 size;
-		};
-
-		/**
-		* @brief Velocity reductions into a 20 x 20 grid, its neighbour max, then the blur.
-		* The horizontal grid is declared on the display size.
-		*/
+		/** @brief Velocity reductions into a 20 x 20 grid, its neighbour max, then the blur. */
 		class MotionBlurEffect final : public Effect
 		{
 		public:
 			void Declare(PostProcessFeature& a_feature, RenderGraph::Frame::Dependencies&) override
 			{
 				using namespace RenderGraph::Frame;
-				// One texel while the effect is off (the existence rule), so it holds no memory then.
+				// One texel while the effect is off, so it holds no memory then.
 				horizontal = DeclareTexture2D("PostProcessing::MotionBlur::Horizontal", DependsOn(Vars::DisplaySize()), [](const Inputs& a_in) { return GridDesc((std::max)(a_in.Get(Vars::DisplaySize()).height, 1u)); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient }, ExistsWhen(a_feature.enabled));
 			}
 
@@ -85,19 +60,21 @@ namespace PostChain
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
 				const auto& shape = a_builder.GetShape();
-				if (!Prepare(a_builder))
-					return nullptr;
+				// The fixed grids never change size, so they are not declared.
+				const auto fixedGrid = [](std::unique_ptr<GraphResources::Texture2D>& a_grid, const char* a_name) {
+					if (!a_grid)
+						a_grid = std::make_unique<GraphResources::Texture2D>(GridDesc(kGrid), a_name, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
+				};
+				fixedGrid(vertical, "PostProcessing::MotionBlur::Vertical");
+				fixedGrid(neighborMax, "PostProcessing::MotionBlur::NeighborMax");
 				a_builder.Register(*horizontal);
 				a_builder.Register(*vertical);
 				a_builder.Register(*neighborMax);
 
-				// The output takes the input's format.
 				const auto input = a_builder.Current();
 				auto image = a_builder.CreateImage("PostProcessing::MotionBlur::Output", input.format, D3D11_BIND_UNORDERED_ACCESS);
 				const auto reduction = a_builder.Latch<MotionBlur::ReductionPassConstantBuffer>();
 				const auto blur = a_builder.Latch<MotionBlur::MotionBlurConstantBuffer>();
-				// The dispatches cover kMAIN. The blur skips pixels past its input, and the reduction rows past the full target
-				// size in its constants.
 				const std::uint32_t width = shape.width;
 				const std::uint32_t height = shape.height;
 				auto programs = LoadPrograms(a_builder);
@@ -117,12 +94,14 @@ namespace PostChain
 				a_builder.Dispatch({ .name = "blur",
 					.program = std::move(programs.blur),
 					.bindings = { Bind::Srv(input), Bind::Srv(motion), Bind::Srv(*neighborMax), Bind::Srv(a_inputs.depth), Bind::Uav(image),
-						Bind::Handle(linearSampler.Index()), Bind::Handle(pointSampler.Index()), Bind::Latch(blur) },
+						Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp), Bind::Sampler(ShaderBindings::SamplerPreset::PointClamp), Bind::Latch(blur) },
 					.groups = { (width + 7) >> 3, (height + 7) >> 3, 1 } });
 				a_builder.SetCurrent(image);
-				if (a_builder.Failed())
-					return nullptr;
-				return std::make_shared<MotionBlurRun>(reduction, blur, float2(static_cast<float>(width), static_cast<float>(height)));
+				return MakeRun([reduction, blur, size = float2(static_cast<float>(width), static_cast<float>(height))](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+					const auto constants = static_cast<MotionBlur&>(a_feature).Constants(size);
+					a_commit.Write(reduction, constants.reduction);
+					a_commit.Write(blur, constants.blur);
+				});
 			}
 
 		private:
@@ -131,7 +110,6 @@ namespace PostChain
 				std::shared_ptr<const ComputeProgram> horizontal, vertical, neighborMax, blur;
 			};
 
-			/** @brief Listed in Programs and built on the programs lane. */
 			static BlurPrograms LoadPrograms(ProgramSource& a_programs)
 			{
 				return { .horizontal = a_programs.Compute("PostProcessing/MotionBlur/motionblur_horizontalpass.cs.hlsl", ShaderBindings::Words<HorizontalBlock>()),
@@ -140,37 +118,7 @@ namespace PostChain
 					.blur = a_programs.Compute("PostProcessing/MotionBlur/motionblur_blurpass.cs.hlsl", ShaderBindings::Words<BlurBlock>()) };
 			}
 
-			/** @brief False, with the build failed, when one cannot be made. */
-			bool Prepare(Builder& a_builder)
-			{
-				if (!linearSampler || !pointSampler) {
-					// Linear and point, clamped, every mip.
-					linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-					pointSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointClamp);
-					if (!linearSampler || !pointSampler) {
-						a_builder.Fail("its samplers could not be made");
-						return false;
-					}
-				}
-				if (!horizontal) {
-					a_builder.Fail("its horizontal grid was not declared");
-					return false;
-				}
-				// The fixed grids never change size, so they are not declared.
-				if (!vertical || !*vertical)
-					vertical = std::make_unique<GraphResources::Texture2D>(GridDesc(kGrid), "PostProcessing::MotionBlur::Vertical", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-				if (!neighborMax || !*neighborMax)
-					neighborMax = std::make_unique<GraphResources::Texture2D>(GridDesc(kGrid), "PostProcessing::MotionBlur::NeighborMax", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-				if (!*horizontal || !*vertical || !*neighborMax) {
-					a_builder.Fail("its grid textures could not be created");
-					return false;
-				}
-				return true;
-			}
-
-			// The engine's slots, stable for the session. The build binds them.
 			FrameAnchors::Texture motion;
-			org::OwnedDescriptorBinding linearSampler, pointSampler;
 			RenderGraph::Frame::DeclaredTexture2D horizontal;
 			std::unique_ptr<GraphResources::Texture2D> vertical, neighborMax;
 		};

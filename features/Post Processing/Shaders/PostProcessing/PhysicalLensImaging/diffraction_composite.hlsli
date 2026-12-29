@@ -1,4 +1,4 @@
-// Composite's resource list declares TexWaveKernel, TexWaveRegions, TexWaveSources, TexWaveTiles and TexWaveTail (t10-t14).
+// Composite's resource list declares the TexWave entries.
 #define WAVE_PARAMETER_REGISTER 4
 #include "PostProcessing/PhysicalLensImaging/diffraction_parameters.hlsli"
 #include "PostProcessing/PhysicalLensImaging/diffraction_sampling.hlsli"

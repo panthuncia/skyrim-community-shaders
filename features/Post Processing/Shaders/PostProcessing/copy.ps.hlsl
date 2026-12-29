@@ -2,8 +2,7 @@
 #include "PostProcessing/ConvertColor.hlsli"
 #include "PostProcessing/fullscreen.hlsli"
 
-// The chain (PostProcessingPasses.cpp) gives heap handles in the push block and the constants (PostProcessing::CopyCB) from
-// its latch.
+// PostProcessing::CopyCB.
 struct CopyConstants
 {
 	uint inputGamut;

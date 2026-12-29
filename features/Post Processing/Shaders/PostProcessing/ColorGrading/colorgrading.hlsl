@@ -1,7 +1,5 @@
 #include "Common/OrgResources.hlsli"
 
-// The constants (ColorGrading::ColorCB, filled by Passes/ColorGrading.cpp) are the constant buffer ColorGradingFrame (struct
-// ColorConstants). Apply.hlsli copies each field into a static of the same name.
 #define COLOR_GRADING_RESOURCES(X)                 \
 	X(SRV, Texture2D<float4>, TexColor, 0)         \
 	X(SRV, Texture3D<float4>, TexLUT, 1)           \

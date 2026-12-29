@@ -1,4 +1,4 @@
-// LocalExposure::LocalExposureCB, as a struct for a LATCH entry (Common/OrgResources.hlsli).
+// LocalExposure::LocalExposureCB.
 struct LocalExposureConstants
 {
 	float ManualExposure;
