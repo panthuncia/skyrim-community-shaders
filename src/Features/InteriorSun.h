@@ -33,8 +33,8 @@ public:
 	virtual void RestoreDefaultSettings() override;
 	/** @brief Installs the hooks and patches that give interiors a sun. */
 	virtual void PostPostLoad() override;
-	/** @brief Updates the interior sun state based on the current cell during the early prepass. */
-	virtual void EarlyPrepass() override;
+	/** @brief Takes whether the render's cell has the sun from its snapshot. */
+	virtual void BeginRender() override;
 	/** @brief INTERIOR_SUN_WINDOWS (InteriorSunWindows::Wanted). Utility takes it from the shader cache. */
 	std::string_view GetShaderDefineName() override { return InteriorSunWindows::Wanted() ? "INTERIOR_SUN_WINDOWS" : ""; }
 	bool HasShaderDefine(RE::BSShader::Type a_type) override
@@ -44,12 +44,8 @@ public:
 	/** @brief Declares Drawcall Limit Fix's window entry maps on the render graph. */
 	void SetupResources() override;
 
-	/** @brief Registers the menu open/close event handler and loads the window texture mappings. */
-	virtual void DataLoaded() override
-	{
-		MenuOpenCloseEventHandler::Register();
-		LoadWindowTextures();
-	}
+	/** @brief Loads the window texture mappings. */
+	virtual void DataLoaded() override { LoadWindowTextures(); }
 
 	struct Settings
 	{
@@ -79,7 +75,7 @@ public:
 
 	Settings settings;
 
-	// The render side's: set at EarlyPrepass from the snapshot it draws.
+	// The render side's: set at BeginRender from the snapshot it draws.
 	std::atomic<bool> isInteriorWithSun = false;
 
 	/** @brief Hook that intercepts world space queries to enable/disable interior sun based on cell flags. */
@@ -87,29 +83,6 @@ public:
 	{
 		static RE::TESWorldSpace* thunk(RE::TES* tes);
 		static inline REL::Relocation<decltype(thunk)> func;
-	};
-
-	/** @brief Event handler that resets interior sun state when the main menu opens. */
-	class MenuOpenCloseEventHandler : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
-	{
-	public:
-		/** @brief Processes menu open/close events to reset interior sun state on main menu. */
-		virtual RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*);
-
-		/** @brief Registers the singleton event handler with the UI event source. */
-		static bool Register()
-		{
-			static MenuOpenCloseEventHandler singleton;
-			auto ui = CS_ENGINE_READ(UI, Other, globals::game::ui);
-			if (!ui) {
-				logger::error("UI event source not found");
-				return false;
-			}
-			ui->GetEventSource<RE::MenuOpenCloseEvent>()->AddEventSink(&singleton);
-
-			logger::info("Registered {}", typeid(singleton).name());
-			return true;
-		}
 	};
 
 	/**

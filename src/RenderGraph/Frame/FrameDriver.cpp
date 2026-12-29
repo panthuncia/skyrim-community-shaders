@@ -225,6 +225,7 @@ namespace RenderGraph::Frame::Driver
 			{
 				StartRendererFrame();
 				func(a_renderer, a_flags);
+				globals::state->BeginRender();
 				// Where Main::DrawFrame called FaceGen::UpdatePending.
 				Snapshot::FaceTint::RenderFrame();
 			}

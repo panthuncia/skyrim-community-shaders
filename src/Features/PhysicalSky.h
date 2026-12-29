@@ -121,9 +121,8 @@ struct PhysicalSky final : public Feature
 	static void Capture(Snapshot::Builder& a_builder);
 
 	// Draw
-	void Reset() override;
+	void BeginRender() override;
 	void EarlyPrepass() override;
-	void ReflectionsPrepass() override;
 	void Prepass() override;
 	void PostPostLoad() override;
 
@@ -553,23 +552,23 @@ struct PhysicalSky final : public Feature
 	bool middleBoundsDirty = true;
 	// Volumetric cloud methods
 	void SetupVolumetricResources();
-	bool rendersWhenEnabled = false;        ///< Reset's checks but the toggle
+	bool rendersWhenEnabled = false;        ///< BeginRender's checks but the toggle
 	bool volumetricNeutralCleared = false;  ///< asked for since the clouds last rendered
 	/** @brief A worker reads them, and AdoptCloudTextures takes them over. */
 	void LoadCloudTextures();
 	void AdoptCloudTextures();
 	bool CloudTexturesWaiting() const;
 	void UpdateCloudWind();
-	/// The game seconds since the last Reset, 0 while paused. Lightning and the wind step by it.
+	/// The game seconds since the last render, 0 while paused. Lightning and the wind step by it.
 	double frameGameDelta = 0.0;
-	Snapshot::PresentationClock::GameClock gameClock;  ///< at the last Reset
+	Snapshot::PresentationClock::GameClock gameClock;  ///< at the last BeginRender
 	/// Resolves the worldspace-scoped storm and rejects invalid authored parameters.
 	void UpdateCloudStorm(const std::string& worldspace);
 	/// Whether an active storm replaces an object under the sky root. For the capture only, as it reads the object.
 	/// StormReplacement judges the world's objects by their records.
 	bool IsReplacedSkyGeometry(const RE::BSGeometry* geometry) const;
 	CloudStormManager cloudStormManager;
-	/// The storm replacement while the sky draws. Reset publishes it once a frame, with its references as form ids.
+	/// The storm replacement while the sky draws. BeginRender publishes it once a render, with its references as form ids.
 	org::async::PublishedValue<const CloudStormManager::Replacement> skyReplacementSpec;
 	/// skyReplacementSpec with its references looked up, for the sky's capture and the scene lane.
 	org::async::PublishedValue<const CloudStormManager::Replacement> skyReplacement;
@@ -581,7 +580,7 @@ struct PhysicalSky final : public Feature
 	VoxelCloudManager voxelCloudManager;
 	/// All per-frame values of placed clouds come from it, not from the managers.
 	CloudPlacement cloudPlacement;
-	/// Follows the adopted cloud registration's maps. In Reset, and again after a revision was adopted.
+	/// Follows the adopted cloud registration's maps.
 	void BindCloudPlacement();
 	/// The altitudes (km) the shadow volume covers: the low, middle and placed clouds.
 	float2 CloudVolumeRangeKm() const;

@@ -76,6 +76,9 @@ public:
 	 */
 	void Reset();
 
+	/** @brief Every render's start, after Renderer::Begin's work: the features' state for this render (Feature::BeginRender). Render thread. */
+	void BeginRender();
+
 	/**
 	 * @brief CS's own engine writes, once per game update: Landscape Seams Fix's geometry release,
 	 * reflections on water only and the "improved" snow shader off. Made on the game side, after the capture

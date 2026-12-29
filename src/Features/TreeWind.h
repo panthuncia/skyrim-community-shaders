@@ -93,7 +93,7 @@ public:
 	virtual void PostPostLoad() override;
 
 	/** @brief Advances the wind clock and sets the wind block, once per render frame. */
-	virtual void Reset() override;
+	virtual void BeginRender() override;
 
 	/** @brief For Drawcall Limit Fix's tree LOD rows. Render thread. */
 	const WindCB& FrameWind() const { return frameWind; }

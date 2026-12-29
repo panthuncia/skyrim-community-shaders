@@ -209,7 +209,8 @@ namespace
 	consteval Feature::FrameCallbacks FrameCallbacksOf()
 	{
 		using Default = void (Feature::*)();
-		return { .reflectionsPrepass = !std::is_same_v<decltype(&F::ReflectionsPrepass), Default>,
+		return { .beginRender = !std::is_same_v<decltype(&F::BeginRender), Default>,
+			.reflectionsPrepass = !std::is_same_v<decltype(&F::ReflectionsPrepass), Default>,
 			.prepass = !std::is_same_v<decltype(&F::Prepass), Default>,
 			.earlyPrepass = !std::is_same_v<decltype(&F::EarlyPrepass), Default> };
 	}

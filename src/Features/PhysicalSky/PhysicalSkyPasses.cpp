@@ -205,7 +205,6 @@ struct PhysicalSkyPasses::Impl
 	RenderGraph::Frame::Observed<ShadowSeen> shadowObserved{ "PhysicalSky.ApShadow" };
 	RenderGraph::Frame::Observed<CompositeInputs> compositeObserved{ "PhysicalSky.Composite" };
 	std::string inputNote;                  // logged when it changes
-	std::uint64_t beganFrame = UINT64_MAX;  // by FrameClock
 
 	// Set at the feature's Prepass, taken by the next commit.
 	std::optional<ShadowLatch> shadow;
@@ -510,23 +509,6 @@ void PhysicalSkyPasses::Setup()
 	next->prepassLatch = RenderGraph::MakeLatch("cs.physical-sky.latch", static_cast<std::uint32_t>(sizeof(ShadowLatch)));
 	impl = next;
 	next->DeclareClients(next);
-}
-
-void PhysicalSkyPasses::BeginFrame(PhysicalSky& a_feature)
-{
-	if (!IsActive() || impl->beganFrame == RenderGraph::FrameClock::BeginFrame())
-		return;
-	impl->beganFrame = RenderGraph::FrameClock::BeginFrame();
-	VolumetricCloudsPasses::Get().FollowVersions(a_feature);
-	// An adopted off switch applies to this frame already, since its clients and textures are gone. An on switch waits for Reset.
-	if (!a_feature.IsActive())
-		a_feature.cbData = {};
-	else if (!VolumetricCloudsPasses::OutputsWritten())
-		// Before the clouds' first run draws read zero views, and zero transmittance is a black sky.
-		a_feature.cbData.enableVolumetricClouds = 0;
-	a_feature.BindCloudPlacement();
-	if (a_feature.cbData.enabled)
-		a_feature.SetCloudAltitudes();
 }
 
 std::uint32_t PhysicalSkyPasses::SamplerIndex(Sampler a_sampler, std::shared_ptr<const void>* a_owner) const

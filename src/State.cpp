@@ -193,8 +193,8 @@ void State::Reset()
 	globals::profiler->EndFrame();
 	DevBenchBridge::RunRenderJobs();
 
-	// Scene settings resolve here, from the adopted snapshot's context (SceneSettingsManager::Capture), before the features' Reset
-	// reads them.
+	// Scene settings resolve here, from the adopted snapshot's context (SceneSettingsManager::Capture), so the next render's
+	// BeginRender reads them.
 	if (globals::features::sceneManager.loaded)
 		globals::features::sceneManager.Update();
 	Diagnostics::Sections::OnPresent();
@@ -203,6 +203,11 @@ void State::Reset()
 
 	frameCount++;
 	tonemapOwner.reset();
+void State::BeginRender()
+{
+	Feature::ForEachLoadedFeature("BeginRender", [](Feature* feature) { feature->BeginRender(); }, &Feature::FrameCallbacks::beginRender);
+}
+
 	// Publish for off-thread readers (e.g. the MCP listener thread).
 	frameCountAtomic.store(frameCount, std::memory_order_relaxed);
 

@@ -1775,7 +1775,7 @@ void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 	a_builder.Set(std::move(block));
 }
 
-void PhysicalSky::Reset()
+void PhysicalSky::BeginRender()
 {
 	ThreadSide::ExpectRender("Physical Sky's frame state");
 	// Lightning and the cloud wind step by the render's game time, as the camera does, and a dropped snapshot loses no time.
@@ -1788,6 +1788,7 @@ void PhysicalSky::Reset()
 		cloudAmbientValid = false;
 		cloudAmbientWorldspace = worldspaceID;
 	}
+	VolumetricCloudsPasses::Get().FollowVersions(*this);
 	ndfTexManager.TakeLoaded();
 	AdoptCloudTextures();
 	UpdateCloudWind();
@@ -1931,7 +1932,8 @@ void PhysicalSky::Reset()
 		.cloudOriginalMix = settings.cloudOriginalMix,
 		.silverLiningMix = settings.silverLiningMix,
 		.silverLiningSpread = settings.silverLiningSpread,
-		.enableVolumetricClouds = VolumetricCloudsEnabled() ? 1u : 0u,
+		// Before the clouds' first run draws read zero views, and zero transmittance is a black sky.
+		.enableVolumetricClouds = VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten() ? 1u : 0u,
 		.shadowVolumeRange = settings.shadowVolumeRange / Util::Units::GAME_UNIT_TO_KM,
 		.volCloudScatter = float3(std::max(settings.cloudLayer.lighting.sunExtinction, 0.f) * Util::Units::GAME_UNIT_TO_M),
 		.volCloudUseSun = 0u,
@@ -2043,20 +2045,13 @@ void PhysicalSky::PostPostLoad()
 
 void PhysicalSky::EarlyPrepass()
 {
-	PhysicalSkyPasses::Get().BeginFrame(*this);
 	if (!cbData.enabled)
 		return;
 	PhysicalSkyPasses::Get().GenerateLuts(*this);
 }
 
-void PhysicalSky::ReflectionsPrepass()
-{
-	PhysicalSkyPasses::Get().BeginFrame(*this);
-}
-
 void PhysicalSky::Prepass()
 {
-	PhysicalSkyPasses::Get().BeginFrame(*this);
 	if (Snapshot::HistoryBreak())
 		volMainHistoryValid = false;
 	if (IsActive() && VolumetricCloudsEnabled() && cloudProfileLutSrv && importedAdjustmentLutSrv) {

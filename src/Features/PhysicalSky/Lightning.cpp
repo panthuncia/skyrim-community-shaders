@@ -440,7 +440,7 @@ void SkyLightning::Update(PhysicalSky& physicalSky, const std::string& currentWo
 		triggerSeed = seed;
 	}
 	previousTime = time;
-	// PhysicalSky::Reset's game time, 0 while paused.
+	// PhysicalSky::BeginRender's game time, 0 while paused.
 	if (const double elapsed = physicalSky.frameGameDelta; std::isfinite(elapsed))
 		time += std::clamp(elapsed, 0.0, 0.25);
 	color = settings.lightning.color;

@@ -62,9 +62,6 @@ public:
 
 	void Setup();
 
-	/** @brief At the feature's first hook of each frame. Clears the flags the shaders read when an adoption switched the sky or clouds off. */
-	void BeginFrame(PhysicalSky& a_feature);
-
 	// All linear.
 	enum class Sampler : std::uint32_t
 	{

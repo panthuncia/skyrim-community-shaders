@@ -207,9 +207,15 @@ public:
 	/** @brief Which of the per-frame callbacks below a feature overrides. ForEachLoadedFeature passes over the others. */
 	struct FrameCallbacks
 	{
-		bool reflectionsPrepass = false, prepass = false, earlyPrepass = false;
+		bool beginRender = false, reflectionsPrepass = false, prepass = false, earlyPrepass = false;
 	};
 	FrameCallbacks frameCallbacks;  // set from the feature's type when GetFeatureList is made
+
+	/**
+	 * @brief Render thread, at each render's start: after the snapshot, the settings and the camera are taken and before the render's first
+	 * shared constants (State::BeginRender). For the state a feature makes once for the whole render. Also in renders without a world.
+	 */
+	virtual void BeginRender() {}
 
 	// The three below run on the render thread, once per render, just before the anchor of the same name (FrameAnchors.h). A render can
 	// repeat or skip a game update (Snapshot::GameStep). They are for CPU work, such as filling a list the client's commit reads. GPU work
