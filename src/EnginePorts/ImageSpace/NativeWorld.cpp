@@ -161,12 +161,11 @@ namespace RenderGraph::Engine::ImageSpace
 
 			struct SsaoInputs
 			{
+				WorldSettings settings;
 				float nearZ = 0, farZ = 0, frustumX = 1, frustumY = 1;  // frustumX = 2 / (right - left), frustumY = 2 / (top - bottom)
 				std::uint32_t width = 0, height = 0;                    // kMAIN
-				std::uint32_t levels = 0, engineLevels = 0;             // WorldSaoLevels, and the engine's count
+				std::uint32_t levels = 0;                               // WorldSaoLevels
 				std::uint32_t cameraWidth = 0, cameraHeight = 0;        // kSAO_CAMERAZ's, which CS may scale up (NativeCameraZExtent)
-				bool contrastOn = false, half = false, temporal = false;
-				float power = 0, bias = 0, radius = 0, row3x = 0, row3z = 0, contrast = 0, cameraZw = 0;
 				float angle = 0;
 				std::uint16_t normals = 0, history = 0;  // the normals parity; the history CS writes
 				bool draws = true, focus = false;        // as WorldFields' saoDraws and saoFocus
@@ -179,29 +178,17 @@ namespace RenderGraph::Engine::ImageSpace
 				return static_cast<float>(s_random()) * kSaoAngle;
 			}
 
-			struct CameraValues
-			{
-				RE::NiFrustum frustum{};
-				std::array<float, 3> position{};
-			};
-
-			/** @brief The drawn camera, whose eye and frustum the depth was drawn with. */
-			CameraValues CurrentCamera()
-			{
-				const auto& view = Snapshot::FrameCamera::View();
-				return { view.frustum, { view.position.x, view.position.y, view.position.z } };
-			}
-
 			SsaoInputs ReadSsao()
 			{
 				const auto s = WorldSettingsNow();
-				const auto camera = CurrentCamera();
-				SsaoInputs in;
-				in.nearZ = camera.frustum.fNear;
-				in.farZ = camera.frustum.fFar;
-				in.frustumX = 1.0f / (camera.frustum.fRight - camera.frustum.fLeft);
+				// The drawn camera, whose eye and frustum the depth was drawn with.
+				const auto& frustum = Snapshot::FrameCamera::View().frustum;
+				SsaoInputs in{ .settings = s };
+				in.nearZ = frustum.fNear;
+				in.farZ = frustum.fFar;
+				in.frustumX = 1.0f / (frustum.fRight - frustum.fLeft);
 				in.frustumX += in.frustumX;
-				in.frustumY = 1.0f / (camera.frustum.fTop - camera.frustum.fBottom);
+				in.frustumY = 1.0f / (frustum.fTop - frustum.fBottom);
 				in.frustumY += in.frustumY;
 				const auto shapes = Frame::Vars::Adopted(Frame::Vars::EngineTargetShapes());
 				const auto& main = shapes.colours[RE::RENDER_TARGET::kMAIN];
@@ -211,17 +198,6 @@ namespace RenderGraph::Engine::ImageSpace
 				in.cameraWidth = cameraDepth.width;
 				in.cameraHeight = cameraDepth.height;
 				in.levels = WorldSaoLevels(s.saoLevels);
-				in.engineLevels = s.saoLevels;
-				in.contrastOn = s.saoContrastOn;
-				in.half = s.saoHalf;
-				in.temporal = s.saoTemporal;
-				in.power = s.saoPower;
-				in.bias = s.saoBias;
-				in.radius = s.saoRadius;
-				in.row3x = s.saoRow3x;
-				in.row3z = s.saoRow3z;
-				in.contrast = s.saoContrast;
-				in.cameraZw = s.saoCameraZw;
 				in.angle = SsaoAngle();
 				in.draws = SaoDraws(s);
 				const auto* inputs = SnapshotInputs();
@@ -234,15 +210,16 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief The focus distance alone, for FocusDepthCS.hlsl. */
 			NativeStep FocusStep(const SsaoInputs& a_in)
 			{
+				const auto& s = a_in.settings;
 				auto step = WorldStep(WorldScope::Ssao, kFocusDepthEffect, 0, 3);
-				SetId(step.rows, 0, a_in.farZ * a_in.nearZ, a_in.nearZ - a_in.farZ, a_in.farZ, a_in.cameraZw);
+				SetId(step.rows, 0, a_in.farZ * a_in.nearZ, a_in.nearZ - a_in.farZ, a_in.farZ, s.saoCameraZw);
 				SetBits(step.rows, 1, 0, a_in.width);
 				SetBits(step.rows, 1, 1, a_in.height);
 				std::uint32_t contrast = 1;
 				while ((a_in.height >> (contrast - 1)) > 16)
 					++contrast;
-				SetBits(step.rows, 1, 2, a_in.contrastOn ? contrast : 0u);
-				SetId(step.rows, 2, 1.0f / (a_in.contrast + kDofEpsilon));
+				SetBits(step.rows, 1, 2, s.saoContrastOn ? contrast : 0u);
+				SetId(step.rows, 2, 1.0f / (s.saoContrast + kDofEpsilon));
 				step.groups = { 1, 1, 1 };
 				return step;
 			}
@@ -254,18 +231,19 @@ namespace RenderGraph::Engine::ImageSpace
 			std::vector<NativeStep> SsaoSteps(const SsaoInputs& a_in)
 			{
 				using E = Effects;
+				const auto& s = a_in.settings;
 				std::vector<NativeStep> steps;
 				if (!a_in.draws) {
-					if (a_in.focus && a_in.engineLevels > kFocusLevel)
+					if (a_in.focus && s.saoLevels > kFocusLevel)
 						steps.push_back(FocusStep(a_in));
 					return steps;
 				}
 				const float w = static_cast<float>(a_in.cameraWidth), h = static_cast<float>(a_in.cameraHeight);
 				auto cameraZ = WorldStep(WorldScope::Ssao, E::ISSAOCameraZ, 0, 2);
-				SetId(cameraZ.rows, 0, a_in.farZ * a_in.nearZ, a_in.nearZ - a_in.farZ, a_in.farZ, a_in.cameraZw);
+				SetId(cameraZ.rows, 0, a_in.farZ * a_in.nearZ, a_in.nearZ - a_in.farZ, a_in.farZ, s.saoCameraZw);
 				SetId(cameraZ.rows, 1, w, h);
 				steps.push_back(std::move(cameraZ));
-				bool contrast = a_in.contrastOn;
+				bool contrast = s.saoContrastOn;
 				for (std::uint32_t level = 1; level < a_in.levels; ++level) {
 					const auto lw = static_cast<float>(a_in.cameraWidth >> (level - 1));
 					const auto lhBits = a_in.cameraHeight >> (level - 1);
@@ -274,20 +252,20 @@ namespace RenderGraph::Engine::ImageSpace
 					auto step = WorldStep(WorldScope::Ssao, form ? E::ISMinifyContrast : E::ISMinify, static_cast<std::uint16_t>(level), 3);
 					SetId(step.rows, 0, lw, lh, level < 5 ? kSaoMinifyHalf / lw : 0.0f, level < 5 ? kSaoMinifyHalf / lh : 0.0f);
 					if (form) {
-						SetId(step.rows, 1, 1.0f / (a_in.contrast + kDofEpsilon));
+						SetId(step.rows, 1, 1.0f / (s.saoContrast + kDofEpsilon));
 						contrast = false;
 					}
 					SetBits(step.rows, 2, 0, level == 1 ? 1u : 0u);
 					steps.push_back(std::move(step));
 				}
-				const auto width = a_in.half ? a_in.width >> 1 : a_in.width;
-				const auto height = a_in.half ? a_in.height >> 1 : a_in.height;
+				const auto width = s.saoHalf ? a_in.width >> 1 : a_in.width;
+				const auto height = s.saoHalf ? a_in.height >> 1 : a_in.height;
 				const float sw = static_cast<float>(width), sh = static_cast<float>(height);
-				auto raw = WorldStep(WorldScope::Ssao, a_in.temporal ? E::ISSAORawAO : E::ISSAORawAONoTemporal, Variant::SaoRawAo(a_in.normals, a_in.history), 4);
+				auto raw = WorldStep(WorldScope::Ssao, s.saoTemporal ? E::ISSAORawAO : E::ISSAORawAONoTemporal, Variant::SaoRawAo(a_in.normals, a_in.history), 4);
 				SetId(raw.rows, 0, kSaoProjection / (sw * a_in.frustumX), kSaoProjection / (sh * a_in.frustumY), 1.0f / a_in.frustumX, 1.0f / a_in.frustumY);
-				SetId(raw.rows, 1, a_in.angle, a_in.radius * kSaoRadiusScale, a_in.bias, a_in.power / std::pow(a_in.radius, kSaoPowerExponent));
+				SetId(raw.rows, 1, a_in.angle, s.saoRadius * kSaoRadiusScale, s.saoBias, s.saoPower / std::pow(s.saoRadius, kSaoPowerExponent));
 				SetId(raw.rows, 2, sw, sh, 1.0f / sw, 1.0f / sh);
-				SetId(raw.rows, 3, a_in.row3x, a_in.radius * a_in.radius, a_in.row3z,
+				SetId(raw.rows, 3, s.saoRow3x, s.saoRadius * s.saoRadius, s.saoRow3z,
 					(a_in.farZ * a_in.nearZ) / ((a_in.nearZ - a_in.farZ) * kSaoDepthScale + a_in.farZ));
 				steps.push_back(std::move(raw));
 				auto blurH = WorldStep(WorldScope::Ssao, E::ISSAOBlurH, Variant::SaoBlurH(a_in.history), 1);
@@ -296,7 +274,7 @@ namespace RenderGraph::Engine::ImageSpace
 				auto blurV = WorldStep(WorldScope::Ssao, E::ISSAOBlurV, 0, 1);
 				SetId(blurV.rows, 0, sw, sh, 1.0f / sw, 1.0f / sh);
 				steps.push_back(std::move(blurV));
-				if (a_in.focus && a_in.engineLevels > kFocusLevel)
+				if (a_in.focus && s.saoLevels > kFocusLevel)
 					steps.push_back(FocusStep(a_in));
 				return steps;
 			}
@@ -321,7 +299,7 @@ namespace RenderGraph::Engine::ImageSpace
 				in.blur = s.ssrBlur;
 				auto& rows = in.rows;
 				rows = ExplicitRows(11);
-				const auto camera = CurrentCamera();
+				const auto& camera = Snapshot::FrameCamera::View();
 				if (fogged) {
 					const float nearFog = fog[6], farFog = fog[7];
 					if (farFog == nearFog)
@@ -338,7 +316,7 @@ namespace RenderGraph::Engine::ImageSpace
 				SetId(rows, 3, camera.frustum.fNear, camera.frustum.fFar);
 				SetId(rows, 4, s.sunDirection[0], s.sunDirection[1], s.sunDirection[2]);
 				// w is the shader's improved snow switch, which CS keeps off.
-				SetId(rows, 5, camera.position[0], camera.position[1], camera.position[2], 0.0f);
+				SetId(rows, 5, camera.position.x, camera.position.y, camera.position.z, 0.0f);
 				const bool noise = s.sparkleNoise;
 				SetId(rows, 6, s.sparkle[0], s.sparkle[5], s.sparkle[2], noise ? s.sparkle[1] + kSparkleNoiseDensity : s.sparkle[1]);
 				SetId(rows, 7, noise ? s.sparkle[3] + 1.0f : s.sparkle[3], s.sparkle[4], s.sparkleToggle ? 1.0f : 0.0f, s.sparkleOnly ? 1.0f : 0.0f);
