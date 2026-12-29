@@ -1102,12 +1102,7 @@ namespace SceneRenderer
 		/** @brief Render thread. */
 		void ReleaseDecoded(Readback& a_readback)
 		{
-			auto* batch = a_readback.decoded.TakeAll();
-			while (batch) {
-				auto* following = batch->next;
-				delete batch;
-				batch = following;
-			}
+			a_readback.decoded.Drain([](Readback::Batch* a_batch) { delete a_batch; });
 		}
 
 		/** @brief Render thread. One decode task runs at a time. */
@@ -1241,11 +1236,7 @@ namespace SceneRenderer
 			delete batch;
 		r.pending.clear();
 		ReleaseDecoded(r);
-		for (auto* batch = cpuVisibility.TakeAll(); batch;) {
-			auto* following = batch->next;
-			delete batch;
-			batch = following;
-		}
+		cpuVisibility.Drain([](Readback::Batch* a_batch) { delete a_batch; });
 	}
 
 	void IndirectDraws::LeaveWorldWrites()
@@ -1253,11 +1244,7 @@ namespace SceneRenderer
 		if (!impl->scene || !impl->scene->visibilityReadback)
 			return;
 		auto& r = *impl->scene->visibilityReadback;
-		for (auto* list = r.writes.TakeInOrder(); list;) {
-			auto* following = list->next;
-			delete list;
-			list = following;
-		}
+		r.writes.Drain([](Readback::Writes* a_list) { delete a_list; });
 		r.writtenTables.reset();
 		r.writtenRoots = {};
 		r.writtenCandidates.reset();
