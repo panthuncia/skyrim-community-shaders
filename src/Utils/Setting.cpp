@@ -1,5 +1,6 @@
 #include "Utils/Setting.h"
 
+#include <algorithm>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -46,10 +47,19 @@ namespace CS
 			std::memcpy(a_binding.raised.data(), a_binding.address, a_binding.size);
 		}
 
-		void CallSettingHook(SettingRegistry::RaiseHook a_hook, SettingVariableId a_id, std::string_view a_name, const std::vector<std::byte>& a_bytes)
+		/** @brief Records the binding's bytes as raised, then calls the hook outside a_lock, the table's. */
+		void RaiseSetting(SettingTable& a_table, std::unique_lock<std::mutex> a_lock, SettingVariableId a_id)
 		{
-			if (a_hook)
-				a_hook(a_id, a_name, a_bytes.empty() ? nullptr : a_bytes.data(), a_bytes.size());
+			std::vector<std::byte> bytes;
+			if (const auto found = a_table.bindings.find(a_id); found != a_table.bindings.end()) {
+				RecordSettingBytes(found->second);
+				bytes = found->second.raised;
+			}
+			const std::string_view name = a_id != 0 && a_id <= a_table.names.size() ? std::string_view(a_table.names[a_id - 1]) : std::string_view();
+			const auto hook = a_table.hook;
+			a_lock.unlock();
+			if (hook)
+				hook(a_id, name, bytes.empty() ? nullptr : bytes.data(), bytes.size());
 		}
 	}
 
@@ -129,55 +139,26 @@ namespace CS
 	void SettingRegistry::Raise(SettingVariableId a_id)
 	{
 		auto& table = Settings();
-		RaiseHook hook = nullptr;
-		std::string_view name;
-		std::vector<std::byte> bytes;
-		{
-			std::scoped_lock lock(table.mutex);
-			if (const auto found = table.bindings.find(a_id); found != table.bindings.end()) {
-				RecordSettingBytes(found->second);
-				bytes = found->second.raised;
-			}
-			if (a_id != 0 && a_id <= table.names.size())
-				name = table.names[a_id - 1];
-			hook = table.hook;
-		}
-		CallSettingHook(hook, a_id, name, bytes);
+		RaiseSetting(table, std::unique_lock(table.mutex), a_id);
 	}
 
 	void SettingRegistry::RaiseAt(const void* a_address)
 	{
 		auto& table = Settings();
-		RaiseHook hook = nullptr;
-		SettingVariableId id = 0;
-		std::string_view name;
-		std::vector<std::byte> bytes;
-		{
-			std::scoped_lock lock(table.mutex);
-			if (const auto found = table.idsByAddress.find(a_address); found != table.idsByAddress.end())
-				id = found->second;
-			else {
-				// A member of a struct-valued setting: the binding whose bytes hold the address.
-				const auto at = reinterpret_cast<std::uintptr_t>(a_address);
-				for (const auto& [bound, binding] : table.bindings) {
-					const auto begin = reinterpret_cast<std::uintptr_t>(binding.address);
-					if (at > begin && at < begin + binding.size) {
-						id = bound;
-						break;
-					}
-				}
-				if (id == 0)
-					return;
-			}
-			auto& binding = table.bindings[id];
-			if (SettingBytesRaised(binding))
-				return;
-			RecordSettingBytes(binding);
-			bytes = binding.raised;
-			name = table.names[id - 1];
-			hook = table.hook;
+		std::unique_lock lock(table.mutex);
+		auto found = table.bindings.end();
+		if (const auto id = table.idsByAddress.find(a_address); id != table.idsByAddress.end()) {
+			found = table.bindings.find(id->second);
+		} else {
+			// A member of a struct-valued setting: the binding whose bytes hold the address.
+			const auto at = reinterpret_cast<std::uintptr_t>(a_address);
+			found = std::ranges::find_if(table.bindings, [&](const auto& a_entry) {
+				const auto begin = reinterpret_cast<std::uintptr_t>(a_entry.second.address);
+				return at > begin && at < begin + a_entry.second.size;
+			});
 		}
-		CallSettingHook(hook, id, name, bytes);
+		if (found != table.bindings.end() && !SettingBytesRaised(found->second))
+			RaiseSetting(table, std::move(lock), found->first);
 	}
 
 	bool SettingRegistry::RaisedBytes(SettingVariableId a_id, void* a_out, std::size_t a_size)
