@@ -14,7 +14,7 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		// Names logged per family and reason. Past them only the count is logged, at each power of ten.
+		// Per family and reason. Past them only the count is logged, at each power of ten.
 		constexpr std::size_t kNamesPerReason = 8;
 
 		struct Reason
@@ -24,7 +24,7 @@ namespace SceneRenderer
 			std::size_t named = 0;  // of names
 		};
 
-		// The render thread takes it too, so a holder only counts and compares. What allocates, frees or logs runs outside it.
+		// The render thread takes it too, so what allocates, frees or logs runs outside it.
 		std::mutex lock;
 		std::map<std::string, Reason, std::less<>> reasons;  // keyed "family: reason"
 
@@ -48,7 +48,7 @@ namespace SceneRenderer
 		auto entry = noted.extract(noted.begin());
 		std::string name(a_name);
 		std::uint64_t count = 0;
-		std::size_t named = 0;  // how many names the reason has with this one, or 0 when this one is not new
+		std::size_t named = 0;  // how many names the reason has, or 0 when this one is not new
 		{
 			std::scoped_lock guard(lock);
 			auto held = reasons.insert(std::move(entry));
