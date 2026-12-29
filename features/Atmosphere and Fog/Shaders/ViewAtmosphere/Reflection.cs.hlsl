@@ -1,6 +1,4 @@
-// The passes (src/Features/ViewAtmosphere/ViewAtmosphereReflection.cpp) pass heap handles in the push block: the shared
-// constants, this file's own resources, then the included headers' resources. The list is the same in every permutation of an
-// entry. The two entries differ only in their outputs, which come last.
+// ViewAtmosphereReflection.cpp writes the push block, the same in every permutation. The outputs come last.
 #define COMPUTESHADER
 #define PS_LINEAR_SHADOW_SAMPLER
 #define ORG_SHARED_CONSTANTS
@@ -9,14 +7,13 @@
 #define PS_CLOUD_TRANSPORT_EXTERN
 #include "Common/OrgResources.hlsli"
 
-// The medium reads the sky SH (t77) as IBL's sky SH and the cloud diffuse transport (t70). The sky SH pass reads neither.
-// ViewAtmosphereData is the reflection parameters. ViewAtmosphereLuminance and ViewAtmosphereTransmittance are the medium's last
-// output, which the medium blends with (the history weight). The sky SH pass does not read them.
+// The medium reads the sky SH (t77) as IBL's and as the cloud diffuse transport (t70). The sky SH pass reads neither.
+// ViewAtmosphereData is the reflection parameters. ViewAtmosphereLuminance and ViewAtmosphereTransmittance are the medium's last output.
 #define VIEW_ATMOSPHERE_REFLECTION_RESOURCES(X) \
 	X(SHARED, ConstantBuffer, Shared, 0)        \
 	X(SAMPLER, SamplerState, LinearSampler, 0)  \
 	X(SRV, Texture2D<float4>, ReflectionMsLut, 2)
-// The included headers' resources. Their handles must exist before the headers, so this list expands first.
+// Their handles must exist before the headers, so this list expands first.
 #define VIEW_ATMOSPHERE_REFLECTION_HEADER_RESOURCES(X)             \
 	X(EXTERN, StructuredBuffer<uint>, ViewAtmosphereData, 127)     \
 	X(EXTERN, Texture3D<float4>, ViewAtmosphereLuminance, 125)     \
