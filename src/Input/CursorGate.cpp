@@ -30,22 +30,22 @@ namespace Input::CursorGate
 		struct Shared
 		{
 			std::atomic<HWND> window{ nullptr };
-			std::atomic<DWORD> thread{ 0 };         // the window's
+			std::atomic<DWORD> thread{ 0 };
 			std::atomic<bool> background{ false };  // opened with CS_WINDOW_BACKGROUND=1, and nobody has given it the focus yet
 			std::atomic<bool> hadFocus{ false };
-			std::atomic<bool> hidden{ false };                 // the callers' display count hides the cursor
+			std::atomic<bool> hidden{ false };                 // by the callers' display count
 			std::atomic<bool> sizing{ false }, menu{ false };  // Windows' own loops for the frame and the system menu
-			std::mutex mutex;                                  // confining and releasing, so a release never misses a clip being set
+			std::mutex mutex;                                  // for the next two, so a release never misses a clip being set
 			bool confined = false;
 			RECT clip{};  // as Windows took it
 		};
 
-		// The window thread's own.
+		/** @brief The window thread's own. */
 		struct Cursor
 		{
 			bool known = false;
 			int count = 0;  // the display count the callers see
-			int shown = 0;  // the display count Windows has
+			int shown = 0;  // the one Windows has
 			bool replaced = false;
 			HCURSOR wanted = nullptr;  // what a caller set while the arrow stood in for it
 			bool captured = false;
@@ -85,7 +85,7 @@ namespace Input::CursorGate
 			return Get().thread.load(std::memory_order_acquire) == GetCurrentThreadId();
 		}
 
-		/** @brief One log line for each kind of call that is held back, naming the first module that made it. */
+		/** @brief Logs each call once, with the first module that made it. */
 		void LogHeld(const char* a_call, void* a_caller)
 		{
 			static std::mutex s_mutex;
@@ -99,14 +99,14 @@ namespace Input::CursorGate
 			logger::info("[Cursor] {} held back while the game's window is unfocused; first caller {}", a_call, Util::ModuleOffset(a_caller));
 		}
 
-		// The whole process calls the detours below, so each is entered through Util::kRealigned, which gives it a_caller.
+		// The whole process calls these detours, so each is entered through Util::kRealigned, which gives it a_caller.
 
 		BOOL ClipCursorHook(void* a_caller, const RECT* a_rect)
 		{
 			auto& shared = Get();
 			if (!a_rect) {
 				if (!Focused()) {
-					// Another process may have confined the cursor meanwhile; its clip is not this one's to release.
+					// Another process may have confined the cursor meanwhile, and that clip is not this one's to release.
 					ReleaseIfUnfocused();
 					return TRUE;
 				}
@@ -138,7 +138,7 @@ namespace Input::CursorGate
 			return TRUE;
 		}
 
-		/** @brief Reads the display count, which only a change to it tells. Window thread. */
+		/** @brief Only a change to the display count tells it. Window thread. */
 		void LearnCount()
 		{
 			auto& cursor = WindowCursor();
@@ -151,14 +151,14 @@ namespace Input::CursorGate
 			Get().hidden.store(cursor.count < 0, std::memory_order_release);
 		}
 
-		/** @brief Brings Windows' display count to the callers' count, or to a visible one while the window is unfocused. Window thread. */
+		/** @brief Brings Windows' display count to the callers', or to a visible one while the window is unfocused. Window thread. */
 		void ApplyCount()
 		{
 			auto& cursor = WindowCursor();
 			if (!cursor.known)
 				return;
 			const int target = Focused() ? cursor.count : std::max(cursor.count, 0);
-			// Windows clamps no count, but a caller outside the detour could move it: a step that changes nothing ends the loop.
+			// A caller outside the detour could move the count too, so a step that changes nothing ends the loop.
 			while (cursor.shown != target) {
 				const int next = g_showCursor(cursor.shown < target);
 				if (next == cursor.shown)
@@ -169,7 +169,7 @@ namespace Input::CursorGate
 
 		int ShowCursorHook(void* a_caller, BOOL a_show)
 		{
-			// The count belongs to a thread's input queue: only the window thread's decides over the game's window.
+			// The count belongs to a thread's input queue, and only the window thread's decides over the game's window.
 			if (!OnWindowThread())
 				return g_showCursor(a_show);
 			auto& cursor = WindowCursor();
@@ -209,7 +209,7 @@ namespace Input::CursorGate
 			return g_setCapture(a_window);
 		}
 
-		/** @brief A call that would take the focus for the game's window from another process, which only its user may do. */
+		/** @brief A call that would take the focus for the game's window from another process. */
 		bool Steals(HWND a_window)
 		{
 			auto& shared = Get();
@@ -255,7 +255,7 @@ namespace Input::CursorGate
 		{
 			if (!Steals(a_window))
 				return g_showWindow(a_window, a_command);
-			// The same change without the focus. Windows has none for SW_SHOWMAXIMIZED, which passes; the rest take no focus.
+			// The same change without the focus. Windows has none for SW_SHOWMAXIMIZED, which passes. The rest take no focus.
 			int quiet = SW_SHOWNOACTIVATE;
 			switch (a_command) {
 			case SW_SHOWNORMAL:
@@ -293,8 +293,8 @@ namespace Input::CursorGate
 			return g_setWindowPos(a_window, a_after, a_x, a_y, a_width, a_height, a_flags);
 		}
 
-		// The engine opens the keyboard and the mouse for GetActiveWindow(), which is no window while another process has the focus. The
-		// devices would then stay shared and read the keys typed in other windows, so the engine gets its own window there.
+		// The engine opens the keyboard and the mouse for GetActiveWindow(), which is null while another process has the focus. They would then stay shared
+		// and read the keys typed in other windows, so the engine gets its own window there.
 		thread_local bool t_openingDevice = false;
 		decltype(&::GetActiveWindow) g_getActiveWindow = nullptr;
 
@@ -351,14 +351,14 @@ namespace Input::CursorGate
 			stl::write_vfunc<0x9, Mouse_Reinitialize>(RE::VTABLE_BSWin32MouseDevice[0]);
 		}
 
-		/** @brief The user chose the window: Windows treats it as any other from now on. Window thread. */
+		/** @brief The user chose the window, so Windows treats it as any other from now on. Window thread. */
 		void LeaveBackground(HWND a_window)
 		{
 			if (Get().background.exchange(false, std::memory_order_acq_rel))
 				SetWindowLongPtrW(a_window, GWL_EXSTYLE, GetWindowLongPtrW(a_window, GWL_EXSTYLE) & ~WindowCursor().addedStyle);
 		}
 
-		/** @brief The window has the focus: the callers' cursor state applies. Window thread. */
+		/** @brief Window thread. */
 		void Gained(HWND a_window)
 		{
 			auto& shared = Get();
@@ -404,7 +404,6 @@ namespace Input::CursorGate
 			attach(g_bringWindowToTop, Util::kRealigned<&BringWindowToTopHook>, "BringWindowToTop");
 			attach(g_showWindow, Util::kRealigned<&ShowWindowHook>, "ShowWindow");
 			attach(g_setWindowPos, Util::kRealigned<&SetWindowPosHook>, "SetWindowPos");
-			// The functions keep their plain addresses when the transaction is given up.
 			if (result == NO_ERROR)
 				result = DetourTransactionCommit();
 			else
@@ -420,7 +419,7 @@ namespace Input::CursorGate
 	std::optional<LRESULT> HandleMessage(HWND a_window, UINT a_message, WPARAM a_wParam, LPARAM a_lParam)
 	{
 		auto& shared = Get();
-		// Without the detours the functions behind this are not there to call.
+		// Not detoured, so the functions behind this are null.
 		if (!g_clipCursor)
 			return std::nullopt;
 		const bool background = shared.background.load(std::memory_order_acquire);
@@ -451,8 +450,8 @@ namespace Input::CursorGate
 				reinterpret_cast<STYLESTRUCT*>(a_lParam)->styleNew |= static_cast<DWORD>(kBackgroundStyle);
 			break;
 		case WM_MOUSEACTIVATE:
-			// A click on a window that asked not to be handed the focus makes it active within the game only. Taking the foreground
-			// first makes this an ordinary activation, whose messages the game's other handlers get while the window has the focus.
+			// A click on a WS_EX_NOACTIVATE window makes it active within the game only. Taking the foreground first makes this an ordinary activation, whose
+			// messages the game's other handlers get while the window has the focus.
 			if (background && !Focused()) {
 				LeaveBackground(a_window);
 				TakeForeground();
@@ -470,7 +469,7 @@ namespace Input::CursorGate
 				Lost(a_window);
 			break;
 		case WM_SETCURSOR:
-			// The engine's window class has no cursor of its own to show.
+			// The engine's window class has no cursor of its own.
 			if (reinterpret_cast<HWND>(a_wParam) == a_window && LOWORD(a_lParam) == HTCLIENT && !Focused()) {
 				ApplyCount();
 				auto& cursor = WindowCursor();
