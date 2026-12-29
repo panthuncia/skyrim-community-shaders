@@ -60,7 +60,6 @@ namespace Snapshot::SideEffects
 		// The fade enable flags come back on after more than this many world frames (Main::Draw's tail, AE 107143, SE 100425).
 		constexpr std::int32_t kFadeEnableFrames = 0x14;
 
-		bool installed = false;
 		thread_local bool t_renderHalf = false;
 
 		struct Stats
@@ -758,7 +757,6 @@ namespace Snapshot::SideEffects
 		DeferJob<kGrassJob>(REL::RelocationID(38141, 39098));
 		StealthLights::InstallHooks();
 		RenderGraph::Engine::Native::WorldPass::InstallCapture();
-		installed = true;
 		logger::info(
 			"[Snapshot] side effects: render stages 5-9, the frame counter, the render-unsafe bit, the fade enable count, the actor pre-cull, "
 			"the decal tests and the animated roots' visibility and fades are produced on the game thread; the engine's writes and "
@@ -766,38 +764,21 @@ namespace Snapshot::SideEffects
 			"frame-job wait");
 	}
 
-	namespace
-	{
-		void EveryIteration(bool a_world)
-		{
-			if (!installed)
-				return;
-			++stats.updates;
-			ReadMainBit();
-			AcceptQueuedDecals();
-			CountFadeEnable(a_world);
-			WriteCsEngineState();
-		}
-
-		void EveryCapture(const FrameSnapshot& a_snapshot)
-		{
-			if (!installed)
-				return;
-			TakeDrawnViews(a_snapshot);
-			DecideActorPreCull(a_snapshot);
-			DecideAnimatedVisibility(a_snapshot);
-		}
-	}
-
 	void AfterCapture(const FrameSnapshot& a_snapshot)
 	{
-		EveryIteration(a_snapshot.kind == FrameKind::World);
-		EveryCapture(a_snapshot);
+		++stats.updates;
+		ReadMainBit();
+		AcceptQueuedDecals();
+		CountFadeEnable(a_snapshot.kind == FrameKind::World);
+		WriteCsEngineState();
+		TakeDrawnViews(a_snapshot);
+		DecideActorPreCull(a_snapshot);
+		DecideAnimatedVisibility(a_snapshot);
 	}
 
 	void PostDrawnView(const FrameSnapshot& a_snapshot, const CameraView& a_view)
 	{
-		if (!installed || a_snapshot.kind != FrameKind::World || !a_view.valid)
+		if (a_snapshot.kind != FrameKind::World || !a_view.valid)
 			return;
 		DrawnView drawn{ .snapshot = a_snapshot.id };
 		PackPlanes(a_view, drawn.planes);
@@ -807,24 +788,17 @@ namespace Snapshot::SideEffects
 	void AtFrameJobsJoined()
 	{
 		// While the simulation lane's tail runs, the jobs wait: the lane runs them at its join, in the post-render list's order.
-		if (!installed || Simulation::Lane::TailOutstanding())
+		if (Simulation::Lane::TailOutstanding())
 			return;
 		RunDeferred<kSkyJob>();
 		RunDeferred<kSharedParticlesJob>();
 		RunDeferred<kGrassJob>();
 	}
 
-	void AtSeal(std::uint32_t a_renders)
-	{
-		if (!installed)
-			return;
-		stats.skipped += a_renders == 0 ? 1 : 0;
-	}
+	void AtSeal(std::uint32_t a_renders) { stats.skipped += a_renders == 0 ? 1 : 0; }
 
 	void AfterGroup()
 	{
-		if (!installed)
-			return;
 		groupStats.stagesSignalled.fetch_add(1, std::memory_order_relaxed);
 		WriteAnimatedVisibility();
 		// Game code reads the current camera: ImageSpaceModifierInstanceDOF takes a target's distance from it (AE 105692). The caster selection
@@ -875,8 +849,6 @@ namespace Snapshot::SideEffects
 
 	std::string TakeStatsLine()
 	{
-		if (!installed)
-			return {};
 		const auto s = std::exchange(stats, {});
 		const auto take = [](auto& a_value) { return a_value.exchange(0, std::memory_order_relaxed); };
 		const auto signalled = take(groupStats.stagesSignalled), maskClears = take(groupStats.maskClears), fadesStepped = take(groupStats.fadesStepped);
