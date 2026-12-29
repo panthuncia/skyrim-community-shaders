@@ -131,10 +131,8 @@ namespace RenderGraph::Engine::CodeCheck
 			if (op != 0xE8 && op != 0xE9)
 				continue;
 			const auto target = BranchTarget(at);
-			if (InGameCode(target))
-				continue;
-			// Not committed code: just bytes that look like a branch.
-			if (!IsExecutable(target))
+			// A target that is not committed code is just bytes that look like a branch.
+			if (InGameCode(target) || !IsExecutable(target))
 				continue;
 			// Code in no module is left out: CS puts stubs of its own there, and nothing tells them from a plugin's.
 			const auto module = ModuleAt(FollowJumps(target));
@@ -161,9 +159,7 @@ namespace RenderGraph::Engine::CodeCheck
 	{
 		RequireOpcode(a_port, a_what, a_site, 0xE8);
 		const auto target = BranchTarget(a_site);
-		if (a_engine ? target == a_engine : InGameCode(target))
-			return false;
-		if (a_engine && FollowJumps(target) == a_engine)
+		if (a_engine ? target == a_engine || FollowJumps(target) == a_engine : InGameCode(target))
 			return false;
 		if (IsHook(target)) {
 			logger::info("[{}] {} at {:#x} is hooked by {}; CS's hook calls through it", a_port, a_what, Offset(a_site), ModuleName(target));
