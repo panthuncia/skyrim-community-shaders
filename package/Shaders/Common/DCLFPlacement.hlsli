@@ -1,24 +1,23 @@
 #ifndef __DCLF_PLACEMENT_HLSLI__
 #define __DCLF_PLACEMENT_HLSLI__
 
-// The bits of LodFadeNode.w (LodFade.h).
 static const uint kLodFadeHeld = 16u;      // Mirrors kLodFadeHeld
 static const uint kLodFadeDecal = 32u;     // Mirrors kLodFadeDecal
 static const uint kLodFadeNodeless = 64u;  // Mirrors kLodFadeNodeless
 
-// An object's placement by its slot (LightingConstants.h, BindlessPlacement): what a move changes.
+// LightingConstants.h, BindlessPlacement: what a move changes.
 struct DCLFPlacement
 {
 	float4 World[3];          // row_major float3x4, absolute: the vertex stage subtracts the drawing camera's eye
 	float4 PreviousWorld[3];  // likewise, against the previous eye
-	// The culling's (BuildDrawsCS): the world bound (centre, radius; a negative radius hides the object), and the sun entry's sphere.
+	// For the culling: the world bound (centre, radius; a negative radius hides the object), and the sun entry's sphere.
 	float4 Bound;
 	float4 SunEntry;
-	// The fade node's world bound centre, and in w its LOD type plus 16 (kLodFadeHeld) when its LOD fades do not apply, and 32
-	// (kLodFadeDecal) for a decal that fades by distance; w < 0 without one, or 96 for such a decal (kLodFadeNodeless).
+	// The fade node's world bound centre, and in w its LOD type plus the bits above (LodFade.h); w < 0 without one, or 96 for a decal without
+	// one that fades by distance.
 	float4 LodFadeNode;
-	// For interleaving with ordered nodes: the nearest BSOrderedNode's world bound centre over a blended leaf, and its ordinal under it (the
-	// bits of a uint) in w; 0 under none. Read by the forward sort alone (BuildDrawsCS.hlsl).
+	// For the forward sort: the nearest BSOrderedNode's world bound centre over a blended leaf, and in w its ordinal under it (the bits of a
+	// uint), 0 under none.
 	float4 ForwardSort;
 };
 

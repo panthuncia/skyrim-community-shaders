@@ -221,7 +221,6 @@ namespace Skylighting
 		const bool roofAbove = RoofBelowUpperProbes(positionMS, normalWS, (1 - trilinearPos.z) * CELL_SIZE.z);
 #	endif
 
-		// The probes are the corners of a cell, so each axis has two offsets, weights and texel numbers.
 		// cellCentreMS - positionMSAdjusted == probeOffset * CELL_SIZE, and CELL_SIZE is the same on every axis.
 		const float3 probeOffsets[2] = { -trilinearPos, 1 - trilinearPos };
 		// The position is inside the volume, so a lower probe can only be before the first cell and an upper one past the last.

@@ -1,7 +1,6 @@
 #ifndef SCENERENDERER_LIGHTINGORGTEXTURES_HLSLI
 #define SCENERENDERER_LIGHTINGORGTEXTURES_HLSLI
 
-// Lighting.hlsl's texture and sampler registers in the ORG build, from the heap (LIGHTING_SRV, LIGHTING_SAMPLER).
 LIGHTING_SAMPLER(SamplerState, SampTerrainParallaxSampler, 1)
 
 #if defined(LANDSCAPE)

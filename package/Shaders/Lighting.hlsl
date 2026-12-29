@@ -17,9 +17,9 @@
 #include "Common/MotionBlur.hlsli"
 #include "Common/Permutation.hlsli"
 
-// The pixel stage's pass descriptor. Under DCLF a pass carries the shadow bits the object can take (StaticShadowBits), and
-// the draw decides them as GetRenderPasses' light selection would this frame (BuildDrawsCS): ShadowDir unless its bound
-// meets no cascade (DCLFSunMiss), DefShadow when the sun or a local shadow light (DCLFLocalShadowMask) reaches it.
+// Under DCLF a pass carries the shadow bits the object can take (StaticShadowBits), and the draw decides them as GetRenderPasses' light
+// selection would this frame (BuildDrawsCS): ShadowDir unless its bound meets no cascade (DCLFSunMiss), DefShadow when the sun or a
+// local shadow light (DCLFLocalShadowMask) reaches it.
 uint PixelDescriptor()
 {
 #if defined(DCLF_BINDLESS)
@@ -37,11 +37,10 @@ uint PixelDescriptor()
 }
 
 #if defined(DCLF_BINDLESS_DRAW)
-// The draw's shadow lights (Light Limit Fix's ShadowBitMask, LightLimitFix.hlsli's ShadowBitMaskOf). GetRenderPasses gives a pass
-// shadow lights only where it lets the pass have deferred shadows (AE 107784's flag, AE 106516): a translucent object
-// takes none unless it is screen-door faded, a decal or kAssumeShadowmask, which is when its static bits (StaticShadowBits) carry
-// DefShadow. BuildDrawsCS selects them by the bound alone, so a pass without DefShadow drops them here: a blended object would
-// otherwise take each light unshadowed (no DefShadow, no shadow mask) where the engine leaves it out.
+// The draw's shadow lights (LightLimitFix.hlsli's ShadowBitMaskOf). BuildDrawsCS selects them by the bound alone, while GetRenderPasses
+// gives them only to a pass that may have deferred shadows (AE 107784's flag, AE 106516). A translucent object may only when it is
+// screen-door faded, a decal or kAssumeShadowmask, and only then do its static bits carry DefShadow. A pass without it drops them
+// here, or a blended object would take each light unshadowed.
 uint DCLFShadowLightMask()
 {
 	return (Permutation::PixelShaderDescriptor & Permutation::LightingFlags::DefShadow) ? DCLFLocalShadowMask : 0;
@@ -56,7 +55,7 @@ uint DCLFShadowLightMask()
 #include "Common/Triplanar.hlsli"
 
 #if defined(DCLF_PULLED_ROWS)
-// The permutation block (b4) as the draw's pipeline row holds it (Permutation.hlsli, DCLF_PULLED_ROWS).
+// From the draw's pipeline row (Permutation.hlsli).
 void DCLFPermutationStatics()
 {
 	Permutation::VertexShaderDescriptor = DCLFPermutationVertexDescriptor();
@@ -86,8 +85,7 @@ void DCLFPermutationStatics()
 #if defined(EM_VT_BAKE)
 #	undef EM_TERRAIN_VT
 #endif
-// ORG builds other than Drawcall Limit Fix's bind no terrain virtual texture (t23, t27, t32, t33), so their land blends its
-// layers directly, as with the virtual texture off.
+// ORG builds other than DCLF's bind no terrain virtual texture (t23, t27, t32, t33), so their land blends its layers directly.
 #if defined(CS_ORG_BINDLESS)
 #	undef EM_TERRAIN_VT
 #endif
@@ -154,34 +152,32 @@ struct VS_OUTPUT
 
 	float3 ModelPosition: TEXCOORD12;
 #if defined(DCLF_PULLED)
-	// Drawcall Limit Fix's plain draws (DCLF_PULLED): the draw's instance, by which the pixel stage reads its sequence as the vertex
-	// stage does (DCLFDrawSequence). One flat word: the five the stage reads (its rows and object word) cost a pixel shader 60 bytes of
-	// attribute storage a warp, which cost the terrain shader a warp of occupancy.
+	// By this the pixel stage reads the draw's sequence as the vertex stage does (DCLFDrawSequence). One flat word: the five the stage reads
+	// would cost 60 bytes of attribute storage a warp, and the terrain shader a warp of occupancy.
 	nointerpolation uint DCLFDrawInstance: TEXCOORD15;
 #	if defined(DCLF_DEPTH_TEX)
-	// The Z-prepass's alpha-tested pipelines (DCLF_DEPTH_TEX): the diffuse texture's and sampler's heap indices (DCLFDepthTexIndices).
 	nointerpolation uint2 DCLFDepthTex: TEXCOORD14;
 #	endif
 #endif
 };
 
-// Drawcall Limit Fix's foliage visibility path (SceneRenderer/FoliageVisibility.hlsli): the Z-prepass's alpha-tested stages also write
-// the pixel's ID (DCLF_FOLIAGE_ID), one compute stage runs the vertex stage's code for a draw's vertices (DCLF_FOLIAGE_POSE), and
-// another the pixel stage's for the pixels of the IDs (DCLF_FOLIAGE_LIGHT).
+// DCLF's foliage visibility path: the Z-prepass's alpha-tested stages also write the pixel's ID (DCLF_FOLIAGE_ID), one compute stage
+// runs the vertex stage's code for a draw's vertices (DCLF_FOLIAGE_POSE), another the pixel stage's for the IDs' pixels
+// (DCLF_FOLIAGE_LIGHT).
 #if defined(DCLF_FOLIAGE_ID) || defined(DCLF_FOLIAGE)
 #	include "SceneRenderer/FoliageVisibility.hlsli"
 #	include "Common/LinearDispatch.hlsli"
 #endif
 
 #if defined(DCLF_DEPTH_ALPHA)
-// The Z-prepass's alpha-tested builds whose alpha is the diffuse texture's at the mesh's own coordinates: the two stages carry only
-// what the alpha test reads. The others keep the colour pass's stages up to the test. The plugin decides from the pixel descriptor and
-// defines it for both stages (ShaderPrograms::LightingDepthAlpha), as the vertex stage's own defines lack some techniques.
+// For Z-prepass builds whose alpha is the diffuse texture's at the mesh's own coordinates: the two stages carry only what the alpha test
+// reads. The plugin defines it for both from the pixel descriptor (ShaderPrograms::LightingDepthAlpha), as the vertex stage's own
+// defines lack some techniques.
 struct DCLF_DEPTH_ALPHA_VS_OUTPUT
 {
 	float4 Position: SV_POSITION0;
 	float3 Surface: TEXCOORD0;  // the texture coordinates, and the vertex colour's alpha
-	// The diffuse texture's heap index, its sampler's with the draw's kDCLFDepth* bits, the object word, and the draw's instance.
+	// The diffuse texture's heap index, its sampler's with the kDCLFDepth* bits, the object word, and the draw's instance.
 	nointerpolation uint4 DCLFDraw: TEXCOORD1;
 #	if defined(DCLF_FOLIAGE_ID)
 	nointerpolation uint DCLFFoliageId: TEXCOORD2;  // FoliageIdWord, 0 for a draw without a number
@@ -194,7 +190,7 @@ static const uint kDCLFDepthIndexMask = kDCLFDepthAlphaMask - 1;
 #ifdef VSHADER
 
 #	if defined(LIGHTING_ORG)
-// The vertex stage's constants, from the draw's latch (LightingOrgDraw) and the shared FrameBuffer (VS_PerFrame is the engine's b12).
+// From the draw's latch (LightingOrgDraw) and the shared FrameBuffer (VS_PerFrame is the engine's b12).
 static float4 HighDetailRange = LightingDraw.VSTechnique[0];
 static float4 FogParam = LightingDraw.VSTechnique[1];
 static float4 FogNearColor = LightingDraw.VSTechnique[2];
@@ -221,15 +217,14 @@ cbuffer PerTechnique : register(b0)
 	float4 HighDetailRange : packoffset(c0);  // loaded cells center in xy, size in zw
 };
 
-// The fog: the frame's, the same in every technique and drifting with the time of day, so Drawcall Limit Fix keeps it in a block
-// of its own for the whole frame (FrameConstants.cpp) and no technique row changes with it. No other shader uses VS b13.
+// The frame's fog, in a block of its own so that no technique row changes with the time of day (FrameConstants.cpp).
 cbuffer DCLFFrameFog : register(b13)
 {
 	float4 FogParam : packoffset(c0);
 	float4 FogNearColor : packoffset(c1);
 	float4 FogFarColor : packoffset(c2);
-	// The extras' frame inputs (LightingConstants.h, ExtrasFrame): the land blend's position in xy, and the ProjectedUV projection
-	// (row vectors; TextureProj is World x this, DCLFTextureProjOf). An object's extras rows hold only its static parts.
+	// The extras' frame inputs (LightingConstants.h, ExtrasFrame): the land blend's position in xy, and the ProjectedUV projection (row
+	// vectors; TextureProj is World x this). An object's extras rows hold only its static parts.
 	float4 DCLFExtrasLandBlend : packoffset(c3);
 	row_major float4x4 DCLFExtrasProjection : packoffset(c4);
 };
@@ -249,8 +244,8 @@ cbuffer PerGeometry : register(b2)
 };
 
 #		if !defined(__spirv__)
-// DXIL refuses two blocks at one register, and FrameBuffer's PerFrame is b12 too (SPIR-V lets both read the frame's VS b12). Space 1
-// keeps it apart; DCLF's D3D12 builds read both as VS b12 (SceneRenderer FrameSource, SpirvReflection).
+// DXIL refuses two blocks at one register, and FrameBuffer's PerFrame is b12 too. DCLF's D3D12 builds read both as VS b12 (FrameSource,
+// SpirvReflection).
 cbuffer VS_PerFrame : register(b12, space1)
 #		else
 cbuffer VS_PerFrame : register(b12)
@@ -258,19 +253,16 @@ cbuffer VS_PerFrame : register(b12)
 {
 	row_major float3x3 ScreenProj : packoffset(c0);
 	row_major float4x4 ViewProj : packoffset(c8);
-	// posAdjust and its previous value (FrameBuffer's CameraPosAdjust and CameraPreviousPosAdjust): the
-	// skinning pivot, and under DCLF_BINDLESS also the eye the absolute object records are made relative to.
+	// posAdjust and its previous value: the skinning pivot, and under DCLF_BINDLESS also the eye the absolute object records are made
+	// relative to.
 	float3 BonesPivot : packoffset(c40);
 	float3 PreviousBonesPivot : packoffset(c41);
 };
 #	endif  // LIGHTING_ORG
 
 #	if defined(DCLF_BINDLESS)
-// The placement holds World and PreviousWorld absolute, so one row serves every epoch and every camera;
-// the vertex stage makes them relative to this epoch's eye and previous eye, the subtraction the engine
-// does on the CPU for its own draws. `precise` keeps it the same single float subtraction (so the depth
-// and colour epochs, and the native draws, agree to the bit) rather than something folded into the
-// transform that follows.
+// The placement holds both worlds absolute, so one row serves every epoch and camera. The subtraction is the one the engine does on the
+// CPU for its own draws. `precise` keeps the depth and colour epochs and the native draws the same to the bit.
 #		define DCLF_VS_WORLD float3x4(                                               \
 			DCLFPlacements[DCLFObjectIndex].World[0] - float4(0, 0, 0, BonesPivot.x), \
 			DCLFPlacements[DCLFObjectIndex].World[1] - float4(0, 0, 0, BonesPivot.y), \
@@ -279,11 +271,9 @@ cbuffer VS_PerFrame : register(b12)
 			DCLFPlacements[DCLFObjectIndex].PreviousWorld[0] - float4(0, 0, 0, PreviousBonesPivot.x), \
 			DCLFPlacements[DCLFObjectIndex].PreviousWorld[1] - float4(0, 0, 0, PreviousBonesPivot.y), \
 			DCLFPlacements[DCLFObjectIndex].PreviousWorld[2] - float4(0, 0, 0, PreviousBonesPivot.z))
-// Tree animation is per object for the same reason World is: with DCLF_BINDLESS the PerGeometry
-// buffer is one block for the whole pipeline, and a tree's wind amplitude and clock are its own.
-// Likewise the landscape blend parameters (MTLand) and the ProjectedUV texture matrix: the object's extras rows (its static parts)
-// completed from the frame's inputs (DCLFFrameFog c3-c7) and its placement, as the engine's SetupGeometry makes them.
-// An object without extras points at row 0, which nothing reads for it.
+// Per object, since the PerGeometry buffer is one block for the whole pipeline. The landscape blend parameters (MTLand) and the
+// ProjectedUV matrix come from the object's extras rows, completed from the frame's inputs (DCLFFrameFog c3-c7) and its placement as
+// the engine's SetupGeometry makes them. An object without extras points at row 0, which nothing reads for it.
 float4 DCLFLandBlendParamsOf(uint a_object)
 {
 	const float4 own = DCLFExtras[DCLFObjects[a_object].DCLFExtraOffset];
@@ -293,8 +283,8 @@ float4 DCLFLandBlendParamsOf(uint a_object)
 float3x4 DCLFTextureProjOf(uint a_object)
 {
 	const uint extras = DCLFObjects[a_object].DCLFExtraOffset;
-	// How it is made, in the static land-blend row's x (kTextureProj*): the shape's own rows (2), the projection alone (1, the
-	// Envmap technique), or World x the projection (0); TextureProj's rows are the product's columns.
+	// The static land-blend row's x (kTextureProj*): the shape's own rows (2), the projection alone (1, the Envmap technique), or
+	// World x the projection (0). TextureProj's rows are the product's columns.
 	const float mode = DCLFExtras[extras].x;
 	if (mode == 2)
 		return float3x4(DCLFExtras[extras + 1], DCLFExtras[extras + 2], DCLFExtras[extras + 3]);
@@ -310,7 +300,7 @@ float3x4 DCLFTextureProjOf(uint a_object)
 #		define DCLF_VS_LAND_BLEND_PARAMS DCLFLandBlendParamsOf(DCLFObjectIndex)
 #		define DCLF_VS_TEXTURE_PROJ DCLFTextureProjOf(DCLFObjectIndex)
 #		if defined(DCLF_PULLED)
-// A pulled draw's object word is its sequence's, which main reads first: these are assigned there (DCLFVertexObjectStatics).
+// Assigned by main once it has read the draw's object word (DCLFVertexObjectStatics).
 static precise float3x4 World;
 static precise float3x4 PreviousWorld;
 static float4 TreeParams;
@@ -336,8 +326,8 @@ static row_major float3x4 TextureProj = DCLF_VS_TEXTURE_PROJ;
 #		endif
 #	endif  // DCLF_BINDLESS
 
-// Drawcall Limit Fix draws a pipeline's depth and colour from two vertex modules when the Z-prepass is pulled (DCLF_PULLED):
-// the colour pass tests EQUAL against that depth, so the clip position is precise in every DCLF build, to the bit the same.
+// The Z-prepass and the colour pass may come from two vertex modules, and the colour pass tests EQUAL against that depth, so the clip
+// position must be the same to the bit.
 #	define DCLF_PRECISE precise
 
 #	if defined(TREE_ANIM)
@@ -352,21 +342,19 @@ float2 GetTreeShiftVector(float4 position, float4 color)
 }
 #	endif  // TREE_ANIM
 
-// Drawcall Limit Fix's draws read the wind block and the trees' bend data from the tree LOD wind buffer at t99
-// (Features/TreeWind/TreeLodWind.cpp), for the objects whose record names a block there.
-// ORG's own Lighting build has neither.
+// DCLF's draws read the wind block and the trees' bend data from the tree LOD wind buffer (Features/TreeWind/TreeLodWind.cpp).
 #	if defined(TREE_WIND) && defined(VC) && !defined(TREE_ANIM) && !defined(LOD) && !defined(LODLANDSCAPE) && !defined(LANDSCAPE) && !defined(SKINNED) && !defined(EYE) && \
 		!defined(LIGHTING_ORG)
 #		define TREE_WIND_VS
-// The tree LOD wind buffer: the frame's TreeWindCB in rows 0-4, latched by the depth commit, so the Z-prepass and the colour pass
-// read the same frame's wind. Then each object LOD tree shape's bend data (TreeShapes::BendRows).
+// The frame's TreeWindCB in rows 0-4, latched by the depth commit, so the Z-prepass and the colour pass read the same wind. Then each
+// object LOD tree shape's bend data (TreeShapes::BendRows).
 StructuredBuffer<uint4> DCLFTreeLodWind : register(t99);
-// The drawn shape's first row (the object record's word 6), and the vertex's index in its geometry. Set before the wind is read.
+// The shape's first row (the object record's word 6), and the vertex's index in its geometry. Set before the wind is read.
 static uint DCLFTreeLodStart;
 static uint DCLFVertexIndex;
 #		define TREE_WIND_BEND_ROW(a_row) DCLFTreeLodWind[DCLFTreeLodStart + (a_row)]
 #		include "TreeWind/TreeWind.hlsli"
-// Whether a_object sways: it is a tree shape with bend data, and the wind is on. Fills the wind block first.
+// A tree shape with bend data, while the wind is on. Fills the wind block first.
 bool DCLFTreeLodWindOf(uint a_object)
 {
 	DCLFTreeLodStart = DCLFTreeLodWindStartOf(a_object);
@@ -408,8 +396,8 @@ VS_OUTPUT DCLFShade(VS_INPUT input)
 #	endif
 #	if defined(LODLANDNOISE) || defined(LODLANDSCAPE)
 #		if defined(DCLF_BINDLESS)
-	// Drawcall Limit Fix keeps HighDetailRange's centre absolute (EvaluateTechnique): relative here to the draw's eye, as World is,
-	// so the Z-prepass and the colour pass lower the same vertices whichever frame's camera their rows were written with.
+	// DCLF keeps HighDetailRange's centre absolute (EvaluateTechnique), so the Z-prepass and the colour pass lower the same vertices
+	// whichever frame's camera their rows were written with.
 	inputPosition = LodLandscape::AdjustLodLandscapeVertexPositionMS(inputPosition, float4x4(World, float4(0, 0, 0, 1)), HighDetailRange - float4(BonesPivot.xy, 0, 0));
 #		else
 	inputPosition = LodLandscape::AdjustLodLandscapeVertexPositionMS(inputPosition, float4x4(World, float4(0, 0, 0, 1)), HighDetailRange);
@@ -466,21 +454,19 @@ VS_OUTPUT DCLFShade(VS_INPUT input)
 
 	vsout.Position = viewPos;
 #	if defined(DCLF_BINDLESS)
-	// A decal's depth toward the eye (DCLFObjects.hlsli, DCLFDecalNudged), on top of the pipeline's depth bias.
-	// The view has no translation, so this entry of the matrix is the projection's: about -near.
+	// On top of the pipeline's depth bias. The view has no translation, so this matrix entry is the projection's: about -near.
 	vsout.Position = DCLFDecalNudged(vsout.Position, DCLFObjectIndex, abs(FrameBuffer::CameraViewProj[2][3]));
 #	endif
 
 #	if defined(LODLANDNOISE) || defined(LODLANDSCAPE)
-	// Precise like viewPos: Drawcall Limit Fix's Z-prepass and colour pass compile this from two modules, and the colour pass tests
-	// EQUAL against the prepass's depth. Contracted differently in one of them (a fused multiply-add), the distant LOD land's depth
-	// would move by an ulp and its pixels go unshaded.
+	// Precise like viewPos: a fused multiply-add in only one of the two modules would move the distant LOD land's depth by an ulp, and its
+	// pixels would go unshaded.
 	DCLF_PRECISE float lodDepthOffset = min(1, 1e-4 * max(0, viewPos.z - 70000)) * 0.5;
 	DCLF_PRECISE float lodDepth = viewPos.z + lodDepthOffset;
 	vsout.Position.z = lodDepth;
 #	endif
 
-	// Precise like the position: the Z-prepass's alpha test and the colour pass's must sample the same texels.
+	// The Z-prepass's alpha test and the colour pass's must sample the same texels.
 	DCLF_PRECISE float2 uv = input.TexCoord0.xy * TexcoordOffset.zw + TexcoordOffset.xy;
 #	if defined(LANDSCAPE)
 	vsout.TexCoord0.zw = (uv * 0.010416667.xx + LandBlendParams.xy) * float2(1, -1) + float2(0, 1);
@@ -620,7 +606,7 @@ struct PS_OUTPUT
 #ifdef PSHADER
 
 #	if defined(DCLF_FOLIAGE_LIGHT)
-// A compute stage has no quads: its main sets the pixel's screen derivatives, of the texture coordinates and of the eye-relative position.
+// A compute stage has no quads, so its main sets the pixel's screen derivatives.
 static float2 FoliageUvDdx, FoliageUvDdy;
 static float3 FoliagePositionDdx, FoliagePositionDdy;
 #		define LIGHTING_UV_DDX(a_uv) FoliageUvDdx
@@ -865,7 +851,7 @@ Texture2D<float4> TexSkinWetnessSampler : register(t74);
 #	endif  // LIGHTING_ORG
 
 #	if defined(LIGHTING_ORG)
-// The pixel stage's constants, from the draw's latch (LightingOrgDraw).
+// From the draw's latch (LightingOrgDraw).
 static float4 FogColor = LightingDraw.PSTechnique[0];
 static float4 ColourOutputClamp = LightingDraw.PSTechnique[1];
 static float4 VPOSOffset = LightingDraw.PSTechnique[2];
@@ -927,7 +913,6 @@ static float4 PointLightColor[7] = { LightingDraw.PSGeometry[22], LightingDraw.P
 	LightingDraw.PSGeometry[26], LightingDraw.PSGeometry[27], LightingDraw.PSGeometry[28] };
 static float2 NumLightNumShadowLight = LightingDraw.PSGeometry[29].xy;
 #		if defined(PBR_MATO) && defined(LIGHTING_ORG_FEATURES)
-// b8, True PBR's material object.
 static float3 ProjectedColorScale = LightingDraw.MaterialObject[0].xyz;
 static float ProjectedRoughness = LightingDraw.MaterialObject[0].w;
 static float ProjectedSpecularLevel = LightingDraw.MaterialObject[1].x;
@@ -989,8 +974,8 @@ cbuffer PerMaterial : register(b1)
 };
 
 #		if defined(PBR_MATO)
-// The draw's material object, a row of Drawcall Limit Fix's table (Integrations/TruePBR/MaterialObjects.cpp), which its projected
-// colour row's w names. Read where used: a pulled draw's object index is set by its main.
+// A row of DCLF's table (Integrations/TruePBR/MaterialObjects.cpp), named by the projected colour row's w. Read where used: a pulled
+// draw's object index is set by its main.
 struct DCLFMaterialObject
 {
 	float3 ColorScale;
@@ -1022,41 +1007,36 @@ cbuffer PerGeometry : register(b2)
 #	endif  // LIGHTING_ORG
 
 #	if defined(DCLF_BINDLESS)
-// The frame's lighting: the same in every pipeline's PerGeometry block, so Drawcall Limit Fix keeps it in one block
-// of its own for the whole frame (FrameConstants.cpp), and a pipeline's block does not change with the
-// sun. No other shader uses b13.
+// The frame's lighting, in a block of its own so that no pipeline's block changes with the sun (FrameConstants.cpp).
 cbuffer DCLFFrameLighting : register(b13)
 {
 	float3 DirLightDirection : packoffset(c0);
 	float3 DirLightColor : packoffset(c1);
 	row_major float3x4 DirectionalAmbient : packoffset(c2);
 	float4 AmbientSpecularTintAndFresnelPower : packoffset(c5);  // Fresnel power in z, color in xyz
-	// The LOD fades' frame inputs (LodFadeFrame): what BSFadeNode::OnVisible's fade value and GetRenderPasses' fade read.
+	// LodFadeFrame: what BSFadeNode::OnVisible's fade value and GetRenderPasses' fade read.
 	float4 DCLFLodFadeEye : packoffset(c6);          // the main camera's world position, its lodAdjust in w
 	float4 DCLFLodFadeThresholds : packoffset(c7);   // specular start and end, envmap start and end
 	float4 DCLFLodFadeMetric : packoffset(c8);       // metric scale, default scale, the override metric, 1 when overridden
 	float4 DCLFLodFadeDivisors[4] : packoffset(c9);  // per LOD type
 	float4 DCLFLodFadeState : packoffset(c13);       // x: 1 when the engine updates the metric at all (else the property's fades stand)
 	uint4 DCLFViewBits : packoffset(c14);            // x: the view's bits (FrameSlots.h, kViewBitsPixelFrameOffset); 0 for the main view
-	// The extras' pixel input (LightingConstants.h, ExtrasFrame): ProjectedUVParams3, the frame's (the two tilings, 0, the
-	// projected-normals switch).
+	// ProjectedUVParams3 (LightingConstants.h, ExtrasFrame): the two tilings, 0, the projected-normals switch.
 	float4 DCLFExtrasProjectedGlobals : packoffset(c16);
 };
 #	endif  // DCLF_BINDLESS
 
 #	if defined(DCLF_BINDLESS)
-// The object's pixel-stage values are its row of the frame's DCLFPixelObjects (Common/DCLFObjects.hlsli, DCLFPixelObjectRow), written
-// once a frame (Features/Fades' PixelRowsCS) rather than computed per pixel from its records, LOD fade and fade root: they are the
-// draw's. A LOD cross-fade's copy (the object word's bit 30) takes the row's copy alpha.
+// The object's row, written once a frame (Features/Fades' PixelRowsCS) rather than computed per pixel. A LOD cross-fade's copy (the object
+// word's bit 30) takes the row's copy alpha.
 #		define DCLF_PS_CROSSFADE_COPY ((DCLFObjectWord & 0x40000000u) != 0)
 #		define DCLF_PIXEL_ROW DCLFPixelObjects[DCLFObjectIndex]
 float4 DCLFPixelMaterialData(DCLFPixelObjectRow a_row)
 {
 	return float4(a_row.MaterialData.xy, DCLF_PS_CROSSFADE_COPY ? a_row.CopyAlpha : a_row.MaterialData.z, a_row.MaterialData.w);
 }
-// ProjectedUV's three pixel parameters are per object too (the property's, plus two globals).
 #		if defined(DCLF_PULLED)
-// A pulled draw's object word is its vertex stage's, which main reads first: these are assigned there (DCLFPixelObjectStatics).
+// Assigned by main once it has read the draw's object word (DCLFPixelObjectStatics).
 static float4 MaterialData;
 static float3 EmitColor;
 static float DCLFSSRSpecular;
@@ -1078,8 +1058,7 @@ static float4 ProjectedUVParams3 = DCLFExtrasProjectedGlobals;
 #	endif  // DCLF_BINDLESS
 
 #	if defined(DCLF_BINDLESS_DRAW)
-// The reference comes from the per-object record instead of a constant buffer of its own, so that b11
-// stops being part of what makes a draw's binding record unique. Same value, same single read below.
+// From the object's row, so that b11 is no part of what makes a draw's binding record unique.
 #		if defined(DCLF_PULLED)
 static float AlphaTestRefRS;  // DCLFPixelObjectStatics
 #		else
@@ -1285,7 +1264,7 @@ float3 GetWorldMapBaseColor(float3 sampledBaseColor, float3 workingBaseColor, fl
 // Loaded terrain reads its colour, normal and material from the terrain virtual texture.
 #	if defined(EMAT) && defined(LANDSCAPE) && defined(EM_TERRAIN_VT)
 #		define EM_TERRAIN_VT_LAND
-// Where no page is resident yet the pixel blends the layers itself. Only bindless builds: they take gradients inside a branch.
+// Where no page is resident yet the pixel blends the layers itself. Only bindless builds take gradients inside a branch.
 #		if defined(DCLF_BINDLESS)
 #			define EM_TERRAIN_VT_DIRECT
 #		endif
@@ -1323,8 +1302,7 @@ float3 GetWorldMapBaseColor(float3 sampledBaseColor, float3 workingBaseColor, fl
 
 #	if defined(EMAT)
 #		if defined(LANDSCAPE) && defined(DCLF_BINDLESS)
-// Terrain Helper's height map flags: per material, so from the draw's material row (the permutation is the pipeline's). Set before
-// anything reads them, from the row: MaterialRowHeader::featureFlags (DrawPipelines.h).
+// Terrain Helper's height map flags, per material (MaterialRowHeader::featureFlags, DrawPipelines.h). Set before anything reads them.
 static uint DCLFTerrainHelperFlags;
 static const uint kDCLFMaterialFeatureFlags = 984;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, featureFlags)
 #			define TERRAIN_HELPER_FLAGS DCLFTerrainHelperFlags
@@ -1332,9 +1310,8 @@ static const uint kDCLFMaterialFeatureFlags = 984;  // Mirrors kMaterialRowHeade
 #			define TERRAIN_HELPER_FLAGS Permutation::ExtraFeatureDescriptor
 #		endif
 #		if !defined(LANDSCAPE) && defined(DCLF_BINDLESS)
-// The pyramid of the material's one height texture, or null (ExtendedMaterialsHeightPyramid.hlsli): the parallax or True PBR
-// displacement texture's red, or the environment mask's alpha, as the material's feature has it (Integrations/ExtendedMaterials/
-// ParallaxHeights.cpp). From the draw's material row: MaterialRowHeader::heightBounds (DrawPipelines.h).
+// The pyramid of the material's one height texture, or null (ExtendedMaterialsHeightPyramid.hlsli): the parallax or True PBR displacement
+// texture's red, or the environment mask's alpha (Integrations/ExtendedMaterials/ParallaxHeights.cpp).
 static const uint kDCLFMaterialHeightBounds = 992;  // Mirrors kMaterialRowHeader + offsetof(MaterialRowHeader, heightBounds)
 uint2 DCLFMeshHeightBounds()
 {
@@ -1364,7 +1341,7 @@ uint2 DCLFMeshHeightBounds()
 #	endif
 
 #	if defined(DCLF_BINDLESS_DRAW) && !defined(LIGHT_LIMIT_FIX) && !defined(LOD) && !defined(DCLF_DEPTH_ONLY)
-// Drawcall Limit Fix without Light Limit Fix: a draw's point lights come from the frame's table, not its pipeline's PerGeometry.
+// The point lights come from the frame's table, not the pipeline's PerGeometry.
 #		define DCLF_POINT_LIGHTS
 #		include "Common/DCLFPointLights.hlsli"
 #	endif
@@ -1585,11 +1562,10 @@ WetnessEffects::WallRainState EvaluateWallRain(PS_INPUT input, float3 vertexNorm
 
 #	include "Common/LightingEval.hlsli"
 
-// Drawcall Limit Fix's colour builds test depth before shading. The colour pass tests EQUAL against DCLF's Z-prepass and writes no
-// depth, so a fragment the test rejects was never visible, and a discard only drops its colour. Without the attribute, a stage that
-// may write memory (the device ref stores, texture streaming's feedback) is tested after shading, and the pass shades all its overdraw.
-// It also keeps hidden fragments out of texture streaming's feedback. A build for a pipeline that writes depth and may drop fragments
-// (DCLF_LATE_DEPTH: sparkle decals, blended terrain, forward draws) keeps the late test, or it would write depth for a dropped fragment.
+// DCLF's colour builds test depth before shading. They test EQUAL against its Z-prepass and write no depth, so a discard only drops
+// colour. Without the attribute a stage that may write memory (texture streaming's feedback) is tested after shading: the pass would
+// shade all its overdraw, and hidden fragments would reach the feedback. A pipeline that writes depth and may drop fragments
+// (DCLF_LATE_DEPTH: sparkle decals, blended terrain, forward draws) keeps the late test, or a dropped fragment would write depth.
 #	if defined(DCLF_ORG) && !defined(DCLF_DEPTH_ONLY) && !defined(DCLF_LATE_DEPTH)
 #		define DCLF_EARLY_DEPTH 1
 #	else
@@ -1598,13 +1574,13 @@ WetnessEffects::WallRainState EvaluateWallRain(PS_INPUT input, float3 vertexNorm
 
 #	if defined(DCLF_TEX_FEEDBACK)
 #		include "Common/DCLFTextureFeedback.hlsli"
-// What this material's surface wants, one value however many textures it samples.
+// One value however many textures the material samples.
 void DCLFTextureFeedback(float2 a_uv, uint2 a_pixel)
 {
 	const float2 dx = LIGHTING_UV_DDX(a_uv), dy = LIGHTING_UV_DDY(a_uv);
 	if (!DCLFTextureFeedbackPixel(a_pixel))
 		return;
-	// MaterialRowHeader (DrawPipelines.h, at kMaterialRowHeader 768): the animated row, the slot, the buffer's ref.
+	// MaterialRowHeader (DrawPipelines.h): the animated row, the slot, the buffer's ref.
 #		if defined(DCLF_PULLED)
 	const uint3 feedback = DCLFRowUint3(DCLFMaterialRowAddress, 768 + 4);
 #		else
@@ -1615,8 +1591,8 @@ void DCLFTextureFeedback(float2 a_uv, uint2 a_pixel)
 }
 #	endif
 
-// The surface's alpha from its texture's: scaled by the material's and the vertex's alpha, and under DO_ALPHA_TEST tested, which
-// discards. AdditionalAlphaMask dithers the material's alpha over the screen instead of scaling by it.
+// Scaled by the material's and the vertex's alpha. Under DO_ALPHA_TEST a failed test discards, and AdditionalAlphaMask dithers the
+// material's alpha over the screen instead of scaling by it.
 float TestedAlpha(float alpha, float2 position, float vertexAlpha)
 {
 #	if defined(DO_ALPHA_TEST)
@@ -1928,9 +1904,8 @@ uint DCLFPackUnorm(float4 value)
 	return bytes.x | (bytes.y << 8) | (bytes.z << 16) | (bytes.w << 24);
 }
 
-// Drawcall Limit Fix's terrain bake faces have one R32G32B32A32_UINT target: the four pool slices as RGBA8, a channel each.
-// Albedo's alpha is 255 on every texel land wrote and 0 where the face was only cleared, which the encoder tests
-// (TerrainVTCompress.cs.hlsl).
+// DCLF's bake faces have one R32G32B32A32_UINT target: the four pool slices as RGBA8, a channel each. Albedo's alpha is 255 where land
+// wrote and 0 where the face was only cleared, which the encoder tests (TerrainVTCompress.cs.hlsl).
 uint4 DCLFTerrainBakePS(PS_INPUT input)
 {
 	const VTBakeOutput bake = TerrainVTBakePS(input);
@@ -2075,7 +2050,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	if !defined(LANDSCAPE) && (defined(TERRAIN_VARIATION_MESH) || defined(EMAT))
 	StochasticOffsets meshOffset = (StochasticOffsets)0;
 #		if defined(TERRAIN_VARIATION_MESH)
-	// Drawcall Limit Fix: per mesh, from the object record's bit 3 (the permutation is the pipeline's), with the menu's setting beside it.
+	// Per mesh, from the object record, since the permutation is the pipeline's.
 	const bool applyMeshTV = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordMeshVariation) != 0 && SharedData::terrainVariationSettings.enableMeshSupport != 0;
 	[branch] if (applyMeshTV)
 	{
@@ -2344,7 +2319,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 		input.LandBlendWeights2.xy /= totalWeight;
 	}
 #		if defined(EM_TERRAIN_BORROWED_LAYERS)
-	// The borrowed layers' weights ride in zw, as in the bakes. Zero without seams.
+	// The borrowed layers' weights ride in zw, as in the bakes.
 	input.LandBlendWeights2.zw = LandscapeSeams::ExtraWeights;
 #		endif
 	float3 blendedRGB = 0;
@@ -2499,7 +2474,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	}
 	TerrainVT::Result vt = TerrainVT::Sample(vtWorld, vtDX, vtDY);
 #			if defined(EM_TERRAIN_VT_DIRECT)
-	// Nothing resident yet: the texel a page would hold here. The whole quad takes the branch when one pixel misses, for the samples' gradients.
+	// Nothing resident yet: the texel a page would hold here. The whole quad takes the branch, for the samples' gradients.
 	[branch] if (Math::QuadAnyTrue(!vt.hit))
 	{
 		const VTBakeOutput direct = LandscapePageTexel(input, uv, landscapeSeams);
@@ -2640,7 +2615,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	endif  // MODELSPACENORMALS
 
 #	if defined(EM_PAGE_PBR)
-	// RMAOS of a page baked from TruePBR land, and its share of this pixel. LOD land also shades its specular as PBR from it.
+	// RMAOS of a page baked from TruePBR land, and its share of this pixel.
 	float4 pagePbrRmaos = 0;
 	float pagePbrWeight = 0;
 #	endif
@@ -2764,7 +2739,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	endif
 
 #	if defined(DCLF_POINT_LIGHTS)
-	// The draw's lights, picked from the frame's table by its shadow mask and bound (Common/DCLFPointLights.hlsli).
+	// Picked from the frame's table by the draw's shadow mask and bound (Common/DCLFPointLights.hlsli).
 	const DCLFPointLightSelection dclfPointLights = DCLFSelectPointLights(DCLFShadowLightMask(), DCLFPlacements[DCLFObjectIndex].Bound);
 	uint numLights = dclfPointLights.Count;
 	uint numShadowLights = dclfPointLights.ShadowCount;
@@ -2855,10 +2830,9 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	}
 
 #	if !defined(DEFERRED) && defined(VOLUMETRIC_SHADOWS)
-	// The shadow mask holds the sun's shadow for the depth buffer's surface. A blended draw that takes it (Assume_Shadowmask,
-	// as hair has) draws over another surface, so where it lies well in front of that surface the mask is the other
-	// surface's: a hair fringe in shade over sunlit ground would take the ground's sunlight. There the sun's shadow is
-	// looked up at the fragment itself.
+	// The shadow mask holds the sun's shadow for the depth buffer's surface. A blended draw that takes it (Assume_Shadowmask, as hair has)
+	// may lie well in front of that surface: a hair fringe in shade over sunlit ground would take the ground's sunlight. There the
+	// shadow is looked up at the fragment itself.
 	[branch] if (inWorld && !inReflection && ShadowSampling::HasDirectionalShadows() &&
 				 (PixelDescriptor() & Permutation::LightingFlags::DefShadow) && (PixelDescriptor() & Permutation::LightingFlags::ShadowDir))
 	{
@@ -2949,9 +2923,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 		projBaseColor = max(0, projBaseColor.xyz * projectedScale);
 #				endif
 #			elif defined(ENABLE_LL)
-		// The material object's colour tints the projected texture, which DiffuseToWorking already took to linear, so it scales it
-		// as it is, as in the TRUE_PBR branch. Decoded as sRGB, vanilla's grey tint (about 0.45) would leave the snow at a fifth of
-		// the texture's albedo, far darker than snow-covered land.
+		// The material object's colour tints the projected texture, which DiffuseToWorking already took to linear, so it scales it as it is, as
+		// in the TRUE_PBR branch. Decoded as sRGB, vanilla's grey tint (about 0.45) would leave the snow far darker than snow-covered land.
 		projBaseColor *= Color::LinearSRGBToWorking(ProjectedUVParams2.xyz);
 #			else
 		projBaseColor *= ColorManagement::SRGBToWorking(ProjectedUVParams2.xyz);
@@ -3006,10 +2979,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	endif  // WORLD_MAP
 
 #	if !defined(DCLF_DEPTH_ONLY)
-	// Drawcall Limit Fix's Z-prepass (DCLF_DEPTH_ONLY) needs only the alpha test, and nothing between here
-	// and it changes baseColor.w or discards. Compiling the lighting out here, rather than leaving it to the
-	// optimizer behind the depth-only return, keeps its reads of the per-frame pixel bindings out of the module
-	// even in debug builds (CS_DCLF_SHADER_DEBUG), where DXC keeps them alive for their debug values.
+	// The Z-prepass needs only the alpha test, and nothing from here on changes baseColor.w or discards. Compiled out here rather than left
+	// to the optimizer, as DXC keeps the reads of the per-frame pixel bindings alive in debug builds (CS_DCLF_SHADER_DEBUG).
 	float3 localShadowPosition = input.WorldPosition.xyz;
 #		if defined(EM_TERRAIN_VT_OBJECTS)
 	// The last units above the ground (LAND heights) take the ground's material from the terrain virtual texture, so
@@ -3025,8 +2996,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	const float3 positionDX = LIGHTING_POSITION_DDX(input), positionDY = LIGHTING_POSITION_DDY(input);
 	const float2 groundDX = positionDX.xy + groundFold * positionDX.z;
 	const float2 groundDY = positionDY.xy + groundFold * positionDY.z;
-	// Drawcall Limit Fix's kRecordNoGroundBlend, and the first-person view, whose hands and weapon are held in front of the ground:
-	// CameraPosAdjust.w is its depth range, 0 in the other views.
+	// kRecordNoGroundBlend, and the first-person view, whose hands and weapon are held in front of the ground: CameraPosAdjust.w is its
+	// depth range, 0 in the other views.
 	const bool keepsOutOfGround = ((DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordNoGroundBlend) | (uint)(FrameBuffer::CameraPosAdjust.w > 0.0)) != 0;
 	// Menu models are not placed in the world, so CameraPosAdjust gives them no absolute position to find the ground with.
 	[branch] if ((inWorld || inReflection) && SharedData::terrainBlendingSettings.Enabled && !keepsOutOfGround)
@@ -3551,8 +3522,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	// rasterized into the window entry map of its cascade.
 	float windowVisibility = 1.0;
 	const bool hasWindowShadows = SharedData::InInterior && SharedData::HasDirectionalShadows && WindowShadow::AnyActive();
-	// Builds without window entry maps (WindowShadow.hlsli) leave the block out. It reads the sun record's fields one at a time:
-	// DXC's DXIL lowering crashes copying the whole record out of the latched DirectionalShadowLights array.
+	// The fields are read one at a time: DXC's DXIL lowering crashes copying the whole record out of the latched DirectionalShadowLights
+	// array.
 #		if defined(WINDOW_SHADOW_RECEIVERS)
 	if (hasWindowShadows) {
 #			define WINDOW_SUN DirectionalShadowLights[0]
@@ -3739,8 +3710,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 	// Directional Lighting
 	DirectContext dirLightContext;
 	DirectLightingOutput dirLightOutput;
-	// Only these materials read the soft shadow. For any other, sunlight without detailed shadow visibility adds nothing, and leaving
-	// the soft shadow out of the test lets the compiler drop its lookups.
+	// For any other material sunlight without detailed shadow visibility adds nothing, and leaving the soft shadow out of the test lets the
+	// compiler drop its lookups.
 #		if defined(TRUE_PBR) || defined(PBR_MATO) || defined(CS_HAIR_SHADING) || defined(CS_SKIN_SHADING)
 	const bool readsSoftShadow = true;
 #		else
@@ -3748,7 +3719,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #		endif
 	const bool dirLightVisible = dirDetailedShadow != 0 || (readsSoftShadow && dirSoftShadow != 0);
 
-	// The light's colour is read only where the light is visible, so shadowed pixels skip what dims it on the way.
+	// The light's colour is read only here, so shadowed pixels skip what dims it on the way.
 	[branch] if (dirLightVisible)
 	{
 #		if defined(EXP_HEIGHT_FOG)
@@ -3875,9 +3846,8 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #			if !defined(LIGHT_LIMIT_FIX)
 	[loop] for (uint lightIndex = 0; lightIndex < numLights; lightIndex++)
 	{
-		// The light's position relative to the eye with its radius in w, its colour, and its shadow mask channel.
 #				if defined(DCLF_POINT_LIGHTS)
-		// The table's positions are absolute, as the object rows: relative to the drawing view's eye, as WorldPosition.
+		// The table's positions are absolute, as the object rows.
 		const DCLFPointLight dclfPointLight = DCLFPointLightTable[DCLFPointLightIndex(dclfPointLights, lightIndex)];
 		const float4 lightPositionRadius = float4(dclfPointLight.PositionRadius.xyz - FrameBuffer::CameraPosAdjust.xyz, dclfPointLight.PositionRadius.w);
 		const float3 lightSourceColor = dclfPointLight.Color;
@@ -4730,7 +4700,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #				endif
 	}
 #				if defined(DCLF_BINDLESS)
-	// Drawcall Limit Fix: per actor, from the object record (the permutation is the pipeline's).
+	// Per actor, from the object record, since the permutation is the pipeline's.
 	const bool beastRace = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordBeastRace) != 0;
 #				else
 	const bool beastRace = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsBeastRace) != 0;
@@ -4783,10 +4753,7 @@ PS_OUTPUT DCLFShadePS(PS_INPUT input, bool frontFace)
 #	endif
 
 #	if defined(DCLF_DEPTH_ONLY)
-	// Drawcall Limit Fix's Z-prepass builds this permutation with DCLF_DEPTH_ONLY: the pass has no render
-	// targets and only needs the depth, so it keeps the alpha test and nothing else - the lighting before it
-	// and the outputs after it are compiled out (see above). That makes the prepass cheap and, more
-	// importantly, keeps the shader from reading the per-frame pixel-stage bindings: they are not bound
+	// The Z-prepass has no render targets, so it keeps the alpha test and nothing else. The per-frame pixel-stage bindings are not bound
 	// while the native depth pass runs.
 	return (PS_OUTPUT)0;
 #	else

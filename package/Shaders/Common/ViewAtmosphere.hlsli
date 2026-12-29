@@ -45,8 +45,7 @@ namespace ViewAtmosphere
 	StructuredBuffer<Parameters> Data : register(t127);
 #endif
 
-// A pass that defines VIEW_ATMOSPHERE_CONSTANT_DATA reads the parameters through a constant buffer view, from its EXTERN entry
-// ViewAtmosphereConstants. On NVIDIA full-screen passes are faster with it on D3D12 than with the structured buffer.
+// From the EXTERN entry ViewAtmosphereConstants. On NVIDIA D3D12 full-screen passes are faster with it than with the structured buffer.
 #if defined(CS_ORG_BINDLESS) && defined(VIEW_ATMOSPHERE_CONSTANT_DATA)
 	ORG_RESOURCE(CBUFFER, Parameters, ViewAtmosphereConstants, 0)
 #	define VIEW_ATMOSPHERE_PARAMETERS ViewAtmosphere::ORG_CB(ViewAtmosphereConstants)
