@@ -63,7 +63,8 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		/** @brief The field gets the tripwire's unbacked handle (MakeHandle). */
-		void MakeUnbackedTexture(TextureField& a_field, const D3D11_TEXTURE2D_DESC& a_desc)
+		template <class T, class D>
+		void MakeUnbacked(FieldObject<T, D>& a_field, const D& a_desc)
 		{
 			a_field.used = true;
 			a_field.desc = a_desc;
@@ -94,17 +95,16 @@ namespace RenderGraph::Engine::Targets
 				return;
 			}
 			if (record.mode == Mode::Unbacked) {
-				MakeUnbackedTexture(record.texture, Desc2D(a_shape));
-				auto* texture = record.texture.object.get();
-				MakeView(record.srv, texture, SrvDesc(a_shape.format), name + " SRV");
+				MakeUnbacked(record.texture, Desc2D(a_shape));
+				MakeView(record.srv, nullptr, SrvDesc(a_shape.format), name + " SRV");
 				if (rtv)
-					MakeView(record.rtv, texture, RtvDesc(a_shape.format), name + " RTV");
+					MakeView(record.rtv, nullptr, RtvDesc(a_shape.format), name + " RTV");
 				if (uav)
-					MakeView(record.uav, texture, UavDesc(a_shape.format), name + " UAV");
+					MakeView(record.uav, nullptr, UavDesc(a_shape.format), name + " UAV");
 				if (a_shape.copy) {
 					const auto copyShape = CopyShape(a_shape, record.copyFormat);
-					MakeUnbackedTexture(record.textureCopy, Desc2D(copyShape));
-					MakeView(record.srvCopy, record.textureCopy.object.get(), SrvDesc(copyShape.format), name + " Copy SRV");
+					MakeUnbacked(record.textureCopy, Desc2D(copyShape));
+					MakeView(record.srvCopy, nullptr, SrvDesc(copyShape.format), name + " Copy SRV");
 				}
 				return;
 			}
@@ -116,10 +116,11 @@ namespace RenderGraph::Engine::Targets
 				const auto mip = static_cast<UINT>(record.props.mipLevel);
 				// A level past the source's mips (kNativeCameraZLevels) gets no views.
 				auto* texture = mip < from.texture.desc.MipLevels ? from.texture.object.get() : nullptr;
-				MakeView(record.rtv, texture, RtvDesc(format, mip), fmt::format("{} RTV (mip {} of {})", name, mip, ColourName(source)));
-				MakeView(record.srv, texture, SrvDesc(format, mip), fmt::format("{} SRV (mip {} of {})", name, mip, ColourName(source)));
+				const auto viewName = [&](const char* a_view) { return fmt::format("{} {} (mip {} of {})", name, a_view, mip, ColourName(source)); };
+				MakeView(record.rtv, texture, RtvDesc(format, mip), viewName("RTV"));
+				MakeView(record.srv, texture, SrvDesc(format, mip), viewName("SRV"));
 				if (record.props.supportUnorderedAccess && (from.texture.desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS))
-					MakeView(record.uav, texture, UavDesc(format, mip), fmt::format("{} UAV (mip {} of {})", name, mip, ColourName(source)));
+					MakeView(record.uav, texture, UavDesc(format, mip), viewName("UAV"));
 			}
 		}
 
@@ -254,6 +255,23 @@ namespace RenderGraph::Engine::Targets
 		{
 			InstallField(reinterpret_cast<T*&>(a_field), a_object, a_name);
 		}
+
+		/** @brief Makes a field's handle, puts it in the field and notes its target. Does nothing for a field its target does not have. */
+		template <class W, class T, class D>
+		void FieldHandle(W*& a_field, FieldObject<T, D>& a_object, ID3D11Resource* a_texture, const std::string& a_name, std::string_view a_view,
+			const std::shared_ptr<org::Resource>& a_graph, TargetRef a_ref)
+		{
+			MakeHandle(a_object, a_texture, fmt::format("{} {}", a_name, a_view), a_graph);
+			InstallField(a_field, a_object, a_name);
+			Note(a_object.handle.get(), a_ref);
+		}
+		template <class W>
+		void FieldHandle(W*& a_field, TextureField& a_object, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph, TargetRef a_ref)
+		{
+			MakeHandle(a_object, a_name, a_graph);
+			InstallField(a_field, a_object, a_name);
+			Note(a_object.handle.get(), a_ref);
+		}
 	}
 
 	namespace detail
@@ -272,45 +290,21 @@ namespace RenderGraph::Engine::Targets
 			auto& state = Set();
 			auto& record = state.colours[a_index];
 			const auto name = ColourName(a_index);
-			const auto graph = GraphOf(record.main);
 			auto& data = ColourData(a_index);
-			if (record.mode == Mode::MipView) {
-				const auto source = record.props.textureTarget;
-				auto* texture = state.colours[source].texture.handle.get();
-				const auto mip = static_cast<std::uint8_t>(record.props.mipLevel);
-				const auto sourceGraph = GraphOf(state.colours[source].main);
-				MakeHandle(record.rtv, texture, name + " RTV", sourceGraph);
-				MakeHandle(record.srv, texture, name + " SRV", sourceGraph);
-				MakeHandle(record.uav, texture, name + " UAV", sourceGraph);
-				InstallField(data.RTV, record.rtv, name);
-				InstallField(data.SRV, record.srv, name);
-				InstallField(data.UAV, record.uav, name);
-				Note(record.rtv.handle.get(), { Kind::Colour, static_cast<std::uint16_t>(source), View::Rtv, 0, mip });
-				Note(record.srv.handle.get(), { Kind::Colour, static_cast<std::uint16_t>(source), View::Srv, 0, mip });
-				Note(record.uav.handle.get(), { Kind::Colour, static_cast<std::uint16_t>(source), View::Uav, 0, mip });
-				return;
-			}
-			MakeHandle(record.texture, name, graph);
-			auto* texture = record.texture.handle.get();
-			MakeHandle(record.rtv, texture, name + " RTV", graph);
-			MakeHandle(record.srv, texture, name + " SRV", graph);
-			MakeHandle(record.uav, texture, name + " UAV", graph);
+			const bool mipView = record.mode == Mode::MipView;
+			const auto source = mipView ? record.props.textureTarget : a_index;
+			const auto graph = GraphOf(state.colours[source].main);
 			const auto copyGraph = GraphOf(record.copy);
-			MakeHandle(record.textureCopy, name + " Copy", copyGraph);
-			MakeHandle(record.srvCopy, record.textureCopy.handle.get(), name + " Copy SRV", copyGraph);
-			InstallField(data.texture, record.texture, name);
-			InstallField(data.RTV, record.rtv, name);
-			InstallField(data.SRV, record.srv, name);
-			InstallField(data.UAV, record.uav, name);
-			InstallField(data.textureCopy, record.textureCopy, name);
-			InstallField(data.SRVCopy, record.srvCopy, name);
-			const auto index = static_cast<std::uint16_t>(a_index);
-			Note(record.texture.handle.get(), { Kind::Colour, index, View::Texture });
-			Note(record.rtv.handle.get(), { Kind::Colour, index, View::Rtv });
-			Note(record.srv.handle.get(), { Kind::Colour, index, View::Srv });
-			Note(record.uav.handle.get(), { Kind::Colour, index, View::Uav });
-			Note(record.textureCopy.handle.get(), { Kind::ColourCopy, index, View::Texture });
-			Note(record.srvCopy.handle.get(), { Kind::ColourCopy, index, View::Srv });
+			const auto ref = [&](View a_view) {
+				return TargetRef{ Kind::Colour, static_cast<std::uint16_t>(source), a_view, 0, static_cast<std::uint8_t>(mipView ? record.props.mipLevel : 0) };
+			};
+			FieldHandle(data.texture, record.texture, name, graph, ref(View::Texture));
+			auto* texture = state.colours[source].texture.handle.get();
+			FieldHandle(data.RTV, record.rtv, texture, name, "RTV", graph, ref(View::Rtv));
+			FieldHandle(data.SRV, record.srv, texture, name, "SRV", graph, ref(View::Srv));
+			FieldHandle(data.UAV, record.uav, texture, name, "UAV", graph, ref(View::Uav));
+			FieldHandle(data.textureCopy, record.textureCopy, name + " Copy", copyGraph, ColourCopy(a_index));
+			FieldHandle(data.SRVCopy, record.srvCopy, record.textureCopy.handle.get(), name, "Copy SRV", copyGraph, ColourCopy(a_index, View::Srv));
 		}
 
 		void DepthHandles(std::uint32_t a_index)
@@ -319,25 +313,14 @@ namespace RenderGraph::Engine::Targets
 			const auto name = DepthName(a_index);
 			const auto graph = GraphOf(record.main);
 			auto& data = DepthData(a_index);
-			MakeHandle(record.texture, name, graph);
+			FieldHandle(data.texture, record.texture, name, graph, Depth(a_index));
 			auto* texture = record.texture.handle.get();
-			const auto index = static_cast<std::uint16_t>(a_index);
 			for (std::uint32_t slice = 0; slice < kMaxDepthSlices; ++slice) {
-				MakeHandle(record.views[slice], texture, fmt::format("{} DSV {}", name, slice), graph);
-				MakeHandle(record.readOnlyViews[slice], texture, fmt::format("{} read-only DSV {}", name, slice), graph);
-				InstallField(data.views[slice], record.views[slice], name);
-				InstallField(data.readOnlyViews[slice], record.readOnlyViews[slice], name);
-				Note(record.views[slice].handle.get(), { Kind::Depth, index, View::Dsv, static_cast<std::uint8_t>(slice) });
-				Note(record.readOnlyViews[slice].handle.get(), { Kind::Depth, index, View::ReadOnlyDsv, static_cast<std::uint8_t>(slice) });
+				FieldHandle(data.views[slice], record.views[slice], texture, name, fmt::format("DSV {}", slice), graph, Depth(a_index, View::Dsv, slice));
+				FieldHandle(data.readOnlyViews[slice], record.readOnlyViews[slice], texture, name, fmt::format("read-only DSV {}", slice), graph, Depth(a_index, View::ReadOnlyDsv, slice));
 			}
-			MakeHandle(record.depthSrv, texture, name + " SRV", graph);
-			MakeHandle(record.stencilSrv, texture, name + " stencil SRV", graph);
-			InstallField(data.texture, record.texture, name);
-			InstallField(data.depthSRV, record.depthSrv, name);
-			InstallField(data.stencilSRV, record.stencilSrv, name);
-			Note(texture, { Kind::Depth, index, View::Texture });
-			Note(record.depthSrv.handle.get(), { Kind::Depth, index, View::Srv });
-			Note(record.stencilSrv.handle.get(), { Kind::Depth, index, View::StencilSrv });
+			FieldHandle(data.depthSRV, record.depthSrv, texture, name, "SRV", graph, Depth(a_index, View::Srv));
+			FieldHandle(data.stencilSRV, record.stencilSrv, texture, name, "stencil SRV", graph, Depth(a_index, View::StencilSrv));
 		}
 
 		void CubeHandles(std::uint32_t a_index)
@@ -346,19 +329,11 @@ namespace RenderGraph::Engine::Targets
 			const auto name = CubeName(a_index);
 			const auto graph = GraphOf(record.main);
 			auto& data = CubeData(a_index);
-			MakeHandle(record.texture, name, graph);
+			FieldHandle(data.texture, record.texture, name, graph, Cubemap(a_index));
 			auto* texture = record.texture.handle.get();
-			const auto index = static_cast<std::uint16_t>(a_index);
-			for (std::uint32_t face = 0; face < 6; ++face) {
-				MakeHandle(record.faces[face], texture, fmt::format("{} RTV {}", name, face), graph);
-				InstallField(data.cubeSideRTV[face], record.faces[face], name);
-				Note(record.faces[face].handle.get(), { Kind::Cubemap, index, View::CubeFace, static_cast<std::uint8_t>(face) });
-			}
-			MakeHandle(record.srv, texture, name + " SRV", graph);
-			InstallField(data.texture, record.texture, name);
-			InstallField(data.SRV, record.srv, name);
-			Note(texture, { Kind::Cubemap, index, View::Texture });
-			Note(record.srv.handle.get(), { Kind::Cubemap, index, View::Srv });
+			for (std::uint32_t face = 0; face < 6; ++face)
+				FieldHandle(data.cubeSideRTV[face], record.faces[face], texture, name, fmt::format("RTV {}", face), graph, Cubemap(a_index, View::CubeFace, face));
+			FieldHandle(data.SRV, record.srv, texture, name, "SRV", graph, Cubemap(a_index, View::Srv));
 		}
 	}
 
@@ -368,14 +343,7 @@ namespace RenderGraph::Engine::Targets
 		{
 			auto& state = Set();
 			auto& record = state.colours[a_index];
-			if (record.mode == Mode::MipView) {
-				const auto graph = GraphOf(state.colours[record.props.textureTarget].main);
-				Retarget(record.rtv, graph);
-				Retarget(record.srv, graph);
-				Retarget(record.uav, graph);
-				return;
-			}
-			const auto graph = GraphOf(record.main);
+			const auto graph = GraphOf(record.mode == Mode::MipView ? state.colours[record.props.textureTarget].main : record.main);
 			const auto copyGraph = GraphOf(record.copy);
 			Retarget(record.texture, graph);
 			Retarget(record.rtv, graph);
@@ -435,11 +403,9 @@ namespace RenderGraph::Engine::Targets
 			auto& record = Set().volumes[a_index];
 			const auto name = VolumeName(a_index);
 			record.shape = a_shape;
-			record.texture.used = true;
-			record.texture.desc = Desc3D(a_shape);
-			record.texture.object = nullptr;
-			MakeView(record.srv, record.texture.object.get(), VolumeSrvDesc(a_shape.format), name + " SRV");
-			MakeView(record.uav, record.texture.object.get(), VolumeUavDesc(a_shape.format, a_shape.depthOrSlices), name + " UAV");
+			MakeUnbacked(record.texture, Desc3D(a_shape));
+			MakeView(record.srv, nullptr, VolumeSrvDesc(a_shape.format), name + " SRV");
+			MakeView(record.uav, nullptr, VolumeUavDesc(a_shape.format, a_shape.depthOrSlices), name + " UAV");
 			MakeHandle(record.texture, name, nullptr);
 			MakeHandle(record.srv, record.texture.handle.get(), name + " SRV", nullptr);
 			MakeHandle(record.uav, record.texture.handle.get(), name + " UAV", nullptr);
@@ -482,12 +448,12 @@ namespace RenderGraph::Engine::Targets
 			}
 			for (std::uint32_t i = 0; i < kColourSlots; ++i) {
 				auto& record = state.colours[i];
-				const bool changed = colours[i];
-				const bool sourceChanged = record.mode == Mode::MipView && colours[record.props.textureTarget];
-				if ((changed || sourceChanged) && record.mode == Mode::MipView)
+				const bool view = record.mode == Mode::MipView;
+				if (record.mode == Mode::Unknown || !(colours[i] || (view && colours[record.props.textureTarget])))
+					continue;
+				if (view)
 					BuildColour(i, table.colours[i]);
-				if ((changed || sourceChanged) && (record.mode == Mode::Backed || record.mode == Mode::Unbacked || record.mode == Mode::MipView))
-					RetargetColour(i);
+				RetargetColour(i);
 			}
 			for (std::uint32_t i = 0; i < kDepthSlots; ++i) {
 				if (!state.depths[i].main || (table.depths[i] == state.adopted.depths[i] && !replaced(state.depths[i].texture, state.depths[i].main)))
@@ -504,9 +470,8 @@ namespace RenderGraph::Engine::Targets
 				++retargeted;
 			}
 			if (!shapes) {
-				if (!retargeted)
-					return;
-				logger::info("[ORG] engine target set: {} targets pointed at new versions of the same shape", retargeted);
+				if (retargeted)
+					logger::info("[ORG] engine target set: {} targets pointed at new versions of the same shape", retargeted);
 				return;
 			}
 			state.adopted = table;

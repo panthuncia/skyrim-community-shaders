@@ -503,12 +503,7 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		// Version 0's objects, in place of the engine's first ones.
-		for (std::uint32_t i = 0; i < kColourSlots; ++i)
-			if (state.colours[i].mode == Mode::Backed || state.colours[i].mode == Mode::Unbacked)
-				BuildColour(i, table.colours[i]);
-		for (std::uint32_t i = 0; i < kColourSlots; ++i)
-			if (state.colours[i].mode == Mode::MipView)
-				BuildColour(i, table.colours[i]);
+		ForEachColour([&](std::uint32_t i) { BuildColour(i, table.colours[i]); });
 		for (std::uint32_t i = 0; i < kDepthSlots; ++i)
 			if (state.depths[i].main)
 				BuildDepth(i);
@@ -518,7 +513,7 @@ namespace RenderGraph::Engine::Targets
 
 		for (std::uint32_t i = 0; i < kColourSlots; ++i) {
 			auto& record = state.colours[i];
-			if (record.mode != Mode::Backed && record.mode != Mode::Unbacked && record.mode != Mode::MipView)
+			if (record.mode == Mode::Unknown)
 				continue;
 			auto& data = ColourData(i);
 			const auto name = ColourName(i);
@@ -582,12 +577,7 @@ namespace RenderGraph::Engine::Targets
 		if (!DeviceIsHandle())
 			RenderGraph::Fatal("engine targets", "the engine's device and context are not tripwire handles, so the target fields cannot hold handles");
 		auto& state = Set();
-		for (std::uint32_t i = 0; i < kColourSlots; ++i)
-			if (state.colours[i].mode == Mode::Backed || state.colours[i].mode == Mode::Unbacked)
-				ColourHandles(i);
-		for (std::uint32_t i = 0; i < kColourSlots; ++i)
-			if (state.colours[i].mode == Mode::MipView)
-				ColourHandles(i);
+		ForEachColour([](std::uint32_t i) { ColourHandles(i); });
 		for (std::uint32_t i = 0; i < kDepthSlots; ++i)
 			if (state.depths[i].main)
 				DepthHandles(i);
@@ -600,10 +590,9 @@ namespace RenderGraph::Engine::Targets
 			MakeHandle(noise.texture, name, graph);
 			MakeHandle(noise.srv, noise.texture.handle.get(), name + " SRV", graph);
 			MakeHandle(noise.uav, noise.texture.handle.get(), name + " UAV", graph);
-			const auto index = static_cast<std::uint16_t>(kNoiseVolume);
-			Note(noise.texture.handle.get(), { Kind::Volume, index, View::Texture });
-			Note(noise.srv.handle.get(), { Kind::Volume, index, View::Srv });
-			Note(noise.uav.handle.get(), { Kind::Volume, index, View::Uav });
+			Note(noise.texture.handle.get(), Volume(kNoiseVolume));
+			Note(noise.srv.handle.get(), Volume(kNoiseVolume, View::Srv));
+			Note(noise.uav.handle.get(), Volume(kNoiseVolume, View::Uav));
 		}
 		// GetBuffer answers the field from now on.
 		const auto& framebuffer = state.colours[kFramebuffer];
@@ -682,7 +671,7 @@ namespace RenderGraph::Engine::Targets
 		};
 		for (std::uint32_t i = 0; i < kColourSlots; ++i) {
 			const auto& record = state.colours[i];
-			if (record.mode != Mode::Backed && record.mode != Mode::Unbacked && record.mode != Mode::MipView)
+			if (record.mode == Mode::Unknown)
 				continue;
 			const auto& data = ColourData(i);
 			check(data.texture, record.texture.handle.get(), i, "texture");

@@ -44,6 +44,7 @@ namespace RenderGraph::Engine::Targets
 		inline constexpr std::string_view kWriter = "engine target set";
 		inline constexpr std::uint32_t kFramebuffer = RT::kFRAMEBUFFER;
 		inline constexpr std::uint32_t kMain = RT::kMAIN;
+		inline constexpr std::uint32_t kMainDepth = RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN;
 		inline constexpr std::uint32_t kNoiseVolume = RE::RENDER_TARGETS_3D::kVOLUMETRIC_LIGHTING_NOISE;
 
 		/** @brief A render target nothing uses, which has no memory. */
@@ -227,6 +228,15 @@ namespace RenderGraph::Engine::Targets
 			} sizeSettings;
 		};
 
+		/** @brief Calls a_call with every colour target the set has: mip views last, since they read their source. */
+		template <class Call>
+		void ForEachColour(Call&& a_call)
+		{
+			for (const bool views : { false, true })
+				for (std::uint32_t i = 0; i < kColourSlots; ++i)
+					if (const auto mode = Set().colours[i].mode; mode != Mode::Unknown && (mode == Mode::MipView) == views)
+						a_call(i);
+		}
 		SetState& Set();
 
 		extern std::atomic<bool> g_declared;
