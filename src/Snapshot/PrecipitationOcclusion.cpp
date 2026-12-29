@@ -21,7 +21,7 @@ namespace Snapshot::PrecipitationOcclusion
 		constexpr float kHalf = 0.5f;
 		constexpr float kFarScale = 2.0f;
 
-		/** @brief NiPoint3::Unitize's form in ComputeProjection: zero when the length is not above 1e-6. */
+		/** @brief As NiPoint3::Unitize does it in ComputeProjection: zero when the length is not above 1e-6. */
 		RE::NiPoint3 Unit(float a_x, float a_y, float a_z)
 		{
 			const float length = std::sqrt(a_x * a_x + a_y * a_y + a_z * a_z);
@@ -31,7 +31,7 @@ namespace Snapshot::PrecipitationOcclusion
 			return { scale * a_x, scale * a_y, scale * a_z };
 		}
 
-		/** @brief NiPlane's constructor from a normal and a point (AE 70803): the constant is the dot, in its order. */
+		/** @brief NiPlane's constructor from a normal and a point (AE 70803). The order of the sum matters for the bits. */
 		float PlaneConstant(const RE::NiPoint3& a_normal, const RE::NiPoint3& a_point)
 		{
 			return (a_point.y * a_normal.y + a_normal.x * a_point.x) + a_point.z * a_normal.z;
@@ -73,7 +73,7 @@ namespace Snapshot::PrecipitationOcclusion
 			return game;
 		}
 
-		/** @brief Main::Precipitation::RenderOcclusion's test (AE 26175, SE 25634 + 0xC0): the map is on, rain or snow falls. */
+		/** @brief Main::Precipitation::RenderOcclusion's test (AE 26175, SE 25634 + 0xC0). */
 		bool EngineMask(const RE::Sky& a_sky)
 		{
 			static REL::Relocation<const bool*> maskOn{ REL::RelocationID(502538, 370126) };
@@ -154,9 +154,8 @@ namespace Snapshot::PrecipitationOcclusion
 
 	std::array<float, 16> Projection(const MapCamera& a_camera, const RE::NiPoint3& a_eye)
 	{
-		// Precipitation::RenderMask (AE 26184): identity rows (AE 196452-196454, constant data) with the eye's offset from the
-		// occlusion camera as the translation, times the camera's view-projection. The engine stores that product transposed, with the
-		// translation in the last column: its readers take mul(matrix, position), as UpdateProbesCS does.
+		// Precipitation::RenderMask (AE 26184): identity rows (AE 196452-196454) with the eye's offset from the occlusion camera as the
+		// translation, times the camera's view-projection. The engine stores that product transposed: its readers take mul(matrix, position).
 		DCLF::ShadowCameras::Camera matrices;
 		DCLF::ShadowCameras::CameraMatrices(a_camera.world, a_camera.frustum, a_camera.port, matrices);
 		std::array<float, 16> rows{ 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
@@ -227,8 +226,7 @@ namespace Snapshot::PrecipitationOcclusion
 				block.fixed.maxFarNearRatio = data.maxFarNearRatio;
 				static const auto& direction = *reinterpret_cast<const RE::NiPoint3*>(REL::RelocationID(515509, 401648).address());
 				static const auto& cubeSize = *reinterpret_cast<const float*>(REL::RelocationID(515451, 401590).address());
-				// The render side draws with its own camera (late look, the presentation blend) and places its own box for it
-				// (DrawnMask). This one is what the engine's particle setup reads.
+				// This one is what the engine's particle setup reads. The render side places its own box for its own camera (DrawnMask).
 				const ProjectionInputs inputs{ direction, cubeSize, game.previousForward, EyeOf(main), block.fixed };
 				block.direction = inputs.direction;
 				block.cubeSize = inputs.cubeSize;
@@ -237,7 +235,7 @@ namespace Snapshot::PrecipitationOcclusion
 				// The next update's call starts from this camera's forward, as the engine's camera kept it.
 				const auto& m = block.mask.world.rotate.entry;
 				game.previousForward = { m[0][0], m[1][0], m[2][0] };
-				// The rain emitter's projection, which the engine's particle setup reads. RenderMask, which would write it, does not run.
+				// RenderMask, which would write the rain emitter's projection, does not run.
 				if (rain) {
 					const auto projection = Projection(block.mask, inputs.eye.position);
 					std::memcpy(&rain->occlusionProjection, projection.data(), sizeof(rain->occlusionProjection));

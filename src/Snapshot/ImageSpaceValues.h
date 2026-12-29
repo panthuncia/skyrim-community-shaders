@@ -4,7 +4,7 @@
 
 namespace Snapshot
 {
-	/** @brief The ImageSpace manager's data in a snapshot block. CommonLib's type has no comparison, so a block that holds it could not default its own. */
+	/** @brief CommonLib's type has no comparison, so a block that holds it could not default its own. */
 	struct ImageSpaceValues : RE::ImageSpaceData
 	{
 		ImageSpaceValues& operator=(const RE::ImageSpaceData& a_data)

@@ -1,4 +1,3 @@
-// The diagnostic capture's motion record. See MotionTrace.h.
 
 #if !defined(CS_NO_DCLF_DIAGNOSTICS)
 
@@ -21,7 +20,7 @@ namespace Snapshot::MotionTrace
 	{
 		using Clock = PresentationClock::Clock;
 		constexpr std::size_t kClocks = PresentationClock::kClocks;
-		// A capture's rows: ten seconds at several thousand a second fits.
+		// Ten seconds at several thousand a second fits.
 		constexpr std::size_t kMaxRows = std::size_t(1) << 16;
 
 		struct UpdateRow
@@ -60,7 +59,7 @@ namespace Snapshot::MotionTrace
 			std::atomic<bool> on{ false };
 			std::mutex mutex;
 			std::int64_t start = 0;
-			std::int64_t paced = 0;  // game thread: the cap's waits since the last row
+			std::int64_t paced = 0;  // game thread, since the last row
 			std::vector<UpdateRow> updates;
 			std::vector<RenderRow> renders;
 			std::vector<FirstPersonRow> firstPerson;
