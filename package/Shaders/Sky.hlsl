@@ -1,20 +1,16 @@
 // SPDX-License-Identifier: MIT AND (LicenseRef-GPL-3.0-with-Modding-Exception WITH GPL-3.0-linking-source-exception)
 // Original code Copyright (c) 2022 Ilya Perapechka (MIT), modifications GPL-3.0 with Modding Exception (see EXCEPTIONS.md)
 
-// The ORG build (Drawcall Limit Fix's sky family, Features/DrawcallLimitFix/Features/Sky). One push block serves both stages. The
-// shared constants and the headers' resources (the scene depth t17, Cloud Shadows' t25 and t26, IBL's t76 and t77 and Dynamic
-// Cubemaps' t30 and t31, which the Exponential Height Fog header includes) come from the heap. The fog's froxel volumes
-// (t19, t22), which its header declares, are never read here: UNREAD entries.
+// Drawcall Limit Fix's sky family. Exponential Height Fog's header adds t30 and t31, and its froxel volumes (t19, t22) are never read here:
+// UNREAD entries.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
-// The shared permutation block holds one value for the whole batch, but the sun, moon and cloud bits belong to a draw. Each main sets
-// them from the draw's latch (Permutation.hlsli).
+// The sun, moon and cloud bits belong to a draw, so each main sets the permutation block from the draw's latch.
 #define DCLF_PULLED_ROWS
 #include "Common/OrgResources.hlsli"
 #include "Common/PhysicalSkyOrgHandles.hlsli"
 
-// A draw's geometry: the engine's static vertex and index buffers by buffer view ref, which the vertex stage pulls (ORG draws have
-// no input assembly). VertexLayout is the engine's input layout key (the vertex shader's mask and the geometry's VertexDesc).
+// Pulled by buffer view ref. VertexLayout is the engine's input layout key (the vertex shader's mask and the geometry's VertexDesc).
 struct SkyOrgGeometry
 {
 	uint2 VertexAddress;
@@ -24,12 +20,9 @@ struct SkyOrgGeometry
 	uint FirstIndex;
 };
 
-// A draw's values, latched by the family: the vertex stage's PerGeometry as the engine's SetupGeometry wrote it (c0 to c16.xy), the
-// pixel stage's PParams, the alpha test reference (PS b11), CS's extra descriptor for the draw, the geometry, and the heap indices of
-// t0-t2 with their samplers. Textures.w is Cloud Shadows' self-shadowing input (t26) for the draw: a cloud layer's occlusion in the
-// main pass, or SKY_ORG_OCCLUSION for the occlusion cubemap (t25). PhysSky holds Physical Sky's resources and samplers, the same
-// for every draw of a batch. The matrices are rows: a latch is loaded with Load<T>, which does not keep row_major. Everything per
-// draw is here, so a recording is kept while only these change.
+// DrawConstants in Features/Sky/Sky.h: the engine's PerGeometry, PParams, alpha test reference (PS b11) and extra descriptor, then the
+// geometry and heap indices. Textures.w is the self-shadowing input (t26): a cloud layer's occlusion in the main pass, or SKY_ORG_OCCLUSION
+// for the occlusion cubemap (t25). Matrices are rows, because Load<T> does not keep row_major.
 struct SkyOrgDraw
 {
 	float4 WorldViewProjRows[4];
@@ -72,9 +65,7 @@ static Texture2D<float4> TexNoiseGradSampler = ResourceDescriptorHeap[SkyDraw.Te
 static SamplerState SampBaseSampler = SamplerDescriptorHeap[SkyDraw.Samplers.x];
 static SamplerState SampBlendSampler = SamplerDescriptorHeap[SkyDraw.Samplers.y];
 static SamplerState SampNoiseGradSampler = SamplerDescriptorHeap[SkyDraw.Samplers.z];
-// Cloud Shadows' header reads CloudSelfShadowTexture through this handle.
 static uint OrgHandle_CloudSelfShadowTexture = SkyDraw.Textures.w != SKY_ORG_OCCLUSION ? SkyDraw.Textures.w : OrgHandle_CloudShadowsTexture;
-// Physical Sky's header reads its resources and SampTr and SampSv (s3, s4) through these.
 PHYS_SKY_ORG_HANDLES(SkyDraw.PhysSky)
 
 #include "Common/ColorManagement.hlsli"
@@ -324,7 +315,7 @@ VS_OUTPUT SkyVertex(VS_INPUT input)
 #	define DCLF_PULLED_VERTICES
 #	include "Common/DCLFVertexPull.hlsli"
 
-/** @brief The draw's vertex a_vertexID, pulled as the input assembler reads it: its 16-bit index, then its attributes. */
+/** @brief Pulls a vertex as the input assembler would. */
 VS_INPUT SkyPullVertex(uint a_vertexID)
 {
 	DCLFDrawVertexLayout = SkyGeometry.VertexLayout;
@@ -352,7 +343,7 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 
 typedef VS_OUTPUT PS_INPUT;
 
-// SKY_ORG_FACES: the ORG build for the reflection faces, which bind the face alone, and Cloud Shadows' occlusion after it.
+// The reflection faces bind the face alone, then Cloud Shadows' occlusion.
 struct PS_OUTPUT
 {
 	float4 Color: SV_Target0;
@@ -994,8 +985,7 @@ PS_OUTPUT main(PS_INPUT input)
 #	endif
 	psout.Color.w *= alphaTransmittance;
 #	if !defined(OCCLUSION)
-	// As PreExposure::EncodeScene, with the draw's own descriptor: on ORG the Permutation buffer is not the draw's, so a reflection
-	// face's sky would be scaled like the main view's.
+	// PreExposure::EncodeScene would read the Permutation buffer, which is not the draw's on ORG, and scale a face's sky like the main view's.
 	if (!Permutation::RenderToUI && !inReflection)
 		psout.Color.rgb = PreExposure::Encode(psout.Color.rgb);
 #	endif

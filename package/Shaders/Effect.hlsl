@@ -4,16 +4,12 @@
 // Which build is which: docs/development/shader-workflow.md, "Dual-target shaders".
 
 #if defined(CS_ORG_BINDLESS)
-// The ORG build of the engine's Effect draws, drawn by Drawcall Limit Fix's menu scenes family
-// (Features/DrawcallLimitFix/Features/MenuViews): a menu model's glow and the main menu's mist; and by its sky family
-// (Features/DrawcallLimitFix/Features/Sky): the sky-object effects, such as storm nebulae. A draw's engine constants (both
-// stages' PerTechnique, PerMaterial and PerGeometry, the alpha test reference), CS's permutation block, its textures' and samplers'
-// heap indices and its geometry are one latch region; a skinned draw's palettes are another (Common/Skinned.hlsli). Under
-// EFFECT_ORG_OBJECT_ROWS the draw is a scene object's (a world membrane): the vertex stage reads its placement row and palettes by
-// object slot, the ones the object itself is drawn with, so both land on the same depth. EFFECT_ORG_HOLES is the depth-only
-// draw of the holes a membrane's block-out texture cuts into its host. FrameBuffer
-// (the engine's VS_PerFrame), SharedData and FeatureData are the shared constants. The world's CS features are off, as in
-// Lighting.hlsl's ORG build.
+// Drawn by Drawcall Limit Fix's menu scenes family (Features/DrawcallLimitFix/Features/MenuViews) for menu models and mist, and by its sky
+// family for the sky-object effects. One latch region holds a draw's engine constants, permutation block, heap indices and geometry, and
+// a skinned draw's palettes are another (Common/Skinned.hlsli).
+// EFFECT_ORG_OBJECT_ROWS: a scene object's draw (a world membrane), which reads the object's own placement row and palettes so that both
+// land on the same depth. EFFECT_ORG_HOLES: the depth-only draw of the holes a membrane's block-out texture cuts into its host.
+// The world's CS features are off.
 #	define EFFECT_ORG
 #	undef LIGHT_LIMIT_FIX
 #	undef SKYLIGHTING
@@ -34,7 +30,7 @@
 #	define ORG_LATCHED_PERMUTATION EffectDraw
 #	include "Common/OrgResources.hlsli"
 
-// A draw's latched values (EffectSceneConstants in Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h).
+// EffectSceneConstants in Features/DrawcallLimitFix/Features/MenuViews/MenuScenes.h.
 struct EffectOrgDraw
 {
 	float4 VSTechnique[3];  // VS b0: FogParam, FogNearColor, FogFarColor
@@ -56,7 +52,7 @@ struct EffectOrgDraw
 	float4 PSTechnique[2];  // PS b0: CameraDataEffect, VPOSOffset and FilteringParam
 	float4 PSMaterial[3];   // PS b1: BaseColor, BaseColorScale, LightingInfluence
 	float4 PSGeometry[12];  // PS b2
-	uint4 Descriptors;      // CS's permutation block: vertex, pixel, extra and extra feature descriptors
+	uint4 Descriptors;      // vertex, pixel, extra and extra feature descriptors
 	float EffectRadius;
 	uint BaseTextureIsWorking;
 	uint RenderToUI;
@@ -72,9 +68,8 @@ struct EffectOrgDraw
 	uint2 VertexLayout;
 	uint2 Pad1;
 };
-// A TEXCOORD_INDEX draw's indexed texture coordinates (b11, 128 rows) follow its EffectOrgDraw (752 bytes) in the latch.
+// A TEXCOORD_INDEX draw's indexed texture coordinates (b11, 128 rows) follow its EffectOrgDraw (752 bytes), then the particle rows.
 #	define EFFECT_ORG_INDEXED_TEXCOORDS 752
-// Particle rows follow those, for a native menu scene's particles.
 #	define EFFECT_ORG_PARTICLE_ROWS (EFFECT_ORG_INDEXED_TEXCOORDS + 128 * 16)
 
 #	include "Common/OrgSceneDraw.hlsli"
@@ -131,9 +126,8 @@ static const uint DCLFObjectIndex = EffectDraw.ObjectRows.z;
 #endif
 
 #if defined(DCLF_BINDLESS) && (defined(PARTICLES) || defined(STRIP_PARTICLES))
-// Drawcall Limit Fix (ParticleSnapshots.h): a particle system's quads are pulled from its block of the frame's palettes by the vertex's
-// index in the renderer's quad index list (DCLFParticleInput), each particle's subtexture rect resolved: no vertex stream, no IndexedTexCoord.
-// A strip particle system's ribbons are pulled the same way from its points.
+// Particle quads and strip ribbons are pulled from the system's block of the frame's palettes (ParticleSnapshots.h) by the vertex's index
+// in the renderer's quad index list, with the subtexture rects resolved: no vertex stream, no IndexedTexCoord.
 #	define DCLF_PARTICLE_PULL
 #endif
 
@@ -209,14 +203,13 @@ struct VS_OUTPUT
 #	endif
 #endif
 #if defined(DCLF_PULLED)
-	// Drawcall Limit Fix's plain draws (DCLF_PULLED; Lighting.hlsl's): the draw's instance, by which the pixel stage reads its sequence.
+	// The pixel stage reads its sequence by it.
 	nointerpolation uint DCLFDrawInstance: TEXCOORD15;
 #endif
 };
 
 #ifdef VSHADER
 #	if defined(EFFECT_ORG)
-// The vertex stage's constants, from the draw's latch (EffectOrgDraw) and the shared FrameBuffer (VS_PerFrame is the engine's b12).
 static row_major float4x4 ScreenProj = FrameBuffer::CameraView;
 static row_major float4x4 ViewProj = FrameBuffer::CameraViewProj;
 static float3 BonesPivot = FrameBuffer::CameraPosAdjust.xyz;
@@ -235,16 +228,14 @@ static float4 EyePosition = EffectDraw.VSGeometry[12];
 static float4 MatProj[3] = { EFFECT_ORG_VS_GEOMETRY(6), EFFECT_ORG_VS_GEOMETRY(7), EFFECT_ORG_VS_GEOMETRY(8) };
 static float4 PosAdjust = EFFECT_ORG_VS_GEOMETRY(13);
 static float4 TexcoordOffsetMembrane = EFFECT_ORG_VS_GEOMETRY(14);
-// The indexed texture coordinates (b11) follow the draw's latched values. A vertex loads the row it names from the latch.
-// A static array written and read at a per-vertex index lives in scratch memory on AMD.
+// The indexed texture coordinates (b11). A static array indexed per vertex would live in scratch memory on AMD, so the latch is read directly.
 float4 EffectIndexedTexCoord(uint a_index)
 {
 	return asfloat(OrgLatch_EffectDraw.Load4(OrgOffset_EffectDraw + EFFECT_ORG_INDEXED_TEXCOORDS + min(a_index, 127u) * 16));
 }
 #	else
 #		if !defined(__spirv__)
-// DXIL refuses two blocks at one register, and FrameBuffer's PerFrame is b12 too (SPIR-V lets both read the frame's VS b12). Space 1
-// keeps it apart; DCLF's D3D12 builds read both as VS b12 (SceneRenderer FrameSource, SpirvReflection).
+// DXIL refuses two blocks at one register, and FrameBuffer's PerFrame is b12 too. DCLF's D3D12 builds read both as VS b12.
 cbuffer VS_PerFrame : register(b12, space1)
 #		else
 cbuffer VS_PerFrame : register(b12)
@@ -252,21 +243,18 @@ cbuffer VS_PerFrame : register(b12)
 {
 	row_major float4x4 ScreenProj : packoffset(c0);
 	row_major float4x4 ViewProj : packoffset(c8);
-	// posAdjust and its previous value: the skinning pivot, and under DCLF_BINDLESS also the eye the absolute placement rows are made
-	// relative to (as Lighting.hlsl's).
+	// The skinning pivot, and under DCLF_BINDLESS also the eye the absolute placement rows are made relative to.
 	float3 BonesPivot : packoffset(c40);
 	float3 PreviousBonesPivot : packoffset(c41);
 };
 
-// Drawcall Limit Fix's draws (dclf-architecture.md, "The Effect shader in the forward epoch"): the fog is the
-// frame's, the same block every DCLF_BINDLESS draw reads (Lighting.hlsl, DCLFFrameFog: SetupTechnique writes the effect's fog exactly
-// as the Lighting technique's), so no pipeline row holds it.
+// The effect's fog is the frame's, as SetupTechnique writes the same values for the Lighting technique (Lighting.hlsl, DCLFFrameFog).
 cbuffer DCLFFrameFog : register(b13)
 {
 	float4 FogParam : packoffset(c0);
 	float4 FogNearColor : packoffset(c1);
 	float4 FogFarColor : packoffset(c2);
-	// The ProjectedUV projection (row vectors), the one a Lighting draw's projected textures use (Lighting.hlsl, DCLFTextureProjOf).
+	// The ProjectedUV projection (row vectors) of Lighting.hlsl's DCLFTextureProjOf.
 	row_major float4x4 DCLFExtrasProjection : packoffset(c4);
 };
 
@@ -298,13 +286,11 @@ float4 EffectIndexedTexCoord(uint a_index)
 #	endif      // EFFECT_ORG
 
 #	if defined(DCLF_BINDLESS) || defined(EFFECT_ORG_OBJECT_ROWS)
-// World and PreviousWorld are the object's placement row's (absolute), made relative to this draw's eye and previous eye, the
-// subtraction SetupGeometry does on the CPU for the engine's own draws (Lighting.hlsl, DCLF_VS_WORLD).
+// Placement rows are absolute. SetupGeometry does this subtraction on the CPU for the engine's own draws.
 float3x4 DCLFEyeRelative(float3x4 a_world, float3 a_eye)
 {
 	return float3x4(a_world[0] - float4(0, 0, 0, a_eye.x), a_world[1] - float4(0, 0, 0, a_eye.y), a_world[2] - float4(0, 0, 0, a_eye.z));
 }
-// The placement's World or PreviousWorld (absolute).
 float3x4 DCLFPlacementWorld(bool a_previous)
 {
 	const DCLFPlacement placement = DCLFPlacements[DCLFObjectIndex];
@@ -313,7 +299,7 @@ float3x4 DCLFPlacementWorld(bool a_previous)
 }
 float3x4 DCLFEffectWorld(bool a_previous) { return DCLFEyeRelative(DCLFPlacementWorld(a_previous), a_previous ? PreviousBonesPivot : BonesPivot); }
 #		if defined(DCLF_PULLED)
-// A plain draw's object word is its sequence's, which main reads first.
+// The pulled main's.
 static precise float3x4 World;
 static precise float3x4 PreviousWorld;
 void DCLFVertexObjectStatics()
@@ -326,16 +312,15 @@ static precise float3x4 World = DCLFEffectWorld(false);
 static precise float3x4 PreviousWorld = DCLFEffectWorld(true);
 #		endif
 #		if defined(EFFECT_ORG_OBJECT_ROWS)
-// The eye in the object's model space, as SetupGeometry computes it. World is relative to the eye, so the eye is its origin.
+// The eye in the object's model space. World is relative to the eye, so the eye is its origin.
 static float4 EyePosition = float4(mul(-float3(World[0].w, World[1].w, World[2].w), (float3x3)World) / max(dot(World[0].xyz, World[0].xyz), 1e-12), 0);
 #		endif
 #	endif  // DCLF_BINDLESS || EFFECT_ORG_OBJECT_ROWS
 
 #	if defined(PROJECTED_UV)
 #		if defined(DCLF_BINDLESS)
-// Row a_row of the object's projection, from its model space. The engine takes these rows from past the end of a plain shape's data, so
-// they are whatever memory holds there. This uses the projection the engine gives a Lighting draw: aligned to the world, one texture
-// coordinate a unit, with row 2 the world's up.
+// The engine takes these rows from past the end of a plain shape's data, so they hold whatever memory is there. This uses a Lighting
+// draw's projection instead: aligned to the world, one texture coordinate a unit, row 2 up.
 float3 EffectProjectionRow(uint a_row)
 {
 	const float3 axis = float3(DCLFExtrasProjection[0][a_row], DCLFExtrasProjection[1][a_row], DCLFExtrasProjection[2][a_row]);
@@ -384,8 +369,7 @@ float GetProjectedV(float3 worldPosition)
 #	endif
 
 #	if defined(EFFECT_ORG) && (defined(PARTICLES) || defined(STRIP_PARTICLES))
-// A native menu scene's particles (MenuScenesNative.cpp) have no block of their own: their rows follow the draw's indexed texture
-// coordinates in the latch, pulled by the vertex's index in a quad index list.
+// A menu scene's particles (MenuScenesNative.cpp) have their rows in the draw's latch.
 #		define EFFECT_ORG_PARTICLES
 float4 ParticleRow(uint a_row) { return asfloat(OrgLatch_EffectDraw.Load4(OrgOffset_EffectDraw + EFFECT_ORG_PARTICLE_ROWS + a_row * 16)); }
 #	elif defined(DCLF_PARTICLE_PULL)
@@ -393,7 +377,7 @@ float4 ParticleRow(uint a_row) { return DCLFPalettes[a_row]; }
 #	endif
 
 #	if defined(VC) && (defined(DCLF_PARTICLE_PULL) || defined(EFFECT_ORG_PARTICLES))
-// R8G8B8A8_UNORM as the input assembler converts it (DCLFObjects.hlsli's DCLFUnorm4: c / 255 correctly rounded).
+// c / 255, correctly rounded, as the input assembler converts R8G8B8A8_UNORM.
 float4 ParticleColor(uint a_packed)
 {
 	precise float4 c = float4(a_packed & 0xFF, (a_packed >> 8) & 0xFF, (a_packed >> 16) & 0xFF, a_packed >> 24);
@@ -404,10 +388,9 @@ float4 ParticleColor(uint a_packed)
 #	endif
 
 #	if (defined(DCLF_PARTICLE_PULL) || defined(EFFECT_ORG_PARTICLES)) && !defined(STRIP_PARTICLES)
-// A particle's corner from its five rows (ParticleSnapshots::Expand writes them, back to front): the particle's four corners - the
-// position relative to the model bound's centre (the placement's translation carries it, as SetupGeometry's World does) and the colour
-// packed as the engine's particle expansion (AE 77463) packs it, red lowest - then its subtexture rect, which the engine's vertex stage applies to the corner's
-// texture coordinates from its static stream: (0, 1), (1, 1), (1, 0), (0, 0).
+// A particle's five rows (ParticleSnapshots::Expand, back to front): four corners, then the subtexture rect. A corner is its position
+// relative to the model bound's centre and its packed colour, red lowest (AE 77463). The engine applies the rect to the corners' texture
+// coordinates from a static stream: (0, 1), (1, 1), (1, 0), (0, 0).
 VS_INPUT ParticleCornerInput(uint a_corner, float4 a_vertex, float4 a_rect)
 {
 	VS_INPUT input = (VS_INPUT)0;
@@ -424,9 +407,8 @@ VS_INPUT ParticleCornerInput(uint a_corner, float4 a_vertex, float4 a_rect)
 #	endif
 
 #	if (defined(DCLF_PARTICLE_PULL) || defined(EFFECT_ORG_PARTICLES)) && defined(STRIP_PARTICLES)
-// The strips' rows from a_block on, five a strip point (ParticleSnapshots.h, kRowsPerStripPoint), by the vertex's index in a quad
-// index list with two quads a point. The quads that start at a strip's points are its first ribbon's, then its second's, from point to
-// point, in the order and with the diagonal of the engine's triangle strip. Those left over are folded to a point.
+// Five rows a strip point (ParticleSnapshots.h, kRowsPerStripPoint) and two quads a point: the first ribbon's, then the second's, with the
+// diagonal of the engine's triangle strip. Quads left over are folded to a point.
 VS_INPUT StripInput(uint a_block, uint a_vertex)
 {
 	VS_INPUT input = (VS_INPUT)0;
@@ -466,10 +448,9 @@ struct VS_PARTICLE_INPUT
 };
 
 #		if defined(STRIP_PARTICLES)
-// The object's block (DCLFBoneOffset).
 VS_INPUT DCLFParticleInput(uint a_vertex) { return StripInput(DCLFObjects[DCLFObjectIndex].DCLFBoneOffset, a_vertex); }
 #		else
-// The object's block (DCLFBoneOffset), five rows a particle, by the vertex's index in the renderer's quad index list.
+// Five rows a particle.
 VS_INPUT DCLFParticleInput(uint a_vertex)
 {
 	const uint corner = a_vertex & 3;
@@ -491,8 +472,7 @@ VS_INPUT OrgParticleInput(uint a_vertex)
 #		endif
 #	endif
 
-// Drawcall Limit Fix's builds have no input assembly: main pulls the vertex (DCLFParticleInput; DCLFPulledInput, below) and shades
-// it here.
+// These builds have no input assembly: main pulls the vertex and shades it here.
 #	if defined(DCLF_PARTICLE_PULL) || defined(DCLF_PULLED_VERTICES) || defined(DCLF_PULLED) || defined(EFFECT_ORG)
 VS_OUTPUT DCLFShade(VS_INPUT input)
 #	else
@@ -514,8 +494,7 @@ VS_OUTPUT main(VS_INPUT input)
 
 #	if defined(SKINNED)
 	precise int4 actualIndices = 765.01.xxxx * input.BoneIndices.xyzw;
-	// Drawcall Limit Fix's skinned effects: the palette rows are the object's in DCLFPalettes, at its record's offsets (as
-	// Lighting.hlsl's SKINNED path under DCLF_BINDLESS), not the bone constant buffers.
+	// The palette rows are the object's in DCLFPalettes, at its record's offsets.
 #		if defined(MOTIONVECTORS_NORMALS)
 #			if defined(DCLF_BINDLESS)
 	float3x4 previousBoneTransformMatrix =
@@ -551,12 +530,11 @@ VS_OUTPUT main(VS_INPUT input)
 
 	vsout.Position = viewPos;
 #	if defined(EFFECT_ORG_OBJECT_ROWS)
-	// A hidden object draws nothing: every vertex goes to one point outside the view.
+	// A hidden object draws nothing.
 	if (DCLFPlacements[DCLFObjectIndex].Bound.w < 0.0)
 		vsout.Position = float4(2, 2, 2, 1);
 #	endif
 #	if defined(DCLF_BINDLESS)
-	// A decal's depth toward the eye (DCLFObjects.hlsli, DCLFDecalNudged), on top of the pipeline's depth bias.
 	// The view has no translation, so this entry of the matrix is the projection's: about -near.
 	vsout.Position = DCLFDecalNudged(vsout.Position, DCLFObjectIndex, abs(FrameBuffer::CameraViewProj[2][3]));
 #	endif
@@ -716,7 +694,7 @@ VS_OUTPUT main(VS_INPUT input)
 
 #	if defined(LIGHTING)
 #		if defined(EFFECT_ORG_OBJECT_ROWS)
-	// A scene object's lights are given less the eye, as a skinned draw's: only the placement row knows its model space.
+	// Lights are given relative to the eye, as for a skinned draw: only the placement row knows the model space.
 	vsout.MSPosition = worldPosition.xyz;
 #		else
 	vsout.MSPosition = viewPosition;
@@ -738,17 +716,13 @@ VS_OUTPUT main(VS_INPUT input)
 }
 
 #	if defined(DCLF_PARTICLE_PULL) && !defined(DCLF_PULLED)
-// A particle system's quads keep priority over the vertex pull below: they have no vertex stream at all.
 VS_OUTPUT main(VS_PARTICLE_INPUT particleInput)
 {
 	return DCLFShade(DCLFParticleInput(particleInput.VertexID));
 }
 #	elif defined(DCLF_PULLED_VERTICES) || defined(DCLF_PULLED) || defined(EFFECT_ORG)
-// Drawcall Limit Fix's draws (Lighting.hlsl's DCLF_PULLED_VERTICES main): the vertex's attributes loaded from the
-// geometry's buffers in the draw's push data, decoded as the engine's input layout for the draw's vertex layout has
-// them, the input assembler's defaults where it lacks one.
-// The attributes read here must match the mask the pipelines check the geometry's layout against (ShaderPrograms.cpp,
-// VertexAttributesOf: Effect's).
+// Pulls the vertex as the input assembler would. The attributes read here must match the mask the pipelines check the geometry's layout
+// against (ShaderPrograms.cpp, VertexAttributesOf: Effect's).
 VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 {
 	DCLFStreamsAt(a_index, a_first, a_second);
@@ -756,7 +730,7 @@ VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 	input.Position = DCLFPullPosition(a_first, a_second);
 #		if defined(TEXCOORD)
 #			if defined(STRIP_PARTICLES)
-	// R16G16_FLOAT read as three components: the input assembler fills z with 0.
+	// The input assembler fills z with 0.
 	input.TexCoord0 = float3(DCLFPullHalf2(1, a_first, a_second), 0);
 #			else
 	input.TexCoord0 = DCLFPullHalf2(1, a_first, a_second);
@@ -779,7 +753,7 @@ VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 }
 
 #		if defined(DCLF_PULLED)
-// The permutation block (b4) as the draw's pipeline row holds it (Permutation.hlsli, DCLF_PULLED_ROWS; Lighting.hlsl's).
+// The permutation block (b4), as the draw's pipeline row holds it.
 void DCLFPermutationStatics()
 {
 	Permutation::VertexShaderDescriptor = DCLFPermutationVertexDescriptor();
@@ -788,15 +762,12 @@ void DCLFPermutationStatics()
 	Permutation::ExtraFeatureDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 12);
 }
 
-// Drawcall Limit Fix's plain draws (DCLF_PULLED; the CPU pipeline's sites): one per pipeline, which cannot push data per draw. So this stage
-// reads its draw's sequence (BuildDrawsCS: DrawSequence, at DCLFSequencesAddress plus its instance's stride), and through it the draw's
-// object word, rows and geometry (Lighting.hlsl's pulled main); a particle system pulls its quads from its object's block. The rows'
-// blocks the pulled source reads (ShaderPrograms.cpp, PulledLightingSource) are assigned first; Effect's PerTechnique is the frame's
-// (DCLFFrameFog).
+// A plain draw has no push data, so this stage finds its object word, rows and geometry through its sequence (BuildDrawsCS: DrawSequence).
+// The rows' blocks (ShaderPrograms.cpp, PulledLightingSource) are assigned before anything reads them.
 VS_OUTPUT DCLFPulledVertex(uint index, uint a_instance)
 {
 	const DeviceRef sequence = DCLFDrawSequence(a_instance);
-	const uint4 rows = DCLFSequenceRows(sequence);  // the pipeline row's ref, the material row's
+	const uint4 rows = DCLFSequenceRows(sequence);
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFPipelineRowAddress = rows.xy;
 	DCLFMaterialRowAddress.ref = rows.zw;
@@ -815,8 +786,7 @@ VS_OUTPUT DCLFPulledVertex(uint index, uint a_instance)
 	return vsout;
 }
 
-// The draw's lookups keyed on a wave-uniform instance (Lighting.hlsl's pulled main): its rows, statics and object are
-// the draw's (scalar), not each lane's.
+// Keyed on a wave-uniform instance, so the rows, statics and object are the draw's (scalar), not each lane's.
 VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_START_INSTANCE_INPUT)
 {
 	DCLF_ADD_START_INSTANCE(a_instance);
@@ -825,8 +795,6 @@ VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_ST
 	return vsout;
 }
 #		elif defined(EFFECT_ORG)
-// The ORG build's vertex stage: the draw's vertex pulled as the input assembler reads it (its 16-bit index, then its attributes),
-// then the engine's stage (DCLFShade).
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	DCLFDrawVertexLayout = EffectDraw.VertexLayout;
@@ -838,7 +806,7 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 	DCLFStream first = { EffectDraw.VertexAddress, EffectDraw.VertexStride };
 	DCLFStream second = { uint2(0, 0), 0 };
 	VS_INPUT input = DCLFPulledInput(index, first, second);
-	// A dynamic shape has no position in its vertex buffer (the layout flags it in the second stream, bit 54). Its draw latches them.
+	// A dynamic shape has no position in its vertex buffer (second stream, bit 54). Its draw latches them.
 	[branch] if (((DCLFDrawVertexLayout.y >> 12) & 1u) == 0)
 		input.Position = asfloat(OrgLatch_EffectDraw.Load4(OrgOffset_EffectDraw + EffectDraw.PositionsOffset + index * 16));
 	return DCLFShade(input);
@@ -861,8 +829,7 @@ VS_OUTPUT main(uint index : SV_VertexID)
 
 typedef VS_OUTPUT PS_INPUT;
 #if defined(EFFECT_ORG)
-// The ORG build reads the same slots from the heap. The register declarations stay as they are below: Drawcall Limit Fix rewrites
-// those lines for its own builds (PulledSource.cpp).
+// The register declarations below stay as they are, because Drawcall Limit Fix rewrites those lines for its own builds (PulledSource.cpp).
 static SamplerState SampBaseSampler = SamplerDescriptorHeap[EffectDraw.Samplers[0].x];
 static SamplerState SampNormalSampler = SamplerDescriptorHeap[EffectDraw.Samplers[0].y];
 static SamplerState SampNoiseSampler = SamplerDescriptorHeap[EffectDraw.Samplers[0].z];
@@ -922,35 +889,29 @@ struct PS_OUTPUT
 #	if defined(DCLF_PULLED)
 static float AlphaTestRefRS;  // the pulled main's
 #	elif defined(DCLF_BINDLESS_DRAW)
-// Drawcall Limit Fix: the alpha test reference is the object record's (as Lighting.hlsl's), not a buffer of its own.
 static const float AlphaTestRefRS = DCLFObjects[DCLFObjectIndex].AlphaTestRef;
 #	else
 static float AlphaTestRefRS = EffectDraw.AlphaTestRefRS;
 #	endif  // DCLF_BINDLESS_DRAW
 
 #	if defined(DCLF_BINDLESS)
-// Drawcall Limit Fix: the camera's planes are the frame's, in the frame lighting block every DCLF_BINDLESS draw's
-// pixel stage reads (Lighting.hlsl, DCLFFrameLighting; EffectFrame.cpp, SampleEffectCamera): x far, y near, z far - near, as SetupTechnique
-// writes CameraDataEffect.yz from the current camera (+0x160, +0x164). VPOSOffset and FilteringParam are not read.
+// SetupTechnique's CameraDataEffect is the frame's (EffectFrame.cpp, SampleEffectCamera): x far, y near, z far - near.
 cbuffer DCLFFrameLighting : register(b13)
 {
-	uint4 DCLFViewBits : packoffset(c14);  // x: the view's bits (Lighting.hlsl's DCLFFrameLighting); 0 for the main view
+	uint4 DCLFViewBits : packoffset(c14);  // x: the view's bits; 0 for the main view
 	float4 DCLFEffectCamera : packoffset(c17);
-	// The Lighting variant's DLightColor (SetupGeometry: the pass's light 0, the scene's sun light, its NiDirectionalLight +0x14c colour times
-	// its fade and the HDR multiplier): the frame's (EffectConstants.h, kEffectLightFrameRow).
+	// The Lighting variant's DLightColor: the sun light's colour (NiDirectionalLight +0x14c) times its fade and the HDR multiplier
+	// (EffectConstants.h, kEffectLightFrameRow).
 	float4 DCLFEffectDLightColor : packoffset(c18);
-	// Blood's AlphaTestRef.yz (SetupGeometry: the weapon blood's two globals, AE 415167 and AE 415168): the frame's (kEffectBloodFrameRow).
+	// Blood's AlphaTestRef.yz: the weapon blood's two globals, AE 415167 and 415168 (kEffectBloodFrameRow).
 	float4 DCLFEffectBlood : packoffset(c19);
-	// The Lighting variant's DLightColor for a kCloudLOD property: light 0 is then the scene's cloud light (AE 107784: ShadowSceneNode
-	// +0x208), read as c18 is (kEffectCloudLightFrameRow). The object's shading row says which (MaterialData.w).
+	// DLightColor for a kCloudLOD property, whose light 0 is the scene's cloud light (AE 107784: ShadowSceneNode +0x208).
 	float4 DCLFEffectCloudLightColor : packoffset(c20);
 };
 static const float4 CameraDataEffect = DCLFEffectCamera;
-// The soft depth (Soft: SetupTechnique binds the depth copy, kPOST_ZPREPASS_COPY, to t3): the frame record's, by name (EffectConstants.h,
-// kSoftDepthRegister), so a material row does not hold a render target.
+// The depth copy (kPOST_ZPREPASS_COPY) as a frame texture, so a material row does not hold a render target (kSoftDepthRegister).
 Texture2D<float4> DCLFEffectSoftDepth : register(t118);
 #	else
-// The pixel stage's constants, from the draw's latch (EffectOrgDraw).
 static float4 CameraDataEffect = EffectDraw.PSTechnique[0];
 static float2 VPOSOffset = EffectDraw.PSTechnique[1].xy;
 #	endif  // DCLF_BINDLESS
@@ -996,25 +957,21 @@ cbuffer PerGeometry : register(b2)
 #	endif  // EFFECT_ORG
 
 #	if defined(DCLF_BINDLESS)
-// Drawcall Limit Fix: PropertyColor is the object's (SetupGeometry: its property's emittance colour, white without
-// one, and its alpha, which GetRenderPasses leaves as the material's times the fade node's currentFade): the shading row's (LightingConstants,
-// SampleShading) EmitColor and the material's alpha in MaterialData.z, times the object's fade (DCLFAlphaFade, as Lighting's MaterialData.z).
+// PropertyColor is the property's emittance colour (white without one) and the material's alpha times the object's fade.
 #		if defined(DCLF_PULLED)
 static float4 PropertyColor;  // the pulled main's
 #		else
 static const float4 PropertyColor = float4(DCLFShading[DCLFObjectIndex].EmitColor.xyz,
 	DCLFShading[DCLFObjectIndex].MaterialData.z* DCLFAlphaFade(DCLFObjectIndex, (DCLFObjectWord & 0x40000000u) != 0));
 #		endif
-// The Lighting variant's DLightColor is the frame's (DCLFFrameLighting c18, or c20 for a kCloudLOD property, whose shading row's
-// MaterialData.w is 1); its point lights are Light Limit Fix's clusters, or without it the frame's table (DCLFPointLights.hlsli). The
-// PLight variables above are one pass's, so no DCLF draw reads them.
+// The shading row's MaterialData.w is 1 for a kCloudLOD property. The point lights are Light Limit Fix's clusters or the frame's table
+// (DCLFPointLights.hlsli), so the PLight variables above are not read.
 #		if defined(DCLF_PULLED)
 static float4 DLightColor;  // the pulled main's
 #		else
 static const float4 DLightColor = DCLFShading[DCLFObjectIndex].MaterialData.w > 0.5 ? DCLFEffectCloudLightColor : DCLFEffectDLightColor;
 #		endif
-// External Emittance's suppress bit is the object's, in its
-// record (EffectConstants.h, kRecordEffectSuppressEmittance), not the pipeline row's permutation block.
+// A bit of the object's record (EffectConstants.h, kRecordEffectSuppressEmittance), not of the pipeline row's permutation block.
 #		if defined(DCLF_PULLED)
 static bool DCLFSuppressExternalEmittance;  // the pulled main's
 #		else
@@ -1102,7 +1059,7 @@ float3 GetLightingColor(float3 msPosition, float3 worldPosition, float2 screenPo
 	float dirShadow = 1.0;
 
 #		if defined(EFFECT_ORG)
-	// The frame's shadow record is not bound here. A lit membrane takes the sun unshadowed, as the engine lights it.
+	// The engine lights a membrane by the sun unshadowed.
 	const bool inWorld = false;
 #		else
 	const bool inWorld = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld);
@@ -1144,7 +1101,7 @@ float3 GetLightingColor(float3 msPosition, float3 worldPosition, float2 screenPo
 #		endif
 	{
 #		if defined(DCLF_POINT_LIGHTS)
-		// Every light of the frame's table that reaches the pixel, as with Light Limit Fix. The engine picks each pass's nearest four.
+		// Every light that reaches the pixel, as with Light Limit Fix. The engine picks each pass's nearest four.
 #			if defined(EFFECTS11)
 		const float tableScale = SharedData::enbSettings.Enable ? SharedData::enbSettings.ParticlePointLightingInfluence : 1.0;
 #			else
@@ -1254,7 +1211,7 @@ PS_OUTPUT main(PS_INPUT input)
 	PS_OUTPUT psout = (PS_OUTPUT)0;
 
 #	if defined(EFFECT_ORG_HOLES)
-	// The depth-only draw of a block-out texture's holes (MenuScenesNative.cpp, AddHoles): Utility.hlsl's GRAYSCALE_MASK test.
+	// Utility.hlsl's GRAYSCALE_MASK test (MenuScenesNative.cpp, AddHoles).
 	if (TexBaseSampler.Sample(SampBaseSampler, input.TexCoord0.xy).y < AlphaTestRefRS)
 		discard;
 	return psout;
@@ -1300,14 +1257,13 @@ PS_OUTPUT main(PS_INPUT input)
 	float depth = 1;
 #		if defined(SOFT)
 #			if defined(DCLF_BINDLESS)
-	// The material row holds softFalloffDepth itself (EffectMaterial.cpp): near * far / it, as SetupMaterial computes it on the CPU
-	// from the camera's planes (the same product and quotient).
+	// The material row holds softFalloffDepth itself (EffectMaterial.cpp). SetupMaterial computes near * far / it on the CPU.
 	depth = DCLFEffectSoftDepth.Load(int3(input.Position.xy, 0)).x;
 	const float softInfluence = (DCLFEffectCamera.x * DCLFEffectCamera.y) / LightingInfluence.y;
 	softMul = saturate(-input.TexCoord0.w + softInfluence / ((1 - depth) * CameraDataEffect.z + CameraDataEffect.y));
-	// The first-person view draws into the front part of the depth range, with a near plane of its own, so the frame camera's planes
-	// give a wrong distance for the hands. A depth z of that part is range * (1 - near / w), which makes the surface's distance
-	// w * (range - z) / (range - depth), w and z being this pixel's. TexCoord0.w is w over the falloff depth.
+	// The first-person view has the front part of the depth range and its own near plane, so the frame camera's planes don't fit the
+	// hands. A depth z of that part is range * (1 - near / w), so the surface's distance is w * (range - z) / (range - depth), with w and z
+	// this pixel's. TexCoord0.w is w over the falloff depth.
 	const float viewDepthRange = FrameBuffer::CameraPosAdjust.w;  // 0 outside first person
 	if (depth < viewDepthRange)
 		softMul = saturate(input.TexCoord0.w * (depth - input.Position.z) / (viewDepthRange - depth));
@@ -1414,8 +1370,7 @@ PS_OUTPUT main(PS_INPUT input)
 
 #		if defined(BLOOD)
 #			if defined(DCLF_BINDLESS)
-	// Drawcall Limit Fix: SetupGeometry's AlphaTestRef for Blood is the alpha property's threshold / 255 (the object record's
-	// reference: LightingConstants.h, AlphaTestRefOf) and the frame's two globals (DCLFEffectBlood); the PerGeometry block is not bound.
+	// The alpha property's threshold / 255 (LightingConstants.h, AlphaTestRefOf) and the frame's two globals.
 	const float4 bloodRef = float4(AlphaTestRefRS, DCLFEffectBlood.yz, 0);
 #			else
 	const float4 bloodRef = AlphaTestRef;
@@ -1493,8 +1448,8 @@ PS_OUTPUT main(PS_INPUT input)
 	}
 #			endif
 #		elif defined(DCLF_BINDLESS_DRAW)
-	// An opaque effect or decal. The engine's shader has no alpha test here, because its depth is laid down before it with the test. This
-	// draw's depth pass runs this same shader, so the test is here. The reference is 0 without one.
+	// The engine lays an opaque effect's depth down earlier, with the alpha test. This draw's depth pass runs this same shader, so the test
+	// is here. The reference is 0 without one.
 	if (alpha - AlphaTestRefRS < 0) {
 		discard;
 	}
@@ -1647,8 +1602,8 @@ PS_OUTPUT main(PS_INPUT input)
 		if (applyFog) {
 			float fogFactor = input.FogParam.w;
 #			if defined(EFFECT_ORG_OBJECT_ROWS)
-			// The world's membranes draw into kMAIN before the pass that fogs it by depth, so fog here would come on top of that one.
-			// While that pass is ISSAOComposite, an additive membrane still dims its own light by the fog, as the engine's does.
+			// Membranes draw into kMAIN before the pass that fogs it by depth, so fog here would be added twice. While that pass is
+			// ISSAOComposite, an additive membrane still dims its own light by the fog, as the engine's does.
 			const uint fogBits = EffectDraw.ObjectPalettes.z;
 #				if defined(ADDBLEND)
 			const bool foggedElsewhere = SharedData::PostWaterComposite && (fogBits & EFFECT_ORG_FOG_NO_MEDIUM);
@@ -1660,7 +1615,7 @@ PS_OUTPUT main(PS_INPUT input)
 				fogMul.xyz = 1.0;
 			}
 #			elif defined(EFFECT_ORG)
-			// The main view's sky objects draw before the composite of the view medium, which covers the sky too.
+			// The view medium's composite comes later and covers the main view's sky too.
 			if (SharedData::PostWaterComposite && (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) &&
 				!(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection))
 				fogFactor = 0.0;
@@ -1812,14 +1767,13 @@ PS_OUTPUT main(PS_INPUT input)
 #			endif
 #		endif
 #		if defined(EFFECT_ORG_OPAQUE)
-	// The HDR composite reads the alpha as how much of the scene the interface hides, and an unblended model hides all of it.
+	// The HDR composite reads alpha as how much of the scene the interface hides.
 	psout.Diffuse.w = 1.0;
 #		endif
 	return psout;
 #	endif  // EFFECT_ORG_HOLES
 }
 #	if defined(DCLF_PULLED)
-// The permutation block (b4) as the draw's pipeline row holds it (the vertex stage's DCLFPermutationStatics).
 void DCLFPermutationStatics()
 {
 	Permutation::VertexShaderDescriptor = DCLFPermutationVertexDescriptor();
@@ -1828,19 +1782,16 @@ void DCLFPermutationStatics()
 	Permutation::ExtraFeatureDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 12);
 }
 
-// Drawcall Limit Fix's plain draws (DCLF_PULLED): the draw's rows and object word are its vertex stage's (Lighting.hlsl's pulled pixel
-// main), and so the rows' blocks and the object's values, assigned before anything reads them.
 PS_OUTPUT DCLFPulledPixel(PS_INPUT input, uint a_instance)
 {
 	const DeviceRef sequence = DCLFDrawSequence(a_instance);
-	const uint4 rows = DCLFSequenceRows(sequence);  // the pipeline row's ref, the material row's
+	const uint4 rows = DCLFSequenceRows(sequence);
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFPipelineRowAddress = rows.xy;
 	DCLFMaterialRowAddress.ref = rows.zw;
 	DCLFPerMaterialStatics();
 	DCLFPerGeometryStatics();
 	DCLFPermutationStatics();
-	// A reflection face's draws are reflection draws (Lighting.hlsl's pulled pixel statics).
 	if (DCLFViewBits.x & kDCLFViewReflection)
 		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
 	AlphaTestRefRS = DCLFObjects[DCLFObjectIndex].AlphaTestRef;
@@ -1851,8 +1802,8 @@ PS_OUTPUT DCLFPulledPixel(PS_INPUT input, uint a_instance)
 	return DCLFShadePS(input);
 }
 
-// Keyed on a wave-uniform instance (Lighting.hlsl's pulled pixel main): a quad's lanes are one draw's, so they take one pass together.
-// With DCLF_UNKEYED_DRAWS each lane shades its own draw, and every ref, texture and sampler index is marked non-uniform (ShaderPrograms.cpp).
+// Keyed on a wave-uniform instance: a quad's lanes are one draw's, so they take one pass together. With DCLF_UNKEYED_DRAWS each lane
+// shades its own draw, and every ref, texture and sampler index is marked non-uniform (ShaderPrograms.cpp).
 PS_OUTPUT main(PS_INPUT input)
 {
 #		if !defined(DCLF_UNKEYED_DRAWS)
