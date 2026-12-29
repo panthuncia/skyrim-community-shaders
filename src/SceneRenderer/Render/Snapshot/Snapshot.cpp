@@ -813,6 +813,17 @@ namespace SceneRenderer
 		return snapshot ? snapshot->serial : 0;
 	}
 
+	namespace
+	{
+		/** @brief A render's take and the world end's pass-over run on different threads. A late lower serial would close the gate for good. */
+		void RaiseTo(std::atomic<std::uint64_t>& a_value, std::uint64_t a_to)
+		{
+			for (std::uint64_t seen = a_value.load(std::memory_order_acquire);
+				a_to > seen && !a_value.compare_exchange_weak(seen, a_to, std::memory_order_seq_cst);) {
+			}
+		}
+	}
+
 	void IndirectDraws::SceneTaken(const std::shared_ptr<const void>& a_scene)
 	{
 		if (!impl)
@@ -824,7 +835,7 @@ namespace SceneRenderer
 		if (!snapshot || !snapshot->serial)
 			return;
 		// The builder may make the next one. Its own wake, since an adoption may come later or not at all (a held or dropped fragment).
-		s.snapshotTaken.store(snapshot->serial, std::memory_order_seq_cst);
+		RaiseTo(s.snapshotTaken, snapshot->serial);
 		if (s.publicationGated.load(std::memory_order_seq_cst))
 			WakeSnapshotBuilder();
 	}
@@ -834,10 +845,7 @@ namespace SceneRenderer
 		const auto* snapshot = static_cast<const Impl::SceneSnapshot*>(a_scene.get());
 		if (!impl || !snapshot || !snapshot->serial)
 			return;
-		auto& s = *impl;
-		for (std::uint64_t seen = s.snapshotTaken.load(std::memory_order_acquire);
-			snapshot->serial > seen && !s.snapshotTaken.compare_exchange_weak(seen, snapshot->serial, std::memory_order_seq_cst);) {
-		}
+		RaiseTo(impl->snapshotTaken, snapshot->serial);
 		WakeSnapshotBuilder();
 	}
 
