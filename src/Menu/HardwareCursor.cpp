@@ -18,9 +18,8 @@ namespace HardwareCursor
 	{
 		using Handles = std::array<HCURSOR, ImGuiMouseCursor_COUNT>;
 
-		constexpr int kOff = ImGuiMouseCursor_None - 1;  // the menu shows no cursor; ImGuiMouseCursor_None is a menu cursor that is hidden
+		constexpr int kOff = ImGuiMouseCursor_None - 1;  // no cursor at all, unlike ImGuiMouseCursor_None, which is a hidden one
 
-		/** @brief The theme's images and the scale to make cursors of them at. */
 		struct Theme
 		{
 			std::shared_ptr<const Images> images;
@@ -30,7 +29,7 @@ namespace HardwareCursor
 		struct Shared
 		{
 			std::atomic<int> wanted{ kOff };
-			std::mutex mutex;            // held to move theme in or out, never while a cursor is made or the system is called
+			std::mutex mutex;            // guards theme, never held while a cursor is made or the system is called
 			std::optional<Theme> theme;  // the newest one the window thread has not taken
 		};
 
@@ -42,7 +41,7 @@ namespace HardwareCursor
 			float scale = 0.0f;
 			HWND window = nullptr;
 			std::optional<std::chrono::steady_clock::time_point> hiddenSince;
-			bool drawn = false;  // the caller draws the cursor, because Windows keeps it hidden
+			bool drawn = false;  // Windows keeps it hidden, so the caller draws it
 		};
 
 		// The window thread's side.
@@ -79,10 +78,10 @@ namespace HardwareCursor
 					DestroyCursor(handle);
 		}
 
-		/** @brief a_image scaled, as BGRA with straight alpha. Colours are weighted by alpha, so clear pixels leave no fringe. */
+		/** @brief As BGRA with straight alpha. Colours are weighted by alpha, so clear pixels leave no fringe. */
 		std::vector<std::uint8_t> Scale(const Image& a_image, int a_width, int a_height)
 		{
-			constexpr int kSamples = 4;  // a side, in each pixel: shrinking then averages instead of skipping pixels
+			constexpr int kSamples = 4;  // a side, in each pixel, so shrinking averages
 			const bool same = a_width == a_image.width && a_height == a_image.height;
 			std::vector<std::uint8_t> out(static_cast<std::size_t>(a_width) * a_height * 4);
 			const auto texel = [&](int a_x, int a_y) {
@@ -146,7 +145,7 @@ namespace HardwareCursor
 			info.bmiHeader.biCompression = BI_RGB;
 			void* bits = nullptr;
 			const HBITMAP color = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-			// The image's alpha decides what shows; the mask must exist all the same. Its rows are 16-bit aligned.
+			// Unused with an alpha channel but required. Its rows are 16-bit aligned.
 			const std::vector<std::uint8_t> maskBits(static_cast<std::size_t>((width + 15) / 16 * 2) * height);
 			const HBITMAP mask = CreateBitmap(width, height, 1, 1, maskBits.data());
 			HCURSOR cursor = nullptr;
@@ -229,7 +228,7 @@ namespace HardwareCursor
 			return GetClientRect(a_window, &client) && PtInRect(&client, point);
 		}
 
-		/** @brief Brings the window thread's cursor to what the frame wants. a_overClient: the cursor is the game's to set. */
+		/** @brief Window thread. a_overClient: the cursor is the game's to set. */
 		void Apply(bool a_overClient)
 		{
 			static Window s_window;
@@ -240,7 +239,7 @@ namespace HardwareCursor
 				std::scoped_lock lock(shared.mutex);
 				theme.swap(shared.theme);
 			}
-			// Built here and not by the frame that asks: scaling the images takes long, and that frame is the render thread's.
+			// Built here because scaling takes long, and the frame that asks is the render thread's.
 			Handles replaced{};
 			if (theme) {
 				replaced = std::exchange(window.handles, {});
@@ -253,7 +252,7 @@ namespace HardwareCursor
 			if (wanted != kOff) {
 				if (!std::exchange(window.showing, true))
 					window.gameCursor = GetCursor();
-				// The game hides its cursor through the display count, and may lower it again (a focus change), so it is checked each time.
+				// The game hides its cursor through the display count and may lower it again, so it is checked each time.
 				constexpr int kMaxRaises = 32;
 				while (window.raised < kMaxRaises) {
 					const int count = ShowCursor(TRUE);
@@ -284,7 +283,7 @@ namespace HardwareCursor
 					SetCursor(window.gameCursor);
 			}
 
-			// After SetCursor: a cursor in use must not be destroyed.
+			// A cursor in use must not be destroyed.
 			DestroyAll(replaced);
 		}
 	}
@@ -316,7 +315,7 @@ namespace HardwareCursor
 		}
 		Want(std::clamp<int>(a_cursor, ImGuiMouseCursor_None, ImGuiMouseCursor_COUNT - 1));
 
-		// The window thread needs a moment to apply a new cursor, so only a cursor that stays hidden counts.
+		// The window thread needs a moment to apply a new cursor.
 		constexpr auto kGrace = std::chrono::milliseconds(250);
 		CURSORINFO info{ sizeof(CURSORINFO) };
 		const bool hidden = GetForegroundWindow() == a_window && GetCursorInfo(&info) && !(info.flags & CURSOR_SHOWING);

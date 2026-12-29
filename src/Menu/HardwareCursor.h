@@ -5,15 +5,14 @@
 #include <vector>
 
 /**
- * @brief The menu's mouse cursor shown by Windows instead of drawn into the frame, so it moves at the mouse's rate and not behind the
- * frames still queued for the display.
+ * @brief The menu's cursor shown by Windows, so it moves at the mouse's rate and not behind the frames queued for the display.
  *
- * SetCursor and ShowCursor act on the calling thread's input queue, and the ImGui frame need not run on the window's thread. The
- * frame therefore only publishes the cursor it wants, and the game's window proc applies it.
+ * SetCursor and ShowCursor act on the calling thread's input queue, so the ImGui frame only publishes the cursor it wants and the
+ * game's window proc applies it.
  */
 namespace HardwareCursor
 {
-	/** @brief A theme's image for one cursor type: RGBA, straight alpha. Empty uses Windows' own cursor of that type. */
+	/** @brief RGBA with straight alpha. Empty uses Windows' own cursor of that type. */
 	struct Image
 	{
 		std::vector<std::uint8_t> pixels;
@@ -22,18 +21,18 @@ namespace HardwareCursor
 	};
 	using Images = std::array<Image, ImGuiMouseCursor_COUNT>;
 
-	/** @brief The theme's images, used from the next Publish. ImGui frame's thread. */
+	/** @brief ImGui frame's thread. Used from the next Publish. */
 	void SetImages(Images a_images);
 
 	/**
-	 * @brief The cursor this frame wants, at a_scale of the images' size in window pixels. False when Windows keeps the cursor hidden
-	 * (DirectInput holding the mouse exclusively does that); the caller then draws it. ImGui frame's thread.
+	 * @brief ImGui frame's thread. a_scale: window pixels per image pixel. False when Windows keeps the cursor hidden (DirectInput holding
+	 * the mouse exclusively does that); the caller then draws it.
 	 */
 	bool Publish(HWND a_window, ImGuiMouseCursor a_cursor, float a_scale);
 
-	/** @brief The menu wants no cursor: the game's own cursor state comes back. ImGui frame's thread. */
+	/** @brief ImGui frame's thread. The game's own cursor state comes back. */
 	void Hide();
 
-	/** @brief The game's window proc, before the engine's. True when the message was the cursor's and is answered with TRUE. Window thread. */
+	/** @brief Window thread, before the engine's window proc. True when the message is answered with TRUE. */
 	bool HandleMessage(HWND a_window, UINT a_message, WPARAM a_wParam, LPARAM a_lParam);
 }

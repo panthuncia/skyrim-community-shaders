@@ -59,7 +59,7 @@ namespace Util::CursorLoader
 			}
 		}
 
-		/** @brief The cursor file's pixels, for the Windows cursor. Empty when it can't be read or decoded. */
+		/** @brief Empty when the file can't be read or decoded. */
 		HardwareCursor::Image LoadImage(const std::filesystem::path& path, const ImVec2& hotspot)
 		{
 			HardwareCursor::Image image;
@@ -108,7 +108,6 @@ namespace Util::CursorLoader
 			return IsUsableFile(sharedPath) ? sharedPath : std::filesystem::path{};
 		}
 
-		/** @brief Every cursor image a theme uses. */
 		struct ReadCursors
 		{
 			std::array<winrt::com_ptr<ID3D11ShaderResourceView>, ImGuiMouseCursor_COUNT> textures;
@@ -118,7 +117,7 @@ namespace Util::CursorLoader
 			int failedCount = 0;
 		};
 
-		/** @brief Any thread. Reads the images of a theme's cursor settings. */
+		/** @brief Any thread. */
 		ReadCursors ReadCursorFiles(const std::string& selectedTheme, const SlotSettings& types)
 		{
 			ReadCursors read;
@@ -143,7 +142,6 @@ namespace Util::CursorLoader
 			return read;
 		}
 
-		/** @brief Replaces the cursors the menu shows. */
 		void InstallCursors(ReadCursors a_read, const SlotSettings& types)
 		{
 			Shutdown();
