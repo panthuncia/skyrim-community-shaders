@@ -4,6 +4,7 @@
 #include "RenderGraph/Fatal.h"
 #include "Snapshot/Retire.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstring>
@@ -60,21 +61,15 @@ namespace Snapshot::StealthLights
 				if (!added)
 					continue;
 				auto& list = added->IsShadowLight() ? a_out.shadow : a_out.active;
-				bool present = false;
-				for (const auto& light : list)
-					present |= light->light.get() == added->light.get();
-				if (!present)
+				if (std::ranges::none_of(list, [&](const auto& a_light) { return a_light->light.get() == added->light.get(); }))
 					list.emplace_back(added.get());
 			}
 			for (const auto& removed : data.lightQueueRemove) {
 				if (!removed)
 					continue;
 				auto& list = removed->IsShadowLight() ? a_out.shadow : a_out.active;
-				for (auto it = list.begin(); it != list.end(); ++it)
-					if (it->get() == removed.get()) {
-						list.erase(it);
-						break;
-					}
+				if (const auto it = std::ranges::find(list, removed.get(), [](const auto& a_light) { return a_light.get(); }); it != list.end())
+					list.erase(it);
 			}
 			if (!data.disableLightUpdate)
 				std::erase_if(a_out.active, [](const RE::NiPointer<RE::BSLight>& a_light) {
