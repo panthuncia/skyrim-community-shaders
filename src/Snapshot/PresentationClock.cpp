@@ -51,7 +51,6 @@ namespace Snapshot::PresentationClock
 			return state;
 		}
 
-		/** @brief Any thread. */
 		struct Settings
 		{
 			std::atomic<bool> setting{ true };
@@ -64,7 +63,6 @@ namespace Snapshot::PresentationClock
 			return settings;
 		}
 
-		/** @brief CS_MOTION_INTERP's value when set. */
 		std::optional<bool> Override()
 		{
 			static const std::optional<bool> value = []() -> std::optional<bool> {
@@ -75,7 +73,6 @@ namespace Snapshot::PresentationClock
 			return value;
 		}
 
-		/** @brief Without the lane, every update steps everything. */
 		bool OneClock() { return Simulation::Running() == Simulation::Variant::EngineUpdate; }
 
 		void Publish(State& a_state)
@@ -152,7 +149,6 @@ namespace Snapshot::PresentationClock
 		// An update that closed a pausing menu holds the paused camera. Fed as the first sample, it would stay on screen for the whole delay.
 		const bool world = a_snapshot.kind == FrameKind::World && a_snapshot.gameRan && GameCameraAccess::Sample(a_snapshot).valid;
 		if (!enabled || !world || a_historyBreak) {
-			// One reset for a run of inactive renders.
 			if (!state.inactive) {
 				state.inactive = true;
 				++frame.epoch;
@@ -165,7 +161,6 @@ namespace Snapshot::PresentationClock
 			state.gameClockId = 0;
 			frame.snapshot = a_snapshot.id;
 			frame.gameTime = a_snapshot.gameTime;
-			// A break's own snapshot is the first sample after it.
 			if (enabled && world) {
 				state.mainId = a_snapshot.id;
 				main.Feed(MainTime(a_snapshot), Seconds(a_snapshot.published), 1);

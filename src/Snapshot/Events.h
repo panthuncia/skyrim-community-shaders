@@ -25,7 +25,6 @@ namespace Snapshot
 		std::uint32_t height = 0;
 	};
 
-	/** @brief The events since the previous snapshot. A snapshot replaced before adoption hands its events on to the next one (MergeOlder). */
 	struct Events
 	{
 		std::uint32_t flags = 0;

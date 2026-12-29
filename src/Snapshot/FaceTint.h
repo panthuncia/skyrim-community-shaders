@@ -16,25 +16,23 @@ struct ID3D11ShaderResourceView;
 struct ID3D11Texture2D;
 
 /**
-* @brief The face tint bakes, split into a game half and a render half.
-*
-* The engine queues a job when an actor's head needs a tint texture. Its FaceGen::UpdatePending (SE 26455, AE 27041) draws each job's
-* sixteen masks with ISAlphaBlend into kPLAYER_FACEGEN_TINT and copies that into a new texture for the head. Its two calls are gone:
-* - Game half, in the capture: each queued job becomes a Bake and is freed as the engine frees it. A bake fills the texture the head has,
-*   because Drawcall Limit Fix keeps the view a face material named when it was captured. It stays in the block until the render side
-*   reports it done, so a dropped snapshot loses no bake.
-* - Render half, at each world frame's start: one bake at a time is drawn as the face tint step (ImageSpace::StageFaceTint). The next
-*   world frame, once the step's stage was submitted, copies the target into the head's texture and reports it done.
-*/
+ * @brief The face tint bakes, in place of FaceGen::UpdatePending (SE 26455, AE 27041), which draws each queued job's sixteen masks with ISAlphaBlend into
+ * kPLAYER_FACEGEN_TINT and copies that into a new texture for the head.
+ *
+ * - Game half, in the capture: each queued job becomes a Bake and is freed. A bake fills the texture the head has, because Drawcall Limit Fix keeps the
+ * view a face material named when it was captured. It stays in the block until the render side reports it done, so a dropped snapshot loses no bake.
+ * - Render half, at each world frame's start: one bake at a time is drawn (ImageSpace::StageFaceTint), and copied into the head's texture at the next world
+ * frame, once the step's stage was submitted.
+ */
 namespace Snapshot::FaceTint
 {
-	/** @brief The engine's name for the texture it points the player's face material at on a race menu tint change. */
+	/** @brief The engine's name for the player's face texture after a race menu tint change. */
 	inline constexpr const char* kPlayerFaceTint = "Player face tint";
 
-	/** @brief Main thread, with the face tint textures a batch of bakes replaced. The scene renderer's material writes set it at static initialisation. */
+	/** @brief Main thread, with the textures a batch of bakes replaced. The scene renderer's material writes set it at static initialisation. */
 	inline void (*tintsReplaced)(std::vector<RE::NiPointer<RE::NiSourceTexture>> a_heads) = nullptr;
 
-	/** @brief Made and let go on the main thread. The render side reads it through the adopted snapshot. */
+	/** @brief Made and let go on the main thread. */
 	struct Bake
 	{
 		Bake() = default;
@@ -49,8 +47,7 @@ namespace Snapshot::FaceTint
 		EngineRef head;                                     // the NiSourceTexture that keeps its texture alive
 		// The same texture for a race menu's bake of the player's face, whose material is captured again when done.
 		RE::NiPointer<RE::NiSourceTexture> playerFace;  // holder: FaceTint.PlayerTexture
-		// The result and kPLAYER_FACEGEN_TINT's texture (unwrapped). Each holds a reference, since the render side copies between them a frame or
-		// more after the capture, and a released handle can name another texture by then.
+		// The result and kPLAYER_FACEGEN_TINT's texture (unwrapped), held because the copy comes a frame or more after the capture.
 		winrt::com_ptr<ID3D11Texture2D> destination;
 		winrt::com_ptr<ID3D11Texture2D> source;
 	};
@@ -65,18 +62,17 @@ namespace Snapshot::FaceTint
 		}
 	};
 
-	/** @brief Removes the engine's two UpdatePending calls and registers the capture. */
 	void InstallHooks();
 
-	/** @brief Render owner, at each Renderer::Begin after the engine's. World frames only. */
+	/** @brief Render owner, at each Renderer::Begin after the engine's. */
 	void RenderFrame();
 
 	/** @brief The counters since the last call. Empty before the hooks are in. */
 	std::string TakeStatsLine();
 
 	/**
-	* @brief Game thread. The last bakes with their layers, and the tint texture each face reads (a capture's end/face-tints.tsv). Of two rows
-	* naming one target, the later one drew last.
-	*/
+	 * @brief Game thread. The last bakes with their layers, and the tint texture each face reads (end/face-tints.tsv). Of two rows naming one target, the
+	 * later one drew last.
+	 */
 	std::string Text();
 }

@@ -159,7 +159,6 @@ namespace Snapshot::MotionTrace
 			const double interval = last ? ms(r.at - last->at) : 0.0;
 			out.renders += fmt::format("{:.3f},{},{:d},{:d},{:.3f}", ms(r.at - start), r.snapshot, r.historyBreak, r.active, interval);
 			for (std::size_t c = 0; c < kClocks; ++c) {
-				// A reset starts another run of samples, so nothing compares across it.
 				const double rate = last && last->epoch == r.epoch && interval > 0.0 ? (Shown(r, c) - Shown(*last, c)) / (interval * 1e-3) : 1.0;
 				const auto& clock = r.clocks[c];
 				out.renders += fmt::format(",{:.3f},{:.3f},{:.3f},{:.3f},{:.3f},{:.3f}", rate, clock.alpha, r.active ? (r.present[c] - r.newest[c]) * 1000.0 : 0.0,

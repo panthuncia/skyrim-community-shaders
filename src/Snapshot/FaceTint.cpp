@@ -26,8 +26,8 @@ namespace Snapshot::FaceTint
 	{
 		namespace Tripwire = RenderGraph::Engine::Tripwire;
 
-		// The job AE 27040 / SE 26454 makes (0x288 bytes): sixteen ImageSpaceTextures (the masks), the ImageSpaceShaderParam at +0x200
-		// (ISAlphaBlend's colours), the head's NiSourceTexture at +0x280.
+		// The job AE 27040 / SE 26454 makes (0x288 bytes): sixteen ImageSpaceTextures, the ImageSpaceShaderParam (ISAlphaBlend's colours) and the head's
+		// NiSourceTexture.
 		constexpr std::size_t kJobMasks = 16, kJobParam = 0x200, kJobHead = 0x280;
 
 		bool installed = false;
@@ -72,7 +72,7 @@ namespace Snapshot::FaceTint
 			RE::free(a_job);
 		}
 
-		/** @brief Unwrapped, when it is a 2D texture of the tint target's size, RGBA8, one mip. Else null and why not. */
+		/** @brief Null and why not, unless it is a 2D texture of the tint target's size, RGBA8, one mip. Unwrapped. */
 		ID3D11Texture2D* UsableHeadTexture(const RE::NiSourceTexture& a_head, std::uint32_t a_width, std::uint32_t a_height, std::string& a_why)
 		{
 			const auto unusable = [&](std::string a_reason) {
@@ -100,7 +100,6 @@ namespace Snapshot::FaceTint
 			return texture;
 		}
 
-		/** @brief The player's own face texture, once the race menu made one. */
 		RE::NiPointer<RE::NiSourceTexture>& PlayerTexture()
 		{
 			// Never destroyed, as GameSide's.
@@ -111,10 +110,10 @@ namespace Snapshot::FaceTint
 		[[maybe_unused]] const bool g_playerTextureHolder = Holders::Register({ .name = "FaceTint.PlayerTexture", .bound = Holders::Bound::Process, .side = Holders::Side::Game, .count = [] { return Holders::Count{ .items = PlayerTexture() ? 1u : 0u }; }, .limit = "one", .varies = "whether the race menu was open", .holds = "the player's own face tint texture" });
 
 		/**
-		* @brief The texture a job with no head draws for, or null. The race menu's tint changes (SE 51521, AE 52396) queue such a job and point
-		* the player's face material at a new NiSourceTexture that shows kPLAYER_FACEGEN_TINT itself. That target only holds a bake until the
-		* next one, so the face gets one texture of its own, which stays the material's through every later change.
-		*/
+		 * @brief The texture a job with no head draws for, or null. The race menu's tint changes (SE 51521, AE 52396) queue such a job and point the
+		 * player's face material at a texture that shows kPLAYER_FACEGEN_TINT itself. That target only holds a bake until the next one, so the face gets
+		 * one texture of its own, which stays the material's.
+		 */
 		RE::NiSourceTexture* PlayerFaceTint(std::uint32_t a_width, std::uint32_t a_height)
 		{
 			auto& kept = PlayerTexture();
@@ -172,19 +171,17 @@ namespace Snapshot::FaceTint
 		}
 
 		/**
-		* @brief A bake into the head's own texture. A new one, as UpdatePending gave, would never be drawn: Drawcall Limit Fix keeps the view a
-		* material named when it was captured.
-		*
-		* A head another plugin made can lack a usable texture. It is given a new one, as PrepareHeadPartForShaders makes it, and is added to
-		* a_replaced so the materials naming it are captured again. Its old renderer texture stays alive: that plugin may hold it too, and
-		* materials captured with it are drawn until they have been captured again.
-		*/
+		 * @brief A bake into the head's own texture, since Drawcall Limit Fix keeps the view a material named when it was captured.
+		 *
+		 * A head another plugin made can lack a usable texture. It gets a new one, as PrepareHeadPartForShaders makes it, and goes to a_replaced so its
+		 * materials are captured again. Its old renderer texture stays alive: that plugin may hold it too, and materials captured with it are still drawn.
+		 */
 		std::shared_ptr<Bake> MakeBake(std::byte* a_job, std::vector<RE::NiPointer<RE::NiSourceTexture>>& a_replaced)
 		{
 			auto* head = reinterpret_cast<RE::NiPointer<RE::NiSourceTexture>*>(a_job + kJobHead)->get();
 			const auto& properties = RE::BSGraphics::RenderTargetManager::GetSingleton()->GetRenderTargetProperties(RE::RENDER_TARGET::kPLAYER_FACEGEN_TINT);
-			// After a menu tint change, a plugin can queue a job for the texture the player's face material named then. PlayerFaceTint takes the
-			// material away from that one, so the job draws for the texture the face keeps.
+			// After a menu tint change, a plugin can queue a job for the texture the material named then. PlayerFaceTint takes the material from it, so the
+			// job draws for the kept one.
 			const bool menuTexture = head && head->name == kPlayerFaceTint && (!head->rendererTexture || !head->rendererTexture->texture);
 			bool playerFace = !head;
 			if (playerFace || menuTexture)
@@ -240,7 +237,6 @@ namespace Snapshot::FaceTint
 			return bake;
 		}
 
-		/** @brief Done bakes are let go, then the engine's queue becomes bakes. */
 		void CaptureBlock(Builder& a_builder)
 		{
 			auto& game = GameSide();
@@ -281,7 +277,6 @@ namespace Snapshot::FaceTint
 			a_builder.Set(block);
 		}
 
-		/** @brief In place of a call of FaceGen::UpdatePending: the capture drains its queue instead. */
 		struct SkipUpdatePending
 		{
 			static void thunk() {}

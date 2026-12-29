@@ -3,10 +3,8 @@
 #include "Snapshot/FrameSnapshot.h"
 
 /**
- * @brief The camera the game updated with, not the one a render frame draws. Render-side code places, culls and makes things camera-relative
- * with FrameCamera::View() and DrawnEye(), and capture code uses Builder::GameCamera().
- *
- * This header is for the presentation itself and for the few readers that need the game's camera as such, each with a comment saying why.
+ * @brief The camera the game updated with, for the presentation itself and the few readers that need it as such, each with a comment saying why.
+ * Render-side code uses FrameCamera::View() and DrawnEye(), capture code Builder::GameCamera().
  */
 namespace Snapshot
 {
@@ -14,21 +12,18 @@ namespace Snapshot
 	{
 		static const CameraView& Main(const FrameSnapshot& a_snapshot) { return a_snapshot.mainCamera; }
 
-		/** @brief The main camera's sample, for the presentation blend. */
 		static const CameraSample& Sample(const FrameSnapshot& a_snapshot) { return a_snapshot.camera; }
 
-		/** @brief The previous game update's sample, invalid for the first. */
+		/** @brief Invalid for the first game update. */
 		static const CameraSample& PreviousSample(const FrameSnapshot& a_snapshot) { return a_snapshot.previousCamera; }
 
-		/** @brief For the capture. Game thread, before the snapshot is published. */
 		static CameraView& MainForCapture(FrameSnapshot& a_snapshot) { return a_snapshot.mainCamera; }
 		static CameraSample& SampleForCapture(FrameSnapshot& a_snapshot) { return a_snapshot.camera; }
 		static CameraSample& PreviousSampleForCapture(FrameSnapshot& a_snapshot) { return a_snapshot.previousCamera; }
 
 		/**
-		 * @brief The point third person's camera turns around: a vertical axis through the player, at the camera anchor's height. The anchor itself is
-		 * on that axis only while the player turns with the camera. In free rotation it stands over the shoulder, about 50 units off. For another
-		 * target the anchor stays the pivot. Game thread.
+		 * @brief The point third person's camera turns around: a vertical axis through the player, at the camera anchor's height. In free rotation the
+		 * anchor itself stands about 50 units off, over the shoulder. For another target the anchor stays the pivot.
 		 */
 		static RE::NiPoint3 OrbitPivot(const RE::NiAVObject& a_anchor, const RE::Actor* a_target)
 		{

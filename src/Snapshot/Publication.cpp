@@ -69,7 +69,6 @@ namespace Snapshot
 		constexpr float kCutTurnCos = 0.5f;
 		// Farther than this in one update without a loading screen is a teleport.
 		constexpr float kTeleportDistance = FrameCamera::kJumpDistance;
-		// Game updates between two stats lines.
 		constexpr std::uint64_t kSideEffectLineUpdates = 600;
 
 		struct Cadence
@@ -112,7 +111,7 @@ namespace Snapshot
 			std::atomic<std::uint32_t> mostFolded{ 0 };
 		};
 
-		/** @brief The render side's state, for the thread whose Begin adopted the current snapshot. */
+		/** @brief The state of the thread whose Begin adopted the current snapshot. */
 		struct Consumer
 		{
 			std::shared_ptr<const FrameSnapshot> current;
@@ -121,7 +120,7 @@ namespace Snapshot
 			std::uint64_t windowSizeServed = 0;  // the newest request's serial
 		};
 
-		// Never destroyed, since the snapshots' blocks may hold engine references, which must not be released while the process is torn down.
+		// Never destroyed: engine references must not be released while the process is torn down.
 		Producer& Game()
 		{
 			static auto* producer = new Producer;
@@ -136,7 +135,7 @@ namespace Snapshot
 
 		Stats counters;
 
-		// The latest wins. The producer takes back what was not adopted before it posts the next, so the two sides only exchange the pointer.
+		// The producer takes back what was not adopted before it posts the next, so the two sides only exchange the pointer.
 		RenderGraph::Frame::LatestSlot<std::shared_ptr<const FrameSnapshot>, RenderGraph::Frame::WholeValue>& Slot()
 		{
 			static auto* slot = new RenderGraph::Frame::LatestSlot<std::shared_ptr<const FrameSnapshot>, RenderGraph::Frame::WholeValue>;
@@ -159,7 +158,7 @@ namespace Snapshot
 			size.height = static_cast<std::uint32_t>(packed >> 32);
 			return size;
 		}
-		// Set while a producer builds and publishes. The producers never overlap (Publication.h), so finding it set is fatal.
+		// Finding it set is fatal: the producers never overlap (Publication.h).
 		std::atomic_flag g_publishing;
 		thread_local bool t_inGameUpdate = false;
 		std::atomic<bool> g_loadStartedPending{ false };
@@ -190,7 +189,6 @@ namespace Snapshot
 			return cadence;
 		}
 
-		// Main thread.
 		KeepWorldLiveFn keepWorldLive = nullptr;
 		bool worldKeptLive = false;
 
@@ -204,8 +202,8 @@ namespace Snapshot
 		}
 
 		/**
-		 * @brief The open menus come from Util::MenuState's flags, since the UI's menu map must not be read off the main thread. The freeze test walks
-		 * the menu stack, so only the main thread asks it.
+		 * @brief The UI's menu map must not be read off the main thread, so the open menus come from Util::MenuState's flags. The freeze test walks the
+		 * menu stack, so only the main thread asks it.
 		 */
 		MenuStates CaptureMenus(bool a_mainThread)
 		{
@@ -234,7 +232,6 @@ namespace Snapshot
 			                                                                        FrameKind::MainMenu;
 		}
 
-		/** @brief Held for one build and publish. */
 		struct PublishClaim
 		{
 			PublishClaim()
@@ -262,7 +259,6 @@ namespace Snapshot
 			return values;
 		}
 
-		/** @brief The main camera's sample for the presentation blend. */
 		void CaptureCameraSample(FrameSnapshot& a_snapshot, const FrameSnapshot* a_previous)
 		{
 			auto& sample = GameCameraAccess::SampleForCapture(a_snapshot);
@@ -304,7 +300,7 @@ namespace Snapshot
 			}
 		}
 
-		/** @brief The core fields and the events they imply. It also writes engine state: SetupSunAndSky, before the camera is taken. */
+		/** @brief The core fields and the events they imply. */
 		void FillCore(FrameSnapshot& a_snapshot, const FrameSnapshot* a_previous, Producer& a_game)
 		{
 			a_snapshot.menus = CaptureMenus(true);
@@ -353,8 +349,7 @@ namespace Snapshot
 			if (!a_previous)
 				return;
 			const auto& before = GameCameraAccess::Main(*a_previous);
-			// The world map's camera flies far more than kCutDistance a frame. That is one moving view: as cuts, it would reset every temporal
-			// history each frame. Opening and closing the map still count.
+			// The world map's camera flies farther than kCutDistance a frame, but it is one moving view. Opening and closing the map still count.
 			const bool mapStaysOpen = menus.map && a_previous->menus.map;
 			if (main.valid && before.valid && !mapStaysOpen) {
 				// Skyrim cameras look down their local X, the rotation's first column.
@@ -378,7 +373,6 @@ namespace Snapshot
 			}
 		}
 
-		/** @brief One line per load, with the counters since the previous one. */
 		void LogStats(const FrameSnapshot& a_snapshot, const char* a_why)
 		{
 			const auto published = counters.published.exchange(0);
@@ -411,14 +405,13 @@ namespace Snapshot
 			Retire::LetGo(std::move(snapshot));
 		}
 
-		/** @brief a_fresh takes the place of a_older, which is never rendered. */
 		void Supersede(const FrameSnapshot& a_older, FrameSnapshot& a_fresh)
 		{
 			a_fresh.events.MergeOlder(a_older.events);
 			RenderGraph::Engine::Native::RenderThread::Superseded(a_older, a_fresh);
 		}
 
-		/** @brief Hands a_fresh to the render side. From here on nobody writes it. */
+		/** @brief From here on nobody writes a_fresh. */
 		std::shared_ptr<const FrameSnapshot> Publish(std::shared_ptr<FrameSnapshot>&& a_fresh)
 		{
 			const auto replace = [&](std::shared_ptr<const FrameSnapshot> a_older) {
@@ -463,10 +456,9 @@ namespace Snapshot
 			}
 			if (StallProbe::On())
 				StallProbe::OnCapture(fresh->id, GameCameraAccess::Main(*fresh).rotation);
-			// Set once the update's DrawInterface finished it.
 			fresh->ui = std::make_shared<const UiCommandStream>();
 			Builder builder(*fresh, previous);
-			// First, since feature captures may read it through Builder::Built().
+			// First: feature captures may read it through Builder::Built().
 			{
 				const StallProbe::SlowScope slow("capture: core block");
 				CaptureCore(builder);
@@ -495,7 +487,7 @@ namespace Snapshot
 				LogStats(a_snapshot, a_snapshot.id == 1 ? "first snapshot" : "load ended");
 		}
 
-		/** @brief How often the render half runs for this game update, which only the cadence test mode changes. Main thread. */
+		/** @brief 1 outside the cadence test mode. Main thread. */
 		std::uint32_t RendersThisUpdate()
 		{
 			const auto& cadence = CadenceMode();
@@ -505,7 +497,6 @@ namespace Snapshot
 			return cadence.mode == Cadence::Mode::Drop && update % cadence.n ? 0u : 1u;
 		}
 
-		/** @brief Main::Update's call of Main::DrawFrame. A routed update runs CS's game frame in its place. */
 		struct MainUpdate_DrawFrame
 		{
 			static void thunk(RE::Main* a_main)
@@ -530,8 +521,7 @@ namespace Snapshot
 					EndUpdate(Routed::Running());
 					return;
 				}
-				// The render thread renders the newest publish, and this one has no routed payload. A menu that freezes its background can open in the
-				// same update's UI pump, so an earlier update may have been routed.
+				// The render thread renders the newest publish, and this one has no routed payload. An earlier update may have been routed.
 				Routed::Park();
 				const auto published = Publish(std::move(fresh));
 				LogFirst(*published);
@@ -549,7 +539,7 @@ namespace Snapshot
 						StallProbe::OnLookHop(StallProbe::LookHop::DrawOut, 0.0f, 0.0f, published->id);
 					}
 				}
-				// Releases the engine's next writers (stages 5-9), and nobody waits for the group here.
+				// Releases the engine's next writers (stages 5-9).
 				SideEffects::AtSeal(rendered);
 				CopyGroup::Seal(rendered);
 				Game().updateEnd = Game().previous;
@@ -566,8 +556,7 @@ namespace Snapshot
 					const Trace::Scope traced(Trace::Part::GameFrame);
 					a_fresh->nativeFrame = Routed::GameFrame(a_main, *a_fresh);
 				}
-				// Releases the engine's next writers (stages 5-9). The update's game-side end can run engine code, which must not run beside them, so it
-				// waits for the frame-job wait (UpdateEndAtTick).
+				// Releases the engine's next writers (stages 5-9). The game-side end can run engine code, which must not run beside them (UpdateEndAtTick).
 				SideEffects::AtSeal(a_renders);
 				CopyGroup::Seal(a_renders);
 				Game().updateEnd = a_fresh;
@@ -624,7 +613,6 @@ namespace Snapshot
 	void InstallHooks()
 	{
 		stl::write_thunk_call<MainUpdate_DrawFrame>(REL::RelocationID(35565, 36564).address() + Util::VersionedRelocation::Select(0x5D2, 0xA97, 0xAA9));
-		// With or without DCLF every update seals a group.
 		CopyGroup::Install();
 		const auto require = [](bool a_hooked, const char* a_what, const char* a_why) {
 			if (!a_hooked)
@@ -686,7 +674,6 @@ namespace Snapshot
 			for (const auto capture : game.firstFrames)
 				capture(builder);
 		}
-		// Never the copied snapshot's.
 		fresh->ui = std::make_shared<const UiCommandStream>();
 		fresh->nativeFrame = nullptr;
 		if (g_loadStartedPending.exchange(false, std::memory_order_acq_rel))
@@ -728,7 +715,6 @@ namespace Snapshot
 
 	namespace
 	{
-		/** @brief Once a call site. */
 		void NoteOffThreadCurrent(const std::source_location& a_where)
 		{
 			static std::mutex lock;

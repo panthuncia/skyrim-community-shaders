@@ -9,13 +9,10 @@
 #include <array>
 
 /**
-* @brief The precipitation occlusion maps' cameras and projections as values, so the render side reads no engine state.
-*
-* The engine's Precipitation::ComputeProjection (SE 25643, AE 26185) places the occlusion camera from the precipitation shader's
-* direction and cube size, the world camera, and its own previous forward. RenderMask (SE 25642, AE 26184) then writes the occlusion
-* projection into the rain emitter. Both are ported here. The capture runs them once per update for the precipitation mask. Skylighting
-* computes its sky map's camera on the render side from the block, since its direction is a render frame's sample.
-*/
+ * @brief The precipitation occlusion maps' cameras and projections as values, so the render side reads no engine state. Ports of
+ * Precipitation::ComputeProjection (SE 25643, AE 26185) and RenderMask (SE 25642, AE 26184). The capture runs them once per update. Skylighting computes
+ * its sky map's camera on the render side, since its direction is a render frame's sample.
+ */
 namespace Snapshot::PrecipitationOcclusion
 {
 	/** @brief What ComputeProjection leaves on the precipitation's NiCamera. */
@@ -28,7 +25,6 @@ namespace Snapshot::PrecipitationOcclusion
 		bool operator==(const MapCamera& a_other) const;
 	};
 
-	/** @brief The occlusion camera's fields that ComputeProjection keeps. */
 	struct MapCameraFixed
 	{
 		std::array<float, 4> port{};
@@ -71,9 +67,9 @@ namespace Snapshot::PrecipitationOcclusion
 	};
 
 	/**
-	* @brief Replaces Precipitation::ComputeProjection (AE 26185, SE 25643) and gives the same camera to the bit. a_adjust changes the
-	* frustum before SetViewFrustum clamps its near plane (Skylighting's quarter hook).
-	*/
+	 * @brief The same camera as Precipitation::ComputeProjection to the bit. a_adjust changes the frustum before its near plane is clamped (Skylighting's
+	 * quarter hook).
+	 */
 	MapCamera Compute(const ProjectionInputs& a_inputs, void (*a_adjust)(RE::NiFrustum&) = nullptr);
 
 	/** @brief The occlusion projection Precipitation::RenderMask sets, in the engine's layout (transposed). */
@@ -81,22 +77,15 @@ namespace Snapshot::PrecipitationOcclusion
 
 	WorldEye EyeOf(const CameraView& a_view);
 
-	/**
-	* @brief The mask's camera for the drawn camera, half a cube ahead of it as the drawn rain and snow are, so the map covers the whole
-	* volume. Render owner.
-	*/
+	/** @brief The mask's camera for the drawn camera, half a cube ahead of it as the drawn rain and snow are. Render owner. */
 	MapCamera DrawnMask(const Block& a_block);
 
-	/** @brief DrawnMask's projection, from the drawn eye, which render-side positions are relative to. Render owner. */
+	/** @brief DrawnMask's projection, from the drawn eye. Render owner. */
 	std::array<float, 16> DrawnProjection(const Block& a_block);
 
-	/**
-	* @brief The rain or snow that is fading out, or null. An interior has none: what falls outside does not come in with the player.
-	* Game thread, in a capture.
-	*/
+	/** @brief The rain or snow that is fading out, or null. An interior has none: what falls outside does not come in with the player. */
 	RE::BSGeometry* FadingFall(const RE::Precipitation& a_precipitation);
 
-	/** @brief Registered by Snapshot::InstallHooks. Game thread. */
 	void Capture(Builder& a_builder);
 
 	const Block* Current();

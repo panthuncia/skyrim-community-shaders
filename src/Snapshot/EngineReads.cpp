@@ -86,10 +86,7 @@ namespace Snapshot::EngineReads
 			while (!g_sites.compare_exchange_weak(head, &a_site, std::memory_order_release, std::memory_order_relaxed));
 		}
 
-		/**
-		* @brief The frame draws from FrameCamera::View(), which the presentation blend and late look move off the game camera, so placing,
-		* culling or fading by the game's camera is wrong there.
-		*/
+		/** @brief The presentation blend and late look move the drawn camera off the game's. */
 		void WarnCameraRead(const Site& a_site)
 		{
 			logger::warn("[Snapshot] {} reads the game's camera while native records a world frame; the frame draws from Snapshot::FrameCamera::View()", PlaceOf(a_site));
@@ -257,7 +254,6 @@ namespace Snapshot::EngineReads
 		nlohmann::json byCategory = nlohmann::json::object();
 		for (std::size_t c = 0; c < all.worldBy.size(); ++c)
 			byCategory[kCategoryNames[c]] = all.worldBy[c] / worldFrames;
-		// Only world frames count.
 		nlohmann::json halves = nlohmann::json::object();
 		constexpr std::array<const char*, kHalves> kHalfKeys{ "record", "frame_end" };
 		for (std::uint32_t h = 0; h < kHalves; ++h) {
@@ -270,7 +266,6 @@ namespace Snapshot::EngineReads
 			half["game_mutated"] = game;
 			halves[kHalfKeys[h]] = half;
 		}
-		// Each one is a render-side reader of the wrong camera.
 		nlohmann::json cameraReads = nlohmann::json::array();
 		for (const auto& row : rows)
 			if (row.site->object == Object::Camera)

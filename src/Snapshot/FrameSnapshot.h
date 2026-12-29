@@ -19,21 +19,19 @@ namespace Simulation::Publication
 }
 
 /**
- * @brief Everything a produced frame reads of the game, copied out on the game thread and immutable once published. It holds no pointer into
- * live engine state the game may change.
+ * @brief Everything a produced frame reads of the game, copied out on the game thread and immutable once published. It holds no pointer into live engine
+ * state the game may change.
  *
- * - Built once per game update (Snapshot/Publication.h): the core fields, then a block from each registered feature capture. A frame no
- *   game update stands for gets a frame-only snapshot from Snapshot::CaptureFrame.
- * - Published: the latest wins. The events of one that was never adopted are merged into its successor, so none is lost.
- * - Adopted at the render frame's start, on the thread that renders. Recording code reads only Snapshot::Current(). A frame that finds
- *   nothing new repeats the snapshot it had.
- * - Retired through Snapshot/Retire.h, so engine references a block holds are released where the engine allows it.
+ * - Built once per game update (Snapshot/Publication.h): the core fields, then a block from each registered feature capture. A frame no game update stands
+ * for gets a frame-only one (CaptureFrame).
+ * - Published: the latest wins, and takes over the events of one that was never adopted.
+ * - Adopted at the render frame's start. Recording code reads only Snapshot::Current(), and a frame that finds nothing new repeats the snapshot it had.
+ * - Retired through Snapshot/Retire.h.
  *
  * Anything that means "a new game frame" keys by the snapshot's id, never by a render counter.
  */
 namespace Snapshot
 {
-	/** @brief What kind of frame the game asked for. */
 	enum class FrameKind : std::uint8_t
 	{
 		World,          // no menu freezes the background and the player has 3D (also under a loading menu held open)
@@ -46,7 +44,7 @@ namespace Snapshot
 
 	const char* FrameKindName(FrameKind a_kind);
 
-	/** @brief What the frame driver observes as frame variables. A loading screen's or a movie's snapshot keeps the last. */
+	/** @brief What the frame driver observes. A loading screen's or a movie's snapshot keeps the last. */
 	struct EngineValues
 	{
 		bool taken = false;
@@ -99,15 +97,15 @@ namespace Snapshot
 		std::uint32_t shot = 0;  // the killcam's camera shot (a form id), or 0. A new shot is a cut, however near it stands
 		bool hasPivot = false;   // third person (GameCameraAccess::OrbitPivot)
 		RE::NiPoint3 pivot{};
-		// FirstPersonState::firstPersonCameraObj's world position, which the engine draws the first-person view from. It moves with the
-		// skeleton's last world update, so while running it trails the world camera by about one update's step.
+		// FirstPersonState::firstPersonCameraObj's world position, where the first-person view is drawn from. While running it trails the world camera by
+		// about one update's step.
 		bool hasFirstPersonEye = false;
 		RE::NiPoint3 firstPersonEye{};
 	};
 
 	/**
-	 * @brief One line per block: a struct with `static constexpr BlockId kId` and an operator==, copied from game data by its feature's capture.
-	 * Blocks are values: no engine pointers, nothing the game may change.
+	 * @brief One line per block: a struct with `static constexpr BlockId kId` and an operator==. Blocks are values: no engine pointers, nothing the game
+	 * may change.
 	 */
 	enum class BlockId : std::uint16_t
 	{
@@ -127,7 +125,7 @@ namespace Snapshot
 		InteriorSun,             // Features/InteriorSun.h, InteriorSun::Block
 		WetnessEffects,          // Features/WetnessEffects.h, WetnessEffects::Block
 		PrecipitationOcclusion,  // Snapshot/PrecipitationOcclusion.h, Snapshot::PrecipitationOcclusion::Block
-		// The post group: post-processing, upscaling and the other non-DCLF features.
+		// Post-processing, upscaling and the other non-DCLF features.
 		GrassCollision,  // Features/GrassCollision.h, GrassCollision::Block
 		UnifiedWater,    // Features/UnifiedWater.h, UnifiedWater::Block
 		PostProcessing,  // Features/PostProcessing.h, PostProcessing::Block
@@ -141,11 +139,8 @@ namespace Snapshot
 		WaterPort,    // Features/DrawcallLimitFix/Features/Water/Port/WaterPort.h, DCLF::Features::Water::Port::GameBlock
 		// The post.
 		VolumetricLightingRender,  // Features/VolumetricLighting/VolumetricLightingPasses.h, VolumetricLightingPasses::Block
-		// Characters.
 		SkinWetness,  // Features/Skin.h, Skin::WetnessBlock
-		// Camera Latency Fix.
 		LookCamera,  // Features/CameraLatencyFix/LateLook.h, CameraLatency::LateLook::LookCamera
-		// Scene settings.
 		SceneSettings,  // CSEditor/SceneManager/SceneSettingsManager.h, SceneSettingsManager::ContextBlock
 		Count
 	};
@@ -161,8 +156,8 @@ namespace Snapshot
 	struct UiCommandStream;
 
 	/**
-	 * @brief One render frame's game data. A frame-only snapshot keeps the last game update's id and world data and takes the next sub, so (id, sub)
-	 * orders every snapshot. It has its own kind, menus, load epoch, events and UI stream.
+	 * @brief One render frame's game data. A frame-only snapshot keeps the last game update's id and world data and takes the next sub, so (id, sub) orders
+	 * every snapshot.
 	 */
 	struct FrameSnapshot
 	{
@@ -200,29 +195,29 @@ namespace Snapshot
 		friend class Builder;
 		friend struct GameCameraAccess;
 		std::array<std::shared_ptr<const void>, kBlocks> blocks{};
-		// The camera the game updated with, not the one a render frame draws (FrameCamera::View()). Private so that render-side code cannot place
-		// things by the wrong eye. Snapshot/GameCamera.h reads it.
+		// Private so that render-side code cannot place things by the wrong eye: a render frame draws from FrameCamera::View(). Snapshot/GameCamera.h reads
+		// it.
 		CameraView mainCamera{};
 		CameraSample camera{};
 		CameraSample previousCamera{};  // of the previous game update, invalid if the game did not run in it
 	};
 
-	/** @brief Fills one FrameSnapshot on the game thread. An unchanged block costs one comparison and no allocation. */
+	/** @brief Game thread. An unchanged block costs one comparison and no allocation. */
 	class Builder
 	{
 	public:
 		Builder(FrameSnapshot& a_snapshot, const FrameSnapshot* a_previous) :
 			snapshot(a_snapshot), previous(a_previous) {}
 
-		/** @brief The snapshot being built. Its core fields are filled when feature captures run. */
+		/** @brief Its core fields are filled when feature captures run. */
 		const FrameSnapshot& Built() const { return snapshot; }
 
 		/** @brief Null for the first. */
 		const FrameSnapshot* Previous() const { return previous; }
 
 		/**
-		 * @brief The game's main camera, for captures that cull, select or sample around the player. Render frames draw from a different eye, so a
-		 * capture's output must stay absolute. The render side makes it relative to FrameCamera::DrawnEye().
+		 * @brief For captures that cull, select or sample around the player. Render frames draw from a different eye, so a capture's output must stay
+		 * absolute; the render side makes it relative to FrameCamera::DrawnEye().
 		 */
 		const CameraView& GameCamera() const { return snapshot.mainCamera; }
 

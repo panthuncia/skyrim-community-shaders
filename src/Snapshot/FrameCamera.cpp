@@ -52,7 +52,6 @@ namespace Snapshot::FrameCamera
 			static bool Discontinuous(const Pose& a_a, const Pose& a_b);
 		};
 
-		/** @brief Render owner. */
 		struct RenderCamera
 		{
 			globals::FrameBufferCache main{};  // jittered, for the world passes
@@ -62,18 +61,15 @@ namespace Snapshot::FrameCamera
 			std::uint64_t builtFrame = 0;
 			bool built = false;
 			bool wrote = false;  // the blocks hold a camera this render frame
-			// What the last render frame drew.
 			Previous last{};
 			bool haveLast = false;
-			// Taken once a render frame, with the body's turn and the first-person eye below.
+			// Taken once a render frame, with bodyTurn and the first-person eye.
 			CameraView drawn{};
-			// On the main clock, oldest first.
 			Presented<Pose, PoseTraits, 4> poses;
 			std::uint64_t poseEpoch = 0;
 			BodyTurn bodyTurn{};
 			bool hasFirstPersonEye = false;
 			RE::NiPoint3 firstPersonEye{};
-			// The first pinned frame's camera.
 			bool pinned = false;
 			CameraView pin{};
 		};
@@ -293,10 +289,9 @@ namespace Snapshot::FrameCamera
 		}
 
 		/**
-		 * @brief Places a_view, the newest snapshot's camera, between the two samples around the main clock's presentation time. Its rotation is turned
-		 * back by the game-driven turn it holds beyond them, so the game's turns blend like the position while the look input's part stays the
-		 * newest's. A locked state blends the rotation itself. a_blendedHeading includes the look input's part. a_pivot is set only when the
-		 * camera orbits a blended one.
+		 * @brief Places a_view, the newest snapshot's camera, at the main clock's presentation time. Its rotation is turned back by the game-driven turn it
+		 * holds beyond that, so the look input's part stays the newest's. A locked state blends the rotation itself. a_blendedHeading includes the look
+		 * input's part. a_pivot is set only when the camera orbits a blended one.
 		 */
 		void Place(RenderCamera& a_render, const FrameSnapshot& a_snapshot, CameraView& a_view, std::optional<RE::NiPoint3>& a_pivot, float& a_blendedHeading,
 			RE::NiPoint3& a_firstPersonOffset)
@@ -351,7 +346,7 @@ namespace Snapshot::FrameCamera
 			}
 			a_view.position = blended.position;
 			if (now.mode == CameraMode::ThirdPerson && blended.hasPivot && now.hasPivot) {
-				// The offset is in the camera's space, so the boom keeps its length and the camera stays behind the player however the view turned.
+				// In the camera's space, so the boom keeps its length and the camera stays behind the player however the view turned.
 				a_pivot = blended.pivot;
 				a_view.position = blended.pivot + a_view.rotation * blended.offset;
 			} else if (now.mode == CameraMode::FirstPerson && blended.hasFirstPersonEye) {
@@ -374,7 +369,7 @@ namespace Snapshot::FrameCamera
 			UpdateWorldToCam(a_view);
 		}
 
-		/** @brief Once a render frame, so every block and every reader of View() see one camera. */
+		/** @brief Once a render frame, so every reader of View() sees one camera. */
 		void TakeDrawn(RenderCamera& a_render, CameraView& a_drawn)
 		{
 			a_drawn = {};
@@ -405,15 +400,13 @@ namespace Snapshot::FrameCamera
 				a_drawn = a_render.pin;
 			} else
 				a_render.pinned = false;
-			// Late look turns the first-person camera in place, so the eye keeps its offset from the drawn position.
 			if (sample.mode == CameraMode::FirstPerson && sample.hasFirstPersonEye) {
 				a_render.hasFirstPersonEye = true;
 				a_render.firstPersonEye = a_drawn.position + firstPersonOffset;
 			}
 			SideEffects::PostDrawnView(*snapshot, a_drawn);
 			MotionTrace::OnRender(*snapshot, historyBreak, a_drawn.position);
-			// Look input turns the third-person player with the camera. The drawn camera holds that turn stepped, while the body's records blend, so the
-			// body turns by the difference about the pivot the camera orbits.
+			// The body turns by the difference about the pivot the camera orbits (BodyTurn).
 			if (const auto* look = snapshot->Block<CameraLatency::LateLook::LookCamera>();
 				!a_render.pinned && look && look->follows && look->thirdPerson && !look->freeRotation && !look->mounted && !historyBreak &&
 				sample.mode == CameraMode::ThirdPerson && (pivot || look->orbit)) {
@@ -433,7 +426,6 @@ namespace Snapshot::FrameCamera
 			}
 		}
 
-		/** @brief False when the render frame has no main camera. */
 		bool WriteMain(const CameraView& a_drawn, std::array<float, 2> a_jitter, const Previous& a_last, bool a_haveLast, globals::FrameBufferCache& a_out)
 		{
 			const auto& snapshot = Current();
@@ -450,7 +442,6 @@ namespace Snapshot::FrameCamera
 			return true;
 		}
 
-		/** @brief A new render frame first keeps what the previous one drew as its previous camera. */
 		void Build(std::array<float, 2> a_jitter)
 		{
 			auto& render = Render();
@@ -472,19 +463,19 @@ namespace Snapshot::FrameCamera
 				WriteMain(render.drawn, {}, render.last, render.haveLast, render.post);
 				return;
 			}
-			// No camera before the first world. The rest is valid for a full-size frame, so a shader does not divide by the ratios of a block never written.
+			// No camera before the first world. The rest is valid, so a shader does not divide by the ratios of a block never written.
 			for (auto* block : { &render.main, &render.post }) {
 				WriteFullSizeRatios(Core().drClampOffset, reinterpret_cast<float*>(&block->data));
 				block->data.FrameParams = float4{ Core().inverseGamma, 1.0f, 0.0f, 0.0f };
 			}
 		}
 
-		/** @brief A frame without Main::UpdateJitter (a menu over the world, the main menu) draws without jitter, so its blocks are built here. */
+		/** @brief A frame without Main::UpdateJitter (a menu over the world, the main menu) draws without jitter. */
 		RenderCamera& Built()
 		{
 			auto& render = Render();
 			if (!render.built || render.builtFrame != Snapshot::Render().frame) {
-				// A build on another thread would rewrite the blocks the render thread draws from. Such a read gets them as they stand.
+				// Another thread gets the blocks as they stand, since a build would rewrite what the render thread draws from.
 				if (!FrameAnchors::IsRenderOwner()) {
 					static std::atomic<bool> s_logged{ false };
 					if (!s_logged.exchange(true, std::memory_order_relaxed))
