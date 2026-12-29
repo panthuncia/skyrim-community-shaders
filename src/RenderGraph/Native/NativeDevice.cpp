@@ -4,6 +4,7 @@
 #include "Features/RemoteControl/GpuCounters.h"
 #include "RenderGraph/DeviceFeatures.h"
 #include "RenderGraph/GraphSwitches.h"
+#include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 #include "RenderGraph/Native/PluginPresents.h"
 #include "RenderGraph/Validation/Memcheck.h"
@@ -283,7 +284,7 @@ namespace RenderGraph::Engine::Native
 			Util::VulkanLayers::SkipBlockedRtssLayer();
 			// After the adapter's LUID: DLSS-G loads only when this adapter has the hardware.
 			const bool streamline = NativeStreamline(streamlineHost, g_adapterLuid);
-			if (::RenderGraph::Backend::Requested() == rhi::Backend::D3D12) {
+			if (::RenderGraph::Mode::NativeD3D12()) {
 				D3D12DeviceOptions options{};
 				// SARP_D3D12_GPU_VALIDATION=1 adds GPU-based validation.
 				options.debug = Switches::On("CS_ORG_NATIVE_VALIDATION");

@@ -1549,7 +1549,6 @@
     "feature.graphics_api.override_env": "The switch CS_ORG_NATIVE_BACKEND sets the mode, so this choice applies only once that switch is unset.",
     "feature.graphics_api.override_ini": "GraphicsAPI.ini ([Override] Mode) sets the mode, so this choice applies only once that line is removed.",
     "feature.graphics_api.override_test": "This is a test run: its configuration sets the mode, and this choice applies to normal starts.",
-    "feature.graphics_api.removed_mode": "Community Shaders no longer has the graphics API you chose ({mode}), so the game runs on {api}. You can change it on the Graphics API page. If another mod misbehaves, turn Multithreaded engine off there.",
     "feature.graphics_api.restart": "Restart the game to switch the graphics API.",
     "feature.graphics_api.running_lockstep": "lockstep",
     "feature.graphics_api.running_on": "Running on:",

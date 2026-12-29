@@ -1,7 +1,7 @@
 #pragma once
 
-// The graphics mode, worked out once at boot from the switches GraphicsAPI::ApplyAtBoot leaves (CS_ORG_NATIVE_BACKEND,
-// CS_ORG_NATIVE_LOCKSTEP). Native::Active() asks whether the device exists yet.
+// The graphics mode: the API Community Shaders draws with, and whether the engine runs in lockstep. GraphicsAPI::ApplyAtBoot chooses both once.
+// Native::Active() asks whether the device exists yet.
 
 namespace RenderGraph::Mode
 {
@@ -11,13 +11,16 @@ namespace RenderGraph::Mode
 		NativeD3D12,
 	};
 
-	/** @brief Once, right after GraphicsAPI::ApplyAtBoot. Fatal for an unknown backend, or d3d12 in a build without it. */
-	void Resolve();
+	/** @brief Once, by GraphicsAPI::ApplyAtBoot. */
+	void Resolve(Kind a_kind, bool a_lockstep);
 
 	/** @brief Fatal before Resolve. Any thread. */
 	Kind Current();
 
+	/** @brief For logs and diagnostics. */
 	const char* Name(Kind a_kind);
+	/** @brief As the Graphics API menu names it, translated. */
+	const char* Label(Kind a_kind);
 
 	/** @brief The menu's "Multithreaded engine" off: every update renders on the game thread right after its game frame, with no render
 	*  thread, simulation lane or presentation interpolation. Any thread. */
