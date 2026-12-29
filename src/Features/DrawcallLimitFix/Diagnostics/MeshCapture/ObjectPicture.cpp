@@ -8,6 +8,7 @@
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
 #include "SceneRenderer/Gpu/SetupPrograms.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
+#include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/DrawHelpers.h"
 #include "SceneRenderer/Render/Resources/IndexPool.h"
@@ -370,7 +371,7 @@ namespace DCLF::Diagnostics::ObjectPicture
 			const auto start = std::chrono::steady_clock::now();
 			if (const auto pixel = CompilePixelStage(shared->error); !pixel.empty())
 				shared->pipelines = MakePicturePipelines(*catalog, device, pixel, kTarget);
-			shared->pipelineMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+			shared->pipelineMs = MillisecondsSince(start);
 			shared->built.store(true, std::memory_order_release);
 		});
 		if (!posted) {

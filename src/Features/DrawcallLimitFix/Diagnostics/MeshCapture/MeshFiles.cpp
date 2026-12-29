@@ -9,8 +9,9 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
+#include <fmt/ranges.h>
+
 #include <algorithm>
-#include <cstring>
 #include <map>
 #include <span>
 
@@ -33,11 +34,10 @@ namespace DCLF::Diagnostics::MeshCapture
 					objects[object].push_back(mesh.slot);
 			std::string text = "object\tmeshes\tobject LOD\towner\tname < parents\ttype\tflags\tbound x\tbound y\tbound z\tbound radius\tworld (3 rows)\tdrawn index ranges\tmaterial\tthe shape's mesh\n";
 			for (const auto& [object, meshes] : objects) {
-				std::string slots, ranges;
-				for (const auto slot : meshes) {
-					slots += fmt::format("{}{}", slots.empty() ? "" : ",", slot);
+				const auto slots = fmt::format("{}", fmt::join(meshes, ","));
+				std::string ranges;
+				for (const auto slot : meshes)
 					ranges += fmt::format("{}{}+{}", ranges.empty() ? "" : ",", tables.geometries[slot].firstIndex, tables.geometries[slot].indexCount);
-				}
 				const auto* shape = object < tables.objectGeometry.size() ? tables.objectGeometry[object] : nullptr;
 				const auto* known = a_scene.FactsOf(object);
 				if (!shape || !known) {
@@ -68,10 +68,7 @@ namespace DCLF::Diagnostics::MeshCapture
 				"first index\tindex count\tpool first\tpool count\tmoves\tvertex description\tdetail\n";
 			for (const auto& mesh : a_drawn.meshes) {
 				const auto& g = a_tables.geometries[mesh.slot];
-				std::string objects;
-				for (const auto object : mesh.objects)
-					objects += fmt::format("{}{}", objects.empty() ? "" : ",", object);
-				text += fmt::format("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.2f}\t{:.2f}\t{}\t{}\t{}\t", mesh.slot, objects, mesh.pixels, mesh.lod ? 1 : 0,
+				text += fmt::format("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.2f}\t{:.2f}\t{}\t{}\t{}\t", mesh.slot, fmt::join(mesh.objects, ","), mesh.pixels, mesh.lod ? 1 : 0,
 					mesh.Failed() ? "FAILED" : "good", mesh.step.empty() ? "-" : mesh.step, Name(mesh.vertices), Name(mesh.indices), Name(mesh.poolIndices), Name(mesh.draw),
 					Name(mesh.inRange), mesh.farRadii, mesh.longestEdge, mesh.leavesBound ? 1 : 0, mesh.engineVertices, mesh.engineIndices);
 				text += fmt::format("{}\t{}\t{}:{}\t{}:{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:#x}\t{}\n", mesh.vertexContents, g.indexContents, g.vertexRef.viewSlot,
@@ -93,13 +90,11 @@ namespace DCLF::Diagnostics::MeshCapture
 					s.firstIndex, s.firstInstance, s.vertexBufferRef.viewSlot, s.vertexBufferRef.byteOffset, s.vertexStride);
 			}
 			AddText(a_files, "draws.csv", text);
-			File file{ "object-picture.bin", {} };
-			const auto plane = a_picture.draw.size() * sizeof(std::uint32_t);
-			file.bytes.resize(plane * 3);
-			std::memcpy(file.bytes.data(), a_picture.draw.data(), plane);
-			std::memcpy(file.bytes.data() + plane, a_picture.triangle.data(), plane);
-			std::memcpy(file.bytes.data() + plane * 2, a_picture.depth.data(), plane);
-			a_files.push_back(std::move(file));
+			auto& file = a_files.emplace_back(File{ "object-picture.bin", {} });
+			for (const auto* plane : { &a_picture.draw, &a_picture.triangle, &a_picture.depth }) {
+				const auto bytes = std::as_bytes(std::span(*plane));
+				file.bytes.insert(file.bytes.end(), bytes.begin(), bytes.end());
+			}
 		}
 
 		std::string StaleText(const FrameScene& a_scene)
