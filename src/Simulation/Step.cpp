@@ -1,4 +1,4 @@
-// The simulation step: which variant runs, and the state both share. See Step.h.
+// Which simulation variant runs, and the state both share.
 
 #include "Simulation/Step.h"
 
@@ -23,7 +23,6 @@ namespace Simulation
 		std::uint64_t g_steps = 0;                                       // main thread
 		std::vector<SimulationInterface::StepCallback> g_stepCallbacks;  // main thread
 
-		/** @brief The variant to run: CS_SIM_LANE (off or decoupled), or the setting. */
 		Variant Choose()
 		{
 			const auto value = Switches::Value("CS_SIM_LANE");
@@ -54,7 +53,6 @@ namespace Simulation
 		void SyncPoint(float a_game, float a_real)
 		{
 			++g_steps;
-			// The step's writers are done: the publication seals their records.
 			Publication::Seal(a_game, a_real);
 			const SimulationStep step{ .step = g_steps, .seconds = a_game, .realSeconds = a_real };
 			for (const auto callback : g_stepCallbacks)

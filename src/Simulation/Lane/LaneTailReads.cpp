@@ -1,5 +1,4 @@
-// The overlapped tail's reads of the frame-delta globals: the read sites by function and runtime, the scan that finds and
-// counts them, and the code caves that send each read to the lane step's copy while an overlapped step runs.
+// The overlapped tail's reads of the frame-delta globals: finds them, and sends each through a code cave to the lane step's copy.
 
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/LaneInternal.h"
@@ -19,13 +18,9 @@ namespace Simulation::Lane
 	{
 		namespace Tail
 		{
-			// ---- the frame-delta reads inside the tail ----
-			//
-			// The tail's code reads BSTimer.delta, Main::QFrameAnimTime and the Havok world's frame delta and step time live (the
-			// CS_SIM_LANE_WATCH watch finds such reads). Each read, `movss`, `addss` or `subss xmmN, [rip+global]`, becomes a jump to a cave:
-			// on any thread but the
-			// main one, while an overlapped step runs, it reads the lane step's copy; otherwise the global. Main-only passes
-			// write their own deltas into the globals while the tail runs (their UpdateTimeManager calls bhkWorld::SetFrameDelta too).
+			// Main-only passes write their own deltas into the globals while the tail runs. Each read in the tail's code (`movss`, `addss` or `subss xmmN,
+			// [rip+global]`; CS_SIM_LANE_WATCH finds them) becomes a jump to a cave that reads the copy on any thread but the main one while an overlapped
+			// step runs, and the global otherwise.
 			CaveState g_cave;
 			std::uint32_t g_cavesPatched = 0;
 		}
@@ -37,12 +32,11 @@ namespace Simulation::Lane
 		{
 			struct ReadSite
 			{
-				int se, ae;              // the function
+				int se, ae;
 				std::uint32_t limit;     // bytes scanned from its start
 				Copy copy;               // the global it reads
 				std::uint32_t expected;  // reads of the global in that range, SE and AE alike
 			};
-			// The read sites in AE and SE.
 			constexpr std::array<ReadSite, 9> kReadSites{ {
 				{ 18716, 19206, 0x40, kAnimCopy, 1 },    // UpdateParticleSystemManagerJob (Particles, list 5)
 				{ 40367, 41381, 0x200, kDeltaCopy, 1 },  // the actor world pass job's body (Non render-safe AI, list 6)
@@ -55,7 +49,6 @@ namespace Simulation::Lane
 				{ 29618, 30450, 0x80, kDeltaCopy, 1 },   // the path manager's timer (Path update, list 5): subss
 			} };
 
-			// The step itself and Cell animations: their ranges and counts differ between the runtimes.
 			struct StepReadSite
 			{
 				int se, ae;
@@ -69,7 +62,7 @@ namespace Simulation::Lane
 				{ 38111, 39067, 0xC0, 0xC0, kAnimCopy, 1, 1 },        // Cell animations' QFrameAnimTime argument
 			} };
 
-			/** @brief `movss`, `addss` or `subss xmmN, [rip+disp32]` at a_at, reading a_global: its length (8 or 9), else 0. */
+			/** @brief The length (8 or 9) of a `movss`, `addss` or `subss xmmN, [rip+disp32]` at a_at that reads a_global, or 0. */
 			std::uint32_t ReadsGlobal(std::uintptr_t a_at, const void* a_global)
 			{
 				const auto* b = reinterpret_cast<const std::uint8_t*>(a_at);
@@ -88,7 +81,7 @@ namespace Simulation::Lane
 				return target == reinterpret_cast<std::uintptr_t>(a_global) ? length : 0;
 			}
 
-			/** @brief The cave for one read: the copy or the global into the same register, then back after the read. */
+			/** @brief Loads the copy or the global into the read's register, then jumps back behind the read. */
 			std::vector<std::uint8_t> CaveCode(std::uintptr_t a_site, std::uint32_t a_length, Copy a_copy, const void* a_global)
 			{
 				const auto* b = reinterpret_cast<const std::uint8_t*>(a_site);
@@ -131,10 +124,7 @@ namespace Simulation::Lane
 				return c;
 			}
 
-			/**
-			* @brief Another plugin's patch in a function whose reads differ in count: a jump from its entry, or a call or jump inside the
-			* scanned range, to another module's code. 0 when there is none.
-			*/
+			/** @brief Another plugin's jump from the function's entry, or its call or jump inside the scanned range. 0 when there is none. */
 			std::uintptr_t ForeignPatch(std::uintptr_t a_start, std::uint32_t a_limit)
 			{
 				namespace Check = RenderGraph::Engine::CodeCheck;
@@ -149,9 +139,7 @@ namespace Simulation::Lane
 	{
 		namespace Tail
 		{
-			/**
-			* @brief Finds every read and checks the counts, then patches. Plugin load, main thread.
-			*/
+			/** @brief Finds every read and checks the counts, then patches. Plugin load, main thread. */
 			void PatchReads(const void* a_delta, const void* a_anim, const void* a_havok, const void* a_step, const void* a_stepSize)
 			{
 				struct Found
@@ -191,7 +179,7 @@ namespace Simulation::Lane
 				for (const auto& site : kStepReadSites)
 					find(site.se, site.ae, ae ? site.limitAe : site.limitSe, site.copy, ae ? site.expectedAe : site.expectedSe);
 				static SKSE::Trampoline trampoline("CS simulation lane tail");
-				// Room for each read's cave. CaveCode's longest one is well below it.
+				// Well above CaveCode's longest one.
 				constexpr std::size_t kMaxCaveBytes = 96;
 				trampoline.create(found.size() * kMaxCaveBytes);
 				for (const auto& read : found) {

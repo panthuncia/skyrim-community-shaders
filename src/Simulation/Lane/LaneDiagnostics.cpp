@@ -1,5 +1,4 @@
-// The simulation lane's reports and diagnostics: the tail's exit report, the CS_SIM_LANE_WATCH data
-// breakpoints on the frame-delta globals and the CS_SIM_LANE_PROBE hit counts.
+// The simulation lane's exit report, the CS_SIM_LANE_WATCH data breakpoints and the CS_SIM_LANE_PROBE hit counts.
 
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/LaneInternal.h"
@@ -50,7 +49,7 @@ namespace Simulation::Lane
 
 	namespace detail
 	{
-		/** @brief Sets the data breakpoints on every thread of the process but the main one. Main thread, once. */
+		/** @brief Every thread of the process but the main one. Main thread, once. */
 		void ArmDeltaWatch()
 		{
 			g_watch.armed = true;
@@ -75,7 +74,7 @@ namespace Simulation::Lane
 					context.ContextFlags = CONTEXT_DEBUG_REGISTERS;
 					if (GetThreadContext(thread, &context)) {
 						context.Dr0 = reinterpret_cast<DWORD64>(g_delta);
-						// realTimeDelta has no reader in the tail; the Havok world's step time (just below its frame delta) is watched instead.
+						// realTimeDelta has no reader in the tail, so the Havok world's step time (just below its frame delta) is watched instead.
 						context.Dr1 = reinterpret_cast<DWORD64>(g_havokFrameDelta ? g_havokFrameDelta - 1 : g_realDelta);
 						context.Dr2 = reinterpret_cast<DWORD64>(g_frameAnimTime);
 						context.Dr3 = reinterpret_cast<DWORD64>(g_havokFrameDelta);
@@ -123,7 +122,6 @@ namespace Simulation::Lane
 			constexpr const char* kJobNames[kJobs] = { "Garbage", "Ref movement", "Havok reset", "Poll controls", "Post process", "Face morphing", "Post reset", "VM render-safe", "IO" };
 			constexpr const char* kSiteNames[] = { "entry", "temp effects", "epilogue" };
 
-			/** @brief The read windows by site, for the sites that opened one. */
 			std::string SiteWindows()
 			{
 				const auto& s = g_stats;

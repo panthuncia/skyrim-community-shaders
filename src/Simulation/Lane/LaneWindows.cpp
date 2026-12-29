@@ -1,6 +1,5 @@
-// The overlapped tail's read windows: the main thread opens one where another plugin writes engine state the tail reads, and
-// the tail's writers wait while it is open. The gate word, the plugins that need a window, open, close, and the Cell
-// animations writer's return to the gate.
+// The overlapped tail's read windows: the main thread opens one where another plugin writes engine state the tail reads, and the tail's writers
+// wait while it is open.
 
 #include "Simulation/Lane/Lane.h"
 #include "Simulation/Lane/LaneInternal.h"
@@ -19,10 +18,9 @@ namespace Simulation::Lane
 		namespace Tail
 		{
 			std::atomic<std::uint32_t> g_gate{ 0 };
-			std::atomic<std::uint32_t> g_openSite{ 0 };  // the open window's site (WindowSite), stored before it opens
+			std::atomic<std::uint32_t> g_openSite{ 0 };  // stored before the window opens
 			thread_local std::uint32_t t_writerDepth = 0;
 			thread_local bool t_counted = false;
-			// Runs on the writer's thread once its outermost writer span ends, after the read window may open (SetAfterWriter).
 			void (*g_afterWriter)() = nullptr;
 		}
 	}
@@ -33,8 +31,7 @@ namespace Simulation::Lane
 		{
 			std::uint32_t g_nextNumber = 0;  // main thread: the last window's number
 
-			// The plugins' windows, while one is loaded. Without them CBPC's and HDT-SMP's bone writes would race the capture, and IED's and
-			// SDS's node writes would race the tail's world pass.
+			// Without the windows CBPC's and HDT-SMP's bone writes would race the capture, and IED's and SDS's node writes the tail's world pass.
 			struct PluginWindows
 			{
 				bool cbpc = false, smp = false, epilogue = false;
@@ -69,9 +66,9 @@ namespace Simulation::Lane
 		namespace Tail
 		{
 			/**
-			* @brief Main thread: a plugin's read window opens; it waits for the writers in flight. Nothing opens while no tail runs or the
-			* site's plugin is not loaded. Returns the id of the window open on return (this one, or one already open), or 0.
-			*/
+			 * @brief Main thread: opens a_site's window and waits for the writers in flight. Nothing opens while no tail runs or the site's plugin is not
+			 * loaded. Returns the id of the window open on return (this one, or one already open), or 0.
+			 */
 			std::uint32_t OpenWindow(WindowSite a_site)
 			{
 				if (!g_outstanding.load(std::memory_order_acquire) || !OnMainThread())
@@ -89,7 +86,7 @@ namespace Simulation::Lane
 				const std::uint32_t id = kOpen | g_nextNumber;
 				const auto site = static_cast<std::uint32_t>(a_site);
 				g_openSite.store(site, std::memory_order_relaxed);
-				// Only the main thread opens, so the window is still closed here; writers may come and go.
+				// Only the main thread opens, so the window is still closed here. Writers may come and go.
 				while (!g_gate.compare_exchange_weak(s, (s & kCountMask) | id, std::memory_order_acq_rel, std::memory_order_acquire)) {}
 				s = (s & kCountMask) | id;
 				g_stats.windows.fetch_add(1, std::memory_order_relaxed);
@@ -101,7 +98,7 @@ namespace Simulation::Lane
 				const auto start = Util::SteadyNowNs();
 				g_stats.windowWaits.fetch_add(1, std::memory_order_relaxed);
 				g_stats.siteWaits[site].fetch_add(1, std::memory_order_relaxed);
-				// The last writer's end notifies while the window is open; a close of this window (CloseWindow) notifies too.
+				// The last writer's end notifies while the window is open, as does a close.
 				while ((s & kIdMask) == id && (s & kCountMask)) {
 					g_gate.wait(s, std::memory_order_acquire);
 					s = g_gate.load(std::memory_order_acquire);
@@ -115,10 +112,7 @@ namespace Simulation::Lane
 				return id;
 			}
 
-			/**
-			* @brief Any thread: the read window closes (a_id: only that window, 0: any); the waiting writers go on. Counts a breach if a
-			* writer is inside.
-			*/
+			/** @brief Closes the window a_id, or any for 0. Counts a breach if a writer is inside. Any thread. */
 			void CloseWindow(std::uint32_t a_id)
 			{
 				auto s = g_gate.load(std::memory_order_acquire);
@@ -131,7 +125,7 @@ namespace Simulation::Lane
 				g_gate.notify_all();
 			}
 
-			/** @brief Takes a writer span's count back for the Cell animations job after the step proper: waits while a read window is open. */
+			/** @brief Takes the Cell animations job's writer span back after the step proper. Waits while a read window is open. */
 			void ResumeCellWriter()
 			{
 				std::uint64_t start = 0;

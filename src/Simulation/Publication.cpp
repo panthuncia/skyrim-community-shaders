@@ -1,4 +1,3 @@
-// The simulation publication: writer families publish, a step is sealed whole, readers take the newest. See Publication.h.
 
 #include "Simulation/Publication.h"
 
@@ -18,10 +17,10 @@ namespace Simulation::Publication
 
 		std::array<Hooks, kFamilies> g_hooks{};
 		void (*g_beforeCapture)() = nullptr;
-		std::atomic<std::uint64_t> g_sealed{ 0 };  // stepped on the main thread
+		std::atomic<std::uint64_t> g_sealed{ 0 };
 		// Main thread.
 		std::uint64_t g_version = 0;
-		// The sealed lane step's times (Step::time, seconds, sealNs).
+		// The sealed step's (Step::time, seconds, sealNs).
 		double g_laneTime = 0.0;
 		float g_laneSeconds = 0.0f;
 		std::int64_t g_sealAt = 0;
@@ -29,7 +28,7 @@ namespace Simulation::Publication
 		org::async::PublishedValue<const Step> g_newest;
 		std::atomic<std::uint64_t> g_seals{ 0 }, g_takes{ 0 }, g_made{ 0 }, g_sealNs{ 0 }, g_takeNs{ 0 };
 
-		/** @brief The families' tables for a new step; a_current's pointers when none changed. */
+		/** @brief A new step, or g_current when no table changed. */
 		std::shared_ptr<const Step> Make(bool a_seal)
 		{
 			const auto sealed = g_sealed.load(std::memory_order_relaxed);
@@ -60,7 +59,6 @@ namespace Simulation::Publication
 			g_newest.Publish(std::move(a_step));
 		}
 
-		/** @brief The seals, the takes and each family's counts. Main thread. */
 		std::string StatsLine()
 		{
 			const auto seals = g_seals.load(std::memory_order_relaxed);

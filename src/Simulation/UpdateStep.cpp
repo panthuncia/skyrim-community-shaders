@@ -1,5 +1,4 @@
-// The simulation without the lane: the engine steps everything once in each unpaused Main::Update, and CS takes the step's results
-// where the frame's jobs are joined. See Step.h.
+// The simulation without the lane: the engine steps everything once in each unpaused Main::Update.
 
 #include "Simulation/Step.h"
 
@@ -11,15 +10,14 @@ namespace Simulation::detail
 {
 	namespace
 	{
-		// Main thread. The step whose jobs StartFrameJobs started, with its frame deltas.
+		// Main thread. The step whose jobs StartFrameJobs started.
 		bool g_stepping = false;
 		float g_game = 0.0f, g_real = 0.0f;
 
 		/**
-		* @brief JobListManager::StartFrameJobs (SE 34553 / AE 35408), which only Main::Update calls, once and only when the game runs. It
-		* has flipped the TexcoordOffset buffer by then. The deltas are the step's here: Main::Update runs the time manager again before
-		* it waits for the jobs.
-		*/
+		 * @brief JobListManager::StartFrameJobs, which Main::Update calls once, only when the game runs, after it flipped the TexcoordOffset buffer. The
+		 * deltas are the step's only here, since Main::Update runs the time manager again before it waits for the jobs.
+		 */
 		struct StartFrameJobs
 		{
 			static void thunk()
