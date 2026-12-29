@@ -309,40 +309,6 @@ namespace RenderGraph::Engine::Targets
 		}
 	}
 
-	namespace
-	{
-		void ReleaseEngineColour(RE::BSGraphics::RenderTargetData& a_data, bool a_viewsOnly)
-		{
-			ReleaseField(a_data.UAV);
-			ReleaseField(a_data.RTV);
-			ReleaseField(a_data.SRV);
-			if (a_viewsOnly)
-				return;
-			ReleaseField(a_data.SRVCopy);
-			ReleaseField(a_data.textureCopy);
-			ReleaseField(a_data.texture);
-		}
-
-		void ReleaseEngineDepth(RE::BSGraphics::DepthStencilData& a_data)
-		{
-			for (auto& view : a_data.views)
-				ReleaseField(view);
-			for (auto& view : a_data.readOnlyViews)
-				ReleaseField(view);
-			ReleaseField(a_data.depthSRV);
-			ReleaseField(a_data.stencilSRV);
-			ReleaseField(a_data.texture);
-		}
-
-		void ReleaseEngineCube(RE::BSGraphics::CubemapRenderTargetData& a_data)
-		{
-			for (auto& view : a_data.cubeSideRTV)
-				ReleaseField(view);
-			ReleaseField(a_data.SRV);
-			ReleaseField(a_data.texture);
-		}
-	}
-
 	void PlanTarget(std::uint32_t a_target, const Plan& a_plan)
 	{
 		if (a_target >= kColourSlots)
@@ -485,72 +451,13 @@ namespace RenderGraph::Engine::Targets
 				name, Frame::Dependencies{}, [desc](const Frame::Inputs&) { return desc; },
 				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV | GraphResources::Export::UAV, .versioned = true });
 			Publish(noise.main, name);
-			TakeObject(noise.texture, noise.main->D3D11(), name);
-			TakeObject(noise.srv, noise.main->SRV(), name + " SRV");
-			TakeObject(noise.uav, noise.main->UAV(), name + " UAV");
-			noise.known = true;
+			TakeVolume(kNoiseVolume);
 			++declared;
 		} else {
 			logger::warn("[ORG] engine target set: the noise volume's INI size (iVolumetricLightingNoiseTexture*:Display) is not readable; it is not declared");
 		}
 
-		// Version 0's objects, in place of the engine's first ones.
-		ForEachColour([&](std::uint32_t i) { BuildColour(i, table.colours[i]); });
-		for (std::uint32_t i = 0; i < kDepthSlots; ++i)
-			if (state.depths[i].main)
-				BuildDepth(i);
-		for (std::uint32_t i = 0; i < kCubeSlots; ++i)
-			if (state.cubes[i].main)
-				BuildCube(i);
-
-		for (std::uint32_t i = 0; i < kColourSlots; ++i) {
-			auto& record = state.colours[i];
-			if (record.mode == Mode::Unknown)
-				continue;
-			auto& data = ColourData(i);
-			const auto name = ColourName(i);
-			const auto graph = GraphOf(record.main);
-			ReleaseEngineColour(data, record.mode == Mode::MipView);
-			if (record.mode != Mode::MipView) {
-				PutObject(data.texture, record.texture, name, graph);
-				PutObject(data.textureCopy, record.textureCopy, name + " Copy", GraphOf(record.copy));
-				PutObject(data.SRVCopy, record.srvCopy, name + " Copy SRV", GraphOf(record.copy));
-			}
-			PutObject(data.RTV, record.rtv, name + " RTV", graph);
-			PutObject(data.SRV, record.srv, name + " SRV", graph);
-			PutObject(data.UAV, record.uav, name + " UAV", graph);
-		}
-		AliasWindowViews();
-		for (std::uint32_t i = 0; i < kDepthSlots; ++i) {
-			auto& record = state.depths[i];
-			if (!record.main)
-				continue;
-			auto& data = DepthData(i);
-			const auto name = DepthName(i);
-			const auto graph = GraphOf(record.main);
-			ReleaseEngineDepth(data);
-			PutObject(data.texture, record.texture, name, graph);
-			for (std::uint32_t slice = 0; slice < kMaxDepthSlices; ++slice) {
-				PutObject(data.views[slice], record.views[slice], name, graph);
-				PutObject(data.readOnlyViews[slice], record.readOnlyViews[slice], name, graph);
-			}
-			PutObject(data.depthSRV, record.depthSrv, name, graph);
-			PutObject(data.stencilSRV, record.stencilSrv, name, graph);
-		}
-		for (std::uint32_t i = 0; i < kCubeSlots; ++i) {
-			auto& record = state.cubes[i];
-			if (!record.main)
-				continue;
-			auto& data = CubeData(i);
-			const auto name = CubeName(i);
-			const auto graph = GraphOf(record.main);
-			ReleaseEngineCube(data);
-			PutObject(data.texture, record.texture, name, graph);
-			for (std::uint32_t face = 0; face < 6; ++face)
-				PutObject(data.cubeSideRTV[face], record.faces[face], name, graph);
-			PutObject(data.SRV, record.srv, name, graph);
-		}
-
+		PutObjects(table);
 		state.adopted = table;
 		state.wanted = ReadEngineSize();
 		Frame::Revision::OnVersionsAdopted([] { OnVersionsAdopted(); });
@@ -570,23 +477,7 @@ namespace RenderGraph::Engine::Targets
 		if (!Tripwire::IsHandle(static_cast<const void*>(renderer.context)) || !Tripwire::IsHandle(static_cast<const void*>(renderer.forwarder)))
 			RenderGraph::Fatal("engine targets", "the engine's device and context are not tripwire handles, so the target fields cannot hold handles");
 		auto& state = Set();
-		ForEachColour([](std::uint32_t i) { ColourHandles(i); });
-		for (std::uint32_t i = 0; i < kDepthSlots; ++i)
-			if (state.depths[i].main)
-				DepthHandles(i);
-		for (std::uint32_t i = 0; i < kCubeSlots; ++i)
-			if (state.cubes[i].main)
-				CubeHandles(i);
-		if (auto& noise = state.volumes[kNoiseVolume]; noise.known) {
-			const auto name = VolumeName(kNoiseVolume);
-			const auto graph = GraphOf(noise.main);
-			MakeHandle(noise.texture, name, graph);
-			MakeHandle(noise.srv, noise.texture.handle.get(), name + " SRV", graph);
-			MakeHandle(noise.uav, noise.texture.handle.get(), name + " UAV", graph);
-			Note(noise.texture.handle.get(), Volume(kNoiseVolume));
-			Note(noise.srv.handle.get(), Volume(kNoiseVolume, View::Srv));
-			Note(noise.uav.handle.get(), Volume(kNoiseVolume, View::Uav));
-		}
+		PutHandles();
 		// GetBuffer answers the field from now on.
 		const auto& framebuffer = state.colours[kFramebuffer];
 		if (framebuffer.mode != Mode::Backed || !framebuffer.main)

@@ -268,23 +268,6 @@ namespace RenderGraph::Engine::Targets
 		std::string CubeName(std::uint32_t a_index);
 		std::string VolumeName(std::uint32_t a_index);
 
-		template <class T>
-		void ReleaseField(T*& a_field)
-		{
-			if (a_field) {
-				a_field->Release();
-				a_field = nullptr;
-			}
-		}
-
-		template <class T>
-		void PutField(T*& a_field, T* a_object)
-		{
-			if (a_object)
-				a_object->AddRef();
-			a_field = a_object;
-		}
-
 		DxgiFormats::DepthFormats FormatsOf(const DepthStencilTargetProperties& a_props);
 		DXGI_FORMAT SwapChainFormat();
 		D3D11_TEXTURE2D_DESC Desc2D(const Shape& a_shape);
@@ -298,110 +281,20 @@ namespace RenderGraph::Engine::Targets
 		void RaiseShapeVariables(const ShapeTable& a_table, const Extent2D& a_display);
 		void RaiseFromFields();
 
-		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_RENDER_TARGET_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11RenderTargetView>& a_out);
-		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11ShaderResourceView>& a_out);
-		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11UnorderedAccessView>& a_out);
-		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11DepthStencilView>& a_out);
+		/** @brief Puts every declared target's objects at version 0 in the engine's fields, in place of its own. An unbacked texture's field gets its handle. */
+		void PutObjects(const ShapeTable& a_table);
 
-		/** @brief A view of a_resource, or none when that is null (an unbacked target). Fatal when it can't be made. */
-		template <class T, class D>
-		void MakeView(FieldObject<T, D>& a_field, ID3D11Resource* a_resource, const D& a_desc, const std::string& a_name)
-		{
-			a_field.used = true;
-			a_field.desc = a_desc;
-			a_field.object = nullptr;
-			if (!a_resource)
-				return;
-			if (FAILED(DeviceView(a_resource, a_desc, a_field.object)) || !a_field.object)
-				RenderGraph::Fatal("engine targets", fmt::format("{} could not be made", a_name));
-			Util::SetResourceName(a_field.object.get(), "%s", a_name.c_str());
-		}
+		/** @brief Makes the handles, puts them in the engine's fields and tells Identify about them. */
+		void PutHandles();
 
-		/** @brief A declared twin's own object for the field. */
-		template <class T, class D>
-		void TakeObject(FieldObject<T, D>& a_field, T* a_object, const std::string& a_name)
-		{
-			if (!a_object)
-				RenderGraph::Fatal("engine targets", fmt::format("{} has no D3D11 export", a_name));
-			a_field.used = true;
-			a_field.object = nullptr;
-			a_field.object.copy_from(a_object);
-			a_object->GetDesc(&a_field.desc);
-		}
+		/** @brief Takes a declared volume's own objects. */
+		void TakeVolume(std::uint32_t a_index);
 
-		void BuildColour(std::uint32_t a_index, const Shape& a_shape);
-		void BuildDepth(std::uint32_t a_index);
-		void BuildCube(std::uint32_t a_index);
-
-		Tripwire::Options HandleOptions(std::string a_name, std::shared_ptr<org::Resource> a_graph);
-		winrt::com_ptr<ID3D11RenderTargetView> TripwireView(ID3D11Resource* a_resource, const D3D11_RENDER_TARGET_VIEW_DESC& a_desc, Tripwire::Options a_options,
-			ID3D11RenderTargetView* a_wrap);
-		winrt::com_ptr<ID3D11ShaderResourceView> TripwireView(ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_desc, Tripwire::Options a_options,
-			ID3D11ShaderResourceView* a_wrap);
-		winrt::com_ptr<ID3D11UnorderedAccessView> TripwireView(ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc, Tripwire::Options a_options,
-			ID3D11UnorderedAccessView* a_wrap);
-		winrt::com_ptr<ID3D11DepthStencilView> TripwireView(ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC& a_desc, Tripwire::Options a_options,
-			ID3D11DepthStencilView* a_wrap);
-		void MakeHandle(TextureField& a_field, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph);
-		void MakeHandle(VolumeField& a_field, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph);
-
-		/** @brief The handle answers GetResource with a_texture. */
-		template <class T, class D>
-		void MakeHandle(FieldObject<T, D>& a_field, ID3D11Resource* a_texture, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph)
-		{
-			if (!a_field.used || a_field.handle)
-				return;
-			a_field.handle = TripwireView(a_texture, a_field.desc, HandleOptions(a_name, a_graph), a_field.object.get());
-		}
-
-		/** @brief Before InstallHandles, the field holds the version's own object, or the unbacked texture's handle. */
-		template <class T, class D>
-		void PutObject(T*& a_field, FieldObject<T, D>& a_object, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph)
-		{
-			if (!a_object.used)
-				return;
-			if (!a_object.object) {
-				if constexpr (std::is_same_v<T, ID3D11Texture2D> || std::is_same_v<T, ID3D11Texture3D>)
-					MakeHandle(a_object, a_name, a_graph);
-				PutField(a_field, a_object.handle.get());
-				return;
-			}
-			PutField(a_field, a_object.object.get());
-		}
-
-		/** @brief A field the engine released gets its handle back. Anything else in it is fatal. */
-		template <class T, class D>
-		void RefillField(T*& a_field, const FieldObject<T, D>& a_object, std::string_view a_name)
-		{
-			if (!a_object.handle || a_field == a_object.handle.get())
-				return;
-			if (a_field)
-				RenderGraph::Fatal("engine targets", fmt::format("{}'s field holds another object than the set's (a feature or another plugin changed it)", a_name));
-			PutField(a_field, a_object.handle.get());
-		}
-
-		/** @brief The engine's fields are typed as REX::W32 twins of the D3D11 interfaces. */
-		template <class W, class T, class D>
-			requires(!std::is_base_of_v<IUnknown, W>)
-		void PutObject(W*& a_field, FieldObject<T, D>& a_object, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph)
-		{
-			PutObject(reinterpret_cast<T*&>(a_field), a_object, a_name, a_graph);
-		}
-
-		void Note(const void* a_handle, TargetRef a_ref);
-		template <class Twin>
-		std::shared_ptr<org::Resource> GraphOf(const Frame::DeclaredTexture<Twin>& a_twin)
-		{
-			return a_twin ? a_twin->Graph() : nullptr;
-		}
 		template <class Twin>
 		FrameAnchors::Texture SlotOf(const Frame::DeclaredTexture<Twin>& a_twin)
 		{
 			return a_twin ? FrameAnchors::Texture(a_twin->Name(), a_twin->Versioned()) : FrameAnchors::Texture{};
 		}
-		void ColourHandles(std::uint32_t a_index);
-		void DepthHandles(std::uint32_t a_index);
-		void CubeHandles(std::uint32_t a_index);
 		void MakeUnbackedVolume(std::uint32_t a_index, const Shape& a_shape);
 		void FillVolume(std::uint32_t a_index);
 		void OnVersionsAdopted();
