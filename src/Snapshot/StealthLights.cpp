@@ -15,7 +15,7 @@ namespace Snapshot::StealthLights
 {
 	namespace
 	{
-		// The sums' colour average (SE 247774, AE 198129: 1/3).
+		// SE 247774, AE 198129.
 		constexpr float kThird = 1.0f / 3.0f;
 		// The attach walk skips a light whose NiLight fade is at or below this (AE 187053: 0.05).
 		constexpr float kAttachMinFade = 0.05f;
@@ -24,7 +24,7 @@ namespace Snapshot::StealthLights
 
 		bool installed = false;
 
-		/** @brief Diagnostic counters. NPC calls come from AI job threads, so each counter is atomic. */
+		/** @brief NPC calls come from AI job threads, so each counter is atomic. */
 		struct Stats
 		{
 			std::atomic<std::uint64_t> playerCalls{ 0 }, npcCalls{ 0 }, npcNoGeometry{ 0 }, pending{ 0 };
@@ -32,7 +32,7 @@ namespace Snapshot::StealthLights
 		};
 		Stats stats;
 
-		/** @brief The lights ProcessQueuedLights (SE 99701, AE 106335) would leave in a ShadowSceneNode, without applying them. */
+		/** @brief The lights ProcessQueuedLights (SE 99701, AE 106335) would leave in a ShadowSceneNode. */
 		struct Membership
 		{
 			std::vector<RE::NiPointer<RE::BSLight>> active, shadow;
@@ -40,8 +40,8 @@ namespace Snapshot::StealthLights
 		};
 
 		/**
-		* @brief The queued adds join the shadow or active list (a light whose NiLight is already there keeps the existing entry),
-		* the queued removes leave it, then lights whose NiLight is gone or held only by the light drop out of the active list.
+		* @brief Queued adds join their list unless their NiLight is already there, queued removes leave it, then lights whose NiLight is gone or
+		* held only by the light drop out of the active list.
 		*/
 		void BuildMembership(RE::ShadowSceneNode* a_node, Membership& a_out)
 		{
@@ -103,10 +103,7 @@ namespace Snapshot::StealthLights
 		thread_local Membership t_membership;
 		thread_local RE::Actor* t_actor = nullptr;
 
-		/**
-		* @brief Releases the membership's references as soon as a sum is done. The main thread may have removed a light meanwhile: its last
-		* reference goes to the engine lane, as an AI job must not run its destructor.
-		*/
+		/** @brief The main thread may have removed a light meanwhile: its last reference goes to the engine lane, as an AI job must not run its destructor. */
 		struct MembershipScope
 		{
 			Membership& m = t_membership;
@@ -120,10 +117,7 @@ namespace Snapshot::StealthLights
 			}
 		};
 
-		/**
-		* @brief CalculateLightValue's LOS location call (SE 38900 +0x123, AE 39946 +0x123): the one place the actor is in hand
-		* before the sums, kept for the NPC sum.
-		*/
+		/** @brief CalculateLightValue's LOS location call (SE 38900, AE 39946), the one place the actor is in hand before the NPC sum. */
 		struct LosLocation
 		{
 			static RE::NiPoint3* thunk(RE::Actor* a_actor, RE::NiPoint3* a_out, std::uint32_t a_location)
@@ -134,10 +128,7 @@ namespace Snapshot::StealthLights
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/**
-		* @brief The caller's mask loop over the engine's shadow lights (SE 38900 +0x161, AE 39946 +0x16B). PlayerSum builds the mask
-		* over CS's membership itself, so the engine list's picks are skipped.
-		*/
+		/** @brief The caller's mask loop over the engine's shadow lights. PlayerSum builds the mask over CS's membership instead. */
 		struct SkipEngineMaskPick
 		{
 			static bool thunk(void*, RE::BSLight*, RE::Actor*, const RE::NiPoint3*) { return true; }
@@ -145,9 +136,8 @@ namespace Snapshot::StealthLights
 		};
 
 		/**
-		* @brief The player branch's sum (ShadowSceneNode::GetLuminanceAtPoint, SE 99725, AE 106362) over CS's membership: the
-		* active lights, then the shadow lights that reach the player, then the sun light's ambient and diffuse terms. The caller's
-		* mask, built from the engine's list, is not used.
+		* @brief ShadowSceneNode::GetLuminanceAtPoint (SE 99725, AE 106362) over CS's membership: the active lights, the shadow lights that
+		* reach the player, then the sun light's ambient and diffuse terms.
 		*/
 		struct PlayerSum
 		{
@@ -188,7 +178,7 @@ namespace Snapshot::StealthLights
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief The NPC's skin geometry: the third-person geometry that carries the process's lighting property. */
+		/** @brief The third-person geometry that carries the process's lighting property. */
 		RE::BSGeometry* SkinGeometry(RE::Actor* a_actor, const RE::BSShaderProperty* a_property)
 		{
 			auto* root = a_actor ? a_actor->Get3D(false) : nullptr;
@@ -203,7 +193,7 @@ namespace Snapshot::StealthLights
 			return found;
 		}
 
-		/** @brief Whether the attach walk would give the light to geometry with this bound: lit, and its radius reaches the bound. */
+		/** @brief Whether the attach walk would give the light to geometry with this bound. */
 		bool Reaches(RE::BSLight* a_light, const RE::NiBound& a_bound)
 		{
 			const auto* niLight = a_light->light.get();
@@ -218,9 +208,8 @@ namespace Snapshot::StealthLights
 		}
 
 		/**
-		* @brief The NPC branch's sum (SE 100989, AE 107776) over the active lights of CS's membership that reach the NPC's skin
-		* geometry, as the render half's attach walk would assign them (radius against the geometry bound; no portal test). Shadow
-		* lights are never in geometry light lists.
+		* @brief The NPC sum (SE 100989, AE 107776) over the active lights that reach the NPC's skin geometry, as the attach walk would assign
+		* them (no portal test). Shadow lights are never in geometry light lists.
 		*/
 		struct NpcSum
 		{
@@ -247,7 +236,7 @@ namespace Snapshot::StealthLights
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief A call CS's thunk replaces: the engine's a_target, or another plugin's hook, which then never runs (logged once). */
+		/** @brief A call CS's thunk replaces, whether the engine's a_target or another plugin's hook (logged once). */
 		void RequireReplacedCall(const char* a_what, std::uintptr_t a_site, std::uintptr_t a_target)
 		{
 			RenderGraph::Engine::CodeCheck::RequireSkippingCall("stealth lights", a_what, a_site, a_target, "while CS draws the game", "does not run there");
@@ -261,7 +250,6 @@ namespace Snapshot::StealthLights
 		const auto maskPick = calculate + REL::Relocate(0x161, 0x16B);
 		const auto player = calculate + REL::Relocate(0x1C9, 0x1D3);
 		const auto npc = calculate + REL::Relocate(0x247, 0x25C);
-		// LosLocation calls on, so another plugin's hook there is called through.
 		RenderGraph::Engine::CodeCheck::RequireChainedCall("stealth lights", "CalculateLightValue's LOS location call", los, REL::RelocationID(36755, 37771).address());
 		RequireReplacedCall("CalculateLightValue's shadow light pick", maskPick, REL::RelocationID(41661, 42744).address());
 		RequireReplacedCall("CalculateLightValue's player light sum", player, REL::RelocationID(99725, 106362).address());
