@@ -135,7 +135,7 @@ private:
 	float lastDays = 0.0f;                        // days passed at the last update, to spot time skips
 	std::atomic<DayType> today{ DayType::None };  // for the menu
 	// Game thread (Capture).
-	const RE::TESObjectCELL* coldnessCell = nullptr;  // only compared
+	const RE::TESObjectCELL* coldnessCell = nullptr;  // only compared, never read
 	float coldness = 0.0f;
 	const RE::TESWorldSpace* realmWorldspace = nullptr;  // only compared, never read
 	bool inOtherRealm = false;
