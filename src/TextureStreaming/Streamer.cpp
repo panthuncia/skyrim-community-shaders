@@ -32,6 +32,7 @@
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
+#include <span>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -42,7 +43,6 @@ namespace TextureStreaming
 	namespace
 	{
 		// Of a DDS file: the magic, DDS_HEADER, and DDS_HEADER_DXT10 when its four-cc says so.
-		constexpr std::uint32_t kDdsMagic = 0x20534444;
 		constexpr std::uint32_t kDx10FourCC = 0x30315844;
 		constexpr std::uint32_t kHeaderBytes = 0x80, kDx10HeaderBytes = 0x94;
 		constexpr std::uint32_t kMaxDimension = 0x4000;
@@ -387,19 +387,13 @@ namespace TextureStreaming
 			std::chrono::steady_clock::time_point started, readDone;
 		};
 
-		enum class ReadResult : std::uint8_t
-		{
-			Ready,
-			Skip,   // the window asked for is there, or it would coarsen a pinned texture or, as a late base request, any
-			Failed  // counted and logged
-		};
-
-		ReadResult ReadWindow(Texture& a_texture, std::uint32_t a_top, WindowRead& a_read)
+		/** @brief False when the window is there, would coarsen a pinned one, or can't be read. Under the texture's build lock. */
+		bool ReadWindow(Texture& a_texture, std::uint32_t a_top, WindowRead& a_read)
 		{
 			const auto skip = [&](std::uint32_t a_asked) {
 				std::scoped_lock state(a_texture.stateMutex);
 				NoteStep(a_texture, BuildStep::Skipped, a_asked);
-				return ReadResult::Skip;
+				return false;
 			};
 			a_read.resident = a_texture.residentTop.load(std::memory_order_relaxed);
 			if (a_top == kBaseTop && a_read.resident != Policy::kNoWindow)
@@ -411,7 +405,7 @@ namespace TextureStreaming
 			a_read.started = std::chrono::steady_clock::now();
 			if (!ReadFile(a_texture.path, WindowOffset(a_texture, a_read.top), a_read.bytes, a_read.contents)) {
 				Fail(a_texture, a_read.top, Policy::LoadFailure::File, std::format("could not read {} bytes at offset {} of the file (missing, shorter than its header says, or unreadable)", a_read.bytes, WindowOffset(a_texture, a_read.top)));
-				return ReadResult::Failed;
+				return false;
 			}
 			a_read.readDone = std::chrono::steady_clock::now();
 			a_read.desc = a_texture.desc;
@@ -419,7 +413,7 @@ namespace TextureStreaming
 			a_read.desc.Height = MipSide(a_read.desc.Height, a_read.top);
 			a_read.desc.MipLevels = a_read.desc.MipLevels - a_read.top;
 			a_read.data = Subresources(a_texture.desc, a_read.top, a_read.contents);
-			return ReadResult::Ready;
+			return true;
 		}
 
 		void CountBuild(const WindowRead& a_read)
@@ -530,7 +524,7 @@ namespace TextureStreaming
 			std::scoped_lock build(a_texture.buildMutex);
 			WindowRead read;
 			FailOnThrow(a_texture, read, [&] {
-				if (ReadWindow(a_texture, a_top, read) == ReadResult::Ready)
+				if (ReadWindow(a_texture, a_top, read))
 					CreateOnD3D11(a_texture, read);
 			});
 		}
@@ -582,7 +576,7 @@ namespace TextureStreaming
 			WindowRead read;
 			std::shared_ptr<PendingWindow> pending;
 			FailOnThrow(*a_texture, read, [&] {
-				if (ReadWindow(*a_texture, a_top, read) == ReadResult::Ready)
+				if (ReadWindow(*a_texture, a_top, read))
 					pending = QueueWindow(a_texture, read);
 			});
 			return pending;
@@ -658,11 +652,8 @@ namespace TextureStreaming
 		// Only native draws read these, so they stay the engine's.
 		bool DeniedPath(std::string_view a_path)
 		{
-			for (const auto prefix : { "textures\\interface\\", "textures\\sky\\", "textures\\water\\", "textures\\effects\\", "textures\\cubemaps\\" }) {
-				if (StartsWith(a_path, prefix))
-					return true;
-			}
-			return false;
+			return std::ranges::any_of(std::array{ "textures\\interface\\", "textures\\sky\\", "textures\\water\\", "textures\\effects\\", "textures\\cubemaps\\" },
+				[&](std::string_view a_prefix) { return StartsWith(a_path, a_prefix); });
 		}
 
 		bool BlockCompressed(DXGI_FORMAT a_format)
@@ -687,10 +678,10 @@ namespace TextureStreaming
 		}
 
 		// Null for a plain block-compressed 2D texture with mips, whose description it fills. Anything else stays the engine's.
-		const char* WhyNotStreamable(const std::byte* a_file, std::uint32_t a_bytes, D3D11_TEXTURE2D_DESC& a_desc, std::uint32_t& a_headerBytes)
+		const char* WhyNotStreamable(std::span<const std::byte> a_file, D3D11_TEXTURE2D_DESC& a_desc, std::uint32_t& a_headerBytes)
 		{
 			DirectX::TexMetadata meta{};
-			if (a_bytes < kHeaderBytes || FAILED(DirectX::GetMetadataFromDDSMemory(a_file, a_bytes, DirectX::DDS_FLAGS_NONE, meta)))
+			if (FAILED(DirectX::GetMetadataFromDDSMemory(a_file.data(), a_file.size(), DirectX::DDS_FLAGS_NONE, meta)))
 				return "not a DDS file DirectXTex reads";
 			if (meta.dimension != DirectX::TEX_DIMENSION_TEXTURE2D || meta.arraySize != 1 || meta.IsCubemap())
 				return "a cube, array or 3D texture";
@@ -702,19 +693,15 @@ namespace TextureStreaming
 				return "no mips";
 			if (meta.width > kMaxDimension || meta.height > kMaxDimension)
 				return "too large";
-			const auto* words = reinterpret_cast<const std::uint32_t*>(a_file);
-			if (words[0] != kDdsMagic)
-				return "no DDS header";
+			const auto* words = reinterpret_cast<const std::uint32_t*>(a_file.data());
 			a_headerBytes = words[21] == kDx10FourCC ? kDx10HeaderBytes : kHeaderBytes;
-			a_desc = {};
-			a_desc.Width = static_cast<UINT>(meta.width);
-			a_desc.Height = static_cast<UINT>(meta.height);
-			a_desc.MipLevels = static_cast<UINT>(meta.mipLevels);
-			a_desc.ArraySize = 1;
-			a_desc.Format = meta.format;
-			a_desc.SampleDesc.Count = 1;
-			a_desc.Usage = D3D11_USAGE_DEFAULT;
-			a_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+			a_desc = { .Width = static_cast<UINT>(meta.width),
+				.Height = static_cast<UINT>(meta.height),
+				.MipLevels = static_cast<UINT>(meta.mipLevels),
+				.ArraySize = 1,
+				.Format = meta.format,
+				.SampleDesc = { .Count = 1 },
+				.BindFlags = D3D11_BIND_SHADER_RESOURCE };
 			return nullptr;
 		}
 
@@ -746,7 +733,7 @@ namespace TextureStreaming
 				return refuse("its header could not be read", path);
 
 			auto entry = std::make_shared<Texture>();
-			if (const char* why = WhyNotStreamable(file.data(), static_cast<std::uint32_t>(file.size()), entry->desc, entry->headerBytes)) {
+			if (const char* why = WhyNotStreamable(file, entry->desc, entry->headerBytes)) {
 				a_left = why;
 				return nullptr;
 			}
@@ -900,21 +887,14 @@ namespace TextureStreaming
 			return true;
 		}
 
-		std::uint32_t VisibleTop(const Texture& a_texture, float a_pullback)
+		std::uint32_t TopFor(const Texture& a_texture, float a_footprint, float a_pullback)
 		{
-			std::uint32_t top = a_texture.baseTop;
-			const auto largest = std::max(a_texture.desc.Width, a_texture.desc.Height);
-			if (std::isfinite(a_texture.visibleFootprint))
-				top = Policy::TopForFootprint(largest, a_texture.visibleFootprint + a_pullback, top);
-			return top;
-		}
-
-		std::uint32_t DistanceTop(const Texture& a_texture, float a_pullback)
-		{
-			if (!std::isfinite(a_texture.distanceFootprint))
+			if (!std::isfinite(a_footprint))
 				return a_texture.baseTop;
-			return Policy::TopForFootprint(std::max(a_texture.desc.Width, a_texture.desc.Height), a_texture.distanceFootprint + a_pullback, a_texture.baseTop);
+			return Policy::TopForFootprint(std::max(a_texture.desc.Width, a_texture.desc.Height), a_footprint + a_pullback, a_texture.baseTop);
 		}
+		std::uint32_t VisibleTop(const Texture& a_texture, float a_pullback) { return TopFor(a_texture, a_texture.visibleFootprint, a_pullback); }
+		std::uint32_t DistanceTop(const Texture& a_texture, float a_pullback) { return TopFor(a_texture, a_texture.distanceFootprint, a_pullback); }
 
 		// A holder that does not follow swaps stays pinned at full.
 		std::uint32_t WantedTop(const Texture& a_texture, float a_distance, float a_visible)
@@ -1321,9 +1301,8 @@ namespace TextureStreaming
 
 		void StartTicks()
 		{
-			if (g_ticking.exchange(true))
-				return;
-			ScheduleTick();
+			if (!g_ticking.exchange(true))
+				ScheduleTick();
 		}
 
 		// Without a renderer that schedules the windows (DCLF off), every first bind would load on the render thread.
