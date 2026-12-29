@@ -167,10 +167,9 @@ namespace DCLF::Features::RayScene
 		if (!built || sizes.resultDataMaxSizeInBytes + a_body.positions.bytes > most / 2) {
 			a_body.refused = true;
 			positions.Free(std::exchange(a_body.positions, {}));
-			if (built)
-				return false;
-			logger::error("[RayScene] refused build: a deformed object of {} vertices and {} indices, {}", a_body.skin->vertexCount, a_body.skin->indexCount,
-				sized ? "larger than the scratch memory" : "for which the driver gives no size");
+			if (!built)
+				logger::error("[RayScene] refused build: a deformed object of {} vertices and {} indices, {}", a_body.skin->vertexCount, a_body.skin->indexCount,
+					sized ? "larger than the scratch memory" : "for which the driver gives no size");
 			return false;
 		}
 		structures.SetLimit(limit - std::min(limit, positions.Bytes()));

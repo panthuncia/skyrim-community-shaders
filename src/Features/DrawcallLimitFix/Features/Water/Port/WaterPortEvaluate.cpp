@@ -12,6 +12,7 @@
 
 #include <DirectXMath.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstring>
 
@@ -79,24 +80,13 @@ namespace DCLF::Features::Water::Port
 		{
 			const auto& r = a_world.rotate.entry;
 			const float s = a_world.scale;
-			XMFLOAT4X4 m;
-			m._11 = s * r[0][0];
-			m._12 = s * r[1][0];
-			m._13 = s * r[2][0];
-			m._14 = 0.0f;
-			m._21 = s * r[0][1];
-			m._22 = s * r[1][1];
-			m._23 = s * r[2][1];
-			m._24 = 0.0f;
-			m._31 = s * r[0][2];
-			m._32 = s * r[1][2];
-			m._33 = s * r[2][2];
-			m._34 = 0.0f;
-			m._41 = a_world.translate.x - a_posAdjust[0];
-			m._42 = a_world.translate.y - a_posAdjust[1];
-			m._43 = a_world.translate.z - a_posAdjust[2];
-			m._44 = 1.0f;
-			return m;
+			const auto& t = a_world.translate;
+			return {
+				s * r[0][0], s * r[1][0], s * r[2][0], 0.0f,
+				s * r[0][1], s * r[1][1], s * r[2][1], 0.0f,
+				s * r[0][2], s * r[1][2], s * r[2][2], 0.0f,
+				t.x - a_posAdjust[0], t.y - a_posAdjust[1], t.z - a_posAdjust[2], 1.0f
+			};
 		}
 
 		std::array<Row, 4> Rows(const XMFLOAT4X4& a_matrix)
@@ -124,113 +114,57 @@ namespace DCLF::Features::Water::Port
 		RE::NiColor ToWorking(const RE::NiColor& a_color) { return globals::features::linearLighting.SRGBToWorking(a_color); }
 	}
 
-	Placement PlacementOf(VsVariable a_variable)
+	const Placement& PlacementOf(VsVariable a_variable)
 	{
-		using enum VsVariable;
-		switch (a_variable) {
-		case WorldViewProj:
-			return { 2, 8, 4 };
-		case World:
-			return { 2, 0, 4 };
-		case PreviousWorld:
-			return { 2, 4, 4 };
-		case QPosAdjust:
-			return { 0, 0, 1 };
-		case ObjectUV:
-			return { 2, 12, 1 };
-		case NormalsScroll0:
-			return { 1, 3, 1 };
-		case NormalsScroll1:
-			return { 1, 4, 1 };
-		case NormalsScale:
-			return { 1, 5, 1 };
-		case VSFogParam:
-			return { 1, 0, 1 };
-		case VSFogNearColor:
-			return { 1, 1, 1 };
-		case VSFogFarColor:
-			return { 1, 2, 1 };
-		case CellTexCoordOffset:
-			return { 2, 13, 1 };
-		default:
-			return { 0, 0, 0, false };
-		}
+		static constexpr Placement kPlaces[] = {
+			{ "WorldViewProj", 2, 8, 4 },
+			{ "World", 2, 0, 4 },
+			{ "PreviousWorld", 2, 4, 4 },
+			{ "QPosAdjust", 0, 0, 1 },
+			{ "ObjectUV", 2, 12, 1 },
+			{ "NormalsScroll0", 1, 3, 1 },
+			{ "NormalsScroll1", 1, 4, 1 },
+			{ "NormalsScale", 1, 5, 1 },
+			{ "VSFogParam", 1, 0, 1 },
+			{ "VSFogNearColor", 1, 1, 1 },
+			{ "VSFogFarColor", 1, 2, 1 },
+			{ "CellTexCoordOffset", 2, 13, 1 },
+		};
+		static_assert(std::size(kPlaces) == static_cast<std::size_t>(VsVariable::Count));
+		return kPlaces[static_cast<std::size_t>(a_variable)];
 	}
 
-	Placement PlacementOf(PsVariable a_variable)
+	const Placement& PlacementOf(PsVariable a_variable)
 	{
-		using enum PsVariable;
-		switch (a_variable) {
-		case TextureProj:
-			return { 2, 0, 4 };
-		case ShallowColor:
-			return { 1, 0, 1 };
-		case DeepColor:
-			return { 1, 1, 1 };
-		case ReflectionColor:
-			return { 1, 2, 1 };
-		case FresnelRI:
-			return { 1, 3, 1 };
-		case BlendRadius:
-			return { 1, 4, 1 };
-		case PosAdjust:
-			return { 0, 1, 1 };
-		case ReflectPlane:
-			return { 2, 4, 1 };
-		case CameraDataWater:
-			return { 0, 2, 1 };
-		case ProjData:
-			return { 2, 5, 1 };
-		case VarAmounts:
-			return { 1, 5, 1 };
-		case FogParam:
-			return { 1, 10, 1 };
-		case FogNearColor:
-			return { 1, 8, 1 };
-		case FogFarColor:
-			return { 1, 9, 1 };
-		case SunDir:
-			return { 0, 3, 1 };
-		case SunColor:
-			return { 0, 4, 1 };
-		case NumLights:
-			return { 2, 0, 1, false };
-		case LightPos:
-			return { 2, 6, 8 };
-		case LightColor:
-			return { 2, 14, 8 };
-		case WaterParams:
-			return { 1, 7, 1 };
-		case DepthControl:
-			return { 1, 11, 1 };
-		case SSRParams:
-			return { 1, 12, 1 };
-		case SSRParams2:
-			return { 1, 13, 1 };
-		case NormalsAmplitude:
-			return { 1, 6, 1 };
-		case VPOSOffset:
-			return { 0, 0, 1 };
-		default:
-			return { 0, 0, 0, false };
-		}
-	}
-
-	std::string_view VsName(VsVariable a_variable)
-	{
-		constexpr std::string_view kNames[] = { "WorldViewProj", "World", "PreviousWorld", "QPosAdjust", "ObjectUV", "NormalsScroll0", "NormalsScroll1",
-			"NormalsScale", "VSFogParam", "VSFogNearColor", "VSFogFarColor", "CellTexCoordOffset" };
-		static_assert(std::size(kNames) == static_cast<std::size_t>(VsVariable::Count));
-		return kNames[static_cast<std::size_t>(a_variable)];
-	}
-
-	std::string_view PsName(PsVariable a_variable)
-	{
-		constexpr std::string_view kNames[] = { "TextureProj", "ShallowColor", "DeepColor", "ReflectionColor", "FresnelRI", "BlendRadius", "PosAdjust",
-			"ReflectPlane", "CameraDataWater", "ProjData", "VarAmounts", "FogParam", "FogNearColor", "FogFarColor", "SunDir", "SunColor", "NumLights",
-			"LightPos", "LightColor", "WaterParams", "DepthControl", "SSRParams", "SSRParams2", "NormalsAmplitude", "VPOSOffset" };
-		static_assert(std::size(kNames) == static_cast<std::size_t>(PsVariable::Count));
-		return kNames[static_cast<std::size_t>(a_variable)];
+		static constexpr Placement kPlaces[] = {
+			{ "TextureProj", 2, 0, 4 },
+			{ "ShallowColor", 1, 0, 1 },
+			{ "DeepColor", 1, 1, 1 },
+			{ "ReflectionColor", 1, 2, 1 },
+			{ "FresnelRI", 1, 3, 1 },
+			{ "BlendRadius", 1, 4, 1 },
+			{ "PosAdjust", 0, 1, 1 },
+			{ "ReflectPlane", 2, 4, 1 },
+			{ "CameraDataWater", 0, 2, 1 },
+			{ "ProjData", 2, 5, 1 },
+			{ "VarAmounts", 1, 5, 1 },
+			{ "FogParam", 1, 10, 1 },
+			{ "FogNearColor", 1, 8, 1 },
+			{ "FogFarColor", 1, 9, 1 },
+			{ "SunDir", 0, 3, 1 },
+			{ "SunColor", 0, 4, 1 },
+			{ "NumLights", 2, 0, 1, false },
+			{ "LightPos", 2, 6, 8 },
+			{ "LightColor", 2, 14, 8 },
+			{ "WaterParams", 1, 7, 1 },
+			{ "DepthControl", 1, 11, 1 },
+			{ "SSRParams", 1, 12, 1 },
+			{ "SSRParams2", 1, 13, 1 },
+			{ "NormalsAmplitude", 1, 6, 1 },
+			{ "VPOSOffset", 0, 0, 1 },
+		};
+		static_assert(std::size(kPlaces) == static_cast<std::size_t>(PsVariable::Count));
+		return kPlaces[static_cast<std::size_t>(a_variable)];
 	}
 
 	std::uint32_t RawDescriptor(std::uint32_t a_passEnum)
@@ -405,90 +339,21 @@ namespace DCLF::Features::Water::Port
 		return out;
 	}
 
-	namespace
-	{
-		/** @brief Writes variables in the engine's order, so aliased writes land as they do there. */
-		class Writer
-		{
-		public:
-			explicit Writer(Constants& a_out) :
-				out(a_out) {}
-
-			void Vs(VsVariable a_variable, std::span<const Row> a_rows) { Put(PlacementOf(a_variable), true, a_rows); }
-			void Ps(PsVariable a_variable, std::span<const Row> a_rows) { Put(PlacementOf(a_variable), false, a_rows); }
-			void Vs(VsVariable a_variable, const Row& a_row) { Vs(a_variable, std::span<const Row>(&a_row, 1)); }
-			void Ps(PsVariable a_variable, const Row& a_row) { Ps(a_variable, std::span<const Row>(&a_row, 1)); }
-
-		private:
-			std::span<Row> Group(std::uint8_t a_group, bool a_vertex)
-			{
-				switch (a_group) {
-				case 0:
-					return a_vertex ? std::span<Row>(out.vsTechnique) : std::span<Row>(out.psTechnique);
-				case 1:
-					return a_vertex ? std::span<Row>(out.vsMaterial) : std::span<Row>(out.psMaterial);
-				default:
-					return a_vertex ? std::span<Row>(out.vsGeometry) : std::span<Row>(out.psGeometry);
-				}
-			}
-
-			void Put(const Placement& a_place, bool a_vertex, std::span<const Row> a_rows)
-			{
-				auto group = Group(a_place.group, a_vertex);
-				for (std::size_t r = 0; r < a_rows.size() && a_place.row + r < group.size(); ++r) {
-					auto& row = group[a_place.row + r];
-					for (std::uint32_t c = 0; c < 4; ++c)
-						if (a_rows[r].written & (1u << c))
-							row.v[c] = a_rows[r].v[c];
-					row.written |= a_rows[r].written;
-				}
-			}
-
-			Constants& out;
-		};
-	}
-
 	Constants Assemble(const TechniqueRows& a_technique, const MaterialRow& a_material, const ObjectRow& a_object, const GeometryRows& a_geometry)
 	{
 		Constants out;
-		Writer w(out);
-		w.Ps(PsVariable::VPOSOffset, a_technique.vposOffset);
-		w.Ps(PsVariable::PosAdjust, a_technique.posAdjust);
-		w.Vs(VsVariable::QPosAdjust, a_technique.qPosAdjust);
-		w.Ps(PsVariable::CameraDataWater, a_technique.cameraData);
-		w.Ps(PsVariable::SunDir, a_technique.sunDir);
-		w.Ps(PsVariable::SunColor, a_technique.sunColor);
-		// NormalsScale.w, the far colours' w and FresnelRI.y come last in the engine but write their own floats.
-		const auto& vs = a_material.vs;
-		const auto& ps = a_material.ps;
-		w.Vs(VsVariable::NormalsScroll0, vs[3]);
-		w.Vs(VsVariable::NormalsScroll1, vs[4]);
-		w.Vs(VsVariable::NormalsScale, vs[5]);
-		w.Vs(VsVariable::VSFogParam, vs[0]);
-		w.Vs(VsVariable::VSFogNearColor, vs[1]);
-		w.Vs(VsVariable::VSFogFarColor, vs[2]);
-		w.Ps(PsVariable::SSRParams, ps[12]);
-		w.Ps(PsVariable::SSRParams2, ps[13]);
-		w.Ps(PsVariable::ShallowColor, ps[0]);
-		w.Ps(PsVariable::DeepColor, ps[1]);
-		w.Ps(PsVariable::ReflectionColor, ps[2]);
-		w.Ps(PsVariable::FresnelRI, ps[3]);
-		w.Ps(PsVariable::BlendRadius, ps[4]);
-		w.Ps(PsVariable::VarAmounts, ps[5]);
-		w.Ps(PsVariable::WaterParams, ps[7]);
-		w.Ps(PsVariable::FogParam, ps[10]);
-		w.Ps(PsVariable::FogNearColor, ps[8]);
-		w.Ps(PsVariable::FogFarColor, ps[9]);
-		w.Ps(PsVariable::DepthControl, ps[11]);
-		w.Ps(PsVariable::NormalsAmplitude, ps[6]);
-		w.Vs(VsVariable::WorldViewProj, a_geometry.worldViewProj);
-		w.Vs(VsVariable::World, a_geometry.world);
-		w.Vs(VsVariable::PreviousWorld, a_geometry.previousWorld);
-		w.Ps(PsVariable::TextureProj, a_geometry.textureProj);
-		w.Vs(VsVariable::ObjectUV, a_object.objectUV);
-		w.Ps(PsVariable::ReflectPlane, a_geometry.reflectPlane);
-		w.Ps(PsVariable::ProjData, a_geometry.projData);
-		w.Vs(VsVariable::CellTexCoordOffset, a_object.cellTexCoordOffset);
+		out.vsTechnique = { a_technique.qPosAdjust };
+		out.vsMaterial = a_material.vs;
+		std::ranges::copy(a_geometry.world, out.vsGeometry.begin());
+		std::ranges::copy(a_geometry.previousWorld, out.vsGeometry.begin() + 4);
+		std::ranges::copy(a_geometry.worldViewProj, out.vsGeometry.begin() + 8);
+		out.vsGeometry[12] = a_object.objectUV;
+		out.vsGeometry[13] = a_object.cellTexCoordOffset;
+		out.psTechnique = { a_technique.vposOffset, a_technique.posAdjust, a_technique.cameraData, a_technique.sunDir, a_technique.sunColor };
+		out.psMaterial = a_material.ps;
+		std::ranges::copy(a_geometry.textureProj, out.psGeometry.begin());
+		out.psGeometry[4] = a_geometry.reflectPlane;
+		out.psGeometry[5] = a_geometry.projData;
 		return out;
 	}
 

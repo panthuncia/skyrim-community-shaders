@@ -92,20 +92,16 @@ namespace DCLF::Features::Water::Port
 	/** @brief Where a variable sits in Water.hlsl's packoffsets. */
 	struct Placement
 	{
+		std::string_view name;
 		std::uint8_t group = 0;
 		std::uint8_t row = 0;
 		std::uint8_t rows = 0;
 		bool present = true;  // false: the shader has no such variable
 	};
-	Placement PlacementOf(VsVariable a_variable);
-	Placement PlacementOf(PsVariable a_variable);
-	std::string_view VsName(VsVariable a_variable);
-	std::string_view PsName(PsVariable a_variable);
+	const Placement& PlacementOf(VsVariable a_variable);
+	const Placement& PlacementOf(PsVariable a_variable);
 
-	/**
-	 * @brief One float4 row as the engine writes it, with a bit per written component for merging rows that share a register (Assemble). A
-	 * draw reads an unwritten component as zero.
-	 */
+	/** @brief One float4 row as the engine writes it, with a bit per written component. A draw reads an unwritten one as zero. */
 	struct Row
 	{
 		std::array<float, 4> v{};
@@ -251,7 +247,7 @@ namespace DCLF::Features::Water::Port
 	};
 	GeometryRows EvaluateGeometry(const ObjectInputs& a_object, const FrameInputs& a_frame);
 
-	/** @brief The six groups (Water.h, kGroupRows). Written in the engine's order, so a write to a variable the shader lacks lands where the engine's does. */
+	/** @brief The six groups (Water.h, kGroupRows), each row at its PlacementOf. */
 	struct Constants
 	{
 		std::array<Row, kGroupRows[0]> vsTechnique;

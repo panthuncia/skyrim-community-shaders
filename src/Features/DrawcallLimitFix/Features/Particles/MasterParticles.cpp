@@ -38,10 +38,7 @@ namespace DCLF::Features::Particles::MasterParticles
 		constexpr std::size_t kMasterEmitters = 0x138;
 		constexpr std::uint32_t kHeldFrames = 600;  // kept only by DCLF's pins for this long, it is flagged (<- MASTER REFS)
 
-		RE::NiNode* Manager()
-		{
-			return Engine::Global<RE::NiNode*>(kManager);
-		}
+		RE::NiNode* Manager() { return Engine::Global<RE::NiNode*>(kManager); }
 
 		RE::BSReadWriteLock& ManagerLock()
 		{
@@ -49,10 +46,7 @@ namespace DCLF::Features::Particles::MasterParticles
 		}
 
 		/** @brief gFrameCounter moves once per game update, so held frames count renders. */
-		std::uint32_t FrameCounter()
-		{
-			return static_cast<std::uint32_t>(::RenderGraph::FrameClock::BeginFrame());
-		}
+		std::uint32_t FrameCounter() { return static_cast<std::uint32_t>(::RenderGraph::FrameClock::BeginFrame()); }
 
 		// Shared by the game thread's category capture, exclusive for the removal hook, so no removal lands between a master's listing and its
 		// capture's pushes. Taken before the manager's lock. The removal hook runs on a job thread holding no lock (AE 19206).
@@ -131,16 +125,6 @@ namespace DCLF::Features::Particles::MasterParticles
 			o.held = std::move(held);
 		}
 
-		void Enter()
-		{
-			gate.lock_shared();
-		}
-
-		void Leave()
-		{
-			gate.unlock_shared();
-		}
-
 		void Gather(Api::UnheldRootSink& a_sink)
 		{
 			auto* manager = Manager();
@@ -149,7 +133,7 @@ namespace DCLF::Features::Particles::MasterParticles
 			counts.gathers.fetch_add(1, std::memory_order_relaxed);
 			static std::vector<MasterRead> masters;
 			masters.clear();
-			// AttachChild grows the array under this lock. The removal hook waits for Leave, so no slot read here is cleared before its master is pinned.
+			// AttachChild grows the array under this lock. The removal hook waits for the gate, so no slot read here is cleared before its master is pinned.
 			auto& lock = ManagerLock();
 			lock.LockForRead();
 			for (const auto& child : Engine::Children(*manager)) {
@@ -218,10 +202,7 @@ namespace DCLF::Features::Particles::MasterParticles
 			}
 		}
 
-		bool SitesKnown()
-		{
-			return kManager.Known() && kRemovalCall.Known() && kArraySetAt.Known();
-		}
+		bool SitesKnown() { return kManager.Known() && kRemovalCall.Known() && kArraySetAt.Known(); }
 	}
 
 	void Preflight()
@@ -256,7 +237,7 @@ namespace DCLF::Features::Particles::MasterParticles
 		SceneWriter::Follow(SWF_EVENT_CHILD_ATTACHED, &OnAttached);
 		SceneWriter::Follow(SWF_EVENT_CHILD_DETACHING, &OnDetaching);
 		stl::write_thunk_call<RemovalHook>(removal);
-		a_context.RegisterUnheldRoots({ .owner = &Manager, .enter = &Enter, .leave = &Leave, .gather = &Gather });
+		a_context.RegisterUnheldRoots({ .owner = &Manager, .enter = [] { gate.lock_shared(); }, .leave = [] { gate.unlock_shared(); }, .gather = &Gather });
 		installed = true;
 		const auto reset = REL::Offset(kResetRemoveAll).address();
 		logger::info(

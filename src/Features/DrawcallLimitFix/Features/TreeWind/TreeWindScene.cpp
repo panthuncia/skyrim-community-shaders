@@ -130,8 +130,6 @@ namespace DCLF::Features::TreeWind
 		void RegisterGraph(const Api::SceneResourcesGraph& a_graph)
 		{
 			const auto& scene = a_graph.State<TreeWindScene>();
-			if (!scene.trees)
-				return;
 			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.trees"), scene.trees);
 			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-clocks"), scene.treeClocks);
 			Draws::Register(a_graph.graph, org::ResourceIdentifier("cs.dclf.tree-wind0"), scene.treeWindRows[0]);
@@ -142,8 +140,7 @@ namespace DCLF::Features::TreeWind
 		void Require(const Api::SceneResourcesRequirements& a_requirements)
 		{
 			const auto& s = a_requirements.State<TreeWindScene>();
-			if (s.trees)
-				Draws::UnitGroup{}.Add(s.trees).Add(s.treeClocks).Add(s.treeWindRows[0]).Add(s.treeWindRows[1]).Require(a_requirements.build, TreesOf(a_requirements.tables).trees.size());
+			Draws::UnitGroup{}.Add(s.trees).Add(s.treeClocks).Add(s.treeWindRows[0]).Add(s.treeWindRows[1]).Require(a_requirements.build, TreesOf(a_requirements.tables).trees.size());
 		}
 
 		void Fit(Api::SceneResourcesFit& a_fit)
@@ -152,8 +149,7 @@ namespace DCLF::Features::TreeWind
 			const auto units = [&](const Draws::Versioned& a_buffer) {
 				return static_cast<std::uint32_t>(std::min<std::uint64_t>(Draws::NamedUnits(a_fit.sealed, a_buffer), UINT32_MAX));
 			};
-			if (scene.treeWind && scene.trees)
-				a_fit.fit.familyRows[TreeFamilyId().index] = std::min({ units(scene.trees), units(scene.treeWindRows[0]), units(scene.treeWindRows[1]) });
+			a_fit.fit.familyRows[TreeFamilyId().index] = std::min({ units(scene.trees), units(scene.treeWindRows[0]), units(scene.treeWindRows[1]) });
 		}
 
 		/**
@@ -229,8 +225,6 @@ namespace DCLF::Features::TreeWind
 		void UploadTrees(const Draws::NamedVersions& a_sealed, const TreeTables& a_tables, std::uint32_t a_frame, TreeWindScene& a_scene, Draws::CommitUploads& a_uploads,
 			bool a_frameRow)
 		{
-			if (!a_scene.treeWind || !a_scene.trees)
-				return;
 			const auto& trees = a_sealed.Of(a_scene.trees);
 			if (a_scene.treesFilled.Since(trees) != a_tables.treesContentEpoch && a_tables.trees.size() <= trees.units) {
 				if (!a_tables.trees.empty())
@@ -242,7 +236,7 @@ namespace DCLF::Features::TreeWind
 				a_scene.treeFrame = a_frame;
 				a_scene.treeInputs = SampleTreeWindFrame(a_scene);
 			}
-			if (a_frameRow && a_scene.treeFrameBuffer) {
+			if (a_frameRow) {
 				const std::uint64_t render = Scene::FrameView::Get().RenderSerial();
 				const std::uint32_t carry = CarryClocks(a_sealed, a_scene, render);
 				FollowWind(a_scene, a_tables, render);
@@ -294,7 +288,7 @@ namespace DCLF::Features::TreeWind
 	{
 		const auto* scene = SceneOf(a_commit.scene);
 		const auto* family = a_commit.tables.families.Find(TreeFamilyId());
-		if (!scene || !scene->treeWind || !scene->trees || !family)
+		if (!scene || !family)
 			return {};
 		const auto render = Scene::FrameView::Get().RenderSerial();
 		const auto carry = scene->WindReadCarry(a_commit.adopted, render);
