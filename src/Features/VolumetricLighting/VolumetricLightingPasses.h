@@ -59,9 +59,6 @@ public:
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Registers the block's capture, at install. */
-	static void InstallCapture();
-
 	/** @brief Whether this frame's snapshot has VL on and active (RenderPostProcess's test). Render thread. */
 	static bool NativeActive();
 

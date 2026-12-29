@@ -50,11 +50,9 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
-#include <functional>
 #include <map>
 #include <optional>
 #include <random>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -65,6 +63,7 @@ namespace
 	using DepthTarget = RE::RENDER_TARGETS_DEPTHSTENCIL::RENDER_TARGET_DEPTHSTENCIL;
 	namespace AnchorPasses = RenderGraph::AnchorPasses;
 	namespace Pipeline = RenderGraph::Engine::Pipeline;
+	namespace WindowEntries = DCLF::Integrations::InteriorSun::WindowEntries;
 
 	constexpr const char* kClientId = "cs.volumetric-lighting";
 	constexpr Anchor kAnchor = Anchor::VolumetricLighting;
@@ -100,44 +99,6 @@ namespace
 	};
 	static_assert(offsetof(LatchData, applyIntensityTemporal) % 16 == 0 && offsetof(LatchData, generate) % 16 == 0 && sizeof(LatchData) % 16 == 0);
 
-	// Push blocks in each resource list's order.
-	using ShaderBindings::Handle;
-	struct NoiseBlock
-	{
-		Handle output;
-		ShaderBindings::Latch constants;
-	};
-	struct GenerateBlock
-	{
-		SharedConstants::Handles shared;
-		Handle shadowmapSampler, shadowmapVLSampler, noiseSampler;
-		Handle shadowmap, shadowmapVL, noise;
-		Handle density;
-		ShaderBindings::Latch constants;
-		Handle shadowHeights, cloudShadows;
-		Handle cloudShadowVolume, cloudShadowMean;
-	};
-	/** @brief The generate's block with INTERIOR_SUN_WINDOWS, which adds Interior Sun's window entry maps. */
-	struct WindowGenerateBlock
-	{
-		GenerateBlock generate;
-		Handle windowEntries[DCLF::Integrations::InteriorSun::WindowEntries::kCascades];
-	};
-	struct BlurBlock
-	{
-		SharedConstants::Handles shared;
-		Handle input, depth, output;
-		ShaderBindings::Latch constants;
-	};
-	struct ApplyBlock
-	{
-		SharedConstants::Handles shared;
-		Handle depth, previous, volume, noiseGradient, motionVectors, previousDepth;
-		Handle depthSampler, previousSampler, volumeSampler, noiseGradientSampler, motionVectorsSampler, previousDepthSampler;
-		ShaderBindings::Latch constants;
-	};
-	static_assert(sizeof(NoiseBlock) == 12 && sizeof(GenerateBlock) == 68 && sizeof(WindowGenerateBlock) == 80 && sizeof(BlurBlock) == 36 && sizeof(ApplyBlock) == 72);
-
 	/** @brief An engine sampler by its shadow state address and filter modes. */
 	struct SamplerModes
 	{
@@ -158,8 +119,7 @@ namespace
 	/** @brief The density volume's description. The engine's accumulation volume format. */
 	D3D11_TEXTURE3D_DESC VolumeDesc(const VolumeSize& a_size)
 	{
-		CD3D11_TEXTURE3D_DESC desc(DXGI_FORMAT_R16_FLOAT, (std::max)(a_size.width, 1u), (std::max)(a_size.height, 1u), (std::max)(a_size.depth, 1u), 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-		return desc;
+		return CD3D11_TEXTURE3D_DESC(DXGI_FORMAT_R16_FLOAT, (std::max)(a_size.width, 1u), (std::max)(a_size.height, 1u), (std::max)(a_size.depth, 1u), 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 	}
 
 	VolumeSize SizeOf(const VolumetricLighting::TextureSize& a_size)
@@ -210,12 +170,6 @@ namespace
 			setting("iVolumetricLightingNoiseTextureDepth:Display") };
 	}
 
-	/** @brief Off means the client draws the engine's own volumetric lighting. */
-	bool FeatureOn()
-	{
-		return globals::features::volumetricLighting.loaded;
-	}
-
 	/** @brief The render size and its last pixel. A per-frame constant, never a declaration. */
 	std::array<std::int32_t, 4> BlurArea()
 	{
@@ -245,7 +199,7 @@ namespace
 		// The feature is off, so it is the engine's own VL: no feature define, no Terrain or Cloud Shadows input, the engine's volume size.
 		bool vanilla = false;
 		bool windows = false;  // the generate reads Interior Sun's window entry maps (INTERIOR_SUN_WINDOWS)
-		// Taken at a graph build, because the engine fills its table after CS's Setup.
+		// Taken when a client is made, because the engine fills its table after CS's Setup.
 		std::map<SamplerModes, org::OwnedDescriptorBinding> samplers;
 		// The generate reads them for the clouds' shadow volume and mean while they are not on the graph.
 		DCLF::NullTextures nulls{ VolumetricLightingPasses::kName };
@@ -271,20 +225,6 @@ namespace
 		VLInputs inputs;
 		RenderGraph::Frame::DeclaredTransient3D::Extent extent{};
 		friend bool operator==(const VLKey&, const VLKey&) = default;
-	};
-
-	/** @brief One registration of the client. Immutable once made, but for the passes its builds made. */
-	struct VLRegistration
-	{
-		FrameAnchors::Texture targets[3];
-		FrameAnchors::Texture motionVectors, depth, previousDepth, shadowmap, shadowmapVL, noiseGradient;
-		std::string shadowHeights, cloudShadows;
-		bool clouds = false;
-		bool windows = false;
-		// The density volume, a transient of this registration: the generate writes it and the apply reads it
-		// in the same run, so its builds alias it.
-		std::shared_ptr<GraphResources::Texture3D> volume;
-		VolumeSize size;
 	};
 
 	/** @brief This frame's work, from RenderNative until ApplyNative runs it. */
@@ -316,14 +256,6 @@ namespace
 	T& Global(std::uint64_t a_se, std::uint64_t a_ae)
 	{
 		return *reinterpret_cast<T*>(REL::RelocationID(a_se, a_ae).address());
-	}
-
-	template <class T>
-	T At(std::uintptr_t a_base, std::size_t a_offset)
-	{
-		T value{};
-		std::memcpy(&value, reinterpret_cast<const void*>(a_base + a_offset), sizeof(T));
-		return value;
 	}
 
 	/** @brief The sun shadow light's NiLight, from BSShaderManager::State::shadowSceneNode[0]. Null without a sun. */
@@ -449,7 +381,7 @@ namespace
 		block.noiseGradient = NoiseGradientView();
 		// The apply effect's no-temporal request: it is taken here.
 		if (const auto* manager = Global<const RE::ImageSpaceManager*>(527731, 414660); renders && manager)
-			if (const auto apply = reinterpret_cast<std::uintptr_t>(manager->GetRuntimeData().BSImagespaceShaderISApplyVolumetricLighting.get()); apply && At<bool>(apply, kApplyNoTemporal)) {
+			if (auto* apply = reinterpret_cast<std::byte*>(manager->GetRuntimeData().BSImagespaceShaderISApplyVolumetricLighting.get()); apply && *reinterpret_cast<const bool*>(apply + kApplyNoTemporal)) {
 				*reinterpret_cast<bool*>(apply + kApplyNoTemporal) = false;
 				++game.noTemporal;
 			}
@@ -543,61 +475,46 @@ struct VolumetricLightingPasses::Impl
 	std::uint32_t lateSkips = 0;
 	Util::ReasonLog skipped{ fmt::format("{}: a frame has no volumetric lighting", kLogPrefix) };
 
-	/** @brief Made at a graph build. UINT32_MAX when the engine's table has none. */
-	std::uint32_t Sampler(SamplerModes a_modes)
+	/** @brief The engine's sampler, kept for the session. Fatal when its table has none. */
+	AnchorPasses::Bind Sampler(SamplerModes a_modes)
 	{
-		auto& samplers = fixed->samplers;
-		if (const auto found = samplers.find(a_modes); found != samplers.end())
-			return found->second ? found->second.Index() : UINT32_MAX;
-		auto* sampler = Pipeline::EngineSamplerState(a_modes.address, a_modes.filter);
-		if (!sampler)
-			return UINT32_MAX;
-		D3D11_SAMPLER_DESC desc{};
-		sampler->GetDesc(&desc);
-		auto binding = ShaderBindings::CreateSamplerFromD3D11(desc);
-		const auto index = binding ? binding.Index() : UINT32_MAX;
-		samplers.emplace(a_modes, std::move(binding));
-		return index;
-	}
-
-	/** @brief The feature's published id. Empty when the feature is not loaded. */
-	static std::string FeatureInput(bool a_loaded, std::string_view a_id)
-	{
-		return a_loaded ? std::string(a_id) : std::string();
-	}
-
-	/** @brief One step's pass, at a graph build. Fatal when it cannot be made. */
-	std::shared_ptr<org::RenderPass> MakeStep(std::string_view a_name, const std::function<void(AnchorPasses::Builder&)>& a_add)
-	{
-		AnchorPasses::Builder builder(kAnchor, kClientId, 0, fixed->latch, fixed->gate);
-		a_add(builder);
-		const auto passes = builder.TakeOrFatal(kName);
-		auto pass = passes.empty() ? nullptr : passes.front().make();
-		if (!pass)
-			Fatal(fmt::format("the pass {} could not be made", a_name));
-		return pass;
-	}
-
-	/** @brief The engine's samplers as push words. Fatal when the engine's table lacks one. */
-	void Samplers(std::span<const SamplerModes> a_modes, std::span<AnchorPasses::Bind> a_out, std::string_view a_pass)
-	{
-		for (std::size_t i = 0; i < a_modes.size(); ++i) {
-			const auto index = Sampler(a_modes[i]);
-			if (index == UINT32_MAX)
-				Fatal(fmt::format("{}: the engine's sampler (address {}, filter {}) has no graph form", a_pass, a_modes[i].address, a_modes[i].filter));
-			a_out[i] = AnchorPasses::Bind::Handle(index);
+		auto& binding = fixed->samplers[a_modes];
+		if (!binding) {
+			auto* sampler = Pipeline::EngineSamplerState(a_modes.address, a_modes.filter);
+			if (!sampler)
+				Fatal(fmt::format("the engine's sampler (address {}, filter {}) has no graph form", a_modes.address, a_modes.filter));
+			D3D11_SAMPLER_DESC desc{};
+			sampler->GetDesc(&desc);
+			binding = ShaderBindings::CreateSamplerFromD3D11(desc);
 		}
+		return AnchorPasses::Bind::Handle(binding.Index());
 	}
 
 	// ---- Declarations ----
 
-	/** @brief With the feature on: the size the engine is given for the location, and one texel while its VL is off. */
-	void DeclareFeatureVolume()
+	void DeclareVolume()
 	{
 		using namespace RenderGraph::Frame;
+		const std::string name = "VolumetricLighting::Volume";
+		// Written by the generate and read by the apply in the same run, so a transient. A new size registers the client again.
+		const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Transient };
+		if (fixed->vanilla) {
+			// The engine sets its size from the INI's quality when it makes its ImageSpace, after this setup, and again at a quality
+			// change (the console's command). One texel until the engine has a size.
+			volume = DeclareTransient3D(
+				name, DependsOn(Vars::VolumetricLightingSize()),
+				[](const Inputs& a_in) {
+					const auto engine = a_in.Get(Vars::VolumetricLightingSize());
+					const VolumeSize size{ engine.width, engine.height, engine.depth };
+					return VolumeDesc(size ? size : VolumeSize{ 1, 1, 1 });
+				},
+				options);
+			return;
+		}
+		// The size for the location, and one texel while its VL is off.
 		const auto& s = globals::features::volumetricLighting.settings;
 		volume = DeclareTransient3D(
-			"VolumetricLighting::Volume",
+			name,
 			DependsOn(Vars::Interior(), s.ExteriorEnabled, s.ExteriorQuality, s.ExteriorCustomSize, s.InteriorEnabled, s.InteriorQuality,
 				s.InteriorCustomSize),
 			[](const Inputs& a_in) {
@@ -610,26 +527,7 @@ struct VolumetricLightingPasses::Impl
 				                             feature.VolumeSizeFor(a_in.Get(f.ExteriorQuality), a_in.Get(f.ExteriorCustomSize));
 				return VolumeDesc(SizeOf(size));
 			},
-			// Written by the generate and read by the apply in the same run, so a transient. A new size registers the client again.
-			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
-	}
-
-	/**
-	* @brief With the feature off: the engine's own size, the VolumetricLightingSize variable. The engine sets it from the INI's
-	* quality when it makes its ImageSpace, after this setup, and again at a quality change (the console's command). A new size
-	* registers the client again at a revision. One texel until the engine has a size.
-	*/
-	void DeclareVanillaVolume()
-	{
-		using namespace RenderGraph::Frame;
-		volume = DeclareTransient3D(
-			"VolumetricLighting::Volume", DependsOn(Vars::VolumetricLightingSize()),
-			[](const Inputs& a_in) {
-				const auto engine = a_in.Get(Vars::VolumetricLightingSize());
-				const VolumeSize size{ engine.width, engine.height, engine.depth };
-				return VolumeDesc(size ? size : VolumeSize{ 1, 1, 1 });
-			},
-			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
+			options);
 	}
 
 	void DeclareClient()
@@ -659,15 +557,15 @@ struct VolumetricLightingPasses::Impl
 		VLInputs seen;
 		if (const auto* block = Snapshot::CurrentBlock<Block>())
 			seen.noiseGradient = block->noiseGradient;
-		auto& terrainShadows = globals::features::terrainShadows;
-		auto& cloudShadows = globals::features::cloudShadows;
-		seen.shadowHeights = FeatureInput(!fixed->vanilla && terrainShadows.loaded, TerrainShadowsPasses::kShadowHeightId);
-		seen.cloudShadows = FeatureInput(!fixed->vanilla && cloudShadows.loaded, CloudShadowsPasses::kOcclusionId);
+		if (!fixed->vanilla && globals::features::terrainShadows.loaded)
+			seen.shadowHeights = TerrainShadowsPasses::kShadowHeightId;
+		if (!fixed->vanilla && globals::features::cloudShadows.loaded)
+			seen.cloudShadows = CloudShadowsPasses::kOcclusionId;
 		// The shadow volume Physical Sky's clouds wrote last frame,
 		// since they write it after the generate. Until a cloud run wrote them the generate reads the null texture, which is no cloud.
 		const auto& physicalSky = globals::features::physicalSky;
 		seen.clouds = !fixed->vanilla && physicalSky.loaded && physicalSky.VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten();
-		seen.windows = DCLF::Integrations::InteriorSun::WindowEntries::Declared();
+		seen.windows = WindowEntries::Declared();
 		observed.Observe(seen);
 	}
 
@@ -675,156 +573,118 @@ struct VolumetricLightingPasses::Impl
 	bool MakeClient(const VLKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
 		const auto& inputs = a_key.inputs;
-		auto made = std::make_shared<VLRegistration>();
-		made->volume = volume.Make(a_key.extent);
-		made->size = { a_key.extent[0], a_key.extent[1], a_key.extent[2] };
-		constexpr std::array kTargets{ kVolumetricTarget, kPreviousTarget, kSwapTarget };
-		for (std::size_t i = 0; i < kTargets.size(); ++i)
-			made->targets[i] = FrameAnchors::EngineTexture(FrameAnchors::Colour(kTargets[i]));
-		made->motionVectors = FrameAnchors::EngineTexture(FrameAnchors::Colour(RenderTarget::kMOTION_VECTOR));
-		made->depth = FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kMAIN));
-		made->previousDepth = FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kMAIN_COPY));
-		made->shadowmap = FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kSHADOWMAPS_ESRAM));
-		made->shadowmapVL = FrameAnchors::EngineTexture(FrameAnchors::Depth(DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM));
-		if (!made->targets[0] || !made->targets[1] || !made->targets[2] || !made->motionVectors || !made->depth || !made->previousDepth || !made->shadowmap ||
-			!made->shadowmapVL)
+		const std::shared_ptr<GraphResources::Texture3D> density = volume.Make(a_key.extent);
+		const VolumeSize size{ a_key.extent[0], a_key.extent[1], a_key.extent[2] };
+		const auto colour = [](std::uint32_t a_target) { return FrameAnchors::EngineTexture(FrameAnchors::Colour(a_target)); };
+		const auto depthOf = [](DepthTarget a_target) { return FrameAnchors::EngineTexture(FrameAnchors::Depth(a_target)); };
+		const FrameAnchors::Texture outputs[] = { colour(kVolumetricTarget), colour(kPreviousTarget) };
+		const auto swap = colour(kSwapTarget), motionVectors = colour(RenderTarget::kMOTION_VECTOR);
+		const auto depth = depthOf(DepthTarget::kMAIN), previousDepth = depthOf(DepthTarget::kMAIN_COPY);
+		const auto shadowmap = depthOf(DepthTarget::kSHADOWMAPS_ESRAM), shadowmapVL = depthOf(DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM);
+		if (!outputs[0] || !outputs[1] || !swap || !motionVectors || !depth || !previousDepth || !shadowmap || !shadowmapVL)
 			Fatal("an engine target or depth could not be imported");
 		winrt::com_ptr<ID3D11Resource> resource;
 		inputs.noiseGradient->GetResource(resource.put());
 		const auto texture = resource.try_as<ID3D11Texture2D>();
-		made->noiseGradient = texture ? FrameAnchors::ImportTexture("cs.d3d11.volumetric-lighting.noise-gradient", { .texture = texture.get(), .srv = inputs.noiseGradient, .immutable = true }) : nullptr;
-		if (!made->noiseGradient)
+		const FrameAnchors::Texture noiseGradient = texture ? FrameAnchors::ImportTexture("cs.d3d11.volumetric-lighting.noise-gradient", { .texture = texture.get(), .srv = inputs.noiseGradient, .immutable = true }) : nullptr;
+		if (!noiseGradient)
 			Fatal("the sky's noise gradient texture could not be imported");
-		made->shadowHeights = inputs.shadowHeights;
-		made->cloudShadows = inputs.cloudShadows;
-		made->clouds = inputs.clouds;
-		made->windows = inputs.windows;
 
-		// Passes bind this registration's volume. The registration holds it for as long as its passes live.
-		auto* twin = made->volume.get();
-		const std::shared_ptr<const VLRegistration> shared = made;
-		a_client.id = kClientId;
-		AnchorPasses::Builder passes(kAnchor, kClientId, 0);
-		const auto add = [&](std::string_view a_name, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make) {
-			// Gated so the anchor can run in a frame phase. A copy skips at execution when its entry is closed.
-			passes.Add(a_name, a_kind, std::move(a_make), a_kind == FrameAnchors::PassKind::Copy);
+		using AnchorPasses::Bind;
+		using AnchorPasses::Dispatch;
+		// Every step is gated, so the anchor can run in a frame phase.
+		AnchorPasses::Builder passes(kAnchor, kClientId, 0, fixed->latch, fixed->gate);
+		// Each list is its shader's resource list.
+		passes.Add(Dispatch{ .name = "noise", .program = fixed->noise.Get(), .bindings = { Bind::Uav(*fixed->noiseVolume), Bind::Latch(offsetof(LatchData, noise)) }, .gate = kNoiseEntry });
+		const auto nullTexture = Bind::Handle(fixed->nulls(DCLF::NullTextures::Kind::Texture2D));
+		const auto nullVolume = Bind::Handle(fixed->nulls(DCLF::NullTextures::Kind::Texture3D));
+		const auto feature = [](const std::string& a_id) { return a_id.empty() ? Bind::Unused() : Bind::Published(a_id); };
+		std::vector<Bind> generate{
+			Bind::Shared(),
+			Sampler(kClampPoint),
+			Sampler(kClampLinear),
+			Sampler(kNoiseModes),
+			Bind::SrvArray(shadowmap),
+			Bind::SrvArray(shadowmapVL),
+			Bind::Srv(*fixed->noiseVolume),
+			Bind::Uav(*density),
+			Bind::Latch(offsetof(LatchData, generate)),
+			feature(inputs.shadowHeights),
+			feature(inputs.cloudShadows),
+			inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kShadowVolumeId) : nullVolume,
+			inputs.clouds ? Bind::Published(VolumetricCloudsPasses::kCloudShadowMeanId) : nullTexture,
 		};
-		add("noise", FrameAnchors::PassKind::Compute, [this, shared] {
-			return MakeStep("noise", [&](AnchorPasses::Builder& a_builder) {
-				a_builder.Add(AnchorPasses::Dispatch{ .name = "noise",
-					.program = fixed->noise.Get(),
-					.bindings = { AnchorPasses::Bind::Uav(fixed->noiseVolume->Graph()), AnchorPasses::Bind::Latch(offsetof(LatchData, noise)) },
-					.gate = kNoiseEntry });
-			});
-		});
-		const auto nullTexture = fixed->nulls(DCLF::NullTextures::Kind::Texture2D);
-		const auto nullVolume = fixed->nulls(DCLF::NullTextures::Kind::Texture3D);
-		add("generate", FrameAnchors::PassKind::Compute, [this, shared, twin, nullTexture, nullVolume]() -> std::shared_ptr<org::RenderPass> {
-			const std::string cloudIds[] = { shared->clouds ? std::string(VolumetricCloudsPasses::kShadowVolumeId) : std::string(),
-				shared->clouds ? std::string(VolumetricCloudsPasses::kCloudShadowMeanId) : std::string() };
-			std::array<AnchorPasses::Bind, 3> samplers{};
-			Samplers(std::array{ kClampPoint, kClampLinear, kNoiseModes }, samplers, "generate");
-			const auto feature = [](const std::string& a_id) { return a_id.empty() ? AnchorPasses::Bind::Unused() : AnchorPasses::Bind::Published(a_id); };
-			// The entry maps are one texel outside an interior with mapped windows, which reads as none, as the null texture does.
-			const auto window = [&](std::uint32_t a_cascade) {
-				return shared->windows ? AnchorPasses::Bind::Published(DCLF::Integrations::InteriorSun::WindowEntries::kEntryIds[a_cascade]) :
-				                         AnchorPasses::Bind::Handle(nullTexture);
-			};
-			const auto cloud = [&](const std::string& a_id, std::uint32_t a_null) { return a_id.empty() ? AnchorPasses::Bind::Handle(a_null) : AnchorPasses::Bind::Published(a_id); };
-			std::vector<AnchorPasses::Bind> bindings{ AnchorPasses::Bind::Shared(), samplers[0], samplers[1], samplers[2], AnchorPasses::Bind::SrvArray(shared->shadowmap),
-				AnchorPasses::Bind::SrvArray(shared->shadowmapVL), AnchorPasses::Bind::Srv(fixed->noiseVolume->Graph()), AnchorPasses::Bind::Uav(*twin),
-				AnchorPasses::Bind::Latch(offsetof(LatchData, generate)), feature(shared->shadowHeights), feature(shared->cloudShadows), cloud(cloudIds[0], nullVolume),
-				cloud(cloudIds[1], nullTexture) };
-			if (fixed->windows)
-				for (std::uint32_t c = 0; c < DCLF::Integrations::InteriorSun::WindowEntries::kCascades; ++c)
-					bindings.push_back(window(c));
-			return MakeStep("generate", [&](AnchorPasses::Builder& a_builder) {
-				a_builder.Add(AnchorPasses::Dispatch{ .name = "generate",
-					.program = fixed->generate.Get(),
-					.bindings = bindings,
-					.gate = kGenerateEntry });
-			});
-		});
+		// The entry maps are one texel outside an interior with mapped windows, which reads as none, as the null texture does.
+		if (fixed->windows)
+			for (const auto id : WindowEntries::kEntryIds)
+				generate.push_back(inputs.windows ? Bind::Published(id) : nullTexture);
+		passes.Add(Dispatch{ .name = "generate", .program = fixed->generate.Get(), .bindings = std::move(generate), .gate = kGenerateEntry });
 		// The apply, then the blurs, so each frame's three steps are adjacent.
 		for (std::uint32_t o = 0; o < 2; ++o) {
-			const auto output = made->targets[o == 0 ? 0 : 1];
-			const auto previous = made->targets[o == 0 ? 1 : 0];
-			add(fmt::format("apply.{}", o), FrameAnchors::PassKind::Render, [this, shared, twin, output, previous, o]() -> std::shared_ptr<org::RenderPass> {
-				const auto name = fmt::format("apply.{}", o);
-				std::array<AnchorPasses::Bind, 6> samplers{};
-				Samplers(std::array{ kClampLinear, kClampLinear, kClampLinear, kWrapPoint, kClampLinear, kClampLinear }, samplers, name);
-				return MakeStep(name, [&](AnchorPasses::Builder& a_builder) {
-					AnchorPasses::Draw draw{};
-					draw.name = name;
-					draw.program = fixed->apply.Get();
-					draw.bindings = { AnchorPasses::Bind::Shared(), AnchorPasses::Bind::Srv(shared->depth), AnchorPasses::Bind::Srv(previous),
-						AnchorPasses::Bind::Srv(*twin), AnchorPasses::Bind::Srv(shared->noiseGradient), AnchorPasses::Bind::Srv(shared->motionVectors),
-						AnchorPasses::Bind::Srv(shared->previousDepth), samplers[0], samplers[1], samplers[2], samplers[3], samplers[4], samplers[5],
-						AnchorPasses::Bind::Latch(offsetof(LatchData, applyIntensityTemporal)) };
-					draw.target = output;
-					// The whole target, of the version each preparation binds. The shader keeps the engine's dynamic-resolution part.
-					draw.viewport = {};
-					draw.load = rhi::LoadOp::Load;
-					draw.gate = ApplyEntry(o);
-					a_builder.Add(std::move(draw));
-				});
+			const auto& output = outputs[o];
+			const auto& previous = outputs[1 - o];
+			const auto linear = Sampler(kClampLinear);
+			// The whole target, of the version each preparation binds. The shader keeps the engine's dynamic-resolution part.
+			passes.Add(AnchorPasses::Draw{
+				.name = fmt::format("apply.{}", o),
+				.program = fixed->apply.Get(),
+				.bindings = {
+					Bind::Shared(),
+					Bind::Srv(depth),
+					Bind::Srv(previous),
+					Bind::Srv(*density),
+					Bind::Srv(noiseGradient),
+					Bind::Srv(motionVectors),
+					Bind::Srv(previousDepth),
+					linear,
+					linear,
+					linear,
+					Sampler(kWrapPoint),
+					linear,
+					linear,
+					Bind::Latch(offsetof(LatchData, applyIntensityTemporal)),
+				},
+				.target = output,
+				.gate = ApplyEntry(o),
 			});
-			const auto swap = made->targets[2];
-			add(fmt::format("blur-h.{}", o), FrameAnchors::PassKind::Compute, [this, shared, output, swap, o] {
-				return MakeStep(fmt::format("blur-h.{}", o), [&](AnchorPasses::Builder& a_builder) {
-					a_builder.Add(AnchorPasses::Dispatch{ .name = fmt::format("blur-h.{}", o),
-						.program = fixed->blurH.Get(),
-						.bindings = { AnchorPasses::Bind::Shared(), AnchorPasses::Bind::Srv(output), AnchorPasses::Bind::Srv(shared->depth), AnchorPasses::Bind::Uav(swap),
-							AnchorPasses::Bind::Latch(offsetof(LatchData, blur)) },
-						.gate = BlurHEntry(o) });
-				});
-			});
-			add(fmt::format("blur-v.{}", o), FrameAnchors::PassKind::Compute, [this, shared, previous, swap, o] {
-				return MakeStep(fmt::format("blur-v.{}", o), [&](AnchorPasses::Builder& a_builder) {
-					a_builder.Add(AnchorPasses::Dispatch{ .name = fmt::format("blur-v.{}", o),
-						.program = fixed->blurV.Get(),
-						.bindings = { AnchorPasses::Bind::Shared(), AnchorPasses::Bind::Srv(swap), AnchorPasses::Bind::Srv(shared->depth), AnchorPasses::Bind::Uav(previous),
-							AnchorPasses::Bind::Latch(offsetof(LatchData, blur)) },
-						.gate = BlurVEntry(o) });
-				});
-			});
+			const auto blur = Bind::Latch(offsetof(LatchData, blur));
+			passes.Add(Dispatch{ .name = fmt::format("blur-h.{}", o),
+				.program = fixed->blurH.Get(),
+				.bindings = { Bind::Shared(), Bind::Srv(output), Bind::Srv(depth), Bind::Uav(swap), blur },
+				.gate = BlurHEntry(o) });
+			passes.Add(Dispatch{ .name = fmt::format("blur-v.{}", o),
+				.program = fixed->blurV.Get(),
+				.bindings = { Bind::Shared(), Bind::Srv(swap), Bind::Srv(depth), Bind::Uav(previous), blur },
+				.gate = BlurVEntry(o) });
 		}
 		// The main depth goes into kMAIN_COPY, which next frame's apply reads at t6.
-		add("depth-copy", FrameAnchors::PassKind::Copy, [this, shared] {
-			return MakeStep("depth-copy", [&](AnchorPasses::Builder& a_builder) {
-				a_builder.Add(AnchorPasses::Copy{ .name = "depth-copy",
-					.source = shared->depth,
-					.target = shared->previousDepth,
-					// The versions each preparation binds, so a resize needs no new pass.
-					.width = 0,
-					.height = 0,
-					.gate = kDepthCopyEntry });
-			});
-		});
+		passes.Add(AnchorPasses::Copy{ .name = "depth-copy", .source = depth, .target = previousDepth, .gate = kDepthCopyEntry });
+		a_client.id = kClientId;
 		a_client.passes = passes.TakeOrFatal("Volumetric Lighting");
-		a_client.registerResources = [fixedState = fixed, shared](org::RenderGraph& a_graph) {
-			fixedState->noiseVolume->Register(a_graph);
-			RenderGraph::Frame::RegisterTransients(a_graph, { shared->volume.get() });
+		a_client.registerResources = [this, density](org::RenderGraph& a_graph) {
+			fixed->noiseVolume->Register(a_graph);
+			RenderGraph::Frame::RegisterTransients(a_graph, { density.get() });
 		};
 		// The commit and the gates are this registration's, so a run of an older build commits for the passes it holds.
-		a_client.commit = [this, shared](const FrameAnchors::Point&) { Commit(*shared); };
+		a_client.commit = [this, size](const FrameAnchors::Point&) { Commit(size); };
 		a_client.active = [this] { return run.has_value(); };
 		a_client.executed = [this](const FrameAnchors::Point&) { Executed(); };
 		a_client.sharedConstants = true;
 		a_client.gates = { fixed->gate };
 		logger::info("{}: a client for the next revision (Terrain Shadows {}, Cloud Shadows {}, cloud shadow volume {}, volume {}x{}x{})", kLogPrefix,
-			made->shadowHeights.empty() ? "off" : "by its published id", made->cloudShadows.empty() ? "off" : "by its published id",
-			made->clouds ? "by its published id" : "null", made->size.width,
-			made->size.height, made->size.depth);
+			inputs.shadowHeights.empty() ? "off" : "by its published id", inputs.cloudShadows.empty() ? "off" : "by its published id",
+			inputs.clouds ? "by its published id" : "null", size.width, size.height, size.depth);
 		return true;
 	}
 
 	// ---- The frame's run ----
 
-	/** @brief The frame's work runs on the graph now, with the client and the volume size of the adopted revision. */
-	void Blur()
+	/** @brief The apply and the blur: the frame's run, with the client and the volume size of the adopted revision. */
+	void ApplyNative()
 	{
-		const auto clear = [&] { pending = {}; };
+		const auto frame = std::exchange(pending, {});
+		if (!frame.output)
+			return;
 		Observe();
 		const auto skip = [&](std::string_view a_reason) {
 			skipped.Report(a_reason);
@@ -833,21 +693,20 @@ struct VolumetricLightingPasses::Impl
 				logger::warn("{}: frame {} has no volumetric lighting after the first one ran ({}){}", kLogPrefix, globals::state->frameCount, a_reason,
 					++lateSkips == kLateSkipsLogged ? "; later ones are counted only" : "");
 		};
-		const std::uint32_t output = *pending.output;
 		if (!client.Registered()) {
 			skip("the client is not registered yet (the first revision after a VL render found the sky's noise gradient registers it)");
-			return clear();
+			return;
 		}
-		VLRun next{ .output = output, .size = pending.size, .noise = !noiseDone };
+		VLRun next{ .output = *frame.output, .size = frame.size, .noise = !noiseDone };
 		auto& data = next.data;
 		const auto& noiseSize = fixed->noiseSize;
 		data.noise = { static_cast<float>(noiseSize.width), static_cast<float>(noiseSize.height), static_cast<float>(noiseSize.depth), 0.0f };
 		data.blur = BlurArea();
 		// The apply blends with the last render's result at the last render's camera, so only a run without a gap or a cut has a history.
 		const RenderGraph::Frame::TemporalHistory::Key historyKey{ static_cast<std::uint32_t>(data.blur[0]), static_cast<std::uint32_t>(data.blur[1]) };
-		data.applyIntensityTemporal = { pending.intensity, history.Valid(historyKey) ? pending.temporal : 0.0f, 0.0f, 0.0f };
-		data.applyRepartition = { pending.rangeFactor, 0.0f, 0.0f, 0.0f };
-		data.generate = pending.generateConstants;
+		data.applyIntensityTemporal = { frame.intensity, history.Valid(historyKey) ? frame.temporal : 0.0f, 0.0f, 0.0f };
+		data.applyRepartition = { frame.rangeFactor, 0.0f, 0.0f, 0.0f };
+		data.generate = frame.generateConstants;
 		// One group per row or column, each covering kBlurGroup - 2 * kBlurWindow pixels.
 		const auto width = static_cast<std::uint32_t>(data.blur[0]), height = static_cast<std::uint32_t>(data.blur[1]);
 		constexpr std::uint32_t span = kBlurGroup - 2 * kBlurWindow;
@@ -866,17 +725,16 @@ struct VolumetricLightingPasses::Impl
 			++Rendered().counter;
 			Rendered().drawn = true;
 		}
-		clear();
 	}
 
-	/** @brief For the registration whose build this run executes. */
-	void Commit(const VLRegistration& a_registration)
+	/** @brief a_size is the volume's of the registration whose build this run executes. */
+	void Commit(const VolumeSize& a_size)
 	{
 		committed.reset();
 		if (!run)
 			return;
 		// An older registration's volume has another size. Its build draws nothing for this frame.
-		if (run->size != a_registration.size)
+		if (run->size != a_size)
 			return;
 		run->opened = true;
 		committed = CommittedRun{ .noise = run->noise, .size = run->size };
@@ -946,14 +804,6 @@ struct VolumetricLightingPasses::Impl
 		rendered.noTemporalSeen = block->noTemporal;
 		pending.temporal = noTemporal ? 0.0f : block->temporal;
 	}
-
-	/** @brief The apply and the blur (ApplyNative): the frame's run on the graph. */
-	void ApplyNative()
-	{
-		if (!pending.output)
-			return;
-		Blur();
-	}
 };
 
 VolumetricLightingPasses::VolumetricLightingPasses() = default;
@@ -961,7 +811,7 @@ VolumetricLightingPasses::~VolumetricLightingPasses() = default;
 
 void VolumetricLightingPasses::Install()
 {
-	InstallCapture();
+	Snapshot::RegisterCapture(&CaptureBlock);
 	logger::info("{}: its capture is installed", kLogPrefix);
 }
 
@@ -969,79 +819,68 @@ void VolumetricLightingPasses::Setup()
 {
 	if (!BeginSetup())
 		return;
-	if (!CS_ENGINE_READ(Renderer, Other, globals::game::renderer))
+	auto* renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
+	if (!renderer)
 		Fatal("there is no renderer");
-	try {
-		auto fixed = std::make_shared<VLFixed>();
-		const auto& targets = CS_ENGINE_READ(Renderer, Other, globals::game::renderer)->GetRuntimeData().renderTargets;
-		const auto formatOf = [&](std::uint32_t a_target) {
-			D3D11_RENDER_TARGET_VIEW_DESC view{};
-			if (!targets[a_target].RTV)
-				return rhi::Format::Unknown;
-			REX::W32::AsReal(targets[a_target].RTV)->GetDesc(&view);
-			return rhi::helpers::ToRHI(view.Format);
-		};
-		fixed->outputFormat = formatOf(kVolumetricTarget);
-		if (fixed->outputFormat == rhi::Format::Unknown || fixed->outputFormat != formatOf(kPreviousTarget))
-			Fatal("the VL targets have no render target view, or two formats");
+	auto fixed = std::make_shared<VLFixed>();
+	const auto& targets = renderer->GetRuntimeData().renderTargets;
+	const auto formatOf = [&](std::uint32_t a_target) {
+		D3D11_RENDER_TARGET_VIEW_DESC view{};
+		if (!targets[a_target].RTV)
+			return rhi::Format::Unknown;
+		REX::W32::AsReal(targets[a_target].RTV)->GetDesc(&view);
+		return rhi::helpers::ToRHI(view.Format);
+	};
+	fixed->outputFormat = formatOf(kVolumetricTarget);
+	if (fixed->outputFormat == rhi::Format::Unknown || fixed->outputFormat != formatOf(kPreviousTarget))
+		Fatal("the VL targets have no render target view, or two formats");
 
-		// With the feature off the engine's shaders get no feature define.
-		fixed->vanilla = !FeatureOn();
-		fixed->windows = !fixed->vanilla && globals::features::interiorSun.HasShaderDefine(RE::BSShader::Type::ImageSpace) && globals::features::interiorSun.loaded;
-		std::vector<std::pair<std::wstring, std::wstring>> defines;
-		if (!fixed->vanilla)
-			defines.emplace_back(RenderGraph::CommonDefines::kImageSpaceFeatures, L"");
-		auto computeDefines = defines;
-		computeDefines.emplace_back(L"CSHADER", L"");
-		const auto compute = [&](const char* a_source, std::uint32_t a_words) {
-			return RenderGraph::Programs::Queue("VolumetricLighting",
-				ComputeProgram::Desc{ .source = a_source, .constantWords = a_words, .defines = computeDefines });
-		};
-		fixed->noise = compute("ISPerlinNoiseCS.hlsl", ShaderBindings::Words<NoiseBlock>());
-		fixed->generate = compute("ISVolumetricLightingAccumulateCS.hlsl", fixed->windows ? ShaderBindings::Words<WindowGenerateBlock>() : ShaderBindings::Words<GenerateBlock>());
-		computeDefines.emplace_back(L"WINDOW", std::to_wstring(VolumetricLighting::BlurWindow));
-		fixed->blurH = compute("ISVolumetricLightingBlurHCS.hlsl", ShaderBindings::Words<BlurBlock>());
-		fixed->blurV = compute("ISVolumetricLightingBlurVCS.hlsl", ShaderBindings::Words<BlurBlock>());
-		RasterProgram::Desc apply{};
-		apply.pixelSource = "ISApplyVolumetricLighting.hlsl";
-		// An FXC-era source.
-		apply.languageVersion = L"2018";
-		apply.constantWords = ShaderBindings::Words<ApplyBlock>();
-		apply.defines = defines;
-		apply.targets = { { .format = fixed->outputFormat } };
-		fixed->apply = RenderGraph::Programs::Queue("VolumetricLighting", std::move(apply));
+	// With the feature off the engine's shaders get no feature define.
+	fixed->vanilla = !globals::features::volumetricLighting.loaded;
+	fixed->windows = !fixed->vanilla && globals::features::interiorSun.HasShaderDefine(RE::BSShader::Type::ImageSpace) && globals::features::interiorSun.loaded;
+	std::vector<std::pair<std::wstring, std::wstring>> defines;
+	if (!fixed->vanilla)
+		defines.emplace_back(RenderGraph::CommonDefines::kImageSpaceFeatures, L"");
+	auto computeDefines = defines;
+	computeDefines.emplace_back(L"CSHADER", L"");
+	const auto compute = [&](const char* a_source, std::uint32_t a_words) {
+		return RenderGraph::Programs::Queue("VolumetricLighting",
+			ComputeProgram::Desc{ .source = a_source, .constantWords = a_words, .defines = computeDefines });
+	};
+	fixed->noise = compute("ISPerlinNoiseCS.hlsl", 3);
+	fixed->generate = compute("ISVolumetricLightingAccumulateCS.hlsl", 17 + (fixed->windows ? WindowEntries::kCascades : 0));
+	computeDefines.emplace_back(L"WINDOW", std::to_wstring(VolumetricLighting::BlurWindow));
+	fixed->blurH = compute("ISVolumetricLightingBlurHCS.hlsl", 9);
+	fixed->blurV = compute("ISVolumetricLightingBlurVCS.hlsl", 9);
+	RasterProgram::Desc apply{};
+	apply.pixelSource = "ISApplyVolumetricLighting.hlsl";
+	// An FXC-era source.
+	apply.languageVersion = L"2018";
+	apply.constantWords = 18;
+	apply.defines = defines;
+	apply.targets = { { .format = fixed->outputFormat } };
+	fixed->apply = RenderGraph::Programs::Queue("VolumetricLighting", std::move(apply));
 
-		fixed->latch = RenderGraph::MakeLatch("cs.volumetric-lighting.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
-		fixed->gate = RenderGraph::RunGate::Create("cs.volumetric-lighting.gate", kGateEntries);
+	fixed->latch = RenderGraph::MakeLatch("cs.volumetric-lighting.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
+	fixed->gate = RenderGraph::RunGate::Create("cs.volumetric-lighting.gate", kGateEntries);
 
-		// Made as the engine makes its own (AE 107023, R8_UNORM at the INI's size), filled once by ISPerlinNoiseCS.
-		fixed->noiseSize = NoiseSize();
-		if (!fixed->noiseSize)
-			Fatal("the noise volume's INI size (iVolumetricLightingNoiseTexture*:Display) is not readable");
-		CD3D11_TEXTURE3D_DESC noise(DXGI_FORMAT_R8_UNORM, fixed->noiseSize.width, fixed->noiseSize.height, fixed->noiseSize.depth, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-		fixed->noiseVolume = std::make_unique<GraphResources::Texture3D>(noise, "VolumetricLighting::Noise", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
+	// Made as the engine makes its own (AE 107023, R8_UNORM at the INI's size), filled once by ISPerlinNoiseCS.
+	fixed->noiseSize = NoiseSize();
+	if (!fixed->noiseSize)
+		Fatal("the noise volume's INI size (iVolumetricLightingNoiseTexture*:Display) is not readable");
+	CD3D11_TEXTURE3D_DESC noise(DXGI_FORMAT_R8_UNORM, fixed->noiseSize.width, fixed->noiseSize.height, fixed->noiseSize.depth, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
+	fixed->noiseVolume = std::make_unique<GraphResources::Texture3D>(noise, "VolumetricLighting::Noise", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 
-		auto made = std::make_unique<Impl>();
-		made->fixed = std::move(fixed);
-		// The volume first, so the client's key never sees it missing. The volume follows the revisions.
-		if (made->fixed->vanilla)
-			made->DeclareVanillaVolume();
-		else
-			made->DeclareFeatureVolume();
-		// The client exists from the first revision after a VL render found its inputs.
-		made->DeclareClient();
-		impl = std::move(made);
-		logger::info("{}: on{}; noise volume {}x{}x{}; the volume and the client follow the frame revisions", kLogPrefix,
-			impl->fixed->vanilla ? ", the feature off: the engine's volumetric lighting" : "", impl->fixed->noiseSize.width, impl->fixed->noiseSize.height,
-			impl->fixed->noiseSize.depth);
-	} catch (const std::exception& e) {
-		Fatal(fmt::format("its setup threw ({})", e.what()));
-	}
-}
-
-void VolumetricLightingPasses::InstallCapture()
-{
-	Snapshot::RegisterCapture(&CaptureBlock);
+	auto made = std::make_unique<Impl>();
+	made->fixed = std::move(fixed);
+	// The volume first, so the client's key never sees it missing. The volume follows the revisions.
+	made->DeclareVolume();
+	// The client exists from the first revision after a VL render found its inputs.
+	made->DeclareClient();
+	impl = std::move(made);
+	logger::info("{}: on{}; noise volume {}x{}x{}; the volume and the client follow the frame revisions", kLogPrefix,
+		impl->fixed->vanilla ? ", the feature off: the engine's volumetric lighting" : "", impl->fixed->noiseSize.width, impl->fixed->noiseSize.height,
+		impl->fixed->noiseSize.depth);
 }
 
 bool VolumetricLightingPasses::NativeActive()
