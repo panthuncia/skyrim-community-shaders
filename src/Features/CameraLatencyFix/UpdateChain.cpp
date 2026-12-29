@@ -29,11 +29,9 @@ namespace CameraLatency::UpdateChain
 
 		std::atomic<bool> g_installed{ false };
 
-		using PollInputDevices_t = void(RE::BSInputDeviceManager*, float);
-
 		void PollInputDevices(RE::BSInputDeviceManager* a_manager, float a_delta)
 		{
-			static REL::Relocation<PollInputDevices_t> poll{ REL::RelocationID(67315, 68617) };
+			static REL::Relocation<void(RE::BSInputDeviceManager*, float)> poll{ REL::RelocationID(67315, 68617) };
 			poll(a_manager, a_delta);
 		}
 
@@ -78,18 +76,15 @@ namespace CameraLatency::UpdateChain
 				// The simulation lane's main-only pass runs no Poll controls job, so the input is polled here. Otherwise one early poll an update, and
 				// only when its frame jobs run, or they would poll again. Late look needs it: the job's poll would set a look vector after Apply.
 				const bool early = feature.earlyPoll.Adopted() || (feature.lateLook.Adopted() && InputTap::Installed());
-				if (Simulation::Lane::MainPollsInput()) {
-					if (auto* manager = RE::BSInputDeviceManager::GetSingleton()) {
-						PollInputDevices(manager, *pollDelta);
+				const bool forLane = Simulation::Lane::MainPollsInput();
+				auto* manager = RE::BSInputDeviceManager::GetSingleton();
+				if (manager && (forLane || (early && FrameJobsRun() && !state.polledEarly.load(std::memory_order_acquire)))) {
+					if (forLane)
 						state.polledForLane = true;
-						state.earlyPolls.fetch_add(1, std::memory_order_relaxed);
-					}
-				} else if (early && FrameJobsRun() && !state.polledEarly.load(std::memory_order_acquire)) {
-					if (auto* manager = RE::BSInputDeviceManager::GetSingleton()) {
+					else
 						state.polledEarly.store(true, std::memory_order_release);
-						PollInputDevices(manager, *pollDelta);
-						state.earlyPolls.fetch_add(1, std::memory_order_relaxed);
-					}
+					PollInputDevices(manager, *pollDelta);
+					state.earlyPolls.fetch_add(1, std::memory_order_relaxed);
 				}
 				LateLook::Apply();
 				state.playerUpdates.fetch_add(1, std::memory_order_relaxed);
@@ -131,13 +126,8 @@ namespace CameraLatency::UpdateChain
 	ChainStats GetStats()
 	{
 		const auto& state = Get();
-		ChainStats stats;
-		stats.earlyPolls = state.earlyPolls.load(std::memory_order_relaxed);
-		stats.jobSkips = state.jobSkips.load(std::memory_order_relaxed);
-		stats.jobPolls = state.jobPolls.load(std::memory_order_relaxed);
-		stats.playerUpdates = state.playerUpdates.load(std::memory_order_relaxed);
-		stats.lanePolls = state.lanePolls.load(std::memory_order_relaxed);
-		return stats;
+		return { state.earlyPolls.load(std::memory_order_relaxed), state.jobSkips.load(std::memory_order_relaxed), state.jobPolls.load(std::memory_order_relaxed),
+			state.playerUpdates.load(std::memory_order_relaxed), state.lanePolls.load(std::memory_order_relaxed) };
 	}
 
 	std::vector<LookHooks::OwnHook> OwnHooks()

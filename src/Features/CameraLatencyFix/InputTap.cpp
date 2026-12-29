@@ -90,15 +90,12 @@ namespace CameraLatency::InputTap
 				PublishGameState();
 				const auto sample = Input::Thread::Read();
 				auto& game = tap.writer;
-				MouseState out;
-				out.x = Narrow(sample.x - game.givenX);
-				out.y = Narrow(sample.y - game.givenY);
-				out.z = Narrow(sample.wheel - game.givenZ);
+				game.lastX = sample.x - game.givenX;
+				game.lastY = sample.y - game.givenY;
+				MouseState out{ .x = Narrow(game.lastX), .y = Narrow(game.lastY), .z = Narrow(sample.wheel - game.givenZ) };
 				if (sample.foreground)
 					for (std::size_t i = 0; i < 5; ++i)
 						out.buttons[i] = (sample.buttons >> i) & 1 ? 0x80 : 0;
-				game.lastX = sample.x - game.givenX;
-				game.lastY = sample.y - game.givenY;
 				game.givenX = sample.x;
 				game.givenY = sample.y;
 				game.givenZ = sample.wheel;
@@ -108,10 +105,7 @@ namespace CameraLatency::InputTap
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-	}
 
-	namespace
-	{
 		// GOG's poll has no Steam overlay check before the read, so its site is where SE's is.
 		std::uintptr_t MouseReadSite()
 		{
