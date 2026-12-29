@@ -25,11 +25,11 @@ namespace SceneRenderer
 		constexpr Engine::Offset kStateGridLerpStart{ { 390980 }, { 513239 } };  // State+0xb8: gridArrayLerpStart
 		constexpr Engine::Offset kLandFadeFraction{ { 470010 }, {} };            // AE only. SE's code divides by 5
 
-		// In dwords, or ~0 when the permutation lacks it. Reflection also gives 0 for missing variables, so offset 0 only counts for the group's
-		// first.
-		std::uint32_t OffsetOf(std::span<const std::uint8_t> a_table, std::uint32_t a_variable, std::uint32_t a_firstVariable)
+		// In dwords, or ~0 when the permutation or a_variables lacks it. Reflection also gives 0 for missing variables, so offset 0 only counts for the
+		// group's first.
+		std::uint32_t OffsetOf(std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_variable, std::uint32_t a_firstVariable)
 		{
-			if (a_variable >= a_table.size())
+			if (!((a_variables >> a_variable) & 1) || a_variable >= a_table.size())
 				return ~0u;
 			const std::uint32_t offset = a_table[a_variable];
 			return (offset == 0 && a_variable != a_firstVariable) ? ~0u : offset;
@@ -109,9 +109,7 @@ namespace SceneRenderer
 	{
 		static_assert(std::tuple_size_v<FrameFog> <= 32);
 		ForEachFogFloat([&](bool a_pixel, std::uint32_t a_float, std::uint32_t a_index) {
-			if (a_pixel)
-				return;
-			if (!((a_written >> a_index) & 1) && a_technique.vs.Written(a_float)) {
+			if (!a_pixel && !((a_written >> a_index) & 1) && a_technique.vs.Written(a_float)) {
 				a_out[a_index] = a_technique.vs.floats[a_float];
 				a_written |= 1u << a_index;
 			}
@@ -148,8 +146,7 @@ namespace SceneRenderer
 	{
 		ExtrasFrame frame;
 		const auto& globals = FrameGlobals::Current();
-		frame.landBlend[0] = globals.landBlend[0];
-		frame.landBlend[1] = globals.landBlend[1];
+		std::ranges::copy(globals.landBlend, frame.landBlend);
 		std::memcpy(frame.projectedGlobals, globals.projectedGlobals.data(), sizeof(frame.projectedGlobals));
 		return frame;
 	}
@@ -161,12 +158,9 @@ namespace SceneRenderer
 		// A multi-index shape's passes take the shape's own projection.
 		if (multiIndex) {
 			float* proj = a_rows.data() + kExtraRowTextureProj * 4;
-			for (std::uint32_t r = 0; r < 3; ++r) {
-				proj[r * 4 + 0] = m[0 * 4 + r];  // materialProjection.m[column][row], as stored
-				proj[r * 4 + 1] = m[1 * 4 + r];
-				proj[r * 4 + 2] = m[2 * 4 + r];
-				proj[r * 4 + 3] = m[3 * 4 + r];
-			}
+			for (std::uint32_t r = 0; r < 3; ++r)
+				for (std::uint32_t c = 0; c < 4; ++c)
+					proj[r * 4 + c] = m[c * 4 + r];  // materialProjection.m[column][row], as stored
 		}
 		const std::array<float, 4> params = multiIndex ? std::array<float, 4>{ m[16], m[17], m[18], m[19] } :
 		                                                 std::array<float, 4>{ a_property.projected[0], a_property.projected[1], a_property.projected[2], a_property.projected[3] };
@@ -194,8 +188,9 @@ namespace SceneRenderer
 		a_out.ancestorValue = a_tables.ancestorValue[a_objectIndex].value;
 		// Its fade root reference in bits 9-31 comes from the root states' family, ORed in below.
 		a_out.recordFlags = RecordFlagsOf(object.flags, kNoFadeRoot);
+		const auto* key = object.pipelineIndex < a_tables.pipelines.size() ? &a_tables.pipelines[object.pipelineIndex] : nullptr;
 		// The native AlphaTestRefBuffer value. 0 when not alpha tested, since the test is then compiled out.
-		a_out.alphaTestRef = AlphaTestRefOf(object.flags, object.pipelineIndex < a_tables.pipelines.size() ? &a_tables.pipelines[object.pipelineIndex] : nullptr);
+		a_out.alphaTestRef = AlphaTestRefOf(object.flags, key);
 		std::fill(std::begin(a_out.featureBlock), std::end(a_out.featureBlock), 0u);
 		// Such as TreeWind's tree slot and generation, which is never 0.
 		for (const auto& family : a_tables.families.All())
@@ -207,24 +202,30 @@ namespace SceneRenderer
 		a_out.boneRows = skinned ? a_tables.boneRows[a_objectIndex] : 0u;
 		const bool extras = a_objectIndex < a_tables.extraOffset.size() && a_tables.extraOffset[a_objectIndex] != kNoExtraRows;
 		a_out.extraOffset = extras ? a_tables.extraOffset[a_objectIndex] : 0u;
-		// The draw applies these while the object's fade node has them apply.
-		std::uint32_t fades = 0;
-		if (!(object.flags & kObjectNoBindings) && object.pipelineIndex < a_tables.pipelines.size()) {
-			const std::uint32_t pass = a_tables.pipelines[object.pipelineIndex].passDescriptor;
-			fades = ((pass & 0x200u) ? kLodFadeSpecular | kLodFadeSsr : 0u) | (((pass >> 24) & 0x3f) == 1 ? kLodFadeEnvmap : 0u);
-		}
-		a_out.lodFades = fades;
-		if (!(object.flags & kObjectNoBindings) && object.pipelineIndex < a_tables.pipelines.size()) {
-			const auto& key = a_tables.pipelines[object.pipelineIndex];
-			a_out.recordFlags |= RefractionRecordFlagsOf(key) | FamilyRecordFlagsOf(key, object.flags) | DecalRecordFlagsOf(key);
+		a_out.lodFades = 0u;
+		if (key && !(object.flags & kObjectNoBindings)) {
+			// The draw applies these while the object's fade node has them apply.
+			a_out.lodFades = ((key->passDescriptor & 0x200u) ? kLodFadeSpecular | kLodFadeSsr : 0u) | (LightingTechniqueOf(key->passDescriptor) == 1 ? kLodFadeEnvmap : 0u);
+			a_out.recordFlags |= RefractionRecordFlagsOf(*key) | FamilyRecordFlagsOf(*key, object.flags) | DecalRecordFlagsOf(*key);
 			// The feature bits share the refraction variants' bits. Only Lighting keys' objects have them.
-			if (!(key.rasterFlags & kRasterRefraction))
+			if (!(key->rasterFlags & kRasterRefraction))
 				a_out.recordFlags |= Extensions::FeatureRecordFlagsOf(a_tables.featureBits[a_objectIndex]);
 		}
 	}
 
 	namespace
 	{
+		void ReadEmissive(const RE::NiColor* a_colour, LightingShadingInputs& a_in)
+		{
+			if (!a_colour)
+				return;
+			a_in.hasEmissive = true;
+			a_in.emissiveKey = a_colour;
+			a_in.emissive[0] = a_colour->red;
+			a_in.emissive[1] = a_colour->green;
+			a_in.emissive[2] = a_colour->blue;
+		}
+
 		void ReadEffectInputs(const RE::BSEffectShaderProperty& a_property, LightingShadingInputs& a_in)
 		{
 			const MaterialPort::ScopedMaterial held(a_property);
@@ -236,13 +237,7 @@ namespace SceneRenderer
 						colourOf(a_property, *material, a_in.portColour);
 			}
 			// AE 105659 re-points emittanceColor as it does a Lighting property's emissiveColor.
-			if (const auto* colour = a_property.emittanceColor) {
-				a_in.hasEmissive = true;
-				a_in.emissiveKey = colour;
-				a_in.emissive[0] = colour->red;
-				a_in.emissive[1] = colour->green;
-				a_in.emissive[2] = colour->blue;
-			}
+			ReadEmissive(a_property.emittanceColor, a_in);
 		}
 
 		void ReadLightingInputs(const RE::BSLightingShaderProperty& a_property, LightingShadingInputs& a_in)
@@ -260,13 +255,7 @@ namespace SceneRenderer
 				in.materialAlpha = material->materialAlpha;
 				in.refractionPower = material->refractionPower;
 			}
-			if (const auto* colour = a_property.emissiveColor) {
-				in.hasEmissive = true;
-				in.emissiveKey = colour;
-				in.emissive[0] = colour->red;
-				in.emissive[1] = colour->green;
-				in.emissive[2] = colour->blue;
-			}
+			ReadEmissive(a_property.emissiveColor, in);
 		}
 	}
 
@@ -353,7 +342,7 @@ namespace SceneRenderer
 			const std::uint32_t end = first + a_layout.size[i];
 			if (!((a_variables >> i) & 1) || a_float < first || a_float >= end)
 				continue;
-			const auto offset = OffsetOf(a_table, i, a_firstVariable);
+			const auto offset = OffsetOf(a_table, a_variables, i, a_firstVariable);
 			return offset == ~0u ? ~0u : offset + (a_float - first);
 		}
 		return ~0u;
@@ -362,24 +351,18 @@ namespace SceneRenderer
 	std::size_t ConstantGroupSize(const StageLayout& a_layout, std::span<const std::uint8_t> a_table, std::uint64_t a_variables, std::uint32_t a_firstVariable)
 	{
 		std::size_t end = 0;
-		for (std::uint32_t i = 0; i < a_layout.count; ++i) {
-			if (!((a_variables >> i) & 1))
-				continue;
-			if (const auto offset = OffsetOf(a_table, i, a_firstVariable); offset != ~0u)
+		for (std::uint32_t i = 0; i < a_layout.count; ++i)
+			if (const auto offset = OffsetOf(a_table, a_variables, i, a_firstVariable); offset != ~0u)
 				end = std::max<std::size_t>(end, (offset + a_layout.size[i]) * 4);
-		}
 		return (end + 15) & ~std::size_t(15);
 	}
 
 	bool ConstantGroupServes(const StageLayout& a_layout, std::span<const std::uint8_t> a_packed, std::span<const std::uint8_t> a_read, std::uint64_t a_variables,
 		std::uint32_t a_firstVariable)
 	{
-		for (std::uint32_t i = 0; i < a_layout.count; ++i) {
-			if (!((a_variables >> i) & 1))
-				continue;
-			if (const auto offset = OffsetOf(a_read, i, a_firstVariable); offset != ~0u && OffsetOf(a_packed, i, a_firstVariable) != offset)
+		for (std::uint32_t i = 0; i < a_layout.count; ++i)
+			if (const auto offset = OffsetOf(a_read, a_variables, i, a_firstVariable); offset != ~0u && OffsetOf(a_packed, a_variables, i, a_firstVariable) != offset)
 				return false;
-		}
 		return true;
 	}
 
@@ -391,15 +374,12 @@ namespace SceneRenderer
 			return 0;
 		std::memset(a_out.data(), 0, size);
 		for (std::uint32_t i = 0; i < a_layout.count; ++i) {
-			if (!((a_variables >> i) & 1))
-				continue;
-			const auto offset = OffsetOf(a_table, i, a_firstVariable);
+			const auto offset = OffsetOf(a_table, a_variables, i, a_firstVariable);
 			if (offset == ~0u)
 				continue;
-			for (std::uint32_t c = 0; c < a_layout.size[i]; ++c) {
+			for (std::uint32_t c = 0; c < a_layout.size[i]; ++c)
 				if (a_block.Written(a_layout.offset[i] + c))
 					std::memcpy(a_out.data() + (offset + c) * 4, &a_block.floats[a_layout.offset[i] + c], 4);
-			}
 		}
 		return size;
 	}
