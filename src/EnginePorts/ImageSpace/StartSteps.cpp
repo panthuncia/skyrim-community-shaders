@@ -92,14 +92,12 @@ namespace RenderGraph::Engine::ImageSpace
 			for (std::uint32_t s = 0; s < a_key.slots; ++s) {
 				const auto out = DisplacementSlotTarget(s), in = DisplacementSlotTarget(s + 1);
 				StepDesc offset{ .name = fmt::format("water.texoffset.{}", s), .output = engine(out) };
-				offset.inputs[0] = engine(in);
-				offset.samplers[0] = kPoint;
+				offset.Read(0, engine(in), kPoint);
 				add(WorldScope::WaterDisplacement, E::ISWaterDisplacementTexOffset, Variant::Displacement(s), std::move(offset));
 				add(WorldScope::WaterDisplacement, E::ISWaterDisplacementWadingRipple, Variant::Displacement(s),
 					StepDesc{ .name = fmt::format("water.ripple.{}", s), .output = engine(out) });
 				StepDesc heightmap{ .name = fmt::format("water.heightmap.{}", s), .output = engine(out) };
-				heightmap.inputs[0] = engine(in);
-				heightmap.samplers[0] = kLinear;
+				heightmap.Read(0, engine(in), kLinear);
 				add(WorldScope::WaterDisplacement, E::ISWaterWadingHeightmap, Variant::Displacement(s), std::move(heightmap));
 			}
 			if (a_key.flowCopySize)

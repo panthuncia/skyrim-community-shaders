@@ -105,8 +105,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const HdrPlace kPlace{ .menu = true, .source = kSource, .final = kFinal };
 				{
 					StepDesc d{ .name = "hdr.downsample", .output = engine(T::kHDR_DOWNSAMPLE0) };
-					d.inputs[0] = display;
-					d.samplers[0] = kLinear;
+					d.Read(0, display, kLinear);
 					const auto step = *HdrStepOf(kPlace, E::ISHDRDownSample4, 0);
 					add(step.key.scope, step.key.effect, step.key.variant, std::move(d));
 				}
@@ -116,11 +115,9 @@ namespace RenderGraph::Engine::ImageSpace
 				for (const bool fade : { false, true })
 					for (std::uint16_t p = 0; p < 2; ++p) {
 						StepDesc d{ .name = fmt::format("tonemap{}.p{}", fade ? ".fade" : "", p), .output = interfaceTarget, .permutation = permutation };
-						d.inputs[0] = engine(T::kHDR_BLOOM);
+						d.Read(0, engine(T::kHDR_BLOOM), kLinear);
 						d.inputs[1] = display;
-						d.inputs[2] = engine(HdrLastTarget(levels, p));
-						d.samplers[0] = kLinear;
-						d.samplers[2] = kLinear;
+						d.Read(2, engine(HdrLastTarget(levels, p)), kLinear);
 						const auto step = *HdrStepOf(kPlace, fade ? E::ISHDRTonemapBlendCinematicFade : E::ISHDRTonemapBlendCinematic, p);
 						add(step.key.scope, step.key.effect, step.key.variant, std::move(d));
 					}

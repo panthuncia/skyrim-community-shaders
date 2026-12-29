@@ -87,6 +87,12 @@ namespace RenderGraph::Engine::ImageSpace
 		StepArea area = StepArea::Full;
 		std::uint32_t latched = 0;
 		std::uint32_t permutation = 0;  // Spec::permutation
+
+		void Read(std::size_t a_slot, const StepTexture& a_texture, StepSampler a_sampler)
+		{
+			inputs[a_slot] = a_texture;
+			samplers[a_slot] = a_sampler;
+		}
 	};
 
 	std::int32_t EffectIndexOf(Effects::ImageSpaceEffectEnum a_effect);

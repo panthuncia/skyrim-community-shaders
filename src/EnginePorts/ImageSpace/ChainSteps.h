@@ -167,21 +167,18 @@ namespace RenderGraph::Engine::ImageSpace
 		};
 		for (std::uint32_t level = 0; level + 1 < a_levels; ++level) {
 			StepDesc d{ .name = fmt::format("hdr.luminance{}", level), .output = engine(kFirstLevel + static_cast<std::int32_t>(level)) };
-			d.inputs[0] = engine(levelInput(level));
-			d.samplers[0] = level == 0 ? kLinear : kPoint;
+			d.Read(0, engine(levelInput(level)), level == 0 ? kLinear : kPoint);
 			a_add(step(levelEffect(level), 0, level), std::move(d));
 		}
 		if (HdrLevelsFit(a_levels)) {
 			const auto lastLevel = a_levels - 1;
 			for (std::uint16_t p = 0; p < 2; ++p) {
 				StepDesc l{ .name = fmt::format("hdr.luminance{}.p{}", lastLevel, p), .output = a_targets.adapted[p] };
-				l.inputs[0] = engine(levelInput(lastLevel));
-				l.samplers[0] = lastLevel == 0 ? kLinear : kPoint;
+				l.Read(0, engine(levelInput(lastLevel)), lastLevel == 0 ? kLinear : kPoint);
 				a_add(step(levelEffect(lastLevel), p, lastLevel), std::move(l));
 				StepDesc a{ .name = fmt::format("hdr.adapt.p{}", p), .output = a_targets.adapted[p] };
-				a.inputs[0] = engine(levelInput(lastLevel));
+				a.Read(0, engine(levelInput(lastLevel)), kLinear);
 				a.inputs[1] = a_targets.adapted[1 - p];
-				a.samplers[0] = kLinear;
 				a_add(step(E::ISHDRDownSample16LightAdapt, p, lastLevel), std::move(a));
 			}
 		}

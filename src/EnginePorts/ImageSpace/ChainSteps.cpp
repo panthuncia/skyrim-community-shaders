@@ -319,8 +319,7 @@ namespace RenderGraph::Engine::ImageSpace
 					// how many frames in a row their flare was seen.
 					for (std::uint16_t c = 0; c < 4; ++c) {
 						StepDesc v{ .name = fmt::format("lensflare.visibility.c{}", c), .output = Engine(T::kLENSFLAREVIS), .blend = PackBlend(0, 0, 5u + c, 0) };
-						v.inputs[0] = mainDepth;
-						v.samplers[0] = kPoint;
+						v.Read(0, mainDepth, kPoint);
 						Add(0, ChainGroup::kLensFlare, WorldScope::LensFlare, E::ISLensFlareVisibility, c, std::move(v));
 					}
 					// The sprite texture is clamped and trilinear (BSLensFlare's constructor). t1 is read by Load.
@@ -337,8 +336,7 @@ namespace RenderGraph::Engine::ImageSpace
 				// AE 107213, at the render size. t0 is the VL of the frame's parity.
 				for (std::uint16_t p = 0; p < 2; ++p) {
 					StepDesc d{ .name = fmt::format("composite.vl.p{}", p), .output = Engine(T::kMAIN), .blend = PackBlend(5, 0, 2, 0), .area = StepArea::Render };
-					d.inputs[0] = Engine(T::kIMAGESPACE_VOLUMETRIC_LIGHTING + p);
-					d.samplers[0] = kLinear;
+					d.Read(0, Engine(T::kIMAGESPACE_VOLUMETRIC_LIGHTING + p), kLinear);
 					Add(0, ChainGroup::kComposite, WorldScope::Composite, E::ISCompositeVolumetricLighting, p, std::move(d));
 				}
 			}
@@ -354,10 +352,8 @@ namespace RenderGraph::Engine::ImageSpace
 				if (key.refractionDirect) {
 					// Refraction writes every texel, so from kMAIN it needs no scratch target.
 					StepDesc d{ .name = "refraction.direct", .output = displayMain, .area = StepArea::Render };
-					d.inputs[0] = Engine(T::kMAIN);
-					d.samplers[0] = kLinear;
-					d.inputs[1] = Engine(T::kREFRACTION_NORMALS);
-					d.samplers[1] = kPoint;
+					d.Read(0, Engine(T::kMAIN), kLinear);
+					d.Read(1, Engine(T::kREFRACTION_NORMALS), kPoint);
 					Add(1, SlotGroup(Slot::kRefraction, false), WorldScope::PreSlot, E::ISRefraction, Variant::kRefractionDirect, std::move(d));
 				}
 				Single(1, Slot::kFxaa, false, E::ISFXAA, "fxaa", kLinear);
@@ -385,8 +381,7 @@ namespace RenderGraph::Engine::ImageSpace
 				// The luminance targets stay the engine's because DCLF's character light reads them.
 				{
 					StepDesc d{ .name = "hdr.downsample", .output = Engine(T::kHDR_DOWNSAMPLE0) };
-					d.inputs[0] = displayMain;
-					d.samplers[0] = kLinear;
+					d.Read(0, displayMain, kLinear);
 					Add(1, ChainGroup::kHdr, WorldScope::Hdr, E::ISHDRDownSample4, 0, std::move(d));
 				}
 				const auto levels = key.levels;
@@ -407,11 +402,9 @@ namespace RenderGraph::Engine::ImageSpace
 								StepDesc d{ .name = fmt::format("tonemap{}.p{}{}{}", fade ? ".fade" : "", p, routed ? ".taa" : "", posted ? ".posted" : ""),
 									.output = routed ? Scratch(true) : Engine(kFinal),
 									.area = StepArea::Render };
-								d.inputs[0] = Owned(chain.bloom);
+								d.Read(0, Owned(chain.bloom), kLinear);
 								d.inputs[1] = posted ? Owned(chain.posted) : displayMain;
-								d.inputs[2] = Owned(chain.adapt[p]);
-								d.samplers[0] = kLinear;
-								d.samplers[2] = kLinear;
+								d.Read(2, Owned(chain.adapt[p]), kLinear);
 								Add(2, fade ? ChainGroup::kTonemapFade : ChainGroup::kTonemap, WorldScope::Tonemap, fade ? E::ISHDRTonemapBlendCinematicFade : E::ISHDRTonemapBlendCinematic,
 									static_cast<std::uint16_t>(Variant::Tonemap(p) | (routed ? Variant::kTonemapRouted : 0) | (posted ? Variant::kTonemapPosted : 0)), std::move(d));
 								steps.back().route = routed ? ChainRoute::kRouted : ChainRoute::kDirect;
@@ -441,19 +434,15 @@ namespace RenderGraph::Engine::ImageSpace
 									.output = routed ? Engine(kFinal) : Scratch(true),
 									.output1 = Owned(chain.taaHistory[h]) };
 								d.inputs[0] = routed ? Scratch(true) : Engine(kFinal);
-								d.inputs[1] = Owned(chain.taaHistory[1 - h]);
+								d.Read(1, Owned(chain.taaHistory[1 - h]), kLinear);
 								d.inputs[2] = Engine(T::kMOTION_VECTOR);
 								d.inputs[3] = displayDepth;
-								d.inputs[4] = Engine(T::kTEMPORAL_AA_MASK);
-								d.inputs[5] = Engine(n ? T::kNORMAL_TAAMASK_SSRMASK_SWAP : T::kNORMAL_TAAMASK_SSRMASK);
-								d.samplers[1] = kLinear;
-								d.samplers[4] = kWrapPoint;
-								d.samplers[5] = kWrapPoint;
+								d.Read(4, Engine(T::kTEMPORAL_AA_MASK), kWrapPoint);
+								d.Read(5, Engine(n ? T::kNORMAL_TAAMASK_SSRMASK_SWAP : T::kNORMAL_TAAMASK_SSRMASK), kWrapPoint);
 								if (water) {
 									// At history parity h the engine writes kTEMPORAL_AA_WATER_1 + h and reads the other, wrapped and linear.
 									d.output2 = Owned(chain.taaWaterHistory[h]);
-									d.inputs[6] = Owned(chain.taaWaterHistory[1 - h]);
-									d.samplers[6] = { 3, 1 };
+									d.Read(6, Owned(chain.taaWaterHistory[1 - h]), { 3, 1 });
 								}
 								Add(2, ChainGroup::kTaa, WorldScope::Taa, water ? E::ISTemporalAA_Water : E::ISTemporalAA,
 									static_cast<std::uint16_t>(Variant::Taa(h, n) | (routed ? Variant::kTaaRouted : 0)), std::move(d), !routed);
@@ -546,11 +535,9 @@ namespace RenderGraph::Engine::ImageSpace
 				StepTexture a_second = {}, StepSampler a_secondSampler = {}, StepArea a_area = StepArea::Full)
 			{
 				StepDesc d{ .name = a_name, .output = Scratch(a_ldr), .area = a_area };
-				d.inputs[0] = Image(a_ldr);
-				d.samplers[0] = a_sampler;
+				d.Read(0, Image(a_ldr), a_sampler);
 				if (a_second) {
-					d.inputs[1] = a_second;
-					d.samplers[1] = a_secondSampler;
+					d.Read(1, a_second, a_secondSampler);
 				}
 				Add(a_part, SlotGroup(a_slot, a_ldr), a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, a_effect, 0, std::move(d), true);
 			}
@@ -573,8 +560,7 @@ namespace RenderGraph::Engine::ImageSpace
 				};
 				for (const bool routed : forms) {
 					StepDesc d{ .name = routed ? "dof.downsample.routed" : "dof.downsample", .output = Owned(chain.dofDown), .area = StepArea::Render };
-					d.inputs[0] = routed ? Scratch(true) : Image(a_ldr);
-					d.samplers[0] = kLinear;
+					d.Read(0, routed ? Scratch(true) : Image(a_ldr), kLinear);
 					addForm(E::ISHDRDownSample4, routed, std::move(d), false);
 				}
 				{
@@ -597,13 +583,11 @@ namespace RenderGraph::Engine::ImageSpace
 						.output = a_routed ? Image(a_ldr) : Scratch(a_ldr),
 						.area = StepArea::Render };
 					d.inputs[0] = a_routed ? Scratch(a_ldr) : Image(a_ldr);
-					d.inputs[1] = Owned(chain.dofDown);
+					d.Read(1, Owned(chain.dofDown), kLinear);
 					d.inputs[2] = displayDepth;
 					d.inputs[3] = farDepth;
-					d.samplers[1] = kLinear;
 					if (a_masked) {
-						d.inputs[4] = Engine(T::kUNDERWATER_MASK);
-						d.samplers[4] = kLinear;
+						d.Read(4, Engine(T::kUNDERWATER_MASK), kLinear);
 					}
 					addForm(a_effect, a_routed, std::move(d), !a_routed);
 				};
@@ -657,8 +641,7 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				{
 					StepDesc d{ .name = "fullblur.down", .output = Owned(chain.fullBlurDown) };
-					d.inputs[0] = Image(a_ldr);
-					d.samplers[0] = kLinear;
+					d.Read(0, Image(a_ldr), kLinear);
 					Inner(a_part, Slot::kFullScreenBlur, a_ldr, E::ISHDRDownSample4, 0, false, std::move(d));
 				}
 				for (std::uint32_t r = 0; r < 7; ++r) {
@@ -672,8 +655,7 @@ namespace RenderGraph::Engine::ImageSpace
 				for (const bool blended : { false, true }) {
 					// Below radius 1 the engine alpha blends (mode 1).
 					StepDesc d{ .name = fmt::format("fullblur.up{}", blended ? ".blend" : ""), .output = Image(a_ldr), .blend = PackBlend(blended ? 1 : 0, 0, 2, 0) };
-					d.inputs[0] = Owned(chain.fullBlurDown);
-					d.samplers[0] = kLinear;
+					d.Read(0, Owned(chain.fullBlurDown), kLinear);
 					Inner(a_part, Slot::kFullScreenBlur, a_ldr, E::ISHDRDownSample4, 1, blended, std::move(d));
 				}
 			}

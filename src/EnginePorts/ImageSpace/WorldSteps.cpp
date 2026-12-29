@@ -145,8 +145,7 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				for (std::uint16_t p = 0; p < 2; ++p) {
 					StepDesc d{ .name = fmt::format("ssr.downsample.n{}", p), .output = Owned(world.ssrMask), .area = StepArea::Render };
-					d.inputs[0] = Normals(p);
-					d.samplers[0] = { 4, 1 };
+					d.Read(0, Normals(p), { 4, 1 });
 					Add(WorldScope::Reflections, E::ISDownsampleIgnoreBrightest, Variant::Parity(p), std::move(d));
 				}
 				for (std::uint16_t v = 0; v < 3; ++v) {
@@ -155,10 +154,9 @@ namespace RenderGraph::Engine::ImageSpace
 					d.inputs[1] = Engine(T::kMAIN);
 					d.inputs[2] = mainDepth;
 					// The engine binds kMAIN_ONLY_ALPHA, which nothing draws into here.
-					d.inputs[3] = StepTexture::Engine(kDefaultTextureInput | 0);
+					d.Read(3, StepTexture::Engine(kDefaultTextureInput | 0), { 0, 1 });
 					d.inputs[4] = reflections;
 					d.samplers[1] = { 0, 1 };
-					d.samplers[3] = { 0, 1 };
 					d.permutation = key.ssr ? kSsrPermutation : 0u;
 					Add(WorldScope::Reflections, E::ISReflectionsRayTracing, v == 2 ? Variant::kRayMarchMask : Variant::Parity(v), std::move(d));
 				}
@@ -186,8 +184,7 @@ namespace RenderGraph::Engine::ImageSpace
 						if (contrast && level != build.contrastLevel)
 							continue;
 						StepDesc d{ .name = fmt::format("sao.minify{}{}", contrast ? ".contrast" : "", level), .output = Engine(T::kSAO_CAMERAZ, level) };
-						d.inputs[0] = Engine(T::kSAO_CAMERAZ, level - 1);
-						d.samplers[0] = { 0, static_cast<std::uint8_t>(level > 4 ? 1 : 0) };
+						d.Read(0, Engine(T::kSAO_CAMERAZ, level - 1), { 0, static_cast<std::uint8_t>(level > 4 ? 1 : 0) });
 						Add(WorldScope::Ssao, contrast ? E::ISMinifyContrast : E::ISMinify, static_cast<std::uint16_t>(level), std::move(d));
 					}
 				}
@@ -208,24 +205,20 @@ namespace RenderGraph::Engine::ImageSpace
 							d.inputs[0] = Engine(T::kSAO_CAMERAZ);
 							d.inputs[1] = Normals(p);
 							if (temporal)
-								d.inputs[2] = Owned(world.saoHistory[1 - h]);
-							d.inputs[3] = Engine(T::kMOTION_VECTOR);
+								d.Read(2, Owned(world.saoHistory[1 - h]), { 0, 1 });
+							d.Read(3, Engine(T::kMOTION_VECTOR), { 0, 1 });
 							d.samplers[0] = { 0, 2 };
 							d.samplers[1] = { 0, 1 };
-							d.samplers[2] = { 0, 1 };
-							d.samplers[3] = { 0, 1 };
 							Add(WorldScope::Ssao, temporal ? E::ISSAORawAO : E::ISSAORawAONoTemporal, Variant::SaoRawAo(p, h), std::move(d));
 						}
 				for (std::uint16_t h = 0; h < 2; ++h) {
 					StepDesc d{ .name = fmt::format("sao.blur.h{}", h), .output = Owned(world.saoTemp), .area = StepArea::Render };
-					d.inputs[0] = Owned(world.saoHistory[h]);
-					d.samplers[0] = { 0, 3 };
+					d.Read(0, Owned(world.saoHistory[h]), { 0, 3 });
 					Add(WorldScope::Ssao, E::ISSAOBlurH, Variant::SaoBlurH(h), std::move(d));
 				}
 				{
 					StepDesc d{ .name = "sao.blur.v", .output = Owned(world.sao), .area = StepArea::Render };
-					d.inputs[0] = Owned(world.saoTemp);
-					d.samplers[0] = { 0, 3 };
+					d.Read(0, Owned(world.saoTemp), { 0, 3 });
 					Add(WorldScope::Ssao, E::ISSAOBlurV, 0, std::move(d));
 				}
 			}
@@ -251,8 +244,7 @@ namespace RenderGraph::Engine::ImageSpace
 							d.inputs[2] = depthCopy;
 							d.inputs[3] = Normals(p);
 							// t4 and t5, the engine's kSNOW_SPECALPHA and kSHADOW_MASK, stay empty: the shader does not read them.
-							d.inputs[6] = Engine(blur ? T::kSSR : T::kSSR_RAW);
-							d.samplers[6] = { 0, 1 };
+							d.Read(6, Engine(blur ? T::kSSR : T::kSSR_RAW), { 0, 1 });
 							Add(WorldScope::SsaoComposite, kComposite[form], Variant::SaoComposite(form, blur != 0, p), std::move(d));
 						}
 			}
@@ -267,11 +259,10 @@ namespace RenderGraph::Engine::ImageSpace
 					for (std::uint16_t n = 0; n < 2; ++n) {
 						StepDesc d{ .name = fmt::format("water.blend.h{}.n{}", h, n), .output = Engine(T::kMAIN), .output1 = Engine(h ? T::kWATER_2 : T::kWATER_1), .area = StepArea::Render };
 						d.inputs[0] = Engine(T::kRAW_WATER);
-						d.inputs[1] = Engine(h ? T::kWATER_1 : T::kWATER_2);
+						d.Read(1, Engine(h ? T::kWATER_1 : T::kWATER_2), { 0, 1 });
 						d.inputs[2] = Engine(T::kMOTION_VECTOR);
 						d.inputs[3] = mainDepth;
 						d.inputs[4] = Normals(n);
-						d.samplers[1] = { 0, 1 };
 						Add(WorldScope::WaterBlend, E::ISWaterBlend, Variant::WaterBlend(h, n), std::move(d));
 					}
 			}
