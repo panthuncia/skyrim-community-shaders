@@ -6,7 +6,6 @@ namespace RenderGraph::Engine::Targets
 {
 	namespace
 	{
-
 		GraphResources::Export ExportsOf(std::uint32_t a_bindFlags)
 		{
 			auto exports = GraphResources::Export::SRV;
@@ -330,7 +329,7 @@ namespace RenderGraph::Engine::Targets
 		auto& state = Set();
 		if (!state.colours[kMain].known)
 			RenderGraph::Fatal("engine targets", "the engine's first set did not reach the create detours (kMAIN is unknown)");
-		g_framebufferFormat.store(static_cast<std::uint32_t>(SwapChainFormat()), std::memory_order_release);
+		g_framebufferFormat.store(static_cast<std::uint32_t>(Native::DeclaredBackBufferFormat()), std::memory_order_release);
 		// The engine makes kFRAMEBUFFER from the swap chain's buffer, not through the create detour. ColourShape gives its shape.
 		if (auto& framebuffer = state.colours[kFramebuffer]; !framebuffer.known) {
 			framebuffer.props = {};

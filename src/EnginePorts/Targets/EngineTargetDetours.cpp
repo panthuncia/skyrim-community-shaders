@@ -84,6 +84,4 @@ namespace RenderGraph::Engine::Targets
 		stl::detour_thunk<Create3DRenderTarget>(REL::RelocationID(75470, 77256));
 		stl::detour_thunk<CreateCubeMapRenderTarget>(REL::RelocationID(75471, 77257));
 	}
-
-	void OnEngineSet() { RaiseFromFields(); }
 }
