@@ -1138,6 +1138,8 @@ namespace SceneRenderer
 
 		bool Initialize();
 
+		bool CreateLayout(std::span<const rhi::LayoutBindingRange> a_ranges, const rhi::PushConstantRangeDesc (&a_push)[2], rhi::PipelineLayoutPtr& a_out,
+			std::string_view a_what);
 		bool CreateDrawSignatures();
 		bool CreateFoliageLayouts(std::span<const rhi::LayoutBindingRange> a_d3d12);
 

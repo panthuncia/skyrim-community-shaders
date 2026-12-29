@@ -52,6 +52,14 @@
 
 namespace SceneRenderer
 {
+	namespace
+	{
+		rhi::PushConstantRangeDesc PushRange(rhi::ShaderStage a_stages, std::uint32_t a_words, std::uint32_t a_binding)
+		{
+			return { .visibility = a_stages, .num32BitValues = a_words, .set = 0, .binding = a_binding };
+		}
+	}
+
 	DrawPipelines::Impl::EngineState DrawPipelines::Impl::ReadEngineState(std::uint32_t a_stateBits, std::string& a_error)
 	{
 		EngineState state{};
@@ -121,18 +129,8 @@ namespace SceneRenderer
 			logger::warn("[DCLF] Counted indirect draws unavailable (drawIndirectCount): every cell draws CPU-driven");
 		// On descriptor buffers BasicRHI pushes only the device's push constant size (128 to 256 B) and spills the rest to memory. The draw's 96 B are
 		// declared first so they stay pushed at 128 B.
-		constexpr std::uint32_t kPushBytes = 4 * (kDrawPushWords + kFramePushWords);
-
-		rhi::PushConstantRangeDesc drawPush{};
-		drawPush.visibility = rhi::ShaderStage::AllGraphics;
-		drawPush.num32BitValues = kDrawPushWords;
-		drawPush.set = 0;
-		drawPush.binding = kRecordAddressBinding;
-		rhi::PushConstantRangeDesc pushConstants[2] = { drawPush, {} };
-		pushConstants[1].visibility = rhi::ShaderStage::AllGraphics;
-		pushConstants[1].num32BitValues = kFramePushWords;
-		pushConstants[1].set = 0;
-		pushConstants[1].binding = kFramePushBinding;
+		const auto draw = PushRange(rhi::ShaderStage::AllGraphics, kDrawPushWords, kRecordAddressBinding);
+		const rhi::PushConstantRangeDesc pushConstants[2] = { draw, PushRange(rhi::ShaderStage::AllGraphics, kFramePushWords, kFramePushBinding) };
 
 		// D3D12's pulled builds read everything but the pass-wide blocks themselves (FrameSource). Those are one table, register(b<ordinal>, space9),
 		// with the frame record after them (Common/DCLFFrameRecord.hlsli), and the frame textures another, register(t<n>, space11).
@@ -143,53 +141,38 @@ namespace SceneRenderer
 			d3d12Ranges.push_back(BoundRowsRange());
 		const auto mainRanges = d3d12 ? d3d12Ranges : MainLayoutRanges(false);
 		const auto zRanges = d3d12 ? d3d12Ranges : MainLayoutRanges(true);
-		// No input assembler, since every vertex stage pulls its attributes.
-		const rhi::PipelineLayoutDesc desc{ .ranges = rhi::Span<rhi::LayoutBindingRange>{ mainRanges.data(), static_cast<std::uint32_t>(mainRanges.size()) },
-			.pushConstants = { pushConstants, 2u },
-			.staticSamplers = {},
-			.flags = rhi::PF_None };
 		logger::info("[DCLF] main layout: {} ranges, {} frame push words", mainRanges.size(), kFramePushWords);
-		if (device.CreatePipelineLayout(desc, layout) != rhi::Result::Ok) {
-			supported = false;
-			logger::error("[DCLF] Indirect pipelines unavailable: could not create the indirect draw pipeline layout ({} push data bytes)", kPushBytes);
+		if (!CreateLayout(mainRanges, pushConstants, layout, "the indirect draw pipeline layout"))
 			return false;
-		}
-		const rhi::PipelineLayoutDesc zDesc{ .ranges = rhi::Span<rhi::LayoutBindingRange>{ zRanges.data(), static_cast<std::uint32_t>(zRanges.size()) },
-			.pushConstants = { pushConstants, 2u },
-			.staticSamplers = {},
-			.flags = rhi::PF_None };
-		if (device.CreatePipelineLayout(zDesc, zLayout) != rhi::Result::Ok) {
-			supported = false;
-			logger::error("[DCLF] Indirect pipelines unavailable: could not create the Z-prepass's pipeline layout ({} push data bytes)", kPushBytes);
+		if (!CreateLayout(zRanges, pushConstants, zLayout, "the Z-prepass's pipeline layout"))
 			return false;
-		}
 		if (FoliageVisibility::Supported() && !CreateFoliageLayouts(d3d12Ranges))
 			return false;
 		// The shadow views' draw words name the material row, the view's words the rest.
-		rhi::PushConstantRangeDesc shadowPush[2] = { drawPush, pushConstants[1] };
-		shadowPush[1].num32BitValues = kShadowPushWords;
+		const rhi::PushConstantRangeDesc shadowPush[2] = { draw, PushRange(rhi::ShaderStage::AllGraphics, kShadowPushWords, kFramePushBinding) };
 		const auto shadowRanges = d3d12 ? std::vector<rhi::LayoutBindingRange>{} : ShadowLayoutRanges();
-		const rhi::PipelineLayoutDesc shadowDesc{ .ranges = rhi::Span<rhi::LayoutBindingRange>{ shadowRanges.data(), static_cast<std::uint32_t>(shadowRanges.size()) },
-			.pushConstants = { shadowPush, 2u },
+		return CreateLayout(shadowRanges, shadowPush, shadowLayout, "the shadow views' pipeline layout") && CreateDrawSignatures();
+	}
+
+	bool DrawPipelines::Impl::CreateLayout(std::span<const rhi::LayoutBindingRange> a_ranges, const rhi::PushConstantRangeDesc (&a_push)[2], rhi::PipelineLayoutPtr& a_out,
+		std::string_view a_what)
+	{
+		// No input assembler, since every vertex stage pulls its attributes.
+		const rhi::PipelineLayoutDesc desc{ .ranges = { a_ranges.data(), static_cast<std::uint32_t>(a_ranges.size()) },
+			.pushConstants = { a_push, 2u },
 			.staticSamplers = {},
 			.flags = rhi::PF_None };
-		if (device.CreatePipelineLayout(shadowDesc, shadowLayout) != rhi::Result::Ok) {
-			supported = false;
-			logger::error("[DCLF] Indirect pipelines unavailable: could not create the shadow views' pipeline layout ({} push data bytes)", 4 * (kDrawPushWords + kShadowPushWords));
-			return false;
-		}
-		return CreateDrawSignatures();
+		if (device.CreatePipelineLayout(desc, a_out) == rhi::Result::Ok)
+			return true;
+		supported = false;
+		logger::error("[DCLF] Indirect pipelines unavailable: could not create {} ({} push data bytes)", a_what, 4 * (a_push[0].num32BitValues + a_push[1].num32BitValues));
+		return false;
 	}
 
 	bool DrawPipelines::Impl::CreateFoliageLayouts(std::span<const rhi::LayoutBindingRange> a_d3d12)
 	{
-		rhi::PushConstantRangeDesc push[2]{};
-		for (auto& range : push)
-			range.visibility = rhi::ShaderStage::Compute;
-		push[0].num32BitValues = kDrawPushWords;
-		push[0].binding = kRecordAddressBinding;
-		push[1].num32BitValues = kFramePushWords;
-		push[1].binding = kFramePushBinding;
+		const rhi::PushConstantRangeDesc push[2] = { PushRange(rhi::ShaderStage::Compute, kDrawPushWords, kRecordAddressBinding),
+			PushRange(rhi::ShaderStage::Compute, kFramePushWords, kFramePushBinding) };
 		for (const bool light : { false, true }) {
 			std::vector<rhi::LayoutBindingRange> ranges;
 			if (d3d12) {
@@ -200,86 +183,53 @@ namespace SceneRenderer
 			} else {
 				ranges = ComputeLayoutRanges(light ? rhi::ShaderStage::Pixel : rhi::ShaderStage::Vertex);
 			}
-			const rhi::PipelineLayoutDesc desc{ .ranges = rhi::Span<rhi::LayoutBindingRange>{ ranges.data(), static_cast<std::uint32_t>(ranges.size()) },
-				.pushConstants = { push, 2u },
-				.staticSamplers = {},
-				.flags = rhi::PF_None };
-			if (device.CreatePipelineLayout(desc, light ? foliageLightLayout : foliagePoseLayout) != rhi::Result::Ok) {
-				supported = false;
-				logger::error("[DCLF] Indirect pipelines unavailable: could not create the foliage {} layout", light ? "lighting" : "pose");
+			if (!CreateLayout(ranges, push, light ? foliageLightLayout : foliagePoseLayout, light ? "the foliage lighting layout" : "the foliage pose layout"))
 				return false;
-			}
 		}
 		return true;
 	}
 
 	bool DrawPipelines::Impl::CreateDrawSignatures()
 	{
-		rhi::IndirectArg draw{};
-		draw.kind = rhi::IndirectArgKind::DrawIndexed;
-		rhi::CommandSignatureDesc drawDesc{};
-		drawDesc.args = { &draw, 1 };
-		drawDesc.byteStride = sizeof(DrawSequence);
 		// D3D12's SV_InstanceID does not count the first instance. Below Shader Model 6.8 each plain draw also writes it into a push word the pulled
 		// stages add. With 6.8 the stages add SV_StartInstanceLocation.
 		rhi::IndirectArg instanceDraw[2]{};
 		instanceDraw[0].kind = rhi::IndirectArgKind::Constant;
 		instanceDraw[0].u.rootConstants = { 0, kDrawPushInstance, 1 };
 		instanceDraw[1].kind = rhi::IndirectArgKind::DrawIndexed;
-		rhi::CommandSignatureDesc refractionDrawDesc = drawDesc;
-		if (instanceWord)
-			refractionDrawDesc.args = { instanceDraw, 2 };
-		if (device.CreateCommandSignature(refractionDrawDesc, ShadowLayout(), shadowDrawSignature) != rhi::Result::Ok) {
+		const auto create = [&](std::span<const rhi::IndirectArg> a_args, std::uint32_t a_stride, rhi::PipelineLayoutHandle a_layout, rhi::CommandSignaturePtr& a_out) {
+			rhi::CommandSignatureDesc desc{};
+			desc.args = { a_args.data(), static_cast<std::uint32_t>(a_args.size()) };
+			desc.byteStride = a_stride;
+			return device.CreateCommandSignature(desc, a_layout, a_out) == rhi::Result::Ok;
+		};
+		const auto fail = [&](std::string_view a_what) {
 			supported = false;
-			logger::error("[DCLF] Could not create the refraction's draw signature");
+			logger::error("[DCLF] Could not create {}", a_what);
 			return false;
-		}
+		};
+		const auto indexedDraw = instanceWord ? std::span<const rhi::IndirectArg>(instanceDraw) : std::span<const rhi::IndirectArg>(instanceDraw).last(1);
+		const auto zLayoutHandle = zLayout->GetHandle();
+		if (!create(indexedDraw, sizeof(DrawSequence), ShadowLayout(), shadowDrawSignature))
+			return fail("the refraction's draw signature");
 		// A shadow view's draw is its first instance, then its arguments. Only the instance word signature reads the first.
-		rhi::CommandSignatureDesc shadowViewDrawDesc = drawDesc;
-		shadowViewDrawDesc.byteStride = Draws::kShadowDrawBytes;
-		if (instanceWord)
-			shadowViewDrawDesc.args = { instanceDraw, 2 };
-		if (device.CreateCommandSignature(shadowViewDrawDesc, ShadowLayout(), shadowViewDrawSignature) != rhi::Result::Ok) {
-			supported = false;
-			logger::error("[DCLF] Could not create the shadow views' draw signature");
-			return false;
-		}
-		rhi::CommandSignatureDesc zDrawDesc = drawDesc;
-		if (instanceWord)
-			zDrawDesc.args = { instanceDraw, 2 };
-		if (device.CreateCommandSignature(zDrawDesc, zLayout->GetHandle(), zDrawSignature) != rhi::Result::Ok) {
-			supported = false;
-			logger::error("[DCLF] Could not create the Z-prepass's draw signature");
-			return false;
-		}
-		if (::RenderGraph::Backend::BoundDrawRows()) {
-			const auto rowsDraw = BoundRowsDrawArguments();
-			rhi::CommandSignatureDesc rowsDrawDesc = drawDesc;
-			rowsDrawDesc.args = { rowsDraw.data(), static_cast<std::uint32_t>(rowsDraw.size()) };
-			if (device.CreateCommandSignature(rowsDrawDesc, zLayout->GetHandle(), boundRowsDrawSignature) != rhi::Result::Ok) {
-				supported = false;
-				logger::error("[DCLF] Could not create the colour draws' signature");
-				return false;
-			}
-		}
+		if (!create(indexedDraw, Draws::kShadowDrawBytes, ShadowLayout(), shadowViewDrawSignature))
+			return fail("the shadow views' draw signature");
+		if (!create(indexedDraw, sizeof(DrawSequence), zLayoutHandle, zDrawSignature))
+			return fail("the Z-prepass's draw signature");
+		if (::RenderGraph::Backend::BoundDrawRows() && !create(BoundRowsDrawArguments(), sizeof(DrawSequence), zLayoutHandle, boundRowsDrawSignature))
+			return fail("the colour draws' signature");
 		// Every slot's, because this may run before InstallFeatures resolves them.
 		rhi::IndirectArg familyDraw{};
 		familyDraw.kind = rhi::IndirectArgKind::Draw;
-		rhi::CommandSignatureDesc familyDesc{};
-		familyDesc.args = { &familyDraw, 1 };
-		familyDesc.byteStride = 4 * sizeof(std::uint32_t);
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
-			if (device.CreateCommandSignature(familyDesc, zLayout->GetHandle(), familySignatures[f]) != rhi::Result::Ok) {
+			if (!create({ &familyDraw, 1 }, 4 * sizeof(std::uint32_t), zLayoutHandle, familySignatures[f])) {
 				const auto& family = Extensions::DrawFamilies()[f];
 				logger::warn("[DCLF] Could not create {}'s draw signature; it {}", family.taken ? std::string_view(family.label) : std::string_view("a draw family"),
 					LeftOutPhrase(false));
 			}
 		// The first instance word, then the indexed draw. Without the instance word signature the draw starts past the word.
-		rhi::CommandSignatureDesc instanceIndexedFamilyDesc = drawDesc;
-		instanceIndexedFamilyDesc.byteStride = 6 * sizeof(std::uint32_t);
-		if (instanceWord)
-			instanceIndexedFamilyDesc.args = { instanceDraw, 2 };
-		if (device.CreateCommandSignature(instanceIndexedFamilyDesc, zLayout->GetHandle(), familyInstanceWordIndexedSignature) != rhi::Result::Ok)
+		if (!create(indexedDraw, 6 * sizeof(std::uint32_t), zLayoutHandle, familyInstanceWordIndexedSignature))
 			logger::warn("[DCLF] Could not create the draw families' indexed first instance word signature; the families that draw with it {}", LeftOutPhrase(true));
 		return true;
 	}
