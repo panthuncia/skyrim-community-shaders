@@ -3,9 +3,6 @@
 // The height maps that Terrain Helper keeps beside a landscape material. Its SetupMaterial hook binds them at t92-t97 with a bit per layer
 // in the permutation. Here both go into the material's row, which the terrain virtual texture's bakes draw from too.
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/Api/Feature.h"
-
 #include <array>
 #include <cstdint>
 

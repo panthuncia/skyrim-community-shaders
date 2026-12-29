@@ -18,8 +18,6 @@ struct ID3D11ShaderResourceView;
 namespace DCLF::Integrations::AdvancedSkin
 {
 	inline constexpr std::uint32_t kSkinPerGeometryRegister = 7;
-	// DCLFSkinMaterials in Skin.hlsli.
-	inline constexpr std::uint32_t kMaterialTableRegister = 38;
 	// In the order of a row's descriptors.
 	inline constexpr std::array<std::uint32_t, 3> kMaterialTextureRegisters{ 71, 74, 72 };
 

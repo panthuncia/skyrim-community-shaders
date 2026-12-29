@@ -21,8 +21,6 @@ namespace DCLF::Integrations::LightLimitFix
 {
 	namespace
 	{
-		constexpr std::uint32_t kStrictLightDataRegister = 3;
-
 		bool Loaded()
 		{
 			return globals::features::lightLimitFix.loaded;
@@ -70,13 +68,13 @@ namespace DCLF::Integrations::LightLimitFix
 		{
 			// While loaded, its clusters light the effects and its rooms key the room index.
 			const auto loaded = a_context.RegisterClassifyInput({ .name = "light limit fix", .sample = &Loaded });
-			a_context.RegisterAncestorValue({ .name = "Light Limit Fix's room index", .recordWord = kRoomRecordWord, .none = kNoRoom, .ancestorRtti = { &RoomRtti, &PortalRtti }, .whileOn = loaded, .generation = &RoomMapGeneration, .fill = &RoomMap });
-			a_context.RegisterFrameGraphBuffers({ .name = "light limit fix", .firstRegister = kLightsRegister, .resources = { LightCulling::kLightsId, LightCulling::kLightIndexListId, LightCulling::kLightGridId }, .indices = &GraphBufferIndices });
+			a_context.RegisterAncestorValue({ .name = "Light Limit Fix's room index", .recordWord = kRoomRecordWord, .none = -1, .ancestorRtti = { &RoomRtti, &PortalRtti }, .whileOn = loaded, .generation = &RoomMapGeneration, .fill = &RoomMap });
+			a_context.RegisterFrameGraphBuffers({ .name = "light limit fix", .firstRegister = 35, .resources = { LightCulling::kLightsId, LightCulling::kLightIndexListId, LightCulling::kLightGridId }, .indices = &GraphBufferIndices });
 			// EarlyPrepass updates the local shadow cache after the reflection's faces, which read null.
-			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow data", .textureRegister = kLocalShadowDataRegister, .graphResources = { LocalShadowsPasses::kDataId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kDataId>, .declared = org::runtime::NullViewKind::StructuredBuffer });
-			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = kLocalShadowMapsRegister, .graphResources = { LocalShadowsPasses::kCacheId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kCacheId>, .declared = org::runtime::NullViewKind::Texture2DArray });
+			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow data", .textureRegister = 102, .graphResources = { LocalShadowsPasses::kDataId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kDataId>, .declared = org::runtime::NullViewKind::StructuredBuffer });
+			a_context.RegisterFrameTexture({ .name = "light limit fix local shadow maps", .textureRegister = 103, .graphResources = { LocalShadowsPasses::kCacheId }, .graphId = &LocalShadowsId<LocalShadowsPasses::kCacheId>, .declared = org::runtime::NullViewKind::Texture2DArray });
 			ParticleSprites::Install(a_context);
-			a_context.DeclarePerDrawBuffer({ .name = "StrictLightData", .stage = Api::ShaderStage::Pixel, .constantRegister = kStrictLightDataRegister });
+			a_context.DeclarePerDrawBuffer({ .name = "StrictLightData", .stage = Api::ShaderStage::Pixel, .constantRegister = 3 });
 		}
 	}
 

@@ -2,7 +2,6 @@
 
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/StormReplacement.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/PhysicalSky.h"
 #include "Globals.h"
 #include "RenderGraph/Async/EventQueue.h"

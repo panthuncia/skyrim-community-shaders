@@ -3,9 +3,6 @@
 // Terrain Variation on meshes that share a texture with the landscape. The shader reads the menu's Enable Mesh Support beside the record's
 // flag, so toggling the setting changes no object. Terrain itself needs nothing per object.
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/Api/Feature.h"
-
 #include <cstdint>
 
 namespace DCLF::Integrations::TerrainVariation

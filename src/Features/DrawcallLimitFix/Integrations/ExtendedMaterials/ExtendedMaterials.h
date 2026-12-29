@@ -11,13 +11,6 @@
 
 namespace DCLF::Integrations::ExtendedMaterials
 {
-	// The terrain virtual texture's registers (ExtendedMaterialsTerrainVT.hlsli, ExtendedMaterialsLodTerrain.hlsli).
-	inline constexpr std::uint32_t kPageTableRegister = 23;
-	inline constexpr std::uint32_t kLodDataRegister = 27;
-	inline constexpr std::uint32_t kPoolRegister = 32;
-	inline constexpr std::uint32_t kAlbedoRegister = 57;
-	inline constexpr std::uint32_t kHeightRegister = 68;
-	inline constexpr std::uint32_t kLodConstantsRegister = 33;
 	// The bake faces' ForwardPipelineKey bit. Core's are 1 and 2, first person's 4.
 	inline constexpr std::uint32_t kForwardKeyTerrainBake = 8;
 	/** @brief An object that does not fade into the ground: actors, loose items and meshes that opt out. */

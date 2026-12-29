@@ -27,7 +27,6 @@
 
 #include <winrt/base.h>
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/Skin.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
@@ -570,7 +569,7 @@ namespace DCLF::Integrations::AdvancedSkin
 	{
 		materialPool = a_context.RegisterFrameRowSet(
 			{ .name = "skin-materials", .stride = sizeof(MaterialRow), .kick = &KickMaterials, .sample = &SampleMaterials, .send = &SendMaterials, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; }, .postRows = [] { return materialRows.load(std::memory_order_acquire); } });
-		a_context.RegisterFrameBinding({ .name = "skin materials SRV", .textureRegister = kMaterialTableRegister, .select = &SelectMaterialTable });
+		a_context.RegisterFrameBinding({ .name = "skin materials SRV", .textureRegister = 38, .select = &SelectMaterialTable });
 		// Actor-owned surfaces only. A skin surface no actor owns keeps row 0 (skin off).
 		a_context.RegisterShadingField({ .name = "skin material", .field = Api::ShadingRowField::SkinMaterial, .members = Api::EntryClass::ActorOwned, .membership = &MaterialMembership, .capture = &CaptureMaterials, .rowsOf = materialPool, .rowWord = 0 });
 		// DCLF's draws take SkinPerGeometry from the shading row and the material table instead.

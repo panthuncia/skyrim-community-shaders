@@ -3,7 +3,6 @@
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/ParticleLightSprites.h"
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectConstants.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LightLimitFix.h"
 #include "Features/LightLimitFix/SpriteLights.h"
 #include "SceneRenderer/Api/EntryRanges.h"

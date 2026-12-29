@@ -53,7 +53,7 @@ namespace DCLF::Integrations::TerrainBlending
 			// the mask holds their own depth and their alpha is 1.
 			a_context.RegisterHeldGroup({ .heldWhile = defers, .slot = kTerrainRange, .name = "terrain", .order = 2, .propertyFlags = static_cast<std::uint64_t>(Flag::kMultiTextureLandscape) });
 			a_context.RegisterHeldGroup({ .heldWhile = defers, .slot = kNoBlendRange, .name = "terrain-no-blend", .order = 3, .propertyFlags = static_cast<std::uint64_t>(Flag::kNoTransparencyMultiSample) });
-			a_context.RegisterFrameTexture({ .name = "terrain blending mask", .textureRegister = kMaskRegister, .graphResources = { ::TerrainBlendingPasses::kMaskId }, .graphId = &MaskId });
+			a_context.RegisterFrameTexture({ .name = "terrain blending mask", .textureRegister = 55, .graphResources = { ::TerrainBlendingPasses::kMaskId }, .graphId = &MaskId });
 			// The near blocks are drawn twice in the depth segment: into the terrain depth and, offset, into the main depth.
 			a_context.RegisterNearTwin({ .name = "Terrain Blending's terrain depth",
 				.resource = "cs.dclf.terrain-blending-depth",

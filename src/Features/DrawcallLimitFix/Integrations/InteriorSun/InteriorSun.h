@@ -3,9 +3,6 @@
 // The sun through mapped interior windows (InteriorSunWindows.json) and through holes in the room's shell (Openings.h). A window pane is
 // a Lighting object whose diffuse texture has a rule and whose mesh passes the rule's mesh lists.
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/Api/Feature.h"
-
 #include <cstdint>
 
 namespace DCLF::Integrations::InteriorSun

@@ -12,7 +12,6 @@
 #include <cstring>
 #include <utility>
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 #include "ShaderCache.h"
 #include "TruePBR.h"

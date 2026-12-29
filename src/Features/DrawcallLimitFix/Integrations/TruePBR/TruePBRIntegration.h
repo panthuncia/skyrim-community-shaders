@@ -18,10 +18,6 @@ namespace DCLF::Integrations::TruePBR
 {
 	// The landscape's displacement (t80-t85) and RMAOS (t86-t91) layers. In static storage, as the contributor needs.
 	inline constexpr std::array<std::uint32_t, 12> kTextureRegisters{ 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91 };
-	// t20: the glints noise.
-	inline constexpr std::uint32_t kGlintsNoiseRegister = 20;
-	// The material objects' values for hybrid passes (Lighting.hlsl, DCLFMaterialObjects).
-	inline constexpr std::uint32_t kMaterialObjectsRegister = 28;
 	// The Lighting property record's bits. The material's glint is enabled, or its projected material's.
 	inline constexpr std::uint16_t kGlints = 1u << 0;
 	// The property is PBR, and its material is the object or the landscape class.
