@@ -591,6 +591,16 @@ void PerformanceOverlay::DrawFrameTiming(float a_width)
 	ImGui::EndTable();
 }
 
+/** @brief A history as a line graph from zero to a_top, with a_text over it. */
+static void PlotHistory(const char* a_id, const ImVec4& a_color, const CircularBuffer<float>& a_history, const std::string& a_text, float a_top, float a_width, float a_textSize)
+{
+	const auto data = a_history.GetData();
+	ImGui::PushStyleColor(ImGuiCol_PlotLines, a_color);
+	ImGui::PlotLines(a_id, data.data(), static_cast<int>(data.size()), static_cast<int>(a_history.GetHeadIdx()), a_text.c_str(), 0.0f, a_top,
+		ImVec2(a_width, 50.0f * Util::GetUIScale() * a_textSize));
+	ImGui::PopStyleColor();
+}
+
 void PerformanceOverlay::DrawUpdateGraph(float a_width)
 {
 	auto* i18n = I18n::GetSingleton();
@@ -598,15 +608,7 @@ void PerformanceOverlay::DrawUpdateGraph(float a_width)
 		{ { "rate", std::format("{:.0f}", state.avgUpdates) }, { "low", std::format("{:.0f}", state.low1PctUpdates) },
 			{ "ms", std::format("{:.1f}", state.avgUpdates > 0.0f ? 1000.0f / state.avgUpdates : 0.0f) } },
 		"Updates   {rate}/s   {low} (1%L)   {ms} ms");
-	ImGui::PushStyleColor(ImGuiCol_PlotLines, ImVec4(1.0f, 0.6f, 0.1f, 1.0f));
-	ImGui::PlotLines("##updatetime",
-		state.updateTimeHistory.GetData().data(),
-		static_cast<int>(state.updateTimeHistory.GetData().size()),
-		static_cast<int>(state.updateTimeHistory.GetHeadIdx()),
-		text.c_str(),
-		0.0f, state.updateGraphMax,
-		ImVec2(a_width, 50.0f * Util::GetUIScale() * settings.TextSize));
-	ImGui::PopStyleColor();
+	PlotHistory("##updatetime", ImVec4(1.0f, 0.6f, 0.1f, 1.0f), state.updateTimeHistory, text, state.updateGraphMax, a_width, settings.TextSize);
 }
 
 void PerformanceOverlay::DrawInputGraph(float a_width)
@@ -616,15 +618,7 @@ void PerformanceOverlay::DrawInputGraph(float a_width)
 	std::string text = i18n->Format(TKEY("input_graph"), { { "rate", std::format("{:.0f}", r.mousePerS) } }, "Mouse input   {rate}/s");
 	if (r.padPerS > 0.0f)
 		text += i18n->Format(TKEY("input_graph_pad"), { { "rate", std::format("{:.0f}", r.padPerS) } }, "   pad {rate}/s");
-	ImGui::PushStyleColor(ImGuiCol_PlotLines, ImVec4(0.8f, 0.4f, 1.0f, 1.0f));
-	ImGui::PlotLines("##inputrate",
-		state.inputRateHistory.GetData().data(),
-		static_cast<int>(state.inputRateHistory.GetData().size()),
-		static_cast<int>(state.inputRateHistory.GetHeadIdx()),
-		text.c_str(),
-		0.0f, state.inputGraphMax,
-		ImVec2(a_width, 50.0f * Util::GetUIScale() * settings.TextSize));
-	ImGui::PopStyleColor();
+	PlotHistory("##inputrate", ImVec4(0.8f, 0.4f, 1.0f, 1.0f), state.inputRateHistory, text, state.inputGraphMax, a_width, settings.TextSize);
 }
 
 // ============================================================================
@@ -1660,6 +1654,12 @@ void PerformanceOverlay::UpdateMetrics()
 		const bool fsrOwnsPresent = streamline->IsFSRFGPresentOwner();
 		const uint64_t presented = fsrOwnsPresent ? streamline->GetTotalPresentedFrames() : 0u;
 		double presents = 0.0;  // this frame's share of the readouts' window
+		const auto useMultiplier = [&] {
+			const float multiplier = static_cast<float>(std::max(streamline->GetFrameGenerationMultiplier(), 2u));
+			state.postFGFrameTimeMs = state.frameTimeMs / multiplier;
+			state.postFGFps = state.fps * multiplier;
+			presents = static_cast<double>(intervalCount) * multiplier;
+		};
 		if (fsrOwnsPresent) {
 			// The counter stays at zero until sl.fsr_g's present loop publishes it, and stands still while the game is paused or a menu is
 			// up. Per frame, not averaged, so the True graph compares with the Render graph.
@@ -1674,20 +1674,12 @@ void PerformanceOverlay::UpdateMetrics()
 				} else if (state.postFGFrameTimeMs <= 0.0f ||
 						   (state.presentedStalledSeconds += deltaTime) > 0.5f) {
 					// Not published yet, or frozen by a swapchain recreate (a vsync toggle, an FG method switch).
-					const float fsrMultiplier = static_cast<float>(
-						std::max(streamline->GetFrameGenerationMultiplier(), 2u));
-					state.postFGFps = state.fps * fsrMultiplier;
-					state.postFGFrameTimeMs = state.frameTimeMs / fsrMultiplier;
-					presents = static_cast<double>(intervalCount) * fsrMultiplier;
+					useMultiplier();
 				}
 			}
 		} else {
 			// DLSS-G publishes no such counter.
-			const uint32_t rawMultiplier = streamline->GetFrameGenerationMultiplier();
-			const float multiplier = static_cast<float>(std::max(rawMultiplier, 2u));
-			state.postFGFrameTimeMs = state.frameTimeMs / multiplier;
-			state.postFGFps = state.fps * multiplier;
-			presents = static_cast<double>(intervalCount) * multiplier;
+			useMultiplier();
 		}
 		state.window.postFGMs += deltaTime * 1000.0;
 		state.window.postFGPresents += presents;
