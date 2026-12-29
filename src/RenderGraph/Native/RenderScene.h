@@ -16,7 +16,6 @@ namespace Snapshot
 struct LightLimitFixLights;
 
 /**
-/**
 * @brief CS's driver of the world frame. Main::DrawFrame's calls of Main::RenderScene go to it: the world's (SE 35556 +0x2DC,
 * AE 36555 +0x4C8), and the one that draws a freezing menu's background into kMENUBG (SE 35558 +0x78, AE 36555 +0x284). Neither
 * Main::RenderScene (SE 35559, AE 36558) nor Main::RenderPlayerView (SE 35560, AE 36559) is entered.

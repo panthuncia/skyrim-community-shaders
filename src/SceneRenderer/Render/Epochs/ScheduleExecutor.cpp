@@ -311,7 +311,7 @@ namespace SceneRenderer::Draws
 					if (found == named.end() || std::count(named.begin(), named.end(), stage) != 1)
 						::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("the schedule names view set {}'s stage {} not exactly once, or out of the order its pipeline "
 																			   "gives",
-																	   entry.name, stage));
+																	   entry.shape.name, stage));
 					from = static_cast<std::size_t>(found - named.begin()) + 1;
 				}
 			}
