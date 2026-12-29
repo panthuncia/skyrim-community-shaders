@@ -55,7 +55,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::optional<WorldKey> WorldKeyOf(const Values& a_values)
 		{
 			const auto shape = ReadyShape(a_values);
-			if (!shape || !IS().on)
+			if (!shape)
 				return std::nullopt;
 			// The setting counts only while Dynamic Cubemaps is loaded.
 			const auto& dynamicCubemaps = globals::features::dynamicCubemaps;

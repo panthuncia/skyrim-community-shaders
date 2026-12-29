@@ -47,7 +47,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::optional<MenuKey> MenuKeyOf(const Values& a_values)
 		{
 			const auto shape = ReadyShape(a_values);
-			if (!shape || !IS().on)
+			if (!shape)
 				return std::nullopt;
 			return MenuKey{ a_values.Get(Frame::Vars::DisplaySize()), shape->luminanceLevels, shape->effects, shape->states,
 				Engine::UiTargets::With(a_values.Get(Frame::Vars::HdrEnabled())).hdr };
@@ -95,51 +95,44 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto interfaceTarget = engine(a_hdr ? kHdrUiOutput : kFinal);
 			const std::uint32_t permutation = a_hdr ? kHdrUiPermutation : 0u;
 			const auto display = StepTexture::Engine(kDisplayMain);
-			const auto add = [&](WorldScope a_scope, E::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, StepDesc a_desc) {
-				a_desc.effect = a_effect;
-				steps.push_back({ { a_scope, a_effect, a_variant }, std::move(a_desc) });
+			const auto add = [&](const StepKey& a_key, StepDesc a_desc) {
+				a_desc.effect = a_key.effect;
+				steps.push_back({ a_key, std::move(a_desc) });
 			};
 			// A menu scene's HDR effect.
-			const auto levels = a_levels;
-			if (HdrLevelsFit(levels)) {
+			if (HdrLevelsFit(a_levels)) {
 				const HdrPlace kPlace{ .menu = true, .source = kSource, .final = kFinal };
-				{
-					StepDesc d{ .name = "hdr.downsample", .output = engine(T::kHDR_DOWNSAMPLE0) };
-					d.Read(0, display, kLinear);
-					const auto step = *HdrStepOf(kPlace, E::ISHDRDownSample4, 0);
-					add(step.key.scope, step.key.effect, step.key.variant, std::move(d));
-				}
-				AddHdrSteps(kPlace, levels,
-					{ .adapted = { engine(HdrLastTarget(levels, 0)), engine(HdrLastTarget(levels, 1)) }, .bloomSwap = engine(T::kHDR_BLURSWAP), .bloom = engine(T::kHDR_BLOOM) },
-					[&](const HdrStep& a_step, StepDesc a_desc) { add(a_step.key.scope, a_step.key.effect, a_step.key.variant, std::move(a_desc)); });
+				StepDesc down{ .name = "hdr.downsample", .output = engine(T::kHDR_DOWNSAMPLE0) };
+				down.Read(0, display, kLinear);
+				add(HdrStepOf(kPlace, E::ISHDRDownSample4, 0)->key, std::move(down));
+				AddHdrSteps(kPlace, a_levels,
+					{ .adapted = { engine(HdrLastTarget(a_levels, 0)), engine(HdrLastTarget(a_levels, 1)) }, .bloomSwap = engine(T::kHDR_BLURSWAP), .bloom = engine(T::kHDR_BLOOM) },
+					[&](const HdrStep& a_step, StepDesc a_desc) { add(a_step.key, std::move(a_desc)); });
 				for (const bool fade : { false, true })
 					for (std::uint16_t p = 0; p < 2; ++p) {
 						StepDesc d{ .name = fmt::format("tonemap{}.p{}", fade ? ".fade" : "", p), .output = interfaceTarget, .permutation = permutation };
 						d.Read(0, engine(T::kHDR_BLOOM), kLinear);
 						d.inputs[1] = display;
-						d.Read(2, engine(HdrLastTarget(levels, p)), kLinear);
-						const auto step = *HdrStepOf(kPlace, fade ? E::ISHDRTonemapBlendCinematicFade : E::ISHDRTonemapBlendCinematic, p);
-						add(step.key.scope, step.key.effect, step.key.variant, std::move(d));
+						d.Read(2, engine(HdrLastTarget(a_levels, p)), kLinear);
+						add(HdrStepOf(kPlace, fade ? E::ISHDRTonemapBlendCinematicFade : E::ISHDRTonemapBlendCinematic, p)->key, std::move(d));
 					}
 			}
-			// kMENUBG has alpha write mode 1 (SE 100412).
-			{
-				// The copy hides the whole scene. kMAIN's alpha does not say that: a loading screen's model is drawn over a clear to alpha 0.
-				StepDesc d{ .name = "copy.main", .output = interfaceTarget, .permutation = permutation };
-				d.inputs[0] = display;
-				add(WorldScope::MenuCopy, E::ISCopy, Variant::InOut(T::kMAIN, kFinal), std::move(d));
-				if (!a_hdr) {
-					StepDesc f{ .name = "copy.frozen", .output = interfaceTarget, .blend = PackBlend(0, 0, 1, 0) };
-					f.inputs[0] = engine(T::kMENUBG);
-					add(WorldScope::MenuCopy, E::ISCopy, Variant::InOut(T::kMENUBG, kFinal), std::move(f));
-				}
+			// The copy hides the whole scene. kMAIN's alpha does not say that: a loading screen's model is drawn over a clear to alpha 0.
+			StepDesc copy{ .name = "copy.main", .output = interfaceTarget, .permutation = permutation };
+			copy.inputs[0] = display;
+			add({ WorldScope::MenuCopy, E::ISCopy, Variant::InOut(T::kMAIN, kFinal) }, std::move(copy));
+			if (!a_hdr) {
+				// Alpha write mode 1 (SE 100412).
+				StepDesc d{ .name = "copy.frozen", .output = interfaceTarget, .blend = PackBlend(0, 0, 1, 0) };
+				d.inputs[0] = engine(T::kMENUBG);
+				add(FrozenKey(), std::move(d));
 			}
 
 			// LocalMapRenderer::Render (AE 16335), after the local map's batches in the UI stage and before the displays that read it.
 			if (targets[T::kLOCAL_MAP].texture && targets[T::kLOCAL_MAP_SWAP].texture) {
 				StepDesc d{ .name = "localmap", .output = engine(T::kLOCAL_MAP) };
 				d.inputs[0] = engine(T::kLOCAL_MAP_SWAP);
-				add(WorldScope::MenuCopy, E::ISLocalMap, Variant::InOut(T::kLOCAL_MAP_SWAP, T::kLOCAL_MAP), std::move(d));
+				add({ WorldScope::MenuCopy, E::ISLocalMap, Variant::InOut(T::kLOCAL_MAP_SWAP, T::kLOCAL_MAP) }, std::move(d));
 			}
 
 			// BookMenu::PreDisplay's RenderEffect texture form (effect 0x22). Point sampling and clamp are the call's ImageSpaceTexture defaults.
@@ -148,14 +141,13 @@ namespace RenderGraph::Engine::ImageSpace
 				if (!targets[target].texture)
 					continue;
 				StepDesc d{ .name = fmt::format("book.page{}", page), .output = engine(target), .latched = 1, .permutation = kLoadedSourcePermutation };
-				const auto key = BookKey(page);
-				add(key.scope, key.effect, key.variant, std::move(d));
+				add(BookKey(page), std::move(d));
 			}
 
 			// Sixteen loaded tint masks blended over grey.
 			if (targets[T::kPLAYER_FACEGEN_TINT].texture) {
 				StepDesc d{ .name = "facetint", .output = engine(T::kPLAYER_FACEGEN_TINT), .latched = 0xFFFF };
-				add(WorldScope::MenuCopy, E::ISAlphaBlend, 0, std::move(d));
+				add(TintKey(), std::move(d));
 			}
 			return steps;
 		}
@@ -167,13 +159,11 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto& targets = globals::game::renderer->GetRuntimeData().renderTargets;
 			if (!targets[RE::RENDER_TARGET::kMAIN].texture)
 				return;
-			a_build.levels = a_build.key.levels;
-			auto steps = MenuStepList(a_build.levels, a_build.key.hdr);
 
 			for (const auto part : kMenuParts)
 				state.post[static_cast<std::size_t>(part)].batch.clear();
 			std::array<std::vector<FrameAnchors::PassDesc>, kMenuParts.size()> partPasses;
-			for (auto& step : steps) {
+			for (const auto& step : MenuStepList(a_build.key.levels, a_build.key.hdr)) {
 				// The menu client's steps take its next entry. The others have the entry their part says.
 				const bool book = step.key.scope == WorldScope::MenuCopy && step.key.effect == Effects::ISCopy && Variant::InOf(step.key.variant) == kLoadedSource;
 				const auto p = static_cast<std::uint8_t>(step.key == FrozenKey() ? kFrozenPart : step.key == TintKey()              ? kTintPart :
@@ -197,22 +187,20 @@ namespace RenderGraph::Engine::ImageSpace
 				pass.row = -1;
 				partPasses[p].push_back(std::move(pass));
 			}
-			const auto makeDesc = [](PostPart a_part, std::vector<FrameAnchors::PassDesc> a_passes) {
-				auto desc = PartClientDesc(static_cast<std::size_t>(a_part), std::move(a_passes));
+			for (std::size_t part = 0; part < kMenuParts.size(); ++part) {
+				if (partPasses[part].empty())
+					continue;
+				auto& desc = a_build.descs[part].emplace(PartClientDesc(static_cast<std::size_t>(kMenuParts[part]), std::move(partPasses[part])));
 				// Each engine call of a frame is its own tap.
 				desc.repeats = true;
 				desc.segmentOnly = true;
-				return desc;
-			};
-			for (std::size_t part = 0; part < kMenuParts.size(); ++part)
-				if (!partPasses[part].empty())
-					a_build.descs[part] = makeDesc(kMenuParts[part], std::move(partPasses[part]));
+			}
 			if (!a_build.descs[kFrozenPart] && !a_build.key.hdr)
 				logger::info("[ORG] ImageSpace: the frozen composite has no pass; a menu over a frozen world draws no frozen frame");
 			logger::info(
 				"[ORG] ImageSpace: the menus' and the loading screen's composites are CS passes: {} passes ({} luminance levels), built "
 				"for the revision starting now",
-				table->parts[0].count, a_build.levels);
+				table->parts[0].count, a_build.key.levels);
 		}
 
 		struct LoadedSources
@@ -229,13 +217,11 @@ namespace RenderGraph::Engine::ImageSpace
 		bool ResolveLoadedSources(std::uint32_t a_slots, LoadedSources& a_out)
 		{
 			auto owners = std::make_shared<std::vector<std::shared_ptr<const void>>>();
-			SourcesAt sources{};
+			a_out.sources = {};
 			std::string targets;
 			for (std::uint32_t slot = 0; slot < kMaxSlots; ++slot) {
-				if (!(a_slots & (1u << slot))) {
-					sources[slot] = 0;
+				if (!(a_slots & (1u << slot)))
 					continue;
-				}
 				ID3D11ShaderResourceView* view = nullptr;
 				std::int32_t target = -1;
 				StepSource::SlotSource(slot, target, view);
@@ -253,7 +239,7 @@ namespace RenderGraph::Engine::ImageSpace
 					return false;
 				if (!outcome.Ready())
 					RenderGraph::Fatal("ImageSpace", "the zero Texture2D view could not be made");
-				sources[slot] = binding.index;
+				a_out.sources[slot] = binding.index;
 				if (binding.owner)
 					owners->push_back(std::move(binding.owner));
 			}
@@ -261,7 +247,6 @@ namespace RenderGraph::Engine::ImageSpace
 				static Util::ReasonLog s_targets("[ORG] ImageSpace: a loaded-texture step");
 				s_targets.Report("slots that hold engine targets read the null texture", targets);
 			}
-			a_out.sources = sources;
 			a_out.owners = std::move(owners);
 			return true;
 		}
@@ -306,14 +291,13 @@ namespace RenderGraph::Engine::ImageSpace
 		using E = Effects;
 		auto& menu = Menu();
 		// A menu can draw before the first revision, such as the first loading screen.
-		if (!menu.group.Registered()) {
+		if (!menu.group.Registered())
 			return;
-		}
 		const auto id = kEffects[a_effect].id;
 		StepKey key{};
 		bool known = false;
 		if (id == E::ISAlphaBlend) {
-			key = { WorldScope::MenuCopy, id, 0 };
+			key = TintKey();
 			known = true;
 		} else if (!menu.calls.empty() && menu.calls.back().effect == static_cast<std::uint32_t>(RE::ImageSpaceManager::GetCurrentIndex(id))) {
 			const auto& call = menu.calls.back();
@@ -327,31 +311,31 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		auto& state = IS();
 		auto& menu = Menu();
-		const auto& key = a_key;
-		const bool known = a_known;
-		// In a capture frame the post stage left the final image in the final target. Nothing to draw.
-		if (known && key == FrozenKey() && Frame::Driver::Current().kind == Frame::Kind::FrozenWorld && Frame::Driver::Current().capture)
-			return;
-		// With HDR on, the scene texture still holds the frozen world, which the HDR composite reads.
-		if (known && key == FrozenKey() && Engine::UiTargets::DrawsIntoHdrUi())
-			return;
-		const auto find = known ? menu.group.Find(key, Anchor::ImageSpace) : StepFind<MenuBuild>{ .found = menu.group.AheadOfNewest() ? StepFound::Behind : StepFound::NoPass };
-		if (find.found == StepFound::Behind) {
-			// New sizes whose revision is not adopted yet.
-			return;
+		if (a_known && a_key == FrozenKey()) {
+			// In a capture frame the post stage left the final image in the final target. Nothing to draw.
+			const auto& frame = Frame::Driver::Current();
+			if (frame.kind == Frame::Kind::FrozenWorld && frame.capture)
+				return;
+			// With HDR on, the scene texture still holds the frozen world, which the HDR composite reads.
+			if (Engine::UiTargets::DrawsIntoHdrUi())
+				return;
 		}
+		const auto find = a_known ? menu.group.Find(a_key, Anchor::ImageSpace) : StepFind<MenuBuild>{ .found = menu.group.AheadOfNewest() ? StepFound::Behind : StepFound::NoPass };
+		// New sizes whose revision is not adopted yet.
+		if (find.found == StepFound::Behind)
+			return;
 		if (find.found == StepFound::NoPass) {
 			const auto& call = menu.calls.empty() ? MenuSteps::EffectCall{} : menu.calls.back();
 			const auto where = fmt::format(" (RenderEffect {} from rt{} into rt{})", call.effect, call.source, call.destination);
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Count,
-				fmt::format("{} (variant {:#x}){} outside the world chain has no CS pass; it draws nothing", kEffects[a_effect].effectName, key.variant, where));
+				fmt::format("{} (variant {:#x}){} outside the world chain has no CS pass; it draws nothing", kEffects[a_effect].effectName, a_key.variant, where));
 			return;
 		}
-		const bool isTint = find.at.part == 2;
+		const bool isTint = find.at.part == kTintPart;
 		auto& client = state.post[static_cast<std::size_t>(menu.group.PartOf(find.at.part))];
 		if (!find.place.InStage()) {
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::NotDeclared, isTint ? Frame::SegmentId::Count : Frame::SegmentId::Ui,
-				fmt::format("{} (variant {:#x}) of {} came while no open stage holds the client; it draws nothing", kEffects[a_effect].effectName, key.variant, client.id));
+				fmt::format("{} (variant {:#x}) of {} came while no open stage holds the client; it draws nothing", kEffects[a_effect].effectName, a_key.variant, client.id));
 			return;
 		}
 		const auto entry = find.at.entry;

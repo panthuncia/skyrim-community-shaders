@@ -36,10 +36,7 @@ namespace RenderGraph::Engine::ImageSpace
 	* @brief Part 0 is the menu client's steps, part 1 the frozen composite, part 2 the face tint, part 3 the book page copies and part 4 the local
 	* map's effect.
 	*/
-	struct MenuBuild : StepBuild<MenuKey, 5>
-	{
-		std::uint32_t levels = 0;
-	};
+	using MenuBuild = StepBuild<MenuKey, 5>;
 
 	struct MenuSteps
 	{

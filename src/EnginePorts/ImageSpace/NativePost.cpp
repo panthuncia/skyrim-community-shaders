@@ -1190,13 +1190,13 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto held = Menu().group.Held(0);
 		if (!Menu().group.Registered())
 			return true;
-		if (!held || !held->levels) {
+		if (!held || !held->key.levels) {
 			Frame::Driver::NoteStepLag(Frame::SegmentId::Ui, IS().post[static_cast<std::size_t>(Menu().group.PartOf(0))].id, "a menu's HDR effect");
 			return true;
 		}
 		EnterScope();
 		if (RenderGraph::Engine::TonemapCallSite(static_cast<std::uint32_t>(a_source), static_cast<std::uint32_t>(a_final)))
-			for (const auto& step : MenuHdrSteps(f, r.menuState, a_source, a_final, held->levels))
+			for (const auto& step : MenuHdrSteps(f, r.menuState, a_source, a_final, held->key.levels))
 				StageMenu(step);
 		LeaveScope();
 		KeepTargets(a_final);

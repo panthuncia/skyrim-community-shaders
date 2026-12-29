@@ -118,7 +118,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::optional<ChainKey> ChainKeyOf(const Values& a_values)
 		{
 			const auto shape = ReadyShape(a_values);
-			if (!shape || !IS().on)
+			if (!shape)
 				return std::nullopt;
 			const auto temporal = TemporalOf(a_values);
 			return ChainKey{ a_values.Get(Frame::Vars::DisplaySize()), Frame::Vars::WorldSize(a_values), Engine::UiTargets::With(a_values.Get(Frame::Vars::HdrEnabled())).hdr,
