@@ -69,8 +69,6 @@ namespace PostChain
 			std::size_t gatherQuality = 0;
 		};
 
-		class DoFEffect;
-
 		/**
 		* @brief The gates of one build's dispatches, one for each group count they have. A frame opens either the blur's or untouched, which
 		* copies the image: DoF::Frame::run says which.
@@ -93,25 +91,6 @@ namespace PostChain
 						return gate.entry;
 				return blur.emplace_back(Blur{ a_builder.Gate(), a_x, a_y }).entry;
 			}
-		};
-
-		/** @brief One build's latch regions and pass list. Its commit keeps the frame's constants to what the build binds. */
-		class DoFRun final : public Run
-		{
-		public:
-			DoFRun(DoFEffect& a_effect, DoFShape a_shape, LatchRegion<DoFLatch> a_constants, LatchRegion<SampleTable> a_samples,
-				DoFGates a_gates, std::shared_ptr<GraphResources::Texture2D> a_boundShape) :
-				effect(a_effect), shape(a_shape), constants(a_constants), samples(a_samples), gates(std::move(a_gates)), boundShape(std::move(a_boundShape)) {}
-
-			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override;
-
-		private:
-			DoFEffect& effect;
-			DoFShape shape;
-			LatchRegion<DoFLatch> constants;
-			LatchRegion<SampleTable> samples;
-			DoFGates gates;
-			std::shared_ptr<GraphResources::Texture2D> boundShape;  // the custom aperture, held while the build runs
 		};
 
 		/**
@@ -314,12 +293,33 @@ namespace PostChain
 						Groups(width), Groups(height));
 				}
 				a_builder.SetCurrent(output);
-				return std::make_shared<DoFRun>(*this, built, constants, samples, std::move(gates), boundShape);
+				// boundShape keeps the custom aperture while the build runs.
+				return MakeRun([this, built, constants, samples, gates, boundShape](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+					// The chain commits only frames it runs, after Update. Until the revision with a new build is adopted, the frame's
+					// constants may name a shape this build does not bind, so they keep to the build's.
+					DoF::Frame committed = frame;
+					if (!built.customShape) {
+						committed.constants.BokehMode = 0;
+						committed.constants.HighlightShape = 0;
+					}
+					// The focus snaps when DoF did not run the previous frame or the history resets.
+					const bool resetFocus = !focusHistory.Valid();
+					focusHistory.Written();
+					// Without a target the focus stays where it was, so a new target eases in from there. Physical Lens may read it before the first
+					// target, so a reset always writes it.
+					if (committed.run || resetFocus)
+						a_commit.Open(gates.focus, 1);
+					if (committed.run)
+						for (const auto& gate : gates.blur)
+							a_commit.Open(gate.entry, gate.x, gate.y);
+					else
+						a_commit.Open(gates.untouched, gates.untouchedX, gates.untouchedY);
+					a_commit.Write(constants, DoFLatch{ .cb = committed.constants, .resetFocus = resetFocus ? 1u : 0u });
+					a_commit.Write(samples, static_cast<DoF&>(a_feature).BokehSamples(committed));
+				});
 			}
 
 		private:
-			friend class DoFRun;
-
 			/** @brief The programs one build's passes use. Those its shape does not use stay null. */
 			struct DoFPrograms
 			{
@@ -380,31 +380,6 @@ namespace PostChain
 			DoF::Frame frame;                                  // this frame's, from Update
 			RenderGraph::Frame::TemporalHistory focusHistory;  // the last commit's focus, for the focus snap
 		};
-
-		void DoFRun::Commit(const CommitContext& a_commit, PostProcessFeature& a_feature)
-		{
-			// The chain commits only frames it runs, after Update. Until the revision with a new build is adopted, the frame's
-			// constants may name a shape this build does not bind, so they keep to the build's.
-			DoF::Frame frame = effect.frame;
-			if (!shape.customShape) {
-				frame.constants.BokehMode = 0;
-				frame.constants.HighlightShape = 0;
-			}
-			// The focus snaps when DoF did not run the previous frame or the history resets.
-			const bool resetFocus = !effect.focusHistory.Valid();
-			effect.focusHistory.Written();
-			// Without a target the focus stays where it was, so a new target eases in from there. Physical Lens may read it before the first
-			// target, so a reset always writes it.
-			if (frame.run || resetFocus)
-				a_commit.Open(gates.focus, 1);
-			if (frame.run)
-				for (const auto& gate : gates.blur)
-					a_commit.Open(gate.entry, gate.x, gate.y);
-			else
-				a_commit.Open(gates.untouched, gates.untouchedX, gates.untouchedY);
-			a_commit.Write(constants, DoFLatch{ .cb = frame.constants, .resetFocus = resetFocus ? 1u : 0u });
-			a_commit.Write(samples, static_cast<DoF&>(a_feature).BokehSamples(frame));
-		}
 	}
 
 	std::unique_ptr<Effect> MakeDoF() { return std::make_unique<DoFEffect>(); }

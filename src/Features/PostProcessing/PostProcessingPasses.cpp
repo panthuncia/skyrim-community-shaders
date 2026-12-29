@@ -954,9 +954,8 @@ struct PostProcessingPasses::Impl
 	/** @brief After the stage that a_build's commit wrote was submitted. */
 	void Executed(const ChainBuild& a_build)
 	{
-		auto& pp = globals::features::postProcessing;
-		for (std::size_t i = 0; i < a_build.order.size(); ++i)
-			a_build.runs[i]->Executed(*pp.pipeline[static_cast<std::size_t>(a_build.order[i])]);
+		for (const auto& run : a_build.runs)
+			run->Executed();
 	}
 
 	/**

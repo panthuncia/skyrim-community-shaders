@@ -139,7 +139,7 @@ namespace PostChain
 				}
 			}
 
-			void Executed(PostProcessFeature&) override
+			void Executed() override
 			{
 				if (!pending)
 					return;
@@ -226,17 +226,6 @@ namespace PostChain
 					a_builder.Register(*texture);
 
 				const auto programs = LoadPrograms(a_builder, size, tearFilm);
-				const auto& threshold = programs.threshold;
-				const auto& aperture = programs.aperture;
-				const auto& tearFilmProgram = programs.tearFilm;
-				const auto& psf = programs.psf;
-				const auto& multiply = programs.multiply;
-				const auto& pack = programs.pack;
-				const auto& composite = programs.composite;
-				const auto& rowForward = programs.rowForward;
-				const auto& colForward = programs.colForward;
-				const auto& rowInverse = programs.rowInverse;
-				const auto& colInverse = programs.colInverse;
 
 				// The FFT ping-pong pair per channel, the packed result, and the output.
 				Image work[3][2];
@@ -259,65 +248,65 @@ namespace PostChain
 				regions.width = static_cast<float>(shape.width);
 				regions.height = static_cast<float>(shape.height);
 				const auto groups = regions.groups;
-				const auto psfFftGate = regions.psfFftGate;
 
 				const auto glareLatch = Bind::Latch(regions.constants);
 				const auto dispatchFft = [&](std::string a_name, const std::shared_ptr<const ComputeProgram>& a_program, const auto& a_input, const auto& a_output,
 											 bool a_psf) {
-					ComputeDispatch dispatch{ .name = std::move(a_name), .program = a_program, .bindings = { Bind::Srv(a_input), Bind::Uav(a_output) }, .groups = { size, 1, 1 } };
-					if (a_psf)
-						dispatch.gate = psfFftGate;
-					a_builder.Dispatch(std::move(dispatch));
+					a_builder.Dispatch({ .name = std::move(a_name),
+						.program = a_program,
+						.bindings = { Bind::Srv(a_input), Bind::Uav(a_output) },
+						.groups = { size, 1, 1 },
+						.gate = a_psf ? std::optional(regions.psfFftGate) : std::nullopt });
 				};
 
 				// The PSF: static aperture, tear film, FFT, chromatic blur, then each channel's FFT into the spectrum.
 				a_builder.Dispatch({ .name = "aperture",
-					.program = aperture,
+					.program = programs.aperture,
 					.bindings = { Bind::Uav(*apertureBase), Bind::Latch(regions.apertureConstants) },
 					.gate = regions.apertureGate });
 				if (tearFilm) {
 					a_builder.Dispatch({ .name = "tear-film",
-						.program = tearFilmProgram,
+						.program = programs.tearFilm,
 						.bindings = { Bind::Srv(*apertureBase), Bind::Uav(work[0][0]), glareLatch },
 						.gate = regions.psfGate });
-					dispatchFft("psf-aperture-row", rowForward, work[0][0], work[0][1], true);
+					dispatchFft("psf-aperture-row", programs.rowForward, work[0][0], work[0][1], true);
 				} else {
-					dispatchFft("psf-aperture-row", rowForward, *apertureBase, work[0][1], true);
+					dispatchFft("psf-aperture-row", programs.rowForward, *apertureBase, work[0][1], true);
 				}
-				dispatchFft("psf-aperture-col", colForward, work[0][1], work[0][0], true);
+				dispatchFft("psf-aperture-col", programs.colForward, work[0][1], work[0][0], true);
 				a_builder.Dispatch({ .name = "psf",
-					.program = psf,
+					.program = programs.psf,
 					.bindings = { Bind::Srv(work[0][0]), Bind::Uav(work[0][1]), Bind::Uav(work[1][1]), Bind::Uav(work[2][1]), Bind::Sampler(ShaderBindings::SamplerPreset::LinearWrap), glareLatch },
 					.gate = regions.psfGate });
 				for (int channel = 0; channel < 3; ++channel) {
-					dispatchFft(std::format("psf-row-{}", kChannels[channel]), rowForward, work[channel][1], work[channel][0], true);
-					dispatchFft(std::format("psf-col-{}", kChannels[channel]), colForward, work[channel][0], *psfSpectrum[channel], true);
+					dispatchFft(std::format("psf-row-{}", kChannels[channel]), programs.rowForward, work[channel][1], work[channel][0], true);
+					dispatchFft(std::format("psf-col-{}", kChannels[channel]), programs.colForward, work[channel][0], *psfSpectrum[channel], true);
 				}
 
 				// The glare: threshold, forward FFT, multiply by the PSF, inverse FFT, pack, composite.
 				a_builder.Dispatch({ .name = "threshold",
-					.program = threshold,
+					.program = programs.threshold,
 					.bindings = { Bind::Shared(), Bind::Srv(a_builder.Current()), Bind::Uav(work[0][0]), Bind::Uav(work[1][0]), Bind::Uav(work[2][0]), glareLatch },
 					.groups = { groups, groups, 1 } });
 				for (int channel = 0; channel < 3; ++channel) {
-					dispatchFft(std::format("row-{}", kChannels[channel]), rowForward, work[channel][0], work[channel][1], false);
-					dispatchFft(std::format("col-{}", kChannels[channel]), colForward, work[channel][1], work[channel][0], false);
+					dispatchFft(std::format("row-{}", kChannels[channel]), programs.rowForward, work[channel][0], work[channel][1], false);
+					dispatchFft(std::format("col-{}", kChannels[channel]), programs.colForward, work[channel][1], work[channel][0], false);
 				}
 				a_builder.Dispatch({ .name = "multiply",
-					.program = multiply,
+					.program = programs.multiply,
 					.bindings = { Bind::Srv(work[0][0]), Bind::Srv(*psfSpectrum[0]), Bind::Srv(work[1][0]), Bind::Srv(*psfSpectrum[1]), Bind::Srv(work[2][0]),
 						Bind::Srv(*psfSpectrum[2]), Bind::Uav(work[0][1]), Bind::Uav(work[1][1]), Bind::Uav(work[2][1]), glareLatch },
 					.groups = { groups, groups, 1 } });
 				for (int channel = 0; channel < 3; ++channel) {
-					dispatchFft(std::format("inverse-row-{}", kChannels[channel]), rowInverse, work[channel][1], work[channel][0], false);
-					dispatchFft(std::format("inverse-col-{}", kChannels[channel]), colInverse, work[channel][0], work[channel][1], false);
+					dispatchFft(std::format("inverse-row-{}", kChannels[channel]), programs.rowInverse, work[channel][1], work[channel][0], false);
+					dispatchFft(std::format("inverse-col-{}", kChannels[channel]), programs.colInverse, work[channel][0], work[channel][1], false);
 				}
 				a_builder.Dispatch({ .name = "pack",
-					.program = pack,
+					.program = programs.pack,
 					.bindings = { Bind::Srv(work[0][1]), Bind::Srv(work[1][1]), Bind::Srv(work[2][1]), Bind::Uav(packed) },
 					.groups = { groups, groups, 1 } });
 				a_builder.Dispatch({ .name = "composite",
-					.program = composite,
+					.program = programs.composite,
 					.bindings = { Bind::Shared(), Bind::Srv(a_builder.Current()), Bind::Srv(packed), Bind::Uav(output), glareLatch },
 					.groups = { (shape.width + 7) >> 3, (shape.height + 7) >> 3, 1 } });
 				a_builder.Publish(Published::kGlare, output);

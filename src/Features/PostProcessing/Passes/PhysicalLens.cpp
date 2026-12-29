@@ -400,19 +400,9 @@ namespace PostChain
 			std::array<std::unique_ptr<GraphResources::Texture2D>, 3> areaLayers;
 		};
 
-		class PhysicalLensEffect;
-
 		/** @brief What one build's commits use: the parts it was built with, its regions and gate entries, and its sized resources. */
-		class LensRun final : public Run
+		struct LensRun
 		{
-		public:
-			explicit LensRun(PhysicalLensEffect& a_effect) :
-				effect(a_effect) {}
-
-			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override;
-			void Executed(PostProcessFeature& a_feature) override;
-
-			PhysicalLensEffect& effect;
 			std::shared_ptr<const LensSized> sized;
 			// The parts the build holds, from its key: the image mapping, the starburst and the ghosts.
 			bool imageEffects = false, waveOn = false, ghostsOn = false;
@@ -504,7 +494,7 @@ namespace PostChain
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
 				const auto parts = LensParts::Of(a_inputs.key);
-				auto run = std::make_shared<LensRun>(*this);
+				auto run = std::make_shared<LensRun>();
 				auto& r = *run;
 				r.imageEffects = parts.imageEffects;
 				r.waveOn = parts.diffraction;
@@ -558,12 +548,13 @@ namespace PostChain
 
 				if (r.waveOn || r.ghostsOn)
 					BuildFlare(a_builder, r);
-				return run;
+				return MakeRun([this, run](const CommitContext& a_commit, PostProcessFeature& a_feature) { CommitRun(*run, a_commit, static_cast<PhysicalLens&>(a_feature)); },
+					[this] { ExecutedRun(); });
 			}
 
-			void CommitRun(LensRun& r, const CommitContext& a_commit, PostProcessFeature& a_feature)
+		private:
+			void CommitRun(LensRun& r, const CommitContext& a_commit, PhysicalLens& lens)
 			{
-				auto& lens = static_cast<PhysicalLens&>(a_feature);
 				const auto& rs = *r.sized;
 				const auto& run = a_commit.Run();
 				const auto* camera = lens.owner ? lens.owner->GetActivePhysicalCameraState() : nullptr;
@@ -715,7 +706,6 @@ namespace PostChain
 					madePlan = std::exchange(pendingPlan, std::nullopt);
 			}
 
-		private:
 			struct Mapping
 			{
 				PhysicalLensImaging::GPUParameters imaging;
@@ -1108,10 +1098,6 @@ namespace PostChain
 			std::optional<PhysicalLensGhostWave::Parameters> madeGhostWave, pendingGhostWave;
 			std::optional<PlanKey> madePlan, pendingPlan;
 		};
-
-		void LensRun::Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) { effect.CommitRun(*this, a_commit, a_feature); }
-
-		void LensRun::Executed(PostProcessFeature&) { effect.ExecutedRun(); }
 	}
 
 	std::unique_ptr<Effect> MakePhysicalLens() { return std::make_unique<PhysicalLensEffect>(); }

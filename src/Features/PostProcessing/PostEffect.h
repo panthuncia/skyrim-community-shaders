@@ -476,21 +476,28 @@ namespace PostChain
 		virtual void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) = 0;
 
 		/** @brief After a frame whose commit reached the GPU with this build. Render thread. */
-		virtual void Executed(PostProcessFeature& a_feature) { (void)a_feature; }
+		virtual void Executed() {}
 	};
 
-	/** @brief A Run that only commits: a_commit(const CommitContext&, PostProcessFeature&). */
-	template <class Fn>
-	std::shared_ptr<Run> MakeRun(Fn a_commit)
+	/** @brief A Run from a_commit(const CommitContext&, PostProcessFeature&) and a_executed(). */
+	template <class CommitFn, class ExecutedFn>
+	std::shared_ptr<Run> MakeRun(CommitFn a_commit, ExecutedFn a_executed)
 	{
-		struct CommitOnly final : Run
+		struct FunctionRun final : Run
 		{
-			explicit CommitOnly(Fn a_fn) :
-				commit(std::move(a_fn)) {}
-			void Commit(const CommitContext& a_context, PostProcessFeature& a_feature) override { commit(a_context, a_feature); }
-			Fn commit;
+			FunctionRun(CommitFn a_onCommit, ExecutedFn a_onExecuted) :
+				onCommit(std::move(a_onCommit)), onExecuted(std::move(a_onExecuted)) {}
+			void Commit(const CommitContext& a_context, PostProcessFeature& a_feature) override { onCommit(a_context, a_feature); }
+			void Executed() override { onExecuted(); }
+			CommitFn onCommit;
+			ExecutedFn onExecuted;
 		};
-		return std::make_shared<CommitOnly>(std::move(a_commit));
+		return std::make_shared<FunctionRun>(std::move(a_commit), std::move(a_executed));
+	}
+	template <class CommitFn>
+	std::shared_ptr<Run> MakeRun(CommitFn a_commit)
+	{
+		return MakeRun(std::move(a_commit), [] {});
 	}
 
 	/**

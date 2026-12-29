@@ -44,26 +44,6 @@ namespace PostChain
 			return desc;
 		}
 
-		class HistogramAutoExposureEffect;
-
-		/** @brief One build's constants region, its readback stamp and the reset's gate entry. */
-		class HistogramAutoExposureRun final : public Run
-		{
-		public:
-			HistogramAutoExposureRun(HistogramAutoExposureEffect& a_effect, LatchRegion<HistogramAutoExposure::AutoExposureCB> a_constants,
-				LatchRegion<org::RunReadback::Stamp> a_stamp, GateEntry a_resetGate) :
-				effect(a_effect), constants(a_constants), stamp(a_stamp), resetGate(a_resetGate) {}
-
-			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override;
-			void Executed(PostProcessFeature& a_feature) override;
-
-		private:
-			HistogramAutoExposureEffect& effect;
-			LatchRegion<HistogramAutoExposure::AutoExposureCB> constants;
-			LatchRegion<org::RunReadback::Stamp> stamp;
-			GateEntry resetGate;
-		};
-
 		/**
 		* @brief The histogram and adaptation are history buffers owned here, for the session.
 		* They are declared buffers of a fixed size, made once at Declare, so they follow no variable and get no version. Their first
@@ -133,12 +113,27 @@ namespace PostChain
 				readback->AddBuffer(a_builder, "adaptation-readback", kAdaptationPart, adaptation->Graph());
 				a_builder.Publish(Published::kAdaptation, Image{ adaptation->Graph(), DXGI_FORMAT_UNKNOWN });
 				a_builder.PublishLatch(Published::kAutoExposureConstants, constants);
-				return std::make_shared<HistogramAutoExposureRun>(*this, constants, stamp, resetGate);
+				return MakeRun(
+					[this, constants, stamp, resetGate](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+						auto& exposure = static_cast<HistogramAutoExposure&>(a_feature);
+						const bool filling = fill.Due(), restarting = restart.Due();
+						if (filling) {
+							a_commit.Open(resetGate, 1);
+							fill.Take();
+						}
+						if (restarting)
+							restart.Take();
+						// A menu keeps one picture of the world, the last one drawn before the load hold ends. The eye must be adapted in it, as
+						// it cannot adapt later: the map opened in a dark room would stay overexposed.
+						const bool stillPicture = RenderGraph::Frame::Driver::Current().kind == RenderGraph::Frame::Kind::FrozenWorld && DrawcallLimitFix::PresentsHeld();
+						a_commit.Write(constants, exposure.Constants(filling || restarting || stillPicture));
+						readback->Commit(a_commit, stamp);
+						TakeReadbacks(exposure);
+					},
+					[this] { readback->Executed(); });
 			}
 
 		private:
-			friend class HistogramAutoExposureRun;
-
 			struct ExposurePrograms
 			{
 				std::shared_ptr<const ComputeProgram> reset, histogram, average;
@@ -183,29 +178,6 @@ namespace PostChain
 			RenderGraph::Frame::OneShot fill{ "the auto exposure buffers' first fill" };
 			RenderGraph::Frame::OneShot restart{ "the auto exposure's restart" };  // the adaptation starts over
 		};
-
-		void HistogramAutoExposureRun::Commit(const CommitContext& a_commit, PostProcessFeature& a_feature)
-		{
-			auto& exposure = static_cast<HistogramAutoExposure&>(a_feature);
-			const bool fill = effect.fill.Due(), restart = effect.restart.Due();
-			if (fill) {
-				a_commit.Open(resetGate, 1);
-				effect.fill.Take();
-			}
-			if (restart)
-				effect.restart.Take();
-			// A menu keeps one picture of the world, the last one drawn before the load hold ends. The eye must be adapted in it, as
-			// it cannot adapt later: the map opened in a dark room would stay overexposed.
-			const bool stillPicture = RenderGraph::Frame::Driver::Current().kind == RenderGraph::Frame::Kind::FrozenWorld && DrawcallLimitFix::PresentsHeld();
-			a_commit.Write(constants, exposure.Constants(fill || restart || stillPicture));
-			effect.readback->Commit(a_commit, stamp);
-			effect.TakeReadbacks(exposure);
-		}
-
-		void HistogramAutoExposureRun::Executed(PostProcessFeature&)
-		{
-			effect.readback->Executed();
-		}
 	}
 
 	std::unique_ptr<Effect> MakeHistogramAutoExposure() { return std::make_unique<HistogramAutoExposureEffect>(); }

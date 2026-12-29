@@ -147,7 +147,7 @@ namespace PostChain
 				}
 			}
 
-			void Executed(PostProcessFeature&) override
+			void Executed() override
 			{
 				for (auto& kernel : kernels) {
 					if (kernel.pending)
@@ -359,15 +359,13 @@ namespace PostChain
 				if (a_run.shape.blurPasses == 0)
 					return;
 				const auto blur = a_builder.CreateImage("PostProcessing::LensFlare::BlurTemp", kColorFormat, D3D11_BIND_UNORDERED_ACCESS, a_run.quarterWidth, a_run.quarterHeight);
-				const auto& down = a_programs.down;
-				const auto& up = a_programs.up;
 				for (std::uint32_t pass = 0; pass < a_run.shape.blurPasses; ++pass) {
 					a_builder.Dispatch({ .name = std::format("blur-down-{}", pass),
-						.program = down,
+						.program = a_programs.down,
 						.bindings = FlareBindings(Bind::Srv(a_ghostHalo), Bind::Uav(blur), a_run.downConstants),
 						.groups = { Tiles(a_run.quarterWidth), Tiles(a_run.quarterHeight), 1 } });
 					a_builder.Dispatch({ .name = std::format("blur-up-{}", pass),
-						.program = up,
+						.program = a_programs.up,
 						.bindings = FlareBindings(Bind::Srv(blur), Bind::Uav(a_ghostHalo), a_run.upConstants),
 						.groups = { Tiles(a_run.halfWidth), Tiles(a_run.halfHeight), 1 } });
 				}
@@ -377,14 +375,6 @@ namespace PostChain
 			void BuildFFT(Builder& a_builder, const FlarePrograms& a_programs, LensFlareRun& a_run, const Image& a_threshold, const Image& a_ghostHalo)
 			{
 				const std::uint32_t n = a_run.shape.fftSize;
-				const auto& rowForward = a_programs.rowForward;
-				const auto& colForward = a_programs.colForward;
-				const auto& rowInverse = a_programs.rowInverse;
-				const auto& colInverse = a_programs.colInverse;
-				const auto& multiply = a_programs.multiply;
-				const auto& prepare = a_programs.prepare;
-				const auto& compose = a_programs.compose;
-				const auto& composeFirst = a_programs.composeFirst;
 
 				// Per frame, so chain images.
 				constexpr UINT uav = D3D11_BIND_UNORDERED_ACCESS;
@@ -408,22 +398,22 @@ namespace PostChain
 				const std::array<std::uint32_t, 3> lines{ n, 1, 1 };
 				const auto& first = kernels.front().constants;
 				a_builder.Dispatch({ .name = "fft-threshold", .program = a_programs.fftThreshold, .bindings = FFTBindings(first, Bind::Srv(a_threshold), none, none, Bind::Uav(fftA), none), .groups = tiles });
-				a_builder.Dispatch({ .name = "scene-rows", .program = rowForward, .bindings = FFTBindings(first, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .groups = lines });
-				a_builder.Dispatch({ .name = "scene-columns", .program = colForward, .bindings = FFTBindings(first, none, Bind::Srv(fftB), none, Bind::Uav(scene), none), .groups = lines });
+				a_builder.Dispatch({ .name = "scene-rows", .program = a_programs.rowForward, .bindings = FFTBindings(first, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .groups = lines });
+				a_builder.Dispatch({ .name = "scene-columns", .program = a_programs.colForward, .bindings = FFTBindings(first, none, Bind::Srv(fftB), none, Bind::Uav(scene), none), .groups = lines });
 
 				for (std::size_t i = 0; i < kernels.size(); ++i) {
 					const auto& kernel = kernels[i];
 					const auto& spectrum = **kernel.spectrum;
 					const auto step = [i](const char* a_name) { return std::format("group{}-{}", i, a_name); };
 					// Group counts are zero except on the frames the kernel is baked.
-					a_builder.Dispatch({ .name = step("bokeh"), .program = prepare, .bindings = FFTBindings(kernel.constants, none, none, none, Bind::Uav(fftA), none), .gate = kernel.prepareGate });
-					a_builder.Dispatch({ .name = step("bokeh-rows"), .program = rowForward, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .gate = kernel.fftGate });
-					a_builder.Dispatch({ .name = step("bokeh-columns"), .program = colForward, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftB), none, Bind::Uav(spectrum), none), .gate = kernel.fftGate });
-					a_builder.Dispatch({ .name = step("multiply"), .program = multiply, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(scene), Bind::Srv(spectrum), Bind::Uav(fftB), none), .groups = tiles });
-					a_builder.Dispatch({ .name = step("inverse-rows"), .program = rowInverse, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftB), none, Bind::Uav(fftA), none), .groups = lines });
-					a_builder.Dispatch({ .name = step("inverse-columns"), .program = colInverse, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .groups = lines });
+					a_builder.Dispatch({ .name = step("bokeh"), .program = a_programs.prepare, .bindings = FFTBindings(kernel.constants, none, none, none, Bind::Uav(fftA), none), .gate = kernel.prepareGate });
+					a_builder.Dispatch({ .name = step("bokeh-rows"), .program = a_programs.rowForward, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .gate = kernel.fftGate });
+					a_builder.Dispatch({ .name = step("bokeh-columns"), .program = a_programs.colForward, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftB), none, Bind::Uav(spectrum), none), .gate = kernel.fftGate });
+					a_builder.Dispatch({ .name = step("multiply"), .program = a_programs.multiply, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(scene), Bind::Srv(spectrum), Bind::Uav(fftB), none), .groups = tiles });
+					a_builder.Dispatch({ .name = step("inverse-rows"), .program = a_programs.rowInverse, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftB), none, Bind::Uav(fftA), none), .groups = lines });
+					a_builder.Dispatch({ .name = step("inverse-columns"), .program = a_programs.colInverse, .bindings = FFTBindings(kernel.constants, none, Bind::Srv(fftA), none, Bind::Uav(fftB), none), .groups = lines });
 					// The first group writes the image, the others add to it.
-					a_builder.Dispatch({ .name = step("compose"), .program = i == 0 ? composeFirst : compose, .bindings = FFTBindings(kernel.constants, Bind::Srv(fftB), none, none, none, Bind::Uav(a_ghostHalo)), .groups = { Tiles(a_run.halfWidth), Tiles(a_run.halfHeight), 1 } });
+					a_builder.Dispatch({ .name = step("compose"), .program = i == 0 ? a_programs.composeFirst : a_programs.compose, .bindings = FFTBindings(kernel.constants, Bind::Srv(fftB), none, none, none, Bind::Uav(a_ghostHalo)), .groups = { Tiles(a_run.halfWidth), Tiles(a_run.halfHeight), 1 } });
 				}
 			}
 

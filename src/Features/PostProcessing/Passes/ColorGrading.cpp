@@ -165,7 +165,7 @@ namespace PostChain
 				}
 			}
 
-			void Executed(PostProcessFeature&) override
+			void Executed() override
 			{
 				curve->Executed();
 				if (!pending)
