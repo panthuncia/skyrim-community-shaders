@@ -20,20 +20,8 @@ namespace RenderGraph
 		hooks.isRenderOwner = [] { return FrameAnchors::IsRenderOwner(); };
 		hooks.fatal = [](std::string_view a_area, const std::string& a_message) { RenderGraph::Fatal(a_area, a_message); };
 		hooks.log = [](LogLevel a_level, std::string_view a_line) {
-			switch (a_level) {
-			case LogLevel::Info:
-				logger::info("[ORG] {}", a_line);
-				break;
-			case LogLevel::Warning:
-				logger::warn("[ORG] {}", a_line);
-				break;
-			case LogLevel::Error:
-				logger::error("[ORG] {}", a_line);
-				break;
-			case LogLevel::Critical:
-				logger::critical("[ORG] {}", a_line);
-				break;
-			}
+			static_assert(std::to_underlying(LogLevel::Critical) == 3);
+			LogAt(a_level, fmt::format("[ORG] {}", a_line));
 		};
 		hooks.frameNumber = [] { return Frame::Driver::Current().frame; };
 		return hooks;

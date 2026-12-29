@@ -3,8 +3,10 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <source_location>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace org
 {
@@ -44,6 +46,15 @@ namespace RenderGraph
 
 	/** @brief An error handler for a library that reports errors through a callback. It calls Fatal. */
 	std::function<void(std::string_view)> FatalHandler(std::string_view a_area);
+
+	/** @brief A log handler's body, for a library whose callback gives a level from its own enum. */
+	template <class Level>
+	void LogAt(Level a_level, std::string_view a_line, std::source_location a_where = std::source_location::current())
+	{
+		constexpr spdlog::level::level_enum levels[]{ spdlog::level::info, spdlog::level::warn, spdlog::level::err, spdlog::level::critical };
+		static_assert(std::to_underlying(Level::Info) == 0 && std::to_underlying(Level::Warning) == 1 && std::to_underlying(Level::Error) == 2);
+		spdlog::log(spdlog::source_loc{ a_where.file_name(), static_cast<int>(a_where.line()), a_where.function_name() }, levels[std::to_underlying(a_level)], "{}", a_line);
+	}
 
 	/** @brief The render graph's host. Fatal when the graph does not run. */
 	org::GraphHost& RequireGraphHost(std::string_view a_area);
