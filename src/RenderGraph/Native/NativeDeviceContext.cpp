@@ -274,7 +274,7 @@ namespace RenderGraph::Engine::Native
 					a_into.push_back(a_record);
 			};
 			for (const auto& use : a_uses) {
-				// A texture wrapped over a graph image, such as kFRAMEBUFFER, has no import of its own: only its ledger has a handle.
+				// A wrapped graph window has no import of its own: only its ledger has a handle.
 				auto ledger = use.record ? LedgerResourceOf(*use.record) : nullptr;
 				if (!use.record || (!ledger && !use.record->resource)) {
 					// BasicRHI skips a command with an empty handle without a word.

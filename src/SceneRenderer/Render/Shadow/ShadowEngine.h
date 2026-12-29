@@ -230,7 +230,7 @@ namespace SceneRenderer
 		bool ImportOcclusionTarget(std::uint32_t a_view, ID3D11Texture2D*& a_texture, ID3D11DepthStencilView*& a_dsv);
 		/** @brief Imports a texture as depth target a_index. Pass a_graph for a graph-owned target, so its image is not imported twice. */
 		bool ImportDepthTexture(std::uint32_t a_index, ID3D11Texture2D* a_texture, ID3D11DepthStencilView* a_view, std::uint32_t a_label,
-			std::shared_ptr<org::ExternalTextureResource> a_graph = nullptr);
+			std::shared_ptr<org::Resource> a_graph = nullptr);
 
 		ShadowKept shadowKept;
 	};

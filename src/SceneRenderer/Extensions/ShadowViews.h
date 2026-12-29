@@ -20,7 +20,7 @@ struct ID3D11DepthStencilView;
 
 namespace org
 {
-	class ExternalTextureResource;
+	class Resource;
 }
 
 namespace RE
@@ -46,7 +46,7 @@ namespace SceneRenderer::Api
 		bool supplied = false;
 		ID3D11Texture2D* texture = nullptr;
 		ID3D11DepthStencilView* view = nullptr;
-		std::shared_ptr<org::ExternalTextureResource> graph;
+		std::shared_ptr<org::Resource> graph;
 	};
 
 	// What a map's technique reads of the walked object. The nearest fade node's BSX flags are only walked when asked for.

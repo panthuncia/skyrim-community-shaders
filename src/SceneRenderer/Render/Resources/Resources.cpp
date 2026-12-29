@@ -1128,7 +1128,7 @@ namespace SceneRenderer
 	}
 
 	bool ShadowEngine::ImportDepthTexture(std::uint32_t a_index, ID3D11Texture2D* a_texture, ID3D11DepthStencilView* a_view, std::uint32_t a_label,
-		std::shared_ptr<org::ExternalTextureResource> a_graph)
+		std::shared_ptr<org::Resource> a_graph)
 	{
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host || !shadow || a_index >= kShadowDepthTargets)

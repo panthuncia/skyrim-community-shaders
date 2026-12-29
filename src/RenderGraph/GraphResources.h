@@ -22,7 +22,6 @@ namespace RenderGraph
 
 namespace org
 {
-	class ExternalTextureResource;
 	class GloballyIndexedResource;
 	class RenderGraph;
 	class RenderPass;
@@ -35,7 +34,8 @@ namespace org
 
 /**
 * @brief The features' own textures and buffers, as render graph resources. Each twin owns an ORG resource named "Feature::Name", and can
-* export D3D11 views of the same memory for readers outside the graphs. Render thread, except where a function says otherwise.
+* export a D3D11 texture and views of the same memory for readers outside the graphs: a native handle that follows ORG's moves
+* (Native::WrapGraphTexture). Render thread, except where a function says otherwise.
 *
 * A twin keeps its size for life unless it is declared (Frame/Declare.h). Passes declare Graph(), or for a declared texture its slot
 * Versioned(), so that a new version needs no build. The revision lane makes that version (PlanPrepare, then Prepare), and a frame's
@@ -85,9 +85,6 @@ namespace GraphResources
 		RenderGraph::Frame::Birth birth;
 		// The first version joins this slot instead of a new one, as kFRAMEBUFFER joins the swap chain's. Another shape class is fatal.
 		std::shared_ptr<org::VersionedTexture> joinSlot;
-		// Each version of an exported texture is an ORG texture, and its D3D11 texture a native handle that follows ORG's moves
-		// (Native::WrapGraphTexture). Lets frame placement take a Transient one. Ignored for a texture that joins a slot.
-		bool nativeOwned = false;
 		// For a versioned Transient whose contents must last between runs of a repeated epoch (Scaleform's scratch).
 		bool contentAcrossRuns = false;
 		// Its owner makes the texture again when its size changes, such as one of a set kept per size. Without this, development builds log
@@ -182,8 +179,8 @@ namespace GraphResources
 		/** @brief Whether ORG's frame placement may move its versions into shared memory. Graphs don't, since others may bind the same version. */
 		bool FramePlaceable() const { return options.lifetime == Lifetime::Transient && !Exported() && options.versioned; }
 
-		/** @brief The same for a native-owned export. It is no transient name for the read-order check, since D3D11 users read it too. */
-		bool FramePlacedExport() const { return nativeOwned && options.lifetime == Lifetime::Transient; }
+		/** @brief The same for an export. It is no transient name for the read-order check, since D3D11 users read it too. */
+		bool FramePlacedExport() const { return options.lifetime == Lifetime::Transient && Exported() && options.versioned; }
 		bool ContentAcrossRuns() const { return options.contentAcrossRuns; }
 
 		/** @brief The exported views of the whole resource; null when not exported. */
@@ -280,8 +277,6 @@ namespace GraphResources
 		std::shared_ptr<org::Resource> graph;
 		std::shared_ptr<org::VersionedTexture> slot;
 		std::shared_ptr<org::VersionedBuffer> bufferSlot;
-		std::uint32_t exportLayout = 0;  // the export's resting VkImageLayout, the same for every version
-		bool nativeOwned = false;        // Options::nativeOwned, decided at Create
 		winrt::com_ptr<ID3D11Resource> d3d11;
 		winrt::com_ptr<ID3D11ShaderResourceView> srv;
 		winrt::com_ptr<ID3D11UnorderedAccessView> uav;

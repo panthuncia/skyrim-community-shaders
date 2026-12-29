@@ -19,8 +19,8 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		/**
-		 * @brief Every engine target is exported for users outside the graphs. Each version is an ORG texture, and its D3D11 texture a native handle over
-		 * it (Options::nativeOwned), which follows ORG's moves and placements. kFRAMEBUFFER keeps native's own images.
+		 * @brief Every engine target is exported for users outside the graphs. The D3D11 texture is a native handle over the
+		 * version's ORG texture, which follows ORG's moves and placements.
 		 *
 		 * - Transient: contents that live within one frame, so the frame placement may place their versions.
 		 * - History: read in a later frame, but the engine writes each before it reads it in a new frame, so a new version's birth asks for no contents.
@@ -34,7 +34,7 @@ namespace RenderGraph::Engine::Targets
 		GraphResources::Options TwinOptions(std::uint32_t a_bindFlags, GraphResources::Lifetime a_lifetime = GraphResources::Lifetime::Persistent)
 		{
 			using GraphResources::Lifetime;
-			GraphResources::Options options{ .lifetime = a_lifetime, .d3d11 = ExportsOf(a_bindFlags), .versioned = true, .nativeOwned = true };
+			GraphResources::Options options{ .lifetime = a_lifetime, .d3d11 = ExportsOf(a_bindFlags), .versioned = true };
 			if (a_lifetime == Lifetime::History)
 				options.birth = Frame::Birth::Undefined();
 			return options;
@@ -182,15 +182,13 @@ namespace RenderGraph::Engine::Targets
 				RenderGraph::Fatal("engine targets", "the local map's depth could not be declared");
 		}
 
-		/** @brief A colour target's twin. a_join is a slot its versions join (kFRAMEBUFFER's), whose images are native's own. */
+		/** @brief A colour target's twin. a_join is the slot its versions join (kFRAMEBUFFER's: the swap chain's). */
 		Frame::DeclaredTexture2D DeclareColour(std::uint32_t a_index, bool a_copy, DXGI_FORMAT a_copyFormat, std::uint32_t a_bindFlags,
 			std::shared_ptr<org::VersionedTexture> a_join = nullptr)
 		{
 			using namespace Frame;
 			auto name = ColourName(a_index) + (a_copy ? " Copy" : "");
 			auto options = TwinOptions(a_bindFlags, a_join ? GraphResources::Lifetime::Persistent : ColourLifetime(a_index, a_copy));
-			if (a_join)
-				options.nativeOwned = false;
 			options.joinSlot = std::move(a_join);
 			const auto demand = ColourDemand(a_index);
 			// The map's displays can read the target some frames before its memory is there, and must show nothing then.

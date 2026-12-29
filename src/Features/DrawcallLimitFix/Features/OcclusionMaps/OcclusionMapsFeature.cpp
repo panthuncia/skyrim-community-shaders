@@ -18,7 +18,7 @@ namespace DCLF::Features::OcclusionMaps
 				a_import.supplied = true;
 				a_import.texture = map->D3D11();
 				a_import.view = map->DSV();
-				a_import.graph = std::dynamic_pointer_cast<org::ExternalTextureResource>(map->Graph());
+				a_import.graph = map->Graph();
 			}
 		}
 

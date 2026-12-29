@@ -1,18 +1,13 @@
-#include "Snapshot/Holders.h"
-// volk must precede every Vulkan header in this translation unit.
-#include <rhi_interop_vulkan.h>
-
 #include "RenderGraph/GraphResources.h"
+#include "Snapshot/Holders.h"
 
 #include "Globals.h"
-#include "RenderGraph/Backend.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/DxgiFormats.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
-#include "RenderGraph/ImageImport.h"
 #include "RenderGraph/ImageRegistry.h"
 #include "RenderGraph/MemoryWait.h"
 #include "RenderGraph/Native/Native.h"
@@ -21,7 +16,6 @@
 #include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/TextureShape.h"
 #include "Utils/D3D.h"
-#include "Vram/OwnImages.h"
 
 #include <ORGModuleServices/TexelEncoding.h>
 #include <OpenRenderGraph/Host/HostAccess.h>
@@ -34,33 +28,28 @@
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
 #include <Resources/Buffers/Buffer.h>
 #include <Resources/Buffers/VersionedBuffer.h>
-#include <Resources/ExternalTextureResource.h>
 #include <Resources/PixelBuffer.h>
 #include <Resources/TextureDescription.h>
 #include <Resources/VersionedTexture.h>
 #include <rhi_helpers.h>
 
 #include <algorithm>
-#include <atomic>
 #include <bit>
 #include <chrono>
 #include <map>
 #include <mutex>
 #include <shared_mutex>
 #include <stdexcept>
+#include <unordered_map>
 #include <vector>
 
 namespace GraphResources
 {
 	using RenderGraph::TextureShape;
 
-	/** @brief What adoption needs of an exported version: its image, D3D11's wrap of it and the wrap's views. */
+	/** @brief What adoption needs of an exported version: the handle over its ORG texture and the handle's views. */
 	struct PreparedExport
 	{
-		NativeTextureWrap wrap{};
-		org::TextureDescription views;  // for the made-image registry
-		std::uint64_t vkImage = 0;
-		std::uint32_t layout = 0;
 		// A twin's first version moves these in at once, a later one at adoption.
 		winrt::com_ptr<ID3D11Resource> d3d11;
 		winrt::com_ptr<ID3D11ShaderResourceView> srv;
@@ -171,19 +160,6 @@ namespace GraphResources
 			return texture;
 		}
 
-		/** @brief Options::nativeOwned, for a versioned export in a format the native device can wrap. */
-		bool DecideNativeOwned(const Options& a_options, const TextureShape& a_shape, const std::string& a_name)
-		{
-			if (!a_options.nativeOwned || !a_options.versioned || a_options.d3d11 == Export::None)
-				return false;
-			std::string why;
-			if (!RenderGraph::Engine::Native::CanWrapGraphTexture(a_shape.format, a_shape.bindFlags, why)) {
-				logger::warn("[ORG] {}: its versions stay standalone images, not ORG textures: {}", a_name, why);
-				return false;
-			}
-			return true;
-		}
-
 		/** @brief Null when the graph can make a twin texture of a_shape. */
 		const char* WhyNotGraphTexture(const TextureShape& a_shape, Export a_views)
 		{
@@ -279,101 +255,13 @@ namespace GraphResources
 			}
 		}
 
-		/** @brief An exported texture's image before D3D11 wraps it. graphDesc has no layout yet. */
-		struct TwinExportImage
-		{
-			rhi::ResourcePtr image;
-			NativeTextureWrap wrap{};
-			org::TextureDescription graphDesc;
-		};
-
-		/** @brief Makes the image of an exported texture, or throws. a_concurrent lets the uploader's copy queue zero it. Any thread. */
-		TwinExportImage MakeExportImage(Lifetime a_lifetime, const TextureShape& a_shape, const std::string& a_name, bool a_concurrent)
-		{
-			const auto views = ViewsOf(a_shape);
-			if (views.image == rhi::Format::Unknown)
-				throw std::runtime_error(fmt::format("format {} has no image format", static_cast<int>(a_shape.format)));
-			auto desc = RenderGraph::ImageDescOf(ContentLifetimeOf(a_lifetime), a_shape, views.image, a_name.c_str());
-			if (a_concurrent)
-				desc.queueSharing = rhi::QueueSharing::Concurrent;
-			TwinExportImage made;
-			const auto device = org::host::Device(*RenderGraphRuntime::Get().Host());
-			made.image = RenderGraph::WithMemory(a_name, RenderGraph::MemoryNeed::Must, [&] {
-				rhi::ResourcePtr image;
-				if (const auto result = Vram::CreateOwnImage(device, desc, image); result != rhi::Result::Ok || !image) {
-					rhi::ResourceAllocationInfo info{};
-					(void)device.GetResourceAllocationInfo(&desc, 1, &info);
-					org::ThrowNotMade(result, "the image could not be created", info.sizeInBytes);
-				}
-				return image;
-			});
-			made.wrap = RenderGraph::WrapOf(a_shape);
-			made.graphDesc = RenderGraph::DescribeTexture(ContentLifetimeOf(a_lifetime), a_shape, views, RenderGraph::ImageEntries::PerMip);
-			if (a_concurrent)
-				made.graphDesc.queueSharing = rhi::QueueSharing::Concurrent;
-			return made;
-		}
-
-		/** @brief The graph texture of an exported image, which a_info describes in the layout D3D11 rests it in. Takes a_image on success.
-		*  Null when the layout has no graph equivalent or the import fails. Any thread. */
-		std::shared_ptr<org::ExternalTextureResource> MakeExportGraph(rhi::ResourcePtr& a_image, const NativeImageInfo& a_info,
-			org::TextureDescription& a_graphDesc, const std::string& a_name)
-		{
-			const auto home = RenderGraph::HomeLayoutOf(a_info.layout);
-			if (!home)
-				return nullptr;
-			// The import does not own the image, so it is released first and then the image.
-			struct Kept
-			{
-				rhi::ResourcePtr image;
-				std::shared_ptr<org::ExternalTextureResource> texture;
-			};
-			a_graphDesc.initialLayout = *home;
-			auto imported = RenderGraph::ImportGraphTexture(org::host::Device(*RenderGraphRuntime::Get().Host()), a_info, a_graphDesc, a_name.c_str());
-			if (!imported)
-				return nullptr;
-			auto kept = std::make_shared<Kept>(Kept{ std::move(a_image), std::move(imported) });
-			return std::shared_ptr<org::ExternalTextureResource>(kept, kept->texture.get());
-		}
-
-		/** @brief An exported image as D3D11's wrap of it will describe it. Any thread. */
-		bool DescribeExportImage(const rhi::Resource& a_image, const NativeTextureWrap& a_wrap, VkImageLayout a_layout, NativeImageInfo& a_out)
-		{
-			a_out = {};
-			if (RenderGraph::Backend::IsD3D12()) {
-				// The image field carries the ID3D12Resource.
-				rhi::D3D12ResourceInfo info{};
-				if (!rhi::QueryNativeResource(a_image, rhi::RHI_IID_D3D12_RESOURCE, &info, sizeof(info)) || !info.resource)
-					return false;
-				a_out.image = reinterpret_cast<VkImage>(info.resource);
-			} else {
-				rhi::VulkanResourceInfo info{};
-				if (!rhi::vulkan::get_resource_info(a_image, info) || !info.resource)
-					return false;
-				a_out.image = rhi::vulkan::from_native_void<VkImage>(info.resource);
-				a_out.format = static_cast<VkFormat>(info.nativeFormat);
-				a_out.flags = static_cast<VkImageCreateFlags>(info.flags);
-				a_out.usage = static_cast<VkImageUsageFlags>(info.usage);
-			}
-			const bool is3D = a_wrap.dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D;
-			a_out.type = is3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
-			a_out.extent = { a_wrap.width, a_wrap.height, is3D ? a_wrap.depthOrArraySize : 1u };
-			a_out.mipLevels = a_wrap.mipLevels;
-			a_out.arrayLayers = is3D ? 1u : a_wrap.depthOrArraySize;
-			a_out.samples = static_cast<VkSampleCountFlagBits>(a_wrap.sampleCount);
-			a_out.layout = a_layout;
-			return true;
-		}
-
 		struct ExportRecipe
 		{
 			Lifetime lifetime{};
-			bool nativeOwned = false;
-			bool framePlaced = false;             // Resource::FramePlacedExport
-			Place* place = nullptr;               // only when native-owned
-			bool uploaderWrites = false;          // on its copy queue, so the image is concurrent
-			bool deferInitialize = false;         // the wrap does no GPU work, and the image starts Undefined
-			std::optional<std::uint32_t> layout;  // the twin's resting layout, unset for its first version
+			bool framePlaced = false;  // Resource::FramePlacedExport
+			Place* place = nullptr;
+			bool uploaderWrites = false;   // on its copy queue, so the image is concurrent
+			bool deferInitialize = false;  // the wrap does no GPU work, and the image starts Undefined
 		};
 
 		struct MadeExport
@@ -383,83 +271,47 @@ namespace GraphResources
 		};
 
 		/**
-		* @brief The one path an exported texture's version takes: the graph resource, D3D11's wrap of it and the wrap's views. Native-owned:
-		* an ORG texture with a native handle over it, which the twin registers in the image registry. Otherwise: a BasicRHI image that native
-		* wraps, imported into the graph. Throws when a step fails. Any thread when a_recipe.layout is set, else the render thread.
+		* @brief An exported texture's version: an ORG texture, a native handle over it and the handle's views. The twin registers it
+		* (RegisterExport). Throws when a step fails. Any thread with deferInitialize, else the render thread.
 		*/
 		MadeExport MakeExport(const TextureShape& a_shape, const std::string& a_name, Export a_views, const ExportRecipe& a_recipe)
 		{
 			using WrapFlags = RenderGraph::Engine::Native::WrapFlags;
-			const WrapFlags flags = a_recipe.deferInitialize ? WrapFlags::DeferInitialize : WrapFlags::None;
-			MadeExport made;
+			if (std::string why; !RenderGraph::Engine::Native::CanWrapGraphTexture(a_shape.format, a_shape.bindFlags, why))
+				throw std::runtime_error(why);
+			// A frame placement candidate is marked aliasable, and only the frame placement moves it.
+			auto texture = std::dynamic_pointer_cast<org::PixelBuffer>(
+				CreateGraphTexture(a_recipe.lifetime, a_shape, a_name, a_recipe.framePlaced, a_recipe.uploaderWrites, true, false, a_recipe.place));
+			if (!texture)
+				throw std::runtime_error("its ORG texture could not be made");
+			// A defrag move would leave kept graph recordings naming the old image's state, so exported textures stay where they are.
+			(void)RenderGraph::Relocation::PinnedResource(*texture);
 			auto exported = std::make_shared<PreparedExport>();
-			exported->wrap = RenderGraph::WrapOf(a_shape);
 			NativeResourceInfo wrapped{};
-			if (a_recipe.nativeOwned) {
-				// A frame placement candidate is marked aliasable, and only the frame placement moves it.
-				auto texture = std::dynamic_pointer_cast<org::PixelBuffer>(
-					CreateGraphTexture(a_recipe.lifetime, a_shape, a_name, a_recipe.framePlaced, a_recipe.uploaderWrites, true, false, a_recipe.place));
-				if (!texture)
-					throw std::runtime_error("its ORG texture could not be made");
-				// A defrag move would leave kept graph recordings naming the old image's state, so engine targets stay where they are.
-				(void)RenderGraph::Relocation::PinnedResource(*texture);
-				exported->d3d11 = RenderGraph::Engine::Native::WrapGraphTexture(texture, exported->wrap, wrapped, a_name.c_str(), flags);
-				if (!exported->d3d11)
-					throw std::runtime_error("the native device did not wrap its ORG texture");
-				exported->vkImage = reinterpret_cast<std::uint64_t>(wrapped.image.image);
-				exported->layout = static_cast<std::uint32_t>(wrapped.image.layout);
-				exported->views = texture->GetDescription();
-				made.graph = std::move(texture);
-			} else {
-				auto image = MakeExportImage(a_recipe.lifetime, a_shape, a_name, a_recipe.uploaderWrites);
-				const rhi::Resource native = image.image.Get();
-				std::shared_ptr<org::ExternalTextureResource> texture;
-				const auto wrap = [&] {
-					exported->d3d11 = RenderGraphRuntime::Get().WrapTexture(native, exported->wrap, wrapped, a_name.c_str(), nullptr, flags);
-					if (!exported->d3d11)
-						throw std::runtime_error("D3D11 did not wrap its image");
-				};
-				if (a_recipe.layout) {
-					// The graph texture first, so that a failure after the wrap frees nothing early.
-					NativeImageInfo info{};
-					if (!DescribeExportImage(native, exported->wrap, static_cast<VkImageLayout>(*a_recipe.layout), info))
-						throw std::runtime_error("BasicRHI did not describe its image");
-					exported->vkImage = reinterpret_cast<std::uint64_t>(info.image);
-					texture = MakeExportGraph(image.image, info, image.graphDesc, a_name);
-					if (!texture)
-						throw std::runtime_error(fmt::format("the graph could not take it in layout {}", *a_recipe.layout));
-					wrap();
-				} else {
-					// The wrap names the layout every version of the shape class rests in.
-					wrap();
-					exported->vkImage = reinterpret_cast<std::uint64_t>(wrapped.image.image);
-					texture = MakeExportGraph(image.image, wrapped.image, image.graphDesc, a_name);
-					if (!texture) {
-						// The wrap's GPU work may still initialize the image.
-						RenderGraphRuntime::Get().ReleaseAfterGpu(std::make_shared<rhi::ResourcePtr>(std::move(image.image)));
-						throw std::runtime_error(fmt::format("it rests in layout {}, which the graph has no equivalent of, or the graph could not import it",
-							static_cast<int>(wrapped.image.layout)));
-					}
-				}
-				exported->layout = static_cast<std::uint32_t>(wrapped.image.layout);
-				if (reinterpret_cast<std::uint64_t>(wrapped.image.image) != exported->vkImage)
-					throw std::runtime_error(fmt::format("D3D11 wrapped image 0x{:X}, but it was made as image 0x{:X}",
-						reinterpret_cast<std::uint64_t>(wrapped.image.image), exported->vkImage));
-				// Nothing moved a deferred image out of Undefined, unless the uploader did. Its first use must discard rather than read.
-				if (a_recipe.deferInitialize && !a_recipe.uploaderWrites)
-					texture->SeedInitialLayout(rhi::ResourceLayout::Undefined);
-				exported->views = image.graphDesc;
-				made.graph = std::move(texture);
-			}
-			// D3D11 rests every image of a shape class alike.
-			if (a_recipe.layout && exported->layout != *a_recipe.layout)
-				throw std::runtime_error(fmt::format("it was wrapped in layout {}, but the twin rests in layout {}", exported->layout, *a_recipe.layout));
+			exported->d3d11 = RenderGraph::Engine::Native::WrapGraphTexture(texture, RenderGraph::WrapOf(a_shape), wrapped, a_name.c_str(),
+				a_recipe.deferInitialize ? WrapFlags::DeferInitialize : WrapFlags::None);
+			if (!exported->d3d11)
+				throw std::runtime_error("the native device did not wrap its ORG texture");
 			const bool typed = a_shape.Is3D() ? static_cast<bool>(exported->d3d11.try_as<ID3D11Texture3D>()) :
 			                                    static_cast<bool>(exported->d3d11.try_as<ID3D11Texture2D>());
 			if (!typed || !CreateTextureViews(a_shape, a_views, *exported))
 				throw std::runtime_error("D3D11 refused a view of the exported texture");
-			made.exported = std::move(exported);
-			return made;
+			return { std::move(texture), std::move(exported) };
+		}
+
+		/** @brief Makes an import of an export's D3D11 texture find a_graph, and through it a_slot. False when a_d3d11 is no handle over an ORG
+		*  texture. Render thread. */
+		bool RegisterExport(const std::shared_ptr<org::Resource>& a_graph, const std::shared_ptr<org::VersionedTexture>& a_slot, ID3D11Resource* a_d3d11,
+			const std::string& a_name)
+		{
+			// The frame placement may have moved the version since it was made, so the handle follows first.
+			const auto image = RenderGraph::Engine::Native::FollowGraphTexture(a_d3d11);
+			const auto* texture = dynamic_cast<const org::PixelBuffer*>(a_graph.get());
+			if (!image || !texture)
+				return false;
+			RenderGraph::ImageRegistry::Register(image, { a_graph, a_slot, std::make_shared<const org::TextureDescription>(texture->GetDescription()),
+															"GraphResources", a_name, RenderGraph::ImageRegistry::Kind::Made });
+			return true;
 		}
 
 		/** @brief Held shared by Register, on the build thread too, while adoption replaces a twin's resource on the render thread. */
@@ -720,14 +572,12 @@ namespace GraphResources
 		std::shared_ptr<org::VersionedTexture> slot;
 		std::string name;
 		TextureShape shape{};
-		std::uint32_t layout = 0;
 		bool exported = false;
 		Export d3d11 = Export::None;
 		Lifetime lifetime = Lifetime::Transient;
 		RenderGraph::Frame::Birth birth;
 		Extent extent{};
 		const void* twin = nullptr;
-		bool nativeOwned = false;
 		bool framePlaced = false;
 		bool acrossRuns = false;
 		std::shared_ptr<const org::FramePlacementVersion> placement;
@@ -809,14 +659,12 @@ namespace GraphResources
 			return nullptr;
 		plan->slot = slot;
 		plan->name = name;
-		plan->layout = exportLayout;
 		plan->exported = Exported();
 		plan->d3d11 = options.d3d11;
 		plan->lifetime = options.lifetime;
 		plan->birth = options.birth;
 		plan->extent = a_next;
 		plan->twin = this;
-		plan->nativeOwned = nativeOwned;
 		plan->framePlaced = FramePlacedExport();
 		plan->acrossRuns = ContentAcrossRuns();
 		plan->placement = std::move(a_placement);
@@ -889,12 +737,10 @@ namespace GraphResources
 		const auto wrapStart = std::chrono::steady_clock::now();
 		ExportRecipe recipe;
 		recipe.lifetime = a_plan.lifetime;
-		recipe.nativeOwned = a_plan.nativeOwned;
 		recipe.framePlaced = a_plan.framePlaced;
-		recipe.place = a_plan.nativeOwned ? &place : nullptr;
+		recipe.place = &place;
 		recipe.uploaderWrites = uploaderWrites;
 		recipe.deferInitialize = true;
-		recipe.layout = a_plan.layout;
 		MadeExport made;
 		try {
 			made = MakeExport(next, name, a_plan.d3d11, recipe);
@@ -903,10 +749,9 @@ namespace GraphResources
 			throw failure(e.what());
 		}
 		const double wrapMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wrapStart).count();
-		logger::info("[ORG] {}: prepared its version at {}x{}x{}{} on the revision lane ({:.3f} ms, {}{})", name, a_next[0], a_next[1], a_next[2],
-			a_plan.nativeOwned ? " as an ORG texture with a native handle" : " with its D3D11 wrap and views", wrapMs,
-			place.placed ? "born undefined at its place" : uploaderWrites ? (filled ? "filled by the uploader" : "zeroed by the uploader") :
-																			"born undefined",
+		logger::info("[ORG] {}: prepared its version at {}x{}x{} with its D3D11 handle and views on the revision lane ({:.3f} ms, {}{})", name, a_next[0], a_next[1], a_next[2],
+			wrapMs, place.placed ? "born undefined at its place" : uploaderWrites ? (filled ? "filled by the uploader" : "zeroed by the uploader") :
+																					"born undefined",
 			a_plan.framePlaced ? ", a frame placement candidate" : "");
 		prepared.resource = std::move(made.graph);
 		prepared.exported = std::move(made.exported);
@@ -929,11 +774,8 @@ namespace GraphResources
 		if (Exported() != (a_prepared.exported != nullptr))
 			fail("it was prepared with another export");
 		if (a_prepared.exported) {
-			const auto& exported = *a_prepared.exported;
-			if (!exported.d3d11)
-				fail("it was prepared without its D3D11 wrap");
-			if (exported.layout != exportLayout)
-				fail(fmt::format("it was prepared for layout {}, but the twin rests in layout {}", exported.layout, exportLayout));
+			if (!a_prepared.exported->d3d11)
+				fail("it was prepared without its D3D11 handle");
 			TextureShape shape{};
 			if (!ShapeAt(extent, shape))
 				fail("its shape class changed");
@@ -943,15 +785,9 @@ namespace GraphResources
 		graph = a_prepared.resource;
 		SetExtent(extent);
 		if (a_prepared.exported) {
-			const auto& exported = *a_prepared.exported;
-			TakeExport(exported);
-			// ORG's mover may have moved a native-owned version since the lane made it, so its handle follows first.
-			const std::uint64_t image = nativeOwned ? RenderGraph::Engine::Native::FollowGraphTexture(d3d11.get()) : exported.vkImage;
-			if (!image)
+			TakeExport(*a_prepared.exported);
+			if (!RegisterExport(graph, slot, d3d11.get(), name))
 				fail("its native handle is not over its ORG texture");
-			// An import of the D3D11 texture finds this resource, and through it the slot.
-			RenderGraph::ImageRegistry::Register(image, { graph, slot, std::make_shared<const org::TextureDescription>(exported.views),
-															"GraphResources", name, RenderGraph::ImageRegistry::Kind::Made });
 		}
 		NameViews();
 		logger::info("[ORG] {}: adopted its prepared version at {}x{}x{}", name, extent[0], extent[1], extent[2]);
@@ -1011,7 +847,6 @@ namespace GraphResources
 
 	void Resource::MakeTexture(const TextureShape& a_shape)
 	{
-		nativeOwned = DecideNativeOwned(options, a_shape, name);
 		RequireGraph(name);
 		if (const char* why = WhyNotGraphTexture(a_shape, options.d3d11))
 			Refuse(name, why);
@@ -1021,17 +856,12 @@ namespace GraphResources
 					options.contentAcrossRuns);
 				return;
 			}
-			auto made = MakeExport(a_shape, name, options.d3d11, { .lifetime = options.lifetime, .nativeOwned = nativeOwned, .framePlaced = FramePlacedExport() });
-			const auto& exported = *made.exported;
+			auto made = MakeExport(a_shape, name, options.d3d11, { .lifetime = options.lifetime, .framePlaced = FramePlacedExport() });
 			graph = std::move(made.graph);
-			TakeExport(exported);
-			exportLayout = exported.layout;
-			// An import of the D3D11 texture finds this resource. AdoptSlot adds the slot.
-			RenderGraph::ImageRegistry::Register(exported.vkImage, { graph, nullptr, std::make_shared<const org::TextureDescription>(exported.views),
-																	   "GraphResources", name, RenderGraph::ImageRegistry::Kind::Made });
-			if (nativeOwned)
-				logger::info("[ORG] {}: its versions are ORG textures with native handles over them{}", name,
-					FramePlacedExport() ? ", candidates of the frame placement" : "");
+			TakeExport(*made.exported);
+			// AdoptSlot adds the slot.
+			if (!RegisterExport(graph, nullptr, d3d11.get(), name))
+				throw std::runtime_error("its native handle is not over its ORG texture");
 			NameViews();
 		} catch (const std::exception& e) {
 			Refuse(name, e.what());
@@ -1084,9 +914,6 @@ namespace GraphResources
 		Resource(std::move(a_name), a_options), desc(a_desc)
 	{
 		auto join = std::exchange(options.joinSlot, nullptr);
-		// A joined slot's image belongs to native's swap chain, which presents it.
-		if (join)
-			options.nativeOwned = false;
 		if (join && !options.versioned)
 			RenderGraph::Fatal("graph resources", fmt::format("{} joins a slot but is not versioned", name));
 #if !defined(CS_RELEASE_PROFILE)

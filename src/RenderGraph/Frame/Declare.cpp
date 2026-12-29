@@ -342,14 +342,9 @@ namespace RenderGraph::Frame
 			RequireSizes(a_dependencies, declaration->dependencies, a_name);
 			// Versions are what a revision changes.
 			a_options.versioned = true;
-			// A Transient's memory may be shared within a frame, so its first writer of each frame fills it, and no birth may. An export has a
-			// user outside the graphs, whose handle follows the placed image only when the versions are ORG textures (nativeOwned).
-			if (a_options.lifetime == GraphResources::Lifetime::Transient &&
-				((a_options.d3d11 != GraphResources::Export::None && !a_options.nativeOwned) || a_options.birth.Writes()))
-				Refuse(
-					"{} is declared Transient with a D3D11 export or a birth that writes it; a Transient "
-					"declared texture is graph-only (or a native-owned export) and born undefined, so declare it "
-					"Persistent or History",
+			// A Transient's memory may be shared within a frame, so its first writer of each frame fills it, and no birth may.
+			if (a_options.lifetime == GraphResources::Lifetime::Transient && a_options.birth.Writes())
+				Refuse("{} is declared Transient with a birth that writes it; a Transient texture is born undefined, so declare it Persistent or History",
 					a_name);
 			const auto newest = declaration->dependencies.ValuesOf(nullptr, declaration->name);
 			const auto desc = a_desc(newest);
