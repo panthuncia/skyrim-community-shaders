@@ -189,25 +189,27 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			CallHandlers(a_texture.multipleHandlers, a_texture.handlers, a_texture.renderer, 0);
 		}
 
+		/** @brief Notes why a_texture has no contents. Returns false for the caller to return. */
+		bool Fail(Texture& a_texture, TextureFailure a_failure)
+		{
+			a_texture.failed = static_cast<std::uint8_t>(a_failure);
+			return false;
+		}
+
 		/** @brief Makes the texture from a_texture's desc, and its view. */
 		bool Make(Texture& a_texture, const D3D11_SUBRESOURCE_DATA* a_data, bool a_view)
 		{
 			auto* device = Device();
-			if (!device) {
-				a_texture.failed = static_cast<std::uint8_t>(TextureFailure::NoDevice);
-				return false;
-			}
+			if (!device)
+				return Fail(a_texture, TextureFailure::NoDevice);
 			ID3D11Texture2D* made = nullptr;
-			if (FAILED(device->CreateTexture2D(&a_texture.desc, a_data, &made)) || !made) {
-				a_texture.failed = static_cast<std::uint8_t>(TextureFailure::CreateTexture);
-				return false;
-			}
+			if (FAILED(device->CreateTexture2D(&a_texture.desc, a_data, &made)) || !made)
+				return Fail(a_texture, TextureFailure::CreateTexture);
 			Util::SetResourceName(made, "Scaleform::Texture %ux%u format %u", a_texture.desc.Width, a_texture.desc.Height, static_cast<unsigned>(a_texture.desc.Format));
 			ID3D11ShaderResourceView* view = nullptr;
 			if (a_view && FAILED(device->CreateShaderResourceView(made, nullptr, &view))) {
 				made->Release();
-				a_texture.failed = static_cast<std::uint8_t>(TextureFailure::CreateView);
-				return false;
+				return Fail(a_texture, TextureFailure::CreateView);
 			}
 			{
 				std::scoped_lock lock(Live().mutex);
@@ -306,13 +308,11 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		bool TextureInit(Texture* a_self, const RE::GImageBase* a_image, std::uint32_t)
 		{
 			a_self->made = static_cast<std::uint8_t>(TextureMade::Image);
-			if (!a_self->renderer || !Device()) {
-				a_self->failed = static_cast<std::uint8_t>(TextureFailure::NoDevice);
-				return false;
-			}
+			if (!a_self->renderer || !Device())
+				return Fail(*a_self, TextureFailure::NoDevice);
 			ReleaseData(*a_self);
 			if (!a_image || !a_image->data) {
-				a_self->failed = static_cast<std::uint8_t>(TextureFailure::NoImage);
+				Fail(*a_self, TextureFailure::NoImage);
 				DataChanged(*a_self);
 				return false;
 			}
@@ -337,8 +337,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				dxgi = DXGI_FORMAT_BC3_UNORM;
 				break;
 			default:
-				a_self->failed = static_cast<std::uint8_t>(TextureFailure::Format);
-				return false;
+				return Fail(*a_self, TextureFailure::Format);
 			}
 			std::vector<std::uint8_t> rgba;
 			D3D11_SUBRESOURCE_DATA data{ image.data, image.pitch, 0 };
@@ -367,10 +366,8 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		bool TextureInitDynamic(Texture* a_self, std::int32_t a_width, std::int32_t a_height, std::uint32_t a_format, std::int32_t a_mipmaps, std::uint32_t a_usage)
 		{
 			a_self->made = static_cast<std::uint8_t>(TextureMade::Dynamic);
-			if (!a_self->renderer || !Device()) {
-				a_self->failed = static_cast<std::uint8_t>(TextureFailure::NoDevice);
-				return false;
-			}
+			if (!a_self->renderer || !Device())
+				return Fail(*a_self, TextureFailure::NoDevice);
 			ReleaseData(*a_self);
 			auto& desc = a_self->desc;
 			desc = {};
@@ -380,10 +377,8 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				desc.Format = DXGI_FORMAT_A8_UNORM;
 			else if (a_format == kImageDepthStencil)
 				desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-			else {
-				a_self->failed = static_cast<std::uint8_t>(TextureFailure::Format);
-				return false;
-			}
+			else
+				return Fail(*a_self, TextureFailure::Format);
 			const bool depth = a_format == kImageDepthStencil;
 			desc.Width = static_cast<UINT>(a_width);
 			desc.Height = static_cast<UINT>(a_height);
@@ -541,10 +536,8 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		bool TextureInitExternal(Texture* a_self, ID3D11Texture2D* a_texture)
 		{
 			a_self->made = static_cast<std::uint8_t>(TextureMade::External);
-			if (!a_self->renderer || !Device()) {
-				a_self->failed = static_cast<std::uint8_t>(TextureFailure::NoDevice);
-				return false;
-			}
+			if (!a_self->renderer || !Device())
+				return Fail(*a_self, TextureFailure::NoDevice);
 			ReleaseData(*a_self);
 			a_self->failed = static_cast<std::uint8_t>(TextureFailure::None);
 			if (D3D11_TEXTURE2D_DESC desc{}; Tripwire::ForeignDraws::DescribeSideTexture(a_texture, desc)) {
@@ -575,10 +568,8 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			if (a_texture) {
 				a_texture->GetDesc(&a_self->desc);
 				ID3D11ShaderResourceView* view = nullptr;
-				if (FAILED(Device()->CreateShaderResourceView(a_texture, nullptr, &view))) {
-					a_self->failed = static_cast<std::uint8_t>(TextureFailure::CreateView);
-					return false;
-				}
+				if (FAILED(Device()->CreateShaderResourceView(a_texture, nullptr, &view)))
+					return Fail(*a_self, TextureFailure::CreateView);
 				a_texture->AddRef();
 				std::scoped_lock lock(Live().mutex);
 				a_self->texture = a_texture;
