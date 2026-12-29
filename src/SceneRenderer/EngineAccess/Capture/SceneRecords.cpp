@@ -66,7 +66,10 @@ namespace SceneRenderer::SceneCapture
 		d |= flags != a_o.flags ? kFlags : 0u;
 		d |= material != a_o.material ? kMaterial : 0u;
 		d |= std::bit_cast<std::uint32_t>(materialAlpha) != std::bit_cast<std::uint32_t>(a_o.materialAlpha) ? kMaterialAlpha : 0u;
-		d |= (feature != a_o.feature || contributorBits != a_o.contributorBits || emptyOverlay != a_o.emptyOverlay || diffuseView != a_o.diffuseView) ? kMaterialOther : 0u;
+		d |= (feature != a_o.feature || contributorBits != a_o.contributorBits || emptyOverlay != a_o.emptyOverlay || diffuseView != a_o.diffuseView ||
+				 sourcePath != a_o.sourcePath) ?
+		         kMaterialOther :
+		         0u;
 		d |= fadeNode != a_o.fadeNode ? kFadeNode : 0u;
 		d |= emissive != a_o.emissive ? kEmissive : 0u;
 		d |= controllers != a_o.controllers ? kControllers : 0u;
@@ -216,6 +219,7 @@ namespace SceneRenderer::SceneCapture
 		if (a_f & kMaterialOther) {
 			feature = a_o.feature;
 			contributorBits = a_o.contributorBits;
+			sourcePath = a_o.sourcePath;
 			emptyOverlay = a_o.emptyOverlay;
 			diffuseView = a_o.diffuseView;
 			diffuseHeld = a_o.diffuseHeld;

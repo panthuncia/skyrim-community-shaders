@@ -232,6 +232,8 @@ namespace SceneRenderer::SceneCapture
 		float materialAlpha = 1.0f;  // a material port's is 0 or 1 (Extensions::PortMaterialAlpha)
 		std::uint32_t feature = 0;
 		std::uint16_t contributorBits = 0;
+		// The path of a material port's source texture, empty for a port that names none. Held, as a node's name is. Compared as material other
+		RE::BSFixedString sourcePath;
 		bool emptyOverlay = false;  // ShowsEmptyOverlay. Compared as material other
 		const void* diffuseView = nullptr;
 		// Held because a texture swap may free the view before the scene work binds it. Not compared.

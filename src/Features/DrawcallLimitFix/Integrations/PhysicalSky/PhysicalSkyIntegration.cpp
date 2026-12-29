@@ -2,6 +2,7 @@
 // callbacks read the feature live.
 
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
+#include "Features/DrawcallLimitFix/Integrations/PhysicalSky/StormReplacement.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
 #include "Globals.h"
@@ -138,6 +139,7 @@ namespace DCLF::Integrations::PhysicalSky
 				.view = &PhysSkyNullView<PhysSkyKind::Texture2D>,
 				.graphResources = { VolumetricCloudsPasses::kVolAuxId },
 				.graphId = &PhysSkyMediumCloudDepthId });
+			StormReplacement::Register(a_context);
 		}
 	}
 

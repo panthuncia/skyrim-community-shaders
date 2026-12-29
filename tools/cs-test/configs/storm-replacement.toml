@@ -1,0 +1,36 @@
+# Red Mountain from Solstheim. The shipped storm replaces the game's flat ash plume (Storms/RedMountain/Instance.json), so with the
+# volumetric clouds on only the volumetric plume shows. The flat one is back with the clouds off, and with Physical Sky off.
+# Wrong: both plumes at once (a dark fan behind the volumetric one), or neither. The world loads with the storm on first.
+# Compose it: native-vulkan+storm-replacement, native-d3d12+storm-replacement.
+extends = ["base"]
+steps = """
+world-ready      pin SkyrimClear 13
++1               setting PhysicalSky.enabled=true
++1               setting PhysicalSky.enableVolumetricClouds=true
++20              console cow DLC2SolstheimWorld 8 10
+# In the air, so no hill hides the mountain, and without the player's back in the picture.
+world-ready+60   console tcl
++1               weather SkyrimClear
++1               moveto 34800 43000 14000 look+5 -12 135
++1               console tm
++1               pov first
++400             shot storm-loaded
++5               setting PhysicalSky.enableVolumetricClouds=false
++1               [wait=elapsed wait_s=4] shot flat
++5               setting PhysicalSky.enableVolumetricClouds=true
++1               [wait=elapsed wait_s=6] shot storm
++5               setting PhysicalSky.enabled=false
++1               [wait=elapsed wait_s=4] shot sky-off
++10              exit
+"""
+
+[run]
+timeout_s = 400
+
+[features]
+PhysicalSky = true
+
+[expect]
+reach = "world-ready"
+shots = ["storm-loaded", "flat", "storm", "sky-off"]
+log = ["Physical Sky's storms replace"]

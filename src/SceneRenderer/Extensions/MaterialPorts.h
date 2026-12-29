@@ -72,6 +72,7 @@ namespace SceneRenderer::Api
 		const void*& emissive;
 		std::uint32_t& feature;
 		std::array<float, 8>& values;
+		RE::BSFixedString& sourcePath;
 	};
 
 	/** @brief What a port's derive gets. It writes out and reason, where None means drawn. For variants, out is null. */
@@ -273,7 +274,7 @@ namespace SceneRenderer::Extensions
 	}
 	/** @brief a_material is the property's, held by the caller, or null when it may not be read. */
 	void CapturePort(std::uint8_t a_kind, const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_material, const void*& a_emissive, std::uint32_t& a_feature,
-		std::array<float, 8>& a_values);
+		std::array<float, 8>& a_values, RE::BSFixedString& a_sourcePath);
 	/** @brief Port a_kind's derive. Returns why the object is not drawn, or None. */
 	Ineligible DerivePort(std::uint8_t a_kind, const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out);
 	/** @brief Port a_kind's evaluation of a_snapshot. Returns false if not covered. */

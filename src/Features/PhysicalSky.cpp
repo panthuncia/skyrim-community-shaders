@@ -14,6 +14,7 @@
 #include "CSEditor/SceneManager/SceneSettingsContextRules.h"
 #include "CSEditor/SceneManager/SceneWidgetInterceptor.h"
 #include "Effects11.h"
+#include "Features/DrawcallLimitFix/Integrations/PhysicalSky/StormReplacement.h"
 #include "Features/PhysicalSky/CloudMaps.h"
 #include "Features/PhysicalSky/PhysicalSkyInternal.h"
 #include "Features/PhysicalSky/PhysicalSkyPasses.h"
@@ -357,7 +358,7 @@ void PhysicalSky::DataLoaded()
 void PhysicalSky::FormsUnloading()
 {
 	resolvedSpec = nullptr;
-	skyReplacement.Publish(nullptr);
+	PublishReplacement(nullptr);
 }
 
 void PhysicalSky::FormsReloaded()
@@ -464,21 +465,28 @@ void PhysicalSky::ResolveSkyReplacement()
 		return;
 	resolvedSpec = spec;
 	if (!spec) {
-		skyReplacement.Publish(nullptr);
+		PublishReplacement(nullptr);
 		return;
 	}
 	auto resolved = std::make_shared<CloudStormManager::Replacement>(*spec);
 	for (const auto formID : spec->referenceIds)
 		if (auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(formID))
 			resolved->references.push_back(reference);
-	skyReplacement.Publish(std::move(resolved));
+	PublishReplacement(std::move(resolved));
+}
+
+void PhysicalSky::PublishReplacement(std::shared_ptr<const CloudStormManager::Replacement> a_replacement)
+{
+	skyReplacement.Publish(std::move(a_replacement));
+	// After the publish: the scene reads the value when it takes the event.
+	DCLF::Integrations::PhysicalSky::StormReplacement::Changed();
 }
 
 void PhysicalSky::Capture(Snapshot::Builder& a_builder)
 {
 	if (!globals::features::physicalSky.loaded)
 		return;
-	// The culls after this capture read the replacement Reset published.
+	// The sky's capture and the scene's next pass take the replacement Reset published.
 	globals::features::physicalSky.ResolveSkyReplacement();
 	Block block{};
 	block.worldspace = GetCurrentWorldspaceEditorID();
@@ -537,7 +545,7 @@ void PhysicalSky::Reset()
 	auto& skySync = globals::features::skySync;
 	// The light colours are published once, at the end, never cleared in between: the game side's Sky::Update reads them while this
 	// runs on the render thread, and a cleared value there lit one snapshot with the weather's sunlight.
-	// The storm replacement the culls read is published at the end the same way.
+	// The storm replacement is published at the end the same way.
 	std::optional<std::array<RE::NiColor, 3>> lightColors;
 	struct Publish
 	{

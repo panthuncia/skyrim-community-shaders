@@ -803,6 +803,7 @@ Refracting geometry (heat haze, invisibility) has no colour pass. The engine dra
 Light Limit Fix turns glow sprites with a config in `Data\ParticleLights` into lights. No engine pass draws them, so
 `Integrations/LightLimitFix/ParticleLightSprites.*` lists the resident sprites. The lane that makes the frame's rows copies their placement and colour, and
 `LightLimitFix::UpdateLights` reads the newest copy. A sprite whose config says `Cull=true` stays tracked but is not drawn (`kVetoHold`).
+The world objects that Physical Sky's storms replace are held out the same way (`Integrations/PhysicalSky/StormReplacement.*`).
 
 #### Opaque effects
 
