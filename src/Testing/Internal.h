@@ -153,12 +153,6 @@ namespace Testing
 	/** @brief Commands: the work some commands spread over frames (move, turn, cast). Once per step clock frame. */
 	void TickCommands();
 
-	/** @brief Turns the player's heading by a_radians, on the main thread. */
-	void TurnPlayer(float a_radians);
-
-	/** @brief Carries the player a_units forward along its heading, on the main thread. */
-	void MovePlayer(float a_units);
-
 	/** @brief A mapped key event of the "dikey" command, sent in the next input poll; a held one again every poll until released. */
 	struct HeldKey
 	{
@@ -175,9 +169,6 @@ namespace Testing
 
 	/** @brief Sends a keyboard button event through the engine's input dispatch, as the device poll does. Main thread. */
 	void SendDiKey(std::uint32_t a_code, const std::string& a_userEvent, float a_value, float a_held);
-
-	/** @brief The running route's steering: the heading at its next point, on the main thread (the "route" command). */
-	void SteerRoute();
 
 	/**
 	 * @brief Commands: runs a_task on the main thread, through the game-thread queue after the frame's jobs. The engine is on one
@@ -200,49 +191,26 @@ namespace Testing
 
 	/** @brief The commands with a file of their own (PlayerInput.cpp, IedProbe.cpp, ...), described there. */
 	void RegisterPlayerInputCommands();
+	void RegisterIedProbeCommands();
+	void RegisterBipedCopiesCommand();
+	void RegisterUnreportedWritesCommand();
+	void RegisterCkMarkersCommand();
+	void RegisterPlainHiddenCommand();
+	void RegisterDirectUpdateCommand();
+	void RegisterTintCommand();
+	void RegisterPluginTextureCommand();
 
 	/** @brief The share of a step clock frame of those that work over several. What touches the engine is queued to the main thread. */
 	void TickPlayerInput();
-
-	/** @brief The "ied" command (IedProbe.cpp): Immersive Equipment Displays driven through its Papyrus API, and a node watch. */
-	void RegisterIedProbeCommands();
-
-	/** @brief The "ied" node watch's sample, queued to the main thread. Once per step clock frame. */
 	void TickIedProbe();
-
-	/** @brief The "biped-copies" command (BipedCopies.cpp): "<label>" lists the addons the engine attached more than once, "keep:0" and "keep:1" show only the
-	 * player's copy in the lowest biped slot or only the others. */
-	void RegisterBipedCopiesCommand();
-
-	/** @brief The "unreported-writes" command (UnreportedWrites.cpp): plugins' direct stores into attached 3D, logged or reported. */
-	void RegisterUnreportedWritesCommand();
-
-	/** @brief The "ck-markers" command (CkMarkers.cpp): editor markers shown and hidden as a debug menu plugin does, plainly or through SceneWriterFramework. */
-	void RegisterCkMarkersCommand();
-
-	/** @brief The "plain-hidden" command (PlainHidden.cpp): the hidden bit of a part of the player or of a static stored as CommonLib's SetAppCulled does. */
-	void RegisterPlainHiddenCommand();
-
-	/** @brief The "direct-update" command (DirectUpdate.cpp): a node's UpdateDownwardPass called as a plugin calls it, and the palette published after it. */
-	void RegisterDirectUpdateCommand();
+	void TickPluginTexture();
+	void TickUnreportedWrites();
 
 	/** @brief At plugin load in a test run: the "direct-update" command's reader of the scene's cuts. */
 	void InstallDirectUpdate();
 
 	/** @brief The loaded actor nearest to the player, dead ones too, or null (IedProbe.cpp). */
 	RE::Actor* NearestNpc();
-
-	/** @brief The "tint" command (Tint.cpp): effect data on an object with no engine effect behind it, as plugins put it. */
-	void RegisterTintCommand();
-
-	/** @brief The "plugin-texture" command (PluginTexture.cpp): a texture another plugin makes, on the player's hair. */
-	void RegisterPluginTextureCommand();
-
-	/** @brief The "plugin-texture" command's writes, queued to the main thread. Once per step clock frame. */
-	void TickPluginTexture();
-
-	/** @brief The "unreported-writes" command's sample, queued to the main thread. Once per step clock frame. */
-	void TickUnreportedWrites();
 
 	/** @brief "feature" (SettingCommands.cpp): "<ShortName>=0|1" switches a feature off or on. */
 	bool SetFeature(const std::string& a_arg, std::string& a_error);
