@@ -15,10 +15,6 @@
 
 namespace SceneRenderer::Draws
 {
-	/** @brief Folds the camera translation into the view-projection. This is inexact in float: around 2^18 units the clip position is off by a
-	 * few 1/32 units, so a cull from it needs a margin. */
-	void FoldEyeIntoViewProj(const std::array<float, 16>& a_viewProj, const RE::NiPoint3& a_eye, float (&a_out)[16]);
-
 	/** @brief BuildDrawsCS's groups along X. Y holds the views, so the list can't wrap into rows, and a dispatch past the axis limit would lose
 	 * the device. */
 	inline std::uint32_t InputGroups(std::uint32_t a_inputs)

@@ -335,7 +335,7 @@ namespace SceneRenderer
 			LatchCullCamera(a_latch, a_cull.viewProj, a_commit.capture.eye);
 			// For set parity, which projects absolute bounds.
 			float foldedViewProj[16];
-			FoldEyeIntoViewProj(a_cull.viewProj, a_commit.capture.eye, foldedViewProj);
+			FoldCullEye(a_latch.viewProj, a_latch.cullEye, foldedViewProj);
 			std::copy(std::begin(foldedViewProj), std::end(foldedViewProj), a_commit.payload.cullViewProj.begin());
 			a_commit.payload.culled = a_latch.cullFlags != 0;
 			LatchMapHide(a_latch);

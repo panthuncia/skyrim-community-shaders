@@ -20,12 +20,6 @@ namespace SceneRenderer::Draws
 		              RenderGraph::BufferRef{};
 	}
 
-	void FoldEyeIntoViewProj(const std::array<float, 16>& a_viewProj, const RE::NiPoint3& a_eye, float (&a_out)[16])
-	{
-		const float eye[3]{ a_eye.x, a_eye.y, a_eye.z };
-		FoldCullEye(a_viewProj.data(), eye, a_out);
-	}
-
 	void RegisterPlain(org::RenderGraph& a_graph, org::ResourceIdentifier a_id, std::shared_ptr<org::Resource> a_resource)
 	{
 		a_graph.RegisterResource(std::move(a_id), std::move(a_resource));

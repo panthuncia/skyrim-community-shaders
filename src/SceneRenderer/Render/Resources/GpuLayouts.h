@@ -473,7 +473,10 @@ namespace SceneRenderer::Draws
 		return std::max({ std::abs(a_x), std::abs(a_y), std::abs(a_z) }) * 0x1p-21f;
 	}
 
-	/** @brief Folds the eye into a camera-relative view-projection so it takes absolute positions. */
+	/**
+	 * @brief Folds the eye into a camera-relative view-projection so it takes absolute positions. As float it is inexact: around 2^18 units
+	 * the clip position is off by a few 1/32 units, so a cull from it needs a margin.
+	 */
 	template <class T>
 	inline void FoldCullEye(const float* a_viewProj, const float* a_eye, T (&a_out)[16])
 	{
