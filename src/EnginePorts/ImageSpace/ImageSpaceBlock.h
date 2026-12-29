@@ -59,7 +59,7 @@ namespace RenderGraph::Engine::ImageSpace
 		bool dofDynamic = false, radialDynamic = false;
 		std::array<std::int32_t, 7> slotBlurRadius{};
 		std::array<bool, 7> slotBlurDynamic{};
-		bool fullBlurDynamic = false, fullBlurLegacy = false, getHitDynamic = false;
+		bool fullBlurDynamic = false, getHitDynamic = false;
 		float getHitScale = 0, getHitAmount = 0, timer = 0;
 
 		/** @brief By RE::ImageSpaceModData index. */
