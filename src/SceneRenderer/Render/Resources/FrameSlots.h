@@ -62,32 +62,6 @@ namespace SceneRenderer::Draws
 	constexpr std::uint64_t FrameConstantRowOffset(std::uint32_t a_row) { return std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes + std::uint64_t(a_row) * 16; }
 	static_assert(sizeof(FrameFog) == 3 * 16);
 
-	/** @brief A register's block ordinal (FrameBlockViews::indices), or ~0u when it is not pass-wide. */
-	inline std::uint32_t FrameBlockOrdinal(bool a_pixel, std::uint32_t a_register)
-	{
-		std::uint32_t block = 0;
-		for (const bool pixel : { false, true }) {
-			const std::uint32_t mask = pixel ? kFramePushPS : kFramePushVS;
-			for (std::uint32_t r = 0; r < kConstantBufferRegisters; ++r) {
-				if (!((mask >> r) & 1))
-					continue;
-				if (pixel == a_pixel && r == a_register)
-					return block;
-				++block;
-			}
-		}
-		return ~0u;
-	}
-
-	constexpr std::uint64_t FrameBlockOffset(bool a_pixel, std::uint32_t a_register)
-	{
-		if (a_pixel && a_register == 3)
-			return kSharedLightBlockOffset;
-		if (a_pixel && a_register == kFrameLightingRegister)
-			return std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes;
-		return FrameSlotOffset(a_pixel, a_register);
-	}
-
 	/** @brief Calls a_visit(pixel, register, block) for each pass-wide block, in ordinal order. */
 	template <class F>
 	void ForEachFrameBlock(F&& a_visit)
@@ -99,6 +73,26 @@ namespace SceneRenderer::Draws
 				if ((mask >> r) & 1)
 					a_visit(pixel, r, block++);
 		}
+	}
+
+	/** @brief A register's block ordinal (FrameBlockViews::indices), or ~0u when it is not pass-wide. */
+	inline std::uint32_t FrameBlockOrdinal(bool a_pixel, std::uint32_t a_register)
+	{
+		std::uint32_t ordinal = ~0u;
+		ForEachFrameBlock([&](bool a_blockPixel, std::uint32_t a_blockRegister, std::uint32_t a_block) {
+			if (a_blockPixel == a_pixel && a_blockRegister == a_register)
+				ordinal = a_block;
+		});
+		return ordinal;
+	}
+
+	constexpr std::uint64_t FrameBlockOffset(bool a_pixel, std::uint32_t a_register)
+	{
+		if (a_pixel && a_register == 3)
+			return kSharedLightBlockOffset;
+		if (a_pixel && a_register == kFrameLightingRegister)
+			return std::uint64_t(kFrameSlotLighting) * kFrameSlotBytes;
+		return FrameSlotOffset(a_pixel, a_register);
 	}
 
 	/** @brief A pass's frame push words. The texture table's word is left 0 for PushFrameWords or HeldFrameWords. */
