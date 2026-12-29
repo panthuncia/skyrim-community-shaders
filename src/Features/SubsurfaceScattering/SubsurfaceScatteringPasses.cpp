@@ -15,6 +15,9 @@
 #include "RenderGraph/SharedConstants.h"
 #include "Utils/D3D.h"
 #include "Utils/Game.h"
+#if defined(ORG_MODULE_SERVICES_HAS_DXC)
+#	include "RenderGraph/ProgramBuild.h"
+#endif
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
@@ -83,24 +86,39 @@ namespace
 		Program extraction, blur, secondBlur;
 	};
 
-	template <class Block>
-	Program LoadProgram(rhi::Device a_device, const char* a_source, const wchar_t* a_define = nullptr)
+	using Defines = std::vector<std::pair<std::wstring, std::wstring>>;
+
+	/** @brief Render thread, at setup: the defines every program shares. The environment is never asked for them on a build thread. */
+	Defines CommonDefines()
 	{
-		ComputeProgram::Desc desc{ .source = a_source, .constantWords = ShaderBindings::Words<Block>() };
+#if defined(ORG_MODULE_SERVICES_HAS_DXC)
+		return RenderGraph::ProgramBuild::WithCommonDefines({}, L"cs_6_6");
+#else
+		return {};
+#endif
+	}
+
+	/** @brief Any thread. */
+	template <class Block>
+	Program LoadProgram(rhi::Device a_device, const Defines& a_common, const char* a_source, const wchar_t* a_define = nullptr)
+	{
+		Defines defines = a_common;
+		// Its own come first, as in every other program, so the shader store finds it.
 		if (a_define)
-			desc.defines.emplace_back(a_define, L"");
-		return ComputeProgram::Load(a_device, desc);
+			defines.emplace(defines.begin(), a_define, L"");
+		return ComputeProgram::Load(a_device,
+			{ .source = a_source, .constantWords = ShaderBindings::Words<Block>(), .defines = std::move(defines), .commonDefines = false });
 	}
 
 	/** @brief Any thread. Null, logged by ComputeProgram, on failure. */
-	std::shared_ptr<const ModePrograms> LoadModePrograms(rhi::Device a_device, int a_mode)
+	std::shared_ptr<const ModePrograms> LoadModePrograms(rhi::Device a_device, const Defines& a_common, int a_mode)
 	{
 		const bool burley = a_mode == kBurley;
 		ModePrograms programs{ .mode = a_mode,
-			.extraction = LoadProgram<ExtractionBlock>(a_device, kExtractionShader, burley ? L"BURLEY" : nullptr),
-			.blur = LoadProgram<BlurBlock>(a_device, kBlurShader, burley ? L"BURLEY" : L"HORIZONTAL") };
+			.extraction = LoadProgram<ExtractionBlock>(a_device, a_common, kExtractionShader, burley ? L"BURLEY" : nullptr),
+			.blur = LoadProgram<BlurBlock>(a_device, a_common, kBlurShader, burley ? L"BURLEY" : L"HORIZONTAL") };
 		if (!burley)
-			programs.secondBlur = LoadProgram<BlurBlock>(a_device, kBlurShader);
+			programs.secondBlur = LoadProgram<BlurBlock>(a_device, a_common, kBlurShader);
 		if (!programs.extraction || !programs.blur || (!burley && !programs.secondBlur))
 			return nullptr;
 		return std::make_shared<const ModePrograms>(std::move(programs));
@@ -232,7 +250,7 @@ void SubsurfaceScatteringPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 				static_cast<bool>(targets.mask), static_cast<bool>(targets.albedo), static_cast<bool>(targets.normal), static_cast<bool>(targets.depth)));
 		fixed->targets = targets;
 		const auto programs = DeclareProgram("SubsurfaceScattering::Programs", DependsOn(ssMode), modeIn,
-			[device = org::host::Device(*host)](const int& a_mode) { return LoadModePrograms(device, a_mode); });
+			[device = org::host::Device(*host), common = CommonDefines()](const int& a_mode) { return LoadModePrograms(device, common, a_mode); });
 		impl = std::make_unique<Impl>();
 		// Registered at setup's build, so the first frame has it. A new render size registers the client again.
 		impl->client = DeclareClient<Shape>(
