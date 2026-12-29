@@ -461,6 +461,7 @@ struct PhysicalSky final : public Feature
 	CloudTexture cloudAdjustmentLut;
 	winrt::com_ptr<ID3D11ShaderResourceView> importedShapeNoiseSrv = nullptr;
 	winrt::com_ptr<ID3D11ShaderResourceView> importedAdjustmentLutSrv = nullptr;
+	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 3> adoptedCloudTextures;  // the files' views, before the checks that may refuse one
 	CloudNoiseGenerator cloudNoiseGenerator;
 	NdfTextureManager ndfTexManager{ "Cloud Map" };
 	NdfManager ndfManager;
@@ -570,7 +571,11 @@ struct PhysicalSky final : public Feature
 	void SetupVolumetricResources();
 	bool rendersWhenEnabled = false;        ///< Reset's checks but the toggle, for RendersWhenEnabled
 	bool volumetricNeutralCleared = false;  ///< The neutral clears were asked for since the clouds last rendered.
+	/** @brief Asks for the shared cloud textures, which AdoptCloudTextures takes over once a worker read them. */
 	void LoadCloudTextures();
+	void AdoptCloudTextures();
+	/** @brief The profile or the adjustment texture is not read yet. */
+	bool CloudTexturesWaiting() const;
 	void UpdateCloudWind();
 	/// The game seconds the presentation time moved since the last Reset, 0 while paused. Lightning and the wind step by it.
 	double frameGameDelta = 0.0;

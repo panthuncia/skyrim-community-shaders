@@ -104,7 +104,7 @@ namespace SceneSettingsInternal
 		const std::filesystem::path& directory, std::string_view context)
 	{
 		auto paths = GetSortedDirectoryPaths(directory, false, context);
-		std::erase_if(paths, [](const auto& path) { return path.extension() != ".json"; });
+		std::erase_if(paths, [](const auto& path) { return _wcsicmp(path.extension().c_str(), L".json") != 0; });
 		return paths;
 	}
 

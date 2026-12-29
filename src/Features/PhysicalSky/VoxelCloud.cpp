@@ -98,18 +98,9 @@ void from_json(const nlohmann::json& json, VoxelCloudAsset& asset)
 		throw std::runtime_error("BoxSize must be finite and positive");
 }
 
-void VoxelCloudManager::LoadInstances()
+VoxelCloudManager::AssetFiles VoxelCloudManager::ReadAssets()
 {
-	assets.clear();
-	resources.clear();
-	noiseVoxel = nullptr;
-	noiseAttempted = false;
-	lightingValid = false;
-	clouds.active.clear();
-	bindings.fill(nullptr);
-	key.clear();
-	error.clear();
-	scanned = true;
+	AssetFiles files;
 	std::error_code ec;
 	for (std::filesystem::directory_iterator it(kRoot, ec), end; !ec && it != end; it.increment(ec)) {
 		const auto file = it->path() / "Instance.json";
@@ -129,11 +120,56 @@ void VoxelCloudManager::LoadInstances()
 			}
 			if (!(asset.size.x > 0.f && asset.size.y > 0.f && asset.size.z > 0.f && asset.noiseFrequency > 0.f && asset.noiseMipDistance > 0.f))
 				throw std::runtime_error("Volume size and noise scales must be positive");
-			assets.emplace(it->path().filename().string(), std::move(asset));
+			files.assets.emplace(it->path().filename().string(), std::move(asset));
 		} catch (const std::exception& exception) {
-			error = Util::PathHelpers::ToUtf8(file) + ": " + exception.what();
-			logger::error("PhysicalSky voxel cloud: {}", error);
+			files.error = Util::PathHelpers::ToUtf8(file) + ": " + exception.what();
+			logger::error("PhysicalSky voxel cloud: {}", files.error);
 		}
+	}
+	return files;
+}
+
+void VoxelCloudManager::LoadInstances()
+{
+	assetRead.Start(PhysicalSkyFiles(), &VoxelCloudManager::ReadAssets);
+	scanned = true;
+}
+
+void VoxelCloudManager::TakeLoaded()
+{
+	bool changed = false;
+	if (auto files = assetRead.Take()) {
+		assets = std::move(files->assets);
+		error = std::move(files->error);
+		// The volumes may have changed too. The old ones draw until the new ones are there.
+		std::erase_if(resources, [this](const auto& item) { return !assets.contains(item.first); });
+		for (auto& [id, resource] : resources)
+			resource.attempted = false;
+		noiseAttempted = false;
+		changed = true;
+	}
+	const auto fail = [this](const std::string& what) {
+		error = what;
+		logger::error("PhysicalSky voxel cloud: {}", error);
+	};
+	for (auto& [id, resource] : resources) {
+		if (auto volumes = resource.read.Take()) {
+			resource.views = std::move(volumes->views);
+			if (!volumes->error.empty())
+				fail(id + ": " + volumes->error);
+			changed = true;
+		}
+	}
+	if (auto volumes = noiseRead.Take()) {
+		noiseVoxel = std::move(volumes->views[0]);
+		if (!volumes->error.empty())
+			fail(volumes->error);
+		changed = true;
+	}
+	// The placements are set up again.
+	if (changed) {
+		key.clear();
+		lightingValid = false;
 	}
 }
 
@@ -142,13 +178,16 @@ VoxelCloudManager::Resource& VoxelCloudManager::LoadResource(const std::string& 
 	auto& resource = resources[id];
 	if (!resource.attempted) {
 		resource.attempted = true;
-		try {
-			resource.views = { LoadVolume(AssetPath(id, asset.modeling), true), LoadVolume(AssetPath(id, asset.distance), true) };
-		} catch (const std::exception& exception) {
-			resource.views = {};
-			error = id + ": " + exception.what();
-			logger::error("PhysicalSky voxel cloud: {}", error);
-		}
+		resource.read.Start(PhysicalSkyFiles(), [id, modeling = asset.modeling, distance = asset.distance] {
+			Volumes volumes;
+			try {
+				volumes.views = { LoadVolume(AssetPath(id, modeling), true), LoadVolume(AssetPath(id, distance), true) };
+			} catch (const std::exception& exception) {
+				volumes.views = {};
+				volumes.error = exception.what();
+			}
+			return volumes;
+		});
 	}
 	return resource;
 }
@@ -157,12 +196,15 @@ ID3D11ShaderResourceView* VoxelCloudManager::Noise()
 {
 	if (!noiseAttempted) {
 		noiseAttempted = true;
-		try {
-			noiseVoxel = LoadVolume("Data/Textures/PhysicalSky/NoiseVoxel.dds", false, "PhysicalSky::NoiseVoxel");
-		} catch (const std::exception& exception) {
-			error = exception.what();
-			logger::error("PhysicalSky voxel cloud: {}", error);
-		}
+		noiseRead.Start(PhysicalSkyFiles(), [] {
+			Volumes volumes;
+			try {
+				volumes.views[0] = LoadVolume("Data/Textures/PhysicalSky/NoiseVoxel.dds", false, "PhysicalSky::NoiseVoxel");
+			} catch (const std::exception& exception) {
+				volumes.error = exception.what();
+			}
+			return volumes;
+		});
 	}
 	return noiseVoxel.get();
 }
@@ -171,6 +213,7 @@ void VoxelCloudManager::Update(const SceneBlend& selection, const std::string& w
 {
 	if (!scanned)
 		LoadInstances();
+	TakeLoaded();
 	const std::string nextKey = worldspace + (enabled ? selection.states.dump() : "disabled");
 	if (key == nextKey)
 		return;

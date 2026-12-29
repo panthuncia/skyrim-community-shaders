@@ -141,18 +141,20 @@ bool RemoteControl::IsDevBenchBridgeBuilt()
  */
 int RemoteControl::GetDevBenchPort()
 {
-	// runtime.json I/O + JSON parse every frame would hitch the UI, and devbench may bind after the panel
-	// first opens, so re-read on a coarse interval. QPC, not std::chrono.
-	static int cachedPort = -1;       // -1 = not yet read
-	static LONGLONG lastReadQpc = 0;  // ticks at last read
+	// devbench may bind after the panel first opens, so runtime.json is read again on a coarse interval. QPC, not std::chrono.
+	static int cachedPort = 0;
+	static LONGLONG lastReadQpc = 0;  // ticks at last read, 0 before the first
+	static Util::FileRead<int> read;
+	if (const auto port = read.Take())
+		cachedPort = *port;
 	LARGE_INTEGER freq, nowQpc;
 	QueryPerformanceFrequency(&freq);
 	QueryPerformanceCounter(&nowQpc);
-	if (cachedPort < 0 || nowQpc.QuadPart - lastReadQpc > 2 * freq.QuadPart) {  // > 2s
-		cachedPort = ReadDevBenchPort();
+	if (!read.Pending() && (lastReadQpc == 0 || nowQpc.QuadPart - lastReadQpc > 2 * freq.QuadPart)) {  // > 2s
+		read.Start(Util::MenuFiles(), ReadDevBenchPort);
 		lastReadQpc = nowQpc.QuadPart;
 	}
-	return std::max(cachedPort, 0);
+	return cachedPort;
 }
 
 void RemoteControl::DrawDevBenchPanel()
@@ -520,12 +522,15 @@ void RemoteControl::DrawNvPerfTraces(bool a_counters)
 	ImGui::InputTextWithHint(T(TKEY("trace_label"), "Label"), panel.traceTemplate.c_str(), &panel.traceLabel);
 	if (auto _tt = Util::HoverTooltipWrapper())
 		ImGui::Text(T(TKEY("trace_label_tooltip"), "The report's name in %s (e.g. dclf-on, dclf-off)."), GpuCounters::Trace::ReportDirectory().string().c_str());
-	const auto saved = GpuCounters::Trace::SavedReports();
+	if (auto reports = panel.savedReportsRead.Take())
+		panel.savedReports = std::move(*reports);
 	const char* none = T(TKEY("trace_no_baseline"), "(none)");
 	if (ImGui::BeginCombo(T(TKEY("trace_baseline"), "Compare with"), panel.traceBaseline.empty() ? none : panel.traceBaseline.c_str())) {
+		if (ImGui::IsWindowAppearing())
+			panel.savedReportsRead.Start(Util::MenuFiles(), GpuCounters::Trace::SavedReports);
 		if (Util::Selectable(none, panel.traceBaseline.empty()))
 			panel.traceBaseline.clear();
-		for (const auto& label : saved)
+		for (const auto& label : panel.savedReports)
 			if (Util::Selectable(label.c_str(), label == panel.traceBaseline))
 				panel.traceBaseline = label;
 		ImGui::EndCombo();

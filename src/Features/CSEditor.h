@@ -150,9 +150,9 @@ public:
 	void DrawOverlay() override;
 	bool IsOverlayVisible() const override;
 
-	/** @brief Re-resolves form edits after the active preset pack changed, reloading the built widgets it affects. */
+	/** @brief Reads the form edits again after the active preset pack changed. The built widgets it affects load them once a worker is done. */
 	static void ReloadFormEdits();
-	/** @brief Whether a form edit file exists, the user's or the active pack's; cached until ReloadFormEdits. */
+	/** @brief Whether a form edit file exists, the user's or the active pack's. False until a worker has looked. */
 	static bool HasWidgetJsonFiles();
 
 private:
@@ -169,8 +169,6 @@ private:
 	static inline bool s_dataAvailable = false;
 	static inline bool s_weathersLoaded = false;
 	static inline bool s_resourcesInitialized = false;
-	static inline bool s_checkedWidgetJsonFiles = false;
-	static inline bool s_hasWidgetJsonFiles = false;
 	static inline std::vector<RE::TESWeather*> s_allWeathers;
 	static inline std::vector<RE::TESWeather*> s_filteredWeathers;
 	static inline int s_selectedWeatherIdx = -1;
@@ -202,6 +200,8 @@ private:
 	static void DisplayWindInfo(RE::TESWeather* weather);
 
 	// Helper functions
+	/** @brief Takes over the editor's files a worker read, and has the built widgets load what changed. */
+	static void TakeFormEdits();
 	static bool ShouldPreloadEditorResources();
 	static void EnsureWeatherListLoaded();
 	static void EnsureDataLoaded();

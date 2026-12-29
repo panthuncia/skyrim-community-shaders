@@ -29,11 +29,6 @@
 #include <format>
 #include <nlohmann/json.hpp>
 
-namespace
-{
-	constexpr const char* kJsonExtension = ".json";
-}
-
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	CSEditor::WeatherDetailsWindowSettings,
 	Enabled)
@@ -54,7 +49,7 @@ void CSEditor::FormsUnloading()
 {
 	s_dataAvailable = false;
 	s_resourcesInitialized = false;
-	s_checkedWidgetJsonFiles = false;
+	FormEditSources::Reset();
 	s_weathersLoaded = false;
 	s_allWeathers.clear();
 	s_filteredWeathers.clear();
@@ -70,47 +65,18 @@ void CSEditor::FormsReloaded()
 
 bool CSEditor::HasWidgetJsonFiles()
 {
-	if (s_checkedWidgetJsonFiles)
-		return s_hasWidgetJsonFiles;
+	TakeFormEdits();
+	return FormEditSources::HasFormEdits();
+}
 
-	const auto communityShaderPath = Util::PathHelpers::GetCommunityShaderPath();
-	for (const auto folderName : Widget::kSaveFolderNames) {
-		const auto widgetSettingsPath = communityShaderPath / std::filesystem::path(folderName);
-		std::error_code ec;
-		const bool isDirectory = std::filesystem::is_directory(widgetSettingsPath, ec);
-		if (ec) {
-			// A missing folder is the normal case (the user simply has no saved
-			// widgets for this category), so don't treat it as a warning.
-			if (ec != std::errc::no_such_file_or_directory)
-				logger::warn("[CSEditor] Failed to inspect widget settings path '{}': {}", Util::PathHelpers::ToUtf8(widgetSettingsPath), ec.message());
-			continue;
-		}
-		if (!isDirectory)
-			continue;
-
-		for (std::filesystem::directory_iterator it(widgetSettingsPath, ec), end; !ec && it != end; it.increment(ec)) {
-			std::error_code entryEc;
-			const bool isRegularFile = it->is_regular_file(entryEc);
-			if (entryEc) {
-				logger::warn("[CSEditor] Failed to inspect widget settings file '{}': {}", Util::PathHelpers::ToUtf8(it->path()), entryEc.message());
-				continue;
-			}
-			if (isRegularFile && _stricmp(Util::PathHelpers::ToUtf8(it->path().extension()).c_str(), kJsonExtension) == 0) {
-				logger::info("[CSEditor] Detected widget settings in '{}'", Util::PathHelpers::ToUtf8(widgetSettingsPath));
-				s_hasWidgetJsonFiles = true;
-				s_checkedWidgetJsonFiles = true;
-				return true;
-			}
-		}
-		if (ec) {
-			logger::warn("[CSEditor] Failed to scan widget settings path '{}': {}", Util::PathHelpers::ToUtf8(widgetSettingsPath), ec.message());
-			continue;
-		}
-	}
-
-	s_hasWidgetJsonFiles = FormEditSources::HasPackFormEdits();
-	s_checkedWidgetJsonFiles = true;
-	return s_hasWidgetJsonFiles;
+void CSEditor::TakeFormEdits()
+{
+	const auto changedKeys = FormEditSources::TakeFiles();
+	// Without widgets yet, SetupResources takes the documents.
+	if (!changedKeys || !s_resourcesInitialized)
+		return;
+	EditorWindow::GetSingleton()->ReloadFormEdits(*changedKeys);
+	FormEditSources::DropDocuments();
 }
 
 bool CSEditor::ShouldPreloadEditorResources()
@@ -119,16 +85,13 @@ bool CSEditor::ShouldPreloadEditorResources()
 		return false;
 	// Prepass is render side: the player and menus as the update's capture found them.
 	const auto& snapshot = Snapshot::Current();
-	return snapshot && snapshot->worldLoaded && !snapshot->menus.main && !snapshot->menus.loading && HasWidgetJsonFiles();
+	return snapshot && snapshot->worldLoaded && !snapshot->menus.main && !snapshot->menus.loading && FormEditSources::HoldsDocuments() && FormEditSources::HasFormEdits();
 }
 
 void CSEditor::ReloadFormEdits()
 {
-	const auto changedKeys = FormEditSources::Refresh();
-	// Lets the next Prepass build the widgets when the new pack is the first source of form edits.
-	s_checkedWidgetJsonFiles = false;
-	if (s_resourcesInitialized)
-		EditorWindow::GetSingleton()->ReloadFormEdits(changedKeys);
+	// Prepass takes them. It builds the widgets when the new pack is the first source of form edits.
+	FormEditSources::RequestFiles();
 }
 
 void CSEditor::EnsureWeatherListLoaded()
@@ -145,7 +108,11 @@ void CSEditor::EnsureDataLoaded()
 		return;
 
 	if (!s_resourcesInitialized) {
+		TakeFormEdits();
+		if (!FormEditSources::HoldsDocuments())
+			FormEditSources::ReadFilesNow();
 		EditorWindow::GetSingleton()->SetupResources();
+		FormEditSources::DropDocuments();
 		s_resourcesInitialized = true;
 	}
 	LoadAllWeathers();
@@ -230,6 +197,7 @@ void CSEditor::DrawSettings()
 
 void CSEditor::Prepass()
 {
+	TakeFormEdits();
 	if (ShouldPreloadEditorResources()) {
 		EnsureDataLoaded();
 	}

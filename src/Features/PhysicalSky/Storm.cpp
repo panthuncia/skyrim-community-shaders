@@ -64,10 +64,9 @@ namespace
 	}
 }
 
-void CloudStormManager::LoadInstances()
+CloudStormManager::InstanceFiles CloudStormManager::ReadInstances()
 {
-	instances.clear();
-	error.clear();
+	InstanceFiles files;
 	std::error_code ec;
 	for (std::filesystem::directory_iterator it(kStormsDirectory, ec), end; !ec && it != end; it.increment(ec)) {
 		std::error_code fileError;
@@ -78,12 +77,30 @@ void CloudStormManager::LoadInstances()
 			continue;
 		try {
 			std::ifstream stream(path);
-			instances.emplace(it->path().filename().string(), nlohmann::json::parse(stream).get<CloudStormSettings>());
+			files.instances.emplace(it->path().filename().string(), nlohmann::json::parse(stream).get<CloudStormSettings>());
 		} catch (const std::exception& exception) {
-			error = Util::PathHelpers::ToUtf8(path.filename()) + ": " + exception.what();
+			files.error = Util::PathHelpers::ToUtf8(path.filename()) + ": " + exception.what();
 			logger::error("PhysicalSky storm instance {}: {}", Util::PathHelpers::ToUtf8(path), exception.what());
 		}
 	}
+	return files;
+}
+
+void CloudStormManager::LoadInstances()
+{
+	instanceRead.Start(PhysicalSkyFiles(), &CloudStormManager::ReadInstances);
+	instancesRequested = true;
+}
+
+void CloudStormManager::TakeInstances()
+{
+	if (!instancesRequested)
+		LoadInstances();
+	auto files = instanceRead.Take();
+	if (!files)
+		return;
+	instances = std::move(files->instances);
+	error = std::move(files->error);
 	if (!instances.contains(selected))
 		selected = instances.empty() ? "" : instances.begin()->first;
 	std::erase_if(activation, [&](const auto& entry) { return !instances.contains(entry.first); });
@@ -94,6 +111,7 @@ void CloudStormManager::LoadInstances()
 void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& pattern, uint64_t noiseRevision,
 	const std::string& worldspace, bool enabled, const SceneBlend& selection, double time, float transitionSeconds)
 {
+	TakeInstances();
 	if (!enabled || !pattern) {
 		storms.active.clear();
 		activeIds.clear();
@@ -186,12 +204,17 @@ void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& 
 		// core pattern rather than inherit that slot's different morphology.
 		auto corePattern = pattern;
 		const auto patternPath = std::filesystem::path(kStormsDirectory) / id / "Pattern.dds";
-		if (!coreMaps && std::filesystem::is_regular_file(patternPath)) {
-			textures.EnsureLoaded(patternPath.string());
-			corePattern = textures.Query(patternPath.string());
-			if (!NdfManager::IsTextureNdf(corePattern.file.get(), 1)) {
-				logger::error("PhysicalSky storm instance {}: invalid core pattern {}", id, patternPath.string());
+		if (!coreMaps) {
+			textures.EnsureLoaded(patternPath.string(), true);
+			// Its arrival counts the textures' revision up, which runs this again.
+			if (textures.Waiting(patternPath.string()))
 				continue;
+			if (!textures.Absent(patternPath.string())) {
+				corePattern = textures.Query(patternPath.string());
+				if (!NdfManager::IsTextureNdf(corePattern.file.get(), 1)) {
+					logger::error("PhysicalSky storm instance {}: invalid core pattern {}", id, patternPath.string());
+					continue;
+				}
 			}
 		}
 		CloudStormData gpu;

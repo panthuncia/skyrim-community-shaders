@@ -1,5 +1,8 @@
 #pragma once
 
+#include "Utils/FileLane.h"
+
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <mutex>
@@ -21,7 +24,7 @@ struct CaptureFileInfo
 {
 	std::string filename;
 	std::string sizeStr;
-	uint64_t fileSize;
+	uint64_t fileSize = 0;
 	std::filesystem::file_time_type lastWriteTime;
 	std::filesystem::path fullPath;
 	bool deletionFailed = false;
@@ -85,9 +88,11 @@ private:
 	bool HasSufficientDiskSpaceForConfiguredCapture(uint64_t* a_requiredSpaceBytes = nullptr) const;
 
 	// Cache management for capture files
+	/** @brief Lists the capture files again on a worker. The list on screen stays until GetCachedCaptureFiles takes the new one. */
 	void RefreshCaptureFileCache();
 	const std::vector<CaptureFileInfo>& GetCachedCaptureFiles();
-	void InvalidateCaptureCache();  // Force cache refresh
+	/** @brief Any thread. The next GetCachedCaptureFiles lists the files again. */
+	void InvalidateCaptureCache();
 
 public:
 	RenderDoc() = default;
@@ -121,6 +126,8 @@ public:
 	std::vector<CaptureFileInfo> cachedCaptureFiles;
 	std::chrono::steady_clock::time_point cacheLastUpdate;
 	bool cacheValid = false;
+	std::atomic<bool> captureFilesChanged{ false };
+	Util::FileRead<std::vector<CaptureFileInfo>> captureFileRead;
 
 	// Track files that failed to delete for UI feedback
 	std::unordered_map<std::filesystem::path, std::string> failedDeletions;

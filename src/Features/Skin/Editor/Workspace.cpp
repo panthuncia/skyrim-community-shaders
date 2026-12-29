@@ -7,6 +7,7 @@
 #include "Utils/UI.h"
 
 #include <set>
+#include <utility>
 
 // Editor state and actions: selection, drafts, saving and history. Drawing lives in Layout.cpp and Editor.cpp.
 
@@ -28,6 +29,49 @@ namespace
 				result.textures[i] = { TextureMode::Resource, a_material.textures[i] };
 		return result;
 	}
+}
+
+void Skin::RunJob(std::function<EditorResult()> a_work, bool a_save, EditorResult a_failed)
+{
+	auto job = [work = std::move(a_work), failed = std::move(a_failed)] {
+		EditorResult result;
+		try {
+			result = work();
+		} catch (const std::exception& error) {
+			result = [message = std::string(error.what()), failed](Skin& a_skin) {
+				a_skin.Notify(message, true);
+				if (failed)
+					failed(a_skin);
+			};
+		}
+		EditorResults().Push(std::move(result));
+	};
+	if (a_save)
+		SkinFiles::PostSave(std::move(job));
+	else
+		SkinFiles::Post(std::move(job));
+}
+
+RenderGraph::Frame::EventQueue<Skin::EditorResult, 64>& Skin::EditorResults()
+{
+	static auto* results = new RenderGraph::Frame::EventQueue<EditorResult, 64>;
+	return *results;
+}
+
+void Skin::TakeEditorResults()
+{
+	if (const auto ended = worldsEnded.load(std::memory_order_acquire); std::exchange(editor.worldsEnded, ended) != ended) {
+		editor.surfaces.clear();
+		editor.actor = {};
+	}
+	EditorResults().Drain([this](EditorResult&& a_result) {
+		try {
+			if (a_result)
+				a_result(*this);
+		} catch (const std::exception& error) {
+			Notify(error.what(), true);
+		}
+	});
 }
 
 bool Skin::MaterialDirty() const
@@ -62,7 +106,7 @@ bool Skin::LayerDirty(Layer a_layer) const
 
 bool Skin::LayerAvailable(Layer a_layer) const
 {
-	return a_layer == Layer::Material ? !editor.key.empty() : bool(editor.draftTarget) && (a_layer == Layer::CharacterAll || !editor.key.empty());
+	return a_layer == Layer::Material ? !editor.key.empty() && editor.draftKey == editor.key : bool(editor.draftTarget) && (a_layer == Layer::CharacterAll || !editor.key.empty());
 }
 
 const char* Skin::LayerLabel(Layer a_layer) const
@@ -131,9 +175,19 @@ void Skin::SelectActor(RE::Actor* a_actor, Editor::Source a_source)
 			const auto any = std::find_if(editor.surfaces.begin(), editor.surfaces.end(), hasAnyKey);
 			const auto chosen = body != editor.surfaces.end() ? body : any;
 			if (chosen != editor.surfaces.end()) {
-				const auto initialKey = ResolveActiveKey(chosen->diffuseKey, chosen->normalKey, EditorCustomization());
-				editor.key = initialKey;
-				LoadMaterialDraft(initialKey);
+				// Which texture applies depends on both material files. Asking posts their reads, and jobs run in order, so the result
+				// below runs once both are read.
+				(void)EditorMaterials().ActiveKey(chosen->diffuseKey, chosen->normalKey, EditorCustomization());
+				RunJob([handle, before = editor.key, diffuse = chosen->diffuseKey, normal = chosen->normalKey]() -> EditorResult {
+					return [handle, before, diffuse, normal](Skin& a_skin) {
+						auto& editor = a_skin.editor;
+						// Something else was selected meanwhile.
+						if (editor.actor != handle || editor.key != before || a_skin.MaterialDirty())
+							return;
+						editor.key = a_skin.EditorMaterials().ActiveKey(diffuse, normal, a_skin.EditorCustomization());
+						a_skin.LoadMaterialDraft(editor.key);
+					};
+				});
 			}
 		}
 		Invalidate();
@@ -159,8 +213,8 @@ void Skin::RefreshSurfaces()
 		RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* geometry) {
 			auto* property = geometry->GetGeometryRuntimeData().shaderProperty.get();
 			if (IsCompatible(property) && !SkinSurfaces::IsRaceMenuOverlay(geometry, property)) {
-				const auto& entry = Observe(geometry, property);
-				surfaces.push_back({ RE::NiPointer(geometry), entry.diffuseKey, entry.normalKey, SkinSurfaces::Describe(geometry, actor.get()) });
+				auto keys = SkinSurfaces::TextureKeys(property);
+				surfaces.push_back({ std::move(keys.diffuse), std::move(keys.normal), SkinSurfaces::Describe(geometry, actor.get()) });
 			}
 			return RE::BSVisit::BSVisitControl::kContinue;
 		});
@@ -177,6 +231,8 @@ void Skin::SelectKey(const std::string& a_key)
 		return;
 	ChangeEditor(MaterialDirty(), [this, a_key] {
 		editor.key = a_key;
+		// The unsaved changes were discarded. The old draft stays selected until the new one is read.
+		editor.material = editor.materialBaseline;
 		LoadMaterialDraft(a_key);
 		if (!LayerAvailable(editor.layer))
 			editor.layer = Layer::Material;
@@ -185,31 +241,41 @@ void Skin::SelectKey(const std::string& a_key)
 
 void Skin::LoadMaterialDraft(const std::string& a_key, bool a_clearHistory)
 {
-	const auto entry = FindMaterial(a_key);
-	editor.draftKey = a_key;
-	editor.material = editor.materialBaseline = entry->definition.status == Status::Valid ? ToChanges(entry->definition.material) : Changes{};
-	editor.recordFingerprint = entry->definition.status != Status::Valid || entry->definition.authoredFor.has_value();
-	editor.fingerprintWarning.clear();
-	if (entry->definition.authoredFor) {
-		try {
-			if (ResourceFingerprint(a_key) != *entry->definition.authoredFor)
-				editor.fingerprintWarning = T("feature.skin.material_authored_for_other_texture", "This material was made for a different version of this texture. Its painted masks may not line up; check the result or save again to accept it.");
-		} catch (const std::exception& e) {
-			editor.fingerprintWarning = e.what();
+	const auto request = ++editor.draftRequest;
+	RunJob([request, key = a_key, a_clearHistory]() -> EditorResult {
+		const auto entry = SkinLibrary::Read(key);
+		std::string warning;
+		if (entry.definition.authoredFor) {
+			try {
+				if (ResourceFingerprint(key) != *entry.definition.authoredFor)
+					warning = T("feature.skin.material_authored_for_other_texture", "This material was made for a different version of this texture. Its painted masks may not line up; check the result or save again to accept it.");
+			} catch (const std::exception& e) {
+				warning = e.what();
+			}
 		}
-	}
-	if (a_clearHistory) {
-		editor.undo.clear();
-		editor.redo.clear();
-	} else {
-		// Keep character undo/redo, but never restore the material from before the reload.
-		for (auto& draft : editor.undo)
-			draft.material = editor.material;
-		for (auto& draft : editor.redo)
-			draft.material = editor.material;
-	}
-	editor.thumbnailKey.clear();
-	Invalidate();
+		return [request, key, a_clearHistory, definition = entry.definition, warning](Skin& a_skin) {
+			auto& editor = a_skin.editor;
+			// Another texture was selected meanwhile, or this one's draft was edited.
+			if (request != editor.draftRequest || (key == editor.draftKey && a_skin.MaterialDirty()))
+				return;
+			editor.draftKey = key;
+			editor.material = editor.materialBaseline = definition.status == Status::Valid ? ToChanges(definition.material) : Changes{};
+			editor.recordFingerprint = definition.status != Status::Valid || definition.authoredFor.has_value();
+			editor.fingerprintWarning = warning;
+			if (a_clearHistory) {
+				editor.undo.clear();
+				editor.redo.clear();
+			} else {
+				// Keep character undo/redo, but never restore the material from before the reload.
+				for (auto& draft : editor.undo)
+					draft.material = editor.material;
+				for (auto& draft : editor.redo)
+					draft.material = editor.material;
+			}
+			editor.thumbnailKey.clear();
+			a_skin.Invalidate();
+		};
+	});
 }
 
 std::filesystem::path Skin::OutputRoot() const
@@ -222,33 +288,33 @@ void Skin::SaveMaterial(const std::filesystem::path& a_root)
 	if (editor.draftKey.empty())
 		throw std::runtime_error(T("feature.skin.select_skin_texture", "Select a skin texture first."));
 	Validate(editor.material);
-	const auto material = Apply({}, editor.material);
-	CheckTextures(material);
-	std::optional<SkinMaterials::Fingerprint> fingerprint;
-	if (editor.recordFingerprint) {
-		// Advisory data only: a diffuse that cannot be read back must not block saving the material.
-		try {
-			fingerprint = ResourceFingerprint(editor.draftKey);
-		} catch (const std::exception& e) {
-			logger::warn("[Advanced Skin Editor] {} was not fingerprinted: {}", editor.draftKey, e.what());
+	RunJob([root = a_root, key = editor.draftKey, changes = editor.material, recordFingerprint = editor.recordFingerprint]() -> EditorResult {
+		const auto material = Apply({}, changes);
+		CheckTextures(material);
+		std::optional<SkinMaterials::Fingerprint> fingerprint;
+		if (recordFingerprint) {
+			// Advisory data only: a diffuse that cannot be read back must not block saving the material.
+			try {
+				fingerprint = ResourceFingerprint(key);
+			} catch (const std::exception& e) {
+				logger::warn("[Advanced Skin Editor] {} was not fingerprinted: {}", key, e.what());
+			}
 		}
-	}
-	const auto text = Encode(material, fingerprint).dump(2) + "\n";
-	const Bytes bytes(text.begin(), text.end());
-	const auto relative = SidecarPath(editor.draftKey);
-	const auto destination = a_root / std::filesystem::u8path(relative);
-	PublishResource(a_root, relative, bytes);
-	SkinLibrary::Entry entry;
-	entry.key = editor.draftKey;
-	entry.path = relative;
-	entry.definition = Parse(bytes);
-	entry.origin = SkinLibrary::Origin::Session;
-	entry.savedTo = UTF8(destination);
-	library[editor.draftKey] = std::make_shared<const SkinLibrary::Entry>(std::move(entry));
-	editor.materialBaseline = editor.material;
-	editor.fingerprintWarning.clear();
-	Notify(I18n::GetSingleton()->Format("feature.skin.material_saved_short", { { "path", UTF8(destination) } }, "Saved {path}"));
-	Invalidate();
+		const auto text = Encode(material, fingerprint).dump(2) + "\n";
+		const auto relative = SidecarPath(key);
+		PublishResource(root, relative, Bytes(text.begin(), text.end()));
+		return [key, changes, destination = UTF8(root / std::filesystem::u8path(relative))](Skin& a_skin) {
+			auto& editor = a_skin.editor;
+			// What was edited since the save started stays unsaved.
+			if (editor.draftKey == key) {
+				editor.materialBaseline = changes;
+				editor.fingerprintWarning.clear();
+			}
+			a_skin.ReloadFiles(false);
+			a_skin.Notify(I18n::GetSingleton()->Format("feature.skin.material_saved_short", { { "path", destination } }, "Saved {path}"));
+		};
+	},
+		true);
 }
 
 void Skin::SaveCharacter()
@@ -258,9 +324,15 @@ void Skin::SaveCharacter()
 	if (editor.character.name.empty())
 		editor.character.name = editor.actorName;
 	std::erase_if(editor.character.materials, [](const auto& item) { return item.second.Empty(); });
-	const auto file = SkinCharacters::Save(editor.draftTarget, editor.character);
-	editor.characterBaseline = editor.character;
-	Notify(I18n::GetSingleton()->Format("feature.skin.character_saved_short", { { "path", UTF8(file) } }, "Saved {path}"));
+	RunJob([target = editor.draftTarget, character = editor.character]() -> EditorResult {
+		const auto file = UTF8(SkinCharacters::Save(target, character));
+		return [target, character, file](Skin& a_skin) {
+			if (a_skin.editor.draftTarget == target)
+				a_skin.editor.characterBaseline = character;
+			a_skin.Notify(I18n::GetSingleton()->Format("feature.skin.character_saved_short", { { "path", file } }, "Saved {path}"));
+		};
+	},
+		true);
 	Invalidate();
 }
 
@@ -356,9 +428,9 @@ SkinMaterials::Material Skin::InheritedMaterial(Layer a_layer)
 	case Layer::Material:
 		return Resolve({}, settings.DefaultProfile);
 	case Layer::CharacterAll:
-		return Resolve(BaseMaterial(editor.key), settings.DefaultProfile);
+		return Resolve(EditorMaterials().Base(editor.key), settings.DefaultProfile);
 	default:
-		return Resolve(Apply(BaseMaterial(editor.key), ScalarsOnly(editor.character.all)), settings.DefaultProfile);
+		return Resolve(Apply(EditorMaterials().Base(editor.key), ScalarsOnly(editor.character.all)), settings.DefaultProfile);
 	}
 }
 

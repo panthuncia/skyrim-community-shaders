@@ -367,7 +367,7 @@ void PhysicalSky::DrawCloudResourcesSection()
 		ImGui::Text("%s: %s", T(TKEY("cloud_adjustment_source"), "Adjustment source"), settings.cloudNoise.procedural ? T(TKEY("cloud_source_generated"), "Generated") : T(TKEY("cloud_source_dds"), "DDS"));
 		if (baseShapeNoise && cloudProfileLutSrv && cloudAdjustmentLut)
 			ImGui::TextColored(Util::Colors::GetSuccess(), "%s", T(TKEY("cloud_textures_loaded"), "Cloud Textures: Loaded"));
-		else if (!cloudProfileLutSrv || !importedAdjustmentLutSrv)
+		else if ((!cloudProfileLutSrv || !importedAdjustmentLutSrv) && !CloudTexturesWaiting())
 			Util::Text::WrappedWarning("%s", T(TKEY("cloud_luts_missing"), "Cloud Textures: Required Nubis LUTs missing or invalid"));
 		else
 			Util::Text::WrappedWarning("%s", T(TKEY("cloud_textures_preparing"), "Cloud Textures: Preparing"));

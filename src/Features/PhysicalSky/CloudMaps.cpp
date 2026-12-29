@@ -703,12 +703,11 @@ bool CloudInputs::Gather(const PhysicalSky& a_feature, Inputs& a_out)
 	if (!maps.IsActive())
 		return fail("the cloud maps are not on the render graph");
 	bool ok = true;
-	auto& feature = const_cast<PhysicalSky&>(a_feature);  // GetNdf only queries the loaded textures
 	const auto& settings = a_feature.settings;
 	a_out.shapeNoise = HandleOf(a_feature.baseShapeNoise, ok);
 	a_out.profileLut = HandleOf(a_feature.cloudProfileLutSrv.get(), ok);
 	a_out.adjustmentLut = HandleOf(a_feature.cloudAdjustmentLut, ok);
-	const auto ndf = feature.ndfManager.GetNdf(settings.cloudMap, feature.ndfTexManager);
+	const auto ndf = a_feature.ndfManager.GetNdf();
 	if (!ndf)
 		return fail("the cloud map is not generated yet");
 	a_out.ndfHeight = HandleOf(ndf.height, ok);

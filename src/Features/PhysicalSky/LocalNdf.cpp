@@ -45,16 +45,19 @@ std::filesystem::path LocalNdfManager::AssetPath(const std::string& asset)
 
 void LocalNdfManager::RefreshAssets()
 {
-	assets.clear();
-	std::error_code error;
-	for (std::filesystem::directory_iterator it(kAssetRoot, error), end; !error && it != end; it.increment(error)) {
-		if (it->is_directory(error)) {
-			const auto id = Util::PathHelpers::ToUtf8(it->path().filename());
-			if (!AssetPath(id).empty())
-				assets.push_back(id);
+	assetScan.Start(PhysicalSkyFiles(), [] {
+		std::vector<std::string> found;
+		std::error_code error;
+		for (std::filesystem::directory_iterator it(kAssetRoot, error), end; !error && it != end; it.increment(error)) {
+			if (it->is_directory(error)) {
+				const auto id = Util::PathHelpers::ToUtf8(it->path().filename());
+				if (!AssetPath(id).empty())
+					found.push_back(id);
+			}
 		}
-	}
-	std::ranges::sort(assets);
+		std::ranges::sort(found);
+		return found;
+	});
 	scanned = true;
 	key.clear();
 }
@@ -116,14 +119,11 @@ bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& tex
 		if (heightWeight > 0.f)
 			textures.EnsureLoaded(heightPath);
 		textures.EnsureLoaded(modelingPath);
-		std::error_code error;
-		const bool hasMask = std::filesystem::exists(maskPath, error);
-		if (error) {
-			rejectedAssets.push_back(instance.asset);
+		textures.EnsureLoaded(maskPath, true);
+		// The cloud joins once its textures were read.
+		if ((heightWeight > 0.f && textures.Waiting(heightPath)) || textures.Waiting(modelingPath) || textures.Waiting(maskPath))
 			continue;
-		}
-		if (hasMask)
-			textures.EnsureLoaded(maskPath);
+		const bool hasMask = !textures.Absent(maskPath);
 		NdfTextureSet maps{ heightWeight > 0.f ? textures.Query(heightPath) : nullptr, textures.Query(modelingPath) };
 		auto* mask = hasMask ? textures.Query(maskPath) : nullptr;
 		if (!NdfManager::IsTextureNdf(maps.modeling.file.get(), 3) || (heightWeight > 0.f && !NdfManager::IsTexturePair(maps)) || (hasMask && !NdfManager::IsTextureNdf(mask, 1))) {
@@ -232,6 +232,8 @@ void LocalNdfManager::DrawSettings(NdfSettings& settings, const std::string& wor
 {
 	if (!scanned)
 		RefreshAssets();
+	if (auto found = assetScan.Take())
+		assets = std::move(*found);
 	if (ImGui::Button(T(TKEY("local_ndf_scan"), "Scan asset folders")))
 		RefreshAssets();
 	ImGui::TextUnformatted(kAssetRoot);

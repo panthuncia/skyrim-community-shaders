@@ -1402,10 +1402,14 @@ namespace GpuCounters::Trace
 	std::vector<std::string> SavedReports()
 	{
 		std::vector<std::pair<std::filesystem::file_time_type, std::string>> found;
-		std::error_code ec;
-		for (const auto& entry : std::filesystem::directory_iterator(ReportDirectory(), ec))
-			if (entry.is_regular_file() && entry.path().extension() == ".json")
-				found.emplace_back(entry.last_write_time(ec), entry.path().stem().string());
+		try {
+			std::error_code ec;
+			for (const auto& entry : std::filesystem::directory_iterator(ReportDirectory(), ec))
+				if (entry.is_regular_file() && entry.path().extension() == ".json")
+					found.emplace_back(entry.last_write_time(ec), entry.path().stem().string());
+		} catch (const std::exception& e) {
+			logger::warn("[GpuCounters] could not list the saved reports: {}", e.what());
+		}
 		std::ranges::sort(found, std::greater<>{});
 		std::vector<std::string> labels;
 		for (auto& [time, label] : found)

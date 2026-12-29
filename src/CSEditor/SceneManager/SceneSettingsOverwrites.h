@@ -2,6 +2,7 @@
 
 #include "SceneSettingsManager.h"
 
+#include "SceneOverwriteFiles.h"
 #include "SceneSettingsInternal.h"
 
 #include <filesystem>
@@ -39,6 +40,17 @@ namespace SceneSettingsOverwrites
 			visit(sceneDir, SceneSettingsManager::TimeOfDayPeriod::Count);
 	}
 
+	/** @brief The same over files that were read before. */
+	template <class Visit>
+	void ForEachOverwriteSetDir(const SceneOverwriteFiles& files, const std::filesystem::path& sceneDir, Visit&& visit)
+	{
+		for (const auto period : SceneSettingsManager::kPeriods)
+			if (const auto periodDir = GetOverwriteDir(sceneDir, period); files.Contains(periodDir))
+				visit(periodDir, period);
+		if (files.Contains(sceneDir))
+			visit(sceneDir, SceneSettingsManager::TimeOfDayPeriod::Count);
+	}
+
 	/** @brief "Label - Period" for a per-period overwrite, else just the label. */
 	std::string GetOverwriteTypeDescription(std::string_view sceneLabel,
 		SceneSettingsManager::TimeOfDayPeriod period);
@@ -50,14 +62,8 @@ namespace SceneSettingsOverwrites
 		const std::vector<const SceneSettingsManager::SettingEntry*>& entries,
 		const json& extraMetadata = json::object());
 
-	/** @param timeOfDayEnabled Receives the file's `timeOfDayEnabled` metadata, if it has any. */
-	bool ParseOverwriteFileEntries(const std::filesystem::path& filePath,
-		SceneSettingsManager::SceneType allowedType, bool requireNumeric,
-		std::vector<SceneSettingsManager::SettingEntry>& outEntries,
-		SceneSettingsInternal::FeatureSettingsCache* featureSettingsCache,
-		std::optional<bool>* timeOfDayEnabled = nullptr);
-
-	/** @brief Parses an overwrite already read by the caller; `filePath` only names and sources the entries. */
+	/** @brief Parses an overwrite already read by the caller; `filePath` only names and sources the entries.
+	 *  @param timeOfDayEnabled Receives the file's `timeOfDayEnabled` metadata, if it has any. */
 	bool ParseOverwriteFileEntries(const json& data, const std::filesystem::path& filePath,
 		SceneSettingsManager::SceneType allowedType, bool requireNumeric,
 		std::vector<SceneSettingsManager::SettingEntry>& outEntries,

@@ -19,6 +19,7 @@ struct LocalNdfManager
 	bool Update(const NdfSettings& settings, NdfTextureManager& textures, const std::string& worldspace);
 	void DrawSettings(NdfSettings& settings, const std::string& worldspace, float2 cameraMeters);
 	void DrawDebug();
+	/** @brief Lists the asset folders on a worker. The menu shows the last list until then. */
 	void RefreshAssets();
 	static std::filesystem::path AssetPath(const std::string& asset);
 	const LocalNdfPlacement& Placement() const { return placement; }
@@ -45,6 +46,7 @@ private:
 	uint64_t mapSet = 0;
 	LocalNdfPlacement placement;
 	std::vector<std::string> assets;
+	Util::FileRead<std::vector<std::string>> assetScan;
 	std::vector<std::string> activeAssets;
 	std::vector<std::string> rejectedAssets;
 	std::string key;
