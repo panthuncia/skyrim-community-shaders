@@ -64,7 +64,8 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(
 	dlssgDynamic,
 	hardwareDefaultsApplied,
 	vsync,
-	frameRateLimitDivisor);
+	frameRateLimitDivisor,
+	limitBelowRefresh);
 
 Upscaling::Upscaling()
 {
@@ -169,6 +170,11 @@ void Upscaling::DrawSettings()
 			ImGui::SameLine();
 			ImGui::TextDisabled("%s", T(TKEY("frame_rate_needs_reflex"), "(needs NVIDIA Reflex)"));
 		}
+		DrawToggleStepper(T(TKEY("limit_below_refresh"), "Limit Below Refresh Rate"), &settings.limitBelowRefresh, /*disabled=*/!limited);
+		if (auto _tt = Util::HoverTooltipWrapper())
+			ImGui::TextUnformatted(I18n::GetSingleton()->Format(TKEY("limit_below_refresh_tooltip"), { { "fps", std::format("{:.0f}", BelowRefresh(refresh)) } },
+														   "For displays with a variable refresh rate (G-Sync, FreeSync): keeps the frame rate at {fps} FPS, a little under the display's refresh rate, so that no frame has to wait for the display.")
+					.c_str());
 	}
 
 	ImGui::SeparatorText(T(TKEY("upscaling_header"), "Upscaling"));

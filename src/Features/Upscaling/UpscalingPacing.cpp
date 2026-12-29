@@ -79,7 +79,8 @@ double Upscaling::GetTargetFrameRate() const
 	if (!loaded)
 		return 0.0;
 	const bool capped = settings.reflexUseFPSLimit && Streamline::GetSingleton()->IsReflexSupported();
-	return ExternalLimits::Tighter(GetFrameRateSettingLimit(), capped ? static_cast<double>(settings.reflexFPSLimit) : 0.0);
+	const double below = settings.limitBelowRefresh ? BelowRefresh(GetMonitorRefreshRate()) : 0.0;
+	return ExternalLimits::Tighter(ExternalLimits::Tighter(GetFrameRateSettingLimit(), below), capped ? static_cast<double>(settings.reflexFPSLimit) : 0.0);
 }
 
 bool Upscaling::IsVsyncForcedOff(bool a_dlssg)

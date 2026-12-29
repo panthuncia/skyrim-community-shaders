@@ -4889,6 +4889,8 @@
     "feature.upscaling.key_feature_3": "TAA (Temporal Anti-Aliasing) support",
     "feature.upscaling.key_feature_4": "FSR 3 and DLSS frame generation support",
     "feature.upscaling.key_feature_5": "XeSS (Xe Super Sampling) support",
+    "feature.upscaling.limit_below_refresh": "Limit Below Refresh Rate",
+    "feature.upscaling.limit_below_refresh_tooltip": "For displays with a variable refresh rate (G-Sync, FreeSync): keeps the frame rate at {fps} FPS, a little under the display's refresh rate, so that no frame has to wait for the display.",
     "feature.upscaling.ll_header": "Low Latency",
     "feature.upscaling.method_taa": "TAA",
     "feature.upscaling.name": "Upscaling",
