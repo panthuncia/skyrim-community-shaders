@@ -81,8 +81,6 @@ namespace DCLF::Features::Lod::Gates
 		{
 			auto& lodGates = a_state.lodGates;
 			auto& gateStats = a_state.gateStats;
-			if (!a_token)
-				return;
 			const auto [it, inserted] = lodGates.try_emplace(a_token);
 			if (!inserted) {
 				// Tokens are unique, so a second event is a defect. The first one stands.
@@ -92,42 +90,34 @@ namespace DCLF::Features::Lod::Gates
 				return;
 			}
 			++gateStats.opened;
-			{
-				auto& gate = it->second;
-				gate.stampNs = a_stampNs ? a_stampNs : Util::SteadyNowNs();
-				gate.stampFrame = a_stampFrame;
-			}
-			// A root another gate still names moves to this gate. Only incoming roots own their hide.
+			auto& gate = it->second;
+			gate.stampNs = a_stampNs ? a_stampNs : Util::SteadyNowNs();
+			gate.stampFrame = a_stampFrame;
 			// The commit runs live while any gate stands.
 			a_context.SetCommitLive(true);
-			auto take = [&](const void* a_root, std::uint8_t a_side) {
-				if (const auto displaced = a_context.MarkRoot(a_root, a_token, a_side, a_side == kGateIncoming)) {
-					if (displaced.component.index == component.index)
-						if (const auto other = lodGates.find(displaced.token); other != lodGates.end()) {
-							std::erase(other->second.incoming, a_root);
-							std::erase(other->second.outgoing, a_root);
-						}
-					++gateStats.superseded;
+			auto take = [&](std::span<const void* const> a_roots, std::uint8_t a_side) {
+				for (const void* root : a_roots) {
+					if (!root)
+						continue;
+					// A root another gate still names moves to this gate. Only incoming roots own their hide, so the geometry is still
+					// classified and committed while the engine keeps it hidden.
+					if (const auto displaced = a_context.MarkRoot(root, a_token, a_side, a_side == kGateIncoming)) {
+						if (displaced.component.index == component.index)
+							if (const auto other = lodGates.find(displaced.token); other != lodGates.end()) {
+								std::erase(other->second.incoming, root);
+								std::erase(other->second.outgoing, root);
+							}
+						++gateStats.superseded;
+					}
+					(a_side == kGateIncoming ? gate.incoming : gate.outgoing).push_back(root);
+					// An incoming root the mirror has no record of yet holds the gate until it does.
+					if (TagGateRoot(a_context, a_state, a_token, root, a_side) && a_side == kGateIncoming)
+						++gate.unmirrored;
 				}
 			};
-			for (const void* root : a_incoming) {
-				if (!root)
-					continue;
-				// The gate owns this hide, so the geometry is still classified and committed while the engine keeps it hidden.
-				take(root, kGateIncoming);
-				lodGates.find(a_token)->second.incoming.push_back(root);
-				// A root the mirror has no record of yet holds the gate until it does.
-				if (TagGateRoot(a_context, a_state, a_token, root, kGateIncoming))
-					++lodGates.find(a_token)->second.unmirrored;
-			}
-			for (const void* root : a_outgoing) {
-				if (!root)
-					continue;
-				take(root, kGateOutgoing);
-				lodGates.find(a_token)->second.outgoing.push_back(root);
-				TagGateRoot(a_context, a_state, a_token, root, kGateOutgoing);
-			}
-			if (lodGates.find(a_token)->second.incoming.empty())
+			take(a_incoming, kGateIncoming);
+			take(a_outgoing, kGateOutgoing);
+			if (gate.incoming.empty())
 				++gateStats.emptyIncoming;
 		}
 
@@ -137,8 +127,10 @@ namespace DCLF::Features::Lod::Gates
 			auto& lodGates = a_state.lodGates;
 			auto& gateStats = a_state.gateStats;
 			const auto it = lodGates.find(a_token);
-			if (it == lodGates.end())
+			if (it == lodGates.end()) {
+				++gateStats.unknownOutcomes;
 				return;
+			}
 			auto& gate = it->second;
 			const bool open = gate.state == LodGate::State::Open;
 			// Every root still listed is marked as this gate's. Later gates and detaches remove theirs from the list.
@@ -256,21 +248,12 @@ namespace DCLF::Features::Lod::Gates
 					++gate.pending;
 			if (!a_live || gate.pending || gate.unmirrored || gate.incoming.empty())
 				continue;
-			GateFlip flip;
-			flip.token = token;
-			flip.requestNs = gate.stampNs;
-			flip.requestFrame = gate.stampFrame;
 			gate.flipNs = Util::SteadyNowNs();
 			gate.flipFrame = SceneClock::Step();
-			flip.flipNs = gate.flipNs;
-			flip.flipFrame = gate.flipFrame;
-			for (auto* geometry : gate.incomingGeometries) {
-				const auto entry = a_context.TrackedStateOf(geometry);
-				if (!entry.tracked)
-					continue;
-				// Each slot takes the phases recorded at its last evaluation.
-				a_context.SetEntryVeto(geometry, 0);
-			}
+			// Each slot takes the phases recorded at its last evaluation.
+			for (auto* geometry : gate.incomingGeometries)
+				if (a_context.TrackedStateOf(geometry).tracked)
+					a_context.SetEntryVeto(geometry, 0);
 			for (auto* geometry : gate.outgoingGeometries) {
 				const auto entry = a_context.TrackedStateOf(geometry);
 				if (!entry.tracked)
@@ -284,7 +267,8 @@ namespace DCLF::Features::Lod::Gates
 			++gateStats.flipped;
 			gateStats.requestToFlipMs.push_back(GateMs(gate.stampNs, gate.flipNs));
 			gateStats.requestToFlipFrames.push_back(gate.flipFrame >= gate.stampFrame ? gate.flipFrame - gate.stampFrame : 0u);
-			a_context.PublishDelta(std::make_shared<const GateFlip>(std::move(flip)));
+			a_context.PublishDelta(std::make_shared<const GateFlip>(
+				GateFlip{ .token = token, .requestNs = gate.stampNs, .flipNs = gate.flipNs, .requestFrame = gate.stampFrame, .flipFrame = gate.flipFrame }));
 		}
 		if (Trace::Active())
 			for (const auto& [token, gate] : state.lodGates)
@@ -303,16 +287,10 @@ namespace DCLF::Features::Lod::Gates
 			return;
 		// Runs after the pass's batch, so gate events are applied before their outcomes.
 		auto& state = a_context.State<GateState>();
-		if (state.gateOutcomesHeld.empty())
-			return;
 		for (const auto& outcome : state.gateOutcomesHeld) {
 			// A kept notice can arrive before or after its gate's flip outcome.
 			if (outcome.kept[0]) {
 				ApplyGateKept(a_context, state, outcome.token, outcome.kept);
-				continue;
-			}
-			if (!state.lodGates.contains(outcome.token)) {
-				++state.gateStats.unknownOutcomes;
 				continue;
 			}
 			RetireGate(a_context, state, outcome.token, outcome.forced);
