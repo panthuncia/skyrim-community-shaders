@@ -32,7 +32,6 @@ namespace RenderGraph::Engine::ImageSpace
 				const void* shape = nullptr;  // BSGraphics::TriShape
 				std::uint32_t triangles = 0;
 				ID3D11ShaderResourceView* view = nullptr;  // a loaded texture, unwrapped
-				std::int32_t target = -1;                  // or an engine target
 			} sprite;
 			// The rows where the ripples' draw already put them in the ring. Null to upload rows.
 			Constants::Location rowsAt;
@@ -69,7 +68,7 @@ namespace RenderGraph::Engine::ImageSpace
 		* a_view is slot 0's raw view.
 		*/
 		const char* BuildSpriteFrom(const RE::BSImagespaceShader& a_shader, const std::pair<float, float>& a_output, const float* a_constants, std::uint32_t a_rows,
-			const void* a_geometry, std::int32_t a_target, ID3D11ShaderResourceView* a_view, State::Sprite& a_out);
+			const void* a_geometry, ID3D11ShaderResourceView* a_view, State::Sprite& a_out);
 
 		/** @brief The TriShape's renderer data and its whole index range. */
 		const char* BuildShape(const void* a_geometry, State::Sprite& a_out);

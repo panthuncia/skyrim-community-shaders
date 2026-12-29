@@ -408,7 +408,7 @@ namespace RenderGraph::Engine::ImageSpace
 							const auto c = SpriteRows(in, place, sprite.values, sun, history->seen, history->slot, s.rotation, width, height);
 							if (const char* why = NativeSteps::BuildRowsFrom(*sprites, c.pixel.data(), static_cast<std::uint32_t>(c.pixel.size() / 4), native.rows))
 								RenderGraph::Fatal("lens flares", std::format("a sprite's pixel rows: {}", why));
-							if (const char* why = NativeSteps::BuildSpriteFrom(*sprites, { width, height }, c.vertex.data(), static_cast<std::uint32_t>(c.vertex.size() / 4), quad, -1, sprite.view.get(),
+							if (const char* why = NativeSteps::BuildSpriteFrom(*sprites, { width, height }, c.vertex.data(), static_cast<std::uint32_t>(c.vertex.size() / 4), quad, sprite.view.get(),
 									native.sprite))
 								RenderGraph::Fatal("lens flares", std::format("a sprite: {}", why));
 							Stage(static_cast<std::size_t>(spriteEffect), sprites);

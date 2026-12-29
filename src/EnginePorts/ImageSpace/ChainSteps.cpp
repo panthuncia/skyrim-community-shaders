@@ -960,18 +960,11 @@ namespace RenderGraph::Engine::ImageSpace
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment, why);
 				return;
 			}
-			const auto draw = StepSource::DrawGeometry();
-			const auto* shape = static_cast<const SceneRenderer::Family::TriShape*>(draw.shape);
-			ID3D11ShaderResourceView* view = nullptr;
-			std::int32_t input = -1;
-			StepSource::SpriteTexture(input, view);
 			SceneRenderer::Family::Geometry geometry;
 			auto owners = std::make_shared<SceneRenderer::Family::Owners>();
-			std::string detail;
-			const auto result = SceneRenderer::Family::LatchGeometry(shape, 0, draw.triangles, SceneRenderer::Family::kEveryAttribute, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, geometry, *owners, &detail);
-			if (result != SceneRenderer::Family::GeometryResult::Ok) {
+			if (const auto why = StepSource::LatchShape(geometry, *owners); !why.empty()) {
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, segment,
-					fmt::format("a lens flare sprite's quad could not be staged: {} ({}); it draws nothing", SceneRenderer::Family::ReasonOf(result), detail));
+					fmt::format("a lens flare sprite's quad could not be staged: {}; it draws nothing", why));
 				return;
 			}
 			// The vertex stage finds a vertex's sprite by dividing by one vertex count.
@@ -983,9 +976,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 			// The engine binds none for a flare without a texture, and D3D11 then reads zero.
 			auto& textures = ::DCLF::GpuTextures::Get();
-			const bool target = input >= 0;
 			::DCLF::GpuTextures::Binding binding;
-			const auto outcome = textures.OrNull(textures.ResolveBinding(target ? nullptr : view, kImageSpaceTag)).Take(binding);
+			const auto outcome = textures.OrNull(textures.ResolveBinding(NativeSteps::Get().sprite.view, kImageSpaceTag)).Take(binding);
 			// A texture that is still loading.
 			if (outcome.Waits())
 				return;
