@@ -513,8 +513,7 @@ void ProceduralAurora::PublishDisabledWorldspaces()
 
 ProceduralAurora::CommonBufferData ProceduralAurora::GetCommonBufferData()
 {
-	// The feature buffer is packed several times a frame. Every pack of a frame gets the block its first one made, so the
-	// animation clock advances once a frame.
+	// The feature buffer is packed several times a frame, and the animation clock advances once.
 	static std::uint64_t packedFrame = UINT64_MAX;
 	static CommonBufferData packed{};
 	const auto frame = RenderGraph::FrameClock::BeginFrame();

@@ -71,10 +71,8 @@ public:
 	/** @brief Generates disk caches for all valid worldspaces asynchronously. */
 	bool GenerateCaches(bool a_atStart);
 
-	/**
-	 * @brief Main thread, before the game frees its forms: ends a running build and forgets the caches, which point at water forms.
-	 * @return True if the last build did not complete, so neither are the files on disk.
-	 */
+	/** @brief Main thread, before the game frees its forms: ends a running build and forgets the caches.
+	 * @return True if the last build did not complete, so neither are the files on disk. */
 	bool DropForms();
 
 	/** @brief Returns whether an asynchronous cache build is currently running. */
@@ -82,10 +80,8 @@ public:
 	/** @brief Returns whether the last asynchronous cache build failed. */
 	bool HasBuildFailed() const { return async.failed.load(); }
 
-	/**
-	 * @brief Main thread, at the game's start, after the build ended: gives the plugin files the build read ordinary buffers. The engine keeps
-	 * a copy of a file for each thread that read it, with a buffer as large as the file.
-	 */
+	/** @brief Main thread, after the build at the game's start. The engine keeps a copy of a plugin file for each thread that read it, with a
+	 * buffer as large as the file; this gives them ordinary buffers. */
 	void ShrinkPluginCopies();
 	/** @brief Returns a thread-safe snapshot of the current build progress. */
 	BuildProgressSnapshot GetBuildProgressSnapshot() const { return buildProgress.Snapshot(); }

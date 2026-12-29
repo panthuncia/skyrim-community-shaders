@@ -405,8 +405,8 @@ RE::BSEventNotifyControl UnifiedWater::MenuOpenCloseEventHandler::ProcessEvent(c
 
 	auto& singleton = globals::features::unifiedWater;
 
-	// Runs on the UI pump's thread, beside the game's update, so it only records the map menu. The capture sets the LOD root's cull flag.
-	// The world map renders exterior LOD even while the player is in an interior
+	// Runs on the UI pump's thread, so it only records the map menu; the capture sets the LOD root's cull flag. The world map renders
+	// exterior LOD even while the player is in an interior.
 	if (event->menuName == RE::MapMenu::MENU_NAME)
 		singleton.mapMenuOpen.store(event->opening, std::memory_order_release);
 
@@ -571,8 +571,8 @@ void UnifiedWater::SetFlowmapTex() const
 		return;
 	}
 
-	// Draws of earlier frames may still read the flowmap in use, so a regenerated one loads at the next start. ImageSpace's, made at setup,
-	// gives way until the game's data is loaded.
+	// Earlier frames may still read the flowmap in use, so a regenerated one loads at the next start. ImageSpace's, made at setup, gives
+	// way until the game's data is loaded.
 	const bool setupMap = !flowmapSettled && RenderGraph::Engine::ImageSpace::IsSetupFlowMap(gFlowMapSourceTex->get());
 	if (*gFlowMapSourceTex && *gFlowMapSourceTex != tex && !setupMap) {
 		logger::warn("[Unified Water] [Flowmap] A flowmap is already in use; the new one loads at the next start");
@@ -686,7 +686,7 @@ void UnifiedWater::Capture(Snapshot::Builder& a_builder)
 	const auto& singleton = globals::features::unifiedWater;
 	if (!singleton.loaded)
 		return;
-	// The LOD root's cull flag is game state, so it is set here, once per update.
+	// The cull flag is game state, so it is set here, once per update.
 	singleton.UpdateWaterLODCull();
 	a_builder.Set(Block{ .exteriorActive = singleton.IsExteriorWorldspaceActive() });
 }

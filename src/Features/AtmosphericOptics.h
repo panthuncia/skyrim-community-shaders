@@ -75,32 +75,29 @@ public:
 	STATIC_ASSERT_ALIGNAS_16(CommonBufferData);
 	static_assert(sizeof(CommonBufferData) == 64, "AtmosphericOptics::CommonBufferData must match AtmosphericOpticsSettings in SharedData.hlsli");
 
-	/**
-	* @brief Atmospheric Optics' snapshot block: the sky, weather and moon values the halos follow, captured on the game thread.
-	* The day count comes from the snapshot's core fields.
-	*/
+	/** @brief The sky, weather and moon values the halos follow. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::AtmosphericOptics;
 
-		bool inOtherRealm = false;   // the player's worldspace is a realm with its own sky (Util::kOtherRealms)
-		bool sky = false;            // the sky exists; without it the values below are 0 and the moons send nothing
-		bool night = false;          // the sun is low enough for the moons to take over
-		bool front = false;          // a wet weather is coming in, with thin cirrostratus ahead of it
-		float skyStrength = 0.0f;    // GetWeatherStrength through the weather transition with the cell's coldness, 0 out of the full sky
-		float cloudiness = 0.0f;     // the cloudy weathers' share through the transition
+		bool inOtherRealm = false;  // Util::kOtherRealms
+		bool sky = false;           // without it the values below are 0 and the moons send nothing
+		bool night = false;
+		bool front = false;
+		float skyStrength = 0.0f;    // GetSkyStrength
+		float cloudiness = 0.0f;     // GetCloudiness
 		float coronaWeather = 0.0f;  // GetCoronaWeather through the transition
-		float masserLight = 0.0f;    // each moon's seen brightness from its phase and fade, 0 when hidden
+		float masserLight = 0.0f;    // GetMoonLight
 		float secundaLight = 0.0f;
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	virtual void PostPostLoad() override;
 
-	/** @brief Packs the current display and strength for the shared feature constant buffer. Reads only the adopted snapshot. Render thread. */
+	/** @brief Render thread. Reads only the adopted snapshot. */
 	CommonBufferData GetCommonBufferData();
 
 	virtual void DrawSettings() override;
@@ -116,13 +113,10 @@ private:
 	/** @brief Weather strength blended through the current weather transition, 0 out of the full sky. Game thread. */
 	float GetSkyStrength(const RE::Sky& a_sky, const RE::PlayerCharacter* a_player);
 
-	/**
-	* @brief This day's or night's display and look at a_days (the calendar's days passed); o_spell is how much of it the passing
-	* cirrus shows right now, 0 to 1.
-	*/
+	/** @brief The look of the day or night at a_days (days passed); o_spell is how much of it the passing cirrus shows now, 0 to 1. */
 	DayType GetDay(const Block& a_frame, float a_days, Display& o_display, float& o_spell) const;
 
-	/** @brief In-game day number at a_days, rolling over at midnight; an offset of 0.5 rolls at noon, so a night keeps one number. */
+	/** @brief The day number at a_days, rolling over at midnight; an offset of 0.5 rolls at noon, so a night keeps one number. */
 	static uint32_t GetDayIndex(float a_days, float a_offset = 0.0f);
 
 	/** @brief Fills the moon light, corona and moon halo values. */
@@ -139,9 +133,9 @@ private:
 	Display shown{};        // last display sent to the shader, eased the same way
 	std::chrono::steady_clock::time_point lastUpdate{};
 	float lastDays = 0.0f;                        // days passed at the last update, to spot time skips
-	std::atomic<DayType> today{ DayType::None };  // the last update's day, for the menu
-	// Game thread. Capture keeps them.
-	const RE::TESObjectCELL* coldnessCell = nullptr;  // only compared, never read
+	std::atomic<DayType> today{ DayType::None };  // for the menu
+	// Game thread (Capture).
+	const RE::TESObjectCELL* coldnessCell = nullptr;  // only compared
 	float coldness = 0.0f;
 	const RE::TESWorldSpace* realmWorldspace = nullptr;  // only compared, never read
 	bool inOtherRealm = false;

@@ -83,7 +83,6 @@ struct ProceduralSun : Feature
 	/** @brief Returns the settings uploaded to the shared feature buffer. */
 	PerFrameData GetCommonBufferData() const;
 
-	/** @brief Procedural Sun's snapshot block: the sun quad's model radius, captured on the game thread. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::ProceduralSun;
@@ -92,7 +91,7 @@ struct ProceduralSun : Feature
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block from the sky. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	virtual void PostPostLoad() override;

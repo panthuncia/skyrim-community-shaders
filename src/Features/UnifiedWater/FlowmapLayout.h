@@ -91,9 +91,9 @@ namespace WaterFlowmapLayout
 	}
 
 	/**
-	 * @brief The layout Water.hlsl reads (FlowmapTexel). Only the different tiles are stored, since most cells have no flow. The first row
-	 * starts with the signature. The rows after it are the index, one texel per cell from the top row of cells down: the tile's column in R,
-	 * its row in G, and A set when the cell has one. The tiles start at the next multiple of TexelsPerCell.
+	 * @brief The layout Water.hlsl reads (FlowmapTexel): only the different tiles, since most cells have no flow. The first row starts with
+	 * the signature. The rows after it are the index, one texel per cell from the top row of cells down: the tile's column in R, its row
+	 * in G, and A set when the cell has one. The tiles start at the next multiple of TexelsPerCell.
 	 */
 	struct Packing
 	{

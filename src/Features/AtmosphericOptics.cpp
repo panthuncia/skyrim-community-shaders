@@ -115,7 +115,7 @@ namespace
 		return std::lerp(a_value(a_sky->lastWeather), a_value(a_sky->currentWeather), std::clamp(a_sky->currentWeatherPct, 0.0f, 1.0f));
 	}
 
-	/** @brief Cloudy weather share of the sky, blended through the transition. Game thread. */
+	/** @brief The cloudy weathers' share through the transition. Game thread. */
 	float GetCloudiness(const RE::Sky& a_sky)
 	{
 		return BlendWeathers(&a_sky, [](const RE::TESWeather* w) {
@@ -123,7 +123,7 @@ namespace
 		});
 	}
 
-	/** @brief Thin cirrostratus runs ahead of rain and snow, so a halo shows while the weather turns. Game thread. */
+	/** @brief Whether a wet weather is coming in: thin cirrostratus runs ahead of it, so a halo shows. Game thread. */
 	bool IsFront(const RE::Sky& a_sky)
 	{
 		using Flag = RE::TESWeather::WeatherDataFlag;
@@ -131,7 +131,7 @@ namespace
 		return a_sky.currentWeatherPct < 1.0f && wet(a_sky.currentWeather) && !wet(a_sky.lastWeather);
 	}
 
-	/** @brief True once the sun is low enough for the moons to take over. Game thread. */
+	/** @brief Whether the sun is low enough for the moons to take over. Game thread. */
 	bool IsNight(const RE::Sky& a_sky)
 	{
 		return globals::features::skySync.GetCelestialDirection(&a_sky, SkySync::Caster::Sun).z < kNightSunHeight;
@@ -152,7 +152,7 @@ namespace
 		return spell;
 	}
 
-	/** @brief A moon's seen brightness from its phase and fade, 0 when hidden. Game thread. */
+	/** @brief Seen brightness from the moon's phase and fade, 0 when hidden. Game thread. */
 	float GetMoonLight(const RE::Moon* a_moon)
 	{
 		if (!a_moon || !a_moon->root || a_moon->root->GetFlags().any(RE::NiAVObject::Flag::kHidden) || !a_moon->moonMesh)

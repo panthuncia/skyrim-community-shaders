@@ -66,9 +66,8 @@ constexpr float kDefaultFrameTimeMs = 1000.0f / kDefaultFPS;
 // --- Helper Structures and Functions ---
 
 /**
- * @brief A graph's top: from zero to a little over the longest value in its history, at least twice the average, within a_floor and
- * a_ceiling. It grows at once to show a spike and shrinks slowly once the spike left the history. It starts at zero, so a small
- * jitter does not fill the graph.
+ * @brief A graph's top, within a_floor and a_ceiling: a little over the longest value in the history and at least twice the average, so
+ * small jitter doesn't fill the graph. It grows at once to show a spike and shrinks slowly.
  */
 static float GraphTop(std::span<const float> a_history, float a_current, float a_empty, float a_floor, float a_ceiling)
 {
@@ -98,7 +97,7 @@ struct SummaryText
 	const char* tooltip;
 };
 
-/** @brief The text of a summary row, in the draw call table and in an A/B test's results. */
+/** @brief For the draw call table and an A/B test's results. */
 static SummaryText SummaryTextOf(SpecialShaderType a_type)
 {
 	switch (a_type) {
@@ -473,7 +472,7 @@ void PerformanceOverlay::DrawOverlay()
 	}
 
 	// Build draw call rows ONCE per frame and reuse
-	// Only the pass breakdown times passes: the profiler records a timestamp per pass while something keeps it active.
+	// Only the pass breakdown times passes, as each timed pass costs GPU time.
 	auto [mainRows, summaryRows] = this->BuildDrawCallRows(this->settings.ShowPassBreakdown, state.smoothFrameTimeMs);
 
 	// Set window flags - no decoration and only movable when ShowBorder is true
@@ -603,7 +602,7 @@ void PerformanceOverlay::DrawUpdateGraph(float a_width)
 		{ { "rate", std::format("{:.0f}", state.avgUpdates) }, { "low", std::format("{:.0f}", state.low1PctUpdates) },
 			{ "ms", std::format("{:.1f}", state.avgUpdates > 0.0f ? 1000.0f / state.avgUpdates : 0.0f) } },
 		"Updates   {rate}/s   {low} (1%L)   {ms} ms");
-	ImGui::PushStyleColor(ImGuiCol_PlotLines, ImVec4(1.0f, 0.6f, 0.1f, 1.0f));  // Orange line
+	ImGui::PushStyleColor(ImGuiCol_PlotLines, ImVec4(1.0f, 0.6f, 0.1f, 1.0f));
 	ImGui::PlotLines("##updatetime",
 		state.updateTimeHistory.GetData().data(),
 		static_cast<int>(state.updateTimeHistory.GetData().size()),
@@ -621,7 +620,7 @@ void PerformanceOverlay::DrawInputGraph(float a_width)
 	std::string text = i18n->Format(TKEY("input_graph"), { { "rate", std::format("{:.0f}", r.mousePerS) } }, "Mouse input   {rate}/s");
 	if (r.padPerS > 0.0f)
 		text += i18n->Format(TKEY("input_graph_pad"), { { "rate", std::format("{:.0f}", r.padPerS) } }, "   pad {rate}/s");
-	ImGui::PushStyleColor(ImGuiCol_PlotLines, ImVec4(0.8f, 0.4f, 1.0f, 1.0f));  // Purple line
+	ImGui::PushStyleColor(ImGuiCol_PlotLines, ImVec4(0.8f, 0.4f, 1.0f, 1.0f));
 	ImGui::PlotLines("##inputrate",
 		state.inputRateHistory.GetData().data(),
 		static_cast<int>(state.inputRateHistory.GetData().size()),
@@ -1546,7 +1545,7 @@ static void LogFrameRate(std::span<const float> a_presents, float a_seconds)
 	if (seconds < 5.0f || presents == 0)
 		return;
 	const float meanMs = presentMs / static_cast<float>(presents);
-	// One snapshot id an update, so its advance counts the dropped ones too.
+	// One id an update, so this counts the dropped ones too.
 	const std::uint64_t now = Snapshot::CurrentId();
 	const auto updates = static_cast<float>(now - std::exchange(snapshot, now)) / seconds;
 	const auto& upscaling = globals::features::upscaling;
@@ -1561,8 +1560,6 @@ static void LogFrameRate(std::span<const float> a_presents, float a_seconds)
 
 void PerformanceOverlay::UpdateMetrics()
 {
-	// Called once per present, whether or not the overlay is drawn. A metric that stops while the overlay is hidden would
-	// report the hidden time as one long frame when it comes back.
 	static uint32_t s_lastMetricFrame = UINT32_MAX;
 	const uint32_t metricFrame = globals::state ? globals::state->frameCount : 0u;
 	if (s_lastMetricFrame == metricFrame)
@@ -1585,11 +1582,11 @@ void PerformanceOverlay::UpdateMetrics()
 	state.updateTimeHistory.Resize(settings.FrameHistorySize);
 	state.inputRateHistory.Resize(settings.FrameHistorySize);
 
-	// The present intervals: stamped where each frame was handed to the swap chain (FrameTiming). That is the
-	// submission thread, not this one. This thread's own loop can run unevenly while the presents stay even, and the reverse.
+	// Stamped on the submission thread, where each frame is handed to the swap chain. This thread's loop can run unevenly while the
+	// presents stay even, and the reverse.
 	FrameTiming::RegisterThread(FrameTiming::Thread::Render);
 
-	// The first update only takes the baseline: there is no earlier frame to measure from.
+	// The first update has no earlier frame to measure from.
 	if (state.frequency == 0) {
 		REX::W32::QueryPerformanceFrequency(&state.frequency);
 		REX::W32::QueryPerformanceCounter(&state.lastFrameCounter);
@@ -1620,8 +1617,7 @@ void PerformanceOverlay::UpdateMetrics()
 	                  static_cast<float>(state.overlayTimingFrequency.QuadPart);
 	state.lastUpdateTime = now;
 
-	// Input: the input thread's mouse events a second over this rendered frame's interval. Raw Input reports only while the mouse
-	// moves, so a still mouse reads 0.
+	// Raw Input reports only while the mouse moves, so a still mouse reads 0.
 	Input::Thread::Stats input;
 	if (Input::Thread::Running()) {
 		input = Input::Thread::GetStats();
@@ -1633,7 +1629,6 @@ void PerformanceOverlay::UpdateMetrics()
 		state.inputSeen = true;
 	}
 
-	// Every present goes into the history: the graph and the 1% low see each interval once.
 	for (std::size_t i = 0; i < intervalCount; ++i) {
 		const float interval = intervals[i];
 		state.frameTimeHistory.Push(interval);
@@ -1652,8 +1647,7 @@ void PerformanceOverlay::UpdateMetrics()
 	if (visible && state.inputSeen)
 		state.inputGraphMax = GraphTop(state.inputRateHistory.GetData(), state.inputGraphMax, Settings::kInputGraphMinRange, Settings::kInputGraphMinRange, 1.0e5f);
 
-	// Game updates: every main-loop pass's interval goes into the update graph's history, as every present's goes into the frame
-	// time graph's.
+	// Every main-loop pass's interval goes into the history.
 	{
 		std::array<float, 64> updates{};
 		const std::size_t count = FrameTiming::TakeUpdateIntervals(updates);
@@ -1664,22 +1658,16 @@ void PerformanceOverlay::UpdateMetrics()
 	}
 
 	if (state.isFrameGenerationActive) {
-		// Prefer the frame-generation swapchain's own presented-frame counter: differencing it over
-		// time gives the true post-FG rate. The per-present multiplier reads 1 on any present with no
-		// prepared frame, which is common with FSR-FG, so a rate made from it would flicker.
-		// Pick the source by who owns present, not by whether the counter happens to read zero. The
-		// counter belongs to FSR-FG's swapchain and is a running total that is never reset, so after
-		// switching to DLSS-G it holds a stale non-zero value: it no longer advances, so the counter
-		// branch cannot fire, and it is not zero, so the fallback cannot either.
+		// The FSR-FG swapchain's own counter of presented frames gives the true rate. The multiplier reads 1 on any present without a
+		// prepared frame, which is common with FSR-FG, so its rate would flicker. The counter is never reset, so after a switch to DLSS-G
+		// it holds a stale value: choose by who owns present, not by whether it reads zero.
 		auto* streamline = Streamline::GetSingleton();
 		const bool fsrOwnsPresent = streamline->IsFSRFGPresentOwner();
 		const uint64_t presented = fsrOwnsPresent ? streamline->GetTotalPresentedFrames() : 0u;
-		double presents = 0.0;  // the presents this frame adds to the readouts' window
+		double presents = 0.0;  // this frame's share of the readouts' window
 		if (fsrOwnsPresent) {
-			// The FSR present counter is authoritative only while it advances. It sits at zero until sl.fsr_g's present loop
-			// publishes it, and it is not written while the game is paused or a menu is up, because the capture call lives on the
-			// gameplay path. When it does not move, fall back to the multiplier estimate the DLSS-G path uses.
-			// Per frame, not averaged over a window, so the True graph compares with the Render graph.
+			// The counter stays at zero until sl.fsr_g's present loop publishes it, and stands still while the game is paused or a menu is
+			// up. Per frame, not averaged, so the True graph compares with the Render graph.
 			if (deltaTime > 0.0f) {
 				const uint64_t deltaPresented =
 					(state.lastPresentedFrames != 0 && presented > state.lastPresentedFrames) ? presented - state.lastPresentedFrames : 0u;
@@ -1690,9 +1678,7 @@ void PerformanceOverlay::UpdateMetrics()
 					presents = static_cast<double>(deltaPresented);
 				} else if (state.postFGFrameTimeMs <= 0.0f ||
 						   (state.presentedStalledSeconds += deltaTime) > 0.5f) {
-					// Either nothing has been published yet, or the counter has stopped advancing --
-					// a swapchain recreate (a vsync toggle, an FG method switch) leaves it frozen, and
-					// holding the last derived rate then reports a stale figure indefinitely. Fall back to the reported multiplier instead.
+					// Not published yet, or frozen by a swapchain recreate (a vsync toggle, an FG method switch).
 					const float fsrMultiplier = static_cast<float>(
 						std::max(streamline->GetFrameGenerationMultiplier(), 2u));
 					state.postFGFps = state.fps * fsrMultiplier;
@@ -1701,7 +1687,7 @@ void PerformanceOverlay::UpdateMetrics()
 				}
 			}
 		} else {
-			// DLSS-G publishes no such counter: fall back to the reported multiplier.
+			// DLSS-G publishes no such counter.
 			const uint32_t rawMultiplier = streamline->GetFrameGenerationMultiplier();
 			const float multiplier = static_cast<float>(std::max(rawMultiplier, 2u));
 			state.postFGFrameTimeMs = state.frameTimeMs / multiplier;
@@ -1721,7 +1707,7 @@ void PerformanceOverlay::UpdateMetrics()
 
 	LogFrameRate(std::span(intervals).first(intervalCount), deltaTime);
 
-	// The readouts: means over the update interval, never one sampled frame, which would jump in an uneven stream.
+	// The readouts are means over the update interval: a single sampled frame would jump in an uneven stream.
 	state.updateTimer += deltaTime;
 	if (state.updateTimer >= settings.UpdateInterval) {
 		auto& w = state.window;
@@ -1744,7 +1730,7 @@ void PerformanceOverlay::UpdateMetrics()
 			r.waitMs = static_cast<float>(w.waitMs / frames);
 			r.submitCpuMs = submitCpu > 0.0 ? static_cast<float>((submitCpu - w.submitCpuMs) / frames) : 0.0f;
 			r.submitBusy = submitCpu > 0.0 ? static_cast<float>((submitCpu - w.submitCpuMs) / wallMs) : 0.0f;
-			// Main-loop passes from the lane's count; without the lane, one game update per snapshot.
+			// Without the lane, one game update per snapshot.
 			const double mainPasses = passes.passes > w.passes ? static_cast<double>(passes.passes - w.passes) :
 			                                                     static_cast<double>(snapshot - w.snapshot);
 			r.mainPassesPerS = static_cast<float>(mainPasses / seconds);
@@ -1772,9 +1758,7 @@ void PerformanceOverlay::UpdateMetrics()
 		w.mouseEvents = state.lastMouseEvents;
 		w.padPolls = state.lastPadPolls;
 
-		// Average and 1% low, the way an overlay usually reports them: the 1% low is the mean of the worst one percent of
-		// intervals, converted to a frame rate, so a handful of long frames shows up as a number instead of disappearing into
-		// the average.
+		// The 1% low is the mean of the worst one percent of intervals as a frame rate, so a few long frames show as a number.
 		const auto summarise = [](std::span<const float> a_hist, float& a_avgFps, float& a_lowFps, float& a_minMs, float& a_maxMs) {
 			std::vector<float> v;
 			v.reserve(a_hist.size());

@@ -81,8 +81,8 @@ bool Flowmap::RegenerateAndLoadFlowmap()
 namespace
 {
 	/**
-	 * @brief Whether a DDS file has all the pixel data its header promises. When a load fails, the engine's CreateTextureFromDDS (SE 75509,
-	 * AE 77301) still sets the reference count of the texture it did not get, and the game crashes.
+	 * @brief Whether a DDS file has all the pixel data its header promises. The engine's CreateTextureFromDDS (SE 75509, AE 77301) crashes
+	 * when a load fails.
 	 */
 	bool IsCompleteDDS(const std::filesystem::path& path)
 	{
@@ -107,7 +107,7 @@ namespace
 			expected += slicePitch;
 		}
 
-		// Under a mod manager's virtual folder, a query by path may not find a new file that opens and reads well.
+		// Under a mod manager's virtual folder, a query by path may miss a new file that opens and reads well.
 		std::ifstream file(path, std::ios::binary | std::ios::ate);
 		const std::streamoff end = file ? static_cast<std::streamoff>(file.tellg()) : -1;
 		if (end < 0) {
@@ -276,7 +276,7 @@ namespace
 	constexpr uint32_t kTileSize = WaterFlowmapLayout::TexelsPerCell;
 	constexpr size_t kBytesPerPixel = 4;
 
-	/** @brief A decoded B8G8R8A8 flow tile. */
+	/** @brief B8G8R8A8. */
 	struct Tile
 	{
 		int32_t x = 0;
@@ -285,10 +285,8 @@ namespace
 	};
 
 	/**
-	 * @brief Packs the tiles in one flowmap (WaterFlowmapLayout::Packing) and saves it as a DDS file. The shader reads single texels of the top
-	 * mip, so there are no others.
-	 * @param offsetX Added to a tile's cell x to get its column.
-	 * @param offsetY Added to a tile's cell y to get its row, counted from the bottom.
+	 * @brief Packs the tiles in one flowmap (WaterFlowmapLayout::Packing) and saves it as a DDS file. The shader reads single texels of the
+	 * top mip, so there are no others. The offsets turn a tile's cell into its column and its row, counted from the bottom.
 	 */
 	bool Compose(const std::vector<Tile>& tiles, int32_t width, int32_t height, int32_t offsetX, int32_t offsetY, const std::filesystem::path& path)
 	{
@@ -475,7 +473,7 @@ bool Flowmap::GenerateFlowmap(std::filesystem::path& generatedPath)
 		return false;
 	}
 
-	// A new name each time, so regenerating never overwrites the file the loaded map came from.
+	// A new name each time, so the file the loaded map came from is never overwritten.
 	const auto generation = static_cast<uint64_t>(t0.time_since_epoch().count());
 	const auto filename = std::format(L"Tamriel-Flowcells.{}.{}.{}.{}.{:016X}.dds", width, height, offsetX, offsetY, generation);
 	const auto path = Util::PathHelpers::GetDataPath() / "textures" / "water" / "flowmaps" / filename;

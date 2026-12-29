@@ -55,13 +55,13 @@ struct WindFeature : Feature
 	[[nodiscard]] bool DriftsPrecipitation() const { return PrecipitationActive() || hasDrift; }
 
 	/**
-	 * @brief Adds the shared wind's drift to a snow or rain emitter: our wind minus the engine's, plus the gust push, over game time. Render thread.
+	 * @brief Render thread. Adds the shared wind's drift to a snow or rain emitter: our wind minus the engine's, plus the gust push.
 	 * @param a_compositeOffset The emitter's scroll offset. Wraps at a_cubeSize.
 	 * @param a_frameVelocity The emitter's movement in the frame, the rain streaks' direction.
 	 */
 	void DriftPrecipitation(bool a_rain, const RE::NiPoint3& a_windVelocity, float a_cubeSize, RE::NiPoint3& a_compositeOffset, RE::NiPoint3& a_frameVelocity);
 
-	/** @brief Advances the drift to this render's game time and returns its velocity, in world units per game second. Render thread. */
+	/** @brief Render thread. Advances the drift to this render's game time and returns its velocity, in world units per game second. */
 	float2 StepPrecipitationDrift(bool a_rain, const RE::NiPoint3& a_windVelocity);
 
 private:

@@ -30,7 +30,7 @@ struct UnifiedWater : OverlayFeature
 
 	struct FlowRewrite
 	{
-		bool active = false;  // the constants are rewritten: an exterior worldspace is active and the flowmap exists
+		bool active = false;  // an exterior worldspace is active and the flowmap exists
 		int32_t width = 0;
 		int32_t height = 0;
 		int32_t offsetX = 0;
@@ -143,7 +143,7 @@ struct UnifiedWater : OverlayFeature
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Also updates the water LOD's cull flag. Registered in PostPostLoad. Game thread. */
+	/** @brief Game thread. Also updates the water LOD's cull flag. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 private:
@@ -159,7 +159,7 @@ private:
 	RE::NiPointer<RE::BSTriShape> waterMesh;
 	Flowmap* flowmap = nullptr;
 	WaterCache* waterCache = nullptr;
-	bool cachesIncomplete = false;  // FormsUnloading ended a build: the files on disk are not all there. Main thread.
+	bool cachesIncomplete = false;  // FormsUnloading ended a build. Main thread.
 
 	RE::NiNode** gWaterLOD = nullptr;
 	RE::NiPointer<RE::NiSourceTexture>* gFlowMapSourceTex = nullptr;
@@ -169,7 +169,7 @@ private:
 
 	std::atomic_bool exteriorWorldspaceActive{ false };
 	std::atomic_bool mapMenuOpen{ false };
-	bool flowmapSettled = false;  // DataLoaded is over: frames may read the flowmap in the slot. Main thread.
+	bool flowmapSettled = false;  // frames may read the flowmap in the slot. Main thread.
 
 	void SetFlowmapTex() const;
 	/** @brief Returns whether DataLoaded published validated water resources for hooks and shaders. */

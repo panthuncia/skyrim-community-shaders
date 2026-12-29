@@ -114,7 +114,7 @@ float2 WindFeature::StepPrecipitationDrift(bool a_rain, const RE::NiPoint3& a_wi
 	constexpr double kPrecipGustSpeed = 1500.0;  // world units per second at a full gust and setting 1
 	auto& drift = drifts[a_rain ? 1 : 0];
 	Wind::Update();
-	// The pause-aware clock, so snow and rain stop in menus like the engine's own. It moves on every render, also between two game updates.
+	// Pause-aware, so snow and rain stop in menus like the engine's own. It moves on every render, also between two game updates.
 	const double now = Wind::GetSeconds();
 	if (now != drift.time) {
 		const double dt = drift.time < 0.0 ? 0.0 : std::clamp(now - drift.time, 0.0, 0.1);
@@ -129,7 +129,7 @@ float2 WindFeature::StepPrecipitationDrift(bool a_rain, const RE::NiPoint3& a_wi
 			vx = (wx * c - wy * sn) * scale - wx;
 			vy = (wx * sn + wy * c) * scale - wy;
 		}
-		// Gated by the weather's wind speed, so still snow and windless drizzle stay calm. Rain is pushed in moderate wind too.
+		// Still snow and windless drizzle stay calm. Rain is pushed in moderate wind too.
 		const double lo = a_rain ? 0.1 : 0.3, hi = a_rain ? 0.3 : 0.6;
 		const double t = std::clamp((wind.baseSpeed - lo) / (hi - lo), 0.0, 1.0);
 		const double gate = t * t * (3.0 - 2.0 * t);
@@ -141,7 +141,7 @@ float2 WindFeature::StepPrecipitationDrift(bool a_rain, const RE::NiPoint3& a_wi
 		else
 			hasDrift = true;
 		drift.velocity = float2{ static_cast<float>(vx), static_cast<float>(vy) };
-		// Kept unwrapped, because the outgoing and incoming weather's emitters can have different cube sizes.
+		// Unwrapped, because the outgoing and incoming weather's emitters can have different cube sizes.
 		drift.total[0] += vx * dt;
 		drift.total[1] += vy * dt;
 	}
@@ -155,7 +155,7 @@ void WindFeature::DriftPrecipitation(bool a_rain, const RE::NiPoint3& a_windVelo
 	constexpr float kStreakSeconds = 1.0f / 60.0f;
 	const float2 velocity = StepPrecipitationDrift(a_rain, a_windVelocity);
 	const auto& drift = drifts[a_rain ? 1 : 0];
-	// The shader wraps each axis with a signed fmod over the cube size, so the added offset must keep the engine offset's sign.
+	// The shader wraps with a signed fmod over the cube size, so the added offset must keep the engine offset's sign.
 	const double cubeSize = std::max(static_cast<double>(a_cubeSize), 1.0);
 	const auto wrapped = [cubeSize](double a_extra, float a_engine) {
 		double e = std::fmod(a_extra, cubeSize);

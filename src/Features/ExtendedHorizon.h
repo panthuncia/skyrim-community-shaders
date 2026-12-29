@@ -47,18 +47,17 @@ struct ExtendedHorizon : Feature
 	void LoadSettings(json& o_json) override;
 	void RestoreDefaultSettings() override;
 
-	/** @brief Registers the capture. */
 	void PostPostLoad() override;
 	/** @brief Listens for map menu changes even while the world is paused. */
 	void DataLoaded() override;
 	/** @brief Releases geometry belonging to the previous game. */
 	void GameReset() override;
-	/** @brief Sends changes to the resolved scene settings to the game thread. */
+	/** @brief Sends changed scene settings to the game thread. */
 	void Reset() override;
 	/** @brief Places and culls the skirt on the main thread before scene traversal. */
 	void OnSkyUpdate();
 
-	/** @brief Extended Horizon's snapshot block: what the skirt shows and the worldspace's own height, captured on the game thread. */
+	/** @brief What the skirt shows, and the worldspace's own height. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::ExtendedHorizon;
@@ -69,7 +68,7 @@ struct ExtendedHorizon : Feature
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	/** @brief A positive distance enables far-water shading only while the skirt is present. */

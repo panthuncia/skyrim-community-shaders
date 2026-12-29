@@ -54,7 +54,7 @@ void TextureStreamingFeature::DrawSettings()
 	}
 
 	const auto stats = TextureStreaming::GetStats();
-	// Up to the card, once it is known: more limits nothing, and a slider to 64 GiB could not set it finely.
+	// Up to the card's memory: more limits nothing, and a slider to 64 GiB could not set it finely.
 	const std::uint32_t budgetLimit = stats.cardBytes ? std::clamp(static_cast<std::uint32_t>(stats.cardBytes / kMiB), settings.BudgetMB, kMaxBudget) : kMaxBudget;
 	changed |= ImGui::SliderScalar(T(TKEY("limit"), "Memory Limit"), ImGuiDataType_U32, &settings.BudgetMB, &kMinBudget, &budgetLimit, settings.BudgetMB ? "%u MiB" : T(TKEY("limit_none"), "None"));
 	if (auto _tt = Util::HoverTooltipWrapper()) {
