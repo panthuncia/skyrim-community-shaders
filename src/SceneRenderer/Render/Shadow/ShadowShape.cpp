@@ -131,18 +131,9 @@ namespace SceneRenderer
 	bool DrawBoundStore::ShadowShare::KeyOf(std::uint32_t a_mode, ShadowPipelineKey& a_key) const
 	{
 		// As in BuildKeptShadow.
-		std::uint32_t modeTechnique;
-		if (IsOcclusionMode(a_mode)) {
-			modeTechnique = occlusion[OcclusionOfMode(a_mode)];
-			if (!modeTechnique)
-				return false;
-		} else {
-			if (!caster)
-				return false;
-			modeTechnique = technique;
-		}
-		a_key = { modeTechnique, rasterFlags, vertexLayout };
-		return true;
+		const bool occluder = IsOcclusionMode(a_mode);
+		a_key = { occluder ? occlusion[OcclusionOfMode(a_mode)] : technique, rasterFlags, vertexLayout };
+		return occluder ? a_key.technique != 0 : caster;
 	}
 
 	ShadowBounds Draws::ShadowBoundsOf(const DrawBoundStore& a_bound, const Lookups& a_lookups)

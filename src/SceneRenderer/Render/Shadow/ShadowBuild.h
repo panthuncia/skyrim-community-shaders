@@ -24,14 +24,21 @@ namespace SceneRenderer::Draws
 		return CanonicalShadowTechnique(a_keyTechnique | ModeBitsOf(a_mode));
 	}
 
-	/** @brief The technique the object draws with in this mode, 0 for none. */
-	inline std::uint32_t ModeTechnique(const SceneTables& a_tables, std::uint32_t a_mode, std::size_t a_object)
+	/** @brief The technique the object's key slot names, without mode bits so all caster modes share one slot. 0 for none. */
+	inline std::uint32_t BaseTechnique(const SceneTables& a_tables, std::uint32_t a_mode, std::size_t a_object)
 	{
 		if (IsOcclusionMode(a_mode)) {
 			const auto& column = a_tables.occlusionTechnique[OcclusionOfMode(a_mode)];
 			return a_object < column.size() ? column[a_object] : 0u;
 		}
-		return (a_tables.objects[a_object].flags & kObjectNoShadow) ? 0u : (a_tables.shadowTechnique[a_object] | ModeBitsOf(a_mode));
+		return (a_tables.objects[a_object].flags & kObjectNoShadow) ? 0u : a_tables.shadowTechnique[a_object];
+	}
+
+	/** @brief The technique the object draws with in this mode, 0 for none. */
+	inline std::uint32_t ModeTechnique(const SceneTables& a_tables, std::uint32_t a_mode, std::size_t a_object)
+	{
+		const bool draws = IsOcclusionMode(a_mode) || !(a_tables.objects[a_object].flags & kObjectNoShadow);
+		return draws ? BaseTechnique(a_tables, a_mode, a_object) | ModeBitsOf(a_mode) : 0u;
 	}
 
 	/** @brief The kView* bits of every view that draws the phases. */
@@ -82,16 +89,6 @@ namespace SceneRenderer::Draws
 	inline std::uint32_t KeyWordOf(std::uint32_t a_mode)
 	{
 		return (IsOcclusionMode(a_mode) ? 2u + OcclusionOfMode(a_mode) : 1u) << kCullKeyShift;
-	}
-
-	/** @brief The technique the object's key slot names, without mode bits so all caster modes share one slot. 0 for none. */
-	inline std::uint32_t BaseTechnique(const SceneTables& a_tables, std::uint32_t a_mode, std::size_t a_object)
-	{
-		if (IsOcclusionMode(a_mode)) {
-			const auto& column = a_tables.occlusionTechnique[OcclusionOfMode(a_mode)];
-			return a_object < column.size() ? column[a_object] : 0u;
-		}
-		return (a_tables.objects[a_object].flags & kObjectNoShadow) ? 0u : a_tables.shadowTechnique[a_object];
 	}
 
 	/** @brief The ORed techniques of the used occlusion views the object draws into. */
