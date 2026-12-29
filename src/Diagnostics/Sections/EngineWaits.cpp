@@ -688,23 +688,23 @@ namespace Diagnostics::Sections
 				Describe(out, "Longest", *order.back());
 
 				// The slowest tenth against the rest shows which part makes an update long.
-				const auto slow = std::max<std::size_t>(1, order.size() / 10);
-				fmt::format_to(to, "\nms per update                       mean  median     p95 longest | slowest {:>3}  others\n", slow);
+				const auto slowestCount = std::max<std::size_t>(1, order.size() / 10);
+				fmt::format_to(to, "\nms per update                       mean  median     p95 longest | slowest {:>3}  others\n", slowestCount);
 				const auto line = [&](std::string_view a_name, const std::function<double(const Update&)>& a_value) {
 					std::vector<double> values;
 					double sum = 0.0, slowSum = 0.0;
 					for (std::size_t i = 0; i < order.size(); ++i) {
 						values.push_back(a_value(*order[i]));
 						sum += values.back();
-						if (i + slow >= order.size())
+						if (i + slowestCount >= order.size())
 							slowSum += values.back();
 					}
 					std::ranges::sort(values);
 					if (values.back() < 0.01)
 						return;
-					const auto others = order.size() - slow;
+					const auto others = order.size() - slowestCount;
 					fmt::format_to(to, "{:<32}{:8.2f}{:8.2f}{:8.2f}{:8.2f} |{:12.2f}{:8.2f}\n", a_name, sum / count, values[EngineTimeline::Rank(values.size(), 0.5)],
-						values[EngineTimeline::Rank(values.size(), 0.95)], values.back(), slowSum / static_cast<double>(slow), others ? (sum - slowSum) / static_cast<double>(others) : 0.0);
+						values[EngineTimeline::Rank(values.size(), 0.95)], values.back(), slowSum / static_cast<double>(slowestCount), others ? (sum - slowSum) / static_cast<double>(others) : 0.0);
 				};
 				line("interval", length);
 				line("on a CPU", [&](const Update& a_update) { return CpuMs(a_update.cycles); });
