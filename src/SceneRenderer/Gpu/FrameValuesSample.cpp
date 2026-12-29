@@ -67,10 +67,21 @@ namespace SceneRenderer
 			a_row = a_last ? *a_last : BindlessPlacement{};
 			ApplyOtherHalf(a_scene, a_item.layerSlot != kNoObjectSlot, a_row, a_layer);
 		}
-	}
 
-	namespace
-	{
+		void ClearMotion(BindlessPlacement& a_row, BindlessPlacement& a_layer)
+		{
+			std::memcpy(a_row.previousWorld, a_row.world, sizeof(a_row.world));
+			std::memcpy(a_layer.previousWorld, a_layer.world, sizeof(a_layer.world));
+		}
+
+		/** @brief Never shrinks. */
+		template <class T>
+		void Grow(std::vector<T>& a_list, std::size_t a_size, const std::type_identity_t<T>& a_value = {})
+		{
+			if (a_list.size() < a_size)
+				a_list.resize(a_size, a_value);
+		}
+
 		/** @brief At 100 ms or more, at most once a second. The game's animation jobs wait for every sampling job. */
 		void NoteLongWait(std::chrono::steady_clock::time_point a_start, const char* a_what, std::uint64_t a_seq)
 		{
@@ -84,10 +95,7 @@ namespace SceneRenderer
 				logger::warn("[DCLF] frame values job {}: {} took {:.0f} ms (the sampling jobs behind it, and the engine's animation jobs that wait for them, wait too)",
 					a_seq, a_what, ms);
 		}
-	}
 
-	namespace
-	{
 		// For the stall probe: the snapshot of the sampling job this thread runs, 0 for none.
 		thread_local std::uint64_t t_partSnapshot = 0;
 		// Summed over the items loop's chunks: the engine's palette update, then the copy.
@@ -161,7 +169,7 @@ namespace SceneRenderer
 		// value and not come due again.
 		drainedKeys.clear();
 		// A step seals the records after the writers' keys were drained, so a record the job has not seen makes its actor's movers due.
-		if (const auto* actors = WriterPublish::ReadActors(a_job.sim.get()); actors && actors->actors && a_job.sim->version != actorsVersionSeen) {
+		if (const auto* actors = WriterPublish::ReadActors(a_job.sim.get()); actors && a_job.sim->version != actorsVersionSeen) {
 			actorsVersionSeen = a_job.sim->version;
 			if (actorSeqSeen.size() > 4 * actors->actors->size() + 64)
 				actorSeqSeen.clear();
@@ -281,14 +289,10 @@ namespace SceneRenderer
 		GrowTo(palettes, 2ull * work.boneCapacity);  // current and previous
 		auto& out = rows.Mutable();
 		auto& paletteOut = palettes.Mutable();
-		if (rowPrevious.size() < out.size())
-			rowPrevious.resize(out.size(), kKeepPrevious);
-		if (rowClock.size() < out.size())
-			rowClock.resize(out.size(), kNoClock);
-		if (rowTurn.size() < out.size())
-			rowTurn.resize(out.size());
-		if (rowWrite.size() < out.size())
-			rowWrite.resize(out.size());
+		Grow(rowPrevious, out.size(), kKeepPrevious);
+		Grow(rowClock, out.size(), kNoClock);
+		Grow(rowTurn, out.size());
+		Grow(rowWrite, out.size());
 		TracyCZoneEnd(sBegin);
 		MarkDue(a_job);
 		HandKeptSet();
@@ -298,10 +302,8 @@ namespace SceneRenderer
 		items.clear();
 		items.reserve(dueMovers.size() + (a_job.written.empty() ? 0 : a_job.written.back()->written.size()) + settling.size());
 		const std::size_t blocks = paletteOut.size() / 2;
-		if (listed.size() < out.size())
-			listed.resize(out.size(), 0);
-		if (blockListed.size() < blocks)
-			blockListed.resize(blocks, 0);
+		Grow(listed, out.size());
+		Grow(blockListed, blocks);
 		const std::size_t slots = out.size();
 		for (const auto m : dueMovers)
 			ListItem(keptMovers[m].item, false, true, slots, blocks, items);
@@ -643,10 +645,8 @@ namespace SceneRenderer
 				claim.continued = claim.continued && layerClaim.continued;
 			}
 			// A new owner's first sample has no motion.
-			if (!claim.continued) {
-				std::memcpy(row.previousWorld, row.world, sizeof(row.world));
-				std::memcpy(layer.previousWorld, layer.world, sizeof(layer.world));
-			}
+			if (!claim.continued)
+				ClearMotion(row, layer);
 			// As SampleListed.
 			const auto mode = claim.continued ? kDrawnPrevious : kSampledPrevious;
 			// The first-person skeleton steps with the main passes and blends in the first-person camera's space.
@@ -887,10 +887,8 @@ namespace SceneRenderer
 						last = {};
 					const bool rests = last.Rests(placement->write);
 					placementMoving = placement->moving && !rests;
-					if (rests) {
-						std::memcpy(row.previousWorld, row.world, sizeof(row.world));
-						std::memcpy(layer.previousWorld, layer.world, sizeof(layer.world));
-					}
+					if (rests)
+						ClearMotion(row, layer);
 				} else {
 					ItemFromLast(item, own ? &out[item.slot] : nullptr, scene, row, layer);
 					if (own)
@@ -907,10 +905,8 @@ namespace SceneRenderer
 				HideRow(layer);
 			}
 			// A new owner's first sample has no motion. The engine's previous transform is the origin for fresh 3D.
-			if (!continued && sampled) {
-				std::memcpy(row.previousWorld, row.world, sizeof(row.world));
-				std::memcpy(layer.previousWorld, layer.world, sizeof(layer.world));
-			}
+			if (!continued && sampled)
+				ClearMotion(row, layer);
 		}
 		// The drawn rows take the previous transform the last render drew, so a repeated snapshot draws without motion and a render after skipped
 		// updates moves from what was really drawn. LOD keeps its current transform. The sampled row keeps the engine's, which settling compares.
@@ -1192,9 +1188,6 @@ namespace SceneRenderer
 			for (const auto* item : chunk.settling)
 				settling.push_back(*item);
 			owedKeys.insert(owedKeys.end(), chunk.owed.begin(), chunk.owed.end());
-		}
-		settled += settling.size();
-		for (const auto& chunk : a_changed) {
 			for (const auto slot : chunk.slots)
 				rows.Mark(slot);
 			a_marked += chunk.slots.size();
@@ -1216,6 +1209,7 @@ namespace SceneRenderer
 				if (offset < blockOwners.size())
 					blockOwners[offset].continues = false;
 		}
+		settled += settling.size();
 		for (std::size_t r = 0; r < dueRoots.size(); ++r) {
 			for (const auto slot : a_rootChanged[r])
 				rows.Mark(slot);
@@ -1235,8 +1229,7 @@ namespace SceneRenderer
 		auto& items = shadingItemsScratch;
 		items.clear();
 		items.reserve(a_job.shadingItems.size());
-		if (shadingListed.size() < out.size())
-			shadingListed.resize(out.size(), 0);
+		Grow(shadingListed, out.size());
 		for (auto it = a_job.shadingItems.rbegin(); it != a_job.shadingItems.rend(); ++it)
 			if (it->slot < out.size() && it->property && !std::exchange(shadingListed[it->slot], 1))
 				items.push_back(&*it);
