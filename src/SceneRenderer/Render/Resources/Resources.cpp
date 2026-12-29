@@ -380,45 +380,6 @@ namespace SceneRenderer::Draws
 			a_state.hzbMips = layout.mips;
 			a_state.hzbScratch = a_state.hzbPyramid->counter;
 		}
-
-		/** @brief Render thread. Shares what the display does not size. A new Resources field goes here unless the display sizes it. */
-		void CopySizeless(Resources& a_next, const Resources& a_from)
-		{
-			a_next.frameBuffers = a_from.frameBuffers;
-			a_next.scene = a_from.scene;
-			a_next.sequences = a_from.sequences;
-			a_next.count = a_from.count;
-			a_next.plainCounts = a_from.plainCounts;
-			a_next.zBucketCounts = a_from.zBucketCounts;
-			a_next.pool = a_from.pool;
-			a_next.buildDraws = a_from.buildDraws;
-			a_next.clearPortalQueries = a_from.clearPortalQueries;
-			a_next.preparePortalQueries = a_from.preparePortalQueries;
-			a_next.frameConstants = a_from.frameConstants;
-			a_next.latchedTargets.store(a_from.latchedTargets.load(std::memory_order_acquire), std::memory_order_release);
-			a_next.frameConstantsAddress = a_from.frameConstantsAddress;
-			a_next.frameConstantsRef = a_from.frameConstantsRef;
-			a_next.frameBlocks = a_from.frameBlocks;
-			a_next.sharedLightZeroed = a_from.sharedLightZeroed;
-			a_next.targetCount = a_from.targetCount;
-			a_next.native = a_from.native;
-			a_next.nativeDepth = a_from.nativeDepth;
-			a_next.terrainDepth = a_from.terrainDepth;
-			a_next.taaMask = a_from.taaMask;
-			a_next.refractionNormals = a_from.refractionNormals;
-			a_next.refractionFormat = a_from.refractionFormat;
-			a_next.shadowMask = a_from.shadowMask;
-			a_next.shadow = a_from.shadow;
-			a_next.visibility = a_from.visibility;
-			a_next.frustum = a_from.frustum;
-			a_next.retests = a_from.retests;
-			a_next.retestDispatch = a_from.retestDispatch;
-			a_next.passStats = a_from.passStats;
-			a_next.forwardSort = a_from.forwardSort;
-			a_next.graphBuffers = a_from.graphBuffers;
-			a_next.depthCommitted = a_from.depthCommitted;
-			a_next.views = a_from.views;
-		}
 	}
 }
 
@@ -590,7 +551,8 @@ namespace SceneRenderer
 			::RenderGraph::Fatal("Drawcall Limit Fix",
 				fmt::format("the main resources for the display size {}x{} could not be made (no dispatch signature, no depth pyramid, or the build executor refused the job)", job->width, job->height));
 		auto next = job->made;
-		CopySizeless(*next, *resources);
+		static_cast<SizelessResources&>(*next) = *resources;
+		next->latchedTargets.store(resources->latchedTargets.load(std::memory_order_acquire), std::memory_order_release);
 		pendingResources = std::move(next);
 		// The frame takes them with the first scene made for them.
 		PostRevisionInputs();

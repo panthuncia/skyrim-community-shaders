@@ -90,11 +90,8 @@ namespace SceneRenderer::Draws
 		}
 	};
 
-	/**
-	 * @brief The main epochs' resources. A new display size makes a second one that shares every part the display does not size, so a new
-	 * field goes into CopySizeless (Resources.cpp) unless the display sizes it.
-	 */
-	struct Resources
+	/** @brief The main epochs' resources that the display does not size. */
+	struct SizelessResources
 	{
 		std::vector<FrameBuffer> frameBuffers;
 		std::shared_ptr<SceneBuffers> scene;
@@ -105,11 +102,8 @@ namespace SceneRenderer::Draws
 		std::array<Versioned, 2> zBucketCounts;
 		std::shared_ptr<IndexPool> pool;
 		std::shared_ptr<const ComputeProgram> buildDraws, clearPortalQueries, preparePortalQueries;
-		rhi::CommandSignaturePtr portalQuerySignature;
 		// The per-frame constant blocks, at fixed slots so a build can name them before their contents exist.
 		std::shared_ptr<org::Buffer> frameConstants;
-		// Targets of the latched copies. Anything else is staged.
-		std::atomic<std::shared_ptr<const std::vector<const void*>>> latchedTargets;
 		std::uint64_t frameConstantsAddress = 0;
 		RenderGraph::BufferRef frameConstantsRef;
 		std::shared_ptr<const FrameBlockViews> frameBlocks;
@@ -139,18 +133,8 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<org::Buffer> retestDispatch;
 		std::shared_ptr<PassStats> passStats;
 		std::shared_ptr<const ComputeProgram> forwardSort;
-		// The main view's hzbPyramid with its texture and counter. Null without the depth pyramid's producer.
-		std::shared_ptr<DepthPyramid> hzbPyramid;
-		std::shared_ptr<org::PixelBuffer> hzb;
-		std::shared_ptr<const void> hzbState;
-		// The downsample's finished-group count. Zeroed by the first depth commit, then by the producer.
-		std::shared_ptr<org::Buffer> hzbScratch;
-		bool hzbScratchZeroed = false;
-		std::uint32_t hzbWidth = 0, hzbHeight = 0, hzbMips = 0;
-		std::uint32_t width = 0, height = 0;
 		// A bit per register whose frame buffer is registered on the graph, such as LightLimitFix's t35-t37. Read instead of the captured ones.
 		std::uint32_t graphBuffers = 0;
-		rhi::CommandSignaturePtr dispatchSignature;
 		// Views drawing this frame's depth commit, such as the reflection faces, need the same frame and adopted set.
 		struct Committed
 		{
@@ -160,6 +144,26 @@ namespace SceneRenderer::Draws
 		Committed depthCommitted;
 		// By view slot. A main epoch that hosts view epochs makes their passes from these. Weak because a view holds its main resources.
 		std::array<std::weak_ptr<ViewResources>, Api::kMaxViewSets> views;
+	};
+
+	/**
+	 * @brief The main epochs' resources. A new display size makes a second one with a copy of the sizeless ones, so a new field goes there
+	 * unless the display sizes it.
+	 */
+	struct Resources : SizelessResources
+	{
+		// The main view's hzbPyramid with its texture and counter. Null without the depth pyramid's producer.
+		std::shared_ptr<DepthPyramid> hzbPyramid;
+		std::shared_ptr<org::PixelBuffer> hzb;
+		std::shared_ptr<const void> hzbState;
+		// The downsample's finished-group count. Zeroed by the first depth commit, then by the producer.
+		std::shared_ptr<org::Buffer> hzbScratch;
+		bool hzbScratchZeroed = false;
+		std::uint32_t hzbWidth = 0, hzbHeight = 0, hzbMips = 0;
+		std::uint32_t width = 0, height = 0;
+		rhi::CommandSignaturePtr dispatchSignature, portalQuerySignature;
+		// Targets of the latched copies. Anything else is staged. A new size copies these too.
+		std::atomic<std::shared_ptr<const std::vector<const void*>>> latchedTargets;
 	};
 
 	struct PassBindings
