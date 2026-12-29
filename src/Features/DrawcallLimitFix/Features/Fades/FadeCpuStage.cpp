@@ -128,61 +128,17 @@ namespace DCLF::Features::Fades
 
 		// ---- Kick (render thread) ----
 
-		/** @brief Roots to judge again. Incrementally, those written since the last judging plus new ones. Otherwise all. */
-		void CollectRoots(const SceneTables& a_tables, bool a_incremental, std::size_t a_before, std::size_t a_count, std::vector<std::uint32_t>& a_roots)
+		/** @brief Roots to judge again: of the first a_before those written since the last judging, and all after them. */
+		void CollectRoots(const SceneTables& a_tables, std::size_t a_before, std::size_t a_count, std::vector<std::uint32_t>& a_roots)
 		{
 			a_roots.clear();
-			if (a_incremental) {
-				if (const auto* family = Draws::RootFamilyOf(a_tables))
-					family->Journal().Take().ForEachRun(programsMirror.rootsEpoch, a_before, [&](std::uint64_t a_first, std::uint64_t a_runs) {
-						for (std::uint64_t r = a_first; r < a_first + a_runs && r < a_before; ++r)
-							a_roots.push_back(static_cast<std::uint32_t>(r));
-					});
-				for (std::size_t r = a_before; r < a_count; ++r)
-					a_roots.push_back(static_cast<std::uint32_t>(r));
-				return;
-			}
-			for (std::size_t r = 0; r < a_count; ++r)
+			if (const auto* family = a_before ? Draws::RootFamilyOf(a_tables) : nullptr)
+				family->Journal().Take().ForEachRun(programsMirror.rootsEpoch, a_before, [&](std::uint64_t a_first, std::uint64_t a_runs) {
+					for (std::uint64_t r = a_first; r < a_first + a_runs && r < a_before; ++r)
+						a_roots.push_back(static_cast<std::uint32_t>(r));
+				});
+			for (std::size_t r = a_before; r < a_count; ++r)
 				a_roots.push_back(static_cast<std::uint32_t>(r));
-		}
-
-		/** @brief Each root's portal program. Rejudges only roots that can have changed. The judge reads the scene family's records, not the engine. */
-		std::shared_ptr<const std::vector<std::uint32_t>> RootPrograms(const SceneTables& a_tables)
-		{
-			auto& m = programsMirror;
-			const auto* input = Extensions::MainCullInput();
-			if (!input || !input->judge || !input->programsVersion)
-				return m.programs;
-			const auto list = Extensions::RootListOf(a_tables);
-			const std::uint64_t inputVersion = input->programsVersion();
-			const std::uint64_t key = list.contentEpoch * 0x9E3779B97F4A7C15ull ^ inputVersion;
-			if (m.judged && m.key == key)
-				return m.programs;
-			DCLF_ZONE("CS.DCLF.Fade.JudgeRoots");
-			const std::size_t count = list.nodes.size();
-			auto programs = std::make_shared<std::vector<std::uint32_t>>(*m.programs);
-			const bool incremental = m.judged && m.inputVersion == inputVersion && programs->size() <= count;
-			if (!incremental)
-				programs->clear();
-			CollectRoots(a_tables, incremental, programs->size(), count, m.roots);
-			m.asked.clear();
-			m.answers.assign(m.roots.size(), input->noProgram);
-			for (std::size_t k = 0; k < m.roots.size(); ++k)
-				if (list.nodes[m.roots[k]])
-					m.asked.push_back(static_cast<std::uint32_t>(k));
-			if (!m.asked.empty()) {
-				Api::RootProgramsJudge judge{ list.nodes, m.roots, m.asked, m.answers };
-				input->judge(judge);
-			}
-			programs->resize(count, input->noProgram);
-			for (std::size_t k = 0; k < m.roots.size(); ++k)
-				(*programs)[m.roots[k]] = m.answers[k];
-			m.programs = std::move(programs);
-			m.key = key;
-			m.rootsEpoch = list.contentEpoch;
-			m.inputVersion = inputVersion;
-			m.judged = true;
-			return m.programs;
 		}
 
 		/**
@@ -255,7 +211,7 @@ namespace DCLF::Features::Fades
 			input->decalFade = SampleDecalFadeFrame();
 			(void)::DCLF::Portals::DrawnPlanes(input->camera);
 			TakeAnimated(*input);
-			input->rootPrograms = RootPrograms(*tables);
+			input->rootPrograms = JudgedRootPrograms(*tables);
 			if (const auto* cull = Extensions::MainCullInput(); cull && cull->programWords) {
 				DCLF_ZONE("CS.DCLF.FV.Kick.Fade.ProgramWords");
 				const auto words = cull->programWords();
@@ -313,6 +269,12 @@ namespace DCLF::Features::Fades
 		// Milestone never returns this, so the next milestone always differs.
 		constexpr std::uint32_t kNoMilestone = ~0u;
 
+		/** @brief How many portal programs the frame's words hold. */
+		std::uint32_t ProgramCount(const CpuStageInput& a_input)
+		{
+			return a_input.programs.size() > kPortalSetBytes / 4 ? a_input.programs[kPortalSetBytes / 4] : 0u;
+		}
+
 		bool CameraInView(const CpuStageInput& a_input, std::uint32_t a_bits, const float a_centre[3], float a_radius)
 		{
 			if (a_bits & kFadeRootAlwaysDraw)
@@ -337,10 +299,9 @@ namespace DCLF::Features::Fades
 			// Both tests use absolute planes, so a margin keeps rounding from culling. A zero radius stays zero so the portal test culls it.
 			const float margin = ::SceneRenderer::Draws::CullPlaneMargin(a_input.fadeEye[0], a_input.fadeEye[1], a_input.fadeEye[2]);
 			const float radius = a_radius > 0.0f ? a_radius + margin : a_radius;
-			const std::uint32_t count = a_input.programs.size() > kPortalSetBytes / 4 ? a_input.programs[kPortalSetBytes / 4] : 0u;
-			if (a_program >= count || (a_root.bits & kFadeRootPreprocessed))
+			if (a_program >= ProgramCount(a_input) || (a_root.bits & kFadeRootPreprocessed))
 				return CameraInView(a_input, a_root.bits, a_centre, radius);
-			const std::uint32_t flags = ((a_root.bits & kFadeRootAlwaysDraw) ? ::DCLF::Portals::kPortalNodeAlwaysDraw : 0u) | ((a_root.bits & kFadeRootPreprocessed) ? ::DCLF::Portals::kPortalNodePreprocessed : 0u) |
+			const std::uint32_t flags = ((a_root.bits & kFadeRootAlwaysDraw) ? ::DCLF::Portals::kPortalNodeAlwaysDraw : 0u) |
 			                            ((a_root.bits & kFadeRootPreprocessHidden) ? ::DCLF::Portals::kPortalNodeNotVisible : 0u);
 			return ::DCLF::Portals::PortalTestCpu(a_input.programs, a_program, a_centre, radius, flags) == 1;
 		}
@@ -401,18 +362,15 @@ namespace DCLF::Features::Fades
 			if (last.first != a_row.generation)
 				last = { a_row.generation, kNoMilestone };
 			const std::uint32_t milestone = Milestone(a_state, a_row.bits);
-			if (last.second != milestone) {
-				FadeEvent event;
-				event.root = a_root;
-				event.generation = a_row.generation;
-				event.flags = a_state.flags;
-				event.currentFade = a_state.currentFade;
-				event.levels = a_state.levels;
-				event.blend = a_state.blend;
-				event.amountFade = a_state.amountFade;
-				a_context.events.push_back(event);
-			}
-			last = { a_row.generation, milestone };
+			if (last.second != milestone)
+				a_context.events.push_back({ .root = a_root,
+					.generation = a_row.generation,
+					.flags = a_state.flags,
+					.currentFade = a_state.currentFade,
+					.levels = a_state.levels,
+					.blend = a_state.blend,
+					.amountFade = a_state.amountFade });
+			last.second = milestone;
 		}
 
 		/** @brief FadeStateCS's main for one root slot. */
@@ -426,6 +384,8 @@ namespace DCLF::Features::Fades
 			const bool listed = row.object != kNoObject && row.generation != 0;
 			FadeRootStatic root = row;
 			const bool merged = listed && MergeFadeSeed(row, a_context.seeds.data(), a_context.seeds.size(), a_slot, root);
+			// The root node's own bound this frame, as OnVisible tests it. A root waits for its first sampled bound like its seed.
+			const FadeRootBound* bound = merged && a_slot < a_context.bounds.size() && a_context.bounds[a_slot].generation == root.generation ? &a_context.bounds[a_slot] : nullptr;
 			if (merged) {
 				if (state.generation != root.generation) {
 					state = root.initial;
@@ -435,8 +395,6 @@ namespace DCLF::Features::Fades
 				}
 				if (root.bits & kFadeRootTyped)
 					state.levels = (state.levels & ~0xF00u) | (((root.bits & kFadeRootTypeMask) >> kFadeRootTypeShift) << 8);
-				// The root node's own bound this frame, as OnVisible tests it. A root waits for its first sampled bound like its seed.
-				const FadeRootBound* bound = a_slot < a_context.bounds.size() && a_context.bounds[a_slot].generation == root.generation ? &a_context.bounds[a_slot] : nullptr;
 				if (state.frame != input.sceneFrame && input.frame.lodAdjust != 0.0f && bound) {
 					const float* centre = bound->centre;
 					const float radius = bound->radius;
@@ -460,8 +418,7 @@ namespace DCLF::Features::Fades
 			const FadeNodeState effective = state.generation == row.generation ? state : (merged ? root.initial : UnseededFadeState(row));
 			if (listed && a_slot < a_context.casters.size() && a_context.casters[a_slot]) {
 				// A root that waits for its seed or its bound changes once it has them.
-				const bool known = merged && a_slot < a_context.bounds.size() && a_context.bounds[a_slot].generation == root.generation;
-				a_context.open[a_slot] = !known || (input.frame.lodAdjust != 0.0f && FadeState::MayChange(state, root, a_context.bounds[a_slot].centre, input.frame,
+				a_context.open[a_slot] = !bound || (input.frame.lodAdjust != 0.0f && FadeState::MayChange(state, root, bound->centre, input.frame,
 																						 ShadowEvents::kFadeReach, (a_context.casters[a_slot] & ShadowEvents::kLodSkin) != 0));
 			}
 			if (!input.observer)
@@ -562,7 +519,7 @@ namespace DCLF::Features::Fades
 				}
 				storage->rootStates.assign(roots, FadeNodeState{});
 				// A program index past this frame's count falls back to the frustum test.
-				const std::uint32_t count = input->programs.size() > kPortalSetBytes / 4 ? input->programs[kPortalSetBytes / 4] : 0u;
+				const std::uint32_t count = ProgramCount(*input);
 				storage->rootPrograms.assign(roots, kPortalNoProgram);
 				for (std::size_t r = 0; r < roots && r < input->rootPrograms->size(); ++r)
 					if ((*input->rootPrograms)[r] < count)
@@ -623,9 +580,42 @@ namespace DCLF::Features::Fades
 		}
 	}
 
+	/** @brief Each root's portal program. Rejudges only roots that can have changed. The judge reads the scene family's records, not the engine. */
 	std::shared_ptr<const std::vector<std::uint32_t>> JudgedRootPrograms(const SceneTables& a_tables)
 	{
-		return RootPrograms(a_tables);
+		auto& m = programsMirror;
+		const auto* input = Extensions::MainCullInput();
+		if (!input || !input->judge || !input->programsVersion)
+			return m.programs;
+		const auto list = Extensions::RootListOf(a_tables);
+		const std::uint64_t inputVersion = input->programsVersion();
+		const std::uint64_t key = list.contentEpoch * 0x9E3779B97F4A7C15ull ^ inputVersion;
+		if (m.judged && m.key == key)
+			return m.programs;
+		DCLF_ZONE("CS.DCLF.Fade.JudgeRoots");
+		const std::size_t count = list.nodes.size();
+		auto programs = std::make_shared<std::vector<std::uint32_t>>(*m.programs);
+		if (!m.judged || m.inputVersion != inputVersion || programs->size() > count)
+			programs->clear();
+		CollectRoots(a_tables, programs->size(), count, m.roots);
+		m.asked.clear();
+		m.answers.assign(m.roots.size(), input->noProgram);
+		for (std::size_t k = 0; k < m.roots.size(); ++k)
+			if (list.nodes[m.roots[k]])
+				m.asked.push_back(static_cast<std::uint32_t>(k));
+		if (!m.asked.empty()) {
+			Api::RootProgramsJudge judge{ list.nodes, m.roots, m.asked, m.answers };
+			input->judge(judge);
+		}
+		programs->resize(count, input->noProgram);
+		for (std::size_t k = 0; k < m.roots.size(); ++k)
+			(*programs)[m.roots[k]] = m.answers[k];
+		m.programs = std::move(programs);
+		m.key = key;
+		m.rootsEpoch = list.contentEpoch;
+		m.inputVersion = inputVersion;
+		m.judged = true;
+		return m.programs;
 	}
 
 	void RegisterCpuStage(Api::InstallContext& a_context)
