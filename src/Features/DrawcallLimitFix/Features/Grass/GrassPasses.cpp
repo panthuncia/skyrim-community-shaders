@@ -501,85 +501,51 @@ namespace DCLF::Features::Grass
 			return tables;
 		}
 
+		// Interiors have no grass, and phase two runs only when the HZB is rebuilt this frame.
+		bool Runs(const Api::PassContext& a_context, bool a_phaseTwo = false) { return !a_context.Interior() && (!a_phaseTwo || a_context.PhaseTwo()); }
+
 		std::shared_ptr<org::RenderPass> MakeIndices(const Api::PassContext& a_context)
 		{
-			if (a_context.Interior())
-				return nullptr;
-			return std::make_shared<Draws::GrassIndicesPass>(a_context.State<GrassTables>());
+			return Runs(a_context) ? std::make_shared<Draws::GrassIndicesPass>(a_context.State<GrassTables>()) : nullptr;
 		}
 
-		std::shared_ptr<org::RenderPass> MakeCullPhaseOne(const Api::PassContext& a_context)
+		template <std::uint32_t kPhase>
+		std::shared_ptr<org::RenderPass> MakeCull(const Api::PassContext& a_context)
 		{
-			if (a_context.Interior())  // interiors have no grass
+			if (!Runs(a_context, kPhase == 2))
 				return nullptr;
-			return std::make_shared<Draws::GrassCullPass>(a_context.Main(), a_context.State<GrassTables>(), 1, a_context.segment, a_context.Conditions());
+			return std::make_shared<Draws::GrassCullPass>(a_context.Main(), a_context.State<GrassTables>(), kPhase, a_context.segment, a_context.Conditions());
 		}
 
-		std::shared_ptr<org::RenderPass> MakeArgsPhaseOne(const Api::PassContext& a_context)
+		template <std::uint32_t kMode>
+		std::shared_ptr<org::RenderPass> MakeArgs(const Api::PassContext& a_context)
 		{
-			if (a_context.Interior())
-				return nullptr;
-			return std::make_shared<Draws::GrassArgsPass>(a_context.State<GrassTables>(), kArgsPhaseOne);
+			return Runs(a_context, kMode == kArgsPhaseTwo) ? std::make_shared<Draws::GrassArgsPass>(a_context.State<GrassTables>(), kMode) : nullptr;
 		}
 
-		// Only when the HZB is rebuilt this frame.
-		std::shared_ptr<org::RenderPass> MakeCullPhaseTwo(const Api::PassContext& a_context)
+		/** @brief The lighting or the resolve. */
+		template <class Pass>
+		std::shared_ptr<org::RenderPass> MakeShading(const Api::PassContext& a_context)
 		{
-			if (a_context.Interior())
-				return nullptr;
-			if (!a_context.PhaseTwo())
-				return nullptr;
-			return std::make_shared<Draws::GrassCullPass>(a_context.Main(), a_context.State<GrassTables>(), 2, a_context.segment, a_context.Conditions());
-		}
-
-		std::shared_ptr<org::RenderPass> MakeArgsPhaseTwo(const Api::PassContext& a_context)
-		{
-			if (a_context.Interior())
-				return nullptr;
-			if (!a_context.PhaseTwo())
-				return nullptr;
-			return std::make_shared<Draws::GrassArgsPass>(a_context.State<GrassTables>(), kArgsPhaseTwo);
-		}
-
-		std::shared_ptr<org::RenderPass> MakeArgsColour(const Api::PassContext& a_context)
-		{
-			if (a_context.Interior())
-				return nullptr;
-			return std::make_shared<Draws::GrassArgsPass>(a_context.State<GrassTables>(), kArgsColour);
-		}
-
-		std::shared_ptr<org::RenderPass> MakeLighting(const Api::PassContext& a_context)
-		{
-			if (a_context.Interior())
-				return nullptr;
-			return std::make_shared<Draws::GrassLightingPass>(a_context.Main(), a_context.State<GrassTables>(), a_context.segment);
-		}
-
-		std::shared_ptr<org::RenderPass> MakeResolve(const Api::PassContext& a_context)
-		{
-			if (a_context.Interior())
-				return nullptr;
-			return std::make_shared<Draws::GrassResolvePass>(a_context.Main(), a_context.State<GrassTables>(), a_context.segment);
+			return Runs(a_context) ? std::make_shared<Pass>(a_context.Main(), a_context.State<GrassTables>(), a_context.segment) : nullptr;
 		}
 
 		std::shared_ptr<org::RenderPass> MakeCounts(const Api::PassContext& a_context)
 		{
-			if (a_context.Interior())
-				return nullptr;
-			return Draws::MakeGrassReadbackPass(a_context.State<GrassTables>());
+			return Runs(a_context) ? Draws::MakeGrassReadbackPass(a_context.State<GrassTables>()) : nullptr;
 		}
 	}
 
 	void RegisterPasses(Api::InstallContext& a_context)
 	{
 		a_context.RegisterPass({ .key = "grass.indices", .passName = "cs.dclf.z.grass-indices", .make = &MakeIndices, .setup = &TablesSetup, .cpuPipeline = true });
-		a_context.RegisterPass({ .key = "grass.cull", .passName = "cs.dclf.z.grass-cull", .make = &MakeCullPhaseOne, .setup = &TablesSetup, .cpuPipeline = true });
-		a_context.RegisterPass({ .key = "grass.args", .passName = "cs.dclf.z.grass-args", .make = &MakeArgsPhaseOne, .setup = &TablesSetup, .cpuPipeline = true });
-		a_context.RegisterPass({ .key = "grass.cull-phase2", .passName = "cs.dclf.grass-cull-phase2", .make = &MakeCullPhaseTwo, .setup = &TablesSetup });
-		a_context.RegisterPass({ .key = "grass.args-phase2", .passName = "cs.dclf.grass-args-phase2", .make = &MakeArgsPhaseTwo, .setup = &TablesSetup });
-		a_context.RegisterPass({ .key = "grass.args-colour", .passName = "cs.dclf.z.grass-args-colour", .make = &MakeArgsColour, .setup = &TablesSetup, .cpuPipeline = true });
-		a_context.RegisterPass({ .key = "grass.lighting", .passName = "cs.dclf.grass-lighting", .make = &MakeLighting, .setup = &TablesSetup, .cpuPipeline = true });
-		a_context.RegisterPass({ .key = "grass.resolve", .passName = "cs.dclf.grass-resolve", .kind = Api::PassKind::Render, .make = &MakeResolve, .setup = &TablesSetup, .cpuPipeline = true });
+		a_context.RegisterPass({ .key = "grass.cull", .passName = "cs.dclf.z.grass-cull", .make = &MakeCull<1>, .setup = &TablesSetup, .cpuPipeline = true });
+		a_context.RegisterPass({ .key = "grass.args", .passName = "cs.dclf.z.grass-args", .make = &MakeArgs<kArgsPhaseOne>, .setup = &TablesSetup, .cpuPipeline = true });
+		a_context.RegisterPass({ .key = "grass.cull-phase2", .passName = "cs.dclf.grass-cull-phase2", .make = &MakeCull<2>, .setup = &TablesSetup });
+		a_context.RegisterPass({ .key = "grass.args-phase2", .passName = "cs.dclf.grass-args-phase2", .make = &MakeArgs<kArgsPhaseTwo>, .setup = &TablesSetup });
+		a_context.RegisterPass({ .key = "grass.args-colour", .passName = "cs.dclf.z.grass-args-colour", .make = &MakeArgs<kArgsColour>, .setup = &TablesSetup, .cpuPipeline = true });
+		a_context.RegisterPass({ .key = "grass.lighting", .passName = "cs.dclf.grass-lighting", .make = &MakeShading<Draws::GrassLightingPass>, .setup = &TablesSetup, .cpuPipeline = true });
+		a_context.RegisterPass({ .key = "grass.resolve", .passName = "cs.dclf.grass-resolve", .kind = Api::PassKind::Render, .make = &MakeShading<Draws::GrassResolvePass>, .setup = &TablesSetup, .cpuPipeline = true });
 		a_context.RegisterPass({ .key = "grass.counts", .passName = "cs.dclf.z.grass-counts", .kind = Api::PassKind::Copy, .make = &MakeCounts, .setup = &CountsSetup });
 	}
 }
