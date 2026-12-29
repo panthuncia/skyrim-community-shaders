@@ -79,7 +79,6 @@ public:
 		float fieldOfView;
 		float tempInfo1[4];
 		float tempInfo2[4];
-		float lightParameters[4];
 	} commonData;
 	/** @brief Effective weather IDs; commonData.weather mirrors them as floats, which can't hold every form ID exactly. */
 	uint32_t currentWeatherID = 0;
@@ -142,8 +141,11 @@ private:
 
 	/** @brief Fills ENB tempInfo1 (cursor position, menu flag, button mask) and tempInfo2 (last left/right click). */
 	void UpdateCursorData();
-	/** @brief Fills ENB LightParameters with the sun's screen position in NDC (xy, -1..1, y up) and visibility (w). */
-	void UpdateLightParameters();
+	/**
+	 * @brief ENB LightParameters: the sun's screen position in NDC (xy, -1..1, y up) and visibility (w). Not part of the common data: that is made
+	 * before the frame's jitter, and reading the frame camera there would build it too early.
+	 */
+	static std::array<float, 4> LightParameters();
 	bool initialized = false;
 
 	float averageFps = 60.0f;
