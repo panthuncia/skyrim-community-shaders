@@ -10,6 +10,7 @@
 #include "ShaderCache.h"
 #include "Utils/Zones.h"
 
+#include <ORGModuleServices/Buffers/RangeAllocator.h>
 #include <Resources/RangePool.h>
 
 #include <algorithm>
@@ -94,42 +95,12 @@ namespace DCLF::Features::RayScene
 			return material;
 		}
 
-		class RangeTable
+		/** @brief The places in RayScene::Ranges or RayScene::Parts, a run of them per geometry. */
+		struct RangeTable
 		{
-		public:
-			explicit RangeTable(std::uint32_t a_size) :
-				free{ { 0, a_size } } {}
-
-			std::optional<std::uint32_t> Take(std::uint32_t a_count)
-			{
-				const auto at = std::find_if(free.begin(), free.end(), [&](const IndexRange& a_run) { return a_run.count >= a_count; });
-				if (at == free.end())
-					return std::nullopt;
-				const std::uint32_t first = at->first;
-				at->first += a_count;
-				at->count -= a_count;
-				if (!at->count)
-					free.erase(at);
-				return first;
-			}
-
-			void Give(std::uint32_t a_first, std::uint32_t a_count)
-			{
-				auto at = std::lower_bound(free.begin(), free.end(), a_first, [](const IndexRange& a_run, std::uint32_t a_place) { return a_run.first < a_place; });
-				at = free.insert(at, { a_first, a_count });
-				if (const auto next = at + 1; next != free.end() && at->first + at->count == next->first) {
-					at->count += next->count;
-					free.erase(next);
-				}
-				if (at != free.begin())
-					if (const auto before = at - 1; before->first + before->count == at->first) {
-						before->count += at->count;
-						free.erase(at);
-					}
-			}
-
-		private:
-			std::vector<IndexRange> free;  // in order, none beside another
+			std::uint32_t size;
+			org::buffers::FreeRuns free{};
+			std::uint32_t top = 0;
 		};
 
 		/** @brief Only the snapshot builder touches it, one build at a time. */
@@ -172,10 +143,12 @@ namespace DCLF::Features::RayScene
 				geometry->deformed = key.owner != 0;
 				if (geometry->deformed || ranges.size() > 1) {
 					auto& table = geometry->deformed ? partTable : rangeTable;
-					const auto place = ranges.size() <= kMaxGeometryRanges ? table.Take(static_cast<std::uint32_t>(ranges.size())) : std::nullopt;
-					if (!place)
+					if (ranges.size() > kMaxGeometryRanges)
 						return std::nullopt;
-					geometry->rangeTable = *place + 1;
+					const std::uint32_t place = org::buffers::AllocateRange(table.free, table.top, static_cast<std::uint32_t>(ranges.size()), table.size);
+					if (place == org::buffers::kNoRange)
+						return std::nullopt;
+					geometry->rangeTable = place + 1;
 				}
 				std::uint32_t index;
 				if (freeIndices.empty()) {
@@ -206,8 +179,10 @@ namespace DCLF::Features::RayScene
 				if (--users[a_index])
 					return;
 				const auto& geometry = *geometries[a_index];
-				if (geometry.rangeTable)
-					(geometry.deformed ? partTable : rangeTable).Give(geometry.rangeTable - 1, static_cast<std::uint32_t>(geometry.ranges.size()));
+				if (geometry.rangeTable) {
+					auto& table = geometry.deformed ? partTable : rangeTable;
+					org::buffers::ReturnRange(table.free, table.top, geometry.rangeTable - 1, static_cast<std::uint32_t>(geometry.ranges.size()));
+				}
 				indexOf.erase(geometry.key);
 				geometries[a_index].reset();
 				meshes[a_index] = {};
@@ -294,33 +269,24 @@ namespace DCLF::Features::RayScene
 					verdict = static_cast<std::uint8_t>(refusal);
 					if (index) {
 						const auto& object = a_tables.objects[a_slot];
-						row.geometry = *index + 1;
-						row.geometry |= static_cast<std::uint32_t>(SurfaceOf(a_tables, a_slot)) << kRowSurfaceShift;
-						if (object.flags & kObjectNoBindings) {
-							if (object.flags & kObjectTwoSided)
-								row.geometry |= kRowTwoSided;
-						} else {
+						row.geometry = (*index + 1) | static_cast<std::uint32_t>(SurfaceOf(a_tables, a_slot)) << kRowSurfaceShift;
+						const auto flag = [&](bool a_on, std::uint32_t a_flag) { row.geometry |= a_on ? a_flag : 0u; };
+						if (object.flags & kObjectNoBindings)
+							flag(object.flags & kObjectTwoSided, kRowTwoSided);
+						else {
 							const auto& pipeline = a_tables.pipelines[object.pipelineIndex];
-							if (pipeline.rasterFlags & kRasterTwoSided)
-								row.geometry |= kRowTwoSided;
-							if (pipeline.rasterFlags & kRasterEffect)
-								row.geometry |= kRowEffect;
-							if (SeeThrough(a_tables, a_slot))
-								row.geometry |= kRowSeeThrough;
-							if ((pipeline.rasterFlags & kRasterEffect) && (pipeline.pixelDescriptor & Effects::EffectFlag::AddBlend))
-								row.geometry |= kRowAdds;
+							const bool effect = pipeline.rasterFlags & kRasterEffect;
+							flag(pipeline.rasterFlags & kRasterTwoSided, kRowTwoSided);
+							flag(effect, kRowEffect);
+							flag(SeeThrough(a_tables, a_slot), kRowSeeThrough);
+							flag(effect && (pipeline.pixelDescriptor & Effects::EffectFlag::AddBlend), kRowAdds);
 						}
-						if (object.flags & kObjectAlphaTest)
-							row.geometry |= kRowCutout;
+						flag(object.flags & kObjectAlphaTest, kRowCutout);
+						flag(a_tables.featureBits[a_slot] & kFeatureFading, kRowFading);
+						flag(IsObjectLod(a_tables, a_slot), kRowObjectLod);
+						flag(IsLodLand(a_tables, a_slot), kRowLodLand);
+						flag(Sways(a_tables, a_slot), kRowSways);
 						row.material = MaterialOf(a_tables, a_slot);
-						if (a_tables.featureBits[a_slot] & kFeatureFading)
-							row.geometry |= kRowFading;
-						if (IsObjectLod(a_tables, a_slot))
-							row.geometry |= kRowObjectLod;
-						if (IsLodLand(a_tables, a_slot))
-							row.geometry |= kRowLodLand;
-						if (Sways(a_tables, a_slot))
-							row.geometry |= kRowSways;
 						row.fadeRoot = a_slot < a_objectRoots.size() ? a_objectRoots[a_slot] : ~0u;
 						if ((object.flags & kObjectFadeTest) && a_tables.hasFadeNode[a_slot])
 							row.fadeDistance = a_tables.fadeDistance[a_slot];
@@ -342,23 +308,23 @@ namespace DCLF::Features::RayScene
 							place(at->second);
 					}
 				}
-				SetVerdict(a_slot, verdict);
-				const SlotRow before = std::exchange(rows[a_slot], row);
-				Replace(a_slot, before, row);
+				Put(a_slot, verdict, row);
+			}
+
+			void Put(std::uint32_t a_slot, std::uint8_t a_verdict, const SlotRow& a_row)
+			{
+				SetVerdict(a_slot, a_verdict);
+				const SlotRow before = std::exchange(rows[a_slot], a_row);
+				Replace(a_slot, before, a_row);
 				if (before.swaying)
 					Release(before.swaying - 1);
-				changed |= before != row;
+				changed |= before != a_row;
 			}
 
 			void Resize(std::size_t a_slots)
 			{
-				for (std::size_t slot = a_slots; slot < rows.size(); ++slot) {
-					SetVerdict(static_cast<std::uint32_t>(slot), kFreeSlot);
-					const SlotRow before = std::exchange(rows[slot], {});
-					Replace(static_cast<std::uint32_t>(slot), before, {});
-					if (before.swaying)
-						Release(before.swaying - 1);
-				}
+				for (std::size_t slot = a_slots; slot < rows.size(); ++slot)
+					Put(static_cast<std::uint32_t>(slot), kFreeSlot, {});
 				changed |= rows.size() != a_slots;
 				rows.resize(a_slots);
 				verdicts.resize(a_slots, kFreeSlot);
