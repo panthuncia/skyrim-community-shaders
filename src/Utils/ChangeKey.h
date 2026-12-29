@@ -38,9 +38,6 @@ namespace Util
 			return true;
 		}
 
-		/// Forgets the key, so the next Update reports a change.
-		void Reset() { last.reset(); }
-
 	private:
 		std::optional<std::tuple<Stored...>> last;
 	};
