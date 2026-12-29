@@ -33,16 +33,11 @@ namespace SceneRenderer
 		}
 
 		/** @brief Draws are not split across calls, so a range over the limit cannot be drawn. */
-		[[noreturn]] void SequenceLimitFailure(const char* a_what, std::uint32_t a_draws, std::uint32_t a_limit)
-		{
-			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} needs {} draws in one indirect draw, over the limit of {}", a_what, a_draws, a_limit));
-		}
-
 		void CheckSequenceLimits(const char* a_what, std::uint32_t a_draws)
 		{
 			const std::uint32_t device = DeviceMaxSequences();
 			if (device && a_draws > device)
-				SequenceLimitFailure(a_what, a_draws, device);
+				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} needs {} draws in one indirect draw, over the limit of {}", a_what, a_draws, device));
 		}
 
 		/** @brief Returns the main total. The routing must match how BuildDrawsCS routes objects by key. */
@@ -126,15 +121,13 @@ namespace SceneRenderer
 		palettes.Add(s.frameValues[std::size_t(FV::Palettes)]).Add(s.frameValues[std::size_t(FV::PalettesLate)]);
 		palettes.Require(a_build, 2ull * a_tables.BoneCapacity());
 		Extensions::RequireSceneResources(a_build, a_tables, s.sceneResources, inputs.resourceInputs);
-		{
-			const auto pools = Extensions::RegisteredRowSets();
-			for (std::size_t i = 0; i < pools.size() && i < s.framePools.size(); ++i) {
-				if (!s.framePools[i])
-					continue;
-				const Api::FrameRowSetRequirements requirements{ a_tables, static_cast<std::uint32_t>(a_tables.objects.size()),
-					i < inputs.poolRows.size() ? inputs.poolRows[i] : 0u };
-				buffers.Require(a_build, s.framePools[i], std::max<std::uint64_t>(pools[i].require(requirements), 1));
-			}
+		const auto pools = Extensions::RegisteredRowSets();
+		for (std::size_t i = 0; i < pools.size() && i < s.framePools.size(); ++i) {
+			if (!s.framePools[i])
+				continue;
+			const Api::FrameRowSetRequirements requirements{ a_tables, static_cast<std::uint32_t>(a_tables.objects.size()),
+				i < inputs.poolRows.size() ? inputs.poolRows[i] : 0u };
+			buffers.Require(a_build, s.framePools[i], std::max<std::uint64_t>(pools[i].require(requirements), 1));
 		}
 		if (s.visibilityRootReported)
 			buffers.Require(a_build, s.visibilityRootReported, Extensions::TableFamilyRows(a_tables.families, Extensions::RootStatesFamily()));
@@ -185,8 +178,7 @@ namespace SceneRenderer
 				}
 				continue;
 			}
-			if (org::services::FitCapacity(layout.zBucketCapacity[p], windows.zBuckets[p], drawBound.PipelineDraws(p), org::services::GrowthPolicy::Doubling(), shrink, now))
-				moved = true;
+			moved |= org::services::FitCapacity(layout.zBucketCapacity[p], windows.zBuckets[p], drawBound.PipelineDraws(p), org::services::GrowthPolicy::Doubling(), shrink, now);
 		}
 		if (moved) {
 			layout.zBucketFirst.resize(layout.zBucketCapacity.size());
@@ -335,7 +327,7 @@ namespace SceneRenderer
 			layout.buckets = org::services::GrowthPolicy::Doubling().NextAs(layout.buckets, a_buckets);
 		if (TakesShadowVolumes(traits))
 			layout.shadowVolumes = std::max(layout.shadowVolumes, producer.latches.main.shadowVolumes);
-		if (!(layout == producer.latches.views[v])) {
+		if (layout != producer.latches.views[v]) {
 			producer.latches.views[v] = layout;
 			logger::info("[DCLF] {} latch: {} pipeline slots, {} buckets", traits.name, layout.slots, layout.buckets);
 		}
