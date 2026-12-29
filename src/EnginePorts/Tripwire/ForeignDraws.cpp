@@ -2143,19 +2143,26 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			ImVec2(static_cast<float>(slot.width), static_cast<float>(slot.height)));
 	}
 
+	namespace
+	{
+		/** @brief The descriptor of the ring's slot a_matches picks, and what keeps it. */
+		template <class Matches>
+		bool ResolveSlot(NativeRing& a_ring, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner, const Matches& a_matches)
+		{
+			std::lock_guard guard(a_ring.lock);
+			for (const auto& slot : a_ring.slots)
+				if (slot.binding && a_matches(slot)) {
+					a_index = slot.binding.Index();
+					a_owner = slot.binding.Owner();
+					return true;
+				}
+			return false;
+		}
+	}
+
 	bool ResolveNativeOverlay(std::uint64_t a_texture, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner)
 	{
-		if (!a_texture)
-			return false;
-		auto& ring = Ring();
-		std::lock_guard guard(ring.lock);
-		for (const auto& slot : ring.slots)
-			if (slot.binding && SlotId(slot) == a_texture) {
-				a_index = slot.binding.Index();
-				a_owner = slot.binding.Owner();
-				return true;
-			}
-		return false;
+		return a_texture && ResolveSlot(Ring(), a_index, a_owner, [&](const NativeSlot& a_slot) { return SlotId(a_slot) == a_texture; });
 	}
 
 	winrt::com_ptr<ID3D11ShaderResourceView> UiLayerView(int a_index)
@@ -2176,18 +2183,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	bool ResolveNativeUiLayer(const ID3D11ShaderResourceView* a_view, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner)
 	{
-		if (!a_view)
-			return false;
-		for (auto& ring : LayerRings()) {
-			std::lock_guard guard(ring.lock);
-			for (const auto& slot : ring.slots)
-				if (slot.srv && slot.binding && slot.srv.get() == a_view) {
-					a_index = slot.binding.Index();
-					a_owner = slot.binding.Owner();
-					return true;
-				}
-		}
-		return false;
+		return a_view && std::ranges::any_of(LayerRings(), [&](NativeRing& a_ring) {
+			return ResolveSlot(a_ring, a_index, a_owner, [&](const NativeSlot& a_slot) { return a_slot.srv.get() == a_view; });
+		});
 	}
 
 	namespace
