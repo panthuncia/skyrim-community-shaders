@@ -1,7 +1,6 @@
 #pragma once
 
-// The shading events: the slots named for the next frame's shading sample, and LOD fade changes.
-// A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
+// The slots named for the next frame's shading sample, and LOD fade changes.
 
 namespace SceneRenderer::Scene
 {
@@ -9,8 +8,8 @@ namespace SceneRenderer::Scene
 	{
 		std::vector<ShadingItem> shadingNamed;
 		bool shadingNamedAll = false;               // NameShadingEvents named every slot once
-		Extensions::EmissiveScale shadingEmissive;  // what the emissive colours of the slots with its bit are scaled by too
-		EmissiveUnits shadingUnits;                 // what every named slot's emissive colour is stored in
+		Extensions::EmissiveScale shadingEmissive;  // also scales the emissive colours of slots with its bit
+		EmissiveUnits shadingUnits;                 // of every named slot's emissive colour
 		struct ShadingStats
 		{
 			std::uint64_t resampled = 0, lodFadeEvents = 0, emittanceEvents = 0;

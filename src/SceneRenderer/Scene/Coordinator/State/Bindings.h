@@ -4,8 +4,7 @@
 #include "SceneRenderer/Scene/Coordinator/MaterialBindings.h"
 #include "SceneRenderer/Scene/Coordinator/SharedBindings.h"
 
-// The material and shared texture bindings, and the lookups they write with their resolve state and published copy.
-// A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
+// The material and shared texture bindings, and the lookups they write.
 
 namespace SceneRenderer::Scene
 {
@@ -13,15 +12,15 @@ namespace SceneRenderer::Scene
 	{
 		MaterialBindings materialBindings;
 		SharedBindings sharedBindings;
-		// Resolved against the newest catalog before each commit and publication. A publication's copy is the frame's only view.
+		// Resolved before each commit and publication. The frame sees only a publication's copy.
 		Lookups lookups;
 		LookupsResolveState lookupsResolve;
-		std::shared_ptr<const PipelineCatalog> lookupsCatalog;  // the catalog they were last resolved against
+		std::shared_ptr<const PipelineCatalog> lookupsCatalog;  // last resolved against
 		std::shared_ptr<const Lookups> publishedLookups;
 		std::shared_ptr<const PipelineCatalog> publishedCatalog;
 		Lookups::Key publishedLookupsKey{};
 		std::uint64_t lookupsChunkCopies = 0;
-		// Texture imports requested during a load, so the bindings made after it are answered from the import registry.
+		// Texture imports requested during a load, so the bindings made after it find them in the import registry.
 		struct LoadPrewarm
 		{
 			DCLF::GpuTextures::Replies replies;

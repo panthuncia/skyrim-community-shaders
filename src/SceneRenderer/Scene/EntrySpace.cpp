@@ -1,5 +1,3 @@
-// The readers of an entry space's published snapshots and change log. Any thread.
-
 #include "SceneRenderer/Scene/EntrySpace.h"
 
 #include <algorithm>

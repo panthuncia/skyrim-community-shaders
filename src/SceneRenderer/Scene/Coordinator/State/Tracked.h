@@ -7,9 +7,7 @@
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
-// The coordinator's tracked set: each tracked geometry's entry with its caches and list keys, the tracked map, the scene identity
-// and the walk's and joins' orders. Every phase reads it.
-// A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
+// Each tracked geometry's entry with its caches and list keys, the scene identity, and the walk's and joins' orders.
 
 namespace SceneRenderer::Scene
 {
@@ -17,43 +15,43 @@ namespace SceneRenderer::Scene
 	{
 		enum class TrackSource : std::uint8_t
 		{
-			AttachEvent,       // an attach event's subtree walk
-			CategoryAppeared,  // the walk of a category node RefreshCategoryNodes found new
+			AttachEvent,
+			CategoryAppeared,
 		};
 		struct Tracked
 		{
 			RE::NiPointer<RE::BSGeometry> geometry;
-			// Held from the naming event's pins. The scene work's references are copies of these.
+			// From the naming event's pins. The scene work's other references are copies of these.
 			RE::NiPointer<RE::BSShaderProperty> property, layerProperty;
 			RE::BSShaderProperty* HeldProperty(bool a_layer) const { return (a_layer ? layerProperty : property).get(); }
-			// Set when written while the mirror had no record. Evaluated again when a capture names it.
+			// Written while the mirror had no record, so evaluated again when a capture names it.
 			bool leafWaiting = false;
 			std::uint64_t identity = 0;
 			std::uint64_t groupIdentity = 0;
-			const RE::TESObjectREFR* ownerReference = nullptr;  // its owner class's reference; lookup only, never published
-			const void* ancestorKey = nullptr;                  // the ancestor value's lookup key (AncestorKeyOf), refreshed on structural attachment
+			const RE::TESObjectREFR* ownerReference = nullptr;  // its owner class's, for lookup only
+			const void* ancestorKey = nullptr;                  // AncestorKeyOf, refreshed on structural attachment
 			std::uint64_t ancestorMapGeneration = 0;
 			std::int32_t ancestorValue = -1;
 			RE::NiNode* categoryNode = nullptr;
 			Ineligible parentReason = Ineligible::None;
 
-			/** @brief The cached positive derivation. Slots are checked against their keys before use, so a reused slot is never handed back. */
+			/** @brief Slots are checked against their keys before use, so a reused one is never handed back. */
 			struct Derived
 			{
 				bool valid = false;
-				std::uint32_t generation = 0;  // the slot tables' generation the slots belong to
+				std::uint32_t generation = 0;  // of the slot tables
 				const RE::BSGraphics::TriShape* triShape = nullptr;
 				const RE::BSShaderProperty* property = nullptr;
 				const RE::BSShaderMaterial* material = nullptr;
-				// The property's flags: a flag change (SetRefraction's kTempRefraction, and back) changes the pass with the same material.
+				// A change, such as SetRefraction's kTempRefraction, changes the pass with the same material.
 				std::uint64_t flags = 0;
 				bool interior = false;
 				bool alphaBelowOne = false;
-				std::uint32_t alphaState = 0;  // the alpha's flags and threshold (LeafView::AlphaState): the static flags' alpha test bits
+				std::uint32_t alphaState = 0;  // LeafView::AlphaState
 				std::uint32_t technique = 0;
 				std::uint32_t subPass = 0;
 				std::uint32_t hint = 0;
-				bool fading = false;  // from a pass that lasts while its node fades
+				bool fading = false;
 				std::uint32_t biasWitness = 0;
 				LightingDescriptors descriptors;
 				std::uint32_t staticFlags = 0;
@@ -65,62 +63,58 @@ namespace SceneRenderer::Scene
 			};
 			Derived derived;
 
-			/** @brief The cull-only verdict. It stands until a delta walk event retakes it. */
-			std::uint32_t candidateFrame = 0;  // the pass that classified it (PassStamp); 0: never classified
+			/** @brief The cull-only verdict, until a delta walk event retakes it. */
+			std::uint32_t candidateFrame = 0;  // PassStamp of the pass that classified it, or 0
 			Ineligible candidateReason = Ineligible::None;
-			// Resolved once by the walk.
 			Api::EntryClass entryClass = Api::EntryClass::None;
 			bool entryClassResolved = false;
-			// Its component's next event rewrites it. Refused: none is promised, and it is not drawn meanwhile.
+			// Its component's next event rewrites it, and it is not drawn meanwhile.
 			bool streamWaiting = false;
 			bool streamRefused = false;
 			RE::NiPointer<RE::NiNode> sourceRef;
-			// Fade-root owners are copied from this reference, never made from a key.
+			// Fade-root owners are copies of it.
 			RE::NiPointer<RE::NiAVObject> fadeNodeRef;
-			// Read by the commit as data.
 			std::uint8_t veto = 0;
-			// Separate from entryClass, since a face shape is both. Resolved once by the walk.
+			// Separate from entryClass, since a face shape is both.
 			Extensions::OwnerClassRule owner;
 			bool ownerResolved = false;
 			Ineligible accumulateReason = Ineligible::None;
-			std::uint64_t accumulateReasonPass = 0;  // the pass (a join failed for a verdict of this pass)
-			// Valid while objectStamp equals the coordinator's.
+			std::uint64_t accumulateReasonPass = 0;  // a join failed for a verdict of this pass
+			// Valid while objectStamp is the coordinator's.
 			std::uint32_t objectStamp = 0;
 			std::uint32_t objectId = 0;
 			std::uint32_t slot = kNoObjectSlot;
-			// The node whose bound decides sun caster candidacy, resolved once since the graph above a tracked geometry is fixed.
-			// Kept apart from listedRoot, which is cleared when the entry is unlisted.
+			// The node whose bound decides sun caster candidacy, fixed while the geometry is tracked. listedRoot is cleared on unlisting.
 			const RE::NiAVObject* entryRoot = nullptr;
-			// Lives and dies with the base.
 			std::uint32_t layerSlot = kNoObjectSlot;
 			Derived layerDerived;
 			MembershipDerived membershipDerived, membershipLayerDerived;
-			// perFrame means its inputs change every frame. It is set by a classifying evaluation and kept.
+			// Its inputs change every frame. Set by a classifying evaluation and kept.
 			bool perFrame = false;
 			bool perFrameListed = false;
-			// Why it is per frame: it moves, is skinned or is an actor's. Never 0 while perFrame. While its classification stands the light
-			// path keeps its record, and a skin's when its palette still fits its block.
+			// Why it is per frame. Never 0 while perFrame. The light path keeps its record while its classification stands and its palette fits its
+			// block.
 			std::uint32_t lightTraits = 0;
 			std::uint32_t movedWalk = 0;
-			// With several references on its chain, the innermost is here and the outermost in moveKeyOuter. With none, its category node.
+			// The innermost reference on its chain, with the outermost in moveKeyOuter, or its category node without one.
 			const void* moveKey = nullptr;
 			const void* moveKeyOuter = nullptr;
-			// The nodes whose hidden stores name it (DrainHiddenEvents), listed in hiddenDependents while the epoch is the index's.
+			// The nodes whose hidden stores name it. Listed while the epoch is the index's.
 			std::vector<const RE::NiAVObject*> hiddenChain;
 			std::uint32_t hiddenChainEpoch = 0;
-			/** @brief What its evaluation read, each listed in propertyDependents. */
+			/** @brief What its evaluation read. */
 			enum PropertyListing : std::uint8_t
 			{
 				kListedProperty,
 				kListedAlpha,
-				kListedEmittance,      // external emittance's shared colour (emittanceEvents)
-				kListedFadeNode,       // its property's fade node: a fade starting or ending (BlendFading, DecalFading)
-				kListedLayerProperty,  // the layer's property
+				kListedEmittance,  // external emittance's shared colour
+				kListedFadeNode,   // the property's, for a fade that starts or ends
+				kListedLayerProperty,
 				kPropertyListings
 			};
 			std::array<DependentIndex::Listing, kPropertyListings> propertyListings;
 			const RE::NiAVObject* listedRoot = nullptr;
-			std::uint32_t fullWalk = 0;  // the walk that must write it in full (an event, not the per-frame set)
+			std::uint32_t fullWalk = 0;  // the walk that must write it in full
 			std::uint8_t bucket = kNoBucket;
 			std::uint32_t scheduledWalk = 0;
 			static constexpr std::uint8_t kNoBucket = 0xFF;
@@ -130,9 +124,9 @@ namespace SceneRenderer::Scene
 		struct OrderEntry
 		{
 			RE::BSGeometry* geometry;
-			Tracked* tracked;  // mutable: ClassifyObjects writes the classification through it
+			Tracked* tracked;  // mutable for ClassifyObjects
 			const AccumulatedPass* accumulated;
-			bool layer = false;  // the joins': the entry's layer (Tracked::layerSlot) rather than its base
+			bool layer = false;  // the entry's layer, not its base
 		};
 		std::vector<OrderEntry> order;
 		std::vector<OrderEntry> accumulateOrder;

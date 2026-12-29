@@ -113,6 +113,7 @@ namespace SceneRenderer
 	/**
 	 * @brief Tracks everything under attached cells' Static, Dynamic, MultiBound and Actor nodes. Terrain, markers and water are not tracked.
 	 * Engine references it lets go of go through the retirement chain to the retire queue, released on the main thread, never on its threads.
+	 * The private bases hold its state, one per header in State/. Their functions are declared here.
 	 */
 	class Scene::Coordinator :
 	    private CoordinatorTracked,

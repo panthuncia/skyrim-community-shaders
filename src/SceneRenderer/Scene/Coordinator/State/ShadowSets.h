@@ -2,8 +2,7 @@
 
 #include "SceneRenderer/Scene/Model/Records.h"
 
-// The shadow sets: each slot's shadow inputs, the texture and key indices and their order, and the emitted lists.
-// A private base of Scene::Coordinator. Its functions are declared in Coordinator.h.
+// Each slot's shadow inputs, the texture and key indices, and the emitted lists.
 
 namespace SceneRenderer::Scene
 {
@@ -27,20 +26,20 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, std::set<std::uint32_t>> shadowTextureMembers;
 		ankerl::unordered_dense::map<ShadowPipelineKey, std::set<std::uint32_t>, ShadowPipelineKeyHash> shadowKeyMembers;
 		std::array<ankerl::unordered_dense::map<ShadowPipelineKey, std::set<std::uint32_t>, ShadowPipelineKeyHash>, kOcclusionViews> occlusionKeyMembers;
-		// Each index's keys by their lowest member slot, kept in order as members come and go.
+		// By each key's lowest member slot.
 		std::map<std::uint32_t, ID3D11ShaderResourceView*> shadowTextureOrder;
 		std::map<std::uint32_t, ShadowPipelineKey> shadowKeyOrder;
 		std::array<std::map<std::uint32_t, ShadowPipelineKey>, kOcclusionViews> occlusionKeyOrder;
 		ankerl::unordered_dense::map<ID3D11ShaderResourceView*, std::int32_t> shadowTextureNet;
-		// A list is made again only when its order moved. The tables take copies.
+		// Made again only when their order moved. The tables take copies.
 		std::vector<ID3D11ShaderResourceView*> shadowEmittedTextures;
 		ankerl::unordered_dense::set<ID3D11ShaderResourceView*> shadowEmittedSeen;
 		std::vector<ShadowPipelineKey> shadowEmittedKeys;
 		std::array<std::vector<ShadowPipelineKey>, kOcclusionViews> shadowEmittedOcclusionKeys;
 		struct ShadowSetStats
 		{
-			std::uint64_t rebuilds = 0;                // index rebuilds (an explicit invalidation)
-			std::uint64_t journaled = 0, applied = 0;  // slots the journal named (deduplicated); of them with inputs or liveness moved
+			std::uint64_t rebuilds = 0;                // after an invalidation
+			std::uint64_t journaled = 0, applied = 0;  // slots the journal named, and of them those that moved
 		};
 		ShadowSetStats shadowSetStats;
 		std::uint32_t keptShadowCasters = 0;

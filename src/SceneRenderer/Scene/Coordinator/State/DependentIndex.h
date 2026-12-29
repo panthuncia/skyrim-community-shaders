@@ -1,31 +1,28 @@
 #pragma once
 
-// The entries listed under a key, for an event on the key to find, and the entry's side of each listing.
-// The coordinator keeps one for the properties and one for the hidden chains (Dependents.h, Hidden.h).
+// The entries listed under a key, for an event on the key to find.
 
 #include <cassert>
 
 namespace SceneRenderer::Scene
 {
 	/**
-	 * @brief Which entries read a property or stand under a node. Keys are never dereferenced.
-	 * An entry's listing carries the epoch of the index it was made in, so Clear ends every listing at once and no entry has to be
-	 * reset with it. The scene lane writes it. The pool may read it while nothing is listed.
+	 * @brief A listing carries the epoch of the index it was made in, so Clear ends them all without resetting an entry. Keys are never
+	 * dereferenced. The scene lane writes it, and the pool may read it meanwhile when nothing is listed.
 	 */
 	class DependentIndex
 	{
 	public:
-		/** @brief An entry's place in the index, under one key or none. */
 		struct Listing
 		{
 			const void* key = nullptr;
-			std::uint32_t epoch = 0;  // no index epoch: never listed
+			std::uint32_t epoch = 0;  // no index has this epoch
 		};
 
 		std::uint32_t Epoch() const { return epoch; }
 		bool Current(const Listing& a_listing) const { return a_listing.epoch == epoch; }
 
-		/** @brief Lists a_geometry under a_key in place of the listing's key. A null key only takes it out. */
+		/** @brief Replaces the listing's key. A null key only takes it out. */
 		void Set(Listing& a_listing, const void* a_key, RE::BSGeometry* a_geometry)
 		{
 			if (a_listing.key == a_key && Current(a_listing))
@@ -37,7 +34,7 @@ namespace SceneRenderer::Scene
 			a_listing = { a_key, epoch };
 		}
 
-		/** @brief For an entry that keeps a list of keys and one epoch for all of them. A geometry is listed once under a key. */
+		/** @brief For an entry with a list of keys under one epoch. */
 		void Add(const void* a_key, RE::BSGeometry* a_geometry)
 		{
 			auto& list = byKey[a_key];
@@ -47,7 +44,7 @@ namespace SceneRenderer::Scene
 				list.push_back(a_geometry);
 		}
 
-		/** @brief Swaps the last entry into the freed position. */
+		/** @brief Swaps the last entry in. */
 		void Remove(const void* a_key, RE::BSGeometry* a_geometry)
 		{
 			const auto at = positions.find(Position{ a_key, a_geometry });
@@ -74,14 +71,12 @@ namespace SceneRenderer::Scene
 			++epoch;
 		}
 
-		/** @brief The entries under a_key, null for none. */
 		const std::vector<RE::BSGeometry*>* Find(const void* a_key) const
 		{
 			const auto it = byKey.find(a_key);
 			return it != byKey.end() ? &it->second : nullptr;
 		}
 		bool Contains(const void* a_key, const RE::BSGeometry* a_geometry) const { return positions.contains(Position{ a_key, a_geometry }); }
-		/** @brief Calls a_visit(key, geometry) for every listing (AuditRelations). */
 		template <class Visit>
 		void ForEach(Visit&& a_visit) const
 		{
@@ -92,7 +87,7 @@ namespace SceneRenderer::Scene
 	private:
 		using Position = std::pair<const void*, const RE::BSGeometry*>;
 		ankerl::unordered_dense::map<const void*, std::vector<RE::BSGeometry*>> byKey;
-		ankerl::unordered_dense::map<Position, std::uint32_t> positions;  // the entry's index in its key's list
+		ankerl::unordered_dense::map<Position, std::uint32_t> positions;  // in its key's list
 		std::uint32_t epoch = 1;
 	};
 }
