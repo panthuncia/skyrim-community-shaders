@@ -104,42 +104,21 @@ namespace TextureViewer
 		bool IsUnsigned(rhi::Format a_format)
 		{
 			using F = rhi::Format;
-			switch (a_format) {
-			case F::R32G32B32A32_UInt:
-			case F::R32G32B32_UInt:
-			case F::R16G16B16A16_UInt:
-			case F::R32G32_UInt:
-			case F::R10G10B10A2_UInt:
-			case F::R8G8B8A8_UInt:
-			case F::R16G16_UInt:
-			case F::R32_UInt:
-			case F::R8G8_UInt:
-			case F::R16_UInt:
-			case F::R8_UInt:
-				return true;
-			default:
-				return false;
-			}
+			static constexpr F kFormats[] = {
+				F::R32G32B32A32_UInt, F::R32G32B32_UInt, F::R16G16B16A16_UInt, F::R32G32_UInt, F::R10G10B10A2_UInt,
+				F::R8G8B8A8_UInt, F::R16G16_UInt, F::R32_UInt, F::R8G8_UInt, F::R16_UInt, F::R8_UInt
+			};
+			return std::ranges::contains(kFormats, a_format);
 		}
 
 		bool IsSigned(rhi::Format a_format)
 		{
 			using F = rhi::Format;
-			switch (a_format) {
-			case F::R32G32B32A32_SInt:
-			case F::R32G32B32_SInt:
-			case F::R16G16B16A16_SInt:
-			case F::R32G32_SInt:
-			case F::R8G8B8A8_SInt:
-			case F::R16G16_SInt:
-			case F::R32_SInt:
-			case F::R8G8_SInt:
-			case F::R16_SInt:
-			case F::R8_SInt:
-				return true;
-			default:
-				return false;
-			}
+			static constexpr F kFormats[] = {
+				F::R32G32B32A32_SInt, F::R32G32B32_SInt, F::R16G16B16A16_SInt, F::R32G32_SInt, F::R8G8B8A8_SInt,
+				F::R16G16_SInt, F::R32_SInt, F::R8G8_SInt, F::R16_SInt, F::R8_SInt
+			};
+			return std::ranges::contains(kFormats, a_format);
 		}
 
 		/** @brief Nothing for a texture without a shader view or a variant of the shader. */
