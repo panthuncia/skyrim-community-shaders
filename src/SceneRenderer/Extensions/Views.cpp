@@ -1,6 +1,6 @@
 #include "SceneRenderer/Extensions/Views.h"
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
+#include "SceneRenderer/Extensions/Refuse.h"
 #include "SceneRenderer/Render/Internal.h"
 
 namespace SceneRenderer::Api
@@ -103,12 +103,12 @@ namespace SceneRenderer::Extensions
 					continue;
 				const std::uint32_t bits = entry.keys.keyFlags;
 				if (bits & claimed)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("view {}'s forward key flags {:#x} overlap Core's or another view's", static_cast<std::uint32_t>(v), bits));
+					Refuse("view {}'s forward key flags {:#x} overlap Core's or another view's", v, bits);
 				claimed |= bits;
 				if (bits)
 					continue;
 				if (a_set.plainKeyView != Api::kNoViewSet)
-					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("views {} and {} both have forward keys without key flags", a_set.plainKeyView.index, v));
+					Refuse("views {} and {} both have forward keys without key flags", a_set.plainKeyView.index, v);
 				a_set.plainKeyView = Api::ViewSetAt(v);
 			}
 		}
@@ -119,7 +119,7 @@ namespace SceneRenderer::Extensions
 	{
 		ViewSet set;
 		if (a_views.size() > kViewSets)
-			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} view sets were registered, past Api::kMaxViewSets ({}): grow it first", a_views.size(), kViewSets));
+			Refuse("{} view sets were registered, past Api::kMaxViewSets ({}): grow it first", a_views.size(), kViewSets);
 		set.count = static_cast<std::uint32_t>(a_views.size());
 		for (std::uint32_t v = 0; v < set.count; ++v)
 			FillRegistered(set.views[v], a_views[v]);
@@ -131,16 +131,17 @@ namespace SceneRenderer::Extensions
 			if (!entry.cpuPipeline)
 				continue;
 			if (entry.shape.pipeline.depth == Api::ViewPipeline::Depth::Main ? ++cpuDepthPasses > 1 : entry.targetImport != Api::ViewTargetImport::ColourWithOwnDepth)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("view set {} asks for the CPU pipeline, which draws only one set with a depth pass and "
-																	   "draws faces only into a colour target the feature imports",
-															   entry.name));
+				Refuse(
+					"view set {} asks for the CPU pipeline, which draws only one set with a depth pass and "
+					"draws faces only into a colour target the feature imports",
+					entry.name);
 		}
 		for (const auto& work : a_work) {
 			if (work.view.index >= set.count)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("work was registered for view set {}, which no feature registered", work.view.index));
+				Refuse("work was registered for view set {}, which no feature registered", work.view.index);
 			auto& entry = EntryOf(set, work.view);
 			if (!entry.registered)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("work was registered for view set {}, which no feature contributes", work.view.index));
+				Refuse("work was registered for view set {}, which no feature contributes", work.view.index);
 			WorkAt(entry, work.point).push_back(work.run);
 		}
 		DeriveViewPhases(set);

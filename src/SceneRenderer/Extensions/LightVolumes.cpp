@@ -1,5 +1,5 @@
 #include "SceneRenderer/Extensions/LightVolumes.h"
-#include "RenderGraph/Fatal.h"
+#include "SceneRenderer/Extensions/Refuse.h"
 #include "SceneRenderer/Render/Internal.h"
 
 #include <algorithm>
@@ -37,7 +37,7 @@ namespace SceneRenderer::Extensions
 		if (a_registered.name.empty())
 			return;
 		if (!a_registered.pointLightsActive != !a_registered.pointLights)
-			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}'s point lights need both pointLightsActive and pointLights", a_registered.name));
+			Refuse("{}'s point lights need both pointLightsActive and pointLights", a_registered.name);
 		resolvedVolumes = { true, std::string(a_registered.name), a_registered.landscapeFlags, a_registered.sample, a_registered.pointLightsActive, a_registered.pointLights };
 	}
 

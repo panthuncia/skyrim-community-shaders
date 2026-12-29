@@ -1,6 +1,6 @@
 #include "SceneRenderer/Extensions/ProgramFamilies.h"
-#include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
+#include "SceneRenderer/Extensions/Refuse.h"
 
 namespace SceneRenderer::Extensions
 {
@@ -44,8 +44,7 @@ namespace SceneRenderer::Extensions
 				if (ports[k].shaderType == registered.shaderType)
 					kind = k;
 			if (!kind)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("program family {} takes shader type {}, which no material port has", registered.name,
-															   static_cast<std::uint32_t>(registered.shaderType)));
+				Refuse("program family {} takes shader type {}, which no material port has", registered.name, registered.shaderType);
 			auto& entry = table.families[f];
 			entry.taken = true;
 			entry.name = registered.name;
