@@ -42,7 +42,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			bool updated = false;  // the engine's world update has written its place since
 		};
 		org::async::SingleConsumerInbox<std::vector<PlacedSkin>> g_placedSkins;  // the main thread takes it, only with HDT-SMP
-		std::atomic<std::uint64_t> g_followedSkins{ 0 }, g_physicsSkins{ 0 };    // followed now, and reads that found moved bones
+		std::atomic<std::uint64_t> g_followedSkins{ 0 }, g_waitingSkins{ 0 }, g_physicsSkins{ 0 };  // followed now, those of them with no world update yet, and reads that found moved bones
 
 		struct
 		{
@@ -574,6 +574,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			return;
 		const Engine::LiveReads::HookScope hook;
 		HookReads reads(SceneCapture::NextSequence());
+		std::uint64_t waiting = 0;
 		// Before the version is read: an attach below it is in that version.
 		const auto applied = TreeLane::Applied();
 		const auto table = NewestTable();
@@ -591,6 +592,8 @@ namespace SceneRenderer::ScenePublish::ValueLane
 					skin.updated = skin.updated || updated(skin);
 					if (skin.updated)
 						reads.Place(static_cast<const RE::BSGeometry&>(At(key)));
+					else
+						++waiting;
 					++it;
 				} else if (applied > skin.attach)
 					it = followed.erase(it);  // it left the world. Its next attach names it again
@@ -598,6 +601,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 					++it;
 			} });
 		g_followedSkins.store(followed.size(), std::memory_order_relaxed);
+		g_waitingSkins.store(waiting, std::memory_order_relaxed);
 		g_physicsSkins.fetch_add(reads.logged, std::memory_order_relaxed);
 	}
 
@@ -831,7 +835,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			load(g_stats.held[ValueTypes::kNode]), load(g_stats.held[ValueTypes::kProperty]), load(g_stats.held[ValueTypes::kAlpha]), load(g_stats.held[ValueTypes::kPointers]), load(g_stats.held[ValueTypes::kPlace]),
 			load(g_stats.beforeUpdate));
 		if (const auto followed = load(g_followedSkins))
-			out += fmt::format("; {} skins of placed objects followed for HDT-SMP, {} reads found moved bones", followed, load(g_physicsSkins));
+			out += fmt::format("; {} skins of placed objects followed for HDT-SMP, {} of them before their first world update, {} reads found moved bones", followed, load(g_waitingSkins), load(g_physicsSkins));
 		if (const auto checks = load(g_stats.checks))
 			out += fmt::format("; value checks: {} ({} values), {} changed with no hook, {} missing", checks, load(g_stats.checked), load(g_stats.unreported), load(g_stats.missing));
 		// A hook holds its numbers for microseconds, so one that is held from report to report is stuck, and nothing that waits can go.
