@@ -21,7 +21,7 @@ namespace ImGuiRenderer
 {
 	namespace
 	{
-		/** @brief What the client's registration is made for: the interface's target, a stable slot, its format and its pipeline. */
+		/** @brief What the client's registration is made for. */
 		struct TargetKey
 		{
 			FrameAnchors::Texture target;
@@ -33,12 +33,11 @@ namespace ImGuiRenderer
 
 		struct State
 		{
-			// The client follows the interface's target (Engine::UiTargets), declared on HdrEnabled.
 			RenderGraph::Frame::DeclaredClient declared;
 			// What the registration the adopted revision holds draws onto. Set by the adopted call.
 			std::optional<TargetKey> held;
 			ImDrawData* pending = nullptr;  // the frame RenderDrawData is drawing, for the commit
-			// The draws' D3D11 views' bindings, kept while the same views are drawn.
+			// Of the draws' D3D11 views, kept while the same views are drawn.
 			RenderGraph::KeptBindings bindings;
 		};
 
@@ -82,9 +81,8 @@ namespace ImGuiRenderer
 		}
 
 		/**
-		 * @brief The key: the interface's target (Engine::UiTargets), HDR's UI texture while HDR is on, else kFRAMEBUFFER. Both are
-		 * slots that follow the display size, so a resize changes no key. A target with no slot or format is fatal. The revision
-		 * starts once its format's pipeline is built, so the key holds it.
+		 * @brief HDR's UI texture while HDR is on, else kFRAMEBUFFER. Both are slots that follow the display size, so a resize changes no
+		 * key. The revision starts once its format's pipeline is built, so the key holds it.
 		 */
 		std::optional<TargetKey> CurrentTarget(const RenderGraph::Frame::Inputs& a_in)
 		{
@@ -132,7 +130,6 @@ namespace ImGuiRenderer
 				if (!ImGuiBasicRHI::Commit(state.pending, target, Resolve))
 					RenderGraph::Fatal("ImGui", "the overlay's frame could not be committed");
 			};
-			// An empty overlay frame with no texture requests has nothing to commit, which is most game frames.
 			client.active = [] { return Renderer().pending && HasWork(*Renderer().pending); };
 			return client;
 		}
@@ -153,7 +150,6 @@ namespace ImGuiRenderer
 		/** @brief Declares the pipeline and the client for the session, keyed on the interface's target, which only HDR switches. */
 		void Declare(State& a_state)
 		{
-			// A revision starts once its target's pipeline is built. A failed build is fatal.
 			namespace RF = ::RenderGraph::Frame;
 			ImGuiBasicRHI::DeclareProgram();
 			TextureViewer::Setup();

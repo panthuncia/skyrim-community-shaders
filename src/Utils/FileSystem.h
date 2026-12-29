@@ -40,13 +40,10 @@ namespace Util
 	HWND GameWindow();
 
 	/**
-	 * @brief The owner for a modal Windows dialog, on the thread that shows it. It lives as long as the dialog, and the hang watchdog
-	 * waits meanwhile.
+	 * @brief The owner for a modal Windows dialog, on the thread that shows it. The hang watchdog waits while it lives.
 	 *
-	 * On the game window's thread it is the game's window. On the render thread it is a hidden topmost window of that thread, which
-	 * keeps the dialog in front of the game. The game's window must not own a dialog there: Windows would join the two threads' input
-	 * and send the window messages the dialog waits for, while the game thread may be waiting for the render thread to stop, without
-	 * pumping messages. Neither would go on.
+	 * On the game window's thread it is the game's window. Elsewhere it is a hidden topmost window of the calling thread: with the
+	 * game's window as owner, the dialog waits for messages to the game thread, which may itself be waiting for the render thread.
 	 */
 	class DialogOwner
 	{

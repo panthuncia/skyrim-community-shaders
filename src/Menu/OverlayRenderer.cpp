@@ -53,7 +53,6 @@ namespace
 	uint32_t s_featureShadersPending = 0;
 	/** @brief Largest pending count since the queue last drained; the graph only tracks what is left. */
 	uint32_t s_featureShaderBatchSize = 0;
-	/** @brief When the batch began. */
 	std::chrono::steady_clock::time_point s_featureShaderBatchStart{};
 	/** @brief A batch gets a card once it outlasts this, so a build or two in play does not flash it. */
 	constexpr double kShowBuildsAfterSeconds = 0.5;
@@ -68,7 +67,6 @@ namespace
 		s_featureShaderBatchSize = s_featureShadersPending ? (std::max)(s_featureShaderBatchSize, s_featureShadersPending) : 0;
 	}
 
-	/** @brief Whether the graph's program builds get a card. */
 	bool ShowFeatureShaders()
 	{
 		return s_featureShadersPending &&
@@ -212,7 +210,7 @@ namespace
 		EndOverlaySurface();
 	}
 
-	/** @brief The Effects 11 errors on screen, a line each, and the number of files they are about. */
+	/** @brief The Effects 11 errors, a line each, and the number of files they are about. */
 	struct EffectErrors
 	{
 		std::uint32_t files = 0;
@@ -241,7 +239,7 @@ namespace
 
 	/**
 	 * @brief The Effects 11 errors the card shows now. They leave the screen after a few seconds, since a player mostly cannot repair a
-	 * preset's file, and come back when they change. The Effects 11 editor keeps listing them.
+	 * preset's file, and come back when they change.
 	 */
 	const EffectErrors& ShownEffectErrors()
 	{
@@ -572,12 +570,10 @@ void OverlayRenderer::RenderShaderCompilationStatus(const std::function<const ch
 	auto& themeSettings = Menu::GetSingleton()->GetTheme();
 
 	const bool effectFailed = ShownEffectErrors().files != 0;
-	// The pool can hold tasks the compilation set does not count (ORG requests). With nothing counted the card would show
-	// "0/0" for a frame or two after a load, so it shows only counted work.
+	// The pool can hold tasks the compilation set does not count (ORG requests), which would show as "0/0".
 	const bool compiling = shaderCache->IsCompiling() && totalShaders > 0;
-	// DCLF's startup pipeline step, after the shader compile.
 	const auto pipelines = globals::features::drawcallLimitFix.GetPipelinePrecompileProgress();
-	// DCLF's builds in play, once they outlast a moment. The startup step's card covers the menu's.
+	// The startup step's card covers the menu's builds.
 	const auto playPipelines = globals::features::drawcallLimitFix.GetPlayPipelineProgress();
 	const bool showPlayPipelines = !pipelines.pending && ShowPlayPipelines(playPipelines);
 	const bool showFeatureShaders = ShowFeatureShaders();
@@ -704,8 +700,8 @@ void OverlayRenderer::HandleABTesting()
 
 		// Add A/B test aggregator data collection here
 		auto& overlay = globals::features::performanceOverlay;
-		// A test compares the CS passes' GPU time too, so it times passes while it runs. It takes each frame's own time: the shown
-		// one is a mean over the update interval, which would hide the outliers and count one variant's frames for the other.
+		// Each frame's own time: the shown one is a mean over the update interval, which would hide the outliers and count one
+		// variant's frames for the other.
 		auto [mainRows, summaryRows] = overlay.BuildDrawCallRows(true, overlay.state.frameTimeMs);
 
 		// Update the A/B test aggregator with current frame data

@@ -138,7 +138,7 @@ namespace Util
 							{
 								data = float4(float(water->data.deepWaterColor.red) + float(water->data.shallowWaterColor.red),
 									float(water->data.deepWaterColor.green) + float(water->data.shallowWaterColor.green),
-									float(water->data.deepWaterColor.blue) + float(water->data.shallowWaterColor.blue), 0.0f);  // w = 0, as MSVC's XMVECTORF32 assignment gave
+									float(water->data.deepWaterColor.blue) + float(water->data.shallowWaterColor.blue), 0.0f);
 
 								data.x /= 255.0f;
 								data.y /= 255.0f;
@@ -157,7 +157,7 @@ namespace Util
 							if (auto water = worldSpace->worldWater) {
 								data = float4(float(water->data.deepWaterColor.red) + float(water->data.shallowWaterColor.red),
 									float(water->data.deepWaterColor.green) + float(water->data.shallowWaterColor.green),
-									float(water->data.deepWaterColor.blue) + float(water->data.shallowWaterColor.blue), 0.0f);  // w = 0, as MSVC's XMVECTORF32 assignment gave
+									float(water->data.deepWaterColor.blue) + float(water->data.shallowWaterColor.blue), 0.0f);
 
 								data.x /= 255.0f;
 								data.y /= 255.0f;
@@ -235,9 +235,8 @@ namespace Util
 		}
 
 		/**
-		* @brief The ImageSpace manager's TAA shader: made with the manager and never replaced, so it is read once. Read from the
-		* engine's singleton, not globals::game (set at kDataLoaded): the loading screen of a data load that outlasts the intro movie
-		* draws its UI before that, and its menu scene must see TAA off too.
+		* @brief The ImageSpace manager's TAA shader, never replaced, so read once. Not from globals::game, which kDataLoaded sets: a
+		* loading screen can draw its UI before that, and its menu scene must see TAA off too.
 		*/
 		RE::ImageSpaceManager::UNK_BSImagespaceShaderISTemporalAA* TemporalShader()
 		{

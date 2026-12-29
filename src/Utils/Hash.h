@@ -6,7 +6,7 @@
 
 namespace Util
 {
-	/** @brief Mixes value into signature, boost::hash_combine style. For the keys of hash tables and signatures in memory. Don't store the result. */
+	/** @brief Mixes value into signature, boost::hash_combine style. Don't store the result. */
 	inline void CombineHash(std::size_t& signature, std::size_t value) noexcept
 	{
 		signature ^= value + 0x9E3779B9u + (signature << 6) + (signature >> 2);
@@ -22,11 +22,8 @@ namespace Util
 	}
 
 	/**
-	 * @brief A 64-bit FNV-1a hash.
-	 *
-	 * Mix folds in one whole word per step. Bytes folds in one byte per step, the textbook FNV-1a.
-	 * The two give different values for the same data, so a hash that is stored or compared keeps the form it used.
-	 * Some are on disk, in Unified Water's cache for one, so what it returns must never change.
+	 * @brief A 64-bit FNV-1a hash. Mix folds in one whole word per step, Bytes one byte, which gives other values for the same data.
+	 * Some results are on disk, in Unified Water's cache for one, so what it returns must never change.
 	 */
 	struct Fnv1a
 	{
@@ -35,20 +32,17 @@ namespace Util
 
 		std::uint64_t value = kOffset;
 
-		/** @brief Folds in one word. */
 		constexpr Fnv1a& Mix(std::uint64_t a_value) noexcept
 		{
 			value = (value ^ a_value) * kPrime;
 			return *this;
 		}
 
-		/** @brief Folds in a pointer's address as one word. */
 		Fnv1a& Mix(const void* a_pointer) noexcept
 		{
 			return Mix(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(a_pointer)));
 		}
 
-		/** @brief Folds in a_size bytes, one at a time. */
 		Fnv1a& Bytes(const void* a_data, std::size_t a_size) noexcept
 		{
 			const auto* bytes = static_cast<const unsigned char*>(a_data);
@@ -57,7 +51,6 @@ namespace Util
 			return *this;
 		}
 
-		/** @brief Folds in a string's bytes, one at a time. */
 		constexpr Fnv1a& Bytes(std::string_view a_text) noexcept
 		{
 			for (const char c : a_text)
@@ -68,7 +61,7 @@ namespace Util
 		constexpr std::uint64_t Value() const noexcept { return value; }
 	};
 
-	/** @brief The 32-bit FNV-1a hash, for keys and witnesses that are 32 bits wide. Same rules as Fnv1a. */
+	/** @brief The 32-bit FNV-1a hash. Same rules as Fnv1a. */
 	struct Fnv1a32
 	{
 		static constexpr std::uint32_t kOffset = 2166136261u;

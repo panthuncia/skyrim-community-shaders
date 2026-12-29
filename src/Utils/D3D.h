@@ -19,7 +19,6 @@ namespace Util
 	/** @brief A format in words for logs: "BC1_UNORM_SRGB", or "format <n>" for one without a name. */
 	std::string FormatName(DXGI_FORMAT a_format);
 
-	/** @brief WKPDID_D3DDebugObjectName, the private-data GUID SetResourceName names objects with. */
 	extern GUID WKPDID_D3DDebugObjectNameT;
 
 	/**
@@ -29,11 +28,7 @@ namespace Util
 	 */
 	void SetResourceName(ID3D11DeviceChild* Resource, const char* Format, ...);
 
-	/**
-	 * @brief Names a D3D11 object unless it already has a name. Callers serialise writes to one object themselves.
-	 * @param a_resource The D3D11 device child to name; null does nothing.
-	 * @param a_name The name.
-	 */
+	/** @brief Names a D3D11 object unless it already has a name; null does nothing. Callers serialise writes to one object themselves. */
 	void SetResourceNameIfUnnamed(ID3D11DeviceChild* a_resource, std::string_view a_name);
 
 	/** @brief a_value / a_divisor rounded up: the groups a dispatch needs to cover a_value threads. */
@@ -54,7 +49,7 @@ namespace Util
 	}
 
 	/**
-	 * @brief Save a CPU image to a DDS file on disk, through a temporary file and a rename.
+	 * @brief Save a CPU image to a DDS file on disk.
 	 * @param path Destination file path (parent directories are created if needed).
 	 * @param image The image to save, with all its mips and array slices.
 	 * @return S_OK on success, or an error HRESULT.

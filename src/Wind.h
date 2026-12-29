@@ -5,8 +5,8 @@
 /**
  * @brief Shared wind state, one value set per frame, for every feature that needs wind.
  *
- * Core service, not a toggleable feature. It computes the wind on the render thread from the weather's wind in the
- * adopted snapshot (Wind::Block) and publishes it through Wind::Get() for C++ callers. Shaders get it from the features that use it, in their own constant buffers.
+ * Core service, not a toggleable feature. It computes the wind on the render thread from the adopted snapshot (Wind::Block) and
+ * publishes it through Wind::Get() for C++ callers. Shaders get it from the features that use it, in their own constant buffers.
  *
  * Direction convention: Sky::windAngle is counter-clockwise from +X, and the engine moves rain and snow
  * along (cos a, sin a). Every wind consumer uses that same direction.
@@ -19,7 +19,7 @@
  */
 namespace Wind
 {
-	/** @brief The sky's wind and the two weathers' wind data, captured on the game thread. Update reads only this and the snapshot's clock. */
+	/** @brief The sky's wind and the two weathers' wind data, captured on the game thread. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::Wind;
@@ -123,7 +123,7 @@ namespace Wind
 	/** @brief Refreshes the state when the game time shown has moved (every render with motion interpolation, else once per new snapshot), or when a tuning changed. Called by State::UpdateSharedData every frame and by any consumer that needs it first. Render thread. */
 	void Update();
 
-	/** @brief The pause-aware game time the state was computed for, in seconds (Snapshot::PresentationClock::GameTime). */
+	/** @brief The pause-aware game time the state was computed for, in seconds. */
 	[[nodiscard]] double GetSeconds();
 
 	/** @brief The state of the current frame. Zero wind (direction +X) before the first update or without a sky. */

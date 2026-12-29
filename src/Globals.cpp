@@ -227,8 +227,7 @@ namespace globals
 			BSGrassShaderPropertyRTTI = { RE::BSGrassShaderProperty::Ni_RTTI };
 		}
 
-		// There is nothing under the engine's handles: CS uses the native handles, so each of its D3D11 calls is a native service or a
-		// tripwire that names its call site.
+		// Each D3D11 call on these is a native service or a tripwire that names its call site.
 		d3d::device = reinterpret_cast<ID3D11Device*>(game::renderer->GetRuntimeData().forwarder);
 		d3d::context = reinterpret_cast<ID3D11DeviceContext*>(game::renderer->GetRuntimeData().context);
 		d3d::swapChain = reinterpret_cast<IDXGISwapChain*>(game::renderer->GetRuntimeData().renderWindows->swapChain);

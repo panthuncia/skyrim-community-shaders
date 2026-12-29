@@ -17,7 +17,6 @@ struct EngineFix
 	/** @brief Returns the human-readable name of this fix (used in log messages). */
 	virtual std::string GetName() = 0;
 
-	/** @brief What Install did. */
 	enum class Result
 	{
 		Applied,
@@ -39,7 +38,6 @@ struct EngineFix
 	static void GenerateAllShaderPermutations(RE::BSShader* a_shader);
 
 protected:
-	/** @brief Logs why the fix is not applied. */
 	Result Refuse(std::string_view a_reason);
 
 	/** @brief Whether every one of these detours went in: stl::detour_thunk leaves func null when it fails. */
