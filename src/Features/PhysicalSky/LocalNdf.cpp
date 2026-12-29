@@ -77,7 +77,7 @@ NdfTextureSet LocalNdfManager::GetTextures() const
 	return { height, modeling };
 }
 
-bool LocalNdfManager::Update(const NdfSettings& settings, NdfTextureManager& textures, const std::string& worldspace)
+bool LocalNdfManager::Update(const NdfSettings& settings, TextureManager& textures, const std::string& worldspace)
 {
 	struct Layer
 	{

@@ -108,7 +108,7 @@ void CloudStormManager::TakeInstances()
 	++storms.revision;
 }
 
-void CloudStormManager::Update(NdfTextureManager& textures, const CloudTexture& pattern, uint64_t noiseRevision,
+void CloudStormManager::Update(TextureManager& textures, const CloudTexture& pattern, uint64_t noiseRevision,
 	const std::string& worldspace, bool enabled, const SceneBlend& selection, double time, float transitionSeconds)
 {
 	TakeInstances();

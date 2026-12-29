@@ -17,7 +17,7 @@
 
 #define I18N_KEY_PREFIX "feature.physical_sky."
 
-std::string NdfTextureManager::Key(const std::filesystem::path& path)
+std::string TextureManager::Key(const std::filesystem::path& path)
 {
 	if (path.empty())
 		return {};
@@ -43,9 +43,9 @@ namespace
 	}
 
 	/** @brief Worker. */
-	NdfTextureManager::Loaded ReadCloudTexture(const std::filesystem::path& a_path)
+	TextureManager::Loaded ReadCloudTexture(const std::filesystem::path& a_path)
 	{
-		NdfTextureManager::Loaded loaded;
+		TextureManager::Loaded loaded;
 		DirectX::TexMetadata metadata;
 		if (SUCCEEDED(DirectX::GetMetadataFromDDSFile(a_path.c_str(), DirectX::DDS_FLAGS_NONE, metadata)) && WantsMips(metadata)) {
 			DirectX::ScratchImage source, chain;
@@ -60,7 +60,7 @@ namespace
 	}
 }
 
-void NdfTextureManager::EnsureLoaded(const std::string& path, bool optional)
+void TextureManager::EnsureLoaded(const std::string& path, bool optional)
 {
 	if (path.empty())
 		return;
@@ -71,25 +71,25 @@ void NdfTextureManager::EnsureLoaded(const std::string& path, bool optional)
 		LoadTexture(std::filesystem::u8path(path), optional);
 }
 
-bool NdfTextureManager::Waiting(const std::string& path) const
+bool TextureManager::Waiting(const std::string& path) const
 {
 	const auto key = Key(std::filesystem::u8path(path));
 	return loads.contains(key) && !loadResults.contains(key);
 }
 
-bool NdfTextureManager::Absent(const std::string& path) const
+bool TextureManager::Absent(const std::string& path) const
 {
 	const auto found = loadResults.find(Key(std::filesystem::u8path(path)));
 	return found != loadResults.end() && found->second == S_FALSE;
 }
 
-void NdfTextureManager::Reload()
+void TextureManager::Reload()
 {
 	for (const auto& [path, result] : loadResults)
 		LoadTexture(std::filesystem::u8path(path), result == S_FALSE);
 }
 
-void NdfTextureManager::LoadTexture(const std::filesystem::path& path, bool optional)
+void TextureManager::LoadTexture(const std::filesystem::path& path, bool optional)
 {
 	if (path.empty())
 		return;
@@ -98,7 +98,7 @@ void NdfTextureManager::LoadTexture(const std::filesystem::path& path, bool opti
 	load.read.Start(PhysicalSkyFiles(), [path] { return ReadCloudTexture(path); });
 }
 
-void NdfTextureManager::TakeLoaded()
+void TextureManager::TakeLoaded()
 {
 	std::erase_if(loads, [this](auto& item) {
 		auto& [key, load] = item;
@@ -119,7 +119,7 @@ void NdfTextureManager::TakeLoaded()
 	});
 }
 
-void NdfTextureManager::DrawUI()
+void TextureManager::DrawUI()
 {
 	ImGui::InputText(T(TKEY("path"), "Path"), &uiPath, 0);
 	if (Util::Button(T(TKEY("load"), "Load"))) {
@@ -150,14 +150,14 @@ void NdfTextureManager::DrawUI()
 
 namespace nlohmann
 {
-	void to_json(json& j, const NdfTextureManager& v)
+	void to_json(json& j, const TextureManager& v)
 	{
 		std::vector<std::string> tex_list;
 		std::ranges::transform(v.texList, std::back_inserter(tex_list), [](auto kvpair) { return kvpair.first; });
 		j = tex_list;
 	}
 
-	void from_json(const json& j, NdfTextureManager& v)
+	void from_json(const json& j, TextureManager& v)
 	{
 		if (j.empty())
 			return;
@@ -352,7 +352,7 @@ static void DrawNdfParameters(NdfGenerationParameters& parameters)
 namespace
 {
 	/// One texture slot of the weather map: a combo over the loaded textures, plus a validity line.
-	void DrawNdfTextureChoice(NdfTextureManager& textures, const char* a_label, std::string& a_path, uint32_t a_channels,
+	void DrawNdfTextureChoice(TextureManager& textures, const char* a_label, std::string& a_path, uint32_t a_channels,
 		const char* a_emptyLabel = nullptr)
 	{
 		if (!a_emptyLabel)
@@ -370,7 +370,7 @@ namespace
 	}
 }
 
-void NdfManager::DrawNdfSource(NdfSettings& settings, NdfTextureManager& textures)
+void NdfManager::DrawNdfSource(NdfSettings& settings, TextureManager& textures)
 {
 	if (SceneWidgetInterceptor::IsArmed())
 		return;
@@ -395,7 +395,7 @@ void NdfManager::DrawNdfShape(NdfGenerationParameters& parameters)
 	DrawNdfParameters(parameters);
 }
 
-void NdfManager::DrawNdfOverlay(NdfSettings& settings, NdfTextureManager& textures)
+void NdfManager::DrawNdfOverlay(NdfSettings& settings, TextureManager& textures)
 {
 	ImGui::TextWrapped("%s", T(TKEY("ndf_overlay_hint"), "This overlay repeats with the generated global field; Local Cloud Instances handle world placement."));
 	if (!SceneWidgetInterceptor::IsArmed()) {
@@ -418,7 +418,7 @@ void NdfManager::DrawNdfOverlay(NdfSettings& settings, NdfTextureManager& textur
 	Util::HoverTip(T(TKEY("ndf_local_offset_multiplier_tooltip"), "How fast the overlay drifts with the weather offset relative to the generated field. 1 moves with it; 0 keeps the overlay fixed on the map."));
 }
 
-void NdfManager::DrawNdfNoise(NdfSettings& settings, NdfTextureManager& textures)
+void NdfManager::DrawNdfNoise(NdfSettings& settings, TextureManager& textures)
 {
 	if (SceneWidgetInterceptor::IsArmed())
 		return;
@@ -487,7 +487,7 @@ void NdfManager::DrawPreview()
 
 #undef I18N_KEY_PREFIX
 
-bool NdfManager::UpdateNdf(const NdfSettings& settings, NdfTextureManager& textures)
+bool NdfManager::UpdateNdf(const NdfSettings& settings, TextureManager& textures)
 {
 	std::array<std::string, 9> paths = {};
 	if (settings.type == NdfType::Texture) {
@@ -707,7 +707,7 @@ bool NdfManager::IsTexturePair(const NdfTextureSet& maps)
 	return dimensions(maps.height.file.get()) == dimensions(maps.modeling.file.get());
 }
 
-NdfTextureSet NdfManager::QueryTextures(const TexNdfSettings& settings, NdfTextureManager& textures)
+NdfTextureSet NdfManager::QueryTextures(const TexNdfSettings& settings, TextureManager& textures)
 {
 	NdfTextureSet maps{ textures.Query(settings.heightPath), textures.Query(settings.modelingPath) };
 	return IsTexturePair(maps) ? maps : NdfTextureSet{};
@@ -744,7 +744,7 @@ void MidCloudMapManager::SetupResources()
 		map = CreateNdfTexture(512, DXGI_FORMAT_R16G16B16A16_FLOAT, "PhysicalSky::MiddleCloudWeather");
 }
 
-bool MidCloudMapManager::Update(const MidCloudSettings& settings, NdfTextureManager& textures, const NdfManager& ndf)
+bool MidCloudMapManager::Update(const MidCloudSettings& settings, TextureManager& textures, const NdfManager& ndf)
 {
 	if (!maps[0] || !maps[1] ||
 		std::ranges::any_of(ndf.GetNoiseInputs(), [](const CloudTexture& source) { return !source; })) {
@@ -780,7 +780,7 @@ bool MidCloudMapManager::Update(const MidCloudSettings& settings, NdfTextureMana
 	return true;
 }
 
-void MidCloudMapManager::Submit(const MidCloudSettings& settings, NdfTextureManager& textures, const NdfManager& ndf,
+void MidCloudMapManager::Submit(const MidCloudSettings& settings, TextureManager& textures, const NdfManager& ndf,
 	const std::vector<std::pair<MidCloudWeatherState, float>>& states)
 {
 	using Input = CloudMaps::Input;
@@ -838,7 +838,7 @@ void CirrusMapManager::SetupResources()
 		texture = CreateNdfTexture(kDimension, DXGI_FORMAT_R16G16_FLOAT, "PhysicalSky::CirrusWeather", true);
 }
 
-void CirrusMapManager::Submit(const std::vector<CirrusWeatherState>& states, const std::vector<float>& weights, float2 wind, NdfTextureManager& textures,
+void CirrusMapManager::Submit(const std::vector<CirrusWeatherState>& states, const std::vector<float>& weights, float2 wind, TextureManager& textures,
 	const NdfManager& ndf)
 {
 	using Input = CloudMaps::Input;
@@ -896,7 +896,7 @@ CirrusTextureSet CirrusMapManager::GetTextures() const
 	return outputs;
 }
 
-bool CirrusMapManager::Update(const CirrusSettings& settings, NdfTextureManager& textures, const NdfManager& ndf)
+bool CirrusMapManager::Update(const CirrusSettings& settings, TextureManager& textures, const NdfManager& ndf)
 {
 	if (!texWeather[0] || !texWeather[1])
 		return false;
@@ -976,7 +976,7 @@ static bool DrawWeatherNoise(const char* label, CirrusNoiseLayer& layer, bool no
 }
 
 template <bool middle>
-static void DrawLayerWeatherState(SceneBlend& weather, NdfTextureManager& textures)
+static void DrawLayerWeatherState(SceneBlend& weather, TextureManager& textures)
 {
 	using WeatherState = std::conditional_t<middle, MidCloudWeatherState, CirrusWeatherState>;
 	if (!ImGui::TreeNode(middle ? T(TKEY("middle_weather"), "Middle cloud weather") : T(TKEY("cirrus_weather_settings"), "Cirrus weather")))
@@ -1070,7 +1070,7 @@ static void DrawLayerWeatherState(SceneBlend& weather, NdfTextureManager& textur
 	ImGui::TreePop();
 }
 
-void CirrusMapManager::DrawSettings(CirrusSettings& cirrus, CloudLightingSettings& lighting, NdfTextureManager& textures)
+void CirrusMapManager::DrawSettings(CirrusSettings& cirrus, CloudLightingSettings& lighting, TextureManager& textures)
 {
 	ImGui::Checkbox(T(TKEY("enable_cirrus"), "Enable Cirrus"), &cirrus.enabled);
 	ImGui::SliderFloat(T(TKEY("cirrus_density_scale"), "Cirrus Density Scale"), &cirrus.densityScale, 0.f, 4.f, "%.3f");
@@ -1105,7 +1105,7 @@ void CirrusMapManager::DrawSettings(CirrusSettings& cirrus, CloudLightingSetting
 	}
 }
 
-void MidCloudMapManager::DrawSettings(MidCloudSettings& settings, NdfTextureManager& textures)
+void MidCloudMapManager::DrawSettings(MidCloudSettings& settings, TextureManager& textures)
 {
 	ImGui::Checkbox(T(TKEY("middle_enabled"), "Enable middle clouds"), &settings.enabled);
 	ImGui::SliderFloat(T(TKEY("middle_density"), "Middle cloud density"), &settings.densityScale, 0.f, 0.1f, "%.4f");

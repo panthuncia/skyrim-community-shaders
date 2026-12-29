@@ -119,7 +119,7 @@ struct CloudStormManager
 	/// Reads the instance files on a worker. The last instances stay until then.
 	void LoadInstances();
 	/// Applies the resolved scene selection and advances interrupted or instantaneous transitions.
-	void Update(NdfTextureManager& textures, const CloudTexture& pattern, uint64_t noiseRevision,
+	void Update(TextureManager& textures, const CloudTexture& pattern, uint64_t noiseRevision,
 		const std::string& worldspace, bool enabled, const SceneBlend& selection, double time, float transitionSeconds);
 	/// Rebuilds instance scattering calibration only when albedo or phase changes.
 	void UpdateLighting(float dropletDiameter);

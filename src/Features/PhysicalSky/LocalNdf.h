@@ -16,7 +16,7 @@ struct LocalNdfPlacement
 struct LocalNdfManager
 {
 	void SetupResources();
-	bool Update(const NdfSettings& settings, NdfTextureManager& textures, const std::string& worldspace);
+	bool Update(const NdfSettings& settings, TextureManager& textures, const std::string& worldspace);
 	void DrawSettings(NdfSettings& settings, const std::string& worldspace, float2 cameraMeters);
 	void DrawDebug();
 	/** @brief Lists the asset folders on a worker. The menu shows the last list until then. */

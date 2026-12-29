@@ -13,7 +13,7 @@ Util::FileLane& PhysicalSkyFiles();
  * @brief The clouds' file textures by path. A worker reads and decodes them. The render side asks for them, takes the finished ones
  * in TakeLoaded, and counts revision up when one arrives.
  */
-struct NdfTextureManager
+struct TextureManager
 {
 	/** @brief What a worker made of one file. */
 	struct Loaded
@@ -70,8 +70,8 @@ struct NdfTextureManager
 
 namespace nlohmann
 {
-	void to_json(json&, const NdfTextureManager&);
-	void from_json(const json&, NdfTextureManager&);
+	void to_json(json&, const TextureManager&);
+	void from_json(const json&, TextureManager&);
 }
 
 struct TexNdfSettings
@@ -265,18 +265,18 @@ struct NdfManager
 	static const char* GetSettingsHint(const NdfSettings& settings);
 
 	/// Global map source: procedural versus texture pair, plus the texture pair slots.
-	static void DrawNdfSource(NdfSettings& settings, NdfTextureManager& textures);
+	static void DrawNdfSource(NdfSettings& settings, TextureManager& textures);
 
 	/// Scene-authorable weather shape: coverage, types, heights and remap intervals.
 	static void DrawNdfShape(NdfGenerationParameters& parameters);
 
 	/// The repeating global overlay and the scene-authorable local influence weights.
-	static void DrawNdfOverlay(NdfSettings& settings, NdfTextureManager& textures);
+	static void DrawNdfOverlay(NdfSettings& settings, TextureManager& textures);
 
 	/// Global noise slots that feed the weather shape.
-	static void DrawNdfNoise(NdfSettings& settings, NdfTextureManager& textures);
+	static void DrawNdfNoise(NdfSettings& settings, TextureManager& textures);
 
-	bool UpdateNdf(const NdfSettings& settings, NdfTextureManager& textures);
+	bool UpdateNdf(const NdfSettings& settings, TextureManager& textures);
 	/** @brief The maps UpdateNdf last made, none before the first. */
 	NdfTextureSet GetNdf() const;
 
@@ -296,7 +296,7 @@ struct NdfManager
 	static bool IsTexturePair(const NdfTextureSet& maps);
 
 private:
-	static NdfTextureSet QueryTextures(const TexNdfSettings& settings, NdfTextureManager& textures);
+	static NdfTextureSet QueryTextures(const TexNdfSettings& settings, TextureManager& textures);
 	std::array<CloudMap2D, 4> noiseTextures;
 	std::array<NdfNoiseParameters, 4> generatedNoise = {};
 	std::array<bool, 4> noiseValid = {};
@@ -464,9 +464,9 @@ struct MidCloudMapManager
 	/// Allocate the weather-map accumulation pair.
 	void SetupResources();
 	/// Regenerate changed scene/noise inputs; returns true when the map changes.
-	bool Update(const MidCloudSettings& settings, NdfTextureManager& textures, const NdfManager& ndf);
+	bool Update(const MidCloudSettings& settings, TextureManager& textures, const NdfManager& ndf);
 	/// Draw middle-layer and scene weather controls.
-	static void DrawSettings(MidCloudSettings& settings, NdfTextureManager& textures);
+	static void DrawSettings(MidCloudSettings& settings, TextureManager& textures);
 	/// Return the generated map, or null when generation is unavailable.
 	CloudTexture Weather() const { return valid ? output : CloudTexture(); }
 
@@ -482,7 +482,7 @@ private:
 	};
 	static_assert(sizeof(Parameters) == 192);
 	/** @brief Hands the weather states to CloudMaps as steps. */
-	void Submit(const MidCloudSettings& settings, NdfTextureManager& textures, const NdfManager& ndf,
+	void Submit(const MidCloudSettings& settings, TextureManager& textures, const NdfManager& ndf,
 		const std::vector<std::pair<MidCloudWeatherState, float>>& states);
 	std::array<CloudMap2D, 2> maps;
 	CloudTexture output;
@@ -510,8 +510,8 @@ struct CirrusTextureSet
 struct CirrusMapManager
 {
 	void SetupResources();
-	static void DrawSettings(CirrusSettings& settings, CloudLightingSettings& lighting, NdfTextureManager& textures);
-	bool Update(const CirrusSettings& settings, NdfTextureManager& textures, const NdfManager& ndf);
+	static void DrawSettings(CirrusSettings& settings, CloudLightingSettings& lighting, TextureManager& textures);
+	bool Update(const CirrusSettings& settings, TextureManager& textures, const NdfManager& ndf);
 	CirrusTextureSet GetTextures() const;
 
 private:
@@ -529,7 +529,7 @@ private:
 	};
 	static_assert(sizeof(GenerationParameters) == 96);
 	/** @brief Hands the weather states to CloudMaps as steps, then the mips. */
-	void Submit(const std::vector<CirrusWeatherState>& states, const std::vector<float>& weights, float2 wind, NdfTextureManager& textures,
+	void Submit(const std::vector<CirrusWeatherState>& states, const std::vector<float>& weights, float2 wind, TextureManager& textures,
 		const NdfManager& ndf);
 	std::array<CloudMap2D, 2> texWeather;
 	Util::ChangeKey<SceneBlend, float> generatedKey;  // weather, uv size

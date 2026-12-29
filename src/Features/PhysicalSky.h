@@ -463,7 +463,7 @@ struct PhysicalSky final : public Feature
 	winrt::com_ptr<ID3D11ShaderResourceView> importedAdjustmentLutSrv = nullptr;
 	std::array<winrt::com_ptr<ID3D11ShaderResourceView>, 3> adoptedCloudTextures;  // the files' views, before the checks that may refuse one
 	CloudNoiseGenerator cloudNoiseGenerator;
-	NdfTextureManager ndfTexManager{ "Cloud Map" };
+	TextureManager ndfTexManager{ "Cloud Map" };
 	NdfManager ndfManager;
 	LocalNdfManager localNdfManager;
 	CirrusMapManager cirrusMapManager;
