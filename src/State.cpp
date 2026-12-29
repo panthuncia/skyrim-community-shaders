@@ -65,18 +65,10 @@ static thread_local std::vector<std::optional<TracyCZoneCtx>> s_perfEventZones;
 
 namespace
 {
-	/** @brief Whether CS_DISABLE_FEATURES (short names, for test runs) disables this feature at boot, for this run only. */
-	bool DisabledByEnvironment(const std::string& a_featureName)
+	/** @brief Whether a_switch (CS_DISABLE_FEATURES or CS_ENABLE_FEATURES, short names) sets this feature at boot, for this run only. */
+	bool ListedInSwitch(std::string_view a_switch, const std::string& a_featureName)
 	{
-		static const std::vector<std::string> names = Switches::List("CS_DISABLE_FEATURES");
-		return std::ranges::find(names, a_featureName) != names.end();
-	}
-
-	/** @brief The same for CS_ENABLE_FEATURES, which loads a feature that the saved settings disable at boot. */
-	bool EnabledByEnvironment(const std::string& a_featureName)
-	{
-		static const std::vector<std::string> names = Switches::List("CS_ENABLE_FEATURES");
-		return std::ranges::find(names, a_featureName) != names.end();
+		return std::ranges::contains(Switches::List(a_switch), a_featureName);
 	}
 
 	/** @brief Precompiling a cold cache would hold the main menu far longer than a test run, so a change of shader defines compiles on demand. */
@@ -446,11 +438,12 @@ void State::Load(bool a_allowReload)
 					logger::info("Feature '{}' is disabled by default", featureName);
 				}
 				bool isDisabled = !feature->IsAlwaysEnabled() && disabledFeatures.contains(featureName) && disabledFeatures[featureName];
-				if (!isDisabled && !feature->IsAlwaysEnabled() && DisabledByEnvironment(featureName)) {
+				const bool disabledForRun = ListedInSwitch("CS_DISABLE_FEATURES", featureName);
+				if (!isDisabled && !feature->IsAlwaysEnabled() && disabledForRun) {
 					isDisabled = true;
 					logger::info("Feature '{}' is disabled at boot by CS_DISABLE_FEATURES (this run only)", featureName);
 					CompileOnDemandForRunFeatureSet(feature, "CS_DISABLE_FEATURES");
-				} else if (isDisabled && feature->installed && !DisabledByEnvironment(featureName) && EnabledByEnvironment(featureName)) {
+				} else if (isDisabled && feature->installed && !disabledForRun && ListedInSwitch("CS_ENABLE_FEATURES", featureName)) {
 					isDisabled = false;
 					logger::info("Feature '{}' is enabled at boot by CS_ENABLE_FEATURES (this run only)", featureName);
 					CompileOnDemandForRunFeatureSet(feature, "CS_ENABLE_FEATURES");
@@ -1081,13 +1074,13 @@ void State::PublishShaderDefines()
 void State::PublishCommonDefines()
 {
 	Defines defines;
-	for (auto* feature : Feature::GetFeatureList())
-		if (feature->loaded)
-			for (const auto& [name, value] : feature->GetCommonShaderDefines())
-				defines.emplace_back(name, value);
 	Defines imageSpace;
 	for (auto* feature : Feature::GetFeatureList()) {
-		if (!feature->loaded || !feature->HasShaderDefine(RE::BSShader::Type::ImageSpace))
+		if (!feature->loaded)
+			continue;
+		for (const auto& [name, value] : feature->GetCommonShaderDefines())
+			defines.emplace_back(name, value);
+		if (!feature->HasShaderDefine(RE::BSShader::Type::ImageSpace))
 			continue;
 		imageSpace.emplace_back(feature->GetShaderDefineName(), "");
 		for (const auto& [name, value] : feature->GetShaderDefineOptions())
