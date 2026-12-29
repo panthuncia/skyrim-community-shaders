@@ -329,7 +329,6 @@ namespace FrameAnchors
 		// Defined in FrameAnchors.cpp.
 		std::uint32_t IndexOf(Anchor a_anchor);
 		const std::array<StepMask, kDeclared>& NamedSteps(std::string_view a_id);
-		std::uint32_t WholeAnchorsOf(std::uint32_t a_declared);
 		std::uint32_t StepAt(std::uint32_t a_declared, Anchor a_anchor);
 		bool StepHolds(const Step& a_step, const ClientDesc& a_client);
 		StageMask StagesHolding(const ClientDesc& a_client);

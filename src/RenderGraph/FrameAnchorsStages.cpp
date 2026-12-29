@@ -925,7 +925,7 @@ namespace FrameAnchors
 			return;
 		std::size_t dropped = 0;
 		for (std::uint32_t d = 0; d < kDeclared; ++d) {
-			if (!state.declaredEpochs[d] || !(WholeAnchorsOf(d) >> index & 1u))
+			if (!state.declaredEpochs[d] || !(Table::WholeAnchors(d) >> index & 1u))
 				continue;
 			// A frame slot's schedule holds its own reference, so the recordings a frame runs on stay.
 			auto& recordings = state.declaredRecordings[d];
@@ -941,7 +941,7 @@ namespace FrameAnchors
 		if (!Anchors().frozen || index >= kAnchors)
 			return std::nullopt;
 		for (std::uint32_t d = 0; d < kDeclared; ++d)
-			if (Anchors().declaredEpochs[d] && (WholeAnchorsOf(d) >> index & 1u))
+			if (Anchors().declaredEpochs[d] && (Table::WholeAnchors(d) >> index & 1u))
 				if (const auto k = StepAt(d, a_anchor); k < kMaxSteps)
 					return declaredInfo[d].steps[k].firstInstance;
 		return std::nullopt;

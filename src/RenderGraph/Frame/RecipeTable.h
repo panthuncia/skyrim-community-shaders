@@ -7,6 +7,7 @@
 #include "RenderGraph/FrameAnchorsHost.h"
 #include "RenderGraph/RenderGraphRuntime.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <initializer_list>
@@ -35,10 +36,7 @@ namespace RenderGraph::Frame::Recipes::Table
 
 	constexpr bool Has(const Names& a_names, std::string_view a_id)
 	{
-		for (const auto name : a_names)
-			if (!name.empty() && name == a_id)
-				return true;
-		return false;
+		return !a_id.empty() && std::ranges::contains(a_names, a_id);
 	}
 
 	struct Step
@@ -74,11 +72,8 @@ namespace RenderGraph::Frame::Recipes::Table
 	constexpr SegmentList Segments(std::initializer_list<Segment> a_segments)
 	{
 		SegmentList out{};
-		for (auto& segment : out)
-			segment = Segment::Count;
-		std::size_t i = 0;
-		for (const auto segment : a_segments)
-			out[i++] = segment;
+		out.fill(Segment::Count);
+		std::ranges::copy(a_segments, out.begin());
 		return out;
 	}
 
@@ -369,25 +364,16 @@ namespace RenderGraph::Frame::Recipes::Table
 		RenderGraph::Fatal("frame recipe", "a segment is no CS stage's");
 	}
 
-	/** @brief A bit per anchor. */
-	constexpr std::uint32_t StepAnchors(std::uint32_t a_segment)
+	/** @brief The anchors of the stage's steps, or of its whole steps only. A bit per anchor. */
+	constexpr std::uint32_t StepAnchors(std::uint32_t a_segment, bool a_wholeOnly = false)
 	{
 		std::uint32_t mask = 0;
 		for (const auto& step : CsStage(a_segment).steps)
-			if (step.anchor != Anchor::Count)
+			if (step.anchor != Anchor::Count && (step.whole || !a_wholeOnly))
 				mask |= 1u << static_cast<std::uint32_t>(step.anchor);
 		return mask;
 	}
-
-	/** @brief A bit per anchor. */
-	constexpr std::uint32_t WholeAnchors(std::uint32_t a_segment)
-	{
-		std::uint32_t mask = 0;
-		for (const auto& step : CsStage(a_segment).steps)
-			if (step.anchor != Anchor::Count && step.whole)
-				mask |= 1u << static_cast<std::uint32_t>(step.anchor);
-		return mask;
-	}
+	constexpr std::uint32_t WholeAnchors(std::uint32_t a_segment) { return StepAnchors(a_segment, true); }
 
 	/** @brief The host's epoch order: every stage's epochs, in frame order. */
 	constexpr std::array<Segment, static_cast<std::size_t>(Segment::Count)> Timeline()

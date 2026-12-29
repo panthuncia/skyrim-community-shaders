@@ -316,15 +316,6 @@ namespace FrameAnchors
 			return found != byId.end() ? found->second : kNone;
 		}
 
-		std::uint32_t WholeAnchorsOf(std::uint32_t a_declared)
-		{
-			std::uint32_t mask = 0;
-			for (std::uint32_t k = 0; k < declaredInfo[a_declared].stepCount; ++k)
-				if (declaredInfo[a_declared].steps[k].anchor != Anchor::Count && declaredInfo[a_declared].steps[k].whole)
-					mask |= 1u << static_cast<std::uint32_t>(declaredInfo[a_declared].steps[k].anchor);
-			return mask;
-		}
-
 		/** @brief The first step at an anchor, or kMaxSteps. */
 		std::uint32_t StepAt(std::uint32_t a_declared, Anchor a_anchor)
 		{
@@ -439,7 +430,7 @@ namespace FrameAnchors
 		std::uint32_t DeclaredOfAnchor(const State& a_state, std::uint32_t a_index)
 		{
 			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if (a_state.declaredEpochs[d] && (WholeAnchorsOf(d) >> a_index & 1u))
+				if (a_state.declaredEpochs[d] && (Table::WholeAnchors(d) >> a_index & 1u))
 					return d;
 			return kDeclared;
 		}
