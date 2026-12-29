@@ -71,12 +71,6 @@ namespace RenderGraph::Engine::Native::FreeSlice
 				count = (std::min)(count + 1, static_cast<std::uint32_t>(ms.size()));
 			}
 
-			void Reset()
-			{
-				count = 0;
-				next = 0;
-			}
-
 			/** @brief Their 20th percentile, or 0 for no prediction until 8 are known. */
 			double Low() const
 			{
@@ -181,6 +175,12 @@ namespace RenderGraph::Engine::Native::FreeSlice
 			}
 		}
 
+		void ResetIfAsked(State& a_state)
+		{
+			if (g_resetHistory.exchange(false, std::memory_order_acq_rel))
+				a_state.pace = a_state.presentWait = a_state.reflex = {};
+		}
+
 		double SlackTarget(double a_predictedMs)
 		{
 			return a_predictedMs < kNoSlackMs ? 0.0 : a_predictedMs - (std::max)(kMinMarginMs, kMarginShare * a_predictedMs);
@@ -274,11 +274,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		s.stopWhenReady = false;
 		s.items = 0;
 		s.bytes = 0;
-		if (g_resetHistory.exchange(false, std::memory_order_acq_rel)) {
-			s.pace.Reset();
-			s.presentWait.Reset();
-			s.reflex.Reset();
-		}
+		ResetIfAsked(s);
 
 		double target = 0.0;
 		switch (a_window) {
@@ -294,8 +290,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 			target = (std::max)(s.predictedMs - kLimiterMarginMs, 0.0);
 			break;
 		case Window::Unrouted:
-			s.predictedMs = kUnroutedMs;
-			target = kUnroutedMs;
+			s.predictedMs = target = kUnroutedMs;
 			break;
 		default:
 			s.predictedMs = 0.0;
@@ -479,11 +474,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 	{
 		if (!On() || g_consuming.test_and_set(std::memory_order_acquire))
 			return;
-		if (g_resetHistory.exchange(false, std::memory_order_acq_rel)) {
-			g_state.pace.Reset();
-			g_state.presentWait.Reset();
-			g_state.reflex.Reset();
-		}
+		ResetIfAsked(g_state);
 		if (auto* history = HistoryOf(g_state, a_window))
 			history->Add(0.0);
 		g_consuming.clear(std::memory_order_release);
