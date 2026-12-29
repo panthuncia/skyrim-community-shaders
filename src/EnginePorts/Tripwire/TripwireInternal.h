@@ -42,3 +42,10 @@ namespace RenderGraph::Engine::Tripwire
 		}
 	}
 }
+
+// The start of a handle's method: who called it, and the native services that answer it.
+#define TW_SITE_FROM(Name, Caller)                                                                             \
+	void* const twCaller = const_cast<void*>(Caller);                                                          \
+	[[maybe_unused]] const Detail::CallSite twSite{ static_cast<std::uint16_t>(Slot::Name), #Name, twCaller }; \
+	[[maybe_unused]] const NativeServices* const twNative = NativeOf(core)
+#define TW_SITE(Name) TW_SITE_FROM(Name, Detail::ThroughPatches(_ReturnAddress()))

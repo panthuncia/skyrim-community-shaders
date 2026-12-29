@@ -160,6 +160,15 @@ namespace RenderGraph::Engine::Tripwire
 			void* caller = nullptr;
 		};
 
+		/** @brief Records a call that nothing answers, and zeroes its outputs. */
+		template <class... Out>
+		HRESULT Fail(const HandleCore& a_core, const CallSite& a_site, Out*... a_outs)
+		{
+			a_core.Record(a_site.slot, a_site.method, a_site.caller, false, {});
+			(Zero(a_outs), ...);
+			return E_FAIL;
+		}
+
 		/** @brief One argument of a plugin's call, as its own device takes it. */
 		template <class T>
 		T* UnwrapAt(T* a_object, const CallSite& a_site)
