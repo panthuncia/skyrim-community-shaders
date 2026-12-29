@@ -196,25 +196,17 @@ namespace RenderGraph::Engine::Targets
 		std::string SizeDifferences(const ScreenSizes& a_sizes, const SetState::SizeSettings& a_settings, const ProbeSet& a_made, const ProbeSet& a_first, const Extent2D& a_screen)
 		{
 			std::string differences;
-			const auto note = [&](const std::string& a_name, const Extent2D& a_port, const Extent2D& a_engine) {
-				differences += fmt::format("{}{} {}x{} (the engine's {}x{})", differences.empty() ? "" : ", ", a_name, a_port.width, a_port.height, a_engine.width, a_engine.height);
+			const auto compare = [&](const std::string& a_name, const SizeRule& a_rule, const Extent2D& a_port,
+									 const Extent2D& a_engine, const Extent2D& a_atFirst, bool a_byScreen) {
+				if (a_rule.Estimated())
+					return;
+				if (a_engine.width ? (a_port.width ? !(a_port == a_engine) : !(a_engine == a_atFirst)) : a_port.width && a_byScreen)
+					differences += fmt::format("{}{} {}x{} (the engine's {}x{})", differences.empty() ? "" : ", ", a_name, a_port.width, a_port.height, a_engine.width, a_engine.height);
 			};
-			for (std::uint32_t i = 0; i < kColourSlots; ++i) {
-				const auto& port = a_sizes.colours[i];
-				const auto& engine = a_made.colours[i];
-				if (a_settings.colourRules[i].Estimated())
-					continue;
-				if (engine.width ? (port.width ? !(port == engine) : !(engine == a_first.colours[i])) : port.width && MadeByScreen(i))
-					note(ColourName(i), port, engine);
-			}
-			for (std::uint32_t i = 0; i < kDepthSlots; ++i) {
-				const auto& port = a_sizes.depths[i];
-				const auto& engine = a_made.depths[i];
-				if (a_settings.depthRules[i].Estimated())
-					continue;
-				if (engine.width && (port.width ? !(port == engine) : !(engine == a_first.depths[i])))
-					note(DepthName(i), port, engine);
-			}
+			for (std::uint32_t i = 0; i < kColourSlots; ++i)
+				compare(ColourName(i), a_settings.colourRules[i], a_sizes.colours[i], a_made.colours[i], a_first.colours[i], MadeByScreen(i));
+			for (std::uint32_t i = 0; i < kDepthSlots; ++i)
+				compare(DepthName(i), a_settings.depthRules[i], a_sizes.depths[i], a_made.depths[i], a_first.depths[i], false);
 			return differences.empty() ? std::string{} : fmt::format("at {}x{}: {}", a_screen.width, a_screen.height, differences);
 		}
 	}
@@ -349,10 +341,15 @@ namespace RenderGraph::Engine::Targets
 		return true;
 	}
 
+	/** @brief a_size * a_to / a_from, rounded up. */
+	static std::uint32_t ScaleSide(std::uint32_t a_size, std::uint32_t a_from, std::uint32_t a_to)
+	{
+		return static_cast<std::uint32_t>((static_cast<std::uint64_t>(a_size) * a_to + a_from - 1) / a_from);
+	}
+
 	ShapeTable WorldShapes(const ShapeTable& a_recorded, std::array<std::uint32_t, 2> a_display, std::array<std::uint32_t, 2> a_render)
 	{
-		if (!a_render[0] || !a_render[1] || !a_display[0] || !a_display[1] ||
-			(a_render[0] == a_display[0] && a_render[1] == a_display[1]))
+		if (!a_render[0] || !a_render[1] || !a_display[0] || !a_display[1] || a_render == a_display)
 			return a_recorded;
 		// The targets the world passes draw or sample before the upscale. Their sizes are the engine's own for a screen of the render size, so the half,
 		// quarter and reflection targets keep their proportions.
@@ -373,10 +370,6 @@ namespace RenderGraph::Engine::Targets
 		auto table = a_recorded;
 		// A target made at the engine's own size for the display takes its size for the render size. One CS or another plugin sized otherwise (the
 		// G-buffer's full-size _DOWNSCALED targets) scales with the screen, rounded up.
-		const auto scale = [](std::uint32_t a_size, std::uint32_t a_from, std::uint32_t a_to) {
-			const auto scaled = (static_cast<std::uint64_t>(a_size) * a_to + a_from - 1) / a_from;
-			return static_cast<std::uint32_t>((std::max<std::uint64_t>)(scaled, 1));
-		};
 		const auto resize = [&](Shape& a_shape, const Extent2D& a_stock, const Extent2D& a_size) {
 			if (!a_shape.width)
 				return;
@@ -385,8 +378,8 @@ namespace RenderGraph::Engine::Targets
 				a_shape.height = a_size.height;
 				return;
 			}
-			a_shape.width = scale(a_shape.width, a_display[0], a_render[0]);
-			a_shape.height = scale(a_shape.height, a_display[1], a_render[1]);
+			a_shape.width = (std::max)(ScaleSide(a_shape.width, a_display[0], a_render[0]), 1u);
+			a_shape.height = (std::max)(ScaleSide(a_shape.height, a_display[1], a_render[1]), 1u);
 		};
 		for (const auto i : kWorldColours)
 			resize(table.colours[i], atDisplay.colours[i], atRender.colours[i]);
@@ -412,9 +405,6 @@ namespace RenderGraph::Engine::Targets
 		const std::uint32_t longest = (std::max)(w, h);
 		if (longest >= kLongest)
 			return { w, h };
-		const auto scale = [&](std::uint32_t a_side) {
-			return static_cast<std::uint32_t>((static_cast<std::uint64_t>(a_side) * kLongest + longest - 1) / longest);
-		};
-		return { scale(w), scale(h) };
+		return { ScaleSide(w, longest, kLongest), ScaleSide(h, longest, kLongest) };
 	}
 }
