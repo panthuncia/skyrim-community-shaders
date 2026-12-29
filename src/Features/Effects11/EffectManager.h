@@ -87,11 +87,8 @@ public:
 	uint32_t frameCount = 0;
 
 	void UpdateCommonData();
-	/**
-	 * @brief The time-of-day factors (timeOfDay1, timeOfDay2, eNightDayFactor, eInteriorFactor) for a snapshot's sky. Any thread:
-	 * native's game side computes its own from the snapshot it last built.
-	 */
-	void TimeOfDayInto(const Effects11::Block& a_frame, bool a_interior, CommonVariableData& a_out) const;
+	/** @brief Sets commonData's time-of-day factors for a snapshot's sky. Any thread: the game side computes its own (Effects11::GameFactors). */
+	void TimeOfDayInto(const Effects11::Block& frame, bool interior, CommonVariableData& commonData) const;
 
 	struct SettingIDs
 	{
