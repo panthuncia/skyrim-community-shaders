@@ -33,14 +33,7 @@ namespace DCLF::Features::Water::WaterScene
 		constexpr std::uint32_t kVsVariables = static_cast<std::uint32_t>(Port::VsVariable::Count);
 		constexpr std::uint32_t kPsVariables = static_cast<std::uint32_t>(Port::PsVariable::Count);
 
-		// The slots SetupMaterial (SE 100604) binds the material's textures to.
-		constexpr std::uint16_t kStaticReflection = kMaterialStaticReflection;  // t3, unless the material's +0x17D byte picks the global cube
-		constexpr std::uint16_t kNormal1 = kMaterialNormal1;                    // t4
-		constexpr std::uint16_t kNormal2 = kMaterialNormal2;                    // t5
-		constexpr std::uint16_t kNormal3 = kMaterialNormal3;                    // t6
-		constexpr std::uint16_t kFlowNormals = kMaterialFlowNormals;            // t9, with the Flowmap bit
 		constexpr std::uint16_t kGlobalCubeByte = 0x17D;
-		constexpr std::span<const std::uint16_t> kTextureFields = kMaterialTextureFields;
 		constexpr std::uint32_t kWrap = 3;         // SetupMaterial's address mode for the normal maps
 		constexpr std::uint32_t kAnisotropic = 3;  // and filter mode
 		constexpr std::uint32_t kBilinear = 1;     // the cube's filter mode, with address mode 0
@@ -51,21 +44,21 @@ namespace DCLF::Features::Water::WaterScene
 			std::vector<std::pair<std::uint32_t, std::uint32_t>> sized;
 			std::vector<std::string_view> names;
 			std::uint64_t groups[3]{};
-			std::uint32_t first[3]{ ~0u, ~0u, ~0u };
+			std::uint32_t first[3]{};
 			std::uint8_t firstRow[3]{ 0xFF, 0xFF, 0xFF };
+			StageLayout layout;
 		};
 
 		template <class Variable>
-		StageSpace MakeSpace(std::uint32_t a_count, std::string_view (*a_name)(Variable))
+		StageSpace MakeSpace(std::uint32_t a_count)
 		{
 			StageSpace space;
 			for (std::uint32_t i = 0; i < a_count; ++i) {
-				const auto variable = static_cast<Variable>(i);
-				const auto place = Port::PlacementOf(variable);
-				space.names.push_back(a_name(variable));
+				const auto& place = Port::PlacementOf(static_cast<Variable>(i));
+				space.names.push_back(place.name);
 				if (place.rows > 1)
 					space.sized.emplace_back(i, place.rows * 4u);
-				if (!place.present || place.group > 2)
+				if (!place.present)
 					continue;
 				space.groups[place.group] |= 1ull << i;
 				if (place.row < space.firstRow[place.group]) {
@@ -73,34 +66,20 @@ namespace DCLF::Features::Water::WaterScene
 					space.first[place.group] = i;
 				}
 			}
-			for (auto& first : space.first)
-				if (first == ~0u)
-					first = 0;
+			space.layout = MakeStageLayout(a_count, space.sized, {});
 			return space;
 		}
 
 		const StageSpace& VsSpace()
 		{
-			static const StageSpace space = MakeSpace<Port::VsVariable>(kVsVariables, &Port::VsName);
+			static const StageSpace space = MakeSpace<Port::VsVariable>(kVsVariables);
 			return space;
 		}
 
 		const StageSpace& PsSpace()
 		{
-			static const StageSpace space = MakeSpace<Port::PsVariable>(kPsVariables, &Port::PsName);
+			static const StageSpace space = MakeSpace<Port::PsVariable>(kPsVariables);
 			return space;
-		}
-
-		const StageLayout& VsLayout()
-		{
-			static const StageLayout layout = MakeStageLayout(kVsVariables, VsSpace().sized, {});
-			return layout;
-		}
-
-		const StageLayout& PsLayout()
-		{
-			static const StageLayout layout = MakeStageLayout(kPsVariables, PsSpace().sized, {});
-			return layout;
 		}
 
 		Api::ClassifyInputId lightLimitFix;  // install
@@ -108,14 +87,7 @@ namespace DCLF::Features::Water::WaterScene
 		/** @brief Nothing of the camera, no fog, unit water lighting. */
 		const Port::FrameInputs& NeutralFrame()
 		{
-			static const Port::FrameInputs frame = [] {
-				Port::FrameInputs f;
-				f.invFrameBufferRange = 1.0f;
-				f.waterLighting = { 1.0f, 1.0f, 1.0f, 1.0f };
-				f.renderWidth = 1;
-				f.renderHeight = 1;
-				return f;
-			}();
+			static const Port::FrameInputs frame{ .invFrameBufferRange = 1.0f, .renderWidth = 1, .renderHeight = 1, .waterLighting = { 1.0f, 1.0f, 1.0f, 1.0f } };
 			return frame;
 		}
 
@@ -126,7 +98,7 @@ namespace DCLF::Features::Water::WaterScene
 			a_capture.feature = kFeatureCaptured | (flags & kFeatureFlagsMask);
 			// The global cube is read as a frame texture.
 			if (const auto* material = reinterpret_cast<const std::byte*>(a_capture.material);
-				!material || *reinterpret_cast<const std::uint8_t*>(material + kGlobalCubeByte) || !*reinterpret_cast<void* const*>(material + kStaticReflection))
+				!material || *reinterpret_cast<const std::uint8_t*>(material + kGlobalCubeByte) || !*reinterpret_cast<void* const*>(material + kMaterialStaticReflection))
 				a_capture.feature |= kFeatureGlobalCube;
 			a_capture.emissive = nullptr;
 			auto& values = a_capture.values;
@@ -204,7 +176,7 @@ namespace DCLF::Features::Water::WaterScene
 		void WriteRows(const std::array<Port::Row, N>& a_rows, std::uint32_t a_count, const StageLayout& a_layout, float* a_out)
 		{
 			for (std::uint32_t i = 0; i < a_count; ++i) {
-				const auto place = Port::PlacementOf(static_cast<Variable>(i));
+				const auto& place = Port::PlacementOf(static_cast<Variable>(i));
 				if (!place.present || place.group != 1)
 					continue;
 				for (std::uint32_t r = 0; r < place.rows && place.row + r < N; ++r) {
@@ -223,13 +195,13 @@ namespace DCLF::Features::Water::WaterScene
 			a_port.ResetRecord(kMaterialKindWater);
 			const auto bytes = a_port.At<std::array<std::byte, Port::kMaterialBytes>>(0);
 			const Port::MaterialRow rows = Port::EvaluateMaterial(Port::MaterialBytes(bytes), NeutralFrame());
-			WriteRows<Port::VsVariable>(rows.vs, kVsVariables, VsLayout(), a_port.VSFloats());
-			WriteRows<Port::PsVariable>(rows.ps, kPsVariables, PsLayout(), a_port.PSFloats());
+			WriteRows<Port::VsVariable>(rows.vs, kVsVariables, VsSpace().layout, a_port.VSFloats());
+			WriteRows<Port::PsVariable>(rows.ps, kPsVariables, PsSpace().layout, a_port.PSFloats());
 
 			// t1, t2, t7, t8 and the global cube at t3 are frame textures.
 			const std::uint32_t pass = a_port.passDescriptor;
-			if (!a_port.At<std::uint8_t>(kGlobalCubeByte) && a_port.HasTexture(kStaticReflection)) {
-				a_port.BindTexture(3, a_port.View(kStaticReflection), 0);
+			if (!a_port.At<std::uint8_t>(kGlobalCubeByte) && a_port.HasTexture(kMaterialStaticReflection)) {
+				a_port.BindTexture(3, a_port.View(kMaterialStaticReflection), 0);
 				a_port.SetFilterMode(3, kBilinear);
 			}
 			const auto bindNormal = [&](std::uint32_t a_slot, std::uint16_t a_field) {
@@ -251,16 +223,15 @@ namespace DCLF::Features::Water::WaterScene
 			const bool flowmap = (pass & Port::Flag::kFlowmap) != 0;
 			if (flowmap) {
 				a_port.SetSamplerModes(8, kWrap, 0);
-				bindNormal(9, kFlowNormals);
-				bindNormal(4, kNormal1);
+				bindNormal(9, kMaterialFlowNormals);
 			}
+			bindNormal(4, kMaterialNormal1);
 			// A flowmap without BlendNormals binds only t4 for the surface, underwater and LOD techniques.
 			const std::uint32_t technique = Port::TechniqueOf(pass);
 			const bool onlyFirst = flowmap && !(pass & Port::Flag::kBlendNormals) && (technique == 0 || technique >= 8);
 			if (!onlyFirst) {
-				bindNormal(4, kNormal1);
-				bindNormal(5, kNormal2);
-				bindNormal(6, kNormal3);
+				bindNormal(5, kMaterialNormal2);
+				bindNormal(6, kMaterialNormal3);
 			}
 			return true;
 		}
@@ -365,7 +336,7 @@ namespace DCLF::Features::Water::WaterScene
 			.propertyRtti = []() -> const void* { return REL::Relocation<const RE::NiRTTI*>{ RE::BSWaterShaderProperty::Ni_RTTI }.get(); },
 			.materialVtable = []() -> const void* { return reinterpret_cast<const void*>(RE::VTABLE_BSWaterShaderMaterial[0].address()); },
 			.materialBytes = static_cast<std::uint32_t>(Port::kMaterialBytes),
-			.textureFields = kTextureFields,
+			.textureFields = kMaterialTextureFields,
 			.vs = { .variables = kVsVariables, .sized = vs.sized, .groups = { vs.groups[0], vs.groups[1], vs.groups[2] }, .first = { vs.first[0], vs.first[1], vs.first[2] }, .names = vs.names },
 			.ps = { .variables = kPsVariables, .sized = ps.sized, .groups = { ps.groups[0], ps.groups[1], ps.groups[2] }, .first = { ps.first[0], ps.first[1], ps.first[2] }, .names = ps.names },
 			.rules = { .passEnumBase = Port::kSurfacePassBase, .cubeSlots = 1u << 3, .techniqueRows = false, .rawPermutation = true, .signatureComponents = false },

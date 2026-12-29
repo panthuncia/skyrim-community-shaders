@@ -48,11 +48,12 @@ namespace DCLF::Features::Water::WaterScene
 	inline constexpr std::size_t kValuePlane = 0;    // 4 floats: the property's plane (+0xA0), normal and constant
 	inline constexpr std::size_t kValueOffsets = 4;  // 4 ints as float bits: cellX, cellY, flowX, flowY (+0x90..+0x9C)
 
-	inline constexpr std::uint16_t kMaterialStaticReflection = 0x38;
-	inline constexpr std::uint16_t kMaterialNormal1 = 0x40;
-	inline constexpr std::uint16_t kMaterialNormal2 = 0x48;
-	inline constexpr std::uint16_t kMaterialNormal3 = 0x50;
-	inline constexpr std::uint16_t kMaterialFlowNormals = 0x58;
+	// BSWaterShaderMaterial's textures, and the slots SetupMaterial (SE 100604) binds them to.
+	inline constexpr std::uint16_t kMaterialStaticReflection = 0x38;  // t3, unless the material's +0x17D byte picks the global cube
+	inline constexpr std::uint16_t kMaterialNormal1 = 0x40;           // t4
+	inline constexpr std::uint16_t kMaterialNormal2 = 0x48;           // t5
+	inline constexpr std::uint16_t kMaterialNormal3 = 0x50;           // t6
+	inline constexpr std::uint16_t kMaterialFlowNormals = 0x58;       // t9, with the Flowmap bit
 	inline constexpr std::uint16_t kMaterialTextureFields[] = { kMaterialStaticReflection, kMaterialNormal1, kMaterialNormal2, kMaterialNormal3, kMaterialFlowNormals };
 
 	/** @brief What SetupGeometry reads of the property. The shader applies the frame's flowmap values and Unified Water's rewrite. */
