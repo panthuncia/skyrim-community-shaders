@@ -1206,10 +1206,6 @@ namespace Testing
 					a_error = "not 1 or 0";
 					return false;
 				}
-				if (!Snapshot::FrameCamera::Owned()) {
-					a_error = "the frame camera is still the engine's";
-					return false;
-				}
 				Snapshot::FrameCamera::Pin(a_arg == "1");
 				return true;
 			});

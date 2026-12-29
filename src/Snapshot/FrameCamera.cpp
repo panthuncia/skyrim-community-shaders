@@ -147,28 +147,19 @@ namespace Snapshot::FrameCamera
 		transposed(4, proj);
 		transposed(8, viewProj);
 		transposed(12, a_viewProj);  // CameraViewProjUnjittered
-		if (a_previous)
-			transposed(16, a_previous->viewProjUnjittered);
-		else
-			std::memset(a_out + 16 * 4, 0, 4 * 4 * sizeof(float));
+		transposed(16, a_previous ? a_previous->viewProjUnjittered : std::array<float, 16>{});
 		// The engine writes the unjittered inverse to c20, before the projection. c36 has the jittered projection's inverse.
 		transposed(20, Inverse(a_proj));
 		transposed(24, a_proj);
 		transposed(28, Inverse(a_view));
 		transposed(32, Inverse(viewProj));
 		transposed(36, Inverse(proj));
-		a_out[160] = a_eye.x;
-		a_out[161] = a_eye.y;
-		a_out[162] = a_eye.z;
-		a_out[163] = 0.0f;
-		if (a_previous) {
-			a_out[164] = a_previous->eye.x;
-			a_out[165] = a_previous->eye.y;
-			a_out[166] = a_previous->eye.z;
-		} else {
-			a_out[164] = a_out[165] = a_out[166] = 0.0f;
-		}
-		a_out[167] = 0.0f;
+		const auto storeEye = [&](std::uint32_t a_register, const RE::NiPoint3& a_position) {
+			const float row[4] = { a_position.x, a_position.y, a_position.z, 0.0f };
+			std::memcpy(a_out + a_register * 4, row, sizeof(row));
+		};
+		storeEye(40, a_eye);
+		storeEye(41, a_previous ? a_previous->eye : RE::NiPoint3{});
 	}
 
 	void WriteFullSizeRatios(float a_clampOffset, float* a_out)
@@ -368,26 +359,16 @@ namespace Snapshot::FrameCamera
 				if (angle <= CameraLatency::LateLook::kMaxGameTurnBlend && angle > 1e-7)
 					a_view.rotation = CameraLatency::LateLook::Turn(a_view.rotation, static_cast<float>(-behind[0]), static_cast<float>(-behind[1]));
 			}
-			switch (now.mode) {
-			case CameraMode::ThirdPerson:
-				if (blended.hasPivot && now.hasPivot) {
-					// The offset is in the camera's space, so the boom keeps its length and the camera stays behind the player however the view turned.
-					a_pivot = blended.pivot;
-					a_hasPivot = true;
-					a_view.position = a_pivot + a_view.rotation * blended.offset;
-					break;
-				}
-				a_view.position = blended.position;
-				break;
-			case CameraMode::FirstPerson:
-				a_view.position = blended.position;
-				if (blended.hasFirstPersonEye)
-					a_firstPersonOffset = blended.firstPersonOffset;
-				break;
-			case CameraMode::Locked:
-				a_view.position = blended.position;
+			a_view.position = blended.position;
+			if (now.mode == CameraMode::ThirdPerson && blended.hasPivot && now.hasPivot) {
+				// The offset is in the camera's space, so the boom keeps its length and the camera stays behind the player however the view turned.
+				a_pivot = blended.pivot;
+				a_hasPivot = true;
+				a_view.position = a_pivot + a_view.rotation * blended.offset;
+			} else if (now.mode == CameraMode::FirstPerson && blended.hasFirstPersonEye) {
+				a_firstPersonOffset = blended.firstPersonOffset;
+			} else if (now.mode == CameraMode::Locked) {
 				a_view.rotation = blended.rotation;
-				break;
 			}
 			RE::NiTransform world;
 			world.rotate = a_view.rotation;
@@ -448,14 +429,14 @@ namespace Snapshot::FrameCamera
 			// body turns by the difference about the pivot the camera orbits.
 			if (const auto* look = snapshot->Block<CameraLatency::LateLook::LookCamera>();
 				!a_render.pinned && look && look->follows && look->thirdPerson && !look->freeRotation && !look->mounted && !historyBreak &&
-				GameCameraAccess::Sample(*snapshot).mode == CameraMode::ThirdPerson && (hasPivot || look->orbit)) {
+				sample.mode == CameraMode::ThirdPerson && (hasPivot || look->orbit)) {
 				a_render.bodyTurn.valid = true;
 				a_render.bodyTurn.yaw = WrapAngle(Util::CameraAngles::Heading(a_drawn.rotation.entry) - blendedHeading);
 				a_render.bodyTurn.pivot = hasPivot ? pivot : RE::NiPoint3{ look->pivot[0], look->pivot[1], look->pivot[2] };
 			}
 			if (StallProbe::On()) {
 				StallProbe::OnDrawnCamera(a_drawn.rotation, a_drawn.position);
-				if (const auto& sample = GameCameraAccess::Sample(*snapshot); sample.hasPivot) {
+				if (sample.hasPivot) {
 					StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::CameraPivot, hasPivot ? pivot : sample.pivot);
 					StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::CameraPivotNewest, sample.pivot);
 					StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::CameraEyeNewest, sample.view.position);
@@ -594,11 +575,9 @@ namespace Snapshot::FrameCamera
 
 	std::array<float, 16> RowMajor(const void* a_blockMatrix)
 	{
-		const auto* m = static_cast<const float*>(a_blockMatrix);
-		std::array<float, 16> out;
-		for (std::uint32_t r = 0; r < 4; ++r)
-			for (std::uint32_t c = 0; c < 4; ++c)
-				out[r * 4 + c] = m[c * 4 + r];
+		std::array<float, 16> m, out;
+		std::memcpy(m.data(), a_blockMatrix, sizeof(m));
+		StoreTransposed(m, out.data());
 		return out;
 	}
 

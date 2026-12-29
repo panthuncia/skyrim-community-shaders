@@ -42,9 +42,6 @@ namespace Snapshot::FrameCamera
 	/** @brief Builds the frame's camera once its jitter is decided (Main::UpdateJitter). a_jitter is in clip units. Render owner. */
 	void BeginRender(std::array<float, 2> a_jitter);
 
-	/** @brief Whether the render side builds the frame camera itself. It always does. */
-	constexpr bool Owned() { return true; }
-
 	/** @brief The main view's per-frame block, jittered, which the world passes draw with. Render owner. */
 	const globals::FrameBufferCache& Main();
 
