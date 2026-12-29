@@ -463,7 +463,7 @@ namespace SceneRenderer::SceneCapture
 	const RE::NiAVObject* WorldRoot();
 	/** @brief Under Main::WorldRootNode, or under a root in a portal graph's always-render list. */
 	bool InWorld(const RE::NiAVObject* a_object);
-	/** @brief The parentless roots InWorld also counts. Written on the game thread, read lock-free inside a SceneTracker::SetRead. */
+	/** @brief The parentless roots InWorld also counts. Game thread. */
 	void SetDrawnRoots(std::vector<const void*> a_roots);
 	/**
 	 * @brief An attach's capture. The ancestors are held but not recorded: the mirror has them, and CaptureChildEdit says where the subtree

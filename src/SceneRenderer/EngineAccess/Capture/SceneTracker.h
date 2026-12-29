@@ -13,6 +13,20 @@
 
 namespace SceneRenderer
 {
+	/** @brief An immutable sorted set of keys that the game thread replaces and the hooks read lock-free on any thread. */
+	class PublishedSet
+	{
+	public:
+		/** @brief Game thread. */
+		void Publish(std::vector<const void*> a_keys);
+		/** @brief Any thread. Whether either key is in the set, which never holds null. */
+		bool Has(const void* a_key, const void* a_other = nullptr) const;
+
+	private:
+		std::atomic<const std::vector<const void*>*> shown{ nullptr };
+		std::unique_ptr<const std::vector<const void*>> current;  // game thread
+	};
+
 	/**
 	 * @brief The scene's event stack: attaches, detaches, hook value updates and channel events, from any thread. One lock-free stack, so they
 	 * apply in push order, a plain detach after its wait (PushHeldDetaches). A detach names only its root, and the scene pass finds what was
@@ -124,11 +138,6 @@ namespace SceneRenderer
 		static std::uint64_t CategoryEdits();
 		/** @brief Game thread, in the game half, once a frame. Frees replaced sets no reader holds. */
 		static void RetireCategoryNodes();
-
-		/** @brief Any thread. Held from before a load of a published set to after its last use, so a replaced set outlives its readers. */
-		using SetRead = org::async::ReaderEpochs::Pin;
-		/** @brief Game thread, after the replacement's seq_cst store. */
-		static void RetireSet(std::unique_ptr<const std::vector<const void*>> a_set);
 
 		/** @brief Game thread, in the game half. The unheld roots' owner, whose child edits count UnheldEdits instead of CategoryEdits. */
 		static void WatchUnheldOwner(const RE::NiAVObject* a_owner);

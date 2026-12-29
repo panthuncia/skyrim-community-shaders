@@ -589,20 +589,12 @@ namespace SceneRenderer::SceneCapture
 
 	namespace
 	{
-		// An immutable sorted set InWorld reads lock-free inside a SetRead, retired through SceneTracker::RetireSet.
-		std::atomic<const std::vector<const void*>*> drawnRoots{ nullptr };
-		std::unique_ptr<const std::vector<const void*>> drawnRootsCurrent;  // game thread
+		PublishedSet drawnRoots;
 	}
 
 	void SetDrawnRoots(std::vector<const void*> a_roots)
 	{
-		std::ranges::sort(a_roots);
-		if (drawnRootsCurrent ? *drawnRootsCurrent == a_roots : a_roots.empty())
-			return;
-		auto set = std::make_unique<const std::vector<const void*>>(std::move(a_roots));
-		drawnRoots.store(set.get(), std::memory_order_seq_cst);
-		SceneTracker::RetireSet(std::move(drawnRootsCurrent));
-		drawnRootsCurrent = std::move(set);
+		drawnRoots.Publish(std::move(a_roots));
 	}
 
 	const RE::NiAVObject* WorldRoot()
@@ -628,11 +620,7 @@ namespace SceneRenderer::SceneCapture
 		// A portal graph's parentless root: listed by the always-render writers' events, or by the category capture.
 		if (!top || top->parent)
 			return false;
-		if (AlwaysRender::Listed(top) || GeometryRoots::Listed(top))
-			return true;
-		const SceneTracker::SetRead read;
-		const auto* roots = drawnRoots.load(std::memory_order_seq_cst);
-		return roots && std::ranges::binary_search(*roots, static_cast<const void*>(top));
+		return AlwaysRender::Listed(top) || GeometryRoots::Listed(top) || drawnRoots.Has(top);
 	}
 
 	std::unique_ptr<Records> CaptureAttached(const RE::NiAVObject& a_root, bool a_loaded)

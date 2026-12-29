@@ -149,17 +149,36 @@ namespace SceneRenderer
 			return false;
 		}
 
-		// An immutable sorted set the hooks read lock-free inside a SetRead. The game thread frees a replaced set once no SetRead can have it.
-		std::atomic<const std::vector<const void*>*> categoryNodes{ nullptr };
-		// Read and retired like categoryNodes.
-		std::atomic<const std::vector<const void*>*> subtreeMembers{ nullptr };
-		std::unique_ptr<const std::vector<const void*>> subtreeCurrent;
+		PublishedSet categoryNodes;
+		PublishedSet subtreeMembers;
+		org::async::Retired<std::unique_ptr<const std::vector<const void*>>> retiredSets;  // game thread: replaced, maybe still read
 		std::atomic<std::uint64_t> categoryEdits{ 0 };
-		std::unique_ptr<const std::vector<const void*>> categoryCurrent;                       // game thread
-		org::async::Retired<std::unique_ptr<const std::vector<const void*>>> categoryRetired;  // game thread: replaced, maybe still read
 		// Compared by the hooks, never dereferenced.
 		std::atomic<const RE::NiAVObject*> unheldOwner{ nullptr };
 		std::atomic<std::uint64_t> unheldEdits{ 0 };
+	}
+
+	void PublishedSet::Publish(std::vector<const void*> a_keys)
+	{
+		std::erase(a_keys, nullptr);
+		std::ranges::sort(a_keys);
+		a_keys.erase(std::unique(a_keys.begin(), a_keys.end()), a_keys.end());
+		if (current ? *current == a_keys : a_keys.empty())
+			return;
+		auto set = std::make_unique<const std::vector<const void*>>(std::move(a_keys));
+		shown.store(set.get(), std::memory_order_seq_cst);
+		// The seq_cst store comes before this epoch, so a reader pinned at it or later loads the replacement.
+		if (current)
+			retiredSets.Add(org::async::ReaderEpochs::Advance(), std::move(current));
+		current = std::move(set);
+	}
+
+	bool PublishedSet::Has(const void* a_key, const void* a_other) const
+	{
+		// From before the load to after the last use, so a replaced set outlives its readers.
+		const org::async::ReaderEpochs::Pin pin;
+		const auto* set = shown.load(std::memory_order_seq_cst);
+		return set && (std::ranges::binary_search(*set, a_key) || (a_other && std::ranges::binary_search(*set, a_other)));
 	}
 
 	SceneTracker& SceneTracker::Get()
@@ -472,20 +491,10 @@ namespace SceneRenderer
 			EndPartitionWatches(*geometry);
 		if (a_update.leaf)
 			EndPartitionWatches(*a_update.leaf);
-		if (a_update.hiddenSite != ~0u)
-			if (watchedRoot.load(std::memory_order_acquire))
-				if (const auto* record = std::get_if<SceneCapture::NodeRecord>(&a_update.record)) {
-					// The stored object may be under construction with no parent yet.
-					const auto* node = static_cast<const RE::NiAVObject*>(record->key);
-					bool member = false;
-					{
-						const SetRead read;
-						const auto* members = subtreeMembers.load(std::memory_order_seq_cst);
-						member = node && members && std::ranges::binary_search(*members, static_cast<const void*>(node));
-					}
-					if (member)
-						SubtreeEvents().Push(SubtreeEvent{ node, (record->flags & 1u) ? SubtreeEvent::Kind::Hidden : SubtreeEvent::Kind::Shown });
-				}
+		if (a_update.hiddenSite != ~0u && watchedRoot.load(std::memory_order_acquire))
+			// The stored object may be under construction with no parent yet.
+			if (const auto* record = std::get_if<SceneCapture::NodeRecord>(&a_update.record); record && subtreeMembers.Has(record->key))
+				SubtreeEvents().Push(SubtreeEvent{ static_cast<const RE::NiAVObject*>(record->key), (record->flags & 1u) ? SubtreeEvent::Kind::Hidden : SubtreeEvent::Kind::Shown });
 		ScenePublish::NoteUpdate(a_update);
 		auto* event = new Event{};
 		event->type = EventType::Updated;
@@ -525,16 +534,11 @@ namespace SceneRenderer
 		const bool unheld = owner && a_parent == owner;
 		if (unheld)
 			unheldEdits.fetch_add(1, std::memory_order_release);
-		{
-			const SetRead read;
-			if (const auto* set = categoryNodes.load(std::memory_order_seq_cst))
-				if (std::ranges::binary_search(*set, static_cast<const void*>(a_child)) ||
-					(!unheld && a_parent && std::ranges::binary_search(*set, static_cast<const void*>(a_parent)))) {
-					if (a_categoryEdit)
-						*a_categoryEdit = true;
-					else
-						categoryEdits.fetch_add(1, std::memory_order_release);
-				}
+		if (categoryNodes.Has(a_child, unheld ? nullptr : a_parent)) {
+			if (a_categoryEdit)
+				*a_categoryEdit = true;
+			else
+				CountCategoryEdit();
 		}
 		return unheld;
 	}
@@ -546,14 +550,7 @@ namespace SceneRenderer
 
 	void SceneTracker::WatchSubtreeMembers(std::vector<const void*> a_members)
 	{
-		std::erase(a_members, nullptr);
-		std::ranges::sort(a_members);
-		if (subtreeCurrent && *subtreeCurrent == a_members)
-			return;
-		auto set = std::make_unique<const std::vector<const void*>>(std::move(a_members));
-		subtreeMembers.store(set.get(), std::memory_order_seq_cst);
-		RetireSet(std::move(subtreeCurrent));
-		subtreeCurrent = std::move(set);
+		subtreeMembers.Publish(std::move(a_members));
 	}
 
 	PushStack<SceneTracker::SubtreeEvent>& SceneTracker::SubtreeEvents()
@@ -564,15 +561,7 @@ namespace SceneRenderer
 
 	void SceneTracker::WatchCategoryNodes(std::vector<const void*> a_nodes)
 	{
-		std::erase(a_nodes, nullptr);
-		std::ranges::sort(a_nodes);
-		a_nodes.erase(std::unique(a_nodes.begin(), a_nodes.end()), a_nodes.end());
-		if (categoryCurrent && *categoryCurrent == a_nodes)
-			return;
-		auto set = std::make_unique<const std::vector<const void*>>(std::move(a_nodes));
-		categoryNodes.store(set.get(), std::memory_order_seq_cst);
-		RetireSet(std::move(categoryCurrent));
-		categoryCurrent = std::move(set);
+		categoryNodes.Publish(std::move(a_nodes));
 	}
 
 	std::uint64_t SceneTracker::CategoryEdits()
@@ -582,15 +571,9 @@ namespace SceneRenderer
 
 	void SceneTracker::RetireCategoryNodes()
 	{
-		categoryRetired.Collect([](std::unique_ptr<const std::vector<const void*>>&&) {});
+		retiredSets.Collect([](std::unique_ptr<const std::vector<const void*>>&&) {});
 	}
 
-	void SceneTracker::RetireSet(std::unique_ptr<const std::vector<const void*>> a_set)
-	{
-		// The replacement's seq_cst store comes before this epoch, so a SetRead pinned at it or later loads the replacement.
-		if (a_set)
-			categoryRetired.Add(org::async::ReaderEpochs::Advance(), std::move(a_set));
-	}
 
 	void SceneTracker::WatchUnheldOwner(const RE::NiAVObject* a_owner)
 	{
