@@ -8,13 +8,9 @@
 #include "Vram/BlockTrim.h"
 #include "Vram/Target.h"
 
-#include <OpenRenderGraph/Host/GraphHostClass.h>
-#include <OpenRenderGraph/Runtime.h>
 #include <Render/Capture/CommandLog.h>
 #include <Render/FrameArena.h>
-#include <Render/RenderGraph/RenderGraphTypes.h>
 #include <Render/Runtime/IStatisticsService.h>
-#include <Render/Runtime/IUploadService.h>
 
 std::shared_ptr<rhi::TimelinePtr> RenderGraphRuntime::FrameWaitTimeline() const
 {

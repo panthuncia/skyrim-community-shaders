@@ -5,13 +5,7 @@
 
 #include <OpenRenderGraph/DeviceMemory.h>
 #include <OpenRenderGraph/GpuLedger.h>
-#include <OpenRenderGraph/Runtime.h>
 #include <Resources/MemoryGroup.h>
-#include <Resources/RangePool.h>
-
-#include <array>
-#include <chrono>
-#include <mutex>
 
 namespace
 {

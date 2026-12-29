@@ -1,7 +1,6 @@
 // RenderGraphRuntime's epoch execution, epoch hooks and failures, the build points, and commands outside the epochs.
 
 #include <OpenRenderGraph/Host/EpochBuilds.h>
-#include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostStatistics.h>
 
 #include "RenderGraphRuntimeInternal.h"
