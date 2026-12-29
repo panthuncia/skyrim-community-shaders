@@ -42,9 +42,9 @@ namespace DCLF::Portals
 	};
 
 	/**
-		 * @brief The frame's main programs, from a walk of its context's graph copy at the drawn camera. Null without a copy or a valid view.
-		 * One walk per context and camera, shared by every caller. Render owner.
-		 */
+	 * @brief The frame's main programs, from a walk of its context's graph copy at the drawn camera. Null without a copy or a valid view.
+	 * One walk per context and camera, shared by every caller. Render owner.
+	 */
 	std::shared_ptr<const DrawnWalk> DrawnPrograms();
 
 	/** @brief Replaces a_words with DrawnPrograms' words. False, unchanged, without them. Render owner. */

@@ -18,9 +18,9 @@
 namespace DCLF::Portals
 {
 	/**
-		 * @brief The bytes of every graph object the walk reads, with each list's items. Pointers inside the copies keep the engine's values,
-		 * as identities and keys into this copy; nothing follows them into engine memory. Read-only once built, so any thread.
-		 */
+	 * @brief The bytes of every graph object the walk reads, with each list's items. Pointers inside the copies keep the engine's values,
+	 * as identities and keys into this copy; nothing follows them into engine memory. Read-only once built, so any thread.
+	 */
 	class GraphCopy
 	{
 	public:
