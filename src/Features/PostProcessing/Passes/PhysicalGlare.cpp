@@ -163,9 +163,8 @@ namespace PostChain
 		};
 
 		/**
-		* @brief The aperture and PSF spectrum are persistent, declared on the FFT size, and remade only
-		* when their settings change. Their passes are gated, so the recording stays the same, and a request repeats until a frame with
-		* it reached the GPU with this build. The glare is a published side output for Composite.
+		* @brief The aperture and PSF spectrum are persistent and remade only when their settings change, through gated passes. A request repeats
+		* until a frame with it reached the GPU with this build. The glare is a published side output for Composite.
 		*/
 		class PhysicalGlareEffect final : public Effect
 		{
@@ -177,7 +176,7 @@ namespace PostChain
 				a_dependencies.push_back(DependencyOf(glare.settings.FFTResolution));
 				a_dependencies.push_back(DependencyOf(glare.settings.ApertureMode));
 
-				// N x N at the FFT size, and one texel while the effect is off (the existence rule), so it holds no memory then.
+				// One texel while the effect is off, so it holds no memory then.
 				const auto desc = [](const Inputs& a_in) {
 					const uint size = PhysicalGlare::NormaliseFFTResolution(a_in.Get(Live().settings.FFTResolution));
 					return CD3D11_TEXTURE2D_DESC(kComplexFormat, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
@@ -233,7 +232,6 @@ namespace PostChain
 						work[channel][side] = a_builder.CreateImage(std::format("PostProcessing::PhysicalGlare::FFT{}{}", kChannels[channel], side), kComplexFormat,
 							D3D11_BIND_UNORDERED_ACCESS, size, size);
 				const auto packed = a_builder.CreateImage("PostProcessing::PhysicalGlare::Packed", kPackedFormat, D3D11_BIND_UNORDERED_ACCESS, size, size);
-				// The output takes kMAIN_COPY's format.
 				const auto output = a_builder.CreateImage(Published::kGlare, shape.mainCopyFormat, D3D11_BIND_UNORDERED_ACCESS);
 
 				PhysicalGlareRun::Regions regions;
@@ -313,7 +311,6 @@ namespace PostChain
 			}
 
 		private:
-			/** @brief The programs one build's passes use. The tear film's stays null without its pass. */
 			struct GlarePrograms
 			{
 				std::shared_ptr<const ComputeProgram> threshold, aperture, tearFilm, psf, multiply, pack, composite;
@@ -323,7 +320,6 @@ namespace PostChain
 			/** @brief Whether the build has the tear film's pass: pupil mode (Key), and the strength Update observed. */
 			static bool TearFilm(const EffectInputs& a_inputs) { return a_inputs.key[1] != 0 && a_inputs.observed[0] != 0; }
 
-			/** @brief Listed in Programs and built on the programs lane, for FFT size a_size. */
 			static GlarePrograms LoadPrograms(ProgramSource& a_programs, uint a_size, bool a_tearFilm)
 			{
 				constexpr const char* kDir = "PostProcessing/PhysicalGlare/";

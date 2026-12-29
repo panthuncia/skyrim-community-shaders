@@ -25,11 +25,9 @@ namespace PostChain
 		};
 
 		/**
-		* @brief Threshold into mip 0, downsamples, then upsamples back to mip 1 by blending. Mip 1 is published.
-		* A reused recording would freeze a blend factor, so the shader returns CurrentMipMult in alpha,
-		* the blend scales by source alpha, and alpha is not written.
-		* The pass count follows the used mips, a variable derived from the blend factors, so a blend of the factors (a scene layer)
-		* builds nothing unless the count changes.
+		* @brief Threshold into mip 0, downsamples, then upsamples back to mip 1 by blending. A kept recording would freeze a blend factor, so
+		* the shader returns CurrentMipMult in alpha and the blend scales by it. The pass count follows the used mips, so a scene layer that
+		* blends the factors builds nothing unless the count changes.
 		*/
 		class CODBloomEffect final : public Effect
 		{
@@ -66,7 +64,6 @@ namespace PostChain
 				}
 				const int mips = static_cast<int>(std::min(keyMips >= 2 && keyMips <= kMips ? keyMips : kMips, chainMips));
 
-				// kMAIN_COPY's size and format, the mips that size holds.
 				const auto format = shape.mainCopyFormat;
 				auto [threshold, downsampleFirst, downsample, upsample] = LoadPrograms(a_builder);
 				auto image = a_builder.CreateMipChain("PostProcessing::CODBloom::Bloom", format, D3D11_BIND_RENDER_TARGET, chainMips);
@@ -113,7 +110,7 @@ namespace PostChain
 				std::shared_ptr<const RasterProgram> threshold, downsampleFirst, downsample, upsample;
 			};
 
-			/** @brief Listed in Programs and built on the programs lane. Every mip count uses all four. */
+			/** @brief Every mip count uses all four. */
 			static BloomPrograms LoadPrograms(ProgramSource& a_programs)
 			{
 				const auto format = a_programs.GetShape().mainCopyFormat;

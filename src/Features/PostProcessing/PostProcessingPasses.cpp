@@ -446,20 +446,14 @@ namespace
 		bool operator==(const ChainSeen&) const = default;
 	};
 
-	/**
-	* @brief The chain BeforeTonemap saw. Its own object, not Impl's: the ImageSpace steps are declared on it (PostsScene) before the
-	* feature sets up.
-	*/
+	/** @brief Not Impl's: the ImageSpace steps are declared on it (PostsScene) before the feature sets up. */
 	RenderGraph::Frame::Observed<ChainSeen>& ObservedChain()
 	{
 		static RenderGraph::Frame::Observed<ChainSeen> observed{ "PostProcessing.Chain" };
 		return observed;
 	}
 
-	/**
-	* @brief Whether a_seen's chain leaves its result in ImageSpace::PostedScene. Composite is last then, and under linear lighting it always
-	* draws, so its draw writes the texture whatever the effects before it do.
-	*/
+	/** @brief Whether a_seen's chain leaves its result in ImageSpace::PostedScene. Under linear lighting a last Composite always draws. */
 	bool PostsSceneOf(const ChainSeen& a_seen)
 	{
 		using PostChain::Fusion;
@@ -489,7 +483,6 @@ namespace
 
 	using ProgramDesc = std::variant<RasterProgram::Desc, ComputeProgram::Desc>;
 
-	/** @brief One program of a chain plan: its key and its desc, with the defines resolved on the render thread. */
 	struct PlannedProgram
 	{
 		std::string key;
@@ -613,7 +606,6 @@ struct PostProcessingPasses::Impl
 	// The effects the graph ran last frame. Logged when one joins or leaves.
 	std::vector<Index> members;
 
-	/** @brief The chain runs on the graph this frame. Logged when it starts again. */
 	void SetRunning()
 	{
 		if (reason && reason->empty())
@@ -622,7 +614,6 @@ struct PostProcessingPasses::Impl
 		reason = std::string();
 	}
 
-	/** @brief For a frame where no chain runs. Logged when the reason changes. */
 	void SetSkipped(std::string_view a_why)
 	{
 		if (reason && *reason == a_why)
@@ -632,7 +623,6 @@ struct PostProcessingPasses::Impl
 		SetMembers({});
 	}
 
-	/** @brief The effects the graph runs this frame. Each one that joins or leaves is logged. */
 	void SetMembers(const std::vector<Index>& a_members)
 	{
 		auto& pp = globals::features::postProcessing;
@@ -649,7 +639,6 @@ struct PostProcessingPasses::Impl
 		members = a_members;
 	}
 
-	/** @brief Render thread, at setup. Declares the effects' textures, the chain's programs and its client on their settings. */
 	void Declare()
 	{
 		auto& pp = globals::features::postProcessing;
@@ -702,7 +691,6 @@ struct PostProcessingPasses::Impl
 		return key;
 	}
 
-	/** @brief ClearShaderCache's count as a_values carry it. */
 	std::uint64_t GenerationOf(const RenderGraph::Frame::Inputs& a_values) const
 	{
 		const auto* generation = shaderGeneration.Get(a_values);
@@ -777,10 +765,7 @@ struct PostProcessingPasses::Impl
 		return built;
 	}
 
-	/**
-	* @brief The client's key function, when a revision starts. Reads values and programs only: the revision started once the
-	* programs of its values were built, so the plan's programs are there.
-	*/
+	/** @brief The client's key function, when a revision starts. The revision started once its programs were built, so the plan's are there. */
 	std::optional<ChainKey> Prepare(const RenderGraph::Frame::Inputs& a_values)
 	{
 		auto key = KeyFor(a_values);
@@ -951,17 +936,13 @@ struct PostProcessingPasses::Impl
 		ran = true;
 	}
 
-	/** @brief After the stage that a_build's commit wrote was submitted. */
 	void Executed(const ChainBuild& a_build)
 	{
 		for (const auto& run : a_build.runs)
 			run->Executed();
 	}
 
-	/**
-	* @brief The build this frame's schedule holds, or null with the reason in a_why, and the chain draws nothing. A build Declare
-	* does not know is fatal there.
-	*/
+	/** @brief The build this frame's schedule holds, or null with the reason in a_why, and the chain draws nothing. */
 	std::shared_ptr<ChainBuild> HeldBuild(std::string& a_why)
 	{
 		const auto held = declared.Held(FrameAnchors::Anchor::Tonemap);
@@ -1015,9 +996,9 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 	s.readyBuild.reset();
 	s.ran = false;
 	s.posted = false;
-	// A second tonemap in the frame can come after the post stage has ended. The loading menu's 3D model draws one in every frame
-	// of DCLF's load hold. No stage takes it, so no chain runs for it, as in a frame kind without a post stage.
-	// It is not the world's tonemap, so it leaves the logged state alone. Otherwise the chain would seem to leave and rejoin the graph each frame.
+	// A second tonemap in the frame can come after the post stage has ended: the loading menu's 3D model draws one in every frame of
+	// DCLF's load hold. No stage takes it, so no chain runs for it.
+	// It leaves the logged state alone, or the chain would seem to leave and rejoin the graph each frame.
 	if (FrameAnchors::Place(PostChain::kClientId, FrameAnchors::Anchor::Tonemap).reason == FrameAnchors::Reason::Passed) {
 		if (!s.passedLogged) {
 			s.passedLogged = true;
@@ -1054,7 +1035,6 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 	// with the output conversion into kMAIN. Color Grading then only bakes its LUT, so it builds before Composite, which reads it.
 	auto fusion = PostChain::Fusion::None;
 	if (const auto composite = std::ranges::find(order, Index::Composite); linear && composite != order.end()) {
-		// Color Grading is the only effect between Composite and the effects after grading.
 		if (const auto grading = std::ranges::find(order, Index::ColorGrading); grading != order.end()) {
 			if (!pp.GetPipelineFeature<ColorGrading>(Index::ColorGrading)->settings.skipLUT) {
 				std::rotate(composite, grading, grading + 1);
@@ -1064,7 +1044,6 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 			fusion = PostChain::Fusion::Converted;
 	}
 
-	// Every effect's choices are in the key. An effect that cannot read its inputs is fatal.
 	ChainSeen seen{ .order = order };
 	for (const auto index : order) {
 		const auto slot = static_cast<std::size_t>(index);
@@ -1075,9 +1054,7 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 
 	// kMAIN is read and written back, and nothing reads kMAIN_COPY after it. Without linear lighting the menus' scenes run this chain too,
 	// so there one build serves both.
-	// CS's ImageSpace steps keep the world scene in kMAIN, so the engine's kMAIN_COPY input or a refraction does not move it.
-	// kMAIN_COPY then holds an older copy of the scene at best, from before the volumetric composite and the upscale.
-	// The engine's slots are stable for the session, so the key reads them itself.
+	// CS's ImageSpace steps keep the world scene in kMAIN, so kMAIN_COPY holds an older copy at best.
 	const bool sceneInMain = RenderGraph::Engine::ImageSpace::SceneInMain();
 	const bool single = a_targets.chain || (linear && sceneInMain);
 	if (!PostChain::SceneMain())
@@ -1087,7 +1064,6 @@ void PostProcessingPasses::BeforeTonemap(const RenderGraph::Engine::TonemapTarge
 	seen.fusion = fusion;
 	s.displaySize = Util::DisplaySize();
 
-	// A change is a new key, built when the next revision starts. This frame runs the build its schedule holds.
 	ObservedChain().Observe(seen);
 
 	std::string why;
@@ -1139,7 +1115,6 @@ void PostProcessingPasses::ClearShaderCache()
 {
 	if (!impl)
 		return;
-	// A new count is a new plan, so the programs lane compiles every program again, and a new chain key.
 	{
 		const std::lock_guard lock(impl->store->mutex);
 		impl->store->raster.clear();

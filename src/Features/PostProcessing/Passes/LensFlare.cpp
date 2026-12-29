@@ -159,10 +159,8 @@ namespace PostChain
 		};
 
 		/**
-		* @brief Threshold, then the Fast path or the FFT path, into the published ghosts-and-halo image.
-		* Every pass has its own latch copy of LensFlareCB, since the sizes and masks differ between them.
-		* The kernel spectra are persistent and declared on the FFT size and the ghost mode. Their bake is gated, and Commit keeps
-		* opening it until a baking frame reached the GPU with this build.
+		* @brief Every pass has its own latch copy of LensFlareCB, since the sizes and masks differ between them. The kernel spectra are
+		* persistent, and Commit keeps opening their gated bake until a baking frame reached the GPU with this build.
 		*/
 		class LensFlareEffect final : public Effect
 		{
@@ -178,7 +176,6 @@ namespace PostChain
 				// rest in Ultra only. One texel otherwise, and while the effect is off.
 				const auto dependencies = DependsOn(flare.settings.FFTResolution);
 				for (int i = 0; i < LensFlare::MAX_KERNEL_GROUPS; ++i) {
-					// The existence rule: the effect on and a mode that uses the group.
 					const auto used = ExistsWhen(DependsOn(flare.settings.GhostModeInt, flare.enabled), [i](const Inputs& a_in) {
 						const auto& live = Live();
 						const int mode = a_in.Get(live.settings.GhostModeInt);
@@ -254,7 +251,6 @@ namespace PostChain
 			}
 
 		private:
-			/** @brief The programs one build's passes use. Those of the other path stay null. */
 			struct FlarePrograms
 			{
 				std::shared_ptr<const ComputeProgram> threshold;
@@ -264,7 +260,6 @@ namespace PostChain
 				std::shared_ptr<const ComputeProgram> fftThreshold, rowForward, colForward, rowInverse, colInverse, multiply, prepare, compose, composeFirst;
 			};
 
-			/** @brief The build's passes, from Key's 2 words and Update's 3. */
 			static PassShape ShapeFor(const EffectInputs& a_inputs)
 			{
 				PassShape shape;
@@ -280,7 +275,6 @@ namespace PostChain
 				return shape;
 			}
 
-			/** @brief Listed in Programs and built on the programs lane, for the path a_shape takes. */
 			static FlarePrograms LoadPrograms(ProgramSource& a_programs, const PassShape& a_shape)
 			{
 				FlarePrograms programs;
@@ -345,7 +339,7 @@ namespace PostChain
 					std::move(a_complexB), std::move(a_complexOut), std::move(a_colorOut), Bind::Latch(a_constants) };
 			}
 
-			/** @brief The fast mode: ghosts and halo, then Kawase blurs through a quarter-resolution image. */
+			/** @brief Ghosts and halo, then Kawase blurs through a quarter-resolution image. */
 			void BuildFast(Builder& a_builder, const FlarePrograms& a_programs, LensFlareRun& a_run, const Image& a_threshold, const Image& a_ghostHalo)
 			{
 				a_run.ghostConstants = a_builder.Latch<CB>();
@@ -370,12 +364,11 @@ namespace PostChain
 				}
 			}
 
-			/** @brief The quality mode: the scene's spectrum once, then per kernel group the convolution and compose. */
+			/** @brief The scene's spectrum once, then per kernel group the convolution and compose. */
 			void BuildFFT(Builder& a_builder, const FlarePrograms& a_programs, LensFlareRun& a_run, const Image& a_threshold, const Image& a_ghostHalo)
 			{
 				const std::uint32_t n = a_run.shape.fftSize;
 
-				// Per frame, so chain images.
 				constexpr UINT uav = D3D11_BIND_UNORDERED_ACCESS;
 				const auto fftA = a_builder.CreateImage("PostProcessing::LensFlare::FFT0", kComplexFormat, uav, n, n);
 				const auto fftB = a_builder.CreateImage("PostProcessing::LensFlare::FFT1", kComplexFormat, uav, n, n);

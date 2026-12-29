@@ -45,10 +45,8 @@ namespace PostChain
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
 				const auto& shape = a_builder.GetShape();
-				// The output takes kMAIN_COPY's format.
 				auto image = a_builder.CreateImage("PostProcessing::Border::Output", shape.mainCopyFormat, D3D11_BIND_UNORDERED_ACCESS);
 				const auto constants = a_builder.Latch<Border::BorderCB>();
-				// The dispatch covers kMAIN. The shader skips what is past the display size in the constants.
 				a_builder.Dispatch({ .name = "draw",
 					.program = LoadProgram(a_builder),
 					.bindings = { Bind::Srv(a_builder.Current()), Bind::Srv(a_inputs.depth), Bind::Uav(image), Bind::Latch(constants) },
@@ -76,7 +74,6 @@ namespace PostChain
 			}
 
 		private:
-			/** @brief Listed in Programs and built on the programs lane. */
 			static std::shared_ptr<const ComputeProgram> LoadProgram(ProgramSource& a_programs)
 			{
 				return a_programs.Compute("PostProcessing/Border/border.cs.hlsl", ShaderBindings::Words<BorderBlock>());
@@ -87,7 +84,6 @@ namespace PostChain
 				return a_programs.Compute("PostProcessing/Border/border_clear_mv.cs.hlsl", ShaderBindings::Words<ClearBlock>());
 			}
 
-			// The engine's slots, stable for the session. The build binds them.
 			FrameAnchors::Texture motion;
 		};
 	}

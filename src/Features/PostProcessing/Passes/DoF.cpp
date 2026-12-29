@@ -69,10 +69,7 @@ namespace PostChain
 			std::size_t gatherQuality = 0;
 		};
 
-		/**
-		* @brief The gates of one build's dispatches, one for each group count they have. A frame opens either the blur's or untouched, which
-		* copies the image: DoF::Frame::run says which.
-		*/
+		/** @brief One gate for each group count the dispatches have. A frame opens either the blur's or untouched, which copies the image. */
 		struct DoFGates
 		{
 			struct Blur
@@ -94,13 +91,8 @@ namespace PostChain
 		};
 
 		/**
-		* @brief 11 to 18 dispatches, or one copy while Target Focus has no target.
-		* Only what changes the pass list is in the key: the gather settings and the
-		* bokeh mode from the revision (CS::Setting variables), and what is no variable yet (a Cinematic Camera lens, post smoothing,
-		* the custom aperture's texture) observed by Update. The rest, including the sample table, is latched, so a blade or shape
-		* change needs no build. The focus history stays on the GPU in a 1x1 texture owned here. The custom aperture textures are
-		* BokehResources' graph textures.
-		* The ring count is a define (GATHER_RING_COUNT). Its programs are listed in Programs and built on the programs lane.
+		* @brief The key holds only what changes the pass list. The rest, the sample table included, is latched, so a blade or shape change needs
+		* no build. The focus history stays on the GPU in a 1x1 texture owned here.
 		*/
 		class DoFEffect final : public Effect
 		{
@@ -319,7 +311,6 @@ namespace PostChain
 			}
 
 		private:
-			/** @brief The programs one build's passes use. Those its shape does not use stay null. */
 			struct DoFPrograms
 			{
 				std::shared_ptr<const ComputeProgram> untouched, focus, coc, downsample, reduceColorCoC, tileFlatten, tileDilateH, tileDilateV, farPass, reduceColor, nearPass,
@@ -339,7 +330,6 @@ namespace PostChain
 				return built;
 			}
 
-			/** @brief Listed in Programs and built on the programs lane, for the passes a_built has. */
 			static DoFPrograms LoadPrograms(ProgramSource& a_programs, const DoFShape& a_built)
 			{
 				const auto program = [&](const wchar_t* a_entry, bool a_gather = false) {
@@ -373,8 +363,7 @@ namespace PostChain
 			}
 
 			std::shared_ptr<GraphResources::Texture2D> shape;  // the last custom aperture. Kept while none is used, since a build may be for older words
-			// Focus distance in km, updated in place each frame. It is no declared texture: Physical Lens reads it as a plain
-			// resource (its focus readback), and it never changes size.
+			// Focus distance in km, updated in place each frame. Physical Lens reads it as a plain resource, so it is not declared.
 			std::unique_ptr<GraphResources::Texture2D> focus;
 			DoF::Frame frame;                                  // this frame's, from Update
 			RenderGraph::Frame::TemporalHistory focusHistory;  // the last commit's focus, for the focus snap

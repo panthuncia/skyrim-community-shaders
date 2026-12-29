@@ -34,7 +34,6 @@ namespace PostChain
 		/** @brief Rounded up, where the level's texture is rounded down. */
 		std::uint32_t DispatchSize(std::uint32_t a_size, std::uint32_t a_mip) { return (std::max)(1u, (a_size + ((1u << a_mip) - 1u)) >> a_mip); }
 
-		/** @brief The sizes one build was made for: kMAIN's, and the blurred level's. */
 		struct Sizes
 		{
 			UINT width, height, blurMip, blurWidth, blurHeight, gridWidth, gridHeight;
@@ -51,12 +50,7 @@ namespace PostChain
 			}
 		};
 
-		/**
-		* @brief Each pyramid level is its own texture the size of that mip, so every pass reads
-		* and writes whole textures. The levels and blurs are the build's transients, aliased with the chain's other images: each frame
-		* rebuilds them from its colour, and Composite reads them in the same build. The grid is declared on the display size, one
-		* texel while the effect is off. Composite reads three of them by name.
-		*/
+		/** @brief Each pyramid level is its own transient texture, so every pass reads and writes whole textures. */
 		class LocalExposureEffect final : public Effect
 		{
 		public:
@@ -84,7 +78,6 @@ namespace PostChain
 				const auto shape = a_builder.GetShape();
 				if (!mirrorSampler)
 					mirrorSampler = ShaderBindings::CreateSampler(rhi::SamplerDesc{ .addressU = rhi::AddressMode::Mirror, .addressV = rhi::AddressMode::Mirror });
-				// The sizes come from the build's shape, which the declared extents follow at the same revision.
 				const Sizes sizes(shape.width, shape.height);
 				std::vector<Image> levels;
 				for (UINT mip = 0; mip <= sizes.blurMip; ++mip)
@@ -144,7 +137,6 @@ namespace PostChain
 				std::shared_ptr<const ComputeProgram> setup, downsample, blurHorizontal, blurVertical, grid;
 			};
 
-			/** @brief Listed in Programs and built on the programs lane. The downsample is listed even when no level uses it, as the build asks for it. */
 			static ExposurePrograms LoadPrograms(ProgramSource& a_programs)
 			{
 				const auto words = ShaderBindings::Words<LocalExposureBlock>();

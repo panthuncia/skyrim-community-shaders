@@ -34,13 +34,10 @@
 #include <span>
 
 /*
-* Physical Lens in the post chain: the camera focus, the lens model, the
-* image mapping, the diffraction starburst and the ghosts. The effect writes no chain image. Composite reads its published
-* mapping, ghosts and diffraction outputs.
+* Physical Lens in the post chain. Composite draws from its mapping, ghosts and diffraction outputs.
 *
-* Every pass may be replayed from a kept recording on a run whose commit did not open it. Direct dispatches then read zero
-* group counts from the run gate. Indirect dispatches and draws read their counts from GPU buffers, which a copy from the
-* effect's latch block seeds on every run; a run without that work seeds zeros.
+* A kept recording may replay a pass on a run whose commit did not open it. Direct dispatches then read zero group counts from the run
+* gate, and indirect work reads counts that a copy from the effect's latch block seeds on every run, with zeros when there is none.
 */
 
 namespace PostChain
@@ -220,9 +217,8 @@ namespace PostChain
 		}
 
 		/**
-		* @brief A buffer whose contents change rarely, such as the ghost paths. Each change is a new version that joins a frame
-		* revision: uploaded off the render thread while the old version stays current, then adopted at a frame's Begin with every
-		* stage that declares the buffer. Nothing waits: readers use the adopted version until then.
+		* @brief A buffer whose contents change rarely, such as the ghost paths. A change is a new version, uploaded off the render thread and
+		* adopted at a frame's Begin with every stage that declares the buffer.
 		*/
 		class RevisedBuffer
 		{
@@ -267,7 +263,6 @@ namespace PostChain
 			return buffer;
 		}
 
-		/** @brief A structured buffer with an SRV and a UAV. */
 		std::shared_ptr<org::Buffer> MakeStructured(uint32_t a_count, uint32_t a_stride, std::string_view a_name)
 		{
 			auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, a_count, a_stride, true);
@@ -350,10 +345,7 @@ namespace PostChain
 				program(L"PSArea", DXGI_FORMAT_R32G32B32A32_FLOAT) };
 		}
 
-		/**
-		* @brief Every program the lens's builds use, whichever parts are on. A fixed list, so a part that turns on needs no
-		* compile: the first chain plan builds them all on the programs lane.
-		*/
+		/** @brief Every program the lens's builds use, whichever parts are on, so a part that turns on needs no compile. */
 		void ListLensPrograms(ProgramSource& a_programs)
 		{
 			a_programs.Compute(kFocusShader, ShaderBindings::Words<FocusBlock>(), {}, L"UpdateFocus");
@@ -419,13 +411,9 @@ namespace PostChain
 		};
 
 		/**
-		* @brief The chain declares it on ImageEffects, Diffraction and the ghosts being on (a
-		* variable derived from Intensity above zero), so each build holds the passes of its parts. The lens model (preset,
-		* f-number, focus, zoom, coating) is CPU input: it reaches the latch and the caches, never a build. The caches (mapping,
-		* diffraction, ghost wave, planning status) are persistent resources remade through gated passes only when their inputs
-		* change; a request repeats until a frame with it reached the GPU. The camera focus is DoF's published focus or this
-		* effect's own, read back without a wait. The ghost paths are a revised buffer: the ghosts use the model of the version the
-		* adopted revision holds.
+		* @brief The key holds which parts are on. The lens model is CPU input that reaches the latch and the caches, never a build. The caches
+		* are persistent and remade through gated passes when their inputs change. A request repeats until a frame with it reached the GPU. The
+		* ghosts use the model of the paths version the adopted revision holds.
 		*/
 		class PhysicalLensEffect final : public Effect
 		{
@@ -602,7 +590,7 @@ namespace PostChain
 					if (r.parts.ghosts && configured)
 						StageGhostPaths(lens, data);
 					if (drawGhosts) {
-						// The ghosts use the model of the paths version the adopted revision holds. A new model starts the beams over, as PrepareOptics does.
+						// A new paths version starts the beams over, as PrepareOptics does.
 						const auto model = paths->Current();
 						CopyModel(data, *std::static_pointer_cast<const Parameters>(model));
 						if (model != beamModel) {
@@ -793,11 +781,9 @@ namespace PostChain
 				a_builder.Publish(Published::kPhysicalLensGhosts, Image{ rs.ghosts->Graph(), DXGI_FORMAT_R32_FLOAT });
 			}
 
-			/** @brief The diffraction cache and the per-frame diffraction passes. */
 			void BuildWave(Builder& a_builder, LensRun& r, const Bind& a_adaptation, const Bind& a_exposure)
 			{
 				const auto& rs = *r.sized;
-				// The cache.
 				r.cacheEntries.clear();
 				const auto entryFor = [&](std::array<uint32_t, 3> a_groups) {
 					for (const auto& [entry, groups] : r.cacheEntries)
@@ -832,7 +818,6 @@ namespace PostChain
 					cache(kWaveShader, L"ReduceWaveMax", density.Mip(mip - 1), Wave::kMax, Bind::UavArray(density.Mip(mip)), { groups, groups, 3 });
 				}
 
-				// Per frame.
 				const auto lens = Bind::ConstantBuffer(lensBuffer);
 				const auto diffraction = Bind::Latch(r.diffraction);
 				const auto map = Bind::SrvArray(Image{ mapping->Graph() });
@@ -955,7 +940,6 @@ namespace PostChain
 					.gate = r.resolveEntry });
 			}
 
-			/** @brief The persistent resources made once for the session. */
 			void EnsureSession()
 			{
 				if (mapping)
@@ -1004,10 +988,7 @@ namespace PostChain
 				indices->Publish(std::move(bytes), std::make_shared<const int>(0));
 			}
 
-			/**
-			* @brief The resources sized by the chain's input. A new size is a new
-			* set; a build of the old size keeps its own until it is dropped.
-			*/
+			/** @brief A new size is a new set. A build of the old size keeps its own until it is dropped. */
 			std::shared_ptr<const LensSized> SizedFor(uint32_t a_width, uint32_t a_height)
 			{
 				if (sized && sized->width == a_width && sized->height == a_height)

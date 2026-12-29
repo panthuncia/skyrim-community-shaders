@@ -15,7 +15,6 @@ namespace PostChain
 			ShaderBindings::Latch vignette;
 		};
 
-		/** @brief The vignette draw. */
 		class VignetteEffect final : public Effect
 		{
 		public:
@@ -23,7 +22,6 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
-				// The output takes kMAIN_COPY's format.
 				const auto format = a_builder.GetShape().mainCopyFormat;
 				auto program = LoadProgram(a_builder);
 				auto image = a_builder.CreateImage("PostProcessing::Vignette::Output", format, D3D11_BIND_RENDER_TARGET);
@@ -39,7 +37,6 @@ namespace PostChain
 			}
 
 		private:
-			/** @brief Listed in Programs and built on the programs lane. */
 			static std::shared_ptr<const RasterProgram> LoadProgram(ProgramSource& a_programs)
 			{
 				return a_programs.Raster("PostProcessing/Vignette/vignette.ps.hlsl", ShaderBindings::Words<VignetteBlock>(), { a_programs.GetShape().mainCopyFormat });

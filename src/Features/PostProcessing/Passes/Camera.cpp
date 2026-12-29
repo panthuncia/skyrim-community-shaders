@@ -17,11 +17,6 @@ namespace PostChain
 			ShaderBindings::Latch camera;
 		};
 
-		/**
-		* @brief The lens pass into a transient lens image of the chain, then the finish pass into the
-		* output. The chain declares it on the effect's enabled. Film grain reads SharedData's frame count, so the chain uploads the
-		* shared constants.
-		*/
 		class CameraEffect final : public Effect
 		{
 		public:
@@ -29,7 +24,6 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs&) override
 			{
-				// The output takes kMAIN_COPY's format.
 				const auto format = a_builder.GetShape().mainCopyFormat;
 				auto [lensProgram, finishProgram] = LoadPrograms(a_builder);
 				auto lens = a_builder.CreateImage("PostProcessing::Camera::Lens", format, D3D11_BIND_RENDER_TARGET);

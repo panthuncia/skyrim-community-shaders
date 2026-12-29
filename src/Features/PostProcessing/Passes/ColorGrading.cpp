@@ -47,7 +47,6 @@ namespace PostChain
 			return versions;
 		}
 
-		/** @brief The graph texture of a loaded LUT. */
 		std::shared_ptr<GraphResources::Texture3D> MakeExternalLut(const ColorGrading::LutVolume& a_volume, std::uint64_t a_version)
 		{
 			CD3D11_TEXTURE3D_DESC desc(a_volume.format, a_volume.width, a_volume.height, a_volume.depth, 1);
@@ -60,10 +59,7 @@ namespace PostChain
 			return twin;
 		}
 
-		/**
-		* @brief The constants with no external LUT: the built-in grading at full weight. For a build that never ran with the LUTs it
-		* binds active, so the shader never samples a slot the build left empty.
-		*/
+		/** @brief The built-in grading at full weight, so a build that never ran with the active LUTs never samples a slot it left empty. */
 		void DropExternalLuts(ColorGrading::ColorCB& a_data)
 		{
 			a_data.builtinGradingWeight = 1.0f;
@@ -107,10 +103,7 @@ namespace PostChain
 			}
 		}
 
-		/**
-		* @brief One build's draw and gated LUT bake. A bake repeats until a frame with it reached the GPU with this build, and a new
-		* build bakes again, since it may have a new bake program. A new LUT version bakes too.
-		*/
+		/** @brief A bake repeats until a frame with it reached the GPU with this build. A new build or a new LUT version bakes again. */
 		class ColorGradingRun final : public Run
 		{
 		public:
@@ -187,13 +180,8 @@ namespace PostChain
 		};
 
 		/**
-		* @brief A gated LUT bake when the constants changed, then the grading draw. With
-		* Fusion::Graded the chain builds it before Composite, which draws the grading from the LUT and constants published here. The LUT is
-		* declared on the effect's on/off, one texel while off. The curve preview draws a ramp with the same program
-		* and reads it back (RunReadback).
-		* The external display-transform and finishing LUTs are graph copies of the loaded files, one per resource version, observed so
-		* a new set builds again; the bake, the draw and the curve bind them in the shader's slots.
-		* The tonemapper is a define, so it is observed. Its programs are listed in Programs and built on the programs lane.
+		* @brief A gated LUT bake when the constants changed, then the grading draw. With Fusion::Graded Composite draws the grading from the LUT
+		* and constants published here. The external LUTs are observed, so a new set builds again, and so is the tonemapper, which is a define.
 		*/
 		class ColorGradingEffect final : public Effect
 		{
@@ -211,7 +199,7 @@ namespace PostChain
 				auto& grading = static_cast<ColorGrading&>(a_feature);
 				UpdateExternalLuts(grading);
 				std::ranges::copy(boundVersions, std::back_inserter(a_observed));
-				// The tonemapper is a define, so another one is another program. LoadPrograms reads it as the last word.
+				// Last, as LoadPrograms reads it.
 				a_observed.push_back(grading.TonemapId());
 				return nullptr;
 			}
@@ -245,7 +233,7 @@ namespace PostChain
 				const auto constants = a_builder.ConstantLatch<ColorGrading::ColorCB>();
 				const auto bakeGate = a_builder.Gate();
 				const auto linear = Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
-				// In COLOR_GRADING_RESOURCES order: colour, LUT, RW LUT, sampler, the external LUTs, then the constants.
+				// COLOR_GRADING_RESOURCES order.
 				const auto bindings = [&](Bind a_color, Bind a_lut, Bind a_rwLut) {
 					std::vector<Bind> list{ a_color, a_lut, a_rwLut, linear };
 					for (const auto& twin : bound)
@@ -282,9 +270,8 @@ namespace PostChain
 
 		private:
 			/**
-			* @brief The active external LUTs as graph textures, in shader slot order. A LUT is copied once per resource version, so
-			* a reloaded file is a new texture. One without a CPU copy (ColorGrading::LutVolume) stays an empty slot, and the run
-			* then draws without external LUTs.
+			* @brief The active external LUTs as graph textures, one per resource version, in shader slot order. One without a CPU copy
+			* (ColorGrading::LutVolume) stays an empty slot, and the run then draws without external LUTs.
 			*/
 			void UpdateExternalLuts(ColorGrading& a_grading)
 			{
@@ -319,7 +306,7 @@ namespace PostChain
 				std::shared_ptr<const RasterProgram> grade;
 			};
 
-			/** @brief Listed in Programs and built on the programs lane. The tonemapper is the last word Update observed. */
+			/** @brief The tonemapper is the last word Update observed. */
 			static GradingPrograms LoadPrograms(ProgramSource& a_programs, const EffectInputs& a_inputs)
 			{
 				const std::vector<std::pair<std::string, std::string>> defines{ { "TONEMAP_FUNC", std::string(ColorGrading::TonemapFunctionName(static_cast<std::uint32_t>(a_inputs.observed.back()))) } };

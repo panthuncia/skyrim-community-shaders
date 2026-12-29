@@ -3,18 +3,10 @@
 /**
 * The framework each Post Processing sub-effect's passes plug into.
 *
-* At the Tonemap anchor the chain runs each enabled sub-effect in ChainOrder and leaves the last image in kMAIN. The first ones
-* read the world scene in kMAIN. Without linear lighting the scene is converted into an input image first, and the result also goes
-* to kMAIN_COPY. Chain images are transient, so the graph aliases them.
-* Every listed sub-effect has an Effect here. A debug switch or a missing file is a key choice (the effect builds without that
-* part), never a hold, and an effect whose inputs cannot be read is fatal.
-*
-* The chain is one declared client (Frame/Declare.h). Its key is what each effect's passes depend on: its settings and frame
-* variables (Key, from the revision's values) and what is no variable yet (Update, observed each frame). A changed key builds
-* the chain when the next revision starts, and the frame keeps running the build it has until the revision is adopted. So an
-* effect keeps what one build's commits need in that build's Run, never in the effect. Never put a per-frame value in the key.
+* At the Tonemap anchor the chain runs each enabled sub-effect in ChainOrder over transient images and leaves the result in kMAIN. It is
+* one declared client (Frame/Declare.h). A changed key builds it at the next revision, and until that is adopted frames keep the build
+* they have, so what one build's commits need lives in its Run, never in the effect. Never put a per-frame value in the key.
 */
-
 #include "Features/PostProcessing.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
@@ -88,9 +80,7 @@ namespace PostChain
 		}
 	};
 
-	/**
-	* @brief kMAIN's size and the main targets' formats.
-	*/
+	/** @brief kMAIN's size and the main targets' formats. */
 	struct Shape
 	{
 		UINT width = 0, height = 0;  // every chain image has kMAIN's size
@@ -106,9 +96,7 @@ namespace PostChain
 		std::uint32_t offset = 0;
 	};
 
-	/**
-	* @brief Side outputs Composite reads by name. Composite treats a group with a missing entry as that contributor being off.
-	*/
+	/** @brief Side outputs Composite reads by name. Composite treats a group with a missing entry as that contributor being off. */
 	namespace Published
 	{
 		// Mip 1 of the bloom chain, which Composite upsamples.
@@ -143,12 +131,9 @@ namespace PostChain
 	}
 
 	/**
-	* @brief How the chain ends Composite's draw. Only with linear lighting, where
-	* Composite's own output is RGBA32F. Graded: Composite applies Color Grading's LUT and writes the grading's RGBA16F output, and
-	* Color Grading builds before it, baking the LUT only. Converted: with no grading and nothing after Composite, it applies the
-	* output conversion. GradedLast: as Graded with nothing after it, where the output conversion is the identity. In both, Composite
-	* writes Builder::Posted if there is one, else kMAIN, and no output copy follows. A GradedLast that reads kMAIN with no Posted keeps
-	* the copy.
+	* @brief How the chain ends Composite's draw, with linear lighting only. Graded: it applies Color Grading's LUT, so Color Grading builds
+	* before it and only bakes. GradedLast: the same with nothing after it. Converted: no grading and nothing after it, so it applies the
+	* output conversion. The last two write Builder::Posted, else kMAIN, and need no output copy, except a GradedLast that reads kMAIN.
 	*/
 	enum class Fusion : std::uint8_t
 	{
@@ -213,9 +198,7 @@ namespace PostChain
 		std::uint32_t argumentsOffset = 0;
 	};
 
-	/**
-	* @brief Fixed group counts run every frame the chain runs. With gate it runs only on frames Commit opens.
-	*/
+	/** @brief Fixed group counts run every frame the chain runs. With gate it runs only on frames Commit opens. */
 	struct ComputeDispatch
 	{
 		std::string name;
@@ -231,9 +214,8 @@ namespace PostChain
 	struct ChainPrograms;
 
 	/**
-	* @brief What a build asks of the chain besides images: its shape, linear lighting, what earlier effects published, and
-	* programs. Builder gives them to a build; a plan gives them to Effect::Programs, where a program is only listed.
-	* Render thread.
+	* @brief What a build asks of the chain besides images. Builder gives it to a build. A plan gives it to Effect::Programs, where a program
+	* is only listed. Render thread.
 	*/
 	class ProgramSource
 	{
@@ -251,15 +233,12 @@ namespace PostChain
 		/** @brief Whether an earlier effect of this chain published an image or a latch region under a_name. */
 		virtual bool Published(std::string_view a_name) const = 0;
 
-		/**
-		* @brief In Effect::Programs: this effect publishes a_name in its build, so a later effect's Published sees it. A build
-		* does nothing here (Builder::Publish and PublishLatch do it).
-		*/
+		/** @brief In Effect::Programs: this effect's build publishes a_name, so a later effect's Published sees it. Nothing in a build. */
 		virtual void Publishes(std::string_view a_name) { (void)a_name; }
 
 		/**
-		* @brief A program. The common and stage defines are added to a_defines. In a build, a program its
-		* effect's Programs did not list fails the build and returns null. In a plan it is listed, and the result is null.
+		* @brief A program, with the common and stage defines added. In a plan it is only listed and the result is null. In a build, one that
+		* its effect's Programs did not list fails the build.
 		*/
 		std::shared_ptr<const RasterProgram> Raster(std::string_view a_source, std::uint32_t a_words, std::vector<DXGI_FORMAT> a_targets,
 			std::vector<std::pair<std::string, std::string>> a_defines = {}, std::wstring a_entry = L"main");
@@ -299,8 +278,8 @@ namespace PostChain
 		bool ReadsMain() const { return Current().graph == Main().graph; }
 
 		/**
-		* @brief Where a Composite that ends the chain writes the result (ImageSpace::PostedScene): the tonemap reads it there. Null when the
-		* revision's tonemap has no step that reads it (PostProcessingPasses::PostsScene).
+		* @brief Where a Composite that ends the chain writes the result (ImageSpace::PostedScene). Null when no step of the revision's tonemap
+		* reads it there (PostProcessingPasses::PostsScene).
 		*/
 		const Image& Posted() const;
 
@@ -316,8 +295,8 @@ namespace PostChain
 		Image CreateMipChain(std::string_view a_name, DXGI_FORMAT a_format, UINT a_bindFlags, UINT a_mips);
 
 		/**
-		* @brief An effect-owned history or persistent twin. Call at every build. A declared twin registers its slot, so passes
-		* bind it with Bind::Srv(twin) or ImageOf, never through Graph(). Any other twin is held through its graph resource.
+		* @brief An effect-owned history or persistent twin, at every build. A declared twin is bound with Bind::Srv(twin) or ImageOf, never
+		* through Graph().
 		*/
 		void Register(const GraphResources::Resource& a_resource);
 		/** @brief The same for a graph resource that is not a twin, such as a constant buffer. */
@@ -370,7 +349,7 @@ namespace PostChain
 		void Draw(FullscreenDraw a_draw);
 		void Dispatch(ComputeDispatch a_dispatch);
 
-		/** @brief make is called at each graph build. It has no gate and runs on every anchor run, so it decides in Prepare whether it has work. */
+		/** @brief make is called at each graph build. The pass has no gate, so its Prepare decides whether it has work. */
 		void Add(std::string_view a_name, FrameAnchors::PassKind a_kind, std::function<std::shared_ptr<org::RenderPass>()> a_make);
 
 		/** @brief The reason is logged and the build fails, which is fatal. */
@@ -428,8 +407,8 @@ namespace PostChain
 	};
 
 	/**
-	* @brief A small copy from the GPU to the CPU that a kept recording can replay: org::RunReadback (RunReadback.h) on the
-	* chain's latch. Make one per effect and keep it across builds. Render thread, except the passes' recording.
+	* @brief A small copy from the GPU to the CPU that a kept recording can replay (org::RunReadback). Make one per effect and keep it
+	* across builds. Render thread, except the passes' recording.
 	*/
 	class RunReadback
 	{
@@ -446,8 +425,7 @@ namespace PostChain
 			std::uint32_t a_width, std::uint32_t a_height);
 
 		/**
-		* @brief In the Run's Commit, before Take. Reads the lease's last run, stamps this run and writes the stamp into a_stamp, the
-		* region BuildStamp gave the build being committed.
+		* @brief In the Run's Commit, before Take. a_stamp is the region BuildStamp gave the build being committed.
 		* @return This run's stamp. Stamps grow by one each commit.
 		*/
 		std::uint32_t Commit(const CommitContext& a_commit, const LatchRegion<org::RunReadback::Stamp>& a_stamp);
@@ -464,8 +442,8 @@ namespace PostChain
 	};
 
 	/**
-	* @brief What one build's commits use: its latch regions, gate entries and what it was built for. Made by the effect's
-	* BuildRun and held by the registration of that build, so a frame that still runs an older build commits that build's Run.
+	* @brief What one build's commits use: its latch regions, gate entries and what it was built for. A frame that still runs an older
+	* build commits that build's Run.
 	*/
 	class Run
 	{
@@ -501,8 +479,8 @@ namespace PostChain
 	}
 
 	/**
-	* @brief All an effect's Programs and BuildRun get of the revision: the words Key and Update appended for it. Both get the same words,
-	* and neither gets the sub-feature, whose settings may be newer.
+	* @brief All that Programs and BuildRun get of the revision: the words Key and Update appended for it. The sub-feature's settings may
+	* be newer.
 	*/
 	struct EffectInputs
 	{
@@ -517,10 +495,7 @@ namespace PostChain
 	public:
 		virtual ~Effect() = default;
 
-		/**
-		* @brief Render thread, once, when the chain is set up. Adds the settings and frame variables Key reads to a_dependencies,
-		* and declares the effect's kept textures (Frame::DeclareTexture2D/3D). The settings are bound by then.
-		*/
+		/** @brief Render thread, once, with the settings bound. Adds what Key reads to a_dependencies and declares the effect's kept textures. */
 		virtual void Declare(PostProcessFeature& a_feature, RenderGraph::Frame::Dependencies& a_dependencies)
 		{
 			(void)a_feature;
@@ -528,8 +503,8 @@ namespace PostChain
 		}
 
 		/**
-		* @brief When a revision starts, render thread. Appends what the passes depend on among the revision's values (a_values) to
-		* a_key. Programs and BuildRun get these words back (EffectInputs::key). a_feature is for its settings' variables, never their live values.
+		* @brief Render thread, when a revision starts. Appends what the passes depend on among a_values to a_key. a_feature is for its
+		* settings' variables, never their live values.
 		*/
 		virtual void Key(const RenderGraph::Frame::Inputs& a_values, const PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_key)
 		{
@@ -539,10 +514,9 @@ namespace PostChain
 		}
 
 		/**
-		* @brief Render thread, each frame the effect is in the chain. Refreshes imports and appends what the passes depend on that
-		* is no variable yet (an import's identity, a loaded file, a debug switch) to a_observed. A change builds the chain at the
-		* next revision. Programs and BuildRun get the words back (EffectInputs::observed). They may be older than what the effect holds from
-		* the last Update, so a choice of passes or programs comes from the words.
+		* @brief Render thread, each frame the effect is in the chain. Appends to a_observed what the passes depend on that is no variable yet
+		* (an import's identity, a loaded file, a debug switch). A build's words may be older than what the effect holds from the last Update,
+		* so passes and programs are chosen from the words.
 		* @return Null, else why its inputs cannot be read, which is fatal.
 		*/
 		virtual const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed)
@@ -553,10 +527,9 @@ namespace PostChain
 		}
 
 		/**
-		* @brief Render thread, when a revision starts, before BuildRun for the same words. Lists every program BuildRun will
-		* ask a_programs for, through the same Raster, RasterTargets and Compute calls, and with Publishes every name BuildRun will
-		* publish. The programs lane builds the chain's list before the revision starts. A program BuildRun asks for that is not
-		* listed fails the build, which is fatal. Read only a_inputs and a_programs.
+		* @brief Render thread, when a revision starts, before BuildRun for the same words. Lists every program BuildRun will ask for, through
+		* the same calls, and with Publishes every name it will publish. The programs lane builds them before the revision starts. Read only
+		* a_inputs and a_programs.
 		*/
 		virtual void Programs(ProgramSource& a_programs, const EffectInputs& a_inputs)
 		{
@@ -565,7 +538,7 @@ namespace PostChain
 		}
 
 		/**
-		* @brief Render thread, when a revision builds the chain, in the chain client's make function. Programs come from a_builder, never from a compile.
+		* @brief Render thread, when a revision builds the chain.
 		* @return The build's Run. Null only after failing the builder, which is fatal.
 		*/
 		virtual std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) = 0;

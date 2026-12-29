@@ -36,17 +36,14 @@ namespace PostChain
 			return CD3D11_TEXTURE2D_DESC(kGridFormat, kGrid, a_height, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		}
 
-		/**
-		* @brief Velocity reductions into a 20 x 20 grid, its neighbour max, then the blur.
-		* The horizontal grid is declared on the display size.
-		*/
+		/** @brief Velocity reductions into a 20 x 20 grid, its neighbour max, then the blur. */
 		class MotionBlurEffect final : public Effect
 		{
 		public:
 			void Declare(PostProcessFeature& a_feature, RenderGraph::Frame::Dependencies&) override
 			{
 				using namespace RenderGraph::Frame;
-				// One texel while the effect is off (the existence rule), so it holds no memory then.
+				// One texel while the effect is off, so it holds no memory then.
 				horizontal = DeclareTexture2D("PostProcessing::MotionBlur::Horizontal", DependsOn(Vars::DisplaySize()), [](const Inputs& a_in) { return GridDesc((std::max)(a_in.Get(Vars::DisplaySize()).height, 1u)); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient }, ExistsWhen(a_feature.enabled));
 			}
 
@@ -74,13 +71,10 @@ namespace PostChain
 				a_builder.Register(*vertical);
 				a_builder.Register(*neighborMax);
 
-				// The output takes the input's format.
 				const auto input = a_builder.Current();
 				auto image = a_builder.CreateImage("PostProcessing::MotionBlur::Output", input.format, D3D11_BIND_UNORDERED_ACCESS);
 				const auto reduction = a_builder.Latch<MotionBlur::ReductionPassConstantBuffer>();
 				const auto blur = a_builder.Latch<MotionBlur::MotionBlurConstantBuffer>();
-				// The dispatches cover kMAIN. The blur skips pixels past its input, and the reduction rows past the full target
-				// size in its constants.
 				const std::uint32_t width = shape.width;
 				const std::uint32_t height = shape.height;
 				auto programs = LoadPrograms(a_builder);
@@ -116,7 +110,6 @@ namespace PostChain
 				std::shared_ptr<const ComputeProgram> horizontal, vertical, neighborMax, blur;
 			};
 
-			/** @brief Listed in Programs and built on the programs lane. */
 			static BlurPrograms LoadPrograms(ProgramSource& a_programs)
 			{
 				return { .horizontal = a_programs.Compute("PostProcessing/MotionBlur/motionblur_horizontalpass.cs.hlsl", ShaderBindings::Words<HorizontalBlock>()),
@@ -125,7 +118,6 @@ namespace PostChain
 					.blur = a_programs.Compute("PostProcessing/MotionBlur/motionblur_blurpass.cs.hlsl", ShaderBindings::Words<BlurBlock>()) };
 			}
 
-			// The engine's slots, stable for the session. The build binds them.
 			FrameAnchors::Texture motion;
 			RenderGraph::Frame::DeclaredTexture2D horizontal;
 			std::unique_ptr<GraphResources::Texture2D> vertical, neighborMax;
