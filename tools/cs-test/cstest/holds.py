@@ -11,7 +11,6 @@ finished cannot take a hold.
 """
 
 import datetime
-import json
 import os
 import time
 from pathlib import Path
@@ -49,10 +48,7 @@ def roster_path(paths):
 
 
 def _read(paths):
-    try:
-        data = json.loads(hold_path(paths).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        data = {}
+    data = locks.read_json(hold_path(paths))
     if not isinstance(data, dict):
         data = {}
     return {"hold": data.get("hold") if isinstance(data.get("hold"), dict) else None,
@@ -77,18 +73,9 @@ def _tidy(data, alive, clock):
     return data
 
 
-class _Guard:
+def _guard(paths):
     """The short lock around one read-change-write of the hold file."""
-
-    def __init__(self, paths):
-        self.lock = locks.Lock(Path(paths.locks) / HOLD_LOCK, "hold file")
-
-    def __enter__(self):
-        self.lock.acquire(30, log=lambda *_: None, poll_s=0.1)
-        return self
-
-    def __exit__(self, *_):
-        self.lock.release()
+    return locks.Lock(Path(paths.locks) / HOLD_LOCK, "hold file").holding(30, log=lambda *_: None, poll_s=0.1)
 
 
 def current(paths, alive=procs.alive, clock=time.time):
@@ -114,7 +101,7 @@ def take(paths, owner, minutes, reason="", pid=None, alive=procs.alive, clock=ti
     if roster_state(paths, owner) == "finished":
         raise HoldError(f"{owner} is listed as finished in {roster_path(paths)}: a finished lead takes no holds")
     minutes = max(1, min(int(minutes), MAX_MINUTES))
-    with _Guard(paths):
+    with _guard(paths):
         data = _tidy(_read(paths), alive, clock)
         held = data["hold"]
         if held and held.get("owner") != owner:
@@ -129,7 +116,7 @@ def take(paths, owner, minutes, reason="", pid=None, alive=procs.alive, clock=ti
 
 def release(paths, owner, alive=procs.alive, clock=time.time):
     """Releases the owner's hold. Returns whether it held one."""
-    with _Guard(paths):
+    with _guard(paths):
         data = _tidy(_read(paths), alive, clock)
         mine = bool(data["hold"]) and data["hold"].get("owner") == owner
         if mine:
@@ -139,7 +126,7 @@ def release(paths, owner, alive=procs.alive, clock=time.time):
 
 
 def _queue(paths, owner, why, pid, add, alive, clock):
-    with _Guard(paths):
+    with _guard(paths):
         data = _tidy(_read(paths), alive, clock)
         data["queue"] = [w for w in data["queue"] if not (w.get("owner") == owner and w.get("pid") == pid)]
         if add:
@@ -203,10 +190,7 @@ def roster(paths):
 
 
 def roster_state(paths, name):
-    for row_name, state, _ in roster(paths):
-        if row_name == name:
-            return state
-    return None
+    return next((state for row_name, state, _ in roster(paths) if row_name == name), None)
 
 
 def roster_set(paths, name, state, note=""):
@@ -215,7 +199,7 @@ def roster_set(paths, name, state, note=""):
     if not name or any(c.isspace() for c in name):
         raise HoldError(f"a roster name has no spaces: {name!r}")
     note = " ".join(note.split())
-    with _Guard(paths):
+    with _guard(paths):
         rows = [r for r in roster(paths) if r[0] != name]
         rows.append((name, state, note))
         width = max(len(r[0]) for r in rows)

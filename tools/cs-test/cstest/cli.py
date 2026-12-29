@@ -110,13 +110,9 @@ def main(argv=None):
             from .stage import stage
 
             # A run copies a stage into its slot under the same lock, so it never copies half a stage.
-            lock = locks.Lock(paths.locks / f"stage-{args.name}.lock", f"stage {args.name}")
-            lock.acquire(args.wait)
-            try:
+            with locks.Lock(paths.locks / f"stage-{args.name}.lock", f"stage {args.name}").holding(args.wait):
                 manifest = stage(paths, args.source, args.name, args.preset, args.base_aio, args.pad, args.pdb,
                                  audit=not args.no_address_audit)
-            finally:
-                lock.release()
             cs = (manifest.get("git") or {}).get("cs") or {}
             print(f"Staged {args.name} from {manifest['source']} ({manifest['mode']}): DLL {manifest['dll']['mtime']} "
                   f"sha256 {manifest['dll']['sha256'][:12]}" + (f", git {cs.get('sha', '')[:10]}{' dirty' if cs.get('dirty') else ''}" if cs else "")
