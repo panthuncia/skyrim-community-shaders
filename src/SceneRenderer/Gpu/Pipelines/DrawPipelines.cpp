@@ -605,21 +605,12 @@ namespace SceneRenderer
 		}
 		// The deferred blend states exist only from the first deferred pass. Read before, a state would count as unreadable for good.
 		if (DeferredBlendState(0, 0, 10, 0)) {
-			auto read = [&](std::uint32_t a_bits, bool a_opaque) {
+			auto read = [&](std::uint32_t a_bits) {
 				if (impl->engineStates.contains(a_bits))
 					return;
 				std::string error;
 				auto state = impl->ReadEngineState(a_bits, error);
-				if (a_opaque) {
-					const std::uint32_t writeMode = RasterWriteMode(a_bits);
-					if (!state.valid && impl->loggedStateFailures++ < kMaxLoggedFailures)
-						logger::warn("[DCLF] opaque write mode {} state cannot be read: {}; its objects {}", writeMode, error, LeftOutPhrase(true));
-					if (!state.valid)
-						NoteDropped("pipelines", "an opaque write mode's state cannot be read", fmt::format("opaque write mode {}", writeMode));
-					else if (state.valid)
-						logger::info("[DCLF] opaque write mode {}: rt0 mask {:X}, rt1 mask {:X}", writeMode, static_cast<unsigned>(state.blend.attachments[0].writeMask),
-							static_cast<unsigned>(state.blend.attachments[1].writeMask));
-				} else if (!state.valid) {
+				if (!state.valid) {
 					if (impl->loggedStateFailures++ < kMaxLoggedFailures)
 						logger::warn("[DCLF] pipeline state {:05X} cannot be built: {}; its objects {}", a_bits, error, LeftOutPhrase(true));
 					NoteDropped("pipelines", "a pipeline state cannot be built", fmt::format("pipeline state {:05X}", a_bits));
@@ -634,9 +625,9 @@ namespace SceneRenderer
 			};
 			// The opaque write modes unasked, then what the lane asked for.
 			for (const std::uint32_t writeMode : { Impl::kOpaqueWriteMode, Impl::kAlphaTestedWriteMode })
-				read(writeMode << kRasterWriteModeShift, true);
+				read(writeMode << kRasterWriteModeShift);
 			for (const std::uint32_t bits : std::exchange(impl->pendingStateBits, {}))
-				read(bits, false);
+				read(bits);
 		}
 		if (changed)
 			input.states = std::make_shared<const decltype(impl->engineStates)>(impl->engineStates);
@@ -689,7 +680,7 @@ namespace SceneRenderer
 						wanted.alphaToCoverage, wanted.writeMode, wanted.blendExtra, wanted.depthMode, wanted.stencilMode, error, LeftOutPhrase(true));
 				if (!state.valid)
 					NoteDropped("pipelines", "a deferred range state cannot be built", fmt::format("deferred range state {:X}", packed));
-				else if (state.valid)
+				else
 					logger::info("[DCLF] deferred range state (blend [{}][{}][{}][{}], depth {}, stencil {}): rt0 mask {:X}, rt1 mask {:X}, depth test {} write {} func {}, stencil {}",
 						wanted.blendMode, wanted.alphaToCoverage, wanted.writeMode, wanted.blendExtra, wanted.depthMode, wanted.stencilMode,
 						static_cast<unsigned>(state.blend.attachments[0].writeMask), static_cast<unsigned>(state.blend.attachments[1].writeMask), state.depthStencil.depthEnable,
