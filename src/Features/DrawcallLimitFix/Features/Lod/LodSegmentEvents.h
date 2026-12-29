@@ -13,11 +13,9 @@
 
 namespace DCLF::Features::Lod
 {
-	/** @brief Follows every segment writer and the terrain chunk's noise texture write. */
 	void InstallWriteHooks();
 	/** @brief Scene lane, the queue's only consumer. */
 	std::size_t DrainSegmentEvents(Api::KeySink& a_sink);
 
-	/** @brief Registers the channel, its component and its report line. */
 	void RegisterSegmentChannel(Api::InstallContext& a_context);
 }

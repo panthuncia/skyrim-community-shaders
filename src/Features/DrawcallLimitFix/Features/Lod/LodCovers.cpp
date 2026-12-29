@@ -80,7 +80,7 @@ namespace DCLF::Features::Lod::Covers
 		std::vector<std::uint32_t> freeSlots;
 		std::uint64_t serial = 0;
 
-		// The references the covers hold, for the holder census. Changed under the lock.
+		// For the holder census. Changed under the lock.
 		std::atomic<std::uint64_t> heldCount{ 0 };
 
 		// Counted under the lock, taken by the report on the scene lane.
@@ -146,7 +146,7 @@ namespace DCLF::Features::Lod::Covers
 			return false;
 		}
 
-		/** @brief Has the manager's next update hide the billboards of a cell's trees that are drawn: it asks each tree's fade. */
+		/** @brief Has the manager's next update hide the billboards of a cell's trees that are drawn. */
 		void UpdateTreeBillboards(RE::BGSTerrainManager* a_manager, RE::TESObjectCELL* a_cell)
 		{
 			using Mark = void(RE::BGSTerrainManager*, RE::TESObjectCELL*);
@@ -234,8 +234,8 @@ namespace DCLF::Features::Lod::Covers
 		}
 
 		/**
-		 * @brief Ends the references' fade-in. The engine fades them in over their LOD, both drawn all the while. Here they become whole in
-		 * the game update that hides the LOD, so one publication carries both.
+		 * @brief Ends the references' fade-in, which the engine runs over their LOD. Here they become whole in the game update that hides
+		 * the LOD, so one publication carries both.
 		 */
 		void EndFadeIn(std::span<const RE::NiPointer<RE::NiAVObject>> a_roots)
 		{
@@ -253,8 +253,8 @@ namespace DCLF::Features::Lod::Covers
 		}
 
 		/**
-		 * @brief Keeps references that were not seen before out of the picture: a reference at fade amount 0 is loaded and gets ready to
-		 * draw, but is not drawn. Its LOD shows until every reference of the cover can be, and ReleaseHeld brings them in together.
+		 * @brief Keeps references that were not seen before out of the picture: a reference at fade amount 0 gets ready to draw, but is
+		 * not drawn. ReleaseHeld brings them in together.
 		 */
 		void Hold(Cover& a_cover, std::span<const RE::NiPointer<RE::NiAVObject>> a_roots)
 		{
@@ -393,7 +393,6 @@ namespace DCLF::Features::Lod::Covers
 			return loaded && loaded->queuedDistantRefCount <= 0 && loaded->queuedRefCount <= 0;
 		}
 
-		/** @brief After the engine attached a cell: opens its cover. */
 		struct CellFinishAttach
 		{
 			static void thunk(RE::TESObjectCELL* a_cell, bool a_flag)
@@ -661,7 +660,7 @@ namespace DCLF::Features::Lod::Covers
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Names the covers whose references were still loading when their cell attached. */
+		/** @brief For the covers whose references were still loading when their cell attached. */
 		void FollowLateCells()
 		{
 			// Collected outside the lock, since the walk takes the cell's.
@@ -810,7 +809,7 @@ namespace DCLF::Features::Lod::Covers
 		 * @brief BGSTerrainNode::IsVisibleFromCell: whether LOD can be seen from the player's cell, by data computed for a camera near its
 		 * ground. The engine drops the blocks that can't be, and loads them again from disk once the player reaches a cell that sees them.
 		 * From a flight, a mountain or a free camera that leaves holes in the ground until the load ends. So every block in range stays,
-		 * as the engine does it for a camera it knows to be high, and culling decides what is drawn.
+		 * as the engine does it for a camera it knows to be high.
 		 */
 		struct TerrainVisibleFromCell
 		{

@@ -1,5 +1,3 @@
-// The diagnostic capture's record of the LOD gates. See LodGateTrace.h.
-
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateTrace.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -39,7 +37,6 @@ namespace DCLF::Features::Lod::Gates::Trace
 			return state;
 		}
 
-		/** @brief Milliseconds from the window's start, negative before it. */
 		double WindowMs(const State& a_state, std::uint64_t a_ns)
 		{
 			return static_cast<double>(static_cast<std::int64_t>(a_ns - a_state.startNs)) * 1e-6;

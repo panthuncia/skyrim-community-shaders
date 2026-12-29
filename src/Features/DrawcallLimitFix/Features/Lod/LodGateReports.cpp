@@ -26,7 +26,6 @@ namespace DCLF::Features::Lod::Gates
 		const std::uint32_t gateHeldOutCount = a_context.VetoCount(Api::kVetoHold);
 		if (!s.opened && !s.retiredFlipped && !s.retiredForced && lodGates.empty() && !gateHeldOutCount && !s.unknownOutcomes && !s.keptNotices)
 			return;
-		// Count what each open gate's pending geometries are waiting for.
 		const std::uint64_t now = Util::SteadyNowNs();
 		std::uint64_t oldestNs = 0;
 		std::uint32_t open = 0, flipped = 0, unmirrored = 0, noIncoming = 0;

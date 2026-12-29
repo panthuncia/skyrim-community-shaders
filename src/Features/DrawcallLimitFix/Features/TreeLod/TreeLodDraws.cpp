@@ -1,5 +1,4 @@
-// Tree LOD's draw family: the mirror's drain, the frame's decision, the program source, and its draws in the main passes.
-// A trees view's faces are in TreeLodFaces.cpp.
+// Tree LOD's draw family in the main passes. A trees view's faces are in TreeLodFaces.cpp.
 
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
@@ -114,7 +113,7 @@ namespace DCLF::Features::TreeLod
 			return true;
 		}
 
-		// Its pipelines, built late and rebuilt on a target change.
+		// The pipelines are built late and rebuilt on a target change.
 		void MainRevision(const Api::DrawFamilyRevision& a_revision, std::vector<std::uint64_t>& a_out)
 		{
 			a_out.push_back(reinterpret_cast<std::uintptr_t>(a_revision.pipelines.get()));

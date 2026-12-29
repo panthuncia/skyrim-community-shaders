@@ -56,7 +56,6 @@ namespace DCLF::Features::Lod::LodGates
 		// AE calls AE 31828(manager, root, .., .., 1). SE inlines it, so the site is the inlined body's first call,
 		// SE 31048 (AE 31835). See FullRebuildSE.
 		inline constexpr Offset kFullRebuild{ { 31802, 0x37e }, { 31017, 0x381 } };
-		// The call sites' callees.
 		inline constexpr Offset kObjectAttach{ { 31581 }, { 30741 } };       // attaches an object block, its argument
 		inline constexpr Offset kTerrainAttach{ { 31737 }, { 30934 } };      // attaches a terrain block, its argument
 		inline constexpr Offset kRetireRecurse{ { 31840 }, { 31053 } };      // AE 31840(node, bits): AE 31839 on the node and its subtree
@@ -76,7 +75,6 @@ namespace DCLF::Features::Lod::LodGates
 		inline constexpr Offset kDetachTerrain{ { 31739 }, { 30936 } };   // AE 31739(block): unregisters its LOD water too
 		inline constexpr Offset kReleaseObject{ { 31633 }, { 30811 } };   // AE 31633(handle): one reference (SE: (cache, handle), Release)
 		inline constexpr Offset kReleaseTerrain{ { 31794 }, { 31007 } };  // AE 31794(handle) (SE: (cache, handle))
-		// Data.
 		// Block cache pointers, read only on SE, whose release takes (cache + 0xD0, handle).
 		inline constexpr Offset kObjectCache{ { 402175 }, { 516081 } };
 		inline constexpr Offset kTerrainCache{ { 402238 }, { 516106 } };
@@ -87,7 +85,6 @@ namespace DCLF::Features::Lod::LodGates
 			std::uint8_t opcode;  // 0xE8 call, 0xE9 jmp
 			Offset target;
 		};
-		// Each site must be a rel32 call or jmp to the expected target before we patch it.
 		constexpr std::array<CallSite, 12> kCallSites{ {
 			{ kObjectUpgradeAttach, 0xE8, kObjectAttach },
 			{ kObjectUpgradeRetire, 0xE8, kRetire },
@@ -102,7 +99,6 @@ namespace DCLF::Features::Lod::LodGates
 			{ kRootsHiddenReturn, 0xE9, kRootsHiddenTail },
 			{ kFullRebuild, 0xE8, kFullRebuildCallee },
 		} };
-		// Every one must resolve on the running runtime.
 		constexpr std::array<Offset, 15> kFunctions{ { kLodDrain, kRetire, kDeactivate, kMapHideAll, kMapEnter, kMapExit, kTerrainCacheFlush,
 			kObjectCacheFlush, kDetachObject, kDetachTerrain, kReleaseObject, kReleaseTerrain, Engine::Address::kTlsIndex,
 			kObjectCache, kTerrainCache } };
@@ -241,8 +237,8 @@ namespace DCLF::Features::Lod::LodGates
 			return Live(a_gate, a_token) || a_gate->word.load(std::memory_order_acquire) == Word(a_token, kFlipped);
 		}
 
-		// Pending incoming nodes, read lock-free from any thread. A slot is written once and removal leaves a tombstone.
-		// Growth publishes a new table. The old one is freed once no reader can still have it.
+		// Pending incoming nodes, read lock-free from any thread. A slot is written once and removal leaves a tombstone. Growth publishes a
+		// new table.
 		struct VetoEntry
 		{
 			std::atomic<std::uintptr_t> key{ 0 };  // 0 empty, kTomb removed, else the NiAVObject
@@ -297,13 +293,11 @@ namespace DCLF::Features::Lod::LodGates
 			std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(Flush::Count)> flushes{};
 			std::atomic<std::int64_t> flipTicks{ 0 }, flipTicksMax{ 0 }, releaseTicks{ 0 }, releaseTicksMax{ 0 };
 			std::atomic<std::uint64_t> flipFrames{ 0 }, releases{ 0 };
-			// Set at each drain.
 			std::atomic<std::uint32_t> open{ 0 }, oldestFrames{ 0 };
 			std::atomic<std::int64_t> oldestTicks{ 0 };
 		};
 		Counters counters;
 
-		// Lock-free stacks for outcomes and newly opened gates. They live as long as the process.
 		org::runtime::PushStack<Outcome, org::runtime::QueueTeardown::Leak> outcomes;
 
 		// Posted after the gate's own event, so the coordinator sees it in that batch or later. Idempotent.
@@ -588,7 +582,7 @@ namespace DCLF::Features::Lod::LodGates
 			Recycle(a_side, &a_gate);
 		}
 
-		// Resolves every gate now. A flip already in progress finishes first. That is the only wait here, and it is short.
+		// Resolves every gate now, after a flip already in progress.
 		void FlushAll(Flush a_reason)
 		{
 			if (engineWork.load(std::memory_order_acquire) == 0)
@@ -747,14 +741,14 @@ namespace DCLF::Features::Lod::LodGates
 			Publish(side);
 		}
 
-		// Runs at the swap's last retirement call. Opens a gate if any incoming block is pending.
+		// Runs at the swap's last retirement call.
 		void Emit(Build& a_build)
 		{
 			TerrainLock lock;
 			auto& side = Side();
 			SweepOrphans(side);
 			if (a_build.incoming.empty()) {
-				// Nothing is stolen without incoming blocks, so nothing is held here.
+				// Nothing is stolen without incoming blocks.
 				a_build.Reset();
 				Publish(side);
 				return;
@@ -851,8 +845,7 @@ namespace DCLF::Features::Lod::LodGates
 		using ObjectDowngradeAttach = Attach<Kind::Object, 4>;
 		using TerrainDowngradeAttach = Attach<Kind::Terrain, 4>;
 
-		// Nothing is retired here, so the gate opens right after the attach. Under a load screen it passes
-		// through, because the load screen ends in a full rebuild that flushes every gate anyway.
+		// Nothing is retired here, so the gate opens right after the attach. A load screen ends in a full rebuild, which flushes every gate.
 		template <Kind K>
 		struct InitialAttach
 		{
@@ -930,6 +923,7 @@ namespace DCLF::Features::Lod::LodGates
 		// SE inlines AE 31828, so we hook its first call (root, position, player, flags). The flush still runs before the rebuild's work.
 		using FullRebuildSE = FlushBefore<Flush::Rebuild, void, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint32_t>;
 
+		// One that does not attach is fatal: only the detours give stolen LOD handles back.
 		template <class T>
 		void Detour(const Offset& a_function, const char* a_name)
 		{
@@ -950,7 +944,7 @@ namespace DCLF::Features::Lod::LodGates
 			opened.Drain([&](Opened&& a_opened) { renderGates[a_opened.token] = a_opened.gate; });
 			if (renderGates.size() < renderPruneMark)
 				return;
-			// Forced gates leave stale entries behind. They are pruned when the map doubles.
+			// Forced gates leave stale entries behind.
 			for (auto it = renderGates.begin(); it != renderGates.end();)
 				it = Live(it->second, it->first) ? std::next(it) : renderGates.erase(it);
 			renderPruneMark = std::max<std::size_t>(256, renderGates.size() * 2);
@@ -974,7 +968,6 @@ namespace DCLF::Features::Lod::LodGates
 
 	void Install()
 	{
-		// Each thunk chains onto whatever its site already branches to.
 		for (const auto& site : kCallSites)
 			if (!BranchesTo(Base() + site.offset, site.opcode, Base() + site.target))
 				logger::info("[DCLF] LOD gates: the {} at {:#x} is hooked by {}; DCLF's thunk chains onto it", site.opcode == 0xE9 ? "jump" : "call", 0x140000000 + site.offset.Get(),

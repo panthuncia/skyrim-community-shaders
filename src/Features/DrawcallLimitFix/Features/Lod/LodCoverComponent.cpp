@@ -67,7 +67,7 @@ namespace DCLF::Features::Lod::Covers
 			a_context.SetCommitLive(true);
 		}
 
-		/** @brief Lists the geometries of the roots that are all there. The others stay, for the batch that brings what they lack. */
+		/** @brief Lists the geometries of the roots that are all there. */
 		void ResolveRoots(const CoverContext& a_context, CoverState& a_state, WaitingCover& a_cover)
 		{
 			std::vector<const void*> found;
@@ -86,7 +86,7 @@ namespace DCLF::Features::Lod::Covers
 			});
 		}
 
-		/** @brief After each batch, its attaches included. A detach is only known to the mirror until the batches after it, so none is skipped. */
+		/** @brief After each batch. A detach is only known to the mirror until the batches after it, so none is skipped. */
 		void ResolveCovers(const CoverContext& a_context, Api::EngineChannelId a_channel, std::span<const void* const>)
 		{
 			if (a_channel != coverChannel)

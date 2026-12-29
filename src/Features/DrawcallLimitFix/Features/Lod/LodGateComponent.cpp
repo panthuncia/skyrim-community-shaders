@@ -1,5 +1,4 @@
-// The LOD gates' scene side: opening gates, holding back their incoming geometries, flipping, and retiring on outcomes.
-// Runs on the scene lane.
+// The LOD gates' scene side, on the scene lane.
 
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 
@@ -276,7 +275,7 @@ namespace DCLF::Features::Lod::Gates
 
 	void Take(const Api::CoordinatorComponentContext& a_context)
 	{
-		// Runs before the event stack is drained, so every outcome taken here was posted after its gate's events.
+		// Before the event stack is drained, so every outcome taken here was posted after its gate's events.
 		LodGates::DrainOutcomes(a_context.State<GateState>().gateOutcomesHeld);
 	}
 
@@ -284,7 +283,6 @@ namespace DCLF::Features::Lod::Gates
 	{
 		if (a_channel != channel)
 			return;
-		// Runs after the pass's batch, so gate events are applied before their outcomes.
 		auto& state = a_context.State<GateState>();
 		for (const auto& outcome : state.gateOutcomesHeld) {
 			// A kept notice can arrive before or after its gate's flip outcome.

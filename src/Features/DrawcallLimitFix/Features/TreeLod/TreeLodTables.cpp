@@ -1,5 +1,3 @@
-// Tree LOD's scene resources, what they post and latch in the depth commit, and the depth commit's uploads into them.
-
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/Diagnostics/TreeLodEvents.h"
@@ -220,7 +218,6 @@ namespace DCLF::Features::TreeLod
 			return out;
 		}
 
-		/** @brief The rendered ticket's atlas, or null. */
 		ID3D11ShaderResourceView* TicketAtlas()
 		{
 			const auto* part = static_cast<const AtlasPart*>(TicketPartOf(TicketPart::TreeLodAtlas));

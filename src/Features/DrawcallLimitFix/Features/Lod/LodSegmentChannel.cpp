@@ -69,7 +69,6 @@ namespace DCLF::Features::Lod
 
 	void RegisterSegmentChannel(Api::InstallContext& a_context)
 	{
-		// The ranges themselves arrive through the mirror's update. This channel only names the shapes.
 		segmentChannel = a_context.RegisterEngineChannel({ .name = "object LOD segments",
 			.kind = Api::ChannelKind::Keys,
 			.apply = Api::ChannelApply::AfterSwitches,

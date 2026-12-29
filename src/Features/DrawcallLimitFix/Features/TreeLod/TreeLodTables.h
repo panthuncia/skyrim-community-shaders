@@ -2,8 +2,6 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// Tree LOD's scene resources: the TreeInstances tables, the cull program and the counts' readbacks. Included by the sources that use them.
-
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeInstancesLayout.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
@@ -70,7 +68,6 @@ namespace DCLF::Features::TreeLod
 
 	/** @brief The tables in a_scene, or null before they are made. */
 	TreeLodTables* TablesOf(const Draws::SceneBuffers& a_scene);
-	/** @brief TablesOf, sharing ownership. */
 	std::shared_ptr<TreeLodTables> SharedTablesOf(const Draws::SceneBuffers& a_scene);
 	Api::SceneResourcesId TablesId();
 
@@ -80,9 +77,6 @@ namespace DCLF::Features::TreeLod
 	 */
 	bool TreeLodTextureBinding(OwnedRow<TreeInstances::DrawRow>& a_row);
 
-	/**
-	 * @brief Game half. Whether the last ticket made has a tree LOD atlas to draw with. The rendered ticket is the render thread's,
-	 * which replaces it beside the game half.
-	 */
+	/** @brief Game half. Whether the last ticket made has a tree LOD atlas. The rendered ticket is the render thread's. */
 	bool TreeLodAtlasReady();
 }

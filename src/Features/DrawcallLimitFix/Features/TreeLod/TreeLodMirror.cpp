@@ -1,5 +1,3 @@
-// Tree LOD: the hooks' push, the refill's packing rule, and the render thread's Mirror the depth commit uploads from.
-
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
 #include "Snapshot/Holders.h"
 
@@ -83,7 +81,6 @@ namespace DCLF::Features::TreeLod
 				return;
 			}
 			if (a_event.intended) {
-				// After a block update, apply the rule's records where they differ from the engine's.
 				const auto it = groups.find(a_event.shape);
 				if (it == groups.end() || it->second.instances == a_event.instances)
 					return;
@@ -203,9 +200,7 @@ namespace DCLF::Features::TreeLod
 
 	void Mirror::TakeChanges(std::vector<std::uint32_t>& a_slots, std::vector<std::uint32_t>& a_meshes)
 	{
-		// The scene work leases the geometry slots' buffers from its own registry on its own thread.
 		auto& gpu = GpuResources::Frame();
-		// A mesh that cannot be leased has no indices.
 		std::vector<std::uint32_t> pending;
 		for (const std::uint32_t slot : changedMeshes) {
 			const auto* key = slot < meshSlots.size() ? meshSlots[slot] : nullptr;
