@@ -63,6 +63,15 @@ namespace
 		return normalized;
 	}
 
+	/** @brief A DDS file the game loads and keeps, or null. */
+	RE::NiSourceTexturePtr LoadTexture(const std::string& path)
+	{
+		RE::NiPointer<RE::NiTexture> texture;
+		if (RE::BSResourceNiBinaryStream(path).good())
+			RE::BSShaderManager::GetTexture(path.c_str(), true, texture, false);
+		return RE::NiSourceTexturePtr(texture && texture->GetRTTI() == globals::rtti::NiSourceTextureRTTI.get() ? static_cast<RE::NiSourceTexture*>(texture.get()) : nullptr);
+	}
+
 	bool ReadMeshList(const json& list, std::vector<std::string>& meshes)
 	{
 		if (!list.is_array())
@@ -166,25 +175,18 @@ void InteriorSun::LoadWindowTextures()
 			continue;
 		}
 		auto replacement = (original.parent_path() / file).make_preferred().string();
-		RE::NiPointer<RE::NiTexture> texture;
-		if (RE::BSResourceNiBinaryStream(replacement).good())
-			RE::BSShaderManager::GetTexture(replacement.c_str(), true, texture, false);
-		if (!texture || texture->GetRTTI() != globals::rtti::NiSourceTextureRTTI.get()) {
+		rule.mask = LoadTexture(replacement);
+		if (!rule.mask)
 			logger::warn("[Interior Sun] Could not load window shadow texture {}", replacement);
-		} else {
-			rule.mask.reset(static_cast<RE::NiSourceTexture*>(texture.get()));
-		}
 		windows.masks.emplace(key, std::move(rule));
 	}
 	logger::info("[Interior Sun] Loaded {} window texture mappings", windows.masks.size());
-	if (InteriorSunWindows::Wanted())
-		IndexWindowRules();
+	IndexWindowRules();
 }
 
 void InteriorSun::SetupResources()
 {
-	if (InteriorSunWindows::Wanted())
-		DCLF::Integrations::InteriorSun::WindowEntries::Setup();
+	DCLF::Integrations::InteriorSun::WindowEntries::Setup();
 }
 
 void InteriorSun::IndexWindowRules()
@@ -241,7 +243,7 @@ void InteriorSun::IndexWindowRules()
 				auto& last = classPasses.back();
 				for (std::size_t r = 0; r < passes.size(); ++r)
 					if (passes[r] != last[r]) {
-						last[r] = last[r] || passes[r];
+						last[r] = true;
 						windows.inexactRules.push_back(*listed[r].first);
 					}
 				windows.meshClasses.emplace(mesh, std::uint8_t(W::kMeshClasses - 1));
@@ -269,19 +271,16 @@ void InteriorSun::IndexWindowRules()
 	for (auto& [key, rule] : rules) {
 		constexpr std::string_view textures = "textures/";
 		for (const auto& path : { *key, "textures/pbr/" + key->substr(textures.size()) }) {
-			auto file = std::filesystem::path(path).make_preferred().string();
-			RE::NiPointer<RE::NiTexture> texture;
-			if (RE::BSResourceNiBinaryStream(file).good())
-				RE::BSShaderManager::GetTexture(file.c_str(), true, texture, false);
-			if (!texture || texture->GetRTTI() != globals::rtti::NiSourceTextureRTTI.get())
+			const auto texture = LoadTexture(std::filesystem::path(path).make_preferred().string());
+			auto* diffuse = texture.get();
+			if (!diffuse)
 				continue;
-			auto* diffuse = static_cast<RE::NiSourceTexture*>(texture.get());
 			auto* mask = rule->useDiffuseMask ? diffuse : rule->mask.get();
 			auto* diffuseView = diffuse->rendererTexture ? REX::W32::AsReal(diffuse->rendererTexture->resourceView) : nullptr;
 			auto* maskView = mask && mask->rendererTexture ? REX::W32::AsReal(mask->rendererTexture->resourceView) : nullptr;
 			if (!diffuseView || !maskView)
 				continue;
-			windows.diffuses.emplace_back(diffuse);
+			windows.diffuses.push_back(texture);
 			windows.paneTextures.emplace(diffuseView, InteriorSunWindows::PaneTexture{ .mask = maskView, .transmitOnly = rule->transmitOnly });
 		}
 	}
