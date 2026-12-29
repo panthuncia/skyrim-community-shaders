@@ -139,17 +139,13 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::TakeAccumulateInputs()
 	{
-		// Latest wins. Neither post holds engine references.
+		// Latest wins. The post holds no engine references.
 		if (auto posted = channels.ancestorMapPosted.Take()) {
 			ancestorMap = posted->map;
 			ancestorMapGeneration = posted->generation;
 			channels.accumulateInputs.ancestorMapsTaken.fetch_add(1, std::memory_order_relaxed);
 			if (Extensions::AncestorValueOn())
 				RefreshAncestorValues();
-		}
-		if (auto posted = channels.pipelineFramePosted.Take()) {
-			scenePipelineFrame = std::shared_ptr<const GeometryPort::PipelineFrame>(std::move(posted));
-			channels.accumulateInputs.pipelineFramesTaken.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
 
@@ -192,8 +188,6 @@ namespace SceneRenderer::Scene
 		AccumulateInputStats s;
 		s.ancestorMapsPosted = c.ancestorMapsPosted.exchange(0, std::memory_order_relaxed);
 		s.ancestorMapsTaken = c.ancestorMapsTaken.exchange(0, std::memory_order_relaxed);
-		s.pipelineFramesPosted = c.pipelineFramesPosted.exchange(0, std::memory_order_relaxed);
-		s.pipelineFramesTaken = c.pipelineFramesTaken.exchange(0, std::memory_order_relaxed);
 		s.pipelineBlocksMade = c.pipelineBlocksMade.exchange(0, std::memory_order_relaxed);
 		s.pipelineBlocksWaited = c.pipelineBlocksWaited.exchange(0, std::memory_order_relaxed);
 		s.ancestorValuesMoved = c.ancestorValuesMoved.exchange(0, std::memory_order_relaxed);

@@ -926,6 +926,9 @@ namespace SceneRenderer::Scene
 			return;
 		passTookFrameInputs = true;
 		sceneFrame = sceneInputs.frame;
+		// Without a sun its values don't hold, so the last one that had it stays.
+		if (const auto& pipeline = sceneInputs.globals->pipeline; pipeline && pipeline->sun)
+			scenePipelineFrame = pipeline;
 		if (sceneInputs.verdictsGeneration != verdictsApplied) {
 			verdictsApplied = sceneInputs.verdictsGeneration;
 			InvalidateVerdicts();

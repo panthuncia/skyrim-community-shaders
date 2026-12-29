@@ -267,7 +267,7 @@ namespace SceneRenderer
 		ResidentStats TakeResidentStats() { return std::exchange(residentStats, {}); }
 		struct AccumulateInputStats
 		{
-			std::uint64_t ancestorMapsPosted = 0, ancestorMapsTaken = 0, pipelineFramesPosted = 0, pipelineFramesTaken = 0;
+			std::uint64_t ancestorMapsPosted = 0, ancestorMapsTaken = 0;
 			std::uint64_t pipelineBlocksMade = 0, pipelineBlocksWaited = 0;
 			std::uint64_t ancestorValuesMoved = 0;
 			std::uint64_t ancestorFound = 0, ancestorNoKey = 0, ancestorNotMapped = 0;
