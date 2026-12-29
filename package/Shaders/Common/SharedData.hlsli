@@ -13,71 +13,50 @@ namespace SharedData
 	static const uint TonemapOwnerPostProcessing = 1;
 	static const uint TonemapOwnerEffects11 = 2;
 
+// X(type, name), B(name) for a bool: the members of SharedData after WaterData, in order.
+#define SHARED_DATA_MEMBERS(X, B)                                                                       \
+	X(float4, DirLightDirection)                                                                        \
+	X(float4, DirLightColor)                                                                            \
+	X(float4, SunDirection)                                                                             \
+	X(float4, SunColor)                                                                                 \
+	X(float4, MasserDirection)                                                                          \
+	X(float4, MasserColor)                                                                              \
+	X(float4, SecundaDirection)                                                                         \
+	X(float4, SecundaColor)                                                                             \
+	X(float4, CameraData)                                                                               \
+	X(float4, BufferDim)                                                                                \
+	X(float, Timer)                                                                                     \
+	X(uint, FrameCount)                                                                                 \
+	X(uint, FrameCountAlwaysActive)                                                                     \
+	B(InInterior) /* If the current cell is an interior */                                              \
+	B(HasDirectionalShadows)                                                                            \
+	B(InMapMenu)      /* If the world/local map is open (the renderer is still deferred here) */        \
+	B(HideSky)        /* HideSky flag in WorldSpace, e.g. Blackreach */                                 \
+	X(float, MipBias) /* Offset to mip level for TAA sharpness */                                       \
+	X(float, SharedDataPad)                                                                             \
+	X(uint, PostWaterComposite) /* ViewAtmosphere::CompositeState, 0 without a composite after water */ \
+	X(uint, ResetHistory)                                                                               \
+	X(uint, TonemapOwner)                                                                               \
+	X(float4, AmbientSHR)                                                                               \
+	X(float4, AmbientSHG)                                                                               \
+	X(float4, AmbientSHB)                                                                               \
+	X(float4, HDRData)                                                                                  \
+	X(float, PreExposure)                                                                               \
+	X(float, RcpPreExposure)                                                                            \
+	X(float, PreviousPreExposure)                                                                       \
+	X(float, PreExposureHistoryRatio)
+#define SHARED_DATA_MEMBER(type, name) type NSCB(SharedData, name);
+#define SHARED_DATA_BOOL(name) ORG_SHARED_BOOL NSCB(SharedData, name);
+#define SHARED_DATA_ALIAS(type, name) ORG_SHARED_ALIAS(SharedData, SharedData, type, name)
+#define SHARED_DATA_BOOL_ALIAS(name) ORG_SHARED_ALIAS(SharedData, SharedData, bool, name)
 	ORG_SHARED_CBUFFER(SharedData, SharedData, 5)
 	{
 		float4 NSCB(SharedData, WaterData)[25];
-		float4 NSCB(SharedData, DirLightDirection);
-		float4 NSCB(SharedData, DirLightColor);
-		float4 NSCB(SharedData, SunDirection);
-		float4 NSCB(SharedData, SunColor);
-		float4 NSCB(SharedData, MasserDirection);
-		float4 NSCB(SharedData, MasserColor);
-		float4 NSCB(SharedData, SecundaDirection);
-		float4 NSCB(SharedData, SecundaColor);
-		float4 NSCB(SharedData, CameraData);
-		float4 NSCB(SharedData, BufferDim);
-		float NSCB(SharedData, Timer);
-		uint NSCB(SharedData, FrameCount);
-		uint NSCB(SharedData, FrameCountAlwaysActive);
-		ORG_SHARED_BOOL NSCB(SharedData, InInterior);  // If the current cell is an interior
-		ORG_SHARED_BOOL NSCB(SharedData, HasDirectionalShadows);
-		ORG_SHARED_BOOL NSCB(SharedData, InMapMenu);  // If the world/local map is open (note that the renderer is still deferred here)
-		ORG_SHARED_BOOL NSCB(SharedData, HideSky);    // HideSky flag in WorldSpace, e.g. Blackreach
-		float NSCB(SharedData, MipBias);              // Offset to mip level for TAA sharpness
-		float NSCB(SharedData, SharedDataPad);
-		uint NSCB(SharedData, PostWaterComposite);  // 0 while no composite runs after water. Bit 1: the shared volume's air is part of it (ViewAtmosphere::CompositeState)
-		uint NSCB(SharedData, ResetHistory);
-		uint NSCB(SharedData, TonemapOwner);
-		float4 NSCB(SharedData, AmbientSHR);
-		float4 NSCB(SharedData, AmbientSHG);
-		float4 NSCB(SharedData, AmbientSHB);
-		float4 NSCB(SharedData, HDRData);
-		float NSCB(SharedData, PreExposure);
-		float NSCB(SharedData, RcpPreExposure);
-		float NSCB(SharedData, PreviousPreExposure);
-		float NSCB(SharedData, PreExposureHistoryRatio);
+		SHARED_DATA_MEMBERS(SHARED_DATA_MEMBER, SHARED_DATA_BOOL)
 	};
 	ORG_SHARED_VIEW(SharedData)
 	ORG_SHARED_ARRAY_ALIAS(SharedData, SharedData, float4, WaterData, 25)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, DirLightDirection)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, DirLightColor)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, SunDirection)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, SunColor)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, MasserDirection)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, MasserColor)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, SecundaDirection)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, SecundaColor)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, CameraData)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, BufferDim)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float, Timer)
-	ORG_SHARED_ALIAS(SharedData, SharedData, uint, FrameCount)
-	ORG_SHARED_ALIAS(SharedData, SharedData, uint, FrameCountAlwaysActive)
-	ORG_SHARED_ALIAS(SharedData, SharedData, bool, InInterior)
-	ORG_SHARED_ALIAS(SharedData, SharedData, bool, HasDirectionalShadows)
-	ORG_SHARED_ALIAS(SharedData, SharedData, bool, InMapMenu)
-	ORG_SHARED_ALIAS(SharedData, SharedData, bool, HideSky)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float, MipBias)
-	ORG_SHARED_ALIAS(SharedData, SharedData, uint, PostWaterComposite)
-	ORG_SHARED_ALIAS(SharedData, SharedData, uint, ResetHistory)
-	ORG_SHARED_ALIAS(SharedData, SharedData, uint, TonemapOwner)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, AmbientSHR)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, AmbientSHG)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, AmbientSHB)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float4, HDRData)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float, PreExposure)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float, RcpPreExposure)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float, PreviousPreExposure)
-	ORG_SHARED_ALIAS(SharedData, SharedData, float, PreExposureHistoryRatio)
+	SHARED_DATA_MEMBERS(SHARED_DATA_ALIAS, SHARED_DATA_BOOL_ALIAS)
 
 	struct GrassLightingSettings
 	{
@@ -712,62 +691,41 @@ namespace SharedData
 		float4 Moons;      // x: droplet size in micrometres, y: corona strength, z: pillar brightness, w: moon halo brightness
 	};
 
-	ORG_SHARED_CBUFFER(FeatureData, FeatureData, 6)
-	{
-		GrassLightingSettings NSCB(SharedData, grassLightingSettings);
-		CPMSettings NSCB(SharedData, extendedMaterialSettings);
-		CubemapCreatorSettings NSCB(SharedData, cubemapCreatorSettings);
-		TerraOccSettings NSCB(SharedData, terraOccSettings);
-		LightLimitFixSettings NSCB(SharedData, lightLimitFixSettings);
-		WetnessEffectsSettings NSCB(SharedData, wetnessEffectsSettings);
-		SkylightingSettings NSCB(SharedData, skylightingSettings);
-		CloudShadowsSettings NSCB(SharedData, cloudShadowsSettings);
-		LODBlendingSettings NSCB(SharedData, lodBlendingSettings);
-		HairSpecularSettings NSCB(SharedData, hairSpecularSettings);
-		TerrainVariationSettings NSCB(SharedData, terrainVariationSettings);
-		IBLSettings NSCB(SharedData, iblSettings);
-		ExtendedTranslucencySettings NSCB(SharedData, extendedTranslucencySettings);
-		LinearLightingSettings NSCB(SharedData, linearLightingSettings);
-		ENBSettings NSCB(SharedData, enbSettings);
-		TerrainBlendingSettings NSCB(SharedData, terrainBlendingSettings);
-		ExponentialHeightFogSettings NSCB(SharedData, exponentialHeightFogSettings);
-		TruePBRSettings NSCB(SharedData, truePBRSettings);
-		SkinData NSCB(SharedData, skinData);
-		ExtendedHorizonSettings NSCB(SharedData, extendedHorizonSettings);
-		PhysSkyData NSCB(SharedData, physSkyData);
-		RealRainSettings NSCB(SharedData, realRainSettings);
-		ViewAtmosphereSettings NSCB(SharedData, viewAtmosphereSettings);
-		ProceduralSunSettings NSCB(SharedData, proceduralSunSettings);
-		ProceduralAuroraSettings NSCB(SharedData, proceduralAuroraSettings);
-		AtmosphericOpticsSettings NSCB(SharedData, atmosphericOpticsSettings);
+// X(type, name): the members of FeatureData, in order.
+#define FEATURE_DATA_MEMBERS(X)                                   \
+	X(GrassLightingSettings, grassLightingSettings)               \
+	X(CPMSettings, extendedMaterialSettings)                      \
+	X(CubemapCreatorSettings, cubemapCreatorSettings)             \
+	X(TerraOccSettings, terraOccSettings)                         \
+	X(LightLimitFixSettings, lightLimitFixSettings)               \
+	X(WetnessEffectsSettings, wetnessEffectsSettings)             \
+	X(SkylightingSettings, skylightingSettings)                   \
+	X(CloudShadowsSettings, cloudShadowsSettings)                 \
+	X(LODBlendingSettings, lodBlendingSettings)                   \
+	X(HairSpecularSettings, hairSpecularSettings)                 \
+	X(TerrainVariationSettings, terrainVariationSettings)         \
+	X(IBLSettings, iblSettings)                                   \
+	X(ExtendedTranslucencySettings, extendedTranslucencySettings) \
+	X(LinearLightingSettings, linearLightingSettings)             \
+	X(ENBSettings, enbSettings)                                   \
+	X(TerrainBlendingSettings, terrainBlendingSettings)           \
+	X(ExponentialHeightFogSettings, exponentialHeightFogSettings) \
+	X(TruePBRSettings, truePBRSettings)                           \
+	X(SkinData, skinData)                                         \
+	X(ExtendedHorizonSettings, extendedHorizonSettings)           \
+	X(PhysSkyData, physSkyData)                                   \
+	X(RealRainSettings, realRainSettings)                         \
+	X(ViewAtmosphereSettings, viewAtmosphereSettings)             \
+	X(ProceduralSunSettings, proceduralSunSettings)               \
+	X(ProceduralAuroraSettings, proceduralAuroraSettings)         \
+	X(AtmosphericOpticsSettings, atmosphericOpticsSettings)
+#define FEATURE_DATA_MEMBER(type, name) type NSCB(SharedData, name);
+#define FEATURE_DATA_ALIAS(type, name) ORG_SHARED_ALIAS(FeatureData, SharedData, type, name)
+	ORG_SHARED_CBUFFER(FeatureData, FeatureData, 6){
+		FEATURE_DATA_MEMBERS(FEATURE_DATA_MEMBER)
 	};
 	ORG_SHARED_VIEW(FeatureData)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, GrassLightingSettings, grassLightingSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, CPMSettings, extendedMaterialSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, CubemapCreatorSettings, cubemapCreatorSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, TerraOccSettings, terraOccSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, LightLimitFixSettings, lightLimitFixSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, WetnessEffectsSettings, wetnessEffectsSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, SkylightingSettings, skylightingSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, CloudShadowsSettings, cloudShadowsSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, LODBlendingSettings, lodBlendingSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, HairSpecularSettings, hairSpecularSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, TerrainVariationSettings, terrainVariationSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, IBLSettings, iblSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, ExtendedTranslucencySettings, extendedTranslucencySettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, LinearLightingSettings, linearLightingSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, ENBSettings, enbSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, TerrainBlendingSettings, terrainBlendingSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, ExponentialHeightFogSettings, exponentialHeightFogSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, TruePBRSettings, truePBRSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, SkinData, skinData)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, ExtendedHorizonSettings, extendedHorizonSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, PhysSkyData, physSkyData)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, RealRainSettings, realRainSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, ViewAtmosphereSettings, viewAtmosphereSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, ProceduralSunSettings, proceduralSunSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, ProceduralAuroraSettings, proceduralAuroraSettings)
-	ORG_SHARED_ALIAS(FeatureData, SharedData, AtmosphericOpticsSettings, atmosphericOpticsSettings)
+	FEATURE_DATA_MEMBERS(FEATURE_DATA_ALIAS)
 
 	ORG_HEADER_SRV(Texture2D<float4>, DepthTexture, 17)
 
