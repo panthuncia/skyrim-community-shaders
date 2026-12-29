@@ -64,7 +64,6 @@ namespace Simulation::Lane::detail::Tail
 		std::array<std::atomic<std::uint32_t>, kJobs> g_deferred{};
 		// Non render-safe AI's two calls after its actor list.
 		std::atomic<bool> g_aiPending{ false }, g_postAiPending{ false };
-		float g_aiDelta = 0.0f;
 		std::atomic<std::uint32_t> g_preStep{ 0 };  // Cell animations was reached: list 4's rows before it are done
 		bool g_headRun = false;                     // main thread: this step's head jobs ran
 		std::atomic<std::uint64_t> g_list4DoneNs{ 0 };
@@ -174,7 +173,6 @@ namespace Simulation::Lane::detail::Tail
 			static void thunk(RE::ProcessLists* a_lists, float a_delta)
 			{
 				if (g_step.load(std::memory_order_acquire)) {
-					g_aiDelta = a_delta;
 					g_aiPending.store(true, std::memory_order_release);
 					return;
 				}

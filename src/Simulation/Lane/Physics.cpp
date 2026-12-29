@@ -79,8 +79,7 @@ namespace Simulation::Physics
 		bool Record(RE::bhkRigidBody* a_body, const float* a_position, const float* a_rotation)
 		{
 			if (!WorldOf(a_body)) {
-				if (Counting())
-					g_stats.direct.fetch_add(1, std::memory_order_relaxed);
+				Tally(g_stats.direct);
 				return false;
 			}
 			Entry entry{ .body = a_body, .stepTime = StepTimeNow() };
@@ -89,19 +88,14 @@ namespace Simulation::Physics
 			std::scoped_lock lock(g_setLock);
 			if (const auto it = g_setIndex.find(a_body); it != g_setIndex.end()) {
 				// The last drive wins, since a drive sets velocities from the body's current place, which only a step moves.
-				auto& kept = g_set[it->second];
-				std::copy_n(entry.position, 4, kept.position);
-				std::copy_n(entry.rotation, 4, kept.rotation);
-				kept.stepTime = entry.stepTime;
-				if (Counting())
-					g_stats.replaced.fetch_add(1, std::memory_order_relaxed);
+				g_set[it->second] = entry;
+				Tally(g_stats.replaced);
 				return true;
 			}
 			a_body->IncRefCount();
 			g_setIndex.emplace(a_body, static_cast<std::uint32_t>(g_set.size()));
 			g_set.push_back(entry);
-			if (Counting())
-				g_stats.queued.fetch_add(1, std::memory_order_relaxed);
+			Tally(g_stats.queued);
 			return true;
 		}
 
@@ -110,11 +104,9 @@ namespace Simulation::Physics
 		{
 			if (!g_time.valid.exchange(false, std::memory_order_acq_rel))
 				return;
-			if (Counting())
-				g_stats.timeKept.fetch_add(1, std::memory_order_relaxed);
+			Tally(g_stats.timeKept);
 			if (*g_stepTime != g_time.frameDelta || *g_stepSize != g_time.stepSize) {
-				if (Counting())
-					g_stats.timeRestored.fetch_add(1, std::memory_order_relaxed);
+				Tally(g_stats.timeRestored);
 				*g_stepTime = g_time.frameDelta;
 				*g_stepSize = g_time.stepSize;
 			}
@@ -205,12 +197,8 @@ namespace Simulation::Physics
 				if (g_world.compare_exchange_weak(s, s | kWorldStep, std::memory_order_acq_rel, std::memory_order_acquire))
 					break;
 			}
-			if (start && Counting()) {
-				const auto ns = Util::SteadyNowNs() - start;
-				g_stats.stepStartWaits.fetch_add(1, std::memory_order_relaxed);
-				g_stats.stepStartNs.fetch_add(ns, std::memory_order_relaxed);
-				Util::AtomicMax(g_stats.stepStartMaxNs, ns);
-			}
+			if (start)
+				TallyWait(g_stats.stepStartWaits, g_stats.stepStartNs, g_stats.stepStartMaxNs, Util::SteadyNowNs() - start);
 		}
 
 		void EndStepHold() noexcept
@@ -226,20 +214,13 @@ namespace Simulation::Physics
 			if (g_tailStep.load(std::memory_order_relaxed)) {
 				std::uint64_t ns = 0;
 				const bool waited = AcquireMain(kWorldTick, ns);
-				if (Counting()) {
-					g_stats.ticks.fetch_add(1, std::memory_order_relaxed);
-					if (waited) {
-						g_stats.tickWaits.fetch_add(1, std::memory_order_relaxed);
-						g_stats.tickWaitNs.fetch_add(ns, std::memory_order_relaxed);
-						Util::AtomicMax(g_stats.tickWaitMaxNs, ns);
-					}
-				}
+				Tally(g_stats.ticks);
+				if (waited)
+					TallyWait(g_stats.tickWaits, g_stats.tickWaitNs, g_stats.tickWaitMaxNs, ns);
 			}
-			if (!Counting())
-				return;
-			g_stats.passes.fetch_add(1, std::memory_order_relaxed);
+			Tally(g_stats.passes);
 			if (Lane::MainOnlyPass())
-				g_stats.mainOnly.fetch_add(1, std::memory_order_relaxed);
+				Tally(g_stats.mainOnly);
 		}
 
 		/** @brief Main thread, after the callbacks of the frame-job wait. */
@@ -262,8 +243,6 @@ namespace Simulation::Physics
 
 	bool WaitStepEnd() noexcept
 	{
-		if (!g_installed)
-			return false;
 		bool waited = false;
 		for (auto stepping = g_stepThread.load(std::memory_order_acquire); stepping != 0 && stepping != ::GetCurrentThreadId();
 			stepping = g_stepThread.load(std::memory_order_acquire)) {
@@ -290,14 +269,9 @@ namespace Simulation::Physics
 			return;
 		std::uint64_t waitedNs = 0;
 		const bool waited = AcquireMain(kWorldFront, waitedNs);
-		if (!Counting())
-			return;
-		g_stats.fronts.fetch_add(1, std::memory_order_relaxed);
-		if (waited) {
-			g_stats.frontWaits.fetch_add(1, std::memory_order_relaxed);
-			g_stats.frontWaitNs.fetch_add(waitedNs, std::memory_order_relaxed);
-			Util::AtomicMax(g_stats.frontWaitMaxNs, waitedNs);
-		}
+		Tally(g_stats.fronts);
+		if (waited)
+			TallyWait(g_stats.frontWaits, g_stats.frontWaitNs, g_stats.frontWaitMaxNs, waitedNs);
 	}
 
 	void FrontEnd() noexcept
@@ -311,16 +285,13 @@ namespace Simulation::Physics
 
 	void JoinBegin() noexcept
 	{
-		if (!g_installed)
-			return;
 		g_world.fetch_or(kWorldJoining, std::memory_order_acq_rel);
 		WakeWorld();
 	}
 
 	void JoinEnd() noexcept
 	{
-		if (g_installed)
-			g_world.fetch_and(~kWorldJoining, std::memory_order_acq_rel);
+		g_world.fetch_and(~kWorldJoining, std::memory_order_acq_rel);
 	}
 
 	void StepWindowOpen() noexcept
@@ -348,16 +319,13 @@ namespace Simulation::Physics
 			::WaitOnAddress(&g_world, &s, sizeof(s), timeout);
 			s = g_world.load(std::memory_order_acquire);
 		}
-		if (!Counting() || !waited)
+		if (!waited)
 			return;
-		const auto ns = Util::SteadyNowNs() - start;
-		g_stats.gateWaits.fetch_add(1, std::memory_order_relaxed);
-		g_stats.gateNs.fetch_add(ns, std::memory_order_relaxed);
-		Util::AtomicMax(g_stats.gateMaxNs, ns);
+		TallyWait(g_stats.gateWaits, g_stats.gateNs, g_stats.gateMaxNs, Util::SteadyNowNs() - start);
 		if (joined)
-			g_stats.gateAtJoin.fetch_add(1, std::memory_order_relaxed);
+			Tally(g_stats.gateAtJoin);
 		if (idled)
-			g_stats.gateIdle.fetch_add(1, std::memory_order_relaxed);
+			Tally(g_stats.gateIdle);
 	}
 
 	void StepWindowClose() noexcept
@@ -371,8 +339,7 @@ namespace Simulation::Physics
 			return true;
 		for (auto s = g_world.load(std::memory_order_acquire);;) {
 			if (s & kWorldStep) {
-				if (Counting())
-					g_stats.quietMisses.fetch_add(1, std::memory_order_relaxed);
+				Tally(g_stats.quietMisses);
 				return false;
 			}
 			if (g_world.compare_exchange_weak(s, s | kWorldQuiet, std::memory_order_acq_rel, std::memory_order_acquire))
@@ -436,15 +403,13 @@ namespace Simulation::Physics
 			*g_stepSize = (std::max)(*g_stepSize, size);
 			*g_stepTime = want;
 			*g_carry = 0.0f;
-			if (Counting())
-				g_stats.capRaised.fetch_add(1, std::memory_order_relaxed);
+			Tally(g_stats.capRaised);
 		}
 	}
 
 	void OnLaneStepTime() noexcept
 	{
-		if (Counting())
-			g_stats.laneUs.fetch_add(static_cast<std::uint64_t>(g_stepTime[1] * 1e6f), std::memory_order_relaxed);
+		Tally(g_stats.laneUs, static_cast<std::uint64_t>(g_stepTime[1] * 1e6f));
 		KeepLaneStepTime();
 		g_laneFrameDelta.store(*g_stepTime, std::memory_order_relaxed);
 		g_time.frameDelta = *g_stepTime;

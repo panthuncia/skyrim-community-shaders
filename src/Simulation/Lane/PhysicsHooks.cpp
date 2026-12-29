@@ -76,8 +76,7 @@ namespace Simulation::Physics
 				if (tailStep) {
 					EndStepHold();
 					Lane::StepProperEnds();
-					if (Counting())
-						g_stats.tailSteps.fetch_add(1, std::memory_order_relaxed);
+					Tally(g_stats.tailSteps);
 				}
 				if (Counting()) {
 					auto& s = g_stats;
@@ -103,8 +102,8 @@ namespace Simulation::Physics
 		{
 			static std::uint32_t thunk(void* a_world, float a_seconds)
 			{
-				if (t_inStep && Counting())
-					g_stats.psi.fetch_add(1, std::memory_order_relaxed);
+				if (t_inStep)
+					Tally(g_stats.psi);
 				return func(a_world, a_seconds);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -118,11 +117,9 @@ namespace Simulation::Physics
 			{
 				const auto start = Util::SteadyNowNs();
 				func(a_data);
-				if (!Counting())
-					return;
 				const auto ns = Util::SteadyNowNs() - start;
-				(Ragdoll ? g_stats.ragdollJobs : g_stats.cellJobs).fetch_add(1, std::memory_order_relaxed);
-				(Ragdoll ? g_stats.ragdollNs : g_stats.cellNs).fetch_add(ns, std::memory_order_relaxed);
+				Tally(Ragdoll ? g_stats.ragdollJobs : g_stats.cellJobs);
+				Tally(Ragdoll ? g_stats.ragdollNs : g_stats.cellNs, ns);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -199,8 +196,8 @@ namespace Simulation::Physics
 		{
 			static void thunk(RE::bhkRigidBody* a_body, const void* a_value)
 			{
-				if (!t_driveDepth && Counting() && Beside())
-					g_stats.settersBeside.fetch_add(1, std::memory_order_relaxed);
+				if (!t_driveDepth && Beside())
+					Tally(g_stats.settersBeside);
 				func(a_body, a_value);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -212,8 +209,8 @@ namespace Simulation::Physics
 		{
 			static void thunk(RE::bhkRigidBody* a_body, void* a_position, void* a_rotation)
 			{
-				if (!t_driveDepth && Counting() && Beside())
-					g_stats.settersBeside.fetch_add(1, std::memory_order_relaxed);
+				if (!t_driveDepth && Beside())
+					Tally(g_stats.settersBeside);
 				func(a_body, a_position, a_rotation);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -231,8 +228,8 @@ namespace Simulation::Physics
 					g_drainPending.store(a_listener, std::memory_order_release);
 					return;
 				}
-				if (Counting() && a_listener)
-					g_stats.drainEntries.fetch_add(*reinterpret_cast<const std::uint32_t*>(a_listener + 0x20), std::memory_order_relaxed);
+				if (a_listener)
+					Tally(g_stats.drainEntries, *reinterpret_cast<const std::uint32_t*>(a_listener + 0x20));
 				func(a_listener);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -299,21 +296,19 @@ namespace Simulation::Physics
 		logger::info("[Physics] iSimType:HAVOK {}, iNumThreads:HAVOK {}, bUseWorldLock:HAVOK {}", setting("iSimType:HAVOK"), setting("iNumThreads:HAVOK"),
 			RE::GetINISetting("bUseWorldLock:HAVOK") ? (RE::GetINISetting("bUseWorldLock:HAVOK")->GetBool() ? "1" : "0") : "?");
 		PhysicsCost::OnDataLoaded();
-		{
-			// Plugins that use the Havok world from their own threads or hooks and were not checked against a step beside the main passes.
-			std::string loaded;
-			for (const auto mod : Compat::UncheckedHavokMods()) {
-				if (Compat::IsLoaded(mod))
-					loaded += (loaded.empty() ? "" : ", ") + std::string(Compat::Name(mod));
-			}
-			// Precision runs beside the step only through its compat hooks (Compat/Precision.h).
-			if (Compat::IsLoaded(Compat::Mod::Precision) && !Compat::Precision::Install())
-				loaded += std::string(loaded.empty() ? "" : ", ") + "Precision (its compat hooks are not in)";
-			g_tailStep.store(loaded.empty(), std::memory_order_release);
-			if (loaded.empty())
-				logger::info("[Physics] no unchecked Havok plugin is loaded: an overlapped lane step runs its Havok step in the tail");
-			else
-				logger::warn("[Physics] {} use the Havok world and are not checked against a step beside the main passes: every lane step runs inside its pass, which costs frame time", loaded);
+		// Plugins that use the Havok world from their own threads or hooks and were not checked against a step beside the main passes.
+		std::string loaded;
+		for (const auto mod : Compat::UncheckedHavokMods()) {
+			if (Compat::IsLoaded(mod))
+				loaded += (loaded.empty() ? "" : ", ") + std::string(Compat::Name(mod));
 		}
+		// Precision runs beside the step only through its compat hooks (Compat/Precision.h).
+		if (Compat::IsLoaded(Compat::Mod::Precision) && !Compat::Precision::Install())
+			loaded += std::string(loaded.empty() ? "" : ", ") + "Precision (its compat hooks are not in)";
+		g_tailStep.store(loaded.empty(), std::memory_order_release);
+		if (loaded.empty())
+			logger::info("[Physics] no unchecked Havok plugin is loaded: an overlapped lane step runs its Havok step in the tail");
+		else
+			logger::warn("[Physics] {} use the Havok world and are not checked against a step beside the main passes: every lane step runs inside its pass, which costs frame time", loaded);
 	}
 }

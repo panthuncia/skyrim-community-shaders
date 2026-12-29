@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Simulation/Lane/Physics.h"
-
+#include "Utils/AtomicStats.h"
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -55,6 +55,20 @@ namespace Simulation::Physics
 		extern std::chrono::steady_clock::time_point g_segmentStart;
 		extern double g_segmentSeconds;
 		bool Counting() noexcept;
+		inline void Tally(std::atomic<std::uint64_t>& a_counter, std::uint64_t a_add = 1) noexcept
+		{
+			if (Counting())
+				a_counter.fetch_add(a_add, std::memory_order_relaxed);
+		}
+		/** @brief One wait: its count, time and longest time. */
+		inline void TallyWait(std::atomic<std::uint64_t>& a_waits, std::atomic<std::uint64_t>& a_ns, std::atomic<std::uint64_t>& a_maxNs, std::uint64_t a_waited) noexcept
+		{
+			if (!Counting())
+				return;
+			a_waits.fetch_add(1, std::memory_order_relaxed);
+			a_ns.fetch_add(a_waited, std::memory_order_relaxed);
+			Util::AtomicMax(a_maxNs, a_waited);
+		}
 
 		struct Entry
 		{
