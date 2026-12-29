@@ -21,15 +21,12 @@
 #include "State.h"
 #include "Utils/Logging.h"
 
-#include <rhi_helpers.h>
-
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
-#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -38,20 +35,6 @@
 
 namespace RenderGraph::Engine::ImageSpace
 {
-	namespace
-	{
-		/** @brief The format of an engine depth-stencil target's view, or Unknown before the engine made it. */
-		rhi::Format DepthViewFormatOf(std::uint32_t a_index)
-		{
-			auto* view = REX::W32::AsReal(globals::game::renderer->GetDepthStencilData().depthStencils[a_index].views[0]);
-			if (!view)
-				return rhi::Format::Unknown;
-			D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
-			view->GetDesc(&desc);
-			return rhi::helpers::ToRHI(desc.Format);
-		}
-	}
-
 	std::int32_t EffectIndexOf(Effects::ImageSpaceEffectEnum a_effect)
 	{
 		for (std::size_t i = 0; i < kEffects.size(); ++i)
@@ -225,18 +208,6 @@ namespace RenderGraph::Engine::ImageSpace
 			spec->output2 = texture(a_desc.output2);
 			if (!spec->output2) {
 				a_error = "its third output could not be resolved";
-				return nullptr;
-			}
-		}
-		if (a_desc.depth) {
-			key.depth = a_desc.depth.engine;
-			key.depthMode = a_desc.depthMode;
-			key.stencilMode = a_desc.stencilMode;
-			key.stencilRef = a_desc.stencilRef;
-			spec->depth = texture(a_desc.depth);
-			spec->depthFormat = DepthViewFormatOf(IndexOfName(a_desc.depth.engine));
-			if (!spec->depth || spec->depthFormat == rhi::Format::Unknown) {
-				a_error = "its depth-stencil target could not be resolved";
 				return nullptr;
 			}
 		}

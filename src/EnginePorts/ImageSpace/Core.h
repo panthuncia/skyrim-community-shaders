@@ -257,8 +257,6 @@ namespace RenderGraph::Engine::ImageSpace
 		std::array<std::uint32_t, kMaxSlots> address{};
 		std::array<std::uint32_t, kMaxSlots> filter{};
 		std::uint32_t blend = kNoBlend;
-		std::int32_t depth = -1;
-		std::uint32_t depthMode = 0, stencilMode = 0, stencilRef = 0;
 	};
 
 	struct Spec
@@ -273,8 +271,6 @@ namespace RenderGraph::Engine::ImageSpace
 		rhi::Format format = rhi::Format::Unknown;
 		rhi::Format format1 = rhi::Format::Unknown;
 		rhi::Format format2 = rhi::Format::Unknown;
-		FrameAnchors::Texture depth;
-		rhi::Format depthFormat = rhi::Format::Unknown;
 		// The extent this registration is for. The output's import can still have the last version's.
 		std::uint32_t width = 0, height = 0;
 		// kSsrPermutation and the like, from its registration's key and not the live settings.
@@ -358,7 +354,6 @@ namespace RenderGraph::Engine::ImageSpace
 		org::OwnedDescriptorBinding defaultSampler;                                               // for the SAO composite's s9
 		// Kept for a build that finds the engine's table entry empty.
 		std::map<std::uint32_t, D3D11_BLEND_DESC> blendDescs;
-		std::map<std::uint32_t, D3D11_DEPTH_STENCIL_DESC> depthDescs;
 		const ID3D11Texture2D* publishedFlowMap = nullptr;
 		const RE::NiSourceTexture* setupFlowMap = nullptr;  // MakeFlowMap's, with a reference of its own
 		bool keepOpen = false;                              // the outermost scope leaves its batch for the next flush

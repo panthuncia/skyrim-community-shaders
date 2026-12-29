@@ -73,8 +73,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return std::string_view(a_effect.source) == "ISCompositeLensFlareVolumetricLighting.hlsl";
 		}
 
-		bool DepthDescOf(std::uint32_t a_index, D3D11_DEPTH_STENCIL_DESC& a_out);
-
 		ID3D11BlendState* BlendStateOf(std::uint32_t a_blend)
 		{
 			if (a_blend == kNoBlend)
@@ -82,16 +80,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return Pipeline::EngineBlendState(a_blend & 0xFF, (a_blend >> 8) & 0xFF, (a_blend >> 16) & 0xFF, (a_blend >> 24) & 0xFF);
 		}
 
-		bool DepthWrites(const D3D11_DEPTH_STENCIL_DESC& a_desc)
-		{
-			const auto writes = [](const D3D11_DEPTH_STENCILOP_DESC& a_face) {
-				return a_face.StencilFailOp != D3D11_STENCIL_OP_KEEP || a_face.StencilDepthFailOp != D3D11_STENCIL_OP_KEEP || a_face.StencilPassOp != D3D11_STENCIL_OP_KEEP;
-			};
-			return (a_desc.DepthEnable && a_desc.DepthWriteMask == D3D11_DEPTH_WRITE_MASK_ALL) ||
-			       (a_desc.StencilEnable && a_desc.StencilWriteMask != 0 && (writes(a_desc.FrontFace) || writes(a_desc.BackFace)));
-		}
-
-		constexpr std::uint32_t kStencilModes = 40;
 		static_assert(sizeof(ConstantsAt) == 64);
 		static_assert(sizeof(SourcesAt) == 64);
 
@@ -149,10 +137,10 @@ namespace RenderGraph::Engine::ImageSpace
 		constexpr std::uint32_t kSamplerFilterModes = 5;
 
 		/**
-		* @brief Effect, first two output formats, packed blend, depth format (Unknown for none), depth-stencil table index, Spec::permutation,
-		* whether the vertex stage takes its viewport from the latch, third output format (Unknown for none).
+		* @brief Effect, output formats (Unknown for none), packed blend, Spec::permutation, and whether the vertex stage takes its viewport from the
+		* latch.
 		*/
-		using ProgramKey = std::tuple<std::size_t, rhi::Format, rhi::Format, std::uint32_t, rhi::Format, std::uint32_t, std::uint32_t, bool, rhi::Format>;
+		using ProgramKey = std::tuple<std::size_t, rhi::Format, rhi::Format, rhi::Format, std::uint32_t, std::uint32_t, bool>;
 
 		/** @brief Draws a quad in the viewport its latch holds (ConstantsAt::viewport). */
 		constexpr const char* kLatchViewportVertexShader = "RenderGraph/FullscreenLatchViewportVS.hlsl";
@@ -202,21 +190,6 @@ namespace RenderGraph::Engine::ImageSpace
 			org::OwnedDescriptorBinding binding = ShaderBindings::CreateSamplerFromD3D11(desc);
 			state.samplers.emplace(key, binding);
 			return binding ? binding.Index() : UINT32_MAX;
-		}
-
-		bool DepthDescOf(std::uint32_t a_index, D3D11_DEPTH_STENCIL_DESC& a_out)
-		{
-			auto& state = IS();
-			if (auto* object = Pipeline::EngineDepthStencilState(a_index / kStencilModes, a_index % kStencilModes)) {
-				object->GetDesc(&a_out);
-				state.depthDescs[a_index] = a_out;
-				return true;
-			}
-			const auto kept = state.depthDescs.find(a_index);
-			if (kept == state.depthDescs.end())
-				return false;
-			a_out = kept->second;
-			return true;
 		}
 
 		bool BlendFor(std::uint32_t a_blend, std::uint32_t a_targets, std::array<rhi::BlendAttachment, kMaxTargets>& a_out, std::string& a_error)
@@ -324,22 +297,10 @@ namespace RenderGraph::Engine::ImageSpace
 			a_out.push_back(has("VOLUMETRIC_LIGHTING") && has("PHYSICAL_SKY") ? AnchorPasses::Bind::Published(PhysicalSkyPasses::kTransmittanceLutId) : AnchorPasses::Bind::Unused());
 		}
 
-		/** @brief False before the engine has filled the entry. */
-		bool DepthStateFor(std::uint32_t a_index, rhi::DepthStencilState& a_out, bool* a_writes = nullptr)
-		{
-			D3D11_DEPTH_STENCIL_DESC desc{};
-			if (!DepthDescOf(a_index, desc))
-				return false;
-			a_out = Pipeline::DepthStencilFromD3D11(desc);
-			if (a_writes)
-				*a_writes = DepthWrites(desc);
-			return true;
-		}
-
 		/** @brief The effect object must exist, and StatesKnown must hold. */
 		RasterProgram::Desc DescribeRaster(const ProgramKey& a_key)
 		{
-			const auto& [effectIndex, format, format1, blendBits, depthFormat, depthIndex, permutation, latchViewport, format2] = a_key;
+			const auto& [effectIndex, format, format1, format2, blendBits, permutation, latchViewport] = a_key;
 			const auto& effect = kEffects[effectIndex];
 			std::array<rhi::BlendAttachment, kMaxTargets> blend{};
 			std::string error;
@@ -366,10 +327,6 @@ namespace RenderGraph::Engine::ImageSpace
 				desc.targets.push_back({ .format = format1, .blend = blend[1] });
 			if (format2 != rhi::Format::Unknown)
 				desc.targets.push_back({ .format = format2, .blend = blend[2] });
-			if (depthFormat != rhi::Format::Unknown) {
-				desc.depthFormat = depthFormat;
-				DepthStateFor(depthIndex, desc.depth);
-			}
 			return desc;
 		}
 
@@ -387,22 +344,13 @@ namespace RenderGraph::Engine::ImageSpace
 
 		ProgramKey KeyOf(const Spec& a_spec)
 		{
-			const auto depthIndex = a_spec.depth ? a_spec.key.depthMode * kStencilModes + a_spec.key.stencilMode : 0u;
-			return { a_spec.key.effect, a_spec.format, a_spec.format1, a_spec.key.blend, a_spec.depth ? a_spec.depthFormat : rhi::Format::Unknown, depthIndex,
-				a_spec.permutation, a_spec.latchViewport, a_spec.format2 };
+			return { a_spec.key.effect, a_spec.format, a_spec.format1, a_spec.format2, a_spec.key.blend, a_spec.permutation, a_spec.latchViewport };
 		}
 
 		bool StatesKnown(const Spec& a_spec, std::string& a_error)
 		{
 			std::array<rhi::BlendAttachment, kMaxTargets> blend{};
-			if (!BlendFor(a_spec.key.blend, kEffects[a_spec.key.effect].targets, blend, a_error))
-				return false;
-			rhi::DepthStencilState depth{};
-			if (a_spec.depth && !DepthStateFor(std::get<5>(KeyOf(a_spec)), depth)) {
-				a_error = "no engine depth-stencil state";
-				return false;
-			}
-			return true;
+			return BlendFor(a_spec.key.blend, kEffects[a_spec.key.effect].targets, blend, a_error);
 		}
 
 		/** @brief Made at the first step group's setup, on the render owner. */
@@ -740,7 +688,7 @@ namespace RenderGraph::Engine::ImageSpace
 		if (!effect.compute) {
 			std::string error;
 			if (!StatesKnown(spec, error)) {
-				logger::info("[ORG] ImageSpace: {}: its blend or depth-stencil state has no ORG form at the graph's build ({}); its pass is left out", spec.name,
+				logger::info("[ORG] ImageSpace: {}: its blend state has no ORG form at the graph's build ({}); its pass is left out", spec.name,
 					error);
 				return nullptr;
 			}
@@ -810,14 +758,6 @@ namespace RenderGraph::Engine::ImageSpace
 			const auto mip = MipOfName(spec.key.output);
 			const auto shift = mip == AnchorPasses::kAllMips ? 0u : mip;
 			draw.viewport = { .x = 0, .y = 0, .width = (std::max)(spec.width >> shift, 1u), .height = (std::max)(spec.height >> shift, 1u), .minDepth = 0.0f, .maxDepth = 1.0f };
-			if (spec.depth) {
-				bool writes = false;
-				rhi::DepthStencilState depth{};
-				DepthStateFor(std::get<5>(KeyOf(spec)), depth, &writes);
-				draw.depth = spec.depth;
-				draw.depthReadOnly = !writes;
-				draw.stencilReference = spec.key.stencilRef;
-			}
 			draw.load = rhi::LoadOp::Load;
 			draw.gate = spec.entry;
 			// The engine's draw: it runs only when the engine makes it, whatever later draws read.

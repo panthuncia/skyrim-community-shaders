@@ -87,9 +87,6 @@ namespace RenderGraph::Engine::ImageSpace
 		StepArea area = StepArea::Full;
 		std::uint32_t latched = 0;
 		std::uint32_t permutation = 0;  // Spec::permutation
-		// An engine depth-stencil target (kDepthInput | index) the draw tests against, with the engine's depth and stencil modes.
-		StepTexture depth;
-		std::uint32_t depthMode = 0, stencilMode = 0, stencilRef = 0;
 	};
 
 	std::int32_t EffectIndexOf(Effects::ImageSpaceEffectEnum a_effect);
