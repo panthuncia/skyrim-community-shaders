@@ -49,13 +49,6 @@ namespace Snapshot::PrecipitationOcclusion
 			return whole * a_grid;
 		}
 
-		/** @brief NiCamera::SetViewFrustum (AE 70626): the near plane is at least far / ratio and the camera's minimum. */
-		void SetViewFrustum(const RE::NiFrustum& a_frustum, const MapCameraFixed& a_fixed, RE::NiFrustum& a_out)
-		{
-			a_out = a_frustum;
-			a_out.fNear = (std::max)({ a_frustum.fNear, a_frustum.fFar / a_fixed.maxFarNearRatio, a_fixed.minNear });
-		}
-
 		bool SameBits(const void* a_a, const void* a_b, std::size_t a_size) { return std::memcmp(a_a, a_b, a_size) == 0; }
 
 		/** @brief Main::Precipitation::RenderOcclusion's test (AE 26175, SE 25634 + 0xC0). */
@@ -125,7 +118,9 @@ namespace Snapshot::PrecipitationOcclusion
 		RE::NiFrustum frustum{ .fLeft = -half, .fRight = half, .fTop = half, .fBottom = -half, .fNear = 1.0f, .fFar = farHalf + farHalf, .bOrtho = true };
 		if (a_adjust)
 			a_adjust(frustum);
-		SetViewFrustum(frustum, a_inputs.fixed, camera.frustum);
+		// NiCamera::SetViewFrustum (AE 70626): the near plane is at least far / ratio and the camera's minimum.
+		frustum.fNear = (std::max)({ frustum.fNear, frustum.fFar / a_inputs.fixed.maxFarNearRatio, a_inputs.fixed.minNear });
+		camera.frustum = frustum;
 		camera.port = a_inputs.fixed.port;
 		return camera;
 	}

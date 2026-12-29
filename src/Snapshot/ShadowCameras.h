@@ -58,13 +58,11 @@ namespace DCLF::ShadowCameras
 
 	/** @brief A view frustum's eye, then its far rectangle's corners, in the order AE 108306 (SE 101312) builds them. */
 	using Corners = std::array<std::array<float, 3>, 5>;
-	Corners FrustumCorners(const RE::NiCamera& a_camera);
 	Corners FrustumCorners(const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world);
 	/** @brief Whether a corner is inside all six planes, whatever the mask, or an edge between corners crosses into them. */
 	bool CornersOrEdgesInside(const Corners& a_points, const Planes& a_planes);
 	/** @brief The engine's test of two cameras' view frusta (AE 108306, SE 101312). */
 	bool FrustaIntersect(const RE::NiCamera& a_view, const RE::NiCamera& a_light);
-	bool FrustaIntersect(const RE::NiFrustum& a_viewFrustum, const RE::NiTransform& a_viewWorld, const RE::NiCamera& a_light);
 	bool FrustaIntersect(const RE::NiFrustum& a_viewFrustum, const RE::NiTransform& a_viewWorld, const RE::NiFrustum& a_lightFrustum,
 		const RE::NiTransform& a_lightWorld);
 	/** @brief As BSMultiBoundSphere's test (AE 76396, SE 74665). NaN counts as outside. */

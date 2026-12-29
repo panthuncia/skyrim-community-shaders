@@ -75,11 +75,6 @@ namespace DCLF::ShadowCameras
 		a_out.mask = 0x3F;  // NiCullingProcess::SetFrustum
 	}
 
-	Corners FrustumCorners(const RE::NiCamera& a_camera)
-	{
-		return FrustumCorners(const_cast<RE::NiCamera&>(a_camera).GetRuntimeData2().viewFrustum, a_camera.world);
-	}
-
 	Corners FrustumCorners(const RE::NiFrustum& a_frustum, const RE::NiTransform& a_world)
 	{
 		const auto& r = a_world.rotate.entry;
@@ -144,12 +139,8 @@ namespace DCLF::ShadowCameras
 
 	bool FrustaIntersect(const RE::NiCamera& a_view, const RE::NiCamera& a_light)
 	{
-		return FrustaIntersect(const_cast<RE::NiCamera&>(a_view).GetRuntimeData2().viewFrustum, a_view.world, a_light);
-	}
-
-	bool FrustaIntersect(const RE::NiFrustum& a_viewFrustum, const RE::NiTransform& a_viewWorld, const RE::NiCamera& a_light)
-	{
-		return FrustaIntersect(a_viewFrustum, a_viewWorld, const_cast<RE::NiCamera&>(a_light).GetRuntimeData2().viewFrustum, a_light.world);
+		return FrustaIntersect(const_cast<RE::NiCamera&>(a_view).GetRuntimeData2().viewFrustum, a_view.world,
+			const_cast<RE::NiCamera&>(a_light).GetRuntimeData2().viewFrustum, a_light.world);
 	}
 
 	bool FrustaIntersect(const RE::NiFrustum& a_viewFrustum, const RE::NiTransform& a_viewWorld, const RE::NiFrustum& a_lightFrustum,
