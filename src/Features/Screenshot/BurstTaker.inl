@@ -25,6 +25,15 @@ namespace ScreenshotBurst
 		std::array<double, 32> s_presentMs{};
 		std::uint32_t s_presentsTimed = 0;
 		std::uint32_t s_lastTimedPresent = ~0u;
+
+		/** @brief The eye, then the rows of the view's rotation. */
+		std::array<float, 12> CameraRows()
+		{
+			const auto& camera = Snapshot::FrameCamera::Main();
+			const auto& eye = camera.GetCameraPosAdjust();
+			const auto& view = camera.GetCameraView();
+			return { eye.x, eye.y, eye.z, view._11, view._12, view._13, view._21, view._22, view._23, view._31, view._32, view._33 };
+		}
 	}
 
 	void Taker::RequestBurst(std::filesystem::path a_directory, std::uint32_t a_count, bool a_png, std::uint64_t a_minSnapshot, std::int32_t a_engineTarget)
@@ -80,13 +89,10 @@ namespace ScreenshotBurst
 		if (a_feature.captureWaiting || a_feature.captureOutputPath.empty())
 			return;
 		// The eye to compare with the player's place the shot step logged, and what DCLF still withholds.
-		const auto& camera = Snapshot::FrameCamera::Main();
-		const auto& eye = camera.GetCameraPosAdjust();
-		const auto& view = camera.GetCameraView();
-		logger::info("[TEST] shot {} rendered snapshot {} (render frame {}), eye {:.0f} {:.0f} {:.0f}, view rows ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f}){}",
-			a_feature.captureOutputPath.stem().string(), Snapshot::CurrentId(), Snapshot::Render().frame, eye.x, eye.y, eye.z, view._11, view._12, view._13, view._21,
-			view._22, view._23, view._31, view._32, view._33,
-			"; " + DrawcallLimitFix::DescribeLoadHold());
+		const auto rows = CameraRows();
+		logger::info("[TEST] shot {} rendered snapshot {} (render frame {}), eye {:.0f} {:.0f} {:.0f}, view rows ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f}); {}",
+			a_feature.captureOutputPath.stem().string(), Snapshot::CurrentId(), Snapshot::Render().frame, rows[0], rows[1], rows[2], rows[3], rows[4], rows[5],
+			rows[6], rows[7], rows[8], rows[9], rows[10], rows[11], DrawcallLimitFix::DescribeLoadHold());
 	}
 
 	bool Taker::Take(ScreenshotFeature& a_feature, const std::shared_ptr<Burst>& a_burst, std::string& a_why)
@@ -110,12 +116,8 @@ namespace ScreenshotBurst
 		frame.index = a_burst->asked;
 		frame.timeMs = NowMs() - a_burst->startMs;
 		frame.sourceChanges = a_burst->sourceChanges;
-		if (a_burst->watch) {
-			const auto& camera = Snapshot::FrameCamera::Main();
-			const auto& eye = camera.GetCameraPosAdjust();
-			const auto& view = camera.GetCameraView();
-			frame.camera = { eye.x, eye.y, eye.z, view._11, view._12, view._13, view._21, view._22, view._23, view._31, view._32, view._33 };
-		}
+		if (a_burst->watch)
+			frame.camera = CameraRows();
 		auto onPixels = [&a_feature, shared](ScreenshotPasses::Pixels&& a_pixels) {
 			// A lost capture: the burst gives its frame up by itself.
 			if (a_pixels.data.empty())
@@ -125,11 +127,7 @@ namespace ScreenshotBurst
 			++shared->burst->burst->handed;
 			shared->readback = std::move(a_pixels);
 			shared->readback.Own();
-			try {
-				a_feature.EnqueueScreenshot(std::move(*shared));
-			} catch (const std::exception& e) {
-				logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
-			}
+			a_feature.EnqueueScreenshot(std::move(*shared));
 		};
 		if (ScreenshotPasses::Get().Capture(src, std::move(onPixels), true) != ScreenshotPasses::Taken::Yes) {
 			a_why = "render graph busy";
@@ -163,12 +161,8 @@ namespace ScreenshotBurst
 				logger::warn("[TEST] burst {}: {} of {} captures were never read back", burst.directory.filename().string(), burst.asked - burst.handed, burst.asked);
 			ScreenshotFeature::PendingScreenshot end;
 			end.burst = std::make_shared<Entry>(Entry{ .burst = std::exchange(s_active, nullptr), .frame = {}, .end = true });
-			try {
-				a_feature.EnqueueScreenshot(std::move(end));
-			} catch (const std::exception& e) {
-				logger::error("[TEST] burst: could not hand off to the screenshot lane: {}", e.what());
+			if (!a_feature.EnqueueScreenshot(std::move(end)))
 				a_feature.scriptedInFlight.fetch_sub(1, std::memory_order_acq_rel);
-			}
 			return;
 		}
 		if (!burst.started) {
@@ -205,18 +199,14 @@ namespace ScreenshotBurst
 		++burst.attempts;
 		std::string why;
 		if (burst.watch && a_shotTaken) {
-			++burst.skippedTotal;
-			if (burst.skipped.size() < 1000)
-				burst.skipped.push_back({ present, "a shot took this Present" });
+			why = "a shot took this Present";
+		} else if (Take(a_feature, s_active, why)) {
+			++burst.asked;
 			return;
 		}
-		if (Take(a_feature, s_active, why)) {
-			++burst.asked;
-		} else {
-			++burst.skippedTotal;
-			if (!burst.watch || burst.skipped.size() < 1000)
-				burst.skipped.push_back({ present, std::move(why) });
-		}
+		++burst.skippedTotal;
+		if (!burst.watch || burst.skipped.size() < 1000)
+			burst.skipped.push_back({ present, std::move(why) });
 	}
 
 	bool Taker::Process(ScreenshotFeature& a_feature, ScreenshotFeature::PendingScreenshot& a_screenshot)
@@ -243,13 +233,7 @@ namespace ScreenshotBurst
 	{
 		auto& burst = *a_screenshot.burst->burst;
 		auto frame = std::move(a_screenshot.burst->frame);
-		bool ok = true;
-		if (!a_screenshot.readback.data.empty()) {
-			ok = ScreenshotPasses::Crop(a_screenshot.readback, a_screenshot.cropX, a_screenshot.cropY, a_screenshot.width, a_screenshot.height, a_screenshot.format,
-				a_screenshot.image);
-			a_screenshot.readback = {};
-		}
-		if (ok) {
+		if (a_screenshot.CropReadback()) {
 			DirectX::ScratchImage converted;
 			if (const auto* image = PrepareSdrImage(a_screenshot.image, converted))
 				frame.grid = Grid(*image);
@@ -273,13 +257,8 @@ namespace ScreenshotBurst
 		auto& burst = *a_screenshot.burst->burst;
 		WatchFrame entry;
 		entry.frame = std::move(a_screenshot.burst->frame);
-		if (!a_screenshot.readback.data.empty()) {
-			const bool cropped = ScreenshotPasses::Crop(a_screenshot.readback, a_screenshot.cropX, a_screenshot.cropY, a_screenshot.width, a_screenshot.height,
-				a_screenshot.format, a_screenshot.image);
-			a_screenshot.readback = {};
-			if (!cropped)
-				return;
-		}
+		if (!a_screenshot.CropReadback())
+			return;
 		{
 			DirectX::ScratchImage converted;
 			if (const auto* image = PrepareSdrImage(a_screenshot.image, converted))

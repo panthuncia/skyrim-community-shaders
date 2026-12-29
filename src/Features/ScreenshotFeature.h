@@ -108,6 +108,9 @@ private:
 		std::shared_ptr<const void> keep;               // RequestCapture's
 		// A face of the reflection cube: the lane logs its mean colour, which the PNG clips.
 		std::int32_t cubeFace = -1;
+
+		/** @brief Copies the crop into image and frees the readback buffer. */
+		bool CropReadback();
 	};
 
 	// Encodes and saves one at a time, in capture order. Made at the first capture and never destroyed.
@@ -148,8 +151,8 @@ private:
 
 	/** @brief Writes bAllowScreenShot:Display in memory from disableVanillaScreenshot, restoring the ini value when off. */
 	void ApplyVanillaScreenshotSetting();
-	/** @brief Any thread. */
-	void EnqueueScreenshot(PendingScreenshot&& screenshot);
+	/** @brief Any thread. False, with an error logged, when the lane stopped. */
+	bool EnqueueScreenshot(PendingScreenshot&& screenshot);
 	/** @brief The lane's job. */
 	void ProcessScreenshot(PendingScreenshot& a_screenshot);
 	static void ShowInGameNotification(std::string message);

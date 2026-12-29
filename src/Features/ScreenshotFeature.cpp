@@ -119,7 +119,7 @@ namespace
 	* @brief The requested engine target. Without one, the scene without the interface when this frame made it for the user's capture, or
 	* else the back buffer.
 	*/
-	ScreenshotPasses::Source SelectCaptureSource(std::int32_t a_engineTarget = -1)
+	ScreenshotPasses::Source SelectCaptureSource(std::int32_t a_engineTarget)
 	{
 		namespace Targets = RenderGraph::Engine::Targets;
 		if (a_engineTarget >= ScreenshotFeature::kCubeFaceTarget && a_engineTarget < ScreenshotFeature::kCubeFaceTarget + 6) {
@@ -621,46 +621,50 @@ void ScreenshotFeature::ProcessCaptureRequest()
 	ScreenshotPasses::Get().WantCleanScene(previewVisible || UserCapturePending());
 }
 
-void ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
+bool ScreenshotFeature::PendingScreenshot::CropReadback()
+{
+	const bool copied = ScreenshotPasses::Crop(readback, cropX, cropY, width, height, format, image);
+	readback.data = {};
+	readback.hold.reset();
+	return copied;
+}
+
+bool ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
 {
 	std::call_once(screenshotLaneMade, [this] {
 		screenshotLane = new RenderGraph::Frame::JobLane<PendingScreenshot>({ "screenshot", RenderGraph::Frame::Executor::Background },
 			[this](PendingScreenshot& a_screenshot) { ProcessScreenshot(a_screenshot); });
 	});
-	if (!screenshotLane->Post(std::move(screenshot)))
-		throw std::runtime_error("the screenshot lane stopped");
+	const bool posted = screenshotLane->Post(std::move(screenshot));
+	if (!posted)
+		logger::error("Screenshot failed: could not hand off to the screenshot lane: the screenshot lane stopped");
+	return posted;
 }
 
-void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
+void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& screenshot)
 {
 	// WIC needs COM on the thread that encodes.
 	const Util::ComScope com;
-	auto& screenshot = a_screenshot;
 	// Let go once the file is written, whichever way this returns.
 	const auto keep = std::move(screenshot.keep);
 	if (ScreenshotBurst::Taker::Process(*this, screenshot))
 		return;
 
-	if (!screenshot.readback.data.empty()) {
-		// A resize adopted between the request and its copy gives a smaller frame.
-		if (screenshot.cropX < screenshot.readback.width && screenshot.cropY < screenshot.readback.height &&
-			(screenshot.cropX + screenshot.width > screenshot.readback.width || screenshot.cropY + screenshot.height > screenshot.readback.height)) {
-			logger::info("Screenshot: the frame was resized before its copy; the {}x{} capture is saved at {}x{}", screenshot.width, screenshot.height,
-				(std::min)(screenshot.width, screenshot.readback.width - screenshot.cropX), (std::min)(screenshot.height, screenshot.readback.height - screenshot.cropY));
-			screenshot.width = (std::min)(screenshot.width, screenshot.readback.width - screenshot.cropX);
-			screenshot.height = (std::min)(screenshot.height, screenshot.readback.height - screenshot.cropY);
-		}
-		const bool copied = ScreenshotPasses::Crop(screenshot.readback, screenshot.cropX, screenshot.cropY, screenshot.width, screenshot.height,
-			screenshot.format, screenshot.image);
-		const auto readbackWidth = screenshot.readback.width;
-		const auto readbackHeight = screenshot.readback.height;
-		screenshot.readback = {};
-		if (!copied) {
-			logger::error("Screenshot failed: the render graph's readback ({}x{}) does not hold the {}x{} capture at {},{}.",
-				readbackWidth, readbackHeight, screenshot.width, screenshot.height, screenshot.cropX, screenshot.cropY);
-			NotifyFailed();
-			return;
-		}
+	// A resize adopted between the request and its copy gives a smaller frame.
+	const auto& readback = screenshot.readback;
+	if (screenshot.cropX < readback.width && screenshot.cropY < readback.height) {
+		const auto width = (std::min)(screenshot.width, readback.width - screenshot.cropX);
+		const auto height = (std::min)(screenshot.height, readback.height - screenshot.cropY);
+		if (width != screenshot.width || height != screenshot.height)
+			logger::info("Screenshot: the frame was resized before its copy; the {}x{} capture is saved at {}x{}", screenshot.width, screenshot.height, width, height);
+		screenshot.width = width;
+		screenshot.height = height;
+	}
+	if (!screenshot.CropReadback()) {
+		logger::error("Screenshot failed: the render graph's readback ({}x{}) does not hold the {}x{} capture at {},{}.",
+			readback.width, readback.height, screenshot.width, screenshot.height, screenshot.cropX, screenshot.cropY);
+		NotifyFailed();
+		return;
 	}
 
 	if (screenshot.cubeFace >= 0) {
@@ -808,11 +812,7 @@ bool ScreenshotFeature::TakeCapture(std::string& a_why)
 			return;
 		}
 		shared->readback = std::move(a_pixels);
-		try {
-			EnqueueScreenshot(std::move(*shared));
-		} catch (const std::exception& e) {
-			logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
-		}
+		EnqueueScreenshot(std::move(*shared));
 	};
 	const auto taken = ScreenshotPasses::Get().Capture(src, std::move(onPixels));
 	if (taken == ScreenshotPasses::Taken::Yes) {
@@ -832,17 +832,8 @@ void ScreenshotFeature::RequestCapture(std::filesystem::path a_outputPath, std::
 {
 	// Whatever ends the capture, a loss too, lets go of this.
 	scriptedInFlight.fetch_add(1, std::memory_order_acq_rel);
-	struct Counted
-	{
-		std::atomic<std::uint32_t>& inFlight;
-		std::shared_ptr<const void> keep;
-		Counted(std::atomic<std::uint32_t>& a_inFlight, std::shared_ptr<const void> a_kept) :
-			inFlight(a_inFlight), keep(std::move(a_kept)) {}
-		~Counted() { inFlight.fetch_sub(1, std::memory_order_acq_rel); }
-		Counted(const Counted&) = delete;
-		Counted& operator=(const Counted&) = delete;
-	};
-	auto counted = std::make_shared<const Counted>(scriptedInFlight, std::move(a_keep));
+	std::shared_ptr<const void> counted(&scriptedInFlight,
+		[keep = std::move(a_keep)](std::atomic<std::uint32_t>* a_inFlight) { a_inFlight->fetch_sub(1, std::memory_order_acq_rel); });
 	std::lock_guard lock(requestedPathsMutex);
 	requestedPaths.push({ .path = std::move(a_outputPath), .minSnapshot = a_minSnapshot, .engineTarget = a_engineTarget, .keep = std::move(counted) });
 }

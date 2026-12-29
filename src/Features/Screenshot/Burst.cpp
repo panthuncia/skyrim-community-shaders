@@ -58,6 +58,21 @@ namespace ScreenshotBurst
 		return grid;
 	}
 
+	namespace
+	{
+		/** @brief What every record of a frame names. */
+		json Labels(const Frame& a_frame)
+		{
+			return { { "index", a_frame.index },
+				{ "present", a_frame.frame.present },
+				{ "render_frame", a_frame.frame.renderFrame },
+				{ "snapshot", a_frame.frame.snapshot },
+				{ "renders_of_snapshot", a_frame.frame.rendersOfSnapshot },
+				{ "repeat", a_frame.frame.repeat },
+				{ "t_ms", a_frame.timeMs } };
+		}
+	}
+
 	void Write(Burst& a_burst)
 	{
 		std::scoped_lock lock(a_burst.mutex);
@@ -80,14 +95,8 @@ namespace ScreenshotBurst
 		std::uint32_t written = 0;
 		for (const auto& frame : frames) {
 			const bool kept = frame.grid.size() == std::size_t(kCellsX) * kCellsY;
-			list.push_back({ { "index", frame.index },
-				{ "present", frame.frame.present },
-				{ "render_frame", frame.frame.renderFrame },
-				{ "snapshot", frame.frame.snapshot },
-				{ "renders_of_snapshot", frame.frame.rendersOfSnapshot },
-				{ "repeat", frame.frame.repeat },
-				{ "t_ms", frame.timeMs },
-				{ "grid", kept ? static_cast<int>(written) : -1 } });
+			auto& entry = list.emplace_back(Labels(frame));
+			entry["grid"] = kept ? static_cast<int>(written) : -1;
 			if (kept) {
 				grid.write(reinterpret_cast<const char*>(frame.grid.data()), static_cast<std::streamsize>(frame.grid.size() * sizeof(std::uint16_t)));
 				++written;
@@ -190,10 +199,7 @@ namespace ScreenshotBurst
 				return "after";
 			return a_event.hold == 2 && a_involved == 3 ? "held2" : "held";
 		}
-	}
 
-	namespace
-	{
 		// "grid" is the frame's place in grid.bin. Flushed every frame, since the game exits without closing the files. The line is written
 		// after its grid, so every line names a whole one.
 		void Record(Burst& a_burst, const Frame& a_frame)
@@ -208,19 +214,11 @@ namespace ScreenshotBurst
 				*watch.recordFrames << json{ { "cells", { kCellsX, kCellsY } }, { "width", a_burst.width }, { "height", a_burst.height } }.dump() << '\n';
 			}
 			watch.recordGrid->write(reinterpret_cast<const char*>(a_frame.grid.data()), static_cast<std::streamsize>(a_frame.grid.size() * sizeof(std::uint16_t)));
-			*watch.recordFrames << json{ { "grid", watch.recorded },
-				{ "index", a_frame.index },
-				{ "present", a_frame.frame.present },
-				{ "render_frame", a_frame.frame.renderFrame },
-				{ "snapshot", a_frame.frame.snapshot },
-				{ "renders_of_snapshot", a_frame.frame.rendersOfSnapshot },
-				{ "repeat", a_frame.frame.repeat },
-				{ "t_ms", a_frame.timeMs },
-				{ "source_changes", a_frame.sourceChanges },
-				{ "camera", a_frame.camera } }
-									   .dump()
-			                    << '\n';
-			++watch.recorded;
+			auto line = Labels(a_frame);
+			line["grid"] = watch.recorded++;
+			line["source_changes"] = a_frame.sourceChanges;
+			line["camera"] = a_frame.camera;
+			*watch.recordFrames << line.dump() << '\n';
 			watch.recordGrid->flush();
 			watch.recordFrames->flush();
 		}
@@ -333,7 +331,7 @@ namespace ScreenshotBurst
 	{
 		const auto& window = a_burst.watchState.window;
 		const std::uint32_t tx = a_event.tile % kTilesX, ty = a_event.tile / kTilesX;
-		const std::uint32_t width = a_burst.width ? a_burst.width : kCellsX * 8, height = a_burst.height ? a_burst.height : kCellsY * 8;
+		const std::uint32_t width = a_burst.width, height = a_burst.height;
 		const std::uint32_t x0 = tx * kTileCells * width / kCellsX, x1 = std::min(width, (tx + 1) * kTileCells * width / kCellsX);
 		const std::uint32_t y0 = ty * kTileCells * height / kCellsY, y1 = std::min(height, (ty + 1) * kTileCells * height / kCellsY);
 		json frames = json::array();
@@ -341,14 +339,8 @@ namespace ScreenshotBurst
 		for (std::size_t i = 0; i < a_event.window.size(); ++i) {
 			const auto& frame = window[a_event.window[i]].frame;
 			presents += fmt::format("{}{} {}{}", presents.empty() ? "" : ", ", Role(a_event, i), frame.frame.present, frame.frame.repeat ? " (repeat)" : "");
-			json entry = { { "role", Role(a_event, i) },
-				{ "index", frame.index },
-				{ "present", frame.frame.present },
-				{ "render_frame", frame.frame.renderFrame },
-				{ "snapshot", frame.frame.snapshot },
-				{ "renders_of_snapshot", frame.frame.rendersOfSnapshot },
-				{ "repeat", frame.frame.repeat },
-				{ "t_ms", frame.timeMs } };
+			auto entry = Labels(frame);
+			entry["role"] = Role(a_event, i);
 			if (a_event.save)
 				entry["png"] = std::filesystem::relative(EventPng(a_burst, a_event, i), a_burst.directory).generic_string();
 			frames.push_back(std::move(entry));
