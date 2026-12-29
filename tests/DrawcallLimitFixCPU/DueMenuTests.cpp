@@ -20,9 +20,7 @@ namespace
 		static inline int closed = 0;
 	};
 	struct Other : Menu
-	{
-		~Other() override = default;
-	};
+	{};
 	using Stack = std::vector<std::shared_ptr<Menu>>;
 
 	/** @brief A menu made at a_place, as the heap gives a new menu the address of a closed one. */

@@ -80,17 +80,15 @@ namespace
 	{
 		Renderer renderer;
 		renderer.Publish();
-		std::atomic<bool> done{ false };
 		std::array<std::thread, 2> parkers;
 		std::atomic<int> left{ 2 };
 		for (auto& parker : parkers)
 			parker = std::thread([&] {
 				for (int i = 0; i < 100; ++i)
 					renderer.gate.Park();
-				if (--left == 0)
-					done.store(true);
+				--left;
 			});
-		while (!done.load()) {
+		while (left.load()) {
 			renderer.Publish();
 			std::this_thread::sleep_for(20us);
 		}

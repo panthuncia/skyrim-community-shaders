@@ -14,23 +14,13 @@ namespace
 	{
 		volatile long count = 0;
 		std::atomic<int> freed{ 0 };
-		std::atomic<int> freedBy{ 0 };
-	};
-
-	enum Who
-	{
-		kEngine = 1,
-		kMain = 2,
-		kWorker = 3
 	};
 
 	// What the engine's and the main thread's releases do: the one that reaches 0 frees.
-	void Drop(Object& a_object, Who a_who)
+	void Drop(Object& a_object)
 	{
-		if (_InterlockedDecrement(&a_object.count) == 0) {
-			a_object.freedBy.store(a_who);
+		if (_InterlockedDecrement(&a_object.count) == 0)
 			a_object.freed.fetch_add(1);
-		}
 	}
 }
 
@@ -55,26 +45,25 @@ int main()
 			}
 		});
 	};
-	std::thread engine = run([](Object& a_object) { Drop(a_object, kEngine); });
+	std::thread engine = run([](Object& a_object) { Drop(a_object); });
 	std::thread worker = run([&](Object& a_object) {
 		if (!Snapshot::DecrementUnlessLast(a_object.count))
 			last.push_back(&a_object);
 	});
 	for (int round = 0; round < kRounds; ++round) {
-		for (std::size_t i = 0; i < kObjects; ++i) {
-			objects[i].count = 3;  // the engine's, the main thread's and the worker's
-			objects[i].freed.store(0);
-			objects[i].freedBy.store(0);
+		for (auto& object : objects) {
+			object.count = 3;  // the engine's, the main thread's and the worker's
+			object.freed.store(0);
 		}
 		last.clear();
 		start.arrive_and_wait();
 		for (auto& object : objects)
-			Drop(object, kMain);
+			Drop(object);
 		end.arrive_and_wait();
 		// The next drain, on the main thread: what came back is the last reference.
 		for (auto* object : last) {
 			Require(!object->freed.load() && object->count == 1, "a reference handed back was not the last one");
-			Drop(*object, kMain);
+			Drop(*object);
 		}
 		handedBack += last.size();
 		droppedByWorker += kObjects - last.size();

@@ -89,6 +89,16 @@ namespace
 		Emit(a_program, kClose);
 	}
 
+	Program Finalized(const Node* a_tree)
+	{
+		Program program;
+		Reset(program, {});
+		if (a_tree)
+			EmitTree(program, *a_tree);
+		Finalize(program);
+		return program;
+	}
+
 	bool TestSet(const PlaneSet& a_set, std::uint32_t a_kind, const float a_c[3], float a_r)
 	{
 		return PortalBytecode::Test(a_set, a_kind == kPortalTest ? PortalBytecode::kPortal : PortalBytecode::kOccluder, a_c, a_r);
@@ -135,10 +145,7 @@ namespace
 		std::uint64_t checked = 0, accepted = 0;
 		for (std::uint32_t t = 0; t < 400; ++t) {
 			const auto root = RandomRoot(rng, rng() % 2 ? kAnd : kOr);
-			Program program;
-			Reset(program, {});
-			EmitTree(program, *root);
-			Finalize(program);
+			const auto program = Finalized(root.get());
 			CHECK(program.finalized);
 			for (std::uint32_t q = 0; q < 200; ++q) {
 				float c[3], r;
@@ -235,18 +242,7 @@ namespace
 		for (std::uint32_t t = 0; t < 200; ++t) {
 			const auto a = RandomRoot(rng, kAnd);
 			const auto b = RandomRoot(rng, rng() % 2 ? kAnd : kOr);
-			Program pa, pb, empty, unbound;
-			Reset(pa, {});
-			Reset(pb, {});
-			Reset(empty, {});
-			Reset(unbound, {});
-			EmitTree(pa, *a);
-			EmitTree(pb, *b);
-			EmitTree(unbound, *b);
-			Finalize(pa);
-			Finalize(pb);
-			Finalize(empty);
-			Finalize(unbound);
+			const auto pa = Finalized(a.get()), pb = Finalized(b.get()), empty = Finalized(nullptr), unbound = Finalized(b.get());
 			Program both, onlyA, viewOnly, withUnbound, unseenUnbound, neither;
 			SharedFrustum(both, { &pa }, { &pb }, {});
 			SharedFrustum(onlyA, { &pa }, { nullptr }, {});

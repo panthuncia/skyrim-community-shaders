@@ -75,11 +75,6 @@ namespace
 		bool done[2]{};
 	};
 
-	struct Stepped
-	{
-		static void At() { Turns::At(); }
-	};
-
 	/** @brief a_test(order) returns the turns it used. More than a_turns are a test error. */
 	void EveryOrder(const char* a_name, int a_turns, const std::function<int(std::uint32_t)>& a_test)
 	{
@@ -94,7 +89,7 @@ namespace
 
 	// ---- Promised: the lane makes a value, readers are called with it ----
 
-	using Table = ScenePublish::Promised<int, Stepped>;
+	using Table = ScenePublish::Promised<int, Turns>;
 
 	void ReaderAndMaker()
 	{
@@ -176,7 +171,7 @@ namespace
 		{
 			cuts.Push(a_cut);
 			Turns::At();
-			ScenePublish::RunLaneNow<Stepped>(pump);
+			ScenePublish::RunLaneNow<Turns>(pump);
 		}
 	};
 
@@ -367,7 +362,7 @@ namespace
 	// ---- The values a job reads ----
 
 	using Values = ScenePublish::KeyedValues<int, std::string>;
-	using Copies = ScenePublish::ValueCopies<Values, Stepped>;
+	using Copies = ScenePublish::ValueCopies<Values, Turns>;
 	const void* Key(std::size_t a_n)
 	{
 		static const std::array<char, 64> keys{};

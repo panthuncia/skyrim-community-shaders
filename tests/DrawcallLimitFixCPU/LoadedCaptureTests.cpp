@@ -244,23 +244,15 @@ namespace
 			if (!a_attach.verdict.properties.empty() && a_fault != RepairFault::KeepsMaterial)
 				a_attach.named = a_world.Named();
 		};
-		const auto readAgain = [&] {
+		const auto valueAgain = [&] {
 			if (!a_attach.verdict.properties.empty())
 				a_attach.value = a_world.Value(a_attach.named);
-			a_world.captures.push_back({ a_attach.number, a_attach.named, a_attach.value });
 		};
-		if (a_fault == RepairFault::ReadBeforeNumber) {
-			// The push still carries the number, as a capture numbered late would.
-			const auto again = [&, judge, nameAgain] {
-				judge();
-				nameAgain();
-				if (!a_attach.verdict.properties.empty())
-					a_attach.value = a_world.Value(a_attach.named);
-			};
-			const auto push = [&] { a_world.captures.push_back({ a_attach.number, a_attach.named, a_attach.value }); };
-			return { stampProperty, take, read, again, number, push };
-		}
-		return { stampProperty, take, read, number, judge, nameAgain, readAgain };
+		const auto push = [&] { a_world.captures.push_back({ a_attach.number, a_attach.named, a_attach.value }); };
+		// The push still carries the number, as a capture numbered late would.
+		if (a_fault == RepairFault::ReadBeforeNumber)
+			return { stampProperty, take, read, [=] { judge(), nameAgain(), valueAgain(); }, number, push };
+		return { stampProperty, take, read, number, judge, nameAgain, [=] { valueAgain(), push(); } };
 	}
 
 	std::size_t WrongSharedOrders(RepairFault a_fault, int a_written, std::size_t& a_orders, std::size_t& a_whole)
