@@ -26,6 +26,7 @@ namespace RE
 	{
 	public:
 		const char* c_str() const { return ""; }
+		bool operator==(const BSFixedString&) const = default;
 	};
 	class NiRefObject
 	{};
