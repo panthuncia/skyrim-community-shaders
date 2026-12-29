@@ -220,7 +220,7 @@ namespace DCLF::Features::BloodSplatter
 			}
 			if (inputs.empty())
 				return nullptr;
-			auto* shader = Engine::Global<RE::BSShader*>(Address::kShader);
+			auto* shader = Engine::Global<RE::BSShader*>(Address::kShader);  // engine-read: set once at start-up by the shader's constructor
 			if (!shader) {
 				Refusals().Report("no BSBloodSplatterShader");
 				return nullptr;
