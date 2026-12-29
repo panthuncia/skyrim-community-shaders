@@ -11,6 +11,7 @@
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/Native/FrameLimiter.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/NativeInterop.h"
 #include "RenderGraph/RenderGraphRuntime.h"
@@ -144,6 +145,8 @@ void Upscaling::DrawSettings()
 			DrawToggleStepper(T(TKEY("vsync"), "Vertical Synchronisation"), &settings.vsync);
 		}
 
+		// Reflex holds the limit, or CS's limiter on native's render thread.
+		const bool limited = reflexAvailable || (RenderGraph::Engine::Native::Active() && RenderGraph::Engine::Native::FrameLimiter::On());
 		const int refresh = GetMonitorRefreshRate();
 		const std::vector<int> divisorOptions = FrameRateDivisorOptions(refresh);
 
@@ -160,10 +163,9 @@ void Upscaling::DrawSettings()
 		const auto effective = std::ranges::find(divisorOptions, ResolveFrameRateDivisor(settings.frameRateLimitDivisor, refresh));
 		int sel = static_cast<int>(effective - divisorOptions.begin());
 		// Only an edit is stored: a slower display may not offer the saved divisor, and shows another in its place.
-		if (DrawStepper(T(TKEY("frame_rate"), "Frame Rate"), &sel, fpsLabels, /*disabled=*/!reflexAvailable))
+		if (DrawStepper(T(TKEY("frame_rate"), "Frame Rate"), &sel, fpsLabels, /*disabled=*/!limited))
 			settings.frameRateLimitDivisor = divisorOptions[sel];
-		// Reflex does the limiting.
-		if (!reflexAvailable) {
+		if (!limited) {
 			ImGui::SameLine();
 			ImGui::TextDisabled("%s", T(TKEY("frame_rate_needs_reflex"), "(needs NVIDIA Reflex)"));
 		}

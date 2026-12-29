@@ -15,6 +15,7 @@
 #include "RenderGraph/Mode.h"
 #include "RenderGraph/Native/EndWaitMover.h"
 #include "RenderGraph/Native/EngineAccess.h"
+#include "RenderGraph/Native/FrameLimiter.h"
 #include "RenderGraph/Native/FreeSlice.h"
 #include "RenderGraph/Native/Native.h"
 #include "RenderGraph/Native/ParkGate.h"
@@ -307,7 +308,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			bool On()
 			{
 				static const bool s_on = !Switches::Off("CS_NATIVE_MOVE_END_WAIT");
-				return s_on;
+				return s_on && !FrameLimiter::TookOver();
 			}
 
 			void Sleep()
@@ -563,19 +564,24 @@ namespace RenderGraph::Engine::Native::RenderThread
 			FrameTiming::AddWaitMs(waitedMs);
 			PresentTrace::Current().gpuWaitMs = static_cast<float>(waitedMs);
 		}
-		// Reflex's sleep comes before the adoption too. Other limiters' waits, moved here from End, come first: Reflex marks the frame's start
-		// after its sleep.
+		// The frame-rate limit's wait comes before the adoption too, and only one limiter waits: Reflex while it sleeps, else CS's. Waits that
+		// other plugins keep inside End, moved here, come first: Reflex marks the frame's start after its sleep.
 		if (t_renderThread) {
 			const StallProbe::RenderScope probe(StallProbe::RenderPart::Reflex);
 			EndWait::Sleep();
+			// Read once: the game thread can turn Reflex on or off meanwhile, and then both would wait, or neither.
+			const bool reflex = Streamline::GetSingleton()->ReflexSleepsRender();
+			FrameLimiter::Pace(reflex);
 			// Reflex's wake time is absolute, so queued driver frees run first, in a budget under the sleeps it predicts.
-			const bool slice = FreeSlice::On() && Streamline::GetSingleton()->ReflexSleepsRender();
+			const bool slice = FreeSlice::On() && reflex;
 			if (slice) {
 				FreeSlice::Begin(FreeSlice::Window::Reflex);
 				FreeSlice::Run();
 			}
 			const auto reflexStart = std::chrono::steady_clock::now();
-			Streamline::GetSingleton()->ReflexSleepRender();
+			Streamline::GetSingleton()->ReflexSleepRender(reflex);
+			if (reflex)
+				FrameLimiter::NoteStart();
 			PresentTrace::Current().reflexSleepMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - reflexStart).count();
 			if (slice)
 				FreeSlice::End();

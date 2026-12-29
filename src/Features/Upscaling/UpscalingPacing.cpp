@@ -46,9 +46,11 @@ void Upscaling::PublishPacing()
 	}
 
 	const bool dlssg = IsFrameGenerationActive() && GetFrameGenMethod() == FrameGenMethod::kDLSSG;
-	pollPacing.store({ .renderedLimit = static_cast<float>(GetRenderedFrameRateLimit()),
+	const double limit = GetRenderedFrameRateLimit();
+	pollPacing.store({ .renderedLimit = static_cast<float>(limit),
 						 .externalLimitFactor = static_cast<std::uint16_t>(dlssg ? GetFrameGenerationFactor() : 1u),
-						 .reflex = GetEffectiveReflex() },
+						 .reflex = GetEffectiveReflex(),
+						 .displayHolds = EffectiveVsync() && !IsFrameGenerationActive() && limit >= static_cast<double>(GetMonitorRefreshRate()) },
 		std::memory_order_release);
 }
 

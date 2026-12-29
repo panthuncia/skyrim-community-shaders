@@ -1,0 +1,68 @@
+# Which limiter paces, with a 60 fps cap from SSE Display Tweaks and Reflex changed while playing: off, on, on with boost, and on with its
+# own fps limit under, equal to and over the cap, then off again, 21 s each. A cycle in the present intervals that is not there with one
+# limiter alone means that two of them pace. Read it with
+#   python tools/cs-test/pacing.py <run folder> --sweep
+# The GPU load places the frame below, at or above the budget: --set env.CS_GPU_LOAD_MS=7, 10 or 13 for a GPU that needs about 7 ms for the
+# scene. Compose it with a mode: native-vulkan+pacing-reflex.
+extends = ["base"]
+steps = """
+world-ready  console tai
++1           console set timescale to 0
++30          menu Tutorial Menu=hide
++1           [wait=elapsed wait_s=12] setting Upscaling.reflexEnabled=false
++1           mark switch-off
++90          mark off
++1           [wait=elapsed wait_s=21] mark off-end
++1           setting Upscaling.reflexEnabled=true
++1           mark switch-on
++90          mark on
++1           [wait=elapsed wait_s=21] mark on-end
++1           setting Upscaling.reflexBoost=true
++1           mark switch-boost
++90          mark boost
++1           [wait=elapsed wait_s=21] mark boost-end
++1           setting Upscaling.reflexBoost=false
++1           setting Upscaling.reflexFPSLimit=50
++1           setting Upscaling.reflexUseFPSLimit=true
++1           mark switch-under
++90          mark under
++1           [wait=elapsed wait_s=21] mark under-end
++1           setting Upscaling.reflexFPSLimit=60
++1           mark switch-equal
++90          mark equal
++1           [wait=elapsed wait_s=21] mark equal-end
++1           setting Upscaling.reflexFPSLimit=70
++1           mark switch-over
++90          mark over
++1           [wait=elapsed wait_s=21] mark over-end
++1           setting Upscaling.reflexUseFPSLimit=false
++1           setting Upscaling.reflexEnabled=false
++1           mark switch-off-again
++90          mark off-again
++1           [wait=elapsed wait_s=21] mark off-again-end
++1           exit
+"""
+
+[run]
+timing = true
+exclusive = true
+timeout_s = 360
+
+[env]
+CS_PRESENT_TRACE = "1"
+CS_GPU_LOAD_MS = "7"
+
+[game]
+frame_limit = 60
+
+[saved_settings.Upscaling]
+upscaleMethod = 1
+reflexEnabled = false
+reflexBoost = false
+reflexUseFPSLimit = false
+frameGeneration = false
+frameRateLimitDivisor = 0
+vsync = false
+
+[expect]
+reach = "world-ready"

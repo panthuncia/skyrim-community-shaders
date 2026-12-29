@@ -5,11 +5,13 @@
  *
  * Renderer::End busy-waits to 1/61 s while bLockFramerate:Display is on, and SSE Display Tweaks replaces its Present call with
  * one that busy-waits to its FramerateLimit first. Both wait after the frame is recorded, on top of Reflex's sleep before it.
+ * - On native's render thread CS's one limiter holds both before the frame (RenderGraph/Native/FrameLimiter.h). The rest is for the
+ *   frames other threads present, and for CS_FRAME_LIMITER=0.
  * - bLockFramerate: CS turns it off and holds its rate, through Reflex where that is supported, else at the Present hook's entry
  *   (WaitAtPresent). The engine measures from the moment the last Present returned, so CS's work inside the Present hook would add to
  *   every frame.
- * - Display Tweaks: its wait stays the limiter while the render thread runs, which moves the waits inside End to before the next frame
- *   (EndWaitMover).
+ * - Display Tweaks: where CS's limiter does not take it over, its wait stays the limiter while the render thread runs, which moves the
+ *   waits inside End to before the next frame (EndWaitMover).
  */
 namespace ExternalLimits
 {

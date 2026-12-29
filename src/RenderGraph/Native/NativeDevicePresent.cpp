@@ -2,6 +2,7 @@
 
 #include "I18n/I18n.h"
 #include "RenderGraph/Fatal.h"
+#include "RenderGraph/Native/FrameLimiter.h"
 #include "RenderGraph/Native/FreeSlice.h"
 #include "RenderGraph/Native/NativeDeviceInternal.h"
 #include "RenderGraph/Native/PresentTrace.h"
@@ -403,7 +404,7 @@ namespace RenderGraph::Engine::Native
 				FreeSlice::NoWait(FreeSlice::Window::PresentWait);
 			}
 			// Without presentLock, which the submission thread holds while it changes the swap chain.
-			const uint32_t latency = (std::min)(frameLatency.load(std::memory_order_relaxed), kPacedPresents - 2);
+			const uint32_t latency = (std::min)(frameLatency.load(std::memory_order_relaxed), FrameLimiter::FollowsGpu() ? 1u : kPacedPresents - 2);
 			if (queued > latency) {
 				const uint64_t paced = queued - 1 - latency;
 				const uint64_t copy = pacedCopies[paced % kPacedPresents].load(std::memory_order_acquire);

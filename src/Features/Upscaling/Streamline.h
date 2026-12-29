@@ -123,7 +123,7 @@ public:
 	static bool PresentMarkersOnSubmit();
 
 	/** @brief Native's render thread, before a routed render's adoption: Reflex's sleep, in place of the one in the input poll. */
-	void ReflexSleepRender();
+	void ReflexSleepRender(bool a_sleeps);
 	/** @brief Whether ReflexSleepRender sleeps now (Reflex on and pacing renders). Render thread. */
 	bool ReflexSleepsRender() const;
 	/** @brief Whether native's render thread marks each render frame's simulation for Reflex (ReflexSleepRender). */
