@@ -1564,28 +1564,24 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				NoteLateProgram(key);
 			building = true;
 		}
-		if (building) {
+		const auto holdBack = [&](const char* a_text, bool a_lag = true) {
 			state.pendingPrograms.clear();
-			a_reason = "a pipeline is still building (drawn once it is built)";
-			a_lagged = true;
+			a_reason = a_text;
+			a_lagged = a_lag;
 			return false;
-		}
+		};
+		if (building)
+			return holdBack("a pipeline is still building (drawn once it is built)");
 		const auto held = state.client.Held(Anchor::Interface);
 		if (!held.Placement().InStage()) {
-			state.pendingPrograms.clear();
-			a_reason = !FrameAnchors::IsRenderOwner()        ? "a segment off the render owner" :
-			           !RenderGraphRuntime::Get().IsActive() ? "the graph path is not set up" :
-			                                                   "no UI stage holds the client now (drawn once one does)";
-			a_lagged = FrameAnchors::IsRenderOwner() && RenderGraphRuntime::Get().IsActive();
-			return false;
+			if (!FrameAnchors::IsRenderOwner())
+				return holdBack("a segment off the render owner", false);
+			return holdBack("no UI stage holds the client now (drawn once one does)");
 		}
-		if (held.Lagging() || held->surfaces != state.surfacesGeneration) {
-			state.pendingPrograms.clear();
-			a_reason = held.Lagging() ? "the UI stage's schedule does not hold the client yet" :
-			                            "a surface made again (drawn once the UI stage's build with it switches in)";
-			a_lagged = true;
-			return false;
-		}
+		if (held.Lagging())
+			return holdBack("the UI stage's schedule does not hold the client yet");
+		if (held->surfaces != state.surfacesGeneration)
+			return holdBack("a surface made again (drawn once the UI stage's build with it switches in)");
 
 		// One run per kGateEntries commands, and one for a segment that only clears.
 		state.pending = &a_display;
