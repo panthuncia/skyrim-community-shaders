@@ -325,42 +325,22 @@ namespace RenderGraph::Engine::Scaleform::Passes
 					blend.srcColor = F::One;
 				return blend;
 			}
-			rhi::BlendAttachment blend{};
-			blend.enable = true;
-			auto set = [&](F a_src, F a_dst, O a_op, F a_srcAlpha, F a_dstAlpha, O a_alphaOp) {
-				blend.srcColor = a_src;
-				blend.dstColor = a_dst;
-				blend.colorOp = a_op;
-				blend.srcAlpha = a_srcAlpha;
-				blend.dstAlpha = a_dstAlpha;
-				blend.alphaOp = a_alphaOp;
-			};
 			switch (a_index) {
 			case 2:  // add
-				set(F::SrcAlpha, F::One, O::Add, F::Zero, F::One, O::Add);
-				break;
+				return { true, F::SrcAlpha, F::One, O::Add, F::Zero, F::One, O::Add };
 			case 3:  // subtract
-				set(F::SrcAlpha, F::One, O::RevSub, F::Zero, F::One, O::RevSub);
-				break;
+				return { true, F::SrcAlpha, F::One, O::RevSub, F::Zero, F::One, O::RevSub };
 			case 4:  // multiply
-				set(F::DstColor, F::Zero, O::Add, F::DstAlpha, F::Zero, O::Add);
-				break;
+				return { true, F::DstColor, F::Zero, O::Add, F::DstAlpha, F::Zero, O::Add };
 			case 5:  // lighten
-				set(F::SrcAlpha, F::One, O::Max, F::One, F::One, O::Max);
-				break;
+				return { true, F::SrcAlpha, F::One, O::Max, F::One, F::One, O::Max };
 			case 6:  // darken
-				set(F::SrcAlpha, F::One, O::Min, F::One, F::One, O::Min);
-				break;
+				return { true, F::SrcAlpha, F::One, O::Min, F::One, F::One, O::Min };
 			case 7:  // no colour write: masks, and the Alpha and Erase modes
-				set(F::SrcAlpha, F::InvSrcAlpha, O::Add, F::SrcAlpha, F::InvSrcAlpha, O::Add);
-				blend.enable = false;
-				blend.writeMask = static_cast<rhi::ColorWriteEnable>(0);
-				break;
+				return { false, F::SrcAlpha, F::InvSrcAlpha, O::Add, F::SrcAlpha, F::InvSrcAlpha, O::Add, static_cast<rhi::ColorWriteEnable>(0) };
 			default:  // normal
-				set(F::SrcAlpha, F::InvSrcAlpha, O::Add, F::One, F::InvSrcAlpha, O::Add);
-				break;
+				return { true, F::SrcAlpha, F::InvSrcAlpha, O::Add, F::One, F::InvSrcAlpha, O::Add };
 			}
-			return blend;
 		}
 
 		rhi::DepthStencilState DepthOf(Stencil a_stencil)
@@ -371,27 +351,14 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			depth.stencilEnable = true;
 			depth.stencilReadMask = 0xFF;
 			depth.stencilWriteMask = a_stencil == Stencil::Test ? 0 : 0xFF;
-			rhi::StencilFaceState face{};
-			switch (a_stencil) {
-			case Stencil::Clear:
-				face.passOp = rhi::StencilOp::Replace;
-				face.func = rhi::CompareOp::Always;
-				break;
-			case Stencil::Increment:
+			rhi::StencilFaceState face{ .passOp = rhi::StencilOp::Keep, .func = rhi::CompareOp::Equal };
+			if (a_stencil == Stencil::Clear)
+				face = { .passOp = rhi::StencilOp::Replace, .func = rhi::CompareOp::Always };
+			else if (a_stencil == Stencil::Increment)
 				face.passOp = rhi::StencilOp::Incr;
-				face.func = rhi::CompareOp::Equal;
-				break;
-			case Stencil::Decrement:
+			else if (a_stencil == Stencil::Decrement)
 				face.passOp = rhi::StencilOp::Decr;
-				face.func = rhi::CompareOp::Equal;
-				break;
-			default:  // test
-				face.passOp = rhi::StencilOp::Keep;
-				face.func = rhi::CompareOp::Equal;
-				break;
-			}
-			depth.front = face;
-			depth.back = face;
+			depth.front = depth.back = face;
 			return depth;
 		}
 
@@ -865,23 +832,21 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				}
 				out.filter = command.state.filter != 0;
 				if (command.state.filter) {
-					FilterBlock filter{};
-					filter.geometry = frame->staging->srvIndex;
-					filter.vertexOffset = command.record;
-					filter.matrixOffset = command.record + kFilterMatrixOffset;
-					filter.constantsOffset = command.record + kFilterConstantsOffset;
-					filter.source = textureOf(0);
-					filter.second = textureOf(1);
-					filter.sampler0 = state.samplers[command.samplers[0] & 3].Index();
-					filter.sampler1 = state.samplers[command.samplers[1] & 3].Index();
+					const FilterBlock filter{ .geometry = frame->staging->srvIndex,
+						.vertexOffset = command.record,
+						.matrixOffset = command.record + kFilterMatrixOffset,
+						.constantsOffset = command.record + kFilterConstantsOffset,
+						.source = textureOf(0),
+						.second = textureOf(1),
+						.sampler0 = state.samplers[command.samplers[0] & 3].Index(),
+						.sampler1 = state.samplers[command.samplers[1] & 3].Index() };
 					std::memcpy(&out.block, &filter, sizeof(filter));
 					continue;
 				}
-				out.block.geometry = frame->staging->srvIndex;
-				out.block.record = command.record;
-				for (std::uint32_t stage = 0; stage < 2; ++stage)
-					out.block.textures[stage] = textureOf(stage);
-				out.block.sampler = state.samplers[command.samplers[0] & 3].Index();
+				out.block = { .geometry = frame->staging->srvIndex,
+					.record = command.record,
+					.textures = { textureOf(0), textureOf(1) },
+					.sampler = state.samplers[command.samplers[0] & 3].Index() };
 			}
 			if (tracing)
 				for (std::size_t i = first; i < last; ++i)
@@ -1096,22 +1061,8 @@ namespace RenderGraph::Engine::Scaleform::Passes
 
 		const char* RoleName(Role a_role)
 		{
-			switch (a_role) {
-			case Role::Framebuffer:
-				return "framebuffer";
-			case Role::HdrUi:
-				return "HDR UI";
-			case Role::Book0:
-				return "kBOOK_TEXT_0";
-			case Role::Book1:
-				return "kBOOK_TEXT_1";
-			case Role::Book2:
-				return "kBOOK_TEXT_2";
-			case Role::Book3:
-				return "kBOOK_TEXT_3";
-			default:
-				return "kMAIN";
-			}
+			static constexpr std::array<const char*, kRoles.size()> kNames{ "framebuffer", "HDR UI", "kMAIN", "kBOOK_TEXT_0", "kBOOK_TEXT_1", "kBOOK_TEXT_2", "kBOOK_TEXT_3" };
+			return kNames[static_cast<std::size_t>(a_role)];
 		}
 
 		ID3D11Texture2D* RoleDepth(Role a_role)
@@ -1229,11 +1180,10 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				return;
 			std::size_t queued = 0;
 			const auto queue = [&](bool a_withDepth) {
-				for (const auto& drawState : DrawStates(a_withDepth)) {
-					const ProgramKey key{ drawState, a_surface.colourFormat, a_withDepth ? a_surface.depthFormat : rhi::Format::Unknown };
-					a_state.programs->Queue(key);
-					++queued;
-				}
+				const auto states = DrawStates(a_withDepth);
+				for (const auto& drawState : states)
+					a_state.programs->Queue({ drawState, a_surface.colourFormat, a_withDepth ? a_surface.depthFormat : rhi::Format::Unknown });
+				queued += states.size();
 			};
 			queue(false);
 			if (a_surface.Masks())
@@ -1408,10 +1358,7 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				return "the Interface epoch failed";
 			}
 		}
-	}
 
-	namespace
-	{
 		/** @brief Declares the scratch images that GFx's pushed render targets draw into, at the display size. */
 		void MakeScratch(PathState& a_state)
 		{
