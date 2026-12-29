@@ -38,7 +38,7 @@ namespace SceneRenderer::Scene
 		const auto flags = tables.objects[a_slot].flags;
 		if (flags & kObjectFree)
 			return 0;
-		// The first-person skeleton is in no world view. Its view draws no decal groups, since its decals are forward objects.
+		// The first-person skeleton is in no world view. Its view draws no shadow-only objects and no decal groups (its decals are forward).
 		if (const auto view = ViewRootOfSlot(a_slot); view != Api::kNoViewSet) {
 			const auto p = tables.objects[a_slot].pipelineIndex;
 			const bool forward = (flags & kObjectForward) && p < tables.pipelines.size() && RasterForward(tables.pipelines[p].rasterFlags);
@@ -1776,7 +1776,7 @@ namespace SceneRenderer::Scene
 			}
 			if (index == a_pool.size())
 				return;
-			std::atomic_thread_fence(std::memory_order_acquire);  // as above
+			std::atomic_thread_fence(std::memory_order_acquire);  // pairs with the last holder's release
 			auto& spare = Spare();
 			spare.target = a_pool[index].get();
 			spare.source = a_published;
@@ -1844,7 +1844,7 @@ namespace SceneRenderer::Scene
 			if (idle.use_count() != 1 || (catchingUp && idle.get() == spare.target) || idle->geometryLog.End() == publishedTables->geometryLog.End())
 				continue;
 			DCLF_ZONE("CS.DCLF.Scene.RefreshIdleTables");
-			std::atomic_thread_fence(std::memory_order_acquire);  // as above
+			std::atomic_thread_fence(std::memory_order_acquire);  // pairs with the last holder's release
 			TablesPublication uncounted;
 			ReplayGeometryColumns(*idle, *publishedTables, PlanTablesReplay(*idle, *publishedTables, tablesPoolReplayable[i]), replayGeometryMarks, uncounted);
 			idle->geometryLog = publishedTables->geometryLog;
