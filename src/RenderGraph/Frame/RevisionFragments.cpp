@@ -1,7 +1,4 @@
-/**
-* @brief The frame revision's fragment source: its registration and segments, the fragments it posts, which are held for the
-* revision in preparation or adopted alone, and the checks of a fragment's builds against the revision's.
-*/
+// The frame revision's fragment source: the fragments it posts, held for the revision in preparation or adopted alone.
 #include "RenderGraph/Frame/RevisionInternal.h"
 #include "Snapshot/Holders.h"
 
@@ -11,7 +8,6 @@ namespace RenderGraph::Frame::Revision
 {
 	namespace
 	{
-		/** @brief Whether the fragment source owns a_segment. */
 		bool IsSourceSegment(const Coordinator& a_coordinator, std::uint32_t a_segment)
 		{
 			return a_coordinator.source && std::ranges::contains(a_coordinator.source->source.segments, a_segment);
@@ -20,7 +16,7 @@ namespace RenderGraph::Frame::Revision
 
 	namespace detail
 	{
-		/** @brief An epoch that is not a CS stage, named by its segment and its source. */
+		/** @brief For an epoch that is not a CS stage. */
 		std::string EpochText(std::uint32_t a_epoch)
 		{
 			using Segment = RenderGraphRuntime::Segment;
@@ -32,7 +28,7 @@ namespace RenderGraph::Frame::Revision
 			return fmt::format("epoch {}", a_epoch);
 		}
 
-		/** @brief Makes the source a member of a revision with one of its epochs in the closure. Render thread. */
+		/** @brief A revision with one of the source's epochs in its closure has the source as a member. */
 		void NoteSourceMember(const Coordinator& a_coordinator, PreparedRevision& a_revision)
 		{
 			if (!a_coordinator.source)
@@ -45,10 +41,7 @@ namespace RenderGraph::Frame::Revision
 
 	namespace
 	{
-		/**
-		* @brief The graph host. Fragments with builds, reshapes and staged builds exist only while the graph runs, so a missing host
-		* is fatal. a_what names the caller.
-		*/
+		/** @brief Fragments with builds, reshapes and staged builds exist only while the graph runs. a_what names the caller. */
 		org::GraphHost& RequireHost(std::string_view a_what)
 		{
 			auto* host = RenderGraphRuntime::Get().Host();
@@ -60,7 +53,6 @@ namespace RenderGraph::Frame::Revision
 
 	namespace detail
 	{
-		/** @brief The host's build manager, which exists with the host. Fatal without it. */
 		RenderGraph::BuildManager& RequireBuilds(std::string_view a_what)
 		{
 			auto* manager = RenderGraphRuntime::Get().Builds();
@@ -72,7 +64,7 @@ namespace RenderGraph::Frame::Revision
 
 	namespace
 	{
-		/** @brief Hands a fragment that is not adopted back to its source, and counts it. Render thread. */
+		/** @brief Hands a fragment that is not adopted back to its source. */
 		void DropFragment(Coordinator& a_coordinator, Fragment a_fragment, FragmentDrop a_why, std::string_view a_text,
 			std::span<const std::uint32_t> a_epochs = {})
 		{
@@ -87,7 +79,7 @@ namespace RenderGraph::Frame::Revision
 
 	namespace
 	{
-		/** @brief Hands a_fragment to its source's stale path when its stamp is no longer the source's. Returns whether it did. */
+		/** @brief Hands a_fragment to the source's stale path when its stamp is no longer the source's. Returns whether it did. */
 		bool HandStale(const FragmentSource& a_source, std::optional<Fragment>& a_fragment)
 		{
 			if (!a_fragment || !a_source.current || a_source.current(a_fragment->stamp))
@@ -102,10 +94,8 @@ namespace RenderGraph::Frame::Revision
 
 	namespace detail
 	{
-		/**
-		* @brief Takes the source's newest posted fragment. One recorded against the revision in preparation is held for its adoption,
-		* and the one held before is dropped. Any other is returned, to be adopted alone or dropped. Render thread.
-		*/
+		/** @brief Holds a fragment recorded against the revision in preparation for its adoption. Any other is returned, to be adopted alone
+		*  or dropped. */
 		std::optional<Fragment> TakePosted(Coordinator& a_coordinator, std::optional<Fragment> a_fragment)
 		{
 			auto& state = *a_coordinator.source;
@@ -117,7 +107,7 @@ namespace RenderGraph::Frame::Revision
 			const auto* preparing = a_coordinator.preparing.get();
 			const bool member = preparing && preparing->sourceMember;
 			if (fragment->frameVersions == kAnyFrameVersions || !member || fragment->frameVersions != preparing->serial) {
-				// A fragment with recordings on other versions while a revision waits for this source is a miss.
+				// It is on other versions while a revision waits for this source.
 				if (fragment->frameVersions != kAnyFrameVersions && member)
 					state.watch.NoteMiss(fmt::format("fragment {} names the versions of revision {}, and revision {} waits", fragment->serial,
 						fragment->frameVersions, preparing->serial));
@@ -133,9 +123,8 @@ namespace RenderGraph::Frame::Revision
 	namespace
 	{
 		/**
-		* @brief Whether every build a_fragment's recordings are of is attached or staged. a_staged gets the staged ones, which attach
-		* with it. a_why says which is neither. An outdated staged build (GraphHost::StagedOutdated) counts as replaced: it goes to
-		* a_outdated, and the build that replaces it is still to come.
+		* @brief Whether every build the fragment was recorded on is attached or staged. a_staged gets the staged ones, which attach with it. An
+		* outdated staged build (GraphHost::StagedOutdated) goes to a_outdated, and its replacement is still to come.
 		*/
 		bool FragmentBuildsReady(const Fragment& a_fragment, std::vector<std::uint32_t>& a_staged, std::string& a_why,
 			std::vector<std::uint32_t>* a_outdated = nullptr)
@@ -169,7 +158,7 @@ namespace RenderGraph::Frame::Revision
 
 	namespace detail
 	{
-		/** @brief The epochs whose attached or staged graph declares a slot a_revision gives a new slice count. Render thread. */
+		/** @brief The epochs whose graphs declare a slot that gets a new slice count. */
 		std::vector<std::uint32_t> ReshapeClosure(const PreparedRevision& a_revision)
 		{
 			if (a_revision.reshapes.empty())
@@ -184,11 +173,8 @@ namespace RenderGraph::Frame::Revision
 
 	namespace
 	{
-		/**
-		* @brief Whether a_fragment would attach a staged build of an epoch that declares a slot a_revision reshapes, or that its frame
-		* placement changes. Such a build may be for the new slice count or the new layout, so it attaches only with that revision.
-		* Render thread.
-		*/
+		/** @brief Whether the fragment would attach a staged build made for a_revision's slice counts or layout, which attaches only with
+		*  that revision. */
 		bool TouchesReshape(const PreparedRevision& a_revision, const Fragment& a_fragment)
 		{
 			if (a_revision.reshapes.empty() && !a_revision.layout)
@@ -204,10 +190,7 @@ namespace RenderGraph::Frame::Revision
 
 	namespace detail
 	{
-		/**
-		* @brief Whether a_fragment's recordings are on the staged builds of a_revision's reshape epochs, where one is staged. Those
-		* builds are lowered for the new slice counts, or place from the new layout. Render thread.
-		*/
+		/** @brief Whether the fragment is on the staged builds of a_revision's reshape epochs, where one is staged. */
 		bool FragmentOnReshapeBuilds(const PreparedRevision& a_revision, const Fragment& a_fragment)
 		{
 			if (a_fragment.builds.empty())
@@ -224,9 +207,8 @@ namespace RenderGraph::Frame::Revision
 		}
 
 		/**
-		* @brief Attaches every staged build of a revision that adopts a frame placement, as one set: the layout's, its stages' and those
-		* its held fragment was recorded on. The host switches to the layout in the same step. False when the set isn't whole or the
-		* host refused it, with nothing attached. Render thread, inside the adoption point.
+		* @brief Attaches the layout's staged builds, its stages' and its held fragment's as one set, and the host switches to the layout. On false
+		* nothing attached. Inside the adoption point.
 		*/
 		bool AttachLayoutBuilds(Coordinator& a_coordinator, PreparedRevision& a_revision, std::string& a_why)
 		{
@@ -252,10 +234,7 @@ namespace RenderGraph::Frame::Revision
 			return a_revision.buildsAttached;
 		}
 
-		/**
-		* @brief Attaches the staged builds a_fragment was recorded on. False when it cannot be adopted: it is dropped then. Render
-		* thread, inside the adoption point.
-		*/
+		/** @brief Attaches the staged builds a_fragment was recorded on, or drops it and returns false. Inside the adoption point. */
 		bool AttachFragmentBuilds(Coordinator& a_coordinator, Fragment& a_fragment)
 		{
 			std::vector<std::uint32_t> staged;
@@ -268,7 +247,7 @@ namespace RenderGraph::Frame::Revision
 			if (staged.empty())
 				return true;
 			const Boundary::Caller caller("fragment source");
-			// A refusal goes to the source, which stops the game. Nothing of the revision was adopted yet.
+			// The source stops the game then. Nothing of the revision was adopted yet.
 			if (const auto refused = RequireBuilds("a fragment's staged builds").AttachStaged(staged); !refused.empty()) {
 				DropFragment(a_coordinator, std::move(a_fragment), FragmentDrop::Refused, refused, staged);
 				return false;
@@ -276,17 +255,14 @@ namespace RenderGraph::Frame::Revision
 			return true;
 		}
 
-		/** @brief Installs a fragment whose builds are attached. Render thread, inside the adoption point. */
+		/** @brief Its builds are attached. Inside the adoption point. */
 		void InstallFragment(const Coordinator& a_coordinator, const Fragment& a_fragment)
 		{
 			const Boundary::Caller caller("fragment source");
 			a_coordinator.source->source.adopt(a_fragment.value);
 		}
 
-		/**
-		* @brief Adopts a fragment that names no revision in preparation: alone, when it
-		* names the adopted frame versions. Otherwise it is dropped. Render thread, inside the adoption point.
-		*/
+		/** @brief Adopts a fragment on the adopted frame versions without a revision, or drops it. Inside the adoption point. */
 		void AdoptAlone(Coordinator& a_coordinator, std::optional<Fragment>& a_fragment)
 		{
 			if (!a_fragment)
@@ -313,14 +289,14 @@ namespace RenderGraph::Frame::Revision
 			++a_coordinator.session.fragmentsAlone;
 		}
 
-		/** @brief Whether every build a_fragment's recordings are of pins pipeline generation a_generation or a newer one. */
+		/** @brief Whether every build the fragment was recorded on pins pipeline generation a_generation or a newer one. */
 		bool FragmentPinned(const Fragment& a_fragment, std::uint64_t a_generation)
 		{
 			if (a_fragment.builds.empty())
 				return true;
 			auto* host = &RequireHost("a fragment's pipeline pins");
 			for (const auto& [epoch, build] : a_fragment.builds) {
-				// An epoch with no graph binds no pipeline, as EveryEpochAt skips it.
+				// Without a graph the epoch binds no pipeline.
 				if (!host->Graph(epoch))
 					continue;
 				if (PipelineVersions::BuildPin(*host, epoch, build) < a_generation)
@@ -329,7 +305,6 @@ namespace RenderGraph::Frame::Revision
 			return true;
 		}
 
-		/** @brief Drops the fragment held for the revision in preparation. Render thread. */
 		void DropHeldFragment(Coordinator& a_coordinator, std::string_view a_why)
 		{
 			if (!a_coordinator.source || !a_coordinator.source->held)
@@ -389,7 +364,7 @@ namespace RenderGraph::Frame::Revision
 
 	namespace
 	{
-		/** @brief The registered source. Fatal without one; a_what names the caller. */
+		/** @brief a_what names the caller. */
 		SourceState& RequireSource(std::string_view a_what)
 		{
 			const auto& source = GetCoordinator().source;
@@ -404,8 +379,7 @@ namespace RenderGraph::Frame::Revision
 		const auto& coordinator = GetCoordinator();
 		if (!coordinator.source)
 			return {};
-		// The revision's pending versions, once its lane made them and the source is a member. A member revision that changes no
-		// version (a shader reload) names the adopted ones, under its serial.
+		// A member revision that changes no version, such as a shader reload, names the adopted ones under its serial.
 		if (const auto& preparing = coordinator.preparing; preparing && preparing->sourceMember)
 			return { preparing->serial, preparing->versionSet, preparing->variables };
 		return { coordinator.source->adoptedVersions, nullptr, Vars::Lane::Adopted() };
@@ -413,14 +387,13 @@ namespace RenderGraph::Frame::Revision
 
 	void PublishFragment(Fragment a_fragment)
 	{
-		// A replaced fragment is released here, on the poster's thread.
 		auto& state = RequireSource("a fragment was published");
 		auto posted = std::make_unique<Fragment>(std::move(a_fragment));
 		auto* const mine = posted.get();
 		const std::uint64_t stamp = mine->stamp;
 		state.posted.Post(std::move(posted));
-		// Published, then checked: a source's end that came first is seen here, and one that comes after takes it. Only this poster's own
-		// fragment is taken back; the source has one poster.
+		// Published, then checked: an end of the source that came first is seen here, and one that comes later takes the fragment. The source has
+		// one poster, so only its own fragment is taken back.
 		if (state.source.current && !state.source.current(stamp)) {
 			Fragment* expected = mine;
 			if (state.posted.slot.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel)) {
