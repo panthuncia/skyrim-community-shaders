@@ -1,11 +1,11 @@
 #include "Features/DrawcallLimitFix/Integrations/TruePBR/TruePBRIntegration.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 
 #include <cstdint>
 #include <string_view>
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "ShaderCache.h"
 #include "TruePBR.h"
 #include "TruePBR/BSLightingShaderMaterialPBR.h"

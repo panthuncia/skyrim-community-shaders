@@ -3,10 +3,9 @@
 // shadows leave the hidden parts out too.
 
 #include "Compat/Compat.h"
-#include "Features/DrawcallLimitFix/Integrations/ImprovedCamera/ImprovedCamera.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Snapshot/EngineReads.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 namespace DCLF::Integrations::ImprovedCamera
 {

@@ -1,3 +1,4 @@
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/Integrations/TerrainHelper/TerrainHelper.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/Materials.h"

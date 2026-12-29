@@ -1,7 +1,6 @@
-#include "Features/DrawcallLimitFix/Integrations/ScreenSpaceShadows/ScreenSpaceShadows.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/ScreenSpaceShadows.h"
 #include "Features/ScreenSpaceShadows/LocalContactShadows.h"
 #include "Features/ScreenSpaceShadows/ScreenSpaceShadowsPasses.h"
@@ -23,8 +22,8 @@ namespace DCLF::Integrations::ScreenSpaceShadows
 		// Both are traced in the drawn view's depth, so the reflection's faces read null.
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "screen space shadows", .textureRegister = kShadowTextureRegister, .graphResources = { ScreenSpaceShadowsPasses::kShadowTextureId }, .graphId = &ShadowTextureId });
-			a_context.RegisterFrameTexture({ .name = "local contact shadows", .textureRegister = kLocalContactRegister, .graphResources = { LocalContactShadows::kTextureId }, .graphId = &LocalContactId });
+			a_context.RegisterFrameTexture({ .name = "screen space shadows", .textureRegister = 45, .graphResources = { ScreenSpaceShadowsPasses::kShadowTextureId }, .graphId = &ShadowTextureId });
+			a_context.RegisterFrameTexture({ .name = "local contact shadows", .textureRegister = 21, .graphResources = { LocalContactShadows::kTextureId }, .graphId = &LocalContactId });
 		}
 	}
 

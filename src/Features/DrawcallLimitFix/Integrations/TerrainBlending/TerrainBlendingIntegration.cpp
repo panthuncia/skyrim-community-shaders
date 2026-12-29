@@ -1,9 +1,9 @@
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/Integrations/TerrainBlending/TerrainBlending.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
 #include "ShaderCache.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/TerrainBlending.h"
 #include "Features/TerrainBlending/TerrainBlendingPasses.h"
 #include "RenderGraph/FrameAnchors.h"

@@ -2,6 +2,7 @@
 // read-only after, so the captures read them on any thread.
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/NativeCasters.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/WindowEntries.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"

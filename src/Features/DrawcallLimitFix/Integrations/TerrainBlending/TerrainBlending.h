@@ -15,6 +15,4 @@ namespace DCLF::Integrations::TerrainBlending
 	inline constexpr Api::MainRangeSlot kNoBlendRange = Api::MainRangeSlot::Appended1;
 	// t55: Terrain Blending's mask.
 	inline constexpr std::uint32_t kMaskRegister = 55;
-
-	Api::Feature Integration();
 }

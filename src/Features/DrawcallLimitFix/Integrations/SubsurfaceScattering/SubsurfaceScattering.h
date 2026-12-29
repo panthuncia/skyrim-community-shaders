@@ -15,6 +15,4 @@ namespace DCLF::Integrations::SubsurfaceScattering
 
 	// The engine never fits the shape's bound to its pose (NiAVObject::Flag::kFixedBound).
 	inline constexpr std::uint32_t kFeatureFixedBound = 1u << 8;
-
-	Api::Feature Integration();
 }

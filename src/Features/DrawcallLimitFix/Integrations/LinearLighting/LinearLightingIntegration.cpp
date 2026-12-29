@@ -1,3 +1,4 @@
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/Materials.h"
@@ -8,7 +9,6 @@
 #include <memory>
 #include <string_view>
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LinearLighting.h"
 #include "Globals.h"
 #include "ShaderCache.h"

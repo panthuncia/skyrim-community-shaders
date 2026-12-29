@@ -1,3 +1,4 @@
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/Integrations/SubsurfaceScattering/SubsurfaceScattering.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
@@ -8,7 +9,6 @@
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/SubsurfaceScattering.h"
 #include "ShaderCache.h"
 #include "Utils/Game.h"

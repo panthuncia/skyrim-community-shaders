@@ -1,7 +1,6 @@
-#include "Features/DrawcallLimitFix/Integrations/IBL/IBL.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/IBL.h"
 #include "Features/IBL/IBLPasses.h"
 
@@ -32,10 +31,10 @@ namespace DCLF::Integrations::IBL
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "ibl environment", .textureRegister = kEnvironmentRegister, .faces = true, .graphResources = { IBLPasses::kEnvId }, .graphId = &ShId<IBLPasses::kEnvId> });
-			a_context.RegisterFrameTexture({ .name = "ibl sky", .textureRegister = kSkyRegister, .faces = true, .graphResources = { IBLPasses::kSkyId }, .graphId = &ShId<IBLPasses::kSkyId> });
-			a_context.RegisterFrameTexture({ .name = "ibl static diffuse", .textureRegister = kStaticDiffuseRegister, .faces = true, .graphResources = { ::IBL::kStaticDiffuseId }, .graphId = &StaticId<::IBL::kStaticDiffuseId>, .declared = org::runtime::NullViewKind::TextureCube });
-			a_context.RegisterFrameTexture({ .name = "ibl static specular", .textureRegister = kStaticSpecularRegister, .faces = true, .graphResources = { ::IBL::kStaticSpecularId }, .graphId = &StaticId<::IBL::kStaticSpecularId>, .declared = org::runtime::NullViewKind::TextureCube });
+			a_context.RegisterFrameTexture({ .name = "ibl environment", .textureRegister = 76, .faces = true, .graphResources = { IBLPasses::kEnvId }, .graphId = &ShId<IBLPasses::kEnvId> });
+			a_context.RegisterFrameTexture({ .name = "ibl sky", .textureRegister = 77, .faces = true, .graphResources = { IBLPasses::kSkyId }, .graphId = &ShId<IBLPasses::kSkyId> });
+			a_context.RegisterFrameTexture({ .name = "ibl static diffuse", .textureRegister = 78, .faces = true, .graphResources = { ::IBL::kStaticDiffuseId }, .graphId = &StaticId<::IBL::kStaticDiffuseId>, .declared = org::runtime::NullViewKind::TextureCube });
+			a_context.RegisterFrameTexture({ .name = "ibl static specular", .textureRegister = 79, .faces = true, .graphResources = { ::IBL::kStaticSpecularId }, .graphId = &StaticId<::IBL::kStaticSpecularId>, .declared = org::runtime::NullViewKind::TextureCube });
 		}
 	}
 

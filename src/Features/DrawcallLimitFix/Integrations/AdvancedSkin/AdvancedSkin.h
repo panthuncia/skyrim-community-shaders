@@ -41,8 +41,6 @@ namespace DCLF::Integrations::AdvancedSkin
 	/** @brief Main thread. The material table's part of GrowthLines. */
 	std::vector<std::string> MaterialGrowthLines();
 
-	Api::Feature Integration();
-
 	/** @brief Main thread, for the diagnostic capture: "<name> <value>" lines. */
 	std::vector<std::string> GrowthLines();
 }

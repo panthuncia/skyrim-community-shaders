@@ -40,6 +40,4 @@ namespace DCLF::Integrations::TruePBR
 	void InstallMaterialObjects(Api::InstallContext& a_context);
 	/** @brief Pure. The row of the hybrid material that a non-PBR mesh's projection takes its values from, or negative. */
 	std::int64_t MaterialObjectOf(const Api::LightingJoinView& a_view);
-
-	Api::Feature Integration();
 }

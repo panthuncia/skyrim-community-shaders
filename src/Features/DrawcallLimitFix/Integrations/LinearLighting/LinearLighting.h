@@ -28,6 +28,4 @@ namespace DCLF::Integrations::LinearLighting
 	void DropWorkingSpace(Extensions::MaterialContributorSamples& a_samples);
 	/** @brief Pure. Converts an sRGB colour to a_space in place. */
 	void ToWorking(const WorkingSpace& a_space, float* a_rgb);
-
-	Api::Feature Integration();
 }

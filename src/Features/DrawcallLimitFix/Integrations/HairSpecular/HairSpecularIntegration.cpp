@@ -1,7 +1,6 @@
-#include "Features/DrawcallLimitFix/Integrations/HairSpecular/HairSpecular.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/HairSpecular.h"
 
 namespace DCLF::Integrations::HairSpecular
@@ -12,7 +11,7 @@ namespace DCLF::Integrations::HairSpecular
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "hair specular tangent shift", .textureRegister = kTangentShiftRegister, .graphResources = { ::HairSpecular::kTangentShiftId }, .graphId = &TangentShiftId });
+			a_context.RegisterFrameTexture({ .name = "hair specular tangent shift", .textureRegister = 73, .graphResources = { ::HairSpecular::kTangentShiftId }, .graphId = &TangentShiftId });
 		}
 	}
 

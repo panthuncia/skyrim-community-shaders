@@ -1,3 +1,4 @@
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LightLimitFix.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/LocalShadowViews.h"
 #include "Features/DrawcallLimitFix/Integrations/LightLimitFix/ParticleLightSprites.h"
@@ -7,7 +8,6 @@
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LightLimitFix.h"
 #include "Features/LightLimitFix/LightCulling.h"
 #include "Features/LightLimitFix/LocalShadowsPasses.h"

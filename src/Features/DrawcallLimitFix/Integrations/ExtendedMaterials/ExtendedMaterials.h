@@ -27,6 +27,4 @@ namespace DCLF::Integrations::ExtendedMaterials
 
 	void InstallProjectedMultilayer(Api::InstallContext& a_context);
 	void InstallParallaxHeights(Api::InstallContext& a_context);
-
-	Api::Feature Integration();
 }

@@ -1,7 +1,6 @@
-#include "Features/DrawcallLimitFix/Integrations/TerrainShadows/TerrainShadows.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
 
@@ -20,7 +19,7 @@ namespace DCLF::Integrations::TerrainShadows
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "terrain shadows height", .textureRegister = kShadowHeightRegister, .faces = true, .graphResources = { TerrainShadowsPasses::kShadowHeightId }, .graphId = &ShadowHeightId });
+			a_context.RegisterFrameTexture({ .name = "terrain shadows height", .textureRegister = 60, .faces = true, .graphResources = { TerrainShadowsPasses::kShadowHeightId }, .graphId = &ShadowHeightId });
 		}
 	}
 

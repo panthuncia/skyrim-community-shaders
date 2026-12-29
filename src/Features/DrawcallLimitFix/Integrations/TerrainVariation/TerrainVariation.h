@@ -15,6 +15,4 @@ namespace DCLF::Integrations::TerrainVariation
 	inline constexpr std::uint32_t kFeatureMeshVariation = 1u << 5;
 	// DCLFRecordFlags' bit (Lighting.hlsl, applyMeshTV).
 	inline constexpr std::uint32_t kRecordMeshVariation = 1u << 3;
-
-	Api::Feature Integration();
 }

@@ -17,6 +17,4 @@ namespace DCLF::Integrations::TerrainHelper
 	// after it) and THLandHasDisplacement.
 	inline constexpr std::uint32_t kFirstLayerFlag = 1u << 0;
 	inline constexpr std::uint32_t kAnyLayerFlag = 1u << 9;
-
-	Api::Feature Integration();
 }

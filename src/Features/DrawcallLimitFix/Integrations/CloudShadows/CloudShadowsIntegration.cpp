@@ -1,4 +1,4 @@
-#include "Features/DrawcallLimitFix/Integrations/CloudShadows/CloudShadows.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "Snapshot/CoreFrame.h"
 
@@ -7,7 +7,6 @@
 
 #include "Features/CloudShadows.h"
 #include "Features/CloudShadows/CloudShadowsPasses.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <Render/Runtime/NullViews.h>
 
@@ -35,9 +34,9 @@ namespace DCLF::Integrations::CloudShadows
 
 		void Install(Api::InstallContext& a_context)
 		{
-			a_context.RegisterFrameTexture({ .name = "cloud shadows occlusion", .textureRegister = kCloudOcclusionRegister, .faces = true, .graphResources = { CloudShadowsPasses::kOcclusionId }, .graphId = &OcclusionId, .standingGraphId = &StandingOcclusionId, .declared = org::runtime::NullViewKind::TextureCube });
+			a_context.RegisterFrameTexture({ .name = "cloud shadows occlusion", .textureRegister = 25, .faces = true, .graphResources = { CloudShadowsPasses::kOcclusionId }, .graphId = &OcclusionId, .standingGraphId = &StandingOcclusionId, .declared = org::runtime::NullViewKind::TextureCube });
 			// Only the sky's own cloud draws read a self shadow (SkyNative.cpp). The scene renderer's draws read the null cubemap.
-			a_context.RegisterFrameTexture({ .name = "cloud shadows self shadow", .textureRegister = kSelfShadowRegister, .faces = true, .declared = org::runtime::NullViewKind::TextureCube });
+			a_context.RegisterFrameTexture({ .name = "cloud shadows self shadow", .textureRegister = 26, .faces = true, .declared = org::runtime::NullViewKind::TextureCube });
 		}
 	}
 

@@ -1,10 +1,10 @@
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/StormReplacement.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 
 #include "Globals.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/PhysicalSky.h"
 #include "Features/PhysicalSky/PhysicalSkyPasses.h"
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"

@@ -19,6 +19,4 @@ namespace DCLF::Integrations::InteriorSun
 	inline constexpr std::uint32_t kFeaturePaneCaster = 1u << 1;  // left out of the sun's casters while window shadows draw
 	inline constexpr std::uint32_t kFeaturePaneGlow = 1u << 4;    // the Window Glow Multiplier scales its emissive colour
 	inline constexpr std::uint32_t kFeatureShell = 1u << 6;       // part of the static shell that the opening detection searches for holes
-
-	Api::Feature Integration();
 }

@@ -2,11 +2,11 @@
 
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/AdvancedSkin.h"
 #include "Features/DrawcallLimitFix/Integrations/AdvancedSkin/OwnerValues.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/ShadingFields.h"
 #include "Utils/Zones.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/Skin.h"
 
 #include <cstdint>

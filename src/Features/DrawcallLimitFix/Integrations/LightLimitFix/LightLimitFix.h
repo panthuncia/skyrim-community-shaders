@@ -17,6 +17,4 @@ namespace DCLF::Integrations::LightLimitFix
 	// The room index in the object record's first word, -1 outside rooms.
 	inline constexpr std::uint32_t kRoomRecordWord = 0;
 	inline constexpr std::int32_t kNoRoom = -1;
-
-	Api::Feature Integration();
 }

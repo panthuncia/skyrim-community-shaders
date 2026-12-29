@@ -3,11 +3,11 @@
 #include "SceneRenderer/Render/Epochs/ViewEpoch.h"
 
 #include "Features/DrawcallLimitFix/Integrations/ExtendedMaterials/ExtendedMaterials.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Views.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/ExtendedMaterials.h"
 #include "Features/ExtendedMaterials/TerrainPages.h"
 #include "Features/ExtendedMaterials/TerrainVTPasses.h"

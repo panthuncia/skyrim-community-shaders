@@ -1,12 +1,11 @@
 // Extended Translucency's SetupGeometry hook puts a blended geometry's material model in the permutation. Here the model comes from the
 // AnisotropicAlphaMaterial extra in the geometry's record and goes into the Lighting key's spare bits, so each has its own pipeline.
 
-#include "Features/DrawcallLimitFix/Integrations/ExtendedTranslucency/ExtendedTranslucency.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/ClassifyInputs.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/ExtendedTranslucency.h"
 
 #include <cstdint>
@@ -16,6 +15,9 @@ namespace DCLF::Integrations::ExtendedTranslucency
 	namespace
 	{
 		using Model = ::ExtendedTranslucency::MaterialModel;
+
+		// The Lighting key values below are free for other claimants.
+		constexpr std::uint32_t kFirstKeyValue = 3;
 
 		// Set at install, before any join.
 		Api::GeometryExtraId materialExtra;
