@@ -105,8 +105,7 @@ namespace RenderGraph::Frame::Revision
 			std::weak_ptr<org::VersionedBuffer> buffer;
 			std::string name;
 			std::uint32_t elements = 0;
-			std::shared_ptr<const org::BufferVersion> version;
-			std::shared_ptr<const void> payload;
+			std::shared_ptr<const org::BufferVersion> version;  // its owner is the request's payload
 			std::shared_ptr<std::vector<std::byte>> bytes;  // kept until the upload completed. Null for a declared buffer
 			std::weak_ptr<const void> twinAlive;
 			GraphResources::StructuredBuffer* twin = nullptr;  // a declared buffer's
@@ -250,13 +249,6 @@ namespace RenderGraph::Frame::Revision
 			std::uint64_t replaced = 0;  // the frame of the adoption
 		};
 
-		/** @brief The weak buffer tells a destroyed one from a new one at its address. */
-		struct AdoptedPayloadEntry
-		{
-			std::weak_ptr<org::VersionedBuffer> buffer;
-			std::shared_ptr<const void> payload;
-		};
-
 		struct Coordinator
 		{
 			bool installed = false;
@@ -268,8 +260,6 @@ namespace RenderGraph::Frame::Revision
 			std::mutex textureMutex;
 			std::map<const void*, TextureRequest> textureRequests;
 			std::uint64_t textureFirstInput = 0;
-			// Under bufferMutex. An entry goes when its buffer does (ReleaseRetired).
-			std::map<const void*, AdoptedPayloadEntry> adoptedPayloads;
 			// Registered before the first frame and read without a lock after. May be null.
 			std::unique_ptr<SourceState> source;
 			// Render thread from here.

@@ -43,7 +43,7 @@ namespace RenderGraph::Frame::Revision
 				const std::lock_guard lock(a_coordinator.bufferMutex);
 				for (const auto& entry : revision->buffers->buffers)
 					if (const auto buffer = entry.buffer.lock(); buffer && !a_coordinator.bufferRequests.contains(entry.key))
-						a_coordinator.bufferRequests[entry.key] = { buffer, entry.elements, entry.bytes, entry.payload, entry.twinAlive, entry.twin };
+						a_coordinator.bufferRequests[entry.key] = { buffer, entry.elements, entry.bytes, entry.version->owner, entry.twinAlive, entry.twin };
 			}
 			{
 				const std::lock_guard lock(a_coordinator.textureMutex);
@@ -146,16 +146,12 @@ namespace RenderGraph::Frame::Revision
 					revision->twins[i]->AdoptPrepared(revision->versions[i]);
 				}
 				if (buffers) {
-					{
-						const std::lock_guard lock(a_coordinator.bufferMutex);
-						for (const auto& entry : buffers->buffers)
-							if (const auto buffer = entry.buffer.lock()) {
-								if (const auto old = buffer->Current(); old && old != entry.version)
-									WatchReplaced(a_coordinator, old->resource, entry.name, a_frame);
-								buffer->Adopt(entry.version);
-								a_coordinator.adoptedPayloads[entry.key] = { buffer, entry.payload };
-							}
-					}
+					for (const auto& entry : buffers->buffers)
+						if (const auto buffer = entry.buffer.lock()) {
+							if (const auto old = buffer->Current(); old && old != entry.version)
+								WatchReplaced(a_coordinator, old->resource, entry.name, a_frame);
+							buffer->Adopt(entry.version);
+						}
 					for (const auto& entry : buffers->buffers)
 						if (entry.twin && !entry.twinAlive.expired() && !entry.buffer.expired())
 							entry.twin->AdoptVersion(entry.version, entry.elements);

@@ -143,14 +143,6 @@ namespace RenderGraph::Frame::Revision
 		Declarations::NoteBegin();
 	}
 
-	std::shared_ptr<const void> AdoptedPayload(const org::VersionedBuffer& a_buffer)
-	{
-		auto& coordinator = GetCoordinator();
-		const std::lock_guard lock(coordinator.bufferMutex);
-		const auto it = coordinator.adoptedPayloads.find(a_buffer.Key());
-		return it != coordinator.adoptedPayloads.end() && !it->second.buffer.expired() ? it->second.payload : nullptr;
-	}
-
 	AdoptionMark Mark()
 	{
 		auto& coordinator = GetCoordinator();

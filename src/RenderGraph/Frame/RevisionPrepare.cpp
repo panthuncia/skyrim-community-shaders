@@ -22,8 +22,8 @@ namespace RenderGraph::Frame::Revision
 				auto buffer = input.buffer.lock();
 				if (!buffer)
 					continue;
-				RevisionBuffer entry{ .key = buffer->Key(), .buffer = buffer, .elements = input.elements, .payload = std::move(input.payload), .bytes = std::move(input.bytes), .twinAlive = input.twinAlive, .twin = input.twin };
-				entry.version = WithMemory("a buffer of the frame revision", MemoryNeed::Must, [&] { return buffer->MakeStructured(input.elements, a_job.keepsSlots); });
+				RevisionBuffer entry{ .key = buffer->Key(), .buffer = buffer, .elements = input.elements, .bytes = std::move(input.bytes), .twinAlive = input.twinAlive, .twin = input.twin };
+				entry.version = WithMemory("a buffer of the frame revision", MemoryNeed::Must, [&] { return buffer->MakeStructured(input.elements, a_job.keepsSlots, input.payload); });
 				entry.name = entry.version->buffer ? entry.version->buffer->GetName() : std::string("a buffer");
 				if (!entry.bytes) {
 					entries.push_back(std::move(entry));

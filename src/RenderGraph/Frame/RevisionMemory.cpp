@@ -39,9 +39,6 @@ namespace RenderGraph::Frame::Revision
 			const auto completed = Retirement::Clock()->Completed();
 			while (!a_coordinator.retiring.empty() && a_coordinator.retiring.front().first <= completed)
 				a_coordinator.retiring.pop_front();
-			// A later Begin does it when a caller is posting contents now.
-			if (const std::unique_lock lock(a_coordinator.bufferMutex, std::try_to_lock); lock.owns_lock())
-				std::erase_if(a_coordinator.adoptedPayloads, [](const auto& a_entry) { return a_entry.second.buffer.expired(); });
 			if (a_coordinator.replaced.empty())
 				return;
 			// A later Begin does it when a VRAM dump reads the list now.

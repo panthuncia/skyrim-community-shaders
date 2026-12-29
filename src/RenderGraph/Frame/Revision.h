@@ -80,8 +80,8 @@ namespace RenderGraph::Frame::Revision
 	void OnVersionsAdopted(std::function<void()> a_listener);
 
 	/**
-	* @brief Any thread. a_bytes become a_buffer's next version, uploaded off the render thread. a_payload is what it was made for
-	* (AdoptedPayload). The latest wins, and a cancelled upload is fatal.
+	* @brief Any thread. a_bytes become a_buffer's next version, uploaded off the render thread. a_payload is what it was made for,
+	* kept as the version's owner (org::ResourceVersion::owner). The latest wins, and a cancelled upload is fatal.
 	*/
 	void PublishBuffer(const std::shared_ptr<org::VersionedBuffer>& a_buffer, std::uint32_t a_elements, std::vector<std::byte> a_bytes,
 		std::shared_ptr<const void> a_payload);
@@ -92,9 +92,6 @@ namespace RenderGraph::Frame::Revision
 	*/
 	void PublishTexture(const std::shared_ptr<org::VersionedTexture>& a_texture, std::shared_ptr<org::GloballyIndexedResource> a_image,
 		std::shared_ptr<const void> a_owner);
-
-	/** @brief Any thread. The payload of a_buffer's adopted version, or null. */
-	std::shared_ptr<const void> AdoptedPayload(const org::VersionedBuffer& a_buffer);
 
 	/** @brief A fragment's frameVersions when it has no recordings, so any revision can run it. */
 	inline constexpr std::uint64_t kAnyFrameVersions = UINT64_MAX;

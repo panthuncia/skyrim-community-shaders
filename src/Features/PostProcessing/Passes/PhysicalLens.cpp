@@ -236,7 +236,7 @@ namespace PostChain
 			const std::shared_ptr<org::VersionedBuffer>& Versions() const { return versions; }
 
 			/** @brief The payload of the adopted version: what the caller passed with its bytes. Null until one is adopted. */
-			std::shared_ptr<const void> Current() const { return RenderGraph::Frame::Revision::AdoptedPayload(*versions); }
+			std::shared_ptr<const void> Current() const { return versions->Current()->owner; }
 
 			/** @brief A new version of a_bytes for the next frame revision. Only the newest waiting bytes are uploaded. Any thread. */
 			void Publish(std::vector<std::byte> a_bytes, std::shared_ptr<const void> a_payload)
