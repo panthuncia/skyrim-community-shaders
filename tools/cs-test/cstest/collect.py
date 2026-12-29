@@ -9,6 +9,7 @@ import re
 import shutil
 import zlib
 from collections import Counter
+from itertools import islice
 from pathlib import Path
 
 HEAD_TAIL = 64 * 1024 * 1024
@@ -58,32 +59,32 @@ def message_kind(message):
     return text[:120]
 
 
+def log_lines(path):
+    """A log's lines; none when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            yield from f
+    except OSError:
+        pass
+
+
 def scan_log(path, limit_lines=5_000_000):
     """Error and warning counts by kind, the first error, and a device-fault address if one is logged."""
     counts = {"E": Counter(), "W": Counter(), "C": Counter()}
     first_error = ""
     fault = ""
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            for i, line in enumerate(f):
-                if i >= limit_lines:
-                    break
-                m = LEVEL.match(line.rstrip("\n"))
-                if not m:
-                    continue
-                level = m.group("level")
-                if level not in counts:
-                    continue
-                message = m.group("message")
-                counts[level][message_kind(message)] += 1
-                if level in ("E", "C") and not first_error:
-                    first_error = line.strip()
-                if not fault and re.search(r"\bfault\b", message, re.IGNORECASE):
-                    address = re.search(r"0x[0-9a-fA-F]{6,}", message)
-                    if address:
-                        fault = address.group(0)
-    except OSError:
-        pass
+    for line in islice(log_lines(path), limit_lines):
+        m = LEVEL.match(line.rstrip("\n"))
+        if not m or m.group("level") not in counts:
+            continue
+        level, message = m.group("level", "message")
+        counts[level][message_kind(message)] += 1
+        if level in ("E", "C") and not first_error:
+            first_error = line.strip()
+        if not fault and re.search(r"\bfault\b", message, re.IGNORECASE):
+            address = re.search(r"0x[0-9a-fA-F]{6,}", message)
+            if address:
+                fault = address.group(0)
     return {
         "first_error": first_error,
         "fault_address": fault,
@@ -98,17 +99,8 @@ SCHEDULER_CPUS = re.compile(r"\[Scheduler\] oneTBB: (\d+) CPUs")
 
 
 def scheduler_cpus(path):
-    """The CPUs CS's scheduler sized itself for (its "[Scheduler] oneTBB: N CPUs" line), or None: no such line (an older
-    build, or no log)."""
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                found = SCHEDULER_CPUS.search(line)
-                if found:
-                    return int(found.group(1))
-    except OSError:
-        pass
-    return None
+    """The CPUs CS's scheduler sized itself for, or None without its line (an older build, or no log)."""
+    return next((int(found.group(1)) for line in log_lines(path) if (found := SCHEDULER_CPUS.search(line))), None)
 
 
 def log_contains(path, needles):
@@ -116,16 +108,10 @@ def log_contains(path, needles):
     found = set()
     if not needles:
         return found
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                for needle in needles:
-                    if needle in line:
-                        found.add(needle)
-                if len(found) == len(needles):
-                    break
-    except OSError:
-        pass
+    for line in log_lines(path):
+        found.update(needle for needle in needles if needle in line)
+        if len(found) == len(needles):
+            break
     return found
 
 
@@ -179,7 +165,7 @@ def collect_logs_from(skse, out, start_ts, skse_log, log):
     """The new .log files under skse (and skse_log) into out, without CS's own bounded logs."""
     skse, out = Path(skse), Path(out)
     kept = []
-    sources = [p for p in skse.rglob("*.log")] if skse.exists() else []
+    sources = list(skse.rglob("*.log")) if skse.exists() else []
     if skse_log and Path(skse_log).exists():
         sources.append(Path(skse_log))
     for path in sorted(sources):
@@ -199,17 +185,7 @@ def collect_logs_from(skse, out, start_ts, skse_log, log):
 
 
 def game_dir_from_log(log):
-    try:
-        with open(log, encoding="utf-8", errors="replace") as f:
-            for i, line in enumerate(f):
-                m = GAME_DIR.search(line)
-                if m:
-                    return Path(m.group("dir"))
-                if i > 2000:
-                    break
-    except OSError:
-        pass
-    return None
+    return next((Path(m.group("dir")) for line in islice(log_lines(log), 2002) if (m := GAME_DIR.search(line))), None)
 
 
 MEMCHECK_FOLDER = "CommunityShaders-Memcheck"
@@ -243,6 +219,17 @@ def collect(skse, run_dir, start_ts, game_dir=None, log=print):
     collected = {"logs": {}, "files": [], "cut": []}
     if not skse.exists():
         return collected
+
+    def take(entry, what, copy=False):
+        try:
+            if copy:
+                bounded_copy(entry, run_dir / entry.name)
+            else:
+                shutil.move(str(entry), str(run_dir / entry.name))
+            collected["files"].append(entry.name)
+        except OSError as error:
+            log(f"Could not {what}: {error}")
+
     for entry in sorted(skse.iterdir()):
         if not entry.is_file() or not new_since(entry, start_ts):
             continue
@@ -257,17 +244,9 @@ def collect(skse, run_dir, start_ts, game_dir=None, log=print):
             except OSError as error:
                 log(f"Could not copy {name}: {error}")
             continue
-        for pattern, how in SKSE_FILES:
-            if pattern.match(name):
-                try:
-                    if how == "move":
-                        shutil.move(str(entry), str(run_dir / name))
-                    else:
-                        bounded_copy(entry, run_dir / name)
-                    collected["files"].append(name)
-                except OSError as error:
-                    log(f"Could not collect {name}: {error}")
-                break
+        how = next((how for pattern, how in SKSE_FILES if pattern.match(name)), None)
+        if how:
+            take(entry, f"collect {name}", copy=how == "copy")
     # Without a run folder the game writes its shots to <SKSE>\dclf-shots.
     legacy = skse / "dclf-shots"
     if legacy.exists():
@@ -287,19 +266,11 @@ def collect(skse, run_dir, start_ts, game_dir=None, log=print):
                     log(f"Could not copy {entry}: {error}")
         dump = Path(game_dir) / "CommunityShaders.dmp"
         if dump.exists() and new_since(dump, start_ts):
-            try:
-                shutil.move(str(dump), str(run_dir / dump.name))
-                collected["files"].append(dump.name)
-            except OSError as error:
-                log(f"Could not move {dump}: {error}")
+            take(dump, f"move {dump}")
         # RenderDoc's captures: the next run on the slot deletes what is left.
         for entry in sorted((Path(game_dir) / "Data/SKSE/Plugins/CommunityShaders/Captures").glob("*.rdc")):
             if new_since(entry, start_ts):
-                try:
-                    shutil.move(str(entry), str(run_dir / entry.name))
-                    collected["files"].append(entry.name)
-                except OSError as error:
-                    log(f"Could not move {entry}: {error}")
+                take(entry, f"move {entry}")
     return collected
 
 
@@ -417,12 +388,8 @@ def gpu_ledger(log_path, expected=False):
     """The ledger's findings in a run: counts per check from its last stats line (or from the finding lines when the run ended
     before one) and the first finding lines. Empty when the log has no ledger lines, or only {"built":
     False} when the run asked for the ledger (expected): the build is without CS_GPU_LEDGER."""
-    try:
-        lines = Path(log_path).read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return {}
     counts, logged, findings, seen, selftest = None, {}, [], False, ""
-    for line in lines:
+    for line in log_lines(log_path):
         if "[GPULEDGER]" not in line:
             continue
         seen = True
@@ -441,10 +408,8 @@ def gpu_ledger(log_path, expected=False):
             if len(findings) < GPU_LEDGER_KEPT:
                 findings.append(f"{found.group('check')}: {found.group('text')[:400]}")
     if not seen:
-        return {"built": False} if expected else {}
-    by_name = {name: count for name, count in logged.items()}
-    summary = {"counts": counts, "logged": by_name, "findings": findings,
-               "total": sum(counts.values()) if counts else sum(by_name.values())}
+        return {"built": False} if expected and Path(log_path).exists() else {}
+    summary = {"counts": counts, "logged": logged, "findings": findings, "total": sum((counts or logged).values())}
     if selftest:
         summary["selftest"] = selftest
     return summary
@@ -458,11 +423,7 @@ def gpu_ledger_text(summary):
         return f"GPU ledger: {summary['selftest']}"
     if not summary or not summary.get("total"):
         return ""
-    if summary.get("counts"):
-        parts = [f"{count} {name}" for name, count in summary["counts"].items() if count]
-    else:
-        parts = [f"{count} {name}" for name, count in summary["logged"].items() if count]
-    return "GPU ledger: " + ", ".join(parts)
+    return "GPU ledger: " + ", ".join(f"{count} {name}" for name, count in (summary.get("counts") or summary["logged"]).items() if count)
 
 
 def detectors_text(summary):

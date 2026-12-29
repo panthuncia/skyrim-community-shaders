@@ -47,12 +47,8 @@ def check_expect(expect):
 
 def censuses(run_dir):
     """The run's censuses in the order they were written: (number, path)."""
-    found = []
-    for path in Path(run_dir).glob("CommunityShaders-Holders-*.json"):
-        match = CENSUS.match(path.name)
-        if match:
-            found.append((int(match[1]), path))
-    return sorted(found)
+    files = Path(run_dir).glob("CommunityShaders-Holders-*.json")
+    return sorted((int(match[1]), path) for path in files if (match := CENSUS.match(path.name)))
 
 
 def load(path):
@@ -62,7 +58,6 @@ def load(path):
 
 def evaluate(expect, dumps):
     """The failures of expect against the census dumps (each a {name: row} map, oldest first)."""
-    failures = []
     if not dumps:
         return ["holders: the run wrote no holder census (add a holders-json step)"]
     at = expect.get("at")
@@ -71,20 +66,16 @@ def evaluate(expect, dumps):
     last = dumps[at - 1] if at else dumps[-1]
     max_items = expect.get("max_items", {})
     max_bytes = expect.get("max_bytes", {})
-    for name in list(max_items) + list(max_bytes):
-        if name not in last:
-            failures.append(f"holders: no row named {name}")
+    failures = [f"holders: no row named {name}" for name in [*max_items, *max_bytes] if name not in last]
     if expect.get("world_zero"):
         held = [f"{name} {row['items']}" for name, row in sorted(last.items())
                 if row.get("bound") == "World" and row.get("items", 0) and name not in max_items]
         if held:
             failures.append(f"holders: World rows held after the world's end: {', '.join(held)}")
-    for name, limit in max_items.items():
-        if name in last and last[name].get("items", 0) > limit:
-            failures.append(f"holders: {name} holds {last[name]['items']} items, more than {limit}")
-    for name, limit in max_bytes.items():
-        if name in last and last[name].get("bytes", 0) > limit:
-            failures.append(f"holders: {name} holds {last[name]['bytes']} bytes, more than {limit}")
+    for unit, limits in (("items", max_items), ("bytes", max_bytes)):
+        for name, limit in limits.items():
+            if name in last and last[name].get(unit, 0) > limit:
+                failures.append(f"holders: {name} holds {last[name][unit]} {unit}, more than {limit}")
     menus = expect.get("menus", [])
     growth = expect.get("menu_growth", {})
     if bool(menus) != bool(growth):
@@ -127,13 +118,11 @@ def check_run(harness, run_dir):
     expect = dict(harness.get("holders") or {})
     if not expect:
         return {"checked": False, "failures": []}
-    found = censuses(run_dir)
     try:
-        dumps = [load(path) for _, path in found]
+        dumps = [load(path) for _, path in censuses(run_dir)]
     except (OSError, ValueError, KeyError) as error:
         return {"checked": True, "failures": [f"holders: a census could not be read: {error}"]}
-    failures = evaluate(expect, dumps)
-    return {"checked": True, "censuses": len(dumps), "failures": failures}
+    return {"checked": True, "censuses": len(dumps), "failures": evaluate(expect, dumps)}
 
 
 def text(result):
