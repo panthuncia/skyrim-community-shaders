@@ -1,8 +1,5 @@
-// Aerial perspective and the cloud composite on opaque pixels, as DeferredCompositeCS.hlsl applies them under
-// PHYSICAL_SKY. The composite is built without PHYSICAL_SKY, because its push block has no room for these inputs. So
-// this pass runs right after it (PhysicalSkyPasses, cs.physical-sky.composite), reads kMAIN, applies the same code and
-// writes it back. ViewAtmosphere's medium stays out (no VIEW_ATMOSPHERE_ORG_HANDLES), so ViewAtmosphere::Enabled()
-// is false here.
+// Aerial perspective and the cloud composite on opaque pixels, as DeferredCompositeCS.hlsl applies them under PHYSICAL_SKY. The
+// composite's push block has no room for these inputs, so this pass runs right after it. ViewAtmosphere::Enabled() is false here.
 #ifndef COMPUTESHADER
 #	define COMPUTESHADER
 #endif
@@ -42,7 +39,6 @@ APPLY_AP_RESOURCES(ORG_RESOURCE)
 #include "Common/PreExposure.hlsli"
 #include "Common/SharedData.hlsli"
 
-// The pixel-stage header path with the sky's samplers: SampSv is the one the composite passes.
 #define PS_SKY_SAMPLERS
 #undef IBL
 #include "Common/PhysicalSky/Common.hlsli"

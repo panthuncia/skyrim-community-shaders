@@ -1,8 +1,5 @@
-// The handle table of every Volumetrics.cs.hlsl program on the render graph: one uint per resource its include closure
-// declares, in this order. HLSL and C++ (VolumetricCloudsPasses) both include this file, so keep it to this one macro. Names
-// are the shader's declared names; TexVoxelModeling0-7 and TexVoxelDistance0-7 are the elements of the modeling and
-// distance field arrays. The latches (the constant buffers, the structured buffers, the AP shadow's light) are not here:
-// they are in the push block (Volumetrics.cs.hlsl).
+// The handle table of every Volumetrics.cs.hlsl program, one uint per resource, by the shader's names. HLSL and C++
+// (VolumetricCloudsPasses) both include this file, so keep it to this one macro.
 #define PHYSSKY_CLOUD_TABLE(X)       \
 	X(TexShadowVolume)               \
 	X(DepthTexture)                  \

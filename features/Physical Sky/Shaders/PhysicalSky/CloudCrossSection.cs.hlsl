@@ -6,7 +6,6 @@
 
 #define CLOUD_PREVIEW_SLICES 8
 
-// The pass reads the constants from a latch.
 #include "Common/OrgResources.hlsli"
 
 // Field: frequencyX, frequencyY, base altitude (m), top altitude (m).
