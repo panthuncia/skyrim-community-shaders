@@ -17,18 +17,15 @@ namespace Snapshot::Holders
 {
 	namespace
 	{
-		// A side that has not answered a census this long after it was asked is written as unanswered: a render side that draws no frame,
-		// or a scene lane that never started.
+		// A side that has not answered a census in this time is written as unanswered: a render side that draws no frame, or a scene lane that never started.
 		constexpr std::uint64_t kAnswerTimeoutMs = 2000;
-		// The settle check counts every this many main-thread ticks, and gives up after this many render frames. Without render frames
-		// (a render side that stopped) it gives up after the tick limit.
+		// The settle check counts every so many main-thread ticks. It gives up after this many render frames, or this many ticks when none are drawn.
 		constexpr std::uint64_t kSettleEveryTicks = 30;
 		constexpr std::uint64_t kSettleDeadlineFrames = 600;
 		constexpr std::uint64_t kSettleDeadlineTicks = 3600;
 		constexpr std::size_t kScopes = 2;
 
-		// Rows are only ever appended: a registration fills its place, then publishes the count, so a count reads the rows it sees
-		// without a lock. Start-up registers them all, but a feature's Install may come after a request began.
+		// Rows are only appended: a registration fills its place, then publishes the count, so a count reads the rows it sees without a lock.
 		constexpr std::size_t kMaxRows = 512;
 		struct Table
 		{
@@ -43,14 +40,14 @@ namespace Snapshot::Holders
 		}
 
 		/**
-		* @brief One count of the table. Each side counts its rows at its safe point, once, into its own places, and then marks itself
-		* answered. Who reads the counts reads only those of answered sides, so nobody waits for a lock.
-		*/
+		 * @brief One count of the table. Each side counts its rows at its safe point, once, into its own places, and then marks itself answered. Only the
+		 * counts of answered sides are read, so nobody waits for a lock.
+		 */
 		struct Request
 		{
 			std::uint64_t serial = 0;
 			std::uint64_t startTick = 0;
-			bool settle = false;  // only the World rows, and the record check
+			bool settle = false;  // only the World rows and the record check
 			std::filesystem::path file;
 			std::shared_ptr<const void> keep;  // RequestCensus's, until the file is written
 			std::vector<Count> counts;         // by row
@@ -66,7 +63,7 @@ namespace Snapshot::Holders
 		};
 
 		using RequestSlot = RenderGraph::Frame::LatestSlot<std::shared_ptr<Request>, RenderGraph::Frame::WholeValue>;
-		/** @brief What a side has still to count: its newest census request and its newest settle request. */
+		/** @brief The newest requests a side has still to count. */
 		struct Inbox
 		{
 			RequestSlot census, settle;
@@ -78,12 +75,12 @@ namespace Snapshot::Holders
 			return *inboxes;
 		}
 
-		/** @brief The census in progress, for the sides that write files. A side counts without this lock, so the render side never waits for it. */
+		/** @brief The census in progress, for the sides that write files. The render side never takes this lock. */
 		struct CensusState
 		{
 			std::mutex lock;
 			std::shared_ptr<Request> current;
-			std::atomic<std::uint64_t> requested{ 0 }, written{ 0 };  // the newest request's serial, and the newest one written
+			std::atomic<std::uint64_t> requested{ 0 }, written{ 0 };  // serials
 		};
 		CensusState& Census()
 		{
@@ -100,7 +97,7 @@ namespace Snapshot::Holders
 		std::array<std::array<std::atomic<std::uint64_t>, kSides>, kScopes> g_ended{};
 		std::array<std::atomic<std::uint64_t>, kScopes> g_settled{};  // the newest epoch whose settle check finished
 
-		// The settle check's state. Main thread, except renderFrames.
+		// Main thread, except renderFrames.
 		struct SettleState
 		{
 			bool active = false;
@@ -112,7 +109,7 @@ namespace Snapshot::Holders
 		SettleState g_settle;
 		std::atomic<std::uint64_t> g_renderFrames{ 0 };
 
-		// Each side's service looks at its rows every kWatchEvery calls, and an Any row on the Game side's.
+		// Each side's service looks at its rows every kWatchEvery calls. Game takes the Any rows.
 		constexpr std::uint64_t kWatchEvery = 60;
 		constexpr std::uint64_t kStuckFrames = 600;
 		struct Watch
@@ -120,7 +117,7 @@ namespace Snapshot::Holders
 			std::uint64_t oldest = 0, since = 0;
 			bool stuckLogged = false, overLogged = false;
 		};
-		// A row's watch is only touched by the service of the side that counts it.
+		// Only touched by the service of the side that counts the row.
 		std::array<Watch, kMaxRows> g_watches{};
 		std::array<std::uint64_t, kSides> g_watchCalls{};
 
@@ -134,7 +131,7 @@ namespace Snapshot::Holders
 			return static_cast<std::size_t>(a_scope);
 		}
 
-		/** @brief Counts a_side's rows; a settle request only those bound to the world. */
+		/** @brief A settle request counts only the rows bound to the world. */
 		void CountSide(Request& a_request, Side a_side)
 		{
 			const auto& rows = Rows().rows;
@@ -196,7 +193,7 @@ namespace Snapshot::Holders
 				logger::warn("[HOLDERS] census could not be written to {}", a_request.file.string());
 		}
 
-		/** @brief Writes the census in progress once every side answered or the timeout passed. Not on the render side. */
+		/** @brief Writes the census once every side answered or the timeout passed. Not on the render side. */
 		void FinishCensus()
 		{
 			auto& census = Census();
@@ -212,13 +209,13 @@ namespace Snapshot::Holders
 			Write(*request);
 			const std::scoped_lock held(census.lock);
 			request->keep.reset();
-			// A newer request stays pending: only its own file completes it.
+			// A newer request stays pending until its own file is written.
 			census.written.store((std::max)(census.written.load(std::memory_order_relaxed), request->serial), std::memory_order_release);
 			if (census.current == request)
 				census.current.reset();
 		}
 
-		/** @brief A request with the Any rows counted, for the other sides to answer at their safe points (Post). */
+		/** @brief A request with the Any rows counted, for the other sides (Post). */
 		std::shared_ptr<Request> MakeRequest(bool a_settle)
 		{
 			auto request = std::make_shared<Request>();
@@ -229,7 +226,7 @@ namespace Snapshot::Holders
 			return request;
 		}
 
-		/** @brief Hands a_request to the sides. The ones that wait to be woken need WakeSides after. */
+		/** @brief The sides that wait to be woken need WakeSides after. */
 		void Post(const std::shared_ptr<Request>& a_request)
 		{
 			for (const auto side : { Side::Game, Side::Render, Side::SceneLane }) {
@@ -245,7 +242,7 @@ namespace Snapshot::Holders
 					fn();
 		}
 
-		/** @brief Runs a_side's ends for the World rows in their order, each function once. */
+		/** @brief Runs a_side's ends in their order, each function once. */
 		void RunSideEnds(Side a_side)
 		{
 			const auto& table = Rows();
@@ -256,7 +253,6 @@ namespace Snapshot::Holders
 				if (row.bound != Bound::World)
 					continue;
 				if (!row.end) {
-					// Logged at each end: the row's holds have nothing that lets go of them.
 					if (a_side == Side::Game)
 						logger::error("[HOLDERS] {} is bound to the world with no end", row.name);
 					continue;
@@ -296,7 +292,7 @@ namespace Snapshot::Holders
 			g_settle = {};
 		}
 
-		/** @brief The end of a settle check whose rows did not all read zero in time: a line per row that still holds. */
+		/** @brief A line for each row that still holds something at the settle check's deadline. */
 		void LogHeld(const Request& a_request)
 		{
 			for (std::size_t i = 0; i < a_request.counts.size(); ++i) {
@@ -310,13 +306,13 @@ namespace Snapshot::Holders
 			}
 		}
 
-		/** @brief Main thread, at the engine lane's drain: the settle check's step. */
+		/** @brief Main thread, at the engine lane's drain. */
 		void StepSettle()
 		{
 			if (!g_settle.active)
 				return;
 			auto& state = g_settle;
-			// A newer begin replaced the world this check watches.
+			// A newer world began.
 			if (Epoch(Scope::World) != state.epoch) {
 				FinishSettle();
 				return;
@@ -324,7 +320,6 @@ namespace Snapshot::Holders
 			++state.ticks;
 			const std::uint64_t frames = g_renderFrames.load(std::memory_order_relaxed) - state.startFrame;
 			const bool late = frames >= kSettleDeadlineFrames || state.ticks >= kSettleDeadlineTicks;
-			// The count in flight: evaluate it once every side answered.
 			if (state.count) {
 				const auto& request = *state.count;
 				const bool all = request.AllAnswered();
@@ -384,7 +379,7 @@ namespace Snapshot::Holders
 
 	namespace
 	{
-		/** @brief a_side's service: logs a watched queue whose oldest item stays, and a row past its maxItems. */
+		/** @brief Logs a watched queue whose oldest item stays, and a row past its maxItems. */
 		void WatchRows(Side a_side)
 		{
 			if (++g_watchCalls[Index(a_side)] % kWatchEvery)
@@ -528,12 +523,12 @@ namespace Snapshot::Holders
 				return false;
 		} while (!epoch.compare_exchange_weak(now, now + 1, std::memory_order_acq_rel));
 		const std::uint64_t ended = now + 1;
-		// No row is bound to a load: its epochs only count.
+		// No row is bound to a load.
 		if (a_scope != Scope::World)
 			return true;
 		RunSideEnds(Side::Game);
 		g_ended[Index(a_scope)][Index(Side::Game)].store(ended, std::memory_order_release);
-		// The scene lane runs only when woken; the render side runs every frame.
+		// The scene lane runs only when woken.
 		if (HasEnds(Side::SceneLane))
 			if (auto* wake = g_wakers[Index(Side::SceneLane)].load(std::memory_order_acquire))
 				wake();
@@ -547,7 +542,7 @@ namespace Snapshot::Holders
 		auto& ended = g_ended[Index(a_scope)][Index(a_side)];
 		if (!newest || ended.load(std::memory_order_acquire) >= newest)
 			return false;
-		// The other sides' ends follow the Game side's, which End runs after raising the epoch.
+		// End runs the Game side's ends after it raises the epoch, and the others follow them.
 		if (a_side != Side::Game && Ended(a_scope, Side::Game) < newest)
 			return false;
 		RunSideEnds(a_side);
