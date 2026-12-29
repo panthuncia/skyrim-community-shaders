@@ -183,7 +183,6 @@ VoxelCloudManager::Resource& VoxelCloudManager::LoadResource(const std::string& 
 			try {
 				volumes.views = { LoadVolume(AssetPath(id, modeling), true), LoadVolume(AssetPath(id, distance), true) };
 			} catch (const std::exception& exception) {
-				volumes.views = {};
 				volumes.error = exception.what();
 			}
 			return volumes;
@@ -307,7 +306,18 @@ void VoxelCloudManager::Update(const SceneBlend& selection, const std::string& w
 	if (clouds.active.empty())
 		return;
 	// The lighting cache exists before the first cloud pass, which reads it as an input.
-	EnsureLighting();
+	const UINT slices = clouds.Count() * 32u;
+	if (!lighting || lighting->Desc().ArraySize != slices) {
+		D3D11_TEXTURE2D_DESC desc{};
+		desc.Width = desc.Height = 256;
+		desc.ArraySize = slices;
+		desc.MipLevels = desc.SampleDesc.Count = 1;
+		desc.Format = DXGI_FORMAT_R16_FLOAT;
+		desc.Usage = D3D11_USAGE_DEFAULT;
+		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		lighting = CloudMaps::MakeTexture2D(desc, "PhysicalSky::VoxelCloudLighting", true);
+		lightingValid = false;
+	}
 	if (bindings != previousBindings || lighting != previousLighting)
 		++mapSet;
 }
@@ -347,24 +357,6 @@ std::optional<std::array<uint32_t, 2>> VoxelCloudManager::PlanLighting(const Vox
 	lightingRemaining -= count;
 	lightingValid = true;
 	return update;
-}
-
-void VoxelCloudManager::EnsureLighting()
-{
-	if (clouds.active.empty())
-		return;
-	const UINT slices = clouds.Count() * 32u;
-	if (!lighting || lighting->Desc().ArraySize != slices) {
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = desc.Height = 256;
-		desc.ArraySize = slices;
-		desc.MipLevels = desc.SampleDesc.Count = 1;
-		desc.Format = DXGI_FORMAT_R16_FLOAT;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		lighting = CloudMaps::MakeTexture2D(desc, "PhysicalSky::VoxelCloudLighting", true);
-		lightingValid = false;
-	}
 }
 
 Util::ScreenRect VoxelCloudSet::ScreenRect(float bottomZ, uint32_t width, uint32_t height) const

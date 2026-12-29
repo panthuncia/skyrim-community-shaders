@@ -208,21 +208,19 @@ bool LocalNdfManager::Update(const NdfSettings& settings, TextureManager& textur
 		step.Constants(a_data);
 		work.dispatches.push_back(std::move(step));
 	};
-	std::vector<std::string> nextActive;
 	for (size_t index = 0; index < layers.size(); ++index) {
 		auto& layer = layers[index];
 		layer.data.rect = placement.rect;
 		layer.data.altitude = placement.altitude;
 		layer.data.dimension = dimension;
 		add(std::format("local.{}", index), layer.data, layer.sources, static_cast<uint32_t>(index));
-		nextActive.push_back(layer.asset);
+		activeAssets.push_back(layer.asset);
 	}
 	// No layer: zero weights write zeros.
 	if (layers.empty())
 		add("local.empty", Parameters{ .dimension = dimension }, {}, 0);
 	work.owner = "local";
 	CloudMaps::Get().Submit(std::move(work));
-	activeAssets = std::move(nextActive);
 	textureRevision = textures.revision;
 	key = std::move(nextKey);
 	return true;

@@ -124,6 +124,4 @@ private:
 	std::string key, error;
 	bool scanned = false;
 	Resource& LoadResource(const std::string& id, const VoxelCloudAsset& asset);
-	/** @brief Makes the lighting cache for the current placements (32 slices each) if it is missing or the wrong size. */
-	void EnsureLighting();
 };
