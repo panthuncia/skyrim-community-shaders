@@ -2,7 +2,6 @@
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/Holders.h"
 
-#include "EnginePorts/MainTick.h"
 #include "Features/TextureStreaming.h"
 #include "Globals.h"
 #include "Policy.h"
@@ -179,6 +178,7 @@ namespace TextureStreaming
 		Scheduler g_scheduler;
 		std::function<void(const ID3D11ShaderResourceView*)> g_windowListener;
 		std::function<void(DemandSink&)> g_demandSource;
+		std::function<void()> g_askDemand;
 
 		std::mutex g_retiredMutex;
 		std::vector<TextureId> g_retired;
@@ -194,9 +194,6 @@ namespace TextureStreaming
 			.holds = "a released texture id waiting for the streaming worker's tick" });
 
 		UpgradeQueue g_upgradeQueue{ kMaxUpgradesInFlight };
-
-		std::mutex g_texelMutex;
-		std::vector<TextureId> g_texelRequests;  // for the tick
 
 		std::atomic<int> g_forceTop{ -1 };
 		std::atomic<bool> g_ticking{ false };
@@ -325,22 +322,18 @@ namespace TextureStreaming
 			return true;
 		}
 
-		void ReadRequestedTexels()
+		void ReadRequestedTexel(Texture& a_texture)
 		{
-			std::vector<TextureId> requests;
-			{
-				std::scoped_lock lock(g_texelMutex);
-				requests.swap(g_texelRequests);
+			bool read = false;
+			// The scheduler would keep the exception to itself, and the texel would stay pending.
+			try {
+				read = ReadFileTexel(a_texture, a_texture.texel);
+			} catch (const std::exception& e) {
+				logger::warn("[TextureStreaming] {}: {}", a_texture.path, e.what());
 			}
-			for (const auto id : requests) {
-				const auto texture = Find(id);
-				if (!texture)
-					continue;
-				const bool read = ReadFileTexel(*texture, texture->texel);
-				if (!read)
-					logger::warn("[TextureStreaming] {}: could not read its last row", texture->path);
-				texture->texelState.store(read ? TexelState::Ready : TexelState::NotStreamed, std::memory_order_release);
-			}
+			if (!read)
+				logger::warn("[TextureStreaming] {}: could not read its last row", a_texture.path);
+			a_texture.texelState.store(read ? TexelState::Ready : TexelState::NotStreamed, std::memory_order_release);
 		}
 
 		/** @brief For DescribeState. Under the texture's stateMutex. */
@@ -928,25 +921,8 @@ namespace TextureStreaming
 		}
 
 		std::atomic<const void*> g_playerWorld{ nullptr };
-		std::atomic<bool> g_worldAsked{ false };
-
-		// Only the main thread may follow the player's forms, so its tick reads them once each time the worker asks. All interiors count as one place:
-		// the plain wait for a downgrade covers going from one to another.
-		void ReadPlayerWorld()
-		{
-			if (!g_worldAsked.exchange(false, std::memory_order_relaxed))
-				return;
-			static const char interiors = 0;
-			if (const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
-				// No cell while a load has the player between places.
-				if (const auto* cell = player->GetParentCell())
-					g_playerWorld.store(cell->IsInteriorCell() ? static_cast<const void*>(&interiors) : cell->GetRuntimeData().worldSpace, std::memory_order_relaxed);
-			}
-		}
-
 		void CheckWorld(Controller& a_controller)
 		{
-			g_worldAsked.store(true, std::memory_order_relaxed);
 			const void* world = g_playerWorld.load(std::memory_order_relaxed);
 			if (world != a_controller.world) {
 				if (a_controller.world) {
@@ -1049,7 +1025,6 @@ namespace TextureStreaming
 		{
 			ZoneScopedN("CS.TextureStreaming.Tick");
 			DrainRetired();
-			ReadRequestedTexels();
 			const bool settling = a_controller.worldChangeTicks != 0;
 			CheckWorld(a_controller);
 			const bool settled = settling && a_controller.worldChangeTicks == 0;
@@ -1290,22 +1265,61 @@ namespace TextureStreaming
 			WriteDumps(textures);
 		}
 
-		// On the blocking lane, since it waits on the texture locks. Each tick posts the next one, so they never overlap.
+		org::async::SerializedTaskPump& TickLane()
+		{
+			// On the blocking lane, since it waits on the texture locks.
+			static auto& lane = ::RenderGraph::Frame::MakeLane({ "texture streaming tick", ::RenderGraph::Frame::Executor::Streaming, org::async::TaskDispatch::Cpu }, [] {
+				static Controller controller;
+				Tick(controller);
+			});
+			return lane;
+		}
+
+		std::atomic<bool> g_demandAsked{ false };  // and not answered yet
+
+		/** @brief Has a frame answer what the demand reads, and the answer runs the tick. While no frame answers, the next call runs it with the
+		*  last answer. */
+		void AskTick()
+		{
+			if (!g_demandAsked.exchange(true, std::memory_order_acq_rel)) {
+				std::shared_lock lock(g_hooksMutex);
+				if (g_askDemand)
+					return g_askDemand();
+			}
+			(void)TickLane().Notify();
+		}
+
+		// What the tick decides by has no event: memory use, how long a size has been wanted, a rate a second, and how long a load has failed.
 		void ScheduleTick()
 		{
-			const bool posted = ::RenderGraph::Frame::DetachAfter(kTick, ::RenderGraph::Frame::Executor::Streaming, "texture streaming tick", [] {
-				// The scheduler would keep the exception to itself, and no window would be loaded or released any more.
-				try {
-					static Controller controller;
-					Tick(controller);
-				} catch (const std::exception& e) {
-					RenderGraph::Fatal("texture streaming", std::format("the tick failed: {}", e.what()));
-				}
+			const bool posted = ::RenderGraph::Frame::DetachAfter(kTick, ::RenderGraph::Frame::Executor::Coordinator, "texture streaming timer", [] {
+				AskTick();
 				ScheduleTick();
 			});
 			if (!posted)
 				logger::error("[TextureStreaming] the scheduler refused the tick: no more windows are loaded or released");
 		}
+
+		// All interiors count as one place: the plain wait for a downgrade covers going from one to another.
+		class PlayerWorld final : public RE::BSTEventSink<RE::BGSActorCellEvent>
+		{
+		public:
+			// The engine sends it as it moves the player into a cell, also in the middle of a load.
+			RE::BSEventNotifyControl ProcessEvent(const RE::BGSActorCellEvent* a_event, RE::BSTEventSource<RE::BGSActorCellEvent>*) override
+			{
+				static const char interiors = 0;
+				if (!a_event || a_event->flags != RE::BGSActorCellEvent::CellFlag::kEnter)
+					return RE::BSEventNotifyControl::kContinue;
+				const auto* cell = CS_ENGINE_READ(Player, CapturePoint, RE::TESForm::LookupByID<RE::TESObjectCELL>(a_event->cellID));
+				if (!cell)
+					return RE::BSEventNotifyControl::kContinue;
+				const void* world = cell->IsInteriorCell() ? static_cast<const void*>(&interiors) : cell->GetRuntimeData().worldSpace;
+				// At once, with the bounds that are there: they are the old world's either way.
+				if (world && g_playerWorld.exchange(world, std::memory_order_relaxed) != world && g_ticking.load(std::memory_order_relaxed))
+					(void)TickLane().Notify();
+				return RE::BSEventNotifyControl::kContinue;
+			}
+		};
 
 		void StartTicks()
 		{
@@ -1440,8 +1454,8 @@ namespace TextureStreaming
 		if (state == TexelState::Ready)
 			a_out = texture->texel;
 		else if (state == TexelState::Pending && !texture->texelRequested.exchange(true, std::memory_order_acq_rel)) {
-			std::scoped_lock lock(g_texelMutex);
-			g_texelRequests.push_back(texture->id);
+			if (!::RenderGraph::Frame::Detach(::RenderGraph::Frame::Executor::Streaming, "texture streaming texel", [texture] { ReadRequestedTexel(*texture); }))
+				texture->texelRequested.store(false, std::memory_order_release);  // the next call asks again
 		}
 		return state;
 	}
@@ -1510,7 +1524,6 @@ namespace TextureStreaming
 			std::unique_lock lock(g_hooksMutex);
 			g_scheduler = std::move(a_scheduler);
 		}
-		RenderGraph::Engine::MainTick::Add("texture streaming's world check", &ReadPlayerWorld);
 	}
 
 	void SetWindowListener(std::function<void(const ID3D11ShaderResourceView*)> a_listener)
@@ -1519,10 +1532,26 @@ namespace TextureStreaming
 		g_windowListener = std::move(a_listener);
 	}
 
-	void SetDemandSource(std::function<void(DemandSink&)> a_source)
+	void SetDemandSource(std::function<void(DemandSink&)> a_source, std::function<void()> a_ask)
 	{
 		std::unique_lock lock(g_hooksMutex);
 		g_demandSource = std::move(a_source);
+		g_askDemand = std::move(a_ask);
+	}
+
+	void DemandReady()
+	{
+		if (g_demandAsked.exchange(false, std::memory_order_acq_rel))
+			(void)TickLane().Notify();
+	}
+
+	void WatchPlayerWorld()
+	{
+		static PlayerWorld watcher;
+		if (auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton()))
+			player->AsBGSActorCellEventSource()->AddEventSink(&watcher);
+		else
+			logger::warn("[TextureStreaming] no player to follow: a change of worldspace releases nothing at once");
 	}
 
 	void NoteFeedback(std::uint64_t a_reported, std::uint64_t a_finer)

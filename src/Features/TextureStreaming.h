@@ -21,6 +21,8 @@ struct TextureStreamingFeature : Feature
 	virtual bool IsCore() const override { return true; }
 	virtual bool IsDisabledByDefault() const override { return false; }
 
+	virtual void DataLoaded() override;
+
 	/** @brief After each Present, on the render thread. */
 	virtual void Reset() override;
 

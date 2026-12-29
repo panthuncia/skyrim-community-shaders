@@ -89,7 +89,7 @@ namespace TextureStreaming
 
 	/**
 	 * @brief The first texel of the last row of the file's mip 0, whatever window is there. Grass textures mark their layout in it, and a coarser
-	 * mip holds an average instead. The worker reads it once per texture. Never blocks. Any thread.
+	 * mip holds an average instead. A job reads it once per texture. Never blocks. Any thread.
 	 */
 	TexelState FileTexel(const ID3D11ShaderResourceView* a_view, std::array<float, 4>& a_out);
 
@@ -149,8 +149,16 @@ namespace TextureStreaming
 		virtual ~DemandSink() = default;
 		virtual void Note(const ID3D11ShaderResourceView* a_view, float a_footprintLog2, DemandKind a_kind) = 0;
 	};
-	/** @brief Reports the current demand at each tick, on the worker's thread. It may keep nothing from a_sink. */
-	void SetDemandSource(std::function<void(DemandSink& a_sink)> a_source);
+	/**
+	 * @brief a_source reports the current demand at each tick, on the worker's thread. It may keep nothing from a_sink.
+	 * @param a_ask Asks a frame for what a_source reads, before a tick, on any thread. Its answer is DemandReady, which runs the tick.
+	 */
+	void SetDemandSource(std::function<void(DemandSink& a_sink)> a_source, std::function<void()> a_ask);
+	/** @brief Any thread. Only wakes a lane. */
+	void DemandReady();
+
+	/** @brief Follows the player's changes of worldspace. Main thread, once, when the game's data is loaded. */
+	void WatchPlayerWorld();
 
 	/** @brief For the reports: materials that feedback reported on, and how many of those asked finer than the estimate. */
 	void NoteFeedback(std::uint64_t a_reported, std::uint64_t a_finer);
@@ -192,7 +200,7 @@ namespace TextureStreaming
 		std::uint64_t feedbackReported = 0, feedbackFiner = 0;
 		std::uint64_t baseBuilds = 0, baseReadMicroseconds = 0, baseCreateMicroseconds = 0;     // the first window of each texture
 		std::uint64_t otherBuilds = 0, otherReadMicroseconds = 0, otherCreateMicroseconds = 0;  // later ones
-		std::uint64_t graphWindows = 0, graphWindowsOnLane = 0, graphInstallFrames = 0;  // by the render graph, those of them that a lane installed, and the frames that installed the others
+		std::uint64_t graphWindows = 0, graphWindowsOnLane = 0, graphInstallFrames = 0;         // by the render graph, those of them that a lane installed, and the frames that installed the others
 
 		// From the controller's last tick. All zero until it has measured.
 		std::uint64_t cardBytes = 0;

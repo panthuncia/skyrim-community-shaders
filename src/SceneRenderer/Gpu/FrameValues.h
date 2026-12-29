@@ -149,8 +149,9 @@ namespace SceneRenderer
 			RayScene,   // only the sphere column
 			Count
 		};
-		/** @brief Any thread. Asks the next producer for every slot's bound, which is costly. Latest wins. */
-		void RequestSpheres(SphereReader a_reader);
+		/** @brief Any thread. Asks the next producer for every slot's bound, which is costly. Latest wins. a_answered runs on the producer's thread
+		*  once they are posted, so it may only wake a lane; a reader always passes the same one. */
+		void RequestSpheres(SphereReader a_reader, void (*a_answered)() = nullptr);
 		/** @brief Null if none is newer than the last taken. */
 		std::unique_ptr<Direct::SnapshotSpheres> TakeSpheres(SphereReader a_reader);
 		/** @brief Any thread, in a declaration. Batches that declare it wait for the frame wait (LateReady::FrameWait). */

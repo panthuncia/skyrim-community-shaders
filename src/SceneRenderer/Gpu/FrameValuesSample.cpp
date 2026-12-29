@@ -438,7 +438,12 @@ namespace SceneRenderer
 			return table;
 		};
 		const auto asked = [&](SphereReader a_reader) { return sphereRequests[static_cast<std::size_t>(a_reader)].wanted.exchange(false, std::memory_order_acq_rel); };
-		const auto post = [&](SphereReader a_reader, auto a_table) { sphereRequests[static_cast<std::size_t>(a_reader)].slot.Post(std::move(a_table)); };
+		const auto post = [&](SphereReader a_reader, auto a_table) {
+			auto& request = sphereRequests[static_cast<std::size_t>(a_reader)];
+			request.slot.Post(std::move(a_table));
+			if (const auto answered = request.answered.load(std::memory_order_relaxed))
+				answered();
+		};
 		if (asked(SphereReader::Streaming)) {
 			DCLF_ZONE("CS.DCLF.FrameValues.StreamingSpheres");
 			auto table = make(true);
@@ -565,9 +570,11 @@ namespace SceneRenderer
 		Direct::NoteLiveSpheres(*set, a_job.seq);
 	}
 
-	void FrameValues::RequestSpheres(SphereReader a_reader)
+	void FrameValues::RequestSpheres(SphereReader a_reader, void (*a_answered)())
 	{
-		impl->sphereRequests[static_cast<std::size_t>(a_reader)].wanted.store(true, std::memory_order_release);
+		auto& request = impl->sphereRequests[static_cast<std::size_t>(a_reader)];
+		request.answered.store(a_answered, std::memory_order_relaxed);
+		request.wanted.store(true, std::memory_order_release);
 	}
 
 	std::unique_ptr<Direct::SnapshotSpheres> FrameValues::TakeSpheres(SphereReader a_reader)
