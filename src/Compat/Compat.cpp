@@ -37,7 +37,7 @@ namespace Compat
 		} };
 		static_assert(std::ranges::none_of(kKnown, [](const Known& a_known) { return a_known.dll.empty(); }), "a Mod has no row in kKnown");
 
-		// Mods that CS asks nothing about. Their names in the log help to read a report.
+		// CS asks nothing about these. Their names in the log help to read a report.
 		constexpr Known kNamedOnly[] = {
 			{ "SmoothCam", L"SmoothCam.dll" },
 			{ "TrueHUD", L"TrueHUD.dll" },
@@ -82,7 +82,6 @@ namespace Compat
 			return;
 		std::string found;
 		const auto detect = [&](const Known& a_mod) {
-			// GetModuleHandleW matches the name without case.
 			const bool loaded = ::GetModuleHandleW(std::wstring(a_mod.dll).c_str()) != nullptr;
 			if (loaded)
 				found += (found.empty() ? "" : ", ") + std::string(a_mod.name);
@@ -115,10 +114,9 @@ namespace Compat
 
 	std::span<const Mod> UncheckedHavokMods()
 	{
-		// PLANCK drives ragdolls from the physics jobs. Not listed: SmoothCam (its casts run only in the camera states' Update, inside
-		// the player phase, which never runs beside the step), True Directional Movement (its one cast takes the world's read lock,
-		// and its character controller writes are fields the step does not read) and Precision (its compat hooks keep its main-thread
-		// and hit-job work off the step, Compat/Precision.h) (mod-compatibility.md).
+		// PLANCK drives ragdolls from the physics jobs. Not listed: SmoothCam (its casts run inside the player phase, which never runs beside
+		// the step), True Directional Movement (its one cast takes the world's read lock, and it writes no field the step reads) and Precision
+		// (Compat/Precision.h keeps its work off the step).
 		static constexpr std::array kUnchecked{ Mod::ActiveRagdoll };
 		return kUnchecked;
 	}
