@@ -47,10 +47,9 @@ public:
 	bool SetHeightmap(const DirectX::Image& a_image);
 
 	/**
-	* @brief Queues this frame's dispatches, one constants entry each. Entries beyond a full refresh are dropped.
-	* @return False when no heightmap is on the graph.
+	* @brief Queues this frame's dispatches, one constants entry each. Entries beyond a full refresh are dropped. Only with HasHeightmap.
 	*/
-	bool Submit(std::span<const TerrainShadows::ShadowUpdateCB> a_dispatches, std::uint32_t a_groups, bool a_refresh);
+	void Submit(std::span<const TerrainShadows::ShadowUpdateCB> a_dispatches, std::uint32_t a_groups, bool a_refresh);
 
 	/** @brief True from SetHeightmap until a full refresh ran in a graph holding that heightmap's client. */
 	bool NeedsRefresh() const;
