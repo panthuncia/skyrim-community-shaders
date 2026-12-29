@@ -441,8 +441,6 @@ struct LightLimitFix : OverlayFeature
 	bool IsLocalShadowsEnabled() const { return settings.EnableLocalShadows && localShadowsAtStartup; }
 	/** @brief True when the adopted frame revision has a cache. */
 	bool IsLocalShadowCacheActive() const { return localShadowsAtStartup && localShadowCacheSlots != 0; }
-	/** @brief The cache's slots for the slots setting, clamped to MIN_LOCAL_SHADOW_SLOTS and MAX_LOCAL_SHADOW_SLOTS. */
-	static uint32_t LocalShadowSlotsFor(uint32_t a_setting);
 	/**
 	 * @brief The cache's resolution for the resolution setting (0 matches the engine) and the engine's shadow map resolution.
 	 * The engine's resolution over it is a power of two, since LocalShadowCopyCS tree-reduces.

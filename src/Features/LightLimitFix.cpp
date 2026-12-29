@@ -80,11 +80,6 @@ LightLimitFix::LightLimitFix()
 	settings.LocalShadowResolution.Bind(CS::SettingRegistry::Declare("LightLimitFix.LocalShadowResolution"));
 }
 
-uint32_t LightLimitFix::LocalShadowSlotsFor(uint32_t a_setting)
-{
-	return std::clamp(a_setting, MIN_LOCAL_SHADOW_SLOTS, MAX_LOCAL_SHADOW_SLOTS);
-}
-
 uint32_t LightLimitFix::LocalShadowResolutionFor(uint32_t a_setting, uint32_t a_engineResolution)
 {
 	const uint32_t engineResolution = std::max(a_engineResolution, 1u);
@@ -271,7 +266,7 @@ void LightLimitFix::SetupResources()
 
 	// The local shadow cache is declared once and follows its settings through the frame revisions.
 	if (localShadowsAtStartup)
-		LocalShadowsPasses::Get().Setup(static_cast<uint32_t>(sizeof(LocalShadowData)), MAX_LOCAL_SHADOW_SLOTS);
+		LocalShadowsPasses::Get().Setup();
 }
 
 void LightLimitFix::SaveSettings(json& o_json)

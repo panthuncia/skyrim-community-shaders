@@ -59,17 +59,16 @@ public:
 
 	/**
 	* @brief Render thread, once at SetupResources. Declares the cache, its client and the data buffer, which follow Light Limit
-	* Fix's settings from then on. a_dataStride is sizeof(LightLimitFix::LocalShadowData), a_capacity the most slots the setting
-	* allows. A failure is fatal.
+	* Fix's settings from then on. A failure is fatal.
 	*/
-	void Setup(std::uint32_t a_dataStride, std::uint32_t a_capacity);
+	void Setup();
 
 	/** @brief Render thread. The adopted revision's cache. Empty when inactive, off, or before its client switched in. */
 	Shape Adopted() const;
 
 	/**
-	* @brief Written into the latch when the anchor runs, for the adopted cache. Copies past kMaxCopies are dropped. Without a call
-	* nothing is copied and the slot data stays.
+	* @brief Written into the latch when the anchor runs, for the adopted cache: at most kMaxCopies, and at most the setting's most
+	* slots of data. Without a call nothing is copied and the slot data stays.
 	*/
 	void SetFrame(std::span<const Copy> a_copies, std::span<const std::byte> a_data);
 
