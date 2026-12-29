@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -23,7 +24,6 @@ using json = nlohmann::json;
 #include "Feature.h"
 #include "Globals.h"
 #include "Presets/UnifiedPresetCatalog.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneOverwriteFiles.h"
 #include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameSnapshot.h"
@@ -1105,7 +1105,7 @@ private:
 	ResolvedSettingMap appliedSettings;
 	/// The features appliedSettings names, sorted, as last posted to the game's side.
 	std::vector<std::string> postedControlledFeatures;
-	RenderGraph::Frame::LatestSlot<std::vector<std::string>, RenderGraph::Frame::WholeValue> controlledFeatures;
+	org::async::LatestSlot<std::vector<std::string>> controlledFeatures;
 	std::vector<std::string> gameControlledFeatures;  ///< The game's side: the newest list it took.
 	void PostControlledFeatures();
 	/// Pre-map values lifted by a suspend while the map is open; the map cannot re-resolve them on resume.

@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 
+#include <ORGModuleServices/Async/JoiningSlot.h>
 #include <ORGModuleServices/Async/PublishedValue.h>
 #include <ankerl/unordered_dense.h>
 
@@ -17,7 +18,6 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Observe/ReportSchedule.h"
 
 namespace RE
@@ -328,7 +328,7 @@ namespace DCLF
 		/** @brief A dump whose roots no judge has written yet hands its destinations to the next one's. */
 		static void JoinRootDumps(const RootDumpInput& a_older, RootDumpInput& a_newer);
 		// Posted by DumpFinish, taken by DumpJudgedRoots. Every full judge looks, dump or not, so it must not be a lock.
-		::RenderGraph::Frame::LatestSlot<RootDumpInput, ::RenderGraph::Frame::Joined<&JoinRootDumps>> rootDumpInput;
+		org::async::JoiningSlot<RootDumpInput, &JoinRootDumps> rootDumpInput;
 		std::atomic<std::uint64_t> dumps{ 0 };  // ProgramsVersion counts them: each has every root judged again
 		/** @brief Writes the engine's scene list entries by room, and fills a_input's entry set. */
 		void DumpSceneLists(RootDumpInput& a_input);

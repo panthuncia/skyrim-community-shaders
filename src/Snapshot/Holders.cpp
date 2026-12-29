@@ -1,8 +1,8 @@
 #include "Snapshot/Holders.h"
 
-#include "RenderGraph/Async/LatestSlot.h"
 #include "Utils/Switches.h"
 
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -74,7 +74,7 @@ namespace Snapshot::Holders
 			}
 		};
 
-		using RequestSlot = RenderGraph::Frame::LatestSlot<std::shared_ptr<Request>, RenderGraph::Frame::WholeValue>;
+		using RequestSlot = org::async::LatestSlot<std::shared_ptr<Request>>;
 		struct Inbox
 		{
 			RequestSlot census, settle;

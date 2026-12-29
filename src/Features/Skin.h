@@ -2,7 +2,6 @@
 
 #include "I18n/I18n.h"
 #include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "Skin/Editor/Files.h"
 #include "Skin/Editor/ResourceBrowser.h"
 #include "Skin/Editor/TextureTools.h"
@@ -13,6 +12,7 @@
 #include "Skin/Runtime/Textures.h"
 #include "Snapshot/FrameSnapshot.h"
 
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -333,7 +333,7 @@ private:
 	uint64_t revision = 0, materialFiles = 0, textureFiles = 0;
 
 	// Between them.
-	RenderGraph::Frame::LatestSlot<Inputs, RenderGraph::Frame::WholeValue> postedInputs;
+	org::async::LatestSlot<Inputs> postedInputs;
 	std::atomic<uint32_t> worldsEnded{ 0 };       ///< GameReset counts; the editor lets go of its character.
 	std::atomic<std::size_t> geometryCount{ 0 };  ///< For the holder table.
 

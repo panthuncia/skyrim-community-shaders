@@ -1,13 +1,13 @@
 #include "TerrainHeightMap.h"
 
 #include <DirectXTex.h>
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <pystring/pystring.h>
 
 #include "Features/TerrainShadows.h"
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "Globals.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "Snapshot/Publication.h"
 #include "Util.h"
 
@@ -19,7 +19,7 @@ namespace
 		std::string worldspace;
 		DirectX::ScratchImage image;
 	};
-	RenderGraph::Frame::LatestSlot<ReadMap, RenderGraph::Frame::WholeValue> g_read;
+	org::async::LatestSlot<ReadMap> g_read;
 
 	/** @brief The frame's land worldspace editor ID, empty for none. Valid while the adopted snapshot is. */
 	const std::string& FrameLandWorldspace()

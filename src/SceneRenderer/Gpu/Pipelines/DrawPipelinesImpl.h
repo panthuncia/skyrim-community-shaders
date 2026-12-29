@@ -6,7 +6,6 @@
 #include <rhi_interop_vulkan.h>
 
 #include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/FrameBindings.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
@@ -34,6 +33,7 @@
 #include "SceneRenderer/Shading/VertexInput.h"
 #include "ShaderCache.h"
 
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <ORGModuleServices/Async/PublishedValue.h>
 #include <ORGModuleServices/PipelineRegistry.h>
 #include <rhi_helpers.h>
@@ -651,13 +651,13 @@ namespace SceneRenderer
 			DXGI_FORMAT refractionFormat = DXGI_FORMAT_UNKNOWN;
 			std::uint8_t refractionWriteMask = 0xF;
 		};
-		::RenderGraph::Frame::LatestSlot<FrameInput, ::RenderGraph::Frame::WholeValue> inputSlot;
+		org::async::LatestSlot<FrameInput> inputSlot;
 		FrameInput renderInput;
 		// Any thread sets one (SetFamilyInputs), and the lane takes each change.
 		std::array<std::atomic<RE::BSShader*>, kDrawFamilyLanes> drawFamilySource{};
 		std::vector<std::uint32_t> pendingStateBits;  // readable only in the deferred pass
-		::RenderGraph::Frame::LatestSlot<PipelineCatalog, ::RenderGraph::Frame::WholeValue> catalogSlot;
-		::RenderGraph::Frame::LatestSlot<UsedPipelineKeys, ::RenderGraph::Frame::WholeValue> usedSlot;
+		org::async::LatestSlot<PipelineCatalog> catalogSlot;
+		org::async::LatestSlot<UsedPipelineKeys> usedSlot;
 
 		/** @brief Render thread. */
 		void PostInput(const DrawPipelines& a_owner)
@@ -897,7 +897,7 @@ namespace SceneRenderer
 			// Whether the inputs posted before the job can build each kind. If so, the lane waits for them.
 			bool mainInputs = false, shadowInputs = false;
 		};
-		::RenderGraph::Frame::LatestSlot<PrecompileJob, ::RenderGraph::Frame::WholeValue> precompileSlot;
+		org::async::LatestSlot<PrecompileJob> precompileSlot;
 		std::unique_ptr<PrecompileJob> heldPrecompileJob;
 		/** @brief The startup step (PipelinePrecompile.cpp). */
 		struct Precompile

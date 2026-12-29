@@ -1,7 +1,6 @@
 #pragma once
 
 
-#include "RenderGraph/Async/LatestSlot.h"
 #include "RenderGraph/Frame/Starvation.h"
 #include "SceneRenderer/Api/DrawFamilies.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
@@ -14,6 +13,7 @@
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 #include "SceneRenderer/Render/Shadow/ShadowPayload.h"
 #include "Snapshot/Holders.h"
+#include <ORGModuleServices/Async/LatestSlot.h>
 
 namespace SceneRenderer
 {
@@ -67,10 +67,10 @@ namespace SceneRenderer
 			std::array<SceneFit, 2> fit{};
 			std::uint64_t fitSerial = 0;
 		};
-		::RenderGraph::Frame::LatestSlot<AheadPost, ::RenderGraph::Frame::WholeValue> aheadSlot;
+		org::async::LatestSlot<AheadPost> aheadSlot;
 		AheadPost aheadTaken;  // the coordinator's
 		// Context for main resources made at a frame's Setup, so a snapshot for them need not wait for a coordinator publication.
-		::RenderGraph::Frame::LatestSlot<AheadContext, ::RenderGraph::Frame::WholeValue> resourcesAheadSlot;
+		org::async::LatestSlot<AheadContext> resourcesAheadSlot;
 		AheadContext resourcesAhead;                            // the builder's
 		std::vector<std::shared_ptr<MainPayload>> payloadPool;  // the snapshot builder's
 		/** @brief The coordinator's hand-off to the snapshot builder. */
@@ -114,7 +114,7 @@ namespace SceneRenderer
 		};
 		// For recordings that named frame versions the builder no longer knows. The frame revision never adopts such a snapshot.
 		static constexpr std::uint64_t kUnknownFrameVersions = UINT64_MAX - 1;
-		::RenderGraph::Frame::LatestSlot<SnapshotWork, ::RenderGraph::Frame::WholeValue> snapshotWorkSlot;  // the coordinator -> the builder
+		org::async::LatestSlot<SnapshotWork> snapshotWorkSlot;  // the coordinator -> the builder
 		// Publication pacing: the coordinator waits for the builder.
 		std::atomic<std::uint64_t> snapshotWorkTaken{ 0 };
 		// Set when the coordinator held changes back for the builder, which then wakes a scene pass as it takes the last publication. Both
@@ -308,7 +308,7 @@ namespace SceneRenderer
 		 */
 		bool HeldBetweenWorlds() const;
 		std::atomic<bool> producerReportWanted{ false };
-		::RenderGraph::Frame::LatestSlot<std::string, ::RenderGraph::Frame::WholeValue> producerReportSlot;  // for the frame's report
+		org::async::LatestSlot<std::string> producerReportSlot;  // for the frame's report
 		std::string producerReport;                                                                          // the frame's
 	};
 }

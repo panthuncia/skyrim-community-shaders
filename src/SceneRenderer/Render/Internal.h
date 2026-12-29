@@ -33,6 +33,7 @@
 #include "SceneRenderer/Extensions/CullInputs.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Extensions/Views.h"
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <ORGModuleServices/Async/RevisionAssembly.h>
 #include <ORGModuleServices/Async/SerializedTaskPump.h>
 #include "SceneRenderer/Settings/Switches.h"
@@ -80,7 +81,6 @@
 
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/Async/Retirement.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/SceneBufferSet.h"

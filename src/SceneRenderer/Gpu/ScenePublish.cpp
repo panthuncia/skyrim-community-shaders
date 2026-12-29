@@ -10,7 +10,6 @@
 
 #include "Globals.h"
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/Capture/AlwaysRender.h"
 #include "SceneRenderer/EngineAccess/Capture/GeometryRoots.h"
@@ -28,6 +27,7 @@
 #include "Utils/Switches.h"
 
 #include <ORGModuleServices/Async/InboxQueue.h>
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <ORGModuleServices/Async/ThreadLogs.h>
 
 namespace SceneRenderer::ScenePublish
@@ -260,14 +260,14 @@ namespace SceneRenderer::ScenePublish
 		// Messages or values from the hooks wait.
 		std::atomic<bool> g_dirtyPending{ false };
 		// To the lane, from the sampling job. The other slot gives the main thread the newest table (NewestTable).
-		RenderGraph::Frame::LatestSlot<std::shared_ptr<const Kept>, RenderGraph::Frame::WholeValue>& KeptSlot()
+		org::async::LatestSlot<std::shared_ptr<const Kept>>& KeptSlot()
 		{
-			static auto* slot = new RenderGraph::Frame::LatestSlot<std::shared_ptr<const Kept>, RenderGraph::Frame::WholeValue>();
+			static auto* slot = new org::async::LatestSlot<std::shared_ptr<const Kept>>();
 			return *slot;
 		}
-		RenderGraph::Frame::LatestSlot<std::weak_ptr<const SceneTable>, RenderGraph::Frame::WholeValue>& NewestSlot()
+		org::async::LatestSlot<std::weak_ptr<const SceneTable>>& NewestSlot()
 		{
-			static auto* slot = new RenderGraph::Frame::LatestSlot<std::weak_ptr<const SceneTable>, RenderGraph::Frame::WholeValue>();
+			static auto* slot = new org::async::LatestSlot<std::weak_ptr<const SceneTable>>();
 			return *slot;
 		}
 

@@ -3,7 +3,6 @@
 #include "RenderGraph/Frame/Revision.h"
 
 #include "RenderGraph/Async/Lanes.h"
-#include "RenderGraph/Async/LatestSlot.h"
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Fatal.h"
@@ -24,6 +23,7 @@
 #include "Utils/Setting.h"
 
 #include <ORGModuleServices/Async/ArtifactResources.h>
+#include <ORGModuleServices/Async/LatestSlot.h>
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/ComposedVersions.h>
 #include <ORGModuleServices/GrowableBufferSet.h>
@@ -226,7 +226,7 @@ namespace RenderGraph::Frame::Revision
 
 			FragmentSource source;
 			// Its newest fragment (PublishFragment). A replaced one is released on the poster's thread.
-			LatestSlot<Fragment, WholeValue> posted;
+			org::async::LatestSlot<Fragment> posted;
 			// Render thread from here. Recorded against the revision in preparation.
 			std::optional<Fragment> held;
 			// The last adopted revision with its epochs, whose versions a fragment adopted alone must name.
