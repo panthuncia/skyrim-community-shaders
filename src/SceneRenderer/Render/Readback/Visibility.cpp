@@ -37,6 +37,12 @@ namespace SceneRenderer
 
 		void DecodePending();
 
+		/** @brief Any thread. */
+		void DropWrites(Readback& a_readback)
+		{
+			a_readback.writes.Drain([](Readback::Writes* a_list) { delete a_list; });
+		}
+
 		/** @brief Any thread. In one push, so that a pass takes all of a_batches or none, and never a frame before an older one of them. */
 		void PostVisibility(Readback& a_readback, std::span<Readback::Batch*> a_batches)
 		{
@@ -1154,8 +1160,15 @@ namespace SceneRenderer
 			// Never back to older tables: the next newer pass judges what a late batch marked.
 			if (batches.back()->frame >= state.passedFrame) {
 				state.passedFrame = batches.back()->frame;
-				if (auto* writes = PrepareWrites(readback, state, *batches.back(), std::exchange(state.restarted, false)))
+				if (auto* writes = PrepareWrites(readback, state, *batches.back(), std::exchange(state.restarted, false))) {
+					const std::uint32_t frame = writes->frame;
 					readback.writes.Push(writes);
+					// The world may have ended since the check above. Then either this or LeaveWorldVisibility sees the other's part, and no list
+					// holds the old world's tables through a load.
+					std::atomic_thread_fence(std::memory_order_seq_cst);
+					if (frame <= readback.endedFrame.load(std::memory_order_relaxed))
+						DropWrites(readback);
+				}
 			}
 			readback.decodeNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
 				std::memory_order_relaxed);
@@ -1238,7 +1251,10 @@ namespace SceneRenderer
 		r.armed.Clear();
 		// Before the drain, so a batch that a late cull posts after it is dropped by the lane.
 		r.endedFrame.store(Scene::FrameView::Get().SceneStep(), std::memory_order_release);
+		std::atomic_thread_fence(std::memory_order_seq_cst);
 		r.inbox.Drain([](Readback::Batch* a_batch) { delete a_batch; });
+		// The lane may have decoded the last frame after LeaveWorldWrites. The next world's first list is a full one.
+		DropWrites(r);
 	}
 
 	void IndirectDraws::LeaveWorldWrites()
@@ -1246,7 +1262,7 @@ namespace SceneRenderer
 		if (!impl->scene || !impl->scene->visibilityReadback)
 			return;
 		auto& r = *impl->scene->visibilityReadback;
-		r.writes.Drain([](Readback::Writes* a_list) { delete a_list; });
+		DropWrites(r);
 		r.writtenTables.reset();
 		r.writtenRoots = {};
 		r.writtenCandidates.reset();
