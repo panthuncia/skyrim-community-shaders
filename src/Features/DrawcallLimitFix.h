@@ -67,11 +67,6 @@ struct DrawcallLimitFix : Feature
 	};
 	/** @brief Any thread. */
 	PlayPipelineProgress GetPlayPipelineProgress() const;
-	/**
-	 * @brief Any thread. Whether the scheduler should give background work every worker for DCLF: a load hold keeps the world off
-	 * screen, or play's pipeline builds are queued.
-	 */
-	bool WantsWideBackground() const;
 
 	/**
 	 * @brief Any thread. Whether DCLF draws an exterior's loaded land on the GPU, so it can also draw it into the terrain virtual
@@ -112,10 +107,6 @@ struct DrawcallLimitFix : Feature
 	/** @brief Where the main pass's opaque batches start. */
 	void BeforeOpaquePass();
 	/**
-	 * @brief The Z-prepass, with the views' depth work, called inside the depth pass while the world camera is current.
-	 */
-	void DepthPassDrawn();
-	/**
 	 * @brief The end of the main pass's opaque batches. Runs DCLF's colour epoch, because everything drawn after this blends onto the
 	 * G-buffer or tests against opaque depth.
 	 */
@@ -130,22 +121,6 @@ struct DrawcallLimitFix : Feature
 	void BeforeShadowMaps();
 	/** @brief Runs the shadow epoch with the occlusion maps OcclusionReady took. */
 	void AfterShadowMaps();
-
-	/** @brief Game thread: the start of CS's frame driver's game half (PrepareFrame), once per routed update. */
-	void OnNativeGameHalfStart();
-	/**
-	 * @brief Before a routed render's Renderer::Begin, whose revision adopts the scene of a_ticket, a SceneRenderer::FrameTicket made by the
-	 * game half.
-	 */
-	void ExpectNativeTicket(std::shared_ptr<const void> a_ticket);
-	/** @brief After Renderer::Begin: the expected ticket's render half. */
-	void BeginNativeRenderHalf();
-	/** @brief Game thread: the SceneRenderer::FrameTicket the last game half made. */
-	std::shared_ptr<const void> NativeGameTicket() const;
-	/** @brief Game thread, at a publish: a_old's routed snapshot was never rendered; a_fresh's ticket takes its scene if it has none. */
-	void NativeTicketSuperseded(const std::shared_ptr<const void>& a_old, const std::shared_ptr<const void>& a_fresh);
-	/** @brief Game thread: the end of CS's frame driver's game half (before Main::Draw's tail), every render. */
-	void OnNativeGameHalfEnd();
 
 	/**
 	 * @brief The occlusion maps, Skylighting's sky map and the precipitation mask, which DCLF draws in its shadow epoch in the engine's place.
@@ -264,13 +239,6 @@ private:
 	};
 
 	bool installed = false;
-
-	void BeginSceneFrame();
-	// Ends the game when the scene pump has stopped, rather than keeping the last snapshot forever.
-	void WatchScenePump();
-	bool pumpLagging = false;
-	std::uint32_t pumpLagDone = 0;   // the last scene pass's frame when pumpLagSince was taken
-	std::uint64_t pumpLagSince = 0;  // HangWatchdog::AwakeMs
 	json savedSettings;              // applied once the toggles are seeded, and again at each load
 	void ApplySavedSettings();
 };

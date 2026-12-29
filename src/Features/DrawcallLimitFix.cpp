@@ -92,23 +92,82 @@
 
 namespace
 {
+	// Ends the game when the scene pump has stopped, rather than keeping the last snapshot forever.
+	void WatchScenePump()
+	{
+		// A pass for a game frame's inputs ends a frame or two after they are posted. The lag is measured from the newest posted step, not the
+		// render's: a repeated render (while the game is paused or unfocused) takes a scene step of its own but posts nothing, so it owes no pass.
+		// The bound leaves room for a slow pass at a load, and the clock leaves out the time the PC slept.
+		constexpr std::uint64_t kLagMs = 30'000;
+		static bool lagging = false;
+		static std::uint32_t lagDone = 0;   // the last scene pass's frame when lagSince was taken
+		static std::uint64_t lagSince = 0;  // HangWatchdog::AwakeMs
+		const auto frame = SceneRenderer::Scene::FrameView::Get().PostedStep();
+		const auto done = SceneRenderer::IndirectDraws::Get().ScenePassDoneFrame();
+		if (frame <= done) {
+			lagging = false;
+			return;
+		}
+		const auto now = HangWatchdog::AwakeMs();
+		if (!std::exchange(lagging, true) || std::exchange(lagDone, done) != done)
+			lagSince = now;
+		if (now - lagSince <= kLagMs)
+			return;
+		const auto reason = fmt::format("no scene pass has ended for {:.0f} s (the last for frame {}, inputs posted for frame {})", static_cast<double>(now - lagSince) / 1000.0, done, frame);
+		// The hang report shows whether a pass is stuck, the lane lost its wake or no worker ran it.
+		logger::error("[DCLF] {}", reason);
+		const auto pump = SceneRenderer::Scene::Coordinator::Get().DescribeScenePump();
+		logger::error("[DCLF] {}", pump.text);
+		HangWatchdog::WriteReport(fmt::format("DCLF: {}", reason), pump.passThread);
+		RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}. The world is drawn through DCLF alone, so it cannot switch off", reason));
+	}
+
+	void BeginSceneFrame()
+	{
+		SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::SceneFrame);
+		WatchScenePump();
+		SceneRenderer::FrameDriver::Get().SceneFrameStart();
+	}
+
+	void BeginRenderHalf()
+	{
+		SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::SceneFrame);
+		WatchScenePump();
+		SceneRenderer::FrameDriver::Get().SceneRenderStart();
+		SceneRenderer::CameraCuts::NoteDrawn();
+	}
+
+	// The Z-prepass, with the views' depth work, inside the depth pass. The world camera is still current, and the kPOST_ZPREPASS_COPY at the
+	// end of the pass will include DCLF's objects.
+	void DepthPassDrawn()
+	{
+		SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::ZPrepass);
+		SceneRenderer::FrameDriver::Get().DepthCommitted();
+	}
+
 	// The render graph's frame and CS's frame call DCLF through these, set before any frame runs.
 	[[maybe_unused]] const bool clientHooksSet = [] {
+		using SceneRenderer::FrameDriver;
+		using SceneRenderer::FrameTicket;
+		// While a load hold keeps the world off screen, or play's pipeline builds are queued.
 		RenderGraph::Frame::Driver::wantsWideBackground = [] {
-			return globals::features::drawcallLimitFix.loaded && globals::features::drawcallLimitFix.WantsWideBackground();
+			const auto& dclf = globals::features::drawcallLimitFix;
+			return dclf.loaded && dclf.Installed() && (SceneRenderer::LoadHold::PresentsHeld() || SceneRenderer::GetForegroundBuildProgress().active);
 		};
 		RenderGraph::Engine::Native::sceneClient = {
-			.gameHalfStart = [] { globals::features::drawcallLimitFix.OnNativeGameHalfStart(); },
-			.gameTicket = [] { return globals::features::drawcallLimitFix.NativeGameTicket(); },
-			.gameHalfEnd = [] { globals::features::drawcallLimitFix.OnNativeGameHalfEnd(); },
+			.gameHalfStart = [] { FrameDriver::Get().GameHalfStart(); },
+			.gameTicket = []() -> std::shared_ptr<const void> { return FrameDriver::Get().GameTicket(); },
+			.gameHalfEnd = [] { FrameDriver::Get().GameHalfEnd(); },
 			.capturePlainLights = [](const Snapshot::FrameSnapshot& a_snapshot) -> std::shared_ptr<const void> {
 				return DCLF::LocalShadowLights::CapturePlainLights(&a_snapshot);
 			},
 			.adoptPlainLights = [](std::shared_ptr<const void> a_lights) { DCLF::LocalShadowLights::AdoptPlainLights(std::static_pointer_cast<const DCLF::PlainLights>(std::move(a_lights))); },
-			.beginRenderHalf = [] { globals::features::drawcallLimitFix.BeginNativeRenderHalf(); },
-			.depthPassDrawn = [] { globals::features::drawcallLimitFix.DepthPassDrawn(); },
-			.ticketSuperseded = [](const std::shared_ptr<const void>& a_old, const std::shared_ptr<const void>& a_fresh) { globals::features::drawcallLimitFix.NativeTicketSuperseded(a_old, a_fresh); },
-			.expectTicket = [](std::shared_ptr<const void> a_ticket) { globals::features::drawcallLimitFix.ExpectNativeTicket(std::move(a_ticket)); },
+			.beginRenderHalf = &BeginRenderHalf,
+			.depthPassDrawn = &DepthPassDrawn,
+			.ticketSuperseded = [](const std::shared_ptr<const void>& a_old, const std::shared_ptr<const void>& a_fresh) {
+				if (a_old)
+					FrameDriver::Get().TicketSuperseded(*static_cast<const FrameTicket*>(a_old.get()), static_cast<const FrameTicket*>(a_fresh.get())); },
+			.expectTicket = [](std::shared_ptr<const void> a_ticket) { FrameDriver::Get().ExpectTicket(std::static_pointer_cast<const FrameTicket>(std::move(a_ticket))); },
 			.epochsRun = [] { return SceneRenderer::EpochsRun(); },
 			.drawsShadowViews = [] { return SceneRenderer::ShadowViews::Get().DclfDraws(); },
 		};
@@ -222,11 +281,6 @@ DrawcallLimitFix::DrawCounts DrawcallLimitFix::GetDrawCounts()
 bool DrawcallLimitFix::LoadHeld() const
 {
 	return installed && SceneRenderer::LoadHold::Active();
-}
-
-bool DrawcallLimitFix::WantsWideBackground() const
-{
-	return installed && (SceneRenderer::LoadHold::PresentsHeld() || SceneRenderer::GetForegroundBuildProgress().active);
 }
 
 namespace
@@ -363,44 +417,10 @@ std::int64_t DrawcallLimitFix::Hooks::Main_Draw_Early::thunk(void*)
 	if (RenderGraph::Engine::Native::Scene::InGameHalf()) {
 		SceneRenderer::FrameDriver::Get().SceneGameStart();
 	} else {
-		globals::features::drawcallLimitFix.BeginSceneFrame();
+		BeginSceneFrame();
 		Water::Render();
 	}
 	return static_cast<std::int64_t>(Water::SunAndSkyResult());
-}
-
-void DrawcallLimitFix::BeginSceneFrame()
-{
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::SceneFrame);
-	WatchScenePump();
-	SceneRenderer::FrameDriver::Get().SceneFrameStart();
-}
-
-void DrawcallLimitFix::WatchScenePump()
-{
-	// A pass for a game frame's inputs ends a frame or two after they are posted. The lag is measured from the newest posted step, not the
-	// render's: a repeated render (while the game is paused or unfocused) takes a scene step of its own but posts nothing, so it owes no pass.
-	// The bound leaves room for a slow pass at a load, and the clock leaves out the time the PC slept.
-	constexpr std::uint64_t kLagMs = 30'000;
-	const auto frame = SceneRenderer::Scene::FrameView::Get().PostedStep();
-	const auto done = SceneRenderer::IndirectDraws::Get().ScenePassDoneFrame();
-	std::string reason;
-	if (frame > done) {
-		const auto now = HangWatchdog::AwakeMs();
-		if (!std::exchange(pumpLagging, true) || std::exchange(pumpLagDone, done) != done)
-			pumpLagSince = now;
-		else if (now - pumpLagSince > kLagMs)
-			reason = fmt::format("no scene pass has ended for {:.0f} s (the last for frame {}, inputs posted for frame {})", static_cast<double>(now - pumpLagSince) / 1000.0, done, frame);
-	} else
-		pumpLagging = false;
-	if (reason.empty())
-		return;
-	// The hang report shows whether a pass is stuck, the lane lost its wake or no worker ran it.
-	logger::error("[DCLF] {}", reason);
-	const auto pump = SceneRenderer::Scene::Coordinator::Get().DescribeScenePump();
-	logger::error("[DCLF] {}", pump.text);
-	HangWatchdog::WriteReport(fmt::format("DCLF: {}", reason), pump.passThread);
-	RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{}. The world is drawn through DCLF alone, so it cannot switch off", reason));
 }
 
 void DrawcallLimitFix::BeforeShadowMaps()
@@ -490,13 +510,6 @@ void DrawcallLimitFix::Hooks::Main_RenderDepth::thunk(bool a_firstPerson, bool a
 	RenderGraph::Engine::Native::RenderDepth(a_firstPerson, a_a2);
 }
 
-void DrawcallLimitFix::DepthPassDrawn()
-{
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::ZPrepass);
-	// The world camera is still current, and the kPOST_ZPREPASS_COPY at the end of the pass will include DCLF's objects.
-	SceneRenderer::FrameDriver::Get().DepthCommitted();
-}
-
 namespace
 {
 	std::uintptr_t DepthPassSite() { return REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x395, 0x395, 0x3B3); }
@@ -535,40 +548,6 @@ void DrawcallLimitFix::Hooks::Install()
 	Snapshot::RegisterCapture([](Snapshot::Builder&) { SceneRenderer::SceneTracker::Get().PushHeldDetaches(); });
 	// The water port's game values, after the water update the capture ran.
 	Snapshot::RegisterCapture(&DCLF::Features::Water::Port::CaptureGame);
-}
-
-void DrawcallLimitFix::OnNativeGameHalfStart()
-{
-	SceneRenderer::FrameDriver::Get().GameHalfStart();
-}
-
-void DrawcallLimitFix::ExpectNativeTicket(std::shared_ptr<const void> a_ticket)
-{
-	SceneRenderer::FrameDriver::Get().ExpectTicket(std::static_pointer_cast<const SceneRenderer::FrameTicket>(std::move(a_ticket)));
-}
-
-void DrawcallLimitFix::BeginNativeRenderHalf()
-{
-	SceneRenderer::RenderThreadBudget::Hook budget(SceneRenderer::RenderThreadBudget::Site::SceneFrame);
-	WatchScenePump();
-	SceneRenderer::FrameDriver::Get().SceneRenderStart();
-	SceneRenderer::CameraCuts::NoteDrawn();
-}
-
-std::shared_ptr<const void> DrawcallLimitFix::NativeGameTicket() const
-{
-	return SceneRenderer::FrameDriver::Get().GameTicket();
-}
-
-void DrawcallLimitFix::NativeTicketSuperseded(const std::shared_ptr<const void>& a_old, const std::shared_ptr<const void>& a_fresh)
-{
-	if (a_old)
-		SceneRenderer::FrameDriver::Get().TicketSuperseded(*static_cast<const SceneRenderer::FrameTicket*>(a_old.get()), static_cast<const SceneRenderer::FrameTicket*>(a_fresh.get()));
-}
-
-void DrawcallLimitFix::OnNativeGameHalfEnd()
-{
-	SceneRenderer::FrameDriver::Get().GameHalfEnd();
 }
 
 void DrawcallLimitFix::BeforeOpaquePass()
