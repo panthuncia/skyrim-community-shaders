@@ -1,7 +1,6 @@
-// The test runner's "direct-update" command: moves bones of a still reference with plain stores and calls their parent's UpdateDownwardPass
-// itself, as a plugin may (Dynamic Bloodpool Framework does), then compares the palette that the lane publishes with the bones. Our DLL is
-// outside the game's code, so SceneWriterFramework sees the call as a plugin's.
-// Release builds (CS_RELEASE_PROFILE) have none of it.
+// The test runner's "direct-update" command: moves bones of a still reference with plain stores and calls their parent's
+// UpdateDownwardPass itself, as Dynamic Bloodpool Framework does, then compares the palette that the lane publishes with the bones. Our
+// DLL is outside the game's code, so SceneWriterFramework sees the call as a plugin's. Not in Release builds.
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)

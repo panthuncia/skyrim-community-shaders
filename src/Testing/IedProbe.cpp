@@ -1,8 +1,6 @@
-// The test runner's "ied" command: drives Immersive Equipment Displays through its Papyrus API (IED.psc) on the player or the nearest
-// NPC, and watches one node. IED stores a display's placement straight into the node's local transform, so the watch logs, per change,
-// the engine's local and world values beside the row DCLF's actor family published for the same geometry, and the Havok world and
-// motion type of the rigid body that drives the node (a ragdoll's shield or loose display).
-// Release builds (CS_RELEASE_PROFILE) have none of it.
+// The test runner's "ied" command: drives Immersive Equipment Displays through its Papyrus API (IED.psc) and watches one node. IED
+// stores a display's placement straight into the node's local transform, so the watch logs each change beside the row DCLF published
+// for the same geometry and the rigid body that drives the node. Not in Release builds.
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)
@@ -31,8 +29,9 @@ namespace Testing
 			float last[9]{};
 			bool any = false;
 		};
-		Watch g_watch;             // render thread arms it, main-thread tasks read and write it after
-		bool g_targetNpc = false;  // "target": create and pos act on the nearest NPC instead of the player. Main thread.
+		// Both the main thread's.
+		Watch g_watch;
+		bool g_targetNpc = false;  // create and pos act on the nearest NPC instead of the player
 
 		/** @brief Logs what a Papyrus call returned, once the VM ran it. */
 		class LogResult final : public RE::BSScript::IStackCallbackFunctor
@@ -50,10 +49,7 @@ namespace Testing
 			std::string function;
 		};
 
-		/**
-		 * @brief Calls IED.<a_function> on the player's item, in the config of the player's sex. IED keeps a male and a female config of
-		 * every item and shows the one of the actor's sex.
-		 */
+		/** @brief Calls IED.<a_function> on the target's item. IED keeps a config of every item per sex and shows the one of the actor's. */
 		template <class... Args>
 		void CallForPlayer(const char* a_function, Args... a_args)
 		{
@@ -98,10 +94,8 @@ namespace Testing
 						return found;
 			return nullptr;
 		}
-
 	}
 
-	/** @brief The nearest actor other than the player in the high process, dead ones included. Main thread. */
 	RE::Actor* NearestNpc()
 	{
 		auto* player = RE::PlayerCharacter::GetSingleton();
@@ -180,7 +174,7 @@ namespace Testing
 				if (!(std::fabs(now[i] - w.last[i]) < 0.01f) && !(std::isnan(now[i]) && std::isnan(w.last[i])))
 					changed = true;
 			if (changed || w.frame % 120 == 0) {
-				// The record's row is relative to nothing: it is the world DCLF draws. world - row is the error on screen.
+				// The row is the world transform DCLF draws, so row-world is the error on screen.
 				logger::info(
 					"[TEST] ied watch {}: local ({:.2f} {:.2f} {:.2f}) world ({:.2f} {:.2f} {:.2f}) row ({:.2f} {:.2f} {:.2f}) "
 					"row-world ({:.2f} {:.2f} {:.2f}) seq {} source {} node '{}' parent '{}' actor {:08X}{}",
@@ -235,8 +229,8 @@ namespace Testing
 		}
 
 		/**
-		 * @brief Logs each geometry of a_actor's newest DCLF record that is no longer under the actor's 3D, with its row: a geometry
-		 * DCLF still lists after the engine or a plugin took it out. Record geometries are keys: only compared, never followed.
+		 * @brief Logs the geometries of a_actor's newest DCLF record, and as strays those no longer under the actor's 3D. A record's
+		 * geometries are keys: only compared, never followed.
 		 */
 		void DumpRecordStrays(const RE::Actor& a_actor)
 		{
@@ -293,7 +287,7 @@ namespace Testing
 				return true;
 			}
 			if (v == "pos") {
-				// pos,<x>,<y>,<z>: the item's position relative to its node.
+				// The item's position relative to its node.
 				float x = 0, y = 0, z = 0;
 				if (std::sscanf(rest.c_str(), "%f,%f,%f", &x, &y, &z) != 3)
 					return Refuse(a_error, "'{}' is not pos,<x>,<y>,<z>", a_arg);
@@ -301,8 +295,8 @@ namespace Testing
 				return true;
 			}
 			if (v == "enabled" || v == "invisible") {
-				// enabled,<0|1>: the item switched off or on through IED. invisible,<0|1>: the store IED's "Invisible" option makes, which
-				// has no Papyrus function: the hidden bit of the display's own node, with no engine setter.
+				// "invisible" is the store IED's "Invisible" option makes, which has no Papyrus function: the hidden bit of the display's
+				// own node, with no engine setter.
 				if (rest != "0" && rest != "1")
 					return Refuse(a_error, "'{}' is not {},<0|1>", a_arg, v);
 				AddTask([on = rest == "1", enabled = v == "enabled"] {
@@ -319,7 +313,6 @@ namespace Testing
 				return true;
 			}
 			if (v == "watch") {
-				// watch,<frames>,<player|npc>,<node name prefix>: samples the node each step frame for that many frames.
 				char who[16]{};
 				char name[128]{};
 				std::uint32_t frames = 0;
@@ -339,7 +332,7 @@ namespace Testing
 				return true;
 			}
 			if (v == "chain") {
-				// chain,<name prefix>: the nearest NPC's node of that name and each of its parents up to the root, with their flags.
+				// chain,<name prefix>: the nearest NPC's node of that name and each of its parents, with their flags.
 				AddTask([name = rest] {
 					auto* actor = NearestNpc();
 					auto* object = actor ? FindByPrefix(actor->Get3D(false), name) : nullptr;
@@ -388,7 +381,7 @@ namespace Testing
 
 	void TickIedProbe()
 	{
-		// framesLeft is only written on the main thread; a stale read here costs one queued task that does nothing.
+		// A stale read costs one queued task that does nothing.
 		if (std::atomic_ref(g_watch.framesLeft).load(std::memory_order_relaxed) == 0)
 			return;
 		AddTask([] {

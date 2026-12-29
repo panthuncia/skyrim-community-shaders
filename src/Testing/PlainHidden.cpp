@@ -1,6 +1,5 @@
-// The test runner's "plain-hidden" command: stores the hidden bit of one object as CommonLib's SetAppCulled does in a plugin, which nothing in
-// SceneWriterFramework sees. Only DCLF's hidden sweep finds such a store.
-// Release builds (CS_RELEASE_PROFILE) have none of it.
+// The test runner's "plain-hidden" command: stores the hidden bit of one object as CommonLib's SetAppCulled does in a plugin, which
+// SceneWriterFramework does not see. Only DCLF's hidden sweep finds such a store. Not in Release builds.
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)

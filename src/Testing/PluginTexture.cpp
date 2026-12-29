@@ -1,6 +1,5 @@
 // The test runner's "plugin-texture" command: a diffuse texture another plugin makes itself, on the player's hair, as mods that recolour
-// hair do. The texture goes to the side device, and the hair reads native's copy of it (SideTextures.h).
-// Release builds (CS_RELEASE_PROFILE) have none of it.
+// hair do. The texture goes to the side device, and the hair reads native's copy of it (SideTextures.h). Not in Release builds.
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)

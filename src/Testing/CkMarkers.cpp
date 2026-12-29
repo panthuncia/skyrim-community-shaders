@@ -1,9 +1,7 @@
-// The test runner's "ck-markers" command: shows and hides the editor's markers in game as a debug menu plugin does. The engine hides
-// marker references and "EditorMarker" nodes as they load. Such a plugin clears the hidden bit of those, and attaches marker models to
-// references that have none: lights, sounds and idle markers.
-// "plain" makes the stores as CommonLib's SetAppCulled and SetAlphaBlending do, which nothing in SceneWriterFramework sees. "swf" makes the same ones
-// through its Write and NotifyWritten, as docs/development/mod-compatibility.md asks.
-// Release builds (CS_RELEASE_PROFILE) have none of it.
+// The test runner's "ck-markers" command: shows and hides the editor's markers in game as a debug menu plugin does. It clears the hidden
+// bit of marker references and "EditorMarker" nodes, and attaches marker models to references that have none: lights, sounds and idle
+// markers. "plain" stores as CommonLib's SetAppCulled does, which SceneWriterFramework does not see; "swf" goes through its Write and
+// NotifyWritten, as docs/development/mod-compatibility.md asks. Not in Release builds.
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)
@@ -169,7 +167,7 @@ namespace Testing
 			property->SetMaterial(g_bulbMaterial, true);
 			property->SetupGeometry(shape);
 			property->FinishSetupGeometry(shape);
-			// Debug Menu's opacity at 75 of 100, its default, and at 100, where it also turns the alpha test on.
+			// Debug Menu's opacity at 75 of 100, its default, and at 100, which also turns its alpha test on.
 			property->SetMaterialAlpha(a_tested ? 2.25f : 1.6875f);
 			if (a_tested)
 				a_writer.AlphaTested(*shape, 40);
@@ -264,7 +262,7 @@ namespace Testing
 			if (!player || !data)
 				return;
 			std::vector<RE::TESBoundObject*> bases;
-			// XMarker, XMarkerHeading, a critter landing marker and a wall lean marker: two whole markers, two with an EditorMarker shape.
+			// XMarker and XMarkerHeading are whole markers; the critter landing and wall lean markers have an EditorMarker shape.
 			for (const RE::FormID id : { 0x3Bu, 0x34u, 0x22201u, 0x52FF5u })
 				bases.push_back(RE::TESForm::LookupByID<RE::TESBoundObject>(id));
 			const auto first = [&]<class T>(std::type_identity<T>, auto&& a_takes) {

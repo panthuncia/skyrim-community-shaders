@@ -1,6 +1,5 @@
 // The test runner's "tint" command: effect data put on an object's Lighting properties with no engine effect behind it, as plugins that
-// highlight a selection do (CommonLib's NiAVObject::TintScenegraph), and taken off again.
-// Release builds (CS_RELEASE_PROFILE) have none of it.
+// highlight a selection do (CommonLib's NiAVObject::TintScenegraph), and taken off again. Not in Release builds.
 #include "Testing/Internal.h"
 
 #if !defined(CS_RELEASE_PROFILE)
