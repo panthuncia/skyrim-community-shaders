@@ -219,37 +219,29 @@ const char* RenderGraphRuntime::FeatureOf(std::string_view a_name)
 
 std::string RenderGraphRuntime::Impl::ProfilerName(Segment a_segment, const std::string& a_pass)
 {
-	switch (a_segment) {
-	case Segment::ZPrepass:
-		return "DrawcallLimitFix::Z-prepass / " + a_pass;
-	case Segment::MainOpaque:
-		return "DrawcallLimitFix::Main opaque / " + a_pass;
-	case Segment::ShadowView:
-		return "DrawcallLimitFix::Shadow views / " + a_pass;
-	case Segment::SkyOcclusion:
-		return "DrawcallLimitFix::Skylighting occlusion / " + a_pass;
-	case Segment::Reflection:
-		return "DrawcallLimitFix::Reflection faces / " + a_pass;
-	case Segment::Forward:
-		return "DrawcallLimitFix::Forward / " + a_pass;
-	case Segment::FirstPersonDepth:
-		return "DrawcallLimitFix::First-person depth / " + a_pass;
-	case Segment::FirstPerson:
-		return "DrawcallLimitFix::First person / " + a_pass;
-	case Segment::TerrainBake:
-		return "DrawcallLimitFix::Terrain bake / " + a_pass;
-	default:
-		if (const auto* anchor = FrameAnchors::NamesOf(static_cast<std::uint32_t>(a_segment))) {
-			// "FrameAnchors::Tonemap / " becomes "PostProcessing::Tonemap / ".
-			const std::string_view profiler = anchor->profiler;
-			const auto separator = profiler.find("::");
-			if (const char* feature = FeatureOf(a_pass); feature && separator != std::string_view::npos)
-				return std::format("{}::{}{}", feature, profiler.substr(separator + 2), a_pass);
-			return anchor->profiler + a_pass;
-		}
-		break;
-	}
-	return "RenderGraph::" + a_pass;
+	static constexpr std::pair<Segment, const char*> kSceneRenderer[] = {
+		{ Segment::ZPrepass, "Z-prepass" },
+		{ Segment::MainOpaque, "Main opaque" },
+		{ Segment::ShadowView, "Shadow views" },
+		{ Segment::SkyOcclusion, "Skylighting occlusion" },
+		{ Segment::Reflection, "Reflection faces" },
+		{ Segment::Forward, "Forward" },
+		{ Segment::FirstPersonDepth, "First-person depth" },
+		{ Segment::FirstPerson, "First person" },
+		{ Segment::TerrainBake, "Terrain bake" },
+	};
+	for (const auto& [segment, label] : kSceneRenderer)
+		if (segment == a_segment)
+			return std::format("DrawcallLimitFix::{} / {}", label, a_pass);
+	const auto* anchor = FrameAnchors::NamesOf(static_cast<std::uint32_t>(a_segment));
+	if (!anchor)
+		return "RenderGraph::" + a_pass;
+	// "FrameAnchors::Tonemap / " becomes "PostProcessing::Tonemap / ".
+	const std::string_view profiler = anchor->profiler;
+	const auto separator = profiler.find("::");
+	if (const char* feature = FeatureOf(a_pass); feature && separator != std::string_view::npos)
+		return std::format("{}::{}{}", feature, profiler.substr(separator + 2), a_pass);
+	return anchor->profiler + a_pass;
 }
 
 void RenderGraphRuntime::Impl::MarkEpoch(std::uint64_t a_hostFrame, Segment a_segment)
