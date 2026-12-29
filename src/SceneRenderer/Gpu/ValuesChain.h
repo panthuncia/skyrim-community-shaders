@@ -71,7 +71,7 @@ namespace SceneRenderer
 		{
 			bool sampling;
 			std::uint8_t missing;  // the conditions that don't hold yet
-			std::uint64_t seq;  // a sampling job's own, or its ticket's for an upload
+			std::uint64_t seq;     // a sampling job's own, or its ticket's for an upload
 			std::chrono::steady_clock::time_point groupStarted;
 			Dispatch dispatch;
 		};
@@ -87,7 +87,7 @@ namespace SceneRenderer
 		void Pump()
 		{
 			std::optional<std::uint64_t> waiting;  // the oldest sampling job that waits: later ones wait behind it
-			bool uploadHeld = false;  // an upload waits for it, so later uploads do too
+			bool uploadHeld = false;               // an upload waits for it, so later uploads do too
 			for (auto it = queue.begin(); it != queue.end();) {
 				const bool run = it->sampling ? (!it->missing && !waiting) : (!uploadHeld && (!waiting || it->seq < *waiting));
 				if (!run) {

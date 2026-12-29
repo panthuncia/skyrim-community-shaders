@@ -22,9 +22,9 @@ namespace SceneRenderer::Blend
 	struct alignas(64) MatrixGroup
 	{
 		float rotation[9][kGroup];  // row-major, rows as long as the matrix scales
-		float image[3][kGroup];  // the pivot's image, or the translation without pivots
-		float length[3][kGroup];  // the rotation's row lengths
-		float pivot[3][kGroup];  // zero without
+		float image[3][kGroup];     // the pivot's image, or the translation without pivots
+		float length[3][kGroup];    // the rotation's row lengths
+		float pivot[3][kGroup];     // zero without
 		float translation[3][kGroup];
 	};
 
@@ -56,7 +56,7 @@ namespace SceneRenderer::Blend
 		bool pivots = false;
 		const Camera* place = nullptr;  // the samples are in a camera's space: the result is placed by this one
 		const Heading* turn = nullptr;  // then turned
-		float* current = nullptr;  // in: what was drawn; out: the blend. 12 floats a matrix
+		float* current = nullptr;       // in: what was drawn; out: the blend. 12 floats a matrix
 		float* previous = nullptr;      // out: what current held
 		std::uint64_t* redo = nullptr;  // out: a bit per matrix that may need the slerp and isn't final, 64 to a word
 	};
@@ -77,7 +77,7 @@ namespace SceneRenderer::Blend
 	struct RowResult
 	{
 		std::uint32_t changed = 0;  // a bit per row that differs from what it held
-		std::uint32_t redo = 0;  // a bit per row that isn't final: it may need the slerp, or its bound is hidden
+		std::uint32_t redo = 0;     // a bit per row that isn't final: it may need the slerp, or its bound is hidden
 	};
 
 	/** @brief Four floats an entry, all with one factor. */

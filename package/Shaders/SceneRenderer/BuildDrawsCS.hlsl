@@ -619,7 +619,7 @@ bool PlainBucketOf(uint a_section, uint a_set, out uint a_bucket, out uint2 a_ra
 	return true;
 }
 
-static const uint kInputStride = 64;  // Mirrors sizeof(DrawInput)
+static const uint kInputStride = 64;           // Mirrors sizeof(DrawInput)
 static const uint kGeometryStride = 48;        // Mirrors sizeof(GeometryDraw)
 static const uint kNoNextRange = 0xFFFFFFFFu;  // Mirrors kNoNextRange
 // An input's ranges word (Records.h). 0 draws its whole geometry once.

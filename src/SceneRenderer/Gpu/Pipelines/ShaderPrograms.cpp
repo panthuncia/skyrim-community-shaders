@@ -196,7 +196,7 @@ namespace SceneRenderer
 		std::uint8_t remaining = 0;
 		std::shared_ptr<P> program;  // shared with the builds made from it
 		bool failed = false;
-		std::string error;  // a failed stage's name and messages. Empty without a compiler
+		std::string error;          // a failed stage's name and messages. Empty without a compiler
 		std::uint8_t onDemand = 0;  // stages no precompile had asked for
 		std::chrono::steady_clock::time_point requested;
 	};

@@ -29,7 +29,7 @@ namespace SceneRenderer::MaterialWrites
 		const void* texture = nullptr;  // the NiSourceTexture, never dereferenced
 		winrt::com_ptr<ID3D11ShaderResourceView> view;
 		std::uint64_t sequence = 0;  // taken after the store: a capture that missed the view has a lower number
-		bool replaced = false;  // it had a view before, which captures with a lower number hold
+		bool replaced = false;       // it had a view before, which captures with a lower number hold
 	};
 	using TextureLoads = RenderGraph::Frame::EventQueue<TextureLoaded, 1024>;
 	/** @brief For the scene work, which gives each held capture that names one its view. */

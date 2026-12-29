@@ -211,7 +211,7 @@ namespace SceneRenderer
 		{
 			StageBinary vertex, pixel;            // colour
 			StageBinary depthVertex, depthPixel;  // depth
-			StageBinary vertex2, pixel2;  // empty with one colour program
+			StageBinary vertex2, pixel2;          // empty with one colour program
 			std::uint64_t fingerprint = 0, sourcesGeneration = 0;
 		};
 		std::shared_ptr<const DrawProgram> FindDrawFamily(Api::DrawFamily a_family, RE::BSShader& a_shader, ProgramFailure* a_failed = nullptr);
@@ -294,7 +294,7 @@ namespace SceneRenderer
 		// Called by CS's compile workers. Requests before ORG is initialised wait for StartPrecompile.
 		struct Precompiled
 		{
-			bool built = true;  // no stage it waited for failed
+			bool built = true;       // no stage it waited for failed
 			bool fromStore = false;  // every such stage came from the shader store
 		};
 		Precompiled Precompile(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);

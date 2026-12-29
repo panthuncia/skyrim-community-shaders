@@ -170,7 +170,7 @@ namespace SceneRenderer
 			// 1 for terrain group 1, whose bucket has a near-block twin.
 			std::uint32_t terrainNear = 0;
 			std::uint32_t topology = 0;  // rhi::PrimitiveTopology
-			std::uint64_t foliage = 0;  // the foliage ID stages' hash, 0 if not drawn as IDs
+			std::uint64_t foliage = 0;   // the foliage ID stages' hash, 0 if not drawn as IDs
 
 			bool operator==(const ZPipelineKey&) const = default;
 		};
@@ -912,7 +912,7 @@ namespace SceneRenderer
 			StartupJob<ForwardPipelineKey, ForwardPipelineKeyHash> forward;
 			std::array<bool, kDrawFamilyLanes> families{};
 			bool refraction = false;
-			std::string sources;  // for the summary
+			std::string sources;             // for the summary
 			std::uint32_t otherTargets = 0;  // lines for another session's targets
 			std::chrono::steady_clock::time_point started;
 			// Whether the inputs posted before the job can build each kind. If so, the lane waits for them.

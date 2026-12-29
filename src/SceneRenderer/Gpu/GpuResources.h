@@ -40,7 +40,7 @@ namespace SceneRenderer
 		struct Buffer
 		{
 			std::uint64_t vkBuffer = 0;  // VkBuffer or ID3D12Resource. 0 for a graph buffer
-			std::uint64_t offset = 0;  // of the game's buffer within vkBuffer
+			std::uint64_t offset = 0;    // of the game's buffer within vkBuffer
 			std::uint64_t size = 0;
 			std::uint64_t address = 0;  // of the first byte
 			RenderGraph::BufferRef ref;
@@ -48,8 +48,8 @@ namespace SceneRenderer
 		struct LeasedBuffer
 		{
 			Buffer buffer;
-			std::uint64_t generation = 0;  // unique per successful import
-			std::uint64_t contents = 0;  // names the bytes: kept when the pool moves them, new after a write
+			std::uint64_t generation = 0;       // unique per successful import
+			std::uint64_t contents = 0;         // names the bytes: kept when the pool moves them, new after a write
 			std::shared_ptr<const void> owner;  // pins the game's buffer and its range
 		};
 

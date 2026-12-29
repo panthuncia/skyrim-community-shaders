@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "RenderGraph/BufferRef.h"
 
 #include "SceneRenderer/Api/FrameValues.h"
@@ -58,8 +57,8 @@ namespace SceneRenderer
 	{
 		RenderGraph::BufferRef ref;  // for the scatter
 		std::uint32_t srvIndex = 0;  // for the shaders
-		std::uint64_t units = 0;  // rows
-		std::uint64_t serial = 0;  // unique per process
+		std::uint64_t units = 0;     // rows
+		std::uint64_t serial = 0;    // unique per process
 		std::uint64_t address = 0;
 		std::uint64_t bytes = 0;
 	};
@@ -147,7 +146,7 @@ namespace SceneRenderer
 		{
 			ViewLists,
 			Streaming,  // without what moves
-			RayScene,  // only the sphere column
+			RayScene,   // only the sphere column
 			Count
 		};
 		/** @brief Any thread. Asks the next producer for every slot's bound, which is costly. Latest wins. */

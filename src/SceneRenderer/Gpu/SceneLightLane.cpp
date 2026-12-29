@@ -45,7 +45,7 @@ namespace SceneRenderer::ScenePublish::LightLane
 			static auto* scene = new Lights();
 			return *scene;
 		}
-		std::atomic<std::uint64_t> g_order{ 0 };  // of all lights' reads
+		std::atomic<std::uint64_t> g_order{ 0 };    // of all lights' reads
 		std::atomic<std::uint64_t> g_applied{ 0 };  // lights queued below this number are to be read again
 
 		/** @brief Whether a_object's nearest reference is the player or a projectile, which the main thread writes between seals. */
@@ -110,7 +110,6 @@ namespace SceneRenderer::ScenePublish::LightLane
 			ReadLight(a_light, a_keyed, [](const auto& a_read, std::span<const void* const> a_keys) { (void)Logs::Append(a_read, std::as_bytes(a_keys)); });
 		}
 		const RE::BSLight& At(const Lights::Light& a_light) { return *a_light.hold; }
-
 
 		// Queued since the queues were last applied: their makers may write them after the queue call (Light Placer's bulbs).
 		std::vector<LightAdded> g_fresh;

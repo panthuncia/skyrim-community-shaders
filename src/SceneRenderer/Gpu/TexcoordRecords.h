@@ -41,7 +41,7 @@ namespace SceneRenderer
 		{
 			NotHeld,
 			Moving,  // the next flip can name another value
-			AtRest  // the same value until the next write
+			AtRest   // the same value until the next write
 		};
 
 		/** @brief a_read gives the material's Record. It runs under the history's lock, so a later read never ends up under an earlier one. */

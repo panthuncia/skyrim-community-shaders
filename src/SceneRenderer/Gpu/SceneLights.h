@@ -74,7 +74,7 @@ namespace SceneRenderer::ScenePublish
 		{
 			std::vector<Light> lights;
 			using Lists = ankerl::unordered_dense::map<const void*, std::vector<std::uint32_t>>;
-			Lists keys;  // the lights whose writers publish this key, a light's own node included
+			Lists keys;   // the lights whose writers publish this key, a light's own node included
 			Lists above;  // the lights under this object
 
 			template <class Visit>
@@ -266,7 +266,7 @@ namespace SceneRenderer::ScenePublish
 			std::uint64_t added = 0, order = 0, keysOrder = 0;
 			std::vector<const void*> keys, above;
 			bool fresh = false;  // its keys aren't in the index yet
-			bool owed = false;  // they are, but the owner hasn't read it since
+			bool owed = false;   // they are, but the owner hasn't read it since
 			bool doubted = false;
 		};
 		void SetValue(State& a_state, const Value& a_value)

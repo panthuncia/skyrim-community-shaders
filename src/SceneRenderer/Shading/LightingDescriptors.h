@@ -36,8 +36,8 @@ namespace SceneRenderer
 		Lod,                // object or landscape LOD
 		UnstableBuffer,     // a buffer the render graph cannot make stable (the game can map it)
 		SkinShape,          // a skin the skinned path does not take: dismember instance, several partitions, too many bones
-		Billboard,  // the main cull turns it to the camera
-		Switch,  // under an NiSwitchNode that does not select it
+		Billboard,          // the main cull turns it to the camera
+		Switch,             // under an NiSwitchNode that does not select it
 		MultiIndex,         // BSMultiIndexTriShape: its main pass is the engine's (the snow layer), its shadow a tri-shape's
 		EffectOpaque,       // an effect without a blending alpha property
 		EffectVariant,      // an effect permutation not ported
@@ -136,7 +136,7 @@ namespace SceneRenderer
 	DecalFadeFrame SampleDecalFadeFrame();
 	inline constexpr std::uint32_t kLodFadeSpecular = 1u << 4;  // MaterialData.y
 	inline constexpr std::uint32_t kLodFadeEnvmap = 1u << 5;    // MaterialData.x
-	inline constexpr std::uint32_t kLodFadeSsr = 1u << 6;  // SSRParams.w (render flag 2 clear)
+	inline constexpr std::uint32_t kLodFadeSsr = 1u << 6;       // SSRParams.w (render flag 2 clear)
 	/** @brief The fade node's centre, and in w the LOD type with kLodFadeHeld (no fades apply) and kLodFadeDecal. w < 0 without a node, or
 	 *  kLodFadeNodeless for a decal. A node off a_geometry's chain counts as none (Lifetime::FadeNodeOf). */
 	std::array<float, 4> LodFadeNodeOf(const RE::NiAVObject& a_geometry, const RE::BSShaderProperty* a_property);
@@ -182,7 +182,7 @@ namespace SceneRenderer
 	struct AccumulatedPass
 	{
 		std::uint32_t technique = 0;  // key minus the Lighting base
-		std::uint32_t subPass = 0;  // batch list 0-4. The renderer alpha-tests 1, 3 and 4.
+		std::uint32_t subPass = 0;    // batch list 0-4. The renderer alpha-tests 1, 3 and 4.
 		std::uint32_t passEnum = 0;   // diagnostics only
 		// BSRenderPass+0x1C, the batch renderer's geometry group.
 		std::uint32_t hint = 0;

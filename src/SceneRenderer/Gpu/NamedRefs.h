@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "RenderGraph/BufferRefs.h"
 
 #include <ORGModuleServices/GrowableBufferTypes.h>

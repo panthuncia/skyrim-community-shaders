@@ -118,7 +118,7 @@ namespace SceneRenderer
 		ConstantBlock vs;
 		ConstantBlock ps;
 		std::array<std::uint32_t, kPixelTextureSlots> filterModes{};  // kUnwrittenFilterMode where SetupTechnique leaves it
-		bool shadowMask = false;  // t14 and VPOSOffset
+		bool shadowMask = false;                                      // t14 and VPOSOffset
 		ID3D11ShaderResourceView* shadowMaskTexture = nullptr;
 	};
 

@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "SceneRenderer/Api/LightRecords.h"
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
 #include "SceneRenderer/Gpu/SceneSteps.h"
@@ -91,14 +90,14 @@ namespace SceneRenderer::ScenePublish
 		Known,
 		OutOfWorld,  // left the world, or came into it after the asker's table
 		Unknown,     // never seen: a hook coverage gap
-		Pending  // its attach isn't in the tree yet, or the engine's world update has not placed it
+		Pending      // its attach isn't in the tree yet, or the engine's world update has not placed it
 	};
 
 	/** @brief An in-world geometry's transform half, for one without an actor or object record. */
 	struct Placement
 	{
 		float transform[28]{};
-		PlacementRows::Turn turn;  // under billboards. transform then holds the unturned values
+		PlacementRows::Turn turn;   // under billboards. transform then holds the unturned values
 		bool moving = false;        // world differs from the previous world the draw uses
 		bool drawnIsWorld = false;  // LOD: the draw's previous world is the current one
 		// Palette rows of a skin that no actor record has (a book's pages, an NPC's written skins).
@@ -199,7 +198,7 @@ namespace SceneRenderer::ScenePublish
 	struct GateFacts
 	{
 		std::vector<const void*> chain;  // the object, then its parents, nearest first (at most Engine::kMaxParentDepth)
-		std::vector<GateNode> gates;  // nearest first
+		std::vector<GateNode> gates;     // nearest first
 	};
 
 	/** @brief Any thread. OutOfWorld: the chain is a_object alone. Pending: ask again. */
@@ -208,7 +207,7 @@ namespace SceneRenderer::ScenePublish
 	struct NearestGate
 	{
 		ChainState state = ChainState::Unknown;
-		std::uint32_t hit = 0;  // the nearest gate's a_test answer that isn't kNoGateHit
+		std::uint32_t hit = 0;      // the nearest gate's a_test answer that isn't kNoGateHit
 		const void* top = nullptr;  // the chain's last node, a_object itself when out of the world
 	};
 	inline constexpr std::uint32_t kNoGateHit = ~std::uint32_t{ 0 };

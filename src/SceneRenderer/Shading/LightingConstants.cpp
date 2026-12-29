@@ -29,7 +29,7 @@ namespace SceneRenderer
 		constexpr Engine::Offset kStateGridCenterX{ { 390978 }, { 513238 } };  // State+0xb0: gridArrayCenter
 		constexpr Engine::Offset kStateGridCenterY{ { 390979 }, { 513238, 0x4 } };
 		constexpr Engine::Offset kStateGridLerpStart{ { 390980 }, { 513239 } };  // State+0xb8: gridArrayLerpStart
-		constexpr Engine::Offset kLandFadeFraction{ { 470010 }, {} };  // AE only. SE's code divides by 5
+		constexpr Engine::Offset kLandFadeFraction{ { 470010 }, {} };            // AE only. SE's code divides by 5
 
 		// In dwords, or ~0 when the permutation lacks it. Reflection also gives 0 for missing variables, so offset 0 only counts for the group's
 		// first.

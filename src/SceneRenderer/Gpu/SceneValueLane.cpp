@@ -40,7 +40,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			std::uint64_t attach = 0;
 			bool updated = false;  // by the engine's world update since
 		};
-		org::async::SingleConsumerInbox<std::vector<PlacedSkin>> g_placedSkins;  // for the main thread, only with HDT-SMP
+		org::async::SingleConsumerInbox<std::vector<PlacedSkin>> g_placedSkins;                     // for the main thread, only with HDT-SMP
 		std::atomic<std::uint64_t> g_followedSkins{ 0 }, g_waitingSkins{ 0 }, g_physicsSkins{ 0 };  // followed now, those without a world update yet, and reads that found moved bones
 
 		struct

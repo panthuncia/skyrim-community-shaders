@@ -38,8 +38,8 @@ namespace SceneRenderer::WriterPublish
 	struct ObjectRecord
 	{
 		float transform[28]{};
-		std::uint64_t seq = 0;  // the publish, across all objects: whether it is older than a removal
-		std::uint32_t order = 0;  // the read, of this geometry: the highest is the newest
+		std::uint64_t seq = 0;     // the publish, across all objects: whether it is older than a removal
+		std::uint32_t order = 0;   // the read, of this geometry: the highest is the newest
 		PlacementRows::Turn turn;  // under billboards. transform then holds the unturned values
 		bool moving = false;
 		bool drawnIsWorld = false;  // LOD: the draw's previous world is the current one
@@ -52,11 +52,11 @@ namespace SceneRenderer::WriterPublish
 		static constexpr auto kFamily = Simulation::Publication::Family::Objects;
 		using Records = ankerl::unordered_dense::map<const RE::BSGeometry*, ObjectRecord>;
 		using Removed = ankerl::unordered_dense::map<const RE::BSGeometry*, std::uint64_t>;
-		std::shared_ptr<const Records> sealed;  // as of the last seal
-		std::shared_ptr<const Records> main;  // the main thread's since then (projectiles)
+		std::shared_ptr<const Records> sealed;   // as of the last seal
+		std::shared_ptr<const Records> main;     // the main thread's since then (projectiles)
 		std::shared_ptr<const Removed> removed;  // no longer drawn since the last seal, with the publish order then
 		std::uint64_t version = 0;
-		std::uint64_t after = 0;  // the version this one was made from
+		std::uint64_t after = 0;                                            // the version this one was made from
 		std::shared_ptr<const std::vector<const RE::BSGeometry*>> changed;  // since `after`
 
 		const ObjectRecord* Find(const RE::BSGeometry* a_geometry) const

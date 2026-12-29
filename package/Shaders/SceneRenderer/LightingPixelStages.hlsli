@@ -1,7 +1,6 @@
 #ifndef SCENERENDERER_LIGHTINGPIXELSTAGES_HLSLI
 #define SCENERENDERER_LIGHTINGPIXELSTAGES_HLSLI
 
-
 #if !defined(DCLF_BOUND_ROWS)
 // Refs: the pipeline row's, then the material row's.
 void DCLFSetRows(uint4 a_rows)

@@ -107,9 +107,9 @@ namespace SceneRenderer::MaterialWrites
 		enum ControllerCase : std::uintptr_t
 		{
 			kEmissive = 1,  // the property's emissive multiplier or colour
-			kTransforms,  // float controller types above 0x13
+			kTransforms,    // float controller types above 0x13
 			kDestination,   // a material member the AE destination tables name
-			kOther,  // the conservative notification
+			kOther,         // the conservative notification
 		};
 
 		// BSLightingShaderPropertyFloatController::Update (AE 108364, vtable slot 0x27). Type 0xb writes the emissive multiplier, types above 0x13
@@ -398,9 +398,9 @@ namespace SceneRenderer::MaterialWrites
 		struct SetterWrite
 		{
 			RE::NiPointer<RE::BSShaderProperty> property;  // null for a material rewrite
-			RE::BSShaderMaterial* material = nullptr;  // one count (MaterialPort::TakeMaterial, TakeReference)
-			std::uint64_t materialHash = 0;  // as the last hook that captured it saw it, 0 when none did
-			std::uint64_t propertyHash = 0;  // the per-object values as the last hook saw them
+			RE::BSShaderMaterial* material = nullptr;      // one count (MaterialPort::TakeMaterial, TakeReference)
+			std::uint64_t materialHash = 0;                // as the last hook that captured it saw it, 0 when none did
+			std::uint64_t propertyHash = 0;                // the per-object values as the last hook saw them
 			std::uint64_t update = 0;                      // the read points passed before the newest note
 			bool mainThread = true;                        // every note came from the main thread
 		};

@@ -25,7 +25,7 @@ namespace SceneRenderer::FrameValuesScatter
 
 	// Must match FrameValuesScatterCS.hlsl.
 	inline constexpr std::uint32_t kChunkBytes = 16384;
-	inline constexpr std::uint32_t kGroups = 256;  // of 64 threads. Each group copies every kGroups-th chunk
+	inline constexpr std::uint32_t kGroups = 256;     // of 64 threads. Each group copies every kGroups-th chunk
 	inline constexpr std::uint32_t kLatchBytes = 16;  // the header's view and offset, 0 when the run copies nothing
 
 	/**

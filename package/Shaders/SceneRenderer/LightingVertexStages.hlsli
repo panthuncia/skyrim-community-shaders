@@ -1,7 +1,6 @@
 #ifndef SCENERENDERER_LIGHTINGVERTEXSTAGES_HLSLI
 #define SCENERENDERER_LIGHTINGVERTEXSTAGES_HLSLI
 
-
 // Decodes the attributes as the engine's input layout for DCLFDrawVertexLayout, which is set first. The Z-prepass and the colour pass share
 // it, so both compute the same positions (the colour pass tests EQUAL). The index pool draws without a vertex offset, so a_index is the
 // geometry's own vertex index.

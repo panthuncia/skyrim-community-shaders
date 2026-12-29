@@ -51,9 +51,9 @@ namespace SceneRenderer
 			const void* vtable = nullptr;
 			std::uint32_t feature = 0;
 			std::uint8_t materialClass = Extensions::kNoMaterialClass;  // a material contributor's class (Extensions::MaterialClassOf)
-			std::uint8_t port = 0;  // its material port's kind, 0 for Lighting
+			std::uint8_t port = 0;                                      // its material port's kind, 0 for Lighting
 			bool emptyOverlay = false;                                  // a Lighting material's SceneCapture::ShowsEmptyOverlay
-			std::uint32_t size = 0;  // bytes taken
+			std::uint32_t size = 0;                                     // bytes taken
 			std::array<std::byte, kMaxMaterialBytes> bytes{};
 			std::uint32_t textureCount = 0;
 			std::array<TextureField, kMaxTextureFields> textures{};
@@ -89,7 +89,7 @@ namespace SceneRenderer
 		struct HeldSnapshot
 		{
 			MaterialSnapshot snapshot;
-			std::uint64_t sequence = 0;  // taken before the read: the newer of two wins
+			std::uint64_t sequence = 0;                 // taken before the read: the newer of two wins
 			RE::BSShaderMaterial* reference = nullptr;  // one count, owned
 			// A writer may swap a texture out and free it before the scene work asks for its binding, so each view is referenced.
 			std::array<winrt::com_ptr<ID3D11ShaderResourceView>, kMaxTextureFields> views;
@@ -153,7 +153,7 @@ namespace SceneRenderer
 
 		enum class SnapshotChange : std::uint8_t
 		{
-			None,  // but for the reference count
+			None,        // but for the reference count
 			Transforms,  // only the bytes a frame patch owns (Extensions::DifferInFrameSpans): the texture-transform buffers at
 			// +0xc..+0x2c and the port's declared frame variables' spans
 			Fields,  // anything else

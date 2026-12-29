@@ -35,8 +35,8 @@ namespace SceneRenderer
 		{
 			std::vector<std::uint32_t> changed;  // by row: the last upload that changed it
 			std::uint64_t held = 0;              // rows the GPU's buffers have
-			std::uint64_t all = ~0ull;  // the last upload that may have changed any
-			std::uint64_t journal = 0;  // the content epoch the last upload saw, 0 for none
+			std::uint64_t all = ~0ull;           // the last upload that may have changed any
+			std::uint64_t journal = 0;           // the content epoch the last upload saw, 0 for none
 
 			bool Since(std::uint64_t a_first, std::uint64_t a_count, std::uint64_t a_upload) const;
 			void Mark(std::uint64_t a_first, std::uint64_t a_count, std::uint64_t a_upload);

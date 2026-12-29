@@ -168,7 +168,7 @@ namespace SceneRenderer::ScenePublish
 			bool geometry = false;
 			bool watched = false;
 		};
-		std::vector<Object> objects;  // depth first
+		std::vector<Object> objects;          // depth first
 		std::vector<const void*> references;  // sorted
 
 		AttachedObjects() = default;

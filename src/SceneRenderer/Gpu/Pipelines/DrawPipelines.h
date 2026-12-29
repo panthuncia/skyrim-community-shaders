@@ -203,7 +203,7 @@ namespace SceneRenderer
 		std::uint64_t pixelConstants[kConstantBufferRegisters];
 		std::uint32_t textures[kTextureRegisters];  // descriptor heap indices
 		std::uint32_t samplers[kSamplerRegisters];  // descriptor heap indices
-		std::uint32_t frameBlocks[kFrameBlocks];  // uniform buffer heap indices of face 0's table
+		std::uint32_t frameBlocks[kFrameBlocks];    // uniform buffer heap indices of face 0's table
 		RecordBacking backings[kRecordBackings];
 	};
 	static_assert(offsetof(DrawBindings, vertexConstants) == 0 && offsetof(DrawBindings, pixelConstants) == 112 && offsetof(DrawBindings, textures) == 224 &&
@@ -346,7 +346,7 @@ namespace SceneRenderer
 	{
 		struct Code
 		{
-			std::string name;  // as in pipelines.csv
+			std::string name;             // as in pipelines.csv
 			std::vector<std::byte> data;  // the pipeline's own VkPipelineCache data
 		};
 		struct Item

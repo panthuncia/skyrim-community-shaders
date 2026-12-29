@@ -16,10 +16,10 @@ namespace SceneRenderer
 	enum class FieldUse
 	{
 		Compared,   // equal by its own ==, and mixed into the remake key
-		Contents,  // a table behind a pointer, compared by value: a revision makes it anew, mostly with the same contents
+		Contents,   // a table behind a pointer, compared by value: a revision makes it anew, mostly with the same contents
 		Versioned,  // compared, but the key mixes the KeyOnly version that moves with it
-		KeyOnly,  // in the key alone: a new version with the same handles records the same
-		Implied,  // not compared, because a compared field implies it. The audit checks that
+		KeyOnly,    // in the key alone: a new version with the same handles records the same
+		Implied,    // not compared, because a compared field implies it. The audit checks that
 		Ignored
 	};
 

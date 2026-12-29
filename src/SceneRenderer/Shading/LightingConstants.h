@@ -40,7 +40,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kVSWindTimers = VSVariable("WindTimers");
 	inline constexpr std::uint32_t kVSTextureProj = VSVariable("TextureProj");          // ProjectedUV, per object
 	inline constexpr std::uint32_t kVSLeftEyeCenter = VSVariable("LeftEyeCenter");      // first PerMaterial VS variable
-	inline constexpr std::uint32_t kVSTexcoordOffset = VSVariable("TexcoordOffset");  // from the frame, because texture transforms patch the rows
+	inline constexpr std::uint32_t kVSTexcoordOffset = VSVariable("TexcoordOffset");    // from the frame, because texture transforms patch the rows
 	inline constexpr std::uint32_t kVSHighDetailRange = VSVariable("HighDetailRange");  // first PerTechnique VS variable
 	inline constexpr std::uint32_t kPSNumLights = PSVariable("NumLightNumShadowLight");
 	inline constexpr std::uint32_t kPSPointLightPosition = PSVariable("PointLightPosition");
@@ -53,7 +53,7 @@ namespace SceneRenderer
 	inline constexpr std::uint32_t kPSSSRParams = PSVariable("SSRParams");
 	inline constexpr std::uint32_t kPSFogColor = PSVariable("FogColor");          // first PerTechnique PS variable
 	inline constexpr std::uint32_t kPSLODTexParams = PSVariable("LODTexParams");  // first PerMaterial PS variable
-	inline constexpr std::uint32_t kPSIBLParams = PSVariable("IBLParams");  // read by no Lighting stage
+	inline constexpr std::uint32_t kPSIBLParams = PSVariable("IBLParams");        // read by no Lighting stage
 
 	constexpr std::uint64_t VariableBits(std::uint32_t a_first, std::uint32_t a_last)
 	{
@@ -172,7 +172,7 @@ namespace SceneRenderer
 	struct EmissiveUnits
 	{
 		const DCLF::Integrations::LinearLighting::WorkingSpace* space = nullptr;  // null while Linear Lighting is off. Never freed.
-		float scale = 1.0f;  // for a Lighting property's colour
+		float scale = 1.0f;                                                       // for a Lighting property's colour
 		bool operator==(const EmissiveUnits&) const = default;
 	};
 	/** @brief Any thread. */
@@ -199,7 +199,7 @@ namespace SceneRenderer
 		float emissiveMult = 0.0f;
 		float emissive[3]{};
 		const void* emissiveKey = nullptr;  // a key, since shared colours change in place
-		float portColour[4]{};  // from the property's port (MaterialPortContribution::colourOf)
+		float portColour[4]{};              // from the property's port (MaterialPortContribution::colourOf)
 		bool hasMaterial = false;
 		bool hasEmissive = false;
 		bool read = false;  // filled by ReadShadingInputs

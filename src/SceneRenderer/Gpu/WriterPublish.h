@@ -35,7 +35,7 @@ namespace SceneRenderer::WriterPublish
 	struct Target
 	{
 		const RE::BSGeometry* geometry = nullptr;
-		bool rows = true;  // false for a surface only (a skin slot FrameValues does not list)
+		bool rows = true;        // false for a surface only (a skin slot FrameValues does not list)
 		RE::FormID actorID = 0;  // the geometry's actor, 0 for none
 		// The skin the plan captured, to compare with the one the publish reads.
 		const void* skinPartition = nullptr;
@@ -78,7 +78,7 @@ namespace SceneRenderer::WriterPublish
 		ActorJob,  // the world pass job
 		Player3D,
 		Republish,  // at the sync point
-		Foreign  // another writer's update of the actor's 3D root, on its thread
+		Foreign     // another writer's update of the actor's 3D root, on its thread
 	};
 
 	/** @brief For Advanced Skin's wetness and Grass Collision's distances. */
@@ -104,16 +104,16 @@ namespace SceneRenderer::WriterPublish
 		float transform[28]{};
 		PlacementRows::Turn turn;  // under billboards. transform then holds the unturned values
 		bool moving = false;
-		bool drawnIsWorld = false;  // LOD: the draw's previous world is the current one
+		bool drawnIsWorld = false;    // LOD: the draw's previous world is the current one
 		std::uint32_t paletteAt = 0;  // in ActorRecord::palette
 		std::uint32_t paletteRows = 0;
 		const void* skinPartition = nullptr;  // when sampled, a key
-		std::uint32_t skinUnplanned = 0;  // publishes in a row that read another skin than the plan's
+		std::uint32_t skinUnplanned = 0;      // publishes in a row that read another skin than the plan's
 		std::shared_ptr<const BonePivots> pivots;
-		bool bonesStale = false;  // no palette: the skin is from the actor's earlier 3D, or has an unbound bone
+		bool bonesStale = false;              // no palette: the skin is from the actor's earlier 3D, or has an unbound bone
 		std::shared_ptr<const void> surface;  // the surface sampler's value, or null
-		bool rows = true;  // false for a surface only
-		const void* tintMaterial = nullptr;  // hair or skin tint, a key, or null
+		bool rows = true;                     // false for a surface only
+		const void* tintMaterial = nullptr;   // hair or skin tint, a key, or null
 		std::array<float, 3> tint{};
 	};
 
@@ -143,8 +143,8 @@ namespace SceneRenderer::WriterPublish
 		static constexpr auto kFamily = Simulation::Publication::Family::Actors;
 		using Actors = ankerl::unordered_dense::map<const void*, std::shared_ptr<const ActorRecord>>;
 		using Geometries = ankerl::unordered_dense::map<const RE::BSGeometry*, const void*>;
-		std::shared_ptr<const Actors> actors;  // as of the last seal
-		std::shared_ptr<const Actors> main;  // the main thread's records since then
+		std::shared_ptr<const Actors> actors;          // as of the last seal
+		std::shared_ptr<const Actors> main;            // the main thread's records since then
 		std::shared_ptr<const Geometries> geometries;  // to the actor
 
 		const ActorRecord* Record(const void* a_actor) const;
@@ -180,7 +180,7 @@ namespace SceneRenderer::WriterPublish
 		GrassBodies,
 		Wetness,
 		SkinSurfaces,  // Advanced Skin's resolve inputs
-		SkinOwners,  // Advanced Skin's owner revalidation
+		SkinOwners,    // Advanced Skin's owner revalidation
 		kCount
 	};
 

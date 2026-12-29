@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
 #include "SceneRenderer/Gpu/SceneWrites.h"
@@ -79,7 +78,7 @@ namespace SceneRenderer::ScenePublish
 		bool drawnIsWorld = false;
 		bool worldUpdated = false;
 		std::uint8_t unused[3]{};  // no padding, because the bytes up to here are hashed
-		std::uint64_t hash = 0;  // with the rows'
+		std::uint64_t hash = 0;    // with the rows'
 	};
 	static_assert(offsetof(PlacementWrite, unused) == 117 && sizeof(PlacementWrite) == 128);
 	/** @brief Which placement the lane has. Only its readers' copies hold the placement itself. */

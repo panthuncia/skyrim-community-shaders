@@ -264,12 +264,12 @@ namespace SceneRenderer::ScenePublish
 			std::uint64_t installs = 0;
 			ankerl::unordered_dense::set<const void*> changed;  // move keys of entries whose value changed since the last table
 			std::uint64_t number = 0;                           // the last table's
-			std::uint64_t placementWrites = 0;  // the last Placement::write
+			std::uint64_t placementWrites = 0;                  // the last Placement::write
 			std::shared_ptr<const SceneTable> newest;
 			ValueLane::Latest latest;
-			std::vector<const void*> written;  // what latest changed that other halves read, not composed yet
+			std::vector<const void*> written;                                  // what latest changed that other halves read, not composed yet
 			ankerl::unordered_dense::map<const void*, std::uint64_t> colours;  // Sky's, each with the order of its read
-			std::vector<const void*> placed;  // geometries whose values came since their sort place was looked for
+			std::vector<const void*> placed;                                   // geometries whose values came since their sort place was looked for
 		};
 		// Messages or values from the hooks wait.
 		std::atomic<bool> g_dirtyPending{ false };

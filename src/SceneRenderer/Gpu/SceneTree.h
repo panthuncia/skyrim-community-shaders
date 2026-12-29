@@ -59,7 +59,7 @@ namespace SceneRenderer::ScenePublish
 	struct TreeEntered
 	{
 		std::uint64_t version = 0;  // the first tree version that has them
-		std::uint64_t number = 0;  // the highest one, and whose hook sent it
+		std::uint64_t number = 0;   // the highest one, and whose hook sent it
 		std::uint32_t thread = 0;
 		void By(std::uint64_t a_number, std::uint32_t a_thread, std::uint64_t a_version)
 		{
@@ -284,8 +284,8 @@ namespace SceneRenderer::ScenePublish
 			std::uint8_t cullingMode = 0;
 			bool shape = false;
 			bool world = false;  // a named root (AddRoot)
-			bool gone = false;  // it left and no message can still bring it back, so its address may name another object
-			Owner former;  // without a parent: the owner it left with
+			bool gone = false;   // it left and no message can still bring it back, so its address may name another object
+			Owner former;        // without a parent: the owner it left with
 			bool Geometry() const { return (kind & SceneCapture::kKindGeometry) != 0; }
 		};
 		/** @brief A reference and what answers to it: the geometries and watched objects that have it or are below one that has. */
@@ -659,12 +659,12 @@ namespace SceneRenderer::ScenePublish
 			Ref ref{};
 			std::uint32_t carrierNext = kNoEntry, carrierBefore = kNoEntry;
 			const void* parent = nullptr;  // the newest Left's
-			std::uint64_t from = 0;  // and its number: that parent's links below it are over
-			std::uint64_t named = 0;  // the newest message that made it a parent, or whose child list ended its link
-			std::uint64_t out = 0;  // when it was taken apart
+			std::uint64_t from = 0;        // and its number: that parent's links below it are over
+			std::uint64_t named = 0;       // the newest message that made it a parent, or whose child list ended its link
+			std::uint64_t out = 0;         // when it was taken apart
 			TreeEntered entered;
 			bool ended = false;  // in the list
-			bool kept = false;  // in the list
+			bool kept = false;   // in the list
 			bool described = false;
 			bool held = false;
 		};
@@ -987,8 +987,8 @@ namespace SceneRenderer::ScenePublish
 		References references;
 		std::vector<Side> sides;           // by entry
 		std::vector<std::uint32_t> ended;  // had no parent when they were listed
-		std::vector<std::uint32_t> kept;  // taken apart. May list a slot twice, or one no longer kept
-		std::size_t keptLeft = 0;  // of kept, still to look at in this round
+		std::vector<std::uint32_t> kept;   // taken apart. May list a slot twice, or one no longer kept
+		std::size_t keptLeft = 0;          // of kept, still to look at in this round
 		std::size_t keptNow = 0;
 		std::size_t heldNow = 0;
 		std::uint64_t nextRound = 0;

@@ -1,6 +1,5 @@
 #pragma once
 
-
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -34,7 +33,7 @@ namespace SceneRenderer
 		std::array<float, 4> highDetailRange{};          // LodHighDetailRange (AE 390958), less the margin AE 470029 in z and w
 		ID3D11ShaderResourceView* shadowMask = nullptr;
 		std::uint32_t shadowMaskFilter = 0;  // t14's (iShadowMaskQuarter)
-		bool shadowMaskSized = false;  // the texture exists, so shadowMaskInverseSize is set
+		bool shadowMaskSized = false;        // the texture exists, so shadowMaskInverseSize is set
 		std::array<float, 2> shadowMaskInverseSize{};
 		bool fog = false;  // the scene graph's fog property (AE 107320)
 		float fogNear = 0.0f, fogFar = 0.0f, fogPower = 0.0f, fogClamp = 0.0f;
@@ -59,7 +58,7 @@ namespace SceneRenderer
 	{
 		bool loading = false;
 		bool interior = false;
-		double gameTime = 0.0;  // FrameSnapshot::gameTime of the snapshot being built
+		double gameTime = 0.0;                     // FrameSnapshot::gameTime of the snapshot being built
 		std::array<std::uint32_t, 4> decalBias{};  // per decal group, 0 unused
 		// [LightingShader] specular and envmap LOD fade thresholds.
 		float specularStart = 0.09f, specularEnd = 0.10f, envmapStart = 0.09f, envmapEnd = 0.10f;

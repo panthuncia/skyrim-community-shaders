@@ -119,7 +119,7 @@ namespace SceneRenderer
 		bool loaded = false;
 		PipelineManifestLines lines;
 		std::wstring suffix;  // after the backend in the file name
-		std::string label;  // for the log
+		std::string label;    // for the log
 		std::string (*makeVersion)();
 		std::string version;  // the file's first line
 	};

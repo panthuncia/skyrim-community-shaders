@@ -74,7 +74,7 @@ namespace SceneRenderer
 		// The nodes are almost always last frame's in the same order, so the last sort order is tried first.
 		using HiddenList = std::vector<std::pair<const RE::NiAVObject*, bool>>;
 		std::vector<const RE::NiAVObject*> sortedNodes;  // the last sort's input
-		std::vector<std::uint32_t> sortOrder;  // positions in it, sorted
+		std::vector<std::uint32_t> sortOrder;            // positions in it, sorted
 		HiddenList sortScratch;
 
 		void SortCullHidden(HiddenList& a_list)
@@ -114,15 +114,15 @@ namespace SceneRenderer
 		struct Subtree
 		{
 			const RE::NiAVObject* root = nullptr;  // dereferenced only on the game thread inside the frame
-			std::vector<SubtreeNode> nodes;  // an entry's index is stable until the next walk
+			std::vector<SubtreeNode> nodes;        // an entry's index is stable until the next walk
 			ankerl::unordered_dense::map<const RE::NiAVObject*, std::uint32_t> index;
 			std::shared_ptr<const std::vector<const RE::NiAVObject*>> geometry;  // sorted, a new list for each walk
-			std::vector<std::uint32_t> saved;  // entries whose culled bit was saved since the last culls
-			bool edited = false;  // an attach or detached key since the last walk
-			bool culled = false;  // the culls were seen for this root
-			std::uint64_t changes = 0;  // of bits or membership
+			std::vector<std::uint32_t> saved;                                    // entries whose culled bit was saved since the last culls
+			bool edited = false;                                                 // an attach or detached key since the last walk
+			bool culled = false;                                                 // the culls were seen for this root
+			std::uint64_t changes = 0;                                           // of bits or membership
 			std::uint64_t walks = 0;
-			std::uint64_t capturedChanges = ~0ull;  // changes as capturedBits was taken
+			std::uint64_t capturedChanges = ~0ull;                             // changes as capturedBits was taken
 			std::vector<std::pair<const RE::NiAVObject*, bool>> capturedBits;  // as the last capture listed them, in node order
 		} subtree;
 		std::uint64_t rootBitsSerial = 0;  // FrameGlobals::viewRootBits, with subtree

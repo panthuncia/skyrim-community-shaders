@@ -125,7 +125,7 @@ namespace SceneRenderer::Blend
 		enum class Pushed : std::uint8_t
 		{
 			Added,
-			Broke,  // a_jumps: the track starts again
+			Broke,     // a_jumps: the track starts again
 			Replaced,  // the same source time again: the newer value took its place
 		};
 		/**
