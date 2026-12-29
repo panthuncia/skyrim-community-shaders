@@ -15,23 +15,6 @@ namespace PostChain
 			ShaderBindings::Latch vignette;
 		};
 
-		/** @brief One build's latch region. */
-		class VignetteRun final : public Run
-		{
-		public:
-			explicit VignetteRun(LatchRegion<Vignette::VignetteCB> a_constants) :
-				constants(a_constants) {}
-
-			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
-			{
-				// The display size is this frame's, so it goes to the constants.
-				a_commit.Write(constants, static_cast<Vignette&>(a_feature).Constants(a_commit.DisplaySize()));
-			}
-
-		private:
-			LatchRegion<Vignette::VignetteCB> constants;
-		};
-
 		/** @brief The vignette draw. */
 		class VignetteEffect final : public Effect
 		{
@@ -51,7 +34,9 @@ namespace PostChain
 					.target = image,
 					.viewport = a_builder.FullViewport() });
 				a_builder.SetCurrent(image);
-				return std::make_shared<VignetteRun>(constants);
+				return MakeRun([constants](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+					a_commit.Write(constants, static_cast<Vignette&>(a_feature).Constants(a_commit.DisplaySize()));
+				});
 			}
 
 		private:

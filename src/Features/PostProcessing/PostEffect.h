@@ -483,6 +483,20 @@ namespace PostChain
 		virtual void Executed(PostProcessFeature& a_feature) { (void)a_feature; }
 	};
 
+	/** @brief A Run that only commits: a_commit(const CommitContext&, PostProcessFeature&). */
+	template <class Fn>
+	std::shared_ptr<Run> MakeRun(Fn a_commit)
+	{
+		struct CommitOnly final : Run
+		{
+			explicit CommitOnly(Fn a_fn) :
+				commit(std::move(a_fn)) {}
+			void Commit(const CommitContext& a_context, PostProcessFeature& a_feature) override { commit(a_context, a_feature); }
+			Fn commit;
+		};
+		return std::make_shared<CommitOnly>(std::move(a_commit));
+	}
+
 	/**
 	* @brief All an effect's Programs and BuildRun get of the revision: the words Key and Update appended for it. Both get the same words,
 	* and neither gets the sub-feature, whose settings may be newer.

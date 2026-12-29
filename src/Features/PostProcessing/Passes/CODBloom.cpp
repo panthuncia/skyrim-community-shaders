@@ -24,22 +24,6 @@ namespace PostChain
 			ShaderBindings::Latch bloom;
 		};
 
-		/** @brief One build's constants: [0] is the threshold's, [i] the upsample into mip i, for the mips it was built with. */
-		class CODBloomRun final : public Run
-		{
-		public:
-			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
-			{
-				const auto& bloom = static_cast<CODBloom&>(a_feature);
-				a_commit.Write(constants[0], bloom.Constants(0, builtMips));
-				for (int i = builtMips - 2; i >= 1; --i)
-					a_commit.Write(constants[static_cast<std::size_t>(i)], bloom.Constants(i, builtMips));
-			}
-
-			std::array<LatchRegion<CODBloom::BloomCB>, kMips> constants{};
-			int builtMips = static_cast<int>(kMips);
-		};
-
 		/**
 		* @brief Threshold into mip 0, downsamples, then upsamples back to mip 1 by blending. Mip 1 is published.
 		* A reused recording would freeze a blend factor, so the shader returns CurrentMipMult in alpha,
@@ -87,8 +71,8 @@ namespace PostChain
 				auto [threshold, downsampleFirst, downsample, upsample] = LoadPrograms(a_builder);
 				auto image = a_builder.CreateMipChain("PostProcessing::CODBloom::Bloom", format, D3D11_BIND_RENDER_TARGET, chainMips);
 
-				auto run = std::make_shared<CODBloomRun>();
-				auto& constants = run->constants;
+				// [0] is the threshold's, [i] the upsample into mip i.
+				std::array<LatchRegion<CODBloom::BloomCB>, kMips> constants{};
 				const auto linear = Bind::Sampler(ShaderBindings::SamplerPreset::LinearBorder);
 				constants[0] = a_builder.Latch<CODBloom::BloomCB>();
 				a_builder.Draw({ .name = "threshold",
@@ -115,8 +99,12 @@ namespace PostChain
 				}
 
 				a_builder.Publish(Published::kBloomOutput, image.Mip(1));
-				run->builtMips = mips;
-				return run;
+				return MakeRun([constants, mips](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+					const auto& bloom = static_cast<CODBloom&>(a_feature);
+					a_commit.Write(constants[0], bloom.Constants(0, mips));
+					for (int i = mips - 2; i >= 1; --i)
+						a_commit.Write(constants[static_cast<std::size_t>(i)], bloom.Constants(i, mips));
+				});
 			}
 
 		private:

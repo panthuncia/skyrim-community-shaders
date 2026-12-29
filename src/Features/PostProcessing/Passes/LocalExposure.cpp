@@ -60,23 +60,6 @@ namespace PostChain
 			return desc;
 		}
 
-		/** @brief One build's latch region and the sizes its constants take. */
-		class LocalExposureRun final : public Run
-		{
-		public:
-			LocalExposureRun(LatchRegion<LocalExposure::LocalExposureCB> a_constants, const Sizes& a_sizes) :
-				constants(a_constants), sizes(a_sizes) {}
-
-			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
-			{
-				a_commit.Write(constants, static_cast<LocalExposure&>(a_feature).Constants(sizes.width, sizes.height, sizes.blurWidth, sizes.blurHeight));
-			}
-
-		private:
-			LatchRegion<LocalExposure::LocalExposureCB> constants;
-			Sizes sizes;
-		};
-
 		/**
 		* @brief Each pyramid level is its own texture the size of that mip, so every pass reads
 		* and writes whole textures. The levels and blurs are the build's transients, aliased with the chain's other images: each frame
@@ -166,7 +149,9 @@ namespace PostChain
 				a_builder.Publish(Published::kLuminanceGrid, ImageOf(*grid, kGridFormat));
 				a_builder.Publish(Published::kBlurredLuminance, blurred);
 				a_builder.PublishLatch(Published::kLocalExposureConstants, constants);
-				return std::make_shared<LocalExposureRun>(constants, sizes);
+				return MakeRun([constants, sizes](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+					a_commit.Write(constants, static_cast<LocalExposure&>(a_feature).Constants(sizes.width, sizes.height, sizes.blurWidth, sizes.blurHeight));
+				});
 			}
 
 		private:

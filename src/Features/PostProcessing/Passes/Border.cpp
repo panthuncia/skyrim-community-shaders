@@ -24,34 +24,6 @@ namespace PostChain
 			ShaderBindings::Latch border;
 		};
 
-		/** @brief One build's latch regions, and the motion clear's gate entry. */
-		class BorderRun final : public Run
-		{
-		public:
-			BorderRun(LatchRegion<Border::BorderCB> a_constants, LatchRegion<Border::BorderCB> a_clear, GateEntry a_clearGate, FrameAnchors::Texture a_motion) :
-				constants(a_constants), clear(a_clear), clearGate(a_clearGate), motion(std::move(a_motion)) {}
-
-			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
-			{
-				// The shader skips pixels past the display size.
-				const auto& border = static_cast<Border&>(a_feature);
-				a_commit.Write(constants, border.Constants(a_commit.DisplaySize()));
-				if (!globals::features::upscaling.IsFrameGenerationActive())
-					return;
-				const auto width = motion.Width();
-				const auto height = motion.Height();
-				if (!width || !height)
-					return;
-				a_commit.Write(clear, border.Constants({ static_cast<float>(width), static_cast<float>(height) }));
-				a_commit.Open(clearGate, (width + 7) >> 3, (height + 7) >> 3);
-			}
-
-		private:
-			LatchRegion<Border::BorderCB> constants, clear;
-			GateEntry clearGate;
-			FrameAnchors::Texture motion;
-		};
-
 		/** @brief The border draw. It also zeroes the motion vectors under the border, for frame generation. */
 		class BorderEffect final : public Effect
 		{
@@ -89,7 +61,18 @@ namespace PostChain
 					.program = LoadClear(a_builder),
 					.bindings = { Bind::Srv(a_inputs.depth), Bind::Uav(motion), Bind::Latch(clear) },
 					.gate = clearGate });
-				return std::make_shared<BorderRun>(constants, clear, clearGate, motion);
+				return MakeRun([constants, clear, clearGate, motion = motion](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+					// The shader skips pixels past the display size.
+					const auto& border = static_cast<Border&>(a_feature);
+					a_commit.Write(constants, border.Constants(a_commit.DisplaySize()));
+					if (!globals::features::upscaling.IsFrameGenerationActive())
+						return;
+					const auto width = motion.Width(), height = motion.Height();
+					if (!width || !height)
+						return;
+					a_commit.Write(clear, border.Constants({ static_cast<float>(width), static_cast<float>(height) }));
+					a_commit.Open(clearGate, (width + 7) >> 3, (height + 7) >> 3);
+				});
 			}
 
 		private:

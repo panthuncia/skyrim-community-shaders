@@ -37,27 +37,6 @@ namespace PostChain
 			return desc;
 		}
 
-		/** @brief One build's latch regions and the size its constants take. */
-		class MotionBlurRun final : public Run
-		{
-		public:
-			MotionBlurRun(LatchRegion<MotionBlur::ReductionPassConstantBuffer> a_reduction, LatchRegion<MotionBlur::MotionBlurConstantBuffer> a_blur, float2 a_size) :
-				reduction(a_reduction), blur(a_blur), size(a_size) {}
-
-			void Commit(const CommitContext& a_commit, PostProcessFeature& a_feature) override
-			{
-				// The target resolution is the full texture size.
-				const auto constants = static_cast<MotionBlur&>(a_feature).Constants(size);
-				a_commit.Write(reduction, constants.reduction);
-				a_commit.Write(blur, constants.blur);
-			}
-
-		private:
-			LatchRegion<MotionBlur::ReductionPassConstantBuffer> reduction;
-			LatchRegion<MotionBlur::MotionBlurConstantBuffer> blur;
-			float2 size;
-		};
-
 		/**
 		* @brief Velocity reductions into a 20 x 20 grid, its neighbour max, then the blur.
 		* The horizontal grid is declared on the display size.
@@ -125,7 +104,11 @@ namespace PostChain
 						Bind::Sampler(ShaderBindings::SamplerPreset::LinearClamp), Bind::Sampler(ShaderBindings::SamplerPreset::PointClamp), Bind::Latch(blur) },
 					.groups = { (width + 7) >> 3, (height + 7) >> 3, 1 } });
 				a_builder.SetCurrent(image);
-				return std::make_shared<MotionBlurRun>(reduction, blur, float2(static_cast<float>(width), static_cast<float>(height)));
+				return MakeRun([reduction, blur, size = float2(static_cast<float>(width), static_cast<float>(height))](const CommitContext& a_commit, PostProcessFeature& a_feature) {
+					const auto constants = static_cast<MotionBlur&>(a_feature).Constants(size);
+					a_commit.Write(reduction, constants.reduction);
+					a_commit.Write(blur, constants.blur);
+				});
 			}
 
 		private:

@@ -90,13 +90,6 @@ namespace PostChain
 			return a_data;
 		}
 
-		/** @brief A build made while a debug switch is on: it has no passes, so it commits nothing. */
-		class NoFlareRun final : public Run
-		{
-		public:
-			void Commit(const CommitContext&, PostProcessFeature&) override {}
-		};
-
 		/** @brief One build's latch regions, sizes and kernels. A new build bakes its kernels again. */
 		class LensFlareRun final : public Run
 		{
@@ -231,7 +224,7 @@ namespace PostChain
 			{
 				// A debug switch builds no passes and publishes nothing.
 				if (a_inputs.observed[0])
-					return std::make_shared<NoFlareRun>();
+					return MakeRun([](const CommitContext&, PostProcessFeature&) {});
 				auto run = std::make_shared<LensFlareRun>();
 				run->shape = ShapeFor(a_inputs);
 				const auto& shape = run->shape;
