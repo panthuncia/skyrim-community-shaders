@@ -5,7 +5,7 @@
 #include "RenderGraph/Frame/SizeHistory.h"
 #include "Utils/Game.h"
 
-// The value types of kTable's rows. The generic functions are instantiated for each.
+// The value types of kTable's rows, for the templates' instantiation.
 #define CS_FRAME_VARIABLE_TYPES(X)                \
 	X(Extent2D)                                   \
 	X(Extent3D)                                   \
@@ -45,18 +45,16 @@ namespace RenderGraph::Frame::Vars
 		using org::services::Variable;
 		using org::services::VariableSnapshot;
 
-		// Events after this many log one line in kVariableLogEvery.
 		constexpr std::uint64_t kVariableLoggedFirst = 64;
 		constexpr std::uint64_t kVariableLogEvery = 100;
 
-		/** @brief One variable's events, for the census and the rate limit. */
 		struct VariableEventCounts
 		{
 			std::uint64_t window = 0;
 			std::uint64_t session = 0;
 		};
 
-		/** @brief A CS::Setting's variable and the name it was declared with. */
+		/** @brief A CS::Setting's variable. */
 		struct SettingVariable
 		{
 			Variable<Lane::SettingValue> variable;
@@ -64,10 +62,9 @@ namespace RenderGraph::Frame::Vars
 			std::uint64_t counter = 0;  // for a setting too big to carry
 		};
 
-		/** @brief A row's listener. It reads the row from the snapshot adopted before (null at the first) and the one adopted now. */
+		/** @brief a_before is null at the first adoption. */
 		using RowListener = std::function<void(const VariableSnapshot* a_before, const VariableSnapshot& a_now)>;
 
-		/** @brief A setting's listener, with the size of the value it takes. */
 		struct SettingListener
 		{
 			std::size_t size = 0;
@@ -81,7 +78,7 @@ namespace RenderGraph::Frame::Vars
 		}
 		constexpr auto kRowSizes = RowSizes(std::make_index_sequence<kTableSize>{});
 
-		/** @brief The derived rows (kTable's derived flag) for a display size and the upscaler options. */
+		/** @brief The rows derived from the display size and the upscaler options. */
 		struct DerivedRows
 		{
 			Upscaler method = Upscaler::None;
@@ -109,7 +106,7 @@ namespace RenderGraph::Frame::Vars
 			return a_values.Get(Variable<T>{ a_variable.index });
 		}
 
-		/** @brief Records a derived size row's change as Set does for a written one. Runs where the lane takes its values. */
+		/** @brief Notes a derived size's change, as Set does for a written one. */
 		template <class T>
 		T NoteDerived(Var<T> a_variable, const T& a_value)
 		{
@@ -131,26 +128,20 @@ namespace RenderGraph::Frame::Vars
 			std::mutex eventsMutex;
 			std::map<std::string, VariableEventCounts, std::less<>> events;
 
-			// Serial bumps and the settings' variables, declared on first use.
 			std::mutex serialMutex;
-			std::map<std::uint32_t, SettingVariable> settings;
+			std::map<std::uint32_t, SettingVariable> settings;         // declared on first use
 			std::map<std::uint32_t, std::uint32_t> settingIdsByIndex;  // a setting variable's index to its setting id
 
 			std::mutex listenersMutex;
 			std::array<std::vector<RowListener>, kTableSize> rowListeners;
 			std::map<std::uint32_t, std::vector<SettingListener>> settingListeners;  // by setting id
 
-			// Render thread.
-			std::shared_ptr<const VariableSnapshot> adopted;
+			std::shared_ptr<const VariableSnapshot> adopted;  // render thread
 
 			FrameVariables() { DeclareRows(std::make_index_sequence<kTableSize>{}); }
 
 		private:
-			/**
-			* @brief Declares the derived row at a_index from the rows before it. The method and the render size follow the
-			* upscaler options and the display size of the snapshot being taken, so one revision always carries all of them from
-			* the same settings.
-			*/
+			/** @brief Declares a derived row from the rows of the snapshot being taken, so a revision carries all of them from the same settings. */
 			std::uint32_t DeclareDerived(std::uint32_t a_index)
 			{
 				const auto display = DisplaySize().index, options = UpscalerOptionsVar().index;
@@ -187,7 +178,7 @@ namespace RenderGraph::Frame::Vars
 				(DeclareRow<I>(), ...);
 			}
 
-			/** @brief Declares row I at T{}. Its index in the set must be I. */
+			/** @brief Declares row I, whose index in the set must be I. */
 			template <std::size_t I>
 			void DeclareRow()
 			{
@@ -206,7 +197,7 @@ namespace RenderGraph::Frame::Vars
 			return *variables;
 		}
 
-		/** @brief The set's handle of a row. A variable with no row is fatal. */
+		/** @brief The set's handle of a row. */
 		template <class T>
 		Variable<T> RowOf(Var<T> a_variable)
 		{
@@ -215,7 +206,6 @@ namespace RenderGraph::Frame::Vars
 			return { a_variable.index };
 		}
 
-		/** @brief Counts an event and logs it, the first ones and then one in kVariableLogEvery. */
 		template <class Describe>
 		void NoteVariableEvent(std::string_view a_name, Describe&& a_describe, std::string_view a_writer)
 		{
@@ -281,7 +271,7 @@ namespace RenderGraph::Frame::Vars
 	T Written(Var<T> a_variable)
 	{
 		auto& set = FrameVariableSet().set;
-		// A derived row's set value is the one the last revision took. From the newest writes it is derived here.
+		// The set holds the last revision's value of a derived row, so derive it from the newest writes.
 		if constexpr (std::is_same_v<T, Upscaler> || std::is_same_v<T, Extent2D>) {
 			if (a_variable.index < kTableSize && kRowDerived[a_variable.index]) {
 				const auto rows = DeriveRows(set.Get(RowOf(DisplaySize())), set.Get(RowOf(UpscalerOptionsVar())));
@@ -305,7 +295,6 @@ namespace RenderGraph::Frame::Vars
 	template <class T>
 	const T& Adopted(Var<T> a_variable)
 	{
-		// Every row is declared with T{}.
 		static const T s_initial{};
 		const auto variable = RowOf(a_variable);
 		const auto& adopted = FrameVariableSet().adopted;
@@ -350,7 +339,7 @@ namespace RenderGraph::Frame::Vars
 		{
 			Lane::SettingValue value;
 			if (a_size > Lane::SettingValue::kCapacity || (!a_bytes && a_size)) {
-				// The value cannot travel with the revision. The event still does.
+				// Too big to travel with the revision. The event still does.
 				value.size = Lane::SettingValue::kTooBig;
 				const std::uint64_t counter = a_variable ? ++a_variable->counter : 0;
 				std::memcpy(value.bytes.data(), &counter, sizeof(counter));
@@ -362,14 +351,14 @@ namespace RenderGraph::Frame::Vars
 			return value;
 		}
 
-		/** @brief The setting's variable, declared with a_initial when it has none. Under serialMutex. */
+		/** @brief The setting's variable, declared with a_initial on first use. Under serialMutex. */
 		SettingVariable& SettingVariableOf(std::uint32_t a_settingId, std::string_view a_name, const Lane::SettingValue& a_initial)
 		{
 			auto& variables = FrameVariableSet();
 			auto it = variables.settings.find(a_settingId);
 			if (it == variables.settings.end()) {
 				std::string name = fmt::format("Setting.{}", a_name);
-				// Another setting with this name keeps its variable. This one is told apart by its id.
+				// Another setting has the name already.
 				if (variables.set.Find(name) != org::services::kNoVariable)
 					name = fmt::format("Setting.{}#{}", a_name, a_settingId);
 				it = variables.settings.emplace(a_settingId, SettingVariable{ variables.set.Declare(name, a_initial), name }).first;
@@ -378,11 +367,10 @@ namespace RenderGraph::Frame::Vars
 			return it->second;
 		}
 
-		/** @brief Publishes a setting variable's adopted value to its setting, and runs its listeners when the value changed. */
+		/** @brief Publishes an adopted value to its setting, and runs the listeners when it changed. */
 		void AdoptSetting(std::uint32_t a_settingId, const Lane::SettingValue& a_value, const std::vector<SettingListener>* a_listeners)
 		{
-			// A value too big to carry has no adopted copy.
-			if (a_value.size == Lane::SettingValue::kTooBig)
+			if (a_value.size == Lane::SettingValue::kTooBig)  // it has no adopted copy
 				return;
 			std::array<std::byte, Lane::SettingValue::kCapacity> before{};
 			if (!CS::SettingRegistry::PublishAdopted(a_settingId, a_value.bytes.data(), a_value.size, before.data()))
@@ -409,7 +397,7 @@ namespace RenderGraph::Frame::Vars
 			const bool known = existing != variables.settings.end();
 			auto value = MakeSettingValue(known ? &existing->second : nullptr, a_bytes, a_size);
 			auto& setting = SettingVariableOf(a_settingId, a_name, value);
-			// A new variable holds this value already. The raise still counts as its event.
+			// A new variable holds the value already, which still counts as its event.
 			changed = variables.set.Set(setting.variable, value) || !known;
 			name = setting.name;
 		}
@@ -438,14 +426,13 @@ namespace RenderGraph::Frame::Vars
 
 		bool ConstantsOnly(std::uint32_t a_index)
 		{
-			// The rows declared with sizes false. A derived variable of one is refused by the set unless it is constants only too,
-			// and none is declared.
+			// No derived variable is constants-only.
 			return a_index < kTableSize && !kRowSizes[a_index];
 		}
 
 		const std::shared_ptr<const VariableSnapshot>& Adopted()
 		{
-			// The render thread adopts it at a frame's start. A pass recorded on a late recording worker reads its run instead.
+			// A pass recorded on a late recording worker reads its run's snapshot instead.
 			if (org::runtime::OnLateRecordingWorker()) [[unlikely]]
 				org::runtime::NoteOnLateRecordingWorker("Vars::Lane::Adopted()");
 			return FrameVariableSet().adopted;
@@ -485,7 +472,7 @@ namespace RenderGraph::Frame::Vars
 						listener(before.get(), now);
 					continue;
 				}
-				// Past the rows: the settings' variables, and variables derived from them, which nothing listens to.
+				// Variables derived from settings have no listener.
 				const auto id = settingIds.find(index);
 				if (id == settingIds.end())
 					continue;
@@ -540,10 +527,9 @@ namespace RenderGraph::Frame::Vars
 		{
 			if (a_older)
 				return a_newer.ChangedSince(*a_older);
-			// A variable's first serial is 1, so a higher one was written.
 			std::vector<org::services::VariableIndex> changed;
 			for (org::services::VariableIndex i = 0; i < a_newer.Size(); ++i)
-				if (a_newer.Serial(i) > 1)
+				if (a_newer.Serial(i) > 1)  // the first serial is 1
 					changed.push_back(i);
 			return changed;
 		}
