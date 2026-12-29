@@ -1,5 +1,4 @@
-// What the scene's buffer set must hold for a revision made now, computed on the snapshot builder.
-// A set is sealed only once it holds every requirement, so a shape made from it never indexes past a buffer.
+// What the scene's buffer set must hold before a revision is sealed, so its shapes never index past a buffer. Snapshot builder.
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/FrameRowSets.h"
@@ -19,7 +18,7 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		/** @brief The device's largest sequence count for one indirect draw, or 0 if unknown. */
+		/** @brief For one indirect draw. 0 if unknown. */
 		std::uint32_t DeviceMaxSequences()
 		{
 			static const std::uint32_t max = [] {
@@ -33,7 +32,7 @@ namespace SceneRenderer
 			return max;
 		}
 
-		/** @brief Fatal. Draws are not split across calls yet, so a range over the limit cannot be drawn. */
+		/** @brief Draws are not split across calls, so a range over the limit cannot be drawn. */
 		[[noreturn]] void SequenceLimitFailure(const char* a_what, std::uint32_t a_draws, std::uint32_t a_limit)
 		{
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} needs {} draws in one indirect draw, over the limit of {}", a_what, a_draws, a_limit));
@@ -46,17 +45,14 @@ namespace SceneRenderer
 				SequenceLimitFailure(a_what, a_draws, device);
 		}
 
-		/**
-		 * @brief Fit each pipeline slot's capacity and sum the terrain and deferred ranges and the forward family's draws from them. Returns the main total.
-		 * The routing must match how BuildDrawsCS routes objects by key.
-		 */
+		/** @brief Returns the main total. The routing must match how BuildDrawsCS routes objects by key. */
 		std::uint64_t GrowSlotRanges(MainLayout& a_layout, MainLayoutWindows& a_windows, const DrawBoundStore& a_bound, const SceneTables& a_tables,
 			org::services::ShrinkWindow::Clock::time_point a_now)
 		{
 			const auto& shrink = PooledBackings::Shrink();
 			constexpr auto kSlotGrowth = org::services::GrowthPolicy::Doubling();
 			const auto slots = static_cast<std::uint32_t>(a_tables.pipelines.size());
-			// Resize both ways, because the table shrinks when its top slots go.
+			// Both ways, since the table shrinks when its top slots go.
 			if (a_layout.slotCapacity.size() != slots) {
 				a_layout.slotCapacity.resize(slots, 0u);
 				++a_layout.slotsLayout;
@@ -73,7 +69,7 @@ namespace SceneRenderer
 				if (RasterDecalGroup(flags) || refraction) {
 					if (refraction && !RasterDecalGroup(flags))
 						refractionDraws += draws;
-					// These keys take no room here. The slot may have held a key that did.
+					// The slot may have held a key that took room here.
 					if (std::exchange(capacity, 0u)) {
 						a_windows.slots[p] = {};
 						++a_layout.slotsLayout;
@@ -82,7 +78,7 @@ namespace SceneRenderer
 				}
 				if (org::services::FitCapacity(capacity, a_windows.slots[p], std::min(draws, 1u << 30), kSlotGrowth, shrink, a_now))
 					++a_layout.slotsLayout;
-				// A deferred family's key takes room in each deferred range it draws in, and none in the main range.
+				// It takes room in each deferred range it draws in, and none in the main range.
 				if (Extensions::FamilyRules(flags).deferredRanges) {
 					const auto deferredDraws = Extensions::DeferredDrawsOf(a_tables.pipelines[p]);
 					for (std::uint32_t r = 0; r < kDeferredRanges; ++r)
@@ -110,10 +106,10 @@ namespace SceneRenderer
 		auto& buffers = SceneBufferSet::Get();
 		const auto& inputs = producer.inputs;
 		auto& s = a_scene;
-		// Per-object buffers. The payload's own parts are held by the payload, not by this set.
+		// The payload holds its own parts.
 		UnitGroup objects;
 		objects.Add(s.visibilityObjectReported);
-		// The frame values' per-object rows. Their producer sends only rows below the adopted version and holds the rest back.
+		// The producer sends only rows below the adopted version.
 		using FV = FrameValueBuffer;
 		objects.Add(s.frameValues[std::size_t(FV::Placements)]).Add(s.frameValues[std::size_t(FV::PlacementsLate)]).Add(s.frameValues[std::size_t(FV::Shading)]);
 		if (inputs.main)
@@ -125,12 +121,11 @@ namespace SceneRenderer
 		if (inputs.shadow)
 			objects.Add(inputs.shadow->visibility).Add(inputs.shadow->casterFirsts);
 		objects.Require(a_build, a_tables.objects.size());
-		// The palettes: each bone block's current half, then its previous half (PaletteRowsOf).
+		// Each bone block's current half, then its previous half (PaletteRowsOf).
 		UnitGroup palettes;
 		palettes.Add(s.frameValues[std::size_t(FV::Palettes)]).Add(s.frameValues[std::size_t(FV::PalettesLate)]);
 		palettes.Require(a_build, 2ull * a_tables.BoneCapacity());
 		Extensions::RequireSceneResources(a_build, a_tables, s.sceneResources, inputs.resourceInputs);
-		// The registered frame row sets. Their producers send only rows below the adopted version.
 		{
 			const auto pools = Extensions::RegisteredRowSets();
 			for (std::size_t i = 0; i < pools.size() && i < s.framePools.size(); ++i) {
@@ -143,7 +138,7 @@ namespace SceneRenderer
 		}
 		if (s.visibilityRootReported)
 			buffers.Require(a_build, s.visibilityRootReported, Extensions::TableFamilyRows(a_tables.families, Extensions::RootStatesFamily()));
-		// Size the event list to the most a frame wanted, because dropped roots append again.
+		// The most a frame wanted, since dropped roots append again.
 		if (s.visibilityEvents && s.visibilityReadback)
 			buffers.Require(a_build, s.visibilityEvents, s.visibilityReadback->list->Wanted());
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
@@ -173,17 +168,15 @@ namespace SceneRenderer
 		auto& windows = producer.mainWindows;
 		if (!std::exchange(producer.mainLayoutMade, true))
 			layout = InitialMainLayout();
-		// Capacities grow past the need and shrink after the scene has asked for much less for a while.
 		const auto& shrink = PooledBackings::Shrink();
 		const auto now = org::services::ShrinkWindow::Clock::now();
-		// Grow Z-prepass buckets in powers of two, so the recorded plain draws change only when they grow.
+		// In powers of two, so the recorded plain draws change only when the buckets grow.
 		const auto slots = static_cast<std::uint32_t>(tables.pipelines.size());
 		bool moved = layout.zBucketCapacity.size() != slots;
 		if (moved)
 			layout.zBucketCapacity.resize(slots, 0u);
 		windows.zBuckets.resize(slots);
 		for (std::uint32_t p = 0; p < slots; ++p) {
-			// Keys outside the depth segment draw only in the forward epoch and have no Z-prepass pipeline.
 			if (!Extensions::FamilyRules(tables.pipelines[p].rasterFlags).depthSegment) {
 				// The slot may have held a key that had a bucket.
 				if (std::exchange(layout.zBucketCapacity[p], 0u)) {
@@ -207,7 +200,7 @@ namespace SceneRenderer
 		} else if (!layout.zBucketFirst.empty()) {
 			draws = std::max(draws, layout.zBucketFirst.back() + layout.zBucketCapacity.back());
 		}
-		// Each terrain group 1 bucket has an equal twin for its near blocks.
+		// Each terrain group 1 bucket has a twin for its near blocks.
 		std::uint64_t terrainTwins = 0, terrainSlots = 0;
 		for (std::uint32_t p = 0; p < slots; ++p)
 			if (RasterTerrainGroup(tables.pipelines[p].rasterFlags) == 1) {
@@ -233,7 +226,7 @@ namespace SceneRenderer
 		if (drawsMoved || decalsMoved)
 			logger::info("[DCLF] main sequences: {} draws and {} per decal group {} to {} and {}", oldDraws, oldDecals,
 				layout.sequenceDraws < oldDraws || layout.sequenceDecals < oldDecals ? "resized" : "grown", layout.sequenceDraws, layout.sequenceDecals);
-		// Must run before the sequences are required, because it sets the decal sub-range count.
+		// First, since it sets the decal sub-range count.
 		RequireMainClasses(a_build, r, a_make);
 		buffers.Require(a_build, r.sequences, SequenceSlots(layout.sequenceDraws, layout.sequenceDecals, layout.decalRanges));
 	}
@@ -243,7 +236,7 @@ namespace SceneRenderer
 		auto& layout = producer.mainLayout;
 		auto plan = std::make_shared<PlainBucketPlan>();
 		PlanPlainBuckets(layout, a_make.lookups, a_make.tables, a_make.indirect, *plan);
-		// Doubling keeps a new decal bucket from resizing the decal region every time.
+		// Doubling, so a new decal bucket does not resize the decal region every time.
 		const std::uint32_t oldRanges = layout.decalRanges;
 		if (org::services::FitCapacity(layout.decalRanges, producer.mainWindows.decalRanges, plan->decalRanges, org::services::GrowthPolicy::Doubling(kDecalGroups),
 				PooledBackings::Shrink()))
@@ -258,7 +251,7 @@ namespace SceneRenderer
 	void ShadowEngine::RequireShadowSequences(ImplProducer& a_producer, GrowthBuild& a_build)
 	{
 		const auto& producer = a_producer.producer;
-		// A view draws in one mode, so size for the mode that casts the most.
+		// A view draws in one mode.
 		std::uint64_t casting = 0;
 		for (const auto& keys : producer.drawBound.modeKeyDraws) {
 			std::uint64_t mode = 0;
@@ -268,7 +261,7 @@ namespace SceneRenderer
 		}
 		const auto draws = static_cast<std::uint32_t>(std::min<std::uint64_t>(casting, UINT32_MAX));
 		CheckSequenceLimits("a shadow view", draws);
-		// Every slot holds the full casting bound, so a view's claims always fit whichever slot it draws in.
+		// Every slot holds the full casting bound, so a view fits whichever slot it draws in.
 		UnitGroup slots;
 		if (const auto& slotBuffers = producer.inputs.shadowSlots)
 			for (const auto& args : slotBuffers->drawArgs)
@@ -290,7 +283,7 @@ namespace SceneRenderer
 		const std::uint32_t slots = kFirstShadowViewSlot + a_views;
 		const bool newSlots = slots > layout.viewSlots;
 		if (newSlots) {
-			// Exact, not doubled, because placements are set up once. The render thread makes the buffers below.
+			// Not doubled, since placements are set up once.
 			layout.viewSlots = slots;
 			logger::info("[DCLF] shadow view slots: {} grown to {}", latches.shadow.viewSlots, layout.viewSlots);
 		}
@@ -298,7 +291,7 @@ namespace SceneRenderer
 			layout.keySlots = org::services::GrowthPolicy::Doubling().NextAs(layout.keySlots, a_keys);
 			logger::info("[DCLF] shadow key slots: {} grown to {}", latches.shadow.keySlots, layout.keySlots);
 		}
-		// Every epoch rewrites the view blocks whole, so they need no fill.
+		// Every epoch rewrites them whole, so they need no fill.
 		buffers.Require(a_build, a_shadow.viewBlocks.buffer, layout.viewSlots);
 		UnitGroup counts;
 		if (const auto& slotBuffers = producer.inputs.shadowSlots)
@@ -315,9 +308,8 @@ namespace SceneRenderer
 		}
 		if (layout == latches.shadow)
 			return;
-		// A new layout gets a new block at the next seal. Frames in flight keep the old one.
 		latches.shadow = layout;
-		// The render thread makes the slot buffers and rebuilds the graph. No revision is sealed until that build.
+		// No revision is sealed until the render thread has made the slot buffers and rebuilt the graph.
 		if (newSlots) {
 			std::uint64_t draws = 64;
 			if (const auto& slotBuffers = producer.inputs.shadowSlots)
@@ -341,11 +333,9 @@ namespace SceneRenderer
 			layout.slots = org::services::GrowthPolicy::Doubling().NextAs(layout.slots, a_slots);
 		if (a_buckets > layout.buckets)
 			layout.buckets = org::services::GrowthPolicy::Doubling().NextAs(layout.buckets, a_buckets);
-		// The same lights as the main latch holds.
 		if (TakesShadowVolumes(traits))
 			layout.shadowVolumes = std::max(layout.shadowVolumes, producer.latches.main.shadowVolumes);
 		if (!(layout == producer.latches.views[v])) {
-			// A new layout gets a new block at the next seal. Frames in flight keep the old one.
 			producer.latches.views[v] = layout;
 			logger::info("[DCLF] {} latch: {} pipeline slots, {} buckets", traits.name, layout.slots, layout.buckets);
 		}
@@ -359,10 +349,10 @@ namespace SceneRenderer
 		const auto& handles = producer.latchHandles;
 		if (!handles)
 			return;
-		// The layout key gives a new layout a new block, so a frame in flight never reads a block laid out anew.
+		// A new layout gets a new block, so a frame in flight never reads one laid out anew.
 		if (latches.mainLaidOut)
 			SceneBufferSet::Require(a_build, handles.main, latches.main.Bytes(), LatchLayoutKey(latches.main));
-		// The zeros block is shared by every frame slot and zeroed once when made.
+		// Shared by every frame slot and zeroed once.
 		if (latches.shadowLaidOut) {
 			SceneBufferSet::Require(a_build, handles.shadow, latches.shadow.Bytes(), LatchLayoutKey(latches.shadow));
 			SceneBufferSet::Require(a_build, handles.shadowZeros, std::max<std::uint32_t>(latches.shadow.keySlots * 4, sizeof(kZeroCounts)), 0);

@@ -4,12 +4,11 @@
 #include "SceneRenderer/Render/Payload/MainBuild.h"
 #include "Utils/Hash.h"
 
-// The scene revision participants, one per ShapeKind. Each owns its kind's part of making a revision, posting inputs and building
-// payloads ahead. They are always called in ShapeKind order, once per make, post or build, never per object.
+// The scene revision participants, one per ShapeKind, always called in that order.
 
 namespace SceneRenderer
 {
-	/** @brief One revision make. Holds the publication and what the main participant's requirements pass on to the others. */
+	/** @brief One revision make, with what the main participant's requirements pass on to the others. */
 	struct RevisionMake
 	{
 		ImplProducer& producer;
@@ -24,13 +23,13 @@ namespace SceneRenderer
 		std::array<ZBucketPlan, 2> zPlans;
 		std::shared_ptr<const PlainBucketPlan> plainPlan;
 		std::array<std::vector<LatchedCopy>, 2> mainLatched;
-		// One hash over the pipeline slot lookups that the requirements and shapes read.
+		// Over the pipeline slot lookups that the requirements and shapes read.
 		std::uint64_t lookupsWitness = 0;
 	};
 
 	namespace Draws
 	{
-		/** @brief Require a latched-copies block for a_copies. Nothing is required when a_copies is empty. */
+		/** @brief Requires nothing for empty a_copies. */
 		void RequireLatchedBlock(GrowthBuild& a_build, LatchHandle a_latch, const std::vector<LatchedCopy>& a_copies);
 
 		inline void MixWitness(std::uint64_t& a_hash, std::uint64_t a_value)
@@ -39,7 +38,6 @@ namespace SceneRenderer
 			a_hash ^= a_hash >> 29;
 		}
 
-		/** @brief Mixes values into the current group's word of the shapes key. */
 		struct ShapesKeyMixer
 		{
 			ImplProducer::ShapesKey& key;
@@ -81,7 +79,7 @@ namespace SceneRenderer
 		};
 	}
 
-	/** @brief What a participant builds its payload from in a build ahead, and the publication it goes into. */
+	/** @brief What a participant builds its payload from ahead of the frame, and the publication it goes into. */
 	struct AheadBuild
 	{
 		ImplSnapshotBuilder::DrawPublication& out;
@@ -96,26 +94,21 @@ namespace SceneRenderer
 	class RevisionParticipant
 	{
 	public:
-		/** @brief Require the buffers and latch layout this kind's shapes need. Views run last because they read the main layout. */
+		/** @brief Requires the buffers and latch layout this kind's shapes need. Views run last because they read the main layout. */
 		virtual void RequireSequences(RevisionMake& a_make, GrowthBuild& a_build) = 0;
-		/** @brief Require the latched-copies blocks. Runs after every participant's RequireSequences. */
+		/** @brief Runs after every participant's RequireSequences. */
 		virtual void RequireLatched(RevisionMake&, GrowthBuild&) {}
-		/** @brief Called after the set is sealed and before the shapes key, for example to note a bound the shapes outgrew. */
+		/** @brief Between the seal and the shapes key, for example to note a bound the shapes outgrew. */
 		virtual void NoteSealed(RevisionMake&) {}
-		/** @brief Mix this kind's parts into the shapes key. */
 		virtual void MixShapesKey(const RevisionMake& a_make, Draws::ShapesKeyMixer& a_mixer) const = 0;
-		/** @brief Make this kind's shapes from the sealed set and the main layout. */
 		virtual void MakeShapes(RevisionMake& a_make, const NamedVersions& a_sealed, const MainLayout& a_layout) = 0;
-		/** @brief Render thread. Post this kind's part of the revision inputs. */
+		/** @brief Render thread. */
 		virtual void PostInputs(RevisionInputs&) {}
-		/** @brief Render thread, at frame start. Fill this kind's part of the context for the next builds ahead. */
+		/** @brief Render thread, at frame start. */
 		virtual void PrepareAhead(ImplSnapshotBuilder::AheadContext&) {}
-		/**
-		 * @brief The part of the payload that needs no main build. It runs beside the main build, so it must not touch mainRegion or
-		 * write into a_build.out. BuildPayload of the same build always follows.
-		 */
+		/** @brief The part that needs no main build. It runs beside that build, so it must not touch mainRegion or write into a_build.out. */
 		virtual void BuildPayloadShared(const AheadBuild&) {}
-		/** @brief Build this kind's payload into a_build.out, after the main build. */
+		/** @brief After the main build and BuildPayloadShared. */
 		virtual void BuildPayload(const AheadBuild&) {}
 
 	protected:

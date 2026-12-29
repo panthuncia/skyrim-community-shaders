@@ -6,9 +6,8 @@
 namespace SceneRenderer::Draws
 {
 	/**
-	 * @brief The place of a recording among an epoch's (RevisionRecordings): own variant a_variant of a_variants, where only the hosted
-	 * epochs in a_drawn record work. The own variants run fastest, then one set of them per subset of absent hosted epochs, with
-	 * the lowest hosted epoch as the lowest bit. RequestRecordings (Assemble.cpp) makes them in this order.
+	 * @brief A recording's place in RevisionRecordings. The a_variants own variants run fastest, one set of them per subset of absent hosted
+	 * epochs, with the lowest hosted epoch as the lowest bit. RequestRecordings makes them in this order.
 	 */
 	constexpr std::size_t RecordingIndex(std::uint32_t a_hosted, std::size_t a_variants, std::size_t a_variant, std::uint32_t a_drawn)
 	{
