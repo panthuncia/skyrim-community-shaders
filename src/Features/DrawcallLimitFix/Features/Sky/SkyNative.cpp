@@ -979,7 +979,7 @@ namespace DCLF::Features::Sky::Native
 
 			const Billboard* BillboardAt(std::int32_t a_index) const
 			{
-				return a_index >= 0 && a_index < static_cast<std::int32_t>(billboards.size()) ? &billboards[a_index] : nullptr;
+				return a_index >= 0 ? &billboards[a_index] : nullptr;
 			}
 		};
 
@@ -1134,8 +1134,6 @@ namespace DCLF::Features::Sky::Native
 			/** @brief An always-drawn object skips only its own bound test. */
 			void Visit(std::uint32_t a_index, bool a_always)
 			{
-				if (a_index >= objects->size())
-					return;
 				const auto& object = (*objects)[a_index];
 				const bool always = a_always || object.always;
 				if (!always && !noBounds && Family::Outside(object.bound, *planes))
@@ -1177,9 +1175,8 @@ namespace DCLF::Features::Sky::Native
 
 		const PassObject& ObjectOf(const FacePass& a_pass, const Viewer& a_camera, PassObject& a_turned)
 		{
-			const auto* root = TicketRoot();
-			const auto* billboard = root && a_pass.relative ? root->BillboardAt(a_pass.billboard) : nullptr;
-			return Turned(*a_pass.object, billboard, billboard ? *a_pass.relative : RE::NiTransform(), a_camera, a_turned);
+			const auto* billboard = TicketRoot()->BillboardAt(a_pass.billboard);
+			return Turned(*a_pass.object, billboard, *a_pass.relative, a_camera, a_turned);
 		}
 
 		/**
@@ -1261,8 +1258,7 @@ namespace DCLF::Features::Sky::Native
 			namespace EF = Effects::EffectFlag;
 			const auto& effect = *a_object.effect;
 			const auto* root = TicketRoot();
-			const auto* shader = root ? root->effectShader : nullptr;
-			if (!shader) {
+			if (!root->effectShader) {
 				a_why = "the engine has no Effect shader";
 				return PassResult::Failed;
 			}
@@ -1460,16 +1456,16 @@ namespace DCLF::Features::Sky::Native
 			// The effects' states carry from pass to pass. The clouds' techniques set every state the effects change.
 			modes = a_groupModes;
 			for (const auto* object : a_effects) {
-				if (object->effect && object->effect->nothing) {
-					(void)NothingToDraw().Report(object->name, object->effect->why);
+				const auto& effect = *object->effect;
+				if (effect.nothing) {
+					(void)NothingToDraw().Report(object->name, effect.why);
 					continue;
 				}
-				if (!object->effect || !object->effect->drawable) {
-					EffectRefusals().Report(object->effect && object->effect->waits ? PassResult::LeftOut : PassResult::Failed, object->name,
-						object->effect ? object->effect->why : std::string());
+				if (!effect.drawable) {
+					EffectRefusals().Report(effect.waits ? PassResult::LeftOut : PassResult::Failed, object->name, effect.why);
 					continue;
 				}
-				EffectModes(*object->effect, a_view == View::Face, modes);
+				EffectModes(effect, a_view == View::Face, modes);
 				std::string why;
 				const auto result = BuildEffect(a_frame, *object, modes, a_camera, a_draws.emplace_back(), a_owners, why);
 				if (result == PassResult::LeftOut) {
