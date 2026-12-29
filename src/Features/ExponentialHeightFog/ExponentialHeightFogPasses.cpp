@@ -30,7 +30,6 @@
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/DepthViewSource.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
 #include "RenderGraph/Frame/TemporalHistory.h"
@@ -269,9 +268,9 @@ namespace
 		return {};
 	}
 
-	Source ShadowMap(ID3D11ShaderResourceView* a_view, const char* a_id)
+	Source ShadowMap(std::uint32_t a_depthTarget)
 	{
-		return { RenderGraph::DepthViewSource::Of(a_view).Resolve(a_id), {}, true };
+		return { FrameAnchors::EngineTexture(FrameAnchors::Depth(a_depthTarget)), {}, true };
 	}
 
 	/** @brief As Util::GetCurrentSceneDepthSRV(true). */
@@ -701,13 +700,13 @@ bool ExponentialHeightFogPasses::Prepass()
 		Fatal("the scene depth is missing or is not the graph's");
 
 	LatchData data{};
-	// The map is null unless this frame drew the shadow mask.
+	// There is a map only when this frame has directional shadows.
 	const auto shadow = Deferred::LatchDirectionalShadow();
 	data.directionalShadow = shadow.light;
 	if (shadow.map) {
-		seen.inputs[kDirectionalShadowMap] = ShadowMap(shadow.map, "cs.exp-height-fog.directional-shadow-map");
+		seen.inputs[kDirectionalShadowMap] = ShadowMap(*shadow.map);
 		if (!seen.inputs[kDirectionalShadowMap])
-			Fatal("the directional shadow map cannot be imported");
+			Fatal("the directional shadow map has no graph slot");
 		inputs.directionalShadow = true;
 	}
 
@@ -747,11 +746,11 @@ bool ExponentialHeightFogPasses::Prepass()
 			seen.inputs[kLocalShadowMaps] = NamedSource(LocalShadowsPasses::kCacheId, true);
 			inputs.localShadows = true;
 		}
-		if (auto* view = ExponentialHeightFog::EngineLocalShadowMaps()) {
+		if (ExponentialHeightFog::HasEngineLocalShadowMaps()) {
 			data.engineShadows = lightLimitFix.DrawnShadowLights();
-			seen.inputs[kEngineShadowMaps] = ShadowMap(view, "cs.exp-height-fog.engine-shadow-maps");
+			seen.inputs[kEngineShadowMaps] = ShadowMap(ExponentialHeightFog::kEngineLocalShadowMaps);
 			if (!seen.inputs[kEngineShadowMaps])
-				Fatal("the engine's shadow maps cannot be imported");
+				Fatal("the engine's shadow maps have no graph slot");
 			inputs.engineLocalShadows = true;
 		}
 	}

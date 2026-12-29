@@ -25,9 +25,9 @@
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/DepthViewSource.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Observed.h"
+#include "RenderGraph/FrameAnchors.h"
 #include "RenderGraph/FrameClock.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
@@ -47,6 +47,7 @@
 #include <cstddef>
 #include <cstring>
 #include <format>
+#include <optional>
 
 namespace
 {
@@ -144,8 +145,8 @@ namespace
 	/** @brief What the last Prepass found that is not a frame variable. */
 	struct Seen
 	{
-		RenderGraph::DepthViewSource shadowMap;
-		RenderGraph::DepthViewSource engineShadows;
+		std::optional<std::uint32_t> shadowMap;  // its depth target
+		bool engineShadows = false;
 		std::string terrain;
 		std::string cloudLayer;
 		bool clouds = false;
@@ -267,8 +268,10 @@ ViewAtmosphereVolume::Inputs ViewAtmosphereVolume::KeyAt(const RenderGraph::Fram
 {
 	Inputs inputs;
 	if (const auto* seen = impl->observed.Get(a_in)) {
-		inputs.shadowMap = seen->shadowMap.Resolve("cs.view-atmosphere.directional-shadow-map");
-		inputs.engineShadows = seen->engineShadows.Resolve("cs.view-atmosphere.engine-shadow-maps");
+		if (seen->shadowMap)
+			inputs.shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(*seen->shadowMap));
+		if (seen->engineShadows)
+			inputs.engineShadows = FrameAnchors::EngineTexture(FrameAnchors::Depth(ExponentialHeightFog::kEngineLocalShadowMaps));
 		inputs.terrain = seen->terrain;
 		inputs.cloudLayer = seen->cloudLayer;
 		inputs.clouds = seen->clouds;
@@ -402,11 +405,11 @@ void ViewAtmosphereVolume::RegisterResources(org::RenderGraph& a_graph, const Gr
 void ViewAtmosphereVolume::Observe()
 {
 	Seen seen;
-	seen.shadowMap = RenderGraph::DepthViewSource::Of(Deferred::LatchDirectionalShadow().map);
+	seen.shadowMap = Deferred::LatchDirectionalShadow().map;
 	auto& lights = globals::features::lightLimitFix;
 	if (lights.loaded) {
 		seen.localShadows = lights.IsLocalShadowCacheActive() && lights.LocalShadowsOnGraph();
-		seen.engineShadows = RenderGraph::DepthViewSource::Of(ExponentialHeightFog::EngineLocalShadowMaps());
+		seen.engineShadows = ExponentialHeightFog::HasEngineLocalShadowMaps();
 	}
 	if (globals::features::terrainShadows.IsShadowMapReady())
 		seen.terrain = TerrainShadowsPasses::kShadowHeightId;
@@ -452,10 +455,10 @@ ViewAtmosphere::Parameters ViewAtmosphereVolume::Stage()
 	const auto shadow = Deferred::LatchDirectionalShadow();
 	staged.latch.light = shadow.light;
 	const bool localLights = useFog && fog.settings.volumetricFogEnabled && lights.loaded;
-	const bool engineShadows = localLights && ExponentialHeightFog::EngineLocalShadowMaps() != nullptr;
+	const bool engineShadows = localLights && ExponentialHeightFog::HasEngineLocalShadowMaps();
 	if (engineShadows)
 		staged.latch.engineShadows = lights.DrawnShadowLights();
-	parameters.flags.z = ViewAtmosphere::InputFlags{ .directionalShadow = shadow.map != nullptr,
+	parameters.flags.z = ViewAtmosphere::InputFlags{ .directionalShadow = shadow.map.has_value(),
 		.ibl = useFog && ibl.loaded && ibl.settings.EnableIBL && !ibl.IsDisabledForCurrentScene(),
 		.probes = globals::features::skylighting.loaded,
 		.localLights = localLights,

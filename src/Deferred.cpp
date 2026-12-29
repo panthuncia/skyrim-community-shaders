@@ -33,10 +33,10 @@
 
 namespace
 {
-	/** The sun's cascaded shadow map depth array, which the engine renders before any shadow mask pass. */
-	ID3D11ShaderResourceView* GetSunCascadeDepth()
+	/** A depth target's view, or null before the engine made it. */
+	ID3D11ShaderResourceView* DepthViewOf(std::uint32_t a_target)
 	{
-		return REX::W32::AsReal(globals::game::renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM].depthSRV);
+		return REX::W32::AsReal(globals::game::renderer->GetDepthStencilData().depthStencils[a_target].depthSRV);
 	}
 }
 
@@ -385,36 +385,36 @@ void Deferred::CopyShadowLightData()
 		directionalShadowDataFrame = UINT32_MAX;
 }
 
-void Deferred::CaptureDirectionalShadowMap(ID3D11ShaderResourceView* a_shadowMap)
+void Deferred::CaptureDirectionalShadowMap(std::uint32_t a_shadowMap)
 {
-	directionalShadowMap = nullptr;
+	directionalShadowMap.reset();
 	directionalShadowMapFrame = UINT32_MAX;
 	if (!globals::state->HasDirectionalShadows())
 		return;
 
-	winrt::com_ptr<ID3D11ShaderResourceView> shadowMap;
-	shadowMap.copy_from(a_shadowMap);
-	if (!shadowMap)
+	auto* view = DepthViewOf(a_shadowMap);
+	if (!view)
 		return;
 
 	D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
-	shadowMap->GetDesc(&desc);
+	view->GetDesc(&desc);
 	if (desc.ViewDimension != D3D11_SRV_DIMENSION_TEXTURE2DARRAY || desc.Texture2DArray.ArraySize < 2)
 		return;
 
-	directionalShadowMap = std::move(shadowMap);
+	directionalShadowMap = a_shadowMap;
 	directionalShadowMapFrame = globals::state->frameCount;
 }
 
-ID3D11ShaderResourceView* Deferred::GetDirectionalShadowMap() const
+std::optional<std::uint32_t> Deferred::GetDirectionalShadowMap() const
 {
 	const auto frame = globals::state->frameCount;
 	if (directionalShadowDataFrame != frame || !globals::state->HasDirectionalShadows())
-		return nullptr;
+		return std::nullopt;
 	if (directionalShadowMapFrame == frame)
-		return directionalShadowMap.get();
+		return directionalShadowMap;
 	// Sunlit interiors can render cascades without drawing the vanilla shadow mask.
-	return Util::IsInterior() ? GetSunCascadeDepth() : nullptr;
+	constexpr std::uint32_t kCascades = RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM;
+	return Util::IsInterior() && DepthViewOf(kCascades) ? std::optional(kCascades) : std::nullopt;
 }
 
 std::vector<std::pair<const char*, const char*>> Deferred::CompositeDefines(bool a_interior, bool a_ssgiSpecular)

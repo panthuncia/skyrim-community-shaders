@@ -362,7 +362,7 @@ namespace
 			const auto shadow = Deferred::LatchDirectionalShadow();
 			light.light = shadow.light;
 			light.lightCount = shadow.lit ? 1u : 0u;
-			seen.shadowMap = RenderGraph::DepthViewSource::Of(shadow.map);
+			seen.shadowMap = shadow.map;
 			if (globals::features::terrainShadows.IsShadowMapReady())
 				key.terrain = TerrainShadowsPasses::kShadowHeightId;
 			if (globals::features::cloudShadows.loaded)

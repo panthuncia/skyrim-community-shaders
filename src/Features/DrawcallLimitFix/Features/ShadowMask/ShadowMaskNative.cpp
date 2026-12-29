@@ -515,15 +515,18 @@ namespace DCLF::Features::ShadowMask::Native
 		return Shadows::Native::ReadSun(node0 ? reinterpret_cast<const RE::BSShadowLight*>(node0->GetRuntimeData().sunShadowDirLight) : nullptr);
 	}
 
-	ID3D11ShaderResourceView* SunMap(std::span<const Light> a_lights)
+	std::optional<std::uint32_t> SunMap(std::span<const Light> a_lights)
 	{
 		for (const auto& light : a_lights) {
 			if (light.kind != LightKind::Directional || light.descriptors.empty())
 				continue;
 			const auto target = static_cast<std::uint32_t>(light.descriptors[0].target);
-			if (target < RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL)
-				return Unwrap(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[target].depthSRV);
+			if (target >= RE::RENDER_TARGETS_DEPTHSTENCIL::kTOTAL)
+				continue;
+			if (Unwrap(CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer)->GetDepthStencilData().depthStencils[target].depthSRV))
+				return target;
+			return std::nullopt;
 		}
-		return nullptr;
+		return std::nullopt;
 	}
 }

@@ -65,8 +65,8 @@ public:
 
 	float smoothPresentTimeMs = 0.0f;  ///< EMA-smoothed CPU time blocked in Present, in milliseconds.
 
-	/** @brief A draw of the sun's shadow mask: the features that need the shadow cascades (a_shadowMap, its t4) take them now. Render thread. */
-	void OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap);
+	/** @brief A draw of the sun's shadow mask: the features that need the shadow cascades (depth target a_shadowMap, its t4) take them now. Render thread. */
+	void OnShadowMaskDraw(std::uint32_t a_shadowMap);
 	/** @brief The render frame's end, after its Present: feature resets and the render frame counter. */
 	void Reset();
 

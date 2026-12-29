@@ -197,8 +197,11 @@ public:
 	/** @brief LightLimitFix::DrawnShadowLights. */
 	using EngineLocalShadows = std::array<LightLimitFix::LocalShadowData, LightLimitFix::SHADOW_MASK_CHANNEL_COUNT>;
 
-	/** @brief The array EngineLocalShadows' lights index (kSHADOWMAPS), or null before the engine made it. */
-	static ID3D11ShaderResourceView* EngineLocalShadowMaps();
+	/** @brief The depth target whose slices EngineLocalShadows' lights index. */
+	static constexpr std::uint32_t kEngineLocalShadowMaps = RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS;
+
+	/** @brief Whether the engine has made that target. */
+	static bool HasEngineLocalShadowMaps();
 
 private:
 	friend class ExponentialHeightFogPasses;

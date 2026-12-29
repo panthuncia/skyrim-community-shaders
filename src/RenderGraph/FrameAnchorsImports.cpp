@@ -67,28 +67,6 @@ namespace FrameAnchors
 			return desc;
 		}
 
-		org::TextureDescription DescribeDepth(const RE::BSGraphics::DepthStencilData& a_target, const D3D11_TEXTURE2D_DESC& a_desc)
-		{
-			org::TextureDescription desc{};
-			desc.contentLifetime = rhi::ContentLifetime::Persistent;
-			desc.format = rhi::helpers::ToRHI(a_desc.Format);
-			desc.channels = 1;
-			if (a_target.views[0]) {
-				D3D11_DEPTH_STENCIL_VIEW_DESC view{};
-				REX::W32::AsReal(a_target.views[0])->GetDesc(&view);
-				desc.hasDSV = true;
-				desc.dsvFormat = rhi::helpers::ToRHI(view.Format);
-				desc.format = desc.dsvFormat;
-			}
-			if (a_target.depthSRV) {
-				D3D11_SHADER_RESOURCE_VIEW_DESC view{};
-				REX::W32::AsReal(a_target.depthSRV)->GetDesc(&view);
-				desc.hasSRV = true;
-				desc.srvFormat = rhi::helpers::ToRHI(view.Format);
-			}
-			return desc;
-		}
-
 		/** @brief a_read of a version's backing, whether imported or made by ORG. Zero or Unknown for anything else. */
 		template <class Read>
 		auto ReadBacking(const org::Resource* a_resource, Read a_read)
@@ -632,29 +610,10 @@ namespace FrameAnchors
 		return Import(REX::W32::AsReal(target.texture), fmt::format("cs.engine.target.{}", index), [&](const D3D11_TEXTURE2D_DESC& a_desc) { return DescribeColour(a_desc, REX::W32::AsReal(target.SRV), REX::W32::AsReal(target.RTV), REX::W32::AsReal(target.UAV)); }, a_caller);
 	}
 
-	Texture ImportDepthView(std::string_view a_id, ID3D11ShaderResourceView* a_view, const std::source_location& a_caller)
-	{
-		if (!a_view)
-			return nullptr;
-		winrt::com_ptr<ID3D11Resource> resource;
-		a_view->GetResource(resource.put());
-		auto texture = resource.try_as<ID3D11Texture2D>();
-		if (!texture)
-			return nullptr;
-		RE::BSGraphics::DepthStencilData target{};
-		target.texture = REX::W32::AsW32(texture.get());
-		target.depthSRV = REX::W32::AsW32(a_view);
-		return ImportTexture(a_id, { .depth = &target }, a_caller);
-	}
-
 	Texture ImportTexture(std::string_view a_id, const ImportSource& a_source, const std::source_location& a_caller)
 	{
 		if (a_id.empty())
 			return {};
-		if (a_source.depth) {
-			const auto& depth = *a_source.depth;
-			return Import(REX::W32::AsReal(depth.texture), std::string(a_id), [&](const D3D11_TEXTURE2D_DESC& a_desc) { return DescribeDepth(depth, a_desc); }, a_caller);
-		}
 		if (a_source.views)
 			return Import(a_source.texture, std::string(a_id), [&](const D3D11_TEXTURE2D_DESC&) { return *a_source.views; }, a_caller);
 		// One plain graph resource, read untracked.

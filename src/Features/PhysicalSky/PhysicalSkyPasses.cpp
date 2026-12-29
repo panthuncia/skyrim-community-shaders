@@ -19,7 +19,6 @@
 #include "Globals.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/DepthViewSource.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/Observed.h"
@@ -95,18 +94,19 @@ namespace
 		bool operator==(const CompositeInputs&) const = default;
 	};
 
-	/** @brief What the last Prepass found for the AP shadow. The Prepass client's key imports the shadow map. */
+	/** @brief What the last Prepass found for the AP shadow. The Prepass client's key resolves the shadow map. */
 	struct ShadowSeen
 	{
-		ShadowInputs inputs;  // without the shadow map
-		RenderGraph::DepthViewSource shadowMap;
+		ShadowInputs inputs;                     // without the shadow map
+		std::optional<std::uint32_t> shadowMap;  // its depth target
 
 		bool operator==(const ShadowSeen&) const = default;
 
 		ShadowInputs Resolved() const
 		{
 			auto resolved = inputs;
-			resolved.shadowMap = shadowMap.Resolve("cs.physical-sky.directional-shadow-map");
+			if (shadowMap)
+				resolved.shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(*shadowMap));
 			return resolved;
 		}
 	};
@@ -204,7 +204,7 @@ struct PhysicalSkyPasses::Impl
 	RenderGraph::Frame::DeclaredClientOf<const CompositeInputs> compositeClient;
 	RenderGraph::Frame::Observed<ShadowSeen> shadowObserved{ "PhysicalSky.ApShadow" };
 	RenderGraph::Frame::Observed<CompositeInputs> compositeObserved{ "PhysicalSky.Composite" };
-	std::string inputNote;                  // logged when it changes
+	std::string inputNote;  // logged when it changes
 
 	// Set at the feature's Prepass, taken by the next commit.
 	std::optional<ShadowLatch> shadow;
@@ -559,7 +559,7 @@ void PhysicalSkyPasses::AccumShadow(const PhysicalSky& a_feature)
 		const auto shadow = Deferred::LatchDirectionalShadow();
 		latch.light = shadow.light;
 		latch.lightCount = shadow.lit ? 1u : 0u;
-		seen.shadowMap = RenderGraph::DepthViewSource::Of(shadow.map);
+		seen.shadowMap = shadow.map;
 		std::string missing;
 		if (globals::features::terrainShadows.IsShadowMapReady())
 			inputs.terrain = TerrainShadowsPasses::kShadowHeightId;

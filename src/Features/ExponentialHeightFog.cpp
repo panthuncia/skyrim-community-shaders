@@ -351,10 +351,10 @@ ExponentialHeightFog::GridSizes ExponentialHeightFog::GridSizesFor(float2 a_size
 	return sizes;
 }
 
-ID3D11ShaderResourceView* ExponentialHeightFog::EngineLocalShadowMaps()
+bool ExponentialHeightFog::HasEngineLocalShadowMaps()
 {
 	auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
-	return renderer ? REX::W32::AsReal(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS].depthSRV) : nullptr;
+	return renderer && renderer->GetDepthStencilData().depthStencils[kEngineLocalShadowMaps].depthSRV;
 }
 
 ExponentialHeightFog::VolumetricFogCB ExponentialHeightFog::BuildConstants(const ConstantInputs& a_inputs, bool& a_farGridEnabled) const

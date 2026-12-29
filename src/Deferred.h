@@ -8,6 +8,8 @@
 #include "Utils/VersionedRelocation.h"
 
 #include <array>
+#include <cstdint>
+#include <optional>
 
 #define ALBEDO RE::RENDER_TARGETS::kINDIRECT
 #define SPECULAR RE::RENDER_TARGETS::kINDIRECT_DOWNSCALED
@@ -90,11 +92,11 @@ public:
 	/** @brief Keeps the sun's cascade splits and projections (LastDirectionalShadowLightData), once the shadow maps are rendered. */
 	void CopyShadowLightData();
 
-	/** @brief Retains the engine's directional shadow array (the shadow mask's t4) for later medium passes. */
-	void CaptureDirectionalShadowMap(ID3D11ShaderResourceView* a_shadowMap);
+	/** @brief Keeps which depth target holds the frame's directional shadow array (the shadow mask's t4), for later medium passes. */
+	void CaptureDirectionalShadowMap(std::uint32_t a_shadowMap);
 
-	/** @brief Returns the directional shadow array only with current-frame cascade data; in a sunlit interior without a shadow mask pass, the cascade depth itself. */
-	ID3D11ShaderResourceView* GetDirectionalShadowMap() const;
+	/** @brief The directional shadow array's depth target, only with current-frame cascade data. In a sunlit interior without a shadow mask pass, the cascades' own. */
+	std::optional<std::uint32_t> GetDirectionalShadowMap() const;
 
 	/** @brief The directional shadow parameters as of now. False, a_out untouched, without a sun shadow light. */
 	bool GetDirectionalShadowLightData(DirectionalShadowLightData& a_out);
@@ -106,7 +108,7 @@ public:
 	{
 		DirectionalShadowLightData light{};  // zero without a sun shadow light
 		bool lit = false;
-		ID3D11ShaderResourceView* map = nullptr;  // GetDirectionalShadowMap, null unless lit
+		std::optional<std::uint32_t> map;  // GetDirectionalShadowMap, none unless lit
 	};
 
 	/** @brief As of now, for passes that latch it. Empty before Deferred exists. */
@@ -125,7 +127,7 @@ public:
 	bool sceneDepthFinal = false;
 
 private:
-	winrt::com_ptr<ID3D11ShaderResourceView> directionalShadowMap;
+	std::optional<std::uint32_t> directionalShadowMap;
 	uint32_t directionalShadowMapFrame = UINT32_MAX;
 	uint32_t directionalShadowDataFrame = UINT32_MAX;
 

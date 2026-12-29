@@ -38,9 +38,9 @@ void VolumetricShadows::SetupResources()
 	VolumetricShadowsPasses::Get().Setup();
 }
 
-void VolumetricShadows::OnShadowMaskDraw(ID3D11ShaderResourceView* a_shadowMap)
+void VolumetricShadows::OnShadowMaskDraw()
 {
-	sharedShadowMapWritten = a_shadowMap && globals::state->HasDirectionalShadows();
+	sharedShadowMapWritten = globals::state->HasDirectionalShadows();
 }
 
 void VolumetricShadows::DrawDebugSection()

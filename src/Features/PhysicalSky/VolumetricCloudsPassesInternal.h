@@ -17,7 +17,6 @@
 #include "Features/TerrainShadows/TerrainShadowsPasses.h"
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/ComputeProgram.h"
-#include "RenderGraph/DepthViewSource.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "RenderGraph/Frame/Observed.h"
@@ -271,18 +270,19 @@ namespace VolumetricCloudsPassesDetail
 		bool operator==(const CloudRegistrationKey&) const = default;
 	};
 
-	// What the last Stage found. The client's key imports the shadow map from it.
+	// What the last Stage found. The client's key resolves the shadow map from it.
 	struct CloudSeen
 	{
-		CloudRegistrationKey key;  // shadowMap left empty
-		RenderGraph::DepthViewSource shadowMap;
+		CloudRegistrationKey key;                // shadowMap left empty
+		std::optional<std::uint32_t> shadowMap;  // its depth target
 
 		bool operator==(const CloudSeen&) const = default;
 
 		CloudRegistrationKey Resolved() const
 		{
 			auto resolved = key;
-			resolved.shadowMap = shadowMap.Resolve("cs.physical-sky.clouds.directional-shadow-map");
+			if (shadowMap)
+				resolved.shadowMap = FrameAnchors::EngineTexture(FrameAnchors::Depth(*shadowMap));
 			return resolved;
 		}
 	};

@@ -306,24 +306,20 @@ namespace FrameAnchors
 	*/
 	Texture EngineTexture(TargetRef a_target, const std::source_location& a_caller = std::source_location::current());
 
-	/** @brief Set texture and its views, or depth, or texture and views. */
+	/** @brief Set texture and its D3D11 views, or texture and views. */
 	struct ImportSource
 	{
 		ID3D11Texture2D* texture = nullptr;
 		ID3D11ShaderResourceView* srv = nullptr;
 		ID3D11UnorderedAccessView* uav = nullptr;
 		ID3D11RenderTargetView* rtv = nullptr;
-		const RE::BSGraphics::DepthStencilData* depth = nullptr;  // a depth target outside the engine's table
-		const org::TextureDescription* views = nullptr;           // exactly these views, for targets like Scaleform's and ImGui's
+		const org::TextureDescription* views = nullptr;  // exactly these views, for targets like Scaleform's and ImGui's
 		// Loaded from a file and only read after, such as a noise or LUT texture. It becomes one untracked resource.
 		bool immutable = false;
 	};
 
 	/** @brief A D3D11 texture that a feature or the engine still owns. A feature names its own "cs.d3d11.<name>". Null for an empty id. */
 	Texture ImportTexture(std::string_view a_id, const ImportSource& a_source, const std::source_location& a_caller = std::source_location::current());
-
-	/** @brief A depth view that is no engine target, such as a shadow map. Null for a null view. */
-	Texture ImportDepthView(std::string_view a_id, ID3D11ShaderResourceView* a_view, const std::source_location& a_caller = std::source_location::current());
 
 	/** @brief For a graph outside the anchors, such as DCLF's epochs. Render thread. Keeps a_texture, so its handle is never reused. */
 	Texture ShareImage(ID3D11Texture2D* a_texture, const NativeImageInfo& a_image, const org::TextureDescription& a_desc, std::string_view a_name,
