@@ -94,23 +94,11 @@ namespace Compat
 		logger::info("[Compat] known mods loaded: {}", found.empty() ? "none" : found);
 	}
 
-	bool IsLoaded(Mod a_mod)
-	{
-		const auto i = static_cast<std::size_t>(a_mod);
-		return i < g_loaded.size() && g_loaded[i].load(std::memory_order_acquire);
-	}
+	bool IsLoaded(Mod a_mod) { return g_loaded[static_cast<std::size_t>(a_mod)].load(std::memory_order_acquire); }
 
-	std::string_view Name(Mod a_mod)
-	{
-		const auto i = static_cast<std::size_t>(a_mod);
-		return i < kKnown.size() ? kKnown[i].name : std::string_view("unknown");
-	}
+	std::string_view Name(Mod a_mod) { return kKnown[static_cast<std::size_t>(a_mod)].name; }
 
-	std::wstring_view Dll(Mod a_mod)
-	{
-		const auto i = static_cast<std::size_t>(a_mod);
-		return i < kKnown.size() ? kKnown[i].dll : std::wstring_view();
-	}
+	std::wstring_view Dll(Mod a_mod) { return kKnown[static_cast<std::size_t>(a_mod)].dll; }
 
 	std::span<const Mod> UncheckedHavokMods()
 	{
