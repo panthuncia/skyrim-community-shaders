@@ -73,16 +73,10 @@ namespace RenderGraph::Engine::ImageSpace
 			return { WorldScope::MenuCopy, Effects::ISCopy, Variant::InOut(kLoadedSource, RE::RENDER_TARGET::kBOOK_TEXT_0 + static_cast<std::int32_t>(a_page)) };
 		}
 
-		struct MenuStep
-		{
-			StepKey key;
-			StepDesc desc;
-		};
-
 		/** @brief In the engine's order. Empty before the engine made kMAIN. a_hdr as MenuKey::hdr. */
-		std::vector<MenuStep> MenuStepList(std::uint32_t a_levels, bool a_hdr)
+		std::vector<KeyedStep> MenuStepList(std::uint32_t a_levels, bool a_hdr)
 		{
-			std::vector<MenuStep> steps;
+			std::vector<KeyedStep> steps;
 			const auto& targets = globals::game::renderer->GetRuntimeData().renderTargets;
 			if (!targets[RE::RENDER_TARGET::kMAIN].texture)
 				return steps;
@@ -171,21 +165,14 @@ namespace RenderGraph::Engine::ImageSpace
 																							 step.key.effect == Effects::ISLocalMap ? kLocalMapPart :
 																																	  0);
 				auto& owner = state.post[static_cast<std::size_t>(kMenuParts[p])];
-				const auto entry = table->parts[p].count;
-				if (p != 0 && p != kBookPart && entry != 0)
+				if (p != 0 && p != kBookPart && table->parts[p].count != 0)
 					continue;
-				std::string error;
-				auto spec = MakeStepSpec(step.desc, entry, error);
-				if (!spec) {
-					logger::info("[ORG] ImageSpace: menu step {} has no pass in this setup ({})", step.desc.name, error);
-					continue;
-				}
-				AddStep(*table, p, step.key, spec);
 				// Every UI stage hook runs before its commit, so an unused step skips and folds its barriers.
-				auto pass = StepPassDesc(table, p, entry, owner, spec);
-				// No rows: the engine opens the passes it draws.
-				pass.row = -1;
-				partPasses[p].push_back(std::move(pass));
+				if (auto pass = AddStepPass(table, p, step, owner, "menu")) {
+					// No rows: the engine opens the passes it draws.
+					pass->row = -1;
+					partPasses[p].push_back(std::move(*pass));
+				}
 			}
 			for (std::size_t part = 0; part < kMenuParts.size(); ++part) {
 				if (partPasses[part].empty())

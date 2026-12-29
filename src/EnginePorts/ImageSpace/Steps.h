@@ -422,6 +422,27 @@ namespace RenderGraph::Engine::ImageSpace
 			.row = static_cast<std::int16_t>(a_table->parts[a_part].RowOf(a_entry)) };
 	}
 
+	struct KeyedStep
+	{
+		StepKey key;
+		StepDesc desc;
+	};
+
+	/** @brief Adds a step and returns its pass. None, and logged with a_kind, when this setup has no pass for it. */
+	template <std::size_t Parts>
+	std::optional<FrameAnchors::PassDesc> AddStepPass(const std::shared_ptr<StepTable<Parts>>& a_table, std::uint8_t a_part, const KeyedStep& a_step,
+		const PostClient& a_client, std::string_view a_kind)
+	{
+		std::string error;
+		auto spec = MakeStepSpec(a_step.desc, a_table->parts[a_part].count, error);
+		if (!spec) {
+			logger::info("[ORG] ImageSpace: {} step {} has no pass in this setup ({})", a_kind, a_step.desc.name, error);
+			return std::nullopt;
+		}
+		const auto entry = AddStep(*a_table, a_part, a_step.key, spec);
+		return StepPassDesc(a_table, a_part, entry, a_client, spec);
+	}
+
 	/**
 	* @brief Post part a_part's client: its gate, the shared constants, and a commit that opens what its batch staged. The caller adds rows,
 	* resources, repeats and stage flags.

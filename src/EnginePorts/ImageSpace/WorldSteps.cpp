@@ -125,12 +125,6 @@ namespace RenderGraph::Engine::ImageSpace
 					a_rows[row / 64] |= 1ull << (row % 64);
 		}
 
-		struct WorldStep
-		{
-			StepKey key;
-			StepDesc desc;
-		};
-
 		/** @brief The world steps in Main::RenderWorld's order. Each Add appends one scope's steps. */
 		class WorldStepList
 		{
@@ -257,7 +251,7 @@ namespace RenderGraph::Engine::ImageSpace
 					}
 			}
 
-			std::vector<WorldStep> steps;
+			std::vector<KeyedStep> steps;
 
 		private:
 			using E = Effects;
@@ -301,7 +295,7 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/** @brief Registers the water blend client (a_water) or the scopes client. */
-		void RegisterWorldPart(WorldBuild& a_build, bool a_water, const std::vector<WorldStep>& a_steps)
+		void RegisterWorldPart(WorldBuild& a_build, bool a_water, const std::vector<KeyedStep>& a_steps)
 		{
 			const auto& table = a_build.table;
 			const auto p = static_cast<std::uint8_t>(a_water ? 1 : 0);
@@ -316,14 +310,8 @@ namespace RenderGraph::Engine::ImageSpace
 			for (const auto& step : a_steps) {
 				if ((step.key.scope == WorldScope::WaterBlend) != a_water)
 					continue;
-				std::string error;
-				auto spec = MakeStepSpec(step.desc, part.count, error);
-				if (!spec) {
-					logger::info("[ORG] ImageSpace: world step {} has no pass in this setup ({})", step.desc.name, error);
-					continue;
-				}
-				const auto entry = AddStep(*table, p, step.key, spec);
-				passes.push_back(StepPassDesc(table, p, entry, client, spec));
+				if (auto pass = AddStepPass(table, p, step, client, "world"))
+					passes.push_back(std::move(*pass));
 			}
 			auto desc = PartClientDesc(partIndex, std::move(passes));
 			if (!a_water)

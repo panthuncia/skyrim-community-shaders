@@ -54,7 +54,7 @@ namespace RenderGraph::Engine::ImageSpace
 		std::optional<StartKey> StartKeyOf(const Values& a_values)
 		{
 			const auto shape = ReadyShape(a_values);
-			if (!shape || !IS().on || !shape->displacementSize)
+			if (!shape || !shape->displacementSize)
 				return std::nullopt;
 			return StartKey{ shape->displacementSize, shape->flowCopySize, shape->flowMap, shape->effects, shape->states, DisplacementSlots(shape->heightmapSteps),
 				a_values.Get(Frame::Vars::DisplaySize()) };
@@ -75,12 +75,7 @@ namespace RenderGraph::Engine::ImageSpace
 											 "the flow map's slot holds a texture with a UAV, but no flow map was published");
 			const auto engine = [](std::int32_t a_target) { return StepTexture::Engine(a_target); };
 			constexpr StepSampler kPoint{ 0, 0 }, kLinear{ 0, 1 };
-			struct Pending
-			{
-				StepKey key;
-				StepDesc desc;
-			};
-			std::vector<Pending> steps;
+			std::vector<KeyedStep> steps;
 			const auto add = [&](WorldScope a_scope, E::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, StepDesc a_desc) {
 				a_desc.effect = a_effect;
 				steps.push_back({ { a_scope, a_effect, a_variant }, std::move(a_desc) });
@@ -110,17 +105,10 @@ namespace RenderGraph::Engine::ImageSpace
 			auto& client = state.post[static_cast<std::size_t>(PostPart::Start)];
 			client.batch.clear();
 			std::vector<FrameAnchors::PassDesc> passes;
-			for (auto& step : steps) {
-				std::string error;
-				auto spec = MakeStepSpec(step.desc, part.count, error);
-				if (!spec) {
-					logger::info("[ORG] ImageSpace: start step {} has no pass in this setup ({})", step.desc.name, error);
-					continue;
-				}
-				// Recorded at execution, so unused instances skip and fold their barriers.
-				const auto entry = AddStep(*table, 0, step.key, spec);
-				passes.push_back(StepPassDesc(table, 0, entry, client, spec));
-			}
+			// Recorded at execution, so unused instances skip and fold their barriers.
+			for (const auto& step : steps)
+				if (auto pass = AddStepPass(table, 0, step, client, "start"))
+					passes.push_back(std::move(*pass));
 			auto desc = PartClientDesc(static_cast<std::size_t>(PostPart::Start), std::move(passes));
 			desc.rows = [rows = std::shared_ptr<const StepTable<1>>(table)](std::array<std::uint64_t, 4>& a_rows) { AllRows(rows->parts[0], a_rows); };
 			// Each water update and flow copy taps its own instances.
