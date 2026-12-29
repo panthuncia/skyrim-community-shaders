@@ -7,16 +7,13 @@
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <OpenRenderGraph/Runtime.h>
+#include <Render/LatchBlock.h>
 #include <Render/RenderGraph/RenderGraph.h>
 #include <Render/Runtime/DescriptorServiceAccess.h>
 #include <Render/Runtime/IDescriptorService.h>
 
-#include <algorithm>
-#include <array>
 #include <exception>
-#include <iterator>
 #include <memory>
-#include <mutex>
 
 namespace ShaderBindings
 {
@@ -38,68 +35,6 @@ namespace ShaderBindings
 		}
 	}
 
-	rhi::SamplerDesc SamplerFromD3D11(const D3D11_SAMPLER_DESC& a_desc)
-	{
-		const auto address = [](D3D11_TEXTURE_ADDRESS_MODE a_mode) {
-			switch (a_mode) {
-			case D3D11_TEXTURE_ADDRESS_WRAP:
-				return rhi::AddressMode::Wrap;
-			case D3D11_TEXTURE_ADDRESS_MIRROR:
-				return rhi::AddressMode::Mirror;
-			case D3D11_TEXTURE_ADDRESS_BORDER:
-				return rhi::AddressMode::Border;
-			case D3D11_TEXTURE_ADDRESS_MIRROR_ONCE:
-				return rhi::AddressMode::MirrorOnce;
-			case D3D11_TEXTURE_ADDRESS_CLAMP:
-				return rhi::AddressMode::Clamp;
-			default:
-				RenderGraph::Fatal("shader bindings", fmt::format("sampler address mode {} is not a D3D11 value", static_cast<int>(a_mode)));
-			}
-		};
-		rhi::SamplerDesc desc{};
-		// D3D11_FILTER bits: mip linear 0x1, mag linear 0x4, min linear 0x10, anisotropic 0x40, reduction in 0x180.
-		const auto filter = static_cast<std::uint32_t>(a_desc.Filter);
-		const bool anisotropic = (filter & 0x40) != 0;
-		desc.mipFilter = (filter & 0x1) || anisotropic ? rhi::MipFilter::Linear : rhi::MipFilter::Nearest;
-		desc.magFilter = (filter & 0x4) || anisotropic ? rhi::Filter::Linear : rhi::Filter::Nearest;
-		desc.minFilter = (filter & 0x10) || anisotropic ? rhi::Filter::Linear : rhi::Filter::Nearest;
-		desc.maxAnisotropy = anisotropic ? (std::max)(1u, static_cast<std::uint32_t>(a_desc.MaxAnisotropy)) : 1u;
-		switch (filter & 0x180) {
-		case 0x80:
-			desc.compareEnable = true;
-			desc.reduction = rhi::ReductionMode::Comparison;
-			desc.compareOp = RenderGraph::Engine::Pipeline::CompareFromD3D11(a_desc.ComparisonFunc);
-			break;
-		case 0x100:
-			desc.reduction = rhi::ReductionMode::Min;
-			break;
-		case 0x180:
-			desc.reduction = rhi::ReductionMode::Max;
-			break;
-		default:
-			break;
-		}
-		desc.addressU = address(a_desc.AddressU);
-		desc.addressV = address(a_desc.AddressV);
-		desc.addressW = address(a_desc.AddressW);
-		desc.mipLodBias = a_desc.MipLODBias;
-		desc.minLod = a_desc.MinLOD;
-		desc.maxLod = a_desc.MaxLOD;
-		const auto border = [&](float a_r, float a_g, float a_b, float a_a) {
-			return a_desc.BorderColor[0] == a_r && a_desc.BorderColor[1] == a_g && a_desc.BorderColor[2] == a_b && a_desc.BorderColor[3] == a_a;
-		};
-		if (border(0.0f, 0.0f, 0.0f, 0.0f))
-			desc.borderPreset = rhi::BorderPreset::TransparentBlack;
-		else if (border(0.0f, 0.0f, 0.0f, 1.0f))
-			desc.borderPreset = rhi::BorderPreset::OpaqueBlack;
-		else if (border(1.0f, 1.0f, 1.0f, 1.0f))
-			desc.borderPreset = rhi::BorderPreset::OpaqueWhite;
-		else
-			desc.borderPreset = rhi::BorderPreset::Custom;
-		std::copy(std::begin(a_desc.BorderColor), std::end(a_desc.BorderColor), desc.borderColor);
-		return desc;
-	}
-
 	org::OwnedDescriptorBinding TryCreateSampler(const rhi::SamplerDesc& a_desc, std::string& a_why)
 	{
 		std::shared_ptr<org::runtime::IDescriptorService> retained;
@@ -107,7 +42,7 @@ namespace ShaderBindings
 		if (!service)
 			RenderGraph::Fatal("shader bindings", "a sampler was asked for without a descriptor service (the graph host does not run)");
 		try {
-			auto binding = service->CreateOwnedSampler(RenderGraphRuntime::Get().DeviceOwner(), a_desc);
+			auto binding = service->SharedSampler(RenderGraphRuntime::Get().DeviceOwner(), a_desc);
 			if (!binding)
 				a_why = "the backend could not create a sampler";
 			return binding;
@@ -126,28 +61,9 @@ namespace ShaderBindings
 		return binding;
 	}
 
-	org::OwnedDescriptorBinding Sampler(SamplerPreset a_preset)
+	org::OwnedDescriptorBinding CreateSamplerFromD3D11(const D3D11_SAMPLER_DESC& a_desc)
 	{
-		struct CachedSampler
-		{
-			std::weak_ptr<const void> device;
-			org::OwnedDescriptorBinding binding;
-		};
-		// Never freed: a binding released at process exit would reach a heap that is gone.
-		static auto* const cache = new std::array<CachedSampler, static_cast<std::size_t>(SamplerPreset::kCount)>();
-		static std::mutex cacheLock;
-		const auto index = static_cast<std::size_t>(a_preset);
-		const auto device = RenderGraphRuntime::Get().DeviceOwner();
-		if (!device)
-			return CreateSampler(SamplerDescOf(a_preset));
-		const std::scoped_lock guard(cacheLock);
-		auto& entry = (*cache)[index];
-		const bool sameDevice = !entry.device.owner_before(device) && !device.owner_before(entry.device);
-		if (!entry.binding || !sameDevice) {
-			entry.binding = CreateSampler(SamplerDescOf(a_preset));
-			entry.device = entry.binding ? std::weak_ptr<const void>(device) : std::weak_ptr<const void>();
-		}
-		return entry.binding;
+		return CreateSampler(RenderGraph::Engine::Pipeline::SamplerFromD3D11(a_desc));
 	}
 
 	org::OwnedDescriptorBinding CreateShaderResourceView(rhi::Resource a_resource, std::shared_ptr<const void> a_owner, const rhi::SrvDesc& a_desc)
@@ -163,6 +79,18 @@ namespace ShaderBindings
 			return binding;
 		} catch (const std::exception& e) {
 			RenderGraph::Fatal("shader bindings", fmt::format("the backend could not create a shader resource view: {}", e.what()));
+		}
+	}
+}
+
+namespace RenderGraph
+{
+	std::shared_ptr<org::LatchBlock> MakeLatch(std::string a_name, std::uint32_t a_bytes)
+	{
+		try {
+			return org::LatchBlock::Create(std::move(a_name), a_bytes);
+		} catch (const std::exception& e) {
+			Fatal("latch block", e.what());
 		}
 	}
 }

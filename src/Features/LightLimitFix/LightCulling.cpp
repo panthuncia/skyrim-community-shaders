@@ -9,6 +9,7 @@
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
 #include "RenderGraph/RunGate.h"
+#include "RenderGraph/ShaderBindings.h"
 
 #include <Render/LatchBlock.h>
 

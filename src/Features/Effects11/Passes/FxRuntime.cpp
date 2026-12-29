@@ -565,7 +565,7 @@ namespace
 
 	rhi::SamplerDesc SamplerOf(const FxServices::SamplerDesc& a_sampler)
 	{
-		auto desc = ShaderBindings::SamplerFromD3D11(D3D11SamplerOf(a_sampler));
+		auto desc = RenderGraph::Engine::Pipeline::SamplerFromD3D11(D3D11SamplerOf(a_sampler));
 		// D3D11's default minimum is -FLT_MAX, but there is nothing below mip 0.
 		desc.minLod = (std::max)(desc.minLod, 0.0f);
 		desc.maxLod = (std::max)(desc.maxLod, desc.minLod);

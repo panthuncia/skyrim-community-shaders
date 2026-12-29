@@ -13,6 +13,7 @@
 #include "Globals.h"
 #include "Utils/D3D.h"
 
+#include "EnginePorts/Pipeline/StateConversion.h"
 #include "EnginePorts/Textures/EngineTextures.h"
 #include "EnginePorts/Textures/SideTextures.h"
 #include "EnginePorts/Textures/TextureFeedback.h"
@@ -1545,7 +1546,7 @@ namespace DCLF
 			return kInvalid;
 		desc.MaxAnisotropy = (std::min)(desc.MaxAnisotropy, a_maxAnisotropy);
 		try {
-			samplerBindings[a_key] = service->CreateOwnedSampler(RenderGraphRuntime::Get().DeviceOwner(), ShaderBindings::SamplerFromD3D11(desc));
+			samplerBindings[a_key] = service->SharedSampler(RenderGraphRuntime::Get().DeviceOwner(), RenderGraph::Engine::Pipeline::SamplerFromD3D11(desc));
 			if (!samplerBindings[a_key])
 				throw std::runtime_error("owned sampler creation failed");
 			index = samplerBindings[a_key].Index();

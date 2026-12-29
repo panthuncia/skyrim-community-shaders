@@ -350,8 +350,6 @@ namespace RenderGraph::Engine::ImageSpace
 		std::unordered_map<const void*, std::int32_t> effectOf;
 		// Sources that latched draws read by heap index, held until the run's lease index runs again.
 		RunSlots<std::vector<std::shared_ptr<const void>>> heldSources;
-		std::map<std::pair<std::uint32_t, std::uint32_t>, org::OwnedDescriptorBinding> samplers;  // (address, filter)
-		org::OwnedDescriptorBinding defaultSampler;                                               // for the SAO composite's s9
 		// Kept for a build that finds the engine's table entry empty.
 		std::map<std::uint32_t, D3D11_BLEND_DESC> blendDescs;
 		const ID3D11Texture2D* publishedFlowMap = nullptr;
