@@ -1,6 +1,4 @@
-// Subsurface Scattering: the "beast race" reference fact and the IsBeastRace object flag. The fact is read on the capturing thread, the flag on the join pool.
-// Also the frame's skin objects, whose bounds the post-process runs over.
-
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/Integrations/SubsurfaceScattering/SubsurfaceScattering.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
@@ -11,7 +9,6 @@
 #include "SceneRenderer/Scene/Model/Tables.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/SubsurfaceScattering.h"
 #include "ShaderCache.h"
 #include "Utils/Game.h"
@@ -27,10 +24,9 @@ namespace DCLF::Integrations::SubsurfaceScattering
 {
 	namespace
 	{
-		// Its bit in the node records' facts, set at install before any capture.
-		Api::ReferenceFactId beastFact;
+		Api::ReferenceFactId beastFact;  // install
 
-		// The node's actor's race keyword. True without an actor or race, or while the feature or keyword is missing. Runs in a copy group member.
+		// Runs in a copy group member. True without an actor or race, or while the feature or keyword is missing.
 		bool BeastOf(const RE::TESObjectREFR& a_reference)
 		{
 			const auto& sss = globals::features::subsurfaceScattering;
@@ -42,7 +38,6 @@ namespace DCLF::Integrations::SubsurfaceScattering
 			return true;
 		}
 
-		/** @brief IsBeastRace for a kFace or kFaceGenRGBTint face property, from the node record. */
 		bool BeastRaceFace(const Api::LightingJoinView& a_view)
 		{
 			using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
@@ -57,7 +52,7 @@ namespace DCLF::Integrations::SubsurfaceScattering
 			return a_view.leaf.node && (a_view.leaf.node->flags & static_cast<std::uint32_t>(RE::NiAVObject::Flag::kFixedBound));
 		}
 
-		/** @brief The object slots bound to a pipeline that writes the subsurface mask, kept from the change log. Render thread. */
+		/** @brief Render thread. The object slots bound to a pipeline that writes the subsurface mask, kept from the change log. */
 		struct SkinSlots
 		{
 			LogCursor changes;
@@ -74,7 +69,7 @@ namespace DCLF::Integrations::SubsurfaceScattering
 				if ((object.flags & (kObjectFree | kObjectNoBindings | kObjectForward)) || object.pipelineIndex >= a_tables.pipelines.size())
 					return false;
 				const auto descriptor = a_tables.pipelines[object.pipelineIndex].pixelDescriptor;
-				const auto technique = static_cast<Technique>((descriptor >> 24) & 0x3fu);
+				const auto technique = SIE::ShaderCache::GetLightingTechnique(descriptor);
 				return (descriptor & static_cast<std::uint32_t>(SIE::ShaderCache::LightingShaderFlags::Deferred)) &&
 				       (technique == Technique::Facegen || technique == Technique::FacegenRGBTint);
 			}
@@ -108,10 +103,9 @@ namespace DCLF::Integrations::SubsurfaceScattering
 			std::uint32_t slot = 0;  // its placement row
 			bool fixedBound = false;
 		};
-		// The frame's, from its colour commit. Render thread.
+		// Render thread. The frame's, from its colour commit.
 		std::vector<SkinObject> frameSkin;
 
-		/** @brief The frame's skin, which the post-process runs over. */
 		void Commit(const Api::CommitContext& a_commit)
 		{
 			auto& sss = globals::features::subsurfaceScattering;
@@ -132,13 +126,11 @@ namespace DCLF::Integrations::SubsurfaceScattering
 
 		using SkinRects = ::SubsurfaceScattering::SkinRects;
 
-		/** @brief SubsurfaceScattering::skinRects. */
 		SkinRects FrameSkinRects(float a_reach, std::size_t a_limit)
 		{
 			const float2 size = Util::RenderSize();
 			const Util::ScreenRect whole{ 0, 0, static_cast<uint>(std::ceil(size.x)), static_cast<uint>(std::ceil(size.y)) };
 			SkinRects skinRects;
-			// The rows the frame draws with: blended between the game's steps, like the camera their bounds are projected with.
 			const auto* rows = FrameValues::Get().RowsIfDone();
 			const char* unknown = rows ? nullptr : "the frame's placements are still being made";
 			// The engine fits a bound to a pose that can be a step older than the drawn one.
@@ -176,7 +168,6 @@ namespace DCLF::Integrations::SubsurfaceScattering
 		void Install(Api::InstallContext& a_context)
 		{
 			globals::features::subsurfaceScattering.skinRects = &FrameSkinRects;
-			// True for a node without a reference, matching the record's default.
 			beastFact = a_context.RegisterReferenceFact({ .name = "beast race", .none = true, .sample = &BeastOf });
 			a_context.RegisterLightingObjectFlag({ .objectFlag = kObjectBeastRace, .recordFlag = kRecordBeastRace, .applies = &BeastRaceFace });
 			a_context.RegisterFeatureObjectBit({ .bit = kFeatureFixedBound, .applies = &FixedBound });

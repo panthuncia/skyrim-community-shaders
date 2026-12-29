@@ -117,7 +117,7 @@ features are off. Check your code in each. An edit recompiles everything that in
 1. The port publishes it at setup under a fixed id (`PublishedResources::Publish`). It must be `History` or `Persistent`. A texture from a file uses
    `RenderGraph::PublishFileTexture`.
 2. An integration in `src/Features/DrawcallLimitFix/Integrations/MyFeature/` calls `RegisterFrameTexture` with the register and that id, and joins
-   `IntegrationList.cpp`.
+   `IntegrationList.h` and `.cpp`.
 
 Two features on one register stop the game at the install. A register the scene's shaders read and nobody registered stops the game.
 

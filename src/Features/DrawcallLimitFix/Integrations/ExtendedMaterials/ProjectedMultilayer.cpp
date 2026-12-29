@@ -1,5 +1,5 @@
-// Multilayer parallax under a projected material such as snow: a material contributor that keeps both the inner layer and the
-// projected normal, which the engine puts in the same slot.
+// Multilayer parallax under a projected material such as snow. It keeps both the inner layer and the projected normal, which the
+// engine puts in the same slot.
 
 #include "Features/DrawcallLimitFix/Integrations/ExtendedMaterials/ExtendedMaterials.h"
 #include "SceneRenderer/Extensions/Materials.h"

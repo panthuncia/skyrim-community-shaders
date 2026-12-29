@@ -1,5 +1,3 @@
-// Interior Sun's physical opening detection on the render graph. See Openings.h.
-
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/Openings.h"
 #include "Features/DrawcallLimitFix/Integrations/InteriorSun/InteriorSun.h"
 
@@ -64,7 +62,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		constexpr std::uint32_t kAxisWords = kCellWords + kTileWords;
 		constexpr std::uint32_t kArgumentWords = 4;
 
-		/** @brief How many times the rims can be refined at most: light needs a pass to cross a group. A pass that changes none is the last. */
+		/** @brief The most refinements of the rims: light needs a pass to cross a group. A pass that changes none is the last. */
 		constexpr std::uint32_t RefinePasses(std::uint32_t a_width, std::uint32_t a_height) { return 2 * std::max(a_width, a_height) / kGroup; }
 
 		constexpr std::uint32_t WorkWords()
@@ -79,8 +77,8 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		struct ShapeBlock
 		{
 			float toClip[3][4]{};
-			std::uint32_t vertexAddress[2]{};
-			std::uint32_t indexAddress[2]{};
+			RenderGraph::BufferRef vertexAddress;
+			RenderGraph::BufferRef indexAddress;
 			std::uint32_t vertexLayout[2]{};
 			std::uint32_t vertexStride = 0;
 			std::uint32_t firstIndex = 0;
@@ -88,7 +86,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			std::uint32_t objectIndex = 0;
 			std::uint32_t diffuse = 0;
 			std::uint32_t sampler = 0;
-			float uvTransform[4]{ 1.0f, 1.0f, 0.0f, 0.0f };
+			std::array<float, 4> uvTransform{ 1.0f, 1.0f, 0.0f, 0.0f };
 			float alphaThreshold = -1.0f;
 		};
 		static_assert(sizeof(ShapeBlock) == 29 * 4, "OpeningsOrg.hlsl's ShellShape is 29 words");
@@ -137,7 +135,6 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		constexpr std::array<const wchar_t*, static_cast<std::size_t>(Kernel::Count)> kKernelEntries{ L"LoadShell", L"ResetPasses", L"ReduceDepth", L"FindRims", L"RefineRims", L"SeedRegions",
 			L"JoinRegions", L"MeasureRims", L"ClassifyOpenings", L"FindWideCenters", L"ExtendOpeningRims", L"StoreOpenings" };
 
-		/** @brief One shape of the shell, as the tables hold it. */
 		struct Shape
 		{
 			std::uint32_t slot = 0;
@@ -149,7 +146,6 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		};
 		using Shell = std::vector<Shape>;
 
-		/** @brief A shell whose placements were read: what it is, and where. */
 		struct PlacedShell
 		{
 			std::shared_ptr<const Shell> shell;
@@ -181,7 +177,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			std::uint32_t width = 0, height = 0;
 		};
 
-		/** @brief What an axis's result was made from. */
+		/** @brief An axis's result and what it was made from. */
 		struct Result
 		{
 			bool made = false;
@@ -223,7 +219,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			RenderGraph::Programs::Fixed<RasterProgram> shell, shellTwoSided;
 			std::array<RenderGraph::Programs::Fixed<ComputeProgram>, static_cast<std::size_t>(Kernel::Count)> kernels;
 			org::RunSlots<RunData> runs;
-			// The last frame whose detection was recorded. Written where the pass records, read by the next commit.
+			// The last frame whose detection was recorded, for the next commit.
 			mutable std::atomic<std::uint64_t> detectedFrame{ 0 };
 		};
 		std::shared_ptr<Resources> resources;
@@ -232,8 +228,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		struct State
 		{
 			std::uint32_t cell = 0;
-			// The tables' logs as the shell was last listed.
-			std::array<std::uint64_t, 3> listed{};
+			std::array<std::uint64_t, 3> listed{};  // the tables' logs as the shell was last listed
 			std::shared_ptr<const Shell> shell;
 			std::shared_ptr<Follower> follower = std::make_shared<Follower>();
 			PlacedShell placed;
@@ -305,8 +300,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 				for (const float value : row->world)
 					hash = Mix(hash, std::bit_cast<std::uint32_t>(value));
 				placed->content += hash;
-				// A row without a bound has the largest radius. The hash leaves out whether a row is hidden: only the player's own body
-				// has hidden rows, and a shape that the game hides leaves the shell.
+				// A row without a bound has the largest radius. Hidden rows need no place in the hash: only the player's own body has them.
 				if (row->bound[3] > 0.0f && row->bound[3] < 1.0e30f)
 					placed->bounds.push_back({ row->bound[0], row->bound[1], row->bound[2], row->bound[3] });
 			}
@@ -320,7 +314,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			return { a_a[1] * a_b[2] - a_a[2] * a_b[1], a_a[2] * a_b[0] - a_a[0] * a_b[2], a_a[0] * a_b[1] - a_a[1] * a_b[0] };
 		}
 
-		/** @brief The grid of an axis: cells of half the smallest opening, larger for a room past the largest grid. */
+		/** @brief Cells of half the smallest opening, larger for a room past the largest grid. */
 		bool FitGrid(const Float3& a_ray, float a_minimumWidth, const std::vector<std::array<float, 4>>& a_bounds, Grid& a_out)
 		{
 			a_out.ray = a_ray;
@@ -375,10 +369,8 @@ namespace DCLF::Integrations::InteriorSun::Openings
 				const auto& material = tables.materials[shape.materialIndex];
 				ShellDraw draw{ .block = base, .indexCount = geometry.indexCount, .twoSided = a_doubleSided || (shape.flags & kObjectTwoSided) != 0 };
 				auto& block = draw.block;
-				block.vertexAddress[0] = geometry.vertexRef.viewSlot;
-				block.vertexAddress[1] = geometry.vertexRef.byteOffset;
-				block.indexAddress[0] = geometry.indexRef.viewSlot;
-				block.indexAddress[1] = geometry.indexRef.byteOffset;
+				block.vertexAddress = geometry.vertexRef;
+				block.indexAddress = geometry.indexRef;
 				block.vertexLayout[0] = static_cast<std::uint32_t>(geometry.vertexDesc);
 				block.vertexLayout[1] = static_cast<std::uint32_t>(geometry.vertexDesc >> 32);
 				block.vertexStride = geometry.vertexStride;
@@ -401,10 +393,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 						return false;
 					block.diffuse = texture.index;
 					block.sampler = sampler.index;
-					block.uvTransform[0] = texcoord[2];
-					block.uvTransform[1] = texcoord[3];
-					block.uvTransform[2] = texcoord[0];
-					block.uvTransform[3] = texcoord[1];
+					block.uvTransform = { texcoord[2], texcoord[3], texcoord[0], texcoord[1] };
 					block.alphaThreshold = static_cast<float>((shape.flags >> kObjectAlphaThresholdShift) & 0xFFu) / 255.0f;
 					owners.push_back(std::move(texture.owner));
 					owners.push_back(std::move(sampler.owner));
@@ -415,7 +404,6 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			return true;
 		}
 
-		/** @brief The detection's dispatches. */
 		std::vector<Step> MakeSteps(const Grid& a_grid, const Limits& a_limits, std::uint32_t a_axis)
 		{
 			struct Level
@@ -517,10 +505,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			return { a_resources, FrameAnchors::Texture("InteriorSun::OpeningShell", a_resources->depth->Versioned()).PreparedSize(a_context) };
 		}
 
-		/**
-		 * @brief The detection a recording's run holds, or null. A kept copy's run can still hold an earlier frame's after the grids'
-		 * memory went (Vars::InteriorSunOpeningsWork). That detection ran already.
-		 */
+		/** @brief The detection to record, or null. A kept copy's run can still hold one that ran already, after the grids' memory went. */
 		std::shared_ptr<const RunData> RunOf(const PassFrame& a_frame, const org::PassRecordContext& a_recording)
 		{
 			auto run = a_frame.resources->runs.Find(a_recording.Run());
@@ -532,7 +517,6 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			org::DeclaredViewToken depth;
 		};
 
-		/** @brief The shell's nearest depth along the axis. */
 		class ShellPass final : public org::TypedRenderGraphPass<ShellPass, PassFrame, ShellBindings>
 		{
 		public:
@@ -581,7 +565,6 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			org::ResourceBindingToken workBuffer;
 		};
 
-		/** @brief Finds the axis's openings in the shell's depth and stores them in its part of the kept buffers. */
 		class DetectPass final : public org::TypedRenderGraphPass<DetectPass, PassFrame, DetectBindings>
 		{
 		public:
@@ -652,8 +635,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 
 		D3D11_BUFFER_DESC BufferDesc(std::uint32_t a_words)
 		{
-			CD3D11_BUFFER_DESC desc(a_words * 4, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 4);
-			return desc;
+			return CD3D11_BUFFER_DESC(a_words * 4, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 4);
 		}
 
 		RasterProgram::Desc ShellDesc(rhi::CullMode a_cull)
@@ -686,8 +668,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		made->work = buffer("InteriorSun::OpeningWork", Vars::InteriorSunOpeningsWork(), WorkWords());
 		const auto depthDesc = [](const Inputs& a_in) {
 			const std::uint32_t size = a_in.Get(Vars::InteriorSunOpeningsWork()) ? kMaxGrid : 1u;
-			CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R32_FLOAT, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
-			return desc;
+			return CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R32_FLOAT, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
 		};
 		made->depth = DeclareTexture2D("InteriorSun::OpeningShell", DependsOn(Vars::InteriorSunOpeningsWork()), depthDesc, options);
 		made->shell = RenderGraph::Programs::Queue(kOwner, ShellDesc(rhi::CullMode::Back));
@@ -782,8 +763,8 @@ namespace DCLF::Integrations::InteriorSun::Openings
 				frame.draws.push_back(result.draw);
 		}
 		frame.ready = std::ranges::all_of(std::array{ 0u, 1u, 2u }, [&](std::uint32_t a_axis) { return (*a_direction)[a_axis] == 0.0f || state.results[a_axis].made; });
-		// The run recorded this frame has its memory until it retires.
-		// While the shell is between two lists nothing tells whether an axis is due, so the memory stays as it is.
+		// While the shell is between two lists nothing tells whether an axis is due, so the work memory stays as it is. A run recorded this
+		// frame keeps its memory until it retires.
 		if (placed || !frame.ready)
 			SetWork(due);
 		return frame;

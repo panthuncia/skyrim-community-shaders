@@ -1,6 +1,4 @@
-// Linear Lighting: its material contributor, which writes SpecularColor in the working space as LightingMaterialUpload does,
-// and the working space that the Effect port and the shading rows read.
-
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/Materials.h"
@@ -11,7 +9,6 @@
 #include <memory>
 #include <string_view>
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LinearLighting.h"
 #include "Globals.h"
 #include "ShaderCache.h"
@@ -25,7 +22,6 @@ namespace DCLF::Integrations::LinearLighting
 		constexpr std::string_view kName = "Linear Lighting";
 		constexpr std::uint32_t Bit(LightingFlag a_flag) { return static_cast<std::uint32_t>(a_flag); }
 
-		// Lighting's SpecularColor, the PS variable LightingMaterialUpload rewrites.
 		constexpr std::uint32_t kPSSpecularColor = PSVariable("SpecularColor");
 		constexpr std::uint16_t kSpecularColor = static_cast<std::uint16_t>(offsetof(RE::BSLightingShaderMaterialBase, specularColor));
 		constexpr std::uint16_t kSpecularColorScale = static_cast<std::uint16_t>(offsetof(RE::BSLightingShaderMaterialBase, specularColorScale));
@@ -38,7 +34,7 @@ namespace DCLF::Integrations::LinearLighting
 			return a_acescg ? acescg : srgb;
 		}
 
-		// Active while Linear Lighting is on. The word is the space, so a change of either evaluates every record again.
+		// The word is the space, so a change of it evaluates every record again.
 		void Sample(Api::MaterialContributorFrame& a_frame)
 		{
 			const auto* space = LiveWorkingSpace();
@@ -51,8 +47,8 @@ namespace DCLF::Integrations::LinearLighting
 
 		bool Covers(const Api::MaterialContributorEvaluation&) { return true; }
 
-		// LightingMaterialUpload: SpecularColor's rgb is the material's specular colour in the working space times its scale,
-		// for Specular passes that are not True PBR. w stays SetupMaterial's.
+		// As LightingMaterialUpload: SpecularColor's rgb is the specular colour in the working space times its scale, for Specular passes that
+		// are not True PBR. w stays SetupMaterial's.
 		Api::MaterialOutcome Evaluate(Api::MaterialContributorEvaluation& a_evaluation)
 		{
 			const std::uint32_t pass = a_evaluation.Pass();
@@ -91,10 +87,9 @@ namespace DCLF::Integrations::LinearLighting
 
 	namespace
 	{
-		/** @brief This contributor's place in the samples, or past their end. */
+		/** @brief This contributor's place in the samples, or past their end. The contributors never change after the install. */
 		std::size_t ContributorIndex()
 		{
-			// The contributors are resolved before any frame, and never change after.
 			static const std::size_t index = [] {
 				const auto list = Extensions::MaterialContributorList();
 				for (std::size_t c = 0; c < list.size(); ++c)

@@ -8,8 +8,7 @@
  * CPU-driven pipeline, run by the render graph.
  * See docs/development/dclf-architecture.md.
  *
- * This is the feature's shell: install, engine hook thunks, lifecycle points, the locked menu entry and settings UI.
- * Render thread unless noted. These are the entry points for the hooks and the menu. Code that reads the shadow lights includes
+ * This is the feature's shell. Render thread unless noted. Code that reads the shadow lights includes
  * Features/Shadows/Native/LightSet.h instead; tools/layer-rules.txt lists who may.
  */
 struct DrawcallLimitFix : Feature
@@ -29,15 +28,14 @@ struct DrawcallLimitFix : Feature
 				T("feature.dclf.key_feature_3", "Can't be switched off: the other features draw through it") } };
 	}
 
-	/** @brief SKSE kPostLoad. SceneWriterFramework's provider election, when PostPostLoad will install DCLF. */
+	/** @brief SKSE kPostLoad. SceneWriterFramework's provider election. */
 	void PostLoad();
 	virtual void PostPostLoad() override;
 	/** @brief SKSE kDataLoaded. SceneWriterFramework's integrity check, once every plugin has installed its hooks. */
 	virtual void DataLoaded() override;
-	/** @brief A new game or a load begins: what was captured for the world before it goes. */
 	virtual void GameReset() override;
 
-	/** @brief The startup pipeline step's progress, for the startup gate and the overlay. */
+	/** @brief For the startup gate and the overlay. */
 	struct PipelinePrecompileProgress
 	{
 		bool pending = false;  // the startup gate holds while set, unless shader compilation went to the background
@@ -48,19 +46,18 @@ struct DrawcallLimitFix : Feature
 		std::uint32_t stagesFinished = 0;
 	};
 	/**
-	 * @brief Any thread, when a batch of Community Shaders' startup compile ends. Starts on the shader stages the listed pipelines
-	 * need (DrawPipelines::PrepareStages). Does nothing when DCLF is not installed.
+	 * @brief Any thread, when a batch of Community Shaders' startup compile ends. Starts on the shader stages the listed pipelines need.
 	 */
 	void PreparePipelineStages();
 	/**
 	 * @brief SKSE kDataLoaded, main thread, once Community Shaders' startup compile is done or skipped. Queues every pipeline the
-	 * pipeline manifests list, so no DCLF pipeline builds in play. Does nothing while the render graph is not active.
+	 * pipeline manifests list, so no DCLF pipeline builds in play.
 	 */
 	void StartPipelinePrecompile();
 	/** @brief Any thread. */
 	PipelinePrecompileProgress GetPipelinePrecompileProgress() const;
 
-	/** @brief Play's pipeline builds and shader stages (SceneRenderer::GetForegroundBuildProgress), for the overlay. */
+	/** @brief The pipeline builds and shader stages play asked for, for the overlay. */
 	struct PlayPipelineProgress
 	{
 		bool active = false;  // builds queued or running
@@ -68,15 +65,8 @@ struct DrawcallLimitFix : Feature
 		std::uint64_t finished = 0;
 		double seconds = 0.0;  // since the batch started
 	};
-	/** @brief Any thread. Inactive when DCLF is not installed. */
+	/** @brief Any thread. */
 	PlayPipelineProgress GetPlayPipelineProgress() const;
-	/**
-	 * @brief Any thread. Whether the scheduler should give background work every worker for DCLF: a load hold keeps the world off
-	 * screen, or play's pipeline builds are queued.
-	 */
-	bool WantsWideBackground() const;
-
-	// The rest of CS calls into DCLF through the shell. These forward to DCLF's parts that CS's boot, menu and features use.
 
 	/**
 	 * @brief Any thread. Whether DCLF draws an exterior's loaded land on the GPU, so it can also draw it into the terrain virtual
@@ -98,9 +88,8 @@ struct DrawcallLimitFix : Feature
 	virtual void SetupResources() override;
 	/** @brief After every feature's SetupResources. Sets up the engine draw families. */
 	virtual void PostSetupResources() override;
-	/** @brief Nothing else draws the world, and a start without DCLF is fatal. So a saved or a pack's "Disable at Boot" does not count. */
+	/** @brief Nothing else draws the world, so a saved or a pack's "Disable at Boot" does not count. */
 	virtual bool IsAlwaysEnabled() const override { return true; }
-	/** @brief Always locked: the menu says why the toggle does nothing. */
 	virtual BootToggleLock GetBootToggleLock() const override;
 	virtual void Reset() override;
 	/** @brief The Present hook, before the present. */
@@ -108,66 +97,43 @@ struct DrawcallLimitFix : Feature
 	virtual void Prepass() override;
 	virtual void EarlyPrepass() override;
 	virtual void DrawSettings() override;
-	/** @brief The menu's live toggles by name, the culling mode and the compatibility monitor. A set CS_DCLF_* switch always beats a saved value. */
+	/** @brief A set CS_DCLF_* switch always beats a saved value. */
 	virtual void SaveSettings(json& o_json) override;
 	virtual void LoadSettings(json& o_json) override;
 	virtual void RestoreDefaultSettings() override;
-	/** @brief CS's "Clear shader cache", any thread. Rebuilds every live render graph pipeline from the shader files as they are now. */
+	/** @brief Any thread. Rebuilds every live render graph pipeline from the shader files as they are now. */
 	virtual void ClearShaderCache() override;
 
-	/** @brief Where the main pass's opaque batches start. Captures what it binds for the colour epoch. */
+	/** @brief Where the main pass's opaque batches start. */
 	void BeforeOpaquePass();
 	/**
-	 * @brief The Z-prepass, with the views' depth work, where Main::RenderDepth has drawn the world's depth. CS's RenderDepth calls it.
-	 * Render thread, inside the depth pass, while the world camera is current.
-	 */
-	void DepthPassDrawn();
-	/**
-	 * @brief The end of the main pass's opaque batches, which runs DCLF's colour epoch. Anything the engine draws after this blends onto
-	 * the G-buffer or tests against opaque depth, so DCLF's objects must already be drawn: Terrain Blending's terrain, then blended decals.
+	 * @brief The end of the main pass's opaque batches. Runs DCLF's colour epoch, because everything drawn after this blends onto the
+	 * G-buffer or tests against opaque depth.
 	 */
 	void AfterOpaquePass();
 	/**
-	 * @brief The main pass's membrane group (AE 106587): after the opaque pass, the blended decals and the deferred composite, before
-	 * the water. DCLF draws the world's membrane passes here. Render thread, inside Main::RenderWorld.
+	 * @brief The world's membranes, where the engine draws its membrane group (AE 106587): after the opaque pass, the blended decals and the
+	 * deferred composite, before the water.
 	 */
 	void DrawMembranes();
 
-	/**
-	 * @brief Before the shadow maps are drawn. The scene graph and main camera cull are final.
-	 */
+	/** @brief The scene graph and the main camera's cull are final here. */
 	void BeforeShadowMaps();
-	/** @brief After Main_RenderShadowMaps returns. Runs the shadow epoch with the occlusion maps OcclusionReady took. */
+	/** @brief Runs the shadow epoch with the occlusion maps OcclusionReady took. */
 	void AfterShadowMaps();
 
-	/** @brief Game thread: the start of CS's frame driver's game half (PrepareFrame), once per routed update. */
-	void OnNativeGameHalfStart();
 	/**
-	* @brief Render owner: a routed render's DCLF frame start, before the render's Renderer::Begin (ExpectTicket: the Begin's
-	* revision adopts the ticket's scene) and after it (the render half of a_ticket, a SceneRenderer::FrameTicket made by the game half).
-	*/
-	void ExpectNativeTicket(std::shared_ptr<const void> a_ticket);
-	void BeginNativeRenderHalf();
-	/** @brief Game thread: the ticket the last game half made (a SceneRenderer::FrameTicket), null without DCLF. */
-	std::shared_ptr<const void> NativeGameTicket() const;
-	/** @brief Game thread, at a publish: a_old's routed snapshot was never rendered; a_fresh's ticket takes its scene if it has none. */
-	void NativeTicketSuperseded(const std::shared_ptr<const void>& a_old, const std::shared_ptr<const void>& a_fresh);
-	/** @brief Main thread: the end of CS's frame driver's game half (before Main::Draw's tail), every render. */
-	void OnNativeGameHalfEnd();
-
-	/**
-	 * @brief The occlusion maps, Skylighting's sky map and the precipitation mask, which DCLF draws in its shadow epoch.
-	 * OcclusionReady, before the shadow maps, asks for a map this frame. OcclusionDrawn, at the engine's occlusion point, tells whether it
-	 * was drawn; one that was not holds no occluders. The engine renders neither.
+	 * @brief The occlusion maps, Skylighting's sky map and the precipitation mask, which DCLF draws in its shadow epoch in the engine's place.
+	 * A map that was not drawn this frame holds no occluders.
 	 */
 	enum OcclusionMap : std::uint32_t
 	{
 		kSkyOcclusion = 0,            // SceneRenderer::Api::OcclusionMap::Sky
 		kPrecipitationOcclusion = 1,  // SceneRenderer::Api::OcclusionMap::Precipitation
 	};
-	/** @brief Before the shadow maps. Whether this frame's shadow epoch draws the map. Occluders still joining are left out until they join. */
+	/** @brief Before the shadow maps. Asks for the map, and says whether this frame's shadow epoch draws it. */
 	bool OcclusionReady(OcclusionMap a_map);
-	/** @brief At the engine's occlusion point. Whether the shadow epoch drew the map this frame. */
+	/** @brief At the engine's occlusion point. */
 	bool OcclusionDrawn(OcclusionMap a_map);
 	/** @brief Once the map's camera is set up. DCLF's view of the map, from that camera. */
 	void OcclusionView(OcclusionMap a_map);
@@ -176,9 +142,7 @@ struct DrawcallLimitFix : Feature
 	/** @brief Before the shadow maps. Without Skylighting, sets up the precipitation mask DCLF draws this frame. */
 	void RenderPrecipitationAtShadowMaps();
 
-	// ---- Calls from the rest of CS.
-
-	/** @brief Any thread, lock-free. A material was written in place by code that bypasses the hooked writers, such as CS's PBR materials. */
+	/** @brief Any thread, lock-free. For code that writes a material in place past the hooked writers, such as CS's PBR materials. */
 	static void NoteMaterialWritten(const RE::BSShaderMaterial* a_material);
 	/** @brief Calls NoteMaterialWritten when the scope ends, for in-place rewrites with early returns. */
 	struct MaterialWriteScope
@@ -193,10 +157,9 @@ struct DrawcallLimitFix : Feature
 	static void WriteHidden(RE::NiAVObject* a_object, bool a_hidden);
 	static void WriteShaderProperty(RE::BSGeometry* a_geometry, RE::BSShaderProperty* a_property);
 	static void WriteAlphaFlags(RE::NiAlphaProperty* a_alpha, std::uint16_t a_flags);
-	/** @brief What PrecompileShader left: its stages built, and all of them read from the shader store. */
 	struct StageOutcome
 	{
-		bool built = true, fromStore = false;
+		bool built = true, fromStore = false;  // fromStore: every stage came from the shader store
 	};
 	/** @brief Whether PrecompileShader builds stages for a_shader's descriptors and waits for them. */
 	static bool HasShaderStages(const RE::BSShader& a_shader);
@@ -205,11 +168,11 @@ struct DrawcallLimitFix : Feature
 	/** @brief A descriptor the engine loaded for a_shader. Builds the engine draw families' ORG stages and keeps the shader object for their defines. */
 	static void PrecompileFamilyStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
 	/**
-	 * @brief DCLF's Lighting and Utility stages for a descriptor, queued as Community Shaders' compile jobs. For descriptors no
-	 * Community Shaders compile task hands to PrecompileShader (background compilation on, or no disk cache).
+	 * @brief Queues DCLF's Lighting and Utility stages for a descriptor no Community Shaders compile task hands to PrecompileShader
+	 * (background compilation on, or no disk cache).
 	 */
 	static void QueueProgramStages(const RE::BSShader& a_shader, bool a_pixel, std::uint32_t a_descriptor);
-	/** @brief DCLF's own Utility stage batch: the shadow, occlusion and refraction techniques it composes. a_utility is the engine's Utility shader. */
+	/** @brief The shadow, occlusion and refraction techniques DCLF composes from the engine's Utility shader. */
 	static void PrecompileDerivedStages(const RE::BSShader& a_utility);
 	/**
 	 * @brief Render thread. The ray scene, for a pass outside DCLF that traces it (docs/development/ray-scene.md). Ask at setup whether
@@ -230,12 +193,11 @@ struct DrawcallLimitFix : Feature
 		std::optional<std::uint32_t> sunShadows, localShadows;  // spot and point lights
 		std::optional<std::uint32_t> otherViews;                // sky and rain occlusion, and the view sets
 
-		/** @brief Every counted draw. */
 		std::uint32_t Total() const { return main + decals + forward + refraction + water + sunShadows.value_or(0) + localShadows.value_or(0) + otherViews.value_or(0); }
 	};
 	/** @brief Render thread. The CPU pipeline's counts, or for a GPU-driven main view its last sampled count. */
 	static DrawCounts GetDrawCounts();
-	/** @brief Any thread. False until PostPostLoad has run. A game that DCLF cannot install in ends there. */
+	/** @brief Any thread. False until PostPostLoad has run. */
 	bool Installed() const { return installed; }
 
 private:
@@ -248,7 +210,7 @@ private:
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Main::Draw's first call at AE +0xD3, before the main cull jobs are queued. The frame's scene phase starts here. */
+		/** @brief Main::Draw's first call, before the main cull jobs are queued. The frame's scene phase starts here. */
 		struct Main_Draw_Early
 		{
 			static std::int64_t thunk(void* a_main);
@@ -256,9 +218,8 @@ private:
 		};
 
 		/**
-		 * @brief Main::Update's first call (AE 36564 +0x3E) on the main thread, before the frame's job lists start: a detour on
-		 * the function it calls (SE 68163 / AE 69510), its only caller, so plugins' hooks on the call stay outside it.
-		 * The one point every reader sees in the same frame, so the owned roots' kAccumulated writes and fade write-backs go here.
+		 * @brief The function Main::Update's first call goes to (SE 68163 / AE 69510), which has no other caller, on the main thread before the
+		 * frame's job lists start. The owned roots' kAccumulated writes and fade write-backs go here, where every reader sees them in the same frame.
 		 */
 		struct Main_Update_Entry
 		{
@@ -266,29 +227,18 @@ private:
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Without Skylighting, Main::Draw's call of Precipitation::RenderOcclusion (AE 26175). Never called: DCLF draws the mask. */
+		/** @brief Main::Draw's call of Precipitation::RenderOcclusion (AE 26175), hooked only without Skylighting. */
 		struct Main_Precipitation_RenderOcclusion
 		{
 			static void thunk();
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief The sites Install writes, checked before any hook is written. */
 		static void Preflight();
 		static void Install();
 	};
 
-	// Once installed, DCLF stays on for the session.
 	bool installed = false;
-
-	// The frame's start, from Main::Draw's early hook.
-	void BeginSceneFrame();
-	// The scene pump's watchdog. A stopped pump is fatal, rather than keeping the last snapshot forever.
-	void WatchScenePump();
-	bool pumpLagging = false;
-	std::uint32_t pumpLagDone = 0;   // the last scene pass's frame when pumpLagSince was taken
-	std::uint64_t pumpLagSince = 0;  // HangWatchdog::AwakeMs
-	// The settings LoadSettings read, applied to the requested toggles once they are seeded, and again at each load.
-	json savedSettings;
+	json savedSettings;  // applied once the toggles are seeded, and again at each load
 	void ApplySavedSettings();
 };

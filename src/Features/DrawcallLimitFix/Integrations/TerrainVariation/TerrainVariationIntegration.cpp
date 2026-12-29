@@ -1,6 +1,4 @@
-// Terrain Variation on meshes: which draws take it, split between the property's capture (the material's texture) and the join
-// (the property's flags and the alpha property).
-
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "Features/DrawcallLimitFix/Integrations/TerrainVariation/TerrainVariation.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"

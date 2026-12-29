@@ -10,7 +10,6 @@ namespace DCLF::Features::Skins
 
 		void Lines(std::uint32_t)
 		{
-			// The scene lane, the coordinator's report, after the fading line.
 			const auto& stats = V::stats(Scene::Coordinator::Get());
 			if (stats.skinned)
 				logger::info("[DCLF] skinned (the last pass): {} candidates, {} palette rows (FrameValues')", stats.skinned, stats.boneRows);

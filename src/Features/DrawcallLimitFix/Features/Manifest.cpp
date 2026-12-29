@@ -1,7 +1,5 @@
-// Compile-time checks of the C++ constants the features, Core and the shaders have to agree on, where the install can't see the other side.
-// No compiler reads both languages: tools/check-shader-constants.py compares the shaders' copies.
-// Clashes between features (registers, frame constant rows, object and property bits, view phases and bits, engine roots) end the game at the
-// install, which names both (SceneRenderer/Extensions/Registry.cpp).
+// Compile-time checks of the constants the features, Core and the shaders have to agree on. tools/check-shader-constants.py compares the
+// shaders' copies, and the install finds the clashes between features' registrations (SceneRenderer/Extensions/Registry.cpp).
 
 #include "Features/DrawcallLimitFix/Features/Decals/Decals.h"
 #include "Features/DrawcallLimitFix/Features/Reflection/Reflection.h"
@@ -48,24 +46,21 @@ namespace DCLF::Features
 	}
 
 	static_assert(FeatureTextureSlotsDecoded(), "the feature texture registers, ascending, are not DCLFMaterialTextureIndex's slots (t80 on)");
-	// The install doesn't compare object flags across the kinds of features that own them. Every bit left to the features has one owner,
-	// so the sum is the mask.
+	// The install doesn't compare object flags across the kinds of features that own them. With one owner per bit, the sum is the mask.
 	static_assert(Integrations::SubsurfaceScattering::kObjectBeastRace + TreeWind::kObjectTreeAnim + kObjectFadeTest + kObjectHeightTest == kFeatureObjectFlags,
 		"a feature's object flag is Core's (outside kFeatureObjectFlags) or another feature's, or kFeatureObjectFlags holds a bit no feature declares");
-	// Two features' record bits are also a refraction draw's, which never carries the features'.
+	// A refraction draw never carries these two features' record bits, so it reuses them.
 	static_assert(Integrations::TerrainVariation::kRecordMeshVariation == kRecordRefractionFalloff,
 		"Terrain Variation's record bit is not the one that only a refraction draw's record shares");
 	static_assert(Integrations::ExtendedMaterials::kRecordNoGroundBlend == kRecordRefractionClamp,
 		"Extended Materials' record bit is not the one that only a refraction draw's record shares");
 	static_assert(Integrations::AdvancedSkin::kSkinPerGeometryRegister == 7, "a per-draw buffer's register is not its HLSL's");
-	// DCLFObjectRecord's RoomIndex, the record's first word.
 	static_assert(offsetof(BindlessObject, ancestorValue) == Integrations::LightLimitFix::kRoomRecordWord * 4, "Light Limit Fix's record word is not DCLFObjectRecord's RoomIndex");
 	static_assert((Draws::kViewWater & Draws::kColourViewBits) && !(Draws::kViewWater & Draws::kDepthViewBits),
 		"the colour segment does not cull kViewWater, or the depth segment does");
 	static_assert(Draws::kDeferredRanges == Api::kDeferredRanges && Draws::DeferredMapHeaderWord(0) == 4,
 		"the deferred ranges are not the Api's, or their sections are not at BuildDrawsCS's kDeferredSection");
 	static_assert(Reflection::kFaces <= Draws::kMaxViewFaces, "the reflection's faces are past Core's kMaxViewFaces");
-	// BindlessObject and BindlessShading mirror the frozen DCLFObjects.hlsli, so neither size nor place may move.
 	static_assert(sizeof(BindlessObject) == 64 && sizeof(BindlessShading) == 128, "an object row is not DCLFObjects.hlsli's size");
 	static_assert(sizeof(BindlessObject::featureBlock) == Api::kShadingBlockWords * 4 && sizeof(BindlessShading::featureBlock) == Api::kShadingBlockWords * 4,
 		"the feature block is not Api::kShadingBlockWords");
@@ -86,7 +81,6 @@ namespace DCLF::Features
 	// Each family's reference is two words. The install doesn't compare them.
 	static_assert(Water::WaterScene::kWaterRecordWord + 2 <= TreeWind::kLodRecordWord && TreeWind::kLodRecordWord + 2 <= TreeWind::kTreeRecordWord,
 		"two table families' record words overlap");
-	// The main range slots are the decal groups, then the terrain groups.
 	static_assert(Draws::kMainRangeSlotCount == static_cast<std::uint32_t>(Api::MainRangeSlot::Count) && Draws::kDecalGroups == Api::kFixedMainRanges,
 		"Api::MainRangeSlot is not GpuLayouts.h's range slots");
 	static_assert(static_cast<std::uint32_t>(Api::MainRangeSlot::Appended0) == Draws::kDecalGroups, "the terrain groups' slots do not follow the decal groups'");

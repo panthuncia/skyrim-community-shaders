@@ -1,9 +1,7 @@
-// The one ordered list of DCLF's features. A feature's place sets the order its registrations run in beside the others'.
-// Where its passes run is the schedule's (Schedule/Frame.cpp).
+// A feature's place in the list sets the order its registrations run in. Where its passes run is the schedule's (Schedule/Frame.cpp).
 
 #include "Features/DrawcallLimitFix/Features/FeatureList.h"
 #include "Features/DrawcallLimitFix/Features/Actors/Actors.h"
-#include "Features/DrawcallLimitFix/Features/Billboards/Billboards.h"
 #include "Features/DrawcallLimitFix/Features/BloodSplatter/BloodSplatter.h"
 #include "Features/DrawcallLimitFix/Features/Decals/Decals.h"
 #include "Features/DrawcallLimitFix/Features/Effects/Effects.h"
@@ -12,7 +10,6 @@
 #include "Features/DrawcallLimitFix/Features/FirstPerson/FirstPerson.h"
 #include "Features/DrawcallLimitFix/Features/Foliage/Foliage.h"
 #include "Features/DrawcallLimitFix/Features/Forward/Forward.h"
-#include "Features/DrawcallLimitFix/Features/GpuOcclusion/GpuOcclusion.h"
 #include "Features/DrawcallLimitFix/Features/Grass/Grass.h"
 #include "Features/DrawcallLimitFix/Features/HiddenNodes/HiddenNodes.h"
 #include "Features/DrawcallLimitFix/Features/Landscape/Landscape.h"
@@ -33,7 +30,6 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/Sun.h"
 #include "Features/DrawcallLimitFix/Features/Skins/Skins.h"
 #include "Features/DrawcallLimitFix/Features/Sky/Sky.h"
-#include "Features/DrawcallLimitFix/Features/SwitchNodes/SwitchNodes.h"
 #include "Features/DrawcallLimitFix/Features/TextureStreaming/TextureStreaming.h"
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TextureTransforms.h"
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
@@ -52,7 +48,6 @@ namespace DCLF::Features
 {
 	namespace
 	{
-		/** @brief One feature that must be listed before another, and what depends on it. */
 		struct Order
 		{
 			std::string_view before, after, why;
@@ -98,11 +93,7 @@ namespace DCLF::Features
 
 	std::span<const Api::Feature> List()
 	{
-		// Moving a feature can change the order of its menu entries and report lines, as well as the order its registrations run in.
-		// Toggles and switches placed at the same anchor are listed in registration order. The orders that matter are kOrders', and
-		// portals is first and fades last: the fades' pool, scene resources, commit hook, pass setups, coordinator component and
-		// owned-roots observer run after every other feature's, and its channels are the last BeforeStructural ones.
-		//
+		// CheckOrders holds the orders that matter. Moving a feature also moves its menu entries and report lines.
 		// Requests made by name, such as Actors needing the Fades amounts channel, are bound after every install, so they set no order here.
 		static const std::array kFeatures{
 			Portals::Feature(),

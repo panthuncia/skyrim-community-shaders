@@ -1,12 +1,9 @@
-// Skylighting: its probe array (t50), roof coverage (t51, t52) and shadow visibility (t53), frame textures. The render thread's callbacks read the feature live, the sky from the adopted snapshot.
-
-#include "Features/DrawcallLimitFix/Integrations/Skylighting/Skylighting.h"
+#include "Features/DrawcallLimitFix/Integrations/IntegrationList.h"
 #include "SceneRenderer/Extensions/IntegrationStatus.h"
 #include "Snapshot/CoreFrame.h"
 
 #include "State.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/Skylighting.h"
 #include "Features/Skylighting/SkylightingPasses.h"
 
@@ -21,7 +18,6 @@ namespace DCLF::Integrations::Skylighting
 		{
 			if (!globals::features::skylighting.loaded || globals::state->isMapMenuOpen)
 				return false;
-			// The sky's mode as the update's capture took it.
 			return Snapshot::Core().fullSky;
 		}
 
@@ -40,16 +36,15 @@ namespace DCLF::Integrations::Skylighting
 			return skylighting.loaded && !globals::state->isMapMenuOpen && skylighting.ProbeVolumesStand() ? Id : std::string_view{};
 		}
 
-		// Commits read the published volumes ordered after the update at the Prepass anchor.
 		void Install(Api::InstallContext& a_context)
 		{
 			const auto add = [&]<const std::string_view & Id>(std::string_view a_name, std::uint32_t a_register, org::runtime::NullViewKind a_declared) {
 				a_context.RegisterFrameTexture({ .name = a_name, .textureRegister = a_register, .faces = true, .graphResources = { Id }, .graphId = &UpdatedId<Id>, .standingGraphId = &StandingId<Id>, .declared = a_declared });
 			};
-			add.operator()<SkylightingPasses::kProbeArrayId>("skylighting probes", kProbeArrayRegister, org::runtime::NullViewKind::Texture3D);
-			add.operator()<SkylightingPasses::kShadowVisibilityId>("skylighting shadow visibility", kShadowVisibilityRegister, org::runtime::NullViewKind::Texture3D);
-			add.operator()<SkylightingPasses::kCoverageId>("skylighting coverage", kCoverageRegister, org::runtime::NullViewKind::Texture3D);
-			add.operator()<SkylightingPasses::kZenithId>("skylighting zenith", kZenithRegister, org::runtime::NullViewKind::Texture2D);
+			add.operator()<SkylightingPasses::kProbeArrayId>("skylighting probes", 50, org::runtime::NullViewKind::Texture3D);
+			add.operator()<SkylightingPasses::kShadowVisibilityId>("skylighting shadow visibility", 53, org::runtime::NullViewKind::Texture3D);
+			add.operator()<SkylightingPasses::kCoverageId>("skylighting coverage", 51, org::runtime::NullViewKind::Texture3D);
+			add.operator()<SkylightingPasses::kZenithId>("skylighting zenith", 52, org::runtime::NullViewKind::Texture2D);
 		}
 	}
 

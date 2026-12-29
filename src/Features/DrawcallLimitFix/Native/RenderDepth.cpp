@@ -1,7 +1,3 @@
-// Main::RenderDepth, Main::RenderShadowMasks and Main::RenderFirstPersonView, driven by CS. See RenderDepth.h.
-// The engine's functions, AE 1.6.1170 and SE 1.5.97: RenderDepth AE 107139, SE 100421; RenderShadowMasks AE 107140, SE 100422;
-// RenderFirstPersonView AE 107129, SE 100411.
-
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
 
 #include "EnginePorts/Skeleton/Skeleton.h"
@@ -24,60 +20,48 @@ namespace RenderGraph::Engine::Native
 {
 	namespace
 	{
-		void DrawDepthPass(bool a_firstPerson, bool a_controlDriven);
+		void DrawDepthPass(bool a_firstPerson, bool a_controlDriven)
+		{
+			ZoneScopedN("CS.Native.RenderDepth");
+			globals::state->BeginPerfEvent("Depth");
+			const WorldPass::RenderDepthScope depthPass;
+			// SetCurrentDepthStencilTarget(kMAIN, SRTM_CLEAR).
+			Access::MustTake(Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL), "RenderDepth's clear of the main depth");
+			// The engine's accumulator calls are left out, because nothing registers into the depth accumulator. DCLF's depth epoch, committed
+			// here, also draws the focus targets' stencil marks (stencil index + 1).
+			sceneClient.depthPassDrawn();
+			if (a_firstPerson && Scene::Current().firstPersonNode)
+				DCLF::Features::FirstPerson::DepthDrawPoint(a_controlDriven);
+			// CopyResource(kPOST_ZPREPASS_COPY, the main depth).
+			Access::MustTake(Skeleton::CopyDepthPassDepth(), "RenderDepth's copy of the main depth");
+			// The shadow state RenderDepth leaves is not written, since nothing after reads it.
+			globals::state->EndPerfEvent();
+		}
 	}
 
 	void RenderDepth(bool a_firstPerson, bool a_controlDriven)
 	{
-		// Terrain Blending hooks the same call site as DCLF, whose hook calls this in the engine function's place, so its hook never
-		// runs here. Its work goes around the pass: without its blend, its blended depth (which features read as the scene's depth)
-		// keeps an old frame.
+		// Terrain Blending's hook on the same call site never runs, because DCLF's hook does not call on. Without its work around the pass,
+		// its blended depth, which features read as the scene's depth, would keep an old frame.
 		if (globals::features::terrainBlending.loaded)
 			globals::features::terrainBlending.AroundDepthPass(&DrawDepthPass, a_firstPerson, a_controlDriven);
 		else
 			DrawDepthPass(a_firstPerson, a_controlDriven);
 	}
 
-	namespace
-	{
-		void DrawDepthPass(bool a_firstPerson, bool a_controlDriven)
-		{
-			ZoneScopedN("CS.Native.RenderDepth");
-			globals::state->BeginPerfEvent("Depth");
-			const WorldPass::RenderDepthScope depthPass;
-			// SetCurrentDepthStencilTarget(kMAIN, SRTM_CLEAR): the depth and stencil clear, which the Z-prepass epoch hosts.
-			Access::MustTake(Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL), "RenderDepth's clear of the main depth");
-			// StartAccumulating(world camera, depth accumulator, 0x21), ClearItemsList and RenderFirstPersonView_End are not called: nothing
-			// registers into the depth accumulator, so its pre-resolve draws nothing. Then DCLF's point after the world's depth draws.
-			sceneClient.depthPassDrawn();
-			// The focus targets' stencil marks (one StartAccumulating per focus target, stencil reference index + 1) come from DCLF's depth
-			// epoch, committed at the point above: its focus mark views redraw each target's members with stencil index + 1.
-			// The first-person block: its cull, camera and node shift and draw are not made (DCLF draws first person). Its draw point remains.
-			if (a_firstPerson && Scene::Current().firstPersonNode)
-				DCLF::Features::FirstPerson::DepthDrawPoint(a_controlDriven);
-			// CopyResource(kPOST_ZPREPASS_COPY, the main depth).
-			Access::MustTake(Skeleton::CopyDepthPassDepth(), "RenderDepth's copy of the main depth");
-			// The shadow state RenderDepth leaves (the main depth bound, its viewport, no colour target, the depth and raster modes) is not
-			// written: nothing after reads it (the masks, the precipitation and RenderWorld set their own or read CS's frame).
-			globals::state->EndPerfEvent();
-		}
-	}
-
 	void RenderShadowMasks()
 	{
-		// The scene's shadows (SE 513204 / AE 390933). For a caster kept last frame (SE 528090 / AE 415035) alone the engine enters the call and
-		// draws nothing.
+		// For a caster kept last frame (SE 528090 / AE 415035) alone the engine enters the call and draws nothing.
 		const auto& frame = Scene::Current();
 		if (!frame.sceneShadows)
 			return;
 		ZoneScopedN("CS.Native.RenderShadowMasks");
 		globals::state->BeginPerfEvent("Shadowmasks");
-		// Renderer::SetClearColor(r, 0, 0, 0): r is 0 with the sun's shadows off
-		// (SE 528095 / AE 415040), else 1.
+		// Renderer::SetClearColor(r, 0, 0, 0), with the sun's shadows off from SE 528095 / AE 415040.
 		const float clear[4]{ frame.sunShadowsOff ? 0.0f : 1.0f, 0.0f, 0.0f, 0.0f };
 		DCLF::Features::ShadowMask::DrawWorldMasks(clear);
-		// Not written: the shadow state the masks leave (kSHADOW_MASK bound, no depth target) and the current camera, which nothing
-		// after reads. The game reads the current camera; the game side writes it (Snapshot/SideEffects.cpp).
+		// The shadow state the masks leave is not written, since nothing after reads it. The game reads the current camera, which the game side
+		// writes (Snapshot/SideEffects.cpp).
 		globals::state->EndPerfEvent();
 	}
 
@@ -86,9 +70,8 @@ namespace RenderGraph::Engine::Native
 		ZoneScopedN("CS.Native.RenderFirstPersonView");
 		globals::state->BeginPerfEvent("First Person View");
 		DCLF::Features::FirstPerson::ColourDrawPoint();
-		// The glare over first person: the engine culls the sun's glare node with the world camera into the main accumulator and submits
-		// it, which draws the glare's batch again on kMAIN. The glare reads its state and camera from CS's frame, as at RenderWorld's
-		// points, so the scopes are opened here for it alone.
+		// The engine draws the glare's batch again on kMAIN, over first person. The glare reads its state and camera from CS's frame, as at
+		// RenderWorld's points, so it needs their scopes.
 		{
 			const WorldPass::RenderWorldScope worldPass;
 			const WorldPass::Scope glare(WorldPass::Point::SunGlare);
