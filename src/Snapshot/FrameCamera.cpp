@@ -26,7 +26,7 @@ namespace Snapshot::FrameCamera
 {
 	namespace
 	{
-		/** @brief A camera sample the blend holds, with its game-driven turn (LateLook::LookCamera::gameTurn; run 0: unknown). */
+		/** @brief A camera sample in the blend. Its game-driven turn is LateLook::LookCamera::gameTurn, with run 0 for unknown. */
 		struct Pose
 		{
 			std::uint64_t id = 0;
@@ -36,49 +36,43 @@ namespace Snapshot::FrameCamera
 			RE::NiMatrix3 rotation{};
 			bool hasPivot = false;
 			RE::NiPoint3 pivot{};
-			RE::NiPoint3 offset{};  // third person: the eye's offset from the pivot in the camera's space
+			RE::NiPoint3 offset{};  // the eye's from the pivot, in the camera's space
 			bool hasFirstPersonEye = false;
-			RE::NiPoint3 firstPersonOffset{};  // first person: the first-person eye less the camera's position, in world space
-			float heading = 0.0f;              // the camera's heading (radians), lerped the short way round
+			RE::NiPoint3 firstPersonOffset{};  // the first-person eye less the camera's position, in world space
+			float heading = 0.0f;              // radians
 			std::uint64_t turnRun = 0;
 			std::array<double, 2> gameTurn{};  // heading, elevation
 		};
 
-		/**
-		* @brief The camera's Presented traits: position, pivot, offset, heading and game turn lerp, rotation slerps, and a run stays only when
-		* both samples are in it. A change of camera mode or of a killcam's shot, or a step further than kMaxBlendDistance (a jump the events missed), breaks.
-		*/
+		/** @brief Presented's traits. A change of camera mode or of a killcam's shot breaks, as does a jump the events missed. */
 		struct PoseTraits
 		{
 			static void Lerp(const Pose& a_a, const Pose& a_b, float a_t, Pose& a_out);
 			static bool Discontinuous(const Pose& a_a, const Pose& a_b);
 		};
 
-		/** @brief The render side's frame camera. Render owner. */
+		/** @brief Render owner. */
 		struct RenderCamera
 		{
-			globals::FrameBufferCache main{};  // jittered: the world passes
-			globals::FrameBufferCache post{};  // unjittered: the post chain and what draws after it
+			globals::FrameBufferCache main{};  // jittered, for the world passes
+			globals::FrameBufferCache post{};  // unjittered, for the post chain and what draws after it
 			std::array<float, 2> jitter{};
-			bool pastUpscale = false;  // OnPastUpscale ran this render frame
+			bool pastUpscale = false;
 			std::uint64_t builtFrame = 0;
 			bool built = false;
 			bool wrote = false;  // the blocks hold a camera this render frame
-			// What the last render frame drew: the previous camera of the next one.
+			// What the last render frame drew.
 			Previous last{};
 			bool haveLast = false;
-			// The render frame's main camera: the snapshot's, placed by the presentation blend and turned by late look (Camera Latency
-			// Fix). Taken once a render frame.
+			// Taken once a render frame, with the body's turn and the first-person eye below.
 			CameraView drawn{};
-			// The camera samples the blend pairs on the main clock, oldest first: each adopted snapshot's camera and the one before it.
+			// On the main clock, oldest first.
 			Presented<Pose, PoseTraits, 4> poses;
 			std::uint64_t poseEpoch = 0;
-			// The render frame's turn of the player's body (PlayerBodyTurn). Taken with the drawn camera.
 			BodyTurn bodyTurn{};
-			// The render frame's first-person eye (FirstPersonEye). Taken with the drawn camera.
 			bool hasFirstPersonEye = false;
 			RE::NiPoint3 firstPersonEye{};
-			// Pin(): the camera every render frame draws from while pinned, taken from the first pinned frame.
+			// The first pinned frame's camera.
 			bool pinned = false;
 			CameraView pin{};
 		};
@@ -157,8 +151,7 @@ namespace Snapshot::FrameCamera
 			transposed(16, a_previous->viewProjUnjittered);
 		else
 			std::memset(a_out + 16 * 4, 0, 4 * 4 * sizeof(float));
-		// The engine writes the unjittered projection's inverse (c20) before the projection (c24). c36 is the jittered
-		// projection's inverse.
+		// The engine writes the unjittered inverse to c20, before the projection. c36 has the jittered projection's inverse.
 		transposed(20, Inverse(a_proj));
 		transposed(24, a_proj);
 		transposed(28, Inverse(a_view));
@@ -188,7 +181,6 @@ namespace Snapshot::FrameCamera
 
 	namespace
 	{
-		// A pair further apart than this is a jump the events missed: the newest is drawn.
 		constexpr float kMaxBlendDistance = kJumpDistance;
 
 		RE::NiPoint3 Lerp(const RE::NiPoint3& a_a, const RE::NiPoint3& a_b, float a_t)
@@ -201,7 +193,7 @@ namespace Snapshot::FrameCamera
 			return std::remainder(a_angle, 2.0f * std::numbers::pi_v<float>);
 		}
 
-		/** @brief a_d in a_r's camera space: its components along the rotation's columns. */
+		/** @brief a_d's components along the rotation's columns. */
 		RE::NiPoint3 ToCamera(const RE::NiMatrix3& a_r, const RE::NiPoint3& a_d)
 		{
 			const auto& r = a_r.entry;
@@ -209,7 +201,7 @@ namespace Snapshot::FrameCamera
 				r[0][2] * a_d.x + r[1][2] * a_d.y + r[2][2] * a_d.z };
 		}
 
-		/** @brief A rotation matrix's unit quaternion (w, x, y, z). */
+		/** @brief w, x, y, z. */
 		std::array<float, 4> Quaternion(const RE::NiMatrix3& a_r)
 		{
 			const auto& m = a_r.entry;
@@ -297,7 +289,6 @@ namespace Snapshot::FrameCamera
 			return a_a.mode != a_b.mode || a_a.shot != a_b.shot || jump.x * jump.x + jump.y * jump.y + jump.z * jump.z > kMaxBlendDistance * kMaxBlendDistance;
 		}
 
-		/** @brief The blend's sample of a camera sample, with its game-driven turn. */
 		Pose PoseOf(const CameraSample& a_sample, std::uint64_t a_turnRun, const std::array<double, 2>& a_gameTurn)
 		{
 			Pose pose;
@@ -319,15 +310,11 @@ namespace Snapshot::FrameCamera
 		}
 
 		/**
-		* @brief The presentation blend of the camera: a_view, the newest snapshot's camera, is
-		* placed between the two main-pass samples around the main clock's presentation time. Rotation is the newest's turned back by the
-		* game-driven turn (LateLook::LookCamera::gameTurn, heading and elevation) the newest holds beyond the blended pair, so the game's
-		* turns blend like the position while the look input's part stays the newest's (late look adds what came after it next; without
-		* late look it steps with the snapshots). A locked state blends position and rotation. The samples are a Snapshot::Presented on
-		* the main clock. a_pivot gets the blended third-person pivot for late look's orbit. a_blendedHeading gets the heading the blend
-		* gives the samples, look input's part included: the newest's when it is drawn as it is. a_firstPersonOffset gets the blended
-		* first-person eye's offset from the camera (left alone when the newest is drawn as it is). False when the newest is drawn as it is.
-		*/
+		 * @brief Places a_view, the newest snapshot's camera, between the two samples around the main clock's presentation time. Its rotation is turned
+		 * back by the game-driven turn it holds beyond them, so the game's turns blend like the position while the look input's part stays the
+		 * newest's. A locked state blends the rotation itself. a_blendedHeading includes the look input's part. False when the newest is drawn as it
+		 * is.
+		 */
 		bool Place(RenderCamera& a_render, const FrameSnapshot& a_snapshot, CameraView& a_view, RE::NiPoint3& a_pivot, bool& a_hasPivot,
 			float& a_blendedHeading, RE::NiPoint3& a_firstPersonOffset)
 		{
@@ -341,9 +328,7 @@ namespace Snapshot::FrameCamera
 			}
 			if (!frame.active)
 				return false;
-			// A snapshot after a jump pairs from its own camera on: its previous sample is from before the jump (it repeats without
-			// HistoryBreak).
-			// The game-driven turn: the previous sample's is the newest's less its step, when both are in one run.
+			// The previous sample's game-driven turn is the newest's less its step, when both are in one run.
 			const auto* look = a_snapshot.Block<CameraLatency::LateLook::LookCamera>();
 			const auto& now = GameCameraAccess::Sample(a_snapshot);
 			const auto& before = GameCameraAccess::PreviousSample(a_snapshot);
@@ -357,7 +342,7 @@ namespace Snapshot::FrameCamera
 					previousTurn = { turn[0] - look->gameTurnStep[0], turn[1] - look->gameTurnStep[1] };
 				}
 			}
-			// Samples go in by id: one older than the newest held is not added again.
+			// By id, so a sample older than the newest held is not added again.
 			const auto add = [&](const CameraSample& a_sample, std::uint64_t a_run, const std::array<double, 2>& a_turn) {
 				if (a_sample.valid && (!poses.Count() || a_sample.id > poses.Newest().id))
 					poses.Push(PresentationClock::MainTime(a_sample), PoseOf(a_sample, a_run, a_turn));
@@ -368,7 +353,6 @@ namespace Snapshot::FrameCamera
 			add(now, run, turn);
 			if (poses.Count() < 2 || poses.Newest().id != now.id)
 				return false;
-			// The pair around the presentation time; before the oldest pair, its start.
 			Pose blended;
 			float alpha = 1.0f;
 			const bool atNewest = poses.Evaluate(frame.present[static_cast<std::size_t>(PresentationClock::Clock::Main)], true, blended, &alpha);
@@ -376,7 +360,6 @@ namespace Snapshot::FrameCamera
 			if (atNewest)
 				return false;
 			a_blendedHeading = blended.heading;
-			// The game-driven turn at the presentation time, against the newest's: the newest rotation turns back by the difference.
 			if (now.mode != CameraMode::Locked && run != 0 && blended.turnRun == run) {
 				std::array<double, 2> behind{};
 				for (std::size_t k = 0; k < 2; ++k)
@@ -388,8 +371,7 @@ namespace Snapshot::FrameCamera
 			switch (now.mode) {
 			case CameraMode::ThirdPerson:
 				if (blended.hasPivot && now.hasPivot) {
-					// The pivot and the eye's offset from it in each sample's camera space, placed by the newest rotation: the boom keeps
-					// its length and the camera stays behind the player however the view turned.
+					// The offset is in the camera's space, so the boom keeps its length and the camera stays behind the player however the view turned.
 					a_pivot = blended.pivot;
 					a_hasPivot = true;
 					a_view.position = a_pivot + a_view.rotation * blended.offset;
@@ -407,7 +389,6 @@ namespace Snapshot::FrameCamera
 				a_view.rotation = blended.rotation;
 				break;
 			}
-			// View() readers: the matrices of the placed camera (the view is camera-relative; a locked state's rotation changed).
 			RE::NiTransform world;
 			world.rotate = a_view.rotation;
 			world.translate = a_view.position;
@@ -424,10 +405,7 @@ namespace Snapshot::FrameCamera
 			return true;
 		}
 
-		/**
-		* @brief Takes the render frame's main camera: the adopted snapshot's, placed by the presentation blend and turned by late look.
-		* Once a render frame, so every block of the frame and every reader of View() see one camera.
-		*/
+		/** @brief Once a render frame, so every block and every reader of View() see one camera. */
 		void TakeDrawn(RenderCamera& a_render, CameraView& a_drawn)
 		{
 			a_drawn = {};
@@ -451,7 +429,6 @@ namespace Snapshot::FrameCamera
 			CameraView turned;
 			if (CameraLatency::LateLook::Correct(*snapshot, historyBreak, a_drawn, turned, hasPivot ? &pivot : nullptr))
 				a_drawn = turned;
-			// Pin(): the first pinned frame's camera stays, so nothing the game camera does reaches the drawn one.
 			if (g_pinRequested.load(std::memory_order_relaxed)) {
 				if (!a_render.pinned) {
 					a_render.pin = a_drawn;
@@ -467,8 +444,8 @@ namespace Snapshot::FrameCamera
 			}
 			SideEffects::PostDrawnView(*snapshot, a_drawn);
 			MotionTrace::OnRender(*snapshot, historyBreak, a_drawn.position);
-			// Look input turns the third-person player with the camera. The drawn camera holds that turn stepped (the newest snapshot's
-			// and late look's), while the body's records blend: the body turns by the difference about the pivot the camera orbits.
+			// Look input turns the third-person player with the camera. The drawn camera holds that turn stepped, while the body's records blend, so the
+			// body turns by the difference about the pivot the camera orbits.
 			if (const auto* look = snapshot->Block<CameraLatency::LateLook::LookCamera>();
 				!a_render.pinned && look && look->follows && look->thirdPerson && !look->freeRotation && !look->mounted && !historyBreak &&
 				GameCameraAccess::Sample(*snapshot).mode == CameraMode::ThirdPerson && (hasPivot || look->orbit)) {
@@ -483,35 +460,32 @@ namespace Snapshot::FrameCamera
 					StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::CameraPivotNewest, sample.pivot);
 					StallProbe::OnDrawnPoint(StallProbe::WatchedPoint::CameraEyeNewest, sample.view.position);
 				}
-				// The camera's blend factor, and the lane clock's on its newest step pair.
 				if (const auto& frame = PresentationClock::Current(); frame.active)
 					StallProbe::OnPresentationAlpha(PresentationClock::CameraAlpha(), frame.NewestAlpha(PresentationClock::Clock::Lane));
 			}
 		}
 
-		/** @brief Writes a_out from the render frame's main camera. False when it has none. */
+		/** @brief False when the render frame has no main camera. */
 		bool WriteMain(const CameraView& a_drawn, std::array<float, 2> a_jitter, const Previous& a_last, bool a_haveLast, globals::FrameBufferCache& a_out)
 		{
 			const auto& snapshot = Current();
 			if (!snapshot || !a_drawn.valid)
 				return false;
-			// The eye (CameraPosAdjust) is the drawn camera's position: the snapshot's camera placed by the presentation blend and a late
-			// look orbit. Shaders take the eye at the origin of camera-relative space (view rays from positions alone), so the eye must be
-			// where the camera is drawn. Absolute records (DCLF's rows, lights, particles) are made relative to it per render.
+			// Shaders take the eye at the origin of camera-relative space, so it must be where the camera is drawn.
 			const auto& eye = a_drawn.position;
 			const auto& view = a_drawn.view;
 			const auto& viewProj = a_drawn.viewProj;
 			auto* out = reinterpret_cast<float*>(&a_out.data);
-			// The first render has no previous camera: its own, so it starts without motion.
+			// The first render has no previous camera, so it takes its own and starts without motion.
 			const Previous self{ viewProj, eye };
 			WriteCamera(view, a_drawn.proj, viewProj, eye, a_jitter, a_haveLast ? &a_last : &self, out);
 			WriteFullSizeRatios(Core().drClampOffset, out);
-			// FrameParams (c42): the inverse of fGamma in x, 1 in y for the world view (0 in first person), z and w zero.
+			// The inverse of fGamma in x, and 1 in y for the world view (0 in first person).
 			a_out.data.FrameParams = float4{ Core().inverseGamma, 1.0f, 0.0f, 0.0f };
 			return true;
 		}
 
-		/** @brief Builds both blocks for the render frame. A new render frame first keeps what the previous one drew as its previous camera. */
+		/** @brief A new render frame first keeps what the previous one drew as its previous camera. */
 		void Build(std::array<float, 2> a_jitter)
 		{
 			auto& render = Render();
@@ -533,24 +507,19 @@ namespace Snapshot::FrameCamera
 				WriteMain(render.drawn, {}, render.last, render.haveLast, render.post);
 				return;
 			}
-			// No camera (before the first world): the blocks keep their camera rows, and the rest is valid for a full-size frame, so a
-			// shader that scales by the ratios divides by 1 and not by the zeros of a block never written.
+			// No camera before the first world. The rest is valid for a full-size frame, so a shader does not divide by the ratios of a block never written.
 			for (auto* block : { &render.main, &render.post }) {
 				WriteFullSizeRatios(Core().drClampOffset, reinterpret_cast<float*>(&block->data));
 				block->data.FrameParams = float4{ Core().inverseGamma, 1.0f, 0.0f, 0.0f };
 			}
 		}
 
-		/**
-		* @brief Builds the frame's blocks if nothing did this render frame: a frame without Main::UpdateJitter (a menu over the world,
-		* the main menu) draws at full resolution without jitter, as the engine's state stands after the last PostDisplay.
-		*/
+		/** @brief A frame without Main::UpdateJitter (a menu over the world, the main menu) draws without jitter, so its blocks are built here. */
 		RenderCamera& Built()
 		{
 			auto& render = Render();
 			if (!render.built || render.builtFrame != Snapshot::Render().frame) {
-				// Only the render owner builds. A build on another thread would rewrite the blocks the render thread is drawing from, with
-				// no jitter. Such a read gets the blocks as they stand.
+				// A build on another thread would rewrite the blocks the render thread draws from. Such a read gets them as they stand.
 				if (!FrameAnchors::IsRenderOwner()) {
 					static std::atomic<bool> s_logged{ false };
 					if (!s_logged.exchange(true, std::memory_order_relaxed))
@@ -654,13 +623,12 @@ namespace Snapshot::FrameCamera
 
 	void UpdateWorldToCam(CameraView& a_view)
 	{
-		// The rotation's columns are the camera's forward, up and right.
+		// The rotation's columns are the camera's forward, up and right. Each row is a combination of the axes, then a constant.
 		const auto& r = a_view.rotation.entry;
 		const auto& f = a_view.frustum;
 		const auto& e = a_view.position;
 		const float forward[3]{ r[0][0], r[1][0], r[2][0] }, up[3]{ r[0][1], r[1][1], r[2][1] }, right[3]{ r[0][2], r[1][2], r[2][2] };
 		const float width = 1.0f / (f.fRight - f.fLeft), height = 1.0f / (f.fTop - f.fBottom), range = 1.0f / (f.fFar - f.fNear);
-		// Each row as a combination of the axes, then a constant: x, y, depth and w of the point in camera space.
 		struct Row
 		{
 			float axis[3];  // weights of right, up, forward
@@ -698,7 +666,7 @@ namespace Snapshot::FrameCamera
 		if (!(a_epsilon < w))
 			return false;
 		const float inverse = 1.0f / w;
-		// NiRect's fields are protected: left, right, top, bottom.
+		// NiRect's fields are protected.
 		std::array<float, 4> port;
 		std::memcpy(port.data(), &a_port, sizeof(port));
 		float x = a_point.y * m[0][1] + a_point.x * m[0][0] + a_point.z * m[0][2] + m[0][3];
