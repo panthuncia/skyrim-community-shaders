@@ -13,7 +13,7 @@
     "src/SceneRenderer/Scene/Model/SceneMirror.cpp": 2
   },
   "userData": {
-    "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 2,
+    "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 1,
     "src/Features/DrawcallLimitFix/Diagnostics/Scene/SceneMirrorParity.cpp": 1,
     "src/Features/DrawcallLimitFix/Features/TreeWind/TreeWalk.cpp": 1,
     "src/SceneRenderer/EngineAccess/Capture/SceneCapture.cpp": 2,
@@ -33,7 +33,7 @@
     "src/SceneRenderer/Shading/MaterialWrites.cpp": 3
   },
   "parent": {
-    "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 2,
+    "src/Features/DrawcallLimitFix/Diagnostics/Draws/SetParity.cpp": 1,
     "src/Features/DrawcallLimitFix/Diagnostics/Scene/FrameAudit.cpp": 2,
     "src/Features/DrawcallLimitFix/Diagnostics/Scene/SceneMirrorParity.cpp": 2,
     "src/Features/DrawcallLimitFix/Diagnostics/TestHarness.cpp": 1,
