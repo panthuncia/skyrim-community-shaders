@@ -24,8 +24,7 @@
 #include "Common/DirectionalShadowLightData.hlsli"
 
 #if defined(CS_ORG_BINDLESS) && defined(ORG_HEADER_RESOURCES)
-// An ORG pass shader (ORG_HEADER_RESOURCES): the frame's one record is a latch region, an EXTERN_LATCH entry of the shader's resource
-// list, read through the same name. Deferred writes it on the CPU, so a pass copies it into its latch.
+// The frame's one record, as an EXTERN_LATCH entry of the shader's resource list. Deferred writes it on the CPU.
 ORG_RESOURCE(LATCH, DirectionalShadowLightData, DirectionalShadowLight, 98)
 static const DirectionalShadowLightData DirectionalShadowLights[1] = { DirectionalShadowLight };
 #else
@@ -65,15 +64,14 @@ namespace ShadowSampling
 
 	float Get3DFilteredShadow(float3 positionWS, float3 viewDirection, float2 screenPosition, out float surfaceShadow)
 	{
-#if defined(EFFECT) && defined(DCLF_BINDLESS)
-		// Drawcall Limit Fix: EffectRadius (Community Shaders' BSEffectShader::SetupGeometry hook: the geometry's world bound radius) is the
-		// object's placement row's bound (DCLFObjects.hlsli, DCLFWorldBoundRadius), not the pipeline row's
-		// permutation block.
-		float viewRayLength = min(DCLFWorldBoundRadius(DCLFObjectIndex) * 0.2, 256);
-		float3 startPosition = positionWS - viewDirection * viewRayLength;
-		float3 endPosition = positionWS + viewDirection * viewRayLength;
-#elif defined(EFFECT)
-		float viewRayLength = min(Permutation::EffectRadius * 0.2, 256);
+#if defined(EFFECT)
+#	if defined(DCLF_BINDLESS)
+		// The object's bound, not the permutation block's: that belongs to the pipeline row.
+		const float effectRadius = DCLFWorldBoundRadius(DCLFObjectIndex);
+#	else
+		const float effectRadius = Permutation::EffectRadius;
+#	endif
+		float viewRayLength = min(effectRadius * 0.2, 256);
 		float3 startPosition = positionWS - viewDirection * viewRayLength;
 		float3 endPosition = positionWS + viewDirection * viewRayLength;
 #elif defined(UNDERWATER)

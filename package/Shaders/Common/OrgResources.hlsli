@@ -4,20 +4,9 @@
 // A shader's resource declarations and its push block, from one list. ORGModuleServices' shaders/OrgResources.hlsli explains the list and
 // its kinds. The C++ side is src/RenderGraph/ShaderBindings.h.
 //
-// CS adds one kind, first in the list: X(SHARED, ConstantBuffer, Shared, 0) (type, name and register are not used). It is four handles:
-// FrameBuffer, SharedData, FeatureData and Permutation, in that order (src/RenderGraph/SharedConstants.h). With ORG_SHARED_CONSTANTS
-// defined, those headers read them from the heap (Common/NamespacedCBuffer.hlsli); without it they are cbuffers at b12, b5, b6 and b4.
-//
-// A shader with SHARED entries expands its push block before the shared headers and its own declarations after them:
-//
-//   #define ORG_SHARED_CONSTANTS
-//   #include "Common/OrgResources.hlsli"
-//   #define MY_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, InputTexture, 0)
-//   ORG_PUSH_BLOCK(MY_RESOURCES(ORG_HANDLE))
-//   #include "Common/SharedData.hlsli"
-//   MY_RESOURCES(ORG_RESOURCE)
-//
-// Shared headers declare their own resources with ORG_HEADER_SRV and ORG_HEADER_SAMPLER.
+// CS adds one kind, first in the list: X(SHARED, ConstantBuffer, Shared, 0), whose type, name and register are not used. It is the handles of
+// the shared constant buffers (Common/NamespacedCBuffer.hlsli), in the order of src/RenderGraph/SharedConstants.h. A shader with it defines
+// ORG_SHARED_CONSTANTS, and expands its push block before the shared headers and its own declarations after them.
 
 #if defined(CS_ORG_BINDLESS) && !defined(ORG_BINDLESS)
 #	define ORG_BINDLESS

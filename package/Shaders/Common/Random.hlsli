@@ -16,10 +16,7 @@ namespace Random
 		{ 0.1250, 0.0000 }
 	};
 
-	/**
-	 * SpiralSampleOffsets8[i] for a run-time i. DXC builds a dynamically indexed const array in local memory, written by every
-	 * invocation at the shader's entry (64 bytes a pixel in Lighting, read or not), so the constants are selected instead.
-	 */
+	/** SpiralSampleOffsets8[i] for a run-time i. DXC builds a dynamically indexed const array in local memory at the shader's entry. */
 	float2 SpiralSampleOffset8(uint i)
 	{
 		float2 offset = SpiralSampleOffsets8[7];

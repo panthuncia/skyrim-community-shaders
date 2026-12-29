@@ -316,8 +316,7 @@ ORG and BasicRHI; never assume a fixed heap layout in a shader.
 
 - A pass writes every texel it declares as written, or clears it first.
 - A dispatch rounded up to its group size has lanes past the frame. Clamp reads to the frame and drop stores outside it.
-- A shader that relies on D3D's out-of-bounds rules uses `ORG_LOAD_OR_ZERO` and `ORG_STORE_INSIDE`
-  (`package/Shaders/Common/OrgTexelBounds.hlsli`).
+- Vulkan does not promise D3D's out-of-bounds rules (a load reads 0, a store is dropped). A shader that needs them tests the texel itself.
 - A latch block names what a run reads where nothing was written: `Unwritten::Zero` (the default, cleared before each
   submission) or `Unwritten::Keep` (the last values written) (`extern/OpenRenderGraph/include/Render/LatchBlock.h`).
 - `groupshared` memory starts undefined. Write it before a barrier and read it after.

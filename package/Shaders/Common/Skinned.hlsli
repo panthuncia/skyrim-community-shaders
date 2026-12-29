@@ -1,28 +1,15 @@
 #ifndef __SKINNED_DEPENDENCY_HLSL__
 #define __SKINNED_DEPENDENCY_HLSL__
 
-// DCLF's bindless builds declare no bone constant buffers, so the draw's binding record does not have to supply them.
 #if defined(ORG_LATCHED_BONES)
-// An engine draw family's ORG build latches the draw's two palettes, and the including shader reads a row with OrgBoneRow(palette, row). The
-// names the shader bodies pass are the palettes' numbers, which pick the overloads below.
+// The draw's two latched palettes, by number. The including shader reads a row with OrgBoneRow(palette, row).
 static const uint PreviousBones = 0;
 static const uint Bones = 1;
-#elif !defined(DCLF_BINDLESS)
-cbuffer PreviousBonesBuffer : register(b9)
-{
-	float4 PreviousBones[240] : packoffset(c0);
-}
-
-cbuffer BonesBuffer : register(b10)
-{
-	float4 Bones[240] : packoffset(c0);
-}
-#endif  // ORG_LATCHED_BONES, !DCLF_BINDLESS
+#endif
 
 namespace Skinned
 {
 #if defined(ORG_LATCHED_BONES)
-	// The same sums as the cbuffer versions below.
 	float3x4 GetBoneTransformMatrix(uint palette, int4 boneIndices, float3 pivot, float4 boneWeights)
 	{
 		float3x4 pivotMatrix = transpose(float4x3(0.0.xxx, 0.0.xxx, 0.0.xxx, pivot));
@@ -49,9 +36,8 @@ namespace Skinned
 #endif  // ORG_LATCHED_BONES
 
 #if defined(DCLF_BINDLESS) || defined(SKINNED_OBJECT_PALETTES)
-	// The same sums over rows of DCLFPalettes at a per-object base (with SKINNED_OBJECT_PALETTES the including shader declares it). The rows are
-	// in absolute world space, so the pivot (the drawing camera's posAdjust) comes off each bone before the blend.
-	// A bone index stays within the object's rows (DCLFBoneRows), so a vertex never reads another block's.
+	// Over rows of DCLFPalettes at a per-object base. They are in absolute world space, so the pivot (the drawing camera's posAdjust) comes off
+	// each bone before the blend. A bone index stays within the object's rows, so a vertex never reads another block's.
 	int4 BoneIndicesWithin(int4 boneIndices, uint rows)
 	{
 		return clamp(boneIndices, 0, max(int(rows) - 3, 0));
@@ -83,43 +69,6 @@ namespace Skinned
 		return result;
 	}
 #endif  // DCLF_BINDLESS || SKINNED_OBJECT_PALETTES
-
-	float3x4 GetBoneTransformMatrix(float4 bonePositions[240], int4 boneIndices, float3 pivot, float4 boneWeights)
-	{
-		float3x4 pivotMatrix = transpose(float4x3(0.0.xxx, 0.0.xxx, 0.0.xxx, pivot));
-
-		float3x4 boneMatrix1 =
-			float3x4(bonePositions[boneIndices.x], bonePositions[boneIndices.x + 1], bonePositions[boneIndices.x + 2]);
-		float3x4 boneMatrix2 =
-			float3x4(bonePositions[boneIndices.y], bonePositions[boneIndices.y + 1], bonePositions[boneIndices.y + 2]);
-		float3x4 boneMatrix3 =
-			float3x4(bonePositions[boneIndices.z], bonePositions[boneIndices.z + 1], bonePositions[boneIndices.z + 2]);
-		float3x4 boneMatrix4 =
-			float3x4(bonePositions[boneIndices.w], bonePositions[boneIndices.w + 1], bonePositions[boneIndices.w + 2]);
-
-		float3x4 unitMatrix = float3x4(1.0.xxxx, 1.0.xxxx, 1.0.xxxx);
-		float3x4 weightMatrix1 = unitMatrix * boneWeights.x;
-		float3x4 weightMatrix2 = unitMatrix * boneWeights.y;
-		float3x4 weightMatrix3 = unitMatrix * boneWeights.z;
-		float3x4 weightMatrix4 = unitMatrix * boneWeights.w;
-
-		return (boneMatrix1 - pivotMatrix) * weightMatrix1 +
-		       (boneMatrix2 - pivotMatrix) * weightMatrix2 +
-		       (boneMatrix3 - pivotMatrix) * weightMatrix3 +
-		       (boneMatrix4 - pivotMatrix) * weightMatrix4;
-	}
-
-	float3x3 GetBoneRSMatrix(float4 bonePositions[240], int4 boneIndices, float4 boneWeights)
-	{
-		float3x3 result;
-		for (int rowIndex = 0; rowIndex < 3; ++rowIndex) {
-			result[rowIndex] = boneWeights.xxx * bonePositions[boneIndices.x + rowIndex].xyz +
-			                   boneWeights.yyy * bonePositions[boneIndices.y + rowIndex].xyz +
-			                   boneWeights.zzz * bonePositions[boneIndices.z + rowIndex].xyz +
-			                   boneWeights.www * bonePositions[boneIndices.w + rowIndex].xyz;
-		}
-		return result;
-	}
 }
 
 #endif  // __SKINNED_DEPENDENCY_HLSL__

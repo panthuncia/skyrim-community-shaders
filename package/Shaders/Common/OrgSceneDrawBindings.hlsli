@@ -3,9 +3,8 @@
 
 // After a scene draw's ORG_RESOURCE list (Common/OrgSceneDraw.hlsli): its Frame and Bones entries as the shared headers read them.
 
-// FrameBuffer (the engine's VS_PerFrame, b12) as the draw had it bound, latched with it: the shared
-// FrameBuffer's ConstantBuffer view, read in a vertex stage, made DXC emit invalid SPIR-V (a Function-storage
-// ConstantBuffer). Common/NamespacedCBuffer.hlsli loads it raw from here instead (ORG_SHARED_FRAMEBUFFER_AT).
+// FrameBuffer as the draw had it bound. Common/NamespacedCBuffer.hlsli loads it raw: DXC emits invalid SPIR-V for a ConstantBuffer view that a
+// vertex stage reads.
 struct OrgSceneFrameAt
 {
 	uint FrameSrv;
@@ -18,7 +17,7 @@ static OrgSceneFrameAt OrgSceneFrame = { OrgHandle_Frame, OrgOffset_Frame };
 // A shader whose draws are never skinned defines ORG_SCENE_DRAW_NO_BONES.
 #if !defined(ORG_SCENE_DRAW_NO_BONES)
 static ByteAddressBuffer OrgBonesBuffer = ResourceDescriptorHeap[OrgHandle_Bones];
-/** @brief Row a_row of palette a_palette (0 previous, 1 current) of the draw's latched bones. */
+/** a_palette: 0 the previous frame's, 1 this one's. */
 float4 OrgBoneRow(uint a_palette, uint a_row)
 {
 	return asfloat(OrgBonesBuffer.Load4(OrgOffset_Bones + (a_row * 2 + a_palette) * 16));

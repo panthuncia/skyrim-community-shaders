@@ -3,8 +3,7 @@
 
 // Which build is which: docs/development/shader-workflow.md, "Dual-target shaders".
 
-// The ORG build takes the ENVCUBE techniques (rain, snow), and Drawcall Limit Fix's (DCLF_BINDLESS, Features/ParticleShader) the Particle
-// techniques of shader particle geometry.
+// The ORG build takes the ENVCUBE techniques (rain, snow), and DCLF's pulled one the techniques of shader particle geometry.
 #if defined(CS_ORG_BINDLESS)
 #	define PARTICLE_ORG
 #endif
@@ -16,8 +15,7 @@
 #endif
 
 #if defined(PARTICLE_ORG)
-// Drawcall Limit Fix's precipitation family, laid out as Water.hlsl's: one latch region holds a draw's engine constants, descriptors, heap
-// indices and geometry, and Light Limit Fix's strict lights (PS b3) and the directional shadow record (t98) follow it.
+// DCLF's precipitation family, laid out as Water.hlsl's.
 #	define ORG_SHARED_CONSTANTS
 #	define ORG_HEADER_RESOURCES
 #	define DCLF_PULLED_ROWS
@@ -236,7 +234,6 @@ static float4 Wind;
 static uint ParticleBlock;  // the block's first row in DCLFPalettes
 static uint ParticleQuads;  // the snapshot's quads: vertices past them degenerate
 
-/** @brief Each main calls this first. */
 void ParticleHeaderStatics()
 {
 	ParticleBlock = DCLFObjects[DCLFObjectIndex].DCLFBoneOffset;
@@ -262,7 +259,7 @@ void ParticleHeaderStatics()
 #	endif
 
 #	if defined(ENVCUBE) && defined(RAIN) && defined(REAL_RAIN)
-// The vertex stage's view of Real Rain's settings and the frame's constants, which the ORG build has in the draw's latch
+// The vertex stage's view of Real Rain's settings and the frame's constants
 #		define RAIN_SETTINGS ParticleDraw.Rain
 static uint IsDropCopy = 0;
 float2 RainProjectionScale() { return ParticleDraw.Rain.ProjectionScale; }
@@ -477,11 +474,9 @@ VS_OUTPUT ParticleVertex(VS_INPUT input)
 #		define DCLF_PULLED_VERTICES
 #		include "Common/DCLFVertexPull.hlsli"
 
-/** @brief Pulls a vertex as the input assembler would. */
 VS_INPUT ParticlePullVertex(uint a_vertexID)
 {
-	const uint indexNumber = ParticleDraw.FirstIndex + a_vertexID;
-	const uint index = DCLFPullIndex16(ParticleDraw.IndexAddress, indexNumber);
+	const uint index = DCLFPullIndex16(ParticleDraw.IndexAddress, ParticleDraw.FirstIndex + a_vertexID);
 
 	VS_INPUT input = (VS_INPUT)0;
 	DCLFDrawVertexLayout = ParticleDraw.VertexLayout;
@@ -498,7 +493,6 @@ VS_INPUT ParticlePullVertex(uint a_vertexID)
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 #		if defined(RAIN) && defined(REAL_RAIN)
-	// The volume's indices repeat once per copy. The first copy is the engine's own.
 	const uint volume = max(ParticleDraw.Rain.CopyIndexCount, 1u);
 	const uint copy = a_vertexID / volume;
 	VS_INPUT input = ParticlePullVertex(a_vertexID - copy * volume);
@@ -510,17 +504,12 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 #		endif
 }
 #	else
-/**
- * @brief Shades the block's vertex a_vertex (three rows: POSITION, NORMAL, TEXCOORD0.xyz with TEXCOORD1 as R8G8B8A8_SINT in w). The indices
- * are DCLF's quad pattern, so SV_VertexID names it. A vertex past the snapshot's quads gives w = 0, which drops its triangles.
- */
+/** Three rows a vertex: POSITION, NORMAL, TEXCOORD0.xyz with TEXCOORD1 as R8G8B8A8_SINT in w. Past the snapshot's quads w is 0: no triangle. */
 VS_OUTPUT DCLFParticleVertex(uint a_vertex)
 {
 	ParticleHeaderStatics();
 	[branch] if ((a_vertex >> 2) >= ParticleQuads)
-	{
 		return (VS_OUTPUT)0;
-	}
 	const uint row = ParticleBlock + 12 + a_vertex * 3;
 	VS_INPUT input;
 	input.Position = DCLFPalettes[row];
@@ -617,17 +606,6 @@ Texture2D<float4> TexGrayscaleTexture : register(t1);
 
 #	if defined(IBL)
 #		include "IBL/IBL.hlsli"
-#	endif
-
-#	if defined(PARTICLE_ORG)
-/** @brief The draw's permutation block, set by main before anything reads it. */
-void ParticleOrgPermutation()
-{
-	Permutation::VertexShaderDescriptor = ParticleDraw.Descriptors.x;
-	Permutation::PixelShaderDescriptor = ParticleDraw.Descriptors.y;
-	Permutation::ExtraShaderDescriptor = ParticleDraw.Descriptors.z;
-	Permutation::ExtraFeatureDescriptor = ParticleDraw.Descriptors.w;
-}
 #	endif
 
 #	if defined(DYNAMIC_CUBEMAPS)
@@ -959,7 +937,10 @@ PS_OUTPUT main(PS_INPUT input)
 #	if defined(PARTICLE_ORG)
 PS_OUTPUT main(PS_INPUT input)
 {
-	ParticleOrgPermutation();
+	Permutation::VertexShaderDescriptor = ParticleDraw.Descriptors.x;
+	Permutation::PixelShaderDescriptor = ParticleDraw.Descriptors.y;
+	Permutation::ExtraShaderDescriptor = ParticleDraw.Descriptors.z;
+	Permutation::ExtraFeatureDescriptor = ParticleDraw.Descriptors.w;
 	return ParticlePixel(input);
 }
 #	elif defined(DCLF_PULLED)

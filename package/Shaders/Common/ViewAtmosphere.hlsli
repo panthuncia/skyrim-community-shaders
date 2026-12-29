@@ -20,12 +20,8 @@ namespace ViewAtmosphere
 		float4 history;
 		row_major float4x4 clipToWorld;
 	};
-// Where the medium comes from in each build:
-// - An ORG pass that lists the handles (VIEW_ATMOSPHERE_ORG_HANDLES): EXTERN entries ViewAtmosphereLuminance,
-//   ViewAtmosphereTransmittance and ViewAtmosphereData (src/Features/ViewAtmosphere/ViewAtmospherePasses.h).
-// - Any other ORG pass: no medium. Enabled() is false and the reads compile away.
-// - DCLF's draws: t104, t107 and t108, its frame textures. DCLF's own buffers hold t125-t127 (DrawPipelines.h).
-// - Grass (RunGrass.hlsl), which never reads the medium: t125-t127.
+// An ORG pass reads the medium only if it lists the handles (VIEW_ATMOSPHERE_ORG_HANDLES). In any other, Enabled() is false and the reads
+// compile away. DCLF's draws take it from their frame textures, as DCLF's own buffers hold t125-t127 (DrawPipelines.h).
 #if defined(CS_ORG_BINDLESS) && defined(ORG_HEADER_RESOURCES) && defined(VIEW_ATMOSPHERE_ORG_HANDLES)
 	static Texture3D<float4> Luminance = ResourceDescriptorHeap[OrgHandle_ViewAtmosphereLuminance];
 	static Texture3D<float4> Transmittance = ResourceDescriptorHeap[OrgHandle_ViewAtmosphereTransmittance];
@@ -45,7 +41,7 @@ namespace ViewAtmosphere
 	StructuredBuffer<Parameters> Data : register(t127);
 #endif
 
-// From the EXTERN entry ViewAtmosphereConstants. On NVIDIA D3D12 full-screen passes are faster with it than with the structured buffer.
+// On NVIDIA D3D12 full-screen passes are faster with a constant buffer than with the structured buffer.
 #if defined(CS_ORG_BINDLESS) && defined(VIEW_ATMOSPHERE_CONSTANT_DATA)
 	ORG_RESOURCE(CBUFFER, Parameters, ViewAtmosphereConstants, 0)
 #	define VIEW_ATMOSPHERE_PARAMETERS ViewAtmosphere::ORG_CB(ViewAtmosphereConstants)
