@@ -7,8 +7,6 @@
 #include "SceneRenderer/Settings/Toggles.h"
 #include "Utils/ThreadSide.h"
 
-// The CPU-driven pipeline's report line ([CPU]).
-
 namespace DCLF::Reports
 {
 	std::string CpuPipelineLine()

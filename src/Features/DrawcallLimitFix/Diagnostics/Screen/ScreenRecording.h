@@ -15,9 +15,9 @@
 
 namespace DCLF::Screen
 {
-	/** @brief The pass whose inputs and targets get pictures of their own. */
+	/** @brief Its inputs and targets get pictures of their own. */
 	inline constexpr std::string_view kComposite = ::Diagnostics::Anchor::kComposite;
-	/** @brief A reduced picture's grid: enough for an edge at a few pixels of a 1440p frame, and a crop of this many texels read one to one. */
+	/** @brief A reduced picture's grid, and the size of the crops read one to one. It shows an edge at a few pixels of a 1440p frame. */
 	inline constexpr std::uint32_t kWidth = org::capture::ContentsRequest::kGridWidth, kHeight = org::capture::ContentsRequest::kGridHeight;
 
 	using Size = ::RenderGraph::Frame::SizeHistory::Size;
@@ -41,7 +41,7 @@ namespace DCLF::Screen
 		std::string block;                  // Indirect: the block's name, empty when the GPU or another host buffer holds the counts
 	};
 
-	/** @brief One run of a pass: the sizes and constants its recording holds. */
+	/** @brief One run of a pass: what its recording holds. */
 	struct Note
 	{
 		std::string pass;
@@ -54,14 +54,13 @@ namespace DCLF::Screen
 		bool cut = false;                                   // the pass recorded more than is kept
 	};
 
-	/** @brief A graph texture's shape. */
 	struct Shape
 	{
 		std::uint32_t width = 0, height = 0;
 		std::string format;
 	};
 
-	/** @brief The part of a texture a picture covers, as shares of its width and height. */
+	/** @brief Shares of the texture's width and height. */
 	struct Region
 	{
 		float left = 0.0f, top = 0.0f, width = 1.0f, height = 1.0f;
@@ -77,14 +76,12 @@ namespace DCLF::Screen
 		std::uint32_t width = kWidth, height = kHeight;
 	};
 
-	/** @brief One pass of the frame, from its epoch's schedule. */
 	struct FramePass
 	{
 		std::string name, stage;
 		std::vector<std::string> reads, writes;  // textures
 	};
 
-	/** @brief What the report is made from: the frame as played, and what the passes of the anchor frame wrote. */
 	struct Recording
 	{
 		std::uint64_t playedFrame = 0, pictureFrame = 0;
@@ -94,7 +91,6 @@ namespace DCLF::Screen
 		::RenderGraph::Frame::SizeHistory::History history;
 		std::vector<FramePass> passes;  // in frame order
 		std::vector<Note> notes;        // every run of a pass
-		/** @brief The bytes of a block the host wrote for one run of an epoch. */
 		struct Block
 		{
 			std::uint64_t ticket = 0;
@@ -112,26 +108,25 @@ namespace DCLF::Screen
 		std::map<std::string, Texture> textures;  // every texture a pass uses
 
 		std::vector<Picture> before, used;
-		// What the deferred composite lights with, read one to one in a crop at the middle of the screen: a pattern finer than the
-		// reduced pictures' grid (stripes, banding, dots) shows in the buffer it starts in.
+		// What the composite lights with, one to one in a crop at the middle of the screen, for patterns finer than the reduced grid.
 		std::vector<Picture> detail;
-		// The surface set: the lit colour, the normals and the ambient occlusion at every texel. The poses section records the frame's
-		// skinned meshes, so a pattern on a character can be told apart: in the mesh, its skinning or the shading.
+		// The lit colour, the normals and the ambient occlusion at every texel. With the poses section they tell whether a pattern on a
+		// character is in the mesh, its skinning or the shading.
 		std::vector<Picture> surface;
 		std::vector<::Diagnostics::Anchor::CameraNote> cameras;
 		std::vector<std::string> left;  // what was not taken, and why
 	};
 
-	/** @brief The recording of a capture. Packaging worker. Throws when a record cannot be read. */
+	/** @brief Throws when a record cannot be read. */
 	Recording Read(const ::Diagnostics::Anchor::Result& a_anchor, ::RenderGraph::Frame::SizeHistory::History a_history);
 
-	/** @brief The passes' names that had work in the frame: they ran, with a command whose counts were not zero. */
+	/** @brief Those that ran with a command whose counts were not zero. */
 	std::set<std::string, std::less<>> PassesWithWork(const Recording& a_recording);
 
 	/** @brief Whether the texture covers the screen: a fraction of the display size or of a render size of the session. */
 	bool IsScreenSized(const Recording& a_recording, const Shape& a_shape);
 
-	/** @brief An earlier render size whose right or bottom edge shows in a picture. */
+	/** @brief An earlier render size whose edge shows in a picture. */
 	struct Edge
 	{
 		Size size;
@@ -139,18 +134,18 @@ namespace DCLF::Screen
 		bool both = false;  // in one channel
 	};
 
-	/** @brief The earlier sizes inside the present render size that a picture of a whole texture shows an edge of. a_display: the texture's full size. */
+	/** @brief For a picture of a whole texture, whose full size is a_display. Looks for the earlier sizes inside the present one. */
 	std::vector<Edge> FindEdges(const Picture& a_picture, Size a_render, Size a_display, const std::vector<Size>& a_earlier);
 
 	/**
-	* @brief The picture as a JPEG, or as a PNG when a_lossless (a JPEG's blocks hide a fine pattern), empty when it cannot be made.
-	* a_white: the value shown as white. Needs COM.
+	* @brief A JPEG, or a PNG when a_lossless, since a JPEG's blocks hide a fine pattern. Empty when it cannot be made. a_white is the value
+	* shown as white. Needs COM.
 	*/
 	std::string Encode(const Picture& a_picture, float& a_white, bool a_lossless);
 
 	/**
-	* @brief The picture's values as a 16-bit PNG, linear and unsigned, empty when it cannot be made. a_white: the value of 65535, one
-	* unless a finite value is above it. a_nonFinite: how many values are infinite or no number. Needs COM.
+	* @brief The values as a linear 16-bit PNG, empty when it cannot be made. a_white is the value of 65535: one, unless a finite value is
+	* above it. a_nonFinite counts the values that are infinite or no number. Needs COM.
 	*/
 	std::string EncodeValues(const Picture& a_picture, float& a_white, std::size_t& a_nonFinite);
 }

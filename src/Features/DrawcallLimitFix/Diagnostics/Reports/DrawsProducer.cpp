@@ -1,14 +1,23 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Draws/DrawsState.h"
 #include "SceneRenderer/Observe/Spread.h"
 
-// Report lines for scene revisions and snapshots. The frame's lines, and the snapshot builder's, composed in its pass and posted
-// for the frame's report.
+// The snapshot builder composes its lines in its own pass and posts them for the frame's report.
 
 namespace SceneRenderer
 {
+	namespace
+	{
+		/** @brief The value a_percent of the way up a sorted list, or 0 when it is empty. */
+		template <class T>
+		T PercentileOf(const std::vector<T>& a_sorted, std::size_t a_percent)
+		{
+			return a_sorted.empty() ? T{} : a_sorted[(std::min)(a_sorted.size() - 1, a_sorted.size() * a_percent / 100)];
+		}
+	}
+
 	std::string IndirectDraws::Impl::SnapshotReport()
 	{
-		// The builder's times since the last report. Its queue is drained only here.
+		// The queue is drained only here.
 		std::vector<double> ahead, shapes, recordings;
 		snapshotTimings.Drain([&](SnapshotTiming&& a_timing) {
 			if (a_timing.ahead)
@@ -16,11 +25,7 @@ namespace SceneRenderer
 			shapes.push_back(a_timing.shapesMs);
 			recordings.push_back(a_timing.recordingsMs);
 		});
-		const std::size_t aheadBuilt = ahead.size();
 		std::sort(adoptionLatency.begin(), adoptionLatency.end());
-		const auto percentile = [this](std::size_t a_percent) {
-			return adoptionLatency.empty() ? 0u : adoptionLatency[(std::min)(adoptionLatency.size() - 1, adoptionLatency.size() * a_percent / 100)];
-		};
 		std::string text = fmt::format(
 			"[DCLF] scene snapshots: {} built, {} publications coalesced by the builder, {} adopted ({} on new builds), "
 			"{} Begins taking nothing new; not adopted by the frame revision: stale frame versions {}, "
@@ -31,32 +36,27 @@ namespace SceneRenderer
 		text += fmt::format(
 			"[DCLF] snapshot builds (ms, avg/p95/max): draws ahead {} ({} built), shapes {}, recordings wait {}; commit to adoption (frames): p50 {}, p95 {}, "
 			"max {}\n",
-			DCLF::Reports::Spread(ahead, 2), aheadBuilt, DCLF::Reports::Spread(shapes, 2), DCLF::Reports::Spread(recordings, 2), percentile(50), percentile(95), adoptionLatency.empty() ? 0u : adoptionLatency.back());
+			DCLF::Reports::Spread(ahead, 2), ahead.size(), DCLF::Reports::Spread(shapes, 2), DCLF::Reports::Spread(recordings, 2), PercentileOf(adoptionLatency, 50), PercentileOf(adoptionLatency, 95), PercentileOf(adoptionLatency, 100));
 		// From the oldest event a publication carried to the frame that installed it, skipped publications included.
 		if (!eventAdoptionMs.empty()) {
 			std::sort(eventAdoptionFrames.begin(), eventAdoptionFrames.end());
-			const auto framesAt = [this](std::size_t a_percent) {
-				return eventAdoptionFrames[(std::min)(eventAdoptionFrames.size() - 1, eventAdoptionFrames.size() * a_percent / 100)];
-			};
-			std::vector<double> sorted = eventAdoptionMs;
-			std::sort(sorted.begin(), sorted.end());
-			const auto msAt = [&sorted](std::size_t a_percent) { return sorted[(std::min)(sorted.size() - 1, sorted.size() * a_percent / 100)]; };
+			std::sort(eventAdoptionMs.begin(), eventAdoptionMs.end());
 			text += fmt::format(
 				"[DCLF] event to adoption (the oldest event a publication carried, to the frame installing it): {} adoptions; ms p50 {:.2f}, "
 				"p95 {:.2f}, max {:.2f}; frames p50 {}, p95 {}, max {}\n",
-				eventAdoptionMs.size(), msAt(50), msAt(95), sorted.back(), framesAt(50), framesAt(95), eventAdoptionFrames.back());
+				eventAdoptionMs.size(), PercentileOf(eventAdoptionMs, 50), PercentileOf(eventAdoptionMs, 95), eventAdoptionMs.back(), PercentileOf(eventAdoptionFrames, 50),
+				PercentileOf(eventAdoptionFrames, 95), eventAdoptionFrames.back());
 			eventAdoptionMs.clear();
 			eventAdoptionFrames.clear();
 		}
 		// From a growth's adoption to the first draws embedding its versions.
 		std::sort(growthToDraws.begin(), growthToDraws.end());
 		text += fmt::format("[DCLF] snapshot draws: growth adoption to draws embedding it (frames): {} growths, p50 {}, max {}\n", growthToDraws.size(),
-			growthToDraws.empty() ? 0u : growthToDraws[growthToDraws.size() / 2], growthToDraws.empty() ? 0u : growthToDraws.back());
+			PercentileOf(growthToDraws, 50), PercentileOf(growthToDraws, 100));
 		growthToDraws.clear();
 		snapshotsAdopted = snapshotFramesKept = 0;
 		scenesDropped = {};
 		adoptionLatency.clear();
-		// The builder's own lines are a report behind.
 		producerReportSlot.TakeInto(producerReport);
 		text += producerReport;
 		producerReportWanted.store(true, std::memory_order_release);
@@ -66,7 +66,7 @@ namespace SceneRenderer
 
 	std::string IndirectDraws::Impl::ProducerReport()
 	{
-		// Composed in the snapshot builder's pass. Nothing here is the frame's.
+		// In the snapshot builder's pass. Nothing here is the frame's.
 		auto& rv = revisions;
 		std::string epochs;
 		for (std::uint32_t e = 0, count = EpochCount(); e < count; ++e) {
@@ -96,11 +96,9 @@ namespace SceneRenderer
 			text += fmt::format("[DCLF] kept shapes against ones made again: {} checks, {} differ{}\n", keptShapes.checks, keptShapes.mismatches, keptShapes.Verdict(true));
 			keptShapes.Reset();
 		}
-		// Builder wakes, passes that found nothing, publications passed through with only deltas, and scene pass ends that woke nobody.
 		text += fmt::format("[DCLF] snapshot builder: {} passes, {} found nothing to do, {} publications passed through (deltas only); scene pass ends not waking it: {}\n",
 			std::exchange(snapshotBuilder.passes, 0), std::exchange(snapshotBuilder.idlePasses, 0), std::exchange(snapshotBuilder.passedThrough, 0),
 			passDoneWakesSkipped.exchange(0, std::memory_order_relaxed));
-		// One build per adoption. Draws built, draws replaced before posting, and builds ahead run on the builder or on the pool.
 		{
 			auto& b = snapshotBuilder;
 			text += fmt::format(
@@ -109,7 +107,6 @@ namespace SceneRenderer
 				std::exchange(b.buildsStarted, 0), std::exchange(b.buildsDiscarded, 0), std::exchange(b.heldPasses, 0), std::exchange(b.stagesInline, 0),
 				std::exchange(b.stagesPooled, 0), std::exchange(b.contextsReplaced, 0));
 		}
-		// Revision makes that kept the last revision, and those that ran and why.
 		if (auto& reuse = revisionReuse; reuse.kept || reuse.ran) {
 			std::string moved;
 			for (std::size_t part = 0; part < reuse.movedBy.size(); ++part)
@@ -140,7 +137,6 @@ namespace SceneRenderer
 			bound.updates = bound.changes = bound.resyncs = 0;
 			parity.Reset();
 		}
-		// The stores the builds write, the builder's alone.
 		text += StoresReport();
 		return text;
 	}
@@ -180,7 +176,6 @@ namespace SceneRenderer
 				"colour {}, shadow {}{}\n",
 				std::exchange(rv.uncoveredFrames, 0), std::exchange(rv.builds, 0), std::exchange(rv.ticketsReleased, 0), uncovered, std::exchange(shadowUnrecorded, 0),
 				unbuilt[kAsyncZPrepass], unbuilt[kAsyncColour], shadowUnbuilt, unbuiltTotal ? " <- UNBUILT" : "");
-			// Why the first of those frames had no main recordings.
 			if (!rv.firstUncovered.empty())
 				text += fmt::format("[DCLF] the first frame without the main recordings since the last report, {}\n", std::exchange(rv.firstUncovered, {}));
 			unbuilt = {};
@@ -191,7 +186,7 @@ namespace SceneRenderer
 
 	std::string IndirectDraws::Impl::StoresReport()
 	{
-		// The stores RunAhead writes, read and reset only here in the builder's pass. The render thread's report never touches them.
+		// The stores RunAhead writes, so only the builder's pass may read and reset them.
 		std::string text;
 		if (auto& rows = mainRows; rows.builds) {
 			text += fmt::format(
@@ -202,7 +197,7 @@ namespace SceneRenderer
 				rows.keyMoved[0], rows.keyMoved[1], rows.keyMoved[2], rows.keyMoved[3], rows.keyMoved[4], rows.keyMoved[5], rows.keyMoved[6] + rows.keyMoved[7]);
 			rows.builds = rows.materialsWritten = rows.pipelinesWritten = rows.resyncs = 0;
 			rows.keyMoved = {};
-			// Material row copies since the last report. KeptArray copies only the chunks a held view shares.
+			// KeptArray copies only the chunks a held view shares.
 			static KeptCopyStats lastCopies;
 			const KeptCopyStats copies = rows.material.CopyStats();
 			text += fmt::format("[DCLF] material rows copied: {} tables, {} chunks ({:.1f} KB), {} chunks reused, {} allocated\n", copies.tableCopies - lastCopies.tableCopies,
@@ -212,8 +207,6 @@ namespace SceneRenderer
 		}
 		text += Draws::MainPairsReport(mainRows);
 		{
-			// Payloads installed, sealed draws that waited, then per part its versions, uploads, copies, suspensions and failures,
-			// its pool and its journals' floor.
 			auto& b = snapshotBuilder;
 			text += fmt::format("[DCLF] scene payload: {} installed; {} draws waited for the frame to publish\n",
 				payloadsInstalled.exchange(0, std::memory_order_relaxed), std::exchange(b.publicationsWaited, 0));
@@ -264,7 +257,6 @@ namespace SceneRenderer
 			kept.shadow.Reset();
 		}
 		if (auto* store = &extrasStore; store->updates || kept.extras.checks) {
-			// Each extras version against its own mirror.
 			text += fmt::format(
 				"[DCLF] persistent extras rows: {} updates, {} resyncs; payload versions parity {} versions checked ({} mirrored), {} differ "
 				"({} rows of freed blocks not compared){}\n",

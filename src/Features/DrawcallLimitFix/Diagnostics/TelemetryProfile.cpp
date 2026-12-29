@@ -1,5 +1,4 @@
-// A test run's phases as BasicTelemetry sessions. Nothing else starts a session, so the graph's scopes record nothing without this.
-// Each phase writes <label>.frames.csv, .scopes.csv and .stalls.csv to <log directory>/dclf-telemetry, and logs a frame time summary.
+// Nothing else starts a BasicTelemetry session, so the graph's scopes record nothing without this.
 
 #include "TelemetryProfile.h"
 #include "Utils/Zones.h"
@@ -83,7 +82,6 @@ namespace DCLF::Diagnostics
 				logger::warn("[DCLF] telemetry {}: dropped {} stall events and {} contended scope samples", phase, a_snapshot.droppedEvents, a_snapshot.droppedContendedScopeSamples);
 		}
 
-		/** @brief DCLF's zones by thread, to <label>.threads.csv and the log. */
 		void WriteThreads(const std::filesystem::path& a_dir)
 		{
 			auto rows = basic_telemetry::TakeTallies();

@@ -1,9 +1,8 @@
 #include "Features/DrawcallLimitFix/Diagnostics/Screen/ScreenCapture.h"
 #include "Features/DrawcallLimitFix/Diagnostics/Screen/ScreenRecording.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "Utils/ComScope.h"
 #include "Utils/Format.h"
-
-#include <objbase.h>
 
 #include <fmt/ranges.h>
 
@@ -16,8 +15,6 @@
 #include <optional>
 #include <set>
 #include <span>
-
-// The folder's files, made on the packaging worker from what the capture took.
 
 namespace DCLF::Screen
 {
@@ -94,7 +91,6 @@ namespace DCLF::Screen
 			explicit operator bool() const { return fraction != 0; }
 		};
 
-		/** @brief The session's sizes as the checks use them. */
 		struct SizeSet
 		{
 			Size render, display;
@@ -132,7 +128,6 @@ namespace DCLF::Screen
 			}
 		};
 
-		/** @brief A size, inverse or ratio found in constants. */
 		struct Constant
 		{
 			std::size_t word = 0;
@@ -152,7 +147,6 @@ namespace DCLF::Screen
 			for (const auto size : a_sizes.earlier)
 				known.emplace_back(size, true);
 			const auto close = [](double a_value, double a_target, double a_tolerance) { return std::abs(a_value - a_target) <= a_tolerance; };
-			// By its bits.
 			const auto finite = [](std::uint32_t a_word) { return (a_word & 0x7F800000u) != 0x7F800000u; };
 			std::vector<Constant> found;
 			for (std::size_t i = 0; i + 1 < a_words.size(); ++i) {
@@ -178,7 +172,7 @@ namespace DCLF::Screen
 			return found;
 		}
 
-		/** @brief An indirect command's counts as the frame wrote them, or nothing when no captured block holds them. */
+		/** @brief An indirect command's counts, when a captured block holds them. */
 		std::optional<std::array<std::uint32_t, 3>> CountsOf(const Recording& a_r, const Note& a_note, const Command& a_command)
 		{
 			const auto found = a_r.blocks.find(a_command.block);
@@ -196,7 +190,6 @@ namespace DCLF::Screen
 			return std::nullopt;
 		}
 
-		/** @brief One recording of a pass, read. */
 		struct Given
 		{
 			std::string text;               // its commands
@@ -214,13 +207,11 @@ namespace DCLF::Screen
 				std::uint32_t x = command.a, y = command.b;
 				switch (command.kind) {
 				case Kind::Area:
-					parts.push_back(fmt::format("area {}x{}{}", x, y, corner));
-					break;
 				case Kind::Viewport:
-					parts.push_back(fmt::format("viewport {}x{}{}", x, y, corner));
-					break;
 				case Kind::Scissor:
-					parts.push_back(fmt::format("scissor {}x{}{}", x, y, corner));
+					parts.push_back(fmt::format("{} {}x{}{}", command.kind == Kind::Area ? "area" : command.kind == Kind::Viewport ? "viewport" :
+																																	 "scissor",
+						x, y, corner));
 					break;
 				case Kind::Copy:
 					parts.push_back(fmt::format("copy {}x{}", x, y));
@@ -262,7 +253,7 @@ namespace DCLF::Screen
 			return given;
 		}
 
-		/** @brief Whether a recording had work: a command the GPU counts, or one with counts of its own or a frame's that were not zero. */
+		/** @brief Counts the GPU makes are taken as work. */
 		bool HasWork(const Recording& a_r, const Note& a_note)
 		{
 			return a_note.commands.empty() || std::ranges::any_of(a_note.commands, [&](const Command& a_command) {
@@ -277,7 +268,6 @@ namespace DCLF::Screen
 			});
 		}
 
-		/** @brief What the report says of one pass. */
 		struct PassRow
 		{
 			const FramePass* pass = nullptr;
@@ -343,7 +333,6 @@ namespace DCLF::Screen
 			return again && a_picture.pass == kComposite ? fmt::format("@after-{}", a_picture.pass) : std::string{};
 		}
 
-		/** @brief One picture, read. */
 		struct Shown
 		{
 			const Picture* picture = nullptr;
@@ -369,7 +358,6 @@ namespace DCLF::Screen
 			return frame;
 		}
 
-		/** @brief The report's working set. */
 		struct Report
 		{
 			const Recording& r;
@@ -410,10 +398,9 @@ namespace DCLF::Screen
 				return out;
 			}
 
-			/** @brief Adds every picture's file. */
 			void Show(std::vector<File>& a_files)
 			{
-				const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+				const Util::ComScope com;
 				for (const bool before : { true, false })
 					for (const auto& picture : before ? r.before : r.used) {
 						Shown entry{ .picture = &picture, .before = before };
@@ -450,8 +437,6 @@ namespace DCLF::Screen
 						surface["cameras"].push_back({ { "frame", camera.frame }, { "ns", camera.ns }, { "eye", camera.eye }, { "view", camera.view }, { "viewProjection", camera.viewProjection } });
 					a_files.emplace_back("surface/surface.json", surface.dump(1));
 				}
-				if (SUCCEEDED(com))
-					CoUninitialize();
 			}
 
 			void PassFindings()

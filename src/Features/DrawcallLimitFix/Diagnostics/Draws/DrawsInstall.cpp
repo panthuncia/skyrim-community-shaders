@@ -1,7 +1,3 @@
-// The draws area's observers.
-
-#include "Features/DrawcallLimitFix/Diagnostics/Install.h"
-
 #include "CullCounters.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Observers.h"
@@ -42,7 +38,6 @@ namespace DCLF::Diagnostics
 			if (!a_epoch.depthOnly && ++epochs % 60 == 0)
 				CheckShadingSampled(Scene::FrameView::Get().GetTables());
 		});
-		// The kept stores against a rebuild.
 		Subscribe<ExtrasSending>(&MirrorExtras);
 		Subscribe<ExtrasSent>(&CheckExtras);
 		Subscribe(&CheckObjectRecords);

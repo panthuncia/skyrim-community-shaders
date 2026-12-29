@@ -83,7 +83,11 @@ namespace DCLF::CaptureSections
 				a_files.push_back({ a_folder + name, std::move(text) });
 		}
 
-		// ---- The scene lane's jobs. ----
+		/** @brief Runs a_make on a_thread and keeps its text as the file a_name. */
+		void AddFile(Context& a_context, Capture::Thread a_thread, const std::string& a_name, std::function<std::string()> a_make)
+		{
+			a_context.RunOn(a_thread, a_name, [a_name, make = std::move(a_make)](Capture::Answer& a_answer) { a_answer.File(a_name, make()); });
+		}
 
 		using LaneJob = std::function<void()>;
 		::RenderGraph::Frame::EventQueue<LaneJob, 64>& LaneJobs()
@@ -101,11 +105,9 @@ namespace DCLF::CaptureSections
 			return true;
 		}
 
-		// ---- The sections. ----
-
 		/**
-		 * @brief The reports with their full statistics: the window before the capture's start, and the capture's own. Both are flushed into
-		 * the log before the others look.
+		 * @brief The reports with their full statistics, for the window before the capture's start and for the capture's own. Both are
+		 * flushed into the log before the other sections read it.
 		 */
 		class ReportWindow final : public Contributor
 		{
@@ -175,7 +177,7 @@ namespace DCLF::CaptureSections
 			return text;
 		}
 
-		/** @brief snapshot.txt, drawn-audit.txt, game-growth.txt and the scene lane's fades.json and scene-growth.txt, at the window's start and end. */
+		/** @brief The state files in start/ and end/. */
 		class SceneState final : public Contributor
 		{
 		public:
@@ -183,11 +185,10 @@ namespace DCLF::CaptureSections
 			void End(Context& a_context) override
 			{
 				Take(a_context, "end");
-				a_context.RunOn(Capture::Thread::Game, "end/actor-shapes.tsv", [](Capture::Answer& a_answer) { a_answer.File("end/actor-shapes.tsv", ActorShapes::Text()); });
-				a_context.RunOn(Capture::Thread::Game, "end/face-tints.tsv", [](Capture::Answer& a_answer) { a_answer.File("end/face-tints.tsv", Snapshot::FaceTint::Text()); });
+				AddFile(a_context, Capture::Thread::Game, "end/actor-shapes.tsv", &ActorShapes::Text);
+				AddFile(a_context, Capture::Thread::Game, "end/face-tints.tsv", &Snapshot::FaceTint::Text);
 				if (auto tables = Installed() ? Scene::FrameView::Get().AcceptedTables() : nullptr)
-					a_context.RunOn(Capture::Thread::Game, "end/slots.txt",
-						[tables = std::move(tables)](Capture::Answer& a_answer) { a_answer.File("end/slots.txt", Diagnostics::SlotTableText(*tables)); });
+					AddFile(a_context, Capture::Thread::Game, "end/slots.txt", [tables = std::move(tables)] { return Diagnostics::SlotTableText(*tables); });
 				else
 					a_context.Note("end/slots.txt", fmt::format("skipped: {}", kNoSceneWork));
 			}
@@ -195,16 +196,11 @@ namespace DCLF::CaptureSections
 		private:
 			static void Take(Context& a_context, std::string a_label)
 			{
-				a_context.RunOn(Capture::Thread::Render, a_label + "/snapshot.txt", [&](Capture::Answer& a_answer) { a_answer.File(a_label + "/snapshot.txt", FrameState(a_label)); });
-				// What the frame draws with, from CS's own copies: broken transforms, exploded skins, texture bindings that disagree with their imports.
-				if (Installed())
-					a_context.RunOn(Capture::Thread::Render, a_label + "/drawn-audit.txt",
-						[&](Capture::Answer& a_answer) { a_answer.File(a_label + "/drawn-audit.txt", Diagnostics::AuditDrawnValues()); });
-				if (Installed())
-					a_context.RunOn(Capture::Thread::Game, a_label + "/game-growth.txt",
-						[a_label](Capture::Answer& a_answer) { a_answer.File(a_label + "/game-growth.txt", JoinLines(Integrations::AdvancedSkin::GrowthLines())); });
+				AddFile(a_context, Capture::Thread::Render, a_label + "/snapshot.txt", [&] { return FrameState(a_label); });
 				if (!Installed())
 					return a_context.Note(a_label + "/scene", fmt::format("skipped: {}", kNoSceneWork));
+				AddFile(a_context, Capture::Thread::Render, a_label + "/drawn-audit.txt", [] { return Diagnostics::AuditDrawnValues(); });
+				AddFile(a_context, Capture::Thread::Game, a_label + "/game-growth.txt", [] { return JoinLines(Integrations::AdvancedSkin::GrowthLines()); });
 				a_context.RunOn(Capture::Thread::SceneLane, a_label + "/scene", [a_label](Capture::Answer& a_answer) {
 					auto& coordinator = Scene::Coordinator::Get();
 					a_answer.File(a_label + "/fades.json", coordinator.FadeCensus().dump(1));
@@ -215,7 +211,6 @@ namespace DCLF::CaptureSections
 			}
 		};
 
-		/** @brief screen/: which screen buffer has the wrong size and which pass made it (Diagnostics/Screen/ScreenCapture.h). */
 		class ScreenBuffers final : public Contributor
 		{
 		public:
@@ -247,7 +242,6 @@ namespace DCLF::CaptureSections
 			::RenderGraph::Frame::SizeHistory::History history;
 		};
 
-		/** @brief mesh/: what the anchor frame's meshes were drawn from against what the engine gave (Diagnostics/MeshCapture/MeshCapture.h). */
 		class Meshes final : public Contributor
 		{
 		public:
@@ -273,7 +267,7 @@ namespace DCLF::CaptureSections
 			bool Armed() const override { return Diagnostics::MeshCapture::Active(); }
 		};
 
-		/** @brief pass-stats.csv: the main passes' pipeline statistics, per pass kind the mean of each run's last results over the samples. */
+		/** @brief pass-stats.csv: per pass kind, the mean of each run's last pipeline statistics over the samples. */
 		class PassStatistics final : public Contributor
 		{
 		public:
@@ -342,7 +336,6 @@ namespace DCLF::CaptureSections
 			std::uint32_t samples = 0, presents = 0;
 		};
 
-		/** @brief poses/: every nearby character's skeleton, skins and poses, from before the pictures of the screen buffers (PoseCapture.h). */
 		class Poses final : public Contributor
 		{
 		public:
@@ -417,7 +410,6 @@ namespace DCLF::CaptureSections
 			bool waiting = false;  // the dump was asked for and not taken
 		};
 
-		/** @brief portals/: the walks, drawn views, shadow lights and graph, a row for each frame of the window. */
 		class PortalRows final : public Contributor
 		{
 		public:
@@ -448,7 +440,6 @@ namespace DCLF::CaptureSections
 			std::shared_ptr<Features::Portals::History::Recording> rows;
 		};
 
-		/** @brief water/: what moves the water's surface, and every tracked water shape with why one was not drawn. */
 		class Water final : public Contributor
 		{
 		public:
@@ -490,10 +481,7 @@ namespace DCLF::CaptureSections
 			bool reading = false;  // the GPU's words are on their way
 		};
 
-		/**
-		 * @brief pipelines.csv, which names the shaders a GPU profile shows with the check of each fragment stage against its depth state, and
-		 * stages.csv with the defines that compile each stage again: every one DCLF made this session. compat.txt when the monitor is on.
-		 */
+		/** @brief pipelines.csv and stages.csv, with every pipeline and stage DCLF made this session, and compat.txt when the monitor is on. */
 		class SessionReports final : public Contributor
 		{
 		public:
@@ -600,7 +588,6 @@ namespace DCLF::CaptureSections
 			std::vector<std::uint32_t> objects;  // per item, how many use its pipeline
 		};
 
-		// ---- The shared files. ----
 
 		std::string ToggleText(const ToggleSet& a_set)
 		{
@@ -609,7 +596,6 @@ namespace DCLF::CaptureSections
 				a_set.plainSnowSparkle ? 1 : 0);
 		}
 
-		/** @brief The draw path DCLF chose at its pipelines' setup (DrawPipelines::Impl::Initialize). */
 		const char* DrawPath()
 		{
 			const auto& pipelines = DrawPipelines::Get();
@@ -650,8 +636,7 @@ namespace DCLF::CaptureSections
 		void RegisterColumns()
 		{
 			using Capture::Row;
-			// DCLF's render-thread time in the last finished frame, the frames since the last scene pass ended, and the epochs skipped so far in the
-			// report window.
+			// The render-thread time is the last finished frame's. epochs_not_ready counts from the start of the report window.
 			Capture::RegisterFrameColumns({ 10, { "dclf_render_thread_us", "scene_lag_frames", "epochs_not_ready" }, [](Row& a_row) {
 											   const bool on = Installed();
 											   const auto step = on ? Scene::FrameView::Get().SceneStep() : 0u, done = on ? IndirectDraws::Get().ScenePassDoneFrame() : 0u;

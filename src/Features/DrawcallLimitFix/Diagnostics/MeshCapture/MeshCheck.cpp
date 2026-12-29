@@ -1,5 +1,3 @@
-// Which meshes a frame drew, and whether their bytes on the GPU are still the engine's. See MeshCheck.h.
-
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshCheck.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 
@@ -175,7 +173,6 @@ namespace DCLF::Diagnostics::MeshCapture
 			std::ranges::stable_sort(a_drawn.meshes, [](const Mesh& a_a, const Mesh& a_b) { return a_a.lod != a_b.lod ? a_a.lod : a_a.pixels > a_b.pixels; });
 		}
 
-		/** @brief A mesh's bytes. Empty for what there is none of. */
 		struct Bytes
 		{
 			ByteSpan vertices, indices, pool;
@@ -289,10 +286,6 @@ namespace DCLF::Diagnostics::MeshCapture
 				a_out = object->world * RE::NiPoint3(v[0], v[1], v[2]);
 				return true;
 			};
-			const auto distance = [](const RE::NiPoint3& a_a, const RE::NiPoint3& a_b) {
-				const float x = a_a.x - a_b.x, y = a_a.y - a_b.y, z = a_a.z - a_b.z;
-				return std::sqrt(x * x + y * y + z * z);
-			};
 			float farthest = 0.0f, edge = 0.0f;
 			bool broken = false;
 			for (std::uint64_t i = buffers.firstIndex; i + 2 < end; i += 3) {
@@ -300,7 +293,7 @@ namespace DCLF::Diagnostics::MeshCapture
 				if (!position(IndexAt(drawn, i), corner[0]) || !position(IndexAt(drawn, i + 1), corner[1]) || !position(IndexAt(drawn, i + 2), corner[2]))
 					continue;  // past the vertices, which CheckIndices names
 				for (std::uint32_t c = 0; c < 3; ++c) {
-					const float d = distance(corner[c], object->centre), e = distance(corner[c], corner[(c + 1) % 3]);
+					const float d = corner[c].GetDistance(object->centre), e = corner[c].GetDistance(corner[(c + 1) % 3]);
 					if (!std::isfinite(d)) {
 						broken = true;
 						continue;

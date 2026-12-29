@@ -1,7 +1,7 @@
 #pragma once
 
-// The checks behind the capture's mesh/ folder: which meshes the anchor frame drew, their bytes read back from the GPU, and what is wrong
-// with them. MeshCapture.cpp says when, MeshFiles.cpp writes the result. A worker checks the bytes, and reads nothing of the engine.
+// The checks behind the capture's mesh/ folder. MeshCapture.cpp says when, MeshFiles.cpp writes the result. A worker checks the bytes, and
+// reads nothing of the engine.
 
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/ObjectPicture.h"
 #include "SceneRenderer/Render/Resources/IndexPool.h"
@@ -53,7 +53,6 @@ namespace DCLF::Diagnostics::MeshCapture
 		std::shared_ptr<org::Buffer> indices;
 	};
 
-	/** @brief The scene the frame drew. */
 	struct FrameScene
 	{
 		HeldTables<"capture's mesh check"> tables;  // immutable
@@ -134,7 +133,6 @@ namespace DCLF::Diagnostics::MeshCapture
 	/** @brief Render thread. Without a picture: the meshes of every object in a draw set. */
 	DrawnMeshes MeshesInSets(FrameScene& a_scene);
 
-	/** @brief Some of the meshes' bytes on their way to the host. */
 	struct Batch
 	{
 		static constexpr std::uint64_t kNowhere = ~0ull;

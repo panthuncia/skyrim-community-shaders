@@ -11,7 +11,9 @@
 
 namespace DCLF::Diagnostics
 {
-	/** @brief Draw diagnostics state. The main path never reads it. */
+	/** @brief A geometry's name for the log, "?" without one. */
+	inline const char* GeometryName(const RE::BSGeometry* a_geometry) { return a_geometry ? a_geometry->name.c_str() : "?"; }
+
 	struct DrawsState
 	{
 		static DrawsState& Get()
@@ -99,7 +101,7 @@ namespace DCLF::Diagnostics
 		{
 			std::uint64_t render = 0, first = 0;  // SetParityFrame::render
 			std::uint8_t last = 0;
-			// The current culled run. drawnBy is 1 for outside the set, 2 for DCLF.
+			// The current culled run. drawnBy: 1 outside the set, 2 DCLF.
 			std::uint8_t run = 0, runClass = 0, runVerdict = 0, runInView = 0, drawnBy = 0, runDrawnBy = 0;
 			bool placed = false;  // its row had a place since it became resident
 		};

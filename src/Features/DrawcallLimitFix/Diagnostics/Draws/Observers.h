@@ -27,32 +27,34 @@ namespace DCLF::Diagnostics
 	struct MainGraphPasses;
 	struct MainVersionsSealed;
 
+	void InstallDraws();
+
 	// Culling counters, every run.
 	void NoteCullLatch(const CullLatchWritten& a_written);
 	void ReadCullCounters(const MainEpochDone& a_epoch);
 	// Commit warnings and setup log, every run.
 	void LogFadeInputsVaried(const FadeInputsVaried& a_varied);
 	void LogCullingSetup(const MainCullingSetup& a_setup);
-	// Rows against the leases they read through, every development run (LeaseCheck.cpp).
+	// Every build but a release profile (LeaseCheck.cpp).
 	void CheckGeometryLeases(const GeometryPosted& a_posted);
 	void CheckMeshLease(const MeshRowSent& a_sent);
-	// CS_DCLF_PARITY: set parity (SetParity.cpp). The words' host copies, their reads at a colour commit, and the check.
+	// CS_DCLF_PARITY: set parity (SetParity.cpp).
 	void GrowSetParityCopies(const MainVersionsSealed& a_sealed);
 	void AppendSetParityPass(const MainGraphPasses& a_passes);
 	void ReadSetParityCopies(const CullLatchWritten& a_written);
 	void CheckSetParity(const MainEpochDone& a_epoch);
-	// CS_DCLF_PARITY. The colour segment's plain buckets against the shape's plan (PlainBucketParity.cpp), in the same steps.
+	// CS_DCLF_PARITY: the colour segment's plain buckets against the shape's plan (PlainBucketParity.cpp).
 	void GrowPlainBucketCopies(const MainVersionsSealed& a_sealed);
 	void AppendPlainBucketPass(const MainGraphPasses& a_passes);
 	void ReadPlainBucketCopies(const CullLatchWritten& a_written);
 	void CheckPlainBucketParity(const MainEpochDone& a_epoch);
-	// CS_DCLF_PARITY. Kept stores against rebuilds.
+	// CS_DCLF_PARITY: kept stores against rebuilds (KeptChecks.cpp).
 	void MirrorExtras(const ExtrasSending& a_sending);
 	void CheckExtras(const ExtrasSent& a_sent);
 	void CheckObjectRecords(const StoreUpdated<Draws::ObjectRecordStore>& a_updated);
 	void CheckGeometryDraws(const StoreUpdated<Draws::GeometryStore>& a_updated);
 	void CheckDrawBound(const StoreUpdated<Draws::DrawBoundStore>& a_updated);
 	void CheckKeptShadow(const ShadowBuilt& a_built);
-	// CS_DCLF_PARITY. Every resident slot's shading row sampled, every 60 colour epochs.
+	// CS_DCLF_PARITY: whether every resident slot's shading row was sampled.
 	void CheckShadingSampled(const SceneTables& a_tables);
 }

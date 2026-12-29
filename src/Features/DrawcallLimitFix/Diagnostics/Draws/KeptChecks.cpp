@@ -60,7 +60,7 @@ namespace DCLF::Diagnostics
 
 	void CheckExtras(const ExtrasSent& a_sent)
 	{
-		// Each version's predecessor rows plus its delta, against the rows it was built to. A delta that missed a change differs here.
+		// A delta that missed a change differs here.
 		auto& kept = DrawsState::Get().kept;
 		const auto it = kept.extrasMirrors.find(a_sent.version);
 		static const std::vector<float> none;
@@ -83,7 +83,7 @@ namespace DCLF::Diagnostics
 			BuildObjectRecord(a_tables, static_cast<std::uint32_t>(r), fresh);
 			parity.Check(std::memcmp(&fresh, &records[r], sizeof(fresh)) == 0, [&] {
 				const auto* geometry = r < a_tables.objectGeometry.size() ? a_tables.objectGeometry[r] : nullptr;
-				return fmt::format("record {} '{}'", r, geometry && geometry->name.c_str() ? geometry->name.c_str() : "?");
+				return fmt::format("record {} '{}'", r, GeometryName(geometry));
 			});
 		}
 	}
@@ -119,7 +119,6 @@ namespace DCLF::Diagnostics
 				same = false;
 				differs = p;
 			}
-		// And the casting draws per mode and key.
 		const auto& modeKeys = scan.modeKeys;
 		std::uint32_t modeDiffers = kShadowModeCount;
 		for (std::uint32_t m = 0; same && m < kShadowModeCount; ++m)
@@ -162,7 +161,6 @@ namespace DCLF::Diagnostics
 				++parity.checks;
 				const auto it = keptInputs.find(input.objectIndex);
 				if (it == keptInputs.end()) {
-					// Why the kept build lacks it. No record, waiting on a pipeline or texture, in the frame's face list, or held nowhere.
 					const std::uint32_t o = input.objectIndex;
 					const auto& mode = k.modes[m];
 					const std::uint32_t record = o < k.objectRecord.size() ? k.objectRecord[o] : ShadowKept::kNoRecord;
@@ -175,14 +173,13 @@ namespace DCLF::Diagnostics
 					if (!count++) {
 						const auto* geometry = o < a_tables.objectGeometry.size() ? a_tables.objectGeometry[o] : nullptr;
 						kept.shadowMissingFirst[why] = fmt::format("'{}' (object {}, flags {:#x}, technique {:#x}, record {} against {})",
-							geometry && geometry->name.c_str() ? geometry->name.c_str() : "?", o, a_tables.objects[o].flags, a_tables.shadowTechnique[o], record,
+							GeometryName(geometry), o, a_tables.objects[o].flags, a_tables.shadowTechnique[o], record,
 							input.recordIndex);
 					}
 					fail(o, fmt::format("mode {}: an input of the per-frame build only ({})", m, why));
 					return;
 				}
 				++matched;
-				// What the shadow views read of the two.
 				const DrawInput x = ShadowPartOf(it->second), y = ShadowPartOf(input);
 				const std::uint32_t xr = it->second.shadowRow, yr = input.shadowRow;
 				if (std::memcmp(&x, &y, sizeof(DrawInput)) != 0) {
@@ -222,7 +219,7 @@ namespace DCLF::Diagnostics
 			s.shadingChecks += resident ? 1 : 0;
 			if (unsampled && before[slot] && s.shadingUnsampled++ == 0) {
 				const auto* geometry = slot < a_tables.objectGeometry.size() ? a_tables.objectGeometry[slot] : nullptr;
-				s.shadingFirst = fmt::format("slot {} '{}' (flags {:08X})", slot, geometry && geometry->name.c_str() ? geometry->name.c_str() : "?",
+				s.shadingFirst = fmt::format("slot {} '{}' (flags {:08X})", slot, GeometryName(geometry),
 					a_tables.objects[slot].flags);
 			}
 			before[slot] = unsampled ? 1 : 0;

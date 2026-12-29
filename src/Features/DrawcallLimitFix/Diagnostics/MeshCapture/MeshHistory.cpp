@@ -13,31 +13,21 @@ namespace DCLF::Diagnostics::MeshHistory
 {
 	namespace
 	{
-		using PoolRing = ::RenderGraph::Engine::Buffers::EventRing<PoolEvent, std::size_t(1) << 17>;
-		using RangeRing = ::RenderGraph::Engine::Buffers::EventRing<RangeEvent, std::size_t(1) << 15>;
-
-		using ShapeRing = ::RenderGraph::Engine::Buffers::EventRing<ShapeEvent, std::size_t(1) << 19>;
-
-		ShapeRing& Shapes()
+		template <class Event, std::size_t Capacity>
+		auto& HistoryRing()
 		{
-			static auto* ring = new ShapeRing();
+			static auto* ring = new ::RenderGraph::Engine::Buffers::EventRing<Event, Capacity>();
 			return *ring;
 		}
+		auto& Shapes() { return HistoryRing<ShapeEvent, std::size_t(1) << 19>(); }
+		auto& Pool() { return HistoryRing<PoolEvent, std::size_t(1) << 17>(); }
+		auto& Ranges() { return HistoryRing<RangeEvent, std::size_t(1) << 15>(); }
+
 		// The scene lane's: the mesh each shape was last captured with. An attach reads a shape several times over, and only a change is news.
 		ankerl::unordered_dense::map<const void*, std::pair<std::uint64_t, std::uint64_t>>& LastCaptured()
 		{
 			static auto* last = new ankerl::unordered_dense::map<const void*, std::pair<std::uint64_t, std::uint64_t>>();
 			return *last;
-		}
-		PoolRing& Pool()
-		{
-			static auto* ring = new PoolRing();
-			return *ring;
-		}
-		RangeRing& Ranges()
-		{
-			static auto* ring = new RangeRing();
-			return *ring;
 		}
 
 		std::uint32_t FrameNow() { return globals::state ? static_cast<std::uint32_t>(globals::state->frameCountAtomic.load(std::memory_order_relaxed)) : 0u; }
@@ -60,10 +50,8 @@ namespace DCLF::Diagnostics::MeshHistory
 		for (const auto& note : a_update.notes)
 			if (note.what == What::Released)
 				push(note);
-		if (a_update.relaidOut)
-			ring.Push({ 0, frame, PoolEvent::What::RelaidOut, static_cast<std::uint32_t>(a_pool.slots.size()), a_pool.end, 0, copies });
-		else if (a_update.allFirsts)
-			ring.Push({ 0, frame, PoolEvent::What::Rebuilt, static_cast<std::uint32_t>(a_pool.slots.size()), a_pool.end, 0, copies });
+		if (a_update.relaidOut || a_update.allFirsts)
+			ring.Push({ 0, frame, a_update.relaidOut ? PoolEvent::What::RelaidOut : PoolEvent::What::Rebuilt, static_cast<std::uint32_t>(a_pool.slots.size()), a_pool.end, 0, copies });
 		for (const auto& note : a_update.notes)
 			if (note.what != What::Released)
 				push(note);
