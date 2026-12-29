@@ -1,6 +1,5 @@
-// The scene mirror's order rules: an attach's child edit against its parent's captures, detaches and other attaches, and a field's
-// updates against each other and against captures, applied in every order the event stack can give them. Also what the geometries on one
-// skin share, and which changes the mirror reports. The scene is made of keys: the mirror never reads an object.
+// The scene mirror's order rules, applied in every order the event stack can give: an attach against captures, detaches and other attaches,
+// and a field's updates against each other and captures. The scene is made of keys, since the mirror never reads an object.
 
 #include <atomic>
 #include <cstddef>
@@ -12,7 +11,7 @@
 
 #include <fmt/format.h>
 
-// The engine names the records and the walkers use. Nothing here is ever an object.
+// Nothing here is ever an object.
 namespace RE
 {
 	enum class FormType : std::uint8_t
@@ -117,7 +116,7 @@ namespace
 		SceneMirror mirror;
 		std::uint64_t floor = 1, round = 0;
 
-		/** @brief Begins a batch. Everything numbered below a_floor is in it or an earlier one. */
+		/** @brief Everything numbered below a_floor is in this batch or an earlier one. */
 		void Batch(std::uint64_t a_floor)
 		{
 			floor = a_floor;
@@ -139,7 +138,7 @@ namespace
 			update.childSlot = a_slot;
 			mirror.UpdateTaking(update);
 		}
-		/** @brief An attach's event: its capture, then the edit of its parent with the same number. */
+		/** @brief The capture, then the edit of its parent with the same number. */
 		void Attach(std::uint64_t a_number, const void* a_child, const void* a_parent, std::uint32_t a_slot)
 		{
 			Capture(a_number, { Node(a_child, a_parent) });
@@ -161,7 +160,6 @@ namespace
 		}
 	};
 
-	/** @brief The world with one empty cell, captured with number 1. */
 	Scene World()
 	{
 		Scene scene;
@@ -197,7 +195,7 @@ namespace
 
 	void AParentCapturedBatchesLater()
 	{
-		// A loader's capture can be open for many batches. The floor stays at its number until it is pushed.
+		// A loader's capture can be open for many batches, and the floor stays at its number.
 		auto scene = World();
 		scene.Batch(5);
 		scene.Attach(6, kA, kC, 1);
@@ -251,7 +249,6 @@ namespace
 		scene.Detach(3, kA);
 		Check(scene.Under(kOther) == Children{ kA } && scene.mirror.Parent(kA) == kOther, "the late detach of the move takes nothing");
 
-		// The older attach pushed last.
 		scene = World();
 		scene.Attach(4, kA, kOther, 0);
 		scene.Attach(2, kA, kCell, 0);
@@ -471,7 +468,7 @@ namespace
 		a_scene.mirror.Update(update);
 	}
 
-	/** @brief A bit that the hidden sweep read counts only against what was written and captured before it. */
+	/** @brief Counts only against what was written and captured before it. */
 	void AReadHiddenBit()
 	{
 		using HiddenSweep::Verdict;
@@ -488,7 +485,7 @@ namespace
 		Check(judge(false, 31) == Verdict::Differs, "a store that no hook saw, after a hook's");
 		WriteHidden(scene, 31, false);
 		Check(judge(true, 30) == Verdict::Outranked, "a read before the sweep's own event");
-		// A capture that began before the store but is pushed after it: the store stays, and its number with it.
+		// An older capture pushed after the store leaves the store and its number.
 		scene.Capture(25, { Node(kA, kCell) });
 		Check(judge(true, 28) == Verdict::Outranked, "a read between an older capture and the store");
 		Check(judge(true, 40) == Verdict::Differs, "a read after both");

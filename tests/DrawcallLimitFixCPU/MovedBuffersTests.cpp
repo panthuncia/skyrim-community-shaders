@@ -1,5 +1,5 @@
-// A buffer's move must reach every user that keeps its place across frames: each by a cursor of its own, whatever the others read and
-// whenever it gets to look, and the index pool must never copy from a place nobody leases any more.
+// A buffer's move must reach every user that keeps its place across frames, whenever it gets to look, and the index pool must never copy
+// from a place nobody leases any more.
 
 #include "SceneRenderer/Gpu/MovedBuffers.h"
 #include "SceneRenderer/Render/Resources/IndexRanges.h"
@@ -333,7 +333,6 @@ namespace
 		Require(update.copies.empty() && !update.firstsMoved && update.changed.empty(), "a move alone copies nothing");
 		pool.Check(tables, update);
 
-		// The indices of one slot are written again.
 		ID3D11Buffer* written[] = { &buffers[5] };
 		registry.contents.erase(&buffers[5]);
 		registry.BeginFrame(written);
@@ -354,7 +353,6 @@ namespace
 		Require(update.copies.size() == 5, "a new version is filled whole, once a range");
 		pool.Check(tables, update);
 
-		// A slot freed while its move is pending.
 		ID3D11Buffer* pending[] = { &buffers[0], &buffers[1], &buffers[2] };
 		registry.BeginFrame(pending);
 		tables.Free(0);
@@ -364,7 +362,6 @@ namespace
 		update = pool.Update(tables, false);
 		pool.Check(tables, update);
 		Require(pool.ranges.slots[0].first == IndexRanges::kNoRange, "and its range goes");
-		// The slot taken by another mesh after the move.
 		tables.Set(0, buffers[6], buffers[7], 6);
 		registry.BeginFrame();
 		Require(tables.Follow() == 0, "the old mesh's move does not touch the new one");

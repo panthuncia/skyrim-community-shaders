@@ -1,4 +1,4 @@
-// The scene tree (SceneTree.h) against a small engine: whatever order its hooks' messages arrive in, the tree ends as the engine's graph.
+// Whatever order the hooks' messages arrive in, the tree ends as a small engine's graph.
 
 #include "SceneRenderer/Gpu/SceneTree.h"
 #include "SceneRenderer/Gpu/SceneTreeCheck.h"
@@ -60,7 +60,7 @@ namespace
 	int g_listed, g_reference[8];
 	const void* const kListed = &g_listed;
 
-	/** @brief The engine's graph and its hooks. An odd object is a geometry. Of the nodes, some are fade nodes and some are ordered. */
+	/** @brief The engine's graph and its hooks. An odd object is a geometry. */
 	struct Engine
 	{
 		struct Object
@@ -86,7 +86,7 @@ namespace
 				                       n % 8 == 4 ? SceneCapture::kKindNode | SceneCapture::kKindOrdered :
 				                                    SceneCapture::kKindNode;
 			}
-			Send(World());  // the world root, captured before anything is under it
+			Send(World());  // captured before anything is under it
 		}
 		Object& World() { return *objects.front(); }
 		static bool Under(const Object* a_object, const Object* a_above)
@@ -111,7 +111,7 @@ namespace
 						return n;
 			return 0;
 		}
-		/** @brief The capture of a_root's subtree as it is now, numbered a_number (now when 0). */
+		/** @brief Captures a_root's subtree as it is now, numbered a_number (now when 0). */
 		void Send(Object& a_root, std::uint64_t a_number = 0)
 		{
 			TreeMessage message;
@@ -137,7 +137,7 @@ namespace
 					Capture(*child, at, a_out);
 		}
 		using Between = std::function<void()>;
-		/** @brief The engine's detach with its hooks. a_during runs on another thread between Leaving's number and the engine's change, a_after between that and Left's. */
+		/** @brief Another thread runs a_during between Leaving's number and the engine's change, and a_after between that and Left's. */
 		void Detach(Object& a_object, const Between& a_during = {}, const Between& a_after = {})
 		{
 			Object* const parent = a_object.parent;
@@ -159,11 +159,11 @@ namespace
 			left.root = &a_object;
 			left.parent = parent;
 			sent.push_back(std::move(left));
-			// It may have been out of the world under the parent, where no capture was made of it, or captured there during the detach.
+			// Out of the world under the parent nothing captured it.
 			if (a_object.listed && !a_object.parent)
 				Send(a_object);
 		}
-		/** @brief The engine's attach and its hook, which sends only what it finds in the world. */
+		/** @brief The hook sends only what it finds in the world. */
 		void Attach(Object& a_object, Object& a_parent, const Between& a_before = {})
 		{
 			if (a_object.parent)
@@ -177,7 +177,7 @@ namespace
 			if (a_object.parent && InWorld(a_object))
 				Send(a_object, ticket);
 		}
-		/** @brief The engine closes the gaps in a child list, and the hook after it. a_after runs on another thread between the two. */
+		/** @brief The engine closes the gaps in a child list. Another thread runs a_after before the hook. */
 		void Compact(Object& a_object, const Between& a_after = {})
 		{
 			if (!std::erase(a_object.slots, nullptr))
@@ -212,7 +212,7 @@ namespace
 		}
 	};
 
-	/** @brief What a_reference's members should be, by each object's own way up. */
+	/** @brief By each object's own way up. */
 	std::set<const void*> MembersByWalk(const Tree::Version& a_version, const void* a_reference)
 	{
 		std::set<const void*> members;
@@ -228,7 +228,7 @@ namespace
 		return members;
 	}
 
-	/** @brief What any version must hold: links both ways, no cycle, and member lists that are the graph's. */
+	/** @brief Links both ways, no cycle, and member lists that are the graph's. */
 	void CheckWhole(const Tree::Version& a_version)
 	{
 		const auto size = a_version.entries.Size();
@@ -284,14 +284,14 @@ namespace
 		Require(a_version.entries.Size() >= world, "entries");
 	}
 
-	/** @brief The tree as the lane has it, with the plain scene beside it and the places that its geometries are given. */
+	/** @brief The tree as the lane has it, beside the plain scene. */
 	struct Delivery
 	{
 		Tree tree;
 		PlainScene plain;
 		std::map<const void*, SortPlace> places;
 		const std::vector<TreeMessage>& sent;
-		std::set<std::uint64_t> waiting;  // what gives a parent: the floor doesn't wait for an end
+		std::set<std::uint64_t> waiting;  // what gives a parent
 		std::set<std::uint64_t> ends;
 		std::uint64_t now = 0;
 
@@ -315,7 +315,7 @@ namespace
 		bool Compare()
 		{
 			tree.Last().SortPlaces(tree.TakeMoved(), [&](const void* a_geometry, const SortPlace& a_place) { places[a_geometry] = a_place; });
-			// A thread sends a detach's first message before its second, so nobody ever compares with only the second.
+			// A thread sends a detach's first message before its second.
 			for (std::size_t n = 0; n < sent.size(); ++n)
 				if (sent[n].kind == TreeMessage::Kind::Left && !ends.contains(sent[n].number)) {
 					auto leaving = n;
@@ -341,7 +341,7 @@ namespace
 			(void)tree.Collect(Floor(), a_most, now++);
 			tree.Publish([](Types::Ref&&) {});
 			Compare();
-			// Ends aren't waited for, so the plain scene may only go as far as the first message of any kind that is still to come.
+			// Ends aren't waited for, so the plain scene may only go as far as the first message still to come.
 			plain.Settle(ends.empty() ? Floor() : (std::min)(Floor(), *ends.begin()));
 			Compare();
 			CheckWhole(*tree.Read());
@@ -365,7 +365,7 @@ namespace
 			const auto version = tree.Read();
 			CheckWhole(*version);
 			CheckEqual(*version, a_engine);
-			// Nothing is left of what is out of the world, and the tree holds exactly what it knows.
+			// The tree holds exactly what is in the world.
 			std::size_t world = 0;
 			for (const auto& object : a_engine.objects)
 				world += a_engine.InWorld(*object);
@@ -373,7 +373,7 @@ namespace
 		}
 	};
 
-	/** @brief Every order of a_engine's messages when there are few, else a_random's. */
+	/** @brief Every order when there are few, else a_random's. */
 	void EveryOrder(Engine& a_engine, const std::string& a_name)
 	{
 		std::vector<std::size_t> order(a_engine.sent.size());
@@ -397,20 +397,19 @@ namespace
 
 	void ForcedCases()
 	{
-		// A child taken out while the subtree was out of the world, as it stood: the capture that brings it back doesn't name the child.
+		// A child taken out while the subtree was out of the world: the capture that brings it back doesn't name it.
 		{
 			Engine engine(4);
 			auto &node = *engine.objects[2], &child = *engine.objects[1];
 			engine.Attach(node, engine.World());
 			engine.Attach(child, node);
 			engine.Detach(node);
-			// Nobody reported it.
 			node.slots.clear();
 			child.parent = nullptr;
 			engine.Attach(node, engine.World());
 			EveryOrder(engine, "a child missing from a capture");
 		}
-		// An attach above, on another thread, finds the child while its detach is under way, and has a higher number than its Leaving.
+		// An attach above on another thread finds the child during its detach, with a higher number than its Leaving.
 		{
 			Engine engine(4);
 			auto &node = *engine.objects[2], &child = *engine.objects[1];
@@ -419,7 +418,7 @@ namespace
 			engine.Detach(child, [&] { engine.Send(node); });
 			EveryOrder(engine, "a capture during a detach");
 		}
-		// The child is attached elsewhere between the engine's detach and Left's number: Left has the highest number and ends nothing.
+		// The child is attached elsewhere between the engine's detach and Left's number, so Left ends nothing.
 		{
 			Engine engine(5);
 			auto &node = *engine.objects[2], &child = *engine.objects[1], &other = *engine.objects[4];
@@ -429,7 +428,6 @@ namespace
 			engine.Detach(child, {}, [&] { engine.Attach(child, other); });
 			EveryOrder(engine, "attached elsewhere before Left's number");
 		}
-		// Both at once.
 		{
 			Engine engine(5);
 			auto &node = *engine.objects[2], &child = *engine.objects[1], &other = *engine.objects[4];
@@ -446,7 +444,7 @@ namespace
 			engine.Detach(node, [&] { engine.Attach(child, node); });
 			EveryOrder(engine, "attached under a node that leaves");
 		}
-		// An old capture that still has the child comes after the child went through a node out of the world, which nothing reported.
+		// An old capture still has the child after it went through a node out of the world, which nothing reported.
 		{
 			Engine engine(5);
 			auto &node = *engine.objects[2], &child = *engine.objects[1], &away = *engine.objects[4];
@@ -456,7 +454,7 @@ namespace
 			engine.Detach(child);
 			EveryOrder(engine, "through a node out of the world");
 		}
-		// A listed object keeps its place in the world through a detach, and leaves it when it is unlisted.
+		// A listed object keeps its place through a detach and leaves it when unlisted.
 		for (const bool unlisted : { false, true }) {
 			Engine engine(5);
 			auto &node = *engine.objects[2], &child = *engine.objects[1];
@@ -468,7 +466,7 @@ namespace
 				engine.List(node, false);
 			EveryOrder(engine, unlisted ? "unlisted" : "listed");
 		}
-		// The engine closes the gaps in a list, while another thread attaches above, and then another child comes and one goes.
+		// The engine closes a list's gaps while another thread attaches above, and then another child comes and one goes.
 		{
 			Engine engine(8);
 			auto &node = *engine.objects[2], &first = *engine.objects[1], &second = *engine.objects[3], &third = *engine.objects[5];
@@ -501,7 +499,7 @@ namespace
 			engine.Detach(second);
 			EveryOrder(engine, "gaps closed, then a detach");
 		}
-		// Two that change places: one under the other, and then the other way round.
+		// One under the other, and then the other way round.
 		{
 			Engine engine(5);
 			auto &node = *engine.objects[2], &other = *engine.objects[4];
@@ -512,7 +510,7 @@ namespace
 			engine.Attach(other, engine.World());
 			engine.Attach(node, other);
 			Require(engine.sent.size() == 9, "the messages of two that change places");
-			engine.sent.erase(engine.sent.begin());  // the world root's, so that every order can be tried: it is a stranger then
+			engine.sent.erase(engine.sent.begin());  // so that every order can be tried
 			std::vector<std::size_t> order{ 0, 1, 2, 3, 4, 5, 6, 7 };
 			do {
 				g_case = "change places";
@@ -530,7 +528,7 @@ namespace
 		}
 	}
 
-	/** @brief Engines that do anything, their messages in random orders and lots, with readers that keep old versions. */
+	/** @brief Random edits, their messages in random orders and lots, with readers that keep old versions. */
 	void RandomRuns()
 	{
 		for (unsigned seed = 1; seed <= 4000; ++seed) {
@@ -549,7 +547,7 @@ namespace
 					return;
 				if (random() % 4 == 0)
 					child.reference = random() % 3 ? &g_reference[random() % std::size(g_reference)] : nullptr;
-				// Its ticket is taken before its capture: another thread's edits fall in between.
+				// Another thread's edits fall between its ticket and its capture.
 				engine.Attach(child, parent, !a_nested && random() % 4 == 0 ? Engine::Between([&] {
 					auto& other = any();
 					if (other.parent && !Engine::Under(&child, &other))
@@ -558,7 +556,6 @@ namespace
 																			  Engine::Between{});
 			};
 			const auto capture = [&] {
-				// An attach above on another thread reads the subtree again.
 				if (auto& object = node(); engine.InWorld(object))
 					engine.Send(object);
 			};
@@ -592,7 +589,7 @@ namespace
 				std::vector<std::size_t> order(engine.sent.size());
 				for (std::size_t n = 0; n < order.size(); ++n)
 					order[n] = n;
-				// The first in number order, the next ones only locally mixed, the last in any order.
+				// The first in number order, the next only locally mixed, the last in any order.
 				if (shuffle) {
 					const std::size_t reach = shuffle == 5 ? order.size() : 1 + shuffle * 2;
 					for (std::size_t n = 0; n + 1 < order.size(); ++n)
@@ -624,7 +621,6 @@ namespace
 		}
 	}
 
-	/** @brief A capture's records, as Engine::ForEachLive visits them, and the objects made of them. */
 	void ObjectsOfRecords()
 	{
 		struct Record
@@ -658,7 +654,7 @@ namespace
 		Require(!TreeObjectsOf(records, {}, objects), "records out of their order");
 	}
 
-	/** @brief An older attach under a node that the tree has already taken apart: its floor has to keep the node. */
+	/** @brief An older attach under a node the tree has taken apart: its floor has to keep the node. */
 	void FloorKeepsEnds()
 	{
 		Engine engine(4);
@@ -666,7 +662,7 @@ namespace
 		engine.Attach(node, engine.World());
 		engine.Attach(child, node);
 		engine.Detach(child);
-		// The attach of the child comes last. Until it did, the end of the child has to be known.
+		// Until the child's attach comes, its end has to be known.
 		Delivery delivery(engine);
 		g_case = "floor";
 		for (const std::size_t at : { 0u, 1u, 3u, 4u }) {
@@ -678,7 +674,7 @@ namespace
 		delivery.Finish(engine);
 	}
 
-	/** @brief What left the world answers with the owner it had for a time, and the tree lets go of it at once. */
+	/** @brief What left the world answers with its last owner for a time. */
 	void LeftStaysKnown()
 	{
 		g_case = "left";
@@ -707,7 +703,7 @@ namespace
 		engine.Attach(loose, engine.World());
 		deliver();
 		Require(owner(blade) == mine && owner(body) == mine && owner(loose) == Tree::Owner{}, "owners in the world");
-		// The whole body leaves, and a part alone. Another holder may keep the blade alive: the tree doesn't wait for it.
+		// Another holder may keep the blade alive. The tree doesn't wait for it.
 		engine.Detach(hand);
 		deliver();
 		engine.Detach(body);
@@ -718,7 +714,7 @@ namespace
 			const auto* entry = version->Find(&a_object);
 			return entry && !version->InWorld(*entry);
 		};
-		// What a writer's key names is read, and the engine may have freed this and made something else there.
+		// The engine may have freed what a writer's key names and made something else there.
 		const auto named = [&](const Engine::Object& a_object) {
 			const auto version = delivery.tree.Read();
 			std::size_t count = 0;
@@ -737,7 +733,7 @@ namespace
 		for (const auto& object : engine.objects)
 			holding += Types::Ref::held[&*object] > 0;
 		Require(delivery.tree.Held() == holding, "the tree's count of what it holds is off");
-		// It comes back under another owner before its time is over: a new entry, which owes nothing to the kept one.
+		// Back under another owner before its time is over: a new entry.
 		const auto kept = delivery.tree.Kept();
 		blade.parent = nullptr, hand.slots.clear();
 		engine.Attach(blade, other);
@@ -750,7 +746,7 @@ namespace
 		Require(owner(blade) == its && out(blade), "an object that left again has its old owner");
 		delivery.Step(100);
 		Require(!Types::Ref::held[&blade], "the tree holds an object that left the world, the second time");
-		// The engine frees it and makes another object at the address before its time is over.
+		// Another object at the address before its time is over.
 		blade.reference = mine.reference;
 		engine.Attach(blade, engine.World());
 		deliver();
@@ -760,7 +756,6 @@ namespace
 		engine.Detach(blade, {}, deliver);
 		deliver();
 		Require(owner(blade) == mine && out(blade), "an object that was taken apart before its detach's second message has no owner");
-		// Long after, nothing that left is known.
 		for (delivery.now += 2 * Types::kKeptFor; delivery.tree.Kept(); ++delivery.now)
 			(void)delivery.tree.Collect(~0ull, 100, delivery.now);
 		deliver();

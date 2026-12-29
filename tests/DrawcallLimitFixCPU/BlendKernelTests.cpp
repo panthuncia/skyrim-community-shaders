@@ -1,5 +1,5 @@
-// The presentation blend's kernels against the scalar reference, bit for bit, on every instruction set the CPU has. The matrices a kernel
-// leaves to the caller (a turn that may need the slerp, a hidden bound) are the only ones that may differ.
+// The presentation blend's kernels against the scalar reference, bit for bit, on every instruction set the CPU has. Only the matrices a
+// kernel leaves to the caller (a turn that may need the slerp, a hidden bound) may differ.
 
 #include "SceneRenderer/Gpu/Blend/Reference.h"
 #include "SceneRenderer/Gpu/Blend/Tracks.h"
@@ -155,7 +155,6 @@ namespace
 	float Real(float a_from, float a_to) { return std::uniform_real_distribution<float>(a_from, a_to)(rng); }
 	std::uint32_t Pick(std::uint32_t a_count) { return std::uniform_int_distribution<std::uint32_t>(0, a_count - 1)(rng); }
 
-	/** @brief A rotation about a random axis by a_angle, times a scale, at a_at. */
 	void Matrix(float a_angle, float a_scale, const float (&a_at)[3], const float (&a_axis)[3], float* a_out)
 	{
 		const float c = std::cos(a_angle), s = std::sin(a_angle), t = 1.0f - c;
@@ -168,7 +167,7 @@ namespace
 		}
 	}
 
-	/** @brief Two samples of one matrix: mostly small steps, some large turns, zero or mirrored scales and equal samples. */
+	/** @brief Mostly small steps, some large turns, zero or mirrored scales and equal samples. */
 	void Pair(float* a_a, float* a_b, float a_world = 80000.0f)
 	{
 		float axis[3]{ Real(-1, 1), Real(-1, 1), Real(-1, 1) };
@@ -434,7 +433,7 @@ namespace
 		CHECK(presented.Evaluate(1.5, true, drawn) && drawn == 100.0f);
 	}
 
-	/** @brief How many of the reference's large turns there are, so that the test is known to reach the slerp. */
+	/** @brief So that the test is known to reach the slerp. */
 	void CountSlerps()
 	{
 		std::vector<float> b;
