@@ -125,6 +125,27 @@ static const uint DCLFObjectIndex = EffectDraw.ObjectRows.z;
 #	undef IBL
 #endif
 
+#if defined(DCLF_PULLED)
+void DCLFPerMaterialStatics();
+void DCLFPerGeometryStatics();
+
+// The draw's object word, rows and permutation block (b4), from its sequence (BuildDrawsCS: DrawSequence): a plain draw has no push data.
+// Set before anything reads the rows' blocks (PulledSource.cpp).
+void DCLFDrawStatics(DeviceRef a_sequence)
+{
+	const uint4 rows = DCLFSequenceRows(a_sequence);
+	DCLFObjectWord = DCLFSequenceObjectWord(a_sequence);
+	DCLFPipelineRowAddress = rows.xy;
+	DCLFMaterialRowAddress.ref = rows.zw;
+	DCLFPerMaterialStatics();
+	DCLFPerGeometryStatics();
+	Permutation::VertexShaderDescriptor = DCLFPermutationVertexDescriptor();
+	Permutation::PixelShaderDescriptor = DCLFPermutationPixelDescriptor();
+	Permutation::ExtraShaderDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 8);
+	Permutation::ExtraFeatureDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 12);
+}
+#endif
+
 #if defined(DCLF_BINDLESS) && (defined(PARTICLES) || defined(STRIP_PARTICLES))
 // Particle quads and strip ribbons are pulled from the system's block of the frame's palettes (ParticleSnapshots.h) by the vertex's index
 // in the renderer's quad index list, with the subtexture rects resolved: no vertex stream, no IndexedTexCoord.
@@ -368,48 +389,18 @@ float GetProjectedV(float3 worldPosition)
 }
 #	endif
 
-#	if defined(EFFECT_ORG) && (defined(PARTICLES) || defined(STRIP_PARTICLES))
+#	if defined(PARTICLES) || defined(STRIP_PARTICLES)
+#		if defined(EFFECT_ORG)
 // A menu scene's particles (MenuScenesNative.cpp) have their rows in the draw's latch.
-#		define EFFECT_ORG_PARTICLES
 float4 ParticleRow(uint a_row) { return asfloat(OrgLatch_EffectDraw.Load4(OrgOffset_EffectDraw + EFFECT_ORG_PARTICLE_ROWS + a_row * 16)); }
-#	elif defined(DCLF_PARTICLE_PULL)
+#		else
 float4 ParticleRow(uint a_row) { return DCLFPalettes[a_row]; }
-#	endif
-
-#	if defined(VC) && (defined(DCLF_PARTICLE_PULL) || defined(EFFECT_ORG_PARTICLES))
-// c / 255, correctly rounded, as the input assembler converts R8G8B8A8_UNORM.
-float4 ParticleColor(uint a_packed)
-{
-	precise float4 c = float4(a_packed & 0xFF, (a_packed >> 8) & 0xFF, (a_packed >> 16) & 0xFF, a_packed >> 24);
-	precise float4 q = c * (1.0 / 255.0);
-	precise float4 r = mad(-q, 255.0, c);
-	return mad(r, 1.0 / 255.0, q);
-}
-#	endif
-
-#	if (defined(DCLF_PARTICLE_PULL) || defined(EFFECT_ORG_PARTICLES)) && !defined(STRIP_PARTICLES)
-// A particle's five rows (ParticleSnapshots::Expand, back to front): four corners, then the subtexture rect. A corner is its position
-// relative to the model bound's centre and its packed colour, red lowest (AE 77463). The engine applies the rect to the corners' texture
-// coordinates from a static stream: (0, 1), (1, 1), (1, 0), (0, 0).
-VS_INPUT ParticleCornerInput(uint a_corner, float4 a_vertex, float4 a_rect)
-{
-	VS_INPUT input = (VS_INPUT)0;
-	input.Position = float4(a_vertex.xyz, 0);
-#		if defined(TEXCOORD)
-	const float2 corners = float2(a_corner == 1 || a_corner == 2 ? 1.0 : 0.0, a_corner < 2 ? 1.0 : 0.0);
-	input.TexCoord0 = float2(a_rect.y * corners.x + a_rect.x, a_rect.w * corners.y + a_rect.z);
 #		endif
-#		if defined(VC)
-	input.Color = ParticleColor(asuint(a_vertex.w));
-#		endif
-	return input;
-}
-#	endif
 
-#	if (defined(DCLF_PARTICLE_PULL) || defined(EFFECT_ORG_PARTICLES)) && defined(STRIP_PARTICLES)
+#		if defined(STRIP_PARTICLES)
 // Five rows a strip point (ParticleSnapshots.h, kRowsPerStripPoint) and two quads a point: the first ribbon's, then the second's, with the
 // diagonal of the engine's triangle strip. Quads left over are folded to a point.
-VS_INPUT StripInput(uint a_block, uint a_vertex)
+VS_INPUT ParticleInput(uint a_block, uint a_vertex)
 {
 	VS_INPUT input = (VS_INPUT)0;
 	const uint quad = a_vertex >> 2, corner = a_vertex & 3;
@@ -422,62 +413,48 @@ VS_INPUT StripInput(uint a_block, uint a_vertex)
 		const uint side = corner < 2 ? 1 : 0;
 		const uint row = a_block + (strip.x + at - ribbon * segments + (corner == 1 || corner == 2 ? 1 : 0)) * 5;
 		input.Position = float4(ParticleRow(row + ribbon * 2 + side).xyz, 0);
-#		if defined(TEXCOORD)
+#			if defined(TEXCOORD)
 		input.TexCoord0 = float3(ParticleRow(row + 1).w, ParticleRow(row + 4)[side], 0);
-#		endif
-#		if defined(NORMALS) || defined(MOTIONVECTORS_NORMALS)
+#			endif
+#			if defined(NORMALS) || defined(MOTIONVECTORS_NORMALS)
 		const uint packedNormal = asuint(ParticleRow(row + 2 + ribbon).w);
 		const float2 map = max(float2(int2(packedNormal << 16, packedNormal) >> 16) / 32767.0, -1.0);
 		float3 normal = float3(map, 1.0 - abs(map.x) - abs(map.y));
 		const float fold = saturate(-normal.z);
 		normal.xy += float2(normal.x >= 0 ? -fold : fold, normal.y >= 0 ? -fold : fold);
 		input.Normal = float4(normalize(normal) * 0.5 + 0.5, 0);
-#		endif
-#		if defined(VC)
-		input.Color = ParticleColor(asuint(ParticleRow(row).w));
-#		endif
+#			endif
+#			if defined(VC)
+		input.Color = DCLFUnorm4(asuint(ParticleRow(row).w));
+#			endif
 	}
 	return input;
 }
-#	endif
-
-#	if defined(DCLF_PARTICLE_PULL)
-struct VS_PARTICLE_INPUT
-{
-	uint VertexID: SV_VertexID;
-};
-
-#		if defined(STRIP_PARTICLES)
-VS_INPUT DCLFParticleInput(uint a_vertex) { return StripInput(DCLFObjects[DCLFObjectIndex].DCLFBoneOffset, a_vertex); }
 #		else
-// Five rows a particle.
-VS_INPUT DCLFParticleInput(uint a_vertex)
+// A particle's five rows (ParticleSnapshots::Expand, back to front): four corners, then the subtexture rect. A corner is its position
+// relative to the model bound's centre and its packed colour, red lowest (AE 77463). The engine applies the rect to the corners' texture
+// coordinates from a static stream: (0, 1), (1, 1), (1, 0), (0, 0).
+VS_INPUT ParticleInput(uint a_block, uint a_vertex)
 {
-	const uint corner = a_vertex & 3;
-	const uint row = DCLFObjects[DCLFObjectIndex].DCLFBoneOffset + (a_vertex >> 2) * 5;
-	return ParticleCornerInput(corner, ParticleRow(row + corner), ParticleRow(row + 4));
-}
-#		endif  // STRIP_PARTICLES
-#	endif      // DCLF_PARTICLE_PULL
-
-#	if defined(EFFECT_ORG_PARTICLES)
-#		if defined(STRIP_PARTICLES)
-VS_INPUT OrgParticleInput(uint a_vertex) { return StripInput(0, a_vertex); }
-#		else
-VS_INPUT OrgParticleInput(uint a_vertex)
-{
-	const uint corner = a_vertex & 3, row = (a_vertex >> 2) * 5;
-	return ParticleCornerInput(corner, ParticleRow(row + corner), ParticleRow(row + 4));
+	VS_INPUT input = (VS_INPUT)0;
+	const uint corner = a_vertex & 3, row = a_block + (a_vertex >> 2) * 5;
+	const float4 vertex = ParticleRow(row + corner);
+	input.Position = float4(vertex.xyz, 0);
+#			if defined(TEXCOORD)
+	const float4 rect = ParticleRow(row + 4);
+	const float2 corners = float2(corner == 1 || corner == 2 ? 1.0 : 0.0, corner < 2 ? 1.0 : 0.0);
+	input.TexCoord0 = float2(rect.y * corners.x + rect.x, rect.w * corners.y + rect.z);
+#			endif
+#			if defined(VC)
+	input.Color = DCLFUnorm4(asuint(vertex.w));
+#			endif
+	return input;
 }
 #		endif
 #	endif
 
-// These builds have no input assembly: main pulls the vertex and shades it here.
-#	if defined(DCLF_PARTICLE_PULL) || defined(DCLF_PULLED_VERTICES) || defined(DCLF_PULLED) || defined(EFFECT_ORG)
+// No build has input assembly: main pulls the vertex and shades it here.
 VS_OUTPUT DCLFShade(VS_INPUT input)
-#	else
-VS_OUTPUT main(VS_INPUT input)
-#	endif
 {
 	VS_OUTPUT vsout;
 	precise float4 inputPosition = float4(input.Position.xyz, 1.0);
@@ -715,12 +692,7 @@ VS_OUTPUT main(VS_INPUT input)
 	return vsout;
 }
 
-#	if defined(DCLF_PARTICLE_PULL) && !defined(DCLF_PULLED)
-VS_OUTPUT main(VS_PARTICLE_INPUT particleInput)
-{
-	return DCLFShade(DCLFParticleInput(particleInput.VertexID));
-}
-#	elif defined(DCLF_PULLED_VERTICES) || defined(DCLF_PULLED) || defined(EFFECT_ORG)
+#	if !defined(PARTICLES) && !defined(STRIP_PARTICLES)
 // Pulls the vertex as the input assembler would. The attributes read here must match the mask the pipelines check the geometry's layout
 // against (ShaderPrograms.cpp, VertexAttributesOf: Effect's).
 VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
@@ -729,12 +701,7 @@ VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 	VS_INPUT input;
 	input.Position = DCLFPullPosition(a_first, a_second);
 #		if defined(TEXCOORD)
-#			if defined(STRIP_PARTICLES)
-	// The input assembler fills z with 0.
-	input.TexCoord0 = float3(DCLFPullHalf2(1, a_first, a_second), 0);
-#			else
 	input.TexCoord0 = DCLFPullHalf2(1, a_first, a_second);
-#			endif
 #		endif
 #		if defined(NORMALS) || defined(MOTIONVECTORS_NORMALS)
 	input.Normal = DCLFPullUnorm4(3, 0, a_first, a_second);
@@ -752,36 +719,21 @@ VS_INPUT DCLFPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 	return input;
 }
 
-#		if defined(DCLF_PULLED)
-// The permutation block (b4), as the draw's pipeline row holds it.
-void DCLFPermutationStatics()
-{
-	Permutation::VertexShaderDescriptor = DCLFPermutationVertexDescriptor();
-	Permutation::PixelShaderDescriptor = DCLFPermutationPixelDescriptor();
-	Permutation::ExtraShaderDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 8);
-	Permutation::ExtraFeatureDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 12);
-}
+#	endif
 
-// A plain draw has no push data, so this stage finds its object word, rows and geometry through its sequence (BuildDrawsCS: DrawSequence).
-// The rows' blocks (ShaderPrograms.cpp, PulledLightingSource) are assigned before anything reads them.
+#	if defined(DCLF_PULLED)
 VS_OUTPUT DCLFPulledVertex(uint index, uint a_instance)
 {
 	const DeviceRef sequence = DCLFDrawSequence(a_instance);
-	const uint4 rows = DCLFSequenceRows(sequence);
-	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
-	DCLFPipelineRowAddress = rows.xy;
-	DCLFMaterialRowAddress.ref = rows.zw;
-	DCLFPerMaterialStatics();
-	DCLFPerGeometryStatics();
-	DCLFPermutationStatics();
+	DCLFDrawStatics(sequence);
 	DCLFVertexObjectStatics();
-#			if defined(DCLF_PARTICLE_PULL)
-	VS_OUTPUT vsout = DCLFShade(DCLFParticleInput(index));
-#			else
+#		if defined(DCLF_PARTICLE_PULL)
+	VS_OUTPUT vsout = DCLFShade(ParticleInput(DCLFObjects[DCLFObjectIndex].DCLFBoneOffset, index));
+#		else
 	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
 	const DCLFStream first = DCLFSequenceStream(sequence, 0), second = DCLFSequenceStream(sequence, 1);
 	VS_OUTPUT vsout = DCLFShade(DCLFPulledInput(index, first, second));
-#			endif
+#		endif
 	vsout.DCLFDrawInstance = a_instance;
 	return vsout;
 }
@@ -794,15 +746,14 @@ VS_OUTPUT main(uint index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_ST
 	DCLF_FOR_EACH_DRAW(a_instance, vsout = DCLFPulledVertex(index, drawInstance));
 	return vsout;
 }
-#		elif defined(EFFECT_ORG)
+#	elif defined(EFFECT_ORG)
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	DCLFDrawVertexLayout = EffectDraw.VertexLayout;
-	const uint indexNumber = EffectDraw.FirstIndex + a_vertexID;
-	const uint index = DCLFPullIndex16(EffectDraw.IndexAddress, indexNumber);
-#			if defined(EFFECT_ORG_PARTICLES)
-	return DCLFShade(OrgParticleInput(index));
-#			else
+	const uint index = DCLFPullIndex16(EffectDraw.IndexAddress, EffectDraw.FirstIndex + a_vertexID);
+#		if defined(PARTICLES) || defined(STRIP_PARTICLES)
+	return DCLFShade(ParticleInput(0, index));
+#		else
 	DCLFStream first = { EffectDraw.VertexAddress, EffectDraw.VertexStride };
 	DCLFStream second = { uint2(0, 0), 0 };
 	VS_INPUT input = DCLFPulledInput(index, first, second);
@@ -810,11 +761,14 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 	[branch] if (((DCLFDrawVertexLayout.y >> 12) & 1u) == 0)
 		input.Position = asfloat(OrgLatch_EffectDraw.Load4(OrgOffset_EffectDraw + EffectDraw.PositionsOffset + index * 16));
 	return DCLFShade(input);
-#			endif
+#		endif
 }
-#		else
+#	else
 VS_OUTPUT main(uint index : SV_VertexID)
 {
+#		if defined(DCLF_PARTICLE_PULL)
+	return DCLFShade(ParticleInput(DCLFObjects[DCLFObjectIndex].DCLFBoneOffset, index));
+#		else
 	DCLFDrawVertexLayout = DCLFPushedVertexLayout();
 	DCLFStream first, second;
 	first.address = DCLFVertexBuffer.xy;
@@ -822,9 +776,9 @@ VS_OUTPUT main(uint index : SV_VertexID)
 	second.address = DCLFStreamBuffer.xy;
 	second.stride = DCLFStreamStride;
 	return DCLFShade(DCLFPulledInput(index, first, second));
+#		endif
 }
-#		endif  // DCLF_PULLED
-#	endif      // DCLF_PARTICLE_PULL, DCLF_PULLED_VERTICES, DCLF_PULLED
+#	endif  // DCLF_PULLED
 #endif
 
 typedef VS_OUTPUT PS_INPUT;
@@ -886,14 +840,6 @@ struct PS_OUTPUT
 
 #ifdef PSHADER
 
-#	if defined(DCLF_PULLED)
-static float AlphaTestRefRS;  // the pulled main's
-#	elif defined(DCLF_BINDLESS_DRAW)
-static const float AlphaTestRefRS = DCLFObjects[DCLFObjectIndex].AlphaTestRef;
-#	else
-static float AlphaTestRefRS = EffectDraw.AlphaTestRefRS;
-#	endif  // DCLF_BINDLESS_DRAW
-
 #	if defined(DCLF_BINDLESS)
 // SetupTechnique's CameraDataEffect is the frame's (EffectFrame.cpp, SampleEffectCamera): x far, y near, z far - near.
 cbuffer DCLFFrameLighting : register(b13)
@@ -911,12 +857,11 @@ cbuffer DCLFFrameLighting : register(b13)
 static const float4 CameraDataEffect = DCLFEffectCamera;
 // The depth copy (kPOST_ZPREPASS_COPY) as a frame texture, so a material row does not hold a render target (kSoftDepthRegister).
 Texture2D<float4> DCLFEffectSoftDepth : register(t118);
-#	else
-static float4 CameraDataEffect = EffectDraw.PSTechnique[0];
-static float2 VPOSOffset = EffectDraw.PSTechnique[1].xy;
 #	endif  // DCLF_BINDLESS
 
 #	if defined(EFFECT_ORG)
+static float AlphaTestRefRS = EffectDraw.AlphaTestRefRS;
+static float4 CameraDataEffect = EffectDraw.PSTechnique[0];
 static float4 BaseColor = EffectDraw.PSMaterial[0];
 static float4 BaseColorScale = EffectDraw.PSMaterial[1];
 static float4 LightingInfluence = EffectDraw.PSMaterial[2];
@@ -954,30 +899,24 @@ cbuffer PerGeometry : register(b2)
 	float4 MembraneRimColor : packoffset(c10);
 	float4 MembraneVars : packoffset(c11);
 };
-#	endif  // EFFECT_ORG
 
-#	if defined(DCLF_BINDLESS)
-// PropertyColor is the property's emittance colour (white without one) and the material's alpha times the object's fade.
+// From the object's rows. PropertyColor is the property's emittance colour (white without one) and the material's alpha times the
+// object's fade. The shading row's MaterialData.w is 1 for a kCloudLOD property. The point lights are Light Limit Fix's clusters or the
+// frame's table (DCLFPointLights.hlsli), so the PLight variables above are not read.
 #		if defined(DCLF_PULLED)
-static float4 PropertyColor;  // the pulled main's
+// Assigned by DCLFPulledPixel.
+static float AlphaTestRefRS;
+static float4 PropertyColor;
+static float4 DLightColor;
+static bool DCLFSuppressExternalEmittance;
 #		else
+static const float AlphaTestRefRS = DCLFObjects[DCLFObjectIndex].AlphaTestRef;
 static const float4 PropertyColor = float4(DCLFShading[DCLFObjectIndex].EmitColor.xyz,
 	DCLFShading[DCLFObjectIndex].MaterialData.z* DCLFAlphaFade(DCLFObjectIndex, (DCLFObjectWord & 0x40000000u) != 0));
-#		endif
-// The shading row's MaterialData.w is 1 for a kCloudLOD property. The point lights are Light Limit Fix's clusters or the frame's table
-// (DCLFPointLights.hlsli), so the PLight variables above are not read.
-#		if defined(DCLF_PULLED)
-static float4 DLightColor;  // the pulled main's
-#		else
 static const float4 DLightColor = DCLFShading[DCLFObjectIndex].MaterialData.w > 0.5 ? DCLFEffectCloudLightColor : DCLFEffectDLightColor;
-#		endif
-// A bit of the object's record (EffectConstants.h, kRecordEffectSuppressEmittance), not of the pipeline row's permutation block.
-#		if defined(DCLF_PULLED)
-static bool DCLFSuppressExternalEmittance;  // the pulled main's
-#		else
 static const bool DCLFSuppressExternalEmittance = (DCLFObjects[DCLFObjectIndex].DCLFRecordFlags & kDCLFRecordSuppressEmittance) != 0;
 #		endif
-#	endif  // DCLF_BINDLESS
+#	endif  // EFFECT_ORG
 
 #	if defined(LIGHT_LIMIT_FIX)
 #		include "LightLimitFix/LightLimitFix.hlsli"
@@ -1215,48 +1154,51 @@ PS_OUTPUT main(PS_INPUT input)
 	if (TexBaseSampler.Sample(SampBaseSampler, input.TexCoord0.xy).y < AlphaTestRefRS)
 		discard;
 	return psout;
-#	else
-	float4 fogMul = 1;
-#		if !defined(MULTBLEND)
-	fogMul.xyz = input.FogAlpha;
-#		endif
+#	endif
+#endif  // PSHADER
 
-#		if defined(MEMBRANE)
-#			if !defined(MOTIONVECTORS_NORMALS) && defined(ALPHA_TEST)
+#if defined(PSHADER) && !defined(EFFECT_ORG_HOLES)
+	float4 fogMul = 1;
+#	if !defined(MULTBLEND)
+	fogMul.xyz = input.FogAlpha;
+#	endif
+
+#	if defined(MEMBRANE)
+#		if !defined(MOTIONVECTORS_NORMALS) && defined(ALPHA_TEST)
 	float noiseAlpha = TexNoiseSampler.Sample(SampNoiseSampler, input.TexCoord0.zw).w;
-#				if defined(VC)
+#			if defined(VC)
 	noiseAlpha *= input.Color.w;
-#				endif
+#			endif
 	if (noiseAlpha - AlphaTestRef.x < 0) {
 		discard;
 	}
-#			endif
+#		endif
 
-#			if defined(MOTIONVECTORS_NORMALS) && defined(MEMBRANE) && !defined(SKINNED) && defined(NORMALS)
+#		if defined(MOTIONVECTORS_NORMALS) && defined(MEMBRANE) && !defined(SKINNED) && defined(NORMALS)
 	float3 normal = input.ScreenSpaceNormal;
-#			elif defined(NORMALS)
+#		elif defined(NORMALS)
 	float3 normal = input.TBN0;
-#			else
+#		else
 	float3 normal = TexNormalSampler.Sample(SampNormalSampler, input.TexCoord0.zw).xzy * 2 - 1;
-#				if defined(SKINNED)
+#			if defined(SKINNED)
 	normal = mul(normal, transpose(float3x3(input.TBN0, input.TBN1, input.TBN2)));
-#				endif
 #			endif
+#		endif
 	float NdotV = dot(normal, input.ViewVector.xyz);
 	float membraneColorMul = pow(saturate(1 - NdotV), MembraneVars.x);
 	float4 membraneColor = ColorManagement::SRGBToWorking(MembraneRimColor) * membraneColorMul;
-#		elif defined(PROJECTED_UV) && defined(NORMALS)
+#	elif defined(PROJECTED_UV) && defined(NORMALS)
 	float2 noiseTexCoord = 0.00333333341 * input.TexCoord0.xy;
 	float noise = TexNoiseSampler.Sample(SampNoiseSampler, noiseTexCoord).x * 0.2 + 0.4;
 	if (dot(input.TBN0, input.TBN1) - noise < 0) {
 		discard;
 	}
-#		endif
+#	endif
 
 	float softMul = 1;
 	float depth = 1;
-#		if defined(SOFT)
-#			if defined(DCLF_BINDLESS)
+#	if defined(SOFT)
+#		if defined(DCLF_BINDLESS)
 	// The material row holds softFalloffDepth itself (EffectMaterial.cpp). SetupMaterial computes near * far / it on the CPU.
 	depth = DCLFEffectSoftDepth.Load(int3(input.Position.xy, 0)).x;
 	const float softInfluence = (DCLFEffectCamera.x * DCLFEffectCamera.y) / LightingInfluence.y;
@@ -1267,11 +1209,11 @@ PS_OUTPUT main(PS_INPUT input)
 	const float viewDepthRange = FrameBuffer::CameraPosAdjust.w;  // 0 outside first person
 	if (depth < viewDepthRange)
 		softMul = saturate(input.TexCoord0.w * (depth - input.Position.z) / (viewDepthRange - depth));
-#			else
+#		else
 	depth = TexDepthSamplerEffect.Load(int3(input.Position.xy, 0)).x;
 	softMul = saturate(-input.TexCoord0.w + LightingInfluence.y / ((1 - depth) * CameraDataEffect.z + CameraDataEffect.y));
-#			endif  // DCLF_BINDLESS
-#		endif
+#		endif  // DCLF_BINDLESS
+#	endif
 
 	float lightingInfluence = LightingInfluence.x;
 	float3 propertyColor = PropertyColor.xyz;
@@ -1280,123 +1222,123 @@ PS_OUTPUT main(PS_INPUT input)
 
 	bool isFire = false;
 	bool isLightSprite = false;
-#		if defined(ADDBLEND)
-#			if defined(EFFECTS11)
+#	if defined(ADDBLEND)
+#		if defined(EFFECTS11)
 	// ENB's classes: a palette-mapped additive effect (a spell bolt, a flame) is fire; a light sprite is a sky glow or a soft
 	// plain-textured glow. Everything else, lit, membrane, blood and projected-UV effects included, keeps its own brightness.
-#				if !defined(LIGHTING) && !defined(MEMBRANE) && !defined(BLOOD) && !defined(PROJECTED_UV)
+#			if !defined(LIGHTING) && !defined(MEMBRANE) && !defined(BLOOD) && !defined(PROJECTED_UV)
 	const bool grayscaleToColor = Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToColor;
 	const bool grayscaleToAlpha = Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToAlpha;
 	const bool skyObject = Permutation::VertexShaderDescriptor & Permutation::EffectFlags::SkyObject;
-#					if defined(TEXTURE)
+#				if defined(TEXTURE)
 	const bool plainTexture = !grayscaleToColor && !grayscaleToAlpha && !(Permutation::PixelShaderDescriptor & Permutation::EffectFlags::IgnoreTexAlpha);
-#					else
+#				else
 	const bool plainTexture = false;
-#					endif
-#					if defined(PARTICLES) && defined(TEXCOORD_INDEX) && defined(INDEXED_TEXTURE) && !defined(SOFT)
+#				endif
+#				if defined(PARTICLES) && defined(TEXCOORD_INDEX) && defined(INDEXED_TEXTURE) && !defined(SOFT)
 	isFire = true;
-#					else
+#				else
 	isFire = grayscaleToColor && grayscaleToAlpha;
-#						if defined(SOFT)
+#					if defined(SOFT)
 	isLightSprite = !isFire && (skyObject || plainTexture);
-#						else
+#					else
 	isLightSprite = !isFire && skyObject;
-#						endif
 #					endif
 #				endif
-#			else
-#				if defined(SOFT)
+#			endif
+#		else
+#			if defined(SOFT)
 	if (Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToColor && Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToAlpha)
 		isFire = true;
-#				elif defined(PARTICLES) && defined(TEXCOORD_INDEX) && defined(INDEXED_TEXTURE)
+#			elif defined(PARTICLES) && defined(TEXCOORD_INDEX) && defined(INDEXED_TEXTURE)
 	isFire = true;
-#				endif
+#			endif
 	// Linear Lighting treats every non-fire additive effect as a light sprite
 	isLightSprite = !isFire;
-#			endif
 #		endif
+#	endif
 
-#		if defined(EFFECTS11) && defined(IS_VOLUMETRIC_FOG)
+#	if defined(EFFECTS11) && defined(IS_VOLUMETRIC_FOG)
 	const bool isEnbVolumetricFog = SharedData::enbSettings.Enable && !(Permutation::VertexShaderDescriptor & Permutation::EffectFlags::SkyObject) &&
 	                                (Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToAlpha) && !(Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToColor);
-#		endif
+#	endif
 
 	float4 baseTexColor = float4(1, 1, 1, 1);
 	float4 baseColor = float4(1, 1, 1, 1);
-#		if !defined(TEXTURE)
+#	if !defined(TEXTURE)
 	[branch] if (Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToColor || Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToAlpha)
-#		endif
+#	endif
 	{
 		baseTexColor = TexBaseSampler.Sample(SampBaseSampler, input.TexCoord0.xy);
-#		if !defined(BLOOD)
+#	if !defined(BLOOD)
 		if (!(Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToColor))
 			baseTexColor.xyz = ColorManagement::TextureToWorking(baseTexColor.xyz);
-#		endif
+#	endif
 		baseColor *= baseTexColor;
 		if (Permutation::PixelShaderDescriptor & Permutation::EffectFlags::IgnoreTexAlpha || Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToAlpha) {
 			baseColor.w = 1;
 		}
 	}
 
-#		if defined(MEMBRANE)
+#	if defined(MEMBRANE)
 	float4 baseColorMul = float4(1, 1, 1, 1);
-#		else
+#	else
 	float4 baseColorMul = BaseColor;
-#			if defined(VC) && !defined(PROJECTED_UV)
-#				if defined(BLOOD)
+#		if defined(VC) && !defined(PROJECTED_UV)
+#			if defined(BLOOD)
 	baseColorMul *= input.Color;
-#				else
+#			else
 	baseColorMul *= (Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToColor) ? input.Color : ColorManagement::SRGBToWorking(input.Color);
-#				endif
 #			endif
 #		endif
+#	endif
 
-#		if defined(MEMBRANE)
+#	if defined(MEMBRANE)
 	baseColor.w *= input.ViewVector.w;
-#		else
+#	else
 	baseColor.w *= input.TexCoord0.z;
-#		endif
+#	endif
 
 	baseColor = baseColorMul * baseColor;
 	baseColor.w *= softMul;
 
-#		if defined(SOFT) && !(defined(FALLOFF) && defined(MULTBLEND))
+#	if defined(SOFT) && !(defined(FALLOFF) && defined(MULTBLEND))
 	if (baseColor.w - 0.003 < 0) {
 		discard;
 	}
-#		endif
+#	endif
 
 	float alpha = baseColor.w;
 
-#		if defined(BLOOD)
-#			if defined(DCLF_BINDLESS)
+#	if defined(BLOOD)
+#		if defined(DCLF_BINDLESS)
 	// The alpha property's threshold / 255 (LightingConstants.h, AlphaTestRefOf) and the frame's two globals.
 	const float4 bloodRef = float4(AlphaTestRefRS, DCLFEffectBlood.yz, 0);
-#			else
+#		else
 	const float4 bloodRef = AlphaTestRef;
-#			endif
+#		endif
 	alpha = baseColor.y;
 	float deltaY = saturate(baseColor.y - bloodRef.x);
 	float bloodMul = baseColor.z;
-#			if defined(VC)
+#		if defined(VC)
 	bloodMul *= input.Color.w;
-#			endif
+#		endif
 	if (deltaY < bloodRef.y) {
 		bloodMul *= (deltaY / bloodRef.y);
 	}
 	baseColor.xyz = saturate(float3(2, 1, 1) - bloodMul.xxx) * (-bloodMul * bloodRef.z + 1);
 	baseColor.xyz = ColorManagement::TextureToWorking(baseColor.xyz);
-#		endif
+#	endif
 
 	alpha *= PropertyColor.w;
 
 	float baseColorScale = BaseColorScale.x;
 
-#		if defined(MEMBRANE)
+#	if defined(MEMBRANE)
 	baseColor.xyz = (PropertyColor.xyz + baseColor.xyz) * alpha + membraneColor.xyz * membraneColor.w;
 	alpha += membraneColor.w;
 	baseColorScale = MembraneVars.z;
-#		endif
+#	endif
 
 	if (Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToAlpha)
 		alpha = TexGrayscaleSampler.Sample(SampGrayscaleSampler, float2(baseTexColor.w, alpha)).w;
@@ -1404,13 +1346,13 @@ PS_OUTPUT main(PS_INPUT input)
 	[branch] if (Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToColor)
 	{
 		float2 grayscaleToColorUv = float2(baseTexColor.y, baseColorMul.x);
-#		if defined(MEMBRANE)
+#	if defined(MEMBRANE)
 		grayscaleToColorUv.y = PropertyColor.x;
-#		endif
+#	endif
 		baseColor.xyz = baseColorScale * ColorManagement::TextureToWorking(TexGrayscaleSampler.Sample(SampGrayscaleSampler, grayscaleToColorUv).xyz);
 	}
 
-#		if defined(EFFECTS11) && defined(IS_VOLUMETRIC_FOG)
+#	if defined(EFFECTS11) && defined(IS_VOLUMETRIC_FOG)
 	[branch] if (isEnbVolumetricFog)
 	{
 		alpha = saturate(alpha * SharedData::enbSettings.VolumetricFogOpacity);
@@ -1433,45 +1375,45 @@ PS_OUTPUT main(PS_INPUT input)
 			baseColor.xyz = pow(max(baseColor.xyz, 0.0), SharedData::enbSettings.VolumetricFogCurve) * volumetricFogShade * volumetricFogScale;
 		}
 	}
-#		endif
+#	endif
 
-#		if !defined(MOTIONVECTORS_NORMALS)
+#	if !defined(MOTIONVECTORS_NORMALS)
 	if (alpha * fogMul.w - AlphaTestRefRS < 0) {
 		discard;
 	}
 
-#			if !defined(DEFERRED)
+#		if !defined(DEFERRED)
 	// Blends to nothing, so skip the lighting. Returning instead of discarding keeps any depth write.
 	[branch] if (alpha == 0.0 && (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::SourceAlphaBlend))
 	{
 		return psout;
 	}
-#			endif
-#		elif defined(DCLF_BINDLESS_DRAW)
+#		endif
+#	elif defined(DCLF_BINDLESS_DRAW)
 	// The engine lays an opaque effect's depth down earlier, with the alpha test. This draw's depth pass runs this same shader, so the test
 	// is here. The reference is 0 without one.
 	if (alpha - AlphaTestRefRS < 0) {
 		discard;
 	}
-#		endif
+#	endif
 
 	float3 viewPosition = mul(FrameBuffer::CameraView, float4(input.WorldPosition.xyz, 1)).xyz;
 	float2 screenUV = FrameBuffer::ViewToUV(viewPosition);
 
 	// Light only pixels that survive the alpha test.
-#		if defined(LIGHTING)
+#	if defined(LIGHTING)
 	propertyColor = GetLightingColor(input.MSPosition.xyz, input.WorldPosition.xyz, input.Position.xy, shadowVariance);
 
-#			if defined(LIGHT_LIMIT_FIX)
+#		if defined(LIGHT_LIMIT_FIX)
 	uint lightCount = 0;
 
 	bool inWorld = Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld;
 
-#				if defined(EFFECTS11)
+#			if defined(EFFECTS11)
 	float clusteredPointScale = SharedData::enbSettings.Enable ? SharedData::enbSettings.ParticlePointLightingInfluence : 1.0;
-#				else
+#			else
 	float clusteredPointScale = 1.0;
-#				endif
+#			endif
 
 	uint clusterIndex = 0;
 	if (inWorld && LightLimitFix::GetClusterIndex(screenUV, viewPosition.z, clusterIndex)) {
@@ -1497,97 +1439,97 @@ PS_OUTPUT main(PS_INPUT input)
 		}
 	}
 
-#			endif
+#		endif
 	unlitScale = GetAuthoredColorScale(propertyColor);
-#		elif defined(MEMBRANE)
+#	elif defined(MEMBRANE)
 	propertyColor *= 0;
 	lightingInfluence = 0;
-#		endif
+#	endif
 
 	// Effects 11 PARTICLE Intensity never reached lit particles, keep that behavior.
-#		if !defined(IS_VOLUMETRIC_FOG) && !defined(MULTBLEND) && !defined(MULTBLEND_DECAL) && !(defined(EFFECTS11) && defined(LIGHTING))
+#	if !defined(IS_VOLUMETRIC_FOG) && !defined(MULTBLEND) && !defined(MULTBLEND_DECAL) && !(defined(EFFECTS11) && defined(LIGHTING))
 	if (!(Permutation::VertexShaderDescriptor & Permutation::EffectFlags::SkyObject) && !isFire)
 		propertyColor *= Color::ParticleEffectMult();
-#		endif
+#	endif
 
 	float3 lightColor = lerp(baseColor.xyz * unlitScale, propertyColor * baseColor.xyz, lightingInfluence);
 
-#		if defined(ENABLE_LL) && !defined(DEFERRED) && !defined(MEMBRANE) && !defined(BLOOD) && !defined(MULTBLEND) && !defined(MULTBLEND_DECAL)
+#	if defined(ENABLE_LL) && !defined(DEFERRED) && !defined(MEMBRANE) && !defined(BLOOD) && !defined(MULTBLEND) && !defined(MULTBLEND_DECAL)
 	if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::SourceAlphaBlend) &&
 		(!Permutation::RenderToUI || (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection))) {
 		// Preserve legacy fades without remapping linear medium transmittance.
 		alpha = pow(saturate(alpha), TransferFunctions::GAME_GAMMA);
 	}
-#		endif
+#	endif
 
-#		if !defined(LIGHTING) && defined(VC) && defined(TEXCOORD) && defined(NORMALS) && defined(TEXTURE) && defined(FALLOFF) && defined(SOFT)
+#	if !defined(LIGHTING) && defined(VC) && defined(TEXCOORD) && defined(NORMALS) && defined(TEXTURE) && defined(FALLOFF) && defined(SOFT)
 	bool applyViewRayShadow = Permutation::PixelShaderDescriptor & Permutation::EffectFlags::GrayscaleToAlpha && lightingInfluence == 1.0;
-#			if defined(EFFECTS11) && defined(IS_VOLUMETRIC_FOG)
+#		if defined(EFFECTS11) && defined(IS_VOLUMETRIC_FOG)
 	// The fog block above already shadowed it
 	applyViewRayShadow = applyViewRayShadow && !isEnbVolumetricFog;
-#			endif
+#		endif
 	if (applyViewRayShadow) {
 		// One call site: each GetShadowedSceneLight inlines the whole view-ray shadow loop.
 		const float3 sceneLight = ShadowSampling::GetSceneLightingColor(input.WorldPosition.xyz);
 		const float3 shadowedLight = GetShadowedSceneLight(sceneLight, input.WorldPosition.xyz, input.Position.xy, depth, shadowVariance);
-#			if defined(PHYSICAL_SKY)
+#		if defined(PHYSICAL_SKY)
 		if (SharedData::physSkyData.enabled && SharedData::physSkyData.lightSkyStatics)
 			lightColor = baseColor.xyz * shadowedLight * SharedData::physSkyData.skyStaticsBrightness / Math::PI;
 		else
-#			endif
+#		endif
 			// Authored colours keep their hue: a per-channel ratio would tint them opposite a coloured light
 			lightColor *= Color::RGBToLuminance(shadowedLight) / max(Color::RGBToLuminance(sceneLight), EPSILON_DIVISION) * GetAuthoredColorScale(sceneLight);
 	}
-#		endif
+#	endif
 
 	lightColor = Color::EffectMult(lightColor);
 
-#		if !defined(DEFERRED) && defined(PHYSICAL_SKY)
+#	if !defined(DEFERRED) && defined(PHYSICAL_SKY)
 	if (SharedData::physSkyData.enabled && (Permutation::ExtraShaderDescriptor & (Permutation::ExtraFlags::InWorld | Permutation::ExtraFlags::InReflection))) {
 		const float3 physSkyViewDir = normalize(input.WorldPosition.xyz);
 		const float physSkyDist = length(input.WorldPosition.xyz);
 		if (ViewAtmosphere::ReflectionEnabled()) {
 			const ViewAtmosphere::Medium medium = PhysSky::SampleReflectionMedium(physSkyViewDir, physSkyDist, SampBaseSampler, false);
-#			if defined(ADDBLEND)
+#		if defined(ADDBLEND)
 			lightColor = ColorManagement::SceneColor::ScaleByLinear(lightColor, medium.transmittance);
-#			elif defined(MULTBLEND) || defined(MULTBLEND_DECAL)
+#		elif defined(MULTBLEND) || defined(MULTBLEND_DECAL)
 			lightColor = lerp(1.0.xxx, lightColor, medium.transmittance);
-#			else
+#		else
 			lightColor = ColorManagement::SceneColor::ScaleAndAddLinear(lightColor, medium.transmittance, medium.luminance);
-#			endif
+#		endif
 		} else {
-#			if defined(ADDBLEND)
+#		if defined(ADDBLEND)
 			lightColor *= PhysSky::SampleAp(physSkyViewDir, input.Position.xy, physSkyDist, SampBaseSampler).w;
-#			elif !defined(MULTBLEND) && !defined(MULTBLEND_DECAL)
+#		elif !defined(MULTBLEND) && !defined(MULTBLEND_DECAL)
 			if ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) != 0)
 				lightColor = PhysSky::CompositeAerialPerspectiveReflection(lightColor, physSkyViewDir, physSkyDist, SampBaseSampler);
 			else
 				lightColor = PhysSky::CompositeAerialPerspective(lightColor, physSkyViewDir, input.Position.xy, screenUV, physSkyDist, SampBaseSampler);
-#			endif
+#		endif
 		}
 	}
-#		endif
+#	endif
 
 	float3 blendedColor = lightColor;
 	bool composeMedium = false;
-#		if !defined(DEFERRED) && (defined(PHYSICAL_SKY) || defined(EXP_HEIGHT_FOG))
+#	if !defined(DEFERRED) && (defined(PHYSICAL_SKY) || defined(EXP_HEIGHT_FOG))
 	composeMedium = SharedData::PostWaterComposite &&
 	                (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) != 0 &&
 	                (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection) == 0;
 	if (composeMedium) {
 		const ViewAtmosphere::Medium medium = ViewMedium::SampleViewMedium(input.WorldPosition.xyz, screenUV, SampBaseSampler);
-#			if defined(ADDBLEND)
+#		if defined(ADDBLEND)
 		blendedColor = Color::AdditiveEffect(blendedColor, isFire, isLightSprite);
 		blendedColor = ColorManagement::SceneColor::ScaleByLinear(blendedColor, medium.transmittance);
-#			elif defined(MULTBLEND) || defined(MULTBLEND_DECAL)
+#		elif defined(MULTBLEND) || defined(MULTBLEND_DECAL)
 		blendedColor = lerp(1.0.xxx, lightColor, medium.transmittance);
-#			else
+#		else
 		blendedColor = ColorManagement::SceneColor::ScaleAndAddLinear(lightColor, medium.transmittance, medium.luminance);
-#			endif
-	} else
 #		endif
+	} else
+#	endif
 	{
-#		if defined(DEFERRED) && defined(MEMBRANE) && !defined(ADDBLEND)
+#	if defined(DEFERRED) && defined(MEMBRANE) && !defined(ADDBLEND)
 		// ISSAOComposite fogs deferred output only while PostWaterComposite is off. With it on, Lighting
 		// applies the view medium itself and nothing fogs Effect output, so the membrane keeps its own fog.
 		// With it off, fogging each overlapping membrane on top of the composite compounds the fog into
@@ -1595,84 +1537,84 @@ PS_OUTPUT main(PS_INPUT input)
 		const bool applyFog = SharedData::PostWaterComposite != 0;
 		if (!applyFog)
 			fogMul.xyz = 1.0;
-#		else
+#	else
 		const bool applyFog = true;
-#		endif
-#		if !defined(MOTIONVECTORS_NORMALS)
+#	endif
+#	if !defined(MOTIONVECTORS_NORMALS)
 		if (applyFog) {
 			float fogFactor = input.FogParam.w;
-#			if defined(EFFECT_ORG_OBJECT_ROWS)
+#		if defined(EFFECT_ORG_OBJECT_ROWS)
 			// Membranes draw into kMAIN before the pass that fogs it by depth, so fog here would be added twice. While that pass is
 			// ISSAOComposite, an additive membrane still dims its own light by the fog, as the engine's does.
 			const uint fogBits = EffectDraw.ObjectPalettes.z;
-#				if defined(ADDBLEND)
+#			if defined(ADDBLEND)
 			const bool foggedElsewhere = SharedData::PostWaterComposite && (fogBits & EFFECT_ORG_FOG_NO_MEDIUM);
-#				else
+#			else
 			const bool foggedElsewhere = (fogBits & (SharedData::PostWaterComposite ? EFFECT_ORG_FOG_NO_MEDIUM : EFFECT_ORG_FOG_NO_VANILLA)) != 0;
-#				endif
+#			endif
 			if (foggedElsewhere) {
 				fogFactor = 0.0;
 				fogMul.xyz = 1.0;
 			}
-#			elif defined(EFFECT_ORG)
+#		elif defined(EFFECT_ORG)
 			// The view medium's composite comes later and covers the main view's sky too.
 			if (SharedData::PostWaterComposite && (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InWorld) &&
 				!(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection))
 				fogFactor = 0.0;
-#			endif
+#		endif
 			float3 fogColor = input.FogParam.xyz;
-#			if defined(IBL)
+#		if defined(IBL)
 			if (SharedData::iblSettings.EnableIBL) {
 				fogColor = ImageBasedLighting::GetFogIBLColor(fogColor, input.WorldPosition.xyz);
 			}
-#			endif
-#			if defined(EXP_HEIGHT_FOG)
+#		endif
+#		if defined(EXP_HEIGHT_FOG)
 			float vanillaFogFactor = fogFactor;
 			float3 vanillaFogColor = fogColor;
 			float expFogFactor = 0;
 			if (SharedData::exponentialHeightFogSettings.enabled) {
 				float4 exponentialHeightFog = ExponentialHeightFog::GetExponentialHeightFog(input.WorldPosition.xyz, SharedData::GetWorldEyePosition(), fogColor, float4(input.Position.xy, input.Position.z, 1));
 				expFogFactor = exponentialHeightFog.w;
-#				if defined(ADDBLEND) || defined(MULTBLEND) || defined(MULTBLEND_DECAL)
+#			if defined(ADDBLEND) || defined(MULTBLEND) || defined(MULTBLEND_DECAL)
 				fogColor = exponentialHeightFog.xyz;
 				fogFactor = exponentialHeightFog.w;
-#				else
+#			else
 				fogColor = exponentialHeightFog.xyz;
 				fogFactor = exponentialHeightFog.w;
 				alpha *= 1 - exponentialHeightFog.w;
-#				endif
+#			endif
 				if (ExponentialHeightFog::ShouldDisableVanillaFog()) {
 					vanillaFogColor = lightColor;
 					vanillaFogFactor = 0;
 				}
 			}
-#			endif
-#			if defined(ADDBLEND)
-#				if defined(EXP_HEIGHT_FOG)
+#		endif
+#		if defined(ADDBLEND)
+#			if defined(EXP_HEIGHT_FOG)
 			blendedColor = lightColor * (1 - vanillaFogFactor) * (1 - expFogFactor);
-#				else
+#			else
 			blendedColor = lightColor * (1 - fogFactor);
-#				endif
+#			endif
 			blendedColor = Color::AdditiveEffect(blendedColor, isFire, isLightSprite);
-#			elif defined(MULTBLEND) || defined(MULTBLEND_DECAL)
-#				if defined(EXP_HEIGHT_FOG)
+#		elif defined(MULTBLEND) || defined(MULTBLEND_DECAL)
+#			if defined(EXP_HEIGHT_FOG)
 			blendedColor = lerp(lightColor, 1.0.xxx, saturate(1.5 * vanillaFogFactor).xxx);
 			blendedColor = lerp(blendedColor, 1.0.xxx, saturate(1.5 * expFogFactor).xxx);
-#				else
-			blendedColor = lerp(lightColor, 1.0.xxx, saturate(1.5 * fogFactor).xxx);
-#				endif
 #			else
-#				if defined(EXP_HEIGHT_FOG)
+			blendedColor = lerp(lightColor, 1.0.xxx, saturate(1.5 * fogFactor).xxx);
+#			endif
+#		else
+#			if defined(EXP_HEIGHT_FOG)
 			blendedColor = lerp(lightColor, vanillaFogColor, vanillaFogFactor.xxx);
 			blendedColor = lerp(blendedColor, fogColor, expFogFactor.xxx);
-#				else
+#			else
 			blendedColor = lerp(lightColor, fogColor, fogFactor.xxx);
-#				endif
 #			endif
-		}
-#		else
-		blendedColor = lightColor.xyz;
 #		endif
+		}
+#	else
+		blendedColor = lightColor.xyz;
+#	endif
 	}
 
 	// Hide vanilla aurora ribbons while the procedural aurora is on, even ones reloaded mid-frame
@@ -1680,18 +1622,18 @@ PS_OUTPUT main(PS_INPUT input)
 		discard;
 
 	float4 finalColor = float4(blendedColor, alpha);
-#		if defined(MULTBLEND_DECAL)
+#	if defined(MULTBLEND_DECAL)
 	finalColor.xyz *= alpha;
-#		else
+#	else
 	finalColor *= composeMedium ? 1.0 : fogMul;
-#		endif
-#		if defined(EFFECTS11)
+#	endif
+#	if defined(EFFECTS11)
 	[branch] if (SharedData::enbSettings.Enable && (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::IsAurora))
 		finalColor.xyz = pow(max(finalColor.xyz, 0.0), SharedData::enbSettings.AuroraCurve) * SharedData::enbSettings.AuroraIntensity;
-#		endif
+#	endif
 	psout.Diffuse = finalColor;
 
-#		if defined(LIGHTING) && defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
+#	if defined(LIGHTING) && defined(LIGHT_LIMIT_FIX) && defined(LLFDEBUG)
 	if (SharedData::lightLimitFixSettings.EnableLightsVisualisation) {
 		if (SharedData::lightLimitFixSettings.LightsVisualisationMode == 0) {
 			psout.Diffuse.xyz = Color::TurboColormap(0.0);
@@ -1701,97 +1643,84 @@ PS_OUTPUT main(PS_INPUT input)
 			psout.Diffuse.xyz = Color::TurboColormap((float)lightCount / MAX_CLUSTER_LIGHTS);
 		}
 	}
-#		endif
+#	endif
 
-#		if defined(DEFERRED)
+#	if defined(DEFERRED)
 
-#			if defined(MOTIONVECTORS_NORMALS)
-#				if (defined(MEMBRANE) && defined(SKINNED) && defined(NORMALS))
+#		if defined(MOTIONVECTORS_NORMALS)
+#			if (defined(MEMBRANE) && defined(SKINNED) && defined(NORMALS))
 	float3 screenSpaceNormal = normalize(input.TBN0);
-#				else
+#			else
 	float3 screenSpaceNormal = normalize(input.ScreenSpaceNormal);
-#				endif
+#			endif
 	psout.NormalGlossiness = float4(GBuffer::EncodeNormal(screenSpaceNormal), 0.0, psout.Diffuse.w);
 	float2 screenMotionVector = MotionBlur::GetSSMotionVector(input.WorldPosition, input.PreviousWorldPosition);
 	psout.MotionVectors = float4(screenMotionVector, 0.0, psout.Diffuse.w);
-#			endif
+#		endif
 
-#			if defined(MULTBLEND) || defined(MULTBLEND_DECAL)
+#		if defined(MULTBLEND) || defined(MULTBLEND_DECAL)
 	psout.Specular = float4(psout.Diffuse.xyz, finalColor.w);
 	psout.Albedo = float4(psout.Diffuse.xyz, finalColor.w);
 	psout.Reflectance = float4(psout.Diffuse.xyz, finalColor.w);
 	psout.Masks = float4(Color::RGBToLuminance(psout.Diffuse.xyz).xxx, finalColor.w);
 	// Masks2.x holds 1 - AO and gets the multiplicative blend too: write the value that leaves it unchanged, as the
 	// color is for an untinted decal (1 under src * dst, alpha under the decal's src * dst + dst * (1 - alpha)).
-#				if defined(MULTBLEND_DECAL)
+#			if defined(MULTBLEND_DECAL)
 	psout.Masks2 = float4(finalColor.w, 0, 0, finalColor.w);
-#				else
-	psout.Masks2 = float4(1, 0, 0, finalColor.w);
-#				endif
 #			else
+	psout.Masks2 = float4(1, 0, 0, finalColor.w);
+#			endif
+#		else
 	psout.Albedo = float4(psout.Diffuse.xyz * !(Permutation::VertexShaderDescriptor & Permutation::EffectFlags::SkyObject), finalColor.w);
 	psout.Specular = float4(0, 0, 0, finalColor.w);
 	psout.Reflectance = float4(0, 0, 0, finalColor.w);
 	psout.Masks = float4(0, 0, 0, finalColor.w);
 	psout.Masks2 = float4(0, 0, 0, finalColor.w);
-#			endif
+#		endif
 
-#		elif defined(MOTIONVECTORS_NORMALS)
+#	elif defined(MOTIONVECTORS_NORMALS)
 	float2 screenMotionVector = MotionBlur::GetSSMotionVector(input.WorldPosition, input.PreviousWorldPosition);
 	psout.MotionVectors = screenMotionVector;
 
-#			if (defined(MEMBRANE) && defined(SKINNED) && defined(NORMALS))
+#		if (defined(MEMBRANE) && defined(SKINNED) && defined(NORMALS))
 	float3 screenSpaceNormal = normalize(input.TBN0);
-#			else
+#		else
 	float3 screenSpaceNormal = normalize(input.ScreenSpaceNormal);
-#			endif
+#		endif
 
 	screenSpaceNormal.z = max(0.001, sqrt(8 + -8 * screenSpaceNormal.z));
 	screenSpaceNormal.xy /= screenSpaceNormal.zz;
 	psout.ScreenSpaceNormals.xy = screenSpaceNormal.xy + 0.5.xx;
 	psout.ScreenSpaceNormals.zw = 0.0.xx;
-#		else
+#	else
 	psout.Color2 = finalColor;
-#		endif
+#	endif
 
-#		if defined(ENABLE_LL)
+#	if defined(ENABLE_LL)
 	if (Permutation::RenderToUI && !(Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::InReflection))
 		psout.Diffuse.xyz = ColorManagement::WorkingToUI(psout.Diffuse.xyz);
-#		endif
-#		if !defined(MULTBLEND) && !defined(MULTBLEND_DECAL)
+#	endif
+#	if !defined(MULTBLEND) && !defined(MULTBLEND_DECAL)
 	psout.Diffuse.rgb = PreExposure::EncodeScene(psout.Diffuse.rgb);
-#			if defined(DEFERRED)
+#		if defined(DEFERRED)
 	psout.Specular.rgb = PreExposure::EncodeScene(psout.Specular.rgb);
-#			elif !defined(MOTIONVECTORS_NORMALS)
+#		elif !defined(MOTIONVECTORS_NORMALS)
 	psout.Color2.rgb = PreExposure::EncodeScene(psout.Color2.rgb);
-#			endif
 #		endif
-#		if defined(EFFECT_ORG_OPAQUE)
+#	endif
+#	if defined(EFFECT_ORG_OPAQUE)
 	// The HDR composite reads alpha as how much of the scene the interface hides.
 	psout.Diffuse.w = 1.0;
-#		endif
+#	endif
 	return psout;
-#	endif  // EFFECT_ORG_HOLES
+#endif
+
+#ifdef PSHADER
 }
 #	if defined(DCLF_PULLED)
-void DCLFPermutationStatics()
-{
-	Permutation::VertexShaderDescriptor = DCLFPermutationVertexDescriptor();
-	Permutation::PixelShaderDescriptor = DCLFPermutationPixelDescriptor();
-	Permutation::ExtraShaderDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 8);
-	Permutation::ExtraFeatureDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 12);
-}
-
 PS_OUTPUT DCLFPulledPixel(PS_INPUT input, uint a_instance)
 {
-	const DeviceRef sequence = DCLFDrawSequence(a_instance);
-	const uint4 rows = DCLFSequenceRows(sequence);
-	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
-	DCLFPipelineRowAddress = rows.xy;
-	DCLFMaterialRowAddress.ref = rows.zw;
-	DCLFPerMaterialStatics();
-	DCLFPerGeometryStatics();
-	DCLFPermutationStatics();
+	DCLFDrawStatics(DCLFDrawSequence(a_instance));
 	if (DCLFViewBits.x & kDCLFViewReflection)
 		Permutation::ExtraShaderDescriptor |= Permutation::ExtraFlags::InReflection;
 	AlphaTestRefRS = DCLFObjects[DCLFObjectIndex].AlphaTestRef;
