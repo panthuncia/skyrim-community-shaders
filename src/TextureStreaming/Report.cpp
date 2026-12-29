@@ -28,9 +28,9 @@ namespace TextureStreaming::Report
 		{
 			std::uint64_t count = 0;
 			std::uint64_t bytes = 0;
-			void Add(std::uint64_t a_bytes)
+			void Add(std::uint64_t a_bytes, std::uint64_t a_count = 1)
 			{
-				++count;
+				count += a_count;
 				bytes += a_bytes;
 			}
 		};
@@ -48,8 +48,7 @@ namespace TextureStreaming::Report
 			for (std::size_t i = 0; i < sorted.size(); ++i) {
 				const auto& [name, sum] = sorted[i];
 				if (i >= a_limit) {
-					rest.count += sum.count;
-					rest.bytes += sum.bytes;
+					rest.Add(sum.bytes, sum.count);
 				} else {
 					fmt::format_to(std::back_inserter(text), "{}{}: {} ({:.0f} MiB)", text.empty() ? "" : "; ", name, sum.count, MiB(sum.bytes));
 				}
@@ -79,10 +78,8 @@ namespace TextureStreaming::Report
 		{
 			Sum extra;
 			for (const auto& [name, sum] : a_byFile) {
-				if (sum.count > 1) {
-					extra.count += sum.count - 1;
-					extra.bytes += sum.bytes / sum.count * (sum.count - 1);
-				}
+				if (sum.count > 1)
+					extra.Add(sum.bytes / sum.count * (sum.count - 1), sum.count - 1);
 			}
 			return extra;
 		}
@@ -212,11 +209,9 @@ namespace TextureStreaming::Report
 		for (const auto& owner : Vram::GraphMemory::ReadOwners()) {
 			if (!owner.label.starts_with("Game/Textures"))
 				continue;
-			auto& folder = folders[owner.label];
-			folder.count += owner.count;
-			folder.bytes += owner.videoBytes + owner.systemBytes;
-			labelled.count += owner.count;
-			labelled.bytes += owner.videoBytes + owner.systemBytes;
+			const auto bytes = owner.videoBytes + owner.systemBytes;
+			folders[owner.label].Add(bytes, owner.count);
+			labelled.Add(bytes, owner.count);
 			spilled += owner.spilledBytes;
 		}
 		const auto windows = shown.bytes + waiting.bytes + leaving.bytes + leftBehind.bytes + released.bytes;

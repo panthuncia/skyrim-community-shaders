@@ -177,24 +177,22 @@ namespace TextureStreaming::Policy
 			return Action::None;
 		if (a_wantedTop < a_residentTop) {
 			a_pace.downgradeTicks = 0;
-			const bool urgent = a_residentTop - a_wantedTop >= kUrgentMips;
-			if (urgent || a_pace.upgradeTicks >= kSettleTicks) {
-				a_pace.upgradeTicks = 0;
-				return Action::Upgrade;
+			if (a_residentTop - a_wantedTop < kUrgentMips && a_pace.upgradeTicks < kSettleTicks) {
+				++a_pace.upgradeTicks;
+				return Action::None;
 			}
-			++a_pace.upgradeTicks;
-			return Action::None;
+			a_pace.upgradeTicks = 0;
+			return Action::Upgrade;
 		}
 		a_pace.upgradeTicks = 0;
-		if (a_wantedTop >= a_residentTop + kDowngradeSlackMips) {
-			if (++a_pace.downgradeTicks >= kDowngradeTicks) {
-				a_pace.downgradeTicks = 0;
-				return Action::Downgrade;
-			}
+		if (a_wantedTop < a_residentTop + kDowngradeSlackMips) {
+			a_pace.downgradeTicks = 0;
 			return Action::None;
 		}
+		if (++a_pace.downgradeTicks < kDowngradeTicks)
+			return Action::None;
 		a_pace.downgradeTicks = 0;
-		return Action::None;
+		return Action::Downgrade;
 	}
 
 	enum class LoadFailure : std::uint8_t
