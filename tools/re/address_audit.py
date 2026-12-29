@@ -11,6 +11,8 @@ Usage:
   python tools/re/address_audit.py --forms-only        # no libraries: only check that every id use is in a form this tool reads
   python tools/re/address_audit.py --skip-missing      # the libraries from CS_ADDRESS_LIBRARY if set, else --forms-only
   python tools/re/address_audit.py --list ...          # also print every id use found
+  python tools/re/address_audit.py --commonlib ...     # also report CommonLib's own ids (information only: most are never called)
+  python tools/re/address_audit.py --source <tree> ... # check another source tree than this checkout
 
 Libraries: --se/--ae/--ae17/--gog name files; --library-dir (repeatable) and the CS_ADDRESS_LIBRARY environment variable (directories,
 separated by os.pathsep) are searched for the standard file names. A runtime whose library is not found is skipped with a note;

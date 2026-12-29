@@ -4,7 +4,6 @@
 
 #include <array>
 #include <cstdint>
-#include <cstdio>
 #include <thread>
 
 using RenderGraph::Frame::TripleSlots;
@@ -91,7 +90,5 @@ int main()
 	TakesTheNewest();
 	RefusesByTheNote();
 	TwoThreads();
-	if (!failures)
-		std::printf("TripleSlotsTests: passed\n");
 	return failures ? 1 : 0;
 }

@@ -1,11 +1,9 @@
 // The game half's kept texcoord values, against a read of every entry.
-
+#include "Check.h"
 #include "Features/DrawcallLimitFix/Features/TextureTransforms/TexcoordFollow.h"
 #include "SceneRenderer/Gpu/TexcoordRecords.h"
 
 #include <atomic>
-#include <cstdio>
-#include <cstdlib>
 #include <memory>
 #include <random>
 #include <thread>
@@ -16,14 +14,6 @@ using SceneRenderer::TexcoordRecords;
 
 namespace
 {
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "TexcoordFollowTests: %s\n", a_what);
-		std::abort();
-	}
-
 	struct alignas(64) Material
 	{
 		std::array<TexcoordRecords::Value, 2> buffers{};
@@ -268,5 +258,4 @@ int main()
 	for (std::uint32_t seed = 1; seed <= 20; ++seed)
 		Random(seed);
 	Threads();
-	return 0;
 }

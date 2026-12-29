@@ -127,11 +127,6 @@ These run in every build. Each line below is an error.
 
 `CS_HOLDERS_STRESS` delays the frame lanes' releases at a world's end, so the late orders are exercised.
 
-## The census
-
-The holder table can be counted at any time: per row its name, bound, side, items, bytes, oldest, limit, maxItems, varies and
-holds, plus the scope epochs. Each side counts its own rows at its safe point.
-
 ## Who holds an old scene version
 
 A scene version (the tables, their node in the retirement chain and the publications made of them) stays in memory while anything

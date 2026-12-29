@@ -156,5 +156,4 @@ int main()
 	if (failed)
 		return EXIT_FAILURE;
 	std::printf("ChangeOrderTests: every order of two pushes and two drains, captures after their texture's load, and two writers of a field: passed\n");
-	return EXIT_SUCCESS;
 }

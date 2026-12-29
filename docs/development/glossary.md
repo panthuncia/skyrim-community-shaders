@@ -10,7 +10,7 @@ The words this code uses in a sense of its own, and where each lives. Paths are 
 | Port              | A class that holds a feature's graph work, or our version of something the engine drew (an engine port).                                           | `RenderGraph/Port.h`, `EnginePorts/`                                   |
 | Client            | One feature's group of passes, registered under an id such as `cs.ibl`. Its key says what its passes were built from: a new key builds them again. | `RenderGraph/Frame/Declare.h`                                          |
 | Anchor            | A named point of the frame where clients attach passes.                                                                                            | `FrameAnchors::Anchor` in `RenderGraph/FrameAnchors.h`                 |
-| Step, stage       | A step is an anchor with its clients. A stage is an ordered list of steps that is submitted at once.                                               | `RenderGraph/Frame/Recipe.h`                                           |
+| Step, stage       | A step is an anchor with its clients. A stage (in code also: declared segment) is an ordered list of steps that is submitted at once.              | `RenderGraph/Frame/Recipe.h`                                           |
 | Recipe            | The table with every stage, step and client in order, one for each kind of frame.                                                                  | `RenderGraph/Frame/RecipeTable.h`                                      |
 | Epoch             | A part of the frame with a graph and a submission of its own. A CS stage is one epoch, and each place where DCLF draws is one.                     | `RenderGraph/RenderGraphRuntime.h`, `SceneRenderer/Render/Epochs/`     |
 | Recording         | A command list. It is kept and submitted again until something it was made from changes.                                                           | `RenderGraph/Frame/EpochRecordings.h`                                  |
@@ -20,7 +20,9 @@ The words this code uses in a sense of its own, and where each lives. Paths are 
 | Run gate          | Dispatch or draw counts that a commit writes. A closed gate means zero, so the pass does nothing.                                                  | `RenderGraph/RunGate.h`                                                |
 | Late recording    | A batch the submission thread records after the frame has handed it over.                                                                          | `RenderGraphRuntime::JoinLateRecording`                                |
 | Tripwire          | The stand-ins for the engine's D3D11 objects. A call the engine or a plugin makes on them is reported or handled there.                            | `EnginePorts/Tripwire/`                                                |
+| Tap               | Reaching an anchor: its clients write their values for the frame. The stage submits them later.                                                    | `RenderGraph/FrameAnchors.h`                                           |
 | Tap error         | A frame did something the recipe does not list, or left out something it does.                                                                     | `NoteTapError` in `RenderGraph/Frame/FrameDriver.h`                    |
+| Twin              | CS's object for a texture or buffer of the graph.                                                                                                  | `RenderGraph/GraphResources.h`                                         |
 
 ## Threads and what passes between them
 

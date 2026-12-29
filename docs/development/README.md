@@ -126,11 +126,6 @@ The alias is installed into local Git config by default, so it does not affect o
 | `DEPLOY_ALL`      | ✅         | ✅             | Full deployment (auto) |
 | `prepare_shaders` | ❌         | ✅ (AIO only)  | CI shader validation   |
 
-With `AUTO_PLUGIN_DEPLOYMENT`, the plugin's own build copies its DLL and PDB to every deploy target, so building just
-the `CommunityShaders` target deploys it too; `DEPLOY_ALL` adds the rest of the package. The deploy targets are taken
-from `CommunityShadersOutputDir` when CMake configures and cached (`CS_DEPLOY_DIRS`), so a later reconfigure from a
-shell without the variable keeps them.
-
 ## Contributing
 
 When adding new features or documentation, please keep development docs organized under `docs/development/`.

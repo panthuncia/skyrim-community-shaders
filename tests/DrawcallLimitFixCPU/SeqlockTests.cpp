@@ -51,5 +51,4 @@ int main()
 		std::fprintf(stderr, "SeqlockTests: a reader saw a torn or an older value\n");
 		return EXIT_FAILURE;
 	}
-	return EXIT_SUCCESS;
 }

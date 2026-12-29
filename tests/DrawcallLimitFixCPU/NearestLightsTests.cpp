@@ -1,9 +1,6 @@
 // The lights a full point light table keeps (NearestLights.h).
-
+#include "Check.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/NearestLights.h"
-
-#include <cstdio>
-#include <cstdlib>
 
 namespace
 {
@@ -14,14 +11,6 @@ namespace
 	};
 
 	using Indices = std::vector<std::uint32_t>;
-
-	void Check(bool a_ok, const char* a_what)
-	{
-		if (a_ok)
-			return;
-		std::printf("FAILED: %s\n", a_what);
-		std::exit(1);
-	}
 
 	Indices Kept(const std::vector<Light>& a_lights, std::size_t a_room)
 	{
@@ -39,18 +28,16 @@ int main()
 	lights.push_back({ { 150.0f, 0.0f, 0.0f }, 200.0f });
 	lights.push_back({ { 100.0f, 50.0f, 0.0f }, 200.0f });
 	const auto kept = Kept(lights, 128);
-	Check(kept.size() == 128, "the table is filled");
-	Check(kept[126] == 128 && kept[127] == 129, "the lights at the eye are kept");
-	Check(kept[0] == 0 && kept[125] == 125, "the farthest lights go, the others stay in the list's order");
+	Require(kept.size() == 128, "the table is filled");
+	Require(kept[126] == 128 && kept[127] == 129, "the lights at the eye are kept");
+	Require(kept[0] == 0 && kept[125] == 125, "the farthest lights go, the others stay in the list's order");
 
-	Check(Kept(lights, 200).size() == lights.size(), "a table with room keeps every light");
-	Check(Kept(lights, 0).empty(), "no room keeps none");
-	Check(Kept({}, 4).empty(), "no lights");
+	Require(Kept(lights, 200).size() == lights.size(), "a table with room keeps every light");
+	Require(Kept(lights, 0).empty(), "no room keeps none");
+	Require(Kept({}, 4).empty(), "no lights");
 
 	// A large light that reaches the eye comes before a near small one that does not.
-	Check(Kept({ { { 200.0f, 0.0f, 0.0f }, 10.0f }, { { 1100.0f, 0.0f, 0.0f }, 2000.0f } }, 1) == Indices{ 1 }, "the reach counts, not the centre");
+	Require(Kept({ { { 200.0f, 0.0f, 0.0f }, 10.0f }, { { 1100.0f, 0.0f, 0.0f }, 2000.0f } }, 1) == Indices{ 1 }, "the reach counts, not the centre");
 	const Light same{ { 0.0f, 0.0f, 0.0f }, 10.0f };
-	Check(Kept({ same, same, same }, 2) == Indices{ 0, 1 }, "equal lights are kept in the list's order");
-	std::puts("ok");
-	return 0;
+	Require(Kept({ same, same, same }, 2) == Indices{ 0, 1 }, "equal lights are kept in the list's order");
 }

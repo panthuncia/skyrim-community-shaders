@@ -2,7 +2,6 @@
 #include "Check.h"
 #include "Snapshot/VersionHolds.h"
 
-#include <cstdio>
 #include <memory>
 #include <optional>
 #include <thread>
@@ -106,7 +105,5 @@ int main()
 	TheOldestIsNamed();
 	FullTable();
 	Threads();
-	if (!failures)
-		std::printf("all passed\n");
 	return failures ? 1 : 0;
 }

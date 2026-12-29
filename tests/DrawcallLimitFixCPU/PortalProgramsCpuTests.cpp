@@ -1,6 +1,6 @@
 // The portal programs' forms on the CPU, over the encoder's own words: PortalBytecode::Run (the reference), PortalModel::Visible, the walk
 // of one bound (PortalTestCpu, and PortalProgramWalk, which the strict lights' gates use) and the batch at every kernel the CPU has.
-
+#include "Check.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
@@ -10,21 +10,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <random>
 #include <span>
 #include <vector>
 
 namespace
 {
-#define CHECK(a_condition)                                                \
-	do {                                                                  \
-		if (!(a_condition)) {                                             \
-			std::printf("%s:%d: %s\n", __FILE__, __LINE__, #a_condition); \
-			std::exit(1);                                                 \
-		}                                                                 \
-	} while (false)
-
 	using Level = SceneRenderer::Direct::Simd::Level;
 	Level s_level = Level::Sse;  // the kernels the batch uses
 }

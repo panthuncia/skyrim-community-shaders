@@ -1,3 +1,4 @@
+#include "Check.h"
 #include "Features/CameraLatencyFix/LookMath.h"
 
 #include <cmath>
@@ -11,16 +12,6 @@ namespace
 	constexpr float kPi = std::numbers::pi_v<float>;
 	constexpr float kDegree = kPi / 180.0f;
 	constexpr float kLimit = kPi / 2;
-
-	int failures = 0;
-
-	void Expect(bool a_ok, const char* a_what)
-	{
-		if (a_ok)
-			return;
-		std::cerr << "FAILED: " << a_what << '\n';
-		++failures;
-	}
 
 	void Near(float a_value, float a_expected, const char* a_what, float a_tolerance = 0.02f * kDegree)
 	{
@@ -91,7 +82,7 @@ int main()
 	// A shake with no lag and no input: the camera isn't turned at all.
 	{
 		const auto turn = TurnOf(target, target, {}, 0.0f, kLimit);
-		Expect(turn.total.yaw == 0.0f && turn.total.elevation == 0.0f && !turn.atLimit, "a shake alone turns nothing");
+		Check(turn.total.yaw == 0.0f && turn.total.elevation == 0.0f && !turn.atLimit, "a shake alone turns nothing");
 		const auto drawn = Drawn(target, target, shake, {});
 		Near(drawn.yaw, target.yaw + shake.yaw, "shake kept, yaw");
 		Near(drawn.elevation, target.elevation + shake.elevation, "shake kept, elevation");
@@ -117,7 +108,7 @@ int main()
 	{
 		const Angles west{ -179.0f * kDegree, 0.0f }, east{ 178.0f * kDegree, 0.0f };
 		Near(TurnOf(west, east, {}, 0.0f, kLimit).total.yaw, 3.0f * kDegree, "wrapped lag");
-		Expect(std::abs(TurnOf(west, east, {}, 0.0f, kLimit).total.yaw) < 4.0f * kDegree, "the lag turns the short way");
+		Check(std::abs(TurnOf(west, east, {}, 0.0f, kLimit).total.yaw) < 4.0f * kDegree, "the lag turns the short way");
 		Near(Added({ -179.0f * kDegree, 0.0f }, { 178.0f * kDegree, 0.0f }).yaw, 3.0f * kDegree, "wrapped addition");
 		Near(Drawn(west, east, shake, {}).yaw, west.yaw + shake.yaw, "wrapped lag with a shake");
 	}
@@ -125,10 +116,10 @@ int main()
 	{
 		const Angles top{ 0.0f, kLimit }, up{ 0.0f, 5.0f * kDegree }, down{ 0.0f, -5.0f * kDegree };
 		auto turn = TurnOf(top, top, up, 0.0f, kLimit);
-		Expect(turn.atLimit && turn.total.elevation == 0.0f, "held at the limit");
+		Check(turn.atLimit && turn.total.elevation == 0.0f, "held at the limit");
 		turn = TurnOf(top, top, down, 0.0f, kLimit);
 		Near(turn.total.elevation, down.elevation, "input away from the limit");
-		Expect(!turn.atLimit, "not held away from the limit");
+		Check(!turn.atLimit, "not held away from the limit");
 		// The blend placed the camera 2 degrees below the newest look: that much is left to the limit.
 		turn = TurnOf(top, top, up, -2.0f * kDegree, kLimit);
 		Near(turn.total.elevation, 2.0f * kDegree, "the blend's part counts at the limit");
@@ -143,7 +134,7 @@ int main()
 		Near(std::atan2(-turned[0], -turned[1]), target.yaw + input.yaw, "orbit");
 		Near(std::hypot(turned[0], turned[1]) / 200.0f, 1.0f, "orbit distance", 1e-4f);
 		Drawn(target, target, shake, {}, matrix);
-		Expect(matrix[0][0] == 1.0f && matrix[0][1] == 0.0f && matrix[2][2] == 1.0f, "a shake doesn't move the eye");
+		Check(matrix[0][0] == 1.0f && matrix[0][1] == 0.0f && matrix[2][2] == 1.0f, "a shake doesn't move the eye");
 	}
 	// The camera states' rotation, straight up and down included.
 	for (int heading = -180; heading < 180; heading += 15)
@@ -152,10 +143,5 @@ int main()
 			Near(angles.yaw, static_cast<float>(heading) * kDegree, "state rotation, yaw");
 			Near(angles.elevation, static_cast<float>(-pitch) * kDegree, "state rotation, elevation");
 		}
-	if (failures) {
-		std::cerr << failures << " failures\n";
-		return 1;
-	}
-	std::cout << "look math: passed\n";
-	return 0;
+	return failures ? 1 : 0;
 }

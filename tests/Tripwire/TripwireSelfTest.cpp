@@ -46,8 +46,17 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 			a_check(Detail::Calls(a_kind, a_method) == before + 1, label + " is recorded");
 		}
 
-		template <class I>
-		void CheckCommon(Checks& a_check, I* a_object, Kind a_kind, std::string_view a_name)
+		template <class I, class Desc>
+		void CheckDesc(Checks& a_check, I* a_object, Kind a_kind, const Desc& a_expected)
+		{
+			Desc read{};
+			a_object->GetDesc(&read);
+			a_check(SameBytes(read, a_expected), std::string(InterfaceName(a_kind)) + " GetDesc returns its description");
+		}
+
+		// What every handle does, and that GetDesc returns a_desc where the interface has it.
+		template <class I, class... Desc>
+		void CheckCommon(Checks& a_check, I* a_object, Kind a_kind, std::string_view a_name, const Desc&... a_desc)
 		{
 			const std::string interfaceName = InterfaceName(a_kind);
 			a_check(a_object != nullptr, interfaceName + " is made");
@@ -83,6 +92,18 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 			const std::uint32_t value = 7;
 			CheckTrip(a_check, a_kind, "SetPrivateData",
 				[&] { return a_object->SetPrivateData(__uuidof(ID3D11Texture2D), sizeof(value), &value) == E_FAIL; });
+			(CheckDesc(a_check, a_object, a_kind, a_desc), ...);
+		}
+
+		constexpr D3D11_TEXTURE2D_DESC kSmallTexture{ 16, 16, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0 };
+
+		D3D11_SHADER_RESOURCE_VIEW_DESC ViewOfFirstMip(DXGI_FORMAT a_format)
+		{
+			D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
+			desc.Format = a_format;
+			desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+			desc.Texture2D = { 0, 1 };
+			return desc;
 		}
 
 		template <class I>
@@ -105,20 +126,14 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 		{
 			D3D11_TEXTURE1D_DESC desc1{ 64, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0 };
 			auto texture1 = CreateTexture1D(desc1, { .name = "SelfTest::Texture1D" });
-			CheckCommon(a_check, texture1.get(), Kind::Texture1D, "SelfTest::Texture1D");
-			D3D11_TEXTURE1D_DESC read1{};
-			texture1->GetDesc(&read1);
-			a_check(SameBytes(read1, desc1), "ID3D11Texture1D GetDesc returns its description");
+			CheckCommon(a_check, texture1.get(), Kind::Texture1D, "SelfTest::Texture1D", desc1);
 			CheckGetDevice(a_check, texture1.get(), Kind::Texture1D);
 			CheckFinalRelease(a_check, texture1, Kind::Texture1D);
 
 			D3D11_TEXTURE2D_DESC desc2{ 128, 64, 1, 1, DXGI_FORMAT_R16G16B16A16_FLOAT, { 1, 0 }, D3D11_USAGE_DEFAULT,
 				D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET, 0, 0 };
 			auto texture2 = CreateTexture2D(desc2, { .name = "SelfTest::Texture2D" });
-			CheckCommon(a_check, texture2.get(), Kind::Texture2D, "SelfTest::Texture2D");
-			D3D11_TEXTURE2D_DESC read2{};
-			texture2->GetDesc(&read2);
-			a_check(SameBytes(read2, desc2), "ID3D11Texture2D GetDesc returns its description");
+			CheckCommon(a_check, texture2.get(), Kind::Texture2D, "SelfTest::Texture2D", desc2);
 			D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
 			texture2->GetType(&dimension);
 			a_check(dimension == D3D11_RESOURCE_DIMENSION_TEXTURE2D, "ID3D11Texture2D GetType answers TEXTURE2D");
@@ -127,30 +142,18 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 
 			D3D11_TEXTURE3D_DESC desc3{ 32, 32, 8, 1, DXGI_FORMAT_R11G11B10_FLOAT, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, 0, 0 };
 			auto texture3 = CreateTexture3D(desc3, { .name = "SelfTest::Texture3D" });
-			CheckCommon(a_check, texture3.get(), Kind::Texture3D, "SelfTest::Texture3D");
-			D3D11_TEXTURE3D_DESC read3{};
-			texture3->GetDesc(&read3);
-			a_check(SameBytes(read3, desc3), "ID3D11Texture3D GetDesc returns its description");
+			CheckCommon(a_check, texture3.get(), Kind::Texture3D, "SelfTest::Texture3D", desc3);
 			CheckGetDevice(a_check, texture3.get(), Kind::Texture3D);
 
 			D3D11_BUFFER_DESC bufferDesc{ 256, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
 			auto buffer = CreateBuffer(bufferDesc, { .name = "SelfTest::Buffer" });
-			CheckCommon(a_check, buffer.get(), Kind::Buffer, "SelfTest::Buffer");
-			D3D11_BUFFER_DESC readBuffer{};
-			buffer->GetDesc(&readBuffer);
-			a_check(SameBytes(readBuffer, bufferDesc), "ID3D11Buffer GetDesc returns its description");
+			CheckCommon(a_check, buffer.get(), Kind::Buffer, "SelfTest::Buffer", bufferDesc);
 			CheckGetDevice(a_check, buffer.get(), Kind::Buffer);
 			CheckFinalRelease(a_check, buffer, Kind::Buffer);
 
-			D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-			srvDesc.Format = desc2.Format;
-			srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-			srvDesc.Texture2D = { 0, 1 };
+			const auto srvDesc = ViewOfFirstMip(desc2.Format);
 			auto srv = CreateShaderResourceView(texture2.get(), srvDesc, { .name = "SelfTest::SRV" });
-			CheckCommon(a_check, srv.get(), Kind::ShaderResourceView, "SelfTest::SRV");
-			D3D11_SHADER_RESOURCE_VIEW_DESC readSrv{};
-			srv->GetDesc(&readSrv);
-			a_check(SameBytes(readSrv, srvDesc), "ID3D11ShaderResourceView GetDesc returns its description");
+			CheckCommon(a_check, srv.get(), Kind::ShaderResourceView, "SelfTest::SRV", srvDesc);
 			ID3D11Resource* viewed = nullptr;
 			srv->GetResource(&viewed);
 			a_check(viewed == texture2.get(), "ID3D11ShaderResourceView GetResource returns its texture");
@@ -162,19 +165,13 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 			rtvDesc.Format = desc2.Format;
 			rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
 			auto rtv = CreateRenderTargetView(texture2.get(), rtvDesc, { .name = "SelfTest::RTV" });
-			CheckCommon(a_check, rtv.get(), Kind::RenderTargetView, "SelfTest::RTV");
-			D3D11_RENDER_TARGET_VIEW_DESC readRtv{};
-			rtv->GetDesc(&readRtv);
-			a_check(SameBytes(readRtv, rtvDesc), "ID3D11RenderTargetView GetDesc returns its description");
+			CheckCommon(a_check, rtv.get(), Kind::RenderTargetView, "SelfTest::RTV", rtvDesc);
 
 			D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
 			dsvDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
 			dsvDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
 			auto dsv = CreateDepthStencilView(nullptr, dsvDesc, { .name = "SelfTest::DSV" });
-			CheckCommon(a_check, dsv.get(), Kind::DepthStencilView, "SelfTest::DSV");
-			D3D11_DEPTH_STENCIL_VIEW_DESC readDsv{};
-			dsv->GetDesc(&readDsv);
-			a_check(SameBytes(readDsv, dsvDesc), "ID3D11DepthStencilView GetDesc returns its description");
+			CheckCommon(a_check, dsv.get(), Kind::DepthStencilView, "SelfTest::DSV", dsvDesc);
 			CheckTrip(a_check, Kind::DepthStencilView, "GetResource", [&] {
 				auto* resource = reinterpret_cast<ID3D11Resource*>(1);
 				dsv->GetResource(&resource);
@@ -186,10 +183,7 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 			uavDesc.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE3D;
 			uavDesc.Texture3D = { 0, 0, 8 };
 			auto uav = CreateUnorderedAccessView(texture3.get(), uavDesc, { .name = "SelfTest::UAV" });
-			CheckCommon(a_check, uav.get(), Kind::UnorderedAccessView, "SelfTest::UAV");
-			D3D11_UNORDERED_ACCESS_VIEW_DESC readUav{};
-			uav->GetDesc(&readUav);
-			a_check(SameBytes(readUav, uavDesc), "ID3D11UnorderedAccessView GetDesc returns its description");
+			CheckCommon(a_check, uav.get(), Kind::UnorderedAccessView, "SelfTest::UAV", uavDesc);
 
 			// The views hold their resources, so the textures outlive the caller's references.
 			CheckFinalRelease(a_check, srv, Kind::ShaderResourceView);
@@ -230,41 +224,26 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 				"ID3D11InputLayout keeps its elements and semantic names");
 			a_check(InputElements(vs.get()).empty(), "InputElements refuses handles of another kind");
 
-			const CD3D11_BLEND_DESC blendDesc{ CD3D11_DEFAULT{} };
+			const D3D11_BLEND_DESC blendDesc = CD3D11_BLEND_DESC{ CD3D11_DEFAULT{} };
 			auto blend = CreateBlendState(blendDesc, { .name = "SelfTest::Blend" });
-			CheckCommon(a_check, blend.get(), Kind::BlendState, "SelfTest::Blend");
-			D3D11_BLEND_DESC readBlend{};
-			blend->GetDesc(&readBlend);
-			a_check(SameBytes(readBlend, static_cast<const D3D11_BLEND_DESC&>(blendDesc)), "ID3D11BlendState GetDesc returns its description");
+			CheckCommon(a_check, blend.get(), Kind::BlendState, "SelfTest::Blend", blendDesc);
 
-			const CD3D11_DEPTH_STENCIL_DESC depthDesc{ CD3D11_DEFAULT{} };
+			const D3D11_DEPTH_STENCIL_DESC depthDesc = CD3D11_DEPTH_STENCIL_DESC{ CD3D11_DEFAULT{} };
 			auto depth = CreateDepthStencilState(depthDesc, { .name = "SelfTest::DepthStencil" });
-			CheckCommon(a_check, depth.get(), Kind::DepthStencilState, "SelfTest::DepthStencil");
-			D3D11_DEPTH_STENCIL_DESC readDepth{};
-			depth->GetDesc(&readDepth);
-			a_check(SameBytes(readDepth, static_cast<const D3D11_DEPTH_STENCIL_DESC&>(depthDesc)), "ID3D11DepthStencilState GetDesc returns its description");
+			CheckCommon(a_check, depth.get(), Kind::DepthStencilState, "SelfTest::DepthStencil", depthDesc);
 
-			const CD3D11_RASTERIZER_DESC rasterDesc{ CD3D11_DEFAULT{} };
+			const D3D11_RASTERIZER_DESC rasterDesc = CD3D11_RASTERIZER_DESC{ CD3D11_DEFAULT{} };
 			auto raster = CreateRasterizerState(rasterDesc, { .name = "SelfTest::Rasterizer" });
-			CheckCommon(a_check, raster.get(), Kind::RasterizerState, "SelfTest::Rasterizer");
-			D3D11_RASTERIZER_DESC readRaster{};
-			raster->GetDesc(&readRaster);
-			a_check(SameBytes(readRaster, static_cast<const D3D11_RASTERIZER_DESC&>(rasterDesc)), "ID3D11RasterizerState GetDesc returns its description");
+			CheckCommon(a_check, raster.get(), Kind::RasterizerState, "SelfTest::Rasterizer", rasterDesc);
 
-			const CD3D11_SAMPLER_DESC samplerDesc{ CD3D11_DEFAULT{} };
+			const D3D11_SAMPLER_DESC samplerDesc = CD3D11_SAMPLER_DESC{ CD3D11_DEFAULT{} };
 			auto sampler = CreateSamplerState(samplerDesc, { .name = "SelfTest::Sampler" });
-			CheckCommon(a_check, sampler.get(), Kind::SamplerState, "SelfTest::Sampler");
-			D3D11_SAMPLER_DESC readSampler{};
-			sampler->GetDesc(&readSampler);
-			a_check(SameBytes(readSampler, static_cast<const D3D11_SAMPLER_DESC&>(samplerDesc)), "ID3D11SamplerState GetDesc returns its description");
+			CheckCommon(a_check, sampler.get(), Kind::SamplerState, "SelfTest::Sampler", samplerDesc);
 			CheckGetDevice(a_check, sampler.get(), Kind::SamplerState);
 
 			const D3D11_QUERY_DESC queryDesc{ D3D11_QUERY_EVENT, 0 };
 			auto query = CreateQuery(queryDesc, { .name = "SelfTest::Query" });
-			CheckCommon(a_check, query.get(), Kind::Query, "SelfTest::Query");
-			D3D11_QUERY_DESC readQuery{};
-			query->GetDesc(&readQuery);
-			a_check(SameBytes(readQuery, queryDesc), "ID3D11Query GetDesc returns its description");
+			CheckCommon(a_check, query.get(), Kind::Query, "SelfTest::Query", queryDesc);
 			CheckTrip(a_check, Kind::Query, "GetDataSize", [&] { return query->GetDataSize() == 0; });
 		}
 
@@ -449,12 +428,11 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 
 		void Wrapping(Checks& a_check)
 		{
-			const D3D11_TEXTURE2D_DESC desc{ 16, 16, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0 };
-			auto inner = MakeFake<FakeTexture>(desc);
-			auto outer = CreateTexture2D(desc, { .name = "SelfTest::Outer" }, inner.get());
+			auto inner = MakeFake<FakeTexture>(kSmallTexture);
+			auto outer = CreateTexture2D(kSmallTexture, { .name = "SelfTest::Outer" }, inner.get());
 			a_check(Describe(outer.get()).wrapped == inner.get(), "a wrapping handle holds the object it wraps");
 			a_check(Unwrap(outer.get()) == inner.get(), "Unwrap returns the wrapped object");
-			auto notAnObject = desc;
+			auto notAnObject = kSmallTexture;
 			auto* plain = reinterpret_cast<ID3D11Texture2D*>(&notAnObject);
 			a_check(!IsHandle(plain) && Unwrap(plain) == plain, "Unwrap leaves other objects alone");
 
@@ -467,10 +445,7 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 			outer->SetPrivateData(Util::WKPDID_D3DDebugObjectNameT, static_cast<UINT>(name.size()), name.data());
 			a_check(inner->name == name, "a wrapping handle's debug name reaches the wrapped object");
 
-			D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-			srvDesc.Format = desc.Format;
-			srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-			srvDesc.Texture2D = { 0, 1 };
+			const auto srvDesc = ViewOfFirstMip(kSmallTexture.Format);
 			auto innerSrv = MakeFake<FakeView>(srvDesc);
 			auto outerSrv = CreateShaderResourceView(outer.get(), srvDesc, { .name = "SelfTest::OuterSRV" }, innerSrv.get());
 			ID3D11ShaderResourceView* const views[] = { outerSrv.get(), nullptr };
@@ -501,7 +476,7 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 
 			void* out = reinterpret_cast<void*>(1);
 			const auto queryBefore = Detail::Calls(Kind::Texture2D, "QueryInterface");
-			auto native = CreateTexture2D(desc, { .name = "SelfTest::Native" });
+			auto native = CreateTexture2D(kSmallTexture, { .name = "SelfTest::Native" });
 			a_check(native->QueryInterface(__uuidof(ID3D11Texture3D), &out) == E_NOINTERFACE && out == nullptr, "another texture interface is refused");
 			a_check(Detail::Calls(Kind::Texture2D, "QueryInterface") == queryBefore, "refusing another D3D11 object interface is no tripwire");
 		}
@@ -509,16 +484,15 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 		// An engine field's handle can wrap another handle, which D3D11 must never be given.
 		void Nested(Checks& a_check)
 		{
-			const D3D11_TEXTURE2D_DESC desc{ 16, 16, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0 };
-			auto real = MakeFake<FakeTexture>(desc);
-			auto middle = CreateTexture2D(desc, { .name = "SelfTest::NestedMiddle" }, real.get());
-			auto field = CreateTexture2D(desc, { .name = "SelfTest::NestedField" }, middle.get());
+			auto real = MakeFake<FakeTexture>(kSmallTexture);
+			auto middle = CreateTexture2D(kSmallTexture, { .name = "SelfTest::NestedMiddle" }, real.get());
+			auto field = CreateTexture2D(kSmallTexture, { .name = "SelfTest::NestedField" }, middle.get());
 			a_check(Describe(field.get()).wrapped == middle.get(), "a handle holds the handle it wraps");
 			a_check(Unwrap(field.get()) == real.get(), "Unwrap goes through a wrapped handle to the object below it");
 			a_check(WrappedObject(field.get()) == static_cast<IUnknown*>(real.get()), "WrappedObject goes through a wrapped handle to the object below it");
 
-			auto native = CreateTexture2D(desc, { .name = "SelfTest::NestedNative" });
-			auto nativeField = CreateTexture2D(desc, { .name = "SelfTest::NestedNativeField" }, native.get());
+			auto native = CreateTexture2D(kSmallTexture, { .name = "SelfTest::NestedNative" });
+			auto nativeField = CreateTexture2D(kSmallTexture, { .name = "SelfTest::NestedNativeField" }, native.get());
 			a_check(WrappedObject(nativeField.get()) == nullptr, "WrappedObject answers null when no object lies below the handles");
 			a_check(Unwrap(nativeField.get()) == native.get(), "Unwrap answers the innermost handle when no object lies below it");
 		}
@@ -533,21 +507,17 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 		void Retargets(Checks& a_check)
 		{
 			(void)TakeRetired();
-			const D3D11_TEXTURE2D_DESC firstDesc{ 16, 16, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0 };
-			auto secondDesc = firstDesc;
+			auto secondDesc = kSmallTexture;
 			secondDesc.Width = 32;
 			secondDesc.Height = 24;
-			auto first = MakeFake<FakeTexture>(firstDesc);
+			auto first = MakeFake<FakeTexture>(kSmallTexture);
 			auto second = MakeFake<FakeTexture>(secondDesc);
 			auto firstOwner = std::make_shared<int>(1);
 			auto secondOwner = std::make_shared<int>(2);
 			std::weak_ptr<int> firstWatched = firstOwner;
-			auto field = CreateTexture2D(firstDesc, { .name = "SelfTest::RetargetField", .owner = std::move(firstOwner) }, first.get());
+			auto field = CreateTexture2D(kSmallTexture, { .name = "SelfTest::RetargetField", .owner = std::move(firstOwner) }, first.get());
 
-			D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-			srvDesc.Format = firstDesc.Format;
-			srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-			srvDesc.Texture2D = { 0, 1 };
+			const auto srvDesc = ViewOfFirstMip(kSmallTexture.Format);
 			auto firstSrv = MakeFake<FakeView>(srvDesc);
 			auto secondSrv = MakeFake<FakeView>(srvDesc);
 			auto fieldSrv = CreateShaderResourceView(field.get(), srvDesc, { .name = "SelfTest::RetargetFieldSRV" }, firstSrv.get());
@@ -577,11 +547,11 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 			a_check(RefsOf(first.get()) == firstRefs - 1, "the handle's reference to the first object is released once taken from the queue");
 			a_check(!firstWatched.expired(), "the first object keeps its owner, since it can outlive the handle");
 
-			auto unbacked = CreateUnbackedTexture2D(firstDesc, { .name = "SelfTest::Unbacked" });
+			auto unbacked = CreateUnbackedTexture2D(kSmallTexture, { .name = "SelfTest::Unbacked" });
 			a_check(IsUnbacked(unbacked.get()) && !IsUnbacked(field.get()), "an unbacked handle is told from a backed one");
 			auto unbackedSrv = CreateShaderResourceView(unbacked.get(), srvDesc, { .name = "SelfTest::UnbackedSRV" });
 			a_check(IsUnbacked(unbackedSrv.get()), "a view of an unbacked texture is unbacked");
-			Retarget(unbacked.get(), { .wrap = first.get(), .desc = firstDesc });
+			Retarget(unbacked.get(), { .wrap = first.get(), .desc = kSmallTexture });
 			a_check(!IsUnbacked(unbacked.get()) && Unwrap(unbacked.get()) == first.get(), "a retargeted unbacked handle is backed");
 			unbackedSrv = nullptr;
 			unbacked = nullptr;
@@ -608,12 +578,8 @@ namespace RenderGraph::Engine::Tripwire::SelfTest
 			immediate = nullptr;
 			owner = nullptr;
 			// One handle of each class that answers GetDevice with the paired device.
-			D3D11_TEXTURE2D_DESC textureDesc{ 16, 16, 1, 1, DXGI_FORMAT_R8G8B8A8_UNORM, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0 };
-			auto texture = CreateTexture2D(textureDesc, { .name = "SelfTest::PairedTexture" });
-			D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
-			viewDesc.Format = textureDesc.Format;
-			viewDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-			viewDesc.Texture2D.MipLevels = 1;
+			auto texture = CreateTexture2D(kSmallTexture, { .name = "SelfTest::PairedTexture" });
+			const auto viewDesc = ViewOfFirstMip(kSmallTexture.Format);
 			auto view = CreateShaderResourceView(texture.get(), viewDesc, { .name = "SelfTest::PairedSRV" });
 			auto shader = CreateVertexShader({ .name = "SelfTest::PairedVS" });
 			auto query = CreateQuery({ D3D11_QUERY_EVENT, 0 }, { .name = "SelfTest::PairedQuery" });

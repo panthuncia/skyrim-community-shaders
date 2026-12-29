@@ -1,23 +1,13 @@
 // Which description a stage's frame slots take when a row follows the frame's parity (SlotDescriptions).
-
+#include "Check.h"
 #include "RenderGraph/Frame/SlotParity.h"
 
 #include <array>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 
 namespace
 {
 	constexpr std::uint32_t kSlots = 4;
-
-	void Require(bool a_condition, const char* a_what)
-	{
-		if (a_condition)
-			return;
-		std::fprintf(stderr, "SlotParityTests: %s\n", a_what);
-		std::exit(1);
-	}
 
 	/** @brief A stage with one row for each parity, and a setting both share. */
 	struct Fields
@@ -61,5 +51,4 @@ int main()
 		Require(switches == (frame == 1 || frame == 21), "only a changed setting switches the slots");
 		Require(schedule[slot].row == 1u << (frame & 1u), "a frame runs with the row of its parity");
 	}
-	return 0;
 }

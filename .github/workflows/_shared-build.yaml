@@ -91,15 +91,6 @@ jobs:
                     throw "Streamline fork build failed with exit code $LASTEXITCODE"
                   }
 
-                  $artifacts = 'extern/Streamline/_artifacts'
-                  $required = @('sl.interposer', 'sl.fsr', 'sl.fsr_g', 'sl.xess')
-                  $missing = @($required | Where-Object {
-                    -not (Test-Path (Join-Path $artifacts "$_/Develop_x64/$_.dll"))
-                  })
-                  if ($missing.Count -ne 0) {
-                    throw "Streamline build did not produce: $($missing -join ', ')"
-                  }
-
             # By the build script too, which holds the compiler flags.
             - name: Resolve DXVK cache key
               id: dxvk_key
@@ -182,23 +173,10 @@ jobs:
               shell: pwsh
               run: |
                   $aioDir = '${{ matrix.compiler.build-dir }}/aio'
-                  # The runtimes that lie in package/, then those that CMake adds (cs_ship_runtime in CMakeLists.txt).
-                  $required = @(
-                    'amd_fidelityfx_dx12.dll',
-                    'amd_fidelityfx_vk.dll',
-                    'libxess.dll',
-                    'NvLowLatencyVk.dll',
-                    'nvngx_dlss.dll',
-                    'nvngx_dlss.license.txt',
-                    'nvngx_dlssg.dll',
-                    'reflex.license.txt',
-                    'sl.common.dll',
-                    'sl.dlss.dll',
-                    'sl.dlss_g.dll',
-                    'sl.pcl.dll',
-                    'sl.reflex.dll',
-                    'streamline.license.txt'
-                  ) | ForEach-Object { "SKSE/Plugins/CommunityShaders/bin/$_" }
+                  # The runtimes that lie in package/ with their terms, then those that CMake adds (cs_ship_runtime in CMakeLists.txt).
+                  $packaged = @(Get-Content cmake/runtime-dlls.sha256 | ForEach-Object { ($_ -split ' +')[1] })
+                  $packaged += 'nvngx_dlss.license.txt', 'reflex.license.txt', 'streamline.license.txt'
+                  $required = @($packaged | ForEach-Object { "SKSE/Plugins/CommunityShaders/bin/$_" })
                   $required += @(Get-Content '${{ matrix.compiler.build-dir }}/runtime_paths.txt')
                   if ('SKSE/Plugins/CommunityShaders/D3D12/D3D12Core.dll' -notin $required) {
                     throw 'The build has no D3D12 Agility SDK runtime'

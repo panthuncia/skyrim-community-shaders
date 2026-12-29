@@ -1,3 +1,4 @@
+#include "Check.h"
 #include "Utils/CameraAngles.h"
 
 #include <algorithm>
@@ -35,8 +36,6 @@ namespace
 		return std::abs(std::remainder(a_a - a_b, 2.0 * kPi));
 	}
 
-	int failures = 0;
-
 	void Expect(bool a_ok, const char* a_what, double a_heading, double a_elevation, double a_error)
 	{
 		if (a_ok || ++failures > 20)
@@ -66,9 +65,7 @@ int main()
 			}
 	}
 	if (failures) {
-		std::cerr << failures << " failures\n";
+		std::cerr << failures.load() << " failures\n";
 		return 1;
 	}
-	std::cout << "camera angles: passed\n";
-	return 0;
 }

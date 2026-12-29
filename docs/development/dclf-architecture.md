@@ -43,8 +43,7 @@ publishes nothing.
    triangles of one grass mesh) are in the feature's layout header, and what is past one is logged as not drawn.
 4. **Events, not polls.** State that mirrors the engine's follows the engine's writers. A change that no event reports is a defect to find. Re-reading
    on a timer would hide it.
-5. **Lock-free by construction.** Threads exchange immutable publications, messages and pooled buffer versions.
-6. **One owner, one code path.** DCLF owns the data of what it draws. There is no second way to get the same result, and no switch back to an old one.
+5. **One owner, one code path.** DCLF owns the data of what it draws. There is no second way to get the same result, and no switch back to an old one.
    Water has two evaluations: the scene set's in `Water.hlsl`, and `Water/Port` for water outside the set. A change to one goes into the other.
 
 The [CPU-driven pipeline](#the-cpu-driven-pipeline), used in interiors, is the exception to "on the GPU" and to policy 2.
@@ -116,8 +115,6 @@ DCLF is persistent. Once a frame has installed claims, no later frame withdraws 
 - **Adoption.** DCLF's scene is part of the **frame revision** (`RenderGraph/Frame/Revision.h`), the unit in which settings, graphs and scenes switch
   together. A snapshot is adopted with the graphs its recordings were made on. One that no longer fits is dropped and made again.
 - **First frame.** The first claims are installed one render after the first frame whose epochs all had recordings.
-- **Shader reload.** Every graph build pins the pipelines it binds. A reload builds new graphs beside the old ones, and a later revision adopts
-  them with a scene recorded on them ([dclf-hot-reload.md](./dclf-hot-reload.md)).
 
 ### Main::Update's entry
 
@@ -157,17 +154,13 @@ DCLF starts no threads. Its work runs on CS's shared executor (`RenderGraph/Asyn
 **The state graph** (`SceneRenderer/Runtime/SceneGraph.h`) is where DCLF states "this when that is ready". Four kinds of artifact have producers: a buffer that
 grows (`BufferVersion`), a payload part's next version (`PayloadPart`), and a streamed texture's window and gate (`TextureWindow`, `TextureGate`).
 
-What passes between threads outside a publication is a message: a `LatestSlot` when only the newest matters, an `EventQueue` when each one does. `EventQueue`
-is a bounded ring that spills to a list when full. It never drops an event, because no consumer could rebuild what a lost one would have told it.
-
 ### Engine references
 
 - **A pin is a reference on an engine object** that a capture takes so the object lives as long as DCLF may name it. Only objects in the
   world are pinned. Outside it an object may have no reference at all: the engine keeps a clone's root at a count of 0 while it builds it, and
   a pin would free it when let go.
-- **The last reference is dropped on the main thread.** Engine destructors run physics teardown and crash elsewhere. DCLF hands references
-  back through the retire queue (`Snapshot/Retire.h`), which waits until the GPU is done and no engine job runs. A worker may drop a reference that is not
-  the last: the test and the decrement are one compare-and-swap.
+- **The last reference is dropped on the main thread**, through the retire queue (`Snapshot/Retire.h`). Engine destructors run physics teardown and crash
+  elsewhere. A worker may drop a reference that is not the last: the test and the decrement are one compare-and-swap.
 - **An address is no identity.** A freed address is reused at once. What is keyed by an engine pointer holds the object, and index pool ranges
   belong to geometry slots, not to buffer addresses.
 - **Materials are released through the engine's material manager** (`Coordinator::MaterialReference`). A plain smart pointer would delete the material and leave it in the
@@ -213,15 +206,8 @@ The hooks push from any thread, and each push wakes the scene lane. What they re
 record arrived would leave the object classified by the old value. Records go on a stack, where every finished push is visible. In a ring queue, a thread
 stopped in the middle of a push hides the finished ones behind it.
 
-**Plugins that write scene objects directly** can report it through [Scene writer framework](#scene-writer-framework) ([mod-compatibility.md](./mod-compatibility.md#reporting-writes-through-swf)). Some
-writes that are common and not reported are handled here:
-
-- **RaceMenu's body morphs** store a copied skin partition into the skin instance. `SkinPartitionWatch` notes each partition being copied, and compares the skins that hold
-  its source until one has the copy.
-- **XPMF's mesh swaps** store a new TriShape into a geometry and release the old one through the game. `MeshReleaseWatch` takes the release as the event:
-  the shapes whose records name that mesh are compared on the main thread, and captured again when they have another one.
-- **Buffers that a plugin maps and rewrites** draw from a copy that follows each write (`EnginePorts/Buffers/PluginGeometry.h`).
-- **Hidden bits** that plugins store themselves are found by the hidden sweep.
+**Plugins that write scene objects directly** can report it through [Scene writer framework](#scene-writer-framework) ([mod-compatibility.md](./mod-compatibility.md#reporting-writes-through-swf)). That page
+also lists the common mods whose unreported writes are followed: RaceMenu's morphs, XPMF's mesh swaps, buffers a plugin maps, and hidden bits.
 
 ### Movers by event
 
@@ -242,7 +228,6 @@ between job threads.
   `kObjectMapHidden`, and `FrameGlobals::mapHidesWorld` (`SceneRenderer/EngineAccess/Capture/MapScene.h`) makes every view, the fades and the ray scene skip them. So
   nothing joins again when the map closes, and the world shows in that frame. When the map opens, the views wait for the first publication that was judged with the map open
   (`FrameView::MapHidesWorld`).
-- **Plugins' own stores** are seen by no stub. The [hidden sweep](./engine-rules.md#the-one-exception-to-rule-6) finds them and makes them ordinary hidden events.
 
 ### Scene writer framework
 
@@ -847,9 +832,6 @@ never in the depth pyramid.
 
 DCLF runs no skeleton. The engine updates each skin's `boneMatrices` once a frame, and FrameValues samples them into the palettes, where they stay absolute. A
 palette holds up to 256 bones. Most trees are skins under a `BSTreeNode`, with a switch node that selects the LOD level ([Switch nodes](#switch-nodes)).
-
-An actor off screen animates at full rate only when a shadow view sees it. The engine's shadow culls that set that stamp no longer run, so `Features/Actors` sets
-it (`ActorRate.cpp`).
 
 #### Tree wind on the GPU
 

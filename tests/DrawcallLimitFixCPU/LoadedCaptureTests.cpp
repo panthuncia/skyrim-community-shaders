@@ -1,6 +1,6 @@
 // A capture taken at the load and used at the attach, against hooked writes in every order: WriteStamps and LoadedTable.
 // "LoadedCaptureTests bench" times a write hook's mark.
-
+#include "Check.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedKeys.h"
 #include "SceneRenderer/EngineAccess/Capture/LoadedTable.h"
 #include "SceneRenderer/EngineAccess/Capture/WriteStamps.h"
@@ -11,7 +11,6 @@
 #include <barrier>
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -22,14 +21,6 @@
 
 namespace
 {
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "LoadedCaptureTests: %s\n", a_what);
-		std::abort();
-	}
-
 	using Stamps = SceneRenderer::WriteStamps<10>;
 
 	// ---- One object, its hooks, a loader and an attach, as steps that a test can put in any order.
@@ -253,23 +244,15 @@ namespace
 			if (!a_attach.verdict.properties.empty() && a_fault != RepairFault::KeepsMaterial)
 				a_attach.named = a_world.Named();
 		};
-		const auto readAgain = [&] {
+		const auto valueAgain = [&] {
 			if (!a_attach.verdict.properties.empty())
 				a_attach.value = a_world.Value(a_attach.named);
-			a_world.captures.push_back({ a_attach.number, a_attach.named, a_attach.value });
 		};
-		if (a_fault == RepairFault::ReadBeforeNumber) {
-			// The push still carries the number, as a capture numbered late would.
-			const auto again = [&, judge, nameAgain] {
-				judge();
-				nameAgain();
-				if (!a_attach.verdict.properties.empty())
-					a_attach.value = a_world.Value(a_attach.named);
-			};
-			const auto push = [&] { a_world.captures.push_back({ a_attach.number, a_attach.named, a_attach.value }); };
-			return { stampProperty, take, read, again, number, push };
-		}
-		return { stampProperty, take, read, number, judge, nameAgain, readAgain };
+		const auto push = [&] { a_world.captures.push_back({ a_attach.number, a_attach.named, a_attach.value }); };
+		// The push still carries the number, as a capture numbered late would.
+		if (a_fault == RepairFault::ReadBeforeNumber)
+			return { stampProperty, take, read, [=] { judge(), nameAgain(), valueAgain(); }, number, push };
+		return { stampProperty, take, read, number, judge, nameAgain, [=] { valueAgain(), push(); } };
 	}
 
 	std::size_t WrongSharedOrders(RepairFault a_fault, int a_written, std::size_t& a_orders, std::size_t& a_whole)
@@ -527,6 +510,4 @@ int main(int a_count, char** a_args)
 	Table();
 	TableLoad();
 	TableRace();
-	std::puts("LoadedCaptureTests: ok");
-	return 0;
 }

@@ -1,25 +1,15 @@
 // How the largest tables grow and shrink: a new size leaves room before the next change in either direction, a table never gets smaller
 // without its owner's event, and one that has no room for a second version stays as it is.
-
+#include "Check.h"
 #include "SceneRenderer/Render/Resources/IndexRanges.h"
 #include "SceneRenderer/Render/Resources/TableSizes.h"
 
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 
 namespace
 {
 	using namespace SceneRenderer::Draws;
 	using namespace SceneRenderer::Draws::TableSizes;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "TableSizesTests: %s\n", a_what);
-		std::abort();
-	}
 
 	void Sizes()
 	{
@@ -113,5 +103,4 @@ int main()
 	PaidShrinks();
 	PoseSizes();
 	PoseDemands();
-	return 0;
 }

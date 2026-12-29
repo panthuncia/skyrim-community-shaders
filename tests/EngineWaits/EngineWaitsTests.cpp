@@ -7,6 +7,8 @@
 #include "Scheduling/ImportSwap.h"
 #include "Scheduling/ImportWaits.h"
 
+#include "../DrawcallLimitFixCPU/Check.h"
+
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -57,16 +59,6 @@ CallOffEnd:
 
 namespace
 {
-	int failures = 0;
-
-	void Check(bool a_ok, std::string_view a_what)
-	{
-		if (a_ok)
-			return;
-		++failures;
-		std::printf("FAILED: %.*s\n", static_cast<int>(a_what.size()), a_what.data());
-	}
-
 	double Ms(std::int64_t a_ticks)
 	{
 		LARGE_INTEGER frequency;
@@ -197,6 +189,17 @@ namespace
 	void Spin(double a_ms)
 	{
 		for (const auto start = EngineTrace::Now(); Ms(EngineTrace::Now() - start) < a_ms;) {}
+	}
+
+	/** @brief The rows of a recording of a_body on this thread. */
+	template <class Body>
+	auto Recorded(Body&& a_body)
+	{
+		EngineTrace::Prepare(0.0f);
+		EngineTrace::Start({ .main = ::GetCurrentThreadId() });
+		a_body();
+		EngineTrace::Stop();
+		return EngineTrace::Take();
 	}
 
 	__declspec(noinline) void WaitHere(HANDLE a_event, DWORD a_ms) { ::WaitForSingleObject(a_event, a_ms); }
@@ -354,37 +357,28 @@ namespace
 		CRITICAL_SECTION section;
 		::InitializeCriticalSection(&section);
 		SRWLOCK lock = SRWLOCK_INIT;
-		const auto locked = [&](auto* a_acquire, void* a_lock, auto&& a_take, auto&& a_release) {
+		const auto locked = [&](auto* a_acquire, void* a_lock, auto&& a_release, auto&& a_holderTakes, auto&& a_holderReleases) {
 			call(a_acquire, a_lock);
 			a_release();
 			std::atomic<bool> holds{ false };
 			std::thread holder([&] {
-				a_take();
+				a_holderTakes();
 				holds = true;
 				::SleepEx(5, FALSE);
-				a_release();
+				a_holderReleases();
 			});
 			while (!holds) {}
 			call(a_acquire, a_lock);
 			a_release();
 			holder.join();
 		};
-		locked(&::EnterCriticalSection, &section, [&] { ::EnterCriticalSection(&section); }, [&] { ::LeaveCriticalSection(&section); });
-		locked(&::AcquireSRWLockExclusive, &lock, [&] { ::AcquireSRWLockExclusive(&lock); }, [&] { ::ReleaseSRWLockExclusive(&lock); });
+		const auto leave = [&] { ::LeaveCriticalSection(&section); };
+		const auto takeExclusive = [&] { ::AcquireSRWLockExclusive(&lock); };
+		const auto releaseExclusive = [&] { ::ReleaseSRWLockExclusive(&lock); };
+		locked(&::EnterCriticalSection, &section, leave, [&] { ::EnterCriticalSection(&section); }, leave);
+		locked(&::AcquireSRWLockExclusive, &lock, releaseExclusive, takeExclusive, releaseExclusive);
 		// A shared acquire waits for an exclusive holder, and each side releases its own kind.
-		call(&::AcquireSRWLockShared, &lock);
-		::ReleaseSRWLockShared(&lock);
-		std::atomic<bool> holds{ false };
-		std::thread holder([&] {
-			::AcquireSRWLockExclusive(&lock);
-			holds = true;
-			::SleepEx(5, FALSE);
-			::ReleaseSRWLockExclusive(&lock);
-		});
-		while (!holds) {}
-		call(&::AcquireSRWLockShared, &lock);
-		::ReleaseSRWLockShared(&lock);
-		holder.join();
+		locked(&::AcquireSRWLockShared, &lock, [&] { ::ReleaseSRWLockShared(&lock); }, takeExclusive, releaseExclusive);
 		::DeleteCriticalSection(&section);
 	}
 
@@ -421,21 +415,16 @@ namespace
 	/** @brief Short jobs in a row share one, and any number of jobs leaves the other rows their room. */
 	void Jobs()
 	{
-		EngineTrace::Prepare(0.0f);
-		EngineTrace::Start({ .main = ::GetCurrentThreadId() });
-		const auto spin = [](double a_ms) { for (const auto start = EngineTrace::Now(); Ms(EngineTrace::Now() - start) < a_ms;) {} };
-		{
+		auto rows = Recorded([] {
 			const EngineTrace::RunScope run;
 			for (int i = 0; i < 1000; ++i)
 				EngineTrace::EntryEnds(1, 1, 0x1111, 1, false);
-			spin(1.0);
+			Spin(1.0);
 			EngineTrace::EntryEnds(1, 1, 0x1111, 1, false);
 			EngineTrace::EntryEnds(1, 1, 0x1111, 1, false);
 			EngineTrace::EntryEnds(1, 1, 0, 1, true);
 			EngineTrace::EntryEnds(1, 2, 0x1111, 1, false);
-		}
-		EngineTrace::Stop();
-		auto rows = EngineTrace::Take();
+		});
 		std::uint32_t jobs = 0, alone = 0;
 		for (const auto& entry : rows.entries.rows) {
 			jobs += entry.jobs;
@@ -449,17 +438,15 @@ namespace
 		Check(alone >= 1, "a long one has its own");
 		Check(rows.firstDrop == 0, "nothing dropped");
 
-		EngineTrace::Prepare(0.0f);
-		EngineTrace::Start({ .main = ::GetCurrentThreadId() });
-		{
-			const EngineTrace::RunScope run;
-			for (std::uint64_t i = 0; i < 1'000'000; ++i)
-				EngineTrace::EntryEnds(1, i, 0x1111, 1, false);
-		}
-		for (std::uint64_t i = 0; i < 1000; ++i)
-			EngineTrace::ListBegins(1, i, 1);
-		EngineTrace::Stop();
-		rows = EngineTrace::Take();
+		rows = Recorded([] {
+			{
+				const EngineTrace::RunScope run;
+				for (std::uint64_t i = 0; i < 1'000'000; ++i)
+					EngineTrace::EntryEnds(1, i, 0x1111, 1, false);
+			}
+			for (std::uint64_t i = 0; i < 1000; ++i)
+				EngineTrace::ListBegins(1, i, 1);
+		});
 		Check(rows.entries.dropped > 0 && rows.entries.rows.size() + rows.entries.dropped == 1'000'000, "jobs without room are counted");
 		Check(rows.firstDrop > rows.start && rows.firstDrop <= rows.stop, "and when the first was");
 		Check(rows.rounds.rows.size() == 1000 && rows.rounds.dropped == 0, "the other rows still have room");
@@ -468,23 +455,17 @@ namespace
 	/** @brief More rows than the pool holds: they are counted, and the next recording starts clean. */
 	void Full()
 	{
-		EngineTrace::Prepare(0.0f);
-		EngineTrace::Start({ .main = ::GetCurrentThreadId() });
 		constexpr std::uint64_t kRows = 2'000'000;
-		for (std::uint64_t i = 0; i < kRows; ++i)
-			EngineTrace::ListBegins(1, i, 1);
-		EngineTrace::Stop();
-		auto rows = EngineTrace::Take();
+		auto rows = Recorded([] {
+			for (std::uint64_t i = 0; i < kRows; ++i)
+				EngineTrace::ListBegins(1, i, 1);
+		});
 		Check(rows.rounds.dropped > 0 && rows.rounds.rows.size() + rows.rounds.dropped == kRows, "rows without room are counted");
 		bool ordered = true;
 		for (std::size_t i = 0; i < rows.rounds.rows.size(); ++i)
 			ordered = ordered && rows.rounds.rows[i].round == i;
 		Check(ordered, "and those before them are kept in order");
-		EngineTrace::Prepare(0.0f);
-		EngineTrace::Start({ .main = ::GetCurrentThreadId() });
-		EngineTrace::ListBegins(1, 5, 1);
-		EngineTrace::Stop();
-		rows = EngineTrace::Take();
+		rows = Recorded([] { EngineTrace::ListBegins(1, 5, 1); });
 		Check(rows.rounds.rows.size() == 1 && rows.rounds.dropped == 0, "the next recording holds only its own");
 		EngineTrace::ListBegins(1, 6, 1);
 		EngineTrace::Prepare(0.0f);
@@ -502,6 +483,5 @@ int main()
 	Misaligned();
 	Jobs();
 	Full();
-	std::printf(failures ? "%d failed\n" : "all passed\n", failures);
-	return failures != 0;
+	return failures ? 1 : 0;
 }

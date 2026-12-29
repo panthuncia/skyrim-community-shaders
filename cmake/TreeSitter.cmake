@@ -2,9 +2,6 @@
 # port names. ORGModuleServices' FX compiler links it, and compiles the HLSL grammar (extern/tree-sitter-hlsl) itself
 # (ORG_MODULE_SERVICES_TREE_SITTER_HLSL_DIR). Include it before ORGModuleServices. The grammar is ABI 14, which the runtime
 # still loads (TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION 13).
-if(TARGET unofficial::tree-sitter::tree-sitter)
-    return()
-endif()
 
 get_filename_component(_cs_ts_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(_cs_ts_runtime "${_cs_ts_root}/extern/tree-sitter/lib")
@@ -31,8 +28,4 @@ set_target_properties(
     PROPERTIES UNITY_BUILD OFF POSITION_INDEPENDENT_CODE ON
 )
 # Third-party C: no warnings-as-errors.
-if(MSVC)
-    target_compile_options(cs_tree_sitter PRIVATE /W0 /utf-8)
-else()
-    target_compile_options(cs_tree_sitter PRIVATE -w)
-endif()
+target_compile_options(cs_tree_sitter PRIVATE /W0 /utf-8)

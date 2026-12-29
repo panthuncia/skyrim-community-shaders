@@ -4,7 +4,6 @@
 
 #include <array>
 #include <atomic>
-#include <cstdio>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -126,7 +125,5 @@ int main()
 	WaitsForTheRun();
 	SlotsRunOut();
 	Threads();
-	if (!failures)
-		std::printf("all passed\n");
 	return failures ? 1 : 0;
 }

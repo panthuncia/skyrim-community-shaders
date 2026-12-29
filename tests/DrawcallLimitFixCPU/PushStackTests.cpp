@@ -1,27 +1,18 @@
 // The order the scene pass relies on: an attach pushes its materials' captures, then its event. Whoever takes the event must find the
 // captures, even while another thread is stopped in the middle of a push of its own.
-
+#include "Check.h"
 #include "SceneRenderer/EngineAccess/Capture/PushStack.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <thread>
 #include <utility>
 #include <vector>
 
 namespace
 {
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "PushStackTests: %s\n", a_what);
-		std::abort();
-	}
-
 	// A value whose owner can stop at any one of the moves a push makes, as a preempted thread would.
 	struct Capture
 	{
@@ -131,5 +122,4 @@ int main()
 	Require(moves > 1, "no push was stopped");
 	Threads();
 	std::printf("PushStackTests: stopped at each of %d moves of a push, then 4 threads: passed\n", moves - 1);
-	return 0;
 }

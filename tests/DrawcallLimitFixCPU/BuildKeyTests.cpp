@@ -1,23 +1,12 @@
 // When a stage's key asks for a build: for passes a frame wants and no build has, at the first key and at a load. Never only to leave
 // passes out in play.
-
+#include "Check.h"
 #include "RenderGraph/BuildKey.h"
-
-#include <cstdio>
-#include <cstdlib>
 
 using namespace FrameAnchors::detail;
 
 namespace
 {
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "BuildKeyTests: %s\n", a_what);
-		std::abort();
-	}
-
 	struct Desc
 	{
 		std::array<std::uint64_t, 4> passRows{};
@@ -74,5 +63,4 @@ int main()
 	Require(AskForKey(&whole, &whole, unused, clients, has, false, false) == KeyAsk::FirstKey, "no first key after a whole build");
 	Require(AskForKey(&whole, &unused, unused, clients, has, true, false) == KeyAsk::None, "the first key is asked for twice");
 	Require(AskForKey(&whole, &whole, all, clients, has, false, false) == KeyAsk::None, "a first key that leaves nothing out");
-	return 0;
 }

@@ -146,18 +146,13 @@ whole engine. These are the ones about the two threads.
 | 17  | Window calls from the render thread are asynchronous (`ShowWindowAsync`, `SWP_ASYNCWINDOWPOS`).                                                                                                            | The game thread owns the window, and a synchronous call waits for it.                        |
 | 18  | A run's latches and gates are written only by the thread that holds the run's write window.                                                                                                                | Latch writes take no lock. `ORG_LATCH_OWNER_CHECK=1` finds a second writer.                  |
 
-When you add a feature:
-
-- Put its game inputs in a snapshot block (`RegisterCapture`) or a ticket part (`RegisterTicketPart`). Read them with `CurrentBlock<T>()` or `TicketPartOf`.
-- Ask of every value: what happens when this render repeats, and when a snapshot was skipped?
-- State written on one thread and read on the other is published whole. Mark who owns it with `ThreadSide`.
+For every value a feature reads, ask what happens when this render repeats, and when a snapshot was skipped.
 
 ## 5. Testing and debugging
 
 [debugging.md](./debugging.md) has the general workflow. For threading in particular:
 
 - **Force repeats and skips.** `CS_SNAPSHOT_CADENCE=repeat:3` or `drop:3`. The "Update Rate Cap" at 30 or 240 does it as a player would. Lockstep hides cross-thread races.
-- **Look at consecutive frames.** One screenshot misses a one-frame glitch.
 - **Look at the first frames after a load**, and at the menus, which render on another thread.
 
 | Check                             | How to turn it on        | What it says                                                                                                                      |

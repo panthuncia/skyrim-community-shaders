@@ -1,6 +1,6 @@
 // The object records (ObjectRecords.h) with the repeats left out against the same records with every one of them sent: whatever the threads do
 // between each other's steps, each table gives its readers the same values, and the readers that go by the list of changes miss none.
-
+#include "Check.h"
 // The engine types the records' billboard rows name.
 namespace RE
 {
@@ -18,7 +18,6 @@ namespace RE
 
 #include <array>
 #include <cstdio>
-#include <cstdlib>
 #include <deque>
 #include <functional>
 #include <map>
@@ -32,17 +31,6 @@ namespace
 	using namespace SceneRenderer::WriterPublish;
 	using Clock = Simulation::Publication::Clock;
 	using Geometry = const RE::BSGeometry*;
-
-	unsigned g_seed = 0;
-
-	void Require(bool a_holds, const char* a_what)
-	{
-		if (a_holds)
-			return;
-		std::fprintf(stderr, "ObjectRecordsTests: %s (seed %u)\n", a_what, g_seed);
-		std::fflush(stderr);
-		std::abort();
-	}
 
 	// The rows of a geometry under one billboard. What they hold doesn't matter here.
 	const SceneRenderer::PlacementRows::Turn kTurn = std::make_shared<const SceneRenderer::PlacementRows::TurnRows>(8);
@@ -142,7 +130,12 @@ namespace
 				std::array<std::vector<ObjectRecords::Sent>, 2> sent;
 				std::uint64_t seq[2]{};
 			};
-			auto& thread = threads[a_thread];
+			const auto then = [&thread = threads[a_thread]](auto a_step) {
+				thread.push_back([a_step] {
+					a_step();
+					return true;
+				});
+			};
 			const bool main = a_thread == kMain;
 			const auto state = std::make_shared<State>();
 			std::vector<std::size_t> geometries{ Pick(kGeometries) };
@@ -150,18 +143,17 @@ namespace
 				geometries.push_back(Pick(kGeometries));  // the same one twice: two sources have it
 			for (const auto g : geometries)
 				if (Pick(3) == 0)
-					thread.push_back([this, g] { return Write(g), true; });
-			thread.push_back([this, state, geometries] {
+					then([this, g] { Write(g); });
+			then([this, state, geometries] {
 				++lookers;
 				for (const auto g : geometries)
 					if (index[g])
 						state->reads.push_back({ g, *index[g] });
 				for (std::size_t s = 0; s < 2; ++s)
 					state->seq[s] = records[s]->NextPublish();
-				return true;
 			});
 			for (std::size_t r = 0; r < geometries.size(); ++r) {
-				thread.push_back([this, state, r, main] {
+				then([this, state, r, main] {
 					if (r < state->reads.size())
 						for (std::size_t s = 0; s < 2; ++s) {
 							auto& record = state->reads[r].found[s];
@@ -169,34 +161,30 @@ namespace
 							record.clock = main && mainOnly ? Clock::Main : Clock::Lane;
 							record.order = records[s]->NextRead(KeyOf(state->reads[r].geometry));
 						}
-					return true;
 				});
-				thread.push_back([this, state, r] {
+				then([this, state, r] {
 					if (r < state->reads.size())
 						for (auto& record : state->reads[r].found) {
 							const auto& from = engine[state->reads[r].geometry];
 							std::memcpy(record.transform, from.transform.data(), sizeof(record.transform));
 							record.turn = from.turned ? kTurn : nullptr, record.moving = from.moving, record.drawnIsWorld = from.drawnIsWorld;
 						}
-					return true;
 				});
-				thread.push_back([this, state, r, main] {
+				then([this, state, r, main] {
 					if (r < state->reads.size()) {
 						const auto& read = state->reads[r];
 						records[0]->Found(KeyOf(read.geometry), read.found[0], read.serial, main, state->sent[0]);
 						state->sent[1].push_back({ KeyOf(read.geometry), read.found[1] });
 					}
-					return true;
 				});
 			}
-			thread.push_back([this] { return --lookers, true; });
-			thread.push_back([this, state, main] {
+			then([this] { --lookers; });
+			then([this, state, main] {
 				for (std::size_t s = 0; s < 2; ++s)
 					records[s]->Send(state->sent[s], main);
 				for (const auto& read : state->reads)
 					if (index[read.geometry] == read.serial)
 						published[read.geometry] = true;
-				return true;
 			});
 		}
 
@@ -211,41 +199,27 @@ namespace
 		void Edit()
 		{
 			auto& thread = threads[kChain];
-			if (!Pick(12)) {
-				const auto last = std::make_shared<std::array<std::uint64_t, 2>>();
-				thread.push_back([this, last] {
-					if (lookers)
-						return false;
-					index = {};
-					for (std::size_t s = 0; s < 2; ++s)
-						(*last)[s] = records[s]->LastPublish();
-					return true;
-				});
-				thread.push_back([this, last] {
-					for (std::size_t s = 0; s < 2; ++s)
-						records[s]->Clear(cleared[s] = (*last)[s]);
-					return true;
-				});
-				for (std::size_t g = 0; g < kGeometries; ++g)
-					thread.push_back([this, g] { return !lookers && (ToIndex(g), true); });
-				return;
-			}
-			const auto g = Pick(kGeometries);
+			const bool all = !Pick(12);  // a clear, or one that leaves and comes back
+			const std::size_t first = all ? 0 : Pick(kGeometries), end = all ? kGeometries : first + 1;
 			const auto last = std::make_shared<std::array<std::uint64_t, 2>>();
-			thread.push_back([this, g, last] {
+			thread.push_back([this, first, end, last] {
 				if (lookers)
 					return false;
-				index[g].reset();
+				std::fill(index.begin() + first, index.begin() + end, std::nullopt);
 				for (std::size_t s = 0; s < 2; ++s)
 					(*last)[s] = records[s]->LastPublish();
 				return true;
 			});
-			thread.push_back([this, g, last] {
+			thread.push_back([this, all, first, last] {
 				for (std::size_t s = 0; s < 2; ++s)
-					records[s]->Remove(KeyOf(g), (*last)[s]);
+					if (all)
+						records[s]->Clear(cleared[s] = (*last)[s]);
+					else
+						records[s]->Remove(KeyOf(first), (*last)[s]);
 				return true;
 			});
-			thread.push_back([this, g] { return !lookers && (ToIndex(g), true); });
+			for (std::size_t g = first; g < end; ++g)
+				thread.push_back([this, g] { return !lookers && (ToIndex(g), true); });
 		}
 
 		void Take(bool a_seal)
@@ -329,9 +303,10 @@ int main()
 {
 	std::uint64_t leftOut = 0;
 	constexpr unsigned kRuns = 400;
-	for (g_seed = 1; g_seed <= kRuns; ++g_seed)
-		leftOut += Game(g_seed).Run();
+	for (unsigned seed = 1; seed <= kRuns; ++seed) {
+		g_case = "seed " + std::to_string(seed);
+		leftOut += Game(seed).Run();
+	}
 	Require(leftOut / kRuns > 20, "too few repeats to tell anything");
 	std::printf("ObjectRecordsTests: passed, %llu%% of the records left out\n", static_cast<unsigned long long>(leftOut / kRuns));
-	return 0;
 }

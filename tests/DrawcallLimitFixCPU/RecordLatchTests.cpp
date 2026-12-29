@@ -1,12 +1,11 @@
 // The latch a late recording waits on: it opens after the last arrival, runs each waiter once, and a frame that is let go opens it early
 // while culls still arrive.
-
+#include "Check.h"
 #include "SceneRenderer/Render/Direct/RecordLatch.h"
 
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -15,14 +14,6 @@ using SceneRenderer::Direct::detail::RecordLatch;
 
 namespace
 {
-#define CHECK(a_condition)                                                \
-	do {                                                                  \
-		if (!(a_condition)) {                                             \
-			std::printf("%s:%d: %s\n", __FILE__, __LINE__, #a_condition); \
-			std::exit(1);                                                 \
-		}                                                                 \
-	} while (false)
-
 	void OneThread()
 	{
 		RecordLatch latch;

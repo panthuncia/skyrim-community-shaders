@@ -1,11 +1,9 @@
 // Which geometries are compared after another plugin released a mesh, in every order the release, the captures and the reports can
 // arrive in (MeshHolders). Meshes and geometries are keys.
-
+#include "Check.h"
 #include "SceneRenderer/Scene/Model/MeshHolders.h"
 
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <utility>
 #include <vector>
 
@@ -13,14 +11,6 @@ namespace
 {
 	using SceneRenderer::MeshHolders;
 	using Keys = std::vector<const void*>;
-
-	void Check(bool a_condition, const char* a_what)
-	{
-		if (a_condition)
-			return;
-		std::fprintf(stderr, "mesh holders: %s\n", a_what);
-		std::exit(1);
-	}
 
 	const void* Key(std::uintptr_t a_index) { return reinterpret_cast<const void*>(a_index * 16); }
 
@@ -48,8 +38,8 @@ namespace
 	{
 		MeshHolders holders;
 		holders.Move(kA, nullptr, kOld);
-		Check(!holders.On() && holders.Meshes() == 0, "no list is kept before the first release");
-		Check(holders.Take().empty(), "nothing to compare");
+		Require(!holders.On() && holders.Meshes() == 0, "no list is kept before the first release");
+		Require(holders.Take().empty(), "nothing to compare");
 	}
 
 	void AReleaseNamesTheHolders()
@@ -57,10 +47,10 @@ namespace
 		auto holders = Started();
 		holders.Release(kOld, 5);
 		holders.Release(kOld, 6);
-		Check(holders.Take() == Keys{ kA, kB }, "each geometry on the mesh once, and no other");
-		Check(holders.Take().empty(), "they are taken once");
+		Require(holders.Take() == Keys{ kA, kB }, "each geometry on the mesh once, and no other");
+		Require(holders.Take().empty(), "they are taken once");
 		holders.Release(kNew, 7);
-		Check(holders.Take().empty(), "a mesh no geometry draws names none");
+		Require(holders.Take().empty(), "a mesh no geometry draws names none");
 	}
 
 	void AReportedSwap()
@@ -69,7 +59,7 @@ namespace
 		auto holders = Started();
 		holders.Move(kA, kOld, kNew);
 		holders.Release(kOld, 5);
-		Check(holders.Take() == Keys{ kB }, "a geometry that moved on is not a holder of the old mesh");
+		Require(holders.Take() == Keys{ kB }, "a geometry that moved on is not a holder of the old mesh");
 	}
 
 	void ALateCapture()
@@ -79,12 +69,12 @@ namespace
 		(void)holders.Take();
 		holders.Settle(5);
 		holders.Move(kC, kOther, kOld);
-		Check(holders.Take() == Keys{ kC }, "a capture that still has the old mesh is compared");
+		Require(holders.Take() == Keys{ kC }, "a capture that still has the old mesh is compared");
 		holders.Settle(6);
-		Check(holders.Released() == 0, "no capture that old can come any more");
+		Require(holders.Released() == 0, "no capture that old can come any more");
 		holders.Move(kC, kOld, kOther);
 		holders.Move(kC, kOther, kOld);
-		Check(holders.Take().empty(), "the address may be another mesh's by now");
+		Require(holders.Take().empty(), "the address may be another mesh's by now");
 	}
 
 	void GeometriesThatLeft()
@@ -92,9 +82,9 @@ namespace
 		auto holders = Started();
 		holders.Move(kA, kOld, nullptr);
 		holders.Move(kB, kOld, nullptr);
-		Check(holders.Meshes() == 1, "a mesh with no geometry is not listed");
+		Require(holders.Meshes() == 1, "a mesh with no geometry is not listed");
 		holders.Release(kOld, 5);
-		Check(holders.Take().empty(), "a geometry that left is not named");
+		Require(holders.Take().empty(), "a geometry that left is not named");
 	}
 }
 
@@ -105,6 +95,4 @@ int main()
 	AReportedSwap();
 	ALateCapture();
 	GeometriesThatLeft();
-	std::puts("mesh holders tests passed");
-	return 0;
 }

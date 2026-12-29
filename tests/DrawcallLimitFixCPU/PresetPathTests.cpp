@@ -1,3 +1,4 @@
+#include "Check.h"
 #include "Features/Effects11/PresetPath.h"
 
 #include <filesystem>
@@ -7,7 +8,6 @@
 namespace
 {
 	const std::filesystem::path kBase = "C:/Games/Skyrim/Data/enbseries";
-	int failures = 0;
 
 	/** @brief a_name, seen from a_from, is a_expected below kBase, or refused when a_expected is empty. */
 	void Expect(std::string_view a_name, std::string_view a_expected, const std::filesystem::path& a_from = kBase, const std::filesystem::path& a_base = kBase)

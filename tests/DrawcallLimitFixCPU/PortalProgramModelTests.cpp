@@ -1,10 +1,9 @@
 // The program model (Portals/PortalProgramModel.h): random AND/OR expression trees of portal and occluder tests, emitted through the
 // builders (Emit, EmitTest, ReopenAsOr, Merge, CopyMasked), finalized, encoded and evaluated by Visible, against the trees evaluated
 // directly. The stream semantics are the engine's (Finalize's jump threading); the trees are the boolean meaning the builders intend.
-
+#include "Check.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 
-#include <cassert>
 #include <cstdio>
 #include <memory>
 #include <random>
@@ -90,6 +89,16 @@ namespace
 		Emit(a_program, kClose);
 	}
 
+	Program Finalized(const Node* a_tree)
+	{
+		Program program;
+		Reset(program, {});
+		if (a_tree)
+			EmitTree(program, *a_tree);
+		Finalize(program);
+		return program;
+	}
+
 	bool TestSet(const PlaneSet& a_set, std::uint32_t a_kind, const float a_c[3], float a_r)
 	{
 		return PortalBytecode::Test(a_set, a_kind == kPortalTest ? PortalBytecode::kPortal : PortalBytecode::kOccluder, a_c, a_r);
@@ -118,7 +127,7 @@ namespace
 		const EncodeEntry entries[2]{ { nullptr, 0, false }, { &a_program, 4, true } };
 		bool failed = false;
 		Encode(PlaneSet{}, entries, words, [&](const EncodeError&) { failed = true; });
-		assert(!failed);
+		CHECK(!failed);
 		return Visible(words, 1, a_c, a_r, 0).visible;
 	}
 
@@ -136,11 +145,8 @@ namespace
 		std::uint64_t checked = 0, accepted = 0;
 		for (std::uint32_t t = 0; t < 400; ++t) {
 			const auto root = RandomRoot(rng, rng() % 2 ? kAnd : kOr);
-			Program program;
-			Reset(program, {});
-			EmitTree(program, *root);
-			Finalize(program);
-			assert(program.finalized);
+			const auto program = Finalized(root.get());
+			CHECK(program.finalized);
 			for (std::uint32_t q = 0; q < 200; ++q) {
 				float c[3], r;
 				RandomQuery(rng, c, r);
@@ -148,14 +154,14 @@ namespace
 				const int got = Encoded(program, c, r);
 				if (got != (expected ? 1 : 0)) {
 					std::fprintf(stderr, "tree %u query %u: expected %d, got %d\n", t, q, expected, got);
-					assert(false);
+					CHECK(false);
 				}
 				++checked;
 				accepted += expected;
 			}
 		}
 		std::printf("model trees: %llu queries, %llu accepted\n", static_cast<unsigned long long>(checked), static_cast<unsigned long long>(accepted));
-		assert(accepted > checked / 20 && accepted < checked - checked / 20);
+		CHECK(accepted > checked / 20 && accepted < checked - checked / 20);
 	}
 
 	// A room reached again (BuildRoom): OR(the first path, AND(the second parent merged, the portal)). And a child room's masked copy:
@@ -212,15 +218,15 @@ namespace
 				return out;
 			};
 			const auto secondMasked = masked(masked, *second);
-			assert(leaf == off.size());
+			CHECK(leaf == off.size());
 
 			for (std::uint32_t q = 0; q < 200; ++q) {
 				float c[3], r;
 				RandomQuery(rng, c, r);
 				const bool reopened = EvalTree(*first, c, r) || (EvalTree(*second, c, r) && EvalTree(portal, c, r));
 				const bool copied = EvalTree(*secondMasked, c, r) && EvalTree(portal, c, r);
-				assert(Encoded(g, c, r) == (reopened ? 1 : 0));
-				assert(Encoded(child, c, r) == (copied ? 1 : 0));
+				CHECK(Encoded(g, c, r) == (reopened ? 1 : 0));
+				CHECK(Encoded(child, c, r) == (copied ? 1 : 0));
 				checked += 2;
 			}
 		}
@@ -236,18 +242,7 @@ namespace
 		for (std::uint32_t t = 0; t < 200; ++t) {
 			const auto a = RandomRoot(rng, kAnd);
 			const auto b = RandomRoot(rng, rng() % 2 ? kAnd : kOr);
-			Program pa, pb, empty, unbound;
-			Reset(pa, {});
-			Reset(pb, {});
-			Reset(empty, {});
-			Reset(unbound, {});
-			EmitTree(pa, *a);
-			EmitTree(pb, *b);
-			EmitTree(unbound, *b);
-			Finalize(pa);
-			Finalize(pb);
-			Finalize(empty);
-			Finalize(unbound);
+			const auto pa = Finalized(a.get()), pb = Finalized(b.get()), empty = Finalized(nullptr), unbound = Finalized(b.get());
 			Program both, onlyA, viewOnly, withUnbound, unseenUnbound, neither;
 			SharedFrustum(both, { &pa }, { &pb }, {});
 			SharedFrustum(onlyA, { &pa }, { nullptr }, {});
@@ -255,18 +250,18 @@ namespace
 			SharedFrustum(withUnbound, { &pa }, { &unbound, true, true }, {});
 			SharedFrustum(unseenUnbound, { &pb }, { &unbound, true, false }, {});
 			SharedFrustum(neither, { nullptr }, { nullptr }, {});
-			assert(viewOnly.freeOp == 0 && !viewOnly.finalized);
-			assert(neither.freeOp == 0);
+			CHECK(viewOnly.freeOp == 0 && !viewOnly.finalized);
+			CHECK(neither.freeOp == 0);
 			for (std::uint32_t q = 0; q < 100; ++q) {
 				float c[3], r;
 				RandomQuery(rng, c, r);
 				const bool inA = EvalTree(*a, c, r), inB = EvalTree(*b, c, r);
-				assert(Encoded(both, c, r) == ((inA || inB) ? 1 : 0));
-				assert(Encoded(onlyA, c, r) == (inA ? 1 : 0));
-				assert(Encoded(viewOnly, c, r) == 1);
-				assert(Encoded(withUnbound, c, r) == (inA ? 1 : 0));
-				assert(Encoded(unseenUnbound, c, r) == (inB ? 1 : 0));
-				assert(Encoded(neither, c, r) == 1);
+				CHECK(Encoded(both, c, r) == ((inA || inB) ? 1 : 0));
+				CHECK(Encoded(onlyA, c, r) == (inA ? 1 : 0));
+				CHECK(Encoded(viewOnly, c, r) == 1);
+				CHECK(Encoded(withUnbound, c, r) == (inA ? 1 : 0));
+				CHECK(Encoded(unseenUnbound, c, r) == (inB ? 1 : 0));
+				CHECK(Encoded(neither, c, r) == 1);
 				checked += 6;
 			}
 		}
@@ -290,27 +285,27 @@ namespace
 		std::vector<std::uint32_t> words;
 		const auto encode = [&](std::uint32_t a_cullMode, bool a_reached) {
 			const EncodeEntry entries[2]{ { nullptr, 0, false }, { a_reached ? &never : nullptr, a_cullMode, true } };
-			Encode(PlaneSet{}, entries, words, [](const EncodeError&) { assert(false); });
+			Encode(PlaneSet{}, entries, words, [](const EncodeError&) { CHECK(false); });
 		};
 		const float c[3]{ 0, 0, 0 };
 		encode(4, true);
-		assert(Visible(words, 1, c, 1.0f, 0).visible == 0);
-		assert(Visible(words, 1, c, 1.0f, Portals::kPortalNodeAlwaysDraw).visible == 1);  // always-draw
-		assert(Visible(words, 1, c, 0.0f, 0).reason == Reason::kZeroRadius);  // zero radius
-		assert(Visible(words, 1, c, 1.0f, Portals::kPortalNodePreprocessed).visible == 0);  // preprocessed ignored in mode 4
-		assert(Visible(words, 2, c, 1.0f, 0).visible == -1);                  // past the programs
-		assert(Visible(words, kPortalNoProgram, c, 1.0f, 0).visible == -1);
+		CHECK(Visible(words, 1, c, 1.0f, 0).visible == 0);
+		CHECK(Visible(words, 1, c, 1.0f, Portals::kPortalNodeAlwaysDraw).visible == 1);    // always-draw
+		CHECK(Visible(words, 1, c, 0.0f, 0).reason == Reason::kZeroRadius);                // zero radius
+		CHECK(Visible(words, 1, c, 1.0f, Portals::kPortalNodePreprocessed).visible == 0);  // preprocessed ignored in mode 4
+		CHECK(Visible(words, 2, c, 1.0f, 0).visible == -1);                                // past the programs
+		CHECK(Visible(words, kPortalNoProgram, c, 1.0f, 0).visible == -1);
 		encode(1, true);
-		assert(Visible(words, 1, c, 1.0f, 0).visible == 1);  // cull mode 1: untested
+		CHECK(Visible(words, 1, c, 1.0f, 0).visible == 1);  // cull mode 1: untested
 		encode(2, true);
-		assert(Visible(words, 1, c, 1.0f, 0).visible == 0);  // cull mode 2
+		CHECK(Visible(words, 1, c, 1.0f, 0).visible == 0);  // cull mode 2
 		encode(0, true);
-		assert(Visible(words, 1, c, 1.0f, Portals::kPortalNodePreprocessed).visible == 1);                                   // preprocessed, shown
-		assert(Visible(words, 1, c, 1.0f, Portals::kPortalNodePreprocessed | Portals::kPortalNodeNotVisible).visible == 0);  // preprocessed, hidden
+		CHECK(Visible(words, 1, c, 1.0f, Portals::kPortalNodePreprocessed).visible == 1);                                   // preprocessed, shown
+		CHECK(Visible(words, 1, c, 1.0f, Portals::kPortalNodePreprocessed | Portals::kPortalNodeNotVisible).visible == 0);  // preprocessed, hidden
 		encode(3, true);
-		assert(Visible(words, 1, c, 1.0f, 0).visible == 1);  // cull mode 3: the view alone
+		CHECK(Visible(words, 1, c, 1.0f, 0).visible == 1);  // cull mode 3: the view alone
 		encode(0, false);
-		assert(Visible(words, 1, c, 1.0f, 0).reason == Reason::kNotReached);
+		CHECK(Visible(words, 1, c, 1.0f, 0).reason == Reason::kNotReached);
 		std::printf("model node rules: ok\n");
 	}
 }
@@ -321,6 +316,4 @@ int main()
 	Composition();
 	SharedFrustums();
 	NodeRules();
-	std::printf("PortalProgramModelTests passed\n");
-	return 0;
 }
