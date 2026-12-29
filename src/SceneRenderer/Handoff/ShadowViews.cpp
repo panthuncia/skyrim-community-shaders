@@ -172,16 +172,9 @@ namespace SceneRenderer
 
 	const char* ShadowViews::KindName(Kind a_kind)
 	{
-		switch (a_kind) {
-		case Kind::Directional:
-			return "dir";
-		case Kind::Frustum:
-			return "spot";
-		case Kind::Parabolic:
-			return "point";
-		default:
-			return "other";
-		}
+		constexpr const char* kNames[] = { "dir", "spot", "point", "other" };
+		static_assert(std::size(kNames) == kKindCount);
+		return kNames[static_cast<std::size_t>(a_kind)];
 	}
 
 	namespace
@@ -263,19 +256,15 @@ namespace SceneRenderer
 		                                                   Kind::Other;
 		auto& data = light->GetRuntimeData();
 		const auto add = [&](const RE::BSShadowLight::ShadowmapDescriptor& a_descriptor, std::uint32_t a_index, bool a_focus) {
-			View view;
-			view.light = light;
-			view.kind = kind;
-			view.descriptor = a_index;
-			view.focus = a_focus;
-			auto* accumulator = a_descriptor.shaderAccumulator.get();
-			const auto* accumulatorData = accumulator ? &accumulator->GetRuntimeData() : nullptr;
 			// Made by the selection before the list is built (PrepareFocusAccumulators).
-			view.renderMode = accumulatorData ? static_cast<std::uint32_t>(accumulatorData->renderMode) : 0u;
-			const auto id = static_cast<std::uint32_t>(views.size());
+			auto* accumulator = a_descriptor.shaderAccumulator.get();
 			if (accumulator)
-				accumulatorToView.try_emplace(accumulator, id);
-			views.push_back(view);
+				accumulatorToView.try_emplace(accumulator, static_cast<std::uint32_t>(views.size()));
+			views.push_back({ .light = light,
+				.kind = kind,
+				.descriptor = a_index,
+				.focus = a_focus,
+				.renderMode = accumulator ? static_cast<std::uint32_t>(accumulator->GetRuntimeData().renderMode) : 0u });
 		};
 		for (std::uint32_t d = 0; d < data.shadowmapDescriptors.size(); ++d)
 			add(data.shadowmapDescriptors[d], d, false);
@@ -355,17 +344,11 @@ namespace SceneRenderer
 				view.drawTarget = static_cast<std::uint32_t>(T::kSHADOWMAPS_ESRAM);
 				view.drawSlice = view.descriptor;
 				view.volumetricCopy = volumetric;
-				draw(view, descriptor.clearRenderTarget);
-				continue;
-			}
-			if (view.kind == Kind::Parabolic && view.descriptor == 1) {
+			} else if (view.kind == Kind::Parabolic && view.descriptor == 1) {
 				const auto it = firstTarget.find(view.light);
 				view.drawTarget = it != firstTarget.end() ? it->second : static_cast<std::uint32_t>(descriptor.renderTarget);
 				view.drawSlice = descriptor.shadowmapIndex;
-				draw(view, descriptor.clearRenderTarget);
-				continue;
-			}
-			if (static_cast<std::int32_t>(descriptor.renderTarget) != -1) {
+			} else if (static_cast<std::int32_t>(descriptor.renderTarget) != -1) {
 				view.drawTarget = static_cast<std::uint32_t>(descriptor.renderTarget);
 				view.drawSlice = descriptor.shadowmapIndex;
 			} else {
