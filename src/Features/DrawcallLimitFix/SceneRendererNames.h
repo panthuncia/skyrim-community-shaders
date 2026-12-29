@@ -1,10 +1,7 @@
 #pragma once
 
-// `SceneRenderer` is the renderer's core. DCLF is the name for what is built on it: the kinds of objects, the views, and the feature in the menu.
-// The feature keeps its old name because settings, switches and the log use it.
-//
-// The ports live in namespace DCLF and are built on the scene renderer (namespace SceneRenderer): inside DCLF, the renderer's
-// names (Api::, Draws::, Extensions::, GpuTextures, ...) resolve without qualification. Code outside DCLF qualifies them.
+// SceneRenderer is the renderer's core. DCLF is what is built on it: the kinds of objects, the views, and the feature in the menu, which
+// keeps its old name because settings, switches and the log use it. Inside namespace DCLF the core's names resolve without qualification.
 namespace SceneRenderer
 {
 }

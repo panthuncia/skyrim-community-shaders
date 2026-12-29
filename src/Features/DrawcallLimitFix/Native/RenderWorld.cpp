@@ -1,5 +1,3 @@
-// Main::RenderWorld (AE 107142, SE 100424), driven by CS. See RenderWorld.h.
-
 #include "Features/DrawcallLimitFix/Native/RenderWorld.h"
 
 #include "Deferred.h"
@@ -32,17 +30,13 @@ namespace RenderGraph::Engine::Native
 		void PreResolve(std::uint32_t a_flags)
 		{
 			{
-				// The first depth shift window: the opaque batches start.
 				const WorldPass::ShiftWindow window;
 				globals::deferred->WorldStart();
 			}
-			// The sky techniques' batch and the cloud group, outside a window.
-			DCLF::Features::Sky::MainBatch();
-			// The second window, to the end: the opaque batches end, the water mask, the reflections.
+			DCLF::Features::Sky::MainBatch();  // outside a depth shift window
 			const WorldPass::ShiftWindow window;
 			globals::deferred->WorldOpaqueEnd();
-			// The water mask block (SE +0x3C5, AE +0x3B4) runs while the water port has its mask range: the stencil clear and the mask batch.
-			// TAA's form is 1 only in a render that ran it, which the water blend's test needs: without the reset, a frame without water
+			// The water mask block (SE +0x3C5, AE +0x3B4). The water blend tests that TAA's form is 1: without the reset, a frame without water
 			// would clear and blend the water histories for nothing.
 			const bool mask = DCLF::Features::Water::Indirect::MaskBatchWanted();
 			WorldPass::SetTaaForm(mask ? 1 : 0);
@@ -50,19 +44,15 @@ namespace RenderGraph::Engine::Native
 				Access::MustTake(Skeleton::ClearDepth(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN, D3D11_CLEAR_STENCIL), "the water mask's stencil clear");
 				DCLF::Features::Water::NativeMaskBatch();
 			}
-			// With flag 0x40, the reflections pass.
 			if (a_flags & 0x40)
 				ImageSpace::NativeReflections();
 		}
 
-		/**
-		 * @brief The post-resolve (SE 99939, AE 106584) for the main accumulator with render flags a_flags: one depth shift window.
-		 * a_firstPerson: the frame draws the first-person view (RenderScene's game half).
-		 */
+		/** @brief The post-resolve (SE 99939, AE 106584) for the main accumulator with render flags a_flags. */
 		void PostResolve(RE::BSShaderAccumulator* a_accumulator, std::uint32_t a_flags, bool a_firstPerson)
 		{
 			const WorldPass::ShiftWindow window;
-			// 2 when the camera is under water (TESWaterSystem's state): the blended draw then comes before the water.
+			// Under water, the blended draw comes before the water.
 			const bool underwater = WorldPass::Underwater() == 2;
 			// The blended draw ends with the engine's grouped alphas, whose rain and snow CS draws from the frame ticket.
 			if (underwater) {
@@ -84,8 +74,7 @@ namespace RenderGraph::Engine::Native
 				DCLF::Features::Forward::NativeBlendedDraw();
 				DCLF::Features::Precipitation::NativePrecipitation();
 			}
-			// The post-resolve's last batch, RenderBatches(0x5C006072): the sun glare over everything drawn so far (AE 106584).
-			// First person draws it in RenderFirstPersonView instead.
+			// RenderBatches(0x5C006072). First person draws the glare in RenderFirstPersonView instead.
 			if (!a_firstPerson) {
 				const WorldPass::Scope glare(WorldPass::Point::SunGlare);
 				DCLF::Features::Sky::SubmitGlare();
@@ -97,25 +86,22 @@ namespace RenderGraph::Engine::Native
 	{
 		ZoneScopedN("CS.Native.RenderWorld");
 		globals::state->BeginPerfEvent("World");
-		// CS's points inside read the render state from CS's frame (WorldPass), not the shadow state.
 		const WorldPass::RenderWorldScope worldPass;
 		auto* const accumulator = Global<RE::BSShaderAccumulator*>(528064, 415009);
 		// Not written: the render mode (411475, 7 for the world), read only by the engine's RenderSSAO and effect shader setup, which
-		// do not run; and the reflections' camera (415299), which Main::RenderScene already set to this camera.
+		// do not run, and the reflections' camera (415299), which Main::RenderScene already set to this camera.
 		// Sun::UpdateOcclusionQueries is not called: the game side takes the sun query's answer in its capture (Sky's SunQuery.cpp).
-		// StartAccumulating's render flags (p0 << 4 | 0x41), RenderWorld's ImageSpace calls, then the post-resolve's flags.
 		PreResolve((a_firstPerson ? 0x10u : 0u) | 0x41u);
 		ImageSpace::RenderWorldImageSpace();
 		PostResolve(accumulator, (Scene::Current().postResolveFlag ? 1u : 0u) | 0x40u, Scene::Current().firstPerson);
-		// The shadow state the resolve functions leave (RT1 and RT2 unbound, slots 3 and 4 in restore mode, the full depth range, the alpha
-		// reference 128/255) is not written: no engine code that reads it runs after (the post chain sets every target).
+		// The shadow state the resolve functions leave is not written, since no engine code after reads it (the post chain sets every target).
 		// ClearItemsList and RenderFirstPersonView_End are not called: nothing registers into the main accumulator, so its lists are empty.
-		// Sun::SubmitOcclusionQuery(1, ...): the sun's occlusion draw into CS's query slot, tagged with the snapshot it is drawn for.
+		// Sun::SubmitOcclusionQuery(1, ...), tagged with the snapshot it is drawn for.
 		if (const auto& snapshot = Snapshot::Current()) {
 			if (const auto* block = snapshot->Block<DCLF::Features::Sky::SunQueryBlock>())
 				DCLF::Features::Sky::SubmitSunQuery(*block, snapshot->id);
 		}
-		// Not written: Main::RenderWorld's clears of 414748 and 414749, which nothing reads (Main::Draw's setup sets them, no xref reads them).
+		// Main::RenderWorld's clears of 414748 and 414749 are not made, since nothing reads those.
 		globals::state->EndPerfEvent();
 	}
 }

@@ -1,4 +1,4 @@
-// The main pass's points, called by Core's FrameDriver: the capture where the opaque batches start, and the colour epoch where they end.
+// The main pass's points, called by Core's FrameDriver.
 
 #include "Features/DrawcallLimitFix/Features/MainView/MainView.h"
 #include "Snapshot/FrameCamera.h"
@@ -28,8 +28,8 @@ namespace DCLF::Features::MainView
 
 		void AfterOpaque()
 		{
-			// DCLF's objects must be in the G-buffer and depth before Terrain Blending draws its held terrain. Drawn after it, a buried object
-			// would be missing from what the terrain blended onto, and the terrain's depth writes would fail DCLF's EQUAL test.
+			// This must come before Terrain Blending draws its held terrain. After it, a buried object would be missing from what the terrain
+			// blended onto, and the terrain's depth writes would fail DCLF's EQUAL test.
 			auto& draws = IndirectDraws::Get();
 			Extensions::TriggerScope trigger(opaqueAfter);
 			draws.ExecuteColour();  // the colour pass, against the depth written at the first draw

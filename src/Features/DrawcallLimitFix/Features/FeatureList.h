@@ -1,7 +1,5 @@
 #pragma once
 
-// The features DCLF installs (Extensions::InstallFeatures, from the shell), in the order they install and run.
-
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"
 
@@ -9,6 +7,6 @@
 
 namespace DCLF::Features
 {
-	/** @brief Every feature, in order (any thread; built on first call). */
+	/** @brief DCLF's features in the order they install and run. Any thread; built on first call. */
 	std::span<const Api::Feature> List();
 }

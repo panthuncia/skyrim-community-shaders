@@ -1,5 +1,4 @@
-// The main opaque pass: DCLF's draws in the Z-prepass (both phases) and in the main colour pass, plus the draw families' and
-// main ranges' draws.
+// The main opaque pass: DCLF's draws in both phases of the Z-prepass and in the main colour pass.
 
 #include "Features/DrawcallLimitFix/Features/MainView/MainView.h"
 #include "SceneRenderer/Api/Epochs.h"
@@ -40,7 +39,6 @@ namespace SceneRenderer::Draws
 
 	namespace
 	{
-		/** @brief Records a draw family's draw for a family prepared with its pipelines. */
 		void RecordFamily(std::size_t a_family, const PassBindings& a_bindings, const PreparedDraws& a_prepared, org::PassRecordContext& a_recording,
 			rhi::CommandList& a_commands, Api::DrawFamilyPass a_pass)
 		{
@@ -192,9 +190,7 @@ namespace SceneRenderer::Draws
 			auto& commands = a_pass.commands;
 			auto* stats = a_pass.stats;
 			const std::uint32_t statsSlot = a_pass.statsSlot;
-			// The recording's own sub-range timestamps need no Vulkan command buffer, so D3D12 records them too. Each range is also a
-			// debug label, so a profiler that reads labels (RGP, Nsight) names the colour pass's parts and each draw family. The
-			// label costs nothing when labels are off.
+			// Each timestamp range is also a debug label, so a profiler that reads labels (RGP, Nsight) names the colour pass's parts.
 			const bool labels = commands.SupportsDebugLabels();
 			auto subRange = [&](const char* a_name) {
 				static constexpr float kMint[4] = { 0.1f, 0.74f, 0.61f, 1.0f };
@@ -244,8 +240,7 @@ namespace SceneRenderer::Draws
 				stats->Begin(commands, statsSlot, PassStats::kColour);
 			{
 				const bool drawPart = subRange("cs.dclf.colour.main-draws");
-				// Each bucket is labelled too, by its pipeline's name in the capture's pipelines.csv, so a profile splits the main draws
-				// by pipeline. Labels only: no timestamp range of their own.
+				// Each bucket's label is its pipeline's name in the capture's pipelines.csv, so a profile splits the main draws by pipeline.
 				static constexpr float kSlate[4] = { 0.45f, 0.55f, 0.75f, 1.0f };
 				// The main buckets use the same pulled vertex stage as the Z-prepass, so the EQUAL depth test holds.
 				for (std::size_t b = 0; b < plan.main.size(); ++b) {
@@ -286,8 +281,8 @@ namespace SceneRenderer::Draws
 				beginPass(decalBegin);
 				if (stats)
 					stats->Begin(commands, statsSlot, PassStats::kDecals);
-				// The ranges are in Extensions::MainRanges order. Terrain groups are unsorted, so their buckets draw in any order.
-				// The foliage check reads the targets after this pass. Decals and blended terrain over a tree would count as wrong light.
+				// Terrain groups are unsorted, so their buckets draw in any order.
+				// The foliage check reads the targets after this pass, and decals or blended terrain over a tree would count as wrong light.
 				if (!FoliageVisibility::Checked())
 					for (const auto& range : Extensions::MainRanges().drawn) {
 						const bool groupPart = subRange(range.colourRange.c_str());
@@ -312,7 +307,7 @@ namespace SceneRenderer::Draws
 	class MainOpaquePass final : public org::TypedRenderGraphPass<MainOpaquePass, PreparedDraws, PassBindings>
 	{
 	public:
-		// depth records the main depth shape. phaseTwo draws what the rebuilt HZB brought back, in the depth shape only.
+		// a_phaseTwo draws what the rebuilt HZB brought back, in the depth shape only.
 		MainOpaquePass(std::shared_ptr<Resources> a_resources, RenderGraphRuntime::Segment a_segment, bool a_depth, bool a_interior, bool a_phaseTwo = false) :
 			resources(std::move(a_resources)), segment(a_segment), depth(a_depth), phaseTwo(a_phaseTwo), interior(a_interior) {}
 
@@ -321,7 +316,6 @@ namespace SceneRenderer::Draws
 			a_builder.PreferQueue(org::QueueKind::Graphics);
 			const std::span<const org::SrvView> noViews{};  // Device-address reads need ordering, not a descriptor.
 			PassBindings bindings{};
-			// The depth shape attaches only depth.
 			if (!depth)
 				for (std::uint32_t i = 0; i < resources->targetCount; ++i)
 					bindings.targets[i] = a_builder.RenderTarget(resources->native[i]).View();
@@ -412,7 +406,6 @@ namespace SceneRenderer::Draws
 			begin.minDepth = frame.minDepth;
 			begin.maxDepth = frame.maxDepth;
 
-			// The Z-prepass draws inside the depth pass, so everything after sees DCLF's objects in depth.
 			auto depth = LoadedDepth(a_recording, a_bindings.depth);
 			begin.depth = &depth;
 			begin.debugName = "DCLF depth";
@@ -439,7 +432,6 @@ namespace DCLF::Features::MainView
 {
 	namespace
 	{
-		// Whether a_context's epoch records the main depth shape. Searched at graph build.
 		bool DepthShape(const Api::PassContext& a_context)
 		{
 			const std::uint32_t row = Draws::EpochById(a_context.epochId);

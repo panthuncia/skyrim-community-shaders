@@ -1,4 +1,4 @@
-// Switches Core's depth pyramids on and rebuilds the main view's from the main depth in the depth epoch, with OMS's HZB pass.
+// Switches Core's depth pyramids on and rebuilds the main view's from the main depth, with OMS's HZB pass.
 
 #include "Features/DrawcallLimitFix/Features/GpuOcclusion/GpuOcclusion.h"
 #include "SceneRenderer/Extensions/DepthPyramid.h"
@@ -40,7 +40,6 @@ namespace DCLF::Features::GpuOcclusion
 		const SetupPrograms::Compute kHzbProgram{ "DCLF HZB",
 			[] { return ComputeProgram::Desc{ .source = org::services::kHzbShader, .constantWords = org::services::kHzbConstantWords }; } };
 
-		// The kernel for Core's main pyramid, which Core makes with the main view's resources.
 		std::shared_ptr<const void> Setup(const Api::DepthPyramidSetup&)
 		{
 			auto state = std::make_shared<HzbState>();
@@ -48,8 +47,7 @@ namespace DCLF::Features::GpuOcclusion
 			return state;
 		}
 
-		// Runs after DCLF's depth draws, so it holds their occluders. The first-person depth comes later, which only means fewer occluders.
-		// SPD avoids a full barrier per level.
+		// The first-person depth comes later, which only means fewer occluders.
 		std::shared_ptr<org::RenderPass> MakePass(const Api::PassContext& a_context)
 		{
 			if (!a_context.PhaseTwo())

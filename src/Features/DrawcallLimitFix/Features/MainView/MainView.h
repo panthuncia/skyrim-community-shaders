@@ -1,8 +1,6 @@
 #pragma once
 
-// MainView: what only the main view's draws use. Its draw passes (MainViewPasses.cpp) and the main pass's points (MainViewPoints.cpp).
-// Core keeps what every view shares: the frame commits, BuildDraws, the latched copies, the index pool, the sorts and the revisions.
-// It also registers the scene depth (t17). Included by the feature's sources only.
+// What only the main view's draws use. Core keeps what every view shares.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"

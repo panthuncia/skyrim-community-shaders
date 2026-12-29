@@ -1,10 +1,7 @@
-// The frame's schedule: the engine points DCLF's epochs are submitted at, every epoch DCLF adds passes to, and its passes in order.
-//
+// The frame's schedule. Passes run in list order, and a pass's own conditions decide whether it is added.
 // A trigger is the engine point an epoch is submitted at. Its owner's hook marks it active while its DCLF work runs.
-// An epoch is a RenderGraphRuntime::Segment plus the shape its passes are made from. ORG orders epochs, and passes run in list order.
-// A hosted epoch has a shape and passes but no epoch of its own. Its keys sit in the host's list as "<id>/<key>" and the host commits it.
-// A pass key's prefix names its owner, such as core.*, view.*, or a feature's prefix. A pass's own conditions decide whether it is added.
-// The diag.* anchors only exist for diagnostics. A key nobody registered fails the install.
+// A hosted epoch has a shape and passes but is no epoch of the render graph. Its keys sit in the host's list as "<id>/<key>" and the host
+// commits it. The diag.* anchors only exist for diagnostics.
 
 #include "Features/DrawcallLimitFix/Schedule/Schedule.h"
 #include "SceneRenderer/Api/Epochs.h"
@@ -22,7 +19,7 @@ namespace DCLF::Schedule
 		constexpr std::uint32_t SegmentOf(Segment a_segment) { return static_cast<std::uint32_t>(a_segment); }
 		constexpr std::uint32_t MainOf(Api::MainShape a_shape) { return static_cast<std::uint32_t>(a_shape); }
 
-		// The engine points the epochs are submitted at, in the order a frame reaches them.
+		// In the order a frame reaches them.
 		constexpr Api::TriggerDef kTriggers[] = {
 			{ .id = "shadow-maps.after", .owner = "Features/Shadows/Engine", .where = "Main::RenderShadowMaps returned, the shadow views drawn and the occlusion maps set up before it (Deferred's Main_RenderShadowMaps hook)" },
 			{ .id = "depth.committed", .owner = "Core", .where = "the depth pass's world point (Main_RenderDepth, DepthPassDrawn), the views' work there with it" },
@@ -31,12 +28,12 @@ namespace DCLF::Schedule
 			{ .id = "fp.colour-render", .owner = "Features/FirstPerson", .where = "the first-person view (FirstPerson's ColourDrawPoint)" },
 		};
 
-		// The depth epoch. Ordering constraints that are not obvious from the list:
+		// Ordering constraints that are not obvious from the list:
 		// - Portal queries run on the graphics queue, because phase 1's build reads their results at once.
 		// - The next frame's state runs on the compute queue beside phase 1's depth draw, since nothing of this frame reads it.
 		// - The reflection faces' draws sit between first person's cull and its depth draw, which they keep apart.
-		// - The focus marks (GPU-driven graph) set the focus targets' stencil after both depth phases and before first person's depth,
-		//   as Main::RenderDepth does. The CPU-driven graph's depth site draws them in the same place.
+		// - The focus marks set the focus targets' stencil after both depth phases and before first person's depth, as Main::RenderDepth does.
+		//   The CPU-driven graph's depth site draws them in the same place.
 		// - First person's depth goes into the main depth after the HZB, so the HZB leaves the arms out.
 		//   The epoch is submitted before the engine copies kPOST_ZPREPASS_COPY, which the first-person colour epoch tests against.
 		// - The ray scene builds after the frame's rows and geometry are written and before the first draw, so every later pass may trace it.
@@ -97,8 +94,7 @@ namespace DCLF::Schedule
 			"fades.events",
 			"core.z.direct",
 		};
-		// The colour epoch: the build, the decal buckets' sort, the colour draws, then the copy of the texture
-		// feedback they wrote. The ray scene's check reads the depth they leave: a terrain group's blocks are in no depth pass.
+		// The ray scene's check (ray-scene.agreement) reads the depth the colour draws leave: a terrain group's blocks are in no depth pass.
 		constexpr std::string_view kMainColour[] = {
 			"core.latched-copies",
 			"core.build-draws",
@@ -117,20 +113,19 @@ namespace DCLF::Schedule
 			"ray-scene.agreement",
 			"ray-scene.agreement-readback",
 		};
-		// The forward epoch: the CPU pipeline's forward site sorts and draws the blended draws and the refraction normals, in either pipeline.
+		// The CPU pipeline's forward site draws the blended draws and the refraction normals with either pipeline.
 		constexpr std::string_view kForward[] = {
 			"core.forward-direct",
 		};
-		// The shadow epoch: every shadow view's and occlusion map's latched copies, culling and draws in one dispatch.
-		// The maps are drawn here, not at the engine's occlusion point after RenderDepth, because Skylighting sets them up before the shadow maps
-		// and nothing reads a map before the Prepass. That saves an epoch per exterior frame.
+		// The occlusion maps are drawn here too, not at the engine's occlusion point after RenderDepth, because Skylighting sets them up before
+		// the shadow maps and nothing reads a map before the Prepass. That saves an epoch per exterior frame.
 		constexpr std::string_view kShadow[] = {
 			"shadows.frame-values-scatter",
 			"shadows.latched-copies",
 			"shadows.index-pool",
 			"shadows.caster-rows",
 			"shadows.build-draws",
-			// Interior Sun's opening detection, its window entry maps, then the sun cascades' depth from them, before any caster draws.
+			// The sun cascades' depth from the window entry maps goes in before any caster draws.
 			"interior-sun.opening-shell",
 			"interior-sun.opening-detect",
 			"interior-sun.window-entries",
@@ -141,8 +136,7 @@ namespace DCLF::Schedule
 			// Closes the detected openings behind which no caster drew.
 			"interior-sun.window-close",
 		};
-		// First person's colour epoch, in the game's order: the opaque draws (the CPU pipeline's in its site), the membranes on them, then the
-		// blended part back to front. Its depth work lives in the depth epoch.
+		// In the game's order: the opaque draws, the membranes on them, then the blended part back to front.
 		constexpr std::string_view kFirstPersonColour[] = {
 			"view.colour",
 			"view.direct-colour",
@@ -150,7 +144,7 @@ namespace DCLF::Schedule
 			"view.direct",
 		};
 
-		// Extended Materials' terrain bake: the frame's virtual texture pages, a face each, drawn with the loaded land.
+		// The frame's virtual texture pages, a face each, drawn with the loaded land.
 		constexpr std::string_view kTerrainBake[] = {
 			"view.latched-copies",
 			"view.build-draws",
@@ -163,21 +157,18 @@ namespace DCLF::Schedule
 			{ .id = "main.depth", .label = "Z-prepass", .trigger = "depth.committed", .segment = SegmentOf(Segment::ZPrepass), .shape = Api::EpochShape::Main, .shapeIndex = MainOf(Api::MainShape::Depth), .claims = true, .passes = kMainDepth },
 			{ .id = "main.colour", .label = "colour", .trigger = "opaque.after", .segment = SegmentOf(Segment::MainOpaque), .shape = Api::EpochShape::Main, .shapeIndex = MainOf(Api::MainShape::Colour), .claims = true, .passes = kMainColour },
 			{ .id = "shadow", .label = "shadow", .trigger = "shadow-maps.after", .segment = SegmentOf(Segment::ShadowView), .shape = Api::EpochShape::Shadow, .shapeIndex = 0, .passes = kShadow },
-			// The reflection's faces, hosted by the depth epoch. That saves an epoch per frame with its barriers and latched copies.
+			// Hosted by the depth epoch, which saves an epoch per frame with its barriers and latched copies.
 			{ .id = "reflection", .label = "reflection", .trigger = "depth.committed", .segment = SegmentOf(Segment::ZPrepass), .shape = Api::EpochShape::View, .viewSet = "reflection", .hostedBy = "main.depth" },
 			{ .id = "forward", .label = "forward", .trigger = "blended.draw", .segment = SegmentOf(Segment::Forward), .shape = Api::EpochShape::Main, .shapeIndex = MainOf(Api::MainShape::Colour), .sharesWith = "main.colour", .claims = true, .passes = kForward },
-			// First person's depth, hosted by the depth epoch and committed there. The first-person camera is set in Main::Draw before RenderDepth.
-			// That saves an epoch per first-person frame. Its colour epoch keeps sharing its shape.
+			// Hosted likewise, since the first-person camera is set in Main::Draw before RenderDepth.
 			{ .id = "fp.depth", .label = "first-person depth", .trigger = "depth.committed", .segment = SegmentOf(Segment::ZPrepass), .shape = Api::EpochShape::View, .viewSet = "first-person", .hostedBy = "main.depth" },
 			{ .id = "fp.colour", .label = "first-person colour", .trigger = "fp.colour-render", .segment = SegmentOf(Segment::FirstPerson), .shape = Api::EpochShape::View, .viewSet = "first-person", .sharesWith = "fp.depth", .passes = kFirstPersonColour },
-			// The terrain virtual texture's land. An epoch of its own: hosted by the depth epoch, it would double that epoch's recordings,
-			// and most frames bake no page. It reads the frame values the depth epoch uploads, and the Prepass anchor encodes what it draws.
+			// An epoch of its own: hosted by the depth epoch, it would double that epoch's recordings, and most frames bake no page.
+			// It reads the frame values the depth epoch uploads, and the Prepass anchor encodes what it draws.
 			{ .id = "terrain-vt", .label = "terrain bake", .trigger = "depth.committed", .segment = SegmentOf(Segment::TerrainBake), .shape = Api::EpochShape::View, .viewSet = "terrain-vt", .passes = kTerrainBake },
 		};
 
-		// The order a frame runs them, and the host's async ticket loop's: shadows at AfterShadowMaps, the Z-prepass at the depth pass,
-		// the terrain bake right after it,
-		// colour where the opaque batches end, forward at the blended draw after the composite, then first person's colour. Hosted epochs are not in it.
+		// The order of a frame and of the host's async ticket loop. Hosted epochs are not in it.
 		constexpr std::string_view kFrameOrder[] = {
 			"shadow",
 			"main.depth",

@@ -1,5 +1,3 @@
-// GpuOcclusion feature registration.
-
 #include "Features/DrawcallLimitFix/Features/GpuOcclusion/GpuOcclusion.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
