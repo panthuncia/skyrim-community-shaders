@@ -163,7 +163,7 @@ namespace DCLF::Features::Streaming
 		}
 
 		// The finest footprint of each material's objects, measured by the shaders, else estimated. Off the frame's path, from immutable tables.
-		void Demand(TextureStreaming::DemandSink& a_sink)
+		bool Demand(TextureStreaming::DemandSink& a_sink)
 		{
 			if (auto taken = FrameValues::Get().TakeSpheres(FrameValues::SphereReader::Streaming))
 				spheres = std::move(taken);
@@ -178,10 +178,14 @@ namespace DCLF::Features::Streaming
 				worldChanges = changes;
 				std::fill(feedbackAge.begin(), feedbackAge.end(), kFeedbackTicks);
 				grassReports.clear();
+				spheres.reset();
 			}
 			const auto scene = LatestPublishedScene();
+			// The next scene's objects have other bounds.
+			if (!scene.tables)
+				spheres.reset();
 			if (!scene.tables || !scene.lookups || !cameras || cameras->shown.pixelsPerRadian <= 0.0f)
-				return;
+				return false;
 			const bool hidden = cameras->worldHidden;
 			const CameraView &shown = cameras->shown, &world = cameras->world;
 			const auto touch = [](std::vector<float>& a_footprints, std::uint32_t a_material, float a_footprint) {
@@ -276,6 +280,7 @@ namespace DCLF::Features::Streaming
 					}
 				}
 			}
+			return !useDistance || spheres;
 		}
 
 		/** @brief Null without a window build, else done once it is installed. */

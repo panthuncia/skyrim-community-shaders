@@ -177,7 +177,7 @@ namespace TextureStreaming
 		std::shared_mutex g_hooksMutex;
 		Scheduler g_scheduler;
 		std::function<void(const ID3D11ShaderResourceView*)> g_windowListener;
-		std::function<void(DemandSink&)> g_demandSource;
+		std::function<bool(DemandSink&)> g_demandSource;
 		std::function<void()> g_askDemand;
 
 		std::mutex g_retiredMutex;
@@ -794,7 +794,9 @@ namespace TextureStreaming
 			std::uint64_t outsideBytes = 0;  // device-local memory that is not ORG's allocator's: the swap chain, the driver
 			std::uint64_t otherBytes = 0;    // what is not windows, smoothed
 			const void* world = nullptr;     // the worldspace last seen, as an identity
-			std::uint32_t worldChangeTicks = 0;
+			std::uint32_t worldChangeTicks = 0;                           // left of the fast release, counted in ticks that had a scene to judge by
+			std::unordered_map<TextureId, std::uint32_t> releasedAtOnce;  // in this change of place, and down to what
+			std::uint64_t bytesAtOnce = 0;
 			std::uint64_t frameTicks = 0;  // GraphWindows::FrameTicks at the last tick
 			bool measured = false;
 			std::uint64_t reportedBytes = 0;  // the highest use a report was written for
@@ -921,19 +923,34 @@ namespace TextureStreaming
 		}
 
 		std::atomic<const void*> g_playerWorld{ nullptr };
+
 		void CheckWorld(Controller& a_controller)
 		{
 			const void* world = g_playerWorld.load(std::memory_order_relaxed);
 			if (world != a_controller.world) {
 				if (a_controller.world) {
 					a_controller.worldChangeTicks = kWorldChangeTicks;
+					a_controller.releasedAtOnce.clear();
+					a_controller.bytesAtOnce = 0;
 					g_worldChanges.fetch_add(1, std::memory_order_relaxed);
-					logger::info("[TextureStreaming] the worldspace changed: what is not wanted goes at once");
+					logger::info("[TextureStreaming] the worldspace changed: what the new scene does not want goes at once");
 				}
 				a_controller.world = world;
-			} else if (a_controller.worldChangeTicks) {
-				--a_controller.worldChangeTicks;
 			}
+		}
+
+		/** @brief After a tick that released at once. True when it was the last one. */
+		bool EndReleaseTick(Controller& a_controller)
+		{
+			if (--a_controller.worldChangeTicks)
+				return false;
+			const auto finer = std::ranges::count_if(a_controller.releasedAtOnce, [](const auto& a_released) {
+				const auto texture = Find(a_released.first);
+				return texture && texture->residentTop.load(std::memory_order_acquire) < a_released.second;
+			});
+			logger::info("[TextureStreaming] the change of place has settled: {} windows ({} MiB) released at once, {} of them loaded again", a_controller.releasedAtOnce.size(),
+				a_controller.bytesAtOnce >> 20, finer);
+			return true;
 		}
 
 		void WriteTextures(const std::filesystem::path& a_path, const std::vector<std::shared_ptr<Texture>>& a_textures)
@@ -1025,9 +1042,7 @@ namespace TextureStreaming
 		{
 			ZoneScopedN("CS.TextureStreaming.Tick");
 			DrainRetired();
-			const bool settling = a_controller.worldChangeTicks != 0;
 			CheckWorld(a_controller);
-			const bool settled = settling && a_controller.worldChangeTicks == 0;
 
 			std::vector<std::shared_ptr<Texture>> textures;
 			{
@@ -1040,7 +1055,7 @@ namespace TextureStreaming
 				// The report covers what is not streamed too.
 				std::uint64_t allowance = 0;
 				if (MeasureAllowance(a_controller, allowance))
-					ReportMemory(a_controller, textures, settled);
+					ReportMemory(a_controller, textures, false);
 				WriteDumps(textures);
 				return;
 			}
@@ -1059,15 +1074,18 @@ namespace TextureStreaming
 				texture->visibleFootprint = std::numeric_limits<float>::infinity();
 			}
 			Sink sink;
+			bool judged = false;
 			{
-				std::function<void(DemandSink&)> source;
+				std::function<bool(DemandSink&)> source;
 				{
 					std::shared_lock lock(g_hooksMutex);
 					source = g_demandSource;
 				}
 				if (source)
-					source(sink);
+					judged = source(sink);
 			}
+			// Without a scene, as in a load, nothing is wanted, also what the next place uses.
+			const bool releaseAtOnce = judged && a_controller.worldChangeTicks;
 			g_noted.store(sink.noted, std::memory_order_relaxed);
 
 			const auto hasWindow = [](const Texture& a_texture) {
@@ -1167,7 +1185,7 @@ namespace TextureStreaming
 				auto action = Policy::Decide(resident, wanted, t.pace);
 				if (force >= 0 && wanted != resident)
 					action = wanted < resident ? Policy::Action::Upgrade : Policy::Action::Downgrade;
-				if (a_controller.worldChangeTicks && wanted > resident)
+				if (releaseAtOnce && wanted > resident)
 					action = Policy::Action::Downgrade;
 				if (action == Policy::Action::Upgrade)
 					upgrades.push_back({ &t, wanted, resident - wanted, t.bytesFrom[wanted] - t.bytesFrom[resident], visible, visible || VisibleTop(t, pullback.visible) < resident });
@@ -1207,6 +1225,8 @@ namespace TextureStreaming
 				}
 				++releasesInFlight;
 				g_downgrades.fetch_add(1, std::memory_order_relaxed);
+				if (releaseAtOnce && a_controller.releasedAtOnce.insert_or_assign(candidate.texture->id, candidate.top).second)
+					a_controller.bytesAtOnce += candidate.bytes;
 				post(candidate);
 			}
 			if (committed > allowance) {
@@ -1260,6 +1280,7 @@ namespace TextureStreaming
 					PostUpgrade(*texture, upgrade.top);
 				}
 			}
+			const bool settled = releaseAtOnce && EndReleaseTick(a_controller);
 			if (bounded)
 				ReportMemory(a_controller, textures, settled);
 			WriteDumps(textures);
@@ -1314,7 +1335,7 @@ namespace TextureStreaming
 				if (!cell)
 					return RE::BSEventNotifyControl::kContinue;
 				const void* world = cell->IsInteriorCell() ? static_cast<const void*>(&interiors) : cell->GetRuntimeData().worldSpace;
-				// At once, with the bounds that are there: they are the old world's either way.
+				// In a load there is no scene yet. The tick notes the change, and the first one with the new scene begins to release.
 				if (world && g_playerWorld.exchange(world, std::memory_order_relaxed) != world && g_ticking.load(std::memory_order_relaxed))
 					(void)TickLane().Notify();
 				return RE::BSEventNotifyControl::kContinue;
@@ -1532,7 +1553,7 @@ namespace TextureStreaming
 		g_windowListener = std::move(a_listener);
 	}
 
-	void SetDemandSource(std::function<void(DemandSink&)> a_source, std::function<void()> a_ask)
+	void SetDemandSource(std::function<bool(DemandSink&)> a_source, std::function<void()> a_ask)
 	{
 		std::unique_lock lock(g_hooksMutex);
 		g_demandSource = std::move(a_source);

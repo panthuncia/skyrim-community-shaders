@@ -47,7 +47,8 @@ until 8 tries in a row have failed (`TextureStreaming::TriesAgain`). Meanwhile a
 
 One low-priority worker ticks four times a second, since memory use, waits, the rate limit and retries have no event to follow. Before a tick, the
 timer asks a frame for the objects' bounds, and the frame's answer runs the tick. While no frame runs, the next timer runs it with the last bounds.
-A change of worldspace (`WatchPlayerWorld`) runs a tick at once. The render thread publishes its cameras once a frame, as one value. All demand is a **footprint**: log2 of the UV distance that one screen pixel covers. It doesn't
+A change of worldspace (`WatchPlayerWorld`) runs a tick at once. For 32 ticks what the new scene does not want then goes without its wait. Ticks
+without a scene and its bounds, as in a load, release nothing that way and don't count. The render thread publishes its cameras once a frame, as one value. All demand is a **footprint**: log2 of the UV distance that one screen pixel covers. It doesn't
 depend on a texture's size, so one value serves all textures of a material.
 
 | Source                                  | What it gives                                                                                                                                                                                                 |
