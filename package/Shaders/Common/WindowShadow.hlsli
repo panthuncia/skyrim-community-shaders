@@ -49,8 +49,8 @@ namespace WindowShadow
 
 namespace WindowShadow
 {
-	// The graph's entry maps are R16_UNORM, one texel to 2x2 of the cascade's. A texel holds 12 bits of depth over 4 bits of
-	// coverage, so MAX blending keeps the furthest pane with its own coverage. Depth 0 is no pane.
+	// The graph's entry maps are R16_UNORM, one texel to one of the cascade's, or to 2x2 of a large cascade's. A texel holds
+	// 12 bits of depth over 4 bits of coverage, so MAX blending keeps the furthest pane with its own coverage. Depth 0 is no pane.
 	static const float EntryMax = 65535.0;
 	static const float DepthCodes = 4095.0;
 	// The first codes order the panes sunward of the cascade's near plane; the rest cover its depth range.
@@ -144,7 +144,7 @@ namespace WindowShadow
 			const float entry = entries.Load(int3(int2(floor(texel)), 0));
 			return Open(entry) && ReachesPane(positionLS.z, entry);
 		}
-		// Two texels a side span four of the cascade's, the footprint of the 3x3 filter its shadow gets.
+		// Bilinear: the cascade holds the panes' closed parts as well, so its shadow's own filter softens them too.
 		texel -= 0.5;
 		const int2 base = int2(floor(texel));
 		const float2 fraction = frac(texel);
