@@ -1,23 +1,16 @@
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
 #include "SceneRenderer/EngineAccess/HookSites.h"
-#include "Snapshot/EngineReads.h"
 #include "Utils/Zones.h"
 
 #include "EnginePorts/Skeleton/Skeleton.h"
-#include "EnginePorts/Tripwire/Tripwire.h"
 #include "Features/DrawcallLimitFix/Native/RenderDepth.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/FrameAnchors.h"
 #include "State.h"
-#include "Utils/Logging.h"
 #include "Utils/NativeHooks.h"
 #include "Utils/VersionedRelocation.h"
 
 #include <format>
-#include <string>
-#include <vector>
 
 namespace DCLF::Features::ShadowMask
 {

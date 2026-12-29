@@ -19,15 +19,12 @@
 
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/EngineCameras.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "Snapshot/ShadowCameras.h"
 
 #include <algorithm>
-#include <array>
 #include <cfloat>
 #include <cmath>
-#include <cstdint>
 #include <cstring>
 #include <limits>
 #include <xmmintrin.h>

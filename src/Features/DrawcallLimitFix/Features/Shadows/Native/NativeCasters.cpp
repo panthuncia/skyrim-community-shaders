@@ -15,7 +15,6 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
 
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/Native/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -23,15 +22,12 @@
 #include "SceneRenderer/Gpu/ShadowEvents.h"
 #include "SceneRenderer/Handoff/EntryOwnership.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
-#include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/IndirectDraws.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 #include "Snapshot/EngineReads.h"
-#include "State.h"
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdint>
 #include <utility>
 #include <vector>
 

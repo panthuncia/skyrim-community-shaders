@@ -1,9 +1,6 @@
 #include "Features/DrawcallLimitFix/Features/ShadowMask/ShadowMask.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <algorithm>
-#include <array>
-#include <string>
 
 namespace DCLF::Features::ShadowMask
 {

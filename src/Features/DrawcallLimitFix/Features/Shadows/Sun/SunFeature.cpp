@@ -1,6 +1,5 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/Sun.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Sun/SunViews.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include "Deferred.h"
 

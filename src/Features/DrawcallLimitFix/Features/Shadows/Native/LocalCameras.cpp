@@ -6,7 +6,6 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/ShadowEngineAddresses.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/EngineCameras.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/LightLimitFix.h"
 #include "Globals.h"
 #include "RenderGraph/Native/EngineAccess.h"
@@ -18,7 +17,6 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <cstring>
 
 namespace DCLF::Features::Shadows::Native

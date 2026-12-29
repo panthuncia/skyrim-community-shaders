@@ -1,4 +1,3 @@
-
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
@@ -8,18 +7,14 @@
 #include "Features/LightLimitFix/LocalShadowCandidates.h"
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
-#include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Settings/Switches.h"
-#include "Snapshot/ShadowCameras.h"
 
 #include "SceneRenderer/Scene/FrameView/FrameView.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "State.h"
 #include "Utils/Switches.h"
 
 #include <algorithm>

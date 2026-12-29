@@ -21,7 +21,6 @@
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/RemoteControl/GpuCounters.h"
 #include "RenderGraph/Backend.h"
 #include "RenderGraph/Fatal.h"
@@ -35,7 +34,6 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <span>
 #include <utility>

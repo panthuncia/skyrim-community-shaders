@@ -1,12 +1,9 @@
-
 #include "Features/DrawcallLimitFix/Features/LocalLights/LocalShadowLights.h"
 #include "Snapshot/EngineReads.h"
 
 #include "Features/DrawcallLimitFix/Features/LocalLights/LightSelection.h"
-#include "Features/DrawcallLimitFix/Features/LocalLights/LocalLights.h"
 #include "Features/DrawcallLimitFix/Features/LocalLights/NearestLights.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Native/RenderThread.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"

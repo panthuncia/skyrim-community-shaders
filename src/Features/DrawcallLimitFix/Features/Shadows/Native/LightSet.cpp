@@ -20,7 +20,6 @@
 #include "Snapshot/ShadowCameras.h"
 #include "Utils/Switches.h"
 
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Scene/FrameView/FrameView.h"

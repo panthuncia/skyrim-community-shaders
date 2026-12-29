@@ -9,7 +9,6 @@
 #include "Snapshot/EngineReads.h"
 
 #include "EnginePorts/Skeleton/SkeletonSites.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "RenderGraph/Frame/FrameDriver.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Handoff/ShadowViews.h"
@@ -22,7 +21,6 @@
 
 #include <array>
 #include <bit>
-#include <cstdint>
 #include <cstring>
 #include <string>
 #include <vector>

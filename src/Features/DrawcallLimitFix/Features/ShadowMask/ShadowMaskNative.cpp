@@ -12,7 +12,6 @@
 
 #include "EnginePorts/Pipeline/Descriptions.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 #include "RenderGraph/Frame/Variables.h"
 #include "RenderGraph/PublishedResources.h"
@@ -21,15 +20,12 @@
 #include "ShaderCache.h"
 #include "ShaderTools/LegacyGraphicsCompatibility.h"
 #include "Snapshot/FrameCamera.h"
-#include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/Logging.h"
 #include "Utils/Runtime.h"
-#include "Utils/Switches.h"
 
 #include <rhi_helpers.h>
 
-#include <array>
 #include <cstring>
 #include <format>
 
