@@ -47,7 +47,7 @@ namespace
 		return (a_state >> 8) * (1.f / 16777216.f);
 	}
 
-	/** @brief The thunder sounds playing. Game thread: the lightning runs render-side and posts its sound calls here. */
+	/** @brief Playing on the game thread, as the lightning runs render-side and posts its sound calls. */
 	std::vector<RE::BSSoundHandle>& ThunderSounds()
 	{
 		ThreadSide::ExpectGame("Physical Sky's thunder sounds");
@@ -127,7 +127,6 @@ float SkyLightning::Random()
 
 void SkyLightning::Cancel()
 {
-	// The sounds are the game thread's (engine audio). A stop is posted only after a thunder was asked to play.
 	if (std::exchange(thunderPlayed, false))
 		GameThread::Write(GameWrite::kThunderStop, &StopThunder);
 	thunder.clear();
@@ -179,7 +178,6 @@ void SkyLightning::QuerySource()
 {
 	if (!OwnsWeather() || pendingPhase != Phase::Query)
 		return;
-	// The cloud client dispatches the query, and ReadSource reads it back on a later frame.
 	if (VolumetricCloudsPasses::Get().QueueLightningQuery()) {
 		pendingPhase = Phase::Readback;
 		queryStart = time;
@@ -188,7 +186,7 @@ void SkyLightning::QuerySource()
 
 void SkyLightning::ReadSource(PhysicalSky& sky)
 {
-	// The candidates arrive through a replayable readback. None yet means the query is still in flight.
+	// None yet: the query is still in flight.
 	std::array<float4, kCandidates> found{};
 	if (VolumetricCloudsPasses::Get().TakeLightningCandidates(found))
 		SelectSource(sky, found.data());
@@ -222,8 +220,8 @@ void SkyLightning::SelectSource(PhysicalSky& sky, const float4* positions)
 
 void SkyLightning::RequestGroundPick(float bottomZ)
 {
-	// The ground is picked on the game thread (a Havok ray through the TES): the render side never calls into the world. The
-	// candidates are the ones BuildChannel draws from the event's seed, in the same order, so a replay picks the same ground.
+	// The render side never calls into the world, so the game thread picks the ground. The candidates are the ones BuildChannel
+	// draws from the event's seed, in the same order, so a replay picks the same ground.
 	GroundPickRequest request{ .generation = generation, .source = { pendingPositionRadius.x, pendingPositionRadius.y, pendingPositionRadius.z }, .bottomZ = bottomZ };
 	uint32_t state = pendingSeed;
 	for (auto& candidate : request.candidates) {
@@ -303,7 +301,7 @@ void SkyLightning::BuildChannel(float bottomZ)
 	ground = source;
 	ground.z = std::max(bottomZ, source.z - sourceHeight * 0.6f * units);
 	if (grounded) {
-		// The game thread's pick for this event (PromoteSource waits for it), drawing the same randoms as its candidates took.
+		// Skips the randoms that the pick's candidates took.
 		grounded = false;
 		if (const auto pick = groundPick.Load(); pick && pick->generation == generation) {
 			for (uint32_t attempt = 0; attempt < pick->attempts; ++attempt) {
@@ -389,7 +387,6 @@ void SkyLightning::StartFlash(const PhysicalSky& physicalSky)
 	thunder.push_back(sound);
 }
 
-/** @brief Whether the frame's masks and channels have their memory. Render thread. */
 static bool HasMemory()
 {
 	using namespace RenderGraph::Frame;
@@ -398,7 +395,7 @@ static bool HasMemory()
 
 void SkyLightning::CloudFrameComplete(bool historyValid)
 {
-	// Without its memory a mask keeps nothing, so no frame prepared a source yet.
+	// Without its memory a mask keeps nothing, so no frame prepared a source.
 	if (!HasMemory())
 		return;
 	if (HasSource())
@@ -437,17 +434,17 @@ void SkyLightning::Update(PhysicalSky& physicalSky, const std::string& currentWo
 	data.lightningControl = float4{ static_cast<float>(generation), 0.f, 0.f, overrideWeather ? 1.f : 0.f };
 	if (!available)
 		return;
-	// A seeded trigger draws the same source kind and channel in every run.
+	// A seeded trigger draws the same source and channel in every run.
 	if (const uint32_t seed = requestedSeed.exchange(0, std::memory_order_relaxed)) {
 		Trigger();
 		triggerSeed = seed;
 	}
 	previousTime = time;
-	// The game time the render moved by (PhysicalSky::Reset): 0 while paused.
+	// PhysicalSky::Reset's game time, 0 while paused.
 	if (const double elapsed = physicalSky.frameGameDelta; std::isfinite(elapsed))
 		time += std::clamp(elapsed, 0.0, 0.25);
 	color = settings.lightning.color;
-	// A loading screen can take the memory from under a source. It is prepared again, and a discharge is over.
+	// A loading screen can take the memory. The source is prepared again, and a discharge is over.
 	if (!HasMemory()) {
 		preparedFrames = pendingFrames = 0;
 		if (phase == Phase::Flashing) {
@@ -479,8 +476,7 @@ void SkyLightning::Update(PhysicalSky& physicalSky, const std::string& currentWo
 	if (time > previousTime && pendingPhase == Phase::Idle && time >= nextEvent &&
 		(phase == Phase::Idle || phase == Phase::Flashing) && remaining <= leadTime &&
 		(replay || (automatic && eventHazard + rate * leadTime >= targetHazard))) {
-		// A seeded trigger starts its event from the seed, whatever the frames and discharges before it drew. The generation seeds
-		// the GPU source query, so the event is generation 1, and an older ground pick must not match it.
+		// The generation seeds the GPU source query, so a seeded event is always generation 1. An older ground pick must not match it.
 		if (triggerSeed) {
 			generation = 0;
 			groundPick.Publish(nullptr);
@@ -512,12 +508,11 @@ void SkyLightning::Update(PhysicalSky& physicalSky, const std::string& currentWo
 			replay = false;
 		}
 	}
-	// Asked for once a source was found: in weather without one the queries go on, and need none of it.
+	// In weather without a source the queries go on and need no memory.
 	if (HasSource() || pendingPhase == Phase::Preparing)
 		RenderGraph::Frame::MemoryDemand::Want(RenderGraph::Frame::MemoryDemand::Use::Lightning);
 	for (auto& sound : thunder) {
 		if (!sound.played && time >= sound.time) {
-			// Engine audio is the game thread's: the play is posted to the main tick, after the frame's jobs.
 			GameThread::Write(GameWrite::kThunder, [descriptor = sound.descriptor, position = sound.position, volume = sound.volume] {
 				PlayThunder(descriptor, position, volume);
 			});

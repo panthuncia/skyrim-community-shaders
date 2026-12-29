@@ -32,7 +32,7 @@ void CloudPlacement::Bind(const LocalNdfManager& a_local, const CloudStormManage
 			set = {};
 	}
 	if (!a_adopted) {
-		// A revision on its way may still hold older maps, so nothing is dropped.
+		// A coming revision may still hold older maps, so nothing is dropped.
 		local = &a_local.Placement();
 		storms = &a_storms.Storms();
 		voxels = &a_voxels.Clouds();

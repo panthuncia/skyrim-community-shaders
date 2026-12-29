@@ -141,7 +141,7 @@ void VoxelCloudManager::TakeLoaded()
 	if (auto files = assetRead.Take()) {
 		assets = std::move(files->assets);
 		error = std::move(files->error);
-		// The volumes may have changed too. The old ones draw until the new ones are there.
+		// The volumes may have changed too. The old ones draw until then.
 		std::erase_if(resources, [this](const auto& item) { return !assets.contains(item.first); });
 		for (auto& [id, resource] : resources)
 			resource.attempted = false;
@@ -166,7 +166,6 @@ void VoxelCloudManager::TakeLoaded()
 			fail(volumes->error);
 		changed = true;
 	}
-	// The placements are set up again.
 	if (changed) {
 		key.clear();
 		lightingValid = false;
@@ -305,7 +304,7 @@ void VoxelCloudManager::Update(const SceneBlend& selection, const std::string& w
 	}
 	if (clouds.active.empty())
 		return;
-	// The lighting cache exists before the first cloud pass, which reads it as an input.
+	// Made before the first cloud pass, which reads it.
 	const UINT slices = clouds.Count() * 32u;
 	if (!lighting || lighting->Desc().ArraySize != slices) {
 		D3D11_TEXTURE2D_DESC desc{};
@@ -336,7 +335,7 @@ std::optional<std::array<uint32_t, 2>> VoxelCloudManager::PlanLighting(const Vox
 	}
 	const bool changed = geometry.size() != lightingGeometry.size() ||
 	                     std::memcmp(geometry.data(), lightingGeometry.data(), geometry.size() * sizeof(VoxelCloudData)) != 0;
-	// A new array size is a new lighting texture, whose contents are not valid yet.
+	// A new array size means a new texture.
 	const uint32_t slices = drawn.Count() * 32u;
 	if (plannedSlices != slices) {
 		plannedSlices = slices;

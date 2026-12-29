@@ -120,7 +120,7 @@ bool LocalNdfManager::Update(const NdfSettings& settings, TextureManager& textur
 			textures.EnsureLoaded(heightPath);
 		textures.EnsureLoaded(modelingPath);
 		textures.EnsureLoaded(maskPath, true);
-		// The cloud joins once its textures were read.
+		// The cloud joins once its textures are read.
 		if ((heightWeight > 0.f && textures.Waiting(heightPath)) || textures.Waiting(modelingPath) || textures.Waiting(maskPath))
 			continue;
 		const bool hasMask = !textures.Absent(maskPath);
@@ -196,7 +196,7 @@ bool LocalNdfManager::Update(const NdfSettings& settings, TextureManager& textur
 	}
 	using Input = CloudMaps::Input;
 	CloudMaps::Work work;
-	// Each layer writes its own slice through the whole-array views. The shader clears every texel it covers.
+	// Each layer writes its own slice, and the shader clears every texel it covers.
 	const auto add = [&](std::string a_step, const Parameters& a_data, const std::array<CloudTexture, 3>& a_sources, uint32_t a_slice) {
 		CloudMaps::Dispatch step{ .step = std::move(a_step),
 			.order = CloudMaps::kLocalOrder + static_cast<std::int32_t>(a_slice),

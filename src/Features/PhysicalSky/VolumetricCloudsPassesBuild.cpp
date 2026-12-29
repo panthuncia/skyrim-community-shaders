@@ -4,12 +4,12 @@
 
 namespace
 {
-	// After cs.physical-sky.cloud-maps (150), before cs.physical-sky (200), whose AP shadow and sky tail read the shadow volume.
+	// Between the cloud maps (150) and cs.physical-sky (200), whose AP shadow and sky tail read the shadow volume.
 	constexpr std::int32_t kCloudsOrder = 160;
 
 	namespace AnchorPasses = RenderGraph::AnchorPasses;
 
-	/** @brief What Impl::Make's steps share. The passes run in the order the steps add them. A step that takes main adds its outputs to it. */
+	/** @brief What Impl::Make's steps share. The passes run in the order the steps add them. */
 	struct CloudPassBuilder
 	{
 		using Impl = VolumetricCloudsPasses::Impl;
@@ -30,7 +30,7 @@ namespace
 		static Bind uavArray(const Resource& a_twin) { return Bind::UavArray(AnchorPasses::TextureOf(a_twin)); }
 		static Bind srvCube(const Resource& a_twin) { return Bind::SrvCube(AnchorPasses::TextureOf(a_twin)); }
 
-		// The push block: the shared handles, the table, the cloud constants, then the latches in Volumetrics.cs.hlsl's order.
+		// The shared handles, the table, the cloud constants, then the latches in Volumetrics.cs.hlsl's order.
 		static std::vector<Bind> push(CloudProgram a_program, std::uint32_t a_dispatchRect)
 		{
 			return { Bind::Shared(), ReadsConstantTable(a_program) ? Bind::ConstantTable() : Bind::Table(), Bind::Constants(kCloudOffset), Bind::Latch(a_dispatchRect), Bind::Latch(kAmbientOffset),
@@ -56,12 +56,11 @@ namespace
 			const auto& desc = a_source->Desc();
 			copy(std::move(a_name), a_source, a_target, a_entry, desc.Width, desc.Height, 1, desc.ArraySize);
 		}
-		// Between two screen targets, at the extent this key's revision binds. Their Desc() is still the adopted one's.
+		// At the extent this key's revision binds, as Desc() is still the adopted one's.
 		void copyScreen(std::string a_name, const Resource* a_source, const Resource* a_target, std::uint32_t a_entry)
 		{
 			copy(std::move(a_name), a_source, a_target, a_entry, a_clientKey.screen[0], a_clientKey.screen[1]);
 		}
-		// The same between two trace targets.
 		void copyTrace(std::string a_name, const Resource* a_source, const Resource* a_target, std::uint32_t a_entry)
 		{
 			copy(std::move(a_name), a_source, a_target, a_entry, TraceExtent(a_clientKey.screen[0]), TraceExtent(a_clientKey.screen[1]));
@@ -100,12 +99,10 @@ namespace
 
 		CloudTable BaseTable()
 		{
-			// The LUTs, the depth, the managers' maps, the voxel textures and the samplers.
 			CloudTable base(*impl.nulls);
 			base.Set(Slot::TexTransmittance, Bind::Published(PhysicalSkyPasses::kTransmittanceLutId));
 			base.Set(Slot::TexAerialPerspective, Bind::Published(PhysicalSkyPasses::kApLutId));
-			// The clouds are drawn at the Prepass anchor, when only the Z-prepass's depth is complete. Water and whatever else is drawn later
-			// does not end the march.
+			// At the Prepass anchor only the Z-prepass's depth is complete, so water does not end the march.
 			base.Set(Slot::TexDepth, Bind::Srv(FrameAnchors::EngineTexture(FrameAnchors::Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY))));
 			base.Set(Slot::TexCloudShapeNoise, srv(in.shapeNoise));
 			base.Set(Slot::TexCloudHeight, srv(in.ndfHeight));
@@ -132,7 +129,6 @@ namespace
 
 		void DeclareShadowVolume(const CloudTable& base)
 		{
-			// The shadow volume pass also binds the local NDF and storm maps.
 			CloudTable shadow = base;
 			SetPlacementMaps(shadow);
 			const std::array<std::pair<CloudProgram, std::uint32_t>, 7> variants{ { { CloudProgram::ShadowVoxel, kShadowVoxel },
@@ -141,7 +137,7 @@ namespace
 				{ CloudProgram::ShadowVolume, kShadowVolume } } };
 			for (const auto& [variant, entry] : variants)
 				dispatch(std::format("shadow-volume.{}", entry), variant, entry, shadow.With({ { Slot::RWShadowVolume, Bind::Uav(*f.texShadowVolumeRaw) } }));
-			// The last frame's filtered volume becomes the history the resample blends toward.
+			// The resample blends toward the last frame's filtered volume.
 			copy("shadow-volume.history", f.texShadowVolume, f.texShadowVolumeHistory, kShadowHistoryCopy, PhysicalSky::kShadowVolW, PhysicalSky::kShadowVolH,
 				PhysicalSky::kShadowVolD);
 			CloudTable resample = shadow;
@@ -174,7 +170,7 @@ namespace
 
 		void DeclareBounds(CloudTable& main)
 		{
-			// The middle layer's bounds, a mip chain (MidCloudBounds.cs.hlsl), when its weather map changes.
+			// The middle layer's bounds, a mip chain (MidCloudBounds.cs.hlsl).
 			builder.Add(AnchorPasses::Dispatch{ .name = "middle-bounds.0",
 				.program = impl.middleBounds.Get(),
 				.bindings = { srv(in.middleWeather), null, Bind::Uav(*f.texMiddleBounds, 0) },
@@ -184,14 +180,12 @@ namespace
 					.program = impl.middleBoundsReduce.Get(),
 					.bindings = { null, Bind::Srv(*f.texMiddleBounds, mip - 1), Bind::Uav(*f.texMiddleBounds, mip) },
 					.gate = kMiddleBounds + mip });
-			// Programs read them only while the layer is on, so they are in the table whenever the layer's maps are.
 			if (in.middleWeather)
 				main.Set(Slot::TexMiddleBounds, Bind::Srv(*f.texMiddleBounds));
 			dispatch("upper-sun-depth", CloudProgram::UpperSunDepth, kUpperSunDepth, main.With({ { Slot::RWUpperSunDepth, Bind::Uav(*f.texUpperSunDepth) } }));
 			if (in.middleWeather || in.cirrusWeather)
 				main.Set(Slot::TexUpperSunDepth, Bind::Srv(*f.texUpperSunDepth));
 
-			// The height bounds, when the weather changed or the history is new.
 			dispatch("height-bounds", CloudProgram::HeightBounds, kHeightBounds, main.With({ { Slot::RWCloudHeightTiles, Bind::Uav(*f.texCloudHeightBoundsTiles) } }));
 			CloudTable reduce = main;
 			reduce.Set(Slot::TexCloudHeightBounds, Bind::Srv(*f.texCloudHeightBoundsTiles));
@@ -204,7 +198,7 @@ namespace
 
 		void DeclareAmbientTransport(CloudTable& main)
 		{
-			// The ambient transport, one cascade a frame. The ping-pong sources and layouts are fixed targets refreshed by copies.
+			// One cascade a frame. Copies refresh the ping-pong sources and layouts, which are fixed targets.
 			for (std::uint32_t i = 0; i < 2; ++i)
 				builder.Add(AnchorPasses::ClearOf(std::format("ambient.reset{}", i), *f.texCloudAmbientLayout[i], {}, kAmbientReset));
 			dispatch("ambient.boundary", CloudProgram::AmbientBoundary, kAmbientBoundary, main.With({ { Slot::RWCloudAmbientBoundary, Bind::Uav(*f.texCloudAmbientBoundary) } }));
@@ -229,13 +223,11 @@ namespace
 				const auto shape = f.texCloudAmbientSource[i][1]->Desc();
 				copy(std::format("ambient.source{}", i), f.texCloudAmbientSource[i][1], f.texCloudAmbientSource[i][0], kAmbientSourceCopy + i, shape.Width, shape.Height, shape.Depth);
 			}
-			// The layout update reads only its own UAV.
 			copy2D("ambient.layout-in", f.texCloudAmbientLayout[0], f.texCloudAmbientLayout[1], kAmbientLayoutIn);
 			CloudTable layout = main;
 			layout.Set(Slot::TexCloudAmbientBoundary, null);
 			dispatch("ambient.layout", CloudProgram::AmbientLayout, kAmbientLayout, layout.With({ { Slot::RWCloudAmbientLayout, Bind::Uav(*f.texCloudAmbientLayout[1]) } }));
 			copy2D("ambient.layout-out", f.texCloudAmbientLayout[1], f.texCloudAmbientLayout[0], kAmbientLayoutOut);
-			// The view resolve and everything after it see the new sources, the layout and the boundary.
 			for (std::uint32_t i = 0; i < PhysicalSky::kCloudAmbientCascadeCount; ++i)
 				main.Set(sourceSlots[i], Bind::Srv(*f.texCloudAmbientSource[i][0]));
 			main.Set(Slot::TexCloudAmbientLayout, Bind::Srv(*f.texCloudAmbientLayout[0]));
@@ -251,7 +243,7 @@ namespace
 
 		void DeclareLightningQuery(const CloudTable& main)
 		{
-			// The lightning query: one group finds the candidates, and a copy reads them back with the run's stamp.
+			// One group finds the candidates.
 			dispatch("lightning.query", CloudProgram::LightningQuery, kLightningQuery, main.With({ { Slot::LightningCandidates, Bind::Uav(*impl.candidates) } }));
 			impl.readback->Bind(impl.latch, kStampOffset);
 			std::string why;
@@ -265,7 +257,6 @@ namespace
 	void
 	DeclareBoundary(CloudTable& main)
 	{
-		// The boundary raster, into the low-resolution boundary target.
 		builder.Add(AnchorPasses::Draw{ .name = "boundary",
 			.program = impl.boundary.Get(),
 			.bindings = { Bind::Shared(), srv(in.ndfHeight), srv(in.ndfModeling), Bind::Handle(impl.tileable.Index()), Bind::Latch(kBoundaryOffset) },
@@ -278,7 +269,7 @@ namespace
 
 	void DeclareMainView(const CloudTable& main)
 	{
-		// The main view, while the map menu is closed: the shadow volume, the AP shadow's inputs, the trace targets.
+		// Only while the map menu is closed.
 		CloudTable view = main;
 		view.Set(Slot::TexShadowVolume, Bind::Srv(*f.texShadowVolume));
 		CloudTable apView = view;
@@ -298,7 +289,7 @@ namespace
 		dispatch("main.storm", CloudProgram::MainView, kMainStorm, tiled.With(trace), kStormRectOffset);
 		dispatch("main.volcanic", CloudProgram::MainVolcanic, kMainVolcanic, tiled.With(trace), kStormRectOffset);
 		dispatch("main.single-volcanic", CloudProgram::MainSingleVolcanic, kMainSingleVolcanic, tiled.With(trace), kStormRectOffset);
-		// The voxel and upper views read the trace and write the second set of targets, which copies make the trace again.
+		// The voxel and upper views read the trace and write the second set, which copies make the trace again.
 		CloudTable second = view;
 		SetTrace(second);
 		CloudTable apSecond = apView;
@@ -315,8 +306,8 @@ namespace
 		dispatch("voxel-view", CloudProgram::VoxelView, kVoxelView, apSecond.With(outputs), kVoxelRectOffset);
 		dispatch("voxel-view.single", CloudProgram::VoxelViewSingle, kVoxelViewSingle, apSecond.With(outputs), kVoxelRectOffset);
 		copyBack("voxel-view", kVoxelCopy);
-		// The classification also writes the hidden tiles' pixels (the trace without the upper layers), so it
-		// has the second set of targets too. Without them, the copy back would carry unwritten texels into the trace.
+		// The classification also writes the hidden tiles' pixels (the trace without the upper layers) to the second set. Without them
+		// the copy back would carry unwritten texels into the trace.
 		dispatch("upper.tiles", CloudProgram::UpperTiles, kUpperTiles,
 			second.With({ { Slot::RWUpperTiles, Bind::Uav(*f.texUpperTiles) }, { Slot::RWTexTr, Bind::Uav(*f.texVoxelTraceTr) }, { Slot::RWTexLum, Bind::Uav(*f.texVoxelTraceLum) },
 				{ Slot::RWTexAux, Bind::Uav(*f.texVoxelTraceAux) }, { Slot::RWLightningMask, Bind::Uav(*f.texVoxelTraceLightning) }, { Slot::RWStormMotion, Bind::Uav(*f.texVoxelTraceMotion) } }));
@@ -329,7 +320,7 @@ namespace
 
 	void DeclareReprojectionAndFilter(const CloudTable& main)
 	{
-		// Each step once per slot of the histories: it writes one set of targets and reads the other, which the last run wrote.
+		// Once per slot of the histories: each step writes one set and reads the other.
 		struct Set
 		{
 			const GraphResources::Texture2D *tr, *lum, *aux, *lightning;
@@ -362,7 +353,6 @@ namespace
 			copyScreen(name("filter.copy-tr"), current.tr, f.texVolFilteredTr, kFilterCopy + slot);
 			copyScreen(name("filter.copy-lum"), current.lum, f.texVolFilteredLum, kFilterCopy + slot);
 			copyScreen(name("filter.copy-aux"), current.aux, f.texVolFilteredAux, kFilterCopy + slot);
-			// The map menu clears the main view's targets instead.
 			gatedClear(name("map-menu.tr"), current.tr, PhysicalSky::kClearTransmittance, kMapMenuClear + slot);
 			gatedClear(name("map-menu.lum"), current.lum, PhysicalSky::kClearLuminance, kMapMenuClear + slot);
 			gatedClear(name("map-menu.aux"), current.aux, PhysicalSky::kClearLuminance, kMapMenuClear + slot);
@@ -378,11 +368,10 @@ namespace
 
 	void DeclareCubemap(const CloudTable& main)
 	{
-		// The cubemap: the low layer trace, the upper layers, reprojection from the cube histories, the lightning reflection.
 		CloudTable cube = main;
 		cube.Set(Slot::TexCloudBoundary, null);
 		cube.Set(Slot::TexCloudHeightBoundsTiles, Bind::Srv(*f.texCloudHeightBoundsTiles));
-		// Every variant writes the low layer to the buffer, then the upper pass reads it and writes the trace targets.
+		// Every variant writes the low layer to the buffer, which the upper pass reads.
 		const auto trace = std::initializer_list<std::pair<Slot, Bind>>{ { Slot::RWTexCubeTr, uavArray(*f.texVolCubeTraceTr) },
 			{ Slot::RWTexCubeLum, uavArray(*f.texVolCubeTraceLum) }, { Slot::RWTexCubeAux, uavArray(*f.texVolCubeTraceAux) },
 			{ Slot::RWLightningCubeMask, uavArray(*f.texLightningCubeTrace) }, { Slot::RWCubeStormMotion, uavArray(*f.texVolCubeStormMotion) },
@@ -416,7 +405,6 @@ namespace
 
 	void DeclareHistories()
 	{
-		// The next frame's cube histories.
 		copy2D("history.cube-tr", f.texVolCubeTr, f.texVolCubeHistoryTr, kHistories);
 		copy2D("history.cube-lum", f.texVolCubeLum, f.texVolCubeHistoryLum, kHistories);
 		copy2D("history.cube-aux", f.texVolCubeAux, f.texVolCubeHistoryAux, kHistories);
@@ -437,7 +425,7 @@ bool VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const Clou
 	CloudTable base = passes.BaseTable();
 	passes.DeclareShadowVolume(base);
 
-	// The main view starts from the base again. It gets the local NDF and storm maps after the ambient SH, which reads none.
+	// It gets the local NDF and storm maps after the ambient SH, which reads none.
 	CloudTable main = base;
 	passes.DeclareAmbientSH(main);
 	passes.DeclareBounds(main);
@@ -469,7 +457,6 @@ bool VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const Clou
 	a_client.commit = [state = a_self](const FrameAnchors::Point&) { state->Commit(); };
 	a_client.executed = [state = a_self](const FrameAnchors::Point&) { state->Executed(); };
 	const auto& a_key = a_clientKey.observed;
-	// Every registration commits the same run, so the one the schedule holds keeps running until a newer one is adopted (by id).
 	logger::info("[ORG] Physical Sky clouds: a registration for the next revision ({}; {}x{}, shadow map {}, terrain heights {}, cloud layer {})", kCloudsClientId,
 		a_clientKey.screen[0], a_clientKey.screen[1], a_key.shadowMap ? "imported" : "none", a_key.terrain.empty() ? "none" : a_key.terrain,
 		a_key.cloudLayer.empty() ? "none" : a_key.cloudLayer);

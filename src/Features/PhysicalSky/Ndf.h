@@ -6,16 +6,12 @@
 #include "Utils/SceneBlend.h"
 #include "Utils/Serialize.h"
 
-/** @brief The lane Physical Sky reads its textures and instance files on. */
+/** @brief The lane that reads Physical Sky's textures and instance files. */
 Util::FileLane& PhysicalSkyFiles();
 
-/**
- * @brief The clouds' file textures by path. A worker reads and decodes them. The render side asks for them, takes the finished ones
- * in TakeLoaded, and counts revision up when one arrives.
- */
+/** @brief The clouds' file textures by path. A worker reads them, TakeLoaded takes them, and revision counts the arrivals. */
 struct TextureManager
 {
-	/** @brief What a worker made of one file. */
 	struct Loaded
 	{
 		winrt::com_ptr<ID3D11ShaderResourceView> view;
@@ -25,19 +21,18 @@ struct TextureManager
 	std::string name;
 	uint64_t revision = 0;
 	ankerl::unordered_dense::map<std::string, winrt::com_ptr<ID3D11ShaderResourceView>> texList;
-	/** @brief The finished loads. S_FALSE: an optional file that does not exist, or a texture the player removed. */
+	// S_FALSE: a missing optional file, or a texture the player removed.
 	ankerl::unordered_dense::map<std::string, HRESULT> loadResults;
 
-	/** @brief Reads the file, again if it was read before. The old texture stays until the new one is there. A missing optional file is no failure. */
+	/** @brief Reads the file, even if it was read before. The old texture stays until the new one is there. */
 	void LoadTexture(const std::filesystem::path& path, bool optional = false);
-	/** @brief Asks for the file once. */
 	void EnsureLoaded(const std::string& path, bool optional = false);
 	void Reload();
 	/** @brief Once a frame, before the textures are used. */
 	void TakeLoaded();
-	/** @brief The file's first read has not finished. */
+	/** @brief Whether the file's first read is still under way. */
 	bool Waiting(const std::string& path) const;
-	/** @brief The file is optional and does not exist. */
+	/** @brief Whether the file is optional and does not exist. */
 	bool Absent(const std::string& path) const;
 	static std::string Key(const std::filesystem::path& path);
 
@@ -65,7 +60,7 @@ struct TextureManager
 		Util::FileRead<Loaded> read;
 		bool optional = false;
 	};
-	ankerl::unordered_dense::map<std::string, Load> loads;  // the reads under way
+	ankerl::unordered_dense::map<std::string, Load> loads;  // under way
 };
 
 namespace nlohmann
@@ -108,8 +103,7 @@ struct NdfNoiseInput
 	bool operator==(const NdfNoiseInput&) const = default;
 };
 
-/// The parts of the noise inputs that decide the generated noise's shape (its texture, type, seed and frequencies), not its
-/// contrast, bias or response: a change here invalidates cloud history, a change of the rest only regenerates the noise.
+// What gives the generated noise its shape. A change invalidates cloud history. Contrast, bias and response only regenerate it.
 struct NdfNoiseTopology
 {
 	struct Input
@@ -273,7 +267,6 @@ struct NdfManager
 	static void DrawNdfNoise(NdfSettings& settings, TextureManager& textures);
 
 	bool UpdateNdf(const NdfSettings& settings, TextureManager& textures);
-	/** @brief The maps UpdateNdf last made, none before the first. */
 	NdfTextureSet GetNdf() const;
 
 	const std::array<CloudTexture, 4>& GetNoiseInputs() const { return noiseInputs; }
@@ -284,7 +277,7 @@ struct NdfManager
 	uint64_t GetWeatherNoiseRevision() const { return weatherNoiseRevision; }
 	float2 GetWeatherOffset() const { return generatedData.windOffset; }
 	float4 GetHeightAuxiliaryRange() const { return generatedData.heightAuxiliaryRange; }
-	/// Picks the component of the generated weather map that the preview texture holds.
+	/// Channel picker plus a preview of the generated weather map.
 	void DrawPreview();
 
 	static bool IsTextureNdf(ID3D11ShaderResourceView* srv, uint32_t channels);

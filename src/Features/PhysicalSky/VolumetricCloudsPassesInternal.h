@@ -1,9 +1,6 @@
 #pragma once
 
-// What VolumetricCloudsPasses.cpp and VolumetricCloudsPassesBuild.cpp share: the handle table, the latch layout,
-// the program and gate entry lists, the twins, the registration keys and the client state (Impl).
-// The pass declarations live in their own file because they are long; the rest of the client stays in
-// VolumetricCloudsPasses.cpp. Include this only from those two files.
+// Shared by VolumetricCloudsPasses.cpp and VolumetricCloudsPassesBuild.cpp only.
 
 #include "Features/PhysicalSky/VolumetricCloudsPasses.h"
 
@@ -53,7 +50,6 @@ namespace VolumetricCloudsPassesDetail
 {
 	inline constexpr const char* kCloudsClientId = "cs.physical-sky.clouds";
 
-	/** @brief The handle table's slots. */
 	namespace PhysSkyCloudSlot
 	{
 		enum Value : std::uint32_t
@@ -66,7 +62,7 @@ namespace VolumetricCloudsPassesDetail
 	}
 	using Slot = PhysSkyCloudSlot::Value;
 
-	// The latch: every per-frame value the cloud programs read, at fixed offsets (multiples of 16).
+	// The latch of the cloud programs' per-frame values. Offsets are multiples of 16.
 	inline constexpr std::uint32_t kMaxLatchStorms = 16;
 	inline constexpr std::uint32_t kMaxLatchWeights = 64;
 	// The voxel lighting array holds 32 slices per placement, so the largest texture array holds 64 placements.
@@ -74,7 +70,7 @@ namespace VolumetricCloudsPassesDetail
 	inline constexpr std::uint32_t kCloudOffset = 0;
 	inline constexpr std::uint32_t kStormRectOffset = kCloudOffset + sizeof(PhysicalSky::VolumetricCloudCB);
 	inline constexpr std::uint32_t kVoxelRectOffset = kStormRectOffset + 16;
-	// Never written, so it reads zeros: the rect of the passes that use none.
+	// Never written: the zero rect of the passes that use none.
 	inline constexpr std::uint32_t kZeroRectOffset = kVoxelRectOffset + 16;
 	inline constexpr std::uint32_t kAmbientOffset = kZeroRectOffset + 16;
 	inline constexpr std::uint32_t kVoxelUpdateOffset = kAmbientOffset + sizeof(PhysicalSky::CloudAmbientVolumeCB);
@@ -98,7 +94,7 @@ namespace VolumetricCloudsPassesDetail
 					  kSegmentsOffset % 16 == 0,
 		"latch regions start on 16-byte rows");
 
-	/** @brief The Volumetrics.cs.hlsl programs. CloudProgramDescs gives each its entry and defines. */
+	// The Volumetrics.cs.hlsl programs (CloudProgramDescs).
 	enum class CloudProgram : std::uint32_t
 	{
 		HeightBounds,
@@ -157,24 +153,21 @@ namespace VolumetricCloudsPassesDetail
 	};
 	inline constexpr auto kCloudProgramCount = static_cast<std::size_t>(CloudProgram::Count);
 
-	/**
-	 * @brief Whether a program reads its handle table as a constant buffer (CLOUD_CONSTANT_TABLE). The full-screen reprojection and filter are
-	 * faster with it on NVIDIA's D3D12 driver. The others keep the raw table, which CirrusDensity needs.
-	 */
+	// Programs that read the handle table as a constant buffer (CLOUD_CONSTANT_TABLE), which is faster for full-screen passes on
+	// NVIDIA's D3D12 driver. CirrusDensity needs the raw table.
 	constexpr bool ReadsConstantTable(CloudProgram a_program)
 	{
 		return a_program >= CloudProgram::Filter && a_program <= CloudProgram::ReprojectFast;
 	}
 
-	/** @brief The run gate's entries: every dispatch, draw, copy group and clear group a frame may take. */
+	// The run gate's entries, one for each dispatch, draw, copy group or clear group a frame may take.
 	enum CloudEntry : std::uint32_t
 	{
 		kNeutral,  // the neutral clears of a fresh start or of RequestNeutral
-		// The shadow volume pass.
 		kShadowVoxel,
 		kShadowColumns,
 		kShadowWeather,
-		// The same without the local weather code, while no local weather map is active.
+		// Without the local weather code, while no local weather map is active.
 		kShadowColumnsNoLocal,
 		kShadowWeatherNoLocal,
 		kShadowVolcanic,
@@ -185,7 +178,6 @@ namespace VolumetricCloudsPassesDetail
 		kShadowMeanWeather,
 		kShadowMeanVolcanic,
 		kShadowMean,
-		// The main view and cubemap pass.
 		kVoxelLighting,
 		kAmbientSH,
 		kAmbientReduce,
@@ -201,8 +193,8 @@ namespace VolumetricCloudsPassesDetail
 		kAmbientDensity,
 		kAmbientSweep,
 		kAmbientSweepFar,
-		kAmbientProject,                                                                // and one more per cascade
-		kAmbientSourceCopy = kAmbientProject + PhysicalSky::kCloudAmbientCascadeCount,  // the same
+		kAmbientProject,                                                                // one per cascade
+		kAmbientSourceCopy = kAmbientProject + PhysicalSky::kCloudAmbientCascadeCount,  // one per cascade
 		kAmbientLayoutIn = kAmbientSourceCopy + PhysicalSky::kCloudAmbientCascadeCount,
 		kAmbientLayout,
 		kAmbientLayoutOut,
@@ -224,7 +216,7 @@ namespace VolumetricCloudsPassesDetail
 		kUpperViewTiles,
 		kUpperView,
 		kUpperCopy,
-		// Two entries each, one per slot of the screen histories (FollowsHistory).
+		// Two entries each, one per slot of the screen histories.
 		kReproject,
 		kReprojectFast = kReproject + 2,
 		kFilter = kReprojectFast + 2,
@@ -243,49 +235,43 @@ namespace VolumetricCloudsPassesDetail
 		kEntryCount
 	};
 
-	/** @brief Whether an entry has one pass per slot of the screen histories: a run opens the slot it writes. */
 	constexpr bool FollowsHistory(std::uint32_t a_entry) { return a_entry >= kReproject && a_entry < kCubeVoxel; }
 
-	/** @brief The trace's extent for a render extent: one texel of four, rounded up. The half-resolution trace uses a part of it. */
+	// One trace texel per four render texels, rounded up. The half-resolution trace uses a part of it.
 	constexpr std::uint32_t TraceExtent(std::uint32_t a_render) { return (a_render + 3u) / 4u; }
 
-	/** @brief A full-resolution target. */
 	struct CloudScreenTarget
 	{
 		RenderGraph::Frame::DeclaredTexture2D twin;
 		bool lightning = false;  // exists around strikes only, so its versions say nothing about the clouds
 	};
 
-	/** @brief The cloud textures by name, kept for the session. The feature's members point at them. Render thread. */
+	// The cloud textures by name, kept for the session, as the feature's members point at them. Render thread.
 	struct CloudTwins
 	{
 		std::map<std::string, RenderGraph::Frame::DeclaredTexture2D> textures2D;
 		std::map<std::string, RenderGraph::Frame::DeclaredTexture3D> textures3D;
 		std::map<std::string, CloudScreenTarget> screens;
-		std::map<std::string, RenderGraph::Frame::DeclaredTexture2D> traces;  // the trace's targets (TraceExtent) and their tiles
-		std::uint64_t generation = 0;                                         // bumped by every new twin, which registers the client again
+		std::map<std::string, RenderGraph::Frame::DeclaredTexture2D> traces;  // sized by TraceExtent, and their tiles
+		std::uint64_t generation = 0;                                         // counts new twins, which register the client again
 	};
 
-	/** @brief The session's twins. One instance, defined in VolumetricCloudsPasses.cpp. Render thread. */
 	CloudTwins& Twins();
 
-	/** @brief What a registration is made from. A change registers the client again. */
+	// What a registration is made from. A change registers the client again.
 	struct CloudRegistrationKey
 	{
 		CloudInputs::Inputs inputs;
 		FrameAnchors::Texture shadowMap;  // null when the frame has no directional shadow map
-		std::string terrain;              // Terrain Shadows' published heights, empty for none
-		std::string cloudLayer;           // Cloud Shadows' last layer, published, empty for none
+		std::string terrain;              // Terrain Shadows' published heights, or empty
+		std::string cloudLayer;           // Cloud Shadows' last published layer, or empty
 		std::uint64_t twins = 0;
-		CloudMapSets mapSets;  // which placements the inputs' maps are for (CloudPlacement)
+		CloudMapSets mapSets;  // the placements the maps are for (CloudPlacement)
 
 		bool operator==(const CloudRegistrationKey&) const = default;
 	};
 
-	/**
-	* @brief What the last Stage found that is not a frame variable: the registration key without its shadow map, and
-	* the shadow map as an engine depth target or another view. The client's key imports the shadow map from it.
-	*/
+	// What the last Stage found. The client's key imports the shadow map from it.
 	struct CloudSeen
 	{
 		CloudRegistrationKey key;  // shadowMap left empty
@@ -293,7 +279,6 @@ namespace VolumetricCloudsPassesDetail
 
 		bool operator==(const CloudSeen&) const = default;
 
-		/** @brief The registration key, with the shadow map imported. The engine depth's slot never changes. */
 		CloudRegistrationKey Resolved() const
 		{
 			auto resolved = key;
@@ -302,9 +287,7 @@ namespace VolumetricCloudsPassesDetail
 		}
 	};
 
-	/**
-	* @brief What the last shadow volume march was made from. A change means the kept raw volume is for another place or direction.
-	*/
+	// What the raw shadow volume was marched from. A change means it is for another place or direction.
 	struct ShadowVolumeKey
 	{
 		std::int64_t cellX = INT64_MIN;  // CloudShadowVolume::GridCenter's cell: the camera snapped to whole voxels
@@ -313,12 +296,11 @@ namespace VolumetricCloudsPassesDetail
 		float bottom = 0.f;
 		float top = 0.f;
 		float range = 0.f;
-		std::uint32_t entry = UINT32_MAX;  // the march's gate entry, which names its program
+		std::uint32_t entry = UINT32_MAX;  // names the march's program
 
 		bool operator==(const ShadowVolumeKey&) const = default;
 	};
 
-	/** @brief The maps a registration binds for the voxel clouds' light: the cache, and the volumes it is computed from. */
 	struct VoxelLightingMaps
 	{
 		FrameAnchors::Texture lighting;
@@ -328,7 +310,7 @@ namespace VolumetricCloudsPassesDetail
 		bool operator==(const VoxelLightingMaps&) const = default;
 	};
 
-	/** @brief The client's key: what the last Stage found, and the screen targets' extent the copies bake in. */
+	// The screen extent is baked into the copies.
 	struct CloudClientKey
 	{
 		CloudRegistrationKey observed;
@@ -337,7 +319,7 @@ namespace VolumetricCloudsPassesDetail
 		bool operator==(const CloudClientKey&) const = default;
 	};
 
-	/** @brief The dimension the shaders declare a texture slot with (their ORG_HEADER_SRV lines). */
+	// The dimension each texture slot's ORG_HEADER_SRV line declares.
 	constexpr org::runtime::NullViewKind NullKindOf(Slot a_slot)
 	{
 		using enum org::runtime::NullViewKind;
@@ -386,10 +368,10 @@ namespace VolumetricCloudsPassesDetail
 		}
 	}
 
-	/** @brief The null descriptors' heap indices, by NullViewKind. */
+	// Heap indices by NullViewKind.
 	using CloudNulls = std::array<std::uint32_t, static_cast<std::size_t>(org::runtime::NullViewKind::TextureCube) + 1>;
 
-	/** @brief The handle table at one point of the passes: each slot's entry, or the null descriptor of the slot's dimension. */
+	// The handle table at one point of the passes. An unset slot holds the null descriptor of its dimension.
 	class CloudTable
 	{
 	public:
@@ -402,7 +384,7 @@ namespace VolumetricCloudsPassesDetail
 				Reset(static_cast<Slot>(i));
 		}
 
-		/** @brief Sets a slot's entry. The null texture (nulls' first) becomes the null of the slot's dimension. */
+		// The null texture (nulls' first) becomes the null of the slot's dimension.
 		void Set(Slot a_slot, Bind a_bind)
 		{
 			if (a_bind.kind == Bind::Kind::Handle && a_bind.value == nulls.front())
@@ -412,10 +394,7 @@ namespace VolumetricCloudsPassesDetail
 		}
 		void Reset(Slot a_slot) { entries[a_slot] = NullOf(a_slot); }
 
-		/**
-		* @brief The table for one dispatch writing a_outputs. A read of a resource the dispatch writes is left out: a pass cannot
-		* read what it writes.
-		*/
+		// The table for a dispatch that writes a_outputs. Slots that read a written resource are left out, as a pass cannot do both.
 		std::vector<Bind> With(std::initializer_list<std::pair<Slot, Bind>> a_outputs) const
 		{
 			std::vector<Bind> table(entries.begin(), entries.end());
@@ -443,12 +422,10 @@ namespace VolumetricCloudsPassesDetail
 	};
 }
 
-// Both including files use these names unqualified.
 using namespace VolumetricCloudsPassesDetail;
 
 struct VolumetricCloudsPasses::Impl
 {
-	// Queued at setup.
 	std::array<RenderGraph::Programs::Fixed<ComputeProgram>, kCloudProgramCount> programs;
 	RenderGraph::Programs::Fixed<ComputeProgram> middleBounds, middleBoundsReduce;
 	RenderGraph::Programs::Fixed<RasterProgram> boundary;
@@ -459,54 +436,50 @@ struct VolumetricCloudsPasses::Impl
 	std::unique_ptr<GraphResources::StructuredBuffer> candidates;
 	std::unique_ptr<GraphResources::StructuredBuffer> reflectionLower;  // the cube trace's low layer, read by the upper pass
 
-	// The null descriptors, for what a pass does not have: they read zero.
+	// For what a pass does not have: they read zero.
 	std::optional<CloudNulls> nulls;
 	std::array<std::shared_ptr<const void>, std::tuple_size_v<CloudNulls>> nullOwners;
-	// SampTr and SampSv, PhysicalSkyPasses'.
 	std::uint32_t samplerTr = PhysicalSkyPasses::kNoSampler, samplerSv = PhysicalSkyPasses::kNoSampler;
 	std::shared_ptr<const void> samplerTrOwner, samplerSvOwner;
 
-	// The declared client, and what its key adds: the inputs the last Stage found. A change is an event, and the next revision
-	// registers the client for it. Each registration keeps its key. While the adopted revision holds one (Adopted()), the frame
-	// renders the clouds.
+	// Clouds are drawn while the adopted revision holds a registration.
 	RenderGraph::Frame::DeclaredClientOf<const CloudClientKey> client;
 	RenderGraph::Frame::Observed<CloudSeen> observed{ "PhysicalSky.Clouds" };
 
-	// Render thread. Staged by Stage, taken by the next commit.
+	// Staged by Stage, taken by the next commit.
 	struct Pending
 	{
 		std::vector<std::byte> latch = std::vector<std::byte>(kLatchBytes);
 		std::vector<std::pair<std::uint32_t, std::array<std::uint32_t, 3>>> dispatches;
 		bool boundary = false;
 		bool query = false;
-		bool middleBounds = false, heightBounds = false;  // this run builds them
-		// The shadow volume march. Commit opens it every other run, or whenever the key changed or the history restarted.
+		bool middleBounds = false, heightBounds = false;
+		// Commit marches every other run, or when the key changed or the history restarted.
 		std::optional<std::pair<std::uint32_t, std::array<std::uint32_t, 3>>> shadowMarch;
 		ShadowVolumeKey shadowKey;
 		float3 shadowIncrement{};  // the march's step in voxels
 		bool shadowRebuild = false;
 	};
 	std::optional<Pending> pending;
-	std::uint64_t pendingFrame = UINT64_MAX;  // the render frame (FrameClock) Stage staged pending for
-	// The next commit opens the neutral clears (RequestNeutral, a declared reset). On at first: the plain textures are born zero,
-	// which is no neutral value for a transmittance.
+	std::uint64_t pendingFrame = UINT64_MAX;  // the FrameClock frame that staged pending
+	// The next commit clears the targets to neutral. New plain textures are zero, which is no neutral transmittance.
 	bool neutral = true;
-	bool neutralCommitted = false;  // a commit opened them, and its run has not executed yet
-	// The screen histories are two sets of targets. A run writes the current slot and reads the other, which the last run wrote.
+	bool neutralCommitted = false;  // committed, but not executed yet
+	// The screen histories are two sets: a run writes the current slot and reads the other.
 	std::uint32_t slot = 0;
-	bool slotCommitted = false;     // a commit wrote the current slot, and its run has not executed yet
-	std::uint32_t writtenSlot = 0;  // the slot the last commit wrote
-	// The screen targets' versions the last commit read, in Twins().screens' order. Its run's executed callback marks them written.
+	bool slotCommitted = false;     // committed, but not executed yet
+	std::uint32_t writtenSlot = 0;  // by the last commit
+	// The screen targets' versions the last commit read, in Twins().screens' order. Executed marks them written.
 	std::vector<const void*> committedScreens;
-	std::optional<std::uint32_t> queryStamp;  // the stamp of the run that last dispatched the lightning query
-	std::uint64_t middleCommits = 0;          // the middle weather map's updates committed when the bounds were last asked for
-	std::uint64_t ndfCommits = 0;             // the same for the NDF maps and the noise LUTs the height bounds read
+	std::optional<std::uint32_t> queryStamp;  // of the last lightning query
+	std::uint64_t middleCommits = 0;          // the middle weather map's commits when the bounds were last asked for
+	std::uint64_t ndfCommits = 0;             // the same for the NDF maps and the noise LUTs
 	RenderGraph::Frame::OneShot middleBoundsShot{ "the middle cloud bounds" };
 	RenderGraph::Frame::OneShot heightBoundsShot{ "the cloud height bounds" };
 	std::shared_ptr<const CloudClientKey> boundsRegistration;  // whose maps the bounds were last asked for
-	VoxelLightingMaps voxelLightingMaps;                       // what the adopted registration bound for the voxel lighting when PlanLighting last ran
+	VoxelLightingMaps voxelLightingMaps;                       // what the last PlanLighting saw bound
 	ShadowVolumeKey shadowKey;                                 // what the raw shadow volume was last marched from
-	float3 shadowIncrement{};                                  // and the step it marched with, from which the resample takes its sub-voxel offsets
+	float3 shadowIncrement{};                                  // and its step, from which the resample takes its sub-voxel offsets
 	bool shadowMarchedLastRun = false;
 
 	void Open(Pending& a_pending, std::uint32_t a_entry, std::uint32_t a_x, std::uint32_t a_y = 1, std::uint32_t a_z = 1)
@@ -520,7 +493,6 @@ struct VolumetricCloudsPasses::Impl
 		std::memcpy(a_pending.latch.data() + a_offset, &a_value, sizeof(T));
 	}
 
-	/** @brief Whether this frame staged work: a frame that did not stage leaves the clouds as they are. */
 	bool Active() const { return pending.has_value() && pendingFrame == RenderGraph::FrameClock::BeginFrame(); }
 
 	void Commit()
@@ -552,7 +524,6 @@ struct VolumetricCloudsPasses::Impl
 				shadowIncrement = frame.shadowIncrement;
 			}
 		}
-		// The bound screen versions this run writes. OutputsWritten reads them once it was submitted.
 		const auto& adopted = RenderGraph::Frame::Revision::Adopted();
 		committedScreens.clear();
 		for (const auto& [_, screen] : Twins().screens)
@@ -588,7 +559,7 @@ struct VolumetricCloudsPasses::Impl
 		committedScreens.clear();
 	}
 
-	/** @brief The null descriptors and PhysicalSkyPasses' samplers. False, logged, when a sampler is missing. */
+	// False, logged, when a sampler is missing.
 	bool MakeHandles()
 	{
 		if (!nulls) {
@@ -612,6 +583,6 @@ struct VolumetricCloudsPasses::Impl
 		return true;
 	}
 
-	/** @brief The client's registration for a key, when a revision starts. False, logged, when it cannot be made (fatal). */
+	// False, logged, when it cannot be made (fatal).
 	bool Make(const PhysicalSky& a_feature, const CloudClientKey& a_key, const std::shared_ptr<Impl>& a_self, FrameAnchors::ClientDesc& a_client);
 };

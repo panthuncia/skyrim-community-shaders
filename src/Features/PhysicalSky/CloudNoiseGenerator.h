@@ -37,7 +37,7 @@ class CloudNoiseGenerator
 {
 public:
 	void SetupResources();
-	/** @brief Submits the next slices of a tile the settings changed. @return True when Shape and Adjustment became a new, finished pair. */
+	/** @brief Submits the next slices of a changed tile. @return Whether Shape and Adjustment are a new, finished pair. */
 	bool Update(const CloudNoiseSettings& settings, ID3D11ShaderResourceView* adjustment);
 	void DrawSettings(CloudNoiseSettings& settings);
 	CloudTexture Shape() const { return shape; }

@@ -206,7 +206,7 @@ void CloudStormManager::Update(TextureManager& textures, const CloudTexture& pat
 		const auto patternPath = std::filesystem::path(kStormsDirectory) / id / "Pattern.dds";
 		if (!coreMaps) {
 			textures.EnsureLoaded(patternPath.string(), true);
-			// Its arrival counts the textures' revision up, which runs this again.
+			// Its arrival raises the textures' revision, which runs this again.
 			if (textures.Waiting(patternPath.string()))
 				continue;
 			if (!textures.Absent(patternPath.string())) {
@@ -275,7 +275,6 @@ void CloudStormManager::Update(TextureManager& textures, const CloudTexture& pat
 	}
 	using Input = CloudMaps::Input;
 	CloudMaps::Work work;
-	// Each instance writes its own slice through the whole-array views.
 	for (uint32_t i = 0; i < count; ++i) {
 		CloudMaps::Dispatch dispatch{ .step = std::format("storm.{}", i),
 			.order = CloudMaps::kStormOrder + static_cast<std::int32_t>(i),

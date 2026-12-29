@@ -14,11 +14,11 @@ namespace
 	constexpr const char* kVolumetricsShader = "PhysicalSky/Volumetrics.cs.hlsl";
 	constexpr const char* kMiddleBoundsShader = "PhysicalSky/MidCloudBounds.cs.hlsl";
 	constexpr const char* kBoundaryShader = "PhysicalSky/CloudBoundary.hlsl";
-	// Volumetrics.cs.hlsl's push block: the shared handles, the table, the cloud constants, then nine latches.
+	// The push blocks' words. Volumetrics.cs.hlsl: the shared handles, the table, the cloud constants, then nine latches.
 	constexpr std::uint32_t kCloudWords = 4 + 2 + 1 + 9 * 2;
-	// MidCloudBounds.cs.hlsl's: the weather map, the finer mip and the output mip.
+	// MidCloudBounds.cs.hlsl: the weather map, the finer mip and the output mip.
 	constexpr std::uint32_t kMiddleBoundsWords = 3;
-	// CloudBoundary.hlsl's: the shared handles, the NDF height and modeling maps, the sampler and the parameters' latch.
+	// CloudBoundary.hlsl: the shared handles, the NDF height and modeling maps, the sampler and the parameters' latch.
 	constexpr std::uint32_t kBoundaryWords = 4 + 1 + 1 + 1 + 2;
 
 	struct CloudProgramDesc
@@ -27,7 +27,7 @@ namespace
 		std::vector<const wchar_t*> defines;
 	};
 
-	/** @brief Each program's entry and defines, in CloudProgram's order. */
+	/** @brief In CloudProgram's order. */
 	const std::array<CloudProgramDesc, kCloudProgramCount>& CloudProgramDescs()
 	{
 		static const std::array<CloudProgramDesc, kCloudProgramCount> descs{ {
@@ -87,7 +87,7 @@ namespace
 		return descs;
 	}
 
-	/** @brief The screen targets' extent for a revision's values: the render size while the sky and its clouds are on, else one texel. */
+	/** @brief The render size while the sky and its clouds are on, else one texel. */
 	std::array<std::uint32_t, 2> CloudScreenExtent(const RenderGraph::Frame::Inputs& a_in)
 	{
 		const auto& settings = globals::features::physicalSky.settings;
@@ -112,7 +112,6 @@ VolumetricCloudsPasses::~VolumetricCloudsPasses() = default;
 
 namespace
 {
-	/** @brief a_desc with the usage every cloud texture has. A cubemap stays one. */
 	template <class Desc>
 	Desc CloudTextureDesc(Desc a_desc)
 	{
@@ -122,19 +121,18 @@ namespace
 		return a_desc;
 	}
 
-	/** @brief The options of a target born a_neutral. History: a later frame reads it. */
+	/** @brief A later frame reads the target, so it is History. */
 	GraphResources::Options CloudTargetOptions(const std::array<float, 4>& a_neutral)
 	{
 		using RenderGraph::Frame::Birth;
 		return { .lifetime = GraphResources::Lifetime::History, .birth = a_neutral == std::array<float, 4>{} ? Birth::Zero() : Birth::Value(a_neutral) };
 	}
 
-	/** @brief Publishes a new texture when it has an id, keeps it under its name, and registers the client again. */
+	/** @brief Keeps a new texture under its name, publishes it when it has an id, and registers the client again. */
 	template <class Store, class Declared, class... More>
 	auto* CloudKeep(Store& a_store, Declared a_declared, std::string_view a_publishedId, More... a_more)
 	{
 		const auto* texture = a_declared.Get();
-		// Published once, for the session. Readers follow the versions.
 		if (!a_publishedId.empty())
 			PublishedResources::Publish(a_publishedId, *texture);
 		const auto [_, added] = a_store.emplace(texture->Name(), typename Store::mapped_type{ std::move(a_declared), a_more... });
@@ -192,8 +190,7 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 		.vertexSource = kBoundaryShader,
 		.vertexEntry = L"vertexMain",
 		.constantWords = kBoundaryWords };
-	// MIN blending of every channel, no culling. The camera basis reverses the boundary mesh's winding, so the counter-clockwise
-	// face is in front.
+	// The camera basis reverses the boundary mesh's winding, so the counter-clockwise face is in front.
 	rhi::BlendAttachment minimum{ .enable = true,
 		.srcColor = rhi::BlendFactor::One,
 		.dstColor = rhi::BlendFactor::One,
@@ -209,17 +206,15 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 	next->readback = org::RunReadback::Create("PhysicalSky::LightningCandidates", { SkyLightning::kCandidates * static_cast<std::uint32_t>(sizeof(float4)) },
 		RenderGraph::FatalHandler(kName));
 	CD3D11_BUFFER_DESC candidates(SkyLightning::kCandidates * sizeof(float4), D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(float4));
-	// Written by the query and read back on later runs, so it keeps its contents.
+	// Read back on later runs.
 	next->candidates = std::make_unique<GraphResources::StructuredBuffer>(candidates, SkyLightning::kCandidates, "PhysicalSky::LightningCandidates",
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::History });
-	// Written by the cube trace and read by the upper pass right after it, so transient.
 	constexpr UINT kCubeTraceTexels = (PhysicalSky::kVolCubeSize / 4u) * (PhysicalSky::kVolCubeSize / 4u) * 6u;
 	CD3D11_BUFFER_DESC lower(kCubeTraceTexels * sizeof(PhysicalSky::CloudReflectionLayer), D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, sizeof(PhysicalSky::CloudReflectionLayer));
 	next->reflectionLower = std::make_unique<GraphResources::StructuredBuffer>(lower, kCubeTraceTexels, "PhysicalSky::CloudReflectionLower", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 	next->tileable = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearWrap);
 	if (!next->readback || !*next->candidates || !*next->reflectionLower || !next->tileable)
 		Fatal("the readback, candidates buffer, reflection buffer or tileable sampler could not be made");
-	// On the sky's and the clouds' toggles and the render size, with the inputs the last Stage found.
 	using namespace RenderGraph::Frame;
 	const auto& settings = a_feature.settings;
 	const std::weak_ptr<Impl> weak = next;
@@ -228,7 +223,7 @@ void VolumetricCloudsPasses::Setup(const PhysicalSky& a_feature)
 		[weak](const Inputs& a_in) -> std::optional<CloudClientKey> {
 			const auto state = weak.lock();
 			const auto& sky = globals::features::physicalSky.settings;
-			// Without their memory the screen targets are one texel: no client, so no pass imports them.
+			// Without their memory the screen targets have one texel.
 			if (!state || !a_in.Get(sky.enabled) || !a_in.Get(sky.enableVolumetricClouds) || !MemoryDemand::Has(a_in, MemoryDemand::Use::Clouds))
 				return std::nullopt;
 			const auto* seen = state->observed.Get(a_in);
@@ -251,14 +246,13 @@ void VolumetricCloudsPasses::RequestNeutral()
 	if (!impl)
 		return;
 	impl->neutral = true;
-	// A run committed before this request does not answer it, though it may be submitted after.
+	// A run committed before this request does not answer it.
 	impl->neutralCommitted = false;
 }
 
 bool VolumetricCloudsPasses::OutputsWritten()
 {
-	// Every screen target is born neutral. A run of the client wrote the bound versions once Written says so, and its first run
-	// cleared the plain textures (the shadow volume and its mean) to neutral.
+	// The first run also cleared the plain textures (the shadow volume and its mean) to neutral.
 	const auto& screens = Twins().screens;
 	if (screens.empty())
 		return false;
@@ -304,7 +298,6 @@ void VolumetricCloudsPasses::WantScreenTargets()
 
 void VolumetricCloudsPasses::FollowVersions(PhysicalSky& a_feature)
 {
-	// A screen target no run wrote yet holds a new version.
 	bool changed = false;
 	const auto& adopted = RenderGraph::Frame::Revision::Adopted();
 	for (const auto& [_, screen] : Twins().screens)
@@ -351,7 +344,7 @@ bool VolumetricCloudsPasses::TakeLightningCandidates(std::array<float4, SkyLight
 		return false;
 	std::uint32_t stamp = 0;
 	const auto bytes = impl->readback->Take(0, &stamp);
-	// A copy from a run before the query's holds an older query's candidates.
+	// A copy from before the query holds an older query's candidates.
 	if (bytes.size() < sizeof(a_out) || stamp < *impl->queryStamp)
 		return false;
 	std::memcpy(a_out.data(), bytes.data(), sizeof(a_out));
@@ -361,7 +354,7 @@ bool VolumetricCloudsPasses::TakeLightningCandidates(std::array<float4, SkyLight
 
 namespace
 {
-	/** @brief The AP shadow's inputs and what the key reads of them. Fills key and seen; returns the latch's light. */
+	/** @brief Fills in what the key reads of the AP shadow's inputs, and returns the latch's light. */
 	PhysicalSkyPasses::ShadowLatch CloudObserveShadowInputs(VolumetricCloudsPasses::Impl& state, CloudRegistrationKey& key, CloudSeen& seen)
 	{
 		PhysicalSkyPasses::ShadowLatch light{};
@@ -382,7 +375,7 @@ namespace
 		return light;
 	}
 
-	/** @brief What Stage's steps share once the frame stages work: the client state, the frame's pending work and its values. */
+	/** @brief What Stage's steps share once the frame stages work. */
 	struct CloudFrameStager
 	{
 		using Impl = VolumetricCloudsPasses::Impl;
@@ -398,7 +391,6 @@ namespace
 
 		void PutLatch(const PhysicalSkyPasses::ShadowLatch& light)
 		{
-			// The latch's per-frame values.
 			auto cloud = c;
 			if (cloud.stormCount > kMaxLatchStorms || cloud.voxelCount > kMaxLatchVoxels || cloud.localNdfAltitude.w > float(kMaxLatchWeights)) {
 				static bool logged = false;
@@ -451,7 +443,6 @@ namespace
 				constexpr std::uint32_t columnsPerGroup = W / D;
 				groups = { W / columnsPerGroup, H, 1u };
 			}
-			// Commit opens the march at half rate. A new place, direction, range or variant marches at once.
 			const float cellSize = shadowRangeGu / W;  // Mirrors CloudShadowVolume::GridCenter (W == H)
 			static_assert(W == H);
 			frame.shadowMarch.emplace(entry, groups);
@@ -475,11 +466,10 @@ namespace
 
 		bool StageVoxelLightingAndSH()
 		{
-			// The main view and cubemap pass.
-			// The lighting cache is built only into the target the adopted registration binds. A registration without it (the cache is
-			// made with the placements, a revision before the graph registers it) or with an older one leaves the cache to build again.
+			// The lighting cache is built only into the target that the adopted registration binds. A registration made before the cache, or
+			// with an older one, leaves it to be built again.
 			const auto adoptedKey = state.client.Adopted();
-			// The volumes count too: a reload or another asset in a slot can bring new ones for the same cache and placements.
+			// A reload or another asset in a slot can bring new volumes for the same cache and placements.
 			VoxelLightingMaps maps;
 			if (adoptedKey) {
 				const auto& inputs = adoptedKey->observed.inputs;
@@ -504,13 +494,12 @@ namespace
 
 		void StageBounds()
 		{
-			// A newly adopted registration can bind other maps or another adjustment LUT, which the bounds do not describe yet.
+			// The bounds do not describe a newly adopted registration's maps yet.
 			if (const auto registration = state.client.Adopted(); registration != state.boundsRegistration) {
 				state.boundsRegistration = registration;
 				f.middleBoundsDirty = f.cloudHeightBoundsDirty = true;
 			}
-			// The middle weather map is made on the graph, maybe frames after the manager's update. Its bounds are built again in the
-			// run after each committed update, so they never keep a map the update had not written yet.
+			// The middle weather map can be made frames after the manager's update, so its bounds follow each committed update.
 			if (const auto middleCommits = CloudMaps::Get().Committed("middle"); middleCommits != state.middleCommits) {
 				state.middleCommits = middleCommits;
 				f.middleBoundsDirty = true;
@@ -527,7 +516,7 @@ namespace
 			}
 			if (c.middleLayer.z > 0.f || a_frame.renderCirrus)
 				state.Open(frame, kUpperSunDepth, 32, 32);
-			// The height bounds read the NDF maps and the noise LUTs, which the graph also makes frames after their updates.
+			// The same for the NDF maps and the noise LUTs, which the height bounds read.
 			if (const auto& maps = CloudMaps::Get(); maps.Committed("ndf") + maps.Committed("noise") != state.ndfCommits) {
 				state.ndfCommits = maps.Committed("ndf") + maps.Committed("noise");
 				f.cloudHeightBoundsDirty = true;
@@ -612,7 +601,7 @@ namespace
 				Impl::Put(frame, kStormRectOffset, stormRect);
 				if (stormVisible)
 					state.Open(frame, kStormTiles, (lowW + 63u) / 64u, (lowH + 63u) / 64u);
-				// Ordinary pixels keep the storm-free shader; with a storm in view it skips the storm's tiles.
+				// With a storm in view the storm-free shader skips the storm's tiles.
 				const bool weather = c.localNdfAltitude.z <= 0.f;
 				const std::uint32_t ordinary = weather ? (stormVisible ? kMainWeatherTiles : kMainWeather) : (stormVisible ? kMainWithoutStormTiles : kMainWithoutStorm);
 				state.Open(frame, ordinary, (lowW + 7u) / 8u, (lowH + 3u) / 4u);
@@ -685,7 +674,7 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 	state.pending.reset();
 	CloudRegistrationKey key;
 	CloudSeen seen;
-	// Without the frame's inputs (new maps may not be on the graph yet) the adopted registration goes on with its own.
+	// Without the frame's inputs the adopted registration goes on with its own.
 	const bool gathered = CloudInputs::Gather(f, key.inputs);
 
 	const PhysicalSkyPasses::ShadowLatch light = CloudObserveShadowInputs(state, key, seen);
@@ -693,11 +682,10 @@ void VolumetricCloudsPasses::Stage(PhysicalSky& a_feature, const Frame& a_frame)
 		key.twins = Twins().generation;
 		key.mapSets = { f.localNdfManager.MapSet(), f.cloudStormManager.MapSet(), f.voxelCloudManager.MapSet() };
 		f.cloudPlacement.Keep(f.localNdfManager, f.cloudStormManager, f.voxelCloudManager, key.mapSets);
-		// What the client reads is not a revision variable, so a change is an event: the next revision registers it again.
 		seen.key = std::move(key);
 		state.observed.Observe(seen);
 	}
-	// Until the adopted revision holds a registration the clouds render nothing, and the targets keep their neutral clears.
+	// Until then the targets keep their neutral clears.
 	if (!state.client.Adopted())
 		return;
 
