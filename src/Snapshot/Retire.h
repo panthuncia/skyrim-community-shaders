@@ -112,14 +112,6 @@ namespace Snapshot
 
 		/** @brief For the snapshot log: what is alive, and each lane's counts since the last line. */
 		std::string TakeStatsLine();
-
-		struct LiveCount
-		{
-			LiveCount();
-			LiveCount(const LiveCount&);
-			LiveCount& operator=(const LiveCount&) { return *this; }
-			~LiveCount();
-		};
 	}
 
 	/**

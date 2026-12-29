@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Snapshot/Events.h"
+#include "Snapshot/Holders.h"
 #include "Snapshot/Retire.h"
 #include "Snapshot/Ticks.h"
 
@@ -186,7 +187,7 @@ namespace Snapshot
 		std::shared_ptr<const Simulation::Publication::Step> sim;  // the newest simulation step
 		std::chrono::steady_clock::time_point published{};
 		Events events{};
-		Retire::LiveCount live;  // for the leak check
+		Holders::Live<FrameSnapshot> live;  // the Retire.Snapshots row
 
 		/** @brief Null when its feature captured none. */
 		template <FeatureBlock T>

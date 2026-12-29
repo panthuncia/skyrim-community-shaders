@@ -101,8 +101,7 @@ namespace Snapshot
 
 		LaneState& LaneOf(Retire::Lane a_lane) { return Lanes()[static_cast<std::size_t>(a_lane)]; }
 
-		std::atomic<std::int64_t> g_snapshots{ 0 };
-		std::atomic<std::int64_t> g_engineRefs{ 0 };
+		std::atomic<std::uint64_t> g_engineRefs{ 0 };
 
 		/** @brief What waits for the GPU after the lane's last drain. */
 		::Snapshot::Holders::Count LaneCount(Retire::Lane a_lane)
@@ -117,8 +116,8 @@ namespace Snapshot
 			H::Register({ .name = "Retire.EngineLane", .bound = H::Bound::Frame, .side = H::Side::Game, .count = [] { return LaneCount(Retire::Lane::Engine); }, .watch = true, .holds = "an engine reference or owner waiting for its frame's GPU work and the main thread" });
 			H::Register({ .name = "Retire.FrameLane", .bound = H::Bound::Frame, .side = H::Side::Game, .count = [] { return LaneCount(Retire::Lane::Frame); }, .watch = true, .holds = "a frame's holder (snapshot, ticket, publication) waiting for its frame's GPU work" });
 			H::Register({ .name = "Retire.RenderLane", .bound = H::Bound::Frame, .side = H::Side::Render, .count = [] { return LaneCount(Retire::Lane::Render); }, .watch = true, .holds = "render-side state (UI streams, upload textures) waiting for its frame's GPU work" });
-			H::Register({ .name = "Retire.Snapshots", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] { return H::Count{ .items = static_cast<std::uint64_t>(std::max<std::int64_t>(0, g_snapshots.load(std::memory_order_relaxed))) }; }, .holds = "a live frame snapshot" });
-			H::Register({ .name = "Retire.EngineRefs", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] { return H::Count{ .items = static_cast<std::uint64_t>(std::max<std::int64_t>(0, g_engineRefs.load(std::memory_order_relaxed))) }; }, .holds = "an engine reference a snapshot block holds (EngineRef)" });
+			H::Register({ .name = "Retire.Snapshots", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] { return H::Count{ .items = H::Live<FrameSnapshot>::Alive() }; }, .holds = "a live frame snapshot" });
+			H::Register({ .name = "Retire.EngineRefs", .bound = H::Bound::Frame, .side = H::Side::Any, .count = [] { return H::Count{ .items = g_engineRefs.load(std::memory_order_relaxed) }; }, .holds = "an engine reference a snapshot block holds (EngineRef)" });
 			return true;
 		}();
 
@@ -450,22 +449,7 @@ namespace Snapshot
 			};
 			const auto handed = g_handed.exchange(0), last = g_last.exchange(0);
 			return fmt::format("[Snapshot] lifetimes: {} snapshots alive, {} engine references held; a worker let go of {}, {} more were the last; engine lane {}; frame lane {}; render lane {}",
-				g_snapshots.load(), g_engineRefs.load(), handed - last, last, lane(Lane::Engine), lane(Lane::Frame), lane(Lane::Render));
-		}
-
-		LiveCount::LiveCount()
-		{
-			g_snapshots.fetch_add(1, std::memory_order_relaxed);
-		}
-
-		LiveCount::LiveCount(const LiveCount&)
-		{
-			g_snapshots.fetch_add(1, std::memory_order_relaxed);
-		}
-
-		LiveCount::~LiveCount()
-		{
-			g_snapshots.fetch_sub(1, std::memory_order_relaxed);
+				Holders::Live<FrameSnapshot>::Alive(), g_engineRefs.load(), handed - last, last, lane(Lane::Engine), lane(Lane::Frame), lane(Lane::Render));
 		}
 	}
 
