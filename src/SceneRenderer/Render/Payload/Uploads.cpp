@@ -415,13 +415,8 @@ namespace SceneRenderer
 				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 				continue;
 			}
-			if (texture &&
-				Extensions::FrameTextureIndex(Extensions::GraphTextureReader::Colour, t, *texture, view, graphIndex)) {
-				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
-				a_frameTextures[t] = graphIndex;
-				continue;
-			}
-			if (t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(Extensions::GraphTextureReader::Colour, t, graphIndex)) {
+			if ((texture && Extensions::FrameTextureIndex(Extensions::GraphTextureReader::Colour, t, *texture, view, graphIndex)) ||
+				(t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(Extensions::GraphTextureReader::Colour, t, graphIndex))) {
 				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 				a_frameTextures[t] = graphIndex;
 				continue;

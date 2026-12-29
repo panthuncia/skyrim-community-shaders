@@ -256,25 +256,18 @@ namespace SceneRenderer
 				// The faces read their own published ids, never the main view's texture.
 				if (texture && texture->FacesOwnIds()) {
 					std::uint32_t own = 0;
-					if (Extensions::DeclaredTextureIndex(Extensions::GraphTextureReader::Faces, t, texture->name, texture->facesGraphResources, own)) {
-						HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
-						a_state.frameTextures[t] = own;
-					} else {
-						a_state.frameTextures[t] = HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
-					}
+					const bool declared = Extensions::DeclaredTextureIndex(Extensions::GraphTextureReader::Faces, t, texture->name, texture->facesGraphResources, own);
+					const std::uint32_t null = HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
+					a_state.frameTextures[t] = declared ? own : null;
 					continue;
 				}
 				// The faces' graphs do not declare another view's registration.
 				auto* const view = texture && texture->view ? static_cast<ID3D11ShaderResourceView*>(texture->view()) : nullptr;
 				std::uint32_t graphIndex = 0;
 				const auto reader = Extensions::GraphTextureReader::Faces;
-				if (texture && texture->faces && Extensions::FrameTextureIndex(reader, t, *texture, view, graphIndex)) {
+				if ((texture && texture->faces && Extensions::FrameTextureIndex(reader, t, *texture, view, graphIndex)) ||
+					(t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(reader, t, graphIndex))) {
 					// The graph owns the texture, so there is no import to hold.
-					HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
-					a_state.frameTextures[t] = graphIndex;
-					continue;
-				}
-				if (t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(reader, t, graphIndex)) {
 					HoldFrameTexture(a_state.frameTextureViews[t], a_state.frameTextureBindings[t], nullptr, t, a_owners);
 					a_state.frameTextures[t] = graphIndex;
 					continue;
