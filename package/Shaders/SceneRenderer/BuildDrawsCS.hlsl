@@ -600,6 +600,19 @@ bool PlainBucketOf(uint a_section, uint a_set, out uint a_bucket, out uint2 a_ra
 	return true;
 }
 
+// Takes the next slot of a plain bucket. False when the bucket is full, counted at a_lost.
+bool TakePlainSlot(uint a_countWord, uint a_capacity, uint a_lost, out uint a_slot)
+{
+	RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
+	plainCounts.InterlockedAdd(a_countWord * 4, 1, a_slot);
+	if (a_slot < a_capacity)
+		return true;
+	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
+	uint scratch;
+	count.InterlockedAdd(a_lost, 1, scratch);
+	return false;
+}
+
 static const uint kInputStride = 64;           // Mirrors sizeof(DrawInput)
 static const uint kGeometryStride = 48;        // Mirrors sizeof(GeometryDraw)
 static const uint kNoNextRange = 0xFFFFFFFFu;  // Mirrors kNoNextRange
@@ -701,24 +714,33 @@ uint2 AddressOf(uint a_lo, uint a_hi, uint a_offset)
 	return uint2(lo, a_hi + (lo < a_lo ? 1 : 0));
 }
 
+// The part of a DrawSequence that the pulled vertex stage reads.
+void StoreCasterRow(RWByteAddressBuffer a_rows, uint a_row, uint a_technique, uint4 a_rowWords, uint a_objectWord, uint4 a_vertexBuffer, uint4 a_streamBuffer)
+{
+	const uint base = a_row * kSequenceStride;
+	a_rows.Store(base + 0, a_technique);
+	a_rows.Store4(base + 4, a_rowWords);
+	a_rows.Store(base + 20, a_objectWord);
+	a_rows.Store4(base + 24, a_vertexBuffer);
+	a_rows.Store4(base + 40, a_streamBuffer);
+}
+
 // A plain indexed draw from the index pool, with the bucket slot as first instance.
 void StoreShadowSequence(RWByteAddressBuffer sequences, uint slot, uint instance, uint4 rows, uint objectIndex, uint4 vertexBuffer,
-	uint4 streamBuffer, uint4 indexBuffer, uint indexCount, uint firstIndex, uint a_poolFirst)
+	uint4 streamBuffer, uint4 indexBuffer, uint indexCount, uint firstIndex, uint a_geometry)
 {
 	const uint base = slot * kSequenceStride;
-	const bool pooled = a_poolFirst != 0xFFFFFFFFu;
-	sequences.Store(base + 0, 0);
-	sequences.Store4(base + 4, rows);
-	sequences.Store(base + 20, objectIndex);
-	sequences.Store4(base + 24, vertexBuffer);
-	sequences.Store4(base + 40, streamBuffer);
+	ByteAddressBuffer poolFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
+	const uint poolFirst = poolFirsts.Load(a_geometry * 4);
+	const bool pooled = poolFirst != 0xFFFFFFFFu;
+	StoreCasterRow(sequences, slot, 0, rows, objectIndex, vertexBuffer, streamBuffer);
 	// Unread in a shadow view, whose layout maps only the material row and object word.
 	sequences.Store(base + 56, 0);  // the pad
 	sequences.Store4(base + 60, uint4(AddressOf(rows.x, rows.y, kPipelineRowTechniquePS), AddressOf(rows.x, rows.y, kPipelineRowGeometryVS)));
 	sequences.Store4(base + 76, uint4(AddressOf(rows.x, rows.y, kPipelineRowGeometryPS), AddressOf(rows.x, rows.y, kPipelineRowPermutation)));
 	sequences.Store2(base + 92, AddressOf(rows.z, rows.w, kMaterialRowPS));
 	sequences.Store4(base + 100, uint4(indexBuffer.xyz, kIndexFormatR16));
-	sequences.Store4(base + kSequenceDrawOffset, uint4(pooled ? indexCount : 0, 1, pooled ? a_poolFirst + firstIndex : 0, 0));
+	sequences.Store4(base + kSequenceDrawOffset, uint4(pooled ? indexCount : 0, 1, pooled ? poolFirst + firstIndex : 0, 0));
 	sequences.Store(base + kSequenceFirstInstance, instance);
 #if defined(DCLF_BOUND_ROWS)
 	// The colour draws' command signature binds the rows from the addresses before the draw's arguments (DrawPipelines.h,
@@ -734,22 +756,14 @@ void StoreShadowSequence(RWByteAddressBuffer sequences, uint slot, uint instance
 // vertex stage reads a DrawSequence. The first word is D3D12's draw push word, since SV_InstanceID does not count the first instance.
 static const uint kShadowDrawStride = 24;  // Mirrors kShadowDrawBytes
 
-void StoreCasterRow(RWByteAddressBuffer a_rows, uint a_row, uint a_technique, uint4 a_rowWords, uint a_objectWord, uint4 a_vertexBuffer, uint4 a_streamBuffer)
+void StoreShadowDraw(RWByteAddressBuffer a_draws, uint a_slot, uint a_row, uint a_indexCount, uint a_firstIndex, uint a_geometry)
 {
-	const uint base = a_row * kSequenceStride;
-	a_rows.Store(base + 0, a_technique);
-	a_rows.Store4(base + 4, a_rowWords);
-	a_rows.Store(base + 20, a_objectWord);
-	a_rows.Store4(base + 24, a_vertexBuffer);
-	a_rows.Store4(base + 40, a_streamBuffer);
-}
-
-void StoreShadowDraw(RWByteAddressBuffer a_draws, uint a_slot, uint a_row, uint a_indexCount, uint a_firstIndex, uint a_poolFirst)
-{
-	const bool pooled = a_poolFirst != 0xFFFFFFFFu;
+	ByteAddressBuffer poolFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
+	const uint poolFirst = poolFirsts.Load(a_geometry * 4);
+	const bool pooled = poolFirst != 0xFFFFFFFFu;
 	const uint base = a_slot * kShadowDrawStride;
 	a_draws.Store(base, a_row);
-	a_draws.Store4(base + 4, uint4(pooled ? a_indexCount : 0, 1, pooled ? a_poolFirst + a_firstIndex : 0, 0));
+	a_draws.Store4(base + 4, uint4(pooled ? a_indexCount : 0, 1, pooled ? poolFirst + a_firstIndex : 0, 0));
 	a_draws.Store(base + 20, a_row);
 }
 
@@ -790,15 +804,11 @@ void AppendDeferred(uint a_set, uint4 a_rows, uint a_objectWord, uint a_geometry
 {
 	ByteAddressBuffer geometries = ResourceDescriptorHeap[GeometriesBuffer];
 	RWByteAddressBuffer sequences = ResourceDescriptorHeap[SequencesIndex];
-	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
-	RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
-	ByteAddressBuffer poolFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 	const bool chain = (a_ranges & kRangeChain) != 0;
 	// The cap keeps a stale or cyclic chain from walking 16383 links.
 	const uint links = chain ? min(a_ranges & kRangeChainCount, 1024u) : 1u;
 	const bool streamed = a_streamIndex != kNoStream;
 	const uint4 streamBuffer = streamed ? geometries.Load4(a_streamIndex * kGeometryStride) : uint4(0, 0, 0, 0);
-	uint scratch;
 	bool any = false;
 	[loop] for (uint r = 0; r < kDeferredRanges; ++r)
 	{
@@ -812,22 +822,22 @@ void AppendDeferred(uint a_set, uint4 a_rows, uint a_objectWord, uint a_geometry
 		{
 			const uint geometryOffset = geometry * kGeometryStride;
 			uint taken;
-			plainCounts.InterlockedAdd(countWord * 4, 1, taken);
-			if (taken >= range.y) {
-				count.InterlockedAdd(kCountDeferredDropped, 1, scratch);
-			} else {
+			if (TakePlainSlot(countWord, range.y, kCountDeferredDropped, taken)) {
 				const uint4 vertexBuffer = geometries.Load4(geometryOffset);
 				const uint4 indexBuffer = geometries.Load4(geometryOffset + 16);
 				const uint firstIndex = geometries.Load(geometryOffset + 32);
 				StoreShadowSequence(sequences, range.x + taken, taken, a_rows, a_objectWord, vertexBuffer, streamed ? streamBuffer : vertexBuffer, indexBuffer,
-					indexBuffer.w, firstIndex, poolFirsts.Load(geometry * 4));
+					indexBuffer.w, firstIndex, geometry);
 			}
 			geometry = geometries.Load(geometryOffset + 36);  // GeometryDraw::nextRange
 		}
 	}
 	// Nobody draws it.
-	if (!any)
+	if (!any) {
+		RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
+		uint scratch;
 		count.InterlockedAdd(kCountDeferredDropped, 1, scratch);
+	}
 }
 
 bool Culled(float3 boundCentre, float boundRadius)
@@ -1201,16 +1211,11 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			const uint4 decalStream = decalStreamIndex != kNoStream ? geometries.Load4(decalStreamIndex * kGeometryStride) : vertexBuffer;
 			const uint indexCount = culled ? 0 : indexBuffer.w;
 			if (indexCount != 0 && decalBucketRange.y != 0) {
-				RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
 				uint taken;
-				plainCounts.InterlockedAdd(decalCountWord * 4, 1, taken);
-				if (taken >= decalBucketRange.y) {
-					count.InterlockedAdd(kCountBucketOverflow, 1, scratch);
-				} else {
+				if (TakePlainSlot(decalCountWord, decalBucketRange.y, kCountBucketOverflow, taken)) {
 					const uint staged = decalBucketRange.x + taken;
-					ByteAddressBuffer decalFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 					StoreShadowSequence(sequences, staged, 0, rows, objectWord, vertexBuffer, decalStream, indexBuffer, indexCount, firstIndex,
-						decalFirsts.Load(decalGeometry * 4));
+						decalGeometry);
 					// Sort key "depth" minus the ordinal, so lower ordinals draw first.
 					sequences.Store(staged * kSequenceStride + kSequenceInstanceCount, 0);
 					sequences.Store(staged * kSequenceStride + kSequenceVertexOffset, 0);
@@ -1417,15 +1422,14 @@ void BuildInput(uint draw, DrawInputWords a_words)
 				if (slot < bucket.y) {
 					uint drawn;
 					count.InterlockedAdd(phase == kPhaseTwo ? kCountDrawnPhaseTwo : kCountDrawn, 1, drawn);
-					ByteAddressBuffer poolFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 					if (CasterRowsIndex != 0) {
 						const uint casterRow = casterFirst + link;
 						RWByteAddressBuffer casterRows = ResourceDescriptorHeap[CasterRowsIndex];
 						StoreCasterRow(casterRows, casterRow, slotTechnique, rows, drawWord, vertexBuffer, secondStream);
-						StoreShadowDraw(sequences, bucket.x + slot, casterRow, indexCount, firstIndex, poolFirsts.Load(geometryIndex * 4));
+						StoreShadowDraw(sequences, bucket.x + slot, casterRow, indexCount, firstIndex, geometryIndex);
 					} else {
 						StoreShadowSequence(sequences, bucket.x + slot, slot, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount,
-							firstIndex, poolFirsts.Load(geometryIndex * 4));
+							firstIndex, geometryIndex);
 						// A foliage draw's number plus one, 0 for one drawn as triangles.
 						sequences.Store((bucket.x + slot) * kSequenceStride, foliageFirst < kFoliageNumbers ? foliageFirst + link + 1 : slotTechnique);
 					}
@@ -1438,16 +1442,11 @@ void BuildInput(uint draw, DrawInputWords a_words)
 					count.InterlockedAdd(kCountUnplanned, 1, scratch);
 					return;
 				}
-				RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
 				uint taken;
-				plainCounts.InterlockedAdd(countWord * 4, 1, taken);
-				if (taken >= range.y) {
-					count.InterlockedAdd(kCountBucketOverflow, 1, scratch);
+				if (!TakePlainSlot(countWord, range.y, kCountBucketOverflow, taken))
 					return;
-				}
-				ByteAddressBuffer terrainFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 				StoreShadowSequence(sequences, range.x + taken, taken, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount, firstIndex,
-					terrainFirsts.Load(geometryIndex * 4));
+					geometryIndex);
 			} else {
 				uint bucket, countWord;
 				uint2 range;
@@ -1471,17 +1470,12 @@ void BuildInput(uint draw, DrawInputWords a_words)
 #endif
 					}
 				}
-				RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
 				uint taken;
-				plainCounts.InterlockedAdd(countWord * 4, 1, taken);
-				if (taken >= range.y) {
-					count.InterlockedAdd(kCountBucketOverflow, 1, scratch);
+				if (!TakePlainSlot(countWord, range.y, kCountBucketOverflow, taken))
 					return;
-				}
 				count.InterlockedAdd(kCountDrawn, 1, scratch);
-				ByteAddressBuffer mainFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 				StoreShadowSequence(sequences, range.x + taken, taken, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount, firstIndex,
-					mainFirsts.Load(geometryIndex * 4));
+					geometryIndex);
 			}
 		}
 	}
