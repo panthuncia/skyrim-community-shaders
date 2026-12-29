@@ -130,6 +130,7 @@ namespace SceneRenderer::WriterPublish
 		const ActorGeometry* Find(const RE::BSGeometry* a_geometry) const;
 	};
 
+	/** @brief No map is null once published. */
 	struct ActorTable
 	{
 		static constexpr auto kFamily = Simulation::Publication::Family::Actors;
@@ -145,13 +146,11 @@ namespace SceneRenderer::WriterPublish
 		template <class F>
 		void ForEach(F&& a_visit) const
 		{
-			if (actors)
-				for (const auto& [actor, record] : *actors)
-					if (!main || !main->contains(actor))
-						a_visit(actor, *record);
-			if (main)
-				for (const auto& [actor, record] : *main)
-					a_visit(actor, *Record(actor));
+			for (const auto& [actor, record] : *actors)
+				if (!main->contains(actor))
+					a_visit(actor, *record);
+			for (const auto& [actor, record] : *main)
+				a_visit(actor, *Record(actor));
 		}
 	};
 
@@ -185,7 +184,6 @@ namespace SceneRenderer::WriterPublish
 
 	/** @brief Any thread. */
 	void NoteReader(ActorReader a_reader, ReaderCheck a_check, std::uint64_t a_count = 1);
-	/** @brief Null without a step. */
 	const ActorTable* ReadActors(const Simulation::Publication::Step* a_step);
 
 	/** @brief In a write hook, with a_geometry in the world. The palette from the bones as they are now. False, with a_out empty, when one is missing. */
@@ -209,7 +207,6 @@ namespace SceneRenderer::WriterPublish
 	/** @brief When SceneWriterFramework is elected. */
 	void SubscribeObjectWriters();
 
-	/** @brief Null without a step. */
 	const ObjectTable* ReadObjects(const Simulation::Publication::Step* a_step);
 
 	/** @brief Any thread. Starts a_material's texcoord records with its buffers' values. Release before giving the material's reference back. */

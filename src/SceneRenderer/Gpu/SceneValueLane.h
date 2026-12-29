@@ -9,8 +9,6 @@
 
 namespace SceneRenderer::ScenePublish
 {
-	// ---- What is kept, and what the hooks write of it ----
-
 	/** @brief A watched node's world bound and, for a BSFadeNode, its fade values. */
 	struct NodeValues
 	{
@@ -267,9 +265,7 @@ namespace SceneRenderer::ScenePublish
 
 		NodeValues ReadNode(const RE::NiAVObject& a_node);
 
-		// ---- The main thread ----
-
-		/** @brief Reads what a hook's publish may have missed. */
+		/** @brief Main thread, as the next two. Reads what a hook's publish may have missed. */
 		void PublishOwed();
 		/** @brief At the capture, with HDT-SMP: reads the skins no actor owns. Its solver stores bones' worlds without calling an engine writer. */
 		void PublishPhysicsSkins();

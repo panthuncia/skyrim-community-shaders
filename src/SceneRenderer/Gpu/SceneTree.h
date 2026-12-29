@@ -591,7 +591,7 @@ namespace SceneRenderer::ScenePublish
 			const bool done = ended.empty();
 			ended.insert(ended.end(), waiting.begin(), waiting.end());
 			waiting.clear();
-			LookAtKept(a_most, a_now);
+			TidyKept(a_most, a_now);
 			return done;
 		}
 
@@ -620,10 +620,29 @@ namespace SceneRenderer::ScenePublish
 			});
 		}
 
-		/** @brief Looks at up to a_most more kept objects. False while the round has more. */
+		/** @brief Removes what left kKeptFor ago. Each kRound goes over all the kept objects, a_most at a time. False while the round has more. */
 		bool TidyKept(std::size_t a_most, std::uint64_t a_now)
 		{
-			LookAtKept(a_most, a_now);
+			if (!keptLeft && a_now >= nextRound) {
+				keptLeft = kept.size();
+				nextRound = a_now + Types::kRound;
+			}
+			const auto drop = [&] {
+				kept[keptLeft] = kept.back();
+				kept.pop_back();
+			};
+			for (; keptLeft && a_most; --a_most) {
+				const auto at = kept[--keptLeft];
+				// The slot is another entry's now, which is listed again if it is kept.
+				if (!sides[at].kept) {
+					drop();
+					continue;
+				}
+				if (a_now - sides[at].out >= Types::kKeptFor) {
+					Remove(at);
+					drop();
+				}
+			}
 			return !keptLeft;
 		}
 		/** @brief Any thread. Null before the first Publish. */
@@ -867,31 +886,6 @@ namespace SceneRenderer::ScenePublish
 				++keptNow;
 			}
 		}
-		/** @brief Removes what left kKeptFor ago. Each kRound goes over all the kept objects, a_most at a time. */
-		void LookAtKept(std::size_t a_most, std::uint64_t a_now)
-		{
-			if (!keptLeft && a_now >= nextRound) {
-				keptLeft = kept.size();
-				nextRound = a_now + Types::kRound;
-			}
-			const auto drop = [&] {
-				kept[keptLeft] = kept.back();
-				kept.pop_back();
-			};
-			for (; keptLeft && a_most; --a_most) {
-				const auto at = kept[--keptLeft];
-				// The slot is another entry's now, which is listed again if it is kept.
-				if (!sides[at].kept) {
-					drop();
-					continue;
-				}
-				if (a_now - sides[at].out >= Types::kKeptFor) {
-					Remove(at);
-					drop();
-				}
-			}
-		}
-
 		void Mark(const void* a_reference)
 		{
 			if (!a_reference)

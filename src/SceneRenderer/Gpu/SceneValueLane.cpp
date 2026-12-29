@@ -47,6 +47,11 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			std::atomic<std::uint64_t> taken{ 0 }, same{ 0 }, older{ 0 }, waited{ 0 }, refused{ 0 }, keysChecked{ 0 }, owed{ 0 }, waits{ 0 }, owes{ 0 };
 			std::array<std::atomic<std::uint64_t>, std::tuple_size_v<ValueTypes::Values>> held{};
 		} g_stats;
+		void CountTo(std::atomic<std::uint64_t>& a_stat, std::uint64_t a_by = 1)
+		{
+			if (a_by)
+				a_stat.fetch_add(a_by, std::memory_order_relaxed);
+		}
 
 		template <class W>
 		struct Found
@@ -144,7 +149,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				if (PaletteReadable(a_geometry) && WriterPublish::SamplePaletteRows(a_geometry, palette))
 					a_bytes = std::as_bytes(std::span(palette));
 				else
-					g_stats.unreadable.fetch_add(1, std::memory_order_relaxed);
+					CountTo(g_stats.unreadable);
 			}
 			if (turn) {
 				palette.insert(palette.begin(), turn->begin(), turn->end());
@@ -175,11 +180,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			HookReads& operator=(const HookReads&) = delete;
 			~HookReads()
 			{
-				const auto add = [](auto& a_to, std::uint32_t a_count) {
-					if (a_count)
-						a_to.fetch_add(a_count, std::memory_order_relaxed);
-				};
-				add(g_stats.nodes, nodes), add(g_stats.places, places), add(g_stats.logged, logged);
+				CountTo(g_stats.nodes, nodes), CountTo(g_stats.places, places), CountTo(g_stats.logged, logged);
 				if (logged)
 					g_wake();
 			}
@@ -289,10 +290,9 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				for (int j = 0; j < 3; ++j)
 					if (std::abs(composed.rotate.entry[i][j] - a_world.rotate.entry[i][j]) > kRotate)
 						return false;
-			const float t[3]{ composed.translate.x - a_world.translate.x, composed.translate.y - a_world.translate.y, composed.translate.z - a_world.translate.z };
-			const float reach = (std::max)({ std::abs(composed.translate.x), std::abs(composed.translate.y), std::abs(composed.translate.z) });
-			const float limit = 0.05f + 1e-5f * reach;
-			return std::abs(t[0]) <= limit && std::abs(t[1]) <= limit && std::abs(t[2]) <= limit;
+			const auto& t = composed.translate;
+			const float limit = 0.05f + 1e-5f * (std::max)({ std::abs(t.x), std::abs(t.y), std::abs(t.z) });
+			return std::abs(t.x - a_world.translate.x) <= limit && std::abs(t.y - a_world.translate.y) <= limit && std::abs(t.z - a_world.translate.z) <= limit;
 		}
 
 		/**
@@ -306,8 +306,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			return !parent || const_cast<RE::NiAVObject&>(a_object).GetRTTI() == billboard.get() || ComposedWorld(parent->world, a_object.local, a_object.world);
 		}
 
-		// ---- The check ----
-
+		/** @brief For Check. */
 		struct Reads
 		{
 			std::uint64_t version = 0;  // of the tree that named them
@@ -339,10 +338,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 	{
 		NodeValues values;
 		const auto& bound = a_node.worldBound;
-		values.bound[0] = bound.center.x;
-		values.bound[1] = bound.center.y;
-		values.bound[2] = bound.center.z;
-		values.bound[3] = bound.radius;
+		std::ranges::copy(std::array{ bound.center.x, bound.center.y, bound.center.z, bound.radius }, values.bound);
 		if (const_cast<RE::NiAVObject&>(a_node).AsFadeNode()) {
 			const auto* bytes = reinterpret_cast<const std::byte*>(&a_node);
 			values.currentFade = *reinterpret_cast<const float*>(bytes + 0x130);
@@ -375,11 +371,9 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				g_wake();
 			keysLeftOut += whole; });
 		held.clear();
-		(a_under ? g_stats.under : g_stats.keys).fetch_add(1, std::memory_order_relaxed);
-		if (!keysLeftOut)
-			g_stats.keysLogged.fetch_add(1, std::memory_order_relaxed);
-		if (own)
-			g_stats.own.fetch_add(own, std::memory_order_relaxed);
+		CountTo(a_under ? g_stats.under : g_stats.keys);
+		CountTo(g_stats.keysLogged, !keysLeftOut);
+		CountTo(g_stats.own, own);
 	}
 
 	void PublishNode(const RE::NiAVObject& a_node) { HookReads(SceneCapture::NextSequence()).Node(a_node); }
@@ -453,20 +447,17 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			out->Add(found.write, found.bytes);
 			return found.write.value;
 		};
-		AttachedObjects objects = [&] {
-			AttachedObjects all;
-			if (!t_spare.empty()) {
-				all = std::move(t_spare.back());
-				t_spare.pop_back();
-			}
-			all.Assign(a_records->nodes);
-			for (const RE::NiAVObject* at = a_root.parent; at; at = at->parent) {  // lifetime-ok: in the attach's hook
-				all.AddAbove(at);
-				if (const void* reference = at->GetUserData())  // lifetime-ok: a key, in the attach's hook
-					all.AddAbove(reference);
-			}
-			return all;
-		}();
+		AttachedObjects objects;
+		if (!t_spare.empty()) {
+			objects = std::move(t_spare.back());
+			t_spare.pop_back();
+		}
+		objects.Assign(a_records->nodes);
+		for (const RE::NiAVObject* at = a_root.parent; at; at = at->parent) {  // lifetime-ok: in the attach's hook
+			objects.AddAbove(at);
+			if (const void* reference = at->GetUserData())  // lifetime-ok: a key, in the attach's hook
+				objects.AddAbove(reference);
+		}
 		const auto sample = g_sampler.load(std::memory_order_acquire);
 		static thread_local ankerl::unordered_dense::set<const RE::NiAVObject*> placed;
 		static thread_local ankerl::unordered_dense::set<const void*> shared;  // copies of a model share their properties
@@ -507,8 +498,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			if (pointers.alpha && shared.insert(pointers.alpha).second)
 				(void)seed(pointers.alpha, [&](Bytes&) { return AlphaValues{ static_cast<const RE::NiAlphaProperty*>(pointers.alpha)->alphaFlags }; });  // lifetime-ok: as above
 		}
-		if (before)
-			g_stats.beforeUpdate.fetch_add(before, std::memory_order_relaxed);
+		CountTo(g_stats.beforeUpdate, before);
 		if (!skins.empty())
 			g_placedSkins.Push(std::move(skins));
 		DropTaken(nullptr);
@@ -537,8 +527,8 @@ namespace SceneRenderer::ScenePublish::ValueLane
 						reads.Node(At(key));
 				} else
 					++gone; });
-		g_stats.owedRead.fetch_add(owed.size() - gone, std::memory_order_relaxed);
-		g_stats.owedGone.fetch_add(gone, std::memory_order_relaxed);
+		CountTo(g_stats.owedRead, owed.size() - gone);
+		CountTo(g_stats.owedGone, gone);
 	}
 
 	void PublishPhysicsSkins()
@@ -581,7 +571,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			} });
 		g_followedSkins.store(followed.size(), std::memory_order_relaxed);
 		g_waitingSkins.store(waiting, std::memory_order_relaxed);
-		g_physicsSkins.fetch_add(reads.logged, std::memory_order_relaxed);
+		CountTo(g_physicsSkins, reads.logged);
 	}
 
 	void SendOwed(std::vector<Latest::OwedRead>&& a_owed)
@@ -674,7 +664,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		const auto reads = std::exchange(last, std::move(next));
 		if (!reads)
 			return;
-		g_stats.checks.fetch_add(1, std::memory_order_relaxed);
+		CountTo(g_stats.checks);
 		const auto& tree = a_tree.Last();
 		static std::array<ankerl::unordered_dense::set<const void*>, std::tuple_size_v<ValueTypes::Writes>> logged;
 		const auto name = [&](const void* a_key) -> std::string {
@@ -695,7 +685,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		const auto compare = [&](const auto& a_reads, const char* a_what, auto&& a_same, auto&& a_text) {
 			using W = std::remove_cvref_t<decltype(a_reads.front().value)>;
 			for (const auto& read : a_reads) {
-				g_stats.checked.fetch_add(1, std::memory_order_relaxed);
+				CountTo(g_stats.checked);
 				bool newer = false;
 				const auto* held = [&] {
 					if constexpr (std::is_same_v<W, PlacementWrite>)
@@ -711,7 +701,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 						continue;
 				} else if (!held)
 					continue;  // its geometry left or took another
-				(held ? g_stats.unreported : g_stats.missing).fetch_add(1, std::memory_order_relaxed);
+				CountTo(held ? g_stats.unreported : g_stats.missing);
 				if (auto& of = logged[ValueTypes::kSlot<W>]; of.size() < 60 && of.insert(read.key).second)
 					logger::error("[SimPub] value check: {} of {} {:p}: {}", a_what, name(read.key), read.key, held ? a_text(*held, read.value) : std::string("the lane has none"));
 			}
@@ -727,7 +717,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			return it != later.end() && it->second->parent == a_link.parent && it->second->slot == a_link.slot;
 		};
 		for (const auto& link : reads->links) {
-			g_stats.checked.fetch_add(1, std::memory_order_relaxed);
+			CountTo(g_stats.checked);
 			const auto* entry = tree.Find(link.key);
 			if (entry && (entry->link > reads->linksNumber || !tree.InWorld(*entry)))
 				continue;
@@ -737,7 +727,7 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			const void* parent = entry ? tree.entries[entry->parent].key : nullptr;
 			if (parent == link.parent && entry->slot == link.slot)
 				continue;
-			(entry ? g_stats.unreported : g_stats.missing).fetch_add(1, std::memory_order_relaxed);
+			CountTo(entry ? g_stats.unreported : g_stats.missing);
 			if (loggedLinks.size() < 60 && loggedLinks.insert(link.key).second)
 				logger::error("[SimPub] value check: the place of {} {:p} in the scene: has slot {} of {:p}, is slot {} of {:p}", entry ? name(link.key) : std::string("an unknown object"), link.key,
 					entry ? entry->slot : 0u, parent, link.slot, link.parent);

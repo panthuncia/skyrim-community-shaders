@@ -63,21 +63,6 @@ namespace SceneRenderer::ScenePublish::TreeLane
 					gates.push_back(GateOf(*static_cast<const RE::NiAVObject*>(a_records.nodes[at].key), at));  // lifetime-ok: in the attach's hook
 			return gates;
 		}
-
-		void SendAttached(const RE::NiAVObject& a_root, const void* a_parent, std::uint32_t a_slot, std::uint64_t a_number, std::shared_ptr<const SceneCapture::Records>&& a_captured,
-			std::shared_ptr<const AttachValues>&& a_values)
-		{
-			Edit edit;
-			edit.gates = GatesOf(*a_captured);
-			edit.records = std::move(a_captured);
-			edit.values = std::move(a_values);
-			edit.message.number = a_number;
-			edit.message.root = &a_root;
-			edit.message.parent = a_parent;
-			edit.message.slot = a_slot;
-			edit.message.thread = ThreadNumber();
-			Send(std::move(edit));
-		}
 	}
 
 	void Install(void (*a_wake)(), bool a_checked)
@@ -104,49 +89,41 @@ namespace SceneRenderer::ScenePublish::TreeLane
 		return Share(std::move(records));
 	}
 
-	void Attached(const RE::NiAVObject& a_root, const RE::NiAVObject& a_parent, std::uint32_t a_slot, std::uint64_t a_number, std::shared_ptr<const SceneCapture::Records> a_captured,
+	void Attached(const RE::NiAVObject& a_root, const void* a_parent, std::uint32_t a_slot, std::uint64_t a_number, std::shared_ptr<const SceneCapture::Records> a_captured,
 		std::shared_ptr<const AttachValues> a_values)
 	{
-		SendAttached(a_root, &a_parent, a_slot, a_number, std::move(a_captured), std::move(a_values));
+		auto gates = GatesOf(*a_captured);
+		Send({ .message = { .number = a_number, .root = &a_root, .parent = a_parent, .slot = a_slot, .thread = ThreadNumber() },
+			.records = std::move(a_captured),
+			.values = std::move(a_values),
+			.gates = std::move(gates) });
 	}
 
 	void Attached(const RE::NiAVObject& a_root, Root a_under, std::uint64_t a_number, std::shared_ptr<const SceneCapture::Records> a_captured, std::shared_ptr<const AttachValues> a_values)
 	{
-		SendAttached(a_root, &g_roots[static_cast<std::size_t>(a_under)], 0, a_number, std::move(a_captured), std::move(a_values));
+		Attached(a_root, &g_roots[static_cast<std::size_t>(a_under)], 0, a_number, std::move(a_captured), std::move(a_values));
 	}
 
 	void Leaving(const RE::NiAVObject& a_child, bool a_listed)
 	{
 		// The list is a parent: no object goes as ended before this arrived.
 		const SceneCapture::SequenceHold hold;
-		Edit edit;
-		edit.message.kind = TreeMessage::Kind::Leaving;
-		edit.message.number = SceneCapture::NextSequence();
-		edit.message.root = &a_child;
-		edit.message.parent = a_listed ? &g_roots[static_cast<std::size_t>(Root::Listed)] : nullptr;
-		Send(std::move(edit));
+		const void* parent = a_listed ? &g_roots[static_cast<std::size_t>(Root::Listed)] : nullptr;
+		Send({ .message = { .kind = TreeMessage::Kind::Leaving, .number = SceneCapture::NextSequence(), .root = &a_child, .parent = parent } });
 	}
 
 	void Left(const RE::NiAVObject& a_child, const RE::NiAVObject& a_parent)
 	{
-		Edit edit;
-		edit.message.kind = TreeMessage::Kind::Left;
-		edit.message.number = SceneCapture::NextSequence();
-		edit.message.root = &a_child;
-		edit.message.parent = &a_parent;
-		// The caller's hold may end as the last one, and the engine's destructors would run in its hook.
-		edit.held.reset(const_cast<RE::NiAVObject*>(&a_child));
-		Send(std::move(edit));
+		// Held: the caller's hold may end as the last one, and the engine's destructors would run in its hook.
+		Send({ .message = { .kind = TreeMessage::Kind::Left, .number = SceneCapture::NextSequence(), .root = &a_child, .parent = &a_parent },
+			.held{ const_cast<RE::NiAVObject*>(&a_child) } });
 	}
 
 	void Slots(const RE::NiNode& a_node)
 	{
 		// It names a parent, as an attach.
 		SceneCapture::HoldSequence("a child list's capture", &a_node, [&] {
-			Edit edit;
-			edit.message.kind = TreeMessage::Kind::Slots;
-			edit.message.number = SceneCapture::NextSequence();
-			edit.message.root = edit.message.parent = &a_node;
+			Edit edit{ .message = { .kind = TreeMessage::Kind::Slots, .number = SceneCapture::NextSequence(), .root = &a_node, .parent = &a_node } };
 			const auto children = Engine::Children(a_node);
 			for (std::uint32_t slot = 0; slot < children.size(); ++slot)
 				if (const auto* child = children[slot].get(); child && child->parent == &a_node)  // lifetime-ok: in the writer's hook

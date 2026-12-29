@@ -71,11 +71,8 @@ namespace SceneRenderer
 		void SortCullHidden(HiddenList& a_list)
 		{
 			const std::size_t n = a_list.size();
-			bool same = n == sortedNodes.size();
-			for (std::size_t i = 0; same && i < n; ++i)
-				same = a_list[i].first == sortedNodes[i];
 			sortScratch.resize(n);
-			if (same) {
+			if (std::ranges::equal(a_list, sortedNodes, {}, &HiddenList::value_type::first)) {
 				for (std::size_t i = 0; i < n; ++i)
 					sortScratch[i] = a_list[sortOrder[i]];
 				// A node listed twice is ordered by its bits.
@@ -382,9 +379,8 @@ namespace SceneRenderer
 
 	void FrameGlobals::Adopt(std::shared_ptr<const FrameGlobals> a_globals)
 	{
-		if (!a_globals || a_globals == latest)
-			return;
-		latest = std::move(a_globals);
+		if (a_globals)
+			latest = std::move(a_globals);
 	}
 
 	void FrameGlobals::BeginGameHalf(std::shared_ptr<const FrameGlobals> a_globals)
@@ -393,15 +389,9 @@ namespace SceneRenderer
 		ofUpdate = gameHalf;
 	}
 
-	std::shared_ptr<const FrameGlobals> FrameGlobals::OfUpdate()
-	{
-		return ofUpdate;
-	}
+	std::shared_ptr<const FrameGlobals> FrameGlobals::OfUpdate() { return ofUpdate; }
 
-	void FrameGlobals::EndGameHalf()
-	{
-		gameHalf.reset();
-	}
+	void FrameGlobals::EndGameHalf() { gameHalf.reset(); }
 
 	const FrameGlobals& FrameGlobals::Current()
 	{
@@ -423,8 +413,5 @@ namespace SceneRenderer
 		scoped = held.get();
 	}
 
-	FrameGlobals::Scope::~Scope()
-	{
-		scoped = previous;
-	}
+	FrameGlobals::Scope::~Scope() { scoped = previous; }
 }

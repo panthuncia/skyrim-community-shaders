@@ -43,7 +43,7 @@ namespace SceneRenderer::ScenePublish::TreeLane
 	 * @brief a_root hangs under a_parent, with the subtree a_captured took after a_number and a_values read after it. An open SequenceHold spans
 	 * them and this call. a_captured keeps what it recorded alive until a version of the tree has it.
 	 */
-	void Attached(const RE::NiAVObject& a_root, const RE::NiAVObject& a_parent, std::uint32_t a_slot, std::uint64_t a_number, std::shared_ptr<const SceneCapture::Records> a_captured,
+	void Attached(const RE::NiAVObject& a_root, const void* a_parent, std::uint32_t a_slot, std::uint64_t a_number, std::shared_ptr<const SceneCapture::Records> a_captured,
 		std::shared_ptr<const AttachValues> a_values);
 	void Attached(const RE::NiAVObject& a_root, Root a_under, std::uint64_t a_number, std::shared_ptr<const SceneCapture::Records> a_captured, std::shared_ptr<const AttachValues> a_values);
 	/** @brief For an attach that has no capture. */

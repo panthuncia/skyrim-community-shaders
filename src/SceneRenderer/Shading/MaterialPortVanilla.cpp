@@ -78,10 +78,8 @@ namespace SceneRenderer::MaterialPort
 
 			bool IsTexture(std::uint16_t a_offset) const
 			{
-				for (std::uint32_t i = 0; i < textureCount; ++i)
-					if (textures[i] == a_offset)
-						return true;
-				return false;
+				const auto end = textures.begin() + textureCount;
+				return std::find(textures.begin(), end, a_offset) != end;
 			}
 		};
 
@@ -185,16 +183,24 @@ namespace SceneRenderer::MaterialPort
 				const std::uint32_t bits = Bits(a_offset);
 				std::memcpy(&out.vs.floats[vs.offset[a_variable] + a_component], &bits, sizeof(bits));
 			}
+			/** @brief The first a_count components, from consecutive fields. */
+			void PSCopies(std::uint32_t a_variable, std::uint32_t a_count, std::size_t a_offset)
+			{
+				for (std::uint32_t i = 0; i < a_count; ++i)
+					PSCopy(a_variable, i, a_offset + 4 * i);
+			}
+			void VSCopies(std::uint32_t a_variable, std::uint32_t a_count, std::size_t a_offset)
+			{
+				for (std::uint32_t i = 0; i < a_count; ++i)
+					VSCopy(a_variable, i, a_offset + 4 * i);
+			}
 
 			void SetTexture(std::uint32_t a_slot, ID3D11ShaderResourceView* a_view)
 			{
 				out.textures[a_slot] = a_view;
 				out.textureWritten |= 1u << a_slot;
 			}
-			void SetAddress(std::uint32_t a_slot, std::uint32_t a_mode)
-			{
-				out.addressModes[a_slot] = a_mode;
-			}
+			void SetAddress(std::uint32_t a_slot, std::uint32_t a_mode) { out.addressModes[a_slot] = a_mode; }
 			void SetFilter(std::uint32_t a_slot, std::uint32_t a_mode) { out.filterModes[a_slot] = a_mode; }
 
 			/** @brief AE 107329, with the material's textureClampMode at +0x70. */
@@ -238,8 +244,7 @@ namespace SceneRenderer::MaterialPort
 		/** @brief Techniques 8 (MTLand) and 0x13 (MTLandLODBlend). False when the engine would read past the layer arrays. */
 		bool EvaluateLandscape(Port& p, std::uint32_t d, const VanillaFrame& a_frame)
 		{
-			p.PSCopy(kPSLODTexParams, 0, 0x148);
-			p.PSCopy(kPSLODTexParams, 1, 0x14c);
+			p.PSCopies(kPSLODTexParams, 2, 0x148);
 			p.PS(kPSLODTexParams, 2, a_frame.lodTexParamsZ ? kOneBits : kZeroBits);
 			p.PSCopy(kPSLODTexParams, 3, 0x150);
 			// Bound inline with no address mode, because SetupTechnique (AE 107297) set every slot's to 3 just before.
@@ -264,23 +269,15 @@ namespace SceneRenderer::MaterialPort
 			if (p.Has(0x100))  // noise in t15
 				p.Bind(15, 0x100);
 			// LandscapeTexture1to4IsSpecPower is +0x130..+0x13c. 5to6 is (+0x140, +0x144, 0, 0).
-			p.PSCopy(kPSLandscape1to4IsSpecPower, 1, 0x134);
-			p.PSCopy(kPSLandscape1to4IsSpecPower, 2, 0x138);
-			p.PSCopy(kPSLandscape1to4IsSpecPower, 3, 0x13c);
-			p.PSCopy(kPSLandscape1to4IsSpecPower, 0, 0x130);
-			p.PSCopy(kPSLandscape5to6IsSpecPower, 1, 0x144);
-			p.PSCopy(kPSLandscape5to6IsSpecPower, 0, 0x140);
+			p.PSCopies(kPSLandscape1to4IsSpecPower, 4, 0x130);
+			p.PSCopies(kPSLandscape5to6IsSpecPower, 2, 0x140);
 			p.PS(kPSLandscape5to6IsSpecPower, 2, kZeroBits);
 			p.PS(kPSLandscape5to6IsSpecPower, 3, kZeroBits);
 			if (d & kSnow) {
 				// 1to4IsSnow is +0x118..+0x124. 5to6IsSnow is (+0x128, +0x12c, byte AE 391641, 1 / (float)int AE 391662).
-				p.PSCopy(kPSLandscape1to4IsSnow, 1, 0x11c);
-				p.PSCopy(kPSLandscape1to4IsSnow, 2, 0x120);
-				p.PSCopy(kPSLandscape1to4IsSnow, 3, 0x124);
-				p.PSCopy(kPSLandscape1to4IsSnow, 0, 0x118);
-				p.PSCopy(kPSLandscape5to6IsSnow, 1, 0x12c);
+				p.PSCopies(kPSLandscape1to4IsSnow, 4, 0x118);
+				p.PSCopies(kPSLandscape5to6IsSnow, 2, 0x128);
 				p.PS(kPSLandscape5to6IsSnow, 2, a_frame.landSnowZ ? kOneBits : kZeroBits);
-				p.PSCopy(kPSLandscape5to6IsSnow, 0, 0x128);
 				// cvtdq2ps then divss, as at AE 107298 + 0x5c9.
 				p.PSFloat(kPSLandscape5to6IsSnow, 3, std::bit_cast<float>(kOneBits) / static_cast<float>(a_frame.landSnowDivisor));
 			}
@@ -311,9 +308,7 @@ namespace SceneRenderer::MaterialPort
 				break;
 			case 5:  // FaceGenRGBTint
 			case 6:  // Hair: TintColor.xyz = +0xa0..+0xa8 (w unwritten)
-				p.PSCopy(kPSTintColor, 2, 0xa8);
-				p.PSCopy(kPSTintColor, 1, 0xa4);
-				p.PSCopy(kPSTintColor, 0, 0xa0);
+				p.PSCopies(kPSTintColor, 3, 0xa0);
 				break;
 			case 7:  // ParallaxOcc: ParallaxOccData.xy = (+0xac scale, +0xa8 max passes)
 				p.Bind(3, 0xa0);
@@ -328,8 +323,7 @@ namespace SceneRenderer::MaterialPort
 				break;
 			case 9:     // LODLand
 			case 0x12:  // LODLandNoise: LODTexParams = (+0xb8, +0xbc, byte AE 390936, +0xc0)
-				p.PSCopy(kPSLODTexParams, 0, 0xb8);
-				p.PSCopy(kPSLODTexParams, 1, 0xbc);
+				p.PSCopies(kPSLODTexParams, 2, 0xb8);
 				p.PS(kPSLODTexParams, 2, a_frame.lodTexParamsZ ? kOneBits : kZeroBits);
 				p.PSCopy(kPSLODTexParams, 3, 0xc0);
 				if ((d & 0x3f000000u) == 0x12000000u) {
@@ -342,10 +336,7 @@ namespace SceneRenderer::MaterialPort
 				break;
 			case 0xb:  // MultilayerParallax: layer t8; MultiLayerParallaxData = +0xb8..+0xc4; cube, mask; EnvmapData.xy = (+0xc8, mask exists)
 				p.Bind(8, 0xa0);
-				p.PSCopy(kPSMultiLayerParallaxData, 1, 0xbc);
-				p.PSCopy(kPSMultiLayerParallaxData, 2, 0xc0);
-				p.PSCopy(kPSMultiLayerParallaxData, 3, 0xc4);
-				p.PSCopy(kPSMultiLayerParallaxData, 0, 0xb8);
+				p.PSCopies(kPSMultiLayerParallaxData, 4, 0xb8);
 				p.BindCube(0xa8);
 				p.BindMask(0xb0);
 				p.PS(kPSEnvmapData, 1, p.Has(0xb0) ? kOneBits : kZeroBits);
@@ -361,20 +352,13 @@ namespace SceneRenderer::MaterialPort
 						p.PSFloat(kPSSparkleParams, i, sparkle);
 					break;
 				}
-				p.PSCopy(kPSSparkleParams, 2, 0xa8);
-				p.PSCopy(kPSSparkleParams, 3, 0xac);
-				p.PSCopy(kPSSparkleParams, 1, 0xa4);
-				p.PSCopy(kPSSparkleParams, 0, 0xa0);
+				p.PSCopies(kPSSparkleParams, 4, 0xa0);
 				break;
 			case 0x10:  // Eye: cube, mask; Left/RightEyeCenter.xyz = +0xb4.., +0xc0..; EnvmapData.xy = (+0xb0, mask exists)
 				p.BindCube(0xa0);
 				p.BindMask(0xa8);
-				p.VSCopy(kVSLeftEyeCenter, 1, 0xb8);
-				p.VSCopy(kVSLeftEyeCenter, 2, 0xbc);
-				p.VSCopy(kVSLeftEyeCenter, 0, 0xb4);
-				p.VSCopy(kVSRightEyeCenter, 1, 0xc4);
-				p.VSCopy(kVSRightEyeCenter, 2, 0xc8);
-				p.VSCopy(kVSRightEyeCenter, 0, 0xc0);
+				p.VSCopies(kVSLeftEyeCenter, 3, 0xb4);
+				p.VSCopies(kVSRightEyeCenter, 3, 0xc0);
 				p.PS(kPSEnvmapData, 1, p.Has(0xa8) ? kOneBits : kZeroBits);
 				p.PSCopy(kPSEnvmapData, 0, 0xb0);
 				break;
@@ -415,8 +399,7 @@ namespace SceneRenderer::MaterialPort
 				if (!(d & flag))
 					continue;
 				p.Bind(12, kRimSoftLighting);
-				p.PSCopy(kPSLightingEffectParams, 0, 0x90);
-				p.PSCopy(kPSLightingEffectParams, 1, 0x94);
+				p.PSCopies(kPSLightingEffectParams, 2, 0x90);
 			}
 			if (d & kBackLighting)
 				p.Bind(9, kSpecularBackLighting);
@@ -517,12 +500,10 @@ namespace SceneRenderer::MaterialPort
 
 	void VanillaTextureFields(const RE::BSShaderMaterial& a_material, std::uint16_t* a_out, std::uint32_t& a_count)
 	{
-		a_count = 0;
 		const auto* c = ClassOf(*reinterpret_cast<const void* const*>(&a_material));
-		if (!c)
-			return;
-		for (std::uint32_t i = 0; i < c->textureCount && i < kMaxTextureFields; ++i)
-			a_out[a_count++] = c->textures[i];
+		a_count = c ? c->textureCount : 0;
+		if (c)
+			std::copy_n(c->textures.begin(), a_count, a_out);
 	}
 
 	std::uint32_t VanillaClassSize(const RE::BSShaderMaterial& a_material)
@@ -538,12 +519,8 @@ namespace SceneRenderer::MaterialPort
 		// A contributor's class gets here when its Replace hands the pass back, as TruePBR's CHECK_PBR_TEXTURE does. Vanilla code runs on a
 		// Base-derived object: texture fields from the base, size from the class.
 		const bool asBase = Extensions::MaterialClassVanillaAsBase(a_snapshot.materialClass);
-		VanillaClass pbrBase;
-		if (asBase) {
-			pbrBase.size = a_snapshot.size;
-			for (const auto offset : { kDiffuse, kNormal, kRimSoftLighting, kSpecularBackLighting })
-				pbrBase.textures[pbrBase.textureCount++] = offset;
-		}
+		VanillaClass pbrBase = Classes()[1];
+		pbrBase.size = a_snapshot.size;
 		const auto* c = asBase ? &pbrBase : ClassOf(a_snapshot.vtable);
 		if (!c || a_snapshot.size < c->size)
 			return false;

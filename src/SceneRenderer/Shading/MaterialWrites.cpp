@@ -161,11 +161,9 @@ namespace SceneRenderer::MaterialWrites
 					const auto offset = std::size_t(FloatDestinations()[type]) * sizeof(float);
 					// After a swap the old material may be gone, so the current one is captured instead. A member's shading takes the material's alpha, so its
 					// dependents are resampled too.
-					if (property->material != material) {
+					if (property->material != material ||
+						std::memcmp(&a_scratch[2], reinterpret_cast<const std::byte*>(material) + offset, sizeof(std::uint32_t)) != 0) {
 						NoteWritten(property->material);
-						QueueShading(property);
-					} else if (std::memcmp(&a_scratch[2], reinterpret_cast<const std::byte*>(material) + offset, sizeof(std::uint32_t)) != 0) {
-						NoteWritten(material);
 						QueueShading(property);
 					}
 					break;
@@ -213,10 +211,9 @@ namespace SceneRenderer::MaterialWrites
 				{
 					auto* material = reinterpret_cast<RE::BSShaderMaterial*>(a_scratch[1]);
 					// As the float controller's.
-					if (property->material != material)
+					if (property->material != material ||
+						std::memcmp(&a_scratch[2], reinterpret_cast<const std::byte*>(material) + ColourDestinations()[type], kColour) != 0)
 						NoteWritten(property->material);
-					else if (std::memcmp(&a_scratch[2], reinterpret_cast<const std::byte*>(material) + ColourDestinations()[type], kColour) != 0)
-						NoteWritten(material);
 					break;
 				}
 			default:
@@ -363,12 +360,7 @@ namespace SceneRenderer::MaterialWrites
 		});
 	}
 
-	void NoteWritten(const RE::BSShaderMaterial* a_material)
-	{
-		if (!a_material)
-			return;
-		MaterialPort::PushCapture(a_material);
-	}
+	void NoteWritten(const RE::BSShaderMaterial* a_material) { MaterialPort::PushCapture(a_material); }
 
 	void NoteShading(const RE::BSShaderProperty* a_property)
 	{
@@ -501,6 +493,9 @@ namespace SceneRenderer::MaterialWrites
 			const MaterialPort::ScopedMaterial material(a_property);
 			return { material.Get() ? MaterialHash(*material.Get()) : 0, PropertyHash(a_property) };
 		}
+
+		// The face tint bakes report what they replaced here.
+		[[maybe_unused]] const bool faceTintHookSet = (Snapshot::FaceTint::tintsReplaced = &NoteFaceTintsReplaced, true);
 	}
 
 	void NoteSetterWrite(const RE::BSShaderProperty* a_property, const RE::BSShaderMaterial* a_material)
@@ -596,15 +591,6 @@ namespace SceneRenderer::MaterialWrites
 			if (entry.property)
 				EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(entry.property)));
 		}
-	}
-}
-
-namespace SceneRenderer::MaterialWrites
-{
-	namespace
-	{
-		// The face tint bakes report what they replaced here.
-		[[maybe_unused]] const bool faceTintHookSet = (Snapshot::FaceTint::tintsReplaced = &NoteFaceTintsReplaced, true);
 	}
 }
 

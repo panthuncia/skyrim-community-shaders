@@ -15,14 +15,6 @@ namespace SceneRenderer
 			return a_bytes <= kStagingPartBytes ? a_bytes : (a_bytes + kStagingPartBytes - 1) / kStagingPartBytes * kStagingPartBytes;
 		}
 
-		struct PartsHolder
-		{
-			std::vector<RenderGraph::Staging> parts;
-		};
-	}
-
-	namespace
-	{
 		/** @brief Copied whole so far, because a view held an array when a build first wrote it. */
 		template <class... Rows>
 		std::uint64_t CopiedBytes(const Rows&... a_rows)
@@ -341,17 +333,17 @@ namespace SceneRenderer
 		const std::uint64_t whole = a_bytes / kStagingPartBytes;
 		const std::uint64_t wanted = (std::max)(a_layout.dataBytes, a_bytes - a_layout.dataAt - (whole > 0 ? whole - 1 : 0) * kChunkBytes);
 		const std::uint64_t first = (std::max)(kStagingPartBytes, (a_layout.dataAt + kChunkBytes + 255) & ~std::uint64_t(255));
-		auto holder = std::make_shared<PartsHolder>();
-		holder->parts.push_back(::RenderGraph::AcquireStaging(a_area, first, a_memory));
+		auto holder = std::make_shared<std::vector<RenderGraph::Staging>>();
+		holder->push_back(::RenderGraph::AcquireStaging(a_area, first, a_memory));
 		std::uint64_t rows = first - a_layout.dataAt;
 		while (rows < wanted) {
-			holder->parts.push_back(::RenderGraph::AcquireStaging(a_area, kStagingPartBytes, a_memory));
+			holder->push_back(::RenderGraph::AcquireStaging(a_area, kStagingPartBytes, a_memory));
 			rows += kStagingPartBytes - kChunkBytes;
 		}
-		for (const auto& part : holder->parts)
+		for (const auto& part : *holder)
 			a_parts.push_back(part.get());
 		a_layout.dataBytes = rows;
-		const auto* front = holder->parts.front().get();
+		const auto* front = holder->front().get();
 		return RenderGraph::Staging(std::move(holder), front);
 	}
 
@@ -607,9 +599,9 @@ namespace SceneRenderer
 		}
 		// The next build marks the late rows changed, so the twins are sent the frame's rows there again. Overrides past the version wait.
 		const auto inVersion = [&](FrameValueBuffer a_buffer, std::uint64_t a_endRow) { return a_endRow <= a_job.targets[static_cast<std::size_t>(a_buffer)].units; };
+		auto& overrides = overrideRanges;
 		if (a_job.latePlan) {
 			DCLF_ZONE("CS.DCLF.FrameValues.Send.latePlacements");
-			auto& overrides = overrideRanges;
 			overrides.clear();
 			for (std::size_t i = 0; i < lateRows.placements.size(); ++i) {
 				const std::uint32_t slot = lateRows.placementSlots[i];
@@ -622,7 +614,6 @@ namespace SceneRenderer
 		}
 		if (a_job.latePlan) {
 			DCLF_ZONE("CS.DCLF.FrameValues.Send.latePalettes");
-			auto& overrides = overrideRanges;
 			overrides.clear();
 			std::size_t at = 0;
 			for (const auto& [first, count] : lateRows.paletteRuns) {
@@ -636,7 +627,6 @@ namespace SceneRenderer
 		}
 		{
 			DCLF_ZONE("CS.DCLF.FrameValues.Send.shading");
-			auto& overrides = overrideRanges;
 			overrides.clear();
 			HoldFields(a_job, overrides);
 			auto owners = std::make_shared<ResourceOwners>();
