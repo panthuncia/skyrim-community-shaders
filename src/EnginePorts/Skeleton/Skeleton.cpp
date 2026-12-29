@@ -291,16 +291,6 @@ namespace RenderGraph::Engine::Skeleton
 			std::uint32_t width = 0, height = 0;  // the version the frame binds
 		};
 
-		/** @brief From the slot's version the preparation binds, since a revision may be prepared while the old size is still adopted. */
-		std::pair<std::uint32_t, std::uint32_t> ClearExtent(const ClearSpec& a_spec, const org::PassPrepareContext& a_context)
-		{
-			if (a_spec.resource.Slot()) {
-				const auto size = a_spec.resource.PreparedSize(a_context);
-				return { size.width, size.height };
-			}
-			return { a_spec.width, a_spec.height };
-		}
-
 		/**
 		* @brief Clears the draws whose gate entries the run's commit opened. It is recorded after that commit, so it can use the render pass's
 		* load operations: the GPU resets the compression data and writes no pixels.
@@ -337,8 +327,12 @@ namespace RenderGraph::Engine::Skeleton
 
 			ClearFrame Prepare(const ClearBindings&, const org::PassPrepareContext& a_context) const
 			{
-				const auto [width, height] = ClearExtent(*spec, a_context);
-				return { spec, width, height };
+				// The version the preparation binds, since a revision may be prepared while the old size is still adopted.
+				if (spec->resource.Slot()) {
+					const auto size = spec->resource.PreparedSize(a_context);
+					return { spec, size.width, size.height };
+				}
+				return { spec, spec->width, spec->height };
 			}
 
 			static constexpr bool kRecordKeyedBySkip = true;
@@ -368,43 +362,36 @@ namespace RenderGraph::Engine::Skeleton
 			static void Record(const ClearBindings& a_bindings, const ClearFrame& a_frame, org::PassRecordContext& a_recording)
 			{
 				const auto& clear = *a_frame.spec;
-				if (!clear.depth) {
+				rhi::ColorAttachment colour{};
+				rhi::DepthAttachment depth{};
+				rhi::PassBeginInfo begin{};
+				begin.width = a_frame.width;
+				begin.height = a_frame.height;
+				begin.debugName = clear.name.c_str();
+				if (clear.depth) {
+					const auto flags = OpenFlags(clear, a_recording);
+					depth.dsv = a_recording.View(a_bindings.view);
+					depth.resource = a_recording.Resolve(a_bindings.view).GetHandle();
+					depth.depthLoad = flags & D3D11_CLEAR_DEPTH ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
+					depth.depthStore = rhi::StoreOp::Store;
+					depth.stencilLoad = flags & D3D11_CLEAR_STENCIL ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
+					depth.stencilStore = rhi::StoreOp::Store;
+					// The engine's only depth and stencil clear values.
+					depth.clear.type = rhi::ClearValueType::DepthStencil;
+					depth.clear.depthStencil = { 1.0f, 0 };
+					begin.depth = &depth;
+				} else {
 					const auto* draw = OpenDraw(clear, a_recording);
 					if (!draw)
 						return;
-					rhi::ColorAttachment colour{};
 					colour.rtv = a_recording.View(a_bindings.view);
 					colour.resource = a_recording.Resolve(a_bindings.view).GetHandle();
 					colour.loadOp = rhi::LoadOp::Clear;
 					colour.storeOp = rhi::StoreOp::Store;
 					colour.clear.type = rhi::ClearValueType::Color;
 					std::ranges::copy(clear.colours->Of(a_recording.Run(), draw->entry), colour.clear.rgba);
-					rhi::PassBeginInfo begin{};
 					begin.colors = { &colour, 1 };
-					begin.width = a_frame.width;
-					begin.height = a_frame.height;
-					begin.debugName = clear.name.c_str();
-					auto& commands = a_recording.Commands();
-					commands.BeginPass(begin);
-					commands.EndPass();
-					return;
 				}
-				const auto flags = OpenFlags(clear, a_recording);
-				rhi::DepthAttachment depth{};
-				depth.dsv = a_recording.View(a_bindings.view);
-				depth.resource = a_recording.Resolve(a_bindings.view).GetHandle();
-				depth.depthLoad = flags & D3D11_CLEAR_DEPTH ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
-				depth.depthStore = rhi::StoreOp::Store;
-				depth.stencilLoad = flags & D3D11_CLEAR_STENCIL ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
-				depth.stencilStore = rhi::StoreOp::Store;
-				// The engine's only depth and stencil clear values.
-				depth.clear.type = rhi::ClearValueType::DepthStencil;
-				depth.clear.depthStencil = { 1.0f, 0 };
-				rhi::PassBeginInfo begin{};
-				begin.depth = &depth;
-				begin.width = a_frame.width;
-				begin.height = a_frame.height;
-				begin.debugName = clear.name.c_str();
 				auto& commands = a_recording.Commands();
 				commands.BeginPass(begin);
 				commands.EndPass();
