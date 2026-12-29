@@ -4,101 +4,73 @@
 #include <string_view>
 
 /**
-* @brief The Havok world split.
-*
-* Installed on SE 1.5.97, AE 1.6.1170, AE 1.7.104 and GOG 1.6.1179. Two parts:
-* - the input set: keyframed-body drives (SE 76268 / AE 78100) from any thread but the stepping one go into an input set.
-*   The stepping thread applies the set at the next step's start, so each drive uses the step time of the step that integrates it.
-*   A lane step's time inputs are kept and put back at its step's start.
-* - the tail's step: in an overlapped lane step the Havok step leaves the lane pass's wait and heads the overlapped tail
-*   (Simulation::Lane). The step starts once the next main pass's player phase has ended, the main thread sleeps in the
-*   update-rate cap, or a join waits. The main thread's player phase and main tick never run beside the step proper: the step
-*   waits for them, and they wait for it (counted). Below 8 CPUs, and while a Havok plugin that is not checked is loaded
-*   (Compat::UncheckedHavokMods), no lane step is overlapped: each runs whole inside its pass.
-*   Contact results written on the step's thread (the player's water state and underwater camera, collision damage and trap
-*   hits on the player, telekinesis contacts) reach game code at the join, up to one lane period (16.7 ms at 60 Hz) later than
-*   without the lane.
-* Its counters (the step's length and parts, the input set, the waits) go to the log at each test mark and at exit.
-*/
+ * @brief The Havok world split.
+ *
+ * - The input set: keyframed-body drives from any thread but the stepping one are kept and applied at the next step's start, so each uses the
+ *   step time of the step that integrates it.
+ * - The tail's step: in an overlapped lane step the Havok step heads the tail (Simulation::Lane) and starts once the next main pass's player
+ *   phase has ended. The player phase, the main tick and the step proper never run beside each other. Without it (few CPUs, or an unchecked
+ *   Havok plugin, Compat::UncheckedHavokMods) each lane step runs whole inside its pass.
+ *
+ * Contact results written on the step's thread (the player's water state, collision damage and trap hits, telekinesis contacts) reach game code
+ * at the join, up to one lane period later than without the lane.
+ */
 namespace Simulation::Physics
 {
-	/**
-	* @brief The Havok step may run in the tail: the split is installed and no unchecked Havok plugin is loaded. Decided at
-	* kDataLoaded; false before. Any thread.
-	*/
+	/** @brief Decided at kDataLoaded: the split is installed and no unchecked Havok plugin is loaded. Any thread. */
 	bool TailStepAllowed() noexcept;
 
-	/**
-	* @brief Main thread: the player phase of a pass begins. Waits while the tail's step runs (a front wait); while
-	* the phase runs no tail step starts.
-	*/
+	/** @brief Main thread: the player phase of a pass begins. Waits for the tail's running step, and none starts until FrontEnd. */
 	void FrontBegin() noexcept;
 
-	/** @brief Main thread: the player phase ended. A tail step waiting for it may start. */
 	void FrontEnd() noexcept;
 
-	/** @brief Main thread: a join of the lane's tail waits for it. A tail step may start at once. */
+	/** @brief Main thread: a join waits for the tail, whose step may then start at once. */
 	void JoinBegin() noexcept;
 
-	/** @brief Main thread: the join ended. */
 	void JoinEnd() noexcept;
 
-	/**
-	* @brief The Cell animations job's thread: waits until the step may start (the main thread's next player phase has ended,
-	* or a join waits).
-	*/
+	/** @brief The Cell animations job's thread: waits until the step may start. */
 	void StepWindowOpen() noexcept;
 
-	/** @brief The Cell animations job's thread: the job ended; ends the step's hold if the step did not. */
+	/** @brief The Cell animations job's thread: ends the step's hold if the step did not. */
 	void StepWindowClose() noexcept;
 
-	/** @brief Main thread, in the lane's join with the lane step's time: the collision damage drain the tail's step held back. */
+	/** @brief Main thread, in the lane's join: the collision damage drain the tail's step held back. */
 	void AtJoin();
 
-	/**
-	* @brief Main thread: a short read of Havok state may run now (no tail step runs, and none starts until QuietEnd). False
-	* while a step runs: the caller keeps what it read last.
-	*/
+	/** @brief Main thread: begins a short read of Havok state. False while a step runs, and the caller keeps what it read last. */
 	bool QuietBegin() noexcept;
 
-	/** @brief Main thread: ends a QuietBegin that returned true. */
 	void QuietEnd() noexcept;
 
 	/**
-	* @brief Main thread: a plugin's main-thread work that uses the Havok world begins (Compat/Precision.h). Waits while the
-	* tail's step proper runs, and no step proper starts until PluginEnd. True if it holds the step off; a_waitedNs gets the wait.
-	*/
+	 * @brief Main thread: a plugin's work with the Havok world begins (Compat/Precision.h). Waits for the tail's running step, and none starts until
+	 * PluginEnd. False, with no PluginEnd to call, when no step can run in the tail.
+	 */
 	bool PluginBegin(std::uint64_t& a_waitedNs) noexcept;
 
-	/** @brief Main thread: ends a PluginBegin that returned true. */
 	void PluginEnd() noexcept;
 
-	/** @brief Main thread: it sleeps (the update-rate cap's wait) until IdleEnd; a tail step held for a player phase may start. */
+	/** @brief Main thread: it sleeps in the update-rate cap until IdleEnd, so a tail step held for a player phase may start. */
 	void IdleBegin() noexcept;
 	void IdleEnd() noexcept;
 
-	/** @brief Waits until no step runs on another thread; true if it waited. The step's end wakes the waiter. Any thread. */
+	/** @brief Waits until no step runs on another thread. True if it waited. Any thread. */
 	bool WaitStepEnd() noexcept;
 
-	/** @brief Inside a counted segment: the 10 s after a test mark, or from the start until the first mark. Any thread. */
+	/** @brief Whether the counters count: from the start to the first test mark, then for 10 s after each. Any thread. */
 	bool InSegment() noexcept;
 
-	/**
-	* @brief At plugin load, before Simulation::Lane::Install: the split's hooks and Simulation::PhysicsCost's. Fatal when a hook
-	* cannot be installed.
-	*/
+	/** @brief At plugin load, before Simulation::Lane::Install. Fatal when a hook cannot be installed. */
 	void Install();
 
-	/** @brief At kDataLoaded: decides TailStepAllowed from the loaded plugins, and sets up the plugin lease. */
+	/** @brief At kDataLoaded. */
 	void OnDataLoaded();
 
-	/**
-	 * @brief Main thread, right after a lane step's bhkWorld::SetFrameDelta call. Keeps the lane step's whole time in
-	 * the Havok step against the psi-step cap, then records
-	 * the step's time inputs for the input set.
-	 */
+	/** @brief Main thread, right after a lane step's bhkWorld::SetFrameDelta call: records the step's time inputs. */
 	void OnLaneStepTime() noexcept;
 
-	/** @brief Main thread, a test mark: logs the segment's counters and starts a new segment named a_label. */
+	/** @brief Main thread: logs the segment's counters and starts a new segment. */
 	void Mark(std::string_view a_label);
 }

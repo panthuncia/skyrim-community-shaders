@@ -1,5 +1,4 @@
-// The Havok world split's hooks: the step, its psi steps, the timed frame jobs, the keyframed drive and the input set's apply,
-// the body setters and the collision damage drain; and the install.
+// The Havok world split's hooks and their install.
 
 #include "Simulation/Lane/Physics.h"
 #include "Simulation/Lane/PhysicsInternal.h"
@@ -28,7 +27,7 @@ namespace Simulation::Physics
 	namespace
 	{
 		thread_local std::uint32_t t_stepDepth = 0;
-		thread_local std::uint32_t t_driveDepth = 0;  // inside a keyframed drive (SE 76268 / AE 78100)
+		thread_local std::uint32_t t_driveDepth = 0;
 
 		std::mutex g_releaseLock;
 		std::vector<RE::bhkRigidBody*> g_release;
@@ -40,9 +39,7 @@ namespace Simulation::Physics
 
 		void ApplySet();
 
-		// ---- hooks ----
-
-		/** @brief The step, bhkWorld vtable slot 0x32 (SE 76018 / AE 77851): (world, flags), flags 1 for a warm start. */
+		/** @brief The step, bhkWorld vtable slot 0x32: (world, flags), flags 1 for a warm start. */
 		struct Step
 		{
 			static std::uintptr_t thunk(std::uintptr_t a_world, std::uintptr_t a_flags, std::uintptr_t a_c, std::uintptr_t a_d)
@@ -59,8 +56,7 @@ namespace Simulation::Physics
 					AcquireStep();
 				t_inStep = true;
 				g_stepThread.store(::GetCurrentThreadId(), std::memory_order_release);
-				// The tail's step reads its time through the lane's caves, so the globals stay the main passes' (their player phase reads them
-				// while the step runs).
+				// The tail's step reads its time through the lane's caves, so the globals stay the main passes'.
 				if (tailStep)
 					g_time.valid.store(false, std::memory_order_relaxed);
 				else if (!warm)
@@ -102,7 +98,7 @@ namespace Simulation::Physics
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief hkpWorld::stepDeltaTime (SE 60562 / AE 61410): one psi step of the single-threaded path. */
+		/** @brief hkpWorld::stepDeltaTime: one psi step of the single-threaded path. */
 		struct PsiStep
 		{
 			static std::uint32_t thunk(void* a_world, float a_seconds)
@@ -114,7 +110,7 @@ namespace Simulation::Physics
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief A frame job: the Cell animations job (SE 38111 / AE 39067) or Ragdoll post physics (SE 38112 / AE 39068). */
+		/** @brief The Cell animations job or Ragdoll post physics. */
 		template <bool Ragdoll>
 		struct TimedJob
 		{
@@ -131,7 +127,7 @@ namespace Simulation::Physics
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief A keyframed body's drive to its node (SE 76268 / AE 78100): (body, position[3], rotation[4]). */
+		/** @brief A keyframed body's drive to its node: (body, position[3], rotation[4]). */
 		struct Drive
 		{
 			static void thunk(RE::bhkRigidBody* a_body, const float* a_position, const float* a_rotation)
@@ -185,7 +181,7 @@ namespace Simulation::Physics
 			Util::AtomicMax(s.setMax, entries.size());
 		}
 
-		/** @brief Main thread, when no step runs: the set's references dropped (destructors run here, as the Garbage job's do). */
+		/** @brief Main thread, when no step runs, since the last reference runs a destructor. */
 		void ReleaseApplied()
 		{
 			std::vector<RE::bhkRigidBody*> bodies;
@@ -197,7 +193,7 @@ namespace Simulation::Physics
 				body->DecRefCount();
 		}
 
-		/** @brief A body setter outside a drive: bhkRigidBody::SetLinearVelocity (SE 76259 / AE 78089) or SetAngularVelocity (SE 76260 / AE 78090). */
+		/** @brief bhkRigidBody::SetLinearVelocity (0) or SetAngularVelocity (1). */
 		template <int N>
 		struct Setter
 		{
@@ -210,7 +206,7 @@ namespace Simulation::Physics
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief bhkRigidBody's SetPositionAndRotation (vtable slot 0x37) on bhkRigidBody (N 0) and bhkRigidBodyT (N 1). */
+		/** @brief Vtable slot 0x37 of bhkRigidBody (0) and bhkRigidBodyT (1). */
 		template <int N>
 		struct SetPositionAndRotation
 		{
@@ -223,15 +219,14 @@ namespace Simulation::Physics
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief FOCollisionListener's collision damage drain (SE 25298 / AE 25818), from the end of the TES cell update (SE 13151 / AE 13291). */
+		/** @brief FOCollisionListener's collision damage drain, from the end of the TES cell update. */
 		std::atomic<std::uintptr_t> g_drainPending{ 0 };  // the listener whose drain waits for the join
 
 		struct DamageDrain
 		{
 			static void thunk(std::uintptr_t a_listener)
 			{
-				// In the tail the drain waits for the join: it applies collision damage, the player's included, which the main iteration
-				// reads. The array keeps filling until then; the next step comes after the join.
+				// It applies collision damage, the player's included, which the main pass reads, so it waits for the join. The array keeps filling until then.
 				if (a_listener && !::FrameAnchors::IsMainThread() && Lane::TailOutstanding()) {
 					g_drainPending.store(a_listener, std::memory_order_release);
 					return;
@@ -253,7 +248,6 @@ namespace Simulation::Physics
 	void Install()
 	{
 		PhysicsCost::Install();
-		// AE 1.7.104's detoured functions, their globals and the world lock's offset are AE 1.6.1170's.
 		g_stepTime = reinterpret_cast<float*>(REL::RelocationID(512261, 389089).address());
 		g_stepSize = reinterpret_cast<float*>(REL::RelocationID(512263, 389091).address());
 		g_carry = reinterpret_cast<float*>(REL::RelocationID(525047, 411517).address());
@@ -280,10 +274,9 @@ namespace Simulation::Physics
 		}
 		if (!ok)
 			RenderGraph::Fatal("Havok split", "a Havok hook could not be installed");
-		// Before the lane's sync point (Physics installs first): the pass's kind is still this pass's.
+		// Before the lane's sync point, since the pass's kind is still this pass's there.
 		RenderGraph::Engine::MainTick::AddFirst("the Havok split's tick front", AtTickFront);
 		RenderGraph::Engine::MainTick::Add("the Havok split's tick end", AtTickEnd);
-		// The input set's references drop where no tail runs beside the main thread.
 		RenderGraph::Engine::MainTick::AddIdle("the Havok input set's release", [] { ReleaseApplied(); });
 		::Testing::RegisterExitReport([] {
 			if (!g_segmentDumped || Counting())
