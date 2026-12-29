@@ -148,6 +148,15 @@ namespace SceneRenderer::Draws
 		std::array<std::uint32_t, kShadowModeCount> heldCount{};  // for the report
 		std::vector<std::uint8_t> touchedMark;
 		std::uint64_t sceneResets = ~0ull;
+		std::uint32_t AddSlot()
+		{
+			slotMaterial.push_back(nullptr);
+			slotDiffuse.emplace_back();
+			slotRefs.push_back(0);
+			slotReady.push_back(0);
+			slotOwner.emplace_back();
+			return static_cast<std::uint32_t>(slotMaterial.size() - 1);
+		}
 		bool Holds(std::uint32_t a_mode, std::uint32_t a_object) const { return a_object < heldModes.size() && ((heldModes[a_object] >> a_mode) & 1); }
 		/** @brief Every object is then read again. The journals and report counters carry on. */
 		void Reset()

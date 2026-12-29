@@ -72,20 +72,19 @@ namespace SceneRenderer::Draws
 			const bool lost = Extensions::DrainTransformMoves(moved);
 			if (k.transformWatchBuild.size() < k.slotMaterial.size())
 				k.transformWatchBuild.resize(k.slotMaterial.size(), 0);
+			const auto watch = [&](std::uint32_t a_slot) {
+				if (!k.transformWatchBuild[a_slot])
+					k.transformWatch.push_back(a_slot);
+				k.transformWatchBuild[a_slot] = a_build;
+			};
 			// Moves were dropped while no build ran.
 			if (lost)
 				for (std::uint32_t slot = 1; slot < k.slotMaterial.size(); ++slot)
-					if (k.slotMaterial[slot]) {
-						if (!k.transformWatchBuild[slot])
-							k.transformWatch.push_back(slot);
-						k.transformWatchBuild[slot] = a_build;
-					}
+					if (k.slotMaterial[slot])
+						watch(slot);
 			for (const auto* material : moved)
-				if (const auto it = k.slotOf.find(material); it != k.slotOf.end()) {
-					if (!k.transformWatchBuild[it->second])
-						k.transformWatch.push_back(it->second);
-					k.transformWatchBuild[it->second] = a_build;
-				}
+				if (const auto it = k.slotOf.find(material); it != k.slotOf.end())
+					watch(it->second);
 			for (std::size_t w = 0; w < k.transformWatch.size();) {
 				const std::uint32_t slot = k.transformWatch[w];
 				const auto* material = k.slotMaterial[slot];
@@ -176,15 +175,7 @@ namespace SceneRenderer::Draws
 				}
 				return true;
 			}
-			void MarkRow(std::uint32_t a_slot)
-			{
-				if (k.rowDirtyMark.size() <= a_slot)
-					k.rowDirtyMark.resize(std::size_t(a_slot) + 1, 0);
-				if (!k.rowDirtyMark[a_slot]) {
-					k.rowDirtyMark[a_slot] = 1;
-					k.rowDirty.push_back(a_slot);
-				}
-			}
+			void MarkRow(std::uint32_t a_slot) { SetMark(k.rowDirty, k.rowDirtyMark, a_slot, true); }
 			// 0 for the plain row, the material's slot (acquired if new), or kNoRecord. When a shared material's texture changed, its slot names
 			// the new one and the row is written again.
 			std::uint32_t RecordOf(std::uint32_t o)
@@ -195,7 +186,7 @@ namespace SceneRenderer::Draws
 				const std::uint32_t occlusion = OcclusionTechniques(tables, in.modeUsed, o);
 				if ((object.flags & kObjectNoShadow) && !occlusion)
 					return ShadowKept::kNoRecord;
-				if (!(((object.flags & kObjectNoShadow) ? 0u : tables.shadowTechnique[o]) & 0x80) && !(occlusion & 0x80))
+				if (!((BaseTechnique(tables, kSunShadowMode, o) | occlusion) & 0x80))
 					return 0;
 				const auto* material = o < tables.shadowMaterial.size() ? tables.shadowMaterial[o] : nullptr;
 				if (!material)
@@ -208,24 +199,16 @@ namespace SceneRenderer::Draws
 						slot = k.freeSlots.back();
 						k.freeSlots.pop_back();
 					} else {
-						slot = static_cast<std::uint32_t>(k.slotMaterial.size());
-						k.slotMaterial.push_back(nullptr);
-						k.slotDiffuse.emplace_back();
-						k.slotRefs.push_back(0);
-						k.slotReady.push_back(0);
-						k.slotOwner.emplace_back();
+						slot = k.AddSlot();
 					}
 					it->second = slot;
 					k.slotMaterial[slot] = material;
-					k.slotDiffuse[slot].copy_from(tables.shadowDiffuse[o]);
 					k.slotReady[slot] = 0;
-					MarkRow(slot);
-				} else {
-					// The tables may have let the old material go, so the address may name another one. For the same one the rewrite changes nothing.
-					if (k.slotDiffuse[it->second].get() != tables.shadowDiffuse[o])
-						k.slotDiffuse[it->second].copy_from(tables.shadowDiffuse[o]);
-					MarkRow(it->second);
 				}
+				// The tables may have let the old material go, so the address may name another one. For the same one the rewrite changes nothing.
+				if (k.slotDiffuse[it->second].get() != tables.shadowDiffuse[o])
+					k.slotDiffuse[it->second].copy_from(tables.shadowDiffuse[o]);
+				MarkRow(it->second);
 				return it->second;
 			}
 			void ReleaseRecord(std::uint32_t o)
@@ -298,15 +281,7 @@ namespace SceneRenderer::Draws
 					return 3;
 				return 1;
 			}
-			void Touch(std::uint32_t o)
-			{
-				if (k.touchedMark.size() <= o)
-					k.touchedMark.resize(std::size_t(o) + 1, 0);
-				if (!k.touchedMark[o]) {
-					k.touchedMark[o] = 1;
-					touched.push_back(o);
-				}
-			}
+			void Touch(std::uint32_t o) { SetMark(touched, k.touchedMark, o, true); }
 			void Hold(std::uint32_t m, std::uint32_t o, bool a_held)
 			{
 				if (o < k.heldModes.size() && k.Holds(m, o) != a_held) {
@@ -385,9 +360,8 @@ namespace SceneRenderer::Draws
 			if (!a_resync)
 				return;
 			for (std::uint32_t i = static_cast<std::uint32_t>(r.sideOf.size()); i-- > 0;) {
-				if (!(r.sideOf[i] & kSideShadow))
-					continue;
-				DropShadowSide(r, i);
+				if (r.sideOf[i] & kSideShadow)
+					DropShadowSide(r, i);
 			}
 		}
 
@@ -402,9 +376,8 @@ namespace SceneRenderer::Draws
 				for (std::uint32_t o = 0; o < b.objects; ++o)
 					a_changed.push_back(o);
 			} else {
-				constexpr std::uint32_t kShadowCauses = kShadowChangeCauses;
 				for (const auto& change : k.cursor.Unread(b.tables.changeLog))
-					if ((change.causes & kShadowCauses) && change.slot < b.objects)
+					if ((change.causes & kShadowChangeCauses) && change.slot < b.objects)
 						a_changed.push_back(change.slot);
 			}
 			k.cursor.Advance(b.tables.changeLog);
@@ -535,13 +508,8 @@ namespace SceneRenderer::Draws
 			b.touched.clear();
 			a_split.changed.clear();
 		}
-		if (k.slotMaterial.empty()) {
-			k.slotMaterial.push_back(nullptr);  // slot 0 is the plain row
-			k.slotDiffuse.emplace_back();
-			k.slotRefs.push_back(0);
-			k.slotReady.push_back(1);
-			k.slotOwner.emplace_back();
-		}
+		if (k.slotMaterial.empty())
+			k.slotReady[k.AddSlot()] = 1;  // slot 0 is the plain row
 		b.WriteRow(0, a_plain);
 		b.transformBuffer = b.in.textureBuffer;
 
@@ -637,7 +605,7 @@ namespace SceneRenderer::Draws
 				const std::uint32_t occlusion = OcclusionTechniques(a_tables, a_in.modeUsed, o);
 				if ((object.flags & kObjectNoShadow) && !occlusion)
 					continue;
-				if (!(((object.flags & kObjectNoShadow) ? 0u : a_tables.shadowTechnique[o]) & 0x80) && !(occlusion & 0x80)) {
+				if (!((BaseTechnique(a_tables, kSunShadowMode, o) | occlusion) & 0x80)) {
 					objectRecord[o] = 0;
 					continue;
 				}
@@ -653,16 +621,9 @@ namespace SceneRenderer::Draws
 				}
 				auto* srv = a_tables.shadowDiffuse[o];
 				const auto textureIt = srv ? a_lookups.shadowTextures.find(srv) : a_lookups.shadowTextures.end();
-				if (textureIt == a_lookups.shadowTextures.end()) {
-					++a_out.skippedTexture;
-					continue;
-				}
-				if (textureIt->second == Lookups::kNone) {
-					++a_out.skippedTexture;
-					continue;
-				}
 				ShadowMaterialRow row;
-				if (!WriterPublish::TexcoordsAt(material, a_in.textureBuffer, a_in.textureFlips, row.texcoord)) {
+				if (textureIt == a_lookups.shadowTextures.end() || textureIt->second == Lookups::kNone ||
+					!WriterPublish::TexcoordsAt(material, a_in.textureBuffer, a_in.textureFlips, row.texcoord)) {
 					++a_out.skippedTexture;
 					continue;
 				}
@@ -691,23 +652,15 @@ namespace SceneRenderer::Draws
 					const auto& object = a_tables.objects[o];
 					if (occlusionMode ? !ModeTechnique(a_tables, m, o) : (object.flags & kObjectNoShadow) != 0)
 						continue;
-					// Counted, as a member skipped below is a defect.
-					const bool member = SetCaster(a_tables, static_cast<std::uint32_t>(o), m);
-					if (!member)
+					if (!SetCaster(a_tables, static_cast<std::uint32_t>(o), m))
 						continue;
-					struct MemberSkip
-					{
-						bool armed;
-						std::uint32_t& count;
-						~MemberSkip() { count += armed ? 1 : 0; }
-					} memberSkip{ member, a_out.setWaiting };
-					if (a_records[o] == ~0u || !ObjectFits(a_tables, static_cast<std::uint32_t>(o), a_in.addresses.fit)) {
+					// A member skipped below is a defect. The count is taken back for one that draws, or when no view of the mode draws casters.
+					++a_out.setWaiting;
+					if (a_records[o] == ~0u || !ObjectFits(a_tables, static_cast<std::uint32_t>(o), a_in.addresses.fit))
 						continue;
-					}
 					const auto& classStates = a_in.modeRasterStates[m].casters;
-					// No view of the mode draws casters.
 					if (classStates.empty())
-						memberSkip.armed = false;
+						--a_out.setWaiting;
 					const std::uint32_t technique = ModeTechnique(a_tables, m, o);
 					const ShadowPipelineKey key{ BaseTechnique(a_tables, m, o), (object.flags & kObjectTwoSided) ? kRasterTwoSided : 0u,
 						VertexLayoutOf(a_tables.geometries[object.geometryIndex].vertexDesc) };
@@ -736,13 +689,12 @@ namespace SceneRenderer::Draws
 					}
 					// Needs this walk's positions.
 					const std::uint32_t streamIndex = StreamGeometry(a_tables, o, a_in.addresses.streamBuffer);
-					if (streamIndex == ~0u && (IsStreamObject(a_tables, o) || PositionInSecondStream(key.vertexLayout))) {
+					if (streamIndex == ~0u && (IsStreamObject(a_tables, o) || PositionInSecondStream(key.vertexLayout)))
 						continue;
-					}
 					// BuildDraws tests the sun entry sphere on the GPU.
 					heldModes[o] |= static_cast<std::uint8_t>(1u << m);
 					streams[o] = streamIndex;
-					memberSkip.armed = false;
+					--a_out.setWaiting;
 				}
 			}
 			for (std::uint32_t o = 0; o < heldModes.size(); ++o)
