@@ -546,32 +546,23 @@ namespace RenderGraph::Engine::Tripwire
 	}
 
 	// The engine makes none of these.
-	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateGeometryShader(const void* a_bytecode, SIZE_T a_length, ID3D11ClassLinkage*, ID3D11GeometryShader** a_out)
-	{
-		TW_SITE(CreateGeometryShader);
-		TW_FOREIGN_CREATE(CreateGeometryShader(a_bytecode, a_length, nullptr, a_out));
-		return Detail::Fail(core, twSite, a_out);
+#define TW_CREATE_PLUGIN_SHADER(Shader)                                                                                                          \
+	HRESULT STDMETHODCALLTYPE DeviceHandle::Create##Shader(const void* a_bytecode, SIZE_T a_length, ID3D11ClassLinkage*, ID3D11##Shader** a_out) \
+	{                                                                                                                                            \
+		TW_SITE(Create##Shader);                                                                                                                 \
+		TW_FOREIGN_CREATE(Create##Shader(a_bytecode, a_length, nullptr, a_out));                                                                 \
+		return Detail::Fail(core, twSite, a_out);                                                                                                \
 	}
+
+	TW_CREATE_PLUGIN_SHADER(GeometryShader)
+	TW_CREATE_PLUGIN_SHADER(HullShader)
+	TW_CREATE_PLUGIN_SHADER(DomainShader)
 
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateGeometryShaderWithStreamOutput(const void* a_bytecode, SIZE_T a_length, const D3D11_SO_DECLARATION_ENTRY* a_entries, UINT a_entryCount,
 		const UINT* a_strides, UINT a_strideCount, UINT a_stream, ID3D11ClassLinkage*, ID3D11GeometryShader** a_out)
 	{
 		TW_SITE(CreateGeometryShaderWithStreamOutput);
 		TW_FOREIGN_CREATE(CreateGeometryShaderWithStreamOutput(a_bytecode, a_length, a_entries, a_entryCount, a_strides, a_strideCount, a_stream, nullptr, a_out));
-		return Detail::Fail(core, twSite, a_out);
-	}
-
-	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateHullShader(const void* a_bytecode, SIZE_T a_length, ID3D11ClassLinkage*, ID3D11HullShader** a_out)
-	{
-		TW_SITE(CreateHullShader);
-		TW_FOREIGN_CREATE(CreateHullShader(a_bytecode, a_length, nullptr, a_out));
-		return Detail::Fail(core, twSite, a_out);
-	}
-
-	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateDomainShader(const void* a_bytecode, SIZE_T a_length, ID3D11ClassLinkage*, ID3D11DomainShader** a_out)
-	{
-		TW_SITE(CreateDomainShader);
-		TW_FOREIGN_CREATE(CreateDomainShader(a_bytecode, a_length, nullptr, a_out));
 		return Detail::Fail(core, twSite, a_out);
 	}
 
@@ -656,9 +647,8 @@ namespace RenderGraph::Engine::Tripwire
 	UINT STDMETHODCALLTYPE DeviceHandle::GetCreationFlags()
 	{
 		TW_SITE(GetCreationFlags);
-		if (twNative)
-			return 0;
-		core.Record(twSite.slot, twSite.method, twCaller, false, {});
+		if (!twNative)
+			core.Record(twSite.slot, twSite.method, twCaller, false, {});
 		return 0;
 	}
 
@@ -737,8 +727,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_SWAP_CHAIN_SITE(GetFullscreenState);
 		// Native presents to a borderless window only.
 		if (twNative) {
-			if (a_fullscreen)
-				*a_fullscreen = FALSE;
+			Detail::Zero(a_fullscreen);
 			Detail::Zero(a_target);
 			return S_OK;
 		}
