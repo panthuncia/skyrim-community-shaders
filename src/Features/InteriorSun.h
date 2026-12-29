@@ -7,7 +7,6 @@
 struct InteriorSun : Feature
 {
 public:
-	/** @brief Binds the settings the game side reads. */
 	InteriorSun();
 
 	virtual inline std::string GetName() override { return "Interior Sun"; }
@@ -35,7 +34,7 @@ public:
 	virtual void PostPostLoad() override;
 	/** @brief Updates the interior sun state based on the current cell during the early prepass. */
 	virtual void EarlyPrepass() override;
-	/** @brief INTERIOR_SUN_WINDOWS (InteriorSunWindows::Wanted). Utility takes it from the shader cache. */
+	/** @brief Utility takes the define from the shader cache. */
 	std::string_view GetShaderDefineName() override { return InteriorSunWindows::Wanted() ? "INTERIOR_SUN_WINDOWS" : ""; }
 	bool HasShaderDefine(RE::BSShader::Type a_type) override
 	{
@@ -79,7 +78,7 @@ public:
 
 	Settings settings;
 
-	// The render side's: set at EarlyPrepass from the snapshot it draws.
+	// Of the snapshot the render side draws.
 	std::atomic<bool> isInteriorWithSun = false;
 
 	/** @brief Hook that intercepts world space queries to enable/disable interior sun based on cell flags. */
@@ -119,7 +118,6 @@ public:
 	 */
 	static bool CellHasSun(const RE::TESObjectCELL* cell);
 
-	/** @brief Interior Sun's snapshot block: the TES's interior cell and its flags, captured on the game thread. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::InteriorSun;
@@ -138,7 +136,7 @@ public:
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 	/** @brief Returns whether this feature is loaded and the current cell has interior sun enabled. */
 	bool IsActiveInteriorSun() const { return loaded && isInteriorWithSun.load(); }
@@ -153,7 +151,7 @@ public:
 private:
 	/** @brief Reads Data/SKSE/Plugins/CommunityShaders/InteriorSun/InteriorSunWindows.json. */
 	void LoadWindowTextures();
-	// Gives the loaded rules their mesh groups and pane textures for Drawcall Limit Fix (InteriorSunWindows.h).
+	// Gives the loaded rules their codes, mesh classes and pane textures (InteriorSunWindows.h).
 	void IndexWindowRules();
 
 	enum class CellFlagExt : uint16_t
@@ -167,6 +165,6 @@ private:
 	static RE::TESWorldSpace* enableInteriorSun;
 	static RE::TESWorldSpace* disableInteriorSun;
 
-	/** @brief Game thread, at each capture: queues a write of the interior shadow distance setting when the engine's values are not it. */
+	/** @brief Game thread, at each capture. */
 	void UpdateInteriorShadowDistance(bool a_sunlitInterior);
 };

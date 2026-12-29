@@ -22,7 +22,6 @@ namespace
 	// The texture's size, and noisegen.cs.hlsl's group size.
 	constexpr UINT kNoiseSize = 128;
 	constexpr std::uint32_t kGroupSize = 32;
-	// The fill's gate entry, a first-run gate.
 	constexpr std::uint32_t kFillEntry = 0;
 
 	// In NOISEGEN_RESOURCES order.
@@ -31,7 +30,7 @@ namespace
 		ShaderBindings::Handle noise;
 	};
 
-	/** @brief The program's serial, raised when a reload replaces it. The client's key reads it. */
+	/** @brief Changes when a reload replaces the program. The client's key. */
 	RenderGraph::Frame::Observed<std::uint64_t>& GlintsProgramSerial()
 	{
 		static RenderGraph::Frame::Observed<std::uint64_t> serial{ "TruePBR.Glints.Program" };
@@ -43,9 +42,7 @@ struct GlintsNoise::Impl
 {
 	RenderGraph::Programs::Fixed<ComputeProgram> program;
 	std::unique_ptr<GraphResources::Texture2D> noise;
-	// The fill's group counts. Each registration's commit opens it until a run with the fill submits.
 	std::shared_ptr<RenderGraph::RunGate> gate;
-	// Set by the executed signal of the run that submitted the fill. A new registration clears it.
 	bool filled = false;
 };
 
@@ -57,12 +54,11 @@ namespace
 		return RenderGraph::Programs::Queue("TruePBR", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<NoiseGenBlock>() });
 	}
 
-	/** @brief The fill's registration for the current program. A new one fills again. */
+	/** @brief A new registration fills again. */
 	void MakeClient(const std::shared_ptr<GlintsNoise::Impl>& a_impl, FrameAnchors::ClientDesc& a_client)
 	{
 		using namespace RenderGraph::AnchorPasses;
-		// The dispatch stays in the graph and takes its group counts from the gate, which this registration's commit opens
-		// until a run with the fill submits. Other runs dispatch nothing.
+		// The dispatch stays in the graph. Its group counts come from the gate, which the commit opens until a run with the fill submits.
 		Builder builder(FrameAnchors::Anchor::EarlyPrepass, kClientId, 0, {}, a_impl->gate);
 		builder.Add(Dispatch{ .name = "noise-fill", .program = a_impl->program.Get(), .bindings = { Bind::Uav(a_impl->noise->Graph()) }, .gate = kFillEntry });
 
@@ -71,7 +67,6 @@ namespace
 		a_client.gates = { a_impl->gate };
 		a_client.registerResources = [a_impl](org::RenderGraph& a_graph) { a_impl->noise->Register(a_graph); };
 		const auto fill = std::make_shared<RenderGraph::FirstRun>();
-		// Active until a run whose commit opened the fill was submitted.
 		a_client.active = [fill] { return fill->Pending(); };
 		a_client.commit = [a_impl, fill](const FrameAnchors::Point&) {
 			constexpr std::uint32_t groups = Util::DivideRoundUp(kNoiseSize, kGroupSize);
@@ -109,14 +104,11 @@ void GlintsNoise::Setup()
 		.SampleDesc = { .Count = 1 },
 		.Usage = D3D11_USAGE_DEFAULT,
 		.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS };
-	// Filled once, so it lives for good.
 	next->noise = std::make_unique<GraphResources::Texture2D>(desc, std::string(kNoiseId),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 
-	// DCLF's colour passes read it by name, ordered after the fill.
 	PublishedResources::Publish(*next->noise);
 	impl = std::move(next);
-	// The fill registers when the next revision starts, inside the frame's adoption point.
 	static const auto s_client = RenderGraph::Frame::DeclareClient<std::uint64_t>(
 		kClientId, RenderGraph::Frame::DependsOn(GlintsProgramSerial().Var()),
 		[](const RenderGraph::Frame::Inputs& a_in) -> std::optional<std::uint64_t> { return a_in.Get(GlintsProgramSerial().Var()); },
@@ -131,8 +123,7 @@ void GlintsNoise::ClearShaderCache()
 {
 	if (!impl)
 		return;
-	// A reload refills with the program as the file is now. The next revision starts once it is built.
-	// The fill's spec holds its program, so that revision registers it again, which fills again.
+	// The next revision starts once the program is built, and registers the fill again.
 	impl->program = QueueFillProgram();
 	GlintsProgramSerial().Observe(++programSerial);
 	logger::info("[ORG] TruePBR glints: the noise is filled again after a shader reload, from the next revision");

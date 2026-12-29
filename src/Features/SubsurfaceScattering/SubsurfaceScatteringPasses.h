@@ -8,21 +8,15 @@
 /**
 * @brief Subsurface Scattering on the render graph at DeferredPasses.
 *
-* Separable mode extracts diffuse, then blurs horizontally into a temporary and vertically back into the main target.
-* Burley mode clears, extracts masked pixels, and blurs them back. The engine targets are imported.
-* The commit latches the constants and opens the gate only on frames with skin.
-* The working textures are declared on the render size, the programs and the client on SSMode, so a change switches in with a
-* frame revision. Any failure is fatal. Render thread throughout.
+* Both modes take the albedo out of the main target's skin and blur the result back into it: Separable in two passes, Burley in one.
+* The gate is open only on frames with skin. Any failure is fatal. Render thread throughout.
 */
 class SubsurfaceScatteringPasses : public RenderGraph::Port<SubsurfaceScatteringPasses>
 {
 public:
 	static constexpr std::string_view kName = "Subsurface Scattering";
 
-	/**
-	* @brief At SetupResources, once a session. The client is registered at setup's build, so every frame has it.
-	* A failure is fatal.
-	*/
+	/** @brief At SetupResources, once a session. */
 	void Setup(const D3D11_TEXTURE2D_DESC& a_desc);
 
 	~SubsurfaceScatteringPasses();

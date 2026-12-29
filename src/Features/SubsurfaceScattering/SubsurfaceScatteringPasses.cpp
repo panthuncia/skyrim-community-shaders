@@ -58,7 +58,7 @@ namespace
 	};
 	static_assert(sizeof(BlurBlock) == 52, "matches the shader's push block (check-dual-target-shaders reports 52 bytes)");
 
-	// SSSConstants per run. Each skin rect's group counts are in a gate entry of its own, open only while the frame has that many.
+	// Each skin rect's group counts are in a gate entry of its own, open only while the frame has that many.
 	using LatchData = SubsurfaceScattering::BlurCB;
 	static_assert(sizeof(LatchData) % 16 == 0);
 	constexpr std::uint32_t kGateEntry = 0;  // the first rect's, open in every frame with skin in view
@@ -76,17 +76,13 @@ namespace
 
 	using Program = std::shared_ptr<const ComputeProgram>;
 
-	/**
-	* @brief One mode's programs. Separable: the extraction, the horizontal and the vertical blur. Burley: its extraction and its
-	* blur, with no second blur.
-	*/
+	/** @brief One mode's programs. Burley has no second blur. */
 	struct ModePrograms
 	{
 		int mode = kSeparable;
 		Program extraction, blur, secondBlur;
 	};
 
-	/** @brief Any thread. */
 	template <class Block>
 	Program LoadProgram(rhi::Device a_device, const char* a_source, const wchar_t* a_define = nullptr)
 	{
@@ -110,7 +106,7 @@ namespace
 		return std::make_shared<const ModePrograms>(std::move(programs));
 	}
 
-	/** @brief The engine targets the passes read. Slots, stable for the session, so a new version of one is not a change here. */
+	/** @brief The engine targets as slots, stable for the session. */
 	struct Targets
 	{
 		FrameAnchors::Texture main, mask, albedo, normal, depth;
@@ -125,10 +121,7 @@ namespace
 			EngineTexture(Colour(NORMALROUGHNESS)), EngineTexture(Depth(RE::RENDER_TARGETS_DEPTHSTENCIL::kPOST_ZPREPASS_COPY)) };
 	}
 
-	/**
-	* @brief Made at setup and kept. The working textures are versioned transients: they keep their descriptor slots over a size
-	* change where the driver needs that (OpenRenderGraph/DriverWorkarounds.h). blurTemp is one texel for Burley.
-	*/
+	/** @brief Made at setup and kept. */
 	struct Fixed
 	{
 		RenderGraph::Frame::DeclaredTexture2D diffuseNoAlbedo, blurTemp;
@@ -138,7 +131,6 @@ namespace
 		Targets targets;
 	};
 
-	/** @brief What a registration is made for: the mode's programs and the render size. */
 	struct Shape
 	{
 		std::shared_ptr<const ModePrograms> programs;
@@ -147,35 +139,30 @@ namespace
 		bool operator==(const Shape&) const = default;
 	};
 
-	/** @brief The registration for a new shape, when a revision starts. Only the shape's mode has passes. */
 	void MakeClient(const std::shared_ptr<const Fixed>& a_fixed, const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
 	{
 		a_client.id = kClientId;
 		a_client.sharedConstants = true;
 		a_client.gates = { a_fixed->gate };
 		const int mode = a_shape.programs->mode;
-		// Both are written and read in this run only, so they can share memory. The passes write only the frame's
-		// skin rects of them, which hold every pixel a later pass reads (SubsurfaceScattering::FrameSkinRects). The rects do not
-		// overlap and a blur reads only inside its own, so each pass runs them side by side.
+		// The passes write only the frame's skin rects, which hold every pixel a later pass reads (SubsurfaceScattering::FrameSkinRects).
+		// The rects do not overlap and a blur reads only inside its own, so each pass runs them side by side.
 		const auto diffuse = RenderGraph::AnchorPasses::TextureOf(*a_fixed->diffuseNoAlbedo);
 		const auto temp = RenderGraph::AnchorPasses::TextureOf(*a_fixed->blurTemp);
-		// After SSGI's passes, below 200, and before the composite. Every pass waits on the gate entry, so
-		// the anchor can run in a frame phase.
+		// After SSGI's passes, which are below 200, and before the composite. Every pass has a gate, so the anchor can run in a frame
+		// phase.
 		using namespace RenderGraph::AnchorPasses;
 		const auto& targets = a_fixed->targets;
 		Builder builder(FrameAnchors::Anchor::DeferredPasses, kClientId, mode == kBurley ? 199 : 200, a_fixed->latch, a_fixed->gate);
 		if (mode == kBurley) {
-			// Burley's extraction writes only masked pixels. The clear defines the others, so the texture never
-			// shows what its aliased memory held.
+			// Burley's extraction writes only masked pixels. The others would show what the aliased memory held.
 			builder.Add(ClearOf("clear", *a_fixed->diffuseNoAlbedo, {}, kGateEntry));
 		}
-		// The main target without albedo, into the albedo-free copy.
 		builder.Add(Dispatch{ .name = "extract",
 			.program = a_shape.programs->extraction,
 			.bindings = { Bind::Shared(), Bind::Uav(diffuse), Bind::Srv(targets.main), Bind::Srv(targets.mask), Bind::Srv(targets.albedo), Bind::Constants(0), Bind::Step() },
 			.gate = kGateEntry,
 			.steps = kSkinRects });
-		// Horizontal into the temporary, vertical into the main target, or Burley's from the albedo-free copy into the main target.
 		const auto blur = [&](const char* a_name, const Program& a_program, const FrameAnchors::Texture& a_color, const FrameAnchors::Texture& a_output) {
 			builder.Add(Dispatch{ .name = a_name,
 				.program = a_program,
@@ -244,7 +231,6 @@ void SubsurfaceScatteringPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 			Fatal(fmt::format("an engine target has no slot (main {}, masks {}, albedo {}, normals {}, depth {})", static_cast<bool>(targets.main),
 				static_cast<bool>(targets.mask), static_cast<bool>(targets.albedo), static_cast<bool>(targets.normal), static_cast<bool>(targets.depth)));
 		fixed->targets = targets;
-		// Built on the programs lane, before the revision that needs them starts.
 		const auto programs = DeclareProgram("SubsurfaceScattering::Programs", DependsOn(ssMode), modeIn,
 			[device = org::host::Device(*host)](const int& a_mode) { return LoadModePrograms(device, a_mode); });
 		impl = std::make_unique<Impl>();

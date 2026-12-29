@@ -26,7 +26,7 @@ struct Skin : Feature
 		static Skin singleton;
 		return &singleton;
 	}
-	/** @brief Start-up: Skin's rows in the holder table (Snapshot/Holders.h). */
+	/** @brief At start-up: the row in the holder table (Snapshot/Holders.h). */
 	static bool RegisterHolders();
 	/** @brief Main thread, at the world's end: drops the geometry entries. */
 	static void LeaveWorld();
@@ -57,14 +57,12 @@ struct Skin : Feature
 	std::string GetEditorSubtitle();
 	void DrawEditorPageActions();
 	/**
-	 * @brief Per-geometry wetness (sweat, water submersion, fade) of the actor that owns a geometry, from the adopted snapshot's
-	 * WetnessBlock. Public for Drawcall Limit Fix, whose game half fills the per-geometry value of its draws from the snapshot it builds.
-	 * @return (sweat, waterWetness, positionZ, waterDepth); zero when its owner isn't a captured actor. Nothing for a geometry without
-	 * an owner, such as one just detached from its actor.
+	 * @brief The wetness of the actor that owns a geometry, from the snapshot: (sweat, waterWetness, positionZ, waterDepth). Zero when
+	 * the owner isn't a captured actor, nothing without an owner, as for a geometry just detached.
 	 */
 	std::optional<float4> GetWetness(RE::BSGeometry* a_geometry);
 
-	/** @brief Every loaded actor's wetness for the update, taken on the game side (CaptureWetness). Sorted by actor. */
+	/** @brief Every loaded actor's wetness, sorted by actor. */
 	struct WetnessBlock
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::SkinWetness;
@@ -115,14 +113,14 @@ struct Skin : Feature
 		std::optional<float> previewWetness;                                                      ///< The editor's preview sweat, replacing the actor's wetness.
 	};
 	/**
-	 * @brief Resolves a geometry's material for Drawcall Limit Fix's rows, from its live engine state. A material file or texture that is
-	 * still being read is left out, and MaterialRevision changes when it is there. Game side.
+	 * @brief A geometry's material from its live engine state. A file or texture still being read is left out, and MaterialRevision
+	 * changes when it is there. Game side.
 	 */
 	GeometryMaterial ResolveGeometryMaterial(RE::BSGeometry* a_geometry, RE::BSShaderProperty* a_property);
 
 	/**
-	* @brief Everything ResolveGeometryMaterial and the owner check read from a geometry's engine state, taken at once: the simulation
-	* publication's surface record, made where the actor's record is made. Pointers are keys, never followed.
+	* @brief Everything ResolveGeometryMaterial and the owner check read from a geometry's engine state: the surface in its actor's
+	* published record. Pointers are keys, never followed.
 	*/
 	struct SurfaceInputs
 	{
@@ -133,11 +131,11 @@ struct Skin : Feature
 		const void* normal = nullptr;
 		const void* parent = nullptr;
 		const void* alpha = nullptr;
-		std::uint64_t flags = 0;  // the property's flags
-		bool blending = false;    // the alpha property blends
-		bool compatible = false;  // SkinMaterials::IsCompatible
-		RE::ActorHandle owner;    // SkinSurfaces::Owner (compatible surfaces only)
+		std::uint64_t flags = 0;
+		bool blending = false;
+		bool compatible = false;
 		// Compatible surfaces only:
+		RE::ActorHandle owner;
 		bool overlay = false;  // SkinSurfaces::IsRaceMenuOverlay
 		bool head = false;
 		bool thickness = false;
@@ -149,15 +147,14 @@ struct Skin : Feature
 		bool SameKeys(const SurfaceInputs& a_other) const;
 		bool operator==(const SurfaceInputs&) const = default;
 	};
-	/** @brief The keys, flags and owner of a_geometry's surface. Any thread that may read the geometry. */
+	/** @brief What SameKeys compares. Any thread that may read the geometry. */
 	static void ReadSurfaceKeys(RE::BSGeometry* a_geometry, SurfaceInputs& a_out);
-	/** @brief The whole surface: ReadSurfaceKeys, then the texture keys, part flags and target. */
 	static SurfaceInputs ReadSurface(RE::BSGeometry* a_geometry);
-	/** @brief ResolveGeometryMaterial from a surface record instead of the engine. a_geometry is a key the entry holds. Game side. */
+	/** @brief The same from a surface record, with no engine read. Game side. */
 	GeometryMaterial ResolveGeometryMaterial(RE::BSGeometry* a_geometry, const SurfaceInputs& a_inputs);
 	/**
 	 * @brief Changes whenever ResolveGeometryMaterial could return something else for a geometry whose property, material,
-	 * textures and parent are unchanged. Drawcall Limit Fix keeps a geometry's material until it changes. Game side.
+	 * textures and parent are unchanged. Game side.
 	 */
 	uint64_t MaterialRevision() const;
 	/// The detail normal sampler (s15).
@@ -184,10 +181,10 @@ private:
 	struct Inputs
 	{
 		Settings settings;
-		uint64_t revision = 0;       ///< Counts the changes.
-		uint64_t materialFiles = 0;  ///< Changes when the material files must be read again.
-		uint64_t textureFiles = 0;   ///< Changes when the textures must be read again.
-		bool editorOpen = false;     ///< The drafts below preview only while the editor is open.
+		uint64_t revision = 0;
+		uint64_t materialFiles = 0;  ///< Changes when the files must be read again, as textureFiles does.
+		uint64_t textureFiles = 0;
+		bool editorOpen = false;  ///< The drafts below preview only while the editor is open.
 		std::string draftKey;
 		SkinMaterials::Changes material;
 		std::string draftTarget;
@@ -196,7 +193,7 @@ private:
 	};
 	using MaterialCache = SkinFiles::Cache<SkinLibrary::Entry>;
 	using TextureCache = SkinFiles::Cache<SkinTextures::Resource>;
-	/** @brief The texture materials as one side sees them: its own cache of the files, under the editor's draft. Made for one call. */
+	/** @brief The texture materials as one side sees them: its cache of the files, under the editor's draft. Made for one call. */
 	struct Materials
 	{
 		MaterialCache& files;
@@ -241,27 +238,19 @@ private:
 		bool thickness = false;
 		bool stale = false;  ///< Its actor no longer owns it, or its property is not a skin's (RevalidateOwners).
 	};
-	/**
-	 * @brief Marks the entries whose actor no longer owns the geometry, or whose property is not compatible: walks actors' 3D and
-	 * reads properties, so it is game-side work, at the snapshot capture.
-	 */
+	/** @brief Sets the entries' stale flags. It walks actors' 3D and reads properties, so it runs on the game side, at the capture. */
 	void RevalidateOwners(const Snapshot::FrameSnapshot* a_snapshot);
 	/** @brief Drops the entries no draw observed for 600 render frames, and the textures only they used. Game side, at the capture. */
 	void PruneGeometries();
-	/** @brief Whether a_entry is stale: its actor no longer owns a_geometry, or its property is not compatible. Game-side reads, no lock. */
 	static bool IsStale(RE::BSGeometry* a_geometry, const GeometryEntry& a_entry);
 	static void Capture(Snapshot::Builder& a_builder);
-	/**
-	 * @brief Fills WetnessBlock: reads each loaded actor's stamina, water and position, and steps its fades by the update's game
-	 * time. Game side.
-	 */
+	/** @brief Fills WetnessBlock and steps the fades by the update's game time. Game side. */
 	void CaptureWetness(Snapshot::Builder& a_builder);
-	/** @brief An actor's fading wetness. Game side. */
 	struct ActorWetnessCacheEntry
 	{
 		const RE::TESObjectREFR* actor = nullptr;  // identity check only; never dereferenced from the cache
 		float4 wetness{ 0, 0, 0, 0 };
-		uint32_t capture = 0;  // the wetness capture that last saw the actor
+		uint32_t capture = 0;  // the last wetnessCaptures that saw the actor
 	};
 	uint32_t wetnessCaptures = 0;
 	// The NPCs' entries, read once a lane step (Simulation::NpcGeneration) and reused until the next; the fade time between.
@@ -339,7 +328,7 @@ private:
 	std::unordered_map<uint32_t, ActorWetnessCacheEntry> actorWetnessMap;
 	uint64_t staleRevision = 0;  ///< Counts the changes of entries' stale flags.
 	uint64_t finishedLoads = 0;  ///< SkinFiles::FinishedLoads at the last capture.
-	uint32_t lastPrune = 0;      ///< the render frame of the last prune
+	uint32_t lastPrune = 0;      ///< a render frame
 
 	// The render side's: the settings, the editor and the menu.
 	Editor editor;
@@ -357,7 +346,7 @@ private:
 	void Invalidate();
 	/** @brief Invalidate, and the material files are read again; with a_textures also the textures. */
 	void ReloadFiles(bool a_textures);
-	/** @brief Takes the newest Inputs, character files and finished loads. Game side. */
+	/** @brief Game side. */
 	void TakeInputs();
 	void Prepare(GeometryEntry& a_entry);
 	const SkinCharacters::Customization* EditorCustomization() const;
@@ -373,7 +362,7 @@ private:
 	 * message is shown and a_failed runs instead. a_save: it writes a player's file, so the game's exit waits for it.
 	 */
 	void RunJob(std::function<EditorResult()> a_work, bool a_save = false, EditorResult a_failed = {});
-	/** @brief Runs the finished jobs' results, and drops the character of a world that ended. */
+	/** @brief Also drops the character of a world that ended. */
 	void TakeEditorResults();
 	static RenderGraph::Frame::EventQueue<EditorResult, 64>& EditorResults();
 	bool MaterialDirty() const;

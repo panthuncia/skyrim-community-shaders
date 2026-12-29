@@ -53,9 +53,7 @@ float Skin::GetWaterHeight(float a_own, const RE::NiPoint3& a_pos)
 
 std::optional<float4> Skin::GetWetness(RE::BSGeometry* geometry)
 {
-	// The capture took every loaded actor's wetness for the snapshot (CaptureWetness). The owner is only a key here. DCLF asks
-	// from its game half (the frame values' inputs), which reads the snapshot it is building; the render side reads
-	// the adopted one.
+	// DCLF's game half asks while it builds a snapshot; the render side reads the adopted one. The owner is only a key.
 	const auto& snapshot = ThreadSide::GameSideOfRunningSplit() ? Snapshot::Building() : Snapshot::Current();
 	const auto* block = snapshot ? snapshot->Block<WetnessBlock>() : nullptr;
 	const auto* owner = geometry ? geometry->GetUserData() : nullptr;
@@ -90,13 +88,11 @@ void Skin::CaptureWetness(Snapshot::Builder& a_builder)
 	if (readNpcs)
 		wetnessNpcCapture = capture;
 
-	// The inputs come from the actors' records.
 	using SceneRenderer::WriterPublish::ActorReader;
 	using SceneRenderer::WriterPublish::ReaderCheck;
 	const auto* records = SceneRenderer::WriterPublish::ReadActors(a_builder.Built().sim.get());
 
 	WetnessBlock block;
-	// a_actor is a key only.
 	const auto apply = [&](const RE::TESObjectREFR* a_actor, RE::FormID a_formID, const SceneRenderer::WriterPublish::ActorVitals& a_vitals) {
 		auto [it, inserted] = actorWetnessMap.try_emplace(a_formID);
 		auto& cached = it->second;

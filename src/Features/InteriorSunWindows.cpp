@@ -31,15 +31,13 @@ namespace
 			       std::ranges::find(blacklist, mesh) == blacklist.end();
 		}
 
-		/** @brief Whether there is something to draw a pane with: the glass's own diffuse, or the mask file. */
 		bool HasMask() const { return useDiffuseMask || (mask && mask->rendererTexture && mask->rendererTexture->resourceView); }
 	};
 
 	struct WindowState
 	{
 		std::unordered_map<std::string, WindowTextureRule> masks;
-		// DCLF's view of the rules, built with them at DataLoaded and read-only after: each rule's source diffuse texture (held so its
-		// view stays the one materials bind), the views a pane draws by, and the listed rules by mesh group.
+		// DCLF's view of the rules (IndexWindowRules). The diffuses are held so their views stay the ones materials bind.
 		std::vector<RE::NiSourceTexturePtr> diffuses;
 		std::unordered_map<const ID3D11ShaderResourceView*, InteriorSunWindows::PaneTexture> paneTextures;
 		std::unordered_map<std::string, std::uint8_t> meshClasses;                                         // by mesh path; a mesh no list names is class 0
@@ -267,7 +265,7 @@ void InteriorSun::IndexWindowRules()
 		logger::warn("[Interior Sun] Drawcall Limit Fix applies the mesh lists of {} window rules inexactly: a pane passes when its mesh passes any rule sharing its code or class",
 			windows.inexactRules.size());
 
-	// The diffuse a material binds is the texture the engine loaded from a rule's path, or from its PBR twin.
+	// A material binds the texture at a rule's path or its PBR twin.
 	for (auto& [key, rule] : rules) {
 		constexpr std::string_view textures = "textures/";
 		for (const auto& path : { *key, "textures/pbr/" + key->substr(textures.size()) }) {
@@ -359,7 +357,6 @@ namespace InteriorSunWindows
 namespace
 {
 	namespace H = ::Snapshot::Holders;
-	// The rules' masks and source diffuses, loaded at DataLoaded so a material's diffuse view finds its pane mask.
 	[[maybe_unused]] const bool g_windowRuleHolders = H::Register({ .name = "InteriorSun.WindowRules", .bound = H::Bound::Process, .side = H::Side::Any, .count = [] { return H::Count{ .items = static_cast<std::uint32_t>(windows.masks.size() + windows.diffuses.size()) }; }, .limit = "fixed: a mask and up to two diffuses per rule, loaded once", .holds = "the window rules' mask and diffuse textures" });
 }
 
