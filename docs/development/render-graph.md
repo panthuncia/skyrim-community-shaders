@@ -147,8 +147,7 @@ reads wrong descriptors on NVIDIA.
 `Frame::DeclareTexture2D` and `Frame::DeclareBuffer` (`src/RenderGraph/Frame/Declare.h`), which give a slot that gets new versions when its size
 changes. Constants have no resource: they are latch data or push constants.
 
-- **Lifetime.** `Transient` memory is shared with other transients, so the first use in a frame must be a write. `History` keeps its contents to the
-  next frame. `Persistent` lives until its owner drops it.
+- **Lifetime.** [org-passes.md](./org-passes.md#7-resources) has the table: `Transient`, `History` or `Persistent`.
 - **Exports.** `Export` adds D3D11 views of the same memory, for code that still takes an `ID3D11ShaderResourceView*`. An exported resource never
   shares memory, because the graph cannot see that code's use.
 - **Release.** The memory goes through `RenderGraphRuntime::ReleaseAfterGpu`, which holds it until the GPU has finished everything submitted so far.
