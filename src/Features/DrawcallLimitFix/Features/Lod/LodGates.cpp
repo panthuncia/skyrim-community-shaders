@@ -1116,30 +1116,27 @@ namespace DCLF::Features::Lod::LodGates
 		outcomes.Drain([&](Outcome&& a_outcome) { a_visit(a_context, a_outcome); });
 	}
 
-	Totals Take()
+	std::string ReportLine(std::uint32_t a_frames)
 	{
-		Totals t;
+		auto& c = counters;
 		auto take = [](auto& a_counter) { return a_counter.exchange(0, std::memory_order_relaxed); };
-		t.flipped = take(counters.flipped);
-		t.releases = take(counters.releases);
-		t.flipTicks = take(counters.flipTicks), t.flipTicksMax = take(counters.flipTicksMax);
-		t.flipFrames = take(counters.flipFrames);
-		t.releaseTicks = take(counters.releaseTicks), t.releaseTicksMax = take(counters.releaseTicksMax);
-		for (std::size_t i = 0; i < counters.flushes.size(); ++i)
-			t.flushes[i] = take(counters.flushes[i]);
-		t.opened = take(counters.opened), t.initialOpened = take(counters.initialOpened), t.initialLoadScreen = take(counters.initialLoadScreen);
-		t.flipMisses = take(counters.flipMisses), t.forced = take(counters.forced), t.superseded = take(counters.superseded);
-		t.held = take(counters.held), t.released = take(counters.released), t.reused = take(counters.reused), t.handedOff = take(counters.handedOff);
-		t.deferred = take(counters.deferred), t.reattached = take(counters.reattached), t.kept = take(counters.kept), t.reusedHidden = take(counters.reusedHidden);
-		t.orphansShown = take(counters.orphansShown), t.vetoes = take(counters.vetoes);
-		t.open = counters.open.load(std::memory_order_relaxed), t.oldestFrames = counters.oldestFrames.load(std::memory_order_relaxed);
-		t.oldestTicks = counters.oldestTicks.load(std::memory_order_relaxed);
-		return t;
+		std::string flushes;
+		for (std::size_t i = 0; i < c.flushes.size(); ++i)
+			if (const auto count = take(c.flushes[i]))
+				flushes += fmt::format("{}{} {}", flushes.empty() ? "" : ", ", kFlushNames[i], count);
+		const auto ms = Util::TicksToMs;
+		const auto flipped = take(c.flipped), flipFrames = take(c.flipFrames), releases = take(c.releases);
+		const auto flipTicks = take(c.flipTicks), releaseTicks = take(c.releaseTicks);
+		return fmt::format(
+			"[DCLF] LOD gates (over {} frames): {} opened ({} initial loads; {} initial loads under a load screen passed through), {} flipped ({} flips "
+			"missed), {} forced ({} superseded; flushes: {}); {} blocks held, {} released ({} reused, {} handed off, {} deferred past a flip), {} reattached "
+			"before their flip, {} kept notices to the scene, {} reused still hidden by the flip with no gate pending, {} orphans shown, {} shows vetoed; {} "
+			"open, the oldest {} frames {:.1f} ms; request to flip {:.1f} frames {:.2f} ms average, {:.2f} ms max; flip to release {:.2f} ms average, {:.2f} ms max",
+			a_frames, take(c.opened), take(c.initialOpened), take(c.initialLoadScreen), flipped, take(c.flipMisses), take(c.forced), take(c.superseded),
+			flushes.empty() ? "none" : flushes, take(c.held), take(c.released), take(c.reused), take(c.handedOff), take(c.deferred), take(c.reattached), take(c.kept),
+			take(c.reusedHidden), take(c.orphansShown), take(c.vetoes), c.open.load(std::memory_order_relaxed), c.oldestFrames.load(std::memory_order_relaxed),
+			ms(c.oldestTicks.load(std::memory_order_relaxed)), flipped ? static_cast<double>(flipFrames) / static_cast<double>(flipped) : 0.0,
+			flipped ? ms(flipTicks) / static_cast<double>(flipped) : 0.0, ms(take(c.flipTicksMax)),
+			releases ? ms(releaseTicks) / static_cast<double>(releases) : 0.0, ms(take(c.releaseTicksMax)));
 	}
-
-	const char* FlushName(std::size_t a_index)
-	{
-		return kFlushNames[a_index];
-	}
-
 }
