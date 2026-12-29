@@ -98,18 +98,16 @@ namespace DxvkLoader
 				::SetEnvironmentVariableW(L"DXVK_LOG_PATH", logDir->wstring().c_str());
 			// path::string() throws on a letter the ANSI code page doesn't have.
 			const auto dirText = Util::PathHelpers::ToUtf8(dir);
-			const auto dxgiPath = (dir / L"dxvk_dxgi.dll").wstring();
-			const auto d3d11Path = (dir / L"dxvk_d3d11.dll").wstring();
 			// dxvk_d3d11.dll imports dxvk_dxgi.dll by base name.
-			if (!::LoadLibraryExW(dxgiPath.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH)) {
-				logger::error("[DXVK] other plugins' device: dxvk_dxgi.dll did not load from '{}' (error {})", dirText, ::GetLastError());
+			const auto load = [&](const char* a_name) {
+				const HMODULE loaded = ::LoadLibraryExW((dir / a_name).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+				if (!loaded)
+					logger::error("[DXVK] other plugins' device: {} did not load from '{}' (error {})", a_name, dirText, ::GetLastError());
+				return loaded;
+			};
+			const HMODULE module = load("dxvk_dxgi.dll") ? load("dxvk_d3d11.dll") : nullptr;
+			if (!module)
 				return nullptr;
-			}
-			const HMODULE module = ::LoadLibraryExW(d3d11Path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-			if (!module) {
-				logger::error("[DXVK] other plugins' device: dxvk_d3d11.dll did not load from '{}' (error {})", dirText, ::GetLastError());
-				return nullptr;
-			}
 			// A plugin that passes an engine handle to the device's contexts gets null in its place.
 			if (const auto resolver = reinterpret_cast<void(__stdcall*)(IUnknown * (__stdcall*)(IUnknown*))>(ResolveExport(module, "dxvkSetForeignObjectResolver")))
 				resolver(&ResolveForeignObject);
