@@ -39,7 +39,7 @@ namespace RenderGraph::Frame::Boundary
 
 	Change::Change(std::string_view a_what, std::string_view a_caller, const std::source_location& a_where)
 	{
-		// Counted before the call, so a tap error that does not stop the game leaves the scope balanced.
+		// Before the call, so a tap error that does not stop the game leaves the scope balanced.
 		if (t_boundaryChanges++ == 0)
 			NoteLateChange(a_what, a_caller, a_where);
 	}
@@ -73,8 +73,7 @@ namespace RenderGraph::Frame::Boundary
 {
 	namespace
 	{
-		// Distinct keys kept per window. The rest are counted under one key.
-		constexpr std::size_t kBoundaryKeys = 128;
+		constexpr std::size_t kBoundaryKeys = 128;  // distinct keys kept per window; the rest are counted under one
 		constexpr std::size_t kBoundaryTop = 6;
 
 		struct BoundaryCounts
@@ -95,7 +94,6 @@ namespace RenderGraph::Frame::Boundary
 					++byKey["(other)"];
 			}
 
-			/** @brief Every key with its count, most first. */
 			std::string All() const
 			{
 				std::vector<std::pair<std::string_view, std::uint64_t>> sorted(byKey.begin(), byKey.end());
@@ -139,10 +137,7 @@ namespace RenderGraph::Frame::Boundary
 			return state;
 		}
 
-		/**
-		* @brief The census counts the render owner, the thread that began the frame (FrameAnchors::IsRenderOwner), once a frame has
-		* begun. Setup registers before the first Begin, which is no frame.
-		*/
+		/** @brief The render owner, once a frame has begun: setup registers before the first Begin. */
 		bool OnRenderThread(const BoundaryState&)
 		{
 			return FrameClock::BeginFrame() > 0 && FrameAnchors::IsRenderOwner();
@@ -153,13 +148,12 @@ namespace RenderGraph::Frame::Boundary
 			return t_boundaryCaller.empty() ? std::string_view("untagged") : t_boundaryCaller;
 		}
 
-		/** @brief The adoption rule (BoundaryCheck.h) broken. A tap error, fatal in development builds. Called with no census lock held. */
+		/** @brief Fatal in development builds. Call with no census lock held. */
 		void ReportOutsideAdoption(std::string_view a_what) noexcept
 		{
 			try {
 				Driver::NoteTapError(Driver::TapError::OutsideAdoption, SegmentId::Count, a_what);
 			} catch (...) {
-				// The census line still counts it.
 			}
 		}
 
@@ -177,7 +171,7 @@ namespace RenderGraph::Frame::Boundary
 				}
 				const auto& name = a_version.resource ? a_version.resource->GetName() : std::string();
 				const auto key = name.empty() ? std::string_view("(unnamed)") : std::string_view(name);
-				// A new resource made inside the frame replaces nothing a recording bound, so it is counted apart.
+				// A new resource's first version replaces nothing a recording bound.
 				if (a_version.number == 1) {
 					state.firstVersions.Add(key);
 					++state.sessionFirst;
@@ -189,7 +183,6 @@ namespace RenderGraph::Frame::Boundary
 				++state.sessionVersions;
 				error = fmt::format("{} took version {} outside the frame's adoption point (caller {})", key, a_version.number, caller);
 			} catch (...) {
-				// A census that cannot allocate counts nothing.
 				return;
 			}
 			ReportOutsideAdoption(error);
@@ -199,7 +192,6 @@ namespace RenderGraph::Frame::Boundary
 	void Install()
 	{
 		org::VersionedResource::SetAdoptionObserver(&OnAdoption);
-		// The test run's exit logs the census.
 		Testing::RegisterExitReport([] { LogStats(); });
 		logger::info(
 			"[ORG] boundary: versions adopted, builds attached, clients registered and builds requested inside the frame, outside its "
@@ -219,15 +211,12 @@ namespace RenderGraph::Frame::Boundary
 			state.sessionChangeSites.Add(key);
 			++state.sessionChanges;
 		} catch (...) {
-			// A census that cannot allocate counts nothing.
 			return;
 		}
-		// Registrations and structural build requests are made only inside the adoption point.
 		try {
 			Driver::NoteTapError(Driver::TapError::LateChange, SegmentId::Count,
 				fmt::format("{} came inside the frame, outside its adoption point; registrations and structural build requests are made only there", key), a_where);
 		} catch (...) {
-			// The census line still counts it.
 		}
 	}
 
@@ -267,7 +256,6 @@ namespace RenderGraph::Frame::Boundary
 			part(state.versions), state.versionCallers.total ? fmt::format(" (callers: {})", state.versionCallers.Top()) : std::string(), part(state.changes),
 			part(state.attaches), part(state.firstVersions), state.atBegin, part(state.refusals),
 			state.sessionVersions, state.sessionChanges, state.sessionAttaches, state.sessionFirst, state.sessionRefusals);
-		// Every site, so a run's last line lists every late change with its source line.
 		if (state.sessionChangeSites.total)
 			logger::info("[ORG] boundary: session late changes by site: {}", state.sessionChangeSites.All());
 		state.versions = {};

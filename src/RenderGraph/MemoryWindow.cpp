@@ -48,7 +48,7 @@ namespace RenderGraphMemory
 			}
 		}
 
-		// Host memory on a discrete GPU, not the device's budget.
+		// Host memory on a discrete GPU.
 		bool InHostMemory(const org::memory::ResourceMemoryRecord& a_record)
 		{
 			return a_record.heapType == rhi::HeapType::Upload || a_record.heapType == rhi::HeapType::Readback || a_record.heapType == rhi::HeapType::HostCached;
@@ -118,7 +118,7 @@ namespace RenderGraphMemory
 			return out;
 		}
 
-		// Rebuilt at most twice a second, since the rows are thousands of strings.
+		// The rows are thousands of strings.
 		org::ui::MemorySnapshot g_snapshot;  // UI thread
 		std::chrono::steady_clock::time_point g_snapshotTime{};
 
@@ -160,7 +160,7 @@ namespace RenderGraphMemory
 		}
 		g_widget.PushFrameSample(std::chrono::duration<double>(now - g_start).count(), g_snapshot.totalBytes);
 		ImGui::SetNextWindowSize(ImVec2(1100.0f, 650.0f), ImGuiCond_FirstUseEver);
-		// No frame-graph batches, since the persistent graph's are not readable while it runs.
+		// The persistent graph's batches are not readable while it runs.
 		g_widget.Draw(&g_windowOpen, &g_snapshot, nullptr);
 	}
 
@@ -174,7 +174,7 @@ namespace RenderGraphMemory
 		std::uint32_t deviceCount = 0;
 		std::unordered_map<std::string, Sum> families, names;
 		for (const auto& record : records) {
-			// A placement in an aliasing pool is counted by the pool's own record.
+			// The aliasing pool's own record counts it.
 			if (!record.CountsTowardTotal())
 				continue;
 			if (InHostMemory(record)) {
@@ -186,7 +186,6 @@ namespace RenderGraphMemory
 			auto& family = families[Family(record.resourceName)];
 			family.bytes += record.bytes;
 			++family.count;
-			// Name an unnamed resource by its type and size, so a run tells them apart.
 			auto& name = names[!record.resourceName.empty() ? record.resourceName : record.width ? fmt::format("(unnamed {} {}x{}x{} format {} {:.1f} MB)", MajorCategory(record.resourceType), record.width, record.height, record.arraySize, static_cast<int>(record.format), MiB(record.bytes)) :
 																								   fmt::format("(unnamed {} {:.1f} MB)", MajorCategory(record.resourceType), MiB(record.bytes))];
 			name.bytes += record.bytes;
@@ -197,12 +196,10 @@ namespace RenderGraphMemory
 			"readbacks); device-local by family: {}; by name: {}",
 			MiB(device), deviceCount, MiB(host), Largest(families, a_families), Largest(names, a_names));
 		if (auto* geometry = RenderGraphRuntime::Get().GeometryPool()) {
-			// The report's totals. The lines after them are one for each page.
-			const auto lines = geometry->MakeReport().Lines();
+			const auto lines = geometry->MakeReport().Lines();  // its totals, then a line per page
 			for (std::size_t i = 0; i < std::min<std::size_t>(lines.size(), 3); ++i)
 				line += (i ? ", " : "; ") + lines[i].substr(lines[i].find_first_not_of(' '));
 		}
-		// The allocator's owner labels cover memory outside tracked resources.
 		std::unordered_map<std::string, Sum> owners;
 		std::uint64_t spilled = 0;
 		for (const auto& owner : Vram::GraphMemory::ReadOwners()) {

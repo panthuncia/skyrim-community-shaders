@@ -36,7 +36,7 @@ namespace RenderGraph
 
 	std::string GeneralFatalAdvice()
 	{
-		// Says nothing of the running mode: this also serves errors found while the mode is being chosen.
+		// Names no mode, as one may still be being chosen.
 		return I18n::GetSingleton()->Format("ui.fatal.advice", { { "ini", Util::PathHelpers::ToUtf8(Util::PathHelpers::GetFeatureIniPath("GraphicsAPI")) } },
 			"Start the game again. If it keeps happening, choose another graphics API in the Community Shaders menu (Graphics API), or with "
 			"these lines in {ini}:\n\n[Override]\nMode = d3d12\n\nIf it already uses d3d12, try vulkan.");
@@ -50,23 +50,18 @@ namespace RenderGraph
 		const auto details = fmt::format("{}: {}", a_area, a_why);
 		logger::critical("[ORG] fatal: {}", details);
 		spdlog::default_logger()->flush();
-		// An error on a lost device often surfaces here first, on another thread than the one that saw the loss. Ending the process
-		// now would cut BasicRHI's loss report short, before the fault (Vulkan's device fault, D3D12's DRED) is read. The wait ends
-		// with the report and is skipped when none is running.
+		// A lost device often surfaces here first. Ending the process now would cut BasicRHI's report short, before the fault is read.
 		rhi::WaitForDeviceLossReports();
 		if (Engine::Native::DeviceLoss::Seen()) {
 			Diagnostics::Sections::Recovery::NoteDeviceLost();
 			Aftermath::WaitForDump();
 		}
-		// A test run ends here with the outcome failed. The message box would hold the game.
 		Testing::ReportFatal(details);
-		// The box stops this thread until the player closes it, which is not a hang.
-		HangWatchdog::Ignore();
+		HangWatchdog::Ignore();  // the box is not a hang
 		const auto text = stl::utf8_to_utf16(MessageFor(details, a_help)).value_or(L"Community Shaders ran into a problem and Skyrim has to close.");
-		// On top, since the game's window can cover the whole screen.
 		::MessageBoxW(nullptr, text.c_str(), L"Community Shaders", MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST);
 		::TerminateProcess(::GetCurrentProcess(), EXIT_FAILURE);
-		std::abort();  // not reached; TerminateProcess is not declared noreturn
+		std::abort();  // not reached
 	}
 
 	std::function<void(std::string_view)> FatalHandler(std::string_view a_area)

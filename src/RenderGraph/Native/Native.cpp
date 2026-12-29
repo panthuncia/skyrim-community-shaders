@@ -50,7 +50,7 @@ namespace RenderGraph::Engine::Native
 				data.renderWindows[0].resourceView };
 		}
 
-		/** @brief Names each field that does not hold a native handle and what it holds instead. Empty when all do. */
+		/** @brief Names each field without a native handle and what it holds instead. */
 		std::string FieldProblems()
 		{
 			const auto fields = ReadFields();
@@ -71,8 +71,8 @@ namespace RenderGraph::Engine::Native
 		}
 
 		/**
-		 * @brief Whether a loaded DLL can sit between the driver and the screen: a graphics DLL in the game's folder, which stands in for
-		 * Windows' own, or an overlay that hooks the present. Both arguments are lower case.
+		 * @brief Whether a DLL can sit between the driver and the screen: a graphics DLL in the game's folder, or an overlay that hooks the present.
+		 * Both arguments are lower case.
 		 */
 		bool WrapsPresents(std::wstring_view a_path, std::wstring_view a_gameFolder)
 		{
@@ -84,10 +84,8 @@ namespace RenderGraph::Engine::Native
 			return std::ranges::contains(overlays, file) || (a_path.substr(0, a_path.size() - file.size()) == a_gameFolder && std::ranges::contains(graphics, file));
 		}
 
-		/**
-		 * @brief Logs the loaded DLLs that are neither Windows' nor SKSE plugins: overlays, injectors and proxy DLLs in the game's
-		 * folder, which no plugin list shows. Those that can wrap the presents come with their version and product name.
-		 */
+		/** @brief Logs overlays, injectors and proxy DLLs, which no plugin list shows. Those that can wrap the presents come with version and
+		*  product. */
 		void LogOtherModules()
 		{
 			const auto lower = [](std::wstring a_text) {
@@ -150,7 +148,7 @@ namespace RenderGraph::Engine::Native
 
 	void ApplySwitches()
 	{
-		// DCLF draws the world's geometry, and the engine's draws are dropped.
+		// DCLF draws the world's geometry.
 		if (std::ranges::contains(Switches::List("CS_DISABLE_FEATURES"), std::string_view("DrawcallLimitFix")))
 			RequireDclf("CS_DISABLE_FEATURES names DrawcallLimitFix");
 		if (::Switches::Value("CS_DCLF") == "0")
@@ -161,7 +159,6 @@ namespace RenderGraph::Engine::Native
 	{
 		if (::GetModuleHandleW(L"dxvk_d3d11.dll") || ::GetModuleHandleW(L"dxvk_dxgi.dll"))
 			Fail("another plugin", "a DXVK DLL is in the process (another mod loads DXVK)");
-		// RenderDoc captures the native device (its Vulkan or D3D12 layer), not the engine's D3D11.
 		if (RenderDoc::IsLoaded())
 			logger::info("[ORG native] RenderDoc is loaded: its captures hold the native device's frames");
 		Stage("checks", "no other mod loaded DXVK");

@@ -17,8 +17,7 @@ namespace GpuTimingSource
 {
 	namespace
 	{
-		// Ranges below this average time a frame are left out of the event log.
-		constexpr double kMinLoggedMs = 0.003;
+		constexpr double kMinLoggedMs = 0.003;  // average ms a frame
 
 		struct Totals
 		{
@@ -29,14 +28,14 @@ namespace GpuTimingSource
 			std::uint64_t count = 0;
 		};
 
-		// The event timers' graph view. Render thread only.
+		/** @brief The event timers' graph view. Render thread. */
 		struct Events
 		{
 			std::uint32_t interval = 0;
 			std::vector<std::string> names;  // in the order first seen
 			std::unordered_map<std::string, std::size_t> index;
 			std::vector<Totals> totals;
-			// Per stage and queue, the self time along the queue and the summed range time.
+			// Per stage and queue, the self time and the summed range time.
 			std::vector<std::string> stageNames;
 			std::unordered_map<std::string, std::size_t> stageIndex;
 			std::vector<Totals> stageTotals;
@@ -44,8 +43,7 @@ namespace GpuTimingSource
 			double graphicsSpanMs = 0.0;
 			std::uint32_t frames = 0;
 			std::uint64_t dropped = 0;
-			// Window 0 is the interval's. A window labelled "-" is not logged.
-			std::vector<std::string> labels{ std::string{} };
+			std::vector<std::string> labels{ std::string{} };  // 0 is the interval's; "-" is not logged
 			std::uint32_t collecting = 0;
 		};
 
@@ -79,7 +77,6 @@ namespace GpuTimingSource
 			}
 		}
 
-		/** @brief From a range with a length, else a_fallback. */
 		double MsPerTick(const std::vector<const Range*>& a_ranges, double a_fallback)
 		{
 			for (const auto* range : a_ranges)
@@ -153,7 +150,7 @@ namespace GpuTimingSource
 				if (ranges.empty())
 					continue;
 				const double msPerTick = MsPerTick(ranges, a_frame.graphicsMsPerTick);
-				// Sub-ranges sit inside their pass's range, so they get their own row and stay out of the queue's walk.
+				// Sub-ranges sit inside their pass's range, so they stay out of the queue's walk.
 				std::vector<const Range*> top;
 				for (const auto* range : ranges) {
 					if (range->kind == RangeKind::Sub) {
@@ -209,7 +206,7 @@ namespace GpuTimingSource
 			}
 			events.dropped += a_dropped;
 			for (const auto& frame : a_state.completed) {
-				// Frames come in order, so a later window's first frame means the one before is complete.
+				// Frames come in order, so the window before is complete.
 				if (frame.window != events.collecting) {
 					if (events.labels[events.collecting] != "-")
 						LogEvents(events);
@@ -270,7 +267,7 @@ namespace GpuTimingSource
 	void StartWindow(std::string_view a_label)
 	{
 		auto& state = Get();
-		// The window's plain frame time, which the timestamps themselves add to, is logged with the timers off too.
+		// The plain frame time, which the timestamps add to, is logged with the timers off too.
 		const auto now = std::chrono::steady_clock::now();
 		const auto presents = std::exchange(state.windowPresents, 0);
 		if (!state.windowLabel.empty() && state.windowLabel != "-" && presents)

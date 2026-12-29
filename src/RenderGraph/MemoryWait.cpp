@@ -15,7 +15,7 @@ namespace RenderGraph
 {
 	namespace
 	{
-		/** @brief The use and the budget of video memory, and what Windows can still promise to programs: system memory runs out when that does. */
+		/** @brief System memory runs out when Windows' commit limit does, so that is named too. */
 		std::string DescribeFree()
 		{
 			constexpr auto mib = [](std::uint64_t a_bytes) { return a_bytes >> 20; };
@@ -28,7 +28,7 @@ namespace RenderGraph
 			return text;
 		}
 
-		/** @brief Whether this thread renders, so memory comes free only if it goes on: the render thread, or the one that presents without it. */
+		/** @brief Memory comes free only if this thread goes on. */
 		bool Renders() { return Engine::Native::RenderThread::OnRenderThread() || FrameAnchors::IsRenderOwner(); }
 
 		bool MayWait(MemoryNeed a_need) noexcept
@@ -41,7 +41,6 @@ namespace RenderGraph
 
 		void Relieve() noexcept
 		{
-			// What the GPU finished with since the last frame's end. Only the thread that renders frees it.
 			auto* host = RenderGraphRuntime::Get().Host();
 			if (!host || !FrameAnchors::IsRenderOwner())
 				return;

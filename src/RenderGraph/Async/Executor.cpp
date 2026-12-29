@@ -10,7 +10,6 @@ namespace RenderGraph::Frame
 {
 	namespace
 	{
-		// The one executor, for the questions about the calling thread. Null before it is made: then no thread runs a job of it.
 		struct Shared
 		{
 			const TSF_Api* api = nullptr;
@@ -54,9 +53,8 @@ namespace RenderGraph::Frame
 		private:
 			const TSF_Api& api;
 			TSF_Group group;
-			// The first failure. Written when a job throws and read by Wait, both off the hot path.
 			mutable std::mutex failureMutex;
-			std::exception_ptr failure;
+			std::exception_ptr failure;  // the first, written when a job throws and read by Wait
 		};
 
 		struct Job
@@ -124,7 +122,7 @@ namespace RenderGraph::Frame
 			.after = nullptr,
 			.lane = a_lane,
 		};
-		// The task may be over before Submit returns, so the job is let go of first.
+		// The task may be over before Submit returns.
 		auto* handed = job.release();
 		if (api.Submit(client, &desc) == TSF_OK)
 			return true;
@@ -191,7 +189,6 @@ namespace RenderGraph::Frame
 			for (std::size_t begin = 0; begin < a_count; begin += std::min(grain, a_count - begin))
 				Call::Chunk(begin, begin + std::min(grain, a_count - begin), &call);
 		} else {
-			// The names are literals in all but a few callers, and none is long.
 			std::array<char, 128> name{};
 			a_name.copy(name.data(), name.size() - 1);
 			if (const auto result = api.ParallelFor(client, a_name.empty() ? "CS" : name.data(), a_count, a_grain, &Call::Chunk, &call); result != TSF_OK)
