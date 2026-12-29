@@ -29,17 +29,17 @@ namespace DCLF::Features::Fades
 	namespace
 	{
 		// Once a frame.
-		void SampleFadeInputs(const Draws::NamedVersions& a_adopted, Draws::CommitUploads& a_uploads, FadeScene& a_buffers, std::uint32_t a_rootSlots,
-			FadeFrame& a_inputs)
+		void SampleFadeInputs(const Draws::NamedVersions& a_adopted, Draws::CommitUploads& a_uploads, FadeScene& a_buffers)
 		{
-			a_inputs = FadeState::SampleFrame();
+			auto& frame = a_buffers.fadeFrame;
+			frame = FadeState::SampleFrame();
 			// The ticket's animated batch, unless the CPU fade stage's kick took it this frame or a repeat already stepped it.
 			auto batch = TakeAnimatedBatch();
 			const AnimatedFadeInputs anim = batch ? batch->inputs : AnimatedFadeInputs{};
-			std::copy_n(anim.eye, 3, a_inputs.animEye);
-			a_inputs.animLodAdjust = anim.lodAdjust;
-			a_inputs.animCounter = anim.counter;
-			a_inputs.animDeltaTime = anim.deltaTime;
+			std::copy_n(anim.eye, 3, frame.animEye);
+			frame.animLodAdjust = anim.lodAdjust;
+			frame.animCounter = anim.counter;
+			frame.animDeltaTime = anim.deltaTime;
 			static AnimatedStamps stamps;  // render thread, kept for its storage
 			if (anim.valid)
 				CountAnimatedRoots(batch->roots, stamps);
@@ -50,12 +50,13 @@ namespace DCLF::Features::Fades
 			static std::vector<std::uint32_t> stamped;  // render thread, kept for its storage
 			stamped.clear();
 			auto& animatedWords = a_buffers.fadeAnimatedMirror;
-			if (animatedWords.size() < a_rootSlots)
-				animatedWords.resize(a_rootSlots, 0u);
+			const auto rootSlots = static_cast<std::uint32_t>(a_adopted.Of(a_buffers.fadeRoots).units);
+			if (animatedWords.size() < rootSlots)
+				animatedWords.resize(rootSlots, 0u);
 			if (anim.valid) {
 				const std::uint32_t sceneStep = Scene::FrameView::Get().SceneStep();
 				for (std::size_t i = 0; i < stamps.slots.size(); ++i)
-					if (const std::uint32_t root = stamps.slots[i]; root < a_rootSlots) {
+					if (const std::uint32_t root = stamps.slots[i]; root < rootSlots) {
 						animatedWords[root] = FadeAnimatedWord(sceneStep, stamps.counts[i]);
 						stamped.push_back(root);
 					}
@@ -129,13 +130,8 @@ namespace DCLF::Features::Fades
 		}
 
 		/** @brief Uploads FadeStateCS's frame row. */
-		void UploadFadeFrame(const Draws::NamedVersions& a_sealed, std::uint32_t a_frame, const FadeFrame& a_inputs, FadeScene& a_scene,
-			Draws::CommitUploads& a_uploads)
+		void UploadFadeFrame(const Draws::NamedVersions& a_sealed, FadeScene& a_scene, Draws::CommitUploads& a_uploads)
 		{
-			if (a_scene.fadeFrameNumber != a_frame) {
-				a_scene.fadeFrameNumber = a_frame;
-				a_scene.fadeFrame = a_inputs;
-			}
 			a_scene.fadeFrame.rootCount = a_scene.fadeRootCount;
 			a_scene.fadeFrame.sceneFrame = a_scene.fadeFrameNumber;
 			const std::uint64_t render = Scene::FrameView::Get().RenderSerial();
@@ -207,13 +203,12 @@ namespace DCLF::Features::Fades
 			// The depth commit's graph runs FadeStateCS.
 			if (a_commit.kind != Api::CommitKind::Depth)
 				return;
-			const auto rootSlots = static_cast<std::uint32_t>(adopted.Of(buffers.fadeRoots).units);
-			FadeFrame inputs = buffers.fadeFrame;
 			if (buffers.fadeFrameNumber != a_commit.frame) {
 				ZoneScopedN("CS.DCLF.Fade.SampleInputs");
-				SampleFadeInputs(adopted, uploads, buffers, rootSlots, inputs);
+				SampleFadeInputs(adopted, uploads, buffers);
+				buffers.fadeFrameNumber = a_commit.frame;
 			}
-			UploadFadeFrame(adopted, a_commit.frame, inputs, buffers, uploads);
+			UploadFadeFrame(adopted, buffers, uploads);
 			{
 				ZoneScopedN("CS.DCLF.Fade.ArmReadback");
 				ArmFadeReadback(buffers, uploads);
