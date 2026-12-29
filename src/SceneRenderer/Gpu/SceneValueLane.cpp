@@ -11,6 +11,7 @@
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 
+#include "Compat/Compat.h"
 #include "RenderGraph/Fatal.h"
 
 #include <ORGModuleServices/Async/SingleConsumerInbox.h>
@@ -32,6 +33,16 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		ReadOrders<1u << 19>* g_orders = nullptr;
 		AttachesUnderWay g_attaching;
 		org::async::SingleConsumerInbox<std::vector<Latest::OwedRead>> g_owed;  // the main thread takes it
+
+		/** @brief A skin outside an actor's body that HDT-SMP may move, by its geometry's key, and the number of the attach that brought it. */
+		struct PlacedSkin
+		{
+			const void* geometry = nullptr;
+			std::uint64_t attach = 0;
+			bool updated = false;  // the engine's world update has written its place since
+		};
+		org::async::SingleConsumerInbox<std::vector<PlacedSkin>> g_placedSkins;  // the main thread takes it, only with HDT-SMP
+		std::atomic<std::uint64_t> g_followedSkins{ 0 }, g_physicsSkins{ 0 };    // followed now, and reads that found moved bones
 
 		struct
 		{
@@ -94,6 +105,26 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		{
 			const auto& data = a_geometry.GetGeometryRuntimeData();
 			return { data.shaderProperty.get(), data.alphaProperty.get(), LayerPropertyOf(a_geometry) };
+		}
+
+		/**
+		* @brief Whether HDT-SMP may move the skin a_geometry, which no actor owns: a node above it names the physics file, up to its reference's 3D.
+		* An actor's skins come from its record. In a write hook, on a geometry in the world.
+		*/
+		bool PlacedPhysicsSkin(const RE::BSGeometry& a_geometry)
+		{
+			static const RE::BSFixedString marker("HDT Skinned Mesh Physics Object");  // the text data HDT-SMP itself looks for
+			const RE::TESObjectREFR* owner = nullptr;
+			bool marked = false;
+			std::uint32_t depth = 0;
+			for (const RE::NiAVObject* object = &a_geometry; object && depth < Engine::kMaxParentDepth; object = object->parent, ++depth) {  // lifetime-ok: as said above
+				const auto* reference = Engine::Lifetime::ReferenceOf(*object);
+				if (owner && reference != owner)
+					break;  // above the reference's 3D, whose nodes all name it
+				owner = reference;
+				marked = marked || const_cast<RE::NiAVObject*>(object)->GetExtraData(marker);
+			}
+			return marked && (!owner || owner->GetFormType() != RE::FormType::ActorCharacter);
 		}
 
 		/**
@@ -469,6 +500,8 @@ namespace SceneRenderer::ScenePublish::ValueLane
 				a_set.clear();
 		};
 		empty(placed), empty(shared);
+		static const bool physics = Compat::IsLoaded(Compat::Mod::HdtSmp);
+		std::vector<PlacedSkin> skins;
 		out->Expect(a_records->geometries.size());
 		std::uint64_t before = 0;
 		for (const auto& object : objects.objects) {
@@ -477,6 +510,8 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			if (!object.geometry)
 				continue;
 			const auto& geometry = static_cast<const RE::BSGeometry&>(At(object.key));
+			if (physics && geometry.GetGeometryRuntimeData().skinInstance && PlacedPhysicsSkin(geometry))
+				skins.push_back({ &geometry, a_number });
 			if (sample)
 				before += !seed(&geometry, [&](Bytes& a_bytes) {
 					const bool updated = Placed<RE::NiAVObject>(geometry, a_root, placed, [](const RE::NiAVObject& a_object) { return ComposedWorld(a_object); });
@@ -495,6 +530,8 @@ namespace SceneRenderer::ScenePublish::ValueLane
 		}
 		if (before)
 			g_stats.beforeUpdate.fetch_add(before, std::memory_order_relaxed);
+		if (!skins.empty())
+			g_placedSkins.Push(std::move(skins));
 		DropTaken(nullptr);
 		t_attaches.push_back({ a_number, a_records, std::move(objects) });
 		return out;
@@ -523,6 +560,45 @@ namespace SceneRenderer::ScenePublish::ValueLane
 					++gone; });
 		g_stats.owedRead.fetch_add(owed.size() - gone, std::memory_order_relaxed);
 		g_stats.owedGone.fetch_add(gone, std::memory_order_relaxed);
+	}
+
+	void PublishPhysicsSkins()
+	{
+		static ankerl::unordered_dense::map<const void*, PlacedSkin> followed;  // the main thread's
+		(void)g_placedSkins.TakeAll([&](std::vector<PlacedSkin>&& a_skins) {
+			for (const auto& skin : a_skins)
+				if (auto& last = followed[skin.geometry]; last.attach < skin.attach)
+					last = skin;
+		});
+		if (followed.empty())
+			return;
+		const Engine::LiveReads::HookScope hook;
+		HookReads reads(SceneCapture::NextSequence());
+		// Before the version is read: an attach below it is in that version.
+		const auto applied = TreeLane::Applied();
+		const auto table = NewestTable();
+		// A read here says that the place is the world update's, so the engine's own writer has to have said so first.
+		const auto updated = [&](const PlacedSkin& a_skin) {
+			const Placement* placement = nullptr;
+			return table && table->floor > a_skin.attach && table->PlacementOf(a_skin.geometry, placement) == ChainState::Known;
+		};
+		Util::WhileHeld([] { return TreeLane::Read(); }, [&](const TreeLane::Tree::Reader& a_tree) {
+			for (auto it = followed.begin(); it != followed.end();) {
+				auto& [key, skin] = *it;
+				const auto* entry = a_tree ? a_tree->Find(key) : nullptr;
+				// The tree holds a kept entry's object, so only that one is read.
+				if (entry && a_tree->Kept(*entry) && entry->Geometry() && SceneCapture::InWorld(&At(key))) {
+					skin.updated = skin.updated || updated(skin);
+					if (skin.updated)
+						reads.Place(static_cast<const RE::BSGeometry&>(At(key)));
+					++it;
+				} else if (applied > skin.attach)
+					it = followed.erase(it);  // it left the world. Its next attach names it again
+				else
+					++it;
+			} });
+		g_followedSkins.store(followed.size(), std::memory_order_relaxed);
+		g_physicsSkins.fetch_add(reads.logged, std::memory_order_relaxed);
 	}
 
 	void SendOwed(std::vector<Latest::OwedRead>&& a_owed)
@@ -754,6 +830,8 @@ namespace SceneRenderer::ScenePublish::ValueLane
 			load(g_stats.older), load(g_stats.waited), load(g_stats.refused), load(g_stats.keysChecked), load(g_stats.owed), load(g_stats.owedRead), load(g_stats.owedGone), load(g_stats.waits), load(g_stats.owes),
 			load(g_stats.held[ValueTypes::kNode]), load(g_stats.held[ValueTypes::kProperty]), load(g_stats.held[ValueTypes::kAlpha]), load(g_stats.held[ValueTypes::kPointers]), load(g_stats.held[ValueTypes::kPlace]),
 			load(g_stats.beforeUpdate));
+		if (const auto followed = load(g_followedSkins))
+			out += fmt::format("; {} skins of placed objects followed for HDT-SMP, {} reads found moved bones", followed, load(g_physicsSkins));
 		if (const auto checks = load(g_stats.checks))
 			out += fmt::format("; value checks: {} ({} values), {} changed with no hook, {} missing", checks, load(g_stats.checked), load(g_stats.unreported), load(g_stats.missing));
 		// A hook holds its numbers for microseconds, so one that is held from report to report is stuck, and nothing that waits can go.

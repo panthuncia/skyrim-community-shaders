@@ -331,6 +331,9 @@ namespace SceneRenderer::ScenePublish
 	*/
 	void PublishPlacementsUnder(const void* a_node);
 
+	/** @brief Main thread, at the capture, with HDT-SMP: the skins that no actor owns are read again (ValueLane::PublishPhysicsSkins). */
+	void PublishPhysicsSkins();
+
 	/** @brief Sets the transform half's sampler (FrameValues' SampleTransformPublished), once at its construction. */
 	using PlacementSampler = PlacementRows::Turn (*)(const RE::BSGeometry&, BindlessPlacement& a_row, bool& a_moving, bool& a_drawnIsWorld);
 	void SetPlacementSampler(PlacementSampler a_sample);

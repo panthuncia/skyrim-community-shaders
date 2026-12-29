@@ -673,6 +673,8 @@ namespace SceneRenderer::WriterPublish
 				t_records.clear();
 				for (auto* actor : t_moved)
 					Publish(actor, ActorSource::Republish);
+				// It moves placed objects too, where a plugin asks it to: banners, curtains.
+				ScenePublish::PublishPhysicsSkins();
 			}
 
 			std::string Stats()

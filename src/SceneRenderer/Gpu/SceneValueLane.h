@@ -289,6 +289,11 @@ namespace SceneRenderer::ScenePublish
 
 		/** @brief Reads what a hook's publish named before the hook could know of it. */
 		void PublishOwed();
+		/**
+		* @brief At the capture, with HDT-SMP: reads the skins that no actor owns. Its solver stores bones' worlds and calls no engine writer, so
+		* nothing else reports a banner or a curtain that it, or a plugin built on it, moves. A skin that kept its pose costs its read alone.
+		*/
+		void PublishPhysicsSkins();
 		/** @brief The check (CS_DCLF_VALUE_CHECK): everything in the world is read, for the lane to compare with what the hooks told it. */
 		void ReadToCheck();
 

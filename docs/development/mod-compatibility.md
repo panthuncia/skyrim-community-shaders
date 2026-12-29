@@ -205,7 +205,9 @@ Some mods are followed without their help, because so many load orders have them
 - **Improved Camera** hides the player's body or arms by storing 0 into the root's `fadeAmount`. The main thread reads that amount of the
   player's two roots at each frame's start. With the arms' root at 0 the first-person view is not drawn.
 - **Faster HDT-SMP** writes bones after the actor's world pass. The capture compares actors' bones with their records and publishes the changed actors
-  again (`WriterPublish.cpp`).
+  again (`WriterPublish.cpp`). A plugin can have it move placed objects too, such as banners. The skins of placed models that name a physics
+  file (extra data `HDT Skinned Mesh Physics Object`) are read at the same
+  point (`ValueLane::PublishPhysicsSkins`).
 - **XPMF** stores a new mesh into a shape and then releases the old one through the game. `MeshReleaseWatch` takes the release as the event. A plugin
   that swaps meshes in another way has to report the store (`SWF_FIELD_MESH`).
 
