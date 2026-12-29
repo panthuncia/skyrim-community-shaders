@@ -10,7 +10,6 @@
 struct SubsurfaceScattering : Feature
 {
 public:
-	/** @brief Binds the settings the frame revisions follow (SSMode, EnableCharacterLighting). */
 	SubsurfaceScattering();
 
 	struct DiffusionProfile
@@ -30,10 +29,8 @@ public:
 
 	struct Settings
 	{
-		// Applied to the engine's character light (ApplyCharacterLight). No graph state depends on them.
 		CS::Setting<std::uint32_t> EnableCharacterLighting = 0;
 		CS::Setting<float> CharacterLightingStrength = 1.0f;
-		// The render graph's programs and passes follow it through a frame revision.
 		CS::Setting<int> SSMode = 1;
 		int ScatterMode = kPreAndPostScatter;
 		DiffusionProfile BaseProfile{ 1.0f, 1.0f, { 0.48f, 0.41f, 0.28f }, { 0.56f, 0.56f, 0.56f } };
@@ -90,7 +87,7 @@ public:
 	static constexpr float kKernelRange = SSSS_N_SAMPLES > 20 ? 3.0f : 2.0f;
 
 	bool updateKernels = true;
-	/** @brief The frame drew skin: set by Drawcall Limit Fix's commit, cleared after the passes' anchor (AfterDeferredPasses). Render thread. */
+	/** @brief The frame drew skin. Set by Drawcall Limit Fix's commit, cleared after the passes' anchor. Render thread. */
 	bool validMaterials = false;
 	/**
 	 * @brief The render size pixels that hold the frame's skin, in at most a_limit rects, with a_reach world units around each object. The
@@ -121,15 +118,11 @@ public:
 
 	bool HasShaderDefine(RE::BSShader::Type) override { return true; };
 
-	/** @brief Sets up the passes on the render graph (SubsurfaceScatteringPasses). */
 	virtual void SetupResources() override;
 	/** @brief Makes the kernels again after a settings change. */
 	virtual void Reset() override;
 
-	/**
-	 * @brief Writes the settings into the engine's character light. Main thread, once per game update after the capture
-	 * (Snapshot/SideEffects, the adopted values).
-	 */
+	/** @brief Writes the adopted settings into the engine's character light. Main thread, once per game update after the capture. */
 	void ApplyCharacterLight(bool a_enabled, float a_strength);
 	virtual void RestoreDefaultSettings() override;
 
@@ -160,20 +153,13 @@ public:
 	 */
 	void CalculateKernel(DiffusionProfile& a_profile, Kernel& kernel);
 
-	/**
-	 * @brief The blur constants for this frame: the kernels from Reset, the camera's field of view and the settings.
-	 * @param a_mode The SSMode the passes run (0 separable, 1 Burley); the scatter mode applies to the separable blur only.
-	 */
+	/** @brief This frame's constants. a_mode: the SSMode the passes run (0 separable, 1 Burley). */
 	BlurCB BuildBlurConstants(int a_mode);
 
-	/**
-	 * @brief The render size pixels the passes run over: the frame's skin, and around it what the blur reads. None when no skin is in
-	 * view. Render thread.
-	 * @param a_mode The SSMode the passes run (0 separable, 1 Burley).
-	 */
+	/** @brief The render size pixels the passes run over: the frame's skin, and around it what the blur reads. Render thread. */
 	SkinRects FrameSkinRects(int a_mode) const;
 
-	/** @brief After the DeferredPasses anchor, which ran the passes: ends the frame's skin (validMaterials). Render thread. */
+	/** @brief Clears validMaterials. Render thread. */
 	void AfterDeferredPasses();
 
 	virtual void LoadSettings(json& o_json) override;

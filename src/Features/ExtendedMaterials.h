@@ -58,19 +58,19 @@ struct ExtendedMaterials : Feature
 	virtual bool HasDebugSection() const override { return true; }
 	virtual void DrawDebugSection() override;
 
-	/** @brief Registers the snapshot block. */
 	virtual void PostPostLoad() override;
 
-	/** @brief Makes the terrain virtual texture and the LOD terrain, when the setting asks for them. */
+	/** @brief Makes the terrain virtual texture and the LOD terrain when EnableTerrainVT is on. */
 	virtual void SetupResources() override;
+
+	/** @brief Rereads the LOD terrain and rebakes its pages when Seasons of Skyrim is loaded: a save can hold another season in the same worldspace. */
+	virtual void GameLoaded() override;
+
+	/** @brief The terrain pages read the land again: the new forms may be another load order's. */
+	virtual void FormsReloaded() override;
 
 	/** @brief Hands the terrain pages' lane this frame's view and land, and drops shader variants when TerrainVTActive() changed. */
 	virtual void EarlyPrepass() override;
-
-	/** @brief Reads the LOD terrain again and rebakes its pages when Seasons of Skyrim is loaded: a save can hold another season in the same worldspace. */
-	virtual void GameLoaded() override;
-	/** @brief The terrain pages read the land again: the new forms may be another load order's. */
-	virtual void FormsReloaded() override;
 
 	/** @brief Bakes every page of the terrain virtual texture again. */
 	virtual void ClearShaderCache() override;
@@ -86,27 +86,23 @@ struct ExtendedMaterials : Feature
 	 */
 	bool TerrainVTActive() const;
 
-	/** @brief Extended Materials' snapshot block: what the terrain virtual texture reads of the game, captured on the game thread. */
+	/** @brief What the terrain virtual texture reads of the game. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::ExtendedMaterials;
 
-		RE::FormID landWorldSpace = 0;                     // LandWorldSpace()
-		std::vector<LandCell> landCells;                   // TerrainVTBake::LandCells()
-		std::shared_ptr<const LandscapeSeamsDrawn> seams;  // LandscapeSeamsFix::GetDrawn(), as of the update before
+		RE::FormID landWorldSpace = 0;
+		std::vector<LandCell> landCells;
+		std::shared_ptr<const LandscapeSeamsDrawn> seams;  // as of the update before
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief Fills the block while the terrain virtual texture runs. Registered with Snapshot::RegisterCapture in PostPostLoad. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
-
-	/** @brief The worldspace whose LAND the player's exterior cell uses (parents that share land data), or 0 indoors. Game state. */
-	static RE::FormID LandWorldSpace();
 
 	/** @brief What a page holds depends on these: a change evicts every page. */
 	uint64_t TerrainVTContentKey() const;
 
-	/// Settings::EnableTerrainVT at SetupResources. The texture is made then or not at all.
 	bool terrainVTAtBoot = false;
 
 	LodTerrain lodTerrain;
@@ -117,7 +113,7 @@ struct ExtendedMaterials : Feature
 
 	TerrainVTBake terrainVTBake;
 
-	/// Made at SetupResources with the terrain virtual texture, null without it: owns the three above on its lane, and hands the render thread each frame's pages.
+	/// Null without the terrain virtual texture. Owns the three above on its lane.
 	std::shared_ptr<TerrainPages> terrainPages;
 
 	virtual void LoadSettings(json& o_json) override;

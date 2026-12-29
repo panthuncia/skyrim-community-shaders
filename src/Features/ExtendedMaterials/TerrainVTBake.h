@@ -10,8 +10,8 @@
 struct LandscapeSeamsDrawn;
 
 /**
- * @brief Picks the RVT pages to bake: LOD land layers as background (TerrainVTPasses), then the loaded land Drawcall Limit Fix draws
- * from above with EM_VT_BAKE variants. Fine pages wait until every loaded quad under them draws.
+ * @brief Picks the RVT pages to bake: LOD land layers as background, then the loaded land Drawcall Limit Fix draws from above
+ * with EM_VT_BAKE variants.
  */
 class TerrainVTBake
 {
@@ -23,7 +23,7 @@ public:
 	static constexpr double kQuadUnits = 2048.0;
 	static constexpr double kCellUnits = 4096.0;
 
-	/// A loaded land quad Drawcall Limit Fix draws: its centre, and a version that moves with its material or its objects.
+	/// A loaded land quad Drawcall Limit Fix draws. The version moves with its material or its objects.
 	struct GraphQuad
 	{
 		float x;
@@ -32,9 +32,8 @@ public:
 	};
 
 	/**
-	 * @brief This frame's pages, whose LOD land TerrainVTPasses draws and whose loaded land Drawcall Limit Fix draws. A fine page waits
-	 * until every loaded quad under it that the game does not hide draws, by the quads of the last SetGraphQuads.
-	 * @param landCells LandCells() of the frame's snapshot.
+	 * @brief This frame's pages. A fine page waits until every loaded quad under it that the game does not hide draws, by the quads of
+	 * the last SetGraphQuads.
 	 * @param contentKey Anything that changes what a page holds (blend settings); a change evicts every page.
 	 */
 	std::vector<TerrainVT::Page> TakeGraphPages(TerrainVT& terrainVT, const std::vector<LandCell>& landCells, uint64_t contentKey);
@@ -48,7 +47,7 @@ public:
 	/** @brief The seams the land draws have. A quad whose seams came, changed or went marks the pages over it stale. An older list than the last is ignored. */
 	void SetSeams(TerrainVT& terrainVT, const std::shared_ptr<const LandscapeSeamsDrawn>& a_seams);
 
-	/** @brief Whether a drawn quad reaches into the page's tile, border included. */
+	/** @brief Whether a drawn quad reaches into the page's tile. */
 	bool GraphQuadsUnder(const TerrainVT::Page& page) const;
 
 	/** @brief What a page of TakeGraphPages can be finished as. */
@@ -59,17 +58,15 @@ public:
 		Wait,        // it stays requested
 	};
 
-	/** @brief What `page` holds. */
 	GraphBake GraphBakeOf(TerrainVT& terrainVT, const TerrainVT::Page& page) const;
 
-	/** @brief The cells of the TES grid that are attached and have land, or that hide some of it. Game state, read at the capture point. */
+	/** @brief The cells of the TES grid that are attached and have land, or that hide some of it. Game thread. */
 	static std::vector<LandCell> LandCells();
 
 private:
 	/** @brief Evicts the pages over land cells that were loaded or unloaded, or hide other quads, since the last call; a_cells are the grid's now. */
 	void TrackLoadedCells(TerrainVT& terrainVT, const std::vector<LandCell>& a_cells);
 
-	/** @brief Quads (CellKey of quad indices) and their versions. */
 	using QuadVersions = std::unordered_map<uint32_t, uint64_t>;
 	/** @brief Marks the pages over each quad stale that a_now and a_before do not hold at the same version. */
 	static void MarkChanged(TerrainVT& terrainVT, const QuadVersions& a_before, const QuadVersions& a_now);
@@ -79,13 +76,10 @@ private:
 
 	static uint32_t CellKey(int32_t x, int32_t y) { return (static_cast<uint32_t>(x) & 0xFFFF) | (static_cast<uint32_t>(y) << 16); }
 
-	/// Absolute cells of the TES grid that are attached and have land, with the quads they hide (LandCell::hiddenQuads).
 	std::unordered_map<uint32_t, uint8_t> loadedCells;
 	uint64_t bakedContentKey = 0;
 
-	/// The drawn quads.
 	QuadVersions graphQuads;
-	/// The quads with seams, and their list's serial.
 	QuadVersions seamQuads;
 	uint64_t seamSerial = 0;
 };

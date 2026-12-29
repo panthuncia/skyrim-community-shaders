@@ -233,8 +233,6 @@ RE::BSEventNotifyControl InteriorSun::MenuOpenCloseEventHandler::ProcessEvent(co
 
 void InteriorSun::UpdateInteriorShadowDistance(bool a_sunlitInterior)
 {
-	if (!gInteriorShadowDistance || !gShadowDistance)
-		return;
 	const float distance = settings.InteriorShadowDistance.Adopted();
 	if (*gInteriorShadowDistance == distance && (!a_sunlitInterior || *gShadowDistance == distance))
 		return;

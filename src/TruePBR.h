@@ -73,15 +73,15 @@ public:
 	virtual bool HasDebugSection() const override { return true; }
 	virtual void DrawDebugSection() override;
 
-	/** @brief The render graph's glints noise is filled again (GlintsNoise::ClearShaderCache). */
+	/** @brief The glints noise is filled again. */
 	virtual void ClearShaderCache() override;
 	/** @brief Loads PBR texture set and material object configurations from disk. */
 	virtual void SetupResources() override;
-	/** @brief Once the render graph is up: sets up the glint noise's gated fill at EarlyPrepass. */
+	/** @brief Once the render graph is up: sets up the glints noise. */
 	virtual void PostSetupResources() override;
 	/** @brief Installs the hooks for PBR materials, land, decals and material objects. */
 	virtual void PostPostLoad() override;
-	/** @brief Finds the default PBR land texture set by its editor ID and puts it in (SetupDefaultPBRLandTextureSet). */
+	/** @brief Puts the default PBR land texture set in. */
 	virtual void DataLoaded() override;
 	/** @brief Gives the default land texture its own texture set back: the game keeps that texture when it frees its forms. */
 	virtual void FormsUnloading() override;
@@ -252,7 +252,7 @@ public:
 	static constexpr const char* kMaterialObjectKey = "CS_PBRMaterialObject";
 	/** @brief Returns the geometry extra-data key for the projected material's binding index. */
 	const RE::BSFixedString& GetMaterialObjectKey() const;
-	/** @brief Publishes hybridMaterials with a_data's values. */
+	/** @brief Publishes hybridMaterials with data's values. */
 	void UpdateMaterialObjectBinding(const PBRMaterialObjectData& a_data);
 
 	/** @brief Loads all PBR material object configurations from JSON files in Data/PBRMaterialObjects. */

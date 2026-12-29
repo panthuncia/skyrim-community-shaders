@@ -175,8 +175,7 @@ void Skin::SelectActor(RE::Actor* a_actor, Editor::Source a_source)
 			const auto any = std::find_if(editor.surfaces.begin(), editor.surfaces.end(), hasAnyKey);
 			const auto chosen = body != editor.surfaces.end() ? body : any;
 			if (chosen != editor.surfaces.end()) {
-				// Which texture applies depends on both material files. Asking posts their reads, and jobs run in order, so the result
-				// below runs once both are read.
+				// Asking posts the reads of both material files. Jobs run in order, so the result below runs once both are read.
 				(void)EditorMaterials().ActiveKey(chosen->diffuseKey, chosen->normalKey, EditorCustomization());
 				RunJob([handle, before = editor.key, diffuse = chosen->diffuseKey, normal = chosen->normalKey]() -> EditorResult {
 					return [handle, before, diffuse, normal](Skin& a_skin) {

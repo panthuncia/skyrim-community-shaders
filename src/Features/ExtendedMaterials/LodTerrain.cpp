@@ -29,8 +29,6 @@ namespace
 
 	/// Key of a data slot no cell uses: cell (-32768, -32768).
 	constexpr uint32_t kNoCell = 0x80008000;
-	/// Bytes of a layer's mips as RGBA8.
-	constexpr size_t kLayerTexelBytes = static_cast<size_t>(LodTerrain::kPaletteResolution) * LodTerrain::kPaletteResolution * 4 * 4 / 3 + 64;
 
 	constexpr uint32_t Tag(const char (&s)[5])
 	{
@@ -108,7 +106,6 @@ namespace
 			return fail("mip");
 
 		std::vector<uint8_t> pixels;
-		pixels.reserve(kLayerTexelBytes);
 		for (size_t level = 0; level < LodTerrain::kPaletteMips; ++level) {
 			const auto& m = *mips.GetImage(level, 0, 0);
 			const size_t rowBytes = m.width * 4;
@@ -118,22 +115,33 @@ namespace
 		return pixels;
 	}
 
-	/** @brief a_pixels, a layer as DecodeTexture packs it, in kPaletteFormat, its mips' rows of blocks packed. Empty on failure. */
-	std::vector<uint8_t> CompressLayer(const uint8_t* a_pixels, DirectX::TEX_COMPRESS_FLAGS a_flags)
+	/**
+	 * @brief Compresses mips packed as DecodeTexture packs them to BC3, packed the same way.
+	 * @return Empty on failure.
+	 */
+	std::vector<uint8_t> CompressMips(std::vector<uint8_t>& pixels, DirectX::TEX_COMPRESS_FLAGS flags)
 	{
-		std::vector<uint8_t> blocks;
-		blocks.reserve(kLayerTexelBytes / 4 + 64);
-		for (uint32_t mip = 0; mip < LodTerrain::kPaletteMips; ++mip) {
+		std::array<DirectX::Image, LodTerrain::kPaletteMips> mips;
+		uint8_t* level = pixels.data();
+		for (size_t mip = 0; mip < mips.size(); ++mip) {
 			const size_t side = LodTerrain::kPaletteResolution >> mip;
-			const DirectX::Image image{ side, side, DXGI_FORMAT_R8G8B8A8_UNORM, side * 4, side * side * 4, const_cast<uint8_t*>(a_pixels) };
-			DirectX::ScratchImage compressed;
-			if (FAILED(DirectX::Compress(image, LodTerrain::kPaletteFormat, a_flags, DirectX::TEX_THRESHOLD_DEFAULT, compressed)))
-				return {};
-			const auto& out = *compressed.GetImage(0, 0, 0);
-			blocks.insert(blocks.end(), out.pixels, out.pixels + out.slicePitch);
-			a_pixels += side * side * 4;
+			mips[mip] = { side, side, DXGI_FORMAT_R8G8B8A8_UNORM, side * 4, side * side * 4, level };
+			level += side * side * 4;
 		}
-		return blocks;
+		DirectX::TexMetadata metadata{};
+		metadata.width = LodTerrain::kPaletteResolution;
+		metadata.height = LodTerrain::kPaletteResolution;
+		metadata.depth = 1;
+		metadata.arraySize = 1;
+		metadata.mipLevels = mips.size();
+		metadata.format = DXGI_FORMAT_R8G8B8A8_UNORM;
+		metadata.dimension = DirectX::TEX_DIMENSION_TEXTURE2D;
+		DirectX::ScratchImage compressed;
+		if (FAILED(DirectX::Compress(mips.data(), mips.size(), metadata, DXGI_FORMAT_BC3_UNORM, flags, DirectX::TEX_THRESHOLD_DEFAULT, compressed))) {
+			logger::warn("[Extended Materials] LOD terrain cannot compress a layer; LOD land keeps its LOD diffuse there");
+			return {};
+		}
+		return { compressed.GetPixels(), compressed.GetPixels() + compressed.GetPixelsSize() };
 	}
 
 	/** @brief The specular exponent of `landTexture`, or of the land texture `textureSet` belongs to when a seasonal swap gave it. */
@@ -150,7 +158,7 @@ namespace
 
 	/**
 	 * @brief Decodes a layer for the palette: its diffuse, then its normal map (gloss in alpha; flat with no
-	 * gloss when the set has none), each as CompressLayer packs it.
+	 * gloss when the set has none), as CompressMips packs them.
 	 * @param textureSet The land texture's set after any seasonal swap.
 	 * @param specularExponent Receives the layer's specular power, as loaded terrain's IsSpecPower takes it.
 	 * @param pbr Receives a TruePBR set's RMAOS as loaded TruePBR land scales it, (roughness scale, 1, 1, specular
@@ -170,7 +178,7 @@ namespace
 		// The diffuse alpha is the layer's height for the bake's height blend. A PBR set's height is its displacement
 		// map (slot 3) scaled about 0.5 by displacementScale, and 0.5 (no relief) without one, as loaded terrain reads it.
 		// A legacy diffuse opaque down to its 1x1 mip holds no height either (TerrainColorHeight).
-		// Terrain Helper displacement maps of legacy sets are not read; the diffuse alpha stands in.
+		// shortcut: Terrain Helper displacement maps of legacy sets are not read; the diffuse alpha stands in.
 		pbr = float4{};
 		if (const auto* pbrData = globals::features::truePBR.GetPBRTextureSetData(textureSet)) {
 			const char* heightPath = textureSet->GetTexturePath(static_cast<RE::BSTextureSet::Texture>(3));
@@ -200,15 +208,13 @@ namespace
 				normal[i + 3] = 0;
 			}
 		}
-		auto blocks = CompressLayer(pixels.data(), DirectX::TEX_COMPRESS_DEFAULT);
+		auto packed = CompressMips(pixels, DirectX::TEX_COMPRESS_DEFAULT);
 		// A normal's channels weigh the same, unlike a colour's.
-		const auto normalBlocks = CompressLayer(normal.data(), DirectX::TEX_COMPRESS_UNIFORM);
-		if (blocks.empty() || normalBlocks.empty()) {
-			logger::warn("[Extended Materials] LOD terrain cannot compress {}; LOD land keeps its LOD diffuse there", diffusePath);
+		const auto packedNormal = CompressMips(normal, DirectX::TEX_COMPRESS_UNIFORM);
+		if (packed.empty() || packedNormal.empty())
 			return {};
-		}
-		blocks.insert(blocks.end(), normalBlocks.begin(), normalBlocks.end());
-		return blocks;
+		packed.insert(packed.end(), packedNormal.begin(), packedNormal.end());
+		return packed;
 	}
 
 	/**
@@ -275,7 +281,8 @@ namespace
 					float opacity;
 					std::memcpy(&position, buffer.data() + entry, sizeof(position));
 					std::memcpy(&opacity, buffer.data() + entry + 4, sizeof(opacity));
-					// Opacity * 255 per layer with the base taking the rest, as LandscapeSeamsFix reads loadedData.
+					// shortcut: opacity * 255 per layer with the base taking the rest, as LandscapeSeamsFix reads
+					// loadedData; verify against a loaded cell's percents if layers look too strong.
 					if (position < kQuadGrid)
 						current->weight[position] = static_cast<uint8_t>(std::clamp(std::lround(opacity * 255.0f), 0l, 255l));
 				}
@@ -291,19 +298,15 @@ void LodTerrain::SetupGraph(TerrainVTPasses::Writes& a_writes, TerrainVTPasses::
 	constantWrites = &a_constants;
 	wake = std::move(a_wake);
 	// The data's first contents are unloaded texels (TerrainVTPasses::Setup).
-	StartLane();
-}
-
-void LodTerrain::StartLane()
-{
 	lane = std::make_unique<RenderGraph::Frame::JobLane<Request>>(RenderGraph::Frame::LaneDesc{ .name = "ExtendedMaterials.LodTerrain", .taskClass = RenderGraph::Frame::Executor::Streaming },
 		[this](Request& a_request) { Run(a_request); });
 }
 
 LodTerrain::View LodTerrain::CurrentView(uint64_t a_world)
 {
+	const auto* block = Snapshot::CurrentBlock<ExtendedMaterials::Block>();
 	const auto eye = Util::GetEyePosition();
-	return { CurrentLandWorldSpace(), a_world, float3(eye.x, eye.y, eye.z), globals::features::extendedMaterials.settings.EnableHeightBlending != 0 };
+	return { block ? block->landWorldSpace : 0, a_world, float3(eye.x, eye.y, eye.z), globals::features::extendedMaterials.settings.EnableHeightBlending != 0 };
 }
 
 void LodTerrain::Post(Request request)
@@ -311,10 +314,14 @@ void LodTerrain::Post(Request request)
 	lane->Post(std::move(request));
 }
 
-RE::FormID LodTerrain::CurrentLandWorldSpace()
+RE::TESWorldSpace* LodTerrain::CurrentLandWorldSpace()
 {
-	const auto* block = Snapshot::CurrentBlock<ExtendedMaterials::Block>();
-	return block ? block->landWorldSpace : 0;
+	auto* player = RE::PlayerCharacter::GetSingleton();
+	auto* parentCell = player ? player->GetParentCell() : nullptr;
+	if (!parentCell || parentCell->IsInteriorCell())
+		return nullptr;
+	auto* tes = RE::TES::GetSingleton();
+	return tes ? Util::GetLandDataWorldspace(tes->GetRuntimeData2().worldSpace) : nullptr;
 }
 
 std::vector<uint32_t> LodTerrain::UnloadedTexels(size_t texels)
@@ -522,7 +529,7 @@ void LodTerrain::Finish(Job a_job)
 {
 	const bool cell = std::holds_alternative<CellJob>(a_job);
 	results.Push(std::move(a_job));
-	if (cell && wake)
+	if (cell)
 		wake();
 }
 
