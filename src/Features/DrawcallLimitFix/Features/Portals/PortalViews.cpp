@@ -1428,6 +1428,7 @@ namespace DCLF
 			a_rooms.walk = kLightBounds;
 			return;
 		}
+		a_rooms.reach = std::max(a_rooms.reach, radius);
 		// The light's room process camera (+0x128 -> +0x18). Before the engine has made one, use what AE 106400 would, the NiCamera
 		// constructor's (AE 70624, then AE 70641 at identity).
 		{
@@ -1450,7 +1451,7 @@ namespace DCLF
 		const auto& r = world.rotate.entry;
 		// AE 108602: the plane through the light along its camera's forward (the rotation's first column).
 		const auto* lightProcess = At<const std::byte*>(a_light, kLightProcess);
-		const Parabolic sphere{ position, radius, { r[0][0], r[1][0], r[2][0], (position.y * r[1][0] + r[0][0] * position.x) + position.z * r[2][0] },
+		const Parabolic sphere{ position, a_rooms.reach, { r[0][0], r[1][0], r[2][0], (position.y * r[1][0] + r[0][0] * position.x) + position.z * r[2][0] },
 			lightProcess && At<std::uint64_t>(lightProcess, kProcessBackAccumulator) != 0 };
 		// Swap in the light's frame, camera, crossed portals and a copy of the edge flags. The engine's flags live on shared shapes, so
 		// CommitLightWalk keeps the copy only for a kept light. The box frustum and occluder states stay the main camera's.
@@ -1516,7 +1517,7 @@ namespace DCLF
 		context->frame = frame.sceneFrame;
 		context->generation = ++contextGeneration;
 		context->roomsGeneration = graphVersion;
-		context->walkSphere = { position.x, position.y, position.z, radius };
+		context->walkSphere = { position.x, position.y, position.z, a_rooms.reach };
 		context->walkPlane = sphere.plane;
 		context->bothSides = sphere.bothSides;
 		context->strict = true;

@@ -1107,7 +1107,9 @@ A shadow light reaches rooms through portals too. `WalkLight` ports the engine's
 
 - **Not walked**: a hidden or dark light, or a light on an object. It keeps the rooms it had. Without rooms, the light reaches unbound space.
 - **Not portal-strict**: unbound space and every room whose bound meets the light's sphere.
-- **Portal-strict**: only what the walk reaches from the light's own room.
+- **Portal-strict**: only what the walk reaches from the light's own room. The walk uses the largest radius the light has had, where the engine uses the
+  radius of the moment. A flickering light would otherwise lose and regain the casters behind a portal at the edge of its reach, and its light would leak
+  through them each time. Light Limit Fix lights the same rooms (`LightSelection::StrictRooms`).
 
 ## The CPU-driven pipeline
 
