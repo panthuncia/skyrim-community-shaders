@@ -40,8 +40,6 @@ namespace RenderGraph::Engine::Targets
 			std::uint32_t saoLevels = 0;  // kSAO_CAMERAZ's mip views (the engine's level count, SE 528105, AE 415050)
 		};
 
-		std::uint32_t BitLength(std::uint32_t a_value) { return static_cast<std::uint32_t>(std::bit_width(a_value)); }
-
 		/** @brief The engine's divisions give 0 on a side shorter than the divisor, and a texture cannot have a 0 side. */
 		Extent2D AtLeastOne(std::uint32_t a_width, std::uint32_t a_height) { return { (std::max)(a_width, 1u), (std::max)(a_height, 1u) }; }
 
@@ -85,9 +83,9 @@ namespace RenderGraph::Engine::Targets
 			// The save screenshot takes the wide size for a screen wider than 4:3.
 			c[RT::kSAVE_GAME_SCREENSHOT] = static_cast<float>(h) / static_cast<float>(w) < 0.75f ? a_settings.screenshotWide : a_settings.screenshot;
 			// One mip view per binary digit of the larger side.
-			sizes.saoLevels = (std::min)((std::max)(BitLength(w), BitLength(h)), kSaoMipCount);
+			sizes.saoLevels = (std::min)(static_cast<std::uint32_t>(std::bit_width((std::max)(w, h))), kSaoMipCount);
 			for (std::uint32_t level = 0; level < sizes.saoLevels; ++level)
-				c[kSaoMipFirst + level] = { (std::max)(w >> level, 1u), (std::max)(h >> level, 1u) };
+				c[kSaoMipFirst + level] = AtLeastOne(w >> level, h >> level);
 			// The luminance chain: a quarter (rounded up, at least 2) per step while a side is above 2. The 2x2 step also makes the target two on, and after
 			// the chain the next target and the one two on are 1x1. The third step sizes the decal occlusion depth.
 			std::uint32_t target = kLuminanceFirst, cw = w, ch = h;
@@ -261,6 +259,13 @@ namespace RenderGraph::Engine::Targets
 			levels = savedLevels;
 			std::ranges::copy(savedManager, manager);
 			const auto differs = [&](const Sample& a_sample) { return SizeDifferences(SizesFor(a_sample.screen, state.sizeSettings), state.sizeSettings, a_sample.made, first, a_sample.screen); };
+			// Whether the engine's set sizes a target unlike the stock rules, which means another plugin resizes it.
+			const auto resized = [&](const auto& a_extent) {
+				return std::ranges::any_of(samples, [&](const Sample& a_sample) {
+					const Extent2D stock = a_extent(SizesFor(a_sample.screen, state.sizeSettings)), made = a_extent(a_sample.made);
+					return made.width && !(stock == made) && (stock.width || !(made == a_extent(first)));
+				});
+			};
 			std::string learned;
 			const auto learn = [&](SizeRule& a_slot, std::optional<SizeRule> a_rule, const std::string& a_name) {
 				if (!a_rule)
@@ -270,15 +275,15 @@ namespace RenderGraph::Engine::Targets
 			};
 			if (std::ranges::any_of(samples, [&](const Sample& a_sample) { return !differs(a_sample).empty(); })) {
 				for (std::uint32_t i = 0; i < kColourSlots; ++i) {
-					const auto stock = [&](const Sample& a_sample) { return SizesFor(a_sample.screen, state.sizeSettings).colours[i]; };
-					if (std::ranges::any_of(samples, [&](const Sample& a_sample) { return a_sample.made.colours[i].width && !(stock(a_sample) == a_sample.made.colours[i]) && (stock(a_sample).width || !(a_sample.made.colours[i] == first.colours[i])); }))
-						if (const auto rule = FitRule(samples, [i](const ProbeSet& a_set) { return a_set.colours[i]; }); !rule || !rule->Estimated() || !MadeByScreen(i))
+					const auto extent = [i](const auto& a_set) { return a_set.colours[i]; };
+					if (resized(extent))
+						if (const auto rule = FitRule(samples, extent); !rule || !rule->Estimated() || !MadeByScreen(i))
 							learn(state.sizeSettings.colourRules[i], rule, ColourName(i));
 				}
 				for (std::uint32_t i = 0; i < kDepthSlots; ++i) {
-					const auto stock = [&](const Sample& a_sample) { return SizesFor(a_sample.screen, state.sizeSettings).depths[i]; };
-					if (std::ranges::any_of(samples, [&](const Sample& a_sample) { return a_sample.made.depths[i].width && !(stock(a_sample) == a_sample.made.depths[i]) && (stock(a_sample).width || !(a_sample.made.depths[i] == first.depths[i])); }))
-						learn(state.sizeSettings.depthRules[i], FitRule(samples, [i](const ProbeSet& a_set) { return a_set.depths[i]; }), DepthName(i));
+					const auto extent = [i](const auto& a_set) { return a_set.depths[i]; };
+					if (resized(extent))
+						learn(state.sizeSettings.depthRules[i], FitRule(samples, extent), DepthName(i));
 				}
 			}
 			if (!learned.empty())

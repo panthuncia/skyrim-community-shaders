@@ -12,10 +12,6 @@ namespace RenderGraph::Engine::Targets
 			return DxgiFormats::DepthFormatsOf(a_props.stencil ? DXGI_FORMAT_R24G8_TYPELESS : a_props.use16BitsDepth ? DXGI_FORMAT_R16_TYPELESS :
 																													   DXGI_FORMAT_R32_TYPELESS);
 		}
-	}
-
-	namespace detail
-	{
 		/** @brief Without sRGB. */
 		DXGI_FORMAT SwapChainFormat()
 		{
@@ -150,14 +146,8 @@ namespace RenderGraph::Engine::Targets
 
 		EngineSize ReadEngineSize()
 		{
-			EngineSize size;
-			if (const auto* state = CS_ENGINE_READ(GraphicsState, RecordTime, RE::BSGraphics::State::GetSingleton())) {
-				size.width = state->screenWidth;
-				size.height = state->screenHeight;
-				size.viewport[0] = state->frameBufferViewport[0];
-				size.viewport[1] = state->frameBufferViewport[1];
-			}
-			return size;
+			const auto* state = CS_ENGINE_READ(GraphicsState, RecordTime, RE::BSGraphics::State::GetSingleton());
+			return state ? EngineSize{ state->screenWidth, state->screenHeight, { state->frameBufferViewport[0], state->frameBufferViewport[1] } } : EngineSize{};
 		}
 
 		void WriteEngineSize(const EngineSize& a_size)
@@ -222,14 +212,14 @@ namespace RenderGraph::Engine::Targets
 			if (!renderer)
 				return;
 			D3D11_TEXTURE2D_DESC desc{};
-			if (auto* shadows = REX::W32::AsReal(DepthData(static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS)).texture)) {
-				shadows->GetDesc(&desc);
-				Vars::Set(Vars::EngineShadowMap(), { { desc.Width, desc.Height }, static_cast<std::uint32_t>(desc.Format), desc.ArraySize }, kWriter);
-			}
-			if (auto* cascades = REX::W32::AsReal(DepthData(static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM)).texture)) {
-				cascades->GetDesc(&desc);
-				Vars::Set(Vars::ShadowCascades(), { { desc.Width, desc.Height }, static_cast<std::uint32_t>(desc.Format), desc.ArraySize }, kWriter);
-			}
+			const auto raiseShadow = [&](std::uint32_t a_target, const auto& a_variable) {
+				if (auto* texture = REX::W32::AsReal(DepthData(a_target).texture)) {
+					texture->GetDesc(&desc);
+					Vars::Set(a_variable, { { desc.Width, desc.Height }, static_cast<std::uint32_t>(desc.Format), desc.ArraySize }, kWriter);
+				}
+			};
+			raiseShadow(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS, Vars::EngineShadowMap());
+			raiseShadow(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM, Vars::ShadowCascades());
 			if (auto* cube = REX::W32::AsReal(CubeData(static_cast<std::uint32_t>(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)).texture)) {
 				cube->GetDesc(&desc);
 				Vars::Set(Vars::ReflectionCubemap(), { desc.Width }, kWriter);
