@@ -70,8 +70,8 @@ namespace Vram
 		std::vector<Line> nonLocalReconciliation;  // the others
 	};
 
-	/** @brief Refreshed when older than a_maxAgeSeconds. Render thread. */
-	Snapshot Current(double a_maxAgeSeconds = 0.5);
+	/** @brief The memory now, by thousands of rows, so not for every frame. Empty without the render graph. Render thread. */
+	Snapshot Current();
 
 	/** @brief The snapshot, plus what keeps memory alive: every engine texture with its age and holder counts, a histogram of those counts,
 	*  and the replaced graph versions something still holds. Render thread. */
