@@ -16,15 +16,12 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"
 
+#include <algorithm>
 #include <array>
-#include <cstring>
 #include <utility>
 
 namespace DCLF::Features::Reflection::ReflectionFaces
 {
-	static_assert(kLodRoots == Api::ViewRootBit(Api::ViewRoot::LodLandAndObjects) && kTreeRoot == Api::ViewRootBit(Api::ViewRoot::LodTrees),
-		"ReflectionFaces' root bits are Api::ViewRootBit's");
-
 	namespace
 	{
 		namespace Address
@@ -175,24 +172,14 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 			faceStats.noSky += cleared ? 1u : 0u;
 			return true;
 		}
-	}
 
-	namespace
-	{
-		bool Known()
-		{
-			using namespace Address;
-			for (const auto& offset : { kUpdateCall, kAddRootCalls[0], kAddRootCalls[1], kAddRootCalls[2] })
-				if (!offset.Known())
-					return false;
-			return true;
-		}
+		bool SitesKnown() { return Address::kUpdateCall.Known() && std::ranges::all_of(Address::kAddRootCalls, &Engine::Offset::Known); }
 	}
 
 	void Preflight()
 	{
 		using namespace Address;
-		if (!Known())
+		if (!SitesKnown())
 			return;
 		const auto base = REL::Module::get().base();
 		HookSites::RequireCall("the water reflection's update call", base + kUpdateCall);
@@ -204,7 +191,7 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 	{
 		using namespace Address;
 		const auto base = REL::Module::get().base();
-		if (!Known()) {
+		if (!SitesKnown()) {
 			logger::warn("[DCLF] reflection update hooks not installed: this runtime lacks their addresses");
 			return;
 		}
@@ -224,14 +211,12 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 	std::array<float, 4> FaceClearColour()
 	{
 		// TESWaterReflections::Update (AE 32160 +0x2E8) sets it as the clear colour, but CS's water update skips that call.
-		std::array<float, 4> colour{};
 		const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
 		const auto* state = CS_ENGINE_READ(ShaderManagerState, CapturePoint, globals::game::smState);
 		if (!sky || !state)
-			return colour;
+			return {};
 		const auto& lower = sky->skyColor[RE::TESWeather::ColorTypes::kSkyLower];
-		colour = { lower.red * state->invFrameBufferRange, lower.green * state->invFrameBufferRange, lower.blue * state->invFrameBufferRange, 0.0f };
-		return colour;
+		return { lower.red * state->invFrameBufferRange, lower.green * state->invFrameBufferRange, lower.blue * state->invFrameBufferRange, 0.0f };
 	}
 
 	void UpdateReflection(RE::TESWaterReflections* a_reflection)
@@ -242,8 +227,7 @@ namespace DCLF::Features::Reflection::ReflectionFaces
 
 	void ReleaseRoots(RE::NiCamera* a_camera)
 	{
-		auto& roots = *reinterpret_cast<RE::BSTArray<RE::NiPointer<RE::NiAVObject>>*>(reinterpret_cast<std::byte*>(a_camera) + 0x188);
-		roots.clear();
+		reinterpret_cast<RE::BSTArray<RE::NiPointer<RE::NiAVObject>>*>(reinterpret_cast<std::byte*>(a_camera) + 0x188)->clear();
 	}
 
 	DrawnFaces DrawRecorded(std::span<const ::RenderGraph::Engine::Native::WaterEffects::Face> a_faces)
