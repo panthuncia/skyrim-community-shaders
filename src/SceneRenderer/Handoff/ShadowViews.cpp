@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
@@ -17,7 +16,6 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		// Address Library ids.
 		constexpr Engine::Offset kShadowFreeMask{ { 391715 }, { 513748 } };   // RenderShadowmap's free target slices
 		constexpr Engine::Offset kVolumetricCopy{ { 391108 }, { 513334 } };   // 2 when the cascades take a volumetric lighting copy
 		constexpr Engine::Offset kFocusTargetBase{ { 255253 }, { 305513 } };  // the focus views' first slice in target 4
@@ -38,8 +36,7 @@ namespace SceneRenderer
 
 	std::uint32_t UtilityShaderDecl(std::uint64_t a_flags)
 	{
-		// Port of BSLightingShaderProperty::DetermineUtilityShaderDecl (vtable 0x3D, AE 106515), which reads only the property's flags and is
-		// never 0.
+		// The engine's function reads only the property's flags too, and is never 0.
 		std::uint32_t decl = (a_flags & 0x1000) ? 0x2u : 0x1Au;
 		if (a_flags & 0x2)
 			decl |= 0x4;
@@ -74,7 +71,6 @@ namespace SceneRenderer
 		const bool decalLike = decal && (a_flags & Bit(18));
 		if (decal && !(decalLike && (a_flags & Bit(32)) && a_blended))
 			return decalLike ? ShadowReject::DecalNoZWrite : ShadowReject::DecalPointLight;
-		// The fade node's share is the GPU's.
 		if (a_materialAlpha < 1.0f)
 			return ShadowReject::Faded;
 		if (a_flags & 0x8004ull)
@@ -172,16 +168,9 @@ namespace SceneRenderer
 
 	const char* ShadowViews::KindName(Kind a_kind)
 	{
-		switch (a_kind) {
-		case Kind::Directional:
-			return "dir";
-		case Kind::Frustum:
-			return "spot";
-		case Kind::Parabolic:
-			return "point";
-		default:
-			return "other";
-		}
+		constexpr const char* kNames[] = { "dir", "spot", "point", "other" };
+		static_assert(std::size(kNames) == kKindCount);
+		return kNames[static_cast<std::size_t>(a_kind)];
 	}
 
 	namespace
@@ -263,19 +252,15 @@ namespace SceneRenderer
 		                                                   Kind::Other;
 		auto& data = light->GetRuntimeData();
 		const auto add = [&](const RE::BSShadowLight::ShadowmapDescriptor& a_descriptor, std::uint32_t a_index, bool a_focus) {
-			View view;
-			view.light = light;
-			view.kind = kind;
-			view.descriptor = a_index;
-			view.focus = a_focus;
-			auto* accumulator = a_descriptor.shaderAccumulator.get();
-			const auto* accumulatorData = accumulator ? &accumulator->GetRuntimeData() : nullptr;
 			// Made by the selection before the list is built (PrepareFocusAccumulators).
-			view.renderMode = accumulatorData ? static_cast<std::uint32_t>(accumulatorData->renderMode) : 0u;
-			const auto id = static_cast<std::uint32_t>(views.size());
+			auto* accumulator = a_descriptor.shaderAccumulator.get();
 			if (accumulator)
-				accumulatorToView.try_emplace(accumulator, id);
-			views.push_back(view);
+				accumulatorToView.try_emplace(accumulator, static_cast<std::uint32_t>(views.size()));
+			views.push_back({ .light = light,
+				.kind = kind,
+				.descriptor = a_index,
+				.focus = a_focus,
+				.renderMode = accumulator ? static_cast<std::uint32_t>(accumulator->GetRuntimeData().renderMode) : 0u });
 		};
 		for (std::uint32_t d = 0; d < data.shadowmapDescriptors.size(); ++d)
 			add(data.shadowmapDescriptors[d], d, false);
@@ -355,17 +340,11 @@ namespace SceneRenderer
 				view.drawTarget = static_cast<std::uint32_t>(T::kSHADOWMAPS_ESRAM);
 				view.drawSlice = view.descriptor;
 				view.volumetricCopy = volumetric;
-				draw(view, descriptor.clearRenderTarget);
-				continue;
-			}
-			if (view.kind == Kind::Parabolic && view.descriptor == 1) {
+			} else if (view.kind == Kind::Parabolic && view.descriptor == 1) {
 				const auto it = firstTarget.find(view.light);
 				view.drawTarget = it != firstTarget.end() ? it->second : static_cast<std::uint32_t>(descriptor.renderTarget);
 				view.drawSlice = descriptor.shadowmapIndex;
-				draw(view, descriptor.clearRenderTarget);
-				continue;
-			}
-			if (static_cast<std::int32_t>(descriptor.renderTarget) != -1) {
+			} else if (static_cast<std::int32_t>(descriptor.renderTarget) != -1) {
 				view.drawTarget = static_cast<std::uint32_t>(descriptor.renderTarget);
 				view.drawSlice = descriptor.shadowmapIndex;
 			} else {

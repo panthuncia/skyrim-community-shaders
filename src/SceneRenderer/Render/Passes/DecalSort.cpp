@@ -93,16 +93,15 @@ namespace SceneRenderer::Draws
 			a_words[0] = static_cast<std::uint32_t>(a_value);
 			a_words[1] = static_cast<std::uint32_t>(a_value >> 32);
 		};
-		const std::uint64_t constants = a_frameConstants;
-		split(a_out + kShadowPushFrameRecord, constants + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes);
+		split(a_out + kShadowPushFrameRecord, a_frameConstants + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes);
 		const RenderGraph::BufferRef recordRef = a_frameConstantsRef + std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes;
 		a_out[kShadowPushFrameRecordRef] = recordRef.viewSlot;
 		a_out[kShadowPushFrameRecordRef + 1] = recordRef.byteOffset;
-		split(a_out + kShadowPushViewBlock, constants + FrameSlotOffset(false, 0));
-		split(a_out + kShadowPushPerFrame, constants + FrameSlotOffset(false, kPerFrameVertexRegister));
-		split(a_out + kShadowPushZeros, constants + std::uint64_t(kFrameSlotSharedLight) * kFrameSlotBytes);
-		split(a_out + kShadowPushSharedData, constants + FrameSlotOffset(false, kSharedDataRegister));
-		split(a_out + kShadowPushFeatureData, constants + FrameSlotOffset(false, kFeatureDataRegister));
+		split(a_out + kShadowPushViewBlock, a_frameConstants + FrameSlotOffset(false, 0));
+		split(a_out + kShadowPushPerFrame, a_frameConstants + FrameSlotOffset(false, kPerFrameVertexRegister));
+		split(a_out + kShadowPushZeros, a_frameConstants + std::uint64_t(kFrameSlotSharedLight) * kFrameSlotBytes);
+		split(a_out + kShadowPushSharedData, a_frameConstants + FrameSlotOffset(false, kSharedDataRegister));
+		split(a_out + kShadowPushFeatureData, a_frameConstants + FrameSlotOffset(false, kFeatureDataRegister));
 	}
 
 	void MainShadowLayoutViews(RenderGraph::BufferRef a_frameConstantsRef, const FrameBlockViews& a_blocks, std::uint32_t (&a_out)[kShadowPushWords])

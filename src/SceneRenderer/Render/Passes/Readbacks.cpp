@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/PassesInternal.h"
 

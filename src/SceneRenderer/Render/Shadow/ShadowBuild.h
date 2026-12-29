@@ -46,34 +46,26 @@ namespace SceneRenderer::Draws
 	{
 		return Extensions::ResolvedViewBits().viewBitsOfPhases[a_phases];
 	}
-	inline std::uint32_t ViewMaskOf(const SceneTables& a_tables, std::size_t a_object, bool a_mainCandidate)
-	{
-		const std::uint8_t phases = a_object < a_tables.setPhases.size() ? a_tables.setPhases[a_object] : std::uint8_t{ 0 };
-		return ViewBitsOf(phases) | (a_mainCandidate ? kViewMainCull : 0u);
-	}
 	/** @brief A main input's view mask. kViewMain is set only for members, so the colour segment draws whatever the depth segment does. */
 	inline std::uint32_t MainMaskOf(const SceneTables& a_tables, std::size_t a_object)
 	{
-		const std::uint32_t flags = a_object < a_tables.objects.size() ? a_tables.objects[a_object].flags : 0u;
+		const std::uint8_t phases = a_object < a_tables.setPhases.size() ? a_tables.setPhases[a_object] : std::uint8_t{ 0 };
 		// Root-view members such as first-person arms must stay out of the world's depth segment and the HZB.
-		if (a_object < a_tables.setPhases.size())
-			if (const auto root = static_cast<std::uint8_t>(a_tables.setPhases[a_object] & Extensions::Views().rootPhases))
-				return ViewBitsOf(root);
+		if (const auto root = static_cast<std::uint8_t>(phases & Extensions::Views().rootPhases))
+			return ViewBitsOf(root);
+		const auto& object = a_tables.objects[a_object];
+		const std::uint32_t flags = object.flags;
+		const auto* pipeline = !(flags & kObjectNoBindings) && object.pipelineIndex < a_tables.pipelines.size() ? &a_tables.pipelines[object.pipelineIndex] : nullptr;
 		// Water is culled once in the colour segment, never in the depth segment.
-		if (const std::uint32_t pipeline = a_object < a_tables.objects.size() ? a_tables.objects[a_object].pipelineIndex : ~0u;
-			!(flags & kObjectNoBindings) && pipeline < a_tables.pipelines.size() && Extensions::FamilyRules(a_tables.pipelines[pipeline].rasterFlags).deferredRanges)
+		if (pipeline && Extensions::FamilyRules(pipeline->rasterFlags).deferredRanges)
 			return kViewWater;
 		if (ObjectDecalGroup(flags))
 			return kViewDecal;
 		// Forward objects never feed the depth segment, since the engine's blended draws write no depth.
-		if (flags & kObjectForward) {
-			const std::uint32_t pipeline = a_tables.objects[a_object].pipelineIndex;
-			if (!(flags & kObjectNoBindings) && pipeline < a_tables.pipelines.size() && RasterRefraction(a_tables.pipelines[pipeline].rasterFlags))
-				return kViewRefraction;
-			return kViewForward;
-		}
+		if (flags & kObjectForward)
+			return pipeline && RasterRefraction(pipeline->rasterFlags) ? kViewRefraction : kViewForward;
 		// The shadow build writes the shadow view bits.
-		return (ViewMaskOf(a_tables, a_object, true) & MainSideBits() & ~kViewMain) | ((flags & kObjectMember) ? kViewMain : 0u);
+		return ((ViewBitsOf(phases) | kViewMainCull) & MainSideBits() & ~kViewMain) | ((flags & kObjectMember) ? kViewMain : 0u);
 	}
 	/** @brief The view bits a shadow or occlusion view draws. */
 	inline std::uint32_t ShadowViewBits(std::uint32_t a_mode, bool a_sun)
@@ -148,6 +140,15 @@ namespace SceneRenderer::Draws
 		std::array<std::uint32_t, kShadowModeCount> heldCount{};  // for the report
 		std::vector<std::uint8_t> touchedMark;
 		std::uint64_t sceneResets = ~0ull;
+		std::uint32_t AddSlot()
+		{
+			slotMaterial.push_back(nullptr);
+			slotDiffuse.emplace_back();
+			slotRefs.push_back(0);
+			slotReady.push_back(0);
+			slotOwner.emplace_back();
+			return static_cast<std::uint32_t>(slotMaterial.size() - 1);
+		}
 		bool Holds(std::uint32_t a_mode, std::uint32_t a_object) const { return a_object < heldModes.size() && ((heldModes[a_object] >> a_mode) & 1); }
 		/** @brief Every object is then read again. The journals and report counters carry on. */
 		void Reset()

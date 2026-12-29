@@ -17,7 +17,6 @@
 
 namespace SceneRenderer
 {
-
 	namespace Draws
 	{
 		const ViewTraits& TraitsOf(ViewKind a_kind)
@@ -193,15 +192,13 @@ namespace SceneRenderer
 			frame->frameTextures = a_in.frameBlocks ? a_in.frameBlocks->textures : nullptr;
 			// A view with its own frame constants holds a record and a block table per face.
 			const bool faceRecords = a_resources.frameConstants && a_resources.frameBlocks && a_resources.frameBlocks->faces > 1;
-			for (std::uint32_t f = 0; f < traits.faces; ++f) {
-				if (faceRecords && f) {
-					auto& words = frame->push[f];
-					const std::uint64_t record = (std::uint64_t(words[kFramePushRecord + 1]) << 32 | words[kFramePushRecord]) + std::uint64_t(f) * sizeof(DrawBindings);
-					words[kFramePushRecord] = static_cast<std::uint32_t>(record);
-					words[kFramePushRecord + 1] = static_cast<std::uint32_t>(record >> 32);
-					words[kFramePushRecordRef + 1] += f * static_cast<std::uint32_t>(sizeof(DrawBindings));
-					words[kFramePushBlocks] = a_resources.frameBlocks->TableBase(f);
-				}
+			for (std::uint32_t f = 1; faceRecords && f < traits.faces; ++f) {
+				auto& words = frame->push[f];
+				const std::uint64_t record = (std::uint64_t(words[kFramePushRecord + 1]) << 32 | words[kFramePushRecord]) + std::uint64_t(f) * sizeof(DrawBindings);
+				words[kFramePushRecord] = static_cast<std::uint32_t>(record);
+				words[kFramePushRecord + 1] = static_cast<std::uint32_t>(record >> 32);
+				words[kFramePushRecordRef + 1] += f * static_cast<std::uint32_t>(sizeof(DrawBindings));
+				words[kFramePushBlocks] = a_resources.frameBlocks->TableBase(f);
 			}
 			// Each face's block and family rows from the latch, with the counters zeroed.
 			auto& fromLatch = frame->latched[0];
@@ -248,9 +245,8 @@ namespace SceneRenderer
 			// Render-owned, as the main view's.
 			const std::array<float, 2> jitter = a_jitter ? Snapshot::FrameCamera::Jitter() : std::array<float, 2>{};
 			Snapshot::FrameCamera::WriteCamera(a_camera.view, a_camera.proj, a_camera.viewProj, eye, jitter, a_previous ? &previous : nullptr, out);
-			if (a_previous)
-				return;
-			Snapshot::FrameCamera::WriteFullSizeRatios(Snapshot::Core().drClampOffset, out);
+			if (!a_previous)
+				Snapshot::FrameCamera::WriteFullSizeRatios(Snapshot::Core().drClampOffset, out);
 		}
 	}
 
@@ -289,14 +285,13 @@ namespace SceneRenderer
 		auto& held = viewShapeRegions[a_shape.kind.index].Of(latchRun, a_shape.latch, a_shape.map, slots);
 		TracyCZoneN(mapsZone, "CS.DCLF.View.Maps", true);
 		TracyCZoneValue(mapsZone, slots);
-		if (!Draws::LatchRegionsHeld::Hold(held, 0)) {
+		if (!Draws::LatchRegionsHeld::Hold(held, 0))
 			WriteBucketMap(latchBlock, labels.map, latchRun, layout.MapOffset(), map, slots);
-		}
 		TracyCZoneEnd(mapsZone);
 		TracyCZoneN(facesZone, "CS.DCLF.View.Faces", true);
 		const std::uint32_t frameNumber = Scene::FrameView::Get().SceneStep();
 		auto& state = View(a_shape.kind);
-		const auto* view = state.resources.get();
+		auto* own = state.resources.get();
 		std::vector<std::uint32_t> table;
 		std::uint32_t drawn = 0;
 		if (TakesShadowVolumes(traits))
@@ -345,26 +340,21 @@ namespace SceneRenderer
 					continue;
 				const auto& entry = Extensions::DrawFamilies()[d];
 				auto& written = state.faces[d];
-				if (!a_rows || !view || (*a_rows)[d].empty()) {
-					// The face reads zeros. A copy's region keeps what its last run wrote, which names another frame's rows.
-					written.faceRow.assign(entry.contribution.faces.rowBytes, std::byte{});
-					written.faceHeader.assign(entry.contribution.faces.headerBytes, std::byte{});
-					LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + entry.faceLayout.rowInFace, written.faceRow);
-					LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + entry.faceLayout.headerInFace, written.faceHeader);
-					continue;
+				// Without rows the face reads zeros. A copy's region keeps what its last run wrote, which names another frame's rows.
+				written.faceRow.assign(entry.contribution.faces.rowBytes, std::byte{});
+				written.faceHeader.assign(entry.contribution.faces.headerBytes, std::byte{});
+				if (a_rows && own && !(*a_rows)[d].empty()) {
+					Api::DrawFamilyFaceWrite write{ (*a_rows)[d], RefOf(Adopted().Of(own->faceLists[d][f])), face.drawn, written.faceRow, written.faceHeader };
+					entry.contribution.faces.face(write);
 				}
-				written.faceRow.resize(entry.contribution.faces.rowBytes);
-				written.faceHeader.resize(entry.contribution.faces.headerBytes);
-				Api::DrawFamilyFaceWrite write{ (*a_rows)[d], RefOf(Adopted().Of(view->faceLists[d][f])), face.drawn, written.faceRow, written.faceHeader };
-				entry.contribution.faces.face(write);
-				LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + entry.faceLayout.rowInFace, write.row);
-				LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + entry.faceLayout.headerInFace, write.header);
+				LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + entry.faceLayout.rowInFace, written.faceRow);
+				LatchWrite(latchBlock, labels.trees, latchRun, layout.FaceOffset(f) + entry.faceLayout.headerInFace, written.faceHeader);
 			}
 			drawn += face.drawn ? 1u : 0u;
 		}
 		TracyCZoneEnd(facesZone);
 		ZoneNamedN(recordZone, "CS.DCLF.View.FrameRecord", true);
-		if (auto* own = state.resources.get(); own && own->frameConstants) {
+		if (own && own->frameConstants) {
 			// The faces' programs read no other frame slot.
 			const auto& adopted = Adopted();
 			CommitUploads uploads(commitStagedPool, adopted);

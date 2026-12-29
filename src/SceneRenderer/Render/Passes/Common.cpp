@@ -1,4 +1,3 @@
-
 #include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Extensions/SceneResources.h"
@@ -18,12 +17,6 @@ namespace SceneRenderer::Draws
 		auto* host = RenderGraphRuntime::Get().Host();
 		return host ? RenderGraph::MakeBufferRef(org::host::Device(*host), a_recording.Resolve(a_binding).GetHandle(), 0, std::source_location::current()) :
 		              RenderGraph::BufferRef{};
-	}
-
-	void FoldEyeIntoViewProj(const std::array<float, 16>& a_viewProj, const RE::NiPoint3& a_eye, float (&a_out)[16])
-	{
-		const float eye[3]{ a_eye.x, a_eye.y, a_eye.z };
-		FoldCullEye(a_viewProj.data(), eye, a_out);
 	}
 
 	void RegisterPlain(org::RenderGraph& a_graph, org::ResourceIdentifier a_id, std::shared_ptr<org::Resource> a_resource)
@@ -71,50 +64,30 @@ namespace SceneRenderer::Draws
 		return org::MakeLatchedCopiesPass(!a_conditions.cpuPipeline, std::move(a_targets), std::move(a_source), a_declared);
 	}
 
-	namespace
+	void DeclareFrameBuffers(org::PassBuilder& a_builder, const Resources& a_resources, FrameRecordKind a_kind)
 	{
-		/** @brief The frame record's registers from t16 up that a commit fills. The rest hold the null texture. */
-		struct FrameRecordReads
-		{
-			bool frameBuffers = false;   // the latched frame buffer copies
-			bool graphBuffers = false;   // such as Light Limit Fix's lights
-			bool frameTextures = false;  // with the character light's noise (t125)
-		};
-
-		// By FrameRecordKind. A depth commit fills none of these (ResolveFrameTextures). The Z-prepass shaders read only the record's own buffers
-		// and the frame textures registered for them (Api::FrameTexture::depth).
-		constexpr std::array<FrameRecordReads, 2> kFrameRecordReads{ {
-			{},
-			{ .frameBuffers = true, .graphBuffers = true, .frameTextures = true },
-		} };
-	}
-
-	Extensions::DeclaredReads DeclareFrameBuffers(org::PassBuilder& a_builder, const Resources& a_resources, FrameRecordKind a_kind, bool a_lights)
-	{
-		const auto& filled = kFrameRecordReads[static_cast<std::size_t>(a_kind)];
-		const std::span<const org::SrvView> noViews{};
-		for (const auto& frameBuffer : a_resources.frameBuffers)
-			if (filled.frameBuffers)
-				a_builder.ShaderResource(frameBuffer.copy, noViews);
-		// Each with the view whose index the commit latches.
-		const auto graphBuffers = Extensions::RegisteredFrameGraphBuffers();
-		Extensions::DeclaredReads reads;
-		for (std::size_t b = 0; filled.graphBuffers && a_lights && b < graphBuffers.size(); ++b)
-			if ((a_resources.graphBuffers >> b) & 1)
-				for (std::uint32_t r = 0; r < graphBuffers[b].count; ++r)
-					Extensions::DeclarePublishedRead(a_builder, graphBuffers[b].resources[r], reads);
-		if (filled.frameTextures) {
+		if (a_kind == FrameRecordKind::Depth) {
+			// A depth commit fills nothing from t16 up (ResolveFrameTextures). The Z-prepass shaders read only the record's own buffers and the
+			// frame textures registered for them (Api::FrameTexture::depth).
+			Extensions::DeclareGraphTextures(a_builder, Extensions::DepthGraphTextureIds());
+		} else {
+			for (const auto& frameBuffer : a_resources.frameBuffers)
+				a_builder.ShaderResource(frameBuffer.copy, std::span<const org::SrvView>{});
+			// Each with the view whose index the commit latches.
+			const auto graphBuffers = Extensions::RegisteredFrameGraphBuffers();
+			Extensions::DeclaredReads reads;
+			for (std::size_t b = 0; b < graphBuffers.size(); ++b)
+				if ((a_resources.graphBuffers >> b) & 1)
+					for (std::uint32_t r = 0; r < graphBuffers[b].count; ++r)
+						Extensions::DeclarePublishedRead(a_builder, graphBuffers[b].resources[r], reads);
 			// By their published ids, which orders the reads after the producers' writes.
-			Extensions::DeclareGraphTextures(a_builder, Extensions::ColourGraphTextureIds(), reads);
+			Extensions::DeclareGraphTextures(a_builder, Extensions::ColourGraphTextureIds());
 			// Whichever HDR downsample level the engine names this frame.
-			Extensions::DeclareGraphTextures(a_builder, Extensions::CharacterLightGraphTextureIds(), reads);
+			Extensions::DeclareGraphTextures(a_builder, Extensions::CharacterLightGraphTextureIds());
 		}
-		if (a_kind == FrameRecordKind::Depth)
-			Extensions::DeclareGraphTextures(a_builder, Extensions::DepthGraphTextureIds(), reads);
 		// The frame record's shaders read t117 and t121-t123 and the payload's rows.
 		FrameValues::Get().DeclareReads(a_builder);
 		DeclarePayloadReads(a_builder);
-		return reads;
 	}
 
 	void DeclarePayloadReads(org::PassBuilder& a_builder)

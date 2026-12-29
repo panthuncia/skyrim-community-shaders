@@ -1,5 +1,4 @@
-// Hands what the colour segment culled into a deferred range to the CS stage whose pass draws it. Each bucket is a plain indexed indirect
-// draw with its own stencil reference.
+// Each bucket of a deferred range is a plain indexed indirect draw with its own stencil reference.
 
 #include "SceneRenderer/Render/Passes/DeferredRanges.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
@@ -65,7 +64,8 @@ namespace SceneRenderer::Draws
 		/** @brief Since the last report. The recording thread counts recorded, the render thread the rest. */
 		struct GpuRangeStats
 		{
-			std::uint64_t reached = 0, taken = 0, noCommit = 0, noShape = 0, noOwners = 0, noBuffers = 0, empty = 0, unready = 0;
+			std::uint64_t reached = 0, taken = 0, noBuffers = 0, unready = 0;
+			std::array<std::uint64_t, static_cast<std::size_t>(ColourCommit::Missing::NoOwners) + 1> missing{};  // by ColourCommit::Missing
 			std::atomic<std::uint64_t> recorded{ 0 };
 		};
 		std::array<GpuRangeStats, kDeferredRanges> gpuRangeStats;
@@ -94,20 +94,8 @@ namespace SceneRenderer::Draws
 		auto& stats = gpuRangeStats[a_range];
 		++stats.reached;
 		auto commit = IndirectDraws::Get().TakeColourCommit(a_range);
-		switch (commit.missing) {
-		case ColourCommit::Missing::None:
-			break;
-		case ColourCommit::Missing::NoCommit:
-			++stats.noCommit;
-			return nullptr;
-		case ColourCommit::Missing::NoShape:
-			++stats.noShape;
-			return nullptr;
-		case ColourCommit::Missing::NoOwners:
-			++stats.noOwners;
-			return nullptr;
-		case ColourCommit::Missing::Empty:
-			++stats.empty;
+		if (commit.missing != ColourCommit::Missing::None) {
+			++stats.missing[static_cast<std::size_t>(commit.missing)];
 			return nullptr;
 		}
 		const auto& resources = *commit.resources;
@@ -140,7 +128,6 @@ namespace SceneRenderer::Draws
 		if (!host)
 			return;
 		const auto& frame = *a_range.frame;
-		// This pass declares none of DCLF's buffers, whose arguments and counts the colour epoch wrote.
 		const rhi::GlobalBarrier full = rhi::FullMemoryBarrier();
 		a_list.Barriers({ {}, {}, { &full, 1 } });
 		a_list.SetDescriptorHeaps(frame.resourceHeap, frame.samplerHeap);
@@ -148,15 +135,13 @@ namespace SceneRenderer::Draws
 		for (std::size_t i = 0; i < a_colours.size(); ++i)
 			colours[i] = { .rtv = a_colours[i].view, .resource = a_colours[i].resource };
 		rhi::DepthAttachment depth{ .dsv = a_depth.view, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store, .resource = a_depth.resource };
-		rhi::PassBeginInfo begin{};
-		begin.width = frame.width;
-		begin.height = frame.height;
-		begin.minDepth = frame.minDepth;
-		begin.maxDepth = frame.maxDepth;
-		begin.colors = { colours.data(), static_cast<std::uint32_t>(a_colours.size()) };
-		begin.depth = &depth;
-		begin.debugName = a_range.name;
-		a_list.BeginPass(begin);
+		a_list.BeginPass({ .colors = { colours.data(), static_cast<std::uint32_t>(a_colours.size()) },
+			.depth = &depth,
+			.width = frame.width,
+			.height = frame.height,
+			.debugName = a_range.name,
+			.minDepth = frame.minDepth,
+			.maxDepth = frame.maxDepth });
 		a_list.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 		// As the colour pass's plain buckets have.
 		a_list.BindLayout(frame.indirect.zLayout);
@@ -204,13 +189,16 @@ namespace SceneRenderer::Draws
 				continue;
 			auto& f = gpuRangeStats[r];
 			const auto recorded = f.recorded.exchange(0, std::memory_order_relaxed);
-			const bool failed = f.noShape || f.noOwners || f.noBuffers;
+			using Missing = ColourCommit::Missing;
+			const auto missing = [&](Missing a_what) { return f.missing[static_cast<std::size_t>(a_what)]; };
+			const bool failed = missing(Missing::NoShape) || missing(Missing::NoOwners) || f.noBuffers;
 			text += fmt::format(
 				"[DCLF] deferred range {} (drawn by its stage): reached {} batches, {} handed to the stage, {} recorded; not handed: {} without this frame's colour "
 				"commit, {} with no bucket, {} without the colour shape, {} without owners, {} without the buffers{}; {} frames claimed nothing for want of its "
 				"stage pass\n",
-				entry.name, f.reached, f.taken, recorded, f.noCommit, f.empty, f.noShape, f.noOwners, f.noBuffers, failed ? " <- NO COLOUR PAYLOAD" : "", f.unready);
-			f.reached = f.taken = f.noCommit = f.noShape = f.noOwners = f.noBuffers = f.empty = f.unready = 0;
+				entry.name, f.reached, f.taken, recorded, missing(Missing::NoCommit), missing(Missing::Empty), missing(Missing::NoShape), missing(Missing::NoOwners), f.noBuffers, failed ? " <- NO COLOUR PAYLOAD" : "", f.unready);
+			f.reached = f.taken = f.noBuffers = f.unready = 0;
+			f.missing = {};
 		}
 		return text;
 	}

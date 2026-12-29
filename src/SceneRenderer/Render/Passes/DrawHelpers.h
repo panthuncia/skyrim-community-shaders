@@ -64,11 +64,9 @@ namespace SceneRenderer::Draws
 
 	/**
 	 * @brief Declares what draws read through a frame record: its own buffers and the payload, and for a colour record its frame buffers
-	 * (t16 and up), Light Limit Fix's lights (t35-t37) and the frame textures' ids. Returns the published reads, for
-	 * Extensions::CheckDeclaredReads.
+	 * (t16 and up), Light Limit Fix's lights (t35-t37) and the frame textures' ids.
 	 */
-	Extensions::DeclaredReads DeclareFrameBuffers(org::PassBuilder& a_builder, const Resources& a_resources, FrameRecordKind a_kind = FrameRecordKind::Colour,
-		bool a_lights = true);
+	void DeclareFrameBuffers(org::PassBuilder& a_builder, const Resources& a_resources, FrameRecordKind a_kind = FrameRecordKind::Colour);
 
 	/** @brief Declares the late-bound buffers of the installed payload's parts. DeclareFrameBuffers does this too. */
 	void DeclarePayloadReads(org::PassBuilder& a_builder);

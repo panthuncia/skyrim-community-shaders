@@ -142,15 +142,12 @@ namespace SceneRenderer
 				std::array<std::array<RenderGraph::BufferRef, kMaxViewFaces>, Extensions::kDrawFamilies> faceRows{};  // by draw family
 			};
 
-			/**
-			 * @brief A pass per face and a plain indirect draw per bucket. Faces load the cube slice, since the engine's sky is there. First person's
-			 * depth is kPOST_ZPREPASS_COPY, AE 107129's depth target 7, with its own depth range.
-			 */
+			/** @brief A render pass per face, with a plain indirect draw per bucket. */
 			class DrawPass final : public org::TypedRenderGraphPass<DrawPass, DrawPrepared, DrawBindings>
 			{
 			public:
 				DrawPass(ViewBuild a_view, DrawMode a_mode) :
-					resources(a_view.resources), view(std::move(a_view)), mode(a_mode) {}
+					view(std::move(a_view)), resources(view.resources), mode(a_mode) {}
 
 				DrawBindings Declare(org::PassBuilder& a_builder)
 				{
@@ -240,45 +237,31 @@ namespace SceneRenderer
 					static const std::shared_ptr<const void> kNothing;  // the face's pipeline is the shape's
 					for (std::uint32_t f = 0; f < a_prepared.faces; ++f) {
 						std::array<rhi::ColorAttachment, 2> colours{};
-						rhi::PassBeginInfo begin{};
+						auto depth = LoadedDepth(a_recording, a_bindings.depth);
+						rhi::PassBeginInfo begin{ .depth = &depth, .width = frame.width, .height = frame.height, .maxDepth = frame.depthRange };
 						if (mode == DrawMode::Faces) {
+							begin.debugName = "DCLF view face";
 							colours[0].rtv = a_recording.View(a_bindings.colours[f]);
-							// An engine target holds the engine's sky.
-							colours[0].loadOp = a_prepared.clearColour ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
+							// An engine target holds the engine's sky, so only the depth is cleared.
 							if (a_prepared.clearColour) {
+								colours[0].loadOp = rhi::LoadOp::Clear;
 								colours[0].resource = a_recording.Resolve(a_bindings.colours[f].Resource()).GetHandle();
 								colours[0].clear.type = rhi::ClearValueType::Color;
 								colours[0].clear.rgba[3] = 0.0f;  // uncovered texels hold nothing
 							}
-							colours[0].storeOp = rhi::StoreOp::Store;
 							begin.colors = { colours.data(), 1 };
+							depth = { .dsv = depth.dsv, .depthLoad = rhi::LoadOp::Clear };
+							depth.clear.type = rhi::ClearValueType::DepthStencil;
+							depth.clear.format = a_prepared.depthFormat;
+							depth.clear.depthStencil = { 1.0f, 0 };
 						} else if (mode == DrawMode::Colour) {
 							for (std::uint32_t i = 0; i < 2; ++i)
 								colours[i] = { .rtv = a_recording.View(a_bindings.colours[i]), .resource = a_recording.Resolve(a_bindings.colours[i].Resource()).GetHandle() };
 							begin.colors = { colours.data(), 2 };
-						}
-						rhi::DepthAttachment depth{};
-						// The main depth and first person's copy hold the main view's.
-						const bool clearsDepth = mode == DrawMode::Faces;
-						depth.dsv = a_recording.View(a_bindings.depth);
-						depth.depthLoad = clearsDepth ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
-						depth.depthStore = rhi::StoreOp::Store;
-						if (clearsDepth) {
-							depth.clear.type = rhi::ClearValueType::DepthStencil;
-							depth.clear.format = a_prepared.depthFormat;
-							depth.clear.depthStencil = { 1.0f, 0 };
+							begin.debugName = "DCLF first person";
 						} else {
-							depth.stencilLoad = rhi::LoadOp::Load;
-							depth.stencilStore = rhi::StoreOp::Store;
+							begin.debugName = "DCLF first-person depth";
 						}
-						begin.depth = &depth;
-						begin.width = frame.width;
-						begin.height = frame.height;
-						begin.minDepth = 0.0f;
-						begin.maxDepth = frame.depthRange;
-						begin.debugName = mode == DrawMode::Faces  ? "DCLF view face" :
-						                  mode == DrawMode::Colour ? "DCLF first person" :
-						                                             "DCLF first-person depth";
 						commands.BeginPass(begin);
 						commands.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
 						commands.BindLayout(frame.indirect.zLayout);
@@ -307,8 +290,8 @@ namespace SceneRenderer
 				}
 
 			private:
-				std::shared_ptr<ViewResources> resources;
 				ViewBuild view;
+				std::shared_ptr<ViewResources> resources;
 				DrawMode mode;
 			};
 
@@ -328,13 +311,11 @@ namespace SceneRenderer
 					const auto id = [&](std::string_view a_name) { return org::ResourceIdentifier(fmt::format("{}.{}", traits.prefix, a_name)); };
 					Register(a_graph, id("draw-count"), resources->count);
 					Register(a_graph, id(traits.blocks), resources->blocks);
-					if (resources->frameConstants)
-						Register(a_graph, id("frame-constants"), resources->frameConstants);
+					Register(a_graph, id("frame-constants"), resources->frameConstants);
 					if (const auto& frameBuffers = view.frameBuffers)
 						for (const auto& frameBuffer : *frameBuffers)
 							Register(a_graph, id(fmt::format("frame-buffer.t{}", frameBuffer.textureRegister)), frameBuffer.copy);
-					if (view.depth)
-						Register(a_graph, id("depth"), view.depth);
+					Register(a_graph, id("depth"), view.depth);
 					Register(a_graph, id(traits.target), view.target);
 					for (std::size_t d = 0; d < Extensions::kDrawFamilies && traits.trees; ++d)
 						if (Extensions::DrawFamilyHasFaces(static_cast<Api::DrawFamily>(d)))
@@ -383,8 +364,6 @@ namespace SceneRenderer
 				return std::make_shared<DrawPass>(ViewBuildOf(a_context), a_mode);
 			}
 
-			// The reflection has no depth stage and draws its faces in one epoch. First person draws its depth in the depth epoch after the HZB and
-			// both depth phases, then its colour in the colour epoch.
 			std::shared_ptr<org::RenderPass> FacesDraw(const Api::PassContext& a_context) { return StageDraw(a_context, "view.faces", DrawMode::Faces); }
 			std::shared_ptr<org::RenderPass> DepthDraw(const Api::PassContext& a_context) { return StageDraw(a_context, "view.depth", DrawMode::Depth); }
 			std::shared_ptr<org::RenderPass> ColourDraw(const Api::PassContext& a_context) { return StageDraw(a_context, "view.colour", DrawMode::Colour); }
@@ -417,17 +396,13 @@ namespace SceneRenderer
 			if (const auto& frameBuffers = a_build.frameBuffers)
 				for (const auto& frameBuffer : *frameBuffers)
 					out.push_back({ frameBuffer.copy, nullptr });
-			std::array<bool, Extensions::kDrawFamilies> families{};
-			for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)
-				families[d] = FamilySetUp(a_scene, static_cast<Api::DrawFamily>(d)) && view.faceLists[d][0];
 			out.push_back({ nullptr, view.bucketCounts });
-			for (std::uint32_t f = 0; f < view.traits->faces; ++f) {
+			for (std::uint32_t f = 0; f < view.traits->faces; ++f)
 				for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)
-					if (families[d]) {
+					if (FamilySetUp(a_scene, static_cast<Api::DrawFamily>(d)) && view.faceLists[d][0]) {
 						out.push_back({ view.faceRows[d][f], nullptr });
 						out.push_back({ nullptr, view.faceLists[d][f] });
 					}
-			}
 			return out;
 		}
 
