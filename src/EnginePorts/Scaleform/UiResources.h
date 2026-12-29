@@ -13,23 +13,17 @@ namespace RE
 }
 
 /**
- * @brief CS's own GTexture and GRenderTarget objects, and the renderer state behind them (video mode, uploads).
+ * @brief CS's own GTexture and GRenderTarget objects, the video mode and the texture uploads.
  *
- * The D3D1x renderer's texture and target slots are CS's. GFx gets CS objects with GTextureD3D1x's and
- * GRenderTargetD3D1x's field layout (so code that reads those fields keeps working) and a CS vtable built from the D3D1x one:
- * the D3D1x functions are CS ports, the GFx base functions (user data, change handlers) stay GFx's. Objects are refcounted the
- * GFx way (+0x08, slot 0 deletes) and live as long as GFx holds them.
+ * GFx gets objects with the D3D1x classes' field layout, reference count and base functions, and CS's ports of the D3D1x functions.
  *
- * Contents: a texture made with an image gets all of it at creation (any thread). Later writes (glyph cache Update, Unmap) are
- * uploads: copied and queued with the UI stream they belong to, and applied on the render owner before that stream's draws are
- * replayed, in call order. An Update over glyphs the stream has drawn already first gives the texture new memory, so those draws keep
- * the old contents. A stream that is never replayed still has its uploads applied before the next one. Streams hold their
- * own references to the views they read, so a texture GFx releases stays alive while a snapshot may still draw it. The render side
- * lets streams and applied uploads go through the retire queue (Snapshot/Retire.h), once the GPU finished the frame that read them.
+ * A texture made from an image gets its contents at once. Later writes (the glyph cache's Update, Unmap) are queued as uploads of the UI
+ * stream being recorded, and the render owner applies them in call order before it replays that stream, or a later one if that is skipped.
+ * A write over glyphs the stream has drawn already gives the texture new memory first, so those draws keep the old contents.
  */
 namespace RenderGraph::Engine::Scaleform::UiResources
 {
-	/** @brief Builds the vtables from the D3D1x ones. Call it before the renderer makes its first texture. */
+	/** @brief Builds the vtables. Call it before the renderer makes its first texture. */
 	void Install();
 
 	/** @brief GTextureD3D1x's layout, which CS's texture keeps. */
@@ -52,11 +46,11 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		std::uint8_t* mapped;  // Map's CPU copy of every level, null when not mapped
 		std::uint32_t mappedSize;
 		std::uint64_t sideWatch;  // ForeignDraws' watch of the side texture a SideCopy texture follows, 0 for none
-		// Diagnostics (UiResources::CensusCsv, the capture's ui/ folder).
-		std::uint64_t serial;                           // creation order, one more per CS texture
-		std::uint8_t made;                              // TextureMade: how its data was last made
-		std::uint8_t failed;                            // TextureFailure: why its last Init made no data, 0 when it did
-		std::atomic<std::uint32_t> updates;             // Update rectangles queued as uploads (the glyph cache writes through Update)
+		// For the capture's ui/ folder.
+		std::uint64_t serial;                           // creation order
+		std::uint8_t made;                              // TextureMade
+		std::uint8_t failed;                            // TextureFailure
+		std::atomic<std::uint32_t> updates;             // Update rectangles queued as uploads
 		std::atomic<std::uint32_t> unmaps;              // Unmap level uploads
 		std::atomic<std::uint64_t> lastUploadSequence;  // the stream the last upload belongs to, 0 for none
 	};
@@ -84,54 +78,41 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 	};
 	static_assert(offsetof(RenderTarget, target) == 0x38 && offsetof(RenderTarget, rtv) == 0x50 && offsetof(RenderTarget, pooled) == 0x68);
 
-	/** @brief CreateTexture (renderer slot 2): a CS texture with one reference. Any thread. */
+	// Renderer slots 2 (SE 82832 / AE 84953) and 6 (SE 82830 / AE 84951): a CS object with one reference. Any thread.
 	RE::GTexture* CreateTexture(void* a_renderer);
-
-	/** @brief CreateRenderTarget (renderer slot 6): a CS target with one reference. Any thread. */
 	RenderTarget* CreateRenderTarget(void* a_renderer);
 
-	/** @brief Whether a_texture is one of CS's. */
+	/** @brief Whether the object is one of CS's. */
 	bool IsTexture(const RE::GTexture* a_texture);
-
-	/** @brief Whether a_target is one of CS's. */
 	bool IsRenderTarget(const void* a_target);
 
 	/** @brief GFx's AddRef and Release on a refcounted object (+0x08, slot 0 with 1 deletes). Null is ignored. */
 	void AddRef(void* a_object);
 	void Release(void* a_object);
 
-	/** @name The video mode. SetDependentVideoMode keeps the engine's device and context; textures are made and written through them. */
-	/** @{ */
+	// The engine's device and context, which textures are made and written through.
 	void SetVideoMode(ID3D11Device* a_device, ID3D11DeviceContext* a_context);
 	void ResetVideoMode();
 	bool VideoModeSet();
 	ID3D11Device* Device();
 	ID3D11DeviceContext* Context();
-	/** @} */
 
 	/**
-	 * @brief PushTempRenderTarget's pool (SE 82888 / AE 85005), CS's port: a pooled target at least a_width x a_height, with a
-	 * depth-stencil when a_stencil, its asked size set. The caller pushes it. UI producer (GFx's renderer state, never the render side's).
+	 * @brief PushTempRenderTarget's pool (SE 82888 / AE 85005): a target at least a_width x a_height, with a depth-stencil when a_stencil.
+	 * UI producer.
 	 */
 	RenderTarget* AcquireTempTarget(void* a_renderer, std::uint32_t a_width, std::uint32_t a_height, bool a_stencil);
 
-	/** @brief ReleaseTempRenderTargets (SE 82895 / AE 85012), CS's port: keeps the targets in use and the rest up to a_keepPixels. */
+	/** @brief ReleaseTempRenderTargets (SE 82895 / AE 85012): keeps the targets in use and the rest up to a_keepPixels. */
 	void ReleaseTempTargets(std::uint32_t a_keepPixels);
 
-	/**
-	 * @name Uploads in stream order. The recorder names the stream it records; uploads made while it is open belong to it, and
-	 * uploads made between streams belong to the next one.
-	 */
-	/** @{ */
-	/** @brief The recorder opened stream a_sequence. UI producer. */
+	/** @brief The recorder opens and closes stream a_sequence. Uploads made between streams belong to the next one. UI producer. */
 	void OpenStream(std::uint64_t a_sequence);
-	/** @brief The recorder finished stream a_sequence. UI producer. */
 	void CloseStream(std::uint64_t a_sequence);
 	/** @brief Applies every queued upload of streams up to a_sequence, in call order, and returns how many. Render owner. */
 	std::size_t ApplyUploads(std::uint64_t a_sequence);
-	/** @} */
 
-	/** @brief How a CS texture's data was last made (Texture::made). */
+	/** @brief How a CS texture's data was last made. */
 	enum class TextureMade : std::uint8_t
 	{
 		None,
@@ -141,7 +122,7 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		SideCopy,  // InitTexture from another plugin's side-device texture, kept as a native copy of its contents
 	};
 
-	/** @brief Why a CS texture's last Init made no data (Texture::failed). */
+	/** @brief Why a CS texture's last Init made no data. */
 	enum class TextureFailure : std::uint8_t
 	{
 		None,
@@ -152,10 +133,10 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		CreateView,     // the device's CreateShaderResourceView failed
 	};
 
-	/** @brief A failure in words, for the census. */
 	const char* FailureName(std::uint8_t a_failure);
 
-	/** @brief What the census keeps of one CS texture. */
+	// Diagnostics for the capture's ui/ folder. Any thread.
+
 	struct TextureState
 	{
 		std::uint64_t serial = 0;
@@ -164,24 +145,21 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		std::uint64_t lastUploadSequence = 0;
 	};
 
-	/** @brief Diagnostic: a_texture's state when it is a live CS texture now, else false. Any thread. */
+	/** @brief a_texture's state if it is a live CS texture, else false. */
 	bool ReadTextureState(const void* a_texture, TextureState& a_out);
 
-	/**
-	 * @brief Diagnostic: every live CS texture as a CSV table (ui/resources.csv): its creation, data, size, references, uploads
-	 * and what native knows of its D3D11 texture. Any thread; takes the registry's and the upload queue's locks.
-	 */
+	/** @brief Every live CS texture as a CSV table (ui/resources.csv). */
 	std::string CensusCsv();
 
-	/** @brief Diagnostic: the uploads queued for a_texture's D3D11 texture and not applied yet. Any thread. */
+	/** @brief The uploads queued for a_texture and not applied yet. */
 	std::size_t PendingUploads(ID3D11Texture2D* a_texture);
 
-	/** @brief Diagnostic: the highest stream sequence ApplyUploads has run for. Any thread. */
+	/** @brief The highest stream sequence ApplyUploads has run for. */
 	std::uint64_t AppliedSequence();
 
-	/** @brief Diagnostic: the stream an upload made now would belong to. Any thread. */
+	/** @brief The stream an upload made now would belong to. */
 	std::uint64_t UploadSequence();
 
-	/** @brief Diagnostic: how often a texture got new memory because a draw of the open stream read it (StartVersion). Any thread. */
+	/** @brief How often a texture got new memory because a draw of the open stream had read it. */
 	std::uint64_t NewVersions();
 }

@@ -1,11 +1,8 @@
-// BSLensFlare: one sprite of a lens flare. The engine has no source file name for this shader (its originalShaderName is
-// null), so ShaderCache maps it to this file. The constant names are the engine's
-// (the BSLensFlare constructor) and it fills them by name; the registers are vanilla's.
-
-// The pass (EnginePorts/ImageSpace). One pass draws every sprite of the frame, a quad each. Each sprite has a record in the
-// pass's latch block, past the pass's own region (ChainSteps.cpp, StageLensFlareSprite): the PerGeometry the engine captured
-// for each stage, the heap index of its texture (t0), and its geometry's buffer view refs. The vertex stage pulls the sprite's
-// vertices and hands the sprite's number to the pixel stage. t1 and s0 come from the heap.
+// BSLensFlare's sprites. The engine has no source file name for this shader (its originalShaderName is null), so ShaderCache maps it to
+// this file.
+//
+// One pass (EnginePorts/ImageSpace) draws every sprite of the frame, a quad each. Each sprite has a record in the pass's latch block, past
+// the pass's own region (ChainSteps.cpp, StageLensFlareSprite), and its vertex stage pulls its vertices.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"
@@ -29,7 +26,7 @@ struct LensFlareSpriteRecord
 	uint4 Layout;           // the engine's vertex layout (two words), then the vertex stride
 };
 
-// t0 is latched, so it has no handle here. The pass binds the latched slots' region anyway; each record holds the index instead.
+// t0 has no handle here: each sprite's record holds the index of its own texture. The pass binds the latched slots' region anyway.
 #define ISLENSFLARE_ORG_RESOURCES(X) X(SHARED, ConstantBuffer, Shared, 0) X(SRV, Texture2D<float4>, VisTex, 1) X(SAMPLER, SamplerState, LensFlareSampler, 0) X(LATCH, LensFlareSpritesAt, SpritesAt, 2) X(LATCH, OrgEngineSourcesAt, SourcesAt, 3)
 ORG_PUSH_BLOCK(ISLENSFLARE_ORG_RESOURCES(ORG_HANDLE))
 ISLENSFLARE_ORG_RESOURCES(ORG_RESOURCE)

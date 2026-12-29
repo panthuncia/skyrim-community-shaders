@@ -1,17 +1,15 @@
 #ifndef __SCALEFORM_FILTER_DEPENDENCY_HLSL__
 #define __SCALEFORM_FILTER_DEPENDENCY_HLSL__
 
-// The resources of Scaleform's filter shaders (FilterVS.hlsl, FilterPS.hlsl). A filter draw reads its rectangle's vertices,
-// the vertex stage's matrix and the pixel stage's constants from one staging buffer, at the byte offsets in the push block;
-// the constants are the bytes the game's renderer writes into its PSConstants buffer, in cbuffer packing.
+// The resources of Scaleform's filter shaders. The push block must match FilterBlock in src/EnginePorts/Scaleform/Passes.cpp.
 
 #include "Common/OrgResources.hlsli"
 
 ORG_PUSH_BLOCK(
 	uint FilterGeometryIndex;    // ByteAddressBuffer: the vertices, the matrix and the constants
-	uint FilterVertexOffset;     // bytes: the rectangle's first vertex
-	uint FilterMatrixOffset;     // bytes: the vertex stage's float4x4 (VSConstants)
-	uint FilterConstantsOffset;  // bytes: the pixel stage's PSConstants
+	uint FilterVertexOffset;     // bytes: the rectangle's vertices, a float4 position and a float2 coordinate each
+	uint FilterMatrixOffset;     // bytes: the vertex stage's float4x4
+	uint FilterConstantsOffset;  // bytes: the game renderer's PSConstants, in cbuffer packing
 	uint FilterSourceIndex;      // Texture2D<float4>: t0
 	uint FilterSecondIndex;      // t1
 	uint FilterSampler0Index;    // SamplerState: s0
@@ -25,7 +23,6 @@ struct ScaleformFilterVertex
 };
 static ScaleformFilterVertex FilterVertex = FilterGeometry.Load<ScaleformFilterVertex>(FilterMatrixOffset);
 
-/** @brief What the filter vertex stage passes on (TEXCOORD0 at location 0, as the pixel stages read it). */
 struct ScaleformFilterVaryings
 {
 	[[vk::location(0)]] float2 tc: TEXCOORD0;

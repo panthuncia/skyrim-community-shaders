@@ -1,8 +1,5 @@
 // Scaleform GFx 3.3's filter vertex shader (GRendererD3D1x, slot 1 of the game's second vertex shader table).
 // It draws DrawBlurRect's and DrawColorMatrixRect's rectangles.
-//
-// There is no input layout: the shader reads the rectangle's vertices (float4 position, float2 texture coordinate; 24
-// bytes each) and the matrix from a staging buffer, at offsets in the push block (Scaleform/Filter.hlsli).
 
 #include "Scaleform/Filter.hlsli"
 

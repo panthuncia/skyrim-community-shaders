@@ -10,10 +10,7 @@
 #include <cstring>
 #include <vector>
 
-/**
- * @brief One segment of a Scaleform display as the ORG path draws it. Translation.cpp builds it on the render thread
- * and Passes.cpp commits and records it. Plain data, no ORG types.
- */
+/** @brief One segment of a Scaleform display. Translation.cpp builds it and Passes.cpp draws it, both on the render thread. */
 namespace RenderGraph::Engine::Scaleform
 {
 	/** @brief The renderer's depth-stencil states, CreateShaders' +0x468 to +0x488. */
@@ -79,7 +76,7 @@ namespace RenderGraph::Engine::Scaleform
 	};
 	static_assert(sizeof(DrawRecord) == 192);
 
-	/** @brief A filter draw's bytes, as Scaleform/Filter.hlsli reads them. */
+	/** @brief A filter draw's bytes for Scaleform/Filter.hlsli. */
 	struct FilterRecord
 	{
 		float vertices[6][6];
@@ -88,20 +85,19 @@ namespace RenderGraph::Engine::Scaleform
 		float cxmul[4][4];
 	};
 	static_assert(sizeof(FilterRecord) == 288);
-	inline constexpr std::uint32_t kFilterMatrixOffset = 144;     // offsetof(FilterRecord, mvp)
-	inline constexpr std::uint32_t kFilterConstantsOffset = 208;  // offsetof(FilterRecord, cxadd)
+	inline constexpr std::uint32_t kFilterMatrixOffset = 144;
+	inline constexpr std::uint32_t kFilterConstantsOffset = 208;
 	static_assert(offsetof(FilterRecord, mvp) == kFilterMatrixOffset && offsetof(FilterRecord, cxadd) == kFilterConstantsOffset);
 
 	struct Display
 	{
-		std::vector<std::byte> staging;  // in the layout the staging buffer gets
+		std::vector<std::byte> staging;
 		std::vector<Command> commands;
 		std::vector<ID3D11ShaderResourceView*> textures;  // each holds a reference
-		// The viewport BeginDisplay set, in pixels.
-		float viewport[4] = {};  // x, y, width, height
-		// The buffer size GFx laid the display out for (its viewport's buffer). The draw maps it onto the target's size, which
-		// differs after a window resize until the movie is loaded again. Zero for a render texture display, never mapped.
-		float layout[2] = {};                            // width, height
+		float viewport[4] = {};                           // x, y, width, height in pixels
+		// The buffer size GFx laid the display out for, or zero for a render texture. The draw stretches it onto the target, whose size
+		// differs after a window resize until the movie is loaded again.
+		float layout[2] = {};
 		ID3D11Texture2D* target = nullptr;               // referenced
 		DXGI_FORMAT targetFormat = DXGI_FORMAT_UNKNOWN;  // its RTV's format
 		ID3D11Texture2D* depth = nullptr;                // referenced, null without one
@@ -117,7 +113,6 @@ namespace RenderGraph::Engine::Scaleform
 		Display& operator=(const Display&) = delete;
 		~Display() { Reset(); }
 
-		/** @brief Empties the display and drops its references. */
 		void Reset()
 		{
 			ResetCommands();

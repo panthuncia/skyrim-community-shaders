@@ -1,13 +1,10 @@
-// The ORG build (Features/VolumetricLighting/VolumetricLightingPasses): every resource from the heap through the push block. The
-// shared constant buffers and the headers' resources (Terrain and Cloud Shadows, through ShadowSampling) are heap reads too
-// (ORG_SHARED_CONSTANTS, ORG_HEADER_RESOURCES). PerTechnique is the engine's block, latched by the port, with the depth
-// repartition's exponent after it: the inverse repartition texture is computed (Common/VolumetricLightingRepartition.hlsli).
+// Dispatched by Features/VolumetricLighting/VolumetricLightingPasses.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgResources.hlsli"
 #include "Common/VolumetricLightingRepartition.hlsli"
 
-// Rows 0-23: the engine's PerTechnique (SetComputeShaderConstants, 0x180 bytes). Row 24: x the inverse repartition's exponent.
+// Rows 0-23: the engine's PerTechnique (0x180 bytes). Row 24: x the inverse repartition's exponent.
 struct VolumetricLightingGenerateConstants
 {
 	float4 Rows[25];
@@ -65,8 +62,7 @@ VL_GENERATE_RESOURCES(ORG_RESOURCE)
 static float4x4 CameraViewProj = float4x4(PerTechnique.Rows[0], PerTechnique.Rows[1], PerTechnique.Rows[2], PerTechnique.Rows[3]);
 static float4x4 CameraViewProjInverse = float4x4(PerTechnique.Rows[4], PerTechnique.Rows[5], PerTechnique.Rows[6], PerTechnique.Rows[7]);
 // Column-major in the engine's block: each cascade's three columns are three rows (rows 8 to 16).
-// The cascade is picked per thread, so its rows are read from the latch buffer by offset. A static array of the three
-// matrices indexed per thread would be a private array, which AMD's compiler keeps in scratch memory.
+// Read by offset, since AMD's compiler keeps a static array indexed per thread in scratch memory.
 float4x3 ShadowMapProjAt(uint a_cascade)
 {
 	const uint offset = OrgOffset_PerTechnique + 16 * (8 + 3 * a_cascade);
@@ -100,7 +96,6 @@ static float DensityContribution = PerTechnique.Rows[23].z;
 #	include "Common/ShadowSampling.hlsli"
 #	include "Common/WindowShadow.hlsli"
 
-// The fog and sky occlusion. On ORG the list above names these headers' resources; only the cloud shadow volume and its mean are read.
 #	if defined(PHYSICAL_SKY)
 #		include "Common/PhysicalSky/Common.hlsli"
 #	endif

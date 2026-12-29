@@ -1,7 +1,5 @@
 #pragma once
 
-// The records of the UI command stream (UiStream.h): one command per GRenderer call, its arguments by name, and the bytes it copied.
-
 #include "Utils/Align.h"
 
 #include <array>
@@ -19,7 +17,7 @@ namespace RE
 
 namespace RenderGraph::Engine::Scaleform
 {
-	/** @brief A GRenderer call. Its arguments are UiArgs' struct for it, copied data lies in the stream's payload. */
+	/** @brief A GRenderer call in the UI stream (UiStream.h). Its arguments are UiArgs' struct for it. Copied data lies in the payload. */
 	enum class UiOp : std::uint8_t
 	{
 		BeginDisplay,  // payload: BeginDisplayArgs
@@ -55,7 +53,6 @@ namespace RenderGraph::Engine::Scaleform
 		ForeignLayer,  // other plugins' draws (ForeignDraws::CutUiLayer), drawn under the display that follows
 	};
 
-	/** @brief The arguments a command holds itself, by its op. The recorder writes and the replay reads the same struct. */
 	namespace UiArgs
 	{
 		struct Display
@@ -159,7 +156,6 @@ namespace RenderGraph::Engine::Scaleform
 		}
 	};
 
-	/** @brief Commands in call order, and the bytes they copied. */
 	struct UiCommandList
 	{
 		std::vector<UiCommand> commands;
@@ -177,7 +173,7 @@ namespace RenderGraph::Engine::Scaleform
 
 		const std::byte* At(const UiCommand& a_command) const { return payload.data() + a_command.payload; }
 
-		/** @brief Appends a command without arguments, whose payload is a_size bytes at a_bytes. The result holds until the next one. */
+		/** @brief Appends a command with a_size bytes of payload. The reference holds until the next one is added. */
 		UiCommand& Add(UiOp a_op, const void* a_bytes = nullptr, std::size_t a_size = 0)
 		{
 			UiCommand command{ .op = a_op };
@@ -189,7 +185,6 @@ namespace RenderGraph::Engine::Scaleform
 			return commands.back();
 		}
 
-		/** @brief Appends a command with its arguments. */
 		template <UiOp Op>
 		UiCommand& Add(const typename UiArgs::Of<Op>::Type& a_args, const void* a_bytes = nullptr, std::size_t a_size = 0)
 		{

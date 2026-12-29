@@ -1,12 +1,7 @@
-// ISSAORawAO and ISSAORawAONoTemporal: the raw ambient obscurance pass. Both are built with
-// MOTION_VECTORS; EDITOR is the build without temporal accumulation.
-//
-// Temporaries hold raw bits (uint4): integer work goes through asint/asuint and float work through asfloat.
+// ISSAORawAO and ISSAORawAONoTemporal: the raw ambient obscurance pass, drawn by EnginePorts/ImageSpace with the FrameBuffer the engine's
+// draw had bound. Both are built with MOTION_VECTORS; EDITOR is the build without temporal accumulation.
 
-// The pixel stage (EnginePorts/ImageSpace): t0-t3 and s0-s3 from the heap (the EDITOR build reads t0-t1), FrameBuffer from the
-// captured PerFrame, PerGeometry from the engine-constants capture through the pass's latch.
 #define ORG_SHARED_CONSTANTS
-// FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
 #define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"
@@ -25,304 +20,90 @@ static float4 g_ScreenInfos = OrgEngineRow(PerGeometryAt, 2);
 static float4 g_SSAOInfos2 = OrgEngineRow(PerGeometryAt, 3);
 
 #	if defined(EDITOR)
-void main(float4 v0 : SV_POSITION0, float2 v1 : TEXCOORD0, out float4 o0 : SV_Target0)
-{
-	uint4 r0 = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0, r5 = 0;
-	o0 = 0;
-	r0.xy = asuint(v1.xy * g_ScreenInfos.xy);
-	r0.zw = asuint((int2)(asfloat(r0.xy)));
-	r1.xy = asuint(v1.xy);
-	r1.xy = asuint(max(asfloat(r1.xy), float2(0.0, 0.0)));
-	r2.x = asuint(min(asfloat(r1.x), FrameBuffer::DynamicResolutionParams2.z));
-	r2.yzw = asuint(min(asfloat(r1.yxy), 1.0));
-	{
-		const float4 fetched = CS_Z_BufferTex.SampleLevel(CS_Z_BufferSampler, float2(asfloat(r2.x), asfloat(r2.y)), 0.0);
-		r1.z = asuint(fetched.x);
-	}
-	r0.xy = asuint(trunc(asfloat(r0.xy)));
-	r0.xy = asuint(asfloat(r0.xy) + float2(0.5, 0.5));
-	r0.xy = asuint(asfloat(r0.xy) * g_ProjInfos.xy + g_ProjInfos.zw);
-	r1.xy = asuint(asfloat(r1.zz) * asfloat(r0.xy));
-	r0.x = asuint(saturate(asfloat(r1.z) * 0.00014285714));
-	r0.y = asuint(asfloat(r0.x) * 256.0);
-	r0.y = asuint(floor(asfloat(r0.y)));
-	o0.y = asfloat(r0.y) * 0.00390625;
-	o0.z = asfloat(r0.x) * 256.0 + -asfloat(r0.y);
-	r0.y = asuint(asint(r0.z) * asint(0x00000003u));
-	r1.w = asuint(asint(r0.z) * asint(r0.w) + asint(r0.w));
-	r0.y = r0.y ^ r1.w;
-	r0.y = asuint((float)(asint(r0.y)));
-	r0.y = asuint(asfloat(r0.y) * 10.0);
-	{
-		const float4 fetched = NormalsTex.SampleGrad(NormalsSampler, float2(asfloat(r2.z), asfloat(r2.w)), float2(0.0, 0.0), float2(0.0, 0.0));
-		r2.xy = asuint(fetched.xy);
-	}
-	r2.xy = asuint(asfloat(r2.xy) * float2(4.0, 4.0) + float2(-2.0, -2.0));
-	r1.w = asuint(dot(asfloat(r2.xy), asfloat(r2.xy)));
-	r3.zw = asuint(-asfloat(r1.ww) * float2(0.25, 0.5) + float2(1.0, 1.0));
-	r1.w = asuint(sqrt(asfloat(r3.z)));
-	r3.xy = asuint(asfloat(r1.ww) * asfloat(r2.xy));
-	r2.xyz = asuint(asfloat(r3.xyw) * float3(-1.0, 1.0, -1.0));
-	r1.w = asuint(g_SSAOInfos.y / asfloat(r1.z));
-	r3.xyzw = asuint(v1.xyxy * float4(2.0, 2.0, 2.0, 2.0) + float4(-1.0, -1.0, -1.0, -1.0));
-	r2.w = asuint(dot(asfloat(r3.xyzw), asfloat(r3.xyzw)));
-	r3.x = asuint(asfloat(r0.x) + -0.3);
-	r3.x = asuint(max(asfloat(r3.x), 0.0));
-	r3.x = asuint(asfloat(r3.x) * 10.0 + g_SSAOInfos.z);
-	r2.w = asuint(asfloat(r2.w) + asfloat(r3.x));
-	r3.xy = uint2(0x00000000u, 0x00000000u);
-	[loop] while (true)
-	{
-		r3.z = asuint(-(int)((asint(r3.y)) >= (asint(0x0000000fu))));
-		if (r3.z != 0u)
-			break;
-		r3.z = asuint((float)(asint(r3.y)));
-		r3.z = asuint(asfloat(r3.z) + 0.5);
-		r3.w = asuint(asfloat(r1.w) * asfloat(r3.z));
-		r3.z = asuint(asfloat(r3.z) * 3.3493335 + asfloat(r0.y));
-		r4.x = asuint(sin(asfloat(r3.z)));
-		r5.x = asuint(cos(asfloat(r3.z)));
-		r3.z = asuint(asfloat(r3.w) * 0.06666667);
-		r3.w = asuint(log2(asfloat(r3.z)));
-		r3.w = asuint(floor(asfloat(r3.w)));
-		r3.w = asuint((int)(asfloat(r3.w)));
-		r3.w = asuint(asint(r3.w) + asint(0xfffffffdu));
-		r3.w = asuint(max(asint(r3.w), asint(0x00000001u)));
-		r3.w = asuint(min(asint(r3.w), asint(0x00000004u)));
-		r5.y = r4.x;
-		r4.xy = asuint(asfloat(r3.zz) * asfloat(r5.xy));
-		r4.zw = asuint((int2)(asfloat(r4.xy)));
-		r4.zw = asuint(asint(r0.zw) + asint(r4.zw));
-		r4.xy = asuint(asfloat(r4.xy) * g_ScreenInfos.zw + v1.xy);
-		r3.z = asuint((float)(asint(r3.w)));
-		{
-			const float4 fetched = CS_Z_BufferTex.SampleLevel(CS_Z_BufferSampler, float2(asfloat(r4.x), asfloat(r4.y)), asfloat(r3.z));
-			r5.z = asuint(fetched.x);
-		}
-		r3.zw = asuint((float2)(asint(r4.zw)));
-		r3.zw = asuint(asfloat(r3.zw) + float2(0.5, 0.5));
-		r3.zw = asuint(asfloat(r3.zw) * g_ProjInfos.xy + g_ProjInfos.zw);
-		r5.xy = asuint(asfloat(r5.zz) * asfloat(r3.zw));
-		r4.xyz = asuint(-asfloat(r1.xyz) + asfloat(r5.xyz));
-		r3.z = asuint(dot(asfloat(r4.xyz), asfloat(r4.xyz)));
-		r3.w = asuint(dot(asfloat(r4.xyz), asfloat(r2.xyz)));
-		r4.x = asuint(-asfloat(r3.z) + g_SSAOInfos2.y);
-		r4.x = asuint(max(asfloat(r4.x), 0.0));
-		r4.y = asuint(asfloat(r4.x) * asfloat(r4.x));
-		r4.x = asuint(asfloat(r4.x) * asfloat(r4.y));
-		r3.w = asuint(-asfloat(r2.w) + asfloat(r3.w));
-		r3.z = asuint(asfloat(r3.z) + 0.01);
-		r3.z = asuint(asfloat(r3.w) / asfloat(r3.z));
-		r3.z = asuint(max(asfloat(r3.z), 0.0));
-		r3.z = asuint(asfloat(r3.z) * asfloat(r4.x));
-		r3.w = asuint(-(int)((asfloat(r5.z)) >= (g_SSAOInfos2.w)));
-		r3.w = r3.w & 0x3f800000u;
-		r3.x = asuint(asfloat(r3.z) * asfloat(r3.w) + asfloat(r3.x));
-		r3.y = asuint(asint(r3.y) + asint(0x00000001u));
-	}
-	r0.y = asuint(asfloat(r3.x) * g_SSAOInfos.w);
-	r0.y = asuint(-asfloat(r0.y) * 0.33333334 + 1.0);
-	r0.y = asuint(max(asfloat(r0.y), 0.0));
-	r1.x = asuint(max(g_SSAOInfos2.x, 1e-05));
-	r1.x = asuint(min(asfloat(r1.x), 0.99999));
-	r1.y = asuint(-(int)((asfloat(r1.x)) < (0.5)));
-	r1.w = asuint(asfloat(r1.x) + asfloat(r1.x));
-	r0.y = asuint(log2(asfloat(r0.y)));
-	r1.w = asuint(asfloat(r0.y) * asfloat(r1.w));
-	r1.w = asuint(exp2(asfloat(r1.w)));
-	r1.x = asuint(asfloat(r1.x) + -0.5);
-	r1.x = asuint(-asfloat(r1.x) * 2.0 + 1.0);
-	r1.x = asuint(1.0 / asfloat(r1.x));
-	r0.y = asuint(asfloat(r0.y) * asfloat(r1.x));
-	r0.y = asuint(exp2(asfloat(r0.y)));
-	r0.y = (r1.y != 0u ? r1.w : r0.y);
-	r1.x = asuint(ddx_coarse(asfloat(r1.z)));
-	r1.x = asuint(-(int)((abs(asfloat(r1.x))) < (0.02)));
-	r1.y = asuint(ddx_coarse(asfloat(r0.y)));
-	r0.zw = r0.zw & uint2(0x00000001u, 0x00000001u);
-	r0.zw = asuint((float2)(asint(r0.zw)));
-	r0.zw = asuint(asfloat(r0.zw) + float2(-0.5, -0.5));
-	r0.z = asuint(-asfloat(r1.y) * asfloat(r0.z) + asfloat(r0.y));
-	r0.y = (r1.x != 0u ? r0.z : r0.y);
-	r0.z = asuint(ddy_coarse(asfloat(r1.z)));
-	r0.z = asuint(-(int)((abs(asfloat(r0.z))) < (0.02)));
-	r1.x = asuint(ddy_coarse(asfloat(r0.y)));
-	r0.w = asuint(-asfloat(r1.x) * asfloat(r0.w) + asfloat(r0.y));
-	r0.y = (r0.z != 0u ? r0.w : r0.y);
-	r0.x = asuint(-(int)((asfloat(r0.x)) == (1.0)));
-	o0.x = (r0.x != 0u ? 1.0 : asfloat(r0.y));
-	o0.w = 1.0;
-}
+static const int Samples = 15;
+static const float AngleStep = 3.3493335;
+static const float SampleWeight = 0.33333334;
 #	else
-void main(float4 v0 : SV_POSITION0, float2 v1 : TEXCOORD0, out float4 o0 : SV_Target0)
-{
-	uint4 r0 = 0, r1 = 0, r2 = 0, r3 = 0, r4 = 0, r5 = 0, r6 = 0;
-	o0 = 0;
-	r0.xy = asuint(v1.xy * g_ScreenInfos.xy);
-	r0.zw = asuint((int2)(asfloat(r0.xy)));
-	r1.xy = asuint(v1.xy);
-	r1.xy = asuint(max(asfloat(r1.xy), float2(0.0, 0.0)));
-	r2.x = asuint(FrameBuffer::DynamicResolutionParams2.z);
-	r2.y = asuint(1.0);
-	r1.zw = asuint(min(asfloat(r1.xy), asfloat(r2.xy)));
-	{
-		const float4 fetched = CS_Z_BufferTex.SampleLevel(CS_Z_BufferSampler, float2(asfloat(r1.z), asfloat(r1.w)), 0.0);
-		r3.z = asuint(fetched.x);
-	}
-	r0.xy = asuint(trunc(asfloat(r0.xy)));
-	r0.xy = asuint(asfloat(r0.xy) + float2(0.5, 0.5));
-	r0.xy = asuint(asfloat(r0.xy) * g_ProjInfos.xy + g_ProjInfos.zw);
-	r3.xy = asuint(asfloat(r3.zz) * asfloat(r0.xy));
-	r0.x = asuint(saturate(asfloat(r3.z) * 0.00014285714));
-	r0.y = asuint(asfloat(r0.x) * 256.0);
-	r0.y = asuint(floor(asfloat(r0.y)));
-	o0.y = asfloat(r0.y) * 0.00390625;
-	o0.z = asfloat(r0.x) * 256.0 + -asfloat(r0.y);
-	r0.y = asuint(-(int)((0.5) >= (asfloat(r0.x))));
-	r0.y = r0.y & asuint(g_SSAOInfos.x);
-	r2.z = asuint(asint(r0.z) * asint(0x00000003u));
-	r2.w = asuint(asint(r0.z) * asint(r0.w) + asint(r0.w));
-	r2.z = r2.w ^ r2.z;
-	r2.z = asuint((float)(asint(r2.z)));
-	r0.y = asuint(asfloat(r2.z) * 10.0 + asfloat(r0.y));
-	r1.xy = asuint(min(asfloat(r1.xy), 1.0));
-	{
-		const float4 fetched = NormalsTex.SampleGrad(NormalsSampler, float2(asfloat(r1.x), asfloat(r1.y)), float2(0.0, 0.0), float2(0.0, 0.0));
-		r1.xy = asuint(fetched.xy);
-	}
-	r1.xy = asuint(asfloat(r1.xy) * float2(4.0, 4.0) + float2(-2.0, -2.0));
-	r2.z = asuint(dot(asfloat(r1.xy), asfloat(r1.xy)));
-	r4.zw = asuint(-asfloat(r2.zz) * float2(0.25, 0.5) + float2(1.0, 1.0));
-	r2.z = asuint(sqrt(asfloat(r4.z)));
-	r4.xy = asuint(asfloat(r1.xy) * asfloat(r2.zz));
-	r4.xyz = asuint(asfloat(r4.xyw) * float3(-1.0, 1.0, -1.0));
-	r1.x = asuint(g_SSAOInfos.y / asfloat(r3.z));
-	r5.xyzw = asuint(v1.xyxy * float4(2.0, 2.0, 2.0, 2.0) + float4(-1.0, -1.0, -1.0, -1.0));
-	r1.y = asuint(dot(asfloat(r5.xyzw), asfloat(r5.xyzw)));
-	r2.z = asuint(asfloat(r0.x) + -0.3);
-	r2.z = asuint(max(asfloat(r2.z), 0.0));
-	r2.z = asuint(asfloat(r2.z) * 10.0 + g_SSAOInfos.z);
-	r1.y = asuint(asfloat(r1.y) + asfloat(r2.z));
-	r2.zw = uint2(0x00000000u, 0x00000000u);
-	[loop] while (true)
-	{
-		r3.w = asuint(-(int)((asint(r2.w)) >= (asint(0x00000005u))));
-		if (r3.w != 0u)
-			break;
-		r3.w = asuint((float)(asint(r2.w)));
-		r3.w = asuint(asfloat(r3.w) + 0.5);
-		r4.w = asuint(asfloat(r1.x) * asfloat(r3.w));
-		r3.w = asuint(asfloat(r3.w) * 2.512 + asfloat(r0.y));
-		r5.x = asuint(sin(asfloat(r3.w)));
-		r6.x = asuint(cos(asfloat(r3.w)));
-		r3.w = asuint(asfloat(r4.w) * 0.2);
-		r4.w = asuint(log2(asfloat(r3.w)));
-		r4.w = asuint(floor(asfloat(r4.w)));
-		r4.w = asuint((int)(asfloat(r4.w)));
-		r4.w = asuint(asint(r4.w) + asint(0xfffffffdu));
-		r4.w = asuint(max(asint(r4.w), asint(0x00000001u)));
-		r4.w = asuint(min(asint(r4.w), asint(0x00000004u)));
-		r6.y = r5.x;
-		r5.xy = asuint(asfloat(r3.ww) * asfloat(r6.xy));
-		r5.zw = asuint((int2)(asfloat(r5.xy)));
-		r5.zw = asuint(asint(r0.zw) + asint(r5.zw));
-		r5.xy = asuint(asfloat(r5.xy) * g_ScreenInfos.zw + v1.xy);
-		r3.w = asuint((float)(asint(r4.w)));
-		{
-			const float4 fetched = CS_Z_BufferTex.SampleLevel(CS_Z_BufferSampler, float2(asfloat(r5.x), asfloat(r5.y)), asfloat(r3.w));
-			r6.z = asuint(fetched.x);
-		}
-		r5.xy = asuint((float2)(asint(r5.zw)));
-		r5.xy = asuint(asfloat(r5.xy) + float2(0.5, 0.5));
-		r5.xy = asuint(asfloat(r5.xy) * g_ProjInfos.xy + g_ProjInfos.zw);
-		r6.xy = asuint(asfloat(r6.zz) * asfloat(r5.xy));
-		r5.xyz = asuint(-asfloat(r3.xyz) + asfloat(r6.xyz));
-		r3.w = asuint(dot(asfloat(r5.xyz), asfloat(r5.xyz)));
-		r4.w = asuint(dot(asfloat(r5.xyz), asfloat(r4.xyz)));
-		r5.x = asuint(-asfloat(r3.w) + g_SSAOInfos2.y);
-		r5.x = asuint(max(asfloat(r5.x), 0.0));
-		r5.y = asuint(asfloat(r5.x) * asfloat(r5.x));
-		r5.x = asuint(asfloat(r5.x) * asfloat(r5.y));
-		r4.w = asuint(-asfloat(r1.y) + asfloat(r4.w));
-		r3.w = asuint(asfloat(r3.w) + 0.01);
-		r3.w = asuint(asfloat(r4.w) / asfloat(r3.w));
-		r3.w = asuint(max(asfloat(r3.w), 0.0));
-		r3.w = asuint(asfloat(r3.w) * asfloat(r5.x));
-		r4.w = asuint(-(int)((asfloat(r6.z)) >= (g_SSAOInfos2.w)));
-		r4.w = r4.w & 0x3f800000u;
-		r2.z = asuint(asfloat(r3.w) * asfloat(r4.w) + asfloat(r2.z));
-		r2.w = asuint(asint(r2.w) + asint(0x00000001u));
-	}
-	r0.y = asuint(-asfloat(r2.z) * g_SSAOInfos.w + 1.0);
-	r0.y = asuint(max(asfloat(r0.y), 0.0));
-	r1.x = asuint(max(g_SSAOInfos2.x, 1e-05));
-	r1.x = asuint(min(asfloat(r1.x), 0.99999));
-	r1.y = asuint(-(int)((asfloat(r1.x)) < (0.5)));
-	r2.z = asuint(asfloat(r1.x) + asfloat(r1.x));
-	r0.y = asuint(log2(asfloat(r0.y)));
-	r2.z = asuint(asfloat(r0.y) * asfloat(r2.z));
-	r2.z = asuint(exp2(asfloat(r2.z)));
-	r1.x = asuint(asfloat(r1.x) + -0.5);
-	r1.x = asuint(-asfloat(r1.x) * 2.0 + 1.0);
-	r1.x = asuint(1.0 / asfloat(r1.x));
-	r0.y = asuint(asfloat(r0.y) * asfloat(r1.x));
-	r0.y = asuint(exp2(asfloat(r0.y)));
-	r0.y = (r1.y != 0u ? r2.z : r0.y);
-	r1.x = asuint(ddx_coarse(asfloat(r3.z)));
-	r1.x = asuint(-(int)((abs(asfloat(r1.x))) < (0.02)));
-	r1.y = asuint(ddx_coarse(asfloat(r0.y)));
-	r0.zw = r0.zw & uint2(0x00000001u, 0x00000001u);
-	r0.zw = asuint((float2)(asint(r0.zw)));
-	r0.zw = asuint(asfloat(r0.zw) + float2(-0.5, -0.5));
-	r0.z = asuint(-asfloat(r1.y) * asfloat(r0.z) + asfloat(r0.y));
-	r0.y = (r1.x != 0u ? r0.z : r0.y);
-	r0.z = asuint(ddy_coarse(asfloat(r3.z)));
-	r0.z = asuint(-(int)((abs(asfloat(r0.z))) < (0.02)));
-	r1.x = asuint(ddy_coarse(asfloat(r0.y)));
-	r0.w = asuint(-asfloat(r1.x) * asfloat(r0.w) + asfloat(r0.y));
-	r0.y = (r0.z != 0u ? r0.w : r0.y);
-	{
-		const float4 fetched = MotionVectorsTex.Sample(MotionVectorsSampler, float2(asfloat(r1.z), asfloat(r1.w)));
-		r0.zw = asuint(fetched.xy);
-	}
-	r1.x = asuint(dot(asfloat(r0.zw), asfloat(r0.zw)));
-	r1.x = asuint(rsqrt(asfloat(r1.x)));
-	r1.xy = asuint(asfloat(r0.zw) * asfloat(r1.xx));
-	r1.xy = asuint(asfloat(r1.xy) * float2(0.055, 0.055) + v1.xy);
-	r1.xy = asuint(asfloat(r1.xy));
-	r1.xy = asuint(max(asfloat(r1.xy), float2(0.0, 0.0)));
-	r1.xy = asuint(min(asfloat(r2.xy), asfloat(r1.xy)));
-	{
-		const float4 fetched = MotionVectorsTex.Sample(MotionVectorsSampler, float2(asfloat(r1.x), asfloat(r1.y)));
-		r1.xy = asuint(fetched.xy);
-	}
-	r1.zw = asuint(asfloat(r0.zw) + v1.xy);
-	r1.zw = asuint(asfloat(r1.zw));
-	r1.zw = asuint(max(asfloat(r1.zw), float2(0.0, 0.0)));
-	r2.x = asuint(min(asfloat(r1.z), FrameBuffer::DynamicResolutionParams2.w));
-	r2.y = asuint(min(asfloat(r1.w), 1.0));
-	{
-		const float4 fetched = AccumAOTex.Sample(AccumAOSampler, float2(asfloat(r2.x), asfloat(r2.y)));
-		r2.xyz = asuint(fetched.xyz);
-	}
-	r1.z = asuint(dot(asfloat(r2.yz), float2(0.99610895, 0.0038910506)));
-	r1.z = asuint(asfloat(r0.x) + -asfloat(r1.z));
-	r1.z = asuint(-abs(asfloat(r1.z)) * 200.0 + 1.0);
-	r1.z = asuint(max(asfloat(r1.z), 0.0));
-	r0.zw = asuint(asfloat(r0.zw) + -asfloat(r1.xy));
-	r0.z = asuint(dot(asfloat(r0.zw), asfloat(r0.zw)));
-	r0.z = asuint(sqrt(asfloat(r0.z)));
-	r0.z = asuint(-asfloat(r0.z) * 200.0 + 1.0);
-	r0.z = asuint(max(asfloat(r0.z), 0.2));
-	r0.w = asuint(asfloat(r0.y) + -asfloat(r2.x));
-	r0.w = asuint(saturate(-g_SSAOInfos2.z * abs(asfloat(r0.w)) + 1.0));
-	r0.w = asuint(asfloat(r0.w) * asfloat(r1.z));
-	r0.z = asuint(asfloat(r0.z) * asfloat(r0.w));
-	r0.w = asuint(-asfloat(r0.y) + asfloat(r2.x));
-	r0.y = asuint(asfloat(r0.z) * asfloat(r0.w) + asfloat(r0.y));
-	r0.x = asuint(-(int)((asfloat(r0.x)) == (1.0)));
-	o0.x = (r0.x != 0u ? 1.0 : asfloat(r0.y));
-	o0.w = 1.0;
-}
+static const int Samples = 5;
+static const float AngleStep = 2.512;
+static const float SampleWeight = 1.0;
 #	endif
+
+/** @brief The view position of the centre of a_pixel at view depth a_depth. */
+float3 GetViewPosition(float2 a_pixel, float a_depth)
+{
+	return float3(a_depth * ((a_pixel + 0.5) * g_ProjInfos.xy + g_ProjInfos.zw), a_depth);
+}
+
+float4 main(float4 position : SV_POSITION0, float2 texCoord : TEXCOORD0) : SV_Target0
+{
+	const float2 pixel = texCoord * g_ScreenInfos.xy;
+	const int2 cell = (int2)pixel;
+	const float2 maxUV = float2(FrameBuffer::DynamicResolutionParams2.z, 1.0);
+	const float2 uv = min(max(texCoord, 0.0), maxUV);
+	const float viewZ = CS_Z_BufferTex.SampleLevel(CS_Z_BufferSampler, uv, 0.0).x;
+	const float3 center = GetViewPosition(trunc(pixel), viewZ);
+
+	// The depth is stored for the blur and the next frame, in two channels.
+	const float depth = saturate(viewZ * 0.00014285714);
+	const float depthHigh = floor(depth * 256.0);
+
+	float angle = (float)((cell.x * 3) ^ (cell.x * cell.y + cell.y)) * 10.0;
+#	if !defined(EDITOR)
+	angle += 0.5 >= depth ? g_SSAOInfos.x : 0.0;
+#	endif
+
+	const float2 encodedNormal = NormalsTex.SampleGrad(NormalsSampler, min(max(texCoord, 0.0), 1.0), 0.0, 0.0).xy * 4.0 - 2.0;
+	const float lengthSquared = dot(encodedNormal, encodedNormal);
+	const float3 normal = float3(encodedNormal * sqrt(-lengthSquared * 0.25 + 1.0), -lengthSquared * 0.5 + 1.0) * float3(-1.0, 1.0, -1.0);
+
+	const float radius = g_SSAOInfos.y / viewZ;
+	const float4 fromCentre = texCoord.xyxy * 2.0 - 1.0;
+	const float bias = dot(fromCentre, fromCentre) + (max(depth - 0.3, 0.0) * 10.0 + g_SSAOInfos.z);
+
+	float occlusion = 0.0;
+	[loop] for (int i = 0; i < Samples; ++i)
+	{
+		const float tap = (float)i + 0.5;
+		const float tapAngle = tap * AngleStep + angle;
+		const float tapRadius = radius * tap * (1.0 / Samples);
+		const int mip = min(max((int)floor(log2(tapRadius)) - 3, 1), 4);
+		const float2 offset = tapRadius * float2(cos(tapAngle), sin(tapAngle));
+		const float tapZ = CS_Z_BufferTex.SampleLevel(CS_Z_BufferSampler, offset * g_ScreenInfos.zw + texCoord, (float)mip).x;
+		const float3 toTap = GetViewPosition((float2)(cell + (int2)offset), tapZ) - center;
+		const float distanceSquared = dot(toTap, toTap);
+		const float falloff = max(g_SSAOInfos2.y - distanceSquared, 0.0);
+		const float amount = max((dot(toTap, normal) - bias) / (distanceSquared + 0.01), 0.0) * (falloff * (falloff * falloff));
+		occlusion += amount * (tapZ >= g_SSAOInfos2.w ? 1.0 : 0.0);
+	}
+
+	float visibility = log2(max(-(occlusion * g_SSAOInfos.w) * SampleWeight + 1.0, 0.0));
+	const float contrast = min(max(g_SSAOInfos2.x, 1e-05), 0.99999);
+	visibility = contrast < 0.5 ? exp2(visibility * (contrast + contrast)) : exp2(visibility * (1.0 / (-(contrast - 0.5) * 2.0 + 1.0)));
+
+	// Smooths each 2x2 quad where its depth is flat.
+	// The derivatives stay outside the conditions: in a branch they are undefined.
+	const float2 quadSide = (float2)(cell & 1) - 0.5;
+	const float smoothedX = visibility - ddx_coarse(visibility) * quadSide.x;
+	visibility = abs(ddx_coarse(viewZ)) < 0.02 ? smoothedX : visibility;
+	const float smoothedY = visibility - ddy_coarse(visibility) * quadSide.y;
+	visibility = abs(ddy_coarse(viewZ)) < 0.02 ? smoothedY : visibility;
+
+#	if !defined(EDITOR)
+	const float2 motion = MotionVectorsTex.Sample(MotionVectorsSampler, uv).xy;
+	const float2 aheadUV = motion * rsqrt(dot(motion, motion)) * 0.055 + texCoord;
+	const float2 motionAhead = MotionVectorsTex.Sample(MotionVectorsSampler, min(maxUV, max(aheadUV, 0.0))).xy;
+	const float2 historyUV = min(max(motion + texCoord, 0.0), float2(FrameBuffer::DynamicResolutionParams2.w, 1.0));
+	const float3 history = AccumAOTex.Sample(AccumAOSampler, historyUV).xyz;
+
+	// The history counts less where the depth, the motion or the occlusion changed.
+	const float depthMatch = max(-abs(depth - dot(history.yz, float2(0.99610895, 0.0038910506))) * 200.0 + 1.0, 0.0);
+	const float2 motionChange = motion - motionAhead;
+	const float motionMatch = max(-sqrt(dot(motionChange, motionChange)) * 200.0 + 1.0, 0.2);
+	const float visibilityMatch = saturate(-g_SSAOInfos2.z * abs(visibility - history.x) + 1.0);
+	visibility = motionMatch * (visibilityMatch * depthMatch) * (history.x - visibility) + visibility;
+#	endif
+
+	return float4(depth == 1.0 ? 1.0 : visibility, depthHigh * 0.00390625, depth * 256.0 - depthHigh, 1.0);
+}
 #endif
