@@ -3,7 +3,8 @@
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
 
 #include <cmath>
-#include <iostream>
+#include <cstring>
+#include <functional>
 #include <limits>
 #include <random>
 
@@ -45,6 +46,16 @@ namespace
 			pc = result ? op.yes : op.no;
 		}
 		CHECK(false);
+		return false;
+	}
+
+	bool Rejects(const std::function<void()>& a_call)
+	{
+		try {
+			a_call();
+		} catch (const std::logic_error&) {
+			return true;
+		}
 		return false;
 	}
 
@@ -113,13 +124,7 @@ namespace
 	void Validation()
 	{
 		const auto invalid = [](std::vector<Op> ops, std::uint32_t sets) {
-			bool rejected = false;
-			try {
-				(void)Lower<Op>(ops, 0, sets);
-			} catch (const std::logic_error&) {
-				rejected = true;
-			}
-			CHECK(rejected);
+			CHECK(Rejects([&] { (void)Lower<Op>(ops, 0, sets); }));
 		};
 		invalid({}, 0);
 		invalid({ { kPortal, 0, 2 }, { 0 }, { kReject } }, 1);
@@ -141,10 +146,8 @@ namespace
 		CHECK(accept.instructions.size() == 1 && accept.maxSteps == 1);
 		CHECK(Run<Set>(accept, {}, c, 1) && Run<Set>(accept, {}, c, 0, true));
 	}
-}
 
-int main()
-{
+	void Atlas()
 	{
 		using namespace DCLF::Portals;
 		auto camera = std::make_shared<Context>();
@@ -161,58 +164,43 @@ int main()
 		const std::array<ContextHold, 2> contexts{ camera, light };
 		const auto atlas = EncodeContexts(contexts, 0x12345678abcdef01ull);
 		CHECK(ValidateContexts(atlas, 17) == 0x12345678abcdef01ull);
-		const auto malformed = [&](std::vector<std::uint32_t> words, std::uint32_t frame = 17) {
-			bool failed = false;
-			try {
-				(void)ValidateContexts(words, frame);
-			} catch (const std::logic_error&) {
-				failed = true;
-			}
-			CHECK(failed);
+		using Words = std::vector<std::uint32_t>;
+		const auto malformed = [](const Words& a_words, std::uint32_t a_frame = 17) {
+			return Rejects([&] { (void)ValidateContexts(a_words, a_frame); });
 		};
-		malformed(atlas, 18);
-		auto broken = atlas;
-		broken[2] = broken[3] = 0;
-		malformed(broken);
-		broken = atlas;
-		broken[1]++;
-		malformed(broken);
-		broken = atlas;
-		broken[4 + 6] += 4;
-		malformed(broken);
-		broken = atlas;
-		broken[20 + 7] = 0;
-		malformed(broken);
-		broken = atlas;
-		broken.pop_back();
-		malformed(broken);
-		broken = atlas;
-		broken.push_back(0);
-		malformed(broken);
-		broken = atlas;
-		broken[20]++;
-		malformed(broken);
-		malformed({ 0, 0, 0 });
+		const auto broken = [&](auto&& a_break) {
+			auto words = atlas;
+			a_break(words);
+			return malformed(words);
+		};
+		CHECK(malformed(atlas, 18));
+		CHECK(broken([](Words& w) { w[2] = w[3] = 0; }));
+		CHECK(broken([](Words& w) { w[1]++; }));
+		CHECK(broken([](Words& w) { w[4 + 6] += 4; }));
+		CHECK(broken([](Words& w) { w[20 + 7] = 0; }));
+		CHECK(broken([](Words& w) { w.pop_back(); }));
+		CHECK(broken([](Words& w) { w.push_back(0); }));
+		CHECK(broken([](Words& w) { w[20]++; }));
+		CHECK(broken([](Words& w) { w[w[4 + 6] / 4 + DCLF::kPortalSetBytes / 4 + 1] = UINT32_MAX; }));
+		CHECK(malformed({ 0, 0, 0 }));
 		CHECK(ValidateContexts(EncodeContexts({}, 7), 17) == 7);
 		auto newer = EncodeContexts(contexts, 0x12345678abcdef02ull);
 		CHECK(ValidateContexts(newer, 17) != ValidateContexts(atlas, 17));
-		broken = atlas;
-		broken[broken[4 + 6] / 4 + DCLF::kPortalSetBytes / 4 + 1] = UINT32_MAX;
-		malformed(broken);
 		auto noGraph = std::make_shared<Context>();
 		noGraph->frame = 17;
 		noGraph->programs.resize(DCLF::kPortalHeaderBytes / 4);
 		CHECK(ValidateContexts(EncodeContexts(std::array<ContextHold, 1>{ noGraph }, 9), 17) == 9);
 
 		CHECK(atlas[0] == 2 && atlas[1] == 2);
-		std::array<std::uint32_t, 16> words;
-		std::copy_n(atlas.begin() + 4, 16, words.begin());
-		const auto first = std::bit_cast<ContextEntry>(words);
+		const auto entryAt = [&](std::size_t a_word) {
+			ContextEntry entry;
+			std::memcpy(&entry, &atlas[a_word], sizeof(entry));
+			return entry;
+		};
+		const auto first = entryAt(4), second = entryAt(20);
 		CHECK(first.frame == 17 && first.firstBucket == 0 && first.programsBase == 16 + 2 * 64);
 		CHECK(first.generationLo == 0x9abcdef0 && first.generationHi == 0x12345678);
 		CHECK(first.roomsGenerationLo == 0x10123456 && first.roomsGenerationHi == 0x98765432);
-		std::copy_n(atlas.begin() + 20, 16, words.begin());
-		const auto second = std::bit_cast<ContextEntry>(words);
 		CHECK(second.firstBucket == 1 && second.flags == (kContextPoint | kContextStrict));
 		CHECK(second.walkSphere == light->walkSphere);
 		CHECK(second.programsBase == first.programsBase + camera->programs.size() * 4);
@@ -220,26 +208,18 @@ int main()
 		camera->programs[0] = 123;  // Published atlas owns its words independently of future snapshots.
 		CHECK(atlas[first.programsBase / 4] == 0);
 		CHECK(EncodeContexts({}).size() == 4);
-		bool rejected = false;
-		try {
-			(void)EncodeContexts(std::array<ContextHold, 1>{ nullptr });
-		} catch (const std::logic_error&) {
-			rejected = true;
-		}
-		CHECK(rejected);
+		CHECK(Rejects([] { (void)EncodeContexts(std::array<ContextHold, 1>{ nullptr }); }));
 		auto incomplete = std::make_shared<Context>();
 		incomplete->programs.resize(DCLF::kPortalHeaderBytes / 4);
 		incomplete->programs[DCLF::kPortalSetBytes / 4] = 1;
-		rejected = false;
-		try {
-			(void)EncodeContexts(std::array<ContextHold, 1>{ incomplete });
-		} catch (const std::logic_error&) {
-			rejected = true;
-		}
-		CHECK(rejected);
+		CHECK(Rejects([&] { (void)EncodeContexts(std::array<ContextHold, 1>{ incomplete }); }));
 	}
+}
+
+int main()
+{
+	Atlas();
 	Differential();
 	Boundaries();
 	Validation();
-	std::cout << "Portal bytecode differential and validation tests passed\n";
 }

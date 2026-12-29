@@ -120,6 +120,13 @@ namespace
 			records.sequence = a_number;
 			mirror.Apply(records);
 		}
+		template <class Record>
+		void Write(std::uint64_t a_number, std::uint32_t a_fields, Record a_record)
+		{
+			SceneCapture::Update update{ a_fields, std::move(a_record) };
+			update.sequence = a_number;
+			mirror.UpdateTaking(update);
+		}
 		void Edit(std::uint64_t a_number, const void* a_parent, const void* a_child, std::uint32_t a_slot)
 		{
 			SceneCapture::Update update{ NodeRecord::kChildren, Node(a_parent, nullptr) };
@@ -283,10 +290,9 @@ namespace
 	{
 		// A child its parent's array does not hold sends the whole list.
 		auto scene = World();
-		SceneCapture::Update update{ NodeRecord::kChildren | NodeRecord::kSwitch, Node(kCell, kWorld, { kA, kB }) };
-		std::get<NodeRecord>(update.record).switchIndex = 1;
-		update.sequence = 2;
-		scene.mirror.UpdateTaking(update);
+		auto cell = Node(kCell, kWorld, { kA, kB });
+		cell.switchIndex = 1;
+		scene.Write(2, NodeRecord::kChildren | NodeRecord::kSwitch, std::move(cell));
 		Require(scene.Under(kCell) == Children{ kA, kB } && scene.mirror.Node(kCell)->switchIndex == 1, "a whole list");
 	}
 
@@ -327,9 +333,7 @@ namespace
 		PropertyRecord property;
 		property.key = kProperty;
 		property.flags = a_flags;
-		SceneCapture::Update update{ PropertyRecord::kFlags, std::move(property) };
-		update.sequence = a_number;
-		a_scene.mirror.UpdateTaking(update);
+		a_scene.Write(a_number, PropertyRecord::kFlags, std::move(property));
 	}
 	/** @brief The dismember setter's update, which knows the skin alone. */
 	void ShowPartitions(Scene& a_scene, std::uint64_t a_number, Shown a_shown)
@@ -337,15 +341,7 @@ namespace
 		GeometryRecord record;
 		record.skin = kSkin;
 		record.shown = std::move(a_shown);
-		SceneCapture::Update update{ GeometryRecord::kDismember, std::move(record) };
-		update.sequence = a_number;
-		a_scene.mirror.UpdateTaking(update);
-	}
-	void WriteSkin(Scene& a_scene, std::uint64_t a_number, GeometryRecord a_record)
-	{
-		SceneCapture::Update update{ GeometryRecord::kSkin, std::move(a_record) };
-		update.sequence = a_number;
-		a_scene.mirror.UpdateTaking(update);
+		a_scene.Write(a_number, GeometryRecord::kDismember, std::move(record));
 	}
 	std::uint32_t Changed(SceneMirror::FieldMap& a_changes, const void* a_key, RecordType a_type)
 	{
@@ -410,7 +406,7 @@ namespace
 		CaptureSkinned(scene, 3, Skinned(kB, kOldPartition, { 1 }));
 		CaptureSkinned(scene, 4, Skinned(kC, kOldPartition, {}, true));
 		scene.mirror.TakeChanges();
-		WriteSkin(scene, 6, Skinned(kA, kNewPartition, { 1 }));
+		scene.Write(6, GeometryRecord::kSkin, Skinned(kA, kNewPartition, { 1 }));
 		const auto drawn = [&](const void* a_key) { return static_cast<const void*>(scene.mirror.Geometry(a_key)->mesh.get()); };
 		Require(drawn(kA) == kNewPartition && drawn(kB) == kNewPartition, "a partition captured through one geometry is the skin's");
 		Require(!drawn(kC), "a geometry with its own buffers keeps them");
@@ -438,9 +434,7 @@ namespace
 		scene.mirror.MeshReleased(oldMesh, 5);
 		Require(scene.mirror.TakeMeshHolders() == std::vector<const void*>{ kA, kB }, "both geometries on the released mesh");
 
-		SceneCapture::Update update{ GeometryRecord::kRenderer, drawing(kA, newMesh) };
-		update.sequence = 6;
-		scene.mirror.UpdateTaking(update);
+		scene.Write(6, GeometryRecord::kRenderer, drawing(kA, newMesh));
 		CaptureSkinned(scene, 7, drawing(kB, newMesh));
 		scene.mirror.MeshReleased(oldMesh, 8);
 		Require(scene.mirror.TakeMeshHolders().empty(), "an update and a capture both move a geometry off the old mesh");
@@ -481,11 +475,9 @@ namespace
 		Require(judge(true, 40) == Verdict::Differs, "a read after both");
 	}
 
-	/** @brief a_full differs from an empty record in every field. Each one that is copied over no longer does. */
 	// A material written in place, against the attach, the swap and the updates of a property that names it.
 	void AMaterialWrittenInPlace()
 	{
-		const void* const kProperty = Object(20);
 		const void* const kSkinMaterial = Object(21);
 		const void* const kOverlayMaterial = Object(22);
 		// The records count references on the view, so it has the three functions of an IUnknown.
@@ -516,11 +508,6 @@ namespace
 			records.sequence = a_number;
 			a_scene.mirror.Apply(records);
 		};
-		auto update = [&](Scene& a_scene, std::uint64_t a_number, const PropertyRecord& a_property) {
-			SceneCapture::Update change{ kAllFields, a_property };
-			change.sequence = a_number;
-			a_scene.mirror.UpdateTaking(change);
-		};
 		auto shows = [&](const Scene& a_scene, float a_alpha, bool a_empty) {
 			const auto* record = a_scene.mirror.Property(kProperty);
 			return record && record->materialAlpha == a_alpha && record->emptyOverlay == a_empty;
@@ -533,9 +520,8 @@ namespace
 			scene.Batch(10);
 			attach(scene, 5, property(kOverlayMaterial, 1.0f, true));
 			Require(shows(scene, 0.5f, false), "an attach older than its material's values takes them");
-			const auto changes = scene.mirror.TakeChanges();
-			const auto change = changes.find(SceneMirror::Key(kProperty, RecordType::Property));
-			Require(change != changes.end() && change->second == (PropertyRecord::kMaterialAlpha | PropertyRecord::kMaterialOther), "and they are reported");
+			auto changes = scene.mirror.TakeChanges();
+			Require(Changed(changes, kProperty, RecordType::Property) == (PropertyRecord::kMaterialAlpha | PropertyRecord::kMaterialOther), "and they are reported");
 			attach(scene, 8, property(kOverlayMaterial, 0.25f, true));
 			Require(shows(scene, 0.25f, true), "a capture newer than the values read the material itself");
 		}
@@ -555,7 +541,7 @@ namespace
 			attach(scene, 5, property(kOverlayMaterial, 1.0f, true));
 			scene.mirror.WriteMaterial(kOverlayMaterial, written(6, 0.5f, false));
 			Require(shows(scene, 0.5f, false), "a held property takes its material's values");
-			update(scene, 9, property(kOverlayMaterial, 0.75f, false));
+			scene.Write(9, kAllFields, property(kOverlayMaterial, 0.75f, false));
 			scene.mirror.WriteMaterial(kOverlayMaterial, written(8, 0.25f, true));
 			Require(shows(scene, 0.75f, false), "an update newer than the values stays");
 			scene.mirror.WriteMaterial(kOverlayMaterial, written(7, 0.1f, true));
@@ -570,7 +556,7 @@ namespace
 			attach(scene, 5, property(kSkinMaterial, 1.0f, false));
 			scene.mirror.WriteMaterial(kSkinMaterial, written(9, 0.1f, true));
 			scene.mirror.WriteMaterial(kOverlayMaterial, written(8, 0.5f, false));
-			update(scene, 7, property(kOverlayMaterial, 1.0f, true));
+			scene.Write(7, kAllFields, property(kOverlayMaterial, 1.0f, true));
 			Require(shows(scene, 0.5f, false), "a swap takes the new material's values, not the old one's");
 			scene.mirror.WriteMaterial(kSkinMaterial, written(12, 0.2f, true));
 			Require(shows(scene, 0.5f, false), "a material the property left no longer writes it");
@@ -588,12 +574,13 @@ namespace
 			Require(record->diffuseView == kView && record->diffuseHeld.get() == kView, "a texture loaded after the capture gives its view");
 			scene.mirror.WriteMaterial(kOverlayMaterial, written(6, 0.1f, true));
 			Require(shows(scene, 0.5f, false) && record->diffuseView == kView, "and older values of the rest do not come with it");
-			update(scene, 8, property(kOverlayMaterial, 0.75f, false));
+			scene.Write(8, kAllFields, property(kOverlayMaterial, 0.75f, false));
 			record = scene.mirror.Property(kProperty);
 			Require(shows(scene, 0.75f, false) && record->diffuseView == kView, "an update recorded before the load keeps the view");
 		}
 	}
 
+	/** @brief a_full differs from an empty record in every field. Each one that is copied over no longer does. */
 	template <class Record>
 	void EveryFieldIsCopied(const Record& a_full, std::uint32_t a_uncompared = 0)
 	{
