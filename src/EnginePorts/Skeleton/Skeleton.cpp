@@ -205,12 +205,6 @@ namespace RenderGraph::Engine::Skeleton
 			return frame.kind == Kind::World || (frame.kind == Kind::FrozenWorld && frame.capture);
 		}
 
-		std::uint32_t HostSegment(Host a_host)
-		{
-			const auto& info = kHostInfo[HostIndex(a_host)];
-			return static_cast<std::uint32_t>(info.segment);
-		}
-
 		enum class Kind : std::uint8_t
 		{
 			Colour,
@@ -542,17 +536,9 @@ namespace RenderGraph::Engine::Skeleton
 
 		Group GroupFor(const Target& a_target)
 		{
-			if (a_target.kind == Kind::Depth) {
-				switch (a_target.index) {
-				case DepthTarget::kSHADOWMAPS_ESRAM:
-				case DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM:
-				case DepthTarget::kSHADOWMAPS:
-					return Group::Shadow;
-				default:
-					break;
-				}
-			}
-			return Group::Frame;
+			const bool shadow = a_target.kind == Kind::Depth && (a_target.index == DepthTarget::kSHADOWMAPS_ESRAM ||
+																	a_target.index == DepthTarget::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM || a_target.index == DepthTarget::kSHADOWMAPS);
+			return shadow ? Group::Shadow : Group::Frame;
 		}
 
 		/** @brief Empty for anything but an engine target's handle, such as a CS texture lent into a slot. */
@@ -1216,11 +1202,11 @@ namespace RenderGraph::Engine::Skeleton
 		{
 			if (a_engine == a_call)
 				return true;
-			// An engine field's handle may wrap the native handle a call names.
-			if (a_engine && a_call && Tripwire::UnwrapObject(static_cast<IUnknown*>(const_cast<void*>(a_engine))) == a_call)
-				return true;
 			if (!a_engine || !a_call)
 				return false;
+			// An engine field's handle may wrap the native handle a call names.
+			if (Tripwire::UnwrapObject(static_cast<IUnknown*>(const_cast<void*>(a_engine))) == a_call)
+				return true;
 			NativeResourceInfo engine{}, call{};
 			return Native::DescribeResource(static_cast<const IUnknown*>(a_engine), engine) && Native::DescribeResource(static_cast<const IUnknown*>(a_call), call) &&
 			       engine.image.image && engine.image.image == call.image.image;
@@ -1270,19 +1256,16 @@ namespace RenderGraph::Engine::Skeleton
 				return refuse(why);
 			}
 			const auto& spec = *found->second;
-			// A lent slot or a remade target.
-			if (spec.view != a_view || spec.texture != TextureOf(a_target)) {
-				const bool remade = spec.texture != TextureOf(a_target);
-				if (remade) {
-					if (a_engineSite) {
-						static Util::ReasonLog s_remade("[ORG] engine skeleton: a clear lags (its target was made again; it registers with the next revision); nothing clears it this frame");
-						s_remade.Report(TargetName(a_target));
-					} else
-						a_engineKeeps = true;
-					return nullptr;
-				}
-				return refuse("another view of its texture is in its slot");
+			if (spec.texture != TextureOf(a_target)) {
+				if (a_engineSite) {
+					static Util::ReasonLog s_remade("[ORG] engine skeleton: a clear lags (its target was made again; it registers with the next revision); nothing clears it this frame");
+					s_remade.Report(TargetName(a_target));
+				} else
+					a_engineKeeps = true;
+				return nullptr;
 			}
+			if (spec.view != a_view)
+				return refuse("another view of its texture is in its slot");
 			for (const auto& draw : spec.draws)
 				if (draw.flags == a_flags)
 					return &draw;
@@ -1408,24 +1391,14 @@ namespace RenderGraph::Engine::Skeleton
 
 		const std::string& CopyClientId(CopyKind a_kind, CopyAt a_at)
 		{
+			// Asked for at every copy, so the ids are made once. In CopyAt's order.
 			static const auto ids = [] {
-				std::array<std::array<std::string, 2>, std::size(kCopyIds)> table;
-				for (std::size_t kind = 0; kind < table.size(); ++kind) {
-					table[kind][0] = kCopyIds[kind];
-					table[kind][1] = fmt::format("{}@{}", kCopyIds[kind], kHostInfo[HostIndex(Host::DeferredPasses)].name);
-				}
+				std::array<std::array<std::string, 3>, kCopies> table;
+				for (std::size_t kind = 0; kind < kCopies; ++kind)
+					table[kind] = { kCopyIds[kind], fmt::format("{}@{}", kCopyIds[kind], kHostInfo[HostIndex(Host::DeferredPasses)].name), kUiCopyIds[kind] };
 				return table;
 			}();
-			static const std::array<std::string, kCopies> ui{ kUiCopyIds[0], kUiCopyIds[1] };
-			const auto index = static_cast<std::size_t>(a_kind);
-			switch (a_at) {
-			case CopyAt::Hosted:
-				return ids[index][1];
-			case CopyAt::Ui:
-				return ui[index];
-			default:
-				return ids[index][0];
-			}
+			return ids[static_cast<std::size_t>(a_kind)][static_cast<std::size_t>(a_at)];
 		}
 
 		/**
@@ -1500,7 +1473,7 @@ namespace RenderGraph::Engine::Skeleton
 		}
 
 		/** @brief Whether the open stage has this copy. */
-		bool CopyDeclared(CopyKind a_kind, bool a_hostable, const char*& a_where)
+		bool CopyDeclared(CopyKind a_kind, bool a_hostable)
 		{
 			auto& copy = CopyOf(a_kind);
 			using RenderGraph::Frame::SegmentId;
@@ -1508,17 +1481,14 @@ namespace RenderGraph::Engine::Skeleton
 				// While the post chain's steps take taps the copy is theirs (the own client).
 				if (!copy.uiClient.Registered() || FrameAnchors::WorldStepsOpen(SegmentId::Ui) || !FrameAnchors::Stage(static_cast<std::uint32_t>(SegmentId::Ui)).InStage())
 					return false;
-				a_where = "UI stage";
 				if (!FrameAnchors::StageInputs(kUiCopyIds[static_cast<std::size_t>(a_kind)], [&] { copy.uiGate->OpenDispatch(RunGate::Current(), 0, 1); })) {
 					static Util::ReasonLog s_lag("[ORG] engine skeleton: a menu scene's copy lags (the UI stage's schedule does not have it on yet); nothing copies this frame");
 					s_lag.Report(kCopyNames[static_cast<std::size_t>(a_kind)]);
 				}
 				return true;
 			}
-			if (copy.uiClient.Registered() && FrameAnchors::StageInputs(kUiDepthCopyId, [&] { copy.uiGate->OpenDispatch(RunGate::Current(), 0, 1); })) {
-				a_where = "UI stage";
+			if (copy.uiClient.Registered() && FrameAnchors::StageInputs(kUiDepthCopyId, [&] { copy.uiGate->OpenDispatch(RunGate::Current(), 0, 1); }))
 				return true;
-			}
 			if (!WorldFrame()) {
 				static Util::ReasonLog s_notDeclared("[ORG] engine skeleton: a depth copy outside a world frame is not the UI stage's pass");
 				const auto reason = copy.uiClient.Registered() ? fmt::format("{}: the UI stage is not open, or its schedule does not have the copy on",
@@ -1527,7 +1497,6 @@ namespace RenderGraph::Engine::Skeleton
 				s_notDeclared.Report(reason);
 				return false;
 			}
-			a_where = a_hostable ? "deferred stage" : "pre-main stage";
 			if (a_hostable)
 				return copy.host != Host::Own && copy.hostedClient.Registered() && FrameAnchors::Place(CopyClientId(a_kind, CopyAt::Hosted)).built;
 			return copy.client.Registered() && FrameAnchors::Place(kCopyIds[static_cast<std::size_t>(a_kind)]).built;
@@ -1555,10 +1524,8 @@ namespace RenderGraph::Engine::Skeleton
 				s_remade.Report(kCopyNames[index]);
 				return true;
 			}
-			const char* where = nullptr;
-			if (CopyDeclared(a_kind, a_hostable, where)) {
+			if (CopyDeclared(a_kind, a_hostable))
 				return true;
-			}
 			if (!copy.client.Registered()) {
 				RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::EngineWork, RenderGraph::Frame::SegmentId::Count,
 					fmt::format("{}: the engine copied a texture the skeleton did not register", kCopyNames[index]));
@@ -1691,7 +1658,7 @@ namespace RenderGraph::Engine::Skeleton
 		/** @brief No client while the engine has either texture missing. */
 		RF::DeclaredClientOf<CopyFacts> DeclareCopy(CopyKind a_kind, CopyAt a_at)
 		{
-			auto client = RF::DeclareClient<CopyFacts, CopyFacts>(
+			return RF::DeclareClient<CopyFacts, CopyFacts>(
 				CopyClientId(a_kind, a_at), RF::DependsOn(CopyOf(a_kind).facts->Var()),
 				[a_kind](const RF::Inputs& a_in) -> std::optional<CopyFacts> {
 					const auto* facts = CopyOf(a_kind).facts->Get(a_in);
@@ -1703,7 +1670,6 @@ namespace RenderGraph::Engine::Skeleton
 					a_client = CopyClient(a_kind, a_at);
 					return std::make_shared<CopyFacts>(a_facts);
 				});
-			return client;
 		}
 
 		/**
@@ -1753,10 +1719,6 @@ namespace RenderGraph::Engine::Skeleton
 			// No flags left: the D3D11 call does nothing either.
 			return flags && Take(*target, a_view, flags, Pending{ .depth = true }, a_engineSite);
 		}
-	}
-
-	namespace
-	{
 		/** @brief Before each epoch's submission. */
 		void EpochStarting(RenderGraphRuntime::Segment a_segment)
 		{
@@ -1766,16 +1728,15 @@ namespace RenderGraph::Engine::Skeleton
 			// This commits just before the Z-prepass and does not touch the targets that epoch hosts.
 			if (a_segment == RenderGraphRuntime::StageSegment(static_cast<std::uint32_t>(RenderGraph::Frame::SegmentId::PreDepth)))
 				return;
-			const auto segment = static_cast<std::uint32_t>(a_segment);
 			auto& state = Skel();
 			for (std::size_t g = 0; g < kGroups; ++g)
 				for (auto& pending : state.groups[g].hostedPending) {
-					if (pending.skipped || HostSegment(pending.host) == segment)
+					if (pending.skipped || kHostInfo[HostIndex(pending.host)].segment == a_segment)
 						continue;
 					pending.skipped = true;
 					RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::HostSkipped, RenderGraph::Frame::SegmentId::Count,
 						fmt::format("the {} clear of {} waits for its host ({}), and segment {} was submitted first", kGroupNames[g], TargetName(pending.target),
-							kHostInfo[HostIndex(pending.host)].name, segment));
+							kHostInfo[HostIndex(pending.host)].name, static_cast<std::uint32_t>(a_segment)));
 				}
 		}
 
