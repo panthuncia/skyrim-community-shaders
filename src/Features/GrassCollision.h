@@ -8,6 +8,11 @@
 #include <numbers>
 #include <optional>
 
+namespace Simulation::Publication
+{
+	enum class Clock : std::uint8_t;
+}
+
 struct GrassCollision : Feature
 {
 public:
@@ -75,14 +80,13 @@ public:
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::GrassCollision;
-		/** @brief A box's actor and the clock of its bodies (Simulation::Publication::Clock, or kNoClock: not blended). */
+		/** @brief A box's actor and the clock of its bodies. */
 		struct Source
 		{
 			RE::FormID formID = 0;
-			std::uint8_t clock = kNoClock;
+			Simulation::Publication::Clock clock{};
 			bool operator==(const Source&) const = default;
 		};
-		static constexpr std::uint8_t kNoClock = 0xFF;
 		std::vector<BoundingBoxPacked> boxes;  // at most MAX_BOUNDING_BOXES
 		std::vector<float4> collisions;        // the shapes the boxes index: centre (relative to eye) and radius
 		std::vector<Source> sources;           // by box

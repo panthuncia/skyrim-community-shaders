@@ -71,15 +71,9 @@ namespace
 
 	void RetireReleased(BodyCache& a_cache)
 	{
-		if (a_cache.released.empty())
-			return;
-		struct Held
-		{
-			std::vector<RE::NiPointer<RE::NiAVObject>> nodes;
-		};
-		auto held = std::make_shared<Held>();
-		held->nodes.swap(a_cache.released);
-		Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::move(held));
+		using Nodes = std::vector<RE::NiPointer<RE::NiAVObject>>;
+		if (!a_cache.released.empty())
+			Snapshot::Retire::AfterThisFrame(Snapshot::Retire::Lane::Engine, std::make_shared<Nodes>(std::exchange(a_cache.released, {})));
 	}
 
 	/** @brief What Util::GetShapeBound reads, without the centre. False where it returns false. */
@@ -421,24 +415,17 @@ void GrassCollision::AdvanceStormTime(float a_step)
 
 namespace
 {
-	struct ActorRow
+	/** @brief Sets a_box's extent to that of the spheres. */
+	void Enclose(GrassCollision::BoundingBoxPacked& a_box, std::span<const float4> a_spheres)
 	{
-		RE::NiPoint3 position;
-		std::vector<float4> bodies;  // world centre and radius, in the walk's order
-		std::uint32_t formID = 0;
-		std::uint8_t clock = GrassCollision::Block::kNoClock;  // its presentation clock
-	};
-
-	// The camera moves little between lane steps, so NPCs this far past the collision range can wait for the next one.
-	constexpr float kNpcRangeMargin = 512.0f;
-
-	void RowOfRecord(const SceneRenderer::WriterPublish::ActorRecord& a_record, ActorRow& a_out)
-	{
-		a_out.position = a_record.vitals.position;
-		a_out.formID = a_record.formID;
-		a_out.clock = static_cast<std::uint8_t>(a_record.clock);
-		a_out.bodies.resize(a_record.bodies.size());
-		std::memcpy(a_out.bodies.data(), a_record.bodies.data(), a_record.bodies.size() * sizeof(float4));
+		a_box.MinExtent = float2{ FLT_MAX, FLT_MAX };
+		a_box.MaxExtent = float2{ -FLT_MAX, -FLT_MAX };
+		for (const auto& sphere : a_spheres) {
+			a_box.MinExtent.x = std::min(a_box.MinExtent.x, sphere.x - sphere.w);
+			a_box.MinExtent.y = std::min(a_box.MinExtent.y, sphere.y - sphere.w);
+			a_box.MaxExtent.x = std::max(a_box.MaxExtent.x, sphere.x + sphere.w);
+			a_box.MaxExtent.y = std::max(a_box.MaxExtent.y, sphere.y + sphere.w);
+		}
 	}
 }
 
@@ -466,40 +453,30 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 		published.step.fetch_add(1, std::memory_order_relaxed);
 		PrunePublished(loaded);
 	}
-	constexpr float range = MAX_ACTOR_DISTANCE + kNpcRangeMargin;
 	// A record without bodies was published before Grass Collision was on, so it waits for the actor's next publish.
 	using SceneRenderer::WriterPublish::ActorReader;
+	using SceneRenderer::WriterPublish::ActorRecord;
 	using SceneRenderer::WriterPublish::ReaderCheck;
-	static std::vector<ActorRow> rows;
-	rows.clear();
-	if (const auto* records = SceneRenderer::WriterPublish::ReadActors(a_builder.Built().sim.get()))
-		records->ForEach([&](const void*, const SceneRenderer::WriterPublish::ActorRecord& a_record) {
-			SceneRenderer::WriterPublish::NoteReader(ActorReader::GrassBodies, a_record.hasBodies ? ReaderCheck::FromRecord : ReaderCheck::NoRecord);
-			if (!a_record.hasBodies)
-				return;
-			if (a_record.formID == 0x14) {
-				auto& row = rows.emplace_back();
-				RowOfRecord(a_record, row);
-				// The player's movement runs on the main thread, after its 3D update.
-				if (const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
-					row.position = player->GetPosition();
-			} else if (cameraPosition.GetSquaredDistance(a_record.vitals.position) <= range * range)
-				RowOfRecord(a_record, rows.emplace_back());
-		});
-
 	struct Candidate
 	{
-		const ActorRow* row;
+		const ActorRecord* record;  // the snapshot being built holds it
 		float sqDistance;
 	};
 	eastl::vector<Candidate> actorCandidates{};
-	const auto addActorCandidate = [&](const ActorRow& a_row) {
-		const float sqDistance = cameraPosition.GetSquaredDistance(a_row.position);
-		if (sqDistance <= MAX_ACTOR_SQ_DISTANCE)
-			actorCandidates.push_back({ &a_row, sqDistance });
-	};
-	for (const auto& row : rows)
-		addActorCandidate(row);
+	if (const auto* records = SceneRenderer::WriterPublish::ReadActors(a_builder.Built().sim.get()))
+		records->ForEach([&](const void*, const ActorRecord& a_record) {
+			SceneRenderer::WriterPublish::NoteReader(ActorReader::GrassBodies, a_record.hasBodies ? ReaderCheck::FromRecord : ReaderCheck::NoRecord);
+			if (!a_record.hasBodies)
+				return;
+			RE::NiPoint3 position = a_record.vitals.position;
+			// The player's movement runs on the main thread, after its 3D update.
+			if (a_record.formID == 0x14)
+				if (const auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))
+					position = player->GetPosition();
+			const float sqDistance = cameraPosition.GetSquaredDistance(position);
+			if (sqDistance <= MAX_ACTOR_SQ_DISTANCE)
+				actorCandidates.push_back({ &a_record, sqDistance });
+		});
 
 	std::sort(actorCandidates.begin(), actorCandidates.end(), [](const Candidate& a, const Candidate& b) {
 		return a.sqDistance < b.sqDistance;
@@ -511,7 +488,6 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 	auto& collisionsData = block.collisions;
 	collisionsData.reserve(MAX_COLLISIONS);
 
-	uint collisionIndexExtent = 0;
 	// Kept across actors so its storage is reused.
 	eastl::vector<float4> collisionShapes;
 
@@ -520,53 +496,26 @@ void GrassCollision::Capture(Snapshot::Builder& a_builder)
 
 		collisionShapes.clear();
 
-		for (const auto& body : actorCandidate.row->bodies) {
-			if (body.w < distance * MIN_COLLISION_RADIUS_DISTANCE_SCALE)
-				continue;
-			collisionShapes.push_back({ body.x - cameraPosition.x, body.y - cameraPosition.y, body.z - cameraPosition.z, body.w });
-		}
+		for (const auto& [x, y, z, radius] : actorCandidate.record->bodies)
+			if (!(radius < distance * MIN_COLLISION_RADIUS_DISTANCE_SCALE))
+				collisionShapes.push_back({ x - cameraPosition.x, y - cameraPosition.y, z - cameraPosition.z, radius });
 
 		// Stable, so the presentation blend can pair the bodies from capture to capture.
 		std::stable_sort(collisionShapes.begin(), collisionShapes.end(), [](const float4& a, const float4& b) {
 			return a.w > b.w;
 		});
 
-		BoundingBoxPacked boundingBox;
-		boundingBox.MinExtent = float2{ FLT_MAX, FLT_MAX };
-		boundingBox.MaxExtent = float2{ -FLT_MAX, -FLT_MAX };
-
-		boundingBox.IndexStart = collisionIndexExtent;
-		boundingBox.IndexEnd = collisionIndexExtent;
-
-		uint boundingBoxCollisions = 0;
-
-		for (const auto& data : collisionShapes) {
-			collisionsData.push_back(data);
-
-			float2 pointMin(data.x - data.w, data.y - data.w);
-			float2 pointMax(data.x + data.w, data.y + data.w);
-
-			boundingBox.MinExtent.x = std::min(boundingBox.MinExtent.x, pointMin.x);
-			boundingBox.MinExtent.y = std::min(boundingBox.MinExtent.y, pointMin.y);
-
-			boundingBox.MaxExtent.x = std::max(boundingBox.MaxExtent.x, pointMax.x);
-			boundingBox.MaxExtent.y = std::max(boundingBox.MaxExtent.y, pointMax.y);
-
-			boundingBox.IndexEnd++;
-
-			boundingBoxCollisions++;
-
-			if (boundingBoxCollisions == MAX_COLLISIONS_PER_BOUNDING_BOX)
-				break;
-		}
-
-		if (boundingBox.IndexStart != boundingBox.IndexEnd) {
-			boundingBoxData.push_back(boundingBox);
-			block.sources.push_back({ actorCandidate.row->formID, actorCandidate.row->clock });
-			collisionIndexExtent = boundingBox.IndexEnd;
-			if (boundingBoxData.size() == MAX_BOUNDING_BOXES)
-				break;
-		}
+		if (collisionShapes.empty())
+			continue;
+		const uint count = std::min(static_cast<uint>(collisionShapes.size()), MAX_COLLISIONS_PER_BOUNDING_BOX);
+		const uint first = static_cast<uint>(collisionsData.size());
+		collisionsData.insert(collisionsData.end(), collisionShapes.begin(), collisionShapes.begin() + count);
+		BoundingBoxPacked boundingBox{ .IndexStart = first, .IndexEnd = first + count };
+		Enclose(boundingBox, std::span(collisionsData).subspan(first));
+		boundingBoxData.push_back(boundingBox);
+		block.sources.push_back({ actorCandidate.record->formID, actorCandidate.record->clock });
+		if (boundingBoxData.size() == MAX_BOUNDING_BOXES)
+			break;
 	}
 
 	a_builder.Set(std::move(block));
@@ -581,11 +530,8 @@ const GrassCollision::Block& GrassCollision::FrameBlock()
 
 const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block)
 {
-	using Clock = Simulation::Publication::Clock;
-	if (!Snapshot::PresentationClock::Available() || a_block.sources.size() != a_block.boxes.size())
-		return a_block;
 	const auto& snapshot = Snapshot::Current();
-	if (!snapshot)
+	if (!Snapshot::PresentationClock::Available() || !snapshot)
 		return a_block;
 	(void)Snapshot::FrameCamera::View();
 	static Snapshot::PresentationTrack track;
@@ -598,8 +544,7 @@ const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block
 	const auto rebase = [&](const Block& a_out) -> const Block& {
 		if (shift.x == 0.0f && shift.y == 0.0f && shift.z == 0.0f)
 			return a_out;
-		if (&rebased != &a_out)
-			rebased = a_out;
+		rebased = a_out;
 		for (auto& shape : rebased.collisions) {
 			shape.x += shift.x;
 			shape.y += shift.y;
@@ -626,15 +571,13 @@ const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block
 		std::array<double, 2> times{ Snapshot::PresentationClock::MainTime(*snapshot), snapshot->sim ? Snapshot::PresentationClock::LaneTime(*snapshot->sim) : 0.0 };
 		for (std::size_t b = 0; b < a_block.boxes.size(); ++b) {
 			const auto& source = a_block.sources[b];
-			if (source.clock >= times.size())
-				continue;
 			const auto [first, end] = boxShapes(b);
 			values.clear();
 			for (std::size_t k = first; k < end; ++k) {
 				const auto& shape = a_block.collisions[k];
 				values.insert(values.end(), { shape.x + eye.x, shape.y + eye.y, shape.z + eye.z, shape.w });
 			}
-			track.Feed(source.formID, static_cast<Clock>(source.clock), times[source.clock], values, 4);
+			track.Feed(source.formID, source.clock, times[static_cast<std::size_t>(source.clock)], values, 4);
 		}
 		track.EndFeed();
 		Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::Grass, track.Size());
@@ -659,8 +602,6 @@ const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block
 	bool any = false;
 	for (std::size_t b = 0; b < a_block.boxes.size(); ++b) {
 		const auto& source = a_block.sources[b];
-		if (source.clock == Block::kNoClock)
-			continue;
 		const auto [first, end] = boxShapes(b);
 		values.resize((end - first) * 4);
 		if (!track.Evaluate(source.formID, values)) {
@@ -672,18 +613,11 @@ const GrassCollision::Block& GrassCollision::PresentedBlock(const Block& a_block
 			presented = a_block;
 			any = true;
 		}
-		auto& box = presented.boxes[b];
-		box.MinExtent = float2{ FLT_MAX, FLT_MAX };
-		box.MaxExtent = float2{ -FLT_MAX, -FLT_MAX };
 		for (std::size_t k = first; k < end; ++k) {
 			const float* v = values.data() + (k - first) * 4;
-			auto& shape = presented.collisions[k];
-			shape = float4{ v[0] - eye.x, v[1] - eye.y, v[2] - eye.z, v[3] };
-			box.MinExtent.x = std::min(box.MinExtent.x, shape.x - shape.w);
-			box.MinExtent.y = std::min(box.MinExtent.y, shape.y - shape.w);
-			box.MaxExtent.x = std::max(box.MaxExtent.x, shape.x + shape.w);
-			box.MaxExtent.y = std::max(box.MaxExtent.y, shape.y + shape.w);
+			presented.collisions[k] = float4{ v[0] - eye.x, v[1] - eye.y, v[2] - eye.z, v[3] };
 		}
+		Enclose(presented.boxes[b], std::span(presented.collisions).subspan(first, end - first));
 	}
 	return rebase(any ? presented : a_block);
 }
@@ -692,10 +626,7 @@ GrassCollision::PerFrame GrassCollision::NextPerFrame(const RE::NiPoint3& a_eye,
 {
 	PerFrame perFrameData{};
 
-	auto eyePosNI = a_eye;
-	const float previousEyeZ = updated ? updated->eyeZ : eyePosNI.z;
-
-	auto eyePos = float2{ eyePosNI.x, eyePosNI.y };
+	auto eyePos = float2{ a_eye.x, a_eye.y };
 
 	float worldSize = 4096.0f;
 	uint textureArrayDims = 512;
@@ -706,7 +637,7 @@ GrassCollision::PerFrame GrassCollision::NextPerFrame(const RE::NiPoint3& a_eye,
 	cellID = float2{ round(cellID.x), round(cellID.y) };
 	auto cellOrigin = cellID * cellSize;
 
-	staged = { cellID, eyePosNI.z };
+	staged = { cellID, a_eye.z };
 	// A move of the whole texture or more leaves no cell valid.
 	const float dims = static_cast<float>(textureArrayDims);
 	const float2 cellIDDiff = updated ? updated->cellID - cellID : float2{ dims, dims };
@@ -719,15 +650,15 @@ GrassCollision::PerFrame GrassCollision::NextPerFrame(const RE::NiPoint3& a_eye,
 		((int)cellID.y - textureArrayDims / 2) % textureArrayDims
 	};
 
-	perFrameData.ValidMargin = left ? DirectX::XMINT2(static_cast<int>(textureArrayDims), static_cast<int>(textureArrayDims)) : DirectX::XMINT2((int)cellIDDiff.x, (int)cellIDDiff.y);
+	perFrameData.ValidMargin = left ? DirectX::XMINT2((int)textureArrayDims, (int)textureArrayDims) : DirectX::XMINT2((int)cellIDDiff.x, (int)cellIDDiff.y);
 
 	// The grass springs back in game time, stepped once per new snapshot.
 	unspentTime += Snapshot::StepOnce(steppedSnapshot);
 	perFrameData.TimeDelta = unspentTime;
 
-	perFrameData.CameraHeightDelta = previousEyeZ - eyePosNI.z;
+	perFrameData.CameraHeightDelta = updated ? updated->eyeZ - a_eye.z : 0.0f;
 
-	perFrameData.BoundingBoxCount = std::min((uint)a_block.boxes.size(), MAX_BOUNDING_BOXES);
+	perFrameData.BoundingBoxCount = (uint)a_block.boxes.size();
 
 	return perFrameData;
 }
@@ -775,17 +706,13 @@ void GrassCollision::LogColliders(const Block& a_block)
 	const auto frame = globals::state->frameCount;
 	if (!requested || frame % 120 != 0)
 		return;
-	logger::info("[GRASS COLLISION] frame {}: {} colliders, {} collision shapes", frame,
-		std::min((uint)a_block.boxes.size(), MAX_BOUNDING_BOXES), a_block.collisions.size());
+	logger::info("[GRASS COLLISION] frame {}: {} colliders, {} collision shapes", frame, a_block.boxes.size(), a_block.collisions.size());
 }
 
 void GrassCollision::EarlyPrepass()
 {
 	auto& graph = GrassCollisionPasses::Get();
-	if (!graph.IsActive())
-		return;
-
-	if (!Snapshot::Current() || !Snapshot::FrameCamera::View().valid)
+	if (!graph.IsActive() || !Snapshot::Current() || !Snapshot::FrameCamera::View().valid)
 		return;
 	const auto& block = PresentedBlock(FrameBlock());
 	const RE::NiPoint3 eye = Snapshot::FrameCamera::DrawnEye();
