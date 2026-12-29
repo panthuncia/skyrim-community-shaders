@@ -1,10 +1,5 @@
-// The native world passes: the reflections pass (SE 100428 / AE 107146), RenderSSAO's two calls (100520 / 107245)
-// and the water blend (100550 / 107285).
-//
-// Their containers are not called. CS reads the values the containers read, computes each step's rows from them and stages the steps
-// of the world steps' build (WorldSteps.cpp).
-//
-// The globals are SE/AE pairs.
+// The reflections pass (SE 100428 / AE 107146), RenderSSAO's two calls (100520 / 107245) and the water blend (100550 / 107285), staged from the
+// values their engine code reads. Pairs of ids are SE/AE.
 
 #include "Compat/LocalMapEnhanced.h"
 #include "Compat/LocalMapUpgrade.h"
@@ -49,9 +44,9 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		namespace
 		{
-			// Code constants of the containers (AE's; SE's have the same values).
+			// The engine's constants, the same in SE and AE.
 			constexpr std::array<float, 3> kSsrPoint{ 0.0f, 0.0f, 1.0f };  // the point the ray march's row 1 takes to view space
-			// The mask downsample's four taps, in the order the reflections pass copies them.
+			// The mask downsample's taps, in the engine's order.
 			constexpr std::array<std::array<float, 4>, 4> kSsrMaskTaps{ { { -1.0f, -1.0f, 0.25f, 0.0f }, { -1.0f, 1.0f, 0.25f, 0.0f }, { 1.0f, -1.0f, 0.25f, 0.0f },
 				{ 1.0f, 1.0f, 0.25f, 0.0f } } };
 			constexpr float kSaoAngle = 7.3145906e-10f;  // pi / 2^32, a random 32-bit number to an angle
@@ -66,14 +61,13 @@ namespace RenderGraph::Engine::ImageSpace
 			constexpr float kSsrCompositeScale = 0.8f;
 			constexpr float kWaterMoveScale = 0.025f;
 
-			/** @brief The reflections pass's and RenderSSAO's settings: the snapshot's. */
 			WorldSettings WorldSettingsNow()
 			{
 				const auto* block = NativeBlock();
 				return block ? block->world : WorldSettings{};
 			}
 
-			/** @brief A step of the RenderWorld scopes: explicit rows (the setters copy their struct as rows), zero. */
+			/** @brief Zero rows, by register. */
 			NativeStep WorldStep(WorldScope a_scope, Effects::ImageSpaceEffectEnum a_effect, std::uint16_t a_variant, std::uint32_t a_rows)
 			{
 				NativeStep step{ .key = { a_scope, a_effect, a_variant }, .effect = EffectIndex(a_effect) };
@@ -82,8 +76,7 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief A compute shader's grid size, from its first macro as the engine's blur reads it (AE 107209: the shader's vfunc 0x68,
-			* GRIDSIZE_X or GRIDSIZE_Y). Read once per shader.
+			* @brief GRIDSIZE_X or GRIDSIZE_Y from the shader's first macro (vfunc 0x68), as the engine's blur reads it (AE 107209). Kept per shader.
 			*/
 			std::uint32_t GridSize(std::uintptr_t a_shader, std::string_view a_name)
 			{
@@ -98,7 +91,6 @@ namespace RenderGraph::Engine::ImageSpace
 				return s_sizes[a_shader] = static_cast<std::uint32_t>(std::atoi(macro[1]));
 			}
 
-			/** @brief The reflections pass's inputs. */
 			struct ReflectionInputs
 			{
 				std::uint16_t normals = 0;  // the normals parity (AE 107177)
@@ -109,7 +101,7 @@ namespace RenderGraph::Engine::ImageSpace
 				std::uint32_t gridX = 0, gridY = 0;
 			};
 
-			/** @brief Render owner, at the reflections pass's hook, after the camera data is set. */
+			/** @brief Render owner, after the camera data is set. */
 			ReflectionInputs ReadReflections()
 			{
 				const auto s = WorldSettingsNow();
@@ -120,10 +112,8 @@ namespace RenderGraph::Engine::ImageSpace
 				in.blur = s.ssrBlur;
 				const float radius = s.ssrRay[0];
 				in.ray = { radius, s.ssrRay[1], s.ssrRay[2], 1.0f / radius };
-				// The ray march's row 1: the camera data's view matrix (+0x30, row vectors) applied to the point (AE 107239): the
-				// drawn camera's view (the snapshot's camera placed by the presentation blend and turned by late look), built the same way as
-				// SetCameraData's. The ray march takes this row as the water's up direction in view space and reads depth and projection from
-				// the same drawn camera's frame block, so the snapshot's own view would tilt every reflection by late look's pitch.
+				// The ray march takes row 1 as the water's up direction in view space (AE 107239). It reads depth and projection with the drawn
+				// camera, so the snapshot's own view would tilt every reflection by late look's pitch.
 				const std::array<float, 16> view = Snapshot::FrameCamera::View().view;
 				for (std::uint32_t c = 0; c < 3; ++c)
 					in.point[c] = kSsrPoint[1] * view[4 + c] + kSsrPoint[0] * view[c] + kSsrPoint[2] * view[8 + c] + view[12 + c];
@@ -136,8 +126,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief The reflections pass's steps (AE 107146, its ray march AE 107239 and blur AE 107207): the mask downsample at divider 2
-			* or 3, the ray march into kSSR_RAW, and the blur into kSSR_BLURRED0 and kSSR.
+			* @brief AE 107146, its ray march AE 107239 and blur AE 107207: the mask downsample at divider 2 or 3, the ray march into kSSR_RAW, and
+			* the blur into kSSR_BLURRED0 and kSSR.
 			*/
 			std::vector<NativeStep> ReflectionSteps(const ReflectionInputs& a_in)
 			{
@@ -169,35 +159,33 @@ namespace RenderGraph::Engine::ImageSpace
 				return steps;
 			}
 
-			/** @brief RenderSSAO's inputs. The camera is the current one, as the engine reads it. */
 			struct SsaoInputs
 			{
 				float nearZ = 0, farZ = 0, frustumX = 1, frustumY = 1;  // frustumX = 2 / (right - left), frustumY = 2 / (top - bottom)
 				std::uint32_t width = 0, height = 0;                    // kMAIN
-				std::uint32_t levels = 0, engineLevels = 0;             // the levels the world draws (WorldSaoLevels), and the engine's count
-				std::uint32_t cameraWidth = 0, cameraHeight = 0;        // kSAO_CAMERAZ's, which native may scale up (NativeCameraZExtent)
+				std::uint32_t levels = 0, engineLevels = 0;             // WorldSaoLevels, and the engine's count
+				std::uint32_t cameraWidth = 0, cameraHeight = 0;        // kSAO_CAMERAZ's, which CS may scale up (NativeCameraZExtent)
 				bool contrastOn = false, half = false, temporal = false;
 				float power = 0, bias = 0, radius = 0, row3x = 0, row3z = 0, contrast = 0, cameraZw = 0;
 				float angle = 0;
-				std::uint16_t normals = 0, history = 0;  // the normals parity; the history CS writes (its frame parity)
+				std::uint16_t normals = 0, history = 0;  // the normals parity; the history CS writes
 				bool draws = true, focus = false;        // as WorldFields' saoDraws and saoFocus
 			};
 
-			/** @brief The random angle RenderSSAO draws each first call. CS's own generator: only the distribution is the engine's. */
+			/** @brief A new one each first call. Only the distribution is the engine's. */
 			float SsaoAngle()
 			{
 				static std::mt19937 s_random{ 5489u };
 				return static_cast<float>(s_random()) * kSaoAngle;
 			}
 
-			/** @brief The current camera's frustum and position, as RenderSSAO reads them. */
 			struct CameraValues
 			{
 				RE::NiFrustum frustum{};
 				std::array<float, 3> position{};
 			};
 
-			/** @brief The current camera at RenderSSAO's calls: the drawn camera, whose eye and frustum the depth was drawn with. */
+			/** @brief The drawn camera, whose eye and frustum the depth was drawn with. */
 			CameraValues CurrentCamera()
 			{
 				const auto& view = Snapshot::FrameCamera::View();
@@ -215,7 +203,6 @@ namespace RenderGraph::Engine::ImageSpace
 				in.frustumX += in.frustumX;
 				in.frustumY = 1.0f / (camera.frustum.fTop - camera.frustum.fBottom);
 				in.frustumY += in.frustumY;
-				// The adopted shapes: the world's targets and the camera depth follow the render size.
 				const auto shapes = Frame::Vars::Adopted(Frame::Vars::EngineTargetShapes());
 				const auto& main = shapes.colours[RE::RENDER_TARGET::kMAIN];
 				const auto& cameraDepth = shapes.colours[RE::RENDER_TARGET::kSAO_CAMERAZ];
@@ -244,7 +231,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return in;
 			}
 
-			/** @brief The focus distance alone: the values the camera Z and its levels would be drawn with, for FocusDepthCS.hlsl. */
+			/** @brief The focus distance alone, for FocusDepthCS.hlsl. */
 			NativeStep FocusStep(const SsaoInputs& a_in)
 			{
 				auto step = WorldStep(WorldScope::Ssao, kFocusDepthEffect, 0, 3);
@@ -261,9 +248,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief RenderSSAO's first call (AE 107245): camera Z, its minify levels (the first level at most 16 high in the contrast form),
-			* the raw AO into CS's history of this frame's parity, and its blur into CS's kSAO.
-			* Only what this frame reads is drawn: with SAO off, the depth of field's focus distance, or nothing.
+			* @brief RenderSSAO's first call (AE 107245): camera Z, its minify levels (the first at most 16 high in the contrast form), the raw AO
+			* into this parity's history, and its blur into kSAO. Only what this frame reads is drawn: with SAO off, the focus distance or nothing.
 			*/
 			std::vector<NativeStep> SsaoSteps(const SsaoInputs& a_in)
 			{
@@ -315,20 +301,18 @@ namespace RenderGraph::Engine::ImageSpace
 				return steps;
 			}
 
-			/** @brief RenderSSAO's second call's inputs. */
 			struct CompositeInputs
 			{
 				std::uint8_t form = 2;  // 0 SAO, 1 SAO and fog, 2 fog
 				std::uint16_t normals = 0;
 				bool blur = false;
-				NativeSteps::Rows rows;  // the eleven rows every form shares
+				NativeSteps::Rows rows;  // every form shares them
 			};
 
 			CompositeInputs ReadComposite()
 			{
 				const auto s = WorldSettingsNow();
 				CompositeInputs in;
-				// The portal fog is the snapshot's (WorldSettingsNow).
 				const bool sao = SaoDraws(s);
 				const bool fogged = s.portalFog && s.saoFog;
 				const auto& fog = s.portalFogValues;
@@ -379,7 +363,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return in;
 			}
 
-			/** @brief RenderSSAO's second call: the composite of its form into kMAIN. Only called where it draws (WorldCompositeDraws). */
+			/** @brief Only called where WorldCompositeDraws holds. */
 			NativeStep CompositeStep(const CompositeInputs& a_in)
 			{
 				using E = Effects;
@@ -391,8 +375,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief The water blend's row (AE 107285): the current camera's near and far, the menu flag, and how far the eye moved. The far
-			* plane here is the one the render half set for the water (not the snapshot camera's), so the camera stays a render read.
+			* @brief The row (AE 107285): the camera's near and far, the menu flag, and how far the eye moved. The far plane is the one the render
+			* half set for the water, not the snapshot camera's.
 			*/
 			NativeStep WaterBlendStep()
 			{
@@ -406,22 +390,22 @@ namespace RenderGraph::Engine::ImageSpace
 				const float moved = (std::max)(1.0f - std::sqrt(dy * dy + dx * dx + dz * dz) * kWaterMoveScale, 0.0f);
 				const auto* block = NativeBlock();
 				const bool menu = block && block->inputs.menu;
-				// The history alternates every render, as TAA's and SAO's: the motion vectors go back one render, so the blend must read what
-				// the last render wrote. The snapshot's frame counter stands still while a snapshot repeats.
+				// The history alternates every render, as the motion vectors go back one render. The snapshot's frame counter stands still while a
+				// snapshot repeats.
 				const auto history = Frame::Driver::Current().parity;
 				auto step = WorldStep(WorldScope::WaterBlend, Effects::ISWaterBlend, Variant::WaterBlend(history, EngineNormalsParity()), 1);
 				SetId(step.rows, 0, nearPlane, farPlane, menu ? 1.0f : 0.0f, moved);
 				return step;
 			}
 
-			/** @brief Clears one of the water blend's histories to zero, before the blend: zero coverage is no history. */
+			/** @brief Zero coverage is no history. */
 			void ClearWaterHistory(RE::RENDER_TARGET a_target)
 			{
 				constexpr float kZero[4]{};
 				Native::Access::MustTake(Skeleton::ClearColour(a_target, kZero), "the water blend history's clear");
 			}
 
-			/** @brief Takes the water blend effect's clear request (ImageSpaceManager +0x200, +0x0C): whether it asks for its histories' clear. */
+			/** @brief Takes the clear request (ImageSpaceManager +0x200, +0x0C). */
 			bool TakeWaterClear()
 			{
 				const auto base = ManagerBase();
@@ -508,7 +492,7 @@ namespace RenderGraph::Engine::ImageSpace
 			s.sparkleColour = { *w.sparkleColour[0], *w.sparkleColour[1], *w.sparkleColour[2] };
 			s.ssrCompositeA = *w.ssrCompositeA;
 			s.ssrCompositeB = *w.ssrCompositeB;
-			// The sun's direction: its shadow light's world rotation, first column, normalised (zero when shorter than kSunLength).
+			// The first column of the shadow light's world rotation, zero when shorter than kSunLength.
 			const auto shadowSceneNode = *w.shaderState;  // State::shadowSceneNode[0]
 			if (const auto sun = Field<std::uintptr_t>(shadowSceneNode, 0x210)) {
 				const auto light = Field<std::uintptr_t>(sun, 0x48);
@@ -545,9 +529,8 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/**
-		* @brief Whether the engine cleared its adaptation since the last call (AE 107184: the race, mist and map menus and a console
-		* command). The clear only empties the engine's adapted target, and only while it holds one. Nothing else sets the target, as CS
-		* draws the HDR effect, so this gives it one again. Which one does not matter: no reader uses it. Game thread.
+		* @brief Game thread. Whether the engine cleared its adaptation (AE 107184: the race, mist and map menus and a console command). The clear
+		* only empties the engine's adapted target while it holds one, so this gives it one again. Which one does not matter, as nothing reads it.
 		*/
 		bool TakeAdaptationClear()
 		{
@@ -665,8 +648,7 @@ namespace RenderGraph::Engine::ImageSpace
 			ZoneScopedN("CS.PostNative.Reflections");
 			if (!WorldSettingsNow().ssrOn)
 				return;
-			// No render state is written back here or in the passes below: nothing after them reads the camera data or targets a pass leaves
-			// (the driver leaves the resolve functions' end state itself).
+			// No render state is written back here or below: nothing later reads the camera data or targets that the engine's passes leave.
 			StageScope(ReflectionSteps(ReadReflections()));
 		}
 
@@ -684,7 +666,7 @@ namespace RenderGraph::Engine::ImageSpace
 			ZoneScopedN("CS.PostNative.WaterBlend");
 			if (!WorldSettingsNow().waterBlend)
 				return;
-			// As WaterBlendStep's histories: odd parity writes kWATER_2 and reads kWATER_1.
+			// Odd parity writes kWATER_2 and reads kWATER_1, as WaterBlendStep.
 			const bool odd = Frame::Driver::Current().parity != 0;
 			const auto output = odd ? RE::RENDER_TARGET::kWATER_2 : RE::RENDER_TARGET::kWATER_1;
 			const auto previous = odd ? RE::RENDER_TARGET::kWATER_1 : RE::RENDER_TARGET::kWATER_2;
@@ -695,7 +677,7 @@ namespace RenderGraph::Engine::ImageSpace
 			auto& history = R().waterHistory;
 			// The blend discards the pixels without water, which would keep older water for the next render to blend with.
 			ClearWaterHistory(output);
-			// The game's request clears kRAW_WATER too, but here that holds the water this frame just drew, the blend's source.
+			// The game's request clears kRAW_WATER too, but that already holds the water this frame drew.
 			if (!history.Valid(key))
 				ClearWaterHistory(previous);
 			StageScope({ WaterBlendStep() });

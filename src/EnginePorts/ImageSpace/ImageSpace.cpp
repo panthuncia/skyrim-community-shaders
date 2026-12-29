@@ -1,4 +1,3 @@
-// ImageSpace's entry points (ImageSpace.h).
 
 #include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
@@ -56,7 +55,6 @@ namespace RenderGraph::Engine::ImageSpace
 		if (std::error_code error; !std::filesystem::exists(std::filesystem::path(RenderGraphRuntime::kShaderDirectory) / "Common/OrgEngineConstants.hlsli", error))
 			RenderGraph::Fatal("ImageSpace", "Data/Shaders has no Common/OrgEngineConstants.hlsli. The installed shaders are incomplete: reinstall Community Shaders");
 		state.heldSources.Clear();
-		// Every ImageSpace draw is a CS stage step, so every stage with ImageSpace steps must run.
 		const auto epochs = FrameAnchors::SegmentEpochs();
 		const auto runs = [&](Frame::SegmentId a_stage) {
 			return std::ranges::find(epochs, RenderGraphRuntime::EpochOf(RenderGraphRuntime::StageSegment(static_cast<std::uint32_t>(a_stage)))) != epochs.end();
@@ -75,14 +73,12 @@ namespace RenderGraph::Engine::ImageSpace
 		// Before the declarations, which read it.
 		RaiseShape("ImageSpace::Setup");
 		logger::info("[ORG] ImageSpace: on; every covered effect; every ImageSpace draw is a CS step's pass");
-		// Make the flow map now if the engine has not, so the flow copies' pass can name it at registration.
-		// Unified Water puts its own flow map in the slot at DataLoaded. No pass writes that one, so it is never published and the
-		// water draws read it by its view, as any file texture. It can fail to get one, and publishing ends with the first graph
-		// build, so this map is made for it too: with the slot empty the engine would make one that no graph knows.
+		// Unified Water puts its own flow map in the slot at DataLoaded, but it can fail to get one, and publishing ends with the first graph build.
+		// So this map is always made: with the slot empty the engine would make one that no graph knows.
 		MakeFlowMap();
 		PublishFlowMap();
 		RaiseShape("ImageSpace::Setup, the flow map");
-		// The first revision registers the clients the engine is ready for, so the build is ready for the main menu.
+		// So the build is ready for the main menu.
 		DeclareSteps();
 	}
 
@@ -94,10 +90,11 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		}
 		if (a_begin) {
-			// Earlier draws belong to the stage's earlier steps, so their batch runs first.
+			// Earlier draws belong to earlier steps, so their batch runs first.
 			if (Usable())
 				Flush();
-			// A frozen world's capture frame runs the chain into kMENUBG. CS's chain still ends in the final target, and its last pass copies it there.
+			// In a frozen world's capture frame the engine's target is kMENUBG. CS's chain still ends in the final target, and its last pass copies
+			// that.
 			const auto& frame = Frame::Driver::Current();
 			chain.captureFrame = frame.kind == Frame::Kind::FrozenWorld && frame.capture && a_final == RE::RENDER_TARGET::kMENUBG;
 			chain.scratchWritten = false;
@@ -116,14 +113,12 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void OnFrameBegin()
 	{
-		// After the revision's adoption, so a change is a later revision's.
 		NativePost::RenderScreenshots();
 		if (!Usable())
 			return;
 		NoteWorldBegin();
 		NativePost::ReadA();
-		// The engine makes its ImageSpace manager, effects and blend states after CS's setup, with no hook of ours. Until it has,
-		// each Begin raises the shape. Then the hooks raise what changes.
+		// The engine makes its manager, effects and blend states after CS's setup, with no hook of ours.
 		auto& state = IS();
 		if (!state.shapeMade) {
 			RaiseShape("ImageSpace at Begin, until the engine has made its ImageSpace");
@@ -138,8 +133,8 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void OnTargetsResized()
 	{
-		// The hooks raise the shape only when RenderSSAO or the HDR effect next runs, after the revision with the new targets started.
-		// A build of that revision would pair the new kSAO_CAMERAZ with the old level count and name a mip it no longer has.
+		// The hooks would raise the shape only after the revision with the new targets started. Its build would pair the new kSAO_CAMERAZ with the
+		// old level count and name a mip that is gone.
 		if (Usable())
 			RaiseShape("ImageSpace: the engine's targets were resized");
 	}
@@ -208,7 +203,7 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto& chain = Chain();
 		if (!IS().on || !chain.group.Registered() || !chain.inEndOfFrame)
 			return false;
-		// The final target of the build the frame runs, not of the newest one.
+		// From the build the frame runs, not the newest one.
 		const auto held = chain.group.Held(1);
 		if (!held)
 			return false;
@@ -225,7 +220,7 @@ namespace RenderGraph::Engine::ImageSpace
 	void WorldPostProcess(std::uint32_t a_target)
 	{
 		CheckOtherPluginsHooksOnce();
-		// VL's render comes first: Main::Draw ran it before RenderPostProcess, whose reads take its activity, colour and targets.
+		// As in Main::Draw, VL's render comes before RenderPostProcess, which reads its results.
 		VolumetricLightingPasses::Get().RenderNative();
 		NativePost::ReadB();
 		NativePost::RunNativeBody(a_target);
@@ -289,12 +284,11 @@ namespace RenderGraph::Engine::ImageSpace
 
 	bool WorldCompositeDraws(const WorldSettings& a_world)
 	{
-		// ISSAOComposite.hlsl's terms. Its snow term is off (CompositeInputs' row 5), and it adds SSR only where the normals target's z is 0
-		// and its w is not: the deferred composite writes both as 0 everywhere, and only the water's mask, with w 0, is drawn after it.
-		// Without SAO and fog the engine only copies.
+		// ISSAOComposite.hlsl's terms, without which it only copies. The snow term is off. SSR is added only where the normals target's z is 0 and
+		// its w is not, which no pixel has: the deferred composite writes both as 0, and the water's mask, drawn after it, has w 0.
 		if (SaoDraws(a_world))
 			return true;
-		// With the fog in Atmosphere and Fog's composite after the water, the shader leaves it out (SharedData::PostWaterComposite).
+		// Atmosphere and Fog's composite after the water takes the fog over (SharedData::PostWaterComposite).
 		return a_world.saoFog && a_world.portalFog && (a_world.sparkleOnly || !globals::features::viewAtmosphere.CompositeEnabled());
 	}
 
@@ -307,7 +301,7 @@ namespace RenderGraph::Engine::ImageSpace
 	const char* BuildTintRows(const void* a_param, TintRows& a_out)
 	{
 		a_out = {};
-		// Not ShaderOf, whose cache the render thread fills.
+		// Not ShaderOf: the render thread fills its cache.
 		const auto* shader = ManagerShader(Effects::ISAlphaBlend);
 		if (!shader)
 			return "the ImageSpace manager has no ISAlphaBlend effect yet";

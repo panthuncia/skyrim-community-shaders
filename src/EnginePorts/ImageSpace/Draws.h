@@ -14,46 +14,40 @@
 
 namespace RenderGraph::Engine::ImageSpace
 {
-	/** @brief The engine blend states the steps use. The engine fills its blend table after Setup. */
+	/** @brief The blend states the steps use. */
 	inline constexpr std::array<std::uint32_t, 5> kShapeBlends{ PackBlend(0, 0, 2, 0), PackBlend(5, 0, 2, 0), PackBlend(1, 0, 2, 0), PackBlend(0, 0, 1, 0),
 		PackBlend(0, 0, 5, 0) };
 
-	/** @brief The water's part of the shape, which the water update sees: the displacement pair, the flow map and the heightmap bound. */
 	void WaterShapeNow(Frame::Vars::ImageSpaceShape& a_shape);
 
 	/**
-	* @brief Render owner. Writes the engine's ImageSpace shape as the EngineImageSpace variable, at an event: Setup, each Begin until
-	* the engine has made its manager, the first sight of an effect object (EffectOf), and a hook that sees its part of the shape
-	* change (the HDR effect, RenderSSAO, the water update). A change registers the step clients again at the next revision.
+	* @brief Render owner. Writes the engine's shape as the EngineImageSpace variable. Called at each event that can change it. A change registers
+	* the step clients again at the next revision.
 	*/
 	void RaiseShape(std::string_view a_writer);
 
-	/** @brief Whether the snapshot's frame has TAA's water form on, which the console can change at any time. */
+	/** @brief bTAAWater, which the console can change at any time. */
 	bool TaaWaterNow();
 
-	/** @brief Whether the snapshot's frame has the SAO on (ImageSpaceShape::sao). Frames draw it once a revision with it is adopted (SaoDraws). */
+	/** @brief The game's setting. Frames draw SAO once a revision with it is adopted (SaoDraws). */
 	bool SaoWanted();
 
-	/** @brief The shape the hooks last raised. */
 	Frame::Vars::ImageSpaceShape RaisedShape();
 
-	/** @brief Setup. The kept textures and every step client, declared on their variables. A missing engine target is fatal. */
+	/** @brief Setup. A missing engine target is fatal. */
 	void DeclareSteps();
 
-	/** @brief An ImageSpace draw with no CS pass. Fatal in development builds, logged once in release. Draws nothing. */
+	/** @brief Reports an ImageSpace draw with no CS pass: fatal in development builds, logged once in release. */
 	void NoPassDraw(const RE::BSImagespaceShader* a_shader, bool a_compute, std::string_view a_why);
 
 	std::string_view Ineligible(const void* a_geometry, bool a_geometryEffect);
 
-	/**
-	* @brief Passes are ordered by their place in the scope, and the batch runs at its end at the latest. Nested scopes join the outer one. With
-	* a_keepOpen the end leaves the batch for the next flush.
-	*/
+	/** @brief The batch runs when the outermost scope ends, or with a_keepOpen at the next flush. */
 	void EnterScope(bool a_keepOpen = false);
 
 	void LeaveScope();
 
-	/** @brief Runs a_call with a_shader's effect as the current one. A reason in a_ineligible refuses its step. */
+	/** @brief Runs a_call with a_shader's effect as the current one. a_ineligible says why it can have no step. */
 	template <class Call>
 	void WithEffect(const RE::BSImagespaceShader* a_shader, std::string_view a_ineligible, Call&& a_call)
 	{
@@ -70,9 +64,6 @@ namespace RenderGraph::Engine::ImageSpace
 		state.current = previous;
 	}
 
-	/**
-	* @brief The current effect's Render as a CS step: its rows from the param, with no engine state applied. An effect that cannot be built
-	* is an error naming it and draws nothing.
-	*/
+	/** @brief The current effect's Render as a CS step, its rows from the param. An effect with no step is an error and draws nothing. */
 	void RenderStep(const RE::BSImagespaceShader* a_shader, const void* a_param);
 }

@@ -1,5 +1,4 @@
-// How an engine ImageSpace draw or dispatch reaches a step: the effect scopes the hooks open, the shape the steps register for, and
-// each draw's step.
+// The effect scopes the hooks open, the shape the steps register for, and the step an engine draw becomes.
 
 #include "EnginePorts/ImageSpace/Draws.h"
 #include "EnginePorts/Constants/EngineConstants.h"
@@ -31,11 +30,10 @@ namespace RenderGraph::Engine::ImageSpace
 {
 	namespace
 	{
-		/** @brief The engine's ImageSpace shape now. Render owner. */
 		Frame::Vars::ImageSpaceShape EngineShapeNow()
 		{
 			Frame::Vars::ImageSpaceShape shape;
-			// The manager makes some effects after the first lookups, and each one it makes can take its pass. None: it is not made yet.
+			// The manager makes some effects late, and each one makes a pass possible. None means it is not made yet.
 			for (std::size_t i = 0; i < kEffects.size(); ++i)
 				shape.effects += ShaderOf(i) ? 1u : 0u;
 			if (!shape.effects)
@@ -45,7 +43,6 @@ namespace RenderGraph::Engine::ImageSpace
 			shape.taaWater = TaaWaterNow();
 			shape.sao = SaoWanted();
 			WaterShapeNow(shape);
-			// A pass needs its blend state when its build makes it.
 			for (const auto blend : kShapeBlends) {
 				D3D11_BLEND_DESC desc{};
 				shape.states += BlendDescOf(blend, desc) ? 1u : 0u;
@@ -53,7 +50,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return shape;
 		}
 
-		/** @brief Why no step can take the current effect's Render, or null when a menu step can. */
 		const char* NoStepNow()
 		{
 			const auto& current = *IS().current;
@@ -62,7 +58,7 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!current.refusal.empty())
 				return current.refusal.data();
 			const auto& info = kEffects[current.effect];
-			// The menu composites' loaded-texture effect has a step, which finds its textures itself.
+			// ISAlphaBlend's step finds its textures itself.
 			if (info.id != Effects::ISAlphaBlend && (info.geometry || info.latched || info.vertexStage))
 				return "a geometry or loaded-texture effect without a step";
 			if (MenuStepNow(current.effect))
@@ -71,9 +67,8 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/**
-		* @brief The shadow state base Render (AE 107732) leaves behind, without its draw: the effect's output (its first texture,
-		* ImageSpaceEffect +0x48 -> ImageSpaceTexture +0x8) as render target 0 (77456), the other targets and the depth target unbound.
-		* Later engine and CS code reads the current target (the Scaleform displays, the end-of-frame copies), so a native step keeps it.
+		* @brief The render targets that base Render (AE 107732) leaves in the shadow state: the effect's first texture (ImageSpaceEffect +0x48 ->
+		* ImageSpaceTexture +0x8), and nothing else bound. The Scaleform displays and the end-of-frame copies read them later.
 		*/
 		void KeepRenderTargets(const RE::BSImagespaceShader* a_shader)
 		{
@@ -106,14 +101,14 @@ namespace RenderGraph::Engine::ImageSpace
 
 	bool TaaWaterNow()
 	{
-		// Frames whose snapshot has no ImageSpace inputs keep the last raised value.
+		// Without inputs in the snapshot the last raised value stays.
 		const auto* inputs = SnapshotInputs();
 		return inputs && inputs->read ? inputs->taaWater : RaisedShape().taaWater;
 	}
 
 	bool SaoWanted()
 	{
-		// Frames whose snapshot has no world settings, such as a loading screen's, keep the last raised value.
+		// Without world settings, as on a loading screen, the last raised value stays.
 		const auto* world = SnapshotWorld();
 		return world ? world->saoOn : RaisedShape().sao;
 	}
@@ -128,7 +123,7 @@ namespace RenderGraph::Engine::ImageSpace
 			"heightmap steps {}, TAA water {}, SAO on {}",
 			a_writer, shape.luminanceLevels, shape.saoLevels, shape.displacementSize, shape.flowCopySize, shape.effects, shape.states, shape.heightmapSteps,
 			shape.taaWater, shape.sao);
-		// The composites' programs build from the first shape with their effects, not from their first revision.
+		// So the composites' programs build before their first revision.
 		WantMenuPrograms(shape);
 	}
 
@@ -169,11 +164,10 @@ namespace RenderGraph::Engine::ImageSpace
 		auto* manager = CS_ENGINE_READ(ImageSpace, RecordTime, RE::ImageSpaceManager::GetSingleton());
 		if (!manager)
 			return "no ImageSpaceManager";
-		// When +0x58 is set, RenderEffect draws the dynamic-resolution quad at +0x50 instead of +0x48 (SE 99027, AE 105676).
-		// VR's layout differs.
+		// RenderEffect draws the quad at +0x48, or the dynamic resolution one at +0x50 when +0x58 is set (SE 99027, AE 105676).
 		if (a_geometryEffect)
 			return {};
-		// The quad itself is refused, not the manager's flag. The upsample draws the full quad while the flag is set and is taken.
+		// Checks the quad, not the flag: the upsample draws the full quad while the flag is set.
 		const auto* base = reinterpret_cast<const std::byte*>(manager);
 		const auto* full = *reinterpret_cast<void* const*>(base + 0x48);
 		const auto* dynamic = *reinterpret_cast<void* const*>(base + 0x50);
@@ -199,8 +193,7 @@ namespace RenderGraph::Engine::ImageSpace
 		auto& state = IS();
 		if (state.scopeDepth == 0)
 			return;
-		// A lens flare scope leaves its batch for the next flush, so the frame's sprites run in one pass. The composites' scope,
-		// the next one, runs it. So does any engine draw CS does not take.
+		// A lens flare scope leaves its batch open, so the frame's sprites run in one pass. The composites' scope runs it.
 		if (--state.scopeDepth == 0 && FrameAnchors::IsRenderOwner() && !state.keepOpen)
 			Flush();
 	}
@@ -212,7 +205,6 @@ namespace RenderGraph::Engine::ImageSpace
 		native.rowsAt = {};
 		KeepRenderTargets(a_shader);
 		const auto effect = IS().current->effect;
-		// The engine's draw would rasterize nothing.
 		if (IS().current->covered && kEffects[effect].rastersNothing)
 			return;
 		const char* why = NoStepNow();
@@ -222,8 +214,7 @@ namespace RenderGraph::Engine::ImageSpace
 			NoPassDraw(a_shader, false, why);
 			return;
 		}
-		// Base Render (AE 107732) runs the shader's PreRender before its draw and PostRender after; an effect's own work can
-		// live there (nested steps take their own draws in the engine's order).
+		// As base Render (AE 107732) does around its draw. An effect's own work can live there.
 		auto* shader = const_cast<RE::BSImagespaceShader*>(a_shader);
 		shader->PreRender();
 		{

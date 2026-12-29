@@ -1,4 +1,4 @@
-// The engine functions ImageSpace detours, and the check for other plugins' hooks on ImageSpace effects.
+// The ImageSpace detours, and the check for other plugins' hooks on ImageSpace effects.
 
 #include "EnginePorts/ImageSpace/Hooks.h"
 #include "Compat/Compat.h"
@@ -41,10 +41,7 @@ namespace RenderGraph::Engine::ImageSpace
 {
 	namespace
 	{
-		/**
-		* @brief Whether CS can take a draw of a_effect now. Off the render owner, before CS's setup or after the graph's end it can't: that is
-		* an error, and nothing is drawn.
-		*/
+		/** @brief False, with an error, off the render owner, before CS's setup or after the graph's end. */
 		bool CanTake(const RE::BSImagespaceShader* a_effect)
 		{
 			if (Usable())
@@ -78,8 +75,8 @@ namespace RenderGraph::Engine::ImageSpace
 		};
 
 		/**
-		* @brief The explicit-target Render (100951 / 107733). Its this is the BSImagespaceShader itself. CS stands in for every engine function
-		* that calls it, so only a plugin's call reaches it, and there is no step for that.
+		* @brief The explicit-target Render (100951 / 107733), whose this is the BSImagespaceShader itself. Only a plugin's call reaches it, since CS
+		* replaces every engine function that calls it.
 		*/
 		struct ExplicitRender
 		{
@@ -91,10 +88,7 @@ namespace RenderGraph::Engine::ImageSpace
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/**
-		* @brief BSImagespaceShader::DispatchComputeShader (100952 / 107734). CS stands in for every engine function that calls it, so only a
-		* plugin's call reaches it, and there is no step for that.
-		*/
+		/** @brief DispatchComputeShader (100952 / 107734). Reached only by a plugin's call, as ExplicitRender. */
 		struct DispatchComputeShader
 		{
 			static void thunk(RE::BSImagespaceShader* a_shader, std::uint32_t, std::uint32_t, std::uint32_t)
@@ -122,10 +116,7 @@ namespace RenderGraph::Engine::ImageSpace
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/**
-		* @brief RenderEffect's texture form (99029 / 105680): a loaded texture into a target. BookMenu::PreDisplay copies the page
-		* texture into each kBOOK_TEXT target with it; the call is a book page step (MenuSteps.cpp).
-		*/
+		/** @brief RenderEffect's texture form (99029 / 105680). BookMenu::PreDisplay copies the page texture into each kBOOK_TEXT target with it. */
 		struct RenderTextureEffect
 		{
 			static void thunk(void* a_manager, std::uint32_t a_effect, void* a_texture, std::uint64_t a_destination, std::uint64_t a_param)
@@ -161,7 +152,7 @@ namespace RenderGraph::Engine::ImageSpace
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief A function the engine still calls whose call must reach CS's hook, and its first bytes with CS's hook in place. */
+		/** @brief A function whose engine calls must reach CS's hook, and its first bytes with that hook in place. */
 		struct HookedEntry
 		{
 			REL::RelocationID id;
@@ -184,7 +175,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return entries;
 		}
 
-		/** @brief Whether the code at a_address leads out of the game and of Community Shaders. */
 		bool IsOtherPlugins(std::uintptr_t a_address)
 		{
 			const auto target = CodeCheck::FollowJumps(a_address);
@@ -203,7 +193,7 @@ namespace RenderGraph::Engine::ImageSpace
 				a_what);
 		}
 
-		/** @brief The engine functions CS's post chain and world passes stand in for, and the calls inside them that plugins hook. */
+		/** @brief The engine functions CS replaces, and the calls inside them that plugins hook. */
 		void CheckReplacedFunctions()
 		{
 			struct Replaced
@@ -272,7 +262,7 @@ namespace RenderGraph::Engine::ImageSpace
 				check(ShaderOf(i), kEffects[i].effectName);
 		}
 
-		/** @brief Main thread: whether a plugin put its own pixel shader in kEffects[a_effect]. The engine's shaders are CS's handles; one a plugin made is not. */
+		/** @brief Main thread. The engine's shaders are CS's handles; one a plugin made is not. */
 		bool HasPluginShader(const RE::ImageSpaceManager& a_manager, std::size_t a_effect)
 		{
 			const std::uint32_t index = RE::ImageSpaceManager::GetCurrentIndex(kEffects[a_effect].id);
@@ -283,10 +273,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return pixel && pixel->shader && !Tripwire::IsHandle(pixel->shader);
 		}
 
-		/**
-		* @brief Main thread: logs each effect whose pixel shader a plugin has replaced, once. CS draws the effects with its own shaders, so
-		* the plugin's has no effect.
-		*/
+		/** @brief Main thread. Logs once each effect whose pixel shader a plugin replaced. */
 		void CheckReplacedShaders()
 		{
 			CS_ENGINE_READ_MARK(ImageSpace, CapturePoint);
@@ -294,7 +281,7 @@ namespace RenderGraph::Engine::ImageSpace
 			auto* manager = RE::ImageSpaceManager::GetSingleton();
 			if (!manager)
 				return;
-			// The local map is drawn in the look of the mod that replaced its shader. Local Map Upgrade's comes with a message, which may be missing.
+			// The local map follows the mod that replaced its shader. Local Map Upgrade's look comes in a message, which may be missing.
 			const bool followed = !Compat::IsLoaded(Compat::Mod::LocalMapUpgrade) || Compat::LocalMapUpgrade::Heard();
 			for (std::size_t i = 0; i < kEffects.size(); ++i) {
 				if (kEffects[i].own || s_logged[i] || (kEffects[i].id == Effects::ISLocalMap && followed) || !HasPluginShader(*manager, i))
@@ -305,7 +292,7 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 		}
 
-		/** @brief CheckReplacedShaders now and then: a plugin can replace a shader at any time, and only the log depends on it. */
+		/** @brief A plugin can replace a shader at any time. Only the log depends on this check. */
 		void ReplacedShadersTick()
 		{
 			constexpr std::uint32_t kTicks = 600;
@@ -315,9 +302,9 @@ namespace RenderGraph::Engine::ImageSpace
 		}
 
 		/**
-		* @brief Puts CS's hook back where an engine call still has to reach it: the entries other code was laid over, and the Render of the copy
-		* effect, which the engine's menu copies draw with. The engine's own bodies draw through D3D11, which has no device here. So a hook that
-		* calls the function it replaced, or draws by itself, draws nothing, and CS's pass would be missing too.
+		* @brief Puts CS's hook back where an engine call has to reach it: over other hooks on the entries, and in the copy effect's Render, which
+		* the engine's menu copies use. The engine's own bodies draw through D3D11, which has no device here, so a hook that calls them draws
+		* nothing.
 		*/
 		void RestoreHooks()
 		{
@@ -328,7 +315,7 @@ namespace RenderGraph::Engine::ImageSpace
 						CodeCheck::ModuleName(address), entry.what);
 					REL::safe_write(address, entry.code.data(), entry.code.size());
 				}
-				// The detour's copy of the function's first instructions lies in no module. It starts with a jump only when another hook was there.
+				// The detour's trampoline lies in no module. It starts with a jump only when another hook was there first.
 				if (const auto original = entry.original ? entry.original() : 0; original && CodeCheck::FollowJumps(original) != original && IsOtherPlugins(original))
 					logger::warn("[ORG] image effects: {} had hooked {} before Community Shaders, whose hook calls on through it; what that hook leaves out is missing",
 						CodeCheck::ModuleName(original), entry.what);
@@ -420,8 +407,7 @@ namespace RenderGraph::Engine::ImageSpace
 		NativePost::RunSsao(false);
 		if (!WorldCompositeDraws(*world))
 			return;
-		// The copy of kMAIN into kSNOW_SWAP at the render target manager's size (Main::RenderWorld, SE 100424 / AE 107142). The engine's
-		// other choice there, the snow pass, needs bEnableImprovedSnow, which CS keeps off.
+		// The engine's other choice here, the snow pass, needs bEnableImprovedSnow, which CS keeps off.
 		NativePost::StageScope({ NativePost::SnowCopyStep() });
 		NativePost::RunSsao(true);
 	}

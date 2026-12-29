@@ -1,4 +1,3 @@
-// The armed step and what it reads (StepSource.h).
 
 #include "EnginePorts/ImageSpace/StepSource.h"
 #include "EnginePorts/ImageSpace/Core.h"

@@ -1,10 +1,5 @@
-// The native post chain: the HDR effect, the end-of-frame effects, the pre-tonemap composites and RenderWorldPostProcess's body.
-//
-// It reads the game through its snapshot (ImageSpaceFrame), taken at Renderer::Begin (read point A) and at RenderWorldPostProcess's
-// place (read point B), and keeps CS's post state (the parities and the adapted luminance). The engine's containers are not called:
-// CS stages the steps from the snapshot.
-//
-// The globals are SE/AE pairs.
+// The world's post chain and the menus' HDR effect. The game's part comes from the snapshot, read at Renderer::Begin (point A) and at
+// RenderWorldPostProcess's place (point B). Pairs of ids are SE/AE.
 
 #include "EnginePorts/ImageSpace/NativePost.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
@@ -65,7 +60,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		namespace
 		{
-			// Code constants of the engine's formulas (AE's).
+			// The engine's constants.
 			constexpr float kFilmicBias = 0.004f;
 			constexpr float kFilmicA = 6.2f;
 			constexpr float kFilmicB = 0.5f;
@@ -78,23 +73,22 @@ namespace RenderGraph::Engine::ImageSpace
 			constexpr float kAdaptMaxStep = 1.0f / 6.0f;  // the engine's longest update (BSTimer's clamp after a load)
 			constexpr float kBlurCentre = 7.0f;
 			constexpr float kDofNoRange = -1.0e8f;
-			// The depth of field's compute blur shaders' thread groups (ISBlurCS.hlsl's GRIDSIZE_X and GRIDSIZE_Y for 112 and 113).
+			// GRIDSIZE_X and GRIDSIZE_Y of ISBlurCS.hlsl for the depth of field.
 			constexpr std::uint32_t kDofGridX = 480, kDofGridY = 270;
-			constexpr float kGetHitTurn = 0.0017453278f;  // the timer to the double vision's angle (SE: / 3600 * 2 pi)
+			constexpr float kGetHitTurn = 0.0017453278f;  // the double vision's angle from the timer (SE: / 3600 * 2 pi)
 			constexpr float kGetHitRadius = 2.0f;         // get hit's blurs take radius 2's weights
 			constexpr float kWorldMapTexel = 0.5f;        // the world map's texel row scale
 
-			/** @brief The full-screen blur's reset camera values (AE 388561): Main::RenderWorld stores them when there is no world camera. */
+			/** @brief Main::RenderWorld's values (AE 388561) without a world camera. */
 			constexpr float kBlurCameraReset = 1.0f;
 
-			/** @brief The effect in the manager's slot a_slot, or 0. */
 			std::uintptr_t EffectAt(std::uint32_t a_slot)
 			{
 				auto* manager = RE::ImageSpaceManager::GetSingleton();
 				return manager && a_slot < manager->effects.free_idx() ? reinterpret_cast<std::uintptr_t>(manager->effects[static_cast<std::uint16_t>(a_slot)]) : 0;
 			}
 
-			/** @brief The render frame's drawn camera. A world frame without one is fatal. */
+			/** @brief A world frame without a camera is fatal. */
 			const Snapshot::CameraView& MainCamera()
 			{
 				const auto& drawn = Snapshot::FrameCamera::View();
@@ -129,7 +123,7 @@ namespace RenderGraph::Engine::ImageSpace
 				r.blurRotation = rotation;
 			}
 
-			/** @brief Where a param effect's constant ids land in PS b2 (the shader's table), as NativeSteps::BuildRows places them. */
+			/** @brief Where a param effect's constant ids land in PS b2. */
 			struct RowTable
 			{
 				bool made = false;
@@ -137,7 +131,7 @@ namespace RenderGraph::Engine::ImageSpace
 				std::array<std::uint8_t, 64> offsets{};
 			};
 
-			/** @brief Taken from the effect's shader on first use. A shader with explicit rows (+0x1A0) has none. */
+			/** @brief Read from the shader on first use. A shader with explicit rows (+0x1A0) has none. */
 			const RowTable& TableOf(std::size_t a_effect)
 			{
 				static std::array<RowTable, kEffects.size()> tables{};
@@ -162,8 +156,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief The sample taps the HDR effects' constructors write once and the shaders read: ISHDRDownSample4's four (ids a_first on,
-			* +-1 texel, weight 1/4) and ISHDRDownSample16's sixteen (a 4x4 grid at +-0.5 and +-1.5 texels, weight 1/16).
+			* @brief The taps that the HDR effects' constructors write: ISHDRDownSample4's four (+-1 texel, weight 1/4) or ISHDRDownSample16's 4x4
+			* grid (+-0.5 and +-1.5 texels, weight 1/16).
 			*/
 			void SetTaps(NativeSteps::Rows& a_rows, std::uint32_t a_first, bool a_sixteen)
 			{
@@ -177,7 +171,7 @@ namespace RenderGraph::Engine::ImageSpace
 					SetId(a_rows, a_first + t, static_cast<float>(t % 4) - 1.5f, static_cast<float>(t / 4) - 1.5f, 0.0625f);
 			}
 
-			/** @brief The bloom blur's tap table for radius a_radius (7 is the most): 15 float4 rows, x the offset in texels, z the weight. */
+			/** @brief 15 rows: x the offset in texels, z the weight. */
 			std::array<std::array<float, 4>, 15> BlurTaps(std::int32_t a_radius, float a_fraction, bool a_vertical, float a_texel)
 			{
 				// ImageSpaceEffectBlur::UpdateParams (AE 108558): each tap's weight interpolates between the tables of radius - 1 and radius.
@@ -196,7 +190,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return taps;
 			}
 
-			/** @brief The HDR effect's tonemap rows and the adaptation's rate row (ImageSpaceEffectHDR::UpdateParams, AE 107185). */
+			/** @brief ImageSpaceEffectHDR::UpdateParams, AE 107185. */
 			void HdrParams(const ImageSpaceFrame& a_f, NativeSteps::Rows& a_tonemap, bool a_fade, NativeSteps::Rows* a_adapt)
 			{
 				if (a_fade)
@@ -215,9 +209,8 @@ namespace RenderGraph::Engine::ImageSpace
 				SetId(a_tonemap, 3, a_f.base.tint.color.red, a_f.base.tint.color.green, a_f.base.tint.color.blue, a_f.base.tint.amount);
 				if (!a_adapt)
 					return;
-				// The engine adapts once a frame by that frame's time (shader timer 1), or by fConstHDRAdaptTimerForMenu while a menu pauses
-				// the game. Native's render thread renders a snapshot more than once: each render adapts by its own wall time, so the eye
-				// adapts in the same seconds however often the snapshot renders.
+				// The engine adapts by the frame's time (shader timer 1), or by fConstHDRAdaptTimerForMenu while a menu pauses the game. The render
+				// thread can draw a snapshot more than once, so each render adapts by its own wall time.
 				const float frameTime = Native::RenderThread::Running() ? (std::min)(Snapshot::Render().delta, kAdaptMaxStep) : a_f.frameTime;
 				const float dt = (a_f.menu ? a_f.menuTimer : frameTime) * kAdaptFrames;
 				const float speed = a_f.adaptSpeed * a_f.base.hdr.eyeAdaptSpeed;
@@ -227,10 +220,7 @@ namespace RenderGraph::Engine::ImageSpace
 				SetId(*a_adapt, 2, 0.0f, 0.0f, 1.0f - plain, 1.0f - strong);
 			}
 
-			/**
-			* @brief The HDR effect's steps (ImageSpaceEffectHDR::Render, AE 107183): the adaptation reset, the downsample, the
-			* luminance levels, the last level or its light adaptation, the bloom of the frame's radius and the tonemap. Advances a_state.
-			*/
+			/** @brief ImageSpaceEffectHDR::Render, AE 107183. Advances a_state. */
 			std::vector<NativeStep> HdrSteps(const HdrPlace& a_place, const ImageSpaceFrame& a_f, PostState& a_state, std::uint32_t a_levels)
 			{
 				ZoneScopedN("CS.PostNative.HdrSteps");
@@ -259,7 +249,6 @@ namespace RenderGraph::Engine::ImageSpace
 					steps.push_back(std::move(down));
 				}
 				const std::int32_t least = a_f.stopAt2 && !a_f.adaptOff ? 2 : 1;
-				// The levels start at the downsample's output.
 				const auto [firstWidth, firstHeight] = OutputExtent(steps.back().key);
 				std::int32_t width = static_cast<std::int32_t>(firstWidth), height = static_cast<std::int32_t>(firstHeight);
 				std::uint32_t level = 0;
@@ -293,8 +282,7 @@ namespace RenderGraph::Engine::ImageSpace
 					steps.push_back(std::move(adapt));
 				}
 				a_state.adapted = level > 0;
-				// The bloom: the blur effect of the radius index, its bright pass then its blur (ImageSpaceEffectBlur::UpdateParams). Post
-				// Processing's bloom replaces it.
+				// The bloom (ImageSpaceEffectBlur::UpdateParams). Post Processing's own replaces it.
 				if (!(globals::features::postProcessing.loaded && PostProcessing::SkipsVanillaBloom())) {
 					const auto r = static_cast<std::uint32_t>(std::clamp(static_cast<std::int32_t>(a_f.base.hdr.bloomBlurRadius) - 1, 0, 6));
 					const float threshold = a_f.bloomBoost + a_f.base.hdr.bloomThreshold;
@@ -305,7 +293,7 @@ namespace RenderGraph::Engine::ImageSpace
 					}();
 					auto bright = hdrStep(kBrightPasses[r], static_cast<std::uint32_t>(a_state.lumParity));
 					auto blur = hdrStep(kBloomBlurs[r], 0);
-					// The bright pass writes the swap texture the blur reads. Both blur by its texel.
+					// Both blur by the texel of the blur's input.
 					const auto [w, h] = InputExtent(blur.key, 0);
 					const auto vertical = BlurTaps(radius, fraction, true, 1.0f / h);
 					const auto horizontal = BlurTaps(radius, fraction, false, 1.0f / w);
@@ -334,8 +322,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief ISTemporalAA's six rows (AE 107276) for an output of a_output's size. a_reset goes in the one value the engine always leaves
-			* zero: CS's shader then writes the frame as it is and starts the history from it.
+			* @brief ISTemporalAA's six rows (AE 107276). a_reset goes in the one value the engine leaves zero: CS's shader then starts the history
+			* from this frame.
 			*/
 			NativeSteps::Rows TaaRows(const ImageSpaceFrame& a_f, const Extent& a_output, bool a_reset)
 			{
@@ -358,10 +346,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return rows;
 			}
 
-			/**
-			* @brief The end-of-frame routing, as RenderEndOfFrameEffects (AE 105674) picks its targets: the pre-tonemap slots, the HDR effect's
-			* source and output and the post-tonemap (usesLDR) slots.
-			*/
+			/** @brief The targets RenderEndOfFrameEffects (AE 105674) picks. */
 			struct EofRoute
 			{
 				std::vector<std::uint32_t> pre, ldr;  // the slots drawn before and after the tonemap, in order
@@ -390,7 +375,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return route;
 			}
 
-			/** @brief The end-of-frame steps after the HDR effect (or its copy): TAA and the screenshot copy. */
+			/** @brief TAA and the screenshot copy. */
 			std::vector<NativeStep> EofTailSteps(const ImageSpaceFrame& a_f, const EofRoute& route)
 			{
 				using E = Effects;
@@ -412,10 +397,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return steps;
 			}
 
-			/**
-			* @brief Before AE 1.7.99 the engine leaves the shaders' selector float unset, so the steps set it in their rows, from the parent
-			* effect's +0x88.
-			*/
+			/** @brief Before AE 1.7.99 the engine leaves the shaders' selector float unset, so the rows take it from the parent effect's +0x88. */
 			void SetLegacySelector(NativeStep& a_step, bool a_dynamic)
 			{
 				if (!LegacyGraphicsCompatibility::IsLegacyVersion())
@@ -431,30 +413,27 @@ namespace RenderGraph::Engine::ImageSpace
 				std::memcpy(a_step.rows.bytes.data() + (a_step.rows.offsets[id] + translation->floatIndex % 4) * 4u, &value, 4);
 			}
 
-			/** @brief One slot step: the slot's group and scope, variant 0, the effect's param rows all zero. */
+			/** @brief Variant 0, with every param row zero. */
 			NativeStep SlotStep(std::uint32_t a_slot, bool a_ldr, Effects::ImageSpaceEffectEnum a_effect)
 			{
 				return Step(a_ldr ? WorldScope::LdrSlot : WorldScope::PreSlot, a_effect, 0, SlotGroup(a_slot, a_ldr));
 			}
 
-			/** @brief Refraction (ImageSpaceEffectRefraction::UpdateParams, AE 107745): one row, the manager's refraction tint. */
+			/** @brief ImageSpaceEffectRefraction::UpdateParams, AE 107745: the manager's refraction tint. */
 			std::vector<NativeStep> RefractionSteps(const ImageSpaceFrame& a_f)
 			{
 				std::vector<NativeStep> steps;
 				auto step = SlotStep(Slot::kRefraction, false, Effects::ISRefraction);
 				const auto& tint = a_f.refractionTint;
 				SetId(step.rows, 0, tint[0], tint[1], tint[2], tint[3]);
-				// Without the world map's slot before it, the scene is still what the world left in kMAIN.
+				// Without the world map's slot before it, the scene is still in kMAIN.
 				if (!(a_f.slots >> Slot::kWorldMap & 1u))
 					step.key.variant = Variant::kRefractionDirect;
 				steps.push_back(std::move(step));
 				return steps;
 			}
 
-			/**
-			* @brief FXAA (bFXAAEnabled:Display). The engine's effect fills its four rows once, at construction, from the display size.
-			* Its pixel shader reads the first: one texel of the image.
-			*/
+			/** @brief The engine fills four rows at construction, from the display size. The shader reads only the first: one texel of the image. */
 			std::vector<NativeStep> FxaaSteps()
 			{
 				std::vector<NativeStep> steps;
@@ -466,7 +445,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return steps;
 			}
 
-			/** @brief The radial blur (ImageSpaceEffectRadialBlur::UpdateParams, AE 107752): two rows of the ImageSpace data, copied. */
+			/** @brief ImageSpaceEffectRadialBlur::UpdateParams, AE 107752. */
 			std::vector<NativeStep> RadialSteps(const ImageSpaceFrame& a_f, bool a_ldr)
 			{
 				std::vector<NativeStep> steps;
@@ -478,7 +457,6 @@ namespace RenderGraph::Engine::ImageSpace
 				return steps;
 			}
 
-			/** @brief A compute blur pass of the depth of field. */
 			NativeStep DofBlurStep(bool a_ldr, bool a_vertical)
 			{
 				using E = Effects;
@@ -494,17 +472,14 @@ namespace RenderGraph::Engine::ImageSpace
 				return a_f.underwater == 1 && a_f.underwaterData;
 			}
 
-			/**
-			* @brief The depth of field (ImageSpaceEffectDepthOfField::Render and UpdateParams, AE 107385 and 107388; the underwater form
-			* AE 107391): the downsample, the compute blur and the composites its step flags turn on. SlotGap says which flags it draws.
-			*/
+			/** @brief ImageSpaceEffectDepthOfField::Render and UpdateParams, AE 107385 and 107388, underwater 107391. */
 			std::vector<NativeStep> DofSteps(const ImageSpaceFrame& a_f, bool a_ldr)
 			{
 				using E = Effects;
 				std::vector<NativeStep> steps;
 				const auto& flags = a_f.dofSteps;
 				const auto bitsOf = [](float a_mode) { return static_cast<std::uint64_t>(static_cast<std::int64_t>(a_mode)); };
-				// The ImageSpace data's DoF, or the underwater data's when the player is under water (mode 2).
+				// The underwater data's values when the player is under water (mode 2).
 				const bool fromUnderwater = a_f.underwater == 2 && a_f.underwaterData;
 				float strength = fromUnderwater ? a_f.underwaterDof[0] : a_f.Mod(RE::ImageSpaceModData::kDOFStrength);
 				float distance = fromUnderwater ? a_f.underwaterDof[1] : a_f.Mod(RE::ImageSpaceModData::kDOFDistance);
@@ -525,7 +500,6 @@ namespace RenderGraph::Engine::ImageSpace
 					distance = c[3];
 					range = c[2];
 				}
-				// UpdateParams points list entry 2 at the form of the mode.
 				const bool override = DofOverride(a_f);
 				E::ImageSpaceEffectEnum entry2 = flags[3] ? (form == 2 ? E::ISDistantBlurFogged : E::ISDepthOfFieldFogged) :
 				                                 flags[4] ? (form == 2 ? E::ISDistantBlurMaskedFogged : E::ISDepthOfFieldMaskedFogged) :
@@ -536,8 +510,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const std::array<E::ImageSpaceEffectEnum, 3> composites{ entry2, E::ISDepthOfFieldFogged, E::ISDepthOfFieldMaskedFogged };
 				const auto& fog = a_f.underwaterFog;
 				if (flags[0]) {
-					// The downsample's rows (the end of UpdateParams, skipped in the underwater override): the source's texel size and the
-					// four taps of its Setup (AE 391299).
+					// The source's texel size and the four taps of the downsample's Setup (AE 391299). The underwater override skips them.
 					auto down = SlotStep(Slot::kDepthOfField, a_ldr, E::ISHDRDownSample4);
 					const auto [w, h] = InputExtent(down.key, 0);
 					SetId(down.rows, 0, 1.0f);
@@ -575,9 +548,9 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief One draw of effects 9 to 15, the blurs the full-screen blur and get hit draw (ImageSpaceEffectBlur::UpdateParams, AE 108558):
-			* radius index a_r, its weights interpolated by the radius its parent handed over (AE 415421), the texel size of its
-			* source. Its first draw takes the vertical taps, its second the horizontal ones. Row 0's x is 0 with the blur's flag (+0x88).
+			* @brief One draw of effects 9 to 15 (ImageSpaceEffectBlur::UpdateParams, AE 108558) at radius index a_r, its weights interpolated by its
+			* parent's radius (AE 415421). The first draw takes the vertical taps, the second the horizontal ones. Row 0's x is 0 with the blur's
+			* flag (+0x88).
 			*/
 			NativeStep SlotBlurStep(const ImageSpaceFrame& a_f, std::uint32_t a_slot, bool a_ldr, std::uint32_t a_r, float a_handoff, bool a_dynamic,
 				bool a_vertical, std::uint32_t a_occurrence)
@@ -601,7 +574,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return step;
 			}
 
-			/** @brief The full-screen blur's radius from manager +0x128: rounded up (down below zero), at least 2 while the camera moved. */
+			/** @brief Manager +0x128 rounded away from zero, at least 2 while the camera moved. */
 			std::int32_t FullBlurDrawnRadius(const ImageSpaceFrame& a_f)
 			{
 				const float amount = a_f.Mod(RE::ImageSpaceModData::kBlurRadius);
@@ -614,10 +587,9 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief The full-screen blur (ImageSpaceEffectFullScreenBlur::Render and UpdateParams, AE 108563 and 108564): the downsample into
-			* rt22, the blur of its radius between rt22 and rt26, and the upsample back, which blends over the image below an amount of 1.
-			* CS draws it in place, so the engine's copy of the input before the blend has no step. With fullBlurLegacy the blurs take the
-			* effect's flag and the upsample's row 0 x is 1.
+			* @brief ImageSpaceEffectFullScreenBlur::Render and UpdateParams, AE 108563 and 108564. The upsample blends over the image below an
+			* amount of 1. CS draws in place, so the engine's copy of the input has no step. With fullBlurLegacy the blurs take the effect's flag and
+			* the upsample's row 0 x is 1.
 			*/
 			std::vector<NativeStep> FullBlurSteps(const ImageSpaceFrame& a_f, bool a_ldr)
 			{
@@ -653,8 +625,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief Get hit (ImageSpaceEffectGetHit::UpdateParams, AE 108553, drawn by the base Render): the copy into the get-hit buffer, the
-			* radius-index-1 blur twice (radius 2's weights), and the double vision over the image. Its rows turn with the timer.
+			* @brief ImageSpaceEffectGetHit::UpdateParams, AE 108553: the copy, the blur of radius index 1 twice, and the double vision over the
+			* image.
 			*/
 			std::vector<NativeStep> GetHitSteps(const ImageSpaceFrame& a_f, bool a_ldr)
 			{
@@ -676,8 +648,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief The world map (ImageSpaceEffectWorldMap::UpdateParams, AE 107802): the far blur from the camera's near and far, the blur row
-			* MapMenu writes, and half a texel of the destination.
+			* @brief ImageSpaceEffectWorldMap::UpdateParams, AE 107802: the far blur from the camera's near and far, MapMenu's blur row, and half a
+			* texel of the destination.
 			*/
 			std::vector<NativeStep> WorldMapSteps(const ImageSpaceFrame& a_f)
 			{
@@ -704,7 +676,7 @@ namespace RenderGraph::Engine::ImageSpace
 					if (flags[1] && !a_f.dofCompute)
 						return "the depth of field's blur is set to its pixel shaders, and only the compute blur has steps";
 					{
-						// UpdateParams writes one composite's param, picked by the flags. Another one's holds an earlier frame's values.
+						// UpdateParams writes only the param of the composite its flags pick. The others hold an earlier frame's values.
 						const std::uint32_t written = flags[3] ? 3u : flags[4] ? 4u :
 						                                                         2u;
 						for (std::uint32_t k = 2; k < 5; ++k)
@@ -721,7 +693,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief A slot's steps. SlotGap has said CS has them. */
+			/** @brief Only for a slot without a SlotGap. */
 			std::vector<NativeStep> SlotSteps(const ImageSpaceFrame& a_f, std::uint32_t a_slot, bool a_ldr)
 			{
 				switch (a_slot) {
@@ -744,7 +716,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief Whether a step is one of the RenderWorld scopes' (WorldSteps.cpp), not the post chain's. */
+			/** @brief Whether a step is of WorldSteps.cpp, not the post chain. */
 			bool WorldStepKey(const StepKey& a_key)
 			{
 				switch (a_key.scope) {
@@ -759,7 +731,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/** @brief The levels of the build the frame holds for the HDR part, which the luminance keys count. 0 with none held. */
+			/** @brief The luminance levels of the HDR build the frame holds, or 0. */
 			std::uint32_t HeldLevels()
 			{
 				const auto held = Chain().group.Held(1);
@@ -767,15 +739,14 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/**
-			* @brief Makes a_data a menu scene's ImageSpace data: a_override as ImageSpaceManager's copy (AE 105687: clear
-			* AE 107113, copy AE 107114, clear) and finish (AE 105690, AE 107115) make it, in their float operations. The radial blur's
-			* values keep what a_data held (the HDR effect reads none of them).
+			* @brief Applies a_override as ImageSpaceManager's clear, copy and finish do (AE 105687, 107113, 107114, 105690, 107115), in their float
+			* operations. The radial blur keeps a_data's values, which the HDR effect does not read.
 			*/
 			void MenuData(const MenuOverride& a_override, GameInputs& a_data)
 			{
 				static_assert(sizeof(MenuOverride) == sizeof(a_data.base));
 				std::memcpy(static_cast<void*>(&a_data.base), a_override.data(), sizeof(a_data.base));
-				// The copy multiplies the tint's colour by its amount, and the finish divides it again while the amount is positive.
+				// The copy multiplies the tint's colour by its amount, and the finish divides a positive one out again.
 				auto& [amount, colour] = a_data.base.tint;
 				colour.red *= amount;
 				colour.green *= amount;
@@ -786,31 +757,30 @@ namespace RenderGraph::Engine::ImageSpace
 					colour.green *= inverse;
 					colour.blue *= inverse;
 				}
-				// The fade, the blur radius, the double vision and the radial blur's strength are cleared. The modifiers' depth of field is the base's.
+				// The modifiers' depth of field is the base's.
 				std::fill_n(a_data.mod.begin(), RE::ImageSpaceModData::kRadialBlurStrength + 1, 0.0f);
 				static_assert(sizeof(a_data.base.depthOfField) == (RE::ImageSpaceModData::kDOFMode - RE::ImageSpaceModData::kDOFStrength + 1) * sizeof(float));
 				std::memcpy(&a_data.mod[RE::ImageSpaceModData::kDOFStrength], &a_data.base.depthOfField, sizeof(a_data.base.depthOfField));
 			}
 
-			/** @brief A menu scene's HDR steps from a_source into a_final: the world HDR effect's, from a_data with the adaptation reset (AE 107184). */
+			/** @brief The world's HDR steps on a_data, with the adaptation reset (AE 107184). */
 			std::vector<NativeStep> MenuHdrSteps(const ImageSpaceFrame& a_frame, PostState& a_state, std::int32_t a_source, std::int32_t a_final, std::uint32_t a_levels)
 			{
 				a_state.adapted = false;
 				a_state.resetPending = false;
-				// The menu render swaps the framebuffer range for 1 around its draws (AE 52727: 414582 and 414583 from constants), which
-				// the bloom blur's rows read.
+				// The menu render sets the framebuffer range to 1 (AE 52727: 414582 and 414583), which the bloom blur reads.
 				auto frame = a_frame;
 				frame.range = 1.0f;
 				return HdrSteps({ .menu = true, .source = a_source, .final = a_final }, frame, a_state, a_levels);
 			}
 
-			/** @brief The manager's spare image-space target (+0x60), which the slots ping-pong with. */
+			/** @brief Manager +0x60, which the slots ping-pong with. */
 			std::int32_t SpareTarget()
 			{
 				return Field<std::int32_t>(ManagerBase(), 0x60);
 			}
 
-			/** @brief Sets the shadow state's alpha blend mode to 0, as the engine's effects leave it after a blended draw. */
+			/** @brief As the engine's effects leave it after a blended draw. */
 			void ResetAlphaBlend()
 			{
 				auto& shadow = RE::BSGraphics::RendererShadowState::GetSingleton()->GetRuntimeData();
@@ -820,10 +790,7 @@ namespace RenderGraph::Engine::ImageSpace
 				}
 			}
 
-			/**
-			* @brief One end-of-frame slot: its steps staged natively, then the state its Render leaves for the slots and
-			* frames after it.
-			*/
+			/** @brief Stages a slot's steps, then sets the state that its Render leaves for later slots and frames. */
 			void RunSlot(std::uint32_t a_slot, bool a_ldr)
 			{
 				auto& r = R();
@@ -834,7 +801,7 @@ namespace RenderGraph::Engine::ImageSpace
 				// The full-screen blur sets alpha blend mode 1 around its blended upsample and leaves mode 0.
 				if (a_slot == Slot::kFullScreenBlur && r.frame.Mod(RE::ImageSpaceModData::kBlurRadius) < 1.0f)
 					ResetAlphaBlend();
-				// Get hit's base Render gives its blur (effect 10) its own flag, which stays for the full-screen blur's next draw of it.
+				// Get hit gives its blur (effect 10) its own flag, which stays for the full-screen blur's next draw of it.
 				if (a_slot == Slot::kGetHit)
 					r.hitBlurDynamic = r.frame.getHitDynamic;
 				if (a_slot == Slot::kRefraction)
@@ -972,7 +939,6 @@ namespace RenderGraph::Engine::ImageSpace
 			a_in.frameCounter = *g.frameCounter;
 			std::memcpy(a_in.refractionTint.data(), reinterpret_cast<const void*>(base + 0x98), sizeof(a_in.refractionTint));
 			a_in.dofCompute = *g.dofCompute;
-			// With the slots above, so the steps drawn are of the update that turned the slot on.
 			a_in.dofSteps = {};
 			if (const auto dof = EffectAt(Slot::kDepthOfField))
 				if (const auto* steps = Field<const bool*>(dof, 0x98))
@@ -989,19 +955,19 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 			a_in.dofDynamic = EffectAt(Slot::kDepthOfField) && Field<bool>(EffectAt(Slot::kDepthOfField), 0x88);
 			a_in.radialDynamic = EffectAt(Slot::kRadialBlur) && Field<bool>(EffectAt(Slot::kRadialBlur), 0x88);
-			// Not EffectOf: this is the game thread, and the render thread fills its table.
+			// Not EffectOf: the render thread fills its table.
 			const auto effectAmong = [](std::initializer_list<Effects::ImageSpaceEffectEnum> a_effects, const RE::ImageSpaceEffect* a_drawn) {
 				for (const auto effect : a_effects)
 					if (ManagerShader(effect) == a_drawn)
 						return EffectIndexOf(effect);
 				return -1;
 			};
-			// The radial blur draws the one shader its Setup picked by quality (AE 107750): its list's first entry.
+			// Setup picks the radial blur's shader by quality (AE 107750).
 			a_in.radialEffect = -1;
 			if (const auto radial = EffectAt(Slot::kRadialBlur))
 				if (const auto* list = Field<RE::ImageSpaceEffect* const*>(radial, 0x18); list && list[0])
 					a_in.radialEffect = effectAmong({ Effects::ISRadialBlur, Effects::ISRadialBlurMedium, Effects::ISRadialBlurHigh }, list[0]);
-			// The world map draws the one shader its Setup picked (AE 107801: with or without the sky blur).
+			// Setup picks the world map's shader with or without the sky blur (AE 107801).
 			a_in.worldMapEffect = -1;
 			if (const auto map = EffectAt(Slot::kWorldMap)) {
 				if (const auto* list = Field<RE::ImageSpaceEffect* const*>(map, 0x18); list && list[0])
@@ -1050,11 +1016,11 @@ namespace RenderGraph::Engine::ImageSpace
 				return;
 			if (r.hitBlurDynamic)
 				f.slotBlurDynamic[1] = *r.hitBlurDynamic;
-			// The engine can make these late, and their passes need a build with them: EffectOf raises the shape at the first sight.
+			// The engine can make these late. EffectOf raises the shape at the first sight.
 			for (const auto effect : { f.radialEffect, f.worldMapEffect })
 				if (effect >= 0)
 					(void)EffectOf(ShaderOf(static_cast<std::size_t>(effect)));
-			// The resets come from the snapshot's count (RunHdr), not the engine's flag.
+			// Resets come from the snapshot's count (RunHdr), not the engine's flag.
 			r.state.resetPending = false;
 			f.screenshot = SaveScreenshotDue();
 		}
@@ -1075,7 +1041,6 @@ namespace RenderGraph::Engine::ImageSpace
 				f.slots &= static_cast<std::uint8_t>(~Frame::PostChain::kDepthOfFieldSlot);
 			if (f.eof && Frame::PostChain::RefractionDrawn())
 				f.slots |= 1u << Slot::kRefraction;
-			// CS's VL render, from the snapshot.
 			f.volumetric = VolumetricLightingPasses::NativeActive();
 			f.vlColour = VolumetricLightingPasses::NativeColour();
 			const auto& frustum = MainCamera().frustum;
@@ -1087,8 +1052,7 @@ namespace RenderGraph::Engine::ImageSpace
 				f.dofNear = prepared.dofNear;
 				f.dofFar = prepared.dofFar;
 			}
-			// The full-screen blur's Render (AE 108563) blurs at radius 2 or more while Main::RenderWorld saw the camera move. CS drives
-			// RenderWorld, so it keeps that camera test itself.
+			// The full-screen blur (AE 108563) has a radius of at least 2 while Main::RenderWorld sees the camera move.
 			const auto& r = R();
 			const bool gate = block->world.blurCameraGate;
 			StepBlurCamera(&MainCamera(), gate);
@@ -1150,7 +1114,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 		namespace
 		{
-			/** @brief a_extent(group) for the step group that holds a_key's step. */
 			template <class Fn>
 			Extent ExtentIn(const StepKey& a_key, Fn&& a_extent)
 			{
@@ -1179,7 +1142,7 @@ namespace RenderGraph::Engine::ImageSpace
 			a_step.rows = ExplicitRows(2);
 			SetId(a_step.rows, 0, 1.0f / ow, 1.0f / oh);
 			SetId(a_step.rows, 1, (w - 1.0f) / w, (h - 1.0f) / h);
-			// The dispatch covers the input: one group per line along the blur, GRIDSIZE texels per group across it.
+			// One group per line along the blur, and per GRIDSIZE texels across it.
 			const auto x = static_cast<std::uint32_t>(w), y = static_cast<std::uint32_t>(h);
 			a_step.groups = a_vertical ? std::array<std::uint32_t, 3>{ x, (y + a_grid - 1) / a_grid, 1 } : std::array<std::uint32_t, 3>{ (x + a_grid - 1) / a_grid, y, 1 };
 		}
@@ -1237,8 +1200,8 @@ namespace RenderGraph::Engine::ImageSpace
 				Frame::Driver::NoteStepLag(Frame::SegmentId::Ui, IS().post[static_cast<std::size_t>(Chain().group.PartOf(1))].id, "the HDR effect");
 				return;
 			}
-			// The adaptation reset follows the snapshot's count: the first HDR effect after the count moved resets, however often a
-			// snapshot renders and whatever frames without the effect came between.
+			// The first HDR effect after the count moved resets, however often a snapshot renders and whatever frames without the effect came
+			// between.
 			if (const auto* block = NativeBlock(); block && block->adaptResets != r.adaptResets) {
 				r.state.resetPending = true;
 				r.adaptResets = block->adaptResets;
@@ -1288,13 +1251,13 @@ namespace RenderGraph::Engine::ImageSpace
 			ZoneScopedN("CS.PostNative.LocalMap");
 			using T = RE::RENDER_TARGET;
 			auto step = Step(WorldScope::MenuCopy, Effects::ISLocalMap, Variant::InOut(T::kLOCAL_MAP_SWAP, T::kLOCAL_MAP), 0);
-			// CS's shader has three rows the engine's does not know: the map's form, then Local Map Enhanced's look in two.
+			// CS's shader has three more rows than the engine's: the map's form, then Local Map Enhanced's look in two.
 			step.rows = ExplicitRows(4);
 			SetId(step.rows, 0, a_form.texel[0], a_form.texel[1]);
 			SetId(step.rows, 1, a_form.look.colour ? 1.0f : 0.0f, a_form.look.round ? 1.0f : 0.0f, a_form.fogOfWar ? 0.0f : 1.0f, a_form.look.minOpacity);
 			SetId(step.rows, 2, a_form.look.enhanced ? 1.0f : 0.0f, a_form.look.brightness, a_form.look.saturation, a_form.look.warmth);
 			SetId(step.rows, 3, a_form.look.paper, a_form.look.outline);
-			// As the engine's RenderEffect: one effect scope, whose end runs the staged step at the ImageSpace anchor.
+			// One effect scope, whose end runs the step at the ImageSpace anchor.
 			EnterScope();
 			if (IS().scopeDepth == 0)
 				return false;
@@ -1366,8 +1329,8 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 			for (const auto slot : route.ldr)
 				RunSlot(slot, true);
-			// Each frame draws the underwater mask over what the mask holds, and rain and snow leave out what it marks. The game clears it
-			// only after its own depth of field (AE 107385), which most frames at the waterline don't draw.
+			// The underwater mask is drawn over the last one, and rain and snow leave out what it marks. The game clears it only after its own depth
+			// of field (AE 107385), which most frames at the waterline don't draw.
 			if (std::exchange(Start().maskDrawn, false)) {
 				constexpr float kZero[4]{};
 				Native::Access::MustTake(Skeleton::ClearColour(RE::RENDER_TARGET::kUNDERWATER_MASK, kZero), "the underwater mask's clear");
@@ -1378,10 +1341,7 @@ namespace RenderGraph::Engine::ImageSpace
 			KeepTargets(a_final);
 		}
 
-		/**
-		* @brief The pre-tonemap composites. The engine's indirect lighting and image-based lens flares have no steps: either one on is an
-		* error.
-		*/
+		/** @brief The engine's indirect lighting and image-based lens flares have no steps: either one on is an error. */
 		void RunComposites()
 		{
 			auto& r = R();
@@ -1415,7 +1375,6 @@ namespace RenderGraph::Engine::ImageSpace
 			if (globals::features::upscaling.loaded)
 				Upscaling::AroundEndOfFrame(endOfFrame);
 			else {
-				// What Upscaling does around the effects for the rest of the frame: the anchor and the clean scene.
 				FrameAnchors::Run(FrameAnchors::Anchor::PostProcessing);
 				endOfFrame();
 				globals::features::screenshotFeature.SnapshotCleanSceneOnGraph();

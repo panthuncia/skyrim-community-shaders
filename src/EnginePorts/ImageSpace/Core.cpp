@@ -1,5 +1,4 @@
-// The ImageSpace steps' core: the effects CS covers, how a step's pass is described (Spec) and made, its programs and states, and
-// the batches that open the passes a frame drew.
+// The effects CS covers, a step's pass, its programs and states, and the batches that open the passes a frame drew.
 
 #include "EnginePorts/ImageSpace/Core.h"
 #include "EnginePorts/ImageSpace/ChainSteps.h"
@@ -68,13 +67,12 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		constexpr std::uint32_t kFeatureWords = 7;
 
-		/** @brief The VL and lens flare composites list Physical Sky's transmittance LUT after their samplers, in every form. */
+		/** @brief This source lists Physical Sky's transmittance LUT after its samplers in every form. */
 		bool ListsSkyTransmittance(const EffectInfo& a_effect)
 		{
 			return std::string_view(a_effect.source) == "ISCompositeLensFlareVolumetricLighting.hlsl";
 		}
 
-		/** @brief As BlendDescOf, for a depth-stencil table index (depth mode * kStencilModes + stencil mode). */
 		bool DepthDescOf(std::uint32_t a_index, D3D11_DEPTH_STENCIL_DESC& a_out);
 
 		ID3D11BlendState* BlendStateOf(std::uint32_t a_blend)
@@ -97,7 +95,7 @@ namespace RenderGraph::Engine::ImageSpace
 		static_assert(sizeof(ConstantsAt) == 64);
 		static_assert(sizeof(SourcesAt) == 64);
 
-		/** @brief The engine target a field handle is (Targets::Identify). Empty for anything else: a loaded texture, a CS texture. */
+		/** @brief Empty for anything but an engine target. */
 		std::optional<Targets::TargetRef> IdentifyField(const ID3D11View* a_view)
 		{
 			if (!a_view || !Tripwire::IsHandle(a_view))
@@ -105,7 +103,6 @@ namespace RenderGraph::Engine::ImageSpace
 			return Targets::Identify(a_view);
 		}
 
-		/** @brief BSGraphics::State's black, white, grey and flat normal map. */
 		constexpr std::uint32_t kDefaultTextures = 4;
 
 		RE::BSGraphics::Texture* DefaultTextureOf(std::uint32_t a_index)
@@ -152,18 +149,16 @@ namespace RenderGraph::Engine::ImageSpace
 		constexpr std::uint32_t kSamplerFilterModes = 5;
 
 		/**
-		* @brief Effect, the first two output formats, packed blend, depth-stencil format (Unknown for none), depth-stencil table index,
-		* the feature define permutation (Spec::permutation), whether the vertex stage takes its viewport from the latch, and the
-		* third output's format (Unknown for none).
+		* @brief Effect, first two output formats, packed blend, depth format (Unknown for none), depth-stencil table index, Spec::permutation,
+		* whether the vertex stage takes its viewport from the latch, third output format (Unknown for none).
 		*/
 		using ProgramKey = std::tuple<std::size_t, rhi::Format, rhi::Format, std::uint32_t, rhi::Format, std::uint32_t, std::uint32_t, bool, rhi::Format>;
 
-		/** @brief The fullscreen vertex stage that draws a quad in the viewport its latch holds (ConstantsAt::viewport). */
+		/** @brief Draws a quad in the viewport its latch holds (ConstantsAt::viewport). */
 		constexpr const char* kLatchViewportVertexShader = "RenderGraph/FullscreenLatchViewportVS.hlsl";
 
 		/**
-		* @brief The engine's sampler for an address and filter mode, built as the renderer builds its table (SE 75831 / AE 77653).
-		* Made from the modes alone, so a pass has its sampler before the engine fills its table.
+		* @brief Built as the renderer builds its sampler table (SE 75831 / AE 77653), so a pass has its sampler before the engine fills the table.
 		*/
 		bool EngineSamplerDesc(std::uint32_t a_address, std::uint32_t a_filter, D3D11_SAMPLER_DESC& a_out)
 		{
@@ -263,7 +258,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return defines;
 		}
 
-		/** @brief The effect's defines as they are now: the engine's and the features'. None for an effect of CS's own. */
+		/** @brief Those of the engine and the features. None for an effect of CS's own. */
 		std::vector<std::pair<std::string, std::string>> LiveDefinesOf(std::size_t a_effect)
 		{
 			auto defines = EngineDefinesOf(a_effect);
@@ -274,10 +269,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return defines;
 		}
 
-		/**
-		* @brief The engine's defines, those of the registration's key in a_permutation, and the features' as they are at each build. ENABLESSR is
-		* one of the key's, so the SSR raymarch's program is the one its revision's EnabledSSR selects.
-		*/
+		/** @brief The engine's, those of a_permutation, and the features' as they are at each build. */
 		std::vector<std::pair<std::wstring, std::wstring>> DefinesOf(std::size_t a_effect, std::uint32_t a_permutation = 0)
 		{
 			auto defines = EngineDefinesOf(a_effect);
@@ -293,10 +285,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return wide;
 		}
 
-		/**
-		* @brief Binds for an effect that reads CS's feature headers. Each included header reads its feature's published output,
-		* which orders the pass after that feature.
-		*/
+		/** @brief Each header the effect includes reads its feature's published output, which orders the pass after that feature. */
 		void FeatureBinds(std::size_t a_effect, std::vector<AnchorPasses::Bind>& a_out)
 		{
 			auto& state = IS();
@@ -323,14 +312,11 @@ namespace RenderGraph::Engine::ImageSpace
 			read(fog, ExponentialHeightFogPasses::kNearIntegratedId);
 			read(fog, ExponentialHeightFogPasses::kFarIntegratedId);
 			read(fog && has("DYNAMIC_CUBEMAPS"), DynamicCubemapsPasses::kEnvBC6HId);
-			// The fog header reads Physical Sky's transmittance LUT for the directional light's inscattering.
+			// The fog header takes the directional light's inscattering from it.
 			read(fog && has("PHYSICAL_SKY"), PhysicalSkyPasses::kTransmittanceLutId);
 		}
 
-		/**
-		* @brief The composite's transmittance LUT handle. Only a form that draws the rays with Physical Sky reads it, and reading the
-		* published LUT orders the pass after its writer.
-		*/
+		/** @brief Only a form that draws the rays with Physical Sky reads the LUT. */
 		void SkyTransmittanceBind(std::size_t a_effect, std::vector<AnchorPasses::Bind>& a_out)
 		{
 			const auto defines = LiveDefinesOf(a_effect);
@@ -338,7 +324,7 @@ namespace RenderGraph::Engine::ImageSpace
 			a_out.push_back(has("VOLUMETRIC_LIGHTING") && has("PHYSICAL_SKY") ? AnchorPasses::Bind::Published(PhysicalSkyPasses::kTransmittanceLutId) : AnchorPasses::Bind::Unused());
 		}
 
-		/** @brief False when the engine's table has not had the entry yet. */
+		/** @brief False before the engine has filled the entry. */
 		bool DepthStateFor(std::uint32_t a_index, rhi::DepthStencilState& a_out, bool* a_writes = nullptr)
 		{
 			D3D11_DEPTH_STENCIL_DESC desc{};
@@ -350,7 +336,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return true;
 		}
 
-		/** @brief Needs the engine's effect object. Blend and depth-stencil must already be checked. */
+		/** @brief The effect object must exist, and StatesKnown must hold. */
 		RasterProgram::Desc DescribeRaster(const ProgramKey& a_key)
 		{
 			const auto& [effectIndex, format, format1, blendBits, depthFormat, depthIndex, permutation, latchViewport, format2] = a_key;
@@ -406,7 +392,6 @@ namespace RenderGraph::Engine::ImageSpace
 				a_spec.permutation, a_spec.latchViewport, a_spec.format2 };
 		}
 
-		/** @brief Whether the blend and depth-stencil states are known yet. a_error says which is not. */
 		bool StatesKnown(const Spec& a_spec, std::string& a_error)
 		{
 			std::array<rhi::BlendAttachment, kMaxTargets> blend{};
@@ -420,10 +405,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return true;
 		}
 
-		/**
-		* @brief The programs, by key. A step group build wants them as it makes its specs (WantSpecProgram). Made at the first step
-		* group's setup, on the render owner.
-		*/
+		/** @brief Made at the first step group's setup, on the render owner. */
 		Frame::ProgramSet<ProgramKey, RasterProgram>& RasterPrograms()
 		{
 			static Frame::ProgramSet<ProgramKey, RasterProgram> programs{ "ImageSpace.Programs", [](const ProgramKey& a_key) { return DescribeRaster(a_key); } };
@@ -437,7 +419,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return programs;
 		}
 
-		/** @brief Taps the anchor for a_count withheld step draws. A tap that did not draw them is an error. */
+		/** @brief Runs the anchor for a_count staged draws. */
 		void RunAnchor(std::size_t a_count)
 		{
 			auto& state = IS();
@@ -527,7 +509,7 @@ namespace RenderGraph::Engine::ImageSpace
 		for (std::size_t i = 0; i < kEffects.size(); ++i)
 			if (!kEffects[i].own && ShaderOf(i) == a_shader) {
 				state.effectOf.emplace(a_shader, static_cast<std::int32_t>(i));
-				// The first sight of an effect object is the engine's creation event for it. Its pass needs a build with it.
+				// Its pass needs a build with the new effect.
 				if (state.on)
 					RaiseShape("ImageSpace: the engine made an effect");
 				return static_cast<std::int32_t>(i);
@@ -545,7 +527,7 @@ namespace RenderGraph::Engine::ImageSpace
 				return target->view == Targets::View::Srv ? kDepthInput | static_cast<std::int32_t>(target->index) : -1;
 			if (target->kind != Targets::Kind::Colour || target->view != Targets::View::Srv)
 				return -1;
-			// The source's own SRV reads every mip. A mip view target's SRV is another field naming the same source.
+			// A mip view target's SRV is another field that names the same source.
 			const auto index = static_cast<std::int32_t>(target->index);
 			if (REX::W32::AsReal(renderer->GetRuntimeData().renderTargets[target->index].SRV) == a_view)
 				return index;
@@ -609,7 +591,7 @@ namespace RenderGraph::Engine::ImageSpace
 		source->IncRefCount();
 		source->rendererTexture = texture;
 		FlowMapSlot() = source;
-		// The graph's import names this texture for the whole session, also after Unified Water's takes the slot.
+		// The graph's import names this texture for the whole session, even after Unified Water's takes the slot.
 		source->IncRefCount();
 		IS().setupFlowMap = source;
 		logger::info("[ORG] ImageSpace: made the water's flow map ({0}x{0}) for the flow copies' pass", size);
@@ -749,14 +731,12 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		const auto& spec = *a_spec;
 		const auto& effect = kEffects[spec.key.effect];
-		// The cases below that leave a pass out are states not reached yet. The engine shape counts the effects and blend states
-		// the engine has made, and a publish rebuilds every graph, so a later build has the pass. Until then the engine cannot
-		// draw the effect either, or the step's draw is a NoPass tap error.
+		// The cases below that leave a pass out are states not reached yet. When the engine makes an effect or blend state, the shape changes and a
+		// later build has the pass.
 		if (!EffectReady(spec.key.effect)) {
 			logger::info("[ORG] ImageSpace: {}: the engine has not made its effect yet; its pass is left out of this build", spec.name);
 			return nullptr;
 		}
-		// The engine fills its blend and depth-stencil tables after Setup, so read them here.
 		if (!effect.compute) {
 			std::string error;
 			if (!StatesKnown(spec, error)) {
@@ -775,7 +755,7 @@ namespace RenderGraph::Engine::ImageSpace
 													 spec.key.address[slot], spec.key.filter[slot]));
 			}
 		}
-		// Never built here. The spec read it from its build's revision, and its clients registered once it was built.
+		// Never built here: the spec took it from its build's revision.
 		const std::shared_ptr<const RasterProgram> raster = effect.compute ? nullptr : spec.raster;
 		const std::shared_ptr<const ComputeProgram> compute = effect.compute ? spec.compute : nullptr;
 		if (!raster && !compute) {
@@ -783,10 +763,10 @@ namespace RenderGraph::Engine::ImageSpace
 				spec.name);
 			return nullptr;
 		}
-		// Resource list order: shared constants, t0.., s0.., u0.., constants location.
+		// The order of the shader's resource list: shared constants, t0.., s0.., u0.., latch.
 		std::vector<AnchorPasses::Bind> bindings;
 		bindings.push_back(AnchorPasses::Bind::Shared());
-		// A latched slot is read by heap index and has no SRV entry.
+		// A latched slot has no SRV entry.
 		const auto latched = LatchedSlots(spec.key.effect, spec.permutation);
 		for (std::uint32_t slot = 0; slot < effect.slots; ++slot)
 			if (!(latched & (1u << slot)))
@@ -854,7 +834,7 @@ namespace RenderGraph::Engine::ImageSpace
 	{
 		auto& state = IS();
 		const org::RunRef run = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
-		// Batches of the same run share one list. A new run of the index drops the previous one's.
+		// Batches of one run share a list.
 		std::shared_ptr<std::vector<std::shared_ptr<const void>>> held;
 		for (const auto& pending : a_batch)
 			if (pending.source) {
@@ -912,7 +892,7 @@ namespace RenderGraph::Engine::ImageSpace
 			return;
 		Flush();
 		state.frame = frame;
-		// Last frame's post segments were submitted at their end taps, so their constant chunks are no longer read.
+		// Last frame's segments are submitted, so nothing reads their constant chunks any more.
 		state.postKeep.clear();
 	}
 }
