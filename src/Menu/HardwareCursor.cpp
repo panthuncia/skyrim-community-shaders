@@ -53,29 +53,13 @@ namespace HardwareCursor
 			int raised = 0;  // ShowCursor(TRUE) calls to undo
 		};
 
-		Shared& GetShared()
-		{
-			static Shared shared;
-			return shared;
-		}
-
-		Frame& GetFrame()
-		{
-			static Frame frame;
-			return frame;
-		}
+		Shared g_shared;
+		Frame g_frame;
 
 		UINT ApplyMessage()
 		{
 			static const UINT message = RegisterWindowMessageW(L"CommunityShaders.ApplyCursor");
 			return message;
-		}
-
-		void DestroyAll(const Handles& a_handles)
-		{
-			for (const auto handle : a_handles)
-				if (handle)
-					DestroyCursor(handle);
 		}
 
 		/** @brief As BGRA with straight alpha. Colours are weighted by alpha, so clear pixels leave no fringe. */
@@ -168,54 +152,30 @@ namespace HardwareCursor
 			return cursor;
 		}
 
-		HCURSOR SystemCursor(int a_cursor)
-		{
-			LPCWSTR name = MAKEINTRESOURCEW(32512);  // IDC_ARROW
-			switch (a_cursor) {
-			case ImGuiMouseCursor_TextInput:
-				name = MAKEINTRESOURCEW(32513);  // IDC_IBEAM
-				break;
-			case ImGuiMouseCursor_ResizeAll:
-				name = MAKEINTRESOURCEW(32646);  // IDC_SIZEALL
-				break;
-			case ImGuiMouseCursor_ResizeNS:
-				name = MAKEINTRESOURCEW(32645);  // IDC_SIZENS
-				break;
-			case ImGuiMouseCursor_ResizeEW:
-				name = MAKEINTRESOURCEW(32644);  // IDC_SIZEWE
-				break;
-			case ImGuiMouseCursor_ResizeNESW:
-				name = MAKEINTRESOURCEW(32643);  // IDC_SIZENESW
-				break;
-			case ImGuiMouseCursor_ResizeNWSE:
-				name = MAKEINTRESOURCEW(32642);  // IDC_SIZENWSE
-				break;
-			case ImGuiMouseCursor_Hand:
-				name = MAKEINTRESOURCEW(32649);  // IDC_HAND
-				break;
-			case ImGuiMouseCursor_Wait:
-				name = MAKEINTRESOURCEW(32514);  // IDC_WAIT
-				break;
-			case ImGuiMouseCursor_Progress:
-				name = MAKEINTRESOURCEW(32650);  // IDC_APPSTARTING
-				break;
-			case ImGuiMouseCursor_NotAllowed:
-				name = MAKEINTRESOURCEW(32648);  // IDC_NO
-				break;
-			default:
-				break;
-			}
-			return LoadCursorW(nullptr, name);
-		}
+		/** @brief Windows' cursor for each ImGuiMouseCursor. The IDC_ names are char pointers here, so the ids are numbers. */
+		constexpr std::array<WORD, ImGuiMouseCursor_COUNT> kSystemCursors = {
+			32512,  // Arrow: IDC_ARROW
+			32513,  // TextInput: IDC_IBEAM
+			32646,  // ResizeAll: IDC_SIZEALL
+			32645,  // ResizeNS: IDC_SIZENS
+			32644,  // ResizeEW: IDC_SIZEWE
+			32643,  // ResizeNESW: IDC_SIZENESW
+			32642,  // ResizeNWSE: IDC_SIZENWSE
+			32649,  // Hand: IDC_HAND
+			32514,  // Wait: IDC_WAIT
+			32650,  // Progress: IDC_APPSTARTING
+			32648,  // NotAllowed: IDC_NO
+		};
+		static_assert(kSystemCursors.back() != 0);
 
 		void Want(int a_cursor)
 		{
-			const int before = GetShared().wanted.exchange(a_cursor, std::memory_order_acq_rel);
+			const int before = g_shared.wanted.exchange(a_cursor, std::memory_order_acq_rel);
 			if (before == a_cursor)
 				return;
 			Input::Thread::SetMenuCursor(a_cursor != kOff);
 			// WM_SETCURSOR comes only when the mouse moves.
-			if (const auto window = GetFrame().window)
+			if (const auto window = g_frame.window)
 				PostMessageW(window, ApplyMessage(), 0, 0);
 		}
 
@@ -231,13 +191,11 @@ namespace HardwareCursor
 		/** @brief Window thread. a_overClient: the cursor is the game's to set. */
 		void Apply(bool a_overClient)
 		{
-			static Window s_window;
-			auto& window = s_window;
-			auto& shared = GetShared();
+			static Window window;
 			std::optional<Theme> theme;
 			{
-				std::scoped_lock lock(shared.mutex);
-				theme.swap(shared.theme);
+				std::scoped_lock lock(g_shared.mutex);
+				theme.swap(g_shared.theme);
 			}
 			// Built here because scaling takes long, and the frame that asks is the render thread's.
 			Handles replaced{};
@@ -248,7 +206,7 @@ namespace HardwareCursor
 						window.handles[i] = Build(image, theme->scale);
 			}
 
-			const int wanted = shared.wanted.load(std::memory_order_acquire);
+			const int wanted = g_shared.wanted.load(std::memory_order_acquire);
 			if (wanted != kOff) {
 				if (!std::exchange(window.showing, true))
 					window.gameCursor = GetCursor();
@@ -266,8 +224,11 @@ namespace HardwareCursor
 				}
 				if (a_overClient) {
 					HCURSOR cursor = nullptr;
-					if (wanted >= 0 && wanted < ImGuiMouseCursor_COUNT)
-						cursor = window.handles[static_cast<std::size_t>(wanted)] ? window.handles[static_cast<std::size_t>(wanted)] : SystemCursor(wanted);
+					if (wanted >= 0 && wanted < ImGuiMouseCursor_COUNT) {
+						cursor = window.handles[static_cast<std::size_t>(wanted)];
+						if (!cursor)
+							cursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(kSystemCursors[static_cast<std::size_t>(wanted)]));
+					}
 					SetCursor(cursor);
 				}
 				static std::once_flag s_logged;
@@ -284,30 +245,30 @@ namespace HardwareCursor
 			}
 
 			// A cursor in use must not be destroyed.
-			DestroyAll(replaced);
+			for (const auto handle : replaced)
+				if (handle)
+					DestroyCursor(handle);
 		}
 	}
 
 	void SetImages(Images a_images)
 	{
-		auto& frame = GetFrame();
-		frame.images = std::make_shared<const Images>(std::move(a_images));
-		frame.dirty = true;
+		g_frame.images = std::make_shared<const Images>(std::move(a_images));
+		g_frame.dirty = true;
 	}
 
 	bool Publish(HWND a_window, ImGuiMouseCursor a_cursor, float a_scale)
 	{
 		if (!a_window)
 			return false;
-		auto& frame = GetFrame();
-		auto& shared = GetShared();
+		auto& frame = g_frame;
 		frame.window = a_window;
 
 		if (frame.dirty || frame.scale != a_scale) {
 			std::optional<Theme> theme(Theme{ .images = frame.images, .scale = a_scale });
 			{
-				std::scoped_lock lock(shared.mutex);
-				theme.swap(shared.theme);
+				std::scoped_lock lock(g_shared.mutex);
+				theme.swap(g_shared.theme);
 			}
 			frame.dirty = false;
 			frame.scale = a_scale;
@@ -337,9 +298,8 @@ namespace HardwareCursor
 
 	void Hide()
 	{
-		auto& frame = GetFrame();
-		frame.hiddenSince.reset();
-		frame.drawn = false;
+		g_frame.hiddenSince.reset();
+		g_frame.drawn = false;
 		Want(kOff);
 	}
 
@@ -349,7 +309,7 @@ namespace HardwareCursor
 			Apply(OverClient(a_window));
 			return true;
 		}
-		const bool wanted = GetShared().wanted.load(std::memory_order_acquire) != kOff;
+		const bool wanted = g_shared.wanted.load(std::memory_order_acquire) != kOff;
 		if (!wanted)
 			return false;
 		if (a_message == WM_SETCURSOR && reinterpret_cast<HWND>(a_wParam) == a_window && LOWORD(a_lParam) == HTCLIENT) {
