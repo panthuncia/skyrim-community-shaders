@@ -64,26 +64,18 @@ namespace RenderGraph::Engine::Bink
 			layout.tiles.push_back(tileDesc);
 		};
 
-		const float startX = stepX * a_x;
+		// The edge tiles are the last column and row.
 		float top = stepY * a_y;
-		for (std::uint32_t row = 0; row < a_rows; ++row) {
-			float left = startX;
+		for (std::uint32_t row = 0; row < a_rows + (a_edgeHeight ? 1 : 0); ++row) {
+			const float height = row < a_rows ? wholeHeight : edgeHeight;
+			float left = stepX * a_x;
 			for (std::uint32_t column = 0; column < a_columns; ++column) {
-				add(column, row, left, top, wholeWidth, wholeHeight);
+				add(column, row, left, top, wholeWidth, height);
 				left = left + tile * stepX;
 			}
 			if (a_edgeWidth)
-				add(a_columns, row, left, top, edgeWidth, wholeHeight);
+				add(a_columns, row, left, top, edgeWidth, height);
 			top = top + tile * stepY;
-		}
-		if (a_edgeHeight) {
-			float left = startX;
-			for (std::uint32_t column = 0; column < a_columns; ++column) {
-				add(column, a_rows, left, top, wholeWidth, edgeHeight);
-				left = left + tile * stepX;
-			}
-			if (a_edgeWidth)
-				add(a_columns, a_rows, left, top, edgeWidth, edgeHeight);
 		}
 		return layout;
 	}
@@ -223,12 +215,6 @@ namespace RenderGraph::Engine::Bink::Graph
 		{
 			const auto found = TilePrograms().find(a_format);
 			return found == TilePrograms().end() ? nullptr : found->second.Get();
-		}
-
-		Util::ReasonLog& BinkTickLags()
-		{
-			static Util::ReasonLog s_log("[ORG] Bink: a movie tick lags; nothing draws it");
-			return s_log;
 		}
 
 		struct DrawBindings
@@ -561,7 +547,8 @@ namespace RenderGraph::Engine::Bink::Graph
 	bool Begin()
 	{
 		const auto refuse = [](std::string_view a_reason) {
-			BinkTickLags().Report(a_reason);
+			static Util::ReasonLog s_lags("[ORG] Bink: a movie tick lags; nothing draws it");
+			s_lags.Report(a_reason);
 			return false;
 		};
 		const auto fail = [](std::string_view a_reason) {
@@ -633,8 +620,6 @@ namespace RenderGraph::Engine::Bink::Graph
 	bool Queue(const std::shared_ptr<Movie>& a_movie)
 	{
 		auto& state = Get();
-		if (!state.setUp || !a_movie)
-			return false;
 		const bool hdr = UiTargets::DrawsIntoHdrUi();
 		if (hdr && !(state.registered && state.registered->hdrUi.resource))
 			return false;

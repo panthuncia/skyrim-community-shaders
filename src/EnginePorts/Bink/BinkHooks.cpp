@@ -22,7 +22,6 @@ namespace RenderGraph::Engine::Bink
 {
 	namespace
 	{
-
 		// BSMoviePlayer is 0x30 bytes.
 		constexpr std::size_t kPlayerTiles = 0x08;
 		constexpr std::size_t kPlayerMode = 0x24;
@@ -45,6 +44,11 @@ namespace RenderGraph::Engine::Bink
 			return *reinterpret_cast<const T*>(reinterpret_cast<const std::byte*>(a_base) + a_offset);
 		}
 
+		bool Blocking(std::uintptr_t a_player)
+		{
+			return Read<std::uint32_t>(reinterpret_cast<const void*>(a_player), kPlayerMode) == kModeBlocking;
+		}
+
 		/** @brief Renderer::Lock, at Renderer +0x2790 SE or +0x27F0 AE. The startup logo's thread holds it for the whole sequence. */
 		bool HoldsRendererLock()
 		{
@@ -64,9 +68,7 @@ namespace RenderGraph::Engine::Bink
 		 */
 		void ClaimForBlockingTick(std::uintptr_t a_player)
 		{
-			if (!a_player || FrameAnchors::IsRenderOwner())
-				return;
-			if (Read<std::uint32_t>(reinterpret_cast<const void*>(a_player), kPlayerMode) != kModeBlocking)
+			if (!a_player || FrameAnchors::IsRenderOwner() || !Blocking(a_player))
 				return;
 			const bool main = FrameAnchors::IsMainThread();
 			if (!main && !HoldsRendererLock())
@@ -94,9 +96,7 @@ namespace RenderGraph::Engine::Bink
 		 */
 		void CheckFrameBoundary(std::uintptr_t a_player)
 		{
-			if (!a_player || !FrameAnchors::IsRenderOwner())
-				return;
-			if (Read<std::uint32_t>(reinterpret_cast<const void*>(a_player), kPlayerMode) != kModeBlocking || !EngineInFrame())
+			if (!a_player || !FrameAnchors::IsRenderOwner() || !Blocking(a_player) || !EngineInFrame())
 				return;
 			const auto& frame = Frame::Driver::Current();
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::NotDeclared, Frame::SegmentId::Count,
@@ -143,9 +143,11 @@ namespace RenderGraph::Engine::Bink
 
 		thread_local Tick* t_tick = nullptr;
 
-		void RefuseBinkTick(std::string_view a_why, const std::source_location& a_where = std::source_location::current())
+		/** @brief False. */
+		bool RefuseBinkTick(std::string_view a_why, const std::source_location& a_where = std::source_location::current())
 		{
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::EngineDraw, Frame::SegmentId::Count, fmt::format("a Bink movie tick: {}", a_why), a_where);
+			return false;
 		}
 
 		/** @brief Every case the port does not cover is a tap error. */
@@ -153,15 +155,11 @@ namespace RenderGraph::Engine::Bink
 		{
 			if (!a_player || !a_set)
 				return false;
-			if (Read<std::uint32_t>(reinterpret_cast<const void*>(a_player), kPlayerMode) != kModeBlocking) {
-				RefuseBinkTick("its player is not in mode 1 (no caller ticks another mode in SE or AE)");
-				return false;
-			}
+			if (!Blocking(a_player))
+				return RefuseBinkTick("its player is not in mode 1 (no caller ticks another mode in SE or AE)");
 			// Blocking movies have claimed rendering by now (ClaimForBlockingTick).
-			if (!FrameAnchors::IsRenderOwner()) {
-				RefuseBinkTick(fmt::format("it plays on thread {}, which does not own rendering", ::GetCurrentThreadId()));
-				return false;
-			}
+			if (!FrameAnchors::IsRenderOwner())
+				return RefuseBinkTick(fmt::format("it plays on thread {}, which does not own rendering", ::GetCurrentThreadId()));
 			return true;
 		}
 
@@ -171,19 +169,15 @@ namespace RenderGraph::Engine::Bink
 			auto& records = GetRecords();
 			std::scoped_lock lock(records.mutex);
 			const auto found = records.sets.find(a_tick.set);
-			if (found == records.sets.end()) {
-				RefuseBinkTick("its tile set was not recorded at creation (a tile layout the port does not expect)");
-				return false;
-			}
+			if (found == records.sets.end())
+				return RefuseBinkTick("its tile set was not recorded at creation (a tile layout the port does not expect)");
 			auto& record = found->second;
 			if (!record.movie && !record.movieFailed) {
 				record.movie = Graph::CreateMovie(record.layout, record.tileSize);
 				record.movieFailed = !record.movie;
 			}
-			if (!record.movie) {
-				RefuseBinkTick("the graph's movie could not be made");
-				return false;
-			}
+			if (!record.movie)
+				return RefuseBinkTick("the graph's movie could not be made");
 			a_tick.movie = record.movie;
 			a_tick.blocks = record.blocks;
 			return true;
