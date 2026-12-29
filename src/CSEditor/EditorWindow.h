@@ -203,48 +203,41 @@ public:
 	/** @brief Create widget instances for all game forms and load saved settings. */
 	void SetupResources();
 
-	/**
-	 * @brief Main thread, render thread parked, before the game frees its forms: closes the editor, releases its weather lock and
-	 * lets go of every form. Unsaved changes are lost with the forms they were made to. SetupResources makes the widgets again.
-	 */
+	/** @brief Main thread, render thread parked, before the game frees its forms: closes the editor and lets go of every form. Unsaved changes are lost. */
 	void DropForms();
 
 	/** @brief Reloads every built widget whose form is in @p keys from its resolved file, then refreshes the JSON markers. */
 	void ReloadFormEdits(const FormEditSources::FormKeySet& keys);
 
-	/** @brief The editor's own settings file. */
 	static std::filesystem::path GetSettingsPath();
 
 	/** @brief Top-level draw entry point called once per frame when the editor is open. */
 	void Draw();
 
-	/**
-	 * @brief The game's clock, sky and the player's cell for the menu, which the game thread publishes at each main tick
-	 * (InstallGameTick). It is empty while the game replaces the forms it points at (DropForms).
-	 */
+	/** @brief The game's clock, sky and cell for the menu, published at each main tick. Empty while the game replaces its forms. */
 	struct GameView
 	{
 		bool hasCalendar = false;
 		float gameHour = 12.0f;
 		float timeScale = 20.0f;
 		bool hasSky = false;
-		bool fullSky = false;       // the sky draws in full, not an interior's
-		float skyGameHour = 12.0f;  // the sky's currentGameHour
+		bool fullSky = false;       // not an interior's
+		float skyGameHour = 12.0f;  // currentGameHour
 		float skyWindSpeed = 0.0f;
 		RE::TESWeather* currentWeather = nullptr;
-		RE::TESWeather* lastWeather = nullptr;  // the weather being left during a transition
+		RE::TESWeather* lastWeather = nullptr;  // the one being left in a transition
 		RE::TESWeather* defaultWeather = nullptr;
 		float currentWeatherPct = 1.0f;
-		RE::TESClimate* climate = nullptr;                    // the sky's current climate
+		RE::TESClimate* climate = nullptr;
 		bool hasCell = false;                                 // the player has a parent cell
 		RE::TESObjectCELL* interior = nullptr;                // that cell, when it is an interior
 		RE::BGSLightingTemplate* lightingTemplate = nullptr;  // that cell's
 	};
 
-	/** @brief Any thread. The game view as the last main tick published it. */
+	/** @brief Any thread. */
 	static GameView PublishedGameView();
 
-	/** @brief Main thread, at plugin load: keeps the weather lock and publishes the game view at every main tick. */
+	/** @brief Main thread, at plugin load: starts the work of every main tick, the weather lock's and the game view's. */
 	static void InstallGameTick();
 
 	/**
@@ -293,14 +286,10 @@ public:
 	/** @brief Returns true if InstallWeatherLockHooks successfully redirected both call sets. */
 	static bool AreWeatherLockHooksInstalled();
 
-	/**
-	 * @brief Game thread. Repair the locked weather if the engine changed it or queued an override release, outside interiors
-	 * only (an interior keeps its cell's weather). At every main tick.
-	 */
+	/** @brief Game thread, every main tick: repairs the locked weather if the engine changed it. An interior keeps its cell's weather. */
 	static void MaintainWeatherLock();
 
-	// Time controls. The calendar is written on the game thread: called from anywhere else, these post themselves to the
-	// game-thread queue.
+	// Time controls. The calendar is written on the game thread, which these reach by themselves.
 	/** @brief Pause in-game time by setting the timescale to zero. */
 	void PauseTime();
 
@@ -313,10 +302,9 @@ public:
 	/** @brief Reset the timescale to the vanilla default (20x). */
 	void ResetTimeScale();
 
-	/** @brief Sets the game hour (0-24), renewing a held weather lock's expiry as a clock edit must. */
+	/** @brief Sets the game hour (0-24) and renews a held weather lock's expiry. */
 	void SetGameHour(float a_hour);
 
-	/** @brief Sets the timescale. */
 	void SetTimeScale(float a_scale);
 
 	/** @brief Returns true if in-game time is currently paused. */
@@ -571,7 +559,7 @@ private:
 
 	/// True from overlay open until its weather lock engages or the overlay closes. Cleared by the game thread too.
 	std::atomic<bool> overlayWeatherLockPending = false;
-	/// An overlay lock attempt is queued for the game thread.
+	/// An attempt is queued for the game thread.
 	std::atomic<bool> overlayWeatherLockQueued = false;
 	/// Sky region at lock time, restored on unlock since ForceWeather clears it. Game thread.
 	RE::TESRegion* regionBeforeLock = nullptr;
@@ -580,9 +568,9 @@ private:
 	std::atomic<bool> timePaused = false;
 	std::atomic<float> savedTimeScale = kVanillaTimeScale;
 	float timeScaleSlider = kVanillaTimeScale;
-	float gameHourSlider = 12.0f;  // the hour shown while the slider is dragged, ahead of the published one
+	float gameHourSlider = 12.0f;  // shown while dragged, ahead of the published hour
 	bool gameHourDragging = false;
-	bool timeRestoredForMenu = false;  // the menu event sink's (the UI pump's thread, one event at a time)
+	bool timeRestoredForMenu = false;  // the menu event sink's (the UI pump's thread)
 	bool wasPausedBeforeMenu = false;  // the menu event sink's
 	// Each refresh recomputes the whole terrain shadow map, so scrubbing is throttled well below frame rate.
 	static constexpr double kGameHourScrubRefreshIntervalSeconds = 0.1;

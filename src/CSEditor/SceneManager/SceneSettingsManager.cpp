@@ -313,7 +313,7 @@ namespace
 
 namespace
 {
-	/** @brief An hour in [0, 24): midnight is 0 and never 24, and a bad value is noon. */
+	/** @brief In [0, 24). A bad value is noon. */
 	float NormalizedHour(float a_hour)
 	{
 		if (!std::isfinite(a_hour))
@@ -325,11 +325,11 @@ namespace
 
 float SceneSettingsManager::GetCurrentGameHour()
 {
-	// The settings are resolved for the frame being rendered: the hour the game thread captured with the rest of the context.
+	// The hour of the frame being rendered.
 	if (const auto* context = CapturedContext())
 		return context->gameHour;
 	// Prefer calendar (ground truth), which the Weather Editor slider writes to.
-	// sky->currentGameHour may lag when timeScale is 0 (time paused). Both as the game thread published them.
+	// sky->currentGameHour may lag while time is paused.
 	const auto view = EditorWindow::PublishedGameView();
 	float hour = 12.0f;
 	if (view.hasCalendar)
@@ -363,7 +363,7 @@ const SceneSettingsManager::ContextBlock* SceneSettingsManager::CapturedContext(
 
 namespace
 {
-	/** @brief The period starts a climate's sky colour timing gives, or the fallback. */
+	/** @brief From the climate's sky colour timing, or the fallback. */
 	SceneSettingsManager::PeriodStartHours PeriodStartHoursOf(const RE::TESClimate* a_climate)
 	{
 		using Manager = SceneSettingsManager;
@@ -385,7 +385,7 @@ void SceneSettingsManager::Capture(Snapshot::Builder& a_builder)
 	block.dataReady = CS_ENGINE_READ(Data, CapturePoint, RE::TESDataHandler::GetSingleton()) != nullptr;
 	const auto* sky = CS_ENGINE_READ(Sky, CapturePoint, globals::game::sky);
 	block.skyReady = sky != nullptr;
-	// As the main tick's view: the calendar first, since the sky's hour lags while time is paused.
+	// The calendar first: the sky's hour lags while time is paused.
 	if (const auto* calendar = CS_ENGINE_READ(Calendar, CapturePoint, RE::Calendar::GetSingleton()); calendar && calendar->gameHour)
 		block.gameHour = NormalizedHour(calendar->gameHour->value);
 	else if (sky)
@@ -766,7 +766,7 @@ void SceneSettingsManager::Update()
 
 void SceneSettingsManager::PostControlledFeatures()
 {
-	// Addresses sort by feature first, so each feature is one run and the names come out sorted.
+	// Sorted addresses put each feature in one run and the names in order.
 	std::size_t count = 0;
 	bool changed = false;
 	const std::string* last = nullptr;
@@ -1178,7 +1178,7 @@ void SceneSettingsManager::ReloadOverwrites()
 	// Nothing has been discovered yet, so the first load will read the current files anyway.
 	if (!dataLoaded)
 		return;
-	// The menu shows the new pack's name and controls at once, and its entries when they are read.
+	// The entries follow when they are read.
 	DiscoverPresetMetadata();
 	overwriteReloadPending = true;
 	RequestOverwriteFiles();
@@ -1270,7 +1270,7 @@ void SceneSettingsManager::OnDataLoaded()
 
 void SceneSettingsManager::DropForms()
 {
-	// Written under the new load order's IDs, these settings would go to other weathers.
+	// Under the new load order's IDs these settings would go to other weathers.
 	if (deferredSceneChangesPending)
 		WriteUserSettings();
 	gameDataReady = false;

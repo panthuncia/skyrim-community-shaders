@@ -287,7 +287,7 @@ public:
 
 	// --- Scene Application ---
 
-	/// Called every frame, from State::Reset().
+	/// Every frame, from State::Reset().
 	void Update();
 
 	/// Called by MenuOpenCloseEventHandler once a loading screen closes.
@@ -308,7 +308,7 @@ public:
 	/// Whether the scene layer is currently driving this feature, so a settings UI without sketch
 	/// support must not offer its base settings: the next resolve would revert the edit.
 	bool IsFeatureSceneControlled(const std::string& featureShortName) const;
-	/** @brief The game's own menu, one thread at a time: IsFeatureSceneControlled as of the last Update, whose thread owns the values. */
+	/** @brief The game's own menu, one thread at a time: IsFeatureSceneControlled as of the last Update. */
 	bool IsFeatureSceneControlledInGameMenu(const std::string& featureShortName);
 	/// Whether any applied value of the feature differs from its base, i.e. a layer is visibly overriding it.
 	bool IsFeatureOverridingBase(const std::string& featureShortName) const;
@@ -341,11 +341,11 @@ public:
 	/** @brief Replaces one scene type's overwrite entries with those found in the active pack. */
 	void DiscoverOverwrites(SceneType type);
 
-	/// Has a worker read every overwrite file again. The mod layer is replaced once it is done, and user entries are untouched.
+	/// Has a worker read every overwrite file again, then replaces the mod layer. User entries are untouched.
 	/// Picks up files an export just wrote, and drops entries whose file is gone.
 	void ReloadOverwrites();
 
-	/// Makes the weathers' entries from the Weather/{SPID}/ folders that were read.
+	/// From the Weather/{SPID}/ folders that were read.
 	void DiscoverWeatherOverwrites();
 
 	/// Load non-weather scene types (overwrites + user settings). Called early from Setup().
@@ -375,10 +375,7 @@ public:
 	static const char* GetPeriodDisplayName(TimeOfDayPeriod period);
 	/** @brief Inverse of GetPeriodName; Count when the name matches no period. */
 	static TimeOfDayPeriod GetPeriodFromName(const std::string& name);
-	/**
-	 * @brief Game hour in [0, 24), read from the calendar first since the sky lags while time is paused. A render frame reads the
-	 * adopted snapshot's context block (the frame's hour), and before one is adopted the main tick's published view.
-	 */
+	/** @brief In [0, 24). A render frame reads the adopted snapshot's hour, or the main tick's published view before the first. */
 	static float GetCurrentGameHour();
 
 	/// Writes the game hour every reader, including GetCurrentGameHour, resolves against.
@@ -540,34 +537,31 @@ public:
 		bool operator==(const LocationTarget&) const = default;
 	};
 
-	/**
-	 * @brief What the resolver reads from the game: the player's place, the sky's weather and climate. Captured on the game
-	 * thread into the frame snapshot (Capture); the resolver reads the adopted snapshot's copy.
-	 */
+	/** @brief What the resolver reads from the game, captured into the frame snapshot. */
 	struct ContextBlock
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::SceneSettings;
-		bool dataReady = false;      // the data handler exists
-		bool skyReady = false;       // the sky exists
-		bool hasPlayerCell = false;  // the player and a parent cell exist
+		bool dataReady = false;  // the data handler exists
+		bool skyReady = false;
+		bool hasPlayerCell = false;
 		bool interior = false;
 		RE::FormID cellId = 0, locationId = 0, worldspaceId = 0, regionId = 0;
 		RE::FormID currentWeatherId = 0, lastWeatherId = 0;
 		float currentWeatherPct = 0.0f;
-		float gameHour = 12.0f;  // the calendar's hour, else the sky's, in [0, 24) (GetCurrentGameHour)
+		float gameHour = 12.0f;  // the calendar's, else the sky's, in [0, 24)
 		std::array<float, kPeriodCount> periodStarts{};
-		std::shared_ptr<const std::vector<LocationTarget>> locationTargets;  // the resolver's key-only chain (GetCurrentLocationTargetKeys), set with hasPlayerCell
+		std::shared_ptr<const std::vector<LocationTarget>> locationTargets;  // GetCurrentLocationTargetKeys, set with hasPlayerCell
 
 		bool operator==(const ContextBlock&) const = default;
 	};
 
-	/** @brief Fills the context block. Registered with Snapshot::RegisterCapture. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
-	/** @brief The context block's player place and location chain, from the live player. Game thread (Capture). */
+	/** @brief Game thread. */
 	static void CaptureLocation(ContextBlock& a_block);
 
-	/** @brief The adopted snapshot's context block, null before the first. */
+	/** @brief The adopted snapshot's, null before the first. */
 	static const ContextBlock* CapturedContext();
 
 	/** @brief A location target's entries plus the identity needed to persist and display it. */
@@ -885,10 +879,8 @@ public:
 
 	/// Enables location discovery once Skyrim form data is guaranteed to be available.
 	void OnDataLoaded();
-	/**
-	 * @brief Main thread, render thread parked, before the game frees its forms: writes a waiting save, and forgets the weathers'
-	 * settings, which are kept by form ID. They are read again once OnDataLoaded says the new forms are there.
-	 */
+	/** @brief Main thread, render thread parked, before the game frees its forms: writes a waiting save and forgets the weathers' settings,
+	 * which are kept by form ID. OnDataLoaded reads them again. */
 	void DropForms();
 
 	/// Current and outgoing weather with the sky's blend factor. Ids are 0 when no weather is active.
@@ -1056,7 +1048,7 @@ private:
 	bool locationUserSettingsModified = false;
 	bool locationTransitionModified = false;
 	std::optional<PresetMetadata> activePresetMetadata;
-	std::shared_ptr<const SceneOverwriteFiles> overwriteFiles;  // held until the entries that need the game's forms are made
+	std::shared_ptr<const SceneOverwriteFiles> overwriteFiles;  // held until every layer has its entries
 	Util::FileRead<std::shared_ptr<const SceneOverwriteFiles>> overwriteRead;
 	bool overwriteReloadPending = false;
 	TransitionControlValues userTransitionControls;
@@ -1095,7 +1087,7 @@ private:
 	static const LocationSceneConfig kEmptyLocationConfig;
 	json unresolvedLocationUserSettings = json::object();
 	bool locationDataLoaded = false;
-	std::atomic<bool> gameDataReady = false;  // Set on the main thread, read by the render thread
+	std::atomic<bool> gameDataReady = false;  // set on the main thread, read by the render thread
 
 	using SettingAddress = SettingIdentity;
 	/** @brief One value pushed into a feature through its catalog-backed settings document. */
@@ -1115,7 +1107,6 @@ private:
 	std::vector<std::string> postedControlledFeatures;
 	RenderGraph::Frame::LatestSlot<std::vector<std::string>, RenderGraph::Frame::WholeValue> controlledFeatures;
 	std::vector<std::string> gameControlledFeatures;  ///< The game's side: the newest list it took.
-	/// Posts the scene-controlled features when they changed.
 	void PostControlledFeatures();
 	/// Pre-map values lifted by a suspend while the map is open; the map cannot re-resolve them on resume.
 	ResolvedSettingMap mapHeldSettings;
@@ -1494,13 +1485,12 @@ private:
 		std::string_view formKey);
 	/** @brief The active packs' scene folders. */
 	static std::vector<std::filesystem::path> GetOverwriteRoots();
-	/** @brief Has a worker read the active packs' scene files. */
+	/** @brief Reads them on a worker. */
 	void RequestOverwriteFiles();
-	/** @brief Once a frame: takes over the files a worker read, and replaces the mod layer when ReloadOverwrites asked for them. */
+	/** @brief Once a frame: takes over what a worker read. */
 	void TakeOverwriteFiles();
 	/** @brief Whether the files are held. Asks for them otherwise. */
 	bool HoldOverwriteFiles();
-	/** @brief Lets the files go once every layer has its entries. */
 	void ReleaseOverwriteFiles();
 	/** @brief Replaces the mod layer with what the held files say. */
 	void ApplyOverwriteReload();

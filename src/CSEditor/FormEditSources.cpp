@@ -15,7 +15,6 @@ namespace FormEditSources
 {
 	namespace
 	{
-		/** @brief Everything one read finds. */
 		struct Files
 		{
 			FormKeySet userKeys, packKeys;
@@ -23,7 +22,7 @@ namespace FormEditSources
 			Document editorSettings;
 		};
 
-		/** @brief Where the files are, copied for the worker. */
+		/** @brief Copied for the worker. */
 		struct Paths
 		{
 			std::filesystem::path userRoot;
@@ -64,7 +63,7 @@ namespace FormEditSources
 			return keys;
 		}
 
-		/** @brief The user file when it exists, else the first active pack's file, else an empty path. */
+		/** @brief The user's file, else the first active pack's, else an empty path. */
 		std::filesystem::path ResolveFile(const Paths& a_paths, const FormKey& a_key)
 		{
 			std::error_code ec;
@@ -78,7 +77,7 @@ namespace FormEditSources
 			return {};
 		}
 
-		/** @brief a_path's document. An empty path or a missing file gives an empty one. */
+		/** @brief Empty for an empty path or a missing file. */
 		Document ReadDocument(const std::filesystem::path& a_path, std::string_view a_context)
 		{
 			Document document;
@@ -213,7 +212,7 @@ namespace FormEditSources
 
 	void NoteEditorSettingsSaved()
 	{
-		// What a worker read, or is reading, may be older than the file.
+		// What a worker read may be older than the file.
 		if (pending.Pending() || documentsHeld) {
 			DropDocuments();
 			RequestFiles();

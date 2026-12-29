@@ -17,7 +17,7 @@ namespace FormEditSources
 
 	/** @brief A form edit's save folder and save key. */
 	using FormKey = std::pair<std::string, std::string>;
-	/** @brief Orders keys without regard to case, as Windows finds their files. */
+	/** @brief Ignores case, as Windows does for the files. */
 	struct FormKeyLess
 	{
 		bool operator()(const FormKey& a_left, const FormKey& a_right) const
@@ -28,7 +28,6 @@ namespace FormEditSources
 	};
 	using FormKeySet = std::set<FormKey, FormKeyLess>;
 
-	/** @brief One file as it was read. */
 	struct Document
 	{
 		std::string path;                       ///< Empty when there is no file.
@@ -55,36 +54,31 @@ namespace FormEditSources
 	/** @brief Whether a pack ships any form edit file. */
 	bool HasPackFormFiles(const std::filesystem::path& packRoot);
 
-	// The editor's files are read together on a worker. The render side asks for them, takes them over once a frame, and keeps their
-	// names. What is below belongs to the render side.
+	// The editor's files are read together on a worker. Everything below is the render side's.
 
-	/** @brief Reads every effective form edit and the editor's settings again. The last ones stay until TakeFiles finds the new ones. */
+	/** @brief Starts a read. The last files stay until TakeFiles finds the new ones. */
 	void RequestFiles();
-	/** @brief Takes over what a worker read. Asks for the first read.
-	 *  @return The previous and new pack keys combined, every form whose source may have changed, or nothing while there is no news. */
+	/** @brief Takes over a finished read, or asks for the first.
+	 *  @return Every form whose source may have changed, or nothing while there is no news. */
 	std::optional<FormKeySet> TakeFiles();
-	/** @brief Whether the documents of a finished read are held. */
 	bool HoldsDocuments();
-	/** @brief Reads the files here and now, for an editor that opens before a worker is done. */
+	/** @brief For an editor that opens before a worker is done. */
 	void ReadFilesNow();
-	/** @brief Lets the documents go once the widgets have loaded them. Their names stay. */
+	/** @brief Once the widgets have loaded them. The files' names stay. */
 	void DropDocuments();
-	/** @brief Forgets everything read. */
 	void Reset();
 
-	/** @brief A form's effective edit: the user's file, else the active pack's. From the held documents, or else from the disk. */
+	/** @brief A form's effective edit: the user's file, else the active pack's. From the held documents, else the disk. */
 	Document Read(const FormKey& key);
-	/** @brief The editor's settings file. From the held documents, or else from the disk. */
+	/** @brief From the held documents, else the disk. */
 	Document ReadEditorSettings();
 	/** @brief The user saved or deleted a form's file, or the editor's settings. */
 	void NoteUserFile(const FormKey& key, bool exists);
 	void NoteEditorSettingsSaved();
 
-	/** @brief The active pack's form edit keys. */
 	const FormKeySet& GetPackFormKeys();
-	/** @brief Whether the user has a file for the form. */
 	bool HasUserFile(const FormKey& key);
-	/** @brief Whether the user or the active pack has any form edit. */
+	/** @brief The user's or the active pack's. */
 	bool HasFormEdits();
 	/** @brief The active pack's display name, falling back to its id before the catalog has discovered it. */
 	std::string GetActivePackName();
