@@ -1,4 +1,4 @@
-// The revision in preparation once its lane is done: its recordings, what it waits for, and its adoption.
+// The revision in preparation once its versions are made: its recordings, what it waits for, and its adoption.
 #include "RenderGraph/Frame/RevisionInternal.h"
 
 #include <OpenRenderGraph/Host/GpuPoint.h>
@@ -10,17 +10,6 @@ namespace RenderGraph::Frame::Revision
 {
 	namespace
 	{
-		std::string ErrorText(const std::exception_ptr& a_error)
-		{
-			try {
-				std::rethrow_exception(a_error);
-			} catch (const std::exception& e) {
-				return e.what();
-			} catch (...) {
-			}
-			return "unknown";
-		}
-
 		/** @brief Why a twin is no longer the one the revision was planned for, or empty. */
 		std::string WhyOutdated(const PreparedRevision& a_revision)
 		{
@@ -247,7 +236,7 @@ namespace RenderGraph::Frame::Revision
 					waits += fmt::format("{}{}", waits.empty() ? "" : ", ", input.wait.what);
 				logger::info(
 					"[ORG] frame revision {}: adopted at frame {} with every member stage, {} frames after its first input (prepared in {:.2f} ms "
-					"on the lane); twins [{}]; buffers [{}]; variables [{}]; inputs [{}]; staged builds {}; member stages [{}] with {} recordings; not "
+					"off the render thread); twins [{}]; buffers [{}]; variables [{}]; inputs [{}]; staged builds {}; member stages [{}] with {} recordings; not "
 					"members [{}]; fragment {}",
 					revision->serial, a_frame, inputFrames, revision->milliseconds, twins, bufferNames, revision->changedVariables, waits, stagedEpochs.size(),
 					members.empty() ? "none" : fmt::format("{}", fmt::join(members, ", ")), revision->recordingCount, others.empty() ? "none" : others,
@@ -337,14 +326,14 @@ namespace RenderGraph::Frame::Revision
 			return false;
 		}
 
-		/** @brief Fatal when the fragment failed. */
-		bool FragmentReady(const PreparedRevision& a_revision, const org::async::RevisionFragment* a_fragment, std::string_view a_what)
+		/** @brief Whether the uploads' copies are done. Null needs none. Fatal when one was cancelled. */
+		bool UploadsDone(const PreparedRevision& a_revision, const org::async::GpuSubmissionSet* a_uploads, std::string_view a_what)
 		{
-			if (!a_fragment)
+			if (!a_uploads)
 				return true;
-			if (a_fragment->GetState() == org::async::RevisionFragment::State::Failed)
-				RenderGraph::Fatal("frame revision", fmt::format("revision {}'s {} failed: {}", a_revision.serial, a_what, ErrorText(a_fragment->Error())));
-			return a_fragment->GetState() == org::async::RevisionFragment::State::Ready;
+			if (a_uploads->Failed())
+				RenderGraph::Fatal("frame revision", fmt::format("revision {}'s {} failed: {}", a_revision.serial, a_what, a_uploads->Failure()));
+			return a_uploads->Complete();
 		}
 
 		/** @brief Whether all are ready. Fatal when one failed. */
@@ -387,8 +376,8 @@ namespace RenderGraph::Frame::Revision
 					revision.blocked = "input waits";
 				return;
 			}
-			const bool texturesReady = FragmentReady(revision, revision.made ? revision.made->fragment.get() : nullptr, "texture versions' fills");
-			const bool buffersReady = FragmentReady(revision, revision.buffersFragment.get(), "buffer uploads");
+			const bool texturesReady = UploadsDone(revision, revision.made ? revision.made->ready.get() : nullptr, "texture versions' fills");
+			const bool buffersReady = UploadsDone(revision, revision.bufferUploads.get(), "buffer uploads");
 			if (!texturesReady || !buffersReady) {
 				revision.blocked = !texturesReady ? "texture versions' fills" : "buffer uploads";
 				return;
@@ -515,7 +504,7 @@ namespace RenderGraph::Frame::Revision
 					state.held ? fmt::format("fragment {} on versions {}", state.held->serial, state.held->frameVersions) : std::string("none"),
 					state.adoptedVersions);
 			}
-			const std::string blocked = !revision->done.load(std::memory_order_acquire) ? std::string("the lane") :
+			const std::string blocked = !revision->done.load(std::memory_order_acquire) ? std::string("its versions") :
 			                            revision->blocked.empty()                       ? std::string("nothing named") :
 			                                                                              revision->blocked;
 			logger::warn("[ORG] frame revision {} is not adopted {} frames after it was planned (frame {}; variables [{}]): waits for {}; source {}",

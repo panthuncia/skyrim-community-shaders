@@ -80,7 +80,7 @@ namespace RenderGraph::Frame::Revision
 	void OnVersionsAdopted(std::function<void()> a_listener);
 
 	/**
-	* @brief Any thread. a_bytes become a_buffer's next version, uploaded from the revision lane. a_payload is what it was made for
+	* @brief Any thread. a_bytes become a_buffer's next version, uploaded off the render thread. a_payload is what it was made for
 	* (AdoptedPayload). The latest wins, and a cancelled upload is fatal.
 	*/
 	void PublishBuffer(const std::shared_ptr<org::VersionedBuffer>& a_buffer, std::uint32_t a_elements, std::vector<std::byte> a_bytes,

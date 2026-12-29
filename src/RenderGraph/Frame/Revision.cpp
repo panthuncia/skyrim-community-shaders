@@ -16,7 +16,7 @@ namespace RenderGraph::Frame::Revision
 
 		Coordinator& GetCoordinator()
 		{
-			// Never destroyed: the lane may still finish a preparation during process teardown.
+			// Never destroyed: a worker may still finish a preparation during process teardown.
 			static auto* coordinator = new Coordinator;
 			return *coordinator;
 		}
@@ -129,7 +129,7 @@ namespace RenderGraph::Frame::Revision
 		if (coordinator.preparing && coordinator.preparing->done.load(std::memory_order_acquire))
 			Advance(coordinator, frame);
 		ReportStuck(coordinator, frame);
-		// A revision of builds alone needs no lane, so it can finish in the Begin that starts it.
+		// A revision of builds alone makes no versions, so it can finish in the Begin that starts it.
 		const bool idle = !coordinator.preparing;
 		StartPreparation(coordinator, frame);
 		if (idle && coordinator.preparing && coordinator.preparing->done.load(std::memory_order_acquire))

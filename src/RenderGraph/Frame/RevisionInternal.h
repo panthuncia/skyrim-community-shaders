@@ -24,8 +24,7 @@
 #include "Utils/Logging.h"
 #include "Utils/Setting.h"
 
-#include <ORGModuleServices/Async/RevisionAssembly.h>
-#include <ORGModuleServices/Async/SerializedTaskPump.h>
+#include <ORGModuleServices/Async/ArtifactResources.h>
 #include <ORGModuleServices/BackingPool.h>
 #include <ORGModuleServices/ComposedVersions.h>
 #include <ORGModuleServices/GrowableBufferSet.h>
@@ -140,7 +139,7 @@ namespace RenderGraph::Frame::Revision
 
 		struct PreparedRevision
 		{
-			// Written on the render thread before the lane takes it. twins to renews are as planned, one entry per twin.
+			// Written on the render thread before its job starts. twins to renews are as planned, one entry per twin.
 			std::uint64_t serial = 0;
 			std::vector<std::shared_ptr<const GraphResources::PreparePlan>> plans;
 			std::vector<GraphResources::Resource*> twins;
@@ -163,25 +162,24 @@ namespace RenderGraph::Frame::Revision
 			// The stage builds its clients' registrations need.
 			std::vector<FrameAnchors::StageBuildNeed> needs;
 			std::uint64_t firstInput = 0;
-			std::uint64_t planned = 0;  // when the lane got it
+			std::uint64_t planned = 0;  // the frame that started it
 			std::shared_ptr<org::runtime::IUploadService> uploads;
 			org::GraphHost* host = nullptr;
 			// For a size change where the driver needs the new versions in the old ones' descriptor slots (OpenRenderGraph/DriverWorkarounds.h).
 			// The adoption then waits for the GPU and writes the slots.
 			bool keepsSlots = false;
-			// Written on the lane before done.
+			// Written by its job before done.
 			std::vector<GraphResources::PreparedVersion> versions;
 			std::shared_ptr<const org::services::TextureVersionsMade> made;
 			std::vector<std::shared_ptr<org::VersionedTexture>> published;  // the slots of textureRequests still alive
 			std::vector<std::string> publishedNames;
 			std::shared_ptr<const RevisionBuffers> buffers;
-			std::shared_ptr<org::async::RevisionFragment> buffersFragment;
-			std::shared_ptr<const org::async::GpuSubmissionSet> bufferTickets;  // notifies buffersFragment
+			std::shared_ptr<const org::async::GpuSubmissionSet> bufferUploads;  // null without any
 			std::vector<std::uint32_t> closure;
 			std::string error;
 			double milliseconds = 0.0;
 			std::atomic<bool> done{ false };
-			// Render thread, once the lane is done.
+			// Render thread, once done.
 			std::shared_ptr<const org::services::ComposedVersions> versionSet;
 			std::shared_ptr<FrameAnchors::RevisionRecordings> recordings;
 			std::vector<std::uint32_t> others;  // closure epochs that are not CS stages
@@ -263,8 +261,6 @@ namespace RenderGraph::Frame::Revision
 		struct Coordinator
 		{
 			bool installed = false;
-			// From the render thread to the lane.
-			LatestSlot<std::shared_ptr<PreparedRevision>, WholeValue> laneJob;
 			// From any thread.
 			std::mutex bufferMutex;
 			std::map<const void*, BufferRequest> bufferRequests;
