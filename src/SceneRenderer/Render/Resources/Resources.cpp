@@ -111,6 +111,38 @@ namespace SceneRenderer::Draws
 			return a_view.frameBlocks != nullptr;
 		}
 
+		/** @brief A persistent colour image that can be drawn into. */
+		org::TextureDescription ColourTarget(DXGI_FORMAT a_format)
+		{
+			org::TextureDescription desc{};
+			desc.contentLifetime = rhi::ContentLifetime::Persistent;
+			desc.format = desc.rtvFormat = rhi::helpers::ToRHI(a_format);
+			desc.channels = 4;
+			desc.hasRTV = true;
+			return desc;
+		}
+		org::TextureDescription DepthTarget(DXGI_FORMAT a_format)
+		{
+			org::TextureDescription desc{};
+			desc.contentLifetime = rhi::ContentLifetime::Persistent;
+			desc.format = desc.dsvFormat = rhi::helpers::ToRHI(a_format);
+			desc.channels = 1;
+			desc.hasDSV = true;
+			return desc;
+		}
+
+		/** @brief One depth for all of a view's faces. */
+		void MakeViewDepth(ViewResources& a_view, DXGI_FORMAT a_format, std::uint32_t a_width, std::uint32_t a_height)
+		{
+			auto desc = DepthTarget(a_format);
+			desc.imageDimensions.push_back({ a_width, a_height, 0, 0 });
+			a_view.depth = org::PixelBuffer::CreateSharedUnmaterialized(desc);
+			a_view.depth->SetName(fmt::format("{}.depth", a_view.traits->prefix));
+			a_view.depthFormat = desc.format;
+			a_view.width = a_width;
+			a_view.height = a_height;
+		}
+
 		std::uint64_t AddressOf(rhi::Device a_device, org::Buffer& a_buffer)
 		{
 			// Nothing follows an address that shaders read from GPU data, so the buffer never moves again.
@@ -295,13 +327,8 @@ namespace SceneRenderer::Draws
 					REX::W32::AsReal(normals.RTV)->GetDesc(&rtvDesc);
 					D3D11_TEXTURE2D_DESC textureDesc{};
 					REX::W32::AsReal(normals.texture)->GetDesc(&textureDesc);
-					org::TextureDescription normalsDesc{};
-					normalsDesc.contentLifetime = rhi::ContentLifetime::Persistent;
+					auto normalsDesc = ColourTarget(rtvDesc.Format);
 					normalsDesc.imageDimensions.push_back({ textureDesc.Width, textureDesc.Height, 0, 0 });
-					normalsDesc.format = rhi::helpers::ToRHI(rtvDesc.Format);
-					normalsDesc.channels = 4;
-					normalsDesc.hasRTV = true;
-					normalsDesc.rtvFormat = normalsDesc.format;
 					a_state.refractionNormals = FrameAnchors::ShareImage(REX::W32::AsReal(normals.texture), normalsInfo.image, normalsDesc, "DCLF refraction normals");
 					a_state.refractionFormat = a_state.refractionNormals ? rtvDesc.Format : DXGI_FORMAT_UNKNOWN;
 				}
@@ -647,13 +674,7 @@ namespace SceneRenderer
 			NativeResourceInfo info{};
 			if (!a_capture.targets[i] || !RenderGraphRuntime::Get().DescribeResource(a_capture.targets[i].get(), info) || info.kind != NativeResourceKind::Image)
 				return NotReady(5, "a main-pass target cannot be described");
-			org::TextureDescription desc{};
-			desc.contentLifetime = rhi::ContentLifetime::Persistent;
-			desc.format = rhi::helpers::ToRHI(a_targets.colors[i]);
-			desc.channels = 4;
-			desc.hasRTV = true;
-			desc.rtvFormat = desc.format;
-			a_state.native[i] = FrameAnchors::ShareImage(a_capture.targets[i].get(), info.image, desc, "DCLF native target");
+			a_state.native[i] = FrameAnchors::ShareImage(a_capture.targets[i].get(), info.image, ColourTarget(a_targets.colors[i]), "DCLF native target");
 			if (!a_state.native[i])
 				return NotReady(6, "a main-pass target could not be imported");
 		}
@@ -664,13 +685,8 @@ namespace SceneRenderer
 		if (!a_capture.depth || !RenderGraphRuntime::Get().DescribeResource(a_capture.depth.get(), info) || info.kind != NativeResourceKind::Image)
 			return NotReady(10, "the main-pass depth cannot be described");
 		// One import, both attachable and readable: with two the graph would put no barrier between the depth draws and the HZB read.
-		org::TextureDescription depthDesc{};
-		depthDesc.contentLifetime = rhi::ContentLifetime::Persistent;
+		auto depthDesc = DepthTarget(a_targets.depth);
 		depthDesc.imageDimensions.push_back({ a_target.Width, a_target.Height, 0, 0 });
-		depthDesc.format = rhi::helpers::ToRHI(a_targets.depth);
-		depthDesc.channels = 1;
-		depthDesc.hasDSV = true;
-		depthDesc.dsvFormat = depthDesc.format;
 		depthDesc.hasSRV = true;
 		depthDesc.srvFormat = rhi::helpers::DepthReadFormat(depthDesc.format);
 		a_state.nativeDepth = FrameAnchors::ShareImage(a_capture.depth.get(), info.image, depthDesc, "DCLF native depth");
@@ -1059,34 +1075,17 @@ namespace SceneRenderer
 		NativeResourceInfo info{};
 		if (!RenderGraphRuntime::Get().DescribeResource(a_texture, info) || info.kind != NativeResourceKind::Image)
 			return false;
-		org::TextureDescription desc{};
-		desc.contentLifetime = rhi::ContentLifetime::Persistent;
-		desc.format = rhi::helpers::ToRHI(view.targets.colour);
-		desc.channels = 4;
-		desc.hasRTV = true;
-		desc.rtvFormat = desc.format;
-		auto cube = FrameAnchors::ShareImage(a_texture, info.image, desc, fmt::format("DCLF {} {}", traits.name, traits.target));
+		auto cube = FrameAnchors::ShareImage(a_texture, info.image, ColourTarget(view.targets.colour), fmt::format("DCLF {} {}", traits.name, traits.target));
 		if (!cube) {
 			static std::uint32_t logged = 0;
 			if (logged++ < 4)
 				logger::warn("[DCLF] the {} {} could not be imported (not in the general layout?); the faces {}", traits.name, traits.target, LeftOutPhrase(true));
 			return false;
 		}
-		// One depth for all faces, cleared per face, at the precision of the engine's (target 6, R24G8).
-		org::TextureDescription depthDesc{};
-		depthDesc.contentLifetime = rhi::ContentLifetime::Persistent;
-		depthDesc.imageDimensions.push_back({ info.image.extent.width, info.image.extent.height, 0, 0 });
-		depthDesc.format = rhi::helpers::ToRHI(view.targets.depth);
-		depthDesc.channels = 1;
-		depthDesc.hasDSV = true;
-		depthDesc.dsvFormat = depthDesc.format;
-		r.depth = org::PixelBuffer::CreateSharedUnmaterialized(depthDesc);
-		r.depth->SetName(fmt::format("{}.depth", traits.prefix));
-		r.depthFormat = depthDesc.format;
+		// Cleared per face, at the precision of the engine's (target 6, R24G8).
+		MakeViewDepth(r, view.targets.depth, info.image.extent.width, info.image.extent.height);
 		r.target = std::move(cube);
 		r.targetTexture = a_texture;
-		r.width = info.image.extent.width;
-		r.height = info.image.extent.height;
 		AskViewBuild(*host, a_kind);
 		logger::info("[DCLF] {} {} imported: {}x{}, {} faces, format {}", traits.name, traits.target, r.width, r.height, info.image.arrayLayers, static_cast<int>(view.targets.colour));
 		PostRevisionInputs();
@@ -1109,32 +1108,16 @@ namespace SceneRenderer
 		if (view.ownedTarget) {
 			r.target = view.ownedTarget;
 		} else {
-			org::TextureDescription desc{};
-			desc.contentLifetime = rhi::ContentLifetime::Persistent;
+			auto desc = ColourTarget(view.targets.colour);
 			desc.imageDimensions.push_back({ shape.width, shape.height, 0, 0 });
 			desc.arraySize = traits.faces;
 			desc.isArray = traits.faces > 1;
-			desc.format = rhi::helpers::ToRHI(view.targets.colour);
-			desc.channels = 4;
-			desc.hasRTV = true;
-			desc.rtvFormat = desc.format;
 			desc.hasSRV = true;
 			desc.srvFormat = desc.format;
 			r.target = org::PixelBuffer::CreateSharedUnmaterialized(desc);
 			r.target->SetName(fmt::format("{}.{}", traits.prefix, traits.target));
 		}
-		org::TextureDescription depthDesc{};
-		depthDesc.contentLifetime = rhi::ContentLifetime::Persistent;
-		depthDesc.imageDimensions.push_back({ shape.width, shape.height, 0, 0 });
-		depthDesc.format = rhi::helpers::ToRHI(view.targets.depth);
-		depthDesc.channels = 1;
-		depthDesc.hasDSV = true;
-		depthDesc.dsvFormat = depthDesc.format;
-		r.depth = org::PixelBuffer::CreateSharedUnmaterialized(depthDesc);
-		r.depth->SetName(fmt::format("{}.depth", traits.prefix));
-		r.depthFormat = depthDesc.format;
-		r.width = shape.width;
-		r.height = shape.height;
+		MakeViewDepth(r, view.targets.depth, shape.width, shape.height);
 		AskViewBuild(*host, a_kind);
 		logger::info("[DCLF] {} {} made: {}x{}, {} faces, format {}", traits.name, traits.target, r.width, r.height, traits.faces,
 			static_cast<int>(view.targets.colour));
@@ -1237,12 +1220,7 @@ namespace SceneRenderer
 			return ShadowNotReady(ShadowWait::MapDescription, "the shadow map cannot be described");
 		D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc{};
 		a_view->GetDesc(&dsvDesc);
-		org::TextureDescription desc{};
-		desc.contentLifetime = rhi::ContentLifetime::Persistent;
-		desc.format = rhi::helpers::ToRHI(dsvDesc.Format);
-		desc.channels = 1;
-		desc.hasDSV = true;
-		desc.dsvFormat = desc.format;
+		auto desc = DepthTarget(dsvDesc.Format);
 		// An occlusion map's readers sample it.
 		desc.hasSRV = true;
 		desc.srvFormat = rhi::helpers::DepthReadFormat(desc.format);
