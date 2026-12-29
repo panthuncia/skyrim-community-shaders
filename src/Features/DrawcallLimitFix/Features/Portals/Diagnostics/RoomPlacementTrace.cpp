@@ -1,11 +1,8 @@
-// Room placements (SWF_HOOK_CELL_PLACE_3D) in interior cells with rooms. The engine places a reference's 3D under the room whose
-// shape holds the 3D's world bound centre, as the bound is at the call. Each placement's record gives that bound with the 3D's
-// parent before and after, so it can be set against the final bound in the "every root" lines of the portal dump.
-// While SceneWriterFramework grants cell-placement-calls, the records go to a ring of the last kRing placements, which the
-// diagnostic capture lists for the player's cell (PortalCapture.h). With CS_DCLF_PORTAL_DUMP=2 each one is also logged at its
-// POST, with the engine's callers; every such line starts "[DCLF] room placement:".
-// A diagnostic: the hook copies what it needs, on the placing thread, and writes nothing to the engine. The ring holds no engine
-// pointer that is read again: the nodes' addresses are kept as numbers, their names as copies.
+// Room placements (SWF_HOOK_CELL_PLACE_3D) in interiors with rooms. The engine places a reference's 3D under the room that holds the
+// centre of its world bound at the call, so each record keeps that bound with the 3D's parent before and after, to compare with the
+// final bound in the portal dump's "every root" lines. A ring keeps the last kRing records for the diagnostic capture, and
+// CS_DCLF_PORTAL_DUMP=2 also logs each with the engine's callers.
+// The hook runs on the placing thread and writes nothing to the engine. Node addresses are kept as numbers and names as copies.
 
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalCapture.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
@@ -46,9 +43,8 @@ namespace DCLF::Features::Portals
 			static_assert(kLocalYZ < SWF_SCRATCH_WORDS);
 			constexpr std::uintptr_t kKept = 1;
 
-			// Each 3D is recorded for its first placements only, since the managed-nodes update places some again every update.
-			// The count is cleared past the cap; the log's cap is larger, so a long session logs few repeats. A 3D that is freed stays, so
-			// the reference tells a new one at its address.
+			// The managed-nodes update places some 3Ds again every update, so each is recorded for its first placements only. The map is
+			// cleared past its cap. A freed 3D stays in it, and the reference tells a new one at its address.
 			constexpr std::uint32_t kPlacementsPerObject = 2;
 			constexpr std::size_t kMaxTracked = 1 << 15;
 			constexpr std::size_t kMaxTrackedLogged = 1 << 18;
@@ -59,12 +55,10 @@ namespace DCLF::Features::Portals
 			};
 			std::unordered_map<const void*, Tracked> tracked;
 
-			// The ring: the last kRing placements, about 1.8 MB once full. It is reserved at its first record. Dragonsreach alone
-			// places about 2,400.
+			// About 1.8 MB once full, reserved at the first record.
 			constexpr std::size_t kRing = 8192;
 			constexpr std::size_t kNameChars = 48;
 
-			/** @brief One placement, copied at its POST. */
 			struct Placement
 			{
 				std::uint32_t ref = 0, cell = 0, thread = 0, rooms = 0;
@@ -124,7 +118,6 @@ namespace DCLF::Features::Portals
 				return loaded;
 			}
 
-			/** @brief Whether this placement of a_object, a_ref's 3D, is among its first kPlacementsPerObject. */
 			bool FirstPlacements(const RE::NiAVObject* a_object, std::uint32_t a_ref)
 			{
 				std::lock_guard lock(trackedMutex);
@@ -155,7 +148,7 @@ namespace DCLF::Features::Portals
 				return found ? out : std::string("none");
 			}
 
-			/** @brief Fills a_placement's landing: the first BSMultiBoundRoom or BSPortalSharedNode above a_object, with its depth. */
+			/** @brief Finds the first BSMultiBoundRoom or BSPortalSharedNode above a_object. */
 			void Landed(const RE::NiAVObject* a_object, Placement& a_placement)
 			{
 				static const std::uintptr_t room = RE::VTABLE_BSMultiBoundRoom[0].address();
@@ -188,7 +181,7 @@ namespace DCLF::Features::Portals
 				}
 			}
 
-			/** @brief A placement as one line. a_callers is the log's, empty for the ring's. */
+			/** @brief a_callers is empty for the ring's lines. */
 			std::string Line(const Placement& p, std::string_view a_callers)
 			{
 				return fmt::format(
@@ -213,14 +206,14 @@ namespace DCLF::Features::Portals
 				++recorded;
 			}
 
-			/** @brief SWF_HOOK_CELL_PLACE_3D (cell, reference, recheck, skipLinked). PRE keeps what the engine's room test reads; POST records. */
+			/** @brief The hook's arguments: cell, reference, recheck, skipLinked. PRE keeps what the engine's room test reads, POST records. */
 			void OnPlace3D(const SWF_EventHeader* a_event, std::uintptr_t* a_scratch, void*)
 			{
 				const auto* cell = SceneWriter::Arg<const RE::TESObjectCELL*>(a_event, 0);
 				const auto* ref = SceneWriter::Arg<const RE::TESObjectREFR*>(a_event, 1);
 				if (SceneWriter::IsPre(a_event)) {
 					a_scratch[kFlags] = 0;
-					// Actors are placed again on every move; the trace is for the cell's placements.
+					// Actors are placed again on every move.
 					if (!ref || ref->GetFormType() == RE::FormType::ActorCharacter || !RoomedInterior(cell))
 						return;
 					const RE::NiAVObject* object = ref->GetCurrent3D();  // lifetime-ok: the engine's own first read in this call
@@ -280,7 +273,7 @@ namespace DCLF::Features::Portals
 	{
 		using namespace RoomPlacementTrace;
 		logging = RegisteredSwitchValue("CS_DCLF_PORTAL_DUMP") == "2";
-		// The hook is its own optional family. Without it the ring and the trace are off and DCLF runs as usual.
+		// The hook is an optional family of its own.
 		if (!SceneWriter::Has(SWF_CAP_CELL_PLACEMENT_CALLS)) {
 			ringOff = "SceneWriterFramework did not install cell-placement-calls (another plugin patched it first; see the [SWF] log lines)";
 			if (logging)

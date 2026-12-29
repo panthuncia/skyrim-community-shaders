@@ -1,4 +1,4 @@
-// The portal graph's copy (PortalGraph.h). Sizes are the classes' (CommonLibSSE-NG's static_asserts); offsets are PortalShapes.h's.
+// Sizes are the classes' (CommonLibSSE-NG's static_asserts), offsets are PortalShapes.h's.
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalGraph.h"
 

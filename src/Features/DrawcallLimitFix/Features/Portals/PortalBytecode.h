@@ -1,6 +1,6 @@
 #pragma once
 
-// Engine-independent lowering of finalized compound frusta. Also used by the CPU differential tests.
+// Lowers finalized compound frusta to jump-threaded programs. Independent of the engine, for the CPU tests.
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <algorithm>
 #include <array>
@@ -25,14 +25,14 @@ namespace DCLF::PortalBytecode
 		std::uint32_t maxSteps = 0;
 	};
 
-	/** @brief The conservative program for a stream Lower rejects: a single ACCEPT. */
+	/** @brief The program for a stream Lower rejects. */
 	inline Compiled AcceptAll() { return { { { kAccept, 0, 0, 0 } }, 1 }; }
 
-	/** @brief Validate and lower reachable engine records; structural tokens must already be jump-threaded away. */
+	/** @brief Validates and lowers the reachable records. Structural tokens must be jump-threaded away already. */
 	template <class Op>
 	Compiled Lower(std::span<const Op> a_ops, std::uint32_t a_first, std::uint32_t a_sets)
 	{
-		// Iterative DFS avoids depending on the host stack for deeply nested portal paths.
+		// Iterative, since portal paths can nest deeply.
 		struct Visit
 		{
 			std::uint32_t index;
@@ -89,7 +89,7 @@ namespace DCLF::PortalBytecode
 		return result;
 	}
 
-	/** @brief Shared six-plane predicate, preserving the engine's comparisons, order of arithmetic and empty-set identities. */
+	/** @brief The six-plane test, with the engine's comparisons, order of arithmetic and results for an empty set. */
 	template <class PlaneSet>
 	bool Test(const PlaneSet& a_set, std::uint32_t a_kind, const float a_centre[3], float a_radius)
 	{
@@ -104,7 +104,7 @@ namespace DCLF::PortalBytecode
 		return a_kind == kPortal ? !outside : notContained;
 	}
 
-	/** @brief Reference evaluator for validated compact programs, including the uniform scan. */
+	/** @brief Runs a lowered program on the CPU, or the shader's uniform scan of it. */
 	template <class PlaneSet>
 	bool Run(const Compiled& a_program, std::span<const PlaneSet> a_sets, const float a_centre[3], float a_radius, bool a_uniformScan = false)
 	{

@@ -1,5 +1,3 @@
-// The diagnostic capture's portal dump: its request, and the lines PortalViews hands over until the capture takes them.
-
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalCapture.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 

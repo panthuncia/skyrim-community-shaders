@@ -46,8 +46,7 @@ namespace DCLF::Features::Portals
 				Bindings bindings{};
 				bindings.queries = a_builder.ShaderResource(*b.queries).View();
 				bindings.results = a_builder.UnorderedAccess(*b.results).View();
-				// The programs are declared through their late-bound buffer, because the pass may run on the compute queue and the depth commit's
-				// upload fills the backing in this execution.
+				// Late-bound: the pass may run on the compute queue, and the depth commit's upload fills the backing in this execution.
 				Extensions::DeclareCullBindingPublications(a_builder, *resources->scene, { Api::CullBindingSlot::Programs });
 				return bindings;
 			}

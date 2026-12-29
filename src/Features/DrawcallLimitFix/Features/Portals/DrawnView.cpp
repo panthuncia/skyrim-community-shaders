@@ -1,5 +1,3 @@
-// The render side's portal walk at the drawn camera (DrawnView.h).
-
 #include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalShapes.h"
@@ -20,7 +18,7 @@ namespace DCLF::Portals
 	{
 		using namespace PortalShapes;
 
-		/** @brief An NiCamera's bytes the walk reads, from a CameraView: rotation, eye and scale, worldToCam, frustum and port. */
+		/** @brief The bytes the walk reads from an NiCamera. */
 		std::array<std::byte, 0x188> CameraBytes(const ::Snapshot::CameraView& a_view)
 		{
 			std::array<std::byte, 0x188> bytes{};
@@ -40,7 +38,7 @@ namespace DCLF::Portals
 			std::unique_ptr<PortalViews> walker = PortalViews::Walker();
 			std::shared_ptr<const DrawnWalk> last;
 			std::array<std::byte, 0x188> lastCamera{};
-			// The report: walks, the callers a cached walk answered, and the walks' time.
+			// For the report. hits: callers answered by the last walk.
 			std::uint64_t walks = 0, hits = 0, sumRooms = 0;
 			double sumMs = 0.0, maxMs = 0.0;
 			Reports::Window window;

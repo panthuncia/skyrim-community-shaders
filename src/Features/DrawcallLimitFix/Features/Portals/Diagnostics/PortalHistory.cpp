@@ -1,5 +1,3 @@
-// The diagnostic capture's portal history: the rows producers add while the window records, and the portals/ folder's files.
-
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 
 #include "Features/DrawcallLimitFix/Features/Portals/DrawnView.h"
@@ -31,8 +29,7 @@ namespace DCLF::Features::Portals::History
 		constexpr std::size_t kMaxLightRows = 1 << 16;
 		constexpr std::size_t kMaxLines = 4096;
 		constexpr std::size_t kMaxGraphs = 16;
-		// The program words held, the contexts' and the drawn walks'. Dragonsreach's walk encodes a few thousand; past this a frame's roots
-		// are not evaluated.
+		// The program words held, of contexts and drawn walks. Past it a frame's roots are not evaluated.
 		constexpr std::size_t kMaxContextWords = std::size_t(8) << 20;
 		constexpr std::size_t kTimeline = 256;
 		// roots.txt's lines per section, and the runs listed per root.
@@ -87,7 +84,6 @@ namespace DCLF::Features::Portals::History
 		std::uint64_t timelineTotal = 0;
 		std::chrono::steady_clock::time_point timelineStart;
 
-		/** @brief Runs a_add on the recording under the lock, when a window records. */
 		template <class F>
 		void WithRecording(F&& a_add)
 		{
@@ -164,7 +160,6 @@ namespace DCLF::Features::Portals::History
 			return out;
 		}
 
-		/** @brief What one root's test gave in one frame where its bound was in the drawn view. */
 		enum class Cull : std::uint8_t
 		{
 			Visible,
@@ -175,12 +170,11 @@ namespace DCLF::Features::Portals::History
 			Count
 		};
 
-		/** @brief Answers while in the drawn view. */
 		struct Tally
 		{
 			std::array<std::uint32_t, static_cast<std::size_t>(Cull::Count)> answers{};
 			std::uint32_t inView = 0;
-			// Where the game camera's walk (the context's words) and the drawn camera's disagree: the game's culls it, or the drawn's.
+			// Culled by the game camera's walk (the context's words) only, or by the drawn camera's only.
 			std::uint32_t gameOnly = 0, drawnOnly = 0;
 
 			void Add(Cull a_cull)
@@ -221,7 +215,7 @@ namespace DCLF::Features::Portals::History
 			Tally tally;
 		};
 
-		/** @brief Tests every root against each frame's programs and drawn view. Fills a_counts per view row and a_tracks per root. */
+		/** @brief Tests every root against each frame's programs and drawn view. */
 		void EvaluateRoots(const Recording& a_r, std::vector<ViewCounts>& a_counts, std::vector<RootTrack>& a_tracks)
 		{
 			a_counts.assign(a_r.views.size(), {});
@@ -251,8 +245,7 @@ namespace DCLF::Features::Portals::History
 				world.translate = { view.eye[0], view.eye[1], view.eye[2] };
 				world.scale = 1.0f;
 				ShadowCameras::FrustumPlanes(view.frustum, world, drawn);
-				// The words the frame's upload carried: the drawn camera's walk, else the context's. The context's are the game
-				// camera's walk, the replay a drawn walk is checked against.
+				// The frame uploaded the drawn camera's walk, or without one the context's (the game camera's walk).
 				const std::span<const std::uint32_t> game(context->second->programs);
 				const std::span<const std::uint32_t> words = view.drawn ? std::span<const std::uint32_t>(view.drawn->words) : game;
 				for (std::size_t i = 0; i < a_r.roots.size(); ++i) {
@@ -422,7 +415,6 @@ namespace DCLF::Features::Portals::History
 			section("visible in some frames and culled in others while in the drawn view", flipped);
 			section("replay: culled by the game camera's walk, visible by the drawn camera's, while in the drawn view", gameOnly);
 			section("replay: culled by the drawn camera's walk, visible by the game camera's, while in the drawn view", drawnOnly);
-			// Per room: the roots in the drawn view, and how often its program culled them.
 			struct RoomTotal
 			{
 				std::uint32_t roots = 0;
@@ -451,8 +443,6 @@ namespace DCLF::Features::Portals::History
 				"holding_rooms,engine_portals,slot,mask,flags\n";
 			auto it = std::back_inserter(out);
 			for (const auto& l : a_r.lights) {
-				// The flags: what a reader looks for. STALE: a kept strict light's engine rooms are not its walk's (Light Limit Fix gates it by
-				// the engine's). PLACE-DIFFERS: CS's placement left rooms that are not the walk's. NOT-HOLDING: no engine room holds it.
 				std::string flags;
 				const bool walked = l.walk == PortalViews::kLightWalked || l.walk == PortalViews::kLightBounds;
 				const auto engine = Sorted(l.engine), walk = Sorted(l.walked);
@@ -494,8 +484,8 @@ namespace DCLF::Features::Portals::History
 				"render_frame,cache_frame,inputs_snapshot,light,type,outcome,claims,target,engine_slice,cache_slice,map_radius,lookup_radius,"
 				"tracked_radius,depth_bias,lookup_error,tracked_error,flags\n";
 			auto it = std::back_inserter(out);
-			// The depth error at the light's radius when a lookup divides by a_radius instead of the map's, in bias units: past 1 the
-			// lookup shadows the surface itself (a smaller radius) or loses the shadow (a larger one) before the radius is reached.
+			// The depth error at the light's radius when a lookup divides by a_radius instead of the map's, in bias units. Past 1 a smaller
+			// radius shadows the surface itself and a larger one loses the shadow.
 			const auto error = [](const LocalShadowRow& a_row, float a_radius) {
 				if (a_row.mapRadius <= 0.0f || a_radius <= 0.0f || a_row.depthBias <= 0.0f)
 					return 0.0f;
@@ -654,7 +644,6 @@ namespace DCLF::Features::Portals::History
 		files.emplace_back("strict-lights.txt", StrictText(a_r));
 		files.emplace_back("shadow-picks.csv", PicksCsv(a_r));
 		files.emplace_back("local-shadows.csv", LocalShadowsCsv(a_r));
-		// The contexts are not needed past this.
 		a_r.contexts.clear();
 		return files;
 	}
@@ -669,7 +658,7 @@ namespace DCLF::Features::Portals::History
 			if (a_context && !a_r.contexts.contains(a_row.generation)) {
 				if (a_r.contextWords + a_context->programs.size() <= kMaxContextWords) {
 					a_r.contextWords += a_context->programs.size();
-					// Without its graph copy, which is far bigger than the words and not read here.
+					// Without its graph copy, which is large and not read here.
 					auto held = std::make_shared<::DCLF::Portals::Context>(*a_context);
 					held->graph = nullptr;
 					a_r.contexts.emplace(a_row.generation, std::move(held));

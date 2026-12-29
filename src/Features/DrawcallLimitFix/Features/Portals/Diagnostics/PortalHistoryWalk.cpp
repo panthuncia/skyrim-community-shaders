@@ -1,5 +1,4 @@
-// The portal history's walk side: the walk's row, the graph's description and the graph timeline (PortalHistory.h). The walk's
-// thread, in Build: the graph's lists and shapes are read where the walk reads them.
+// The portal history's rows from the walk. On the walk's thread, in Build, which reads the same lists and shapes.
 
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
@@ -49,7 +48,7 @@ namespace DCLF
 			return sceneNode ? At<const void*>(sceneNode, kSceneNodeGraph) : nullptr;
 		}
 
-		// BSMultiBoundRoom::QPointWithin, vfunc 0x3F.
+		// BSMultiBoundRoom's vfunc 0x3F.
 		using QPointWithinFn = bool (*)(const void*, const RE::NiPoint3*);
 
 		std::int32_t IndexIn(const void* a_graph, const void* a_room)
@@ -125,7 +124,6 @@ namespace DCLF
 		out += fmt::format("rooms {}, graph portals {}, graph occluders {}, always-render children {}; DCLF's graph version {}, shared nodes {}, engine walk {}\n", roomCount,
 			ListCount(a_graph, kGraphPortals), ListCount(a_graph, kGraphOccluders), alwaysRenderArray.size(), graphVersion, sharedNodes.size(),
 			Features::Portals::EngineWalkKept() ? "kept" : "skipped (rooms' and multibounds' world bounds are not refreshed by it)");
-		// The rooms: bound, multibound, cull mode, lists, lights, and the children the bound leaves out.
 		for (std::uint32_t i = 0; i < roomCount; ++i) {
 			const void* room = graphRooms[i];
 			if (!room) {
@@ -146,7 +144,7 @@ namespace DCLF
 				if (light)
 					lightNames += fmt::format("{}{} '{}'{}", lightNames.empty() ? "" : ", ", fmt::ptr(light), light->light ? NameOf(light->light.get()) : "",
 						const_cast<RE::BSLight*>(light)->IsShadowLight() ? " shadow" : "");
-			// A child whose world bound pokes out of the room's: the room's bound was not refreshed since it moved or attached.
+			// A child outside the room's bound: the bound was not refreshed since the child moved or attached.
 			std::uint32_t children = 0, outside = 0;
 			std::string firstOutside;
 			const auto* asNode = static_cast<const RE::NiNode*>(room);  // lifetime-ok: a room of the graph's list, in the walk
@@ -172,7 +170,7 @@ namespace DCLF
 				ListCount(room, kRoomJoined), ListCount(room, kRoomPortals), ListCount(room, kRoomOccluders), children, outside, firstOutside, lights.size(),
 				lightNames.empty() ? std::string("none") : lightNames);
 		}
-		// The portals, once each, with the lists holding them, against DCLF's shared node index.
+		// The portals, once each, with the lists that hold them.
 		std::vector<const void*> portals;
 		ankerl::unordered_dense::map<const void*, std::string> owners;
 		const auto add = [&](const void* a_portal, const std::string& a_owner) {
@@ -207,7 +205,7 @@ namespace DCLF
 		for (const auto& node : sharedNodes)
 			if (!portalShared.contains(node.node))
 				++staleShared;
-		// The occluders, briefly: portals.txt's dump has their states.
+		// Only counts: portals.txt has the occluders' states.
 		std::uint32_t planeCount = 0, boxCount = 0;
 		const auto count = [&](const void* a_occluder) {
 			if (a_occluder)
@@ -243,7 +241,6 @@ namespace DCLF
 		if (!graph || !camera.camera)
 			return;
 		auto& h = history;
-		// The graph's description at the window's first walk and whenever its version or counts change.
 		const std::uint32_t window = History::Window();
 		const std::uint64_t signature = graphVersion * 0x100000001B3ull ^ (std::uint64_t(ListCount(graph, kGraphPortals)) << 40) ^
 		                                (std::uint64_t(ListCount(graph, kGraphOccluders)) << 20) ^ sharedNodes.size() ^ (std::uint64_t(alwaysRenderList.size()) << 56) ^
@@ -257,7 +254,6 @@ namespace DCLF
 				if (room)
 					h.bounds[room] = BoundOf(room);
 		} else {
-			// A room's world bound moved since it was described or last noted.
 			for (std::size_t i = 0; i < roomList.size(); ++i) {
 				const void* room = roomList[i];
 				if (!room)

@@ -1,15 +1,9 @@
-// The portal dump: the main camera's walk written out, with the engine's own walk beside it. Game thread, in Build.
-// CS_DCLF_PORTAL_DUMP takes one every 300 walks and logs it, every line starting "[DCLF] portal dump <frame>:". A
-// diagnostic capture takes one in its window and keeps the same lines for portals.txt (PortalCapture.h).
-// The walk's lines come first, in the order the walk ran. Then the occluders, every program against the engine's visibility
-// map, and the stream, records and plane sets of every reached program.
-// The engine's map and the shapes' engine state are this update's only while the engine's walk runs.
-// Then the engine's scene list entries by the room above each. The first full judge after the dump writes a sample of the roots
-// ("root ..."): each root's program and why, its chain to the top, and how the engine's list culls would reach it. With
-// CS_DCLF_PORTAL_DUMP=2, and always for a capture, it also writes one line per root ("every root: ...").
-// The chains come from the scene family's records (ScenePublish::GateFactsOf), as the judge's do: the judge runs on the render
-// thread beside the game thread's next update, which can free any node above a root. A chain node is named by its address and gate
-// kind; only the root and a scene list entry, which are held, are read themselves. The cull replay tests the root's hidden bit only.
+// The portal dump: the main camera's walk with the engine's own beside it. Game thread, in Build. CS_DCLF_PORTAL_DUMP logs one every
+// 300 walks, and a diagnostic capture keeps one for portals.txt (PortalCapture.h).
+// The engine's visibility map and the shapes' engine state belong to this update only while the engine's walk runs.
+// The first full judge after the dump adds the roots. It runs on the render thread beside the game thread's next update, which can
+// free any node above a root, so chains come from the scene family's records (ScenePublish::GateFactsOf). Only the root and scene
+// list entries, which are held, are read themselves.
 
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalCapture.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Diagnostics/PortalHistory.h"
@@ -52,7 +46,6 @@ namespace DCLF
 		constexpr std::size_t kDumpShapeState = 0x40, kDumpShapeFlags = 0xF0;
 		constexpr std::uint64_t kDumpPeriod = 300;
 
-		/** @brief The engine's list process 0 portal entry, or null. */
 		const std::byte* DumpEngineEntry()
 		{
 			auto** processes = Engine::Global<RE::NiCullingProcess**>(Engine::Address::kListProcesses);
@@ -82,7 +75,6 @@ namespace DCLF
 			return out;
 		}
 
-		/** @brief A set's active planes: "mask 0x3d: 0 (nx ny nz d) 2 (...)". */
 		std::string DumpSetText(const DumpSet& a_set)
 		{
 			std::string out = fmt::format("mask {:#x}", a_set.mask);
@@ -139,7 +131,6 @@ namespace DCLF
 			return a_mode < std::size(kNames) ? kNames[a_mode] : "?";
 		}
 
-		/** @brief "BSFadeNode 0x... 'name' flags 0x...", with a multibound's cull mode and its kind. */
 		std::string DumpNodeText(const RE::NiAVObject* a_node, DumpKind a_kind)
 		{
 			const auto* rtti = a_node->GetRTTI();
@@ -155,7 +146,7 @@ namespace DCLF
 			return out;
 		}
 
-		/** @brief A node's chain and gates, itself first, from the records the judge reads. An empty chain: no record, which the judge has counted already. */
+		/** @brief A node's chain and gates, itself first. An empty chain: no record. */
 		ScenePublish::GateFacts DumpFacts(const void* a_node)
 		{
 			ScenePublish::GateFacts facts;
@@ -163,7 +154,7 @@ namespace DCLF
 			return facts;
 		}
 
-		/** @brief The gate record of a chain node, or null for a node the portal culls pass through. */
+		/** @brief Null for a node the portal culls pass through. */
 		const ScenePublish::GateNode* DumpGate(const ScenePublish::GateFacts& a_facts, const void* a_node)
 		{
 			const auto it = std::ranges::find(a_facts.gates, a_node, &ScenePublish::GateNode::node);
@@ -178,7 +169,6 @@ namespace DCLF
 			                                                                 DumpKind::kMultiBound;
 		}
 
-		/** @brief A chain node from its record: "0x... room cull mode 0 (normal)", "0x... portal shared node", "0x... multibound ...". */
 		std::string DumpLinkText(const void* a_node, const ScenePublish::GateNode* a_gate)
 		{
 			std::string out = fmt::format("{}", a_node);
@@ -198,7 +188,6 @@ namespace DCLF
 			return out;
 		}
 
-		/** @brief An engine BSCompoundFrustum's counts and arrays. */
 		struct DumpEngineProgram
 		{
 			const DumpOp* ops = nullptr;
@@ -295,7 +284,7 @@ namespace DCLF
 		const bool engineKept = Features::Portals::EngineWalkKept();
 		const auto* entry = engineKept ? DumpEngineEntry() : nullptr;
 
-		// The occluders of the graph and of every room, once each, with the lists that hold them.
+		// The occluders, once each, with the lists that hold them.
 		{
 			std::vector<const void*> order;
 			ankerl::unordered_dense::map<const void*, std::string> owners;
@@ -332,7 +321,6 @@ namespace DCLF
 			}
 		}
 
-		// Every program DCLF built, against the engine's frustum for the same key.
 		struct EngineSlot
 		{
 			const void* key;
@@ -406,7 +394,7 @@ namespace DCLF
 				At<const void*>(entry, kDumpEntryCameraRoom) ? RoomLabel(At<const void*>(entry, kDumpEntryCameraRoom)) : std::string("none"));
 		}
 
-		// Every room, program 1 and the start rooms first: the stream, the records the GPU and the CPU run ("op N" in a verdict is a record), the sets.
+		// Every room, program 1 and the start rooms first. "op N" in a verdict is one of the records written here.
 		std::vector<const void*> decode;
 		if (!roomList.empty() && roomList[0])
 			decode.push_back(roomList[0]);
@@ -497,7 +485,7 @@ namespace DCLF
 				return;
 			++entries;
 			a_input.listEntries.insert(a_entry);
-			// The room above the entry, as ProgramsOf finds it (the entry itself included).
+			// The room above the entry, or the entry itself, as ProgramsOf finds it.
 			const void* room = nullptr;
 			std::uint32_t depth = 0;
 			const auto entryChain = DumpFacts(a_entry).chain;
@@ -567,15 +555,13 @@ namespace DCLF
 					return it->second;
 			return -1;
 		};
-		// Whether the chain ends (no parent, not cut) at an always-render child, as ProgramsOf finds it.
+		// Whether the chain ends at an always-render child, as ProgramsOf finds it.
 		const auto alwaysRenderTop = [&](const std::vector<const void*>& a_chain) {
 			return context && context->alwaysRender && !a_chain.empty() && context->alwaysRender->contains(a_chain.back());
 		};
-		// The log's every-root lines follow the switch. The capture's always has them.
 		const bool logEvery = input->log && value == "2";
 		const bool everyRoot = logEvery || input->capture;
 		VisibleSetHold visible;
-		// A portal shared node's two rooms, from the walk's graph keys.
 		const auto sidesOf = [&](const void* a_shared) -> std::string {
 			if (!visible || !visible->graph)
 				return "rooms unknown";
@@ -597,7 +583,6 @@ namespace DCLF
 			++totals[program];
 			auto& seen = logged[program];
 			if (everyRoot) {
-				// One short line per root, so two runs can be compared root by root.
 				float listed[4]{};
 				if (const auto table = ScenePublish::NewestTable())
 					(void)table->BoundOf(root, listed);
@@ -618,7 +603,7 @@ namespace DCLF
 				                                                                   std::string();
 				every.push_back(fmt::format("every root: '{}' ({:.0f} {:.0f} {:.0f}) r {:.0f}: room {}{}, program {}", root->name.c_str(), listed[0], listed[1], listed[2],
 					listed[3], room, under, program == kPortalNoProgram ? std::string("none") : std::to_string(program)));
-				// The capture's portal history tests each root against every frame's programs and drawn camera (roots.txt).
+				// roots.txt tests each root against every frame's programs and drawn camera.
 				if (input->capture)
 					records.push_back({ reinterpret_cast<std::uintptr_t>(root), root->name.c_str() ? root->name.c_str() : "", { listed[0], listed[1], listed[2], listed[3] },
 						program, Engine::FlagsOf(root), room, under });
@@ -628,7 +613,6 @@ namespace DCLF
 			++seen;
 			unreachedLogged += unreached ? 1 : 0;
 
-			// The root: owner, bound record, program and why.
 			ScenePublish::ChainFacts facts;
 			const auto factsState = ScenePublish::ChainFactsOf(root, facts);
 			float bound[4]{};
@@ -665,7 +649,6 @@ namespace DCLF
 				bound[1], bound[2], bound[3], boundState == ScenePublish::ChainState::Known ? "" : " (no bound record)", program == kPortalNoProgram ? std::string("none") : std::to_string(program),
 				why, unreached ? " <- UNREACHED" : ""));
 
-			// The chain, the root first.
 			std::string text;
 			for (std::size_t d = 1; d < chain.size(); ++d) {
 				text += fmt::format("{}[{}] {}{}{}", text.empty() ? "" : "; ", d, DumpLinkText(chain[d], DumpGate(gates, chain[d])),
@@ -749,7 +732,6 @@ namespace DCLF
 				program != kPortalNoProgram && !reached(program) ? " (not reached)" : "");
 		auto summary = fmt::format("roots at the judge (context frame {}): {} roots, {} under an unreached room or shared node; roots by program: {}; lists {}",
 			context ? context->frame : ~0u, a_roots.Count(), unreachedRoots, counts.empty() ? std::string("none") : counts, input->listsRead ? "read" : "absent");
-		// The summary, then every root, then the sample.
 		if (input->log) {
 			logger::info("[DCLF] portal dump {}: {}", input->frame, summary);
 			if (logEvery)
