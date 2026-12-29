@@ -179,6 +179,15 @@ namespace Input::CursorGate
 			return cursor.count;
 		}
 
+		/** @brief Puts the arrow in for the callers' cursor, which goes to `wanted` unless the arrow is there already. */
+		void ShowArrow()
+		{
+			auto& cursor = WindowCursor();
+			const HCURSOR before = g_setCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));  // IDC_ARROW
+			if (!std::exchange(cursor.replaced, true))
+				cursor.wanted = before;
+		}
+
 		HCURSOR SetCursorHook(void* a_caller, HCURSOR a_cursor)
 		{
 			if (!OnWindowThread())
@@ -190,9 +199,8 @@ namespace Input::CursorGate
 				return replaced ? cursor.wanted : before;
 			}
 			LogHeld("SetCursor", a_caller);
-			const HCURSOR before = g_setCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));  // IDC_ARROW
-			const bool replaced = std::exchange(cursor.replaced, true);
-			return replaced ? std::exchange(cursor.wanted, nullptr) : (cursor.wanted = nullptr, before);
+			ShowArrow();
+			return std::exchange(cursor.wanted, nullptr);
 		}
 
 		HWND SetCaptureHook(void* a_caller, HWND a_window)
@@ -432,10 +440,7 @@ namespace Input::CursorGate
 			// The engine's window class has no cursor of its own.
 			if (reinterpret_cast<HWND>(a_wParam) == a_window && LOWORD(a_lParam) == HTCLIENT && !Focused()) {
 				ApplyCount();
-				auto& cursor = WindowCursor();
-				const HCURSOR before = g_setCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));  // IDC_ARROW
-				if (!std::exchange(cursor.replaced, true))
-					cursor.wanted = before;
+				ShowArrow();
 				return TRUE;
 			}
 			break;
