@@ -6,22 +6,16 @@
 #include <string_view>
 #include <vector>
 
-/**
- * @brief VRAM attribution: every byte of the process's device memory, by owner.
- *
- * Merges the render graph's tracked resources with BasicRHI's heaps and ORG's allocator by owner label (Vram/GraphMemory.h), attributes
- * each to an owner path ("CS/ScreenSpaceGI", "Game/Engine/TriShape", "ORG/Alias pools"), and reconciles
- * the sum against what the driver reports per heap, so that memory nothing claims shows up as an explicit residual rather than
- * as a gap.
- */
+/** @brief VRAM attribution: every byte of the process's device memory by owner path, reconciled against what the driver reports per heap, so
+*  that unclaimed memory shows up as a residual. */
 namespace Vram
 {
 	enum RowFlags : std::uint32_t
 	{
 		kRowAliased = 1u << 0,       // placed in an aliasing pool, whose own row counts the bytes
 		kRowNotCounted = 1u << 1,    // shown, but counted elsewhere: left out of totals
-		kRowUnattributed = 1u << 3,  // no owner
-		kRowInternal = 1u << 4,      // the runtime's own (ORG's alias pools)
+		kRowUnattributed = 1u << 3,
+		kRowInternal = 1u << 4,  // ORG's alias pools
 	};
 
 	struct Row
@@ -29,14 +23,14 @@ namespace Vram
 		std::string name;
 		std::string owner;     // '/' nests: "CS/ScreenSpaceGI"
 		std::string type;      // "Texture", "Buffer"
-		std::string source;    // "ORG"
-		std::string category;  // "<source>/<type>", the widget's category view
-		std::string detail;    // extent and format, for the list
+		std::string source;
+		std::string category;  // the widget's category view
+		std::string detail;
 		std::uint64_t bytes = 0;
 		std::uint64_t uid = 0;  // ORG resource ID
 		std::uint32_t flags = 0;
 		bool deviceLocal = true;
-		std::uint32_t heapIndex = ~0u;  // the snapshot's heap, ~0u where unknown
+		std::uint32_t heapIndex = ~0u;  // ~0u where unknown
 	};
 
 	struct Heap
@@ -45,10 +39,10 @@ namespace Vram
 		bool deviceLocal = false;
 		bool hasBudget = false;
 		std::uint64_t size = 0;
-		std::uint64_t usage = 0;  // process-wide (VK_EXT_memory_budget)
+		std::uint64_t usage = 0;  // process-wide
 		std::uint64_t budget = 0;
-		std::uint64_t attributed = 0;  // rows' bytes in this heap (ORG's device rows go to the largest device-local heap, its others to system memory)
-		bool usageAtBudget = false;    // the driver reports the usage at the budget (AMD's clamp): the real usage may be higher
+		std::uint64_t attributed = 0;  // ORG's device rows go to the largest device-local heap, its others to system memory
+		bool usageAtBudget = false;    // AMD clamps it there: the real usage may be higher
 	};
 
 	enum class Kind : std::uint8_t
@@ -72,30 +66,20 @@ namespace Vram
 	{
 		std::vector<Row> rows;
 		std::vector<Heap> heaps;
-		std::vector<Line> reconciliation;          // device-local heaps, from driver usage down to resources
-		std::vector<Line> nonLocalReconciliation;  // the other heaps (system memory the GPU maps), the same way
+		std::vector<Line> reconciliation;          // device-local heaps
+		std::vector<Line> nonLocalReconciliation;  // the others
 	};
 
-	/**
-	 * @brief The latest snapshot, refreshed when older than a_maxAgeSeconds. Render thread.
-	 */
+	/** @brief Refreshed when older than a_maxAgeSeconds. Render thread. */
 	Snapshot Current(double a_maxAgeSeconds = 0.5);
 
-	/**
-	 * @brief The snapshot as JSON. Render thread.
-	 *
-	 * Beside the rows, heaps and reconciliation it lists what keeps memory alive: every engine texture with its age
-	 * and holder counts (joined to its ORG rows by uid, so a texture with retired backings shows more than one), a histogram of
-	 * those counts (the usual count is the mode's; the rest are held by something more), and the replaced graph versions that
-	 * something still holds.
-	 */
+	/** @brief The snapshot, plus what keeps memory alive: every engine texture with its age and holder counts, a histogram of those counts,
+	*  and the replaced graph versions something still holds. Render thread. */
 	std::string JsonText();
 
-	/** @brief Writes JsonText as a stamped CommunityShaders-VRAM-<ms>.json under a_directory. Returns the file, empty on failure. Render thread. */
+	/** @brief Writes CommunityShaders-VRAM-<ms>.json under a_directory. Empty on failure. Render thread. */
 	std::filesystem::path WriteJson(const std::filesystem::path& a_directory);
 
-	/**
-	 * @brief The process's device-local usage as the driver reports it, from the same heaps Current reads. 0 when unknown. Any thread.
-	 */
+	/** @brief The process's device-local usage as the driver reports it. 0 when unknown. Any thread. */
 	std::uint64_t DeviceLocalUsage();
 }

@@ -1,17 +1,14 @@
 #pragma once
 
-/**
- * @brief Whether the GPU device was lost. BasicRHI reports a loss (a fault, or a timeline that read UINT64_MAX) once per device,
- * after it logged it, from the thread that saw it.
- */
+/** @brief Whether the GPU device was lost. BasicRHI reports a loss once per device, from the thread that saw it. */
 namespace RenderGraph::Engine::Native::DeviceLoss
 {
-	/** @brief SKSEPlugin_Load, before any device is made: BasicRHI's loss callback sets the flag. */
+	/** @brief Sets BasicRHI's loss callback. Before any device is made. */
 	void Install();
 
-	/** @brief Any thread: the device was lost. */
+	/** @brief Any thread. */
 	void Note();
 
-	/** @brief Any thread: whether a device was lost this session. */
+	/** @brief Any thread. */
 	bool Seen();
 }

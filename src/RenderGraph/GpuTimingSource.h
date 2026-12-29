@@ -8,44 +8,34 @@
 #include <vector>
 
 /**
- * @brief GPU timings from the render graph's own timestamp queries, for the event timers (CS_GPU_EVENT_TIMERS).
- *
- * Kept recordings are timed per list by default, or per pass with
- * CS_ORG_RECORDING_TIMESTAMPS=1. A Present's ranges are handed on once every epoch submitted in it has completed.
- * This header stays free of Vulkan includes.
+ * @brief GPU timings from the render graph's timestamp queries, for the event timers (CS_GPU_EVENT_TIMERS). Kept recordings are timed per
+ * list, or per pass with CS_ORG_RECORDING_TIMESTAMPS=1. This header stays free of Vulkan includes.
  */
 namespace GpuTimingSource
 {
-	/** @brief The queue, kind, range and Present frame types are OMS's (ORGModuleServices/Host/PresentTimings.h), which
-	*  collects them. Range::submitQpc is QueryPerformanceCounter's. */
+	// Range::submitQpc is QueryPerformanceCounter's.
 	using org::services::host::Frame;
 	using org::services::host::Queue;
 	using org::services::host::Range;
 	using org::services::host::RangeKind;
 
-	/** @brief Whether the event timers read the graph's frames this session (CS_GPU_EVENT_TIMERS; never in Release builds). */
+	/** @brief Never in Release builds. */
 	bool Collecting();
 
-	/** @brief Render thread, after the runtime submitted the epoch of a host frame. */
+	/** @brief After the runtime submitted the epoch. Render thread. */
 	void OnEpochSubmitted(std::uint64_t a_hostFrame, const char* a_stage);
 
 	/** @brief The host's completed-frame callback, on the host thread with async epochs. */
 	void OnCompletedFrame(std::uint64_t a_hostFrame, const org::runtime::IStatisticsService& a_stats);
 
-	/**
-	 * @brief Any thread. A range timed outside the graph's own queries, such as the native present copy. It joins the newest Present
-	 * still waiting for its epochs, or the next one to submit an epoch, so it adds no frame of its own. Use RangeKind::Sub to keep it
-	 * out of the queue walk.
-	 */
+	/** @brief A range timed outside the graph's queries, such as the native present copy. It joins the newest Present still waiting for its
+	*  epochs, or the next one. RangeKind::Sub keeps it out of the queue walk. Any thread. */
 	void AddExternalRange(Range a_range);
 
-	/** @brief Render thread, at Present. Hands on every earlier Present whose epochs have all completed, oldest first. */
+	/** @brief Hands on every earlier Present whose epochs have all completed, oldest first. Render thread. */
 	void OnPresent();
 
-	/**
-	 * @brief Render thread. Frames from the next one on form a window labelled a_label, logged as one block once its last frame has
-	 * completed ("[GpuEvents] window '<label>': ..."); "-" is not logged. Once a window is started, the interval no longer logs, so a
-	 * test's phases are timed exactly, frames in flight included (the org:gpu-window test command).
-	 */
+	/** @brief Frames from the next one on form a window, logged as one block once its last frame has completed; "-" is not logged. Windows
+	*  replace the interval's log (the org:gpu-window test command). Render thread. */
 	void StartWindow(std::string_view a_label);
 }

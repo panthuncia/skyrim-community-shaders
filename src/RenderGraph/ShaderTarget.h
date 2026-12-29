@@ -1,7 +1,6 @@
 #pragma once
 
-// The shader binary format the graph's backend takes, from OMS's (ORGModuleServices/Programs/ShaderTarget.h). Vulkan takes
-// SPIR-V, D3D12 takes DXIL. Only for translation units built with the render graph and ORGModuleServices' compiler.
+// The shader binary format the graph's backend takes: SPIR-V on Vulkan, DXIL on D3D12.
 
 #include "RenderGraph/Backend.h"
 
@@ -16,6 +15,6 @@ namespace RenderGraph::ShaderTarget
 
 	inline const char* FormatName() { return org::services::ShaderFormatName(Format()); }
 
-	/** @brief Sets the request's format. It adds no define, so a Vulkan request keeps its cache key. */
+	/** @brief Adds no define, so a Vulkan request keeps its cache key. */
 	inline void Apply(org::services::ShaderCompileRequest& a_request) { a_request.format = Format(); }
 }

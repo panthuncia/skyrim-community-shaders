@@ -15,17 +15,14 @@ namespace org
 }
 
 /**
- * @brief CS's shared constant buffers for graph passes, with the bytes D3D11 passes see at the same point of the frame.
- *
- * Covers the engine's FrameBuffer (PerFrame, b12) and CS's SharedData (b5), FeatureData (b6) and Permutation (b4).
- * Each step of a stage writes the values into a latch of its own at its hook, and the stage's first pass copies every step's
- * values into buffers of that step's. So a recording kept across frames still reads this frame's values, and no step waits for
- * the readers of the one before. Unlike a LATCH entry these keep cbuffer packing.
- * A frame anchor client opts in with ClientDesc::sharedConstants. Render thread, except Declare and Index.
+ * @brief CS's shared constant buffers for graph passes: the engine's FrameBuffer (PerFrame, b12) and CS's SharedData (b5), FeatureData
+ * (b6) and Permutation (b4), in cbuffer packing. Each step of a stage writes the values into its own latch at its hook, and the stage's
+ * first pass copies them into that step's buffers, so a kept recording reads this frame's values. A client opts in with
+ * ClientDesc::sharedConstants. Render thread, except Declare and Index.
  */
 namespace SharedConstants
 {
-	/** @brief The four handles of a SHARED entry, in its order. */
+	/** @brief In a SHARED entry's order. */
 	struct Handles
 	{
 		ShaderBindings::Handle frameBuffer = 0, sharedData = 0, featureData = 0, permutation = 0;
@@ -36,29 +33,23 @@ namespace SharedConstants
 		org::DeclaredViewToken frameBuffer, sharedData, featureData, permutation;
 	};
 
-	/** @brief Graph build, in a pass whose host tag is its step's (TagOf). Call only with Ready() true. */
+	/** @brief Graph build, once Ready, in a pass whose host tag is its step's (TagOf). */
 	Bindings Declare(org::PassBuilder& a_builder);
 
-	/** @brief Record time. */
 	Handles Index(const org::RecordingContext& a_recording, const Bindings& a_bindings);
 
-	/**
-	* @brief Setup, once (Engine::Setup), after the runtime started and CS sized FeatureData (State::SetupResources). Makes the
-	* buffers and the latch blocks. Fatal when they cannot be made: graph passes read them, and nothing draws without them.
-	*/
+	/** @brief Setup, once CS sized FeatureData (State::SetupResources). Fatal when the buffers or latch blocks cannot be made. */
 	void Make();
 
 	bool Ready();
 
-	/** @brief The host tag of the passes of a segment's step (RenderGraphPass::SetHostTag): it names the buffers Declare declares. */
+	/** @brief The host tag of the passes of a segment's step, which names the buffers Declare declares. */
 	std::uint64_t TagOf(RenderGraph::Frame::SegmentId a_segment, std::uint32_t a_point);
 
-	/** @brief A segment's upload pass: copies the latch region of each upload point in a_points (a bit each) into that point's buffers. */
+	/** @brief A segment's upload pass, for the upload points in a_points (a bit each). */
 	std::shared_ptr<org::RenderPass> MakeUploadPass(RenderGraph::Frame::SegmentId a_segment, std::uint64_t a_points);
 
-	/**
-	* @brief Writes the values D3D11 would read now into upload point a_point. Native's frame camera stands in for the engine's
-	* FrameBuffer in a segment that draws from the main camera. Inside an epoch or a held run.
-	*/
+	/** @brief Writes the values D3D11 would read now. The frame camera stands in for the engine's FrameBuffer in a segment that draws from
+	*  the main camera. Inside an epoch or a held run. */
 	void Commit(RenderGraph::Frame::SegmentId a_segment, std::uint32_t a_point);
 }

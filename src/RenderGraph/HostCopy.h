@@ -12,10 +12,8 @@ namespace org
 	class Buffer;
 }
 
-/**
- * @brief Parts of GPU buffers copied to host memory, for diagnostics that read them back. Nothing waits: the render thread submits the
- * copy behind the frame's work and asks each Present whether the GPU is done with it.
- */
+/** @brief Parts of GPU buffers copied to host memory, for diagnostics. Nothing waits: the copy goes behind the frame's work, and Done is
+*  asked each Present. */
 namespace RenderGraph
 {
 	class HostCopy
@@ -27,19 +25,17 @@ namespace RenderGraph
 			std::uint64_t offset = 0, bytes = 0;
 		};
 
-		/** @brief Null when copies can be submitted, else why not. Any thread. */
+		/** @brief Why copies can't be submitted, or null. Any thread. */
 		static const char* Unavailable();
 
-		/**
-		 * @brief Render thread. Submits a copy of a_parts, in their order on the graphics queue after everything the frame submitted. a_keep
-		 * lives until the GPU is done, beside the buffers. Throws when Unavailable, when a part runs past its buffer or a resource cannot be made.
-		 */
+		/** @brief a_keep lives until the GPU is done. Throws when Unavailable, when a part runs past its buffer or a resource cannot be made.
+		*  Render thread. */
 		static std::shared_ptr<HostCopy> Submit(std::string_view a_label, std::vector<Part> a_parts, std::shared_ptr<const void> a_keep = {});
 
-		/** @brief Whether the GPU is done. Any thread. */
+		/** @brief Any thread. */
 		bool Done() const;
 
-		/** @brief Once Done, on one thread at a time: part a_part's bytes. They live as long as this. */
+		/** @brief Once Done, on one thread at a time. The bytes live as long as this. */
 		std::span<const std::byte> Bytes(std::size_t a_part) const;
 		std::uint64_t Size() const { return size; }
 

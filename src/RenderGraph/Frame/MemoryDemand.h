@@ -6,12 +6,9 @@
 #include <cstdint>
 
 /**
-* @brief Memory that only exists while something uses it. A use is one bit of the frame variable Vars::MemoryDemands, and the
-* textures declared with ExistsFor are one texel while its bit is off.
-*
-* The user calls Want in every frame it needs the memory, and holds its work until Held. Held turns on with the revision
-* that has the full-size textures. Those are new, so they hold their birth value or nothing. The memory stays through short
-* pauses, and goes after a long one or at a loading screen.
+* @brief Memory that only exists while something uses it: textures declared with ExistsFor are one texel while their use is off.
+* The user calls Want in every frame it needs the memory, and holds its work until Held. The textures are then new, so they hold their
+* birth value. The memory stays through short pauses, and goes after a long one or at a loading screen.
 */
 namespace RenderGraph::Frame::MemoryDemand
 {
@@ -24,18 +21,17 @@ namespace RenderGraph::Frame::MemoryDemand
 		Count
 	};
 
-	/** @brief Any thread. a_use needs its memory in this frame and the next ones. */
+	/** @brief This frame and the next ones need the memory. Any thread. */
 	void Want(Use a_use);
 
-	/** @brief Render thread. Whether this frame's revision has a_use's memory. */
+	/** @brief Whether this frame's revision has the memory. Render thread. */
 	bool Held(Use a_use);
 
-	/** @brief Whether a revision's values give a_use its memory. For a client whose key follows the memory. */
+	/** @brief Whether a revision's values give the memory, for a client whose key follows it. */
 	bool Has(const Inputs& a_inputs, Use a_use);
 
-	/** @brief a_existence, and only while a_use has its memory. */
 	Existence ExistsFor(Use a_use, Existence a_existence);
 
-	/** @brief The frame driver's, at each Begin: lets go of memory that was not wanted for a while. */
+	/** @brief At each Begin: lets go of memory that was not wanted for a while. */
 	void OnBegin(Kind a_kind);
 }

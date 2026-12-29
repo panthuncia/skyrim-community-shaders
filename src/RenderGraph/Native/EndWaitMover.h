@@ -9,22 +9,18 @@ namespace RenderGraph::Engine::Native
 	/**
 	 * @brief How long to sleep before a frame so that a frame-rate limiter inside Renderer::End finds it already late.
 	 *
-	 * Limiters that other plugins put before the Present (SSE Display Tweaks) hold a frame that is already recorded, so what it shows
-	 * ages by the wait. The same wait before the frame costs no latency. Nothing here knows the limiter or its rate: it is given the
-	 * time from End's entry to CS's Present hook, and moves what reacts.
-	 *
-	 * That time may also be another plugin's work, which a later start does not shorten. So the sleep grows in trial steps, kept only
-	 * when the wait shrinks in answer, and is checked the other way now and then: a shorter sleep must lengthen the wait, or it goes.
-	 * Frames that reach the Present without a wait are late, and shorten it at once. A little wait is left on purpose: frame
-	 * times vary, and a frame later than the limiter costs frame rate. All times are in milliseconds. One thread.
+	 * Limiters that other plugins put before the Present (SSE Display Tweaks) hold a frame that is already recorded, so what it shows ages by
+	 * the wait. The same wait before the frame costs no latency. The time from End's entry to CS's Present hook may also be another plugin's
+	 * work, which a later start does not shorten. So the sleep grows in trial steps, kept only when the wait shrinks in answer, and now and
+	 * then a shorter sleep must lengthen the wait. A little wait stays on purpose: a frame later than the limiter costs frame rate.
+	 * Times are in milliseconds. One thread.
 	 */
 	class EndWaitMover
 	{
 	public:
-		/** @brief The sleep before the next frame. */
 		double SleepMs() const { return sleep; }
 
-		/** @brief A frame's time from End's entry to the Present hook. */
+		/** @brief a_waitMs is the time from End's entry to the Present hook. */
 		void OnFrame(double a_waitMs)
 		{
 			lateRun = a_waitMs < kLate ? lateRun + 1 : 0;

@@ -6,10 +6,8 @@
 #include <string>
 #include <vector>
 
-/**
- * @brief The images CS makes with a memory allocation of their own (a committed resource), outside ORG's tracked resources: the
- * exported textures of GraphResources. The native device's are Native::OwnImages. Without this list the VRAM attribution knows only that the device allocated them.
- */
+/** @brief The images CS makes with an allocation of their own, outside ORG's tracked resources: GraphResources' exported textures. The native
+*  device's are Native::OwnImages. */
 namespace Vram
 {
 	struct OwnImage
@@ -19,7 +17,7 @@ namespace Vram
 		std::uint64_t bytes = 0;
 	};
 
-	/** @brief Device::CreateCommittedResource for an image, listed under its debug name until a_out and what took it over let go. Any thread. */
+	/** @brief Device::CreateCommittedResource for an image, listed until a_out and what took it over let go. Any thread. */
 	rhi::Result CreateOwnImage(rhi::Device a_device, const rhi::ResourceDesc& a_desc, rhi::ResourcePtr& a_out);
 
 	/** @brief Those alive now. Any thread. */

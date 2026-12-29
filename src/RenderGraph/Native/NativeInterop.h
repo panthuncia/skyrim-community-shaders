@@ -1,15 +1,13 @@
 #pragma once
 
-// The native device's resources and device, as the Vulkan handles behind them. On D3D12 the same descriptions carry D3D12 objects:
-// an ID3D12Resource where the VkImage or VkBuffer goes.
-//
-// volk brings the Vulkan headers: it must be the first of them in every file, whatever order the includes have.
+// The native device and its resources as Vulkan handles. On D3D12 an ID3D12Resource goes where the VkImage or VkBuffer does.
+// volk brings the Vulkan headers and must be the first of them in every file.
 
 #include <cstdint>
 
 #include <volk.h>
 
-/** @brief The native Vulkan device, for profilers and vendor SDKs (Native::DescribeVulkanDevice). */
+/** @brief For profilers and vendor SDKs. */
 struct NativeVulkanDeviceInfo
 {
 	PFN_vkGetInstanceProcAddr getInstanceProcAddr;
@@ -30,7 +28,7 @@ enum class NativeResourceKind : std::uint32_t
 
 struct NativeBufferInfo
 {
-	std::uint64_t buffer;  // the VkBuffer on Vulkan, the ID3D12Resource* on D3D12. A D3D11 buffer can be a range of a shared one
+	std::uint64_t buffer;  // the ID3D12Resource* on D3D12. A D3D11 buffer can be a range of a shared one
 	VkDeviceSize offset;
 	VkDeviceSize size;
 	VkDeviceAddress address;  // of the range's first byte
@@ -39,7 +37,7 @@ struct NativeBufferInfo
 
 struct NativeImageInfo
 {
-	VkImage image;  // on D3D12 the ID3D12Resource*, so never pass it to a Vulkan call without asking Backend
+	VkImage image;  // the ID3D12Resource* on D3D12, so ask Backend before any Vulkan call
 	VkImageType type;
 	VkFormat format;
 	VkImageCreateFlags flags;
@@ -48,14 +46,14 @@ struct NativeImageInfo
 	std::uint32_t arrayLayers;
 	VkSampleCountFlagBits samples;
 	VkImageUsageFlags usage;
-	VkImageLayout layout;      // the layout the image rests in between uses
-	VkImageViewType viewType;  // the SRV's view, or the whole image for a texture
+	VkImageLayout layout;      // between uses
+	VkImageViewType viewType;  // the SRV's, or the whole image for a texture
 	VkFormat viewFormat;
 	VkComponentMapping components;
 	VkImageSubresourceRange subresourceRange;
 };
 
-/** @brief What is behind a D3D11 buffer, texture or SRV of the native device (Native::DescribeResource). */
+/** @brief What is behind a D3D11 buffer, texture or SRV (Native::DescribeResource). */
 struct NativeResourceInfo
 {
 	NativeResourceKind kind;
@@ -63,15 +61,15 @@ struct NativeResourceInfo
 	NativeImageInfo image;
 };
 
-/** @brief An image to put under a D3D11 texture (Native::WrapTexture): the D3D11 description, then the image. */
+/** @brief An image to put under a D3D11 texture (Native::WrapTexture). */
 struct NativeTextureWrap
 {
 	std::uint32_t dimension;  // D3D11_RESOURCE_DIMENSION_TEXTURE2D or _TEXTURE3D
 	std::uint32_t width;
 	std::uint32_t height;
-	std::uint32_t depthOrArraySize;  // the depth of a 3D texture, the array size of a 2D one (six per cube)
+	std::uint32_t depthOrArraySize;  // six per cube
 	std::uint32_t mipLevels;
-	std::uint32_t format;  // a typed DXGI_FORMAT: views of another format need VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT on the image
+	std::uint32_t format;  // typed: views of another format need VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT on the image
 	std::uint32_t sampleCount;
 	std::uint32_t bindFlags;  // D3D11_BIND_*
 	std::uint32_t miscFlags;  // only D3D11_RESOURCE_MISC_TEXTURECUBE

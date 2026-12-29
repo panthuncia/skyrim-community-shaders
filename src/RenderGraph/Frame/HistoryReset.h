@@ -10,19 +10,14 @@
 namespace RenderGraph::Frame
 {
 	/**
-	* @brief Whether the next run of a pass that blends with its own last output must start that history again. A reset is wanted until a run
-	* has made it: a break in a frame without a run is still wanted by the next one, and so is a reset whose run was refused or dropped.
-	*
-	* TemporalHistory also ends a history at every render frame without a run. This one doesn't, for a pass that has no run while the world
-	* stands still, as in a paused menu: its history still fits when the menu closes. A frame that draws the world without the pass says so
-	* with Stale.
-	*
-	* Render owner, but for Order, which any thread may serve and let go.
+	* @brief Whether the next run of a pass that blends with its own last output must start that history again. A reset stays wanted until a
+	* run has made it. Unlike TemporalHistory, a frame without a run does not end the history, so it survives a paused menu; a frame that
+	* draws the world without the pass calls Stale. Render owner, but any thread may serve an Order and let it go.
 	*/
 	class HistoryReset
 	{
 	public:
-		/** @brief What else must be the same for the history to fit: the method and its size. */
+		/** @brief What else must be the same for the history to fit. */
 		using Key = std::array<std::uint32_t, 4>;
 
 		/** @brief One run's reset. If it goes away unserved, the reset is wanted again. */
@@ -39,7 +34,6 @@ namespace RenderGraph::Frame
 			Order(const Order&) = delete;
 			Order& operator=(const Order&) = delete;
 
-			/** @brief The run was made, with its history reset. */
 			void Served() { served.store(true, std::memory_order_release); }
 
 		private:
@@ -47,10 +41,7 @@ namespace RenderGraph::Frame
 			std::atomic<bool> served{ false };
 		};
 
-		/**
-		* @brief For a run made now: the reset it must make, or null when it blends with its last output.
-		* @param a_breaks The count of history breaks so far, this frame's included (State::HistoryBreaks).
-		*/
+		/** @brief For a run made now: the reset it must make, or null when it blends with its last output. a_breaks is State::HistoryBreaks. */
 		std::shared_ptr<Order> Next(const Key& a_key, std::uint32_t a_breaks)
 		{
 			const Stamp stamp{ a_key, a_breaks };

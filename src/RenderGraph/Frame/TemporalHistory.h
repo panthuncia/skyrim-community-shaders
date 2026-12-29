@@ -11,7 +11,7 @@
 
 namespace RenderGraph::Frame
 {
-	/** @brief What a history's producer runs once per. A step without a run ends the history. */
+	/** @brief What a history's producer runs once per. */
 	enum class HistoryClock : std::uint8_t
 	{
 		Render,      // every render frame
@@ -19,17 +19,15 @@ namespace RenderGraph::Frame
 	};
 
 	/**
-	* @brief Whether what a temporal pass wrote in its last run can be blended into this one. It can't before the first run, after a step of
-	* the producer's clock without a run, after a history break (State::HistoryBreaks: a cut, a teleport, a load, a requested reset) and when
-	* the key changed. The producer asks Valid before its run and calls Written once the run is sure to write.
-	*
-	* It says nothing about the memory: a versioned resource that got a new version also needs Revision::Adopted().Written, or its size in the key.
-	* Render owner.
+	* @brief Whether what a temporal pass wrote in its last run can be blended into this one: not before the first run, after a step of its
+	* clock without a run, after a history break (State::HistoryBreaks) or when the key changed. The producer asks Valid before its run and
+	* calls Written once the run is sure to write. It says nothing about the memory: a resource that got a new version also needs
+	* Revision::Adopted().Written. Render owner.
 	*/
 	class TemporalHistory
 	{
 	public:
-		/** @brief What else must be the same for the history to fit: a size, the inputs' flags, a count of reset requests. */
+		/** @brief What else must be the same for the history to fit. */
 		using Key = std::array<std::uint32_t, 4>;
 
 		TemporalHistory() = default;
@@ -44,7 +42,6 @@ namespace RenderGraph::Frame
 
 		void Written(const Key& a_key = {}) { written = Stamp{ Step(), ::globals::state->HistoryBreaks(), a_key }; }
 
-		/** @brief The history holds nothing to blend with until the next Written. */
 		void Clear() { written.reset(); }
 
 	private:
