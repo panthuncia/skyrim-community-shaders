@@ -75,7 +75,8 @@ static constexpr DISPLAYCONFIG_DEVICE_INFO_TYPE kDisplayConfigGetAdvancedColorIn
 // https://github.com/Filoppi/Luma-Framework/blob/f1fbc2a36f2d24fd551721ce90f26821a8e754c1/Source/Core/utils/display.hpp
 namespace
 {
-	// Returns the GDI device name for the swap chain's output. Returns false if the output cannot be determined.
+	// Returns the GDI device name for the swap chain's output via GetContainingOutput.
+	// Returns false if the output cannot be determined (e.g. Streamline wraps the swap chain).
 	bool GetSwapChainOutputDeviceName(IDXGISwapChain* swapChain, WCHAR (&outDeviceName)[32])
 	{
 		winrt::com_ptr<IDXGIOutput> output;
@@ -92,7 +93,7 @@ namespace
 		return true;
 	}
 
-	/** @brief The colour space of the output the swap chain's window is on. Empty when it has none or DXGI does not say. */
+	// Of the output the swap chain's window is on.
 	std::optional<DXGI_COLOR_SPACE_TYPE> OutputColorSpace(IDXGISwapChain* swapChain)
 	{
 		winrt::com_ptr<IDXGIOutput> output;
@@ -199,7 +200,7 @@ namespace
 		return false;
 	}
 
-	// Installed in PostPostLoad when Upscaling is not loaded. When it is, Upscaling's hook on the same address does this.
+	// Upscaling's hook on the same address does this when it is loaded.
 	struct HDR_Main_UpdateJitter
 	{
 		static void thunk(RE::BSGraphics::State* a_state)
@@ -252,7 +253,6 @@ void HDRDisplay::DiagnoseHostHdr()
 
 std::string HDRDisplay::HostHdrMessage()
 {
-	// The snap's sandbox replaces XDG_RUNTIME_DIR and links no Wayland socket into it, so Proton's Wayland mode needs the host's path.
 	const auto snapHint = [] {
 		if (!hostSnap)
 			return std::string();
@@ -586,8 +586,7 @@ void HDRDisplay::LoadSettings(json& o_json)
 	if (!std::isfinite(settings.hdrUIBrightness))
 		settings.hdrUIBrightness = 1.0f;
 
-	// Defer auto-detection to PreCreateRenderTargets, where the swap chain is available.
-	// It needs globals::d3d::swapChain, which isn't valid during early plugin init.
+	// Defer auto-detection to PreCreateRenderTargets where the swap chain is available.
 	// hdrAutoDetected starts false in defaults and is only set true after auto-detect
 	// completes, so this correctly triggers on first launch even
 	// when the default config was auto-generated with enableHDR: false.
@@ -609,14 +608,13 @@ void HDRDisplay::RestoreDefaultSettings()
 
 void HDRDisplay::PreCreateRenderTargets()
 {
-	// Skyrim's ini setting that makes its HDR render targets 16-bit float. It is set here, before the targets exist, since the prefs
-	// ini is read after plugin load and may clear it. It follows HDR's setting, off too, since a 64-bit main target costs GPU time.
+	// Prefs ini is read after plugin load and may clear this. It follows HDR's setting, since a 64-bit main target costs GPU time.
 	auto setting = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bUse64bitsHDRRenderTarget:Display"));
 	if (setting) {
 		bool enableHDR = false;
 		{
 			std::lock_guard lock(settingsMutex);
-			// A first start follows the display. The main target's format is fixed here for the session, so HDR is chosen before it.
+			// A first start follows the display.
 			if (std::exchange(pendingAutoDetect, false)) {
 				bool supported = false, enabled = false;
 				if (globals::d3d::swapChain)
@@ -627,7 +625,7 @@ void HDRDisplay::PreCreateRenderTargets()
 			}
 			enableHDR = settings.enableHDR;
 		}
-		// The session's first value stays, so kMAIN's format never changes at a later target set (a fatal shape change).
+		// The session's first value stays: a later change of kMAIN's format is fatal.
 		if (!startedWithHdr)
 			startedWithHdr = enableHDR;
 		enableHDR = *startedWithHdr;
@@ -640,7 +638,7 @@ void HDRDisplay::PreCreateRenderTargets()
 
 namespace
 {
-	// The engine targets HDR plans as R16G16B16A16_FLOAT (PostPostLoad).
+	// Planned as R16G16B16A16_FLOAT.
 	constexpr RE::RENDER_TARGETS::RENDER_TARGET kLDRTargets[] = {
 		RE::RENDER_TARGETS::kMENUBG,
 		RE::RENDER_TARGETS::kLDR_DOWNSAMPLE0,
@@ -648,8 +646,7 @@ namespace
 		RE::RENDER_TARGETS::kBLURFULL_BUFFER,
 		RE::RENDER_TARGETS::kIMAGESPACE_TEMP_COPY,
 		RE::RENDER_TARGETS::kIMAGESPACE_TEMP_COPY2,
-		// TAA's feedback luma is game gamma, which exceeds 1.0 above paper white under HDR. These plans give
-		// ImageSpace::TAAHistory0/1 their format (they are made like kTEMPORAL_AA_ACCUMULATION_1).
+		// TAA's feedback luma exceeds 1.0 above paper white. ImageSpace::TAAHistory0/1 take this format too.
 		RE::RENDER_TARGETS::kTEMPORAL_AA_ACCUMULATION_1,
 		RE::RENDER_TARGETS::kTEMPORAL_AA_ACCUMULATION_2,
 		// The water form keeps its colour history in PQ, which bands in 8 bits.
@@ -660,10 +657,8 @@ namespace
 	};
 
 	/**
-	* @brief The HDR setting as a frame variable, while the display takes HDR10. Written every frame, so only a change is an event.
-	* It is also the swap chain's colour space, and both writes reach the frame in one revision. So when Windows' HDR switch goes off
-	* or the window moves to an SDR monitor, the composite and the swap chain switch to SDR together, and back once HDR10 returns.
-	* The setting stays as the player left it. Render thread.
+	* @brief Writes the HDR setting, while the display takes HDR10, as a frame variable and as the swap chain's colour space. Both reach the
+	* frame in one revision, so the composite and the swap chain switch together, also when Windows' HDR switch goes off. Render thread.
 	*/
 	void RaiseHdrVariable(bool a_enableHDR, std::string_view a_writer)
 	{
@@ -680,16 +675,12 @@ namespace
 
 void HDRDisplay::PostPostLoad()
 {
-	// Upscaling's own hook on this call site does the same work. Only install here when Upscaling is absent.
 	if (!globals::features::upscaling.loaded) {
 		logger::info("[HDR Display] Installing HDR pipeline hooks (Upscaling not loaded)");
-		// The same call site as Upscaling::PostPostLoad's. Its offset differs on GOG and 1.7.99, and another runtime's offset would
-		// patch the wrong instruction.
 		stl::write_thunk_call<HDR_Main_UpdateJitter>(Util::VersionedRelocation::RendererBeginJitterCall());
 		NativeHooks::Reached<HDR_Main_UpdateJitter>();
 	}
 
-	// The engine target set declares the LDR targets in the HDR format from the start.
 	for (auto targetId : kLDRTargets)
 		RenderGraph::Engine::Targets::PlanTarget(targetId, { .owner = "HDR Display", .format = DXGI_FORMAT_R16G16B16A16_FLOAT });
 }
@@ -698,13 +689,12 @@ void HDRDisplay::SetupResources()
 {
 	DetectHDR();
 
-	// The setting reaches the frame as the HdrEnabled variable, written below and at every BeginRenderFrame.
 	bool enableHDR;
 	{
 		std::lock_guard<std::mutex> lock(settingsMutex);
 		enableHDR = settings.enableHDR;
 	}
-	// The frame renders for the HDR state of the revision it adopted. A change of the setting reaches it with a later revision.
+	// The frame renders for the HDR state of the revision it adopted.
 	hdrEnabledForFrame = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::HdrEnabled());
 	RaiseHdrVariable(enableHDR, "HDRDisplay::SetupResources");
 
@@ -745,7 +735,6 @@ void HDRDisplay::SetupResources()
 	texDesc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
 	passes.Declare(HDRDisplayPasses::Texture::Ui, texDesc, "HDR::UiTexture");
 
-	// ApplyHDR composes on the render graph from here on. A failure is fatal.
 	passes.Setup();
 }
 
@@ -756,13 +745,10 @@ void HDRDisplay::BeginRenderFrame()
 		std::lock_guard<std::mutex> lock(settingsMutex);
 		requestedHDR = settings.enableHDR;
 	}
-	// The frame renders for the HDR state of the revision it adopted. The presenter asked for its swap chain at the
-	// adoption, so no frame presents into the other colour space.
+	// The presenter asked for its swap chain at the same adoption, so no frame presents into the other colour space.
 	if (const bool adopted = RenderGraph::Frame::Vars::Adopted(RenderGraph::Frame::Vars::HdrEnabled()); adopted != hdrEnabledForFrame) {
 		hdrEnabledForFrame = adopted;
 		logger::info("HDR: enableHDR={} adopted with the frame revision (the setting is {})", hdrEnabledForFrame, requestedHDR);
-		// The output's HDR state can change under us (the user toggling Windows HDR, or the swap
-		// chain moving to another monitor), so the cached luminance is read again here.
 		RefreshDisplayLuminance();
 	}
 	RaiseHdrVariable(requestedHDR, "HDRDisplay::BeginRenderFrame");
@@ -772,8 +758,6 @@ void HDRDisplay::PrepareMovieDraw()
 {
 	if (!UsesDeferredPresentComposite())
 		return;
-	// The clear is a pass before the composite (HDRDisplayPasses::Compose): the movie draws into the UI texture, and nothing reads or
-	// writes the scene until the composite.
 	sceneClearFrame = globals::state->frameCount;
 	movieDrawnFrame = globals::state->frameCount;
 }
@@ -819,7 +803,7 @@ namespace
 				RenderGraph::Engine::Native::PluginPresents::NotePresent();
 				presentResult = RenderGraph::Engine::Native::Present(syncInterval, flags);
 			} else {
-				// A plugin's Present hook may also draw from its PostDisplay hooks, which run on the main thread.
+				// The plugin's hook may also draw from its PostDisplay hooks, on the main thread.
 				const auto serial = RenderGraph::Engine::Tripwire::ForeignDraws::SerializeForeignHook(reinterpret_cast<const void*>(func.address()));
 				presentResult = func(swapChain, syncInterval, flags);
 			}
@@ -850,8 +834,7 @@ HRESULT HDRDisplay::HandleSwapChainPresent(
 	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& presentChain,
 	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT, const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>&)>& frameEnd)
 {
-	// Minimized or being resized: no HDR or UI composite this frame (upscaling is suspended too). An unfocused window still composes:
-	// it can be seen on another monitor, and with HDR on only the composite writes the back buffer.
+	// Minimized or being resized. An unfocused window still composes: with HDR on, only the composite writes the back buffer.
 	const bool suspended = Upscaling::IsUpscalerSuspended();
 	if (suspended)
 		ClearUIBuffer();
@@ -873,7 +856,6 @@ HRESULT HDRDisplay::HandleSwapChainPresent(
 		}
 	}
 	ApplyHDR();
-	// The suppressed chain left the frame's end to this present, so HDR output is a step of the UI stage.
 	return frameEnd(swapChain, syncInterval, flags, &SwapChainPresentBottom::TimedPresent);
 }
 
@@ -892,22 +874,17 @@ void HDRDisplay::ApplyHDR()
 	ZoneScoped;
 	const HDRDataCB constants = FrameHDRData();
 
-	// A movie frame's scene clear, made before the composite (PrepareMovieDraw). One from an earlier frame whose composite never ran
-	// is dropped, since that frame's scene was never read.
+	// PrepareMovieDraw's. One from an earlier frame is dropped.
 	const bool clearScene = std::exchange(sceneClearFrame, UINT32_MAX) == globals::state->frameCount;
 
-	// For a screenshot asked for with the menu open, the graph also composes the scene alone, so the shot shows no menu.
+	// A screenshot asked for with the menu open shows no menu.
 	const bool composeClean = Menu::GetSingleton()->IsOpen() && globals::features::screenshotFeature.UserCapturePending();
 	HDRDisplayPasses::Get().Compose(constants, clearScene, composeClean);
 }
 
 void HDRDisplay::RefreshDisplayLuminance() const
 {
-	// MaxLuminance is only meaningful while the output is in an HDR colour space. On an SDR
-	// display it is EDID metadata the panel advertises, which is routinely far above anything it
-	// can show -- reporting it unqualified is how a 300 nit SDR monitor gets described as 1500
-	// nits. Record whether the query succeeded and whether the output is actually in HDR so the
-	// UI can say which of those it is instead of printing a number that looks authoritative.
+	// On an SDR output MaxLuminance is EDID metadata, often far above what the panel can show, so the UI says which it is.
 	cachedDisplayLuminanceValid = false;
 	cachedDisplayIsHDR = false;
 	static bool s_loggedFailure = false;

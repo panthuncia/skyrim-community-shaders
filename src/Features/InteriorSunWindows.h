@@ -1,7 +1,7 @@
 #pragma once
 
-// Interior Sun's window rules (InteriorSunWindows.json), as Drawcall Limit Fix's integration reads them
-// (DCLF::Integrations::InteriorSun). The rules are loaded once, at DataLoaded, and never change after that.
+// Interior Sun's window rules (InteriorSunWindows.json), as Drawcall Limit Fix's integration reads them.
+// They are loaded once, at DataLoaded, and never change after that, so any thread may read them from then on.
 
 #include <cstdint>
 #include <string>
@@ -18,8 +18,8 @@ namespace RE
 namespace InteriorSunWindows
 {
 	/**
-	 * @brief Any thread. Whether the window shadows' passes and shader code (INTERIOR_SUN_WINDOWS) are there: with the
-	 * feature. Settings::WindowShadows turns them on and off while the game runs, and off they draw and hold nothing.
+	 * @brief Whether the window shadows' passes and shader code (INTERIOR_SUN_WINDOWS) are there. While Settings::WindowShadows is off
+	 * they draw and hold nothing.
 	 */
 	bool Wanted();
 
@@ -36,7 +36,7 @@ namespace InteriorSunWindows
 	inline constexpr std::uint32_t kMeshClassBits = 8;
 	inline constexpr std::uint32_t kMeshClasses = 1u << kMeshClassBits;
 
-	/** @brief Any thread after DataLoaded. The rule code of a_material by its diffuse texture, 0 for null. The caller holds the material. */
+	/** @brief By the diffuse texture, 0 for null. The caller holds the material. */
 	std::uint32_t RuleCode(const RE::BSShaderMaterial* a_material);
 
 	/**
@@ -45,35 +45,31 @@ namespace InteriorSunWindows
 	 */
 	inline constexpr const char* kOwnEmitExtra = "CommunityShadersExternalOwnEmit";
 
-	/** @brief PostPostLoad. Installs the hook that adds kOwnEmitExtra. */
+	/** @brief At PostPostLoad. */
 	void InstallHooks();
 
-	/** @brief Any thread after DataLoaded. Whether a rule code's panes are transmitOnly. */
 	bool TransmitOnly(std::uint32_t a_code);
 
-	/** @brief Any thread after DataLoaded. a_reference's mesh class. Runs in a copy group member. */
 	std::uint32_t MeshClassOf(const RE::TESObjectREFR& a_reference);
 
-	/** @brief Any thread after DataLoaded. Whether a pane of rule code a_code on a mesh of class a_class passes its rule's mesh lists. */
+	/** @brief Whether a pane of rule code a_code on a mesh of class a_class passes its rule's mesh lists. */
 	bool Passes(std::uint32_t a_code, std::uint32_t a_class);
 
-	/** @brief A rule's diffuse texture's view, and what draws its pane into the entry maps: the mask's view, and transmit-only. */
+	/** @brief What draws a rule's pane into the entry maps. */
 	struct PaneTexture
 	{
 		ID3D11ShaderResourceView* mask = nullptr;  // the rule's mask, or the diffuse itself
 		bool transmitOnly = false;
 	};
 
-	/** @brief Any thread after DataLoaded. The rule whose source diffuse texture is a_diffuse (a material record's t0), or null. */
+	/** @brief The rule whose source diffuse texture is a_diffuse (a material record's t0), or null. */
 	const PaneTexture* PaneTextureOf(const ID3D11ShaderResourceView* a_diffuse);
 
-	/** @brief Any thread after DataLoaded. Whether any rule was loaded. */
 	bool HasRules();
 
 	/**
-	 * @brief Any thread after DataLoaded. The rules whose mesh lists Drawcall Limit Fix applies inexactly: the listed rules past
-	 * code 29, and the rules of meshes past the last mesh class. Their panes pass when the mesh passes any rule sharing the code
-	 * or class. Empty for an exact load.
+	 * @brief The rules whose mesh lists Drawcall Limit Fix applies inexactly: the listed rules past code 29, and the rules of meshes
+	 * past the last mesh class. Their panes pass when the mesh passes any rule sharing the code or class.
 	 */
 	const std::vector<std::string>& InexactRules();
 }

@@ -43,11 +43,8 @@ namespace DCLF::Features::Lod::Covers
 				return true;  // detached since
 			if (!entry.classified || entry.leafWaiting)
 				return false;
-			const auto reason = static_cast<Ineligible>(entry.reason);
-			if (reason != Ineligible::None)
-				return true;
-			// Held out on purpose, as a glow sprite that Light Limit Fix draws as a light. It may never join the set.
-			if (entry.veto == Api::kVetoHold)
+			// An entry can be held out on purpose, as a glow sprite that Light Limit Fix draws as a light. It may never join the set.
+			if (static_cast<Ineligible>(entry.reason) != Ineligible::None || entry.veto == Api::kVetoHold)
 				return true;
 			return entry.resident && !entry.waiting && !entry.veto;
 		}
@@ -70,7 +67,7 @@ namespace DCLF::Features::Lod::Covers
 			a_context.SetCommitLive(true);
 		}
 
-		/** @brief Lists the geometries of the roots that are all there. The others stay, for the batch that brings what they lack. */
+		/** @brief Lists the geometries of the roots that are all there. */
 		void ResolveRoots(const CoverContext& a_context, CoverState& a_state, WaitingCover& a_cover)
 		{
 			std::vector<const void*> found;
@@ -89,7 +86,7 @@ namespace DCLF::Features::Lod::Covers
 			});
 		}
 
-		/** @brief After each batch, its attaches included. A detach is only known to the mirror until the batches after it, so none is skipped. */
+		/** @brief After each batch. A detach is only known to the mirror until the batches after it, so none is skipped. */
 		void ResolveCovers(const CoverContext& a_context, Api::EngineChannelId a_channel, std::span<const void* const>)
 		{
 			if (a_channel != coverChannel)

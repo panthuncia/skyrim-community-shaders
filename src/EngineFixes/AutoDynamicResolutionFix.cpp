@@ -14,10 +14,10 @@ namespace
 		"80 3D ?? ?? ?? ?? 00 74 ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 0F 2E C6 74 ?? 0F 28 C8 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ??">();
 	constexpr std::uintptr_t ScaleStepSize = 41;
 	constexpr std::uintptr_t ApplyCallOffset = 36;
-	// The step sits about 0x5CB (SE) to 0x636 (AE) bytes into the function.
+	// It is about 0x5CB (SE) to 0x636 (AE) bytes in.
 	constexpr std::uintptr_t ScanLength = 0x1000;
 
-	/** @brief Removes the call at a_site. Another plugin's hook on it goes too, which is logged with the plugin's name. */
+	/** @brief Another plugin's hook on the call goes too, which is logged with the plugin's name. */
 	void RemoveCall(std::string_view a_name, std::string_view a_what, std::uintptr_t a_site)
 	{
 		RenderGraph::Engine::CodeCheck::NoteSkippedHook(a_name, a_what, a_site, "always", "never runs");

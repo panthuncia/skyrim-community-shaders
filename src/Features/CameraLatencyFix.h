@@ -4,21 +4,13 @@
 #include "Utils/Setting.h"
 
 /**
-* @brief Camera Latency Fix: shortens the time from a mouse or stick move to the picture that shows it.
-*
-* Two parts, always on for players. Developer Mode can turn each off until the game closes:
-* - Early poll: the engine polls input late in an update, so the next update reads it and its camera shows it one update
-*   later still. The poll moves to the start of the player's update, which saves one update (CameraLatencyFix/UpdateChain.h).
-* - Late look: CS applies look input to the camera itself at the early poll, and each render turns the snapshot's camera
-*   to CS's angles plus the look input read since (CameraLatencyFix/LateLook.h). Third person's yaw can be unlocked from the
-*   character's heading (a setting, and always with True Directional Movement, whose camera CS replaces).
-*
-* Community Shaders reads the mouse and gamepad on the input thread (Input/InputThread.h). Its mouse source is a setting: Raw Input (default)
-* or the game's DirectInput mouse read by the thread at 1 kHz.
+* @brief Shortens the time from a mouse or stick move to the picture that shows it. Two parts, always on for players:
+* - Early poll (UpdateChain.h): the engine polls input late in an update, so the next update is the first to use it. The poll moves to
+*   the start of the player's update, which saves one update.
+* - Late look (LateLook.h): CS turns the camera by the look input itself, and each render adds the input read since.
 */
 struct CameraLatencyFix : Feature
 {
-	/** @brief Binds the settings the game and render sides read. */
 	CameraLatencyFix();
 
 	virtual inline std::string GetName() override { return "Camera Latency Fix"; }
@@ -45,7 +37,6 @@ struct CameraLatencyFix : Feature
 	/** @brief The two parts' switches, for the Developer page. */
 	void DrawDeveloperOptions();
 
-	/** @brief Installs the early poll, the input tap and the look capture. */
 	virtual void PostPostLoad() override;
 
 	virtual void SaveSettings(json& o_json) override;
@@ -54,11 +45,11 @@ struct CameraLatencyFix : Feature
 
 	struct Settings
 	{
-		CS::Setting<bool> UnlockThirdPersonYaw = false;  // with late look: third person's yaw input turns the camera alone (on with TDM)
-		CS::Setting<bool> RawInput = true;               // the input thread reads the mouse with Raw Input; off, with DirectInput at 1 kHz
+		CS::Setting<bool> UnlockThirdPersonYaw = false;  // late look: third person's yaw input turns the camera alone (always with TDM)
+		CS::Setting<bool> RawInput = true;               // off: the input thread reads the DirectInput mouse at 1 kHz
 	} settings;
 
-	// Developer options. They are no part of Settings, so no settings file, preset or scene rule can turn them off.
-	CS::Setting<bool> earlyPoll = true;  // poll input at the start of the player's update
-	CS::Setting<bool> lateLook = true;   // CS applies look input and turns each render by the input read since
+	// Developer Mode only. They are no part of Settings, so no settings file, preset or scene rule can turn them off.
+	CS::Setting<bool> earlyPoll = true;
+	CS::Setting<bool> lateLook = true;
 };

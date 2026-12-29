@@ -9,7 +9,6 @@
 #include "SceneRenderer/Observe/Spread.h"
 #include "SceneRenderer/Scene/Model/Publication.h"
 #include "Utils/AtomicStats.h"
-#include "Utils/Clocks.h"
 
 #include <algorithm>
 #include <array>
@@ -17,29 +16,7 @@
 
 namespace DCLF::Features::Lod::Gates
 {
-	namespace
-	{
-		using Reports::Percentiles;
-
-		std::string EngineLine(std::uint32_t a_frames)
-		{
-			const auto t = LodGates::Take();
-			std::string flushes;
-			for (std::size_t i = 0; i < t.flushes.size(); ++i)
-				if (const auto count = t.flushes[i])
-					flushes += fmt::format("{}{} {}", flushes.empty() ? "" : ", ", LodGates::FlushName(i), count);
-			const auto ms = Util::TicksToMs;
-			return fmt::format(
-				"[DCLF] LOD gates (over {} frames): {} opened ({} initial loads; {} initial loads under a load screen passed through), {} flipped ({} flips "
-				"missed), {} forced ({} superseded; flushes: {}); {} blocks held, {} released ({} reused, {} handed off, {} deferred past a flip), {} reattached "
-				"before their flip, {} kept notices to the scene, {} reused still hidden by the flip with no gate pending, {} orphans shown, {} shows vetoed; {} "
-				"open, the oldest {} frames {:.1f} ms; request to flip {:.1f} frames {:.2f} ms average, {:.2f} ms max; flip to release {:.2f} ms average, {:.2f} ms max",
-				a_frames, t.opened, t.initialOpened, t.initialLoadScreen, t.flipped, t.flipMisses, t.forced, t.superseded, flushes.empty() ? "none" : flushes, t.held,
-				t.released, t.reused, t.handedOff, t.deferred, t.reattached, t.kept, t.reusedHidden, t.orphansShown, t.vetoes, t.open, t.oldestFrames, ms(t.oldestTicks),
-				t.flipped ? static_cast<double>(t.flipFrames) / static_cast<double>(t.flipped) : 0.0, t.flipped ? ms(t.flipTicks) / static_cast<double>(t.flipped) : 0.0,
-				ms(t.flipTicksMax), t.releases ? ms(t.releaseTicks) / static_cast<double>(t.releases) : 0.0, ms(t.releaseTicksMax));
-		}
-	}
+	using Reports::Percentiles;
 
 	void GateLines(const Api::CoordinatorComponentContext& a_context, std::string& a_text)
 	{
@@ -49,7 +26,6 @@ namespace DCLF::Features::Lod::Gates
 		const std::uint32_t gateHeldOutCount = a_context.VetoCount(Api::kVetoHold);
 		if (!s.opened && !s.retiredFlipped && !s.retiredForced && lodGates.empty() && !gateHeldOutCount && !s.unknownOutcomes && !s.keptNotices)
 			return;
-		// Count what each open gate's pending geometries are waiting for.
 		const std::uint64_t now = Util::SteadyNowNs();
 		std::uint64_t oldestNs = 0;
 		std::uint32_t open = 0, flipped = 0, unmirrored = 0, noIncoming = 0;
@@ -114,7 +90,7 @@ namespace DCLF::Features::Lod::Gates
 				"(p50/p95/max) {}, frames (p50/p95/max) {}; request to release ms (p50/p95/max) {}",
 				rs.released, rs.refused, rs.beforeDrawing, Percentiles(rs.flipToReleaseMs), Percentiles(rs.flipToReleaseFrames),
 				Percentiles(rs.requestToReleaseMs));
-		logger::info("{}", EngineLine(Reports::Interval()));
+		logger::info("{}", LodGates::ReportLine(Reports::Interval()));
 		rs = {};
 	}
 }

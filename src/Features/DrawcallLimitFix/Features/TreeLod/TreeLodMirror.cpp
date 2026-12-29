@@ -1,5 +1,3 @@
-// Tree LOD: the hooks' push, the refill's packing rule, and the render thread's Mirror the depth commit uploads from.
-
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodMirror.h"
 #include "Snapshot/Holders.h"
 
@@ -23,23 +21,14 @@ namespace DCLF::Features::TreeLod
 		// The render thread's id, from its first drain, so pushes from other threads can be counted.
 		std::atomic<std::uint32_t> drainThread{ 0 };
 		std::atomic<std::uint64_t> offThread{ 0 };
-
-		void CountThread()
-		{
-			if (const auto drain = drainThread.load(std::memory_order_relaxed); drain && drain != GetCurrentThreadId())
-				offThread.fetch_add(1, std::memory_order_relaxed);
-		}
 	}
 
 	void PackGroup(bool a_allVisible, const RE::BGSDistantTreeBlock::TreeGroup& a_group, std::vector<TreeInstances::Instance>& a_out)
 	{
-		using HalfToFloat = float (*)(std::uint16_t);
-		using FloatToHalf = std::uint16_t (*)(float);
-		using Trig = float (*)(float);
-		static const auto toFloat = reinterpret_cast<HalfToFloat>(REL::Offset(kHalfToFloat).address());
-		static const auto toHalf = reinterpret_cast<FloatToHalf>(REL::Offset(kFloatToHalf).address());
-		static const auto cosine = reinterpret_cast<Trig>(REL::Offset(kCos).address());
-		static const auto sine = reinterpret_cast<Trig>(REL::Offset(kSin).address());
+		static const auto toFloat = reinterpret_cast<float (*)(std::uint16_t)>(REL::Offset(kHalfToFloat).address());
+		static const auto toHalf = reinterpret_cast<std::uint16_t (*)(float)>(REL::Offset(kFloatToHalf).address());
+		static const auto cosine = reinterpret_cast<float (*)(float)>(REL::Offset(kCos).address());
+		static const auto sine = reinterpret_cast<float (*)(float)>(REL::Offset(kSin).address());
 		const std::uint32_t count = std::min<std::uint32_t>(a_group.instances.size(), TreeInstances::kMaxGroupInstances);
 		const std::uint16_t one = toHalf(Engine::Global<float>(Engine::Address::kFadeSpecialB));
 		a_out.assign(count, {});
@@ -62,7 +51,8 @@ namespace DCLF::Features::TreeLod
 
 	void Push(Event&& a_event)
 	{
-		CountThread();
+		if (const auto drain = drainThread.load(std::memory_order_relaxed); drain && drain != GetCurrentThreadId())
+			offThread.fetch_add(1, std::memory_order_relaxed);
 		events.Push(std::move(a_event));
 	}
 
@@ -91,7 +81,6 @@ namespace DCLF::Features::TreeLod
 				return;
 			}
 			if (a_event.intended) {
-				// After a block update, apply the rule's records where they differ from the engine's.
 				const auto it = groups.find(a_event.shape);
 				if (it == groups.end() || it->second.instances == a_event.instances)
 					return;
@@ -211,9 +200,7 @@ namespace DCLF::Features::TreeLod
 
 	void Mirror::TakeChanges(std::vector<std::uint32_t>& a_slots, std::vector<std::uint32_t>& a_meshes)
 	{
-		// The scene work leases the geometry slots' buffers from its own registry on its own thread.
 		auto& gpu = GpuResources::Frame();
-		// A mesh that cannot be leased has no indices.
 		std::vector<std::uint32_t> pending;
 		for (const std::uint32_t slot : changedMeshes) {
 			const auto* key = slot < meshSlots.size() ? meshSlots[slot] : nullptr;
@@ -255,26 +242,11 @@ namespace DCLF::Features::TreeLod
 		changedSlots.clear();
 	}
 
-	const TreeInstances::ShapeRow& Mirror::SlotRow(std::uint32_t a_slot) const
-	{
-		static const TreeInstances::ShapeRow kFree{};
-		const auto* shape = a_slot < slotGroups.size() ? slotGroups[a_slot] : nullptr;
-		const auto it = shape ? groups.find(shape) : groups.end();
-		return it != groups.end() ? it->second.row : kFree;
-	}
-
-	const std::vector<TreeInstances::Instance>* Mirror::SlotInstances(std::uint32_t a_slot) const
+	const Group* Mirror::GroupIn(std::uint32_t a_slot) const
 	{
 		const auto* shape = a_slot < slotGroups.size() ? slotGroups[a_slot] : nullptr;
 		const auto it = shape ? groups.find(shape) : groups.end();
-		return it != groups.end() ? &it->second.instances : nullptr;
-	}
-
-	const TreeInstances::MeshRow& Mirror::MeshSlotRow(std::uint32_t a_slot) const
-	{
-		static const TreeInstances::MeshRow kNone{};
-		const auto* mesh = MeshIn(a_slot);
-		return mesh ? mesh->row : kNone;
+		return it != groups.end() ? &it->second : nullptr;
 	}
 
 	const Mesh* Mirror::MeshIn(std::uint32_t a_slot) const

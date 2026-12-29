@@ -6,7 +6,7 @@ namespace
 {
 	SRWLOCK mapLock = SRWLOCK_INIT;
 
-	// How many exclusive holds this thread has. Nested holds go straight through.
+	// This thread's exclusive holds. Nested ones go straight through.
 	thread_local std::uint32_t exclusiveDepth = 0;
 	// Set while this thread's cell take still holds the lock it took on entry.
 	thread_local bool takeHolds = false;
@@ -50,7 +50,7 @@ namespace
 		static inline REL::Relocation<Arg(Arg, Arg, Arg, Arg)> func;
 	};
 
-	/** @brief A map operation that runs whole under the exclusive lock. One instantiation per hooked function, named by its tag. */
+	/** @brief A map operation that runs whole under the exclusive lock, named by its tag. */
 	template <class Tag>
 	struct Change
 	{
@@ -94,7 +94,7 @@ namespace
 
 	/**
 	 * @brief The cell take's first call out after the cell's list has left the map: the changes map lookup (AE 35503) or, on
-	 * SE, the per-reference restore (35004). Everything after it creates and restores references, which must run unlocked.
+	 * SE, the per-reference restore (35004).
 	 */
 	struct TakeCallOut
 	{
@@ -109,7 +109,7 @@ namespace
 		static inline REL::Relocation<Arg(Arg, Arg, Arg, Arg)> func;
 	};
 
-	/** @brief The first rel32 call to a_target in [a_function, a_function + a_length), or 0. */
+	/** @brief A rel32 call, or 0. */
 	std::uintptr_t FindFirstCall(std::uintptr_t a_function, std::size_t a_length, std::uintptr_t a_target)
 	{
 		for (std::uintptr_t at = a_function; at + 5 <= a_function + a_length; ++at) {
@@ -126,11 +126,11 @@ EngineFix::Result ReferencesMapLockFix::Install()
 
 	const bool ae = REL::Module::IsAE();
 	const auto take = REL::RelocationID(35003, 35909).address();
-	// The cell take is about 0x1a0 bytes on SE and 0x350 on AE; the changes map lookup comes after the list leaves the map.
+	// The cell take is about 0x1a0 bytes on SE and 0x350 on AE.
 	const auto takeCallOut = FindFirstCall(take, REL::Relocate(0x1a0, 0x350), REL::RelocationID(35004, 35503).address());
 
-	// On SE the moved references insert is a function of its own (34710). AE inlines it as the hash map insert (18243) in
-	// the unload handler (35570) and the load-game rebuild (35604).
+	// SE's moved references insert is a function of its own (34710). AE inlines it as the hash map insert (18243) in the unload handler
+	// (35570) and the load-game rebuild (35604).
 	std::uintptr_t unloadInsert = 0;
 	std::uintptr_t loadInsert = 0;
 	if (ae) {
@@ -157,8 +157,7 @@ EngineFix::Result ReferencesMapLockFix::Install()
 	} else {
 		stl::detour_thunk<Change<Operation::InsertMoved>>(REL::ID(34710).address());
 	}
-	// The ones that went in still only take a lock, but an operation without it can change a map under a lookup. The log names the
-	// address of a detour that failed.
+	// The ones that went in still only take a lock, but an operation without it can change a map under a lookup.
 	if (!Detoured<Lookup, Take, Change<Operation::EraseMoved>, Change<Operation::InsertMoved>, Change<Operation::Clear>, Change<Operation::ClearAndFree>,
 			Change<Operation::FileExterior>, Change<Operation::TakeExterior>, Change<Operation::FileInterior>, Change<Operation::TakeInterior>>())
 		return Refuse("some of the references map functions could not be hooked, so the lock does not cover them all");

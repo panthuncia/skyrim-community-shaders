@@ -38,7 +38,6 @@ RE::BSShaderMaterial* BSLightingShaderMaterialPBRLandscape::Create()
 
 void BSLightingShaderMaterialPBRLandscape::CopyMembers(RE::BSShaderMaterial* that)
 {
-	// DCLF's material records follow the material's writes (MaterialSources).
 	const DrawcallLimitFix::MaterialWriteScope written{ this };
 	BSLightingShaderMaterialBase::CopyMembers(that);
 
@@ -76,7 +75,6 @@ RE::BSShaderMaterial::Feature BSLightingShaderMaterialPBRLandscape::GetFeature()
 
 void BSLightingShaderMaterialPBRLandscape::ClearTextures()
 {
-	// DCLF's material records follow the material's writes (MaterialSources).
 	const DrawcallLimitFix::MaterialWriteScope written{ this };
 	BSLightingShaderMaterialBase::ClearTextures();
 	for (auto& texture : landscapeBaseColorTextures) {
@@ -97,7 +95,6 @@ void BSLightingShaderMaterialPBRLandscape::ClearTextures()
 
 void BSLightingShaderMaterialPBRLandscape::ReceiveValuesFromRootMaterial(bool skinned, bool rimLighting, bool softLighting, bool backLighting, bool MSN, const char* rootName, const char* geometryName)
 {
-	// DCLF's material records follow the material's writes (MaterialSources).
 	const DrawcallLimitFix::MaterialWriteScope written{ this };
 	BSLightingShaderMaterialBase::ReceiveValuesFromRootMaterial(skinned, rimLighting, softLighting, backLighting, MSN, rootName, geometryName);
 	const auto& stateData = CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState)->GetRuntimeData();

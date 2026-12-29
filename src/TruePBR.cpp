@@ -429,7 +429,6 @@ void TruePBR::RestoreDefaultSettings()
 
 namespace
 {
-	/** @brief The row of Drawcall Limit Fix's table that a_data makes. */
 	TruePBR::HybridMaterial RowOf(const TruePBR::PBRMaterialObjectData& a_data)
 	{
 		const auto& g = a_data.glintParameters;

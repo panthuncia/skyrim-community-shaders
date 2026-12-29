@@ -3,11 +3,10 @@
 
 #include "Common/DeviceRef.hlsli"
 
-// DCLF's indirect draws take the values that differ between the objects of one pipeline from a GPU table indexed by the draw's object
-// index. A header of its own because Color.hlsli reads the emissive multiplier and is included early in Lighting.hlsl.
+// The values that differ between the objects of one pipeline, in tables indexed by the draw's object index. A header of its own because
+// Color.hlsli reads the emissive multiplier and is included early in Lighting.hlsl.
 #if defined(DCLF_BINDLESS)
 
-// For DCLFRefFromBacking.
 #	include "Common/DCLFFrameRecord.hlsli"
 
 // LightingConstants.h, BindlessObject.
@@ -111,8 +110,8 @@ static uint DCLFObjectWord;
 #		define DCLFSunMiss ((DCLFObjectWord & 0x80000000u) != 0)
 #	else
 // The indirect draw's push data (DrawPipelines.h, kDrawPushWords): its sequence's bytes 4-99 (Records.h, DrawSequence). The pipeline
-// layout consumes the first four words, the rows' device addresses, to resolve the draw's buffers and descriptors. The words after
-// these members only the layout reads, so they are not declared.
+// layout resolves the draw's buffers and descriptors from the first four words, the rows' device addresses. Only it reads the words that
+// are not declared here.
 cbuffer DCLFPushData : register(b190)
 {
 	uint2 DCLFPipelineRowAddress : packoffset(c0.x);
@@ -152,7 +151,7 @@ StructuredBuffer<float4> DCLFTreeWind : register(t124);
 // are scalar. a_statement is an assignment from the stage's one function.
 // The loop takes at most the largest wave's lanes of passes. On the last, every lane still waiting takes its own draw, unkeyed, rather
 // than loop until the device is lost (a miscompiled exit). There is one call site: a second inlined copy of the stage makes the pass many
-// times slower on NVIDIA D3D12. The exit is one unsigned compare: an `||` of equalities around it miscompiles on AMD RDNA2.
+// times slower on NVIDIA D3D12.
 #	define DCLF_MAX_WAVE_LANES 64u
 #	define DCLF_FOR_EACH_DRAW(a_instance, a_statement)                                                  \
 		[loop] for (uint pass = 0; pass < DCLF_MAX_WAVE_LANES; ++pass)                                   \
@@ -216,8 +215,7 @@ DCLFStream DCLFSequenceStream(DeviceRef a_sequence, uint a_stream)
 }
 
 // The rows as refs (xy the pipeline row's, zw the material row's), from the device addresses in DrawSequence bytes 4-19. With
-// kDirectFlagRelativeRows they are offsets from the pushed DCLFRowBases instead, so the CPU pipeline's resident sequences outlive the
-// payload's row versions (Snapshot/SceneLists).
+// kDirectFlagRelativeRows they are offsets from the pushed DCLFRowBases, so the CPU pipeline's sequences outlive the row versions.
 uint4 DCLFSequenceRows(DeviceRef a_sequence)
 {
 	const uint4 rows = DeviceLoad(uint4, DeviceRefAdd(a_sequence, 4));
@@ -225,9 +223,8 @@ uint4 DCLFSequenceRows(DeviceRef a_sequence)
 		// An offset is under 4 GiB: its low word.
 		const DeviceRef pipelineRow = DeviceRefAdd(DCLFRowBases.xy, rows.x);
 		DeviceRef materialRow = DeviceRefAdd(DCLFRowBases.zw, rows.z);
-		// A row a frame patch writes is drawn from the frame's copy, as in BuildDrawsCS's MaterialRowAddress (kMaterialRowBytes 1024 a row). A row
-		// past the copy's count has no copy this frame. The no-row value 0xFFFFFFFF is past every count, and a null copy pushes count 0, so
-		// one unsigned compare covers all three.
+		// A row a frame patch writes is drawn from the frame's copy, as in BuildDrawsCS's MaterialRowAddress (kMaterialRowBytes 1024 a row). The
+		// no-row value 0xFFFFFFFF is past every count, and a null copy pushes count 0.
 		const uint animatedRow = DeviceLoad(uint, DeviceRefAdd(materialRow, 768), 4);
 		if (animatedRow < DCLFAnimatedRowCount)
 			materialRow = DeviceRefAdd(DCLFAnimatedRows, animatedRow * 1024);
@@ -396,8 +393,7 @@ uint DCLFPipelineSamplerIndex() { return DCLFRowUint(DCLFPipelineRowAddress, kDC
 #		if !defined(DCLF_BOUND_ROWS)
 uint2 DCLFPipelineVertexLayout() { return DeviceLoad(uint2, DeviceRefAdd(DCLFPipelineRowAddress, kDCLFPipelineRowHeader + 56), 8); }
 #		endif
-// The permutation block's runtime descriptors. DCLF compiles a pulled stage for its pipeline key's values (DCLF_RUNTIME_VS_DESCRIPTOR,
-// DCLF_RUNTIME_PS_DESCRIPTOR), so the compiler folds the permutation branches away.
+// A pulled stage is compiled for its pipeline key's descriptors, so the compiler folds the permutation branches away.
 uint DCLFPermutationVertexDescriptor()
 {
 #		if defined(DCLF_RUNTIME_VS_DESCRIPTOR)
@@ -587,8 +583,8 @@ float DCLFDecalLodFade(DCLFLodFadeFrameData a_frame, float4 a_node, float4 a_bou
 	return DCLFLodFadeAt(metric, a_frame.Decals.x, a_frame.Decals.y);
 }
 
-// An object's pixel-stage values (Features/Fades' PixelRowsCS, once a frame first in the depth segment): MaterialData with the LOD fades and
-// the alpha fade applied, EmitColor with SSRParams.w, a LOD cross-fade copy's alpha and the alpha test's reference.
+// An object's pixel-stage values, which PixelRowsCS writes: MaterialData with the LOD fades and the alpha fade applied, EmitColor with
+// SSRParams.w, a LOD cross-fade copy's alpha and the alpha test's reference.
 struct DCLFPixelObjectRow
 {
 	float4 MaterialData;
@@ -621,11 +617,10 @@ DCLFPixelObjectRow DCLFPixelObjectRowOf(StructuredBuffer<DCLFObjectRecord> a_obj
 }
 
 #	if defined(PSHADER)
-// The pixel stages' alone. DrawPipelines.h, kFadeStatesRegister and kFadeRootsRegister.
+// DrawPipelines.h, kFadeStatesRegister and kFadeRootsRegister.
 StructuredBuffer<FadeNodeState> DCLFFadeStates : register(t120);
 StructuredBuffer<FadeRootStatic> DCLFFadeRoots : register(t119);
-// Features/Fades' "fade-seeds" pool, two rows a root slot (FadeSeedRow): a root's state until FadeStateCS's first update of its generation
-// reaches t120.
+// Features/Fades' "fade-seeds" pool, two rows a root slot (FadeSeedRow).
 StructuredBuffer<FadeRootStatic> DCLFFadeSeeds : register(t117);
 float DCLFAlphaFade(uint a_object, bool a_copy)
 {

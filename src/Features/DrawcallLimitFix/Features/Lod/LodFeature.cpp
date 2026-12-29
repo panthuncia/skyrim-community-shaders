@@ -1,5 +1,3 @@
-// Registers object and terrain LOD under TES::lodLandRoot, the LOD gates and object LOD's segment events.
-
 #include "Features/DrawcallLimitFix/Features/Lod/Lod.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodCoverComponent.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
@@ -25,7 +23,6 @@ namespace DCLF::Features::Lod
 		using Technique = SIE::ShaderCache::LightingShaderTechniques;
 		using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
 
-		// Object LOD is a BSSubIndexTriShape and terrain LOD is a land block's BSTriShape.
 		constexpr std::uint64_t kObjectLodFlags = static_cast<std::uint64_t>(Flag::kLODObjects) | static_cast<std::uint64_t>(Flag::kHDLODObjects);
 		constexpr auto kSubIndexTriShape = static_cast<std::uint8_t>(RE::BSGeometry::Type::kSubIndexTriShape);
 		constexpr auto kSubIndexLandTriShape = static_cast<std::uint8_t>(RE::BSGeometry::Type::kSubIndexLandTriShape);

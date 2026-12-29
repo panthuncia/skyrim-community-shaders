@@ -20,6 +20,7 @@
 #include <atomic>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -55,7 +56,6 @@ namespace DCLF::Features::Lod::LodGates
 		// AE calls AE 31828(manager, root, .., .., 1). SE inlines it, so the site is the inlined body's first call,
 		// SE 31048 (AE 31835). See FullRebuildSE.
 		inline constexpr Offset kFullRebuild{ { 31802, 0x37e }, { 31017, 0x381 } };
-		// The call sites' callees.
 		inline constexpr Offset kObjectAttach{ { 31581 }, { 30741 } };       // attaches an object block, its argument
 		inline constexpr Offset kTerrainAttach{ { 31737 }, { 30934 } };      // attaches a terrain block, its argument
 		inline constexpr Offset kRetireRecurse{ { 31840 }, { 31053 } };      // AE 31840(node, bits): AE 31839 on the node and its subtree
@@ -75,7 +75,6 @@ namespace DCLF::Features::Lod::LodGates
 		inline constexpr Offset kDetachTerrain{ { 31739 }, { 30936 } };   // AE 31739(block): unregisters its LOD water too
 		inline constexpr Offset kReleaseObject{ { 31633 }, { 30811 } };   // AE 31633(handle): one reference (SE: (cache, handle), Release)
 		inline constexpr Offset kReleaseTerrain{ { 31794 }, { 31007 } };  // AE 31794(handle) (SE: (cache, handle))
-		// Data.
 		// Block cache pointers, read only on SE, whose release takes (cache + 0xD0, handle).
 		inline constexpr Offset kObjectCache{ { 402175 }, { 516081 } };
 		inline constexpr Offset kTerrainCache{ { 402238 }, { 516106 } };
@@ -86,7 +85,6 @@ namespace DCLF::Features::Lod::LodGates
 			std::uint8_t opcode;  // 0xE8 call, 0xE9 jmp
 			Offset target;
 		};
-		// Each site must be a rel32 call or jmp to the expected target before we patch it.
 		constexpr std::array<CallSite, 12> kCallSites{ {
 			{ kObjectUpgradeAttach, 0xE8, kObjectAttach },
 			{ kObjectUpgradeRetire, 0xE8, kRetire },
@@ -101,7 +99,6 @@ namespace DCLF::Features::Lod::LodGates
 			{ kRootsHiddenReturn, 0xE9, kRootsHiddenTail },
 			{ kFullRebuild, 0xE8, kFullRebuildCallee },
 		} };
-		// Every one must resolve on the running runtime.
 		constexpr std::array<Offset, 15> kFunctions{ { kLodDrain, kRetire, kDeactivate, kMapHideAll, kMapEnter, kMapExit, kTerrainCacheFlush,
 			kObjectCacheFlush, kDetachObject, kDetachTerrain, kReleaseObject, kReleaseTerrain, Engine::Address::kTlsIndex,
 			kObjectCache, kTerrainCache } };
@@ -215,17 +212,6 @@ namespace DCLF::Features::Lod::LodGates
 			Block() = default;
 			Block(const Block& a_other) :
 				block(a_other.block), handle(a_other.handle), node(a_other.node), token(a_other.token), kind(a_other.kind), nodes(a_other.nodes), handoff(a_other.handoff.load(std::memory_order_relaxed)) {}
-			Block& operator=(const Block& a_other)
-			{
-				block = a_other.block;
-				handle = a_other.handle;
-				node = a_other.node;
-				token = a_other.token;
-				kind = a_other.kind;
-				nodes = a_other.nodes;
-				handoff.store(a_other.handoff.load(std::memory_order_relaxed), std::memory_order_relaxed);
-				return *this;
-			}
 		};
 
 		// Gates are reused, never freed, so a stale pointer still reads a valid word. Flip reads the
@@ -235,9 +221,8 @@ namespace DCLF::Features::Lod::LodGates
 			std::atomic<std::uint64_t> word{ Word(0, kFree) };
 			std::uint64_t token = 0;
 			std::vector<Block> incoming, outgoing;
-			std::vector<RE::NiAVObject*> incomingNodes, outgoingNodes;
 			std::int64_t openedTicks = 0, flippedTicks = 0;
-			std::uint32_t openedFrame = 0, flippedFrame = 0;
+			std::uint32_t openedFrame = 0;
 		};
 
 		bool Live(const Gate* a_gate, std::uint64_t a_token)
@@ -252,8 +237,8 @@ namespace DCLF::Features::Lod::LodGates
 			return Live(a_gate, a_token) || a_gate->word.load(std::memory_order_acquire) == Word(a_token, kFlipped);
 		}
 
-		// Pending incoming nodes, read lock-free from any thread. A slot is written once and removal leaves a tombstone.
-		// Growth publishes a new table. The old one is freed once no reader can still have it.
+		// Pending incoming nodes, read lock-free from any thread. A slot is written once and removal leaves a tombstone. Growth publishes a
+		// new table.
 		struct VetoEntry
 		{
 			std::atomic<std::uintptr_t> key{ 0 };  // 0 empty, kTomb removed, else the NiAVObject
@@ -308,23 +293,19 @@ namespace DCLF::Features::Lod::LodGates
 			std::array<std::atomic<std::uint64_t>, static_cast<std::size_t>(Flush::Count)> flushes{};
 			std::atomic<std::int64_t> flipTicks{ 0 }, flipTicksMax{ 0 }, releaseTicks{ 0 }, releaseTicksMax{ 0 };
 			std::atomic<std::uint64_t> flipFrames{ 0 }, releases{ 0 };
-			// Set at each drain.
 			std::atomic<std::uint32_t> open{ 0 }, oldestFrames{ 0 };
 			std::atomic<std::int64_t> oldestTicks{ 0 };
 		};
 		Counters counters;
 
-		// Lock-free stacks for outcomes and newly opened gates. They live as long as the process.
 		org::runtime::PushStack<Outcome, org::runtime::QueueTeardown::Leak> outcomes;
-
-		void PostOutcome(const Outcome& a_outcome) { outcomes.Push(a_outcome); }
 
 		// Posted after the gate's own event, so the coordinator sees it in that batch or later. Idempotent.
 		void PostKept(std::uint64_t a_token, const std::array<RE::NiAVObject*, 2>& a_nodes)
 		{
 			if (!a_token || !a_nodes[0])
 				return;
-			PostOutcome({ a_token, false, { a_nodes[0], a_nodes[1] } });
+			outcomes.Push({ a_token, false, { a_nodes[0], a_nodes[1] } });
 			counters.kept.fetch_add(1, std::memory_order_relaxed);
 			Extensions::WakeChannel(gatesChannel);
 		}
@@ -381,33 +362,28 @@ namespace DCLF::Features::Lod::LodGates
 			a_side.retiredTables.Collect([](std::unique_ptr<VetoTable>&&) {});
 		}
 
-		VetoTable& RebuildVeto(EngineSide& a_side, std::size_t a_extra)
+		// Makes a table with room for one more entry.
+		VetoTable& RebuildVeto(EngineSide& a_side)
 		{
-			std::size_t live = 0;
+			std::vector<const VetoEntry*> live;
 			if (a_side.table)
-				for (std::size_t i = 0; i < a_side.table->capacity; ++i) {
-					const auto& entry = a_side.table->entries[i];
-					const auto key = entry.key.load(std::memory_order_relaxed);
-					live += key > kTomb && Unreleased(entry.gate, entry.token);
-				}
+				for (const auto& entry : std::span(a_side.table->entries.get(), a_side.table->capacity))
+					if (entry.key.load(std::memory_order_relaxed) > kTomb && Unreleased(entry.gate, entry.token))
+						live.push_back(&entry);
 			std::size_t capacity = 64;
-			while (capacity < (live + a_extra) * 4)
+			while (capacity < (live.size() + 1) * 4)
 				capacity <<= 1;
 			auto fresh = std::make_unique<VetoTable>(capacity);
-			if (a_side.table)
-				for (std::size_t i = 0; i < a_side.table->capacity; ++i) {
-					const auto& entry = a_side.table->entries[i];
-					const auto key = entry.key.load(std::memory_order_relaxed);
-					if (key <= kTomb || !Unreleased(entry.gate, entry.token))
-						continue;
-					auto slot = Hash(key, capacity);
-					while (fresh->entries[slot].key.load(std::memory_order_relaxed))
-						slot = (slot + 1) & (capacity - 1);
-					fresh->entries[slot].gate = entry.gate;
-					fresh->entries[slot].token = entry.token;
-					fresh->entries[slot].key.store(key, std::memory_order_relaxed);
-					++fresh->filled;
-				}
+			for (const auto* entry : live) {
+				const auto key = entry->key.load(std::memory_order_relaxed);
+				auto slot = Hash(key, capacity);
+				while (fresh->entries[slot].key.load(std::memory_order_relaxed))
+					slot = (slot + 1) & (capacity - 1);
+				fresh->entries[slot].gate = entry->gate;
+				fresh->entries[slot].token = entry->token;
+				fresh->entries[slot].key.store(key, std::memory_order_relaxed);
+			}
+			fresh->filled = live.size();
 			const auto epoch = vetoTable.Publish(fresh.get());
 			if (a_side.table)
 				a_side.retiredTables.Add(epoch, std::move(a_side.table));
@@ -421,7 +397,7 @@ namespace DCLF::Features::Lod::LodGates
 			const auto key = reinterpret_cast<std::uintptr_t>(a_object);
 			VetoTable* table = a_side.table.get();
 			if (!table || (table->filled + 1) * 2 > table->capacity)
-				table = &RebuildVeto(a_side, 1);
+				table = &RebuildVeto(a_side);
 			const auto mask = table->capacity - 1;
 			auto slot = Hash(key, table->capacity);
 			// One live entry per key, so an earlier one is tombstoned on the way.
@@ -461,8 +437,6 @@ namespace DCLF::Features::Lod::LodGates
 		{
 			a_gate->incoming.clear();
 			a_gate->outgoing.clear();
-			a_gate->incomingNodes.clear();
-			a_gate->outgoingNodes.clear();
 			std::erase(a_side.open, a_gate);
 			a_side.spare.push_back(a_gate);
 		}
@@ -532,7 +506,7 @@ namespace DCLF::Features::Lod::LodGates
 
 		void NoteForced(Gate& a_gate)
 		{
-			PostOutcome({ a_gate.token, true });
+			outcomes.Push({ a_gate.token, true });
 			counters.forced.fetch_add(1, std::memory_order_relaxed);
 		}
 
@@ -608,7 +582,7 @@ namespace DCLF::Features::Lod::LodGates
 			Recycle(a_side, &a_gate);
 		}
 
-		// Resolves every gate now. A flip already in progress finishes first. That is the only wait here, and it is short.
+		// Resolves every gate now, after a flip already in progress.
 		void FlushAll(Flush a_reason)
 		{
 			if (engineWork.load(std::memory_order_acquire) == 0)
@@ -691,8 +665,7 @@ namespace DCLF::Features::Lod::LodGates
 				return;
 			}
 			const auto [gate, token] = it->second;
-			const auto word = gate->word.load(std::memory_order_acquire);
-			if (word != Word(token, kOpen) && word != Word(token, kFlipping) && word != Word(token, kFlipped))
+			if (!Unreleased(gate, token))
 				return;
 			for (auto& block : gate->outgoing) {
 				if (block.block != a_block)
@@ -745,8 +718,7 @@ namespace DCLF::Features::Lod::LodGates
 				}
 				if (hiddenRetired)
 					continue;
-				const bool shown = Attached(block, kind) && (kind == Kind::Object || TerrainLevelDetaches(a_node));
-				if (!shown)
+				if (!Attached(block, kind) || (kind == Kind::Terrain && !TerrainLevelDetaches(a_node)))
 					continue;
 				Block held;
 				held.block = block;
@@ -769,14 +741,14 @@ namespace DCLF::Features::Lod::LodGates
 			Publish(side);
 		}
 
-		// Runs at the swap's last retirement call. Opens a gate if any incoming block is pending.
+		// Runs at the swap's last retirement call.
 		void Emit(Build& a_build)
 		{
 			TerrainLock lock;
 			auto& side = Side();
 			SweepOrphans(side);
 			if (a_build.incoming.empty()) {
-				// Nothing is stolen without incoming blocks, so nothing is held here.
+				// Nothing is stolen without incoming blocks.
 				a_build.Reset();
 				Publish(side);
 				return;
@@ -785,31 +757,31 @@ namespace DCLF::Features::Lod::LodGates
 			gate->token = ++side.nextToken;
 			gate->incoming = std::move(a_build.incoming);
 			gate->outgoing = std::move(a_build.outgoing);
+			std::vector<RE::NiAVObject*> incomingNodes, outgoingNodes;
 			for (const auto& block : gate->incoming)
 				for (auto* node : block.nodes)
 					if (node)
-						gate->incomingNodes.push_back(node);
+						incomingNodes.push_back(node);
 			for (auto& block : gate->outgoing) {
 				block.token = gate->token;
 				for (auto* node : block.nodes)
 					if (node)
-						gate->outgoingNodes.push_back(node);
+						outgoingNodes.push_back(node);
 			}
 			gate->openedTicks = Util::ClockTicks();
 			gate->openedFrame = SceneClock::Step();
 			gate->word.store(Word(gate->token, kOpen), std::memory_order_release);
 			openGates.fetch_add(1, std::memory_order_acq_rel);
-			for (const auto& block : gate->incoming) {
+			for (const auto& block : gate->incoming)
 				side.pending[block.block] = Pending{ { gate, gate->token }, block.kind, block.nodes };
-				for (auto* node : block.nodes)
-					if (node)
-						VetoInsert(side, node, gate, gate->token);
-			}
+			for (const auto* node : incomingNodes)
+				VetoInsert(side, node, gate, gate->token);
 			for (const auto& block : gate->outgoing)
 				side.held[block.block] = { gate, gate->token };
 			side.open.push_back(gate);
 			opened.Push({ gate, gate->token });
-			CaptureGate(gate->token, gate->incomingNodes, gate->outgoingNodes);
+			// Pushed on the swapping thread's stack so it lands after the attaches.
+			Extensions::PushStacked(gatesChannel, gate->token, incomingNodes, outgoingNodes);
 			counters.opened.fetch_add(1, std::memory_order_relaxed);
 			a_build.Reset();
 			Publish(side);
@@ -873,8 +845,7 @@ namespace DCLF::Features::Lod::LodGates
 		using ObjectDowngradeAttach = Attach<Kind::Object, 4>;
 		using TerrainDowngradeAttach = Attach<Kind::Terrain, 4>;
 
-		// Nothing is retired here, so the gate opens right after the attach. Under a load screen it passes
-		// through, because the load screen ends in a full rebuild that flushes every gate anyway.
+		// Nothing is retired here, so the gate opens right after the attach. A load screen ends in a full rebuild, which flushes every gate.
 		template <Kind K>
 		struct InitialAttach
 		{
@@ -928,90 +899,37 @@ namespace DCLF::Features::Lod::LodGates
 		};
 
 		// Forced paths flush every gate before the engine runs.
-		struct Deactivate
+		template <Flush Reason, class Result, class... Args>
+		struct FlushBefore
 		{
-			static void thunk(std::uintptr_t a_manager, std::uint64_t a_unload, std::uint64_t a_bits)
+			static Result thunk(Args... a_args)
 			{
-				FlushAll(Flush::Deactivate);
-				func(a_manager, a_unload, a_bits);
+				FlushAll(Reason);
+				return func(a_args...);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-		struct MapHideAll
-		{
-			static void thunk(std::uintptr_t a_node, std::uint64_t a_show)
-			{
-				FlushAll(Flush::MapHideAll);
-				func(a_node, a_show);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-		struct MapEnter
-		{
-			static void thunk(std::uintptr_t a_node)
-			{
-				FlushAll(Flush::MapEnter);
-				func(a_node);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-		struct MapExit
-		{
-			static void thunk(std::uintptr_t a_node)
-			{
-				FlushAll(Flush::MapExit);
-				func(a_node);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-		struct TerrainCacheFlush
-		{
-			static void thunk(std::uint64_t a_all)
-			{
-				FlushAll(Flush::TerrainCache);
-				func(a_all);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-		struct ObjectCacheFlush
-		{
-			static void thunk(std::uint64_t a_all)
-			{
-				FlushAll(Flush::ObjectCache);
-				func(a_all);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
+		using Deactivate = FlushBefore<Flush::Deactivate, void, std::uintptr_t, std::uint64_t, std::uint64_t>;  // manager, unload, bits
+		using MapHideAll = FlushBefore<Flush::MapHideAll, void, std::uintptr_t, std::uint64_t>;                 // node, show
+		using MapEnter = FlushBefore<Flush::MapEnter, void, std::uintptr_t>;
+		using MapExit = FlushBefore<Flush::MapExit, void, std::uintptr_t>;
+		using TerrainCacheFlush = FlushBefore<Flush::TerrainCache, void, std::uint64_t>;
+		using ObjectCacheFlush = FlushBefore<Flush::ObjectCache, void, std::uint64_t>;
 		// AE 31802 returns early in an interior or with the roots hidden. The drain does not run, so we flush here.
-		struct RootsHidden
-		{
-			static std::uint64_t thunk(std::uint64_t a_arg)
-			{
-				FlushAll(Flush::RootsHidden);
-				return func(a_arg);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
+		using RootsHidden = FlushBefore<Flush::RootsHidden, std::uint64_t, std::uint64_t>;
 		// Hooks only the full rebuild call at AE 31802+0x37e. The round-robin update also passes 1 to AE 31828 near the player.
-		struct FullRebuild
+		// Its arguments: manager, root, cell, player, full.
+		using FullRebuild = FlushBefore<Flush::Rebuild, void, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint8_t>;
+		// SE inlines AE 31828, so we hook its first call (root, position, player, flags). The flush still runs before the rebuild's work.
+		using FullRebuildSE = FlushBefore<Flush::Rebuild, void, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint32_t>;
+
+		// One that does not attach is fatal: only the detours give stolen LOD handles back.
+		template <class T>
+		void Detour(const Offset& a_function, const char* a_name)
 		{
-			static void thunk(std::uintptr_t a_manager, std::uintptr_t a_root, std::uintptr_t a_cell, std::uintptr_t a_player, std::uint8_t a_full)
-			{
-				FlushAll(Flush::Rebuild);
-				func(a_manager, a_root, a_cell, a_player, a_full);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-		// SE inlines AE 31828, so we hook its first call instead. The flush still runs before the rebuild's work.
-		struct FullRebuildSE
-		{
-			static void thunk(std::uintptr_t a_root, std::uintptr_t a_position, std::uintptr_t a_player, std::uint32_t a_flags)
-			{
-				FlushAll(Flush::Rebuild);
-				func(a_root, a_position, a_player, a_flags);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
+			stl::detour_thunk<T>(Base() + a_function);
+			HookSites::NoteDetour(a_name, T::func.address());
+		}
 
 		bool BranchesTo(std::uintptr_t a_site, std::uint8_t a_opcode, std::uintptr_t a_target)
 		{
@@ -1026,7 +944,7 @@ namespace DCLF::Features::Lod::LodGates
 			opened.Drain([&](Opened&& a_opened) { renderGates[a_opened.token] = a_opened.gate; });
 			if (renderGates.size() < renderPruneMark)
 				return;
-			// Forced gates leave stale entries behind. They are pruned when the map doubles.
+			// Forced gates leave stale entries behind.
 			for (auto it = renderGates.begin(); it != renderGates.end();)
 				it = Live(it->second, it->first) ? std::next(it) : renderGates.erase(it);
 			renderPruneMark = std::max<std::size_t>(256, renderGates.size() * 2);
@@ -1050,15 +968,12 @@ namespace DCLF::Features::Lod::LodGates
 
 	void Install()
 	{
-		// Each thunk chains onto whatever its site already branches to.
 		for (const auto& site : kCallSites)
 			if (!BranchesTo(Base() + site.offset, site.opcode, Base() + site.target))
 				logger::info("[DCLF] LOD gates: the {} at {:#x} is hooked by {}; DCLF's thunk chains onto it", site.opcode == 0xE9 ? "jump" : "call", 0x140000000 + site.offset.Get(),
 					HookSites::BranchTargetModule(Base() + site.offset));
-		stl::detour_thunk<LodDrain>(Base() + kLodDrain);
-		stl::detour_thunk<LodRetire>(Base() + kRetire);
-		HookSites::NoteDetour("the LOD gates' drain detour", LodDrain::func.address());
-		HookSites::NoteDetour("the LOD gates' retirement detour", LodRetire::func.address());
+		Detour<LodDrain>(kLodDrain, "the LOD gates' drain detour");
+		Detour<LodRetire>(kRetire, "the LOD gates' retirement detour");
 		stl::write_thunk_call<ObjectUpgradeAttach>(Base() + kObjectUpgradeAttach);
 		stl::write_thunk_call<TerrainUpgradeAttach>(Base() + kTerrainUpgradeAttach);
 		stl::write_thunk_call<ObjectDowngradeAttach>(Base() + kObjectDowngradeAttach);
@@ -1074,25 +989,13 @@ namespace DCLF::Features::Lod::LodGates
 			stl::write_thunk_call<FullRebuildSE>(Base() + kFullRebuild);
 		else
 			stl::write_thunk_call<FullRebuild>(Base() + kFullRebuild);
-		stl::detour_thunk<Deactivate>(Base() + kDeactivate);
-		stl::detour_thunk<MapHideAll>(Base() + kMapHideAll);
-		stl::detour_thunk<MapEnter>(Base() + kMapEnter);
-		stl::detour_thunk<MapExit>(Base() + kMapExit);
-		stl::detour_thunk<TerrainCacheFlush>(Base() + kTerrainCacheFlush);
-		stl::detour_thunk<ObjectCacheFlush>(Base() + kObjectCacheFlush);
-		HookSites::NoteDetour("the LOD gates' deactivation detour", Deactivate::func.address());
-		HookSites::NoteDetour("the LOD gates' map hide detour", MapHideAll::func.address());
-		HookSites::NoteDetour("the LOD gates' map enter detour", MapEnter::func.address());
-		HookSites::NoteDetour("the LOD gates' map exit detour", MapExit::func.address());
-		HookSites::NoteDetour("the LOD gates' terrain cache flush detour", TerrainCacheFlush::func.address());
-		HookSites::NoteDetour("the LOD gates' object cache flush detour", ObjectCacheFlush::func.address());
+		Detour<Deactivate>(kDeactivate, "the LOD gates' deactivation detour");
+		Detour<MapHideAll>(kMapHideAll, "the LOD gates' map hide detour");
+		Detour<MapEnter>(kMapEnter, "the LOD gates' map enter detour");
+		Detour<MapExit>(kMapExit, "the LOD gates' map exit detour");
+		Detour<TerrainCacheFlush>(kTerrainCacheFlush, "the LOD gates' terrain cache flush detour");
+		Detour<ObjectCacheFlush>(kObjectCacheFlush, "the LOD gates' object cache flush detour");
 		logger::info("[DCLF] LOD gates: {} call sites (the swaps', the initial loads', the early return's, the full rebuild's), the drain, the retirement and 6 forced paths' functions hooked", kCallSites.size());
-	}
-
-	void CaptureGate(std::uint64_t a_token, std::span<RE::NiAVObject* const> a_incoming, std::span<RE::NiAVObject* const> a_outgoing)
-	{
-		// Pushed on the swapping thread's stack so it lands after the attaches.
-		Extensions::PushStacked(gatesChannel, a_token, a_incoming, a_outgoing);
 	}
 
 	void NoteRegistered(Api::EngineChannelId a_channel, std::uint32_t a_hiddenSite)
@@ -1161,47 +1064,43 @@ namespace DCLF::Features::Lod::LodGates
 					Extensions::PushReservedHidden(node, gatesHiddenSite);
 		}
 		gate->flippedTicks = Util::ClockTicks();
-		gate->flippedFrame = SceneClock::Step();
 		const auto ticks = gate->flippedTicks - gate->openedTicks;
 		counters.flipTicks.fetch_add(ticks, std::memory_order_relaxed);
 		Util::AtomicMax(counters.flipTicksMax, ticks);
-		counters.flipFrames.fetch_add(gate->flippedFrame - gate->openedFrame, std::memory_order_relaxed);
+		counters.flipFrames.fetch_add(SceneClock::Step() - gate->openedFrame, std::memory_order_relaxed);
 		gate->word.store(Word(a_token, kFlipped), std::memory_order_release);
 		flipActive.store(0, std::memory_order_release);
-		PostOutcome({ a_token, false });
+		outcomes.Push({ a_token, false });
 		counters.flipped.fetch_add(1, std::memory_order_relaxed);
 		return true;
 	}
 
-	void DrainOutcomes(void (*a_visit)(void*, const Outcome&), void* a_context)
+	void DrainOutcomes(std::vector<Outcome>& a_out)
 	{
-		outcomes.Drain([&](Outcome&& a_outcome) { a_visit(a_context, a_outcome); });
+		outcomes.Drain([&](Outcome&& a_outcome) { a_out.push_back(a_outcome); });
 	}
 
-	Totals Take()
+	std::string ReportLine(std::uint32_t a_frames)
 	{
-		Totals t;
+		auto& c = counters;
 		auto take = [](auto& a_counter) { return a_counter.exchange(0, std::memory_order_relaxed); };
-		t.flipped = take(counters.flipped);
-		t.releases = take(counters.releases);
-		t.flipTicks = take(counters.flipTicks), t.flipTicksMax = take(counters.flipTicksMax);
-		t.flipFrames = take(counters.flipFrames);
-		t.releaseTicks = take(counters.releaseTicks), t.releaseTicksMax = take(counters.releaseTicksMax);
-		for (std::size_t i = 0; i < counters.flushes.size(); ++i)
-			t.flushes[i] = take(counters.flushes[i]);
-		t.opened = take(counters.opened), t.initialOpened = take(counters.initialOpened), t.initialLoadScreen = take(counters.initialLoadScreen);
-		t.flipMisses = take(counters.flipMisses), t.forced = take(counters.forced), t.superseded = take(counters.superseded);
-		t.held = take(counters.held), t.released = take(counters.released), t.reused = take(counters.reused), t.handedOff = take(counters.handedOff);
-		t.deferred = take(counters.deferred), t.reattached = take(counters.reattached), t.kept = take(counters.kept), t.reusedHidden = take(counters.reusedHidden);
-		t.orphansShown = take(counters.orphansShown), t.vetoes = take(counters.vetoes);
-		t.open = counters.open.load(std::memory_order_relaxed), t.oldestFrames = counters.oldestFrames.load(std::memory_order_relaxed);
-		t.oldestTicks = counters.oldestTicks.load(std::memory_order_relaxed);
-		return t;
+		std::string flushes;
+		for (std::size_t i = 0; i < c.flushes.size(); ++i)
+			if (const auto count = take(c.flushes[i]))
+				flushes += fmt::format("{}{} {}", flushes.empty() ? "" : ", ", kFlushNames[i], count);
+		const auto ms = Util::TicksToMs;
+		const auto flipped = take(c.flipped), flipFrames = take(c.flipFrames), releases = take(c.releases);
+		const auto flipTicks = take(c.flipTicks), releaseTicks = take(c.releaseTicks);
+		return fmt::format(
+			"[DCLF] LOD gates (over {} frames): {} opened ({} initial loads; {} initial loads under a load screen passed through), {} flipped ({} flips "
+			"missed), {} forced ({} superseded; flushes: {}); {} blocks held, {} released ({} reused, {} handed off, {} deferred past a flip), {} reattached "
+			"before their flip, {} kept notices to the scene, {} reused still hidden by the flip with no gate pending, {} orphans shown, {} shows vetoed; {} "
+			"open, the oldest {} frames {:.1f} ms; request to flip {:.1f} frames {:.2f} ms average, {:.2f} ms max; flip to release {:.2f} ms average, {:.2f} ms max",
+			a_frames, take(c.opened), take(c.initialOpened), take(c.initialLoadScreen), flipped, take(c.flipMisses), take(c.forced), take(c.superseded),
+			flushes.empty() ? "none" : flushes, take(c.held), take(c.released), take(c.reused), take(c.handedOff), take(c.deferred), take(c.reattached), take(c.kept),
+			take(c.reusedHidden), take(c.orphansShown), take(c.vetoes), c.open.load(std::memory_order_relaxed), c.oldestFrames.load(std::memory_order_relaxed),
+			ms(c.oldestTicks.load(std::memory_order_relaxed)), flipped ? static_cast<double>(flipFrames) / static_cast<double>(flipped) : 0.0,
+			flipped ? ms(flipTicks) / static_cast<double>(flipped) : 0.0, ms(take(c.flipTicksMax)),
+			releases ? ms(releaseTicks) / static_cast<double>(releases) : 0.0, ms(take(c.releaseTicksMax)));
 	}
-
-	const char* FlushName(std::size_t a_index)
-	{
-		return kFlushNames[a_index];
-	}
-
 }

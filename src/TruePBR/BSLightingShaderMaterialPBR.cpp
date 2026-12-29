@@ -52,7 +52,6 @@ RE::BSShaderMaterial* BSLightingShaderMaterialPBR::Create()
 
 void BSLightingShaderMaterialPBR::CopyMembers(RE::BSShaderMaterial* that)
 {
-	// DCLF's material records follow the material's writes (MaterialSources).
 	const DrawcallLimitFix::MaterialWriteScope written{ this };
 	BSLightingShaderMaterialBase::CopyMembers(that);
 
@@ -177,7 +176,6 @@ RE::BSShaderMaterial::Feature BSLightingShaderMaterialPBR::GetFeature() const
 
 void BSLightingShaderMaterialPBR::ApplyTextureSetData(const TruePBR::PBRTextureSetData& textureSetData)
 {
-	// DCLF's material records follow the material's writes (MaterialSources).
 	const DrawcallLimitFix::MaterialWriteScope written{ this };
 	specularColorScale = textureSetData.roughnessScale;
 	specularPower = textureSetData.specularLevel;
@@ -268,7 +266,6 @@ bool BSLightingShaderMaterialPBR::ApplyNifThinSurfaceParameters(std::span<const 
 
 void BSLightingShaderMaterialPBR::ApplyMaterialObjectData(const TruePBR::PBRMaterialObjectData& materialObjectData)
 {
-	// DCLF's material records follow the material's writes (MaterialSources).
 	const DrawcallLimitFix::MaterialWriteScope written{ this };
 	projectedMaterialBaseColorScale = materialObjectData.baseColorScale;
 	projectedMaterialRoughness = materialObjectData.roughness;
@@ -278,7 +275,6 @@ void BSLightingShaderMaterialPBR::ApplyMaterialObjectData(const TruePBR::PBRMate
 
 void BSLightingShaderMaterialPBR::ClearMaterialObjectData()
 {
-	// DCLF's material records follow the material's writes (MaterialSources).
 	const DrawcallLimitFix::MaterialWriteScope written{ this };
 	projectedMaterialBaseColorScale = { 1.f, 1.f, 1.f };
 	projectedMaterialRoughness = 1.f;
@@ -288,7 +284,6 @@ void BSLightingShaderMaterialPBR::ClearMaterialObjectData()
 
 void BSLightingShaderMaterialPBR::OnLoadTextureSet(std::uint64_t arg1, RE::BSTextureSet* inTextureSet)
 {
-	// DCLF's material records follow the material's writes (MaterialSources).
 	const DrawcallLimitFix::MaterialWriteScope written{ this };
 	const auto& stateData = CS_ENGINE_READ(GraphicsState, Other, globals::game::graphicsState)->GetRuntimeData();
 
@@ -341,7 +336,6 @@ void BSLightingShaderMaterialPBR::OnLoadTextureSet(std::uint64_t arg1, RE::BSTex
 
 void BSLightingShaderMaterialPBR::ClearTextures()
 {
-	// DCLF's material records follow the material's writes (MaterialSources).
 	const DrawcallLimitFix::MaterialWriteScope written{ this };
 	BSLightingShaderMaterialBase::ClearTextures();
 	rmaosTexture.reset();
@@ -353,7 +347,6 @@ void BSLightingShaderMaterialPBR::ClearTextures()
 
 void BSLightingShaderMaterialPBR::ReceiveValuesFromRootMaterial(bool skinned, bool rimLighting, bool softLighting, bool backLighting, bool MSN, const char* rootName, const char* geometryName)
 {
-	// DCLF's material records follow the material's writes (MaterialSources).
 	const DrawcallLimitFix::MaterialWriteScope written{ this };
 	BSLightingShaderMaterialBase::ReceiveValuesFromRootMaterial(skinned, rimLighting, softLighting, backLighting, MSN, rootName, geometryName);
 	const auto& stateData = CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState)->GetRuntimeData();
@@ -410,7 +403,6 @@ uint32_t BSLightingShaderMaterialPBR::GetTextures(RE::NiSourceTexture** textures
 
 void BSLightingShaderMaterialPBR::LoadBinary(RE::NiStream& stream)
 {
-	// DCLF's material records follow the material's writes (MaterialSources).
 	const DrawcallLimitFix::MaterialWriteScope written{ this };
 	BSLightingShaderMaterialBase::LoadBinary(stream);
 

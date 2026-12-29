@@ -1,7 +1,6 @@
-// Tree wind on the GPU: the engine's tree manager's clocks and gusts (AE 27095), and the TreeParams and WindTimers that SetupGeometry case 0xc
-// makes of them, so nothing reads tree nodes per frame.
-// One thread per wind entry: entry 0 is the nodeless trees', entry s + 1 is tree slot s. A row with a new generation starts from the node's
-// values. The buffers alternate by frame and the next frame draws this one's, so nothing waits for this pass.
+// The engine's tree manager's clocks and gusts (AE 27095), and the TreeParams and WindTimers that SetupGeometry case 0xc makes of them.
+// One thread per wind entry: entry 0 is the nodeless trees', entry s + 1 is tree slot s. The buffers alternate by frame and the next frame
+// draws this one's, so nothing waits for this pass.
 
 #include "Common/LinearDispatch.hlsli"
 

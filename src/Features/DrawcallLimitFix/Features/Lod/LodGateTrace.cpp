@@ -1,5 +1,3 @@
-// The diagnostic capture's record of the LOD gates. See LodGateTrace.h.
-
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateTrace.h"
 #include "Features/DrawcallLimitFix/Features/Lod/LodGateComponent.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -39,10 +37,16 @@ namespace DCLF::Features::Lod::Gates::Trace
 			return state;
 		}
 
-		/** @brief Milliseconds from the window's start, negative before it. */
 		double WindowMs(const State& a_state, std::uint64_t a_ns)
 		{
 			return static_cast<double>(static_cast<std::int64_t>(a_ns - a_state.startNs)) * 1e-6;
+		}
+
+		/** @brief How long the gate was open: to its flip, its outcome or the window's end. */
+		double OpenForMs(const State& a_state, const Row& a_row)
+		{
+			const auto end = a_row.retired ? a_row.retiredNs : a_state.endNs;
+			return GateMs(a_row.openNs, a_row.flipped ? a_row.flipNs : end);
 		}
 
 		// With the mutex held.
@@ -71,8 +75,6 @@ namespace DCLF::Features::Lod::Gates::Trace
 
 	void NoteGate(std::uint64_t a_token, const LodGate& a_gate)
 	{
-		if (!Active())
-			return;
 		auto& state = Get();
 		std::scoped_lock lock(state.mutex);
 		auto* row = RowOf(state, a_token);
@@ -117,8 +119,7 @@ namespace DCLF::Features::Lod::Gates::Trace
 		out.forced = row.forced;
 		out.flipped = row.flipped;
 		out.open = !row.retired && !row.flipped;
-		out.ageMs = GateMs(row.openNs, row.flipped ? row.flipNs : row.retired ? row.retiredNs :
-																				state.endNs);
+		out.ageMs = OpenForMs(state, row);
 		out.pending = row.pending;
 		out.unmirrored = row.unmirrored;
 		return out;
@@ -139,9 +140,7 @@ namespace DCLF::Features::Lod::Gates::Trace
 			                                                                                                                                    "open";
 			const auto at = [&](std::uint64_t a_ns) { return a_ns ? fmt::format("{:.1f}", WindowMs(state, a_ns)) : std::string(); };
 			out += fmt::format("{},{},{},{},{},{:.1f},{},{},{},{},{},{},{}\n", token, name, at(row.openNs), row.flipped ? at(row.flipNs) : std::string(), at(row.retiredNs),
-				GateMs(row.openNs, row.flipped ? row.flipNs : row.retired ? row.retiredNs :
-																			state.endNs),
-				row.incomingRoots, row.outgoingRoots, row.incomingGeometries,
+				OpenForMs(state, row), row.incomingRoots, row.outgoingRoots, row.incomingGeometries,
 				row.outgoingGeometries, row.pending, row.maxPending, row.unmirrored);
 		}
 		if (state.dropped)

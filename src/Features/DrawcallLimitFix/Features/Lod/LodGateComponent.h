@@ -1,10 +1,8 @@
 #pragma once
 
-// The scene side of the LOD gates, as a coordinator component. LodGates.h has the engine side.
-// A gate opens when its swap event arrives. The commit holds back its incoming geometries until all of them are ready,
-// then flips it. The game half releases the flip when it adopts that publication.
-// See dclf-architecture.md, "LOD gates: the scene side".
+// The scene side of the LOD gates (LodGates.h), as a coordinator component. See dclf-architecture.md, "LOD gates: the scene side".
 
+#include "Features/DrawcallLimitFix/Features/Lod/LodGates.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/CoordinatorComponents.h"
 #include "SceneRenderer/Api/Feature.h"
@@ -64,12 +62,6 @@ namespace DCLF::Features::Lod::Gates
 		std::uint64_t token = 0;
 		std::uint8_t side = 0;
 	};
-	struct GateOutcome
-	{
-		std::uint64_t token = 0;
-		bool forced = false;
-		std::array<const void*, 2> kept{};  // see LodGates::Outcome::kept
-	};
 	struct GateStats
 	{
 		std::uint64_t opened = 0, flipped = 0, retiredFlipped = 0, retiredForced = 0, forcedOpen = 0, unknownOutcomes = 0, superseded = 0;
@@ -86,7 +78,7 @@ namespace DCLF::Features::Lod::Gates
 		// The gates' roots live in the coordinator's marks. Tags are erased with their tracked entry.
 		ankerl::unordered_dense::map<const RE::BSGeometry*, GateTag> gateTags;
 		std::vector<const void*> gateEntries;       // scratch, reused by each walk
-		std::vector<GateOutcome> gateOutcomesHeld;  // taken, not applied yet
+		std::vector<LodGates::Outcome> gateOutcomesHeld;  // taken, not applied yet
 		GateStats gateStats;
 	};
 
@@ -106,25 +98,18 @@ namespace DCLF::Features::Lod::Gates
 		return true;
 	}
 
-	/** @brief Null before the state is made. */
-	inline GateState* StateOf(void* a_componentState) { return static_cast<GateState*>(a_componentState); }
-	inline bool IsGateMark(const Api::Mark& a_mark) { return a_mark.component.index == component.index; }
-
-	/** @brief Installs the engine hooks, then registers the rest. */
 	void RegisterGates(Api::InstallContext& a_context);
 
-	/** @brief Creates the GateState. */
 	std::shared_ptr<void> MakeState();
 	/** @brief A gate event opens its gate. It arrives in stack order, after its incoming blocks attached. */
 	void ApplyGateEvent(const Api::CoordinatorComponentContext& a_context, Api::EngineChannelId a_channel, const Api::Stacked& a_event);
 	void RootDetached(const Api::CoordinatorComponentContext& a_context, const void* a_key, const Api::Mark& a_mark);
-	/** @brief Tags a newly tracked geometry found under one of the gates' roots. */
+	/** @brief For a newly tracked geometry under one of the gates' roots. */
 	void UnderMark(const Api::CoordinatorComponentContext& a_context, const void* a_geometry, const Api::Mark& a_mark);
 	/** @brief Flips every open gate that is ready, and publishes each flip as a GateFlip delta in this commit. */
 	void Settle(const Api::CoordinatorComponentContext& a_context, bool a_live);
 	/** @brief Runs before the pass's events are collected. */
 	void Take(const Api::CoordinatorComponentContext& a_context);
-	/** @brief Retires each held outcome's gate. A forced gate's incoming geometries are classified again. */
 	void ApplyOutcomes(const Api::CoordinatorComponentContext& a_context, Api::EngineChannelId a_channel, std::span<const void* const> a_keys);
 	void Forgot(const Api::CoordinatorComponentContext& a_context, const void* a_entry);
 
@@ -134,7 +119,7 @@ namespace DCLF::Features::Lod::Gates
 	 */
 	void Adopt(const Api::AdoptionContext& a_context);
 
-	/** @brief Game thread, in the game half. Taken by ReleaseLines. */
+	/** @brief Game thread, in the game half. */
 	struct ReleaseStats
 	{
 		std::uint64_t released = 0, refused = 0, beforeDrawing = 0;  // beforeDrawing: before DCLF's first covered frame

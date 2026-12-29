@@ -46,9 +46,7 @@
   "src/Features/DrawcallLimitFix/Native/RenderWorld.cpp": 1,
   "src/Features/Effects11.cpp": 1,
   "src/Features/ExtendedHorizon/Coverage.cpp": 1,
-  "src/Features/ExtendedMaterials.cpp": 2,
-  "src/Features/ExtendedMaterials/LodTerrain.cpp": 1,
-  "src/Features/ExtendedMaterials/TerrainVTBake.cpp": 1,
+  "src/Features/ExtendedMaterials/LodTerrain.cpp": 3,
   "src/Features/VolumetricLighting/VolumetricLightingPasses.cpp": 9,
   "src/HangWatchdog.cpp": 1,
   "src/Presets/PresetActivation.h": 1,
@@ -81,5 +79,6 @@
   "src/Testing/Providers/Physics.cpp": 2,
   "src/TruePBR/BSLightingShaderMaterialPBR.cpp": 1,
   "src/TruePBR/BSLightingShaderMaterialPBRLandscape.cpp": 1,
+  "src/Utils/Game.cpp": 1,
   "src/XSEPlugin.cpp": 3
 }

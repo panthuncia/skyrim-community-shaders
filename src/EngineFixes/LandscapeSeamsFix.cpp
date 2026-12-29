@@ -850,10 +850,10 @@ std::string LandscapeSeamsFix::DescribeQuads()
 				continue;
 			float most = 0.0f, sum = 0.0f;
 			for (uint32_t i = 0; i < GridSize; ++i) {
-				const uint32_t x = dx < 0 ? 0 : dx > 0 ? GridSize - 1 :
-				                                         i,
-							   y = dy < 0 ? 0 : dy > 0 ? GridSize - 1 :
-							                             i;
+				const uint32_t x = dx == 0 ? i : dx < 0 ? 0u :
+				                                          GridSize - 1;
+				const uint32_t y = dy == 0 ? i : dy < 0 ? 0u :
+				                                          GridSize - 1;
 				const uint32_t otherX = dx ? GridSize - 1 - x : x, otherY = dy ? GridSize - 1 - y : y;
 				const float apart = difference(mixAt(quad, y * GridSize + x), mixAt(it->second, otherY * GridSize + otherX));
 				most = std::max(most, apart);

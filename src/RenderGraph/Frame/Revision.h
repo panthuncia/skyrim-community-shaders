@@ -68,12 +68,6 @@ namespace RenderGraph::Frame::Revision
 	void AdoptLatest();
 
 	/**
-	* @brief Render owner, before Engine::PostSetup. a_observe runs once, before the declarations are evaluated at setup's build point,
-	* for a port whose client key reads state the frames would observe (an import).
-	*/
-	void OnSetupBuildPoint(std::function<void()> a_observe);
-
-	/**
 	* @brief Render owner, at setup's build point (Engine::PostSetup). Waits for the declared programs and evaluates every declaration,
 	* so that the setup build holds these clients and they run from the first frame.
 	*/

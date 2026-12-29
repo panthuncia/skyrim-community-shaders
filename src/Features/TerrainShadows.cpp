@@ -390,7 +390,8 @@ bool TerrainShadows::UpdateShadow(bool a_refreshImmediately)
 		dispatches.push_back(shadowUpdateCBData);
 		shadowUpdateIdx = (shadowUpdateIdx + 1) % maxUpdates;
 	}
-	return TerrainShadowsPasses::Get().Submit(dispatches, groupCount, a_refreshImmediately);
+	TerrainShadowsPasses::Get().Submit(dispatches, groupCount, a_refreshImmediately);
+	return true;
 }
 
 void TerrainShadows::EarlyPrepass()

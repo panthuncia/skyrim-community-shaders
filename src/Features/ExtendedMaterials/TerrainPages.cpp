@@ -256,7 +256,7 @@ void TerrainPages::Run()
 			}
 			next->pages.push_back({ page, rect, bake.GraphQuadsUnder(page) });
 		}
-	residency.FlushPageTable();
+	residency.UploadPageTable();
 	next->content = contentWrites.Stage();
 	next->window = windowWrites.Stage();
 	next->table = tableWrites.Stage();

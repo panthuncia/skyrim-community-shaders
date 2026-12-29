@@ -1,5 +1,3 @@
-// Tree LOD's passes: the cull in the depth segment's two phases, before each phase's depth draw, and the counts' readback.
-
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLodTables.h"
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Render/Epochs/GraphConditions.h"
@@ -91,7 +89,7 @@ namespace SceneRenderer::Draws
 
 		static void Record(const TreeLodCullBindings& a_bindings, const TreeLodCullPrepared& a_frame, org::PassRecordContext& a_recording)
 		{
-			if (!a_frame.program || !a_frame.groups || !a_frame.latch)
+			if (!a_frame.program)
 				return;
 			auto constants = a_frame.constants;
 			constants.shapesIndex = a_recording.Index(a_bindings.shapes);
@@ -157,26 +155,16 @@ namespace DCLF::Features::TreeLod
 		std::shared_ptr<const void> CountsSetup(const Api::PassSetup& a_setup)
 		{
 			auto tables = SharedTablesOf(a_setup.scene);
-			if (!tables || !tables->counts)
-				return nullptr;
-			return tables;
+			return tables && tables->counts ? tables : nullptr;
 		}
 
-		std::shared_ptr<org::RenderPass> MakeCullPhaseOne(const Api::PassContext& a_context)
+		// No tree LOD in an interior: its passes are left out. Phase 2's retest only runs with the HZB rebuilt this frame.
+		template <std::uint32_t Phase>
+		std::shared_ptr<org::RenderPass> MakeCull(const Api::PassContext& a_context)
 		{
-			if (a_context.Interior())  // no tree LOD in an interior: its passes are left out
+			if (a_context.Interior() || (Phase == 2 && !a_context.PhaseTwo()))
 				return nullptr;
-			return std::make_shared<Draws::TreeLodCullPass>(a_context.Main(), a_context.State<TreeLodTables>(), 1, a_context.segment, a_context.Conditions());
-		}
-
-		// Phase 2's retest only runs with the HZB rebuilt this frame.
-		std::shared_ptr<org::RenderPass> MakeCullPhaseTwo(const Api::PassContext& a_context)
-		{
-			if (a_context.Interior())
-				return nullptr;
-			if (!a_context.PhaseTwo())
-				return nullptr;
-			return std::make_shared<Draws::TreeLodCullPass>(a_context.Main(), a_context.State<TreeLodTables>(), 2, a_context.segment, a_context.Conditions());
+			return std::make_shared<Draws::TreeLodCullPass>(a_context.Main(), a_context.State<TreeLodTables>(), Phase, a_context.segment, a_context.Conditions());
 		}
 
 		std::shared_ptr<org::RenderPass> MakeCounts(const Api::PassContext& a_context)
@@ -189,8 +177,8 @@ namespace DCLF::Features::TreeLod
 
 	void RegisterPasses(Api::InstallContext& a_context)
 	{
-		a_context.RegisterPass({ .key = "tree-lod.cull", .passName = "cs.dclf.z.tree-lod-cull", .make = &MakeCullPhaseOne, .setup = &CullSetup, .cpuPipeline = true });
-		a_context.RegisterPass({ .key = "tree-lod.cull-phase2", .passName = "cs.dclf.tree-lod-cull-phase2", .make = &MakeCullPhaseTwo, .setup = &CullSetup });
+		a_context.RegisterPass({ .key = "tree-lod.cull", .passName = "cs.dclf.z.tree-lod-cull", .make = &MakeCull<1>, .setup = &CullSetup, .cpuPipeline = true });
+		a_context.RegisterPass({ .key = "tree-lod.cull-phase2", .passName = "cs.dclf.tree-lod-cull-phase2", .make = &MakeCull<2>, .setup = &CullSetup });
 		a_context.RegisterPass({ .key = "tree-lod.counts", .passName = "cs.dclf.z.tree-lod-counts", .kind = Api::PassKind::Copy, .make = &MakeCounts, .setup = &CountsSetup });
 	}
 }

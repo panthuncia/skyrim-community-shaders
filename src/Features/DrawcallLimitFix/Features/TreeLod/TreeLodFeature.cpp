@@ -1,5 +1,3 @@
-// Tree LOD: the tree LOD instances DCLF draws in the engine's place.
-
 #include "Features/DrawcallLimitFix/Features/TreeLod/TreeLod.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Globals.h"

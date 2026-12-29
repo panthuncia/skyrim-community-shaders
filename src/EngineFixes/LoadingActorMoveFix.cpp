@@ -4,10 +4,10 @@
 
 namespace
 {
-	/** @brief Where the thread's static TLS holds the reference that TESObjectREFR::Load3D is building. Install checks it against the engine. */
+	/** @brief In the thread's static TLS. Install checks it against the engine. */
 	constexpr std::size_t kLoadingReference = 0x5F8;
 
-	/** @brief The reference whose 3D this thread's Load3D is building, or null. */
+	/** @brief The reference whose 3D this thread's TESObjectREFR::Load3D is building, or null. */
 	const RE::TESObjectREFR* LoadingReference()
 	{
 		const auto* tls = reinterpret_cast<const std::byte*>(RE::GetStaticTLSData());
@@ -40,7 +40,7 @@ namespace
 
 EngineFix::Result LoadingActorMoveFix::Install()
 {
-	// One of the functions that ask for a reference's 3D while it loads: mov eax, 5F8h; cmp rdi, [rax+rcx], with the TLS block in rcx.
+	// In a function that asks for a reference's 3D while it loads: mov eax, 5F8h; cmp rdi, [rax+rcx], with the TLS block in rcx.
 	constexpr auto slotRead = REL::make_pattern<"B8 F8 05 00 00 48 3B 3C 08">();
 	static_assert(kLoadingReference == 0x5F8);
 	if (!REL::verify_code(REL::RelocationID(19328, 19755).address() + 0x24, slotRead))

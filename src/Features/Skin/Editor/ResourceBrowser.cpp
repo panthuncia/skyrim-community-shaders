@@ -61,7 +61,7 @@ namespace SkinEditor
 			std::sort(result.files.begin(), result.files.end(), order);
 			return result;
 		}
-		/** @brief Asks for the folder once, and shows it when it is read. A listing that a newer one replaced is dropped. */
+		/** @brief Asks for the folder once, and shows it when it is read. */
 		void Refresh(ResourceBrowser& a_state, std::string_view a_suffix)
 		{
 			if (!a_state.listed) {

@@ -14,7 +14,7 @@ namespace
 		ExclusiveScope& operator=(const ExclusiveScope&) = delete;
 	};
 
-	/** @brief One idle's delay, allocated by the engine. */
+	/** @brief Allocated by the engine. */
 	struct Timer
 	{
 		RE::TESIdleForm* idle;  // 00
@@ -67,11 +67,10 @@ namespace
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	// AE's add is inlined: it allocates the timer, grows the array by one through a call, and stores the pointer after that call. The
-	// lock has to cover the store as well, so the hook on the grow call stores the timer itself.
+	// AE's add is inlined: it allocates the timer, grows the array by one through a call, and stores the pointer after it. The lock has to
+	// cover the store too, so the hook on the grow call stores the timer itself.
 	thread_local Timer* newTimer = nullptr;
 
-	/** @brief AE: the allocation of the timer that Grow stores. */
 	struct AllocateTimer
 	{
 		static void* thunk(std::size_t a_size)
@@ -83,7 +82,7 @@ namespace
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	/** @brief AE: the whole add. Its result is the engine's "nothing was added", for which the caller skips its own store. */
+	/** @brief AE: the whole add. For the engine's "nothing was added" the caller skips its own store. */
 	struct Grow
 	{
 		static constexpr std::uint32_t kNotAdded = 0xFFFFFFFF;
@@ -99,7 +98,7 @@ namespace
 		static inline REL::Relocation<decltype(thunk)> func;
 	};
 
-	/** @brief The idle picker's look at one idle and its children (SE 24067 / AE 24570), given a copy of the timers. One instantiation per call. */
+	/** @brief The idle picker (SE 24067 / AE 24570), given a copy of the timers. One instantiation per call. */
 	template <int N>
 	struct Pick
 	{

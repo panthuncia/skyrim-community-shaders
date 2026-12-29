@@ -116,10 +116,10 @@ namespace
 	}
 
 	/**
-	* @brief The frame's capture source: HDR's composite without the interface or the scene copied before it, when the user's capture
-	* asked for one, or else the back buffer. A request for an engine target (RequestCapture's a_engineTarget) comes before all of them.
+	* @brief The requested engine target. Without one, the scene without the interface when this frame made it for the user's capture, or
+	* else the back buffer.
 	*/
-	ScreenshotPasses::Source SelectCaptureSource(std::int32_t a_engineTarget = -1)
+	ScreenshotPasses::Source SelectCaptureSource(std::int32_t a_engineTarget)
 	{
 		namespace Targets = RenderGraph::Engine::Targets;
 		if (a_engineTarget >= ScreenshotFeature::kCubeFaceTarget && a_engineTarget < ScreenshotFeature::kCubeFaceTarget + 6) {
@@ -131,7 +131,7 @@ namespace
 				.frame = false };
 		}
 		const char* backBuffer = "the back buffer";
-		// CS_ORG_SHOT_TARGET=<n> (a diagnostic): every shot copies engine render target n, as it is at the capture point.
+		// A diagnostic: every shot copies this engine render target.
 		static const auto shotTarget = static_cast<std::int32_t>(Switches::Number("CS_ORG_SHOT_TARGET", RE::RENDER_TARGETS::kFRAMEBUFFER));
 		if (a_engineTarget < 0)
 			a_engineTarget = shotTarget;
@@ -367,7 +367,7 @@ void ScreenshotFeature::SetupResources()
 
 void ScreenshotFeature::ApplyVanillaScreenshotSetting()
 {
-	// Toggles the in-memory value only; Skyrim.ini on disk is never rewritten. An INI value is game state: game thread.
+	// Toggles the in-memory value only; Skyrim.ini on disk is never rewritten.
 	GameThread::Write(GameWrite::kScreenshotIni, [this, disable = disableVanillaScreenshot] {
 		auto* setting = CS_ENGINE_READ(Ini, Other, RE::GetINISetting("bAllowScreenShot:Display"));
 		if (!setting || setting->GetType() != RE::Setting::Type::kBool)
@@ -544,7 +544,6 @@ void ScreenshotFeature::DrawSettings()
 
 	ImGui::SeparatorText(T(TKEY("crop"), "Crop"));
 
-	// The next frame copies its scene for the preview, before the interface.
 	previewVisible = true;
 	auto& passes = ScreenshotPasses::Get();
 	const bool hdr = IsFlatHdrScreenshotCapture();
@@ -566,7 +565,6 @@ bool ScreenshotFeature::UserCapturePending() const
 
 void ScreenshotFeature::SnapshotCleanSceneOnGraph()
 {
-	// A scripted capture is of the back buffer, so only the user's asks for the scene without the interface.
 	const bool preview = std::exchange(previewVisible, false);
 	if (loaded && (preview || UserCapturePending()) && !IsFlatHdrScreenshotCapture())
 		ScreenshotPasses::Get().SnapshotCleanScene();
@@ -574,8 +572,7 @@ void ScreenshotFeature::SnapshotCleanSceneOnGraph()
 
 void ScreenshotFeature::ProcessCaptureRequest()
 {
-	// A deferred or waiting capture comes first and keeps the path it was requested with. The user's comes before the scripted ones,
-	// which wait for a later Present.
+	// A deferred or waiting capture comes first, then the user's, then the scripted ones.
 	bool take = captureDeferred || captureWaiting;
 	if (!take) {
 		captureOutputPath.clear();
@@ -598,9 +595,8 @@ void ScreenshotFeature::ProcessCaptureRequest()
 	}
 	ScreenshotBurst::Taker::Step(*this, take);
 	if (take) {
-		// Hotkeys and the button are handled after the UI draws, so the scene without it comes with a later frame: in SDR once the
-		// revision that makes its texture is adopted, with HDR and the menu open with the next composite. A frame that then has none,
-		// such as the main menu's, is shot as it is. Scripted captures (RequestCapture) are not held back for it.
+		// The user's capture is asked for after the UI drew, so the scene without it comes with a later frame: in SDR once the revision that
+		// makes its texture is adopted, with HDR at the next composite. A frame that then has none, such as the main menu's, is shot as it is.
 		auto& passes = ScreenshotPasses::Get();
 		bool defer = false;
 		if (captureOutputPath.empty() && !captureWaiting && passes.IsActive()) {
@@ -621,56 +617,60 @@ void ScreenshotFeature::ProcessCaptureRequest()
 				captureKeep.reset();
 		}
 	}
-	// The render graph's readbacks: finished ones go to the screenshot lane.
 	ScreenshotPasses::Get().Poll();
 	ScreenshotPasses::Get().WantCleanScene(previewVisible || UserCapturePending());
 }
 
-void ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
+bool ScreenshotFeature::PendingScreenshot::CropReadback()
 {
-	// An encode is long CPU work; the file write is its tail.
+	const bool copied = ScreenshotPasses::Crop(readback, cropX, cropY, width, height, format, image);
+	readback.data = {};
+	readback.hold.reset();
+	return copied;
+}
+
+bool ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
+try {
 	std::call_once(screenshotLaneMade, [this] {
 		screenshotLane = new RenderGraph::Frame::JobLane<PendingScreenshot>({ "screenshot", RenderGraph::Frame::Executor::Background },
 			[this](PendingScreenshot& a_screenshot) { ProcessScreenshot(a_screenshot); });
 	});
-	if (!screenshotLane->Post(std::move(screenshot)))
-		throw std::runtime_error("the screenshot lane stopped");
+	const bool posted = screenshotLane->Post(std::move(screenshot));
+	if (!posted)
+		logger::error("Screenshot failed: could not hand off to the screenshot lane: the screenshot lane stopped");
+	return posted;
+} catch (const std::exception& e) {
+	// Short of memory, lose the picture rather than the game.
+	logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
+	return false;
 }
 
-void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& a_screenshot)
+void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& screenshot)
 {
 	// WIC needs COM on the thread that encodes.
 	const Util::ComScope com;
-	auto& screenshot = a_screenshot;
 	// Let go once the file is written, whichever way this returns.
 	const auto keep = std::move(screenshot.keep);
 	if (ScreenshotBurst::Taker::Process(*this, screenshot))
 		return;
 
-	// A render-graph readback (ScreenshotPasses): its crop into the image here, off the render thread.
-	if (!screenshot.readback.data.empty()) {
-		// A resize adopted between the request and its copy gives a smaller frame: the copy holds that frame, so the crop shrinks to it.
-		if (screenshot.cropX < screenshot.readback.width && screenshot.cropY < screenshot.readback.height &&
-			(screenshot.cropX + screenshot.width > screenshot.readback.width || screenshot.cropY + screenshot.height > screenshot.readback.height)) {
-			logger::info("Screenshot: the frame was resized before its copy; the {}x{} capture is saved at {}x{}", screenshot.width, screenshot.height,
-				(std::min)(screenshot.width, screenshot.readback.width - screenshot.cropX), (std::min)(screenshot.height, screenshot.readback.height - screenshot.cropY));
-			screenshot.width = (std::min)(screenshot.width, screenshot.readback.width - screenshot.cropX);
-			screenshot.height = (std::min)(screenshot.height, screenshot.readback.height - screenshot.cropY);
-		}
-		const bool copied = ScreenshotPasses::Crop(screenshot.readback, screenshot.cropX, screenshot.cropY, screenshot.width, screenshot.height,
-			screenshot.format, screenshot.image);
-		const auto readbackWidth = screenshot.readback.width;
-		const auto readbackHeight = screenshot.readback.height;
-		screenshot.readback = {};
-		if (!copied) {
-			logger::error("Screenshot failed: the render graph's readback ({}x{}) does not hold the {}x{} capture at {},{}.",
-				readbackWidth, readbackHeight, screenshot.width, screenshot.height, screenshot.cropX, screenshot.cropY);
-			NotifyFailed();
-			return;
-		}
+	// A resize adopted between the request and its copy gives a smaller frame.
+	const auto& readback = screenshot.readback;
+	if (screenshot.cropX < readback.width && screenshot.cropY < readback.height) {
+		const auto width = (std::min)(screenshot.width, readback.width - screenshot.cropX);
+		const auto height = (std::min)(screenshot.height, readback.height - screenshot.cropY);
+		if (width != screenshot.width || height != screenshot.height)
+			logger::info("Screenshot: the frame was resized before its copy; the {}x{} capture is saved at {}x{}", screenshot.width, screenshot.height, width, height);
+		screenshot.width = width;
+		screenshot.height = height;
+	}
+	if (!screenshot.CropReadback()) {
+		logger::error("Screenshot failed: the render graph's readback ({}x{}) does not hold the {}x{} capture at {},{}.",
+			readback.width, readback.height, screenshot.width, screenshot.height, screenshot.cropX, screenshot.cropY);
+		NotifyFailed();
+		return;
 	}
 
-	// A reflection cube face's mean and peak colour, since its PNG clips the half floats.
 	if (screenshot.cubeFace >= 0) {
 		if (const auto* raw = screenshot.image.GetImage(0, 0, 0); raw && raw->format == DXGI_FORMAT_R16G16B16A16_FLOAT && raw->width && raw->height) {
 			std::array<double, 3> sum{};
@@ -767,7 +767,7 @@ bool ScreenshotFeature::Prepare(PendingScreenshot& a_screenshot, const Screensho
 		a_why = fmt::format("no source: {}", a_source.description);
 		return false;
 	}
-	// The whole source is copied, and the screenshot lane crops it. A scripted capture stays whole: what reads it goes by pixel positions.
+	// A scripted capture stays whole, since what reads it goes by pixel positions.
 	if (applyCropToScreenshot && a_outputPath.empty()) {
 		const auto region = subrect.GetPixelRegion(a_screenshot.width, a_screenshot.height);
 		a_screenshot.cropX = region.x;
@@ -816,11 +816,7 @@ bool ScreenshotFeature::TakeCapture(std::string& a_why)
 			return;
 		}
 		shared->readback = std::move(a_pixels);
-		try {
-			EnqueueScreenshot(std::move(*shared));
-		} catch (const std::exception& e) {
-			logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
-		}
+		EnqueueScreenshot(std::move(*shared));
 	};
 	const auto taken = ScreenshotPasses::Get().Capture(src, std::move(onPixels));
 	if (taken == ScreenshotPasses::Taken::Yes) {
@@ -838,19 +834,10 @@ bool ScreenshotFeature::TakeCapture(std::string& a_why)
 
 void ScreenshotFeature::RequestCapture(std::filesystem::path a_outputPath, std::uint64_t a_minSnapshot, std::int32_t a_engineTarget, std::shared_ptr<const void> a_keep)
 {
-	// Whatever ends the capture lets go of this, so a lost one is counted off too.
+	// Whatever ends the capture, a loss too, lets go of this.
 	scriptedInFlight.fetch_add(1, std::memory_order_acq_rel);
-	struct Counted
-	{
-		std::atomic<std::uint32_t>& inFlight;
-		std::shared_ptr<const void> keep;
-		Counted(std::atomic<std::uint32_t>& a_inFlight, std::shared_ptr<const void> a_kept) :
-			inFlight(a_inFlight), keep(std::move(a_kept)) {}
-		~Counted() { inFlight.fetch_sub(1, std::memory_order_acq_rel); }
-		Counted(const Counted&) = delete;
-		Counted& operator=(const Counted&) = delete;
-	};
-	auto counted = std::make_shared<const Counted>(scriptedInFlight, std::move(a_keep));
+	std::shared_ptr<const void> counted(&scriptedInFlight,
+		[keep = std::move(a_keep)](std::atomic<std::uint32_t>* a_inFlight) { a_inFlight->fetch_sub(1, std::memory_order_acq_rel); });
 	std::lock_guard lock(requestedPathsMutex);
 	requestedPaths.push({ .path = std::move(a_outputPath), .minSnapshot = a_minSnapshot, .engineTarget = a_engineTarget, .keep = std::move(counted) });
 }

@@ -1,9 +1,7 @@
 #pragma once
 
-// Object and terrain LOD, drawn by DCLF from the terrain manager's blocks under TES::lodLandRoot.
-// Object LOD is a BSSubIndexTriShape drawn by its visible segments (LodSegments.h). Terrain LOD is a land block's shape.
-// The LOD gates (LodGates.h, LodGateComponent.h) hold each engine LOD swap until DCLF's claims cover the incoming level.
-// Core still owns the LOD fades and the IsLodLand and IsLodObject predicates. See dclf-architecture.md, "LOD".
+// Object and terrain LOD, drawn by DCLF from the terrain manager's blocks under TES::lodLandRoot. See dclf-architecture.md, "LOD".
+// Core owns the LOD fades and the IsLodLand and IsLodObject predicates.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Api/Feature.h"

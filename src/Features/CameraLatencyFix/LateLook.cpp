@@ -23,6 +23,8 @@
 #include <mutex>
 #include <numbers>
 #include <optional>
+#include <tuple>
+#include <utility>
 
 namespace CameraLatency::LateLook
 {
@@ -40,17 +42,17 @@ namespace CameraLatency::LateLook
 		/** @brief The game half's state between Applies and captures. Game thread. */
 		struct GameSide
 		{
-			InputTap::TapCounts applied{};  // the tap's consumed counts at the last Apply: those are turned or left to the game
-			bool lastApplyTurned = false;   // the last Apply turned the camera (else it left look input to the game)
-			bool yawUnlocked = false;       // Apply keeps third person's free rotation on for the setting (not for True Directional Movement)
-			// The angles this update's camera was built from (CameraShake), before the game's shake and animation. Apply clears it.
+			InputTap::TapCounts applied{};  // the tap's consumed counts at the last Apply
+			bool lastApplyTurned = false;
+			bool yawUnlocked = false;  // Apply keeps free rotation on (not for True Directional Movement, which does so itself)
+			// The angles this update's camera was built from (CameraShake). Apply clears it.
 			std::optional<LookMath::Angles> cameraBase;
-			// The turn Apply made since the last capture (radians): the capture's split leaves it out of the game-driven turn.
+			// Radians Apply turned since the last capture.
 			double appliedYaw = 0.0, appliedElevation = 0.0;
-			// The game-driven turn's run (LookCamera::gameTurn): the last capture's values while the camera followed look input.
+			// The last capture's values, for the game-driven turn (SplitTurn).
 			bool turnKnown = false;
-			bool turnThird = false, turnFree = false, turnMounted = false;
-			float yaw = 0.0f, elevation = 0.0f;  // the look target's angles with the game's additions
+			std::array<bool, 3> turnMode{};      // third person, free rotation, mounted
+			float yaw = 0.0f, elevation = 0.0f;  // with the game's additions
 			std::uint64_t turnId = 0, turnRun = 0, nextRun = 1;
 			std::array<double, 2> gameTurn{};
 			std::atomic<std::uint64_t> applies{ 0 }, leftToGame{ 0 };
@@ -62,10 +64,10 @@ namespace CameraLatency::LateLook
 			return game;
 		}
 
-		// Whether look input belongs to a menu or CS's UI rather than the camera (OnPollLookOwner). Game poll writes, any thread reads.
+		// OnPollLookOwner. Game poll writes, any thread reads.
 		std::atomic<bool> g_menuOwnsLook{ true };
 
-		/** @brief The menus open and the input contexts pushed: the state that decides who gets look input. */
+		/** @brief What decides who gets look input. */
 		struct InputOwners
 		{
 			std::uint32_t menus = 0, contexts = 0, topContext = 0;
@@ -87,26 +89,23 @@ namespace CameraLatency::LateLook
 		// The owners at the last poll whose mouse counts or stick the game took as look. Game poll.
 		InputOwners g_cameraOwners{};
 
-		/** @brief Whether CS's UI takes the game's input now: the poll hook gives the game no events then. Any thread. */
+		/** @brief Whether the poll hook gives the game no events now. Any thread. */
 		bool UiTakesInput()
 		{
 			const auto* menu = globals::menu;
 			return menu && menu->SwallowsGameInput() && !menu->PreviewFliesPublished();
 		}
 
-		/** @brief The render side's state and counters. Render owner, except under the lock. */
 		struct RenderSide
 		{
-			// Counters: written by the render owner, read by the Debug section under the lock. The render thread may take it: every
-			// holder only adds to a few values or copies them.
+			// The render thread may take it: every holder only adds to a few values or copies them. It guards everything below.
 			std::mutex statsMutex;
 			LateLookStats stats;
 			double correctionSum = 0.0, lagSum = 0.0;
 			std::uint64_t lagRenders = 0;  // the renders lagSum adds up
-			// The last new snapshot's block, for the report and the trace. Under the lock.
+			// The last new snapshot's block, for the report.
 			LookCamera seen{};
-			std::uint64_t seenId = 0;
-			bool haveSeen = false;
+			std::optional<std::uint64_t> seenId;
 		};
 
 		RenderSide& Render()
@@ -115,12 +114,11 @@ namespace CameraLatency::LateLook
 			return render;
 		}
 
-		/** @brief The game half's values the report reads: the gains of the last Apply that turned the camera. */
+		/** @brief The gains of the last Apply that turned the camera, for the report. */
 		struct GameDiagnosticsState
 		{
 			std::mutex mutex;
-			LookGains gains;
-			bool haveGains = false;
+			std::optional<LookGains> gains;
 		};
 
 		GameDiagnosticsState& GameDiagnostics()
@@ -129,61 +127,32 @@ namespace CameraLatency::LateLook
 			return state;
 		}
 
-		/** @brief How a render left Correct. */
 		enum class Outcome : std::uint8_t
 		{
 			Corrected,
-			NoBlock,       // the snapshot carries no look block
+			NoBlock,
 			Locked,        // the block's lock, or the frame's own menu state
-			NoView,        // no main camera to turn
-			HistoryReset,  // a camera cut: the history starts again
+			NoView,
+			HistoryReset,  // a camera cut
 			NoInput,       // the snapshot camera stands at CS's angles and no input came since
 			Degenerate,    // the camera rotation has no right axis
 		};
 
 		constexpr std::string_view OutcomeName(Outcome a_outcome)
 		{
-			switch (a_outcome) {
-			case Outcome::Corrected:
-				return "corrected";
-			case Outcome::NoBlock:
-				return "no block";
-			case Outcome::Locked:
-				return "locked";
-			case Outcome::NoView:
-				return "no view";
-			case Outcome::HistoryReset:
-				return "history reset";
-			case Outcome::NoInput:
-				return "no input";
-			case Outcome::Degenerate:
-				return "degenerate";
-			}
-			return "?";
+			constexpr std::string_view kNames[] = { "corrected", "no block", "locked", "no view", "history reset", "no input", "degenerate" };
+			static_assert(std::size(kNames) == static_cast<std::size_t>(Outcome::Degenerate) + 1);
+			return kNames[static_cast<std::size_t>(a_outcome)];
 		}
 
 		constexpr std::string_view LockName(LookLock a_lock)
 		{
-			switch (a_lock) {
-			case LookLock::None:
-				return "none";
-			case LookLock::Off:
-				return "off";
-			case LookLock::NotWorld:
-				return "not world";
-			case LookLock::Menu:
-				return "menu";
-			case LookLock::Camera:
-				return "camera";
-			case LookLock::Input:
-				return "input";
-			case LookLock::Count:
-				break;
-			}
-			return "?";
+			constexpr std::string_view kNames[] = { "none", "off", "not world", "menu", "camera", "input" };
+			static_assert(std::size(kNames) == static_cast<std::size_t>(LookLock::Count));
+			return kNames[static_cast<std::size_t>(a_lock)];
 		}
 
-		/** @brief RE::CameraState's name, as LookCamera::cameraState holds it (flat runtimes' numbering). */
+		// RE::CameraState on flat runtimes.
 		std::string CameraStateName(std::uint8_t a_state)
 		{
 			static constexpr std::string_view kNames[] = { "first-person", "auto-vanity", "vats", "free", "iron-sights", "furniture", "transition", "tween",
@@ -193,7 +162,6 @@ namespace CameraLatency::LateLook
 			return a_state < std::size(kNames) ? std::string(kNames[a_state]) : fmt::format("state {}", a_state);
 		}
 
-		/** @brief LockWhy bits as names joined by '|', or "-" without any. */
 		std::string WhyNames(std::uint16_t a_why)
 		{
 			static constexpr std::pair<std::uint16_t, std::string_view> kNames[] = { { kWhyNotWorldFrame, "not-world-frame" }, { kWhyPaused, "paused" },
@@ -208,25 +176,21 @@ namespace CameraLatency::LateLook
 			return text.empty() ? "-" : text;
 		}
 
-		/** @brief One render's row: what Correct read and did. */
 		struct RenderRow
 		{
 			double ms = 0.0;
 			std::uint64_t snapshot = 0;
 			bool historyBreak = false;
 			Outcome outcome = Outcome::NoBlock;
-			LookLock lock = LookLock::Off, lockNow = LookLock::Off;
-			std::uint16_t why = 0;
-			std::uint8_t cameraState = kNoCameraState;
-			bool third = false, free = false, mounted = false, menuOwns = false;
-			InputTap::TapCounts consumed{}, totals{};
-			float yawPerCount = 0.0f, pitchPerCount = 0.0f;
+			LookLock lockNow = LookLock::Off;
+			LookCamera block{};
+			bool menuOwns = false;
+			InputTap::TapCounts totals{};
 			float lagYaw = 0.0f, lagElevation = 0.0f;  // radians the snapshot camera was built from behind CS's angles
 			float yaw = 0.0f, elevation = 0.0f;        // radians turned
 			bool pitchAtLimit = false;
 		};
 
-		/** @brief One Apply's row: what it turned, or why it left look input to the game. */
 		struct ApplyRow
 		{
 			double ms = 0.0;
@@ -240,7 +204,6 @@ namespace CameraLatency::LateLook
 			float yawAfter = 0.0f, elevationAfter = 0.0f;
 		};
 
-		/** @brief One new snapshot's row: its look block. */
 		struct UpdateRow
 		{
 			double ms = 0.0;
@@ -252,16 +215,21 @@ namespace CameraLatency::LateLook
 		// A capture's rows: ten seconds at a few hundred renders a second fits.
 		constexpr std::size_t kMaxTraceRows = std::size_t(1) << 16;
 
+		template <class Row>
+		struct Table
+		{
+			std::vector<Row> rows;
+			std::uint64_t dropped = 0;
+		};
+		using Tables = std::tuple<Table<RenderRow>, Table<ApplyRow>, Table<UpdateRow>>;
+
 		struct TraceState
 		{
 			std::atomic<bool> on{ false };
 			// Taken only while a capture records. The render thread may take it: a holder adds one row, or starts or ends the recording.
 			std::mutex mutex;
 			std::int64_t start = 0;
-			std::vector<RenderRow> renders;
-			std::vector<ApplyRow> applies;
-			std::vector<UpdateRow> updates;
-			std::uint64_t rendersDropped = 0, appliesDropped = 0, updatesDropped = 0;
+			Tables tables;
 		};
 
 		TraceState& Tracing()
@@ -271,7 +239,7 @@ namespace CameraLatency::LateLook
 		}
 
 		template <class Row>
-		void Record(const Row& a_row, std::vector<Row> TraceState::* a_rows, std::uint64_t TraceState::* a_dropped)
+		void Record(const Row& a_row)
 		{
 			auto& trace = Tracing();
 			if (!trace.on.load(std::memory_order_acquire))
@@ -279,30 +247,14 @@ namespace CameraLatency::LateLook
 			std::scoped_lock lock(trace.mutex);
 			if (!trace.on.load(std::memory_order_relaxed))
 				return;
-			auto& rows = trace.*a_rows;
+			auto& [rows, dropped] = std::get<Table<Row>>(trace.tables);
 			if (rows.size() >= kMaxTraceRows) {
-				++(trace.*a_dropped);
+				++dropped;
 				return;
 			}
 			rows.push_back(a_row);
 			rows.back().ms = Util::TicksToMs(Util::ClockTicks() - trace.start);
 		}
-
-		void Record(const RenderRow& a_row) { Record(a_row, &TraceState::renders, &TraceState::rendersDropped); }
-		void Record(const ApplyRow& a_row) { Record(a_row, &TraceState::applies, &TraceState::appliesDropped); }
-		void Record(const UpdateRow& a_row) { Record(a_row, &TraceState::updates, &TraceState::updatesDropped); }
-
-		struct SettingRefs
-		{
-			RE::Setting* sensitivity = nullptr;
-			RE::Setting* xScale = nullptr;
-			RE::Setting* yScale = nullptr;
-			RE::Setting* horseMult = nullptr;
-			RE::Setting* invertY = nullptr;
-			RE::Setting* lookingSpeed = nullptr;
-			RE::Setting* defaultFov = nullptr;
-			RE::Setting* freeRotationSpeed = nullptr;
-		};
 
 		RE::Setting* FindSetting(std::string_view a_name)
 		{
@@ -315,14 +267,6 @@ namespace CameraLatency::LateLook
 			return nullptr;
 		}
 
-		const SettingRefs& Settings()
-		{
-			static const SettingRefs refs{ FindSetting("fMouseHeadingSensitivity:Controls"), FindSetting("fMouseHeadingXScale:Controls"),
-				FindSetting("fMouseHeadingYScale:Controls"), FindSetting("fHorseHeadingMovementMult:Controls"), FindSetting("bInvertYValues:Controls"),
-				FindSetting("fLookingSpeed:Camera"), FindSetting("fDefaultWorldFOV:Display"), FindSetting("fFreeRotationSpeed:Camera") };
-			return refs;
-		}
-
 		float PollDelta()
 		{
 			// The Poll controls job's frame delta (SE 523661, AE 410200): the one PlayerControls divides mouse x by.
@@ -330,7 +274,7 @@ namespace CameraLatency::LateLook
 			return std::max(*delta, 1e-4f);
 		}
 
-		/** @brief Radians of heading and elevation a count of x and y, as the game turned a mouse's look vector. */
+		/** @brief Radians of heading and elevation a count of x and y, by the game's own formulas. */
 		void Gains(const LookGains& a_gains, float& a_yawPerCount, float& a_pitchPerCount)
 		{
 			const float horse = a_gains.mounted ? a_gains.horseMult : 1.0f;
@@ -342,16 +286,15 @@ namespace CameraLatency::LateLook
 			a_pitchPerCount = -(a_gains.invertY ? -1.0f : 1.0f) * a_gains.sensitivity * a_gains.yScale * horse * a_gains.lookingSpeed * fov;
 		}
 
-		/** @brief What look input turns now: the camera, its state and the actor it follows. */
+		/** @brief What look input turns now. */
 		struct LookTarget
 		{
 			RE::PlayerCharacter* player = nullptr;
-			RE::NiPointer<RE::Actor> actor;             // the camera's target: the player, the mount the player rides, or whom a script or the console chose
+			RE::NiPointer<RE::Actor> actor;             // the camera's target: the player, their mount, or whom a script or the console chose
 			RE::ThirdPersonState* third = nullptr;      // third person or mounted
-			std::uint8_t cameraState = kNoCameraState;  // RE::CameraState
+			std::uint8_t cameraState = kNoCameraState;
 			bool mounted = false;                       // the target is the player's mount
 
-			bool Mounted() const { return mounted; }
 			bool Free() const { return third && third->freeRotationEnabled; }
 		};
 
@@ -359,13 +302,12 @@ namespace CameraLatency::LateLook
 		LookGains ReadGains(const LookTarget& a_target)
 		{
 			auto gains = LateLook::ReadGains();
-			gains.mounted = a_target.Mounted();
+			gains.mounted = a_target.mounted;
 			if (a_target.third && (a_target.Free() || gains.mounted)) {
 				// ThirdPersonState's and HorseCameraState's HandleLookInput: the camera turns around its target.
 				gains.headingSpeed = gains.freeRotationSpeed;
 			} else {
-				// The player controls' movement agent turns the player at the current movement type's speed (rotate in place, run), also
-				// while moving: a drawn bow, an attack, a sprint and the beast forms each have their own.
+				// The movement agent turns the player at the current movement type's speed. A drawn bow, a sprint and the beast forms have their own.
 				RE::Movement::MaxSpeeds speeds{};
 				a_target.player->AsActorState()->DoGetCurrentMaxSpeeds(speeds);
 				gains.headingSpeed = speeds.speeds[RE::Movement::SPEED_DIRECTIONS::kRotations][RE::Movement::MaxSpeeds::kRun];
@@ -373,19 +315,17 @@ namespace CameraLatency::LateLook
 			return gains;
 		}
 
-		/** @brief MovementControllerNPC::movementMode's values in which the player's controls turn the player. */
+		/** @brief The MovementControllerNPC::movementMode values in which the player's controls turn the player. */
 		enum MovementMode : std::uint32_t
 		{
-			kMovedByControls = 1,           // the controls move and turn the player
-			kAnimatedTurnedByControls = 5,  // an animation moves the player, the controls turn it (bAllowRotation: most power attacks)
+			kMovedByControls = 1,
+			kAnimatedTurnedByControls = 5,  // bAllowRotation: most power attacks
 		};
 
 		/**
-		* @brief Whether the game would turn a_player's heading by look input now. Its movement controller does, and only in the modes whose
-		* agents take their rotation from the player's controls. In every other mode an animation (a stagger, a paired idle, a transformation), a
-		* package (SetPlayerAIDriven, the walk to a chair) or a plugin's direct control turns the player. The controller does not run
-		* for a body that is ragdolled, paralysed or dead. A seat has a test of its own in FirstPersonState::Update, which turns the head
-		* (sittingRotation) within the seat's limit instead. Mirrors that test. Game thread.
+		* @brief Whether the game would turn the player's heading by look input now. In other movement modes an animation, a package or a plugin
+		* turns the player, and the controller does not run for a body that is ragdolled, paralysed or dead. In a seat, first person turns
+		* the head within the seat's limit instead (the test of FirstPersonState::Update). Game thread.
 		*/
 		bool LookTurnsHeading(const RE::PlayerCharacter& a_player, bool a_firstPerson)
 		{
@@ -400,10 +340,12 @@ namespace CameraLatency::LateLook
 			return !a_firstPerson || !seated;
 		}
 
-		/**
-		* @brief Whether CS drives the camera from look input now, by the game's state alone: every reason against it goes into the
-		* returned LockWhy bits. a_target gets the camera's target. Game thread.
-		*/
+		bool InState(const RE::PlayerCamera& a_camera, RE::CameraState a_state)
+		{
+			return a_camera.IsCurrentState(a_state, a_state);
+		}
+
+		/** @brief LockWhy bits by the game's state alone. a_target gets the camera's target. Game thread. */
 		std::uint16_t GameReasons(LookTarget& a_target)
 		{
 			std::uint16_t why = 0;
@@ -421,9 +363,8 @@ namespace CameraLatency::LateLook
 				why |= kWhyNoCamera;
 			else {
 				a_target.cameraState = static_cast<std::uint8_t>(camera->currentState->id);
-				const bool first = camera->IsCurrentState(RE::CameraState::kFirstPerson, RE::CameraState::kFirstPerson);
-				const bool third = camera->IsCurrentState(RE::CameraState::kThirdPerson, RE::CameraState::kThirdPerson) ||
-				                   camera->IsCurrentState(RE::CameraState::kMount, RE::CameraState::kMount);
+				const bool first = InState(*camera, RE::CameraState::kFirstPerson);
+				const bool third = InState(*camera, RE::CameraState::kThirdPerson) || InState(*camera, RE::CameraState::kMount);
 				if (!first && !third)
 					why |= kWhyCameraState;
 				if (a_target.player->IsInKillMove())
@@ -435,14 +376,13 @@ namespace CameraLatency::LateLook
 				}
 				if (a_target.actor.get() != a_target.player) {
 					RE::NiPointer<RE::Actor> mount;
-					a_target.mounted = camera->IsCurrentState(RE::CameraState::kMount, RE::CameraState::kMount) ||
-					                   (a_target.player->GetMount(mount) && mount == a_target.actor);
-					// SetCameraTarget or the console's `tc`: the game steers that actor by the look input itself.
+					a_target.mounted = InState(*camera, RE::CameraState::kMount) || (a_target.player->GetMount(mount) && mount == a_target.actor);
+					// SetCameraTarget or the console's `tc`: the game steers that actor itself.
 					if (!a_target.mounted)
 						why |= kWhyHeadingHeld;
 				}
-				// The horse camera and free rotation, which the yaw unlock keeps on, turn around their target, whatever moves that.
-				const bool around = a_target.Mounted() || a_target.Free() || (third && YawUnlocked());
+				// These turn the camera around its target, whatever moves that.
+				const bool around = a_target.mounted || a_target.Free() || (third && YawUnlocked());
 				if ((first || third) && !around && !LookTurnsHeading(*a_target.player, first))
 					why |= kWhyHeadingHeld;
 			}
@@ -451,7 +391,7 @@ namespace CameraLatency::LateLook
 			if (!controls || !controlMap)
 				why |= kWhyNoControls;
 			else {
-				// Held Toggle POV: ThirdPersonState::Update zooms by the look input. First person has no such mode.
+				// First person has no such mode.
 				if (a_target.third && controls->data.fovSlideMode)
 					why |= kWhyZoom;
 				if (controls->GetRuntimeData().blockPlayerInput)
@@ -462,7 +402,6 @@ namespace CameraLatency::LateLook
 			return why;
 		}
 
-		/** @brief The first lock by LookLock's order among a_why's reasons. */
 		LookLock LockOf(std::uint16_t a_why)
 		{
 			if (a_why & (kWhyNotWorldFrame | kWhyPaused | kWhyNoView))
@@ -476,17 +415,14 @@ namespace CameraLatency::LateLook
 			return LookLock::None;
 		}
 
-		/**
-		* @brief The camera's angles by CS's reckoning: the target's heading and pitch, with third person's free rotation added the way
-		* ThirdPersonState::UpdateRotation adds it (yaw + freeRotation.x, pitch - freeRotation.y). Elevation is up, the negated pitch.
-		*/
+		/** @brief The camera's angles by CS's reckoning: the target's, with free rotation added as ThirdPersonState::UpdateRotation does. */
 		void TargetAngles(const LookTarget& a_target, float& a_yaw, float& a_elevation)
 		{
 			const auto& angle = a_target.actor->data.angle;
 			float heading = angle.z, pitch = angle.x;
-			if (a_target.Mounted() && a_target.third) {
-				// HorseCameraState::UpdateRotation (vtable slot 0xE): yaw is the mount's heading plus freeRotation.x whether
-				// or not free rotation is on, and pitch is freeRotation.y negated, which its HandleLookInput sets from the mount's pitch.
+			if (a_target.mounted && a_target.third) {
+				// HorseCameraState::UpdateRotation adds freeRotation.x whether or not free rotation is on. Its pitch is freeRotation.y negated,
+				// which HandleLookInput sets from the mount's pitch.
 				heading += a_target.third->freeRotation.x;
 			} else if (a_target.Free()) {
 				heading += a_target.third->freeRotation.x;
@@ -496,10 +432,7 @@ namespace CameraLatency::LateLook
 			a_elevation = -pitch;
 		}
 
-		/**
-		* @brief Gives third person's free rotation back to the game once the yaw unlock ends: off, with the camera's direction kept by turning
-		* its target there, as look input turns both again. The game turns it on itself where it wants it. Game thread.
-		*/
+		/** @brief Ends the yaw unlock: turns the target to where the camera looks, so the picture stays, and free rotation off. Game thread. */
 		void ReleaseYaw(const LookTarget& a_target)
 		{
 			auto* camera = CS_ENGINE_READ(Camera, CapturePoint, RE::PlayerCamera::GetSingleton());
@@ -517,9 +450,8 @@ namespace CameraLatency::LateLook
 		}
 
 		/**
-		* @brief Splits the capture's turn into CS's look application and the game's: the game's is the change Apply did not make since
-		* the previous capture, for heading and elevation alike. What the game added to the camera (a shake, an animation) counts too:
-		* the drawn camera keeps it, so the presentation blend spreads its changes with the rest. Game thread.
+		* @brief Splits the capture's turn into Apply's and the game's. What the game added to the camera (a shake, an animation) counts as the
+		* game's, since the drawn camera keeps it. Game thread.
 		*/
 		void SplitTurn(LookCamera& a_block, std::uint64_t a_id)
 		{
@@ -533,8 +465,8 @@ namespace CameraLatency::LateLook
 			const auto added = LookMath::Added({ a_block.cameraYaw, a_block.cameraElevation }, { a_block.baseYaw, a_block.baseElevation });
 			const float yaw = Wrap(a_block.yaw + added.yaw), elevation = a_block.elevation + added.elevation;
 			std::array<double, 2> step{};
-			bool continues = game.turnKnown && game.turnThird == a_block.thirdPerson && game.turnFree == a_block.freeRotation &&
-			                 game.turnMounted == a_block.mounted;
+			const std::array mode{ a_block.thirdPerson, a_block.freeRotation, a_block.mounted };
+			bool continues = game.turnKnown && game.turnMode == mode;
 			if (continues) {
 				// Several applies between two captures can together pass half a turn, so CS's part comes off before the wrap.
 				step[0] = Wrap(static_cast<float>(yaw - game.yaw - appliedYaw));
@@ -554,32 +486,27 @@ namespace CameraLatency::LateLook
 			a_block.gameTurn = game.gameTurn;
 			a_block.gameTurnStep = step;
 			game.turnKnown = true;
-			game.turnThird = a_block.thirdPerson;
-			game.turnFree = a_block.freeRotation;
-			game.turnMounted = a_block.mounted;
+			game.turnMode = mode;
 			game.yaw = yaw;
 			game.elevation = elevation;
 			game.turnId = a_id;
 		}
 
 		/**
-		* @brief PlayerCamera::ApplyCameraShake, which the first- and third-person states call once their rotation is built and before
-		* anything goes on top. Keeps the look angles that rotation stands for. Third person's rotation is them (the chased heading and
-		* the pitch, or the horse camera's). First person's has the animated camera node's own turn in it as well, so its angles are the
-		* parts the look gives it: the heading of the player's first-person 3D, which its last update took from the player, and the
-		* player's pitch. Main thread, in PlayerCamera::Update.
+		* @brief PlayerCamera::ApplyCameraShake, which the first- and third-person states call once their rotation is built. Keeps the look
+		* angles that rotation stands for. First person's rotation also has the animated camera node's turn in it, so its angles come from the
+		* heading of the first-person 3D, as its last update took it from the player, and the player's pitch. Main thread, in PlayerCamera::Update.
 		*/
 		struct CameraShake
 		{
 			static RE::NiQuaternion* thunk(RE::PlayerCamera* a_camera, RE::NiQuaternion* a_out, const RE::NiQuaternion* a_rotation)
 			{
 				ThreadSide::ExpectGame("Camera Latency Fix's camera base");
-				const auto is = [&](RE::CameraState a_state) { return a_camera->IsCurrentState(a_state, a_state); };
 				auto& base = Game().cameraBase;
 				// A transition between states updates both of them and draws neither's rotation.
-				if (is(RE::CameraState::kThirdPerson) || is(RE::CameraState::kMount))
+				if (InState(*a_camera, RE::CameraState::kThirdPerson) || InState(*a_camera, RE::CameraState::kMount))
 					base = LookMath::OfQuaternion(a_rotation->w, a_rotation->x, a_rotation->y, a_rotation->z);
-				else if (is(RE::CameraState::kFirstPerson)) {
+				else if (InState(*a_camera, RE::CameraState::kFirstPerson)) {
 					const auto* player = RE::PlayerCharacter::GetSingleton();
 					if (const auto* root = player ? player->Get3D(true) : nullptr) {
 						const auto& r = root->world.rotate.entry;
@@ -592,18 +519,16 @@ namespace CameraLatency::LateLook
 		};
 
 		/**
-		* @brief ThirdPersonState::SetFreeRotationMode (vtable slot 0xD): PlayerCamera::Update asks each update for free rotation only
-		* while the weapon is sheathed, and the game ends it as well while the player moves, turning the player to the camera. While the
-		* yaw unlock drives the camera, the game sees free rotation off, so it has nothing to end, and the turn and the mode are put back
-		* after it. The call always goes on, so another plugin's hook on the slot runs. True Directional Movement keeps the mode on in
-		* its own hook, so then this one isn't installed. Main thread, in PlayerCamera::Update.
+		* @brief ThirdPersonState::SetFreeRotationMode (vtable slot 0xD). The game ends free rotation when a weapon is drawn or the player moves,
+		* turning the player to the camera. While the yaw is unlocked it sees free rotation off, so it has nothing to end, and the turn and mode
+		* are put back after the call. The call always goes on, so another plugin's hook runs. Main thread, in PlayerCamera::Update.
 		*/
 		struct FreeRotationMode
 		{
 			static void thunk(RE::ThirdPersonState* a_state, bool a_weaponSheathed)
 			{
 				ThreadSide::ExpectGame("Camera Latency Fix's free rotation");
-				// PlayerCamera::Update asks this state too while another one is current (the tween menu's), or while a menu has the look.
+				// PlayerCamera::Update also asks this state while another one is current.
 				if (!Game().yawUnlocked || !a_state->freeRotationEnabled)
 					return func(a_state, a_weaponSheathed);
 				const auto turn = a_state->freeRotation;
@@ -638,7 +563,7 @@ namespace CameraLatency::LateLook
 			block.follows = block.lock == LookLock::None;
 			if (block.follows) {
 				block.thirdPerson = target.third != nullptr;
-				block.mounted = target.Mounted();
+				block.mounted = target.mounted;
 				block.freeRotation = target.Free();
 				block.yawUnlocked = block.thirdPerson && YawUnlocked();
 				block.consumed = game.applied;
@@ -646,22 +571,20 @@ namespace CameraLatency::LateLook
 				TargetAngles(target, block.yaw, block.elevation);
 				block.cameraYaw = Util::CameraAngles::Heading(view.rotation.entry);
 				block.cameraElevation = Util::CameraAngles::Elevation(view.rotation.entry);
-				// Without the base (another mod builds the camera) the camera's own angles stand for it: all of it counts as lag.
+				// No base when another mod builds the camera: then all of it counts as lag.
 				const auto base = game.cameraBase.value_or(LookMath::Angles{ block.cameraYaw, block.cameraElevation });
 				block.baseYaw = base.yaw;
 				block.baseElevation = base.elevation;
 				if (const auto* anchor = target.third ? target.third->thirdPersonCameraObj : nullptr) {
 					const auto p = Snapshot::GameCameraAccess::OrbitPivot(*anchor, target.actor.get());
 					block.pivot = { p.x, p.y, p.z };
-					const float dx = view.position.x - p.x, dy = view.position.y - p.y, dz = view.position.z - p.z;
-					block.orbit = dx * dx + dy * dy + dz * dz < 3000.0f * 3000.0f;
+					block.orbit = view.position.GetSquaredDistance(p) < 3000.0f * 3000.0f;
 				}
 			}
 			SplitTurn(block, snapshot.id);
 			a_builder.Set(block);
 		}
 
-		/** @brief The turn Turn applies to a_rotation (LookMath::TurnMatrix). */
 		RE::NiMatrix3 TurnMatrix(const RE::NiMatrix3& a_rotation, float a_yaw, float a_elevation)
 		{
 			RE::NiMatrix3 turn;
@@ -669,26 +592,20 @@ namespace CameraLatency::LateLook
 			return turn;
 		}
 
-		/** @brief Keeps a new snapshot's block for the report and records its row. Render owner. */
+		/** @brief Render owner. */
 		void NoteSnapshot(const Snapshot::FrameSnapshot& a_snapshot, const LookCamera& a_block, bool a_historyBreak)
 		{
 			auto& render = Render();
 			{
 				std::scoped_lock lock(render.statsMutex);
-				if (render.haveSeen && render.seenId == a_snapshot.id)
+				if (render.seenId == a_snapshot.id)
 					return;
 				render.seen = a_block;
 				render.seenId = a_snapshot.id;
-				render.haveSeen = true;
 			}
-			UpdateRow row;
-			row.snapshot = a_snapshot.id;
-			row.historyBreak = a_historyBreak;
-			row.block = a_block;
-			Record(row);
+			Record(UpdateRow{ .snapshot = a_snapshot.id, .historyBreak = a_historyBreak, .block = a_block });
 		}
 
-		/** @brief The counters as one log line. */
 		std::string StatsLine(const LateLookStats& a_stats)
 		{
 			return fmt::format(
@@ -704,25 +621,18 @@ namespace CameraLatency::LateLook
 
 	LookGains ReadGains()
 	{
-		const auto& refs = Settings();
+		static const std::pair<RE::Setting*, float LookGains::*> floats[] = { { FindSetting("fMouseHeadingSensitivity:Controls"), &LookGains::sensitivity },
+			{ FindSetting("fMouseHeadingXScale:Controls"), &LookGains::xScale }, { FindSetting("fMouseHeadingYScale:Controls"), &LookGains::yScale },
+			{ FindSetting("fHorseHeadingMovementMult:Controls"), &LookGains::horseMult }, { FindSetting("fLookingSpeed:Camera"), &LookGains::lookingSpeed },
+			{ FindSetting("fDefaultWorldFOV:Display"), &LookGains::defaultFov }, { FindSetting("fFreeRotationSpeed:Camera"), &LookGains::freeRotationSpeed } };
+		static const RE::Setting* invertY = FindSetting("bInvertYValues:Controls");
 		LookGains gains;
-		if (refs.sensitivity)
-			gains.sensitivity = refs.sensitivity->GetFloat();
-		if (refs.xScale)
-			gains.xScale = refs.xScale->GetFloat();
-		if (refs.yScale)
-			gains.yScale = refs.yScale->GetFloat();
-		if (refs.horseMult)
-			gains.horseMult = refs.horseMult->GetFloat();
-		if (refs.invertY)
-			gains.invertY = refs.invertY->GetBool();
-		if (refs.lookingSpeed)
-			gains.lookingSpeed = refs.lookingSpeed->GetFloat();
-		if (refs.defaultFov)
-			gains.defaultFov = refs.defaultFov->GetFloat();
-		if (refs.freeRotationSpeed)
-			gains.freeRotationSpeed = refs.freeRotationSpeed->GetFloat();
-		// The FOV with the camera node's offset, as PlayerCamera::ApplyPitchInput reads it. PlayerCamera::worldFOV leaves out an animated zoom.
+		for (const auto& [setting, gain] : floats)
+			if (setting)
+				gains.*gain = setting->GetFloat();
+		if (invertY)
+			gains.invertY = invertY->GetBool();
+		// PlayerCamera::worldFOV leaves out an animated zoom.
 		gains.fov = Util::GetGameWorldFOVDegrees();
 		const auto* player = RE::PlayerCharacter::GetSingleton();
 		gains.mounted = player && player->IsOnMount();
@@ -778,32 +688,30 @@ namespace CameraLatency::LateLook
 		row.why = GameReasons(target);
 		row.cameraState = target.cameraState;
 		const bool lateLook = globals::features::cameraLatencyFix.lateLook.Adopted();
-		// Another actor as the camera's target (SetCameraTarget, the console's `tc`): with free rotation left on, the look input would circle
-		// the camera and not turn that actor. The target isn't turned to the camera: the direction was the player's.
+		// Another actor is the camera's target: free rotation would circle the camera and not turn that actor. The target isn't turned to the
+		// camera, whose direction was the player's.
 		if (game.yawUnlocked && target.third && target.actor && target.actor.get() != target.player && !target.mounted) {
 			game.yawUnlocked = false;
 			target.third->freeRotation = {};
 			target.third->freeRotationEnabled = false;
 		}
-		// After the menu that changed an option closed, when the camera is the game's to turn again.
+		// Only when the camera is the game's to turn again.
 		if (game.yawUnlocked && !row.why && !(lateLook && YawUnlocked())) {
 			game.yawUnlocked = false;
 			ReleaseYaw(target);
 		}
 		if (!lateLook || row.why) {
-			// The game applies its look vector itself, as it always did.
 			game.leftToGame.fetch_add(1, std::memory_order_relaxed);
 			Record(row);
 			return;
 		}
-		// From here the camera follows CS: no one else turns it by this poll's look vector.
+		// From here no one else may turn the camera by this poll's look vector.
 		RE::PlayerControls::GetSingleton()->data.lookInputVec = {};
 		auto* third = target.third;
-		const bool mounted = target.Mounted();
-		// The horse camera keeps its own yaw offset (HandleLookInput below), so the unlock has nothing to free there.
+		const bool mounted = target.mounted;
+		// The horse camera keeps its own yaw offset, so there is nothing to free.
 		if (third && !mounted && YawUnlocked()) {
 			third->freeRotationEnabled = true;  // kept on by FreeRotationMode
-			// True Directional Movement keeps it on by itself, so then it is not CS's to turn off.
 			game.yawUnlocked = !TrueDirectionalMovementLoaded();
 		}
 		const auto gains = ReadGains(target);
@@ -811,7 +719,6 @@ namespace CameraLatency::LateLook
 			auto& diagnostics = GameDiagnostics();
 			std::scoped_lock lock(diagnostics.mutex);
 			diagnostics.gains = gains;
-			diagnostics.haveGains = true;
 		}
 		float yawPerCount = 0.0f, pitchPerCount = 0.0f;
 		Gains(gains, yawPerCount, pitchPerCount);
@@ -825,24 +732,20 @@ namespace CameraLatency::LateLook
 		TargetAngles(target, yawBefore, elevationBefore);
 		auto* actor = target.actor.get();
 		if (row.yawAsked != 0.0f) {
-			// Free rotation turns the camera around its target (ThirdPersonState::HandleLookInput's free rotation), else the target turns.
-			// The horse camera's HandleLookInput (slot 0xF) always turns freeRotation.x: the mouse turns the camera around the mount,
-			// not the mount.
+			// The horse camera's HandleLookInput (slot 0xF) always turns the camera around the mount, not the mount.
 			if (row.free || (mounted && third))
 				third->freeRotation.x += row.yawAsked;
 			else
 				actor->SetHeading(actor->data.angle.z + row.yawAsked);
 		}
 		if (row.elevationAsked != 0.0f) {
-			// The horse camera's HandleLookInput sets freeRotation.y from the mount's pitch at each call, so a rider's pitch goes to the
-			// mount (below) even with free rotation on.
+			// The horse camera's HandleLookInput sets freeRotation.y from the mount's pitch, so a rider's pitch goes to the mount.
 			if (row.free && !mounted) {
-				// HandleLookInput's limit: the camera's pitch (the target's less freeRotation.y) stays within 90 degrees.
+				// HandleLookInput's limit: the camera's pitch, the target's less freeRotation.y, stays within 90 degrees.
 				const float pitch = actor->data.angle.x;
 				third->freeRotation.y = std::clamp(third->freeRotation.y + row.elevationAsked, pitch - kPi * 0.5f, pitch + kPi * 0.5f);
 			} else {
-				// PlayerCamera::ApplyPitchInput: the target's pitch within its limits (Actor::SetLooking clamps); a rider looks where the
-				// mount does.
+				// As PlayerCamera::ApplyPitchInput. SetLooking clamps, and a rider looks where the mount does.
 				actor->SetLooking(actor->data.angle.x - row.elevationAsked);
 				if (mounted)
 					target.player->SetLooking(actor->data.angle.x);
@@ -873,12 +776,11 @@ namespace CameraLatency::LateLook
 		}
 		const auto* controls = RE::PlayerControls::GetSingleton();
 		if (mouse || !stick || !controls) {
-			// No stick look this poll: the render side stops turning by the pad until a poll applies some.
 			InputTap::ConsumePad({}, PollDelta());
 			return;
 		}
-		// The stick's look vector is a rate the agent integrates over the update, like mouse x over the poll's delta: the counts that
-		// would turn as far are x * delta / (sensitivity * x scale). Mouse y is counts * sensitivity * y scale, signed by the invert setting.
+		// The stick's look vector is a rate integrated over the update, like mouse x over the poll's delta. So the inverse of LookHandler's
+		// scaling (ApplyTestLook) gives the counts that turn as far.
 		const auto gains = ReadGains();
 		const float horse = gains.mounted ? gains.horseMult : 1.0f;
 		const auto& look = controls->data.lookInputVec;
@@ -894,16 +796,13 @@ namespace CameraLatency::LateLook
 		bool menu = true;
 		if (!a_uiTook) {
 			const auto owners = ReadOwners();
-			// PlayerControls::ProcessEvent clears the look vector at every dispatch, and LookHandler sets it from a mouse move or the right
-			// stick only when the game takes look input (PlayerControls::CanProcessInput: nothing pauses the game, and the input context
-			// maps the event to Look). So a look vector means the camera got this poll's input, whichever device it came from.
+			// PlayerControls clears the look vector at every dispatch, and LookHandler sets it only when the game takes look input. So a look
+			// vector means the camera got this poll's input, from whichever device.
 			const auto* controls = RE::PlayerControls::GetSingleton();
 			if (controls && (controls->data.lookInputVec.x != 0.0f || controls->data.lookInputVec.y != 0.0f)) {
 				menu = false;
 				g_cameraOwners = owners;
 			} else if (!InputTap::LastReadMoved()) {
-				// No look and no counts to judge by: the camera keeps the input while the menus and input contexts are the ones it last
-				// had it under. Any change gives it to a menu until a poll shows the game taking look input.
 				menu = !owners.valid || owners != g_cameraOwners;
 			}
 		}
@@ -924,8 +823,7 @@ namespace CameraLatency::LateLook
 		auto* controls = RE::PlayerControls::GetSingleton();
 		if (!controls)
 			return;
-		// PlayerControls::ProcessEvent cleared the look vector and set it from this poll's events. LookHandler sets (dx, -dy); the scaling
-		// inverts y when asked, then multiplies x by sensitivity * x scale over the frame delta and y by sensitivity * y scale.
+		// LookHandler sets (dx, -dy); PlayerControls::ProcessEvent then scales it like this.
 		const auto gains = ReadGains();
 		const float horse = gains.mounted ? gains.horseMult : 1.0f;
 		controls->data.lookInputVec.x += static_cast<float>(a_x) * gains.sensitivity * gains.xScale * horse / PollDelta();
@@ -952,51 +850,34 @@ namespace CameraLatency::LateLook
 		row.snapshot = a_snapshot.id;
 		row.historyBreak = a_historyBreak;
 		row.menuOwns = MenuOwnsLook();
-		// Every way out but a correction: counted (a_counter, under the lock) and recorded for the capture.
-		const auto leave = [&](Outcome a_outcome, std::uint64_t LateLookStats::* a_counter) {
+		// Every way out but a correction.
+		const auto leave = [&](Outcome a_outcome, std::uint64_t& a_counter) {
 			row.outcome = a_outcome;
-			if (a_counter) {
+			{
 				std::scoped_lock lock(render.statsMutex);
-				++(render.stats.*a_counter);
+				++a_counter;
 			}
 			Record(row);
 			return false;
 		};
 		if (!block)
-			return leave(Outcome::NoBlock, &LateLookStats::noBlock);
-		row.lock = block->lock;
-		row.why = block->lockWhy;
-		row.cameraState = block->cameraState;
-		row.third = block->thirdPerson;
-		row.free = block->freeRotation;
-		row.mounted = block->mounted;
-		row.consumed = block->consumed;
-		row.yawPerCount = block->yawPerCount;
-		row.pitchPerCount = block->pitchPerCount;
+			return leave(Outcome::NoBlock, render.stats.noBlock);
+		row.block = *block;
 		NoteSnapshot(a_snapshot, *block, a_historyBreak);
-		// The block can be older than the frame: a frame no game update stands for keeps the last one. The frame's own menu state locks
-		// it too.
+		// The block can be older than the frame, so the frame's own menu state locks it too.
 		LookLock lockNow = block->lock;
 		if (lockNow == LookLock::None && (a_snapshot.kind != Snapshot::FrameKind::World || a_snapshot.menus.paused))
 			lockNow = LookLock::NotWorld;
 		row.lockNow = lockNow;
-		if (lockNow != LookLock::None) {
-			{
-				std::scoped_lock lock(render.statsMutex);
-				++render.stats.locked[static_cast<std::size_t>(lockNow)];
-			}
-			return leave(Outcome::Locked, nullptr);
-		}
+		if (lockNow != LookLock::None)
+			return leave(Outcome::Locked, render.stats.locked[static_cast<std::size_t>(lockNow)]);
 		if (!a_view.valid)
-			return leave(Outcome::NoView, &LateLookStats::noView);
+			return leave(Outcome::NoView, render.stats.noView);
 		if (a_historyBreak)
-			return leave(Outcome::HistoryReset, &LateLookStats::historyResets);
-		// While a menu or CS's UI owns the mouse, only the counts the game's polls took before it did turn the camera: the next Apply
-		// applies them. Counts read since never reach the camera.
+			return leave(Outcome::HistoryReset, render.stats.historyResets);
+		// While a menu or CS's UI owns the mouse, only the counts taken before it did turn the camera.
 		const auto totals = row.menuOwns ? InputTap::Consumed() : InputTap::Read();
 		row.totals = totals;
-		// The snapshot camera can be built from angles behind CS's (first person follows the 3D root an update late, third person
-		// chases the heading): the drawn camera turns by that lag, then on by the counts read since the capture.
 		const LookMath::Angles input{ static_cast<float>(totals.x - block->consumed.x) * block->yawPerCount,
 			static_cast<float>(totals.y - block->consumed.y) * block->pitchPerCount };
 		const float placed = Util::CameraAngles::Elevation(a_view.rotation.entry) - block->cameraElevation;
@@ -1016,11 +897,11 @@ namespace CameraLatency::LateLook
 			stats.meanLagDeg = render.lagSum / static_cast<double>(++render.lagRenders);
 		}
 		if (std::abs(yaw) < 1e-6f && std::abs(elevation) < 1e-6f)
-			return leave(Outcome::NoInput, &LateLookStats::noInput);
+			return leave(Outcome::NoInput, render.stats.noInput);
 
 		const auto& r = a_view.rotation.entry;
 		if (r[0][2] * r[0][2] + r[1][2] * r[1][2] + r[2][2] * r[2][2] < 1e-12f)
-			return leave(Outcome::Degenerate, &LateLookStats::degenerate);
+			return leave(Outcome::Degenerate, render.stats.degenerate);
 		const auto turn = TurnMatrix(a_view.rotation, yaw, elevation);
 		a_out = a_view;
 		a_out.rotation = turn * a_view.rotation;
@@ -1080,13 +961,10 @@ namespace CameraLatency::LateLook
 	{
 		auto& trace = Tracing();
 		std::scoped_lock lock(trace.mutex);
-		trace.renders.clear();
-		trace.applies.clear();
-		trace.updates.clear();
-		trace.renders.reserve(4096);
-		trace.applies.reserve(1024);
-		trace.updates.reserve(1024);
-		trace.rendersDropped = trace.appliesDropped = trace.updatesDropped = 0;
+		trace.tables = Tables{};
+		std::get<Table<RenderRow>>(trace.tables).rows.reserve(4096);
+		std::get<Table<ApplyRow>>(trace.tables).rows.reserve(1024);
+		std::get<Table<UpdateRow>>(trace.tables).rows.reserve(1024);
 		trace.start = Util::ClockTicks();
 		trace.on.store(true, std::memory_order_release);
 	}
@@ -1096,41 +974,37 @@ namespace CameraLatency::LateLook
 	Trace EndTrace()
 	{
 		auto& trace = Tracing();
-		std::vector<RenderRow> renders;
-		std::vector<ApplyRow> applies;
-		std::vector<UpdateRow> updates;
-		Trace out;
+		Tables tables;
 		{
 			std::scoped_lock lock(trace.mutex);
 			trace.on.store(false, std::memory_order_release);
-			renders.swap(trace.renders);
-			applies.swap(trace.applies);
-			updates.swap(trace.updates);
-			out.rendersDropped = trace.rendersDropped;
-			out.appliesDropped = trace.appliesDropped;
-			out.updatesDropped = trace.updatesDropped;
+			tables = std::exchange(trace.tables, Tables{});
 		}
+		const auto& [renders, applies, updates] = tables;
+		Trace out{ .rendersDropped = renders.dropped, .appliesDropped = applies.dropped, .updatesDropped = updates.dropped };
 		const auto deg = [](double a_radians) { return a_radians * kDegrees; };
 		out.renders =
 			"ms,snapshot,history_break,outcome,lock,lock_now,why,camera_state,third,free,mounted,menu_owns,consumed_x,consumed_y,totals_x,totals_y,"
 			"pending_x,pending_y,yaw_per_count,pitch_per_count,lag_yaw_deg,lag_pitch_deg,yaw_deg,pitch_deg,pitch_at_limit\n";
-		for (const auto& r : renders)
+		for (const auto& r : renders.rows) {
+			const auto& b = r.block;
 			out.renders += fmt::format(
 				"{:.3f},{},{:d},{},{},{},{},{},{:d},{:d},{:d},{:d},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.2f},{:.8f},{:.8f},{:.4f},{:.4f},{:.4f},{:.4f},{:d}\n",
-				r.ms, r.snapshot, r.historyBreak, OutcomeName(r.outcome), LockName(r.lock), LockName(r.lockNow), WhyNames(r.why), CameraStateName(r.cameraState),
-				r.third, r.free, r.mounted, r.menuOwns, r.consumed.x, r.consumed.y, r.totals.x, r.totals.y, r.totals.x - r.consumed.x, r.totals.y - r.consumed.y,
-				r.yawPerCount, r.pitchPerCount, deg(r.lagYaw), deg(r.lagElevation), deg(r.yaw), deg(r.elevation), r.pitchAtLimit);
+				r.ms, r.snapshot, r.historyBreak, OutcomeName(r.outcome), LockName(b.lock), LockName(r.lockNow), WhyNames(b.lockWhy), CameraStateName(b.cameraState),
+				b.thirdPerson, b.freeRotation, b.mounted, r.menuOwns, b.consumed.x, b.consumed.y, r.totals.x, r.totals.y, r.totals.x - b.consumed.x, r.totals.y - b.consumed.y,
+				b.yawPerCount, b.pitchPerCount, deg(r.lagYaw), deg(r.lagElevation), deg(r.yaw), deg(r.elevation), r.pitchAtLimit);
+		}
 		out.applies =
 			"ms,turned,why,camera_state,third,free,unlocked,mounted,counts_x,counts_y,yaw_asked_deg,pitch_asked_deg,yaw_deg,pitch_deg,yaw_after_deg,"
 			"pitch_after_deg\n";
-		for (const auto& a : applies)
+		for (const auto& a : applies.rows)
 			out.applies += fmt::format("{:.3f},{:d},{},{},{:d},{:d},{:d},{:d},{:.2f},{:.2f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f}\n", a.ms, a.turned,
 				WhyNames(a.why), CameraStateName(a.cameraState), a.third, a.free, a.unlocked, a.mounted, a.counts.x, a.counts.y, deg(a.yawAsked),
 				deg(a.elevationAsked), deg(a.yaw), deg(a.elevation), deg(a.yawAfter), deg(a.elevationAfter));
 		out.updates =
 			"ms,snapshot,history_break,lock,why,camera_state,follows,third,free,unlocked,mounted,orbit,consumed_x,consumed_y,yaw_deg,pitch_deg,"
 			"camera_yaw_deg,camera_pitch_deg,base_yaw_deg,base_pitch_deg,yaw_per_count,pitch_per_count,game_turn_run,game_turn_step_yaw_deg,game_turn_step_pitch_deg\n";
-		for (const auto& u : updates) {
+		for (const auto& u : updates.rows) {
 			const auto& b = u.block;
 			out.updates += fmt::format("{:.3f},{},{:d},{},{},{},{:d},{:d},{:d},{:d},{:d},{:d},{:.2f},{:.2f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.8f},{:.8f},{},{:.4f},{:.4f}\n",
 				u.ms, u.snapshot, u.historyBreak, LockName(b.lock), WhyNames(b.lockWhy), CameraStateName(b.cameraState), b.follows, b.thirdPerson, b.freeRotation,
@@ -1187,10 +1061,10 @@ namespace CameraLatency::LateLook
 		{
 			auto& diagnostics = GameDiagnostics();
 			std::scoped_lock lock(diagnostics.mutex);
-			if (!diagnostics.haveGains)
+			if (!diagnostics.gains)
 				line("none: CS has not turned the camera yet");
 			else {
-				const auto& g = diagnostics.gains;
+				const auto& g = *diagnostics.gains;
 				float yawPerCount = 0.0f, pitchPerCount = 0.0f;
 				Gains(g, yawPerCount, pitchPerCount);
 				line(fmt::format(
@@ -1204,19 +1078,17 @@ namespace CameraLatency::LateLook
 		{
 			auto& render = Render();
 			LookCamera b;
-			std::uint64_t seenId = 0;
-			bool haveSeen = false;
+			std::optional<std::uint64_t> seenId;
 			{
 				std::scoped_lock lock(render.statsMutex);
 				b = render.seen;
 				seenId = render.seenId;
-				haveSeen = render.haveSeen;
 			}
-			if (!haveSeen)
+			if (!seenId)
 				line("none: no render has read a look block yet");
 			else {
 				line(fmt::format("snapshot {}: lock {} (reasons {}), camera state {}, follows {}, third person {}, free rotation {}, yaw unlocked {}, mounted {}, orbit {}",
-					seenId, LockName(b.lock), WhyNames(b.lockWhy), CameraStateName(b.cameraState), b.follows, b.thirdPerson, b.freeRotation, b.yawUnlocked,
+					*seenId, LockName(b.lock), WhyNames(b.lockWhy), CameraStateName(b.cameraState), b.follows, b.thirdPerson, b.freeRotation, b.yawUnlocked,
 					b.mounted, b.orbit));
 				line(fmt::format(
 					"applied through ({:.1f}, {:.1f}); CS's angles yaw {:.3f} deg, elevation {:.3f} deg; snapshot camera yaw {:.3f} deg, elevation {:.3f} deg, built from yaw {:.3f} deg, elevation {:.3f} deg; "

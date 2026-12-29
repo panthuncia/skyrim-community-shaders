@@ -1,4 +1,4 @@
-// Culls this frame's draw inputs and writes their indirect draw sequences (DrawSequence, Records.h).
+// Culls the frame's draw inputs and writes their indirect draw sequences (DrawSequence, Records.h).
 
 #include "Common/DCLFPlacement.hlsli"
 #include "Common/DeviceRef.hlsli"
@@ -20,8 +20,7 @@ cbuffer BuildDrawsConstants : register(b0)
 	uint LatchIndex;          // ByteAddressBuffer: the latch block
 	uint PushSequencesIndex;  // RWByteAddressBuffer: DrawSequence[]. ShadowViews: the views' table (StructuredBuffer<ShadowBuildView>)
 	uint PushCountIndex;      // RWByteAddressBuffer: uint (zeroed before the dispatch). ShadowViews: the views' table's rows
-	// For an input's y: the material row in the low bits, the pipeline row from kRowPipelineShift. 0 for shadow views.
-	uint MaterialRowStride;
+	uint MaterialRowStride;  // 0 for shadow views
 	// Bits 4-7: the pass's culling phase. The other CullFlags come from the latch.
 	uint PhaseBits;
 	// One uint per object, written by the depth phases. The colour segment reads it, so colour draws exactly what depth drew.
@@ -44,17 +43,13 @@ cbuffer BuildDrawsConstants : register(b0)
 	uint PushBucketCountsIndex;
 	// Shadow views and depth: each geometry slot's first index in the index pool, ~0 without one.
 	uint PoolFirstsIndex;
-	// Main query preparation: each root's program. ViewFaces: the set's face count.
-	uint RootProgramsIndex;
-	// Main depth phases: the pose groups the posed foliage vertices have room for.
-	uint FoliagePoseGroups;
-	// Colour segment: a count word per plain bucket. 0 elsewhere.
-	uint PlainCountsIndex;
+	uint RootProgramsIndex;  // Main query preparation: each root's program. ViewFaces: the set's face count
+	uint FoliagePoseGroups;  // Main depth phases: the pose groups the posed foliage vertices have room for
+	uint PlainCountsIndex;   // Colour segment: a count word per plain bucket. 0 elsewhere
 	uint MemberQueriesIndex;  // ViewFaces: each face's bucket count words, the stride of its face-major counts. Main: the foliage numbers
 	uint MemberResultsIndex;
 	uint MemberClaimsIndex;  // Main: the foliage records
-	// Depth phases: phase 1 appends its OccludedRetest inputs here and grows phase 2's dispatch by a group per 64. At 0 phase 2 runs over
-	// every input.
+	// Depth phases: phase 1's OccludedRetest inputs, and phase 2's dispatch over them. At 0 phase 2 runs over every input.
 	uint RetestsIndex;
 	uint RetestDispatchIndex;
 }
@@ -66,7 +61,7 @@ cbuffer BuildDrawsConstants : register(b0)
 #define MainFoliageNumbersIndex MemberQueriesIndex
 #define MainFoliageRecordsIndex MemberClaimsIndex
 
-// The view being built: from the push constants, or under ShadowViews from each view's row in turn.
+// The view being built: from the push constants, or from ShadowViews' row.
 static uint SequencesIndex;
 static uint CountIndex;
 static uint LatchOffset;
@@ -77,7 +72,7 @@ static uint PyramidCameraOffset;
 // A shadow view's shared caster rows, and each object's first row in them. 0 elsewhere.
 static uint CasterRowsIndex;
 static uint CasterFirstsIndex;
-// The main view's foliage drawn as IDs (FoliageVisibility.hlsli): the draws' records, and per object its first draw's number. 0 elsewhere.
+// The main view's foliage drawn as IDs (FoliageVisibility.hlsli). 0 elsewhere.
 static uint FoliageRecordsIndex;
 static uint FoliageNumbersIndex;
 
@@ -104,7 +99,6 @@ FadeNodeState SeedState(uint a_root, FadeRootStatic a_row)
 	return state;
 }
 
-// The seed while FadeStateCS has not written this generation's state.
 FadeNodeState RootState(uint a_root, FadeRootStatic a_row)
 {
 	if (FadeStatesIndex != 0) {
@@ -139,7 +133,6 @@ bool RootDecides(uint a_root, out bool a_hidden)
 	return a_hidden;
 }
 
-// ~0u means no root.
 bool RootFading(uint a_root)
 {
 	if (a_root == 0xFFFFFFFFu)
@@ -155,16 +148,12 @@ bool RootFading(uint a_root)
 uint LodLevel(uint a_root, bool a_main, out bool a_copy)
 {
 	a_copy = false;
-	// One compare for every null guard: AMD's compiler for RDNA2 can fold a value to 0 past an early exit on an || of == 0 tests.
-	// ~a_root is zero only for the no-root sentinel.
+	// ~a_root is zero only for the no-root sentinel. One compare for all three (docs/development/shader-rules.md).
 	if (min(~a_root, min(FadeRootsIndex, FadeStatesIndex)) == 0u)
 		return 3;
 	StructuredBuffer<FadeRootStatic> fadeRoots = ResourceDescriptorHeap[FadeRootsIndex];
 	const FadeRootStatic row = fadeRoots[a_root];
-	StructuredBuffer<FadeNodeState> fadeStates = ResourceDescriptorHeap[FadeStatesIndex];
-	FadeNodeState state = fadeStates[a_root];
-	if (state.Generation != row.Generation)
-		state = SeedState(a_root, row);
+	const FadeNodeState state = RootState(a_root, row);
 	const uint level = min(state.Levels & 0xFu, 3u);
 	a_copy = a_main && ((state.Levels >> 8) & 0x70u) != 0x20u && level < 3 && int(state.Blend * 31.0) > 0;
 	return level;
@@ -184,11 +173,10 @@ bool FadedOutOfOcclusion(uint a_root)
 	return !(state.CurrentFade > 0.0) || row.FadeAmount == 0.0;
 }
 
-// From the latch, whose first three words are this dispatch's indirect arguments.
+// From the latch.
 static uint DrawCount;
 // Bits 0-3 mode (0 off, 1 frustum, 2 frustum then HZB), 4-7 phase, 9 NoNearPlane.
 static uint CullFlags;
-// A sun view drops shadow inputs whose sun caster exclusion meets it. 0 elsewhere.
 static uint ViewExcludedFeatureBits;
 // A word without the current stamp counts as visible to the colour segment: a needless draw fails its EQUAL test, while a stale "hidden"
 // would leave an object with depth and nothing to shade it.
@@ -256,16 +244,13 @@ static const uint kObjectBoundRow = 6;     // Mirrors offsetof(BindlessPlacement
 static const uint kObjectSunEntryRow = 7;  // Mirrors offsetof(BindlessPlacement, sunEntry) / 16
 static const uint kObjectFadeNodeRow = 8;  // Mirrors offsetof(BindlessPlacement, lodFadeNode) / 16
 static const uint kPixelObjectRowBytes = 48;  // Mirrors kPixelObjectRowBytes
-// The frame's 160-byte placement rows.
 static uint PlacementsIndex;
-// The installed publication's payload.
 static uint InputsBuffer;
 static uint GeometriesBuffer;
 static uint MaterialRowsLo;
 static uint MaterialRowsHi;
 static uint PipelineRowsLo;
 static uint PipelineRowsHi;
-// For reading the material rows' headers.
 static uint2 MaterialRowsRef;
 float4 ObjectRow(uint a_object, uint a_row)
 {
@@ -346,7 +331,6 @@ void LoadViewLatch()
 	MaterialRowsRef = latch.Load2(LatchOffset + kLatchMaterialRowsRef);
 }
 
-// From the push constants.
 void LoadLatch()
 {
 	SequencesIndex = PushSequencesIndex;
@@ -357,6 +341,21 @@ void LoadLatch()
 	CasterRowsIndex = 0;
 	CasterFirstsIndex = 0;
 	LoadViewLatch();
+}
+
+// Whether the bound meets every active plane of two sets of six. a_masks holds each set's active planes.
+bool InsidePlaneSets(ByteAddressBuffer a_latch, uint2 a_masks, uint a_planes, float3 a_centre, float a_radius)
+{
+	bool inside = true;
+	[loop] for (uint p = 0; p < 12 && inside; ++p)
+	{
+		const uint mask = p < 6 ? a_masks.x : a_masks.y;
+		if ((mask & (1u << (p % 6))) == 0)
+			continue;
+		const float4 plane = asfloat(a_latch.Load4(a_planes + p * 16));
+		inside = dot(plane.xyz, a_centre) - plane.w >= -a_radius;
+	}
+	return inside;
 }
 
 // Light Limit Fix's shadow mask, as the main pass selects it: lights whose sphere and planes contain the bound, less those that skip
@@ -378,15 +377,7 @@ uint LocalShadowMask(float3 a_centre, float a_radius, bool a_landscape, uint a_o
 		const float reach = sphere.w + a_radius;
 		if (dot(offset, offset) > reach * reach)
 			continue;
-		bool inside = true;
-		[loop] for (uint p = 0; p < 12 && inside; ++p)
-		{
-			const uint planeMask = p < 6 ? head.x : head.y;
-			if ((planeMask & (1u << (p % 6))) == 0)
-				continue;
-			const float4 plane = asfloat(latch.Load4(record + 32 + p * 16));
-			inside = dot(plane.xyz, a_centre) - plane.w >= -a_radius;
-		}
+		bool inside = InsidePlaneSets(latch, head.xy, record + 32, a_centre, a_radius);
 		const uint portalContext = latch.Load(record + 224);
 		if (inside && portalContext != 0 && StrictGateRejects(StrictGatesIndex, LightContextsIndex, ObjectGatesIndex, portalContext - 1, a_object, a_centre, a_radius))
 			inside = false;
@@ -396,7 +387,7 @@ uint LocalShadowMask(float3 a_centre, float a_radius, bool a_landscape, uint a_o
 	return mask;
 }
 
-// SunAccumulation's sphere test, as the engine's cascade culls.
+// SunAccumulation's sphere test.
 bool InSunCascades(float3 a_centre, float a_radius)
 {
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
@@ -404,17 +395,7 @@ bool InSunCascades(float3 a_centre, float a_radius)
 	[loop] for (uint c = 0; c < cascades; ++c)
 	{
 		const uint record = SunCascadeOffset + kSunRegionHeader + c * kSunCascadeBytes;
-		const uint2 masks = latch.Load2(record);
-		bool inside = true;
-		[loop] for (uint p = 0; p < 12 && inside; ++p)
-		{
-			const uint mask = p < 6 ? masks.x : masks.y;
-			if ((mask & (1u << (p % 6))) == 0)
-				continue;
-			const float4 plane = asfloat(latch.Load4(record + 16 + p * 16));
-			inside = dot(plane.xyz, a_centre) - plane.w >= -a_radius;
-		}
-		if (inside)
+		if (InsidePlaneSets(latch, latch.Load2(record), record + 16, a_centre, a_radius))
 			return true;
 	}
 	return false;
@@ -447,7 +428,6 @@ bool OutsideSunEntry(float4 a_entry)
 	return true;
 }
 
-// Drops the draw rather than execute an index outside the set. The CPU never lets an input reach it.
 static const uint kNoPipeline = 0xFFFFFFFFu;  // Mirrors SceneRenderer::kNoPipeline
 uint DrawPipeline(uint a_input)
 {
@@ -481,21 +461,8 @@ static const uint kVisibilityStampShift = 4;   // Mirrors kVisibilityStampShift
 static const uint kDeferredFrustum = kVisibilityRejectedFinal;    // Mirrors kDeferredFrustum
 static const uint kDeferredOccluded = kVisibilityOccludedRetest;  // Mirrors kDeferredOccluded: the HZB. Final: no phase 2 runs over deferred inputs
 static const uint kDeferredUndrawable = kVisibilityUnpublished;   // Mirrors kDeferredUndrawable: the input has no drawable key
-// A clamped shadow view pancakes casters in front of its near plane onto it, so keep them.
-bool NoNearPlane() { return (CullFlags & kCullNoNearPlane) != 0; }
-// The volumetric lighting copy of a cascade: no object casts into it alone.
-bool NoCasters() { return (CullFlags & kCullNoCasters) != 0; }
-// An input whose entry is outside the full-frustum processes is not a caster.
-bool SunEntry() { return (CullFlags & kCullSunEntry) != 0; }
 // The world map hides the world: 1 where kObjectMapHidden drops an input.
 uint MapHides() { return (CullFlags >> kCullMapHidesShift) & 1; }
-// Skylighting's occlusion map draws nothing with a bound radius of 32 or less.
-bool MinRadius() { return (CullFlags & kCullMinRadius) != 0; }
-bool FadeOnVisible() { return (CullFlags & kCullFadeOnVisible) != 0; }
-bool MinTexels() { return (CullFlags & kCullMinTexels) != 0; }
-// A point light hemisphere is culled by the light's sphere and equatorial plane, as BSParabolicCullingProcess does. Front takes
-// ViewCullParabolicMask's codes 1 and 3, back takes 2 and 3.
-bool Parabolic() { return (CullFlags & kCullParabolic) != 0; }
 // A LOD cross-fade copy: the pixel stage uses the cross-fade factor as alpha.
 static const uint kObjectCrossfadeCopy = 1u << 30;  // Mirrors kCrossfadeCopyBit
 // The key word a view reads: 0 for pipeline and rows, 1 for a caster's shadow key, 2 and 3 for an occlusion map's keys.
@@ -619,6 +586,19 @@ bool PlainBucketOf(uint a_section, uint a_set, out uint a_bucket, out uint2 a_ra
 	return true;
 }
 
+// Takes the next slot of a plain bucket. False when the bucket is full, counted at a_lost.
+bool TakePlainSlot(uint a_countWord, uint a_capacity, uint a_lost, out uint a_slot)
+{
+	RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
+	plainCounts.InterlockedAdd(a_countWord * 4, 1, a_slot);
+	if (a_slot < a_capacity)
+		return true;
+	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
+	uint scratch;
+	count.InterlockedAdd(a_lost, 1, scratch);
+	return false;
+}
+
 static const uint kInputStride = 64;           // Mirrors sizeof(DrawInput)
 static const uint kGeometryStride = 48;        // Mirrors sizeof(GeometryDraw)
 static const uint kNoNextRange = 0xFFFFFFFFu;  // Mirrors kNoNextRange
@@ -720,24 +700,33 @@ uint2 AddressOf(uint a_lo, uint a_hi, uint a_offset)
 	return uint2(lo, a_hi + (lo < a_lo ? 1 : 0));
 }
 
+// The part of a DrawSequence that the pulled vertex stage reads.
+void StoreCasterRow(RWByteAddressBuffer a_rows, uint a_row, uint a_technique, uint4 a_rowWords, uint a_objectWord, uint4 a_vertexBuffer, uint4 a_streamBuffer)
+{
+	const uint base = a_row * kSequenceStride;
+	a_rows.Store(base + 0, a_technique);
+	a_rows.Store4(base + 4, a_rowWords);
+	a_rows.Store(base + 20, a_objectWord);
+	a_rows.Store4(base + 24, a_vertexBuffer);
+	a_rows.Store4(base + 40, a_streamBuffer);
+}
+
 // A plain indexed draw from the index pool, with the bucket slot as first instance.
 void StoreShadowSequence(RWByteAddressBuffer sequences, uint slot, uint instance, uint4 rows, uint objectIndex, uint4 vertexBuffer,
-	uint4 streamBuffer, uint4 indexBuffer, uint indexCount, uint firstIndex, uint a_poolFirst)
+	uint4 streamBuffer, uint4 indexBuffer, uint indexCount, uint firstIndex, uint a_geometry)
 {
 	const uint base = slot * kSequenceStride;
-	const bool pooled = a_poolFirst != 0xFFFFFFFFu;
-	sequences.Store(base + 0, 0);
-	sequences.Store4(base + 4, rows);
-	sequences.Store(base + 20, objectIndex);
-	sequences.Store4(base + 24, vertexBuffer);
-	sequences.Store4(base + 40, streamBuffer);
+	ByteAddressBuffer poolFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
+	const uint poolFirst = poolFirsts.Load(a_geometry * 4);
+	const bool pooled = poolFirst != 0xFFFFFFFFu;
+	StoreCasterRow(sequences, slot, 0, rows, objectIndex, vertexBuffer, streamBuffer);
 	// Unread in a shadow view, whose layout maps only the material row and object word.
 	sequences.Store(base + 56, 0);  // the pad
 	sequences.Store4(base + 60, uint4(AddressOf(rows.x, rows.y, kPipelineRowTechniquePS), AddressOf(rows.x, rows.y, kPipelineRowGeometryVS)));
 	sequences.Store4(base + 76, uint4(AddressOf(rows.x, rows.y, kPipelineRowGeometryPS), AddressOf(rows.x, rows.y, kPipelineRowPermutation)));
 	sequences.Store2(base + 92, AddressOf(rows.z, rows.w, kMaterialRowPS));
 	sequences.Store4(base + 100, uint4(indexBuffer.xyz, kIndexFormatR16));
-	sequences.Store4(base + kSequenceDrawOffset, uint4(pooled ? indexCount : 0, 1, pooled ? a_poolFirst + firstIndex : 0, 0));
+	sequences.Store4(base + kSequenceDrawOffset, uint4(pooled ? indexCount : 0, 1, pooled ? poolFirst + firstIndex : 0, 0));
 	sequences.Store(base + kSequenceFirstInstance, instance);
 #if defined(DCLF_BOUND_ROWS)
 	// The colour draws' command signature binds the rows from the addresses before the draw's arguments (DrawPipelines.h,
@@ -753,22 +742,14 @@ void StoreShadowSequence(RWByteAddressBuffer sequences, uint slot, uint instance
 // vertex stage reads a DrawSequence. The first word is D3D12's draw push word, since SV_InstanceID does not count the first instance.
 static const uint kShadowDrawStride = 24;  // Mirrors kShadowDrawBytes
 
-void StoreCasterRow(RWByteAddressBuffer a_rows, uint a_row, uint a_technique, uint4 a_rowWords, uint a_objectWord, uint4 a_vertexBuffer, uint4 a_streamBuffer)
+void StoreShadowDraw(RWByteAddressBuffer a_draws, uint a_slot, uint a_row, uint a_indexCount, uint a_firstIndex, uint a_geometry)
 {
-	const uint base = a_row * kSequenceStride;
-	a_rows.Store(base + 0, a_technique);
-	a_rows.Store4(base + 4, a_rowWords);
-	a_rows.Store(base + 20, a_objectWord);
-	a_rows.Store4(base + 24, a_vertexBuffer);
-	a_rows.Store4(base + 40, a_streamBuffer);
-}
-
-void StoreShadowDraw(RWByteAddressBuffer a_draws, uint a_slot, uint a_row, uint a_indexCount, uint a_firstIndex, uint a_poolFirst)
-{
-	const bool pooled = a_poolFirst != 0xFFFFFFFFu;
+	ByteAddressBuffer poolFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
+	const uint poolFirst = poolFirsts.Load(a_geometry * 4);
+	const bool pooled = poolFirst != 0xFFFFFFFFu;
 	const uint base = a_slot * kShadowDrawStride;
 	a_draws.Store(base, a_row);
-	a_draws.Store4(base + 4, uint4(pooled ? a_indexCount : 0, 1, pooled ? a_poolFirst + a_firstIndex : 0, 0));
+	a_draws.Store4(base + 4, uint4(pooled ? a_indexCount : 0, 1, pooled ? poolFirst + a_firstIndex : 0, 0));
 	a_draws.Store(base + 20, a_row);
 }
 
@@ -783,19 +764,18 @@ uint CasterSpan(uint a_ranges)
 uint2 MaterialRowAddress(uint a_materialSlot)
 {
 	const uint2 installed = AddressOf(MaterialRowsLo, MaterialRowsHi, a_materialSlot * MaterialRowStride);
-	// A row a frame patch writes is drawn from the frame's patched copy (TextureTransformsCS). 0 means no copy this frame.
+	// A row a frame patch writes is drawn from the frame's patched copy (TextureTransformsCS), when there is one.
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	const uint2 copyRows = latch.Load2(LatchOffset + kLatchAnimatedRows);
 	if ((copyRows.x | copyRows.y) == 0)
 		return installed;
-	// A row past the copy's count has no copy. The no-row value 0xFFFFFFFF is past every count, so one unsigned compare covers both.
+	// The no-row value 0xFFFFFFFF is past every count.
 	const uint animatedRow = DeviceLoad(uint, DeviceRefAdd(MaterialRowsRef, a_materialSlot * MaterialRowStride + 768), 4);
 	if (animatedRow >= latch.Load(LatchOffset + kLatchAnimatedRowsCount))
 		return installed;
 	return AddressOf(copyRows.x, copyRows.y, animatedRow * 1024);  // kMaterialRowBytes
 }
 
-// The draw's first four push words.
 uint4 RowsOf(uint a_rows)
 {
 	const uint2 pipelineRow = PipelineRowStride ? AddressOf(PipelineRowsLo, PipelineRowsHi, (a_rows >> 16) * PipelineRowStride) : uint2(0, 0);
@@ -803,21 +783,17 @@ uint4 RowsOf(uint a_rows)
 	return uint4(pipelineRow, materialRow);
 }
 
-// Appends a deferred range object's draw to its set index's bucket in each deferred range. Deferred families draw unskinned shapes: a
-// ranged shape (sub-index LOD water) draws once per range on its chain, and nothing while the engine has every segment off.
+// Appends a deferred range object's draw to its set index's bucket in each deferred range. A ranged shape (sub-index LOD water) draws once
+// per range on its chain.
 void AppendDeferred(uint a_set, uint4 a_rows, uint a_objectWord, uint a_geometry, uint a_ranges, uint a_streamIndex)
 {
 	ByteAddressBuffer geometries = ResourceDescriptorHeap[GeometriesBuffer];
 	RWByteAddressBuffer sequences = ResourceDescriptorHeap[SequencesIndex];
-	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
-	RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
-	ByteAddressBuffer poolFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 	const bool chain = (a_ranges & kRangeChain) != 0;
 	// The cap keeps a stale or cyclic chain from walking 16383 links.
 	const uint links = chain ? min(a_ranges & kRangeChainCount, 1024u) : 1u;
 	const bool streamed = a_streamIndex != kNoStream;
 	const uint4 streamBuffer = streamed ? geometries.Load4(a_streamIndex * kGeometryStride) : uint4(0, 0, 0, 0);
-	uint scratch;
 	bool any = false;
 	[loop] for (uint r = 0; r < kDeferredRanges; ++r)
 	{
@@ -831,22 +807,22 @@ void AppendDeferred(uint a_set, uint4 a_rows, uint a_objectWord, uint a_geometry
 		{
 			const uint geometryOffset = geometry * kGeometryStride;
 			uint taken;
-			plainCounts.InterlockedAdd(countWord * 4, 1, taken);
-			if (taken >= range.y) {
-				count.InterlockedAdd(kCountDeferredDropped, 1, scratch);
-			} else {
+			if (TakePlainSlot(countWord, range.y, kCountDeferredDropped, taken)) {
 				const uint4 vertexBuffer = geometries.Load4(geometryOffset);
 				const uint4 indexBuffer = geometries.Load4(geometryOffset + 16);
 				const uint firstIndex = geometries.Load(geometryOffset + 32);
 				StoreShadowSequence(sequences, range.x + taken, taken, a_rows, a_objectWord, vertexBuffer, streamed ? streamBuffer : vertexBuffer, indexBuffer,
-					indexBuffer.w, firstIndex, poolFirsts.Load(geometry * 4));
+					indexBuffer.w, firstIndex, geometry);
 			}
 			geometry = geometries.Load(geometryOffset + 36);  // GeometryDraw::nextRange
 		}
 	}
 	// Nobody draws it.
-	if (!any)
+	if (!any) {
+		RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
+		uint scratch;
 		count.InterlockedAdd(kCountDeferredDropped, 1, scratch);
+	}
 }
 
 bool Culled(float3 boundCentre, float boundRadius)
@@ -857,9 +833,10 @@ bool Culled(float3 boundCentre, float boundRadius)
 		if ((CullPlaneMask & (1u << p)) && ViewCullPlaneReject(CullPlanes[p], boundCentre, boundRadius, CullMargin))
 			return true;
 	}
-	// Corners project eye-relative, so large terms never cancel in float.
+	// Corners project eye-relative, so large terms never cancel in float. A clamped shadow view pancakes casters in front of its near plane
+	// onto it, so keep them.
 	const precise float3 centre = boundCentre - CullEye;
-	return ViewCullCornersReject(ViewProj, centre, boundRadius, !NoNearPlane());
+	return ViewCullCornersReject(ViewProj, centre, boundRadius, (CullFlags & kCullNoNearPlane) == 0);
 }
 
 // kCullSphere (the sphere in CullPlanes[5]) and kCullMinProjected.
@@ -875,6 +852,8 @@ bool ReachRejected(float3 a_centre, float a_radius)
 	return false;
 }
 
+// A point light hemisphere is culled by the light's sphere and equatorial plane, as BSParabolicCullingProcess does. Front takes
+// ViewCullParabolicMask's codes 1 and 3, back takes 2 and 3.
 bool ParabolicRejected(float3 a_centre, float a_radius)
 {
 	// Absolute, so the margin grows the sphere. The plane moves only for the back hemisphere, whose test a bound near the plane can fail.
@@ -917,7 +896,6 @@ bool Occluded(float3 boundCentre, float boundRadius)
 	else if (result.Farthest >= 0.9999)
 		counters.InterlockedAdd(kCountHzbFar, 1, scratch);
 
-	// The first rejection in full, so a suspicious count can be read.
 	if (result.Occluded) {
 		uint previous;
 		counters.InterlockedCompareExchange(kSampleTaken, 0, 1, previous);
@@ -932,42 +910,33 @@ bool Occluded(float3 boundCentre, float boundRadius)
 	return result.Occluded;
 }
 
-// For a phase 1 input that passed the frustum and portal test. Returns whether its root's fade dropped it.
+// For a phase 1 input in view. Returns whether its root's fade dropped it.
 bool StampFrustum(ByteAddressBuffer a_inputs, uint a_inputOffset, uint a_flags, uint a_objectIndex, bool a_count)
 {
 	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
 	uint scratch;
 	bool fadeHidden = false;
 	RWByteAddressBuffer frustumStamps = ResourceDescriptorHeap[FrustumIndex];
-	// The previous OnVisible verdict, as the engine's cull decides whether to recurse.
 	const uint fadeRoot = a_inputs.Load(a_inputOffset + 48);
-	bool serviced = false;
+	bool decided = false;
 	// Without a state binding the distance test below decides.
-	if (min(~fadeRoot, min(FadeRootsIndex, FadeStatesIndex)) != 0) {
-		serviced = RootDecides(fadeRoot, fadeHidden);
-		if (serviced) {
-			if (a_count) {
-				count.InterlockedAdd(kCountFadeTested, 1, scratch);
-				if (fadeHidden)
-					count.InterlockedAdd(kCountFadeHidden, 1, scratch);
-			}
-		}
-	}
-	// OnVisible snaps the fade of a root not in view last frame to 0 past its fade-out distance. Last frame is the last render that stamped, not
-	// stamp - 1: repeat renders and the game half share the step counter.
+	if (min(~fadeRoot, min(FadeRootsIndex, FadeStatesIndex)) != 0)
+		decided = RootDecides(fadeRoot, fadeHidden);
+	// OnVisible snaps the fade of a root not in view last frame to 0 past its fade-out distance. Last frame is the last render that stamped.
 	const float4 fade = float4(ObjectRow(a_objectIndex, kObjectFadeNodeRow).xyz, asfloat(a_inputs.Load(a_inputOffset + 60)));
-	if (!serviced && (a_flags & kObjectFadeTest) != 0 && fade.w != 0.0 && FadeEye.w != 0.0) {
+	if (!decided && (a_flags & kObjectFadeTest) != 0 && fade.w != 0.0 && FadeEye.w != 0.0) {
 		const uint previous = frustumStamps.Load(a_objectIndex * 4);
 		const bool wasInView = (previous & kFrustumStampMask) == PreviousVisibilityStamp;
 		const bool wasHidden = wasInView && (previous & kFrustumFadeHidden) != 0;
 		// AE 105506 scales the distance by the camera's LOD factor for a positive fade distance, or by a constant for a negative one.
 		const float distance = length(fade.xyz - FadeEye.xyz) * (fade.w > 0.0 ? FadeEye.w : 1.0);
 		fadeHidden = distance > abs(fade.w) && (!wasInView || wasHidden);
-		if (a_count) {
-			count.InterlockedAdd(kCountFadeTested, 1, scratch);
-			if (fadeHidden)
-				count.InterlockedAdd(kCountFadeHidden, 1, scratch);
-		}
+		decided = true;
+	}
+	if (a_count && decided) {
+		count.InterlockedAdd(kCountFadeTested, 1, scratch);
+		if (fadeHidden)
+			count.InterlockedAdd(kCountFadeHidden, 1, scratch);
 	}
 	frustumStamps.Store(a_objectIndex * 4, VisibilityStamp | (fadeHidden ? kFrustumFadeHidden : 0));
 	return fadeHidden;
@@ -1000,7 +969,6 @@ bool MainFrustumRejected(uint objectIndex)
 // Mirrors Draws::kViewDecal + Draws::kViewForward + Draws::kViewRefraction + Draws::kViewWater
 static const uint kStampOnlyViews = (1u << 8) | (1u << 9) | (1u << 10) | (1u << 12);
 
-// Every slot is cleared first. Inputs of one object would write the same query.
 [numthreads(64, 1, 1)] void ClearPortalQueries(uint3 id : SV_DispatchThreadID) {
 	LoadLatch();
 	RWStructuredBuffer<PortalQuery> queries = ResourceDescriptorHeap[MemberQueriesIndex];
@@ -1024,7 +992,7 @@ static const uint kStampOnlyViews = (1u << 8) | (1u << 9) | (1u << 10) | (1u << 
 		return;
 	ByteAddressBuffer inputs = ResourceDescriptorHeap[InputsBuffer];
 	const uint inputOffset = draw * kInputStride;
-	// No view bits keeps every input. One unsigned compare: an `&&` of inequalities around an exit miscompiles on AMD RDNA2.
+	// No view bits keeps every input. One unsigned compare, because of AMD's compiler (docs/development/shader-rules.md).
 	if ((inputs.Load(inputOffset + 16) & (ViewBits | kStampOnlyViews)) < min(ViewBits, 1u))
 		return;
 	const uint objectIndex = inputs.Load(inputOffset + 32);
@@ -1032,14 +1000,13 @@ static const uint kStampOnlyViews = (1u << 8) | (1u << 9) | (1u << 10) | (1u << 
 	uint capacity, stride;
 	queries.GetDimensions(capacity, stride);
 	if (objectIndex >= capacity)
-		return;  // ObjectFits prevents admission beyond the published batch.
+		return;
 	PortalQuery query = (PortalQuery)0;
 	query.Bound = ObjectRow(objectIndex, kObjectBoundRow);
 	query.Flags = kPortalQueryJudged;
 	query.Destination = objectIndex;
 	query.Generation = VisibilityStamp;
 	query.Program = Culled(query.Bound.xyz, query.Bound.w) ? 0u : 1u;
-	// 0 for frustum only.
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	const uint programsIndex = latch.Load(LatchOffset + kLatchPortalPrograms);
 	if (query.Program != 0 && programsIndex != 0 && RootProgramsIndex != 0) {
@@ -1091,10 +1058,10 @@ DrawInputWords LoadInputWords(ByteAddressBuffer a_inputs, uint a_draw)
 }
 
 // The checks before an input's culling. False drops it. a_objectWord gains the sun miss and local shadow bits.
-bool InputKept(DrawInputWords a_words, uint a_keyWord, uint a_drawKey, uint a_phase, inout uint a_objectWord)
+bool InputKept(DrawInputWords a_words, uint a_drawKey, uint a_phase, inout uint a_objectWord)
 {
 	const uint4 input = a_words.words[0];
-	// A focus view casts only its target's members. One unsigned compare, for the same RDNA2 miscompile.
+	// A focus view casts only its target's members.
 	if (min(FocusRoot, a_words.words[3].x ^ (FocusRoot - 1u)) != 0u)
 		return false;
 	// A hidden actor part casts in the focus views alone.
@@ -1104,50 +1071,47 @@ bool InputKept(DrawInputWords a_words, uint a_keyWord, uint a_drawKey, uint a_ph
 		return false;
 	const uint objectIndex = a_words.words[2].x;
 	// Hidden by its ticket (LightingConstants.h's kHiddenBoundRadius).
-	if (ObjectRow(objectIndex, kObjectBoundRow).w < 0.0)
+	const float4 bound = ObjectRow(objectIndex, kObjectBoundRow);
+	if (bound.w < 0.0)
 		return false;
 	if (a_drawKey == 0xFFFFFFFFu)
 		return false;  // no key in the view's family
-	// Counted for every such input to compare with the CPU.
-	if ((SunState & kSunTestOn) != 0 && (input.w & kObjectSunTest) != 0) {
-		uint sunScratch;
-		RWByteAddressBuffer sunCount = ResourceDescriptorHeap[CountIndex];
-		sunCount.InterlockedAdd(kCountSunTested, 1, sunScratch);
-		const float4 sunBound = ObjectRow(objectIndex, kObjectBoundRow);
-		if (!InSunCascades(sunBound.xyz, sunBound.w + CullMargin)) {
-			a_objectWord |= kObjectSunMiss;
-			sunCount.InterlockedAdd(kCountSunMissed, 1, sunScratch);
-		}
-	}
-	if (LocalShadowOffset != 0) {
-		const float4 bound = ObjectRow(objectIndex, kObjectBoundRow);
-		a_objectWord |= (LocalShadowMask(bound.xyz, bound.w + CullMargin, (input.w & kObjectLandscapeLights) != 0, objectIndex) & 0xFu) << kObjectLocalShadowShift;
-	}
 	RWByteAddressBuffer count = ResourceDescriptorHeap[CountIndex];
 	uint scratch;
-	if (NoCasters())
+	if ((SunState & kSunTestOn) != 0 && (input.w & kObjectSunTest) != 0) {
+		count.InterlockedAdd(kCountSunTested, 1, scratch);
+		if (!InSunCascades(bound.xyz, bound.w + CullMargin)) {
+			a_objectWord |= kObjectSunMiss;
+			count.InterlockedAdd(kCountSunMissed, 1, scratch);
+		}
+	}
+	if (LocalShadowOffset != 0)
+		a_objectWord |= (LocalShadowMask(bound.xyz, bound.w + CullMargin, (input.w & kObjectLandscapeLights) != 0, objectIndex) & 0xFu) << kObjectLocalShadowShift;
+	// The volumetric lighting copy of a cascade: no object casts into it alone.
+	if ((CullFlags & kCullNoCasters) != 0)
 		return false;
 	// Such as Interior Sun's window panes while their entries are drawn.
 	if ((a_words.words[3].z & ViewExcludedFeatureBits) != 0)  // DrawInput::sunCasterExclusion
 		return false;
 	if (a_phase == kPhaseSingle)
 		count.InterlockedAdd(kCountCasters, 1, scratch);
-	if (SunEntry() && OutsideSunEntry(ObjectRow(objectIndex, kObjectSunEntryRow))) {
+	if ((CullFlags & kCullSunEntry) != 0 && OutsideSunEntry(ObjectRow(objectIndex, kObjectSunEntryRow))) {
 		count.InterlockedAdd(kCountSunEntryOut, 1, scratch);
 		return false;
 	}
-	if (MinRadius() && ObjectRow(objectIndex, kObjectBoundRow).w <= 32.0) {
+	// Skylighting's occlusion map draws nothing with a bound radius of 32 or less.
+	if ((CullFlags & kCullMinRadius) != 0 && bound.w <= 32.0) {
 		count.InterlockedAdd(kCountMinRadius, 1, scratch);
 		return false;
 	}
 	// The CPU folds the projection scale into MinCasterRadius.
-	if (MinTexels() && ObjectRow(objectIndex, kObjectBoundRow).w < MinCasterRadius) {
+	if ((CullFlags & kCullMinTexels) != 0 && bound.w < MinCasterRadius) {
 		count.InterlockedAdd(kCountBelowTexels, 1, scratch);
 		return false;
 	}
 	// The engine casts no caster under a fading or faded-out root.
 	if (a_phase == kPhaseSingle && FadeRootsIndex != 0 &&
-		(FadeOnVisible() ? FadedOutOfOcclusion(a_words.words[3].x) : RootFading(a_words.words[3].x))) {
+		((CullFlags & kCullFadeOnVisible) != 0 ? FadedOutOfOcclusion(a_words.words[3].x) : RootFading(a_words.words[3].x))) {
 		count.InterlockedAdd(kCountRootFading, 1, scratch);
 		return false;
 	}
@@ -1174,11 +1138,10 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	uint scratch;
 	const uint phase = CullPhase();
 	uint objectWord = objectIndex;
-	if (!InputKept(a_words, keyWord, drawKey, phase, objectWord))
+	if (!InputKept(a_words, drawKey, phase, objectWord))
 		return;
 	const uint decalGroup = keyWord == 0 && (input.w & kObjectDecal) ? (input.w >> kObjectDecalGroupShift) & 3 : 0;
 
-	// For the CPU's terrain near check.
 	if (phase == kPhaseOne && TerrainNear.w > 0.0 && TerrainGroup(input.w) == 1) {
 		count.InterlockedAdd(kCountTerrainNearTested, 1, scratch);
 		if (TerrainNearOf(ObjectRow(objectIndex, kObjectBoundRow)))
@@ -1186,7 +1149,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	}
 
 	if (decalGroup != 0) {
-		// The depth segment never submits one. A bit test, not an `&&` of inequalities (AMD RDNA2 miscompiles that around an exit).
+		// The depth segment never submits one.
 		if (((1u << phase) & ((1u << kPhaseColour) | (1u << kPhaseSingle))) == 0u)
 			return;
 		const uint decalOrdinal = a_words.words[2].y;
@@ -1226,16 +1189,11 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			const uint4 decalStream = decalStreamIndex != kNoStream ? geometries.Load4(decalStreamIndex * kGeometryStride) : vertexBuffer;
 			const uint indexCount = culled ? 0 : indexBuffer.w;
 			if (indexCount != 0 && decalBucketRange.y != 0) {
-				RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
 				uint taken;
-				plainCounts.InterlockedAdd(decalCountWord * 4, 1, taken);
-				if (taken >= decalBucketRange.y) {
-					count.InterlockedAdd(kCountBucketOverflow, 1, scratch);
-				} else {
+				if (TakePlainSlot(decalCountWord, decalBucketRange.y, kCountBucketOverflow, taken)) {
 					const uint staged = decalBucketRange.x + taken;
-					ByteAddressBuffer decalFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 					StoreShadowSequence(sequences, staged, 0, rows, objectWord, vertexBuffer, decalStream, indexBuffer, indexCount, firstIndex,
-						decalFirsts.Load(decalGeometry * 4));
+						decalGeometry);
 					// Sort key "depth" minus the ordinal, so lower ordinals draw first.
 					sequences.Store(staged * kSequenceStride + kSequenceInstanceCount, 0);
 					sequences.Store(staged * kSequenceStride + kSequenceVertexOffset, 0);
@@ -1278,8 +1236,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		return;
 	}
 
-	// Reading the published decision keeps depth and colour drawing the same set. Under EQUAL, colour without depth is invisible and depth
-	// without colour is a hole.
+	// Depth and colour must draw the same set: under EQUAL, colour without depth is invisible and depth without colour is a hole.
 	const uint published = visibility.Load(objectIndex * 4);
 	const bool publishedThisFrame = (published >> kVisibilityStampShift) == VisibilityStamp;
 	const uint verdict = publishedThisFrame ? (published & kVisibilityVerdictMask) : kVisibilityVisible;
@@ -1290,11 +1247,10 @@ void BuildInput(uint draw, DrawInputWords a_words)
 
 	bool cullRejected = false, frustumRejected = false, occlusionRejected = false;
 	if (phase != kPhaseColour && CullMode() != 0) {
-		// Tells "the culling rejected nothing" from "the culling did not run".
 		count.InterlockedAdd(kCountTested, 1, scratch);
 		const float4 bound = ObjectRow(objectIndex, kObjectBoundRow);  // world centre, radius
 		frustumRejected = phase == kPhaseOne ? MainFrustumRejected(objectIndex) :
-		                                       (phase != kPhaseTwo && (Parabolic() ? ParabolicRejected(bound.xyz, bound.w) : (Culled(bound.xyz, bound.w) || ReachRejected(bound.xyz, bound.w))));
+		                                       (phase != kPhaseTwo && ((CullFlags & kCullParabolic) != 0 ? ParabolicRejected(bound.xyz, bound.w) : (Culled(bound.xyz, bound.w) || ReachRejected(bound.xyz, bound.w))));
 		// Gated by the caster's rooms and room frusta.
 		if (!frustumRejected && phase == kPhaseSingle && StrictContext != 0)
 			frustumRejected = StrictGateRejects(StrictGatesIndex, LightContextsIndex, ObjectGatesIndex, StrictContext - 1, objectIndex, bound.xyz, bound.w + CullMargin);
@@ -1317,7 +1273,6 @@ void BuildInput(uint draw, DrawInputWords a_words)
 		const float3 root = ObjectRow(objectIndex, kObjectFadeNodeRow).xyz;
 		fadeHidden = fadeHidden || root.z - TreeHeight.x > TreeHeight.y;
 	}
-	// Final, like the frustum's.
 	cullRejected = cullRejected || fadeHidden;
 
 	const bool draws = !cullRejected && drawable;
@@ -1339,9 +1294,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			visibility.Store(objectIndex * 4, (VisibilityStamp << kVisibilityStampShift) | kVisibilityColourDrawn | kVisibilityUnpublished);
 	}
 
-	if (cullRejected)
-		return;
-	if (!drawable)
+	if (!draws)
 		return;
 	const uint pipeline = DrawPipeline(drawKey);  // for a shadow view, the draw's bucket
 	// A shadow view's bucket is its pipeline map entry; with a slot map, the pipeline slot's entry.
@@ -1388,8 +1341,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	const uint streamIndex = a_words.words[2].w;
 	const uint4 stream = streamIndex != kNoStream ? geometries.Load4(streamIndex * kGeometryStride) : uint4(0, 0, 0, 0);
 	uint nextGeometry = input.z;
-	// 1024 is far past any object's LOD chain: a stale or cyclic chain draws wrong for a frame instead of walking 16383 links per input, long
-	// enough to lose the device.
+	// 1024 is far past any object's LOD chain. A stale or cyclic one would walk 16383 links per input, long enough to lose the device.
 	const uint links = chain ? min(ranges & kRangeChainCount, 1024u) : (lodCopy ? 2u : 1u);
 	// Dropped before any bucket slot is taken, so a bucket has no hole.
 	uint casterFirst = 0, casterSpan = 0;
@@ -1430,7 +1382,6 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			const uint drawWord = lodSkin && link != 0 ? (objectWord | kObjectCrossfadeCopy) : objectWord;
 			const uint4 vertexBuffer = geometries.Load4(geometryOffset);  // address lo, hi, size, stride
 
-			// Each range holds every draw it can receive. The guards keep each inside its range regardless.
 			const uint4 secondStream = streamIndex != kNoStream ? stream : vertexBuffer;
 			uint slot;
 			if (BucketTableOffset != 0) {
@@ -1444,15 +1395,14 @@ void BuildInput(uint draw, DrawInputWords a_words)
 				if (slot < bucket.y) {
 					uint drawn;
 					count.InterlockedAdd(phase == kPhaseTwo ? kCountDrawnPhaseTwo : kCountDrawn, 1, drawn);
-					ByteAddressBuffer poolFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 					if (CasterRowsIndex != 0) {
 						const uint casterRow = casterFirst + link;
 						RWByteAddressBuffer casterRows = ResourceDescriptorHeap[CasterRowsIndex];
 						StoreCasterRow(casterRows, casterRow, slotTechnique, rows, drawWord, vertexBuffer, secondStream);
-						StoreShadowDraw(sequences, bucket.x + slot, casterRow, indexCount, firstIndex, poolFirsts.Load(geometryIndex * 4));
+						StoreShadowDraw(sequences, bucket.x + slot, casterRow, indexCount, firstIndex, geometryIndex);
 					} else {
 						StoreShadowSequence(sequences, bucket.x + slot, slot, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount,
-							firstIndex, poolFirsts.Load(geometryIndex * 4));
+							firstIndex, geometryIndex);
 						// A foliage draw's number plus one, 0 for one drawn as triangles.
 						sequences.Store((bucket.x + slot) * kSequenceStride, foliageFirst < kFoliageNumbers ? foliageFirst + link + 1 : slotTechnique);
 					}
@@ -1465,16 +1415,11 @@ void BuildInput(uint draw, DrawInputWords a_words)
 					count.InterlockedAdd(kCountUnplanned, 1, scratch);
 					return;
 				}
-				RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
 				uint taken;
-				plainCounts.InterlockedAdd(countWord * 4, 1, taken);
-				if (taken >= range.y) {
-					count.InterlockedAdd(kCountBucketOverflow, 1, scratch);
+				if (!TakePlainSlot(countWord, range.y, kCountBucketOverflow, taken))
 					return;
-				}
-				ByteAddressBuffer terrainFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 				StoreShadowSequence(sequences, range.x + taken, taken, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount, firstIndex,
-					terrainFirsts.Load(geometryIndex * 4));
+					geometryIndex);
 			} else {
 				uint bucket, countWord;
 				uint2 range;
@@ -1498,17 +1443,12 @@ void BuildInput(uint draw, DrawInputWords a_words)
 #endif
 					}
 				}
-				RWByteAddressBuffer plainCounts = ResourceDescriptorHeap[PlainCountsIndex];
 				uint taken;
-				plainCounts.InterlockedAdd(countWord * 4, 1, taken);
-				if (taken >= range.y) {
-					count.InterlockedAdd(kCountBucketOverflow, 1, scratch);
+				if (!TakePlainSlot(countWord, range.y, kCountBucketOverflow, taken))
 					return;
-				}
 				count.InterlockedAdd(kCountDrawn, 1, scratch);
-				ByteAddressBuffer mainFirsts = ResourceDescriptorHeap[PoolFirstsIndex];
 				StoreShadowSequence(sequences, range.x + taken, taken, rows, drawWord, vertexBuffer, secondStream, indexBuffer, indexCount, firstIndex,
-					mainFirsts.Load(geometryIndex * 4));
+					geometryIndex);
 			}
 		}
 	}
@@ -1519,7 +1459,6 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	FoliageRecordsIndex = MainFoliageRecordsIndex;
 	FoliageNumbersIndex = MainFoliageNumbersIndex;
 	uint draw = dispatchID.x;
-	// Phase 2 runs over phase 1's retest list.
 	if (CullPhase() == kPhaseTwo && RetestsIndex != 0) {
 		RWByteAddressBuffer retestCount = ResourceDescriptorHeap[CountIndex];
 		if (draw >= retestCount.Load(kCountRetests))
@@ -1533,7 +1472,7 @@ void BuildInput(uint draw, DrawInputWords a_words)
 	ByteAddressBuffer inputs = ResourceDescriptorHeap[InputsBuffer];
 	const uint inputOffset = draw * kInputStride;
 	const uint viewMask = inputs.Load(inputOffset + 16);
-	// One unsigned compare, for the same RDNA2 miscompile.
+	// As in PreparePortalQueries.
 	if ((viewMask & ViewBits) < min(ViewBits, 1u)) {
 		if (FrustumIndex != 0 && CullPhase() == kPhaseOne && (viewMask & kStampOnlyViews) != 0) {
 			const uint stampObject = inputs.Load(inputOffset + 32);
@@ -1570,7 +1509,6 @@ void BuildInput(uint draw, DrawInputWords a_words)
 			words = LoadInputWords(inputs, draw);
 			loaded = true;
 		}
-		// One unsigned compare, as in the main entry.
 		if ((viewMask & ViewBits) < min(ViewBits, 1u))
 			continue;
 		BuildInput(draw, words);
@@ -1610,7 +1548,6 @@ void LoadShadowView(ShadowBuildView a_view)
 	if (draw >= DrawCount)
 		return;
 	ByteAddressBuffer inputs = ResourceDescriptorHeap[InputsBuffer];
-	// One unsigned compare, as in the main entry.
 	if ((inputs.Load(draw * kInputStride + 16) & ViewBits) < min(ViewBits, 1u))
 		return;
 	BuildInput(draw, LoadInputWords(inputs, draw));

@@ -5,10 +5,9 @@
 /**
  * @brief Releases a renderer texture's D3D objects once on Skyrim 1.7.
  *
- * 1.7's renderer-texture release (BSShaderResourceManager's texture release, Address Library id 77322) releases the
- * texture, its UAV and its view twice: once explicitly, then again in the members' destructors. Every creator still takes
- * one reference per object, as on 1.6. CS's handles free themselves at the last reference, so the second Release reads freed
- * memory, which crashes once the heap reuses the block. The fix skips the explicit releases and keeps the destructors'.
+ * 1.7's renderer-texture release (Address Library id 77322) releases the texture, its UAV and its view twice: once explicitly, then again in
+ * the members' destructors. Every creator still takes one reference per object, as on 1.6. CS's handles free themselves at the last
+ * reference, so the second Release reads freed memory. The fix skips the explicit releases.
  */
 struct TextureDoubleReleaseFix : EngineFix
 {

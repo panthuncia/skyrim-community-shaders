@@ -22,21 +22,15 @@ namespace DCLF::Features::Lod::Gates
 		if (a_context.deltas.empty())
 			return;
 		rs.any = true;
-		// Null before DCLF's first covered frame.
-		const void* claims = a_context.claims;
 		const std::uint64_t now = Util::SteadyNowNs();
 		for (const auto& delta : a_context.deltas) {
 			const auto& flip = *static_cast<const GateFlip*>(delta.get());
-			const bool released = LodGates::Flip(flip.token);
-			if (!claims)
+			++(LodGates::Flip(flip.token) ? rs.released : rs.refused);
+			if (!a_context.claims)  // null before DCLF's first covered frame
 				++rs.beforeDrawing;
 			rs.flipToReleaseMs.push_back(GateMs(flip.flipNs, now));
 			rs.requestToReleaseMs.push_back(GateMs(flip.requestNs, now));
 			rs.flipToReleaseFrames.push_back(a_context.frame >= flip.flipFrame ? a_context.frame - flip.flipFrame : 0u);
-			if (released)
-				++rs.released;
-			else
-				++rs.refused;
 		}
 		// The coordinator must pick up the outcomes the flips posted.
 		Extensions::WakeChannel(channel);

@@ -7,7 +7,7 @@
 
 namespace
 {
-	using Feature = RE::BSShaderMaterial::Feature;
+	using MaterialFeature = RE::BSShaderMaterial::Feature;
 	using Flag = RE::BSShaderProperty::EShaderPropertyFlag;
 
 	// Texture pointers behind BSLightingShaderMaterialBase's members, by offset.
@@ -23,44 +23,38 @@ namespace
 		bool Holds(const Layout& a_read) const { return bytes >= a_read.bytes && (a_read.textures & ~textures) == 0; }
 	};
 
-	/** @brief What a shader type's material class holds, or nothing for a type whose flags are left alone. */
-	std::optional<Layout> MaterialLayout(Feature a_feature)
+	/** @brief Nothing for a type whose flags are left alone. */
+	std::optional<Layout> MaterialLayout(MaterialFeature a_feature)
 	{
 		switch (a_feature) {
-		case Feature::kEnvironmentMap:
+		case MaterialFeature::kEnvironmentMap:
 			return Layout{ sizeof(RE::BSLightingShaderMaterialEnvmap), kA0 | kA8 };
-		case Feature::kGlowMap:
-		case Feature::kParallax:
+		case MaterialFeature::kGlowMap:
+		case MaterialFeature::kParallax:
 			static_assert(sizeof(RE::BSLightingShaderMaterialGlowmap) == sizeof(RE::BSLightingShaderMaterialParallax));
 			return Layout{ sizeof(RE::BSLightingShaderMaterialGlowmap), kA0 };
-		case Feature::kFaceGen:
+		case MaterialFeature::kFaceGen:
 			return Layout{ sizeof(RE::BSLightingShaderMaterialFacegen), kA0 | kA8 | kB0 };
-		case Feature::kFaceGenRGBTint:
-		case Feature::kHairTint:
-		case Feature::kMultiIndexTriShapeSnow:
+		case MaterialFeature::kFaceGenRGBTint:
+		case MaterialFeature::kHairTint:
+		case MaterialFeature::kMultiIndexTriShapeSnow:
 			static_assert(sizeof(RE::BSLightingShaderMaterialFacegenTint) == sizeof(RE::BSLightingShaderMaterialHairTint) && sizeof(RE::BSLightingShaderMaterialFacegenTint) == sizeof(RE::BSLightingShaderMaterialSnow));
 			return Layout{ sizeof(RE::BSLightingShaderMaterialFacegenTint), 0 };
-		case Feature::kParallaxOcc:
+		case MaterialFeature::kParallaxOcc:
 			return Layout{ sizeof(RE::BSLightingShaderMaterialParallaxOcc), kA0 };
-		case Feature::kMultilayerParallax:
+		case MaterialFeature::kMultilayerParallax:
 			return Layout{ sizeof(RE::BSLightingShaderMaterialMultiLayerParallax), kA0 | kA8 | kB0 };
-		case Feature::kEye:
+		case MaterialFeature::kEye:
 			return Layout{ sizeof(RE::BSLightingShaderMaterialEye), kA0 | kA8 };
-		case Feature::kMultiTexLand:
-		case Feature::kMultiTexLandLODBlend:
-		case Feature::kLODLand:
-		case Feature::kLODLandNoise:
+		case MaterialFeature::kMultiTexLand:
+		case MaterialFeature::kMultiTexLandLODBlend:
+		case MaterialFeature::kLODLand:
+		case MaterialFeature::kLODLandNoise:
 			return std::nullopt;
 		default:  // the other types use the base class
 			return Layout{ sizeof(RE::BSLightingShaderMaterialBase), 0 };
 		}
 	}
-
-	struct Technique
-	{
-		Flag flag;
-		Layout reads;
-	};
 
 	/**
 	 * @brief The flag that selects a technique and what BSLightingShader::SetupMaterial reads for it behind the base class.
@@ -68,33 +62,25 @@ namespace
 	 * Landscape techniques are the game's own to set. The snow sparkle also reads past a Default material, but only numbers:
 	 * the game's glaciers are made that way, and without the flags they would lose their snow.
 	 */
-	std::optional<Technique> TechniqueOf(std::uint32_t a_technique)
+	struct Technique
 	{
-		switch (static_cast<Feature>(a_technique)) {
-		case Feature::kEnvironmentMap:
-			return Technique{ Flag::kEnvMap, { 0xb4, kA0 | kA8 } };
-		case Feature::kGlowMap:
-			return Technique{ Flag::kGlowMap, { 0xa8, kA0 } };
-		case Feature::kParallax:
-			return Technique{ Flag::kParallax, { 0xa8, kA0 } };
-		case Feature::kFaceGen:
-			return Technique{ Flag::kFace, { 0xb8, kA0 | kA8 | kB0 } };
-		case Feature::kFaceGenRGBTint:
-			return Technique{ Flag::kFaceGenRGBTint, { 0xac, 0 } };
-		case Feature::kHairTint:
-			return Technique{ Flag::kHairTint, { 0xac, 0 } };
-		case Feature::kParallaxOcc:
-			return Technique{ Flag::kParallaxOcclusion, { 0xb0, kA0 } };
-		case Feature::kMultilayerParallax:
-			return Technique{ Flag::kMultiLayerParallax, { 0xcc, kA0 | kA8 | kB0 } };
-		case Feature::kEye:
-			return Technique{ Flag::kEyeReflect, { 0xcc, kA0 | kA8 } };
-		default:
-			return std::nullopt;
-		}
-	}
+		MaterialFeature feature;
+		Flag flag;
+		Layout reads;
+	};
+	constexpr Technique kTechniques[]{
+		{ MaterialFeature::kEnvironmentMap, Flag::kEnvMap, { 0xb4, kA0 | kA8 } },
+		{ MaterialFeature::kGlowMap, Flag::kGlowMap, { 0xa8, kA0 } },
+		{ MaterialFeature::kParallax, Flag::kParallax, { 0xa8, kA0 } },
+		{ MaterialFeature::kFaceGen, Flag::kFace, { 0xb8, kA0 | kA8 | kB0 } },
+		{ MaterialFeature::kFaceGenRGBTint, Flag::kFaceGenRGBTint, { 0xac, 0 } },
+		{ MaterialFeature::kHairTint, Flag::kHairTint, { 0xac, 0 } },
+		{ MaterialFeature::kParallaxOcc, Flag::kParallaxOcclusion, { 0xb0, kA0 } },
+		{ MaterialFeature::kMultilayerParallax, Flag::kMultiLayerParallax, { 0xcc, kA0 | kA8 | kB0 } },
+		{ MaterialFeature::kEye, Flag::kEyeReflect, { 0xcc, kA0 | kA8 } },
+	};
 
-	/** @brief Names the mesh in the log, once however often it is loaded. */
+	/** @brief Logs a mesh once, however often it is loaded. */
 	void Report(const RE::BSLightingShaderProperty& a_property, const RE::NiStream& a_stream, Flag a_flag)
 	{
 		const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(a_property.material);
@@ -129,8 +115,10 @@ void ShaderTypeFlagFix::BSLightingShaderProperty_LinkObject::thunk(RE::BSLightin
 		return;
 
 	// Clearing one flag can uncover the next technique in the engine's order.
-	while (const auto technique = TechniqueOf(DrawcallLimitFix::SelectLightingTechnique(a_property->flags.underlying()))) {
-		if (layout->Holds(technique->reads))
+	while (true) {
+		const auto selected = static_cast<MaterialFeature>(DrawcallLimitFix::SelectLightingTechnique(a_property->flags.underlying()));
+		const auto* technique = std::ranges::find(kTechniques, selected, &Technique::feature);
+		if (technique == std::end(kTechniques) || layout->Holds(technique->reads))
 			break;
 		a_property->flags.reset(technique->flag);
 		Report(*a_property, a_stream, technique->flag);

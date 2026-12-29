@@ -10,7 +10,6 @@
 #include "I18n/I18n.h"
 #include "ShaderCache.h"
 #include "State.h"
-#include "Utils/GpuBlock.h"
 
 #define I18N_KEY_PREFIX "feature.terrain_blending."
 
@@ -23,22 +22,13 @@ TerrainBlending::TerrainBlending()
 	settings.Enabled.Bind(CS::SettingRegistry::Declare("TerrainBlending.Enabled"));
 }
 
-namespace
-{
-	using TerrainBlendingGpuBlock = CS::GpuBlock<TerrainBlending::GpuSettings,
-		CS::GpuField<&TerrainBlending::Settings::Enabled, &TerrainBlending::GpuSettings::Enabled>>;
-}
-
 TerrainBlending::GpuSettings TerrainBlending::GetCommonBufferData() const
 {
-	auto data = TerrainBlendingGpuBlock::Fill(settings);
-	data.Enabled = data.Enabled != 0 ? 1u : 0u;
-	return data;
+	return { .Enabled = FrameEnabled() };
 }
 
 bool TerrainBlending::FrameEnabled() const
 {
-	// Without frame revisions the adopted value is the setting itself.
 	return settings.Enabled.Adopted() != 0;
 }
 
@@ -88,12 +78,10 @@ void TerrainBlending::SetupResources()
 
 	D3D11_TEXTURE2D_DESC texDesc;
 	REX::W32::AsReal(mainDepth.texture)->GetDesc(&texDesc);
-	TerrainBlendingPasses::Get().MakeTerrainDepth(texDesc);
-
 	depthSRVBackup = REX::W32::AsReal(mainDepth.depthSRV);
 	prepassSRVBackup = REX::W32::AsReal(zPrepassCopy.depthSRV);
 
-	TerrainBlendingPasses::Get().Setup();
+	TerrainBlendingPasses::Get().Setup(texDesc);
 }
 
 ID3D11ShaderResourceView* TerrainBlending::GetBlendedDepthSRV(bool a_16bit) const
@@ -139,8 +127,6 @@ void TerrainBlending::AroundDepthPass(void (*a_render)(bool, bool), bool a1, boo
 	const auto& extendedMaterials = globals::features::extendedMaterials;
 	// The blend stops in the revision whose readers take the engine's depth instead.
 	useTerrainVT = TerrainBlendingPasses::AdoptPages(extendedMaterials.loaded && extendedMaterials.TerrainVTActive());
-	// While off too, so the first enable's revision has the inputs for the blend's client.
-	graph.Observe();
 
 	const bool blends = BlendsDepth();
 	graph.BeforeDepth(blends);

@@ -116,8 +116,6 @@ void Skin::Capture(Snapshot::Builder& a_builder)
 		return;
 	skin.TakeInputs();
 	skin.CaptureWetness(a_builder);
-	// The owners are checked and the old entries pruned here, on the game side, once per update: the engine's jobs change the scene
-	// graph beside the render.
 	skin.RevalidateOwners(&a_builder.Built());
 	skin.PruneGeometries();
 }
@@ -125,7 +123,7 @@ void Skin::Capture(Snapshot::Builder& a_builder)
 bool Skin::RegisterHolders()
 {
 	Snapshot::Holders::Register({ .name = "Skin.Geometries", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Any, .count = [] {
-									 return Snapshot::Holders::Count{ .items = GetSingleton()->geometryCount.load(std::memory_order_relaxed) };
+									 return Snapshot::Holders::Count{ .items = globals::features::skin.geometryCount.load(std::memory_order_relaxed) };
 								 },
 		.holds = "a skin surface Skin resolved a material for: its geometry and property references",
 		.end = &Skin::LeaveWorld,
@@ -135,9 +133,9 @@ bool Skin::RegisterHolders()
 
 void Skin::LeaveWorld()
 {
-	auto* skin = GetSingleton();
-	skin->geometries.clear();
-	skin->geometryCount.store(0, std::memory_order_relaxed);
+	auto& skin = globals::features::skin;
+	skin.geometries.clear();
+	skin.geometryCount.store(0, std::memory_order_relaxed);
 }
 
 namespace
@@ -162,8 +160,7 @@ void Skin::RevalidateOwners(const Snapshot::FrameSnapshot* a_snapshot)
 {
 	using SceneRenderer::WriterPublish::ActorReader;
 	using SceneRenderer::WriterPublish::ReaderCheck;
-	// A recorded geometry's owner and compatibility come from its surface record. One without a record is asked itself: its actor hasn't
-	// published since the geometry was keyed, or DCLF draws nothing of it.
+	// A geometry has no record when its actor hasn't published since it was keyed, or when DCLF draws nothing of it.
 	const auto* records = a_snapshot ? SceneRenderer::WriterPublish::ReadActors(a_snapshot->sim.get()) : nullptr;
 	std::uint64_t fromRecord = 0, noRecord = 0;
 	const auto mark = [this](GeometryEntry& a_entry, bool a_stale) { staleRevision += std::exchange(a_entry.stale, a_stale) != a_stale; };
@@ -183,7 +180,6 @@ void Skin::RevalidateOwners(const Snapshot::FrameSnapshot* a_snapshot)
 
 bool Skin::IsStale(RE::BSGeometry* a_geometry, const GeometryEntry& a_entry)
 {
-	// An entry observed from a surface record holds no property: its record's compatibility stands until the next observe.
 	const bool compatible = a_entry.property ? SkinMaterials::IsCompatible(a_entry.property.get()) : a_entry.compatible;
 	return (a_entry.actor && !SkinSurfaces::Belongs(a_geometry, a_entry.actor.get().get())) || !compatible;
 }
@@ -308,7 +304,7 @@ Skin::GeometryEntry& Skin::Observe(RE::BSGeometry* a_geometry, const SurfaceInpu
 {
 	auto& entry = geometries[a_geometry];
 	entry.frame = globals::state->frameCountAtomic.load(std::memory_order_relaxed);
-	// The same test as the live Observe, on the record's keys. The record holds no property, so the entry holds none either.
+	// Keep the same as the live Observe. The record holds no property, so the entry holds none either.
 	if (!entry.geometry || entry.propertyKey != a_inputs.property || entry.materialPointer != a_inputs.material || entry.textureSet != a_inputs.textureSet ||
 		entry.diffuse != a_inputs.diffuse || entry.normal != a_inputs.normal || entry.actor != a_inputs.owner || entry.parent != a_inputs.parent) {
 		entry.geometry = RE::NiPointer(a_geometry);
@@ -468,7 +464,6 @@ Skin::GeometryMaterial Skin::MaterialOf(GeometryEntry& entry, GeometryMaterial r
 	ThreadSide::ExpectGame("Advanced Skin's materials");
 	result.profile = MakeData(inputs->settings, Resolve({}, inputs->settings.DefaultProfile), entry.head);
 	result.profile.skinDetailParams.w = 0;
-	// The capture checked the owners (RevalidateOwners).
 	if (entry.stale)
 		return result;
 	if (!entry.ready || entry.revision != inputs->revision || entry.characterRevision != characters->revision ||

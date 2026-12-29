@@ -3,9 +3,7 @@
 
 // The ORG build of the engine's Lighting draws, for DCLF's menu scenes family (Features/DrawcallLimitFix/Features/MenuViews). A draw's
 // engine constants, permutation block, textures', samplers' heap indices and geometry are one latch region; a skinned draw's palettes
-// another (ORG_LATCHED_BONES). The shared constants are written at the anchor's run right after the engine's batch, so they hold the
-// camera the engine's draw would have read.
-// The features that need the world's frame are off.
+// another (ORG_LATCHED_BONES). The features that need the world's frame are off.
 // LIGHTING_ORG_LINEAR (the menu models) keeps Linear Lighting and the features that belong to a material; the latch holds what they read
 // (LIGHTING_ORG_FEATURES). The local map's land goes without them: its target shows the output with no exposure or tonemapping after it.
 #define LIGHTING_ORG

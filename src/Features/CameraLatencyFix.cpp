@@ -120,8 +120,7 @@ void CameraLatencyFix::DrawDebugSection()
 
 void CameraLatencyFix::PostPostLoad()
 {
-	// Each part needs the other: late look applies the tap's counts at the early poll. So both are checked first, and neither goes in
-	// when another plugin holds one of the sites.
+	// Each part needs the other, since late look applies the tap's counts at the early poll. So neither goes in when another plugin holds a site.
 	const bool poll = CameraLatency::UpdateChain::SiteIsEngines();
 	const bool tap = CameraLatency::InputTap::SiteIsEngines();
 	if (poll && tap) {

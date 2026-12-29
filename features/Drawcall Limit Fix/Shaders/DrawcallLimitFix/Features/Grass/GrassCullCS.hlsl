@@ -1,8 +1,6 @@
 // Culls grass instances for the main camera in the depth segment's two phases.
-// Phase 1 runs one thread per instance slot: Grass Optimizations' tests, the instance's frame values for the vertex stage, then last
-// frame's HZB. Occluded instances go on the retest list. Visible ones go to their tier's range (draw slot bucket * 3 + tier) and to the
-// light table's list, which GrassLightingCS lights.
-// Phase 2 tests the retest list against the rebuilt HZB and appends after phase 1's draws.
+// Phase 1 runs a thread per instance slot: Grass Optimizations' tests, then last frame's HZB. Phase 2 tests what that hid against the rebuilt
+// HZB and appends after phase 1's draws. Visible instances go to their tier's range (draw slot bucket * 3 + tier) and to GrassLightingCS's list.
 #include "Common/LinearDispatch.hlsli"
 #include "DrawcallLimitFix/Features/Grass/GrassLayout.hlsli"
 #include "ORGModuleServices/HzbTest.hlsli"
@@ -88,13 +86,12 @@ uint2 Pcg2d(uint2 v)
 	return v;
 }
 
-// Uniform in [0, 1).
 float RandFloat(uint a_bits)
 {
 	return asfloat((a_bits & 0x007FFFFFu) | 0x3F800000u) - 1.0;
 }
 
-// Grass Optimizations' WindScalar.
+// Grass Optimizations'.
 float WindScalar(float a_basis, float a_timer)
 {
 	const float a = 0.4 * (a_basis + a_timer);
@@ -119,7 +116,6 @@ float2 StormTimers(float2 a_timers)
 	return a_timers - wrap * round(a_timers / wrap);
 }
 
-// GustSample reads the gust table in the draw row when an instance needs it.
 void LoadGrassWind(ByteAddressBuffer a_draw)
 {
 	const float4 a = asfloat(a_draw.Load4(kRowWind));
@@ -157,26 +153,7 @@ Cull LoadCull(ByteAddressBuffer a_draw)
 	const float4 c = asfloat(a_draw.Load4(kRowCull + 32));
 	const float4 d = asfloat(a_draw.Load4(kRowCull + 48));
 	const uint4 e = a_draw.Load4(kRowCull + 64);
-	Cull cull;
-	cull.EdgeFadeFraction = a.x;
-	cull.FullDetailPx = a.y;
-	cull.MinKeep = a.z;
-	cull.FadeBand = a.w;
-	cull.CostBias = b.x;
-	cull.CostBiasStart = b.y;
-	cull.ProjScale = b.z;
-	cull.MaxDistSq = b.w;
-	cull.AlphaParam1 = c.y;
-	cull.AlphaParam2 = c.z;
-	cull.InvisibleFadeCull = c.w;
-	cull.SimpleShadingPx = d.x;
-	cull.CollisionDistSq = d.y;
-	cull.MidLodPx = d.z;
-	cull.FarLodPx = d.w;
-	cull.LodBandPx = asfloat(e.x);
-	cull.Flags = e.y;
-	cull.OcclusionDepthBias = asfloat(e.z);
-	cull.OcclusionTightness = asfloat(e.w);
+	const Cull cull = { a, b, c.yzw, d, asfloat(e.x), e.y, asfloat(e.zw) };
 	return cull;
 }
 
@@ -304,12 +281,12 @@ float2 TierWeights(Cull a_cull, float a_projPx, uint a_bucketFlags)
 	return float2(hasMid ? saturate((a_cull.MidLodPx + halfBand - a_projPx) * bandRcp) : 0.0, hasFar ? saturate((farStart - a_projPx) * farRcp) : 0.0);
 }
 
-// Whether Grass Collision can displace an instance at a_viewXY, relative to the eye. CollisionUpdateCS judges a tile by the displacement of
-// instances up to this reach. Larger ones always count.
+// CollisionUpdateCS judges a tile by the displacement of instances up to this reach. Larger ones always count.
 static const float kCollisionTileMaxReach = 256.0;
 // GrassCollision.hlsli's TEXTURE_SIZE and WORLD_SIZE.
 static const int kCollisionCells = 512;
 static const float kCollisionUnits = 4096.0;
+// Whether Grass Collision can displace an instance at a_viewXY, relative to the eye.
 bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_reach)
 {
 	const uint maskIndex = a_draw.Load(kRowCollisionMask);
@@ -333,15 +310,14 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 }
 
 [numthreads(64, 1, 1)] void main(uint3 a_thread : SV_DispatchThreadID) {
-	const uint id = LinearThread(a_thread.xy, 64);
+	const uint index = LinearThread(a_thread.xy, 64);
 	ByteAddressBuffer draw = ResourceDescriptorHeap[DrawIndex];
 	RWByteAddressBuffer draws = ResourceDescriptorHeap[DrawsIndex];
 	const Cull cull = LoadCull(draw);
 	if (Phase == 2) {
-		Retest(id, draws, cull);
+		Retest(index, draws, cull);
 		return;
 	}
-	const uint index = id;
 	float3 origin;
 	float spawnStart;
 	uint bucket;
@@ -359,7 +335,6 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	const float2 localXY = Halfs(raw0.x);
 	const float3 local = float3(localXY, f16tof32(raw0.y & 0xFFFF));
 	const float3 world = origin + local;
-	// The latch's eye, so distance and frustum use the same camera.
 	ByteAddressBuffer latch = ResourceDescriptorHeap[LatchIndex];
 	const float3 eye = LatchCullEye(latch, LatchOffset).xyz;
 	// The eye from the origin first, which skips the absolute position's rounding.
@@ -369,7 +344,9 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 
 	float3 centre;
 	float radius;
-	Bound(raw0, raw1, world, asfloat(buckets.Load3(bucketBase + kBucketBoundCenter)), asfloat(buckets.Load(bucketBase + kBucketModelRadius)), centre, radius);
+	const float3 boundCenter = asfloat(buckets.Load3(bucketBase + kBucketBoundCenter));
+	const float modelRadius = asfloat(buckets.Load(bucketBase + kBucketModelRadius));
+	Bound(raw0, raw1, world, boundCenter, modelRadius, centre, radius);
 	const float4x4 viewProj = LatchViewProj(latch, LatchOffset);
 	if (distSq > cull.MaxDistSq) {
 		Count(draws, kStatFar);
@@ -382,7 +359,7 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 
 	// By camera depth, so it stays consistent across the view.
 	const float sizeVariance = f16tof32(raw1.z >> 16);
-	const float instanceRadius = asfloat(buckets.Load(bucketBase + kBucketModelRadius)) * (1.0 + max(sizeVariance, 0.0));
+	const float instanceRadius = modelRadius * (1.0 + max(sizeVariance, 0.0));
 	const precise float3 worldRelative = world - eye;
 	const float4 clip = mul(viewProj, float4(worldRelative, 1.0));
 	const float projPx = (instanceRadius * length(viewProj[3].xyz) / max(clip.w, 1e-4)) * cull.ProjScale;
@@ -390,7 +367,8 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	// Both tier transitions dither by one value. A costlier mesh is drawn less far and must be larger, ramped in past the bias's start
 	// distance. The cost follows the transitions, so the density doesn't jump where an instance changes its tier.
 	const uint2 rand = Pcg2d(uint2(index, 0u));
-	const float2 weights = TierWeights(cull, projPx, buckets.Load(bucketBase + kBucketFlags));
+	const uint bucketFlags = buckets.Load(bucketBase + kBucketFlags);
+	const float2 weights = TierWeights(cull, projPx, bucketFlags);
 	const float dither = RandFloat(rand.y);
 	const uint tier = dither < weights.y ? 2 : (dither < weights.x ? 1 : 0);
 	const float2 lodCost = asfloat(buckets.Load2(bucketBase + kBucketLodMeshCost));
@@ -411,18 +389,16 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	const float effFullPx = cull.FullDetailPx * pxScale;
 	// The minimum density is reached at a two-pixel radius, before the mesh cost bias.
 	const float minDensityPx = 2.0 * pxScale;
-	bool thinned = false;
 	if (projPx < effFullPx) {
 		const float t = saturate((effFullPx - projPx) / max(effFullPx - minDensityPx, 1e-4));
 		const float keep = lerp(1.0, cull.MinKeep, t);
 		const float h = RandFloat(rand.x);
 		const float cutoff = keep * (1.0 + cull.FadeBand);
-		thinned = h > cutoff;
+		if (h > cutoff) {
+			Count(draws, kStatThinned);
+			return;
+		}
 		lodFade = saturate((cutoff - h) / max(keep * cull.FadeBand, 1e-4));
-	}
-	if (thinned) {
-		Count(draws, kStatThinned);
-		return;
 	}
 
 	// The cost-biased distance's edge, the engine's distance fade, and the spawn fade-in.
@@ -435,20 +411,19 @@ bool InActiveCollisionTile(ByteAddressBuffer a_draw, float2 a_viewXY, float a_re
 	const float4 times = asfloat(draw.Load4(kRowTimeBase));  // timeBase, prevTimeBase, fadeNow, fadeInTimeRcp
 	const float spawnFade = saturate((times.z - spawnStart) * times.w);
 	const float fade = distFade * spawnFade * lodFade;
-	// Also a fade that the alpha test discards everywhere, at the vertex stage's unorm16 precision.
+	// Drops a fade that the alpha test discards everywhere, too, at the vertex stage's unorm16 precision.
 	const float storedFade = round(saturate(fade) * 65535.0) / 65535.0;
 	if (fade <= cull.InvisibleFadeCull || storedFade < asfloat(buckets.Load(bucketBase + kBucketAlphaRef)) - 1e-3) {
 		Count(draws, kStatFaded);
 		return;
 	}
 
-	// Whatever occlusion says, since phase 2 reads the tier.
+	// Written before the occlusion test, since phase 2 reads the tier.
 	const float wavePeriod = asfloat(buckets.Load(bucketBase + kBucketWavePeriod));
 	const float basis = (localXY.x + localXY.y) * -0.0078125;
-	const uint bucketFlags = buckets.Load(bucketBase + kBucketFlags);
 	uint flags = tier;
 	if (distSq < cull.CollisionDistSq) {
-		const float reach = (length(asfloat(buckets.Load3(bucketBase + kBucketBoundCenter))) + asfloat(buckets.Load(bucketBase + kBucketModelRadius))) * max(1.0, abs(1.0 + sizeVariance));
+		const float reach = (length(boundCenter) + modelRadius) * max(1.0, abs(1.0 + sizeVariance));
 		flags |= InActiveCollisionTile(draw, dv.xy, reach) ? kFrameCollision : 0u;
 	}
 	flags |= (cull.SimpleShadingPx > 0.0 && projPx < cull.SimpleShadingPx) || (bucketFlags & (kBucketNoMaps << tier)) != 0 ? kFrameSimpleShading : 0u;

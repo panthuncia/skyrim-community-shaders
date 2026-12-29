@@ -59,21 +59,6 @@ namespace RenderGraph::Frame::Revision
 			"thread and adopted whole at a frame's Begin");
 	}
 
-	namespace
-	{
-		std::vector<std::function<void()>>& SetupObservers()
-		{
-			static std::vector<std::function<void()>> s_observers;
-			return s_observers;
-		}
-	}
-
-	void OnSetupBuildPoint(std::function<void()> a_observe)
-	{
-		if (a_observe)
-			SetupObservers().push_back(std::move(a_observe));
-	}
-
 	void EvaluateAtSetup(std::string_view a_point)
 	{
 		auto& coordinator = GetCoordinator();
@@ -82,9 +67,6 @@ namespace RenderGraph::Frame::Revision
 			return;
 		if (!FrameAnchors::IsRenderOwner())
 			RenderGraph::Fatal("frame revision", fmt::format("{} evaluated the declarations on a thread that does not own rendering", a_point));
-		const auto observers = SetupObservers();  // copied, since an observer may add another
-		for (const auto& observe : observers)
-			observe();
 		const auto values = Vars::Lane::Take();
 		if (!values)
 			return;
