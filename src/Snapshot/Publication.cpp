@@ -356,10 +356,12 @@ namespace Snapshot
 			a_snapshot.interior = Util::ShowsInterior(cell);
 			a_snapshot.worldLoaded = has3D && cell;
 			// Taken before the water update (WaterEffects::Capture), whose reflection cube hides the player's current root.
-			const auto* firstPersonRoot = player ? player->Get3D1(true) : nullptr;
-			a_snapshot.firstPersonShown = firstPersonRoot && !firstPersonRoot->GetFlags().any(RE::NiAVObject::Flag::kHidden);
-			const auto* thirdPersonRoot = player ? player->Get3D1(false) : nullptr;
-			a_snapshot.thirdPersonShown = thirdPersonRoot && !thirdPersonRoot->GetFlags().any(RE::NiAVObject::Flag::kHidden);
+			const auto shown = [&](bool a_firstPerson) {
+				const auto* root = player ? player->Get3D1(a_firstPerson) : nullptr;
+				return root && !root->GetFlags().any(RE::NiAVObject::Flag::kHidden);
+			};
+			a_snapshot.firstPersonShown = shown(true);
+			a_snapshot.thirdPersonShown = shown(false);
 			a_snapshot.kind = MainThreadKind(menus, has3D);
 			a_snapshot.loadEpoch = LoadEpoch();
 			a_snapshot.engine = CaptureEngineValues();
@@ -414,20 +416,14 @@ namespace Snapshot
 			auto& stats = Counters();
 			const auto published = stats.published.exchange(0);
 			const auto frameOnly = stats.frameOnly.exchange(0);
-			const auto replaced = stats.replaced.exchange(0);
-			const auto adopted = stats.adopted.exchange(0);
-			const auto repeats = stats.repeats.exchange(0);
-			const auto renders = stats.renders.exchange(0);
-			const auto shared = stats.blocksShared.exchange(0);
-			const auto made = stats.blocksMade.exchange(0);
 			const auto ns = stats.captureNs.exchange(0);
-			const auto folded = stats.mostFolded.exchange(0);
 			logger::info(
 				"[Snapshot] {} (load epoch {}, snapshot {}, {}): {} published ({} frame-only: loading screen, movie or outside an update), {} adopted, "
 				"{} replaced unadopted (at most {} updates in one), {} render frames, {} repeats; blocks {} shared, {} new; capture {:.1f} us a game snapshot; "
 				"{} menu reads before the menu flags were watched (total)",
-				a_why, a_snapshot.loadEpoch, a_snapshot.id, FrameKindName(a_snapshot.kind), published, frameOnly, adopted, replaced, folded, renders, repeats,
-				shared, made, published > frameOnly ? static_cast<double>(ns) / 1000.0 / static_cast<double>(published - frameOnly) : 0.0,
+				a_why, a_snapshot.loadEpoch, a_snapshot.id, FrameKindName(a_snapshot.kind), published, frameOnly, stats.adopted.exchange(0), stats.replaced.exchange(0),
+				stats.mostFolded.exchange(0), stats.renders.exchange(0), stats.repeats.exchange(0), stats.blocksShared.exchange(0), stats.blocksMade.exchange(0),
+				published > frameOnly ? static_cast<double>(ns) / 1000.0 / static_cast<double>(published - frameOnly) : 0.0,
 				Util::MenuState::UnwatchedReads());
 			logger::info("{}", Retire::TakeStatsLine());
 		}
@@ -448,25 +444,28 @@ namespace Snapshot
 			Retire::LetGo(std::move(snapshot));
 		}
 
+		/** @brief a_fresh takes the place of a_older, which is never rendered. */
+		void Supersede(const FrameSnapshot& a_older, FrameSnapshot& a_fresh)
+		{
+			a_fresh.events.MergeOlder(a_older.events);
+			RenderGraph::Engine::Native::RenderThread::Superseded(a_older, a_fresh);
+		}
+
 		/** @brief Hands a_fresh to the render side. From here on nobody writes it. */
 		std::shared_ptr<const FrameSnapshot> Publish(std::shared_ptr<FrameSnapshot>&& a_fresh)
 		{
 			auto& stats = Counters();
-			// Never rendered, so it retires at once.
-			if (const auto unadopted = Slot().Take()) {
-				a_fresh->events.MergeOlder((*unadopted)->events);
-				RenderGraph::Engine::Native::RenderThread::Superseded(**unadopted, *a_fresh);
+			const auto replace = [&](std::shared_ptr<const FrameSnapshot> a_older) {
+				Supersede(*a_older, *a_fresh);
 				stats.replaced.fetch_add(1, std::memory_order_relaxed);
-				Retire::LetGo(std::move(*unadopted));
-			}
+				Retire::LetGo(std::move(a_older));
+			};
+			if (const auto unadopted = Slot().Take())
+				replace(std::move(*unadopted));
 			const auto folded = a_fresh->events.gameUpdates;
 			Util::AtomicMax(stats.mostFolded, folded);
-			if (auto dropped = std::move(Game().dropped)) {
-				a_fresh->events.MergeOlder(dropped->events);
-				RenderGraph::Engine::Native::RenderThread::Superseded(*dropped, *a_fresh);
-				stats.replaced.fetch_add(1, std::memory_order_relaxed);
-				Retire::LetGo(std::move(dropped));
-			}
+			if (auto dropped = std::move(Game().dropped))
+				replace(std::move(dropped));
 			a_fresh->published = std::chrono::steady_clock::now();
 			StallProbe::OnPublish(std::chrono::duration_cast<std::chrono::nanoseconds>(a_fresh->published.time_since_epoch()).count());
 			if (a_fresh->sub == 0)
@@ -567,10 +566,8 @@ namespace Snapshot
 				const bool interfaceInline = static_cast<const Routed::FramePayload*>(a_fresh->nativeFrame.get())->interfaceInline;
 				// Dropped by the cadence mode, so its events go to the next update's.
 				if (!a_renders) {
-					if (Game().dropped) {
-						a_fresh->events.MergeOlder(Game().dropped->events);
-						Routed::Superseded(*Game().dropped, *a_fresh);
-					}
+					if (Game().dropped)
+						Supersede(*Game().dropped, *a_fresh);
 					Retire::LetGo(std::exchange(Game().dropped, std::move(a_fresh)));
 					return;
 				}
@@ -597,19 +594,13 @@ namespace Snapshot
 			{
 				if (a_paced)
 					PaceGameUpdate();
-				const auto updates = ++Game().lineUpdates;
-				if (updates % kSideEffectLineUpdates == 0) {
-					if (const auto line = SideEffects::TakeStatsLine(); !line.empty())
+				if (++Game().lineUpdates % kSideEffectLineUpdates)
+					return;
+				namespace Native = RenderGraph::Engine::Native;
+				for (const auto& line : { SideEffects::TakeStatsLine(), CopyGroup::TakeStatsLine(), Native::WaterEffects::TakeStatsLine(), Native::RenderThread::TakeStatsLine(),
+						 Native::PluginPresents::TakeStatsLine() })
+					if (!line.empty())
 						logger::info("{}", line);
-					if (const auto line = CopyGroup::TakeStatsLine(); !line.empty())
-						logger::info("{}", line);
-					if (const auto line = RenderGraph::Engine::Native::WaterEffects::TakeStatsLine(); !line.empty())
-						logger::info("{}", line);
-					if (const auto line = RenderGraph::Engine::Native::RenderThread::TakeStatsLine(); !line.empty())
-						logger::info("{}", line);
-					if (const auto line = RenderGraph::Engine::Native::PluginPresents::TakeStatsLine(); !line.empty())
-						logger::info("{}", line);
-				}
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
@@ -635,16 +626,18 @@ namespace Snapshot
 		stl::write_thunk_call<MainUpdate_DrawFrame>(REL::RelocationID(35565, 36564).address() + Util::VersionedRelocation::Select(0x5D2, 0xA97, 0xAA9));
 		// With or without DCLF every update seals a group.
 		CopyGroup::Install();
-		if (!RenderGraph::Engine::MainTick::AddFirst("the update's copy group end", [] { CopyGroup::EndUpdate(); }))
-			RenderGraph::Fatal("snapshot lifetimes", "the frame-job wait is not hooked, so the update's copy group would never end");
-		if (!RenderGraph::Engine::MainTick::Add("the snapshot update's end", [] { UpdateEndAtTick(); }))
-			RenderGraph::Fatal("snapshot lifetimes", "the frame-job wait is not hooked, so the update would never end");
+		const auto require = [](bool a_hooked, const char* a_what, const char* a_why) {
+			if (!a_hooked)
+				RenderGraph::Fatal(a_what, fmt::format("the frame-job wait is not hooked, so {}", a_why));
+		};
+		namespace MainTick = RenderGraph::Engine::MainTick;
+		require(MainTick::AddFirst("the update's copy group end", [] { CopyGroup::EndUpdate(); }), "snapshot lifetimes", "the update's copy group would never end");
+		require(MainTick::Add("the snapshot update's end", [] { UpdateEndAtTick(); }), "snapshot lifetimes", "the update would never end");
 		// Only once the frame jobs are joined: they (the cell animations, Havok) would race an engine object's last release.
-		if (!RenderGraph::Engine::MainTick::AddIdle("the snapshot retire queue's engine lane", [] { Retire::DrainEngine(); }))
-			RenderGraph::Fatal("snapshot lifetimes", "the frame-job wait is not hooked, so engine references would never be let go");
+		require(MainTick::AddIdle("the snapshot retire queue's engine lane", [] { Retire::DrainEngine(); }), "snapshot lifetimes", "engine references would never be let go");
 		SideEffects::InstallHooks();
-		if (!RenderGraph::Engine::MainTick::AddFirst("the post-render list's main-thread jobs", [] { SideEffects::AtFrameJobsJoined(); }))
-			RenderGraph::Fatal("snapshot side effects", "the frame-job wait is not hooked, so the sky, shared particle and grass jobs would never run");
+		require(MainTick::AddFirst("the post-render list's main-thread jobs", [] { SideEffects::AtFrameJobsJoined(); }), "snapshot side effects",
+			"the sky, shared particle and grass jobs would never run");
 		FaceTint::InstallHooks();
 		RegisterCapture(&PrecipitationOcclusion::Capture);
 		RenderGraph::Engine::Native::WaterEffects::InstallHooks();
