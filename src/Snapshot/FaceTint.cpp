@@ -79,34 +79,28 @@ namespace Snapshot::FaceTint
 		/** @brief Unwrapped, when it is a 2D texture of the tint target's size, RGBA8, one mip. Else null and why not. */
 		ID3D11Texture2D* UsableHeadTexture(const RE::NiSourceTexture& a_head, std::uint32_t a_width, std::uint32_t a_height, std::string& a_why)
 		{
+			const auto unusable = [&](std::string a_reason) {
+				a_why = std::move(a_reason);
+				return nullptr;
+			};
 			const auto* data = a_head.rendererTexture;
-			if (!data) {
-				a_why = "it has no renderer texture";
-				return nullptr;
-			}
-			if (!data->texture) {
-				a_why = "its renderer texture has no D3D11 texture";
-				return nullptr;
-			}
+			if (!data)
+				return unusable("it has no renderer texture");
+			if (!data->texture)
+				return unusable("its renderer texture has no D3D11 texture");
 			auto* resource = Tripwire::Unwrap(data->texture);
-			if (!resource) {
-				a_why = "its D3D11 texture is a native handle with nothing to unwrap";
-				return nullptr;
-			}
+			if (!resource)
+				return unusable("its D3D11 texture is a native handle with nothing to unwrap");
 			D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
 			resource->GetType(&dimension);
-			if (dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D) {
-				a_why = fmt::format("its D3D11 texture is not 2D (dimension {})", static_cast<int>(dimension));
-				return nullptr;
-			}
+			if (dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D)
+				return unusable(fmt::format("its D3D11 texture is not 2D (dimension {})", static_cast<int>(dimension)));
 			auto* texture = static_cast<ID3D11Texture2D*>(resource);
 			D3D11_TEXTURE2D_DESC desc{};
 			texture->GetDesc(&desc);
-			if (desc.Width != a_width || desc.Height != a_height || desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || desc.MipLevels != 1 || desc.ArraySize != 1) {
-				a_why = fmt::format("its texture is {}x{}, format {}, {} mips, {} layers", desc.Width, desc.Height, static_cast<int>(desc.Format), desc.MipLevels,
-					desc.ArraySize);
-				return nullptr;
-			}
+			if (desc.Width != a_width || desc.Height != a_height || desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || desc.MipLevels != 1 || desc.ArraySize != 1)
+				return unusable(fmt::format("its texture is {}x{}, format {}, {} mips, {} layers", desc.Width, desc.Height, static_cast<int>(desc.Format), desc.MipLevels,
+					desc.ArraySize));
 			return texture;
 		}
 
