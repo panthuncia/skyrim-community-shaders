@@ -744,9 +744,10 @@ namespace RenderGraph::Engine::Scaleform::Passes
 				                       added                                   ? "tracked (new: declared from the next build)" :
 				                       Engine::Native::PromotedTextureOf(view) ? "promoted" :
 				                                                                 "tracked";
-				// Until a build declares the read, the raw index is the fallback, and the validator counts it as declared.
+				// The client declares the read from its next build on, and until that build switches in the raw index is the fallback. The glyph
+				// cache's texture may be read then: a context write to a promoted texture ends with a move back to shader-read.
 				std::optional<RenderGraph::UndeclaredAccess::DeclaredViewScope> declared;
-				if (reads[i] && !added)
+				if (reads[i])
 					declared.emplace();
 				// An engine target has no binding of its own: Record puts the declared read's index in its place.
 				if (reads[i] && engineTarget) {

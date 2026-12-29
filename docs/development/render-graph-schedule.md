@@ -24,7 +24,7 @@ when both use a resource the graph does not know. Better: declare the use.
 
 - `CS_ORG_SHUFFLE_PASSES=<seed>` shuffles the passes that nothing orders, always the same way for one seed. If the image changes, or synchronization
   validation reports a hazard, some pass uses what it does not declare. Try a few seeds, then look in the window at the passes that use the resource.
-- `undeclared access` warnings in `CommunityShaders.log` name descriptor indices a pass used without declaring them.
+- Development builds stop at a descriptor index or buffer ref that no pass declared. The `undeclared access` message names the code and the resource.
 
 A resource no pass writes cannot be read too early, so reading it needs no declaration.
 
