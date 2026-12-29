@@ -87,9 +87,6 @@ namespace PostChain
 		constexpr uint32_t kPlanSeedOffset = kGhostSeedOffset + kGhostSeedBytes;
 		constexpr uint32_t kPlanSeedBytes = 16;
 		constexpr uint32_t kUploadBytes = Align256(kPlanSeedOffset + kPlanSeedBytes);
-		constexpr const char* kImagingName = "PostProcessing::PhysicalLens::ReverseOptics";
-		constexpr const char* kTableName = "PostProcessing::PhysicalLens::MappingParameters";
-		constexpr const char* kLensName = "PostProcessing::PhysicalLens::Parameters";
 
 		// The seeds of the ghost arguments: TraceBeams/ShadeBeams at 0, the fine draw at 12 (read as a non-indexed
 		// draw: count, instances, then two zero words), RequestPlans/ExpandCachedJobs at 32, ReduceGhosts at 48, the area draws at 64 + 20k.
@@ -271,10 +268,10 @@ namespace PostChain
 		}
 
 		/** @brief A structured buffer with an SRV and a UAV. */
-		std::shared_ptr<org::Buffer> MakeStructured(uint32_t a_count, uint32_t a_stride, const char* a_name)
+		std::shared_ptr<org::Buffer> MakeStructured(uint32_t a_count, uint32_t a_stride, std::string_view a_name)
 		{
 			auto buffer = org::Buffer::CreateUnmaterializedStructuredBuffer(rhi::ContentLifetime::Persistent, a_count, a_stride, true);
-			buffer->SetName(a_name);
+			buffer->SetName(std::string(a_name));
 			buffer->Materialize();
 			return buffer;
 		}
@@ -518,9 +515,9 @@ namespace PostChain
 				r.sized = SizedFor(shape.width, shape.height);
 				a_builder.Register(*mapping);
 				a_builder.Register(*focus);
-				a_builder.Register(kImagingName, imagingBuffer);
-				a_builder.Register(kTableName, tableBuffer);
-				a_builder.Register(kLensName, lensBuffer);
+				a_builder.Register(imagingBuffer);
+				a_builder.Register(tableBuffer);
+				a_builder.Register(lensBuffer);
 				if (!readback)
 					readback = RunReadback::Create("PostProcessing::PhysicalLens::FocusReadback", { 256 });
 				r.stamp = readback->BuildStamp(a_builder);
@@ -770,10 +767,9 @@ namespace PostChain
 			void BuildFlare(Builder& a_builder, LensRun& r)
 			{
 				const auto& rs = *r.sized;
-				for (const auto& [name, resource] : flareBuffers)
-					a_builder.Register(name, resource);
-				a_builder.Register(std::string(Published::kPhysicalLensWaveTiles), rs.waveTiles);
-				a_builder.Register("PostProcessing::PhysicalLens::ActiveDiffractionTiles", rs.waveWorkTiles);
+				for (const auto& buffer : { candidates, regions, sources, waveKernel, waveSources, jobs, bundles, rays, pupils, planTable, planStatus, planRequests, waveDispatch,
+						 ghostArguments, planArguments, rs.waveTiles, rs.waveWorkTiles })
+					a_builder.Register(buffer);
 				for (const auto* texture : { waveTextures[0].get(), waveTextures[1].get(), waveTextures[2].get(), waveMax.get(), rs.waveRadiance.get(), rs.ghosts.get(),
 						 rs.blueViolet.get(), rs.areaLayers[0].get(), rs.areaLayers[1].get(), rs.areaLayers[2].get(), atlas.get(), material.get() })
 					a_builder.Register(*texture);
@@ -997,33 +993,26 @@ namespace PostChain
 				focus = std::make_unique<GraphResources::Texture2D>(TextureDesc(1, 1, 1, kFocusFormat), "PostProcessing::PhysicalLens::Focus",
 					GraphResources::Options{ .lifetime = GraphResources::Lifetime::History });
 				constants = RenderGraph::MakeLatch("cs.pp.physical-lens.constants", kUploadBytes);
-				imagingBuffer = MakeConstantBuffer(kImagingBytes, kImagingName);
-				tableBuffer = MakeConstantBuffer(kTableBytes, kTableName);
-				lensBuffer = MakeConstantBuffer(kLensBytes, kLensName);
+				imagingBuffer = MakeConstantBuffer(kImagingBytes, "PostProcessing::PhysicalLens::ReverseOptics");
+				tableBuffer = MakeConstantBuffer(kTableBytes, "PostProcessing::PhysicalLens::MappingParameters");
+				lensBuffer = MakeConstantBuffer(kLensBytes, "PostProcessing::PhysicalLens::Parameters");
 				constexpr uint32_t sourceCount = PhysicalLens::SourceCount, perSource = PhysicalLensOptics::PathsPerSource;
 				constexpr uint32_t rayCount = 6 * perSource * 3 * PhysicalLensOptics::Vertices;
-				const auto add = [&](std::shared_ptr<org::Buffer>& a_buffer, uint32_t a_count, uint32_t a_stride, const char* a_name) {
-					a_buffer = MakeStructured(a_count, a_stride, a_name);
-					flareBuffers.emplace_back(a_name, a_buffer);
-				};
-				add(candidates, PhysicalLens::CandidateCount, 32, "PostProcessing::PhysicalLens::Candidates");
-				add(regions, PhysicalLens::TileCount, 16, std::string(Published::kPhysicalLensWaveRegions).c_str());
-				add(sources, sourceCount, 32, "PostProcessing::PhysicalLens::Sources");
-				add(waveKernel, 12, 16, std::string(Published::kPhysicalLensWaveKernel).c_str());
-				add(waveSources, sourceCount * 7, 16, std::string(Published::kPhysicalLensWaveSources).c_str());
-				add(jobs, sourceCount * perSource, 32, "PostProcessing::PhysicalLens::VisibleJobs");
-				add(bundles, sourceCount * perSource * 3, 32, "PostProcessing::PhysicalLens::Bundles");
-				add(rays, rayCount, 16, "PostProcessing::PhysicalLens::Rays");
-				add(pupils, sourceCount * perSource * PhysicalLensOptics::Grid, 8, "PostProcessing::PhysicalLens::PupilCoordinates");
-				add(planTable, kPlanCount * 6, 16, "PostProcessing::PhysicalLens::PlanningTable");
-				add(planStatus, kPlanCount, 4, "PostProcessing::PhysicalLens::PlanningValidity");
-				add(planRequests, 4 * perSource, 4, "PostProcessing::PhysicalLens::PlanningRequests");
+				candidates = MakeStructured(PhysicalLens::CandidateCount, 32, "PostProcessing::PhysicalLens::Candidates");
+				regions = MakeStructured(PhysicalLens::TileCount, 16, Published::kPhysicalLensWaveRegions);
+				sources = MakeStructured(sourceCount, 32, "PostProcessing::PhysicalLens::Sources");
+				waveKernel = MakeStructured(12, 16, Published::kPhysicalLensWaveKernel);
+				waveSources = MakeStructured(sourceCount * 7, 16, Published::kPhysicalLensWaveSources);
+				jobs = MakeStructured(sourceCount * perSource, 32, "PostProcessing::PhysicalLens::VisibleJobs");
+				bundles = MakeStructured(sourceCount * perSource * 3, 32, "PostProcessing::PhysicalLens::Bundles");
+				rays = MakeStructured(rayCount, 16, "PostProcessing::PhysicalLens::Rays");
+				pupils = MakeStructured(sourceCount * perSource * PhysicalLensOptics::Grid, 8, "PostProcessing::PhysicalLens::PupilCoordinates");
+				planTable = MakeStructured(kPlanCount * 6, 16, "PostProcessing::PhysicalLens::PlanningTable");
+				planStatus = MakeStructured(kPlanCount, 4, "PostProcessing::PhysicalLens::PlanningValidity");
+				planRequests = MakeStructured(4 * perSource, 4, "PostProcessing::PhysicalLens::PlanningRequests");
 				waveDispatch = MakeRaw(16, "PostProcessing::PhysicalLens::DiffractionDispatch");
 				ghostArguments = MakeRaw(128, "PostProcessing::PhysicalLens::IndirectArguments");
 				planArguments = MakeRaw(16, "PostProcessing::PhysicalLens::PlanningDispatch");
-				flareBuffers.emplace_back("PostProcessing::PhysicalLens::DiffractionDispatch", waveDispatch);
-				flareBuffers.emplace_back("PostProcessing::PhysicalLens::IndirectArguments", ghostArguments);
-				flareBuffers.emplace_back("PostProcessing::PhysicalLens::PlanningDispatch", planArguments);
 				for (uint32_t i = 0; i < 3; ++i)
 					waveTextures[i] = std::make_unique<GraphResources::Texture2D>(TextureDesc(i == 1 ? 512 : 1024, i == 1 ? 512 : 1024, 3, DXGI_FORMAT_R32G32B32A32_FLOAT),
 						std::format("PostProcessing::PhysicalLens::WaveScratch{}", i), persistent);
@@ -1055,7 +1044,7 @@ namespace PostChain
 				next->width = a_width;
 				next->height = a_height;
 				const uint32_t tiles = ((a_width + 15) / 16) * ((a_height + 15) / 16);
-				next->waveTiles = MakeStructured(tiles, 4, std::string(Published::kPhysicalLensWaveTiles).c_str());
+				next->waveTiles = MakeStructured(tiles, 4, Published::kPhysicalLensWaveTiles);
 				next->waveWorkTiles = MakeStructured(tiles, 4, "PostProcessing::PhysicalLens::ActiveDiffractionTiles");
 				next->waveRadiance = std::make_unique<GraphResources::Texture2D>(TextureDesc(a_width, a_height, 3, DXGI_FORMAT_R32_FLOAT),
 					std::string(Published::kPhysicalLensWaveTail), persistent);
@@ -1100,7 +1089,6 @@ namespace PostChain
 			std::shared_ptr<org::Buffer> imagingBuffer, tableBuffer, lensBuffer;
 			std::shared_ptr<org::Buffer> candidates, regions, sources, waveKernel, waveSources, jobs, bundles, rays, pupils;
 			std::shared_ptr<org::Buffer> planTable, planStatus, planRequests, waveDispatch, ghostArguments, planArguments;
-			std::vector<std::pair<std::string, std::shared_ptr<org::Resource>>> flareBuffers;  // registered at each build
 			std::array<std::unique_ptr<GraphResources::Texture2D>, 3> waveTextures;            // 1024, 512 and 1024 squared, 3 bands; 0 and 2 are scratch
 			std::unique_ptr<GraphResources::Texture2D> waveMax, atlas, material;
 			std::shared_ptr<const LensSized> sized;  // the newest size's

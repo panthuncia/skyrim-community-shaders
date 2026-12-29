@@ -318,8 +318,8 @@ namespace PostChain
 		* bind it with Bind::Srv(twin) or ImageOf, never through Graph(). Any other twin is held through its graph resource.
 		*/
 		void Register(const GraphResources::Resource& a_resource);
-		/** @brief An effect-owned graph resource that is not a twin, such as a constant buffer, by name. Call at every build. */
-		void Register(std::string_view a_name, std::shared_ptr<org::Resource> a_resource);
+		/** @brief The same for a graph resource that is not a twin, such as a constant buffer. */
+		void Register(std::shared_ptr<org::Resource> a_resource);
 
 		/** @brief Find returns it, or a null image. */
 		void Publish(std::string_view a_name, const Image& a_image);

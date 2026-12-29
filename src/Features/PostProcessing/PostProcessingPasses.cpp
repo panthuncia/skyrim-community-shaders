@@ -78,7 +78,7 @@ namespace PostChain
 		std::uint32_t gateUsed = kDrawEntry + 1;
 		std::vector<std::pair<std::array<std::uint32_t, 3>, std::uint32_t>> fixed;  // a fixed dispatch size and its gate entry
 		std::vector<std::unique_ptr<GraphResources::Texture2D>> images;
-		std::vector<std::pair<std::string, std::shared_ptr<org::Resource>>> registered;
+		std::vector<std::shared_ptr<org::Resource>> registered;
 		std::vector<const GraphResources::Resource*> twins;  // declared, so alive for the session
 		std::map<std::string, Image, std::less<>> published;
 		std::map<std::string, std::pair<std::uint32_t, std::uint32_t>, std::less<>> publishedLatches;  // offset, size
@@ -141,17 +141,14 @@ namespace PostChain
 		// A declared twin registers its slot, so its versions need no build. Declarations live for the session.
 		// Any other twin is held by its graph resource, since its effect may replace it while an older build still runs.
 		if (!a_resource.Versioned()) {
-			state.registered.emplace_back(a_resource.Name(), a_resource.Graph());
+			state.registered.push_back(a_resource.Graph());
 			return;
 		}
 		if (std::ranges::find(state.twins, &a_resource) == state.twins.end())
 			state.twins.push_back(&a_resource);
 	}
 
-	void Builder::Register(std::string_view a_name, std::shared_ptr<org::Resource> a_resource)
-	{
-		state.registered.emplace_back(std::string(a_name), std::move(a_resource));
-	}
+	void Builder::Register(std::shared_ptr<org::Resource> a_resource) { state.registered.push_back(std::move(a_resource)); }
 
 	void Builder::Publish(std::string_view a_name, const Image& a_image) { state.published.insert_or_assign(std::string(a_name), a_image); }
 
@@ -982,8 +979,8 @@ struct PostProcessingPasses::Impl
 				image->Register(a_graph);
 			for (const auto* twin : next->twins)
 				twin->Register(a_graph);
-			for (const auto& [name, resource] : next->registered)
-				a_graph.RegisterResource(org::ResourceIdentifier(name), resource);
+			for (const auto& resource : next->registered)
+				a_graph.RegisterResource(org::ResourceIdentifier(resource->GetName()), resource);
 		};
 		// The newest registration's callbacks run for the one the schedule holds (it taps by id), so they use the held build.
 		client.commit = [this](const FrameAnchors::Point&) {
