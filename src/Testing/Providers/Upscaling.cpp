@@ -88,10 +88,8 @@ namespace Testing::Providers
 	{
 		// "fg": off|fsr|dlss, frame generation as the Upscaling menu switches it.
 		RegisterCommand("fg", [](const std::string& a_arg, std::string& a_error) {
-			if (a_arg != "off" && a_arg != "fsr" && a_arg != "dlss") {
-				a_error = "not off, fsr or dlss";
-				return false;
-			}
+			if (a_arg != "off" && a_arg != "fsr" && a_arg != "dlss")
+				return Refuse(a_error, "not off, fsr or dlss");
 			s_frameGenRequest.store(a_arg == "off" ? 0 : a_arg == "fsr" ? 1 :
 																		  2,
 				std::memory_order_relaxed);
@@ -101,10 +99,8 @@ namespace Testing::Providers
 		RegisterCommand("upscale", [](const std::string& a_arg, std::string& a_error) {
 			static constexpr std::array<std::string_view, 5> kMethods{ "none", "taa", "fsr", "dlss", "xess" };
 			const auto found = std::ranges::find(kMethods, a_arg);
-			if (found == kMethods.end()) {
-				a_error = "not none, taa, fsr, dlss or xess";
-				return false;
-			}
+			if (found == kMethods.end())
+				return Refuse(a_error, "not none, taa, fsr, dlss or xess");
 			s_upscaleRequest.store(static_cast<int>(found - kMethods.begin()), std::memory_order_relaxed);
 			return true;
 		});

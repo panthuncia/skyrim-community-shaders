@@ -86,10 +86,8 @@ namespace Testing::Providers
 			s_playTick.store(RenderGraph::Engine::MainTick::AddIdle("the bink command's movies", &PlayRequested), std::memory_order_release);
 		// "bink": <file>, a Bink movie from Data\Video, played at the main thread's next frame-job wait.
 		RegisterCommand("bink", [](const std::string& a_arg, std::string& a_error) {
-			if (a_arg.empty()) {
-				a_error = "no file";
-				return false;
-			}
+			if (a_arg.empty())
+				return Refuse(a_error, "no file");
 			RequestPlay(a_arg);
 			return true;
 		});

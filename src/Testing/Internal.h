@@ -5,6 +5,7 @@
 #include "Testing/Testing.h"
 
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <filesystem>
 #include <map>
@@ -188,6 +189,15 @@ namespace Testing
 	 * screen and no Present.
 	 */
 	void AddTask(std::function<void()> a_task);
+
+	/** @brief Whether the whole of a_text is a number, read into a_value. An integer may have a base. */
+	template <class T, class... Base>
+	bool ReadNumber(std::string_view a_text, T& a_value, Base... a_base)
+	{
+		const auto* end = a_text.data() + a_text.size();
+		const auto [last, error] = std::from_chars(a_text.data(), end, a_value, a_base...);
+		return error == std::errc{} && last == end;
+	}
 
 	/** @brief Commands: gives a_signal, which a "signal:" wait takes. Any thread. */
 	void GiveSignal(const std::string& a_signal);

@@ -100,8 +100,7 @@ namespace Testing
 						return true;
 					}
 			}
-			a_error = fmt::format("'{}' is not <player|player-first>,<object name|body>,<hide|show> or static,<hide|show>", a_arg);
-			return false;
+			return Refuse(a_error, "'{}' is not <player|player-first>,<object name|body>,<hide|show> or static,<hide|show>", a_arg);
 		}
 	}
 

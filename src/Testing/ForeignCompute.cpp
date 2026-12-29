@@ -175,14 +175,11 @@ void CSMain()
 		logger::info("[TEST] foreigncompute: {} dispatches, {} results, counter {}, {} skips, {} repeats, {} updates without a result; read 1/2/3/more updates late: {}/{}/{}/{}",
 			g_state.dispatches, g_state.results, g_state.lastValue, g_state.skips, g_state.repeats, g_state.updatesWithout, g_state.lags[0],
 			g_state.lags[1], g_state.lags[2], g_state.lags[3]);
-		if (!g_state.dispatches || !g_state.results) {
-			a_error = "foreigncompute dispatched or read nothing";
-			return false;
-		}
+		if (!g_state.dispatches || !g_state.results)
+			return Refuse(a_error, "foreigncompute dispatched or read nothing");
 		if (g_state.lastValue + 2 * kStaging < g_state.dispatches || g_state.skips || g_state.repeats) {
 			logger::error("[TEST] foreigncompute: the read-back counter does not follow the dispatches");
-			a_error = "foreign compute results fell behind or skipped";
-			return false;
+			return Refuse(a_error, "foreign compute results fell behind or skipped");
 		}
 		return true;
 	}

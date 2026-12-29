@@ -43,10 +43,8 @@ namespace Testing::Providers
 			auto* tes = RE::TES::GetSingleton();
 			auto* cell = player ? player->GetParentCell() : nullptr;
 			auto* world = cell ? cell->GetbhkWorld() : nullptr;
-			if (!player || !tes || !world) {
-				a_error = "no player, cell or Havok world";
-				return false;
-			}
+			if (!player || !tes || !world)
+				return Refuse(a_error, "no player, cell or Havok world");
 			struct Body
 			{
 				std::uint32_t form;

@@ -54,17 +54,13 @@ namespace Testing
 	{
 		// "<ShortName>=0|1".
 		const auto equals = a_arg.rfind('=');
-		if (equals == std::string::npos) {
-			a_error = fmt::format("'{}' is not <ShortName>=0|1", a_arg);
-			return false;
-		}
+		if (equals == std::string::npos)
+			return Refuse(a_error, "'{}' is not <ShortName>=0|1", a_arg);
 		const std::string name = a_arg.substr(0, equals);
 		const std::string value = a_arg.substr(equals + 1);
 		const auto& list = Feature::GetFeatureList();
-		if (std::ranges::none_of(list, [&](Feature* a_feature) { return a_feature && a_feature->GetShortName() == name; })) {
-			a_error = fmt::format("no feature '{}'", name);
-			return false;
-		}
+		if (std::ranges::none_of(list, [&](Feature* a_feature) { return a_feature && a_feature->GetShortName() == name; }))
+			return Refuse(a_error, "no feature '{}'", name);
 		globals::state->SetFeatureDisabled(name, value == "0");
 		return true;
 	}
@@ -181,31 +177,21 @@ namespace Testing
 		{
 			const auto& list = Feature::GetFeatureList();
 			const auto found = std::ranges::find_if(list, [&](Feature* a_feature) { return a_feature && a_feature->GetShortName() == a_name; });
-			if (found == list.end()) {
-				a_error = fmt::format("no feature '{}'", a_name);
-				return false;
-			}
+			if (found == list.end())
+				return Refuse(a_error, "no feature '{}'", a_name);
 			const auto patch = json::parse(a_object, nullptr, false);
-			if (patch.is_discarded() || !patch.is_object() || patch.empty()) {
-				a_error = fmt::format("'{}' is not a JSON object of settings", a_object);
-				return false;
-			}
+			if (patch.is_discarded() || !patch.is_object() || patch.empty())
+				return Refuse(a_error, "'{}' is not a JSON object of settings", a_object);
 			json settings;
 			(*found)->SaveSettings(settings);
-			if (!settings.is_object()) {
-				a_error = fmt::format("{} has no settings object", a_name);
-				return false;
-			}
+			if (!settings.is_object())
+				return Refuse(a_error, "{} has no settings object", a_name);
 			json previous = settings;
 			for (const auto& [key, value] : patch.items()) {
-				if (!settings.contains(key)) {
-					a_error = fmt::format("{} has no setting '{}'", a_name, key);
-					return false;
-				}
-				if (!SameSettingType(settings[key], value)) {
-					a_error = fmt::format("{}.{} holds a {}, not a {}", a_name, key, settings[key].type_name(), value.type_name());
-					return false;
-				}
+				if (!settings.contains(key))
+					return Refuse(a_error, "{} has no setting '{}'", a_name, key);
+				if (!SameSettingType(settings[key], value))
+					return Refuse(a_error, "{}.{} holds a {}, not a {}", a_name, key, settings[key].type_name(), value.type_name());
 				settings[key] = value;
 			}
 			if (!ApplySettings(**found, settings, previous, a_error))
@@ -224,18 +210,14 @@ namespace Testing
 		if (const auto dot = a_arg.find('.'); equals != std::string::npos && (dot == std::string::npos || dot > equals))
 			return SetSettings(a_arg.substr(0, equals), a_arg.substr(equals + 1), a_error);
 		const auto dot = a_arg.find('.');
-		if (dot == std::string::npos || equals == std::string::npos || equals < dot) {
-			a_error = fmt::format("'{}' is not <feature>.<key>=<value> or <feature>={{...}}", a_arg);
-			return false;
-		}
+		if (dot == std::string::npos || equals == std::string::npos || equals < dot)
+			return Refuse(a_error, "'{}' is not <feature>.<key>=<value> or <feature>={{...}}", a_arg);
 		const auto name = a_arg.substr(0, dot);
 		const auto key = a_arg.substr(dot + 1, equals - dot - 1);
 		const auto& list = Feature::GetFeatureList();
 		const auto found = std::ranges::find_if(list, [&](Feature* a_feature) { return a_feature && a_feature->GetShortName() == name; });
-		if (found == list.end()) {
-			a_error = fmt::format("no feature '{}'", name);
-			return false;
-		}
+		if (found == list.end())
+			return Refuse(a_error, "no feature '{}'", name);
 		json settings;
 		(*found)->SaveSettings(settings);
 		std::string path;
@@ -246,19 +228,13 @@ namespace Testing
 		} else {
 			target = FindSettingByKey(settings, key, path);
 		}
-		if (!target) {
-			a_error = fmt::format("{} has no setting '{}'", name, key);
-			return false;
-		}
+		if (!target)
+			return Refuse(a_error, "{} has no setting '{}'", name, key);
 		const auto value = json::parse(a_arg.substr(equals + 1), nullptr, false);
-		if (value.is_discarded()) {
-			a_error = fmt::format("'{}' is not a JSON value", a_arg.substr(equals + 1));
-			return false;
-		}
-		if (!SameSettingType(*target, value)) {
-			a_error = fmt::format("{}.{} holds a {}, not a {}", name, path, target->type_name(), value.type_name());
-			return false;
-		}
+		if (value.is_discarded())
+			return Refuse(a_error, "'{}' is not a JSON value", a_arg.substr(equals + 1));
+		if (!SameSettingType(*target, value))
+			return Refuse(a_error, "{}.{} holds a {}, not a {}", name, path, target->type_name(), value.type_name());
 		json previous = settings;
 		*target = value;
 		if (!ApplySettings(**found, settings, previous, a_error))

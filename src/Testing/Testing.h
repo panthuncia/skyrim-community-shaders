@@ -160,6 +160,14 @@ namespace Testing
 	 */
 	using Command = std::function<bool(const std::string& a_arg, std::string& a_error)>;
 
+	/** @brief A command's refusal: a_error gets the formatted text. Returns false. */
+	template <class... Args>
+	bool Refuse(std::string& a_error, fmt::format_string<Args...> a_format, Args&&... a_args)
+	{
+		a_error = fmt::format(a_format, std::forward<Args>(a_args)...);
+		return false;
+	}
+
 	/** @brief Any time before the steps run: a command by name. A later registration of the same name replaces it. */
 	void RegisterCommand(std::string a_name, Command a_command);
 

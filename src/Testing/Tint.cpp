@@ -112,10 +112,8 @@ namespace Testing
 			const std::string_view targetName = target, wayName = way;
 			const bool known = (targetName == "static" || targetName == "npc" || targetName == "weapon") &&
 			                   (wayName == "asked" || wayName == "setter" || wayName == "reported");
-			if (read < 2 || !known || (read == 3 && std::string_view(clear) != "clear")) {
-				a_error = fmt::format("'{}' is not <static|npc|weapon>,<asked|setter|reported>[,clear]", a_arg);
-				return false;
-			}
+			if (read < 2 || !known || (read == 3 && std::string_view(clear) != "clear"))
+				return Refuse(a_error, "'{}' is not <static|npc|weapon>,<asked|setter|reported>[,clear]", a_arg);
 			const Way chosen = wayName == "asked" ? Way::Asked : wayName == "setter" ? Way::Setter :
 			                                                                           Way::Reported;
 			AddTask([name = std::string(targetName), chosen, cleared = read == 3] { Tint(name, chosen, cleared); });

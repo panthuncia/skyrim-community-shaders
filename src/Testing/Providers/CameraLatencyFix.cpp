@@ -14,10 +14,8 @@ namespace Testing::Providers
 	{
 		const auto option = [](const char* a_name, CS::Setting<bool>& a_option) {
 			RegisterFeatureCommand("camfix", a_name, [&a_option](const std::string& a_arg, std::string& a_error) {
-				if (a_arg != "0" && a_arg != "1") {
-					a_error = fmt::format("'{}' is not 0 or 1", a_arg);
-					return false;
-				}
+				if (a_arg != "0" && a_arg != "1")
+					return Refuse(a_error, "'{}' is not 0 or 1", a_arg);
 				a_option = a_arg == "1";
 				return true;
 			});
@@ -26,10 +24,8 @@ namespace Testing::Providers
 		option("early-poll", globals::features::cameraLatencyFix.earlyPoll);
 		RegisterFeatureCommand("camfix", "mount", [](const std::string&, std::string& a_error) {
 			auto* tasks = SKSE::GetTaskInterface();
-			if (!tasks) {
-				a_error = "no SKSE task interface";
-				return false;
-			}
+			if (!tasks)
+				return Refuse(a_error, "no SKSE task interface");
 			tasks->AddTask([] {
 				static RE::ObjectRefHandle placed;
 				auto* player = RE::PlayerCharacter::GetSingleton();

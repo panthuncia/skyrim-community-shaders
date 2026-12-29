@@ -142,10 +142,8 @@ namespace Testing
 			char where[16]{}, mode[16]{};
 			const int read = std::sscanf(a_arg.c_str(), "%u,%15[^,],%15s", &frames, where, mode);
 			const float radius = std::string_view(where) == "player" ? 0.0f : std::strtof(where, nullptr);
-			if (read < 2 || !frames || (read == 3 && std::string_view(mode) != "report") || (std::string_view(where) != "player" && radius <= 0.0f)) {
-				a_error = fmt::format("'{}' is not <frames>,<player|radius>[,report]", a_arg);
-				return false;
-			}
+			if (read < 2 || !frames || (read == 3 && std::string_view(mode) != "report") || (std::string_view(where) != "player" && radius <= 0.0f))
+				return Refuse(a_error, "'{}' is not <frames>,<player|radius>[,report]", a_arg);
 			AddTask([frames, radius, report = read == 3] {
 				g_watch = {};
 				g_watch.radius = radius;
@@ -210,10 +208,8 @@ namespace Testing
 			char name[64]{}, mode[16]{};
 			float units = 0.0f;
 			const int read = std::sscanf(a_arg.c_str(), "%u,%63[^,],%f,%15s", &frames, name, &units, mode);
-			if (read < 3 || !frames || (read == 4 && std::string_view(mode) != "report")) {
-				a_error = fmt::format("'{}' is not <frames>,<shape>,<units>[,report]", a_arg);
-				return false;
-			}
+			if (read < 3 || !frames || (read == 4 && std::string_view(mode) != "report"))
+				return Refuse(a_error, "'{}' is not <frames>,<shape>,<units>[,report]", a_arg);
 			AddTask([frames, shape = std::string(name), units, report = read == 4] {
 				g_push = { .name = shape, .units = units, .report = report };
 				std::atomic_ref(g_push.framesLeft).store(frames, std::memory_order_relaxed);
@@ -316,10 +312,8 @@ namespace Testing
 				AddTask([] { ReuseTake(); });
 				return true;
 			}
-			if (std::sscanf(a_arg.c_str(), "make,%f", &radius) != 1 || radius <= 0.0f) {
-				a_error = fmt::format("'{}' is not make,<radius> or take", a_arg);
-				return false;
-			}
+			if (std::sscanf(a_arg.c_str(), "make,%f", &radius) != 1 || radius <= 0.0f)
+				return Refuse(a_error, "'{}' is not make,<radius> or take", a_arg);
 			AddTask([radius] { ReuseMake(radius); });
 			return true;
 		}
@@ -388,10 +382,8 @@ namespace Testing
 		{
 			float radius = 0.0f;
 			const bool water = a_arg == "water";
-			if (!water && (std::sscanf(a_arg.c_str(), "snow,%f", &radius) != 1 || radius <= 0.0f)) {
-				a_error = fmt::format("'{}' is not snow,<radius> or water", a_arg);
-				return false;
-			}
+			if (!water && (std::sscanf(a_arg.c_str(), "snow,%f", &radius) != 1 || radius <= 0.0f))
+				return Refuse(a_error, "'{}' is not snow,<radius> or water", a_arg);
 			AddTask([radius, water] { SetColorFlags(radius, water); });
 			return true;
 		}

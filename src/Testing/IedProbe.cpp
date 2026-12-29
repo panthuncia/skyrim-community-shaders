@@ -278,10 +278,8 @@ namespace Testing
 				// create,<form id hex>,<target node>: a custom item on the player, attached to the node (IED's node names, "NPC Head [Head]").
 				char node[128]{};
 				RE::FormID form = 0;
-				if (std::sscanf(rest.c_str(), "%x,%127[^\n]", &form, node) != 2) {
-					a_error = fmt::format("'{}' is not create,<form>,<node>", a_arg);
-					return false;
-				}
+				if (std::sscanf(rest.c_str(), "%x,%127[^\n]", &form, node) != 2)
+					return Refuse(a_error, "'{}' is not create,<form>,<node>", a_arg);
 				AddTask([form, nodeName = std::string(node)] {
 					auto* object = RE::TESForm::LookupByID(form);
 					if (!object) {
@@ -297,20 +295,16 @@ namespace Testing
 			if (v == "pos") {
 				// pos,<x>,<y>,<z>: the item's position relative to its node.
 				float x = 0, y = 0, z = 0;
-				if (std::sscanf(rest.c_str(), "%f,%f,%f", &x, &y, &z) != 3) {
-					a_error = fmt::format("'{}' is not pos,<x>,<y>,<z>", a_arg);
-					return false;
-				}
+				if (std::sscanf(rest.c_str(), "%f,%f,%f", &x, &y, &z) != 3)
+					return Refuse(a_error, "'{}' is not pos,<x>,<y>,<z>", a_arg);
 				AddTask([x, y, z] { CallForPlayer("SetItemPositionActor", std::vector<float>{ x, y, z }); });
 				return true;
 			}
 			if (v == "enabled" || v == "invisible") {
 				// enabled,<0|1>: the item switched off or on through IED. invisible,<0|1>: the store IED's "Invisible" option makes, which
 				// has no Papyrus function: the hidden bit of the display's own node, with no engine setter.
-				if (rest != "0" && rest != "1") {
-					a_error = fmt::format("'{}' is not {},<0|1>", a_arg, v);
-					return false;
-				}
+				if (rest != "0" && rest != "1")
+					return Refuse(a_error, "'{}' is not {},<0|1>", a_arg, v);
 				AddTask([on = rest == "1", enabled = v == "enabled"] {
 					if (enabled) {
 						CallForPlayer("SetItemEnabledActor", bool(on));
@@ -329,10 +323,8 @@ namespace Testing
 				char who[16]{};
 				char name[128]{};
 				std::uint32_t frames = 0;
-				if (std::sscanf(rest.c_str(), "%u,%15[^,],%127[^\n]", &frames, who, name) != 3) {
-					a_error = fmt::format("'{}' is not watch,<frames>,<player|npc>,<node name prefix>", a_arg);
-					return false;
-				}
+				if (std::sscanf(rest.c_str(), "%u,%15[^,],%127[^\n]", &frames, who, name) != 3)
+					return Refuse(a_error, "'{}' is not watch,<frames>,<player|npc>,<node name prefix>", a_arg);
 				AddTask([frames, npc = std::string_view(who) == "npc", n = std::string(name)] {
 					g_watch = {};
 					g_watch.name = n;
@@ -385,8 +377,7 @@ namespace Testing
 				});
 				return true;
 			}
-			a_error = fmt::format("'{}': ied takes create, pos, enabled, invisible, target, watch, chain or dump", a_arg);
-			return false;
+			return Refuse(a_error, "'{}': ied takes create, pos, enabled, invisible, target, watch, chain or dump", a_arg);
 		}
 	}
 

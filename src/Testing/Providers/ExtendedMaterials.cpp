@@ -20,15 +20,11 @@ namespace Testing::Providers
 			const auto mode = a_arg == "on" ? std::optional(Mode::Pages) : a_arg == "direct" ? std::optional(Mode::Direct) :
 			                                                           a_arg == "broken"     ? std::optional(Mode::Broken) :
 			                                                                                   std::nullopt;
-			if (!mode) {
-				a_error = "on, direct or broken";
-				return false;
-			}
+			if (!mode)
+				return Refuse(a_error, "on, direct or broken");
 			const auto& pages = globals::features::extendedMaterials.terrainPages;
-			if (!pages) {
-				a_error = "the terrain virtual texture is off";
-				return false;
-			}
+			if (!pages)
+				return Refuse(a_error, "the terrain virtual texture is off");
 			pages->SetTestMode(*mode);
 			return true;
 		});

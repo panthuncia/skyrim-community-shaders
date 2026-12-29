@@ -202,14 +202,11 @@ float4 PSMain(V i) : SV_Target
 	{
 		const auto copies = RenderGraph::Engine::Tripwire::ForeignDraws::EngineMirrors::Copies() - g_state.copiesAtStart;
 		logger::info("[TEST] foreigndepth: {} draws, {} engine texture copies for the side device", g_state.draws, copies);
-		if (!g_state.draws) {
-			a_error = "foreigndepth drew nothing";
-			return false;
-		}
+		if (!g_state.draws)
+			return Refuse(a_error, "foreigndepth drew nothing");
 		if (RenderGraph::Engine::Native::Active() && !copies) {
 			logger::error("[TEST] foreigndepth: the side device read no engine texture");
-			a_error = "no engine texture copy for the side device";
-			return false;
+			return Refuse(a_error, "no engine texture copy for the side device");
 		}
 		return true;
 	}

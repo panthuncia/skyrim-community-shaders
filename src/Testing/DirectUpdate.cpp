@@ -331,10 +331,8 @@ namespace Testing
 				if (text.starts_with("0x"))
 					text.remove_prefix(2);
 				const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), form, 16);
-				if (error != std::errc{} || end != text.data() + text.size() || !form) {
-					a_error = fmt::format("'{}' is not near, a reference's form id in hex, or restore", a_arg);
-					return false;
-				}
+				if (error != std::errc{} || end != text.data() + text.size() || !form)
+					return Refuse(a_error, "'{}' is not near, a reference's form id in hex, or restore", a_arg);
 			}
 			AddTask([form] { Begin(form); });
 			return true;

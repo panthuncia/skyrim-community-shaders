@@ -328,8 +328,7 @@ namespace Testing
 				});
 				return true;
 			}
-			a_error = fmt::format("'{}' is not place,<distance>,<height>, show,<radius>,<plain|swf>[,tested], hide,<plain|swf> or describe", a_arg);
-			return false;
+			return Refuse(a_error, "'{}' is not place,<distance>,<height>, show,<radius>,<plain|swf>[,tested], hide,<plain|swf> or describe", a_arg);
 		}
 	}
 

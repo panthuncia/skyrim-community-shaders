@@ -88,10 +88,8 @@ namespace Testing
 			auto result = std::from_chars(digits.data(), digitsEnd, x);
 			if (result.ec == std::errc{} && result.ptr != digitsEnd && *result.ptr == ',' && !angle)
 				result = std::from_chars(result.ptr + 1, digitsEnd, y);
-			if (result.ec != std::errc{} || result.ptr != digitsEnd) {
-				a_error = fmt::format("'{}' is not <x>[,<y>], step:<x>[,<y>] or angle:<counts>", a_arg);
-				return false;
-			}
+			if (result.ec != std::errc{} || result.ptr != digitsEnd)
+				return Refuse(a_error, "'{}' is not <x>[,<y>], step:<x>[,<y>] or angle:<counts>", a_arg);
 			if (angle) {
 				g_lookAngle.store(x, std::memory_order_release);
 			} else if (step) {
@@ -140,10 +138,8 @@ namespace Testing
 				r = std::from_chars(r.ptr + 1, end, frames);
 			if (r.ec == std::errc{} && r.ptr != end && *r.ptr == ':')
 				r = std::from_chars(r.ptr + 1, end, passes);
-			if (r.ec != std::errc{} || r.ptr != end || counts == 0 || frames < 2 || frames % 2 != 0) {
-				a_error = fmt::format("'sweep:{}' is not sweep:<counts>:<frames, even>:<passes>, or sweep:0", a_arg);
-				return false;
-			}
+			if (r.ec != std::errc{} || r.ptr != end || counts == 0 || frames < 2 || frames % 2 != 0)
+				return Refuse(a_error, "'sweep:{}' is not sweep:<counts>:<frames, even>:<passes>, or sweep:0", a_arg);
 			sweep = { .counts = counts, .pitch = a_pitch, .framesPerPass = frames, .passesLeft = passes, .framesLeft = frames / 2, .look = !Input::Thread::Running() };
 			logger::info("[TEST] mouse sweep ({}): {} counts a frame, {} frames a pass, {} passes, from game snapshot {}{}", a_pitch ? "pitch" : "yaw", counts, frames, passes,
 				Snapshot::LastGameId(), sweep.look ? ", through look steps (no input thread)" : "");
@@ -184,15 +180,11 @@ namespace Testing
 		/** @brief "stick": <x>,<y> holds the right stick there, -1 to 1 (x right, y up), until the next call; 0,0 centres it. */
 		bool SetStick(const std::string& a_arg, std::string& a_error)
 		{
-			if (!Input::Thread::Running()) {
-				a_error = "the input thread is not running";
-				return false;
-			}
+			if (!Input::Thread::Running())
+				return Refuse(a_error, "the input thread is not running");
 			float x = 0.0f, y = 0.0f;
-			if (std::sscanf(a_arg.c_str(), "%f,%f", &x, &y) != 2 || std::abs(x) > 1.0f || std::abs(y) > 1.0f) {
-				a_error = fmt::format("'{}' is not <x>,<y> from -1 to 1", a_arg);
-				return false;
-			}
+			if (std::sscanf(a_arg.c_str(), "%f,%f", &x, &y) != 2 || std::abs(x) > 1.0f || std::abs(y) > 1.0f)
+				return Refuse(a_error, "'{}' is not <x>,<y> from -1 to 1", a_arg);
 			g_stickX.store(x, std::memory_order_relaxed);
 			g_stickY.store(y, std::memory_order_relaxed);
 			Input::Thread::SetTestStick(x, y);
@@ -212,10 +204,8 @@ namespace Testing
 				return StartMouseSweep(std::string_view(a_arg).substr(6), false, a_error);
 			if (a_arg.starts_with("sweep-pitch:"))
 				return StartMouseSweep(std::string_view(a_arg).substr(12), true, a_error);
-			if (!Input::Thread::Running()) {
-				a_error = "the input thread is not running";
-				return false;
-			}
+			if (!Input::Thread::Running())
+				return Refuse(a_error, "the input thread is not running");
 			const bool rate = a_arg.starts_with("rate:");
 			const std::string digits = rate ? a_arg.substr(5) : a_arg;
 			std::int32_t x = 0, y = 0;
@@ -223,10 +213,8 @@ namespace Testing
 			auto result = std::from_chars(digits.data(), digitsEnd, x);
 			if (result.ec == std::errc{} && result.ptr != digitsEnd && *result.ptr == ',')
 				result = std::from_chars(result.ptr + 1, digitsEnd, y);
-			if (result.ec != std::errc{} || result.ptr != digitsEnd) {
-				a_error = fmt::format("'{}' is not <x>[,<y>] or rate:<x>[,<y>]", a_arg);
-				return false;
-			}
+			if (result.ec != std::errc{} || result.ptr != digitsEnd)
+				return Refuse(a_error, "'{}' is not <x>[,<y>] or rate:<x>[,<y>]", a_arg);
 			if (rate)
 				Input::Thread::SetInjectRate(x, y);
 			else
@@ -265,29 +253,21 @@ namespace Testing
 		bool StartRoute(const std::string& a_arg, std::string& a_error)
 		{
 			auto& route = Route();
-			if (route.active.load(std::memory_order_acquire)) {
-				a_error = "a route is still running";
-				return false;
-			}
+			if (route.active.load(std::memory_order_acquire))
+				return Refuse(a_error, "a route is still running");
 			const auto colon = a_arg.find(':');
-			if (colon == std::string::npos || colon == 0) {
-				a_error = fmt::format("'{}' is not <signal>:x,y;x,y;...", a_arg);
-				return false;
-			}
+			if (colon == std::string::npos || colon == 0)
+				return Refuse(a_error, "'{}' is not <signal>:x,y;x,y;...", a_arg);
 			std::vector<std::pair<float, float>> points;
 			std::stringstream list(a_arg.substr(colon + 1));
 			for (std::string point; std::getline(list, point, ';');) {
 				float x = 0.0f, y = 0.0f;
-				if (std::sscanf(point.c_str(), "%f,%f", &x, &y) != 2) {
-					a_error = fmt::format("'{}' is not <signal>:x,y;x,y;...", a_arg);
-					return false;
-				}
+				if (std::sscanf(point.c_str(), "%f,%f", &x, &y) != 2)
+					return Refuse(a_error, "'{}' is not <signal>:x,y;x,y;...", a_arg);
 				points.emplace_back(x, y);
 			}
-			if (points.empty()) {
-				a_error = "a route needs a point";
-				return false;
-			}
+			if (points.empty())
+				return Refuse(a_error, "a route needs a point");
 			// The main thread owns the run once it starts; no steering task is queued while no route runs.
 			AddTask([points = std::move(points), signal = a_arg.substr(0, colon)]() mutable {
 				auto& run = Route();
@@ -396,21 +376,15 @@ namespace Testing
 		 */
 		bool StartFly(const std::string& a_arg, std::string& a_error)
 		{
-			if (Fly().active.load(std::memory_order_acquire)) {
-				a_error = "a flight is still running";
-				return false;
-			}
-			if (!g_playerHooked.load(std::memory_order_acquire)) {
-				a_error = "the player's update is not hooked (VR)";
-				return false;
-			}
+			if (Fly().active.load(std::memory_order_acquire))
+				return Refuse(a_error, "a flight is still running");
+			if (!g_playerHooked.load(std::memory_order_acquire))
+				return Refuse(a_error, "the player's update is not hooked (VR)");
 			char signal[64]{};
 			float speed = 0.0f, height = 0.0f;
 			int used = 0;
-			if (std::sscanf(a_arg.c_str(), "%63[^:]:%f:%f:%n", signal, &speed, &height, &used) != 3 || used == 0 || speed <= 0.0f) {
-				a_error = fmt::format("'{}' is not <signal>:<speed>:<height>:x,y;... or <signal>:<speed>:<height>:random:<seed>:<legs>", a_arg);
-				return false;
-			}
+			if (std::sscanf(a_arg.c_str(), "%63[^:]:%f:%f:%n", signal, &speed, &height, &used) != 3 || used == 0 || speed <= 0.0f)
+				return Refuse(a_error, "'{}' is not <signal>:<speed>:<height>:x,y;... or <signal>:<speed>:<height>:random:<seed>:<legs>", a_arg);
 			std::string rest = a_arg.substr(static_cast<std::size_t>(used));
 			// Options are the trailing :key=value parts.
 			float from = 0.0f, length = 0.0f, settle = 10.0f;
@@ -434,10 +408,8 @@ namespace Testing
 					for (std::string mark; std::getline(list, mark, ',');) {
 						char name[64]{};
 						float at = 0.0f;
-						if (std::sscanf(mark.c_str(), "%63[^@]@%f", name, &at) != 2 || at < 0.0f) {
-							a_error = fmt::format("'{}' is not <signal>@<s>", mark);
-							return false;
-						}
+						if (std::sscanf(mark.c_str(), "%63[^@]@%f", name, &at) != 2 || at < 0.0f)
+							return Refuse(a_error, "'{}' is not <signal>@<s>", mark);
 						marks.emplace_back(at, name);
 					}
 					std::ranges::stable_sort(marks, {}, &std::pair<float, std::string>::first);
@@ -445,8 +417,7 @@ namespace Testing
 					(key == "from" ? from : key == "for" ? length :
 														   settle) = number;
 				else {
-					a_error = fmt::format("'{}' is not from=<s>, for=<s>, settle=<s>, start=<signal> or marks=<signal>@<s>,...", option);
-					return false;
+					return Refuse(a_error, "'{}' is not from=<s>, for=<s>, settle=<s>, start=<signal> or marks=<signal>@<s>,...", option);
 				}
 			}
 			std::vector<std::pair<float, float>> points;
@@ -456,26 +427,20 @@ namespace Testing
 			if (random) {
 				unsigned long long s = 0;
 				unsigned l = 0;
-				if (std::sscanf(rest.c_str() + 7, "%llu:%u", &s, &l) != 2 || l == 0) {
-					a_error = fmt::format("'{}' is not random:<seed>:<legs>", rest);
-					return false;
-				}
+				if (std::sscanf(rest.c_str() + 7, "%llu:%u", &s, &l) != 2 || l == 0)
+					return Refuse(a_error, "'{}' is not random:<seed>:<legs>", rest);
 				seed = s;
 				legs = l;
 			} else {
 				std::stringstream list(rest);
 				for (std::string point; std::getline(list, point, ';');) {
 					float x = 0.0f, y = 0.0f;
-					if (std::sscanf(point.c_str(), "%f,%f", &x, &y) != 2) {
-						a_error = fmt::format("'{}' is not x,y", point);
-						return false;
-					}
+					if (std::sscanf(point.c_str(), "%f,%f", &x, &y) != 2)
+						return Refuse(a_error, "'{}' is not x,y", point);
 					points.emplace_back(x, y);
 				}
-				if (points.empty()) {
-					a_error = "a flight needs a point";
-					return false;
-				}
+				if (points.empty())
+					return Refuse(a_error, "a flight needs a point");
 			}
 			AddTask([points = std::move(points), signal = std::string(signal), startSignal = std::move(startSignal), marks = std::move(marks), speed, height, random, seed, legs, from, length,
 						settle]() mutable {
@@ -530,10 +495,8 @@ namespace Testing
 		{
 			unsigned frames = 0;
 			float amount = 0.0f;
-			if (std::sscanf(a_arg.c_str(), "%u:%f", &frames, &amount) != 2) {
-				a_error = fmt::format("'{}' is not <frames>:<amount per frame>", a_arg);
-				return false;
-			}
+			if (std::sscanf(a_arg.c_str(), "%u:%f", &frames, &amount) != 2)
+				return Refuse(a_error, "'{}' is not <frames>:<amount per frame>", a_arg);
 			a_motion = { frames, amount };
 			return true;
 		}
