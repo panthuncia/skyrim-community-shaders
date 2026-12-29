@@ -9,6 +9,7 @@
 #include "Features/DrawcallLimitFix/Features/Shadows/Engine/ShadowEngineAddresses.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/FocusViews.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Local/LightViews.h"
+#include "Features/DrawcallLimitFix/Features/Shadows/Native/EngineCameras.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LightSet.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/LocalCameras.h"
 #include "Features/DrawcallLimitFix/Features/Shadows/Native/SunCamera.h"
@@ -50,22 +51,6 @@ namespace DCLF::Features::Shadows::Native
 		std::uint8_t& LensFlaresOn() { return Global<std::uint8_t>(513349, 391128); }
 		RE::ShadowSceneNode* SceneNode() { return SceneRenderer::Engine::Global<RE::ShadowSceneNode*>(SceneRenderer::Engine::Address::kShadowSceneNode); }
 
-		constexpr std::uint32_t kMemoryContext = 0x1D;  // the TLS memory context the shadow lights' Render runs under
-
-		/** @brief The target of the rel32 CALL at the site: the engine's function or another plugin's hook. Fatal when no CALL is there. */
-		template <class F>
-		F CallTarget(std::uint64_t a_se, std::uint64_t a_ae, std::ptrdiff_t a_seOffset, std::ptrdiff_t a_aeOffset)
-		{
-			const auto site = REL::RelocationID(a_se, a_ae).address() + (REL::Module::IsAE() ? a_aeOffset : a_seOffset);
-			if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8)
-				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("no call at {} +0x{:X}, where the shadow selection calls through",
-															   REL::Module::IsAE() ? a_ae : a_se, REL::Module::IsAE() ? a_aeOffset : a_seOffset));
-			const auto rel = *reinterpret_cast<const std::int32_t*>(site + 1);
-			return reinterpret_cast<F>(site + 5 + rel);
-		}
-
-		using AfterFullFrustumFn = void (*)(RE::ShadowSceneNode*, void*);
-
 		/** @brief AE 106367: every shadowLightsAccum slot emptied, its light's mask index reset. */
 		void ResetAccumulated(RE::ShadowSceneNode& a_node)
 		{
@@ -103,13 +88,12 @@ namespace DCLF::Features::Shadows::Native
 		void SelectSun(RE::ShadowSceneNode& a_node, RE::NiCamera& a_world, bool a_focusOn)
 		{
 			auto* sun = a_node.GetRuntimeData().sunShadowDirLight;
-			if (SceneRenderer::Engine::Global<std::uint8_t>(SceneRenderer::Engine::Address::kSunOff)) {
-				if (sun)
-					ReturnShadowmaps(*sun);
-				return;
-			}
 			if (!sun)
 				return;
+			if (SceneRenderer::Engine::Global<std::uint8_t>(SceneRenderer::Engine::Address::kSunOff)) {
+				ReturnShadowmaps(*sun);
+				return;
+			}
 			auto& data = sun->GetRuntimeData();
 			data.drawFocusShadows = a_focusOn;
 			UpdateSunCamera(*sun, a_world, HoldsCascades());
@@ -126,8 +110,6 @@ namespace DCLF::Features::Shadows::Native
 			AccumulateBookkeeping(*sun, LightCount());
 			if (a_focusOn) {
 				PrepareFocusAccumulators(*sun);
-				data.drawFocusShadows = true;
-				FocusFound() = 1;
 				LastFocusHost() = nullptr;
 			}
 		}
@@ -139,7 +121,14 @@ namespace DCLF::Features::Shadows::Native
 		void AfterFullFrustum()
 		{
 			// Read at the first use, once every plugin has placed its hooks.
-			static const auto target = CallTarget<AfterFullFrustumFn>(100414, 107132, 0x4B, 0x15A);
+			static const auto target = [] {
+				const std::uintptr_t offset = REL::Module::IsAE() ? 0x15A : 0x4B;
+				const auto site = REL::RelocationID(100414, 107132).address() + offset;
+				if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8)
+					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("no call at {} +0x{:X}, where the shadow selection calls through",
+																   REL::Module::IsAE() ? 107132 : 100414, offset));
+				return reinterpret_cast<void (*)(RE::ShadowSceneNode*, void*)>(site + 5 + *reinterpret_cast<const std::int32_t*>(site + 1));
+			}();
 			target(SceneNode(), SceneRenderer::Engine::Global<void**>(SceneRenderer::Engine::Address::kListProcesses)[0]);
 		}
 	}
@@ -193,12 +182,11 @@ namespace DCLF::Features::Shadows::Native
 		using UpdateLight = void (*)(RE::ShadowSceneNode*, RE::BSLight*);
 		static REL::Relocation<UpdateLight> updateLight{ REL::RelocationID(99708, 106342) };
 		const bool history = Features::Portals::History::Active();
-		for (auto* light : lights)
-			if (light) {
-				updateLight(&a_node, light);
-				if (history)
-					Features::Portals::History::NotePlaced(light, Features::Portals::History::EngineRooms(light));
-			}
+		for (auto* light : lights) {
+			updateLight(&a_node, light);
+			if (history)
+				Features::Portals::History::NotePlaced(light, Features::Portals::History::EngineRooms(light));
+		}
 	}
 
 	void SelectCasters()
@@ -265,15 +253,13 @@ namespace DCLF::Features::Shadows::Native
 		if (const auto* selection = node ? LightSelection::Get().Current(Scene::FrameView::Get().SceneStep()) : nullptr) {
 			// Each kept light once, from its first slot. The selection may keep more lights than shadowLightsAccum holds, so its own copy of the
 			// slots is walked.
-			const SceneRenderer::Engine::ScopedMemoryContext context(kMemoryContext);
-			std::vector<RE::BSShadowLight*> slots;
-			for (const auto* light : selection->slots)
-				slots.push_back(const_cast<RE::BSShadowLight*>(light));
+			const SceneRenderer::Engine::ScopedMemoryContext context(EngineCameras::kMemoryContext);
+			const auto& slots = selection->slots;
 			set->freeSlices = SceneRenderer::Engine::Global<std::uint32_t>(Engine::Address::kShadowFreeMask);
 			const bool lensFlares = LensFlaresOn() != 0;
 			std::uint32_t index = 0;
 			while (index < slots.size() && slots[index]) {
-				auto* light = slots[index];
+				auto* light = const_cast<RE::BSShadowLight*>(slots[index]);
 				CS_ENGINE_READ_MARK(ShadowLights, CapturePoint);
 				const std::uint32_t before = index;
 				auto& captured = set->lights.emplace_back(Engine::PrepareLightMaps(*light, index));

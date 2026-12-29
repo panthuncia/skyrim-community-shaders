@@ -75,6 +75,17 @@ namespace DCLF::Features::Shadows::Native
 		                                                                                              LightKind::Frustum;
 	}
 
+	/** @brief A descriptor's target, slice and light transform, without its culls. */
+	static MapValues ReadMapValues(const RE::BSShadowLight::ShadowmapDescriptor& a_descriptor)
+	{
+		MapValues values;
+		values.target = static_cast<std::int32_t>(a_descriptor.renderTarget);
+		values.slice = a_descriptor.shadowmapIndex;
+		static_assert(sizeof(values.lightTransform) == sizeof(a_descriptor.lightTransform));
+		std::memcpy(values.lightTransform.data(), &a_descriptor.lightTransform, sizeof(values.lightTransform));
+		return values;
+	}
+
 	ShadowLight ReadLight(const RE::BSShadowLight& a_light)
 	{
 		auto& light = const_cast<RE::BSShadowLight&>(a_light);
@@ -105,14 +116,8 @@ namespace DCLF::Features::Shadows::Native
 		if (out.drawFocusShadows) {
 			// AE 107764 projects one focus descriptor per focus target.
 			const auto count = (std::min)(SceneRenderer::Engine::Global<std::uint32_t>(SceneRenderer::Engine::Address::kFocusTargetCount), 4u);
-			const auto& focus = data.focusShadowmapDescriptors;
-			out.focus.resize(count);
-			for (std::uint32_t i = 0; i < count; ++i) {
-				auto& values = out.focus[i];
-				values.target = static_cast<std::int32_t>(focus[i].renderTarget);
-				values.slice = focus[i].shadowmapIndex;
-				std::memcpy(values.lightTransform.data(), &focus[i].lightTransform, sizeof(values.lightTransform));
-			}
+			for (std::uint32_t i = 0; i < count; ++i)
+				out.focus.push_back(ReadMapValues(data.focusShadowmapDescriptors[i]));
 		}
 		return out;
 	}
@@ -122,14 +127,8 @@ namespace DCLF::Features::Shadows::Native
 		const auto& descriptors = const_cast<RE::BSShadowLight&>(a_light).GetRuntimeData().shadowmapDescriptors;
 		std::vector<MapValues> out;
 		out.reserve(descriptors.size());
-		for (const auto& descriptor : descriptors) {
-			auto& values = out.emplace_back();
-			values.target = static_cast<std::int32_t>(descriptor.renderTarget);
-			values.slice = descriptor.shadowmapIndex;
-			static_assert(sizeof(values.lightTransform) == sizeof(descriptor.lightTransform));
-			std::memcpy(values.lightTransform.data(), &descriptor.lightTransform, sizeof(values.lightTransform));
-			values.culls = descriptor.cullingProcess && descriptor.isEnabled;
-		}
+		for (const auto& descriptor : descriptors)
+			out.emplace_back(ReadMapValues(descriptor)).culls = descriptor.cullingProcess && descriptor.isEnabled;
 		return out;
 	}
 
@@ -256,10 +255,8 @@ namespace DCLF::Features::Shadows::Native
 			if (!on)
 				return;
 			static std::uint32_t renders = 0, missed = 0, overflow = 0, unseen = 0;
-			bool any = false;
-			for (const auto& spot : a_selection.missedSpots)
-				any = any || DCLF::ShadowCameras::FrustaIntersect(a_frustum, a_world, spot.frustum, spot.world);
-			missed += any ? 1u : 0u;
+			const auto meets = [&](const auto& a_spot) { return DCLF::ShadowCameras::FrustaIntersect(a_frustum, a_world, a_spot.frustum, a_spot.world); };
+			missed += std::ranges::any_of(a_selection.missedSpots, meets) ? 1u : 0u;
 			overflow += a_overflow ? 1u : 0u;
 			unseen += a_unseen ? 1u : 0u;
 			if (++renders < 600)
@@ -531,7 +528,7 @@ namespace DCLF::Features::Shadows::Native
 			if (!a_set)
 				return a_set;
 			const auto& drawn = Snapshot::FrameCamera::View();
-			std::shared_ptr<LightSet> set;
+			auto set = std::make_shared<LightSet>(*a_set);
 			if (a_set->boards.sun && a_set->boards.sun->fit.valid && a_set->sun.light && ::FrameAnchors::IsRenderOwner()) {
 				CascadeTransforms fitted{};
 				const auto transforms = static_cast<std::uint32_t>((std::min)(a_set->sun.descriptors.size(), fitted.size()));
@@ -542,8 +539,7 @@ namespace DCLF::Features::Shadows::Native
 				std::array<bool, 3> moved{};
 				const SunRefit result = RefitSun(*a_set->boards.sun, drawn, fitted, transforms, *board, refitted, moved);
 				NoteRefit(result, a_set->boards.sun->fit.resolution);
-				const bool refit = result.refitted;
-				if (!refit)
+				if (!result.refitted)
 					*board = *a_set->boards.sun;
 				SunReuse reuse;
 				using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
@@ -552,10 +548,9 @@ namespace DCLF::Features::Shadows::Native
 						std::ranges::any_of(sun->draws, [](const auto& a_draw) { return a_draw.target == T::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM; }));
 				else
 					ForgetSunMaps();
-				if (refit || reuse.Any()) {
+				if (result.refitted || reuse.Any()) {
 					// The next update's animation rates test the cascades this render draws (ActorRate.cpp).
 					Actors::PostDrawnSun(*board);
-					set = std::make_shared<LightSet>(*a_set);
 					set->boards.sun = std::move(board);
 					const auto sunLight = std::ranges::find(set->lights, set->sun.light, &ShadowLight::light);
 					for (std::uint32_t i = 0; i < transforms; ++i) {
@@ -573,8 +568,6 @@ namespace DCLF::Features::Shadows::Native
 			} else {
 				ForgetSunMaps();
 			}
-			if (!set)
-				set = std::make_shared<LightSet>(*a_set);
 			PickLights(*set, drawn);
 			if (ShadowEvents::On())
 				JudgeMaps(*set);
