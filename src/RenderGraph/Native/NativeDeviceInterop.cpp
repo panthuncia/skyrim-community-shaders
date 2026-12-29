@@ -163,13 +163,12 @@ namespace RenderGraph::Engine::Native
 		};
 
 		/** @brief The native list and each image's handle, view and state. False with a_why when one is missing. */
-		bool DescribeImages(rhi::CommandList& a_list, std::span<const rhi::Resource> a_handles, std::span<const std::uint64_t> a_states,
-			std::span<const std::string> a_names, void*& a_nativeList, std::vector<ExternalImageInfo>& a_infos, ImageViews& a_views, std::string& a_why)
+		bool DescribeImages(rhi::CommandList& a_list, std::span<const rhi::Resource> a_handles, void*& a_nativeList, std::vector<ExternalImageInfo>& a_infos,
+			ImageViews& a_views, std::string& a_why)
 		{
 			const bool d3d12 = OnD3D12();
 			a_infos.assign(a_handles.size(), {});
 			a_nativeList = nullptr;
-			const auto nameOf = [&](std::size_t a_index) { return a_index < a_names.size() ? a_names[a_index] : fmt::format("image {}", a_index); };
 #if defined(CS_ORG_HAS_D3D12)
 			if (d3d12) {
 				// Through rhi_interop.h, whose d3d12.h is not this file's.
@@ -181,12 +180,12 @@ namespace RenderGraph::Engine::Native
 				for (std::size_t i = 0; i < a_infos.size(); ++i) {
 					rhi::D3D12ResourceInfo native{};
 					if (!rhi::QueryNativeResource(a_handles[i], rhi::RHI_IID_D3D12_RESOURCE, &native, sizeof(native)) || !native.resource) {
-						a_why = fmt::format("'{}' has no D3D12 resource", nameOf(i));
+						a_why = fmt::format("image {} has no D3D12 resource", i);
 						return false;
 					}
 					auto* resource = static_cast<ID3D12Resource*>(native.resource);
 					const auto desc = resource->GetDesc();
-					a_infos[i] = { resource, 0, a_states[i], static_cast<std::uint32_t>(desc.Format), static_cast<std::uint32_t>(desc.Width), desc.Height, desc.MipLevels,
+					a_infos[i] = { resource, 0, 0, static_cast<std::uint32_t>(desc.Format), static_cast<std::uint32_t>(desc.Width), desc.Height, desc.MipLevels,
 						desc.DepthOrArraySize, 0 };
 				}
 			}
@@ -205,7 +204,7 @@ namespace RenderGraph::Engine::Native
 				for (std::size_t i = 0; i < a_infos.size(); ++i) {
 					rhi::VulkanResourceInfo info{};
 					if (!rhi::vulkan::get_resource_info(a_handles[i], info) || !info.resource) {
-						a_why = fmt::format("image {} ('{}'): its graph resource has no Vulkan image (handle valid {})", i, nameOf(i), a_handles[i].IsValid());
+						a_why = fmt::format("image {}: its graph resource has no Vulkan image (handle valid {})", i, a_handles[i].IsValid());
 						return false;
 					}
 					const auto format = static_cast<VkFormat>(info.nativeFormat);
@@ -219,11 +218,11 @@ namespace RenderGraph::Engine::Native
 						info.arrayLayers };
 					VkImageView view = VK_NULL_HANDLE;
 					if (const VkResult made = create(device, &viewInfo, nullptr, &view); made != VK_SUCCESS) {
-						a_why = fmt::format("image {} ('{}', VkFormat {}): vkCreateImageView failed ({})", i, nameOf(i), static_cast<int>(format), static_cast<int>(made));
+						a_why = fmt::format("image {} (VkFormat {}): vkCreateImageView failed ({})", i, static_cast<int>(format), static_cast<int>(made));
 						return false;
 					}
 					a_views.views.push_back(view);
-					a_infos[i] = { info.resource, reinterpret_cast<std::uint64_t>(view), a_states[i], info.nativeFormat, info.width, info.height, info.mipLevels,
+					a_infos[i] = { info.resource, reinterpret_cast<std::uint64_t>(view), VK_IMAGE_LAYOUT_GENERAL, info.nativeFormat, info.width, info.height, info.mipLevels,
 						info.arrayLayers, info.usage };
 				}
 			}
@@ -371,11 +370,7 @@ namespace RenderGraph::Engine::Native
 		if (!record)
 			return false;
 		if (record->kind == NativeResource::Kind::Shell) {
-			winrt::com_ptr<ID3D11ShaderResourceView> window;
-			{
-				std::lock_guard guard(record->windowLock);
-				window = record->window;
-			}
+			const auto window = record->Window();
 			return window && DescribeResource(window.get(), a_info);
 		}
 		a_info = {};
@@ -439,11 +434,7 @@ namespace RenderGraph::Engine::Native
 		switch (record->kind) {
 		case NativeResource::Kind::Shell:
 			{
-				winrt::com_ptr<ID3D11ShaderResourceView> window;
-				{
-					std::lock_guard guard(record->windowLock);
-					window = record->window;
-				}
+				const auto window = record->Window();
 				return window ? "it is a streamed texture's shell, and of its window: " + WhyNotDescribed(window.get()) :
 				                "it is a streamed texture's shell with no window set";
 			}
@@ -679,11 +670,7 @@ namespace RenderGraph::Engine::Native
 		const auto record = Resolve(a_shell);
 		if (!record || record->kind != NativeResource::Kind::Shell)
 			return nullptr;
-		std::lock_guard guard(record->windowLock);
-		ID3D11ShaderResourceView* window = nullptr;
-		if (record->window)
-			record->window.copy_to(&window);
-		return window;
+		return record->Window().detach();
 	}
 
 	bool DescribeForCommands(rhi::CommandList& a_list, const std::string& a_work, std::span<const rhi::Resource> a_images, void*& a_nativeList, std::vector<ExternalImageInfo>& a_infos,
@@ -693,9 +680,8 @@ namespace RenderGraph::Engine::Native
 			a_why = "no render graph host";
 			return false;
 		}
-		const std::vector<std::uint64_t> states(a_images.size(), OnD3D12() ? 0u : static_cast<std::uint64_t>(VK_IMAGE_LAYOUT_GENERAL));
 		auto views = std::make_shared<ImageViews>();
-		const bool described = DescribeImages(a_list, a_images, states, {}, a_nativeList, a_infos, *views, a_why);
+		const bool described = DescribeImages(a_list, a_images, a_nativeList, a_infos, *views, a_why);
 		a_views = std::move(views);
 		if (described && rhi::notes::For(a_list)) {
 			std::vector<rhi::ResourceHandle> touched;

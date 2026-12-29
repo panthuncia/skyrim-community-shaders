@@ -1262,11 +1262,7 @@ namespace RenderGraph::Engine::Native
 
 		std::shared_ptr<NativeResource> WindowOf(NativeResource& a_shell)
 		{
-			winrt::com_ptr<ID3D11ShaderResourceView> window;
-			{
-				std::lock_guard guard(a_shell.windowLock);
-				window = a_shell.window;
-			}
+			const auto window = a_shell.Window();
 			return window ? Resolve(window.get()) : nullptr;
 		}
 

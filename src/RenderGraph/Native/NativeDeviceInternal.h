@@ -169,6 +169,11 @@ namespace RenderGraph::Engine::Native
 			std::shared_ptr<NativeResource> mipScratch;
 			std::mutex windowLock;
 			winrt::com_ptr<ID3D11ShaderResourceView> window;
+			winrt::com_ptr<ID3D11ShaderResourceView> Window()
+			{
+				std::lock_guard guard(windowLock);
+				return window;
+			}
 			bool streamEnabled = false;
 			// Read by the undeclared-access check.
 			UINT bindFlags = 0;
