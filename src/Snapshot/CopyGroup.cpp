@@ -1,4 +1,3 @@
-// The copy group: members, its start at the render-safe barrier, its completion, and its counters.
 
 #include "Snapshot/CopyGroup.h"
 
@@ -24,7 +23,7 @@ namespace Snapshot::CopyGroup
 	struct Group
 	{
 		std::uint64_t id = 0;
-		std::uint64_t snapshot = 0;  // the snapshot being built at its Open (0 outside an update)
+		std::uint64_t snapshot = 0;  // the one being built at its Open (0 outside an update)
 		bool update = false;         // opened inside Main::Update's call of Main::DrawFrame
 		std::uint64_t round = 0;     // the render-safe barrier it waits for, 0 when none
 		// One reference for the seal, one for the start, one per member. The last release completes the group.
@@ -38,7 +37,6 @@ namespace Snapshot::CopyGroup
 
 	namespace
 	{
-		/** @brief Adds a_value to a_sum and raises a_max to it. */
 		void AddSumMax(std::atomic<std::uint64_t>& a_sum, std::atomic<std::uint64_t>& a_max, std::uint64_t a_value)
 		{
 			a_sum.fetch_add(a_value, std::memory_order_relaxed);
@@ -48,10 +46,10 @@ namespace Snapshot::CopyGroup
 		struct State
 		{
 			std::mutex lock;
-			std::shared_ptr<Group> collecting;       // the group taking members, null after a Seal
-			std::shared_ptr<Group> awaiting;         // the group waiting for its render-safe barrier, until it starts
+			std::shared_ptr<Group> collecting;       // null after a Seal
+			std::shared_ptr<Group> awaiting;         // waits for its render-safe barrier
 			std::vector<StartFn> nextStarts;         // members asked for while no group collected
-			std::atomic<std::uint32_t> active{ 0 };  // update groups open or running (one can still run beside the next)
+			std::atomic<std::uint32_t> active{ 0 };  // update groups open or running (one can run beside the next)
 			bool sealedInUpdate = false;             // the update's group was sealed: no game half may open one before the update's end
 			std::uint64_t nextId = 1;
 			std::uintptr_t stagesManager = 0;  // BSThreadStagesManager's global
@@ -65,8 +63,7 @@ namespace Snapshot::CopyGroup
 		struct Stats
 		{
 			std::atomic<std::uint64_t> groups{ 0 }, updateGroups{ 0 }, atOnce{ 0 }, barrierStarts{ 0 }, members{ 0 }, nextGroupMembers{ 0 };
-			// Open to start (the barrier's wait, members queued meanwhile), start to completion, seal to completion (what is left of the
-			// group after the game side's end). Nanoseconds.
+			// Open to start (the barrier's wait), start to completion, seal to completion (what is left after the game side's end).
 			std::atomic<std::uint64_t> openToStartNs{ 0 }, openToStartMaxNs{ 0 }, startToDoneNs{ 0 }, startToDoneMaxNs{ 0 }, sealToDoneNs{ 0 }, sealToDoneMaxNs{ 0 };
 			std::atomic<std::uint64_t> doneAfterSeal{ 0 }, doneAtSeal{ 0 };
 			std::atomic<std::uint64_t> outside{ 0 };
@@ -90,7 +87,7 @@ namespace Snapshot::CopyGroup
 
 		void Release(const std::shared_ptr<Group>& a_group);
 
-		/** @brief Under the lock: the group starts. Returns its start callbacks, which run outside it, then the start's reference goes. */
+		/** @brief Under the lock. Returns the group's start callbacks, which run outside it, then the start's reference goes. */
 		Starts StartLocked(Group& a_group, bool a_atBarrier)
 		{
 			a_group.started = true;
@@ -134,7 +131,7 @@ namespace Snapshot::CopyGroup
 				Complete(*a_group);
 		}
 
-		/** @brief Under the lock: a new group, with the members asked for while none collected. */
+		/** @brief Under the lock. Takes the members asked for while no group collected. */
 		std::shared_ptr<Group> MakeLocked(State& a_s, bool a_update)
 		{
 			auto group = std::make_shared<Group>();
@@ -147,8 +144,8 @@ namespace Snapshot::CopyGroup
 				a_s.active.fetch_add(1, std::memory_order_acq_rel);
 				const auto& building = Snapshot::Building();
 				group->snapshot = building ? building->id : 0;
-				// The update's list 1 has begun when Main::Update reaches Main::DrawFrame (it waited for its end), so its round is final here.
-				// A barrier that already fired, or an update without frame jobs, starts the group at once.
+				// The update's list 1 has ended when Main::Update reaches Main::DrawFrame, so its round is final here. A barrier that already fired,
+				// or an update without frame jobs, starts the group at once.
 				const auto round = Scheduling::EngineJobs::FrameRounds();
 				if (Scheduling::EngineJobs::RenderSafeRounds() < round)
 					group->round = round;
@@ -163,7 +160,7 @@ namespace Snapshot::CopyGroup
 			return group;
 		}
 
-		/** @brief Under the lock: a new group starts at once (true: its starts are in a_starts) or waits for its barrier. */
+		/** @brief Under the lock. A new group starts at once (true, its starts in a_starts) or waits for its barrier. */
 		bool StartOrAwaitLocked(State& a_s, const std::shared_ptr<Group>& a_group, Starts& a_starts)
 		{
 			if (!a_group->round) {
@@ -177,16 +174,12 @@ namespace Snapshot::CopyGroup
 			return false;
 		}
 
-		/**
-		* @brief BSThreadStagesManager's global (SE 516849, AE 403108, the same id on AE 1.7.104): the pointer WaitForJobTask (SE 68167,
-		* AE 69516) reads first.
-		*/
 		std::uintptr_t FindStagesManager()
 		{
 			return REL::RelocationID(516849, 403108).address();
 		}
 
-		/** @brief The barrier's callback, on the host thread that ran list 4's last entry before its shadow-culling wait. */
+		/** @brief On the host thread that ran list 4's last entry before its shadow-culling wait. */
 		void OnRenderSafe(std::uint64_t a_round) noexcept
 		{
 			auto& s = Get();
@@ -241,7 +234,6 @@ namespace Snapshot::CopyGroup
 		auto& s = Get();
 		s.stagesManager = FindStagesManager();
 		Scheduling::EngineJobs::SetRenderSafeCallback(&OnRenderSafe);
-		// The census of the last lines' updates, at the run's end.
 		::Testing::RegisterExitReport([] {
 			if (const auto line = TakeStatsLine(); !line.empty())
 				logger::info("{}", line);
@@ -291,7 +283,7 @@ namespace Snapshot::CopyGroup
 			std::scoped_lock lock(s.lock);
 			stats.members.fetch_add(1, std::memory_order_relaxed);
 			if (!s.collecting) {
-				// No group collects: a render-side member after a Seal. The next group takes it.
+				// A render-side member after a Seal.
 				stats.nextGroupMembers.fetch_add(1, std::memory_order_relaxed);
 				s.nextStarts.push_back(std::move(a_onStart));
 				return false;
@@ -342,7 +334,7 @@ namespace Snapshot::CopyGroup
 			if (s.collecting && s.collecting->update) {
 				group = std::exchange(s.collecting, nullptr);
 			} else {
-				// No game half opened one this update (DCLF made no ticket): an empty group, so the engine is still released after the barrier.
+				// DCLF made no ticket this update. The engine is still released after the barrier.
 				group = MakeLocked(s, true);
 				started = StartOrAwaitLocked(s, group, starts);
 			}
