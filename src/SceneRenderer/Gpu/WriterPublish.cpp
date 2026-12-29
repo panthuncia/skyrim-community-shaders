@@ -195,29 +195,37 @@ namespace SceneRenderer::WriterPublish
 			}
 #pragma float_control(pop)
 
-			/** @brief False without a skin, or with an unbound bone (bonesStale), whose zero rows would draw vertices at the origin. */
-			bool Palette(const RE::BSGeometry& a_geometry, ActorRecord& a_record, ActorGeometry& a_out, const ActorGeometry* a_before)
+			/** @brief The rows it added: 0 without a skin, or with an unbound bone (a_unbound), whose zero rows would draw vertices at the origin. */
+			std::uint32_t AppendPalette(const RE::BSGeometry& a_geometry, std::vector<std::array<float, 4>>& a_out, bool& a_unbound)
 			{
 				const auto* skin = a_geometry.GetGeometryRuntimeData().skinInstance.get();
 				const auto* data = skin ? skin->skinData.get() : nullptr;
-				if (!data || !skin->boneWorldTransforms || !data->GetBoneCount())  // lifetime-ok: Publish checked SkinBonesReadable on the writer's thread
-					return false;
+				if (!data || !skin->boneWorldTransforms || !data->GetBoneCount())  // lifetime-ok: the caller, a write hook, checked SkinBonesReadable
+					return 0;
 				const std::uint32_t bones = data->GetBoneCount();
 				for (std::uint32_t i = 0; i < bones; ++i) {
 					if (!skin->boneWorldTransforms[i]) {  // lifetime-ok: as above
-						a_out.bonesStale = true;
-						return false;
+						a_unbound = true;
+						return 0;
 					}
 				}
-				a_out.skinPartition = skin->skinPartition.get();
-				a_out.paletteAt = static_cast<std::uint32_t>(a_record.palette.size());
-				a_out.paletteRows = bones * kRowsPerBone;
-				a_record.palette.resize(a_record.palette.size() + a_out.paletteRows, std::array<float, 4>{});
-				auto* rows = a_record.palette.data() + a_out.paletteAt;
+				const auto at = a_out.size();
+				a_out.resize(at + std::size_t(bones) * kRowsPerBone);
 				for (std::uint32_t i = 0; i < bones; ++i)
-					BoneRows(*skin->boneWorldTransforms[i], data->GetBoneDataSkinToBone(i), rows + std::size_t(i) * kRowsPerBone);  // lifetime-ok: as above
-				a_out.pivots = PivotsOf(*data, a_before ? a_before->pivots : nullptr);
-				return true;
+					BoneRows(*skin->boneWorldTransforms[i], data->GetBoneDataSkinToBone(i), &a_out[at + std::size_t(i) * kRowsPerBone]);  // lifetime-ok: as above
+				return bones * kRowsPerBone;
+			}
+
+			void Palette(const RE::BSGeometry& a_geometry, ActorRecord& a_record, ActorGeometry& a_out, const ActorGeometry* a_before)
+			{
+				const auto at = static_cast<std::uint32_t>(a_record.palette.size());
+				a_out.paletteRows = AppendPalette(a_geometry, a_record.palette, a_out.bonesStale);
+				if (!a_out.paletteRows)
+					return;
+				a_out.paletteAt = at;
+				const auto& skin = *a_geometry.GetGeometryRuntimeData().skinInstance;
+				a_out.skinPartition = skin.skinPartition.get();
+				a_out.pivots = PivotsOf(*skin.skinData, a_before ? a_before->pivots : nullptr);
 			}
 
 			// The mount the player's body runs on the main thread, which steps with the player.
@@ -1133,22 +1141,9 @@ namespace SceneRenderer::WriterPublish
 
 	bool SamplePaletteRows(const RE::BSGeometry& a_geometry, std::vector<std::array<float, 4>>& a_out)
 	{
-		const auto* skin = a_geometry.GetGeometryRuntimeData().skinInstance.get();
-		const auto* data = skin ? skin->skinData.get() : nullptr;
-		if (!data || !skin->boneWorldTransforms || !data->GetBoneCount())  // lifetime-ok: a write hook on a geometry in the world, bound to its attached skeleton
-			return false;
-		const std::uint32_t bones = data->GetBoneCount();
-		// As Actors::Palette: zero rows of an unbound bone would draw its vertices at the origin.
-		for (std::uint32_t i = 0; i < bones; ++i) {
-			if (!skin->boneWorldTransforms[i]) {  // lifetime-ok: as above
-				a_out.clear();
-				return false;
-			}
-		}
-		a_out.assign(std::size_t(bones) * Actors::kRowsPerBone, std::array<float, 4>{});
-		for (std::uint32_t i = 0; i < bones; ++i)
-			Actors::BoneRows(*skin->boneWorldTransforms[i], data->GetBoneDataSkinToBone(i), a_out.data() + std::size_t(i) * Actors::kRowsPerBone);  // lifetime-ok: as above
-		return true;
+		a_out.clear();
+		bool unbound = false;
+		return Actors::AppendPalette(a_geometry, a_out, unbound) != 0;
 	}
 
 	void VisitReadableSkins(const RE::TESObjectREFR& a_actor, const std::function<void(std::span<const RE::BSGeometry* const>)>& a_visit)
