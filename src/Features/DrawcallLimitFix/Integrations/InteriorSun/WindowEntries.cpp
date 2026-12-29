@@ -68,11 +68,11 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 		/** @brief Must match WindowPane in WindowEntriesOrg.hlsl. */
 		struct PaneBlock
 		{
-			std::uint32_t viewFrame[2]{};
+			RenderGraph::BufferRef viewFrame;
 			std::uint32_t placements = 0;
 			std::uint32_t objectIndex = 0;
-			std::uint32_t vertexAddress[2]{};
-			std::uint32_t indexAddress[2]{};
+			RenderGraph::BufferRef vertexAddress;
+			RenderGraph::BufferRef indexAddress;
 			std::uint32_t vertexLayout[2]{};
 			std::uint32_t vertexStride = 0;
 			std::uint32_t firstIndex = 0;
@@ -80,7 +80,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			std::uint32_t sampler = 0;
 			float alphaReference = 0.5f;
 			std::uint32_t transmitOnly = 0;
-			float uvTransform[4]{ 1.0f, 1.0f, 0.0f, 0.0f };
+			std::array<float, 4> uvTransform{ 1.0f, 1.0f, 0.0f, 0.0f };
 		};
 		static_assert(sizeof(PaneBlock) == 20 * 4, "WindowEntriesOrg.hlsl's WindowPane is 20 words");
 
@@ -226,10 +226,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			auto& block = a_out.block;
 			block.placements = a_placements;
 			block.objectIndex = a_object;
-			block.vertexAddress[0] = geometry.vertexRef.viewSlot;
-			block.vertexAddress[1] = geometry.vertexRef.byteOffset;
-			block.indexAddress[0] = geometry.indexRef.viewSlot;
-			block.indexAddress[1] = geometry.indexRef.byteOffset;
+			block.vertexAddress = geometry.vertexRef;
+			block.indexAddress = geometry.indexRef;
 			block.vertexLayout[0] = static_cast<std::uint32_t>(geometry.vertexDesc);
 			block.vertexLayout[1] = static_cast<std::uint32_t>(geometry.vertexDesc >> 32);
 			block.vertexStride = geometry.vertexStride;
@@ -242,10 +240,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			std::array<float, 4> texcoord;
 			if (const char* why = TexcoordsOf(a_tables.materialSlotKey[object.materialIndex].first, texcoord))
 				return why;
-			block.uvTransform[0] = texcoord[2];
-			block.uvTransform[1] = texcoord[3];
-			block.uvTransform[2] = texcoord[0];
-			block.uvTransform[3] = texcoord[1];
+			block.uvTransform = { texcoord[2], texcoord[3], texcoord[0], texcoord[1] };
 			a_out.indexCount = geometry.indexCount;
 			return nullptr;
 		}
@@ -262,13 +257,19 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 				a_skipped ? "; not all of it: " : "", a_skipped ? a_skipped : "");
 		}
 
+		/** @brief Not its volumetric copy, a focus view or a local light's. */
+		bool IsSunCascade(const Draws::PendingView& a_view)
+		{
+			return a_view.sunView && !a_view.casterClass && !a_view.focus && a_view.hasViewProj && a_view.targetIndex == 0;
+		}
+
 		/** @brief The way the sun's light goes, from its first cascade's view. False on a frame without one. */
 		bool SunDirection(const Api::CommitContext& a_commit, std::array<float, 3>& a_out)
 		{
 			if (!a_commit.shadowViews)
 				return false;
 			for (const auto& view : *a_commit.shadowViews) {
-				if (!view.sunView || view.casterClass || view.focus || !view.hasViewProj || view.targetIndex != 0)
+				if (!IsSunCascade(view))
 					continue;
 				// The matrix is stored by rows. An orthographic view's depth, its third row, grows along its light.
 				a_out = { view.viewProj[8], view.viewProj[9], view.viewProj[10] };
@@ -284,17 +285,17 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 				return;
 			entriesThisFrame = false;
 			// The run may be a kept copy's, which finds what an earlier frame stored for it.
-			if (auto* host = RenderGraphRuntime::Get().Host()) {
+			auto* host = RenderGraphRuntime::Get().Host();
+			if (host) {
 				const auto run = org::host::CurrentRun(*host);
 				resources->runs.DropRun(run);
 				Openings::DropRun(run);
 			}
 			const auto& tables = a_commit.tables;
-			std::uint32_t panes = 0;
 			const bool active = Active();
+			std::uint32_t panes = 0;
 			if (active && InteriorSunWindows::HasRules())
-				for (std::size_t o = 0; o < tables.featureBits.size(); ++o)
-					panes += (tables.featureBits[o] & kFeaturePane) ? 1u : 0u;
+				panes = static_cast<std::uint32_t>(std::ranges::count_if(tables.featureBits, [](std::uint32_t a_bits) { return (a_bits & kFeaturePane) != 0; }));
 			std::array<float, 3> sunDirection{};
 			const bool hasSun = active && SunDirection(a_commit, sunDirection);
 			Openings::Frame openings;
@@ -323,8 +324,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			std::uint32_t cascade = 0;
 			std::array<std::array<float, 16>, kCascades> cascadeProj{};
 			for (const auto& view : *a_commit.shadowViews) {
-				if (!view.sunView || view.casterClass || view.focus || !view.hasViewProj || view.targetIndex != 0 || view.slice >= data->maps ||
-					data->cascades[view.slice].valid)
+				if (!IsSunCascade(view) || view.slice >= data->maps || data->cascades[view.slice].valid)
 					continue;
 				// The receivers pick a map by cascade, which is the slice.
 				++cascade;
@@ -374,7 +374,6 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			// The panes' own casters would cover the openings they let the sun through.
 			if (!data->panes.empty())
 				Extensions::ExcludeSunCasters(kFeaturePaneCaster);
-			auto* host = RenderGraphRuntime::Get().Host();
 			if (!host)
 				return;
 			// Each sun cascade's window-clip casters discard where they lie sunward of a pane in the cascade's own map.
@@ -403,6 +402,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			std::shared_ptr<const Resources> resources;
 			std::array<FrameAnchors::Texture::Size, kCascades> maps{};  // of the passes that draw into the maps: the size of each map the preparation binds
 		};
+
+		std::shared_ptr<const RunData> RunOf(const Frame& a_frame, const org::PassRecordContext& a_recording) { return a_frame.resources->runs.Find(a_recording.Run()); }
 
 		Frame PrepareMaps(const std::shared_ptr<const Resources>& a_resources, const org::PassPrepareContext& a_context)
 		{
@@ -451,12 +452,12 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 
 			static bool SkipsAtExecution(const EntriesBindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !a_frame.resources || !a_frame.resources->runs.Find(a_recording.Run());
+				return !RunOf(a_frame, a_recording);
 			}
 
 			static void Record(const EntriesBindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
-				const auto run = a_frame.resources ? a_frame.resources->runs.Find(a_recording.Run()) : nullptr;
+				const auto run = RunOf(a_frame, a_recording);
 				if (!run)
 					return;
 				const auto program = a_frame.resources->pane.Get();
@@ -490,8 +491,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 					const RasterProgram::Colour target{ .view = &a_bindings.targets[c], .load = rhi::LoadOp::Load };
 					for (const auto& draw : run->openings) {
 						Openings::DrawBlock block = draw.block;
-						block.viewFrame[0] = frame.viewSlot;
-						block.viewFrame[1] = frame.byteOffset;
+						block.viewFrame = frame;
 						block.openings = a_recording.Index(a_bindings.openings);
 						opening->Draw(passes, { .colours = std::span(&target, 1),
 												  .viewport = viewport,
@@ -503,8 +503,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 					const auto drawPanes = [&](const RasterProgram& a_program, const char* a_name) {
 						for (const auto& pane : run->panes) {
 							PaneBlock block = pane.block;
-							block.viewFrame[0] = frame.viewSlot;
-							block.viewFrame[1] = frame.byteOffset;
+							block.viewFrame = frame;
 							a_program.Draw(passes, { .colours = std::span(&target, 1),
 													   .viewport = viewport,
 													   .constants = ShaderBindings::Data(block),
@@ -556,21 +555,19 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 
 			static bool SkipsAtExecution(const DepthBindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !a_frame.resources || !a_frame.resources->runs.Find(a_recording.Run());
+				return !RunOf(a_frame, a_recording);
 			}
 
 			static void Record(const DepthBindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
-				const auto run = a_frame.resources ? a_frame.resources->runs.Find(a_recording.Run()) : nullptr;
-				if (!run)
+				const auto run = RunOf(a_frame, a_recording);
+				const auto program = a_frame.resources->depth.Get();
+				if (!run || !program)
 					return;
 				RasterProgram::PassRun passes(a_recording);
 				for (std::uint32_t c = 0; c < kCascades; ++c) {
 					const auto& cascade = run->cascades[c];
 					if (!cascade.valid || cascade.slice >= a_bindings.slices.size())
-						continue;
-					const auto program = a_frame.resources->depth.Get();
-					if (!program)
 						continue;
 					const InitBlock block{ .entries = a_recording.Index(a_bindings.entries[c]), .step = run->step };
 					const RasterProgram::Depth depth{ .view = &a_bindings.slices[cascade.slice], .readOnly = false };
@@ -620,14 +617,14 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 
 			static bool SkipsAtExecution(const CloseBindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				const auto run = a_frame.resources ? a_frame.resources->runs.Find(a_recording.Run()) : nullptr;
+				const auto run = RunOf(a_frame, a_recording);
 				return !run || run->openings.empty();
 			}
 
 			static void Record(const CloseBindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
-				const auto run = a_frame.resources ? a_frame.resources->runs.Find(a_recording.Run()) : nullptr;
-				const auto program = a_frame.resources ? a_frame.resources->close.Get() : nullptr;
+				const auto run = RunOf(a_frame, a_recording);
+				const auto program = a_frame.resources->close.Get();
 				if (!run || run->openings.empty() || !program)
 					return;
 				RasterProgram::PassRun passes(a_recording);
@@ -657,24 +654,19 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 
 		std::shared_ptr<org::RenderPass> MakeEntries(const Api::PassContext& a_context)
 		{
-			if (!PassesWanted(a_context))
-				return nullptr;
-			return std::make_shared<EntriesPass>(resources, a_context.Shadow());
+			return PassesWanted(a_context) ? std::make_shared<EntriesPass>(resources, a_context.Shadow()) : nullptr;
 		}
 
 		std::shared_ptr<org::RenderPass> MakeDepth(const Api::PassContext& a_context)
 		{
-			if (!PassesWanted(a_context) || !a_context.Build().shadowSlots)
-				return nullptr;
-			return std::make_shared<DepthPass>(resources, a_context.Build().shadowSlots);
+			const auto& slots = a_context.Build().shadowSlots;
+			return PassesWanted(a_context) && slots ? std::make_shared<DepthPass>(resources, slots) : nullptr;
 		}
 
 		std::shared_ptr<org::RenderPass> MakeClose(const Api::PassContext& a_context)
 		{
 			const auto& slots = a_context.Build().shadowSlots;
-			if (!PassesWanted(a_context) || !slots || !slots->depth[0])
-				return nullptr;
-			return std::make_shared<ClosePass>(resources, slots);
+			return PassesWanted(a_context) && slots && slots->depth[0] ? std::make_shared<ClosePass>(resources, slots) : nullptr;
 		}
 
 		template <std::uint32_t Cascade>
@@ -707,8 +699,7 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 			const auto shape = a_in.Get(Vars::ShadowCascades());
 			const bool used = a_map < MapsOf(shape);
 			const std::uint32_t step = EntryStep(shape.size.width, shape.size.height);
-			CD3D11_TEXTURE2D_DESC d(kEntryFormat, used ? EntrySize(shape.size.width, step) : 1u, used ? EntrySize(shape.size.height, step) : 1u, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
-			return d;
+			return CD3D11_TEXTURE2D_DESC(kEntryFormat, used ? EntrySize(shape.size.width, step) : 1u, used ? EntrySize(shape.size.height, step) : 1u, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
 		};
 		// The shadow draws declare the maps in every graph, also on frames that draw no entries, so they are born zero: no pane, every
 		// receiver shut in.
@@ -769,8 +760,8 @@ namespace DCLF::Integrations::InteriorSun::WindowEntries
 	{
 		a_context.RegisterCommitHook({ .name = "interior sun window entries", .commit = &Commit });
 		Extensions::SetSunCasterClipIds(kEntryIds);
-		a_context.RegisterFrameTexture({ .name = "window entries near", .textureRegister = kEntryRegisters[0], .faces = true, .graphResources = { kEntryIds[0] }, .graphId = &EntriesId<0> });
-		a_context.RegisterFrameTexture({ .name = "window entries far", .textureRegister = kEntryRegisters[1], .faces = true, .graphResources = { kEntryIds[1] }, .graphId = &EntriesId<1> });
-		a_context.RegisterFrameTexture({ .name = "window entries distant", .textureRegister = kEntryRegisters[2], .faces = true, .graphResources = { kEntryIds[2] }, .graphId = &EntriesId<2> });
+		a_context.RegisterFrameTexture({ .name = "window entries near", .textureRegister = 34, .faces = true, .graphResources = { kEntryIds[0] }, .graphId = &EntriesId<0> });
+		a_context.RegisterFrameTexture({ .name = "window entries far", .textureRegister = 40, .faces = true, .graphResources = { kEntryIds[1] }, .graphId = &EntriesId<1> });
+		a_context.RegisterFrameTexture({ .name = "window entries distant", .textureRegister = 41, .faces = true, .graphResources = { kEntryIds[2] }, .graphId = &EntriesId<2> });
 	}
 }

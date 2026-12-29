@@ -6,6 +6,7 @@
 // whole. The work memory exists only while an axis waits for its detection, the results while the cell detects openings.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
+#include "RenderGraph/BufferRef.h"
 #include "RenderGraph/Frame/Declare.h"
 #include "SceneRenderer/Api/Feature.h"
 
@@ -22,7 +23,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 	struct DrawBlock
 	{
 		float toWorld[3][4]{};  // rows: grid cell in xy and rim depth in z, to the world
-		std::uint32_t viewFrame[2]{};
+		RenderGraph::BufferRef viewFrame;
 		std::uint32_t openings = 0;
 		std::uint32_t cells = 0;
 		std::uint32_t tiles = 0;

@@ -77,8 +77,8 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		struct ShapeBlock
 		{
 			float toClip[3][4]{};
-			std::uint32_t vertexAddress[2]{};
-			std::uint32_t indexAddress[2]{};
+			RenderGraph::BufferRef vertexAddress;
+			RenderGraph::BufferRef indexAddress;
 			std::uint32_t vertexLayout[2]{};
 			std::uint32_t vertexStride = 0;
 			std::uint32_t firstIndex = 0;
@@ -86,7 +86,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 			std::uint32_t objectIndex = 0;
 			std::uint32_t diffuse = 0;
 			std::uint32_t sampler = 0;
-			float uvTransform[4]{ 1.0f, 1.0f, 0.0f, 0.0f };
+			std::array<float, 4> uvTransform{ 1.0f, 1.0f, 0.0f, 0.0f };
 			float alphaThreshold = -1.0f;
 		};
 		static_assert(sizeof(ShapeBlock) == 29 * 4, "OpeningsOrg.hlsl's ShellShape is 29 words");
@@ -369,10 +369,8 @@ namespace DCLF::Integrations::InteriorSun::Openings
 				const auto& material = tables.materials[shape.materialIndex];
 				ShellDraw draw{ .block = base, .indexCount = geometry.indexCount, .twoSided = a_doubleSided || (shape.flags & kObjectTwoSided) != 0 };
 				auto& block = draw.block;
-				block.vertexAddress[0] = geometry.vertexRef.viewSlot;
-				block.vertexAddress[1] = geometry.vertexRef.byteOffset;
-				block.indexAddress[0] = geometry.indexRef.viewSlot;
-				block.indexAddress[1] = geometry.indexRef.byteOffset;
+				block.vertexAddress = geometry.vertexRef;
+				block.indexAddress = geometry.indexRef;
 				block.vertexLayout[0] = static_cast<std::uint32_t>(geometry.vertexDesc);
 				block.vertexLayout[1] = static_cast<std::uint32_t>(geometry.vertexDesc >> 32);
 				block.vertexStride = geometry.vertexStride;
@@ -395,10 +393,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 						return false;
 					block.diffuse = texture.index;
 					block.sampler = sampler.index;
-					block.uvTransform[0] = texcoord[2];
-					block.uvTransform[1] = texcoord[3];
-					block.uvTransform[2] = texcoord[0];
-					block.uvTransform[3] = texcoord[1];
+					block.uvTransform = { texcoord[2], texcoord[3], texcoord[0], texcoord[1] };
 					block.alphaThreshold = static_cast<float>((shape.flags >> kObjectAlphaThresholdShift) & 0xFFu) / 255.0f;
 					owners.push_back(std::move(texture.owner));
 					owners.push_back(std::move(sampler.owner));
@@ -640,8 +635,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 
 		D3D11_BUFFER_DESC BufferDesc(std::uint32_t a_words)
 		{
-			CD3D11_BUFFER_DESC desc(a_words * 4, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 4);
-			return desc;
+			return CD3D11_BUFFER_DESC(a_words * 4, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, 4);
 		}
 
 		RasterProgram::Desc ShellDesc(rhi::CullMode a_cull)
@@ -674,8 +668,7 @@ namespace DCLF::Integrations::InteriorSun::Openings
 		made->work = buffer("InteriorSun::OpeningWork", Vars::InteriorSunOpeningsWork(), WorkWords());
 		const auto depthDesc = [](const Inputs& a_in) {
 			const std::uint32_t size = a_in.Get(Vars::InteriorSunOpeningsWork()) ? kMaxGrid : 1u;
-			CD3D11_TEXTURE2D_DESC desc(DXGI_FORMAT_R32_FLOAT, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
-			return desc;
+			return CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R32_FLOAT, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET);
 		};
 		made->depth = DeclareTexture2D("InteriorSun::OpeningShell", DependsOn(Vars::InteriorSunOpeningsWork()), depthDesc, options);
 		made->shell = RenderGraph::Programs::Queue(kOwner, ShellDesc(rhi::CullMode::Back));

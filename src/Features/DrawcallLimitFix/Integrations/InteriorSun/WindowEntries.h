@@ -9,14 +9,8 @@
 #include "Features/InteriorSunWindowEntries.h"
 #include "SceneRenderer/Api/Feature.h"
 
-#include <array>
-#include <cstdint>
-
 namespace DCLF::Integrations::InteriorSun::WindowEntries
 {
-	// Lighting's NearEntry, FarEntry and DistantEntry (Common/WindowShadow.hlsli, WINDOW_SHADOW_FRAME_TEXTURES).
-	inline constexpr std::array<std::uint32_t, kCascades> kEntryRegisters{ 34, 40, 41 };
-
 	/** @brief Render thread. Whether this frame's shadow commit drew the entry maps. */
 	bool DrewThisFrame();
 
