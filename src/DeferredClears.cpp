@@ -27,17 +27,11 @@ namespace
 
 	constexpr std::int32_t kOrder = std::numeric_limits<std::int32_t>::max();
 
-	// The passes read this state, so Impl only marks that setup finished.
-	struct Shared
+	// Recorded at execution, so a run that left it closed skips. Setup makes it.
+	std::shared_ptr<RenderGraph::RunGate>& Gate()
 	{
-		// Recorded at execution, so a run that left it closed skips.
-		std::shared_ptr<RenderGraph::RunGate> gate;
-	};
-
-	Shared& SharedState()
-	{
-		static Shared s_shared;
-		return s_shared;
+		static std::shared_ptr<RenderGraph::RunGate> s_gate;
+		return s_gate;
 	}
 
 	struct ClearBindings
@@ -85,8 +79,7 @@ namespace
 
 		static bool SkipsAtExecution(const ClearBindings&, const ClearFrame&, const org::PassRecordContext& a_recording)
 		{
-			const auto& gate = SharedState().gate;
-			return gate && !gate->IsOpen(a_recording.Run(), 0);
+			return !Gate()->IsOpen(a_recording.Run(), 0);
 		}
 
 		static void Record(const ClearBindings& a_bindings, const ClearFrame& a_frame, org::PassRecordContext& a_recording)
@@ -128,36 +121,30 @@ void DeferredClears::Setup()
 {
 	if (!BeginSetup())
 		return;
-	auto& shared = SharedState();
-	if (!shared.gate)
-		shared.gate = RenderGraph::RunGate::Create(kClientId, 1);
-	const auto make = [](FrameAnchors::ClientDesc& client) {  // fills the registration
-		client.passes.push_back({ .name = std::string(kClientId) + ".gbuffer",
-			.anchor = FrameAnchors::Anchor::Prepass,
-			.order = kOrder,
-			.kind = FrameAnchors::PassKind::Render,
-			.make = []() -> std::shared_ptr<org::RenderPass> {
-				// The targets' slots. Their sizes are read in Prepare, so a resize needs no new pass.
-				std::array<FrameAnchors::Texture, kTargets.size()> targets;
-				for (std::size_t i = 0; i < kTargets.size(); ++i) {
-					targets[i] = FrameAnchors::EngineTexture(FrameAnchors::Colour(kTargets[i]));
-					if (!targets[i])
-						Fatal(fmt::format("GBuffer target {} cannot be imported", static_cast<std::uint32_t>(kTargets[i])));
-				}
-				return std::make_shared<ClearPass>(std::move(targets));
-			},
-			.atExecution = true });
-		client.gates = { SharedState().gate };
-		client.commit = [](const FrameAnchors::Point&) {
-			SharedState().gate->OpenDispatch(0, 1);
-		};
-	};
+	if (!Gate())
+		Gate() = RenderGraph::RunGate::Create(kClientId, 1);
 	auto next = std::make_unique<Impl>();
 	// The client never changes, so its key is constant.
 	next->client = RenderGraph::Frame::DeclareClient<bool>(
 		std::string(kClientId), {}, [](const RenderGraph::Frame::Inputs&) -> std::optional<bool> { return true; },
-		[make](const bool&, FrameAnchors::ClientDesc& a_out) {
-			make(a_out);
+		[](const bool&, FrameAnchors::ClientDesc& a_out) {
+			a_out.passes.push_back({ .name = std::string(kClientId) + ".gbuffer",
+				.anchor = FrameAnchors::Anchor::Prepass,
+				.order = kOrder,
+				.kind = FrameAnchors::PassKind::Render,
+				.make = []() -> std::shared_ptr<org::RenderPass> {
+					// Sizes are read in Prepare, so a resize needs no new pass.
+					std::array<FrameAnchors::Texture, kTargets.size()> targets;
+					for (std::size_t i = 0; i < kTargets.size(); ++i) {
+						targets[i] = FrameAnchors::EngineTexture(FrameAnchors::Colour(kTargets[i]));
+						if (!targets[i])
+							Fatal(fmt::format("GBuffer target {} cannot be imported", static_cast<std::uint32_t>(kTargets[i])));
+					}
+					return std::make_shared<ClearPass>(std::move(targets));
+				},
+				.atExecution = true });
+			a_out.gates = { Gate() };
+			a_out.commit = [](const FrameAnchors::Point&) { Gate()->OpenDispatch(0, 1); };
 			return true;
 		});
 	impl = std::move(next);
