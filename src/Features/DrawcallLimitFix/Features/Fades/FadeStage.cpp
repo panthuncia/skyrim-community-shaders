@@ -92,7 +92,7 @@ namespace SceneRenderer::Draws
 				roots = std::min(roots, NamedUnitsOf(a_preparation, *buffer));
 			if (scene.fadeReported)
 				roots = std::min(roots, NamedUnitsOf(a_preparation, scene.fadeReported));
-			if (!scene.fadeState || !roots || !frame || !frame->latch)
+			if (!roots || !frame || !frame->latch)
 				return prepared;
 			prepared.program = queryStage ? scene.portalQueries : scene.fadeState;
 			prepared.latch = frame->latch;
@@ -151,13 +151,7 @@ namespace DCLF::Features::Fades
 	namespace
 	{
 		// Null keeps the pass out of the graph.
-		std::shared_ptr<const void> SetUpFadeState(const Api::PassSetup& a_setup)
-		{
-			auto fades = SharedSceneOf(a_setup.scene);
-			if (!fades || !fades->fadeState || !fades->fadeRoots)
-				return nullptr;
-			return fades;
-		}
+		std::shared_ptr<const void> SetUpFadeState(const Api::PassSetup& a_setup) { return SharedSceneOf(a_setup.scene); }
 
 		std::shared_ptr<org::RenderPass> MakeFadeStateStage(const Api::PassContext& a_context)
 		{
@@ -171,9 +165,7 @@ namespace DCLF::Features::Fades
 		std::shared_ptr<const void> SetUpFadeEvents(const Api::PassSetup& a_setup)
 		{
 			auto fades = SharedSceneOf(a_setup.scene);
-			if (!fades || !fades->fadeState || !fades->fadeRoots || !fades->fadeEvents || !fades->fadeWriteBack)
-				return nullptr;
-			return fades;
+			return fades && fades->fadeEvents && fades->fadeWriteBack ? fades : nullptr;
 		}
 
 		std::shared_ptr<org::RenderPass> MakeFadeEventsStage(const Api::PassContext& a_context)

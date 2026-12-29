@@ -52,7 +52,7 @@ namespace DCLF::Features::Fades
 			auto& animatedWords = a_buffers.fadeAnimatedMirror;
 			if (animatedWords.size() < a_rootSlots)
 				animatedWords.resize(a_rootSlots, 0u);
-			if (a_buffers.fadeAnimated && anim.valid) {
+			if (anim.valid) {
 				const std::uint32_t sceneStep = Scene::FrameView::Get().SceneStep();
 				for (std::size_t i = 0; i < stamps.slots.size(); ++i)
 					if (const std::uint32_t root = stamps.slots[i]; root < a_rootSlots) {
@@ -111,13 +111,11 @@ namespace DCLF::Features::Fades
 		 */
 		void UploadFadeRootRows(const Draws::NamedVersions& a_sealed, const SceneTables& a_tables, FadeScene& a_scene, Draws::CommitUploads& a_uploads)
 		{
-			if (!a_scene.fadeRoots)
-				return;
 			const auto list = Extensions::RootListOf(a_tables);
 			const auto* family = Draws::RootFamilyOf(a_tables);
 			const std::uint64_t current = list.contentEpoch;
 			const auto& roots = a_sealed.Of(a_scene.fadeRoots);
-			const std::uint64_t contentEpoch = a_scene.fadeRootsFilled.Since(roots).value_or(~0ull);
+			const std::uint64_t contentEpoch = a_scene.FadeRootsContentEpoch(a_sealed);
 			if (contentEpoch != current && list.rows.size() <= roots.units) {
 				const auto* rows = list.rows.data();
 				if (family)
@@ -134,8 +132,6 @@ namespace DCLF::Features::Fades
 		void UploadFadeFrame(const Draws::NamedVersions& a_sealed, std::uint32_t a_frame, const FadeFrame& a_inputs, FadeScene& a_scene,
 			Draws::CommitUploads& a_uploads)
 		{
-			if (!a_scene.fadeRoots)
-				return;
 			if (a_scene.fadeFrameNumber != a_frame) {
 				a_scene.fadeFrameNumber = a_frame;
 				a_scene.fadeFrame = a_inputs;
@@ -199,7 +195,7 @@ namespace DCLF::Features::Fades
 			if (a_commit.kind == Api::CommitKind::Colour)
 				return;
 			auto* fades = SceneOf(a_commit.scene);
-			if (!fades || !fades->fadeState)
+			if (!fades)
 				return;
 			const auto& adopted = a_commit.adopted;
 			auto& uploads = a_commit.uploads;

@@ -40,15 +40,10 @@ namespace DCLF::Features::Fades
 		std::shared_ptr<void> Setup(const Api::SceneResourcesSetup& a_setup)
 		{
 			using org::services::GrowableContents;
-			auto fadeState = kFadeStateProgram.Get();
 			auto scene = std::make_shared<FadeScene>();
+			scene->fadeState = kFadeStateProgram.Get();
 			scene->portalBatch = Portals::CreateBatch(a_setup, "cs.dclf.portal");
 			scene->portalQueries = kPortalQueriesProgram.Get();
-			if (!scene->portalBatch) {
-				logger::error("[DCLF] Fade root portal query pipeline is not ready");
-				return nullptr;
-			}
-			scene->fadeState = std::move(fadeState);
 			// Indexed by root slot. New state is reseeded from the static rows. The published outputs are zero-filled.
 			const std::uint32_t roots = Draws::kInitialFadeRoots;
 			scene->fadeRoots = Draws::MakeVersioned(a_setup.StructuredBuffer(roots, sizeof(FadeRootStatic), "cs.dclf.fade-roots"),
@@ -119,7 +114,7 @@ namespace DCLF::Features::Fades
 		{
 			const auto& fades = a_fit.State<FadeScene>();
 			const auto family = Extensions::RootStatesFamily();
-			if (!fades.fadeState || !fades.fadeRoots || family.index >= Extensions::kTableFamilySlots)
+			if (family.index >= Extensions::kTableFamilySlots)
 				return;
 			const auto units = [&](const Draws::Versioned& a_buffer) {
 				return static_cast<std::uint32_t>(std::min<std::uint64_t>(Draws::NamedUnits(a_fit.sealed, a_buffer), UINT32_MAX));
