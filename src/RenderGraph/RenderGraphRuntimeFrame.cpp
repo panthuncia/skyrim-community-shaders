@@ -7,7 +7,6 @@
 #include "Vram/BlockTrim.h"
 #include "Vram/Target.h"
 
-#include <Render/Capture/CommandLog.h>
 #include <Render/FrameArena.h>
 #include <Render/Runtime/IStatisticsService.h>
 
@@ -47,9 +46,9 @@ void RenderGraphRuntime::OnRendererBegin()
 	const bool owner = FrameAnchors::IsRenderOwner();
 	if (owner && runtime.impl && runtime.impl->host)
 		runtime.impl->NoteFrameEnded(RenderGraph::FrameClock::BeginFrame());
-	const auto frame = RenderGraph::FrameClock::clock.Begin();
+	RenderGraph::FrameClock::clock.Begin();
 	if (owner)
-		runtime.NoteFrameBegin(frame);
+		runtime.NoteFrameBegin();
 }
 
 void RenderGraphRuntime::Impl::NoteFrameEnded(std::uint64_t a_frame)
@@ -122,7 +121,7 @@ namespace
 	}
 }
 
-void RenderGraphRuntime::NoteFrameBegin(std::uint64_t a_frame)
+void RenderGraphRuntime::NoteFrameBegin()
 {
 	if (!impl)
 		return;
@@ -131,26 +130,6 @@ void RenderGraphRuntime::NoteFrameBegin(std::uint64_t a_frame)
 		state.graphRuntime->WakeDeleter();
 	RenderGraph::PipelineCache::Tick(state.device);
 	FollowProfilerTimestamps(state);
-	const auto completed = RenderGraph::FrameClock::GpuCompleted();
-	if (!completed)
-		return;
-	const auto ahead = a_frame > completed ? a_frame - completed : 0;
-	++state.aheadCounts[(std::min<std::uint64_t>)(ahead, state.aheadCounts.size() - 1)];
-	state.aheadPeak = (std::max)(state.aheadPeak, ahead);
-	state.aheadPeakSession = (std::max)(state.aheadPeakSession, ahead);
-	if (++state.aheadFrames < 600)
-		return;
-	std::string counts;
-	for (std::size_t i = 0; i < state.aheadCounts.size(); ++i)
-		if (state.aheadCounts[i])
-			counts += fmt::format("{}{}{}: {}", counts.empty() ? "" : ", ", i, i + 1 == state.aheadCounts.size() ? "+" : "", state.aheadCounts[i]);
-	logger::info(
-		"[ORG] pacing: Begin ahead of the GPU's last completed frame, last {} frames: peak {} frames (session {}), by distance {}; published copies "
-		"per frame slot {}",
-		state.aheadFrames, state.aheadPeak, state.aheadPeakSession, counts, kGameFramesInFlight);
-	state.aheadCounts.fill(0);
-	state.aheadPeak = 0;
-	state.aheadFrames = 0;
 }
 
 namespace
@@ -221,12 +200,6 @@ void RenderGraphRuntime::SealPresented()
 	if (impl && impl->host && FrameAnchors::IsRenderOwner()) {
 		RenderGraph::Engine::Native::FollowRelocations();
 		FrameAnchors::DropSupersededRecordings();
-		static const std::uint64_t stressFrames = Switches::Number("ORG_RELOCATION_STRESS_FRAMES");
-		static std::uint64_t sealed = 0;
-		if (stressFrames && ++sealed == stressFrames) {
-			logger::info("[ORG] relocation: the stress switch stops after {} frames", stressFrames);
-			org::relocation::Service::Get().SetStress(0);
-		}
 		StartMover();
 		// Short of memory, the frame placement closes its gaps without waiting for quiet.
 		impl->host->SetFramePlacementMemoryShort(Vram::Target().Over());
@@ -244,16 +217,6 @@ void RenderGraphRuntime::SealPresented()
 	}
 	if (impl)
 		impl->CheckUploadQueue();
-	// A run that never retires shows here early.
-	if (impl && impl->host) {
-		static std::uint64_t s_presents = 0;
-		if (++s_presents % 600 == 0) {
-			logger::info("[ORG native] host state after {} presents: {}", s_presents, impl->host->DescribeAsyncState());
-			const auto logs = org::capture::Statistics();
-			logger::info("[ORG native] recording logs: {} kept, {} KB; made {} of {} KB in all, {} over the limit", logs.logs, logs.bytes / 1024, logs.made,
-				logs.madeWords * 4 / 1024, logs.cut);
-		}
-	}
 	// Builds are polled here for frames DCLF does not run. Render owner only: a loading screen's thread presents too.
 	if (impl && impl->builds && IsActive() && FrameAnchors::IsRenderOwner()) {
 		(void)GuardedBuild([&] { return impl->builds->Poll("frame end"); });

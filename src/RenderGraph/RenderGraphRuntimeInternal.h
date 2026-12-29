@@ -61,10 +61,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <cctype>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <unordered_map>
 
 #include <chrono>
@@ -151,9 +148,6 @@ struct RenderGraphRuntime::Impl
 	std::atomic<std::uint64_t> endedFrame{ 0 };
 	// The State::frameCount of each host frame's submission, where the profiler adds its pass times.
 	std::array<std::atomic<std::uint64_t>, kSegmentRing> frameRenderFrames{};
-	// How far Begin ran ahead of the GPU.
-	std::array<std::uint64_t, 10> aheadCounts{};
-	std::uint64_t aheadPeak = 0, aheadPeakSession = 0, aheadFrames = 0;
 	std::array<SegmentTime, kSegments> segmentTimes{};
 	// How many completions since have left out each profiler name of a segment. A segment can run several epochs a frame with different
 	// passes, so a pass counts as stopped only after kStoppedEpochs. Its row then reads 0 until it retires.

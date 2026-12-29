@@ -315,8 +315,8 @@ private:
 	RenderGraphRuntime() = default;
 	/** @brief Render thread, every frame: serves the reload, raises ShaderGeneration for new versions and releases unpinned ones. */
 	void ServicePipelineReload();
-	/** @brief Render owner, at Renderer::Begin. Logs every 600 frames how far the frame runs ahead of the GPU. */
-	void NoteFrameBegin(std::uint64_t a_frame);
+	/** @brief Render owner, at Renderer::Begin. */
+	void NoteFrameBegin();
 	/** @brief Render thread, every frame: drops ReleaseAfterGpu owners whose GPU work completed. */
 	void ServiceReleases();
 	[[noreturn]] void OnEpochFailed(std::uint32_t a_epoch, const std::string& a_error);
