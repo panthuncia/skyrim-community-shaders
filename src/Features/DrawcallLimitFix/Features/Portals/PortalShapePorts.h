@@ -8,6 +8,7 @@
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -38,6 +39,27 @@ namespace DCLF::PortalShapes::Ports
 
 	using Set = PortalModel::PlaneSet;
 
+	/** @brief Whether every active plane of a_set passes a_test. */
+	template <class F>
+	bool EveryPlane(const Set& a_set, F&& a_test)
+	{
+		for (std::uint32_t p = 0; p < 6; ++p)
+			if (((a_set.mask >> p) & 1) && !a_test(a_set.plane[p]))
+				return false;
+		return true;
+	}
+
+	/** @brief The boxes' in-view test: no active plane has every corner behind it. A flat box tests its four odd corners. */
+	inline bool CornersWithin(const std::array<std::array<float, 3>, 8>& a_corners, bool a_flat, const Set& a_set)
+	{
+		return EveryPlane(a_set, [&](const std::array<float, 4>& n) {
+			for (std::size_t k = a_flat ? 1 : 0; k < 8; k += a_flat ? 2 : 1)
+				if ((((n[0] * a_corners[k][0] + n[1] * a_corners[k][1]) + a_corners[k][2] * n[2]) - n[3]) >= 0.0f)
+					return true;
+			return false;
+		});
+	}
+
 	/** @brief AE 75918, BSMultiBoundAABB vfunc 0x2C: the point within the box, past each face by at most the tolerance. */
 	inline bool AabbContains(const void* a_s, const float a_p[3])
 	{
@@ -48,43 +70,23 @@ namespace DCLF::PortalShapes::Ports
 	/** @brief AE 75915, BSMultiBoundAABB vfunc 0x29: no active plane has every corner behind it. A flat box (no z extent) tests four. */
 	inline bool AabbWithin(const void* a_s, const Set& a_set)
 	{
-		if (!a_set.mask)
-			return true;
 		const float hz = F(a_s, 0x34);
 		const bool flat = !(hz < 0.0f || hz > 0.0f);
 		const float cx = F(a_s, 0x1C), cy = F(a_s, 0x20), cz = F(a_s, 0x24), hx = F(a_s, 0x2C), hy = F(a_s, 0x30);
 		const float x0 = cx + hx, x1 = cx - hx, y0 = cy + hy, y1 = cy - hy, z0 = cz + hz, z1 = cz - hz;
 		const std::array<std::array<float, 3>, 8> c{ { { x0, y0, z0 }, { x0, y0, z1 }, { x0, y1, z0 }, { x0, y1, z1 }, { x1, y0, z0 }, { x1, y0, z1 }, { x1, y1, z0 },
 			{ x1, y1, z1 } } };
-		for (std::uint32_t p = 0; p < 6; ++p) {
-			if (!((a_set.mask >> p) & 1))
-				continue;
-			const auto& n = a_set.plane[p];
-			bool any = false;
-			for (std::uint32_t k = 0; k < 8 && !any; ++k) {
-				if (flat && !(k & 1))
-					continue;
-				any = (((n[0] * c[k][0] + n[1] * c[k][1]) + c[k][2] * n[2]) - n[3]) >= 0.0f;
-			}
-			if (!any)
-				return false;
-		}
-		return true;
+		return CornersWithin(c, flat, a_set);
 	}
 
 	/** @brief AE 75916, BSMultiBoundAABB vfunc 0x2A: the box wholly in front of every active plane. */
 	inline bool AabbCompletelyWithin(const void* a_s, const Set& a_set)
 	{
-		for (std::uint32_t p = 0; p < 6; ++p) {
-			if (!((a_set.mask >> p) & 1))
-				continue;
-			const auto& n = a_set.plane[p];
+		return EveryPlane(a_set, [&](const std::array<float, 4>& n) {
 			const float centre = ((n[1] * F(a_s, 0x20) + n[0] * F(a_s, 0x1C)) + n[2] * F(a_s, 0x24));
 			const float extent = ((std::abs(n[1]) * F(a_s, 0x30) + std::abs(n[0]) * F(a_s, 0x2C)) + std::abs(n[2]) * F(a_s, 0x34));
-			if (!(centre - extent >= n[3]))
-				return false;
-		}
-		return true;
+			return centre - extent >= n[3];
+		});
 	}
 
 	/** @brief AE 75931: an oriented box's eight corners, from its centre and its axes (the rows' columns) times its half extents. */
@@ -117,17 +119,14 @@ namespace DCLF::PortalShapes::Ports
 		if (static_cast<const std::uint8_t*>(a_s)[0x64])
 			return AabbContains(a_s, a_p);
 		const float cx = F(a_s, 0x1C), cy = F(a_s, 0x20), cz = F(a_s, 0x24);
-		const float c0 = (cy * F(a_s, 0x4C) + cx * F(a_s, 0x40)) + cz * F(a_s, 0x58);
-		const float c1 = (cy * F(a_s, 0x50) + cx * F(a_s, 0x44)) + cz * F(a_s, 0x5C);
-		const float c2 = (cy * F(a_s, 0x54) + cx * F(a_s, 0x48)) + cz * F(a_s, 0x60);
-		const float p0 = (F(a_s, 0x4C) * a_p[1] + F(a_s, 0x40) * a_p[0]) + F(a_s, 0x58) * a_p[2];
-		if ((std::abs(p0 - c0) - F(a_s, 0x2C)) > kContainsTolerance)
-			return false;
-		const float p1 = (a_p[1] * F(a_s, 0x50) + F(a_s, 0x44) * a_p[0]) + a_p[2] * F(a_s, 0x5C);
-		if ((std::abs(p1 - c1) - F(a_s, 0x30)) > kContainsTolerance)
-			return false;
-		const float p2 = (a_p[0] * F(a_s, 0x48) + a_p[1] * F(a_s, 0x54)) + a_p[2] * F(a_s, 0x60);
-		return !((std::abs(p2 - c2) - F(a_s, 0x34)) > kContainsTolerance);
+		for (std::size_t i = 0; i < 3; ++i) {
+			const float ax = F(a_s, 0x40 + 4 * i), ay = F(a_s, 0x4C + 4 * i), az = F(a_s, 0x58 + 4 * i);
+			const float centre = (cy * ay + cx * ax) + cz * az;
+			const float point = (ay * a_p[1] + ax * a_p[0]) + az * a_p[2];
+			if ((std::abs(point - centre) - F(a_s, 0x2C + 4 * i)) > kContainsTolerance)
+				return false;
+		}
+		return true;
 	}
 
 	/** @brief AE 75934, BSMultiBoundOBB vfunc 0x29: no active plane has every corner behind it. A flat box tests four corners. */
@@ -135,21 +134,8 @@ namespace DCLF::PortalShapes::Ports
 	{
 		if (static_cast<const std::uint8_t*>(a_s)[0x64])
 			return AabbWithin(a_s, a_set);
-		const auto c = ObbCorners(a_s);
-		std::uint32_t hzBits;
-		std::memcpy(&hzBits, static_cast<const std::byte*>(a_s) + 0x34, sizeof(hzBits));
-		const std::uint32_t first = hzBits == 0 ? 1u : 0u, step = hzBits == 0 ? 2u : 1u;
-		for (std::uint32_t p = 0; p < 6; ++p) {
-			if (!((a_set.mask >> p) & 1))
-				continue;
-			const auto& n = a_set.plane[p];
-			bool any = false;
-			for (std::uint32_t k = first; k < 8 && !any; k += step)
-				any = (((n[0] * c[k][0] + n[1] * c[k][1]) + c[k][2] * n[2]) - n[3]) >= 0.0f;
-			if (!any)
-				return false;
-		}
-		return true;
+		// Flat by the extent's bits here, so -0 is not.
+		return CornersWithin(ObbCorners(a_s), std::bit_cast<std::uint32_t>(F(a_s, 0x34)) == 0, a_set);
 	}
 
 	/** @brief AE 75935, BSMultiBoundOBB vfunc 0x2A: every corner in front of every active plane. */
@@ -158,15 +144,12 @@ namespace DCLF::PortalShapes::Ports
 		if (static_cast<const std::uint8_t*>(a_s)[0x64])
 			return AabbCompletelyWithin(a_s, a_set);
 		const auto c = ObbCorners(a_s);
-		for (std::uint32_t p = 0; p < 6; ++p) {
-			if (!((a_set.mask >> p) & 1))
-				continue;
-			const auto& n = a_set.plane[p];
+		return EveryPlane(a_set, [&](const std::array<float, 4>& n) {
 			for (const auto& k : c)
 				if (!((((n[0] * k[0] + n[1] * k[1]) + n[2] * k[2]) - n[3]) >= 0.0f))
 					return false;
-		}
-		return true;
+			return true;
+		});
 	}
 
 	/** @brief AE 76399, BSMultiBoundSphere vfunc 0x2C: the point nearer the centre than the radius. */
@@ -186,24 +169,17 @@ namespace DCLF::PortalShapes::Ports
 	inline bool SphereWithin(const void* a_s, const Set& a_set)
 	{
 		const float r = F(a_s, 0x24);
-		for (std::uint32_t p = 0; p < 6; ++p)
-			if (((a_set.mask >> p) & 1) && !(SphereDistance(a_s, a_set.plane[p]) > -r))
-				return false;
-		return true;
+		return EveryPlane(a_set, [&](const std::array<float, 4>& n) { return SphereDistance(a_s, n) > -r; });
 	}
 
 	/** @brief AE 76397, BSMultiBoundSphere vfunc 0x2A: wholly in front of every active plane. */
 	inline bool SphereCompletelyWithin(const void* a_s, const Set& a_set)
 	{
 		const float r = F(a_s, 0x24);
-		for (std::uint32_t p = 0; p < 6; ++p) {
-			if (!((a_set.mask >> p) & 1))
-				continue;
-			const float d = SphereDistance(a_s, a_set.plane[p]);
-			if (!(d > -r) || !(d >= r))
-				return false;
-		}
-		return true;
+		return EveryPlane(a_set, [&](const std::array<float, 4>& n) {
+			const float d = SphereDistance(a_s, n);
+			return d > -r && d >= r;
+		});
 	}
 
 	/** @brief vfunc 0x2C by class. A shape of no known class holds nothing. */
