@@ -5,10 +5,8 @@
 #endif
 
 #if !defined(ISTEMPORALAA_VANILLA_FORM)
-// The pixel stage (EnginePorts/ImageSpace): t0-t5 and s0-s5 from the heap, the shared constants, and PerGeometry from the
-// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle.
+// Drawn by EnginePorts/ImageSpace, with the FrameBuffer the engine's draw had bound.
 #	define ORG_SHARED_CONSTANTS
-// FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
 #	define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
 #	include "Common/OrgEngineConstants.hlsli"
 #	include "Common/OrgResources.hlsli"
@@ -32,7 +30,6 @@ struct PS_OUTPUT
 
 #if defined(PSHADER) && !defined(ISTEMPORALAA_VANILLA_FORM)
 
-// PerGeometry by row, in the engine's constant buffer order.
 static float4 TexelSizeParams = OrgEngineRow(PerGeometryAt, 0);
 static float4 JitterAndReset = OrgEngineRow(PerGeometryAt, 1);  // w: the history holds nothing to blend with
 static float4 NeighborWeights = OrgEngineRow(PerGeometryAt, 2);

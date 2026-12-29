@@ -1,11 +1,8 @@
-// The pixel stage (EnginePorts/ImageSpace): t0-t6, s0-s6 and s9 from the heap, the shared constants, PerGeometry from the
-// engine-constants capture through the pass's latch, and the included feature headers' resources (IBL's SH, Exponential Height
-// Fog's volumes, Dynamic Cubemaps' environment, Physical Sky's transmittance LUT) as EXTERN entries. The list is the same in every
-// permutation: a header that is not included leaves its handle unread. The fog header reads only Physical Sky's transmittance, so
-// the rest of Physical Sky's header and Cloud Shadows', which it includes, are UNREAD.
+// Drawn by EnginePorts/ImageSpace, with the FrameBuffer the engine's draw had bound. The list is the same in every permutation: a
+// feature header that is not included leaves its handle unread. The fog header reads only Physical Sky's transmittance, so the rest of
+// Physical Sky's header and Cloud Shadows', which it includes, are UNREAD.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
-// FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
 #define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"

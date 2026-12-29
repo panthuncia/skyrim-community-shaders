@@ -1,8 +1,5 @@
-// The pixel stage (EnginePorts/ImageSpace): the engine's slots t0-t2 and s0-s2 come from the heap, the shared constants (FrameBuffer,
-// SharedData, Permutation) too, and PerGeometry from the engine-constants capture through the pass's latch. The vertex stage is the
-// graph's fullscreen triangle, which gives the engine quad's TEXCOORD0.
+// Drawn by EnginePorts/ImageSpace, with the FrameBuffer the engine's draw had bound.
 #define ORG_SHARED_CONSTANTS
-// FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
 #define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"

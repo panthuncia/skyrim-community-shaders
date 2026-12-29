@@ -1,9 +1,6 @@
-// The pixel stage (EnginePorts/ImageSpace): t0-t1 and s0-s1 from the heap, FrameBuffer and SharedData from the shared
-// constants, PerGeometry from the engine-constants capture through the pass's latch.
+// Drawn by EnginePorts/ImageSpace, with the FrameBuffer the engine's draw had bound.
 #define ORG_SHARED_CONSTANTS
-// FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
-// Physical Sky's header reads its transmittance LUT from the heap (ORG_HEADER_RESOURCES); every form lists the entry, so the
-// push block is the same with or without PHYSICAL_SKY (ImageSpace binds it, or nothing).
+// Physical Sky's header reads its transmittance LUT here. Every form lists it, so the push block is the same without PHYSICAL_SKY.
 #define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
 #define ORG_HEADER_RESOURCES
 #include "Common/OrgEngineConstants.hlsli"

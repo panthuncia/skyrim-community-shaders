@@ -1,7 +1,5 @@
-// The pixel stage (EnginePorts/ImageSpace): t0-t4 and s0-s4 from the heap, the shared constants, and PerGeometry from the
-// engine-constants capture through the pass's latch. Depth of field and the distant blur (DISTANT) share this source.
+// Drawn by EnginePorts/ImageSpace, with the FrameBuffer the engine's draw had bound: depth of field and the distant blur (DISTANT).
 #define ORG_SHARED_CONSTANTS
-// FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
 #define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"

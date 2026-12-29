@@ -1,9 +1,6 @@
-// ISPerlinNoiseCS: simplex noise into a 3D texture.
+// Simplex noise into a 3D texture, dispatched by Features/VolumetricLighting/VolumetricLightingPasses.
 //
 // Temporaries hold raw bits (uint4): integer work goes through asint/asuint and float work through asfloat.
-
-// The pass (Features/VolumetricLighting/VolumetricLightingPasses, the volumetric lighting's noise volume): the
-// output from the heap, and PerTechnique (the volume's size) from the port's latch.
 #include "Common/OrgResources.hlsli"
 
 struct PerlinNoiseConstants

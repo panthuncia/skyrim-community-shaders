@@ -6,13 +6,9 @@
 // from AE 107278: c0 inverse size and the dynamic-resolution UV limit, c1 the jitter, c2 the four neighbour weights,
 // c3 one texel's UV step, c4 the blend weights, c5 the near and far planes, the menu flag and the mask threshold.
 //
-// Slots: t0 source, t1 history, t2 motion vectors, t3 depth, t4 the TAA mask, t5 the normals target whose z marks water,
-// t6 the water history. Writes the image, its history and the water history.
+// waterMask (t5) is the normals target, whose z marks water. FrameBuffer is the PerFrame the engine's draw had bound.
 
-// The water form's pixel stage (EnginePorts/ImageSpace): the slots and their samplers from the heap, the shared constants, and
-// PerGeometry from the engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle.
 #define ORG_SHARED_CONSTANTS
-// FrameBuffer is the PerFrame the engine's draw had bound (captured with PerGeometry), not CS's shared snapshot.
 #define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
 #include "Common/OrgEngineConstants.hlsli"
 #include "Common/OrgResources.hlsli"
@@ -23,7 +19,6 @@ ISTEMPORALAA_FORM_ORG_RESOURCES(ORG_RESOURCE)
 #include "Common/FrameBuffer.hlsli"
 
 #if defined(PSHADER)
-// PerGeometry by row, in the engine's constant buffer order.
 static float4 InverseSize_MaxUV = OrgEngineRow(PerGeometryAt, 0);
 static float4 UVOffset_SampleWeight8_Zero = OrgEngineRow(PerGeometryAt, 1);
 static float4 SampleWeights0123 = OrgEngineRow(PerGeometryAt, 2);

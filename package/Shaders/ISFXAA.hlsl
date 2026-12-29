@@ -1,11 +1,8 @@
-// ISFXAA: the engine's FXAA pass (BSImagespaceShaderFXAA). The vertex shader also passes the coordinates
-// one texel (GeometryOffset.zw) up-left and down-right, which this pixel shader does not read.
+// The engine's FXAA pass (BSImagespaceShaderFXAA), drawn by EnginePorts/ImageSpace.
 //
 // Temporaries hold raw bits (uint4): integer work goes through asint/asuint and float work through asfloat.
 
 #if defined(PSHADER)
-// The pixel stage (EnginePorts/ImageSpace): t0 and s0 from the heap, the shared constants, and PerGeometry from the
-// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle.
 #	define ORG_SHARED_CONSTANTS
 #	include "Common/OrgEngineConstants.hlsli"
 #	include "Common/OrgResources.hlsli"

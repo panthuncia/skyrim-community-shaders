@@ -1,9 +1,6 @@
-// The pixel stage (EnginePorts/ImageSpace): the slots each form reads from the heap, the shared constants, and PerGeometry from the
-// engine-constants capture through the pass's latch. The vertex stage is the graph's fullscreen triangle: the heightmap's four
-// neighbour coordinates are made here instead. The ripple maker draws its own geometry: its ORG vertex stage below pulls it by
-// device address, which the port writes into the latch's PerFrame words (a ripple maker reads no PerFrame).
+// Drawn by EnginePorts/ImageSpace, with the FrameBuffer the engine's draw had bound. The ripple maker draws its own geometry, which its
+// vertex stage pulls by the device address the port writes into the latch's PerFrame words.
 #define ORG_SHARED_CONSTANTS
-// A ripple maker's PerFrame words hold its geometry's addresses instead (its vertex stage, below).
 #if !defined(RIPPLE_MAKER_WADING)
 #	define ORG_SHARED_FRAMEBUFFER_AT PerGeometryAt
 #endif
@@ -80,7 +77,7 @@ static float2 TextureOffset = OrgEngineRow(PerGeometryAt, 0).zw;
 static float4 WadingVars = OrgEngineRow(PerGeometryAt, 2);
 
 #	if defined(HEIGHTMAP_WADING)
-// The vertex shader's four neighbour coordinates, made here: the graph's fullscreen triangle writes TEXCOORD0 only.
+// Vanilla's vertex shader makes these; the graph's fullscreen triangle writes TEXCOORD0 only.
 #		define HEIGHTMAP_TEXCOORD1(input) ((input).TexCoord + float2(-0.0009765625, -0.0009765625))
 #		define HEIGHTMAP_TEXCOORD2(input) ((input).TexCoord + float2(-0.0009765625, 0.0009765625))
 #		define HEIGHTMAP_TEXCOORD3(input) ((input).TexCoord + float2(0.0009765625, -0.0009765625))
