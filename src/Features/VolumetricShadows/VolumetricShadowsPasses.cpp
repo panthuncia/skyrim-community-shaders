@@ -59,10 +59,7 @@ namespace
 	constexpr auto kCascades = static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM);
 	constexpr auto kVolumetric = static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kVOLUMETRIC_LIGHTING_SHADOWMAPS_ESRAM);
 
-	/**
-	* @brief What the client's passes read: the engine's cascades, its volumetric copy and the cascades' width. The engine makes
-	* them once a session and raises ShadowCascades then, so the key imports them when a revision carries that change.
-	*/
+	/** @brief Empty before the engine made its shadow maps, once a session. */
 	struct CascadeInputs
 	{
 		FrameAnchors::Texture cascades;
@@ -72,7 +69,6 @@ namespace
 		bool operator==(const CascadeInputs&) const = default;
 	};
 
-	/** @brief Made at setup and kept. */
 	struct Resources
 	{
 		std::array<RenderGraph::Programs::Fixed<ComputeProgram>, kMips> downsample;  // by mip
@@ -97,11 +93,7 @@ namespace
 		return FrameAnchors::EngineTexture(FrameAnchors::Depth(a_depthStencil));
 	}
 
-	/**
-	* @brief The key at a revision's values: the cascades and the volumetric copy, imported now, and the width ShadowCascades
-	* carries. Empty inputs (no passes) before the engine made its shadow maps. Fatal when the engine has them and they cannot
-	* be imported, since no later event would register the client.
-	*/
+	/** @brief Fatal when the maps cannot be imported, since no later event would register the client. */
 	CascadeInputs CascadesAt(const RenderGraph::Frame::Inputs& a_values)
 	{
 		const auto shape = a_values.Get(RenderGraph::Frame::Vars::ShadowCascades());
@@ -116,10 +108,7 @@ namespace
 		return inputs;
 	}
 
-	/**
-	* @brief The registration for a_inputs, when a revision starts. Without the cascades it has no passes, so an epoch never
-	* reads a missing map. The group counts come from the width the registration is made for, so the commit and the passes agree.
-	*/
+	/** @brief Without the cascades the client has no passes, so an epoch never reads a missing map. */
 	bool MakeClient(const std::shared_ptr<Resources>& a_resources, const CascadeInputs& a_inputs, FrameAnchors::ClientDesc& a_client)
 	{
 		a_client.id = kClientId;
@@ -152,9 +141,8 @@ namespace
 			a_resources->shadowCopy->Register(a_graph);
 			a_resources->blurTemp->Register(a_graph);
 		};
-		// Only with directional shadows.
 		a_client.active = [complete] { return complete && globals::state->HasDirectionalShadows(); };
-		// Directional shadows follow the cell and are read at frame start. The cascades need no bit of their own, since builds only make passes with them.
+		// Read at frame start. The cascades need no bit of their own, since builds only make passes with them.
 		a_client.declared = [] { return globals::state->HasDirectionalShadows(); };
 		a_client.gates = { a_resources->gate };
 		a_client.commit = [a_resources, sourceWidth = a_inputs.sourceWidth](const FrameAnchors::Point&) {
@@ -178,7 +166,6 @@ namespace
 struct VolumetricShadowsPasses::Impl
 {
 	std::shared_ptr<Resources> resources;
-	// Declared at Setup and kept. New inputs are a new registration, switched in by a frame revision.
 	RenderGraph::Frame::DeclaredClient client;
 };
 
@@ -206,13 +193,10 @@ void VolumetricShadowsPasses::Setup()
 	resources->gate = RenderGraph::RunGate::Create(kClientId, kGateEntries);
 	auto state = std::make_unique<Impl>();
 	state->resources = resources;
-	// The client follows the engine's cascades (one event a session, when the engine's targets are made). Its first evaluation is
-	// at the next revision.
 	state->client = RenderGraph::Frame::DeclareClient<CascadeInputs>(
 		kClientId, RenderGraph::Frame::DependsOn(RenderGraph::Frame::Vars::ShadowCascades()),
 		[](const RenderGraph::Frame::Inputs& a_values) -> std::optional<CascadeInputs> { return CascadesAt(a_values); },
 		[resources](const CascadeInputs& a_inputs, FrameAnchors::ClientDesc& a_client) { return MakeClient(resources, a_inputs, a_client); });
-	// DCLF's colour passes read it by name, ordered after the blurs. Published once, for the session.
 	PublishedResources::Publish(*resources->shadowCopy);
 	impl = std::move(state);
 	logger::info(

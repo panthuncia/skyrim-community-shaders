@@ -9,16 +9,9 @@
 #include <utility>
 
 /**
-* @brief Exponential Height Fog's volumetric fog on the render graph.
-*
-* Runs its compute passes at the Prepass anchor, per volume, then copies into the histories.
-* Dispatches go through a run gate, so a run without the fog's frame does no work. Copies and the clear have no indirect
-* form and run every time, on data nobody reads then.
-* The two integrated volumes are published: DCLF's draws read them at t19 and t22.
-* The volumes and the client are declared on their settings and the display size, so a change switches in with a frame revision.
-* A setup failure or an input the graph should have and does not is fatal. An input that is not
-* written yet is left out of the client, and its flag is off.
-* Render thread throughout.
+* @brief Exponential Height Fog's volumetric fog, at the Prepass anchor: the compute passes of the near and the far volume, then the
+* copies into their histories. DCLF's draws read the integrated volumes at t19 and t22. The volumes and the client follow their
+* settings through the frame revisions. A failure is fatal. Render thread throughout.
 */
 class ExponentialHeightFogPasses : public RenderGraph::Port<ExponentialHeightFogPasses>
 {
@@ -29,26 +22,19 @@ public:
 	static constexpr std::string_view kNearIntegratedId = "ExponentialHeightFog::IntegratedLightScattering";
 	static constexpr std::string_view kFarIntegratedId = "ExponentialHeightFog::FarIntegratedLightScattering";
 
-	/**
-	* @brief At SetupResources, once a session. Declares the volumes and the client on their settings (Frame/Declare.h). The client
-	* registers when a revision starts with the fog on, with the inputs the last Prepass saw (before the first, the engine's depth
-	* alone). A failure is fatal.
-	*/
+	/** @brief Once, at SetupResources. */
 	void Setup();
 
-	/** @brief At the feature's Prepass. @return False means no volumetric fog this frame (off, or no Prepass for the graph). */
+	/** @brief At the feature's Prepass. False means no volumetric fog this frame. */
 	bool Prepass();
 
-	/**
-	* @brief Whether readers may have the volumes now: they are on, and a submitted run wrote their current versions.
-	* A new version (first registration, resize) holds no fog yet.
-	*/
+	/** @brief Whether the volumes are on and a submitted run wrote their current versions. A new version holds no fog yet. */
 	bool Readable() const;
 
-	/** @brief The adopted volumes' slice counts, which readers use instead of the settings. Null until they are Readable. */
+	/** @brief The volumes' slice counts, near then far. Null until they are Readable. */
 	std::optional<std::pair<std::uint32_t, std::uint32_t>> Slices() const;
 
-	/** @brief Whether the adopted revision has the volumes on. They stay declared while off, at one texel. Render thread. */
+	/** @brief Whether the adopted revision has the volumes on. */
 	bool VolumesOn() const;
 	~ExponentialHeightFogPasses();
 

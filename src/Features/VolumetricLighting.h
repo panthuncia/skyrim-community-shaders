@@ -27,7 +27,6 @@ public:
 		CS::Setting<TextureSize> InteriorCustomSize;
 	};
 
-	/** @brief Binds the settings to their frame variables. The global is the only instance. */
 	VolumetricLighting();
 
 	Settings settings;
@@ -67,8 +66,8 @@ public:
 	TextureSize VolumeSizeFor(int32_t a_quality, const TextureSize& a_custom) const;
 
 	/**
-	 * @brief Whether volumetric lighting runs at a location, from the adopted settings. It takes the place of the engine's VL switch,
-	 * which CS never writes. a_interior and a_cellHasSun are the capture's. Game thread.
+	 * @brief Whether volumetric lighting runs at a location, from the adopted settings, in place of the engine's VL switch, which CS never
+	 * writes. Game thread.
 	 */
 	bool NativeEnabled(bool a_interior, bool a_cellHasSun) const;
 

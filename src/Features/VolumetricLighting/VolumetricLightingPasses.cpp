@@ -72,12 +72,12 @@ namespace
 	constexpr std::size_t kGenerateBytes = 0x180;
 	constexpr std::uint32_t kGenerateRows = static_cast<std::uint32_t>(kGenerateBytes / 16);
 
-	// The apply writes one of the first two and reads the other, swapping by frame. The blurs go through the copy and end in the one the apply read.
+	// The apply writes one of the first two and reads the other, swapping by frame. The blurs end in the one it read.
 	constexpr std::uint32_t kVolumetricTarget = RenderTarget::kIMAGESPACE_VOLUMETRIC_LIGHTING;
 	constexpr std::uint32_t kPreviousTarget = RenderTarget::kIMAGESPACE_VOLUMETRIC_LIGHTING_PREVIOUS;
 	constexpr std::uint32_t kSwapTarget = RenderTarget::kIMAGESPACE_VOLUMETRIC_LIGHTING_COPY;
 
-	// Gate entries: noise, generate, the apply into either output (0 is kVolumetricTarget), the blurs by output, then the depth copy.
+	// By output: 0 is kVolumetricTarget.
 	constexpr std::uint32_t kNoiseEntry = 0;
 	constexpr std::uint32_t kGenerateEntry = 1;
 	constexpr std::uint32_t ApplyEntry(std::uint32_t a_output) { return 2 + a_output; }
@@ -88,7 +88,6 @@ namespace
 
 	using Float4 = std::array<float, 4>;
 
-	// One run's values in the latch, one per shader's LATCH entry.
 	struct LatchData
 	{
 		Float4 noise;  // the noise volume's size
@@ -99,16 +98,16 @@ namespace
 	};
 	static_assert(offsetof(LatchData, applyIntensityTemporal) % 16 == 0 && offsetof(LatchData, generate) % 16 == 0 && sizeof(LatchData) % 16 == 0);
 
-	/** @brief An engine sampler by its shadow state address and filter modes. */
+	/** @brief An engine sampler's shadow state address and filter modes. */
 	struct SamplerModes
 	{
 		std::uint32_t address = 0, filter = 0;
 		auto operator<=>(const SamplerModes&) const = default;
 	};
-	// From the VL render (SE 100307) and the apply (SE 100475). The noise gradient is wrap point, the rest of the apply clamp linear.
+	// From the VL render (SE 100307) and the apply (SE 100475).
 	constexpr SamplerModes kClampPoint{ 0, 0 }, kClampLinear{ 0, 1 }, kNoiseModes{ 5, 1 }, kWrapPoint{ 3, 0 };
 
-	/** @brief In texels, from the VL descriptor's +0x30, +0x34, +0x38. */
+	/** @brief In texels. */
 	struct VolumeSize
 	{
 		std::uint32_t width = 0, height = 0, depth = 0;
@@ -116,7 +115,7 @@ namespace
 		explicit operator bool() const { return width >= 32 && height >= 32 && depth > 0; }
 	};
 
-	/** @brief The density volume's description. The engine's accumulation volume format. */
+	/** @brief The engine's format for the density volume. */
 	D3D11_TEXTURE3D_DESC VolumeDesc(const VolumeSize& a_size)
 	{
 		return CD3D11_TEXTURE3D_DESC(DXGI_FORMAT_R16_FLOAT, (std::max)(a_size.width, 1u), (std::max)(a_size.height, 1u), (std::max)(a_size.depth, 1u), 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
@@ -127,8 +126,6 @@ namespace
 		return { static_cast<std::uint32_t>((std::max)(a_size.Width, 0)), static_cast<std::uint32_t>((std::max)(a_size.Height, 0)),
 			static_cast<std::uint32_t>((std::max)(a_size.Depth, 0)) };
 	}
-
-	// ---- The engine's data ----
 
 	/** @brief The VL descriptor (SE 100297, AE 107014). +0x00 intensity, +0x2C repartition range factor, +0x30 to +0x38 volume size. */
 	const std::byte* Descriptor()
@@ -144,7 +141,7 @@ namespace
 		return temporal();
 	}
 
-	/** @brief The noise gradient the apply binds at t4 (SE 100475, AE 107193), the same one the sky binds. Null before it loads. */
+	/** @brief The sky's noise gradient, as the apply binds it (SE 100475, AE 107193). Null before it loads. */
 	ID3D11ShaderResourceView* NoiseGradientView()
 	{
 		CS_ENGINE_READ_MARK(ShaderManagerState, CapturePoint);
@@ -170,7 +167,7 @@ namespace
 			setting("iVolumetricLightingNoiseTextureDepth:Display") };
 	}
 
-	/** @brief The render size and its last pixel. A per-frame constant, never a declaration. */
+	/** @brief The render size and its last pixel. */
 	std::array<std::int32_t, 4> BlurArea()
 	{
 		const float2 size = Util::RenderSize();
@@ -183,12 +180,8 @@ namespace
 	constexpr std::uint32_t kBlurGroup = 256;
 	constexpr std::uint32_t kBlurWindow = static_cast<std::uint32_t>(VolumetricLighting::BlurWindow);
 
-	// ---- State ----
-
-	/** @brief Made once at Setup and shared by every registration. */
 	struct VLFixed
 	{
-		// Queued at Setup.
 		RenderGraph::Programs::Fixed<ComputeProgram> noise, generate, blurH, blurV;
 		RenderGraph::Programs::Fixed<RasterProgram> apply;
 		std::shared_ptr<org::LatchBlock> latch;
@@ -196,20 +189,16 @@ namespace
 		std::unique_ptr<GraphResources::Texture3D> noiseVolume;
 		VolumeSize noiseSize;
 		rhi::Format outputFormat = rhi::Format::Unknown;
-		// The feature is off, so it is the engine's own VL: no feature define, no Terrain or Cloud Shadows input, the engine's volume size.
+		// The feature is off: no feature define, no other feature's input, the engine's volume size.
 		bool vanilla = false;
 		bool windows = false;  // the generate reads Interior Sun's window entry maps (INTERIOR_SUN_WINDOWS)
-		// Taken when a client is made, because the engine fills its table after CS's Setup.
+		// The engine fills its table after Setup, so a client's make takes them.
 		std::map<SamplerModes, org::OwnedDescriptorBinding> samplers;
-		// The generate reads them for the clouds' shadow volume and mean while they are not on the graph.
+		// For the clouds' shadow volume and mean while they are not on the graph.
 		DCLF::NullTextures nulls{ VolumetricLightingPasses::kName };
 	};
 
-	/**
-	* @brief What a registration reads that is not a revision variable: the sky's noise gradient, the published ids of Terrain and
-	* Cloud Shadows, and whether Physical Sky's clouds wrote their shadow volume. The VL render finds them. A change invalidates
-	* the client's key, and the next revision registers it again.
-	*/
+	/** @brief What the last VL render found of the client's inputs that are not frame variables. */
 	struct VLInputs
 	{
 		ID3D11ShaderResourceView* noiseGradient = nullptr;
@@ -219,7 +208,6 @@ namespace
 		friend bool operator==(const VLInputs&, const VLInputs&) = default;
 	};
 
-	/** @brief The client's key: the inputs the VL render found and the density volume's extent. */
 	struct VLKey
 	{
 		VLInputs inputs;
@@ -227,7 +215,7 @@ namespace
 		friend bool operator==(const VLKey&, const VLKey&) = default;
 	};
 
-	/** @brief This frame's work, from RenderNative until ApplyNative runs it. */
+	/** @brief From RenderNative until ApplyNative. */
 	struct VLPending
 	{
 		VolumeSize size;
@@ -244,11 +232,9 @@ namespace
 		bool noise = false;
 		LatchData data{};
 		std::array<std::uint32_t, 2> blurHGroups{}, blurVGroups{};
-		// The commit of the build this run executes opened the gates.
+		// The executed build's commit opened the gates.
 		bool opened = false;
 	};
-
-	// ---- Native: the VL render from the snapshot ----
 
 	using Block = VolumetricLightingPasses::Block;
 
@@ -275,12 +261,12 @@ namespace
 		return *reinterpret_cast<const RenderData*>(a_descriptor.data());
 	}
 
-	// No CommonLib type has these: DrawWorld's switch that turns VL off with the INI's, and the VL apply effect's request for a frame
-	// without the temporal blend.
+	// Not in CommonLib: DrawWorld's switch that, with the INI's, turns VL off, and the apply effect's request for a frame without the
+	// temporal blend.
 	constexpr std::size_t kDrawWorldNoVL = 0x51;
 	constexpr std::size_t kApplyNoTemporal = 0x9;
 
-	/** @brief Game-side state the block carries from update to update. Game thread. */
+	/** @brief What the block carries from update to update. Game thread. */
 	struct GameState
 	{
 		std::array<float, 12> descriptor{};
@@ -296,7 +282,7 @@ namespace
 		return state;
 	}
 
-	/** @brief Render-side state: the VL counter the engine kept at the descriptor's +0x88 (the targets' parity, the generate's row 22 w). */
+	/** @brief The counter is the engine's at the descriptor's +0x88: the targets' parity, and the generate's row 22 w. */
 	struct RenderState
 	{
 		std::uint32_t counter = 0;  // the runs the graph took: a skipped one leaves the last result and its parity
@@ -311,19 +297,19 @@ namespace
 		return state;
 	}
 
-	/** @brief The capture (game thread): what the VL render (AE 107023, SE 100306 and its parts) reads of game data, and its noise step. */
+	/** @brief What the VL render (AE 107023, SE 100306 and its parts) reads of game data, and its noise step. Game thread. */
 	void CaptureBlock(Snapshot::Builder& a_builder)
 	{
 		auto& game = Game();
 		Block block;
-		// The engine's VL switch, or with the feature on CS's own: CS never gives the engine its settings.
+		// CS never gives the engine its settings, so with the feature on its own switch counts.
 		block.enabled = Global<bool>(527940, 414913);
 		if (auto& feature = globals::features::volumetricLighting; feature.loaded) {
 			const auto* tes = CS_ENGINE_READ(TES, CapturePoint, RE::TES::GetSingleton());
 			const auto* cell = tes ? tes->interiorCell : nullptr;
 			block.enabled = feature.NativeEnabled(cell != nullptr, cell && InteriorSun::CellHasSun(cell));
 		}
-		// The VL render's test: off while DrawWorld's switch and an INI switch are both set, or while 415052 is set.
+		// The VL render's test.
 		static REL::Relocation<const std::uint8_t* (*)()> drawWorld{ REL::RelocationID(100403, 107121) };
 		const auto* world = drawWorld();
 		block.active = !((world && world[kDrawWorldNoVL] && Global<bool>(513414, 391215)) || Global<bool>(528107, 415052));
@@ -343,12 +329,9 @@ namespace
 				const float inverse = 1.0f / length;
 				block.sunDirection = { inverse * x, inverse * y, inverse * z };
 			}
-			// The colour VL blends from, in the units its blend expects. With Physical Sky's light override on, Sky Sync puts the
-			// procedural sun or moon in the light's diffuse, in the working space at Physical Sky's scale (its sun colour setting, often
-			// near 100), after Sky::Update set the weather's colour. That light follows the sun and moon swap, the horizon dim and the
-			// shadow caster VL samples, and its sunset hue comes from the transmittance the composite multiplies in. Divided by the
-			// luminance of Physical Sky's full sun it is 1 at noon, as the engine's sun is, and keeps its relative change over the day
-			// and night. Without the override the engine's own colour of this update is the light's diffuse.
+			// The colour VL blends from, on the engine's scale. With Physical Sky's light override on, the diffuse is the procedural sun or
+			// moon in the working space, at Physical Sky's scale (often near 100). Divided by the luminance of its full sun it is 1 at noon,
+			// as the engine's sun is, and keeps its change over the day and night.
 			auto& linear = globals::features::linearLighting;
 			const auto& diffuse = niLight->GetLightRuntimeData().diffuse;
 			block.sunWorking = false;
@@ -365,29 +348,27 @@ namespace
 					block.sunWorking = true;
 					block.sunDiffuse = { diffuse.red / full, diffuse.green / full, diffuse.blue / full };
 				} else {
-					// An override without Physical Sky's colours: the engine's colour, which SetSunlightColor kept.
+					// The engine's colour, which SetSunlightColor kept.
 					const auto engine = linear.EngineLightColor(niLight);
 					block.sunDiffuse = { engine.red, engine.green, engine.blue };
 				}
 			}
 		}
-		// The composite's colour is a game colour. With Linear Lighting on, NativeColour turns it into the
-		// working space from these.
+		// For NativeColour.
 		auto& linear = globals::features::linearLighting;
 		block.linearLighting = linear.loaded && linear.IsLinearLightingActive();
 		block.acescg = block.linearLighting && linear.IsACEScgActive();
 		block.cascadeFlag = Global<std::int32_t>(513334, 391108) == 1;
 		block.temporal = TemporalFactor();
 		block.noiseGradient = NoiseGradientView();
-		// The apply effect's no-temporal request: it is taken here.
+		// The apply effect's no-temporal request, taken here.
 		if (const auto* manager = Global<const RE::ImageSpaceManager*>(527731, 414660); renders && manager)
 			if (auto* apply = reinterpret_cast<std::byte*>(manager->GetRuntimeData().BSImagespaceShaderISApplyVolumetricLighting.get()); apply && *reinterpret_cast<const bool*>(apply + kApplyNoTemporal)) {
 				*reinterpret_cast<bool*>(apply + kApplyNoTemporal) = false;
 				++game.noTemporal;
 			}
 		block.noTemporal = game.noTemporal;
-		// The noise scroll, as the engine's generate steps it: the wind's direction scaled by the density settings and a random factor per axis, by
-		// the frame's delta. Once per game update, where the engine stepped once per VL render.
+		// The noise scroll, as the engine's generate steps it, but once per game update.
 		if (renders) {
 			const auto& density = DataOf(game.descriptor).density;
 			const float step = Simulation::FrameSeconds() * density.size;
@@ -403,11 +384,7 @@ namespace
 		a_builder.Set(block);
 	}
 
-	/**
-	* @brief The generate's constants, laid out as the engine's, from the block and CS's frame: the main camera's view-projection
-	* and its inverse, the sun's cascades as the shadow pass left them, the splits, the sun direction, the volume size, the noise scroll
-	* and the eye, the density settings. a_counter is the VL counter before this render.
-	*/
+	/** @brief The generate's constants, laid out as the engine's. a_counter is the VL counter before this render. */
 	std::array<Float4, kGenerateRows> GenerateRows(const Block& a_block, const Snapshot::CameraView& a_camera, const VolumeSize& a_size, std::uint32_t a_counter)
 	{
 		std::array<Float4, kGenerateRows> rows{};
@@ -420,8 +397,7 @@ namespace
 		transpose(4, Snapshot::FrameCamera::Inverse(a_camera.viewProj));
 		const float n = a_camera.frustum.fNear, f = a_camera.frustum.fFar;
 		const RE::NiPoint3& eye = a_camera.position;
-		// The sun's cascades from the frame's light set (the game half took them after the maps' bookkeeping): the count, the cascade
-		// ends (+0x5a4) and each descriptor's light transform.
+		// The cascade ends are the light's +0x5a4.
 		const auto* set = DCLF::Features::Shadows::Native::RenderSet();
 		if (const auto* sun = set && set->sun.light ? &set->sun : nullptr) {
 			const auto count = sun->maps;
@@ -453,16 +429,14 @@ namespace
 struct VolumetricLightingPasses::Impl
 {
 	std::shared_ptr<VLFixed> fixed;
-	// The density volume, declared on the size settings and the Interior variable, or with the feature off on the engine's size.
-	// A declared transient: each registration makes its own at the key's extent.
+	// Each registration makes its own transient at the key's extent.
 	RenderGraph::Frame::DeclaredTransient3D volume;
-	// The client, declared on the inputs the last VL render found. The engine targets it reads are stable slots.
 	RenderGraph::Frame::DeclaredClient client;
 	RenderGraph::Frame::Observed<VLInputs> observed{ "VolumetricLighting.Inputs" };
 	VLPending pending;
 	std::optional<VLRun> run;
 	RenderGraph::Frame::TemporalHistory history;  // the last run's blurred result, which the next apply blends with
-	/** @brief What the last commit opened, until its stage is submitted. */
+	/** @brief What the last commit opened, until it is submitted. */
 	struct CommittedRun
 	{
 		bool noise = false;
@@ -489,8 +463,6 @@ struct VolumetricLightingPasses::Impl
 		}
 		return AnchorPasses::Bind::Handle(binding.Index());
 	}
-
-	// ---- Declarations ----
 
 	void DeclareVolume()
 	{
@@ -532,26 +504,22 @@ struct VolumetricLightingPasses::Impl
 
 	void DeclareClient()
 	{
-		// The volume's extent is part of the key, so a new size registers the client again.
 		auto dependencies = RenderGraph::Frame::DependsOn(observed.Var(), globals::features::physicalSky.settings.enableVolumetricClouds);
 		for (const auto& dependency : volume.Depends())
 			dependencies.push_back(dependency);
 		client = RenderGraph::Frame::DeclareClient<VLKey>(
 			kClientId, std::move(dependencies),
 			[this](const RenderGraph::Frame::Inputs& a_in) -> std::optional<VLKey> {
-				// Until a VL render found the sky's noise gradient, there is no client. The volume is declared before the client.
 				const auto* seen = observed.Get(a_in);
 				if (!seen || !seen->noiseGradient)
 					return std::nullopt;
 				VLKey key{ *seen, volume.ExtentAt(a_in) };
-				// The clouds' outputs only with the clouds on in the same revision.
 				key.inputs.clouds = key.inputs.clouds && a_in.Get(globals::features::physicalSky.settings.enableVolumetricClouds);
 				return key;
 			},
 			[this](const VLKey& a_key, FrameAnchors::ClientDesc& a_client) { return MakeClient(a_key, a_client); });
 	}
 
-	/** @brief In each VL render. A change is an event: the next revision registers a new client. */
 	void Observe()
 	{
 		VLInputs seen;
@@ -561,15 +529,13 @@ struct VolumetricLightingPasses::Impl
 			seen.shadowHeights = TerrainShadowsPasses::kShadowHeightId;
 		if (!fixed->vanilla && globals::features::cloudShadows.loaded)
 			seen.cloudShadows = CloudShadowsPasses::kOcclusionId;
-		// The shadow volume Physical Sky's clouds wrote last frame,
-		// since they write it after the generate. Until a cloud run wrote them the generate reads the null texture, which is no cloud.
+		// The clouds write their shadow volume after the generate, so it reads last frame's, and the null texture before the first.
 		const auto& physicalSky = globals::features::physicalSky;
 		seen.clouds = !fixed->vanilla && physicalSky.loaded && physicalSky.VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten();
 		seen.windows = WindowEntries::Declared();
 		observed.Observe(seen);
 	}
 
-	/** @brief The registration for a new key, at the start of the revision that adopts it. A new volume size is a new key. */
 	bool MakeClient(const VLKey& a_key, FrameAnchors::ClientDesc& a_client)
 	{
 		const auto& inputs = a_key.inputs;
@@ -665,7 +631,6 @@ struct VolumetricLightingPasses::Impl
 			fixed->noiseVolume->Register(a_graph);
 			RenderGraph::Frame::RegisterTransients(a_graph, { density.get() });
 		};
-		// The commit and the gates are this registration's, so a run of an older build commits for the passes it holds.
 		a_client.commit = [this, size](const FrameAnchors::Point&) { Commit(size); };
 		a_client.active = [this] { return run.has_value(); };
 		a_client.executed = [this](const FrameAnchors::Point&) { Executed(); };
@@ -677,9 +642,6 @@ struct VolumetricLightingPasses::Impl
 		return true;
 	}
 
-	// ---- The frame's run ----
-
-	/** @brief The apply and the blur: the frame's run, with the client and the volume size of the adopted revision. */
 	void ApplyNative()
 	{
 		const auto frame = std::exchange(pending, {});
@@ -733,7 +695,7 @@ struct VolumetricLightingPasses::Impl
 		committed.reset();
 		if (!run)
 			return;
-		// An older registration's volume has another size. Its build draws nothing for this frame.
+		// An older registration's build draws nothing for this frame.
 		if (run->size != a_size)
 			return;
 		run->opened = true;
@@ -753,7 +715,7 @@ struct VolumetricLightingPasses::Impl
 		gate.OpenDispatch(kDepthCopyEntry, 1);
 	}
 
-	/** @brief The noise volume counts as made once a run with it is submitted. */
+	/** @brief After a submitted run. */
 	void Executed()
 	{
 		const auto done = std::exchange(committed, std::nullopt);
@@ -769,9 +731,6 @@ struct VolumetricLightingPasses::Impl
 			logger::info("{}: the first frame's volumetric lighting ran on the graph ({}x{}x{} volume)", kLogPrefix, done->size.width, done->size.height, done->size.depth);
 	}
 
-	// ---- Native ----
-
-	/** @brief The VL render's CPU work from the snapshot (RenderNative): the pending run the apply and the blur finish. */
 	void RenderNative()
 	{
 		pending = {};
@@ -779,12 +738,12 @@ struct VolumetricLightingPasses::Impl
 		const auto extent = volume ? volume.AdoptedExtent() : decltype(volume.AdoptedExtent()){};
 		const VolumeSize size{ extent[0], extent[1], extent[2] };
 		auto& rendered = Rendered();
-		// The adopted revision can have volumetric lighting off, with a volume of one texel, while the snapshot still has it on.
+		// The adopted volume can be one texel already while the snapshot still has volumetric lighting on.
 		if (!block || !block->enabled || !block->active || !size) {
 			rendered.drawn = false;
 			return;
 		}
-		// The render frame's camera (the snapshot's, turned by late look): the volume follows the drawn view.
+		// The volume follows the drawn view.
 		const auto& camera = Snapshot::FrameCamera::View();
 		if (!camera.valid)
 			Fatal("a world frame's snapshot has no main camera");
@@ -797,7 +756,7 @@ struct VolumetricLightingPasses::Impl
 		// The apply writes the target the counter's parity names once the run counts (RenderPostProcess: ~counter & 1 is the one it reads).
 		pending.output = (rendered.counter + 1) & 1u;
 		pending.intensity = data.intensity / static_cast<float>(size.depth);
-		// A request for no temporal blend applies once, to the first render after it.
+		// A request applies to the first render after it.
 		if (!std::exchange(rendered.noTemporalRead, true))
 			rendered.noTemporalSeen = block->noTemporal;
 		const bool noTemporal = block->noTemporal != rendered.noTemporalSeen;
@@ -835,7 +794,6 @@ void VolumetricLightingPasses::Setup()
 	if (fixed->outputFormat == rhi::Format::Unknown || fixed->outputFormat != formatOf(kPreviousTarget))
 		Fatal("the VL targets have no render target view, or two formats");
 
-	// With the feature off the engine's shaders get no feature define.
 	fixed->vanilla = !globals::features::volumetricLighting.loaded;
 	fixed->windows = !fixed->vanilla && globals::features::interiorSun.HasShaderDefine(RE::BSShader::Type::ImageSpace) && globals::features::interiorSun.loaded;
 	std::vector<std::pair<std::wstring, std::wstring>> defines;
@@ -864,7 +822,7 @@ void VolumetricLightingPasses::Setup()
 	fixed->latch = RenderGraph::MakeLatch("cs.volumetric-lighting.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
 	fixed->gate = RenderGraph::RunGate::Create("cs.volumetric-lighting.gate", kGateEntries);
 
-	// Made as the engine makes its own (AE 107023, R8_UNORM at the INI's size), filled once by ISPerlinNoiseCS.
+	// As the engine makes its own (AE 107023), filled once by ISPerlinNoiseCS.
 	fixed->noiseSize = NoiseSize();
 	if (!fixed->noiseSize)
 		Fatal("the noise volume's INI size (iVolumetricLightingNoiseTexture*:Display) is not readable");
@@ -873,9 +831,8 @@ void VolumetricLightingPasses::Setup()
 
 	auto made = std::make_unique<Impl>();
 	made->fixed = std::move(fixed);
-	// The volume first, so the client's key never sees it missing. The volume follows the revisions.
+	// Before the client, whose key reads it.
 	made->DeclareVolume();
-	// The client exists from the first revision after a VL render found its inputs.
 	made->DeclareClient();
 	impl = std::move(made);
 	logger::info("{}: on{}; noise volume {}x{}x{}; the volume and the client follow the frame revisions", kLogPrefix,

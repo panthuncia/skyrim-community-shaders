@@ -77,12 +77,12 @@ namespace
 	};
 	static_assert(offsetof(LatchData, engineShadows) % 16 == 0 && offsetof(LatchData, directionalShadow) % 16 == 0);
 
-	/** @brief One the client holds or imported, or one another client publishes by name. */
+	/** @brief A resource the client holds or imported, or one another client publishes by name. */
 	struct Source
 	{
 		FrameAnchors::Texture resource;
 		std::string name;
-		// The shaders read the whole Texture2DArray, so use the whole-array view rather than the default first slice.
+		// For a shader that reads a Texture2DArray.
 		bool wholeArray = false;
 
 		explicit operator bool() const { return resource || !name.empty(); }
@@ -142,7 +142,6 @@ namespace
 		bool operator==(const Shape&) const = default;
 	};
 
-	/** @brief Queued at Setup. */
 	struct Programs
 	{
 		RenderGraph::Programs::Fixed<ComputeProgram> depth, depthGroupReduce, material, scattering, integration;
@@ -172,11 +171,7 @@ namespace
 		return (a_far ? static_cast<std::uint32_t>(Step::Count) : 0u) + static_cast<std::uint32_t>(a_step);
 	}
 
-	/**
-	* @brief Declared at Setup on the volumes' variables (Frame/Declare.h). A new grid size is a new version of each, adopted with
-	* its revision, so nothing rebuilds. While the volumes are off each is one texel. None is aliased, since a version's backing is
-	* placed when it is made.
-	*/
+	/** @brief Each is one texel while the volumes are off. None is aliased: a version's backing is placed when it is made. */
 	struct VolumeTextures
 	{
 		RenderGraph::Frame::DeclaredTexture3D vBuffer, scattering, scatteringHistory, integrated;
@@ -188,14 +183,14 @@ namespace
 			all(vBuffer, scattering, scatteringHistory, integrated, conservativeDepth, conservativeDepthHistory);
 		}
 
-		/** @brief The extent the frame's passes, group counts and constants use: the adopted versions'. All six share it. */
+		/** @brief The adopted versions' extent, which all six share. */
 		DirectX::XMUINT4 Size() const
 		{
 			const auto extent = RenderGraph::Frame::Revision::Adopted().Extent(integrated);
 			return { extent[0], extent[1], extent[2], 0 };
 		}
 
-		/** @brief Whether a submitted run copied into the bound histories. A new version holds only its birth (zero). */
+		/** @brief Whether a submitted run copied into the bound histories. */
 		bool HistoryWritten() const
 		{
 			const auto& adopted = RenderGraph::Frame::Revision::Adopted();
@@ -211,7 +206,6 @@ namespace
 		const void* depthHistory = nullptr;
 	};
 
-	/** @brief The dispatch for the adopted extent. Render thread. */
 	std::array<std::uint32_t, 3> Groups(const DirectX::XMUINT4& a_size, Step a_step, bool a_groupReduce)
 	{
 		const std::uint32_t groupsX = (a_size.x + 7) / 8;
@@ -221,8 +215,7 @@ namespace
 		return { groupsX, groupsY, a_step == Step::Depth || a_step == Step::Integration ? 1 : (a_size.z + 3) / 4 };
 	}
 
-	// Copies into the histories. On a run without the fog's frame the history is never read, since
-	// the next graph frame is not consecutive. Each copy takes the whole version it resolves, so a resize needs no new pass.
+	// Runs without the fog's frame copy too. Their history is never read, since the next graph frame is not consecutive.
 	struct HistoryBindings
 	{
 		org::ResourceBindingToken scattering, scatteringHistory, depth, depthHistory;
@@ -252,7 +245,7 @@ namespace
 
 		static void Record(const HistoryBindings& a_bindings, const HistoryFrame&, org::PassRecordContext& a_recording)
 		{
-			// Zero extents copy the whole mip in both backends. A texture and its history always match in size.
+			// Zero extents copy the whole mip in both backends.
 			auto& commands = a_recording.Commands();
 			const auto copy = [&](org::ResourceBindingToken a_from, org::ResourceBindingToken a_to) {
 				const rhi::TextureCopyRegion to{ .texture = a_recording.Resolve(a_to).GetHandle(), .depth = 0 };
@@ -268,8 +261,6 @@ namespace
 		const VolumeTextures& textures;
 	};
 
-	// ---- Inputs ----
-
 	/** @brief By published id while a_view is that id's export, so the read is ordered after the producer. Empty otherwise. */
 	Source Published(std::string_view a_id, ID3D11ShaderResourceView* a_view)
 	{
@@ -278,7 +269,6 @@ namespace
 		return {};
 	}
 
-	/** @brief One of the engine's shadow maps, bound with every slice. */
 	Source ShadowMap(ID3D11ShaderResourceView* a_view, const char* a_id)
 	{
 		return { RenderGraph::DepthViewSource::Of(a_view).Resolve(a_id), {}, true };
@@ -296,10 +286,7 @@ namespace
 		return Published(TerrainBlendingPasses::kBlendedDepth16Id, a_view);
 	}
 
-	/**
-	* @brief The client's inputs before a Prepass saw any: the engine's depth alone. The key reads this at setup's build point, so a
-	* world frame with the volumes on always has a client. Commit turns off the flags of the inputs it does not bind.
-	*/
+	/** @brief The client's inputs before a Prepass saw any, so a world frame with the volumes on always has a client. */
 	FogSeen FirstObservation()
 	{
 		FogSeen first;
@@ -333,7 +320,6 @@ namespace
 			scatteringDefines.emplace_back("TERRAIN_SHADOWS");
 		if (globals::features::cloudShadows.loaded)
 			scatteringDefines.emplace_back("CLOUD_SHADOWS");
-		// Its LUT and cloud shadow inputs are Physical Sky's published twins (Prepass).
 		if (globals::features::physicalSky.loaded)
 			scatteringDefines.emplace_back("PHYSICAL_SKY");
 		auto groupDefines = volumeDefines;
@@ -350,11 +336,11 @@ namespace
 struct ExponentialHeightFogPasses::Impl
 {
 	std::shared_ptr<const Fixed> fixed;
-	// Declared at Setup and kept: the near volume's, then the far volume's. A new extent is a new version, a new shape a new client.
+	// The near volume's, then the far volume's. A new extent is a new version, a new shape a new client.
 	std::array<VolumeTextures, 2> volumes;
 	std::unique_ptr<GraphResources::StructuredBuffer> directionalShadowLights;
 	RenderGraph::Frame::DeclaredClient declaredClient;
-	// What the last Prepass found. The client's key reads it, so it is made before the client. Before the first, FirstObservation.
+	// What the last Prepass found. Before the client, whose key reads it.
 	RenderGraph::Frame::Observed<FogSeen> observed{ "ExponentialHeightFog.Inputs" };
 	std::shared_ptr<const Shape> shape;  // the newest client's
 	// Written at Prepass and latched by the commit.
@@ -362,8 +348,7 @@ struct ExponentialHeightFogPasses::Impl
 	std::array<RenderGraph::Frame::TemporalHistory, 2> histories;
 	bool ranLastFrame = false;
 	const Shape* reportedUnbound = nullptr;  // the last state Commit turned flags off for, logged once each
-	// The versions the last commit read, near then far. Its run's executed callback marks them written (Frame::NoteWritten).
-	// DCLF's draws get a volume only once a run wrote its bound version, so they never read an unwritten one.
+	// By volume. DCLF's draws get a volume only once a run wrote its bound version.
 	std::optional<std::array<FogWrites, 2>> committedWrites;
 
 	/** @brief Whether a submitted run wrote the bound versions of both integrated volumes. Render thread. */
@@ -373,7 +358,7 @@ struct ExponentialHeightFogPasses::Impl
 		return adopted.Written(volumes[0].integrated) && adopted.Written(volumes[1].integrated);
 	}
 
-	/** @brief After a submitted run. Marks what its commit opened as written: the integrations (or the far clear), and the histories. */
+	/** @brief After a submitted run. */
 	void Executed()
 	{
 		const auto writes = std::exchange(committedWrites, std::nullopt);
@@ -415,14 +400,11 @@ struct ExponentialHeightFogPasses::Impl
 		return FogWanted(a_in) && !ViewAtmospherePasses::Get().SharedVolumeAt(a_in);
 	}
 
-	/** @brief The volumes' declarations, for the session. Fatal when one cannot be made or published. */
 	void DeclareTextures()
 	{
 		using namespace RenderGraph::Frame;
 		const auto& quality = globals::features::viewAtmosphere.settings;
-		// The grid follows the display size and the grid settings. The existence rule makes it one texel while the
-		// volumes are off, and while Atmosphere and Fog's shared volume replaces them, so both switch
-		// with one revision. The ids stay published.
+		// While the volumes don't exist each is one texel. The ids stay published.
 		const auto dependencies = DependsOn(Vars::DisplaySize(), quality.nearPixelSize, quality.nearSlices, quality.middlePixelSize, quality.middleSlices);
 		// Atmosphere and Fog sets up first (the feature list's order), so its switch can be read here.
 		if (ViewAtmospherePasses::Get().SharedVolumeDependencies().empty())
@@ -455,7 +437,6 @@ struct ExponentialHeightFogPasses::Impl
 			};
 			const std::string prefix = isFar ? "ExponentialHeightFog::Far" : "ExponentialHeightFog::";
 			const GraphResources::Options own{ .lifetime = GraphResources::Lifetime::Persistent };
-			// Born zero (a History birth). Until a run copied into a version, Written keeps the passes from reading it.
 			const GraphResources::Options history{ .lifetime = GraphResources::Lifetime::History };
 			// Published once and read by other features' passes, so never aliased. Born zero, for a reader before the first run.
 			const GraphResources::Options published{ .lifetime = GraphResources::Lifetime::Persistent, .birth = Birth::Zero() };
@@ -473,7 +454,6 @@ struct ExponentialHeightFogPasses::Impl
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Transient });
 	}
 
-	/** @brief The client, declared on the settings its key reads. */
 	void DeclareClient()
 	{
 		using namespace RenderGraph::Frame;
@@ -488,13 +468,11 @@ struct ExponentialHeightFogPasses::Impl
 				if (!VolumesWanted(a_in))
 					return std::nullopt;
 				const auto& q = globals::features::viewAtmosphere.settings;
-				// The inputs come from the last Prepass. Before the first, the engine's depth alone.
 				const auto* seen = observed.Get(a_in);
 				const auto sizes = ExponentialHeightFog::GridSizesFor({ 1.0f, 1.0f }, a_in.Get(q.nearPixelSize), 16, a_in.Get(q.middlePixelSize), 16);
 				Shape key{ sizes.nearGroupReduce, sizes.farGroupReduce, seen ? *seen : FirstObservation() };
-				// IBL's SH and Skylighting's probes are bound while their features are loaded: IBL from its EnableIBL, the probes
-				// always. Both publish their ids at setup, for the session. A scene that disables IBL turns it off in the constants,
-				// so the binding stays.
+				// These ids are published at setup, for the session. A scene that disables IBL turns it off in the constants, so the binding
+				// stays.
 				const auto& ibl = globals::features::ibl;
 				if (ibl.loaded && a_in.Get(ibl.settings.EnableIBL) != 0) {
 					key.observed.inputs[kEnvIBL] = Named(IBLPasses::kEnvId);
@@ -502,8 +480,6 @@ struct ExponentialHeightFogPasses::Impl
 				}
 				if (globals::features::skylighting.loaded)
 					key.observed.inputs[kProbes] = Named(SkylightingPasses::kProbeArrayId);
-				// Physical Sky's transmittance LUT and Light Limit Fix's culling lists are published at setup, for the session
-				// (PhysicalSkyPasses::MakeTextures, LightCulling). Whether a feature is loaded is fixed for the session too.
 				if (globals::features::physicalSky.loaded)
 					key.observed.inputs[kPhysSkyTransmittance] = Named(PhysicalSkyPasses::kTransmittanceLutId);
 				if (globals::features::lightLimitFix.loaded) {
@@ -520,9 +496,8 @@ struct ExponentialHeightFogPasses::Impl
 	{
 		if (!pending)
 			return;
-		// Prepass built the constants for the newest shape. This run executes a_shape, which can be a build behind it.
-		// Its push blocks hold handle 0 for an input it does not have, so its constants may only name inputs it binds.
-		// Otherwise a flag reads heap slot 0 as that input: IBL's SH from there goes unbounded into the scattering.
+		// Prepass built the constants for the newest shape, and this run can execute an older one. An input it does not bind has
+		// handle 0, so its flag must go: the shader would read heap slot 0 as that input.
 		LatchData data = *pending;
 		std::uint32_t bound = 0;
 		const auto bind = [&](std::uint32_t a_flags, auto... a_inputs) {
@@ -550,8 +525,7 @@ struct ExponentialHeightFogPasses::Impl
 		data.fog.farGridSizeAndFlags.w &= bound;
 		fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, data);
 		pending.reset();
-		// The histories hold data only once a run with history passes copied into them. The shape committed here is the one this
-		// run executes, which lags a new registration by a build, so only here is it known what was copied.
+		// Only here is it known which shape a run executes, so only here what is copied into the histories.
 		const auto& adopted = RenderGraph::Frame::Revision::Adopted();
 		auto& writes = committedWrites.emplace();
 		for (const bool isFar : { false, true }) {
@@ -574,14 +548,12 @@ struct ExponentialHeightFogPasses::Impl
 		}
 	}
 
-	/** @brief The registration for a new key, at the start of the revision that adopts it. A new extent alone is a version, never this. */
 	bool MakeClient(const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
 	{
 		const auto registered = std::make_shared<const Shape>(a_shape);
 		const auto& seen = registered->observed;
 		using RenderGraph::AnchorPasses::Dispatch;
 		RenderGraph::AnchorPasses::Builder passes(FrameAnchors::Anchor::Prepass, kClientId, kOrder, fixed->latch, fixed->gate);
-		// The sun's shadow light data. On a run without the fog's frame it copies zeros nobody reads.
 		passes.Add("upload", FrameAnchors::PassKind::Copy, [this] {
 			return RenderGraph::AnchorPasses::MakeLatchCopy(
 				{ { directionalShadowLights->Graph(), offsetof(LatchData, directionalShadow), sizeof(Deferred::DirectionalShadowLightData) } }, fixed->latch);
@@ -663,9 +635,7 @@ struct ExponentialHeightFogPasses::Impl
 			directionalShadowLights->Register(a_graph);
 		};
 		a_client.commit = [this, registered](const FrameAnchors::Point&) { Commit(*registered); };
-		// Only a submission confirms the volumes were written. It comes only for runs whose graph holds this registration.
 		a_client.executed = [this](const FrameAnchors::Point&) { Executed(); };
-		// The fog has work only when Prepass gave the graph this frame.
 		a_client.active = [this] { return pending.has_value(); };
 		a_client.sharedConstants = true;
 		a_client.gates = { fixed->gate };
@@ -683,20 +653,17 @@ ExponentialHeightFogPasses::~ExponentialHeightFogPasses() = default;
 
 void ExponentialHeightFogPasses::Setup()
 {
-	// Once a session. The volumes are published, so they are never torn down.
 	if (!BeginSetup())
 		return;
 	auto fixed = std::make_shared<Fixed>();
 	QueuePrograms(fixed->programs[0], false);
 	QueuePrograms(fixed->programs[1], true);
-	// Linear clamp, and the comparison sampler for the directional shadow map.
 	fixed->linearSampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	fixed->shadowSampler = ShaderBindings::CreateSamplerFromD3D11(ExponentialHeightFog::ShadowSamplerDesc());
 	fixed->latch = RenderGraph::MakeLatch("cs.exp-height-fog.latch", static_cast<std::uint32_t>(sizeof(LatchData)));
 	fixed->gate = RenderGraph::RunGate::Create("cs.exp-height-fog.gate", 2 * static_cast<std::uint32_t>(Step::Count));
 	auto made = std::make_unique<Impl>();
 	made->fixed = std::move(fixed);
-	// The volumes exist from here on, for the session. The client follows the settings from the first revision.
 	made->DeclareTextures();
 	made->DeclareClient();
 	impl = std::move(made);
@@ -705,7 +672,6 @@ void ExponentialHeightFogPasses::Setup()
 
 bool ExponentialHeightFogPasses::VolumesOn() const
 {
-	// The shared volume's revision has no fog client (DeclareClient).
 	return Impl::FogWanted(RenderGraph::Frame::Revision::Adopted()) && !ViewAtmospherePasses::Get().SharedVolumeActive();
 }
 
@@ -716,14 +682,13 @@ bool ExponentialHeightFogPasses::Prepass()
 	auto& fog = globals::features::exponentialHeightFog;
 	impl->pending.reset();
 
-	// The adopted revision decides whether the volumes exist. Without them the frame has no volumetric fog.
 	if (!VolumesOn()) {
 		impl->ranLastFrame = false;
 		return false;
 	}
 
-	// An input the graph should always have is fatal when missing. An input that is not
-	// there yet (another feature's first output) is left out: the client binds nothing for it and its flag is off.
+	// A missing input is fatal when the graph should always have it. One that is not written yet gets no binding and no flag. IBL,
+	// Skylighting, the transmittance LUT and the light lists are in the client's key.
 	FogSeen seen;
 	seen.temporal = Util::GetTemporal();
 
@@ -746,13 +711,11 @@ bool ExponentialHeightFogPasses::Prepass()
 		inputs.directionalShadow = true;
 	}
 
-	// IBL's SH and Skylighting's probes are in the client's key (DeclareClient), from the variables.
-
 	// Without the sky the shader skips terrain and cloud shadows, and Cloud Shadows binds nothing.
 	const bool skyless = Util::IsInterior() || globals::state->isMapMenuOpen || Snapshot::Core().hideSky;
 
 	auto& terrainShadows = globals::features::terrainShadows;
-	// None until the first heightmap. Then the scattering skips them (flag 256).
+	// Not before the first heightmap.
 	if (terrainShadows.loaded && !skyless && TerrainShadowsPasses::Get().HasHeightmap()) {
 		seen.inputs[kShadowHeights] = Named(TerrainShadowsPasses::kShadowHeightId);
 		inputs.terrainShadows = true;
@@ -760,19 +723,15 @@ bool ExponentialHeightFogPasses::Prepass()
 
 	auto& cloudShadows = globals::features::cloudShadows;
 	if (cloudShadows.loaded && !skyless) {
-		// Cloud Shadows publishes its occlusion cubemap at setup, for the session (CloudShadowsPasses).
 		seen.inputs[kCloudShadows] = Named(CloudShadowsPasses::kOcclusionId);
 		// The binding stays while the occlusion holds another sky's clouds. Only the flag goes, so the client doesn't change.
 		inputs.cloudShadows = cloudShadows.OcclusionCurrent();
 	}
 
-	// The scattering reads Physical Sky's transmittance LUT, and with the clouds on their shadow volume and its mean. The key binds
-	// the LUT (DeclareClient).
 	auto& physicalSky = globals::features::physicalSky;
 	if (physicalSky.loaded) {
 		inputs.physSkyTransmittance = true;
-		// The shader reads them only with the clouds on (the adopted enableVolumetricClouds). Until a cloud run wrote them they are
-		// left out, and the scattering skips them (flag 2048).
+		// Not before a cloud run wrote them.
 		if (physicalSky.VolumetricCloudsEnabled() && VolumetricCloudsPasses::OutputsWritten()) {
 			seen.inputs[kPhysSkyShadowVolume] = Named(VolumetricCloudsPasses::kShadowVolumeId);
 			seen.inputs[kPhysSkyShadowMean] = Named(VolumetricCloudsPasses::kCloudShadowMeanId);
@@ -780,7 +739,6 @@ bool ExponentialHeightFogPasses::Prepass()
 		}
 	}
 
-	// Light Limit Fix's culling lists are in the key (DeclareClient).
 	auto& lightLimitFix = globals::features::lightLimitFix;
 	if (lightLimitFix.loaded) {
 		inputs.localLights = true;
@@ -803,31 +761,28 @@ bool ExponentialHeightFogPasses::Prepass()
 	fog.BuildConstants(inputs, farEnabled);
 	seen.farEnabled = farEnabled;
 
-	// New inputs make a new client, registered when the next revision starts. This frame runs the client it has.
+	// New inputs make a client for the next revision. This frame runs the one it has.
 	impl->observed.Observe(seen);
-	// The key is never empty while the volumes are on (FirstObservation), and declarations adopt at setup's build point.
 	if (!impl->shape)
 		Fatal("a world frame has the volumes on but no client");
-	// The client's IBL and probe bindings, as its key found them. The scene's IBL switch is a constant.
+	// As the client binds them.
 	const auto& bound = impl->shape->observed.inputs;
 	inputs.ibl = bound[kEnvIBL] && bound[kSkyIBL] && !globals::features::ibl.IsDisabledForCurrentScene();
 	inputs.skylighting = static_cast<bool>(bound[kProbes]);
 
-	// A version no run wrote yet holds no history.
 	inputs.temporal = impl->shape->observed.temporal;
 	inputs.historyValid = inputs.temporal && impl->histories[0].Valid() && impl->volumes[0].HistoryWritten();
 	inputs.historyValidFar = inputs.temporal && impl->histories[1].Valid() && impl->volumes[1].HistoryWritten();
 	data.fog = fog.BuildConstants(inputs, farEnabled);
 	impl->pending = data;
 
-	// The commit marks the histories, for the state the run executes.
 	impl->ranLastFrame = true;
 	return true;
 }
 
 bool ExponentialHeightFogPasses::Readable() const
 {
-	// VolumesOn as well: the adopted revision can turn them off before the next Prepass clears ranLastFrame.
+	// VolumesOn as well: a revision can turn the volumes off before the next Prepass.
 	return IsActive() && impl->shape && impl->ranLastFrame && VolumesOn() && impl->IntegratedWritten();
 }
 
