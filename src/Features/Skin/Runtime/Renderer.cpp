@@ -125,7 +125,7 @@ void Skin::Capture(Snapshot::Builder& a_builder)
 bool Skin::RegisterHolders()
 {
 	Snapshot::Holders::Register({ .name = "Skin.Geometries", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Any, .count = [] {
-									 return Snapshot::Holders::Count{ .items = GetSingleton()->geometryCount.load(std::memory_order_relaxed) };
+									 return Snapshot::Holders::Count{ .items = globals::features::skin.geometryCount.load(std::memory_order_relaxed) };
 								 },
 		.holds = "a skin surface Skin resolved a material for: its geometry and property references",
 		.end = &Skin::LeaveWorld,
@@ -135,9 +135,9 @@ bool Skin::RegisterHolders()
 
 void Skin::LeaveWorld()
 {
-	auto* skin = GetSingleton();
-	skin->geometries.clear();
-	skin->geometryCount.store(0, std::memory_order_relaxed);
+	auto& skin = globals::features::skin;
+	skin.geometries.clear();
+	skin.geometryCount.store(0, std::memory_order_relaxed);
 }
 
 namespace
