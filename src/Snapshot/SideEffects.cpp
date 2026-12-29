@@ -100,14 +100,13 @@ namespace Snapshot::SideEffects
 			return *mask;
 		}
 
-		std::uint32_t AtomicFlags(void* a_object, std::uint32_t a_set, std::uint32_t a_clear)
+		void AtomicFlags(void* a_object, std::uint32_t a_set, std::uint32_t a_clear)
 		{
 			std::atomic_ref<std::uint32_t> flags(*reinterpret_cast<std::uint32_t*>(static_cast<std::byte*>(a_object) + kObjectFlags));
 			if (a_set)
 				flags.fetch_or(a_set, std::memory_order_relaxed);
 			if (a_clear)
 				flags.fetch_and(~a_clear, std::memory_order_relaxed);
-			return flags.load(std::memory_order_relaxed);
 		}
 
 		/** @brief Fatal unless the call is the engine's a_target or another plugin's hook, which is skipped with it (logged once). */
@@ -266,7 +265,7 @@ namespace Snapshot::SideEffects
 			std::uint32_t count = 0;
 		};
 
-		void PackPlanes(const CameraView& a_view, PackedPlanes& a_out)
+		PackedPlanes PackPlanes(const CameraView& a_view)
 		{
 			RE::NiTransform world;
 			world.rotate = a_view.rotation;
@@ -274,10 +273,11 @@ namespace Snapshot::SideEffects
 			world.scale = 1.0f;
 			DCLF::ShadowCameras::Planes planes;
 			DCLF::ShadowCameras::FrustumPlanes(a_view.frustum, world, planes);
-			a_out.count = 0;
+			PackedPlanes packed;
 			for (std::uint32_t p = 0; p < 6; ++p)
 				if ((planes.mask >> p) & 1)
-					std::memcpy(a_out.plane[a_out.count++], planes.plane[p].data(), sizeof(a_out.plane[0]));
+					std::memcpy(packed.plane[packed.count++], planes.plane[p].data(), sizeof(packed.plane[0]));
+			return packed;
 		}
 
 		/** @brief A main camera that a render frame drew. */
@@ -296,8 +296,7 @@ namespace Snapshot::SideEffects
 		/** @brief A view of a snapshot before the last history break shows another place, so it is dropped. A repeated view is counted once. */
 		void TakeDrawnViews(const FrameSnapshot& a_snapshot)
 		{
-			const auto& events = a_snapshot.events;
-			if (events.Has(Event::CameraCut) || events.Has(Event::Teleport) || events.Has(Event::LoadStarted) || events.Has(Event::FirstAfterLoad))
+			if (a_snapshot.events.BreaksHistory())
 				g_breakSnapshot = a_snapshot.id;
 			g_drawn.clear();
 			drawnViews.Drain([&](DrawnView&& a_view) {
@@ -317,10 +316,9 @@ namespace Snapshot::SideEffects
 		bool MainPlanes(const FrameSnapshot& a_snapshot, PackedPlanes& a_out)
 		{
 			const auto& view = GameCameraAccess::Main(a_snapshot);
-			a_out.count = 0;
 			if (a_snapshot.kind != FrameKind::World || !view.valid)
 				return false;
-			PackPlanes(view, a_out);
+			a_out = PackPlanes(view);
 			return true;
 		}
 
@@ -389,15 +387,11 @@ namespace Snapshot::SideEffects
 					// Negative for a hidden row, +max without a bound.
 					if (!(bound[3] >= 0.0f) || bound[3] >= 1.0e30f)
 						continue;
-					if (sphere[3] < 0.0f) {
-						sphere = { bound[0], bound[1], bound[2], bound[3] };
-						continue;
-					}
 					const float dx = bound[0] - sphere[0], dy = bound[1] - sphere[1], dz = bound[2] - sphere[2];
 					const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
 					if (d + bound[3] <= sphere[3])
 						continue;
-					if (d + sphere[3] <= bound[3]) {
+					if (sphere[3] < 0.0f || d + sphere[3] <= bound[3]) {
 						sphere = { bound[0], bound[1], bound[2], bound[3] };
 						continue;
 					}
@@ -554,26 +548,20 @@ namespace Snapshot::SideEffects
 				auto& current = At<float>(a_node, kCurrentFade);
 				if ((At<std::uint32_t>(a_node, kObjectFlags) & kFlagSettled) && one == amount && one == current)
 					return;
-				if ((At<std::uint8_t>(a_node, kLodType) & 0xF) == 6 && !(Global<float>(Address::kFadeSpecialA) != Global<float>(Address::kFadeSpecialB))) {
+				if ((At<std::uint8_t>(a_node, kLodType) & 0xF) == 6 && Global<float>(Address::kFadeSpecialA) == Global<float>(Address::kFadeSpecialB)) {
 					if (!Global<std::uint8_t>(Address::kFadeLodUpdates)) {
 						AtomicFlags(a_node, kFlagFadedIn, 0);
 						current = 1.0f;
 					}
 					if (!(At<std::uint32_t>(a_node, kObjectFlags) & kFlagFadedIn)) {
 						if (counter - At<std::int32_t>(a_node, kLastVisible) < 2) {
-							float step = Global<float>(FadeAddress::kFadeStepTime) / Global<float>(FadeAddress::kFadeStepDivisor);
-							if (Global<float>(FadeAddress::kFadeStepMax) <= step)
-								step = Global<float>(FadeAddress::kFadeStepMax);
-							float fade = step + current;
-							if (one <= fade)
-								fade = one;
-							current = fade;
-							if (!(fade < one))
-								AtomicFlags(a_node, kFlagFadedIn, 0);
+							const float step = Global<float>(FadeAddress::kFadeStepTime) / Global<float>(FadeAddress::kFadeStepDivisor);
+							current = std::min(std::min(step, Global<float>(FadeAddress::kFadeStepMax)) + current, one);
 						} else {
 							current = 1.0f;
-							AtomicFlags(a_node, kFlagFadedIn, 0);
 						}
+						if (!(current < one))
+							AtomicFlags(a_node, kFlagFadedIn, 0);
 					}
 				} else {
 					using FadeUpdate = std::uint64_t (*)(void*, float, const float*);
@@ -666,10 +654,6 @@ namespace Snapshot::SideEffects
 			g_mainBit.store(bit, std::memory_order_relaxed);
 		}
 
-	}
-
-	namespace
-	{
 		/**
 		 * @brief The post-render list's jobs: Sky (SE 38131, AE 39087), Shared particles (SE 38140, AE 39097) and Update grass (SE 38141, AE 39098).
 		 * A job thread only counts them, and the main thread runs them after the frame-job wait, where Sky::Update's other callers run too.
@@ -719,10 +703,7 @@ namespace Snapshot::SideEffects
 				DeferredJob<Job>::func(nullptr);
 			postRender.ran[Job] += count;
 		}
-	}
 
-	namespace
-	{
 		/** @brief On the game thread's publish and not at the render side's frame end, since these read and write game state. */
 		void WriteCsEngineState()
 		{
@@ -785,9 +766,7 @@ namespace Snapshot::SideEffects
 	{
 		if (a_snapshot.kind != FrameKind::World || !a_view.valid)
 			return;
-		DrawnView drawn{ .snapshot = a_snapshot.id };
-		PackPlanes(a_view, drawn.planes);
-		drawnViews.Push(drawn);
+		drawnViews.Push({ a_snapshot.id, PackPlanes(a_view) });
 	}
 
 	void AtFrameJobsJoined()
@@ -859,22 +838,23 @@ namespace Snapshot::SideEffects
 		const auto signalled = take(groupStats.stagesSignalled), maskClears = take(groupStats.maskClears), fadesStepped = take(groupStats.fadesStepped);
 		const auto maskBefore = groupStats.maskBefore.load(std::memory_order_relaxed), maskAfter = groupStats.maskAfter.load(std::memory_order_relaxed);
 		const double perUpdate = s.updates ? 1.0 / static_cast<double>(s.updates) : 0.0;
+		const auto mean = [&](std::uint64_t a_count) { return static_cast<double>(a_count) * perUpdate; };
 		return fmt::format(
 				   "[Snapshot] side effects over {} updates ({} skipped): stages 5-9 signalled {} times by CS at the seal, {} engine signals skipped; "
 				   "frame counter {}; render-unsafe bit cleared {} times (last mask {:#x} to {:#x}); decals accepted {}; fade enables {}; "
 				   "actor pre-cull {:.1f} actors an update, {:.1f} in view, {:.1f} not visible, {:.1f} faded in, {:.1f} without a fade node "
 				   "(spheres {:.1f} published, {:.1f} live, {:.2f} held over a zero live bound)",
 				   s.updates, s.skipped, signalled, s.engineStagesSkipped, FrameCounter(), maskClears, maskBefore, maskAfter, s.decalsAccepted,
-				   s.fadeEnables, double(s.actors) * perUpdate, double(s.actorsInView) * perUpdate, double(s.actorsHidden) * perUpdate,
-				   double(s.actorsFadedIn) * perUpdate, double(s.actorsNoFadeNode) * perUpdate, double(s.actorsPublished) * perUpdate,
-				   double(s.actorsLive) * perUpdate, double(s.actorsHeld) * perUpdate) +
+				   s.fadeEnables, mean(s.actors), mean(s.actorsInView), mean(s.actorsHidden),
+				   mean(s.actorsFadedIn), mean(s.actorsNoFadeNode), mean(s.actorsPublished),
+				   mean(s.actorsLive), mean(s.actorsHeld)) +
 		       fmt::format(
 				   "; {:.2f} actors in view only by a drawn camera ({:.2f} drawn cameras a capture, {} dropped by a history break)",
-				   double(s.actorsDrawnOnly) * perUpdate, double(s.drawnViews) * perUpdate, s.drawnDropped) +
+				   mean(s.actorsDrawnOnly), mean(s.drawnViews), s.drawnDropped) +
 		       fmt::format("; animated roots {:.1f} an update ({:.1f} DCLF's, {:.1f} of the rest in view, {:.2f} only by a drawn camera)",
-				   double(s.animatedRoots) * perUpdate, double(s.animatedByDclf) * perUpdate, double(s.animatedInView) * perUpdate,
-				   double(s.animatedDrawnOnly) * perUpdate) +
-		       fmt::format("; {:.1f} of their fades stepped", double(fadesStepped) * perUpdate) +
+				   mean(s.animatedRoots), mean(s.animatedByDclf), mean(s.animatedInView),
+				   mean(s.animatedDrawnOnly)) +
+		       fmt::format("; {:.1f} of their fades stepped", mean(fadesStepped)) +
 		       fmt::format("; post-render jobs on the main thread: sky {}, shared particles {}, grass {} (at most {} for one job at one frame-job wait)",
 				   std::exchange(postRender.ran[kSkyJob], 0), std::exchange(postRender.ran[kSharedParticlesJob], 0), std::exchange(postRender.ran[kGrassJob], 0),
 				   std::exchange(postRender.mostPending, 0)) +
