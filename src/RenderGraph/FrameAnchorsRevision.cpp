@@ -162,8 +162,7 @@ namespace FrameAnchors
 					member.stagedFields[parity] = DescribeDeclaredFrom(state, declared, true, member.stagedBuilt, passes, member.staged, member.stagedKey.get(), true, parity);
 			}
 			// Nothing is recorded on a build the member will not install: its passes were made for the clients' old keys, and a copy at the
-			// old size does
-			// not fit a smaller texture.
+			// old size does not fit a smaller texture.
 			if (const auto* need = lacking(member)) {
 				waitFor(declared, fmt::format("{} build holding {}", label, need->what));
 				continue;
@@ -174,8 +173,7 @@ namespace FrameAnchors
 			for (std::uint32_t s = 0; s < RenderGraphRuntime::kGameFramesInFlight; ++s) {
 				auto& slot = member.slots[s];
 				// On a staged build every slot is recorded, unless the stage is absent. On the attached one, Schedule records a slot without
-				// a current
-				// schedule after adoption.
+				// a current schedule after adoption.
 				const RenderGraph::Frame::SegmentFields* wanted = nullptr;
 				if (member.staged) {
 					if (const auto& staged = member.stagedFields[RenderGraph::Frame::ParityOfSlot(s)]; staged.graph)

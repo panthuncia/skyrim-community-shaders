@@ -118,8 +118,8 @@ namespace RenderGraph::Engine::Native::WorldPass
 
 		/**
 		 * @brief The depth shift's test (SE 100407 / AE 107125) and the maximum it sets. Game thread. Freezing menus' snapshots take it too:
-		 * the frame
-		 * that captures their background draws the world, and without it DCLF would get an unshifted depth range until a revision adopts.
+		 * the frame that captures their background draws the world, and without it DCLF would get an unshifted depth range until a revision
+		 * adopts.
 		 */
 		void CaptureBlock(Snapshot::Builder& a_builder)
 		{

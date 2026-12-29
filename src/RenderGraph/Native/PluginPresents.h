@@ -8,7 +8,6 @@
 // A hook in the vtable's slot or a private copy of the vtable, or a patch of the function's start, runs before CS's hook: the render
 // thread puts its own entry into the slot before its present (Adopt). A patch made before CS's hook runs after it, and the render
 // thread passes it by calling native's present itself.
-// the hook that entry leads to. The third is passed by calling native's present itself.
 
 #include <dxgi.h>
 
