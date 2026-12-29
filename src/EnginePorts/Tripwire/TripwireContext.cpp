@@ -92,31 +92,24 @@ namespace RenderGraph::Engine::Tripwire
 
 	// Another plugin's maps and queries go to the side device's immediate context, after the compute it recorded before them. An engine handle
 	// among the objects drops the call.
-#define TW_FOREIGN_IMMEDIATE(Drop, Call, ...)                               \
-	if (twNative)                                                           \
-		if (auto* const twSide = ForeignDraws::NativeImmediate(twCaller)) { \
-			if (ForeignDraws::AnyHandle({ __VA_ARGS__ })) {                 \
-				NoteDropped(twCaller, twSite.method);                       \
-				Drop;                                                       \
-			}                                                               \
-			ForeignDraws::RunCompute();                                     \
-			return twSide->Call;                                            \
-		}
+#define TW_FOREIGN_IMMEDIATE(Drop, Call, ...)                           \
+	if (auto* const twSide = ForeignDraws::NativeImmediate(twCaller)) { \
+		if (ForeignDraws::AnyHandle({ __VA_ARGS__ })) {                 \
+			NoteDropped(twCaller, twSite.method);                       \
+			Drop;                                                       \
+		}                                                               \
+		ForeignDraws::RunCompute();                                     \
+		return twSide->Call;                                            \
+	}
 
 	// Another plugin's copy, update, resolve or mip generation, in the plugin's order (ForeignDraws::OrderedWork).
 #define TW_FOREIGN_ORDERED(Destination, Source, Call)                          \
-	if (twNative && ForeignDraws::NativeImmediate(twCaller)) {                 \
+	if (ForeignDraws::NativeImmediate(twCaller)) {                             \
 		const ForeignDraws::OrderedWork twWork(twCaller, Destination, Source); \
 		if (!twWork.context)                                                   \
 			return NoteDropped(twCaller, twSite.method);                       \
 		return twWork.Call;                                                    \
 	}
-
-#define TW_CONTEXT_SITE(Name)                                                                                  \
-	void* const twCaller = const_cast<void*>(                                                                  \
-		Detail::ThroughPatches(_ReturnAddress()));                                                             \
-	[[maybe_unused]] const Detail::CallSite twSite{ static_cast<std::uint16_t>(Slot::Name), #Name, twCaller }; \
-	[[maybe_unused]] const NativeServices* const twNative = NativeOf(core)
 
 	HRESULT STDMETHODCALLTYPE DeviceContextHandle::QueryInterface(REFIID a_riid, void** a_out)
 	{
@@ -137,7 +130,7 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE DeviceContextHandle::Map(ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags,
 		D3D11_MAPPED_SUBRESOURCE* a_out)
 	{
-		TW_CONTEXT_SITE(Map);
+		TW_SITE(Map);
 		const auto plugin = [&](HRESULT a_result) {
 			if (SUCCEEDED(a_result) && a_out)
 				Buffers::PluginGeometry::Mapped(a_resource, a_type, *a_out);
@@ -145,7 +138,7 @@ namespace RenderGraph::Engine::Tripwire
 		};
 		if (HRESULT twForeignResult = E_FAIL; ForeignDraws::Map(twCaller, a_resource, a_subresource, a_type, a_flags, a_out, twForeignResult))
 			return plugin(twForeignResult);
-		if (auto* const side = twNative ? ForeignDraws::NativeImmediate(twCaller) : nullptr) {
+		if (auto* const side = ForeignDraws::NativeImmediate(twCaller)) {
 			if (ForeignDraws::AnyHandle({ a_resource })) {
 				NoteDropped(twCaller, twSite.method);
 				Detail::Zero(a_out);
@@ -170,12 +163,12 @@ namespace RenderGraph::Engine::Tripwire
 
 	void STDMETHODCALLTYPE DeviceContextHandle::Unmap(ID3D11Resource* a_resource, UINT a_subresource)
 	{
-		TW_CONTEXT_SITE(Unmap);
+		TW_SITE(Unmap);
 		if (a_resource && ForeignDraws::IsForeign(twCaller))
 			Buffers::PluginGeometry::Unmapping(a_resource);
 		if (ForeignDraws::Unmap(a_resource, a_subresource))
 			return;
-		const ForeignDraws::SideWrite twWrite(twNative && ForeignDraws::NativeImmediate(twCaller) ? a_resource : nullptr);
+		const ForeignDraws::SideWrite twWrite(ForeignDraws::NativeImmediate(twCaller) ? a_resource : nullptr);
 		TW_FOREIGN_IMMEDIATE(return, Unmap(a_resource, a_subresource), a_resource);
 		if (DropsUnbacked("Unmap", false, { a_resource }))
 			return;
@@ -189,19 +182,15 @@ namespace RenderGraph::Engine::Tripwire
 
 	namespace
 	{
-		/**
-		 * @brief Whether a_resource is a buffer only the GPU writes, with one of a_binds. An engine's vertex buffer of that kind is a mesh's or a skin
-		 * partition's.
-		 */
+		/** @brief A buffer only the GPU writes, with one of a_binds. An engine's vertex buffer of that kind is a mesh's or a skin partition's. */
 		bool GpuOnlyBuffer(ID3D11Resource* a_resource, UINT a_binds)
 		{
-			D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
-			a_resource->GetType(&dimension);
-			if (dimension != D3D11_RESOURCE_DIMENSION_BUFFER)
-				return false;
-			D3D11_BUFFER_DESC desc{};
-			static_cast<ID3D11Buffer*>(a_resource)->GetDesc(&desc);
-			return (desc.BindFlags & a_binds) && desc.Usage == D3D11_USAGE_DEFAULT && !desc.CPUAccessFlags;
+			return Detail::WithDescription(a_resource, [&]<class Desc>(const Desc& a_desc, auto) {
+				if constexpr (std::is_same_v<Desc, D3D11_BUFFER_DESC>)
+					return (a_desc.BindFlags & a_binds) && a_desc.Usage == D3D11_USAGE_DEFAULT && !a_desc.CPUAccessFlags;
+				else
+					return false;
+			});
 		}
 
 		std::atomic<std::uint64_t> foreignVertexWrites{ 0 };
@@ -210,7 +199,7 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::UpdateSubresource(ID3D11Resource* a_resource, UINT a_subresource, const D3D11_BOX* a_box, const void* a_data,
 		UINT a_rowPitch, UINT a_depthPitch)
 	{
-		TW_CONTEXT_SITE(UpdateSubresource);
+		TW_SITE(UpdateSubresource);
 		// A plugin's write into an engine vertex buffer, such as a body morph uploaded straight to the GPU, is meant for the drawn mesh, so it is
 		// applied and not dropped. It needs no order with the plugin's draw lists. Pool objects take it through the graph's uploads, and any other
 		// buffer's copy is ordered behind the GPU's use of it, both from any thread.
@@ -247,7 +236,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	void STDMETHODCALLTYPE DeviceContextHandle::CopyResource(ID3D11Resource* a_destination, ID3D11Resource* a_source)
 	{
-		TW_CONTEXT_SITE(CopyResource);
+		TW_SITE(CopyResource);
 		TW_FOREIGN_ORDERED(a_destination, a_source, context->CopyResource(a_destination, twWork.source));
 		if (DropsUnbacked("CopyResource", false, { a_destination, a_source }))
 			return;
@@ -259,7 +248,7 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::CopySubresourceRegion(ID3D11Resource* a_destination, UINT a_destinationSubresource, UINT a_x, UINT a_y, UINT a_z,
 		ID3D11Resource* a_source, UINT a_sourceSubresource, const D3D11_BOX* a_box)
 	{
-		TW_CONTEXT_SITE(CopySubresourceRegion);
+		TW_SITE(CopySubresourceRegion);
 		TW_FOREIGN_ORDERED(a_destination, a_source,
 			context->CopySubresourceRegion(a_destination, a_destinationSubresource, a_x, a_y, a_z, twWork.source, a_sourceSubresource, a_box));
 		if (DropsUnbacked("CopySubresourceRegion", false, { a_destination, a_source }))
@@ -271,9 +260,9 @@ namespace RenderGraph::Engine::Tripwire
 
 	void STDMETHODCALLTYPE DeviceContextHandle::GenerateMips(ID3D11ShaderResourceView* a_view)
 	{
-		TW_CONTEXT_SITE(GenerateMips);
+		TW_SITE(GenerateMips);
 		winrt::com_ptr<ID3D11Resource> twMipsResource;
-		if (twNative && a_view && ForeignDraws::NativeImmediate(twCaller)) {
+		if (a_view && ForeignDraws::NativeImmediate(twCaller)) {
 			if (IsHandle(a_view))
 				return NoteDropped(twCaller, twSite.method);
 			a_view->GetResource(twMipsResource.put());
@@ -289,7 +278,7 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::ResolveSubresource(ID3D11Resource* a_destination, UINT a_destinationSubresource, ID3D11Resource* a_source,
 		UINT a_sourceSubresource, DXGI_FORMAT a_format)
 	{
-		TW_CONTEXT_SITE(ResolveSubresource);
+		TW_SITE(ResolveSubresource);
 		TW_FOREIGN_ORDERED(a_destination, a_source,
 			context->ResolveSubresource(a_destination, a_destinationSubresource, twWork.source, a_sourceSubresource, a_format));
 		// The engine resolves nothing.
@@ -299,45 +288,26 @@ namespace RenderGraph::Engine::Tripwire
 		core.Trip(twSite.slot, twSite.method, twCaller);
 	}
 
-	void STDMETHODCALLTYPE DeviceContextHandle::ClearRenderTargetView(ID3D11RenderTargetView* a_view, const FLOAT a_color[4])
-	{
-		TW_CONTEXT_SITE(ClearRenderTargetView);
-		if (auto* const twForeign = ForeignDraws::For(twCaller, false))
-			return ForeignClear(twForeign, twSite, &ID3D11DeviceContext::ClearRenderTargetView, a_view, a_color);
-		if (DropsUnbacked("ClearRenderTargetView", true, { a_view }))
-			return;
-		if (twNative)
-			return twNative->clearRenderTargetView(a_view, a_color);
-		core.Trip(twSite.slot, twSite.method, twCaller);
+#define TW_CLEAR(Name, View, Value, Service)                                                      \
+	void STDMETHODCALLTYPE DeviceContextHandle::Name(View* a_view, const Value a_values[4])       \
+	{                                                                                             \
+		TW_SITE(Name);                                                                            \
+		if (auto* const twForeign = ForeignDraws::For(twCaller, false))                           \
+			return ForeignClear(twForeign, twSite, &ID3D11DeviceContext::Name, a_view, a_values); \
+		if (DropsUnbacked(#Name, true, { a_view }))                                               \
+			return;                                                                               \
+		if (twNative)                                                                             \
+			return twNative->Service(a_view, a_values);                                           \
+		core.Trip(twSite.slot, twSite.method, twCaller);                                          \
 	}
 
-	void STDMETHODCALLTYPE DeviceContextHandle::ClearUnorderedAccessViewUint(ID3D11UnorderedAccessView* a_view, const UINT a_values[4])
-	{
-		TW_CONTEXT_SITE(ClearUnorderedAccessViewUint);
-		if (auto* const twForeign = ForeignDraws::For(twCaller, false))
-			return ForeignClear(twForeign, twSite, &ID3D11DeviceContext::ClearUnorderedAccessViewUint, a_view, a_values);
-		if (DropsUnbacked("ClearUnorderedAccessViewUint", true, { a_view }))
-			return;
-		if (twNative)
-			return twNative->clearUnorderedAccessViewUint(a_view, a_values);
-		core.Trip(twSite.slot, twSite.method, twCaller);
-	}
-
-	void STDMETHODCALLTYPE DeviceContextHandle::ClearUnorderedAccessViewFloat(ID3D11UnorderedAccessView* a_view, const FLOAT a_values[4])
-	{
-		TW_CONTEXT_SITE(ClearUnorderedAccessViewFloat);
-		if (auto* const twForeign = ForeignDraws::For(twCaller, false))
-			return ForeignClear(twForeign, twSite, &ID3D11DeviceContext::ClearUnorderedAccessViewFloat, a_view, a_values);
-		if (DropsUnbacked("ClearUnorderedAccessViewFloat", true, { a_view }))
-			return;
-		if (twNative)
-			return twNative->clearUnorderedAccessViewFloat(a_view, a_values);
-		core.Trip(twSite.slot, twSite.method, twCaller);
-	}
+	TW_CLEAR(ClearRenderTargetView, ID3D11RenderTargetView, FLOAT, clearRenderTargetView)
+	TW_CLEAR(ClearUnorderedAccessViewUint, ID3D11UnorderedAccessView, UINT, clearUnorderedAccessViewUint)
+	TW_CLEAR(ClearUnorderedAccessViewFloat, ID3D11UnorderedAccessView, FLOAT, clearUnorderedAccessViewFloat)
 
 	void STDMETHODCALLTYPE DeviceContextHandle::ClearDepthStencilView(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil)
 	{
-		TW_CONTEXT_SITE(ClearDepthStencilView);
+		TW_SITE(ClearDepthStencilView);
 		if (auto* const twForeign = ForeignDraws::For(twCaller, false)) {
 			if (!IsHandle(a_view)) {
 				// Draws on either kind of target may test against it, so it doesn't cut the list.
@@ -357,7 +327,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	void STDMETHODCALLTYPE DeviceContextHandle::Begin(ID3D11Asynchronous* a_query)
 	{
-		TW_CONTEXT_SITE(Begin);
+		TW_SITE(Begin);
 		TW_FOREIGN_IMMEDIATE(return, Begin(a_query), a_query);
 		// Intervals are not measured.
 		if (twNative)
@@ -367,8 +337,8 @@ namespace RenderGraph::Engine::Tripwire
 
 	void STDMETHODCALLTYPE DeviceContextHandle::End(ID3D11Asynchronous* a_query)
 	{
-		TW_CONTEXT_SITE(End);
-		if (twNative && a_query && !IsHandle(a_query) && ForeignDraws::NativeImmediate(twCaller))
+		TW_SITE(End);
+		if (a_query && !IsHandle(a_query) && ForeignDraws::NativeImmediate(twCaller))
 			NoteMeasured(twCaller, a_query);
 		TW_FOREIGN_IMMEDIATE(return, End(a_query), a_query);
 		if (twNative)
@@ -378,7 +348,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	HRESULT STDMETHODCALLTYPE DeviceContextHandle::GetData(ID3D11Asynchronous* a_query, void* a_data, UINT a_size, UINT a_flags)
 	{
-		TW_CONTEXT_SITE(GetData);
+		TW_SITE(GetData);
 		TW_FOREIGN_IMMEDIATE(Detail::ZeroBytes(a_data, a_size); return E_INVALIDARG, GetData(a_query, a_data, a_size, a_flags), a_query);
 		if (twNative)
 			return twNative->getData(a_query, a_data, a_size, a_flags);
@@ -649,8 +619,8 @@ namespace RenderGraph::Engine::Tripwire
 
 	void STDMETHODCALLTYPE DeviceContextHandle::Flush()
 	{
-		TW_CONTEXT_SITE(Flush);
-		if (twNative && ForeignDraws::NativeImmediate(twCaller))
+		TW_SITE(Flush);
+		if (ForeignDraws::NativeImmediate(twCaller))
 			ForeignDraws::EndWorkerList();
 		TW_FOREIGN_IMMEDIATE(return, Flush());
 		if (twNative)
@@ -660,7 +630,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	void STDMETHODCALLTYPE DeviceContextHandle::ExecuteCommandList(ID3D11CommandList* a_list, BOOL a_restore)
 	{
-		TW_CONTEXT_SITE(ExecuteCommandList);
+		TW_SITE(ExecuteCommandList);
 		if (auto* const twForeign = ForeignDraws::For(twCaller, true)) {
 			// What the plugin's own list writes isn't known.
 			ForeignDraws::NoteKept();
@@ -675,7 +645,7 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::OMSetRenderTargetsAndUnorderedAccessViews(UINT a_count, ID3D11RenderTargetView* const* a_views,
 		ID3D11DepthStencilView* a_depth, UINT a_uavStart, UINT a_uavCount, ID3D11UnorderedAccessView* const* a_uavs, const UINT* a_initialCounts)
 	{
-		TW_CONTEXT_SITE(OMSetRenderTargetsAndUnorderedAccessViews);
+		TW_SITE(OMSetRenderTargetsAndUnorderedAccessViews);
 		if (auto* const twForeign = ForeignDraws::For(twCaller, false)) {
 			ForeignDraws::Unwrapper twUnwrap{ .caller = twCaller, .method = twSite.method };
 			// Then it comes with no array to read.
@@ -717,7 +687,6 @@ namespace RenderGraph::Engine::Tripwire
 #undef TW_FOREIGN_IMMEDIATE
 #undef TW_FOREIGN_ORDERED
 #undef TW_FOREIGN
-#undef TW_CONTEXT_SITE
 
 	void STDMETHODCALLTYPE DeviceContextHandle::GetDevice(ID3D11Device** a_out)
 	{

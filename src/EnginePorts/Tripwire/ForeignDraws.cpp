@@ -50,7 +50,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		constexpr std::size_t kListBytes = 64u << 10;  // what a finished list itself is counted as
 		constexpr std::size_t kCallBytes = 256;        // and a call recorded in one
 
-		/** @brief A list cut from a thread's open list. A frame is cut where its draws change between the overlay and the plugin's own resources. */
+		/** @brief A part of a thread's frame. Frames are cut where their draws change between the overlay and the plugin's own resources. */
 		struct Piece
 		{
 			winrt::com_ptr<ID3D11CommandList> list;  // null once it ran and may not run again
@@ -76,9 +76,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		/**
 		 * @brief One recording thread's deferred context and its latest finished lists.
 		 *
-		 * The thread's calls go into one open list. A cut makes one Piece of it and clears what describes the list (TakeOpen). A cut inside a frame
-		 * keeps the binds (carried), so the plugin's next calls find the state it set; the boundary clears them. A list with a map open can't
-		 * be cut, so its one Piece may be both once and overlay. onOverlay to streamOutput describe the binds, and only ResetBlend sets them back.
+		 * Calls go into one open list. A cut turns it into a Piece (TakeOpen). A cut inside a frame keeps the binds (carried), and the boundary
+		 * clears them. A list with a map open can't be cut, so its Piece may be both once and overlay. onOverlay to streamOutput describe the binds,
+		 * and only ResetBlend sets them back.
 		 */
 		struct ThreadRecord
 		{
@@ -117,8 +117,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			// Under lock: the owner sets them at its boundary, the presenting thread reads them.
 			std::mutex lock;
 			std::vector<Piece> latest;  // the thread's last frame, run in order into the top overlay
-			// Run once at the next present, before latest: the pieces of replaced frames that still have to run (once and keep), and a list that ended
-			// without a draw, such as a video frame mapped for the next frame's draws. A plugin may never write that data again.
+			// Runs once at the next present, before latest: replaced pieces that must still run, and lists that ended without a draw, such as a video
+			// frame mapped for the next frame's draws.
 			std::vector<Piece> owed;
 			std::size_t dropped = 0;  // pieces dropped since the last present (kMaxWaitingBytes)
 			Clock::time_point boundary{};
@@ -181,8 +181,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		}
 
 		/**
-		 * @brief The present is about to run a_pieces up to a_order. A piece that may not run again gives up its list, and only the overlay's pieces
-		 * stay. False when the thread replaced the frame meanwhile: what has to run once is then owed.
+		 * @brief The present is about to run a_pieces up to a_order. A piece that runs once gives up its list, and only the overlay's pieces stay.
+		 * False when the thread replaced the frame meanwhile.
 		 */
 		bool Claim(std::vector<Piece>& a_pieces, std::uint64_t a_order)
 		{
@@ -382,7 +382,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return *s_watches;
 		}
 
-		/** @brief Notes a write in this thread's open list. Unwatched textures count too: a watch may start before the list runs. The address is only compared. */
+		/** @brief Notes a write in this thread's open list, watched or not: a watch may start before the list runs. The address is only compared. */
 		void NoteListWriteOf(ID3D11Resource* a_resource)
 		{
 			if (!a_resource || !t_record)
@@ -498,7 +498,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			return true;
 		}
 
-		/** @brief At the present, render thread: finished copies go to their callbacks, then the textures written since are copied. */
+		/** @brief At the present, render thread: hands out finished copies, then copies the textures written since. */
 		void RefreshSideWatches()
 		{
 			auto& watches = Watches();
@@ -603,8 +603,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		}
 
 		/**
-		 * @brief a_blend with coverage in its alpha. A back buffer's alpha is never read, so plugins write anything there, but the overlay is laid
-		 * over the frame by its alpha. Immersive Equipment Displays' ImGui writes a * (1 - a), which gives an opaque window an alpha of zero.
+		 * @brief a_blend with coverage in its alpha, which plugins write anything to, since a back buffer's is never read. Immersive Equipment
+		 * Displays' ImGui writes a * (1 - a), an alpha of zero for an opaque window.
 		 */
 		winrt::com_ptr<ID3D11BlendState> WithCoverage(const winrt::com_ptr<ID3D11BlendState>& a_blend)
 		{
@@ -689,8 +689,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		}
 
 		/**
-		 * @brief Ends the open list when it drew or dispatched. Its binds stay on the deferred context, and its mirrors with the open list, since the
-		 * plugin's next draws may read them. False when there is nothing to cut, a map is open or it is poisoned; the list then stays open.
+		 * @brief Ends the open list when it drew or dispatched, and keeps its binds and mirrors for the plugin's next draws. False when there is
+		 * nothing to cut, a map is open or it is poisoned; the list then stays open.
 		 */
 		bool CutDrawnList(ThreadRecord& a_record, Piece& a_out)
 		{
@@ -714,8 +714,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 		}
 
 		/**
-		 * @brief Ends the open list of a thread without frame boundaries (a worker that decodes a video), or of one that exited, for the next present
-		 * to run once. The owning thread, or the presenting thread once the owner exited.
+		 * @brief Ends the open list of a thread without frame boundaries (a worker that decodes a video), or of one that exited. The next present runs
+		 * it once. The owning thread, or the presenting thread once the owner exited.
 		 */
 		void EndOpenList(ThreadRecord& a_record)
 		{
@@ -843,37 +843,23 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 		bool OwnDynamic(ID3D11Resource* a_resource)
 		{
-			if (!a_resource || IsHandle(a_resource))
-				return false;
-			D3D11_RESOURCE_DIMENSION dimension{};
-			a_resource->GetType(&dimension);
-			if (dimension == D3D11_RESOURCE_DIMENSION_BUFFER) {
-				D3D11_BUFFER_DESC desc{};
-				static_cast<ID3D11Buffer*>(a_resource)->GetDesc(&desc);
-				return desc.Usage == D3D11_USAGE_DYNAMIC;
-			}
-			if (dimension == D3D11_RESOURCE_DIMENSION_TEXTURE2D) {
-				D3D11_TEXTURE2D_DESC desc{};
-				static_cast<ID3D11Texture2D*>(a_resource)->GetDesc(&desc);
-				return desc.Usage == D3D11_USAGE_DYNAMIC;
-			}
-			return false;
+			return a_resource && !IsHandle(a_resource) && Detail::WithDescription(a_resource, []<class Desc>(const Desc& a_desc, auto) {
+				return a_desc.Usage == D3D11_USAGE_DYNAMIC && (std::is_same_v<Desc, D3D11_BUFFER_DESC> || std::is_same_v<Desc, D3D11_TEXTURE2D_DESC>);
+			});
 		}
 
+		/** @brief The size of a map of an OwnDynamic resource. */
 		std::size_t MappedBytes(ID3D11Resource* a_resource, const D3D11_MAPPED_SUBRESOURCE* a_mapped)
 		{
-			D3D11_RESOURCE_DIMENSION dimension{};
-			a_resource->GetType(&dimension);
-			if (dimension == D3D11_RESOURCE_DIMENSION_BUFFER) {
-				D3D11_BUFFER_DESC desc{};
-				static_cast<ID3D11Buffer*>(a_resource)->GetDesc(&desc);
-				return desc.ByteWidth;
-			}
-			if (dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D || !a_mapped)
-				return 0;
-			D3D11_TEXTURE2D_DESC desc{};
-			static_cast<ID3D11Texture2D*>(a_resource)->GetDesc(&desc);
-			return std::size_t(a_mapped->RowPitch) * desc.Height;
+			std::size_t bytes = 0;
+			Detail::WithDescription(a_resource, [&]<class Desc>(const Desc& a_desc, auto) {
+				if constexpr (std::is_same_v<Desc, D3D11_BUFFER_DESC>)
+					bytes = a_desc.ByteWidth;
+				else if constexpr (std::is_same_v<Desc, D3D11_TEXTURE2D_DESC>)
+					bytes = a_mapped ? std::size_t(a_mapped->RowPitch) * a_desc.Height : 0;
+				return true;
+			});
+			return bytes;
 		}
 
 		bool EnsureComposer(Composer& a_composer)
@@ -881,8 +867,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 			if (a_composer.tried)
 				return a_composer.ps != nullptr;
 			a_composer.tried = true;
-			// The overlay holds premultiplied colour. A UI layer takes it as it is. The top overlay takes straight alpha, since CS's ImGui pass
-			// blends with SRC_ALPHA / INV_SRC_ALPHA.
+			// The overlay is premultiplied. A UI layer takes it as it is, but CS's ImGui pass blends with SRC_ALPHA / INV_SRC_ALPHA.
 			static constexpr std::string_view kSource = R"(
 Texture2D<float4> Overlay : register(t0);
 cbuffer Constants : register(b0) { uint StraightAlpha; };
@@ -931,7 +916,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	OuterCaller::OuterCaller(const void* a_caller) noexcept :
 		previous(t_outerCaller)
 	{
-		// The caller an outer CS detour named stays. A caller inside another plugin's patch of a handle slot is judged by the patch's caller.
+		// A caller inside another plugin's patch of a handle slot is judged by the patch's caller.
 		if (!previous || !IsOwnCode(a_caller))
 			t_outerCaller = Detail::ThroughPatches(a_caller);
 	}
@@ -951,12 +936,11 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		/** @brief The calling thread's record when the call is another plugin's, else null. */
 		ThreadRecord* RecordFor(const void* a_caller)
 		{
-			a_caller = JudgedCaller(a_caller);
-			if (IsGameCode(a_caller) || IsOwnCode(a_caller) || !Enabled())
+			if (!IsForeign(a_caller))
 				return nullptr;
 			auto* record = Record();
 			if (record && record->firstCaller.empty()) {
-				record->firstCaller = DescribeCaller(a_caller);
+				record->firstCaller = DescribeCaller(JudgedCaller(a_caller));
 				logger::info("[ORG] foreign draws: thread {} records {} on the engine's context into a deferred context", ::GetCurrentThreadId(), record->firstCaller);
 			}
 			return record;
@@ -993,11 +977,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		auto* record = t_record.get();
 		if (!record || !record->dispatched || !record->context)
 			return;
-		// These run at the present. A list can't end with a map open, nor run while it reads mirrors, which only the present refreshes.
+		// A list can't end with a map open, nor run while it reads mirrors, which only the present refreshes.
 		if (record->drew || !record->maps.empty() || !record->mirrors.empty() || record->onceWaiting->load(std::memory_order_acquire) != 0)
-			return;
-		auto* const side = Side();
-		if (!side)
 			return;
 		// TRUE keeps the binds, so the next calls record with the state the plugin set.
 		winrt::com_ptr<ID3D11CommandList> list;
@@ -1012,7 +993,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		record->bytes = 0;
 		if (poisoned)
 			return;
-		side->immediate->ExecuteCommandList(list.get(), TRUE);
+		Side()->immediate->ExecuteCommandList(list.get(), TRUE);
 		for (auto* written : record->writes)
 			NoteSideWrite(written);
 		record->ranCompute = true;
@@ -1030,7 +1011,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	{
 		auto* const side = Side();
 		// A mirror stands for its engine texture, which plugins can read and not write.
-		if (!side || (a_destination && (IsHandle(a_destination) || EngineMirrors::OfTexture(a_destination))))
+		if (a_destination && (IsHandle(a_destination) || EngineMirrors::OfTexture(a_destination)))
 			return;
 		EngineMirrors::MirrorPtr mirror;
 		if (a_source && IsHandle(a_source)) {
@@ -1041,10 +1022,10 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			mirror = EngineMirrors::OfTexture(a_source);
 		RunCompute();
 		auto* record = t_record.get();
-		// An overlay writes one constant buffer before each of its draws, and each draw has to keep its values when the list runs again.
+		// An overlay writes one constant buffer before each of its draws, and each draw must keep its values when the list runs again.
 		if (!a_source && record && !record->poisoned && DrawsRead(*record, a_destination) && RecordFor(a_caller)) {
 			LimitOpen(*record);
-			// Kept with the draws it is for: a piece that runs once would leave the last values to an overlay piece that runs again.
+			// Kept with its draws: a piece that runs once would leave the last values to an overlay piece that runs again.
 			if (record->once && !record->overlay && record->overlayTarget)
 				CutPiece(*record);
 			record->touched = true;
@@ -1057,7 +1038,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			recorded = true;
 			return;
 		}
-		// A poisoned list is dropped, so this work doesn't go into it. Data the plugin mapped into a_source is in the thread's list.
+		// A poisoned list is dropped, so this work doesn't go into it.
 		const bool waits = record && !record->poisoned && (record->once || record->onceWaiting->load(std::memory_order_acquire) != 0 || MapWaits(*record, a_source));
 		if (!mirror && !waits) {
 			context = side->immediate.get();
@@ -1089,49 +1070,25 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	{
 		if (!recorded || !destination || !a_data)
 			return context->UpdateSubresource(destination, a_subresource, a_box, a_data, a_rowPitch, a_depthPitch);
-		D3D11_RESOURCE_DIMENSION dimension{};
-		destination->GetType(&dimension);
 		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 		std::size_t bytes = 0;
-		switch (dimension) {
-		case D3D11_RESOURCE_DIMENSION_BUFFER:
-			{
-				D3D11_BUFFER_DESC desc{};
-				static_cast<ID3D11Buffer*>(destination)->GetDesc(&desc);
-				bytes = desc.ByteWidth;
-				break;
+		Detail::WithDescription(destination, [&]<class Desc>(const Desc& a_desc, auto) {
+			if constexpr (std::is_same_v<Desc, D3D11_BUFFER_DESC>) {
+				bytes = a_desc.ByteWidth;
+			} else {
+				format = a_desc.Format;
+				if constexpr (std::is_same_v<Desc, D3D11_TEXTURE1D_DESC>)
+					bytes = a_rowPitch;
+				else if constexpr (std::is_same_v<Desc, D3D11_TEXTURE2D_DESC>)
+					bytes = std::size_t(a_rowPitch) * (a_box ? a_box->bottom - a_box->top : a_desc.Height);
+				else
+					bytes = std::size_t(a_depthPitch) * (a_box ? a_box->back - a_box->front : a_desc.Depth);
 			}
-		case D3D11_RESOURCE_DIMENSION_TEXTURE1D:
-			{
-				D3D11_TEXTURE1D_DESC desc{};
-				static_cast<ID3D11Texture1D*>(destination)->GetDesc(&desc);
-				format = desc.Format;
-				bytes = a_rowPitch;
-				break;
-			}
-		case D3D11_RESOURCE_DIMENSION_TEXTURE2D:
-			{
-				D3D11_TEXTURE2D_DESC desc{};
-				static_cast<ID3D11Texture2D*>(destination)->GetDesc(&desc);
-				format = desc.Format;
-				bytes = std::size_t(a_rowPitch) * (a_box ? a_box->bottom - a_box->top : desc.Height);
-				break;
-			}
-		case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
-			{
-				D3D11_TEXTURE3D_DESC desc{};
-				static_cast<ID3D11Texture3D*>(destination)->GetDesc(&desc);
-				format = desc.Format;
-				bytes = std::size_t(a_depthPitch) * (a_box ? a_box->back - a_box->front : desc.Depth);
-				break;
-			}
-		default:
-			break;
-		}
+			return true;
+		});
 		if (t_record)
 			t_record->bytes += bytes;
-		// Without driver command lists, D3D11's deferred contexts add the box's offset to the data's address too (see UpdateSubresource's
-		// documentation), so it is taken off first.
+		// Without driver command lists, D3D11's deferred contexts add the box's offset to the data's address (see UpdateSubresource's docs).
 		static const bool s_offsetsData = [] {
 			D3D11_FEATURE_DATA_THREADING threading{};
 			return FAILED(Side()->device->CheckFeatureSupport(D3D11_FEATURE_THREADING, &threading, sizeof(threading))) || !threading.DriverCommandLists;
@@ -1177,7 +1134,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			if (a_depth) {
 				EngineMirrors::MirrorPtr used = IsHandle(a_depth) ? nullptr : EngineMirrors::UsedBy(a_depth);
 				if (IsHandle(a_depth))
-					depth = Side() ? EngineMirrors::DepthStencil(*Side(), a_depth, used) : nullptr;
+					depth = EngineMirrors::DepthStencil(*Side(), a_depth, used);
 				UseMirror(t_record.get(), used);
 			}
 			a_out.depth = depth;
@@ -1317,21 +1274,18 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	bool Map(const void* a_caller, ID3D11Resource* a_resource, UINT a_subresource, D3D11_MAP a_type, UINT a_flags, D3D11_MAPPED_SUBRESOURCE* a_out,
 		HRESULT& a_result)
 	{
-		a_caller = JudgedCaller(a_caller);
-		if (IsGameCode(a_caller) || IsOwnCode(a_caller) || !Enabled())
+		if (!IsForeign(a_caller))
 			return false;
-		if (a_type == D3D11_MAP_READ) {
-			auto* const side = Side();
-			return side && !IsHandle(a_resource) && Readbacks::Map(*side, a_caller, a_resource, a_subresource, a_type, a_flags, a_out, a_result);
-		}
+		if (a_type == D3D11_MAP_READ)
+			return !IsHandle(a_resource) && Readbacks::Map(*Side(), JudgedCaller(a_caller), a_resource, a_subresource, a_type, a_flags, a_out, a_result);
 		if ((a_type != D3D11_MAP_WRITE_DISCARD && a_type != D3D11_MAP_WRITE_NO_OVERWRITE) || !OwnDynamic(a_resource))
 			return false;
 		auto* record = Record();
 		if (!record)
 			return false;
 		a_result = record->context->Map(a_resource, a_subresource, a_type, a_flags, a_out);
-		// A deferred context takes a no-overwrite map only after a discard in the same list, and the plugin's may be in a list cut since. Its
-		// draws read only what it appended, so new memory serves.
+		// A deferred context takes a no-overwrite map only after a discard in the same list, which may have been cut since. The draws read only
+		// what the plugin appended, so new memory serves.
 		if (FAILED(a_result) && a_type == D3D11_MAP_WRITE_NO_OVERWRITE)
 			a_result = record->context->Map(a_resource, a_subresource, a_type = D3D11_MAP_WRITE_DISCARD, a_flags, a_out);
 		if (SUCCEEDED(a_result)) {
@@ -1346,9 +1300,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	bool Unmap(ID3D11Resource* a_resource, UINT a_subresource)
 	{
-		if (a_resource && !IsHandle(a_resource) && Enabled())
-			if (auto* const side = Side(); side && Readbacks::Unmap(*side, a_resource, a_subresource))
-				return true;
+		if (a_resource && !IsHandle(a_resource) && Enabled() && Readbacks::Unmap(*Side(), a_resource, a_subresource))
+			return true;
 		auto* record = t_record.get();
 		if (!record || record->maps.empty())
 			return false;
@@ -1430,12 +1383,10 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		if (!record || !record->context)
 			return;
 		record->framed = true;
-		// The compute goes to the GPU with the copies that read its results, as the game's present would have sent it, so the plugin's next
-		// readback finds it done.
+		// As the game's present would, so the plugin's next readback finds the compute done.
 		RunCompute();
 		if (std::exchange(record->ranCompute, false))
-			if (auto* const side = Side())
-				side->immediate->Flush();
+			Side()->immediate->Flush();
 		if (!record->maps.empty())
 			return;
 		winrt::com_ptr<ID3D11CommandList> list;
@@ -1591,8 +1542,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			std::array<NativeSlot, 3> slots;
 			int newest = -1;   // the texture shown, or none
 			int pending = -1;  // the texture the side device is writing
-			// Signalled after the work on the pending texture. An event query wouldn't do: while lists keep running, D3D11On12 points it at whatever
-			// batch is being recorded, and it never reads done.
+			// Signalled after the work on the pending texture. An event query never reads done on D3D11On12 while lists keep running.
 			winrt::com_ptr<ID3D11Fence> fence;
 			std::uint64_t fenceValue = 0;
 			std::uint64_t pendingSince = 0;  // the frame
@@ -1780,10 +1730,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			return Plain(a_view);
 		EngineMirrors::MirrorPtr used;
 		ID3D11ShaderResourceView* view = a_view;
-		if (IsHandle(a_view)) {
-			auto* side = Side();
-			view = side ? EngineMirrors::ShaderResource(*side, a_view, used) : nullptr;
-		} else
+		if (IsHandle(a_view))
+			view = EngineMirrors::ShaderResource(*Side(), a_view, used);
+		else
 			used = EngineMirrors::UsedBy(a_view);
 		UseMirror(t_record.get(), used);
 		return view;
@@ -1791,14 +1740,12 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	HRESULT CreateSideShaderResourceView(ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_desc, ID3D11ShaderResourceView** a_out)
 	{
-		auto* side = Side();
-		return side ? EngineMirrors::CreateShaderResourceView(*side, a_resource, a_desc, a_out) : E_FAIL;
+		return EngineMirrors::CreateShaderResourceView(*Side(), a_resource, a_desc, a_out);
 	}
 
 	HRESULT CreateSideDepthStencilView(ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC* a_desc, ID3D11DepthStencilView** a_out)
 	{
-		auto* side = Side();
-		return side ? EngineMirrors::CreateDepthStencilView(*side, a_resource, a_desc, a_out) : E_FAIL;
+		return EngineMirrors::CreateDepthStencilView(*Side(), a_resource, a_desc, a_out);
 	}
 
 	bool DescribeSideTexture(ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc)
@@ -1958,8 +1905,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 		}
 
 		/**
-		 * @brief Under a_ring's lock: a finished texture becomes the one shown. Returns the slot to compose a_pieces into, or -1 when they are shown
-		 * already, there is nothing to show, a texture is still being written or every other slot is still read.
+		 * @brief Under a_ring's lock: shows a finished texture. Returns the slot to compose a_pieces into, or -1 when they are shown already, there are
+		 * none, a texture is still being written or every other slot is still read.
 		 */
 		int PrepareRing(NativeRing& a_ring, const std::vector<std::uint64_t>& a_pieces)
 		{
@@ -1998,10 +1945,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			return -1;
 		}
 
-		/**
-		 * @brief Under a_ring's lock: runs a_pieces into the cleared overlay target and copies it into slot a_target. False when the ring failed and
-		 * the pieces did not run.
-		 */
+		/** @brief Under a_ring's lock: runs a_pieces into the cleared overlay and copies it into slot a_target. False when the ring failed; nothing ran. */
 		bool ComposeRing(NativeRing& a_ring, int a_target, PieceRunner& a_run, std::span<const Piece> a_pieces, std::vector<std::uint64_t>&& a_shown,
 			ID3D11RenderTargetView* a_overlayRtv, ID3D11ShaderResourceView* a_overlaySrv, UINT a_width, UINT a_height)
 		{
@@ -2172,7 +2116,7 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	void DescribeForPlugin(const void* a_caller, const ID3D11Texture2D* a_texture, D3D11_TEXTURE2D_DESC& a_desc)
 	{
-		// CS's own calls get the texture's real size, also inside a plugin's call, so an OuterCaller doesn't count here.
+		// CS's own calls get the real size, also inside a plugin's call, so an OuterCaller doesn't count here.
 		a_caller = Detail::ThroughPatches(a_caller);
 		if (IsOwnCode(a_caller) || IsGameCode(a_caller) || !Enabled())
 			return;
@@ -2200,19 +2144,26 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 			ImVec2(static_cast<float>(slot.width), static_cast<float>(slot.height)));
 	}
 
+	namespace
+	{
+		/** @brief The descriptor of the ring's slot a_matches picks, and what keeps it. */
+		template <class Matches>
+		bool ResolveSlot(NativeRing& a_ring, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner, const Matches& a_matches)
+		{
+			std::lock_guard guard(a_ring.lock);
+			for (const auto& slot : a_ring.slots)
+				if (slot.binding && a_matches(slot)) {
+					a_index = slot.binding.Index();
+					a_owner = slot.binding.Owner();
+					return true;
+				}
+			return false;
+		}
+	}
+
 	bool ResolveNativeOverlay(std::uint64_t a_texture, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner)
 	{
-		if (!a_texture)
-			return false;
-		auto& ring = Ring();
-		std::lock_guard guard(ring.lock);
-		for (const auto& slot : ring.slots)
-			if (slot.binding && SlotId(slot) == a_texture) {
-				a_index = slot.binding.Index();
-				a_owner = slot.binding.Owner();
-				return true;
-			}
-		return false;
+		return a_texture && ResolveSlot(Ring(), a_index, a_owner, [&](const NativeSlot& a_slot) { return SlotId(a_slot) == a_texture; });
 	}
 
 	winrt::com_ptr<ID3D11ShaderResourceView> UiLayerView(int a_index)
@@ -2233,18 +2184,9 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 	bool ResolveNativeUiLayer(const ID3D11ShaderResourceView* a_view, std::uint32_t& a_index, std::shared_ptr<const void>& a_owner)
 	{
-		if (!a_view)
-			return false;
-		for (auto& ring : LayerRings()) {
-			std::lock_guard guard(ring.lock);
-			for (const auto& slot : ring.slots)
-				if (slot.srv && slot.binding && slot.srv.get() == a_view) {
-					a_index = slot.binding.Index();
-					a_owner = slot.binding.Owner();
-					return true;
-				}
-		}
-		return false;
+		return a_view && std::ranges::any_of(LayerRings(), [&](NativeRing& a_ring) {
+			return ResolveSlot(a_ring, a_index, a_owner, [&](const NativeSlot& a_slot) { return a_slot.srv.get() == a_view; });
+		});
 	}
 
 	namespace

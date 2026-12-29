@@ -14,9 +14,6 @@ namespace org
 
 namespace RenderGraph::Engine::Buffers::detail
 {
-	/** @brief The D3D11 buffer (a native handle) that stands for a static buffer, and holds it. A failure is fatal. Any thread. */
-	winrt::com_ptr<ID3D11Buffer> GeometryView(const D3D11_BUFFER_DESC& a_desc, std::shared_ptr<org::RangeItem> a_item);
-
 	/** @brief The engine functions that make vertex and index buffers. Each is detoured, and its CreateBuffer calls are served on ORG. */
 	enum class Creator : std::uint8_t
 	{

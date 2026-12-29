@@ -6,14 +6,6 @@ namespace RenderGraph::Engine::Targets
 {
 	namespace
 	{
-		const UnbackedColour* FindUnbacked(std::uint32_t a_target)
-		{
-			for (const auto& entry : kUnbackedColours)
-				if (entry.target == a_target)
-					return &entry;
-			return nullptr;
-		}
-
 		GraphResources::Export ExportsOf(std::uint32_t a_bindFlags)
 		{
 			auto exports = GraphResources::Export::SRV;
@@ -87,11 +79,10 @@ namespace RenderGraph::Engine::Targets
 		GraphResources::Lifetime DepthLifetime(std::uint32_t a_index)
 		{
 			using Depth = RE::RENDER_TARGETS_DEPTHSTENCIL;
-			if (a_index == static_cast<std::uint32_t>(Depth::kPOST_ZPREPASS_COPY))
-				return GraphResources::Lifetime::Transient;
-			if (a_index == static_cast<std::uint32_t>(Depth::kMAIN_COPY))
-				return GraphResources::Lifetime::History;
-			return GraphResources::Lifetime::Persistent;
+			using GraphResources::Lifetime;
+			return a_index == Depth::kPOST_ZPREPASS_COPY ? Lifetime::Transient :
+			       a_index == Depth::kMAIN_COPY          ? Lifetime::History :
+			                                               Lifetime::Persistent;
 		}
 
 		/**
@@ -277,9 +268,9 @@ namespace RenderGraph::Engine::Targets
 					RenderGraph::Fatal("engine targets", fmt::format("{} generates mips, which the engine asks for only on {}; another plugin changed it", ColourName(i), ColourName(kSaoCameraZ)));
 				if (i != kFramebuffer && record.props.mipLevel != -1)
 					record.mode = Mode::MipView;  // checked below, once every source is sorted
-				else if (const auto* unbacked = FindUnbacked(i)) {
+				else if (const auto unbacked = std::ranges::find(kUnbackedColours, i, &UnbackedColour::target); unbacked != kUnbackedColours.end()) {
 					record.mode = Mode::Unbacked;
-					record.unbacked = unbacked;
+					record.unbacked = &*unbacked;
 				} else
 					record.mode = Mode::Backed;
 			}
@@ -306,40 +297,6 @@ namespace RenderGraph::Engine::Targets
 		{
 			if (a_slices == 0 || a_slices > kMaxDepthSlices)
 				RenderGraph::Fatal("engine targets", fmt::format("{} has {} slices; the set takes 1 to {}", DepthName(a_index), a_slices, kMaxDepthSlices));
-		}
-	}
-
-	namespace
-	{
-		void ReleaseEngineColour(RE::BSGraphics::RenderTargetData& a_data, bool a_viewsOnly)
-		{
-			ReleaseField(a_data.UAV);
-			ReleaseField(a_data.RTV);
-			ReleaseField(a_data.SRV);
-			if (a_viewsOnly)
-				return;
-			ReleaseField(a_data.SRVCopy);
-			ReleaseField(a_data.textureCopy);
-			ReleaseField(a_data.texture);
-		}
-
-		void ReleaseEngineDepth(RE::BSGraphics::DepthStencilData& a_data)
-		{
-			for (auto& view : a_data.views)
-				ReleaseField(view);
-			for (auto& view : a_data.readOnlyViews)
-				ReleaseField(view);
-			ReleaseField(a_data.depthSRV);
-			ReleaseField(a_data.stencilSRV);
-			ReleaseField(a_data.texture);
-		}
-
-		void ReleaseEngineCube(RE::BSGraphics::CubemapRenderTargetData& a_data)
-		{
-			for (auto& view : a_data.cubeSideRTV)
-				ReleaseField(view);
-			ReleaseField(a_data.SRV);
-			ReleaseField(a_data.texture);
 		}
 	}
 
@@ -372,7 +329,7 @@ namespace RenderGraph::Engine::Targets
 		auto& state = Set();
 		if (!state.colours[kMain].known)
 			RenderGraph::Fatal("engine targets", "the engine's first set did not reach the create detours (kMAIN is unknown)");
-		g_framebufferFormat.store(static_cast<std::uint32_t>(SwapChainFormat()), std::memory_order_release);
+		g_framebufferFormat.store(static_cast<std::uint32_t>(Native::DeclaredBackBufferFormat()), std::memory_order_release);
 		// The engine makes kFRAMEBUFFER from the swap chain's buffer, not through the create detour. ColourShape gives its shape.
 		if (auto& framebuffer = state.colours[kFramebuffer]; !framebuffer.known) {
 			framebuffer.props = {};
@@ -429,8 +386,9 @@ namespace RenderGraph::Engine::Targets
 		for (std::uint32_t i = 0; i < kColourSlots; ++i) {
 			auto& record = state.colours[i];
 			const auto& shape = table.colours[i];
-			if (record.mode == Mode::Backed) {
+			if (record.mode == Mode::Backed || record.mode == Mode::Unbacked)
 				record.copyFormat = static_cast<DXGI_FORMAT>(record.props.format.underlying());
+			if (record.mode == Mode::Backed) {
 				// Native made kFRAMEBUFFER's slot with the swap chain, and the present copies it.
 				std::shared_ptr<org::VersionedTexture> join;
 				if (i == kFramebuffer) {
@@ -446,7 +404,6 @@ namespace RenderGraph::Engine::Targets
 					logger::info("[ORG] {}: declared in format {}, as {} plans it (the engine asks for {})", ColourName(i), static_cast<int>(shape.format), plan->owner,
 						static_cast<int>(record.copyFormat));
 			} else if (record.mode == Mode::Unbacked) {
-				record.copyFormat = static_cast<DXGI_FORMAT>(record.props.format.underlying());
 				++unbacked;
 			}
 		}
@@ -485,72 +442,13 @@ namespace RenderGraph::Engine::Targets
 				name, Frame::Dependencies{}, [desc](const Frame::Inputs&) { return desc; },
 				GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .d3d11 = GraphResources::Export::SRV | GraphResources::Export::UAV, .versioned = true });
 			Publish(noise.main, name);
-			TakeObject(noise.texture, noise.main->D3D11(), name);
-			TakeObject(noise.srv, noise.main->SRV(), name + " SRV");
-			TakeObject(noise.uav, noise.main->UAV(), name + " UAV");
-			noise.known = true;
+			TakeVolume(kNoiseVolume);
 			++declared;
 		} else {
 			logger::warn("[ORG] engine target set: the noise volume's INI size (iVolumetricLightingNoiseTexture*:Display) is not readable; it is not declared");
 		}
 
-		// Version 0's objects, in place of the engine's first ones.
-		ForEachColour([&](std::uint32_t i) { BuildColour(i, table.colours[i]); });
-		for (std::uint32_t i = 0; i < kDepthSlots; ++i)
-			if (state.depths[i].main)
-				BuildDepth(i);
-		for (std::uint32_t i = 0; i < kCubeSlots; ++i)
-			if (state.cubes[i].main)
-				BuildCube(i);
-
-		for (std::uint32_t i = 0; i < kColourSlots; ++i) {
-			auto& record = state.colours[i];
-			if (record.mode == Mode::Unknown)
-				continue;
-			auto& data = ColourData(i);
-			const auto name = ColourName(i);
-			const auto graph = GraphOf(record.main);
-			ReleaseEngineColour(data, record.mode == Mode::MipView);
-			if (record.mode != Mode::MipView) {
-				PutObject(data.texture, record.texture, name, graph);
-				PutObject(data.textureCopy, record.textureCopy, name + " Copy", GraphOf(record.copy));
-				PutObject(data.SRVCopy, record.srvCopy, name + " Copy SRV", GraphOf(record.copy));
-			}
-			PutObject(data.RTV, record.rtv, name + " RTV", graph);
-			PutObject(data.SRV, record.srv, name + " SRV", graph);
-			PutObject(data.UAV, record.uav, name + " UAV", graph);
-		}
-		AliasWindowViews();
-		for (std::uint32_t i = 0; i < kDepthSlots; ++i) {
-			auto& record = state.depths[i];
-			if (!record.main)
-				continue;
-			auto& data = DepthData(i);
-			const auto name = DepthName(i);
-			const auto graph = GraphOf(record.main);
-			ReleaseEngineDepth(data);
-			PutObject(data.texture, record.texture, name, graph);
-			for (std::uint32_t slice = 0; slice < kMaxDepthSlices; ++slice) {
-				PutObject(data.views[slice], record.views[slice], name, graph);
-				PutObject(data.readOnlyViews[slice], record.readOnlyViews[slice], name, graph);
-			}
-			PutObject(data.depthSRV, record.depthSrv, name, graph);
-			PutObject(data.stencilSRV, record.stencilSrv, name, graph);
-		}
-		for (std::uint32_t i = 0; i < kCubeSlots; ++i) {
-			auto& record = state.cubes[i];
-			if (!record.main)
-				continue;
-			auto& data = CubeData(i);
-			const auto name = CubeName(i);
-			const auto graph = GraphOf(record.main);
-			ReleaseEngineCube(data);
-			PutObject(data.texture, record.texture, name, graph);
-			for (std::uint32_t face = 0; face < 6; ++face)
-				PutObject(data.cubeSideRTV[face], record.faces[face], name, graph);
-			PutObject(data.SRV, record.srv, name, graph);
-		}
-
+		PutObjects(table);
 		state.adopted = table;
 		state.wanted = ReadEngineSize();
 		Frame::Revision::OnVersionsAdopted([] { OnVersionsAdopted(); });
@@ -570,23 +468,7 @@ namespace RenderGraph::Engine::Targets
 		if (!Tripwire::IsHandle(static_cast<const void*>(renderer.context)) || !Tripwire::IsHandle(static_cast<const void*>(renderer.forwarder)))
 			RenderGraph::Fatal("engine targets", "the engine's device and context are not tripwire handles, so the target fields cannot hold handles");
 		auto& state = Set();
-		ForEachColour([](std::uint32_t i) { ColourHandles(i); });
-		for (std::uint32_t i = 0; i < kDepthSlots; ++i)
-			if (state.depths[i].main)
-				DepthHandles(i);
-		for (std::uint32_t i = 0; i < kCubeSlots; ++i)
-			if (state.cubes[i].main)
-				CubeHandles(i);
-		if (auto& noise = state.volumes[kNoiseVolume]; noise.known) {
-			const auto name = VolumeName(kNoiseVolume);
-			const auto graph = GraphOf(noise.main);
-			MakeHandle(noise.texture, name, graph);
-			MakeHandle(noise.srv, noise.texture.handle.get(), name + " SRV", graph);
-			MakeHandle(noise.uav, noise.texture.handle.get(), name + " UAV", graph);
-			Note(noise.texture.handle.get(), Volume(kNoiseVolume));
-			Note(noise.srv.handle.get(), Volume(kNoiseVolume, View::Srv));
-			Note(noise.uav.handle.get(), Volume(kNoiseVolume, View::Uav));
-		}
+		PutHandles();
 		// GetBuffer answers the field from now on.
 		const auto& framebuffer = state.colours[kFramebuffer];
 		if (framebuffer.mode != Mode::Backed || !framebuffer.main)

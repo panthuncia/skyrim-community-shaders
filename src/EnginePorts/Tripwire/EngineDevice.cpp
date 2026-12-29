@@ -9,36 +9,25 @@ namespace RenderGraph::Engine::Tripwire
 {
 	namespace
 	{
-		/** @brief Never released, since the engine uses them until the process ends. */
-		struct Handles
-		{
-			std::atomic<ID3D11Device*> device{ nullptr };
-			std::atomic<ID3D11DeviceContext*> context{ nullptr };
-		};
-
-		Handles& Installed()
-		{
-			static Handles handles;
-			return handles;
-		}
+		// Never released, since the engine uses them until the process ends.
+		constinit std::atomic<ID3D11Device*> g_engineDevice{ nullptr };
+		constinit std::atomic<ID3D11DeviceContext*> g_engineContext{ nullptr };
 	}
 
 	void InstallNativeDevice(ID3D11Device* a_device, ID3D11DeviceContext* a_context)
 	{
-		auto& installed = Installed();
 		KeepEngineObject(a_device);
 		KeepEngineObject(a_context);
-		installed.device.store(a_device, std::memory_order_release);
-		installed.context.store(a_context, std::memory_order_release);
+		g_engineDevice.store(a_device, std::memory_order_release);
+		g_engineContext.store(a_context, std::memory_order_release);
 		logger::info("[ORG] tripwire: the engine's device and immediate context are native handles ({} / {})", static_cast<const void*>(a_device), static_cast<const void*>(a_context));
 	}
 
-	ID3D11Device* EngineDevice() { return Installed().device.load(std::memory_order_acquire); }
+	ID3D11Device* EngineDevice() { return g_engineDevice.load(std::memory_order_acquire); }
 
 	ID3D11DeviceContext* EngineContext()
 	{
-		if (auto* context = Installed().context.load(std::memory_order_acquire))
-			return context;
-		return globals::d3d::context;
+		auto* const context = g_engineContext.load(std::memory_order_acquire);
+		return context ? context : globals::d3d::context;
 	}
 }

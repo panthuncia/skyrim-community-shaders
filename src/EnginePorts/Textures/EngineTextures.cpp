@@ -236,15 +236,17 @@ namespace RenderGraph::Engine::Textures
 																									std::make_shared<const org::TextureDescription>(graphDesc), "EngineTextures", a_info.name, RenderGraph::ImageRegistry::Kind::Made });
 		record->name = a_info.name;
 		record->dimension = a_info.dimension;
-		record->desc.Width = a_info.width;
-		record->desc.Height = a_info.height;
-		record->desc.MipLevels = a_info.MipCount();
-		record->desc.ArraySize = a_info.depthOrArraySize;
-		record->desc.Format = a_info.format;
-		record->desc.SampleDesc.Count = 1;
-		record->desc.Usage = D3D11_USAGE_DEFAULT;
-		record->desc.BindFlags = a_info.bindFlags;
-		record->desc.MiscFlags = a_info.miscFlags;
+		record->desc = {
+			.Width = a_info.width,
+			.Height = a_info.height,
+			.MipLevels = a_info.MipCount(),
+			.ArraySize = a_info.depthOrArraySize,
+			.Format = a_info.format,
+			.SampleDesc = { 1, 0 },
+			.Usage = D3D11_USAGE_DEFAULT,
+			.BindFlags = a_info.bindFlags,
+			.MiscFlags = a_info.miscFlags,
+		};
 		record->components[0] = info.image.components.r;
 		record->components[1] = info.image.components.g;
 		record->components[2] = info.image.components.b;
@@ -272,21 +274,19 @@ namespace RenderGraph::Engine::Textures
 			return fail(g_loggedView, "the D3D11 texture did not take private data");
 		}
 
-		winrt::com_ptr<ID3D11Resource> textureHandle;
-		winrt::com_ptr<ID3D11ShaderResourceView> viewHandle;
 		Tripwire::Options options;
 		options.name = a_info.name;
 		options.graph = record->graph;
 		options.owner = record;
 		if (a_info.Is3D()) {
-			D3D11_TEXTURE3D_DESC desc3D{ a_info.width, a_info.height, a_info.depthOrArraySize, a_info.MipCount(), a_info.format, D3D11_USAGE_DEFAULT,
+			const D3D11_TEXTURE3D_DESC desc3D{ a_info.width, a_info.height, a_info.depthOrArraySize, a_info.MipCount(), a_info.format, D3D11_USAGE_DEFAULT,
 				a_info.bindFlags, 0, a_info.miscFlags };
-			textureHandle.copy_from(Tripwire::CreateTexture3D(desc3D, options, texture.as<ID3D11Texture3D>().get()).get());
+			a_out.texture = Tripwire::CreateTexture3D(desc3D, options, texture.as<ID3D11Texture3D>().get());
 		} else {
-			textureHandle.copy_from(Tripwire::CreateTexture2D(record->desc, options, texture.as<ID3D11Texture2D>().get()).get());
+			a_out.texture = Tripwire::CreateTexture2D(record->desc, options, texture.as<ID3D11Texture2D>().get());
 		}
 		options.name = a_info.name + " SRV";
-		viewHandle = Tripwire::CreateShaderResourceView(textureHandle.get(), a_info.srv, options, view.get());
+		a_out.view = Tripwire::CreateShaderResourceView(a_out.texture.get(), a_info.srv, options, view.get());
 		g_handles.fetch_add(1, std::memory_order_relaxed);
 
 		{
@@ -297,13 +297,6 @@ namespace RenderGraph::Engine::Textures
 		if (RenderGraph::UndeclaredAccess::On() && a_info.initialData && a_info.initialData->pSysMem && a_info.bindFlags == D3D11_BIND_SHADER_RESOURCE)
 			RenderGraph::UndeclaredAccess::NoteImmutable(record->graph);
 		g_created.fetch_add(1, std::memory_order_relaxed);
-		if (viewHandle) {
-			a_out.texture = std::move(textureHandle);
-			a_out.view = std::move(viewHandle);
-		} else {
-			a_out.texture = std::move(texture);
-			a_out.view = std::move(view);
-		}
 		return true;
 	}
 

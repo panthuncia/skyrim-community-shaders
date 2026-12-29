@@ -727,51 +727,41 @@ namespace RenderGraph::Engine::Tripwire
 		name = std::move(a_name);
 	}
 
-	namespace
-	{
-		template <class D>
-		void RecordSite(const HandleCore& a_core, std::uint16_t a_slot, const char* a_method, void* a_caller, bool a_forwarded, D&& a_detail)
-		{
-			auto& sites = GetSites();
-			// Nothing is behind the native handles, so what fails there is a call some plugin needed.
-			if (!a_forwarded && !sites.selfTest && (NativeServicesInstalled() || a_core.kind == Kind::DeviceContext) && !IsGameCode(a_caller))
-				PluginGaps::Note(a_caller, InterfaceName(a_core.kind), a_method, "not supported, so it fails or returns null", a_detail());
-			const SiteKey key{ a_caller, a_slot, a_core.kind };
-			{
-				std::lock_guard guard(sites.lock);
-				if (const auto known = sites.sites.find(key); known != sites.sites.end()) {
-					++sites.calls;
-					++known->second.calls;
-					return;
-				}
-			}
-			// Naming a module takes the loader's lock, and a DLL's entry point may call a handle, so it is done outside this one.
-			const std::string where = DescribeCaller(a_caller);
-			{
-				std::lock_guard guard(sites.lock);
-				++sites.calls;
-				auto [entry, added] = sites.sites.try_emplace(key);
-				++entry->second.calls;
-				if (!added)
-					return;
-				entry->second.method = a_method;
-				entry->second.forwarded = a_forwarded;
-				entry->second.where = where;
-			}
-			const std::string detail = a_detail();
-			const auto message = fmt::format("[ORG] tripwire: {}::{}{} from {}, {} (handle \"{}\"){}", InterfaceName(a_core.kind), a_method,
-				detail.empty() ? std::string() : fmt::format("({})", detail), where, a_forwarded ? "forwarded" : "failed",
-				a_core.Name(), sites.selfTest ? " [self-test]" : "");
-			if (sites.selfTest)
-				logger::info("{}", message);
-			else
-				logger::warn("{}", message);
-		}
-	}
-
 	void HandleCore::Record(std::uint16_t a_slot, const char* a_method, void* a_caller, bool a_forwarded, std::string_view a_detail) const
 	{
-		RecordSite(*this, a_slot, a_method, a_caller, a_forwarded, [&] { return std::string(a_detail); });
+		auto& sites = GetSites();
+		// Nothing is behind the native handles, so what fails there is a call some plugin needed.
+		if (!a_forwarded && !sites.selfTest && (NativeServicesInstalled() || kind == Kind::DeviceContext) && !IsGameCode(a_caller))
+			PluginGaps::Note(a_caller, InterfaceName(kind), a_method, "not supported, so it fails or returns null", a_detail);
+		const SiteKey key{ a_caller, a_slot, kind };
+		{
+			std::lock_guard guard(sites.lock);
+			if (const auto known = sites.sites.find(key); known != sites.sites.end()) {
+				++sites.calls;
+				++known->second.calls;
+				return;
+			}
+		}
+		// Naming a module takes the loader's lock, and a DLL's entry point may call a handle, so it is done outside this one.
+		const std::string where = DescribeCaller(a_caller);
+		{
+			std::lock_guard guard(sites.lock);
+			++sites.calls;
+			auto [entry, added] = sites.sites.try_emplace(key);
+			++entry->second.calls;
+			if (!added)
+				return;
+			entry->second.method = a_method;
+			entry->second.forwarded = a_forwarded;
+			entry->second.where = where;
+		}
+		const auto message = fmt::format("[ORG] tripwire: {}::{}{} from {}, {} (handle \"{}\"){}", InterfaceName(kind), a_method,
+			a_detail.empty() ? std::string() : fmt::format("({})", a_detail), where, a_forwarded ? "forwarded" : "failed",
+			Name(), sites.selfTest ? " [self-test]" : "");
+		if (sites.selfTest)
+			logger::info("{}", message);
+		else
+			logger::warn("{}", message);
 	}
 
 	InputLayoutHandle::InputLayoutHandle(std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements) :
@@ -1193,12 +1183,21 @@ namespace RenderGraph::Engine::Tripwire
 	namespace
 	{
 		/** @brief A view over an unbacked resource with nothing of its own to forward to is unbacked too. */
-		template <class I>
-		winrt::com_ptr<I> MarkUnbackedView(winrt::com_ptr<I> a_view, ID3D11Resource* a_resource, const void* a_wrap)
+		template <class HandleT, class Desc, class I>
+		winrt::com_ptr<I> MakeView(ID3D11Resource* a_resource, const Desc& a_desc, Options&& a_options, I* a_wrap)
 		{
-			if (a_view && !a_wrap && a_resource && IsUnbacked(a_resource))
-				Detail::CoreOf(a_view.get())->unbacked.store(true, std::memory_order_release);
-			return a_view;
+			auto view = HandleT::Make(std::move(a_options), a_wrap, a_resource, a_desc);
+			if (view && !a_wrap && a_resource && IsUnbacked(a_resource))
+				Detail::CoreOf(view.get())->unbacked.store(true, std::memory_order_release);
+			return view;
+		}
+
+		template <class HandleT, class Desc>
+		auto MakeUnbacked(const Desc& a_desc, Options&& a_options)
+		{
+			auto handle = HandleT::Make(std::move(a_options), nullptr, a_desc);
+			Detail::CoreOf(handle.get())->unbacked.store(true, std::memory_order_release);
+			return handle;
 		}
 	}
 
@@ -1221,35 +1220,26 @@ namespace RenderGraph::Engine::Tripwire
 	winrt::com_ptr<ID3D11ShaderResourceView> CreateShaderResourceView(ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_desc, Options a_options,
 		ID3D11ShaderResourceView* a_wrap)
 	{
-		return MarkUnbackedView(ShaderResourceViewHandle::Make(std::move(a_options), a_wrap, a_resource, a_desc), a_resource, a_wrap);
+		return MakeView<ShaderResourceViewHandle>(a_resource, a_desc, std::move(a_options), a_wrap);
 	}
 	winrt::com_ptr<ID3D11RenderTargetView> CreateRenderTargetView(ID3D11Resource* a_resource, const D3D11_RENDER_TARGET_VIEW_DESC& a_desc, Options a_options,
 		ID3D11RenderTargetView* a_wrap)
 	{
-		return MarkUnbackedView(RenderTargetViewHandle::Make(std::move(a_options), a_wrap, a_resource, a_desc), a_resource, a_wrap);
+		return MakeView<RenderTargetViewHandle>(a_resource, a_desc, std::move(a_options), a_wrap);
 	}
 	winrt::com_ptr<ID3D11DepthStencilView> CreateDepthStencilView(ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC& a_desc, Options a_options,
 		ID3D11DepthStencilView* a_wrap)
 	{
-		return MarkUnbackedView(DepthStencilViewHandle::Make(std::move(a_options), a_wrap, a_resource, a_desc), a_resource, a_wrap);
+		return MakeView<DepthStencilViewHandle>(a_resource, a_desc, std::move(a_options), a_wrap);
 	}
 	winrt::com_ptr<ID3D11UnorderedAccessView> CreateUnorderedAccessView(ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc, Options a_options,
 		ID3D11UnorderedAccessView* a_wrap)
 	{
-		return MarkUnbackedView(UnorderedAccessViewHandle::Make(std::move(a_options), a_wrap, a_resource, a_desc), a_resource, a_wrap);
+		return MakeView<UnorderedAccessViewHandle>(a_resource, a_desc, std::move(a_options), a_wrap);
 	}
-	winrt::com_ptr<ID3D11VertexShader> CreateVertexShader(Options a_options)
-	{
-		return VertexShaderHandle::Make(std::move(a_options), nullptr);
-	}
-	winrt::com_ptr<ID3D11PixelShader> CreatePixelShader(Options a_options)
-	{
-		return PixelShaderHandle::Make(std::move(a_options), nullptr);
-	}
-	winrt::com_ptr<ID3D11ComputeShader> CreateComputeShader(Options a_options)
-	{
-		return ComputeShaderHandle::Make(std::move(a_options), nullptr);
-	}
+	winrt::com_ptr<ID3D11VertexShader> CreateVertexShader(Options a_options) { return VertexShaderHandle::Make(std::move(a_options), nullptr); }
+	winrt::com_ptr<ID3D11PixelShader> CreatePixelShader(Options a_options) { return PixelShaderHandle::Make(std::move(a_options), nullptr); }
+	winrt::com_ptr<ID3D11ComputeShader> CreateComputeShader(Options a_options) { return ComputeShaderHandle::Make(std::move(a_options), nullptr); }
 	winrt::com_ptr<ID3D11InputLayout> CreateInputLayout(std::span<const D3D11_INPUT_ELEMENT_DESC> a_elements, Options a_options)
 	{
 		return InputLayoutHandle::Make(std::move(a_options), nullptr, a_elements);
@@ -1274,28 +1264,19 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		return QueryHandle::Make(std::move(a_options), nullptr, a_desc);
 	}
-	winrt::com_ptr<ID3D11DeviceContext> CreateDeviceContext(Options a_options)
-	{
-		return DeviceContextHandle::Make(std::move(a_options), nullptr);
-	}
+	winrt::com_ptr<ID3D11DeviceContext> CreateDeviceContext(Options a_options) { return DeviceContextHandle::Make(std::move(a_options), nullptr); }
 	winrt::com_ptr<ID3D11Device> CreateDevice(Options a_options) { return DeviceHandle::Make(std::move(a_options), nullptr); }
 	winrt::com_ptr<IDXGISwapChain> CreateSwapChain(const DXGI_SWAP_CHAIN_DESC& a_desc, Options a_options)
 	{
 		return SwapChainHandle::Make(std::move(a_options), nullptr, a_desc);
 	}
-
 	winrt::com_ptr<ID3D11Texture2D> CreateUnbackedTexture2D(const D3D11_TEXTURE2D_DESC& a_desc, Options a_options)
 	{
-		auto handle = Texture2DHandle::Make(std::move(a_options), nullptr, a_desc);
-		Detail::CoreOf(handle.get())->unbacked.store(true, std::memory_order_release);
-		return handle;
+		return MakeUnbacked<Texture2DHandle>(a_desc, std::move(a_options));
 	}
-
 	winrt::com_ptr<ID3D11Texture3D> CreateUnbackedTexture3D(const D3D11_TEXTURE3D_DESC& a_desc, Options a_options)
 	{
-		auto handle = Texture3DHandle::Make(std::move(a_options), nullptr, a_desc);
-		Detail::CoreOf(handle.get())->unbacked.store(true, std::memory_order_release);
-		return handle;
+		return MakeUnbacked<Texture3DHandle>(a_desc, std::move(a_options));
 	}
 
 	bool IsUnbacked(const void* a_object)
@@ -1307,12 +1288,7 @@ namespace RenderGraph::Engine::Tripwire
 	namespace
 	{
 		/** @brief The self-test is let through. */
-		bool AtAdoptionPoint()
-		{
-			if (GetSites().selfTest.load(std::memory_order_relaxed))
-				return true;
-			return Frame::Boundary::InAdoptionPoint();
-		}
+		bool AtAdoptionPoint() { return GetSites().selfTest.load(std::memory_order_relaxed) || Frame::Boundary::InAdoptionPoint(); }
 
 		template <class HandleT, class Interface, class Desc>
 		void RetargetAs(Interface* a_handle, Target<Desc>&& a_target)

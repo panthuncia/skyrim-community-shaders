@@ -52,7 +52,6 @@ public:
 	/** @brief Tells the engine targets which formats CS gives them, once at hook install, before the render graph makes them. */
 	static void PlanTargets();
 
-	/** @brief Runs feature reflection prepasses. */
 	void ReflectionsPrepasses();
 
 	/** @brief The reflection prepasses and the IsReflections bit. DCLF's faces read the prepasses once a frame, so a_prepasses is false after the first. */
@@ -74,7 +73,6 @@ public:
 	/** @brief Runs the deferred composite and the post-deferred feature passes. */
 	void DeferredPasses();
 
-	/** @brief Ends deferred rendering: DeferredPasses, then the forward blend states. */
 	void EndDeferred();
 
 	/** @brief Runs feature prepasses between StartDeferred and geometry rendering. */
@@ -164,7 +162,6 @@ public:
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Installs all deferred rendering hooks into the game's call sites. */
 		static void Install()
 		{
 			stl::write_thunk_call<Main_RenderShadowMaps>(REL::RelocationID(35560, 36559).address() + Util::VersionedRelocation::Select(0x2EC, 0x2EC, 0x30A));

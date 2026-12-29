@@ -1,8 +1,7 @@
 #pragma once
 
-// The D3D11 device for other plugins (ForeignDraws), one implementation per native backend. Each makes the device, the overlay ring's
-// textures (the side device writes them, native reads them) and the engine mirrors (native copies an engine texture into one, the side
-// device reads it). ForeignDraws does the rest the same way for both.
+// The D3D11 device for other plugins, one implementation per native backend. It makes the device, the overlay ring's textures (the side device
+// writes, native reads) and the engine mirrors (native writes, the side device reads).
 
 #include <d3d10.h>
 #include <d3d11.h>
@@ -23,7 +22,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 		rhi::ResourcePtr image;
 		// Common (Vulkan's GENERAL, D3D12's common state) or CopyDest.
 		rhi::ResourceLayout rest = rhi::ResourceLayout::Common;
-		// Whether what the side device does to it when making it is on the queue. Native writes it only after that.
+		// Whether its initial clear is on the queue. Native writes it only after that.
 		std::atomic<bool> made{ true };
 	};
 
@@ -40,9 +39,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 		virtual std::shared_ptr<RingTexture> MakeRingTexture(const char* a_name, UINT a_width, UINT a_height) = 0;
 
 		/**
-		 * @brief An engine mirror at the size and format of a_source, the native image the engine texture is copied from, with a_desc's kind of
-		 * binding. The format must match exactly, as the copy reinterprets nothing. a_sizeOfDesc takes the size from a_desc, for an engine
-		 * texture whose image is one texel until its memory is wanted. Holds zeros at first. Null when it cannot be made (logged).
+		 * @brief An engine mirror for a_source, the engine texture's native image, with a_desc's kind of binding. The formats must match exactly.
+		 * a_sizeOfDesc takes the size from a_desc, for an image that is one texel until its memory is wanted. Holds zeros at first. Null on
+		 * failure (logged).
 		 */
 		virtual std::shared_ptr<RingTexture> MakeMirror(const char* a_name, const D3D11_TEXTURE2D_DESC& a_desc, rhi::Resource a_source, bool a_sizeOfDesc) = 0;
 
@@ -55,8 +54,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 	};
 
 	/**
-	 * @brief The side immediate context's own lock (ID3D10Multithread). A plugin may hold it around its calls, and those take CS's locks. So
-	 * code that uses the immediate context, or the device where that may use it, under a lock of CS's takes this first.
+	 * @brief The side immediate context's own lock (ID3D10Multithread). A plugin may hold it around calls that take CS's locks. So under a lock of
+	 * CS's, take this one first to use the immediate context, or the device where that may use it.
 	 */
 	class ContextLock
 	{

@@ -12,35 +12,33 @@ namespace RenderGraph::Engine::Targets
 			return DxgiFormats::DepthFormatsOf(a_props.stencil ? DXGI_FORMAT_R24G8_TYPELESS : a_props.use16BitsDepth ? DXGI_FORMAT_R16_TYPELESS :
 																													   DXGI_FORMAT_R32_TYPELESS);
 		}
-		/** @brief Without sRGB. */
-		DXGI_FORMAT SwapChainFormat() { return Native::DeclaredBackBufferFormat(); }
 
 		D3D11_TEXTURE2D_DESC Desc2D(const Shape& a_shape)
 		{
-			D3D11_TEXTURE2D_DESC desc{};
-			desc.Width = a_shape.width;
-			desc.Height = a_shape.height;
-			desc.MipLevels = a_shape.mips;
-			desc.ArraySize = a_shape.depthOrSlices;
-			desc.Format = a_shape.format;
-			desc.SampleDesc = { 1, 0 };
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = a_shape.bindFlags;
-			desc.MiscFlags = a_shape.cube ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0u;
-			return desc;
+			return {
+				.Width = a_shape.width,
+				.Height = a_shape.height,
+				.MipLevels = a_shape.mips,
+				.ArraySize = a_shape.depthOrSlices,
+				.Format = a_shape.format,
+				.SampleDesc = { 1, 0 },
+				.Usage = D3D11_USAGE_DEFAULT,
+				.BindFlags = a_shape.bindFlags,
+				.MiscFlags = a_shape.cube ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0u,
+			};
 		}
 
 		D3D11_TEXTURE3D_DESC Desc3D(const Shape& a_shape)
 		{
-			D3D11_TEXTURE3D_DESC desc{};
-			desc.Width = a_shape.width;
-			desc.Height = a_shape.height;
-			desc.Depth = a_shape.depthOrSlices;
-			desc.MipLevels = a_shape.mips;
-			desc.Format = a_shape.format;
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = a_shape.bindFlags;
-			return desc;
+			return {
+				.Width = a_shape.width,
+				.Height = a_shape.height,
+				.Depth = a_shape.depthOrSlices,
+				.MipLevels = a_shape.mips,
+				.Format = a_shape.format,
+				.Usage = D3D11_USAGE_DEFAULT,
+				.BindFlags = a_shape.bindFlags,
+			};
 		}
 
 		Shape CopyShape(const Shape& a_colour, DXGI_FORMAT a_copyFormat)
@@ -147,16 +145,6 @@ namespace RenderGraph::Engine::Targets
 			return state ? EngineSize{ state->screenWidth, state->screenHeight, { state->frameBufferViewport[0], state->frameBufferViewport[1] } } : EngineSize{};
 		}
 
-		void WriteEngineSize(const EngineSize& a_size)
-		{
-			if (auto* state = CS_ENGINE_READ(GraphicsState, Other, RE::BSGraphics::State::GetSingleton())) {
-				state->screenWidth = a_size.width;
-				state->screenHeight = a_size.height;
-				state->frameBufferViewport[0] = a_size.viewport[0];
-				state->frameBufferViewport[1] = a_size.viewport[1];
-			}
-		}
-
 		/**
 		 * @brief Game thread: the engine's screen size after a resize, and the menu cursor's bounds with it, which the engine sets only at startup and when
 		 * the map opens or closes. As MapMenu does, the bounds become the screen. The position and speed scale with them.
@@ -164,7 +152,12 @@ namespace RenderGraph::Engine::Targets
 		void WriteGameScreenSize(const EngineSize& a_size)
 		{
 			GameThread::ExpectWritable("the engine's screen size after a resize");
-			WriteEngineSize(a_size);
+			if (auto* state = CS_ENGINE_READ(GraphicsState, Other, RE::BSGraphics::State::GetSingleton())) {
+				state->screenWidth = a_size.width;
+				state->screenHeight = a_size.height;
+				state->frameBufferViewport[0] = a_size.viewport[0];
+				state->frameBufferViewport[1] = a_size.viewport[1];
+			}
 			auto* cursor = RE::MenuCursor::GetSingleton();
 			if (!cursor || !a_size.width || !a_size.height)
 				return;
@@ -199,28 +192,28 @@ namespace RenderGraph::Engine::Targets
 			if (const auto& shape = a_table.cubes[RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS]; shape.width)
 				Vars::Set(Vars::ReflectionCubemap(), { shape.width }, kWriter);
 		}
+	}
 
-		/** @brief From the engine's fields, for the first set, before the graph. */
-		void RaiseFromFields()
-		{
-			namespace Vars = Frame::Vars;
-			Vars::Set(Vars::DisplaySize(), ScreenSize(), kWriter);
-			auto* renderer = Renderer();
-			if (!renderer)
-				return;
-			D3D11_TEXTURE2D_DESC desc{};
-			const auto raiseShadow = [&](std::uint32_t a_target, const auto& a_variable) {
-				if (auto* texture = REX::W32::AsReal(DepthData(a_target).texture)) {
-					texture->GetDesc(&desc);
-					Vars::Set(a_variable, { { desc.Width, desc.Height }, static_cast<std::uint32_t>(desc.Format), desc.ArraySize }, kWriter);
-				}
-			};
-			raiseShadow(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS, Vars::EngineShadowMap());
-			raiseShadow(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM, Vars::ShadowCascades());
-			if (auto* cube = REX::W32::AsReal(CubeData(static_cast<std::uint32_t>(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)).texture)) {
-				cube->GetDesc(&desc);
-				Vars::Set(Vars::ReflectionCubemap(), { desc.Width }, kWriter);
+	// From the engine's fields, since the set is not declared yet.
+	void OnEngineSet()
+	{
+		namespace Vars = Frame::Vars;
+		Vars::Set(Vars::DisplaySize(), ScreenSize(), kWriter);
+		auto* renderer = Renderer();
+		if (!renderer)
+			return;
+		D3D11_TEXTURE2D_DESC desc{};
+		const auto raiseShadow = [&](std::uint32_t a_target, const auto& a_variable) {
+			if (auto* texture = REX::W32::AsReal(DepthData(a_target).texture)) {
+				texture->GetDesc(&desc);
+				Vars::Set(a_variable, { { desc.Width, desc.Height }, static_cast<std::uint32_t>(desc.Format), desc.ArraySize }, kWriter);
 			}
+		};
+		raiseShadow(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS, Vars::EngineShadowMap());
+		raiseShadow(RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM, Vars::ShadowCascades());
+		if (auto* cube = REX::W32::AsReal(CubeData(static_cast<std::uint32_t>(RE::RENDER_TARGETS_CUBEMAP::kREFLECTIONS)).texture)) {
+			cube->GetDesc(&desc);
+			Vars::Set(Vars::ReflectionCubemap(), { desc.Width }, kWriter);
 		}
 	}
 }

@@ -40,9 +40,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 		}
 
 		/**
-		 * @brief D3D11On12 on native's own device and graphics queue. Ring textures are made with simultaneous access, so they stay in the
-		 * common state for both APIs. D3D11On12 submits whenever it flushes, from any thread, which D3D12 queues allow, and its work is only
-		 * ever ordered before native's later submissions.
+		 * @brief D3D11On12 on native's own device and graphics queue. Ring textures have simultaneous access, so they stay in the common state. It may
+		 * submit from any thread, which D3D12 queues allow.
 		 */
 		class D3D12Backend final : public Backend
 		{
@@ -53,8 +52,7 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 			/** @brief Makes a texture that rests in a_rest, wraps it for D3D11On12 and imports it. Null on failure (logged). */
 			std::shared_ptr<RingTexture> MakeTexture(const char* a_name, const D3D12_RESOURCE_DESC& a_desc, const D3D11_RESOURCE_FLAGS& a_flags, D3D12_RESOURCE_STATES a_rest)
 			{
-				D3D12_HEAP_PROPERTIES heap{};
-				heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+				const D3D12_HEAP_PROPERTIES heap{ .Type = D3D12_HEAP_TYPE_DEFAULT };
 				auto made = std::make_shared<D3D12RingTexture>();
 				if (const HRESULT result = d3d12->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &a_desc, a_rest, nullptr, IID_PPV_ARGS(made->resource.put()));
 					FAILED(result)) {
@@ -87,17 +85,12 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 				desc.MipLevels = 1;
 				desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 				desc.SampleDesc.Count = 1;
-				desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 				desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
-				D3D11_RESOURCE_FLAGS flags{};
-				flags.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+				const D3D11_RESOURCE_FLAGS flags{ .BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE };
 				return MakeTexture(a_name, desc, flags, D3D12_RESOURCE_STATE_COMMON);
 			}
 
-			/**
-			 * A mirror has the engine texture's own description, so the copy is between like resources. It rests in the copy destination state,
-			 * which native copies into. Depth cannot have simultaneous access, so it is acquired around the side device's use.
-			 */
+			/** Has the engine texture's own description, so the copy is between like resources. Depth cannot have simultaneous access. */
 			std::shared_ptr<RingTexture> MakeMirror(const char* a_name, const D3D11_TEXTURE2D_DESC& a_desc, rhi::Resource a_source, bool a_sizeOfDesc) override
 			{
 				rhi::D3D12ResourceInfo info{};
@@ -143,9 +136,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 			}
 
 			/**
-			 * @brief A copy of a few bytes. Once the process has made a resource in a GPU upload heap, D3D11On12 takes back the memory of
-			 * discarded maps only when it submits commands. A hidden ImGui menu maps its buffers every frame and draws nothing, so
-			 * without this each frame's maps would stay allocated until memory runs out.
+			 * @brief A copy of a few bytes. Once the process has a resource in a GPU upload heap, D3D11On12 frees discarded maps only when it submits
+			 * commands. A hidden ImGui menu maps its buffers every frame and draws nothing, so memory would run out.
 			 */
 			void EnsureWork() override { immediate->CopyResource(workTo.get(), workFrom.get()); }
 

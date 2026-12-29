@@ -1,12 +1,9 @@
 #pragma once
 
-// Staging resources another plugin copies into from its recorded lists (ForeignDraws). The copy runs at a later present, so a map that
-// waited for it could wait for a present that waits for the plugin, or that never comes (a load, a minimised window). So reads never
-// wait. When a list with such a copy ran, the staging resource is copied into one of three of CS's own, and a read maps the newest of
-// those the GPU has finished.
-//
-// A read with D3D11_MAP_FLAG_DO_NOT_WAIT gets DXGI_ERROR_WAS_STILL_DRAWING until the newest recorded copy is there. Without it, the
-// read gets the last finished contents, which are zeros before the first copy (PluginGaps names it).
+// Staging resources another plugin copies into from its recorded lists. The copy runs at a later present, which may wait for the plugin or never
+// come, so a read never waits for it. Once the list ran, the resource is copied into one of three of CS's own, and a read maps the newest
+// that the GPU has finished: zeros before the first. With D3D11_MAP_FLAG_DO_NOT_WAIT it gets DXGI_ERROR_WAS_STILL_DRAWING until the newest
+// recorded copy is there.
 
 #include <d3d11.h>
 #include <winrt/base.h>
@@ -41,8 +38,8 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 	void Done(std::span<const Write> a_writes);
 
 	/**
-	 * @brief The present, after the lists ran: copies the staging resources they wrote into CS's own, and lets go of those only CS still
-	 * holds. Returns whether it recorded work on the side immediate context, which the caller flushes.
+	 * @brief At the present, after the lists ran: copies the staging resources they wrote and drops those only CS still holds. True when it
+	 * recorded work on the side immediate context, which the caller flushes.
 	 */
 	bool Collect(SideDevice::Backend& a_side);
 

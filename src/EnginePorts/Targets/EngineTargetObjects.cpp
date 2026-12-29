@@ -4,36 +4,54 @@
 
 namespace RenderGraph::Engine::Targets
 {
-	namespace detail
+	namespace
 	{
-		static ID3D11Device* Device()
+		HRESULT DeviceView(ID3D11Device* a_device, ID3D11Resource* a_resource, const D3D11_RENDER_TARGET_VIEW_DESC& a_desc, ID3D11RenderTargetView** a_out)
 		{
+			return a_device->CreateRenderTargetView(a_resource, &a_desc, a_out);
+		}
+		HRESULT DeviceView(ID3D11Device* a_device, ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_desc, ID3D11ShaderResourceView** a_out)
+		{
+			return a_device->CreateShaderResourceView(a_resource, &a_desc, a_out);
+		}
+		HRESULT DeviceView(ID3D11Device* a_device, ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc, ID3D11UnorderedAccessView** a_out)
+		{
+			return a_device->CreateUnorderedAccessView(a_resource, &a_desc, a_out);
+		}
+		HRESULT DeviceView(ID3D11Device* a_device, ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC& a_desc, ID3D11DepthStencilView** a_out)
+		{
+			return a_device->CreateDepthStencilView(a_resource, &a_desc, a_out);
+		}
+
+		/** @brief A view of a_resource, or none when that is null (an unbacked target). Fatal when it can't be made. */
+		template <class T, class D>
+		void MakeView(FieldObject<T, D>& a_field, ID3D11Resource* a_resource, const D& a_desc, const std::string& a_name)
+		{
+			a_field.used = true;
+			a_field.desc = a_desc;
+			a_field.object = nullptr;
+			if (!a_resource)
+				return;
 			auto* device = globals::d3d::device;
 			if (!device)
 				RenderGraph::Fatal("engine targets", "there is no D3D11 device to make the targets' views on");
-			return device;
+			if (FAILED(DeviceView(device, a_resource, a_desc, a_field.object.put())) || !a_field.object)
+				RenderGraph::Fatal("engine targets", fmt::format("{} could not be made", a_name));
+			Util::SetResourceName(a_field.object.get(), "%s", a_name.c_str());
 		}
 
-		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_RENDER_TARGET_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11RenderTargetView>& a_out)
+		/** @brief A declared twin's own object for the field. */
+		template <class T, class D>
+		void TakeObject(FieldObject<T, D>& a_field, T* a_object, const std::string& a_name)
 		{
-			return Device()->CreateRenderTargetView(a_resource, &a_desc, a_out.put());
+			if (!a_object)
+				RenderGraph::Fatal("engine targets", fmt::format("{} has no D3D11 export", a_name));
+			a_field.used = true;
+			a_field.object = nullptr;
+			a_field.object.copy_from(a_object);
+			a_object->GetDesc(&a_field.desc);
 		}
-		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11ShaderResourceView>& a_out)
-		{
-			return Device()->CreateShaderResourceView(a_resource, &a_desc, a_out.put());
-		}
-		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11UnorderedAccessView>& a_out)
-		{
-			return Device()->CreateUnorderedAccessView(a_resource, &a_desc, a_out.put());
-		}
-		HRESULT DeviceView(ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC& a_desc, winrt::com_ptr<ID3D11DepthStencilView>& a_out)
-		{
-			return Device()->CreateDepthStencilView(a_resource, &a_desc, a_out.put());
-		}
-	}
 
-	namespace
-	{
 		D3D11_RENDER_TARGET_VIEW_DESC RtvDesc(DXGI_FORMAT a_format, UINT a_mip = 0)
 		{
 			D3D11_RENDER_TARGET_VIEW_DESC desc{};
@@ -70,10 +88,7 @@ namespace RenderGraph::Engine::Targets
 			a_field.desc = a_desc;
 			a_field.object = nullptr;
 		}
-	}
 
-	namespace detail
-	{
 		void BuildColour(std::uint32_t a_index, const Shape& a_shape)
 		{
 			auto& state = Set();
@@ -181,196 +196,180 @@ namespace RenderGraph::Engine::Targets
 			}
 		}
 
-		Tripwire::Options HandleOptions(std::string a_name, std::shared_ptr<org::Resource> a_graph)
+		/** @brief What a field's handle is made with. */
+		struct FieldUse
 		{
+			std::string target;
+			std::string view;         // empty for a texture
+			ID3D11Resource* texture;  // what a view's handle answers GetResource with
+			std::shared_ptr<org::Resource> graph;
+			TargetRef ref{};
+		};
+
+		/** @brief Does nothing for a field its target does not have. */
+		template <class T, class D>
+		void MakeHandle(FieldObject<T, D>& a_object, const FieldUse& a_use)
+		{
+			if (!a_object.used || a_object.handle)
+				return;
 			Tripwire::Options options;
-			options.name = std::move(a_name);
-			options.graph = std::move(a_graph);
-			return options;
+			options.name = a_use.view.empty() ? a_use.target : a_use.target + " " + a_use.view;
+			options.graph = a_use.graph;
+			const auto& desc = a_object.desc;
+			auto* const object = a_object.object.get();
+			if constexpr (std::is_same_v<T, ID3D11Texture2D>)
+				a_object.handle = object ? Tripwire::CreateTexture2D(desc, options, object) : Tripwire::CreateUnbackedTexture2D(desc, options);
+			else if constexpr (std::is_same_v<T, ID3D11Texture3D>)
+				a_object.handle = object ? Tripwire::CreateTexture3D(desc, options, object) : Tripwire::CreateUnbackedTexture3D(desc, options);
+			else if constexpr (std::is_same_v<T, ID3D11RenderTargetView>)
+				a_object.handle = Tripwire::CreateRenderTargetView(a_use.texture, desc, options, object);
+			else if constexpr (std::is_same_v<T, ID3D11ShaderResourceView>)
+				a_object.handle = Tripwire::CreateShaderResourceView(a_use.texture, desc, options, object);
+			else if constexpr (std::is_same_v<T, ID3D11UnorderedAccessView>)
+				a_object.handle = Tripwire::CreateUnorderedAccessView(a_use.texture, desc, options, object);
+			else
+				a_object.handle = Tripwire::CreateDepthStencilView(a_use.texture, desc, options, object);
 		}
 
-		winrt::com_ptr<ID3D11RenderTargetView> TripwireView(ID3D11Resource* a_resource, const D3D11_RENDER_TARGET_VIEW_DESC& a_desc, Tripwire::Options a_options,
-			ID3D11RenderTargetView* a_wrap)
+		template <class Twin>
+		std::shared_ptr<org::Resource> GraphOf(const Frame::DeclaredTexture<Twin>& a_twin)
 		{
-			return Tripwire::CreateRenderTargetView(a_resource, a_desc, std::move(a_options), a_wrap);
-		}
-		winrt::com_ptr<ID3D11ShaderResourceView> TripwireView(ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC& a_desc, Tripwire::Options a_options,
-			ID3D11ShaderResourceView* a_wrap)
-		{
-			return Tripwire::CreateShaderResourceView(a_resource, a_desc, std::move(a_options), a_wrap);
-		}
-		winrt::com_ptr<ID3D11UnorderedAccessView> TripwireView(ID3D11Resource* a_resource, const D3D11_UNORDERED_ACCESS_VIEW_DESC& a_desc, Tripwire::Options a_options,
-			ID3D11UnorderedAccessView* a_wrap)
-		{
-			return Tripwire::CreateUnorderedAccessView(a_resource, a_desc, std::move(a_options), a_wrap);
-		}
-		winrt::com_ptr<ID3D11DepthStencilView> TripwireView(ID3D11Resource* a_resource, const D3D11_DEPTH_STENCIL_VIEW_DESC& a_desc, Tripwire::Options a_options,
-			ID3D11DepthStencilView* a_wrap)
-		{
-			return Tripwire::CreateDepthStencilView(a_resource, a_desc, std::move(a_options), a_wrap);
+			return a_twin ? a_twin->Graph() : nullptr;
 		}
 
-		void MakeHandle(TextureField& a_field, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph)
+		template <class Call>
+		void ColourFields(std::uint32_t a_index, Call& a_call)
 		{
-			if (!a_field.used || a_field.handle)
-				return;
-			a_field.handle = a_field.object ? Tripwire::CreateTexture2D(a_field.desc, HandleOptions(a_name, a_graph), a_field.object.get()) :
-			                                  Tripwire::CreateUnbackedTexture2D(a_field.desc, HandleOptions(a_name, a_graph));
+			auto& state = Set();
+			auto& record = state.colours[a_index];
+			auto& data = ColourData(a_index);
+			const auto name = ColourName(a_index);
+			const bool mipView = record.mode == Mode::MipView;
+			const auto source = mipView ? record.props.textureTarget : a_index;
+			const auto graph = GraphOf(state.colours[source].main);
+			const auto ref = [&](View a_view) {
+				return TargetRef{ Kind::Colour, static_cast<std::uint16_t>(source), a_view, 0, static_cast<std::uint8_t>(mipView ? record.props.mipLevel : 0) };
+			};
+			if (!mipView) {
+				const auto copyGraph = GraphOf(record.copy);
+				a_call(data.texture, record.texture, FieldUse{ name, "", nullptr, graph, ref(View::Texture) });
+				a_call(data.textureCopy, record.textureCopy, FieldUse{ name + " Copy", "", nullptr, copyGraph, ColourCopy(a_index) });
+				a_call(data.SRVCopy, record.srvCopy, FieldUse{ name, "Copy SRV", record.textureCopy.handle.get(), copyGraph, ColourCopy(a_index, View::Srv) });
+			}
+			auto* texture = state.colours[source].texture.handle.get();
+			a_call(data.RTV, record.rtv, FieldUse{ name, "RTV", texture, graph, ref(View::Rtv) });
+			a_call(data.SRV, record.srv, FieldUse{ name, "SRV", texture, graph, ref(View::Srv) });
+			a_call(data.UAV, record.uav, FieldUse{ name, "UAV", texture, graph, ref(View::Uav) });
 		}
 
-		void MakeHandle(VolumeField& a_field, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph)
+		template <class Call>
+		void DepthFields(std::uint32_t a_index, Call& a_call)
 		{
-			if (!a_field.used || a_field.handle)
-				return;
-			a_field.handle = a_field.object ? Tripwire::CreateTexture3D(a_field.desc, HandleOptions(a_name, a_graph), a_field.object.get()) :
-			                                  Tripwire::CreateUnbackedTexture3D(a_field.desc, HandleOptions(a_name, a_graph));
-		}
-	}
-
-	namespace
-	{
-		template <class T, class D>
-		void Retarget(FieldObject<T, D>& a_field, const std::shared_ptr<org::Resource>& a_graph)
-		{
-			if (!a_field.handle)
-				return;
-			Tripwire::Retarget(a_field.handle.get(), Tripwire::Target<D>{ a_field.object.get(), a_field.desc, a_graph, nullptr });
-		}
-
-		/** @brief The field moves from the version's object to the handle. */
-		template <class T, class D>
-		void InstallField(T*& a_field, FieldObject<T, D>& a_object, std::string_view a_name)
-		{
-			if (!a_object.handle || a_field == a_object.handle.get())
-				return;
-			if (a_field && a_field != a_object.object.get())
-				RenderGraph::Fatal("engine targets", fmt::format("{}'s field holds an object the set did not put there", a_name));
-			ReleaseField(a_field);
-			PutField(a_field, a_object.handle.get());
+			auto& record = Set().depths[a_index];
+			auto& data = DepthData(a_index);
+			const auto name = DepthName(a_index);
+			const auto graph = GraphOf(record.main);
+			a_call(data.texture, record.texture, FieldUse{ name, "", nullptr, graph, Depth(a_index) });
+			auto* texture = record.texture.handle.get();
+			for (std::uint32_t slice = 0; slice < kMaxDepthSlices; ++slice) {
+				a_call(data.views[slice], record.views[slice], FieldUse{ name, fmt::format("DSV {}", slice), texture, graph, Depth(a_index, View::Dsv, slice) });
+				a_call(data.readOnlyViews[slice], record.readOnlyViews[slice],
+					FieldUse{ name, fmt::format("read-only DSV {}", slice), texture, graph, Depth(a_index, View::ReadOnlyDsv, slice) });
+			}
+			a_call(data.depthSRV, record.depthSrv, FieldUse{ name, "SRV", texture, graph, Depth(a_index, View::Srv) });
+			a_call(data.stencilSRV, record.stencilSrv, FieldUse{ name, "stencil SRV", texture, graph, Depth(a_index, View::StencilSrv) });
 		}
 
-		template <class W, class T, class D>
-			requires(!std::is_base_of_v<IUnknown, W>)
-		void InstallField(W*& a_field, FieldObject<T, D>& a_object, std::string_view a_name)
+		template <class Call>
+		void CubeFields(std::uint32_t a_index, Call& a_call)
 		{
-			InstallField(reinterpret_cast<T*&>(a_field), a_object, a_name);
+			auto& record = Set().cubes[a_index];
+			auto& data = CubeData(a_index);
+			const auto name = CubeName(a_index);
+			const auto graph = GraphOf(record.main);
+			a_call(data.texture, record.texture, FieldUse{ name, "", nullptr, graph, Cubemap(a_index) });
+			auto* texture = record.texture.handle.get();
+			for (std::uint32_t face = 0; face < 6; ++face)
+				a_call(data.cubeSideRTV[face], record.faces[face], FieldUse{ name, fmt::format("RTV {}", face), texture, graph, Cubemap(a_index, View::CubeFace, face) });
+			a_call(data.SRV, record.srv, FieldUse{ name, "SRV", texture, graph, Cubemap(a_index, View::Srv) });
 		}
 
-		/** @brief Makes a field's handle, puts it in the field and notes its target. Does nothing for a field its target does not have. */
-		template <class W, class T, class D>
-		void FieldHandle(W*& a_field, FieldObject<T, D>& a_object, ID3D11Resource* a_texture, const std::string& a_name, std::string_view a_view,
-			const std::shared_ptr<org::Resource>& a_graph, TargetRef a_ref)
+		/** @brief Calls a_call with every engine field of the declared targets, its FieldObject and its FieldUse: a texture before its views. */
+		template <class Call>
+		void ForEachField(Call a_call)
 		{
-			MakeHandle(a_object, a_texture, fmt::format("{} {}", a_name, a_view), a_graph);
-			InstallField(a_field, a_object, a_name);
-			Note(a_object.handle.get(), a_ref);
+			auto& state = Set();
+			ForEachColour([&](std::uint32_t i) { ColourFields(i, a_call); });
+			for (std::uint32_t i = 0; i < kDepthSlots; ++i)
+				if (state.depths[i].main)
+					DepthFields(i, a_call);
+			for (std::uint32_t i = 0; i < kCubeSlots; ++i)
+				if (state.cubes[i].main)
+					CubeFields(i, a_call);
 		}
-		template <class W>
-		void FieldHandle(W*& a_field, TextureField& a_object, const std::string& a_name, const std::shared_ptr<org::Resource>& a_graph, TargetRef a_ref)
-		{
-			MakeHandle(a_object, a_name, a_graph);
-			InstallField(a_field, a_object, a_name);
-			Note(a_object.handle.get(), a_ref);
-		}
-	}
 
-	namespace detail
-	{
+		template <class T>
+		void SwapField(T*& a_field, T* a_object)
+		{
+			if (a_field)
+				a_field->Release();
+			if (a_object)
+				a_object->AddRef();
+			a_field = a_object;
+		}
+
 		void Note(const void* a_handle, TargetRef a_ref)
 		{
 			if (a_handle)
 				Set().identify.emplace(a_handle, a_ref);
 		}
 
-		void ColourHandles(std::uint32_t a_index)
+		void VolumeHandles(std::uint32_t a_index)
 		{
-			auto& state = Set();
-			auto& record = state.colours[a_index];
-			const auto name = ColourName(a_index);
-			auto& data = ColourData(a_index);
-			const bool mipView = record.mode == Mode::MipView;
-			const auto source = mipView ? record.props.textureTarget : a_index;
-			const auto graph = GraphOf(state.colours[source].main);
-			const auto copyGraph = GraphOf(record.copy);
-			const auto ref = [&](View a_view) {
-				return TargetRef{ Kind::Colour, static_cast<std::uint16_t>(source), a_view, 0, static_cast<std::uint8_t>(mipView ? record.props.mipLevel : 0) };
+			auto& record = Set().volumes[a_index];
+			const auto name = VolumeName(a_index);
+			const auto graph = GraphOf(record.main);
+			MakeHandle(record.texture, FieldUse{ name, "", nullptr, graph });
+			MakeHandle(record.srv, FieldUse{ name, "SRV", record.texture.handle.get(), graph });
+			MakeHandle(record.uav, FieldUse{ name, "UAV", record.texture.handle.get(), graph });
+		}
+
+		template <class... Fields>
+		void Retarget(const std::shared_ptr<org::Resource>& a_graph, Fields&... a_fields)
+		{
+			const auto retarget = [&]<class T, class D>(FieldObject<T, D>& a_field) {
+				if (a_field.handle)
+					Tripwire::Retarget(a_field.handle.get(), Tripwire::Target<D>{ a_field.object.get(), a_field.desc, a_graph, nullptr });
 			};
-			FieldHandle(data.texture, record.texture, name, graph, ref(View::Texture));
-			auto* texture = state.colours[source].texture.handle.get();
-			FieldHandle(data.RTV, record.rtv, texture, name, "RTV", graph, ref(View::Rtv));
-			FieldHandle(data.SRV, record.srv, texture, name, "SRV", graph, ref(View::Srv));
-			FieldHandle(data.UAV, record.uav, texture, name, "UAV", graph, ref(View::Uav));
-			FieldHandle(data.textureCopy, record.textureCopy, name + " Copy", copyGraph, ColourCopy(a_index));
-			FieldHandle(data.SRVCopy, record.srvCopy, record.textureCopy.handle.get(), name, "Copy SRV", copyGraph, ColourCopy(a_index, View::Srv));
+			(retarget(a_fields), ...);
 		}
 
-		void DepthHandles(std::uint32_t a_index)
-		{
-			auto& record = Set().depths[a_index];
-			const auto name = DepthName(a_index);
-			const auto graph = GraphOf(record.main);
-			auto& data = DepthData(a_index);
-			FieldHandle(data.texture, record.texture, name, graph, Depth(a_index));
-			auto* texture = record.texture.handle.get();
-			for (std::uint32_t slice = 0; slice < kMaxDepthSlices; ++slice) {
-				FieldHandle(data.views[slice], record.views[slice], texture, name, fmt::format("DSV {}", slice), graph, Depth(a_index, View::Dsv, slice));
-				FieldHandle(data.readOnlyViews[slice], record.readOnlyViews[slice], texture, name, fmt::format("read-only DSV {}", slice), graph, Depth(a_index, View::ReadOnlyDsv, slice));
-			}
-			FieldHandle(data.depthSRV, record.depthSrv, texture, name, "SRV", graph, Depth(a_index, View::Srv));
-			FieldHandle(data.stencilSRV, record.stencilSrv, texture, name, "stencil SRV", graph, Depth(a_index, View::StencilSrv));
-		}
-
-		void CubeHandles(std::uint32_t a_index)
-		{
-			auto& record = Set().cubes[a_index];
-			const auto name = CubeName(a_index);
-			const auto graph = GraphOf(record.main);
-			auto& data = CubeData(a_index);
-			FieldHandle(data.texture, record.texture, name, graph, Cubemap(a_index));
-			auto* texture = record.texture.handle.get();
-			for (std::uint32_t face = 0; face < 6; ++face)
-				FieldHandle(data.cubeSideRTV[face], record.faces[face], texture, name, fmt::format("RTV {}", face), graph, Cubemap(a_index, View::CubeFace, face));
-			FieldHandle(data.SRV, record.srv, texture, name, "SRV", graph, Cubemap(a_index, View::Srv));
-		}
-	}
-
-	namespace
-	{
 		void RetargetColour(std::uint32_t a_index)
 		{
 			auto& state = Set();
 			auto& record = state.colours[a_index];
-			const auto graph = GraphOf(record.mode == Mode::MipView ? state.colours[record.props.textureTarget].main : record.main);
-			const auto copyGraph = GraphOf(record.copy);
-			Retarget(record.texture, graph);
-			Retarget(record.rtv, graph);
-			Retarget(record.srv, graph);
-			Retarget(record.uav, graph);
-			Retarget(record.textureCopy, copyGraph);
-			Retarget(record.srvCopy, copyGraph);
+			Retarget(GraphOf(record.mode == Mode::MipView ? state.colours[record.props.textureTarget].main : record.main), record.texture, record.rtv, record.srv, record.uav);
+			Retarget(GraphOf(record.copy), record.textureCopy, record.srvCopy);
 		}
 
 		void RetargetDepth(std::uint32_t a_index)
 		{
 			auto& record = Set().depths[a_index];
 			const auto graph = GraphOf(record.main);
-			Retarget(record.texture, graph);
-			for (std::uint32_t slice = 0; slice < kMaxDepthSlices; ++slice) {
-				Retarget(record.views[slice], graph);
-				Retarget(record.readOnlyViews[slice], graph);
-			}
-			Retarget(record.depthSrv, graph);
-			Retarget(record.stencilSrv, graph);
+			Retarget(graph, record.texture);
+			for (std::uint32_t slice = 0; slice < kMaxDepthSlices; ++slice)
+				Retarget(graph, record.views[slice], record.readOnlyViews[slice]);
+			Retarget(graph, record.depthSrv, record.stencilSrv);
 		}
 
 		void RetargetCube(std::uint32_t a_index)
 		{
 			auto& record = Set().cubes[a_index];
 			const auto graph = GraphOf(record.main);
-			Retarget(record.texture, graph);
+			Retarget(graph, record.texture);
 			for (auto& face : record.faces)
-				Retarget(face, graph);
-			Retarget(record.srv, graph);
+				Retarget(graph, face);
+			Retarget(graph, record.srv);
 		}
 
 		D3D11_SHADER_RESOURCE_VIEW_DESC VolumeSrvDesc(DXGI_FORMAT a_format)
@@ -390,11 +389,72 @@ namespace RenderGraph::Engine::Targets
 			desc.Texture3D.WSize = a_depth;
 			return desc;
 		}
+
+		/** @brief A field the engine released gets its handle back. Anything else in it is fatal. */
+		template <class T, class D>
+		void RefillField(T*& a_field, const FieldObject<T, D>& a_object, std::string_view a_name)
+		{
+			if (!a_object.handle || a_field == a_object.handle.get())
+				return;
+			if (a_field)
+				RenderGraph::Fatal("engine targets", fmt::format("{}'s field holds another object than the set's (a feature or another plugin changed it)", a_name));
+			SwapField(a_field, a_object.handle.get());
+		}
 	}
 
 	namespace detail
 	{
-		/** @brief An accumulation volume, when the engine first asks for it. */
+		void PutObjects(const ShapeTable& a_table)
+		{
+			auto& state = Set();
+			ForEachColour([&](std::uint32_t i) { BuildColour(i, a_table.colours[i]); });
+			for (std::uint32_t i = 0; i < kDepthSlots; ++i)
+				if (state.depths[i].main)
+					BuildDepth(i);
+			for (std::uint32_t i = 0; i < kCubeSlots; ++i)
+				if (state.cubes[i].main)
+					BuildCube(i);
+			// The engine's fields are typed as REX::W32 twins of the D3D11 interfaces.
+			ForEachField([]<class W, class T, class D>(W*& a_field, FieldObject<T, D>& a_object, const FieldUse& a_use) {
+				if constexpr (std::is_same_v<T, ID3D11Texture2D>)
+					if (!a_object.object)
+						MakeHandle(a_object, a_use);
+				SwapField(reinterpret_cast<T*&>(a_field), a_object.object ? a_object.object.get() : a_object.handle.get());
+			});
+			AliasWindowViews();
+		}
+
+		void PutHandles()
+		{
+			ForEachField([]<class W, class T, class D>(W*& a_field, FieldObject<T, D>& a_object, const FieldUse& a_use) {
+				MakeHandle(a_object, a_use);
+				auto* const handle = a_object.handle.get();
+				auto*& field = reinterpret_cast<T*&>(a_field);
+				if (handle && field != handle) {
+					if (field && field != a_object.object.get())
+						RenderGraph::Fatal("engine targets", fmt::format("{}'s field holds an object the set did not put there", a_use.target));
+					SwapField(field, handle);
+				}
+				Note(handle, a_use.ref);
+			});
+			if (auto& noise = Set().volumes[kNoiseVolume]; noise.known) {
+				VolumeHandles(kNoiseVolume);
+				Note(noise.texture.handle.get(), Volume(kNoiseVolume));
+				Note(noise.srv.handle.get(), Volume(kNoiseVolume, View::Srv));
+				Note(noise.uav.handle.get(), Volume(kNoiseVolume, View::Uav));
+			}
+		}
+
+		void TakeVolume(std::uint32_t a_index)
+		{
+			auto& record = Set().volumes[a_index];
+			const auto name = VolumeName(a_index);
+			TakeObject(record.texture, record.main->D3D11(), name);
+			TakeObject(record.srv, record.main->SRV(), name + " SRV");
+			TakeObject(record.uav, record.main->UAV(), name + " UAV");
+			record.known = true;
+		}
+
 		void MakeUnbackedVolume(std::uint32_t a_index, const Shape& a_shape)
 		{
 			auto& record = Set().volumes[a_index];
@@ -403,9 +463,7 @@ namespace RenderGraph::Engine::Targets
 			MakeUnbacked(record.texture, Desc3D(a_shape));
 			MakeView(record.srv, nullptr, VolumeSrvDesc(a_shape.format), name + " SRV");
 			MakeView(record.uav, nullptr, VolumeUavDesc(a_shape.format, a_shape.depthOrSlices), name + " UAV");
-			MakeHandle(record.texture, name, nullptr);
-			MakeHandle(record.srv, record.texture.handle.get(), name + " SRV", nullptr);
-			MakeHandle(record.uav, record.texture.handle.get(), name + " UAV", nullptr);
+			VolumeHandles(a_index);
 			record.known = true;
 		}
 

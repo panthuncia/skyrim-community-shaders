@@ -140,12 +140,6 @@ namespace RenderGraph::Engine::SideTextures
 			return static_cast<CopyToken*>(stored.get())->copy;
 		}
 
-		/** @brief Engine views are handles, so this costs them one check. */
-		std::shared_ptr<SideCopy> Existing(ID3D11ShaderResourceView* a_view)
-		{
-			return a_view && !Tripwire::IsHandle(a_view) ? Tagged(a_view) : nullptr;
-		}
-
 		std::shared_ptr<SideCopy> CopyOf(ID3D11ShaderResourceView* a_view)
 		{
 			if (!a_view || Tripwire::IsHandle(a_view))
@@ -212,7 +206,8 @@ namespace RenderGraph::Engine::SideTextures
 
 	std::shared_ptr<const Textures::Texture> Current(ID3D11ShaderResourceView* a_view)
 	{
-		const auto copy = Existing(a_view);
+		// Engine views are handles, so this costs them one check.
+		const auto copy = a_view && !Tripwire::IsHandle(a_view) ? Tagged(a_view) : nullptr;
 		if (!copy)
 			return nullptr;
 		std::scoped_lock lock(copy->lock);

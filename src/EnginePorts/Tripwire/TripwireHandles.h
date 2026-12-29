@@ -160,6 +160,15 @@ namespace RenderGraph::Engine::Tripwire
 			void* caller = nullptr;
 		};
 
+		/** @brief Records a call that nothing answers, and zeroes its outputs. */
+		template <class... Out>
+		HRESULT Fail(const HandleCore& a_core, const CallSite& a_site, Out*... a_outs)
+		{
+			a_core.Record(a_site.slot, a_site.method, a_site.caller, false, {});
+			(Zero(a_outs), ...);
+			return E_FAIL;
+		}
+
 		/** @brief One argument of a plugin's call, as its own device takes it. */
 		template <class T>
 		T* UnwrapAt(T* a_object, const CallSite& a_site)
@@ -184,6 +193,31 @@ namespace RenderGraph::Engine::Tripwire
 		const void* ThroughPatches(const void* a_caller);
 
 		HandleCore* CoreOf(const void* a_object);
+
+		/** @brief Calls a_use with the resource's description and the device's create function for its kind. False for an unknown kind. */
+		template <class Use>
+		bool WithDescription(ID3D11Resource* a_resource, Use&& a_use)
+		{
+			const auto describe = [&]<class Kind, class Desc>(HRESULT (STDMETHODCALLTYPE ID3D11Device::*a_create)(const Desc*, const D3D11_SUBRESOURCE_DATA*, Kind**)) -> bool {
+				Desc desc{};
+				static_cast<Kind*>(a_resource)->GetDesc(&desc);
+				return a_use(desc, a_create);
+			};
+			D3D11_RESOURCE_DIMENSION dimension{};
+			a_resource->GetType(&dimension);
+			switch (dimension) {
+			case D3D11_RESOURCE_DIMENSION_BUFFER:
+				return describe(&ID3D11Device::CreateBuffer);
+			case D3D11_RESOURCE_DIMENSION_TEXTURE1D:
+				return describe(&ID3D11Device::CreateTexture1D);
+			case D3D11_RESOURCE_DIMENSION_TEXTURE2D:
+				return describe(&ID3D11Device::CreateTexture2D);
+			case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
+				return describe(&ID3D11Device::CreateTexture3D);
+			default:
+				return false;
+			}
+		}
 
 		/** @brief For the self-test. */
 		std::uint64_t Calls(Kind a_kind, std::string_view a_method);
@@ -216,13 +250,8 @@ namespace RenderGraph::Engine::Tripwire
 		TW_STRIP Fail return ::RenderGraph::Engine::Tripwire::Detail::Failure<Ret>();                  \
 	}
 
-// The device and the swap chain wrap nothing.
-#define TW_TRIP_NATIVE(Ret, Name, Params, Args, Fail)                                                  \
-	Ret STDMETHODCALLTYPE Name Params override                                                         \
-	{                                                                                                  \
-		core.Record(static_cast<std::uint16_t>(Slot::Name), #Name, _ReturnAddress(), false, {});       \
-		TW_STRIP Fail return ::RenderGraph::Engine::Tripwire::Detail::Failure<Ret>();                  \
-	}
+// For the device and the swap chain, whose handle classes override every slot.
+#define TW_NO_TRIP(Ret, Name, Params, Args, Fail)
 
 // Another plugin's call goes to its thread's deferred context (ForeignDraws), its getters of bound state too.
 #define TW_TRIP_CONTEXT(Ret, Name, Params, Args, Fail)                                                                \
@@ -294,11 +323,8 @@ namespace RenderGraph::Engine::Tripwire
 #pragma warning(disable: 4100)
 	TW_DECLARE_TRIPS_AS(ID3D11DeviceContext, TW_TRIP_CONTEXT)
 #pragma warning(pop)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunused-parameter"
-	TW_DECLARE_TRIPS_AS(ID3D11Device, TW_TRIP_NATIVE)
-	TW_DECLARE_TRIPS_AS(IDXGISwapChain, TW_TRIP_NATIVE)
-#pragma clang diagnostic pop
+	TW_DECLARE_TRIPS_AS(ID3D11Device, TW_NO_TRIP)
+	TW_DECLARE_TRIPS_AS(IDXGISwapChain, TW_NO_TRIP)
 
 	namespace Detail
 	{
