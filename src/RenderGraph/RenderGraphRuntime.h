@@ -86,7 +86,7 @@ public:
 	static constexpr std::uint32_t kRunCapacity = 256;
 
 	/** @brief The ORG epoch a segment's passes declare (ExternalPassDesc::Epoch). */
-	static std::uint32_t EpochOf(Segment a_segment);
+	static constexpr std::uint32_t EpochOf(Segment a_segment) { return static_cast<std::uint32_t>(a_segment); }
 
 	/** @brief Hooks into every epoch's submission. starting runs before any commit; commit runs first inside the epoch's commit. */
 	struct EpochHooks
@@ -185,7 +185,7 @@ public:
 	void DrainSubmissions(const char* a_why, bool a_anyThread = false);
 
 	/** @brief Whether the render owner's present is queued on the submission thread, so that it needs no drain. */
-	bool QueuesPresent() const;
+	bool QueuesPresent() const { return QueuesSubmissions(); }
 
 	/** @brief Whether the caller owns rendering and a submission thread runs, so its queue work can follow the queued epochs. */
 	bool QueuesSubmissions() const;
@@ -317,8 +317,6 @@ private:
 	void ServicePipelineReload();
 	/** @brief Render owner, at Renderer::Begin. Logs every 600 frames how far the frame runs ahead of the GPU. */
 	void NoteFrameBegin(std::uint64_t a_frame);
-	/** @brief Any thread. */
-	static void NoteGpuCompleted(std::uint64_t a_frame);
 	/** @brief Render thread, every frame: drops ReleaseAfterGpu owners whose GPU work completed. */
 	void ServiceReleases();
 	[[noreturn]] void OnEpochFailed(std::uint32_t a_epoch, const std::string& a_error);

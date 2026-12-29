@@ -26,12 +26,6 @@ namespace RenderGraphMemory
 		org::ui::MemoryIntrospectionWidget g_widget;  // UI thread
 		const auto g_start = std::chrono::steady_clock::now();
 
-		org::RenderGraph* Graph()
-		{
-			auto* host = RenderGraphRuntime::Get().Host();
-			return host ? org::host::Graph(*host) : nullptr;
-		}
-
 		const char* MajorCategory(rhi::ResourceType a_type)
 		{
 			switch (a_type) {
@@ -65,13 +59,6 @@ namespace RenderGraphMemory
 			while (family.size() > start && std::isdigit(static_cast<unsigned char>(family.back())))
 				family.pop_back();
 			return family;
-		}
-
-		std::vector<org::memory::ResourceMemoryRecord> Records(org::RenderGraph& a_graph)
-		{
-			std::vector<org::memory::ResourceMemoryRecord> records;
-			a_graph.GetMemorySnapshotProvider().BuildSnapshot(records);
-			return records;
 		}
 
 		org::ui::MemorySnapshot Snapshot(const Vram::Snapshot& a_snapshot)
@@ -128,6 +115,12 @@ namespace RenderGraphMemory
 		{
 			std::uint64_t bytes = 0;
 			std::uint32_t count = 0;
+
+			void Add(std::uint64_t a_bytes, std::uint32_t a_count = 1)
+			{
+				bytes += a_bytes;
+				count += a_count;
+			}
 		};
 
 		// The a_count largest as "name M MB (n)", comma-separated.
@@ -166,10 +159,12 @@ namespace RenderGraphMemory
 
 	std::string ReportLine(std::size_t a_families, std::size_t a_names)
 	{
-		auto* graph = Graph();
+		auto* graphHost = RenderGraphRuntime::Get().Host();
+		auto* graph = graphHost ? org::host::Graph(*graphHost) : nullptr;
 		if (!graph)
 			return {};
-		const auto records = Records(*graph);
+		std::vector<org::memory::ResourceMemoryRecord> records;
+		graph->GetMemorySnapshotProvider().BuildSnapshot(records);
 		std::uint64_t device = 0, host = 0;
 		std::uint32_t deviceCount = 0;
 		std::unordered_map<std::string, Sum> families, names;
@@ -183,13 +178,10 @@ namespace RenderGraphMemory
 			}
 			device += record.bytes;
 			++deviceCount;
-			auto& family = families[Family(record.resourceName)];
-			family.bytes += record.bytes;
-			++family.count;
-			auto& name = names[!record.resourceName.empty() ? record.resourceName : record.width ? fmt::format("(unnamed {} {}x{}x{} format {} {:.1f} MB)", MajorCategory(record.resourceType), record.width, record.height, record.arraySize, static_cast<int>(record.format), MiB(record.bytes)) :
-																								   fmt::format("(unnamed {} {:.1f} MB)", MajorCategory(record.resourceType), MiB(record.bytes))];
-			name.bytes += record.bytes;
-			++name.count;
+			families[Family(record.resourceName)].Add(record.bytes);
+			names[!record.resourceName.empty() ? record.resourceName : record.width ? fmt::format("(unnamed {} {}x{}x{} format {} {:.1f} MB)", MajorCategory(record.resourceType), record.width, record.height, record.arraySize, static_cast<int>(record.format), MiB(record.bytes)) :
+																					  fmt::format("(unnamed {} {:.1f} MB)", MajorCategory(record.resourceType), MiB(record.bytes))]
+				.Add(record.bytes);
 		}
 		auto line = fmt::format(
 			"render graph memory (ORG-tracked): {:.1f} MB device-local in {} resources ({:.1f} MB more in host memory: upload pages, "
@@ -203,9 +195,7 @@ namespace RenderGraphMemory
 		std::unordered_map<std::string, Sum> owners;
 		std::uint64_t spilled = 0;
 		for (const auto& owner : Vram::GraphMemory::ReadOwners()) {
-			auto& sum = owners[Vram::GraphMemory::OwnerPath(owner.label)];
-			sum.bytes += owner.videoBytes;
-			sum.count += owner.count;
+			owners[Vram::GraphMemory::OwnerPath(owner.label)].Add(owner.videoBytes, owner.count);
 			spilled += owner.spilledBytes;
 		}
 		line += fmt::format("; allocator video memory by owner: {}; spilled to system memory {:.1f} MB", Largest(owners, a_families), MiB(spilled));

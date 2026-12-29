@@ -51,6 +51,15 @@ namespace FrameAnchors
 			return mask;
 		}
 
+		/** @brief Whether the stage's last build holds the client's registration. Under the lock. */
+		bool LastBuildHolds(const State& a_state, const Client& a_client, std::uint32_t a_declared)
+		{
+			const auto& last = a_state.frameBuilt[a_declared];
+			const auto built = last ? last : a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
+			const auto* held = built ? built->ClientOf(*a_client.desc) : nullptr;
+			return held && SameClient(*held, a_client.desc);
+		}
+
 		/** @brief Fills a placement whose stage is found, matching registrations as a run's commit does. Under the lock. */
 		void PlaceInStage(State& a_state, Client& a_client, std::uint32_t a_declared, Anchor a_anchor, Placement& a_place)
 		{
@@ -62,9 +71,7 @@ namespace FrameAnchors
 				return;
 			}
 			const auto& last = a_state.frameBuilt[a_declared];
-			const auto built = last ? last : a_state.declaredSnapshots[a_declared].load(std::memory_order_acquire);
-			const auto* held = built ? built->ClientOf(*a_client.desc) : nullptr;
-			a_place.built = held && SameClient(*held, a_client.desc);
+			a_place.built = LastBuildHolds(a_state, a_client, a_declared);
 			bool inSchedule = false;
 			if (fields.declared && last) {
 				const auto& clients = SegmentClients(*last, a_declared);
@@ -87,64 +94,37 @@ namespace FrameAnchors
 
 	Placement Stage(std::uint32_t a_segment)
 	{
-		Placement out;
 		if (!IsRenderOwner() || a_segment >= kDeclared)
-			return out;
+			return {};
 		auto lock = Guard();
 		const auto& state = Anchors();
-		if (WindowOpen(state, a_segment)) {
-			out.stage = a_segment;
-			out.reason = Reason::None;
-			return out;
-		}
+		if (WindowOpen(state, a_segment))
+			return { .stage = a_segment, .reason = Reason::None };
 		const auto& frame = Driver::Current();
 		const auto& fields = frame.Segment(static_cast<SegmentId>(a_segment));
-		if (state.declaredEpochs[a_segment] && fields.declared && !fields.graph && state.endedFrame[a_segment] != frame.frame) {
-			out.stage = a_segment;
-			out.reason = Reason::Absent;
-		}
-		return out;
+		if (state.declaredEpochs[a_segment] && fields.declared && !fields.graph && state.endedFrame[a_segment] != frame.frame)
+			return { .stage = a_segment, .reason = Reason::Absent };
+		return {};
 	}
 
 	const char* ReasonName(Reason a_reason)
 	{
-		switch (a_reason) {
-		case Reason::None:
-			return "none";
-		case Reason::NoGraph:
-			return "no graph";
-		case Reason::Unregistered:
-			return "unregistered";
-		case Reason::NoStage:
-			return "no stage";
-		case Reason::Passed:
-			return "stage passed";
-		case Reason::Absent:
-			return "stage absent";
-		case Reason::Behind:
-			return "behind";
-		case Reason::Off:
-			return "off";
-		case Reason::Missing:
-			return "missing";
-		}
-		return "unknown";
+		static constexpr const char* kReasons[] = { "none", "no graph", "unregistered", "no stage", "stage passed", "stage absent", "behind", "off", "missing" };
+		static_assert(std::size(kReasons) == static_cast<std::size_t>(Reason::Missing) + 1);
+		const auto index = static_cast<std::size_t>(a_reason);
+		return index < std::size(kReasons) ? kReasons[index] : "unknown";
 	}
 
 	Placement Place(std::string_view a_id, Anchor a_anchor)
 	{
-		Placement place;
 		auto& state = Anchors();
-		if (!state.host || !IsRenderOwner() || !RenderGraphRuntime::Get().IsActive()) {
-			place.reason = Reason::NoGraph;
-			return place;
-		}
+		if (!state.host || !IsRenderOwner() || !RenderGraphRuntime::Get().IsActive())
+			return { .reason = Reason::NoGraph };
 		auto lock = Guard();
 		auto* client = FindClient(state, a_id);
-		if (!client) {
-			place.reason = Reason::Unregistered;
-			return place;
-		}
+		if (!client)
+			return { .reason = Reason::Unregistered };
+		Placement place;
 		const auto& frame = Driver::Current();
 		const std::uint32_t index = IndexOf(a_anchor);
 		if (a_anchor == Anchor::Count) {
@@ -167,8 +147,7 @@ namespace FrameAnchors
 				PlaceInStage(state, *client, found, a_anchor, place);
 				return place;
 			}
-			place.reason = MayLag(state, *client) ? Reason::NoStage : Reason::Missing;
-			return place;
+			return { .reason = MayLag(state, *client) ? Reason::NoStage : Reason::Missing };
 		}
 		if (index >= kAnchors)
 			return place;
@@ -181,20 +160,11 @@ namespace FrameAnchors
 			if (const auto closed = ClosedSteps(state, declared); closed && !(StepsAtAnchor(declared, a_anchor) & ~closed)) {
 				if (!WorldStepsEnded(state, declared))
 					return place;
-				place.stage = declared;
-				place.reason = Reason::Passed;
-				return place;
+				return { .stage = declared, .reason = Reason::Passed };
 			}
-			if (state.endedFrame[declared] == frame.frame) {
-				place.stage = declared;
-				place.reason = Reason::Passed;
-				// Work queued before the next Begin, such as a Bink tick, asks whether the last build holds the client.
-				const auto& last = state.frameBuilt[declared];
-				const auto built = last ? last : state.declaredSnapshots[declared].load(std::memory_order_acquire);
-				const auto* held = built ? built->ClientOf(*client->desc) : nullptr;
-				place.built = held && SameClient(*held, client->desc);
-				return place;
-			}
+			// Work queued before the next Begin, such as a Bink tick, asks whether the last build holds the client.
+			if (state.endedFrame[declared] == frame.frame)
+				return { .stage = declared, .reason = Reason::Passed, .built = LastBuildHolds(state, *client, declared) };
 			PlaceInStage(state, *client, declared, a_anchor, place);
 			return place;
 		}
@@ -223,14 +193,10 @@ namespace FrameAnchors
 			}
 			steps = true;
 			ended = ended && stageEnded;
-			if (!fields.graph && !stageEnded) {
-				place.stage = d;
-				place.reason = Reason::Absent;
-				return place;
-			}
+			if (!fields.graph && !stageEnded)
+				return { .stage = d, .reason = Reason::Absent };
 		}
 		// Ended this frame, such as a menu scene's tonemap after the post stage.
-		place.reason = steps && ended ? Reason::Passed : Reason::NoStage;
-		return place;
+		return { .reason = steps && ended ? Reason::Passed : Reason::NoStage };
 	}
 }

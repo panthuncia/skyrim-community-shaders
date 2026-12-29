@@ -56,19 +56,7 @@ namespace RenderGraph::Programs
 			return host && rhi::vulkan::BoundUniformBuffers(org::host::Device(*host));
 		};
 		environment.labelPipelines = [](const char* a_label) { rhi::vulkan::set_pipeline_statistics_label(a_label); };
-		environment.log = [](org::services::ProgramLogLevel a_level, std::string_view a_message) {
-			switch (a_level) {
-			case org::services::ProgramLogLevel::Info:
-				logger::info("[ORG] {}", a_message);
-				break;
-			case org::services::ProgramLogLevel::Warning:
-				logger::warn("[ORG] {}", a_message);
-				break;
-			case org::services::ProgramLogLevel::Error:
-				logger::error("[ORG] {}", a_message);
-				break;
-			}
-		};
+		environment.log = [](org::services::ProgramLogLevel a_level, std::string_view a_message) { LogAt(a_level, fmt::format("[ORG] {}", a_message)); };
 		org::services::SetProgramEnvironment(std::move(environment));
 	}
 

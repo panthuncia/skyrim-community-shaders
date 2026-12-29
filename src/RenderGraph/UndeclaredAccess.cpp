@@ -17,6 +17,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace RenderGraph::UndeclaredAccess
 {
@@ -71,8 +72,6 @@ namespace RenderGraph::UndeclaredAccess
 			a_registry.resources.erase(found);
 			return false;
 		}
-
-		bool NotedImmutable(const org::Resource* a_resource) { return Noted(Immutables(), a_resource); }
 
 		void Note(NotedRegistry& a_registry, const std::shared_ptr<org::Resource>& a_resource)
 		{
@@ -142,7 +141,7 @@ namespace RenderGraph::UndeclaredAccess
 					if (!graph->IsRenderGraphManaged())
 						return Outcome::Exempt;
 					const bool written = WrittenSince(a_object) || (a_resource != a_object && WrittenSince(a_resource));
-					if (!written && NotedImmutable(graph.get()))
+					if (!written && Noted(Immutables(), graph.get()))
 						return Outcome::Exempt;
 					a_out.type = "graph-managed";
 					a_out.name = graph->GetName();
@@ -182,6 +181,13 @@ namespace RenderGraph::UndeclaredAccess
 			logger::warn("[ORG] undeclared access: {} at {} reads \"{}\" ({}: {}) {}; no pass declared it (logged once per site and resource)", a_what, site,
 				a_subject.name, a_subject.type, a_subject.detail, ContextOf());
 		}
+
+		void Check(ID3D11Resource* a_resource, const void* a_object, std::string_view a_what, const std::source_location& a_where)
+		{
+			Subject subject;
+			if (SubjectOf(a_resource, a_object, subject) == Outcome::Report)
+				Raise(a_where, a_what, subject);
+		}
 	}
 
 	bool On()
@@ -200,26 +206,19 @@ namespace RenderGraph::UndeclaredAccess
 			return;
 		winrt::com_ptr<ID3D11Resource> resource;
 		a_view->GetResource(resource.put());
-		Subject subject;
-		if (SubjectOf(resource.get(), a_view, subject) == Outcome::Report)
-			Raise(a_where, a_what, subject);
+		Check(resource.get(), a_view, a_what, a_where);
 	}
 
 	void NoteBuffer(ID3D11Buffer* a_buffer, std::string_view a_what, std::source_location a_where)
 	{
-		if (!a_buffer)
-			return;
-		Subject subject;
-		if (SubjectOf(a_buffer, a_buffer, subject) == Outcome::Report)
-			Raise(a_where, a_what, subject);
+		if (a_buffer)
+			Check(a_buffer, a_buffer, a_what, a_where);
 	}
 
 	void NoteResource(const org::Resource& a_resource, std::string_view a_what, std::source_location a_where)
 	{
-		if (!a_resource.IsRenderGraphManaged() || NotedImmutable(&a_resource))
-			return;
 		// Nothing orders a feedback buffer's writers and readers.
-		if (Noted(Feedbacks(), &a_resource))
+		if (!a_resource.IsRenderGraphManaged() || Noted(Immutables(), &a_resource) || Noted(Feedbacks(), &a_resource))
 			return;
 		Raise(a_where, a_what, { "graph-managed", a_resource.GetName(), "an ORG resource the graph manages" });
 	}
@@ -242,10 +241,8 @@ namespace RenderGraph::UndeclaredAccess
 	}
 
 	DeclaredViewScope::DeclaredViewScope() :
-		previous(t_declaredView)
-	{
-		t_declaredView = true;
-	}
+		previous(std::exchange(t_declaredView, true))
+	{}
 
 	DeclaredViewScope::~DeclaredViewScope()
 	{
@@ -253,10 +250,8 @@ namespace RenderGraph::UndeclaredAccess
 	}
 
 	EpochScope::EpochScope(const char* a_label) :
-		previous(t_epoch)
-	{
-		t_epoch = a_label;
-	}
+		previous(std::exchange(t_epoch, a_label))
+	{}
 
 	EpochScope::~EpochScope()
 	{

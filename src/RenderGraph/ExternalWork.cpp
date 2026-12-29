@@ -53,11 +53,10 @@ namespace RenderGraph::ExternalWork
 		{
 			if (a_batches.empty())
 				return;
-			auto& batches = a_batches;
 			// Held until the copies are submitted, so no graph's admission comes between the textures' states and their copies.
 			std::unique_lock hold(a_state.runtime->Sequencer()->mutex);
-			a_state.runtime->SeedFreshTextureUploads(batches, 0);
-			auto keep = std::make_shared<const std::vector<std::shared_ptr<org::runtime::StagedUploadBatch>>>(std::move(batches));
+			a_state.runtime->SeedFreshTextureUploads(a_batches, 0);
+			auto keep = std::make_shared<const UploadBatches>(std::move(a_batches));
 			a_state.client->Submit(
 				0, {},
 				[keep](rhi::CommandList& a_list) {
@@ -66,13 +65,6 @@ namespace RenderGraph::ExternalWork
 					a_list.Barriers({ .globals = { &full, 1u } });
 				},
 				{}, keep, {});
-		}
-
-		/** @brief Copies queued contents (engine geometry, a texture's first ones) ahead of work outside the graphs that may use them. As
-		*  TakeQueuedUploads. */
-		void SubmitQueuedUploads(State& a_state)
-		{
-			SubmitUploads(a_state, TakeQueuedUploads(a_state));
 		}
 	}
 
@@ -116,7 +108,8 @@ namespace RenderGraph::ExternalWork
 				if (!state.client)
 					RenderGraph::Fatal("external work", fmt::format("'{}' has no ORG external client to submit through (it is made with the native device)", a_label));
 				try {
-					SubmitQueuedUploads(state);
+					// Queued contents (engine geometry, a texture's first ones) are copied ahead of the work that may use them.
+					SubmitUploads(state, TakeQueuedUploads(state));
 					state.client->Submit(0, a_accesses, a_record, a_signals, a_keepAlive, a_waits);
 					state.submissions.fetch_add(1, std::memory_order_relaxed);
 					return true;

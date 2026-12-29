@@ -80,10 +80,9 @@ namespace RenderGraph::Frame::Revision
 			[&coordinator, frame](GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero) {
 				OnBufferElements(coordinator, a_buffer, a_elements, a_zero, frame);
 			});
-		const std::size_t changes = needs.size();
 		const auto adopted = Declarations::AdoptAtSetup();
 		logger::info("[ORG] frame revision: the declarations are evaluated at {}: {} client changes go into the setup build, {} clients adopted",
-			a_point, changes, adopted);
+			a_point, needs.size(), adopted);
 	}
 
 	void OnVersionsAdopted(std::function<void()> a_listener)
@@ -154,12 +153,10 @@ namespace RenderGraph::Frame::Revision
 	AdoptionMark Mark()
 	{
 		auto& coordinator = GetCoordinator();
-		AdoptionMark mark;
-		mark.running = coordinator.installed;
-		mark.revision = coordinator.markRevision.load(std::memory_order_acquire);
-		mark.adoptedVariables = coordinator.markAdoptedVariables.load(std::memory_order_acquire);
-		mark.takenVariables = coordinator.markTakenVariables.load(std::memory_order_acquire);
-		return mark;
+		return { .running = coordinator.installed,
+			.revision = coordinator.markRevision.load(std::memory_order_acquire),
+			.adoptedVariables = coordinator.markAdoptedVariables.load(std::memory_order_acquire),
+			.takenVariables = coordinator.markTakenVariables.load(std::memory_order_acquire) };
 	}
 
 	void LogStats()

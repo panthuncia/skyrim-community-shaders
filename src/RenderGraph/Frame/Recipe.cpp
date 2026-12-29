@@ -35,10 +35,6 @@ namespace RenderGraph::Frame::Recipes
 {
 	namespace
 	{
-		using Segment = RenderGraphRuntime::Segment;
-
-		namespace Table = Recipes::Table;
-
 		/** @brief Visits every stage's own graphs. */
 		template <class F>
 		void ForCheckedEpochs(F&& a_visit)
@@ -78,8 +74,6 @@ namespace RenderGraph::Frame::Recipes
 			return state;
 		}
 
-		std::uint32_t EpochOfSegment(Segment a_segment) { return RenderGraphRuntime::EpochOf(a_segment); }
-
 		using Pass = org::ReadOrderPass;
 
 		/** @brief The recipe's passes in order, with a_trace for a_epoch when given. */
@@ -87,7 +81,7 @@ namespace RenderGraph::Frame::Recipes
 		{
 			std::vector<Pass> passes;
 			ForCheckedEpochs([&](std::uint32_t a_stage, const Table::Epoch& a_entry) {
-				const auto epoch = EpochOfSegment(a_entry.segment);
+				const auto epoch = RenderGraphRuntime::EpochOf(a_entry.segment);
 				if (a_trace && epoch == a_epoch) {
 					org::AppendReadOrderPasses(a_stage, *a_trace, passes);
 					return;
@@ -276,7 +270,7 @@ namespace RenderGraph::Frame::Recipes
 		// HDR output and frame generation keep their own tickets, outside the frame arena.
 		ForCheckedEpochs([&](std::uint32_t a_stage, const Table::Epoch& a_epoch) {
 			if (!FrameAnchors::IsUnusedSegment(static_cast<std::uint32_t>(a_epoch.segment)))
-				out.push_back({ EpochOfSegment(a_epoch.segment), Table::kStageTable[a_stage].id, Table::kStageTable[a_stage].owner });
+				out.push_back({ RenderGraphRuntime::EpochOf(a_epoch.segment), Table::kStageTable[a_stage].id, Table::kStageTable[a_stage].owner });
 		});
 		return out;
 	}
@@ -304,7 +298,7 @@ namespace RenderGraph::Frame::Recipes
 	{
 		bool traced = false;
 		ForCheckedEpochs([&](std::uint32_t, const Table::Epoch& a_entry) {
-			traced = traced || (EpochOfSegment(a_entry.segment) == a_epoch && !FrameAnchors::IsUnusedSegment(static_cast<std::uint32_t>(a_entry.segment)));
+			traced = traced || (RenderGraphRuntime::EpochOf(a_entry.segment) == a_epoch && !FrameAnchors::IsUnusedSegment(static_cast<std::uint32_t>(a_entry.segment)));
 		});
 		return traced;
 	}
@@ -371,7 +365,7 @@ namespace RenderGraph::Frame::Recipes
 		ForCheckedEpochs([&](std::uint32_t, const Table::Epoch& a_entry) {
 			if (FrameAnchors::IsUnusedSegment(static_cast<std::uint32_t>(a_entry.segment)))
 				return;
-			const auto epoch = EpochOfSegment(a_entry.segment);
+			const auto epoch = RenderGraphRuntime::EpochOf(a_entry.segment);
 			auto* graph = a_host.Graph(epoch);
 			if (!graph) {
 				whole = false;

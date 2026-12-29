@@ -63,21 +63,6 @@ namespace ImGuiBasicRHI
 			return { std::move(pixels), std::move(twin) };
 		}
 
-		void Log(Imgui::LogLevel a_level, std::string_view a_message)
-		{
-			switch (a_level) {
-			case Imgui::LogLevel::Info:
-				logger::info("[ORG] {}", a_message);
-				break;
-			case Imgui::LogLevel::Warning:
-				logger::warn("[ORG] {}", a_message);
-				break;
-			case Imgui::LogLevel::Error:
-				logger::error("[ORG] {}", a_message);
-				break;
-			}
-		}
-
 		/** @brief Before the backend's first use. */
 		void EnsureHost()
 		{
@@ -99,7 +84,7 @@ namespace ImGuiBasicRHI
 						RenderGraph::UndeclaredAccess::NoteImmutable(a_resource);
 				};
 				host.onError = RenderGraph::FatalHandler("ImGui");
-				host.log = &Log;
+				host.log = [](Imgui::LogLevel a_level, std::string_view a_message) { RenderGraph::LogAt(a_level, fmt::format("[ORG] {}", a_message)); };
 				host.passName = "CS ImGui";
 				Imgui::SetHost(std::move(host));
 			});

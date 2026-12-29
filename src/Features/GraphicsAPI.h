@@ -14,6 +14,7 @@
  * The first of these decides:
  * 1. The switch CS_ORG_NATIVE_BACKEND, set by the user.
  * 2. A test run: Vulkan, so that the menu choice never changes what a test runs.
+ * 3. The override in GraphicsAPI.ini ([Override] Mode).
  * 4. The menu choice in SettingsUser.json. Both files take vulkan, vk, d3d12 or dx12. The name of a removed mode counts
  *    as no choice, and the menu says so once.
  *

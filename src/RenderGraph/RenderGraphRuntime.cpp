@@ -1,23 +1,18 @@
 // RenderGraphRuntime's setup and its state accessors.
 
 #include <OpenRenderGraph/Host/EpochBuilds.h>
-#include <OpenRenderGraph/Host/GraphHostClass.h>
 #include <OpenRenderGraph/Host/HostFramePlacement.h>
 #include <OpenRenderGraph/Host/HostOptions.h>
 #include <OpenRenderGraph/Switches.h>
 #include <Render/Capture/CommandLog.h>
 #include <Render/RenderGraph/LateRecording.h>
-#include <Render/RenderGraph/RenderGraphTypes.h>
 #include <Render/Runtime/WaitOrder.h>
 // volk must precede every Vulkan header in this translation unit.
 #include <rhi_interop_vulkan.h>
 #include <rhi_memcheck.h>
 
 #include "DxvkLoader.h"
-#include "RenderGraph/Async/Lanes.h"
 #include "RenderGraph/DeviceFeatures.h"
-#include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/FrameDriver.h"
 #include "RenderGraph/Frame/SizeHistory.h"
 #include "RenderGraph/GraphSwitches.h"
 #include "RenderGraph/MemoryWait.h"
@@ -29,13 +24,6 @@
 
 namespace
 {
-	// The loader BasicRHI's volk loaded. CS does not use volk's globals.
-	PFN_vkGetInstanceProcAddr LoaderProcAddr()
-	{
-		static const auto s_proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(::GetProcAddress(::LoadLibraryW(L"vulkan-1.dll"), "vkGetInstanceProcAddr"));
-		return s_proc;
-	}
-
 	// Shader compiles read it on any thread.
 	std::atomic<std::uint32_t> describedVendorId{ 0 };
 
@@ -54,20 +42,6 @@ namespace
 		return a_vendor == 0x10DE ? fmt::format("{}.{:02}", a_driver >> 22, (a_driver >> 14) & 0xFF) :
 		       a_vendor == 0x8086 ? fmt::format("{}.{}", a_driver >> 14, a_driver & 0x3FFF) :
 		                            fmt::format("{}.{}.{}", VK_API_VERSION_MAJOR(a_driver), VK_API_VERSION_MINOR(a_driver), VK_API_VERSION_PATCH(a_driver));
-	}
-
-	void DescribeVulkanDevice(const VkPhysicalDeviceProperties& a_properties, const char* a_backend)
-	{
-		RenderGraphRuntime::DeviceDescription description;
-		description.backend = a_backend;
-		description.name = a_properties.deviceName;
-		description.vendorId = a_properties.vendorID;
-		description.deviceId = a_properties.deviceID;
-		description.driverVersion = a_properties.driverVersion;
-		description.driver = VulkanDriverText(a_properties.vendorID, a_properties.driverVersion);
-		description.apiVersion = a_properties.apiVersion;
-		description.timestampPeriodNs = a_properties.limits.timestampPeriod;
-		SetDescribedDevice(std::move(description));
 	}
 }
 
@@ -176,39 +150,37 @@ void RenderGraphRuntime::DescribeDevice(std::unique_ptr<Impl>& state)
 		AdapterFeatureInfo adapter{};
 		if ((*state->device)->QueryFeatureInfo(&adapter.header) == rhi::Result::Ok) {
 			describedVendorId.store(adapter.vendorId, std::memory_order_relaxed);
-			DeviceDescription description;
-			description.backend = "d3d12 (native)";
-			description.name = adapter.name;
-			description.vendorId = adapter.vendorId;
-			description.deviceId = adapter.deviceId;
 			const std::uint64_t driver = RenderGraph::Engine::Native::AdapterDriverVersion();
-			description.driverVersion = driver;
-			description.driver = fmt::format("{}.{}.{}.{}", driver >> 48, (driver >> 32) & 0xFFFF, (driver >> 16) & 0xFFFF, driver & 0xFFFF);
-			description.dedicatedVideoMemory = adapter.dedicatedVideoMemory;
-			SetDescribedDevice(std::move(description));
+			SetDescribedDevice({ .backend = "d3d12 (native)",
+				.name = adapter.name,
+				.vendorId = adapter.vendorId,
+				.deviceId = adapter.deviceId,
+				.driverVersion = driver,
+				.driver = fmt::format("{}.{}.{}.{}", driver >> 48, (driver >> 32) & 0xFFFF, (driver >> 16) & 0xFFFF, driver & 0xFFFF),
+				.dedicatedVideoMemory = adapter.dedicatedVideoMemory });
 			logger::info("[RenderGraph] D3D12 device: {} (vendor {:#06x}, device {:#06x})", adapter.name, adapter.vendorId, adapter.deviceId);
 		}
-	} else if (const auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
-				   LoaderProcAddr()(rhi::vulkan::get_instance(state->device->Get()), "vkGetPhysicalDeviceProperties"))) {
-		VkPhysicalDeviceProperties properties{};
-		getProperties(rhi::vulkan::get_physical_device(state->device->Get()), &properties);
-		describedVendorId.store(properties.vendorID, std::memory_order_relaxed);
-		DescribeVulkanDevice(properties, "vulkan (native)");
-		logger::info("[RenderGraph] Vulkan device: {} (vendor {:#06x}, device {:#06x}), Vulkan {}.{}.{}", properties.deviceName, properties.vendorID,
-			properties.deviceID, VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion), VK_API_VERSION_PATCH(properties.apiVersion));
+	} else {
+		// The loader BasicRHI's volk loaded. CS does not use volk's globals.
+		const auto loader = reinterpret_cast<PFN_vkGetInstanceProcAddr>(::GetProcAddress(::LoadLibraryW(L"vulkan-1.dll"), "vkGetInstanceProcAddr"));
+		if (const auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
+				loader(rhi::vulkan::get_instance(state->device->Get()), "vkGetPhysicalDeviceProperties"))) {
+			VkPhysicalDeviceProperties properties{};
+			getProperties(rhi::vulkan::get_physical_device(state->device->Get()), &properties);
+			describedVendorId.store(properties.vendorID, std::memory_order_relaxed);
+			SetDescribedDevice({ .backend = "vulkan (native)",
+				.name = properties.deviceName,
+				.vendorId = properties.vendorID,
+				.deviceId = properties.deviceID,
+				.driverVersion = properties.driverVersion,
+				.driver = VulkanDriverText(properties.vendorID, properties.driverVersion),
+				.apiVersion = properties.apiVersion,
+				.timestampPeriodNs = properties.limits.timestampPeriod });
+			logger::info("[RenderGraph] Vulkan device: {} (vendor {:#06x}, device {:#06x}), Vulkan {}.{}.{}", properties.deviceName, properties.vendorID,
+				properties.deviceID, VK_API_VERSION_MAJOR(properties.apiVersion), VK_API_VERSION_MINOR(properties.apiVersion), VK_API_VERSION_PATCH(properties.apiVersion));
+		}
 	}
 	RenderGraph::Engine::Native::Stage("render graph", "the graph host runs natively on BasicRHI's device (epochs submit directly)");
-}
-
-namespace
-{
-	/** @brief The engine's static vertex and index buffers. The pool's worker empties pages with many holes. */
-	std::shared_ptr<org::RangePool> MakeGeometryPool()
-	{
-		org::RangePool::Desc desc;
-		desc.name = "Engine::Geometry";
-		return org::RangePool::Create(std::move(desc));
-	}
 }
 
 void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
@@ -229,7 +201,7 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 			}
 			org::runtime::SetOpenRenderGraphSettings(settings);
 			logger::info("[ORG] passes for the compute queue run on the {} queue", settings.useAsyncCompute ? "compute" : "graphics");
-			logger::info("[ORG] passes run {}", settings.passOrder == org::runtime::PassOrder::ByLevel ? "by level" : "in authored order");
+			logger::info("[ORG] passes run by level");
 			if (settings.passShuffleSeed)
 				logger::info("[ORG] passes that nothing orders are shuffled by seed {}", settings.passShuffleSeed);
 		}
@@ -280,7 +252,8 @@ void RenderGraphRuntime::MakeGraphHost(std::unique_ptr<Impl>& state)
 					placement.repeatedEpochs.push_back(entry.epoch);
 			state->host->SetFramePlacement(std::move(placement));
 		}
-		state->geometry = MakeGeometryPool();
+		// The engine's static vertex and index buffers.
+		state->geometry = org::RangePool::Create({ .name = "Engine::Geometry" });
 		// A write to a sealed (Static) resource.
 		org::relocation::SetSealedWriteHandler([](std::string_view a_message) {
 			logger::error("[ORG] {}", a_message);

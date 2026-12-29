@@ -3,6 +3,7 @@
 #include "Diagnostics/History/History.h"
 #include "Diagnostics/History/MenuTimes.h"
 #include "RenderGraph/Async/Lanes.h"
+#include "RenderGraph/Fatal.h"
 #include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/Recipe.h"
 #include "RenderGraph/HostHooks.h"
@@ -85,17 +86,7 @@ namespace RenderGraph
 		a_desc.log = [](org::services::BuildLogLevel a_level, std::string_view a_line) {
 			if (a_level != org::services::BuildLogLevel::Info)
 				Diagnostics::History::Note(Diagnostics::History::Kind::Build, a_level == org::services::BuildLogLevel::Error ? "error" : "warning", a_line);
-			switch (a_level) {
-			case org::services::BuildLogLevel::Info:
-				logger::info("{}", a_line);
-				break;
-			case org::services::BuildLogLevel::Warning:
-				logger::warn("{}", a_line);
-				break;
-			case org::services::BuildLogLevel::Error:
-				logger::error("{}", a_line);
-				break;
-			}
+			LogAt(a_level, a_line);
 		};
 		return std::make_unique<BuildManager>(std::move(a_desc));
 	}
@@ -111,10 +102,7 @@ namespace RenderGraph
 				auto& runtime = RenderGraphRuntime::Get();
 				return runtime.IsActive() ? runtime.Builds() : nullptr;
 			}
-		}
 
-		namespace
-		{
 			org::services::host::BuildRequests& Requests()
 			{
 				static org::services::host::BuildRequests s_requests([] {

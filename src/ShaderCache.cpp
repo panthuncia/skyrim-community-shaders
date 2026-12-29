@@ -36,7 +36,7 @@ namespace SIE
 
 	namespace SShaderCache
 	{
-		static std::string GetShaderString(ShaderClass, const RE::BSShader&, uint32_t, bool = false);
+		static std::string GetShaderString(ShaderClass, const RE::BSShader&, uint32_t);
 		/**
 		@brief Get the BSShader::Type from the ShaderString
 		@param a_key The key generated from GetShaderString
@@ -799,23 +799,12 @@ namespace SIE
 			return shader.fxpFilename && !lensFlareSprite ? shader.fxpFilename : GetSourceName(shader);
 		}
 
-		/** @brief The shader map key for `defines`, the feature defines GetShaderDefines wrote. */
-		static std::string MakeShaderKey(ShaderClass shaderClass, const RE::BSShader& shader, std::array<D3D_SHADER_MACRO, kMaxShaderDefines>& defines)
+		/** @brief The shader map key. It names the defines, not the descriptor. */
+		static std::string GetShaderString(ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor)
 		{
-			return fmt::format("{}:{}:{}", KeySourceName(shader), magic_enum::enum_name(shaderClass), MergeDefinesString(defines, true));
-		}
-
-		static std::string GetShaderString(ShaderClass shaderClass, const RE::BSShader& shader, uint32_t descriptor, bool hashkey)
-		{
-			const char* sourceShaderFile = KeySourceName(shader);
 			std::array<D3D_SHADER_MACRO, kMaxShaderDefines> defines{};
 			SIE::SShaderCache::GetShaderDefines(shader, descriptor, std::span{ defines });
-			std::string result;
-			if (hashkey)  // generate hashkey so don't include descriptor
-				result = MakeShaderKey(shaderClass, shader, defines);
-			else
-				result = fmt::format("{}:{}:{:X}:{}", sourceShaderFile, magic_enum::enum_name(shaderClass), descriptor, SIE::SShaderCache::MergeDefinesString(defines, true));
-			return result;
+			return fmt::format("{}:{}:{}", KeySourceName(shader), magic_enum::enum_name(shaderClass), MergeDefinesString(defines, true));
 		}
 
 		std::string GetTypeFromShaderString(const std::string& a_key)
@@ -841,6 +830,11 @@ namespace SIE
 		Clear();
 		StopFileWatcher();
 		// At process exit the scheduler's threads have ended, so nothing is waited for.
+		CancelCompilations();
+	}
+
+	void ShaderCache::CancelCompilations()
+	{
 		std::scoped_lock lock{ compilationSet.compilationMutex };
 		compilationStopped = true;
 		if (compileScope)
@@ -852,12 +846,7 @@ namespace SIE
 		if (pendingReload)
 			return;
 		pendingReload = activate;
-		{
-			std::scoped_lock lock{ compilationSet.compilationMutex };
-			compilationStopped = true;
-			if (compileScope)
-				compileScope->Cancel();
-		}
+		CancelCompilations();
 		FinishReload();
 	}
 
@@ -953,17 +942,13 @@ namespace SIE
 
 	void ShaderCache::AddBuiltStages(ShaderClass a_class, const RE::BSShader& a_shader, uint32_t a_descriptor, bool a_built, bool a_fromStore)
 	{
-		RecordShader(SIE::SShaderCache::GetShaderString(a_class, a_shader, a_descriptor, true), a_shader,
-			ShaderCacheResult{ a_built ? ShaderCompilationTask::Status::Completed : ShaderCompilationTask::Status::Failed, system_clock::now(), a_fromStore });
-	}
-
-	void ShaderCache::RecordShader(const std::string& key, const RE::BSShader& shader, ShaderCacheResult a_result)
-	{
+		const auto key = SIE::SShaderCache::GetShaderString(a_class, a_shader, a_descriptor);
+		const ShaderCacheResult result{ a_built ? ShaderCompilationTask::Status::Completed : ShaderCompilationTask::Status::Failed, system_clock::now(), a_fromStore };
 		{
 			std::unique_lock lockM{ mapMutex };
-			shaderMap.insert_or_assign(key, std::move(a_result));
+			shaderMap.insert_or_assign(key, result);
 		}
-		const std::wstring path = SIE::SShaderCache::GetShaderPath(SIE::SShaderCache::GetSourceName(shader));
+		const std::wstring path = SIE::SShaderCache::GetShaderPath(SIE::SShaderCache::GetSourceName(a_shader));
 		auto pathString = Util::WStringToString(path);
 		// Always create or update an hlsl->shader record so failing compiles are
 		// trackable and can be invalidated by the file watcher. This allows
@@ -991,11 +976,6 @@ namespace SIE
 			return shaderMap.at(a_key).status == ShaderCompilationTask::Status::Completed;
 		}
 		return false;
-	}
-
-	bool ShaderCache::IsShaderCompleted(const ShaderCompilationTask& a_task)
-	{
-		return IsShaderCompleted(a_task.GetString());
 	}
 
 	bool ShaderCache::IsShaderLoadedFromDisk(const std::string& a_key)
@@ -1037,13 +1017,8 @@ namespace SIE
 		if (IsCompiling()) {
 			logger::info("Stopping {} remaining shader compilation tasks", compilationSet.totalTasks - compilationSet.completedTasks);
 		}
-		{
-			// Running jobs finish without completing their task.
-			std::scoped_lock lock{ compilationSet.compilationMutex };
-			compilationStopped = true;
-			if (compileScope)
-				compileScope->Cancel();
-		}
+		// Running jobs finish without completing their task.
+		CancelCompilations();
 		compilationSet.Clear();
 	}
 
@@ -1075,7 +1050,6 @@ namespace SIE
 	void ShaderCache::SetBackgroundCompilation(bool value)
 	{
 		{
-			// Serialize with WaitTake's predicate check and transition into wait.
 			std::scoped_lock lock{ compilationSet.compilationMutex };
 			backgroundCompilation = value;
 			if (value) {
@@ -1226,10 +1200,8 @@ namespace SIE
 			result.emplace_back("PSHADER", "");
 		else if (shaderClass == ShaderClass::Compute)
 			result.emplace_back("CSHADER", "");
-		if (const auto stateDefines = globals::state->GetDefines()) {
-			for (const auto& define : *stateDefines)
-				result.push_back(define);
-		}
+		if (const auto stateDefines = globals::state->GetDefines())
+			result.insert(result.end(), stateDefines->begin(), stateDefines->end());
 		for (const auto& define : permutation) {
 			if (!define.Name)
 				break;
@@ -1446,16 +1418,8 @@ namespace SIE
 						--compilationSet.jobsNotStarted;
 						return compilationSet.TakeNextLocked();
 					}();
-					if (!next)
-						return;
-					std::visit([&](auto&& work) {
-						using T = std::decay_t<decltype(work)>;
-						if constexpr (std::is_same_v<T, ShaderCompilationTask>)
-							ProcessCompilationSet(a_context, std::move(work));
-						else
-							work();
-					},
-						std::move(*next));
+					if (next)
+						next(a_context);
 				});
 			if (!accepted) {
 				// While the process shuts down.
@@ -1591,7 +1555,7 @@ namespace SIE
 
 	std::string ShaderCompilationTask::GetString() const
 	{
-		return SIE::SShaderCache::GetShaderString(shaderClass, shader, descriptor, true);
+		return SIE::SShaderCache::GetShaderString(shaderClass, shader, descriptor);
 	}
 
 	bool ShaderCompilationTask::operator==(const ShaderCompilationTask& other) const
@@ -1665,12 +1629,12 @@ namespace SIE
 		return priority;
 	}
 
-	std::optional<std::variant<ShaderCompilationTask, std::function<void()>>> CompilationSet::TakeNextLocked()
+	std::function<void(const org::async::TaskContext&)> CompilationSet::TakeNextLocked()
 	{
 		if (!directTasks.empty()) {
 			auto work = std::move(directTasks.front());
 			directTasks.pop_front();
-			return std::variant<ShaderCompilationTask, std::function<void()>>(std::in_place_index<1>, std::move(work));
+			return [work = std::move(work)](const org::async::TaskContext&) { work(); };
 		}
 		if (!availableTasks.empty()) {
 			// Startup policy: keep dispatching the hardest queued work first.
@@ -1685,10 +1649,10 @@ namespace SIE
 			}
 
 			tasksInProgress.insert(task);
-			return std::variant<ShaderCompilationTask, std::function<void()>>(std::in_place_index<0>, task);
+			return [task](const org::async::TaskContext& a_context) { ShaderCache::Instance().ProcessCompilationSet(a_context, task); };
 		}
 
-		return std::nullopt;
+		return {};
 	}
 
 	void CompilationSet::ReleaseDispatchSlot(bool a_started)
@@ -1718,7 +1682,7 @@ namespace SIE
 			return;
 		auto inProgressIt = tasksInProgress.find(task);
 		auto processedIt = processedTasks.find(task);
-		if (inProgressIt == tasksInProgress.end() && processedIt == processedTasks.end() && !globals::shaderCache->IsShaderCompleted(task)) {
+		if (inProgressIt == tasksInProgress.end() && processedIt == processedTasks.end() && !globals::shaderCache->IsShaderCompleted(task.GetString())) {
 			LARGE_INTEGER now;
 			QueryPerformanceCounter(&now);
 			auto queuedTask = task;
