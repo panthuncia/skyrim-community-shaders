@@ -1050,7 +1050,6 @@ namespace SIE
 	void ShaderCache::SetBackgroundCompilation(bool value)
 	{
 		{
-			// Serialize with WaitTake's predicate check and transition into wait.
 			std::scoped_lock lock{ compilationSet.compilationMutex };
 			backgroundCompilation = value;
 			if (value) {

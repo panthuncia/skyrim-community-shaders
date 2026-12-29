@@ -340,8 +340,7 @@ namespace SIE
 		void RequestClear() { clearRequested.store(true, std::memory_order_release); }
 		/**
 		 * @brief Stops the compile jobs, calls activate to change what shaders compile with, then clears. Render owner. While jobs still run
-		 * that waits
-		 * for a later frame's end, and calls until then are ignored, so call it each frame until activate ran.
+		 * that waits for a later frame's end, and calls until then are ignored, so call it each frame until activate ran.
 		 */
 		void Reload(const std::function<void()>& activate);
 		/** @brief Does a requested clear, and a reload whose compile jobs have ended. Render owner, after each present. */
