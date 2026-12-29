@@ -1,5 +1,3 @@
-// The tripwire's device and swap chain handles: the methods CS and the engine call on them.
-
 #include "EnginePorts/Pipeline/StateConversion.h"
 #include "EnginePorts/Tripwire/EngineDevice.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
@@ -38,7 +36,6 @@ namespace RenderGraph::Engine::Tripwire
 
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateTexture2D(const D3D11_TEXTURE2D_DESC* a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture2D** a_out)
 	{
-		// Another plugin's texture is made on its own device (ForeignDraws' side device).
 		const void* const caller = Detail::ThroughPatches(_ReturnAddress());
 		if (NativeOf(core))
 			if (auto* const side = ForeignDraws::NativeDevice(caller))
@@ -52,7 +49,6 @@ namespace RenderGraph::Engine::Tripwire
 
 	namespace
 	{
-		/** @brief What a null view description defaults from. */
 		struct ViewSource
 		{
 			D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
@@ -99,7 +95,7 @@ namespace RenderGraph::Engine::Tripwire
 			}
 		}
 
-		/** @name A view with a null description covers the whole texture in its own format, as D3D11 makes it. */
+		/** @name As D3D11 does, a view with a null description covers the whole texture in its own format. */
 		/** @{ */
 		bool DefaultViewDesc(ID3D11Resource* a_resource, D3D11_SHADER_RESOURCE_VIEW_DESC& a_out)
 		{
@@ -251,7 +247,7 @@ namespace RenderGraph::Engine::Tripwire
 			return options;
 		}
 
-		/** @brief A native view. A null description works only on resources with a default here, else E_INVALIDARG. */
+		/** @brief E_INVALIDARG for a null description of a resource without a default here. */
 		template <class ViewDesc, class View, class Make>
 		HRESULT MakeNativeView(ID3D11Resource* a_resource, const ViewDesc* a_desc, View** a_out, const char* a_kind, Make&& a_make)
 		{
@@ -267,14 +263,14 @@ namespace RenderGraph::Engine::Tripwire
 			return S_OK;
 		}
 
-		/** @brief A plugin's view that writes an engine texture: the side device has no such texture, so the create fails. */
+		/** @brief The side device has no engine textures, so a plugin's view that writes one fails. */
 		void NoteEngineView(const void* a_caller, const char* a_method, ID3D11Resource* a_resource)
 		{
 			if (a_resource && IsHandle(a_resource) && !WrappedObject(a_resource) && ForeignDraws::NativeDevice(a_caller))
 				PluginGaps::Note(a_caller, "ID3D11Device", a_method, "on an engine texture, which plugins cannot write, so it fails");
 		}
 
-		/** @brief Options for a native non-view object. The engine's debug name replaces the name later. */
+		/** @brief The engine's debug name replaces this one later. */
 		Options NativeOptions(const char* a_kind)
 		{
 			Options options;
@@ -283,9 +279,8 @@ namespace RenderGraph::Engine::Tripwire
 		}
 
 		/**
-		 * @name State descriptions stored as D3D11 stores them. Readers convert every target and face, so parts the state ignores hold
-		 * D3D11's defaults rather than the zeros the engine leaves. Except in a blend state, a value the state uses is checked by
-		 * Valid* first.
+		 * @name State descriptions as D3D11 stores them. Readers convert every target and face, so parts the state ignores hold D3D11's defaults
+		 * rather than the zeros the engine leaves.
 		 */
 		/** @{ */
 		D3D11_BLEND_DESC NormalizedBlend(D3D11_BLEND_DESC a_desc)
@@ -322,7 +317,7 @@ namespace RenderGraph::Engine::Tripwire
 
 		D3D11_SAMPLER_DESC NormalizedSampler(D3D11_SAMPLER_DESC a_desc)
 		{
-			// D3D11_FILTER bits: comparison reduction 0x80. Other filters ignore the comparison function.
+			// Without a comparison reduction (0x80) the comparison function is ignored.
 			if ((static_cast<std::uint32_t>(a_desc.Filter) & 0x180) != 0x80 && !a_desc.ComparisonFunc)
 				a_desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
 			a_desc.MaxAnisotropy = (std::max)(a_desc.MaxAnisotropy, 1u);
@@ -330,10 +325,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 		/** @} */
 
-		/**
-		 * @brief D3D11's refusal of a state description: E_INVALIDARG and no object, as D3D11 gives the engine. Logged once per kind
-		 * and cause, since the engine does not report it.
-		 */
+		/** @brief As D3D11 refuses it: E_INVALIDARG and no object. Logged once per kind and cause, since the engine does not report it. */
 		HRESULT RefuseState(const char* a_kind, const std::string& a_error, void** a_out)
 		{
 			static std::mutex lock;
@@ -349,20 +341,17 @@ namespace RenderGraph::Engine::Tripwire
 		}
 	}
 
-	// TW_DEVICE_SITE starts a device creation method and TW_FAIL ends it. A handle without a service for it
-	// fails like every tripwire.
 #define TW_DEVICE_SITE(Name)                                                                                   \
 	void* const twCaller = const_cast<void*>(                                                                  \
 		Detail::ThroughPatches(_ReturnAddress()));                                                             \
 	[[maybe_unused]] const Detail::CallSite twSite{ static_cast<std::uint16_t>(Slot::Name), #Name, twCaller }; \
 	const NativeServices* const twNative = NativeOf(core)
-// Another plugin's creates go to its own D3D11 device (ForeignDraws' side device), with handle arguments unwrapped; the
-// engine's resources unwrap to null there.
+// Another plugin's creates go to the side device, with handle arguments unwrapped. The engine's resources unwrap to null there.
 #define TW_FOREIGN_DEVICE(Call)                                        \
 	if (twNative)                                                      \
 		if (auto* const twSide = ForeignDraws::NativeDevice(twCaller)) \
 	return twSide->Call
-// The same for a method that makes an object, which then answers GetDevice as every other one does.
+// For a method that makes an object.
 #define TW_FOREIGN_CREATE(Call)                                        \
 	if (twNative)                                                      \
 		if (auto* const twSide = ForeignDraws::NativeDevice(twCaller)) \
@@ -415,7 +404,7 @@ namespace RenderGraph::Engine::Tripwire
 		ID3D11ShaderResourceView** a_out)
 	{
 		TW_DEVICE_SITE(CreateShaderResourceView);
-		// An engine texture is read through its mirror there (ForeignDraws/EngineMirrors.h).
+		// It reads an engine texture through its mirror (ForeignDraws/EngineMirrors.h).
 		if (twNative && ForeignDraws::NativeDevice(twCaller))
 			return ForeignDraws::Adopted(ForeignDraws::CreateSideShaderResourceView(a_resource, a_desc, a_out), a_out);
 		if (twNative && IsHandle(a_resource))
@@ -512,14 +501,10 @@ namespace RenderGraph::Engine::Tripwire
 
 	namespace
 	{
-		/**
-		 * @brief A native device's class linkage, for plugins that make one, such as those that use Microsoft's effects framework
-		 * (FX11): it makes one per effect and passes it to each shader. The native shaders ignore it, so it makes no class instances.
-		 */
+		/** @brief Microsoft's effects framework (FX11) makes one per effect and passes it to each shader. The native shaders ignore it. */
 		class NullClassLinkage final : public ID3D11ClassLinkage
 		{
 		public:
-			// It holds the device, as D3D11's linkage does.
 			explicit NullClassLinkage(ID3D11Device* a_device) { device.copy_from(a_device); }
 
 			HRESULT STDMETHODCALLTYPE QueryInterface(REFIID a_riid, void** a_out) override
@@ -652,12 +637,11 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CheckMultisampleQualityLevels(DXGI_FORMAT a_format, UINT a_sampleCount, UINT* a_levels)
 	{
 		TW_DEVICE_SITE(CheckMultisampleQualityLevels);
-		// Another plugin's multisampled targets are made on its own device, so that device answers.
 		TW_FOREIGN_DEVICE(CheckMultisampleQualityLevels(a_format, a_sampleCount, a_levels));
 		TW_FAIL(a_levels);
 	}
 
-	// Everything another plugin makes is made on its own device, so that device also says what it can make.
+	// What another plugin makes is made on its own device, so that device says what it can make.
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CheckFormatSupport(DXGI_FORMAT a_format, UINT* a_support)
 	{
 		TW_DEVICE_SITE(CheckFormatSupport);
@@ -680,7 +664,7 @@ namespace RenderGraph::Engine::Tripwire
 
 	namespace
 	{
-		/** @brief Once per plugin, so that a crash inside DXVK on one of its deferred contexts has an explanation in the log. */
+		/** @brief Once per plugin, so that a crash inside DXVK on such a context has an explanation in the log. */
 		void NoteDeferredContext(const void* a_caller)
 		{
 			static std::mutex lock;
@@ -698,15 +682,12 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateDeferredContext(UINT a_flags, ID3D11DeviceContext** a_out)
 	{
 		TW_DEVICE_SITE(CreateDeferredContext);
-		// On Vulkan another plugin's deferred context is one of its own device's, like its resources. It records there with its own
-		// objects, and the command list it ends with runs where it executes it: on the engine's context that is the thread's foreign
-		// list (ForeignDraws), on its own device. Magelight UI records its pages on a thread of its own this way. On D3D12 its frame
-		// faults inside D3D11On12 with such lists, so there the call fails and Magelight runs its pages in its frame. Nothing
-		// translates an engine handle on such a context, as For's callers do on the engine's.
+		// Magelight UI records its pages this way on a thread of its own. On D3D12 its frame faults inside D3D11On12 with such lists, so there the
+		// call fails and Magelight runs its pages in its frame. Nothing translates an engine handle on such a context.
 		if (twNative && !::RenderGraph::Backend::IsD3D12())
 			if (auto* const side = ForeignDraws::NativeDevice(twCaller)) {
 				const HRESULT result = ForeignDraws::Adopted(side->CreateDeferredContext(a_flags, a_out), a_out);
-				// The plugin ends its lists on that context itself, so their class is taken from an empty one.
+				// Its command lists need adopting too, and an empty one gives their class.
 				if (winrt::com_ptr<ID3D11CommandList> empty; SUCCEEDED(result) && a_out && *a_out && SUCCEEDED((*a_out)->FinishCommandList(FALSE, empty.put())))
 					ForeignDraws::AdoptSideObject(empty.get());
 				if (SUCCEEDED(result))
@@ -716,7 +697,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_FAIL(a_out);
 	}
 
-	// The engine makes none of these, so a native handle has them for other plugins only.
+	// The engine makes none of these.
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateGeometryShader(const void* a_bytecode, SIZE_T a_length, ID3D11ClassLinkage*, ID3D11GeometryShader** a_out)
 	{
 		TW_DEVICE_SITE(CreateGeometryShader);
@@ -838,7 +819,7 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE DeviceHandle::GetDeviceRemovedReason()
 	{
 		TW_DEVICE_SITE(GetDeviceRemovedReason);
-		// A lost Vulkan device shows in BasicRHI's device-loss report and the graph's stop, not here.
+		// A lost Vulkan device shows in BasicRHI's device-loss report and the graph's stop.
 		if (twNative)
 			return S_OK;
 		core.Record(static_cast<std::uint16_t>(Slot::GetDeviceRemovedReason), "GetDeviceRemovedReason", twCaller, false, {});
@@ -868,7 +849,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		if (!a_out)
 			return E_INVALIDARG;
-		// After a resize the native swap chain's size and format are the current ones.
+		// After a resize the native swap chain has the current size and format.
 		if (const auto* native = NativeOf(core))
 			return native->getDesc(a_out);
 		*a_out = desc;
@@ -904,8 +885,7 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::ResizeBuffers(UINT a_count, UINT a_width, UINT a_height, DXGI_FORMAT a_format, UINT a_flags)
 	{
 		TW_SWAP_CHAIN_SITE(ResizeBuffers);
-		// The render thread draws beside the game thread's call of plugins' Present hooks, and the swap chain follows the window by itself.
-		// Only the size it has already is accepted.
+		// The render thread draws beside the plugins' Present hooks, and the swap chain follows the window by itself.
 		if (twNative && Native::PluginPresents::Running()) {
 			DXGI_SWAP_CHAIN_DESC current{};
 			if (SUCCEEDED(twNative->getDesc(&current)) && ((!a_width && !a_height) || (a_width == current.BufferDesc.Width && a_height == current.BufferDesc.Height)))
@@ -922,7 +902,7 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetFullscreenState(BOOL* a_fullscreen, IDXGIOutput** a_target)
 	{
 		TW_SWAP_CHAIN_SITE(GetFullscreenState);
-		// Native presents to a borderless window only, so the engine never tries exclusive fullscreen.
+		// Native presents to a borderless window only.
 		if (twNative) {
 			if (a_fullscreen)
 				*a_fullscreen = FALSE;
@@ -953,7 +933,7 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::ResizeTarget(const DXGI_MODE_DESC*)
 	{
 		TW_SWAP_CHAIN_SITE(ResizeTarget);
-		// The window keeps its size. The engine's next resize follows it via WM_WINDOWPOSCHANGED, as with fake fullscreen.
+		// The window keeps its size. The engine's next resize follows it via WM_WINDOWPOSCHANGED.
 		if (twNative)
 			return S_OK;
 		core.Record(twSlot, "ResizeTarget", twCaller, false, {});
@@ -998,9 +978,8 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetFrameStatistics(DXGI_FRAME_STATISTICS* a_out)
 	{
 		TW_SWAP_CHAIN_SITE(GetFrameStatistics);
-		// On Vulkan nothing counts the display's refreshes this way. On D3D12 only the real swap chain does, and it can't be asked while a
-		// present runs, which may take a whole frame. So this answers as DXGI does for a window that isn't presented by flips, which a
-		// caller has to expect. DISJOINT would tell it to try again.
+		// Vulkan has no such counts, and D3D12's real swap chain can't be asked while a present runs. So this answers as DXGI does for a window
+		// that isn't presented by flips. DISJOINT would tell the caller to try again.
 		if (twNative) {
 			Detail::Zero(a_out);
 			PluginGaps::Note(twCaller, "IDXGISwapChain", "GetFrameStatistics", "the refresh counts are not known, so it fails as for a window without flips");

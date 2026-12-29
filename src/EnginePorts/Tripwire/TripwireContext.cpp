@@ -1,5 +1,3 @@
-// The tripwire's device context handle: the methods CS and the engine call on it.
-
 #include "EnginePorts/Buffers/EngineBuffers.h"
 #include "EnginePorts/Buffers/PluginGeometry.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
@@ -15,10 +13,7 @@ namespace RenderGraph::Engine::Tripwire
 {
 	namespace
 	{
-		/**
-		 * @brief Drops a context call that passes an unbacked handle, before it reaches a native service.
-		 * Clears go silently, other work is a tap error.
-		 */
+		/** @brief Drops a call that passes an unbacked handle. Clears go silently, other work is a tap error. */
 		bool DropsUnbacked(const char* a_method, bool a_clear, std::initializer_list<const void*> a_objects)
 		{
 			for (const void* object : a_objects) {
@@ -33,13 +28,13 @@ namespace RenderGraph::Engine::Tripwire
 			return false;
 		}
 
-		/** @brief Another plugin's copy, update, map, clear or query on an engine resource, which does not happen. */
+		/** @brief Another plugin's work on an engine resource, which does not happen. */
 		void NoteDropped(const void* a_caller, const char* a_method)
 		{
 			PluginGaps::Note(a_caller, "ID3D11DeviceContext", a_method, "on an engine resource, dropped");
 		}
 
-		/** @brief A plugin's query runs at once, and its draws at the present, so one that measures draws finds none. An event is right. */
+		/** @brief A plugin's query runs at once and its draws at the present, so one that measures draws finds none. */
 		void NoteMeasured(const void* a_caller, ID3D11Asynchronous* a_query)
 		{
 			winrt::com_ptr<ID3D11Query> query;
@@ -52,8 +47,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 	}
 
-	// Another plugin's bind: forwarded to its thread's deferred context with handles unwrapped (ForeignDraws), and kept out of the
-	// engine's binds, which CS reads.
+	// Another plugin's bind goes to its thread's deferred context, out of the engine's binds, which CS reads.
 #define TW_FOREIGN(Name, Call)                                                                    \
 	if (const void* const twBinder = Detail::ThroughPatches(_ReturnAddress());                    \
 		auto* const twForeign = ForeignDraws::For(twBinder, false)) {                             \
@@ -61,15 +55,12 @@ namespace RenderGraph::Engine::Tripwire
 		return twForeign->Call;                                                                   \
 	}
 
-	// Another plugin's getter: answered from its thread's deferred context, where its binds are. The engine's and CS's calls read the
-	// engine's binds.
 #define TW_FOREIGN_READ(Call)                                                                  \
 	if (auto* const twReader = ForeignDraws::Reader(Detail::ThroughPatches(_ReturnAddress()))) \
 	return twReader->Call
 
-	// Another plugin's maps and queries on its own objects go to the immediate context of its own device
-	// (ForeignDraws' side device), after the compute it recorded before it (RunCompute). An engine handle among the objects drops the
-	// call, since that device cannot reach the engine's resources.
+	// Another plugin's maps and queries go to the side device's immediate context, after the compute it recorded before them. An engine handle
+	// among the objects drops the call.
 #define TW_FOREIGN_IMMEDIATE(Drop, Call, ...)                               \
 	if (twNative)                                                           \
 		if (auto* const twSide = ForeignDraws::NativeImmediate(twCaller)) { \
@@ -81,8 +72,7 @@ namespace RenderGraph::Engine::Tripwire
 			return twSide->Call;                                            \
 		}
 
-	// Another plugin's copy, update, resolve or mip generation. It goes to the same immediate context or into the plugin's
-	// list, whichever keeps the plugin's order (ForeignDraws::OrderedWork), and is dropped when it writes an engine resource.
+	// Another plugin's copy, update, resolve or mip generation, in the plugin's order (ForeignDraws::OrderedWork).
 #define TW_FOREIGN_ORDERED(Destination, Source, Call)                          \
 	if (twNative && ForeignDraws::NativeImmediate(twCaller)) {                 \
 		const ForeignDraws::OrderedWork twWork(twCaller, Destination, Source); \
@@ -91,7 +81,6 @@ namespace RenderGraph::Engine::Tripwire
 		return twWork.Call;                                                    \
 	}
 
-	// The work outside draws. The native services answer it; without one it trips.
 #define TW_CONTEXT_SITE(Name)                                                                                  \
 	void* const twCaller = const_cast<void*>(                                                                  \
 		Detail::ThroughPatches(_ReturnAddress()));                                                             \
@@ -170,9 +159,8 @@ namespace RenderGraph::Engine::Tripwire
 	namespace
 	{
 		/**
-		 * @brief Whether a_resource is a buffer only the GPU writes, with one of a_binds. For an engine handle with VERTEX_BUFFER that is
-		 * a mesh's or a skin partition's. Another plugin that writes one, as a body morph uploaded straight to the GPU does, means it
-		 * for the drawn mesh.
+		 * @brief Whether a_resource is a buffer only the GPU writes, with one of a_binds. An engine's vertex buffer of that kind is a mesh's or a skin
+		 * partition's.
 		 */
 		bool GpuOnlyBuffer(ID3D11Resource* a_resource, UINT a_binds)
 		{
@@ -195,10 +183,9 @@ namespace RenderGraph::Engine::Tripwire
 		UINT a_rowPitch, UINT a_depthPitch)
 	{
 		TW_CONTEXT_SITE(UpdateSubresource);
-		// Another plugin's write into an engine vertex buffer is applied, not dropped as its other writes into engine handles are.
-		// CS draws the engine's meshes from these buffers, so the write reaches every pass that reads them. It needs no order with the
-		// plugin's draw lists: a vertex write only has to land before the draws that read it. A geometry pool object takes it through the
-		// graph's uploads, from any thread. Any other buffer's copy is ordered behind the GPU's use of it, from any thread.
+		// A plugin's write into an engine vertex buffer, such as a body morph uploaded straight to the GPU, is meant for the drawn mesh, so it is
+		// applied and not dropped. It needs no order with the plugin's draw lists. Pool objects take it through the graph's uploads, and any other
+		// buffer's copy is ordered behind the GPU's use of it, both from any thread.
 		if (a_resource && a_data && IsHandle(a_resource) && ForeignDraws::IsForeign(twCaller) && EngineVertexBuffer(a_resource)) {
 			auto* const buffer = static_cast<ID3D11Buffer*>(a_resource);
 			D3D11_BUFFER_DESC desc{};
@@ -216,7 +203,7 @@ namespace RenderGraph::Engine::Tripwire
 				twNative->updateSubresource(a_resource, a_subresource, a_box, a_data, a_rowPitch, a_depthPitch);
 			return;
 		}
-		// A plugin's own mesh buffer has a copy in the geometry pool, which the graph draws. The write below updates only the plugin's.
+		// A plugin's own mesh buffer has a copy in the geometry pool, which the graph draws.
 		if (a_resource && a_data && !IsHandle(a_resource) && ForeignDraws::IsForeign(twCaller) && StaticGeometryBuffer(a_resource)) {
 			auto* const buffer = static_cast<ID3D11Buffer*>(a_resource);
 			D3D11_BUFFER_DESC desc{};
@@ -281,7 +268,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_CONTEXT_SITE(ResolveSubresource);
 		TW_FOREIGN_ORDERED(a_destination, a_source,
 			context->ResolveSubresource(a_destination, a_destinationSubresource, twWork.source, a_sourceSubresource, a_format));
-		// The engine resolves nothing, so only another plugin's call goes anywhere.
+		// The engine resolves nothing.
 		if (auto* const twForeign = ForeignDraws::For(twCaller, false))
 			return twForeign->ResolveSubresource(ForeignDraws::Plain(a_destination), a_destinationSubresource, ForeignDraws::Plain(a_source), a_sourceSubresource,
 				a_format);
@@ -372,7 +359,7 @@ namespace RenderGraph::Engine::Tripwire
 	{
 		TW_CONTEXT_SITE(Begin);
 		TW_FOREIGN_IMMEDIATE(return, Begin(a_query), a_query);
-		// Intervals are not measured, so Begin records nothing.
+		// Intervals are not measured.
 		if (twNative)
 			return;
 		core.Trip(twSite.slot, twSite.method, twCaller);
@@ -400,7 +387,6 @@ namespace RenderGraph::Engine::Tripwire
 		return E_FAIL;
 	}
 
-	// One stage's bound views, constant buffers or samplers.
 #define TW_STAGE_SLOTS(Stage, Name, Item, Slots)                                                                   \
 	void STDMETHODCALLTYPE DeviceContextHandle::Stage##Set##Name(UINT a_start, UINT a_count, Item* const* a_items) \
 	{                                                                                                              \
@@ -423,7 +409,7 @@ namespace RenderGraph::Engine::Tripwire
 	TW_STAGE_SLOTS(PS, Samplers, ID3D11SamplerState, ps.samplers)
 	TW_STAGE_SLOTS(CS, Samplers, ID3D11SamplerState, cs.samplers)
 
-	// One stage's bound shader. The handle has no class linkage.
+	// The handle has no class linkage.
 #define TW_STAGE_SHADER(Stage, Shader, Bound)                                                                                                     \
 	void STDMETHODCALLTYPE DeviceContextHandle::Stage##SetShader(Shader* a_shader, ID3D11ClassInstance* const* a_instances, UINT a_instanceCount) \
 	{                                                                                                                                             \
@@ -452,7 +438,6 @@ namespace RenderGraph::Engine::Tripwire
 	void STDMETHODCALLTYPE DeviceContextHandle::CSSetUnorderedAccessViews(UINT a_start, UINT a_count, ID3D11UnorderedAccessView* const* a_views, const UINT* a_initialCounts)
 	{
 		if (const void* const twBinder = Detail::ThroughPatches(_ReturnAddress()); auto* const twForeign = ForeignDraws::For(twBinder, false)) {
-			// A UAV of a watched side texture: the list writes it.
 			for (UINT i = 0; a_views && i < a_count; ++i)
 				if (a_views[i] && !IsHandle(a_views[i]))
 					ForeignDraws::NoteListWrite(a_views[i]);
@@ -482,7 +467,6 @@ namespace RenderGraph::Engine::Tripwire
 
 	void STDMETHODCALLTYPE DeviceContextHandle::OMGetRenderTargets(UINT a_count, ID3D11RenderTargetView** a_views, ID3D11DepthStencilView** a_depth)
 	{
-		// Another plugin's draws go to its thread's deferred context, so the target it would save or draw on is the one bound there.
 		TW_FOREIGN_READ(OMGetRenderTargets(a_count, a_views, a_depth));
 		Load(bindings.rtvs, 0, a_count, a_views);
 		std::lock_guard guard(bindings.lock);
@@ -770,7 +754,7 @@ namespace RenderGraph::Engine::Tripwire
 		TW_CONTEXT_SITE(OMSetRenderTargetsAndUnorderedAccessViews);
 		if (auto* const twForeign = ForeignDraws::For(twCaller, false)) {
 			ForeignDraws::Unwrapper twUnwrap{ .caller = twCaller, .method = twSite.method };
-			// A count that keeps the bound UAVs comes with no array to read.
+			// Then it comes with no array to read.
 			auto* const* const uavs = a_uavCount == D3D11_KEEP_UNORDERED_ACCESS_VIEWS ? nullptr : twUnwrap.Array(a_uavs, a_uavCount);
 			return ForeignDraws::SetRenderTargetsAndViews(twForeign, a_count, a_views, a_depth, a_uavStart, a_uavCount, uavs, a_initialCounts);
 		}
@@ -786,7 +770,7 @@ namespace RenderGraph::Engine::Tripwire
 		core.Trip(static_cast<std::uint16_t>(Slot::SOSetTargets), "SOSetTargets", const_cast<void*>(Detail::ThroughPatches(_ReturnAddress())));
 	}
 
-	// The engine binds nothing at these stages, so only another plugin's calls go anywhere.
+	// The engine binds nothing at these stages.
 #define TW_PLUGIN_STAGE_BIND(Name, Type)                                                                                       \
 	void STDMETHODCALLTYPE DeviceContextHandle::Name(UINT a_start, UINT a_count, Type* const* a_items)                         \
 	{                                                                                                                          \

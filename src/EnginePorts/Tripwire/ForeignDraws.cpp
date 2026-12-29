@@ -1504,8 +1504,8 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 
 		struct PresentLists
 		{
-			std::vector<Piece> owed;                              // once, first, in the order they were cut
-			std::vector<ThreadFrame> frames;                      // the top overlay's
+			std::vector<Piece> owed;          // once, first, in the order they were cut
+			std::vector<ThreadFrame> frames;  // the top overlay's
 			std::array<std::vector<Piece>, kMaxUiLayers> layers;
 		};
 
