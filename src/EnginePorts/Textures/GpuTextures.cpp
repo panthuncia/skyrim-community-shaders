@@ -72,22 +72,11 @@ namespace DCLF
 		rhi::ComponentMapping MappingOf(const VkComponentMapping& a_components)
 		{
 			auto source = [](VkComponentSwizzle a_swizzle, std::uint32_t a_identity) -> std::uint32_t {
-				switch (a_swizzle) {
-				case VK_COMPONENT_SWIZZLE_IDENTITY:
+				if (a_swizzle == VK_COMPONENT_SWIZZLE_IDENTITY)
 					return a_identity;
-				case VK_COMPONENT_SWIZZLE_R:
-					return 0;
-				case VK_COMPONENT_SWIZZLE_G:
-					return 1;
-				case VK_COMPONENT_SWIZZLE_B:
-					return 2;
-				case VK_COMPONENT_SWIZZLE_A:
-					return 3;
-				case VK_COMPONENT_SWIZZLE_ZERO:
-					return 4;
-				default:
-					return 5;
-				}
+				if (a_swizzle >= VK_COMPONENT_SWIZZLE_R && a_swizzle <= VK_COMPONENT_SWIZZLE_A)
+					return a_swizzle - VK_COMPONENT_SWIZZLE_R;
+				return a_swizzle == VK_COMPONENT_SWIZZLE_ZERO ? 4 : 5;
 			};
 			const std::uint32_t r = source(a_components.r, 0), g = source(a_components.g, 1), b = source(a_components.b, 2), a = source(a_components.a, 3);
 			if (r == 0 && g == 1 && b == 2 && a == 3)
@@ -350,10 +339,7 @@ namespace DCLF
 				}
 			}
 
-			void Notify()
-			{
-				(void)lane->Notify();
-			}
+			void Notify() { (void)lane->Notify(); }
 		};
 		enum class Found
 		{
@@ -470,8 +456,6 @@ namespace DCLF
 			a_slot.rejected = true;
 			a_slot.retry = a_entry.retry;
 			a_slot.why = a_entry.why;
-			if (!a_entry.view)
-				return;
 			auto* token = new RejectedToken();
 			token->registry = a_entry.registry;
 			token->key = a_entry.key;
@@ -483,8 +467,6 @@ namespace DCLF
 		}
 		static bool Tagged(ID3D11ShaderResourceView* a_view, std::uint64_t a_serial)
 		{
-			if (!a_view)
-				return false;
 			winrt::com_ptr<IUnknown> stored;
 			UINT size = sizeof(IUnknown*);
 			if (FAILED(a_view->GetPrivateData(kRejectedTag, &size, stored.put_void())) || size != sizeof(IUnknown*) || !stored)
@@ -585,6 +567,10 @@ namespace DCLF
 			if (found == a_registry.entries.end())
 				return Found::Unknown;
 			auto& slot = found->second;
+			const auto rejected = [&] {
+				a_binding = { kInvalid, {} };
+				return slot.retry && TextureStreaming::TriesAgain(a_view) ? Found::Retrying : Found::Rejected;
+			};
 			if (auto live = slot.live.lock()) {
 				switch (live->state.load(std::memory_order_acquire)) {
 				case State::Pending:
@@ -594,8 +580,7 @@ namespace DCLF
 					return Found::Pending;
 				case State::Rejected:
 					MarkRejected(slot, *live);
-					a_binding = { kInvalid, {} };
-					return slot.retry && TextureStreaming::TriesAgain(a_view) ? Found::Retrying : Found::Rejected;
+					return rejected();
 				case State::Ready:
 					a_binding.index = live->index;
 					a_binding.owner = live->index == kInvalid ? std::shared_ptr<const void>{} : std::move(live);
@@ -603,10 +588,8 @@ namespace DCLF
 				}
 			}
 			if (slot.rejected) {
-				if (Tagged(a_view, slot.serial)) {
-					a_binding = { kInvalid, {} };
-					return slot.retry && TextureStreaming::TriesAgain(a_view) ? Found::Retrying : Found::Rejected;
-				}
+				if (Tagged(a_view, slot.serial))
+					return rejected();
 				// Another view at a released one's address.
 				a_registry.entries.erase(found);
 			}
@@ -941,11 +924,7 @@ namespace DCLF
 				std::scoped_lock lock(a_importer.waitingLock);
 				a_importer.waiting.erase(a_serial);
 			}
-			Reply reply;
-			reply.view = a_view;
-			reply.cookie = a_cookie;
-			reply.binding = std::move(a_binding);
-			a_replies.Push(std::move(reply));
+			a_replies.Push(Reply{ .view = a_view, .cookie = a_cookie, .binding = std::move(a_binding) });
 			a_importer.requestsPending.fetch_sub(1, std::memory_order_relaxed);
 			a_importer.requestsAnswered.fetch_add(1, std::memory_order_relaxed);
 		}
@@ -989,8 +968,7 @@ namespace DCLF
 			entry->view.copy_from(a_view);  // so its address is not reused
 			entry->registry = a_registry;
 			entry->key = a_view;
-			if (a_view)
-				entry->kind = KindOfView(*a_view);
+			entry->kind = KindOfView(*a_view);
 			entry->serial = ++a_registry->nextSerial;
 			return entry;
 		}
@@ -1150,7 +1128,6 @@ namespace DCLF
 		impl(std::make_unique<Impl>())
 	{
 		impl->samplers.fill(kInvalid);
-		impl->samplerFailed.fill(false);
 		// Started up front so Request never races a lazy start.
 		impl->importer = std::make_shared<Impl::Importer>();
 		impl->importer->lane = &RenderGraph::Frame::MakeLane({ "DCLF texture import", RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu },
@@ -1243,15 +1220,8 @@ namespace DCLF
 			ZoneValue(a_where.line());
 		}
 		const auto keep = [&](const Binding& a_binding) {
-			if (a_binding.index != kInvalid && a_binding.owner && !a_binding.pending && t_frameCache.size() < 256) {
-				auto& entry = t_frameCache.emplace_back();
-				entry.view = a_view;
-				entry.file = a_where.file_name();
-				entry.line = a_where.line();
-				entry.pinFull = a_pinFull;
-				entry.index = a_binding.index;
-				entry.owner = a_binding.owner;
-			}
+			if (a_binding.index != kInvalid && a_binding.owner && !a_binding.pending && t_frameCache.size() < 256)
+				t_frameCache.push_back({ a_view, a_where.file_name(), a_where.line(), a_pinFull, a_binding.index, a_binding.owner });
 			return a_binding;
 		};
 		// A second import means no pass declared what the index reads.
@@ -1452,28 +1422,17 @@ namespace DCLF
 			work.serial = ++importer.nextSerial;
 			importer.waiting.emplace(work.serial, std::move(waiting));
 		}
-		if (gate) {
+		if (!gate && !sideGate)
+			return impl->Queue(std::move(work));
+		// A streamed texture is answered once its base window exists, another plugin's once its copy does.
+		const auto queue = [impl = impl.get(), gated = std::make_shared<Impl::Work>(std::move(work))] {
+			impl->importer->Enter(gated->serial, Impl::Importer::Stage::Queued);
+			impl->Queue(std::move(*gated));
+		};
+		if (gate)
 			TextureStreaming::RequestBase(a_view);
-			auto gated = std::make_shared<Impl::Work>(std::move(work));
-			const auto gateRun = [impl = impl.get(), gated] {
-				impl->importer->Enter(gated->serial, Impl::Importer::Stage::Queued);
-				impl->Queue(std::move(*gated));
-			};
-			if (GpuTextures::sceneHooks.postGate && GpuTextures::sceneHooks.postGate(streamed, TextureStreaming::kBaseRevision, gateRun))
-				return;
-			work = std::move(*gated);
-			importer.Enter(work.serial, Impl::Importer::Stage::Queued);
-		} else if (sideGate) {
-			auto gated = std::make_shared<Impl::Work>(std::move(work));
-			if (SideTextures::WhenSettled(a_view, [impl = impl.get(), gated] {
-					impl->importer->Enter(gated->serial, Impl::Importer::Stage::Queued);
-					impl->Queue(std::move(*gated));
-				}))
-				return;
-			work = std::move(*gated);
-			importer.Enter(work.serial, Impl::Importer::Stage::Queued);
-		}
-		impl->Queue(std::move(work));
+		if (gate ? !sceneHooks.postGate || !sceneHooks.postGate(streamed, TextureStreaming::kBaseRevision, queue) : !SideTextures::WhenSettled(a_view, queue))
+			queue();
 	}
 
 	void GpuTextures::PublishImportContext()
@@ -1526,10 +1485,7 @@ namespace DCLF
 		return org::ExecutionResourceLease::Create(published->context.cleanup, std::move(a_owners)).Owner();
 	}
 
-	std::uint32_t GpuTextures::NullIndex(org::runtime::NullViewKind a_kind)
-	{
-		return NullBinding(a_kind).index;
-	}
+	std::uint32_t GpuTextures::NullIndex(org::runtime::NullViewKind a_kind) { return NullBinding(a_kind).index; }
 
 	GpuTextures::Binding GpuTextures::NullBinding(org::runtime::NullViewKind a_kind)
 	{
@@ -1546,9 +1502,7 @@ namespace DCLF
 			}
 			return std::make_shared<const org::OwnedDescriptorBinding>(std::move(made));
 		});
-		if (!binding)
-			return {};
-		return { binding->Index(), binding->Owner() };
+		return binding ? Binding{ binding->Index(), binding->Owner() } : Binding{};
 	}
 
 	bool GpuTextures::Impl::EngineSamplerDesc(std::size_t a_tableKey, D3D11_SAMPLER_DESC& a_out)
@@ -1631,7 +1585,7 @@ namespace DCLF
 	bool GpuTextures::RelocatedViews(std::uint64_t& a_cursor, std::vector<ID3D11ShaderResourceView*>& a_out) const
 	{
 		const auto published = impl->importer->published.Load();
-		if (!published || !published->registry)
+		if (!published)
 			return true;
 		auto& registry = *published->registry;
 		std::scoped_lock lock(registry.mutex);
@@ -1646,7 +1600,7 @@ namespace DCLF
 	void GpuTextures::NoteViewChanged(const ID3D11ShaderResourceView* a_view)
 	{
 		const auto published = impl->importer->published.Load();
-		if (!published || !published->registry)
+		if (!published)
 			return;
 		auto& registry = *published->registry;
 		auto* key = const_cast<ID3D11ShaderResourceView*>(a_view);
@@ -1670,15 +1624,9 @@ namespace DCLF
 
 	GpuTextures::ViewKind GpuTextures::KindOf(const void* a_owner) { return static_cast<const Impl::Entry*>(a_owner)->kind; }
 
-	const void* GpuTextures::ImportedWindow(const void* a_owner)
-	{
-		return a_owner ? static_cast<const Impl::Entry*>(a_owner)->window : nullptr;
-	}
+	const void* GpuTextures::ImportedWindow(const void* a_owner) { return a_owner ? static_cast<const Impl::Entry*>(a_owner)->window : nullptr; }
 
-	std::uint32_t GpuTextures::ImportedIndex(const void* a_owner)
-	{
-		return a_owner ? static_cast<const Impl::Entry*>(a_owner)->index : kInvalid;
-	}
+	std::uint32_t GpuTextures::ImportedIndex(const void* a_owner) { return a_owner ? static_cast<const Impl::Entry*>(a_owner)->index : kInvalid; }
 
 	std::string GpuTextures::DescribeSuperseded() const
 	{
