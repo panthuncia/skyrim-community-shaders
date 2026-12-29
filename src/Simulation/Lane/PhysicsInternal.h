@@ -61,7 +61,7 @@ namespace Simulation::Physics
 			if (Counting())
 				a_counter.fetch_add(a_add, std::memory_order_relaxed);
 		}
-		/** @brief One wait: its count, time and longest time. */
+		/** @brief One wait or step: its count, time and longest time. */
 		inline void TallyWait(std::atomic<std::uint64_t>& a_waits, std::atomic<std::uint64_t>& a_ns, std::atomic<std::uint64_t>& a_maxNs, std::uint64_t a_waited) noexcept
 		{
 			if (!Counting())

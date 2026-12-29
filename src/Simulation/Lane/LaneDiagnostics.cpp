@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -38,11 +39,8 @@ namespace Simulation::Lane
 				g_watch.outside.fetch_add(1, std::memory_order_relaxed);
 				return EXCEPTION_CONTINUE_EXECUTION;
 			}
-			const std::size_t index = (which & 1) ? 0 : (which & 2) ? 1 :
-			                                        (which & 4)     ? 2 :
-			                                                          3;
 			std::scoped_lock lock(g_watch.mutex);
-			++g_watch.hits[static_cast<std::uintptr_t>(context->Rip)][index];
+			++g_watch.hits[static_cast<std::uintptr_t>(context->Rip)][std::countr_zero(which)];
 			return EXCEPTION_CONTINUE_EXECUTION;
 		}
 	}

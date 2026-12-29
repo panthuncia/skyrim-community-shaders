@@ -30,10 +30,6 @@ namespace Simulation::PhysicsCost
 		};
 		Stats g_stats;
 
-		bool Count() noexcept { return Physics::InSegment(); }
-
-		// SE 40360 / AE 41373.
-
 		struct RagdollLoop
 		{
 			static void thunk(std::uintptr_t a_lists)
@@ -41,7 +37,7 @@ namespace Simulation::PhysicsCost
 				const auto count = *reinterpret_cast<const std::uint32_t*>(a_lists + 0x40);
 				const auto start = Util::SteadyNowNs();
 				func(a_lists);
-				if (!Count())
+				if (!Physics::InSegment())
 					return;
 				const auto ns = Util::SteadyNowNs() - start;
 				g_stats.ragdollLoops.fetch_add(1, std::memory_order_relaxed);

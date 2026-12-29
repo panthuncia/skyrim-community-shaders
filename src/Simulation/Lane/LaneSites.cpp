@@ -286,12 +286,12 @@ namespace Simulation::Lane
 			g_totalPasses.fetch_add(1, std::memory_order_relaxed);
 			FrameTiming::OnMainPass(g_pass.lane);
 			if (g_pass.lane) {
-				// An overlapped step ends at its join.
-				if (!g_overlapPass)
-					TexturesWritten();
 				g_totalLane.fetch_add(1, std::memory_order_relaxed);
-				if (!g_overlapPass)
+				// An overlapped step ends at its join.
+				if (!g_overlapPass) {
+					TexturesWritten();
 					Simulation::detail::SyncPoint(g_pass.laneGame, g_pass.laneReal);
+				}
 			} else {
 				g_totalMainOnly.fetch_add(1, std::memory_order_relaxed);
 				if (Tail::g_outstanding.load(std::memory_order_acquire))
@@ -375,16 +375,13 @@ namespace Simulation::Lane
 		// A call may go to another plugin's hook, which the thunk calls through. The jump's thunk takes whatever target it holds.
 		namespace Check = RenderGraph::Engine::CodeCheck;
 		for (const auto& site : { clear, start, player, trees, w1, projectiles, hazards, casters, imageSpace, splatter, interfaceEffects, grid, tempEffects, finishProjectiles,
-				 tempNodes, timeManager, footIkClear, playerMove, player3D, playerEquips, player3DWait })
-			Check::RequireChainedCall("simulation lane", site.name, site.at);
-		Check::RequireOpcode("simulation lane", playerAnim.name, playerAnim.at, 0xE9);
-		for (const auto& site : lists)
+				 tempNodes, timeManager, footIkClear, playerMove, player3D, playerEquips, player3DWait, lists[0], lists[1], lists[2], lists[3], lists[4], lists[5] })
 			if (site.at)
 				Check::RequireChainedCall("simulation lane", site.name, site.at);
+		Check::RequireOpcode("simulation lane", playerAnim.name, playerAnim.at, 0xE9);
 		// A plugin that loaded before CS and hooked a site CS skips is inside the thunk's call, so it is skipped too.
-		for (const auto& site : { clear, start, trees, w1, projectiles, hazards, casters, imageSpace, splatter, interfaceEffects, grid, tempEffects, finishProjectiles, tempNodes })
-			Check::NoteSkippedHook("simulation lane", site.name, site.at, "on main-only passes", "runs at the simulation rate rather than every pass");
-		for (const auto& site : lists)
+		for (const auto& site : { clear, start, trees, w1, projectiles, hazards, casters, imageSpace, splatter, interfaceEffects, grid, tempEffects, finishProjectiles, tempNodes,
+				 lists[0], lists[1], lists[2], lists[3], lists[4], lists[5] })
 			if (site.at)
 				Check::NoteSkippedHook("simulation lane", site.name, site.at, "on main-only passes", "runs at the simulation rate rather than every pass");
 		for (const auto& site : { playerAnim, playerMove, player3D, playerEquips })
