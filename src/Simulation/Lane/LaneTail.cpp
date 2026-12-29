@@ -406,6 +406,11 @@ namespace Simulation::Lane
 				namespace Trace = Scheduling::EngineTrace;
 				static_assert(Trace::kJoinReasons.size() == static_cast<std::size_t>(JoinReason::Other) + 1);
 				const Trace::Scope work(Trace::Part::JoinWork, nullptr, static_cast<std::uint8_t>(a_reason));
+				// What the join runs, by name: the parts inside it.
+				const auto run = [&](const char* a_name, auto&& a_call) {
+					const Trace::Scope part(Trace::Part::JoinWork, a_name, static_cast<std::uint8_t>(a_reason));
+					a_call();
+				};
 				std::optional<Trace::Scope> waiting;
 				waiting.emplace(Trace::Part::JoinWait, nullptr, static_cast<std::uint8_t>(a_reason));
 				const auto start = Util::SteadyNowNs();
@@ -453,33 +458,33 @@ namespace Simulation::Lane
 					const LaneTimeScope laneTime;
 					// What waited from list 4, in its order: the collision damage drain (Cell animations' end), the player's Ragdoll post
 					// physics, VM render-safe, IO.
-					Physics::AtJoin();
+					run("collision damage", [] { Physics::AtJoin(); });
 					if (g_playerRagdollPending.exchange(false, std::memory_order_acq_rel)) {
-						RagdollActor::func(g_playerHandle, 0, 0, 0);
+						run("player ragdoll", [] { RagdollActor::func(g_playerHandle, 0, 0, 0); });
 						g_stats.playerRagdolls.fetch_add(1, std::memory_order_relaxed);
 					}
 					if (const auto call = g_afterRagdolls.exchange(nullptr, std::memory_order_acq_rel))
-						call(g_afterRagdollsArg.load(std::memory_order_relaxed));
+						run("a plugin's work after the ragdolls", [&] { call(g_afterRagdollsArg.load(std::memory_order_relaxed)); });
 					for (auto n = g_deferred[kVmRenderSafe].exchange(0); n; --n)
-						JobStub<kVmRenderSafe>::func(nullptr);
+						run("VM render-safe", [] { JobStub<kVmRenderSafe>::func(nullptr); });
 					for (auto n = g_deferred[kIo].exchange(0); n; --n)
-						JobStub<kIo>::func(nullptr);
+						run("IO", [] { JobStub<kIo>::func(nullptr); });
 					if (g_aiPending.exchange(false, std::memory_order_acq_rel)) {
 						using Counter = void (*)(RE::ProcessLists*, bool);
 						static const auto counter = Fn<Counter>(40365, 41379);
 						auto* lists = RE::ProcessLists::GetSingleton();
 						counter(lists, true);
 						// The lane step's delta, which the job passes: it read the global after the lane pass put the main pass's back.
-						NrsProcessLists::func(lists, g_laneGame);
+						run("process lists", [&] { NrsProcessLists::func(lists, g_laneGame); });
 						counter(lists, false);
 					}
 					if (g_postAiPending.exchange(false, std::memory_order_acq_rel))
-						NrsPostAi::func(RE::Main::GetSingleton());
+						run("Main::PostAIJobUpdate", [] { NrsPostAi::func(RE::Main::GetSingleton()); });
 					for (auto n = g_deferred[kPostProcess].exchange(0); n; --n)
-						JobStub<kPostProcess>::func(nullptr);
+						run("Post process", [] { JobStub<kPostProcess>::func(nullptr); });
 					g_deferred[kPollControls].store(0);
 					for (auto n = g_deferred[kFaceMorphing].exchange(0); n; --n)
-						JobStub<kFaceMorphing>::func(nullptr);
+						run("Face morphing", [] { JobStub<kFaceMorphing>::func(nullptr); });
 				}
 				// The housekeeping round robin's FaceGen case, after face morphing, on the main thread as in vanilla.
 				RunOwedFaceGen();
