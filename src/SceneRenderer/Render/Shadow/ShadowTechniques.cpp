@@ -1,4 +1,3 @@
-// The closed set of Utility techniques the view pipelines compose, for the startup stage batch.
 
 #include "SceneRenderer/Render/Shadow/ShadowTechniques.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -20,8 +19,7 @@ namespace SceneRenderer::Draws
 		shadow.erase(std::ranges::unique(shadow).begin(), shadow.end());
 		out.shadow = static_cast<std::uint32_t>(shadow.size());
 
-		// A map's rule is pure over the object's flags and alpha test. These are the flags the rules read for their technique.
-		// The rest only reject an occluder. LOD never occludes, so its flags are left out.
+		// The flags a map's rule reads for its technique. The others only reject an occluder, and LOD never occludes.
 		using PropertyFlag = RE::BSShaderProperty::EShaderPropertyFlag;
 		constexpr std::uint64_t kRead[] = { static_cast<std::uint64_t>(PropertyFlag::kZBufferWrite), static_cast<std::uint64_t>(PropertyFlag::kVertexColors),
 			static_cast<std::uint64_t>(PropertyFlag::kTreeAnim), static_cast<std::uint64_t>(PropertyFlag::kSkinned) };
@@ -38,7 +36,7 @@ namespace SceneRenderer::Draws
 						leaf.flags |= kRead[i];
 				for (const bool alphaTesting : { false, true }) {
 					leaf.alphaTesting = alphaTesting;
-					// Occlusion modes add no bits, but the composition is the shadow lookups' all the same.
+					// Occlusion modes add no bits, but the shadow lookups compose them too.
 					if (const std::uint32_t technique = entry.technique(leaf))
 						occlusion.push_back(ViewPipelineTechnique(technique, OcclusionModeOf(map)));
 				}

@@ -1,4 +1,4 @@
-// Shadow phase readiness on the render thread. It holds the rasterizer state catalog, the view placements and per-slot readiness.
+// Shadow readiness on the render thread: the rasterizer states, the view placements and per-slot readiness.
 
 #include "EngineFixes/ShadowmapCascadeRasterizerFix.h"
 #include "SceneRenderer/Render/FrameDriver.h"
@@ -11,12 +11,11 @@ namespace SceneRenderer
 {
 	void ShadowEngine::BuildShadowCatalog()
 	{
-		// The engine's table is filled once the renderer is up; until then the catalog waits.
+		// The engine fills its table once the renderer is up.
 		auto& table = EngineRasterStates();
 		std::vector<D3D11_RASTERIZER_DESC> engine, cascades;
 		for (std::uint32_t bias = 0; bias < 12; ++bias) {
-			// Use the cull mode 1 entry, else 0. Wireframe entries are skipped.
-			// ShadowRasterStateId reports a depth clip it cannot express.
+			// Cull mode 1, else 0, never the wireframe entries. ShadowRasterStateId reports a depth clip it cannot express.
 			auto* entry = table[0][1][bias][0] ? table[0][1][bias][0] : table[0][0][bias][0];
 			if (!entry)
 				continue;
@@ -25,7 +24,7 @@ namespace SceneRenderer
 			if (desc.FillMode != D3D11_FILL_SOLID)
 				continue;
 			engine.push_back(desc);
-			// The sun's cascades draw with the engine's states, each cascade with its own bias.
+			// Each sun cascade has its own bias.
 			for (std::uint32_t cascade = 0; cascade < ShadowmapRasterizerFix::maxCascades; ++cascade) {
 				auto clone = desc;
 				ShadowmapRasterizerFix::CascadeRasterDesc(clone, cascade);
@@ -41,7 +40,7 @@ namespace SceneRenderer
 			const auto add = [&](const D3D11_RASTERIZER_DESC& a_desc) {
 				if (const std::uint32_t id = pipelines.ShadowRasterStateId(a_desc, renderMode)) {
 					states.Add(id, false);
-					// Only the sun's views have the volumetric class.
+					// The volumetric class is the sun's alone.
 					if (m == kSunShadowMode)
 						states.Add(id, true);
 				}
@@ -60,7 +59,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief Whether a placement's casters clip at windows: a sun cascade's (target 0) or its volumetric copy's (target 2). */
+		/** @brief A sun cascade (target 0) or its volumetric copy (target 2). */
 		bool SunWindowClips(const Draws::ShadowViewLayout& a_placement)
 		{
 			return a_placement.modeIndex == kSunShadowMode && (a_placement.target == 0 || a_placement.target == 2);
@@ -73,7 +72,7 @@ namespace SceneRenderer
 		auto* plain = renderer ? EngineRasterStates()[0][1][0][0] : nullptr;
 		if (!plain)
 			return false;
-		// Cascade c draws into slice c with its clone. Every other view uses depth bias mode 0.
+		// Cascade c draws into slice c with its clone. Other views use depth bias mode 0.
 		const std::uint32_t plainState = EngineRasterStateId(0, 1, 0, 0, kFirstShadowMode + kSunShadowMode);
 		(void)EngineRasterStateId(0, 1, 0, 0, kFirstShadowMode + kParabolicShadowMode);
 		const std::uint32_t unclampedState = EngineRasterStateId(0, 1, 0, 0, kFirstShadowMode + kPlainShadowMode);
@@ -93,7 +92,7 @@ namespace SceneRenderer
 			auto* texture = renderer->GetDepthStencilData().depthStencils[target].texture;
 			if (!texture)
 				continue;
-			// Import before any view draws into it.
+			// Before any view draws into it.
 			(void)ImportShadowDepth(index, target);
 			D3D11_TEXTURE2D_DESC desc{};
 			REX::W32::AsReal(texture)->GetDesc(&desc);
@@ -103,8 +102,7 @@ namespace SceneRenderer
 				} else if (index == 2) {
 					add(kSunShadowMode, index, slice, 0, desc.Width, desc.Height, plainState);
 				} else {
-					// Spot lights draw with the plain mode (0xD), focus shadows with the clamped one (0xE).
-					// A point light's paraboloid pair takes the two halves.
+					// Spot lights draw with the plain mode (0xD), focus shadows with the clamped one (0xE), a point light's pair with the two halves.
 					add(kSunShadowMode, index, slice, 0, desc.Width, desc.Height, plainState);
 					add(kPlainShadowMode, index, slice, 0, desc.Width, desc.Height, unclampedState);
 					add(kParabolicShadowMode, index, slice, 0, desc.Width, desc.Height / 2, plainState);
@@ -114,13 +112,12 @@ namespace SceneRenderer
 		}
 		if (placements.empty() || !plainState || !unclampedState)
 			return false;
-		// The new placements start on the plain states.
 		ApplyCasterStates({});
 		shadowPlacements = std::move(placements);
 		placementStates.clear();
 		casterTwins.clear();
 		twoSidedStates.clear();
-		// Only a feature with caster clip textures ever clips, and only one with a culling rule stops the culling. Without them no twin exists.
+		// Without caster clip textures or a culling rule there are no twins.
 		const bool clips = !Extensions::SunCasterClipIds().empty();
 		const bool unculls = Extensions::HasCasterCullingRule();
 		for (const auto& placement : shadowPlacements) {
@@ -133,7 +130,6 @@ namespace SceneRenderer
 		}
 		const auto unculledTwin = [&](std::uint32_t a_state) {
 			const std::uint32_t twin = unculls && a_state ? DrawPipelines::Get().ShadowTwoSidedTwin(a_state) : 0u;
-			// Modes share states.
 			if (const std::pair entry{ twin, a_state }; twin && std::ranges::find(twoSidedStates, entry) == twoSidedStates.end())
 				twoSidedStates.push_back(entry);
 			return twin;
@@ -146,7 +142,7 @@ namespace SceneRenderer
 		std::erase_if(casterTwins, [](const CasterStateTwins& a_twins) { return !a_twins.clip && !a_twins.unculled; });
 		if (shadow)
 			ShareDrawArgs(*shadow, shadowPlacements);
-		// The next revision reserves the latch and slots for these placements.
+		// For the latch and slots of these placements.
 		shadowHost.PostRevisionInputs();
 		logger::info("[DCLF] shadow view placements: {} (slots {} to {})", shadowPlacements.size(), shadowPlacements.front().slot, shadowPlacements.back().slot);
 		return true;
@@ -170,8 +166,8 @@ namespace SceneRenderer
 			const std::uint32_t unculled = clip ? twins->clipUnculled : twins->unculled;
 			placement.rasterState = a_states.unculled && unculled ? unculled : culled;
 		}
-		// The catalog follows, so the shadow build makes and waits for the pipelines of the states the views draw with now. The unculled
-		// twins join it beside the culled states, so a change between the two finds both built.
+		// The shadow build makes and waits for the catalog's states. The unculled twins join beside the culled states, so a change between the
+		// two finds both built.
 		std::string changed;
 		for (const auto& twins : casterTwins) {
 			auto& states = readyStates[twins.mode];
@@ -204,7 +200,7 @@ namespace SceneRenderer
 
 	std::size_t ShadowEngine::PlacementOf(const PendingView& a_view) const
 	{
-		// Prefer the placement for the view's mode, since a light slice has two. Falling back to any placement is a defect.
+		// A light slice has two placements. Any but the one for the view's mode is a defect.
 		std::size_t found = SIZE_MAX;
 		for (std::size_t p = 0; p < shadowPlacements.size(); ++p) {
 			const auto& placement = shadowPlacements[p];
@@ -233,26 +229,26 @@ namespace SceneRenderer
 
 	void IndirectDraws::UpdateShadowCapability()
 	{
-		// Scene side only. The frame's shadow epochs read readyModes instead.
+		// The scene side's. The frame's shadow epochs read readyModes instead.
 		auto& i = *impl->shadowEngine;
 		std::uint8_t phases = 0;
 		if (DrawPipelines::Get().Enabled() && TicketUtilityShader() && i.SetupShadow()) {
 			if (!i.shadowCatalogBuilt) {
 				i.BuildShadowCatalog();
 				if (i.shadowCatalogBuilt) {
-					// The pipelines' format is the depth-stencil view's, not the typeless texture's.
+					// The depth-stencil view's, not the typeless texture's.
 					if (auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer))
 						if (auto* view = renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kSHADOWMAPS_ESRAM].views[0]) {
 							D3D11_DEPTH_STENCIL_VIEW_DESC desc{};
 							REX::W32::AsReal(view)->GetDesc(&desc);
 							i.shadowTargetFormat = desc.Format;
 						}
-					// The sun and focus shadows (clamped), points (paraboloid), and spot lights (plain).
+					// Sun and focus (clamped), points (paraboloid), spots (plain).
 					i.readyModes[kSunShadowMode] = i.readyModes[kParabolicShadowMode] = i.readyModes[kPlainShadowMode] = true;
 					i.NoteCapability(false, "the casters' modes and the catalog set up");
 				}
 			}
-			// Before the placements' imports: a later one would rebuild the graph mid-play.
+			// Before the placements' imports, since a later one would rebuild the graph mid-play.
 			if (i.shadowCatalogBuilt && !i.occlusionPlaced)
 				i.PlaceOcclusionMaps();
 			if (i.shadowCatalogBuilt && i.shadowPlacements.empty() && i.BuildShadowPlacements())
@@ -267,7 +263,7 @@ namespace SceneRenderer
 					              0;
 			}
 		}
-		// The inputs that later builds and the scene lane's shadow lookups resolve against.
+		// For later builds and the scene lane's shadow lookups.
 		auto& views = i.lastShadow;
 		views.known = phases != 0;
 		for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
@@ -291,15 +287,15 @@ namespace SceneRenderer
 		const auto& object = a_tables.objects[a_slot];
 		if (object.geometryIndex >= a_tables.geometries.size())
 			return WaitReason::ShadowPipelines;
-		// A slot past the scene buffers has no input until they grow.
+		// It has no input until the buffers grow.
 		if (!FitsScene(a_tables, a_slot, true))
 			return WaitReason::PastShadowBuffers;
-		// Use the lookups' immutable inputs, not the render thread's readyModes, which grow over time. With none yet, the caster waits.
+		// Not the render thread's readyModes, which grow over time.
 		const auto* inputs = static_cast<const ShadowLookupInputs*>(lookups.shadowInputs.get());
 		if (!inputs)
 			return WaitReason::ShadowPipelines;
-		// Fade is culled on the GPU, so nothing waits for the engine's cull. As in BuildKeptShadow, each state of the object's class
-		// in the phase's modes needs its pipeline, and an alpha-tested technique needs its diffuse imported.
+		// Fade is culled on the GPU. As in BuildKeptShadow, each state of the object's class in the phase's modes needs its pipeline, and an
+		// alpha-tested technique its diffuse.
 		for (std::uint32_t m = 0; m < kShadowModeCount; ++m) {
 			if (Extensions::ShadowViewsSet().phaseOfMode[m] != a_phase || !inputs->modes[m])
 				continue;

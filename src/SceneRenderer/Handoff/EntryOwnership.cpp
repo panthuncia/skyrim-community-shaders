@@ -54,14 +54,14 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/** @brief A record's class name. RTTI objects are static data in their module, so reading one is not a read of the scene. */
+		/** @brief RTTI objects are static data in their module, so this does not read the scene. */
 		const char* RttiName(const SceneCapture::NodeRecord& a_record)
 		{
 			const auto* rtti = static_cast<const RE::NiRTTI*>(a_record.rtti);  // lifetime-ok: static data
 			return rtti && rtti->name ? rtti->name : "no RTTI";
 		}
 
-		// PlanFromMirror's reason for a subtree the mirror does not hold whole.
+		// The mirror does not hold the subtree whole.
 		constexpr const char* kUnrecorded = "a node without a mirror record";
 
 		bool RecordIs(const SceneCapture::NodeRecord& a_record, const char* a_name)
@@ -75,8 +75,7 @@ namespace SceneRenderer
 	{
 		if (!installed || !a_root)
 			return nullptr;
-		// Judge each node and geometry by its OnVisible slot, not its RTTI. A hidden static is left out. A node the mirror has no record
-		// of rejects the entry until a structural event writes it again.
+		// By OnVisible slot, not RTTI. A node without a mirror record rejects the entry until a structural event writes it again.
 		auto plan = std::make_shared<EntryCutPlan>();
 		auto& out = *plan;
 		std::vector<std::pair<const RE::NiSwitchNode*, std::int32_t>> path;
@@ -100,7 +99,7 @@ namespace SceneRenderer
 				}
 				const auto* geometry = static_cast<const RE::BSGeometry*>(a_key);  // lifetime-ok: a key, not followed
 				const auto [object, verdict] = a_geometry(geometry);
-				// A hidden static's geometry is neither. Unhiding it replans the entry.
+				// Unhiding it replans the entry.
 				if (verdict == Eligibility::kEntryHiddenStatic) {
 					++hidden;
 					return;
@@ -134,7 +133,7 @@ namespace SceneRenderer
 				a_self(a_self, child, false);
 		};
 		visit(visit, a_root, true);
-		// Nothing of DCLF's leaves nothing to own, except under a root that holds only hidden statics, which nobody draws until unhidden.
+		// A root that holds only hidden statics is kept: nobody draws them until they are unhidden.
 		const bool empty = !ours && !(hidden && !others);
 		out.rejectReason = rejected ? rejected : empty ? "no DCLF geometry" :
 		                                                 nullptr;
@@ -158,7 +157,7 @@ namespace SceneRenderer
 	{
 		DCLF_ZONE("CS.DCLF.EntryOwnership");
 		++counters.frames;
-		// A frame without candidates drops the switch changes, so the next one reads every switch.
+		// A frame without candidates drops the switch changes.
 		const bool switchResync = Scene::FrameView::Get().TakeSwitchChanges(switchChanges);
 		liveStale = switchResync || liveStale;
 		const auto candidates = Scene::FrameView::Get().GetEntryCandidates();
@@ -167,7 +166,7 @@ namespace SceneRenderer
 			return;
 		}
 		const std::int64_t start = Engine::Now();
-		// Entries whose versions moved since the last snapshot are planned again. The rest stand.
+		// Only entries whose versions moved since the last snapshot are planned again.
 		if (cut.candidates != candidates) {
 			std::vector<std::uint32_t> changedEntries;
 			ChangedEntriesByLog(cut.candidates.get(), *candidates, changedEntries);
@@ -179,7 +178,7 @@ namespace SceneRenderer
 			if (!cut.admitted[a_e])
 				cut.pendingAdmission.push_back(a_e);
 		};
-		// Switch events name the entries to read again. A resync or skipped frame reads all.
+		// Switch events name the entries to read again.
 		if (liveStale) {
 			std::fill(cut.memberLive.begin(), cut.memberLive.end(), std::uint8_t(1));
 			for (std::uint32_t e = 0; e < cut.switchBegin.size(); ++e)
@@ -207,7 +206,7 @@ namespace SceneRenderer
 	{
 		if (!cut.candidates)
 			return;
-		// By pointer alone. Nothing here is dereferenced.
+		// By pointer alone.
 		const auto& candidates = *cut.candidates;
 		for (const auto* geometry : a_joined)
 			if (const auto it = candidates.geometries.find(geometry); it != candidates.geometries.end() && it->second < candidates.geometryEntry.size())
@@ -249,7 +248,7 @@ namespace SceneRenderer
 			cut.roots[e] = root;
 			if (!root)
 				continue;
-			// The coordinator planned the entry from its mirror as it wrote it (PlanFromMirror).
+			// Planned by the coordinator (PlanFromMirror).
 			static const EntryCutPlan unplanned{ .plan = static_cast<std::uint8_t>(EntryPlan::Rejected), .rejectReason = "no plan" };
 			const auto* plan = e < candidates.entryPlans.size() ? candidates.entryPlans[e].get() : nullptr;
 			SplicePlan(e, plan ? *plan : unplanned);
@@ -258,7 +257,7 @@ namespace SceneRenderer
 		}
 		resize(capacity);
 		std::erase_if(cut.pendingAdmission, [capacity](std::uint32_t a_e) { return a_e >= capacity; });
-		// Repack once garbage exceeds live members, so it costs one copy per member let go.
+		// One copy per member let go.
 		if (cut.garbage > cut.members.size() / 2)
 			CompactCut();
 	}
@@ -282,7 +281,7 @@ namespace SceneRenderer
 		for (std::uint32_t w = cut.switchBegin[e]; w < cut.switchEnd[e]; ++w)
 			cut.switchEntry.insert_or_assign(cut.switches[w], e);
 		RefreshLive(e);
-		// Admitted again if its DCLF members are unchanged, otherwise queued for RunAdmission.
+		// With other DCLF members it is queued for RunAdmission.
 		if (const auto it = cut.admittedRoots.find(root); it != cut.admittedRoots.end() && it->second == MemberSignature(e))
 			cut.admitted[e] = 1;
 		else
@@ -333,7 +332,7 @@ namespace SceneRenderer
 			bool all = true;
 			for (std::uint32_t m = cut.memberBegin[e]; m < cut.memberEnd[e] && all; ++m) {
 				const auto& member = cut.members[m];
-				// A member the snapshot does not list may be gone, so wait for a snapshot that lists it.
+				// It may be gone, so wait for a snapshot that lists it.
 				if (!candidates.geometries.contains(member.geometry)) {
 					all = false;
 					retry.push_back(e);
@@ -369,9 +368,8 @@ namespace SceneRenderer
 
 	void EntryOwnership::SyncRootOwnership()
 	{
-		// An admitted fade root's fade is FadeStateCS's from the next frame. Its kAccumulated is written at AtUpdateEntry: a clear bit
-		// would stop AE 19384 animating a root that never fades.
-		// Only the entries in ownDirty are judged. Those that moved leave their old state's sets before joining the new one.
+		// From the next frame an admitted fade root's fade is FadeStateCS's. AtUpdateEntry writes its kAccumulated, since a clear bit would stop
+		// AE 19384 animating a root that never fades. Entries that moved leave their old state's sets before joining the new one.
 		std::sort(ownDirty.begin(), ownDirty.end());
 		ownDirty.erase(std::unique(ownDirty.begin(), ownDirty.end()), ownDirty.end());
 		std::vector<std::uint32_t> joined;
@@ -416,7 +414,7 @@ namespace SceneRenderer
 		}
 		if (fadeLeft.empty() && fadeJoined.empty())
 			return;
-		// The coordinator takes the owned set whole, latest wins.
+		// The coordinator takes the latest whole.
 		Scene::FrameView::Get().PostOwnedRoots(ownedFadeRoots);
 		Extensions::OwnedRootsChanged({ fadeLeft, fadeJoined });
 	}
@@ -459,9 +457,8 @@ namespace SceneRenderer
 			return;
 		DCLF_ZONE("CS.DCLF.AccumulatedWrites");
 		IndirectDraws::Get().WriteAccumulated([this](const void* a_root) { return ownedRoots.contains(a_root); });
-		// The tree manager's loop later in this Main::Update reads these writes. Features/Fades' fade writers run last.
+		// The tree manager's loop later in this Main::Update reads these. Features/Fades' writers run last.
 		Extensions::OwnedRootsUpdateEntry();
-		// The observers' late point, after the writes.
 		Extensions::OwnedRootsAfterWrites();
 	}
 
@@ -498,8 +495,7 @@ namespace SceneRenderer
 		if (installed)
 			return;
 		const auto base = REL::Module::get().base();
-		// Without the main walk and the root states nothing builds the programs or the fades the owned roots need.
-		// One missing means a failed install, and PostPostLoad fails at its end.
+		// They build the programs and fades the owned roots need. PostPostLoad fails at its end.
 		if (!Extensions::MainWalkInstalled() || !Extensions::RootStatesInstalled()) {
 			HookSites::NoteFailed("the entry ownership", !Extensions::MainWalkInstalled() ? "the main walk's hook (Features/Portals) is not installed" :
 																							"the root states' hooks (Features/Fades) are not installed");
@@ -508,8 +504,7 @@ namespace SceneRenderer
 		Extensions::NoteEntryOwnershipInstalled();
 		REL::Relocation<std::uintptr_t> triShape{ RE::VTABLE_BSTriShape[0] };
 		geometryOnVisible = reinterpret_cast<const std::uintptr_t*>(triShape.address())[0x34];
-		// A slot may hold another hook that ends in the engine's function, so both the slot and the engine's NiNode::OnVisible count.
-		// The startup log names each slot's module.
+		// A slot may hold another hook that ends in the engine's function, so both count.
 		const auto slot = [](std::uintptr_t a_vtable) { return reinterpret_cast<const std::uintptr_t*>(a_vtable)[0x34]; };
 		wideOnVisible.node = slot(REL::Relocation<std::uintptr_t>{ RE::VTABLE_NiNode[0] }.address());
 		wideOnVisible.engineNode = base + Engine::Offset{ { 70307 }, { 68956 } };
