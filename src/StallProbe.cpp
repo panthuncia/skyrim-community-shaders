@@ -20,6 +20,7 @@
 #	include <limits>
 #	include <memory>
 #	include <mutex>
+#	include <optional>
 #	include <string>
 #	include <string_view>
 #	include <vector>
@@ -63,6 +64,15 @@ namespace StallProbe
 			std::string mark;  // the test marks given since the last update
 		};
 
+		/** @brief One game update's part of the latency chain: its poll, its Main::UpdatePlayer and its camera capture. steady_clock ns. */
+		struct ChainTimes
+		{
+			std::int64_t pollNs = 0, updatePlayerStartNs = 0, updatePlayerEndNs = 0, captureNs = 0;
+			RE::NiMatrix3 rotation{};
+		};
+
+		constexpr auto kPoints = static_cast<std::size_t>(WatchedPoint::kCount);
+
 		struct RenderRecord
 		{
 			std::int64_t presentNs = 0;
@@ -73,17 +83,15 @@ namespace StallProbe
 			// The render's marks, and the newest published snapshot at its camera and at its Present. steady_clock ns; 0 when unknown.
 			std::array<std::int64_t, kRenderMarks> markNs{};
 			std::int64_t newestAtCameraNs = 0, newestAtPresentNs = 0;
-			std::int64_t pollNs = 0, updatePlayerStartNs = 0, updatePlayerEndNs = 0, captureNs = 0;
-			RE::NiMatrix3 rotation{};
-			// The camera the render drew: the snapshot's, or late look's turn of it (Camera Latency Fix).
+			ChainTimes chain;  // the drawn snapshot's
+			// The camera it drew with: the snapshot's, or late look's turn of it. Kept while a render names no other.
 			RE::NiMatrix3 drawnRotation{};
 			RE::NiPoint3 drawnEye{};
 			bool haveEye = false;
 			float alphaMain = std::numeric_limits<float>::quiet_NaN(), alphaLane = std::numeric_limits<float>::quiet_NaN();
 			std::uint64_t valuesSeq = 0;  // the frame values upload whose watched rows the report joins in
 			std::int64_t queuedPresentNs = 0;
-			// The watched actors' lights and grass bodies (OnDrawnPoint), by WatchedPoint.
-			std::array<RE::NiPoint3, static_cast<std::size_t>(WatchedPoint::kCount)> points{};
+			std::array<RE::NiPoint3, kPoints> points{};
 			std::uint32_t havePoints = 0;
 			RelocationCommit relocations{};
 			// Since the last record: cycles that the rendering thread and the submission thread ran, ORG's inline late batch recording,
@@ -92,10 +100,9 @@ namespace StallProbe
 			org::diagnostics::RecordFrameCounts recording;
 			std::uint32_t stageSwitches = 0;
 		};
-		constexpr const char* kPointNames[static_cast<std::size_t>(WatchedPoint::kCount)] = { "plight", "plight0", "nlight", "nlight0", "pgrass",
+		constexpr const char* kPointNames[kPoints] = { "plight", "plight0", "nlight", "nlight0", "pgrass",
 			"pgrass0", "ngrass", "ngrass0", "pivot", "pivot0", "eye0" };
 
-		constexpr auto kWatched = static_cast<std::size_t>(WatchedRow::kCount);
 		/** @brief One upload job's watched rows, by its sequence in a ring. Written by the job, read by the report. */
 		struct DrawnRows
 		{
@@ -113,8 +120,7 @@ namespace StallProbe
 		struct Chain
 		{
 			std::atomic<std::uint64_t> id{ 0 };
-			std::int64_t pollNs = 0, updatePlayerStartNs = 0, updatePlayerEndNs = 0, captureNs = 0;
-			RE::NiMatrix3 rotation{};
+			ChainTimes times;
 		};
 		constexpr std::size_t kChains = 1024;
 
@@ -173,7 +179,7 @@ namespace StallProbe
 			std::atomic<std::uint32_t> loadEpoch{ 0 };  // one more for each update that ends with the loading menu open
 			std::atomic<std::int64_t> lastPollNs{ 0 };
 			std::uint32_t updatePlayerSlot = kMaxSlots;
-			std::int64_t updatePlayerPollNs = 0, updatePlayerStartNs = 0, updatePlayerEndNs = 0;  // game thread: the latest call
+			ChainTimes update;  // game thread: the latest Main::UpdatePlayer's
 			std::unique_ptr<Chain[]> chains = std::make_unique<Chain[]>(kChains);
 			std::atomic<std::int64_t> newestNs{ 0 };
 			std::atomic<std::uint32_t> stageSwitches{ 0 };  // OnStageSwitch, since the last render record
@@ -211,17 +217,7 @@ namespace StallProbe
 		// The render parts of the thread that renders: the time since the last Present, and each open part's start.
 		thread_local std::array<std::int64_t, kRenderParts> t_renderTicks{};
 		thread_local std::array<std::int64_t, kRenderParts> t_renderOpen{};
-		thread_local std::array<std::int64_t, kRenderMarks> t_renderMarks{};
-		thread_local std::int64_t t_newestAtCamera = 0;
-		thread_local RE::NiMatrix3 t_drawnRotation{};
-		thread_local RE::NiPoint3 t_drawnEye{};
-		thread_local bool t_haveEye = false;
-		thread_local float t_alphaMain = std::numeric_limits<float>::quiet_NaN(), t_alphaLane = std::numeric_limits<float>::quiet_NaN();
-		thread_local std::uint64_t t_valuesSeq = 0;
-		thread_local std::int64_t t_queuedPresentNs = 0;
-		thread_local std::array<RE::NiPoint3, static_cast<std::size_t>(WatchedPoint::kCount)> t_points{};
-		thread_local std::uint32_t t_havePoints = 0;
-		thread_local RelocationCommit t_relocations{};
+		thread_local RenderRecord t_next;  // what this thread's next Present records
 		thread_local std::uint64_t t_renderCycles = 0;
 		std::atomic<HANDLE> g_submitThread{ nullptr };  // kept open to the exit
 
@@ -233,6 +229,22 @@ namespace StallProbe
 		}
 
 		std::int64_t CyclesBetween(std::uint64_t a_last, std::uint64_t a_now) { return a_last && a_now ? static_cast<std::int64_t>(a_now - a_last) : 0; }
+
+		template <class Values>
+		void Cells(std::ostream& a_out, const Values& a_values)
+		{
+			for (const auto value : a_values)
+				a_out << ',' << value;
+		}
+
+		template <class Names>
+		void NameCells(std::ostream& a_out, std::string_view a_prefix, const Names& a_names)
+		{
+			for (const auto* name : a_names)
+				a_out << ',' << a_prefix << name;
+		}
+
+		void PointCells(std::ostream& a_out, const RE::NiPoint3& a_at) { a_out << ',' << a_at.x << ',' << a_at.y << ',' << a_at.z; }
 
 		void LogFull(const char* a_table) { logger::warn("[StallProbe] {} is full: it takes no more rows, and the run went on after its last one", a_table); }
 
@@ -278,6 +290,25 @@ namespace StallProbe
 				{ "max", maxMs }, { "over50", over(50) }, { "over100", over(100) }, { "over250", over(250) } };
 		}
 
+		/** @brief 0 for the player, 1 for the watched NPC. */
+		std::optional<std::size_t> WatchedActor(std::uint32_t a_formID)
+		{
+			if (a_formID == 0x14)
+				return 0;
+			if (a_formID && a_formID == g_state->watchedNpc.load(std::memory_order_acquire))
+				return 1;
+			return std::nullopt;
+		}
+
+		/** @brief Under watchMutex. */
+		void WatchRow(WatchedRow a_row, const void* a_geometry, std::uint32_t a_boneOffset, std::uint32_t a_boneRows)
+		{
+			const auto k = static_cast<std::size_t>(a_row);
+			g_state->watchedGeometry[k] = a_geometry;
+			g_state->watchedRows[k] = a_boneRows;
+			g_state->watchedBlock[k].store((std::uint64_t(a_boneOffset) << 32) | a_boneRows, std::memory_order_release);
+		}
+
 		/** @brief Writes both tables and the summary. At exit, on the exit step's thread; the threads that record may still run. */
 		void Report()
 		{
@@ -295,8 +326,7 @@ namespace StallProbe
 			{
 				std::ofstream out(directory / "stall-updates.csv");
 				out << "end_ns,dur_us,load_epoch,kind,paused,interior,x,y";
-				for (const auto* name : kPartNames)
-					out << ',' << name;
+				NameCells(out, "", kPartNames);
 				for (std::uint32_t k = 0; k < slots; ++k)
 					out << ",\"" << s.siteNames[k] << '"';
 				for (std::uint32_t k = 0; k < slots; ++k)
@@ -307,8 +337,7 @@ namespace StallProbe
 					const auto& r = s.updates[i];
 					out << r.endNs << ',' << r.durUs << ',' << r.loadEpoch << ',' << int(r.kind) << ',' << int(r.paused) << ',' << int(r.interior) << ','
 					    << r.x << ',' << r.y;
-					for (const auto us : r.partUs)
-						out << ',' << us;
+					Cells(out, r.partUs);
 					for (std::uint32_t k = 0; k < slots; ++k)
 						out << ',' << r.siteUs[k];
 					for (std::uint32_t k = 0; k < slots; ++k)
@@ -320,10 +349,8 @@ namespace StallProbe
 			{
 				std::ofstream out(directory / "stall-renders.csv");
 				out << "present_ns,published_ns,snapshot";
-				for (const auto* name : kRenderPartNames)
-					out << ",r." << name;
-				for (const auto* name : kRenderMarkNames)
-					out << ",m." << name;
+				NameCells(out, "r.", kRenderPartNames);
+				NameCells(out, "m.", kRenderMarkNames);
 				out << ",newest_camera_ns,newest_present_ns,poll_ns,up_start_ns,up_end_ns,capture_ns,yaw,pitch,drawn_yaw,drawn_pitch";
 				// Blank where a render has no value: no blend yet, no watched row, no upload.
 				out << ",values_seq,alpha_main,alpha_lane,cam_x,cam_y,cam_z,player_x,player_y,player_z,npc_x,npc_y,npc_z,phys_x,phys_y,phys_z,nphys_x,nphys_y,nphys_z";
@@ -335,31 +362,25 @@ namespace StallProbe
 				for (const auto* name : { "snap", "drawn" })
 					out << ',' << name << "_fx," << name << "_fy," << name << "_fz," << name << "_rx," << name << "_ry," << name << "_rz";
 				out << ",rec.resolved,rec.kept";
-				for (const auto* name : org::diagnostics::kRecordThreadNames)
-					out << ",rec.n." << name;
-				for (const auto* name : org::diagnostics::kRecordThreadNames)
-					out << ",rec.us." << name;
+				NameCells(out, "rec.n.", org::diagnostics::kRecordThreadNames);
+				NameCells(out, "rec.us.", org::diagnostics::kRecordThreadNames);
 				out << ",rec.passes";
-				for (const auto* name : org::diagnostics::kRecordMissNames)
-					out << ",miss." << name;
-				out << ",rec.reprepares,rec.reprepare_us,rec.ticket_waits,rec.ticket_wait_us,rec.record_late_us,rec.revision,rec.stage_switches,rec.heaviest,queued_present_ns";
-				out << '\n';
+				NameCells(out, "miss.", org::diagnostics::kRecordMissNames);
+				out << ",rec.reprepares,rec.reprepare_us,rec.ticket_waits,rec.ticket_wait_us,rec.record_late_us,rec.revision,rec.stage_switches,rec.heaviest,queued_present_ns\n";
 				const double usPerCycle = nsPerCycle / 1e3;
 				const auto point = [&out](bool a_have, const RE::NiPoint3& a_at) {
 					if (a_have)
-						out << ',' << a_at.x << ',' << a_at.y << ',' << a_at.z;
+						PointCells(out, a_at);
 					else
 						out << ",,,";
 				};
 				for (std::size_t i = 0; i < renders; ++i) {
 					const auto& r = s.renders[i];
 					out << r.presentNs << ',' << r.publishedNs << ',' << r.snapshot;
-					for (const auto us : r.partUs)
-						out << ',' << us;
-					for (const auto ns : r.markNs)
-						out << ',' << ns;
-					out << ',' << r.newestAtCameraNs << ',' << r.newestAtPresentNs << ',' << r.pollNs << ',' << r.updatePlayerStartNs << ','
-					    << r.updatePlayerEndNs << ',' << r.captureNs << ',' << Heading(r.rotation.entry) << ',' << Elevation(r.rotation.entry) << ','
+					Cells(out, r.partUs);
+					Cells(out, r.markNs);
+					out << ',' << r.newestAtCameraNs << ',' << r.newestAtPresentNs << ',' << r.chain.pollNs << ',' << r.chain.updatePlayerStartNs << ','
+					    << r.chain.updatePlayerEndNs << ',' << r.chain.captureNs << ',' << Heading(r.chain.rotation.entry) << ',' << Elevation(r.chain.rotation.entry) << ','
 					    << Heading(r.drawnRotation.entry) << ',' << Elevation(r.drawnRotation.entry) << ',' << r.valuesSeq << ',';
 					if (!std::isnan(r.alphaMain))
 						out << r.alphaMain;
@@ -374,34 +395,26 @@ namespace StallProbe
 						point(joined && rows.have[k], rows.at[k]);
 					for (std::size_t k = 0; k < r.points.size(); ++k)
 						point((r.havePoints >> k) & 1u, r.points[k]);
-					for (std::size_t k = 0; k < kWatched; ++k) {
-						const bool have = joined && rows.have[k];
-						out << ',';
-						if (have)
-							out << rows.heading[k];
-						out << ',';
-						if (have)
-							out << rows.newestHeading[k];
-					}
+					for (std::size_t k = 0; k < kWatched; ++k)
+						if (joined && rows.have[k])
+							out << ',' << rows.heading[k] << ',' << rows.newestHeading[k];
+						else
+							out << ",,";
 					const auto& moves = r.relocations;
 					out << ',' << static_cast<double>(r.renderCycles) * usPerCycle << ',' << static_cast<double>(r.submitCycles) * usPerCycle << ','
 					    << moves.sealUs << ',' << moves.commitUs << ',' << moves.pollUs << ',' << moves.waitUs << ',' << moves.queueUs << ',' << moves.switchUs << ','
 					    << moves.submitUs << ',' << moves.queued << ',' << moves.switched << ',' << moves.waits;
-					for (const auto* rotation : { &r.rotation, &r.drawnRotation })
+					for (const auto* rotation : { &r.chain.rotation, &r.drawnRotation })
 						for (const std::uint32_t column : { 0u, 2u })
-							point(true, { rotation->entry[0][column], rotation->entry[1][column], rotation->entry[2][column] });
+							PointCells(out, { rotation->entry[0][column], rotation->entry[1][column], rotation->entry[2][column] });
 					const auto& rec = r.recording;
 					out << ',' << rec.resolved << ',' << rec.kept;
-					for (const auto n : rec.recorded)
-						out << ',' << n;
-					for (const auto us : rec.recordUs)
-						out << ',' << us;
+					Cells(out, rec.recorded);
+					Cells(out, rec.recordUs);
 					out << ',' << rec.passes;
-					for (const auto n : rec.misses)
-						out << ',' << n;
+					Cells(out, rec.misses);
 					out << ',' << rec.reprepares << ',' << rec.reprepareUs << ',' << rec.ticketWaits << ',' << rec.ticketWaitUs << ',' << rec.recordLateUs << ','
-					    << rec.revisionRecordings << ',' << r.stageSwitches << ",\"" << rec.heaviest << ' ' << rec.heaviestUs << "\"," << r.queuedPresentNs;
-					out << '\n';
+					    << rec.revisionRecordings << ',' << r.stageSwitches << ",\"" << rec.heaviest << ' ' << rec.heaviestUs << "\"," << r.queuedPresentNs << '\n';
 				}
 			}
 			{
@@ -413,7 +426,7 @@ namespace StallProbe
 					const auto& h = s.hops[i];
 					out << h.ns << ',' << h.thread << ',' << kHopNames[static_cast<std::size_t>(h.hop)] << ',' << h.yaw << ',' << h.value << ',' << h.value2 << ',' << h.camera << ',' << h.target << ',' << h.node << ',' << h.id;
 					for (const auto* p : { &h.location, &h.root, &h.bone, &h.controller, &h.cameraAt })
-						out << ',' << p->x << ',' << p->y << ',' << p->z;
+						PointCells(out, *p);
 					out << '\n';
 				}
 			}
@@ -431,8 +444,7 @@ namespace StallProbe
 			{
 				std::ofstream out(directory / "stall-values.csv");
 				out << "seq,kick_ns,dispatch_ns,start_ns,end_ns,cpu_ns";
-				for (const auto* name : kValuesStepNames)
-					out << ",s." << name;
+				NameCells(out, "s.", kValuesStepNames);
 				for (std::size_t p = 0; p < kValuesPools; ++p) {
 					const auto* name = s.valuesPoolNames[p].load(std::memory_order_acquire);
 					out << ",p." << (name ? name : std::to_string(p).c_str());
@@ -443,10 +455,8 @@ namespace StallProbe
 					const auto& j = s.valuesJobs[i];
 					out << j.seq << ',' << j.kickNs << ',' << j.dispatchNs << ',' << j.startNs << ',' << j.endNs << ','
 					    << static_cast<std::int64_t>(static_cast<double>(j.cycles) * nsPerCycle);
-					for (const auto ns : j.stepNs)
-						out << ',' << ns;
-					for (const auto ns : j.poolNs)
-						out << ',' << ns;
+					Cells(out, j.stepNs);
+					Cells(out, j.poolNs);
 					out << ',' << j.tickets << ',' << j.stagedRows << ',' << j.stagedPaletteRows << ',' << j.blendRows << ',' << j.blendBlocks << ',' << j.blendPaletteRows
 					    << ',' << j.copiedKb << ',' << j.runs << ',' << j.sentKb << ',' << j.cpu << '\n';
 				}
@@ -578,13 +588,14 @@ namespace StallProbe
 
 	void NameSlot(std::uint32_t a_slot, const char* a_name, bool a_counted) noexcept
 	{
-		if (On() && a_slot < kMaxSlots) {
-			g_state->siteNames[a_slot] = a_name;
-			g_state->siteCounted[a_slot] = a_counted;
-			g_state->siteJob[a_slot] = std::string_view(a_name).starts_with("job ");
-			if (std::string_view(a_name) == kUpdatePlayerSite)
-				g_state->updatePlayerSlot = a_slot;
-		}
+		if (!On() || a_slot >= kMaxSlots)
+			return;
+		const std::string_view name = a_name;
+		g_state->siteNames[a_slot] = a_name;
+		g_state->siteCounted[a_slot] = a_counted;
+		g_state->siteJob[a_slot] = name.starts_with("job ");
+		if (name == kUpdatePlayerSite)
+			g_state->updatePlayerSlot = a_slot;
 	}
 
 	void SiteTime(std::uint32_t a_slot, std::int64_t a_ticks) noexcept
@@ -594,9 +605,9 @@ namespace StallProbe
 		s.siteCalls[a_slot].fetch_add(1, std::memory_order_relaxed);
 		// Main::UpdatePlayer (main thread) takes the newest poll.
 		if (a_slot == s.updatePlayerSlot) {
-			s.updatePlayerEndNs = Util::ClockNs();
-			s.updatePlayerStartNs = s.updatePlayerEndNs - ToNs(a_ticks);
-			s.updatePlayerPollNs = s.lastPollNs.load(std::memory_order_acquire);
+			s.update.updatePlayerEndNs = Util::ClockNs();
+			s.update.updatePlayerStartNs = s.update.updatePlayerEndNs - ToNs(a_ticks);
+			s.update.pollNs = s.lastPollNs.load(std::memory_order_acquire);
 		}
 		// The player's positions as each frame job ends show which job moves the body.
 		if (s.siteJob[a_slot])
@@ -672,7 +683,8 @@ namespace StallProbe
 				LogFull("stall-renders.csv");
 			return;
 		}
-		RenderRecord record;
+		RenderRecord record = std::exchange(t_next, {});
+		t_next.drawnRotation = record.drawnRotation;
 		record.loadEpoch = s.loadEpoch.load(std::memory_order_relaxed);
 		record.presentNs = Util::ClockNs();
 		// This render's parts, with the open ones (End's) up to now.
@@ -684,18 +696,6 @@ namespace StallProbe
 			}
 			record.partUs[p] = ToUs(std::exchange(t_renderTicks[p], 0));
 		}
-		record.markNs = std::exchange(t_renderMarks, {});
-		record.newestAtCameraNs = std::exchange(t_newestAtCamera, 0);
-		record.drawnRotation = t_drawnRotation;
-		record.drawnEye = t_drawnEye;
-		record.haveEye = std::exchange(t_haveEye, false);
-		record.alphaMain = std::exchange(t_alphaMain, std::numeric_limits<float>::quiet_NaN());
-		record.alphaLane = std::exchange(t_alphaLane, std::numeric_limits<float>::quiet_NaN());
-		record.valuesSeq = std::exchange(t_valuesSeq, 0);
-		record.queuedPresentNs = std::exchange(t_queuedPresentNs, 0);
-		record.points = t_points;
-		record.havePoints = std::exchange(t_havePoints, 0u);
-		record.relocations = std::exchange(t_relocations, {});
 		// A thread that presents again after another did has run other work since its own last Present.
 		const auto thread = ::GetCurrentThreadId();
 		const bool samePresenter = s.presentThread.exchange(thread, std::memory_order_acq_rel) == thread;
@@ -711,13 +711,8 @@ namespace StallProbe
 			record.snapshot = snapshot->id;
 			record.publishedNs = std::chrono::duration_cast<std::chrono::nanoseconds>(snapshot->published.time_since_epoch()).count();
 			const auto& chain = s.chains[snapshot->id % kChains];
-			if (chain.id.load(std::memory_order_acquire) == snapshot->id) {
-				record.pollNs = chain.pollNs;
-				record.updatePlayerStartNs = chain.updatePlayerStartNs;
-				record.updatePlayerEndNs = chain.updatePlayerEndNs;
-				record.captureNs = chain.captureNs;
-				record.rotation = chain.rotation;
-			}
+			if (chain.id.load(std::memory_order_acquire) == snapshot->id)
+				record.chain = chain.times;
 		}
 		s.renders[at] = record;
 	}
@@ -731,7 +726,7 @@ namespace StallProbe
 	void OnRelocations(const RelocationCommit& a_commit) noexcept
 	{
 		if (On())
-			t_relocations = a_commit;
+			t_next.relocations = a_commit;
 	}
 
 	void OnSubmitThread() noexcept
@@ -756,11 +751,9 @@ namespace StallProbe
 		auto& chain = s.chains[a_snapshot % kChains];
 		chain.id.store(0, std::memory_order_relaxed);
 		std::atomic_thread_fence(std::memory_order_release);
-		chain.pollNs = s.updatePlayerPollNs;
-		chain.updatePlayerStartNs = s.updatePlayerStartNs;
-		chain.updatePlayerEndNs = s.updatePlayerEndNs;
-		chain.captureNs = Util::ClockNs();
-		chain.rotation = a_rotation;
+		chain.times = s.update;
+		chain.times.captureNs = Util::ClockNs();
+		chain.times.rotation = a_rotation;
 		chain.id.store(a_snapshot, std::memory_order_release);
 		OnLookHop(LookHop::Capture, Heading(a_rotation.entry), 0.0f, a_snapshot);
 	}
@@ -775,22 +768,22 @@ namespace StallProbe
 	{
 		if (!On())
 			return;
-		t_renderMarks[static_cast<std::size_t>(a_mark)] = Util::ClockNs();
+		t_next.markNs[static_cast<std::size_t>(a_mark)] = Util::ClockNs();
 		if (a_mark == RenderMark::Camera)
-			t_newestAtCamera = g_state->newestNs.load(std::memory_order_acquire);
+			t_next.newestAtCameraNs = g_state->newestNs.load(std::memory_order_acquire);
 	}
 
 	void OnDrawnCamera(const RE::NiMatrix3& a_rotation, const RE::NiPoint3& a_position) noexcept
 	{
-		t_drawnRotation = a_rotation;
-		t_drawnEye = a_position;
-		t_haveEye = true;
+		t_next.drawnRotation = a_rotation;
+		t_next.drawnEye = a_position;
+		t_next.haveEye = true;
 	}
 
 	void OnPresentationAlpha(float a_main, float a_lane) noexcept
 	{
-		t_alphaMain = a_main;
-		t_alphaLane = a_lane;
+		t_next.alphaMain = a_main;
+		t_next.alphaLane = a_lane;
 	}
 
 	void SetWatchedNpc(std::uint32_t a_formID) noexcept
@@ -798,16 +791,10 @@ namespace StallProbe
 		if (!On())
 			return;
 		auto& s = *g_state;
-		const auto k = static_cast<std::size_t>(WatchedRow::Npc);
 		std::scoped_lock lock(s.watchMutex);
-		s.watchedGeometry[k] = nullptr;
-		s.watchedRows[k] = 0;
-		s.watchedBlock[k].store(0, std::memory_order_relaxed);
-		const auto physics = static_cast<std::size_t>(WatchedRow::NpcPhysics);
 		s.physicsSkin[1] = nullptr;
-		s.watchedGeometry[physics] = nullptr;
-		s.watchedRows[physics] = 0;
-		s.watchedBlock[physics].store(0, std::memory_order_relaxed);
+		WatchRow(WatchedRow::Npc, nullptr, 0, 0);
+		WatchRow(WatchedRow::NpcPhysics, nullptr, 0, 0);
 		s.watchedNpc.store(a_formID, std::memory_order_release);
 	}
 
@@ -819,53 +806,42 @@ namespace StallProbe
 	void OnDrawnPoint(WatchedPoint a_point, const RE::NiPoint3& a_position) noexcept
 	{
 		const auto k = static_cast<std::size_t>(a_point);
-		t_points[k] = a_position;
-		t_havePoints |= 1u << k;
+		t_next.points[k] = a_position;
+		t_next.havePoints |= 1u << k;
 	}
 
 	void OnActorPalette(std::uint32_t a_formID, const void* a_geometry, std::uint32_t a_boneOffset, std::uint32_t a_boneRows) noexcept
 	{
 		auto& s = *g_state;
-		const auto row = a_formID == 0x14 ? WatchedRow::Player : a_formID && a_formID == s.watchedNpc.load(std::memory_order_acquire) ? WatchedRow::Npc :
-		                                                                                                                                WatchedRow::kCount;
-		if (row == WatchedRow::kCount)
+		const auto who = WatchedActor(a_formID);
+		if (!who)
 			return;
-		{
-			std::scoped_lock lock(s.watchMutex);
-			const std::size_t who = row == WatchedRow::Player ? 0 : 1;
-			if (a_geometry && a_geometry == s.physicsSkin[who]) {
-				const auto physics = static_cast<std::size_t>(who ? WatchedRow::NpcPhysics : WatchedRow::PlayerPhysics);
-				s.watchedGeometry[physics] = a_geometry;
-				s.watchedRows[physics] = a_boneRows;
-				s.watchedBlock[physics].store((std::uint64_t(a_boneOffset) << 32) | a_boneRows, std::memory_order_release);
-				return;
-			}
+		const auto now = Util::ClockNs();
+		std::scoped_lock lock(s.watchMutex);
+		if (a_geometry && a_geometry == s.physicsSkin[*who]) {
+			WatchRow(*who ? WatchedRow::NpcPhysics : WatchedRow::PlayerPhysics, a_geometry, a_boneOffset, a_boneRows);
+			return;
 		}
 		// The geometry with the most bones (the body) keeps the watch while it is sampled; a later sample of it updates its block. One
 		// not sampled for a second (unequipped, or the 3D rebuilt) gives the watch up.
+		const auto row = *who ? WatchedRow::Npc : WatchedRow::Player;
 		const auto k = static_cast<std::size_t>(row);
-		const auto now = Util::ClockNs();
-		std::scoped_lock lock(s.watchMutex);
 		if (s.watchedGeometry[k] != a_geometry && a_boneRows <= s.watchedRows[k] && now - s.watchedSeenNs[k] < 1'000'000'000)
 			return;
 		s.watchedSeenNs[k] = now;
-		s.watchedGeometry[k] = a_geometry;
-		s.watchedRows[k] = a_boneRows;
-		s.watchedBlock[k].store((std::uint64_t(a_boneOffset) << 32) | a_boneRows, std::memory_order_release);
+		WatchRow(row, a_geometry, a_boneOffset, a_boneRows);
 	}
 
 	void OnPhysicsSkin(std::uint32_t a_formID, const void* a_geometry) noexcept
 	{
 		if (!On() || !a_geometry)
 			return;
-		auto& s = *g_state;
-		const std::size_t who = a_formID == 0x14 ? 0 : a_formID && a_formID == s.watchedNpc.load(std::memory_order_acquire) ? 1 :
-		                                                                                                                      2;
-		if (who > 1)
+		const auto who = WatchedActor(a_formID);
+		if (!who)
 			return;
-		std::scoped_lock lock(s.watchMutex);
+		std::scoped_lock lock(g_state->watchMutex);
 		// The newest skin named takes the watch: one moved while its 3D attached may be gone since.
-		s.physicsSkin[who] = a_geometry;
+		g_state->physicsSkin[*who] = a_geometry;
 	}
 
 	std::pair<std::uint32_t, std::uint32_t> WatchedBlock(WatchedRow a_row) noexcept
@@ -876,7 +852,7 @@ namespace StallProbe
 
 	void OnValuesKick(std::uint64_t a_seq) noexcept
 	{
-		t_valuesSeq = a_seq;
+		t_next.valuesSeq = a_seq;
 	}
 
 	void OnValuesJob(const ValuesJob& a_job) noexcept
@@ -904,7 +880,7 @@ namespace StallProbe
 
 	void OnQueuedPresentWait(std::int64_t a_ns) noexcept
 	{
-		t_queuedPresentNs += a_ns;
+		t_next.queuedPresentNs += a_ns;
 	}
 
 	void OnDrawnRows(std::uint64_t a_seq, const std::array<RE::NiPoint3, kWatched>& a_at, const std::array<float, kWatched>& a_heading,
@@ -983,12 +959,8 @@ namespace StallProbe
 				s.bone.store(found, std::memory_order_release);
 			}
 		}
-		// The world camera's yaw as CS's capture computes it.
-		float camera = 0.0f;
-		if (const auto* worldCamera = RE::Main::WorldRootCamera())
-			camera = Heading(worldCamera->world.rotate.entry);
-		// The third-person state's targetYaw when it is the current state, and the yaw of the player's current 3D root (first person:
-		// the first-person skeleton) as the world rotation's first column.
+		const auto* worldCamera = RE::Main::WorldRootCamera();
+		const float camera = worldCamera ? Heading(worldCamera->world.rotate.entry) : 0.0f;
 		float target = 0.0f, node = 0.0f;
 		// Read once: the main thread changes the state, and the camera keeps every state object.
 		const auto* playerCamera = RE::PlayerCamera::GetSingleton();
@@ -1001,7 +973,7 @@ namespace StallProbe
 			}
 		}
 		Hop hop{ Util::ClockNs(), ::GetCurrentThreadId(), a_hop, player ? player->data.angle.z : 0.0f, a_value, a_value2, camera, target, node, a_id };
-		if (const auto* worldCamera = RE::Main::WorldRootCamera())
+		if (worldCamera)
 			hop.cameraAt = worldCamera->world.translate;
 		if (player) {
 			hop.location = player->data.location;

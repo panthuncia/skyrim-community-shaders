@@ -169,7 +169,9 @@ namespace StallProbe
 		kCount
 	};
 
-	/** @brief The "watch" test command: the NPC whose drawn row the renders record, by form id (0 for none). Any thread. */
+	inline constexpr auto kWatched = static_cast<std::size_t>(WatchedRow::kCount);
+
+	/** @brief The "watch" test command: the watched NPC's form id, 0 for none. Any thread. */
 	void SetWatchedNpc(std::uint32_t a_formID) noexcept;
 	std::uint32_t WatchedNpc() noexcept;
 
@@ -218,10 +220,8 @@ namespace StallProbe
 	* @brief DCLF's upload job a_seq, once its drawn rows are final: the watched bodies' positions, and their headings in radians as
 	* drawn and as sampled last. a_have is false for a body with no block. Any thread.
 	*/
-	void OnDrawnRows(std::uint64_t a_seq, const std::array<RE::NiPoint3, static_cast<std::size_t>(WatchedRow::kCount)>& a_at,
-		const std::array<float, static_cast<std::size_t>(WatchedRow::kCount)>& a_heading,
-		const std::array<float, static_cast<std::size_t>(WatchedRow::kCount)>& a_newestHeading,
-		const std::array<bool, static_cast<std::size_t>(WatchedRow::kCount)>& a_have) noexcept;
+	void OnDrawnRows(std::uint64_t a_seq, const std::array<RE::NiPoint3, kWatched>& a_at, const std::array<float, kWatched>& a_heading,
+		const std::array<float, kWatched>& a_newestHeading, const std::array<bool, kWatched>& a_have) noexcept;
 
 	/** @brief The "look" test command: mouse counts went into the poll now. Any thread. */
 	void OnLookStep(std::int32_t a_counts, std::int32_t a_countsY = 0) noexcept;
@@ -395,9 +395,8 @@ namespace StallProbe
 	inline void OnPhysicsSkin(std::uint32_t, const void*) noexcept {}
 	inline std::pair<std::uint32_t, std::uint32_t> WatchedBlock(WatchedRow) noexcept { return {}; }
 	inline void OnValuesKick(std::uint64_t) noexcept {}
-	inline void OnDrawnRows(std::uint64_t, const std::array<RE::NiPoint3, static_cast<std::size_t>(WatchedRow::kCount)>&,
-		const std::array<float, static_cast<std::size_t>(WatchedRow::kCount)>&, const std::array<float, static_cast<std::size_t>(WatchedRow::kCount)>&,
-		const std::array<bool, static_cast<std::size_t>(WatchedRow::kCount)>&) noexcept {}
+	inline void OnDrawnRows(std::uint64_t, const std::array<RE::NiPoint3, kWatched>&, const std::array<float, kWatched>&,
+		const std::array<float, kWatched>&, const std::array<bool, kWatched>&) noexcept {}
 	inline void OnValuesJob(const ValuesJob&) noexcept {}
 	inline void NameValuesPool(std::size_t, const char*) noexcept {}
 	inline void OnQueuedPresentWait(std::int64_t) noexcept {}
