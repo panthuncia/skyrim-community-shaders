@@ -226,6 +226,15 @@ namespace DCLF::Features::Sky::Native
 				depthBias = 0;
 			}
 
+			/** @brief RenderBatches' group step for a sub-group (SubGroupOf). A face keeps its cull mode. */
+			void Group(std::uint32_t a_sub, bool a_face)
+			{
+				if (!a_face)
+					cull = (a_sub == 2 || a_sub == 3) ? Family::Mode::kCullNone : Family::Mode::kCullBack;
+				alphaTest = a_sub == 1 || a_sub == 3 || a_sub == 4;
+				alphaToCoverage = 0;
+			}
+
 			/** @brief The shadow state the engine's face render leaves at its sky batch. Its render flags (8) keep the cull mode for every pass. */
 			static Modes FaceBatch()
 			{
@@ -1426,25 +1435,27 @@ namespace DCLF::Features::Sky::Native
 			a_owners.reserve(a_owners.size() + 8 * (a_batch.size() + a_effects.size() + a_clouds.size()));
 			Modes modes = a_modes;
 			std::uint32_t current = UINT32_MAX;
+			const auto setTechnique = [&](std::uint32_t a_technique) {
+				if (a_technique == current)
+					return;
+				if (current != UINT32_MAX)
+					modes.Restore();
+				modes.Setup(a_technique);
+				current = a_technique;
+			};
+			const auto draw = [&](const PassObject& a_object, std::int32_t* a_cloudLayers) {
+				std::string why;
+				const auto result = BuildPass(a_frame, a_object, current, modes, a_cloudLayers, a_draws.emplace_back(), a_owners, why);
+				Take(result, a_draws, a_view, current, std::move(why), a_why);
+			};
 			for (const auto& facePass : a_batch) {
-				if (a_view != View::Face)
-					modes.cull = (facePass.sub == 2 || facePass.sub == 3) ? Family::Mode::kCullNone : Family::Mode::kCullBack;
-				modes.alphaTest = facePass.sub == 1 || facePass.sub == 3 || facePass.sub == 4;
-				modes.alphaToCoverage = 0;
-				const std::uint32_t technique = TechniqueOf(facePass.passId);
-				if (technique != current) {
-					if (current != UINT32_MAX)
-						modes.Restore();
-					modes.Setup(technique);
-					current = technique;
-				}
+				modes.Group(facePass.sub, a_view == View::Face);
+				setTechnique(TechniqueOf(facePass.passId));
 				const auto& object = ObjectOf(facePass, a_camera, turned);
 				// SetupGeometry: the sun and the moons blend additively.
 				if (object.type == 0 || object.type == 6)
 					modes.blend = Family::Mode::kBlendAdditive;
-				std::string why;
-				const auto result = BuildPass(a_frame, object, technique, modes, nullptr, a_draws.emplace_back(), a_owners, why);
-				Take(result, a_draws, a_view, technique, std::move(why), a_why);
+				draw(object, nullptr);
 			}
 			// The effects' states carry from pass to pass. The clouds' techniques set every state the effects change.
 			modes = a_groupModes;
@@ -1485,16 +1496,8 @@ namespace DCLF::Features::Sky::Native
 				if (a_view != View::Face)
 					modes.cull = object.twoSided ? Family::Mode::kCullNone : Family::Mode::kCullBack;
 				modes.alphaTest = object.alphaTest;
-				const std::uint32_t technique = TechniqueOf(facePass.passId);
-				if (technique != current) {
-					if (current != UINT32_MAX)
-						modes.Restore();
-					modes.Setup(technique);
-					current = technique;
-				}
-				std::string why;
-				const auto result = BuildPass(a_frame, object, technique, modes, &lastLayer, a_draws.emplace_back(), a_owners, why);
-				Take(result, a_draws, a_view, technique, std::move(why), a_why);
+				setTechnique(TechniqueOf(facePass.passId));
+				draw(object, &lastLayer);
 			}
 		}
 
@@ -1610,8 +1613,7 @@ namespace DCLF::Features::Sky::Native
 		const auto& object = Turned(glare->pass, root->BillboardAt(glare->billboard), glare->relative, Viewer::Of(cameraWorld.rotate, cameraWorld.translate), turned);
 		// The group step's cull and alpha test for the glare's sub-group. The resolve functions leave the other modes at 0.
 		Modes modes;
-		modes.cull = (glare->sub == 2 || glare->sub == 3) ? Family::Mode::kCullNone : Family::Mode::kCullBack;
-		modes.alphaTest = glare->sub == 1 || glare->sub == 3 || glare->sub == 4;
+		modes.Group(glare->sub, false);
 		modes.Setup(TechniqueOf(kGlarePass));
 		return BuildPass(Frame(a_inputs, root->globals), object, TechniqueOf(kGlarePass), modes, nullptr, a_draw, a_owners, a_why);
 	}
