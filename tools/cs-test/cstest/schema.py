@@ -23,6 +23,11 @@ class ConfigError(Exception):
     """A configuration the harness refuses before launch."""
 
 
+def switch_text(value):
+    """A config value as a switch or the game's INI takes it: 1 and 0 for true and false."""
+    return str(int(value) if isinstance(value, bool) else value)
+
+
 def check_dump(dump):
     """The dump's problems: a list of lines, empty when it can be the schema."""
     if not isinstance(dump, dict):
@@ -146,7 +151,7 @@ class Schema:
         if kind == "bool":
             if not isinstance(value, bool):
                 raise ConfigError(f"{key} takes true or false, not {value!r}")
-            return "1" if value else "0"
+            return switch_text(value)
         if kind == "int":
             if isinstance(value, bool) or not isinstance(value, int):
                 raise ConfigError(f"{key} takes a whole number, not {value!r}")
@@ -156,13 +161,9 @@ class Schema:
                 raise ConfigError(f"{key} takes one of {', '.join(entry.get('choices', []))}, not {value!r}")
             return value.lower()
         if kind == "string":
-            if isinstance(value, bool):
-                return "1" if value else "0"
-            if isinstance(value, (int, float)):
-                return str(value)
-            if not isinstance(value, str):
+            if not isinstance(value, (bool, int, float, str)):
                 raise ConfigError(f"{key} takes a string, not {value!r}")
-            return value
+            return switch_text(value)
         raise ConfigError(f"{key} has type {kind}, which convert does not take")
 
     def preset(self, key, value):

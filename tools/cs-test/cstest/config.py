@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import checks, extras
 from .paths import CONFIG_DIR
-from .schema import ConfigError
+from .schema import ConfigError, switch_text
 from .steps import MILESTONES, parse as parse_steps
 
 WAITS = ("settled", "shaders", "reload", "defines", "nvperf", "pass-capture", "capture-recording", "capture-done", "capture-cancelled", "vram-settled", "holders-released", "rayscene", "rayprobe", "elapsed")
@@ -78,12 +78,10 @@ def find_config(name, config_dir=CONFIG_DIR):
         extras.add_for_config(path)
         return path
     candidate = Path(config_dir) / f"{name}.toml"
-    if not candidate.exists():
-        if extra := extras.find_config(name):
-            return extra
-        known = ", ".join(sorted(p.stem for p in Path(config_dir).glob("*.toml")))
-        raise ConfigError(f"no config '{name}' in {config_dir} (known: {known})")
-    return candidate
+    if found := candidate if candidate.exists() else extras.find_config(name):
+        return found
+    known = ", ".join(sorted(p.stem for p in Path(config_dir).glob("*.toml")))
+    raise ConfigError(f"no config '{name}' in {config_dir} (known: {known})")
 
 
 def load_file(path):
@@ -148,15 +146,13 @@ def apply_set(merged, assignment, schema):
         merged.setdefault(table, {})[name] = value
         return
     for full in schema.expand(key):
-        t, n = full.split(".", 1)
-        merged.setdefault(t, {})[n] = value
+        table, name = full.split(".", 1)
+        merged.setdefault(table, {})[name] = value
 
 
 def generates_frames(steps, saved_settings):
     """Whether the run turns frame generation on, with an fg step or a saved setting."""
-    if any(s.get("do") == "fg" and s.get("arg") != "off" for s in steps):
-        return True
-    return any(isinstance(values, dict) and bool(values.get("frameGeneration", False)) for values in saved_settings.values())
+    return any(s.get("do") == "fg" and s.get("arg") != "off" for s in steps) or any(isinstance(values, dict) and bool(values.get("frameGeneration", False)) for values in saved_settings.values())
 
 
 def check_fixed(merged):
@@ -346,7 +342,7 @@ def first_session(first, schema):
     for var, value in first.get("env", {}).items():
         if not schema.env_allowed(var):
             raise ConfigError(f"unknown switch [first.env] {var}")
-        env[var] = "1" if value is True else "0" if value is False else str(value)
+        env[var] = switch_text(value)
     return {"env": env, "steps": check_steps(first.get("steps", [])), "kill_at_log": first.get("kill_at_log", ""),
             "timeout_s": first.get("timeout_s", 180)}
 
@@ -360,9 +356,7 @@ def flatten(merged, schema, name):
     check_fixed(merged)
 
     env, origin = {}, {}
-    features_disabled = []
-    features_enabled = []
-    typed = []
+    features_disabled, features_enabled, typed = [], [], []
     for table in sorted(merged):
         if table in FIXED or table in RAW_TABLES or table == "steps":
             continue
@@ -405,20 +399,16 @@ def flatten(merged, schema, name):
             raise ConfigError(f"[env] {var}: write {schema.get(key)['use_instead']} instead")
         if var in origin:
             raise ConfigError(f"{var} is set by {origin[var]} and by [env]: keep one")
-        if isinstance(value, bool):
-            value = "1" if value else "0"
-        env[var] = str(value)
+        env[var] = switch_text(value)
         origin[var] = "env"
 
     dclf_ini = {}
     for var, value in merged.get("dclf_ini", {}).items():
         if not schema.env_allowed(var):
             raise ConfigError(f"unknown switch [dclf_ini] {var}")
-        dclf_ini[var] = "1" if value is True else "0" if value is False else str(value)
+        dclf_ini[var] = switch_text(value)
 
     game = merged.get("game", {})
-    timeouts = dict(DEFAULT_TIMEOUTS)
-    timeouts.update(merged.get("timeouts", {}))
     expect = merged.get("expect", {})
     graph = expect.get("graph_frames", {})
     # Empty when the config asks nothing of the graph, so the harness skips the check.
@@ -442,7 +432,7 @@ def flatten(merged, schema, name):
         "dclf_ini": dclf_ini,
         # save = "none": no save; the steps start the game themselves (a console coc at main-menu).
         "game": {"save": "" if game.get("save") == "none" else game.get("save", "autoload"), "cell": game.get("cell", "")},
-        "timeouts": timeouts,
+        "timeouts": {**DEFAULT_TIMEOUTS, **merged.get("timeouts", {})},
         "steps": steps,
         "expect": {"reach": expect.get("reach", ""), "shots": list(expect.get("shots", [])), "no_log": list(expect.get("no_log", [])),
                    "log": list(expect.get("log", [])),
@@ -521,7 +511,7 @@ def diff(base, other, prefix=""):
     for key in keys:
         if key in ("name", "run_id", "run_dir", "origin"):
             continue
-        a, b = base.get(key, None), other.get(key, None)
+        a, b = base.get(key), other.get(key)
         path = f"{prefix}.{key}" if prefix else key
         if isinstance(a, dict) and isinstance(b, dict):
             out.extend(diff(a, b, path))
