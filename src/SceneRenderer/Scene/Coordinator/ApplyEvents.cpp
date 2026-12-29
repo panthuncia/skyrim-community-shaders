@@ -953,7 +953,7 @@ namespace SceneRenderer::Scene
 			const auto* object = static_cast<const RE::NiAVObject*>(key);
 			const auto* at = mirror.Node(key);
 			key = at ? at->parent : nullptr;
-			if (!rootDependents.contains(object))
+			if (!rootDependents.Find(object))
 				continue;
 			if (const auto motion = rootMotion.find(object); motion != rootMotion.end() && motion->second)
 				continue;
@@ -982,7 +982,7 @@ namespace SceneRenderer::Scene
 			const auto* at = mirror.Node(key);
 			const auto* object = static_cast<const RE::NiAVObject*>(key);
 			key = at ? at->parent : nullptr;
-			if (rootDependents.contains(object))
+			if (rootDependents.Find(object))
 				ScheduleRoot(object);
 		}
 		ForEachMirror(mirror, a_node, [&](const void* a_key, const SceneCapture::NodeRecord& a_record) {
@@ -1096,8 +1096,8 @@ namespace SceneRenderer::Scene
 		ankerl::unordered_dense::set<const void*> categoryEvents;
 		auto announceMembers = [&](const void* a_category) {
 			const auto* node = static_cast<const RE::NiNode*>(a_category);  // lifetime-ok: a key
-			if (const auto members = categoryMembers.find(node); members != categoryMembers.end())
-				for (auto* geometry : members->second)
+			if (const auto* members = categoryMembers.Find(node))
+				for (auto* geometry : *members)
 					if (const auto entry = tracked.find(geometry); entry != tracked.end() && entry->second.categoryNode == node)
 						announced.insert(geometry);
 		};

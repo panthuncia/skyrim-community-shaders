@@ -127,8 +127,8 @@ namespace SceneRenderer::Scene
 			entryCandidateSet.clear();
 			ownSignature.clear();
 			entriesDirty.clear();
-			for (const auto& [root, dependents] : rootDependents)
-				entriesDirty.push_back(root);
+			for (const auto& [root, dependents] : rootDependents.Lists())
+				entriesDirty.push_back(static_cast<const RE::NiAVObject*>(root));  // lifetime-ok: a key
 		}
 		if (!entriesDirty.empty()) {
 			std::sort(entriesDirty.begin(), entriesDirty.end());
@@ -139,9 +139,9 @@ namespace SceneRenderer::Scene
 				bool candidate = false;
 				// A sum of hashes, so a geometry listed again at the end changes nothing.
 				std::uint64_t signature = 0;
-				if (const auto it = rootDependents.find(entriesDirty[a_index]); it != rootDependents.end() && !it->second.empty()) {
+				if (const auto* dependents = rootDependents.Find(entriesDirty[a_index]); dependents && !dependents->empty()) {
 					candidate = true;
-					for (auto* geometry : it->second) {
+					for (auto* geometry : *dependents) {
 						const auto entry = tracked.find(geometry);
 						if (entry == tracked.end() || !Eligibility::Candidate(VerdictOf(entry->second), switchNodes, [&] { return mirror.Leaf(geometry); })) {
 							candidate = false;
@@ -170,9 +170,8 @@ namespace SceneRenderer::Scene
 				}
 				written = written || (candidate && entriesForced.contains(root));
 				if (written) {
-					const auto dependents = candidate ? rootDependents.find(root) : rootDependents.end();
-					const bool listed = dependents != rootDependents.end();
-					entryTable.Set(root, listed ? &dependents->second : nullptr, candidateVersions, geometryOf, listed ? planOf(root) : nullptr);
+					const auto* dependents = candidate ? rootDependents.Find(root) : nullptr;
+					entryTable.Set(root, dependents, candidateVersions, geometryOf, dependents ? planOf(root) : nullptr);
 				}
 			}
 			entriesDirty.clear();
@@ -183,9 +182,8 @@ namespace SceneRenderer::Scene
 				const auto it = tracked.find(const_cast<RE::BSGeometry*>(a_geometry));
 				return it != tracked.end() ? it->second.listedRoot : nullptr; },
 			[&](const RE::NiAVObject* a_root) {
-				const auto dependents = rootDependents.find(a_root);
-				const bool listed = dependents != rootDependents.end();
-				entryTable.Set(a_root, listed ? &dependents->second : nullptr, candidateVersions, geometryOf, listed ? planOf(a_root) : nullptr);
+				const auto* dependents = rootDependents.Find(a_root);
+				entryTable.Set(a_root, dependents, candidateVersions, geometryOf, dependents ? planOf(a_root) : nullptr);
 			});
 		if (entryTable.changed || !entryCandidates)
 			entryCandidates = entryTable.Publish(entryCandidatesGeneration, publicationSequence + 1, [this](const RE::NiAVObject* a_root) { return OwnedRoot(a_root); });

@@ -1081,7 +1081,8 @@ namespace SceneRenderer::Scene
 		if (a_root && a_tracked.listedRoot) {
 			MarkListedRootDirty(a_tracked.listedRoot);
 			TouchPlacedDependent(a_tracked.listedRoot, a_geometry);
-			if (Unlist(rootDependents, rootDependentsAt, a_tracked.listedRoot, a_geometry)) {
+			rootDependents.Remove(a_tracked.listedRoot, a_geometry);
+			if (rootDependents.Find(a_tracked.listedRoot)) {
 				dirtyRoots.push_back(a_tracked.listedRoot);
 			} else {
 				rootMotion.erase(a_tracked.listedRoot);
@@ -1118,7 +1119,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ReleaseRootOwner(const RE::NiAVObject* a_root)
 	{
-		if (!a_root || rootDependents.contains(a_root))
+		if (!a_root || rootDependents.Find(a_root))
 			return;
 		if (const auto it = rootOwners.find(a_root); it != rootOwners.end()) {
 			HandBack(std::move(it->second));
@@ -1152,12 +1153,12 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ScheduleRoot(const RE::NiAVObject* a_root, bool a_whole)
 	{
-		const auto it = rootDependents.find(a_root);
+		const auto* dependents = rootDependents.Find(a_root);
 		auto& d = placementDeltaStats;
 		if (!a_whole) {
 			// Read the root's motion again, and reclassify the dependents only if the verdict changed.
 			++d.dirtyRoots;
-			d.rootDependentsListed += it != rootDependents.end() ? it->second.size() : 0;
+			d.rootDependentsListed += dependents ? dependents->size() : 0;
 			const auto motion = rootMotion.find(a_root);
 			if (motion == rootMotion.end() || RootMovesNow(a_root) == motion->second) {
 				return;
@@ -1167,9 +1168,9 @@ namespace SceneRenderer::Scene
 		rootMotion.erase(a_root);
 		if (movingRoots.erase(a_root))
 			placementRootsTouched.push_back(a_root);
-		if (it == rootDependents.end())
+		if (!dependents)
 			return;
-		for (auto* geometry : it->second)
+		for (auto* geometry : *dependents)
 			if (const auto entry = tracked.find(geometry); entry != tracked.end() && PlacementMatters(entry->second)) {
 				Reclassify(entry->first, entry->second);
 				d.rootDependentsScheduled += a_whole ? 0u : 1u;

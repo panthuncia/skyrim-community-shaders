@@ -34,7 +34,7 @@ namespace SceneRenderer::Scene
 			a_listing = { a_key, epoch };
 		}
 
-		/** @brief For an entry with a list of keys under one epoch. */
+		/** @brief For an entry that keeps its key or keys itself. */
 		void Add(const void* a_key, RE::BSGeometry* a_geometry)
 		{
 			auto& list = byKey[a_key];
@@ -76,6 +76,7 @@ namespace SceneRenderer::Scene
 			const auto it = byKey.find(a_key);
 			return it != byKey.end() ? &it->second : nullptr;
 		}
+		const ankerl::unordered_dense::map<const void*, std::vector<RE::BSGeometry*>>& Lists() const { return byKey; }
 		bool Contains(const void* a_key, const RE::BSGeometry* a_geometry) const { return positions.contains(Position{ a_key, a_geometry }); }
 		template <class Visit>
 		void ForEach(Visit&& a_visit) const

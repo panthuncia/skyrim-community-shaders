@@ -185,8 +185,8 @@ namespace SceneRenderer::Scene
 			return it == currentRoots.end() || it->second.category != a_category;
 		};
 		std::vector<const RE::NiNode*> scanned;
-		for (const auto& [node, members] : categoryMembers)
-			if (!current.contains(const_cast<RE::NiNode*>(node))) {
+		for (const auto& [key, members] : categoryMembers.Lists())
+			if (auto* node = static_cast<RE::NiNode*>(const_cast<void*>(key)); !current.contains(node)) {  // lifetime-ok: a key
 				++a.categoriesLeft;
 				scanned.push_back(node);
 			}
@@ -197,10 +197,10 @@ namespace SceneRenderer::Scene
 															 std::find(scanned.begin(), scanned.end(), entry.category) == scanned.end())
 					scanned.push_back(entry.category);
 		for (std::size_t i = 0; i < scanned.size(); ++i) {
-			const auto members = categoryMembers.find(scanned[i]);
-			if (members == categoryMembers.end())
+			const auto* members = categoryMembers.Find(scanned[i]);
+			if (!members)
 				continue;
-			for (auto* geometry : members->second) {
+			for (auto* geometry : *members) {
 				const auto entry = tracked.find(geometry);
 				if (entry == tracked.end() || entry->second.categoryNode != scanned[i])
 					continue;
@@ -250,7 +250,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::UnlistCategoryMember(RE::BSGeometry* a_geometry, Tracked& a_tracked)
 	{
 		if (a_tracked.categoryNode)
-			Unlist(categoryMembers, categoryMembersAt, static_cast<const RE::NiNode*>(a_tracked.categoryNode), a_geometry);
+			categoryMembers.Remove(a_tracked.categoryNode, a_geometry);
 	}
 
 	std::string Coordinator::TakeAttachLine()
@@ -515,8 +515,8 @@ namespace SceneRenderer::Scene
 		}
 		if (entry.categoryNode != a_categoryNode) {
 			if (entry.categoryNode)
-				Unlist(categoryMembers, categoryMembersAt, static_cast<const RE::NiNode*>(entry.categoryNode), a_geometry);
-			List(categoryMembers, categoryMembersAt, static_cast<const RE::NiNode*>(a_categoryNode), a_geometry);
+				categoryMembers.Remove(entry.categoryNode, a_geometry);
+			categoryMembers.Add(a_categoryNode, a_geometry);
 		}
 		entry.categoryNode = a_categoryNode;
 		// Every tracked geometry came through an attach the mirror recorded. One without a record is a hook coverage gap.
@@ -534,7 +534,7 @@ namespace SceneRenderer::Scene
 			if (entry.entryRoot && !OwnRoot(entry.entryRoot))
 				entry.entryRoot = nullptr;
 			if (entry.entryRoot) {
-				List(rootDependents, rootDependentsAt, entry.entryRoot, a_geometry);
+				rootDependents.Add(entry.entryRoot, a_geometry);
 				if (const auto* rootRef = a_prep.sunEntryReference; rootRef && rootReference.try_emplace(entry.entryRoot, rootRef).second)
 					referenceRoot[rootRef] = entry.entryRoot;
 				entry.listedRoot = entry.entryRoot;
