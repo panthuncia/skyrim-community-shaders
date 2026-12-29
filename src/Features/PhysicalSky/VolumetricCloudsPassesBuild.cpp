@@ -252,165 +252,163 @@ namespace
 			else
 				builder.Fail(std::format("lightning.readback: {}", why));
 		}
-	}
 
-	void
-	DeclareBoundary(CloudTable& main)
-	{
-		builder.Add(AnchorPasses::Draw{ .name = "boundary",
-			.program = impl.boundary.Get(),
-			.bindings = { Bind::Shared(), srv(in.ndfHeight), srv(in.ndfModeling), Bind::Handle(impl.tileable.Index()), Bind::Latch(kBoundaryOffset) },
-			.target = AnchorPasses::TextureOf(*f.texCloudBoundary),
-			.load = rhi::LoadOp::Clear,
-			.clear = { std::numeric_limits<float>::max(), 0.f, std::numeric_limits<float>::max(), 0.f },
-			.gate = kBoundary });
-		main.Set(Slot::TexCloudBoundary, Bind::Srv(*f.texCloudBoundary));
-	}
-
-	void DeclareMainView(const CloudTable& main)
-	{
-		// Only while the map menu is closed.
-		CloudTable view = main;
-		view.Set(Slot::TexShadowVolume, Bind::Srv(*f.texShadowVolume));
-		CloudTable apView = view;
-		apView.Set(Slot::TexDirectShadows, a_key.shadowMap ? Bind::SrvArray(a_key.shadowMap) : null);
-		apView.Set(Slot::ShadowHeightTexture, a_key.terrain.empty() ? null : Bind::Published(a_key.terrain));
-		apView.Set(Slot::CloudShadowsTexture,
-			a_key.cloudLayer.empty() ? null : Bind::Published(a_key.cloudLayer, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)));
-		const auto trace = std::initializer_list<std::pair<Slot, Bind>>{ { Slot::RWTexTr, Bind::Uav(*f.texVolLowTr) }, { Slot::RWTexLum, Bind::Uav(*f.texVolLowLum) },
-			{ Slot::RWTexAux, Bind::Uav(*f.texVolLowAux) }, { Slot::RWLightningMask, Bind::Uav(*f.texLightningTrace) }, { Slot::RWStormMotion, Bind::Uav(*f.texVolStormMotion) } };
-		dispatch("main.storm-tiles", CloudProgram::StormTiles, kStormTiles, view.With({ { Slot::RWStormTiles, Bind::Uav(*f.texStormTiles) } }), kStormRectOffset);
-		CloudTable tiled = apView;
-		tiled.Set(Slot::TexStormTiles, Bind::Srv(*f.texStormTiles));
-		dispatch("main.weather", CloudProgram::MainWeather, kMainWeather, apView.With(trace), kStormRectOffset);
-		dispatch("main.weather-tiles", CloudProgram::MainWeather, kMainWeatherTiles, tiled.With(trace), kStormRectOffset);
-		dispatch("main.without-storm", CloudProgram::MainWithoutStorm, kMainWithoutStorm, apView.With(trace), kStormRectOffset);
-		dispatch("main.without-storm-tiles", CloudProgram::MainWithoutStorm, kMainWithoutStormTiles, tiled.With(trace), kStormRectOffset);
-		dispatch("main.storm", CloudProgram::MainView, kMainStorm, tiled.With(trace), kStormRectOffset);
-		dispatch("main.volcanic", CloudProgram::MainVolcanic, kMainVolcanic, tiled.With(trace), kStormRectOffset);
-		dispatch("main.single-volcanic", CloudProgram::MainSingleVolcanic, kMainSingleVolcanic, tiled.With(trace), kStormRectOffset);
-		// The voxel and upper views read the trace and write the second set, which copies make the trace again.
-		CloudTable second = view;
-		SetTrace(second);
-		CloudTable apSecond = apView;
-		SetTrace(apSecond);
-		const auto outputs = std::initializer_list<std::pair<Slot, Bind>>{ { Slot::RWTexTr, Bind::Uav(*f.texVoxelTraceTr) }, { Slot::RWTexLum, Bind::Uav(*f.texVoxelTraceLum) },
-			{ Slot::RWTexAux, Bind::Uav(*f.texVoxelTraceAux) }, { Slot::RWLightningMask, Bind::Uav(*f.texVoxelTraceLightning) }, { Slot::RWStormMotion, Bind::Uav(*f.texVoxelTraceMotion) } };
-		const auto copyBack = [&](const char* a_step, std::uint32_t a_entry) {
-			copyTrace(std::format("{}.copy-tr", a_step), f.texVoxelTraceTr, f.texVolLowTr, a_entry);
-			copyTrace(std::format("{}.copy-lum", a_step), f.texVoxelTraceLum, f.texVolLowLum, a_entry);
-			copyTrace(std::format("{}.copy-aux", a_step), f.texVoxelTraceAux, f.texVolLowAux, a_entry);
-			copyTrace(std::format("{}.copy-motion", a_step), f.texVoxelTraceMotion, f.texVolStormMotion, a_entry);
-			copyTrace(std::format("{}.copy-lightning", a_step), f.texVoxelTraceLightning, f.texLightningTrace, a_entry);
-		};
-		dispatch("voxel-view", CloudProgram::VoxelView, kVoxelView, apSecond.With(outputs), kVoxelRectOffset);
-		dispatch("voxel-view.single", CloudProgram::VoxelViewSingle, kVoxelViewSingle, apSecond.With(outputs), kVoxelRectOffset);
-		copyBack("voxel-view", kVoxelCopy);
-		// The classification also writes the hidden tiles' pixels (the trace without the upper layers) to the second set. Without them
-		// the copy back would carry unwritten texels into the trace.
-		dispatch("upper.tiles", CloudProgram::UpperTiles, kUpperTiles,
-			second.With({ { Slot::RWUpperTiles, Bind::Uav(*f.texUpperTiles) }, { Slot::RWTexTr, Bind::Uav(*f.texVoxelTraceTr) }, { Slot::RWTexLum, Bind::Uav(*f.texVoxelTraceLum) },
-				{ Slot::RWTexAux, Bind::Uav(*f.texVoxelTraceAux) }, { Slot::RWLightningMask, Bind::Uav(*f.texVoxelTraceLightning) }, { Slot::RWStormMotion, Bind::Uav(*f.texVoxelTraceMotion) } }));
-		CloudTable upperTiled = second;
-		upperTiled.Set(Slot::TexUpperTiles, Bind::Srv(*f.texUpperTiles));
-		dispatch("upper.view-tiles", CloudProgram::UpperViewTiles, kUpperViewTiles, upperTiled.With(outputs));
-		dispatch("upper.view", CloudProgram::UpperView, kUpperView, second.With(outputs));
-		copyBack("upper", kUpperCopy);
-	}
-
-	void DeclareReprojectionAndFilter(const CloudTable& main)
-	{
-		// Once per slot of the histories: each step writes one set and reads the other.
-		struct Set
+		void DeclareBoundary(CloudTable& main)
 		{
-			const GraphResources::Texture2D *tr, *lum, *aux, *lightning;
-		};
-		const std::array<Set, 2> sets{ { { f.texVolTr, f.texVolLum, f.texVolAux, f.texLightningMask },
-			{ f.texVolHistoryTr, f.texVolHistoryLum, f.texVolHistoryAux, f.texLightningHistory } } };
-		for (std::uint32_t slot = 0; slot < 2; ++slot) {
-			const auto& current = sets[slot];
-			const auto& history = sets[1 - slot];
-			const auto name = [&](const char* a_step) { return slot ? std::format("{}.1", a_step) : std::string(a_step); };
-			CloudTable reproject = main;
-			reproject.Set(Slot::TexVolHistoryTr, Bind::Srv(*history.tr));
-			reproject.Set(Slot::TexVolHistoryLum, Bind::Srv(*history.lum));
-			reproject.Set(Slot::TexVolHistoryAux, Bind::Srv(*history.aux));
-			reproject.Set(Slot::TexLightningHistory, Bind::Srv(*history.lightning));
-			SetTrace(reproject);
-			const auto outputs = reproject.With({ { Slot::RWTexTr, Bind::Uav(*current.tr) }, { Slot::RWTexLum, Bind::Uav(*current.lum) },
-				{ Slot::RWTexAux, Bind::Uav(*current.aux) }, { Slot::RWLightningMask, Bind::Uav(*current.lightning) } });
-			dispatch(name("reproject"), CloudProgram::Reproject, kReproject + slot, outputs);
-			dispatch(name("reproject.fast"), CloudProgram::ReprojectFast, kReprojectFast + slot, outputs);
-			CloudTable filter = main;
-			filter.Set(Slot::TexCloudResultTr, Bind::Srv(*current.tr));
-			filter.Set(Slot::TexCloudResultLum, Bind::Srv(*current.lum));
-			filter.Set(Slot::TexCloudResultAux, Bind::Srv(*current.aux));
-			const auto filtered = std::initializer_list<std::pair<Slot, Bind>>{ { Slot::RWTexFilteredTr, Bind::Uav(*f.texVolFilteredTr) },
-				{ Slot::RWTexFilteredLum, Bind::Uav(*f.texVolFilteredLum) }, { Slot::RWTexFilteredAux, Bind::Uav(*f.texVolFilteredAux) } };
-			dispatch(name("filter"), CloudProgram::Filter, kFilter + slot, filter.With(filtered));
-			dispatch(name("filter.wide"), CloudProgram::FilterWide, kFilterWide + slot, filter.With(filtered));
-			dispatch(name("filter.wide-fast"), CloudProgram::FilterWideFast, kFilterWideFast + slot, filter.With(filtered));
-			copyScreen(name("filter.copy-tr"), current.tr, f.texVolFilteredTr, kFilterCopy + slot);
-			copyScreen(name("filter.copy-lum"), current.lum, f.texVolFilteredLum, kFilterCopy + slot);
-			copyScreen(name("filter.copy-aux"), current.aux, f.texVolFilteredAux, kFilterCopy + slot);
-			gatedClear(name("map-menu.tr"), current.tr, PhysicalSky::kClearTransmittance, kMapMenuClear + slot);
-			gatedClear(name("map-menu.lum"), current.lum, PhysicalSky::kClearLuminance, kMapMenuClear + slot);
-			gatedClear(name("map-menu.aux"), current.aux, PhysicalSky::kClearLuminance, kMapMenuClear + slot);
-			gatedClear(name("map-menu.filtered-tr"), f.texVolFilteredTr, PhysicalSky::kClearTransmittance, kMapMenuClear + slot);
-			gatedClear(name("map-menu.filtered-lum"), f.texVolFilteredLum, PhysicalSky::kClearLuminance, kMapMenuClear + slot);
-			gatedClear(name("map-menu.filtered-aux"), f.texVolFilteredAux, PhysicalSky::kClearLuminance, kMapMenuClear + slot);
-			CloudTable composite = main;
-			composite.Set(Slot::LightningResolvedMask, Bind::Srv(*current.lightning));
-			dispatch(name("lightning.composite"), CloudProgram::LightningComposite, kLightningComposite + slot,
-				composite.With({ { Slot::RWLightningChannels, Bind::Uav(*f.texLightningChannels) }, { Slot::RWLightningColor, Bind::Uav(*f.texVolFilteredLum) } }));
+			builder.Add(AnchorPasses::Draw{ .name = "boundary",
+				.program = impl.boundary.Get(),
+				.bindings = { Bind::Shared(), srv(in.ndfHeight), srv(in.ndfModeling), Bind::Handle(impl.tileable.Index()), Bind::Latch(kBoundaryOffset) },
+				.target = AnchorPasses::TextureOf(*f.texCloudBoundary),
+				.load = rhi::LoadOp::Clear,
+				.clear = { std::numeric_limits<float>::max(), 0.f, std::numeric_limits<float>::max(), 0.f },
+				.gate = kBoundary });
+			main.Set(Slot::TexCloudBoundary, Bind::Srv(*f.texCloudBoundary));
 		}
-	}
 
-	void DeclareCubemap(const CloudTable& main)
-	{
-		CloudTable cube = main;
-		cube.Set(Slot::TexCloudBoundary, null);
-		cube.Set(Slot::TexCloudHeightBoundsTiles, Bind::Srv(*f.texCloudHeightBoundsTiles));
-		// Every variant writes the low layer to the buffer, which the upper pass reads.
-		const auto trace = std::initializer_list<std::pair<Slot, Bind>>{ { Slot::RWTexCubeTr, uavArray(*f.texVolCubeTraceTr) },
-			{ Slot::RWTexCubeLum, uavArray(*f.texVolCubeTraceLum) }, { Slot::RWTexCubeAux, uavArray(*f.texVolCubeTraceAux) },
-			{ Slot::RWLightningCubeMask, uavArray(*f.texLightningCubeTrace) }, { Slot::RWCubeStormMotion, uavArray(*f.texVolCubeStormMotion) },
-			{ Slot::RWCloudReflectionLower, Bind::Uav(*impl.reflectionLower) } };
-		dispatch("cube.voxel", CloudProgram::CubeVoxel, kCubeVoxel, cube.With(trace));
-		dispatch("cube.volcanic", CloudProgram::CubeVolcanic, kCubeVolcanic, cube.With(trace));
-		dispatch("cube", CloudProgram::Cube, kCube, cube.With(trace));
-		dispatch("cube.upper", CloudProgram::CubeUpper, kCubeUpper, cube.With(trace));
-		CloudTable reproject = main;
-		reproject.Set(Slot::TexCloudBoundary, null);
-		reproject.Set(Slot::TexCubeHistoryTr, srvCube(*f.texVolCubeHistoryTr));
-		reproject.Set(Slot::TexCubeHistoryLum, srvCube(*f.texVolCubeHistoryLum));
-		reproject.Set(Slot::TexCubeHistoryAux, srvCube(*f.texVolCubeHistoryAux));
-		reproject.Set(Slot::TexCubeTraceTr, srvCube(*f.texVolCubeTraceTr));
-		reproject.Set(Slot::TexCubeTraceLum, srvCube(*f.texVolCubeTraceLum));
-		reproject.Set(Slot::TexCubeTraceAux, srvCube(*f.texVolCubeTraceAux));
-		reproject.Set(Slot::TexCubeStormMotion, srvCube(*f.texVolCubeStormMotion));
-		reproject.Set(Slot::TexLightningCubeTrace, srvCube(*f.texLightningCubeTrace));
-		reproject.Set(Slot::TexLightningCubeHistory, srvCube(*f.texLightningCubeHistory));
-		dispatch("cube.reproject", CloudProgram::CubeReproject, kCubeReproject,
-			reproject.With({ { Slot::RWTexCubeTr, uavArray(*f.texVolCubeTr) }, { Slot::RWTexCubeLum, uavArray(*f.texVolCubeLum) },
-				{ Slot::RWTexCubeAux, uavArray(*f.texVolCubeAux) }, { Slot::RWLightningCubeMask, uavArray(*f.texLightningCubeMask) } }));
-		CloudTable lightning = main;
-		lightning.Set(Slot::TexCloudBoundary, null);
-		lightning.Set(Slot::TexLightningCubeTrace, srvCube(*f.texLightningCubeTrace));
-		lightning.Set(Slot::TexLightningCubeHistory, srvCube(*f.texLightningCubeHistory));
-		lightning.Set(Slot::LightningResolvedCubeMask, srvCube(*f.texLightningCubeMask));
-		dispatch("lightning.cube", CloudProgram::LightningCubeComposite, kLightningCube,
-			lightning.With({ { Slot::RWLightningCubeColor, uavArray(*f.texLightningCubeLum) } }));
-	}
+		void DeclareMainView(const CloudTable& main)
+		{
+			// Only while the map menu is closed.
+			CloudTable view = main;
+			view.Set(Slot::TexShadowVolume, Bind::Srv(*f.texShadowVolume));
+			CloudTable apView = view;
+			apView.Set(Slot::TexDirectShadows, a_key.shadowMap ? Bind::SrvArray(a_key.shadowMap) : null);
+			apView.Set(Slot::ShadowHeightTexture, a_key.terrain.empty() ? null : Bind::Published(a_key.terrain));
+			apView.Set(Slot::CloudShadowsTexture,
+				a_key.cloudLayer.empty() ? null : Bind::Published(a_key.cloudLayer, static_cast<std::uint32_t>(org::SRVViewType::TextureCube)));
+			const auto trace = std::initializer_list<std::pair<Slot, Bind>>{ { Slot::RWTexTr, Bind::Uav(*f.texVolLowTr) }, { Slot::RWTexLum, Bind::Uav(*f.texVolLowLum) },
+				{ Slot::RWTexAux, Bind::Uav(*f.texVolLowAux) }, { Slot::RWLightningMask, Bind::Uav(*f.texLightningTrace) }, { Slot::RWStormMotion, Bind::Uav(*f.texVolStormMotion) } };
+			dispatch("main.storm-tiles", CloudProgram::StormTiles, kStormTiles, view.With({ { Slot::RWStormTiles, Bind::Uav(*f.texStormTiles) } }), kStormRectOffset);
+			CloudTable tiled = apView;
+			tiled.Set(Slot::TexStormTiles, Bind::Srv(*f.texStormTiles));
+			dispatch("main.weather", CloudProgram::MainWeather, kMainWeather, apView.With(trace), kStormRectOffset);
+			dispatch("main.weather-tiles", CloudProgram::MainWeather, kMainWeatherTiles, tiled.With(trace), kStormRectOffset);
+			dispatch("main.without-storm", CloudProgram::MainWithoutStorm, kMainWithoutStorm, apView.With(trace), kStormRectOffset);
+			dispatch("main.without-storm-tiles", CloudProgram::MainWithoutStorm, kMainWithoutStormTiles, tiled.With(trace), kStormRectOffset);
+			dispatch("main.storm", CloudProgram::MainView, kMainStorm, tiled.With(trace), kStormRectOffset);
+			dispatch("main.volcanic", CloudProgram::MainVolcanic, kMainVolcanic, tiled.With(trace), kStormRectOffset);
+			dispatch("main.single-volcanic", CloudProgram::MainSingleVolcanic, kMainSingleVolcanic, tiled.With(trace), kStormRectOffset);
+			// The voxel and upper views read the trace and write the second set, which copies make the trace again.
+			CloudTable second = view;
+			SetTrace(second);
+			CloudTable apSecond = apView;
+			SetTrace(apSecond);
+			const auto outputs = std::initializer_list<std::pair<Slot, Bind>>{ { Slot::RWTexTr, Bind::Uav(*f.texVoxelTraceTr) }, { Slot::RWTexLum, Bind::Uav(*f.texVoxelTraceLum) },
+				{ Slot::RWTexAux, Bind::Uav(*f.texVoxelTraceAux) }, { Slot::RWLightningMask, Bind::Uav(*f.texVoxelTraceLightning) }, { Slot::RWStormMotion, Bind::Uav(*f.texVoxelTraceMotion) } };
+			const auto copyBack = [&](const char* a_step, std::uint32_t a_entry) {
+				copyTrace(std::format("{}.copy-tr", a_step), f.texVoxelTraceTr, f.texVolLowTr, a_entry);
+				copyTrace(std::format("{}.copy-lum", a_step), f.texVoxelTraceLum, f.texVolLowLum, a_entry);
+				copyTrace(std::format("{}.copy-aux", a_step), f.texVoxelTraceAux, f.texVolLowAux, a_entry);
+				copyTrace(std::format("{}.copy-motion", a_step), f.texVoxelTraceMotion, f.texVolStormMotion, a_entry);
+				copyTrace(std::format("{}.copy-lightning", a_step), f.texVoxelTraceLightning, f.texLightningTrace, a_entry);
+			};
+			dispatch("voxel-view", CloudProgram::VoxelView, kVoxelView, apSecond.With(outputs), kVoxelRectOffset);
+			dispatch("voxel-view.single", CloudProgram::VoxelViewSingle, kVoxelViewSingle, apSecond.With(outputs), kVoxelRectOffset);
+			copyBack("voxel-view", kVoxelCopy);
+			// The classification also writes the hidden tiles' pixels (the trace without the upper layers) to the second set. Without them
+			// the copy back would carry unwritten texels into the trace.
+			dispatch("upper.tiles", CloudProgram::UpperTiles, kUpperTiles,
+				second.With({ { Slot::RWUpperTiles, Bind::Uav(*f.texUpperTiles) }, { Slot::RWTexTr, Bind::Uav(*f.texVoxelTraceTr) }, { Slot::RWTexLum, Bind::Uav(*f.texVoxelTraceLum) },
+					{ Slot::RWTexAux, Bind::Uav(*f.texVoxelTraceAux) }, { Slot::RWLightningMask, Bind::Uav(*f.texVoxelTraceLightning) }, { Slot::RWStormMotion, Bind::Uav(*f.texVoxelTraceMotion) } }));
+			CloudTable upperTiled = second;
+			upperTiled.Set(Slot::TexUpperTiles, Bind::Srv(*f.texUpperTiles));
+			dispatch("upper.view-tiles", CloudProgram::UpperViewTiles, kUpperViewTiles, upperTiled.With(outputs));
+			dispatch("upper.view", CloudProgram::UpperView, kUpperView, second.With(outputs));
+			copyBack("upper", kUpperCopy);
+		}
 
-	void DeclareHistories()
-	{
-		copy2D("history.cube-tr", f.texVolCubeTr, f.texVolCubeHistoryTr, kHistories);
-		copy2D("history.cube-lum", f.texVolCubeLum, f.texVolCubeHistoryLum, kHistories);
-		copy2D("history.cube-aux", f.texVolCubeAux, f.texVolCubeHistoryAux, kHistories);
-		copy2D("history.lightning-cube", f.texLightningCubeMask, f.texLightningCubeHistory, kHistories);
-	}
-};
+		void DeclareReprojectionAndFilter(const CloudTable& main)
+		{
+			// Once per slot of the histories: each step writes one set and reads the other.
+			struct Set
+			{
+				const GraphResources::Texture2D *tr, *lum, *aux, *lightning;
+			};
+			const std::array<Set, 2> sets{ { { f.texVolTr, f.texVolLum, f.texVolAux, f.texLightningMask },
+				{ f.texVolHistoryTr, f.texVolHistoryLum, f.texVolHistoryAux, f.texLightningHistory } } };
+			for (std::uint32_t slot = 0; slot < 2; ++slot) {
+				const auto& current = sets[slot];
+				const auto& history = sets[1 - slot];
+				const auto name = [&](const char* a_step) { return slot ? std::format("{}.1", a_step) : std::string(a_step); };
+				CloudTable reproject = main;
+				reproject.Set(Slot::TexVolHistoryTr, Bind::Srv(*history.tr));
+				reproject.Set(Slot::TexVolHistoryLum, Bind::Srv(*history.lum));
+				reproject.Set(Slot::TexVolHistoryAux, Bind::Srv(*history.aux));
+				reproject.Set(Slot::TexLightningHistory, Bind::Srv(*history.lightning));
+				SetTrace(reproject);
+				const auto outputs = reproject.With({ { Slot::RWTexTr, Bind::Uav(*current.tr) }, { Slot::RWTexLum, Bind::Uav(*current.lum) },
+					{ Slot::RWTexAux, Bind::Uav(*current.aux) }, { Slot::RWLightningMask, Bind::Uav(*current.lightning) } });
+				dispatch(name("reproject"), CloudProgram::Reproject, kReproject + slot, outputs);
+				dispatch(name("reproject.fast"), CloudProgram::ReprojectFast, kReprojectFast + slot, outputs);
+				CloudTable filter = main;
+				filter.Set(Slot::TexCloudResultTr, Bind::Srv(*current.tr));
+				filter.Set(Slot::TexCloudResultLum, Bind::Srv(*current.lum));
+				filter.Set(Slot::TexCloudResultAux, Bind::Srv(*current.aux));
+				const std::initializer_list<std::pair<Slot, Bind>> filtered{ { Slot::RWTexFilteredTr, Bind::Uav(*f.texVolFilteredTr) },
+					{ Slot::RWTexFilteredLum, Bind::Uav(*f.texVolFilteredLum) }, { Slot::RWTexFilteredAux, Bind::Uav(*f.texVolFilteredAux) } };
+				dispatch(name("filter"), CloudProgram::Filter, kFilter + slot, filter.With(filtered));
+				dispatch(name("filter.wide"), CloudProgram::FilterWide, kFilterWide + slot, filter.With(filtered));
+				dispatch(name("filter.wide-fast"), CloudProgram::FilterWideFast, kFilterWideFast + slot, filter.With(filtered));
+				copyScreen(name("filter.copy-tr"), current.tr, f.texVolFilteredTr, kFilterCopy + slot);
+				copyScreen(name("filter.copy-lum"), current.lum, f.texVolFilteredLum, kFilterCopy + slot);
+				copyScreen(name("filter.copy-aux"), current.aux, f.texVolFilteredAux, kFilterCopy + slot);
+				gatedClear(name("map-menu.tr"), current.tr, PhysicalSky::kClearTransmittance, kMapMenuClear + slot);
+				gatedClear(name("map-menu.lum"), current.lum, PhysicalSky::kClearLuminance, kMapMenuClear + slot);
+				gatedClear(name("map-menu.aux"), current.aux, PhysicalSky::kClearLuminance, kMapMenuClear + slot);
+				gatedClear(name("map-menu.filtered-tr"), f.texVolFilteredTr, PhysicalSky::kClearTransmittance, kMapMenuClear + slot);
+				gatedClear(name("map-menu.filtered-lum"), f.texVolFilteredLum, PhysicalSky::kClearLuminance, kMapMenuClear + slot);
+				gatedClear(name("map-menu.filtered-aux"), f.texVolFilteredAux, PhysicalSky::kClearLuminance, kMapMenuClear + slot);
+				CloudTable composite = main;
+				composite.Set(Slot::LightningResolvedMask, Bind::Srv(*current.lightning));
+				dispatch(name("lightning.composite"), CloudProgram::LightningComposite, kLightningComposite + slot,
+					composite.With({ { Slot::RWLightningChannels, Bind::Uav(*f.texLightningChannels) }, { Slot::RWLightningColor, Bind::Uav(*f.texVolFilteredLum) } }));
+			}
+		}
+
+		void DeclareCubemap(const CloudTable& main)
+		{
+			CloudTable cube = main;
+			cube.Set(Slot::TexCloudBoundary, null);
+			cube.Set(Slot::TexCloudHeightBoundsTiles, Bind::Srv(*f.texCloudHeightBoundsTiles));
+			// Every variant writes the low layer to the buffer, which the upper pass reads.
+			const auto trace = std::initializer_list<std::pair<Slot, Bind>>{ { Slot::RWTexCubeTr, uavArray(*f.texVolCubeTraceTr) },
+				{ Slot::RWTexCubeLum, uavArray(*f.texVolCubeTraceLum) }, { Slot::RWTexCubeAux, uavArray(*f.texVolCubeTraceAux) },
+				{ Slot::RWLightningCubeMask, uavArray(*f.texLightningCubeTrace) }, { Slot::RWCubeStormMotion, uavArray(*f.texVolCubeStormMotion) },
+				{ Slot::RWCloudReflectionLower, Bind::Uav(*impl.reflectionLower) } };
+			dispatch("cube.voxel", CloudProgram::CubeVoxel, kCubeVoxel, cube.With(trace));
+			dispatch("cube.volcanic", CloudProgram::CubeVolcanic, kCubeVolcanic, cube.With(trace));
+			dispatch("cube", CloudProgram::Cube, kCube, cube.With(trace));
+			dispatch("cube.upper", CloudProgram::CubeUpper, kCubeUpper, cube.With(trace));
+			CloudTable reproject = main;
+			reproject.Set(Slot::TexCloudBoundary, null);
+			reproject.Set(Slot::TexCubeHistoryTr, srvCube(*f.texVolCubeHistoryTr));
+			reproject.Set(Slot::TexCubeHistoryLum, srvCube(*f.texVolCubeHistoryLum));
+			reproject.Set(Slot::TexCubeHistoryAux, srvCube(*f.texVolCubeHistoryAux));
+			reproject.Set(Slot::TexCubeTraceTr, srvCube(*f.texVolCubeTraceTr));
+			reproject.Set(Slot::TexCubeTraceLum, srvCube(*f.texVolCubeTraceLum));
+			reproject.Set(Slot::TexCubeTraceAux, srvCube(*f.texVolCubeTraceAux));
+			reproject.Set(Slot::TexCubeStormMotion, srvCube(*f.texVolCubeStormMotion));
+			reproject.Set(Slot::TexLightningCubeTrace, srvCube(*f.texLightningCubeTrace));
+			reproject.Set(Slot::TexLightningCubeHistory, srvCube(*f.texLightningCubeHistory));
+			dispatch("cube.reproject", CloudProgram::CubeReproject, kCubeReproject,
+				reproject.With({ { Slot::RWTexCubeTr, uavArray(*f.texVolCubeTr) }, { Slot::RWTexCubeLum, uavArray(*f.texVolCubeLum) },
+					{ Slot::RWTexCubeAux, uavArray(*f.texVolCubeAux) }, { Slot::RWLightningCubeMask, uavArray(*f.texLightningCubeMask) } }));
+			CloudTable lightning = main;
+			lightning.Set(Slot::TexCloudBoundary, null);
+			lightning.Set(Slot::TexLightningCubeTrace, srvCube(*f.texLightningCubeTrace));
+			lightning.Set(Slot::TexLightningCubeHistory, srvCube(*f.texLightningCubeHistory));
+			lightning.Set(Slot::LightningResolvedCubeMask, srvCube(*f.texLightningCubeMask));
+			dispatch("lightning.cube", CloudProgram::LightningCubeComposite, kLightningCube,
+				lightning.With({ { Slot::RWLightningCubeColor, uavArray(*f.texLightningCubeLum) } }));
+		}
+
+		void DeclareHistories()
+		{
+			copy2D("history.cube-tr", f.texVolCubeTr, f.texVolCubeHistoryTr, kHistories);
+			copy2D("history.cube-lum", f.texVolCubeLum, f.texVolCubeHistoryLum, kHistories);
+			copy2D("history.cube-aux", f.texVolCubeAux, f.texVolCubeHistoryAux, kHistories);
+			copy2D("history.lightning-cube", f.texLightningCubeMask, f.texLightningCubeHistory, kHistories);
+		}
+	};
 }
 
 bool VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const CloudClientKey& a_clientKey, const std::shared_ptr<Impl>& a_self,
