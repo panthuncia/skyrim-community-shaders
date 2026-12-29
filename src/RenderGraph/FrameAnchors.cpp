@@ -53,6 +53,11 @@ namespace FrameAnchors
 			return mask;
 		}
 
+		bool HasRow(const std::array<std::uint64_t, 4>& a_rows, std::int32_t a_row)
+		{
+			return (a_rows[static_cast<std::size_t>(a_row) / 64] >> (static_cast<std::uint32_t>(a_row) % 64) & 1u) != 0;
+		}
+
 		/** @brief Whether a key has a pass. A null key has every pass. a_row is -1 for none. */
 		bool KeyHas(const BuildKey* a_key, const ClientDesc& a_client, std::int32_t a_row)
 		{
@@ -63,7 +68,7 @@ namespace FrameAnchors
 				return true;
 			if (!client->present)
 				return false;
-			return a_row < 0 || a_row >= 256 || (client->rows[static_cast<std::size_t>(a_row) / 64] >> (static_cast<std::uint32_t>(a_row) % 64) & 1u) != 0;
+			return a_row < 0 || a_row >= 256 || HasRow(client->rows, a_row);
 		}
 
 		/** @brief 0 while the stage has no graph. */
@@ -193,14 +198,6 @@ namespace FrameAnchors
 				};
 				const BuildKey* const buildKey = key.get();
 				const auto firstPass = a_out.size();
-				// One line per build, to check that a frame kind's stage carries only its own passes.
-				struct CountLine
-				{
-					const std::vector<org::ExternalPassDesc>& out;
-					std::size_t first;
-					const char* label;
-					~CountLine() { logger::info("[ORG] frame segments: a build of the {} holds {} passes", label, out.size() - first); }
-				} countLine{ a_out, firstPass, info.names.label };
 				const auto segment = static_cast<::RenderGraph::Frame::SegmentId>(a_declared);
 				StepMask uploads = 0;  // the steps with a client that reads the shared constants
 				for (std::uint32_t k = 0; k < info.stepCount; ++k)
@@ -233,7 +230,7 @@ namespace FrameAnchors
 							const auto* data = a_data ? a_data->Get<SegmentHostData>() : nullptr;
 							if (!data || data->segment != a_declared)
 								return false;
-							if (row >= 0 && row < 256 && !(data->fields.rows[static_cast<std::size_t>(row) / 64] >> (static_cast<std::uint32_t>(row) % 64) & 1u))
+							if (row >= 0 && row < 256 && !HasRow(data->fields.rows, row))
 								return true;
 							// A client past the described ones is always on.
 							if (bit >= RenderGraph::Frame::kSegmentClients)
@@ -280,6 +277,7 @@ namespace FrameAnchors
 							emit(scheduled, instance, instanced);
 					}
 				}
+				logger::info("[ORG] frame segments: a build of the {} holds {} passes", info.names.label, a_out.size() - firstPass);
 			}
 
 			std::shared_ptr<std::vector<std::weak_ptr<org::RenderPass>>> declaredPasses;
@@ -452,6 +450,7 @@ namespace FrameAnchors
 			auto snapshot = std::make_shared<Snapshot>();
 			snapshot->serial = ++a_state.serial;
 			for (const auto& client : a_state.clients) {
+				snapshot->clientById.emplace(client.desc->id, static_cast<std::uint32_t>(snapshot->clients.size()));
 				snapshot->clients.push_back(client.desc);
 				for (const auto& pass : client.desc->passes)
 					snapshot->passes.push_back({ client.desc, &pass });
@@ -463,25 +462,21 @@ namespace FrameAnchors
 			});
 			for (const auto& [id, import] : a_state.imports)
 				snapshot->imports.emplace_back(id, import->slot);
-			for (std::uint32_t d = 0; d < kDeclared; ++d)
+			for (std::uint32_t d = 0; d < kDeclared; ++d) {
+				auto& held = snapshot->segmentClients[d];
 				for (const auto& client : snapshot->clients)
 					if (const auto steps = StepMaskOf(d, *client)) {
-						snapshot->segmentClients[d].push_back(client);
+						snapshot->segmentById[d].emplace(client->id, static_cast<std::uint32_t>(held.size()));
+						held.push_back(client);
 						snapshot->segmentClientSteps[d].push_back(steps);
 						if (client->sharedConstants)
 							snapshot->sharedConstantSteps[d] |= steps;
 					}
-			// A client past the description's bits would replay every frame and never commit.
-			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				if (snapshot->segmentClients[d].size() > RenderGraph::Frame::kSegmentClients)
+				// A client past the description's bits would replay every frame and never commit.
+				if (held.size() > RenderGraph::Frame::kSegmentClients)
 					RenderGraph::Fatal("frame anchors", fmt::format("the {} holds {} clients and a frame's description has room for {}; {} does not fit (raise kSegmentClients)",
-															declaredInfo[d].names.label, snapshot->segmentClients[d].size(), RenderGraph::Frame::kSegmentClients,
-															snapshot->segmentClients[d].back()->id));
-			for (std::uint32_t i = 0; i < snapshot->clients.size(); ++i)
-				snapshot->clientById.emplace(snapshot->clients[i]->id, i);
-			for (std::uint32_t d = 0; d < kDeclared; ++d)
-				for (std::uint32_t i = 0; i < snapshot->segmentClients[d].size(); ++i)
-					snapshot->segmentById[d].emplace(snapshot->segmentClients[d][i]->id, i);
+															declaredInfo[d].names.label, held.size(), RenderGraph::Frame::kSegmentClients, held.back()->id));
+			}
 			// What lookups and taps read of each client.
 			a_state.clientIndex.clear();
 			for (auto& list : a_state.anchorClients)
