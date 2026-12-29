@@ -768,7 +768,7 @@ namespace RenderGraph::AnchorPasses
 		for (const auto& bind : a_table) {
 			if (bind.kind != Bind::Kind::Srv && bind.kind != Bind::Kind::Uav && bind.kind != Bind::Kind::Published && bind.kind != Bind::Kind::Handle)
 				return fail("a table entry is an Srv, Uav, Published or Handle");
-			if ((bind.kind == Bind::Kind::Srv || bind.kind == Bind::Kind::Uav) && !bind.resource && !bind.slot)
+			if ((bind.kind == Bind::Kind::Srv || bind.kind == Bind::Kind::Uav) && !bind.resource && !bind.slot && !bind.buffer)
 				return fail("a table input is missing");
 			if (bind.kind == Bind::Kind::Published && !PublishedResources::IsRegistered(bind.id))
 				return fail(std::format("{} is not published", bind.id));

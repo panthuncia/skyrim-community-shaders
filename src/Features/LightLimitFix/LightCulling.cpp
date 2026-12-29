@@ -191,7 +191,7 @@ LightCulling::LightCulling() = default;
 LightCulling::~LightCulling() = default;
 
 void LightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint32_t a_maxLights, uint32_t a_lightStride, uint32_t a_maxLightsPerCluster)
-{
+try {
 	if (!BeginSetup())
 		return;
 
@@ -228,6 +228,8 @@ void LightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint3
 	const auto& grid = resources->firstGrid;
 	logger::info("[ORG] Light culling runs on the render graph at the Prepass anchor ({} clusters, grid at most {}x{}x{}; the buffers follow the render size)", ClustersOf(grid),
 		grid[0], grid[1], grid[2]);
+} catch (const std::exception& e) {
+	Fatal(std::format("its setup threw ({})", e.what()));
 }
 
 void LightCulling::SetFrame(const FrameInputs& a_inputs)

@@ -181,7 +181,7 @@ ScreenSpaceShadowsPasses::ScreenSpaceShadowsPasses() = default;
 ScreenSpaceShadowsPasses::~ScreenSpaceShadowsPasses() = default;
 
 void ScreenSpaceShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
-{
+try {
 	auto* host = BeginSetup();
 	if (!host)
 		return;
@@ -218,4 +218,6 @@ void ScreenSpaceShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 		"the frame revisions",
 		a_desc.Width, a_desc.Height, SampleCountFor(Inputs(nullptr)),
 		DepthLabel(DepthFor(Inputs(nullptr))));
+} catch (const std::exception& e) {
+	Fatal(std::format("its setup threw ({})", e.what()));
 }

@@ -775,7 +775,7 @@ void VolumetricLightingPasses::Install()
 }
 
 void VolumetricLightingPasses::Setup()
-{
+try {
 	if (!BeginSetup())
 		return;
 	auto* renderer = CS_ENGINE_READ(Renderer, Other, globals::game::renderer);
@@ -838,6 +838,8 @@ void VolumetricLightingPasses::Setup()
 	logger::info("{}: on{}; noise volume {}x{}x{}; the volume and the client follow the frame revisions", kLogPrefix,
 		impl->fixed->vanilla ? ", the feature off: the engine's volumetric lighting" : "", impl->fixed->noiseSize.width, impl->fixed->noiseSize.height,
 		impl->fixed->noiseSize.depth);
+} catch (const std::exception& e) {
+	Fatal(std::format("its setup threw ({})", e.what()));
 }
 
 bool VolumetricLightingPasses::NativeActive()
