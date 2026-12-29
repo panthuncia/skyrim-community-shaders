@@ -324,14 +324,31 @@ namespace Snapshot::SideEffects
 			return true;
 		}
 
-		void CullSpheres(const std::vector<float>& a_x, const std::vector<float>& a_y, const std::vector<float>& a_z, const std::vector<float>& a_r,
-			const PackedPlanes& a_planes, std::vector<std::uint8_t>& a_pass)
+		struct Spheres
 		{
-			const auto count = static_cast<std::uint32_t>(a_x.size());
+			std::vector<float> x, y, z, r;
+
+			void Clear()
+			{
+				for (auto* values : { &x, &y, &z, &r })
+					values->clear();
+			}
+			void Add(const std::array<float, 4>& a_sphere)
+			{
+				x.push_back(a_sphere[0]);
+				y.push_back(a_sphere[1]);
+				z.push_back(a_sphere[2]);
+				r.push_back(a_sphere[3]);
+			}
+		};
+
+		void CullSpheres(const Spheres& a_spheres, const PackedPlanes& a_planes, std::vector<std::uint8_t>& a_pass)
+		{
+			const auto count = static_cast<std::uint32_t>(a_spheres.x.size());
 			a_pass.assign(count, 0);
 			if (!count)
 				return;
-			const org::cpu::Spheres spheres{ a_x.data(), a_y.data(), a_z.data(), a_r.data() };
+			const org::cpu::Spheres spheres{ a_spheres.x.data(), a_spheres.y.data(), a_spheres.z.data(), a_spheres.r.data() };
 			static const auto wide = org::cpu::WideFrustum(org::cpu::Supported());
 			if (wide)
 				wide(spheres, count, a_planes.plane, a_planes.count, nullptr, a_pass.data());
@@ -340,14 +357,13 @@ namespace Snapshot::SideEffects
 		}
 
 		/** @brief In view of the capture's main camera or of g_drawn. a_drawnOnly marks the spheres only a drawn camera holds. */
-		void CullInView(const std::vector<float>& a_x, const std::vector<float>& a_y, const std::vector<float>& a_z, const std::vector<float>& a_r,
-			const PackedPlanes& a_main, std::vector<std::uint8_t>& a_pass, std::vector<std::uint8_t>& a_drawnOnly)
+		void CullInView(const Spheres& a_spheres, const PackedPlanes& a_main, std::vector<std::uint8_t>& a_pass, std::vector<std::uint8_t>& a_drawnOnly)
 		{
-			CullSpheres(a_x, a_y, a_z, a_r, a_main, a_pass);
+			CullSpheres(a_spheres, a_main, a_pass);
 			a_drawnOnly.assign(a_pass.size(), 0);
 			static std::vector<std::uint8_t> drawn;
 			for (const auto& view : g_drawn) {
-				CullSpheres(a_x, a_y, a_z, a_r, view.planes, drawn);
+				CullSpheres(a_spheres, view.planes, drawn);
 				for (std::size_t i = 0; i < a_pass.size(); ++i)
 					if (!a_pass[i] && drawn[i]) {
 						a_pass[i] = 1;
@@ -425,7 +441,7 @@ namespace Snapshot::SideEffects
 				RE::BSFadeNode* fade;
 			};
 			static std::vector<Entry> entries;
-			static std::vector<float> x, y, z, r;
+			static Spheres spheres;
 			static std::vector<std::uint8_t> pass;
 			// Rebuilt at every capture from the listed actors.
 			static ankerl::unordered_dense::map<const RE::Actor*, std::array<float, 4>> lastSphere;
@@ -433,10 +449,7 @@ namespace Snapshot::SideEffects
 			nextSphere.clear();
 			const auto* published = SceneRenderer::WriterPublish::ReadActors(a_snapshot.sim.get());
 			entries.clear();
-			x.clear();
-			y.clear();
-			z.clear();
-			r.clear();
+			spheres.Clear();
 			for (const auto& handle : lists->highActorHandles) {
 				const auto actor = handle.get();
 				// The engine's list walk (AE 41326) skips references with form flag bit 21.
@@ -449,14 +462,11 @@ namespace Snapshot::SideEffects
 					continue;
 				const auto sphere = ActorSphere(*actor, *fade, published, lastSphere);
 				nextSphere[actor.get()] = sphere;
-				x.push_back(sphere[0]);
-				y.push_back(sphere[1]);
-				z.push_back(sphere[2]);
-				r.push_back(sphere[3]);
+				spheres.Add(sphere);
 			}
 			std::swap(lastSphere, nextSphere);
 			static std::vector<std::uint8_t> drawnOnly;
-			CullInView(x, y, z, r, active, pass, drawnOnly);
+			CullInView(spheres, active, pass, drawnOnly);
 			const std::size_t bitsOffset = REL::Relocate(0x274, 0x27C);
 			std::uint32_t lane = 0;
 			for (const auto& entry : entries) {
@@ -587,13 +597,10 @@ namespace Snapshot::SideEffects
 			if (!tes || !MainPlanes(a_snapshot, planes))
 				return;
 			static std::vector<RE::NiPointer<RE::NiAVObject>> roots;  // holder: Retire.EngineLane
-			static std::vector<float> x, y, z, r;
+			static Spheres spheres;
 			static std::vector<std::uint8_t> pass;
 			roots.clear();
-			x.clear();
-			y.clear();
-			z.clear();
-			r.clear();
+			spheres.Clear();
 			tes->ForEachCell([&](RE::TESObjectCELL* a_cell) {
 				auto* loaded = a_cell && a_cell->IsAttached() ? a_cell->GetRuntimeData().loadedData : nullptr;
 				if (!loaded)
@@ -610,14 +617,12 @@ namespace Snapshot::SideEffects
 						continue;
 					}
 					roots.emplace_back(root);
-					x.push_back(root->worldBound.center.x);
-					y.push_back(root->worldBound.center.y);
-					z.push_back(root->worldBound.center.z);
-					r.push_back(root->worldBound.radius);
+					const auto& bound = root->worldBound;
+					spheres.Add({ bound.center.x, bound.center.y, bound.center.z, bound.radius });
 				}
 			});
 			static std::vector<std::uint8_t> drawnOnly;
-			CullInView(x, y, z, r, planes, pass, drawnOnly);
+			CullInView(spheres, planes, pass, drawnOnly);
 			animatedVerdicts.reserve(roots.size());
 			for (std::size_t i = 0; i < roots.size(); ++i) {
 				const bool visible = pass[i] != 0;

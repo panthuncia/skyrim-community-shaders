@@ -59,20 +59,8 @@ namespace Snapshot
 
 	const char* FrameKindName(FrameKind a_kind)
 	{
-		switch (a_kind) {
-		case FrameKind::World:
-			return "world";
-		case FrameKind::MenuOverWorld:
-			return "menu over world";
-		case FrameKind::MainMenu:
-			return "main menu";
-		case FrameKind::Loading:
-			return "loading";
-		case FrameKind::Movie:
-			return "movie";
-		default:
-			return "?";
-		}
+		static constexpr const char* kNames[] = { "world", "menu over world", "main menu", "loading", "movie" };  // in FrameKind's order
+		return a_kind < FrameKind::Count ? kNames[static_cast<std::size_t>(a_kind)] : "?";
 	}
 
 	namespace
