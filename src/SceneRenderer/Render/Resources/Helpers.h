@@ -1,6 +1,5 @@
 #pragma once
 
-// Small helpers used across the DCLF draws: formats, handles, buffers, registers.
 // Features include this header directly, so it must stay self-contained.
 
 #include "EnginePorts/Textures/GpuTextures.h"
@@ -22,14 +21,12 @@
 
 namespace SceneRenderer::Draws
 {
-	// The least a sun caster's bound may project to, in texels, or 0 for off. It is data only, so it can change live for A/B tests.
+	// The least a sun caster's bound may project to, in texels, or 0 for off. Can change live for A/B tests.
 	inline std::atomic<float> shadowMinTexels{ 0.0f };
-	// The queue of the passes that may run beside the frame's graphics work. ORG maps it to a queue of the device: its own
-	// compute queue, or the graphics queue where the device has none for it.
+	// For the passes that may run beside the frame's graphics work. Falls back to the graphics queue on a device without a compute queue.
 	inline constexpr org::QueueKind AsyncComputeQueue() { return org::QueueKind::Compute; }
 
-	// A power of two that only grows, so the recording settles while the draw ranges stay near what the frame draws.
-	// Never past a_limit, even when the buffer shrinks under the current count.
+	// A power of two that only grows, so recordings settle. Never past a_limit, even when the buffer shrinks under the current count.
 	inline std::uint32_t GrowCapacity(std::uint32_t a_current, std::uint32_t a_needed, std::uint32_t a_limit)
 	{
 		if (a_needed <= a_current)
@@ -37,7 +34,7 @@ namespace SceneRenderer::Draws
 		return std::min(a_limit, std::max(256u, std::bit_ceil(a_needed)));
 	}
 
-	// The dispatch signature every BuildDraws pass records with. One Dispatch argument, read from a latch.
+	// One Dispatch argument, read from a latch.
 	inline rhi::CommandSignaturePtr CreateDispatchSignature(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout)
 	{
 		rhi::IndirectArg args[] = { { .kind = rhi::IndirectArgKind::Dispatch } };
@@ -55,7 +52,6 @@ namespace SceneRenderer::Draws
 		return buffer;
 	}
 
-	// The native draw rebinds only Extensions::PerDrawMask's constant buffers per object. Everything else in the main pass is per frame.
 
 	constexpr std::uint32_t kZeroBlockBytes = 1216;                // at least the largest block a draw reads from it
 	constexpr std::uint32_t kCharacterLightMaterialRegister = 11;  // the engine's register for the character light's noise

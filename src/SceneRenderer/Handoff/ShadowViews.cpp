@@ -1,4 +1,3 @@
-// The caster verdicts and the frame's shadow view list.
 
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -39,8 +38,8 @@ namespace SceneRenderer
 
 	std::uint32_t UtilityShaderDecl(std::uint64_t a_flags)
 	{
-		// Port of BSLightingShaderProperty::DetermineUtilityShaderDecl (vtable 0x3D, AE 106515), since the scene work calls no engine code.
-		// It depends on the property's flags alone and is never 0.
+		// Port of BSLightingShaderProperty::DetermineUtilityShaderDecl (vtable 0x3D, AE 106515), which reads only the property's flags and is
+		// never 0.
 		std::uint32_t decl = (a_flags & 0x1000) ? 0x2u : 0x1Au;
 		if (a_flags & 0x2)
 			decl |= 0x4;
@@ -69,21 +68,20 @@ namespace SceneRenderer
 	{
 		if (IsLodObject(a_flags, a_type) || IsLodLand(a_flags, a_type))
 			return ShadowReject::Lod;
-		// The shadow pipelines draw triangles.
 		if (LineGeometryType(a_type))
 			return ShadowReject::Lines;
 		const bool decal = (a_flags & (Bit(26) | Bit(27))) != 0;
 		const bool decalLike = decal && (a_flags & Bit(18));
 		if (decal && !(decalLike && (a_flags & Bit(32)) && a_blended))
 			return decalLike ? ShadowReject::DecalNoZWrite : ShadowReject::DecalPointLight;
-		// The fade node's share is the GPU's, since a shadow view drops a caster while its root fades.
+		// The fade node's share is the GPU's.
 		if (a_materialAlpha < 1.0f)
 			return ShadowReject::Faded;
 		if (a_flags & 0x8004ull)
 			return ShadowReject::Refraction;
 		if (a_blended && !decalLike)
 			return ShadowReject::AlphaBlended;
-		// The engine keeps some non-casters for its volumetric lighting copy. Here a non-caster is in no shadow map.
+		// The engine keeps some for its volumetric lighting copy.
 		if (!(a_flags & Bit(9)))
 			return ShadowReject::NoCastShadows;
 		return ShadowReject::None;
@@ -94,7 +92,7 @@ namespace SceneRenderer
 		const auto* lighting = SceneCapture::LeafView::Lighting(a_leaf.property);
 		if (!lighting || !a_leaf.geometry)
 			return false;
-		// The material's alpha can change, so it does not count.
+		// The material's alpha can change.
 		return ShadowCasterReject(lighting->flags, a_leaf.Type(), a_leaf.AlphaBlending(), 1.0f) != ShadowReject::None;
 	}
 
@@ -103,7 +101,7 @@ namespace SceneRenderer
 		const auto* lighting = SceneCapture::LeafView::Lighting(a_leaf.property);
 		if (!lighting || !a_leaf.geometry)
 			return 0;
-		// kSkinned without a skin instance: a rigid shape, as in the main view (DeriveLightingDescriptors).
+		// Without a skin instance it is a rigid shape, as in the main view (DeriveLightingDescriptors).
 		constexpr std::uint64_t kSkinnedFlag = 0x2;
 		return ShadowUtilityTechnique(a_leaf.Skinned() ? lighting->flags : lighting->flags & ~kSkinnedFlag, a_leaf.AlphaTesting());
 	}
@@ -122,13 +120,12 @@ namespace SceneRenderer
 
 	std::vector<std::uint32_t> AllShadowUtilityTechniques()
 	{
-		// One flag for each test in UtilityShaderDecl, ShadowUtilityTechnique and ShadowCasterReject. Where a test reads either of two
-		// flags, one stands for both. Keep this list in step with those functions. kCastShadows is always set, since without it nothing casts.
+		// A flag for each test in UtilityShaderDecl, ShadowUtilityTechnique and ShadowCasterReject. Keep it in step with them. One stands for
+		// both where a test reads either of two. kCastShadows is always set, since without it nothing casts.
 		constexpr std::uint64_t kLodLandscape = Bit(33);
 		constexpr std::uint64_t kTested[] = { 0x1000, 0x2, Bit(37), 0x4000'0000'0000ull, kLodLandscape, Bit(17), Bit(61), Bit(34), Bit(26), Bit(18), Bit(32),
 			0x4, 0x8000 };
 		constexpr std::uint32_t kCombinations = 1u << std::size(kTested);
-		// The geometry types the LOD rules tell apart.
 		constexpr std::uint8_t kTriShape = static_cast<std::uint8_t>(RE::BSGeometry::Type::kTriShape);
 		constexpr std::uint8_t kSubIndexTriShape = static_cast<std::uint8_t>(RE::BSGeometry::Type::kSubIndexTriShape);
 		std::vector<std::uint32_t> techniques;
@@ -138,11 +135,10 @@ namespace SceneRenderer
 				if (combination & (1u << i))
 					flags |= kTested[i];
 			for (const std::uint8_t type : { kTriShape, kSubIndexTriShape }) {
-				// Only terrain LOD chunks carry the LOD landscape flag, and they are BSTriShapes. So no caster has it.
+				// Only terrain LOD chunks carry the flag, and they are BSTriShapes.
 				if ((flags & kLodLandscape) && type != kTriShape)
 					continue;
 				for (const bool blended : { false, true }) {
-					// A faded caster is rejected, so only full alpha casts.
 					if (ShadowCasterReject(flags, type, blended, 1.0f) != ShadowReject::None)
 						continue;
 					for (const bool alphaTesting : { false, true })
@@ -245,7 +241,7 @@ namespace SceneRenderer
 
 	void ShadowViews::CoverAdopted()
 	{
-		// DCLF draws all its candidates or none (SetViewCapacity). On a frame whose views are not DCLF's, none is covered.
+		// DCLF draws all its candidates or none (SetViewCapacity).
 		const auto& shadowViews = Extensions::ShadowViewsSet();
 		for (auto& view : views) {
 			const auto source = shadowViews.sourceOf[static_cast<std::size_t>(view.kind)][view.focus ? 1 : 0];
@@ -274,7 +270,7 @@ namespace SceneRenderer
 			view.focus = a_focus;
 			auto* accumulator = a_descriptor.shaderAccumulator.get();
 			const auto* accumulatorData = accumulator ? &accumulator->GetRuntimeData() : nullptr;
-			// The selection made every focus descriptor's accumulator before the list is built (PrepareFocusAccumulators).
+			// Made by the selection before the list is built (PrepareFocusAccumulators).
 			view.renderMode = accumulatorData ? static_cast<std::uint32_t>(accumulatorData->renderMode) : 0u;
 			const auto id = static_cast<std::uint32_t>(views.size());
 			if (accumulator)
@@ -283,7 +279,6 @@ namespace SceneRenderer
 		};
 		for (std::uint32_t d = 0; d < data.shadowmapDescriptors.size(); ++d)
 			add(data.shadowmapDescriptors[d], d, false);
-		// Render draws focus descriptors 0..count-1.
 		for (std::uint32_t d = 0; d < a_focusCount; ++d)
 			add(data.focusShadowmapDescriptors[d], d, true);
 	}
@@ -306,7 +301,7 @@ namespace SceneRenderer
 	void ShadowViews::Rebuild()
 	{
 		Clear();
-		// The lights in the order they are drawn. If no selection ran this frame there are no views.
+		// Without a selection this frame there are no views.
 		const auto* selection = LightSlots().Current(Scene::FrameView::Get().SceneStep());
 		if (!selection)
 			return;
@@ -324,16 +319,16 @@ namespace SceneRenderer
 
 	void ShadowViews::PredictTargets()
 	{
-		// Predict the engine's targets. Cascades go to target 2 at their index, after the volumetric copy (target 3) when AE 391108 is 2.
-		// Focus views go to target 4. A descriptor with target -1 gets target 4 and the free mask's lowest bit (RenderShadowmap AE 107604).
-		// RenderShadowmap binds only for a descriptor that clears, so a point light's hemisphere 1 draws into hemisphere 0's slice.
+		// The engine's targets: cascades go to target 2 at their index, after the volumetric copy (target 3) when AE 391108 is 2. Focus views go
+		// to target 4, as does a descriptor with target -1, at the free mask's lowest bit (RenderShadowmap AE 107604). Only a clearing
+		// descriptor binds, so a point light's hemisphere 1 draws into hemisphere 0's slice.
 		using T = RE::RENDER_TARGETS_DEPTHSTENCIL;
 		const auto base = REL::Module::get().base();
 		std::uint32_t freeMask = *reinterpret_cast<const std::uint32_t*>(base + kShadowFreeMask);
 		const bool volumetric = *reinterpret_cast<const std::uint32_t*>(base + kVolumetricCopy) == 2;
 		const std::uint32_t focusBase = *reinterpret_cast<const std::uint32_t*>(base + kFocusTargetBase);
 		ankerl::unordered_dense::map<const RE::BSShadowLight*, std::uint32_t> firstTarget;
-		// The target and slice the last clearing draw bound.
+		// By the last clearing draw.
 		bool bound = false;
 		std::uint32_t boundTarget = 0, boundSlice = 0;
 		const auto draw = [&](View& a_view, bool a_clear) {

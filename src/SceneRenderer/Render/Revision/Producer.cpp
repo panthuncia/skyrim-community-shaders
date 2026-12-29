@@ -1,6 +1,5 @@
-// The revision producer. It runs on the snapshot builder, one pass at a time. MakeRevision makes a revision's shapes and latches
-// from a publication and the posted RevisionInputs, then AssembleRevision seals them. Also the main shape's plans, which the
-// commits share.
+// The revision producer, on the snapshot builder. MakeRevision makes a revision's shapes and latches from a publication and the
+// posted RevisionInputs, then AssembleRevision seals them.
 
 #include "SceneRenderer/Extensions/DeferredRanges.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
@@ -31,8 +30,8 @@ namespace SceneRenderer
 			a_out.map.assign(slots, kNoBucket);
 			a_out.calls.clear();
 			std::vector<std::uint32_t> groupBucket(a_indirect.zPipelines.size(), kNoBucket);
-			// The buckets draw in their order. The opaque ones go first: their depth rejects the alpha-tested surfaces behind them before
-			// those run their pixel stage, and an opaque draw costs no pixel stage itself.
+			// The opaque ones first: their depth rejects the alpha-tested surfaces behind them before those run their pixel stage, and an opaque
+			// draw runs none.
 			for (const bool alphaTested : { false, true }) {
 				for (std::uint32_t p = 0; p < slots; ++p) {
 					if (!a_layout.zBucketCapacity[p] || p >= a_lookups.pipelines.size() || p >= keys.size())
@@ -40,14 +39,13 @@ namespace SceneRenderer
 					const auto& entry = a_lookups.pipelines[p];
 					if (entry.setIndex == Lookups::kNone || !(entry.key == keys[p]) || entry.setIndex >= groups.size())
 						continue;
-					// Keys outside the depth segment have no Z-prepass pipeline, so no bucket.
 					if (!Extensions::FamilyRules(keys[p].rasterFlags).depthSegment)
 						continue;
 					const std::uint32_t group = groups[entry.setIndex];
 					if ((a_indirect.zAlphaTested[group] != 0) != alphaTested)
 						continue;
 					auto& bucket = groupBucket[group];
-					// Terrain group 1 gets an equal twin bucket right after its own for its near blocks. BuildDrawsCS relies on this layout.
+					// Terrain group 1 gets a twin bucket right after its own, for its near blocks. BuildDrawsCS relies on it.
 					const bool terrain = RasterTerrainGroup(keys[p].rasterFlags) == 1;
 					if (bucket == kNoBucket) {
 						bucket = a_out.Buckets();
@@ -73,7 +71,7 @@ namespace SceneRenderer
 				call.first = first;
 				a_out.table[2 * b] = first;
 				a_out.table[2 * b + 1] = call.capacity;
-				// Phase 2 uses the same ranges, offset past the first draw range.
+				// Phase 2's ranges come after the first draw range.
 				a_out.table[2 * (buckets + b)] = first + a_layout.sequenceDraws;
 				a_out.table[2 * (buckets + b) + 1] = call.capacity;
 				first += call.capacity;
@@ -82,7 +80,7 @@ namespace SceneRenderer
 
 		namespace
 		{
-			/** @brief Whether the colour segment's main, terrain or decal buckets draw a slot. False without a pipeline in the set version. */
+			/** @brief Whether the colour segment's main, terrain or decal buckets draw a slot. */
 			bool SlotPlainDrawn(const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, std::uint32_t a_slot)
 			{
 				if (a_slot >= a_lookups.pipelines.size() || a_slot >= a_tables.pipelines.size())
@@ -91,12 +89,21 @@ namespace SceneRenderer
 				const auto& key = a_tables.pipelines[a_slot];
 				if (entry.setIndex == Lookups::kNone || !(entry.key == key) || entry.setIndex >= a_indirect.plainColour.size() || !a_indirect.plainColour[entry.setIndex].valid())
 					return false;
-				// The deferred ranges draw their families, and the CPU pipeline draws the forward one.
 				const std::uint32_t flags = key.rasterFlags;
 				return !Extensions::FamilyRules(flags).deferredRanges && (!RasterForward(flags) || RasterDecalGroup(flags));
 			}
 
-			/** @brief Lay out a_plan's main, terrain and decal buckets from their set indices' capacities, and fill the map's sections. */
+			/** @brief A section of the plain bucket map: its bucket count at a_header, then each set's bucket and each bucket's range. */
+			void AppendMapSection(std::vector<std::uint32_t>& a_map, std::uint32_t a_header, const std::vector<std::uint32_t>& a_bucketOf, const auto& a_buckets)
+			{
+				a_map[a_header] = static_cast<std::uint32_t>(a_buckets.size());
+				a_map.insert(a_map.end(), a_bucketOf.begin(), a_bucketOf.end());
+				for (const auto& bucket : a_buckets) {
+					a_map.push_back(bucket.first);
+					a_map.push_back(bucket.capacity);
+				}
+			}
+
 			void LayOutPlainBuckets(const MainLayout& a_layout, const IndirectState& a_indirect, std::span<const std::uint32_t> a_mainSets,
 				std::span<const std::uint32_t> a_terrainSets, std::span<const std::uint32_t> a_terrainGroups, std::span<const std::uint32_t> a_decalGroups,
 				std::span<const std::uint64_t> a_decalPasses, PlainBucketPlan& a_plan)
@@ -104,14 +111,6 @@ namespace SceneRenderer
 				const std::size_t sets = a_indirect.plainColour.size();
 				a_plan.map.assign(kPlainMapHeaderWords, 0u);
 				a_plan.map[0] = static_cast<std::uint32_t>(sets);
-				const auto section = [&](std::uint32_t a_header, const std::vector<std::uint32_t>& a_bucketOf, const std::vector<PlainBucketPlan::PlainBucket>& a_buckets) {
-					a_plan.map[a_header] = static_cast<std::uint32_t>(a_buckets.size());
-					a_plan.map.insert(a_plan.map.end(), a_bucketOf.begin(), a_bucketOf.end());
-					for (const auto& bucket : a_buckets) {
-						a_plan.map.push_back(bucket.first);
-						a_plan.map.push_back(bucket.capacity);
-					}
-				};
 				const auto plan = [&](std::span<const std::uint32_t> a_sets, std::span<const std::uint32_t> a_groups, std::span<std::uint32_t> a_firsts,
 									  std::vector<PlainBucketPlan::PlainBucket>& a_buckets, std::uint32_t a_header) {
 					a_buckets.clear();
@@ -127,23 +126,23 @@ namespace SceneRenderer
 							a_buckets.push_back({ set, a_firsts[g], a_sets[set], group });
 							a_firsts[g] += a_sets[set];
 						}
-					section(a_header, bucketOf, a_buckets);
+					AppendMapSection(a_plan.map, a_header, bucketOf, a_buckets);
 				};
 				std::array<std::uint32_t, 1> mainFirst{ 0u };
 				std::array<std::uint32_t, kTerrainGroups> terrainFirsts{ a_layout.sequenceDraws, a_layout.sequenceDraws + a_layout.terrainCapacity[0] };
 				plan(a_mainSets, {}, mainFirst, a_plan.main, 1);
-				// The buckets whose foliage compute passes light. The passes' tables have room for the first of them.
+				// The foliage compute's tables have room for the first of these buckets.
 				const std::size_t mainRows = a_plan.map.size() - 2 * a_plan.main.size();
 				for (std::size_t b = 0; b < std::min<std::size_t>(a_plan.main.size(), FoliageLayout::kBuckets); ++b)
 					if (LightsFoliage(a_indirect, a_plan.main[b].set))
 						a_plan.map[mainRows + 2 * b + 1] |= FoliageLayout::kMainBucketFoliage;
 				plan(a_terrainSets, a_terrainGroups, terrainFirsts, a_plan.terrain, 2);
-				// A decal bucket takes two decal sub-ranges: BuildDraws appends to the first, and the sort writes the second, which is drawn.
+				// Two sub-ranges per decal bucket: BuildDraws appends to the first, and the sort writes the second, which is drawn.
 				a_plan.decals.clear();
 				a_plan.decalRanges = 0;
 				if (std::ranges::any_of(a_decalGroups, [](std::uint32_t a_group) { return a_group != 0; })) {
 					std::vector<std::uint32_t> bucketOf(sets, kNoBucket);
-					// The engine draws a group's passes in ascending pass order, so a face's paint goes under its brows and beard.
+					// As the engine does, so a face's paint goes under its brows and beard.
 					std::vector<std::uint32_t> order;
 					for (std::uint32_t set = 0; set < a_decalGroups.size(); ++set)
 						if (a_decalGroups[set])
@@ -156,17 +155,13 @@ namespace SceneRenderer
 							a_layout.sequenceDecals, a_decalGroups[set] });
 						a_plan.decalRanges += 2;
 					}
-					section(3, bucketOf, a_plan.decals);
+					AppendMapSection(a_plan.map, 3, bucketOf, a_plan.decals);
 				}
 			}
-		}
 
-		namespace
-		{
 			/**
-			 * @brief The deferred ranges' buckets, one for each pipeline set the deferred families use, and their map sections after the
-			 * decals'. A range's sequences follow the refraction range, Range0 first. A set index without a deferred pipeline gets no bucket,
-			 * and BuildDraws drops and counts its draws.
+			 * @brief A bucket per pipeline set the deferred families use. A range's sequences follow the refraction range, Range0 first. BuildDraws
+			 * drops and counts the draws of a set index without a deferred pipeline.
 			 */
 			void PlanDeferredRanges(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, PlainBucketPlan& a_plan)
 			{
@@ -197,7 +192,7 @@ namespace SceneRenderer
 						}
 						buckets.push_back({ entry.setIndex, 0u, a_layout.slotCapacity[p], 0u, draws.stencilRef[r], pipelines[entry.setIndex], a_indirect.deferredAlternate[r][entry.setIndex] });
 					}
-					// The engine sorts a batch's passes by pass id, so a range draws its references in order.
+					// The engine sorts a batch's passes by pass id.
 					std::ranges::sort(buckets, [](const DeferredCall& a_left, const DeferredCall& a_right) {
 						return a_left.stencilRef != a_right.stencilRef ? a_left.stencilRef < a_right.stencilRef : a_left.set < a_right.set;
 					});
@@ -213,12 +208,7 @@ namespace SceneRenderer
 					std::vector<std::uint32_t> bucketOf(sets, kNoBucket);
 					for (std::size_t b = 0; b < buckets.size(); ++b)
 						bucketOf[buckets[b].set] = static_cast<std::uint32_t>(b);
-					a_plan.map[DeferredMapHeaderWord(r)] = static_cast<std::uint32_t>(buckets.size());
-					a_plan.map.insert(a_plan.map.end(), bucketOf.begin(), bucketOf.end());
-					for (const auto& bucket : buckets) {
-						a_plan.map.push_back(bucket.first);
-						a_plan.map.push_back(bucket.capacity);
-					}
+					AppendMapSection(a_plan.map, DeferredMapHeaderWord(r), bucketOf, buckets);
 				}
 				static std::atomic<std::uint64_t> lastMissing{ ~0ull };
 				const std::uint64_t outcome = missing == kNoBucket ? ~0ull : (std::uint64_t(missingRange) << 32) | missing;
@@ -237,7 +227,7 @@ namespace SceneRenderer
 			for (std::uint32_t p = 0; p < slots; ++p) {
 				if (!SlotPlainDrawn(a_lookups, a_tables, a_indirect, p))
 					continue;
-				// Must route the same way as BuildDrawsCS does by object flags.
+				// Must route as BuildDrawsCS does by object flags.
 				const auto& key = a_tables.pipelines[p];
 				const std::uint32_t set = a_lookups.pipelines[p].setIndex;
 				if (const std::uint32_t decal = RasterDecalGroup(key.rasterFlags)) {
@@ -314,7 +304,7 @@ namespace SceneRenderer
 			return a_copies.empty() ? 0 : std::size_t(a_copies.back().latchOffset) + a_copies.back().bytes;
 		}
 
-		/** @brief A view's latched frame value copies, packed from a_at. Must follow CommitView's order. */
+		/** @brief Packed from a_at. Must follow CommitView's order. */
 		std::vector<LatchedCopy> ViewFrameLatched(const void* a_key, const std::vector<FrameBuffer>* a_frameBuffers, const FrameBlockSizes& a_depth, std::uint32_t a_at,
 			std::uint32_t a_records)
 		{
@@ -362,8 +352,8 @@ namespace SceneRenderer
 			auto frame = std::make_shared<PassFrame>();
 			frame->sequenceDraws = a_in.sequenceDraws;
 			frame->sequenceDecals = a_in.sequenceDecals;
-			// Size from slot capacities, not from the tables the shape was made from. A later publication under the same revision
-			// may hold more draws, and the commit would find the shape short. The depth segment uses plain bucketed draws instead.
+			// From slot capacities, not the tables: a later publication under the same revision may hold more draws than these. The depth segment
+			// uses plain bucketed draws instead.
 			if (!a_in.depthOnly) {
 				frame->plainPlan = a_in.plainPlan;
 				frame->terrainCapacity = a_in.terrainCapacity;
@@ -393,10 +383,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/**
-		 * @brief A hash of only the lookup fields the requirements and shapes read. It skips versions and generations, because a
-		 * material lookup write moves those without changing any shape.
-		 */
+		/** @brief Only what the requirements and shapes read. A material write moves the versions and generations, but no shape. */
 		std::uint64_t LookupsWitness(const Lookups& a_lookups, const SceneTables& a_tables)
 		{
 			std::uint64_t hash = Util::Fnv1a::kOffset;
@@ -415,7 +402,7 @@ namespace SceneRenderer
 			return hash;
 		}
 
-		/** @brief A hash of the map rows of every mode and rasterizer state pair the shadow layouts draw. */
+		/** @brief The map rows of every mode and rasterizer state pair the shadow layouts draw. */
 		std::uint64_t ShadowRowsWitness(const Lookups& a_lookups, const std::vector<ShadowViewLayout>& a_placements, const std::vector<ShadowViewLayout>& a_occlusion)
 		{
 			std::uint64_t hash = Util::Fnv1a::kOffset;
@@ -440,10 +427,7 @@ namespace SceneRenderer
 			return hash;
 		}
 
-		/**
-		 * @brief A hash of exactly what the requirement pass reads from a_tables and the draw bound.
-		 * Anything the pass starts reading must be added here, or a stale revision will be kept.
-		 */
+		/** @brief Exactly what the requirement pass reads. Anything more it reads must be added here, or a stale revision is kept. */
 		std::uint64_t TablesWitness(const SceneTables& a_tables, const Draws::DrawBoundStore& a_bound)
 		{
 			std::uint64_t hash = Util::Fnv1a::kOffset;
@@ -473,7 +457,7 @@ namespace SceneRenderer
 			return hash;
 		}
 
-		/** @brief A bit per RevisionReuse::Moved part that changed. Zero means the requirements are the same. */
+		/** @brief A bit per RevisionReuse::Moved part that changed. */
 		std::uint32_t MovedRequirements(const ImplSnapshotBuilder::RevisionReuse::Key& a_last, const ImplSnapshotBuilder::RevisionReuse::Key& a_next)
 		{
 			using Reuse = ImplSnapshotBuilder::RevisionReuse;
@@ -493,7 +477,7 @@ namespace SceneRenderer
 			return moved;
 		}
 
-		/** @brief Build the reuse key into a_key and return what moved since the last seal. ~0u when there is nothing to keep. */
+		/** @brief What moved since the last seal, ~0u when there is nothing to keep. */
 		std::uint32_t RequirementsMoved(ImplProducer& a_producer, const ImplSnapshotBuilder::RevisionReuse& a_reuse, const ScenePublication& a_publication,
 			const Lookups& a_lookups, ImplSnapshotBuilder::RevisionReuse::Key& a_key)
 		{
@@ -550,16 +534,15 @@ namespace SceneRenderer
 		auto& latches = producer.latches;
 		auto& handles = producer.latchHandles;
 		const auto& inputs = producer.inputs;
-		// Register the handles once. The seals make the actual blocks.
+		// The seals make the actual blocks.
 		if (!handles) {
 			auto& buffers = SceneBufferSet::Get();
-			// One region per run, except the zeros, which every run shares.
 			const auto perRun = SceneBufferSet::LatchRegions::PerRun;
 			const auto shared = SceneBufferSet::LatchRegions::Shared;
 			// Headroom, because a commit's frame blocks change size.
 			const auto latched = org::services::GrowthPolicy::Headroom(100, 4096);
-			// The main, shadow and view latches keep their values across a published copy's submissions: their commits write the
-			// bucket maps, tables and class regions only when the copy's region holds another shape's (LatchRegionsHeld).
+			// The commits write the bucket maps, tables and class regions only when the copy's region holds another shape's (LatchRegionsHeld),
+			// so these latches keep their values between submissions.
 			const auto keep = SceneBufferSet::Unwritten::Keep;
 			const auto exact = org::services::GrowthPolicy::Headroom(0);
 			handles.main = buffers.RegisterLatch("cs.dclf.latch", perRun, exact, keep);
@@ -577,7 +560,7 @@ namespace SceneRenderer
 				handles.viewZeros[v] = buffers.RegisterLatch(fmt::format("{}.zeros", TraitsOf(slot.view).prefix), shared);
 			}
 		}
-		// The main latch outlives any one set of main resources, so it starts at their first sizes.
+		// Outlives any one set of main resources.
 		if (!latches.mainLaidOut && inputs.main) {
 			latches.main = {};
 			latches.main.cascades = kInitialSunCascades;
@@ -602,15 +585,14 @@ namespace SceneRenderer
 		auto& reuse = revisionReuse;
 		reuse.reusedNow = false;
 		revisionInputsSlot.TakeInto(producer.inputs);
-		// Use the publication's toggles, because the frames that install it draw under those.
+		// The frames that install the publication draw under its toggles.
 		producer.toggles = a_publication.toggles;
 		producer.frame = a_frame;
 		auto& buffers = SceneBufferSet::Get();
 		buffers.SetUploads(producer.inputs.uploads);
 		const auto& inputs = producer.inputs;
 		auto* host = RenderGraphRuntime::Get().Host();
-		// Wait until every build of the newer state is staged, or recordings would be of the old graphs. SettleBuildState posts inputs
-		// again then, naming the staged builds to record on.
+		// Until every build of the newer state is staged, recordings would be of the old graphs. SettleBuildState then posts inputs again.
 		if (inputs.build && inputs.build->serial > BuiltBuildSerial())
 			return;
 		if (!inputs.main || !inputs.main->scene || !host || !a_publication.tables) {
@@ -618,17 +600,15 @@ namespace SceneRenderer
 			return;
 		}
 		const auto& tables = *a_publication.tables;
-		// Use only the publication's own lookups and catalog, never the frame's installed ones. Mixing them would pair a late
-		// revision's tables with older lookups.
+		// Never the frame's installed lookups and catalog, which may be older than the tables.
 		static const Lookups kNoLookups;
 		const Lookups& lookups = a_publication.lookups ? *a_publication.lookups : kNoLookups;
 		const PipelineCatalog* catalog = a_publication.catalog.get();
 		EnsureRevisionLatches();
-		// If nothing the requirement pass reads has moved, this make would seal the same revision, so keep the last one.
 		ImplSnapshotBuilder::RevisionReuse::Key key;
 		std::uint32_t moved = RequirementsMoved(*this, reuse, a_publication, lookups, key);
-		// A due shrink changes what the pass seals without moving the key, so run the pass. So does a buffer move: the seal names
-		// the new addresses, and frames wait for it (SceneBufferSet::AddressesCurrent).
+		// Two things change the seal without moving the key: a due shrink, and a buffer move, whose new addresses frames wait for
+		// (SceneBufferSet::AddressesCurrent).
 		if (!moved && (SceneBufferSet::Get().ShrinkPending() || SceneBufferSet::Get().AddressesMoved() ||
 						  producer.mainWindows.Due(PooledBackings::Shrink(), org::services::ShrinkWindow::Clock::now())))
 			moved = 1u << ImplSnapshotBuilder::RevisionReuse::kMovedShrink;
@@ -659,7 +639,7 @@ namespace SceneRenderer
 				participant->RequireLatched(make, build);
 			RequireLatches(build);
 		}
-		// No seal means a growth is in flight. Its completion wakes the builder to make the revision again.
+		// No seal means a growth is in flight, whose completion wakes the builder.
 		auto seal = [&] {
 			DCLF_ZONE("CS.DCLF.MakeRevisionShapes.Seal");
 			return buffers.Seal(std::move(build));
@@ -680,7 +660,7 @@ namespace SceneRenderer
 			revisions.layout = std::make_shared<const MainLayout>(producer.mainLayout);
 		revisions.sealed = std::move(seal);
 		const MainLayout& mainLayout = *revisions.layout;
-		// Shapes are made again only when the shapes key moved. Otherwise the new revision keeps the last ones.
+		// Without a moved shapes key the new revision keeps the last shapes.
 		for (auto* participant : participants)
 			participant->NoteSealed(make);
 		const auto shapesKey = [&] {
@@ -740,15 +720,15 @@ namespace SceneRenderer
 		const auto& latches = producer.latches;
 		if (inputs.scene)
 			RequireSceneTables(a_build, *inputs.scene, tables);
-		// Must come before RequireMain, which lays out a bucket per set index.
+		// RequireMain lays out a bucket per set index.
 		a_make.indirect = a_make.catalog ? GetIndirectState(*a_make.catalog) : IndirectState{};
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d)
 			a_make.familyOn[d] = CatalogFamilyPipelines(a_make.catalog, static_cast<Api::DrawFamily>(d), a_make.familyPipelines[d]);
 		RequireMain(a_build, r, a_make);
 		if (inputs.scene)
 			RequireIndexPool(a_build, *inputs.scene, tables, a_make.publication.tablesGeneration);
-		// Reserve here rather than in a colour commit, because a frame without claims never runs one.
-		// The bucket map covers every pipeline slot, since a commit past the map draws nothing for the missing slots.
+		// Here rather than in a colour commit, since a frame without claims runs none. The bucket map covers every pipeline slot, since a
+		// commit draws nothing for slots past it.
 		{
 			const std::uint32_t views = inputs.shadowCandidates;
 			const auto& layout = latches.main;
@@ -761,7 +741,7 @@ namespace SceneRenderer
 		const auto& request = a_make.publication.revision;
 		const auto& tables = a_make.tables;
 		const auto& inputs = producer.inputs;
-		// Plan each view from the same main layout its shape is made from later, so the shape never indexes past its buffers.
+		// From the main layout its shape is made from later, so the shape never indexes past its buffers.
 		auto& viewOn = a_make.viewOn;
 		for (const auto& slot : ViewSlots()) {
 			const auto kind = slot.view;
@@ -782,7 +762,7 @@ namespace SceneRenderer
 			}
 			if (!view.resources || (traits.depthPass && !viewOn[v]))
 				continue;
-			// Grow the latch's frame region a page at a time to fit the view's frame values.
+			// Grown a page at a time.
 			if (OwnsFrameConstants(traits) && view.resources->frameConstants && producer.latches.viewsLaidOut[v]) {
 				const auto frameBuffers = view.resources->frameBuffers.Load();
 				const auto bytes = static_cast<std::uint32_t>(LatchedBytes(ViewFrameLatched(view.resources->frameConstants.get(), frameBuffers.get(), inputs.blockSizes[kDepthShape], 0, traits.faces)));
@@ -826,7 +806,7 @@ namespace SceneRenderer
 		for (const std::size_t shape : { kDepthShape, kColourShape }) {
 			auto& mainShape = producer.made.main[shape];
 			mainShape = nullptr;
-			// No commit has captured this segment yet, so it has no viewport or frame blocks.
+			// No commit has captured this segment's viewport and frame blocks yet.
 			if (!inputs.mainKnown[shape] || !a_make.indirect.valid)
 				continue;
 			const bool depthOnly = shape == kDepthShape;
@@ -857,7 +837,7 @@ namespace SceneRenderer
 		const auto& indirect = a_make.indirect;
 		const auto& viewOn = a_make.viewOn;
 		const rhi::DescriptorHeapHandle resourceHeap = inputs.resourceHeap, samplerHeap = inputs.samplerHeap;
-		// A family's face lists form one unit group, so the usable count is the least any of them holds.
+		// A family's face lists form one unit group, so the smallest counts.
 		std::array<std::uint32_t, Extensions::kDrawFamilies> familyUnits{};
 		for (std::size_t d = 0; d < Extensions::kDrawFamilies; ++d) {
 			const auto family = static_cast<Api::DrawFamily>(d);
@@ -891,7 +871,6 @@ namespace SceneRenderer
 			in.samplerHeap = samplerHeap;
 			in.indirect = indirect;
 			in.latches = &viewLatches;
-			// Views without their own frame constants use the colour segment's.
 			const auto& own = view.resources->frameConstants;
 			in.frameConstantsAddress = own ? view.resources->frameConstantsAddress : r.frameConstantsAddress;
 			in.frameConstantsRef = own ? view.resources->frameConstantsRef : r.frameConstantsRef;
@@ -900,7 +879,7 @@ namespace SceneRenderer
 				const auto frameBuffers = view.resources->frameBuffers.Load();
 				in.frameCopies = ViewFrameLatched(own.get(), frameBuffers.get(), inputs.blockSizes[kDepthShape], viewLatches.layout.FrameOffset(), traits.faces);
 				if (LatchedBytes(in.frameCopies) > viewLatches.layout.Bytes())
-					in.frameCopies.clear();  // laid out for smaller blocks, so the commit stages them instead
+					in.frameCopies.clear();  // laid out for smaller blocks, so the commit stages them
 			}
 			in.width = view.width;
 			in.height = view.height;
@@ -922,10 +901,10 @@ namespace SceneRenderer
 		auto& group = mixer.group;
 		auto mix = [&mixer](std::uint64_t a_value) { mixer.Mix(a_value); };
 		auto raw = [&mixer]<class T>(const T& a_value) { mixer.Raw(a_value); };
-		// Everything a shape reads must be mixed in here, or a stale shape will be kept.
+		// Everything a shape reads must be mixed in, or a stale shape is kept.
 		const auto& inputs = producer.inputs;
 		const auto& lookups = a_make.lookups;
-		// The set's serial moves whenever a version or latch block is replaced.
+		// Moves when a version or latch block is replaced.
 		group = kKeyVersions;
 		mix(a_sealed.Serial());
 		if (const auto& layout = revisions.layout) {
@@ -943,8 +922,8 @@ namespace SceneRenderer
 		group = kKeyLookups;
 		mix(a_make.lookupsWitness);
 		mix(ShadowRowsWitness(lookups, inputs.shadowPlacements, producer.occlusionLayouts));
-		mix(a_pipelines);  // the publication's pipeline slot count, not the coordinator's
-		// No shadow input carries the SharedData and FeatureData sizes, so mix them here.
+		mix(a_pipelines);  // the publication's, not the coordinator's
+		// No shadow input carries the SharedData and FeatureData sizes.
 		if (inputs.shadow) {
 			group = kKeyShadow;
 			const auto blocks = ShadowArenaBlocksOf();
@@ -1004,7 +983,7 @@ namespace SceneRenderer
 			if (!view.resources)
 				continue;
 			a_mixer.Ptr(view.resources.get());
-			// The view's latched copies name these buffers, which are remade when the main frame buffers change shape.
+			// Named by the view's latched copies, and remade when the main frame buffers change shape.
 			if (const auto frameBuffers = view.resources->frameBuffers.Load())
 				a_mixer.Ptr(frameBuffers.get());
 			a_mixer.Mix(latches.viewsLaidOut[v]);

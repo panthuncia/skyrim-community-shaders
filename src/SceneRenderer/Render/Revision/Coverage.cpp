@@ -1,5 +1,4 @@
-// The frame's side of the scene revisions, on the render thread. It runs the build point, posts revision inputs, and decides
-// at the frame's start which epochs the adopted snapshot covers.
+// The render thread's side of the scene revisions: the build point, the revision inputs, and which epochs the adopted snapshot covers.
 
 #include "SceneRenderer/Extensions/FrameRowSets.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
@@ -32,15 +31,14 @@ namespace SceneRenderer
 		if (!host)
 			return;
 		auto& rv = impl->revisions;
-		// DCLF's builds are only staged here, so the graph a frame's revision was recorded on stays for the whole frame.
-		// A Begin attaches a staged build with the snapshot recorded on it.
+		// DCLF's builds are only staged here. A Begin attaches one with the snapshot recorded on it, so a frame keeps its graph.
 		rv.explicitBuilds = true;
 		impl->RegisterGraphBuilds();
-		// The graph conditions change at a Begin, with the revision that carried their variables, and ask for builds there. Only the first build
-		// point makes them. The attached graphs stay until a scene recorded on new builds is adopted.
+		// Only the first build point makes the graph conditions here. Later they change at a Begin, with the revision that carried their
+		// variables.
 		Draws::FirstGraphConditions();
 		impl->BuildIfAsked();
-		// A failed build stops the graph, so nothing more may run on it.
+		// A failed build stops the graph.
 		if (!RenderGraphRuntime::Get().IsActive())
 			return;
 		impl->SettleBuildState();
@@ -50,7 +48,7 @@ namespace SceneRenderer
 	void IndirectDraws::Impl::BuildIfAsked()
 	{
 		ServeRevisionRequests();
-		// Build through the runtime, so a lost device stops the graph instead of throwing into the frame.
+		// Through the runtime, so a lost device stops the graph instead of throwing into the frame.
 		if (revisions.explicitBuilds && RenderGraphRuntime::Get().BuildIfRequested("Drawcall Limit Fix's build point"))
 			++revisions.builds;
 		PostRevisionInputs();
@@ -58,8 +56,8 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::ReleaseTicketsForRecordings(org::GraphHost& a_host, std::uint64_t a_submitted)
 	{
-		// A recording waits for the slot held by its epoch's unsubmitted ticket. Epochs the last frame skipped give their ticket back,
-		// so a pending recording does not wait forever. Hosted epochs have no ticket of their own.
+		// A recording waits for the slot of its epoch's unsubmitted ticket, so epochs the last frame skipped give theirs back. Hosted epochs
+		// have none of their own.
 		if (!revisions.explicitBuilds || !recordingsOutstanding.load(std::memory_order_acquire))
 			return;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e)
@@ -76,10 +74,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/**
-		 * @brief A native main shape's size: kMAIN's shape (its colour target, or its depth target for the Z-prepass) in the revision
-		 * a_versions names. It is the render size, and the world addresses all of it. Zero before the first adoption.
-		 */
+		/** @brief kMAIN's shape in the revision a_versions names, all of it addressed. Zero before the first adoption. */
 		void NativeMainSize(const RenderGraph::Frame::Revision::FragmentVersions& a_versions, bool a_depth, MainViewport& a_out)
 		{
 			namespace Vars = RenderGraph::Frame::Vars;
@@ -96,17 +91,15 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::PostRevisionInputs()
 	{
-		// Inputs can be posted before the first build point, so register the build source first.
+		// Inputs can be posted before the first build point.
 		RegisterGraphBuilds();
 		RevisionInputs next;
-		// A new display size's main resources once they are handed over, else the ones the frame runs.
 		next.main = AheadMain();
 		for (auto* participant : participants)
 			participant->PostInputs(next);
 		next.scene = scene;
 		if (auto* host = RenderGraphRuntime::Get().Host()) {
-			// Each segment records on its staged build when one is staged, else on its attached one. The staged one attaches with the
-			// snapshot. A staging in any of DCLF's segments makes every recording again.
+			// Each segment records on its staged build when there is one. A staging in any segment makes every recording again.
 			for (std::size_t segment = 0; segment < next.epochBuilds.size(); ++segment) {
 				const auto kind = static_cast<RenderGraphRuntime::Segment>(segment);
 				const auto epoch = RenderGraphRuntime::EpochOf(kind);
@@ -124,24 +117,19 @@ namespace SceneRenderer
 			next.uploads = host->RetainUploads();
 		}
 		next.build = CurrentBuildState();
-		// The conditions of the build the recordings are of, not the attached ones: a scene recorded on staged builds is adopted with
-		// them, and the frame then runs their conditions. The view batches' kind and the recorded epochs follow these.
-		{
-			const auto& conditions = next.build->Conditions();
-			next.cpuPipeline = conditions.cpuPipeline;
-		}
+		// Of the build the recordings are of, not the attached ones: the frame runs these conditions once it adopts the scene.
+		next.cpuPipeline = next.build->Conditions().cpuPipeline;
 		next.shadowCandidates = ShadowViews::Rendered().Candidates();
 		next.mainKnown = mainEpochInputs.known;
 		next.viewport = mainEpochInputs.viewport;
 		next.blockSizes = mainEpochInputs.blockSizes;
-		// The frame's versions to record against: a frame revision's pending ones while its closure has DCLF epochs.
+		// A frame revision's pending versions while its closure has DCLF epochs.
 		auto frameVersions = RenderGraph::Frame::Revision::NextFragmentVersions();
-		// The main shapes draw into kMAIN's version in that revision, so their size is its shape there at the revision's
-		// dynamic resolution. The engine's live viewport takes a new window size before the frame's targets do.
+		// kMAIN's shape in that revision, since the engine's live viewport takes a new window size before the frame's targets do.
 		for (const std::size_t shape : { kDepthShape, kColourShape })
 			if (next.mainKnown[shape])
 				NativeMainSize(frameVersions, shape == kDepthShape, next.viewport[shape]);
-		// A Target view's size is its imported target's. Other views use the main colour viewport.
+		// Views without a target use the main colour viewport.
 		for (const auto& slot : ViewSlots()) {
 			const auto& view = View(slot.view);
 			const bool target = Extensions::ViewEntryOf(slot.view).area == Api::ViewArea::Target;
@@ -157,8 +145,7 @@ namespace SceneRenderer
 		const auto& previous = postedInputs;
 		next.mainGeneration = previous.mainGeneration + (next.main != previous.main ? 1u : 0u);
 		const bool same = !DifferingField(next, previous);
-		// Values the producer reads by itself (VolatileInputs), such as the index pool's fragmentation. When only they
-		// moved, the posted inputs stand, but the builder must look again: nothing else would wake it in a still scene.
+		// What the producer reads by itself, such as the index pool's fragmentation. Nothing else would wake the builder in a still scene.
 		const std::uint64_t volatiles = VolatileInputs(next);
 		const bool volatilesMoved = std::exchange(postedVolatiles, volatiles) != volatiles;
 		if (same && previous.generation) {
@@ -178,24 +165,23 @@ namespace SceneRenderer
 
 	bool IndirectDraws::DecideCoverage()
 	{
-		// Must run before anything covers or draws. The view batches are null in GPU mode.
+		// Before anything covers or draws. The view batches are null in GPU mode.
 		Direct::FrameStart(impl->InstalledViewBatches());
 		auto& rv = impl->revisions;
 		auto* host = RenderGraphRuntime::Get().Host();
 		impl->DecideEpochCoverage(host);
-		// The frame claims draws only if every claims epoch is covered, or else DCLF would have nothing to draw them with.
-		// A dormant epoch draws nothing in this install, so it claims nothing either.
+		// All claims epochs or none, except dormant ones, which draw nothing in this install.
 		bool main = true;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs && main; ++e)
 			main = !EpochTraitsOf(e).claims || EpochTraitsOf(e).dormant || rv.covered[e];
-		// A deferred range a CS stage's pass draws has no epoch, so that pass must be in the frame's graphs instead.
+		// A deferred range that a CS stage's pass draws has no epoch, so that pass must be in the frame's graphs.
 		main = main && Draws::GpuRangeHostsReady();
 		rv.uncoveredFrames += main ? 0 : 1;
 		const std::uint32_t frame = Scene::FrameView::Get().SceneStep();
 		if (!main && rv.firstUncovered.empty())
 			rv.firstUncovered = fmt::format("frame {}: {}", frame, CoverageState());
-		// While DCLF draws, an epoch the recipe has it cover is covered or named the engine's. Anything else is a tap error. The claims
-		// epochs are checked whole by the frame driver, which also tells a lost device or a stopped graph apart.
+		// While DCLF draws, an epoch must be covered or named the engine's. The frame driver checks the claims epochs, and tells a lost device
+		// or a stopped graph apart.
 		if (main && !Scene::FrameView::Get().NotDrawingYet())
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e)
 				if (const auto& traits = EpochTraitsOf(e);
@@ -219,7 +205,7 @@ namespace SceneRenderer
 		const auto versions = versionsFragment ? versionsFragment->Value<NamedVersions>() : nullptr;
 		std::string epochs;
 		for (std::uint32_t e = 0, count = EpochCount(); e < count; ++e) {
-			// An uncovered epoch names what DecideEpochCoverage read for it: its shape and its owner's recording.
+			// What DecideEpochCoverage read for it: its shape and its owner's recording.
 			std::string inputs;
 			if (!s.revisions.covered[e] && active) {
 				const auto owner = EpochTraitsOf(e).hostedBy != kNoEpoch ? EpochTraitsOf(e).hostedBy : e;
@@ -227,7 +213,7 @@ namespace SceneRenderer
 				const bool recorded = recordings && !recordings->recordings.empty() && recordings->recordings.front();
 				const char* recording = !recorded ? "none" : host && host->EpochRecordingCurrent(*recordings->recordings.front()) ? "current" :
 				                                                                                                                    "stale";
-				// Why no recording: the reason the builder gave when it sealed this revision, or else its last one's.
+				// The builder's reason when it sealed this revision, or else its last one's.
 				std::string why;
 				if (const auto* empty = adopted ? adopted->emptyRecordings.get() : nullptr; !recorded && empty && !empty->why[owner].empty())
 					why = empty->sequence == active->Sequence() ?
@@ -267,32 +253,28 @@ namespace SceneRenderer
 		using R = SceneRevisions;
 		auto& rv = revisions;
 		auto* host = a_host;
-		// An epoch is covered only when the adopted snapshot is current and its recording matches the graph as built now.
-		// There is no fallback.
+		// Covered only when the adopted snapshot is current and its recording matches the graph as built now. There is no fallback.
 		rv.covered.fill(false);
 		const auto& active = rv.active;
 		const auto& versionsFragment = active ? active->Fragment(R::kVersionsSlot) : nullptr;
 		const auto versions = versionsFragment ? versionsFragment->Value<NamedVersions>() : nullptr;
 		const auto* payload = InstalledScenePayload();
-		// The adopted snapshot must be current. A newer one that was stale leaves it in use: it is recorded on the graphs that run.
-		// A scene that binds a version the frame does not read covers nothing (CheckSceneVersions).
+		// Only a current scene covers, and one that binds a version the frame does not read covers nothing (CheckSceneVersions).
 		bool snapshot = adoptedSnapshot && adoptedSnapshot->drawsComplete && AdoptedCurrent() && !sceneVersionsStale && payload && PayloadPools::Available() &&
 		                FrameValues::Get().Available();
-		// After an idle buffer move, a scene sealed before it may name the old device addresses in its shapes and recordings. It
-		// covers nothing, and the move wakes the producer to seal one with the new addresses.
+		// A scene sealed before an idle buffer move may name old addresses. The move wakes the producer to seal a new one.
 		if (snapshot && adoptedSet && !SceneBufferSet::Get().AddressesCurrent(*adoptedSet))
 			snapshot = false;
 		const bool current = host && snapshot && versions && versions.get() == adoptedSet;
-		// Records how many frames passed between a growth's adoption and the first draws that use its versions.
-		if (current && snapshot && growthAdoptedFrame != ~0u) {
+		// Frames between a growth's adoption and the first draws that use its versions.
+		if (current && growthAdoptedFrame != ~0u) {
 			const std::uint32_t frameNow = Scene::FrameView::Get().SceneStep();
 			if (DCLF::Reports::FullStatistics())
 				growthToDraws.push_back(frameNow >= growthAdoptedFrame ? frameNow - growthAdoptedFrame : 0u);
 			growthAdoptedFrame = ~0u;
 		}
-		// CPU pipeline. An epoch needs its shape, the view batches and a live site. If it has CPU pipeline passes it also needs a
-		// current recording. A hosted epoch is covered only with its host.
-		if (current && snapshot && Draws::AttachedGraphConditions().cpuPipeline) {
+		// On the CPU pipeline an epoch needs its shape, the view batches, a live site and, with CPU pipeline passes, a current recording.
+		if (current && Draws::AttachedGraphConditions().cpuPipeline) {
 			const bool batches = Direct::FrameBatches() != nullptr;
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 				const auto& traits = EpochTraitsOf(e);
@@ -305,27 +287,24 @@ namespace SceneRenderer
 				}
 				rv.covered[e] = batches && live && recorded && active->Fragment(R::kShapeSlot + e) != nullptr && (traits.hostedBy == kNoEpoch || rv.covered[traits.hostedBy]);
 			}
-		} else if (current && snapshot)
+		} else if (current)
 			for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
-				// A hosted epoch uses its host's recordings, which must include its passes.
+				// Its host's recordings must include a hosted epoch's passes.
 				const auto hostedBy = EpochTraitsOf(e).hostedBy;
 				const auto recordings = active->Get<RevisionRecordings>(R::kRecordingSlot + (hostedBy != kNoEpoch ? hostedBy : e));
 				rv.covered[e] = recordings && !recordings->recordings.empty() && recordings->recordings.front() &&
 				                (hostedBy == kNoEpoch ? host->EpochRecordingCurrent(*recordings->recordings.front()) : rv.covered[hostedBy] && recordings->Carries(e));
-				// Without forward batches nothing draws the forward objects. The adopted scene always has them in the GPU-driven graph,
-				// so missing ones leave the epoch uncovered with no engine state: a tap error while DCLF draws.
+				// Without forward batches nothing draws the forward objects. The adopted scene always has them in the GPU-driven graph.
 				if (EpochTraitsOf(e).segment == RenderGraphRuntime::Segment::Forward && !Direct::ForwardBatches())
 					rv.covered[e] = false;
-				// The same for a CPU-drawn set's forward part (first person's colour).
+				// The same for first person's colour.
 				if (const auto& traits = EpochTraitsOf(e); traits.shape == ShapeKind::View && traits.index < Api::kMaxViewSets &&
 														   Extensions::ViewInCpuPipeline(Api::ViewSetAt(traits.index)) && Extensions::ViewEntryOf(Api::ViewSetAt(traits.index)).shape.forwardPart &&
 														   !Direct::ForwardBatches())
 					rv.covered[e] = false;
 			}
-		// Why each uncovered epoch is not drawn, from what this frame's Begin adopted only. None on an uncovered epoch is a defect.
-		// A dormant epoch has no recording, so it is never covered.
+		// From what this frame's Begin adopted only. An uncovered epoch without a reason is a defect.
 		const bool notDrawing = Scene::FrameView::Get().NotDrawingYet();
-		// The frame's ticket took it on the game side.
 		const bool loading = FrameGlobals::Current().loading;
 		for (std::uint32_t e = 0, epochs = EpochCount(); e < epochs; ++e) {
 			const auto& traits = EpochTraitsOf(e);
@@ -346,7 +325,7 @@ namespace SceneRenderer
 			rv.uncovered[e] += rv.covered[e] || EpochTraitsOf(e).dormant ? 0 : 1;
 			ran = ran || rv.covered[e];
 		}
-		// A frame revision with DCLF epochs in its closure waits for DCLF's scene only while DCLF's epochs run.
+		// A frame revision with DCLF epochs waits for DCLF's scene only while they run.
 		if (ran)
 			sceneRecordedFrames.fetch_add(1, std::memory_order_release);
 	}
@@ -371,7 +350,7 @@ namespace SceneRenderer
 
 	void IndirectDraws::Impl::DecideViewCoverage(ViewKind a_kind, org::GraphHost* a_host, bool a_main, std::uint32_t a_frame)
 	{
-		// The view's feature decides coverage from these inputs. Every input is filled regardless of the others.
+		// The view's feature decides from these, so all are filled.
 		const auto& rv = revisions;
 		const auto& epochs = ViewEpochsOf(a_kind).epochs;
 		auto& view = View(a_kind);
@@ -385,7 +364,7 @@ namespace SceneRenderer
 		coverage.mainResourcesCurrent = r && r->main && r->main == resources && r->main->native[1];
 		coverage.rebuildRequested = a_host && RenderGraphRuntime::Get().RebuildRequestedUnstaged();
 		coverage.frame = a_frame;
-		// A set without its own rule, which takes nothing from the engine, draws whenever its epochs and target are there.
+		// A set without its own rule draws whenever its epochs and target are there.
 		const auto& entry = Extensions::ViewEntryOf(a_kind);
 		const bool covered = entry.covered ? entry.covered(coverage) : coverage.on && coverage.epochsCovered && coverage.targetImported;
 		SetViewCovered(a_kind, covered);

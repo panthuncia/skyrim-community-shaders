@@ -1,7 +1,7 @@
 #pragma once
 
-// The main view's IDs: the target the Z-prepass writes grass and foliage into, and the buffers that turn foliage IDs into lit pixels.
-// Features include this header directly, so it must stay self-contained.
+// The main view's IDs, which the Z-prepass writes for grass and foliage. Features include this header directly, so it must stay
+// self-contained.
 
 #include "RenderGraph/AnchorPasses.h"
 #include "RenderGraph/Frame/Declare.h"
@@ -17,10 +17,7 @@ namespace SceneRenderer::Draws
 {
 	class FoliageDemand;
 
-	/**
-	 * @brief The foliage visibility path's buffers (FoliageLayout.h). The declared ones exist when the ID target does, and are otherwise one
-	 * element each. The versioned ones are the scene's.
-	 */
+	/** @brief The foliage visibility path's buffers (FoliageLayout.h). The declared ones are one element each while the ID target is absent. */
 	struct FoliageBuffers
 	{
 		::RenderGraph::Frame::DeclaredBuffer records;  // a draw's rows and the place of its posed vertices, by its number
@@ -31,15 +28,12 @@ namespace SceneRenderer::Draws
 		Versioned numbers;                            // each object's first number
 	};
 
-	/** @brief Render thread, at setup: the ID target. Exteriors only, since an interior's frames draw no IDs. */
+	/** @brief Render thread, at setup. Exteriors only. */
 	::RenderGraph::Frame::DeclaredTexture2D DeclareDrawIds();
 
-	/** @brief Render thread, at setup: the buffers, or null in a session without the path. */
+	/** @brief Render thread, at setup. Null in a session without the path. */
 	std::shared_ptr<const FoliageBuffers> MakeFoliageBuffers(std::uint32_t a_objects);
 
-	/**
-	 * @brief Whether this frame has the path's buffers. Every pass of the path asks it, so that they agree. While the graph changes, a
-	 * frame can have the exterior's graph without them (HasIdTarget).
-	 */
+	/** @brief Whether this frame has the path's buffers. Every pass of the path asks this, so that they agree (HasIdTarget). */
 	bool HasFoliageBuffers(const org::PassPrepareContext& a_preparation, const org::DeclaredViewToken& a_records);
 }

@@ -1,9 +1,7 @@
-// The shadow engine's revision participant steps. Most run on the snapshot builder: buffer requirements, the shadow shapes,
-// and the build ahead's shadow payload. PostInputs and PrepareAhead run on the render thread.
+// The shadow engine as a revision participant, on the snapshot builder. PostInputs and PrepareAhead run on the render thread.
 
 #include "SceneRenderer/Render/FrameDriver.h"
 #include "SceneRenderer/Render/Internal.h"
-#include "Snapshot/EngineReads.h"
 #include "Utils/Zones.h"
 
 namespace SceneRenderer
@@ -17,13 +15,12 @@ namespace SceneRenderer
 		auto& scratch = revisionScratch;
 		scratch.latched.clear();
 		scratch.indirect = a_make.catalog ? GetShadowIndirectState(*a_make.catalog, a_make.catalog->shadowFormat) : ShadowIndirectState{};
-		// Keep only the occlusion maps DCLF draws.
 		{
 			auto& layouts = producer.occlusionLayouts;
 			layouts = inputs.occlusionLayouts;
 			std::erase_if(layouts, [](const ShadowViewLayout& a_layout) { return !Extensions::OcclusionOn(OcclusionOfMode(a_layout.modeIndex)); });
 		}
-		// Remember the most recent sets of drawn views. Each gets its own variant.
+		// Each recent set of drawn views gets its own variant.
 		if (const auto active = inputs.shadowActiveViews; active != 0) {
 			auto& recent = producer.recentActiveViews;
 			if (recent.empty() || recent.front() != active) {
@@ -36,7 +33,7 @@ namespace SceneRenderer
 		const auto& shadowState = inputs.shadow;
 		if (shadowState && scratch.indirect.valid) {
 			RequireShadowSequences(a_make.producer, a_build);
-			// Size the latch for every view, key slot, registered state and sun process the epoch could name.
+			// For every view, key slot, registered state and sun process the epoch could name.
 			const std::size_t slotKeys = std::max(a_make.lookups.shadowSlotKeys.size(), request.shadowSlotKeys);
 			const std::size_t keys = slotKeys + request.shadowKeys;
 			const auto views = static_cast<std::uint32_t>(inputs.shadowPlacements.size());
@@ -57,7 +54,7 @@ namespace SceneRenderer
 
 	void ShadowEngine::NoteSealed(RevisionMake& a_make)
 	{
-		// Remake the shapes only when the casting bound outgrows them, not on every bound change.
+		// Only when the casting bound outgrows the shapes, not on every bound change.
 		auto& owner = a_make.producer;
 		const auto& producer = owner.producer;
 		if (producer.drawBound.shadowVersion != owner.shadowBoundChecked) {
@@ -116,9 +113,7 @@ namespace SceneRenderer
 		const auto& shadowIndirect = a_indirect;
 		const auto& lookups = a_lookups;
 		const rhi::DescriptorHeapHandle resourceHeap = inputs.resourceHeap, samplerHeap = inputs.samplerHeap;
-		// Capacities grow from the last make's shapes.
 		auto previousShadow = std::exchange(made.shadow, {});
-		// A layout past the posted slots waits for them.
 		const std::size_t shadowSlotCount = inputs.shadowSlots ? inputs.shadowSlots->drawArgs.size() : 0;
 		if ((inputs.shadowPlacements.empty() && producer.occlusionLayouts.empty()) || !shadowState || !shadowIndirect.valid)
 			return;
@@ -136,19 +131,19 @@ namespace SceneRenderer
 			capacity.viewSlots = static_cast<std::uint32_t>(std::min<std::uint64_t>(a_sealed.Of(shadowState->viewBlocks.buffer).units, UINT32_MAX));
 		}
 		const std::uint64_t viewBlocks = a_sealed.Of(shadowState->viewBlocks.buffer).deviceAddress;
-		// Draws look up their vertex layout and technique by key slot, not by bucket.
+		// Draws look them up by key slot, not by bucket.
 		auto slotLayouts = std::make_shared<std::vector<ShadowSlotEntry>>();
 		slotLayouts->reserve(lookups.shadowSlotKeys.size());
 		for (const auto& key : lookups.shadowSlotKeys)
 			slotLayouts->push_back({ key.vertexLayout, key.technique | kShadowSlotTechniqueKnown, 0 });
-		// Every placement is required. An occlusion map whose slot does not exist yet is left out.
+		// An occlusion map whose slot does not exist yet is left out. Every placement is required.
 		std::vector<ShadowViewLayout> layouts = inputs.shadowPlacements;
 		if (std::any_of(layouts.begin(), layouts.end(), [&](const auto& a_view) { return a_view.slot >= shadowSlotCount || a_view.slot >= capacity.viewSlots; }))
 			return;
 		for (const auto& map : producer.occlusionLayouts)
 			if (map.slot < shadowSlotCount && map.slot < capacity.viewSlots)
 				layouts.push_back(map);
-		// Sized from the scene's casting bound, not a payload, so shapes change with the scene's objects and not every frame.
+		// From the scene's casting bound, not a payload, so the shapes don't change every frame.
 		ShadowShapeInputs in;
 		in.bounds = ShadowBoundsOf(producer.drawBound, lookups);
 		in.resourceHeap = resourceHeap;
@@ -163,7 +158,6 @@ namespace SceneRenderer
 		in.latchLayout = latches.shadow;
 		in.slotLayouts = slotLayouts;
 		in.zeros = a_sealed.Latch(handles.shadowZeros);
-		// Slot capacities only grow from the last shape with this layout.
 		for (const auto& candidate : previousShadow)
 			if (candidate && LayoutOf(*candidate) == layouts)
 				in.previous = candidate;
@@ -171,7 +165,7 @@ namespace SceneRenderer
 		if (!in.latched.copies.empty())
 			in.latched.latch = a_sealed.Latch(handles.shadowLatched);
 		made.shadow.push_back(MakeShadowShape(*shadowState, in));
-		// Variants share the full shape but record only a recent set of views, such as an interior frame without the maps.
+		// The full shape, recording only a recent set of views, such as an interior frame without the maps.
 		const auto full = made.shadow.back();
 		const std::uint64_t all = full->views.size() >= 64 ? ~0ull : ((1ull << full->views.size()) - 1);
 		const std::size_t first = made.shadow.size();
@@ -185,7 +179,7 @@ namespace SceneRenderer
 		};
 		for (const auto active : producer.recentActiveViews) {
 			record(active & all);
-			// Most frames of a set whose maps are reused draw it without them.
+			// Most frames reuse the maps and draw the set without them.
 			record(active & all & ~inputs.shadowHoldableViews);
 		}
 	}
@@ -232,7 +226,6 @@ namespace SceneRenderer
 
 	std::shared_ptr<const ShadowSlotBuffers> ShadowEngine::SlotBuffers()
 	{
-		// Remade only when something changed, so the revision code and the shadow build see the same value.
 		if (!shadow)
 			return nullptr;
 		if (!postedShadowSlots || !SameShadowSlotBuffers(*postedShadowSlots, *shadow))
@@ -244,8 +237,7 @@ namespace SceneRenderer
 	{
 		auto& c = a_context;
 		const auto& tables = Scene::FrameView::Get().GetTables();
-		// The build reads its publication's tables, not the frame's. A new world's frames have none until its first publication installs,
-		// and the scenes made meanwhile need their shadow draws too.
+		// The publication's tables. A new world's frames have none until its first one installs, but the scenes made meanwhile need shadows too.
 		if (shadow && lastShadow.known && TicketUtilityShader() && tables.shadowTechnique.size() == tables.objects.size()) {
 			c.shadowInputs = PrepareShadowInputs(*shadow, lastShadow.modes, lastShadow.rasterStates);
 			c.shadowTarget = shadow;
@@ -271,7 +263,7 @@ namespace SceneRenderer
 		a.frame = a_build.frame;
 		const auto shadowStart = std::chrono::steady_clock::now();
 		BuildShadowPayloadShared(in, a_build.tables, a_build.lookups, *a.payload, a_build.out.streams, shadowKept, a.split);
-		a_build.stats.shadowMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - shadowStart).count();
+		a_build.stats.shadowMs += MillisecondsSince(shadowStart);
 	}
 
 	void ShadowEngine::BuildPayload(const AheadBuild& a_build)
@@ -280,23 +272,20 @@ namespace SceneRenderer
 		if (!c.shadow || !c.shadowTarget || !c.shadowTarget->scene)
 			return;
 		auto& pairStats = a_build.stats;
-		const auto msSince = [](std::chrono::steady_clock::time_point a_start) {
-			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a_start).count();
-		};
 		const auto& tables = a_build.tables;
 		auto& a = aheadShadow;
 		{
 			DCLF_ZONE("CS.DCLF.BuildShadowPayload");
-			// Run the shared half unless it already ran for this build. The region half writes into the finished main region.
+			// The region half writes into the finished main region.
 			if (!a.split.pending || a.publication != &a_build.out || a.frame != a_build.frame)
 				BuildPayloadShared(a_build);
 			const auto shadowStart = std::chrono::steady_clock::now();
 			BuildShadowPayloadRegion(a.in, tables, a_build.lookups, *a.payload, shadowKept, a_build.mainRegion, a.split);
-			pairStats.shadowMs += msSince(shadowStart);
+			pairStats.shadowMs += MillisecondsSince(shadowStart);
 		}
 		a.publication = nullptr;
 		auto payload = std::move(a.payload);
-		// Epochs may keep the payload longer than the publication, so it must not hold the stream views.
+		// Epochs may keep the payload longer than the publication.
 		payload->streams.reset();
 		a_build.out.shadow = std::move(payload);
 	}

@@ -1,8 +1,7 @@
 #pragma once
 
-// Core's fixed slot per draw family, reserved whichever feature takes it.
-// A new family needs its enum value, its slot here, its pipeline lane slot (DrawFamilyLaneSlots.h) and the feature's
-// registration. The family's GPU layout belongs to its feature. Self-contained so features can include it.
+// Core's fixed slot per draw family. A new family needs its enum value, its slot here, its pipeline lane slot (DrawFamilyLaneSlots.h) and
+// the feature's registration. Self-contained so features can include it.
 
 #include "SceneRenderer/Api/DrawFamilies.h"
 #include "SceneRenderer/Extensions/DrawFamilies.h"
@@ -21,7 +20,7 @@
 
 namespace SceneRenderer::Draws
 {
-	/** @brief A family's slot: the forward key flags of a trees view's pipeline for it. */
+	/** @brief The forward key flags of a trees view's pipeline for the family. */
 	struct FamilySlot
 	{
 		Api::DrawFamily family;
@@ -37,7 +36,7 @@ namespace SceneRenderer::Draws
 
 	inline const FamilySlot& FamilySlotOf(Api::DrawFamily a_family) { return kFamilySlots[static_cast<std::size_t>(a_family)]; }
 
-	/** @brief Whether a_family is taken in a_scene and its scene resources exist. Without them it has no decision, draws or lists. */
+	/** @brief Whether a_family is taken and its scene resources exist. */
 	inline bool FamilySetUp(const SceneBuffers& a_scene, Api::DrawFamily a_family)
 	{
 		const auto& entry = Extensions::DrawFamilyOf(a_family);
@@ -45,16 +44,15 @@ namespace SceneRenderer::Draws
 	}
 
 	/**
-	 * @brief Whether a family that writes IDs draws in this frame: only with an ID target that exists. This is the one condition for its
-	 * depth draws on both pipelines and for its resolve. A graph without the family's passes (an interior's) declares no target. While the
-	 * graph changes, a frame can have the exterior's graph with a target that does not exist any more, which is then one texel.
+	 * @brief Whether a family that writes IDs draws in this frame, for its depth draws on both pipelines and its resolve. While the graph
+	 * changes, a frame can have the exterior's graph with a target that no longer exists, which is then one texel.
 	 */
 	inline bool HasIdTarget(const org::PassPrepareContext& a_preparation, const org::DeclaredViewToken& a_ids)
 	{
 		return a_ids.layout && a_preparation.Describe(a_ids).texture.width > 1;
 	}
 
-	/** @brief Any thread: a_family's pipelines as the game half last published them, null before the first. */
+	/** @brief Any thread. Null before the game half first published them. */
 	inline std::shared_ptr<const FamilyPipelines> FamilyPipelinesOf(const SceneBuffers& a_scene, Api::DrawFamily a_family)
 	{
 		return a_scene.familyPipelines[static_cast<std::size_t>(a_family)].Load();

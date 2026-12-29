@@ -1,6 +1,6 @@
 #pragma once
 
-// The main payload a build makes for a main epoch. DCLF's pool writes it and the render thread's commit reads it.
+// DCLF's pool writes the main payload and the render thread's commit reads it.
 
 #include "SceneRenderer/Extensions/PayloadProducts.h"
 #include "SceneRenderer/Render/Main/FrameLayout.h"
@@ -13,24 +13,18 @@
 
 namespace SceneRenderer::Draws
 {
-	/**
-	 * @brief Emits the rows a table at a_contentEpoch lacks, as they are. Rows hold no addresses, so any backing takes the same bytes.
-	 * Rows past a_capacity wait for the table to grow. Returns the rows sent.
-	 */
+	/** @brief Emits the rows a table at a_contentEpoch lacks. Rows past a_capacity wait for the table to grow. Returns the rows sent. */
 	template <class Row, class Emit>
 	std::size_t EmitMainRows(const KeptView<Row>& a_rows, std::uint64_t a_contentEpoch, std::uint64_t a_capacity, Emit&& a_emit)
 	{
 		return a_rows.Emit(a_contentEpoch, a_emit, static_cast<std::size_t>(a_capacity)) / sizeof(Row);
 	}
-	/**
-	 * @brief A material row is journalled in four 256-byte parts.
-	 * Engine controllers move an animated material every frame, and only the part that moved is resent.
-	 */
+	/** @brief A material row is journalled in four parts, since engine controllers move an animated material every frame. */
 	inline constexpr std::size_t kMaterialRowParts = 4;
 	static_assert(kMaterialRowBytes % kMaterialRowParts == 0 && kMaterialRowVS % (kMaterialRowBytes / kMaterialRowParts) == 0 &&
 				  kMaterialRowPS % (kMaterialRowBytes / kMaterialRowParts) == 0 && kMaterialRowHeader % (kMaterialRowBytes / kMaterialRowParts) == 0);
 
-	/** @brief EmitMainRows for rows journalled by part. Adjacent parts go as one span. Returns the parts sent. */
+	/** @brief EmitMainRows for rows journalled by part. Returns the parts sent. */
 	template <class Row, class Emit>
 	std::size_t EmitMainRowParts(const KeptView<Row>& a_rows, std::size_t a_parts, std::uint64_t a_contentEpoch, std::uint64_t a_capacity, Emit&& a_emit)
 	{
@@ -74,31 +68,28 @@ namespace SceneRenderer::Draws
 	{
 		std::uint32_t frameNumber = 0;
 		bool depthOnly = false;
-		std::uint32_t vsFrameMask = 0, psFrameMask = 0;  // the frame slots the commit supplies
+		std::uint32_t vsFrameMask = 0, psFrameMask = 0;  // supplied by the commit
 		std::array<std::uint32_t, kDecalGroups> decalCount{};
 		ResourceAddresses addresses{};
 		std::uint32_t tablesGeneration = 0;
-		// The oldest content epoch any backing of the payload's pools holds. The journals keep changes back to it. ~0 means none.
+		// The oldest content epoch any backing holds, which the journals keep changes back to. ~0 means none.
 		std::uint64_t inputsOldestContentEpoch = 0;
 		std::uint64_t materialRowsOldestContentEpoch = 0, pipelineRowsOldestContentEpoch = 0;
 	};
 
-	/**
-	 * @brief What one main build makes for both segments. Immutable once Finish hands it over.
-	 * Pooled by the build cache, which reuses a body no payload holds.
-	 */
+	/** @brief What one main build makes for both segments. Immutable once Finish hands it over. The build cache reuses a body no payload holds. */
 	struct MainBody
 	{
-		std::vector<std::shared_ptr<const void>> bindingOwners;  // exact roots used by this payload, including clean kept rows
+		std::vector<std::shared_ptr<const void>> bindingOwners;  // of this payload, clean kept rows included
 		std::vector<DrawInput> inputList;
 		GeometryDrawsOut geometryDraws;
-		// The vertex stream rows. This points into the publication's tables, which the draws holding this payload keep alive.
+		// Into the publication's tables, which the draws holding this payload keep alive.
 		std::span<const Api::VertexStreamRow> streamRows;
 		KeptView<MaterialRow> materialRows;
 		KeptView<PipelineRow> pipelineRows;
 		Extensions::PayloadProducts products;
 		std::shared_ptr<const StreamViews> streams;
-		// What this build did with each object. Set parity uses kObjectStateAbsent to explain mismatches.
+		// What this build did with each object, for set parity.
 		std::vector<std::uint8_t> objectState;
 		std::array<std::uint32_t, kDecalGroups> decalCount{};
 		// Merged into IndirectDraws::Stats by the commit.
@@ -136,24 +127,24 @@ namespace SceneRenderer::Draws
 		return kEmpty;
 	}
 
-	/** @brief One segment's payload. Both segments share the build's body. */
+	/** @brief One segment's payload. */
 	struct MainPayload
 	{
 		MainInputs inputs;
 		std::shared_ptr<const MainBody> body = EmptyMainBody();  // never null
-		// Frame textures from t16 up, which only the commit can resolve. The depth segment resolves none.
+		// Frame textures from t16 up, which only the commit can resolve.
 		std::array<std::uint64_t, 2> frameRegisters{};
-		// The culling ViewProj with the eye folded in, used by set parity to test live bounds.
+		// With the eye folded in, for set parity's live bounds test.
 		std::array<float, 16> cullViewProj{};
 		bool culled = false;
-		// Only the primary segment carries these. The other's are zero.
+		// Zero but in the primary segment.
 		std::uint64_t materialRowsWritten = 0, pipelineRowsWritten = 0;
-		std::uint32_t rowTableConflicts = 0;  // pairs whose pipeline cannot read their material row, which another pipeline's constant tables packed
-		// The resident region's inputs, which lead the payload's scene list. The body's inputList follows them.
+		std::uint32_t rowTableConflicts = 0;  // pairs whose pipeline cannot read their material row, packed with another's constant tables
+		// The resident region's inputs. The body's inputList follows them in the scene list.
 		KeptView<DrawInput> resident;
 		std::uint32_t residentResyncs = 0;
 		std::uint32_t residentResyncReasons = 0;  // bit k: kResyncReasons' k
-		std::uint32_t residentDecalRetakes = 0;   // builds whose decal groups' counts moved (no resync: UpdateRegionEntries)
+		std::uint32_t residentDecalRetakes = 0;   // builds whose decal groups' counts moved
 
 		void Reset()
 		{

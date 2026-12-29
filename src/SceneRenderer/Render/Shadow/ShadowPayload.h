@@ -4,15 +4,12 @@
 #include "SceneRenderer/Render/Resources/FrameSlots.h"
 #include "SceneRenderer/Render/Shadow/ShadowFrame.h"
 
-// The shadow payload. The shadow build makes it on DCLF's thread pool and the shadow epoch commits it on the render thread.
-// Also the inputs the shadow shapes are made from. Internal.h includes this file in a fixed order.
+// The shadow build makes the payload on DCLF's thread pool and the shadow epoch commits it on the render thread.
 
 namespace SceneRenderer::Draws
 {
-	/**
-	 * @brief One 256-byte row of the shadow material table. It is the Utility shader's PerMaterial block (b1) followed by the
-	 * diffuse descriptor index. Row 0 serves every caster without alpha testing.
-	 */
+	/** @brief A 256-byte row of the shadow material table: the Utility shader's PerMaterial block (b1), then the diffuse index. Row 0 serves
+	 * every caster without alpha testing. */
 	struct ShadowMaterialRow
 	{
 		std::array<float, 4> texcoord{};  // offset xy, scale zw
@@ -23,10 +20,7 @@ namespace SceneRenderer::Draws
 	};
 	static_assert(sizeof(ShadowMaterialRow) == kConstantAlignment && offsetof(ShadowMaterialRow, diffuse) == kShadowRowDiffuseOffset);
 
-	/**
-	 * @brief A shadow mode's rasterizer states, sorted, split into ordinary casters and volumetric-only casters.
-	 * A caster becomes an input only when its pipeline is ready under every state for its class.
-	 */
+	/** @brief A shadow mode's rasterizer states, sorted, by caster class. A caster needs its pipeline ready under every state of its class. */
 	struct ModeRasterStates
 	{
 		std::vector<std::uint32_t> casters, volumetric;
@@ -37,7 +31,7 @@ namespace SceneRenderer::Draws
 			if (const auto it = std::lower_bound(ids.begin(), ids.end(), a_state); it == ids.end() || *it != a_state)
 				ids.insert(it, a_state);
 		}
-		/** @brief Removes a_state from both classes. Returns which held it: bit 0 the casters, bit 1 the volumetric class. */
+		/** @brief Removes a_state. Returns which class held it: bit 0 the casters, bit 1 the volumetric. */
 		std::uint32_t Remove(std::uint32_t a_state)
 		{
 			std::uint32_t held = 0;
@@ -52,7 +46,6 @@ namespace SceneRenderer::Draws
 		}
 		const std::vector<std::uint32_t>& Of(bool a_volumetric) const { return a_volumetric ? volumetric : casters; }
 		bool Empty() const { return casters.empty() && volumetric.empty(); }
-		/** @brief Every state of either class, once each. */
 		std::vector<std::uint32_t> All() const
 		{
 			std::vector<std::uint32_t> all;
@@ -67,18 +60,16 @@ namespace SceneRenderer::Draws
 		std::uint32_t frameNumber = 0;
 		std::array<bool, kShadowModeCount> modeUsed{};
 		std::array<ModeRasterStates, kShadowModeCount> modeRasterStates{};
-		// The sun's full-frustum processes as the engine's full-frustum cull (AE 108492) just used them.
-		// An object whose entry is outside all of them is never a candidate for the sun's cascade culls.
+		// The sun's full-frustum processes as the engine's cull (AE 108492) just used them. An object outside all of them is never a
+		// candidate for the sun's cascades.
 		std::vector<SunEntryProcess> sunEntryProcesses;
 		ResourceAddresses addresses{};
-		// Community Shaders' SharedData (b5) and FeatureData (b6).
 		std::vector<std::byte> sharedData, featureData;
 		std::uint32_t tablesGeneration = 0;
-		// How far back the shadow journals must keep changes. 0 means send everything whole.
+		// How far back the journals must keep changes. 0 means send everything whole.
 		std::uint64_t inputsOldestContentEpoch = 0;
 		std::uint64_t materialRowsOldestContentEpoch = 0;
-		// The frame's TexcoordOffset buffer and its flip count, which find the rows' texcoords in the materials' records
-		// (WriterPublish::TexcoordsAt).
+		// The frame's TexcoordOffset buffer and its flip count, for WriterPublish::TexcoordsAt.
 		std::uint32_t textureBuffer = 0;
 		std::uint64_t textureFlips = 0;
 	};
@@ -90,16 +81,16 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const StreamViews> streams;
 		DrawBindings frameRecord{};  // every texture and sampler except the diffuse
 		KeptView<ShadowMaterialRow> materialRows;
-		// One shadow list for every mode. The kept region comes first, then the per-frame inputs such as face shapes.
+		// One list for every mode: the kept region, then the per-frame inputs such as face shapes.
 		KeptView<DrawInput> regionInputs;
 		std::vector<DrawInput> inputList;
 		std::array<std::uint32_t, kShadowModeCount> modeBits{};
-		std::array<std::uint32_t, kShadowModeCount> modeInputs{};  // how many of them each mode draws, for the report
-		// The main payloads' per-frame tail sits between the region and the shadow inputs in one buffer.
-		// Shadow views scan all of it and their view bits pick their own.
+		std::array<std::uint32_t, kShadowModeCount> modeInputs{};  // for the report
+		// The main payloads' per-frame tail sits between the region and the shadow inputs. Shadow views scan it too, and their view bits pick
+		// their own.
 		std::size_t mainTail = 0;
 		std::size_t RegionCount() const { return regionInputs.Count(); }
-		/** @brief How many inputs every view's dispatch scans. */
+		/** @brief How many inputs each view's dispatch scans. */
 		std::size_t Inputs() const { return RegionCount() + mainTail + inputList.size(); }
 		std::size_t ModeInputs(std::uint32_t a_mode) const { return modeInputs[a_mode]; }
 		template <class F>
@@ -111,7 +102,6 @@ namespace SceneRenderer::Draws
 			for (const auto& input : inputList)
 				a_visit(input);
 		}
-		/** @brief Visits the inputs whose mask has this mode's view bits. */
 		template <class F>
 		void ForEachInput(std::uint32_t a_mode, F&& a_visit) const
 		{
@@ -122,10 +112,10 @@ namespace SceneRenderer::Draws
 			});
 		}
 		GeometryDrawsOut geometries;
-		// A view into the published tables, which outlive the payload.
+		// Into the published tables, which outlive the payload.
 		std::span<const Api::VertexStreamRow> streamRows;
 		std::uint32_t skippedTexture = 0, skippedPipeline = 0, deferredPipelines = 0;
-		// Set members a mode could not draw. This is a defect, because nothing else draws them.
+		// Set members a mode could not draw. A defect, because nothing else draws them.
 		std::uint32_t setWaiting = 0;
 		std::string setWaitingFirst;  // the first one, and why
 
@@ -148,7 +138,6 @@ namespace SceneRenderer::Draws
 		}
 	};
 
-	/** @brief Where a shadow or occlusion view draws, and with which rasterizer state. The shape builds the rest of the view from it. */
 	struct ShadowViewLayout
 	{
 		std::uint32_t slot = 0, modeIndex = 0, target = 0, slice = 0;
@@ -158,7 +147,7 @@ namespace SceneRenderer::Draws
 	};
 	std::vector<ShadowViewLayout> LayoutOf(const ShadowFrame& a_frame);
 
-	/** @brief Per mode, the most draws the scene's objects can cast, in total and per key slot. It bounds every frame's payload. */
+	/** @brief Per mode, the most draws the scene's objects can cast. It bounds every frame's payload. */
 	struct ShadowBounds
 	{
 		std::array<std::uint32_t, kShadowModeCount> modeDraws{};
@@ -166,30 +155,25 @@ namespace SceneRenderer::Draws
 	};
 	ShadowBounds ShadowBoundsOf(const DrawBoundStore& a_bound, const Lookups& a_lookups);
 
-	/** @brief Everything the shadow shape is made from. The views list holds the placements first, then the occlusion maps. */
+	/** @brief Everything the shadow shape is made from. The views are the placements, then the occlusion maps. */
 	struct ShadowShapeInputs
 	{
 		rhi::DescriptorHeapHandle resourceHeap{}, samplerHeap{};
 		ShadowIndirectState indirect{};
 		std::vector<ShadowViewLayout> views;
 		std::vector<RowBuckets> rows;  // per view
-		// Capacities are sized for these scene bounds, so the revision's draws stay within them.
 		ShadowBounds bounds;
 		ShadowCapacity capacity;
 		std::uint64_t viewBlocks = 0;
-		std::shared_ptr<const ShadowFrame> previous;  // slot capacities only grow from this shape
+		std::shared_ptr<const ShadowFrame> previous;  // slot capacities only grow from it
 		LatchedList latched;
 		std::shared_ptr<const org::LatchBlock> latch, zeros;
 		ShadowLatchLayout latchLayout;
 		std::shared_ptr<const std::vector<ShadowSlotEntry>> slotLayouts;
 	};
 	std::shared_ptr<ShadowFrame> MakeShadowShape(const ShadowResources& a_resources, const ShadowShapeInputs& a_in);
-	/** @brief The shadow commit's latched copies of CS's SharedData and FeatureData. */
 	std::vector<LatchedCopy> ShadowLatchedLayout(const ShadowResources& a_resources);
-	/**
-	 * @brief Offsets in the shadow constants of the zero block, SharedData and FeatureData. Their sizes are fixed for the session.
-	 * A block CS does not have reads the zero block.
-	 */
+	/** @brief Offsets in the shadow constants. The sizes are fixed for the session. A block CS does not have reads the zero block. */
 	struct ShadowArenaBlocks
 	{
 		std::uint64_t zeros = 0, sharedData = 0, featureData = 0;

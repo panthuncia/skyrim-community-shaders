@@ -8,14 +8,11 @@
 
 namespace SceneRenderer::Direct::detail
 {
-	/**
-	 * @brief Opens once a count of arrivals is in, then runs what waited on it, on the thread that brought the last. Thread-safe.
-	 * Starts at one arrival.
-	 */
+	/** @brief Opens once the expected arrivals (one at first) are in, then runs what waited, on the thread that brought the last. Thread-safe. */
 	class RecordLatch
 	{
 	public:
-		/** @brief Expects a_count more arrivals. Before the latch opens. */
+		/** @brief Before the latch opens. */
 		void Expect(std::uint32_t a_count)
 		{
 			std::scoped_lock guard(lock);
@@ -26,12 +23,12 @@ namespace SceneRenderer::Direct::detail
 		{
 			OpenIf([this] { return --pending == 0; });
 		}
-		/** @brief Opens it now, whatever is still expected. */
+		/** @brief Whatever is still expected. */
 		void Open()
 		{
 			OpenIf([] { return true; });
 		}
-		/** @brief Runs a_then once the latch is open: at once when it is. */
+		/** @brief Runs a_then once the latch is open, at once if it is. */
 		void Then(std::function<void()> a_then)
 		{
 			{

@@ -2,7 +2,7 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// The index pool's ranges, one per geometry slot, and what an update copies into them. No GPU objects.
+// The index pool's ranges, one per geometry slot, and what an update copies into them.
 
 #include <algorithm>
 #include <array>
@@ -16,7 +16,7 @@
 
 namespace SceneRenderer::Draws
 {
-	/** @brief An eighth of slack over the held indices, to absorb fragmentation before a relayout. A new pool has more (TableSizes::kIndexPool). */
+	/** @brief An eighth of slack, to absorb fragmentation before a relayout. */
 	constexpr std::uint64_t PoolSlack(std::uint64_t a_indices)
 	{
 		return a_indices + a_indices / 8;
@@ -25,7 +25,7 @@ namespace SceneRenderer::Draws
 	struct IndexRanges
 	{
 		static constexpr std::uint32_t kNoRange = ~0u;
-		// What a slot's range is copied from. No indices: the slot needs no range.
+		// No indices: the slot needs no range.
 		struct Source
 		{
 			std::uint32_t indices = 0;
@@ -33,7 +33,7 @@ namespace SceneRenderer::Draws
 			std::uint64_t bytes = 0;
 			RenderGraph::BufferRef ref;
 		};
-		// A slot's range. The count is even to keep 4-byte alignment.
+		// The count is even to keep 4-byte alignment.
 		struct Range
 		{
 			std::uint32_t first = kNoRange, count = 0;
@@ -47,7 +47,7 @@ namespace SceneRenderer::Draws
 			std::uint64_t indices = 0, firsts = 0, copies = 0;
 			bool filled = false;  // the indices version already holds every range
 		};
-		// What an update did with a slot's range, for the capture's mesh history.
+		// For the capture's mesh history.
 		struct Note
 		{
 			enum class What : std::uint8_t
@@ -63,11 +63,11 @@ namespace SceneRenderer::Draws
 		struct Update
 		{
 			std::vector<Note> notes;
-			bool relaidOut = false;                            // every held range was packed into a new place and copied again
+			bool relaidOut = false;                            // every held range was copied to a new place
 			std::vector<std::array<std::uint32_t, 4>> copies;  // a ref's two words, the first index, the words to copy
 			std::vector<std::uint32_t> changed;                // sorted, the slots whose first index may have changed
 			bool allFirsts = false;
-			bool firstsMoved = false;  // a slot's first index or contents changed, or the slot count did
+			bool firstsMoved = false;  // a slot's first index or contents, or the slot count, changed
 			bool fragmented = false;   // a range found no place though there is room enough
 		};
 
@@ -78,7 +78,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t end = 0;                 // past the last range ever given out
 		std::uint64_t indicesHeld = 0;         // live indices
 
-		/** @brief Every slot from empty. a_sourceOf(slot) gives its Source. */
+		/** @brief Every slot from empty. */
 		template <class SourceOf>
 		Update Rebuild(std::uint32_t a_count, const Room& a_room, SourceOf&& a_sourceOf)
 		{
@@ -96,7 +96,7 @@ namespace SceneRenderer::Draws
 			return update;
 		}
 
-		/** @brief The slots a_named names, the new ones and the waiting ones. a_count never shrinks here. */
+		/** @brief Updates the slots a_named names, the new ones and the waiting ones. a_count never shrinks here. */
 		template <class SourceOf, class Named>
 		Update Follow(std::uint32_t a_count, const Named& a_named, const Room& a_room, SourceOf&& a_sourceOf)
 		{
@@ -117,8 +117,8 @@ namespace SceneRenderer::Draws
 			waiting.clear();
 			std::sort(changed.begin(), changed.end());
 			changed.erase(std::unique(changed.begin(), changed.end()), changed.end());
-			// A slot whose buffer moved, or whose record changed otherwise, keeps its range. Its new source must be known before a
-			// relayout, which copies every range again and may not read memory the tables no longer lease.
+			// A slot with the same contents keeps its range. Its new source must be known before a relayout, which copies every range again
+			// and may not read memory the tables no longer lease.
 			std::erase_if(changed, [&](std::uint32_t g) {
 				auto& range = slots[g];
 				const Source source = a_sourceOf(g);
@@ -128,7 +128,7 @@ namespace SceneRenderer::Draws
 				range.bytes = source.bytes;
 				return true;
 			});
-			// Release all before acquiring any. A version not filled yet is laid out again in between.
+			// Release all before acquiring any, with the relayout in between.
 			for (const std::uint32_t g : changed)
 				Release(g, update);
 			if (!a_room.filled)
@@ -150,7 +150,6 @@ namespace SceneRenderer::Draws
 			}
 			a_update.notes.push_back({ Note::What::Released, a_slot, range.first, range.count, range.contents });
 			// Safe to free at once. The graph orders this frame's copies after every earlier read of the pool.
-			// The end stays: it only comes down at a relayout.
 			org::buffers::ReturnRange(free, end, range.first, range.count, org::buffers::TopShrink::Keep);
 			indicesHeld -= range.count;
 			range = {};
@@ -163,8 +162,7 @@ namespace SceneRenderer::Draws
 			a_update.copies.push_back({ a_range.ref.viewSlot, a_range.ref.byteOffset, a_range.first, static_cast<std::uint32_t>((a_range.bytes + 3) / 4) });
 		}
 
-		// Packs every range into a new version, which frames in flight do not read. Only between the releases and the acquires, so
-		// every held range matches the tables.
+		// Packs every range into a new version, which frames in flight do not read.
 		void Relayout(Update& a_update)
 		{
 			free.clear();
@@ -184,8 +182,8 @@ namespace SceneRenderer::Draws
 			a_update.relaidOut = true;
 		}
 
-		// Ranges are never shared by buffer address. The device reuses a freed buffer's address during a cell load, while the
-		// unloaded cell's slots may still hold it.
+		// Ranges are never shared by buffer address: the device reuses a freed buffer's address during a cell load, while the unloaded
+		// cell's slots may still hold it.
 		void Acquire(std::uint32_t a_slot, const Source& a_source, const Room& a_room, Update& a_update)
 		{
 			if (!a_source.indices)

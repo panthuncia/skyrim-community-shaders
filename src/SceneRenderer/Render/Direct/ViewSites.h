@@ -1,10 +1,7 @@
 #pragma once
 
-// The CPU-driven pipeline's view sites. The views that have epochs of their own in the GPU path are drawn here with
-// direct draws at the same triggers.
-// - The depth site hosts the reflection faces and first-person depth. Their commits run inside the depth commit, the
-//   site attaches them when it opens, and it draws them after main depth and the families, each into its own target.
-// - The first-person colour site draws what this frame's first-person depth culled, then its forward part back to front.
+// The CPU-driven pipeline's draws of the views that have epochs of their own in the GPU path. The depth site draws the reflection faces
+// and first-person depth after main depth, and the first-person colour site draws what that depth culled.
 
 #include "SceneRenderer/Render/Direct/Direct.h"
 
@@ -37,18 +34,18 @@ namespace SceneRenderer::Direct
 	/** @brief A hosted view's commit inside the depth commit, which its site draws from. */
 	struct HostedViewCommit
 	{
-		ViewType type = ViewType::ViewSetFirst;         // the set's list
-		std::shared_ptr<const Draws::ViewFrame> shape;  // the revision's shape it committed against
+		ViewType type = ViewType::ViewSetFirst;
+		std::shared_ptr<const Draws::ViewFrame> shape;  // the revision's, which it committed against
 		std::shared_ptr<Draws::ViewResources> resources;
-		std::span<const CullView> faces;  // per drawn face, from the latch its commit wrote
+		std::span<const CullView> faces;  // per drawn face
 		std::span<const HostedFaceDraw> families;
 		std::shared_ptr<const void> keep;  // keeps the families' list versions alive
 	};
 
-	/** @brief Render thread, inside the depth commit: posts the view for the depth site to take when it opens. */
+	/** @brief Render thread, inside the depth commit. The depth site takes the view when it opens. */
 	void HostedViewCommitted(const HostedViewCommit& a_commit);
 
-	/** @brief Render thread, inside the first-person colour epoch: opens its site from this frame's first-person depth. False without one. */
+	/** @brief Render thread, inside the first-person colour epoch. Opens its site, false without this frame's first-person depth. */
 	bool FirstPersonColourReached();
 }
 
@@ -57,9 +54,6 @@ namespace SceneRenderer::Direct::detail
 	struct FrameSlot;
 	struct SiteRun;
 
-	/**
-	 * @brief Render thread, after NewRun and before the depth run's culls: attaches the hosted views this depth
-	 * commit committed to the run, so their copies, face culls and draws ride along with it.
-	 */
+	/** @brief Render thread, between NewRun and the depth run's culls, which the hosted views ride along with. */
 	void AttachHostedViews(FrameSlot& a_slot, SiteRun& a_depth);
 }

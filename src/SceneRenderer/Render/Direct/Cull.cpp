@@ -1,6 +1,4 @@
-// The CPU-driven pipeline's cull. It runs BuildDrawsCS.hlsl's per-input decisions over a ViewBatch's lanes, publishes the
-// frame's CPU cull state, and diffs the main camera's verdicts for the visibility decoder.
-// The decisions must match the shader's. A change to one is a change to both.
+// The CPU-driven pipeline's cull: BuildDrawsCS.hlsl's per-input decisions over a ViewBatch's lanes. A change to one is a change to both.
 
 #include "SceneRenderer/Render/Direct/Cull.h"
 #include "SceneRenderer/Render/FrameDriver.h"
@@ -39,7 +37,7 @@ namespace SceneRenderer::Direct
 		constexpr std::uint32_t kDrawAll = 0xFFFFu;
 		constexpr std::uint32_t kStampMask = Draws::kFrustumStampMask;
 		constexpr std::uint32_t kStampFadeHidden = Draws::kFrustumFadeHidden;
-		// Skylighting's occlusion map draws nothing with a bound radius of 32 or less.
+		// Skylighting's occlusion map draws only bounds with a radius above 32.
 		constexpr float kOcclusionMinRadius = 32.0f;
 
 		bool MainCamera(ViewType a_type)
@@ -54,8 +52,8 @@ namespace SceneRenderer::Direct
 			       a_type == ViewType::PrecipOccluder;
 		}
 
-		// ---- Frustum stamps: per object slot, the frame it was last in the main camera's frustum. Chunks are made on first
-		// write by compare-exchange and never moved or freed while DCLF runs. ----
+		// Per object slot, the frame it was last in the main camera's frustum. Chunks are made on first write and never moved or freed while
+		// DCLF runs.
 
 		class StampTable
 		{
@@ -96,7 +94,6 @@ namespace SceneRenderer::Direct
 		};
 		StampTable stamps;
 
-		// ---- The frame state ----
 
 		struct Arm
 		{
@@ -106,8 +103,7 @@ namespace SceneRenderer::Direct
 			bool armed = false, everArmed = false, observer = false;
 		};
 		Arm arm;  // render thread
-		// The frame the reported verdicts start again from, with kResetAsked, until a diff of that frame or a later one has done it.
-		// A frame may end without a diff, so the arm alone would lose it.
+		// The frame the reported verdicts start again from, with kResetAsked, until a diff has done it. A frame may end without a diff.
 		constexpr std::uint64_t kResetAsked = 1ull << 32;
 		std::atomic<std::uint64_t> visibilityResetFrame{ 0 };
 		// MainStampBefore's last two distinct stamps. Render owner.
@@ -134,7 +130,7 @@ namespace SceneRenderer::Direct
 		void PushWaiter(Waiter* a_waiter) { waiters.Push(a_waiter); }
 		bool Reached(std::uint32_t a_published, std::uint32_t a_wanted) { return static_cast<std::int32_t>(a_published - a_wanted) >= 0; }
 
-		/** @brief Runs every waiter the newest frame satisfies, each exactly once, and puts the rest back. */
+		/** @brief Runs every waiter the newest frame satisfies, each once, and puts the rest back. */
 		void RunReady()
 		{
 			for (;;) {
@@ -160,16 +156,14 @@ namespace SceneRenderer::Direct
 					PushWaiter(w);
 					w = following;
 				}
-				// A frame was published while the waiters were taken out, so look again.
+				// A frame may have been published while the waiters were out.
 				const auto now = LatestCullFrame();
 				if (!now || now->sceneFrame == current->sceneFrame)
 					return;
 			}
 		}
 
-		// ---- The tests ----
-
-		/** @brief A view's sphere test planes. A bound is outside where dot(n, c) - d < -r. */
+		/** @brief A bound is outside where dot(n, c) - d < -r. */
 		struct PlaneSet
 		{
 			std::array<std::array<float, 4>, 12> planes{};
@@ -184,7 +178,7 @@ namespace SceneRenderer::Direct
 				if (a_view.planeMask & (1u << p))
 					set.Add(a_view.planes[p]);
 			for (std::uint32_t p = 0; p < 6; ++p) {
-				// A clamped shadow view pancakes casters in front of its near plane onto it.
+				// A clamped shadow view flattens casters in front of its near plane onto it.
 				if (p == 4 && (a_view.cullFlags & Draws::kCullNoNearPlane))
 					continue;
 				if (a_view.clipPlanes[p][0] != 0.0f || a_view.clipPlanes[p][1] != 0.0f || a_view.clipPlanes[p][2] != 0.0f)
@@ -199,13 +193,13 @@ namespace SceneRenderer::Direct
 			Simd::Spheres simd{ x, y, z, r };
 		};
 
-		/** @brief The widest frustum kernel the CPU has, null for the SSE pass. */
+		/** @brief Null for the SSE pass. */
 		org::cpu::FrustumFn WideFrustum()
 		{
 			return org::cpu::WideFrustum(Simd::Supported());
 		}
 
-		/** @brief The wide paraboloid kernel the CPU has, null for the SSE pre-pass and per-lane test. */
+		/** @brief Null for the SSE pre-pass and per-lane test. */
 		Simd::ParabolicFn WideParabolic()
 		{
 			const Simd::Level level = Simd::Supported();
@@ -218,7 +212,7 @@ namespace SceneRenderer::Direct
 			return ((a_view.cullFlags & Draws::kCullParabolicBothSides) ? Simd::kParabolicBothSides : 0u) | ((a_view.cullFlags & Draws::kCullParabolicBack) ? Simd::kParabolicBack : 0u);
 		}
 
-		/** @brief ParabolicSphereMask's first test, four lanes at a time. a_pass[i] is 0 where the bound misses the view's sphere. */
+		/** @brief ParabolicSphereMask's first test, four lanes at a time. */
 		void ParabolicPass(const Spheres& a_spheres, std::uint32_t a_count, const std::array<float, 4>& a_sphere, std::uint8_t* a_pass)
 		{
 			const __m128 sx = _mm_set1_ps(a_sphere[0]), sy = _mm_set1_ps(a_sphere[1]), sz = _mm_set1_ps(a_sphere[2]), sr = _mm_set1_ps(a_sphere[3]);
@@ -312,7 +306,7 @@ namespace SceneRenderer::Direct
 			return a_root < a_frame.rootWords.size() ? a_frame.rootWords[a_root] : 0u;
 		}
 
-		/** @brief Only a positive radius grows by the margin. The test culls a zero radius, and a negative one drops the lane before it. */
+		/** @brief Only a positive radius grows. The test culls a zero radius, and a negative one drops the lane before it. */
 		float PortalRadius(float a_radius, float a_margin)
 		{
 			return a_radius > 0.0f ? a_radius + a_margin : a_radius;
@@ -328,10 +322,7 @@ namespace SceneRenderer::Direct
 			return a_frame.portalTest(a_frame.programs, program, a_bound, PortalRadius(a_bound[3], a_margin), 0u) != 1;
 		}
 
-		/**
-		 * @brief Stamps a main-camera lane that is in the frustum and returns the fade drop. Uses the root's OnVisible verdict
-		 * this frame if it ran, else the fade-out distance test against the previous stamp.
-		 */
+		/** @brief Stamps a main-camera lane and returns the fade drop: the root's OnVisible verdict if it ran, else the fade-out distance test. */
 		bool StampFrustum(const CullFrame& a_frame, std::uint32_t a_object, std::uint32_t a_root, std::uint32_t a_flags, float a_fadeDistance)
 		{
 			bool fadeHidden = false;
@@ -353,15 +344,15 @@ namespace SceneRenderer::Direct
 			return fadeHidden;
 		}
 
-		/** @brief BSTreeNode::OnVisible's height test. A tree whose root is above the frame's limit draws nothing. */
+		/** @brief BSTreeNode::OnVisible's height test. */
 		bool AboveTreeHeight(const CullFrame& a_frame, std::uint32_t a_object)
 		{
 			return a_object < a_frame.fadeNode.size() && a_frame.fadeNode[a_object][2] - a_frame.treeHeight[0] > a_frame.treeHeight[1];
 		}
 
 		/**
-		 * @brief The sequences (kLodSequences) a LOD skin draws at its root's level, as a draw mask. In a main view, a root crossing
-		 * levels also draws the cross-fade copy. False when the level draws nothing.
+		 * @brief The sequences a LOD skin draws at its root's level, as a draw mask. In a main view, a root crossing levels also draws the
+		 * cross-fade copy. False when the level draws nothing.
 		 */
 		bool LodMask(const CullFrame& a_frame, std::uint32_t a_ranges, std::uint32_t a_root, bool a_mainFamily, std::uint32_t& a_mask)
 		{
@@ -369,7 +360,7 @@ namespace SceneRenderer::Direct
 			if (!(a_ranges & kRangeLod))
 				return true;
 			const std::uint32_t rootWord = a_root != kNoRoot ? RootWordOf(a_frame, a_root) : 0u;
-			// Without LOD state it draws the last level, which is the whole mesh.
+			// Without LOD state it draws the last level, the whole mesh.
 			const std::uint32_t level = rootWord & kRootListed ? (rootWord >> kRootLodShift) & 3u : 3u;
 			const bool draws = (a_ranges & ((1u << level) - 1u)) != 0;
 			const bool copies = a_mainFamily && (rootWord & kRootLodCopy) && level < 3 && ((a_ranges >> level) & 1u);
@@ -386,12 +377,11 @@ namespace SceneRenderer::Direct
 			float bound[4]{};
 		};
 
-		/** @brief A shadow view's drops before culling: the volumetric copy, sun entry, size tests and fading roots. */
 		bool ShadowDropped(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane)
 		{
 			if (a_view.cullFlags & Draws::kCullNoCasters)
 				return true;
-			// As BuildDrawsCS: a sun view the frame has drop casters by feature bits.
+			// As BuildDrawsCS does.
 			if (((a_lane.flags & kLaneSunCasterExclusionMask) >> kLaneSunCasterExclusionShift) & a_view.excludedFeatureBits)
 				return true;
 			if ((a_view.cullFlags & Draws::kCullSunEntry) && a_view.sunEntryCount && a_lane.object < a_frame.sunEntry.size()) {
@@ -412,8 +402,8 @@ namespace SceneRenderer::Direct
 		}
 
 		/**
-		 * @brief A main-camera lane. Writes the stamp for kAccumulated, then decides the draw. Main uses the stamp and the
-		 * height test, water the frustum alone, and the other lists also drop a root whose OnVisible stopped.
+		 * @brief A main-camera lane, stamped for kAccumulated. Main uses the stamp and the height test, water the frustum alone, and the other
+		 * lists also drop a root whose OnVisible stopped.
 		 */
 		bool MainCameraKept(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane, bool a_inFrustum, const std::uint8_t* a_portalRejected)
 		{
@@ -441,7 +431,7 @@ namespace SceneRenderer::Direct
 			       DecalLodFade(a_frame.lodFade, a_frame.decalFade, fadeRows[a_lane.object].data(), a_lane.bound) > 0.0f;
 		}
 
-		/** @brief Whether a view set's reach drops a bound: outside its sphere, or projected smaller than its least size. Mirrors BuildDrawsCS. */
+		/** @brief Whether a view set's reach drops a bound: outside its sphere, or projected smaller than its least size. */
 		bool ReachRejected(const CullView& a_view, const float (&a_bound)[4])
 		{
 			if (a_view.cullFlags & Draws::kCullSphere) {
@@ -457,7 +447,7 @@ namespace SceneRenderer::Direct
 			return false;
 		}
 
-		/** @brief Any other view's lane. Its drops, then its frustum or paraboloid, then its reach and strict gates. */
+		/** @brief Any other view's lane. */
 		bool ViewKept(const CullView& a_view, const CullFrame& a_frame, const Lane& a_lane, bool a_inFrustum, bool a_parabolicDecided)
 		{
 			if (a_lane.flags & kLaneCullOnly)
@@ -466,7 +456,7 @@ namespace SceneRenderer::Direct
 				return false;
 			if (!a_view.frustumCull)
 				return true;
-			// The wide paraboloid pass may already have decided it, otherwise run the per-lane test.
+			// The wide paraboloid pass may already have decided it.
 			const bool rejected = (a_view.cullFlags & Draws::kCullParabolic) && !a_parabolicDecided ? ParabolicRejected(a_view, a_lane.bound) : !a_inFrustum;
 			if (rejected)
 				return false;
@@ -478,7 +468,7 @@ namespace SceneRenderer::Direct
 			return true;
 		}
 
-		/** @brief Portal tests for the main camera's lanes in the frustum, grouped by their root's program with a counting sort. */
+		/** @brief Portal tests for the main camera's lanes, grouped by their root's program with a counting sort. */
 		void PortalPass(const CullFrame& a_frame, const ViewBatch& a_batch, const Spheres& a_spheres, const std::uint8_t* a_pass, std::uint32_t a_count, float a_margin,
 			std::uint8_t* a_rejected)
 		{
@@ -493,7 +483,6 @@ namespace SceneRenderer::Direct
 			thread_local std::vector<std::uint32_t> programOf;
 			firsts.assign(std::size_t(programs) + 2, 0u);
 			programOf.resize(a_count);
-			// Pass 1 counts each lane's program.
 			for (std::uint32_t i = 0; i < a_count; ++i) {
 				std::uint32_t program = kNoProgram;
 				if (a_pass[i]) {
@@ -547,7 +536,6 @@ namespace SceneRenderer::Direct
 		}
 	}
 
-	// ---- The frame state ----
 
 	void KickCpuFrameState(std::shared_ptr<const ViewBatchSet> a_set, bool a_observer)
 	{
@@ -574,10 +562,10 @@ namespace SceneRenderer::Direct
 			return {};
 		}
 		arm.armed = false;
-		// An observer's frame stays a GPU frame. The GPU's states stay bound, and the next CPU frame restarts visibility.
+		// The GPU's states stay bound in an observer's frame, and the next CPU frame restarts visibility.
 		if (arm.observer)
 			return { std::move(arm.set), frame, true };
-		// Visibility restarts unless the last armed render was the one before. Steps skip the numbers the game half takes.
+		// Visibility restarts unless the last armed render was the one before.
 		const std::uint64_t render = Scene::FrameView::Get().RenderSerial();
 		if (!arm.everArmed || arm.lastRender + 1 != render)
 			visibilityResetFrame.store(kResetAsked | frame, std::memory_order_release);
@@ -624,7 +612,7 @@ namespace SceneRenderer::Direct
 
 	namespace
 	{
-		/** @brief The newest set whose live spheres are written, by serial, and the frame values they are of. */
+		/** @brief The newest set whose live spheres are written, by serial, and the frame values they come from. */
 		struct LiveSpheres
 		{
 			std::uint64_t set = 0, seq = 0;
@@ -652,12 +640,12 @@ namespace SceneRenderer::Direct
 
 	void PublishCullFrame(std::shared_ptr<CullFrame> a_frame)
 	{
-		// The main camera's lists still to cull, plus one for this publication, dropped after the waiters run.
+		// The main camera's lists still to cull, plus one dropped after the waiters run.
 		std::uint32_t batches = 1;
 		if (a_frame->set)
 			for (const ViewType type : { ViewType::Main, ViewType::Decal, ViewType::Forward, ViewType::Refraction })
 				batches += static_cast<std::uint32_t>(a_frame->set->List(type).size());
-		// The water list is culled by the mask's site and the surface's. Only the mask's stamps.
+		// Two sites cull the water list, but only the mask's stamps.
 		if (a_frame->set && a_frame->waterSites)
 			batches += static_cast<std::uint32_t>(a_frame->set->List(ViewType::Water).size());
 		a_frame->pendingStamps.store(batches, std::memory_order_relaxed);
@@ -669,8 +657,8 @@ namespace SceneRenderer::Direct
 
 	namespace
 	{
-		CullPromise offered;              // render thread: made by the CPU stage's kick, taken as its job is queued
-		std::uint32_t promisedFrame = 0;  // render thread: the scene frame of the last promise taken
+		CullPromise offered;              // render thread
+		std::uint32_t promisedFrame = 0;  // render thread, of the last promise taken
 		bool everPromised = false;
 	}
 
@@ -734,7 +722,6 @@ namespace SceneRenderer::Direct
 		return latest.Load();
 	}
 
-	// ---- Wide kernel support. The level comes from ORGModuleServices' sphere cull. ----
 
 	namespace Simd
 	{
@@ -742,7 +729,7 @@ namespace SceneRenderer::Direct
 		{
 			static const Level level = [] {
 				const Level detected = org::cpu::Supported();
-				// A test can ask for less than the CPU has, never for more.
+				// A test can ask for less than the CPU has.
 				const auto asked = ::Switches::Value("CS_SIMD_LEVEL");
 				const Level most = asked == "sse" ? Level::Sse : asked == "avx" ? Level::Avx :
 				                                             asked == "avx2"    ? Level::Avx2 :
@@ -755,14 +742,12 @@ namespace SceneRenderer::Direct
 		}
 	}
 
-	// ---- The cull ----
 
 	namespace
 	{
-		/** @brief Runs the frustum or paraboloid over the lanes into a_pass. True when a_pass holds a paraboloid view's whole verdict. */
+		/** @brief Runs the frustum or paraboloid test into a_pass. True when that is a paraboloid view's whole verdict. */
 		bool PassOf(const ViewBatch& a_batch, const Spheres& a_spheres, std::uint32_t a_count, const CullView& a_view, std::uint8_t* a_pass)
 		{
-			// A view without a frustum test keeps every lane past its other tests.
 			bool deadFolded = false, parabolicDecided = false;
 			if (a_view.frustumCull && !(a_view.cullFlags & Draws::kCullParabolic)) {
 				const PlaneSet planes = PlanesOf(a_view);
@@ -780,7 +765,7 @@ namespace SceneRenderer::Direct
 					ParabolicPass(a_spheres, a_count, a_view.planes[0], a_pass);
 				}
 			}
-			// A lane gone from this set passes nothing.
+			// A lane gone from this set.
 			if (a_batch.dead && !deadFolded)
 				for (std::uint32_t i = 0; i < a_count; ++i)
 					if ((a_batch.dead[i >> 6] >> (i & 63)) & 1u)
@@ -788,7 +773,7 @@ namespace SceneRenderer::Direct
 			return parabolicDecided;
 		}
 
-		/** @brief Calls a_test(i) for each lane a_pass keeps, scanning sixteen pass bytes at a time. */
+		/** @brief Calls a_test(i) for each lane a_pass keeps. */
 		template <class Test>
 		void ForEachPassed(const std::uint8_t* a_pass, std::uint32_t a_count, Test&& a_test)
 		{
@@ -831,13 +816,12 @@ namespace SceneRenderer::Direct
 			const Lane lane = LaneOf(a_batch, spheres, i);
 			if ((lane.flags & kLaneMapHidden) && (a_view.cullFlags & Draws::kCullMapHides))
 				return;
-			// A focus view only draws its target's members.
 			if (a_view.focusRoot != 0 && lane.root != a_view.focusRoot - 1)
 				return;
-			// A focus-only caster, such as a hidden actor part, is drawn by focus shadow views alone. The focus marks draw what the main depth has.
+			// A focus-only caster, such as a hidden actor part, is drawn by focus shadow views alone.
 			if ((a_view.focusRoot == 0 || a_view.focusMark) && (lane.flags & kLaneFocusOnly))
 				return;
-			// A row its ticket hides (kHiddenBoundRadius): no view draws it. A focus mark on a frame with unknown spheres draws it.
+			// A row its ticket hides (kHiddenBoundRadius).
 			if (lane.bound[3] < 0.0f && !(a_view.focusMark && a_frame.spheresUnknown))
 				return;
 			const bool keep = mainCamera ? MainCameraKept(a_view, a_frame, lane, pass[i] != 0, portalBatch ? &portalRejected[i] : nullptr) :
@@ -852,7 +836,7 @@ namespace SceneRenderer::Direct
 			masks[kept] = mask;
 			++kept;
 		};
-		// A lane outside the frustum is kept by no view, and only a lane inside stamps. Shadow views pass only a few lanes in a hundred.
+		// No view keeps or stamps a lane outside the frustum. Shadow views pass only a few in a hundred.
 		ForEachPassed(pass.data(), count, test);
 		out.count = kept;
 		out.lanes = lanes;
@@ -881,11 +865,10 @@ namespace SceneRenderer::Direct
 		return out;
 	}
 
-	// ---- kAccumulated: VisibilityEventsCS on the CPU ----
 
 	namespace
 	{
-		/** @brief The diff's state. One diff runs at a time, and a frame that finds one running is skipped. The next reports its changes. */
+		/** @brief One diff runs at a time. A frame that finds one running is skipped, and the next reports its changes. */
 		struct VisibilityDiff
 		{
 			std::atomic<bool> running{ false };
@@ -940,7 +923,7 @@ namespace SceneRenderer::Direct
 			return;
 		auto* batch = new Draws::VisibilityReadback::Batch();
 		batch->frame = a_frame.sceneFrame;
-		// A frame of before the reset leaves it to a later one.
+		// A frame from before the reset leaves it to a later one.
 		std::uint64_t reset = visibilityResetFrame.load(std::memory_order_acquire);
 		batch->reset = reset && static_cast<std::int32_t>(a_frame.sceneFrame - static_cast<std::uint32_t>(reset)) >= 0;
 		if (batch->reset)
@@ -949,7 +932,6 @@ namespace SceneRenderer::Direct
 		batch->publication = a_frame.publication;
 		batch->retirement = a_frame.retirement;
 		batch->candidates = a_frame.candidates;
-		// A reset reports every verdict again, as a new reset epoch does on the GPU.
 		if (batch->reset) {
 			diff.objectReported.clear();
 			diff.roots.clear();
@@ -960,13 +942,12 @@ namespace SceneRenderer::Direct
 		Draws::PostCpuVisibility(batch);
 	}
 
-	// ---- The views ----
 
 	namespace
 	{
 		/**
-		 * @brief Moves a view's planes out by its margin, which is the same as adding it to every bound's radius. A paraboloid's plane
-		 * moves only for the back hemisphere. Moving it for the front one would reject a zero radius on the plane.
+		 * @brief Moves a view's planes out by its margin, as if every radius grew by it. A paraboloid's plane moves only for the back
+		 * hemisphere, since moving the front one would reject a zero radius on the plane.
 		 */
 		void ApplyPlaneMargin(CullView& a_view)
 		{
@@ -997,7 +978,7 @@ namespace SceneRenderer::Direct
 		view.planeMask = a_latch.cullPlaneMask;
 		view.cullFlags = a_latch.cullFlags;
 		view.focusRoot = a_latch.focusRoot;
-		// Cull mode 0 means no view-projection this frame, so nothing is frustum-tested.
+		// Cull mode 0 means no view-projection this frame.
 		view.frustumCull = (a_latch.cullFlags & 0xFu) != 0;
 		float clipPlanes[6][4];
 		org::cpu::PlanesFromViewProj(folded, clipPlanes);
@@ -1023,7 +1004,6 @@ namespace SceneRenderer::Direct
 		CullView view = CullViewOfLatch(a_type, 0, a_colourLatch);
 		view.cascades = a_cascades.data();
 		view.cascadeCount = static_cast<std::uint32_t>(a_cascades.size());
-		// A localShadowOffset of 0 means no local shadow region.
 		if (a_colourLatch.localShadowOffset) {
 			view.shadowVolumes = a_volumes.data();
 			view.shadowVolumeCount = static_cast<std::uint32_t>(a_volumes.size());

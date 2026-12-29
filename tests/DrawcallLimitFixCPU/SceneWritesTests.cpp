@@ -1,5 +1,4 @@
-// The write hooks' values (SceneWrites.h) against a small engine: whatever one thread does between two steps of another, the lane ends with what
-// the engine holds.
+// The write hooks' values (SceneWrites.h): whatever one thread does between two steps of another, the lane ends with what the engine holds.
 
 #include "SceneRenderer/Gpu/SceneTree.h"
 #include "SceneRenderer/Gpu/SceneWrites.h"
@@ -54,7 +53,7 @@ namespace
 	};
 	using Tree = SceneTree<TreeTypes>;
 
-	// What the hooks log. A property has two parts, whose writers report one each.
+	// A property has two parts, whose writers report one each.
 	struct NodeWrite
 	{
 		int bound = 0;
@@ -138,7 +137,7 @@ namespace
 		static void Put(Property& a_value, const AlphaWrite& a_write, Bytes) { a_value.alpha = a_write.alpha; }
 	};
 
-	/** @brief What a reader of the values has: it must never miss a change. */
+	/** @brief A reader of the values, which must never miss a change. */
 	struct Out
 	{
 		std::map<const void*, int> nodes;
@@ -169,7 +168,7 @@ namespace
 		}
 	};
 
-	// The mutations that the tests have to notice. main runs each in a process of its own.
+	// The mutations to notice. main runs each in a process of its own.
 	enum class Wrong
 	{
 		None,
@@ -263,13 +262,13 @@ namespace
 		LatestValues<Types> values;
 		Out out;
 		std::vector<LatestValues<Types>::OwedRead> owed;
-		int next = 2;          // the next value written
+		int next = 2;
 		bool editing = false;  // a thread edits the graph
 		int walks = 0;         // threads that update a subtree: the engine doesn't take one apart meanwhile
 		bool cutting = false;  // the main thread is at its cut
 		std::uint64_t time = 0;
 
-		const bool narrow;  // all that happens, happens to two objects, so that many threads meet at one value
+		const bool narrow;  // everything happens to two objects, so that many threads meet at one value
 
 		World(unsigned a_seed, bool a_narrow) :
 			random(a_seed), narrow(a_narrow)
@@ -335,7 +334,7 @@ namespace
 			thread.world->Stop();
 		}
 		void Stop() { SwitchToFiber(scheduler); }
-		/** @brief Between two steps of a thread: others may go on meanwhile. */
+		/** @brief Others may go on meanwhile. */
 		void Step()
 		{
 			if (current && (forced || Pick(3) == 0))
@@ -351,7 +350,6 @@ namespace
 			Require(thread.fiber, "no fiber");
 			return thread;
 		}
-		/** @brief a_thread goes on to its next stop. */
 		void Resume(Thread& a_thread)
 		{
 			current = &a_thread;
@@ -362,7 +360,7 @@ namespace
 			DeleteFiber(a_thread.fiber);
 			std::erase_if(running, [&](const auto& a_one) { return a_one.get() == &a_thread; });
 		}
-		/** @brief a_thread goes on until a_holds, or to its end without one. */
+		/** @brief To its end without a_holds. */
 		void Until(Thread& a_thread, const std::function<bool()>& a_holds)
 		{
 			while (!a_holds()) {
@@ -375,7 +373,7 @@ namespace
 			while (std::ranges::any_of(running, [&](const auto& a_one) { return a_one.get() == &a_thread; }))
 				Resume(a_thread);
 		}
-		/** @brief a_count threads, a few at a time, in any order of their steps. */
+		/** @brief A few at a time, in any order of their steps. */
 		void Threads(int a_count)
 		{
 			while (a_count || !running.empty()) {
@@ -428,7 +426,7 @@ namespace
 
 		// ---- The hooks ----
 
-		/** @brief a_read() as a_key's next read: its write, and whether it repeats the one before it. */
+		/** @brief a_key's next read: its write, and whether it repeats the one before it. */
 		template <class ReadValue>
 		auto Ordered(const void* a_key, std::uint64_t a_number, bool& a_repeats, ReadValue&& a_read)
 		{
@@ -558,7 +556,7 @@ namespace
 			const auto taken = Number();
 			LogProperty(a_geometry.property, taken);
 			Step();
-			// Another swap may have come since: that one logs its property.
+			// A later swap logs its own property.
 			Log(&a_geometry, taken, false, [&] { return PointersWrite{ a_geometry.property }; });
 			LetGo(hold);
 		}
@@ -653,7 +651,7 @@ namespace
 			if (a_own)
 				*a_own = { a_number, std::move(attached) };
 		}
-		/** @brief The engine hangs a_object under a_above, and the hook after it. Whether that brought it into the world. */
+		/** @brief Whether that brought it into the world. */
 		bool Attach(Object& a_object, Object& a_above, std::uint32_t a_thread, OwnAttach& a_own)
 		{
 			a_above.children.push_back(&a_object);
@@ -681,7 +679,6 @@ namespace
 			inbox.push_back({ { TreeMessage::Kind::Left, ++number, &a_object, &parent }, {} });
 			Step();
 		}
-		/** @brief An attach, a detach or a move, with its hooks. */
 		void Edit()
 		{
 			editing = true;
@@ -767,7 +764,7 @@ namespace
 			owed.insert(owed.end(), fresh.begin(), fresh.end());
 			passing = false;
 		}
-		/** @brief The main thread's cut: what is owed is read. */
+		/** @brief What is owed is read. */
 		void Cut()
 		{
 			const auto keys = std::exchange(owed, {});
@@ -833,9 +830,9 @@ namespace
 	};
 
 	/**
-	* @brief A hook takes its number and stops. An attach with a later number reads the old value. Another write comes, and the first hook reads and
-	* logs it. The lane has no object for it yet. The second hook finds what the first one did and logs nothing.
-	*/
+	 * @brief A hook takes its number and stops. An attach with a later number reads the old value, another write comes, and the first hook logs it
+	 * before the lane has the object. The second hook finds it done and logs nothing.
+	 */
 	void LateRead()
 	{
 		g_case = "a late read";
@@ -860,9 +857,9 @@ namespace
 	}
 
 	/**
-	* @brief A node with two geometries moves to another parent. Its attach finds that the first one isn't placed yet, and then the engine's world
-	* update places both. The lane still has them from before, so the update's hook reads them, before the attach reads the second one.
-	*/
+	 * @brief A node with two geometries moves. Its attach finds the first one not placed yet, then the engine places both. The lane still has them
+	 * from before, so the update's hook reads them, before the attach reads the second one.
+	 */
 	void PlacedMeanwhile()
 	{
 		g_case = "placed during the attach";
@@ -883,7 +880,6 @@ namespace
 			world.forced = true;
 			auto& moves = world.Start([&] {
 				world.Detach(node, [] {});
-				// They lie at the node's origin, so their places agree with the node's old one.
 				for (auto* child : node.children)
 					child->updated = true;
 				attach();
@@ -897,12 +893,12 @@ namespace
 		}
 	}
 
-	/** @brief A thread whose number an ended one had would pass for the one that sent that one's attach (Wrong::NotItsOwn). */
+	/** @brief A thread given an ended one's number would pass for it (Wrong::NotItsOwn). */
 	void ThreadNumbers()
 	{
 		g_case = "thread numbers";
 		std::set<std::uint32_t> numbers{ ThreadNumber() };
-		// Enough that the system gives ids again.
+		// Enough that the system reuses ids.
 		for (int n = 0; n < 4000; ++n)
 			std::thread([&] {
 				const auto number = ThreadNumber();

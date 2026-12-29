@@ -1,7 +1,6 @@
 #pragma once
 
-// A main segment's shape (PassFrame), the frame buffers and the decal sort's constants.
-// The commits and the shape producer make them, and the render thread records against them. Self-contained so features can include it.
+// Self-contained so features can include it.
 
 #include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
@@ -31,33 +30,28 @@ namespace SceneRenderer::Draws
 	struct ZBucketPlan;
 	struct PlainBucketPlan;
 	/**
-	 * @brief A deferred range's plain draw bucket: one set index's draws, with its plain pipeline, the one it has in the frames that draw
-	 * the range's alternate programs (the same pipeline for a key with one program) and its stencil reference. The draws
-	 * are at [first, first + capacity) of the main sequences, and the count at countWord of plainCounts.
+	 * @brief A deferred range's plain draw bucket. Its draws are at [first, first + capacity) of the main sequences, and the count at
+	 * countWord of plainCounts. `alternate` serves the frames that draw the range's alternate programs.
 	 */
 	struct DeferredCall
 	{
 		std::uint32_t set = 0, first = 0, capacity = 0, countWord = 0;
 		std::uint8_t stencilRef = 0;
 		rhi::PipelineHandle pipeline{}, alternate{};
-		bool operator==(const DeferredCall& o) const
-		{
-			return set == o.set && first == o.first && capacity == o.capacity && countWord == o.countWord && stencilRef == o.stencilRef && pipeline == o.pipeline &&
-			       alternate == o.alternate;
-		}
+		bool operator==(const DeferredCall&) const = default;
 	};
 
 	/**
-	 * @brief What one segment's passes record against, and nothing that changes every frame. Per-frame values live in the
-	 * latch. Replaced only when it changes, so its identity is what a recording is prepared for.
+	 * @brief What one segment's passes record against. Per-frame values live in the latch. Replaced only when it changes, so its identity is
+	 * what a recording is prepared for.
 	 */
 	struct PassFrame
 	{
 		std::array<std::uint32_t, kTerrainGroups> terrainCapacity{};
-		// MainLayout's. The CPU pipeline draws both. 0 for a scene without such draws.
+		// MainLayout's, drawn by the CPU pipeline.
 		std::uint32_t forwardCapacity = 0;
 		std::uint32_t refractionCapacity = 0;
-		// The colour segment's deferred ranges, bucket by bucket in draw order. A later epoch sharing this shape draws them.
+		// Bucket by bucket in draw order. A later epoch sharing this shape draws them.
 		std::array<std::vector<DeferredCall>, kDeferredRanges> deferred;
 		std::uint32_t sequenceDraws = 0, sequenceDecals = 0;
 		CullMode cullMode = CullMode::Off;
@@ -66,37 +60,30 @@ namespace SceneRenderer::Draws
 		rhi::DescriptorHeapHandle resourceHeap{};
 		rhi::DescriptorHeapHandle samplerHeap{};
 		IndirectState indirect{};
-		// The revision's draw family pipelines, null when a family is not drawn. Recording reads only these, so an epoch's
-		// recording stays its revision's whatever the render thread has published since.
+		// The revision's pipelines, null when a family is not drawn. Recording reads only these, whatever has been published since.
 		std::array<std::shared_ptr<const FamilyPipelines>, Extensions::kDrawFamilies> families{};
-		// A grown layout gets a new latch block in the next set, so a frame in flight keeps reading its own.
+		// A grown layout gets a new block, so a frame in flight keeps reading its own.
 		std::shared_ptr<const org::LatchBlock> latch;
 		// One Z-prepass call per bucket. Phase 2's ranges are the same, offset by sequenceDraws.
 		struct ZCall
 		{
 			std::uint32_t bucket = 0, first = 0, capacity = 0;
 			rhi::PipelineHandle pipeline{};
-			// A terrain group 1 bucket's near twin. Drawn into main depth with Terrain Blending's depth offset, then into its
-			// terrain depth without.
+			// A terrain group 1 bucket's near twin, drawn into main depth with Terrain Blending's offset, then into its terrain depth without.
 			bool terrainNear = false;
-			// A foliage bucket's pipeline that writes IDs beside the depth, valid with the foliage visibility path.
+			// Writes IDs beside the depth, for the foliage visibility path.
 			rhi::PipelineHandle foliageIds{};
-			bool operator==(const ZCall& o) const
-			{
-				return bucket == o.bucket && first == o.first && capacity == o.capacity && pipeline == o.pipeline && terrainNear == o.terrainNear &&
-				       foliageIds == o.foliageIds;
-			}
+			bool operator==(const ZCall&) const = default;
 		};
 		std::vector<ZCall> zCalls;
 		LatchedList latched;
 		MainLatchLayout latchLayout;
-		// The tables BuildDraws finds each draw's bucket in, and the plain buckets the passes record. Both are part of the shape: a
-		// pipeline that starts to draw can change them alone, and the latch's copies are written once per shape. A draw whose pipeline
-		// has no bucket there is dropped.
+		// BuildDraws' bucket tables. They are part of the shape, because a pipeline that starts to draw can change them alone and the
+		// latch's copies are written once per shape. A draw whose pipeline has no bucket is dropped.
 		std::shared_ptr<const ZBucketPlan> zPlan;
 		std::shared_ptr<const PlainBucketPlan> plainPlan;
 
-		/** @brief The shape's field list (ShapeFields.h). A member added above must be added here. */
+		/** @brief A member added above must be added here (ShapeFields.h). */
 		auto Fields() const
 		{
 			using enum FieldUse;
@@ -109,11 +96,11 @@ namespace SceneRenderer::Draws
 				FieldOf("zCalls", zCalls_), FieldOf("latched", latched_), FieldOf("indirect", indirect_), FieldOf<Contents>("families", families_),
 				FieldOf<Contents>("zPlan", zPlan_), FieldOf<Contents>("plainPlan", plainPlan_), FieldOf<Implied>("latchLayout", latchLayout_));
 		}
-		/** @brief Whether a recording and latch tables made for o serve this frame (Producer.cpp). */
+		/** @brief Whether a recording and latch tables made for o serve this frame. */
 		bool SameShape(const PassFrame& o) const;
 	};
 
-	// Registered frame data (Api::FrameData) that the draws read at t16 and up: a graph buffer, latched every epoch from its contents.
+	// Registered frame data (Api::FrameData) that the draws read at t16 and up, latched every epoch.
 	struct FrameBuffer
 	{
 		std::uint32_t textureRegister = 0;
@@ -128,17 +115,14 @@ namespace SceneRenderer::Draws
 		}
 	};
 
-	/** @brief A content epoch per kept table, which a build trims that table's journal to. */
+	/** @brief Per kept table, the content epoch a build trims its journal to. */
 	struct TablesContentEpochs
 	{
 		std::uint64_t objects = 0, extras = 0, geometries = 0;
 		bool operator==(const TablesContentEpochs&) const = default;
 	};
 
-	/**
-	 * @brief ForwardSortCS.hlsl's push constants. BuildDraws appends a bucket's visible decals to its staging half with their sort
-	 * key, and the sort writes the sorted half its plain draw reads.
-	 */
+	/** @brief ForwardSortCS.hlsl's push constants. The sort reads a bucket's staging half and writes the half its plain draw reads. */
 	struct ForwardSortConstants
 	{
 		std::uint32_t sequencesIndex;  // the main sequences
@@ -150,7 +134,6 @@ namespace SceneRenderer::Draws
 	};
 	constexpr std::uint32_t kForwardSortConstantWords = sizeof(ForwardSortConstants) / 4;
 	constexpr std::uint32_t kForwardSortGroup = 64;  // must match ForwardSortCS.hlsl
-	/** @brief Whether a colour shape's deferred range a_range has any bucket. */
 	inline bool DeferredRangeDrawn(const PassFrame& a_frame, std::uint32_t a_range) { return a_range < kDeferredRanges && !a_frame.deferred[a_range].empty(); }
 
 	struct PassStats;

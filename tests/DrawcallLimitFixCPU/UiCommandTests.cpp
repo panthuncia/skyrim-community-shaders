@@ -1,23 +1,14 @@
 // The UI command stream's records: arguments and payloads come back as they were recorded, in call order.
+#include "Check.h"
 #include "EnginePorts/Scaleform/UiCommand.h"
 
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 
 using namespace RenderGraph::Engine::Scaleform;
 
 namespace
 {
-	int failures = 0;
-	void Check(bool a_ok, const char* a_what)
-	{
-		if (!a_ok) {
-			std::printf("FAILED: %s\n", a_what);
-			++failures;
-		}
-	}
-
 	void ArgumentsComeBack()
 	{
 		UiCommandList list;

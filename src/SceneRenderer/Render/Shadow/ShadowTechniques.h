@@ -5,7 +5,7 @@
 
 namespace SceneRenderer::Draws
 {
-	/** @brief The Utility techniques DCLF's shadow, occlusion and refraction pipelines can draw with, and how many came from each. */
+	/** @brief How many of the techniques came from each source. */
 	struct DerivedUtilityTechniques
 	{
 		std::vector<std::uint32_t> techniques;  // sorted, each once
@@ -15,8 +15,7 @@ namespace SceneRenderer::Draws
 	};
 
 	/**
-	 * @brief Any thread, after the features installed. Every technique a view pipeline can ask for, in closed form: each caster technique
-	 * with each shadow mode's bits, through ViewPipelineTechnique, each registered occlusion map's techniques, and the refraction technique.
+	 * @brief Any thread, after the features installed. Every Utility technique DCLF's shadow, occlusion and refraction pipelines can ask for.
 	 * The engine never loads most of them, so no Community Shaders compile task asks for them.
 	 */
 	DerivedUtilityTechniques EnumerateDerivedUtilityTechniques();

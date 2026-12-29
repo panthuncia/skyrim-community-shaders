@@ -1,14 +1,12 @@
 #pragma once
 
-// The hold after every load. The loading screen stays up until DCLF draws the load's objects, so nothing pops in.
-// The load coordinator (SE 13214 / AE 13363) ends a load by posting the loading menu's close at +0x211. The hold keeps that
-// message, so the menu stays open, keeps presenting and pauses the game while the world's frames run under it.
-// A load with no loading menu, or a re-entry when the map menu opens, holds the presents instead.
-// A menu that freezes the background does so only once the hold ended (FreezeTest).
-// It ends after two settled frames in a row, or after a stall. The main thread standing still behind the kept menu is not one.
+// The hold after every load: the loading screen stays up until DCLF draws the load's objects, so nothing pops in.
 //
-// Install, the hooks and OnFrameStart run on the game side, which starts holds. The frame end on the render side judges and ends them.
-// Neither waits for the other: a hold starts as one published value, and its state is one word.
+// The load coordinator (SE 13214 / AE 13363) ends a load by posting the loading menu's close at +0x211. The hold keeps that message, so
+// the menu stays open and keeps the game paused while the world's frames run under it. A load with no loading menu, or a re-entry when
+// the map menu opens, holds the presents instead. It ends after two settled frames in a row, or after a stall.
+//
+// The game side starts holds and the render side's frame end ends them. Neither waits for the other: the hold's state is one word.
 
 #include <cstdint>
 #include <string>
@@ -16,10 +14,10 @@
 
 namespace SceneRenderer::LoadHold
 {
-	/** @brief Main thread, PostPostLoad. Installs the load coordinator hooks. They chain through another plugin's hook; any other change at a site is fatal. */
+	/** @brief Main thread, PostPostLoad. The hooks chain through another plugin's hook; any other change at a site is fatal. */
 	void Install();
 
-	/** @brief Any thread. Whether a hold is in effect. */
+	/** @brief Any thread. */
 	bool Active();
 	/** @brief Any thread. Whether a hold is keeping the loading menu open. */
 	bool MenuHeld();
@@ -36,24 +34,21 @@ namespace SceneRenderer::LoadHold
 	void NoteHeld(View a_view);
 
 	/**
-	 * @brief Any thread. A draw family left a draw out of this frame because its program is still building or its texture still
-	 * streams in (Family::RefusalLog). A hold waits for it, so a load on an empty shader cache shows the world once the families draw.
+	 * @brief Any thread. A draw family left out a draw whose program is still building or whose texture still streams in. A hold waits for
+	 * it, so a load on an empty shader cache shows the world once the families draw.
 	 */
 	void NoteLag();
 
 	/**
-	 * @brief Render thread. DCLF should draw a_view's views (the shadow maps, the occlusion maps, the reflection faces) this frame but
-	 * cannot. During a hold the view is held and the hold waits for it. In a world frame outside a hold it is a tap error (Uncovered): nothing re-enters a hold for it.
+	 * @brief Render thread. DCLF should draw a_view's views this frame but cannot. A hold waits for them. In a world frame outside a hold
+	 * this is a tap error (Uncovered).
 	 */
 	void NoteUndrawable(View a_view, std::string_view a_why);
 
-	/** @brief Game half, frame start. Starts the hold at the world's first frame under a held menu, and at a map menu that opens. */
+	/** @brief Game half, frame start. Starts a hold at the world's first frame under a held menu, and at a map menu that opens. */
 	void OnFrameStart();
-	/** @brief Render thread, frame end. Judges the hold and ends it once settled. */
+	/** @brief Render thread, frame end. Ends the hold once settled. */
 	void OnFrameEnd();
-	/**
-	 * @brief Render thread. The installed publication's sequence and commit frame and its objects still waiting, by reason, as the
-	 * hold's release line names them. cs-test's shots log it.
-	 */
+	/** @brief Render thread. The installed publication and its objects still waiting, by reason, for the release line and cs-test's shots. */
 	std::string DescribeWaiting();
 }

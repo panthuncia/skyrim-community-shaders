@@ -1,4 +1,3 @@
-// Shadow epoch shapes: per-view bucket sizing, MakeShadowShape and its frame views, and the arena's fixed blocks.
 
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -31,10 +30,7 @@ namespace SceneRenderer
 			return out;
 		}
 
-		/**
-		 * @brief Sizes a view's buckets back to back in the slot. A bucket keeps its capacity while its draws fit
-		 * and grows to a power of two past it, so recordings change only on growth.
-		 */
+		/** @brief Back to back in the slot. A bucket grows to a power of two past its capacity, so recordings change only on growth. */
 		std::vector<ShadowBucket> SizeShadowBuckets(const RowBuckets& a_row, std::span<const std::uint32_t> a_slotDraws, const ShadowFrameView* a_previous,
 			std::uint64_t a_slotSequences)
 		{
@@ -60,7 +56,6 @@ namespace SceneRenderer
 			return out;
 		}
 
-		/** @brief The previous shape's view of a slot, if it had one. */
 		const ShadowFrameView* PreviousView(const std::shared_ptr<const ShadowFrame>& a_previous, std::uint32_t a_slot)
 		{
 			if (a_previous)
@@ -70,7 +65,6 @@ namespace SceneRenderer
 			return nullptr;
 		}
 
-		/** @brief Where a view draws: its slot, its viewport in the target slice, and its push data. */
 		ShadowFrameView FrameViewOf(const ShadowViewLayout& a_view, std::uint32_t a_capacity, const ShadowResources& a_resources, const ShadowCapacity& a_sizing,
 			std::uint64_t a_viewBlocks)
 		{
@@ -83,7 +77,7 @@ namespace SceneRenderer
 			out.y = a_view.y;
 			out.width = a_view.width;
 			out.height = a_view.height;
-			// The draws apply the depth range themselves (DCLFDepthRange).
+			// The draws apply it themselves (DCLFDepthRange).
 			out.minDepth = 0.0f;
 			out.maxDepth = 1.0f;
 			out.target = a_view.target;
@@ -109,7 +103,7 @@ namespace SceneRenderer
 			return out;
 		}
 
-		/** @brief A view's max draw count. The slot holds the scene's casting bound, so going past it is a defect, not a drop. */
+		/** @brief The slot holds the scene's casting bound, so going past it is a defect. */
 		std::uint32_t ShadowViewCapacity(std::uint32_t a_previous, std::uint32_t a_draws, std::uint32_t a_slotDraws)
 		{
 			if (a_draws > a_slotDraws)
@@ -118,7 +112,7 @@ namespace SceneRenderer
 			return GrowCapacity(a_previous, a_draws, a_slotDraws);
 		}
 
-		/** @brief The revision's ShadowVariants index matching a_frame's shape, or SIZE_MAX. */
+		/** @brief SIZE_MAX for none. */
 		std::size_t VariantOf(const org::async::RevisionFragment& a_shapes, const ShadowFrame& a_frame)
 		{
 			if (const auto variants = a_shapes.Value<ShadowVariants>())
@@ -136,19 +130,10 @@ namespace SceneRenderer
 
 	bool DrawBoundStore::ShadowShare::KeyOf(std::uint32_t a_mode, ShadowPipelineKey& a_key) const
 	{
-		// As in BuildKeptShadow, an occlusion mode uses its own technique, else the caster's.
-		std::uint32_t modeTechnique;
-		if (IsOcclusionMode(a_mode)) {
-			modeTechnique = occlusion[OcclusionOfMode(a_mode)];
-			if (!modeTechnique)
-				return false;
-		} else {
-			if (!caster)
-				return false;
-			modeTechnique = technique;
-		}
-		a_key = { modeTechnique, rasterFlags, vertexLayout };
-		return true;
+		// As in BuildKeptShadow.
+		const bool occluder = IsOcclusionMode(a_mode);
+		a_key = { occluder ? occlusion[OcclusionOfMode(a_mode)] : technique, rasterFlags, vertexLayout };
+		return occluder ? a_key.technique != 0 : caster;
 	}
 
 	ShadowBounds Draws::ShadowBoundsOf(const DrawBoundStore& a_bound, const Lookups& a_lookups)
@@ -158,7 +143,7 @@ namespace SceneRenderer
 			std::uint64_t draws = 0;
 			auto& slots = out.keySlotDraws[m];
 			for (const auto& [key, keyDraws] : a_bound.modeKeyDraws[m]) {
-				// A key with no slot draws nothing yet. Its casters wait for a new shape that brings the slot.
+				// Its casters wait for a new shape that brings the slot.
 				const auto it = a_lookups.shadowSlots.find(key);
 				if (it == a_lookups.shadowSlots.end())
 					continue;
@@ -193,7 +178,7 @@ namespace SceneRenderer
 		frame->latchLayout = a_in.latchLayout;
 		frame->slotLayouts = a_in.slotLayouts;
 		const ShadowCapacity& sizing = a_in.capacity;
-		// ReserveShadowLatch asks for a word per key slot, and a row has no more buckets than key slots.
+		// A row has no more buckets than key slots, which ReserveShadowLatch counts.
 		for (const auto& row : a_in.rows)
 			if (row.pipelines.size() > sizing.bucketCountWords)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("a shadow row of {} buckets past the counts' {} words", row.pipelines.size(), sizing.bucketCountWords));
@@ -206,7 +191,7 @@ namespace SceneRenderer
 			auto& out = frame->views.emplace_back(FrameViewOf(view, capacity, a_resources, sizing, viewBlocks));
 			out.buckets = SizeShadowBuckets(a_in.rows[v], a_in.bounds.keySlotDraws[view.modeIndex], previous, ShadowSlotSequences(sizing.sequenceDraws));
 		}
-		// Latched copies per view. Blocks come from the latch, draw and bucket counts are zeroed, then the commit's values apply.
+		// Blocks come from the latch, draw and bucket counts are zeroed, then the commit's values apply.
 		if (a_in.zeros) {
 			auto& [fromLatch, fromZeros, commit] = frame->latched;
 			fromLatch.latch = a_in.latch;
@@ -248,7 +233,7 @@ namespace SceneRenderer
 		const void* key = a_resources.constants.get();
 		if (!targets || std::find(targets->begin(), targets->end(), key) == targets->end())
 			return out;
-		// Same order as LatchShadowConstants: the frame record, SharedData, then FeatureData when CS has it.
+		// In LatchShadowConstants' order.
 		const auto blocks = ShadowArenaBlocksOf();
 		std::size_t used = 0;
 		for (const auto& [offset, bytes] : { std::pair{ kShadowFrameRecordOffset, static_cast<std::uint32_t>(sizeof(DrawBindings)) },

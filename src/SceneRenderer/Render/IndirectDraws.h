@@ -62,16 +62,13 @@ namespace SceneRenderer
 		struct SceneBuffers;
 		struct ViewFace;
 	}
-}
 
-namespace SceneRenderer
-{
 	namespace Api
 	{
 		enum class DrawFamily : std::uint8_t;
 	}
 
-	/** @brief Counters for an epoch that shares another's shape and is submitted by its owner. */
+	/** @brief Counters for a shared epoch: one that uses another epoch's shape and is submitted by its owner. */
 	struct SharedEpochStats
 	{
 		std::uint64_t reached = 0, epochs = 0, noSharedPayload = 0, noRecording = 0, empty = 0, failed = 0;
@@ -81,7 +78,7 @@ namespace SceneRenderer
 	struct SharedEpochSubmit
 	{
 		bool (*prepare)(const Draws::Resources* a_resources, const Draws::PassFrame* a_shape) = nullptr;
-		// True when the shape gives the epoch nothing to draw. The epoch is then skipped entirely, boundary included.
+		// True when the shape gives the epoch nothing to draw. The epoch is then skipped, boundary included.
 		bool (*empty)(const Draws::PassFrame& a_shape) = nullptr;
 		// The epoch holds the CPU pipeline's forward site, so the frame's forward run is handed to it (Direct::ForwardReached).
 		bool forwardSite = false;
@@ -100,12 +97,11 @@ namespace SceneRenderer
 		std::shared_ptr<const Draws::PassFrame> shape;
 		std::shared_ptr<const org::services::NamedVersions> versions;  // the set the colour recording resolved its buffers in
 		std::shared_ptr<Draws::Resources> resources;
-		// What the reading pass holds until its execution retires: the commit's payload bindings, frame textures and scene content.
+		// Payload bindings, frame textures and scene content. The reading pass holds them until its execution retires.
 		std::shared_ptr<const void> owners;
 		Missing missing = Missing::NoCommit;
 		explicit operator bool() const { return missing == Missing::None; }
 	};
-	/** @brief Whether a shared epoch was submitted, and whether its optional part draws. */
 	struct SharedEpochResult
 	{
 		bool submitted = false;
@@ -113,17 +109,13 @@ namespace SceneRenderer
 	};
 
 	/**
-	 * @brief DCLF's draws. The render graph draws the installed scene with GPU-culled indirect draws, and the engine skips what DCLF claims.
+	 * @brief DCLF's draws: the graph draws the installed scene with GPU-culled indirect draws (or what the CPU culled, Direct/), and the
+	 * engine skips what DCLF claims. The one entrance to Render/ for the scene model and the features.
 	 *
-	 * Each DCLF draw point is an epoch: Z-prepass, colour, forward, shadow views, reflection faces and first person. An epoch
-	 * submits a recording made ahead of time and only writes per-frame data into it. Nothing is built during the frame.
+	 * Each draw point is an epoch, which submits a recording made ahead of time and only writes per-frame data into it.
 	 *
-	 * The one entrance to Render/ for the scene model and the features. The implementation is split by subject (Impl/, Epochs/, Revision/,
-	 * Shadow/), and in an interior the same epochs draw what the CPU culled (Direct/). Each method names the thread that may call it.
-	 *
-	 * Threads: the scene lane resolves lookups and readiness, the snapshot builder makes payloads and revisions, the main thread
-	 * writes the cull side effects at Main::Update's entry, and the render thread does the rest. They hand off through
-	 * latest-wins slots and atomics.
+	 * Threads: the scene lane resolves lookups and readiness, the snapshot builder makes payloads and revisions, the main thread writes the
+	 * cull side effects at Main::Update's entry, and the render thread does the rest. They hand off through latest-wins slots and atomics.
 	 */
 	class IndirectDraws
 	{
@@ -140,252 +132,191 @@ namespace SceneRenderer
 		}
 
 		static IndirectDraws& Get();
-		/** @brief Start-up: the snapshot builder's rows in the holder table (Snapshot/Holders.h). */
+		/** @brief Start-up: registers the snapshot builder's rows in the holder table (Snapshot/Holders.h). */
 		static bool RegisterHolders();
 
 		/** @brief The shadow phases DCLF can draw. Changes only at setup, on a toggle or a failure. Readable from any thread. */
 		std::uint8_t ShadowCapability() const;
-		/** @brief Render thread, frame start. Sets up and publishes the shadow capability. */
+		/** @brief Render thread, frame start. */
 		void UpdateShadowCapability();
-		/** @brief The report line for the shadow capability and its changes since startup. */
 		std::string ShadowCapabilityReport() const;
 		/** @brief How many shadow views DCLF draws. UINT32_MAX once placements are set up, 0 before that or after a failure. */
 		std::uint32_t ShadowViewCapacity();
-		/**
-		 * @brief Decides whether this render's shadow views can be drawn, before any is covered. Until a revision has recorded the shape, none is.
-		 */
+		/** @brief Decides whether this render's shadow views can be drawn, before any is covered. None can until a revision has recorded the shape. */
 		void DecideShadowCoverage();
 		/**
 		 * @brief Scene lane. What the object waits for in a shadow phase: its pipelines, its alpha-tested diffuse's import or room in the
 		 * scene buffers. Empty when it is ready.
 		 */
 		std::optional<WaitReason> PhaseWait(const SceneTables& a_tables, const Lookups& a_lookups, std::uint32_t a_slot, std::uint8_t a_phase) const;
-		/**
-		 * @brief Scene lane. Whether the object fits the scene buffers the next builds use. One that does not would be drawn by nobody, so it waits.
-		 * Reads the coordinator's copy of the fits, never the render thread's.
-		 */
+		/** @brief Scene lane. Whether the object fits the scene buffers the next builds use. One that does not would be drawn by nobody, so it waits. */
 		bool FitsScene(const SceneTables& a_tables, std::uint32_t a_slot, bool a_shadow) const;
 		/** @brief Scene lane. Changes when the scene buffers grow, so slots waiting for room are retried. */
 		std::uint64_t SceneFitSerial() const;
 		/** @brief Coordinator, at each pass start. Takes the latest ahead context and fits. */
 		void TakeAheadContext();
 
-		/** @brief Captures the main pass's bindings and viewport for the colour epoch. */
+		/** @brief Captures the main pass's bindings and viewport. */
 		void CaptureMainPass();
 
 		/**
-		 * @brief Runs the Z-prepass epoch inside the native depth pass, writing DCLF's depth into the engine's main depth.
-		 *
-		 * It runs here because everything later that tests or reads depth uses the buffer as it is at this point.
-		 * a_hostedWork runs inside the depth epoch's execution so hosted view epochs commit into it.
+		 * @brief Runs the Z-prepass epoch inside the native depth pass, since everything later that uses depth reads the buffer as it is here.
+		 * a_hostedWork runs inside the epoch's execution, so hosted view epochs commit into it.
 		 */
 		void CaptureDepthPass(const std::function<void()>& a_hostedWork = {});
 
-		/** @brief Runs the colour epoch at the end of the main pass's opaque batches. */
+		/** @brief Runs the colour epoch. Called at the end of the main pass's opaque batches. */
 		void ExecuteColour();
 
-		/**
-		 * @brief Submits a shared epoch at its owner's hook, at most once a frame. Only valid after this frame's commit of the epoch it shares with.
-		 */
+		/** @brief Submits a shared epoch at its owner's hook, at most once a frame, after this frame's commit of the epoch it shares with. */
 		SharedEpochResult SubmitSharedEpoch(std::uint32_t a_epoch, const SharedEpochSubmit& a_submit);
 		/**
-		 * @brief Render thread, after this frame's colour epoch. Its commit as a GPU-driven frame's pass outside DCLF's epochs reads it to
-		 * draw deferred range a_range: the colour shape, the versions its buffers were resolved in and the owners to hold. Empty in a
-		 * CPU-driven frame, and when the shape has no bucket of the range.
+		 * @brief Render thread, after this frame's colour epoch. What a pass outside DCLF's epochs needs to draw deferred range a_range of the
+		 * colour commit. Empty in a CPU-driven frame, and when the shape has no bucket of the range.
 		 */
 		ColourCommit TakeColourCommit(std::uint32_t a_range);
 		/** @brief Returns and resets a shared epoch's counters since the last report. */
 		SharedEpochStats TakeSharedEpochStats(std::uint32_t a_epoch);
-		/** @brief The shared epochs' report lines. */
 		std::string SharedEpochReport();
 
 		/** @brief Render thread, frame start. Posts the frame-only inputs that the scene lane's lookups need. */
 		void PostLookupInputs();
-		/** @brief Scene lane. Resolves pipeline entries from the tables and catalog alone. Reads no engine or render-thread state. */
+		/** @brief Scene lane. Resolves pipeline entries from the tables and catalog alone. */
 		void ResolveLookups(const SceneTables& a_tables, const PipelineCatalog* a_catalog, Lookups& a_lookups, LookupsResolveState& a_state);
-		/** @brief Scene lane. Hands a publication to the snapshot builder, latest wins. a_world is Holders::WorldStamp at the start of the pass that made it. */
+		/** @brief Scene lane. Hands a publication to the snapshot builder, latest wins. a_world: Holders::WorldStamp at the start of its pass. */
 		void PostSnapshotWork(std::shared_ptr<const void> a_publication, std::uint64_t a_world);
 		/**
-		 * @brief Render thread, at a frame end that draws no world after the world ended (FrameDriver::LeaveWorld). The adopted scene goes
-		 * back to the builder, which then lets go of the work, draws and payload it kept for the last world scene.
+		 * @brief Render thread, at a frame end that draws no world after the world ended. Gives the adopted scene back to the builder,
+		 * which then lets go of what it kept for it.
 		 */
 		void LeaveWorld();
-		/**
-		 * @brief Main thread, out of the world. a_scene was taken out of the post and will not be adopted: the builder's gate counts it as
-		 * taken, as a Begin's take does (SceneTaken), so it makes the next world's scenes.
-		 */
+		/** @brief Main thread, out of the world. a_scene left the post and won't be adopted. Counts as SceneTaken, so the next world's scenes are made. */
 		void ScenePassedOver(const std::shared_ptr<const void>& a_scene);
-		/**
-		 * @brief Marks frame a_frame's scene pass as done. The builder publishes a payload only for a snapshot the frame will adopt.
-		 */
+		/** @brief Marks frame a_frame's scene pass as done. The builder publishes a payload only for a snapshot the frame will adopt. */
 		void NoteScenePassDone(std::uint32_t a_frame);
 		/** @brief Any thread. The frame of the newest finished scene pass, 0 before the first. */
 		std::uint32_t ScenePassDoneFrame() const;
 		/**
 		 * @brief Any thread. The sequence of the newest publication the builder has taken, 0 for none and ~0 without a builder.
-		 * The coordinator waits for this before publishing again, since a newer post would just replace the old one.
+		 * The coordinator publishes again only after this, since a newer post would just replace the old one.
 		 */
 		std::uint64_t SnapshotWorkTaken() const;
-		/** @brief Any thread. What the snapshot builder's last pass left it waiting for, and its publication gate, for a log line. */
+		/** @brief Any thread. What the snapshot builder waits for, for a log line. */
 		std::string DescribeBuilderWait() const;
-		/** @brief Records the age of the oldest event an installed publication carried, for the snapshot report. */
+		/** @brief For the snapshot report: the age of the oldest event an installed publication carried. */
 		void NoteEventAdoption(double a_ms, std::uint32_t a_frames);
-		/**
-		 * @brief Render thread, at Begin. The frame revision took a_scene, a snapshot the builder posted,
-		 * whether it adopts it or not. Opens the builder's publication gate.
-		 */
+		/** @brief Render thread, at Begin. The frame revision took a_scene, adopted or not. Opens the builder's publication gate. */
 		void SceneTaken(const std::shared_ptr<const void>& a_scene);
-		/**
-		 * @brief Render thread, inside the adoption point: the frame revision adopts a_scene, alone or with the frame revision it was
-		 * recorded against, after its staged builds attached. The scene fragment's install.
-		 */
+		/** @brief Render thread, inside the adoption point, after the staged builds attached: the frame revision adopts a_scene. */
 		void InstallScene(const std::shared_ptr<const void>& a_scene);
-		/** @brief Render thread. The frame revision did not adopt a_scene. It is released on the builder, which makes a new one. */
+		/** @brief Render thread. The frame revision did not adopt a_scene. The builder releases it and makes a new one. */
 		void DropScene(const std::shared_ptr<const void>& a_scene, RenderGraph::Frame::Revision::FragmentDrop a_why, std::string_view a_text,
 			std::span<const std::uint32_t> a_epochs);
-		/**
-		 * @brief Any thread. The frames whose coverage ran at least one DCLF epoch, in the session. While it moves, a frame revision with
-		 * DCLF epochs needs a scene recorded for it.
-		 */
+		/** @brief Any thread. How many frames ran at least one DCLF epoch. While it moves, a frame revision with DCLF epochs needs a scene recorded for it. */
 		std::uint64_t SceneRecordedFrames() const;
-		/**
-		 * @brief Render thread, after the frame revision's scene step at every Begin. Updates the graph conditions and counts a
-		 * Begin that took no scene. It never waits: a shader reload's rebuilt graphs come with a frame revision (RenderGraph/PipelineVersions.h).
-		 */
+		/** @brief Render thread, after the frame revision's scene step at every Begin. Updates the graph conditions and counts a Begin without a scene. */
 		void AfterSceneStep();
 		/** @brief Render thread. The adopted snapshot's ScenePublication, or null before the first. */
 		std::shared_ptr<const void> AdoptedPublication() const;
 		/**
-		 * @brief Render thread, after the frame's adoption. The adopted set's frame value buffers (FrameValueBuffer order, then the registered row sets), each left
-		 * empty when the set does not name it yet.
+		 * @brief Render thread, after the frame's adoption. The adopted set's frame value buffers (FrameValueBuffer order, then the registered
+		 * row sets), empty where the set does not name one yet.
 		 */
 		void AdoptedFrameValues(std::span<FrameValueTarget> a_out) const;
-		/** @brief The publication a posted scene fragment's value carries. Any thread. */
+		/** @brief Any thread. The publication a posted scene fragment's value carries. */
 		static std::shared_ptr<const void> PublicationOf(const std::shared_ptr<const void>& a_scene);
-		/** @brief The serial of a posted scene fragment's value, 0 for none. Any thread. */
+		/** @brief Any thread. The serial of a posted scene fragment's value, 0 for none. */
 		static std::uint64_t SerialOf(const std::shared_ptr<const void>& a_scene);
 		/** @brief Render thread, at Present. Ties the frame's pooled versions to its retirement point so they are not reused early. */
 		void BindAdopted();
-		/**
-		 * @brief Render thread. What DCLF's graphs and snapshots are built for changed after DCLF first drew.
-		 * No revision carries such a change, so it is a tap error (TapError::ClientInputChanged), fatal in development builds.
-		 */
+		/** @brief Render thread. Something DCLF's graphs were built for changed after it first drew, which no revision can carry: a tap error. */
 		static void NoteInputChanged(std::string_view a_what);
 		/** @brief Render thread, frame start. Builds the frame's payload from the installed snapshot. False without one. */
 		bool MakeFramePayload();
 		/** @brief Render thread, frame start. Posts the resources and fits the next builds need, latest wins. */
 		void PostAheadContext();
 
-		/**
-		 * @brief The scene's tables, null until EnsureSceneBuffers. Read on the render thread or on the main thread at Main::Update's entry.
-		 */
+		/** @brief The scene's tables, null until EnsureSceneBuffers. Render thread, or main thread at Main::Update's entry. */
 		const Draws::SceneBuffers* Scene() const;
-		/** @brief Render thread, frame start. Hands visibility readbacks to the decode task, which is never joined. Writes no engine memory. */
+		/** @brief Render thread, frame start. Hands visibility readbacks to the decode task, which is never joined. */
 		void KickVisibilityReadback();
 		/**
-		 * @brief Main thread at Main::Update's entry, while no cull or job list runs. Writes the decoder's kAccumulated results with atomics.
-		 * kAccumulated is what the engine's main cull would leave on a node it saw, and game code reads it.
+		 * @brief Main thread at Main::Update's entry, while no cull or job list runs. Writes the decoded kAccumulated bits, which the engine's
+		 * main cull would leave on the nodes it saw and game code reads.
 		 */
 		void WriteAccumulated(const std::function<bool(const void*)>& a_owned);
-		/**
-		 * @brief Render thread, when the world ended. The visibility readback's armed regions and undecoded batches name the last world's
-		 * tables, and no world frame harvests or decodes them until the next world, so they are let go here.
-		 */
+		/** @brief Render thread, when the world ended. Drops the armed regions and undecoded batches, which name the last world's tables. */
 		void LeaveWorldVisibility();
-		/** @brief Main thread, when the world ended. Lets go of the last write pass's tables and the writes no Main::Update will take. */
+		/** @brief Main thread, when the world ended. Drops the last write pass's tables and the writes not yet made. */
 		void LeaveWorldWrites();
-		/** @brief Main thread. DCLF's last verdict for an owned root, visible if not written yet. Reads no engine memory. */
+		/** @brief Main thread. DCLF's last verdict for an owned root, visible if not written yet. */
 		bool AccumulatedVerdict(const void* a_root) const;
-		/** @brief Main thread. DCLF's verdict for any root it lists, false when it has none. Reads no engine memory. */
+		/** @brief Main thread. DCLF's verdict for any root it lists, false when it has none. */
 		bool AccumulatedVerdictOf(const void* a_root, bool& a_visible) const;
-		/** @brief The half whose camera cut. After a camera cut every owned root counts as visible until a batch from a_frame or later. */
+		/** @brief After a camera cut every owned root counts as visible until a batch from a_frame or later. */
 		void NoteCameraCut(std::uint32_t a_frame);
-		/** @brief The visibility readback's report line. */
 		std::string VisibilityReport();
-		/**
-		 * @brief Game thread, in the game half. Decides which draw families DCLF draws this frame. One waiting for its pipelines is not drawn.
-		 */
+		/** @brief Game half. Decides which draw families DCLF draws this frame. One waiting for its pipelines is not drawn. */
 		void DecideDrawFamilies(std::uint32_t a_frame);
 		/** @brief Any thread. Whether a_family's draws are DCLF's, as the game half last decided. */
 		bool DrawFamilyOwned(Api::DrawFamily a_family) const;
 		/** @brief Any thread. The draw families whose last decision waited for their pipelines. */
 		std::uint32_t DrawFamiliesWaiting() const;
-		/**
-		 * @brief Any thread. The draw families that wait, or whose pipelines (the main view's or a view's faces') are still to come
-		 * though they have nothing to draw yet. A load's hold waits for them: what they draw can come only once it ended.
-		 */
+		/** @brief Any thread. The families that wait, and those with nothing to draw yet whose pipelines are still to come. A load's hold waits for them. */
 		std::uint32_t DrawFamiliesNotReady() const;
 		/**
-		 * @brief Render thread. While the sun cascades clip their casters at windows (Extensions::SetSunWindowClip) or the unculled
-		 * pipelines are kept ready (Extensions::CasterCulling), the shadow casters that waited for a pipeline at the last shadow commit;
-		 * else 0.
+		 * @brief Render thread. The shadow casters that waited for a pipeline at the last shadow commit, while the sun cascades clip at
+		 * windows (Extensions::SetSunWindowClip) or the unculled pipelines are kept ready (Extensions::CasterCulling). Else 0.
 		 */
 		std::uint32_t SunWindowCastersWaiting() const;
-		/**
-		 * @brief The family's pipelines in the adopted revision, or null. A frame owns a family only while these match its catalog,
-		 * so an owned family always has a recording that draws it.
-		 */
+		/** @brief The family's pipelines in the adopted revision, or null. A frame owns a family only while these match its catalog. */
 		std::shared_ptr<const FamilyPipelines> AdoptedFamilyPipelines(Api::DrawFamily a_family) const;
-		/**
-		 * @brief Render owner, after each adoption: publishes what the families' decisions read of the render side (the adopted
-		 * revision's family pipelines). The game half reads the last one published and never waits for a newer one.
-		 */
+		/** @brief Render owner, after each adoption: publishes the adopted revision's family pipelines for the game half's decisions. */
 		void PublishFamilyRenderState();
-		/** @brief Game half, inside DecideDrawFamilies: the render state as last published, or null before the first. */
+		/** @brief Game half, inside DecideDrawFamilies: what PublishFamilyRenderState last published, or null. */
 		const FamilyRenderState* FamilyInputs() const;
-		// View engine calls. Render thread unless noted, and nothing exists before the implementation.
-		/** @brief The view's frame state, with its targets, resources and coverage. */
+		// View engine calls. Render thread unless noted.
 		const ViewEpochState* ViewState(Api::ViewSetId a_view) const;
-		/** @brief The main pass's captured formats, which view targets follow. */
+		/** @brief The main pass's formats, which view targets follow. */
 		const TargetFormats* MainTargetFormats() const;
 		/** @brief Sets the view's targets and publishes them for the scene lane. True when they changed. */
 		bool SetViewTargets(Api::ViewSetId a_view, const ForwardTargets& a_targets);
 		/** @brief Posts the frame inputs a scene revision reads. */
 		void PostViewInputs();
-		/** @brief Sets the engine's depth range for the view. A positive change is posted as a revision input. */
+		/** @brief Sets the engine's depth range for the view. A positive change is a revision input. */
 		void SetViewDepthRange(Api::ViewSetId a_view, float a_range);
 		/** @brief The last depth range set for the view, else its shape's default. */
 		float ViewDepthRange(Api::ViewSetId a_view) const;
-		/** @brief Counts from ResolveViewPipelines. */
 		struct ViewPipelineCounts
 		{
 			std::uint32_t slots = 0, ready = 0, programs = 0;
 			bool waited = false;
 		};
-		/** @brief Requests and counts the view's forward pipelines for the wanted slots. An empty a_wanted means every slot. */
+		/** @brief Requests and counts the view's forward pipelines for the wanted slots, all when a_wanted is empty. */
 		ViewPipelineCounts ResolveViewPipelines(Api::ViewSetId a_view, const SceneTables& a_tables, const PipelineCatalog* a_catalog, std::span<const std::uint8_t> a_wanted,
 			bool a_programs = false);
-		/**
-		 * @brief Resolves the forward pipelines of the draw families a trees view draws per face. True while one is still pending.
-		 * Call once a frame after DecideDrawFamilies.
-		 */
+		/** @brief Resolves the per-face pipelines of a trees view's draw families. True while one is pending. Once a frame, after DecideDrawFamilies. */
 		bool ResolveViewFaces(Api::ViewSetId a_view, bool a_on, const PipelineCatalog* a_catalog);
 		void DecideViewFaces(Api::ViewSetId a_view);
-		/** @brief The roots (Api::ViewRootBit) whose families' faces draw this frame: those the view's engine update adds. All by default. */
+		/** @brief The roots (Api::ViewRootBit) whose families' faces draw this frame. All by default. */
 		void SetViewRootsShown(Api::ViewSetId a_view, std::uint32_t a_roots);
-		/**
-		 * @brief The lighting techniques (bit = technique) whose slots the view does not draw. A change is posted as a revision input,
-		 * since the revision's view shapes resolve the slots' pipelines. Render thread.
-		 */
+		/** @brief The lighting techniques (bit = technique) whose slots the view does not draw. A change is a revision input. */
 		void SetViewTechniquesLeftOut(Api::ViewSetId a_view, std::uint64_t a_techniques);
 		/** @brief The LOD roots (Api::ViewRootBit) the view's faces can draw now. */
 		std::uint32_t ViewLodRootsOwned(Api::ViewSetId a_view);
-		/**
-		 * @brief The LOD roots (Api::ViewRootBit) the view's faces cannot draw only because of their family's pipelines or tables:
-		 * those still to come or to grow, and those that cannot be built.
-		 */
+		/** @brief The LOD roots (Api::ViewRootBit) the view can't draw because of pipelines or tables: still to come or grow, or not buildable. */
 		struct LodRootGaps
 		{
 			std::uint32_t waiting = 0, failed = 0;
 		};
 		LodRootGaps ViewLodRootGaps(Api::ViewSetId a_view) const;
-		/** @brief Creates the view's graph resources once the main resources exist. True when it has them. */
+		/** @brief Creates the view's graph resources once the main resources exist. True when they do. */
 		bool SetUpView(Api::ViewSetId a_view);
-		/** @brief Imports the view's target into the graph as its entry describes. True when imported. */
+		/** @brief Imports the view's target into the graph. True when imported. */
 		bool ImportViewTarget(Api::ViewSetId a_view, ID3D11Texture2D* a_texture = nullptr);
 		/**
-		 * @brief The colour array an Owned view draws into, made by the feature in the view's target format and size with a layer per
-		 * face. Without one Core makes it. Call before the first ImportViewTarget.
+		 * @brief The colour array an Owned view draws into, in the view's target format and size with a layer per face. Core makes one
+		 * without it. Call before the first ImportViewTarget.
 		 */
 		void SetViewOwnedTarget(Api::ViewSetId a_view, const FrameAnchors::Texture& a_target);
 		/** @brief The payloads and scene list inputs a view's epoch draws from. */
@@ -395,10 +326,7 @@ namespace SceneRenderer
 			std::uint32_t ownerCount = 0;
 			std::uint32_t inputs = 0;
 		};
-		/**
-		 * @brief Which of the frame's commits a view's epoch draws from. DepthThisFrameTargetAfter is for views whose target is only
-		 * known at capture, such as the reflection cube.
-		 */
+		/** @brief The commit a view's epoch draws from. DepthThisFrameTargetAfter: the target is only known at capture (reflection cube). */
 		enum class ViewInputsFrom : std::uint8_t
 		{
 			DepthThisFrame,
@@ -420,8 +348,8 @@ namespace SceneRenderer
 			Failed,      // the graph refused the epoch
 		};
 		/**
-		 * @brief Commits a_faces into the view's epoch and submits its recording. A hosted epoch can only be committed from inside its host's
-		 * commit and returns NoRevision anywhere else. a_nullTextures has a bit per frame texture register (t16 up) left null.
+		 * @brief Commits a_faces into the view's epoch and submits its recording. A hosted epoch can only be committed inside its host's
+		 * commit and returns NoRevision elsewhere. a_nullTextures has a bit per frame texture register (t16 up) left null.
 		 */
 		ViewSubmit SubmitViewEpoch(Api::ViewSetId a_view, std::uint32_t a_epoch, const ViewListed& a_listed, std::span<const Draws::ViewFace> a_faces,
 			std::uint32_t* a_drawn = nullptr, std::array<std::uint64_t, 2>* a_nullTextures = nullptr);
@@ -432,18 +360,17 @@ namespace SceneRenderer
 			std::uint64_t materialVersion = 0;  // moves with the material's record and with what its textures bind, as when streaming swaps a window
 			std::array<float, 4> bound{};       // the world bound when first visited: centre and radius
 		};
-		/** @brief One frame's scene and shape of a view's epoch, for a reader on another thread. Defined with the views. */
+		/** @brief One frame's scene and shape of a view's epoch, for a reader on another thread. */
 		struct ViewDrawsCapture;
-		/** @brief Render thread. What the last CaptureViewDraws saw. */
+		/** @brief What the last CaptureViewDraws saw. */
 		struct ViewDrawsSeen
 		{
 			std::weak_ptr<const void> draws, map;
 			bool rows = false;  // it had the frame's placements
 		};
 		/**
-		 * @brief The installed scene and the shape the view's epoch draws it with, or null when neither moved since a_seen, or no epoch is covered yet.
-		 * One made before the frame's placements are in has none, and the next call makes another. Costs a few pointer copies. Render thread.
-		 * Any thread may drop it: the scene goes back to the snapshot builder, which releases it.
+		 * @brief The installed scene and the shape the view's epoch draws it with, or null when neither moved since a_seen or no epoch is
+		 * covered yet. One made before the frame's placements are in has none, and the next call makes another. Any thread may drop it.
 		 */
 		std::shared_ptr<const ViewDrawsCapture> CaptureViewDraws(Api::ViewSetId a_view, std::uint32_t a_epoch, ViewDrawsSeen& a_seen) const;
 		/** @brief Bounds by object, each kept while the object's slot holds the same geometry with the same vertices. */
@@ -458,32 +385,28 @@ namespace SceneRenderer
 			std::unordered_map<std::uint32_t, Bound> byObject;
 		};
 		/**
-		 * @brief Visits the objects with all of a_objectFlags (ObjectFlags) that the captured epoch draws, before culling: a drawable
-		 * input of its view bits whose pipeline slot has a bucket. Scans the whole input list. Any thread, never the render thread.
-		 * For objects that don't move: a bound is read once and kept in a_bounds. Returns false when a bound is not known, whose object is not visited.
+		 * @brief Visits the objects with all of a_objectFlags (ObjectFlags) that the captured epoch draws, before culling. Scans the whole
+		 * input list, so never on the render thread. For objects that don't move: a bound is read once and kept in a_bounds. Returns false when
+		 * a bound is not known, whose object is not visited.
 		 */
 		static bool VisitViewDraws(const ViewDrawsCapture& a_draws, std::uint32_t a_objectFlags, ViewBounds& a_bounds, const std::function<void(const ViewDraw&)>& a_visit);
 		/** @brief Any thread. Whether the view's epochs draw its members this frame. */
 		bool ViewCovered(Api::ViewSetId a_view) const;
-		/** @brief Whether the view's phase can be drawn, meaning a feature took the view and its targets are published. */
+		/** @brief Whether a feature took the view and its targets are published. */
 		bool ViewDrawable(Api::ViewSetId a_view) const;
-		/** @brief Scene lane. Whether a_slot's pipelines for the view are in a_catalog. Reads nothing the render thread writes per frame. */
+		/** @brief Scene lane. Whether a_slot's pipelines for the view are in a_catalog. */
 		bool ViewSlotReady(Api::ViewSetId a_view, const SceneTables& a_tables, const Lookups& a_lookups, const PipelineCatalog* a_catalog, std::uint32_t a_slot) const;
 
 		/** @brief Posts the revision inputs when they moved. Call where such a value is captured outside IndirectDraws. */
 		void NoteRevisionInputs();
-		/**
-		 * @brief Render thread, first thing each frame. The only point where the graph is built, so a frame's recordings stay valid
-		 * for that whole frame.
-		 */
+		/** @brief Render thread, first thing each frame: the only point where the graph is built, so recordings stay valid for a whole frame. */
 		void BuildPoint();
 		/**
-		 * @brief Whether the adopted snapshot covers the main epochs. False only while DCLF does not draw (FrameView::NotDrawingYet) or
-		 * under a load screen. Otherwise false is a tap error. Each other uncovered epoch gets a NotDrawnReason; an epoch the recipe has
-		 * DCLF cover (Recipes::Table::CoveredSegment) with none is a tap error too (TapError::Uncovered).
+		 * @brief Whether the adopted snapshot covers the main epochs. False is a tap error, unless DCLF does not draw yet or a load screen is
+		 * up. Each other uncovered epoch gets a NotDrawnReason; one the recipe has DCLF cover without a reason is a tap error too.
 		 */
 		bool DecideCoverage();
-		/** @brief The coverage inputs and verdicts as text, for a defect report. */
+		/** @brief The coverage inputs and verdicts, for a defect report. */
 		std::string CoverageState() const;
 
 		/** @brief The async report lines. Resets their counters. */
@@ -493,32 +416,26 @@ namespace SceneRenderer
 		void BeginShadowFrame();
 
 		/**
-		 * @brief Captures a shadow view for the shadow epoch. The camera is the view's shadow source's and the rasterizer state its
-		 * placement's. a_parabola is a paraboloid's ParabolaParam (radius, side). Returns why it can't be drawn, empty when it was captured.
+		 * @brief Captures a shadow view with its shadow source's camera and its placement's rasterizer state. a_parabola is a paraboloid's
+		 * ParabolaParam (radius, side). Returns why it can't be drawn, empty when it was captured.
 		 */
 		std::string CaptureShadowView(std::uint32_t a_viewId, std::uint32_t a_renderMode, const std::array<float, 2>& a_parabola);
 
 		/**
-		 * @brief A sun cascade's map (depth target a_target, slice a_slice) keeps an earlier frame's draw this frame: its view is not
-		 * captured. The revisions then record the shadow epoch without the views seen held here too.
+		 * @brief The sun cascade in slice a_slice of a_target keeps an earlier frame's map, so its view is not captured. Revisions then also
+		 * record the shadow epoch without the views held here.
 		 */
 		void HoldShadowView(std::uint32_t a_target, std::uint32_t a_slice);
 
 		/**
-		 * @brief Runs one epoch that culls casters into every captured shadow view and draws the occlusion maps. Returns the maps drawn.
-		 * One epoch instead of one per view saves CPU, and is safe because the slices are only read after Main_RenderShadowMaps.
+		 * @brief One epoch culls casters into every captured shadow view and draws the occlusion maps. Returns the maps drawn. A single epoch
+		 * is safe because the slices are only read after Main_RenderShadowMaps.
 		 */
 		std::uint32_t ExecuteShadowFrame(std::uint32_t a_maps);
 
-		/**
-		 * @brief Render thread. This frame's view of occlusion map a_view (Skylighting's sky map, the precipitation mask) from its camera,
-		 * before the shadow epoch draws it.
-		 */
+		/** @brief Render thread, before the shadow epoch. The camera of occlusion map a_view (Skylighting's sky map, the precipitation mask). */
 		void OcclusionView(std::uint32_t a_view, const RE::NiTransform& a_world, const RE::NiFrustum& a_frustum, const std::array<float, 4>& a_port);
-		/**
-		 * @brief Render thread. Whether this frame's shadow epoch can draw occlusion map a_view. When not, a_missing names what is
-		 * missing, and is empty when the scene holds nothing to draw into a map.
-		 */
+		/** @brief Render thread. Whether the shadow epoch can draw occlusion map a_view. a_missing says why not, empty when there is nothing to draw. */
 		bool OcclusionReady(std::uint32_t a_view, std::string_view& a_missing) const;
 
 		const ShadowStats& GetShadowStats() const { return shadowStats; }
@@ -532,7 +449,6 @@ namespace SceneRenderer
 		friend struct DCLF::Diagnostics::DrawsView;
 		IndirectDraws();
 
-		/** @brief Commits and submits one main epoch, Z-prepass or colour. */
 		void RunEpoch(bool a_depthOnly);
 
 		struct Impl;

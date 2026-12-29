@@ -1,8 +1,7 @@
-// The CPU pipeline's incremental scene lists. Each set is a shared sorted base minus tombstoned lanes, plus a delta of added or
-// changed inputs and volatile lanes rebuilt every set. Persistent sequences live in an append-only store.
+// Each set is a shared sorted base minus tombstoned lanes, plus a delta of added or changed inputs and volatile lanes rebuilt every
+// set. Persistent sequences live in an append-only store.
 
 #include "SceneRenderer/Render/Snapshot/ViewBatchesInternal.h"
-#include "Utils/Hash.h"
 #include "Utils/Zones.h"
 
 #include "SceneRenderer/Settings/Toggles.h"
@@ -23,7 +22,7 @@ namespace SceneRenderer::Draws::detail
 	{
 		using Clock = std::chrono::steady_clock;
 
-		/** @brief The persistent sequences' bytes, in fixed chunks like ArgsChunks. */
+		/** @brief In fixed chunks, like ArgsChunks. */
 		struct SequenceChunks
 		{
 			static constexpr std::uint32_t kShift = Direct::ArgsChunks::kShift, kChunk = Direct::ArgsChunks::kChunk, kChunks = Direct::ArgsChunks::kChunks;
@@ -31,7 +30,7 @@ namespace SceneRenderer::Draws::detail
 			const DrawSequence& At(std::uint32_t a_sequence) const { return chunks[a_sequence >> kShift][a_sequence & (kChunk - 1)]; }
 		};
 
-		/** @brief A compaction's batches, shared by every set made on it. Immutable except for the movers' live columns. */
+		/** @brief Shared by every set made on the compaction. Immutable except for the movers' live columns. */
 		struct BaseLists
 		{
 			std::shared_ptr<std::byte[]> storage;
@@ -39,16 +38,16 @@ namespace SceneRenderer::Draws::detail
 			std::array<std::vector<Direct::ViewBatch>, Direct::kViewTypes> lists;
 			std::array<Direct::ViewBuckets, Direct::kViewTypes> buckets;
 			std::array<ankerl::unordered_dense::map<std::uint32_t, std::uint32_t>, Direct::kViewTypes> bucketOf;
-			std::array<std::size_t, Direct::kViewTypes> deadFirst{};  // a view's first batch's word in a set's dead bits
+			std::array<std::size_t, Direct::kViewTypes> deadFirst{};  // a view's first batch word in a set's dead bits
 			std::size_t deadWords = 0, laneCount = 0;
 			std::vector<Direct::LaneRef> movers;
-			// Pipeline slot per view and lane, indexed by batch * lanes + lane.
+			// Indexed by batch * lanes + lane.
 			std::array<std::vector<std::uint32_t>, Direct::kViewTypes> laneSlot;
-			std::array<bool, Direct::kViewTypes> slotted{};  // true for the main family's views
+			std::array<bool, Direct::kViewTypes> slotted{};  // the main family's views
 			std::uint32_t WordsPerBatch() const { return (lanes + 63) / 64; }
 		};
 
-		/** @brief What a set keeps alive of the lists. */
+		/** @brief What a set keeps alive. */
 		struct SharedParts
 		{
 			std::shared_ptr<const BaseLists> base;
@@ -56,7 +55,7 @@ namespace SceneRenderer::Draws::detail
 			std::shared_ptr<const SequenceChunks> sequences;
 		};
 
-		/** @brief Where one of an object's lanes is, in a base batch or in the view's delta. */
+		/** @brief In a base batch or in the view's delta. */
 		struct LaneAt
 		{
 			std::uint8_t view = 0;
@@ -65,7 +64,6 @@ namespace SceneRenderer::Draws::detail
 			std::uint32_t at = 0;  // base: the batch; delta: the index
 		};
 
-		/** @brief A persistent object's lanes and what they were made from. */
 		struct Owned
 		{
 			bool present = false, inBase = false;
@@ -77,7 +75,7 @@ namespace SceneRenderer::Draws::detail
 			std::vector<std::uint32_t> slots;  // the geometry slots its sequences read
 		};
 
-		/** @brief An input rebuilt every set. Stream rows move with the slots, and decals depend on list order. */
+		/** @brief Rebuilt every set: stream rows move with the slots, and decals depend on list order. */
 		bool Volatile(const DrawInput& a_input)
 		{
 			return a_input.streamIndex != ~0u || ObjectDecalGroup(a_input.flags) != 0;
@@ -107,7 +105,7 @@ namespace SceneRenderer::Draws::detail
 			}
 		}
 
-		/** @brief Visit every volatile input in ForEachInput's order. */
+		/** @brief In ForEachInput's order. */
 		template <class F>
 		void ForEachVolatile(const ViewBatchInputs& a_in, F&& a_visit)
 		{
@@ -130,17 +128,16 @@ namespace SceneRenderer::Draws::detail
 		std::shared_ptr<Direct::ArgsChunks> args;
 		std::shared_ptr<SequenceChunks> sequences;
 		std::uint32_t persistent = 0;     // sequences in the store
-		std::uint32_t deadSequences = 0;  // ... no live lane draws
+		std::uint32_t deadSequences = 0;  // no live lane draws them
 		std::vector<std::uint64_t> deadBits;
 		std::size_t deadLanes = 0;
-		// Lanes added since the base, per view, live or gone.
+		// Added since the base, live or gone.
 		std::array<std::vector<Lane>, Direct::kViewTypes> delta;
 		std::array<std::vector<std::uint8_t>, Direct::kViewTypes> deltaLive;
 		std::size_t deltaLanes = 0;  // live
 		// By object slot.
 		std::vector<Owned> owned;
 		ankerl::unordered_dense::map<std::uint32_t, std::vector<std::uint32_t>> slotObjects;
-		// What the last set was made from.
 		KeptView<DrawInput> region;
 		bool regionMain = false;
 		std::uint64_t geometryEpoch = 0;
@@ -156,14 +153,13 @@ namespace SceneRenderer::Draws::detail
 			std::uint32_t persistent = 0, total = 0;
 		};
 		std::vector<Written> written;
-		// Scratch, kept warm.
+		// Scratch.
 		std::array<std::vector<Lane>, Direct::kViewTypes> lanesScratch, volatileScratch;
 		std::vector<DrawSequence> newSequences, volatileSequences;
 		std::vector<Direct::DrawArgs> newArgs;
 		std::vector<std::uint32_t> walked, touched, dirty;
 		std::vector<std::uint8_t> touchedMark, dirtyMark;
 		ankerl::unordered_dense::map<std::uint32_t, const DrawInput*> entryOf;
-		// The report window's.
 		struct Window
 		{
 			std::uint32_t sets = 0, compactions = 0, asyncCompactions = 0, reemitted = 0, resphered = 0;
@@ -219,7 +215,7 @@ namespace SceneRenderer::Draws::detail
 	{
 		if (!base || lanes != BatchLanes() || regionMain != (a_in.main != nullptr) || zGroups != a_builder.ZGroups())
 			return true;
-		// A changed key slot entry invalidates the base's shadow sequences. Appended slots are new keys that no lane uses yet.
+		// Appended slots are new keys that no lane uses yet, but a changed one invalidates the base's shadow sequences.
 		const auto* keys = a_in.lookups ? &a_in.lookups->shadowSlotKeys : nullptr;
 		const std::size_t now = keys ? keys->size() : 0;
 		if (now < slotKeys.size())
@@ -250,7 +246,6 @@ namespace SceneRenderer::Draws::detail
 		posted.reset();
 		postedPersistent = 0;
 		written.clear();
-		// Every persistent input's lanes and sequences.
 		for (auto& list : lanesScratch)
 			list.clear();
 		newSequences.clear();
@@ -266,7 +261,7 @@ namespace SceneRenderer::Draws::detail
 			const std::uint32_t object = input.objectIndex & kObjectIndexMask;
 			auto& own = OwnedOf(object);
 			if (own.present)
-				continue;  // the region holds one entry per object, so skip a second
+				continue;  // the region holds one entry per object
 			walked.clear();
 			own.runs = a_builder.Add(input);
 			own.present = own.inBase = true;
@@ -277,7 +272,6 @@ namespace SceneRenderer::Draws::detail
 		}
 		Append(*sequences, *args, 0, newSequences, newArgs);
 		persistent = static_cast<std::uint32_t>(newSequences.size());
-		// Note where each object's lanes landed.
 		auto& b = *base;
 		b.lanes = BatchLanes();
 		std::size_t batches = 0;
@@ -305,7 +299,7 @@ namespace SceneRenderer::Draws::detail
 		}
 		b.deadWords = next * b.WordsPerBatch();
 		deadBits.assign(b.deadWords, 0);
-		// Each object's sphere as its base lanes have it.
+		// As its base lanes have it.
 		for (std::uint32_t o = 0; o < owned.size(); ++o)
 			if (auto& own = owned[o]; own.present) {
 				std::array<float, 4> sphere{};
@@ -392,10 +386,10 @@ namespace SceneRenderer::Draws::detail
 			}
 		});
 		if (newCount && changed * 2 > newCount)
-			return false;  // most of it changed, so compact
+			return false;  // compact instead
 		for (std::size_t i = newCount; i < oldCount; ++i)
 			candidates.push_back(region.At(i)->objectIndex & kObjectIndexMask);
-		// Objects reading a rewritten geometry slot need their sequences again.
+		// They need their sequences again.
 		const auto& geometries = GeometriesOf(a_in);
 		std::vector<std::uint32_t> slots;
 		const std::uint64_t slotsChanged = geometries.slots.changes.ForEachRun(geometryEpoch, geometries.SlotCount(), [&](std::uint64_t a_first, std::uint64_t a_count) {
@@ -404,13 +398,13 @@ namespace SceneRenderer::Draws::detail
 		});
 		if (geometries.SlotCount() && slotsChanged * 2 > geometries.SlotCount())
 			return false;
-		// Persistent sequences emitted from here are appended to the store at its count.
+		// Appended to the store at its count.
 		newSequences.clear();
 		newArgs.clear();
 		a_sink.base = persistent;
 		a_sink.walked = &walked;
 		a_builder.Target(delta, a_sink);
-		// Objects that read a rewritten slot are always redone, whatever happened to their region entry.
+		// Redone whatever happened to their region entry.
 		dirty.clear();
 		for (const std::uint32_t slot : slots)
 			if (const auto it = slotObjects.find(slot); it != slotObjects.end())
@@ -428,7 +422,7 @@ namespace SceneRenderer::Draws::detail
 			const bool owns = object < owned.size() && owned[object].present;
 			const bool rewritten = object < dirtyMark.size() && dirtyMark[object];
 			if (input && owns && !rewritten && !Volatile(*input) && std::memcmp(&owned[object].input, input, sizeof(DrawInput)) == 0)
-				continue;  // moved within the region, unchanged
+				continue;  // only moved within the region
 			if (owns)
 				Kill(object, false);
 			if (input && !Volatile(*input)) {
@@ -436,7 +430,7 @@ namespace SceneRenderer::Draws::detail
 				++window.reemitted;
 			}
 		}
-		// Redo the rewritten slots' objects that the region left alone.
+		// Those the region left alone.
 		for (const std::uint32_t object : dirty) {
 			dirtyMark[object] = 0;
 			if (!Touch(object) || !owned[object].present)
@@ -446,8 +440,7 @@ namespace SceneRenderer::Draws::detail
 			Emit(object, input, nullptr, a_builder);
 			++window.reemitted;
 		}
-		// A base lane's sphere is frozen in the base. An object whose sphere or mover state changed is laid out again with its
-		// sequences kept.
+		// A base lane's sphere is frozen, so an object whose sphere or mover state changed is laid out again with its sequences kept.
 		for (std::uint32_t o = 0; o < owned.size(); ++o) {
 			auto& own = owned[o];
 			if (!own.present || !own.inBase)
@@ -479,7 +472,7 @@ namespace SceneRenderer::Draws::detail
 		DCLF_ZONE("CS.DCLF.SceneLists.Assemble");
 		const auto& b = *base;
 		auto set = NewSet(a_in, RowBasesOf(a_in), b.lanes);
-		// Volatile sequences go after the store's.
+		// After the store's.
 		for (auto& list : volatileScratch)
 			list.clear();
 		volatileSequences.clear();
@@ -518,7 +511,7 @@ namespace SceneRenderer::Draws::detail
 			LayOutLanes(lanesScratch[v], static_cast<std::uint32_t>(v), b.lanes, set->storage.get() + next * batchBytes, static_cast<std::uint32_t>(before), list,
 				*a_in.tables, a_spheres, set->moverLanes);
 			next += list.size() - before;
-			// Take each bucket's pipeline slot from its lowest live object, as a full build would. The base's own may be gone.
+			// From its lowest live object, as a full build would, since the base's own may be gone.
 			auto& buckets = set->buckets[v];
 			if (before && b.slotted[v]) {
 				std::vector<std::uint32_t> best(buckets.pipeline.size(), ~0u);
@@ -543,7 +536,6 @@ namespace SceneRenderer::Draws::detail
 			if (!((deadBits[bit >> 6] >> (bit & 63)) & 1u))
 				set->moverLanes.push_back(ref);
 		}
-		// Decal group g uses main range slot g - 1.
 		const auto& decals = lanesScratch[View(ViewType::Decal)];
 		if (!decals.empty()) {
 			auto& groupFirst = set->decalGroupFirst;
@@ -567,7 +559,7 @@ namespace SceneRenderer::Draws::detail
 	{
 		DCLF_ZONE("CS.DCLF.SceneLists");
 		const auto start = Clock::now();
-		// Swap in a finished pool compaction. Update then catches it up from its snapshot to this one.
+		// Update catches a finished compaction up from its snapshot to this one.
 		if (compaction && compaction->done.load(std::memory_order_acquire)) {
 			auto window = state->window;
 			window.asyncCompactions += compaction->state->window.compactions;
@@ -581,13 +573,13 @@ namespace SceneRenderer::Draws::detail
 		const auto& geometries = GeometriesOf(a_in);
 		SequenceSink sink{ s.newSequences, s.newArgs, geometries };
 		ListBuilder builder(a_in, rows, sink, BuilderScratch());
-		// Compact now when something every lane depends on changed, or the journals no longer reach the last set.
+		// Something every lane depends on changed, or the journals no longer reach the last set.
 		if (s.Stale(a_in, builder) || !s.Update(a_in, a_spheres.get(), builder, sink)) {
 			compaction.reset();
 			s.Compact(a_in, a_spheres.get(), builder, sink);
 		} else if (!compaction &&
 				   (s.deltaLanes > std::max<std::size_t>(4096, s.base->laneCount / 4) || s.deadLanes > s.base->laneCount / 4 || s.deadSequences > s.persistent / 2)) {
-			// The base has drifted too far. Compact on the pool while sets keep coming from these lists.
+			// The base has drifted too far. Sets keep coming from these lists meanwhile.
 			auto job = std::make_shared<Compaction>();
 			job->in = a_in;
 			job->spheres = a_spheres;
@@ -609,7 +601,7 @@ namespace SceneRenderer::Draws::detail
 		SequenceSink volatileSink{ s.volatileSequences, volatileArgs, geometries };
 		auto set = s.Assemble(a_in, a_spheres.get(), builder, volatileSink);
 		set->sequenceArgs = std::move(volatileArgs);
-		// This set writes the store's appends since the last ready version, plus its volatile sequences.
+		// The store's appends since the last ready version, plus the volatile sequences.
 		const std::uint32_t total = set->sequenceCount;
 		const std::uint32_t first = s.posted ? std::min(s.postedPersistent, s.persistent) : 0u;
 		auto volatileCopy = std::make_shared<const std::vector<DrawSequence>>(s.volatileSequences);
@@ -628,7 +620,7 @@ namespace SceneRenderer::Draws::detail
 			if (!volatileCopy->empty())
 				a_write(volatileCopy->data(), volatileCopy->size() * sizeof(DrawSequence), std::uint64_t(persistent) * sizeof(DrawSequence));
 		};
-		// The store is append-only, so two versions agree below the smaller persistent count. Past it, bytes may differ.
+		// The store is append-only, so two versions agree below the smaller persistent count.
 		std::optional<State::Written> previous;
 		for (const auto& w : s.written)
 			if (s.posted && w.write == s.posted->writeSequence)
@@ -687,7 +679,7 @@ namespace SceneRenderer::Draws::detail
 	}
 }
 
-// The set's CPU copies of its sequences, the shared store first and then its own.
+// The shared store first, then the set's own.
 const SceneRenderer::DrawSequence* SceneRenderer::Direct::ViewBatchSet::Sequence(std::uint32_t a_sequence) const
 {
 	if (a_sequence < persistentSequences) {

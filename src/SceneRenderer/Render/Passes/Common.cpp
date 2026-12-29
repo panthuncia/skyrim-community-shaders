@@ -1,5 +1,3 @@
-// Shared pass helpers: the eye fold, image import, scene buffer registration, the latched copies pass (ORG's) and
-// frame buffer declaration.
 
 #include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/Extensions/PassContext.h"
@@ -57,7 +55,7 @@ namespace SceneRenderer::Draws
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.foliage-posed"), foliage->posed);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.foliage-numbers"), foliage->numbers);
 		}
-		// The features' scene resources, the root state buffers among them. The visibility readback is made only with their rows.
+		// The visibility readback is made only with the root state buffers' rows, which are among the features' resources.
 		Extensions::RegisterSceneResources(a_graph, a_scene.sceneResources);
 		if (a_scene.visibilityEvents) {
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.visibility-events"), a_scene.visibilityEvents);
@@ -69,23 +67,22 @@ namespace SceneRenderer::Draws
 	std::shared_ptr<org::RenderPass> MakeLatchedCopiesPass(const GraphConditions& a_conditions, std::function<std::vector<LatchedTarget>()> a_targets,
 		std::function<LatchedSource(const org::PassPrepareContext&)> a_source, std::atomic<std::shared_ptr<const std::vector<const void*>>>* a_declared)
 	{
-		// A CPU pipeline graph's pass copies no zeroed count lists, since nothing in a CPU frame reads them.
+		// Nothing in a CPU frame reads the zeroed count lists.
 		return org::MakeLatchedCopiesPass(!a_conditions.cpuPipeline, std::move(a_targets), std::move(a_source), a_declared);
 	}
 
 	namespace
 	{
-		/** @brief The groups of frame record registers from t16 up that a commit fills. Those it leaves out hold the null texture. */
+		/** @brief The frame record's registers from t16 up that a commit fills. The rest hold the null texture. */
 		struct FrameRecordReads
 		{
 			bool frameBuffers = false;   // the latched frame buffer copies
-			bool graphBuffers = false;   // the frame graph buffers, such as Light Limit Fix's lights
-			bool frameTextures = false;  // the frame textures and the character light's noise (t125)
+			bool graphBuffers = false;   // such as Light Limit Fix's lights
+			bool frameTextures = false;  // with the character light's noise (t125)
 		};
 
-		// By FrameRecordKind. A depth commit fills none of these groups (Uploads.cpp, ResolveFrameTextures), so a Z-prepass draw
-		// reads only the record's own buffers and the frame textures registered for it (Api::FrameTexture::depth). Its shaders agree. Lighting's DCLF_DEPTH_ONLY build keeps only the alpha test.
-		// Grass's RenderDepth reads its diffuse alpha and, from its draw row, the collision texture.
+		// By FrameRecordKind. A depth commit fills none of these (ResolveFrameTextures). The Z-prepass shaders read only the record's own buffers
+		// and the frame textures registered for them (Api::FrameTexture::depth).
 		constexpr std::array<FrameRecordReads, 2> kFrameRecordReads{ {
 			{},
 			{ .frameBuffers = true, .graphBuffers = true, .frameTextures = true },
@@ -99,8 +96,7 @@ namespace SceneRenderer::Draws
 		for (const auto& frameBuffer : a_resources.frameBuffers)
 			if (filled.frameBuffers)
 				a_builder.ShaderResource(frameBuffer.copy, noViews);
-		// The frame graph buffers on the graph, such as Light Limit Fix's lights, light list and grid, each with the view
-		// whose index the commit latches.
+		// Each with the view whose index the commit latches.
 		const auto graphBuffers = Extensions::RegisteredFrameGraphBuffers();
 		Extensions::DeclaredReads reads;
 		for (std::size_t b = 0; filled.graphBuffers && a_lights && b < graphBuffers.size(); ++b)
@@ -108,14 +104,14 @@ namespace SceneRenderer::Draws
 				for (std::uint32_t r = 0; r < graphBuffers[b].count; ++r)
 					Extensions::DeclarePublishedRead(a_builder, graphBuffers[b].resources[r], reads);
 		if (filled.frameTextures) {
-			// Declare the frame textures' published ids so the graph orders these reads after the producers' writes.
+			// By their published ids, which orders the reads after the producers' writes.
 			Extensions::DeclareGraphTextures(a_builder, Extensions::ColourGraphTextureIds(), reads);
-			// The character light's noise, whichever HDR downsample level the engine names this frame.
+			// Whichever HDR downsample level the engine names this frame.
 			Extensions::DeclareGraphTextures(a_builder, Extensions::CharacterLightGraphTextureIds(), reads);
 		}
 		if (a_kind == FrameRecordKind::Depth)
 			Extensions::DeclareGraphTextures(a_builder, Extensions::DepthGraphTextureIds(), reads);
-		// Every caller draws with the frame record bound, whose shaders read t117 and t121-t123 and the payload's rows.
+		// The frame record's shaders read t117 and t121-t123 and the payload's rows.
 		FrameValues::Get().DeclareReads(a_builder);
 		DeclarePayloadReads(a_builder);
 		return reads;

@@ -1,5 +1,5 @@
-// The deferred ranges' draws: what the colour segment culled into a deferred range, handed to the CS stage whose pass draws it, bucket
-// by bucket. Each bucket is one plain indexed indirect draw with its own stencil reference.
+// Hands what the colour segment culled into a deferred range to the CS stage whose pass draws it. Each bucket is a plain indexed indirect
+// draw with its own stencil reference.
 
 #include "SceneRenderer/Render/Passes/DeferredRanges.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
@@ -34,14 +34,14 @@ namespace SceneRenderer::Draws
 	{
 		constexpr std::uint32_t kTargets = Api::kDeferredRangeTargets;
 
-		/** @brief Render thread, inside the range's trigger. The target set a range draws this frame. */
+		/** @brief Render thread, inside the range's trigger. */
 		std::uint32_t VariantNow(const Extensions::DeferredRangeEntry& a_entry)
 		{
 			const auto& range = a_entry.contribution;
 			return range.variant ? std::min(range.variant(), range.variants - 1) : 0u;
 		}
 
-		/** @brief Render thread, inside the range's trigger. Whether a range draws its alternate programs this frame. */
+		/** @brief Render thread, inside the range's trigger. */
 		bool AlternateNow(const Extensions::DeferredRangeEntry& a_entry)
 		{
 			return a_entry.contribution.alternate && a_entry.contribution.alternate();
@@ -51,7 +51,7 @@ namespace SceneRenderer::Draws
 	struct GpuRange
 	{
 		std::shared_ptr<const PassFrame> frame;
-		// The buffers' versions the colour recording resolved, held with the range.
+		// The versions the colour recording resolved.
 		std::shared_ptr<const org::BufferVersion> sequences, plainCounts, indices;
 		std::array<std::uint32_t, kFramePushWords> framePushWords{};
 		std::shared_ptr<const void> frameTextures;  // keeps the words' texture table
@@ -62,7 +62,7 @@ namespace SceneRenderer::Draws
 
 	namespace
 	{
-		/** @brief A range a CS stage draws, since the last report. The render thread's but recorded, which the recording thread counts. */
+		/** @brief Since the last report. The recording thread counts recorded, the render thread the rest. */
 		struct GpuRangeStats
 		{
 			std::uint64_t reached = 0, taken = 0, noCommit = 0, noShape = 0, noOwners = 0, noBuffers = 0, empty = 0, unready = 0;
@@ -70,10 +70,7 @@ namespace SceneRenderer::Draws
 		};
 		std::array<GpuRangeStats, kDeferredRanges> gpuRangeStats;
 
-		/**
-		 * @brief The version of a_buffer the colour recording drew from: the one a_versions names, as a recording against them resolves it,
-		 * else the current one.
-		 */
+		/** @brief The version of a_buffer the colour recording drew from: the one a_versions names, else the current one. */
 		std::shared_ptr<const org::BufferVersion> RecordedVersion(const org::services::NamedVersions& a_versions, const Versioned& a_buffer)
 		{
 			if (!a_buffer)
@@ -123,7 +120,7 @@ namespace SceneRenderer::Draws
 			return nullptr;
 		}
 		range->framePushWords = MainFramePushWords(resources.frameConstantsAddress, resources.frameConstantsRef, resources.frameBlocks.get());
-		// A stage's pass draws the range under a run of its own, which no commit of DCLF's writes.
+		// The stage's pass runs under a run of its own, which no commit of DCLF's writes.
 		HeldFrameWords(range->framePushWords, resources.frameBlocks.get(), range->frameTextures);
 		range->range = a_range;
 		range->alternate = AlternateNow(entry);
@@ -143,26 +140,14 @@ namespace SceneRenderer::Draws
 		if (!host)
 			return;
 		const auto& frame = *a_range.frame;
-		// The colour epoch wrote the buckets' arguments and counts, and this pass declares none of DCLF's buffers.
-		auto full = rhi::FullMemoryBarrier();
-		rhi::BarrierBatch barrier{};
-		barrier.globals = { &full, 1u };
-		a_list.Barriers(barrier);
+		// This pass declares none of DCLF's buffers, whose arguments and counts the colour epoch wrote.
+		const rhi::GlobalBarrier full = rhi::FullMemoryBarrier();
+		a_list.Barriers({ {}, {}, { &full, 1 } });
 		a_list.SetDescriptorHeaps(frame.resourceHeap, frame.samplerHeap);
 		std::array<rhi::ColorAttachment, kTargets> colours{};
-		for (std::size_t i = 0; i < a_colours.size(); ++i) {
-			colours[i].rtv = a_colours[i].view;
-			colours[i].resource = a_colours[i].resource;
-			colours[i].loadOp = rhi::LoadOp::Load;
-			colours[i].storeOp = rhi::StoreOp::Store;
-		}
-		rhi::DepthAttachment depth{};
-		depth.dsv = a_depth.view;
-		depth.resource = a_depth.resource;
-		depth.depthLoad = rhi::LoadOp::Load;
-		depth.depthStore = rhi::StoreOp::Store;
-		depth.stencilLoad = rhi::LoadOp::Load;
-		depth.stencilStore = rhi::StoreOp::Store;
+		for (std::size_t i = 0; i < a_colours.size(); ++i)
+			colours[i] = { .rtv = a_colours[i].view, .resource = a_colours[i].resource };
+		rhi::DepthAttachment depth{ .dsv = a_depth.view, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store, .resource = a_depth.resource };
 		rhi::PassBeginInfo begin{};
 		begin.width = frame.width;
 		begin.height = frame.height;
@@ -173,14 +158,14 @@ namespace SceneRenderer::Draws
 		begin.debugName = a_range.name;
 		a_list.BeginPass(begin);
 		a_list.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
-		// The plain draws' layout and frame push data, as the colour pass's plain buckets have.
+		// As the colour pass's plain buckets have.
 		a_list.BindLayout(frame.indirect.zLayout);
 		a_list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, a_range.framePushWords.data());
 		a_list.SetIndexBuffer(rhi::IndexBufferView{ a_range.indices->buffer->GetAPIResource().GetHandle(), 0, 0, rhi::Format::R16_UInt });
 		const auto sequences = a_range.sequences->buffer->GetAPIResource().GetHandle();
 		const auto sequencesRef = ::RenderGraph::MakeBufferRef(org::host::Device(*host), sequences, 0, std::source_location::current());
 		const auto counts = a_range.plainCounts->buffer->GetAPIResource().GetHandle();
-		// The buckets come ordered by stencil reference, so the reference is set once per run of equal ones.
+		// The buckets come ordered by stencil reference.
 		std::uint32_t reference = ~0u;
 		for (const auto& call : frame.deferred[a_range.range]) {
 			if (call.stencilRef != reference) {
@@ -190,7 +175,7 @@ namespace SceneRenderer::Draws
 			RecordBucketDraw(a_list, PlainDepthDraws(frame.indirect), sequences, sequencesRef, call.first, a_range.alternate ? call.alternate : call.pipeline, counts, call.countWord, call.capacity);
 		}
 		a_list.EndPass();
-		// A list's reference starts at 0, and later passes on this list expect that.
+		// Later passes on this list expect its initial value.
 		a_list.SetStencilRef(0);
 		gpuRangeStats[a_range.range].recorded.fetch_add(1, std::memory_order_relaxed);
 	}

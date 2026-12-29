@@ -13,19 +13,18 @@ namespace SceneRenderer::CameraCuts
 {
 	namespace
 	{
-		// The main camera, in the world scene graph at +0x128.
+		// In the world scene graph.
 		constexpr std::size_t kSceneGraphCamera = 0x128;
-		// A camera cut is a move past any locomotion (a sprinting horse is about 20 units a frame at 60 fps) or a turn past 30 degrees.
+		// Past any locomotion (a sprinting horse is about 20 units a frame at 60 fps), or a turn past 30 degrees.
 		constexpr float kCutDistance = 256.0f;
 		constexpr float kCutTurnCosine = 0.8660254f;
 
-		/** @brief The last camera of one thread's frames, as its eye and rotation rows. */
 		struct LastCamera
 		{
 			std::array<float, 12> camera{};
 			bool known = false;
 
-			/** @brief Takes the camera and returns whether it moved past kCutDistance or turned past kCutTurnCosine. */
+			/** @brief True for a cut. */
 			bool Take(const RE::NiPoint3& a_eye, const RE::NiMatrix3& a_rotation)
 			{
 				const auto& r = a_rotation.entry;

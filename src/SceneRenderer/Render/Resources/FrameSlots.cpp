@@ -1,4 +1,4 @@
-// The main pass's captured targets, the frame data's buffers, and the names of the frame constants buffer's parts.
+// The main pass's captured targets and the frame constants buffer's views.
 #include "Deferred.h"
 #include "EnginePorts/Tripwire/Tripwire.h"
 #include "RenderGraph/Fatal.h"
@@ -27,7 +27,7 @@ namespace SceneRenderer::Draws
 			logger::error("[DCLF] frame block views: no descriptor service");
 			return nullptr;
 		}
-		// One range, so a face's table is kFrameTableSlots consecutive slots a PushIndex range binds from its first.
+		// One range, since a PushIndex range binds a face's kFrameTableSlots from its first.
 		auto range = service->AllocateDescriptorSlotRange(rhi::DescriptorHeapType::CbvSrvUav, true, faces * kFrameTableSlots);
 		if (range.size() != faces * kFrameTableSlots) {
 			for (const auto& slot : range)
@@ -42,7 +42,7 @@ namespace SceneRenderer::Draws
 		views->slots = std::move(range);
 		views->owner = std::make_shared<std::pair<std::shared_ptr<org::Buffer>, std::shared_ptr<org::Buffer>>>(a_frameConstants, a_faceBlocks);
 		views->faces = faces;
-		// The views name the buffers' native resources, so the buffers never move.
+		// The views name native resources, so the buffers never move.
 		const auto constants = ::RenderGraph::Relocation::PinnedResource(*a_frameConstants).GetHandle();
 		const auto faceBlocks = a_faceBlocks ? ::RenderGraph::Relocation::PinnedResource(*a_faceBlocks).GetHandle() : constants;
 		bool made = true;
@@ -62,7 +62,7 @@ namespace SceneRenderer::Draws
 					made = false;
 				}
 			});
-		// Each face's record (ViewEpoch's push words name the same one).
+		// ViewEpoch's push words name the same record.
 		for (std::uint32_t f = 0; f < faces && made; ++f) {
 			const rhi::CbvDesc desc{ .byteOffset = std::uint64_t(kFrameSlotRecord) * kFrameSlotBytes + std::uint64_t(f) * sizeof(DrawBindings),
 				.byteSize = static_cast<std::uint32_t>(sizeof(DrawBindings)) };
@@ -98,7 +98,7 @@ namespace SceneRenderer::Draws
 		auto views = std::make_shared<FrameBlockViews>();
 		views->service = std::move(service);
 		views->owner = a_buffer;
-		// The views name the buffer's native resource, so the buffer never moves.
+		// The views name the native resource, so the buffer never moves.
 		const auto resource = ::RenderGraph::Relocation::PinnedResource(*a_buffer).GetHandle();
 		for (std::uint32_t b = 0; b < a_blocks.size(); ++b) {
 			const rhi::DescriptorSlot slot = views->service->AllocateDescriptorSlot(rhi::DescriptorHeapType::CbvSrvUav, true);
@@ -144,7 +144,6 @@ namespace SceneRenderer::Draws
 
 	namespace
 	{
-		/** @brief The texture behind a target's view. */
 		template <class View>
 		winrt::com_ptr<ID3D11Texture2D> TextureOf(View* a_view)
 		{
@@ -161,9 +160,9 @@ namespace SceneRenderer::Draws
 	{
 		RenderThreadBudget::Part budget(RenderThreadBudget::Bucket::Capture);
 		Capture capture;
-		// The targets come from CS's frame, never from what is bound.
+		// Never from what is bound.
 		if (RenderGraph::Engine::Native::WorldPass::InRenderWorld()) {
-			// The deferred pass's targets (Deferred::StartDeferred's set) and the main depth.
+			// Deferred::StartDeferred's set and the main depth.
 			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 			const auto& set = Deferred::kTargets;
 			for (std::uint32_t i = 0; i < set.size() && i < kColorTargets; ++i) {
@@ -173,19 +172,17 @@ namespace SceneRenderer::Draws
 			}
 			capture.depth = TextureOf(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].views[0]);
 		} else if (RenderGraph::Engine::Native::WorldPass::InRenderDepth()) {
-			// No colour target, and the main depth.
 			auto* renderer = CS_ENGINE_READ(Renderer, RecordTime, globals::game::renderer);
 			capture.depth = TextureOf(renderer->GetDepthStencilData().depthStencils[RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN].views[0]);
 		} else {
 			RenderGraph::Fatal("DCLF capture", "the targets were read outside the depth pass and the world pass");
 		}
-		// The frame camera's eyes: rows are stored relative to the camera b12 draws with, and the previous one is the camera this render side
-		// drew last, as the rows' previous transforms are.
+		// Rows are stored relative to the camera b12 draws with. The previous one is the camera this render side drew last.
 		const auto eyes = Snapshot::FrameCamera::EyesOf(Snapshot::FrameCamera::Main());
 		capture.eye = eyes.eye;
 		capture.previousEye = eyes.previous;
-		// The size comes from the revision the recordings name (PostRevisionInputs). The main pass draws inside the pre-resolve's first
-		// depth shift window, and the Z-prepass takes the main pass's range so both rasterise alike.
+		// The revision gives the size (PostRevisionInputs). The main pass draws inside the pre-resolve's first depth shift window, and the
+		// Z-prepass takes the same range so both rasterise alike.
 		const auto range = RenderGraph::Engine::Native::WorldPass::DepthRange(true);
 		capture.minDepth = range[0];
 		capture.maxDepth = range[1];

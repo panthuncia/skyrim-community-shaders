@@ -1,7 +1,6 @@
 #pragma once
 
-// Internals shared by the forward-only view batch build and the incremental scene lists. Used on the builder thread, and on a pool thread for a
-// compaction.
+// Shared by the forward-only view batch build and the incremental scene lists. Builder thread, or a pool thread for a compaction.
 
 #include "RenderGraph/BufferRefs.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
@@ -46,13 +45,13 @@ namespace SceneRenderer::Draws::detail
 		std::uint32_t ranges = 0;      // DrawInput::ranges
 		std::uint32_t decalGroup = 0;  // 1 to 3, decal list only
 	};
-	/** @brief A run of resident sequences, made the first time an input appears in a view class. */
+	/** @brief A run of resident sequences. */
 	struct Run
 	{
 		std::uint32_t first = kNoKey;
 		std::uint16_t count = 0;
 	};
-	/** @brief An input's runs, one per view class. */
+	/** @brief An input's runs per view class, made when it first appears in one. */
 	struct InputRuns
 	{
 		Run main, caster;
@@ -71,10 +70,7 @@ namespace SceneRenderer::Draws::detail
 		return scratch;
 	}
 
-	/**
-	 * @brief Recycled batch storage. Reusing blocks avoids a page fault on every page of a fresh block at its first fill.
-	 * Blocks can come back on any thread. Never destroyed.
-	 */
+	/** @brief Recycled batch storage, which avoids page faults on fresh blocks. Blocks can come back on any thread. Never destroyed. */
 	class StoragePool
 	{
 	public:
@@ -128,9 +124,9 @@ namespace SceneRenderer::Draws::detail
 		std::vector<DrawSequence>& sequences;
 		std::vector<Direct::DrawArgs>& args;
 		const GeometryDrawsOut& geometries;
-		// Index of the first sequence, after those already in SceneLists' persistent store.
+		// Index of the first sequence, after those in SceneLists' persistent store.
 		std::uint32_t base = 0;
-		// When set, every geometry slot a walk reads is appended, for SceneLists' reverse map.
+		// When set, takes every geometry slot a walk reads, for SceneLists' reverse map.
 		std::vector<std::uint32_t>* walked = nullptr;
 
 		const GeometryDraw* At(std::uint32_t a_index) const
@@ -140,12 +136,11 @@ namespace SceneRenderer::Draws::detail
 				return geometries.slots.At(a_index);
 			return a_index - slots < geometries.streamRows.size() ? &geometries.streamRows[a_index - slots] : nullptr;
 		}
-		/** @brief Emit one plain pulled draw's sequence. The pool's first index is left out because the recorder adds it. */
+		/** @brief One plain pulled draw's sequence. The recorder adds the pool's first index. */
 		void Emit(const DrawSequence& a_rows, std::uint32_t a_slot, const GeometryDraw& a_geometry, const GeometryDraw* a_stream)
 		{
 			Emit(a_rows, a_slot, a_geometry, a_stream, 0, a_geometry.indexCount);
 		}
-		/** @brief Emit the draw of the geometry's indices from a_begin to a_end. */
 		void Emit(const DrawSequence& a_rows, std::uint32_t a_slot, const GeometryDraw& a_geometry, const GeometryDraw* a_stream, std::uint32_t a_begin, std::uint32_t a_end)
 		{
 			DrawSequence s = a_rows;
@@ -170,10 +165,7 @@ namespace SceneRenderer::Draws::detail
 			args.push_back({ s.indexCount, s.firstIndex, a_slot,
 				RowsOf(static_cast<std::uint32_t>(s.pipelineRowAddress / kPipelineRowBytes), static_cast<std::uint32_t>(s.materialRowAddress / kMaterialRowBytes)) });
 		}
-		/**
-		 * @brief Emit a sequence for each of the input's drawn ranges. A LOD skin gets kLodSequences, which the cull picks from. Must
-		 * walk the same way as BuildDrawsCS.
-		 */
+		/** @brief A sequence for each of the input's drawn ranges, or kLodSequences for a LOD skin. Must walk the same way as BuildDrawsCS. */
 		Run EmitRanges(const DrawSequence& a_rows, const DrawInput& a_input)
 		{
 			Run run{ base + static_cast<std::uint32_t>(sequences.size()), 0 };
@@ -204,8 +196,8 @@ namespace SceneRenderer::Draws::detail
 	};
 
 	/**
-	 * @brief Row addresses for a set's sequences. They are offsets into the payload's row parts, and the bases are pushed per list.
-	 * The derived blocks are offsets too, which is fine because only the GPU path reads them.
+	 * @brief Row addresses for a set's sequences: offsets into the payload's row parts, whose bases are pushed per list. The derived blocks
+	 * are offsets too, which only the GPU path reads.
 	 */
 	struct RowBases
 	{
@@ -227,7 +219,7 @@ namespace SceneRenderer::Draws::detail
 			           RenderGraph::MakeBufferRef(org::host::Device(*host), version->lease->buffer->GetAPIResource().GetHandle(), 0, std::source_location::current()) :
 			           RenderGraph::BufferRef{};
 		}
-		/** @brief A main input's rows. The draw later resolves an animated row to the frame's copy. */
+		/** @brief A main input's rows. The draw resolves an animated row to the frame's copy. */
 		DrawSequence Main(const DrawInput& a_input) const
 		{
 			DrawSequence s{};
@@ -251,7 +243,7 @@ namespace SceneRenderer::Draws::detail
 		}
 	};
 
-	/** @brief Fill a set's animated material rows from the main payload's row headers. */
+	/** @brief Fills a set's animated material rows from the main payload's row headers. */
 	inline void FillAnimatedRows(Direct::ViewBatchSet& a_set, const ViewBatchInputs& a_in)
 	{
 		a_set.animatedRowOf.clear();
@@ -264,10 +256,8 @@ namespace SceneRenderer::Draws::detail
 				a_set.animatedRowOf[m] = reinterpret_cast<const MaterialRowHeader*>(row->bytes.data() + kMaterialRowHeader)->animatedRow;
 	}
 
-	/** @brief The geometry draws the payload was built with. */
 	inline const GeometryDrawsOut& GeometriesOf(const ViewBatchInputs& a_in) { return a_in.main ? a_in.main->body->geometryDraws : a_in.shadow->geometries; }
 
-	/** @brief The row bases of a_in's payload. */
 	inline RowBases RowBasesOf(const ViewBatchInputs& a_in)
 	{
 		RowBases rows;
@@ -281,7 +271,7 @@ namespace SceneRenderer::Draws::detail
 		return rows;
 	}
 
-	/** @brief A new set of a_in, a_lanes a batch, with what holds for every list: the row bases, the index contents and the animated rows. */
+	/** @brief A new set of a_in, with what holds for every list. */
 	inline std::shared_ptr<Direct::ViewBatchSet> NewSet(const ViewBatchInputs& a_in, const RowBases& a_rows, std::uint32_t a_lanes)
 	{
 		auto set = std::make_shared<Direct::ViewBatchSet>();
@@ -300,10 +290,9 @@ namespace SceneRenderer::Draws::detail
 		return set;
 	}
 
-	/** @brief The kept inputs of a payload, the main one's or the shadow one's. */
+	/** @brief The main payload's kept inputs, or the shadow one's. */
 	inline const KeptView<DrawInput>& RegionOf(const ViewBatchInputs& a_in) { return a_in.main ? a_in.main->resident : a_in.shadow->regionInputs; }
 
-	/** @brief The lane flags an input's object flags carry. */
 	inline std::uint32_t LaneFlagsOf(const DrawInput& a_input)
 	{
 		const std::uint32_t f = a_input.flags;
@@ -321,7 +310,7 @@ namespace SceneRenderer::Draws::detail
 		return out;
 	}
 
-	/** @brief Visit every input of the scene list in order, the resident region first and then the frame inputs. */
+	/** @brief Visits the scene list in order, the resident region first. */
 	template <class F>
 	void ForEachInput(const ViewBatchInputs& a_in, F&& a_visit)
 	{
@@ -350,7 +339,7 @@ namespace SceneRenderer::Draws::detail
 		{
 			if (a_in.catalog)
 				zGroups = ZGroupsOf(*a_in.catalog);
-			// The view sets the CPU pipeline draws, by their own bits. A query set has none and is refused the CPU pipeline.
+			// A query set has no bits of its own and is refused the CPU pipeline.
 			for (std::uint32_t v = 0; v < Api::kMaxViewSets; ++v)
 				if (const auto set = Api::ViewSetAt(v); Extensions::ViewInCpuPipeline(set)) {
 					setBits[v] = Extensions::ViewEntryOf(set).viewBit;
@@ -358,7 +347,7 @@ namespace SceneRenderer::Draws::detail
 				}
 			for (std::uint32_t v = 0; v < kOcclusionViews; ++v) {
 				const std::uint32_t bit = Extensions::OcclusionMapOf(v).viewBit;
-				// The bit values come from Features/OcclusionMaps and must match GpuLayouts.h.
+				// Must match GpuLayouts.h.
 				occlusionBits[v] = bit;
 				occlusionView[v] = bit == (1u << 5) ? ViewType::SkyOccluder : bit == (1u << 6) ? ViewType::PrecipOccluder :
 				                                                                                 ViewType::kCount;
@@ -371,12 +360,8 @@ namespace SceneRenderer::Draws::detail
 			lanes = &a_lanes;
 			sinkTarget = &a_sink;
 		}
-		/** @brief The Z groups the main list is ordered by. */
 		const std::vector<std::uint32_t>& ZGroups() const { return zGroups; }
-		/**
-		 * @brief A forward-only set's main list holds only the focus marks' candidates (Direct's focus mark views): the members of each
-		 * root with a skinned main member. Call before Add.
-		 */
+		/** @brief Limits a forward-only set's main list to the members of each root with a skinned main member. Call before Add. */
 		void FindActorRoots(const ViewBatchInputs& a_in)
 		{
 			actorRoots.clear();
@@ -391,7 +376,7 @@ namespace SceneRenderer::Draws::detail
 			});
 		}
 
-		/** @brief Add a_input's lanes and return its runs. With a_reuse, its sequences already exist and none are emitted. */
+		/** @brief Returns a_input's runs. With a_reuse, its sequences already exist and none are emitted. */
 		InputRuns Add(const DrawInput& a_input, const InputRuns* a_reuse = nullptr)
 		{
 			InputRuns out = a_reuse ? *a_reuse : InputRuns{};
@@ -409,7 +394,7 @@ namespace SceneRenderer::Draws::detail
 				return mainRun;
 			};
 			if (forwardOnly) {
-				// The focus marks' candidates: the main lanes of every root with a skinned member, an actor's.
+				// For the focus marks: the main lanes of every root with a skinned member, an actor's.
 				if (drawable && !decalGroup && !forward && (mask & kViewMain) && a_input.fadeRoot < actorRoots.size() && actorRoots[a_input.fadeRoot])
 					AddMain(ViewType::Main, a_input, mainRuns(), ZGroupOf(a_input.pipelineIndex), a_input.pipelineIndex);
 				if (drawable && forward && (mask & kViewForward) && !(mask & kViewRefraction))
@@ -436,7 +421,6 @@ namespace SceneRenderer::Draws::detail
 			for (std::uint32_t v = 0; v < Api::kMaxViewSets; ++v)
 				if (drawable && (mask & setBits[v]))
 					AddMain(Direct::ViewTypeOfSet(Api::ViewSetAt(v)), a_input, mainRuns(), 0, a_input.pipelineIndex);
-			// A deferred range's member (water): its key's main set, whose range pipelines the water sites bind.
 			if (drawable && (mask & kViewWater))
 				AddMain(ViewType::Water, a_input, mainRuns(), 0, a_input.pipelineIndex);
 			const std::uint32_t caster = a_input.view.shadowKey;
@@ -497,7 +481,7 @@ namespace SceneRenderer::Draws::detail
 			}
 			return lane;
 		}
-		// A cull-only candidate has no sequences and sorts after every drawn lane.
+		// Cull-only: no sequences, sorted after every drawn lane.
 		void AddCullOnly(const DrawInput& a_input)
 		{
 			auto& lane = Push(ViewType::Main, a_input, Run{});
@@ -505,7 +489,7 @@ namespace SceneRenderer::Draws::detail
 			lane.flags |= Direct::kLaneCullOnly;
 			lane.bucketKey = kNoKey;
 		}
-		// Shadow lanes bucket by key slot. The view's map row picks the pipeline for its mode and state.
+		// The view's map row picks the pipeline for its mode and state.
 		void AddShadow(ViewType a_view, const DrawInput& a_input, const Run& a_run, std::uint32_t a_key)
 		{
 			auto& lane = Push(a_view, a_input, a_run);
@@ -531,7 +515,6 @@ namespace SceneRenderer::Draws::detail
 	constexpr std::size_t kLaneHalves = 1;  // sequenceCount
 	constexpr std::size_t kLaneBytes = kLaneWords * 4 + kLaneHalves * 2;
 
-	/** @brief Lay out a_batch's columns at a_base. */
 	inline void LayOut(Direct::ViewBatch& a_batch, std::byte* a_base, std::uint32_t a_lanes)
 	{
 		auto words = reinterpret_cast<std::uint32_t*>(a_base);
@@ -562,7 +545,7 @@ namespace SceneRenderer::Draws::detail
 		a_batch.sequenceCount = halves;
 	}
 
-	/** @brief The snapshot sphere of a_object, if known. It is known only for a non-moving object whose row matches its geometry. */
+	/** @brief Known only for a non-moving object whose row matches its geometry. */
 	inline bool SnapshotSphere(const SceneTables& a_tables, const Direct::SnapshotSpheres* a_spheres, std::uint32_t a_object, std::array<float, 4>& a_out)
 	{
 		if (!a_spheres || a_object >= a_spheres->sphere.size() || a_object >= a_tables.objectGeometry.size())
@@ -574,7 +557,7 @@ namespace SceneRenderer::Draws::detail
 		return true;
 	}
 
-	/** @brief Lay out a_lanes into a_list's batches, and record the movers. Without a_spheres every lane is a mover. */
+	/** @brief Lays out a_lanes into a_list's batches, and records the movers. Without a_spheres every lane is a mover. */
 	inline void LayOutLanes(const std::vector<Lane>& a_lanes, std::uint32_t a_view, std::uint32_t a_laneCount, std::byte* a_storage, std::uint32_t a_first,
 		std::vector<Direct::ViewBatch>& a_list, const SceneTables& a_tables, const Direct::SnapshotSpheres* a_spheres, std::vector<Direct::LaneRef>& a_movers)
 	{
@@ -615,7 +598,7 @@ namespace SceneRenderer::Draws::detail
 		}
 	}
 
-	/** @brief Sort a list's lanes and give them dense buckets. With a_extend, new keys are appended after a base's buckets. */
+	/** @brief Sorts a list's lanes and gives them dense buckets. With a_extend, new keys are appended after a base's buckets. */
 	inline void SortList(std::vector<Lane>& a_lanes, Direct::ViewBuckets& a_buckets, ankerl::unordered_dense::map<std::uint32_t, std::uint32_t>& a_bucketOf,
 		bool a_extend = false)
 	{
@@ -624,7 +607,7 @@ namespace SceneRenderer::Draws::detail
 			                                                                                      a.object < b.object; });
 		if (!a_extend)
 			a_bucketOf.clear();
-		// Lanes of one bucket key are mostly adjacent after the sort, so cache the last key's bucket.
+		// Lanes of one bucket key are mostly adjacent after the sort.
 		std::uint32_t lastKey = kNoKey, lastBucket = 0;
 		for (auto& lane : a_lanes) {
 			if (lane.bucketKey == kNoKey) {
@@ -644,10 +627,7 @@ namespace SceneRenderer::Draws::detail
 		}
 	}
 
-	/**
-	 * @brief A set's sequence upload. It writes [first, total) on top of previous, or the whole buffer when previous is null.
-	 * changedSince reports other ranges a backing needs, or null for none.
-	 */
+	/** @brief Writes [first, total) on top of previous, or the whole buffer when it is null. changedSince reports other ranges a backing needs. */
 	struct SequencesUpload
 	{
 		std::shared_ptr<const org::services::PublishedBufferVersion> previous;
@@ -658,22 +638,22 @@ namespace SceneRenderer::Draws::detail
 	};
 
 	/**
-	 * @brief Incremental scene lists. Each set is a shared sorted base, minus tombstoned lanes, plus a delta and a volatile part
-	 * rebuilt every set. A compaction rebuilds the base when the delta or dead lanes grow. See dclf-architecture.md. Builder thread only.
+	 * @brief Each set is a shared sorted base, minus tombstoned lanes, plus a delta and a volatile part rebuilt every set. The base is
+	 * rebuilt when the delta or dead lanes grow. See dclf-architecture.md. Builder thread only.
 	 */
 	class SceneLists
 	{
 	public:
 		SceneLists();
 		~SceneLists();
-		/** @brief Make a_in's set from the last set and the deltas, or by compaction. */
+		/** @brief From the last set and the deltas, or by compaction. */
 		std::shared_ptr<Direct::ViewBatchSet> Make(const ViewBatchInputs& a_in, const std::shared_ptr<const Direct::SnapshotSpheres>& a_spheres, std::uint64_t a_write,
 			SequencesUpload& a_upload);
-		/** @brief Set a_write's version is GPU ready. A null version means it failed and the next set compacts. */
+		/** @brief a_write's version is GPU ready. Null means it failed and the next set compacts. */
 		void Posted(std::uint64_t a_write, std::shared_ptr<const org::services::PublishedBufferVersion> a_version);
-		/** @brief Forget everything, so the next set compacts. */
+		/** @brief The next set compacts. */
 		void Reset();
-		/** @brief The report line, or empty. Resets the counters. */
+		/** @brief Empty when there is nothing to report. Resets the counters. */
 		std::string TakeReport();
 
 		struct State;

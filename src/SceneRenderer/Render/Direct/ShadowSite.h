@@ -1,7 +1,7 @@
 #pragma once
 
-// The CPU-driven pipeline's shadow site. It draws the shadow views and occlusion maps at shadow-maps.after from the shadow
-// epoch's commit. Each latched view is culled on DCLF's pool and drawn into its map's slice with direct draws.
+// The CPU-driven pipeline's shadow site, at shadow-maps.after. Each view is culled on DCLF's pool and drawn into its map's slice with
+// direct draws.
 
 #include "SceneRenderer/Render/Direct/Direct.h"
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
@@ -26,7 +26,7 @@ namespace SceneRenderer::Draws
 
 namespace SceneRenderer::Direct
 {
-	/** @brief One view the shadow commit latched: its list, slot, view in the shape and latch. */
+	/** @brief One view the shadow commit latched. */
 	struct ShadowSiteView
 	{
 		ViewType type = ViewType::Sun;
@@ -36,10 +36,9 @@ namespace SceneRenderer::Direct
 		const Draws::PendingView* pending = nullptr;  // the commit's, null for an occlusion map
 	};
 
-	/** @brief The shadow commit's inputs to its site. */
 	struct ShadowCommitInputs
 	{
-		std::shared_ptr<const Draws::ShadowFrame> shape;  // the shadow shape the commit wrote against
+		std::shared_ptr<const Draws::ShadowFrame> shape;  // the commit wrote against it
 		std::shared_ptr<Draws::ShadowResources> resources;
 		const org::services::NamedVersions* adopted = nullptr;  // held by the execution's owner
 		std::span<const ShadowSiteView> views;
@@ -47,10 +46,7 @@ namespace SceneRenderer::Direct
 		const KeptView<Draws::ShadowMaterialRow>* materialRows = nullptr;
 	};
 
-	/**
-	 * @brief Render thread, inside the shadow epoch's commit: opens the shadow site with a view per latched map the shadow
-	 * resources import. The views are culled once the frame's cull frame is in.
-	 */
+	/** @brief Render thread, inside the shadow epoch's commit. The views are culled once the frame's cull frame is in. */
 	void ShadowCommitted(const ShadowCommitInputs& a_inputs);
 
 }

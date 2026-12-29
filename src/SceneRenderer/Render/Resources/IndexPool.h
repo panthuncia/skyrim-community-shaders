@@ -2,7 +2,6 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// The index pool holds every geometry slot's indices in one buffer, which every plain indexed draw binds.
 
 #include "SceneRenderer/Render/Payload/Versioned.h"
 #include "SceneRenderer/Render/Resources/Helpers.h"
@@ -21,19 +20,17 @@
 
 namespace SceneRenderer::Draws
 {
-	/** @brief Every geometry slot's indices in one buffer, so plain indexed draws bind one index buffer and keep vertex reuse.
-	 * Ranges are per slot and never shared, since freed buffer addresses are reused at once. Render thread. */
+	/** @brief Every geometry slot's indices in one buffer, so plain indexed draws bind one index buffer and keep vertex reuse. Render thread. */
 	struct IndexPool : IndexRanges
 	{
 		Versioned indices;  // 16-bit
 		Versioned firsts;   // per geometry slot, kNoRange without one
 		Versioned copies;   // this commit's copies
-		// The versions the last update filled. A new indices version is laid out again and every range recopied.
+		// A new indices version is laid out again and every range recopied.
 		org::services::FilledVersion indicesFilled, firstsFilled;
-		// The serial of an indices version found fragmented despite its slack. The producer then requires a newer version.
-		// A serial alone, so relaxed order is enough.
+		// The serial of an indices version found fragmented despite its slack. The producer then requires a newer one.
 		std::atomic<std::uint64_t> fragmentedAt{ 0 };
-		// The revision producer's bound, every slot's index count kept from the log.
+		// The revision producer's: every slot's index count, kept from the log.
 		struct Bound
 		{
 			LogCursor cursor;
@@ -45,6 +42,6 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<const ComputeProgram> program;
 		rhi::CommandSignaturePtr dispatchSignature;
 		LogCursor cursor;
-		std::uint64_t firstsSerial = 0;  // a new value whenever slotFirst, which firsts holds, or a range's contents may have changed
+		std::uint64_t firstsSerial = 0;  // new whenever slotFirst or a range's contents may have changed
 	};
 }

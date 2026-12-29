@@ -1,4 +1,4 @@
-// The visibility events once both phases' verdicts are final. The owned roots' write-back reads them.
+// The visibility events, for the owned roots' write-back.
 
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/PassesInternal.h"
@@ -20,7 +20,7 @@ namespace SceneRenderer::Draws
 		std::uint32_t groups = 0;
 	};
 
-	/** @brief The main camera's visibility as change events at the depth segment's end, from the roots' InView and the frustum stamps. */
+	/** @brief At the depth segment's end, once both phases' verdicts are final, from the roots' InView and the frustum stamps. */
 	class VisibilityEventsPass final : public org::TypedRenderGraphPass<VisibilityEventsPass, VisibilityEventsPrepared, VisibilityEventsBindings>
 	{
 	public:
@@ -32,7 +32,6 @@ namespace SceneRenderer::Draws
 			a_builder.PreferQueue(org::QueueKind::Graphics);
 			const auto& scene = *resources->scene;
 			VisibilityEventsBindings bindings{};
-			// The root rows, this frame's stepped states and the frame row. The pass is added only with the rows.
 			bindings.roots = a_builder.ShaderResource(*Extensions::CullBindingBuffer(Api::CullBindingSlot::RootRows, scene)).View();
 			bindings.states = a_builder.ShaderResource(*Extensions::CullBindingBuffer(Api::CullBindingSlot::RootStepStates, scene)).View();
 			bindings.frame = a_builder.ShaderResource(*Extensions::SelectCullBinding(Api::CullBindingSlot::RootFrame, scene).buffer).View();
@@ -43,7 +42,7 @@ namespace SceneRenderer::Draws
 			return bindings;
 		}
 
-		// Frame, counts and camera are in the uploaded fade frame row.
+		// The rest is in the uploaded fade frame row.
 		void Revision(std::vector<std::uint64_t>& a_out) const { a_out.push_back(FadeTrack::Enabled()); }
 
 		VisibilityEventsPrepared Prepare(const VisibilityEventsBindings&, const org::PassPrepareContext& a_preparation) const
@@ -51,13 +50,13 @@ namespace SceneRenderer::Draws
 			VisibilityEventsPrepared prepared{};
 			const auto& scene = *resources->scene;
 			const auto events = static_cast<std::uint32_t>(NamedUnitsOf(a_preparation, scene.visibilityEvents));
-			// Only with a staging set that holds the whole list, so the copy misses nothing.
+			// The staging set must hold the whole list.
 			if (!scene.visibilityEventsProgram || !scene.visibilityReadback || !events || !scene.visibilityReadback->list->SetFor(events))
 				return prepared;
 			prepared.program = scene.visibilityEventsProgram;
 			auto& constants = prepared.constants;
 			constants.eventCapacity = events;
-			// Every root slot, then every object slot while the segment builds, since without depth phase 1 no stamp is this frame's.
+			// Object slots only while the segment builds, since without depth phase 1 no stamp is this frame's.
 			constants.rootSlots = static_cast<std::uint32_t>(std::min({ NamedUnitsOf(a_preparation, Extensions::CullBindingBuffer(Api::CullBindingSlot::RootRows, scene)),
 				NamedUnitsOf(a_preparation, Extensions::CullBindingBuffer(Api::CullBindingSlot::RootStepStates, scene)), NamedUnitsOf(a_preparation, scene.visibilityRootReported) }));
 			constants.objectSlots = BuildsDraws(a_preparation, *resources, RenderGraphRuntime::Segment::ZPrepass) ?

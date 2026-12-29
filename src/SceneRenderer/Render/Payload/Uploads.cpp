@@ -1,5 +1,4 @@
-// The main epochs' commit on the render thread. It writes the frame's values into the selected revision's shape
-// and uploads the depth commit's scene streams.
+// The main epochs' commit on the render thread.
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/Commits.h"
 #include "SceneRenderer/Extensions/LightVolumes.h"
@@ -42,8 +41,8 @@ namespace SceneRenderer
 	namespace
 	{
 		/**
-		 * @brief Logs once per register when a colour commit reads a published graph texture's export through a D3D11 view.
-		 * Such an import is not ordered after the producer's graph writes, so the producer should list its id in graphResources.
+		 * @brief Logs once per register a published graph texture that a colour commit reads through a D3D11 view. Nothing orders such an import
+		 * after the producer's graph writes, so the producer should list its id in graphResources.
 		 */
 		void NoteExportRead(std::uint32_t a_register, ID3D11ShaderResourceView* a_view)
 		{
@@ -73,7 +72,7 @@ namespace SceneRenderer
 			return where;
 		}
 
-		// The upload classes' bytes, counted by destination under the stats switch.
+		// Counted by destination under the stats switch.
 		class FrameDataSink final : public org::services::IUploadBytesSink
 		{
 		public:
@@ -105,7 +104,6 @@ namespace SceneRenderer
 		auto views = std::make_shared<StreamViews>();
 		views->tables = std::move(a_hold);
 		views->generation = a_generation;
-		// The three stores are independent, so they run as pool tasks.
 		const auto store = [&](std::size_t a_store) {
 			switch (a_store) {
 			case 0:
@@ -129,12 +127,12 @@ namespace SceneRenderer
 
 	namespace
 	{
-		// Latch regions already holding the snapshot's bucket tables and the revision's class tables. Render thread.
+		// Render thread. Regions holding the snapshot's bucket tables and the revision's class tables.
 		Draws::LatchRegionsHeld mainBucketRegions;
 		Draws::LatchRegionsHeld mainClassRegions;
 	}
 
-	// CommitMainPayload's locals, shared by its stages.
+	// What CommitMainPayload's stages share.
 	struct Draws::MainCommit
 	{
 		const Capture& capture;
@@ -159,9 +157,7 @@ namespace SceneRenderer
 
 	namespace
 	{
-		/**
-		 * @brief Depth segment: hands phase 1 the camera that drew the pyramid, and keeps this frame's camera for the next. Without a build this frame the next frame has no camera to use.
-		 */
+		/** @brief Hands phase 1 the camera that drew the pyramid. A frame without a build leaves the next one no camera. */
 		void LatchPreviousCamera(const Draws::MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch)
 		{
 			auto* pyramid = a_commit.resources ? a_commit.resources->hzbPyramid.get() : nullptr;
@@ -181,14 +177,13 @@ namespace SceneRenderer
 			history.valid = (a_latch.cullFlags & 0xFu) >= 2;
 		}
 
-		/** @brief A draw input defect: fatal in development builds. Release counts it, logs the first and draws on. */
+		/** @brief Fatal in development builds. Release counts a defect, logs the first and draws on. */
 		void NoteDrawInputs(std::string_view a_what)
 		{
 			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::DrawInputs, ::RenderGraph::Frame::SegmentId::Count, a_what);
 		}
 
-		// Unresolved frame textures read zero, like an unbound view. They are counted because the build could not skip their draws.
-		// a_held: each register's view and its import, as ResolveFrameTextures left them.
+		// Unresolved frame textures read zero, like an unbound view. a_held: each register's view and its import (ResolveFrameTextures).
 		void CountMissingFrameTextures(const MainCommit& a_commit, const std::array<std::uint32_t, kTextureRegisters>& a_frameTextures, const auto& a_held)
 		{
 			std::uint32_t frameTexturesMissing = 0;
@@ -198,7 +193,7 @@ namespace SceneRenderer
 					continue;
 				++frameTexturesMissing;
 				missingRegisters[t / 64] |= 1ull << (t % 64);
-				// Described once per register. Later ones only count.
+				// Described once per register.
 				static std::array<bool, kTextureRegisters> s_described{};
 				NoteDrawInputs(std::exchange(s_described[t], true) ? fmt::format("frame texture t{} is read but not resolved", t) :
 																	 fmt::format("frame texture t{} is read but not resolved: {}", t, Extensions::DescribeView(a_held[t].view)));
@@ -207,7 +202,7 @@ namespace SceneRenderer
 			a_commit.stats.frameTexturesMissingRegisters = missingRegisters;
 		}
 
-		// The frame record holds every register a draw's rows do not give.
+		// Every register a draw's rows do not give.
 		void WriteFrameRecord(const MainCommit& a_commit, const org::RunRef& a_run, const std::array<std::uint32_t, kTextureRegisters>& a_frameTextures)
 		{
 			const auto& in = a_commit.in;
@@ -224,7 +219,7 @@ namespace SceneRenderer
 			const auto& resources = a_commit.resources;
 			auto& latched = a_commit.latched;
 			auto& uploads = a_commit.uploads;
-			// The zeroed light block is what every draw's b3 reads.
+			// Every draw's b3.
 			for (std::uint32_t slot = 0; slot < kConstantBufferRegisters; ++slot) {
 				if (!a_blocks.vs[slot].empty())
 					latched(resources->frameConstants, a_blocks.vs[slot].data(), a_blocks.vs[slot].size(), FrameSlotOffset(false, slot));
@@ -265,7 +260,7 @@ namespace SceneRenderer
 			stats.rowTableConflicts += payload.rowTableConflicts;
 			if (!a_commit.depthOnly)
 				stats.decalsDrawn = payload.body->decalsDrawn;
-			// The snapshot builder's payload uploads are counted separately in PayloadVersions.
+			// PayloadVersions counts the snapshot builder's own uploads.
 			stats.uploadBytes = (payload.materialRowsWritten * sizeof(MaterialRow)) + (payload.pipelineRowsWritten * sizeof(PipelineRow)) +
 			                    payload.body->inputList.size() * sizeof(DrawInput);
 			stats.records = static_cast<std::uint32_t>(payload.body->materialRows.Count());
@@ -284,17 +279,17 @@ namespace SceneRenderer
 			const bool depthOnly = a_commit.depthOnly;
 			const std::uint32_t drawCount = payload.body->residentDraws;
 			const auto decalCount = depthOnly ? std::array<std::uint32_t, kDecalGroups>{} : payload.body->decalCount;
-			// The depth segment covers more inputs than drawCount because of cull-only candidates.
+			// Cull-only candidates included.
 			a_cull.inputCount = static_cast<std::uint32_t>(payload.body->inputList.size() + (payload.resident.Count()));
-			// The revision sized the sequences for the scene's draw bound, so a count past it is a bug in that bound.
+			// The revision sized the sequences for the scene's draw bound.
 			if (drawCount > shape.sequenceDraws)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} draws past the sequence buffer's {} (the scene's draw bound missed them)", drawCount, shape.sequenceDraws));
 			for (std::uint32_t group = 0; group < kDecalGroups; ++group)
 				if (decalCount[group] > shape.sequenceDecals)
 					::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} decals past the sequence buffer's {} per group", decalCount[group], shape.sequenceDecals));
-			// The culling must use the draws' ViewProj: the frame camera's, unjittered.
+			// The culling must use the draws' ViewProj, unjittered.
 			std::memcpy(a_cull.viewProj.data(), &Snapshot::FrameCamera::Main().data.CameraViewProjUnjittered, sizeof(float) * 16);
-			// Both epochs must rasterise identically for the colour EQUAL test, so their viewport and ViewProj are logged.
+			// Colour's EQUAL test needs both epochs to rasterise identically, so their viewport and ViewProj are logged.
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::MainCullingSetup{ shape, a_commit.capture, depthOnly, a_commit.frameNumber, a_commit.tables.liveObjects, a_cull.viewProj });
 			a_commit.stats.drawn = drawCount;
 			++a_commit.stats.commitEpochs;
@@ -308,11 +303,10 @@ namespace SceneRenderer
 			const std::uint32_t frameNumber = a_commit.frameNumber;
 			a_latch.placementsIndex = FrameValues::Get().PlacementsIndex();
 			a_latch.fadeSeedsIndex = CullBindingIndex(Api::CullBindingSlot::RootSeeds, *resources->scene, frameNumber, a_commit.adopted);
-			// The commit hooks have already published this frame's portal programs.
+			// The commit hooks have published this frame's portal programs.
 			a_latch.portalProgramsIndex = depthOnly ? CullBindingIndex(Api::CullBindingSlot::Programs, *resources->scene, frameNumber, a_commit.adopted) : 0u;
-			// FadeStateCS reads the root bounds from the depth latch.
 			a_latch.fadeRootBoundsIndex = depthOnly ? CullBindingIndex(Api::CullBindingSlot::RootBounds, *resources->scene, frameNumber, a_commit.adopted) : 0u;
-			// Portal-strict lights gate their receivers. Index 0 gates nothing.
+			// Index 0 gates nothing.
 			if (!depthOnly) {
 				a_latch.lightContextsIndex = CullBindingIndex(Api::CullBindingSlot::LightContexts, *resources->scene, frameNumber, a_commit.adopted);
 				a_latch.strictGatesIndex = CullBindingIndex(Api::CullBindingSlot::StrictGates, *resources->scene, frameNumber, a_commit.adopted);
@@ -324,15 +318,14 @@ namespace SceneRenderer
 			a_latch.dispatch[2] = 1;
 			a_latch.drawCount = a_cull.inputCount;
 			a_latch.cullFlags = std::to_underlying(shape.cullMode);
-			// The depth segment culls every candidate. The colour segment draws the members and writes every decal slot.
+			// Depth culls every candidate. Colour draws the members and writes every decal slot.
 			a_latch.viewBits = depthOnly ? kDepthViewBits : kColourViewBits;
-			// The depth segment publishes and the colour segment reads within one frame.
-			a_latch.visibilityStamp = frameNumber & kFrustumStampMask;  // 28 bits: BuildDrawsCS keeps flags below it
-			// Depth phase 1 stamps the main camera, and "in view last frame" is the last render that stamped.
+			a_latch.visibilityStamp = frameNumber & kFrustumStampMask;  // BuildDrawsCS keeps flags in the top bits
+			// "In view last frame" is the last render that stamped.
 			if (depthOnly)
 				a_latch.previousVisibilityStamp = Direct::MainStampBefore(frameNumber);
 			if (resources->hzb && shape.width && shape.height) {
-				// Mip 0 covers twice its size in source pixels. Image UVs scale by the rendered share to reach the HZB.
+				// Mip 0 covers twice its size in source pixels, so image UVs scale by the rendered share.
 				const auto scale = [](std::uint32_t a_rendered, std::uint32_t a_covered) {
 					const double ratio = a_covered ? std::min(1.0, double(a_rendered) / double(a_covered)) : 0.0;
 					return static_cast<std::uint32_t>(std::lround(ratio * 65535.0)) & 0xFFFFu;
@@ -340,34 +333,34 @@ namespace SceneRenderer
 				a_latch.hzbUvScalePacked = scale(shape.width, resources->hzbWidth * 2) | (scale(shape.height, resources->hzbHeight * 2) << 16);
 			}
 			LatchCullCamera(a_latch, a_cull.viewProj, a_commit.capture.eye);
-			// Set parity projects absolute bounds, so it keeps the folded form.
+			// For set parity, which projects absolute bounds.
 			float foldedViewProj[16];
 			FoldEyeIntoViewProj(a_cull.viewProj, a_commit.capture.eye, foldedViewProj);
 			std::copy(std::begin(foldedViewProj), std::end(foldedViewProj), a_commit.payload.cullViewProj.begin());
 			a_commit.payload.culled = a_latch.cullFlags != 0;
 			LatchMapHide(a_latch);
 			if (depthOnly) {
-				// Captured at frame start by Features/Fades.
+				// Captured at frame start (Features/Fades).
 				Extensions::RootStatesLatchGlobals(a_latch.fadeEye, a_latch.treeHeight);
-				// The near twin test for terrain twin buckets. Without a test the latch stays zero.
+				// For terrain twin buckets. Zero without a test.
 				if (const auto nearTest = Extensions::NearTwin().nearTest)
 					nearTest(a_latch.terrainNear);
 				DCLF::Diagnostics::Notify(DCLF::Diagnostics::CullLatchWritten{ a_latch, true });
 			}
-			// Both segments read LOD skin levels from the same fade states.
+			// Both segments read LOD skin levels from them.
 			a_latch.fadeStatesIndex = CullBindingIndex(Api::CullBindingSlot::RootStates, *resources->scene, frameNumber, a_commit.adopted);
 		}
 	}
 
-	// The colour pass's cascades and local shadow volumes, clamped to the latch size the producer reserved.
+	// Clamped to the latch size the producer reserved.
 	void IndirectDraws::Impl::CommitShadowInputs(bool a_depthOnly, const PassFrame& a_shape, std::uint32_t a_revisionEpoch)
 	{
 		if (!a_depthOnly) {
-			// The colour pass's sun test needs the cascades every frame, whether or not the entry exclusion ran.
+			// Needed every frame, whether or not the entry exclusion ran.
 			sunCascades.clear();
 			Api::SunCascadeSink cascadeSink(sunCascades);
 			Extensions::SampleSunCascades(cascadeSink);
-			// Frames with no cascades draw sun-lit passes unshadowed. That is only right in interiors (the adopted snapshot's cell).
+			// Without cascades sun-lit passes draw unshadowed, which is only right in interiors.
 			const auto& snapshot = Snapshot::Current();
 			sunTestEmpty += sunCascades.empty() && !(snapshot && snapshot->interior) ? 1 : 0;
 			const std::uint32_t sunTestFrames = sunTestWindow.count + 1;
@@ -384,19 +377,17 @@ namespace SceneRenderer
 		}
 	}
 
-	// Resolves the frame's textures from t16 up into the frame record.
+	// From t16 up, into the frame record.
 	void IndirectDraws::Impl::ResolveFrameTextures(const MainCommit& a_commit, std::array<std::uint32_t, kTextureRegisters>& a_frameTextures)
 	{
 		const auto& epochResources = a_commit.resources;
 		const bool depthOnly = a_commit.depthOnly;
 		a_frameTextures.fill(kInvalidIndex);
-		// Each registered frame texture view is resolved once per colour commit.
 		const auto frameTextures = Extensions::RegisteredFrameTextures();
 		const auto frameTextureAt = Extensions::FrameTextureIndices();
 		std::array<ID3D11ShaderResourceView*, Extensions::kFrameTextureSlots> frameTextureViews{};
 		for (std::size_t i = 0; i < frameTextures.size() && !depthOnly; ++i)
 			frameTextureViews[i] = Extensions::MainViewOf(frameTextures[i]);
-		// Graph buffers use the published buffers' indices.
 		const auto graphBuffers = Extensions::RegisteredFrameGraphBuffers();
 		std::array<bool, kTextureRegisters> onGraph{};
 		for (std::size_t b = 0; b < graphBuffers.size() && !depthOnly; ++b)
@@ -404,7 +395,7 @@ namespace SceneRenderer
 				for (std::uint32_t r = 0; r < graphBuffers[b].count; ++r)
 					if (graphBuffers[b].firstRegister + r < kTextureRegisters)
 						onGraph[graphBuffers[b].firstRegister + r] = true;
-		// A frame buffer is the graph buffer the colour passes declare.
+		// The graph buffers the colour passes declare.
 		std::array<bool, kTextureRegisters> copied{};
 		for (const auto& frameBuffer : depthOnly ? decltype(epochResources->frameBuffers){} : epochResources->frameBuffers)
 			if (frameBuffer.textureRegister < kTextureRegisters)
@@ -414,23 +405,18 @@ namespace SceneRenderer
 			auto& held = frameTextureBindings[t];
 			const auto at = frameTextureAt[t];
 			const auto* const texture = at != Extensions::kNoFrameTexture ? &frameTextures[at] : nullptr;
-			// A register nobody registers has no source, so a program that reads it cannot draw what it should.
+			// A register nobody registers has no source.
 			if (((a_commit.payload.frameRegisters[t / 64] >> (t % 64)) & 1) && !Extensions::FrameRegisterProvided(t))
 				Extensions::UnprovidedFrameRegister("a main-view program", t);
 			auto* const view = texture ? frameTextureViews[at] : nullptr;
-			// A published export the colour passes declared uses the published texture's descriptor. Nothing is imported.
+			// Declared by the colour passes, so the published texture's descriptor serves and nothing is imported.
 			std::uint32_t graphIndex = 0;
 			if (onGraph[t] || copied[t]) {
 				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 				continue;
 			}
-			if (texture &&
-				Extensions::FrameTextureIndex(Extensions::GraphTextureReader::Colour, t, *texture, view, graphIndex)) {
-				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
-				a_frameTextures[t] = graphIndex;
-				continue;
-			}
-			if (t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(Extensions::GraphTextureReader::Colour, t, graphIndex)) {
+			if ((texture && Extensions::FrameTextureIndex(Extensions::GraphTextureReader::Colour, t, *texture, view, graphIndex)) ||
+				(t == kCharacterLightRegister && Extensions::AdaptedLuminanceTextureIndex(Extensions::GraphTextureReader::Colour, t, graphIndex))) {
 				HoldFrameTexture(held.view, held.binding, nullptr, t, a_commit.bindingOwners);
 				a_frameTextures[t] = graphIndex;
 				continue;
@@ -439,14 +425,13 @@ namespace SceneRenderer
 				NoteExportRead(t, view);
 			a_frameTextures[t] = HoldFrameTexture(held.view, held.binding, view, t, a_commit.bindingOwners);
 		}
-		// A Z-prepass draw reads only the frame textures registered for it.
 		for (const auto& texture : frameTextures) {
 			std::uint32_t graphIndex = 0;
 			if (depthOnly && texture.depth && texture.graphId && Extensions::FrameTextureIndex(Extensions::GraphTextureReader::Depth, texture.textureRegister, texture, nullptr, graphIndex))
 				a_frameTextures[texture.textureRegister] = graphIndex;
 		}
 		ZoneNamedN(graphBuffersZone, "CS.DCLF.CMP.FT.GraphBuffers", true);
-		// The colour passes declared these graph buffers, so the reads are ordered. Only the indices come from this commit.
+		// Declared by the colour passes, so the reads are ordered.
 		for (std::size_t b = 0; b < graphBuffers.size() && !depthOnly; ++b) {
 			if (!((epochResources->graphBuffers >> b) & 1))
 				continue;
@@ -467,7 +452,7 @@ namespace SceneRenderer
 		}
 	}
 
-	// Runs ahead of every pass in this epoch.
+	// Before every pass of this epoch.
 	void IndirectDraws::Impl::UploadSceneStreams(const MainCommit& a_commit)
 	{
 		const auto& adopted = a_commit.adopted;
@@ -485,13 +470,13 @@ namespace SceneRenderer
 		auto& latched = a_commit.latched;
 		auto& uploads = a_commit.uploads;
 		const bool depthOnly = a_commit.depthOnly;
-		// The colour segment must clear only its own draw word, or it would erase the depth phases' counters before anything read them.
+		// Colour clears only its own draw word, or it would erase the depth phases' counters before they are read.
 		const std::size_t zeroBytes = depthOnly ? sizeof(kZeroCounts) : sizeof(std::uint32_t);
 		latched(epochResources->count, kZeroCounts, zeroBytes, 0);
-		// Phase 2 dispatches no groups until phase 1 appends to the retest list.
+		// Until phase 1 appends to the retest list, phase 2 dispatches nothing.
 		if (depthOnly && epochResources->retestDispatch)
 			latched(epochResources->retestDispatch, kRetestDispatchReset, sizeof(kRetestDispatchReset), 0);
-		// The HZB's group counter only needs zeroing once. The downsample resets it afterwards.
+		// Zeroed once. The downsample resets it afterwards.
 		if (depthOnly && epochResources->hzbScratch && !epochResources->hzbScratchZeroed) {
 			static constexpr std::uint32_t kZero = 0;
 			uploads(epochResources->hzbScratch, &kZero, sizeof(kZero), 0);
@@ -509,8 +494,7 @@ namespace SceneRenderer
 		}
 	}
 
-	// Writes the depth segment's bucket map and phase tables into the latch. Returns the index pool's copies.
-	// A slot without a published pipeline maps to none, and BuildDraws drops its draws.
+	// Returns the index pool's copies. A slot without a published pipeline maps to none, and BuildDraws drops its draws.
 	std::uint32_t IndirectDraws::Impl::WriteDepthBuckets(const MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch)
 	{
 		const auto& epochResources = a_commit.resources;
@@ -525,7 +509,7 @@ namespace SceneRenderer
 		if (slots > layout.buckets)
 			slots = layout.buckets;
 		const std::uint32_t buckets = writePlan.Buckets();
-		// These belong to the snapshot, so only write them when this frame slot's region holds another snapshot's.
+		// The snapshot's, so only written when this region holds another snapshot's.
 		auto& held = mainBucketRegions.Of(a_latchRun, a_commit.shape.latch, a_commit.revisionShape, slots);
 		if (!Draws::LatchRegionsHeld::Hold(held, 0)) {
 			WriteBucketMap(latchBlock, "main bucket map", a_latchRun, layout.BucketMapOffset(), writePlan.map, slots);
@@ -568,8 +552,7 @@ namespace SceneRenderer
 			foliage->demand->Commit(a_latchRun, a_latch.visibilityStamp);
 	}
 
-	// Writes the revision's bucket map, which BuildDraws routes every colour draw by.
-	// Only written when this frame slot's region holds another revision's. Without a plan every colour draw is dropped.
+	// The bucket map that routes every colour draw. Without a plan every colour draw is dropped.
 	void IndirectDraws::Impl::WriteClassRegion(const MainCommit& a_commit, const org::RunRef& a_latchRun, BuildDrawsLatch& a_latch)
 	{
 		const auto& latchBlock = a_commit.latchBlock;
@@ -590,20 +573,18 @@ namespace SceneRenderer
 		std::vector<std::shared_ptr<const void>>& a_bindingOwners, const EpochRevision& a_revision)
 	{
 		DCLF_ZONE("CS.DCLF.CommitMainPayload");
-		// Held until this execution retires.
+		// Until this execution retires.
 		for (auto& owner : Scene::FrameView::Get().TakeRetiredImports())
 			a_bindingOwners.push_back(std::move(owner));
-		// Per-frame values come from a_frame because a payload built ahead is a frame old.
+		// Per-frame values come from a_frame, since a payload built ahead is a frame old.
 		const auto& in = a_frame;
 		const auto& tables = Scene::FrameView::Get().GetTables();
 		const bool depthOnly = in.depthOnly;
-		// The installed PayloadVersions already hold the committed payload. Nothing of it is uploaded here.
 		const PayloadVersions& parts = *InstalledPayload();
 		const std::uint32_t frameNumber = in.frameNumber;
 		const auto& adopted = Adopted();
 		CommitUploads uploads(commitStagedPool, adopted, &a_resources->scene->content);
 		const std::size_t latchedShape = depthOnly ? kDepthShape : kColourShape;
-		// The selected revision's shape is trusted. Nothing is checked against it.
 		const auto revisionEpoch = EpochOfShape(ShapeKind::Main, static_cast<std::uint32_t>(latchedShape));
 		const auto revisionShape = a_revision.shape->Value<PassFrame>();
 		const PassFrame& shape = *revisionShape;
@@ -612,7 +593,7 @@ namespace SceneRenderer
 		const ZBucketPlan& writePlan = shape.zPlan ? *shape.zPlan : kNoPlan;
 		const org::LatchBlock& latchBlock = *shape.latch;
 		const MainLatchLayout& latchLayout = shape.latchLayout;
-		// Per-frame values go through the latch. The epoch's first pass copies them.
+		// The epoch's first pass copies the latch.
 		auto latched = LatchedUploads(shape.latched, uploads, org::host::CurrentRun(*RenderGraphRuntime::Get().Host()));
 		auto lap = [&, last = std::chrono::steady_clock::now()](CommitPart a_part) mutable {
 			const auto now = std::chrono::steady_clock::now();
@@ -646,7 +627,7 @@ namespace SceneRenderer
 
 		lap(CommitPart::FrameBlocks);
 		TracyCZoneN(cStreams, "CS.DCLF.CMP.SceneStreamsAndHooks", true);
-		// The visibility readback reads the root states the depth epoch steps, so it is armed after the commit hooks.
+		// After the commit hooks, since the visibility readback reads the root states the depth epoch steps.
 		UploadSceneStreams(commit);
 		TracyCZoneEnd(cStreams);
 		TracyCZoneN(cCounts, "CS.DCLF.CMP.CountsAndStats", true);
@@ -675,7 +656,7 @@ namespace SceneRenderer
 			WriteClassRegion(commit, latchRun, latch);
 		}
 		LatchWriteValue(latchBlock, "main culling latch", latchRun, 0, latch);
-		// A view drawing this frame's depth commit checks against these.
+		// For a view that draws this frame's depth commit.
 		if (depthOnly)
 			a_resources->depthCommitted = { frameNumber, cull.inputCount, adopted.Serial() };
 
@@ -685,7 +666,7 @@ namespace SceneRenderer
 		}
 		TracyCZoneEnd(cLatch);
 		revisions.latchedMisses += latched.Misses();
-		// Commit the view epochs this one hosts, such as reflection faces and first person depth. Their latches and owners join this execution.
+		// Reflection faces, first person depth. Their latches and owners join this execution.
 		std::uint32_t hostedDrawn = 0;
 		if (const auto hosts = EpochTraitsOf(revisionEpoch).hostsMask; hosts && hostedWork && *hostedWork) {
 			hostedCommit = { revisionEpoch, &a_bindingOwners, &a_payload, 0 };
@@ -699,12 +680,12 @@ namespace SceneRenderer
 			Direct::DepthCommitted(site);
 		else
 			Direct::ColourCommitted(site);
-		// The CPU pipeline's site draws the frame from this commit, and its graph may have no recording.
+		// The CPU pipeline's site draws from this commit, and its graph may have no recording.
 		if (!a_revision.direct || (a_revision.recordings && !a_revision.recordings->recordings.empty())) {
 			const auto& recordings = *a_revision.recordings;
-			// Without the index pool's dispatch when this commit gave out no range, since it would be zero groups.
+			// Variant 1 skips the index pool's dispatch, for a commit that gave out no range.
 			const std::size_t variant = depthOnly && !poolCopies && recordings.Variants() > 1 ? 1 : 0;
-			// The depth epoch's scatter copies the frame values when no shadow epoch did this frame.
+			// When no shadow epoch did this frame.
 			if (depthOnly)
 				FrameValues::Get().LatchScatter(latchRun);
 			SubmitRevisionRecording(revisionEpoch, recordings, recordings.IndexOf(variant, hostedDrawn));

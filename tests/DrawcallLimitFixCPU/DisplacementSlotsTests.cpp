@@ -1,7 +1,7 @@
 // The water displacement's slots: every step finds a pass that runs after the step before it and writes its texture.
+#include "Check.h"
 #include "EnginePorts/ImageSpace/DisplacementSlots.h"
 
-#include <cstdio>
 
 using RenderGraph::Engine::ImageSpace::DisplacementPass;
 using RenderGraph::Engine::ImageSpace::SlotCursor;
@@ -9,15 +9,6 @@ using RenderGraph::Engine::ImageSpace::SlotWritesSecond;
 
 namespace
 {
-	int failures = 0;
-	void Check(bool a_ok, const char* a_what)
-	{
-		if (!a_ok) {
-			std::printf("FAILED: %s\n", a_what);
-			++failures;
-		}
-	}
-
 	/** Every sequence of a_length steps, three passes and two textures each: the passes taken only move forward. */
 	void PassesRunInOrder()
 	{

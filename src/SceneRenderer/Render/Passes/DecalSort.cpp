@@ -1,4 +1,4 @@
-// The decal buckets' sort for the colour epoch, and the frame slot addresses that draw passes outside IndirectDraws push.
+// The decal buckets' sort for the colour epoch.
 
 #include "SceneRenderer/Render/Internal.h"
 #include "SceneRenderer/Render/Passes/PassesInternal.h"
@@ -7,10 +7,8 @@
 
 namespace SceneRenderer::Draws
 {
-	/*
-	 * The colour BuildDraws appends visible decals with their sort key to their bucket's staging half. The pass ranks each bucket
-	 * by engine ordinal into its sorted half, which the bucket's plain draw reads.
-	 */
+	// The colour BuildDraws appends visible decals with their sort key to their bucket's staging half. The pass ranks them by engine ordinal
+	// into the sorted half, which the bucket's plain draw reads.
 	namespace
 	{
 		struct DecalSortBindings
@@ -18,7 +16,6 @@ namespace SceneRenderer::Draws
 			org::DeclaredViewToken sequences, count;
 		};
 
-		// A dispatch per bucket.
 		struct DecalSortFrame
 		{
 			std::shared_ptr<const ComputeProgram> program;
@@ -70,7 +67,7 @@ namespace SceneRenderer::Draws
 				for (auto constants : a_frame.constants) {
 					constants.sequencesIndex = sequencesIndex;
 					constants.countIndex = countIndex;
-					// Full capacity. Threads past the count return.
+					// Threads past the count return.
 					RecordDispatch(a_recording, *a_frame.program, constants, (constants.capacity + kForwardSortGroup - 1) / kForwardSortGroup);
 				}
 			}

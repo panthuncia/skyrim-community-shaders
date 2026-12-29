@@ -1,6 +1,5 @@
 #pragma once
 
-// The index pool's copy pass, made for the main and shadow epochs.
 
 #include "SceneRenderer/Extensions/PassContext.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -18,14 +17,14 @@ namespace SceneRenderer::Draws
 	{
 		std::shared_ptr<const IndexPool> pool;
 		std::shared_ptr<const org::LatchBlock> latch;
-		std::uint32_t poolOffset = 0;  // the PoolOffset of the epoch's latch layout
+		std::uint32_t poolOffset = 0;  // of the epoch's latch layout
 	};
 
-	/** @brief Copies this frame's new index pool ranges before draws read the pool. Dispatched from the latch. */
+	/** @brief Copies this frame's new index pool ranges before draws read the pool. */
 	class IndexPoolPass final : public org::TypedRenderGraphPass<IndexPoolPass, IndexPoolPrepared, IndexPoolBindings>
 	{
 	public:
-		// The latch holding the pool's dispatch, from whichever commit gave out ranges.
+		// From whichever commit gave out ranges.
 		struct LatchOf
 		{
 			std::shared_ptr<const org::LatchBlock> latch;

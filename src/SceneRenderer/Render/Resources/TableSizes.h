@@ -1,6 +1,6 @@
 #pragma once
 
-// How big the scene's largest growable tables are made, and when they get smaller. No GPU objects.
+// How big the scene's largest growable tables are made, and when they get smaller.
 
 #include <algorithm>
 #include <chrono>
@@ -12,52 +12,45 @@
 
 namespace SceneRenderer::Draws::TableSizes
 {
-	/**
-	 * @brief A table's growth and its shrink. A new version holds the need and a_headroomPercent more. The table shrinks when a new version
-	 * would be clearly smaller, and only when its owner's event allows it (Ask).
-	 */
+	/** @brief A new version holds the need and headroomPercent more. It shrinks only when its owner's event allows it (Ask). */
 	struct Rule
 	{
 		std::uint32_t headroomPercent = 0;
 		std::uint64_t least = 1;
-		std::uint32_t shrinkAtPercent = 0;  // the need, in percent of the capacity, at or below which the table may shrink
+		std::uint32_t shrinkAtPercent = 0;  // the need, in percent of the capacity, at which the table may shrink
 
 		constexpr org::services::GrowthPolicy Growth() const { return org::services::GrowthPolicy::Headroom(headroomPercent, least); }
-		/** @brief The buffer set's policy. It shrinks at the first ask it sees below the line, because Ask already waited for the event. */
+		/** @brief Shrinks at the first ask below the line, because Ask already waited for the event. */
 		constexpr org::services::ShrinkPolicy Shrink() const { return org::services::ShrinkPolicy::WhenBelow(shrinkAtPercent, std::chrono::milliseconds{ 0 }, 1); }
-		/** @brief The capacity of a new version made for a_need. */
 		constexpr std::uint64_t Fresh(std::uint64_t a_need) const { return Growth().Next(0, a_need); }
-		/** @brief Whether a table of a_held units is large enough for a_need to shrink. */
+		/** @brief Whether a table of a_held units may shrink to fit a_need. */
 		constexpr bool Low(std::uint64_t a_held, std::uint64_t a_need) const
 		{
 			return a_need <= a_held / 100 * shrinkAtPercent + a_held % 100 * shrinkAtPercent / 100 && Fresh(a_need) < a_held;
 		}
 	};
 
-	/** @brief What to require of a table. Without permission to shrink it is at least what the table holds, which keeps the version. */
+	/** @brief What to require of a table. At least what it holds keeps the version. */
 	constexpr std::uint64_t Ask(std::uint64_t a_held, std::uint64_t a_need, bool a_mayShrink)
 	{
 		return a_mayShrink ? a_need : std::max(a_held, a_need);
 	}
 
-	/** @brief Whether a_bytes fit beside a_used, so that a table can have its second version while the first is still read. */
+	/** @brief Whether a_bytes fit beside a_used, for a table's second version while the first is still read. */
 	constexpr bool Fits(std::uint64_t a_used, std::uint64_t a_most, std::uint64_t a_bytes)
 	{
 		return a_used <= a_most && a_bytes <= a_most - a_used;
 	}
 
-	/**
-	 * @brief The index pool, in 16-bit indices. The need already has PoolSlack, so a new pool is about a quarter larger than what it holds. It
-	 * grows again when the indices have grown by an eighth, and shrinks when they fell by a quarter.
-	 */
+	/** @brief The index pool, in 16-bit indices. The need already has PoolSlack, so a new pool is about a quarter larger than its contents. */
 	inline constexpr Rule kIndexPool{ .headroomPercent = 12, .least = 2, .shrinkAtPercent = 66 };
 
 	/** @brief The grass instance tables, in instance slots. */
 	inline constexpr Rule kGrassInstances{ .headroomPercent = 25, .least = 1024, .shrinkAtPercent = 60 };
 
 	/**
-	 * @brief Pays for a shrink that copies the whole table. It is due once half as many units as the copy moves arrived while the table was
-	 * too large, so shrinks never copy more than twice what the cells being crossed bring in.
+	 * @brief Pays for a shrink that copies the whole table. It is due once half as many units as it copies have arrived, so shrinks never
+	 * copy more than twice what the crossed cells bring in.
 	 */
 	struct Turnover
 	{
@@ -77,7 +70,7 @@ namespace SceneRenderer::Draws::TableSizes
 		}
 	};
 
-	/** @brief The posed foliage vertices, in pose groups: steps of this many. a_most is the largest number a shader may use. */
+	/** @brief Pose groups of the posed foliage vertices come in steps of this many. a_most is the largest number a shader may use. */
 	inline constexpr std::uint32_t kPoseGroupStep = 2048;
 	constexpr std::uint32_t PoseGroupsFor(std::uint32_t a_wanted, std::uint32_t a_most)
 	{
@@ -86,10 +79,10 @@ namespace SceneRenderer::Draws::TableSizes
 		return static_cast<std::uint32_t>(std::min<std::uint64_t>(std::max<std::uint64_t>((room + kPoseGroupStep - 1) / kPoseGroupStep, 1) * kPoseGroupStep, a_most));
 	}
 
-	/** @brief The posed vertices' table is asked for in PoseGroupsFor's sizes, so it needs no headroom. */
+	/** @brief Asked for in PoseGroupsFor's sizes, so it needs no headroom. */
 	inline constexpr Rule kPosedFoliage{ .headroomPercent = 0, .least = 1, .shrinkAtPercent = 75 };
 
-	/** @brief The pose groups to hold, from what the frames wanted. It grows when they come near the size, and shrinks after a load. */
+	/** @brief The pose groups to hold. Grows when the frames' wants come near the size, and shrinks after a load. */
 	struct PoseDemand
 	{
 		std::uint32_t groups = kPoseGroupStep;
@@ -100,10 +93,9 @@ namespace SceneRenderer::Draws::TableSizes
 		bool arrived = false;    // from the first frame after a load until its size is decided
 
 		/**
-		 * @brief Takes what a frame wanted. After a camera cut one frame has no depth to hide objects with and wants far more than the view
-		 * needs, so what two frames in a row wanted counts. The raster draws take what such a frame has no room for. A new size is taken
-		 * only when a_fits(groups) says that it fits beside the present one. Otherwise the size stays, and the next frame asks again.
-		 * Returns whether the size moved.
+		 * @brief Takes what a frame wanted and returns whether the size moved. After a camera cut one frame has no depth to hide objects with
+		 * and wants far too much, so only what two frames in a row wanted counts. a_fits(groups) says whether a new size fits beside the
+		 * present one. If not, the next frame asks again.
 		 */
 		template <class FitsIn>
 		constexpr bool Note(std::uint32_t a_wanted, std::uint64_t a_load, std::uint32_t a_most, FitsIn&& a_fits)
@@ -112,7 +104,7 @@ namespace SceneRenderer::Draws::TableSizes
 			std::uint32_t target = PoseGroupsFor(steady, a_most);
 			bool move = steady > groups - groups / 8 && target > groups;
 			if (load != a_load) {
-				// The frame before was of the place that was left. The next one is the second of this place, and decides.
+				// The frame before was of the old place. The next one is the second here, and decides.
 				load = a_load;
 				left = std::exchange(peak, 0);
 				arrived = true;
@@ -123,7 +115,6 @@ namespace SceneRenderer::Draws::TableSizes
 				move = move || target <= groups / 4 * 3;
 			}
 			peak = std::max(peak, steady);
-			// A shrink that does not fit is asked for again too.
 			if (move && !a_fits(target))
 				return false;
 			arrived = false;

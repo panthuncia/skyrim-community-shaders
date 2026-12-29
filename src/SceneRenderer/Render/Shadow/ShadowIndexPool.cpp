@@ -1,5 +1,4 @@
-// The index pool that every plain indexed draw binds. It is a copy of the scene's index buffers in one buffer.
-// Covers creation, the update at each commit, and the capacity the producer requires.
+// The index pool: a copy of the scene's index buffers in one buffer, which every plain indexed draw binds.
 
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Gpu/PooledBackings.h"
@@ -27,7 +26,7 @@ namespace SceneRenderer
 			pool->dispatchSignature = CreateDispatchSignature(a_device, pool->program->layout->GetHandle());
 			if (!pool->dispatchSignature)
 				::RenderGraph::Fatal("Drawcall Limit Fix", "the index pool's dispatch signature could not be created");
-			// Units are 16-bit indices. The pool is DCLF's largest table, so it has little headroom.
+			// In 16-bit indices. The pool is DCLF's largest table, so it has little headroom.
 			pool->indices = MakeVersioned(CreateWords(kInitialPoolIndices / 2, true, "cs.dclf.index-pool"),
 				{ .extent = { 0, sizeof(std::uint16_t), 4 }, .policy = TableSizes::kIndexPool.Growth(), .shrink = TableSizes::kIndexPool.Shrink() });
 			pool->firsts = MakeVersioned(CreateWords(kInitialGeometries, false, "cs.dclf.pool-firsts"), { .extent = { 0, 4, 4 } });
@@ -39,7 +38,7 @@ namespace SceneRenderer
 			return pool;
 		}
 
-		/** @brief A geometry slot's index count in the pool, rounded up to whole words. 0 means none. */
+		/** @brief Rounded up to whole words. 0 means none. */
 		std::uint32_t PoolIndicesOf(const SceneTables& a_tables, std::uint32_t a_slot)
 		{
 			const auto& geometry = a_tables.geometries[a_slot];
@@ -50,7 +49,7 @@ namespace SceneRenderer
 
 		namespace
 		{
-			// A version not filled yet gets every first index. Otherwise only the changed slots are uploaded.
+			// Everything into a version not filled yet, else only the changed slots.
 			void UploadFirsts(IndexPool& a_pool, const IndexRanges::Update& a_update, const org::services::NamedEntry& a_firsts, std::uint32_t a_count,
 				CommitUploads& a_uploads)
 			{
@@ -72,7 +71,7 @@ namespace SceneRenderer
 				}
 			}
 
-			// The revision sized the copies buffer for every slot, so overflowing it is a defect, never something to drop.
+			// The revision sized the copies buffer for every slot.
 			std::uint32_t UploadCopies(IndexPool& a_pool, const IndexRanges::Update& a_update, std::uint64_t a_capacity, const org::LatchBlock& a_latch,
 				const org::RunRef& a_latchRun, std::uint32_t a_poolOffset, CommitUploads& a_uploads)
 			{
@@ -89,16 +88,13 @@ namespace SceneRenderer
 			}
 		}
 
-		/**
-		 * @brief Brings the index pool up to date with the tables and writes the copy dispatch into the latch.
-		 * IndexPoolPass runs the copies before the views draw. Returns the copy count.
-		 */
+		/** @brief Writes the copy dispatch into the latch, for IndexPoolPass to run before the views draw. Returns the copy count. */
 		std::uint32_t UpdateIndexPool(const NamedVersions& a_sealed, IndexPool& a_pool, const SceneTables& a_tables, std::uint32_t a_generation, const org::LatchBlock& a_latch,
 			const org::RunRef& a_latchRun, std::uint32_t a_poolOffset, CommitUploads& a_uploads)
 		{
 			auto& p = a_pool;
 			const auto count = static_cast<std::uint32_t>(a_tables.geometries.size());
-			// A range that does not fit waits. Only unclaimed geometry can, since room for the claims was required.
+			// A range that does not fit waits. Room for the claims was required, so only unclaimed geometry can.
 			const auto& indices = a_sealed.Of(p.indices);
 			const auto& firsts = a_sealed.Of(p.firsts);
 			const std::uint64_t copiesCapacity = a_sealed.Of(p.copies).units;
@@ -114,10 +110,10 @@ namespace SceneRenderer
 			} else {
 				update = p.Follow(count, p.cursor.Unread(a_tables.geometryLog), room, sourceOf);
 			}
-			// Ask the producer for a newer version, which gets laid out again.
+			// The producer then requires a newer version, which is laid out again.
 			if (update.fragmented)
 				p.fragmentedAt.store(indices.serial, std::memory_order_relaxed);
-			// Unique across pools, so a reader that kept one pool's firsts never matches another's.
+			// Unique across pools, so firsts kept from one never match another's.
 			static std::uint64_t s_firstsSerials = 0;  // render thread
 			if (update.firstsMoved || !p.firstsSerial)
 				p.firstsSerial = ++s_firstsSerials;
@@ -135,7 +131,6 @@ namespace SceneRenderer
 		if (!a_scene.pool)
 			return;
 		auto& p = *a_scene.pool;
-		// Revision code only.
 		auto& b = producer.poolBound;
 		const auto count = static_cast<std::uint32_t>(a_tables.geometries.size());
 		auto take = [&](std::uint32_t a_slot) {
@@ -160,11 +155,11 @@ namespace SceneRenderer
 					take(g);
 		}
 		b.cursor.Advance(a_tables.geometryLog);
-		// Require the slack, and a newer version if the last one was found fragmented.
+		// The slack, and a newer version if the last one was fragmented.
 		auto& buffers = SceneBufferSet::Get();
 		const std::uint64_t held = buffers.Units(a_build, p.indices), need = Draws::PoolSlack(b.total);
 		const bool due = b.turnover.Due(TableSizes::kIndexPool, held, need, b.total, std::exchange(b.arrived, 0));
-		// Behind a loading screen the old cells are gone and the new ones still come in, so the need says nothing yet.
+		// Behind a loading screen the old cells are gone and the new ones still come in.
 		const bool shrink = due && !Scene::FrameView::IsLoadingScreenUp() && PooledBackings::RoomFor(TableSizes::kIndexPool.Fresh(need) * sizeof(std::uint16_t));
 		buffers.Require(a_build, p.indices, TableSizes::Ask(held, need, shrink));
 		buffers.RequireNewer(a_build, p.indices, p.fragmentedAt.load(std::memory_order_relaxed));

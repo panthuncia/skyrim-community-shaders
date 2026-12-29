@@ -1,6 +1,6 @@
-// The CPU cull's paraboloid and portal AVX2 kernels, eight lanes at a time. Compiled with /arch:AVX2 without the game's PCH, and used only where the CPU supports AVX2.
+// Compiled with /arch:AVX2 without the game's PCH, and used only where the CPU supports AVX2.
 
-// The wider set brings FMA with it, whose results differ from a multiply and an add. Ahead of CullSimd.h, whose scalar lane needs it too.
+// AVX2 brings FMA with it, whose results differ from a multiply and an add. Ahead of CullSimd.h, whose scalar lane needs it too.
 #pragma clang fp contract(off)
 
 #include "SceneRenderer/Render/Direct/CullSimd.h"

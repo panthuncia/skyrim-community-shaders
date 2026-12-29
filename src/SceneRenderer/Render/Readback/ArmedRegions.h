@@ -1,6 +1,5 @@
 #pragma once
 
-// What the host keeps for each readback region until the run that fills it is done. Pure logic, one thread (the render thread).
 
 #include <cstddef>
 #include <cstdint>
@@ -11,8 +10,8 @@
 namespace SceneRenderer::Draws
 {
 	/**
-	 * @brief One entry per region. A region's run may never commit again: a rebuilt graph uses other runs, and the CPU pipeline
-	 * commits none. So each entry leaves once its own run's GPU work is done, whichever run commits next.
+	 * @brief What the host keeps for each readback region until the run that fills it is done. That run may never commit again (a rebuilt
+	 * graph uses other runs, the CPU pipeline commits none), so an entry leaves once its own GPU work is done. Render thread.
 	 */
 	template <class T>
 	class ArmedRegions
@@ -21,10 +20,10 @@ namespace SceneRenderer::Draws
 		void Resize(std::size_t a_regions) { regions.resize(a_regions); }
 		std::size_t Size() const { return regions.size(); }
 
-		/** @brief The commit of a_region's run. What the region held before goes. */
+		/** @brief The commit of a_region's run. Drops what the region held. */
 		void Arm(std::uint32_t a_region, T a_value) { regions[a_region] = { std::move(a_value), std::nullopt }; }
 
-		/** @brief Takes a region's entry, when its run commits again: the last run is done then. */
+		/** @brief When the region's run commits again, since the last run is done then. */
 		std::optional<T> Take(std::uint32_t a_region)
 		{
 			if (a_region >= regions.size())
@@ -32,7 +31,7 @@ namespace SceneRenderer::Draws
 			return std::exchange(regions[a_region], {}).value;
 		}
 
-		/** @brief After the armed runs' submission. a_point is asked once if a region has none yet: the point that retires with those runs. */
+		/** @brief After the armed runs' submission. a_point, asked at most once, gives the point that retires with them. */
 		template <class Point>
 		void Submitted(Point&& a_point)
 		{
@@ -45,7 +44,7 @@ namespace SceneRenderer::Draws
 				}
 		}
 
-		/** @brief Hands over every entry whose point is complete: a_take(region, value). */
+		/** @brief Hands every entry whose point is complete to a_take(region, value). */
 		template <class Taker>
 		void TakeCompleted(std::uint64_t a_completed, Taker&& a_take)
 		{

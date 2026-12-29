@@ -1,4 +1,4 @@
-// The main graph extension. It registers the main view's resources and adds the depth, colour and forward epochs' passes.
+// Registers the main view's resources and adds the depth, colour and forward epochs' passes.
 
 #include "SceneRenderer/Extensions/DepthPyramid.h"
 #include "SceneRenderer/Extensions/MainRanges.h"
@@ -11,7 +11,7 @@
 
 namespace SceneRenderer::Draws
 {
-	/** @brief The buffers a main commit may latch into, which its latched copies declare. */
+	/** @brief What a main commit may latch into. */
 	std::vector<LatchedTarget> MainLatchedTargets(const Resources& a_resources)
 	{
 		std::vector<LatchedTarget> out;
@@ -26,7 +26,7 @@ namespace SceneRenderer::Draws
 		for (const auto& frameBuffer : a_resources.frameBuffers)
 			if (frameBuffer.copy)
 				out.push_back({ frameBuffer.copy, nullptr });
-		// The features' latched scene buffers. Not the next-frame frame rows, which the compute queue reads.
+		// Not the next-frame frame rows, which the compute queue reads.
 		Extensions::LatchSceneResources(a_resources.scene->sceneResources, [](void* a_out, const std::shared_ptr<org::Buffer>& a_buffer, const Versioned& a_versioned, std::size_t) { static_cast<std::vector<LatchedTarget>*>(a_out)->push_back({ a_buffer, a_versioned }); }, &out);
 		return out;
 	}
@@ -43,7 +43,7 @@ namespace SceneRenderer::Draws
 			RegisterSceneBuffers(a_graph, *resources->scene);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.draw-count"), resources->count);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.plain-counts"), resources->plainCounts);
-			// Read by address, but readers declare it so the graph orders them after the latched copies.
+			// Read by address, and declared to order the readers after the latched copies.
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.frame-constants"), resources->frameConstants);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.z.bucket-counts"), resources->zBucketCounts[0]);
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.z.bucket-counts2"), resources->zBucketCounts[1]);
@@ -65,7 +65,6 @@ namespace SceneRenderer::Draws
 			Register(a_graph, org::ResourceIdentifier("cs.dclf.taa-mask"), resources->taaMask);
 			if (resources->refractionNormals)
 				Register(a_graph, org::ResourceIdentifier("cs.dclf.refraction-normals"), resources->refractionNormals);
-			// The depth pyramid under its producer's names.
 			if (resources->hzb) {
 				const auto& pyramid = *Extensions::DepthPyramidOf();
 				Register(a_graph, org::ResourceIdentifier(pyramid.resource), resources->hzb);

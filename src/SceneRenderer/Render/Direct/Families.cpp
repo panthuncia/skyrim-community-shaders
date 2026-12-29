@@ -1,7 +1,5 @@
-// The CPU-driven pipeline's draw families: tree LOD and grass at the depth and colour sites.
-//
-// The depth run resolves each family's row and arguments once a frame, and the colour run draws the same ones. Colour
-// tests EQUAL against the depth draw, and the arguments come from the depth epoch's family culls.
+// The CPU pipeline's draw families: tree LOD and grass. The depth run resolves each family's row and arguments once a frame, and the
+// colour run draws the same ones, since colour tests EQUAL.
 
 #include "SceneRenderer/Render/Direct/SiteFrame.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -18,13 +16,12 @@ namespace SceneRenderer::Direct::detail
 {
 	namespace
 	{
-		/** @brief A frame's family draws, by family. */
 		struct FamilyFrame
 		{
 			std::array<FamilyDraw, Extensions::kDrawFamilies> draws{};
 		};
 
-		/** @brief Render thread, depth run: resolves each family DCLF draws this frame. Null when none is drawn. */
+		/** @brief Render thread, depth run. Null when no family is drawn. */
 		std::shared_ptr<FamilyFrame> ResolveFamilies(FrameSlot& a_slot, const MainCommitInputs& a_inputs)
 		{
 			if (!a_inputs.adopted || !a_inputs.resources || !a_inputs.resources->scene)
@@ -56,7 +53,7 @@ namespace SceneRenderer::Direct::detail
 			return frame;
 		}
 
-		/** @brief A rendering of the main targets for the families' draws, colour or depth only, all loaded. */
+		/** @brief Colour or depth only, all loaded. */
 		struct FamilyPass
 		{
 			std::array<rhi::ColorAttachment, Draws::kColorTargets> colours{};
@@ -68,17 +65,9 @@ namespace SceneRenderer::Direct::detail
 			{
 				const auto& targets = *a_run.targets;
 				const auto& shape = *a_run.shape;
-				for (std::uint32_t i = 0; a_colours && i < targets.count; ++i) {
-					colours[i].rtv = targets.colours[i];
-					colours[i].loadOp = rhi::LoadOp::Load;
-					colours[i].storeOp = rhi::StoreOp::Store;
-					colours[i].resource = targets.colourResources[i];
-				}
-				depth.dsv = targets.depth;
-				depth.depthLoad = rhi::LoadOp::Load;
-				depth.depthStore = rhi::StoreOp::Store;
-				depth.stencilLoad = rhi::LoadOp::Load;
-				depth.stencilStore = rhi::StoreOp::Store;
+				for (std::uint32_t i = 0; a_colours && i < targets.count; ++i)
+					colours[i] = { .rtv = targets.colours[i], .resource = targets.colourResources[i] };
+				depth = { .dsv = targets.depth, .stencilLoad = rhi::LoadOp::Load, .stencilStore = rhi::StoreOp::Store };
 				begin.colors = { colours.data(), a_colours ? targets.count : 0u };
 				begin.depth = &depth;
 				begin.width = shape.width;
@@ -88,7 +77,7 @@ namespace SceneRenderer::Direct::detail
 				begin.contents = rhi::PassContents::Inline;
 				begin.debugName = a_name;
 			}
-			/** @brief A family's depth draws with its ID target, which the CPU pipeline's one depth pass starts at no ID. */
+			/** @brief The CPU pipeline's one depth pass starts the ID target at no ID. */
 			void UseIds(const FamilyTarget& a_target)
 			{
 				ids.rtv = a_target.view;
@@ -104,7 +93,7 @@ namespace SceneRenderer::Direct::detail
 
 	void PrepareFamilies(FrameSlot& a_slot, SiteRun& a_run, const MainCommitInputs& a_inputs)
 	{
-		// Without a depth run this frame the families were not culled and their colour has no depth to test against.
+		// Without a depth run the families were not culled, and their colour has no depth to test against.
 		if (a_run.site == Site::Depth)
 			a_slot.familyState = ResolveFamilies(a_slot, a_inputs);
 		if (const auto* frame = static_cast<const FamilyFrame*>(a_slot.familyState.get()))
@@ -124,7 +113,7 @@ namespace SceneRenderer::Direct::detail
 				RecordFamilyDraws(context, a_families);
 			a_list.EndPass();
 		};
-		// A family that writes IDs draws in a pass of its own, and its colour is its feature's resolve pass.
+		// A family that writes IDs draws in a pass of its own, and its feature's resolve pass draws its colour.
 		std::uint32_t plain = 0, resolves = 0;
 		for (std::size_t f = 0; f < families.size(); ++f)
 			if (families[f].pipelines)
@@ -134,7 +123,7 @@ namespace SceneRenderer::Direct::detail
 			record(pass, plain);
 		}
 		for (std::size_t f = 0; a_depthPass && f < families.size(); ++f)
-			// The site's pass leaves out a target that does not exist (Draws::HasIdTarget).
+			// The target may not exist (Draws::HasIdTarget).
 			if (((resolves >> f) & 1u) && a_run.familyTargets[f].resource.valid()) {
 				FamilyPass pass(a_run, false, "DCLF direct family IDs");
 				pass.UseIds(a_run.familyTargets[f]);

@@ -82,7 +82,7 @@ namespace
 		bool moved = false;
 	};
 
-	// The loader's capture and the attach that uses it or captures again. One after the other, as the engine orders them.
+	// One after the other, as the engine orders them.
 	std::vector<std::function<void()>> LoadThenAttach(World& a_world, Attach& a_attach, Fault a_fault)
 	{
 		const auto stamp = [&] { a_attach.stamp = a_world.stamps.Of(&a_world.field); };
@@ -108,7 +108,6 @@ namespace
 		return value;
 	}
 
-	/** @brief Runs every interleaving of the actors' steps. Returns how many left the mirror wrong. */
 	std::size_t WrongOrders(Fault a_fault, int a_writes, std::size_t& a_orders, std::size_t& a_used)
 	{
 		std::vector<int> schedule(5, 0);
@@ -127,8 +126,7 @@ namespace
 				actors[actor][at[actor]++]();
 			++a_orders;
 			a_used += attach.moved ? 0 : 1;
-			// Two writers of one field that race each other push in either order, with or without this capture. Only orders whose last store
-			// is also the last pushed have one right answer.
+			// Two writers that race on one field push in either order. Only orders whose last store is also pushed last have one right answer.
 			if (!world.updates.empty() && world.updates.back().value != world.field)
 				continue;
 			wrong += Mirror(world, attach) != world.field;
@@ -148,7 +146,7 @@ namespace
 		}
 	}
 
-	// ---- The same on real threads. The hook's store is a plain store as the engine's is, so it may sit in the store buffer.
+	// ---- On real threads. The hook's store is plain, as the engine's is, so it may sit in the store buffer.
 	void Threads()
 	{
 		constexpr int kRounds = 200'000;
@@ -169,7 +167,7 @@ namespace
 		int used = 0, replayed = 0;
 		for (int round = 1; round <= kRounds; ++round) {
 			start.arrive_and_wait();
-			// A delay of every length, so the load lands before, inside and after the write.
+			// So the load lands before, inside and after the write.
 			for (volatile int wait = round % 256; wait; wait = wait - 1) {}
 			const auto stamp = stamps.Of(&value);
 			const int loaded = value.load(std::memory_order_relaxed);
@@ -192,7 +190,7 @@ namespace
 	{
 		Stamps stamps;
 		int shared = 0;
-		// Two loads hold one property: one write refuses both, and a load that starts later is clean.
+		// One write refuses both loads, and a later one is clean.
 		const auto first = stamps.Of(&shared), second = stamps.Of(&shared);
 		stamps.Mark(&shared);
 		const auto later = stamps.Of(&shared);
@@ -274,7 +272,6 @@ namespace
 		return { stampProperty, take, read, number, judge, nameAgain, readAgain };
 	}
 
-	/** @brief Every order of a load and its attach, a swap of the property's material, and a write of one of the two materials. */
 	std::size_t WrongSharedOrders(RepairFault a_fault, int a_written, std::size_t& a_orders, std::size_t& a_whole)
 	{
 		std::size_t wrong = 0;
@@ -329,7 +326,7 @@ namespace
 	void Verdicts()
 	{
 		Stamps stamps;
-		// Never read through. Fixed addresses, so that no two of them ever share a counter by chance.
+		// Never read through. Fixed, so that no two share a counter by chance.
 		const auto object = [](std::uintptr_t a_index) { return reinterpret_cast<const void*>(0x10000 + a_index * 16); };
 		const void *node = object(0), *skin = object(1), *swapped = object(2), *kept = object(3), *other = object(4), *alpha = object(5), *oldMaterial = object(6),
 				   *material = object(7), *unviewed = object(8);
@@ -406,7 +403,7 @@ namespace
 		Require(table.Expire(~0ull, ~0ull, ~0ull).size() == 1 && !table.Size() && !table.Bytes(), "a reset empties the table");
 	}
 
-	// Loaders, attaches and releases by age at once: what comes out is what went in, and the time an attach waits is told.
+	// Loaders, attaches and releases by age at once: what comes out is what went in.
 	void TableLoad()
 	{
 		constexpr int kThreads = 4, kRoots = 20'000;
@@ -440,7 +437,7 @@ namespace
 		std::printf("table: %d loaders against an attach loop, %llu waits, the longest %.1f us\n", kThreads, static_cast<unsigned long long>(waits), static_cast<double>(longest) / 1e3);
 	}
 
-	// An attach and the release by age at the same moment: exactly one of them gets the entry.
+	// An attach and the release by age at once: exactly one gets the entry.
 	void TableRace()
 	{
 		constexpr int kRounds = 20'000;

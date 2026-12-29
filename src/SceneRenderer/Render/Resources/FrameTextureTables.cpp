@@ -25,13 +25,10 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	/**
-	 * @brief The tables Hold gives out. The last holder of one, on any thread, lets go after the GPU's last use and queues it here. Only
-	 * the render thread takes tables, so the free list is its own.
-	 */
+	/** @brief A table's last holder, on any thread, queues it here after the GPU's last use. Only the render thread takes tables. */
 	struct FrameTextureTables::Pool
 	{
-		// More than the frames in flight hold: one a written record, for the depth and colour records and the views' own.
+		// More than the frames in flight hold, one per written record.
 		static constexpr std::uint32_t kGrow = 32;
 
 		explicit Pool(std::shared_ptr<org::runtime::IDescriptorService> a_service) :
@@ -48,7 +45,7 @@ namespace SceneRenderer::Draws
 				free.push_back(made[std::size_t(t) * kTextureRegisters]);
 			slots.insert(slots.end(), made.begin(), made.end());
 		}
-		/** @brief Render thread. A table's first slot. */
+		/** @brief Render thread. The first slot of a table. */
 		rhi::DescriptorSlot Take()
 		{
 			if (free.empty())
@@ -65,7 +62,7 @@ namespace SceneRenderer::Draws
 		std::shared_ptr<org::runtime::IDescriptorService> service;
 		org::runtime::EventQueue<rhi::DescriptorSlot, 64> returned;
 		std::vector<rhi::DescriptorSlot> free;   // each table's first slot
-		std::vector<rhi::DescriptorSlot> slots;  // all of them, to retire
+		std::vector<rhi::DescriptorSlot> slots;  // to retire
 	};
 
 	std::shared_ptr<FrameTextureTables> FrameTextureTables::Create(rhi::Device a_device)
@@ -105,7 +102,6 @@ namespace SceneRenderer::Draws
 				logger::info("[DCLF] frame texture tables: made those of run leases {} to {}", a_range * kRangeLeases, (a_range + 1) * kRangeLeases - 1);
 			return made.front().index;
 		}
-		// Another recording thread published the range first.
 		RetireSlots(*service, made);
 		return first;
 	}
@@ -141,7 +137,7 @@ namespace SceneRenderer::Draws
 		std::ranges::copy(a_textures, current.begin());
 		written = true;
 		held.reset();
-		// Every slot, every time: a view can be made again in the same slot, so an equal index may name another texture.
+		// Every slot, since a view can be made again in the same slot, so an equal index may name another texture.
 		Copy(TableOf(a_run));
 	}
 

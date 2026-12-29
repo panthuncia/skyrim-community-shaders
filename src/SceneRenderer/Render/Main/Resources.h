@@ -1,7 +1,6 @@
 #pragma once
 
-// The main epochs' graph resources, bindings, bucket plans and shape inputs. The render thread owns them.
-// Their buffers grow to what the revision producer requires. Self-contained so features can include it.
+// The main epochs' graph resources, bindings, bucket plans and shape inputs. Render thread. Self-contained, since features include it.
 
 #include "RenderGraph/BufferRef.h"
 #include "SceneRenderer/Render/Main/FrameLayout.h"
@@ -53,46 +52,36 @@ namespace SceneRenderer::Draws
 	class FrameBlockViews;
 	struct ShadowResources;
 
-	/**
-	 * @brief How the main epochs lay out the sequences and Z-prepass buckets. It grows in powers of two only when the scene's
-	 * draw bound exceeds it, so recorded calls change only then. A set is named only if its buffers hold this layout.
-	 */
+	/** @brief The sequences' and Z-prepass buckets' layout. It grows in powers of two past the scene's draw bound, so calls are rarely re-recorded. */
 	struct MainLayout
 	{
 		// Z-prepass plain draws: each pipeline slot's bucket range per phase, and the count words the buckets take.
-		// The depth commit zeroes the count words.
 		std::vector<std::uint32_t> zBucketCapacity, zBucketFirst;
 		std::uint64_t zBucketsLayout = 0;
 		std::uint32_t buckets = 0;
-		// Draws per draw range and per decal sub-range, and how many decal sub-ranges the sequence buffer holds.
+		// Draws per draw range, draws per decal sub-range, and the number of decal sub-ranges.
 		std::uint32_t sequenceDraws = 0, sequenceDecals = 0;
 		std::uint32_t decalRanges = kDecalGroups;
-		// Per pipeline slot, the draws its objects can produce, rounded up to a power of two when they grow.
-		// Colour calls change only when a slot grows or the slots' set indices move.
+		// The draws each pipeline slot's objects can produce, rounded up to a power of two when they grow.
 		std::vector<std::uint32_t> slotCapacity;
 		std::uint64_t slotsLayout = 0;
-		// Phase 2's ranges in order: terrain groups, then the deferred ranges. Each is the sum of its slots'
-		// capacities.
+		// Phase 2's ranges in order. Each is the sum of its slots' capacities.
 		std::array<std::uint32_t, kTerrainGroups> terrainCapacity{};
 		std::array<std::uint32_t, kDeferredRanges> deferredCapacity{};
-		// The CPU pipeline draws these, so they take no room in the sequences. 0 means the scene has none and the forward epoch is empty.
+		// The CPU pipeline draws these, so they take no room in the sequences. 0: the scene has none and the forward epoch is empty.
 		std::uint32_t forwardCapacity = 0;
 		std::uint32_t refractionCapacity = 0;
 		bool operator==(const MainLayout&) const = default;
 	};
-	/** @brief The first main layout. */
 	MainLayout InitialMainLayout();
 
-	/**
-	 * @brief Shrink windows for the main layout's capacities. A capacity the scene asked much less of goes back to the power of
-	 * two past the window's peak, so the buffers sized from it shrink too.
-	 */
+	/** @brief Shrink windows for the main layout's capacities, which go back to the power of two past the window's peak. */
 	struct MainLayoutWindows
 	{
 		std::vector<org::services::ShrinkWindow> slots, zBuckets;  // per pipeline slot
 		org::services::ShrinkWindow refraction, sequenceDraws, sequenceDecals, decalRanges;
 
-		/** @brief Whether a window would shrink at its next ask. A kept revision is rebuilt so that it gets asked. */
+		/** @brief Whether a window would shrink at its next ask. A kept revision is then rebuilt so that it gets asked. */
 		bool Due(const org::services::ShrinkPolicy& a_policy, org::services::ShrinkWindow::Clock::time_point a_now) const
 		{
 			const auto due = [&](const org::services::ShrinkWindow& a_window) { return a_window.Due(a_policy, a_now); };
@@ -101,59 +90,69 @@ namespace SceneRenderer::Draws
 		}
 	};
 
-	/**
-	 * @brief The main epochs' resources. A new display size makes a second one that shares every part the display does not size
-	 * (Resources.cpp, CopySizeless), so a new field goes there unless the display sizes it.
-	 */
-	struct Resources
+	/** @brief The main epochs' resources that the display does not size. */
+	struct SizelessResources
 	{
 		std::vector<FrameBuffer> frameBuffers;
 		std::shared_ptr<SceneBuffers> scene;
 		Versioned sequences;
 		std::shared_ptr<org::Buffer> count;
-		// A count word per plain bucket of the colour segment. BuildDraws appends through them. Zeroed by the colour commit.
+		// A count word per plain bucket of the colour segment, zeroed by the colour commit.
 		Versioned plainCounts;
 		std::array<Versioned, 2> zBucketCounts;
 		std::shared_ptr<IndexPool> pool;
 		std::shared_ptr<const ComputeProgram> buildDraws, clearPortalQueries, preparePortalQueries;
-		rhi::CommandSignaturePtr portalQuerySignature;
-		// The per-frame constant blocks sit at fixed slots so a build can name them before their contents exist.
+		// The per-frame constant blocks, at fixed slots so a build can name them before their contents exist.
 		std::shared_ptr<org::Buffer> frameConstants;
-		// Targets declared for the latched copies. Anything else is staged.
-		std::atomic<std::shared_ptr<const std::vector<const void*>>> latchedTargets;
 		std::uint64_t frameConstantsAddress = 0;
 		RenderGraph::BufferRef frameConstantsRef;
 		std::shared_ptr<const FrameBlockViews> frameBlocks;
-		// The zeroed light data every bindless draw's b3 reads. Constant, staged once by the first commit.
+		// The zeroed light data every bindless draw's b3 reads, staged once by the first commit.
 		bool sharedLightZeroed = false;
 		std::uint32_t targetCount = 0;
 		// An engine target's slot when ORG owns it, else DCLF's own import.
 		std::array<FrameAnchors::Texture, kColorTargets> native;
 		FrameAnchors::Texture nativeDepth;
-		// Terrain Blending's terrain depth, which the Z-prepass draws near terrain into. Null without that feature.
+		// Terrain Blending's terrain depth, for the Z-prepass's near terrain. Null without that feature.
 		FrameAnchors::Texture terrainDepth;
-		// The forward passes' second target (kTEMPORAL_AA_MASK).
+		// The forward passes' second target.
 		FrameAnchors::Texture taaMask;
-		// Null without the engine's refraction normals target.
+		// Null without the engine's target.
 		FrameAnchors::Texture refractionNormals;
 		DXGI_FORMAT refractionFormat = DXGI_FORMAT_UNKNOWN;
-		// The engine's screen-space shadow mask, which the colour draws read. Null without it.
+		// The engine's screen-space shadow mask, or null.
 		FrameAnchors::Texture shadowMask;
 		// Set once both main and shadow resources exist.
 		std::shared_ptr<ShadowResources> shadow;
 		Versioned visibility;
-		// Per object, the last frame stamp at which depth phase 1 found it inside the frustum, ignoring occlusion.
-		// Never cleared because a stale stamp is simply not this frame's.
+		// Per object, the last frame depth phase 1 found it in the frustum, ignoring occlusion. Never cleared: a stale stamp is not this frame's.
 		Versioned frustum;
-		// Inputs depth phase 1 left OccludedRetest, which phase 2 runs over. An object has one input, so the list never
-		// holds more entries than there are visibility words.
+		// Inputs depth phase 1 left OccludedRetest, for phase 2. An object has one input, so it needs no more entries than visibility words.
 		Versioned retests;
-		// Phase 2's dispatch arguments. The depth commit resets them, phase 1 adds a group per 64 retest entries.
+		// Phase 2's dispatch arguments, reset by the depth commit.
 		std::shared_ptr<org::Buffer> retestDispatch;
 		std::shared_ptr<PassStats> passStats;
 		std::shared_ptr<const ComputeProgram> forwardSort;
-		// Null without the depth pyramid's producer. nativeDepth is imported with SRV and DSV so the graph sees one depth resource.
-		// The texture and counter of hzbPyramid, the main view's (Resources/DepthPyramids.h).
+		// A bit per register whose frame buffer is registered on the graph, such as LightLimitFix's t35-t37. Read instead of the captured ones.
+		std::uint32_t graphBuffers = 0;
+		// Views drawing this frame's depth commit, such as the reflection faces, need the same frame and adopted set.
+		struct Committed
+		{
+			std::uint32_t frame = ~0u, inputs = 0;
+			std::uint64_t adoptedSerial = 0;
+		};
+		Committed depthCommitted;
+		// By view slot. A main epoch that hosts view epochs makes their passes from these. Weak because a view holds its main resources.
+		std::array<std::weak_ptr<ViewResources>, Api::kMaxViewSets> views;
+	};
+
+	/**
+	 * @brief The main epochs' resources. A new display size makes a second one with a copy of the sizeless ones, so a new field goes there
+	 * unless the display sizes it.
+	 */
+	struct Resources : SizelessResources
+	{
+		// The main view's hzbPyramid with its texture and counter. Null without the depth pyramid's producer.
 		std::shared_ptr<DepthPyramid> hzbPyramid;
 		std::shared_ptr<org::PixelBuffer> hzb;
 		std::shared_ptr<const void> hzbState;
@@ -162,21 +161,9 @@ namespace SceneRenderer::Draws
 		bool hzbScratchZeroed = false;
 		std::uint32_t hzbWidth = 0, hzbHeight = 0, hzbMips = 0;
 		std::uint32_t width = 0, height = 0;
-		// A bit per frame graph buffer registered on the graph, such as LightLimitFix's t35-t37. Those are read at their
-		// registers instead of the captured frame buffers.
-		std::uint32_t graphBuffers = 0;
-		rhi::CommandSignaturePtr dispatchSignature;
-		// A view drawing this frame's depth commit, such as the reflection faces, draws only on its frame and only while the
-		// adopted set is the one it was committed against.
-		struct Committed
-		{
-			std::uint32_t frame = ~0u, inputs = 0;
-			std::uint64_t adoptedSerial = 0;
-		};
-		Committed depthCommitted;
-		// The views drawing from these resources, by view slot. A main epoch hosting view epochs makes their passes from this
-		// at the graph's build. Weak because a view holds its main resources.
-		std::array<std::weak_ptr<ViewResources>, Api::kMaxViewSets> views;
+		rhi::CommandSignaturePtr dispatchSignature, portalQuerySignature;
+		// Targets of the latched copies. Anything else is staged. A new size copies these too.
+		std::atomic<std::shared_ptr<const std::vector<const void*>>> latchedTargets;
 	};
 
 	struct PassBindings
@@ -193,13 +180,9 @@ namespace SceneRenderer::Draws
 		org::DeclaredViewToken ids;  // the ID target (main depth, exteriors)
 	};
 
-	// The main epochs' shape producers. A segment's shape depends only on what a scene revision names and on engine setup,
-	// never on a frame's values. The commit writes those into the latch.
+	// A segment's shape depends only on what a scene revision names and on engine setup. A frame's values go into the latch.
 
-	/**
-	 * @brief The Z-prepass's plain draws, one bucket per group of pipeline slots sharing a depth pipeline. A slot without a
-	 * published pipeline maps to kNoBucket and BuildDraws drops its draws.
-	 */
+	/** @brief The Z-prepass's buckets, one per group of pipeline slots sharing a depth pipeline. A slot without one maps to kNoBucket and draws nothing. */
 	struct ZBucketPlan
 	{
 		std::vector<std::uint32_t> map;
@@ -217,10 +200,7 @@ namespace SceneRenderer::Draws
 		       a_indirect.foliageLight[a_set].valid();
 	}
 
-	/**
-	 * @brief The colour segment's plain draw buckets, one per set index and range, sized from the capacities of the slots with that
-	 * set index. The map goes into the latch.
-	 */
+	/** @brief The colour segment's plain buckets, one per set index and range, sized from the slots with that set index. The map goes into the latch. */
 	struct PlainBucketPlan
 	{
 		// Header [set indices, main, terrain, decal, Range0 and Range1 bucket counts, 0, 0]. Then for each kind with buckets, in that
@@ -233,23 +213,15 @@ namespace SceneRenderer::Draws
 			std::uint32_t group = 0;  // a terrain bucket's group (1 or 2), 0 otherwise
 			bool operator==(const PlainBucket&) const = default;
 		};
-		/**
-		 * The main range's plain draws, drawn in any order since they test EQUAL against the Z-prepass.
-		 * A set index without a plain colour pipeline has no bucket, here and in the ranges below.
-		 */
+		// Drawn in any order, since they test EQUAL against the Z-prepass. A set index without a plain colour pipeline has no bucket, here
+		// and in the ranges below.
 		std::vector<PlainBucket> main;
-		/**
-		 * The terrain groups' plain draws, group 1 first, drawn in any order.
-		 */
+		// Group 1 first, drawn in any order.
 		std::vector<PlainBucket> terrain;
-		/**
-		 * The decal groups' plain draws. The sorted half ranks decals by engine ordinal so the order is stable.
-		 */
+		// The sorted half ranks decals by engine ordinal, so the order is stable.
 		std::vector<PlainBucket> decals;
-		/**
-		 * Each deferred range's buckets in draw order: by stencil reference, then set index. Their map sections follow the decals'
-		 * (DeferredMapHeaderWord) and their count words follow the decal buckets'. Empty without a deferred family's key.
-		 */
+		// Each deferred range's buckets in draw order: by stencil reference, then set index. Their map sections follow the decals'
+		// (DeferredMapHeaderWord), their count words the decal buckets'.
 		std::array<std::vector<DeferredCall>, kDeferredRanges> deferred;
 		bool operator==(const PlainBucketPlan&) const = default;
 		std::uint32_t DeferredBuckets() const
@@ -259,18 +231,18 @@ namespace SceneRenderer::Draws
 				buckets += range.size();
 			return static_cast<std::uint32_t>(buckets);
 		}
-		// plainCounts' words in order: main, terrain, decal and deferred buckets.
+		// Words of plainCounts, in this order.
 		std::uint32_t Words() const { return static_cast<std::uint32_t>(main.size() + terrain.size() + decals.size()) + DeferredBuckets(); }
 		std::uint32_t DecalCountWord(std::size_t a_bucket) const { return static_cast<std::uint32_t>(main.size() + terrain.size() + a_bucket); }
 		std::uint32_t TerrainCountWord(std::size_t a_bucket) const { return static_cast<std::uint32_t>(main.size() + a_bucket); }
 		std::uint32_t MainCountWord(std::size_t a_bucket) const { return static_cast<std::uint32_t>(a_bucket); }
 	};
 	void PlanPlainBuckets(const MainLayout& a_layout, const Lookups& a_lookups, const SceneTables& a_tables, const IndirectState& a_indirect, PlainBucketPlan& a_out);
-	/** @brief The deferred map header word of range a_range, which holds its bucket count. Must match BuildDrawsCS.hlsl. */
+	/** @brief The map header word with range a_range's bucket count. Must match BuildDrawsCS.hlsl. */
 	inline constexpr std::uint32_t DeferredMapHeaderWord(std::uint32_t a_range) { return 4 + a_range; }
 	static_assert(DeferredMapHeaderWord(kDeferredRanges - 1) < kPlainMapHeaderWords);
 
-	/** @brief A main epoch's frame block sizes per stage and register, which its latched copies take. */
+	/** @brief A main epoch's frame block sizes per stage and register. */
 	struct FrameBlockSizes
 	{
 		std::array<std::uint32_t, kConstantBufferRegisters> vs{}, ps{};
@@ -280,10 +252,9 @@ namespace SceneRenderer::Draws
 	/** @brief A main commit's latched copies, in write order and packed as LatchedUploads packs them. */
 	std::vector<LatchedCopy> MainLatchedLayout(const Resources& a_resources, bool a_depthOnly, const FrameBlockSizes& a_blocks, std::uint32_t a_buckets,
 		std::uint32_t a_plainWords);
-	/** @brief The bytes a layout takes of its latch block's slot. */
 	std::size_t LatchedBytes(const std::vector<LatchedCopy>& a_copies);
 
-	/** @brief The main pass's render area and depth range from the segment's last capture. */
+	/** @brief From the segment's last capture. */
 	struct MainViewport
 	{
 		std::uint32_t width = 0, height = 0;
@@ -315,9 +286,8 @@ namespace SceneRenderer::Draws
 	std::shared_ptr<PassFrame> MakeMainShape(const MainShapeInputs& a_in);
 
 	/**
-	 * @brief The main draw passes' pipeline statistics per run lease index, recorded while Active (CS_DCLF_PASS_STATS=1, or a
-	 * diagnostic capture records). CS_DCLF_PASS_STATS logs them when an index records again; a capture reads every index's
-	 * last results (PassStatsCapture::Read). Up to kRanges indices get a range.
+	 * @brief The main draw passes' pipeline statistics per run lease index, recorded while Active. CS_DCLF_PASS_STATS logs them when an
+	 * index records again; a diagnostic capture reads every index's last results (PassStatsCapture::Read).
 	 */
 	struct PassStats
 	{
@@ -331,10 +301,10 @@ namespace SceneRenderer::Draws
 			kKinds
 		};
 		static constexpr std::uint32_t kFields = 4;  // IA vertices, IA primitives, VS invocations, PS invocations
-		// What a readback range holds until the GPU resolves into it: no counter reaches it.
+		// Fills a readback range until the GPU resolves into it. No counter reaches it.
 		static constexpr std::uint64_t kNotRun = ~0ull;
 		rhi::QueryPoolPtr pool;
-		std::shared_ptr<org::Buffer> readback;          // a range per index and kind (RangeAt)
+		std::shared_ptr<org::Buffer> readback;          // a range per index and kind
 		std::vector<std::array<bool, kKinds>> written;  // by index
 		std::vector<std::uint32_t> rangeOf;             // by lease index, UINT32_MAX for none
 		std::uint32_t ranges = 0;
@@ -342,14 +312,13 @@ namespace SceneRenderer::Draws
 		std::array<std::array<std::uint64_t, kFields>, kKinds> totals{};
 		std::array<std::uint32_t, kKinds> samples{};
 		std::array<std::uint32_t, kKinds> recorded{};  // recordings that resolve each kind, for the capture
-		std::uint32_t refused = 0;                     // runs RangeOf found no range for
-		// One query's result in the backend's own layout: Vulkan writes the 4 counters asked for, D3D12 all 11 of its struct.
+		std::uint32_t refused = 0;                     // runs without a range
+		// One query's result in the backend's layout: Vulkan writes the 4 counters asked for, D3D12 all 11 of its struct.
 		std::uint32_t stride = kFields * sizeof(std::uint64_t);
 		std::array<std::uint32_t, kFields> offsets{ 0, 8, 16, 24 };
 
-		/** @brief Where an index's range for the kind starts in the readback. */
 		std::uint64_t RangeAt(std::size_t a_slot, Kind a_kind) const { return (std::uint64_t(a_slot) * kKinds + a_kind) * stride; }
-		/** @brief The range's counters in the mapped readback, in kFields order. False while it holds the sentinel. */
+		/** @brief The range's counters in kFields order. False while it holds kNotRun. */
 		bool Values(const void* a_mapped, std::size_t a_slot, Kind a_kind, std::array<std::uint64_t, kFields>& a_values) const
 		{
 			const auto* range = static_cast<const std::byte*>(a_mapped) + RangeAt(a_slot, a_kind);
@@ -360,7 +329,6 @@ namespace SceneRenderer::Draws
 			}
 			return true;
 		}
-		/** @brief Writes the sentinel over the range, so a range the GPU does not resolve into again reads as not run. */
 		void MarkNotRun(void* a_mapped, std::size_t a_slot, Kind a_kind) const
 		{
 			auto* range = static_cast<std::byte*>(a_mapped) + RangeAt(a_slot, a_kind);
@@ -368,13 +336,13 @@ namespace SceneRenderer::Draws
 				std::memcpy(range + offsets[f], &kNotRun, sizeof(std::uint64_t));
 		}
 
-		/** @brief CS_DCLF_PASS_STATS: the statistics are on for the session and logged. */
+		/** @brief CS_DCLF_PASS_STATS. */
 		static bool Enabled()
 		{
 			return DCLF::Diagnostics::Observe().passStats;
 		}
 
-		/** @brief Whether the passes record their queries now. A change re-records the passes (their revision includes it). */
+		/** @brief A change re-records the passes, since their revision includes it. */
 		static bool Active()
 		{
 			return Enabled() || PassStatsCapture::active.load(std::memory_order_relaxed);
@@ -398,9 +366,8 @@ namespace SceneRenderer::Draws
 				for (std::uint32_t kind = 0; kind < kKinds; ++kind) {
 					if (!written[slot][kind])
 						continue;
-					// A range is marked written when its resolve is recorded, but a kept recording may not run again (its run
-					// lease moved on). The range holds the sentinel until the GPU resolves into it, and gets it back after each
-					// read, so a range still holding it was not run since the last sample.
+					// written is set when a resolve is recorded, but a kept recording may not run again. The sentinel goes back after each read, so
+					// a range still holding it was not run since the last sample.
 					std::array<std::uint64_t, kFields> run{};
 					if (!Values(mapped, slot, Kind(kind), run)) {
 						++sample.notRun[kind];
@@ -417,9 +384,8 @@ namespace SceneRenderer::Draws
 		}
 
 		/**
-		 * @brief The run's range, by its lease index, given on first use. A published copy's index is its own for good. A leased
-		 * run's index is reused only once its run retired, so the next run of the index reads the last one's complete results.
-		 * A run past kRanges gets UINT32_MAX and is not counted.
+		 * @brief The run's range by its lease index, given on first use. An index is reused only once its run retired, so the next run reads
+		 * complete results. A run past kRanges gets UINT32_MAX and is not counted.
 		 */
 		std::uint32_t RangeOf(const org::RunRef& a_run)
 		{
@@ -434,7 +400,7 @@ namespace SceneRenderer::Draws
 			return range;
 		}
 
-		/** @brief Reads the range's results from its last use, then resets its query. Call before the pass begins. */
+		/** @brief Reads the range's last results, then resets its query. Call before the pass begins. */
 		void Start(rhi::CommandList& a_commands, std::uint32_t a_slot, Kind a_kind)
 		{
 			if (a_slot >= written.size())

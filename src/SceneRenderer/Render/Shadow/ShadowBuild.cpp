@@ -1,5 +1,4 @@
-// The shadow build. It writes the shadow list, the material rows and the frame record, mostly kept across builds in ShadowKept.
-// Runs on DCLF's thread pool as part of the snapshot build. The sun and point-light exclusions are built elsewhere.
+// The shadow list, material rows and frame record, mostly kept across builds in ShadowKept. Runs on DCLF's pool.
 
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Extensions/MaterialWrites.h"
@@ -15,13 +14,13 @@ namespace SceneRenderer::Draws
 {
 	namespace
 	{
-		/** @brief Whether the object is in DCLF's set for this mode. The mode's views draw only those objects. */
+		/** @brief The mode's views draw only the objects in DCLF's set. */
 		bool SetCaster(const SceneTables& a_tables, std::uint32_t a_object, std::uint32_t a_mode)
 		{
 			return a_object < a_tables.setPhases.size() && (a_tables.setPhases[a_object] & Extensions::ShadowViewsSet().phaseOfMode[a_mode]) != 0;
 		}
 
-		/** @brief The key slot of the technique on the object's geometry, or ~0u if there is none yet. */
+		/** @brief ~0u if there is none yet. */
 		std::uint32_t KeySlotOf(const SceneTables& a_tables, const Lookups& a_lookups, std::uint32_t a_object, std::uint32_t a_technique)
 		{
 			if (!a_technique)
@@ -33,18 +32,18 @@ namespace SceneRenderer::Draws
 			return it == a_lookups.shadowSlots.end() ? ~0u : it->second;
 		}
 
-		/** @brief The feature bits that drop a_object from a sun view excluding them (DrawInput::sunCasterExclusion). */
+		/** @brief See DrawInput::sunCasterExclusion. */
 		std::uint32_t SunCasterExclusionOf(const SceneTables& a_tables, std::uint32_t a_object)
 		{
 			return a_object < a_tables.featureBits.size() ? a_tables.featureBits[a_object] & Extensions::SunCasterExclusionBits() : 0u;
 		}
 
-		/** @brief An object's shadow list input for the modes in a_modes, bit m per mode. */
+		/** @brief a_modes has bit m per mode. */
 		DrawInput ShadowEntry(const SceneTables& a_tables, const Lookups& a_lookups, std::uint32_t a_object, std::uint32_t a_record, std::uint8_t a_modes,
 			std::uint32_t a_stream)
 		{
 			const auto& object = a_tables.objects[a_object];
-			// The record must fit the material field of the input's rows word, which BuildDrawsCS.hlsl reads.
+			// It must fit the material field of the input's rows word (BuildDrawsCS.hlsl).
 			if (a_record > kRowMaterialMask)
 				::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("shadow material row {} past an input's row fields", a_record));
 			std::uint32_t mask = 0;
@@ -58,17 +57,14 @@ namespace SceneRenderer::Draws
 			std::uint32_t occlusionKey[kOcclusionViews];
 			for (std::uint32_t v = 0; v < kOcclusionViews; ++v)
 				occlusionKey[v] = ((a_modes >> OcclusionModeOf(v)) & 1) ? KeySlotOf(a_tables, a_lookups, a_object, BaseTechnique(a_tables, OcclusionModeOf(v), a_object)) : ~0u;
-			// Keep the focus-only marker, which shares a bit with kObjectDecal. Views use it to skip the object outside focus shadows.
+			// The focus-only marker shares a bit with kObjectDecal. Views use it to skip the object outside focus shadows.
 			const std::uint32_t kept = ObjectFocusOnly(object.flags) ? kObjectFocusOnly : 0u;
 			return { casterKey == ~0u ? 0u : casterKey, a_record, object.geometryIndex, (object.flags & ~(kObjectDecal | kObjectForward)) | kept | kInputDrawable,
 				{ mask, casterKey, { occlusionKey[0], occlusionKey[1] } }, a_object, 0, DrawnRangesOf(a_tables, a_object), a_stream, FadeRootOf(a_tables, a_object),
 				a_record, SunCasterExclusionOf(a_tables, a_object) };
 		}
 
-		/**
-		 * @brief Marks rows whose texture transform moved. A slot stays watched while its two buffers differ or for 2 builds
-		 * after its last move, so the value from both buffers reaches the row.
-		 */
+		/** @brief Watches a slot while its two buffers differ and for 2 builds after its last move, so both buffers' values reach the row. */
 		template <class MarkRow>
 		void WatchTransformMoves(ShadowKept& k, std::uint64_t a_build, MarkRow&& a_markRow)
 		{
@@ -76,7 +72,7 @@ namespace SceneRenderer::Draws
 			const bool lost = Extensions::DrainTransformMoves(moved);
 			if (k.transformWatchBuild.size() < k.slotMaterial.size())
 				k.transformWatchBuild.resize(k.slotMaterial.size(), 0);
-			// Moves were dropped while no build ran, so watch every kept material.
+			// Moves were dropped while no build ran.
 			if (lost)
 				for (std::uint32_t slot = 1; slot < k.slotMaterial.size(); ++slot)
 					if (k.slotMaterial[slot]) {
@@ -105,7 +101,7 @@ namespace SceneRenderer::Draws
 			}
 		}
 
-		/** @brief Adds o to a mark list once, or clears its mark. A cleared entry leaves the list at its next pass. */
+		/** @brief A cleared entry leaves the list at its next pass. */
 		void SetMark(std::vector<std::uint32_t>& a_list, std::vector<std::uint8_t>& a_mark, std::uint32_t o, bool a_on)
 		{
 			if (a_mark.size() <= o)
@@ -118,7 +114,19 @@ namespace SceneRenderer::Draws
 			}
 		}
 
-		/** @brief State shared by the stages of the kept shadow build. */
+		/** @brief Clears an entry's shadow part, or removes the entry when the main build has no part in it. */
+		void DropShadowSide(ResidentRegion& r, std::uint32_t i)
+		{
+			if (r.sideOf[i] & kSideMain) {
+				DrawInput entry = r.inputs.Get()[i];
+				ClearShadowPart(entry);
+				r.sideOf[i] = kSideMain;
+				r.inputs.Set(i, entry);
+			} else {
+				r.RemoveEntry(r.inputs.Get()[i].objectIndex);
+			}
+		}
+
 		struct KeptShadowBuild
 		{
 			const ShadowInputs& in;
@@ -130,7 +138,7 @@ namespace SceneRenderer::Draws
 			std::uint32_t objects;
 			std::uint64_t build;
 			std::uint32_t transformBuffer = 0;
-			// Objects whose entries are rewritten after the modes update.
+			// Rewritten after the modes update.
 			std::vector<std::uint32_t> touched;
 
 			void WriteRow(std::uint32_t a_slot, const ShadowMaterialRow& a_row)
@@ -150,11 +158,11 @@ namespace SceneRenderer::Draws
 				auto* diffuse = k.slotDiffuse[a_slot].get();
 				const auto textureIt = diffuse ? lookups.shadowTextures.find(diffuse) : lookups.shadowTextures.end();
 				ShadowMaterialRow row;
-				// A material not captured yet has no texcoord records, and its row waits as for a texture.
+				// A material not captured yet has no texcoord records.
 				const bool ready = textureIt != lookups.shadowTextures.end() && textureIt->second != Lookups::kNone &&
 				                   WriterPublish::TexcoordsAt(k.slotMaterial[a_slot], transformBuffer, in.textureFlips, row.texcoord);
-				// A slot several objects share keeps drawing its written row when its diffuse changes, until the new one resolves. Its owner
-				// holds the old texture. With one user the slot was released, so its row waits.
+				// A shared slot keeps drawing its written row until its changed diffuse resolves, as its owner holds the old texture. With one user
+				// the slot was released, so its row waits.
 				k.slotReady[a_slot] = ready || k.slotOwner[a_slot] ? 1 : 0;
 				if (!ready)
 					return false;
@@ -177,8 +185,8 @@ namespace SceneRenderer::Draws
 					k.rowDirty.push_back(a_slot);
 				}
 			}
-			// Returns 0 for the plain row, the material's slot (acquired if new), or kNoRecord. A material's slot follows its diffuse: a
-			// shared material whose texture changed names the new one, and its row is written again.
+			// 0 for the plain row, the material's slot (acquired if new), or kNoRecord. When a shared material's texture changed, its slot names
+			// the new one and the row is written again.
 			std::uint32_t RecordOf(std::uint32_t o)
 			{
 				const auto& object = tables.objects[o];
@@ -213,8 +221,7 @@ namespace SceneRenderer::Draws
 					k.slotReady[slot] = 0;
 					MarkRow(slot);
 				} else {
-					// The address may name another material than at the last build, if the tables between let the old one go. Its row is
-					// written again, which changes nothing for the same one.
+					// The tables may have let the old material go, so the address may name another one. For the same one the rewrite changes nothing.
 					if (k.slotDiffuse[it->second].get() != tables.shadowDiffuse[o])
 						k.slotDiffuse[it->second].copy_from(tables.shadowDiffuse[o]);
 					MarkRow(it->second);
@@ -261,7 +268,7 @@ namespace SceneRenderer::Draws
 					return 0;
 				if (occlusionMode ? !ModeTechnique(tables, m, o) : (object.flags & kObjectNoShadow) != 0)
 					return 0;
-				// A set member that cannot be drawn is a defect, so it is counted with what waits.
+				// A set member that cannot be drawn is a defect, counted with what waits.
 				if (!SetCaster(tables, o, m))
 					return 0;
 				const std::uint32_t record = k.objectRecord[o];
@@ -272,7 +279,7 @@ namespace SceneRenderer::Draws
 						out.setWaitingFirst = fmt::format("object {} mode {}: {} {}", o, m, a_why, a_value);
 					return 2;
 				};
-				// Waits for the scene buffers to grow. The resync after growth reads it again.
+				// The resync after the growth reads it again.
 				if (!ObjectFits(tables, o, in.addresses.fit))
 					return wait("scene buffers", o);
 				if (record != 0 && !(record < k.slotReady.size() && k.slotReady[record]))
@@ -317,7 +324,7 @@ namespace SceneRenderer::Draws
 				Hold(m, o, result == 1);
 			}
 
-			/** @brief Writes o's shadow words into the shared region. The main build owns the rest of the entry. */
+			/** @brief The main build owns the rest of the entry. */
 			void WriteEntry(std::uint32_t o)
 			{
 				const std::uint8_t heldNow = o < k.heldModes.size() && o < objects ? k.heldModes[o] : std::uint8_t{ 0 };
@@ -327,14 +334,7 @@ namespace SceneRenderer::Draws
 				if (!heldNow) {
 					if (i == kNoRegion || !(r.sideOf[i] & kSideShadow))
 						return;
-					if (r.sideOf[i] & kSideMain) {
-						DrawInput entry = r.inputs.Get()[i];
-						ClearShadowPart(entry);
-						r.sideOf[i] = kSideMain;
-						r.inputs.Set(i, entry);
-					} else {
-						r.RemoveEntry(o);
-					}
+					DropShadowSide(r, i);
 					++k.entriesWritten;
 					return;
 				}
@@ -354,15 +354,12 @@ namespace SceneRenderer::Draws
 			}
 		};
 
-		/**
-		 * @brief Starts the kept build. Empties ShadowKept on a resync, when the log was trimmed or the identity or scene buffers moved.
-		 * Returns whether it resynced.
-		 */
+		/** @brief Empties ShadowKept and returns true when the log was trimmed or the identity or scene buffers moved. */
 		bool BeginKeptBuild(KeptShadowBuild& b)
 		{
 			const auto& in = b.in;
 			auto& k = b.k;
-			// The journal keeps what the oldest payload backing still lacks.
+			// The journal keeps what the oldest payload backing lacks.
 			k.rows.BeginBuild(in.materialRowsOldestContentEpoch);
 			const bool resync = !k.cursor.Continues(b.tables.changeLog, in.tablesGeneration) || k.identity != in.addresses.identity ||
 			                    k.objectRecord.size() > b.objects || k.fit != in.addresses.fit;
@@ -380,7 +377,7 @@ namespace SceneRenderer::Draws
 			return resync;
 		}
 
-		/** @brief Starts the region half. On a resync it clears every shadow word in the shared region. */
+		/** @brief A resync clears every shadow word in the shared region. */
 		void BeginRegion(KeptShadowBuild& b, bool a_resync)
 		{
 			auto& r = *b.scene;
@@ -390,21 +387,11 @@ namespace SceneRenderer::Draws
 			for (std::uint32_t i = static_cast<std::uint32_t>(r.sideOf.size()); i-- > 0;) {
 				if (!(r.sideOf[i] & kSideShadow))
 					continue;
-				if (r.sideOf[i] & kSideMain) {
-					DrawInput entry = r.inputs.Get()[i];
-					ClearShadowPart(entry);
-					r.sideOf[i] = kSideMain;
-					r.inputs.Set(i, entry);
-				} else {
-					r.RemoveEntry(r.inputs.Get()[i].objectIndex);
-				}
+				DropShadowSide(r, i);
 			}
 		}
 
-		/**
-		 * @brief Collects the objects to read again and retakes their records. A view-state change rereads all of them,
-		 * because a record depends on whether Skylighting's map is drawn.
-		 */
+		/** @brief A view-state change rereads every object, since a record depends on whether Skylighting's map is drawn. */
 		void TakeChangedRecords(KeptShadowBuild& b, bool a_resync, std::vector<std::uint32_t>& a_changed)
 		{
 			auto& k = b.k;
@@ -425,7 +412,6 @@ namespace SceneRenderer::Draws
 				b.TakeRecord(o);
 		}
 
-		/** @brief Rewrites the dirty material rows and rebuilds the owner list if it changed. */
 		void UpdateMaterialRows(KeptShadowBuild& b)
 		{
 			auto& k = b.k;
@@ -436,7 +422,7 @@ namespace SceneRenderer::Draws
 						b.MarkRow(slot);
 			}
 			WatchTransformMoves(k, b.build, [&](std::uint32_t a_slot) { b.MarkRow(a_slot); });
-			// A slot whose texture is not resolved stays dirty for the next build.
+			// A slot whose texture is not resolved stays dirty.
 			for (std::size_t d = 0; d < k.rowDirty.size();) {
 				const std::uint32_t slot = k.rowDirty[d];
 				if (slot < k.slotMaterial.size() && k.slotMaterial[slot] && !b.MaterialRow(slot)) {
@@ -458,7 +444,7 @@ namespace SceneRenderer::Draws
 			b.out.bindingOwners.push_back(k.owners);
 		}
 
-		/** @brief Updates which objects each mode holds. A mode whose view states changed reads every object again. */
+		/** @brief A mode whose view states changed reads every object again. */
 		void UpdateModes(KeptShadowBuild& b, const std::vector<std::uint32_t>& a_changed)
 		{
 			auto& k = b.k;
@@ -490,7 +476,7 @@ namespace SceneRenderer::Draws
 			}
 		}
 
-		/** @brief Builds the per-frame list of face shapes with this walk's positions, one entry per object for all its modes. */
+		/** @brief The face shapes with this walk's positions, one entry per object for all its modes. */
 		void BuildFaceList(KeptShadowBuild& b)
 		{
 			auto& k = b.k;
@@ -528,7 +514,7 @@ namespace SceneRenderer::Draws
 		}
 	}
 
-	/** @brief The kept path's shared half. Updates rows and records in ShadowKept and notes the objects for the region half. */
+	/** @brief The half that needs no region. Notes the objects for the region half. */
 	void BuildKeptShadowShared(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out, ShadowKept& k,
 		const ShadowMaterialRow& a_plain, ShadowBuildSplit& a_split)
 	{
@@ -537,7 +523,7 @@ namespace SceneRenderer::Draws
 		++k.builds;
 		const std::uint64_t build = ++k.build;
 		KeptShadowBuild b{ a_in, a_tables, a_lookups, a_out, k, nullptr, objects, build };
-		// If the last region half never ran because its build was abandoned, carry its work into this build.
+		// The last build was abandoned before its region half.
 		const bool carried = a_split.pending;
 		b.touched.swap(a_split.touched);
 		if (!carried) {
@@ -546,7 +532,6 @@ namespace SceneRenderer::Draws
 		}
 		const bool resync = BeginKeptBuild(b);
 		if (resync) {
-			// Every object is read and touched again below.
 			b.touched.clear();
 			a_split.changed.clear();
 		}
@@ -573,7 +558,6 @@ namespace SceneRenderer::Draws
 		b.touched.swap(a_split.touched);
 	}
 
-	/** @brief The kept path's region half. Updates each mode, writes the region entries and builds the per-frame list. */
 	void BuildKeptShadowRegion(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out, ShadowKept& k,
 		ResidentRegion& a_scene, ShadowBuildSplit& a_split)
 	{
@@ -583,7 +567,7 @@ namespace SceneRenderer::Draws
 		b.transformBuffer = a_split.transformBuffer;
 		b.touched.swap(a_split.touched);
 		BeginRegion(b, a_split.resync);
-		// The main build's resync emptied the region, so rewrite every held object.
+		// The main build's resync emptied the region.
 		if (k.sceneResets != a_scene.resets) {
 			k.sceneResets = a_scene.resets;
 			for (std::uint32_t o = 0; o < k.heldModes.size() && o < objects; ++o)
@@ -605,7 +589,7 @@ namespace SceneRenderer::Draws
 
 	namespace
 	{
-		/** @brief Writes the geometry table and the frame record. Returns row 0, which serves every caster without alpha testing. */
+		/** @brief Returns row 0, which serves every caster without alpha testing. */
 		ShadowMaterialRow WriteShared(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
 			std::shared_ptr<const StreamViews>& a_streams)
 		{
@@ -620,11 +604,11 @@ namespace SceneRenderer::Draws
 			a_out.streams = std::move(a_streams);
 			AppendStreamRows(a_tables, a_in.addresses.streamBuffer, a_out.geometries);
 			if (a_in.addresses.streamBuffer)
-				a_out.streamRows = a_tables.streamRows;  // a view, safe because the published tables outlive the payload
-			// The diffuse comes from the material row. Everything else is here.
+				a_out.streamRows = a_tables.streamRows;  // a view, since the published tables outlive the payload
+			// All but the diffuse, which comes from the material row.
 			auto& frameRecord = a_out.frameRecord;
 			const std::uint32_t nullIndex = a_lookups.nullTexture == Lookups::kNone ? 0u : a_lookups.nullTexture;
-			// The commit gives a frame register that is still empty its null descriptor, which only the render thread can ask for.
+			// Only the render thread can ask for a null descriptor, so the commit fills the empty frame registers.
 			for (std::uint32_t t = 0; t < kTextureRegisters; ++t)
 				frameRecord.textures[t] = t < kPixelTextureSlots ? nullIndex : kInvalidIndex;
 			frameRecord.textures[kPlacementBufferRegister] = a_in.addresses.placementsIndex;
@@ -639,9 +623,7 @@ namespace SceneRenderer::Draws
 			return plain;
 		}
 
-		/**
-		 * @brief Non-kept path. Builds the material rows and returns each caster's and Skylighting occluder's row, or ~0u when it cannot draw.
-		 */
+		/** @brief Non-kept path. Returns each caster's and Skylighting occluder's row, or ~0u when it cannot draw. */
 		std::vector<std::uint32_t> BuildMaterialRows(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, ShadowPayload& a_out,
 			const ShadowMaterialRow& a_plain)
 		{
@@ -659,7 +641,7 @@ namespace SceneRenderer::Draws
 					objectRecord[o] = 0;
 					continue;
 				}
-				// Alpha-tested: one record per material.
+				// One record per alpha-tested material.
 				const auto* material = haveShadowMaterials ? a_tables.shadowMaterial[o] : nullptr;
 				if (!material) {
 					++a_out.skippedTexture;
@@ -696,7 +678,7 @@ namespace SceneRenderer::Draws
 			return objectRecord;
 		}
 
-		/** @brief Non-kept path. Finds the modes that draw each object, then writes one input per object. */
+		/** @brief Non-kept path. One input per object, for the modes that draw it. */
 		void BuildModeInputs(const ShadowInputs& a_in, const SceneTables& a_tables, const Lookups& a_lookups, const std::vector<std::uint32_t>& a_records, ShadowPayload& a_out)
 		{
 			std::vector<std::uint8_t> heldModes(a_tables.objects.size(), 0);
@@ -709,7 +691,7 @@ namespace SceneRenderer::Draws
 					const auto& object = a_tables.objects[o];
 					if (occlusionMode ? !ModeTechnique(a_tables, m, o) : (object.flags & kObjectNoShadow) != 0)
 						continue;
-					// A set member skipped below is a defect and is counted.
+					// Counted, as a member skipped below is a defect.
 					const bool member = SetCaster(a_tables, static_cast<std::uint32_t>(o), m);
 					if (!member)
 						continue;
@@ -739,7 +721,7 @@ namespace SceneRenderer::Draws
 					bool deferred = false, missing = false;
 					for (const std::uint32_t state : classStates) {
 						if (a_lookups.ShadowMapPipeline(m, state, slotIt->second) == Lookups::kNone) {
-							// shadowPipelines tells "not resolved yet" apart from "resolved to nothing".
+							// Tells "not resolved yet" apart from "resolved to nothing".
 							const auto pipelineIt = a_lookups.shadowPipelines.find({ technique, key.rasterFlags, key.vertexLayout, state });
 							(pipelineIt == a_lookups.shadowPipelines.end() ? deferred : missing) = true;
 						}
@@ -752,12 +734,12 @@ namespace SceneRenderer::Draws
 						++a_out.skippedPipeline;
 						continue;
 					}
-					// Faces and second-stream casters need this walk's positions.
+					// Needs this walk's positions.
 					const std::uint32_t streamIndex = StreamGeometry(a_tables, o, a_in.addresses.streamBuffer);
 					if (streamIndex == ~0u && (IsStreamObject(a_tables, o) || PositionInSecondStream(key.vertexLayout))) {
 						continue;
 					}
-					// No plane test here. BuildDraws tests the sun entry sphere on the GPU.
+					// BuildDraws tests the sun entry sphere on the GPU.
 					heldModes[o] |= static_cast<std::uint8_t>(1u << m);
 					streams[o] = streamIndex;
 					memberSkip.armed = false;
