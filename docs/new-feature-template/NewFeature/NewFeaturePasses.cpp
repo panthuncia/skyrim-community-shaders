@@ -66,7 +66,6 @@ struct NewFeaturePasses::Impl
 
 		a_client.id = kClientId;
 		a_client.passes = builder.TakeOrFatal(NewFeaturePasses::kName);
-		a_client.gates = { gate };
 		// Adopted is the value of the frame being drawn. The plain setting may already be the next frame's.
 		a_client.active = [] { return globals::features::newFeature.settings.Enabled.Adopted(); };
 		a_client.commit = [latch = latch, gate = gate](const FrameAnchors::Point&) {

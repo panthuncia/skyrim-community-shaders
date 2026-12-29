@@ -740,7 +740,6 @@ namespace FlickerScope::Graph
 		}
 		a_client.id = a_slot.clientId;
 		a_client.passes = builder.TakeOrFatal("FlickerScope");
-		a_client.gates = { gpu->gate };
 		a_client.repeats = true;
 		a_client.registerResources = [weak = std::weak_ptr<const Gpu>(gpu)](org::RenderGraph& a_graph) {
 			if (const auto g = weak.lock()) {

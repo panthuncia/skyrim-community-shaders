@@ -199,7 +199,6 @@ struct ViewAtmospherePasses::Impl
 		for (auto& pass : volumeBuilder.TakeOrFatal("Atmosphere and Fog"))
 			a_client.passes.push_back(std::move(pass));
 		a_client.sharedConstants = volumeBuilder.ReadsSharedConstants();
-		a_client.gates = { volume.Gate() };
 		a_client.registerResources = [this, depthPyramid](org::RenderGraph& a_graph) {
 			luminance->Register(a_graph);
 			transmittance->Register(a_graph);
@@ -321,7 +320,6 @@ struct ViewAtmospherePasses::Impl
 			compositeLatch->WriteValue(RenderGraph::RunGate::Current(), 0, committedParameters);
 		};
 		a_client.active = [this] { return pendingGroups.has_value(); };
-		a_client.gates = { gate };
 		a_client.registerResources = [this](org::RenderGraph& a_graph) { noCloud->Register(a_graph); };
 		// Every registration commits the same run, so the older one composes until the revision with the new one is adopted.
 		logger::info("[ORG] Atmosphere and Fog: a post-water composite for the next revision (fog {}, IBL {}, cubemap {}, Physical Sky {}, clouds {})",

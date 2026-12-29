@@ -945,7 +945,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			};
 			client.commit = [](const FrameAnchors::Point&) { Commit(); };
 			client.active = [] { return Path().pending != nullptr; };
-			client.gates = { a_state.gate, a_state.instances };
 			// New reads register only once the display's last run is done, never between its runs.
 			client.tapped = [](const FrameAnchors::Point&) {
 				auto& state = Path();

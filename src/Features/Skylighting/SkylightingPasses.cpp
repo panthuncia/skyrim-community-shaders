@@ -192,7 +192,6 @@ struct SkylightingPasses::Impl
 		a_client.id = kClientId;
 		a_client.passes = builder.TakeOrFatal("Skylighting");
 		a_client.sharedConstants = true;
-		a_client.gates = { gate };
 		a_client.registerResources = [this](org::RenderGraph& a_graph) {
 			for (const auto& volume : volumes)
 				volume->Register(a_graph);

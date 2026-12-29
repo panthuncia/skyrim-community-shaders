@@ -1347,8 +1347,6 @@ namespace RenderGraph::Engine::Skeleton
 			FrameAnchors::ClientDesc client{};
 			client.id = id;
 			client.passes = builder.TakeOrFatal("engine copies");
-			if (gate)
-				client.gates = { gate };
 			if (a_at == CopyAt::Own) {
 				client.commit = [a_kind](const FrameAnchors::Point&) {
 					if (const auto& own = CopyOf(a_kind).gate)
@@ -1532,7 +1530,6 @@ namespace RenderGraph::Engine::Skeleton
 							.atExecution = true });
 					a_client.active = [] { return false; };
 					a_client.segmentOnly = true;
-					a_client.gates = { build.*a_gate };
 					return a_key.build;
 				});
 		}

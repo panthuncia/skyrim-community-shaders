@@ -227,7 +227,6 @@ void CloudShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_reflections)
 			a_client.commit = [next](const FrameAnchors::Point&) { Commit(*next); };
 			// The anchor runs at every cubemap render.
 			a_client.active = [next] { return next->pending; };
-			a_client.gates = { next->gate };
 			return true;
 		});
 	impl = next;
@@ -497,7 +496,6 @@ void CloudShadowsPasses::SetupLayerOps(const D3D11_TEXTURE2D_DESC& a_layer)
 	client.registerResources = [next](org::RenderGraph& a_graph) { next->scratch->Register(a_graph); };
 	client.commit = [next](const FrameAnchors::Point& a_point) { CommitLayerOps(*next, a_point.anchor); };
 	client.active = [next] { return !next->ops.empty(); };
-	client.gates = { next->gate };
 	// The pre-depth stage taps once per reflection face.
 	client.repeats = true;
 	layerOps = next;

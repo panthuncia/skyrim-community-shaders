@@ -258,7 +258,6 @@ struct ViewAtmosphereReflection::Impl
 		a_client.id = kClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal("Atmosphere and Fog");
-		a_client.gates = { gate };
 		a_client.registerResources = [state = a_self](org::RenderGraph& a_graph) {
 			state->luminance->Register(a_graph);
 			state->transmittance->Register(a_graph);

@@ -489,7 +489,6 @@ namespace
 			.target = RenderGraph::AnchorPasses::TextureOf(*clean.texture),
 			.gate = 0u });
 		a_client.passes = builder.TakeOrFatal("Screenshot");
-		a_client.gates = { clean.gate };
 		a_client.registerResources = [twin = clean.texture.Get()](org::RenderGraph& a_graph) { twin->Register(a_graph); };
 		const std::weak_ptr<CleanScene> weak = a_clean;
 		a_client.active = [weak] {

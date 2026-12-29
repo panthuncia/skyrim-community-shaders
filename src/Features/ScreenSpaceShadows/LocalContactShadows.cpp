@@ -138,7 +138,6 @@ namespace
 		a_client.id = kClientId;
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal(LocalContactShadows::kName);
-		a_client.gates = { a_fixed->gate };
 		a_client.registerResources = [a_fixed, traced](org::RenderGraph& a_graph) {
 			a_fixed->result->Register(a_graph);
 			RenderGraph::Frame::RegisterTransients(a_graph, { traced.get() });

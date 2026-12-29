@@ -161,7 +161,6 @@ namespace
 	{
 		a_client.id = kClientId;
 		a_client.sharedConstants = true;
-		a_client.gates = { a_fixed->gate };
 		const int mode = a_shape.programs->mode;
 		// The passes write only the frame's skin rects, which hold every pixel a later pass reads (SubsurfaceScattering::FrameSkinRects).
 		// The rects do not overlap and a blur reads only inside its own, so each pass runs them side by side.

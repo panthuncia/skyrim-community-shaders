@@ -143,7 +143,6 @@ void DeferredClears::Setup()
 					return std::make_shared<ClearPass>(std::move(targets));
 				},
 				.atExecution = true });
-			a_out.gates = { Gate() };
 			a_out.commit = [](const FrameAnchors::Point&) { Gate()->OpenDispatch(0, 1); };
 			return true;
 		});

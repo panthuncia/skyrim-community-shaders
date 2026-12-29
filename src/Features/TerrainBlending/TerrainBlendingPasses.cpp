@@ -142,7 +142,6 @@ namespace
 				return std::make_shared<TerrainDepthClearPass>(depth, format, gate);
 			},
 			.atExecution = true });
-		a_client.gates = { gate };
 		a_client.commit = [gate](const FrameAnchors::Point&) {
 			// The depth pass, later in this frame, takes the same adopted values.
 			const bool* pages = PagesDraw().Adopted();
@@ -170,7 +169,6 @@ namespace
 			for (const auto* texture : { current->blendedDepth.Get(), current->blendedDepth16.Get(), current->mask.Get() })
 				texture->Register(a_graph);
 		};
-		a_client.gates = { gate };
 		// DepthBlend skips threads past the edge, and pixels outside a dynamic-resolution viewport are never read. The counts are per
 		// run, so a new size needs no new registration.
 		a_client.commit = [gate, current = a_impl](const FrameAnchors::Point&) {

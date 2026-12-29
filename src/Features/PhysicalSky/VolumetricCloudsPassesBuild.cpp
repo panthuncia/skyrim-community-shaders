@@ -438,7 +438,6 @@ bool VolumetricCloudsPasses::Impl::Make(const PhysicalSky& a_feature, const Clou
 	a_client.id = kCloudsClientId;
 	a_client.sharedConstants = builder.ReadsSharedConstants();
 	a_client.passes = builder.TakeOrFatal("Physical Sky clouds");
-	a_client.gates = { gate };
 	a_client.registerResources = [state = a_self](org::RenderGraph& a_graph) {
 		for (const auto& [_, twin] : Twins().textures2D)
 			twin->Register(a_graph);

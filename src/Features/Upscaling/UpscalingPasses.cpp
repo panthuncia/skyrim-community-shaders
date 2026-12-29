@@ -457,7 +457,6 @@ namespace
 				.bindings = { Bind::Srv(output), Bind::Uav(impl.output), Bind::Latch(0) },
 				.gate = kSharpenEntry });
 		a_evaluate.passes = builder.TakeOrFatal("Upscaling");
-		a_evaluate.gates = { impl.evaluateGate };
 		a_evaluate.registerResources = [weak](org::RenderGraph& a_graph) {
 			if (const auto impl = weak.lock()) {
 				impl->reactiveMask->Register(a_graph);
@@ -541,7 +540,6 @@ namespace
 		}
 		for (auto& pass : builder.TakeOrFatal("Upscaling"))
 			a_client.passes.push_back(std::move(pass));
-		a_client.gates = { impl.displayGate };
 		if (copyDepth)
 			Targets::DisplayFill::Add(a_client, kDisplayClientId, kOrderBase + 11, false);
 		const std::weak_ptr<Impl> weak = a_impl;
@@ -581,7 +579,6 @@ namespace
 				.gate = 0 });
 		a_client.sharedConstants = builder.ReadsSharedConstants();
 		a_client.passes = builder.TakeOrFatal("Upscaling");
-		a_client.gates = { impl.hudlessGate };
 		const std::weak_ptr<Impl> weak = a_impl;
 		a_client.registerResources = [weak, index](org::RenderGraph& a_graph) {
 			if (const auto impl = weak.lock())

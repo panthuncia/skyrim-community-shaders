@@ -144,7 +144,6 @@ namespace
 		a_client.active = [complete] { return complete && globals::state->HasDirectionalShadows(); };
 		// Read at frame start. The cascades need no bit of their own, since builds only make passes with them.
 		a_client.declared = [] { return globals::state->HasDirectionalShadows(); };
-		a_client.gates = { a_resources->gate };
 		a_client.commit = [a_resources, sourceWidth = a_inputs.sourceWidth](const FrameAnchors::Point&) {
 			const auto& gate = *a_resources->gate;
 			for (std::uint32_t mip = 0; mip < kMips; ++mip) {

@@ -332,7 +332,6 @@ struct DeferredComposite::Impl
 					gate->OpenDispatch(0, 1); },
 			.active = [this] { return frameReady; },
 			.sharedConstants = true,
-			.gates = { gate },
 		};
 		logger::info("[ORG] Deferred composite: a client for the next revision on the DeferredComposite anchor");
 		return true;
