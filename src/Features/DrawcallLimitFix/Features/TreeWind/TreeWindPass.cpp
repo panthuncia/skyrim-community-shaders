@@ -89,10 +89,7 @@ namespace DCLF::Features::TreeWind
 	{
 		std::shared_ptr<const void> Setup(const Api::PassSetup& a_setup)
 		{
-			auto scene = SharedSceneOf(a_setup.scene);
-			if (!scene || !scene->treeWind || !scene->trees)
-				return nullptr;
-			return scene;
+			return SharedSceneOf(a_setup.scene);
 		}
 
 		std::shared_ptr<org::RenderPass> MakePass(const Api::PassContext& a_context)

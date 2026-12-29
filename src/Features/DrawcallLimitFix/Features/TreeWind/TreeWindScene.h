@@ -24,7 +24,7 @@ namespace SceneRenderer::Api
 
 namespace DCLF::Features::TreeWind
 {
-	/** @brief The trees' GPU state. Render thread, made once at setup. Without the program the wind rows stay zero and the pass is not in the graph. */
+	/** @brief The trees' GPU state. Render thread, made whole at setup. */
 	struct TreeWindScene
 	{
 		Draws::Versioned trees, treeClocks;
