@@ -231,9 +231,7 @@ find_library(DETOURS_LIBRARY detours REQUIRED)
 # Vulkan headers must match across the upscaler and plugin overlay (DXVK) interop boundary.
 find_package(Vulkan REQUIRED)
 
-# NVIDIA Nsight Aftermath. A GPU fault otherwise surfaces only as VK_ERROR_DEVICE_LOST with
-# nothing to attribute it to; Aftermath turns that into a dump naming the faulting shader and
-# the last markers the GPU reached. Searched in order: -DAFTERMATH_SDK_DIR, the
+# The Nsight Aftermath SDK. Searched in order: -DAFTERMATH_SDK_DIR, the
 # NSIGHT_AFTERMATH_SDK environment variable, then a vendored extern/aftermath.
 if(AFTERMATH)
     set(AFTERMATH_SDK_DIR
@@ -286,10 +284,8 @@ if(AFTERMATH)
     target_link_libraries(${PROJECT_NAME} PRIVATE "${_AFTERMATH_LIB}" delayimp)
     target_compile_definitions(${PROJECT_NAME} PRIVATE CS_ENABLE_AFTERMATH)
 
-    # Delay-load it. The SDK runtime ships in CommunityShaders/bin, which is not on the DLL search
-    # path, so an ordinary import would stop CommunityShaders.dll loading at all whenever the file
-    # is missing -- a diagnostic aid must never be able to do that. Aftermath::Enable() loads it by
-    # full path first and touches no imported symbol if that fails.
+    # The runtime ships in CommunityShaders/bin, which is not on the DLL search path. Aftermath::Enable() loads it by full
+    # path first and touches no imported symbol if that fails.
     target_link_options(
         ${PROJECT_NAME}
         PRIVATE "/DELAYLOAD:GFSDK_Aftermath_Lib.x64.dll"
@@ -371,11 +367,8 @@ if(DEVBENCH_BRIDGE)
     target_compile_definitions(${PROJECT_NAME} PRIVATE DEVBENCH_BRIDGE_ENABLED)
 endif()
 
-# Nsight Perf: NVPERF_SUPPORT with NVPERF_SDK_ROOT. The SDK is a login-gated NVIDIA download,
-# so it is never fetched. The backend builds with NVPERF_ENABLED, on OpenRenderGraph's
-# Telemetry/NvPerfCapture, which links the same SDK (NVPerf::Host, ORG_ENABLE_NVPERF). nvperf_grfx_host.dll is delay-loaded
-# and installed once, in CommunityShaders/bin beside the DXVK DLLs; NvPerf loads it by path before the first call, so
-# the plugin still loads where the file is absent.
+# Nsight Perf. The SDK is a login-gated NVIDIA download, so it is never fetched. nvperf_grfx_host.dll is delay-loaded and
+# installed in CommunityShaders/bin; NvPerf loads it by path before the first call, so the plugin still loads without it.
 set(CS_NVPERF_DLL)
 if(NVPERF_SUPPORT)
     find_path(
