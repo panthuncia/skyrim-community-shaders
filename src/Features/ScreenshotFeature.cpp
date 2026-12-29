@@ -630,7 +630,7 @@ bool ScreenshotFeature::PendingScreenshot::CropReadback()
 }
 
 bool ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
-{
+try {
 	std::call_once(screenshotLaneMade, [this] {
 		screenshotLane = new RenderGraph::Frame::JobLane<PendingScreenshot>({ "screenshot", RenderGraph::Frame::Executor::Background },
 			[this](PendingScreenshot& a_screenshot) { ProcessScreenshot(a_screenshot); });
@@ -639,6 +639,10 @@ bool ScreenshotFeature::EnqueueScreenshot(PendingScreenshot&& screenshot)
 	if (!posted)
 		logger::error("Screenshot failed: could not hand off to the screenshot lane: the screenshot lane stopped");
 	return posted;
+} catch (const std::exception& e) {
+	// Short of memory, lose the picture rather than the game.
+	logger::error("Screenshot failed: could not hand off to the screenshot lane: {}", e.what());
+	return false;
 }
 
 void ScreenshotFeature::ProcessScreenshot(PendingScreenshot& screenshot)
