@@ -208,10 +208,11 @@ public:
 	class ScopedFactors
 	{
 	public:
-		explicit ScopedFactors(const Factors& a_factors) :
+		explicit ScopedFactors(const Factors* a_factors) :
 			previous(threadFactors)
 		{
-			threadFactors = &a_factors;
+			if (a_factors)
+				threadFactors = a_factors;
 		}
 		~ScopedFactors() { threadFactors = previous; }
 		ScopedFactors(const ScopedFactors&) = delete;

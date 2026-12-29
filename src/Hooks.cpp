@@ -317,7 +317,7 @@ namespace WeatherExtensions
 		{
 			NativeHooks::Fired<Sky_SetDirectionalAmbientColors>();
 			if (globals::features::effects11.loaded) {
-				const Effects11::GameSideFactors factors;
+				const SettingManager::ScopedFactors factors(globals::features::effects11.GameFactors());
 				globals::features::effects11.CheckCommonData();
 				if (globals::features::effects11.enableEffect) {
 					// The engine passes Sky's own cube by reference, so overriding in place would

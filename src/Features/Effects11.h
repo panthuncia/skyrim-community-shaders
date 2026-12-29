@@ -353,16 +353,7 @@ public:
 	 * renders) blend by the time of day and weather of the snapshot the game side last built. The
 	 * render side keeps the factors of the snapshot it renders. Does nothing anywhere else.
 	 */
-	class GameSideFactors
-	{
-	public:
-		GameSideFactors();
-		GameSideFactors(const GameSideFactors&) = delete;
-		GameSideFactors& operator=(const GameSideFactors&) = delete;
-
-	private:
-		std::optional<SettingManager::ScopedFactors> scope;
-	};
+	const SettingManager::Factors* GameFactors();
 	void OverridePointLightColor(float3& a_color);
 
 	struct DirectionalAmbientColors
@@ -416,8 +407,6 @@ private:
 	/** @brief The game side's factors (GameSideFactors), for Snapshot::Building()'s id. Game side. */
 	std::uint64_t gameFactorsSnapshot = 0;
 	SettingManager::Factors gameFactors;
-	/** @brief gameFactors for the newest built snapshot, or null off native's game side. */
-	const SettingManager::Factors* GameFactors();
 
 	/** @brief Point light settings, resolved once per frame in CheckCommonData since OverridePointLightColor runs per light. */
 	struct PointLightingParams
