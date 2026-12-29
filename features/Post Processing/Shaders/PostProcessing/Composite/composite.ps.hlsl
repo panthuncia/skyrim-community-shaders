@@ -40,22 +40,24 @@ struct CompositeConstants
 // TexBlurredLuminance: the broad base. LinearSampler: linear clamp (local exposure and flare). BloomSampler: linear
 // border (bloom). Physical Lens's entries come last, so the block without them is a prefix of the one with them.
 // diffraction_parameters.hlsli declares its Diffraction block.
+#define COMPOSITE_SHARED_RESOURCES(X)                           \
+	X(SHARED, ConstantBuffer, Shared, 0)                 \
+	X(SRV, Texture2D<float4>, TexColor, 0)               \
+	X(SRV, Texture2D<float4>, TexBloom, 1)               \
+	X(SRV, Texture2D<float4>, TexFlare, 2)               \
+	X(SRV, Texture2D<float4>, TexGlare, 3)               \
+	X(SRV, StructuredBuffer<float>, TexAdaptation, 4)    \
+	X(SRV, Texture2D<float>, TexLocalExposureLog, 5)     \
+	X(SRV, Texture3D<float2>, TexLuminanceGrid, 6)       \
+	X(SRV, Texture2D<float>, TexBlurredLuminance, 7)     \
+	X(SAMPLER, SamplerState, LinearSampler, 0)           \
+	X(SAMPLER, SamplerState, BloomSampler, 1)            \
+	X(CBUFFER, AutoExposureConstants, AutoExposure, 1)   \
+	X(CBUFFER, LocalExposureConstants, LocalExposure, 2) \
+	X(CBUFFER, CompositeConstants, Composite, 3)
 #ifdef HAS_PHYSICAL_LENS
 #	define COMPOSITE_RESOURCES(X)                           \
-		X(SHARED, ConstantBuffer, Shared, 0)                 \
-		X(SRV, Texture2D<float4>, TexColor, 0)               \
-		X(SRV, Texture2D<float4>, TexBloom, 1)               \
-		X(SRV, Texture2D<float4>, TexFlare, 2)               \
-		X(SRV, Texture2D<float4>, TexGlare, 3)               \
-		X(SRV, StructuredBuffer<float>, TexAdaptation, 4)    \
-		X(SRV, Texture2D<float>, TexLocalExposureLog, 5)     \
-		X(SRV, Texture3D<float2>, TexLuminanceGrid, 6)       \
-		X(SRV, Texture2D<float>, TexBlurredLuminance, 7)     \
-		X(SAMPLER, SamplerState, LinearSampler, 0)           \
-		X(SAMPLER, SamplerState, BloomSampler, 1)            \
-		X(CBUFFER, AutoExposureConstants, AutoExposure, 1)   \
-		X(CBUFFER, LocalExposureConstants, LocalExposure, 2) \
-		X(CBUFFER, CompositeConstants, Composite, 3)         \
+		COMPOSITE_SHARED_RESOURCES(X)                        \
 		X(SRV, Texture2DArray<float>, TexPhysicalFlare, 8)   \
 		X(SRV, Texture2DArray<float4>, TexPhysicalLens, 9)   \
 		X(SRV, StructuredBuffer<float4>, TexWaveKernel, 10)  \
@@ -65,21 +67,7 @@ struct CompositeConstants
 		X(SRV, Texture2DArray<float>, TexWaveTail, 14)       \
 		X(EXTERN_LATCH, DiffractionConstants, Diffraction, 4)
 #else
-#	define COMPOSITE_RESOURCES(X)                           \
-		X(SHARED, ConstantBuffer, Shared, 0)                 \
-		X(SRV, Texture2D<float4>, TexColor, 0)               \
-		X(SRV, Texture2D<float4>, TexBloom, 1)               \
-		X(SRV, Texture2D<float4>, TexFlare, 2)               \
-		X(SRV, Texture2D<float4>, TexGlare, 3)               \
-		X(SRV, StructuredBuffer<float>, TexAdaptation, 4)    \
-		X(SRV, Texture2D<float>, TexLocalExposureLog, 5)     \
-		X(SRV, Texture3D<float2>, TexLuminanceGrid, 6)       \
-		X(SRV, Texture2D<float>, TexBlurredLuminance, 7)     \
-		X(SAMPLER, SamplerState, LinearSampler, 0)           \
-		X(SAMPLER, SamplerState, BloomSampler, 1)            \
-		X(CBUFFER, AutoExposureConstants, AutoExposure, 1)   \
-		X(CBUFFER, LocalExposureConstants, LocalExposure, 2) \
-		X(CBUFFER, CompositeConstants, Composite, 3)
+#	define COMPOSITE_RESOURCES(X) COMPOSITE_SHARED_RESOURCES(X)
 #endif
 // The fused outputs' entries come after the list (Passes/Composite.cpp): Color Grading's LUT and constants, or the output
 // conversion constants.
