@@ -11,8 +11,8 @@
 namespace Input
 {
 	/**
-	 * @brief A value with one writer and any number of readers that never block the writer. The sequence is odd during a store, and a reader whose copy
-	 * saw it odd or changed copies again. The words are atomics, so a torn copy is only discarded, never undefined behaviour.
+	 * @brief A value with one writer and any number of readers that never block it. The sequence is odd during a store, and a reader whose copy saw it odd
+	 * or changed copies again. The words are atomics, so a torn copy is never undefined behaviour.
 	 */
 	template <class T>
 	class Seqlock
@@ -34,7 +34,6 @@ namespace Input
 			sequence_.store(sequence + 2, std::memory_order_release);
 		}
 
-		/** @brief The newest value. Any thread. */
 		T Load() const
 		{
 			std::array<std::uint64_t, kWords> raw;

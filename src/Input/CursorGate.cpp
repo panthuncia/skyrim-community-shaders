@@ -82,7 +82,6 @@ namespace Input::CursorGate
 
 		bool OnWindowThread() { return Get().thread.load(std::memory_order_acquire) == GetCurrentThreadId(); }
 
-		/** @brief Logs each call once, with the first module that made it. */
 		void LogHeld(const char* a_call, void* a_caller)
 		{
 			static std::mutex s_mutex;
@@ -224,7 +223,6 @@ namespace Input::CursorGate
 			return shared.background.load(std::memory_order_acquire) || shared.hadFocus.load(std::memory_order_acquire);
 		}
 
-		/** @brief A user32 call that gives a_window the focus. */
 		template <class Result>
 		Result TakeFocus(Result(WINAPI* a_real)(HWND), const char* a_call, void* a_caller, HWND a_window)
 		{
@@ -281,8 +279,8 @@ namespace Input::CursorGate
 			return g_setWindowPos(a_window, a_after, a_x, a_y, a_width, a_height, a_flags);
 		}
 
-		// The engine opens the keyboard and the mouse for GetActiveWindow(), which is null while another process has the focus. They would then stay shared
-		// and read the keys typed in other windows, so the engine gets its own window there.
+		// The engine opens the keyboard and the mouse for GetActiveWindow(), which is null while another process has the focus. They would then read the
+		// keys typed in other windows, so the engine gets its own window there.
 		thread_local bool t_openingDevice = false;
 		decltype(&::GetActiveWindow) g_getActiveWindow = nullptr;
 
@@ -326,7 +324,6 @@ namespace Input::CursorGate
 				SetWindowLongPtrW(a_window, GWL_EXSTYLE, GetWindowLongPtrW(a_window, GWL_EXSTYLE) & ~WindowCursor().addedStyle);
 		}
 
-		/** @brief Window thread. */
 		void Gained(HWND a_window)
 		{
 			auto& shared = Get();
