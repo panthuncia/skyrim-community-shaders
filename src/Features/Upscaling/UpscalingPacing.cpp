@@ -16,21 +16,10 @@
 
 bool Upscaling::GetEffectiveReflex() const
 {
-	if (IsFrameGenerationActive()) {
-		switch (GetFrameGenMethod()) {
-		case FrameGenMethod::kDLSSG:
-			// Required: sl.dlss_g reports eFailReflexNotDetectedAtRuntime and generates nothing
-			// without it. Reflex's frame limiter works on this path.
-			return true;
-		case FrameGenMethod::kFSR:
-			// Off. FidelityFX's replacement swapchain owns the present, so low-latency mode does not
-			// improve this path's pacing. The frame limit still holds (GetRenderedFrameRateLimit).
-			return false;
-		default:
-			break;
-		}
-	}
-	return settings.reflexEnabled;
+	// DLSS-G needs it: sl.dlss_g reports eFailReflexNotDetectedAtRuntime and generates nothing without it.
+	// FSR-FG runs without it: FidelityFX's replacement swapchain owns the present, so low-latency mode does not
+	// improve this path's pacing. The frame limit still holds (GetRenderedFrameRateLimit).
+	return IsFrameGenerationActive() ? GetFrameGenMethod() == FrameGenMethod::kDLSSG : settings.reflexEnabled;
 }
 
 int Upscaling::GetMonitorRefreshRate() const
@@ -88,14 +77,9 @@ int Upscaling::ResolveFrameRateDivisor(int a_saved, int a_refresh)
 	// disagree: a divisor saved against a faster display is not offered at a slower one.
 	if (a_saved <= 0)
 		return 0;  // unlocked
-	const std::vector<int> options = FrameRateDivisorOptions(a_refresh);
-	for (int d : options) {
-		if (d == a_saved)
-			return a_saved;
-	}
 	// Not offered at this refresh rate: fall back to the fastest capped option, which is what the
 	// stepper lands on and therefore what the user is shown.
-	return 1;
+	return std::ranges::contains(FrameRateDivisorOptions(a_refresh), a_saved) ? a_saved : 1;
 }
 
 double Upscaling::GetTargetFrameRate() const
@@ -124,17 +108,13 @@ double Upscaling::GetFrameRateSettingLimit() const
 	// With frame generation an external layer owns the present: FFX's replacement returns at once
 	// instead of blocking on vblank, so without this cap nothing throttles the render thread and it
 	// renders frames that are never shown.
-	if (divisor <= 0 && EffectiveVsync())
-		return std::max(1.0, static_cast<double>(GetMonitorRefreshRate()));
-
-	if (divisor <= 0) {
-		// Unlocked means unlocked, for every frame-generation method. A DLSS-G cap lands on the
-		// presented cadence (GetRenderedFrameRateLimit), so capping at the refresh rate would halve
-		// the rendered rate with 2x generation, and raise input latency. The divisor gives
-		// generation headroom when it is wanted.
-		return 0.0;
-	}
+	//
+	// Without it, unlocked means unlocked, for every frame-generation method. A DLSS-G cap lands on the
+	// presented cadence (GetRenderedFrameRateLimit), so capping at the refresh rate would halve
+	// the rendered rate with 2x generation, and raise input latency.
 	const int refresh = GetMonitorRefreshRate();
+	if (divisor <= 0)
+		return EffectiveVsync() ? std::max(1.0, static_cast<double>(refresh)) : 0.0;
 
 	// Honour the same floor the settings UI applies when it builds the divisor list
 	// (refresh / d >= kMinTargetFps), so a divisor saved against a faster display does not cap the
@@ -189,21 +169,14 @@ double Upscaling::GetRenderedFrameRateLimit() const
 HRESULT Upscaling::PresentWithFrameGeneration(IDXGISwapChain* a_swapChain, UINT a_syncInterval, UINT a_flags,
 	const std::function<HRESULT(IDXGISwapChain*, UINT, UINT)>& a_present)
 {
-	auto* streamline = Streamline::GetSingleton();
-	if (!IsFrameGenerationActive())
-		return a_present(a_swapChain, a_syncInterval, a_flags);
-
-	if (GetFrameGenMethod() != FrameGenMethod::kDLSSG) {
-		// On frames where the render pass prepared no interpolation frame (the main menu, load screens, anywhere Main_UpdateJitter does
-		// not run) FFX passes the real frame through.
-		presentHasInputs.store(streamline->EnsureFSRFGPresentState(), std::memory_order_release);
-		return a_present(a_swapChain, a_syncInterval, a_flags);
+	if (IsFrameGenerationActive()) {
+		// DLSS-G needs a valid or passthrough tag for every present once it owns them. Between selecting it and its plugin's load the tag
+		// call does nothing, which is not a fault. FFX passes the real frame through where the render pass prepared none (the main menu,
+		// load screens).
+		auto* streamline = Streamline::GetSingleton();
+		const bool dlssg = GetFrameGenMethod() == FrameGenMethod::kDLSSG;
+		presentHasInputs.store(dlssg ? streamline->EnsureDLSSGPresentTag() : streamline->EnsureFSRFGPresentState(), std::memory_order_release);
 	}
-
-	// DLSS-G requires a valid or passthrough tag for every present, but only once it owns the
-	// present. Between selecting it and sl.dlss_g being loaded (a swapchain recreate apart), the tag
-	// call does nothing and says so, which is not a fault.
-	presentHasInputs.store(streamline->EnsureDLSSGPresentTag(), std::memory_order_release);
 	return a_present(a_swapChain, a_syncInterval, a_flags);
 }
 

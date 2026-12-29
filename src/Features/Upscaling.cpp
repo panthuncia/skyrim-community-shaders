@@ -33,6 +33,8 @@
 #include <cmath>
 #include <format>
 #include <nlohmann/json.hpp>
+#include <tuple>
+#include <utility>
 
 #include "Features/PostProcessing.h"
 #include "FlickerScope/FlickerScope.h"
@@ -80,6 +82,13 @@ namespace
 	bool FollowsRevisions()
 	{
 		return RenderGraphRuntime::Get().IsActive();
+	}
+
+	/** @brief Whether a_method is one of the vendors' upscalers. The other methods draw at the display's size. */
+	bool IsSdkMethod(Upscaling::UpscaleMethod a_method)
+	{
+		using enum Upscaling::UpscaleMethod;
+		return a_method == kFSR || a_method == kXeSS || a_method == kDLSS;
 	}
 }
 
@@ -149,16 +158,12 @@ void Upscaling::DrawSettings()
 		for (auto& s : fpsStrings)
 			fpsLabels.push_back(s.c_str());
 
-		const int maxSel = static_cast<int>(divisorOptions.size()) - 1;
-		const int effective = ResolveFrameRateDivisor(settings.frameRateLimitDivisor, refresh);
-		int sel = 0;
-		for (int i = 0; i <= maxSel; ++i) {
-			if (divisorOptions[i] == effective)
-				sel = i;
-		}
+		// Always one of the options.
+		const auto effective = std::ranges::find(divisorOptions, ResolveFrameRateDivisor(settings.frameRateLimitDivisor, refresh));
+		int sel = static_cast<int>(effective - divisorOptions.begin());
 		// Only an edit is stored: a slower display may not offer the saved divisor, and shows another in its place.
 		if (DrawStepper(T(TKEY("frame_rate"), "Frame Rate"), &sel, fpsLabels, /*disabled=*/!reflexAvailable))
-			settings.frameRateLimitDivisor = divisorOptions[std::clamp(sel, 0, maxSel)];
+			settings.frameRateLimitDivisor = divisorOptions[sel];
 		// Reflex does the limiting.
 		if (!reflexAvailable) {
 			ImGui::SameLine();
@@ -186,7 +191,7 @@ void Upscaling::DrawSettings()
 			if (running == techMethods[i])
 				techIdx = i;
 		if (DrawStepper(T(TKEY("upscaling_technique"), "Upscaling Technique"), &techIdx, techLabels))
-			selectUpscaler(techMethods[std::clamp(techIdx, 0, static_cast<int>(techMethods.size()) - 1)]);
+			selectUpscaler(techMethods[techIdx]);
 
 		if (streamline->IsUnavailable())
 			ImGui::TextDisabled("%s", T(TKEY("sl_unavailable_note"), "Streamline could not be loaded - upscalers and frame generation are unavailable"));
@@ -196,8 +201,7 @@ void Upscaling::DrawSettings()
 										 .c_str());
 
 		const UpscaleMethod cur = GetUpscaleMethod();
-		const bool hasPreset = (cur == UpscaleMethod::kFSR || cur == UpscaleMethod::kXeSS || cur == UpscaleMethod::kDLSS);
-		if (hasPreset) {
+		if (IsSdkMethod(cur)) {
 			const std::vector<const char*> presets = {
 				T(TKEY("preset_native"), "Native"),
 				T(TKEY("preset_quality"), "Quality"),
@@ -207,7 +211,7 @@ void Upscaling::DrawSettings()
 			};
 			int pIdx = std::clamp((int)settings.qualityMode, 0, 4);
 			if (DrawStepper(T(TKEY("upscale_preset"), "Upscale Preset"), &pIdx, presets))
-				settings.qualityMode = (uint)std::clamp(pIdx, 0, 4);
+				settings.qualityMode = (uint)pIdx;
 
 			if (cur == UpscaleMethod::kFSR)
 				ImGui::SliderFloat(T(TKEY("sharpness"), "Sharpness"), &settings.sharpnessFSR, 0.0f, 1.0f, "%.1f");
@@ -276,7 +280,7 @@ void Upscaling::DrawSettings()
 		if (DrawStepper(T(TKEY("fg_method"), "Frame Generation Method"), &fgSel, fgLabels)) {
 			settings.frameGeneration = (fgSel != 0);
 			if (fgSel != 0)
-				settings.frameGenMethod = (uint)fgMethods[std::clamp(fgSel, 0, static_cast<int>(fgMethods.size()) - 1)];
+				settings.frameGenMethod = (uint)fgMethods[fgSel];
 		}
 
 		if (streamline->FSRFGLacksQueues())
@@ -308,9 +312,7 @@ void Upscaling::DrawSettings()
 	if (reflexAvailable) {
 		ImGui::SeparatorText(T(TKEY("ll_header"), "Low Latency"));
 		const std::vector<const char*> reflexStates = { T(TKEY("off"), "Off"), T(TKEY("on"), "On"), T(TKEY("reflex_on_boost"), "On + Boost") };
-		const bool fgForcesReflex = IsFrameGenerationActive() &&
-		                            (GetFrameGenMethod() == FrameGenMethod::kDLSSG || GetFrameGenMethod() == FrameGenMethod::kFSR);
-		if (fgForcesReflex) {
+		if (IsFrameGenerationActive()) {
 			int idx = GetEffectiveReflex() ? (settings.reflexBoost ? 2 : 1) : 0;
 			DrawStepper(T(TKEY("nv_reflex"), "NVIDIA Reflex Low Latency"), &idx, reflexStates, /*disabled=*/true);
 			ImGui::SameLine();
@@ -500,22 +502,16 @@ Upscaling::UpscaleMethod Upscaling::GetUpscaleMethod() const
 {
 	auto* streamline = Streamline::GetSingleton();
 	auto method = static_cast<UpscaleMethod>(settings.upscaleMethod.Get());
-	for (uint32_t fallback = 0; fallback < 3; ++fallback) {
-		if (method == UpscaleMethod::kDLSS && !streamline->IsDLSSSupported()) {
-			method = static_cast<UpscaleMethod>(settings.upscaleMethodNoDLSS.Get());
-			if (method == UpscaleMethod::kDLSS)
-				method = UpscaleMethod::kFSR;
-			continue;
-		}
-		if (method == UpscaleMethod::kXeSS && !streamline->IsXeSSSupported()) {
+	if (method == UpscaleMethod::kDLSS && !streamline->IsDLSSSupported()) {
+		method = static_cast<UpscaleMethod>(settings.upscaleMethodNoDLSS.Get());
+		if (method == UpscaleMethod::kDLSS)
 			method = UpscaleMethod::kFSR;
-			continue;
-		}
-		if (method == UpscaleMethod::kFSR && !streamline->IsFSRSupported())
-			return UpscaleMethod::kTAA;
-		return method;
 	}
-	return UpscaleMethod::kTAA;
+	if (method == UpscaleMethod::kXeSS && !streamline->IsXeSSSupported())
+		method = UpscaleMethod::kFSR;
+	if (method == UpscaleMethod::kFSR && !streamline->IsFSRSupported())
+		method = UpscaleMethod::kTAA;
+	return method;
 }
 
 void Upscaling::ApplyHardwareDefaults()
@@ -525,33 +521,26 @@ void Upscaling::ApplyHardwareDefaults()
 	settings.hardwareDefaultsApplied = true;
 
 	// FSR is the code's default, so the value alone does not say that somebody chose it.
-	if (globals::state->IsSettingChosen(this, "upscaleMethod"))
+	if (globals::state->IsSettingChosen(this, "upscaleMethod") || settings.upscaleMethod != (uint)UpscaleMethod::kFSR)
 		return;
 
 	auto* sl = Streamline::GetSingleton();
-
-	if (settings.upscaleMethod == (uint)UpscaleMethod::kFSR) {
-		if (sl->IsDLSSSupported()) {
-			settings.upscaleMethod = (uint)UpscaleMethod::kDLSS;
-			settings.upscaleMethodNoDLSS = (uint)UpscaleMethod::kFSR;
-			logger::info("[Upscaling] Hardware default: DLSS selected (NVIDIA GPU detected)");
-		} else if (sl->IsXeSSHardwareAccelerated()) {
-			// XeSS loads on any vendor's card, but runs its matrix-engine path only on Intel's; elsewhere FSR stays.
-			settings.upscaleMethod = (uint)UpscaleMethod::kXeSS;
-			logger::info("[Upscaling] Hardware default: XeSS selected (Intel GPU detected via Streamline)");
-		}
+	if (sl->IsDLSSSupported()) {
+		settings.upscaleMethod = (uint)UpscaleMethod::kDLSS;
+		settings.upscaleMethodNoDLSS = (uint)UpscaleMethod::kFSR;
+		logger::info("[Upscaling] Hardware default: DLSS selected (NVIDIA GPU detected)");
+	} else if (sl->IsXeSSHardwareAccelerated()) {
+		// XeSS loads on any vendor's card, but runs its matrix-engine path only on Intel's; elsewhere FSR stays.
+		settings.upscaleMethod = (uint)UpscaleMethod::kXeSS;
+		logger::info("[Upscaling] Hardware default: XeSS selected (Intel GPU detected via Streamline)");
 	}
 }
 
 Upscaling::FrameGenMethod Upscaling::GetFrameGenMethod() const
 {
 	auto* sl = Streamline::GetSingleton();
-	const auto selected = static_cast<FrameGenMethod>(settings.frameGenMethod.Get());
-	if (selected == FrameGenMethod::kDLSSG)
-		return sl->IsDLSSGSupported() ? FrameGenMethod::kDLSSG : FrameGenMethod::kFSR;
-	return sl->IsFSRFGSupported() ? FrameGenMethod::kFSR :
-	       sl->IsDLSSGSupported() ? FrameGenMethod::kDLSSG :
-	                                FrameGenMethod::kFSR;
+	const bool wantsDLSSG = settings.frameGenMethod == static_cast<uint>(FrameGenMethod::kDLSSG);
+	return sl->IsDLSSGSupported() && (wantsDLSSG || !sl->IsFSRFGSupported()) ? FrameGenMethod::kDLSSG : FrameGenMethod::kFSR;
 }
 
 Upscaling::UpscaleMethod Upscaling::FrameUpscaleMethod() const
@@ -578,14 +567,9 @@ bool Upscaling::IsFrameGenerationActive() const
 
 bool Upscaling::IsFrameGenerationSelected() const
 {
-	if (!loaded || !settings.frameGeneration)
-		return false;
-	if (!FrameGen::NativePresenter::Get().Available())
-		return false;
-	auto fgMethod = GetFrameGenMethod();
-	if (fgMethod == FrameGenMethod::kDLSSG)
-		return Streamline::GetSingleton()->IsDLSSGSupported();
-	return Streamline::GetSingleton()->IsFSRFGSupported();
+	// GetFrameGenMethod takes the one the GPU supports, whichever is chosen.
+	const auto* sl = Streamline::GetSingleton();
+	return loaded && settings.frameGeneration && FrameGen::NativePresenter::Get().Available() && (sl->IsDLSSGSupported() || sl->IsFSRFGSupported());
 }
 
 void Upscaling::BeginRenderFrame()
@@ -674,7 +658,7 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 
 	// With no display size there is no render size or jitter to derive, so such a frame takes the unscaled branch.
 	const bool displayKnown = screenWidth > 0 && screenHeight > 0;
-	if (displayKnown && (upscaleMethod == UpscaleMethod::kFSR || upscaleMethod == UpscaleMethod::kXeSS || upscaleMethod == UpscaleMethod::kDLSS)) {
+	if (displayKnown && IsSdkMethod(upscaleMethod)) {
 		namespace Vars = RenderGraph::Frame::Vars;
 		// The adopted render size, which sized the textures this frame binds. Its method and quality are the ones FrameUpscaleMethod
 		// and FrameQualityMode return. Before revisions run it is derived the same way from the settings.
@@ -686,18 +670,11 @@ void Upscaling::ConfigureUpscaling(std::array<float, 2>& a_jitter)
 
 		// Report the internal resolution whenever the quality preset actually changes it, so a
 		// preset that silently fails to apply is visible without guessing from frame rate.
-		{
-			static int s_lastW = 0, s_lastH = 0;
-			static uint s_lastQuality = UINT_MAX;
-			if (s_lastW != renderWidth || s_lastH != renderHeight || s_lastQuality != qualityMode) {
-				s_lastW = renderWidth;
-				s_lastH = renderHeight;
-				s_lastQuality = qualityMode;
-				logger::info("[Upscaling] internal resolution {}x{} from {}x{} (quality {}, ratio {:.2f}x, method {})",
-					renderWidth, renderHeight, screenWidth, screenHeight, qualityMode,
-					Vars::UpscaleRatio(qualityMode), static_cast<uint>(upscaleMethod));
-			}
-		}
+		static std::tuple s_logged{ 0, 0, UINT_MAX };
+		if (const std::tuple now{ renderWidth, renderHeight, qualityMode }; std::exchange(s_logged, now) != now)
+			logger::info("[Upscaling] internal resolution {}x{} from {}x{} (quality {}, ratio {:.2f}x, method {})",
+				renderWidth, renderHeight, screenWidth, screenHeight, qualityMode,
+				Vars::UpscaleRatio(qualityMode), static_cast<uint>(upscaleMethod));
 		resolutionScale.x = static_cast<float>(renderWidth) / static_cast<float>(screenWidth);
 		resolutionScale.y = static_cast<float>(renderHeight) / static_cast<float>(screenHeight);
 
@@ -774,13 +751,7 @@ void Upscaling::PostDisplay()
 
 bool Upscaling::IsUpscalingActive() const
 {
-	auto method = FrameUpscaleMethod();
-
-	if (method != UpscaleMethod::kFSR && method != UpscaleMethod::kXeSS && method != UpscaleMethod::kDLSS) {
-		return false;
-	}
-
-	return resolutionScale.x < .99f;
+	return IsSdkMethod(FrameUpscaleMethod()) && resolutionScale.x < .99f;
 }
 
 namespace
@@ -887,17 +858,10 @@ void Upscaling::UpscaleDepth()
 {
 	ZoneScoped;
 
-	if (!IsUpscalingActive()) {
-		return;
-	}
-
-	const float2 screenSize = Util::DisplaySize();
-	if (screenSize.x <= 0.0f || screenSize.y <= 0.0f) {
-		return;
-	}
-
 	// The display client's depth pass is at the Upscale anchor, which PerformUpscaling runs next.
-	UpscalingPasses::Get().QueueDisplayDepth();
+	const float2 screenSize = Util::DisplaySize();
+	if (IsUpscalingActive() && screenSize.x > 0.0f && screenSize.y > 0.0f)
+		UpscalingPasses::Get().QueueDisplayDepth();
 }
 
 void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
@@ -915,8 +879,7 @@ void Upscaling::Main_UpdateJitter::thunk(RE::BSGraphics::State* a_state)
 		static std::uint64_t s_lastSubmitFrame = UINT64_MAX;
 		const auto& snapshot = Snapshot::Current();
 		const std::uint64_t renderFrame = Snapshot::Render().frame;
-		if (s_lastSubmitFrame != renderFrame) {
-			s_lastSubmitFrame = renderFrame;
+		if (std::exchange(s_lastSubmitFrame, renderFrame) != renderFrame) {
 			if (Streamline::RenderThreadSimulationMarkers() || (snapshot && s_lastSimEndSnapshot != snapshot->id)) {
 				if (snapshot)
 					s_lastSimEndSnapshot = snapshot->id;
@@ -943,7 +906,7 @@ void Upscaling::AroundEndOfFrame(const std::function<void()>& a_effects)
 	const bool windowUsable = !Upscaling::IsWindowUnusable();
 
 	// A frame whose schedule lacks the upscaler's passes draws as a suspended one: RunDisplay samples the display pair from the world.
-	const bool sdkMethod = upscaleMethod == UpscaleMethod::kFSR || upscaleMethod == UpscaleMethod::kXeSS || upscaleMethod == UpscaleMethod::kDLSS;
+	const bool sdkMethod = IsSdkMethod(upscaleMethod);
 	UpscalingPasses::Trace(UpscalingPasses::kTracePostHook | (sdkMethod ? UpscalingPasses::kTraceSdkMethod : 0u) |
 						   (Upscaling::IsUpscalerSuspended() ? UpscalingPasses::kTraceSuspended : 0u));
 	if (!Upscaling::IsUpscalerSuspended() && sdkMethod && UpscalingPasses::Get().EvaluateScheduled()) {
