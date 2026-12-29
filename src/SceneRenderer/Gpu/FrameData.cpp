@@ -1,14 +1,8 @@
-
 #include "SceneRenderer/Gpu/FrameData.h"
 
 #include "SceneRenderer/Observe/Observation.h"
 
 #include <Render/LatchBlock.h>
-
-#include <atomic>
-#include <cstring>
-#include <map>
-#include <vector>
 
 namespace SceneRenderer
 {

@@ -6,8 +6,6 @@
 #include "SceneRenderer/Scene/Model/SceneSet.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 
-#include <cstdint>
-
 namespace SceneRenderer
 {
 	struct FrameGlobals;

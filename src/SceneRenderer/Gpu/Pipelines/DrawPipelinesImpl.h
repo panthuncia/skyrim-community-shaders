@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include <memory>
-#include <mutex>
 // volk must precede every Vulkan header in a translation unit.
 #include <rhi_interop_vulkan.h>
 
@@ -36,8 +34,6 @@
 #include "SceneRenderer/Shading/VertexInput.h"
 #include "ShaderCache.h"
 
-#include <Tracy/Tracy.hpp>
-
 #include <ORGModuleServices/Async/PublishedValue.h>
 #include <ORGModuleServices/PipelineRegistry.h>
 #include <rhi_helpers.h>
@@ -45,14 +41,6 @@
 #include "SceneRenderer/Gpu/Pipelines/PipelineCensus.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Observe/Policy.h"
-#include <algorithm>
-#include <atomic>
-#include <chrono>
-#include <functional>
-#include <limits>
-#include <stdexcept>
-#include <string>
-#include <string_view>
 
 namespace SceneRenderer
 {

@@ -2,10 +2,6 @@
 
 #include "RenderGraph/ComputeProgram.h"
 
-#include <functional>
-#include <memory>
-#include <string_view>
-
 /**
 * @brief DCLF's fixed compute programs, declared at namespace scope. DrawcallLimitFix::SetupResources queues them all on the programs pool,
  * and CS's setup join builds them before the first frame, where a failed build is fatal. Later setups read them with Get().

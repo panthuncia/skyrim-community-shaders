@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "Features/DrawcallLimitFix/Integrations/LinearLighting/LinearLighting.h"
 #include "Features/LinearLighting.h"
@@ -6,16 +5,11 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/Lifetime.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "ShaderCache.h"
 #include "Snapshot/EngineReads.h"
-
-#include <bit>
-
-#include <cstring>
 
 namespace SceneRenderer
 {

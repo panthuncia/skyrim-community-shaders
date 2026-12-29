@@ -1,9 +1,4 @@
-
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
-
-#include "Utils/Zones.h"
-
-#include <algorithm>
 
 namespace SceneRenderer
 {

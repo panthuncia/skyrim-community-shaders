@@ -4,11 +4,6 @@
 #include "SceneRenderer/Gpu/SceneTree.h"
 #include "SceneRenderer/Gpu/SceneTreeCheck.h"
 
-#include <cstdint>
-#include <functional>
-#include <memory>
-#include <vector>
-
 /**
 * The scene tree in the plugin. Hooks send it messages, the composer's lane (ScenePublish.cpp) owns it, and any thread reads its versions.
 * CS_DCLF_TREE_CHECK compares it with a plain copy that gets the same messages (SceneTreeCheck.h).

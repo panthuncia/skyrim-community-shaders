@@ -1,10 +1,8 @@
-
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
 #include "SceneRenderer/Shading/GeometryPort.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-#include "Snapshot/EngineReads.h"
 #include "Snapshot/FrameCamera.h"
 #include "Snapshot/Holders.h"
 #include "Snapshot/Publication.h"
@@ -16,7 +14,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneTracker.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
-#include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/Views.h"
 #include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
 #include "SceneRenderer/Observe/Hooks.h"
@@ -26,13 +23,7 @@
 #include "SceneRenderer/Shading/MembershipPass.h"
 #include "Utils/Game.h"
 
-#include <algorithm>
-#include <array>
-#include <cstring>
-#include <string>
-
 #include <ankerl/unordered_dense.h>
-#include <atomic>
 
 namespace SceneRenderer
 {

@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
 #include "Snapshot/Holders.h"
 
@@ -8,10 +7,6 @@
 #include "SceneRenderer/Gpu/SceneValueLane.h"
 
 #include <ORGModuleServices/Async/SingleConsumerInbox.h>
-
-#include <atomic>
-#include <chrono>
-#include <deque>
 
 namespace SceneRenderer::ScenePublish::TreeLane
 {

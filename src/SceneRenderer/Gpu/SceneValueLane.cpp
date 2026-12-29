@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Gpu/SceneValueLane.h"
 
 #include "SceneRenderer/EngineAccess/Capture/SceneCapture.h"
@@ -14,10 +13,6 @@
 #include "RenderGraph/Fatal.h"
 
 #include <ORGModuleServices/Async/SingleConsumerInbox.h>
-
-#include <algorithm>
-#include <atomic>
-#include <cmath>
 
 namespace SceneRenderer::ScenePublish::ValueLane
 {

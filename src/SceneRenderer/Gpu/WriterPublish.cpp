@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Gpu/WriterPublish.h"
 #include "SceneRenderer/Observe/PoseEvents.h"
 
@@ -19,7 +18,6 @@
 #include "RenderGraph/FrameAnchors.h"
 #include "Scheduling/EngineJobs.h"
 #include "Simulation/Lane/Lane.h"
-#include "Simulation/Publication.h"
 #include "Simulation/Step.h"
 #include "StallProbe.h"
 #include "Utils/Switches.h"
@@ -27,18 +25,7 @@
 
 #include <swf/swf.h>
 
-#include <ankerl/unordered_dense.h>
-
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <cmath>
-#include <cstring>
 #include <intrin.h>
-#include <mutex>
-#include <shared_mutex>
-#include <thread>
-#include <vector>
 
 namespace SceneRenderer::WriterPublish
 {

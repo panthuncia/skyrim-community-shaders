@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/ShaderDebugInfo.h"
@@ -11,25 +10,6 @@
 #include "SceneRenderer/Render/Resources/GpuLayouts.h"
 #include "SceneRenderer/Render/Shadow/ShadowTechniques.h"
 #include "Utils/Zones.h"
-
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <bit>
-#include <cctype>
-#include <chrono>
-#include <cstring>
-#include <fstream>
-#include <iterator>
-#include <mutex>
-#include <regex>
-#include <span>
-#include <sstream>
-#include <string_view>
-#include <tuple>
-#include <unordered_set>
-
-#include <Tracy/Tracy.hpp>
 
 #include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/RenderGraphRuntime.h"

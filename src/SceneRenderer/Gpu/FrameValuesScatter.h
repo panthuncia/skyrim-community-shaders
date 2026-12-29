@@ -4,10 +4,6 @@
 
 #include "RenderGraph/BufferRef.h"
 
-#include <cstddef>
-#include <cstdint>
-#include <memory>
-
 namespace org
 {
 	class RenderPass;

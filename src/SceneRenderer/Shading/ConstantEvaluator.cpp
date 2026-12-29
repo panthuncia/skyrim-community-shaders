@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/EngineAccess/Capture/MapScene.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -9,9 +8,6 @@
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
-
-#include <array>
-#include <cstring>
 
 #include "FrameAnnotations.h"
 #include "State.h"

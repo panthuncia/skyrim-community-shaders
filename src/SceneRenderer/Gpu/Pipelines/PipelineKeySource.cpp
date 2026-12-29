@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Gpu/Pipelines/PipelineKeySource.h"
 
 #include "RenderGraph/Async/Lanes.h"
@@ -8,13 +7,6 @@
 #include "Utils/SharedShaderStore.h"
 
 #include <Windows.h>
-
-#include <charconv>
-#include <chrono>
-#include <filesystem>
-#include <format>
-#include <fstream>
-#include <sstream>
 
 namespace SceneRenderer
 {

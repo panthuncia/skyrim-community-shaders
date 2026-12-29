@@ -6,29 +6,15 @@
 #include "RenderGraph/PipelineCache.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/DeferredRanges.h"
-#include "SceneRenderer/Extensions/DrawFamilies.h"
 #include "SceneRenderer/Extensions/ObjectContributors.h"
-#include "SceneRenderer/Extensions/ProgramFamilies.h"
-#include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/Gpu/BuildExecutor.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawFamilyLaneSlots.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
 #include "SceneRenderer/Gpu/Pipelines/PipelineExpander.h"
-#include "SceneRenderer/Gpu/Pipelines/PipelineKeySource.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/SharedShaderStore.h"
 #include "Utils/Switches.h"
 
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
-#include <algorithm>
-#include <array>
-#include <bit>
-#include <chrono>
-#include <optional>
-#include <string>
-#include <type_traits>
-#include <vector>
 
 namespace SceneRenderer
 {

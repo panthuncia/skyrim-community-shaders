@@ -4,9 +4,6 @@
 
 #include <dxgiformat.h>
 
-#include <cstdint>
-#include <span>
-
 namespace SceneRenderer
 {
 	struct TargetFormats;

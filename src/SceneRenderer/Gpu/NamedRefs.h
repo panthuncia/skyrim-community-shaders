@@ -5,8 +5,6 @@
 #include <ORGModuleServices/GrowableBufferTypes.h>
 #include <Resources/Buffers/VersionedBuffer.h>
 
-#include <source_location>
-
 namespace SceneRenderer
 {
 	/** @brief Any thread. Null without a buffer or graph host. Every pass that reads one must declare the named buffer. */

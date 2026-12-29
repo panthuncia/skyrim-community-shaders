@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
 
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
@@ -6,9 +5,6 @@
 #include "SceneRenderer/Gpu/Pipelines/ShaderPrograms.h"
 
 #include <ankerl/unordered_dense.h>
-
-#include <memory>
-#include <shared_mutex>
 
 namespace SceneRenderer
 {

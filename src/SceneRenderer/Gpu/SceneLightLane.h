@@ -2,10 +2,6 @@
 
 #include "SceneRenderer/Gpu/ScenePublish.h"
 
-#include <atomic>
-#include <cstdint>
-#include <memory>
-
 namespace RE
 {
 	class NiLight;

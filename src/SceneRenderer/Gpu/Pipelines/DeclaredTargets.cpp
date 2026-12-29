@@ -9,9 +9,6 @@
 
 #include <d3d11.h>
 
-#include <array>
-#include <cstdint>
-
 namespace SceneRenderer::DeclaredTargets
 {
 	namespace

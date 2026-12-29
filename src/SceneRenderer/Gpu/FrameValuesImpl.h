@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "RenderGraph/BufferRefs.h"
@@ -45,16 +44,6 @@
 #include "Snapshot/Publication.h"
 #include "StallProbe.h"
 
-#include <bit>
-#include <cmath>
-#include <cstring>
-#include <deque>
-#include <limits>
-#include <map>
-#include <mutex>
-#include <optional>
-#include <unordered_map>
-
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/FrameStaging.h"
@@ -87,9 +76,7 @@
 #include <rhi.h>
 #include <rhi_interop.h>
 
-#include <algorithm>
 #include <ankerl/unordered_dense.h>
-#include <chrono>
 
 namespace SceneRenderer
 {

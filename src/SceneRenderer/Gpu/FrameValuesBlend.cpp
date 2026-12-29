@@ -2,11 +2,8 @@
 // render's presentation time.
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
-#include "SceneRenderer/Observe/PoseEvents.h"
 #include "SceneRenderer/Render/Direct/CullSimd.h"
 #include "Utils/AtomicStats.h"
-
-#include <bit>
 
 namespace SceneRenderer
 {

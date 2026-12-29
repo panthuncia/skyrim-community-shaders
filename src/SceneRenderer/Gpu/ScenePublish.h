@@ -8,15 +8,6 @@
 
 #include <ankerl/unordered_dense.h>
 
-#include <array>
-#include <cstdint>
-#include <memory>
-#include <optional>
-#include <span>
-#include <string>
-#include <string_view>
-#include <vector>
-
 namespace RE
 {
 	class BSGeometry;

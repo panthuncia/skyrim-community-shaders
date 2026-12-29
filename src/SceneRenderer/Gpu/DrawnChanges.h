@@ -3,9 +3,6 @@
 #include "SceneRenderer/Gpu/FrameValues.h"
 #include "SceneRenderer/Runtime/KeptState.h"
 
-#include <cstdint>
-#include <vector>
-
 namespace SceneRenderer
 {
 	struct BindlessPlacement;

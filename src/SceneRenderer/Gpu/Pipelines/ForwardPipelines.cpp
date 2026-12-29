@@ -1,42 +1,6 @@
-
-#include "RenderGraph/Async/EventQueue.h"
-#include "RenderGraph/Async/LatestSlot.h"
-#include "SceneRenderer/Extensions/DrawFamilies.h"
-#include "SceneRenderer/Extensions/MaterialPorts.h"
-#include "SceneRenderer/Extensions/Materials.h"
-#include "SceneRenderer/Extensions/ProgramFamilies.h"
-#include "SceneRenderer/Extensions/Views.h"
-#include "SceneRenderer/Gpu/BuildExecutor.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelines.h"
-#include "SceneRenderer/Gpu/Pipelines/DrawPipelinesRhi.h"
-#include "SceneRenderer/Gpu/Pipelines/EngineStates.h"
-#include "SceneRenderer/Scene/SceneWake.h"
-#include "SceneRenderer/Settings/Switches.h"
-
-#include "RenderGraph/RenderGraphRuntime.h"
-#include "SceneRenderer/Gpu/Pipelines/SpirvReflection.h"
-#include "SceneRenderer/Scene/Model/Lookups.h"
-#include "SceneRenderer/Shading/EngineShaders.h"
-#include "SceneRenderer/Shading/LightingConstants.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
-#include "SceneRenderer/Shading/VertexInput.h"
-#include "ShaderCache.h"
-
-#include <Tracy/Tracy.hpp>
-
-#include <ORGModuleServices/PipelineRegistry.h>
-#include <rhi_helpers.h>
-
 #include "RenderGraph/Fatal.h"
 #include "SceneRenderer/Gpu/Pipelines/DrawPipelinesImpl.h"
-#include "SceneRenderer/Observe/Observation.h"
-#include "SceneRenderer/Observe/Policy.h"
 #include "SceneRenderer/Render/Dropped.h"
-#include <algorithm>
-#include <atomic>
-#include <limits>
-#include <stdexcept>
-#include <string_view>
 
 namespace SceneRenderer
 {

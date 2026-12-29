@@ -1,16 +1,8 @@
-
 #include "SceneRenderer/Gpu/Pipelines/PipelineExpander.h"
 
 #include "SceneRenderer/Handoff/ShadowViews.h"
 #include "SceneRenderer/Scene/Model/Records.h"
 #include "ShaderCache.h"
-
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <map>
-#include <set>
-#include <tuple>
 
 namespace SceneRenderer
 {

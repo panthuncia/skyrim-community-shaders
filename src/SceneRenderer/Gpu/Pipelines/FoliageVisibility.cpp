@@ -15,8 +15,6 @@
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <rhi_helpers.h>
 
-#include <atomic>
-
 namespace SceneRenderer::FoliageVisibility
 {
 	namespace

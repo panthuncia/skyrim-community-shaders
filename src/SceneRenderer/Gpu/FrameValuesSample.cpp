@@ -1,7 +1,6 @@
 // The frame values' sampling job, on the preparation pool.
 
 #include "SceneRenderer/Gpu/FrameValuesImpl.h"
-#include "SceneRenderer/Observe/PoseEvents.h"
 
 namespace SceneRenderer
 {

@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
@@ -7,14 +6,8 @@
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 
-#include <bit>
-
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
-
-#include <array>
-#include <cstddef>
-#include <cstring>
 
 #include "Globals.h"
 #include "ShaderCache.h"

@@ -7,18 +7,6 @@
 
 #include <ORGModuleServices/Async/ThreadLogs.h>
 
-#include <array>
-#include <bit>
-#include <cstddef>
-#include <cstdint>
-#include <cstring>
-#include <memory>
-#include <span>
-#include <string_view>
-#include <tuple>
-#include <type_traits>
-#include <vector>
-
 namespace SceneRenderer::ScenePublish
 {
 	// ---- What is kept, and what the hooks write of it ----

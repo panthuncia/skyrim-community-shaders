@@ -1,13 +1,8 @@
-
 #include "SceneRenderer/Gpu/BuildExecutor.h"
 
 #include "RenderGraph/Async/Lanes.h"
 #include "SceneRenderer/Observe/Observation.h"
 #include "SceneRenderer/Runtime/SceneScheduler.h"
-
-#include <algorithm>
-#include <atomic>
-#include <utility>
 
 #include <ORGModuleServices/Async/SerializedTaskPump.h>
 

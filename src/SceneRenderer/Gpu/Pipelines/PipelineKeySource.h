@@ -6,17 +6,6 @@
 // don't parse are skipped. The first line names the version the file was written for: PipelineKeyLayout() for a manifest, plus the
 // shader sources and the driver for the unbuildable list. A file of another version is ignored and written anew.
 
-#include <atomic>
-#include <cstddef>
-#include <cstdint>
-#include <map>
-#include <mutex>
-#include <set>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
-
 namespace SceneRenderer
 {
 	using PipelineWords = std::vector<std::uint32_t>;

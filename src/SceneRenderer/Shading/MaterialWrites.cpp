@@ -5,7 +5,6 @@
 #include "SceneRenderer/EngineAccess/Capture/SceneEvents.h"
 #include "SceneRenderer/EngineAccess/Capture/SceneWriter.h"
 
-#include "RenderGraph/Async/EventQueue.h"
 #include "RenderGraph/FrameAnchors.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
@@ -20,16 +19,6 @@
 #include "Snapshot/Holders.h"
 
 #include <ankerl/unordered_dense.h>
-
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <cstddef>
-#include <cstring>
-#include <memory>
-#include <mutex>
-#include <span>
-#include <vector>
 
 namespace SceneRenderer::MaterialWrites
 {

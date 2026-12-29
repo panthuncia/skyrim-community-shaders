@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
 #include "SceneRenderer/Extensions/Materials.h"
@@ -11,13 +10,6 @@
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/EngineAccess/EngineReleases.h"
 #include "SceneRenderer/Gpu/WriterPublish.h"
-
-#include <algorithm>
-#include <atomic>
-#include <bit>
-#include <cstring>
-#include <span>
-#include <utility>
 
 namespace SceneRenderer::MaterialPort
 {

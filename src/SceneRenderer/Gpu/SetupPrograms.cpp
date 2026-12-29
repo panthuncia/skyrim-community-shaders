@@ -3,10 +3,6 @@
 #include "RenderGraph/Fatal.h"
 #include "RenderGraph/ProgramService.h"
 
-#include <string>
-#include <utility>
-#include <vector>
-
 namespace SceneRenderer::SetupPrograms
 {
 	struct Detail::Entry

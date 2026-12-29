@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Gpu/SceneLightLane.h"
 
 #include "RenderGraph/FrameAnchors.h"
@@ -11,8 +10,6 @@
 #include "SceneRenderer/Gpu/SceneLights.h"
 
 #include <ORGModuleServices/Async/ThreadLogs.h>
-
-#include <algorithm>
 
 namespace SceneRenderer::ScenePublish::LightLane
 {

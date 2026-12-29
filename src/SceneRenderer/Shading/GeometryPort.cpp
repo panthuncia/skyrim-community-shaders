@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Shading/GeometryPort.h"
 #include "Snapshot/EngineReads.h"
 
@@ -7,11 +6,6 @@
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Snapshot/CopyGroup.h"
-
-#include <algorithm>
-#include <bit>
-#include <cstring>
-#include <type_traits>
 
 #include "Features/LinearLighting.h"
 #include "Globals.h"

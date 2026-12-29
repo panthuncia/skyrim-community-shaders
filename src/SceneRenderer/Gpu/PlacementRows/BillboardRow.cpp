@@ -1,13 +1,8 @@
-
 #include "SceneRenderer/Gpu/PlacementRows/BillboardRow.h"
 
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
-
-#include <bit>
-#include <cmath>
-#include <limits>
 
 namespace SceneRenderer::PlacementRows
 {

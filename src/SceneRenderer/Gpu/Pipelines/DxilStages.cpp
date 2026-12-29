@@ -7,13 +7,6 @@
 
 #include <ankerl/unordered_dense.h>
 
-#include <algorithm>
-#include <cstring>
-#include <format>
-#include <memory>
-#include <shared_mutex>
-#include <string_view>
-
 namespace SceneRenderer::DxilStages
 {
 	ModuleKey KeyOf(std::span<const std::byte> a_module)

@@ -4,7 +4,6 @@
 #include "SceneRenderer/Extensions/ObjectContributors.h"
 #include "SceneRenderer/Extensions/RootStates.h"
 #include "SceneRenderer/Shading/FrameGlobals.h"
-#include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Utils/Hash.h"
 
 namespace SceneRenderer

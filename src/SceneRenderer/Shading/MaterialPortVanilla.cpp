@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
 #include "SceneRenderer/Shading/MaterialPort.h"
 
@@ -9,11 +8,6 @@
 #include "Simulation/Step.h"
 #include "Snapshot/CopyGroup.h"
 #include "Snapshot/EngineReads.h"
-
-#include <array>
-#include <bit>
-#include <cstring>
-#include <initializer_list>
 
 namespace SceneRenderer::MaterialPort
 {

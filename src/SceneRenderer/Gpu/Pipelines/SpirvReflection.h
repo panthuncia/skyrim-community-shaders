@@ -2,9 +2,6 @@
 
 #include <ORGModuleServices/ShaderReflection.h>
 
-#include <cstddef>
-#include <span>
-
 namespace SceneRenderer
 {
 	/** @brief OMS's stage reflection, with DXIL bindings numbered as DCLF's SPIR-V builds shift them. */

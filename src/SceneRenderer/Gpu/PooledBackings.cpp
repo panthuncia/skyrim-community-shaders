@@ -12,8 +12,6 @@
 #include <OpenRenderGraph/DeviceMemory.h>
 #include <Resources/Buffers/Buffer.h>
 
-#include <cstdlib>
-
 namespace SceneRenderer::PooledBackings
 {
 	namespace

@@ -1,4 +1,3 @@
-
 #include "SceneRenderer/Gpu/ScenePublish.h"
 #include "SceneRenderer/Gpu/SceneLightLane.h"
 #include "SceneRenderer/Gpu/SceneTreeLane.h"
@@ -23,7 +22,6 @@
 #include "SceneRenderer/Runtime/SceneScheduler.h"
 #include "SceneRenderer/Shading/LightingDescriptors.h"
 #include "Simulation/Lane/Lane.h"
-#include "Simulation/Publication.h"
 #include "Snapshot/EngineReads.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/MenuState.h"
@@ -31,18 +29,6 @@
 
 #include <ORGModuleServices/Async/InboxQueue.h>
 #include <ORGModuleServices/Async/ThreadLogs.h>
-
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <bit>
-#include <chrono>
-#include <cmath>
-#include <cstring>
-#include <deque>
-#include <limits>
-#include <mutex>
-#include <thread>
 
 namespace SceneRenderer::ScenePublish
 {

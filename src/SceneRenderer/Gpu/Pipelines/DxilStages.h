@@ -4,12 +4,6 @@
 
 #include <ORGModuleServices/ShaderReflection.h>
 
-#include <array>
-#include <cstddef>
-#include <cstdint>
-#include <span>
-#include <string>
-
 namespace org::services
 {
 	struct ShaderCompileRequest;

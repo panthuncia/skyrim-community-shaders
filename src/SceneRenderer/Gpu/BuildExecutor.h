@@ -4,10 +4,6 @@
 
 #include <ORGModuleServices/Async/BuildPump.h>
 
-#include <cstdint>
-#include <functional>
-#include <memory>
-
 namespace SceneRenderer
 {
 	using org::async::BuildKind;
