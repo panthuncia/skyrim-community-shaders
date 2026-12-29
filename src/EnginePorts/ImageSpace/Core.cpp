@@ -228,6 +228,11 @@ namespace RenderGraph::Engine::ImageSpace
 			return defines;
 		}
 
+		bool Defined(const std::vector<std::pair<std::string, std::string>>& a_defines, std::string_view a_name)
+		{
+			return std::ranges::any_of(a_defines, [&](const auto& a_define) { return a_define.first == a_name; });
+		}
+
 		/** @brief The engine's, those of a_permutation, and the features' as they are at each build. */
 		std::vector<std::pair<std::wstring, std::wstring>> DefinesOf(std::size_t a_effect, std::uint32_t a_permutation = 0)
 		{
@@ -248,8 +253,7 @@ namespace RenderGraph::Engine::ImageSpace
 		void FeatureBinds(std::size_t a_effect, std::vector<AnchorPasses::Bind>& a_out)
 		{
 			auto& state = IS();
-			const auto defines = LiveDefinesOf(a_effect);
-			const auto has = [&](std::string_view a_name) { return std::ranges::any_of(defines, [&](const auto& a_define) { return a_define.first == a_name; }); };
+			const auto has = [defines = LiveDefinesOf(a_effect)](std::string_view a_name) { return Defined(defines, a_name); };
 			const bool fog = has("EXP_HEIGHT_FOG") && has("APPLY_FOG");
 			// CS binds nothing at s9 here, so D3D11 reads its default linear clamp sampler.
 			if (!state.defaultSampler) {
@@ -278,8 +282,7 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief Only a form that draws the rays with Physical Sky reads the LUT. */
 		void SkyTransmittanceBind(std::size_t a_effect, std::vector<AnchorPasses::Bind>& a_out)
 		{
-			const auto defines = LiveDefinesOf(a_effect);
-			const auto has = [&](std::string_view a_name) { return std::ranges::any_of(defines, [&](const auto& a_define) { return a_define.first == a_name; }); };
+			const auto has = [defines = LiveDefinesOf(a_effect)](std::string_view a_name) { return Defined(defines, a_name); };
 			a_out.push_back(has("VOLUMETRIC_LIGHTING") && has("PHYSICAL_SKY") ? AnchorPasses::Bind::Published(PhysicalSkyPasses::kTransmittanceLutId) : AnchorPasses::Bind::Unused());
 		}
 
@@ -357,20 +360,18 @@ namespace RenderGraph::Engine::ImageSpace
 		void RunAnchor(std::size_t a_count)
 		{
 			auto& state = IS();
-			const auto count = a_count;
 			state.tapped = false;
 			state.flushing = true;
 			const auto result = FrameAnchors::Run(Anchor::ImageSpace);
 			state.flushing = false;
 			if (!result || !state.tapped) {
 				static Util::ReasonLog s_lost("[ORG] ImageSpace: a batch the anchor could run did not draw", spdlog::level::err);
-				s_lost.Report(result ? "its graph did not hold the client" : "no stage took the anchor's run", fmt::format("{} draws missed this frame", count));
+				s_lost.Report(result ? "its graph did not hold the client" : "no stage took the anchor's run", fmt::format("{} draws missed this frame", a_count));
 				return;
 			}
-			state.taken += count;
-			++state.batches;
-			if (state.batches == 1)
-				logger::info("[ORG] ImageSpace: the first batch ({} draws) ran on the graph", count);
+			state.taken += a_count;
+			if (++state.batches == 1)
+				logger::info("[ORG] ImageSpace: the first batch ({} draws) ran on the graph", a_count);
 		}
 		static_assert(sizeof(IS().post) / sizeof(PostClient) == static_cast<std::size_t>(PostPart::Count), "a post client per part");
 	}
@@ -491,7 +492,7 @@ namespace RenderGraph::Engine::ImageSpace
 	ID3D11Texture2D* FlowCopyTexture()
 	{
 		const auto* map = FlowMap();
-		return map && map->UAV && map->texture ? static_cast<ID3D11Texture2D*>(REX::W32::AsReal(map->texture)) : nullptr;
+		return map && map->UAV ? FlowMapTexture() : nullptr;
 	}
 
 	void MakeFlowMap()
@@ -679,24 +680,19 @@ namespace RenderGraph::Engine::ImageSpace
 				return nullptr;
 			}
 		}
-		std::array<std::uint32_t, kMaxSlots> samplers{};
-		for (std::uint32_t slot = 0; slot < effect.samplers; ++slot) {
-			if (!SlotRead(spec, slot))
-				continue;
-			samplers[slot] = SamplerFor(spec.key.address[slot], spec.key.filter[slot]);
-			if (samplers[slot] == UINT32_MAX) {
-				RenderGraph::Fatal("ImageSpace", fmt::format("{}: sampler {} (address {}, filter {}) could not be made", spec.name, slot,
-													 spec.key.address[slot], spec.key.filter[slot]));
-			}
-		}
-		// Never built here: the spec took it from its build's revision.
-		const std::shared_ptr<const RasterProgram> raster = effect.compute ? nullptr : spec.raster;
-		const std::shared_ptr<const ComputeProgram> compute = effect.compute ? spec.compute : nullptr;
-		if (!raster && !compute) {
+		// Never built here: the spec took its program from its build's revision.
+		if (!spec.raster && !spec.compute) {
 			logger::error("[ORG] ImageSpace: {} has no program (its effect or states were not known when its spec was made); its pass is left out of the graph",
 				spec.name);
 			return nullptr;
 		}
+		const auto sampler = [&](std::uint32_t a_slot) {
+			const auto address = spec.key.address[a_slot], filter = spec.key.filter[a_slot];
+			const auto index = SamplerFor(address, filter);
+			if (index == UINT32_MAX)
+				RenderGraph::Fatal("ImageSpace", fmt::format("{}: sampler {} (address {}, filter {}) could not be made", spec.name, a_slot, address, filter));
+			return index;
+		};
 		// The order of the shader's resource list: shared constants, t0.., s0.., u0.., latch.
 		std::vector<AnchorPasses::Bind> bindings;
 		bindings.push_back(AnchorPasses::Bind::Shared());
@@ -706,47 +702,43 @@ namespace RenderGraph::Engine::ImageSpace
 			if (!(latched & (1u << slot)))
 				bindings.push_back(spec.inputs[slot] ? AnchorPasses::Bind::Srv(spec.inputs[slot], MipOfName(spec.key.inputs[slot])) : AnchorPasses::Bind::Unused());
 		for (std::uint32_t slot = 0; slot < effect.samplers; ++slot)
-			bindings.push_back(SlotRead(spec, slot) ? AnchorPasses::Bind::Handle(samplers[slot]) : AnchorPasses::Bind::Unused());
-		if (ListsSkyTransmittance(effect)) {
+			bindings.push_back(SlotRead(spec, slot) ? AnchorPasses::Bind::Handle(sampler(slot)) : AnchorPasses::Bind::Unused());
+		if (ListsSkyTransmittance(effect))
 			SkyTransmittanceBind(spec.key.effect, bindings);
-		}
-		if (effect.features) {
+		if (effect.features)
 			FeatureBinds(spec.key.effect, bindings);
-		}
-		if (effect.compute) {
-			// Every compute effect writes one target.
-			bindings.push_back(AnchorPasses::Bind::Uav(spec.output, MipOfName(spec.key.output)));
-		}
+		const auto mip = MipOfName(spec.key.output);
+		// Every compute effect writes one target.
+		if (effect.compute)
+			bindings.push_back(AnchorPasses::Bind::Uav(spec.output, mip));
 		bindings.push_back(AnchorPasses::Bind::Latch(spec.entry * kLatchStride));
 		if (latched)
 			bindings.push_back(AnchorPasses::Bind::Latch(spec.entry * kLatchStride + static_cast<std::uint32_t>(sizeof(ConstantsAt))));
+		// The passes may not write: each runs only when its step is staged, whatever later draws read.
 		AnchorPasses::Builder builder(Anchor::ImageSpace, a_clientId, static_cast<std::int32_t>(spec.entry), a_latch, a_gate);
 		if (effect.compute) {
 			AnchorPasses::Dispatch dispatch{};
 			dispatch.name = spec.name;
-			dispatch.program = compute;
+			dispatch.program = spec.compute;
 			dispatch.bindings = std::move(bindings);
 			dispatch.gate = spec.entry;
-			// The engine's draw: it runs only when the engine makes it, whatever later draws read.
 			dispatch.mayNotWrite = true;
 			builder.Add(std::move(dispatch));
 		} else {
 			AnchorPasses::Draw draw{};
 			draw.name = spec.name;
-			draw.program = raster;
+			draw.program = spec.raster;
 			draw.bindings = std::move(bindings);
 			draw.target = spec.output;
-			draw.mip = MipOfName(spec.key.output);
+			draw.mip = mip;
 			if (spec.output1)
 				draw.extraTargets.push_back(spec.output1);
 			if (spec.output2)
 				draw.extraTargets.push_back(spec.output2);
-			const auto mip = MipOfName(spec.key.output);
 			const auto shift = mip == AnchorPasses::kAllMips ? 0u : mip;
 			draw.viewport = { .x = 0, .y = 0, .width = (std::max)(spec.width >> shift, 1u), .height = (std::max)(spec.height >> shift, 1u), .minDepth = 0.0f, .maxDepth = 1.0f };
 			draw.load = rhi::LoadOp::Load;
 			draw.gate = spec.entry;
-			// The engine's draw: it runs only when the engine makes it, whatever later draws read.
 			draw.mayNotWrite = true;
 			builder.Add(std::move(draw));
 		}
@@ -761,12 +753,13 @@ namespace RenderGraph::Engine::ImageSpace
 		auto& state = IS();
 		const org::RunRef run = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
 		// Batches of one run share a list.
-		std::shared_ptr<std::vector<std::shared_ptr<const void>>> held;
+		using Held = std::vector<std::shared_ptr<const void>>;
+		std::shared_ptr<Held> held;
 		for (const auto& pending : a_batch)
 			if (pending.source) {
 				if (!held) {
 					const auto earlier = state.heldSources.Find(run);
-					held = earlier ? std::make_shared<std::vector<std::shared_ptr<const void>>>(*earlier) : std::make_shared<std::vector<std::shared_ptr<const void>>>();
+					held = earlier ? std::make_shared<Held>(*earlier) : std::make_shared<Held>();
 				}
 				held->push_back(pending.source);
 			}
