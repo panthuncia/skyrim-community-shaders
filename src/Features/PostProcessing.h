@@ -61,6 +61,7 @@ struct PostProcessing : Feature
 	/** @brief Draws the game's current image space values as cards (the Post Processing debug tab). */
 	void DrawImageSpaceDebug();
 	virtual void LoadSettings(json& o_json) override;
+	virtual void LoadChangedSettings(json& a_document, std::span<const std::string_view> a_changed) override;
 	virtual void SaveSettings(json& o_json) override;
 	virtual void CollectPresetFiles(const json& a_settings, std::map<std::string, std::filesystem::path>& a_files) const override;
 	virtual void RestoreDefaultSettings() override;
@@ -85,6 +86,9 @@ struct PostProcessing : Feature
 	json pendingSettings = {};
 
 	void ProcessSettings(json& o_json);
+	/** @brief Loads one effect from its section of the settings, if they hold one. */
+	static void LoadEffectSettings(PostProcessFeature& a_effect, const json& a_settings);
+	void LoadCameraSettings(const json& a_settings);
 
 	/// Sets each sub-feature's on/off state to the shipped default. Their values default to their
 	/// Settings initializers, so this and RestoreDefaultSettings need no defaults file.

@@ -112,8 +112,15 @@ bool SceneSettingsManager::ApplyCatalogSceneSettings(
 				featureShortName, *catalogSettings[index], updates[index].value, targetValue);
 	}
 
+	std::vector<std::string_view> changedObjects;
+	changedObjects.reserve(catalogSettings.size());
+	for (const auto* setting : catalogSettings)
+		changedObjects.push_back(setting->serializedPath.empty() ? setting->serializedKey : setting->serializedPath);
+	std::ranges::sort(changedObjects);
+	changedObjects.erase(std::ranges::unique(changedObjects).begin(), changedObjects.end());
+
 	try {
-		feature.LoadSettings(settingsDocument);
+		feature.LoadChangedSettings(settingsDocument, changedObjects);
 		return true;
 	} catch (const std::exception& e) {
 		logger::warn("[SceneSettings] Failed to apply settings for {}: {}", featureShortName, e.what());

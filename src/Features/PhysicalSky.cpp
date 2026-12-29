@@ -615,6 +615,90 @@ void PhysicalSky::RestoreDefaultSettings()
 	sceneAerosolPicker = {};
 }
 
+namespace
+{
+// Reads the member from the object if it has this name.
+#define READ_NAMED(member)                                                       \
+	if (a_name == #member) {                                                     \
+		a_target.member = a_object.at(#member).get<decltype(a_target.member)>(); \
+		return true;                                                             \
+	}
+
+	/** @brief Reads one part of the cloud layer; false for a part it does not know. */
+	bool ReadNamedMember(const json& a_object, std::string_view a_name, CloudLayer& a_target)
+	{
+		READ_NAMED(low)
+		READ_NAMED(middle)
+		READ_NAMED(cirrus)
+		READ_NAMED(lighting)
+		READ_NAMED(wind)
+		return false;
+	}
+
+	/** @brief Reads one member that scene settings blend; false for any other. */
+	bool ReadNamedMember(const json& a_object, std::string_view a_name, PhysicalSky::Settings& a_target)
+	{
+		READ_NAMED(cloudMap)
+		READ_NAMED(cloudLayer)
+		READ_NAMED(lightning)
+		READ_NAMED(lightningIntensity)
+		READ_NAMED(sunlightColor)
+		READ_NAMED(masserColor)
+		READ_NAMED(secundaColor)
+		READ_NAMED(vanillaMix)
+		READ_NAMED(trMix)
+		READ_NAMED(apLumMix)
+		READ_NAMED(apTrMix)
+		READ_NAMED(skyStaticsBrightness)
+		READ_NAMED(sunDiskRad)
+		READ_NAMED(masserDiskRad)
+		READ_NAMED(secundaDiskRad)
+		READ_NAMED(rayleighFalloff)
+		READ_NAMED(rayleighScatter)
+		READ_NAMED(rayleighScatterAP1)
+		READ_NAMED(aerosolFalloff)
+		READ_NAMED(aerosolPhaseG)
+		READ_NAMED(aerosolScatter)
+		READ_NAMED(aerosolAbsorption)
+		READ_NAMED(ozoneAltitude)
+		READ_NAMED(ozoneThickness)
+		READ_NAMED(ozoneAbsorption)
+		READ_NAMED(ozoneAbsorptionAP1)
+		return false;
+	}
+#undef READ_NAMED
+}
+
+void PhysicalSky::LoadChangedSettings(json& a_document, std::span<const std::string_view> a_changed)
+{
+	// Paths are sorted, so those of one object follow each other.
+	std::string_view last;
+	for (const auto path : a_changed) {
+		const auto root = path.substr(0, path.find('/'));
+		// The cloud layer is the largest part of the document, so its own parts are read.
+		const bool cloudPart = root == "cloudLayer" && root.size() < path.size();
+		const auto object = cloudPart ? path.substr(0, path.find('/', root.size() + 1)) : root;
+		if (object == std::exchange(last, object))
+			continue;
+		const bool known = cloudPart ? ReadNamedMember(a_document.at(root), object.substr(root.size() + 1), settings.cloudLayer) :
+		                               ReadNamedMember(a_document, object, settings);
+		// A member outside the lists above does not blend, so a change to it is rare enough for the whole document.
+		if (!known) {
+			LoadSettings(a_document);
+			return;
+		}
+	}
+	SanitizeSettings();
+}
+
+void PhysicalSky::SanitizeSettings()
+{
+	settings.cloudBlurRadius = std::clamp(settings.cloudBlurRadius, 0, 2);
+	settings.SanitizeLightning();
+	for (auto* color : { &settings.sunlightColor, &settings.masserColor, &settings.secundaColor })
+		ClampLightColor(*color);
+}
+
 void PhysicalSky::LoadSettings(json& o_json)
 {
 	// The aerosol mixture, loading and humidity are authoring inputs: the value the shader reads and
@@ -626,10 +710,7 @@ void PhysicalSky::LoadSettings(json& o_json)
 	const auto loadedLoading = settings.aerosolLoading;
 	const auto loadedHumidity = settings.aerosolHumidity;
 	settings = o_json;
-	settings.cloudBlurRadius = std::clamp(settings.cloudBlurRadius, 0, 2);
-	settings.SanitizeLightning();
-	for (auto* color : { &settings.sunlightColor, &settings.masserColor, &settings.secundaColor })
-		ClampLightColor(*color);
+	SanitizeSettings();
 	if (settings.aerosolType != loadedType ||
 		settings.aerosolLoading != loadedLoading ||
 		settings.aerosolHumidity != loadedHumidity)

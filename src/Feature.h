@@ -277,6 +277,14 @@ public:
 	void Save(json& o_json);
 	virtual void SaveSettings(json&) {}
 	virtual void LoadSettings(json&) {}
+	/**
+	 * @brief Loads a whole settings document that differs from the current settings only in a few objects.
+	 *
+	 * Scene blends call this many times a second, so a feature with many settings overrides it to read only those objects.
+	 * If it throws, the caller loads the previous document with LoadSettings.
+	 * @param a_changed The innermost object of each changed value, as "cloudLayer/wind", or the member itself at the root. Sorted, no repeats.
+	 */
+	virtual void LoadChangedSettings(json& a_document, [[maybe_unused]] std::span<const std::string_view> a_changed) { LoadSettings(a_document); }
 	/** @brief Entry schema of each map setting whose keys are data, by setting path. */
 	virtual json GetSettingMapEntrySchemas() const { return nullptr; }
 	/**

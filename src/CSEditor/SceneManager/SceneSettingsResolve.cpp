@@ -15,30 +15,36 @@
 
 using namespace SceneSettingsInternal;
 
+/**
+ * @brief Blends the values of the periods in effect.
+ *
+ * A cloud weather is a large value, so none is copied when all periods agree: the result is then one of them, and else blended.
+ * @param resolve Returns a reference to a period's value, which outlives the call.
+ */
 template <class Resolve>
-static json BlendScenePeriods(const json& baseline,
-	const std::array<float, SceneSettingsManager::kPeriodCount>& factors, Resolve&& resolve)
+static const json& BlendScenePeriods(const json& baseline,
+	const std::array<float, SceneSettingsManager::kPeriodCount>& factors, json& blended, Resolve&& resolve)
 {
-	std::array<json, SceneSettingsManager::kPeriodCount> values;
+	std::array<const json*, SceneSettingsManager::kPeriodCount> values{};
 	const json* constant = nullptr;
 	bool uniform = true;
 	for (int index = 0; index < SceneSettingsManager::kPeriodCount; ++index) {
 		if (factors[index] <= 0.f)
 			continue;
-		values[index] = resolve(index);
+		values[index] = &resolve(index);
 		if (constant)
-			uniform &= values[index] == *constant;
+			uniform &= *values[index] == *constant;
 		else
-			constant = &values[index];
+			constant = values[index];
 	}
 	// Constant settings must stay bit-exact to avoid invalidating render histories and generated maps.
 	if (constant && uniform)
 		return *constant;
-	json result = SceneBlend::EmptyLike(baseline);
+	blended = SceneBlend::EmptyLike(baseline);
 	for (int index = 0; index < SceneSettingsManager::kPeriodCount; ++index)
 		if (factors[index] > 0.f)
-			SceneBlend::Accumulate(result, values[index], factors[index]);
-	return result;
+			SceneBlend::Accumulate(blended, *values[index], factors[index]);
+	return blended;
 }
 
 /** @brief The entry's value clamped to its control's range, so blends run on the value that is applied. */
@@ -114,8 +120,11 @@ void SceneSettingsManager::ResolveAndApply(bool force, bool allowLocationTransit
 	const auto transitionTime = GetPauseAwareTime();
 	// Indoors only location rules with time-of-day periods follow the hour.
 	const bool usesGameHour = !interior || !cachedLocationPeriodValues.empty();
-	const bool blendAdvanced = std::abs(weather.lerp - lastResolvedWeatherLerp) >= kBlendEpsilon ||
-	                           (usesGameHour && (lastResolvedHour < 0.0f || std::abs(hour - lastResolvedHour) >= kHourUpdateThreshold));
+	// The hour counts only through the period weights, which stand still outside a cross-fade.
+	const bool hourAdvanced = lastResolvedHour < 0.0f ||
+	                          (std::abs(hour - lastResolvedHour) >= kHourUpdateThreshold &&
+								  blendSnapshot.timeOfDayFactors != lastResolvedTimeOfDayFactors);
+	const bool blendAdvanced = std::abs(weather.lerp - lastResolvedWeatherLerp) >= kBlendEpsilon || (usesGameHour && hourAdvanced);
 	// Continuous blends reload every blended feature per resolve, so they share the transition tick rate.
 	// The wall clock paces it: the editor moves the hour while the game, and the game timer, is paused.
 	const auto now = std::chrono::steady_clock::now();
@@ -156,6 +165,7 @@ void SceneSettingsManager::ResolveAndApply(bool force, bool allowLocationTransit
 	lastResolvedWorldspaceId = worldspaceId;
 	lastResolvedRegionId = regionId;
 	lastResolvedHour = hour;
+	lastResolvedTimeOfDayFactors = blendSnapshot.timeOfDayFactors;
 	lastResolvedCurrentWeatherId = weather.currentWeatherId;
 	lastResolvedPreviousWeatherId = weather.previousWeatherId;
 	lastResolvedWeatherLerp = weather.lerp;
@@ -824,9 +834,11 @@ void SceneSettingsManager::ResolveTimeOfDaySettings(
 		auto baselineIt = baselineSettings.find(address);
 		if (baselineIt == baselineSettings.end() || !SceneBlend::IsBlendable(baselineIt->second))
 			continue;
-		const auto baseline = baselineIt->second;
-		resolved[address] = BlendScenePeriods(baseline, factors, [&](int periodIndex) {
-			return periodValues[periodIndex].value_or(baseline);
+		const auto& baseline = baselineIt->second;
+		json blended;
+		resolved[address] = BlendScenePeriods(baseline, factors, blended, [&](int periodIndex) -> const json& {
+			const auto& value = periodValues[periodIndex];
+			return value ? *value : baseline;
 		});
 	}
 }
@@ -843,37 +855,38 @@ void SceneSettingsManager::ResolveWeatherSettings(
 	const auto& previousValues = BuildWeatherValueGroups(weather.previousWeatherId);
 
 	const auto resolveWeather = [&](const SettingAddress& address, const PeriodSettingMap& weatherValues,
-									const json& baseline) -> std::optional<json> {
+									const json& baseline, json& blended) -> const json* {
 		auto weatherIt = weatherValues.find(address);
 		if (weatherIt == weatherValues.end())
-			return std::nullopt;
+			return nullptr;
 		auto timeOfDayIt = timeOfDayValues.find(address);
-		json result = BlendScenePeriods(baseline, factors, [&](int periodIndex) {
-			const auto lower = timeOfDayIt != timeOfDayValues.end() ?
-			                       timeOfDayIt->second[periodIndex].value_or(baseline) :
-			                       baseline;
-			return weatherIt->second[periodIndex].value_or(lower);
+		return &BlendScenePeriods(baseline, factors, blended, [&](int periodIndex) -> const json& {
+			if (const auto& value = weatherIt->second[periodIndex])
+				return *value;
+			if (timeOfDayIt != timeOfDayValues.end() && timeOfDayIt->second[periodIndex])
+				return *timeOfDayIt->second[periodIndex];
+			return baseline;
 		});
-		return std::optional<json>{ std::in_place, std::move(result) };
 	};
 
 	const auto blendAddress = [&](const SettingAddress& address) {
 		auto baselineIt = baselineSettings.find(address);
 		if (baselineIt == baselineSettings.end() || !SceneBlend::IsBlendable(baselineIt->second))
 			return;
-		const auto baseline = baselineIt->second;
+		const auto& baseline = baselineIt->second;
 		// Where the time-of-day layer left this address is what an unconfigured weather blends from.
-		json lowerValue = baseline;
+		const json* lowerValue = &baseline;
 		if (auto resolvedIt = resolved.find(address);
 			resolvedIt != resolved.end() && SceneBlend::IsBlendable(resolvedIt->second))
-			lowerValue = resolvedIt->second;
+			lowerValue = &resolvedIt->second;
 
-		const auto currentValue = resolveWeather(address, currentValues, baseline);
-		const auto previousValue = resolveWeather(address, previousValues, baseline);
+		json currentBlended, previousBlended;
+		const auto* currentValue = resolveWeather(address, currentValues, baseline, currentBlended);
+		const auto* previousValue = resolveWeather(address, previousValues, baseline, previousBlended);
 		if (!currentValue && !previousValue)
 			return;
-		const auto from = previousValue.value_or(lowerValue);
-		const auto to = currentValue.value_or(lowerValue);
+		const json& from = previousValue ? *previousValue : *lowerValue;
+		const json& to = currentValue ? *currentValue : *lowerValue;
 		resolved[address] = SceneBlend::Interpolate(from, to, weather.lerp);
 	};
 
@@ -946,12 +959,13 @@ void SceneSettingsManager::BlendLocationPeriodValues(ResolvedSettingMap& resolve
 		if (baselineIt == baselineSettings.end() || !SceneBlend::IsBlendable(baselineIt->second))
 			continue;
 		// Unset periods fall through to whatever time of day and weather resolved beneath.
-		json lowerValue = baselineIt->second;
+		const json* lowerValue = &baselineIt->second;
 		if (auto resolvedIt = resolved.find(address);
 			resolvedIt != resolved.end() && SceneBlend::IsBlendable(resolvedIt->second))
-			lowerValue = resolvedIt->second;
-		resolved[address] = BlendScenePeriods(lowerValue, factors, [&](int periodIndex) {
-			return values[periodIndex].value_or(lowerValue);
+			lowerValue = &resolvedIt->second;
+		json blended;
+		resolved[address] = BlendScenePeriods(*lowerValue, factors, blended, [&](int periodIndex) -> const json& {
+			return values[periodIndex] ? *values[periodIndex] : *lowerValue;
 		});
 	}
 }

@@ -336,34 +336,62 @@ void PostProcessing::LoadSettings(json& o_json)
 		ProcessSettings(o_json);
 }
 
+void PostProcessing::LoadChangedSettings(json& a_document, std::span<const std::string_view> a_changed)
+{
+	if (!pipeline[static_cast<size_t>(FeaturePipelineIndex::AutoExposure)]) {
+		pendingSettings = a_document;
+		return;
+	}
+	const auto changed = [&](std::string_view a_section) {
+		return std::ranges::any_of(a_changed, [&](std::string_view a_path) { return a_path.substr(0, a_path.find('/')) == a_section; });
+	};
+	for (auto& feat : pipeline)
+		if (feat && changed(feat->GetType()))
+			LoadEffectSettings(*feat, a_document);
+	if (changed("cinematic_camera"))
+		LoadCameraSettings(a_document);
+}
+
 void PostProcessing::ProcessSettings(json& o_json)
 {
-	// Scene blends reload every frame, so no info-level log. The post chain's key picks up a setting that needs other textures or passes.
 	logger::debug("Loading post processing settings...");
 
-	for (auto& feat : pipeline) {
-		if (feat && o_json.contains(feat->GetType())) {
-			try {
-				if (!feat->IsAutoEnabled())
-					feat->enabled = o_json.value(feat->GetType(), json::object()).value("enabled", true);
-				json featSettings = o_json.value(feat->GetType(), json::object()).value("settings", json::object());
-				feat->LoadSettings(featSettings);
-			} catch (const json::exception& e) {
-				logger::warn("Failed to load Post Processing settings for {}: {}", feat->GetType(), e.what());
-				feat->RestoreDefaultSettings();
-			}
-		}
-	}
+	// The post chain's key picks up a setting that needs other textures or passes.
+	for (auto& feat : pipeline)
+		if (feat)
+			LoadEffectSettings(*feat, o_json);
+	LoadCameraSettings(o_json);
+}
 
-	if (o_json.contains("cinematic_camera")) {
-		try {
-			json camJson = o_json["cinematic_camera"];
-			cinematicCamera.LoadSettings(camJson);
-		} catch (const json::exception& e) {
-			logger::warn("Failed to load Post Processing cinematic camera settings: {}", e.what());
-			cinematicCamera.RestoreDefaultSettings();
-		}
-	} else {
+void PostProcessing::LoadEffectSettings(PostProcessFeature& a_effect, const json& a_settings)
+{
+	const auto section = a_settings.find(a_effect.GetType());
+	if (section == a_settings.end())
+		return;
+	try {
+		if (!a_effect.IsAutoEnabled())
+			a_effect.enabled = section->value("enabled", true);
+		// A copy: an effect may add missing keys to what it reads.
+		json effectSettings = section->value("settings", json::object());
+		a_effect.LoadSettings(effectSettings);
+	} catch (const json::exception& e) {
+		logger::warn("Failed to load Post Processing settings for {}: {}", a_effect.GetType(), e.what());
+		a_effect.RestoreDefaultSettings();
+	}
+}
+
+void PostProcessing::LoadCameraSettings(const json& a_settings)
+{
+	const auto section = a_settings.find("cinematic_camera");
+	if (section == a_settings.end()) {
+		cinematicCamera.RestoreDefaultSettings();
+		return;
+	}
+	try {
+		json cameraSettings = *section;
+		cinematicCamera.LoadSettings(cameraSettings);
+	} catch (const json::exception& e) {
+		logger::warn("Failed to load Post Processing cinematic camera settings: {}", e.what());
 		cinematicCamera.RestoreDefaultSettings();
 	}
 }
