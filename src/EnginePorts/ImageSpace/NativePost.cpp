@@ -812,55 +812,10 @@ namespace RenderGraph::Engine::ImageSpace
 
 	namespace NativePost
 	{
-		Globals& G()
+		const Globals& G()
 		{
-			static Globals globals;
+			static const Globals globals;
 			return globals;
-		}
-
-		void ResolveGlobals()
-		{
-			auto& g = G();
-			g.filmic = At<bool>(513490, 391339);
-			g.reinhardWhite = At<float>(513492, 391342);
-			g.filmicWhite = At<float>(513494, 391345);
-			g.saturationBoost = At<float>(513472, 391312);
-			g.brightnessBoost = At<float>(513467, 391305);
-			g.brightnessBoostMap = At<float>(513480, 391324);
-			g.contrastBoost = At<float>(513470, 391309);
-			g.contrastBoostMap = At<float>(513478, 391321);
-			g.adaptSpeed = At<float>(513484, 391330);
-			g.adaptStrength = At<float>(513486, 391333);
-			g.menuTimer = At<float>(513482, 391327);
-			g.bloomBoost = At<float>(513474, 391315);
-			g.bloomBoostMap = At<float>(513476, 391318);
-			g.stopAt2 = At<bool>(513488, 391336);
-			g.worldMap = At<bool>(528107, 415052);
-			g.adaptOff = At<bool>(528106, 415051);
-			g.adaptReset = At<bool>(528108, 415053);
-			g.frameTime = At<float>(513214, 390954);
-			g.range = At<float>(513233, 390973);
-			g.taaReset = At<bool>(513663, 391591);
-			g.taaK = At<float>(513664, 391592);
-			g.taaBlend = At<float>(513665, 391593);
-			g.taaThreshold = At<float>(513677, 391611);
-			g.adapted = At<RE::ImageSpaceTexture>(513464, 391302);
-			g.blurWeights = At<std::byte>(513468, 391307, -0xE8);
-			g.eof = At<bool>(513299, 391055);
-			g.hdr = At<bool>(513463, 391301);
-			g.frameCounter = At<std::uint32_t>(525008, 411489);
-			g.underwater = At<std::int32_t>(513267, 391008);
-			for (std::uint64_t i = 0; i < 7; ++i) {
-				g.underwaterFog[i] = At<float>(528176 + i, 415121 + i);
-				g.dofCustom[i] = At<float>(528191 + i, 415136 + i);
-			}
-			g.dofCompute = At<bool>(513727, 391684);
-			g.blurCameraGate = At<bool>(527646, 414598);
-			g.getHitScale = At<float>(528473, 415419);
-			g.getHitAmount = At<float>(528474, 415420);
-			g.timer = At<float>(513213, 390953);
-			g.worldMapDof = At<float>(528355, 415301);
-			g.ready = true;
 		}
 
 		Runtime& R()
@@ -878,7 +833,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			const auto& g = G();
 			const auto base = reinterpret_cast<std::uintptr_t>(CS_ENGINE_READ(ImageSpace, CapturePoint, RE::ImageSpaceManager::GetSingleton()));
-			if (!g.ready || !base)
+			if (!base)
 				return;
 			const auto* data = reinterpret_cast<const RE::ImageSpaceData*>(base + kData);
 			static_cast<RE::ImageSpaceBaseData&>(a_in.base) = data->baseData;
@@ -924,7 +879,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			const auto& g = G();
 			const auto base = reinterpret_cast<std::uintptr_t>(CS_ENGINE_READ(ImageSpace, CapturePoint, RE::ImageSpaceManager::GetSingleton()));
-			if (!g.ready || !base)
+			if (!base)
 				return;
 			// The slots' IsActive read only game state (the ImageSpace data, the effects' enabled flags, the underwater state), except
 			// refraction's, which reads the flags its geometry sets while the frame draws (ReadB).
@@ -1004,9 +959,8 @@ namespace RenderGraph::Engine::ImageSpace
 			auto& r = R();
 			auto& f = r.frame;
 			f = {};
-			const auto& g = G();
 			const auto base = ManagerBase();
-			if (!g.ready || !base)
+			if (!base)
 				return;
 			const auto* block = NativeBlock();
 			if (!block)

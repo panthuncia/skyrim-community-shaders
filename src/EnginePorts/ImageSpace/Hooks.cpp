@@ -346,8 +346,9 @@ namespace RenderGraph::Engine::ImageSpace
 
 	void Install()
 	{
-		NativePost::ResolveGlobals();
-		NativePost::ResolveWorldGlobals();
+		// Their addresses are resolved at startup.
+		(void)NativePost::G();
+		(void)NativePost::WG();
 		Snapshot::RegisterCapture(&NativePost::CaptureBlock);
 		Snapshot::RegisterFirstFramesCapture(&NativePost::CaptureFirstFrames);
 		NativePost::InstallScreenshots();

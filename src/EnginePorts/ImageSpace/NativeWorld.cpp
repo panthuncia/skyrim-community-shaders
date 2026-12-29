@@ -417,46 +417,10 @@ namespace RenderGraph::Engine::ImageSpace
 
 	namespace NativePost
 	{
-		WorldGlobals& WG()
+		const WorldGlobals& WG()
 		{
-			static WorldGlobals globals;
+			static const WorldGlobals globals;
 			return globals;
-		}
-
-		void ResolveWorldGlobals()
-		{
-			auto& w = WG();
-			w.ssrBlur = At<bool>(528114, 415059);
-			w.ssrDownsample = At<bool>(513568, 391448);
-			w.ssrDivider = At<std::int32_t>(513454, 391287);
-			w.ssrRay = { At<float>(513558, 391433), At<float>(513560, 391436), At<float>(513564, 391442) };
-			w.saoPower = At<float>(528115, 415060);
-			w.saoBias = At<float>(528116, 415061);
-			w.saoRadius = At<float>(528117, 415062);
-			w.saoRow3x = At<float>(528118, 415063);
-			w.saoRow3z = At<float>(528119, 415064);
-			w.saoContrast = At<float>(528120, 415065);
-			w.saoCameraZw = At<float>(528121, 415066);
-			w.saoHalf = At<bool>(528122, 415067);
-			w.saoContrastOn = At<bool>(528124, 415069);
-			w.saoFog = At<bool>(528125, 415070);
-			w.saoLevels = At<std::uint32_t>(528105, 415050);
-			w.saoTemporal = At<bool>(513569, 391450);
-			w.sparkleToggle = At<bool>(513589, 391479);
-			w.sparkleOnly = At<bool>(513591, 391482);
-			w.sparkle = { At<float>(513593, 391485), At<float>(513595, 391488), At<float>(513597, 391491), At<float>(513599, 391494), At<float>(513601, 391497),
-				At<float>(513603, 391500) };
-			w.sparkleNoAo = At<bool>(513605, 391503);
-			w.sparkleMaxDistance = At<float>(513607, 391506);
-			w.sparkleNoise = At<bool>(513609, 391509);
-			w.sparkleShadow = At<float>(513611, 391512);
-			w.sparkleColourMode = At<std::int32_t>(513613, 391515);
-			w.sparkleColour = { At<float>(513615, 391518), At<float>(513617, 391521), At<float>(513619, 391524) };
-			w.ssrCompositeA = At<float>(513552, 391424);
-			w.ssrCompositeB = At<float>(513566, 391445);
-			w.portalIndex = At<std::int32_t>(513241, 390982);
-			w.portalFog = reinterpret_cast<decltype(w.portalFog)>(REL::RelocationID(98984, 105637).address());
-			w.shaderState = At<std::uintptr_t>(513211, 390951);
 		}
 
 		WorldSettings ReadWorldSettings()
@@ -543,8 +507,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 		void CaptureBlock(Snapshot::Builder& a_builder)
 		{
-			if (!G().ready)
-				return;
 			static std::uint32_t s_adaptResets = 0, s_taaResets = 0, s_waterClears = 0;
 			Block block;
 			ReadGameA(block.inputs);
@@ -580,8 +542,6 @@ namespace RenderGraph::Engine::ImageSpace
 
 		void CaptureFirstFrames(Snapshot::Builder& a_builder)
 		{
-			if (!G().ready)
-				return;
 			Block block;
 			ReadGameA(block.inputs);
 			block.heightmapSteps = HeightmapStepBound();
@@ -628,7 +588,6 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			const char* why = !Usable()                   ? "the ImageSpace steps can't be taken now" :
 			                  !World().group.Registered() ? "the world's steps are not registered" :
-			                  !G().ready                  ? "the engine's settings were not found" :
 			                                                nullptr;
 			if (why)
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::Count, fmt::format("{}: {}; nothing is drawn", a_what, why));
