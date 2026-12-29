@@ -119,6 +119,9 @@ namespace RenderGraph::Frame::Driver
 	/** @brief "native Vulkan mode" or "native D3D12 mode". Any thread. */
 	const char* ModeName();
 
+	/** @brief "RenderGraph/FrameAnchors.cpp:1985": the path from src/ on, and the line. Any thread. */
+	std::string SiteOf(const std::source_location& a_where);
+
 	/**
 	* @brief The one place a mismatch between the schedule and the engine is handled. With MismatchFatal it stops the game. Otherwise it
 	* counts the error, logs the first of each kind and raises a warning, and the caller draws nothing.

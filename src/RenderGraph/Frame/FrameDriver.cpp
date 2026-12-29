@@ -335,10 +335,7 @@ namespace RenderGraph::Frame::Driver
 			unraisedBefore = std::move(unraised);
 #endif
 		}
-	}
 
-	namespace
-	{
 		/** @brief The one writer of the engine values the frame observes. The game thread took them into the snapshot. */
 		void SampleEngine(const Snapshot::EngineValues& a_values)
 		{
@@ -502,25 +499,11 @@ namespace RenderGraph::Frame::Driver
 
 	const char* ModeName()
 	{
-		if (::RenderGraph::Backend::IsD3D12())
-			return "native D3D12 mode";
-		return "native Vulkan mode";
+		return ::RenderGraph::Backend::IsD3D12() ? "native D3D12 mode" : "native Vulkan mode";
 	}
 
 	namespace
 	{
-		/** @brief "RenderGraph/FrameAnchors.cpp:1985". */
-		std::string SiteOf(const std::source_location& a_where)
-		{
-			std::string_view file = a_where.file_name();
-			for (const std::string_view root : { "src/", "src\\" })
-				if (const auto at = file.rfind(root); at != std::string_view::npos) {
-					file.remove_prefix(at + root.size());
-					break;
-				}
-			return fmt::format("{}:{}", file, a_where.line());
-		}
-
 		/** @brief Counts tap errors by kind, or stops the game at the first with MismatchFatal. */
 		org::services::ViolationPolicy& Violations()
 		{
@@ -564,6 +547,17 @@ namespace RenderGraph::Frame::Driver
 			return on;
 		}();
 		return fatal;
+	}
+
+	std::string SiteOf(const std::source_location& a_where)
+	{
+		std::string_view file = a_where.file_name();
+		for (const std::string_view root : { "src/", "src\\" })
+			if (const auto at = file.rfind(root); at != std::string_view::npos) {
+				file.remove_prefix(at + root.size());
+				break;
+			}
+		return fmt::format("{}:{}", file, a_where.line());
 	}
 
 	void NoteTapError(TapError a_error, SegmentId a_segment, std::string_view a_what, const std::source_location& a_where)
@@ -634,8 +628,7 @@ namespace RenderGraph::Frame::Driver
 		// The build may be one frame behind the description. With nothing on its way by the next frame, the work would never be drawn.
 		const auto frame = state.current.frame;
 		if (seen + 1 != frame) {
-			if (seen != frame)
-				seen = frame;
+			seen = frame;
 			return;
 		}
 		NoteTapError(TapError::Untappable, a_segment,

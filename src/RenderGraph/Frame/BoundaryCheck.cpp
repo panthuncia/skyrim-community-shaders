@@ -148,18 +148,6 @@ namespace RenderGraph::Frame::Boundary
 			return FrameClock::BeginFrame() > 0 && FrameAnchors::IsRenderOwner();
 		}
 
-		/** @brief "RenderGraph/FrameAnchors.cpp:1985": the path from src/ on, and the line. */
-		std::string SiteOf(const std::source_location& a_where)
-		{
-			std::string_view file = a_where.file_name();
-			for (const std::string_view root : { "src/", "src\\" })
-				if (const auto at = file.rfind(root); at != std::string_view::npos) {
-					file.remove_prefix(at + root.size());
-					break;
-				}
-			return fmt::format("{}:{}", file, a_where.line());
-		}
-
 		std::string_view CallerTag()
 		{
 			return t_boundaryCaller.empty() ? std::string_view("untagged") : t_boundaryCaller;
@@ -226,7 +214,7 @@ namespace RenderGraph::Frame::Boundary
 		std::string key;
 		try {
 			const std::lock_guard lock(state.mutex);
-			key = fmt::format("{} {} at {}", a_caller, a_what, SiteOf(a_where));
+			key = fmt::format("{} {} at {}", a_caller, a_what, Driver::SiteOf(a_where));
 			state.changes.Add(key);
 			state.sessionChangeSites.Add(key);
 			++state.sessionChanges;

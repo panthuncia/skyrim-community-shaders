@@ -248,18 +248,6 @@ namespace FrameAnchors
 			Refused,   // outside the adoption point
 		};
 
-		/** @brief "Features/Foo.cpp:12 (Bar)". */
-		std::string CallerText(const std::source_location& a_caller)
-		{
-			std::string_view file = a_caller.file_name();
-			for (const std::string_view root : { "src\\", "src/" })
-				if (const auto at = file.rfind(root); at != std::string_view::npos) {
-					file.remove_prefix(at + root.size());
-					break;
-				}
-			return fmt::format("{}:{} ({})", file, a_caller.line(), a_caller.function_name());
-		}
-
 		/** @brief An import may change its texture or views only while the frame's adoption point runs the declared clients' keys. Elsewhere
 		*  it is a tap error. */
 		bool RefusedOutsideAdoption(std::string_view a_id, std::string_view a_change, const std::source_location& a_caller)
@@ -267,9 +255,9 @@ namespace FrameAnchors
 			if (RenderGraph::Frame::Boundary::InAdoptionPoint())
 				return false;
 			RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::OutsideAdoption, RenderGraph::Frame::SegmentId::Count,
-				fmt::format("the import '{}' {} at {}, outside the frame's adoption point. An import changes only when a frame revision starts: "
+				fmt::format("the import '{}' {} at {} ({}), outside the frame's adoption point. An import changes only when a frame revision starts: "
 							"import it in a declared client's key, with the variable it follows as a dependency",
-					a_id, a_change, CallerText(a_caller)));
+					a_id, a_change, RenderGraph::Frame::Driver::SiteOf(a_caller), a_caller.function_name()));
 			return true;
 		}
 
