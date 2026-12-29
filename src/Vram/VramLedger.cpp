@@ -581,12 +581,13 @@ namespace Vram
 			json["heaps"].push_back({ { "index", heap.index }, { "deviceLocal", heap.deviceLocal }, { "size", heap.size }, { "usage", heap.usage },
 				{ "budget", heap.budget },
 				{ "attributed", heap.attributed }, { "usageAtBudget", heap.usageAtBudget } });
-		for (const auto& line : snapshot.reconciliation)
-			json["reconciliation"].push_back({ { "label", line.label }, { "bytes", line.bytes }, { "depth", line.depth },
-				{ "kind", static_cast<int>(line.kind) }, { "note", line.note } });
-		for (const auto& line : snapshot.nonLocalReconciliation)
-			json["nonLocalReconciliation"].push_back({ { "label", line.label }, { "bytes", line.bytes }, { "depth", line.depth },
-				{ "kind", static_cast<int>(line.kind) }, { "note", line.note } });
+		const auto addLines = [&](const char* a_key, const std::vector<Line>& a_lines) {
+			for (const auto& line : a_lines)
+				json[a_key].push_back({ { "label", line.label }, { "bytes", line.bytes }, { "depth", line.depth }, { "kind", static_cast<int>(line.kind) },
+					{ "note", line.note } });
+		};
+		addLines("reconciliation", snapshot.reconciliation);
+		addLines("nonLocalReconciliation", snapshot.nonLocalReconciliation);
 		// The kernel's figures do not depend on the API.
 		if (const auto gpu = basic_telemetry::process_memory::ReadGpu(); gpu.valid)
 			json["kernel"] = { { "localUsage", gpu.localUsage }, { "localBudget", gpu.localBudget }, { "nonLocalUsage", gpu.nonLocalUsage },
