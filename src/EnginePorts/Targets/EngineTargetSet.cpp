@@ -41,20 +41,17 @@ namespace RenderGraph::Engine::Targets
 				if (reinterpret_cast<void*>(window.resourceView) != aliasedSrv)
 					aliasedSrv = nullptr;
 			}
-			if (REX::W32::AsReal(data.RTV) != aliasedRtv) {
-				if (data.RTV)
-					data.RTV->AddRef();
-				if (aliasedRtv)
-					aliasedRtv->Release();
-				aliasedRtv = REX::W32::AsReal(data.RTV);
-			}
-			if (REX::W32::AsReal(data.SRV) != aliasedSrv) {
-				if (data.SRV)
-					data.SRV->AddRef();
-				if (aliasedSrv)
-					aliasedSrv->Release();
-				aliasedSrv = REX::W32::AsReal(data.SRV);
-			}
+			const auto follow = [](auto*& a_alias, auto* a_view) {
+				if (a_view == a_alias)
+					return;
+				if (a_view)
+					a_view->AddRef();
+				if (a_alias)
+					a_alias->Release();
+				a_alias = a_view;
+			};
+			follow(aliasedRtv, REX::W32::AsReal(data.RTV));
+			follow(aliasedSrv, REX::W32::AsReal(data.SRV));
 			for (auto& window : Renderer()->GetRuntimeData().renderWindows) {
 				if (!window.swapChain || window.swapChainRenderTarget != RE::RENDER_TARGET::kFRAMEBUFFER)
 					continue;
@@ -64,32 +61,20 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		RE::BSGraphics::CubemapRenderTargetData& CubeData(std::uint32_t a_index) { return (&Renderer()->GetRendererData().cubemapRenderTargets[0])[a_index]; }
-	}
+		VolumeFields& VolumeFieldsOf(std::uint32_t a_index) { return *reinterpret_cast<VolumeFields*>(&Renderer()->GetRendererData().texture3DRenderTargets[0] + a_index); }
 
-	namespace
-	{
-		RE::BSGraphics::Texture3DTargetData& VolumeData(std::uint32_t a_index) { return (&Renderer()->GetRendererData().texture3DRenderTargets[0])[a_index]; }
-	}
-
-	namespace detail
-	{
-		VolumeFields& VolumeFieldsOf(std::uint32_t a_index) { return *reinterpret_cast<VolumeFields*>(&VolumeData(a_index)); }
-	}
-
-	namespace
-	{
-		template <class E>
-		std::string EnumName(std::uint32_t a_index, std::uint32_t a_count, const char* a_fallback)
+		namespace
 		{
-			if (a_index < a_count)
-				if (const auto name = magic_enum::enum_name(static_cast<E>(a_index)); !name.empty())
-					return std::string(name);
-			return fmt::format("{}{}", a_fallback, a_index);
+			template <class E>
+			std::string EnumName(std::uint32_t a_index, std::uint32_t a_count, const char* a_fallback)
+			{
+				if (a_index < a_count)
+					if (const auto name = magic_enum::enum_name(static_cast<E>(a_index)); !name.empty())
+						return std::string(name);
+				return fmt::format("{}{}", a_fallback, a_index);
+			}
 		}
-	}
 
-	namespace detail
-	{
 		std::string ColourName(std::uint32_t a_index) { return "Engine::" + EnumName<RE::RENDER_TARGET>(a_index, RE::RENDER_TARGET::kTOTAL, "Target"); }
 		std::string DepthName(std::uint32_t a_index)
 		{
@@ -116,33 +101,23 @@ namespace RenderGraph::Engine::Targets
 		return g_declared.load(std::memory_order_acquire);
 	}
 
-	std::optional<TargetRef> Identify(const ID3D11View* a_view)
+	namespace
 	{
-		if (!a_view || !g_handles.load(std::memory_order_acquire))
-			return std::nullopt;
-		const auto& map = Set().identify;
-		const auto found = map.find(static_cast<const void*>(a_view));
-		return found != map.end() ? std::optional<TargetRef>(found->second) : std::nullopt;
+		std::optional<TargetRef> Find(const void* a_handle)
+		{
+			if (!a_handle || !g_handles.load(std::memory_order_acquire))
+				return std::nullopt;
+			const auto& map = Set().identify;
+			const auto found = map.find(a_handle);
+			return found != map.end() ? std::optional<TargetRef>(found->second) : std::nullopt;
+		}
 	}
 
-	std::optional<TargetRef> Identify(const ID3D11Resource* a_resource)
-	{
-		if (!a_resource || !g_handles.load(std::memory_order_acquire))
-			return std::nullopt;
-		const auto& map = Set().identify;
-		const auto found = map.find(static_cast<const void*>(a_resource));
-		return found != map.end() ? std::optional<TargetRef>(found->second) : std::nullopt;
-	}
+	std::optional<TargetRef> Identify(const ID3D11View* a_view) { return Find(a_view); }
+	std::optional<TargetRef> Identify(const ID3D11Resource* a_resource) { return Find(a_resource); }
 
 	namespace
 	{
-		FrameAnchors::Texture SlotOf(const std::shared_ptr<org::VersionedTexture>& a_slot, std::string a_name)
-		{
-			if (!a_slot)
-				return {};
-			return FrameAnchors::Texture(std::move(a_name), a_slot);
-		}
-
 		FrameAnchors::Texture UnbackedUse(TargetRef a_target)
 		{
 			const auto name = Name(a_target);
@@ -171,25 +146,18 @@ namespace RenderGraph::Engine::Targets
 					return UnbackedUse(a_target);
 				if (record.mode != Mode::Backed)
 					return {};
-				const auto& twin = a_target.kind == Kind::Colour ? record.main : record.copy;
-				return twin ? SlotOf(twin->Versioned(), twin->Name()) : FrameAnchors::Texture();
+				return SlotOf(a_target.kind == Kind::Colour ? record.main : record.copy);
 			}
 		case Kind::Depth:
-			if (a_target.index >= kDepthSlots || !state.depths[a_target.index].main)
-				return {};
-			return SlotOf(state.depths[a_target.index].main->Versioned(), DepthName(a_target.index));
+			return a_target.index < kDepthSlots ? SlotOf(state.depths[a_target.index].main) : FrameAnchors::Texture{};
 		case Kind::Cubemap:
-			if (a_target.index >= kCubeSlots || !state.cubes[a_target.index].main)
-				return {};
-			return SlotOf(state.cubes[a_target.index].main->Versioned(), CubeName(a_target.index));
+			return a_target.index < kCubeSlots ? SlotOf(state.cubes[a_target.index].main) : FrameAnchors::Texture{};
 		case Kind::Volume:
 			if (a_target.index >= kVolumeSlots)
 				return {};
 			if (UnbackedVolume(a_target.index))
 				return UnbackedUse(a_target);
-			if (!state.volumes[a_target.index].main)
-				return {};
-			return SlotOf(state.volumes[a_target.index].main->Versioned(), VolumeName(a_target.index));
+			return SlotOf(state.volumes[a_target.index].main);
 		}
 		return {};
 	}
@@ -272,8 +240,7 @@ namespace RenderGraph::Engine::Targets
 			return "";
 		if (a_target.kind == Kind::Volume)
 			return kUnbackedVolume;
-		const auto* entry = Set().colours[a_target.index].unbacked;
-		return entry ? entry->users : "";
+		return Set().colours[a_target.index].unbacked->users;
 	}
 
 	std::string Name(TargetRef a_target)

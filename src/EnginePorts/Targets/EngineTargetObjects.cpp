@@ -282,9 +282,6 @@ namespace RenderGraph::Engine::Targets
 				Set().identify.emplace(a_handle, a_ref);
 		}
 
-		std::shared_ptr<org::Resource> GraphOf(const Frame::DeclaredTexture2D& a_twin) { return a_twin ? a_twin->Graph() : nullptr; }
-		std::shared_ptr<org::Resource> GraphOf(const Frame::DeclaredTexture3D& a_twin) { return a_twin ? a_twin->Graph() : nullptr; }
-
 		void ColourHandles(std::uint32_t a_index)
 		{
 			auto& state = Set();

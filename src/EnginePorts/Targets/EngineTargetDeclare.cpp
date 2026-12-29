@@ -14,12 +14,6 @@ namespace RenderGraph::Engine::Targets
 			return nullptr;
 		}
 
-		bool DeviceIsHandle()
-		{
-			const auto& data = Renderer()->GetRuntimeData();
-			return Tripwire::IsHandle(static_cast<const void*>(data.context)) && Tripwire::IsHandle(static_cast<const void*>(data.forwarder));
-		}
-
 		GraphResources::Export ExportsOf(std::uint32_t a_bindFlags)
 		{
 			auto exports = GraphResources::Export::SRV;
@@ -171,7 +165,6 @@ namespace RenderGraph::Engine::Targets
 				TwinOptions(colourFlags, Lifetime::Persistent));
 			Publish(g_displayColour, colourName);
 			const auto depthName = std::string("Engine::DisplayDepth");
-			constexpr auto kMainDepth = static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
 			g_displayDepth = Frame::DeclareTexture2D(
 				depthName, Frame::DependsOn(Vars::EngineTargetShapes(), Vars::DisplaySize()),
 				[](const Frame::Inputs& a_in) { return Desc2D(AtDisplay(a_in.Get(Vars::EngineTargetShapes()).depths[kMainDepth], a_in.Get(Vars::DisplaySize()))); },
@@ -183,7 +176,6 @@ namespace RenderGraph::Engine::Targets
 		void DeclareLocalMapDepth(const ShapeTable& a_table)
 		{
 			namespace Vars = Frame::Vars;
-			constexpr auto kMainDepth = static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN);
 			constexpr auto kMap = static_cast<std::uint32_t>(RT::kLOCAL_MAP_SWAP);
 			g_localMapDepth = Frame::DeclareTexture2D(
 				"Engine::LocalMapDepth", Frame::DependsOn(Vars::EngineTargetShapes()),
@@ -472,7 +464,7 @@ namespace RenderGraph::Engine::Targets
 			++declared;
 		}
 		DeclareDisplayPair(table);
-		if (table.colours[RT::kLOCAL_MAP_SWAP].width && table.depths[static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)].width)
+		if (table.colours[RT::kLOCAL_MAP_SWAP].width && table.depths[kMainDepth].width)
 			DeclareLocalMapDepth(table);
 		for (std::uint32_t i = 0; i < kCubeSlots; ++i) {
 			auto& record = state.cubes[i];
@@ -574,7 +566,8 @@ namespace RenderGraph::Engine::Targets
 
 	static void InstallHandles()
 	{
-		if (!DeviceIsHandle())
+		const auto& renderer = Renderer()->GetRuntimeData();
+		if (!Tripwire::IsHandle(static_cast<const void*>(renderer.context)) || !Tripwire::IsHandle(static_cast<const void*>(renderer.forwarder)))
 			RenderGraph::Fatal("engine targets", "the engine's device and context are not tripwire handles, so the target fields cannot hold handles");
 		auto& state = Set();
 		ForEachColour([](std::uint32_t i) { ColourHandles(i); });
@@ -606,20 +599,12 @@ namespace RenderGraph::Engine::Targets
 
 	FrameAnchors::Texture DisplayColour()
 	{
-		if (!SetDeclared())
-			return {};
-		if (!g_displayColour)
-			return Slot(Colour(kMain));
-		return FrameAnchors::Texture(g_displayColour->Name(), g_displayColour->Versioned());
+		return SetDeclared() ? SlotOf(g_displayColour) : FrameAnchors::Texture{};
 	}
 
 	FrameAnchors::Texture DisplayDepth()
 	{
-		if (!SetDeclared())
-			return {};
-		if (!g_displayDepth)
-			return Slot(Depth(static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN)));
-		return FrameAnchors::Texture(g_displayDepth->Name(), g_displayDepth->Versioned());
+		return SetDeclared() ? SlotOf(g_displayDepth) : FrameAnchors::Texture{};
 	}
 
 	ID3D11Texture2D* DisplayColourTexture()
@@ -629,18 +614,18 @@ namespace RenderGraph::Engine::Targets
 
 	FrameAnchors::Texture DisplayTwinOf(TargetRef a_target)
 	{
-		if (!g_displayColour || a_target.mip != 0)
+		if (a_target.mip != 0)
 			return {};
 		if (a_target.kind == Kind::Colour && a_target.index == kMain)
 			return DisplayColour();
-		if (a_target.kind == Kind::Depth && a_target.index == static_cast<std::uint32_t>(RE::RENDER_TARGETS_DEPTHSTENCIL::kMAIN))
+		if (a_target.kind == Kind::Depth && a_target.index == kMainDepth)
 			return DisplayDepth();
 		return {};
 	}
 
 	FrameAnchors::Texture LocalMapDepth()
 	{
-		return g_localMapDepth ? FrameAnchors::Texture(g_localMapDepth->Name(), g_localMapDepth->Versioned()) : FrameAnchors::Texture{};
+		return SlotOf(g_localMapDepth);
 	}
 
 	std::optional<DemandTarget> DemandTargetOf(const ID3D11Resource* a_texture)

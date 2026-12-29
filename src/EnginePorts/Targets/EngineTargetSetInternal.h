@@ -388,8 +388,16 @@ namespace RenderGraph::Engine::Targets
 		}
 
 		void Note(const void* a_handle, TargetRef a_ref);
-		std::shared_ptr<org::Resource> GraphOf(const Frame::DeclaredTexture2D& a_twin);
-		std::shared_ptr<org::Resource> GraphOf(const Frame::DeclaredTexture3D& a_twin);
+		template <class Twin>
+		std::shared_ptr<org::Resource> GraphOf(const Frame::DeclaredTexture<Twin>& a_twin)
+		{
+			return a_twin ? a_twin->Graph() : nullptr;
+		}
+		template <class Twin>
+		FrameAnchors::Texture SlotOf(const Frame::DeclaredTexture<Twin>& a_twin)
+		{
+			return a_twin ? FrameAnchors::Texture(a_twin->Name(), a_twin->Versioned()) : FrameAnchors::Texture{};
+		}
 		void ColourHandles(std::uint32_t a_index);
 		void DepthHandles(std::uint32_t a_index);
 		void CubeHandles(std::uint32_t a_index);
