@@ -407,10 +407,7 @@ namespace RenderGraph::Engine::Native::RenderThread
 			ScrapHeapScope& operator=(const ScrapHeapScope&) = delete;
 			RE::ScrapHeap* heap = nullptr;
 		};
-	}
 
-	namespace
-	{
 		/**
 		* @brief Renderer::Begin's body (SE 75460, AE 77245) as a routed render needs it, without Renderer::Lock. Other threads take that lock
 		* for work on the engine's context, targets and device, which a routed render does not touch. One that runs engine code (volumetric
@@ -437,17 +434,6 @@ namespace RenderGraph::Engine::Native::RenderThread
 				static REL::Relocation<ResetShadowState> resetShadowState{ REL::RelocationID(75622, 77437) };
 				resetShadowState(RE::BSGraphics::RendererShadowState::GetSingleton());
 			}
-		}
-	}
-
-	namespace
-	{
-		/** @brief Before a routed render's End: other plugins' hooks in it go to the game thread. */
-		void AdoptPluginHooks()
-		{
-			EndTimerHooks::Adopt();
-			if (t_renderThread)
-				PluginPresents::Adopt();
 		}
 	}
 
@@ -640,34 +626,32 @@ namespace RenderGraph::Engine::Native::RenderThread
 		part.emplace(StallProbe::RenderPart::Interface);
 		// A routed frame is a world frame, whose chain ends in kFRAMEBUFFER.
 		constexpr auto uiTarget = RE::RENDER_TARGET::kFRAMEBUFFER;
-		if (engineCode) {
+		if (engineCode)
 			lock(renderer);
-			if (payload->volumetricLighting) {
-				using RenderEffect = void (*)(void*, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t);
-				static REL::Relocation<RenderEffect> renderEffect{ REL::RelocationID(99025, 105676) };
-				renderEffect(RE::ImageSpaceManager::GetSingleton(), 0x22, payload->volumetricTarget, 0, 0);
-			}
-			if (payload->interfaceInline) {
-				// As DrawFrame would call it.
-				using DrawInterface = void (*)(RE::UI*);
-				static REL::Relocation<DrawInterface> drawInterface{ REL::RelocationID(79947, 82084) };
-				const auto redirect = InterfaceRedirect();
-				(redirect ? redirect : drawInterface.get())(RE::UI::GetSingleton());
-			} else
-				Scaleform::ReplaySnapshotUi(*snapshot, uiTarget);
-			part.emplace(StallProbe::RenderPart::End);
-			AdoptPluginHooks();
-			EndWait::Entered();
-			end(renderer);
-			unlock(renderer);
-		} else {
-			Scaleform::ReplaySnapshotUi(*snapshot, uiTarget);
-			part.emplace(StallProbe::RenderPart::End);
-			AdoptPluginHooks();
-			// Without the lock: End's body touches only render-owned memory. It is always the engine's own, so other plugins' hooks in it run.
-			EndWait::Entered();
-			end(renderer);
+		if (payload->volumetricLighting) {
+			using RenderEffect = void (*)(void*, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t);
+			static REL::Relocation<RenderEffect> renderEffect{ REL::RelocationID(99025, 105676) };
+			renderEffect(RE::ImageSpaceManager::GetSingleton(), 0x22, payload->volumetricTarget, 0, 0);
 		}
+		if (payload->interfaceInline) {
+			// As DrawFrame would call it.
+			using DrawInterface = void (*)(RE::UI*);
+			static REL::Relocation<DrawInterface> drawInterface{ REL::RelocationID(79947, 82084) };
+			const auto redirect = InterfaceRedirect();
+			(redirect ? redirect : drawInterface.get())(RE::UI::GetSingleton());
+		} else
+			Scaleform::ReplaySnapshotUi(*snapshot, uiTarget);
+		part.emplace(StallProbe::RenderPart::End);
+		// Before End: other plugins' hooks in it go to the game thread.
+		EndTimerHooks::Adopt();
+		if (t_renderThread)
+			PluginPresents::Adopt();
+		// End's body touches only render-owned memory, so it needs no lock of its own. It is always the engine's own, so other plugins'
+		// hooks in it run.
+		EndWait::Entered();
+		end(renderer);
+		if (engineCode)
+			unlock(renderer);
 		part.reset();
 		PluginPresents::EndRender();
 		t_routedRender = outer;
