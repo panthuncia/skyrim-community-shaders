@@ -15,6 +15,7 @@
 #include <rhi_interop.h>
 #include <rhi_interop_vulkan.h>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <thread>
@@ -338,6 +339,57 @@ namespace HangWatchdog
 			std::size_t lowest = 0;  // the steps already logged
 		};
 
+		HANDLE wakeUp = nullptr;                      // set when a sampling session begins; made before the watchdog's thread
+		std::atomic<std::uint32_t> slowSession{ 0 };  // the session that samples now, 0 for none
+		std::atomic<std::uint32_t> slowSessions{ 0 };
+		std::atomic<std::shared_ptr<const SlowSamples>> slowSamples;
+
+		/** @brief The watchdog's own thread: the stacks of long updates. Every sample is published as a new list, so a reader takes no lock. */
+		class SlowUpdateWatch
+		{
+		public:
+			/** @brief Waits a second, and samples meanwhile while a session is on. */
+			void WaitASecond()
+			{
+				const auto end = Now() + 1000;
+				for (auto now = Now(); now < end; now = Now()) {
+					const auto session = slowSession.load(std::memory_order_acquire);
+					if (!session) {
+						(void)WaitForSingleObject(wakeUp, static_cast<DWORD>(end - now));
+						continue;
+					}
+					Sample(session);
+					std::this_thread::sleep_for(std::chrono::milliseconds(5));
+				}
+			}
+
+		private:
+			void Sample(std::uint32_t a_session)
+			{
+				constexpr std::size_t kMostSamples = 2000;
+				if (taken.session != a_session)
+					taken = { .session = a_session };
+				const auto update = lastMainUpdate.load(std::memory_order_acquire);
+				const auto now = Now();
+				if (!update || now < update + kSlowUpdateMs || taken.rows.size() >= kMostSamples || IsDebuggerPresent())
+					return;
+				LARGE_INTEGER at;
+				QueryPerformanceCounter(&at);
+				std::string error;
+				const auto frames = SampleMainThread(error);
+				if (frames.empty())
+					return;
+				auto& row = taken.rows.emplace_back();
+				row.at = at.QuadPart;
+				row.sinceBeatMs = now - update;
+				row.count = (std::min)(frames.size(), row.frames.size());
+				std::copy_n(frames.begin(), row.count, row.frames.begin());
+				slowSamples.store(std::make_shared<const SlowSamples>(taken), std::memory_order_release);
+			}
+
+			SlowSamples taken;
+		};
+
 		/** @brief The watchdog's own thread, once a second: logs the main thread's stack once per stop, and the stop's end. */
 		class MainThreadWatch
 		{
@@ -388,8 +440,9 @@ namespace HangWatchdog
 			std::uint64_t lastProgress = Progress(), lastProgressTick = 0, lastExcusedTick = 0;
 			MainThreadWatch mainWatch;
 			MemoryWatch memoryWatch;
+			SlowUpdateWatch slowWatch;
 			for (;;) {
-				std::this_thread::sleep_for(std::chrono::seconds(1));
+				slowWatch.WaitASecond();
 				memoryWatch.Check();
 				// Shader compiles and loading progress count as beats: a cold shader cache or a long load is not a hang. A load that
 				// makes no progress and does not present still is.
@@ -476,6 +529,7 @@ namespace HangWatchdog
 		if (testMainHangAt)
 			logger::warn("[HANG] CS_TEST_MAIN_HANG: the main thread stalls for {} s, {} s after its first update", kMainStopMs / 1000 + 4, testMainHangAt);
 #endif
+		wakeUp = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 		std::thread(Watch).detach();
 		watching.store(true, std::memory_order_release);
 	}
@@ -535,6 +589,20 @@ namespace HangWatchdog
 		}
 #endif
 	}
+
+	std::uint32_t BeginSlowSamples()
+	{
+		if (!watching.load(std::memory_order_acquire))
+			return 0;
+		const auto session = slowSessions.fetch_add(1, std::memory_order_relaxed) + 1;
+		slowSession.store(session, std::memory_order_release);
+		SetEvent(wakeUp);
+		return session;
+	}
+
+	void EndSlowSamples() noexcept { slowSession.store(0, std::memory_order_release); }
+
+	std::shared_ptr<const SlowSamples> TakenSlowSamples() { return slowSamples.load(std::memory_order_acquire); }
 
 	void WriteReport(std::string_view a_why, std::uint32_t a_thread)
 	{

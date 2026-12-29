@@ -213,13 +213,16 @@ from the end of the frame-job wait's callbacks to the next one's.
 | `list-rounds.csv`, `list-waits.csv` | A round of a job list; a thread's wait for one, with the job that ended last                                                                                                               |
 | `entries.csv`                       | A job. Short jobs of one function that a thread ran in a row share one: `jobs` is how many                                                                                                 |
 | `waits.csv`                         | A blocking system call, or a run of short ones: thread, part, `owner` (the first module that isn't a runtime) and the stack                                                                |
+| `slow-stacks.csv`                   | The main thread's stack in a long update (35 ms since the last `Main::DrawFrame`). `owner`: the first module but runtimes, the game and SKSE; CS's own DLL if the work is the game's       |
 | `functions.csv`, `threads.csv`      | The numbers' names                                                                                                                                                                         |
 
 The parts in `updates.csv` (each name ends in `_ms`):
 
 - **Work:** `player`, `engine_calls` (the calls the lane hooks), `capture`, `game_frame`, `game_half`, `engine_frame` and `tick` (CS's callbacks).
 - **Joins:** `join_wait_<reason>` waits for the last step's tail, and `join_work_<reason>` is what the join then runs. The reasons are `lane_pass`,
-  `done`, `special`, `idle` and `other`.
+  `done`, `special`, `idle` and `other`. In `spans.csv` each job that a join runs has a `join work` row with its name. Post process and
+  `Main::PostAIJobUpdate` drain the task queues and VM render-safe calls Papyrus natives, so a plugin's work can lie in them:
+  `slow-stacks.csv` names it.
 - **Waits:** `read_window_wait` ([a plugin is about to write bones](./mod-compatibility.md#plugins-that-write-beside-the-simulation-lane)),
   `havok_wait`, `frame_job_wait`, `ui_job_wait`, `park_wait` (the render thread stops) and `rate_cap`.
 - **`unaccounted_<where>`** is the engine's or another plugin's code: `after_tick` (`Main::Update` after the callbacks), `between_updates` (the
