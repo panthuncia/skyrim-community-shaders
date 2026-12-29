@@ -416,7 +416,6 @@ private:
 	void DrawTextureTools();
 	void DrawEditorDialogs();
 	void DrawGlobalSettings();
-	float GetWaterHeight(const RE::TESObjectREFR* a_ref, const RE::NiPoint3& a_pos);
-	/** @brief GetWaterHeight with the reference's own water height already read (a_own; -NI_INFINITY when it has none). */
-	static float WaterHeightAt(float a_own, const RE::NiPoint3& a_pos);
+	/** @brief a_own: the reference's own water height, -NI_INFINITY when it has none. */
+	float GetWaterHeight(float a_own, const RE::NiPoint3& a_pos);
 };

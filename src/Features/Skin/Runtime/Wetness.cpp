@@ -13,12 +13,7 @@
 
 // By PO3
 // https://github.com/powerof3/Splashes-of-Skyrim/blob/master/src/Manager.cpp
-float Skin::GetWaterHeight(const RE::TESObjectREFR* a_ref, const RE::NiPoint3& a_pos)
-{
-	return WaterHeightAt(a_ref->GetWaterHeight(), a_pos);
-}
-
-float Skin::WaterHeightAt(float a_own, const RE::NiPoint3& a_pos)
+float Skin::GetWaterHeight(float a_own, const RE::NiPoint3& a_pos)
 {
 	float waterHeight = -RE::NI_INFINITY;
 
@@ -73,26 +68,6 @@ std::optional<float4> Skin::GetWetness(RE::BSGeometry* geometry)
 	return it != actors.end() && it->actor == owner ? it->wetness : float4(0.0f, 0.0f, 0.0f, 0.0f);
 }
 
-namespace
-{
-	/** @brief What the wetness of one actor is made from: its stamina, death, water and height. */
-	struct WetnessInputs
-	{
-		RE::NiPoint3 position{};
-		float stamina = 0.0f;
-		float staminaPermanent = 0.0f;
-		float staminaTemporary = 0.0f;
-		float ownWaterHeight = 0.0f;  // the reference's own water height, read only in water
-		bool dead = false;
-		bool inWater = false;
-	};
-
-	WetnessInputs RecordInputs(const SceneRenderer::WriterPublish::ActorVitals& a_vitals)
-	{
-		return { a_vitals.position, a_vitals.stamina, a_vitals.staminaPermanent, a_vitals.staminaTemporary, a_vitals.waterHeight, a_vitals.dead, a_vitals.inWater };
-	}
-}
-
 void Skin::CaptureWetness(Snapshot::Builder& a_builder)
 {
 	ThreadSide::ExpectGame("Advanced Skin's wetness fades");
@@ -122,7 +97,7 @@ void Skin::CaptureWetness(Snapshot::Builder& a_builder)
 
 	WetnessBlock block;
 	// a_actor is a key only.
-	const auto apply = [&](const RE::TESObjectREFR* a_actor, RE::FormID a_formID, const WetnessInputs& a_inputs) {
+	const auto apply = [&](const RE::TESObjectREFR* a_actor, RE::FormID a_formID, const SceneRenderer::WriterPublish::ActorVitals& a_vitals) {
 		auto [it, inserted] = actorWetnessMap.try_emplace(a_formID);
 		auto& cached = it->second;
 		// A form ID can name another actor object after a reload, so its entry starts again.
@@ -136,17 +111,17 @@ void Skin::CaptureWetness(Snapshot::Builder& a_builder)
 		cached.capture = capture;
 
 		float4 wetness = float4(0.0f, 0.0f, 0.0f, 0.0f);
-		const float positionZ = a_inputs.position.z;
+		const float positionZ = a_vitals.position.z;
 		wetness.z = positionZ;
-		const float maxStamina = std::max(a_inputs.staminaPermanent + a_inputs.staminaTemporary, 1.0f);
-		const float staminaPercentage = a_inputs.dead ? 1.0f : (a_inputs.stamina / maxStamina);
+		const float maxStamina = std::max(a_vitals.staminaPermanent + a_vitals.staminaTemporary, 1.0f);
+		const float staminaPercentage = a_vitals.dead ? 1.0f : (a_vitals.stamina / maxStamina);
 		wetness.x = (sweatRange < 1e-5f)              ? 0.0f :
 		            (staminaPercentage >= sweatStart) ? 0.0f :
 		            (staminaPercentage <= sweatFull)  ? 1.0f :
 		                                                (sweatStart - staminaPercentage) / sweatRange;
-		if (a_inputs.inWater) {
+		if (a_vitals.inWater) {
 			wetness.y = 2.0f;
-			const float waterHeight = WaterHeightAt(a_inputs.ownWaterHeight, a_inputs.position);
+			const float waterHeight = GetWaterHeight(a_vitals.waterHeight, a_vitals.position);
 			wetness.w = std::max(0.0f, waterHeight - positionZ);
 		}
 
@@ -190,14 +165,16 @@ void Skin::CaptureWetness(Snapshot::Builder& a_builder)
 		block.actors.push_back({ a_actor, cached.wetness });
 	};
 	constexpr RE::FormID kPlayer = 0x14;
-	if (records)
-		if (const auto* player = records->Record(CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))) {
+	if (records) {
+		const RE::TESObjectREFR* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton());
+		if (const auto* record = records->Record(player)) {
 			SceneRenderer::WriterPublish::NoteReader(ActorReader::Wetness, ReaderCheck::FromRecord);
-			auto inputs = RecordInputs(player->vitals);
+			auto vitals = record->vitals;
 			// The player's position is the main thread's own state (its movement runs after its 3D update).
-			inputs.position = static_cast<const RE::TESObjectREFR*>(CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton()))->GetPosition();
-			apply(static_cast<const RE::TESObjectREFR*>(player->actor), player->formID, inputs);
+			vitals.position = player->GetPosition();
+			apply(player, record->formID, vitals);
 		}
+	}
 	if (readNpcs) {
 		const std::size_t first = block.actors.size();
 		fadeStep = wetnessNpcFadeSeconds / fadeTime;
@@ -207,7 +184,7 @@ void Skin::CaptureWetness(Snapshot::Builder& a_builder)
 				if (a_record.formID == kPlayer)
 					return;
 				SceneRenderer::WriterPublish::NoteReader(ActorReader::Wetness, ReaderCheck::FromRecord);
-				apply(static_cast<const RE::TESObjectREFR*>(a_actor), a_record.formID, RecordInputs(a_record.vitals));
+				apply(static_cast<const RE::TESObjectREFR*>(a_actor), a_record.formID, a_record.vitals);
 			});
 		wetnessNpcEntries.assign(block.actors.begin() + static_cast<std::ptrdiff_t>(first), block.actors.end());
 	} else {
