@@ -41,7 +41,7 @@ namespace Vram
 		std::uint64_t size = 0;
 		std::uint64_t usage = 0;  // process-wide
 		std::uint64_t budget = 0;
-		std::uint64_t attributed = 0;  // ORG's device rows go to the largest device-local heap, its others to system memory
+		std::uint64_t attributed = 0;
 		bool usageAtBudget = false;    // AMD clamps it there: the real usage may be higher
 	};
 
