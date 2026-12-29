@@ -126,7 +126,6 @@ namespace Testing
 		auto& run = Run();
 		std::vector<std::string> errors;
 
-		// env: the real environment wins.
 		std::size_t applied = 0;
 		if (const auto env = a_document.find("env"); env != a_document.end()) {
 			if (!env->is_object())

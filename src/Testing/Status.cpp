@@ -29,10 +29,7 @@ namespace Testing
 		std::atomic<bool> crashing{ false };
 		std::atomic<bool> dirty{ false };
 
-		/**
-		 * @brief Watches every log line: the last error line, and the expectations' no_log substrings. It has its own lock and never
-		 * takes the run's, so logging while the run's lock is held is safe.
-		 */
+		/** @brief Watches every log line. It has its own lock and never takes the run's, so logging under the run's lock is safe. */
 		class WatchSink final : public spdlog::sinks::base_sink<std::mutex>
 		{
 		public:

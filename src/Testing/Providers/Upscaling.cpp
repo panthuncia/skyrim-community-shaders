@@ -27,13 +27,11 @@ namespace Testing::Providers
 
 		void ApplyRequests(Upscaling& a_upscaling)
 		{
-			// A test run's upscale method (the "upscale" command), as the menu's stepper sets it. The setting raises its event, and the
-			// frame revision that carries it switches the method in with its textures and builds.
+			// As the menu's stepper sets it: the setting raises its event, and the revision that carries it switches the method in.
 			if (const int request = s_upscaleRequest.exchange(-1, std::memory_order_relaxed); request >= 0) {
 				a_upscaling.settings.upscaleMethod = static_cast<uint>(request);
 				logger::info("[UPTEST] upscale method {} (now {})", magic_enum::enum_name(static_cast<Upscaling::UpscaleMethod>(request)), magic_enum::enum_name(a_upscaling.GetUpscaleMethod()));
 			}
-			// A test run's frame generation switch (the "fg" command), as the menu's stepper makes it, written the same way.
 			if (const int request = s_frameGenRequest.exchange(-1, std::memory_order_relaxed); request >= 0) {
 				a_upscaling.settings.frameGeneration = request != 0;
 				if (request != 0)

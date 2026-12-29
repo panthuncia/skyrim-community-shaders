@@ -30,12 +30,11 @@ namespace Testing
 {
 	namespace
 	{
-		// The clocks. The step clock counts game updates, and Presents outside a game update (loading screens, movies: their
-		// frame-only snapshots stand for no game update). Presents count rendered frames. Atomic: a loading screen's thread presents beside the main thread.
+		// The step clock counts game updates, and Presents outside one (loading screens, movies). Presents count rendered frames.
+		// Atomic: a loading screen's thread presents beside the main thread.
 		std::atomic<std::uint32_t> stepClock{ 0 };
 		std::atomic<std::uint32_t> presentFrame{ 0 };
-		// A game update published since the last Present outside one: a loading screen's Presents beside the main thread's updates
-		// count no game frame of their own.
+		// A game update ran since the last Present outside one, so a loading screen's Present counts no game frame of its own.
 		std::atomic<bool> updatedSincePresent{ false };
 		// A game update moved the step clock and its first Present has not run the steps yet.
 		std::atomic<bool> stepsDue{ false };
@@ -45,12 +44,13 @@ namespace Testing
 		// The step runner's state, under stepsMutex.
 		std::uint32_t lastRunFrame = 0;    // the step clock when the previous step ran
 		std::uint32_t lastRunPresent = 0;  // the Present count when the previous step ran
-		double waitStart = -1.0;           // when the current step's wait started; below zero: none
-		double anchorWaitStart = -1.0;     // when the current step began to wait for its milestone in a ready world; below zero: none
-		double shotWaitStart = -1.0;       // when the current step began to wait for the previous shot's file; below zero: none
+		// When the current step's waits started; below zero: not waiting.
+		double waitStart = -1.0;
+		double anchorWaitStart = -1.0;  // for its milestone, in a ready world
+		double shotWaitStart = -1.0;    // for the previous shot's file
 
-		// An "adopted" await. The previous step's writes, and what the main thread does with them in the frame after, are taken
-		// by the Begins of the next two frames. So the variables' serial is read two Presents after that step ran.
+		// An "adopted" await. The next two frames' Begins take the previous step's writes and what the main thread does with them, so
+		// the variables' serial is read two Presents after that step ran.
 		constexpr std::uint32_t kAwaitReadFrames = 2;
 		bool awaitRead = false;         // the serial below was read for the current step
 		std::uint64_t awaitSerial = 0;  // the variables' change serial the adopted revision must carry
@@ -76,8 +76,7 @@ namespace Testing
 				return lastRunFrame;
 			auto& run = Run();
 			std::scoped_lock lock(run.mutex);
-			// The first time the milestone is reached at or after the previous step: a step after a load (a save, a coc) waits for that
-			// load's.
+			// At or after the previous step: a step after a load (a save, a coc) waits for that load's.
 			for (const auto& occurrence : run.occurrences)
 				if (occurrence.name == a_step.at && occurrence.frame >= lastRunFrame)
 					return occurrence.frame;
