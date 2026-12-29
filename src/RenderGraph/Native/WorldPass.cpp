@@ -25,16 +25,12 @@ namespace RenderGraph::Engine::Native::WorldPass
 		thread_local bool shiftWindow = false;
 		bool rawWater = false;
 		std::int32_t taaForm = 0;
-		thread_local bool inScope = false;
-		thread_local Point current = Point::Count;
+		thread_local Point current = Point::Count;  // the open Scope's
 		thread_local State state;
 
-		State Base(std::uint32_t a_depthMode)
+		State Base(std::uint32_t a_depthMode, std::array<std::int32_t, 3> a_colours, bool a_shifted = false)
 		{
-			State s;
-			s.depth = kMainDepth;
-			s.depthMode = a_depthMode;
-			return s;
+			return { .colours = a_colours, .depth = kMainDepth, .depthMode = a_depthMode, .shifted = a_shifted };
 		}
 
 		/** @brief As the engine's resolve functions leave it at a_point. */
@@ -44,39 +40,20 @@ namespace RenderGraph::Engine::Native::WorldPass
 			case Point::SkyBatch:
 				{
 					// In CS's deferred pass, whose G-buffer starts at slot 2. The pre-resolve turns the alpha test on (reference 128/255).
-					auto s = Base(kTestWrite);
-					s.colours = { kMain, kMotion, static_cast<std::int32_t>(NORMALROUGHNESS) };
+					auto s = Base(kTestWrite, { kMain, kMotion, static_cast<std::int32_t>(NORMALROUGHNESS) });
 					s.alphaTest = true;
 					return s;
 				}
 			case Point::WaterMask:
-				{
-					// The water mask is drawn into kMOTION_VECTOR's slot.
-					auto s = Base(kTestWrite);
-					s.colours = { NormalsTarget(), kMotion, -1 };
-					s.shifted = true;
-					return s;
-				}
+				// The water mask is drawn into kMOTION_VECTOR's slot.
+				return Base(kTestWrite, { NormalsTarget(), kMotion, -1 }, true);
 			case Point::WaterSurface:
-				{
-					auto s = Base(kTest);
-					s.colours = { kMain, -1, -1 };
-					s.shifted = true;
-					return s;
-				}
+				return Base(kTest, { kMain, -1, -1 }, true);
 			case Point::SunQuery:
-				{
-					auto s = Base(kTestWrite);
-					s.colours = { kMain, -1, -1 };
-					return s;
-				}
+				return Base(kTestWrite, { kMain, -1, -1 });
 			case Point::SunGlare:
-				{
-					// The post-resolve's last batch.
-					auto s = Base(kTest);
-					s.colours = { kMain, -1, -1 };
-					return s;
-				}
+				// The post-resolve's last batch.
+				return Base(kTest, { kMain, -1, -1 });
 			default:
 				return {};
 			}
@@ -89,7 +66,6 @@ namespace RenderGraph::Engine::Native::WorldPass
 		if (!inRenderWorld)
 			return;
 		set = true;
-		inScope = true;
 		current = a_point;
 		state = Of(a_point);
 	}
@@ -99,14 +75,13 @@ namespace RenderGraph::Engine::Native::WorldPass
 		if (!set)
 			return;
 		current = previous;
-		inScope = current != Point::Count;
-		if (inScope)
+		if (current != Point::Count)
 			state = Of(current);
 	}
 
 	const State* Current()
 	{
-		return inScope ? &state : nullptr;
+		return current != Point::Count ? &state : nullptr;
 	}
 
 	std::int32_t NormalsTarget()

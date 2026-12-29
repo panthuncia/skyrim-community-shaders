@@ -20,17 +20,12 @@ namespace RenderGraphSchedule
 		std::atomic<std::shared_ptr<const org::PersistentScheduleSnapshot>> g_snapshot;
 		bool g_windowOpen = false;                         // UI thread
 		org::debugui::ScheduleInspectorState g_inspector;  // UI thread
-
-		bool Wanted()
-		{
-			return g_windowWants.load(std::memory_order_acquire) || g_devBenchWants.load(std::memory_order_acquire);
-		}
 	}
 
 	void Service()
 	{
 		auto* host = RenderGraphRuntime::Get().Host();
-		const bool wanted = Wanted();
+		const bool wanted = TracingEnabled();
 		if (!host || (!wanted && !host->ScheduleTraceEnabled()))
 			return;
 		if (host->ScheduleTraceEnabled() != wanted)
@@ -47,7 +42,7 @@ namespace RenderGraphSchedule
 
 	bool TracingEnabled()
 	{
-		return Wanted();
+		return g_windowWants.load(std::memory_order_acquire) || g_devBenchWants.load(std::memory_order_acquire);
 	}
 
 	std::shared_ptr<const org::PersistentScheduleSnapshot> Snapshot()

@@ -115,8 +115,6 @@ namespace RenderGraph::Relocation
 
 	void AddBufferMovesListener(std::function<void()> a_listener)
 	{
-		if (!a_listener)
-			return;
 		auto& listeners = Listeners();
 		std::scoped_lock lock(listeners.mutex);
 		listeners.buffers.push_back(std::move(a_listener));
@@ -124,8 +122,6 @@ namespace RenderGraph::Relocation
 
 	void AddTextureMovesListener(std::function<void(std::span<const std::uint64_t> a_resourceIDs, bool a_complete)> a_listener)
 	{
-		if (!a_listener)
-			return;
 		auto& listeners = Listeners();
 		std::scoped_lock lock(listeners.mutex);
 		listeners.textures.push_back(std::move(a_listener));

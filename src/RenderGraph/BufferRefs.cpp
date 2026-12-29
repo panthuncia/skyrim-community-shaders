@@ -20,8 +20,6 @@
 
 namespace RenderGraph
 {
-	namespace logger = SKSE::log;
-
 	namespace
 	{
 		/** @brief The ref names the current backing, so its keeper must hold the buffer still or follow its moves. */
@@ -36,18 +34,14 @@ namespace RenderGraph
 	{
 		if (UndeclaredAccess::On())
 			UndeclaredAccess::NoteResource(a_buffer, "BufferRefOf", a_where);
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host)
-			return {};
-		// The buffer must not move while the ref is out.
-		Relocation::FollowAtIdle(a_buffer);
-		return CurrentRef(a_buffer, a_offset);
+		return DeclaredRefOf(a_buffer, a_offset);
 	}
 
 	BufferRef DeclaredRefOf(const org::Buffer& a_buffer, std::uint64_t a_offset, std::source_location)
 	{
 		if (!RenderGraphRuntime::Get().Host())
 			return {};
+		// The buffer must not move while the ref is out.
 		Relocation::FollowAtIdle(a_buffer);
 		return CurrentRef(a_buffer, a_offset);
 	}
@@ -173,8 +167,7 @@ namespace RenderGraph
 
 	BufferRef LateRefBuffer::Publish(const std::shared_ptr<org::Buffer>& a_backing, std::shared_ptr<const void> a_owner, BufferRef a_used)
 	{
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!a_backing || !host) {
+		if (!a_backing || !RenderGraphRuntime::Get().Host()) {
 			latch->Set({});
 			return {};
 		}
@@ -222,8 +215,7 @@ namespace RenderGraph
 				if (entry.late) {
 					// Both must be this frame's, or it is a race between frames in flight.
 					const auto current = entry.late->Get();
-					auto* host = RenderGraphRuntime::Get().Host();
-					if (!current || !host)
+					if (!current || !RenderGraphRuntime::Get().Host())
 						continue;  // no version published yet
 					declared = CurrentRef(*current, 0);
 					if (latched.frame != frame || RefFrame() != frame) {
@@ -257,5 +249,4 @@ namespace RenderGraph
 		}
 		SummarizeMismatches();
 	}
-
 }
