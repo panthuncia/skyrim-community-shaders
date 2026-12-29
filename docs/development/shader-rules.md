@@ -440,8 +440,6 @@ presets and older mods use):
   (`package/Shaders/Common/NamespacedCBuffer.hlsli`).
 - **Storage image formats.** ORG builds pass `-fspv-use-unknown-image-format`, so a storage image takes its view's format
   (`extern/ORGModuleServices/src/Programs/ProgramBuild.cpp`). Do not depend on DXC's default `Rgba32f` typing.
-- **Out-of-bounds texel access**, covered above.
-- **Floating-point contraction**, covered above.
 
 **Ray queries.** A shader that traces the ray scene (`RayQuery`, `RaytracingAccelerationStructure`) is a graph shader
 for shader model 6.6 or later. Take the acceleration structure from `ResourceDescriptorHeap` by its index. BasicRHI's lowering turns that into the
@@ -497,17 +495,8 @@ The log names the adapter. What each generation finds:
 | AMD RDNA3 iGPU (780M class) | Scratch spills and bandwidth costs, which a small GPU magnifies.                                 |
 | AMD GCN (Vega and older)    | The endless helper-lane store loop.                                                              |
 
-What to run ([debugging.md](./debugging.md)):
-
-- Vulkan and D3D12, for a first check of each.
-- `CS_ORG_NATIVE_VALIDATION=1` for the Vulkan validation layer, with `VK_KHRONOS_VALIDATION_GPUAV_ENABLE=1` for GPU-assisted
-  validation.
-- Any run of a development build for undeclared bindless accesses: one stops the game.
-- `CS_DCLF_PARITY=1` for GPU culling against the CPU.
-- An uncapped frame rate, for frame times. Compare a pass's own GPU time, in the same scene, on
-  the same card.
-
-Keep `DXVK_DEBUG=hang` set when you mean to catch a lost device.
+Run on Vulkan and on D3D12, with the [validation layer](./dclf-validation.md#the-vulkan-validation-layer), GPU-assisted validation included, and once in a
+development build, which stops at an undeclared bindless access. `CS_DCLF_PARITY=1` checks the GPU's culling against the CPU.
 
 Tools for reading what the driver made of a shader:
 

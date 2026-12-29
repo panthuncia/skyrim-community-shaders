@@ -20,7 +20,9 @@ The words this code uses in a sense of its own, and where each lives. Paths are 
 | Run gate          | Dispatch or draw counts that a commit writes. A closed gate means zero, so the pass does nothing.                                                  | `RenderGraph/RunGate.h`                                                |
 | Late recording    | A batch the submission thread records after the frame has handed it over.                                                                          | `RenderGraphRuntime::JoinLateRecording`                                |
 | Tripwire          | The stand-ins for the engine's D3D11 objects. A call the engine or a plugin makes on them is reported or handled there.                            | `EnginePorts/Tripwire/`                                                |
+| Tap               | Reaching an anchor: its clients write their values for the frame. The stage submits them later.                                                    | `RenderGraph/FrameAnchors.h`                                           |
 | Tap error         | A frame did something the recipe does not list, or left out something it does.                                                                     | `NoteTapError` in `RenderGraph/Frame/FrameDriver.h`                    |
+| Twin              | CS's object for a texture or buffer of the graph.                                                                                                  | `RenderGraph/GraphResources.h`                                         |
 
 ## Threads and what passes between them
 

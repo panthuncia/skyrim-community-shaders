@@ -21,11 +21,10 @@ The test steps, FlickerScope and the render graph's commands are not in Release 
 Put a mode before any config with `+`: `native-vulkan+quick`. [What a difference between them
 means](./debugging.md#the-modes-and-what-a-difference-means) is on the debugging page.
 
-| Mode                                              | What runs                                                                                                      | Use it as                                                     |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `native-vulkan`                                   | The render graph alone, on its own render thread                                                               | The main native mode                                          |
-| `native-d3d12`                                    | The same on D3D12                                                                                              | Tells a Vulkan or driver fault from one of ours               |
-| `native-vulkan-lockstep`, `native-d3d12-lockstep` | Native with "Multithreaded engine" off: no render thread; input, update and render in order on the main thread | The compatibility mode; tells a threading fault from a port's |
+| Mode                                              | What runs                                              |
+| ------------------------------------------------- | ------------------------------------------------------ |
+| `native-vulkan`, `native-d3d12`                   | The render graph on that API, on its own render thread |
+| `native-vulkan-lockstep`, `native-d3d12-lockstep` | The same with "Multithreaded engine" off               |
 
 `--set build.cs_off=true` starts the game without Community Shaders. It only checks that the game loads: it runs no steps and takes
 no pictures.
@@ -105,9 +104,6 @@ before the game starts. Read a run folder in this order:
 | Growing or high memory                                   | `CS_AB_PROBE=1` writes memory use every second, and `compare.py <run>...` prints it at each mark. `flight-mem-quick` is the short run for growth. A `vram-json` step dumps who holds the video memory. `holders-json` steps and `[expect.holders]` check what is still held |
 | A crash, hang or lost device                             | [Crashes, hangs and lost devices](#crashes-hangs-and-lost-devices)                                                                                                                                                                                                          |
 
-In a running game, DevBench's `communityshaders.dclf` takes the same commands as the steps. It suits exploring. For anything you want
-to compare, write a config: a script that steers the game from outside races the frames.
-
 ## The scene renderer's commands
 
 A config's steps are test commands: the generic ones ([testing.md](./testing.md)), the render graph's `org:<name>` and the scene
@@ -129,7 +125,7 @@ renderer's (DCLF's) `dclf:<name>`, from `Diagnostics/TestHarness.cpp`:
 A command's switch is one of the [validation page's](./dclf-validation.md#switches-for-one-run). Runs set them with `--set` or `[env]`.
 
 **Sequence the run in game, never from outside.** Every step goes in the cs-test config; a script that watches the log
-to swap files or call DevBench races the frames (a reload asked 10 frames after a file swap ran before the swap landed).
+to swap files or call DevBench races the frames.
 Steps that help:
 
 - A step's `wait` holds it until a condition holds: `reload` (the last `org:reload-shaders` finished and its rebuilt
@@ -164,6 +160,8 @@ These make the stores [mod-compatibility.md](./mod-compatibility.md) describes, 
 | `tint <static\|npc\|weapon>,<asked\|setter\|reported>[,clear]`                                        | Changes an effect property's data in each way (`effect-data` config)                                                                                       |
 | `presentshot <name>`                                                                                  | Saves the next present as `shots/<name>.png`                                                                                                               |
 | `dikey <scan code>[,up]`                                                                              | Presses a key through the device poll's input dispatch, which plugin overlays read; `key` does not reach them                                              |
+
+`wait = "signal:direct-update"` holds the next step until the result is known. The bones stay moved until `direct-update restore`.
 
 `game.mods_on` in a config turns mods on for one run ([Lab](../../tools/cs-test/README.md)), and `--set build.cs_off=true` checks that they
 load without Community Shaders: it names any message box shown before the load ends, and the plugins' logs go into the run's `skse` folder.
@@ -324,8 +322,4 @@ Several people or agents can use one lab. The locks and holds are described in
 - Measure with `run.timing = true` or a hold. Use `--set run.exclusive=true` when no other game may run.
 - Set `CS_TEST_BACKGROUND=1` so runs don't take the focus.
 - Stop only what you started. `status` says whose run is whose.
-
-## Reporting a result
-
-Give the run folder's name, the build, the mode, the graphics card, what you saw and what you did **not** test. File an issue for a
-defect you leave open, with the command that shows it.
+- When you [report a result](./debugging.md#reporting-a-result), name the run folder and the command.
