@@ -46,7 +46,7 @@ namespace RenderGraph::Frame::Revision
 	struct InputWait
 	{
 		std::string what;  // for the logs, as "the swap chain replacement (request 3)"
-		// Render thread, at each Begin until it is not Pending. Failed is fatal.
+		// Render thread, at each Begin until it is not Pending. Failed is fatal. Empty: ready.
 		std::function<InputState(std::string& a_why)> poll;
 		// Render thread, inside the revision's adoption point. May be empty.
 		std::function<void()> adopt;
@@ -55,7 +55,7 @@ namespace RenderGraph::Frame::Revision
 		std::uint64_t pipelineGeneration = 0;
 	};
 
-	/** @brief Render thread. Starts the work a change of the variable needs. An answer without a poll means that it needs none. */
+	/** @brief Render thread. Starts the work a change of the variable needs. An answer without poll and adopt means that it needs none. */
 	using InputProducer = std::function<InputWait(const org::services::VariableSnapshot& a_values, std::uint64_t a_revision)>;
 
 	/**

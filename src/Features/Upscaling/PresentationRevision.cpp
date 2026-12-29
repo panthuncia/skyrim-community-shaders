@@ -9,7 +9,6 @@
 #include <format>
 #include <functional>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <utility>
 
@@ -31,8 +30,6 @@ namespace FrameGen::PresentationRevision
 			// Render thread. What the presenter was last asked for, as the variable has it, and the presenter's serial for it.
 			PresentationConfig asked{};
 			std::uint64_t askedSerial = 0;
-			// Render thread. The presentation the revision in preparation switches to inside its adoption point (Presenter::Prepare).
-			std::optional<PresentationConfig> switchAtAdoption;
 		};
 
 		PresentationRequests& Requests()
@@ -57,7 +54,6 @@ namespace FrameGen::PresentationRevision
 		{
 			const auto wanted = Vars::Lane::ValueIn(a_values, Vars::PresentationConfig());
 			auto& requests = Requests();
-			requests.switchAtAdoption.reset();
 			PresentationChange change;
 			// A superseded revision's replacement serves the revision that replaces it. Serial 0 there is the swap chain made at startup.
 			if (wanted == requests.asked) {
@@ -65,16 +61,23 @@ namespace FrameGen::PresentationRevision
 			} else {
 				change = NativePresenter::Get().Prepare(wanted, requests.asked, TakeReasons().c_str());
 			}
+			Revision::InputWait wait;
 			if (change.atAdoption) {
-				// No work before the adoption. The adoption listener asks for it, so the change lands after the old revision's
-				// presents and before the new one's.
-				requests.switchAtAdoption = wanted;
-				logger::info("[FrameGen] frame revision {} switches the presentation at its adoption: {}", a_revision, std::format("{}", wanted));
-				return {};
+				// No work before the adoption, so the change lands after the old revision's presents and before the new one's. The variable's
+				// listener ran before this step and set the colour space the frames compose for.
+				wait.what = std::format("the presentation switch to {}", wanted);
+				wait.adopt = [wanted, change] {
+					auto& presenter = NativePresenter::Get();
+					presenter.Adopt(wanted, change);
+					auto& state = Requests();
+					state.asked = wanted;
+					state.askedSerial = presenter.RequestedSerial();
+				};
+				logger::info("[FrameGen] frame revision {} makes {} at its adoption", a_revision, wait.what);
+				return wait;
 			}
 			requests.asked = wanted;
 			requests.askedSerial = change.serial;
-			Revision::InputWait wait;
 			wait.what = std::format("the swap chain for {} (presenter request {})", wanted, change.serial);
 			wait.poll = [serial = change.serial](std::string&) {
 				return NativePresenter::Get().AdoptedSerial() >= serial ? Revision::InputState::Ready : Revision::InputState::Pending;
@@ -90,20 +93,11 @@ namespace FrameGen::PresentationRevision
 			auto& requests = Requests();
 			std::call_once(requests.registered, [&] {
 				Revision::RegisterInputProducer("PresentationConfig", &ProducePresentation);
-				// The colour space the frames compose for from here, and the switch the producer left for the adoption.
+				// The colour space the frames compose for from here.
 				Vars::OnAdopted(Vars::PresentationConfig(),
 					std::function<void(const PresentationConfig&, const PresentationConfig&)>([](const PresentationConfig&, const PresentationConfig& a_now) {
 						// HDR Display writes HdrEnabled and this colour space together, so one revision carries both.
 						NativePresenter::Get().SetFramesComposeHdr10(a_now.hdr);
-						auto& state = Requests();
-						if (!state.switchAtAdoption || !(*state.switchAtAdoption == a_now))
-							return;
-						state.switchAtAdoption.reset();
-						(void)TakeReasons();
-						auto& presenter = NativePresenter::Get();
-						presenter.Adopt(a_now, PresentationChange{ .atAdoption = true });
-						state.asked = a_now;
-						state.askedSerial = presenter.RequestedSerial();
 					}));
 			});
 		}

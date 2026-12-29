@@ -176,13 +176,11 @@ namespace RenderGraph::Frame::Revision
 				}
 				auto wait = producer(a_values, a_job.serial);
 				// This change needs no work outside the frame.
-				if (!wait.poll) {
-					if (wait.adopt)
-						RenderGraph::Fatal("frame revision", fmt::format("revision {}'s producer of {} returned an adoption step with no wait", a_job.serial, a_values.Name(index)));
+				if (!wait.poll && !wait.adopt)
 					continue;
-				}
 				a_job.pipelineGeneration = (std::max)(a_job.pipelineGeneration, wait.pipelineGeneration);
-				a_job.inputWaits.push_back({ std::string(a_values.Name(index)), std::move(wait) });
+				const bool ready = !wait.poll;
+				a_job.inputWaits.push_back({ std::string(a_values.Name(index)), std::move(wait), ready });
 			}
 		}
 	}
