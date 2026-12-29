@@ -21,9 +21,6 @@ namespace Diagnostics::Memory::Profile
 	/** @brief Whether the hooks are in. */
 	bool On();
 
-	/** @brief The stack that reserved a_base, "module+offset" separated by ';', innermost first. Empty when it is not known. */
-	std::string RegionStack(std::uintptr_t a_base);
-
 	/**
 	 * @brief What is allocated now, as memory-profile.tsv: a row for each module and source, then one for each call stack, largest first.
 	 * tools/capture/memory.py names the functions and compares two files. A worker.

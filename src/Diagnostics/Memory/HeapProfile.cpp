@@ -378,26 +378,6 @@ namespace Diagnostics::Memory::Profile
 
 	bool On() { return g_state != nullptr; }
 
-	std::string RegionStack(std::uintptr_t a_base)
-	{
-		if (!g_state)
-			return {};
-		const auto hash = Hash(a_base);
-		auto& state = *g_state;
-		Sample found;
-		{
-			Lock lock(state.shards[hash % kShards]);
-			for (auto index = state.buckets[hash % kBuckets]; index; index = state.samples[index].next)
-				if (state.samples[index].address == a_base)
-					found = state.samples[index];
-		}
-		std::string text;
-		Names names;
-		for (std::uint32_t i = 0; i < found.frames; ++i)
-			text += (i ? ";" : "") + names.Frame(found.stack[i]);
-		return text;
-	}
-
 	std::string Tsv()
 	{
 		if (!g_state)
