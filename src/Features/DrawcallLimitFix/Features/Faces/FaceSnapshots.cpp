@@ -276,6 +276,7 @@ namespace DCLF::Features::Faces
 
 		void Retire(Record* a_record)
 		{
+			std::erase(live, a_record);
 			Remove(a_record->head.get());
 			a_record->retiredAtStage = stagesCompleted.load(std::memory_order_acquire);
 			retired.push_back(a_record);
@@ -304,6 +305,22 @@ namespace DCLF::Features::Faces
 				return true;
 			});
 			std::erase_if(retiredTables, [&](const std::unique_ptr<Table>& a_table) { return a_table->retiredAtStage < completed; });
+		}
+
+		/** @brief Empty for a shape that is not one of the record's or has no data. */
+		static ShapeView ViewOf(const Record& a_record, const RE::BSGeometry* a_shape)
+		{
+			const std::uint32_t slot = a_record.handover.ReadSlot();
+			const auto shape = std::ranges::find(a_record.shapes, a_shape, [](const Record::Shape& a_entry) { return a_entry.shape.get(); });
+			if (shape == a_record.shapes.end() || !shape->vertexCount)
+				return {};
+			// A capture will come: the morph job publishes one, and a failed one marks the record stale, which the walk rebuilds.
+			const auto generation = a_record.slotGeneration[slot];
+			if (generation == 0)
+				return { .waiting = true };
+			auto owner = a_record.storage.Acquire(slot);
+			const float* positions = owner->data() + shape->offset;
+			return { false, positions, shape->vertexCount, generation, std::move(owner) };
 		}
 
 		std::vector<Record::Shape> scratch;
@@ -336,7 +353,7 @@ namespace DCLF::Features::Faces
 			// Pairs with the fence in Shape. The morph writes without the shape's lock, so either this lookup finds the record, or the walk's copy
 			// reads this morph's data.
 			std::atomic_thread_fence(std::memory_order_seq_cst);
-			if (auto* record = impl.Lookup(a_head); record)
+			if (auto* record = impl.Lookup(a_head))
 				impl.Capture(*record);
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
@@ -420,37 +437,20 @@ namespace DCLF::Features::Faces
 
 	FaceSnapshots::ShapeView FaceSnapshots::View(const RE::BSGeometry* a_shape, const RE::NiNode* a_head)
 	{
-		auto& d = *impl;
-		auto* record = d.Lookup(a_head);
-		if (!record)
-			return {};
-		const auto generation = record->slotGeneration[record->handover.ReadSlot()];
-		if (generation == 0)
-			return {};
-		for (const auto& shape : record->shapes) {
-			if (shape.shape.get() != a_shape || !shape.vertexCount)
-				continue;
-			auto owner = record->storage.Acquire(record->handover.ReadSlot());
-			const float* positions = owner->data() + shape.offset;
-			return { false, positions, shape.vertexCount, generation, std::move(owner) };
-		}
-		return {};
+		const auto* record = impl->Lookup(a_head);
+		return record ? Impl::ViewOf(*record, a_shape) : ShapeView{};
 	}
 
 	void FaceSnapshots::Release(const RE::NiNode* a_head)
 	{
 		auto& d = *impl;
-		if (auto* record = d.Lookup(a_head)) {
-			std::erase(d.live, record);
+		if (auto* record = d.Lookup(a_head))
 			d.Retire(record);
-		}
 	}
 
 	FaceSnapshots::ShapeView FaceSnapshots::Shape(const RE::BSGeometry* a_shape, RE::NiNode* a_head, const std::function<void(std::vector<ShapeInput>&)>& a_shapes)
 	{
 		auto& d = *impl;
-		if (!a_head)
-			return {};
 		auto* record = d.Lookup(a_head);
 		if (!record || record->seenWalk != d.walk) {
 			d.inputs.clear();
@@ -472,10 +472,8 @@ namespace DCLF::Features::Faces
 			d.inputs.clear();
 			if (!record || !d.Matches(*record, d.scratch)) {
 				if (d.scratch.empty()) {
-					if (record) {
-						std::erase(d.live, record);
+					if (record)
 						d.Retire(record);
-					}
 					return {};
 				}
 				auto* rebuilt = new Impl::Record();
@@ -487,10 +485,8 @@ namespace DCLF::Features::Faces
 				// Here, not in the engine's morph job. A writer reallocates only if an old payload pins its slot.
 				for (std::size_t slot = 0; slot < 3; ++slot)
 					(void)rebuilt->storage.PrepareWrite(slot, rebuilt->floats);
-				if (record) {
-					std::erase(d.live, record);
+				if (record)
 					d.Retire(record);
-				}
 				d.Add(rebuilt);
 				record = rebuilt;
 			}
@@ -503,21 +499,7 @@ namespace DCLF::Features::Faces
 				record->handover.Take();
 			}
 		}
-		const auto generation = record->slotGeneration[record->handover.ReadSlot()];
-		for (const auto& shape : record->shapes) {
-			if (shape.shape.get() != a_shape)
-				continue;
-			if (!shape.vertexCount)
-				return {};
-			// A capture will come: the morph job publishes one, and a failed one marks the record stale, which the walk rebuilds.
-			if (generation == 0)
-				return { .waiting = true };
-			auto owner = record->storage.Acquire(record->handover.ReadSlot());
-			const float* positions = owner->data() + shape.offset;
-			return { false, positions, shape.vertexCount, generation, std::move(owner) };
-		}
-		// No capture names a shape that is not one of the head's dynamic ones.
-		return {};
+		return Impl::ViewOf(*record, a_shape);
 	}
 
 	void FaceSnapshots::TakeReleased(std::vector<RE::NiRefObject*>& a_out)
