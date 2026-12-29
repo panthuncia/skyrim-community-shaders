@@ -96,13 +96,9 @@ namespace SceneRenderer
 			const RE::NiNode* fading = nullptr;
 			if (ancestors.fadeNode && const_cast<RE::BSFadeNode*>(fadeNode)->GetRuntimeData().currentFade < 1.0f)
 				fading = ancestors.fadeNode;
-			if (!blended && !fading)
-				return;
-			const RE::NiNode* ordered = ancestors.ordered;
-			if (!ordered)
-				ordered = fading;
+			const RE::NiNode* ordered = ancestors.ordered ? ancestors.ordered : fading;
 			std::uint32_t index = 0;
-			if (!ordered || !OrdinalUnder(*ordered, a_geometry, index))
+			if ((!blended && !fading) || !ordered || !OrdinalUnder(*ordered, a_geometry, index))
 				return;
 			const auto& bound = ordered->worldBound;
 			a_out[0] = bound.center.x;
@@ -110,10 +106,7 @@ namespace SceneRenderer
 			a_out[2] = bound.center.z;
 			a_out[3] = ForwardSortOrdinal(index, ordered == fading);
 		}
-	}
 
-	namespace
-	{
 		/** @brief World, previousWorld and bound. Returns the turn of a geometry under billboards. */
 		PlacementRows::Turn SampleTransformHalf(const RE::BSGeometry& a_geometry, BindlessPlacement& a_out)
 		{
@@ -124,14 +117,6 @@ namespace SceneRenderer
 			a_out.bound[2] = a_geometry.worldBound.center.z;
 			a_out.bound[3] = a_geometry.worldBound.radius;
 			return PlacementRows::SampleTurn(a_geometry, a_out);
-		}
-
-		/** @brief The sun entry, the fade node and the forward sort. */
-		void SampleOtherHalf(const RE::BSGeometry& a_geometry, const RE::NiAVObject* a_listedRoot, const RE::BSShaderProperty* a_fadeProperty, BindlessPlacement& a_out)
-		{
-			StoreListedRoot(a_listedRoot, a_out.sunEntry);
-			StoreFadeNode(a_geometry, a_fadeProperty, a_out.lodFadeNode);
-			StoreForwardSort(a_geometry, a_out.forwardSort);
 		}
 
 		/** @brief For the actor family's publishes, on the writer's thread. */
@@ -150,7 +135,9 @@ namespace SceneRenderer
 		BindlessPlacement& a_out)
 	{
 		auto turn = SampleTransformHalf(a_geometry, a_out);
-		SampleOtherHalf(a_geometry, a_listedRoot, a_fadeProperty, a_out);
+		StoreListedRoot(a_listedRoot, a_out.sunEntry);
+		StoreFadeNode(a_geometry, a_fadeProperty, a_out.lodFadeNode);
+		StoreForwardSort(a_geometry, a_out.forwardSort);
 		return turn;
 	}
 
