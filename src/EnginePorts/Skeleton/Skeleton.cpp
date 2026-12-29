@@ -38,7 +38,6 @@
 #include <array>
 #include <atomic>
 #include <bit>
-#include <cstring>
 #include <deque>
 #include <limits>
 #include <map>
@@ -1723,36 +1722,36 @@ namespace RenderGraph::Engine::Skeleton
 				});
 		}
 
-		bool TakeNow(const Target& a_target, ID3D11View* a_view, std::uint32_t a_flags, const Pending& a_pending)
+		/** @brief a_engineSite: from a patched engine call. False when the caller calls the context. */
+		bool TakeColour(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4], bool a_engineSite)
 		{
-			return !FrameAnchors::InRun() && Take(a_target, a_view, a_flags, a_pending, false);
+			if (!Usable() || !a_colour || (!a_engineSite && FrameAnchors::InRun()))
+				return false;
+			const auto target = FindColour(a_view);
+			if (!target)
+				return false;
+			Pending pending{};
+			std::copy_n(a_colour, pending.colour.size(), pending.colour.begin());
+			return Take(*target, a_view, 0, pending, a_engineSite);
 		}
 
-		/** @brief The flags a depth clear asks the graph for, 0 for none. A format without stencil clears depth only, whatever the flags ask. */
-		std::uint32_t DepthClearFlags(const Target& a_target, UINT a_flags)
+		/** @brief As TakeColour. The clear passes only write depth 1 and stencil 0, the only values the engine uses. */
+		bool TakeDepth(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil, bool a_engineSite)
 		{
+			if (!Usable() || (!a_engineSite && FrameAnchors::InRun()) || ((a_flags & D3D11_CLEAR_DEPTH) && a_depth != 1.0f) || ((a_flags & D3D11_CLEAR_STENCIL) && a_stencil != 0))
+				return false;
+			const auto target = FindDepth(a_view);
+			if (!target)
+				return false;
 			std::uint32_t flags = a_flags & (D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL);
-			if (const auto build = AdoptedBuild(GroupFor(a_target))) {
-				const auto found = build->specs.find(a_target);
+			// A format without stencil clears its depth only, whatever the flags ask.
+			if (const auto build = AdoptedBuild(GroupFor(*target))) {
+				const auto found = build->specs.find(*target);
 				if (found != build->specs.end() && found->second->draws.size() == 1 && found->second->draws.front().flags == D3D11_CLEAR_DEPTH)
 					flags &= D3D11_CLEAR_DEPTH;
 			}
-			return flags;
-		}
-
-		/** @brief The target of a depth clear the graph can make, else empty. The clear passes only write depth 1 and stencil 0, the only values the engine uses. */
-		std::optional<Target> DepthClearTarget(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil)
-		{
-			if (!Usable() || ((a_flags & D3D11_CLEAR_DEPTH) && a_depth != 1.0f) || ((a_flags & D3D11_CLEAR_STENCIL) && a_stencil != 0))
-				return std::nullopt;
-			return FindDepth(a_view);
-		}
-
-		Pending ColourPending(const FLOAT a_colour[4])
-		{
-			Pending pending{ .depth = false };
-			std::memcpy(pending.colour.data(), a_colour, sizeof(pending.colour));
-			return pending;
+			// No flags left: the D3D11 call does nothing either.
+			return flags && Take(*target, a_view, flags, Pending{ .depth = true }, a_engineSite);
 		}
 	}
 
@@ -1914,40 +1913,13 @@ namespace RenderGraph::Engine::Skeleton
 
 	namespace Sites
 	{
-		bool TakeColourClear(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4])
-		{
-			if (!Usable() || !a_colour)
-				return false;
-			const auto target = FindColour(a_view);
-			return target && Take(*target, a_view, 0, ColourPending(a_colour), true);
-		}
+		bool TakeColourClear(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4]) { return TakeColour(a_view, a_colour, true); }
 
-		bool TakeDepthClear(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil)
-		{
-			const auto target = DepthClearTarget(a_view, a_flags, a_depth, a_stencil);
-			if (!target)
-				return false;
-			const auto flags = DepthClearFlags(*target, a_flags);
-			// No flags left: the D3D11 call does nothing either.
-			return flags && Take(*target, a_view, flags, Pending{ .depth = true }, true);
-		}
+		bool TakeDepthClear(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil) { return TakeDepth(a_view, a_flags, a_depth, a_stencil, true); }
 
-		bool TakeContextColourClear(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4])
-		{
-			if (!Usable() || !a_colour)
-				return false;
-			const auto target = FindColour(a_view);
-			return target && TakeNow(*target, a_view, 0, ColourPending(a_colour));
-		}
+		bool TakeContextColourClear(ID3D11RenderTargetView* a_view, const FLOAT a_colour[4]) { return TakeColour(a_view, a_colour, false); }
 
-		bool TakeContextDepthClear(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil)
-		{
-			const auto target = DepthClearTarget(a_view, a_flags, a_depth, a_stencil);
-			if (!target)
-				return false;
-			const auto flags = DepthClearFlags(*target, a_flags);
-			return flags && TakeNow(*target, a_view, flags, Pending{ .depth = true });
-		}
+		bool TakeContextDepthClear(ID3D11DepthStencilView* a_view, UINT a_flags, FLOAT a_depth, UINT8 a_stencil) { return TakeDepth(a_view, a_flags, a_depth, a_stencil, false); }
 
 		bool TakeContextCopy(ID3D11Resource* a_destination, ID3D11Resource* a_source)
 		{
