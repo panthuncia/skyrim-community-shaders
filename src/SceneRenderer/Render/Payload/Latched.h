@@ -1,8 +1,7 @@
 #pragma once
 
-// Latched copies. A commit writes per-frame values into a latch block and its epoch's first pass copies them to their targets.
-// The types are ORG's (Render/LatchedCopies.h), and so is the copy pass (RenderPasses/LatchedCopiesPass.h).
-// Features include this header directly, so it must stay self-contained.
+// A commit writes per-frame values into a latch block and its epoch's first pass copies them to their targets. Features include this
+// header directly, so it must stay self-contained.
 
 #include "SceneRenderer/Render/Payload/Versioned.h"
 

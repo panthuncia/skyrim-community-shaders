@@ -29,8 +29,7 @@ namespace SceneRenderer::Draws
 			return a_elements * sizeof(T) / 4;
 		}
 
-		// Inputs and geometries are 4-byte words because the shaders read them that way.
-		// The row parts need a device address because the latches name them by it.
+		// Inputs and geometries are 4-byte words, as the shaders read them. The latches name the row parts by address.
 		struct PartPool
 		{
 			const char* name;
@@ -41,7 +40,7 @@ namespace SceneRenderer::Draws
 			{ "geometries", 4, false }, { "material-rows", kMaterialRowBytes, true }, { "pipeline-rows", kPipelineRowBytes, true }, { "inputs", 4, false },
 			{ "shadow-rows", sizeof(ShadowMaterialRow), true } } };
 
-		/** @brief Part a_part's late-bound buffer. Readers declare it and MakeFramePayload publishes its version. */
+		/** @brief Declared by the readers. MakeFramePayload publishes its version. */
 		RenderGraph::LateRefBuffer& PartLate(std::size_t a_part)
 		{
 			static const auto parts = [] {
@@ -53,28 +52,26 @@ namespace SceneRenderer::Draws
 			return *parts[a_part];
 		}
 
-		// One backing a frame in flight may still bind, plus the newest version and the one being built.
-		// A build that finds none free waits. The frames keep drawing the snapshot they have.
+		// One a frame in flight may bind, the newest version and the one being built. A build without a free one waits.
 		constexpr std::uint32_t kBackingsPerClass = RenderGraphRuntime::kGameFramesInFlight + 2;
 
 		constexpr std::uint64_t kNoTail = org::services::BufferChainSource::kNoTail;  // the part has no tails
 
-		/** @brief Whether a_part has tails, rows after the journalled ones that are written whole into each version. */
+		/** @brief Tails are rows after the journalled ones, written whole into each version. */
 		constexpr bool Tailed(PayloadPart a_part) { return a_part == PayloadPart::Geometries || a_part == PayloadPart::Inputs; }
 
 		struct PartsState;
 		PartsState& Parts();
 		void ReportFailure(std::size_t a_part, std::uint64_t a_version, std::string_view a_error);
 
-		/** @brief Producer thread, at a part's first post. Its pool, on DCLF's retirement clock. */
+		/** @brief Producer thread, at a part's first post. */
 		std::shared_ptr<org::services::BackingPool> MakePool(std::size_t a_part,
 			std::function<void(org::services::BackingPoolEvent, std::string_view, std::uint64_t)> a_telemetry)
 		{
-			// A payload version lives for a scene revision or two, so its churn goes to ORG's per-frame blocks. The row bases hand
-			// out its address (Backing::address), which stays valid there: per-frame backings never move.
+			// A payload version lives for a scene revision or two, so its churn goes to ORG's per-frame blocks, which never move.
 			auto hooks = PooledBackings::PerFrameHooks();
 			hooks.telemetry = std::move(a_telemetry);
-			// One spare is enough. A fresh backing costs a GPU copy, not an upload, so more spares only hold VRAM.
+			// A fresh backing costs a GPU copy, not an upload, so more spares only hold VRAM.
 			return org::services::BackingPool::Create(std::move(hooks), ::RenderGraph::Frame::Retirement::Clock(),
 				{ .name = fmt::format("cs.dclf.payload.{}", kPools[a_part].name), .maxPerClass = kBackingsPerClass, .framesInFlight = RenderGraphRuntime::kGameFramesInFlight, .spareFree = 1 });
 		}
@@ -85,19 +82,19 @@ namespace SceneRenderer::Draws
 			for (std::size_t k = 0; k < kPayloadParts; ++k)
 				desc.chains.push_back({ .name = fmt::format("cs.dclf.payload.{}", kPools[k].name), .stride = kPools[k].stride, .deviceAddress = kPools[k].deviceAddress, .tailed = Tailed(static_cast<PayloadPart>(k)) });
 			desc.makePool = MakePool;
-			// Each version is built from its predecessor on the preparation pool. Its tag's built runs on the build's thread before it is frozen.
+			// Built from its predecessor on the preparation pool.
 			desc.post = [](org::services::VersionedBufferBuildInput a_input, org::services::BufferChainBuilt a_built, org::services::BufferChainDone a_done) {
 				auto tag = std::make_shared<Runtime::PayloadPartTag>();
 				tag->built = std::move(a_built);
 				a_input.tag = std::move(tag);
 				return SceneScheduler::Graph().PostPayloadPart(std::move(a_input), std::move(a_done));
 			};
-			// The builder picks up the result in its next Settle.
+			// For its next Settle.
 			desc.wake = [] { WakeSnapshotBuilder(); };
 			desc.failed = ReportFailure;
-			// Grow with a quarter's headroom, not a power of two. A part that changes every frame keeps a backing per frame in flight.
+			// A part that changes every frame keeps a backing per frame in flight, so it doesn't grow by a power of two.
 			desc.growth = org::services::GrowthPolicy::Headroom(25, 64);
-			// Shrink once the part stays much smaller. The predecessor's copy is clipped to this version's rows.
+			// The predecessor's copy is clipped to this version's rows.
 			desc.shrink = PooledBackings::Shrink();
 			return desc;
 		}
@@ -110,20 +107,20 @@ namespace SceneRenderer::Draws
 			std::vector<std::weak_ptr<const PayloadSource>> sourcesMade;  // the snapshot builder's, for ReleaseKeeps
 			std::shared_ptr<const ScenePayload> installed;                // render thread: the frame's (Install)
 		};
-		/** @brief Never destroyed, because leases and build results can arrive while the process tears down. */
+		/** @brief Never destroyed, since leases and build results can arrive while the process tears down. */
 		PartsState& Parts()
 		{
 			static auto* state = new PartsState();
 			return *state;
 		}
 
-		/** @brief Snapshot builder. A part's build failed, and no frame can draw without it. */
+		/** @brief Snapshot builder. No frame can draw without the part. */
 		void ReportFailure(std::size_t a_part, std::uint64_t a_version, std::string_view a_error)
 		{
 			::RenderGraph::Fatal("DCLF scene payload", fmt::format("version {} of its {} failed: {}", a_version, PayloadPools::kPartNames[a_part], a_error));
 		}
 
-		/** @brief A part's rows in elements. Geometries and Inputs count words. */
+		/** @brief Geometries and Inputs count words. */
 		std::uint64_t RowsOf(const PayloadSource& a_source, PayloadPart a_part)
 		{
 			const auto units = a_source.units[Part(a_part)];
@@ -150,7 +147,7 @@ namespace SceneRenderer::Draws
 			}
 		}
 
-		/** @brief The first byte of a_part's tails, or kNoTail. */
+		/** @brief In bytes, or kNoTail. */
 		std::uint64_t TailStartOf(const PayloadSource& a_source, PayloadPart a_part)
 		{
 			switch (a_part) {
@@ -163,7 +160,7 @@ namespace SceneRenderer::Draws
 			}
 		}
 
-		/** @brief A part's journal position. 0 means it is not journalled and is written whole. */
+		/** @brief 0 for a part that is not journalled and is written whole. */
 		std::uint64_t ContentEpochOf(const PayloadSource& a_source, PayloadPart a_part)
 		{
 			switch (a_part) {
@@ -186,7 +183,7 @@ namespace SceneRenderer::Draws
 			}
 		}
 
-		/** @brief A journal's runs since a_from as byte ranges. nullopt when it does not reach back that far. */
+		/** @brief nullopt when the journal does not reach back to a_from. */
 		std::optional<std::vector<BufferByteRange>> RunsOf(const ChangeJournal::Snapshot& a_changes, std::uint64_t a_unitBytes, std::uint64_t a_count,
 			std::uint64_t a_from)
 		{
@@ -197,7 +194,7 @@ namespace SceneRenderer::Draws
 			return out;
 		}
 
-		/** @brief Bytes a_part's journal changed since a_from. A superset is fine, never too little. nullopt below the floor. */
+		/** @brief What changed since a_from, or more. nullopt below the floor. */
 		std::optional<std::vector<BufferByteRange>> JournalRanges(const PayloadSource& a_source, PayloadPart a_part, std::uint64_t a_from)
 		{
 			switch (a_part) {
@@ -225,14 +222,11 @@ namespace SceneRenderer::Draws
 
 		using DeltaWrite = org::services::ChainDeltaWrite;
 
-		/**
-		 * @brief Emits a part's delta on the producer's thread. The journal's runs since a_from, then its tails whole.
-		 * nullopt a_from means everything.
-		 */
+		/** @brief On the producer's thread: the journal's runs since a_from, then the tails whole. nullopt a_from means everything. */
 		void EmitDelta(PayloadPart a_part, const PayloadSource& a_source, std::optional<std::uint64_t> a_from, std::uint64_t a_version, std::uint64_t a_previous,
 			const DeltaWrite& a_write)
 		{
-			// ~0 is past every journal position, so a holder there is sent everything.
+			// Past every journal position.
 			const std::uint64_t from = a_from ? *a_from : ~std::uint64_t{ 0 };
 			const auto sink = [&](const void* a_data, std::size_t a_bytes, std::size_t a_offset) { a_write(a_data, a_bytes, a_offset); };
 			switch (a_part) {
@@ -241,7 +235,7 @@ namespace SceneRenderer::Draws
 				break;
 			case PayloadPart::Extras:
 				{
-					// A diagnostic can check the extras rows against the observer's mirror as each version is built.
+					// For a diagnostic that checks the extras rows against the observer's mirror.
 					std::vector<float>* mirror = nullptr;
 					DCLF::Diagnostics::Notify(DCLF::Diagnostics::ExtrasSending{ a_version, a_previous, mirror });
 					EmitExtras(a_source.views->extras, from, mirror, sink);
@@ -319,9 +313,9 @@ namespace SceneRenderer::Draws
 			out->shadow = a_shadow;
 			if (a_main)
 				out->products = a_main->body->products;
-			// The main and shadow payloads share the same geometry table.
+			// Both payloads share the geometry table.
 			out->geometries = a_main ? &a_main->body->geometryDraws : &a_shadow->geometries;
-			// The scene list is the region, then the main frame inputs, then the shadow inputs. The last two are written whole into each version.
+			// The scene list is the region, then the main frame inputs, then the shadow inputs.
 			out->region = a_main ? &a_main->resident : &a_shadow->regionInputs;
 			out->mainList = a_main ? &a_main->body->inputList : nullptr;
 			out->shadowList = a_shadow ? &a_shadow->inputList : nullptr;
@@ -413,7 +407,7 @@ namespace SceneRenderer::Draws
 					continue;
 				const auto& backing = version->lease;
 				const RenderGraph::BufferRef published = PartLate(k).Publish(backing->buffer, version);
-				// Shaders read rows through the ref. The layouts use the address.
+				// Shaders read rows through the ref, layouts by the address.
 				a_out.parts[k] = { backing->srvIndex, kPools[k].deviceAddress ? backing->address : 0,
 					kPools[k].deviceAddress ? published : RenderGraph::BufferRef{}, payload.units[k] };
 				if (!a_out.parts[k].srvIndex)

@@ -1,4 +1,3 @@
-// Finds where a packed material row holds the values the frame owns.
 
 #include "SceneRenderer/Render/Payload/MainRows.h"
 #include "SceneRenderer/Shading/LightingConstants.h"
@@ -13,7 +12,7 @@ namespace SceneRenderer::Draws
 			std::uint8_t mask = 0;
 		};
 
-		// Finds a_variable's packed dword in a_stage's block. A zero mask means it is not placed.
+		// A zero mask means it is not placed.
 		Placed Place(const ConstantBlock& a_block, const MaterialRowStage& a_stage, std::uint32_t a_variable, std::size_t a_bytes)
 		{
 			const auto& layout = a_stage.layout;
@@ -33,7 +32,7 @@ namespace SceneRenderer::Draws
 	void PlaceFrameVariables(const MaterialRecord& a_material, std::uint8_t a_kind, const MaterialRowStage& a_vs, const MaterialRowStage& a_ps,
 		MainRows::MaterialState& a_state)
 	{
-		// The row holds the capture-time value. A feature's frame patch overwrites it with the live buffer.
+		// A feature's frame patch overwrites the capture-time value with the live buffer.
 		if (const auto texcoord = Place(a_material.vs, a_vs, Extensions::PortRules(a_kind).frameVSVariable, kMaterialRowVSBytes); texcoord.mask) {
 			a_state.texcoordDword = texcoord.dword;
 			a_state.texcoordMask = texcoord.mask;

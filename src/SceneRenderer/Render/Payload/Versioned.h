@@ -15,15 +15,9 @@
 
 namespace SceneRenderer::Draws
 {
-	/**
-	 * @brief A buffer that grows by publishing new versions. Old versions stay unchanged for work recorded against them, so nothing waits.
-	 * Builds ahead write to the version their sealed set names. Commits write to the adopted set's version.
-	 */
+	/** @brief A buffer that grows by publishing new versions, so nothing waits for work recorded against the old ones. */
 	using Versioned = std::shared_ptr<org::VersionedBuffer>;
-	/**
-	 * @brief The only source of a versioned buffer's address, SRV index and capacity.
-	 * By convention `sealed` is the producer's set and `adopted` is the set the render thread installed with its snapshot.
-	 */
+	/** @brief The only source of a versioned buffer's address, SRV index and capacity. `sealed` is the producer's set, `adopted` the frame's. */
 	using NamedVersions = org::services::NamedVersions;
 
 	struct GrowableSpec
@@ -31,21 +25,18 @@ namespace SceneRenderer::Draws
 		org::services::BufferExtent extent;
 		org::services::GrowthPolicy policy = org::services::GrowthPolicy::Doubling();
 		org::services::GrowableContents contents = org::services::GrowableContents::Fresh;
-		org::services::GrowableCapture capture;  // Capture's
-		// A shrink rule of the buffer's own. Without one it has the scene's (PooledBackings::Shrink), which CS_DCLF_SHRINK=off also turns off here.
+		org::services::GrowableCapture capture;
+		// Without one the buffer has the scene's rule (PooledBackings::Shrink), which CS_DCLF_SHRINK=off also turns off here.
 		std::optional<org::services::ShrinkPolicy> shrink;
 	};
 
 	/** @brief Any thread. Creates the first version and registers it with the scene's set. */
 	Versioned MakeVersioned(std::shared_ptr<org::Buffer> a_buffer, GrowableSpec a_spec);
 
-	/**
-	 * @brief Render thread. Lets a version held past its adoption go (a carry's source). The renders that read it were submitted, so its
-	 * backing is bound to their submitted point and not reused before they retire.
-	 */
+	/** @brief Render thread. Lets a version held past its adoption go. Its backing is not reused before the submitted renders retire. */
 	void LetGo(org::services::NamedEntry& a_entry);
 
-	/** @brief Units in the version a_sealed names, or 0 when the set predates the buffer. */
+	/** @brief 0 when the set predates the buffer. */
 	inline std::uint64_t NamedUnits(const NamedVersions& a_sealed, const Versioned& a_buffer) { return a_sealed.UnitsOf(a_buffer); }
 
 	inline const std::shared_ptr<org::Buffer>& Target(const std::shared_ptr<org::Buffer>& a_buffer) { return a_buffer; }

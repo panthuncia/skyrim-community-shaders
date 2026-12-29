@@ -1,5 +1,4 @@
-// Brings the kept stores up to a frame's tables from their change logs.
-// Only the snapshot builder calls this, one caller at a time.
+// Brings the kept stores up to a frame's tables from their change logs. Snapshot builder.
 
 #include "SceneRenderer/Observe/DrawEvents.h"
 #include "SceneRenderer/Render/Internal.h"
@@ -11,7 +10,7 @@ namespace SceneRenderer::Draws
 {
 	namespace
 	{
-		// Resyncs this large go to the thread pool. Each record reads only the immutable tables.
+		// Resyncs this large go to the thread pool.
 		constexpr std::size_t kRecordsFanoutMin = 4096;
 		constexpr std::size_t kRecordsGrain = 1024;
 	}
@@ -50,7 +49,7 @@ namespace SceneRenderer::Draws
 		s.records.BeginBuild(a_oldestContentEpoch);
 		TracyCZoneN(updateRecordsZone, "CS.DCLF.Build.Objects.ApplyChanges", true);
 		if (!s.cursor.Continues(a_tables.changeLog, a_generation) || s.records.Size() > count) {
-			// Rebuild every record on the first build, on new tables, or when this store fell behind the log.
+			// First build, new tables, or a store that fell behind the log.
 			auto& records = s.records.Mutable();
 			records.resize(count);
 			if (count >= kRecordsFanoutMin) {
@@ -90,7 +89,7 @@ namespace SceneRenderer::Draws
 				++s.streamOnly;
 			}
 			for (const auto& change : s.cursor.Unread(a_tables.changeLog)) {
-				// Each event reads the final table row, not an intermediate value.
+				// Each event reads the final table row.
 				if (!(change.causes & kObjectRecordCauses) || change.slot >= count || (org::async::keptStorageOptions.reuseStorage && !s.changedObjects.Add(change.slot)))
 					continue;
 				BuildObjectRecord(a_tables, change.slot, fresh);
@@ -108,10 +107,7 @@ namespace SceneRenderer::Draws
 
 	namespace
 	{
-		/**
-		 * @brief A slot whose vertex or index slice does not cover its draw reads zeros past it, and its objects collapse without a word.
-		 * Nothing else compares the two.
-		 */
+		/** @brief A slice that does not cover its draw reads zeros past it, and its objects collapse without a word. */
 		void CheckSlices(const GeometryBuffers& a_geometry, std::size_t a_slot)
 		{
 			if (!a_geometry.vertexAddress || !a_geometry.indexAddress)
