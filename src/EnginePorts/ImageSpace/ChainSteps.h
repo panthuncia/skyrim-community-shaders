@@ -60,7 +60,6 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief The three parts share the post stage's rows, in order. */
 	struct ChainBuild : StepBuild<ChainKey, 3>
 	{
-		std::uint32_t levels = 0;
 		// Part 2's entries, or kNoCopy.
 		std::uint16_t captureEntry = kNoCopy;
 		std::uint16_t throughEntry = kNoCopy;
@@ -107,9 +106,6 @@ namespace RenderGraph::Engine::ImageSpace
 		Effects::ISBrightPassBlur9, Effects::ISBrightPassBlur11, Effects::ISBrightPassBlur13, Effects::ISBrightPassBlur15 };
 	inline constexpr std::array<Effects::ImageSpaceEffectEnum, 7> kBloomBlurs{ Effects::ISBlur3, Effects::ISBlur5, Effects::ISBlur7, Effects::ISBlur9, Effects::ISBlur11,
 		Effects::ISBlur13, Effects::ISBlur15 };
-
-	/** @brief The radius index, or -1. a_bright: a bright pass, not a blur. */
-	std::int32_t BloomRadiusOf(Effects::ImageSpaceEffectEnum a_effect, bool& a_bright);
 
 	/** @brief The engine's target for the last of a_levels luminance levels of a_parity. */
 	constexpr std::int32_t HdrLastTarget(std::uint32_t a_levels, std::uint32_t a_parity)

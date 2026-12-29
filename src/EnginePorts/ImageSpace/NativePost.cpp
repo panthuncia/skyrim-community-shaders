@@ -692,7 +692,7 @@ namespace RenderGraph::Engine::ImageSpace
 			std::uint32_t HeldLevels()
 			{
 				const auto held = Chain().group.Held(1);
-				return held ? held->levels : 0u;
+				return held ? held->key.levels : 0u;
 			}
 
 			/**

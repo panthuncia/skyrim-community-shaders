@@ -630,19 +630,18 @@ namespace RenderGraph::Engine::ImageSpace
 		bool MakeChainTargets(ChainBuild& a_build)
 		{
 			auto& chain = Chain();
-			const auto& a_key = a_build.key;
+			const auto& key = a_build.key;
 			const auto& targets = globals::game::renderer->GetRuntimeData().renderTargets;
 			if (!targets[RE::RENDER_TARGET::kMAIN].texture)
 				return false;
-			a_build.levels = a_key.levels;
 			using T = RE::RENDER_TARGET;
-			if (!HdrLevelsFit(a_key.levels)) {
+			if (!HdrLevelsFit(key.levels)) {
 				// The pair is one texel then.
-				logger::error("[ORG] ImageSpace: the luminance chain has {} levels, which the adapted pair cannot follow; the post chain has no CS passes", a_key.levels);
+				logger::error("[ORG] ImageSpace: the luminance chain has {} levels, which the adapted pair cannot follow; the post chain has no CS passes", key.levels);
 				return false;
 			}
 			for (std::uint32_t parity = 0; parity < 2; ++parity)
-				KeptExtentLike(chain.adapt[parity], HdrLastTarget(a_key.levels, parity));
+				KeptExtentLike(chain.adapt[parity], HdrLastTarget(key.levels, parity));
 			KeptExtentLike(chain.bloom, T::kHDR_BLOOM);
 			for (auto& history : chain.taaHistory)
 				KeptExtentLike(history, T::kTEMPORAL_AA_ACCUMULATION_1);
@@ -657,9 +656,9 @@ namespace RenderGraph::Engine::ImageSpace
 			MakeTransient(chain.fullBlurDown, T::kHDR_BLURSWAP, "ImageSpace::FullBlurDown");
 			MakeTransient(chain.fullBlurSwap, T::kHDR_DOWNSAMPLE0, "ImageSpace::FullBlurSwap");
 			MakeTransientLike(chain.hdrScratch, kDisplayMain, "ImageSpace::HdrScratch");
-			MakeTransientLike(chain.ldrScratch, a_key.Final(), "ImageSpace::LdrScratch");
-			chain.posted.width = a_key.display.width;
-			chain.posted.height = a_key.display.height;
+			MakeTransientLike(chain.ldrScratch, key.Final(), "ImageSpace::LdrScratch");
+			chain.posted.width = key.display.width;
+			chain.posted.height = key.display.height;
 
 			// ISBlurN with the HDR flag at +0x95, else ISNonHDRBlurN.
 			if (auto* manager = RE::ImageSpaceManager::GetSingleton())
@@ -1023,17 +1022,6 @@ namespace RenderGraph::Engine::ImageSpace
 		chain.group.Declare(kChainParts, dependencies, [](const Frame::Inputs& a_in) { return ChainKeyOf(a_in); }, [](ChainBuild& a_build) { BuildChainSteps(a_build); });
 	}
 
-	std::int32_t BloomRadiusOf(Effects::ImageSpaceEffectEnum a_effect, bool& a_bright)
-	{
-		for (std::int32_t r = 0; r < static_cast<std::int32_t>(kBrightPasses.size()); ++r) {
-			if (a_effect == kBrightPasses[r] || a_effect == kBloomBlurs[r]) {
-				a_bright = a_effect == kBrightPasses[r];
-				return r;
-			}
-		}
-		return -1;
-	}
-
 	std::optional<HdrStep> HdrStepOf(const HdrPlace& a_place, Effects::ImageSpaceEffectEnum a_effect, std::uint32_t a_parity, std::uint32_t a_level,
 		std::uint32_t a_levels, std::optional<bool> a_last)
 	{
@@ -1058,11 +1046,12 @@ namespace RenderGraph::Engine::ImageSpace
 		default:
 			break;
 		}
-		bool bright = false;
-		const auto radius = BloomRadiusOf(a_effect, bright);
-		if (radius < 0)
-			return std::nullopt;
-		return HdrStep{ { scope(WorldScope::Hdr), a_effect, bright ? Variant::BrightPass(a_parity) : std::uint16_t{ 0 } }, static_cast<std::uint8_t>(ChainGroup::kBloom + radius) };
+		for (std::uint8_t r = 0; r < kBloomBlurs.size(); ++r) {
+			const bool bright = a_effect == kBrightPasses[r];
+			if (bright || a_effect == kBloomBlurs[r])
+				return HdrStep{ { scope(WorldScope::Hdr), a_effect, bright ? Variant::BrightPass(a_parity) : std::uint16_t{ 0 } }, static_cast<std::uint8_t>(ChainGroup::kBloom + r) };
+		}
+		return std::nullopt;
 	}
 
 	const GraphResources::Resource* PostedScene()
@@ -1094,11 +1083,18 @@ namespace RenderGraph::Engine::ImageSpace
 		auto& chain = Chain();
 		const auto segment = Frame::SegmentId::Ui;
 		auto key = a_key;
-		const auto group = a_group;
 		// The held build's schedule says whether the routed form runs.
-		const auto heldOn = [&](const StepKey& a_key) {
-			const auto found = chain.group.Find(a_key);
+		const auto heldOn = [&](const StepKey& a_form) {
+			const auto found = chain.group.Find(a_form);
 			return found.found == StepFound::Draw && RowOn(segment, found.Part().RowOf(found.at.entry));
+		};
+		const auto takeRouted = [&](std::uint16_t a_flag) {
+			auto routed = key;
+			routed.variant |= a_flag;
+			if (!heldOn(routed))
+				return false;
+			key = routed;
+			return true;
 		};
 		bool routedTonemap = false, routedReader = false, direct = false;
 		if (key.scope == WorldScope::PreSlot && key.effect == Effects::ISRefraction && key.variant == Variant::kRefractionDirect) {
@@ -1108,36 +1104,21 @@ namespace RenderGraph::Engine::ImageSpace
 		} else if (key.scope == WorldScope::Tonemap) {
 			if (PostProcessingPasses::Get().Posted())
 				key.variant |= Variant::kTonemapPosted;
-			auto routedKey = key;
-			routedKey.variant |= Variant::kTonemapRouted;
-			if (heldOn(routedKey)) {
-				key = routedKey;
-				routedTonemap = true;
-			}
+			routedTonemap = takeRouted(Variant::kTonemapRouted);
 		} else if (key.scope == WorldScope::Taa) {
-			auto routedKey = key;
-			routedKey.variant |= Variant::kTaaRouted;
+			routedReader = takeRouted(Variant::kTaaRouted);
 			// Without the routed tonemap's scratch, draw no TAA.
-			if (heldOn(routedKey)) {
-				if (!chain.scratchWritten) {
-					return false;
-				}
-				key = routedKey;
-				routedReader = true;
-			}
+			if (routedReader && !chain.scratchWritten)
+				return false;
 		} else if (key.scope == WorldScope::LdrSlot && !kEffects[a_effect].compute && chain.scratchWritten && !chain.scratchRead) {
-			auto routedKey = key;
-			routedKey.variant |= Variant::kDofRouted;
 			// The downsample only reads the scratch, and the composite after it writes the final target. Any other effect reads the final target, so
 			// the image goes there first.
-			if (a_group == SlotGroup(Slot::kDepthOfField, true) && heldOn(routedKey)) {
-				key = routedKey;
+			if (a_group == SlotGroup(Slot::kDepthOfField, true) && takeRouted(Variant::kDofRouted))
 				routedReader = key.effect != Effects::ISHDRDownSample4;
-			} else {
+			else
 				QueueThrough();
-			}
 		}
-		const auto what = [&] { return fmt::format("post step {} (variant {:#x}, {})", kEffects[a_effect].effectName, key.variant, ChainGroupName(group)); };
+		const auto what = [&] { return fmt::format("post step {} (variant {:#x}, {})", kEffects[a_effect].effectName, key.variant, ChainGroupName(a_group)); };
 		const auto find = chain.group.Find(key);
 		// Behind: such as new luminance levels.
 		if (!chain.group.Draws(find, segment, what, "in the world post chain"))
@@ -1147,7 +1128,7 @@ namespace RenderGraph::Engine::ImageSpace
 		auto& client = state.post[static_cast<std::size_t>(chain.group.PartOf(find.at.part))];
 		if (!RowOn(segment, part.RowOf(entry))) {
 			// The description at Begin has the group on, so the build was made for a key without it: lag. Else a mismatch.
-			if (ChainGroupsOn(Frame::Driver::Current().post)[group])
+			if (ChainGroupsOn(Frame::Driver::Current().post)[a_group])
 				Frame::Driver::NoteStepLag(segment, client.id, what());
 			else
 				Frame::Driver::NoteTapError(Frame::Driver::TapError::NotInDescription, segment,
