@@ -170,6 +170,8 @@ namespace SceneRenderer
 		work->context = s.aheadTaken.context;
 		work->frame = store.SceneStep();
 		work->world = a_world;
+		// It carries what earlier passes held back.
+		s.publicationDeferred.store(false, std::memory_order_seq_cst);
 		// Publications made while the builder is busy coalesce here.
 		s.snapshotWorkSlot.Post(std::move(work));
 		(void)s.SnapshotPump();
@@ -235,6 +237,13 @@ namespace SceneRenderer
 				a_out.shadow->mainTail = main ? main->body->inputList.size() : 0;
 			}
 		}
+	}
+
+	void ImplSnapshotBuilder::NoteWorkTaken(std::uint64_t a_sequence)
+	{
+		snapshotWorkTaken.store(a_sequence, std::memory_order_seq_cst);
+		if (publicationDeferred.exchange(false, std::memory_order_seq_cst))
+			WakeScenePass(SceneWake::PublicationTaken);
 	}
 
 	std::unique_ptr<ImplSnapshotBuilder::SnapshotWork> ImplSnapshotBuilder::WorkToBuild()
@@ -488,8 +497,7 @@ namespace SceneRenderer
 			if (b.lastPublication && sequence > b.lastPublication + 1)
 				snapshotsCoalesced.fetch_add(sequence - b.lastPublication - 1, std::memory_order_relaxed);
 			b.lastPublication = sequence;
-			// Lets the coordinator publish again.
-			snapshotWorkTaken.store(sequence, std::memory_order_release);
+			NoteWorkTaken(sequence);
 			b.work = std::move(a_next);
 			b.stamp = b.work->world;
 			b.buildsDiscarded += b.draws && !b.drawsPosted ? 1u : 0u;
@@ -1039,9 +1047,13 @@ namespace SceneRenderer
 		return impl ? impl->scenePassDoneFrame.load(std::memory_order_acquire) : 0;
 	}
 
-	std::uint64_t IndirectDraws::SnapshotWorkTaken() const
+	bool IndirectDraws::SnapshotWorkTaken(std::uint64_t a_publication)
 	{
-		return impl ? impl->snapshotWorkTaken.load(std::memory_order_acquire) : ~0ull;
+		if (!impl || impl->snapshotWorkTaken.load(std::memory_order_seq_cst) >= a_publication)
+			return true;
+		// Read again after the flag: the builder may have taken it in between.
+		impl->publicationDeferred.store(true, std::memory_order_seq_cst);
+		return impl->snapshotWorkTaken.load(std::memory_order_seq_cst) >= a_publication;
 	}
 
 	std::string IndirectDraws::DescribeBuilderWait() const

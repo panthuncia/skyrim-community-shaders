@@ -197,10 +197,10 @@ namespace SceneRenderer
 		/** @brief Any thread. The frame of the newest finished scene pass, 0 before the first. */
 		std::uint32_t ScenePassDoneFrame() const;
 		/**
-		 * @brief Any thread. The sequence of the newest publication the builder has taken, 0 for none and ~0 without a builder.
-		 * The coordinator publishes again only after this, since a newer post would just replace the old one.
+		 * @brief Scene lane. Whether the builder took publication a_publication, or there is no builder. The coordinator publishes again only
+		 * then, since a newer post would just replace the old one. On false the builder wakes a scene pass when it takes it.
 		 */
-		std::uint64_t SnapshotWorkTaken() const;
+		bool SnapshotWorkTaken(std::uint64_t a_publication);
 		/** @brief Any thread. What the snapshot builder waits for, for a log line. */
 		std::string DescribeBuilderWait() const;
 		/** @brief For the snapshot report: the age of the oldest event an installed publication carried. */

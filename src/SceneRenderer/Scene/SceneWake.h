@@ -27,6 +27,7 @@ namespace SceneRenderer
 		Capture,    // the game half's captures for the pass
 		Channel,    // an engine channel's wake (Extensions::WakeChannel)
 		Holders,    // a holder census wants the scene lane's counts
+		PublicationTaken,  // the snapshot builder took the publication that held changes back
 		Count
 	};
 	/** @brief A load pushes thousands of these a frame. A switch without a default, so a new source is asked about. */
@@ -49,6 +50,7 @@ namespace SceneRenderer
 		case SceneWake::Capture:
 		case SceneWake::Channel:
 		case SceneWake::Holders:
+		case SceneWake::PublicationTaken:
 		case SceneWake::Count:
 			return false;
 		}
@@ -56,7 +58,7 @@ namespace SceneRenderer
 	}
 	inline constexpr std::array<const char*, static_cast<std::size_t>(SceneWake::Count)> kSceneWakeNames{ "frame input", "attach", "detach",
 		"hidden", "leaf swap", "property values", "alpha values", "property event", "switch", "texture reply",
-		"catalog", "load drain", "captures", "channel", "holders" };
+		"catalog", "load drain", "captures", "channel", "holders", "publication taken" };
 
 	/**
 	 * @brief Any thread, after the push it announces. A wake while a pass runs queues one more. Does nothing before StartScenePump, while

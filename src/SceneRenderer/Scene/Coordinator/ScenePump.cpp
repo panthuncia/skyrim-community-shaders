@@ -318,7 +318,7 @@ namespace SceneRenderer::Scene
 			return a_why = PublishReason::First, true;
 		if (passTookFrameInputs || (passSources & (1u << static_cast<std::uint32_t>(SceneWake::FrameInput))))
 			return a_why = PublishReason::Frame, true;
-		if (IndirectDraws::Get().SnapshotWorkTaken() >= publicationSequence)
+		if (IndirectDraws::Get().SnapshotWorkTaken(publicationSequence))
 			return a_why = PublishReason::Taken, true;
 		return false;
 	}

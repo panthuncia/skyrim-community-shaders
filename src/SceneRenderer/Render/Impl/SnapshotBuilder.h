@@ -117,6 +117,11 @@ namespace SceneRenderer
 		::RenderGraph::Frame::LatestSlot<SnapshotWork, ::RenderGraph::Frame::WholeValue> snapshotWorkSlot;  // the coordinator -> the builder
 		// Publication pacing: the coordinator waits for the builder.
 		std::atomic<std::uint64_t> snapshotWorkTaken{ 0 };
+		// Set when the coordinator held changes back for the builder, which then wakes a scene pass as it takes the last publication. Both
+		// sides use seq_cst, so one always sees the other.
+		std::atomic<bool> publicationDeferred{ false };
+		/** @brief Builder. Publications up to a_sequence were taken. */
+		void NoteWorkTaken(std::uint64_t a_sequence);
 		// A payload is published only for a snapshot the frame will adopt. The frame stores the frame first, then the serial, both with
 		// release. The coordinator stores the frame of the last finished scene pass.
 		std::atomic<std::uint32_t> snapshotTakenFrame{ 0 };
