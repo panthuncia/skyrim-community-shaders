@@ -6,11 +6,6 @@
 #include <memory>
 #include <string_view>
 
-namespace FrameAnchors
-{
-	struct ClientDesc;
-}
-
 /**
 * @brief TruePBR's glints noise on the render graph.
 *
@@ -41,12 +36,6 @@ public:
 private:
 	friend class RenderGraph::Port<GlintsNoise>;
 	GlintsNoise();
-
-	/** @brief The fill's registration for the current program, made when a revision starts. A new one fills again. Fatal on failure. */
-	bool MakeClient(const std::shared_ptr<Impl>& a_impl, FrameAnchors::ClientDesc& a_client);
-
-	/** @brief Declares the client once, on the program serial a shader reload raises. A later call evaluates it again. */
-	void DeclareClient();
 
 	std::shared_ptr<Impl> impl;
 	std::uint64_t programSerial = 0;  // the client's key: raised when a reload replaces the program

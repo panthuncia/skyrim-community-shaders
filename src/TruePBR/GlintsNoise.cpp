@@ -31,20 +31,6 @@ namespace
 		ShaderBindings::Handle noise;
 	};
 
-	/** @brief What the fill's registration depends on: the program it dispatches. */
-	struct GlintsKey
-	{
-		std::uint64_t program = 0;
-		bool operator==(const GlintsKey&) const = default;
-	};
-
-	/** @brief Declared once for the session. */
-	RenderGraph::Frame::DeclaredClient& GlintsClient()
-	{
-		static RenderGraph::Frame::DeclaredClient client;
-		return client;
-	}
-
 	/** @brief The program's serial, raised when a reload replaces it. The client's key reads it. */
 	RenderGraph::Frame::Observed<std::uint64_t>& GlintsProgramSerial()
 	{
@@ -65,73 +51,46 @@ struct GlintsNoise::Impl
 
 namespace
 {
-	using Impl = GlintsNoise::Impl;
-	using RenderGraph::AnchorPasses::Bind;
-
 	/** @brief Render thread. A later queue gates the next revision, so the client's make sees it built. */
 	RenderGraph::Programs::Fixed<ComputeProgram> QueueFillProgram()
 	{
 		return RenderGraph::Programs::Queue("TruePBR", ComputeProgram::Desc{ .source = kShader, .constantWords = ShaderBindings::Words<NoiseGenBlock>() });
+	}
+
+	/** @brief The fill's registration for the current program. A new one fills again. */
+	void MakeClient(const std::shared_ptr<GlintsNoise::Impl>& a_impl, FrameAnchors::ClientDesc& a_client)
+	{
+		using namespace RenderGraph::AnchorPasses;
+		// The dispatch stays in the graph and takes its group counts from the gate, which this registration's commit opens
+		// until a run with the fill submits. Other runs dispatch nothing.
+		Builder builder(FrameAnchors::Anchor::EarlyPrepass, kClientId, 0, {}, a_impl->gate);
+		builder.Add(Dispatch{ .name = "noise-fill", .program = a_impl->program.Get(), .bindings = { Bind::Uav(a_impl->noise->Graph()) }, .gate = kFillEntry });
+
+		a_client.id = kClientId;
+		a_client.passes = builder.TakeOrFatal(GlintsNoise::kName);
+		a_client.gates = { a_impl->gate };
+		a_client.registerResources = [a_impl](org::RenderGraph& a_graph) { a_impl->noise->Register(a_graph); };
+		const auto fill = std::make_shared<RenderGraph::FirstRun>();
+		// Active until a run whose commit opened the fill was submitted.
+		a_client.active = [fill] { return fill->Pending(); };
+		a_client.commit = [a_impl, fill](const FrameAnchors::Point&) {
+			constexpr std::uint32_t groups = Util::DivideRoundUp(kNoiseSize, kGroupSize);
+			fill->Open(*a_impl->gate, kFillEntry, groups, groups);
+		};
+		a_client.executed = [a_impl, fill](const FrameAnchors::Point&) {
+			if (!fill->Executed())
+				return;
+			a_impl->filled = true;
+			logger::info("[ORG] TruePBR glints: the noise was filled; its gate stays closed from now on");
+		};
+		a_impl->filled = false;
+		logger::info("[ORG] TruePBR glints: a fill client for the next revision");
 	}
 }
 
 bool GlintsNoise::Filled() const
 {
 	return impl && impl->filled;
-}
-
-void GlintsNoise::DeclareClient()
-{
-	GlintsClient() = RenderGraph::Frame::DeclareClient<GlintsKey>(
-		kClientId, RenderGraph::Frame::DependsOn(GlintsProgramSerial().Var()),
-		[](const RenderGraph::Frame::Inputs& a_in) -> std::optional<GlintsKey> {
-			const auto& self = Get();
-			if (!self.impl)
-				return std::nullopt;
-			// Null before the first reload: the setup program.
-			const auto* serial = GlintsProgramSerial().Get(a_in);
-			return GlintsKey{ serial ? *serial : 0 };
-		},
-		[](const GlintsKey&, FrameAnchors::ClientDesc& a_client) {
-			auto& self = Get();
-			return self.impl && self.MakeClient(self.impl, a_client);
-		});
-}
-
-bool GlintsNoise::MakeClient(const std::shared_ptr<Impl>& a_impl, FrameAnchors::ClientDesc& a_client)
-{
-	// The dispatch stays in the graph and takes its group counts from the gate, which this registration's commit opens
-	// until a run with the fill submits. Other runs dispatch nothing.
-	RenderGraph::AnchorPasses::Builder builder(FrameAnchors::Anchor::EarlyPrepass, kClientId, 0, {}, a_impl->gate);
-	builder.Add(RenderGraph::AnchorPasses::Dispatch{
-		.name = "noise-fill",
-		.program = a_impl->program.Get(),
-		.bindings = { Bind::Uav(a_impl->noise->Graph()) },
-		.gate = kFillEntry });
-	if (builder.Failed())
-		Fatal(builder.Failure());
-
-	auto& client = a_client;
-	client.id = kClientId;
-	client.passes = builder.Take();
-	client.gates = { a_impl->gate };
-	client.registerResources = [a_impl](org::RenderGraph& a_graph) { a_impl->noise->Register(a_graph); };
-	const auto fill = std::make_shared<RenderGraph::FirstRun>();
-	// Active until a run whose commit opened the fill was submitted.
-	client.active = [fill] { return fill->Pending(); };
-	client.commit = [a_impl, fill](const FrameAnchors::Point&) {
-		constexpr std::uint32_t groups = Util::DivideRoundUp(kNoiseSize, kGroupSize);
-		fill->Open(*a_impl->gate, kFillEntry, groups, groups);
-	};
-	client.executed = [a_impl, fill](const FrameAnchors::Point&) {
-		if (!fill->Executed())
-			return;
-		a_impl->filled = true;
-		logger::info("[ORG] TruePBR glints: the noise was filled; its gate stays closed from now on");
-	};
-	a_impl->filled = false;
-	logger::info("[ORG] TruePBR glints: a fill client for the next revision");
-	return true;
 }
 
 void GlintsNoise::Setup()
@@ -153,14 +112,18 @@ void GlintsNoise::Setup()
 	// Filled once, so it lives for good.
 	next->noise = std::make_unique<GraphResources::Texture2D>(desc, std::string(kNoiseId),
 		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
-	if (!*next->noise)
-		Fatal(fmt::format("the {}x{} noise texture could not be created", kNoiseSize, kNoiseSize));
 
 	// DCLF's colour passes read it by name, ordered after the fill.
 	PublishedResources::Publish(*next->noise);
 	impl = std::move(next);
 	// The fill registers when the next revision starts, inside the frame's adoption point.
-	DeclareClient();
+	static const auto s_client = RenderGraph::Frame::DeclareClient<std::uint64_t>(
+		kClientId, RenderGraph::Frame::DependsOn(GlintsProgramSerial().Var()),
+		[](const RenderGraph::Frame::Inputs& a_in) -> std::optional<std::uint64_t> { return a_in.Get(GlintsProgramSerial().Var()); },
+		[made = impl](const std::uint64_t&, FrameAnchors::ClientDesc& a_client) {
+			MakeClient(made, a_client);
+			return true;
+		});
 	logger::info("[ORG] TruePBR glints: the {}x{} noise is filled on the render graph at EarlyPrepass", kNoiseSize, kNoiseSize);
 }
 
