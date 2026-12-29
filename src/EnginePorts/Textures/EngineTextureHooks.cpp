@@ -27,11 +27,21 @@ namespace RenderGraph::Engine::Textures
 			return name.c_str();
 		}
 
-		RE::BSGraphics::Texture* NewBlock()
+		/**
+		 * @brief The engine's block (0x28 bytes: texture +0x00, view +0x10, refcount +0x20) around what Create makes, or null. From the engine's
+		 * heap, which its release (SE 75527, AE 77322) frees.
+		 */
+		RE::BSGraphics::Texture* MakeBlock(const CreateInfo& a_info)
 		{
+			Created created;
+			if (!Create(a_info, created))
+				return nullptr;
 			auto* block = static_cast<RE::BSGraphics::Texture*>(RE::malloc(0x28));
-			if (block)
-				std::memset(static_cast<void*>(block), 0, 0x28);
+			if (!block)
+				return nullptr;
+			std::memset(static_cast<void*>(block), 0, 0x28);
+			block->texture = REX::W32::AsW32(static_cast<ID3D11Texture2D*>(created.texture.detach()));
+			block->resourceView = REX::W32::AsW32(created.view.detach());
 			return block;
 		}
 
@@ -99,14 +109,9 @@ namespace RenderGraph::Engine::Textures
 						}
 					}
 					info.name = t_loading && !t_loading->empty() ? "Engine::" + *t_loading : std::format("Engine::Texture {}x{}", a_width, a_height);
-					Created created;
-					if (Create(info, created)) {
-						if (auto* block = NewBlock()) {
-							block->texture = REX::W32::AsW32(static_cast<ID3D11Texture2D*>(created.texture.detach()));
-							block->resourceView = REX::W32::AsW32(created.view.detach());
-							*a_out = block;
-							return S_OK;
-						}
+					if (auto* block = MakeBlock(info)) {
+						*a_out = block;
+						return S_OK;
 					}
 				}
 				return func(a_device, a_dimension, a_width, a_height, a_depth, a_mips, a_arraySize, a_format, a_cube, a_data, a_out);
@@ -134,20 +139,15 @@ namespace RenderGraph::Engine::Textures
 						info.srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
 						info.srv.Texture2D = { 0, 1 };
 						info.name = std::format("Engine::Texture2D {}x{}", a_width, a_height);
-						Created created;
-						if (Create(info, created)) {
-							if (auto* block = NewBlock()) {
-								// As the engine fills it: height at +0x18, width at +0x1A, then 1, the format's low byte, 0, and one reference.
-								auto* bytes = reinterpret_cast<std::uint8_t*>(block);
-								*reinterpret_cast<std::uint16_t*>(bytes + 0x18) = static_cast<std::uint16_t>(a_height);
-								*reinterpret_cast<std::uint16_t*>(bytes + 0x1A) = static_cast<std::uint16_t>(a_width);
-								bytes[0x1C] = 1;
-								bytes[0x1D] = static_cast<std::uint8_t>(a_format);
-								*reinterpret_cast<std::uint32_t*>(bytes + 0x20) = 1;
-								block->texture = REX::W32::AsW32(static_cast<ID3D11Texture2D*>(created.texture.detach()));
-								block->resourceView = REX::W32::AsW32(created.view.detach());
-								return block;
-							}
+						if (auto* block = MakeBlock(info)) {
+							// As the engine fills it: height at +0x18, width at +0x1A, then 1, the format's low byte, 0, and one reference.
+							auto* bytes = reinterpret_cast<std::uint8_t*>(block);
+							*reinterpret_cast<std::uint16_t*>(bytes + 0x18) = static_cast<std::uint16_t>(a_height);
+							*reinterpret_cast<std::uint16_t*>(bytes + 0x1A) = static_cast<std::uint16_t>(a_width);
+							bytes[0x1C] = 1;
+							bytes[0x1D] = static_cast<std::uint8_t>(a_format);
+							*reinterpret_cast<std::uint32_t*>(bytes + 0x20) = 1;
+							return block;
 						}
 					}
 				}
