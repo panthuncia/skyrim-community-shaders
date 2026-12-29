@@ -1,9 +1,6 @@
-// The depth of field's focus distance: the first texel of mip 10 of the linear camera depth's chain, without the mips before it, into
-// a one-texel target (ImageSpace WorldSteps::focus). Built only for ORG (EnginePorts/ImageSpace), in every frame whose depth of field
-// follows the depth: the camera depth itself has fewer mips. LevelInfos.xy is the depth's size.
-//
-// It takes the samples ISSAOCameraZ and ISSAOMinify take for that texel. Levels 1 to 4 each pick one texel of the level before,
-// so a level 4 texel is one depth sample. From level 5 on, bilinear samples average level by level here, in group shared memory.
+// The depth of field's focus distance: the first texel of mip 10 of the linear camera depth's chain, without the mips before it
+// (ImageSpace WorldSteps::focus). It takes the samples ISSAOCameraZ and ISSAOMinify take for that texel: levels 1 to 4 each pick one texel
+// of the level before, so a level 4 texel is one depth sample. From level 5 on, bilinear samples average level by level here.
 
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgEngineConstants.hlsli"
@@ -21,8 +18,7 @@ static const float ContrastScale = OrgEngineRow(PerGeometryAt, 2).x;
 static const uint LastPointLevel = 4;
 static const uint FocusLevel = 10;  // Mirrors ImageSpace::kFocusLevel
 
-// The part of levels 5 to 9 the focus texel reads, from each level's first texel. It is under 64 texels a side at level 5 for any
-// screen at least 1024 wide, and halves with each level.
+// The part of levels 5 to 9 the focus texel reads. It is under 64 texels a side at level 5 for any screen at least 1024 wide.
 static const uint GridOffset[] = { 0, 4096, 5120, 5376, 5440 };
 groupshared float Grid[5456];
 
@@ -47,8 +43,8 @@ float PointSample(uint2 texel)
 	for (uint level = LastPointLevel; level > 0; --level) {
 		const float2 uv = (texel + 0.5) / LevelSize(level);
 		const float2 resolution = float2(LevelInfos.xy >> (level - 1));
-		// The pick is by the parity of the pixel centre's position in the source, which is a whole number wherever the source's size is
-		// even. The rasterizer's interpolated coordinate, which the pixel shaders read, comes out just below that number.
+		// The pick is by the parity of the pixel centre's position in the source, a whole number wherever the source's size is even. The
+		// pixel shaders' interpolated coordinate comes out just below it.
 		const float2 position = resolution.yx * uv.yx - 1e-4;
 		const float2 direction = float2(((int2)position & 1) ^ 1) * 2 - 1;
 		float2 source = uv;
