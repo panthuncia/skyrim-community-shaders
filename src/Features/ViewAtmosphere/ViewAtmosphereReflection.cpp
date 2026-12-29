@@ -28,12 +28,10 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/PublishedResources.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
 
-#include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
 #include <Render/PassBuilders.h>
 #include <RenderPasses/Base/TypedRenderGraphPass.h>
@@ -104,29 +102,6 @@ namespace
 		flags.cloudLayer = !a_inputs.cloudLayer.empty();
 		return flags;
 	}
-
-	D3D11_TEXTURE3D_DESC MediumDesc()
-	{
-		D3D11_TEXTURE3D_DESC desc{};
-		desc.Width = desc.Height = desc.Depth = kMediumSize;
-		desc.MipLevels = 1;
-		desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		return desc;
-	}
-
-	D3D11_TEXTURE2D_DESC SkySHDesc()
-	{
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = 3;
-		desc.Height = 2;  // the sky SH, then the cloud/clear-sky diffuse transport
-		desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
-		desc.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-		return desc;
-	}
 }
 
 struct ViewAtmosphereReflection::Impl
@@ -159,26 +134,30 @@ struct ViewAtmosphereReflection::Impl
 	void MakeOutputs()
 	{
 		using namespace RenderGraph::Frame;
-		// DCLF and the passes read the ids. Each is born as "no medium".
-		const auto persistent = [](Birth a_birth) {
-			return GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = a_birth };
+		// Each is born as "no medium".
+		const auto options = [](Birth a_birth) {
+			return GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .birth = std::move(a_birth) };
 		};
-		luminance = DeclareTexture3D(std::string(kLuminanceId), Dependencies{}, [](const Inputs&) { return MediumDesc(); }, persistent(Birth::Zero()));
-		transmittance = DeclareTexture3D(std::string(kTransmittanceId), Dependencies{}, [](const Inputs&) { return MediumDesc(); }, persistent(Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f })));
-		skySH = DeclareTexture2D(std::string(kSkySHId), Dependencies{}, [](const Inputs&) { return SkySHDesc(); }, persistent(Birth::Zero()));
-		luminanceHistory = DeclareTexture3D("ViewAtmosphere::ReflectionLuminanceHistory", Dependencies{}, [](const Inputs&) { return MediumDesc(); }, persistent(Birth::Zero()));
-		transmittanceHistory = DeclareTexture3D("ViewAtmosphere::ReflectionTransmittanceHistory", Dependencies{}, [](const Inputs&) { return MediumDesc(); }, persistent(Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f })));
-		D3D11_BUFFER_DESC bufferDesc{};
-		bufferDesc.Usage = D3D11_USAGE_DEFAULT;
-		bufferDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		bufferDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		bufferDesc.StructureByteStride = kParametersBytes;
-		bufferDesc.ByteWidth = kParametersBytes;
+		const auto volume = [&](std::string_view a_name, Birth a_birth) {
+			const auto desc = [](const Inputs&) {
+				return CD3D11_TEXTURE3D_DESC(DXGI_FORMAT_R16G16B16A16_FLOAT, kMediumSize, kMediumSize, kMediumSize, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
+			};
+			return DeclareTexture3D(std::string(a_name), Dependencies{}, desc, options(std::move(a_birth)));
+		};
+		const auto zero = Birth::Zero(), one = Birth::Value({ 1.0f, 1.0f, 1.0f, 1.0f });
+		luminance = volume(kLuminanceId, zero);
+		transmittance = volume(kTransmittanceId, one);
+		luminanceHistory = volume("ViewAtmosphere::ReflectionLuminanceHistory", zero);
+		transmittanceHistory = volume("ViewAtmosphere::ReflectionTransmittanceHistory", one);
+		// The sky SH, then the cloud/clear-sky diffuse transport.
+		skySH = DeclareTexture2D(
+			std::string(kSkySHId), Dependencies{},
+			[](const Inputs&) { return CD3D11_TEXTURE2D_DESC(DXGI_FORMAT_R32G32B32A32_FLOAT, 3, 2, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS); }, options(zero));
+		CD3D11_BUFFER_DESC bufferDesc(kParametersBytes, D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT, 0, D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, kParametersBytes);
 		parameters = std::make_unique<GraphResources::StructuredBuffer>(bufferDesc, 1, std::string(kParametersId),
 			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
-		if (!*parameters || !luminance || !*luminance || !transmittance || !*transmittance || !skySH || !*skySH || !luminanceHistory || !*luminanceHistory ||
-			!transmittanceHistory || !*transmittanceHistory)
-			Fatal("the reflection medium's resources could not be made");
+		if (!*parameters)
+			Fatal("the reflection medium's parameters could not be made");
 		PublishedResources::Publish(*luminance);
 		PublishedResources::Publish(*transmittance);
 		PublishedResources::Publish(*parameters);
@@ -216,11 +195,7 @@ struct ViewAtmosphereReflection::Impl
 
 	void Commit()
 	{
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host)
-			return;
-		const auto frame = RenderGraph::FrameClock::BeginFrame();
-		ranFrame = frame;
+		ranFrame = RenderGraph::FrameClock::BeginFrame();
 		const auto held = client.Held(Anchor::ReflectionsPrepass);
 		Parameters words{};
 		if (held && RunsNow(*held)) {
@@ -246,11 +221,11 @@ struct ViewAtmosphereReflection::Impl
 			}
 		}
 		// Every run copies the parameters, so the faces read no medium on runs without one.
-		latch->WriteValue(org::host::CurrentRun(*host), 0, words);
+		latch->WriteValue(RenderGraph::RunGate::Current(), 0, words);
 	}
 
 	/** @brief The registration for a key, when a revision starts. */
-	bool Make(const ReflectionInputs& a_inputs, FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
+	void Make(const ReflectionInputs& a_inputs, FrameAnchors::ClientDesc& a_client, const std::shared_ptr<Impl>& a_self)
 	{
 		namespace AnchorPasses = RenderGraph::AnchorPasses;
 		using Null = DCLF::NullTextures::Kind;
@@ -321,7 +296,6 @@ struct ViewAtmosphereReflection::Impl
 		// Every registration commits the same run, so the one the schedule holds keeps running until a newer one is adopted (by id).
 		logger::info("[ORG] Atmosphere and Fog: a reflection medium for the next revision ({}; clouds {}, IBL {}, probes {}, terrain heights {}, cloud layer {})",
 			kClientId, a_inputs.clouds, a_inputs.ibl, a_inputs.probes, a_inputs.terrain, a_inputs.cloudLayer.empty() ? "none" : a_inputs.cloudLayer);
-		return true;
 	}
 
 	/**
@@ -348,8 +322,9 @@ struct ViewAtmosphereReflection::Impl
 			},
 			[weak](const ReflectionInputs& a_inputs, FrameAnchors::ClientDesc& a_client) -> std::shared_ptr<const ReflectionInputs> {
 				const auto state = weak.lock();
-				if (!state || !state->Make(a_inputs, a_client, state))
+				if (!state)
 					return nullptr;
+				state->Make(a_inputs, a_client, state);
 				return std::make_shared<const ReflectionInputs>(a_inputs);
 			});
 	}

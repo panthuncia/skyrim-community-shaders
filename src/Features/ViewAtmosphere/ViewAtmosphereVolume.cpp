@@ -31,7 +31,6 @@
 #include "RenderGraph/FrameClock.h"
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "State.h"
@@ -40,7 +39,6 @@
 // The handle tables' names, in the shaders' order.
 #include "../../../features/Atmosphere and Fog/Shaders/ViewAtmosphere/MediumTableList.hlsli"
 
-#include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/ConstantViews.h>
 #include <Render/LatchBlock.h>
 #include <Resources/GloballyIndexedResource.h>
@@ -128,8 +126,8 @@ namespace
 		Deferred::DirectionalShadowLightData light{};
 		ExponentialHeightFog::EngineLocalShadows engineShadows{};
 		alignas(org::ConstantViews::kAlignment) FarthestDepthSize farthestDepth;
-		std::uint32_t pyramidBase[4]{};  // HiZParameters: the depth's size, then the base's
-		std::uint32_t pyramidMips[4]{};  // SpdParameters
+		std::array<std::uint32_t, 4> pyramidBase{};  // HiZParameters: the depth's size, then the base's
+		std::array<std::uint32_t, 4> pyramidMips{};  // SpdParameters
 		alignas(org::ConstantViews::kAlignment) ViewAtmosphere::Parameters parameters{};
 	};
 	constexpr std::uint32_t kEngineShadowsOffset = static_cast<std::uint32_t>(offsetof(LatchData, engineShadows));
@@ -261,8 +259,6 @@ void ViewAtmosphereVolume::Setup(const AtlasDeclaration& a_atlas)
 	for (std::uint32_t i = 0; i < 2; ++i) {
 		state->pair[i] = RenderGraph::Frame::DeclareTexture3D(std::format("ViewAtmosphere::Source{}", i == 0 ? 'A' : 'B'), a_atlas.dependencies, a_atlas.desc,
 			history, a_atlas.exists);
-		if (!state->pair[i] || !*state->pair[i])
-			Impl::Fatal("the shared volume's source textures could not be made");
 	}
 	impl = std::move(state);
 }
@@ -501,26 +497,20 @@ void ViewAtmosphereVolume::Commit(const Inputs* a_held, ViewAtmosphere::Paramete
 		a_parameters.history.x = 0.0f;
 	if (!staged->map)
 		state.lastShadowBits = shadowBits;
-	auto* host = RenderGraphRuntime::Get().Host();
-	if (!host)
-		return;
 	// Made on every run, so the inject pass never binds texels nothing wrote.
 	const auto render = Util::RenderSize();
 	const auto width = static_cast<std::uint32_t>(std::lround(render.x)), height = static_cast<std::uint32_t>(std::lround(render.y));
 	const auto pyramid = PyramidSize(width, height);
-	const std::uint32_t tilesX = pyramid[0] / kPyramidTile, tilesY = pyramid[1] / kPyramidTile;
 	auto& data = staged->latch;
 	// Fractional texels keep the cells aligned with the depth. Without history every cell needs its light now.
 	data.farthestDepth = { .mips = a_parameters.history.x > 0.0f ? kPyramidOutputs + 1 : 0u,
 		.size = { static_cast<float>(width) / kPyramidFactor, static_cast<float>(height) / kPyramidFactor } };
-	const std::uint32_t base[4]{ width, height, pyramid[0], pyramid[1] };
-	const std::uint32_t mips[4]{ pyramid[0], pyramid[1], kPyramidOutputs, 0 };
-	std::ranges::copy(base, data.pyramidBase);
-	std::ranges::copy(mips, data.pyramidMips);
+	data.pyramidBase = { width, height, pyramid[0], pyramid[1] };
+	data.pyramidMips = { pyramid[0], pyramid[1], kPyramidOutputs, 0 };
 	data.parameters = a_parameters;
-	state.latch->WriteValue(org::host::CurrentRun(*host), 0, data);
+	state.latch->WriteValue(RenderGraph::RunGate::Current(), 0, data);
 	state.gate->OpenDispatch(kPyramidBase, pyramid[0] / 8, pyramid[1] / 8);
-	state.gate->OpenDispatch(kPyramidMips, tilesX, tilesY);
+	state.gate->OpenDispatch(kPyramidMips, pyramid[0] / kPyramidTile, pyramid[1] / kPyramidTile);
 	for (std::uint32_t grid = 0; grid < kGrids; ++grid) {
 		const auto size = a_parameters.grids[grid].size;
 		state.gate->OpenDispatch(Entry(staged->history, false, grid), (size.x + 7u) / 8u, (size.y + 7u) / 8u, (size.z + 3u) / 4u);
