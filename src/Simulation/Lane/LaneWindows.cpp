@@ -8,6 +8,7 @@
 #include "Scheduling/EngineTrace.h"
 #include "Utils/AtomicStats.h"
 
+#include <array>
 #include <atomic>
 #include <string>
 
@@ -24,31 +25,24 @@ namespace Simulation::Lane::detail::Tail
 		std::uint32_t g_nextNumber = 0;  // main thread: the last window's number
 
 		// Without the windows CBPC's and HDT-SMP's bone writes would race the capture, and IED's and SDS's node writes the tail's world pass.
-		struct PluginWindows
+		const std::array<bool, 3>& NeededWindows()
 		{
-			bool cbpc = false, smp = false, epilogue = false;
-		};
-		const PluginWindows& Plugins()
-		{
-			static const PluginWindows windows = [] {
-				PluginWindows out;
-				out.cbpc = Compat::IsLoaded(Compat::Mod::Cbpc);
-				out.smp = Compat::IsLoaded(Compat::Mod::HdtSmp);
+			static const std::array<bool, 3> needed = [] {
 				const bool ied = Compat::IsLoaded(Compat::Mod::ImmersiveEquipmentDisplays), sds = Compat::IsLoaded(Compat::Mod::SimpleDualSheath);
-				out.epilogue = ied || sds;
+				const std::array<bool, 3> out{ Compat::IsLoaded(Compat::Mod::Cbpc), Compat::IsLoaded(Compat::Mod::HdtSmp), ied || sds };
 				std::string list;
 				const auto add = [&](bool a_on, std::string_view a_text) {
 					if (a_on)
 						list += fmt::format("{}{}", list.empty() ? "" : "; ", a_text);
 				};
-				add(out.cbpc, "CBPC's at Main::Update's entry");
-				add(out.smp, "HDT-SMP's from the temp effects call to the capture");
-				add(out.epilogue, fmt::format("{}'s at Main::Update's epilogue", ied && sds ? "Immersive Equipment Displays' and Simple Dual Sheath" : ied ? "Immersive Equipment Displays" :
-																																							 "Simple Dual Sheath"));
+				add(out[0], "CBPC's at Main::Update's entry");
+				add(out[1], "HDT-SMP's from the temp effects call to the capture");
+				add(out[2], fmt::format("{}'s at Main::Update's epilogue", ied && sds ? "Immersive Equipment Displays' and Simple Dual Sheath" : ied ? "Immersive Equipment Displays" :
+																																					   "Simple Dual Sheath"));
 				logger::info("[Lane] read windows: {}", list.empty() ? "none" : list);
 				return out;
 			}();
-			return windows;
+			return needed;
 		}
 	}
 
@@ -60,9 +54,8 @@ namespace Simulation::Lane::detail::Tail
 	{
 		if (!g_outstanding.load(std::memory_order_acquire) || !OnMainThread())
 			return 0;
-		const auto& plugins = Plugins();
-		if (a_site == WindowSite::Entry ? !plugins.cbpc : a_site == WindowSite::TempEffects ? !plugins.smp :
-																							  !plugins.epilogue)
+		const auto site = static_cast<std::uint32_t>(a_site);
+		if (!NeededWindows()[site])
 			return 0;
 		auto s = g_gate.load(std::memory_order_acquire);
 		if (s & kOpen)
@@ -71,7 +64,6 @@ namespace Simulation::Lane::detail::Tail
 		if (!g_nextNumber)
 			g_nextNumber = kNumberOne;
 		const std::uint32_t id = kOpen | g_nextNumber;
-		const auto site = static_cast<std::uint32_t>(a_site);
 		g_openSite.store(site, std::memory_order_relaxed);
 		// Only the main thread opens, so the window is still closed here. Writers may come and go.
 		while (!g_gate.compare_exchange_weak(s, (s & kCountMask) | id, std::memory_order_acq_rel, std::memory_order_acquire)) {}
@@ -94,9 +86,7 @@ namespace Simulation::Lane::detail::Tail
 		g_stats.windowWaitNs.fetch_add(waited, std::memory_order_relaxed);
 		g_stats.siteWaitNs[site].fetch_add(waited, std::memory_order_relaxed);
 		Util::AtomicMax(g_stats.windowWaitMaxNs, waited);
-		if ((s & kIdMask) != id)
-			return 0;
-		return id;
+		return (s & kIdMask) == id ? id : 0;
 	}
 
 	/** @brief Closes the window a_id, or any for 0. Counts a breach if a writer is inside. Any thread. */
