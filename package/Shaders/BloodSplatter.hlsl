@@ -1,4 +1,4 @@
-// Drawcall Limit Fix's blood splatter family. The latch region holds the constants SetupGeometry wrote, the heap indices and the geometry.
+// DCLF's blood splatter family.
 #include "Common/OrgResources.hlsli"
 
 struct BloodSplatterOrgDraw

@@ -1,10 +1,8 @@
 #ifndef __SKINNED_DEPENDENCY_HLSL__
 #define __SKINNED_DEPENDENCY_HLSL__
 
-// DCLF's bindless builds declare no bone constant buffers, so the draw's binding record does not have to supply them.
 #if defined(ORG_LATCHED_BONES)
-// An engine draw family's ORG build latches the draw's two palettes, and the including shader reads a row with OrgBoneRow(palette, row). The
-// names the shader bodies pass are the palettes' numbers, which pick the overloads below.
+// The draw's two latched palettes, by number. The including shader reads a row with OrgBoneRow(palette, row).
 static const uint PreviousBones = 0;
 static const uint Bones = 1;
 #endif
@@ -12,7 +10,6 @@ static const uint Bones = 1;
 namespace Skinned
 {
 #if defined(ORG_LATCHED_BONES)
-	// The same sums as the cbuffer versions below.
 	float3x4 GetBoneTransformMatrix(uint palette, int4 boneIndices, float3 pivot, float4 boneWeights)
 	{
 		float3x4 pivotMatrix = transpose(float4x3(0.0.xxx, 0.0.xxx, 0.0.xxx, pivot));
@@ -39,9 +36,8 @@ namespace Skinned
 #endif  // ORG_LATCHED_BONES
 
 #if defined(DCLF_BINDLESS) || defined(SKINNED_OBJECT_PALETTES)
-	// The same sums over rows of DCLFPalettes at a per-object base (with SKINNED_OBJECT_PALETTES the including shader declares it). The rows are
-	// in absolute world space, so the pivot (the drawing camera's posAdjust) comes off each bone before the blend.
-	// A bone index stays within the object's rows (DCLFBoneRows), so a vertex never reads another block's.
+	// Over rows of DCLFPalettes at a per-object base. They are in absolute world space, so the pivot (the drawing camera's posAdjust) comes off
+	// each bone before the blend. A bone index stays within the object's rows, so a vertex never reads another block's.
 	int4 BoneIndicesWithin(int4 boneIndices, uint rows)
 	{
 		return clamp(boneIndices, 0, max(int(rows) - 3, 0));

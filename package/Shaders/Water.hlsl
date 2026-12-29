@@ -23,8 +23,8 @@ struct VS_OUTPUT
 
 #	ifdef VSHADER
 
-// StageGeometry in EnginePorts/ImageSpace/StartSteps.cpp: FrameSrv and FrameOffset are the vertex buffer's view ref, FrameSize and Source
-// the 16-bit index buffer's, Padding the vertex stride (low 16 bits) and the first index. The position is the first attribute.
+// StageGeometry in EnginePorts/ImageSpace/StartSteps.cpp. Frame is the vertex buffer's view ref, FrameSize and Source the 16-bit index
+// buffer's, Padding the vertex stride (low 16 bits) and the first index. The position is the first attribute.
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	const DeviceRef vertices = DeviceRef(PerGeometryAt.FrameSrv, PerGeometryAt.FrameOffset);
@@ -63,9 +63,8 @@ PS_OUTPUT main(PS_INPUT input)
 #else
 
 #	if defined(CS_ORG_BINDLESS) && defined(WATER_ORG_SCENE)
-// The local map's water, drawn by the menu scenes family with the water family's latch and its own push block. The latch's FrameBuffer
-// rows are the map camera's. A top-down map has none of the world features' frame inputs, and Linear Lighting is off because no
-// exposure or tonemapping follows.
+// The local map's water, with the water family's latch and its own push block. A top-down map has none of the world features' frame inputs,
+// and Linear Lighting is off because no exposure or tonemapping follows.
 #		undef LIGHT_LIMIT_FIX
 #		undef SKYLIGHTING
 #		undef IBL
@@ -84,11 +83,10 @@ PS_OUTPUT main(PS_INPUT input)
 #	endif
 
 #	if defined(CS_ORG_BINDLESS)
-// Drawcall Limit Fix's water family. One latch region holds a draw's engine constants, descriptors, heap indices and geometry. Light
-// Limit Fix's strict lights (PS b3) and the directional shadow record (t98) follow it.
+// DCLF's water family. One latch region holds a draw's engine constants, descriptors, heap indices and geometry. Strict lights (PS b3) and
+// the directional shadow record (t98) follow it.
 #		define ORG_SHARED_CONSTANTS
 #		define ORG_HEADER_RESOURCES
-// The permutation block is the draw's (WaterOrgPermutation), since the pixel stage branches on its descriptor.
 #		define DCLF_PULLED_ROWS
 #		define SKYLIGHTING_PROBE_REGISTER t50
 #		define SKYLIGHTING_COVERAGE_REGISTER t51
@@ -186,7 +184,6 @@ PHYS_SKY_ORG_HANDLES(WaterDraw.PhysSky)
 #	endif
 
 #	if defined(CS_ORG_BINDLESS)
-/** @brief Each stage's main sets the draw's permutation block before anything reads it. */
 void WaterOrgPermutation()
 {
 	Permutation::VertexShaderDescriptor = WaterDraw.Descriptors.x;
@@ -195,14 +192,10 @@ void WaterOrgPermutation()
 	Permutation::ExtraFeatureDescriptor = WaterDraw.Descriptors.w;
 }
 #	else
-// Drawcall Limit Fix's water draws (Features/DrawcallLimitFix/Features/Water/Draw): plain indexed indirect draws (DCLF_PULLED), the mask
-// in deferred range 0 and the surface (techniques 0, 9 and 11) in range 1.
-// - The material values move every frame (fog, scroll, colours times the water lighting), so they come from the water material pool's
-//   row and not from the material row's block.
-// - ObjectUV and CellTexCoordOffset are computed here from the water object row, as Port::EvaluateObject does.
-// - The camera comes from FrameBuffer. The water frame row's camera values may be a frame old, so only its other rows are read.
-// The vertex stage's layout maps no register for the row buffers, so both stages read them through the frame record's descriptor
-// indices. Features/Water/Scene/WaterScene.h and Features/Water/Draw/WaterDraw.h must match the constants below.
+// DCLF's water draws (Features/DrawcallLimitFix/Features/Water/Draw), the mask in deferred range 0 and the surface in range 1. The material
+// values move every frame, so they come from the water material pool's row. ObjectUV and CellTexCoordOffset are computed here, as
+// Port::EvaluateObject does. The water frame row's camera values may be a frame old, so the camera comes from FrameBuffer.
+// The constants below must match Features/Water/Scene/WaterScene.h and Features/Water/Draw/WaterDraw.h.
 #		if !defined(DCLF_UNKEYED_DRAWS)
 #			define DCLF_KEYED_MATERIAL_ROWS  // the pulled mains shade one draw of a wave at a time
 #		endif
@@ -276,12 +269,12 @@ float4x4 DCLFWaterWorld(uint a_object, float3 a_eye)
 		float4(0, 0, 0, 1));
 }
 
-// Takes this frame's eye. The frame row's w is the framebuffer range.
+// The frame row's w is the framebuffer range.
 float4 DCLFWaterPosAdjust(uint a_row) { return float4(FrameBuffer::CameraPosAdjust.xyz, DCLFWaterFrameRow(a_row).w); }
 
 /**
- * @brief ObjectUV (xyz) and CellTexCoordOffset, as Port::EvaluateObject computes them after Unified Water's rewrite. Unified Water's
- * local scale is the placement's world scale here, because its tiles hang under the LOD water root without a scale of their own.
+ * As Port::EvaluateObject after Unified Water's rewrite. Unified Water's local scale is the placement's world scale here, because its tiles
+ * hang under the LOD water root without a scale of their own.
  */
 void DCLFWaterObjectValues(uint a_object, uint a_descriptor, out float3 a_objectUV, out float4 a_cellTexCoordOffset)
 {
@@ -311,8 +304,8 @@ void DCLFWaterObjectValues(uint a_object, uint a_descriptor, out float3 a_object
 }
 
 #		if defined(DCLF_PULLED)
-// The permutation block (b4) from the draw's pipeline row. Interior and WaterFlowmapAtlas are frame values, not a pipeline's: the engine
-// sets Interior for the surface technique alone, and the frame row's flowmap w says whether Unified Water rewrites ObjectUV.
+// Interior and WaterFlowmapAtlas are frame values, not a pipeline's: the engine sets Interior for the surface technique alone, and the frame
+// row's flowmap w says whether Unified Water rewrites ObjectUV.
 void DCLFWaterPermutation()
 {
 	Permutation::VertexShaderDescriptor = DCLFPermutationVertexDescriptor();
@@ -326,7 +319,6 @@ void DCLFWaterPermutation()
 	Permutation::ExtraFeatureDescriptor = DCLFRowUint(DCLFPipelineRowAddress, kDCLFPermutationBlock + 12);
 }
 
-// Sets a plain draw's object word and rows from its sequence (BuildDrawsCS: DrawSequence).
 DeviceRef DCLFWaterSequence(uint a_instance)
 {
 	const DeviceRef sequence = DCLFDrawSequence(a_instance);
@@ -343,7 +335,7 @@ DeviceRef DCLFWaterSequence(uint a_instance)
 // UNIFIED_WATER only means the feature is loaded. WaterFlowmapAtlas is set per draw once its ObjectUV and
 // CellTexCoordOffset hold flowmap atlas values, so interior water and draws before the atlas loads keep vanilla UVs.
 #	if defined(UNIFIED_WATER) && defined(DCLF_PULLED_ROWS)
-// Each stage's main assigns the permutation block after static initializers run, so the flag is read where it is used.
+// Not a static: main assigns the permutation block after static initializers run.
 #		define useFlowmapAtlas ((Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::WaterFlowmapAtlas) != 0)
 #	elif defined(UNIFIED_WATER)
 static const bool useFlowmapAtlas = (Permutation::ExtraShaderDescriptor & Permutation::ExtraFlags::WaterFlowmapAtlas) != 0;
@@ -448,7 +440,6 @@ static float4x4 WorldViewProj = float4x4(WaterDraw.VSGeometry[8], WaterDraw.VSGe
 static float3 ObjectUV = WaterDraw.VSGeometry[12].xyz;
 static float4 CellTexCoordOffset = WaterDraw.VSGeometry[13];
 #		else
-// Assigned by DCLFWaterVertexStatics.
 static float4 QPosAdjust;
 static float4 VSFogParam;
 static float4 VSFogNearColor;
@@ -462,7 +453,6 @@ static float4x4 WorldViewProj;
 static float3 ObjectUV;
 static float4 CellTexCoordOffset;
 
-/** @brief The vertex stage's constants for the draw's object (DCLFObjectIndex). */
 void DCLFWaterVertexStatics()
 {
 	const DCLFWaterMaterial material = DCLFWaterMaterialOf(DCLFObjectIndex);
@@ -657,7 +647,7 @@ VS_OUTPUT WaterVertex(VS_INPUT input)
 #		endif
 #		include "Common/DCLFVertexPull.hlsli"
 
-/** @brief Vertex a_index's attributes. They must match the mask the pipelines check the layout against (ShaderPrograms.cpp, VertexAttributesOf). */
+/** The attributes must match the mask the pipelines check the layout against (ShaderPrograms.cpp, VertexAttributesOf). */
 VS_INPUT WaterPulledInput(uint a_index, DCLFStream a_first, DCLFStream a_second)
 {
 	DCLFStreamsAt(a_index, a_first, a_second);
@@ -683,7 +673,6 @@ VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 	return WaterVertex(WaterPulledInput(index, first, second));
 }
 #		elif defined(DCLF_PULLED)
-// SV_VertexID is the geometry's vertex index, and the draw's sequence holds its two vertex buffer views (DCLFSequenceStream).
 VS_OUTPUT DCLFWaterPulledVertex(uint a_index, uint a_instance)
 {
 	const DeviceRef sequence = DCLFWaterSequence(a_instance);
@@ -695,7 +684,7 @@ VS_OUTPUT DCLFWaterPulledVertex(uint a_index, uint a_instance)
 	return vsout;
 }
 
-// Keyed on a wave-uniform instance, so the rows and statics are the draw's, not each lane's.
+// Keyed on a wave-uniform instance, so the lookups are the draw's, not each lane's.
 VS_OUTPUT main(uint a_index : SV_VertexID, uint a_instance : SV_InstanceID DCLF_START_INSTANCE_INPUT)
 {
 	DCLF_ADD_START_INSTANCE(a_instance);
@@ -732,8 +721,7 @@ struct PS_OUTPUT
 	float4 WaterMask: SV_Target0;
 	float2 MotionVector: SV_Target1;
 #		if defined(DCLF_BINDLESS)
-	// The mask writes depth a little behind the water (DCLFMaskDepthPush). It is cheap, so the late depth test SV_Depth causes costs
-	// little. Conservative depth needs centroid positions in DXIL.
+	// The mask writes depth a little behind the water (DCLFMaskDepthPush). Conservative depth needs centroid positions in DXIL.
 	float Depth: SV_Depth;
 #		endif
 #	endif
@@ -798,7 +786,6 @@ static float4 DepthControl = WaterDraw.PSMaterial[11];
 static float4 SSRParams = WaterDraw.PSMaterial[12];
 static float4 SSRParams2 = WaterDraw.PSMaterial[13];
 
-// The latch holds the matrix's columns.
 static float4x4 TextureProj = transpose(float4x4(WaterDraw.PSGeometry[0], WaterDraw.PSGeometry[1], WaterDraw.PSGeometry[2], WaterDraw.PSGeometry[3]));
 static float4 ReflectPlane[1] = { WaterDraw.PSGeometry[4] };
 static float4 ProjData = WaterDraw.PSGeometry[5];
@@ -822,7 +809,7 @@ SamplerState RawSSRReflectionSampler : register(s11);
 SamplerState ApSampler : register(s13);
 #			endif
 
-// The samplers and t0, t3-t6 and t9 are the material row's. The others are frame textures (Features/Water/Draw/WaterDraw.h).
+// The samplers and t0, t3-t6 and t9 are the material row's. The others are frame textures.
 Texture2D<float4> ReflectionTex : register(t0);
 Texture2D<float4> RefractionTex : register(t46);
 TextureCube<float4> CubeMapTex : register(t3);
@@ -837,7 +824,6 @@ Texture2D<float4> RawSSRReflectionTex : register(t75);
 // kREFLECTIONS (WaterDraw.h's kGlobalCubeRegister).
 TextureCube<float4> GlobalCubeMapTex : register(t101);
 
-// Assigned by DCLFWaterPixelStatics.
 static float4 VPOSOffset;
 static float4 PosAdjust;
 static float4 CameraDataWater;
@@ -864,11 +850,10 @@ static float4 ReflectPlane[1];
 static float4 ProjData;
 // Reads GlobalCubeMapTex rather than the material's own cube at t3.
 static bool UsesGlobalCube;
-// Never read: DCLF draws no light technique, because under Light Limit Fix they add nothing.
+// Never read: DCLF draws no light technique.
 static float4 LightPos[8];
 static float4 LightColor[8];
 
-/** @brief The pixel stage's constants for the draw's object (DCLFObjectIndex). */
 void DCLFWaterPixelStatics()
 {
 	const uint object = DCLFObjectIndex;
@@ -892,7 +877,7 @@ void DCLFWaterPixelStatics()
 	FogFarColor = material.PS[9];
 	FogParam = material.PS[10];
 	DepthControl = material.PS[11];
-	// zw is the inverse target size. The game half, which makes the material row, does not know it.
+	// zw is the inverse target size, which the game half does not know.
 	SSRParams = float4(material.PS[12].xy, VPOSOffset.xy);
 	SSRParams2 = material.PS[13];
 
@@ -1041,11 +1026,9 @@ struct FlowmapData
 };
 
 /**
- * The flowmap's texel at a_uv, wrapped and unfiltered, as the engine's point filter reads it.
- *
- * Unified Water packs its world map (WaterFlowmapLayout::Packing): the rows after the first hold one texel per cell, which names the
- * cell's 64x64 tile. a_cells is the map's size in cells. The signature in the first texel tells it from the engine's map. Water whose
- * UVs Unified Water does not rewrite has no cell in it, so it has no flow.
+ * The flowmap's texel at a_uv, as the engine's point filter reads it. In Unified Water's packed world map (WaterFlowmapLayout::Packing) the
+ * rows after the first hold one texel per cell, which names the cell's 64x64 tile; the signature in the first texel tells it from the engine's
+ * map. Water whose UVs Unified Water does not rewrite has no cell in it. a_cells is the map's size in cells.
  */
 float4 FlowmapTexel(float2 a_uv, float2 a_cells)
 {
@@ -2141,14 +2124,13 @@ PS_OUTPUT main(PS_INPUT input)
 	return WaterPixel(input);
 }
 #		else
-// The surface drops no fragment and exports no depth, so an early test gives the same result. Without the attribute, AMD's driver takes
-// the bindless stage for one that writes memory, tests it late and shades every hidden water pixel. The mask keeps the late test.
+// The surface drops no fragment and exports no depth. Without the attribute, AMD's driver takes the bindless stage for one that writes
+// memory, tests it late and shades every hidden water pixel. The mask keeps the late test.
 PS_OUTPUT DCLFWaterPixel(PS_INPUT input, uint a_instance)
 {
 #			if defined(DCLF_PULLED)
 	DCLFWaterSequence(a_instance);
 #			endif
-	// The mask's stage reads none of them.
 #			if !defined(STENCIL)
 	DCLFWaterPixelStatics();
 #			endif

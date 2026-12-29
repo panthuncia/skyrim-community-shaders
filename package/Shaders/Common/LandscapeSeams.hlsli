@@ -30,14 +30,13 @@ namespace LandscapeSeams
 	static const float GridCells = 16.0;
 
 #if defined(DCLF_BINDLESS_DRAW)
-	// LandscapeSeams.cpp's quad table. A quad is QuadPairs elements: its QuadData, then the packed weights of its 17x17 vertices. The shading
-	// row's slot 1 names its last element, 0 for no quad.
+	// LandscapeSeams.cpp's quad table: a quad is its QuadData, then the packed weights of its 17x17 vertices. The shading row's slot 1 names
+	// its last element, 0 for no quad.
 	StructuredBuffer<uint2> DCLFSeamQuads : register(t39);
 	static const uint DataPairs = 12;   // Mirrors Landscape::kDataPairs
 	static const uint QuadPairs = 301;  // Mirrors Landscape::kQuadPairs
 
-	// Each of the row's texture words holds a descriptor in its low DescriptorBits. A borrowed layer's first two words hold the descriptor of
-	// its height map above those, HeightBits in each (PackHeights).
+	// A texture word holds a descriptor in its low DescriptorBits. A borrowed layer's first two hold its height map's above those (PackHeights).
 	static const uint DescriptorBits = 20;  // Mirrors kDescriptorBits
 	static const uint HeightBits = 10;      // Mirrors kHeightBits
 	static const uint DescriptorMask = (1u << DescriptorBits) - 1u;
@@ -50,8 +49,8 @@ namespace LandscapeSeams
 	{
 		return RowWord(index) & DescriptorMask;
 	}
-	// A compiler may load a descriptor before the branch that guards its use, and 0xFFFFFFFF on a row with no seam data (zero) reads past the
-	// heap: a GPU page fault on AMD.
+	// Never 0xFFFFFFFF: a compiler may load a descriptor before the branch that guards its use, and past the heap that is a GPU page fault on
+	// AMD.
 	uint HeapIndex(uint index)
 	{
 		return max(Descriptor(index), 1u) - 1u;
@@ -78,13 +77,13 @@ namespace LandscapeSeams
 		return ResourceDescriptorHeap[DCLF_SEAM_INDEX(index)];
 	}
 
-	/** @brief True when the draw's shading row names a quad's data. One DCLF pipeline draws seamed and plain quads alike. */
+	/** @brief One DCLF pipeline draws seamed and plain quads alike. */
 	bool IsActive()
 	{
 		return RowWord(1) != 0u;
 	}
 #else
-	/** @brief Never: the ORG menu scenes' Lighting build binds none of the seam resources. */
+	/** @brief Never: the menu scenes bind none of the seam resources. */
 	bool IsActive()
 	{
 		return false;

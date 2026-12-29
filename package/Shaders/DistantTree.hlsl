@@ -17,9 +17,8 @@
 #	undef IBL
 #endif
 
-// Drawcall Limit Fix's tree LOD (dclf-architecture.md, "Tree LOD: the draws"; TreeLodTables.h): one non-indexed instanced draw per pass, whose
-// instances are the culled list's records. The push data (DrawPipelines.h, kDrawPushBinding) holds the draw row's ref, and whether this is
-// the Z-prepass's second phase, whose instances follow phase 1's in the list (TreeLodCullCS.hlsl).
+// DCLF's tree LOD (TreeLodTables.h): one instanced draw per pass, whose instances are the culled list's records. The push data holds the draw
+// row's ref, and whether this is the Z-prepass's second phase, whose instances follow phase 1's in the list (TreeLodCullCS.hlsl).
 cbuffer DCLFTreePush : register(b190)
 {
 	uint2 DCLFTreeDrawAddress : packoffset(c0.x);
@@ -39,8 +38,7 @@ static const uint kDCLFTreeSampler = 36;         // Mirrors offsetof(TreeInstanc
 static const uint kDCLFTreeAlphaRef = 40;        // Mirrors offsetof(TreeInstances::DrawRow, alphaRef)
 static const uint kDCLFTreeWind = 64;            // Mirrors offsetof(TreeInstances::DrawRow, wind)
 static const uint kDCLFTreeGroupInstances = 75;  // Mirrors TreeInstances::kMaxGroupInstances
-// One draw holds every tree type, so a wave's lanes read different meshes' buffers, and the index stays non-uniform even where
-// DEVICE_REF_ASSUME_UNIFORM makes other refs uniform.
+// One draw holds every tree type, so a wave's lanes read different meshes' buffers, even with DEVICE_REF_ASSUME_UNIFORM.
 ByteAddressBuffer DCLFTreeMeshBuffer(DeviceRef a_ref)
 {
 	return ResourceDescriptorHeap[NonUniformResourceIndex(a_ref.x)];
@@ -82,7 +80,6 @@ struct VS_OUTPUT
 #ifdef VSHADER
 #	if defined(TREE_WIND)
 #		include "TreeWind/TreeWind.hlsli"
-// The depth commit copied TreeWindCB into the draw row, so the Z-prepass and the colour pass use the same frame's.
 void DCLFTreeLoadWind()
 {
 	TreeWind::Wind = asfloat(DeviceLoad(uint4, DCLFTreeDrawAt(kDCLFTreeWind), 16));
@@ -92,7 +89,7 @@ void DCLFTreeLoadWind()
 	TreeWind::Gusts = asfloat(DeviceLoad(uint4, DCLFTreeDrawAt(kDCLFTreeWind + 64), 16));
 }
 #	endif
-// The engine's World is the shape's, a translation. Precise throughout, because the colour pass tests EQUAL against the Z-prepass's depth.
+// Precise throughout, because the colour pass tests EQUAL against the Z-prepass's depth.
 VS_OUTPUT main(uint a_vertex : SV_VertexID, uint a_instance : SV_InstanceID)
 {
 	VS_OUTPUT vsout = (VS_OUTPUT)0;

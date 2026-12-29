@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: MIT AND (LicenseRef-GPL-3.0-with-Modding-Exception WITH GPL-3.0-linking-source-exception)
 // Original code Copyright (c) 2022 Ilya Perapechka (MIT), modifications GPL-3.0 with Modding Exception (see EXCEPTIONS.md)
 
-// Drawcall Limit Fix's sky family. Exponential Height Fog's header adds t30 and t31, and its froxel volumes (t19, t22) are never read here:
-// UNREAD entries.
+// DCLF's sky family. Exponential Height Fog's froxel volumes (t19, t22) are never read here: UNREAD entries.
 #define ORG_SHARED_CONSTANTS
 #define ORG_HEADER_RESOURCES
 // The sun, moon and cloud bits belong to a draw, so each main sets the permutation block from the draw's latch.
@@ -20,9 +19,8 @@ struct SkyOrgGeometry
 	uint FirstIndex;
 };
 
-// DrawConstants in Features/Sky/Sky.h: the engine's PerGeometry, PParams, alpha test reference (PS b11) and extra descriptor, then the
-// geometry and heap indices. Textures.w is the self-shadowing input (t26): a cloud layer's occlusion in the main pass, or SKY_ORG_OCCLUSION
-// for the occlusion cubemap (t25). Matrices are rows, because Load<T> does not keep row_major.
+// DrawConstants in Features/Sky/Sky.h. Textures.w is the self-shadowing input (t26): a cloud layer's occlusion in the main pass, or
+// SKY_ORG_OCCLUSION for the occlusion cubemap (t25). Matrices are rows, because Load<T> does not keep row_major.
 struct SkyOrgDraw
 {
 	float4 WorldViewProjRows[4];
@@ -978,7 +976,7 @@ PS_OUTPUT main(PS_INPUT input)
 #	endif
 	psout.Color.w *= alphaTransmittance;
 #	if !defined(OCCLUSION)
-	// PreExposure::EncodeScene would read the Permutation buffer, which is not the draw's on ORG, and scale a face's sky like the main view's.
+	// PreExposure::EncodeScene would scale a face's sky like the main view's.
 	if (!Permutation::RenderToUI && !inReflection)
 		psout.Color.rgb = PreExposure::Encode(psout.Color.rgb);
 #	endif
