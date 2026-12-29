@@ -139,6 +139,14 @@ namespace Input::Thread
 			return RegisterRawInputDevices(&device, 1, sizeof(device)) != FALSE;
 		}
 
+		/** @brief Takes the whole counts out of a_carry and leaves the fraction. */
+		std::int32_t TakeWhole(double& a_carry)
+		{
+			const auto whole = static_cast<std::int32_t>(a_carry);
+			a_carry -= whole;
+			return whole;
+		}
+
 		void OnMouse(Worker& a_worker, const RAWMOUSE& a_mouse)
 		{
 			auto& sample = a_worker.sample;
@@ -152,10 +160,8 @@ namespace Input::Thread
 				if (a_worker.haveAbsolute) {
 					a_worker.carryX += x - a_worker.absoluteX;
 					a_worker.carryY += y - a_worker.absoluteY;
-					dx = static_cast<std::int32_t>(a_worker.carryX);
-					dy = static_cast<std::int32_t>(a_worker.carryY);
-					a_worker.carryX -= dx;
-					a_worker.carryY -= dy;
+					dx = TakeWhole(a_worker.carryX);
+					dy = TakeWhole(a_worker.carryY);
 				}
 				a_worker.absoluteX = x;
 				a_worker.absoluteY = y;
@@ -267,24 +273,20 @@ namespace Input::Thread
 			auto& state = Get();
 			auto* device = a_worker.device;
 			auto& sample = a_worker.sample;
-			if (!device || !sample.foreground) {
-				sample.buttons = 0;
+			sample.buttons = 0;
+			if (!device || !sample.foreground)
 				return;
-			}
 			auto** vtable = *static_cast<void***>(device);
 			using GetDeviceState = long (*)(void*, std::uint32_t, void*);
 			MouseState read;
 			CallDevice(device, kPoll);
 			// Fails while the device is not acquired: after a focus change, until the game's next poll.
-			if (reinterpret_cast<GetDeviceState>(vtable[kGetDeviceState])(device, sizeof(read), &read) < 0) {
-				sample.buttons = 0;
+			if (reinterpret_cast<GetDeviceState>(vtable[kGetDeviceState])(device, sizeof(read), &read) < 0)
 				return;
-			}
 			state.fallbackReads.fetch_add(1, std::memory_order_relaxed);
 			sample.x += read.x;
 			sample.y += read.y;
 			sample.wheel += read.z;
-			sample.buttons = 0;
 			for (std::size_t i = 0; i < 5; ++i)
 				if (read.buttons[i] & 0x80)
 					sample.buttons |= static_cast<std::uint8_t>(1u << i);
@@ -364,10 +366,8 @@ namespace Input::Thread
 				return;
 			if (facts.wanted) {
 				RECT rect{};
-				POINT topLeft{}, bottomRight{};
 				facts.wanted = GetClientRect(game, &rect);
-				topLeft = { rect.left, rect.top };
-				bottomRight = { rect.right, rect.bottom };
+				POINT topLeft{ rect.left, rect.top }, bottomRight{ rect.right, rect.bottom };
 				facts.wanted = facts.wanted && ClientToScreen(game, &topLeft) && ClientToScreen(game, &bottomRight);
 				facts.client = { topLeft.x, topLeft.y, bottomRight.x, bottomRight.y };
 				facts.wanted = facts.wanted && !IsRectEmpty(&facts.client);
@@ -385,9 +385,7 @@ namespace Input::Thread
 				held = {};
 				break;
 			case CursorClip::Action::Take:
-				if (!ClipCursor(&facts.client))
-					return;
-				if (!GetClipCursor(&facts.clip))
+				if (!ClipCursor(&facts.client) || !GetClipCursor(&facts.clip))
 					return;
 				// The gate drops the call when the focus has just left.
 				if (RECT inside{}; IntersectRect(&inside, &facts.clip, &facts.client) && EqualRect(&inside, &facts.clip)) {
@@ -446,11 +444,8 @@ namespace Input::Thread
 			if (rateX != 0.0 || rateY != 0.0) {
 				a_worker.injectCarryX += rateX * seconds;
 				a_worker.injectCarryY += rateY * seconds;
-				const auto ix = static_cast<std::int64_t>(a_worker.injectCarryX), iy = static_cast<std::int64_t>(a_worker.injectCarryY);
-				a_worker.injectCarryX -= static_cast<double>(ix);
-				a_worker.injectCarryY -= static_cast<double>(iy);
-				sample.x += ix;
-				sample.y += iy;
+				sample.x += TakeWhole(a_worker.injectCarryX);
+				sample.y += TakeWhole(a_worker.injectCarryY);
 			}
 
 			TakeDevice(a_worker);
@@ -539,6 +534,12 @@ namespace Input::Thread
 				Step(worker);
 			}
 		}
+
+		void Wake()
+		{
+			if (const auto wake = Get().wake)
+				SetEvent(wake);
+		}
 	}
 
 	void Start()
@@ -583,8 +584,7 @@ namespace Input::Thread
 		if (a_rawInput && std::exchange(state.acquired, false))
 			CallDevice(state.givenDevice, kUnacquire);
 		state.wantRaw.store(a_rawInput, std::memory_order_release);
-		if (state.wake)
-			SetEvent(state.wake);
+		Wake();
 	}
 
 	void ServeMouseDevice(void* a_device)
@@ -626,8 +626,7 @@ namespace Input::Thread
 		auto& state = Get();
 		state.injectX.fetch_add(a_x, std::memory_order_acq_rel);
 		state.injectY.fetch_add(a_y, std::memory_order_acq_rel);
-		if (state.wake)
-			SetEvent(state.wake);
+		Wake();
 	}
 
 	void SetInjectRate(double a_x, double a_y)
@@ -635,8 +634,7 @@ namespace Input::Thread
 		auto& state = Get();
 		state.rateX.store(a_x, std::memory_order_release);
 		state.rateY.store(a_y, std::memory_order_release);
-		if (state.wake)
-			SetEvent(state.wake);
+		Wake();
 	}
 
 	void SetTestStick(double a_x, double a_y)
@@ -645,8 +643,7 @@ namespace Input::Thread
 		state.testStickX.store(a_x, std::memory_order_relaxed);
 		state.testStickY.store(a_y, std::memory_order_relaxed);
 		state.testPad.store(true, std::memory_order_release);
-		if (state.wake)
-			SetEvent(state.wake);
+		Wake();
 	}
 
 	Stats GetStats()
