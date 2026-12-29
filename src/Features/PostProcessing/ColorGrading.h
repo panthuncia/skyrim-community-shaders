@@ -296,8 +296,7 @@ struct ColorGrading : public PostProcessFeature
 	std::array<float, CurveSamples> curveR = {};
 	std::array<float, CurveSamples> curveG = {};
 	std::array<float, CurveSamples> curveB = {};
-	bool curveReadbackRequested = false;
-	int64_t curveReadbackRequestFrame = -1;
+	int64_t curvePreviewFrame = -2;  // the last frame the menu drew the open preview
 	std::unordered_map<std::string, CachedLutTexture> lutCache;
 	// Shared by every instance: the graph's copies are kept by version, and PostProcessing::SetupResources makes new instances.
 	static inline uint64_t nextLutResourceVersion = 1;

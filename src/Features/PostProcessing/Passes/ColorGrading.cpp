@@ -133,14 +133,10 @@ namespace PostChain
 				else if (!sameLuts)
 					DropExternalLuts(data);
 				a_commit.Write(constants, data);
-				// The curve preview: every run draws the ramp and copies it back, and the menu takes it while the preview is open.
-				curve->Commit(a_commit, curveStamp);
-				const bool previewOpen = grading.curveReadbackRequested &&
-				                         grading.curveReadbackRequestFrame >= static_cast<std::int64_t>(globals::state->frameCount) - 1;
-				if (previewOpen)
+				if (curve) {
+					curve->Commit(a_commit, curveStamp);
 					TakeCurve(grading, curve->Take(0));
-				else
-					grading.curveReadbackRequested = false;
+				}
 				pending = false;
 				// A new LUT version holds only its birth until a bake of it was submitted.
 				const auto& adopted = RenderGraph::Frame::Revision::Adopted();
@@ -158,7 +154,8 @@ namespace PostChain
 
 			void Executed() override
 			{
-				curve->Executed();
+				if (curve)
+					curve->Executed();
 				if (!pending)
 					return;
 				lutKey = pendingKey;
@@ -171,7 +168,7 @@ namespace PostChain
 			const RenderGraph::Frame::DeclaredTexture3D& lut;  // the effect's, for the session
 			LatchRegion<ColorGrading::ColorCB> constants;
 			GateEntry bakeGate;
-			std::shared_ptr<RunReadback> curve;  // the effect's, kept across builds
+			std::shared_ptr<RunReadback> curve;  // the effect's, null in a build without the curve preview
 			LatchRegion<org::RunReadback::Stamp> curveStamp;
 			ExternalTwins external;                         // held while the build runs
 			ExternalVersions externalVersions;              // what external binds, 0 for an empty slot
@@ -205,6 +202,8 @@ namespace PostChain
 				auto& grading = static_cast<ColorGrading&>(a_feature);
 				UpdateExternalLuts(grading);
 				std::ranges::copy(boundVersions, std::back_inserter(a_observed));
+				// The curve preview's passes exist only while the menu shows it.
+				a_observed.push_back(grading.curvePreviewFrame >= static_cast<std::int64_t>(globals::state->frameCount) - 1 ? 1u : 0u);
 				// Last, as LoadPrograms reads it.
 				a_observed.push_back(grading.TonemapId());
 				return nullptr;
@@ -221,14 +220,7 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
-				if (!curve)
-					curve = RunReadback::Create("PostProcessing::ColorGrading::CurveReadback", { kCurvePartBytes });
-				if (!ramp)
-					ramp = MakeCurveRamp();
-				const auto curveStamp = curve->BuildStamp(a_builder);
 				a_builder.Register(*lut);
-				a_builder.Register(*ramp);
-
 				for (const auto& twin : bound) {
 					if (twin)
 						a_builder.Register(*twin);
@@ -262,7 +254,19 @@ namespace PostChain
 						.target = image });
 					a_builder.SetCurrent(image);
 				}
+				const auto makeRun = [&](std::shared_ptr<RunReadback> a_curve, LatchRegion<org::RunReadback::Stamp> a_stamp) {
+					return std::make_shared<ColorGradingRun>(lut, constants, bakeGate, std::move(a_curve), a_stamp, bound, boundVersions,
+						static_cast<std::uint32_t>(a_inputs.observed.back()));
+				};
+				if (!a_inputs.observed[a_inputs.observed.size() - 2])
+					return makeRun(nullptr, {});
 				// The curve preview: the same program and constants over the ramp, into one row, then read back.
+				if (!curve)
+					curve = RunReadback::Create("PostProcessing::ColorGrading::CurveReadback", { kCurvePartBytes });
+				if (!ramp)
+					ramp = MakeCurveRamp();
+				const auto curveStamp = curve->BuildStamp(a_builder);
+				a_builder.Register(*ramp);
 				constexpr auto samples = static_cast<UINT>(ColorGrading::CurveSamples);
 				const auto curveImage = a_builder.CreateImage("PostProcessing::ColorGrading::Curve", kFormat, D3D11_BIND_RENDER_TARGET, samples, 1);
 				a_builder.Draw({ .name = "curve",
@@ -270,8 +274,7 @@ namespace PostChain
 					.bindings = bindings(Bind::Srv(*ramp), Bind::Srv(*lut), Bind::Unused()),
 					.target = curveImage });
 				curve->AddTexture(a_builder, "curve-readback", 0, curveImage.graph.Plain(), samples, 1);
-				return std::make_shared<ColorGradingRun>(lut, constants, bakeGate, curve, curveStamp, bound, boundVersions,
-					static_cast<std::uint32_t>(a_inputs.observed.back()));
+				return makeRun(curve, curveStamp);
 			}
 
 		private:
