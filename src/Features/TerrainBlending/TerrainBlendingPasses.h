@@ -39,24 +39,10 @@ public:
 	static constexpr std::string_view kMaskId = "TerrainBlending::Mask";
 	static constexpr std::string_view kTerrainDepthId = "TerrainBlending::TerrainDepth";
 
-	/** @brief Call at SetupResources, after MakeTerrainDepth. A failure is fatal. */
-	void Setup();
-	/**
-	* @brief Call before Setup, with the main depth's description. The texture lives as long as the game, and its size follows the main
-	* depth's. A failure is fatal.
-	*/
-	void MakeTerrainDepth(const D3D11_TEXTURE2D_DESC& a_desc);
-	/** @brief The terrain depth's slot. Empty before MakeTerrainDepth. */
+	/** @brief Call at SetupResources, with the main depth's description. A failure is fatal. */
+	void Setup(const D3D11_TEXTURE2D_DESC& a_mainDepth);
+	/** @brief The terrain depth's slot. Empty before Setup. */
 	FrameAnchors::Texture TerrainDepthGraph() const;
-
-	/**
-	* @brief At every depth pass, while the depth table holds the engine's own views. Once the main and the terrain depth both
-	* exist, the next revision registers the blend's client for them.
-	*/
-	void Observe();
-
-	/** @brief At setup's build point (Frame::Revision::OnSetupBuildPoint): Observe, when both depths exist, so the setup build holds the blend. */
-	void ObserveAtSetup();
 
 	/**
 	* @brief Every depth pass: whether objects fade into the ground through the terrain pages, which leaves the depth blend idle.
