@@ -906,8 +906,7 @@ namespace SceneRenderer::Scene
 		for (const std::uint32_t head : heads)
 			if (const auto it = headObjects.find(head); it != headObjects.end())
 				a_out.insert(a_out.end(), it->second.begin(), it->second.end());
-		std::sort(a_out.begin(), a_out.end());
-		a_out.erase(std::unique(a_out.begin(), a_out.end()), a_out.end());
+		SortUnique(a_out);
 	}
 
 	void Coordinator::BuildFullOrder()
@@ -1743,8 +1742,7 @@ namespace SceneRenderer::Scene
 			ApplyNodeEvent(node.get());
 		HandBack(nodeChanged);
 		count(delta.node);
-		std::sort(dirtyRoots.begin(), dirtyRoots.end());
-		dirtyRoots.erase(std::unique(dirtyRoots.begin(), dirtyRoots.end()), dirtyRoots.end());
+		SortUnique(dirtyRoots);
 		for (const auto* root : dirtyRoots)
 			ScheduleRoot(root, false);
 		dirtyRoots.clear();
@@ -1765,8 +1763,7 @@ namespace SceneRenderer::Scene
 					it->second.objectStamp == objectStamp)
 					members.push_back(o);
 			}
-			std::sort(members.begin(), members.end());
-			members.erase(std::unique(members.begin(), members.end()), members.end());
+			SortUnique(members);
 		}
 	}
 
@@ -1811,8 +1808,7 @@ namespace SceneRenderer::Scene
 		staleGeometrySlots.assign(freedGeometry.begin(), freedGeometry.end());
 		freedGeometry.clear();
 		if (!staleGeometrySlots.empty()) {
-			std::sort(staleGeometrySlots.begin(), staleGeometrySlots.end());
-			staleGeometrySlots.erase(std::unique(staleGeometrySlots.begin(), staleGeometrySlots.end()), staleGeometrySlots.end());
+			SortUnique(staleGeometrySlots);
 			auto& d = placementDeltaStats;
 			++d.scans;
 			d.staleSlots += staleGeometrySlots.size();
@@ -1873,8 +1869,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::ScheduleRefreshedGeometry(PartTimer& a_timer)
 	{
-		std::sort(refreshedGeometry.begin(), refreshedGeometry.end());
-		refreshedGeometry.erase(std::unique(refreshedGeometry.begin(), refreshedGeometry.end()), refreshedGeometry.end());
+		SortUnique(refreshedGeometry);
 		const std::size_t third = order.size();
 		const auto refreshedObject = [&](std::uint32_t s) {
 			if (s >= tables.objects.size())

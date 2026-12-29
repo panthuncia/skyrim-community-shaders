@@ -261,8 +261,7 @@ namespace SceneRenderer::Scene
 			residentMaintenanceDirty = false;
 		} else {
 			// Take all old keys out first, since a fade root can be freed and listed again for another node within the frame.
-			std::sort(residentsTouched.begin(), residentsTouched.end());
-			residentsTouched.erase(std::unique(residentsTouched.begin(), residentsTouched.end()), residentsTouched.end());
+			SortUnique(residentsTouched);
 			for (const std::uint32_t slot : residentsTouched)
 				if (slot < counted.size()) {
 					settleCompanion(slot, counted[slot]);

@@ -34,8 +34,7 @@ namespace SceneRenderer::Scene
 				for (const auto* geometry : released)
 					if (const auto* root = a_rootOf(geometry); root && a_table.index.contains(root))
 						roots.push_back(root);
-				std::sort(roots.begin(), roots.end());
-				roots.erase(std::unique(roots.begin(), roots.end()), roots.end());
+				SortUnique(roots);
 				a_table.rowsTakenBack += roots.size();
 				for (const auto* root : roots)
 					a_write(root);
@@ -131,8 +130,7 @@ namespace SceneRenderer::Scene
 				entriesDirty.push_back(static_cast<const RE::NiAVObject*>(root));  // lifetime-ok: a key
 		}
 		if (!entriesDirty.empty()) {
-			std::sort(entriesDirty.begin(), entriesDirty.end());
-			entriesDirty.erase(std::unique(entriesDirty.begin(), entriesDirty.end()), entriesDirty.end());
+			SortUnique(entriesDirty);
 			const bool switchNodes = Extensions::ParentAdmits(Api::EngineParent::Switch, Api::ParentLeaves::SelectedLeaves);
 			std::vector<std::pair<bool, std::uint64_t>> verdicts;
 			DirtyVerdicts(entriesDirty.size(), verdicts, [this] { return ShardScope(*this, true); }, [&](std::size_t a_index) {

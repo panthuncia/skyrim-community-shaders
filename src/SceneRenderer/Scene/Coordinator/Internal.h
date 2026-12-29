@@ -52,6 +52,13 @@ namespace SceneRenderer
 		// The property records hold this view too.
 		constexpr std::size_t kDiffuseTextureField = offsetof(RE::BSLightingShaderMaterialBase, diffuseTexture);
 
+		template <class T>
+		void SortUnique(std::vector<T>& a_values)
+		{
+			std::sort(a_values.begin(), a_values.end());
+			a_values.erase(std::unique(a_values.begin(), a_values.end()), a_values.end());
+		}
+
 		inline ObjectRecord FreeObjectRecord()
 		{
 			ObjectRecord record{};
