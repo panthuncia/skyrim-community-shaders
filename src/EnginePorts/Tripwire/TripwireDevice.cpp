@@ -34,19 +34,6 @@ namespace RenderGraph::Engine::Tripwire
 		Detail::Zero(a_out);
 	}
 
-	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateTexture2D(const D3D11_TEXTURE2D_DESC* a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture2D** a_out)
-	{
-		const void* const caller = Detail::ThroughPatches(_ReturnAddress());
-		if (NativeOf(core))
-			if (auto* const side = ForeignDraws::NativeDevice(caller))
-				return ForeignDraws::Adopted(side->CreateTexture2D(a_desc, a_data, a_out), a_out);
-		if (const auto* native = NativeOf(core); native && a_desc && a_out)
-			return native->createTexture2D(*a_desc, a_data, a_out);
-		core.Record(static_cast<std::uint16_t>(Slot::CreateTexture2D), "CreateTexture2D", const_cast<void*>(caller), false, {});
-		Detail::Zero(a_out);
-		return Detail::Failure<HRESULT>();
-	}
-
 	namespace
 	{
 		struct ViewSource
@@ -161,8 +148,9 @@ namespace RenderGraph::Engine::Tripwire
 		}
 
 		/** @brief E_INVALIDARG for a null description of a resource without a default here. */
-		template <class ViewDesc, class View, class Make>
-		HRESULT MakeNativeView(ID3D11Resource* a_resource, const ViewDesc* a_desc, View** a_out, const char* a_kind, Make&& a_make)
+		template <class ViewDesc, class View>
+		HRESULT MakeNativeView(ID3D11Resource* a_resource, const ViewDesc* a_desc, View** a_out, const char* a_kind,
+			winrt::com_ptr<View> (*a_make)(ID3D11Resource*, const ViewDesc&, Options, View*))
 		{
 			if (!a_out || !a_resource)
 				return E_INVALIDARG;
@@ -172,7 +160,7 @@ namespace RenderGraph::Engine::Tripwire
 				desc = *a_desc;
 			else if (!DefaultViewDesc(a_resource, desc))
 				return E_INVALIDARG;
-			*a_out = a_make(a_resource, desc, NativeViewOptions(a_kind, a_resource)).detach();
+			*a_out = a_make(a_resource, desc, NativeViewOptions(a_kind, a_resource), nullptr).detach();
 			return S_OK;
 		}
 
@@ -250,14 +238,12 @@ namespace RenderGraph::Engine::Tripwire
 	}
 
 // Another plugin's creates go to the side device, with handle arguments unwrapped. The engine's resources unwrap to null there.
-#define TW_FOREIGN_DEVICE(Call)                                        \
-	if (twNative)                                                      \
-		if (auto* const twSide = ForeignDraws::NativeDevice(twCaller)) \
+#define TW_FOREIGN_DEVICE(Call)                                    \
+	if (auto* const twSide = ForeignDraws::NativeDevice(twCaller)) \
 	return twSide->Call
 // For a method that makes an object.
-#define TW_FOREIGN_CREATE(Call)                                        \
-	if (twNative)                                                      \
-		if (auto* const twSide = ForeignDraws::NativeDevice(twCaller)) \
+#define TW_FOREIGN_CREATE(Call)                                    \
+	if (auto* const twSide = ForeignDraws::NativeDevice(twCaller)) \
 	return ForeignDraws::Adopted(twSide->Call, a_out)
 
 	HRESULT STDMETHODCALLTYPE DeviceHandle::QueryInterface(REFIID a_riid, void** a_out)
@@ -272,44 +258,30 @@ namespace RenderGraph::Engine::Tripwire
 		return Detail::QueryInterface(core, static_cast<ID3D11Device*>(this), kIids, a_riid, a_out, _ReturnAddress());
 	}
 
-	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateBuffer(const D3D11_BUFFER_DESC* a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Buffer** a_out)
-	{
-		TW_SITE(CreateBuffer);
-		TW_FOREIGN_CREATE(CreateBuffer(a_desc, a_data, a_out));
-		if (twNative && a_desc && a_out)
-			return twNative->createBuffer(*a_desc, a_data, a_out);
-		return Detail::Fail(core, twSite, a_out);
+#define TW_CREATE_RESOURCE(Resource, Desc)                                                                                                       \
+	HRESULT STDMETHODCALLTYPE DeviceHandle::Create##Resource(const Desc* a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11##Resource** a_out) \
+	{                                                                                                                                            \
+		TW_SITE(Create##Resource);                                                                                                               \
+		TW_FOREIGN_CREATE(Create##Resource(a_desc, a_data, a_out));                                                                              \
+		if (twNative && a_desc && a_out)                                                                                                         \
+			return twNative->create##Resource(*a_desc, a_data, a_out);                                                                           \
+		return Detail::Fail(core, twSite, a_out);                                                                                                \
 	}
 
-	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateTexture1D(const D3D11_TEXTURE1D_DESC* a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture1D** a_out)
-	{
-		TW_SITE(CreateTexture1D);
-		TW_FOREIGN_CREATE(CreateTexture1D(a_desc, a_data, a_out));
-		if (twNative && a_desc && a_out)
-			return twNative->createTexture1D(*a_desc, a_data, a_out);
-		return Detail::Fail(core, twSite, a_out);
-	}
-
-	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateTexture3D(const D3D11_TEXTURE3D_DESC* a_desc, const D3D11_SUBRESOURCE_DATA* a_data, ID3D11Texture3D** a_out)
-	{
-		TW_SITE(CreateTexture3D);
-		TW_FOREIGN_CREATE(CreateTexture3D(a_desc, a_data, a_out));
-		if (twNative && a_desc && a_out)
-			return twNative->createTexture3D(*a_desc, a_data, a_out);
-		return Detail::Fail(core, twSite, a_out);
-	}
+	TW_CREATE_RESOURCE(Buffer, D3D11_BUFFER_DESC)
+	TW_CREATE_RESOURCE(Texture1D, D3D11_TEXTURE1D_DESC)
+	TW_CREATE_RESOURCE(Texture2D, D3D11_TEXTURE2D_DESC)
+	TW_CREATE_RESOURCE(Texture3D, D3D11_TEXTURE3D_DESC)
 
 	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateShaderResourceView(ID3D11Resource* a_resource, const D3D11_SHADER_RESOURCE_VIEW_DESC* a_desc,
 		ID3D11ShaderResourceView** a_out)
 	{
 		TW_SITE(CreateShaderResourceView);
 		// It reads an engine texture through its mirror (ForeignDraws/EngineMirrors.h).
-		if (twNative && ForeignDraws::NativeDevice(twCaller))
+		if (ForeignDraws::NativeDevice(twCaller))
 			return ForeignDraws::Adopted(ForeignDraws::CreateSideShaderResourceView(a_resource, a_desc, a_out), a_out);
 		if (twNative && IsHandle(a_resource))
-			return MakeNativeView(a_resource, a_desc, a_out, "SRV", [](ID3D11Resource* r, const D3D11_SHADER_RESOURCE_VIEW_DESC& d, Options&& o) {
-				return ::RenderGraph::Engine::Tripwire::CreateShaderResourceView(r, d, std::move(o));
-			});
+			return MakeNativeView(a_resource, a_desc, a_out, "SRV", &::RenderGraph::Engine::Tripwire::CreateShaderResourceView);
 		return Detail::Fail(core, twSite, a_out);
 	}
 
@@ -320,9 +292,7 @@ namespace RenderGraph::Engine::Tripwire
 		NoteEngineView(twCaller, "CreateUnorderedAccessView", a_resource);
 		TW_FOREIGN_CREATE(CreateUnorderedAccessView(ForeignDraws::Plain(a_resource), a_desc, a_out));
 		if (twNative && IsHandle(a_resource))
-			return MakeNativeView(a_resource, a_desc, a_out, "UAV", [](ID3D11Resource* r, const D3D11_UNORDERED_ACCESS_VIEW_DESC& d, Options&& o) {
-				return ::RenderGraph::Engine::Tripwire::CreateUnorderedAccessView(r, d, std::move(o));
-			});
+			return MakeNativeView(a_resource, a_desc, a_out, "UAV", &::RenderGraph::Engine::Tripwire::CreateUnorderedAccessView);
 		return Detail::Fail(core, twSite, a_out);
 	}
 
@@ -333,9 +303,7 @@ namespace RenderGraph::Engine::Tripwire
 		NoteEngineView(twCaller, "CreateRenderTargetView", a_resource);
 		TW_FOREIGN_CREATE(CreateRenderTargetView(ForeignDraws::Plain(a_resource), a_desc, a_out));
 		if (twNative && IsHandle(a_resource))
-			return MakeNativeView(a_resource, a_desc, a_out, "RTV", [](ID3D11Resource* r, const D3D11_RENDER_TARGET_VIEW_DESC& d, Options&& o) {
-				return ::RenderGraph::Engine::Tripwire::CreateRenderTargetView(r, d, std::move(o));
-			});
+			return MakeNativeView(a_resource, a_desc, a_out, "RTV", &::RenderGraph::Engine::Tripwire::CreateRenderTargetView);
 		return Detail::Fail(core, twSite, a_out);
 	}
 
@@ -343,12 +311,10 @@ namespace RenderGraph::Engine::Tripwire
 		ID3D11DepthStencilView** a_out)
 	{
 		TW_SITE(CreateDepthStencilView);
-		if (twNative && ForeignDraws::NativeDevice(twCaller))
+		if (ForeignDraws::NativeDevice(twCaller))
 			return ForeignDraws::Adopted(ForeignDraws::CreateSideDepthStencilView(a_resource, a_desc, a_out), a_out);
 		if (twNative && IsHandle(a_resource))
-			return MakeNativeView(a_resource, a_desc, a_out, "DSV", [](ID3D11Resource* r, const D3D11_DEPTH_STENCIL_VIEW_DESC& d, Options&& o) {
-				return ::RenderGraph::Engine::Tripwire::CreateDepthStencilView(r, d, std::move(o));
-			});
+			return MakeNativeView(a_resource, a_desc, a_out, "DSV", &::RenderGraph::Engine::Tripwire::CreateDepthStencilView);
 		return Detail::Fail(core, twSite, a_out);
 	}
 
@@ -365,38 +331,21 @@ namespace RenderGraph::Engine::Tripwire
 		return Detail::Fail(core, twSite, a_out);
 	}
 
-	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateVertexShader(const void* a_bytecode, SIZE_T a_length, ID3D11ClassLinkage*, ID3D11VertexShader** a_out)
-	{
-		TW_SITE(CreateVertexShader);
-		TW_FOREIGN_CREATE(CreateVertexShader(a_bytecode, a_length, nullptr, a_out));
-		if (twNative && a_out && a_bytecode) {
-			*a_out = ::RenderGraph::Engine::Tripwire::CreateVertexShader(NativeOptions("VertexShader")).detach();
-			return S_OK;
-		}
-		return Detail::Fail(core, twSite, a_out);
+#define TW_CREATE_SHADER(Shader)                                                                                                                 \
+	HRESULT STDMETHODCALLTYPE DeviceHandle::Create##Shader(const void* a_bytecode, SIZE_T a_length, ID3D11ClassLinkage*, ID3D11##Shader** a_out) \
+	{                                                                                                                                            \
+		TW_SITE(Create##Shader);                                                                                                                 \
+		TW_FOREIGN_CREATE(Create##Shader(a_bytecode, a_length, nullptr, a_out));                                                                 \
+		if (twNative && a_out && a_bytecode) {                                                                                                   \
+			*a_out = ::RenderGraph::Engine::Tripwire::Create##Shader(NativeOptions(#Shader)).detach();                                           \
+			return S_OK;                                                                                                                         \
+		}                                                                                                                                        \
+		return Detail::Fail(core, twSite, a_out);                                                                                                \
 	}
 
-	HRESULT STDMETHODCALLTYPE DeviceHandle::CreatePixelShader(const void* a_bytecode, SIZE_T a_length, ID3D11ClassLinkage*, ID3D11PixelShader** a_out)
-	{
-		TW_SITE(CreatePixelShader);
-		TW_FOREIGN_CREATE(CreatePixelShader(a_bytecode, a_length, nullptr, a_out));
-		if (twNative && a_out && a_bytecode) {
-			*a_out = ::RenderGraph::Engine::Tripwire::CreatePixelShader(NativeOptions("PixelShader")).detach();
-			return S_OK;
-		}
-		return Detail::Fail(core, twSite, a_out);
-	}
-
-	HRESULT STDMETHODCALLTYPE DeviceHandle::CreateComputeShader(const void* a_bytecode, SIZE_T a_length, ID3D11ClassLinkage*, ID3D11ComputeShader** a_out)
-	{
-		TW_SITE(CreateComputeShader);
-		TW_FOREIGN_CREATE(CreateComputeShader(a_bytecode, a_length, nullptr, a_out));
-		if (twNative && a_out && a_bytecode) {
-			*a_out = ::RenderGraph::Engine::Tripwire::CreateComputeShader(NativeOptions("ComputeShader")).detach();
-			return S_OK;
-		}
-		return Detail::Fail(core, twSite, a_out);
-	}
+	TW_CREATE_SHADER(VertexShader)
+	TW_CREATE_SHADER(PixelShader)
+	TW_CREATE_SHADER(ComputeShader)
 
 	namespace
 	{
