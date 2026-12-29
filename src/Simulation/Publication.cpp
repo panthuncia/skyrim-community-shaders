@@ -3,11 +3,11 @@
 
 #include "Diagnostics/Capture/Helpers.h"
 #include "Testing/Testing.h"
+#include "Utils/AtomicStats.h"
 
 #include <ORGModuleServices/Async/PublishedValue.h>
 
 #include <atomic>
-#include <chrono>
 
 namespace Simulation::Publication
 {
@@ -80,27 +80,25 @@ namespace Simulation::Publication
 
 	void Seal(float a_game, float a_real)
 	{
-		const auto start = std::chrono::steady_clock::now();
+		const auto start = Util::SteadyNowNs();
 		g_laneTime += a_real;
 		g_laneSeconds = a_game;
-		g_sealAt = std::chrono::duration_cast<std::chrono::nanoseconds>(start.time_since_epoch()).count();
+		g_sealAt = static_cast<std::int64_t>(start);
 		for (std::size_t f = 0; f < kFamilies; ++f)
 			if (g_hooks[f].beforeSeal)
 				g_hooks[f].beforeSeal();
 		g_sealed.fetch_add(1, std::memory_order_release);
 		Store(Make(true));
 		g_seals.fetch_add(1, std::memory_order_relaxed);
-		const auto ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
-		g_sealNs.fetch_add(ns, std::memory_order_relaxed);
+		g_sealNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
 	}
 
 	std::shared_ptr<const Step> Take()
 	{
-		const auto start = std::chrono::steady_clock::now();
+		const auto start = Util::SteadyNowNs();
 		g_takes.fetch_add(1, std::memory_order_relaxed);
 		Store(Make(false));
-		g_takeNs.fetch_add(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
-			std::memory_order_relaxed);
+		g_takeNs.fetch_add(Util::SteadyNowNs() - start, std::memory_order_relaxed);
 		return g_current;
 	}
 
