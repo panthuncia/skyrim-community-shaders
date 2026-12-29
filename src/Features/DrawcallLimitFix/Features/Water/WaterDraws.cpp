@@ -131,13 +131,13 @@ namespace DCLF::Features::Water::WaterDraws
 
 			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !a_frame.client || (!a_frame.client->claimedRuns.Holds(a_recording.Run()) && a_frame.client->draws.Skips(a_recording.Run()));
+				return !a_frame.client->claimedRuns.Holds(a_recording.Run()) && a_frame.client->draws.Skips(a_recording.Run());
 			}
 
 			/** @brief Waits for the claimed water's culls, so a worker never waits on the pool work that makes them. */
 			static void WhenRecordable(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording, std::function<void()> a_ready)
 			{
-				const auto claimed = a_frame.client ? a_frame.client->claimedRuns.Find(a_recording.Run()) : nullptr;
+				const auto claimed = a_frame.client->claimedRuns.Find(a_recording.Run());
 				if (claimed && claimed->water.cpuRun)
 					Direct::WhenWaterRunRecordable(*claimed->water.cpuRun, std::move(a_ready));
 				else
@@ -146,8 +146,6 @@ namespace DCLF::Features::Water::WaterDraws
 
 			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
-				if (!a_frame.client)
-					return;
 				// Taken, because it is drawn once and a CPU-driven frame's slot may retire after this run's submission.
 				const auto claimed = a_frame.client->claimedRuns.Take(a_recording.Run());
 				const org::RunRef latchRun = a_recording.Run();
@@ -165,8 +163,6 @@ namespace DCLF::Features::Water::WaterDraws
 					if (claimed && i == claimed->at)
 						RecordClaimed(a_bindings, *a_frame.client, *claimed, a_recording);
 					const auto& draw = run.draws[i];
-					if (!draw.program)
-						continue;
 					const auto& program = *static_cast<const RasterProgram*>(draw.program.get());
 					const std::uint32_t offset = i * kDrawStride;
 					WaterBlock block{};
@@ -319,10 +315,7 @@ namespace DCLF::Features::Water::WaterDraws
 				.atExecution = true });
 			a_desc.commit = [client = a_client](const FrameAnchors::Point&) {
 				const auto run = client->Current();
-				auto* host = RenderGraphRuntime::Get().Host();
-				if (!host)
-					return;
-				const org::RunRef latchRun = org::host::CurrentRun(*host);
+				const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
 				// A frame's surface batches share a stage run, so a later one's draws follow the earlier ones.
 				const auto frame = ::RenderGraph::Frame::Driver::Current().frame;
 				auto drawn = run;

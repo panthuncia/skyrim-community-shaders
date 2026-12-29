@@ -191,8 +191,6 @@ namespace DCLF::Features::Sky::SkyDraws
 			static constexpr bool kRecordKeyedBySkip = true;
 			static std::uint64_t RecordKeyAtExecution(const Bindings& a_bindings, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				if (!a_frame.client)
-					return 0;
 				if (a_frame.part == Part::Sun && !a_frame.client->queries->Resolves(a_recording.Run(), a_bindings.queryReadbacks)) {
 					static std::atomic<std::uint64_t> unique{ 0 };
 					return ~0ull - unique.fetch_add(1, std::memory_order_relaxed);
@@ -209,13 +207,11 @@ namespace DCLF::Features::Sky::SkyDraws
 
 			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !a_frame.client || a_frame.client->draws[a_frame.instance].Skips(a_recording.Run());
+				return a_frame.client->draws[a_frame.instance].Skips(a_recording.Run());
 			}
 
 			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
-				if (!a_frame.client)
-					return;
 				const org::RunRef latchRun = a_recording.Run();
 				const auto committed = a_frame.client->draws[a_frame.instance].Find(latchRun);
 				if (!committed)
@@ -488,10 +484,7 @@ namespace DCLF::Features::Sky::SkyDraws
 			}
 			a_desc.commit = [client = a_client](const FrameAnchors::Point&) {
 				const auto run = client->Current();
-				auto* host = RenderGraphRuntime::Get().Host();
-				if (!host)
-					return;
-				const org::RunRef latchRun = org::host::CurrentRun(*host);
+				const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
 				// The k-th face the pre-depth stage's run draws this frame.
 				const std::uint32_t instance = (std::min)(FrameAnchors::TapInstance(), client->instances - 1);
 				const auto storage = client->draws[instance].Store(client->id, latchRun, run, run ? run->latchBytes : 0);

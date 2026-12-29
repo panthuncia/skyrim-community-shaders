@@ -107,13 +107,11 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 
 			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
-				return !a_frame.client || a_frame.client->draws.Skips(a_recording.Run());
+				return a_frame.client->draws.Skips(a_recording.Run());
 			}
 
 			static void Record(const Bindings& a_bindings, const Frame& a_frame, org::PassRecordContext& a_recording)
 			{
-				if (!a_frame.client)
-					return;
 				const org::RunRef latchRun = a_recording.Run();
 				const auto committed = a_frame.client->draws.Find(latchRun);
 				if (!committed)
@@ -124,8 +122,6 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 				const auto& headers = run.headerIndices;
 				for (std::uint32_t i = 0; i < run.draws.size(); ++i) {
 					const auto& draw = run.draws[i];
-					if (!draw.program)
-						continue;
 					const auto& program = *static_cast<const RasterProgram*>(draw.program.get());
 					const std::uint32_t offset = i * kDrawStride;
 					ParticleBlock block{};
@@ -204,12 +200,8 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 				},
 				.atExecution = true });
 			a_desc.commit = [client = a_client](const FrameAnchors::Point&) {
-				const auto run = client->Current();
-				auto* host = RenderGraphRuntime::Get().Host();
-				if (!host)
-					return;
-				const org::RunRef latchRun = org::host::CurrentRun(*host);
-				client->draws.Commit(client->id, latchRun, run, [](const Draw& a_draw) -> const DrawLatch& { return a_draw.latch; });
+				const org::RunRef latchRun = org::host::CurrentRun(*RenderGraphRuntime::Get().Host());
+				client->draws.Commit(client->id, latchRun, client->Current(), [](const Draw& a_draw) -> const DrawLatch& { return a_draw.latch; });
 			};
 			a_desc.repeats = true;
 			a_desc.segmentOnly = true;
