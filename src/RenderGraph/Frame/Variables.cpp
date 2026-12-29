@@ -71,39 +71,14 @@ namespace RenderGraph::Frame::Vars
 			std::function<void(const void* a_before, const void* a_now)> listener;
 		};
 
-		template <std::size_t... I>
-		constexpr std::array<bool, kTableSize> RowSizes(std::index_sequence<I...>)
-		{
-			return { std::get<I>(kTable).sizes... };
-		}
-		constexpr auto kRowSizes = RowSizes(std::make_index_sequence<kTableSize>{});
+		constexpr auto kRowSizes = std::apply([](const auto&... a_rows) { return std::array{ a_rows.sizes... }; }, kTable);
 
-		/** @brief The rows derived from the display size and the upscaler options. */
-		struct DerivedRows
+		/** @brief EngineTargetShapes' value. */
+		::RenderGraph::Engine::Targets::ShapeTable ShapesFor(const ::RenderGraph::Engine::Targets::ShapeTable& a_recorded, const Extent2D& a_display,
+			const UpscalerOptions& a_options)
 		{
-			Upscaler method = Upscaler::None;
-			Extent2D render{};
-		};
-
-		DerivedRows DeriveRows(const Extent2D& a_display, const UpscalerOptions& a_options)
-		{
-			DerivedRows rows;
-			rows.method = a_options.method;
-			rows.render = RenderSizeFor(a_display, a_options);
-			return rows;
-		}
-
-		template <std::size_t... I>
-		constexpr std::array<bool, kTableSize> RowDerived(std::index_sequence<I...>)
-		{
-			return { std::get<I>(kTable).derived... };
-		}
-		constexpr auto kRowDerived = RowDerived(std::make_index_sequence<kTableSize>{});
-
-		template <class T>
-		T DerivedValue(const VariableSnapshot& a_values, Var<T> a_variable)
-		{
-			return a_values.Get(Variable<T>{ a_variable.index });
+			const auto render = RenderSizeFor(a_display, a_options);
+			return ::RenderGraph::Engine::Targets::WorldShapes(a_recorded, { a_display.width, a_display.height }, { render.width, render.height });
 		}
 
 		/** @brief Notes a derived size's change, as Set does for a written one. */
@@ -145,30 +120,23 @@ namespace RenderGraph::Frame::Vars
 			std::uint32_t DeclareDerived(std::uint32_t a_index)
 			{
 				const auto display = DisplaySize().index, options = UpscalerOptionsVar().index;
-				const auto rows = [](const VariableSnapshot& a_values) {
-					return DeriveRows(DerivedValue(a_values, DisplaySize()), DerivedValue(a_values, UpscalerOptionsVar()));
-				};
 				if (a_index == UpscaleMethod().index)
-					return set.Derive<Upscaler>(std::string(UpscaleMethod().name), { options }, [rows](const VariableSnapshot& a_values) {
-								  return rows(a_values).method;
+					return set.Derive<Upscaler>(std::string(UpscaleMethod().name), { options }, [](const VariableSnapshot& a_values) {
+								  return Lane::ValueIn(a_values, UpscalerOptionsVar()).method;
 							  })
 					    .index;
 				if (a_index == RenderSize().index)
-					return set.Derive<Extent2D>(std::string(RenderSize().name), { display, options }, [rows](const VariableSnapshot& a_values) {
-								  return NoteDerived(RenderSize(), rows(a_values).render);
+					return set.Derive<Extent2D>(std::string(RenderSize().name), { display, options }, [](const VariableSnapshot& a_values) {
+								  return NoteDerived(RenderSize(), RenderSizeFor(Lane::ValueIn(a_values, DisplaySize()), Lane::ValueIn(a_values, UpscalerOptionsVar())));
 							  })
 					    .index;
-				if (a_index == EngineTargetShapes().index) {
-					const auto recorded = EngineTargetRecordedShapes().index;
-					return set.Derive<::RenderGraph::Engine::Targets::ShapeTable>(std::string(EngineTargetShapes().name), { recorded, display, options },
-								  [rows](const VariableSnapshot& a_values) {
-									  const auto screen = DerivedValue(a_values, DisplaySize());
-									  const auto render = rows(a_values).render;
-									  return ::RenderGraph::Engine::Targets::WorldShapes(DerivedValue(a_values, EngineTargetRecordedShapes()), { screen.width, screen.height },
-										  { render.width, render.height });
+				if (a_index == EngineTargetShapes().index)
+					return set.Derive<::RenderGraph::Engine::Targets::ShapeTable>(std::string(EngineTargetShapes().name),
+								  { EngineTargetRecordedShapes().index, display, options }, [](const VariableSnapshot& a_values) {
+									  return ShapesFor(Lane::ValueIn(a_values, EngineTargetRecordedShapes()), Lane::ValueIn(a_values, DisplaySize()),
+										  Lane::ValueIn(a_values, UpscalerOptionsVar()));
 								  })
 					    .index;
-				}
 				RenderGraph::Fatal("frame variables", fmt::format("row {} is marked derived but has no derivation", a_index));
 			}
 
@@ -272,22 +240,15 @@ namespace RenderGraph::Frame::Vars
 	{
 		auto& set = FrameVariableSet().set;
 		// The set holds the last revision's value of a derived row, so derive it from the newest writes.
-		if constexpr (std::is_same_v<T, Upscaler> || std::is_same_v<T, Extent2D>) {
-			if (a_variable.index < kTableSize && kRowDerived[a_variable.index]) {
-				const auto rows = DeriveRows(set.Get(RowOf(DisplaySize())), set.Get(RowOf(UpscalerOptionsVar())));
-				if constexpr (std::is_same_v<T, Upscaler>)
-					return rows.method;
-				else
-					return rows.render;
-			}
-		}
-		if constexpr (std::is_same_v<T, ::RenderGraph::Engine::Targets::ShapeTable>) {
-			if (a_variable.index == EngineTargetShapes().index) {
-				const auto display = set.Get(RowOf(DisplaySize()));
-				const auto render = DeriveRows(display, set.Get(RowOf(UpscalerOptionsVar()))).render;
-				return ::RenderGraph::Engine::Targets::WorldShapes(set.Get(RowOf(EngineTargetRecordedShapes())), { display.width, display.height },
-					{ render.width, render.height });
-			}
+		if constexpr (std::is_same_v<T, Upscaler>) {
+			if (a_variable.index == UpscaleMethod().index)
+				return set.Get(RowOf(UpscalerOptionsVar())).method;
+		} else if constexpr (std::is_same_v<T, Extent2D>) {
+			if (a_variable.index == RenderSize().index)
+				return RenderSizeFor(set.Get(RowOf(DisplaySize())), set.Get(RowOf(UpscalerOptionsVar())));
+		} else if constexpr (std::is_same_v<T, ::RenderGraph::Engine::Targets::ShapeTable>) {
+			if (a_variable.index == EngineTargetShapes().index)
+				return ShapesFor(set.Get(RowOf(EngineTargetRecordedShapes())), set.Get(RowOf(DisplaySize())), set.Get(RowOf(UpscalerOptionsVar())));
 		}
 		return set.Get(RowOf(a_variable));
 	}
