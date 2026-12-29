@@ -412,7 +412,7 @@ class Replay:
         self.findings.append({"kind": kind, "text": text, "actor": aid, "bones": list(bones), "update": update})
 
     def writers(self, aid, bones, update):
-        """Who changed a_bones in a_update: each pose's stage and how far each bone moved against its parent."""
+        """Who changed these bones in an update: each pose's stage and how far each bone moved against its parent."""
         lines = []
         samples = [s for s in self.cap.samples if s["actor"] == aid and update - 1 <= s["update"] <= update]
         previous = None

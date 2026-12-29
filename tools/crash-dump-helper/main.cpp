@@ -1,17 +1,10 @@
 // CommunityShadersCrashDump: writes Community Shaders' crash and hang dumps from outside the game.
 //
-// The plugin starts this helper once at load (src/CrashDump.cpp, CrashDump::Start) with four inherited handles: the game process,
-// the request event, the done event and a small shared section. A request is one of two kinds:
-// - A crash. The plugin's unhandled exception filter writes the faulting thread and its EXCEPTION_POINTERS address into the
-//   section, signals the request event and waits for the done event. The helper writes a minidump to the path on its command line,
-//   then keeps serving requests (another filter in the chain may still keep the process alive, and a hang report may follow).
-// - A hang. The plugin's watchdog (src/HangWatchdog.cpp) found the render thread stuck. It writes that thread and two paths into
-//   the section. The helper writes a text file with every thread's stack (the stuck thread first, symbols from the PDBs beside the
-//   modules), then a minidump.
+// The plugin starts it at load (src/CrashDump.cpp) with inherited handles. A request in the shared section is a crash (the filter
+// waits while a minidump is written) or a hang found by src/HangWatchdog.cpp (every thread's stack as text, then a minidump).
 //
-// MiniDumpWriteDump suspends every thread of the process it dumps and then allocates from heaps and takes loader locks; run inside
-// the game, a thread suspended while holding the process heap's lock deadlocks it. Run from here, nothing it needs
-// lives in the suspended process. The stacks are walked the same way: each thread is suspended, read and resumed from here.
+// It is a process of its own because MiniDumpWriteDump suspends every thread and then allocates and takes loader locks: inside
+// the game, a thread suspended while it holds the process heap's lock would deadlock it.
 //
 // Usage: CommunityShadersCrashDump.exe <process> <request event> <done event> <section> <crash dump path> (handles in decimal).
 //    or: CommunityShadersCrashDump.exe --pid <process id> <stacks text path> <minidump path>
@@ -43,8 +36,8 @@ namespace
 	}
 
 	/**
-	 * @brief MiniDumpWriteDump's callback: memory it cannot read is left out instead of failing the whole dump. A stack word that points
-	 * into an unreadable range (a driver's mapping, a guard page) would otherwise leave a 0-byte dump.
+	 * @brief Leaves out memory that can't be read. A stack word that points into a driver's mapping or a guard page would otherwise
+	 * fail the whole dump.
 	 */
 	BOOL CALLBACK DumpCallback(PVOID, const PMINIDUMP_CALLBACK_INPUT a_input, PMINIDUMP_CALLBACK_OUTPUT a_output)
 	{
@@ -55,10 +48,7 @@ namespace
 		return TRUE;
 	}
 
-	/**
-	 * @brief Writes the minidump and records the result in a_shared (written, error, bytes). It takes its name once it is whole, so a failed
-	 * one leaves the file that was there.
-	 */
+	/** @brief Writes the minidump and its result in a_shared. It takes its name once it is whole, so a failed one replaces nothing. */
 	void WriteMinidump(HANDLE a_process, const wchar_t* a_path, Shared* a_shared, bool a_exception)
 	{
 		a_shared->written = 0;
@@ -226,7 +216,6 @@ namespace
 
 int wmain(int a_argc, wchar_t** a_argv)
 {
-	// The harness's form: every thread's stack, then a minidump, of a process it is about to kill.
 	if (a_argc == 5 && std::wcscmp(a_argv[1], L"--pid") == 0) {
 		const auto processId = static_cast<DWORD>(std::wcstoul(a_argv[2], nullptr, 10));
 		const HANDLE process = OpenProcess(PROCESS_ALL_ACCESS, FALSE, processId);
@@ -250,8 +239,7 @@ int wmain(int a_argc, wchar_t** a_argv)
 	const wchar_t* crashPath = a_argv[5];
 	auto* shared = static_cast<Shared*>(MapViewOfFile(section, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(Shared)));
 
-	// One request after another, until the game exits (the process handle signalled). A crash request does not end it: a filter
-	// later in the chain may keep the process alive, and a hang report may follow.
+	// Until the game exits. A crash request does not end it: a later filter may keep the process alive, and a hang report may follow.
 	for (;;) {
 		const HANDLE waits[2]{ request, process };
 		if (WaitForMultipleObjects(2, waits, FALSE, INFINITE) != WAIT_OBJECT_0)

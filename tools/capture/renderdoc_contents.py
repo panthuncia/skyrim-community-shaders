@@ -3,11 +3,9 @@
 
     python tools/capture/renderdoc_contents.py <CS-Capture zip> <rdc file> [--work DIR]
 
-Make both in one run on D3D12. RenderDoc replays the capture and reads every texture that frame/contents
-copied in full, after the last draw or dispatch of the pass that wrote it and before the copy. The bytes must be the same, and the replay's own copy must be too. The reduced
-pictures of the same textures are checked against those bytes too: range, NaN and infinite counts, for the formats this tool can read.
-
-RenderDoc is its own judge of what a pass wrote: it replays the run up to the pass's last command, before the copies of that pass.
+Make both in one run on D3D12. RenderDoc replays the capture and reads every texture that frame/contents copied in full, after the
+last draw or dispatch of the pass that wrote it and before the copy. The bytes must be the same, and the replay's own copy must be too.
+The ranges and the NaN and infinite counts of the reduced pictures are checked against those bytes, for the formats this tool can read.
 
 It needs RenderDoc's qrenderdoc.exe, which has the Python module. It runs on a desktop of its own, so no window shows. Set RENDERDOC
 to its folder when it is not in Program Files. Exit code: 0 all the same, 1 a copy that is not what the pass
@@ -21,8 +19,6 @@ import pathlib
 import sys
 
 HOST_BUFFER, SCRATCH_BUFFER = "org.capture.contents.host", "org.capture.contents.scratch"
-
-# --- inside qrenderdoc -----------------------------------------------------------------------------------------------------------
 
 
 def replay(request):
@@ -97,9 +93,6 @@ def inside():
         result = {"error": f"{type(error).__name__}: {error}"}
     (work / "result.json").write_text(json.dumps(result), encoding="utf-8")
     os._exit(0)
-
-
-# --- outside ---------------------------------------------------------------------------------------------------------------------
 
 
 def run_hidden(command, environment):

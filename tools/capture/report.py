@@ -223,8 +223,6 @@ def resource(frame, pattern):
     return lines
 
 
-# Diff.
-
 def plain(frame, resource):
     """A resource's name without what differs between two frames: which of several like buffers it is."""
     if not resource:
