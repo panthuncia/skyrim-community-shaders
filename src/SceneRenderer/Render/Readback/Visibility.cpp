@@ -37,12 +37,17 @@ namespace SceneRenderer
 
 		void DecodePending();
 
-		/** @brief Any thread. */
-		void PostVisibility(Readback& a_readback, Readback::Batch* a_batch)
+		/** @brief Any thread. In one push, so that a pass takes all of a_batches or none, and never a frame before an older one of them. */
+		void PostVisibility(Readback& a_readback, std::span<Readback::Batch*> a_batches)
 		{
 			static auto& lane = ::RenderGraph::Frame::MakeLane({ "visibility decode", ::RenderGraph::Frame::Executor::Preparation, org::async::TaskDispatch::Cpu },
 				[] { DecodePending(); });
-			a_readback.inbox.Push(a_batch);
+			if (a_batches.empty())
+				return;
+			std::ranges::sort(a_batches, std::greater{}, &Readback::Batch::frame);
+			for (std::size_t i = 0; i + 1 < a_batches.size(); ++i)
+				a_batches[i]->next = a_batches[i + 1];
+			a_readback.inbox.PushChain(a_batches.front(), a_batches.back());
 			(void)lane.Notify();
 		}
 
@@ -738,7 +743,7 @@ namespace SceneRenderer
 		std::atomic<std::uint64_t> harvestedRegions{ 0 }, unreadRegions{ 0 };
 
 		/** @brief Render thread, once a region's run is done and before the next one is submitted. */
-		void Harvest(Readback& a_readback, Readback::Armed&& a_armed, const org::RunReadback::ListRead& a_read)
+		void Harvest(std::vector<Readback::Batch*>& a_harvested, Readback::Armed&& a_armed, const org::RunReadback::ListRead& a_read)
 		{
 			(a_read.words ? harvestedRegions : unreadRegions).fetch_add(1, std::memory_order_relaxed);
 			// Events past the list's end come again next frame, and the list grows.
@@ -753,7 +758,7 @@ namespace SceneRenderer
 				batch->complete = a_read.count <= a_read.capacity;
 				const auto* list = reinterpret_cast<const VisibilityEvent*>(a_read.words + kVisibilityEventHeaderWords);
 				batch->events.assign(list, list + std::min(a_read.count, a_read.capacity));
-				PostVisibility(a_readback, batch);
+				a_harvested.push_back(batch);
 			}
 			// Without words the GPU reports the frame's changes next frame.
 		}
@@ -762,9 +767,11 @@ namespace SceneRenderer
 		void HarvestCompleted(Readback& a_readback)
 		{
 			a_readback.armed.Submitted([] { return ::RenderGraph::Frame::Retirement::SubmittedPoint(); });
+			std::vector<Readback::Batch*> harvested;
 			a_readback.armed.TakeCompleted(::RenderGraph::Frame::Retirement::Clock()->Completed(), [&](std::uint32_t a_region, Readback::Armed&& a_armed) {
-				a_readback.list->ReadList(a_region, [&](const org::RunReadback::ListRead& a_read) { Harvest(a_readback, std::move(a_armed), a_read); });
+				a_readback.list->ReadList(a_region, [&](const org::RunReadback::ListRead& a_read) { Harvest(harvested, std::move(a_armed), a_read); });
 			});
+			PostVisibility(a_readback, harvested);
 		}
 	}
 
@@ -1164,10 +1171,12 @@ namespace SceneRenderer
 		if (!host)
 			return;
 		// Reads the region if its last run was not harvested yet. The lease retired, so that run is done.
+		std::vector<Readback::Batch*> harvested;
 		const auto commit = readback.list->CommitList(org::host::CurrentRun(*host), [&](const org::RunReadback::ListRead& a_read) {
 			if (auto last = readback.armed.Take(a_read.region))
-				Harvest(readback, std::move(*last), a_read);
+				Harvest(harvested, std::move(*last), a_read);
 		});
+		PostVisibility(readback, harvested);
 		const std::uint32_t frameSlot = commit.region;
 		if (frameSlot >= readback.armed.Size())
 			return;
@@ -1204,7 +1213,7 @@ namespace SceneRenderer
 			return;
 		}
 		readback->cpuReported.store(true, std::memory_order_release);
-		PostVisibility(*readback, a_batch);
+		PostVisibility(*readback, { &a_batch, 1 });
 	}
 
 	void Draws::AdoptVisibilityReadback(const std::shared_ptr<VisibilityReadback>& a_readback)

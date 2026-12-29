@@ -179,7 +179,7 @@ namespace SceneRenderer::Draws
 		// Counters since the last report.
 		std::atomic<std::uint64_t> writesSet{ 0 }, writesCleared{ 0 }, writesUnchanged{ 0 }, writesHeldByCut{ 0 };
 		std::atomic<std::uint64_t> writesExpired{ 0 };  // should stay 0, since each list holds its node
-		std::atomic<std::uint32_t> writeAgeMax{ 0 };    // in frames since its arm
+		std::atomic<std::uint32_t> writeAgeMax{ 0 };    // the oldest list written, in frames since the newest frame it judged by
 		std::atomic<std::uint64_t> cutWrites{ 0 }, fullWrites{ 0 }, cuts{ 0 }, writeNs{ 0 }, writeBatches{ 0 };
 		std::atomic<std::uint64_t> wideSet{ 0 }, wideCleared{ 0 }, wideUnchanged{ 0 }, wideNodesSet{ 0 }, wideNoChain{ 0 };
 		std::atomic<std::uint64_t> cellRootsSeen{ 0 }, cellRootsSet{ 0 };
