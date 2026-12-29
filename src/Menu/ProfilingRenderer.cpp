@@ -190,7 +190,7 @@ bool ProfilingRenderer::DrawNoGpuTimes()
 {
 	if (globals::profiler->GetTotalTimeMs() > 0.0f)
 		return false;
-	// The render graph's passes are timed only while a window reads them, so their first times come a few frames after it opens.
+	// Passes are timed only while a window reads them, so the first times come a few frames after it opens.
 	if (globals::profiler->GpuTimesAvailable())
 		ImGui::TextDisabled("%s", T("menu.profiling.gpu_times_pending", "Waiting for the first GPU times..."));
 	else
@@ -415,8 +415,7 @@ void ProfilingRenderer::RenderStatistics(bool showTable)
 		}
 	}
 
-	// The frame rate the timings above add up to: ImGui's rolling average over the last 60 Presents, kept
-	// every frame whether or not this window is open.
+	// ImGui's rolling average over the last 60 Presents, kept whether or not this window is open.
 	if (const float fps = ImGui::GetIO().Framerate; fps > 0.0f)
 		ImGui::Text(T("menu.profiling.average_fps", "Average FPS: %.1f (%.2f ms)"), fps, 1000.0f / fps);
 

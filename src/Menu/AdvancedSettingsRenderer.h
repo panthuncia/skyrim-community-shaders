@@ -14,15 +14,12 @@ public:
 	/** @brief Searchable setting labels of the sections drawn here. */
 	static std::span<const SettingsSearchEntry> GetSearchIndex();
 
-	/** @brief Dump Shaders, drawn in the Shaders & Cache section. */
 	static void RenderCompilerSection();
 	/** @brief Log level, shader defines, and the log and ini dump buttons. */
 	static void RenderLoggingSection();
-	/** @brief The texture viewer. */
 	static void RenderShaderDebugSection();
 	/** @brief Developer mode, file watcher, compiler flags, the shader store and build statistics. */
 	static void RenderDeveloperSection();
-	/** @brief The simulation: with the lane or without it, from the next start, and the lane's rate. */
 	static void RenderSimulationSection();
 	/** @brief A/B testing controls. */
 	static void RenderTestingSection();

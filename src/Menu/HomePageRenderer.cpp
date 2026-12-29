@@ -347,7 +347,6 @@ namespace
 			Util::RequestClearShaderCacheConfirmation();
 	}
 
-	/** @brief The last shader build: compile breakdown and duration. */
 	void RenderShadersCard()
 	{
 		Card card("##HomeShaders", Icons::TI(MenuIcons::kShaders), T("menu.home.shaders_title", "Shaders"));
@@ -371,7 +370,6 @@ namespace
 
 		ShaderCacheStatusWidget::DrawBreakdownBar();
 
-		// Effects 11's error message over the game.
 		if (OverlayRenderer::HasEffectErrors()) {
 			BeginActions();
 			const char* errorsLabel = shaderCache->IsHideErrors() ? T("menu.home.show_errors", "Show Errors") :

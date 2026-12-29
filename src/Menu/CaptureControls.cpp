@@ -112,9 +112,7 @@ namespace CaptureControls
 		}
 		if (!status.lastError.empty())
 			ImGui::TextWrapped("%s", status.lastError.c_str());
-		// The AMD GPU capture's setting and its tool's status.
 		Diagnostics::Sections::Radeon::DrawControls();
-		// The Intel GPU capture's setting and whether its counters are available.
 		Diagnostics::Sections::Intel::DrawControls();
 	}
 

@@ -54,10 +54,7 @@ public:
 		return &singleton;
 	}
 
-	/**
-	 * Init, and the player's language from SettingsUser.json as State::Load picks it, so that a message before
-	 * State::Load is in that language. English when the file cannot be read.
-	 */
+	/** @brief Init with the player's language from SettingsUser.json, for messages before State::Load. English when it cannot be read. */
 	void InitEarly();
 
 	/**

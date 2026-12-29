@@ -726,7 +726,6 @@ void SettingsTabRenderer::RenderShadersSection()
 		}
 	}
 
-	// Whether compiled shaders are kept on disk
 	{
 		Util::SectionCard card("##ShaderOptions", ICON_TI_SPARKLES, T("menu.settings.card_shader_options", "Shaders & Disk Cache"));
 		bool useDiskCache = shaderCache->IsDiskCache();

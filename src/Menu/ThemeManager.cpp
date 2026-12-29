@@ -116,10 +116,8 @@ namespace
 		return result;
 	}
 
-	/**
-	 * @brief A font file mapped for the rest of the process, or empty when it can't be. Windows' Chinese, Japanese and Korean fonts are 10
-	 * to 20 MB each. The atlas needs their bytes for as long as it lives and reads them only when it is built, so a mapping costs no memory.
-	 */
+	/** @brief Empty when it can't be mapped. The mapping lasts for the process: the atlas reads the bytes only when it is built, and Windows'
+	 * Chinese, Japanese and Korean fonts are 10 to 20 MB each. */
 	std::span<std::byte> MapFontFile(const std::string& a_path)
 	{
 		static std::unordered_map<std::string, std::span<std::byte>> mapped;
@@ -568,7 +566,6 @@ bool ThemeManager::ReloadFont(const Menu& menu, float& cachedFontSize)
 					mergeCfg.OversampleV = Constants::FCONF_OVERSAMPLE_V;
 					mergeCfg.PixelSnapH = Constants::FCONF_PIXELSNAP_H;
 
-					// The atlas only reads the bytes it is given.
 					mergeCfg.FontDataOwnedByAtlas = false;
 
 					for (const auto& cjkFontPath : fontPaths) {

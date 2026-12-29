@@ -87,10 +87,7 @@ public:
 	 */
 	static void RenderOverlayGraph();
 
-	/**
-	 * @brief When no pass has a GPU time: says why in place of an empty graph.
-	 * @return True if it drew the message, so the caller draws no graph.
-	 */
+	/** @brief When no pass has a GPU time, says why in place of an empty graph and returns true. */
 	static bool DrawNoGpuTimes();
 
 	/**
@@ -177,7 +174,6 @@ private:
 	static inline GraphState overlayGraph;
 	static inline std::unordered_map<std::string, GraphState> featureGraphs;
 
-	/** @brief One of a feature's passes. */
 	struct FeatureTimerEntry
 	{
 		std::string label;
@@ -213,12 +209,12 @@ private:
 	static void RenderGraph();
 	static std::string GetFeatureTimerPrefix(const std::string& featurePrefix);
 	static std::string GetGroupName(std::string_view timerName);
-	/** @brief Gathers a feature's timings, refreshing its cached statistics once a second. */
+	/** @brief Refreshes the feature's cached statistics once a second. */
 	static FeatureTimings CollectFeatureTimings(const std::string& featurePrefix, GraphState& state);
-	/** @brief The cost chip's text: the feature's total average GPU time. */
+	/** @brief The feature's total average GPU time. */
 	static std::string FeatureCostChipLabel(const FeatureTimings& timings);
 	static std::vector<legit::ProfilerTask> BuildFeatureTasks(const std::string& featurePrefix, const FeatureTimings& timings);
-	/** @brief The popover's body: graph, per-pass table, overlay toggle and the Profiling page link. */
+	/** @brief Graph, per-pass table, overlay toggle and the Profiling page link. */
 	static void RenderFeatureTimersPopover(const std::string& featurePrefix, GraphState& state, const FeatureTimings& timings);
 	static bool IsFeatureTimerResult(const Profiler::TimerResult& result, std::string_view prefix);
 };
