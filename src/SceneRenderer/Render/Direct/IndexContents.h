@@ -1,8 +1,7 @@
 #pragma once
 
-// Which import of an index buffer a geometry slot holds, and the draw sites' check of it against the index pool.
-// Contents numbers are GpuResources' generations. Addresses cannot tell two meshes apart, since the device gives a freed buffer's
-// address to the next one.
+// Which import of an index buffer a geometry slot holds. Contents numbers are GpuResources' generations, since the device gives a freed
+// buffer's address to the next one.
 
 #include <cstddef>
 #include <cstdint>
@@ -11,7 +10,7 @@
 
 namespace SceneRenderer::Direct
 {
-	/** @brief Per geometry slot of a_geometries (the tables'), its index buffer's contents. 0 without one. */
+	/** @brief 0 for a slot without an index buffer. */
 	template <class Geometries>
 	std::vector<std::uint64_t> IndexContentsOf(const Geometries& a_geometries)
 	{
@@ -22,9 +21,9 @@ namespace SceneRenderer::Direct
 	}
 
 	/**
-	 * @brief Per geometry slot, the first index of its pool range (a_slotFirst), or a_noRange when the range does not hold what a set was
-	 * resolved against (a_resolved, IndexContentsOf). Once streaming reassigns a slot, the old sequence would read past its vertex
-	 * buffer and fault, so such draws wait for a newer set. Returns how many slots do.
+	 * @brief Per geometry slot, the first index of its pool range, or a_noRange when the range does not hold what a set was resolved
+	 * against (a_resolved). Once streaming reassigns a slot, the old sequence would read past its vertex buffer and fault, so such draws
+	 * wait for a newer set. Returns how many slots do.
 	 */
 	template <class Range>
 	std::uint32_t CurrentFirsts(std::span<const std::uint64_t> a_resolved, std::span<const Range> a_ranges, std::span<const std::uint32_t> a_slotFirst,

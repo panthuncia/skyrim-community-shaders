@@ -1,12 +1,8 @@
 // The CPU-driven pipeline's view sites: the depth site's hosted view sets, and the first-person colour site.
 //
-// A set without a depth pass (the reflection) draws face by face into its target's slice, which is loaded because the engine's
-// sky is there, with a depth of the site's own that each face clears. The face's tree LOD is a rendering of its own after the
-// face's draws.
-// A set with a depth pass (first person) draws its depth into the main depth after main depth. Its colour epoch has two passes of
-// this site, with the membranes between them: the buckets into kMAIN and the motion vectors against kPOST_ZPREPASS_COPY, then the
-// forward range back to front onto kMAIN and the TAA mask and its refraction into the refraction normals.
-// Lanes bind pipelines as the view's shape has them, so a lane the GPU map sends to no bucket draws nothing here either.
+// A set without a depth pass (the reflection) draws face by face into its target's slice, which is loaded because the engine's sky is
+// there. A set with a depth pass (first person) draws into the main depth. Its colour epoch has two passes, with the membranes between
+// them: the buckets into kMAIN and the motion vectors against kPOST_ZPREPASS_COPY, then the forward range back to front.
 
 #include "SceneRenderer/Render/Direct/ViewSites.h"
 #include "RenderGraph/Fatal.h"
@@ -53,7 +49,7 @@ namespace SceneRenderer::Direct::detail
 			return static_cast<rhi::ResourceSyncState>(bits);
 		}
 
-		// Between two renderings of the same attachments, the first's colour and depth writes against the second's tests and writes.
+		// Between two renderings of the same attachments.
 		constexpr rhi::GlobalBarrier kAttachments{ Sync({ RS::RenderTarget, RS::DepthStencil }), Sync({ RS::RenderTarget, RS::DepthStencil }),
 			Access({ RA::RenderTarget, RA::DepthReadWrite }), Access({ RA::RenderTarget, RA::DepthReadWrite }) };
 
@@ -63,14 +59,11 @@ namespace SceneRenderer::Direct::detail
 			a_list.Barriers(batch);
 		}
 
-		/**
-		 * @brief A hosted view's own targets. Made once per target, and the old ones are kept alive by the frame slot that
-		 * replaced them.
-		 */
+		/** @brief A hosted view's own targets. The frame slot that replaced old ones keeps them alive. */
 		struct ViewTargets
 		{
 			std::shared_ptr<org::GloballyIndexedResource> target;  // held because the views are of it
-			rhi::ResourcePtr depth;                                // the faces' own depth
+			rhi::ResourcePtr depth;                                // of the faces
 			rhi::DescriptorHeapPtr rtvHeap, dsvHeap;
 			std::array<rhi::DescriptorSlot, Draws::kMaxViewFaces> colours{};
 			rhi::DescriptorSlot dsv{};
@@ -79,7 +72,6 @@ namespace SceneRenderer::Direct::detail
 			std::uint32_t faces = 0, width = 0, height = 0;
 		};
 
-		/** @brief One face of a hosted view: its cull's view, its push words and its view of the depth run. */
 		struct HostedFace
 		{
 			std::uint32_t face = 0;
@@ -88,7 +80,7 @@ namespace SceneRenderer::Direct::detail
 			SiteView* site = nullptr;
 		};
 
-		/** @brief A hosted view of a frame: its commit's inputs, then its pipelines, targets and face views once attached. */
+		/** @brief A hosted view of a frame. Its pipelines, targets and face views are set once attached. */
 		struct HostedView
 		{
 			ViewType type = ViewType::ViewSetFirst;
@@ -104,20 +96,18 @@ namespace SceneRenderer::Direct::detail
 			bool valid = false;
 		};
 
-		/** @brief Render thread: the frame's hosted views not attached yet, and first person's once it is. */
+		/** @brief Render thread. The hosted views not attached yet, and first person's once it is. */
 		struct ViewFrameState
 		{
 			std::vector<std::shared_ptr<HostedView>> pending;
 			std::shared_ptr<HostedView> firstPerson;
 		};
 
-		/** @brief The depth run's hosted views, read by its late pass. */
 		struct HostedRun
 		{
 			std::vector<std::shared_ptr<HostedView>> views;
 		};
 
-		/** @brief The first-person colour run's view and what its two renderings bind. */
 		struct FirstPersonRun
 		{
 			std::shared_ptr<HostedView> view;
@@ -132,10 +122,7 @@ namespace SceneRenderer::Direct::detail
 			return *static_cast<ViewFrameState*>(a_slot.viewState.get());
 		}
 
-		/**
-		 * @brief A view's lane pipelines as its shape has them, so the recorder can bind them as for the main list. A slot the
-		 * map sends to no bucket, or to one without capacity, gets none.
-		 */
+		/** @brief A view's lane pipelines as its shape has them. A slot the map sends to no bucket, or to one without capacity, gets none. */
 		std::shared_ptr<const IndirectState> ViewPipelines(const Draws::ViewFrame& a_shape, const ViewBuckets& a_buckets)
 		{
 			auto state = std::make_shared<IndirectState>(a_shape.indirect);
@@ -160,13 +147,13 @@ namespace SceneRenderer::Direct::detail
 			return state;
 		}
 
-		/** @brief Render thread: a face-drawn set's target slice RTVs and the faces' own depth. */
+		/** @brief Render thread. */
 		std::shared_ptr<const ViewTargets> FaceTargets(FrameSlot& a_slot, ViewType a_type, const Draws::ViewResources& a_view)
 		{
 			static std::array<std::shared_ptr<const ViewTargets>, Api::kMaxViewSets> sets;
 			auto& current = sets[SetOfViewType(a_type).index];
 			const rhi::Format depthFormat = a_view.depth ? a_view.depth->GetFormat() : rhi::Format::Unknown;
-			// A new image of the same resource (a placement or a defrag move) needs new views too.
+			// A placement can give the same resource a new image.
 			if (current && current->target == a_view.target.Current() && current->width == a_view.width && current->height == a_view.height &&
 				current->depthFormat == depthFormat && SameImage(current->target->GetAPIResource().GetHandle(), current->targetResource))
 				return current;
@@ -193,7 +180,6 @@ namespace SceneRenderer::Direct::detail
 				ok = device.CreateRenderTargetView(targets->colours[f], targets->targetResource, desc) == rhi::Result::Ok;
 			}
 			if (ok) {
-				// The faces' depth uses the view depth's format. Only the faces ever clear and draw it.
 				rhi::ClearValue clear{};
 				clear.type = rhi::ClearValueType::DepthStencil;
 				clear.format = depthFormat;
@@ -211,8 +197,7 @@ namespace SceneRenderer::Direct::detail
 			}
 			if (ok) {
 				targets->depthResource = targets->depth->GetHandle();
-				// The graph doesn't know this depth: only the depth site's pass (SitePasses' core.z.direct) records the faces, and
-				// each face discards it first.
+				// The graph doesn't know this depth: only core.z.direct records the faces, and each face discards it first.
 				RenderGraph::Memcheck::DeclareOwner(targets->depthResource, "cs.dclf.z.direct");
 				targets->dsv = rhi::DescriptorSlot(targets->dsvHeap->GetHandle(), 0);
 				ok = device.CreateDepthStencilView(targets->dsv, targets->depthResource, rhi::DsvDesc{}) == rhi::Result::Ok;
@@ -223,7 +208,7 @@ namespace SceneRenderer::Direct::detail
 			return current;
 		}
 
-		/** @brief Render thread: first person's colour depth target, kPOST_ZPREPASS_COPY, as a DSV. */
+		/** @brief Render thread. First person's colour depth target, kPOST_ZPREPASS_COPY. */
 		std::shared_ptr<const ViewTargets> FirstPersonTargets(FrameSlot& a_slot, const Draws::ViewResources& a_view)
 		{
 			static std::shared_ptr<const ViewTargets> current;
@@ -246,7 +231,7 @@ namespace SceneRenderer::Direct::detail
 			return current;
 		}
 
-		/** @brief Render thread: sets up a_view's pipelines, targets and face views in the depth run. */
+		/** @brief Render thread. */
 		void PrepareHostedView(FrameSlot& a_slot, SiteRun& a_depth, HostedView& a_view)
 		{
 			const auto& shape = *a_view.shape;
@@ -270,9 +255,8 @@ namespace SceneRenderer::Direct::detail
 					if (std::shared_ptr<const void> table; Draws::HeldFrameWords(b.framePush, a_view.resources->frameBlocks.get(), table), table)
 						a_slot.holds.push_back(std::move(table));
 				}
-				// Face-drawn lanes draw the faces' forward pipelines, a depth pass its Z-prepass ones.
 				if (!faces) {
-					// The refraction stage takes the camera from the view's block, and everything else from the main frame's.
+					// The refraction stage takes only the camera from the view's block.
 					face.refraction = a_depth.refractionBindings;
 					auto* perFrame = face.refraction.shadowPush.data() + kShadowPushPerFrame;
 					if (::RenderGraph::Backend::IsD3D12()) {
@@ -290,7 +274,7 @@ namespace SceneRenderer::Direct::detail
 			}
 		}
 
-		/** @brief A face's tree LOD, drawn in its own rendering after the face's draws with colour and depth loaded. */
+		/** @brief A face's tree LOD, in its own rendering after the face's draws. */
 		void RecordFaceFamilies(rhi::CommandList& a_list, SiteRun& a_run, const HostedView& a_view, const HostedFace& a_face, rhi::PassBeginInfo a_begin)
 		{
 			static const std::shared_ptr<const void> kNothing;  // the face's pipeline is the shape's
@@ -309,7 +293,6 @@ namespace SceneRenderer::Direct::detail
 			a_list.EndPass();
 		}
 
-		/** @brief A set's faces. Each draws into its loaded target slice with the faces' depth cleared, then its tree LOD. */
 		void RecordFaces(rhi::CommandList& a_list, SiteRun& a_run, HostedView& a_view)
 		{
 			const auto& shape = *a_view.shape;
@@ -355,7 +338,6 @@ namespace SceneRenderer::Direct::detail
 			}
 		}
 
-		/** @brief First-person depth: Z-prepass depth pipelines into the main depth, after main depth and the families. */
 		void RecordFirstPersonDepth(rhi::CommandList& a_list, SiteRun& a_run, HostedView& a_view)
 		{
 			if (a_view.faces.empty() || !a_view.faces.front().site)
@@ -405,7 +387,6 @@ namespace SceneRenderer::Direct::detail
 		const auto* run = static_cast<const HostedRun*>(a_run.viewState.get());
 		if (!run)
 			return;
-		// An invalid view records nothing. Its queues are drained with the run's.
 		for (const auto& view : run->views) {
 			if (!view->valid)
 				continue;
@@ -418,7 +399,7 @@ namespace SceneRenderer::Direct::detail
 
 	namespace
 	{
-		/** @brief First person's refraction draws, over the world's normals or, where it drew none, over cleared ones. */
+		/** @brief Over the world's normals or, where it drew none, over cleared ones. */
 		void RecordFirstPersonRefraction(rhi::CommandList& a_list, FrameSlot& a_slot, FirstPersonRun& a_run, const SiteImages& a_images, rhi::DescriptorSlot a_depth,
 			std::span<const CulledBatch* const> a_batches)
 		{
@@ -427,7 +408,7 @@ namespace SceneRenderer::Direct::detail
 			// The pass declares the normals after the forward targets.
 			const SiteImages::Image target = a_images.colours.size() > Draws::kForwardTargets ? a_images.colours[Draws::kForwardTargets] :
 			                                                                                    SiteImages::Image{ main.refraction, main.refractionResource };
-			// In the world's depth range: the engine puts it back before these draws.
+			// The engine is back at the world's depth range before these draws.
 			BeginRefractionNormals(a_list, target, a_depth, shape.width, shape.height, 0.0f, 1.0f, a_run.clearsRefraction, "DCLF direct first-person refraction normals");
 			TakeSortRows(a_slot, a_run.refraction);
 			RecordContext context{ a_list, *a_slot.set, ViewType::Refraction, 0, Site::FirstPerson, false, a_run.refraction, &a_slot.counters };
@@ -447,13 +428,13 @@ namespace SceneRenderer::Direct::detail
 		const auto& shape = *view.shape;
 		const auto& main = *view.main;
 		const bool forwardPart = a_part == SitePart::Forward;
-		// In a GPU-driven frame the lanes are the forward part, so the lists the graph draws say nothing of it.
+		// In a GPU-driven frame the lanes are the forward part, so the graph's lists say nothing of it.
 		const bool noForward = forwardPart && slot.ownsEpochs && !shape.forward;
 		if (noForward && !run->drawsRefraction)
 			return;
-		// The depth site's recording already drained every first-person batch.
+		// The depth site's recording already drained these.
 		const auto batches = AwaitAll(a_run, *view.faces.front().site);
-		// The two parts may record on different threads, so each resolves its attachments here and leaves the view as it is.
+		// The two parts may record on different threads, so each resolves its attachments here.
 		const std::uint32_t count = forwardPart ? Draws::kForwardTargets : 2u;
 		std::array<rhi::ColorAttachment, Draws::kColorTargets> colours{};
 		for (std::uint32_t i = 0; i < count; ++i) {
@@ -485,13 +466,12 @@ namespace SceneRenderer::Direct::detail
 		Barrier(a_list, kAttachments);
 		a_list.BeginPass(begin);
 		if (forwardPart) {
-			// Forward lanes with the main set's pipelines, farthest first.
+			// Farthest first.
 			TakeSortRows(slot, run->forward);
 			RecordContext context{ a_list, *slot.set, run->view->type, 0, Site::FirstPerson, false, run->forward, &slot.counters };
 			if (BeginList(context))
 				RecordForward(context, batches);
 		} else {
-			// Each lane's first-person forward pipeline into kMAIN and the motion vectors, tested against kPOST_ZPREPASS_COPY.
 			RecordContext context{ a_list, *slot.set, run->view->type, 0, Site::FirstPerson, false, run->colour, &slot.counters };
 			context.mainTargets = false;  // kMAIN and the motion vectors only
 			if (BeginList(context))
@@ -546,11 +526,10 @@ namespace SceneRenderer::Direct
 		auto state = std::make_shared<FirstPersonRun>();
 		state->view = view;
 		state->colour = face.bindings;
-		// The view was prepared at the depth commit, whose record has no colour textures. D3D12 binds the record's textures as a table, so
-		// the draws take the table of the colour commit.
+		// The view was prepared at the depth commit, whose record has no colour textures. D3D12 binds those as a table, so take the colour
+		// commit's.
 		if (std::shared_ptr<const void> table; Draws::HeldFrameWords(state->colour.framePush, view->resources->frameBlocks.get(), table), table)
 			slot->holds.push_back(std::move(table));
-		// The forward part uses the main set's pipelines, sorted by the first-person camera.
 		state->forward = state->colour;
 		state->forward.main = &view->shape->indirect;
 		state->forward.viewProj = face.view.viewProj;
@@ -563,10 +542,10 @@ namespace SceneRenderer::Direct
 								 });
 		if (state->drawsRefraction)
 			state->clearsRefraction = !std::exchange(slot->refractionBegun, true);
-		// Its view is the depth site's, for the drawn counts and the late pass's drain.
+		// The depth site's view, for the drawn counts and the late pass's drain.
 		run.views.push_back(face.site);
 		run.viewState = std::move(state);
-		// In a GPU-driven frame the graph draws the buckets, and the run is only the forward part.
+		// A GPU-driven frame's graph draws the buckets, and the run is only the forward part.
 		if (!slot->ownsEpochs)
 			return HandOffRun(run);
 		run.passesLeft = 2;
@@ -576,7 +555,6 @@ namespace SceneRenderer::Direct
 
 	bool ViewSiteLive(std::uint32_t a_view)
 	{
-		// Only the sets the CPU pipeline draws have a site.
 		return Extensions::ViewInCpuPipeline(Api::ViewSetAt(a_view));
 	}
 

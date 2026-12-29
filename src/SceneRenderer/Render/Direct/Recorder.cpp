@@ -1,4 +1,3 @@
-// The CPU-driven pipeline's recorder: one plain indexed draw per resident sequence of a culled batch.
 
 #include "SceneRenderer/Render/Direct/Recorder.h"
 #include "RenderGraph/Backend.h"
@@ -28,7 +27,7 @@ namespace SceneRenderer::Direct
 {
 	namespace
 	{
-		// Words a direct draw pushes per draw. BeginList zeroes the rest once.
+		// Pushed per draw. BeginList zeroes the rest once.
 		constexpr std::uint32_t kDirectDrawWords = kDirectDrawPushFlags + 1;
 		static_assert(kZDrawPushSequences == 0 && kShadowDrawPushSequences == 0 && kDirectDrawWords <= kDrawPushWords);
 
@@ -43,10 +42,7 @@ namespace SceneRenderer::Direct
 			a_words[1] = a_ref.byteOffset;
 		}
 
-		/**
-		 * @brief Binds the list's layout and the push data its draws share. a_main is the main layout of a pushed colour list,
-		 * whose draws push their whole range.
-		 */
+		/** @brief a_main: the main layout of a pushed colour list, whose draws push their whole range. */
 		void BindListLayout(RecordContext& a_context, bool a_main)
 		{
 			const auto& bindings = a_context.bindings;
@@ -63,10 +59,9 @@ namespace SceneRenderer::Direct
 			a_context.mainLayoutBound = a_main;
 			if (a_main)
 				return;
-			// Zero the whole draw range once. Each draw then pushes only its first kDirectDrawWords.
+			// Each draw then pushes only its first kDirectDrawWords.
 			const std::uint32_t zeros[kDrawPushWords]{};
 			list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, 0, kDrawPushWords, zeros);
-			// The sequences' rows are relative to these bases.
 			std::uint32_t bases[4]{};
 			const auto& set = a_context.set;
 			if (a_context.pass == RecordPass::Shadow) {
@@ -76,7 +71,7 @@ namespace SceneRenderer::Direct
 				Split(bases + 2, set.materialRowsRef);
 			}
 			list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, kDirectDrawPushRowBases, 4, bases);
-			// Animated rows from the frame's copy, for the texture transforms' TexcoordOffset.
+			// For the texture transforms' TexcoordOffset.
 			if (a_context.pass != RecordPass::Shadow && bindings.animatedRowsRef) {
 				std::uint32_t animated[2]{};
 				Split(animated, bindings.animatedRowsRef);
@@ -85,7 +80,7 @@ namespace SceneRenderer::Direct
 			}
 		}
 
-		/** @brief The key's own pipeline under the main layout for a pushed list, or null to use the pulled one. */
+		/** @brief The key's own pipeline under the main layout, null for the pulled one. */
 		rhi::PipelineHandle PushedPipeline(const RecordContext& a_context, std::uint32_t a_index)
 		{
 			if (!a_context.pushedColour)
@@ -95,7 +90,7 @@ namespace SceneRenderer::Direct
 			return a_index < pipelines.size() ? pipelines[a_index] : rhi::PipelineHandle{};
 		}
 
-		/** @brief The pulled pipeline a bucket binds in a pass, and a shadow view's vertex layout. Null for none. */
+		/** @brief The pulled pipeline a bucket binds in a pass, null for none. */
 		rhi::PipelineHandle PulledBucketPipeline(const ViewBatchSet& a_set, ViewType a_view, RecordPass a_pass, const RecordBindings& a_bindings, std::uint32_t a_bucket, std::uint64_t& a_vertexLayout)
 		{
 			a_vertexLayout = 0;
@@ -147,7 +142,6 @@ namespace SceneRenderer::Direct
 			}
 		}
 
-		/** @brief The pipeline a bucket binds, pushed if available, else pulled. */
 		rhi::PipelineHandle BucketPipeline(const RecordContext& a_context, std::uint32_t a_bucket, std::uint64_t& a_vertexLayout)
 		{
 			if (a_context.pushedColour && (a_context.pass == RecordPass::Depth || a_context.pass == RecordPass::Colour)) {
@@ -161,7 +155,7 @@ namespace SceneRenderer::Direct
 			return PulledBucketPipeline(a_context.set, a_context.view, a_context.pass, a_context.bindings, a_bucket, a_vertexLayout);
 		}
 
-		/** @brief Binds a_bucket's pipeline unless already bound. False when the bucket has none, and its draws are skipped. */
+		/** @brief False when the bucket has no pipeline, and its draws are skipped. */
 		bool BindBucket(RecordContext& a_context, std::uint32_t a_bucket)
 		{
 			if (a_bucket == a_context.boundBucket)
@@ -180,7 +174,7 @@ namespace SceneRenderer::Direct
 				++a_context.binds;
 				if (previous.index == a_context.boundPipeline.index && previous.generation == a_context.boundPipeline.generation)
 					++a_context.sameBinds;
-				// A water key's stencil reference in its range: the water type's bit for the mask, the surface's test value.
+				// The water type's bit for the mask, the surface's test value.
 				if (a_context.pass == RecordPass::WaterMask || a_context.pass == RecordPass::WaterSurface) {
 					const auto& buckets = a_context.set.buckets[static_cast<std::size_t>(a_context.view)].pipeline;
 					const auto& stencil = a_context.bindings.main->deferredStencil[a_context.pass == RecordPass::WaterMask ? 0 : 1];
@@ -195,24 +189,24 @@ namespace SceneRenderer::Direct
 			return a_context.boundPipeline.valid();
 		}
 
-		/** @brief Whether a pass's draws bind their rows: with bound rows, those whose pipelines may have Lighting's colour pixel stage. */
+		/** @brief Whether a pass's draws bind their rows. Only pipelines with Lighting's colour pixel stage read them. */
 		bool BindsRows(RecordPass a_pass)
 		{
 			return ::RenderGraph::Backend::BoundDrawRows() && (a_pass == RecordPass::Colour || a_pass == RecordPass::DecalDepth);
 		}
 
-		/** @brief A main draw's row addresses, the pipeline row's and then the material row's, from its packed rows (DrawArgs::rows). */
+		/** @brief A main draw's pipeline row and material row addresses, from its packed rows (DrawArgs::rows). */
 		std::array<std::uint64_t, 2> RowAddresses(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::uint32_t a_rows)
 		{
 			const std::uint32_t material = a_rows & Draws::kRowMaterialMask;
-			// A row past the copy's count has no copy this frame, so it draws the installed row. ~0u (no animated row) is past every count.
+			// A row past the copy's count has no copy this frame, so it draws the installed one.
 			const std::uint32_t animated = a_bindings.animatedRows && material < a_set.animatedRowOf.size() ? a_set.animatedRowOf[material] : ~0u;
 			return { a_set.pipelineRowsBase + std::uint64_t(a_rows >> Draws::kRowPipelineShift) * kPipelineRowBytes,
 				animated < a_bindings.animatedRowsCount ? a_bindings.animatedRows + std::uint64_t(animated) * kMaterialRowBytes :
 														  a_set.materialRowsBase + std::uint64_t(material) * kMaterialRowBytes };
 		}
 
-		/** @brief One sequence's direct draw, pushing the same words the GPU path's plain draws push, then its arguments. */
+		/** @brief Pushes the same words as the GPU path's plain draws. */
 		bool DrawSequenceDirect(RecordContext& a_context, std::uint32_t a_sequence, std::uint32_t a_objectWord)
 		{
 			const auto& set = a_context.set;
@@ -228,7 +222,7 @@ namespace SceneRenderer::Direct
 				return false;
 			auto& list = a_context.list;
 			if (a_context.mainLayoutBound) {
-				// The sequence's bytes 4-99 as push data, with rows placed at the set's bases.
+				// The sequence's bytes 4-99, with rows placed at the set's bases.
 				const DrawSequence* source = set.Sequence(a_sequence);
 				if (!source)
 					return false;
@@ -246,7 +240,7 @@ namespace SceneRenderer::Direct
 				list.DrawIndexed(args.indexCount, 1, poolFirst + args.firstIndex, 0, 0);
 				return true;
 			}
-			// A D3D12 run's signature left its last instance in the instance word, so reset it to 0 for direct draws.
+			// A D3D12 run's signature left its last instance in the instance word.
 			if (std::exchange(a_context.runWordsPushed, false) && a_context.indirect && !a_context.indirect->layoutSignatures.empty()) {
 				const std::uint32_t zero = 0;
 				list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kDrawPushBinding, kDrawPushInstance, 1, &zero);
@@ -283,14 +277,11 @@ namespace SceneRenderer::Direct
 			return true;
 		}
 
-		// The object word's bit for a LOD cross-fade copy.
+		// In the object word.
 		constexpr std::uint32_t kCrossfadeCopyBit = 1u << 30;
 		constexpr std::uint32_t kRecorderDrawAll = 0xFFFFu;
 
-		/**
-		 * @brief Whether a lane's sequence is drawn under a_mask, and its object word. Sequences past the mask's 16 are drawn only
-		 * when all are, never as the copy.
-		 */
+		/** @brief Whether a lane's sequence is drawn under a_mask. Sequences past the mask's 16 are drawn only when all are, never as the copy. */
 		bool SequenceDrawn(std::uint32_t a_mask, std::uint32_t a_sequence, std::uint32_t a_objectWord, std::uint32_t& a_word)
 		{
 			a_word = a_objectWord;
@@ -303,10 +294,8 @@ namespace SceneRenderer::Direct
 			return true;
 		}
 
-		/** @brief Draws a kept lane's sequences that a_mask selects. */
 		void DrawLane(RecordContext& a_context, const ViewBatch& a_batch, std::uint32_t a_lane, std::uint32_t a_objectWord, std::uint32_t a_mask)
 		{
-			// A cull-only lane has no sequences and draws nothing.
 			const std::uint32_t count = a_batch.sequenceCount ? a_batch.sequenceCount[a_lane] : 1u;
 			if (!(a_mask & kRecorderDrawAll) || !count)
 				return;
@@ -348,10 +337,10 @@ namespace SceneRenderer::Direct
 			}
 		}
 
-		/** @brief A forward draw's sort key, as in ForwardSortCS.hlsl. */
+		/** @brief As in ForwardSortCS.hlsl. */
 		struct ForwardDraw
 		{
-			// 0: the block-out hosts (kLaneBlockOutHost), before the rest. 2: the engine's grouped alphas (kLaneForwardLast), after it.
+			// 0: the block-out hosts (kLaneBlockOutHost). 2: the engine's grouped alphas (kLaneForwardLast).
 			std::uint32_t phase = 1;
 			float depth = 0.0f;
 			std::uint32_t group = 0;
@@ -363,7 +352,7 @@ namespace SceneRenderer::Direct
 			std::uint32_t objectWord = 0;
 		};
 
-		// Matches ForwardSortCS.hlsl's Before, after the phase. ForwardSortCS sorts within one pipeline, where the phase is the same.
+		// ForwardSortCS.hlsl's Before, which has no phase because it sorts within one pipeline.
 		bool Before(const ForwardDraw& a, const ForwardDraw& b)
 		{
 			if (a.phase != b.phase)
@@ -381,7 +370,6 @@ namespace SceneRenderer::Direct
 			return a.first < b.first;
 		}
 
-		/** @brief The signature that draws a_buffer's records with a_layout bound. */
 		rhi::CommandSignatureHandle SignatureFor(const IndirectBuffer& a_buffer, rhi::PipelineLayoutHandle a_layout)
 		{
 			if (a_buffer.layoutSignatures.empty())
@@ -392,7 +380,7 @@ namespace SceneRenderer::Direct
 			::RenderGraph::Fatal("Drawcall Limit Fix", "an indirect recording binds a layout with no draw signature");
 		}
 
-		/** @brief A batch's indirect draws for one part, one per run. */
+		/** @brief A batch's indirect draws for one part. */
 		void RecordRuns(RecordContext& a_context, const CulledBatch& a_batch, std::uint32_t a_part)
 		{
 			const IndirectBuffer& buffer = *a_context.indirect;
@@ -427,7 +415,7 @@ namespace SceneRenderer::Direct
 			CountDrawn(a_context, drawn);
 		}
 
-		// Per recording thread, reused and grown to the largest forward list, never shared.
+		// Reused, grown to the largest forward list.
 		thread_local std::vector<ForwardDraw> forwardDraws;
 	}
 
@@ -470,8 +458,8 @@ namespace SceneRenderer::Direct
 		auto& list = a_context.list;
 		list.SetDescriptorHeaps(bindings.resourceHeap, bindings.samplerHeap);
 		list.SetPrimitiveTopology(rhi::PrimitiveTopology::TriangleList);
-		// Pushed pipelines are built for the main pass's formats. A set's faces draw into its own target (the reflection's R16G16B16A16 cube), so they keep
-		// their view pipelines (VUID-vkCmdDrawIndexed-dynamicRenderingUnusedAttachments-08911). D3D12 builds no unpulled pipelines.
+		// Pushed pipelines are built for the main pass's formats, so a set that draws into its own target keeps its view pipelines
+		// (VUID-vkCmdDrawIndexed-dynamicRenderingUnusedAttachments-08911). D3D12 builds no unpulled pipelines.
 		a_context.pushedColour = !a_context.indirect && !::RenderGraph::Backend::IsD3D12() && bindings.main && bindings.main->layout.valid() &&
 		                         ((a_context.pass == RecordPass::Colour && !DrawsOwnTarget(a_context.view) && a_context.mainTargets &&
 									  !bindings.main->colour.empty()) ||
@@ -513,7 +501,6 @@ namespace SceneRenderer::Direct
 			return (flags & kLaneTerrainGroup1) ? 1u : (flags & kLaneTerrainGroup2) ? 2u :
 			                                                                          0u;
 		};
-		// Each part's draws are consecutive in the buffer.
 		org::services::IndirectRunCounts<3> counts;
 		for (std::uint32_t k = 0; k < a_batch.count; ++k) {
 			const std::uint32_t lane = a_batch.lanes[k];
@@ -529,7 +516,6 @@ namespace SceneRenderer::Direct
 			return indices;
 		auto* runs = a_arena.Make<IndirectRun>(counts.Runs());
 		org::services::IndirectRunWriter<3> writer(counts, *first, runs);
-		// The pulled pipeline a bucket binds, and a shadow view's vertex layout as the run's tag.
 		const auto bind = [&](std::uint32_t a_bucket) {
 			org::services::IndirectRunBinding binding;
 			binding.pipeline = PulledBucketPipeline(a_set, a_view, pass, a_bindings, a_bucket, binding.tag);
@@ -561,9 +547,8 @@ namespace SceneRenderer::Direct
 				const std::uint32_t poolFirst = poolFirsts[args->geometrySlot];
 				if (poolFirst == Draws::IndexPool::kNoRange)
 					continue;
-				// Buckets sharing a pipeline, such as the Z groups, make one run.
 				const std::uint32_t at = writer.Append(part);
-				// Write-combined memory, so write in order and never read. Each prefix word is a draw's last instance or its rows.
+				// Write-combined memory, so write in order and never read. The prefix word is the draw's instance or its rows.
 				std::byte* const record = mapped + std::uint64_t(at) * stride;
 				if (rows) {
 					const auto addresses = RowAddresses(a_set, a_bindings, args->rows);
@@ -598,7 +583,6 @@ namespace SceneRenderer::Direct
 		}
 		const std::uint32_t before = a_context.drawn;
 		const ViewBatch& batch = *a_batch.batch;
-		// Main colour draws the terrain groups in the second pass.
 		const bool skipTerrain = a_context.view == ViewType::Main && a_context.pass == RecordPass::Colour;
 		for (std::uint32_t k = 0; k < a_batch.count; ++k) {
 			const std::uint32_t lane = a_batch.lanes[k];
@@ -642,10 +626,7 @@ namespace SceneRenderer::Direct
 
 	namespace
 	{
-		/**
-		 * @brief The batches' draws with their sort keys, sorted: all of a forward list's, or, of a list that holds others, only the
-		 * lanes whose a_laneBits are a_lanes. Reads a_bindings' sort rows, view-projection and pool firsts.
-		 */
+		/** @brief The batches' draws with a_laneBits equal to a_lanes, sorted. Reads a_bindings' sort rows, view-projection and pool firsts. */
 		void SortForward(const ViewBatchSet& a_set, const RecordBindings& a_bindings, std::span<const CulledBatch* const> a_batches, std::uint32_t a_laneBits,
 			std::uint32_t a_lanes, std::vector<ForwardDraw>& a_draws)
 		{
@@ -660,10 +641,10 @@ namespace SceneRenderer::Direct
 					if ((FlagsOf(batch, lane) & a_laneBits) != a_lanes)
 						continue;
 					const std::uint32_t object = batch.object[lane];
-					// A BSOrderedNode group's leaf sorts at its node's centre, otherwise at its bound's centre.
+					// A BSOrderedNode group's leaf sorts at its node's centre.
 					ForwardDraw draw{};
 					draw.object = object;
-					// A refraction lane only draws in the refraction pass, which has two pipelines, whatever the list's buckets are.
+					// The refraction pass has two pipelines, whatever the list's buckets are.
 					draw.bucket = (FlagsOf(batch, lane) & kLaneRefraction) ? ((FlagsOf(batch, lane) & kLaneRefractionLines) ? 1u : 0u) :
 					              batch.pipelineBucket                     ? batch.pipelineBucket[lane] :
 					                                                         0u;
@@ -681,7 +662,6 @@ namespace SceneRenderer::Direct
 							draw.group = (std::bit_cast<std::uint32_t>(centre[0]) * 0x9E3779B1u) ^ (std::bit_cast<std::uint32_t>(centre[1]) * 0x85EBCA77u) ^
 							             (std::bit_cast<std::uint32_t>(centre[2]) * 0xC2B2AE3Du);
 					}
-					// Each sequence is staged as its own draw, as on the GPU path.
 					const std::uint32_t count = batch.sequenceCount ? batch.sequenceCount[lane] : 1u;
 					for (std::uint32_t s = 0; s < count; ++s) {
 						if (!SequenceDrawn(mask, s, laneWord, draw.objectWord))
@@ -773,23 +753,21 @@ namespace SceneRenderer::Direct
 			const auto& family = families[f];
 			if (!((a_families >> f) & 1u) || !draw.pipelines || !draw.arguments.valid() || !family.taken || !family.contribution.main.record)
 				continue;
-			// A family's colour tests EQUAL against its depth draw.
 			if (colour) {
 				list.BindLayout(bindings.main->zLayout);
 				list.PushConstants(rhi::ShaderStage::AllGraphics, 0, kFramePushBinding, 0, kFramePushWords, bindings.framePush.data());
 			}
-			// No HZB in the CPU pipeline, so the depth draw is phase 1's.
+			// The CPU pipeline has no HZB, so the depth draw is phase 1's.
 			family.contribution.main.record(
 				{ list, colour ? Api::DrawFamilyPass::Colour : Api::DrawFamilyPass::Depth, draw.pipelines, draw.row, draw.arguments, {}, {}, draw.indices });
-			// The site's later draws read the index pool.
 			if (draw.indices.valid())
 				list.SetIndexBuffer(rhi::IndexBufferView{ bindings.indexPool, 0, 0, rhi::Format::R16_UInt });
 			++drawn;
 		}
-		// Counts each family's draw so a site that drew only families still counts as drawing.
+		// So a site that drew only families still counts as drawing.
 		a_context.drawn += drawn;
 		CountDrawn(a_context, drawn);
-		// The families bound their own pipelines and words, so the next lane must rebind.
+		// The families bound their own pipelines and words.
 		a_context.boundBucket = ~0u;
 		a_context.boundPipeline = {};
 		a_context.mainLayoutBound = false;
