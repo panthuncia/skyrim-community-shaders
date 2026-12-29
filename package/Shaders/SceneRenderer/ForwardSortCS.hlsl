@@ -65,7 +65,11 @@ bool Before(SortKey a, SortKey b)
 	return a.slot < b.slot;
 }
 
-groupshared SortKey sharedKeys[kTile];
+groupshared float sharedDepth[kTile];
+groupshared uint sharedGroup[kTile];
+groupshared uint sharedOrdinal[kTile];
+groupshared uint sharedObject[kTile];
+groupshared uint sharedFirst[kTile];
 
 [numthreads(64, 1, 1)] void main(uint3 dispatchID : SV_DispatchThreadID, uint3 groupID : SV_GroupID, uint3 threadID : SV_GroupThreadID) {
 	ByteAddressBuffer counts = ResourceDescriptorHeap[CountIndex];
@@ -81,14 +85,30 @@ groupshared SortKey sharedKeys[kTile];
 	[loop] for (uint tile = 0; tile < count; tile += kTile)
 	{
 		const uint other = tile + threadID.x;
-		if (other < count)
-			sharedKeys[threadID.x] = LoadKey(sequences, other);
+		if (other < count) {
+			const SortKey key = LoadKey(sequences, other);
+			sharedDepth[threadID.x] = key.depth;
+			sharedGroup[threadID.x] = key.group;
+			sharedOrdinal[threadID.x] = key.ordinal;
+			sharedObject[threadID.x] = key.object;
+			sharedFirst[threadID.x] = key.first;
+		}
 		GroupMemoryBarrierWithGroupSync();
 		const uint keys = min(kTile, count - tile);
 		if (staged) {
-			// Never before itself.
 			[loop] for (uint k = 0; k < keys; ++k)
-				rank += Before(sharedKeys[k], mine) ? 1u : 0u;
+			{
+				if (tile + k == index)
+					continue;
+				SortKey key;
+				key.depth = sharedDepth[k];
+				key.group = sharedGroup[k];
+				key.ordinal = sharedOrdinal[k];
+				key.object = sharedObject[k];
+				key.first = sharedFirst[k];
+				key.slot = tile + k;
+				rank += Before(key, mine) ? 1u : 0u;
+			}
 		}
 		GroupMemoryBarrierWithGroupSync();
 	}
