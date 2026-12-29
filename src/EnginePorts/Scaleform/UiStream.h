@@ -37,11 +37,7 @@ namespace RenderGraph::Engine::Scaleform
 		std::uint32_t width = 0;
 		std::uint32_t height = 0;
 
-		bool operator==(const TextureInfo& a_other) const
-		{
-			return view == a_other.view && hasView == a_other.hasView && plain == a_other.plain && hasData == a_other.hasData &&
-			       format == a_other.format && width == a_other.width && height == a_other.height;
-		}
+		bool operator==(const TextureInfo&) const = default;
 	};
 
 	TextureInfo ReadTextureInfo(const RE::GTexture* a_texture);

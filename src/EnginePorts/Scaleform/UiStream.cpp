@@ -19,41 +19,16 @@ namespace RenderGraph::Engine::Scaleform
 		/** @brief GMatrix3D from a GMatrix2D (SE 80551). */
 		void From2D(const float (&a_m)[6], float (&a_out)[16])
 		{
-			a_out[0] = a_m[0];
-			a_out[4] = a_m[1];
-			a_out[8] = 0.0f;
-			a_out[12] = a_m[2];
-			a_out[1] = a_m[3];
-			a_out[5] = a_m[4];
-			a_out[9] = 0.0f;
-			a_out[13] = a_m[5];
-			a_out[2] = a_out[3] = 0.0f;
-			a_out[6] = a_out[7] = 0.0f;
-			a_out[10] = 1.0f;
-			a_out[11] = 0.0f;
-			a_out[14] = 0.0f;
-			a_out[15] = 1.0f;
+			const float matrix[16] = { a_m[0], a_m[3], 0.0f, 0.0f, a_m[1], a_m[4], 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, a_m[2], a_m[5], 0.0f, 1.0f };
+			std::memcpy(a_out, matrix, sizeof(matrix));
 		}
 
-		/** @brief a_out = a_a * a_b (SE 80559), each sum in the renderer's order so results match bit for bit. */
+		/** @brief a_out = a * b (SE 80559), each sum in the renderer's order so results match bit for bit. a_out is neither input. */
 		void Multiply(float (&a_out)[16], const float (&a)[16], const float (&b)[16])
 		{
-			a_out[0] = a[0] * b[0] + b[4] * a[1] + a[2] * b[8] + a[3] * b[12];
-			a_out[1] = b[5] * a[1] + b[1] * a[0] + b[9] * a[2] + a[3] * b[13];
-			a_out[2] = b[6] * a[1] + b[2] * a[0] + a[2] * b[10] + a[3] * b[14];
-			a_out[3] = a[0] * b[3] + b[7] * a[1] + a[2] * b[11] + b[15] * a[3];
-			a_out[4] = a[5] * b[4] + a[4] * b[0] + a[6] * b[8] + a[7] * b[12];
-			a_out[5] = b[5] * a[5] + b[1] * a[4] + b[9] * a[6] + a[7] * b[13];
-			a_out[6] = b[6] * a[5] + b[2] * a[4] + a[6] * b[10] + a[7] * b[14];
-			a_out[7] = a[5] * b[7] + a[4] * b[3] + a[6] * b[11] + a[7] * b[15];
-			a_out[8] = a[9] * b[4] + a[8] * b[0] + a[10] * b[8] + a[11] * b[12];
-			a_out[9] = b[5] * a[9] + b[1] * a[8] + b[9] * a[10] + a[11] * b[13];
-			a_out[10] = b[6] * a[9] + b[2] * a[8] + a[10] * b[10] + a[11] * b[14];
-			a_out[11] = a[9] * b[7] + a[8] * b[3] + a[10] * b[11] + a[11] * b[15];
-			a_out[12] = a[13] * b[4] + a[12] * b[0] + b[8] * a[14] + a[15] * b[12];
-			a_out[13] = a[12] * b[1] + b[5] * a[13] + b[9] * a[14] + a[15] * b[13];
-			a_out[14] = b[6] * a[13] + a[12] * b[2] + a[14] * b[10] + a[15] * b[14];
-			a_out[15] = a[12] * b[3] + a[13] * b[7] + b[11] * a[14] + a[15] * b[15];
+			for (int row = 0; row < 16; row += 4)
+				for (int column = 0; column < 4; ++column)
+					a_out[row + column] = a[row] * b[column] + a[row + 1] * b[4 + column] + a[row + 2] * b[8 + column] + a[row + 3] * b[12 + column];
 		}
 
 		/** @brief The fill style's colour transform (SE 82915). */
@@ -121,14 +96,9 @@ namespace RenderGraph::Engine::Scaleform
 	{
 		if (a_stack.empty())
 			return;
-		std::uint32_t mode = 0;
-		for (auto it = a_stack.rbegin(); it != a_stack.rend(); ++it)
-			if (*it > 2) {
-				mode = *it;
-				break;
-			}
+		const auto top = std::find_if(a_stack.rbegin(), a_stack.rend(), [](std::uint32_t a_held) { return a_held > 2; });
+		a_mode = top != a_stack.rend() ? *top : 0;
 		a_stack.pop_back();
-		a_mode = mode;
 	}
 
 	void ApplyMatrix3D(RendererState& a_state, const float (&a_matrix)[6], float (&a_mvp)[4][4])

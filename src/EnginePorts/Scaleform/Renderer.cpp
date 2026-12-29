@@ -92,16 +92,9 @@ namespace RenderGraph::Engine::Scaleform
 					// A record-only stream holds GFx's current target, for when the engine's shadow state names none.
 					DisplayTargets engine;
 					if (display.readsEngineTargets) {
-						switch (ReadEngineTargets(engine, true, a_replay.target)) {
-						case EngineTargets::Read:
-							targets = &engine;
-							break;
-						case EngineTargets::None:
-							targets = nullptr;
-							break;
-						case EngineTargets::Renderer:
-							break;
-						}
+						const auto found = ReadEngineTargets(engine, true, a_replay.target);
+						if (found != EngineTargets::Renderer)
+							targets = found == EngineTargets::Read ? &engine : nullptr;
 					}
 					TranslateBeginDisplay(state, args.background, viewport, args.x0, args.x1, args.y0, args.y1, targets);
 					break;
