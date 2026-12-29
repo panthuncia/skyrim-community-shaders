@@ -17,30 +17,30 @@ namespace RenderGraph::Engine::Targets
 
 		D3D11_TEXTURE2D_DESC Desc2D(const Shape& a_shape)
 		{
-			D3D11_TEXTURE2D_DESC desc{};
-			desc.Width = a_shape.width;
-			desc.Height = a_shape.height;
-			desc.MipLevels = a_shape.mips;
-			desc.ArraySize = a_shape.depthOrSlices;
-			desc.Format = a_shape.format;
-			desc.SampleDesc = { 1, 0 };
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = a_shape.bindFlags;
-			desc.MiscFlags = a_shape.cube ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0u;
-			return desc;
+			return {
+				.Width = a_shape.width,
+				.Height = a_shape.height,
+				.MipLevels = a_shape.mips,
+				.ArraySize = a_shape.depthOrSlices,
+				.Format = a_shape.format,
+				.SampleDesc = { 1, 0 },
+				.Usage = D3D11_USAGE_DEFAULT,
+				.BindFlags = a_shape.bindFlags,
+				.MiscFlags = a_shape.cube ? D3D11_RESOURCE_MISC_TEXTURECUBE : 0u,
+			};
 		}
 
 		D3D11_TEXTURE3D_DESC Desc3D(const Shape& a_shape)
 		{
-			D3D11_TEXTURE3D_DESC desc{};
-			desc.Width = a_shape.width;
-			desc.Height = a_shape.height;
-			desc.Depth = a_shape.depthOrSlices;
-			desc.MipLevels = a_shape.mips;
-			desc.Format = a_shape.format;
-			desc.Usage = D3D11_USAGE_DEFAULT;
-			desc.BindFlags = a_shape.bindFlags;
-			return desc;
+			return {
+				.Width = a_shape.width,
+				.Height = a_shape.height,
+				.Depth = a_shape.depthOrSlices,
+				.MipLevels = a_shape.mips,
+				.Format = a_shape.format,
+				.Usage = D3D11_USAGE_DEFAULT,
+				.BindFlags = a_shape.bindFlags,
+			};
 		}
 
 		Shape CopyShape(const Shape& a_colour, DXGI_FORMAT a_copyFormat)

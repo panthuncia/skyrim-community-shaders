@@ -6,13 +6,6 @@ namespace RenderGraph::Engine::Targets
 {
 	namespace
 	{
-		const UnbackedColour* FindUnbacked(std::uint32_t a_target)
-		{
-			for (const auto& entry : kUnbackedColours)
-				if (entry.target == a_target)
-					return &entry;
-			return nullptr;
-		}
 
 		GraphResources::Export ExportsOf(std::uint32_t a_bindFlags)
 		{
@@ -87,11 +80,10 @@ namespace RenderGraph::Engine::Targets
 		GraphResources::Lifetime DepthLifetime(std::uint32_t a_index)
 		{
 			using Depth = RE::RENDER_TARGETS_DEPTHSTENCIL;
-			if (a_index == static_cast<std::uint32_t>(Depth::kPOST_ZPREPASS_COPY))
-				return GraphResources::Lifetime::Transient;
-			if (a_index == static_cast<std::uint32_t>(Depth::kMAIN_COPY))
-				return GraphResources::Lifetime::History;
-			return GraphResources::Lifetime::Persistent;
+			using GraphResources::Lifetime;
+			return a_index == Depth::kPOST_ZPREPASS_COPY ? Lifetime::Transient :
+			       a_index == Depth::kMAIN_COPY          ? Lifetime::History :
+			                                               Lifetime::Persistent;
 		}
 
 		/**
@@ -277,9 +269,9 @@ namespace RenderGraph::Engine::Targets
 					RenderGraph::Fatal("engine targets", fmt::format("{} generates mips, which the engine asks for only on {}; another plugin changed it", ColourName(i), ColourName(kSaoCameraZ)));
 				if (i != kFramebuffer && record.props.mipLevel != -1)
 					record.mode = Mode::MipView;  // checked below, once every source is sorted
-				else if (const auto* unbacked = FindUnbacked(i)) {
+				else if (const auto unbacked = std::ranges::find(kUnbackedColours, i, &UnbackedColour::target); unbacked != kUnbackedColours.end()) {
 					record.mode = Mode::Unbacked;
-					record.unbacked = unbacked;
+					record.unbacked = &*unbacked;
 				} else
 					record.mode = Mode::Backed;
 			}
@@ -395,8 +387,9 @@ namespace RenderGraph::Engine::Targets
 		for (std::uint32_t i = 0; i < kColourSlots; ++i) {
 			auto& record = state.colours[i];
 			const auto& shape = table.colours[i];
-			if (record.mode == Mode::Backed) {
+			if (record.mode == Mode::Backed || record.mode == Mode::Unbacked)
 				record.copyFormat = static_cast<DXGI_FORMAT>(record.props.format.underlying());
+			if (record.mode == Mode::Backed) {
 				// Native made kFRAMEBUFFER's slot with the swap chain, and the present copies it.
 				std::shared_ptr<org::VersionedTexture> join;
 				if (i == kFramebuffer) {
@@ -412,7 +405,6 @@ namespace RenderGraph::Engine::Targets
 					logger::info("[ORG] {}: declared in format {}, as {} plans it (the engine asks for {})", ColourName(i), static_cast<int>(shape.format), plan->owner,
 						static_cast<int>(record.copyFormat));
 			} else if (record.mode == Mode::Unbacked) {
-				record.copyFormat = static_cast<DXGI_FORMAT>(record.props.format.underlying());
 				++unbacked;
 			}
 		}
