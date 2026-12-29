@@ -817,14 +817,9 @@ namespace RenderGraph::Engine::Tripwire
 			if (verdict.caller != a_caller) {
 				const PatchMap* const map = CurrentPatchMap();
 				verdict = { a_caller, map, -1, 0 };
-				if (const auto function = FunctionStart(a_caller)) {
-					for (std::size_t i = 0; i < map->hooks.size(); ++i) {
-						if (map->hooks[i].function == function) {
-							verdict.hook = static_cast<std::int32_t>(i);
-							break;
-						}
-					}
-				}
+				if (const auto function = FunctionStart(a_caller))
+					if (const auto hook = std::ranges::find(map->hooks, function, &PatchMap::Hook::function); hook != map->hooks.end())
+						verdict.hook = static_cast<std::int32_t>(hook - map->hooks.begin());
 			}
 			if (verdict.hook < 0)
 				return a_caller;
@@ -909,11 +904,7 @@ namespace RenderGraph::Engine::Tripwire
 			return E_NOINTERFACE;
 		}
 
-		template <class F>
-		HRESULT OnWrapped(const HandleCore& a_core, F&& a_call)
-		{
-			return a_call(static_cast<ID3D11DeviceChild*>(a_core.Wrapped()));
-		}
+		ID3D11DeviceChild* Child(const HandleCore& a_core) { return static_cast<ID3D11DeviceChild*>(a_core.Wrapped()); }
 
 		/** @brief Puts a_entry in place of whatever its GUID held. An empty one only removes it. */
 		void KeepPrivateData(HandleCore& a_core, HandleCore::PrivateData&& a_entry)
@@ -931,7 +922,6 @@ namespace RenderGraph::Engine::Tripwire
 
 		HRESULT SetPrivateData(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, UINT a_size, const void* a_data, void* a_caller)
 		{
-			const auto forward = [&](auto* a_object) { return a_object->SetPrivateData(a_guid, a_size, a_data); };
 			if (IsDebugName(a_guid)) {
 				std::string name = a_data ? std::string(static_cast<const char*>(a_data), strnlen(static_cast<const char*>(a_data), a_size)) : std::string();
 				// Memory dumps and captures then name what made a native texture. Views share their texture's owner, so only its own name is passed on.
@@ -943,7 +933,7 @@ namespace RenderGraph::Engine::Tripwire
 				}
 				a_core.SetName(std::move(name));
 				if (a_core.Wrapped())
-					OnWrapped(a_core, forward);
+					Child(a_core)->SetPrivateData(a_guid, a_size, a_data);
 				return S_OK;
 			}
 			// The icon loader and Landscape Seams Fix use tags.
@@ -955,7 +945,7 @@ namespace RenderGraph::Engine::Tripwire
 				return S_OK;
 			}
 			if (a_core.Enter(a_slot, "SetPrivateData", a_caller))
-				return OnWrapped(a_core, forward);
+				return Child(a_core)->SetPrivateData(a_guid, a_size, a_data);
 			return E_FAIL;
 		}
 
@@ -963,7 +953,7 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			if (a_core.Wrapped() || !NativeServicesInstalled()) {
 				if (a_core.Enter(a_slot, "SetPrivateDataInterface", a_caller))
-					return OnWrapped(a_core, [&](auto* a_object) { return a_object->SetPrivateDataInterface(a_guid, a_data); });
+					return Child(a_core)->SetPrivateDataInterface(a_guid, a_data);
 				return E_FAIL;
 			}
 			HandleCore::PrivateData entry{ .guid = a_guid };
@@ -974,24 +964,23 @@ namespace RenderGraph::Engine::Tripwire
 
 		HRESULT GetPrivateData(HandleCore& a_core, std::uint16_t a_slot, REFGUID a_guid, UINT* a_size, void* a_data, void* a_caller)
 		{
+			// D3D11 answers the size alone without a buffer, and MORE_DATA when the entry doesn't fit.
+			HRESULT result = S_OK;
+			const auto fits = [&](std::size_t a_bytes) {
+				const auto room = std::exchange(*a_size, static_cast<UINT>(a_bytes));
+				result = a_data && room < a_bytes ? DXGI_ERROR_MORE_DATA : S_OK;
+				return a_data && room >= a_bytes;
+			};
 			if (!a_core.Wrapped() && a_size && NativeServicesInstalled()) {
 				std::lock_guard guard(a_core.privateLock);
 				const auto& entries = a_core.privateData;
 				if (const auto found = std::ranges::find_if(entries, [&](const auto& a_entry) { return a_entry.guid == a_guid; }); found != entries.end()) {
-					const auto size = found->held ? static_cast<UINT>(sizeof(IUnknown*)) : static_cast<UINT>(found->bytes.size());
-					if (!a_data) {
-						*a_size = size;
-						return S_OK;
-					}
-					if (*a_size < size) {
-						*a_size = size;
-						return DXGI_ERROR_MORE_DATA;
-					}
+					if (!fits(found->held ? sizeof(IUnknown*) : found->bytes.size()))
+						return result;
 					if (found->held)
 						found->held.copy_to(static_cast<IUnknown**>(a_data));
 					else
-						std::memcpy(a_data, found->bytes.data(), size);
-					*a_size = size;
+						std::memcpy(a_data, found->bytes.data(), found->bytes.size());
 					return S_OK;
 				}
 				// Many lookups ask every object, so a missing entry is no tripwire.
@@ -1004,21 +993,12 @@ namespace RenderGraph::Engine::Tripwire
 				if (!a_size)
 					return E_INVALIDARG;
 				const auto name = a_core.Name();
-				const auto size = static_cast<UINT>(name.size());
-				if (!a_data) {
-					*a_size = size;
-					return S_OK;
-				}
-				if (*a_size < size) {
-					*a_size = size;
-					return DXGI_ERROR_MORE_DATA;
-				}
-				std::memcpy(a_data, name.data(), size);
-				*a_size = size;
-				return S_OK;
+				if (fits(name.size()))
+					std::memcpy(a_data, name.data(), name.size());
+				return result;
 			}
 			if (a_core.Enter(a_slot, "GetPrivateData", a_caller))
-				return OnWrapped(a_core, [&](auto* a_object) { return a_object->GetPrivateData(a_guid, a_size, a_data); });
+				return Child(a_core)->GetPrivateData(a_guid, a_size, a_data);
 			Zero(a_size);
 			return E_FAIL;
 		}
