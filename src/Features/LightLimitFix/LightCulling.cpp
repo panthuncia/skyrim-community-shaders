@@ -1,4 +1,3 @@
-
 #include "LightCulling.h"
 
 #include "RenderGraph/AnchorPasses.h"
@@ -12,54 +11,33 @@
 #include "RenderGraph/RunGate.h"
 
 #include <Render/LatchBlock.h>
-#include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
-#include <Resources/Buffers/Buffer.h>
-#include <Resources/Buffers/VersionedBuffer.h>
 
 #include <algorithm>
 #include <cstddef>
-#include <cstring>
 #include <format>
 #include <optional>
 #include <span>
+#include <variant>
 #include <vector>
 
 namespace
 {
 	namespace Frame = RenderGraph::Frame;
 
-	// The client at the Prepass anchor. The pre-main stage's Prepass step names it (RecipeTable.h).
+	// The pre-main stage's Prepass step names it (RecipeTable.h).
 	constexpr const char* kClientId = "cs.llf.light-culling";
-	constexpr const char* kBuildShader = "LightLimitFix/ClusterBuildingCS.hlsl";
-	constexpr const char* kCullShader = "LightLimitFix/ClusterCullingCS.hlsl";
-	// The culling's own buffers, which no other pass reads.
-	constexpr const char* kClustersName = "LightLimitFix::Clusters";
-	constexpr const char* kLightIndexCounterName = "LightLimitFix::LightIndexCounter";
-	constexpr const char* kGateName = "LightLimitFix::CullingGate";
 
-	// The gate's entries: the group counts of the bound buffers' grid, written by each run.
-	constexpr uint32_t kBuildEntry = 0;
-	constexpr uint32_t kCullEntry = 1;
-
-	// Push block of both shaders, only view and latch indices. Must match LLFOrgConstants in OrgBindless.hlsli.
-	struct alignas(16) ClusterConstants
+	enum CullingEntry : uint32_t
 	{
-		uint32_t clustersIndex;
-		uint32_t lightsIndex;
-		uint32_t lightIndexCounterIndex;
-		uint32_t lightIndexListIndex;
-		uint32_t lightGridIndex;
-		uint32_t latchIndex;  // set at record time from the run's latch region
-		uint32_t latchOffset;
-		uint32_t matrixOffset;  // offsetof(LLFLatch, cameraProjInverse) or offsetof(LLFLatch, cameraView)
+		kBuildEntry,
+		kCullEntry,
+		kCullingEntries,
 	};
-	static_assert(sizeof(ClusterConstants) == 32);
-	constexpr uint32_t kConstantWords = sizeof(ClusterConstants) / sizeof(uint32_t);
 
-	// One run's values in its latch region, written by the anchor's commit.
-	// A copy recorded once moves the lights into the buffer the draws read.
-	// The cluster grid is here too, so it changes no recorded pass.
+	// Must match LLFOrgConstants in OrgBindless.hlsli.
+	constexpr uint32_t kConstantWords = 8;
+
+	// One run's values in its latch region, then the lights. Must match OrgBindless.hlsli.
 	struct LLFLatch
 	{
 		float cameraProjInverse[16];
@@ -85,9 +63,6 @@ namespace
 		return a_grid[0] * a_grid[1] * a_grid[2];
 	}
 
-	// The culling's buffers for the session. The lights and the counter never change size. The clusters, the index list and the
-	// grid are declared on the render size, so a new render size is a new version of each, adopted with its revision.
-	// The lights, index list and grid are published by id.
 	struct Resources
 	{
 		Grid setupGrid{};         // the grid Setup was given, used while the render size is zero
@@ -102,10 +77,9 @@ namespace
 		RenderGraph::Programs::Fixed<ComputeProgram> cull;
 		std::shared_ptr<org::LatchBlock> latch;
 		std::shared_ptr<RenderGraph::RunGate> gate;
-		// SetFrame's copy, which the commit writes into its run. Zero lights and no dispatch before the first SetFrame.
+		// SetFrame's copy, which the commit writes into its run.
 		LLFLatch staged{};
-		std::vector<std::byte> stagedLights;  // lightBytes long
-		uint32_t stagedBytes = 0;
+		std::vector<std::byte> stagedLights;
 	};
 
 	/**
@@ -136,186 +110,30 @@ namespace
 		return grid;
 	}
 
-	struct DispatchFrame
-	{
-		std::shared_ptr<const ComputeProgram> program;
-		ClusterConstants constants{};
-		uint32_t entry = 0;
-		std::shared_ptr<const org::LatchBlock> latch;  // its run's region is found at record time
-		std::shared_ptr<const RenderGraph::RunGate> gate;
-	};
-
-	bool Dispatches(const DispatchFrame& a_frame)
-	{
-		return a_frame.program && a_frame.latch && a_frame.gate;
-	}
-
-	// a_constants carry the pass's view indices. The group counts are the run's, in the gate.
-	void RecordDispatch(const DispatchFrame& a_frame, ClusterConstants a_constants, org::PassRecordContext& a_recording)
-	{
-		auto constants = a_constants;
-		const auto region = a_frame.latch->At(a_recording.Run());
-		constants.latchIndex = region.srvIndex;
-		constants.latchOffset = static_cast<uint32_t>(region.offset);
-		a_frame.gate->Dispatch(a_recording, *a_frame.program, std::span<const uint32_t>(reinterpret_cast<const uint32_t*>(&constants), kConstantWords),
-			a_frame.entry);
-	}
-
-	// Nothing about the buffers' size is recorded, so only the program tells revisions apart.
-	void AppendProgramRevision(const ComputeProgram* a_program, std::vector<uint64_t>& a_out)
-	{
-		a_out.push_back(reinterpret_cast<uintptr_t>(a_program));
-	}
-
-	ClusterConstants BaseConstants(uint32_t a_matrixOffset)
-	{
-		ClusterConstants constants{};
-		constants.matrixOffset = a_matrixOffset;
-		return constants;
-	}
-
-	/** @brief A declared buffer's slot, which passes declare so its versions need no build. */
-	org::ResourceResolverAndRange SlotOf(const Frame::DeclaredBuffer& a_buffer)
-	{
-		return org::ResourceResolverAndRange(*a_buffer->BufferVersions());
-	}
-
-	// 64 clusters a group. Also resets the culling counter.
-	struct BuildBindings
-	{
-		org::DeclaredViewToken clusters, counter;
-	};
-
-	class BuildClustersPass final : public org::TypedRenderGraphPass<BuildClustersPass, DispatchFrame, BuildBindings>
-	{
-	public:
-		explicit BuildClustersPass(std::shared_ptr<Resources> a_resources) :
-			resources(std::move(a_resources)) {}
-
-		BuildBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			return { a_builder.UnorderedAccess(SlotOf(resources->clusters)).View(), a_builder.UnorderedAccess(resources->lightIndexCounter->Graph()).View() };
-		}
-
-		// The grids and the projection are latched, and the group counts are in the gate.
-		void Revision(std::vector<uint64_t>& a_out) const
-		{
-			AppendProgramRevision(resources->build.Get().get(), a_out);
-		}
-
-		DispatchFrame Prepare(const BuildBindings&, const org::PassPrepareContext&) const
-		{
-			DispatchFrame frame{};
-			frame.program = resources->build.Get();
-			frame.constants = BaseConstants(offsetof(LLFLatch, cameraProjInverse));
-			frame.entry = kBuildEntry;
-			frame.latch = resources->latch;
-			frame.gate = resources->gate;
-			return frame;
-		}
-
-		static void Record(const BuildBindings& a_bindings, const DispatchFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			if (!Dispatches(a_frame))
-				return;
-			auto constants = a_frame.constants;
-			constants.clustersIndex = a_recording.Index(a_bindings.clusters);
-			constants.lightIndexCounterIndex = a_recording.Index(a_bindings.counter);
-			RecordDispatch(a_frame, constants, a_recording);
-		}
-
-	private:
-		std::shared_ptr<Resources> resources;
-	};
-
-	// Per-cluster light lists into lightIndexList and lightGrid.
-	struct CullBindings
-	{
-		org::DeclaredViewToken clusters, lights, counter, lightIndexList, lightGrid;
-	};
-
-	class CullLightsPass final : public org::TypedRenderGraphPass<CullLightsPass, DispatchFrame, CullBindings>
-	{
-	public:
-		explicit CullLightsPass(std::shared_ptr<Resources> a_resources) :
-			resources(std::move(a_resources)) {}
-
-		CullBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			return {
-				a_builder.ShaderResource(SlotOf(resources->clusters)).View(),
-				a_builder.ShaderResource(resources->lights->Graph()).View(),
-				a_builder.UnorderedAccess(resources->lightIndexCounter->Graph()).View(),
-				a_builder.UnorderedAccess(SlotOf(resources->lightIndexList)).View(),
-				a_builder.UnorderedAccess(SlotOf(resources->lightGrid)).View(),
-			};
-		}
-
-		void Revision(std::vector<uint64_t>& a_out) const
-		{
-			AppendProgramRevision(resources->cull.Get().get(), a_out);
-		}
-
-		DispatchFrame Prepare(const CullBindings&, const org::PassPrepareContext&) const
-		{
-			DispatchFrame frame{};
-			frame.program = resources->cull.Get();
-			frame.constants = BaseConstants(offsetof(LLFLatch, cameraView));
-			frame.entry = kCullEntry;
-			frame.latch = resources->latch;
-			frame.gate = resources->gate;
-			return frame;
-		}
-
-		static void Record(const CullBindings& a_bindings, const DispatchFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			if (!Dispatches(a_frame))
-				return;
-			auto constants = a_frame.constants;
-			constants.clustersIndex = a_recording.Index(a_bindings.clusters);
-			constants.lightsIndex = a_recording.Index(a_bindings.lights);
-			constants.lightIndexCounterIndex = a_recording.Index(a_bindings.counter);
-			constants.lightIndexListIndex = a_recording.Index(a_bindings.lightIndexList);
-			constants.lightGridIndex = a_recording.Index(a_bindings.lightGrid);
-			RecordDispatch(a_frame, constants, a_recording);
-		}
-
-	private:
-		std::shared_ptr<Resources> resources;
-	};
-
-	/** @brief The client's key. The culling always runs, so there is one registration for the session. */
-	struct CullingKey
-	{
-		bool operator==(const CullingKey&) const = default;
-	};
-
 	/** @brief The light copy, cluster build and cull at the Prepass anchor, first among its passes, since its readers there follow it. */
 	void MakeCullingClient(const std::shared_ptr<Resources>& a_resources, FrameAnchors::ClientDesc& a_client)
 	{
+		using namespace RenderGraph::AnchorPasses;
+		const auto& resources = *a_resources;
 		a_client.id = kClientId;
+		Builder builder(FrameAnchors::Anchor::Prepass, "cs.llf", -300, resources.latch, resources.gate);
 		// On the graphics queue with the culling, so no other queue waits for it.
-		a_client.passes.push_back({ .name = "cs.llf.latch-lights",
-			.anchor = FrameAnchors::Anchor::Prepass,
-			.order = -300,
-			.kind = FrameAnchors::PassKind::Copy,
-			.make = [a_resources] {
-				return RenderGraph::AnchorPasses::MakeLatchCopy({ { a_resources->lights->Graph(), kLatchLightsOffset, a_resources->lightBytes } }, a_resources->latch);
-			} });
-		a_client.passes.push_back({ .name = "cs.llf.build-clusters",
-			.anchor = FrameAnchors::Anchor::Prepass,
-			.order = -299,
-			.kind = FrameAnchors::PassKind::Compute,
-			.make = [a_resources]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<BuildClustersPass>(a_resources); } });
-		a_client.passes.push_back({ .name = "cs.llf.cull-lights",
-			.anchor = FrameAnchors::Anchor::Prepass,
-			.order = -298,
-			.kind = FrameAnchors::PassKind::Compute,
-			.make = [a_resources]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<CullLightsPass>(a_resources); } });
+		builder.Add("latch-lights", FrameAnchors::PassKind::Copy, [a_resources] {
+			return MakeLatchCopy({ { a_resources->lights->Graph(), kLatchLightsOffset, a_resources->lightBytes } }, a_resources->latch);
+		});
+		// Also resets the counter.
+		builder.Add(Dispatch{ .name = "build-clusters",
+			.program = resources.build.Get(),
+			.bindings = { Bind::Uav(*resources.clusters), Bind::Unused(), Bind::Uav(*resources.lightIndexCounter), Bind::Unused(), Bind::Unused(), Bind::Latch(0),
+				Bind::Handle(offsetof(LLFLatch, cameraProjInverse)) },
+			.gate = kBuildEntry });
+		builder.Add(Dispatch{ .name = "cull-lights",
+			.program = resources.cull.Get(),
+			.bindings = { Bind::Srv(*resources.clusters), Bind::Srv(*resources.lights), Bind::Uav(*resources.lightIndexCounter), Bind::Uav(*resources.lightIndexList),
+				Bind::Uav(*resources.lightGrid), Bind::Latch(0), Bind::Handle(offsetof(LLFLatch, cameraView)) },
+			.gate = kCullEntry });
+		a_client.passes = builder.TakeOrFatal(LightCulling::kName);
 		// The published three are registered here too, so the graph has them whatever order the clients register in.
-		// A declared buffer registers its slot.
 		a_client.registerResources = [a_resources](org::RenderGraph& a_graph) {
 			a_resources->lights->Register(a_graph);
 			a_resources->clusters->Register(a_graph);
@@ -333,8 +151,8 @@ namespace
 			const Grid grid = BoundGrid(resources);
 			std::copy(grid.begin(), grid.end(), latch.clusterSize);
 			resources.latch->WriteValue(run, 0, latch);
-			if (resources.stagedBytes)
-				resources.latch->Write(run, kLatchLightsOffset, std::span<const std::byte>(resources.stagedLights.data(), resources.stagedBytes));
+			if (!resources.stagedLights.empty())
+				resources.latch->Write(run, kLatchLightsOffset, resources.stagedLights);
 			// Whole groups. The shaders skip clusters outside the grid.
 			if (!ClustersOf(grid))
 				return;
@@ -345,57 +163,36 @@ namespace
 		a_client.gates = { a_resources->gate };
 	}
 
-	D3D11_BUFFER_DESC StructuredDesc(uint32_t a_elements, uint32_t a_stride, bool a_unorderedAccess)
+	D3D11_BUFFER_DESC ClusterBufferDesc(uint32_t a_elements, uint32_t a_stride, bool a_unorderedAccess)
 	{
-		D3D11_BUFFER_DESC desc{};
-		desc.ByteWidth = a_elements * a_stride;
-		desc.Usage = D3D11_USAGE_DEFAULT;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | (a_unorderedAccess ? D3D11_BIND_UNORDERED_ACCESS : 0u);
-		desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-		desc.StructureByteStride = a_stride;
-		return desc;
+		return CD3D11_BUFFER_DESC(a_elements * a_stride, D3D11_BIND_SHADER_RESOURCE | (a_unorderedAccess ? D3D11_BIND_UNORDERED_ACCESS : 0u), D3D11_USAGE_DEFAULT, 0,
+			D3D11_RESOURCE_MISC_BUFFER_STRUCTURED, a_stride);
 	}
 
-	const GraphResources::Options kPersistent{ .lifetime = GraphResources::Lifetime::Persistent };
+	const GraphResources::Options kPersistentBuffer{ .lifetime = GraphResources::Lifetime::Persistent };
 
-	/** @brief Materialized now, living as long as the culling. */
-	std::unique_ptr<GraphResources::StructuredBuffer> CreateStructured(uint32_t a_elements, uint32_t a_stride, bool a_unorderedAccess, std::string_view a_name)
+	std::unique_ptr<GraphResources::StructuredBuffer> MakeCullingBuffer(uint32_t a_elements, uint32_t a_stride, bool a_unorderedAccess, std::string_view a_name)
 	{
-		return std::make_unique<GraphResources::StructuredBuffer>(StructuredDesc(a_elements, a_stride, a_unorderedAccess), a_elements, std::string(a_name),
-			kPersistent);
+		return std::make_unique<GraphResources::StructuredBuffer>(ClusterBufferDesc(a_elements, a_stride, a_unorderedAccess), a_elements, std::string(a_name),
+			kPersistentBuffer);
 	}
 
-	/**
-	* @brief A buffer of a_perCluster elements a cluster of the render size's grid, declared on the render size, so a new render
-	* size is a new version.
-	*/
+	/** @brief A buffer of a_perCluster elements a cluster of the render size's grid. A new render size is a new version. */
 	Frame::DeclaredBuffer DeclareClusterBuffer(const Grid& a_setupGrid, uint32_t a_perCluster, uint32_t a_stride, std::string_view a_name)
 	{
 		return Frame::DeclareBuffer(
 			std::string(a_name), Frame::DependsOn(Frame::Vars::RenderSize()),
 			[a_setupGrid, a_perCluster, a_stride](const Frame::Inputs& a_values) {
-				return StructuredDesc(ClustersOf(GridFor(a_setupGrid, a_values.Get(Frame::Vars::RenderSize()))) * a_perCluster, a_stride, true);
+				return ClusterBufferDesc(ClustersOf(GridFor(a_setupGrid, a_values.Get(Frame::Vars::RenderSize()))) * a_perCluster, a_stride, true);
 			},
-			kPersistent);
-	}
-
-	bool Made(const std::unique_ptr<GraphResources::StructuredBuffer>& a_buffer)
-	{
-		return a_buffer && *a_buffer;
-	}
-
-	bool Made(const Frame::DeclaredBuffer& a_buffer)
-	{
-		return a_buffer && static_cast<bool>(*a_buffer) && a_buffer->BufferVersions();
+			kPersistentBuffer);
 	}
 }
 
 struct LightCulling::Impl
 {
 	std::shared_ptr<Resources> resources;
-	RenderGraph::Frame::DeclaredClient client;
-	uint32_t maxLights = 0;
-	uint32_t lightStride = 0;
+	Frame::DeclaredClient client;
 };
 
 LightCulling::LightCulling() = default;
@@ -403,71 +200,55 @@ LightCulling::~LightCulling() = default;
 
 void LightCulling::Setup(const std::array<uint32_t, 3>& a_clusterCapacity, uint32_t a_maxLights, uint32_t a_lightStride, uint32_t a_maxLightsPerCluster)
 {
-	// The cluster buffers follow the render size through their declarations, so one setup serves the session.
 	if (!BeginSetup())
 		return;
 
-	try {
-		auto state = std::make_unique<Impl>();
-		state->maxLights = a_maxLights;
-		state->lightStride = a_lightStride;
-		auto resources = std::make_shared<Resources>();
-		const auto queue = [](const char* a_source) {
-			return RenderGraph::Programs::Queue("LightLimitFix",
-				ComputeProgram::Desc{ .source = a_source, .constantWords = kConstantWords });
-		};
-		resources->build = queue(kBuildShader);
-		resources->cull = queue(kCullShader);
-		resources->gate = RenderGraph::RunGate::Create(kGateName, 2);
-		resources->setupGrid = a_clusterCapacity;
-		// The grid the first versions are made for: the newest render size's, as the declarations' descriptions read it.
-		resources->firstGrid = GridFor(a_clusterCapacity, Frame::Inputs(nullptr).Get(Frame::Vars::RenderSize()));
-		resources->lightBytes = a_maxLights * a_lightStride;
-		resources->lights = CreateStructured(a_maxLights, a_lightStride, false, kLightsId);
-		resources->latch = RenderGraph::MakeLatch("cs.llf.latch", kLatchLightsOffset + a_maxLights * a_lightStride);
-		resources->stagedLights.assign(resources->lightBytes, std::byte{ 0 });
-		resources->clusters = DeclareClusterBuffer(a_clusterCapacity, 1, sizeof(float) * 8, kClustersName);
-		resources->lightIndexCounter = CreateStructured(1, sizeof(uint32_t), true, kLightIndexCounterName);
-		resources->lightIndexList = DeclareClusterBuffer(a_clusterCapacity, a_maxLightsPerCluster, sizeof(uint32_t), kLightIndexListId);
-		resources->lightGrid = DeclareClusterBuffer(a_clusterCapacity, 1, sizeof(uint32_t) * 4, kLightGridId);
-		if (!Made(resources->lights) || !Made(resources->clusters) || !Made(resources->lightIndexCounter) || !Made(resources->lightIndexList) ||
-			!Made(resources->lightGrid))
-			Fatal("its buffers could not be created");
-		state->resources = resources;
-		// One registration for the session, held by the pre-main stage from the first revision on.
-		state->client = Frame::DeclareClient<CullingKey>(
-			kClientId, Frame::DependsOn(), [](const Frame::Inputs&) -> std::optional<CullingKey> { return CullingKey{}; },
-			[resources](const CullingKey&, FrameAnchors::ClientDesc& a_client) {
-				MakeCullingClient(resources, a_client);
-				return true;
-			});
-		// Other epochs read them by id, ordered after the culling. The declared two are published as their slots.
-		PublishedResources::Publish(kLightsId, *resources->lights);
-		PublishedResources::Publish(kLightIndexListId, *resources->lightIndexList);
-		PublishedResources::Publish(kLightGridId, *resources->lightGrid);
-		impl = std::move(state);
-		const auto& grid = resources->firstGrid;
-		logger::info("[ORG] Light culling runs on the render graph at the Prepass anchor ({} clusters, grid at most {}x{}x{}; the buffers follow the render size)", ClustersOf(grid),
-			grid[0], grid[1], grid[2]);
-	} catch (const std::exception& e) {
-		Fatal(std::format("its setup threw ({})", e.what()));
-	}
+	auto resources = std::make_shared<Resources>();
+	const auto queue = [](const char* a_source) {
+		return RenderGraph::Programs::Queue("LightLimitFix", ComputeProgram::Desc{ .source = a_source, .constantWords = kConstantWords });
+	};
+	resources->build = queue("LightLimitFix/ClusterBuildingCS.hlsl");
+	resources->cull = queue("LightLimitFix/ClusterCullingCS.hlsl");
+	resources->gate = RenderGraph::RunGate::Create("LightLimitFix::CullingGate", kCullingEntries);
+	resources->setupGrid = a_clusterCapacity;
+	resources->firstGrid = GridFor(a_clusterCapacity, Frame::Inputs(nullptr).Get(Frame::Vars::RenderSize()));
+	resources->lightBytes = a_maxLights * a_lightStride;
+	resources->lights = MakeCullingBuffer(a_maxLights, a_lightStride, false, kLightsId);
+	resources->latch = RenderGraph::MakeLatch("cs.llf.latch", kLatchLightsOffset + resources->lightBytes);
+	resources->stagedLights.reserve(resources->lightBytes);
+	resources->clusters = DeclareClusterBuffer(a_clusterCapacity, 1, sizeof(float) * 8, "LightLimitFix::Clusters");
+	resources->lightIndexCounter = MakeCullingBuffer(1, sizeof(uint32_t), true, "LightLimitFix::LightIndexCounter");
+	resources->lightIndexList = DeclareClusterBuffer(a_clusterCapacity, a_maxLightsPerCluster, sizeof(uint32_t), kLightIndexListId);
+	resources->lightGrid = DeclareClusterBuffer(a_clusterCapacity, 1, sizeof(uint32_t) * 4, kLightGridId);
+
+	auto state = std::make_unique<Impl>();
+	state->resources = resources;
+	// One registration for the session, held by the pre-main stage from the first revision on.
+	state->client = Frame::DeclareClient<std::monostate>(
+		kClientId, Frame::DependsOn(), [](const Frame::Inputs&) -> std::optional<std::monostate> { return std::monostate{}; },
+		[resources](const std::monostate&, FrameAnchors::ClientDesc& a_client) {
+			MakeCullingClient(resources, a_client);
+			return true;
+		});
+	PublishedResources::Publish(kLightsId, *resources->lights);
+	PublishedResources::Publish(kLightIndexListId, *resources->lightIndexList);
+	PublishedResources::Publish(kLightGridId, *resources->lightGrid);
+	impl = std::move(state);
+	const auto& grid = resources->firstGrid;
+	logger::info("[ORG] Light culling runs on the render graph at the Prepass anchor ({} clusters, grid at most {}x{}x{}; the buffers follow the render size)", ClustersOf(grid),
+		grid[0], grid[1], grid[2]);
 }
 
 void LightCulling::SetFrame(const FrameInputs& a_inputs)
 {
 	auto& resources = *impl->resources;
-	const uint32_t lightCount = a_inputs.lights ? (std::min)(a_inputs.lightCount, impl->maxLights) : 0u;
-	const uint32_t bytes = lightCount * impl->lightStride;
 	auto& latch = resources.staged;
-	std::memcpy(latch.cameraProjInverse, a_inputs.cameraProjInverse.data(), sizeof(latch.cameraProjInverse));
-	std::memcpy(latch.cameraView, a_inputs.cameraView.data(), sizeof(latch.cameraView));
+	std::ranges::copy(a_inputs.cameraProjInverse, latch.cameraProjInverse);
+	std::ranges::copy(a_inputs.cameraView, latch.cameraView);
 	latch.lightsNear = a_inputs.lightsNear;
 	latch.lightsFar = a_inputs.lightsFar;
-	latch.lightCount = lightCount;
-	if (bytes)
-		std::memcpy(resources.stagedLights.data(), a_inputs.lights, bytes);
-	resources.stagedBytes = bytes;
+	latch.lightCount = a_inputs.lightCount;
+	resources.stagedLights.assign(a_inputs.lights.begin(), a_inputs.lights.end());
 }
 
 std::array<uint32_t, 3> LightCulling::ClusterGrid() const

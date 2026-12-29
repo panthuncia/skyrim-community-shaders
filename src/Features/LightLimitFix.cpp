@@ -919,21 +919,14 @@ void LightLimitFix::UpdateLights()
 
 	lightCount = std::min((uint)lightsData.size(), MAX_LIGHTS);
 
-	CullOnRenderGraph(lightsData);
-}
-
-void LightLimitFix::CullOnRenderGraph(const eastl::vector<LightData>& a_lightsData)
-{
 	LightCulling::FrameInputs inputs{};
-	inputs.lights = a_lightsData.data();
+	inputs.lights = std::as_bytes(std::span(lightsData.data(), lightCount));
 	inputs.lightCount = lightCount;
 	inputs.lightsNear = Snapshot::Core().cameraNear;
 	inputs.lightsFar = Snapshot::Core().cameraFar;
 	// The same matrices the shaders read from the FrameBuffer block (row-major).
 	std::memcpy(inputs.cameraProjInverse.data(), &Snapshot::FrameCamera::Main().GetCameraProjInverse(), sizeof(float) * 16);
 	std::memcpy(inputs.cameraView.data(), &Snapshot::FrameCamera::Main().GetCameraView(), sizeof(float) * 16);
-
-	// The Prepass anchor's commit writes these into its run. Its passes report their own GPU time (RenderGraphRuntime::ProfilerName).
 	LightCulling::Get().SetFrame(inputs);
 }
 

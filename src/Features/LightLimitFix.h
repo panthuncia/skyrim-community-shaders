@@ -573,9 +573,6 @@ struct LightLimitFix : OverlayFeature
 		bool SkipRedundantLightAttach = true;
 	};
 
-	/** @brief Hands the frame's lights to the render graph, which culls them at the Prepass anchor. */
-	void CullOnRenderGraph(const eastl::vector<LightData>& a_lightsData);
-
 	Settings settings;
 
 	/** @brief The room numbers LightData::roomFlags holds (four 32-bit words). */

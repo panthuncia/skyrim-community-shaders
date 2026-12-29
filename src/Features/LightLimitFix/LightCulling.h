@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <d3d11.h>
 #include <memory>
+#include <span>
 #include <string_view>
 
 /**
@@ -26,10 +27,9 @@ public:
 	static constexpr std::string_view kLightIndexListId = "LightLimitFix::LightIndexList";
 	static constexpr std::string_view kLightGridId = "LightLimitFix::LightGrid";
 
-	/** @brief Copied at Execute. Nothing is retained by reference. */
 	struct FrameInputs
 	{
-		const void* lights = nullptr;
+		std::span<const std::byte> lights;
 		uint32_t lightCount = 0;
 		float lightsNear = 0.0f;
 		float lightsFar = 0.0f;
