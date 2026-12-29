@@ -50,7 +50,7 @@ public:
 	/** @brief Serializes current reference effect settings to the JSON blob. */
 	void SaveSettings() override;
 
-	/** @brief Writes the edits into the game's BGSReferenceEffect and refreshes the live sky effect. */
+	/** @brief Also refreshes the live sky effect. */
 	void ApplyChanges(const Settings& edits) override;
 
 	/** @brief Collects all searchable reference effect settings for the search dropdown. */

@@ -68,7 +68,6 @@ public:
 	/** @brief Collects all searchable lighting template settings for the search dropdown. */
 	std::vector<SearchResult> CollectSearchableSettings() const override;
 
-	/** @brief Writes the edits into the game's BGSLightingTemplate data. */
 	void ApplyChanges(const Settings& edits) override;
 
 	/** @brief Reads the game's BGSLightingTemplate data into the widget settings. */

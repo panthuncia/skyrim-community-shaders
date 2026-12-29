@@ -57,7 +57,6 @@ public:
 	/** @brief Serializes current volumetric lighting settings to the JSON blob. */
 	void SaveSettings() override;
 
-	/** @brief Writes the edits into the game's BGSVolumetricLighting form. */
 	void ApplyChanges(const Settings& edits) override;
 
 	/** @brief Collects all searchable volumetric lighting settings for the search dropdown. */

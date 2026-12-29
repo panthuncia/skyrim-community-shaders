@@ -92,7 +92,7 @@ public:
 		CaptureVanillaSettings();
 	}
 
-	/** @brief A cloud layer's preview. Null while it is read, and after a failed read until the cache is cleared. */
+	/** @brief Null while it is read, and after a failed read until the cache is cleared. */
 	struct CloudPreview
 	{
 		winrt::com_ptr<ID3D11ShaderResourceView> srv;
@@ -124,13 +124,12 @@ public:
 	/** @brief Whether the editor lets weathers inherit and this one has a parent to inherit from. */
 	bool InheritsFromParent() const;
 
-	/** @brief Writes the edits into the game's TESWeather data. */
 	void ApplyChanges(const Settings& edits) override;
 
 	/** @brief Reads the game's TESWeather data into the widget settings. */
 	void LoadWeatherValues();
 
-	/** @brief Applies the settings to the weather form, reinitializes the weather when a form reference changed, and hands inherited values to the children. */
+	/** @brief Also reinitializes the weather when a form reference changed, and hands inherited values to the children. */
 	void RequestApply() override;
 
 	/** @brief Reverted form references are only read when the weather reinitializes. */
