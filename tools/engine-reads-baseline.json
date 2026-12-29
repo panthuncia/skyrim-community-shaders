@@ -6,7 +6,6 @@
   "src/EnginePorts/ImageSpace/NativePost.cpp": 6,
   "src/EnginePorts/ImageSpace/NativeWorld.cpp": 5,
   "src/EnginePorts/ImageSpace/Screenshots.cpp": 3,
-  "src/EnginePorts/ImageSpace/Steps.cpp": 1,
   "src/EnginePorts/ImageSpace/WorldSteps.cpp": 1,
   "src/EnginePorts/Scaleform/Renderer.cpp": 1,
   "src/EnginePorts/Scaleform/Translation.cpp": 2,
