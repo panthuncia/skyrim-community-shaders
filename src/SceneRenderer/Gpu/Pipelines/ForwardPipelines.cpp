@@ -218,9 +218,8 @@ namespace SceneRenderer
 		f.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		lane.dirty = true;
 		if (!precompile.forward.keys.contains(a_key))
-			logger::warn("[DCLF] on-demand pipeline build: forward VS {:08X} PS {:08X} flags {:X} runtime VS {:08X} PS {:08X}, colour {} colour 2 {} depth {}",
-				a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.flags, a_key.runtimeVertex, a_key.runtimePixel, static_cast<int>(forwardTargets.colour),
-				static_cast<int>(forwardTargets.colour2), static_cast<int>(forwardTargets.depth));
+			logger::warn("[DCLF] on-demand pipeline build: {} runtime VS {:08X} PS {:08X}, colour {} colour 2 {} depth {}", DescribeKey(a_key), a_key.runtimeVertex,
+				a_key.runtimePixel, static_cast<int>(forwardTargets.colour), static_cast<int>(forwardTargets.colour2), static_cast<int>(forwardTargets.depth));
 	}
 
 	org::services::PipelinePayload DrawPipelines::Impl::BuildRefraction(rhi::Device a_device, rhi::PipelineLayoutHandle a_layout, const ShaderPrograms::ShadowProgram* a_program,

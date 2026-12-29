@@ -69,14 +69,41 @@ namespace SceneRenderer
 		using Clock = std::chrono::steady_clock;
 	}
 
+	namespace
+	{
+		/** @brief A tag is one word of a manifest line. */
+		std::string ManifestTag(std::string_view a_prefix, std::string_view a_name)
+		{
+			std::string tag(a_prefix);
+			tag += a_name;
+			std::ranges::replace_if(tag, [](char a_c) { return a_c == ' ' || a_c == '\t'; }, '-');
+			return tag;
+		}
+
+		/** @brief The first kMainManifestKeyWords of a main or deferred range line's identity. */
+		PipelineWords KeyWords(const PipelineKey& a_key)
+		{
+			return { a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.rasterFlags, a_key.passDescriptor, static_cast<std::uint32_t>(a_key.vertexLayout),
+				static_cast<std::uint32_t>(a_key.vertexLayout >> 32), a_key.runtimeVertex, a_key.runtimePixel };
+		}
+		void ReadKeyWords(const PipelineWords& a_words, PipelineKey& a_key)
+		{
+			a_key.vertexDescriptor = a_words[0];
+			a_key.pixelDescriptor = a_words[1];
+			a_key.rasterFlags = a_words[2];
+			a_key.passDescriptor = a_words[3];
+			a_key.vertexLayout = std::uint64_t{ a_words[4] } | (std::uint64_t{ a_words[5] } << 32);
+			a_key.runtimeVertex = a_words[6];
+			a_key.runtimePixel = a_words[7];
+		}
+	}
+
 	std::string DrawPipelines::Impl::MainManifestTag(const PipelineKey& a_key)
 	{
 		const auto family = KeyFamily(a_key.rasterFlags);
 		if (family == Api::ProgramFamily::Count)
 			return "lighting";
-		std::string tag(std::string_view(Extensions::ProgramFamilyOf(family).keyName));
-		std::ranges::replace(tag, ' ', '-');
-		std::ranges::replace(tag, '\t', '-');
+		std::string tag = ManifestTag({}, Extensions::ProgramFamilyOf(family).keyName);
 		// Never another kind's tag or Lighting's.
 		if (tag.empty() || !IsMainPipelineTag(tag) || tag == "lighting")
 			tag.insert(0, "family-");
@@ -85,8 +112,7 @@ namespace SceneRenderer
 
 	PipelineWords DrawPipelines::Impl::MainManifestIdentity(const PipelineKey& a_key, const TargetFormats& a_targets, bool a_frontCCW)
 	{
-		PipelineWords words{ a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.rasterFlags, a_key.passDescriptor, static_cast<std::uint32_t>(a_key.vertexLayout),
-			static_cast<std::uint32_t>(a_key.vertexLayout >> 32), a_key.runtimeVertex, a_key.runtimePixel };
+		auto words = KeyWords(a_key);
 		PipelinePrecompileDetail::AppendTargetWords(words, a_targets);
 		words.push_back(a_frontCCW ? 1u : 0u);
 		return words;
@@ -94,31 +120,21 @@ namespace SceneRenderer
 
 	std::string DrawPipelines::Impl::DeferredManifestTag(const PipelineKey& a_key)
 	{
-		std::string tag(kDeferredPipelineTagPrefix);
-		tag += Extensions::ProgramFamilyOf(KeyFamily(a_key.rasterFlags)).keyName;
-		std::ranges::replace(tag, ' ', '-');
-		std::ranges::replace(tag, '\t', '-');
-		return tag;
+		return ManifestTag(kDeferredPipelineTagPrefix, Extensions::ProgramFamilyOf(KeyFamily(a_key.rasterFlags)).keyName);
 	}
 
 	PipelineWords DrawPipelines::Impl::DeferredManifestIdentity(const PipelineKey& a_key, bool a_frontCCW)
 	{
-		return { a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.rasterFlags, a_key.passDescriptor, static_cast<std::uint32_t>(a_key.vertexLayout),
-			static_cast<std::uint32_t>(a_key.vertexLayout >> 32), a_key.runtimeVertex, a_key.runtimePixel, a_frontCCW ? 1u : 0u };
+		auto words = KeyWords(a_key);
+		words.push_back(a_frontCCW ? 1u : 0u);
+		return words;
 	}
 
 	bool DrawPipelines::Impl::DeferredFromManifest(std::string_view a_tag, const PipelineWords& a_identity, PipelineKey& a_key, bool& a_frontCCW)
 	{
 		if (a_identity.size() != kMainManifestKeyWords + 1 || a_identity.back() > 1)
 			return false;
-		const auto* w = a_identity.data();
-		a_key.vertexDescriptor = w[0];
-		a_key.pixelDescriptor = w[1];
-		a_key.rasterFlags = w[2];
-		a_key.passDescriptor = w[3];
-		a_key.vertexLayout = std::uint64_t{ w[4] } | (std::uint64_t{ w[5] } << 32);
-		a_key.runtimeVertex = w[6];
-		a_key.runtimePixel = w[7];
+		ReadKeyWords(a_identity, a_key);
 		a_frontCCW = a_identity.back() != 0;
 		const auto family = KeyFamily(a_key.rasterFlags);
 		return family != Api::ProgramFamily::Count && Extensions::FamilyRules(a_key.rasterFlags).deferredRanges && DeferredManifestTag(a_key) == a_tag;
@@ -185,15 +201,8 @@ namespace SceneRenderer
 		using namespace PipelinePrecompileDetail;
 		if (a_identity.size() != kMainManifestIdentityWords || a_inputs.size() != kManifestStateWords)
 			return false;
-		const auto* w = a_identity.data();
-		a_key.vertexDescriptor = w[0];
-		a_key.pixelDescriptor = w[1];
-		a_key.rasterFlags = w[2];
-		a_key.passDescriptor = w[3];
-		a_key.vertexLayout = std::uint64_t{ w[4] } | (std::uint64_t{ w[5] } << 32);
-		a_key.runtimeVertex = w[6];
-		a_key.runtimePixel = w[7];
-		w += kMainManifestKeyWords;
+		ReadKeyWords(a_identity, a_key);
+		const auto* w = a_identity.data() + kMainManifestKeyWords;
 		if (!ReadTargetWords(w, a_targets))
 			return false;
 		const std::uint32_t frontCCW = w[2 + a_targets.colors.size()];
@@ -261,11 +270,7 @@ namespace SceneRenderer
 
 	std::string DrawPipelines::Impl::DrawFamilyManifestTag(Api::DrawFamily a_family)
 	{
-		std::string tag(kDrawFamilyPipelineTagPrefix);
-		tag += Extensions::DrawFamilyOf(a_family).keyName;
-		std::ranges::replace(tag, ' ', '-');
-		std::ranges::replace(tag, '\t', '-');
-		return tag;
+		return ManifestTag(kDrawFamilyPipelineTagPrefix, Extensions::DrawFamilyOf(a_family).keyName);
 	}
 
 	PipelineWords DrawPipelines::Impl::DrawFamilyManifestIdentity(const TargetFormats& a_targets, bool a_frontCCW)
@@ -395,131 +400,113 @@ namespace SceneRenderer
 		for (std::size_t f = 0; f < kDrawFamilyLanes; ++f)
 			job->families[f] = Extensions::DrawFamilyOn(static_cast<Api::DrawFamily>(f)) && impl->drawFamilySource[f].load(std::memory_order_relaxed);
 		std::uint32_t malformed = 0, newRasterStates = 0;
-		for (const auto& [tag, tagLines] : keys.Lines()) {
-			const bool shadowTag = tag == kShadowPipelineTag;
-			for (const auto& [identity, inputs] : tagLines) {
-				const bool expanded = keys.IsExpanded(tag, identity);
-				if (shadowTag) {
-					ShadowPipelineKey key{};
-					Impl::ShadowRasterState raster{};
-					if (!Impl::ShadowFromManifest(identity, key, raster)) {
-						++malformed;
-						continue;
-					}
-					// While no feature clips the sun's casters, the lines with window-clip states are skipped too.
-					if ((raster.depthFormat != input.shadowFormat && raster.depthFormat != input.occlusionFormat) || (raster.windowClip && Extensions::SunCasterClipIds().empty())) {
-						++job->otherTargets;
-						continue;
-					}
-					// A shadow view with this state later gets the same id.
-					bool added = false;
-					key.viewState = impl->ShadowRasterStateIdOf(raster, added);
-					newRasterStates += added ? 1u : 0u;
-					job->shadow.keys.push_back(key);
-					if (expanded)
-						job->shadow.expanded.try_emplace(key, Impl::ManifestLine{ tag, identity, inputs });
-				} else if (tag == kForwardPipelineTag) {
-					ForwardPipelineKey key{};
-					ForwardTargets lineTargets{};
-					bool frontCCW = false;
-					if (!Impl::ForwardFromManifest(identity, key, lineTargets, frontCCW)) {
-						++malformed;
-						continue;
-					}
-					const auto view = Extensions::ForwardKeyView(key.flags);
-					const auto family = ForwardFamilyOf(key.flags);
-					const bool sourced = family == Api::DrawFamily::Count ? input.lighting != nullptr : impl->drawFamilySource[static_cast<std::size_t>(family)].load(std::memory_order_relaxed) != nullptr;
-					// A view with a second colour target draws into the main pass's first two (the first person). A line of another session's, with HDR on or off,
-					// must not prime the view.
-					const bool mainColours = lineTargets.colour2 == DXGI_FORMAT_UNKNOWN || (lineTargets.colour == Targets().colors[0] && lineTargets.colour2 == Targets().colors[1]);
-					if (view == Api::kNoViewSet || !sourced || !mainColours || !input.frontCCW || frontCCW != *input.frontCCW) {
-						++job->otherTargets;
-						continue;
-					}
-					// The first line primes the view's targets, as its frame would post them. A line for others is skipped and kept.
-					auto& viewTargets = input.viewTargets[view.index];
-					if (viewTargets.colour == DXGI_FORMAT_UNKNOWN)
-						viewTargets = lineTargets;
-					else if (!(viewTargets == lineTargets)) {
-						++job->otherTargets;
-						continue;
-					}
-					job->forward.keys.push_back(key);
-					if (expanded)
-						job->forward.expanded.try_emplace(key, Impl::ManifestLine{ tag, identity, inputs });
-				} else if (tag == kRefractionPipelineTag) {
-					if (identity.size() != kRefractionIdentityWords || identity[2] > 0xF || identity[3] > 1) {
-						++malformed;
-						continue;
-					}
-					const auto format = static_cast<DXGI_FORMAT>(identity[0]);
-					auto* utility = CS_ENGINE_READ(Shaders, RecordTime, globals::game::utilityShader);
-					if (format == DXGI_FORMAT_UNKNOWN || !utility || static_cast<DXGI_FORMAT>(identity[1]) != Targets().depth || !input.frontCCW ||
-						(identity[3] != 0) != *input.frontCCW || (input.refractionUtility && (input.refractionFormat != format || input.refractionWriteMask != identity[2]))) {
-						++job->otherTargets;
-						continue;
-					}
-					// As the forward epoch posts them (SetRefractionInputs). Other values there later build it again.
-					input.refractionUtility = utility;
-					input.refractionFormat = format;
-					input.refractionWriteMask = static_cast<std::uint8_t>(identity[2]);
-					job->refraction = true;
-				} else if (tag.starts_with(kDeferredPipelineTagPrefix)) {
-					PipelineKey key{};
-					bool frontCCW = false;
-					if (!Impl::DeferredFromManifest(tag, identity, key, frontCCW)) {
-						++malformed;
-						continue;
-					}
-					const auto family = static_cast<std::size_t>(KeyFamily(key.rasterFlags));
-					if (!input.familySource[family] || !input.frontCCW || frontCCW != *input.frontCCW) {
-						++job->otherTargets;
-						continue;
-					}
-					job->deferred.push_back(key);
-				} else if (tag.starts_with(kDrawFamilyPipelineTagPrefix)) {
-					std::size_t f = 0;
-					while (f < kDrawFamilyLanes && !(Extensions::DrawFamilies()[f].taken && Impl::DrawFamilyManifestTag(static_cast<Api::DrawFamily>(f)) == tag))
-						++f;
-					TargetFormats lineTargets{};
-					bool frontCCW = false;
-					if (f == kDrawFamilyLanes || !impl->drawFamilySource[f].load(std::memory_order_relaxed)) {
-						++job->otherTargets;  // not drawn this session
-						continue;
-					}
-					Impl::EngineState state{};
-					const std::uint32_t bits = std::uint32_t(Extensions::DrawFamilies()[f].contribution.program.writeMode) << kRasterWriteModeShift;
-					if (!Impl::DrawFamilyFromManifest(identity, lineTargets, frontCCW) || !Impl::EngineStateFromWords(inputs, bits, state)) {
-						++malformed;
-						continue;
-					}
-					if (!(lineTargets == Targets()) || !input.frontCCW || frontCCW != *input.frontCCW) {
-						++job->otherTargets;
-						continue;
-					}
-					job->states.try_emplace(bits, state);
-				} else {
-					PipelineKey key{};
-					TargetFormats lineTargets{};
-					bool frontCCW = false;
-					std::uint32_t bits = 0;
-					Impl::EngineState state{};
-					if (!Impl::MainFromManifest(identity, inputs, key, lineTargets, frontCCW, bits, state) || Impl::MainManifestTag(key) != tag) {
-						++malformed;
-						continue;
-					}
-					// Built for other targets or another winding: skipped and kept, for a session that has them again.
-					if (!(lineTargets == Targets()) || !input.frontCCW || frontCCW != *input.frontCCW) {
-						++job->otherTargets;
-						continue;
-					}
-					job->main.keys.push_back(key);
-					job->states.try_emplace(bits, state);
-					if (expanded)
-						job->main.expanded.try_emplace(key, Impl::ManifestLine{ tag, identity, inputs });
-				}
+		enum class Line : std::uint8_t
+		{
+			Queued,
+			Malformed,
+			OtherTargets  // or a feature not drawn this session: skipped and kept
+		};
+		const auto queue = [&](const std::string& tag, const PipelineWords& identity, const PipelineWords& inputs) {
+			const bool expanded = keys.IsExpanded(tag, identity);
+			if (tag == kShadowPipelineTag) {
+				ShadowPipelineKey key{};
+				Impl::ShadowRasterState raster{};
+				if (!Impl::ShadowFromManifest(identity, key, raster))
+					return Line::Malformed;
+				// While no feature clips the sun's casters, the lines with window-clip states are skipped too.
+				if ((raster.depthFormat != input.shadowFormat && raster.depthFormat != input.occlusionFormat) || (raster.windowClip && Extensions::SunCasterClipIds().empty()))
+					return Line::OtherTargets;
+				// A shadow view with this state later gets the same id.
+				bool added = false;
+				key.viewState = impl->ShadowRasterStateIdOf(raster, added);
+				newRasterStates += added ? 1u : 0u;
+				job->shadow.keys.push_back(key);
+				if (expanded)
+					job->shadow.expanded.try_emplace(key, Impl::ManifestLine{ tag, identity, inputs });
+			} else if (tag == kForwardPipelineTag) {
+				ForwardPipelineKey key{};
+				ForwardTargets lineTargets{};
+				bool frontCCW = false;
+				if (!Impl::ForwardFromManifest(identity, key, lineTargets, frontCCW))
+					return Line::Malformed;
+				const auto view = Extensions::ForwardKeyView(key.flags);
+				const auto family = ForwardFamilyOf(key.flags);
+				const bool sourced = family == Api::DrawFamily::Count ? input.lighting != nullptr : impl->drawFamilySource[static_cast<std::size_t>(family)].load(std::memory_order_relaxed) != nullptr;
+				// A view with a second colour target draws into the main pass's first two (the first person). A line of another session's, with HDR on or off,
+				// must not prime the view.
+				const bool mainColours = lineTargets.colour2 == DXGI_FORMAT_UNKNOWN || (lineTargets.colour == Targets().colors[0] && lineTargets.colour2 == Targets().colors[1]);
+				if (view == Api::kNoViewSet || !sourced || !mainColours || !input.frontCCW || frontCCW != *input.frontCCW)
+					return Line::OtherTargets;
+				// The first line primes the view's targets, as its frame would post them. A line for others is skipped and kept.
+				auto& viewTargets = input.viewTargets[view.index];
+				if (viewTargets.colour == DXGI_FORMAT_UNKNOWN)
+					viewTargets = lineTargets;
+				else if (!(viewTargets == lineTargets))
+					return Line::OtherTargets;
+				job->forward.keys.push_back(key);
+				if (expanded)
+					job->forward.expanded.try_emplace(key, Impl::ManifestLine{ tag, identity, inputs });
+			} else if (tag == kRefractionPipelineTag) {
+				if (identity.size() != kRefractionIdentityWords || identity[2] > 0xF || identity[3] > 1)
+					return Line::Malformed;
+				const auto format = static_cast<DXGI_FORMAT>(identity[0]);
+				auto* utility = CS_ENGINE_READ(Shaders, RecordTime, globals::game::utilityShader);
+				if (format == DXGI_FORMAT_UNKNOWN || !utility || static_cast<DXGI_FORMAT>(identity[1]) != Targets().depth || !input.frontCCW ||
+					(identity[3] != 0) != *input.frontCCW || (input.refractionUtility && (input.refractionFormat != format || input.refractionWriteMask != identity[2])))
+					return Line::OtherTargets;
+				// As the forward epoch posts them (SetRefractionInputs). Other values there later build it again.
+				input.refractionUtility = utility;
+				input.refractionFormat = format;
+				input.refractionWriteMask = static_cast<std::uint8_t>(identity[2]);
+				job->refraction = true;
+			} else if (tag.starts_with(kDeferredPipelineTagPrefix)) {
+				PipelineKey key{};
+				bool frontCCW = false;
+				if (!Impl::DeferredFromManifest(tag, identity, key, frontCCW))
+					return Line::Malformed;
+				const auto family = static_cast<std::size_t>(KeyFamily(key.rasterFlags));
+				if (!input.familySource[family] || !input.frontCCW || frontCCW != *input.frontCCW)
+					return Line::OtherTargets;
+				job->deferred.push_back(key);
+			} else if (tag.starts_with(kDrawFamilyPipelineTagPrefix)) {
+				std::size_t f = 0;
+				while (f < kDrawFamilyLanes && !(Extensions::DrawFamilies()[f].taken && Impl::DrawFamilyManifestTag(static_cast<Api::DrawFamily>(f)) == tag))
+					++f;
+				TargetFormats lineTargets{};
+				bool frontCCW = false;
+				if (f == kDrawFamilyLanes || !impl->drawFamilySource[f].load(std::memory_order_relaxed))
+					return Line::OtherTargets;  // not drawn this session
+				Impl::EngineState state{};
+				const std::uint32_t bits = std::uint32_t(Extensions::DrawFamilies()[f].contribution.program.writeMode) << kRasterWriteModeShift;
+				if (!Impl::DrawFamilyFromManifest(identity, lineTargets, frontCCW) || !Impl::EngineStateFromWords(inputs, bits, state))
+					return Line::Malformed;
+				if (!(lineTargets == Targets()) || !input.frontCCW || frontCCW != *input.frontCCW)
+					return Line::OtherTargets;
+				job->states.try_emplace(bits, state);
+			} else {
+				PipelineKey key{};
+				TargetFormats lineTargets{};
+				bool frontCCW = false;
+				std::uint32_t bits = 0;
+				Impl::EngineState state{};
+				if (!Impl::MainFromManifest(identity, inputs, key, lineTargets, frontCCW, bits, state) || Impl::MainManifestTag(key) != tag)
+					return Line::Malformed;
+				// Built for other targets or another winding: skipped and kept, for a session that has them again.
+				if (!(lineTargets == Targets()) || !input.frontCCW || frontCCW != *input.frontCCW)
+					return Line::OtherTargets;
+				job->main.keys.push_back(key);
+				job->states.try_emplace(bits, state);
+				if (expanded)
+					job->main.expanded.try_emplace(key, Impl::ManifestLine{ tag, identity, inputs });
 			}
-		}
+			return Line::Queued;
+		};
+		for (const auto& [tag, tagLines] : keys.Lines())
+			for (const auto& [identity, inputs] : tagLines) {
+				const auto line = queue(tag, identity, inputs);
+				malformed += line == Line::Malformed;
+				job->otherTargets += line == Line::OtherTargets;
+			}
 		// The engine's state objects exist since its renderer started.
 		for (const auto& key : job->deferred) {
 			const auto draws = Extensions::DeferredDrawsOf(key);
@@ -594,10 +581,7 @@ namespace SceneRenderer
 		if (a_identity.size() != kMainManifestIdentityWords)
 			return std::nullopt;
 		PipelineKey key{};
-		key.vertexDescriptor = a_identity[0];
-		key.pixelDescriptor = a_identity[1];
-		key.rasterFlags = a_identity[2];
-		key.passDescriptor = a_identity[3];
+		ReadKeyWords(a_identity, key);
 		bool blendOnly = false;
 		return EngineStateBitsOf(key, blendOnly);
 	}
@@ -744,7 +728,7 @@ namespace SceneRenderer
 		if (!p.active)
 			return;
 		auto& l = lane;
-		const auto settle = [&](auto& a_family, auto& a_keys, auto&& a_built, auto&& a_failed) {
+		const auto settle = [&](auto& a_family, auto& a_keys, auto&& a_built) {
 			using Keys = std::remove_cvref_t<decltype(a_keys)>;
 			using Key = typename Keys::key_type;
 			if (a_keys.empty())
@@ -763,7 +747,7 @@ namespace SceneRenderer
 				} else if (found->second.failed) {
 					// Play needs it too, so it stays failed (ForgetStartupKey counts the others).
 					p.failed.fetch_add(1, std::memory_order_relaxed);
-					a_failed(key);
+					logger::warn("[DCLF] pipeline precompile: {} failed; dropped from the pipeline manifest", DescribeKey(key));
 				} else if (a_built(found->second)) {
 					p.built.fetch_add(1, std::memory_order_relaxed);
 				} else {
@@ -774,11 +758,10 @@ namespace SceneRenderer
 			for (const auto& key : settled)
 				a_keys.erase(key);
 		};
-		settle(l, p.main.keys, [](const Entry& a_entry) { return a_entry.index != kNotReady; }, [](const PipelineKey& a_key) { logger::warn("[DCLF] pipeline precompile: {} failed; dropped from the pipeline manifest", DescribeKey(a_key)); });
-		settle(l.shadow, p.shadow.keys, [](const Entry& a_entry) { return a_entry.index != kNotReady; }, [](const ShadowPipelineKey& a_key) { logger::warn("[DCLF] pipeline precompile: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {} failed; dropped from the pipeline manifest",
-																																				  a_key.technique, a_key.rasterFlags, a_key.vertexLayout, a_key.viewState); });
-		settle(l.forward, p.forward.keys, [](const ForwardEntry& a_entry) { return a_entry.built != nullptr; }, [](const ForwardPipelineKey& a_key) { logger::warn("[DCLF] pipeline precompile: forward VS {:08X} PS {:08X} flags {:X} failed; dropped from the pipeline manifest", a_key.vertexDescriptor,
-																																						  a_key.pixelDescriptor, a_key.flags); });
+		const auto published = [](const Entry& a_entry) { return a_entry.index != kNotReady; };
+		settle(l, p.main.keys, published);
+		settle(l.shadow, p.shadow.keys, published);
+		settle(l.forward, p.forward.keys, [](const ForwardEntry& a_entry) { return a_entry.built != nullptr; });
 		const auto* input = l.input.get();
 		for (std::size_t d = 0; d < kDrawFamilyLanes; ++d) {
 			if (!p.families[d])
@@ -1025,10 +1008,7 @@ namespace SceneRenderer
 		// Its request found the view state among these.
 		if (const auto* input = lane.input.get(); input && input->shadowStates && key.viewState && key.viewState <= input->shadowStates->size())
 			DropStartupLine(std::string(kShadowPipelineTag), ShadowManifestIdentity(key, (*input->shadowStates)[key.viewState - 1]));
-		logger::warn(
-			"[DCLF] pipeline precompile: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {} failed: {}; left out of the next startup, "
-			"built again if a view asks for it",
-			key.technique, key.rasterFlags, key.vertexLayout, key.viewState, a_why);
+		logger::warn("[DCLF] pipeline precompile: {} failed: {}; left out of the next startup, built again if a view asks for it", DescribeKey(key), a_why);
 	}
 
 	void DrawPipelines::Impl::ForgetStartupKey(const ForwardPipelineKey& a_key, std::string_view a_why)
@@ -1041,8 +1021,7 @@ namespace SceneRenderer
 		const auto view = Extensions::ForwardKeyView(key.flags);
 		if (const auto* input = lane.input.get(); input && input->frontCCW && view != Api::kNoViewSet)
 			DropStartupLine(std::string(kForwardPipelineTag), ForwardManifestIdentity(key, input->viewTargets[view.index], *input->frontCCW));
-		logger::warn("[DCLF] pipeline precompile: forward VS {:08X} PS {:08X} flags {:X} failed: {}; left out of the next startup, built again if a view asks for it",
-			key.vertexDescriptor, key.pixelDescriptor, key.flags, a_why);
+		logger::warn("[DCLF] pipeline precompile: {} failed: {}; left out of the next startup, built again if a view asks for it", DescribeKey(key), a_why);
 	}
 
 	void DrawPipelines::Impl::ForgetStartupFamily(std::size_t a_family, std::string_view a_why)

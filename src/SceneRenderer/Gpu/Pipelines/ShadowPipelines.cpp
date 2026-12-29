@@ -184,8 +184,7 @@ namespace SceneRenderer
 			std::move(background));
 		s.counters.requested.fetch_add(1, std::memory_order_relaxed);
 		if (!startup)
-			logger::warn("[DCLF] on-demand pipeline build: shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {}, format {}, {}", a_key.technique,
-				a_key.rasterFlags, a_key.vertexLayout, a_key.viewState, static_cast<int>(rasterState.depthFormat), casters);
+			logger::warn("[DCLF] on-demand pipeline build: {}, format {}, {}", DescribeKey(a_key), static_cast<int>(rasterState.depthFormat), casters);
 	}
 
 	void DrawPipelines::Impl::AdmitShadow()

@@ -1127,6 +1127,14 @@ namespace SceneRenderer
 				family != Api::ProgramFamily::Count ? std::string_view(Extensions::ProgramFamilyOf(family).keyName) : LightingTechniqueName((a_key.passDescriptor >> 24) & 0x3f),
 				a_key.rasterFlags, a_key.vertexLayout, a_key.runtimeVertex, a_key.runtimePixel);
 		}
+		static std::string DescribeKey(const ShadowPipelineKey& a_key)
+		{
+			return fmt::format("shadow technique {:08X}, raster {:X}, vertex layout {:016X}, view state {}", a_key.technique, a_key.rasterFlags, a_key.vertexLayout, a_key.viewState);
+		}
+		static std::string DescribeKey(const ForwardPipelineKey& a_key)
+		{
+			return fmt::format("forward VS {:08X} PS {:08X} flags {:X}", a_key.vertexDescriptor, a_key.pixelDescriptor, a_key.flags);
+		}
 
 		bool Initialize();
 
