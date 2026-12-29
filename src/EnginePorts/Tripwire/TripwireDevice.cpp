@@ -239,12 +239,10 @@ namespace RenderGraph::Engine::Tripwire
 		/** @brief A native view carries its resource's ORG resource and owner, so lookups through the view find them. */
 		Options NativeViewOptions(const char* a_kind, ID3D11Resource* a_resource)
 		{
-			Options options;
 			const auto* resource = Detail::CoreOf(a_resource);
-			options.name = resource ? fmt::format("{} {}", resource->Name(), a_kind) : fmt::format("Native::{}", a_kind);
-			options.graph = GraphResourceOf(a_resource);
-			options.owner = OwnerOf(a_resource);
-			return options;
+			return { .name = resource ? fmt::format("{} {}", resource->Name(), a_kind) : fmt::format("Native::{}", a_kind),
+				.graph = GraphResourceOf(a_resource),
+				.owner = OwnerOf(a_resource) };
 		}
 
 		/** @brief E_INVALIDARG for a null description of a resource without a default here. */
@@ -271,12 +269,7 @@ namespace RenderGraph::Engine::Tripwire
 		}
 
 		/** @brief The engine's debug name replaces this one later. */
-		Options NativeOptions(const char* a_kind)
-		{
-			Options options;
-			options.name = fmt::format("Native::{}", a_kind);
-			return options;
-		}
+		Options NativeOptions(const char* a_kind) { return { .name = fmt::format("Native::{}", a_kind) }; }
 
 		/**
 		 * @name State descriptions as D3D11 stores them. Readers convert every target and face, so parts the state ignores hold D3D11's defaults
@@ -861,10 +854,10 @@ namespace RenderGraph::Engine::Tripwire
 		TW_SWAP_CHAIN_SITE(Present);
 		if (Native::PluginPresents::Running())
 			return Native::PluginPresents::Answer();
-		if (twNative)
+		if (twNative) {
 			Native::PluginPresents::NotePresent();
-		if (twNative)
 			return twNative->present(a_syncInterval, a_flags);
+		}
 		core.Record(twSlot, "Present", twCaller, false, {});
 		return E_FAIL;
 	}
@@ -872,11 +865,10 @@ namespace RenderGraph::Engine::Tripwire
 	HRESULT STDMETHODCALLTYPE SwapChainHandle::GetBuffer(UINT a_buffer, REFIID a_riid, void** a_out)
 	{
 		TW_SWAP_CHAIN_SITE(GetBuffer);
-		if (twNative)
-			if (const HRESULT twResult = ForeignDraws::NativeBackBuffer(twCaller, a_riid, a_out); twResult != E_NOINTERFACE)
-				return twResult;
-		if (twNative)
-			return twNative->getBuffer(a_buffer, a_riid, a_out);
+		if (twNative) {
+			const HRESULT twResult = ForeignDraws::NativeBackBuffer(twCaller, a_riid, a_out);
+			return twResult != E_NOINTERFACE ? twResult : twNative->getBuffer(a_buffer, a_riid, a_out);
+		}
 		core.Record(twSlot, "GetBuffer", twCaller, false, {});
 		Detail::Zero(a_out);
 		return E_FAIL;

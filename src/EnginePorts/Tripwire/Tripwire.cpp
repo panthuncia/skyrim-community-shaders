@@ -39,40 +39,34 @@ namespace RenderGraph::Engine::Tripwire
 
 		struct ImageRange
 		{
-			std::uintptr_t begin = 0;
-			std::uintptr_t end = 0;
+			std::uintptr_t begin = 0, end = 0;
+
+			bool Holds(const void* a_address) const
+			{
+				const auto address = reinterpret_cast<std::uintptr_t>(a_address);
+				return address >= begin && address < end;
+			}
 		};
 
+		ImageRange RangeOf(std::uintptr_t a_base)
+		{
+			if (!a_base)
+				return {};
+			const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(a_base);
+			const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(a_base + dos->e_lfanew);
+			return { a_base, a_base + nt->OptionalHeader.SizeOfImage };
+		}
+
+		/** @brief CS's own image, where every handle class's vtable lives. */
 		const ImageRange& OwnImage()
 		{
-			static const ImageRange range = [] {
-				ImageRange out;
-				const HMODULE module = Util::ModuleAt(reinterpret_cast<const void*>(&OwnImage));
-				if (!module)
-					return out;
-				const auto base = reinterpret_cast<std::uintptr_t>(module);
-				const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-				const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
-				out.begin = base;
-				out.end = base + nt->OptionalHeader.SizeOfImage;
-				return out;
-			}();
+			static const ImageRange range = RangeOf(reinterpret_cast<std::uintptr_t>(Util::ModuleAt(reinterpret_cast<const void*>(&OwnImage))));
 			return range;
 		}
 
 		const ImageRange& GameImage()
 		{
-			static const ImageRange range = [] {
-				ImageRange out;
-				const auto base = REL::Module::get().base();
-				if (!base)
-					return out;
-				const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-				const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
-				out.begin = base;
-				out.end = base + nt->OptionalHeader.SizeOfImage;
-				return out;
-			}();
+			static const ImageRange range = RangeOf(REL::Module::get().base());
 			return range;
 		}
 
@@ -236,6 +230,7 @@ namespace RenderGraph::Engine::Tripwire
 				std::size_t count = 0;
 				std::array<const void*, kMaxMethodSlots> entries{};
 				std::array<std::array<std::uint64_t, 2>, kMaxMethodSlots> heads{};  // first 16 bytes of CS's method in each slot
+				bool operator==(const Table&) const = default;
 			};
 			struct Hook
 			{
@@ -246,18 +241,6 @@ namespace RenderGraph::Engine::Tripwire
 			};
 			std::array<Table, 2> tables;
 			std::vector<Hook> hooks;
-
-			bool SameState(const PatchMap& a_other) const
-			{
-				for (std::size_t i = 0; i < tables.size(); ++i) {
-					const auto& a = tables[i];
-					const auto& b = a_other.tables[i];
-					if (a.table != b.table || a.count != b.count || !std::equal(a.entries.begin(), a.entries.begin() + a.count, b.entries.begin()) ||
-						!std::equal(a.heads.begin(), a.heads.begin() + a.count, b.heads.begin()))
-						return false;
-				}
-				return true;
-			}
 		};
 
 		constexpr std::array<Kind, 2> kPatchedKinds{ Kind::Device, Kind::DeviceContext };
@@ -348,12 +331,8 @@ namespace RenderGraph::Engine::Tripwire
 			std::size_t added = 0;
 			{
 				std::lock_guard guard(maps.lock);
-				for (const auto& old : maps.seen) {
-					if (old->SameState(*made)) {
-						map = old.get();
-						break;
-					}
-				}
+				if (const auto old = std::ranges::find(maps.seen, made->tables, [](const auto& a_map) -> const auto& { return a_map->tables; }); old != maps.seen.end())
+					map = old->get();
 				if (!map) {
 					map = maps.seen.emplace_back(std::move(made)).get();
 					added = maps.seen.size();
@@ -550,102 +529,30 @@ namespace RenderGraph::Engine::Tripwire
 					ReportLocked(sites, "periodic", false);
 			}
 		}
+
+		struct KindInfo
+		{
+			const char* name;
+			std::span<const char* const> slots;
+		};
+
+		// In Kind's order.
+#define TW_KIND(Iface) \
+	KindInfo { #Iface, Iface##Trips::kSlotNames }
+		constexpr std::array kKindInfo{ TW_KIND(ID3D11Texture1D), TW_KIND(ID3D11Texture2D), TW_KIND(ID3D11Texture3D), TW_KIND(ID3D11Buffer),
+			TW_KIND(ID3D11ShaderResourceView), TW_KIND(ID3D11RenderTargetView), TW_KIND(ID3D11DepthStencilView), TW_KIND(ID3D11UnorderedAccessView),
+			TW_KIND(ID3D11VertexShader), TW_KIND(ID3D11PixelShader), TW_KIND(ID3D11ComputeShader), TW_KIND(ID3D11InputLayout), TW_KIND(ID3D11BlendState),
+			TW_KIND(ID3D11DepthStencilState), TW_KIND(ID3D11RasterizerState), TW_KIND(ID3D11SamplerState), TW_KIND(ID3D11Query),
+			TW_KIND(ID3D11DeviceContext), TW_KIND(ID3D11Device), TW_KIND(IDXGISwapChain) };
+#undef TW_KIND
+		static_assert(kKindInfo.size() == kKinds);
 	}
 
-	const char* InterfaceName(Kind a_kind)
-	{
-		switch (a_kind) {
-		case Kind::Texture1D:
-			return "ID3D11Texture1D";
-		case Kind::Texture2D:
-			return "ID3D11Texture2D";
-		case Kind::Texture3D:
-			return "ID3D11Texture3D";
-		case Kind::Buffer:
-			return "ID3D11Buffer";
-		case Kind::ShaderResourceView:
-			return "ID3D11ShaderResourceView";
-		case Kind::RenderTargetView:
-			return "ID3D11RenderTargetView";
-		case Kind::DepthStencilView:
-			return "ID3D11DepthStencilView";
-		case Kind::UnorderedAccessView:
-			return "ID3D11UnorderedAccessView";
-		case Kind::VertexShader:
-			return "ID3D11VertexShader";
-		case Kind::PixelShader:
-			return "ID3D11PixelShader";
-		case Kind::ComputeShader:
-			return "ID3D11ComputeShader";
-		case Kind::InputLayout:
-			return "ID3D11InputLayout";
-		case Kind::BlendState:
-			return "ID3D11BlendState";
-		case Kind::DepthStencilState:
-			return "ID3D11DepthStencilState";
-		case Kind::RasterizerState:
-			return "ID3D11RasterizerState";
-		case Kind::SamplerState:
-			return "ID3D11SamplerState";
-		case Kind::Query:
-			return "ID3D11Query";
-		case Kind::DeviceContext:
-			return "ID3D11DeviceContext";
-		case Kind::Device:
-			return "ID3D11Device";
-		case Kind::SwapChain:
-			return "IDXGISwapChain";
-		default:
-			return "?";
-		}
-	}
+	const char* InterfaceName(Kind a_kind) { return a_kind < Kind::Count ? kKindInfo[static_cast<std::size_t>(a_kind)].name : "?"; }
 
 	std::span<const char* const> SlotNames(Kind a_kind)
 	{
-		switch (a_kind) {
-		case Kind::Texture1D:
-			return ID3D11Texture1DTrips::kSlotNames;
-		case Kind::Texture2D:
-			return ID3D11Texture2DTrips::kSlotNames;
-		case Kind::Texture3D:
-			return ID3D11Texture3DTrips::kSlotNames;
-		case Kind::Buffer:
-			return ID3D11BufferTrips::kSlotNames;
-		case Kind::ShaderResourceView:
-			return ID3D11ShaderResourceViewTrips::kSlotNames;
-		case Kind::RenderTargetView:
-			return ID3D11RenderTargetViewTrips::kSlotNames;
-		case Kind::DepthStencilView:
-			return ID3D11DepthStencilViewTrips::kSlotNames;
-		case Kind::UnorderedAccessView:
-			return ID3D11UnorderedAccessViewTrips::kSlotNames;
-		case Kind::VertexShader:
-			return ID3D11VertexShaderTrips::kSlotNames;
-		case Kind::PixelShader:
-			return ID3D11PixelShaderTrips::kSlotNames;
-		case Kind::ComputeShader:
-			return ID3D11ComputeShaderTrips::kSlotNames;
-		case Kind::InputLayout:
-			return ID3D11InputLayoutTrips::kSlotNames;
-		case Kind::BlendState:
-			return ID3D11BlendStateTrips::kSlotNames;
-		case Kind::DepthStencilState:
-			return ID3D11DepthStencilStateTrips::kSlotNames;
-		case Kind::RasterizerState:
-			return ID3D11RasterizerStateTrips::kSlotNames;
-		case Kind::SamplerState:
-			return ID3D11SamplerStateTrips::kSlotNames;
-		case Kind::Query:
-			return ID3D11QueryTrips::kSlotNames;
-		case Kind::DeviceContext:
-			return ID3D11DeviceContextTrips::kSlotNames;
-		case Kind::Device:
-			return ID3D11DeviceTrips::kSlotNames;
-		case Kind::SwapChain:
-			return IDXGISwapChainTrips::kSlotNames;
-		default:
-			return {};
-		}
+		return a_kind < Kind::Count ? kKindInfo[static_cast<std::size_t>(a_kind)].slots : std::span<const char* const>{};
 	}
 
 	namespace Detail
@@ -686,25 +593,13 @@ namespace RenderGraph::Engine::Tripwire
 		}
 	}
 
-	bool IsOwnCode(const void* a_address)
-	{
-		const auto& image = OwnImage();
-		const auto address = reinterpret_cast<std::uintptr_t>(a_address);
-		return address >= image.begin && address < image.end;
-	}
+	bool IsOwnCode(const void* a_address) { return OwnImage().Holds(a_address); }
 
-	bool IsGameCode(const void* a_address)
-	{
-		const auto& image = GameImage();
-		const auto address = reinterpret_cast<std::uintptr_t>(a_address);
-		return address >= image.begin && address < image.end;
-	}
+	bool IsGameCode(const void* a_address) { return GameImage().Holds(a_address); }
 
 	bool GameFunction(const void* a_address, std::uint64_t& a_id, std::uint64_t& a_within)
 	{
-		if (!IsGameCode(a_address))
-			return false;
-		return GameId(reinterpret_cast<std::uintptr_t>(a_address) - GameImage().begin, a_id, a_within);
+		return IsGameCode(a_address) && GameId(reinterpret_cast<std::uintptr_t>(a_address) - GameImage().begin, a_id, a_within);
 	}
 
 	std::string DescribeCaller(const void* a_address)
@@ -966,9 +861,7 @@ namespace RenderGraph::Engine::Tripwire
 			const void* vtable = *static_cast<const void* const*>(a_object);
 			if (!vtable)
 				return nullptr;  // a kind with no handle yet has a null entry
-			const auto& image = OwnImage();
-			const auto address = reinterpret_cast<std::uintptr_t>(vtable);
-			if (address < image.begin || address >= image.end) {
+			if (!OwnImage().Holds(vtable)) {
 				// Unless another plugin gave one of the engine's own objects a vtable of its own.
 				for (const auto& entry : GetEngineObjects().entries) {
 					const void* const object = entry.object.load(std::memory_order_acquire);
