@@ -13,7 +13,6 @@ private:
 	static constexpr std::string_view MOD_ID = "130375";
 
 public:
-	/** @brief Binds the shape settings to their frame variables. The global is the only instance. */
 	ScreenSpaceGI();
 
 	virtual inline std::string GetName() override { return "Screen Space GI"; }
@@ -42,7 +41,6 @@ public:
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;
 
-	/** @brief The quality presets of the menu's buttons. */
 	enum class Preset
 	{
 		AOOnly,
@@ -55,28 +53,24 @@ public:
 	/** @brief Writes a preset's settings, as its menu button does. */
 	void ApplyPreset(Preset a_preset);
 
-	/** @brief Whether this frame's composite takes the specular GI texture: the adopted value of its setting. */
+	/** @brief Whether this frame's composite takes the specular GI texture. */
 	bool FrameSpecularGI() const;
 
-	/** @brief What the feature decided and from what, for a diagnostic capture. Render thread. */
+	/** @brief For a diagnostic capture. Render thread. */
 	std::string DescribeState() const;
 	/** @brief Registers the loading screen listener that resets the temporal history. */
 	virtual void PostPostLoad() override;
 	virtual void DataLoaded() override;
-	/** @brief Declares the graph passes, their textures and programs. */
 	virtual void SetupResources() override;
 	/** @brief Writes the Vanilla SSAO setting to the engine's toggle, on the game thread. */
 	void ApplyVanillaSSAO();
 	std::optional<bool> vanillaSSAO;  // the setting Prepass last applied. Render owner
-	/** @brief Before the DeferredPasses anchor: applies the Vanilla SSAO setting and notes new engine inputs. */
 	virtual void Prepass() override;
-	/** @brief Resets the temporal history. */
 	virtual void ClearShaderCache() override;
 	// Loading screen radiance decays at only 1/MaxAccumFrames per frame, bleeding the old scene
 	// into the new one for some frames.
 	std::atomic<bool> queuedResetHistory{ true };
-	// Each reset the render thread takes from queuedResetHistory. The history textures are declared on it, so a reset
-	// is a new version of each, born zero. Not a saved setting.
+	// Raised by each reset, for the history textures' declarations. Not a saved setting.
 	CS::Setting<std::uint32_t> historyResets = 0;
 
 	class MenuOpenCloseEventHandler : public RE::BSTEventSink<RE::MenuOpenCloseEvent>

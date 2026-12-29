@@ -432,6 +432,9 @@ namespace RenderGraph::AnchorPasses
 
 			LatchCopyFrame Prepare(const LatchCopyBindings&, const org::PassPrepareContext&) const { return frame; }
 
+			static constexpr bool kRecordKeyedBySkip = true;
+			static constexpr bool kRecordOnWorker = true;
+
 			// A kept recording copies on closed runs too, which is harmless: its readers do nothing then.
 			static bool SkipsAtExecution(const LatchCopyBindings&, const LatchCopyFrame& a_frame, const org::PassRecordContext& a_recording)
 			{

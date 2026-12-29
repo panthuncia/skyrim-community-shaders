@@ -332,7 +332,6 @@ namespace TreeShapes
 			return ground;
 		}
 
-		// Null when no tree reaches it.
 		const CrownTree* TreeOfSegment(const Block& a_block, const Segment& a_segment, float a_crownRadius)
 		{
 			const CrownTree* best = nullptr;
@@ -359,7 +358,6 @@ namespace TreeShapes
 				const float ground = TreeGround(a_block, a_tree, a_crownRadius);
 				section = FootSection(ground, a_tree.top, TreeRandom(a_tree.x, a_tree.y), TreeScaleAt(a_tree.x, a_tree.y, a_tree.top - ground, a_worldScale), a_radial);
 			}
-			// The crown flaps more the further a vertex is from the tree's centre
 			if (a_radial < 0.0f)
 				section[0] = Halves(a_tree.x, a_tree.y);
 			return section;
@@ -371,47 +369,12 @@ namespace TreeShapes
 			return tree ? TreeSection(a_block, *tree, a_crownRadius, a_worldScale, 0.0f) : kStill;
 		}
 
-		template <class Vertices>
-		void PlaceUnits(CrownUnits& a_units, const Vertices& a_vertices, float a_worldScale)
-		{
-			float minX = FLT_MAX, minY = FLT_MAX, maxX = -FLT_MAX, maxY = -FLT_MAX;
-			for (uint32_t i = 0; i < a_vertices.count; ++i) {
-				const auto p = a_vertices(i);
-				minX = std::min(minX, p.x);
-				maxX = std::max(maxX, p.x);
-				minY = std::min(minY, p.y);
-				maxY = std::max(maxY, p.y);
-			}
-			a_units.vertexCount = a_vertices.count;
-			a_units.worldScale = a_worldScale;
-			a_units.cornerX = minX;
-			a_units.cornerY = minY;
-			a_units.step = std::max({ maxX - minX, maxY - minY, 1.0f }) / 65535.0f;
-		}
-
-		CrownUnits::Unit UnitAt(const CrownUnits& a_units, uint32_t a_first, float a_x, float a_y)
-		{
-			const auto steps = [&](float a_distance) { return static_cast<std::uint16_t>(std::clamp(std::round(a_distance / a_units.step), 0.0f, 65535.0f)); };
-			return { static_cast<std::uint16_t>(a_first), steps(a_x - a_units.cornerX), steps(a_y - a_units.cornerY) };
-		}
-
 		struct Piece
 		{
 			float sumX = 0.0f, sumY = 0.0f, minX = FLT_MAX, maxX = -FLT_MAX, minY = FLT_MAX, maxY = -FLT_MAX, minZ = FLT_MAX, maxZ = -FLT_MAX;
 			int count = 0;
 
-			void Add(const RE::NiPoint3& a_point)
-			{
-				sumX += a_point.x;
-				sumY += a_point.y;
-				minX = std::min(minX, a_point.x);
-				maxX = std::max(maxX, a_point.x);
-				minY = std::min(minY, a_point.y);
-				maxY = std::max(maxY, a_point.y);
-				minZ = std::min(minZ, a_point.z);
-				maxZ = std::max(maxZ, a_point.z);
-				++count;
-			}
+			void Add(const RE::NiPoint3& a_point) { Merge({ a_point.x, a_point.y, a_point.x, a_point.x, a_point.y, a_point.y, a_point.z, a_point.z, 1 }); }
 			void Merge(const Piece& a_piece)
 			{
 				sumX += a_piece.sumX;
@@ -428,6 +391,31 @@ namespace TreeShapes
 			float Y() const { return sumY / count; }
 			float Width() const { return std::max(maxX - minX, maxY - minY); }
 		};
+
+		void PlaceUnits(CrownUnits& a_units, const VertexView& a_vertices, float a_worldScale)
+		{
+			Piece all;
+			for (uint32_t i = 0; i < a_vertices.count; ++i)
+				all.Add(a_vertices(i));
+			a_units.vertexCount = a_vertices.count;
+			a_units.worldScale = a_worldScale;
+			a_units.cornerX = all.minX;
+			a_units.cornerY = all.minY;
+			a_units.step = std::max(all.Width(), 1.0f) / 65535.0f;
+		}
+
+		CrownUnits::Unit UnitAt(const CrownUnits& a_units, uint32_t a_first, float a_x, float a_y)
+		{
+			const auto steps = [&](float a_distance) { return static_cast<std::uint16_t>(std::clamp(std::round(a_distance / a_units.step), 0.0f, 65535.0f)); };
+			return { static_cast<std::uint16_t>(a_first), steps(a_x - a_units.cornerX), steps(a_y - a_units.cornerY) };
+		}
+
+		void AddUnit(CrownUnits& a_units, uint32_t a_first, float a_x, float a_y, const CrownUnits::Extent& a_extent, uint32_t a_ref)
+		{
+			a_units.units.push_back(UnitAt(a_units, a_first, a_x, a_y));
+			a_units.extents.push_back(a_extent);
+			a_units.refs.push_back(a_ref);
+		}
 
 		struct QuadBounds
 		{
@@ -575,7 +563,7 @@ namespace TreeShapes
 						withCards.insert(roots[i]);
 				}
 				for (const auto& [root, piece] : pieces) {
-					const float width = std::max(piece.maxX - piece.minX, piece.maxY - piece.minY);
+					const float width = piece.Width();
 					const float height = piece.maxZ - piece.minZ;
 					if (!withCards.contains(root) && piece.count >= 6 && width < 0.6f * crownRadius && height > 64.0f && height > 3.0f * width) {
 						trunkOfPiece[root] = trunks.size();
@@ -626,9 +614,7 @@ namespace TreeShapes
 				lastSegment = CrownUnits::kNone;
 				if (!a_units.refs.empty() && a_units.refs.back() != CrownUnits::kNone && a_units.fixed[a_units.refs.back()] == a_section)
 					return;
-				a_units.units.push_back(UnitAt(a_units, a_first, 0.0f, 0.0f));
-				a_units.extents.push_back({});
-				a_units.refs.push_back(static_cast<std::uint32_t>(a_units.fixed.size()));
+				AddUnit(a_units, a_first, 0.0f, 0.0f, {}, static_cast<std::uint32_t>(a_units.fixed.size()));
 				a_units.fixed.push_back(a_section);
 			};
 			for (uint32_t i = 0; i < vertices.count;) {
@@ -643,9 +629,7 @@ namespace TreeShapes
 					if (lastSegment != segment->second) {
 						lastSegment = static_cast<std::uint32_t>(segment->second);
 						const auto& data = segments[segment->second];
-						a_units.units.push_back(UnitAt(a_units, i, data.x, data.y));
-						a_units.extents.push_back({ data.base, data.top });
-						a_units.refs.push_back(CrownUnits::kNone);
+						AddUnit(a_units, i, data.x, data.y, { data.base, data.top }, CrownUnits::kNone);
 					}
 					++i;
 					continue;
@@ -666,8 +650,7 @@ namespace TreeShapes
 				writer.Add(c, OwnFootSection(q.cx, q.cy, q.base, q.top, worldScale));
 			}
 		} else if ((a_shape.treeName || a_treeModSupport) && worldScale < kFarRingScale && indices) {
-			// 3D crowns in the LOD4 ring are many small leaf pieces, so the pieces whose boxes overlap form one tree. A group too wide to be one
-			// tree bends piece by piece.
+			// The pieces whose boxes overlap form one tree. A group too wide to be one bends piece by piece.
 			const float crownRadius = CrownRadius(worldScale);
 			const auto roots = PieceRoots(indices, triangleCount, vertices.count);
 			std::unordered_map<uint32_t, uint32_t> pieceOfRoot;
@@ -777,15 +760,11 @@ namespace TreeShapes
 				if (owner == last)
 					continue;
 				last = owner;
-				if (tree != CrownUnits::kNone) {
-					a_units.units.push_back(UnitAt(a_units, i, 0.0f, 0.0f));
-					a_units.extents.push_back({});
-				} else {
-					const auto& box = pieces[piece];
-					a_units.units.push_back(UnitAt(a_units, i, box.X(), box.Y()));
-					a_units.extents.push_back({ box.minZ, box.maxZ });
-				}
-				a_units.refs.push_back(tree);
+				const auto& box = pieces[piece];
+				if (tree != CrownUnits::kNone)
+					AddUnit(a_units, i, 0.0f, 0.0f, {}, tree);
+				else
+					AddUnit(a_units, i, box.X(), box.Y(), { box.minZ, box.maxZ }, tree);
 			}
 			a_units.units.shrink_to_fit();
 			a_units.extents.shrink_to_fit();
@@ -825,7 +804,7 @@ namespace TreeShapes
 					pieces[roots[i]].Add(vertices(i));
 				for (uint32_t i = 0; i < vertices.count; ++i) {
 					const auto& piece = pieces[roots[i]];
-					if (!farRing && (piece.maxX - piece.minX > widest || piece.maxY - piece.minY > widest)) {
+					if (!farRing && piece.Width() > widest) {
 						const auto p = vertices(i);
 						units.push_back(unit(i, p.x, p.y));
 					} else if (!i || roots[i] != roots[i - 1]) {

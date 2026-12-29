@@ -33,7 +33,7 @@ namespace DCLF::Integrations::Skylighting
 		std::string_view StandingId()
 		{
 			const auto& skylighting = globals::features::skylighting;
-			return skylighting.loaded && !globals::state->isMapMenuOpen && skylighting.ProbeVolumesStand() ? Id : std::string_view{};
+			return skylighting.loaded && !globals::state->isMapMenuOpen && skylighting.probeVolumesStand ? Id : std::string_view{};
 		}
 
 		void Install(Api::InstallContext& a_context)

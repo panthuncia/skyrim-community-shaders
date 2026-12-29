@@ -11,7 +11,6 @@
 
 #include "RenderGraph/Async/Lanes.h"
 
-/** @brief Manages grass mesh identities and optional LOD meshes. */
 class GrassMeshLibrary
 {
 public:
@@ -35,7 +34,7 @@ public:
 		kReady
 	};
 
-	/** @brief An LOD mesh's own textures, read once as it is loaded. The maps are a True PBR material's. Null for a missing or placeholder one. */
+	/** @brief The maps are a True PBR material's. Null for a missing or placeholder one. */
 	struct LODMaterial
 	{
 		RE::NiPointer<RE::NiSourceTexture> diffuse, normal, rmaos, features0, features1, emissive, displacement;  // holder: GrassShared.LodMeshes
@@ -80,7 +79,7 @@ public:
 	static const LODMesh* GetLODMesh(const RegisteredMesh& mesh, LODTier tier);
 	/** @brief Evicts ready LODs after the last bucket releases the mesh, retaining failed-load results. */
 	static void ReleaseMesh(RegisteredMesh& mesh);
-	/** @brief The LOD meshes it holds, those not committed yet included. Render thread. */
+	/** @brief Those not committed yet included. Render thread. */
 	size_t LoadedLODMeshes();
 
 private:
@@ -91,7 +90,7 @@ private:
 	/** @brief On the main thread, since the last reference to its model runs the engine's destructors. */
 	static void Retire(LODMesh&& mesh);
 
-	/** @brief Loads one tier's .nif. Runs on the loader lane. */
+	/** @brief Runs on the loader lane. */
 	static void LoadLODMesh(LODMesh& entry, const std::string& stem, LODTier tier);
 
 	struct LODLoadResult
@@ -105,6 +104,6 @@ private:
 	std::mutex meshMutex;
 	std::mutex resultMutex;
 	std::vector<LODLoadResult> results;
-	// The .nif loads, one at a time on the blocking lane, because they read files. Never destroyed: the library lives as long as the process.
+	// A blocking lane, because the loads read files. Never destroyed.
 	RenderGraph::Frame::JobLane<std::function<void()>>* loader = nullptr;
 };

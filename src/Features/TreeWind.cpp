@@ -215,7 +215,7 @@ void TreeWind::Reset()
 	statusStorminess = storminess;
 	statusGust = gustStrength;
 
-	// The render's game time, so the sway goes on between two game updates. Capped so a hitch or a load does not jump the trees.
+	// Capped so a hitch or a load does not jump the trees.
 	const auto& snapshot = Snapshot::Current();
 	const double deltaTime = snapshot ? std::min(Snapshot::PresentationClock::StepGameTime(windClock, *snapshot), 0.25) : 0.0;
 	prevPhase = phase;

@@ -41,7 +41,7 @@ namespace
 {
 	constexpr auto kDefaultRaindropsPath = L"Data\\Shaders\\RealRain\\Raindrops.png";
 
-	/** @brief Any thread with WIC. Loads a raindrop normal map (RGB normal, A coverage) as a mipmapped BC7 texture named a_name. */
+	/** @brief Any thread with WIC. RGB is the normal, A the coverage. */
 	RealRain::RaindropTexture LoadRaindropTexture(const std::filesystem::path& a_path, const char* a_name)
 	{
 		RealRain::RaindropTexture result;

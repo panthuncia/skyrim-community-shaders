@@ -1,4 +1,3 @@
-// What the rain takes from the game: captured into the frame snapshot on the game thread, and read from it as the frame is drawn.
 
 #include "Features/RealRain.h"
 
@@ -30,7 +29,6 @@ namespace
 		};
 	}
 
-	/** @brief The current weather's rain, blended with the previous weather's while it transitions. */
 	RealRain::WeatherRain GetWeatherRain(const RE::Sky* a_sky)
 	{
 		// No sky (interiors): settings apply unscaled
@@ -44,7 +42,7 @@ namespace
 		return { std::lerp(previous.density, current.density, share), std::lerp(previous.storm, current.storm, share), std::lerp(previous.wind, current.wind, share) };
 	}
 
-	/** @brief Share of a cloud layer the weather shows, 0-1, blended through the transition. Needs a current weather. */
+	/** @brief Share of a cloud layer the weather shows, 0-1. Needs a current weather. */
 	float GetCloudLayerShare(const RE::Sky* a_sky, int a_layer)
 	{
 		const auto shown = [a_layer](const RE::TESWeather* a_weather) {
@@ -63,7 +61,7 @@ namespace
 		colors.upper = a_sky->skyColor[(uint)RE::TESWeather::ColorTypes::kSkyUpper];
 		colors.horizon = a_sky->skyColor[(uint)RE::TESWeather::ColorTypes::kHorizon];
 
-		// The cloud layers the vanilla sky draws: colours averaged by layer opacity, and the sky share they cover together
+		// Averaged by layer opacity
 		const auto* clouds = a_sky->clouds;
 		if (!clouds || !a_sky->currentWeather)
 			return colors;
@@ -167,7 +165,6 @@ std::uint32_t RealRain::CollectRainLights(const RE::NiPoint3& a_eye, std::span<R
 				light.softening = std::max(light.softening, scaledUnitsSq * ext->size * ext->size * 0.5f);
 			}
 		}
-		// Keep the strongest at the eye
 		const float rank = (light.diffuse.red + light.diffuse.green + light.diffuse.blue) * light.fade / (light.position.GetSquaredDistance(a_eye) + light.softening);
 		if (!(rank > 0.0f))
 			return;
@@ -233,8 +230,7 @@ RealRain::FrameInputs RealRain::SnapshotInputs()
 		inputs.windAngle = wind->windAngle;
 		inputs.windSpeed = wind->windSpeed;
 	}
-	// One step per drawn frame, by how far the presented game time moved: a snapshot drawn again adds nothing, and a frame
-	// between two updates adds its share
+	// By how far the presented game time moved, so a snapshot drawn again adds nothing
 	const double gameTime = Snapshot::PresentationClock::GameTime(*snapshot);
 	inputs.cameraCut = Snapshot::HistoryBreak() || lastGameTime < 0.0;
 	inputs.gameSeconds = inputs.cameraCut ? 0.0f : static_cast<float>(std::max(gameTime - lastGameTime, 0.0));
@@ -250,7 +246,6 @@ RealRain::FrameInputs RealRain::SnapshotInputs()
 
 	if (!block->raining)
 		return inputs;
-	// The emitter's own drift, and what the shared wind adds to it
 	RE::NiPoint3 velocity = block->velocity;
 	if (auto& wind = globals::features::wind; wind.DriftsPrecipitation()) {
 		const float2 drift = wind.StepPrecipitationDrift(true, block->windVelocity);

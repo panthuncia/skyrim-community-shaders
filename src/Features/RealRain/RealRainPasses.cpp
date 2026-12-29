@@ -22,16 +22,15 @@
 #include "RenderGraph/GraphResources.h"
 #include "RenderGraph/ProgramService.h"
 #include "RenderGraph/RasterProgram.h"
-#include "RenderGraph/RenderGraphRuntime.h"
 #include "RenderGraph/RunGate.h"
 #include "RenderGraph/ShaderBindings.h"
 #include "Snapshot/Publication.h"
 #include "State.h"
 #include "Utils/Logging.h"
 
-#include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
 
+#include <initializer_list>
 #include <optional>
 #include <vector>
 
@@ -52,9 +51,9 @@ namespace
 	constexpr std::uint32_t kFieldSlices = 4;      // Mirrors TexShellFields in Layers.hlsl
 	constexpr std::uint32_t kSkyTableWidth = 64;   // Mirrors Raindrop::SkyTableSize in DropLight.hlsli
 	constexpr std::uint32_t kSkyTableHeight = 32;  //
-	constexpr std::uint32_t kShellSegments = 64;   // Sides of a shell's cone
+	constexpr std::uint32_t kShellSegments = 64;
 	constexpr std::uint32_t kShellVertices = kShellSegments * 6;
-	constexpr std::uint32_t kGroup = 8;     // The dispatches' group size
+	constexpr std::uint32_t kGroup = 8;
 	constexpr float kHistoryWeight = 0.9f;  // Share of the history kept at kHistoryRate
 	constexpr float kHistoryRate = 60.0f;   // Frames per second that share was set for
 
@@ -88,7 +87,6 @@ namespace
 		kGateEntries
 	};
 
-	/** @brief What the settings ask for, whatever the weather. */
 	struct Wanted
 	{
 		bool shells = false;
@@ -97,7 +95,6 @@ namespace
 		bool operator==(const Wanted&) const = default;
 	};
 
-	/** @brief What the passes read besides their own resources. */
 	struct Reads
 	{
 		bool medium = false;  ///< Atmosphere and Fog's volumes and parameters
@@ -109,7 +106,7 @@ namespace
 		bool operator==(const Reads&) const = default;
 	};
 
-	/** @brief What Prepass saw. A change starts a new revision. */
+	/** @brief A change starts a new revision. */
 	struct Seen
 	{
 		Wanted wanted;
@@ -120,28 +117,25 @@ namespace
 		bool operator==(const Seen&) const = default;
 	};
 
-	/** @brief The programs of the wanted parts. The rest are null. */
+	/** @brief Null for the parts not wanted. */
 	struct Programs
 	{
 		std::shared_ptr<const ComputeProgram> skyTable, trace, fields;
 		std::shared_ptr<const RasterProgram> composite, shells;
 	};
 
-	/** @brief What the programs are built from. */
 	struct ProgramsKey
 	{
 		std::uint32_t reloads = 0;
 		Wanted wanted;
 		std::array<DXGI_FORMAT, 2> formats{};
-		ComputeProgram::Desc skyTable, trace, fields;
-		RasterProgram::Desc composite, shells;
 
-		bool operator==(const ProgramsKey& a_other) const { return reloads == a_other.reloads && wanted == a_other.wanted && formats == a_other.formats; }
+		bool operator==(const ProgramsKey&) const = default;
 	};
 
 	/**
-	 * @brief What a registration is made from: the settings and what else is loaded, not the weather. Rain that starts or stops
-	 * gives the textures their size or takes it, and opens or shuts the gates, so no graph is built for it.
+	 * @brief Leaves out the weather: rain that starts or stops only resizes the textures and moves the gates, so no graph is
+	 * built for it.
 	 */
 	struct ClientKey
 	{
@@ -152,7 +146,6 @@ namespace
 		bool operator==(const ClientKey&) const = default;
 	};
 
-	/** @brief One frame's run, which the commit writes. */
 	struct PendingRun
 	{
 		PassValues values;
@@ -160,50 +153,38 @@ namespace
 		std::span<const float4> drift;  ///< The shells' drift table, for a run that draws them
 	};
 
-	std::vector<std::pair<std::string, std::string>> BaseDefines()
+	std::vector<std::pair<std::wstring, std::wstring>> ProgramDefines(std::initializer_list<const char*> a_own)
 	{
 		std::vector<std::pair<std::string, std::string>> defines;
 		if (globals::features::physicalSky.loaded)
 			defines.emplace_back("PHYSICAL_SKY", "");
 		if (globals::features::exponentialHeightFog.loaded)
 			defines.emplace_back("EXP_HEIGHT_FOG", "");
-		return defines;
+		for (const char* define : a_own)
+			defines.emplace_back(define, "");
+		return RenderGraph::AnchorPasses::Defines(defines);
 	}
 
-	ComputeProgram::Desc ComputeDesc(const char* a_source, std::uint32_t a_words, const char* a_define)
+	ComputeProgram::Desc ComputeDesc(const char* a_source, std::uint32_t a_words, std::initializer_list<const char*> a_defines)
 	{
-		auto defines = BaseDefines();
-		defines.emplace_back("CSHADER", "");
-		if (a_define)
-			defines.emplace_back(a_define, "");
-		ComputeProgram::Desc desc{ .source = a_source, .constantWords = a_words, .defines = RenderGraph::AnchorPasses::Defines(defines) };
-		RenderGraph::Programs::ResolveDefines(desc);
-		return desc;
+		return { .source = a_source, .constantWords = a_words, .defines = ProgramDefines(a_defines) };
 	}
 
-	RasterProgram::Desc RasterDesc(const char* a_source, std::uint32_t a_words, const char* a_define, bool a_ownVertices, const std::array<DXGI_FORMAT, 2>& a_formats)
+	RasterProgram::Desc RasterDesc(const char* a_source, std::uint32_t a_words, std::initializer_list<const char*> a_defines, const std::array<DXGI_FORMAT, 2>& a_formats)
 	{
-		auto defines = BaseDefines();
-		if (a_define)
-			defines.emplace_back(a_define, "");
 		// The refractive drops' blending (RealRain::SetupResources), over kMAIN and the TAA mask
 		const rhi::BlendAttachment blend{ .enable = true,
 			.srcColor = rhi::BlendFactor::SrcAlpha,
 			.dstColor = rhi::BlendFactor::InvSrcAlpha,
 			.srcAlpha = rhi::BlendFactor::One,
 			.dstAlpha = rhi::BlendFactor::InvSrcAlpha };
-		RasterProgram::Desc desc{ .pixelSource = a_source,
+		return { .pixelSource = a_source,
 			.languageVersion = L"2018",
 			.constantWords = a_words,
-			.defines = RenderGraph::AnchorPasses::Defines(defines),
+			.defines = ProgramDefines(a_defines),
 			.targets = { { .format = rhi::helpers::ToRHI(a_formats[0]), .blend = blend }, { .format = rhi::helpers::ToRHI(a_formats[1]), .blend = blend } } };
-		if (a_ownVertices)
-			desc.vertexSource = a_source;
-		RenderGraph::Programs::ResolveDefines(desc);
-		return desc;
 	}
 
-	/** @brief A render size at a quarter each way. */
 	std::array<std::uint32_t, 2> QuarterOf(const Frame::Vars::Extent2D& a_render)
 	{
 		return { std::max((a_render.width + kQuarter - 1) / kQuarter, 1u), std::max((a_render.height + kQuarter - 1) / kQuarter, 1u) };
@@ -241,11 +222,9 @@ struct RealRainPasses::Impl
 	Frame::DeclaredClientOf<const ClientKey> client;
 
 	std::optional<PendingRun> pending;
-	// Whether this frame's trace can blend with the last one. A gap leaves a trace made with an older camera than the one the shaders
-	// reproject from.
+	// A gap leaves a trace made with an older camera than the one the shaders reproject from.
 	Frame::TemporalHistory traceHistory;
 
-	/** @brief What a revision that carries a_seen draws: the wanted parts, while it rains. */
 	static Wanted Drawn(const Seen* a_seen)
 	{
 		if (!a_seen || !a_seen->raining)
@@ -270,16 +249,6 @@ struct RealRainPasses::Impl
 		key.wanted = now ? now->wanted : Wanted{};
 		key.formats = { Targets::ViewFormat(Targets::Colour(RE::RENDER_TARGETS::kMAIN, Targets::View::Rtv)),
 			Targets::ViewFormat(Targets::Colour(RE::RENDER_TARGETS::kTEMPORAL_AA_MASK, Targets::View::Rtv)) };
-		if (key.wanted.shells || key.wanted.curtains)
-			key.skyTable = ComputeDesc(kSkyTableShader, kSkyTableWords, nullptr);
-		if (key.wanted.shells) {
-			key.fields = ComputeDesc(kLayersShader, kFieldsWords, "SHELL_FIELDS");
-			key.shells = RasterDesc(kLayersShader, kShellsWords, nullptr, true, key.formats);
-		}
-		if (key.wanted.curtains) {
-			key.trace = ComputeDesc(kCurtainsShader, kTraceWords, "CURTAINS_TRACE");
-			key.composite = RasterDesc(kCurtainsShader, kCompositeWords, "CURTAINS_COMPOSITE", false, key.formats);
-		}
 		return key;
 	}
 
@@ -293,14 +262,16 @@ struct RealRainPasses::Impl
 			ok = ok && a_out;
 		};
 		if (a_key.wanted.shells || a_key.wanted.curtains)
-			load(built->skyTable, a_key.skyTable);
+			load(built->skyTable, ComputeDesc(kSkyTableShader, kSkyTableWords, { "CSHADER" }));
 		if (a_key.wanted.shells) {
-			load(built->fields, a_key.fields);
-			load(built->shells, a_key.shells);
+			load(built->fields, ComputeDesc(kLayersShader, kFieldsWords, { "CSHADER", "SHELL_FIELDS" }));
+			auto shells = RasterDesc(kLayersShader, kShellsWords, {}, a_key.formats);
+			shells.vertexSource = kLayersShader;
+			load(built->shells, shells);
 		}
 		if (a_key.wanted.curtains) {
-			load(built->trace, a_key.trace);
-			load(built->composite, a_key.composite);
+			load(built->trace, ComputeDesc(kCurtainsShader, kTraceWords, { "CSHADER", "CURTAINS_TRACE" }));
+			load(built->composite, RasterDesc(kCurtainsShader, kCompositeWords, { "CURTAINS_COMPOSITE" }, a_key.formats));
 		}
 		return ok ? built : nullptr;
 	}
@@ -379,13 +350,11 @@ struct RealRainPasses::Impl
 			a_key.reads.medium, a_key.reads.fog, a_key.reads.sky, a_key.reads.clouds, a_key.reads.zenith);
 	}
 
-	/** @brief Writes the run's values and opens the passes of the registration it executes. */
 	void Commit()
 	{
-		auto* host = RenderGraphRuntime::Get().Host();
-		if (!host || !pending || !client.Held(Anchor::EngineDraws))
+		if (!pending || !client.Held(Anchor::EngineDraws))
 			return;
-		const auto run = org::host::CurrentRun(*host);
+		const auto run = RenderGraph::RunGate::Current();
 		const auto quarter = QuarterOf(Frame::Revision::Adopted().Get(Frame::Vars::RenderSize()));
 		latch->WriteValue(run, 0, pending->values);
 		gate->OpenDispatch(kSkyTableEntry, Groups(kSkyTableWidth), Groups(kSkyTableHeight));
@@ -416,10 +385,8 @@ struct RealRainPasses::Impl
 		curtains = DeclareTexture2D("RealRain::Curtains", DependsOn(Vars::RenderSize()), quarterSized(1), options(Persistent), ExistsFor(&Wanted::curtains));
 		curtainHistory = DeclareTexture2D("RealRain::CurtainHistory", DependsOn(Vars::RenderSize()), quarterSized(1), options(History), ExistsFor(&Wanted::curtains));
 		shellFields = DeclareTexture2D("RealRain::ShellFields", DependsOn(Vars::RenderSize()), quarterSized(kFieldSlices), options(Persistent), ExistsFor(&Wanted::shells));
-		if (!skyTable || !curtains || !curtainHistory || !shellFields)
-			Fatal("its textures could not be declared");
 		programs = DeclareProgram(
-			"RealRain::Layers", DependsOn(seen.Var(), programReloads.Var()), [this](const Inputs& a_in) { return ProgramsKeyAt(a_in); }, [](const ProgramsKey& a_key) { return Build(a_key); });
+			"RealRain::Layers", DependsOn(seen.Var(), programReloads.Var()), [this](const Inputs& a_in) { return ProgramsKeyAt(a_in); }, Build);
 		client = DeclareClient<ClientKey, const ClientKey>(
 			kClientId, DependsOn(seen.Var(), programReloads.Var()),
 			[this](const Inputs& a_in) -> std::optional<ClientKey> {
@@ -446,8 +413,6 @@ void RealRainPasses::Setup()
 	state->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::LinearClamp);
 	state->latch = RenderGraph::MakeLatch("cs.real-rain.latch", static_cast<std::uint32_t>(sizeof(PassValues) + RealRain::kDriftTableSize * sizeof(float4)));
 	state->gate = RenderGraph::RunGate::Create("cs.real-rain.gate", kGateEntries);
-	if (!state->sampler)
-		Fatal("the sampler could not be made");
 	state->Declare();
 	impl = std::move(state);
 }
@@ -488,7 +453,7 @@ void RealRainPasses::Draw(const Rain& a_rain)
 	run.values.occlusionSize = a_rain.occlusionSize;
 	run.values.cubeSize = a_rain.cubeSize;
 	if (drawn.curtains && impl->traceHistory.Valid() && Frame::Revision::Adopted().Written(impl->curtainHistory)) {
-		// The same trail in time at any frame rate. A frame that adds no time keeps the share of one at the reference rate
+		// The same trail in time at any frame rate
 		const float seconds = rain.GetFrameSeconds();
 		run.values.historyWeight = seconds > 0.0f ? std::pow(kHistoryWeight, std::min(seconds * kHistoryRate, 60.0f)) : kHistoryWeight;
 	}

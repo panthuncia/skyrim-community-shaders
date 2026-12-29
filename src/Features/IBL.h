@@ -9,7 +9,6 @@
 struct IBL : Feature
 {
 public:
-	/** @brief Binds the settings the frame revisions follow (EnableIBL, UseStaticIBL, DALCMode). */
 	IBL();
 
 	virtual bool IsCore() const override { return true; };
@@ -39,12 +38,11 @@ public:
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;
 
-	/** @brief Declares the graph passes that project the SH, and loads the static fallback cubemaps. */
 	virtual void SetupResources() override;
 
 	struct Settings
 	{
-		// Exponential Height Fog's client reads EnableIBL. IBL's own client reads DALCMode (whether the environment SH is projected).
+		// Exponential Height Fog's client depends on it.
 		CS::Setting<std::uint32_t> EnableIBL = 0;
 		uint PreserveFogLuminance = 0;
 		CS::Setting<std::uint32_t> UseStaticIBL = 1;
@@ -82,7 +80,7 @@ public:
 	};
 	STATIC_ASSERT_ALIGNAS_16(PerFrame);
 
-	/** @brief The ids SetupResources publishes the static cubemaps under, which the scene renderer reads at t78 and t79. */
+	// The static cubemaps' published ids, which the scene renderer reads at t78 and t79.
 	static constexpr std::string_view kStaticDiffuseId = "IBL::StaticDiffuse";
 	static constexpr std::string_view kStaticSpecularId = "IBL::StaticSpecular";
 	std::unique_ptr<GraphResources::Texture2D> graphStaticDiffuse;

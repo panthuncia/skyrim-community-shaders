@@ -105,9 +105,8 @@ struct RealRain : Feature
 	/** @brief Real s half-width of the window the drift rate is averaged over. Mirrors RainLayers::SlopeWindow in Layers.hlsl. */
 	static constexpr float kSlopeWindow = 0.25f;
 	/**
-	 * @brief The averaged rate bends where either end of its window crosses a history sample, half a sample off the samples
-	 * themselves when the window spans a whole number and a half of samples: the table steps half a sample so it holds
-	 * every bend.
+	 * @brief The averaged rate bends where an end of its window crosses a history sample, which can be half a sample off
+	 * the samples: the table steps half a sample so it holds every bend.
 	 */
 	static constexpr UINT kDriftStepsPerWindow = 15;
 	static_assert(kSlopeWindow * 2.0f * kMotionHistoryRate == static_cast<float>(kDriftStepsPerWindow));
@@ -172,15 +171,14 @@ struct RealRain : Feature
 	/** @brief The weather's sky and vanilla cloud colours, as the game holds them. */
 	struct SkyColors
 	{
-		bool full = false;  ///< The sky is drawn whole (exteriors); the colours are only read then
+		bool full = false;  ///< Exteriors; the colours are only read then
 		RE::NiColor upper{};
 		RE::NiColor horizon{};
-		RE::NiColor cloud{};      ///< Cloud layers' mean colour
+		RE::NiColor cloud{};
 		float cloudCover = 0.0f;  ///< Share of the sky they cover, 0-1
 		bool operator==(const SkyColors&) const = default;
 	};
 
-	/** @brief A scene light that lights the drops, as the game holds it. */
 	struct RainLight
 	{
 		std::uintptr_t key = 0;  ///< Its NiLight's address; compared only, as the light may be gone
@@ -188,13 +186,12 @@ struct RealRain : Feature
 		RE::NiColor diffuse{};
 		float fade = 0.0f;
 		float softening = 0.0f;  ///< Squared softening of its falloff, game units^2
-		bool lane = false;       ///< Its values are the simulation step's, not the main thread's
+		bool lane = false;       ///< The simulation step writes it, not the main thread
 		bool operator==(const RainLight&) const = default;
 	};
 	/** @brief Lights a capture takes: more than the list holds, so a held light stays known while others outrank it. */
 	static constexpr std::uint32_t kMaxCandidateLights = 24;
 
-	/** @brief The game's values the rain needs, captured on the game thread. */
 	struct Block
 	{
 		static constexpr Snapshot::BlockId kId = Snapshot::BlockId::RealRain;
@@ -203,7 +200,7 @@ struct RealRain : Feature
 		WeatherRain weather{};
 		SkyColors sky{};
 		float gameRate = 0.0f;        ///< Game seconds per real second; 0 while the game stands still
-		RE::NiPoint3 windVelocity{};  ///< The emitter's wind, game units per game second
+		RE::NiPoint3 windVelocity{};  ///< Game units per game second
 		RE::NiPoint3 velocity{};      ///< Its whole drift
 		float cubeSize = 0.0f;        ///< Rain volume size, game units
 		std::uint32_t lightCount = 0;
@@ -211,16 +208,15 @@ struct RealRain : Feature
 		bool operator==(const Block&) const = default;
 	};
 
-	/** @brief What one drawn frame's update takes from the snapshot. */
 	struct FrameInputs
 	{
 		bool raining = false;
 		WeatherRain weather{};
 		SkyColors sky{};
-		bool wind = false;  ///< windAngle and windSpeed hold the sky's
+		bool wind = false;
 		float windAngle = 0.0f;
 		float windSpeed = 0.0f;
-		float gameSeconds = 0.0f;  ///< Game time since the last drawn frame
+		float gameSeconds = 0.0f;  ///< Since the last drawn frame
 		float realSeconds = 0.0f;
 		RE::NiPoint3 eye{};      ///< World camera the frame draws with
 		bool cameraCut = false;  ///< The camera doesn't continue the last frame's
@@ -281,12 +277,10 @@ struct RealRain : Feature
 	virtual void DrawSettings() override;
 	virtual bool HasDebugSection() const override { return true; }
 	virtual void DrawDebugSection() override;
-	/** @brief Loads the bundled default raindrop texture and sets up the shells' and curtains' graph passes. */
 	virtual void SetupResources() override;
 	virtual void PostPostLoad() override;
-	/** @brief Notes what the shells and curtains need for their next frame revision. */
 	virtual void Prepass() override;
-	/** @brief Fills Block from the game. Game thread. */
+	/** @brief Game thread. */
 	static void Capture(Snapshot::Builder& a_builder);
 
 	/** @brief This frame's feature buffer; the [RAIN] values come from Effects 11 while IsManagedByENB(). */
@@ -366,14 +360,13 @@ private:
 	/// (zw). Entry 0 is kSlopeWindow ahead of now; from entry 1, a window before the newest sample, entries are half a
 	/// sample apart
 	std::array<float4, kDriftTableSize> driftTableUpload{};
-	std::atomic_bool layerRecompileRequested{ false };  ///< Set by ClearShaderCache
+	std::atomic_bool layerRecompileRequested{ false };
 
 	// Cached: the feature buffer is rebuilt several times per frame
 	PerFrame perFrameCache{};
 	WeatherRain weatherRain{};  ///< The weather behind perFrameCache, for the debug section
 	Util::FrameChecker perFrameCacheChecker;
 
-	// Rain motion, taken from the emitter
 	float4 dropVelocity{};
 	double fallPhase = 0.0;
 	double gustDrift[2]{};              ///< Air drift with the wind, m; carries the gusts
@@ -393,8 +386,8 @@ private:
 	/// A light in the rain's list, kept across frames so it can fade in and out
 	struct RainLightSlot
 	{
-		std::uintptr_t key = 0;  ///< Identifies the light (RainLight::key)
-		float weight = 0.0f;     ///< How far it has faded in, 0-1
+		std::uintptr_t key = 0;  ///< RainLight::key
+		float weight = 0.0f;     ///< Fade, 0-1
 		float4 position{};       ///< Last seen, so a light that disappears fades out where it was
 		float4 color{};          ///< Last seen
 	};

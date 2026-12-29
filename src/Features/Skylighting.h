@@ -12,7 +12,6 @@ private:
 	static constexpr std::string_view MOD_ID = "139352";
 
 public:
-	/** @brief Binds the reset count the probe volumes are declared on. */
 	Skylighting();
 
 	virtual inline std::string GetName() override { return "Skylighting"; }
@@ -41,7 +40,6 @@ public:
 	virtual void LoadSettings(json& o_json) override;
 	virtual void SaveSettings(json& o_json) override;
 
-	/** @brief Declares the graph passes, the probe volumes and the occlusion maps. */
 	virtual void SetupResources() override;
 
 	/** @brief Queues the probe update of the Prepass anchor on a frame whose sky map the probes take. */
@@ -88,17 +86,17 @@ public:
 	 */
 	SkylightingCB GetCommonBufferData(bool a_inWorld);
 
-	/** @brief The probe update is submitted: the next one counts the grid's movement (ValidMargin) from here. Render owner. */
+	/** @brief The probe update is submitted, so the next one counts the grid's movement (ValidMargin) from here. Render owner. */
 	void NoteProbesUpdated()
 	{
 		updatedGridCell = gridCell;
 		probesStale = false;
 	}
 
-	/** @brief This frame's zenith capture is in the zenith map, and its placement holds until the next one. Render owner. */
+	/** @brief This frame's zenith capture is in the zenith map. Render owner. */
 	void NoteZenithCopied() { zenith = zenithDrawn; }
 
-	// The sun's shadow mask was drawn at least once, so its cascades hold a map. The probe update reads them.
+	// The sun's shadow mask was drawn at least once, so its cascades hold a map.
 	bool sunMaskDrawn = false;
 
 	// misc parameters
@@ -113,12 +111,11 @@ public:
 	static constexpr uint COVERAGE_UNKNOWN = 2;
 
 	// cached variables
-	// Set by the game thread's menu event (the end of a load), taken by the render side.
+	// Set by the game thread at the end of a load, taken by the render side.
 	std::atomic<bool> queuedResetSkylighting = true;
-	// Raised by each reset: the probe volumes are declared on it, so a reset is a new version of each.
-	// Not a saved setting.
+	// Raised by each reset, for the probe volumes' declarations. Not a saved setting.
 	CS::Setting<std::uint32_t> resets = 0;
-	/** @brief The probes hold another place, from before an interior or a reset: the next update takes none of them as history. */
+	// The probes hold another place, from before an interior or a reset: the next update takes none of them as history.
 	bool probesStale = false;
 	// World height of the probe grid's bottom layer, from the snapped grid origin.
 	float probeGridBottomZ = -FLT_MAX;
@@ -136,48 +133,35 @@ public:
 	};
 	ZenithView zenith;       // what the zenith map holds
 	ZenithView zenithDrawn;  // the frame's zenith capture, which the graph copies there
-	// This frame's capture is the zenith one: due (zenithDue, BeginOcclusionFrame), and taken (BeginSkyMap).
+	// This frame's capture is the zenith one: due (BeginOcclusionFrame), and taken (PlaceSkyOcclusionMap).
 	bool zenithDue = false;
 	bool zenithFrame = false;
 	// DCLF drew the sky map this frame (occlusionFrame). A map it did not draw is empty, which would count as open sky.
 	bool skyMapDrawn = false;
 
-	// The frame the occlusion maps' frame state was begun for (BeginOcclusionFrame: the render frame, RenderGraph::FrameClock), and the sky direction it chose.
+	// The render frame BeginOcclusionFrame last ran for, and the sky direction it chose.
 	std::uint64_t occlusionFrame = UINT64_MAX;
 	float3 occlusionDirection;
-	// The sky map's camera (PlaceSkyOcclusionMap), which DCLF's view of the map reads.
+	// The sky map's camera, which DCLF's view of the map reads.
 	Snapshot::PrecipitationOcclusion::MapCamera occlusionCamera;
 
 	/**
-	 * @brief Once a frame, before the first map's camera is set up (at the shadow maps when Drawcall Limit Fix draws the maps there, else
-	 * at the engine's occlusion point): a queued reset (no grid bottom yet: no floor), the frame's quarter (frameCount, QuarterFrustum) and
-	 * the sky direction (r2 sequence over the zenith disc).
+	 * @brief Once a frame, before the first map's camera is set up: a queued reset, the frame's quarter (frameCount, QuarterFrustum) and the
+	 * sky direction (r2 sequence over the zenith disc).
 	 */
 	void BeginOcclusionFrame();
 	/** @brief Whether the probe update takes this frame's sky map, once the occlusion point has passed. */
 	bool UpdatesThisFrame() const;
-	/** @brief A frame's sample of the sky map: the direction it looks along and its box's size. */
-	struct SkyMapSample
-	{
-		float3 direction;
-		float cubeSize;
-	};
-	/** @brief The frame's sample, the zenith one when it is due and a_zenithReady (zenithFrame). */
-	SkyMapSample BeginSkyMap(bool a_zenithReady);
-	/** @brief Keeps the projection of the sample BeginSkyMap gave, for the probe update. */
-	void KeepSkyProjection(const REX::W32::XMFLOAT4X4& a_projection);
 	/**
-	 * @brief The sky map's camera and projection from the frame's precipitation block, and DCLF's view of the map. No engine
-	 * call and no engine state. SkylightingPasses clears the map after the probe update read it.
+	 * @brief The sky map's camera and projection from the frame's precipitation block, and DCLF's view of the map.
 	 */
 	void PlaceSkyOcclusionMap();
 	/** @brief Narrows the sky map's frustum to the frame's quarter of it (frameCount). */
 	static void QuarterFrustum(RE::NiFrustum& a_frustum);
 
-	/** @brief Queues a full rebuild of the probes: new versions of their volumes with the next frame revision. */
+	/** @brief Queues a full rebuild of the probes. */
 	void ResetSkylighting();
-	/** @brief Whether a Prepass under the sky ran, so the main view's draws read the volumes also in a frame that does not update them. */
-	bool ProbeVolumesStand() const { return probeVolumesStand; }
+	// A Prepass under the sky ran, so the main view's draws read the volumes also in a frame that does not update them.
 	bool probeVolumesStand = false;
 
 	//////////////////////////////////////////////////////////////////////////////////
@@ -189,12 +173,11 @@ public:
 	 */
 	void RenderOcclusion();
 	/**
-	 * @brief Before the shadow maps (Deferred's Main_RenderShadowMaps hook): sets up the maps Drawcall Limit Fix draws this
-	 * frame (DrawcallLimitFix::OcclusionReady), so its shadow epoch at the shadow maps' end draws them. Nothing reads either map before
-	 * the Prepass.
+	 * @brief Before the shadow maps (Deferred's Main_RenderShadowMaps hook): sets up the maps Drawcall Limit Fix draws in this frame's shadow
+	 * epoch.
 	 */
 	void RenderOcclusionAtShadowMaps();
-	/** @brief The probe grid's bottom (probeGridBottomZ) for an eye at height a_eyeZ: the grid's snapped origin less half its height. */
+	/** @brief The probe grid's bottom for an eye at height a_eyeZ: the grid's snapped origin less half its height. */
 	float ProbeGridBottomZ(float a_eyeZ) const;
 
 	struct Main_Precipitation_RenderOcclusion

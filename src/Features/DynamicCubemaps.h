@@ -34,7 +34,6 @@ public:
 struct DynamicCubemaps : Feature
 {
 public:
-	/** @brief Binds the settings the frame revisions follow (EnabledSSR). */
 	DynamicCubemaps();
 
 	const std::string defaultDynamicCubeMapSavePath = "Data\\textures\\DynamicCubemaps";
@@ -84,7 +83,7 @@ public:
 
 	NextTask nextTask = NextTask::kCaptureInferAndIrradianceA;
 
-	// The published id of the reflections cubemap PostDeferred last chose, or empty for none. The draws of the next frame read it.
+	// The published id of the reflections cubemap the next frame's draws read, or empty for none.
 	std::string_view boundReflectionsId;
 
 	// Editor window
@@ -97,7 +96,7 @@ public:
 		float4 CubemapColor{ 1.0f, 1.0f, 1.0f, 0.0f };
 	};
 
-	/** @brief What the shaders read, copied byte for byte into the feature buffer. Built from Settings. */
+	/** @brief In the feature buffer. */
 	struct GpuSettings
 	{
 		uint EnabledCreator = false;
@@ -109,10 +108,10 @@ public:
 
 	Settings settings;
 	GpuSettings GetCommonBufferData() const;
-	/** @brief After the DeferredPasses anchor, which ran the update's step: notes the capture's colour source. */
+	/** @brief After the DeferredPasses anchor, which ran the update's step. */
 	void UpdateCubemap();
 
-	/** @brief One frame's work of the update pipeline, the step of its state machine (nextTask). */
+	/** @brief One frame's work of the update pipeline. */
 	struct UpdateStep
 	{
 		bool reflections = false;      // the reflections cubemap; else the environment one
@@ -129,16 +128,15 @@ public:
 	/** @brief Before a step: resets the capture after a game time jump. */
 	void BeginUpdate();
 
-	/** @brief The state machine's next step. The same one until StepDone. */
+	/** @brief The same one until StepDone. */
 	UpdateStep NextUpdateStep() const;
 
-	/** @brief The constants of a_step's capture, and the time and eye it is taken at. */
+	/** @brief Also sets a_step's captureTime and captureEye. */
 	UpdateCubemapCB CaptureConstants(UpdateStep& a_step);
 
 	/** @brief a_step's work is submitted: advances past it. */
 	void StepDone(const UpdateStep& a_step);
 
-	/** @brief After the composite: chooses the cubemap the next frame's draws read as their reflections. */
 	void PostDeferred();
 
 	virtual inline std::string GetName() override { return "Dynamic Cubemaps"; }
