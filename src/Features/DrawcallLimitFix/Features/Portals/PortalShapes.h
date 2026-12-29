@@ -85,6 +85,9 @@ namespace DCLF::PortalShapes
 	inline V Add(const V& a, const V& b) { return { a.x + b.x, a.y + b.y, a.z + b.z }; }
 	inline V Scale(const V& a, float s) { return { a.x * s, a.y * s, a.z * s }; }
 
+	inline float Dist(const std::array<float, 4>& a_plane, const V& a_point) { return Dist(a_plane, a_point.x, a_point.y, a_point.z); }
+	inline std::array<float, 4> PlaneFromPoints(const V& a, const V& b, const V& c) { return PlaneFromPoints(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); }
+
 	/** @brief AE 76406: the box's eight corners from its centre, rotation columns and extents. */
 	inline std::array<V, 8> BoxCorners(const void* a_box)
 	{

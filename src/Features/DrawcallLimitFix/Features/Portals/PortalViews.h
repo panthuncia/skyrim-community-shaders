@@ -262,16 +262,14 @@ namespace DCLF
 		std::uint32_t AddRoom(const void* a_room);
 
 		void Reset(Program& a_program) const;
-		static void Emit(Program& a_program, std::uint32_t a_word) { PortalModel::Emit(a_program, a_word); }
-		static void EmitTest(Program& a_program, std::uint32_t a_type, std::uint32_t a_set) { PortalModel::EmitTest(a_program, a_type, a_set); }
-		static void Finalize(Program& a_program) { PortalModel::Finalize(a_program); }
-		static void ReopenAsOr(Program& a_program) { PortalModel::ReopenAsOr(a_program); }
-		static void CompactEmptyGroups(Program& a_program) { PortalModel::CompactEmptyGroups(a_program); }
-		static void Merge(Program& a_destination, const Program& a_source) { PortalModel::Merge(a_destination, a_source); }
 		void CopyMasked(Program& a_out, const Program& a_parent, const void* a_portal);
 		void AddPortal(Program& a_program, const void* a_portal);
 		void AddOccluderTop(Program& a_program, const void* a_occluder, bool& a_needOpen);
 		void AddOccluderRoom(Program& a_program, const void* a_occluder, const Program* a_parent);
+		/** @brief AddOccluderRoom for each occluder of a room, or of the graph for unbound space. */
+		void AddOccluders(Program& a_program, const void* a_owner, std::size_t a_head, const Program* a_parent);
+		/** @brief Another path to a space already reached: its whole parent (no operator limit, no masking), portal and occluders ORed in. */
+		void OrPath(Program& a_program, const Program& a_parent, const void* a_owner, std::size_t a_occluders, const void* a_portal);
 		bool AddBox(Program& a_program, const void* a_box);
 		void AddPlane(Program& a_program, const void* a_plane);
 		Quad Corners(const void* a_quad) const;
@@ -298,7 +296,6 @@ namespace DCLF
 		bool ShapeWithin(const void* a_shape, const PlaneSet& a_set, bool a_completely) const;
 		/** @brief A multibound shape's contains-point test (vfunc 0x2C). */
 		bool ShapeContains(const void* a_shape, const RE::NiPoint3& a_point) const;
-		static PlaneSet& Grow(Program& a_program, std::uint32_t a_index) { return PortalModel::Grow(a_program, a_index); }
 		PlaneSet PortalPlanes(const void* a_quad, const Vec3& a_eye);
 		bool TestQuadProgram(const Program& a_program, const void* a_quad);
 		bool TestShapeProgram(const Program& a_program, const void* a_shape) const;
