@@ -1,6 +1,5 @@
 // The command and wait registries, and the generic commands, which work with every feature off. A step names a command by "do" and
-// passes "arg". Features register their own (DCLF's under "dclf:").
-// Release builds (CS_RELEASE_PROFILE) run no test configuration: the registries take nothing and run nothing (the end of this file).
+// passes "arg". Release builds (CS_RELEASE_PROFILE) register and run nothing: see the end of this file.
 #include "Testing/Internal.h"
 #include "Utils/FormReload.h"
 
@@ -95,11 +94,9 @@ namespace Testing
 			return registry;
 		}
 
-		// Frames left of a move or turn command, and its amount a frame. Render thread.
-
 		/**
-		 * @brief "window drag:<W>x<H>:<frames>": a frame drag as Windows sends it. WM_ENTERSIZEMOVE, then one SetWindowPos a frame from
-		 * the window's size to <W>x<H> (the client area), then WM_EXITSIZEMOVE on the frame after the last step. Render thread.
+		 * @brief "window drag:<W>x<H>:<frames>": a frame drag as Windows sends it: WM_ENTERSIZEMOVE, one SetWindowPos a frame, then
+		 * WM_EXITSIZEMOVE on the frame after the last step. Render thread.
 		 */
 		struct Drag
 		{
@@ -112,7 +109,6 @@ namespace Testing
 		};
 		Drag dragging;
 
-		/** @brief One frame of a drag. */
 		void TickDrag()
 		{
 			auto& drag = dragging;
@@ -151,8 +147,8 @@ namespace Testing
 		}
 
 		/**
-		 * @brief Logs where the player and the camera are, the player's cell and the land under the player. Main thread.
-		 * A shot that shows the wrong place tells from this whether the player moved (fell through the land) or the frame is wrong.
+		 * @brief Logs where the player and the camera are, the player's cell and the land under it, so a shot that shows the wrong place
+		 * tells whether the player moved (fell through the land) or the frame is wrong. Main thread.
 		 */
 		void LogPlace(std::string_view a_why)
 		{
@@ -182,12 +178,12 @@ namespace Testing
 				cameraText = fmt::format(", camera {:.0f} {:.0f} {:.0f} rotation ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f}) ({:.2f} {:.2f} {:.2f})", at.x, at.y, at.z,
 					r[0][0], r[0][1], r[0][2], r[1][0], r[1][1], r[1][2], r[2][0], r[2][1], r[2][2]);
 			}
-			// The player's footing: the relevant water height (the water collision update writes it), swimming, and the controller below.
+			// The water collision update writes the relevant water height.
 			std::string footingText = "no 3D";
 			if (const auto* loaded = player->loadedData)
 				footingText = fmt::format("water height {:.0f}", loaded->relevantWaterHeight);
 			footingText += fmt::format(", swimming {}, in water {}", player->AsActorState()->IsSwimming(), player->IsInWater());
-			// What the character controller stands on: its state, the support Havok reports and the reference that owns the support body.
+			// What the character controller stands on.
 			if (auto* controller = player->GetCharController()) {
 				const auto& surface = controller->surfaceInfo;
 				const float* velocity = reinterpret_cast<const float*>(&surface.surfaceVelocity);
@@ -195,7 +191,6 @@ namespace Testing
 				if (const auto* body = controller->supportBody.get()) {
 					auto* owner = body->GetCollidable() ? RE::TESHavokUtilities::FindCollidableRef(*body->GetCollidable()) : nullptr;
 					support = owner ? fmt::format("support {:08X} ({:08X})", owner->GetFormID(), owner->GetBaseObject() ? owner->GetBaseObject()->GetFormID() : 0) : "support body without a reference";
-					// The body's Havok position in game units, its motion type, and the owner's 3D height.
 					const auto* at = reinterpret_cast<const float*>(&body->motion.motionState.transform.translation);
 					const float scale = RE::bhkWorld::GetWorldScaleInverse();
 					support += fmt::format(" at {:.0f} {:.0f} {:.0f} motion {}", at[0] * scale, at[1] * scale, at[2] * scale, static_cast<int>(body->motion.type.underlying()));
@@ -209,21 +204,17 @@ namespace Testing
 					surface.supportedState.underlying(), velocity[0], velocity[1], velocity[2], support);
 				const float* norm = reinterpret_cast<const float*>(&surface.surfaceNormal);
 				footingText += fmt::format(", surface normal {:.2f} {:.2f} {:.2f}, walkable z {:.3f}", norm[0], norm[1], norm[2], controller->zNormal);
-				// The controller's size: the shape's radius and height, its centre and scale, and the bound it was sized from.
 				const auto& bound = controller->collisionBound;
 				footingText += fmt::format(", radius {:.3f} height {:.3f} center {:.2f} scale {:.3f} actor height {:.2f}, bound center {:.1f} {:.1f} {:.1f} extents {:.1f} {:.1f} {:.1f}",
 					controller->radius, controller->height, controller->center, controller->scale, controller->actorHeight, bound.center.x, bound.center.y, bound.center.z,
 					bound.extents.x, bound.extents.y, bound.extents.z);
-				// The proxy's first contact. Havok's hkpRootCdPoint starts with its hkContactPoint: the position, then the separating normal
-				// with the distance in w.
+				// hkpRootCdPoint starts with its hkContactPoint: the position, then the separating normal with the distance in w.
 				if (auto* proxyController = skyrim_cast<RE::bhkCharProxyController*>(controller)) {
 					const auto* proxy = static_cast<const RE::hkpCharacterProxy*>(proxyController->proxy.referencedObject.get());
-					// The proxy's phantom position and velocity (Havok units).
 					if (proxy && proxy->shapePhantom) {
 						const auto* at = reinterpret_cast<const float*>(&proxy->shapePhantom->motionState.transform.translation);
 						const auto* v = reinterpret_cast<const float*>(&proxy->velocity);
 						footingText += fmt::format(", proxy at {:.3f} {:.3f} {:.3f} velocity {:.3f} {:.3f} {:.3f}", at[0], at[1], at[2], v[0], v[1], v[2]);
-						// The phantom's shape: its type, which of the controller's shapes it is, and its world box.
 						auto* phantom = const_cast<RE::hkpShapePhantom*>(proxy->shapePhantom);
 						const auto* shape = phantom->collidable.shape;
 						const auto* owner = shape ? shape->userData : nullptr;
@@ -235,7 +226,7 @@ namespace Testing
 						const auto* hi = reinterpret_cast<const float*>(&box.max);
 						footingText += fmt::format(", shape type {} controller shape {}, box {:.3f} {:.3f} {:.3f} to {:.3f} {:.3f} {:.3f}", shape ? static_cast<int>(shape->type) : -1,
 							which, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
-						// A list shape's children: each one's type, whether it is enabled, and its box in the shape's own space.
+						// A list shape's children, each with its box in the shape's own space.
 						if (shape && shape->type == RE::hkpShapeType::kList) {
 							const auto* list = static_cast<const RE::hkpListShape*>(shape);
 							alignas(16) const float identity[16]{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0 };
@@ -256,8 +247,8 @@ namespace Testing
 						const float* contact = reinterpret_cast<const float*>(proxy->manifold.data());
 						footingText += fmt::format(", {} contacts, first at {:.2f} {:.2f} {:.2f} normal {:.2f} {:.2f} {:.2f} distance {:.4f}", proxy->manifold.size(), contact[0],
 							contact[1], contact[2], contact[4], contact[5], contact[6], contact[7]);
-						// Every contact: the other body's reference and the shape key (the triangle of a mesh). An hkpRootCdPoint is 0x40 bytes:
-						// the contact point, collidable A at +0x20 with its key at +0x28, collidable B at +0x30 with its key at +0x38.
+						// An hkpRootCdPoint is 0x40 bytes: the contact point, collidable A at +0x20 with its shape key at +0x28, collidable B
+						// at +0x30 with its key at +0x38. The key is the triangle of a mesh.
 						const auto* points = reinterpret_cast<const std::byte*>(proxy->manifold.data());
 						for (std::int32_t i = 0; i < proxy->manifold.size() && i < 6; ++i) {
 							const auto* point = points + i * 0x40;
@@ -293,8 +284,8 @@ namespace Testing
 		}
 
 		/**
-		 * @brief "cast": <spell form ID>,<left|right>[,<hold seconds>]. The player casts a spell from a hand as a player does: the spell
-		 * equipped and the hands drawn, then the hand's attack button pressed, held and released as mouse events. One cast at a time.
+		 * @brief "cast": <spell form ID>,<left|right>[,<hold seconds>]. The player equips a spell, draws the hands, then presses, holds and
+		 * releases the hand's attack button, as mouse events. One cast at a time.
 		 */
 		class Cast
 		{
@@ -312,10 +303,7 @@ namespace Testing
 				return true;
 			}
 
-			/**
-			 * @brief "attack": <left|right>[,<hold seconds>]. As "cast" with what the hand already holds: the weapons drawn, then the
-			 * hand's attack button pressed, held and released. A bow draws while held and fires at the release.
-			 */
+			/** @brief "attack": <left|right>[,<hold seconds>]. As "cast" with what the hand already holds. A bow fires at the release. */
 			static bool StartAttack(const std::string& a_arg, std::string& a_error)
 			{
 				char hand[16]{};
@@ -338,7 +326,6 @@ namespace Testing
 					AddTask([formId = state.formId, left = state.left] {
 						auto* player = CS_ENGINE_READ(Player, Other, RE::PlayerCharacter::GetSingleton());
 						if (formId == 0) {
-							// "attack": the hands keep what they hold.
 							if (player)
 								player->DrawWeaponMagicHands(true);
 							return;
@@ -400,7 +387,7 @@ namespace Testing
 			static constexpr float kDrawSeconds = 1.5f;
 			static State state;  // defined after the class: Clang needs State's member initializers complete
 
-			/** @brief One mouse button event for the hand's attack (the left button is the left hand's), on the main thread. */
+			/** @brief One mouse button event for the hand's attack, on the main thread. The left button is the left hand's. */
 			static void Send(bool a_left, float a_value, float a_held)
 			{
 				AddTask([a_left, a_value, a_held] {
@@ -424,8 +411,8 @@ namespace Testing
 				return false;
 			}
 			auto run = [a_line] {
-				// "<form id, 8 hex digits>.<command>" runs the command on that reference: outside the console menu the script compiler takes
-				// no form id before the dot, and there is no selected reference.
+				// "<form id, 8 hex digits>.<command>" runs on that reference: outside the console menu the script compiler takes no form id
+				// before the dot, and no reference is selected.
 				RE::TESObjectREFR* target = nullptr;
 				std::string line = a_line;
 				if (line.size() > 9 && line[8] == '.' && line.find_first_not_of("0123456789abcdefABCDEF") == 8) {
@@ -477,12 +464,12 @@ namespace Testing
 		}
 
 		/**
-		 * @brief a_count new threads each look up a file load that does not exist, as a plugin's thread pool would queue one. Each takes a
-		 * slot of the IOManager's for good, and one without a slot crashes: none is started when there are too few (tsf's engine/IoThreads.h).
+		 * @brief a_count new threads each look up a file load that does not exist, as a plugin's thread pool would queue one. Each takes one of
+		 * the IOManager's slots for good, and one without a slot crashes, so none is started when there are too few.
 		 */
 		bool UseFileLoadsFromThreads(std::uint32_t a_count)
 		{
-			// The engine takes the bucket from bits 16 to 23 (the priority) and the top byte (the kind) without a check, so both are zero.
+			// The engine takes the bucket from bits 16 to 23 and from the top byte without a check, so both are zero.
 			constexpr std::int64_t kNoTask = 0x00FFFFFFFF00FFFF;
 			// The game's own threads may take some meanwhile.
 			constexpr std::uint32_t kSpare = 32;
@@ -534,11 +521,9 @@ namespace Testing
 		}
 
 		/**
-		 * @brief "loadscreens <frames>[,<model substring>]": the Mist Menu shows every distinct load screen model (or each whose path holds
-		 * the substring, any case) in turn, <frames> frames each, as LoadingMenu
-		 * shows the one it picks (AE 0x140935870 calls the setup below with the screen's object data). Run it at the main menu, where the
-		 * Mist Menu is open and no load replaces the model. Raises signal 900 (a step's wait = "signal:900") once the last model had
-		 * its frames.
+		 * @brief "loadscreens": <frames>[,<model substring>]. The Mist Menu shows each distinct load screen model whose path holds the
+		 * substring for that many frames, as LoadingMenu shows the one it picks (AE 0x140935870). Run it at the main menu, where the Mist
+		 * Menu is open and no load replaces the model. Raises signal 900 after the last one.
 		 */
 		class LoadScreenCycle
 		{
@@ -572,7 +557,6 @@ namespace Testing
 				return true;
 			}
 
-			/** @brief Once a frame: the next model when the current one had its frames. */
 			static void OnFrame()
 			{
 				std::scoped_lock lock(mutex);
@@ -623,10 +607,7 @@ namespace Testing
 			static inline bool done = false;
 		};
 
-		/**
-		 * @brief The "loadscreen" command with a model path substring. Every load screen shows the object of the first one whose model holds
-		 * it, so the next loads show that model whichever screen the game picks.
-		 */
+		/** @brief "loadscreen": <model substring>. Every load screen shows the first model whose path holds it, whichever screen the game picks. */
 		bool ForceLoadScreen(const std::string& a_arg, std::string& a_error)
 		{
 			auto* data = CS_ENGINE_READ(Data, Other, RE::TESDataHandler::GetSingleton());
@@ -657,11 +638,7 @@ namespace Testing
 			return true;
 		}
 
-		/**
-		 * @brief An engine render target by RE::RENDER_TARGETS index, or one of a few names: framebuffer, main, normal, motion,
-		 * shadowmask, sao, indirect, vl (the half-resolution volumetric lighting), ssr, or cube0 to cube5 (a face of the water reflection
-		 * cube: ScreenshotFeature::kCubeFaceTarget + the face). -1 when it is neither.
-		 */
+		/** @brief An engine render target by RE::RENDER_TARGETS index or by a name below, or cube0 to cube5 (a face of the water reflection cube). Else -1. */
 		std::int32_t EngineTargetOf(std::string_view a_text)
 		{
 			if (a_text.size() == 5 && a_text.starts_with("cube") && a_text[4] >= '0' && a_text[4] <= '5')
@@ -681,8 +658,8 @@ namespace Testing
 		}
 
 		/**
-		 * @brief Refuses an engine target with no memory this session (EngineTargetSet's unbacked set): a capture of one would be a GPU use
-		 * of it, fatal in the render graph's modes. Its replacement is a graph resource, which a capture cannot name.
+		 * @brief Refuses an engine target with no memory this session: a capture would use it on the GPU, which is fatal in the render
+		 * graph's modes. Its replacement is a graph resource, which a capture cannot name.
 		 */
 		bool Backed(std::int32_t a_target, std::string_view a_command, std::string& a_error)
 		{
@@ -697,8 +674,8 @@ namespace Testing
 		}
 
 		/**
-		 * @brief "shot": <name>[@<target>], a PNG of the frame (shots/<name>.png), or with a target, of that engine render target as the
-		 * frame left it (EngineTargetOf: an index or a name), for reading back a frame's intermediate results.
+		 * @brief The first game snapshot a capture asked for now may render. Inside a game update it is the next update's, the first with
+		 * this step's work in it. Outside one (the main menu, a loading screen) any will do.
 		 */
 		bool Shot(const std::string& a_arg, std::string& a_error)
 		{
@@ -740,11 +717,10 @@ namespace Testing
 		}
 
 		/**
-		* @brief "flicker-watch": `<name>[:<threshold>][:record]`, a flicker watch into <run>/bursts/<name> (ScreenshotBurst's Watch): every
-		* rendered frame until the game exits, scored as it arrives; a tile spike over the threshold (default 20, 8-bit luma) logs an event,
-		* adds a line to events.jsonl and saves PNGs of the frames around it. `record` also keeps every frame's grid and drawn camera in
-		* record/, for scoring the run again offline. For interactive runs: it takes the Presents for good.
-		*/
+		 * @brief "flicker-watch": <name>[:<threshold>][:record]. Scores every rendered frame until the game exits. A tile spike over the
+		 * threshold (20 by default, in 8-bit luma) adds a line to events.jsonl and saves PNGs of the frames around it. "record" also keeps
+		 * every frame's grid and camera, for scoring the run again offline. It takes the Presents for good.
+		 */
 		bool FlickerWatch(const std::string& a_arg, std::string& a_error)
 		{
 			auto rest = std::string_view(a_arg);
@@ -786,10 +762,9 @@ namespace Testing
 		}
 
 		/**
-		* @brief "burst": `<name>:<count>[:grid][@<target>]`, captures of count consecutive rendered frames into <run>/bursts/<name>
-		* (ScreenshotBurst): burst.json, grid.bin and a PNG of each frame (not with `grid`). The harness scores their frame-to-frame
-		* changes. With a target (EngineTargetOf), each capture is that engine render target as the frame left it.
-		*/
+		 * @brief "burst": <name>:<count>[:grid][@<target>]. Captures that many frames in a row, of an engine render target if one is named:
+		 * burst.json, grid.bin and, without "grid", a PNG of each. The harness scores their frame-to-frame changes.
+		 */
 		bool Burst(const std::string& a_arg, std::string& a_error)
 		{
 			const auto at = a_arg.find('@');
@@ -832,8 +807,8 @@ namespace Testing
 			return true;
 		}
 
-		// "window inactive:<ms>": while set, the game's GetActiveWindow import returns no window, as it does for a game that lost the
-		// foreground, so the engine's message loop skips Main::Update.
+		// "window inactive:<ms>": while set, GetActiveWindow gives the game no window, as when it lost the foreground, so the engine's
+		// message loop skips Main::Update.
 		std::atomic<bool> g_testInactive{ false };
 		HWND(WINAPI* g_getActiveWindow)() = nullptr;
 
@@ -874,8 +849,7 @@ namespace Testing
 			} else if (a_arg == "minimize" || a_arg == "restore") {
 				done = ::PostMessageW(window, WM_SYSCOMMAND, a_arg == "minimize" ? SC_MINIMIZE : SC_RESTORE, 0);
 			} else if (a_arg.starts_with("minimize:")) {
-				// Minimized for the time, then restored from a thread: the steps count game updates, which may stop while minimized,
-				// so a later restore step might never run.
+				// Restored from a thread: the steps count game updates, which may stop while minimized, so a restore step might never run.
 				unsigned ms = 0;
 				if (std::sscanf(a_arg.c_str(), "minimize:%u", &ms) != 1 || !ms) {
 					a_error = fmt::format("'{}' is not minimize:<ms>", a_arg);
@@ -888,9 +862,8 @@ namespace Testing
 					logger::info("[TEST] window restored after {} ms minimized: {}", ms, back ? "sent" : "failed");
 				}).detach();
 			} else if (a_arg.starts_with("inactive:")) {
-				// A tab-out as the engine sees it, in a run that keeps bAlwaysActive on: bAlwaysActive off, WM_ACTIVATE inactive and no
-				// active window for the game, so Main::SetActive(false) pauses the timer and the message loop skips Main::Update; after
-				// the time, all three back.
+				// A tab-out in a run that keeps bAlwaysActive on. With all three set, Main::SetActive(false) pauses the timer and the message
+				// loop skips Main::Update.
 				unsigned ms = 0;
 				if (std::sscanf(a_arg.c_str(), "inactive:%u", &ms) != 1 || !ms) {
 					a_error = fmt::format("'{}' is not inactive:<ms>", a_arg);
@@ -969,7 +942,7 @@ namespace Testing
 				editor->UnlockWeather();
 				return true;
 			}
-			// "blend:<weather>": the lock is given up and the sky changes to the weather over its own transition time, as the editor's switch does.
+			// "blend:<weather>": the sky changes to the weather over its own transition time, as the editor's switch does.
 			constexpr std::string_view kBlend = "blend:";
 			const bool blend = a_arg.starts_with(kBlend);
 			auto* weather = FindWeather(blend ? a_arg.substr(kBlend.size()) : a_arg, a_error);
@@ -992,8 +965,8 @@ namespace Testing
 		void RegisterGeneric()
 		{
 			RegisterCommand("console", [](const std::string& a_arg, std::string& a_error) { return ConsoleCommand(a_arg, a_error); });
-			// "job-console": as "console", but inside an engine job the render-safe barrier waits for, as a script or a menu's callback runs
-			// one there. "job-create": textures and buffers made in such a job.
+			// "job-console": as "console", but inside an engine job that the render-safe barrier waits for, where a script or a menu's
+			// callback may run one. "job-create": textures and buffers made in such a job.
 			RegisterCommand("job-console", [](const std::string& a_arg, std::string& a_error) { return ConsoleCommand(a_arg, a_error, true); });
 			RegisterCommand("job-create", [](const std::string&, std::string& a_error) {
 				if (Scheduling::EngineJobs::RunBeforeRenderSafe(&CreateInEngineJob))
@@ -1026,9 +999,8 @@ namespace Testing
 			RegisterCommand("weather", Weather);
 			RegisterCommand("feature", SetFeature);
 			RegisterCommand("setting", SetSetting);
-			// "settings", inside the next ImGui frame as the menu's buttons act: "save" writes the user config as the menu's Save
-			// does, "load" reads it back as Restore Saved Settings does, "restore=<ShortName>" is the feature's Restore Defaults,
-			// "show=<ShortName>" logs the feature's settings JSON.
+			// "settings": save|load, as the menu's Save and Restore Saved Settings; restore=<ShortName>, the feature's Restore Defaults;
+			// show=<ShortName>, which logs its settings JSON. Inside the next ImGui frame, as the menu's buttons act.
 			RegisterCommand("settings", [](const std::string& a_arg, std::string& a_error) {
 				Feature* feature = nullptr;
 				const auto equals = a_arg.find('=');
@@ -1062,8 +1034,8 @@ namespace Testing
 				});
 				return true;
 			});
-			// "timestep": the game timer's fixed step in milliseconds (BSTimer's clamp, what iFPSClamp sets), 0 for the wall clock. With a
-			// fixed step every update advances the same game time, so runs at different render rates reach the same game time per frame.
+			// "timestep": the game timer's fixed step in milliseconds (BSTimer's clamp), 0 for the wall clock. With one, runs at different
+			// render rates reach the same game time per frame.
 			RegisterCommand("timestep", [](const std::string& a_arg, std::string& a_error) {
 				float ms = 0.0f;
 				const auto [end, error] = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), ms);
@@ -1093,7 +1065,7 @@ namespace Testing
 					logger::info("[TEST] profiler pass '{}': GPU {:.3f} ms (avg {:.3f}), valid {}", pass.name, pass.gpuTimeMs, pass.avgMs, pass.valid);
 				return true;
 			});
-			// "call": <owner>.<name>[=<arg>], a feature's registered test command (RegisterFeatureCommand).
+			// "call": <owner>.<name>[=<arg>], a command of RegisterFeatureCommand.
 			RegisterCommand("call", [](const std::string& a_arg, std::string& a_error) {
 				const auto equals = a_arg.find('=');
 				const std::string target = a_arg.substr(0, equals);
@@ -1137,7 +1109,6 @@ namespace Testing
 				logger::info("[TEST] VRAM attribution written to {}", path.string());
 				Vram::BlockTrim::LogCensus("vram-json");
 				logger::info("[TEST] superseded imports: {}", DCLF::GpuTextures::Get().DescribeSuperseded());
-				// The engine's geometry pages: their memory against the bytes the objects in them hold.
 				if (auto* geometry = RenderGraphRuntime::Get().GeometryPool()) {
 					const auto lines = geometry->MakeReport().Lines();
 					for (std::size_t i = 0; i < std::min<std::size_t>(lines.size(), 3); ++i)
@@ -1148,16 +1119,14 @@ namespace Testing
 				}
 				return true;
 			});
-			// "holders-json": the holder table's census, every row counted on its own side, written a few frames later (the "[HOLDERS]
-			// census written" line) to CommunityShaders-Holders-<n>.json in the log folder, numbered from 1 per run as the VRAM dumps are.
+			// "holders-json": the holder table's census, into CommunityShaders-Holders-<n>.json in the log folder a few frames later.
 			RegisterCommand("holders-json", [](const std::string&, std::string&) {
 				static std::uint32_t dumps = 0;
 				Snapshot::Holders::RequestCensus(logger::log_directory().value_or(std::filesystem::path{}) / fmt::format("CommunityShaders-Holders-{}.json", ++dumps));
 				return true;
 			});
-			// "vram-budget-limit": <MiB>, caps the video memory budget (0 removes the cap) for everything that keeps to the shared target and for
-			// ORG's allocator: a budget that falls mid-run, as when another application takes video memory. Above the cap the allocator also
-			// places what it can in system memory.
+			// "vram-budget-limit": <MiB>, caps the video memory budget as when another application takes video memory; 0 removes the cap.
+			// Above it ORG's allocator also places what it can in system memory.
 			RegisterCommand("vram-budget-limit", [](const std::string& a_arg, std::string& a_error) {
 				std::uint64_t mib = 0;
 				const auto parsed = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), mib);
@@ -1180,8 +1149,7 @@ namespace Testing
 				});
 				return true;
 			});
-			// "sky-mode": interior|dome|full, the sky's mode (RE::Sky::Mode), which the engine sets by the cell. "full" in an interior draws
-			// CS's outdoor reflection faces there, in play, with no load.
+			// "sky-mode": interior|dome|full, which the engine sets by the cell. "full" in an interior draws CS's outdoor reflection faces.
 			RegisterCommand("sky-mode", [](const std::string& a_arg, std::string& a_error) {
 				using Mode = RE::Sky::Mode;
 				const auto mode = a_arg == "interior" ? Mode::kInterior : a_arg == "dome" ? Mode::kSkyDomeOnly :
@@ -1199,8 +1167,8 @@ namespace Testing
 				});
 				return true;
 			});
-			// "campin": 1|0, every render frame drawn from the camera the first pinned frame drew (Snapshot::FrameCamera::Pin), whatever
-			// the game camera does. A frame that still changes while the game camera moves reads the game's camera.
+			// "campin": 1|0, every render frame drawn from the first pinned frame's camera. A frame that still changes while the game camera
+			// moves reads the game's camera.
 			RegisterCommand("campin", [](const std::string& a_arg, std::string& a_error) {
 				if (a_arg != "1" && a_arg != "0") {
 					a_error = "not 1 or 0";
@@ -1261,8 +1229,8 @@ namespace Testing
 				});
 				return true;
 			});
-			// "graph-var": <base form, hex>,<variable>,<value>: that float variable of the animation graph of every loaded reference of the base
-			// form near the player, as Papyrus' SetAnimationVariableFloat sets it.
+			// "graph-var": <base form, hex>,<variable>,<value>: a float variable of the animation graph of every loaded reference of the base
+			// form near the player.
 			RegisterCommand("graph-var", [](const std::string& a_arg, std::string& a_error) {
 				RE::FormID base = 0;
 				char variable[64]{};
@@ -1387,7 +1355,7 @@ namespace Testing
 				});
 				return true;
 			});
-			// "morph-female": <n>,<morph>[,<value>], a RaceMenu body morph on the n-th nearest female actor, through skee's Papyrus functions.
+			// "morph-female": <n>,<morph>[,<value>], a RaceMenu body morph on the n-th nearest female actor.
 			RegisterCommand("morph-female", [](const std::string& a_arg, std::string& a_error) {
 				std::size_t index = 0;
 				char morph[64]{};
@@ -1414,8 +1382,8 @@ namespace Testing
 				});
 				return true;
 			});
-			// "equip": <plugin>|<local id>[|off], a plugin's item given to the player and equipped, or unequipped with off. The form is
-			// looked up by its plugin's name and its id inside it (hex), so a run needs no load order index.
+			// "equip": <plugin>|<local id>[|off], an item given to the player and equipped, or unequipped. The id is the one inside its plugin
+			// (hex), so a run needs no load order index.
 			RegisterCommand("equip", [](const std::string& a_arg, std::string& a_error) {
 				const auto bar = a_arg.find('|');
 				if (bar == std::string::npos) {
@@ -1450,8 +1418,7 @@ namespace Testing
 				});
 				return true;
 			});
-			// "head-part": <plugin>|<local id>, a head part such as a hair put on the player, as RaceMenu does: the base's part of that type is
-			// replaced and the player's 3D is made again. The form is looked up as for "equip".
+			// "head-part": <plugin>|<local id>, a head part such as a hair put on the player as RaceMenu does. The player's 3D is made again.
 			RegisterCommand("head-part", [](const std::string& a_arg, std::string& a_error) {
 				const auto bar = a_arg.find('|');
 				if (bar == std::string::npos) {
@@ -1473,7 +1440,7 @@ namespace Testing
 				});
 				return true;
 			});
-			// "morph-player": <morph>[,<value>], a RaceMenu body morph on the player, through skee's Papyrus functions, as morph-female.
+			// "morph-player": <morph>[,<value>], as "morph-female" on the player.
 			RegisterCommand("morph-player", [](const std::string& a_arg, std::string& a_error) {
 				char morph[64]{};
 				float value = 1.0f;
@@ -1537,12 +1504,10 @@ namespace Testing
 				});
 				return true;
 			});
-			// "player-tint": hair=<rrggbb>, skin=<aarrggbb> or update. The colours as RaceMenu's sliders set them (racemenu.psc): hair through
-			// its own colour form and Game.UpdateHairColor, skin through the skin tone mask (type 6) and Game.UpdateTintMaskColors. "update" is
-			// what it does after a preset load: both calls, then the player's 3D is made again. head=<aarrggbb>: a menu tint update, then
-			// the skin mask's colour set and a tint job queued for the texture the face's material names, all in one update, as some
-			// plugins do. Only the face changes. mask=<aarrggbb>,<file>: the same with another layer, whose mask is that file of the tint
-			// masks' folder for this one job: a texture the game may not have loaded yet.
+			// "player-tint": the colours as RaceMenu sets them. hair=<rrggbb>: its own colour form and Game.UpdateHairColor.
+			// skin=<aarrggbb>: the skin tone mask (type 6) and Game.UpdateTintMaskColors. update: both calls, then the player's 3D again.
+			// head=<aarrggbb>: in one update, a menu tint update, the skin mask's colour and a tint job for the face's texture, as some plugins
+			// do. mask=<aarrggbb>,<file>: the same with another layer whose mask is that file, which the game may not have loaded yet.
 			RegisterCommand("player-tint", [](const std::string& a_arg, std::string& a_error) {
 				const bool hair = a_arg.starts_with("hair="), skin = a_arg.starts_with("skin=");
 				if (a_arg.starts_with("head=") || a_arg.starts_with("mask=")) {
@@ -1638,8 +1603,8 @@ namespace Testing
 				});
 				return true;
 			});
-			// "overlay-player": <node>,<texture>[,<alpha>], a RaceMenu overlay painted on the player through skee's node overrides: the
-			// diffuse (key 9, index 0), white tint (key 7) and alpha (key 8) of an overlay shape such as "Body [Ovl0]", as the menu sets them.
+			// "overlay-player": <node>,<texture>[,<alpha>], a RaceMenu overlay on a shape such as "Body [Ovl0]", through skee's node overrides:
+			// the diffuse (key 9, index 0), a white tint (key 7) and the alpha (key 8).
 			RegisterCommand("overlay-player", [](const std::string& a_arg, std::string& a_error) {
 				char node[64]{};
 				char texture[260]{};
@@ -1699,14 +1664,14 @@ namespace Testing
 				});
 				return true;
 			});
-			// "shot-ui": a capture as the menu's button takes it, of the next frame's clean scene, into the user's screenshot folder.
+			// "shot-ui": a capture as the menu's button takes it, into the user's screenshot folder.
 			RegisterCommand("shot-ui", [](const std::string&, std::string&) {
 				globals::features::screenshotFeature.captureRequested = true;
 				return true;
 			});
-			// "cs-menu": open|close, Community Shaders' own menu. section=<SettingsSectionIds value> shows that section of its Settings page, page=<MenuPageIds value or feature> that page. font=<px> sets a fixed font size (a font reload) and font=saved puts the
-			// saved size back, so closing the menu saves the user's settings unchanged. Each acts at the next ImGui frame's start, as
-			// the menu's own input does.
+			// "cs-menu": open|close; section=<SettingsSectionIds value>, a section of the Settings page; page=<MenuPageIds value or feature>;
+			// font=<px>, a fixed font size; font=saved, the saved size again, so closing the menu saves the settings unchanged. Each acts at
+			// the next ImGui frame's start.
 			RegisterCommand("cs-menu", [](const std::string& a_arg, std::string& a_error) {
 				static std::optional<std::pair<bool, float>> savedFont;
 				auto* menu = Menu::GetSingleton();
@@ -1738,7 +1703,7 @@ namespace Testing
 				}
 				return true;
 			});
-			// "cs-editor": open|close, the CS Editor with its viewport window shown. It acts in the next ImGui frame, as the hotkey does.
+			// "cs-editor": open|close, the CS Editor with its viewport window, in the next ImGui frame.
 			RegisterCommand("cs-editor", [](const std::string& a_arg, std::string& a_error) {
 				if (a_arg != "open" && a_arg != "close") {
 					a_error = "cs-editor takes open or close";
@@ -1755,9 +1720,8 @@ namespace Testing
 				});
 				return true;
 			});
-			// "cs-ui": an action taken as the CS menu's and editor's widgets take it, inside the next ImGui frame, so its engine writes
-			// go through the game-thread queue: setting <ShortName>.<key>=<JSON>, hour=<h>, timescale=<x>, pause, resume,
-			// lock=<weather editor id or hex form id>, unlock. Check the result with "cs-ui-expect" a few frames later.
+			// "cs-ui": an action taken inside the next ImGui frame as the CS menu's and editor's widgets take it, so its engine writes go
+			// through the game-thread queue. Check it with "cs-ui-expect" a few frames later.
 			RegisterCommand("cs-ui", [](const std::string& a_arg, std::string& a_error) {
 				auto* menu = Menu::GetSingleton();
 				auto* editor = EditorWindow::GetSingleton();
@@ -1788,9 +1752,8 @@ namespace Testing
 				logger::info("[TEST] cs-ui {}: queued for the ImGui frame", a_arg);
 				return true;
 			});
-			// "cs-ui-expect": fails unless the game state is as a "cs-ui" action left it: hour=<h> (within 0.05), timescale=<x>,
-			// paused, running, lock=<weather>, unlocked, setting <ShortName>.<key>=<JSON> (the feature's saved value), ui-writes=0
-			// (no engine write from the ImGui frame went around the game-thread queue).
+			// "cs-ui-expect": fails unless the game state is as a "cs-ui" action left it. ui-writes=0: no engine write from the ImGui frame
+			// went around the game-thread queue.
 			RegisterCommand("cs-ui-expect", [](const std::string& a_arg, std::string& a_error) {
 				auto* editor = EditorWindow::GetSingleton();
 				auto calendar = Util::Climate::GetCalendar();
@@ -1887,8 +1850,8 @@ namespace Testing
 				queue->AddMessage(RE::BSFixedString(a_arg.substr(0, equals)), a_arg.substr(equals + 1) == "show" ? RE::UI_MESSAGE_TYPE::kShow : RE::UI_MESSAGE_TYPE::kHide, nullptr);
 				return true;
 			});
-			// "msgbox": <button index>, pressed on the open message box as its movie presses it (the menu's buttonPress callback), so the
-			// box's own callback runs and the box closes. For prompts a run cannot answer with keys, such as a save's missing content.
+			// "msgbox": <button index>, pressed on the open message box through its buttonPress callback, so the box closes as for a player.
+			// For prompts a run cannot answer with keys, such as a save's missing content.
 			RegisterCommand("msgbox", [](const std::string& a_arg, std::string& a_error) {
 				int button = -1;
 				if (std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), button).ec != std::errc{} || button < 0) {
@@ -2108,7 +2071,7 @@ namespace Testing
 				});
 				return true;
 			});
-			// "page": next|prev, the book menu's page turn: the NextPage or PrevPage user event BookMenu::ProcessMessage turns a page for.
+			// "page": next|prev, the book menu's page turn.
 			RegisterCommand("page", [](const std::string& a_arg, std::string& a_error) {
 				if (a_arg != "next" && a_arg != "prev") {
 					a_error = fmt::format("'{}' is not next or prev", a_arg);
@@ -2120,7 +2083,7 @@ namespace Testing
 				});
 				return true;
 			});
-			// "activate": <reference form id, hex>, as the player activates it: a plant is harvested, a door opened.
+			// "activate": <reference form id, hex>, as the player activates it.
 			RegisterCommand("activate", [](const std::string& a_arg, std::string& a_error) {
 				std::uint32_t id = 0;
 				const auto parsed = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), id, 16);
@@ -2136,8 +2099,7 @@ namespace Testing
 				});
 				return true;
 			});
-			// "uievent": <menu>=<user event>, a user event sent to an open menu, as its input would: MapMenu=LocalMap shows or hides the
-			// local map (MapMenu::ProcessMessage, AE 0x140984a80).
+			// "uievent": <menu>=<user event>, sent to an open menu as its input would. MapMenu=LocalMap shows or hides the local map.
 			RegisterCommand("uievent", [](const std::string& a_arg, std::string& a_error) {
 				const auto split = a_arg.find('=');
 				if (split == std::string::npos || split == 0 || split + 1 == a_arg.size()) {
@@ -2150,8 +2112,7 @@ namespace Testing
 				});
 				return true;
 			});
-			// "key": <menu user event>, a key press queued as the keyboard's: Right, Left, Up, Down or Accept. Menus act on the user event,
-			// so this moves an open menu's selection (the inventory's item list, for its 3D item). Only the press is sent.
+			// "key": Right, Left, Up, Down or Accept, a keyboard press with that user event, which menus act on. Only the press is sent.
 			RegisterCommand("key", [](const std::string& a_arg, std::string& a_error) {
 				static constexpr std::array<std::pair<std::string_view, std::uint32_t>, 5> kKeys{ { { "Right", 0xCD }, { "Left", 0xCB }, { "Up", 0xC8 },
 					{ "Down", 0xD0 }, { "Accept", 0x1C } } };
@@ -2166,20 +2127,16 @@ namespace Testing
 					auto* devices = RE::BSInputDeviceManager::GetSingleton();
 					if (!devices)
 						return;
-					// Left to the heap, as "cast" leaves its events.
 					RE::InputEvent* event = RE::ButtonEvent::Create(RE::INPUT_DEVICE::kKeyboard, RE::BSFixedString(userEvent.c_str()), code, 1.0f, 0.0f);
 					if (event)
 						devices->SendEvent(&event);
 				});
 				return true;
 			});
-			// "dikey": <DirectInput scan code>[,up], a keyboard press (or with ",up" its release) sent through the input dispatch call in
-			// BSInputDeviceManager::PollInputDevices (SE 67315 / AE 68617 +0x7B). Plugins that read their keys there (ImGui menus such as
-			// Open Animation Replacer, PGLite and dMenu, and CS's own hook) see it, which "key" does not reach. The call is made through
-			// whatever the call site holds now, so every hook on it runs once more this frame.
-			// With ",mapped" the event carries the key's gameplay user event from the control map, so the engine's own handlers
-			// (movement, sprint) act on it as on a held key, sent again every input poll until ",up"; ",once" sends the press alone.
-			// Without it only plugins that read scan codes see the key.
+			// "dikey": <DirectInput scan code>[,up], a press or release through the input dispatch call in BSInputDeviceManager::PollInputDevices,
+			// where ImGui plugins and CS read their keys, which "key" does not reach. Every hook on the call runs once more this frame.
+			// ",mapped": with the key's gameplay user event, so the engine's own handlers (movement, sprint) see a held key, sent again every
+			// input poll until ",up"; ",once" sends the press alone.
 			RegisterCommand("dikey", [](const std::string& a_arg, std::string& a_error) {
 				unsigned code = 0;
 				bool release = false, mapped = false, once = false, flagsGood = true;
@@ -2210,15 +2167,15 @@ namespace Testing
 						SendDiKey(code, userEvent, release ? 0.0f : 1.0f, release ? 0.1f : 0.0f);
 						return;
 					}
-					// A mapped key goes out in the next input poll, where the engine's handlers take input, and stays held there.
+					// A mapped key goes out in the next input poll, where the engine's handlers take input.
 					auto& keys = HeldKeys();
 					std::erase_if(keys, [&](const HeldKey& a_key) { return a_key.code == code; });
 					keys.push_back({ code, userEvent, release ? 0.1f : 0.0f, !release, !release && !once });
 				});
 				return true;
 			});
-			// "presentshot": <name>, the next present's back buffer saved as <run>/shots/<name>.png, after the frame copy and the other
-			// plugins' overlays (ForeignDraws), so a shot of what the window shows. "shot" captures before them.
+			// "presentshot": <name>, the next present's back buffer as shots/<name>.png: what the window shows, with the other plugins'
+			// overlays. "shot" captures before them.
 			RegisterCommand("presentshot", [](const std::string& a_arg, std::string& a_error) {
 				if (a_arg.empty()) {
 					a_error = "a presented shot needs a name";
@@ -2231,8 +2188,8 @@ namespace Testing
 				RenderGraph::Engine::Tripwire::ForeignDraws::RequestPresentedShot(directory / (a_arg + ".png"));
 				return true;
 			});
-			// "foreignpresent": <count>, that many direct swap chain presents in a row from the main thread, as a plugin makes that shows
-			// its own progress frames (PGLite's Apply). In native the render thread draws beside them, and none may end its frame.
+			// "foreignpresent": <count>, that many swap chain presents in a row from the main thread, as a plugin that shows its own progress
+			// frames makes. In native none may end the render thread's frame.
 			RegisterCommand("foreignpresent", [](const std::string& a_arg, std::string& a_error) {
 				std::uint32_t count = 0;
 				const auto parsed = std::from_chars(a_arg.data(), a_arg.data() + a_arg.size(), count);
@@ -2334,9 +2291,8 @@ namespace Testing
 				ForeignLocalMap::Start(maps, scene);
 				return true;
 			});
-			// "cursor": <x>,<y>, the menu cursor moved to that fraction of its bounds (MenuCursor::SetPosition, SE 80430 / AE 82542, which
-			// sends the movies a mouse move), with its bounds and the engine's screen size logged. A shot then shows where the cursor
-			// is drawn and what the open menu takes as hovered.
+			// "cursor": <x>,<y>, the menu cursor moved to that fraction of its bounds (MenuCursor::SetPosition, which sends the movies a mouse
+			// move). A shot then shows where it is drawn and what the open menu takes as hovered.
 			RegisterCommand("cursor", [](const std::string& a_arg, std::string& a_error) {
 				float x = 0.0f, y = 0.0f;
 				if (std::sscanf(a_arg.c_str(), "%f,%f", &x, &y) != 2 || x < 0.0f || x > 1.0f || y < 0.0f || y > 1.0f) {
@@ -2359,7 +2315,7 @@ namespace Testing
 				});
 				return true;
 			});
-			// "save": <name>; "load": <name>|recent. Through the save manager: the console's save and load do nothing as a compiled script.
+			// "save": <name>; "load": <name>|recent. The console's save and load do nothing as a compiled script.
 			RegisterCommand("save", [](const std::string& a_arg, std::string& a_error) {
 				auto* manager = RE::BGSSaveLoadManager::GetSingleton();
 				if (!manager || a_arg.empty()) {
@@ -2424,8 +2380,7 @@ namespace Testing
 					a_error = fmt::format("no Post Processing effect '{}'", type);
 				return found;
 			});
-			// "e11": <CATEGORY>.<Key>=<value>, an Effects11 setting as its editor writes it (a bool as true|false|1|0, else a float),
-			// "EFFECT.EnableBloom=false". "e11": clear-shader-cache, the menu's shader cache clear for Effects11.
+			// "e11": <CATEGORY>.<Key>=<value>, an Effects11 setting such as EFFECT.EnableBloom=false, or clear-shader-cache.
 			RegisterCommand("e11", [](const std::string& a_arg, std::string& a_error) {
 				auto& effects11 = globals::features::effects11;
 				if (!effects11.loaded) {
@@ -2474,7 +2429,7 @@ namespace Testing
 				logger::info("[TEST] e11 {}.{} = {}", category, key, value);
 				return true;
 			});
-			// "hdr": 0|1, HDR Display's Enable HDR as its Advanced override sets it.
+			// "hdr": 0|1, HDR Display's Enable HDR.
 			RegisterCommand("hdr", [](const std::string& a_arg, std::string& a_error) {
 				auto& hdr = globals::features::hdrDisplay;
 				if (!hdr.loaded) {
@@ -2487,7 +2442,8 @@ namespace Testing
 				}
 				return true;
 			});
-			// "capture": [<seconds>]|last-session, the menu's diagnostic capture, or the last session's files packaged. "telemetry": <label>|off, a BasicTelemetry session for this phase.
+			// "capture": [<seconds>]|last-session, the menu's diagnostic capture, or the last session's files packaged.
+			// "telemetry": <label>|off, a BasicTelemetry session for this phase.
 			RegisterCommand("capture", [](const std::string& a_arg, std::string&) {
 				if (a_arg == "last-session")
 					Testing::CaptureTest::RequestLastSession();
@@ -2499,7 +2455,7 @@ namespace Testing
 			// "capture-cancelled": fails when the cancel left something on (Testing/CaptureTest.h).
 			RegisterCommand("capture-cancel", [](const std::string& a_arg, std::string& a_error) { return Testing::CaptureTest::RequestCancelled(a_arg, a_error); });
 			RegisterCommand("capture-check", [](const std::string&, std::string& a_error) { return Testing::CaptureTest::CancelCheck(a_error); });
-			// "main-wait": <ms>, a wait on the game thread for an event nothing sets, by a call CS makes nowhere else there: a wait the capture must find.
+			// "main-wait": <ms>, a wait on the game thread, by a call CS makes nowhere else there, which the capture must find.
 			RegisterCommand("main-wait", [](const std::string& a_arg, std::string& a_error) {
 				const auto ms = std::strtoul(a_arg.c_str(), nullptr, 10);
 				if (!ms || ms > 10000) {
@@ -2523,17 +2479,16 @@ namespace Testing
 				return true;
 			});
 
-			// "frame-window=<label>": logs the frame times since the last window, under its label, and starts a new one. "-" logs nothing.
+			// "frame-window": <label>, logs the frame times since the last window and starts one. "-" logs nothing.
 			RegisterCommand("frame-window", [](const std::string& a_arg, std::string&) {
 				FrameWindow::Start(a_arg);
 				return true;
 			});
 
-			// Waits: "shaders" (the compile queue is empty); "capture-done" (the last "capture" is packaged); "signal:<name>" is built in (WaitHolds).
+			// Waits. "signal:<name>" is built in (WaitHolds).
 			RegisterWait("shaders", [] { return !SIE::ShaderCache::Instance().IsCompiling(); });
-			// What keeps to the video memory target has stopped acting: use, the windows' bytes and the pull-back have stayed put for
-			// longer than a cell-unload step and its first hold take, and longer than the wait before a step back from the pull-back. What is
-			// on screen has the windows it asks for, but for a few of what moves.
+			// Video memory use, the windows' bytes and the pull-back have stayed put for longer than a cell-unload step and the wait before a
+			// step back from the pull-back take, and all but a few textures on screen have the windows they ask for.
 			RegisterWait("vram-settled", [] {
 				using Clock = std::chrono::steady_clock;
 				struct Figures
@@ -2573,9 +2528,8 @@ namespace Testing
 				since = {};
 				return true;
 			});
-			// The settle check after the newest world end finished: every World-bound holder let go, or its deadline logged what held on.
+			// Every World-bound holder let go after the newest world end, or its deadline logged what held on.
 			RegisterWait("holders-released", [] { return Snapshot::Holders::Settled(Snapshot::Holders::Scope::World); });
-			// "capture-recording" (the capture's window is open).
 			RegisterWait("capture-recording", [] { return Diagnostics::Capture::CurrentPhase() == Diagnostics::Capture::Phase::Recording; });
 			RegisterWait("capture-done", &Testing::CaptureTest::Done);
 			RegisterWait("capture-cancelled", &Testing::CaptureTest::CancelSettled);
