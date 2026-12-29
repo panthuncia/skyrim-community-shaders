@@ -19,7 +19,7 @@ namespace RenderGraph::Engine::MainTick
 		{
 			std::string name;
 			std::function<void()> run;
-			bool idle = false;  // runs only when the engine's frame jobs are joined (AddIdle)
+			bool idle = false;  // AddIdle
 		};
 
 		struct Ticks
@@ -28,19 +28,15 @@ namespace RenderGraph::Engine::MainTick
 			std::size_t firstCount = 0;       // the AddFirst callbacks at the front
 			bool installed = false;
 			bool failed = false;
-			bool ranAtPassStart = false;                       // RunIdle ran the idle callbacks in this update: the tick skips them
+			bool ranAtPassStart = false;                       // RunIdle ran in this update
 			std::chrono::steady_clock::time_point lastIdle{};  // the last tick that ran the idle callbacks
 		};
 
-		// The simulation lane's hooks: the wait's replacement and the test for jobs still running after it.
 		WaitHook g_waitHook = nullptr;
 		BusyTest g_busy = nullptr;
 		IdleJoin g_idleJoin = nullptr;
 
-		/**
-		* @brief Whether this tick runs the idle callbacks. With jobs beside it, it ends them when they are done, or waits for them
-		* when the idle callbacks were skipped too long; otherwise they are skipped again.
-		*/
+		/** @brief Whether this tick runs the idle callbacks. It ends the jobs beside it when they are done or the callbacks were skipped too long. */
 		bool IdleTick(Ticks& a_ticks)
 		{
 			const auto now = std::chrono::steady_clock::now();
@@ -76,7 +72,6 @@ namespace RenderGraph::Engine::MainTick
 				// Decided at the first idle callback, after the callbacks before it (the lane's sync point among them).
 				std::optional<bool> idle;
 				for (const auto& callback : ticks.callbacks) {
-					// An idle callback waits for a tick with no engine job running beside it.
 					if (callback.idle) {
 						if (!idle) {
 							// The idle join can wait for the simulation lane's tail.

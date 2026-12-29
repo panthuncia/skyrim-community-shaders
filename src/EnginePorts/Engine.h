@@ -1,9 +1,8 @@
 #pragma once
 
 /**
-* @brief The one entry from CS's startup into the engine-on-graph subsystems. Hooks.cpp and State.cpp call these, so a new
-* subsystem is added here and nowhere else.
-* Device-time hooks stay where the device is made, and per-call seams stay at their call sites.
+* @brief The one entry from CS's startup into the engine-on-graph subsystems (Hooks.cpp and State.cpp call it). Device-time hooks stay
+* where the device is made, and per-call seams at their call sites.
 */
 namespace RenderGraph::Engine
 {

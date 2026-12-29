@@ -16,10 +16,9 @@ namespace org
 	class RenderPass;
 }
 
-// Texture streaming's feedback. One word per material slot, then one per grass draw slot, in video memory, which the colour pass's pixel stages write.
-// The colour epoch copies the words into a readback region of its run, and the streaming worker reads the newest done copy.
-// Nothing waits, and the CPU never writes the buffer. A word carries the epoch it was written in, so each word of any copy is
-// valid on its own: a copy torn by a later one, or an older one, only gives older words.
+// Texture streaming's feedback. One word per material slot, then one per grass draw slot, in video memory, which the colour pass's pixel
+// stages write. The colour epoch copies the words into a readback region of its run, and the streaming worker reads the newest done copy.
+// Nothing waits. A word carries the epoch it was written in, so each is valid on its own: a torn or older copy only gives older words.
 namespace DCLF::TextureFeedback
 {
 	// A slot's word is at the slot. Slots are 16 bits.
@@ -47,22 +46,22 @@ namespace DCLF::TextureFeedback
 	/** @brief Any thread. Makes the buffer and its readback once, when the graph's host is up. */
 	void Ensure();
 
-	/** @brief Any thread. The view ref the pixel stages write through, or null. */
+	/** @brief Any thread. What the pixel stages write through, or null. */
 	RenderGraph::BufferRef Ref();
 
-	/** @brief A graph build. The colour epoch's copy of the words into the run's readback region, or null without the buffer. */
+	/** @brief A graph build. The colour epoch's copy into the run's readback region, or null without the buffer. */
 	std::shared_ptr<org::RenderPass> MakeReadbackPass();
 
 	/** @brief Render thread, in the colour commit: the run's region holds its last execution's copy, which is done. */
 	void NoteColourCommit();
 
 	/**
-	 * @brief The streaming worker. Calls a_read with the newest done copy's kWords words, mapped only during the call, and the frame
-	 * it was recorded in, if no earlier call read that copy. Returns whether it did.
+	 * @brief The streaming worker. Calls a_read with the newest done copy's kWords words, mapped only during the call, and its frame.
+	 * False when an earlier call read that copy.
 	 */
 	bool ReadNewest(const std::function<void(const std::uint32_t*, std::uint32_t)>& a_read);
 
-	/** @brief The readback's counts since the last take: copies read, and their age in frames when read (sum and largest). */
+	/** @brief Copies read since the last take, and their age in frames when read (sum and largest). */
 	struct ReadbackStats
 	{
 		std::uint64_t reads = 0, ageFrames = 0;

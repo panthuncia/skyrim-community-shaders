@@ -1,7 +1,5 @@
 #pragma once
 
-// Shared by the static buffers and the plugins' copies.
-
 #include <d3d11.h>
 
 #include <cstddef>
@@ -16,12 +14,10 @@ namespace org
 
 namespace RenderGraph::Engine::Buffers::detail
 {
-	/**
-	* @brief The D3D11 buffer that stands for a static buffer, and holds it: a native handle. A failure is fatal. Any thread.
-	*/
+	/** @brief The D3D11 buffer (a native handle) that stands for a static buffer, and holds it. A failure is fatal. Any thread. */
 	winrt::com_ptr<ID3D11Buffer> GeometryView(const D3D11_BUFFER_DESC& a_desc, std::shared_ptr<org::RangeItem> a_item);
 
-	/** @brief The engine functions that make vertex and index buffers. Each is detoured, and its CreateBuffer calls are served on ORG. Plugin is the exception. */
+	/** @brief The engine functions that make vertex and index buffers. Each is detoured, and its CreateBuffer calls are served on ORG. */
 	enum class Creator : std::uint8_t
 	{
 		TriShape,            // SE 75473 / AE 77259: a NIF's VB and IB, from the stream
@@ -39,11 +35,10 @@ namespace RenderGraph::Engine::Buffers::detail
 	inline constexpr std::size_t kCreators = static_cast<std::size_t>(Creator::kCount);
 
 	/**
-	* @brief Gives another plugin's buffer a copy of a_contents in the geometry pool, which GeometryOf finds on it. Null while the graph has
-	* no pool. a_maker: the plugin's code, for reports, 0 when unknown. Any thread.
+	* @brief Gives another plugin's buffer a copy in the geometry pool, which GeometryOf finds on it. Null while the graph has no pool.
+	* a_maker: the plugin's code, for reports, 0 when unknown. Any thread.
 	*/
 	std::shared_ptr<org::RangeItem> MakePluginItem(ID3D11Buffer* a_buffer, const D3D11_BUFFER_DESC& a_desc, const void* a_contents, std::uintptr_t a_maker = 0);
 
-	/** @brief The detour of ReleaseTriShape (TriShapeRelease.cpp), always installed. */
 	void InstallTriShapeReleaseHook();
 }

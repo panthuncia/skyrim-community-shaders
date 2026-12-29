@@ -40,7 +40,7 @@ namespace DCLF::TextureFeedback
 		std::atomic<std::uint64_t> ref{ 0 };
 		org::async::PublishedValue<const GrassViews> grassViews;
 
-		// Render thread. Whether each region has a copy, and the frame its last copy was recorded in.
+		// Render thread. Whether each region has a copy, and the frame it was recorded in.
 		std::array<bool, kRegions> copied{};
 		std::array<std::uint32_t, kRegions> copiedFrame{};
 		// The newest done copy: its frame in the high word, its region plus kPublished in the low. 0 before the first.
@@ -106,8 +106,7 @@ namespace DCLF::TextureFeedback
 		std::scoped_lock lock(makeLock);
 		if (!buffer || !readback)
 			return nullptr;
-		// Copies every word into the run's region. The pixel stages' writes are not declared. The copy needs no order with them: a word
-		// it misses comes with the next copy.
+		// The pixel stages' writes are not declared, and the copy needs no order with them: a word it misses comes with the next copy.
 		org::RunReadbackPassDesc desc;
 		desc.readback = readback;
 		desc.sources.push_back(org::ReadbackSourceOf(buffer));
@@ -149,7 +148,6 @@ namespace DCLF::TextureFeedback
 		if (!from)
 			return false;
 		taken = copy;
-		// The run may copy into the region again meanwhile. Each word is valid alone, so a torn read only gives older words.
 		from->ReadRegion(static_cast<std::uint32_t>(copy & 0xFF), [&](const std::byte* a_bytes) {
 			a_read(reinterpret_cast<const std::uint32_t*>(a_bytes), static_cast<std::uint32_t>(copy >> 32));
 		});

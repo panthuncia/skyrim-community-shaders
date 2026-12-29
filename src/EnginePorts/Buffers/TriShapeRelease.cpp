@@ -1,4 +1,4 @@
-// The one detour of the renderer's ReleaseTriShape. It names the meshes that other plugins release.
+// The one detour of the renderer's ReleaseTriShape.
 
 #include "EnginePorts/Buffers/BufferBacking.h"
 #include "EnginePorts/Buffers/EngineBuffers.h"

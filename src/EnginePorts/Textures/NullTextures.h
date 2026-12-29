@@ -10,20 +10,17 @@
 
 namespace DCLF
 {
-	/**
-	 * @brief The null descriptors a port binds for inputs a frame does not have. They read zero and have zero size. Each has the
-	 * dimension the shader declares, since D3D12 null views have one (GpuTextures::NullBinding). They live as long as this does.
-	 */
+	/** @brief The null descriptors a port binds for inputs a frame does not have. They read zero, have zero size, and live as long as this does. */
 	class NullTextures
 	{
 	public:
 		using Kind = org::runtime::NullViewKind;
 
-		/** @param a_port The port's name, for a null that cannot be made, which is fatal. */
+		/** @param a_port For the fatal message when a null cannot be made. */
 		explicit NullTextures(std::string_view a_port) :
 			port(a_port) {}
 
-		/** @brief The heap index of a_kind's null, made on its first use. Render thread. */
+		/** @brief The heap index. Render thread. */
 		std::uint32_t operator()(Kind a_kind)
 		{
 			auto& binding = held[static_cast<std::size_t>(a_kind)];

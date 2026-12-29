@@ -18,7 +18,6 @@ namespace RenderGraph::Engine::Pipeline
 				const Tripwire::ForeignDraws::OuterCaller outer(_ReturnAddress());
 				if (!a_desc)
 					return func(a_this, a_desc, a_out);
-				// The caller's description is immutable, so copy it.
 				const auto capped = CapSamplerAnisotropy(*a_desc);
 				return func(a_this, &capped, a_out);
 			}

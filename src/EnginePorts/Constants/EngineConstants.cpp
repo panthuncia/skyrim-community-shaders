@@ -1,4 +1,3 @@
-// The constants' upload ring and the engine's pool buffers. See EngineConstants.h.
 
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "RenderGraph/Fatal.h"
@@ -40,7 +39,7 @@ namespace RenderGraph::Engine::Constants
 			return block.get();
 		}
 
-		/** @brief An upload ring chunk that shaders read as a ByteAddressBuffer: a frame arena staging region, kept for the process. */
+		/** @brief A frame arena staging region that shaders read as a ByteAddressBuffer, kept for the process. */
 		struct ConstantsChunk final : Buffers::UploadRing::Chunk
 		{
 			RenderGraph::Staging region;
@@ -63,9 +62,8 @@ namespace RenderGraph::Engine::Constants
 		}
 
 		/**
-		* @brief The engine's pool buffers, answered from CS memory. Each has two copies: a discard map takes the other
-		* one, so the last mapping stays readable until the map after next, as DCLF's mirror expects.
-		* Runs on whichever thread drives the immediate context, under Renderer::Lock.
+		* @brief The engine's pool buffers. Each has two copies: a discard map takes the other one, so the last mapping stays readable until the
+		* map after next, as DCLF's mirror expects. Runs on whichever thread drives the immediate context, under Renderer::Lock.
 		*/
 		class EnginePools
 		{
@@ -83,7 +81,6 @@ namespace RenderGraph::Engine::Constants
 					return false;
 				Pool* pool = Find(a_resource);
 				if (!pool) {
-					// The native context keeps no service for the pool buffers: these maps answer every one of them.
 					if (!built.load(std::memory_order_acquire) && InEngineBlock(a_resource))
 						RenderGraph::Frame::Driver::NoteTapError(RenderGraph::Frame::Driver::TapError::EngineWork, RenderGraph::Frame::SegmentId::Count,
 							"the engine mapped a pool constant buffer before the pools exist, so the map reached the native context");
@@ -112,7 +109,6 @@ namespace RenderGraph::Engine::Constants
 			}
 
 		private:
-			/** @brief kEngineBlockSlots buffers in a list this short: a sorted array of their keys. */
 			struct Pool
 			{
 				const void* key = nullptr;
@@ -122,7 +118,7 @@ namespace RenderGraph::Engine::Constants
 				std::array<std::unique_ptr<std::byte[]>, 2> copies;
 			};
 
-			/** @brief Whether a_resource is one of the engine's pool buffers, before the index exists. */
+			/** @brief For before the index exists. */
 			static bool InEngineBlock(const ID3D11Resource* a_resource)
 			{
 				ID3D11Buffer* const* block = EngineBlock();

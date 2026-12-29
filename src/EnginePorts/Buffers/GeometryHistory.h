@@ -18,10 +18,9 @@ namespace org
 namespace RenderGraph::Engine::Buffers
 {
 	/**
-	 * @brief The last Capacity events of one writer. A new event replaces the oldest, and memory is made as the first
-	 * events need it, so a short session holds little.
-	 * One thread writes. Read, on any thread, leaves out events the writer may be replacing meanwhile: it may copy a torn one, and then
-	 * drops it. That is a formal data race, accepted for a diagnostic.
+	 * @brief The last Capacity events of one writer. Memory is made as the first events need it.
+	 * One thread writes. Read, on any thread, may copy an event that is being replaced, and then drops it. That is a formal data race,
+	 * accepted for a diagnostic.
 	 */
 	template <class T, std::size_t Capacity>
 	class EventRing
@@ -37,7 +36,6 @@ namespace RenderGraph::Engine::Buffers
 			if (!chunk)
 				chunk = std::make_unique_for_overwrite<Chunk>();
 			(*chunk)[at % kChunk] = a_event;
-			// A reader takes only what is written, so it sees the chunk.
 			written.store(at + 1, std::memory_order_release);
 		}
 
@@ -59,7 +57,6 @@ namespace RenderGraph::Engine::Buffers
 			a_lost = first;
 			return read;
 		}
-		/** @brief The memory made so far. */
 		std::size_t Bytes() const
 		{
 			const auto used = std::min<std::uint64_t>(written.load(std::memory_order_acquire), Capacity);
@@ -79,7 +76,7 @@ namespace RenderGraph::Engine::Buffers
 	 */
 	namespace GeometryHistory
 	{
-		/** @brief One place in the pool, as shaders address it. */
+		/** @brief As shaders address it. */
 		struct Place
 		{
 			std::uint32_t view = 0, offset = 0;
@@ -92,7 +89,7 @@ namespace RenderGraph::Engine::Buffers
 		};
 		struct Record
 		{
-			std::uint64_t checksum = 0;  // Checksum of the bytes the engine gave
+			std::uint64_t checksum = 0;  // of the bytes the engine gave
 			std::weak_ptr<org::RangeItem> item;
 			Place made, last;
 			std::uint32_t bytes = 0;
@@ -104,10 +101,10 @@ namespace RenderGraph::Engine::Buffers
 
 		std::uint64_t Checksum(const void* a_data, std::size_t a_bytes);
 
-		/** @brief Any thread. a_data are the bytes a_item was made with, a_maker an address in the code that asked for it. */
+		/** @brief Any thread. a_data are the bytes a_item was made with. */
 		void Created(const std::shared_ptr<org::RangeItem>& a_item, const void* a_data, std::uintptr_t a_maker);
 
-		/** @brief The presenting thread, once a frame. Files what was created and moved since. */
+		/** @brief The presenting thread, once a frame. */
 		void EndFrame();
 
 		/** @brief The presenting thread. */
@@ -120,7 +117,7 @@ namespace RenderGraph::Engine::Buffers
 			std::uint64_t buffers = 0, bytes = 0;
 			std::uint64_t copies = 0, copyBytes = 0;
 		};
-		/** @brief The presenting thread. By size, largest first. It goes through every live buffer, so it is for a request, not for each frame. */
+		/** @brief The presenting thread. By size, largest first. It goes through every live buffer, so not for each frame. */
 		std::vector<KindCensus> Census();
 
 		/** @brief Any thread. The kept moves, oldest first. */
