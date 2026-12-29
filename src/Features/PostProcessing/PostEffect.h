@@ -96,6 +96,8 @@ namespace PostChain
 		UINT width = 0, height = 0;  // every chain image has kMAIN's size
 		DXGI_FORMAT mainFormat = DXGI_FORMAT_UNKNOWN;
 		DXGI_FORMAT mainCopyFormat = DXGI_FORMAT_UNKNOWN;  // the format most sub-effects give their output
+
+		bool operator==(const Shape&) const = default;
 	};
 
 	template <class T>
