@@ -84,19 +84,15 @@ namespace DCLF::Features::Fades
 		Api::FrameValueInput FadeSeedsKick(const Api::FrameRowSetKick&)
 		{
 			DCLF_ZONE("CS.DCLF.FV.Kick.FadeSeeds");
-			if (!unsentSeeds.empty()) {
-				auto input = std::make_shared<SeedInput>();
-				input->values = std::exchange(unsentSeeds, {});
-				unsentSeedCount.store(0, std::memory_order_relaxed);
-				input->rows = seedRows;
-				return { std::move(input) };
-			}
-			if (!idleSeeds || idleSeeds->rows != seedRows) {
-				auto input = std::make_shared<SeedInput>();
-				input->rows = seedRows;
-				idleSeeds = std::move(input);
-			}
-			return { idleSeeds };
+			if (unsentSeeds.empty() && idleSeeds && idleSeeds->rows == seedRows)
+				return { idleSeeds };
+			auto input = std::make_shared<SeedInput>();
+			input->values = std::exchange(unsentSeeds, {});
+			unsentSeedCount.store(0, std::memory_order_relaxed);
+			input->rows = seedRows;
+			if (input->values.empty())
+				idleSeeds = input;
+			return { std::move(input) };
 		}
 
 		void FadeSeedsSample(Api::FrameRowSetProducer& a_producer)
@@ -111,15 +107,14 @@ namespace DCLF::Features::Fades
 				out.resize(rows, FadeRootStatic{});
 				fadeSeeds.MarkRange(first, rows - first);
 			}
-			std::uint64_t seeded = 0;
-			if (input)
-				for (const auto& seed : input->values)
-					if (seed.row < out.size()) {
-						out[seed.row] = seed.root;
-						fadeSeeds.Mark(seed.row);
-						++seeded;
-					}
-			a_producer.NoteSeeded(seeded);
+			if (!input)
+				return;
+			// The kick's row count covers every seed it sends.
+			for (const auto& seed : input->values) {
+				out[seed.row] = seed.root;
+				fadeSeeds.Mark(seed.row);
+			}
+			a_producer.NoteSeeded(input->values.size());
 		}
 
 		void FadeSeedsSend(Api::FrameRowSetProducer& a_producer)

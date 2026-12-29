@@ -111,13 +111,11 @@ namespace SceneRenderer::Draws
 			constants.lodFadeFrame = a_frame.frameConstants + LodFadeFrameAddress(0);
 			const rhi::GlobalBarrier global = rhi::FullMemoryBarrier();
 			const rhi::BarrierBatch batch{ {}, {}, { &global, 1 } };
-			if (!a_frame.outerBarriers) {
-				RecordDispatch(a_recording, *a_frame.program, constants, kPixelRowsGroups);
-				return;
-			}
-			commands.Barriers(batch);
+			if (a_frame.outerBarriers)
+				commands.Barriers(batch);
 			RecordDispatch(a_recording, *a_frame.program, constants, kPixelRowsGroups);
-			commands.Barriers(batch);
+			if (a_frame.outerBarriers)
+				commands.Barriers(batch);
 		}
 
 	private:

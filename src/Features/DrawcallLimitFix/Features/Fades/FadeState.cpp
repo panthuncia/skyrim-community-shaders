@@ -102,6 +102,22 @@ namespace DCLF::FadeState
 			return { Global<float>(Features::Fades::Address::kTreeHeightBase),
 				heightTest ? Global<float>(Features::Fades::Address::kTreeHeightLimit) : std::numeric_limits<float>::infinity() };
 		}
+
+		FadeNodeState ReadNode(const RE::NiAVObject& a_node)
+		{
+			namespace Field = Features::Fades::FadeNodeField;
+			FadeNodeState state;
+			state.flags = At<std::uint32_t>(&a_node, SceneRenderer::Engine::kObjectFlags) & kFadeFlagMask;
+			state.currentFade = At<float>(&a_node, Field::kCurrentFade);
+			state.snapRadius = At<float>(&a_node, Field::kSnapRadius);
+			state.lastVisible = At<std::int32_t>(&a_node, Field::kLastVisible);
+			state.amountFade = At<float>(&a_node, Field::kAmountFade);
+			state.metric = At<float>(&a_node, Field::kLodMetric);
+			state.previousMetric = At<float>(&a_node, Field::kPreviousMetric);
+			state.blend = At<float>(&a_node, Field::kBlend);
+			state.levels = At<std::uint8_t>(&a_node, Field::kLodLevel) | (std::uint32_t(At<std::uint8_t>(&a_node, Field::kLodType)) << 8);
+			return state;
+		}
 	}
 
 	FadeFrame SampleFrame()
@@ -171,11 +187,8 @@ namespace DCLF::FadeState
 
 	void LatchGlobals(float (&a_eye)[4], float (&a_treeHeight)[2])
 	{
-		const auto eye = FadeEye();
-		const auto treeHeight = TreeHeightTest();
-		std::copy(eye.begin(), eye.end(), a_eye);
-		a_treeHeight[0] = treeHeight[0];
-		a_treeHeight[1] = treeHeight[1];
+		std::ranges::copy(FadeEye(), a_eye);
+		std::ranges::copy(TreeHeightTest(), a_treeHeight);
 	}
 
 	float MetricNow(const RE::NiAVObject& a_node)
@@ -192,22 +205,6 @@ namespace DCLF::FadeState
 		return a_node.worldBound.center.GetDistance(eye) * scale * Global<float>(Engine::Address::kMetricScale);
 	}
 
-	FadeNodeState ReadNode(const RE::NiAVObject& a_node)
-	{
-		namespace Field = Features::Fades::FadeNodeField;
-		FadeNodeState state;
-		state.flags = At<std::uint32_t>(&a_node, SceneRenderer::Engine::kObjectFlags) & kFadeFlagMask;
-		state.currentFade = At<float>(&a_node, Field::kCurrentFade);
-		state.snapRadius = At<float>(&a_node, Field::kSnapRadius);
-		state.lastVisible = At<std::int32_t>(&a_node, Field::kLastVisible);
-		state.amountFade = At<float>(&a_node, Field::kAmountFade);
-		state.metric = At<float>(&a_node, Field::kLodMetric);
-		state.previousMetric = At<float>(&a_node, Field::kPreviousMetric);
-		state.blend = At<float>(&a_node, Field::kBlend);
-		state.levels = At<std::uint8_t>(&a_node, Field::kLodLevel) | (std::uint32_t(At<std::uint8_t>(&a_node, Field::kLodType)) << 8);
-		return state;
-	}
-
 	std::uint32_t PlanOf(const RE::NiAVObject& a_node)
 	{
 		static const auto* fade = REL::Relocation<const RE::NiRTTI*>{ RE::NiRTTI_BSFadeNode }.get();
@@ -217,16 +214,6 @@ namespace DCLF::FadeState
 		       rtti == leaf               ? kFadeRootLeaf :
 		       Engine::IsTreeNode(a_node) ? kFadeRootTree :
 		                                    kFadeRootOther;
-	}
-
-	namespace
-	{
-		/** @brief Whether a tree's LOD switch selects past child 0. */
-		bool TreeLodSelected(const RE::NiAVObject& a_node)
-		{
-			const auto* lod = Engine::TreeLodSwitch(a_node);
-			return lod && At<std::int32_t>(lod, 0x12C) > 0;
-		}
 	}
 
 	FadeRootStatic StaticOf(const RE::NiAVObject& a_node)
@@ -242,9 +229,10 @@ namespace DCLF::FadeState
 		row.farDistance = At<float>(&a_node, Features::Fades::FadeNodeField::kFarDistance);
 		row.object = 0;
 		const std::uint8_t flags109 = At<std::uint8_t>(&a_node, 0x109);
-		const bool tree = Engine::IsTreeNode(a_node);
-		row.bits = PlanOf(a_node) | (std::uint32_t(flags109) << kFadeRootBitsShift) | (TreeLodSelected(a_node) ? kFadeRootTreeLod : 0u) |
-		           (tree ? kFadeRootTreeThresholds : 0u);
+		const auto* lodSwitch = Engine::TreeLodSwitch(a_node);
+		const bool pastFirst = lodSwitch && At<std::int32_t>(lodSwitch, 0x12C) > 0;
+		row.bits = PlanOf(a_node) | (std::uint32_t(flags109) << kFadeRootBitsShift) | (pastFirst ? kFadeRootTreeLod : 0u) |
+		           (Engine::IsTreeNode(a_node) ? kFadeRootTreeThresholds : 0u);
 		const std::uint32_t objectFlags = At<std::uint32_t>(&a_node, SceneRenderer::Engine::kObjectFlags);
 		row.bits |= ((objectFlags & Portals::kPortalNodeAlwaysDraw) ? kFadeRootAlwaysDraw : 0u) | ((objectFlags & Portals::kPortalNodePreprocessed) ? kFadeRootPreprocessed : 0u) |
 		            ((objectFlags & Portals::kPortalNodeNotVisible) ? kFadeRootPreprocessHidden : 0u);
