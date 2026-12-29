@@ -9,14 +9,14 @@
 
 namespace
 {
-	/** @brief What a queued biped's destructor may read of its actor's 3D. The same node twice when no fade node is above the skeleton root. */
+	/** @brief The same node twice when no fade node is above the skeleton root. */
 	struct Pin
 	{
 		RE::NiPointer<RE::NiAVObject> root3D;
 		RE::NiPointer<RE::NiNode> skeletonRoot;
 	};
 
-	/** @brief The pins of the bipeds in the GarbageCollector's queue, each held until its biped's destruction. */
+	/** @brief By the bipeds in the GarbageCollector's queue. */
 	struct Pins
 	{
 		std::mutex lock;
@@ -36,13 +36,14 @@ namespace
 																				   },
 		.holds = "a queued biped's 3D root and skeleton root, held until the biped is destroyed" });
 
-	std::atomic<std::uint64_t> g_queued{ 0 };         // bipeds whose 3D was pinned on entering the queue
-	std::atomic<std::uint64_t> g_noFadeNode{ 0 };     // of those, ones with no fade node above the skeleton root: the skeleton root was pinned
+	std::atomic<std::uint64_t> g_queued{ 0 };         // bipeds pinned on entering the queue
+	std::atomic<std::uint64_t> g_noFadeNode{ 0 };     // of those, ones with no fade node above the skeleton root
 	std::atomic<std::uint64_t> g_lastReference{ 0 };  // destructors that ran while the pin was the 3D root's only reference
-	std::atomic<std::uint64_t> g_detached{ 0 };       // of those, ones whose skeleton root was no longer under the 3D root
-	std::atomic<std::uint64_t> g_weaponLookups{ 0 };  // of the last references, ones with an attached weapon, whose removal looks its bone up on the skeleton root
-	std::atomic<std::uint64_t> g_fadeNodeReads{ 0 };  // of the last references, ones with a skinned weapon whose shader names the 3D root, which the decal removal reads
-	std::atomic<std::uint64_t> g_heldBelowRoot{ 0 };  // of the last references, ones where a node between the weapon and the 3D root had another holder
+	// Of the last references:
+	std::atomic<std::uint64_t> g_detached{ 0 };       // the skeleton root was no longer under the 3D root
+	std::atomic<std::uint64_t> g_weaponLookups{ 0 };  // a weapon was attached, whose removal looks its bone up on the skeleton root
+	std::atomic<std::uint64_t> g_fadeNodeReads{ 0 };  // a skinned weapon's shader named the 3D root, which the decal removal reads
+	std::atomic<std::uint64_t> g_heldBelowRoot{ 0 };  // a node between the weapon and the 3D root had another holder
 	constexpr std::uint64_t kLoggedHolds = 4;
 
 	std::uint32_t References(const RE::NiRefObject* a_object)
@@ -50,10 +51,7 @@ namespace
 		return reinterpret_cast<const volatile std::uint32_t*>(reinterpret_cast<const std::byte*>(a_object) + 0x8)[0];
 	}
 
-	/**
-	 * @brief The actor's 3D root for a biped: the nearest fade node at or above its skeleton root, or the skeleton root when there
-	 * is none. The walk stops there because the 3D may still be attached to its cell.
-	 */
+	/** @brief The nearest fade node at or above the skeleton root, or the skeleton root. Not the topmost node: the 3D may still be in its cell. */
 	RE::NiAVObject* Root3D(RE::NiNode* a_skeletonRoot)
 	{
 		for (RE::NiAVObject* node = a_skeletonRoot; node; node = node->parent)
@@ -62,7 +60,7 @@ namespace
 		return a_skeletonRoot;
 	}
 
-	/** @brief True when a skinned geometry under a_object has a shader property whose fade node is a_root: what RemoveDecals follows. */
+	/** @brief Whether a skinned geometry under a_object names a_root as its shader's fade node, which RemoveDecals follows. */
 	bool ReadsFadeNode(RE::NiAVObject* a_object, const RE::NiAVObject* a_root)
 	{
 		if (!a_object)
@@ -80,9 +78,8 @@ namespace
 	}
 
 	/**
-	 * @brief Counts a destructor whose 3D root only the pin kept alive, and what the part removal would have read in it. A node on
-	 * the weapon's parent chain with a reference besides its parent's would have outlived the root without the pin. Both
-	 * roots are alive here (pinned), so the parent chains up to them are intact.
+	 * @brief Counts what the part removal would have read in a 3D root that only the pin kept alive. A node on the weapon's parent chain
+	 * with a reference besides its parent's would have outlived the root without the pin.
 	 */
 	void CountLastReference(const RE::BipedAnim& a_biped, const Pin& a_pin)
 	{
@@ -119,7 +116,7 @@ namespace
 		g_heldBelowRoot.fetch_add(held, std::memory_order_relaxed);
 	}
 
-	/** @brief GarbageCollector's biped queue add (SE 35497 / AE 36464), from Character::SetBiped. Takes the slot's biped. */
+	/** @brief GarbageCollector's biped queue add (SE 35497 / AE 36464), from Character::SetBiped. */
 	struct QueueBiped
 	{
 		static void thunk(void* a_collector, RE::BSTSmartPointer<RE::BipedAnim>* a_biped)
@@ -141,9 +138,8 @@ namespace
 	};
 
 	/**
-	 * @brief BipedAnim::RemoveAllParts (SE 15494 / AE 15659), the start of every way to destroy a biped: the pins on its 3D go after it.
-	 * The destructor is no place for this, because the compiler copied it into the smart pointer's release. A biped that is still
-	 * referenced only loses its parts here and keeps its pins.
+	 * @brief BipedAnim::RemoveAllParts (SE 15494 / AE 15659), which starts every way to destroy a biped. The compiler copied the destructor
+	 * into the smart pointer's release, so it can't be hooked. A biped that is still referenced only loses its parts here and keeps its pins.
 	 */
 	struct RemoveAllParts
 	{
@@ -165,7 +161,7 @@ namespace
 			if (pin.root3D && References(pin.root3D.get()) == (pin.root3D.get() == pin.skeletonRoot.get() ? 2u : 1u))
 				CountLastReference(*a_biped, pin);
 			func(a_biped);
-			// The pins' release can run the 3D's destructor here, outside the lock, as the Garbage job's NiObject queue would.
+			// The pins' release can run the 3D's destructor here, outside the lock.
 		}
 		static inline REL::Relocation<decltype(thunk)> func;
 	};

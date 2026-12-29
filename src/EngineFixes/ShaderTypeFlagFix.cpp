@@ -23,7 +23,7 @@ namespace
 		bool Holds(const Layout& a_read) const { return bytes >= a_read.bytes && (a_read.textures & ~textures) == 0; }
 	};
 
-	/** @brief What a shader type's material class holds, or nothing for a type whose flags are left alone. */
+	/** @brief Nothing for a type whose flags are left alone. */
 	std::optional<Layout> MaterialLayout(Feature a_feature)
 	{
 		switch (a_feature) {
@@ -94,7 +94,7 @@ namespace
 		}
 	}
 
-	/** @brief Names the mesh in the log, once however often it is loaded. */
+	/** @brief Logs a mesh once, however often it is loaded. */
 	void Report(const RE::BSLightingShaderProperty& a_property, const RE::NiStream& a_stream, Flag a_flag)
 	{
 		const auto* material = static_cast<const RE::BSLightingShaderMaterialBase*>(a_property.material);

@@ -9,7 +9,7 @@ namespace
 	std::atomic<std::uint64_t> g_shapes{ 0 };      // skin shapes set
 	std::atomic<std::uint64_t> g_redirected{ 0 };  // of those, ones given another slot's skin
 
-	/** @brief What the engine's function gets: the slot being attached, the biped's slots and the actor. On the caller's stack. */
+	/** @brief What the engine's function gets, on the caller's stack. */
 	struct SkinSource
 	{
 		std::int32_t slot;             // 00
@@ -48,7 +48,6 @@ namespace
 		return a_source.slot;
 	}
 
-	/** @brief The engine's setter of a part's skin: the actor's skin tint, and the slot's skin texture when it has one. */
 	struct SetSkin
 	{
 		static void thunk(const SkinSource* a_source, RE::BSGeometry* a_shape)

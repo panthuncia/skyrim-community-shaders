@@ -12,10 +12,10 @@ struct WaterReflectionCubemapFix
 	/** @brief Clears the reflection cube's faces. Render side. */
 	static void ClearCubemap();
 
-	/** @brief Updates CS's exterior reflection on a sky-lit exterior frame. Call it only when no water reflection rendered a face that frame. */
+	/** @brief On a sky-lit exterior frame. Call it only when no water reflection rendered a face that frame. */
 	static void RenderExteriorCubemap(bool a_mapOpen);
 
 private:
-	/** @brief CS's own dynamic reflection, built like an exterior water's; it lives for the session. */
+	/** @brief CS's own; it lives for the session. */
 	static inline RE::TESWaterReflections* exteriorReflections = nullptr;
 };
