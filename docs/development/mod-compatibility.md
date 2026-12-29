@@ -215,6 +215,13 @@ Some mods are followed without their help, because so many load orders have them
 - **XPMF** stores a new mesh into a shape and then releases the old one through the game. `MeshReleaseWatch` takes the release as the event. A plugin
   that swaps meshes in another way has to report the store (`SWF_FIELD_MESH`).
 
+Some mods have to report before DCLF can follow them:
+
+- **SmoothTerrain** stores a finer mesh into a land quad, or its own mesh back, and does the same to decals. It calls no engine function and keeps the
+  old mesh, so nothing tells DCLF, and the ground is drawn with the mesh it had. A
+  `NotifyWritten(&shape, SWF_FIELD_MESH)` at the end of its `TerrainSubdivision::setMesh` covers every swap: all its stores are made by then, and
+  the old mesh is released later. Its swaps run on the main thread, as the report has to.
+
 ## Buffers and textures a plugin makes
 
 What a plugin creates with the engine's device belongs to the side device, which the render graph can't read. CS copies what the scene draws with:
