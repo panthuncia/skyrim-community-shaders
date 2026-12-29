@@ -183,19 +183,15 @@ namespace RenderGraph::Engine::Tripwire
 
 	namespace
 	{
-		/**
-		 * @brief Whether a_resource is a buffer only the GPU writes, with one of a_binds. An engine's vertex buffer of that kind is a mesh's or a skin
-		 * partition's.
-		 */
+		/** @brief A buffer only the GPU writes, with one of a_binds. An engine's vertex buffer of that kind is a mesh's or a skin partition's. */
 		bool GpuOnlyBuffer(ID3D11Resource* a_resource, UINT a_binds)
 		{
-			D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
-			a_resource->GetType(&dimension);
-			if (dimension != D3D11_RESOURCE_DIMENSION_BUFFER)
-				return false;
-			D3D11_BUFFER_DESC desc{};
-			static_cast<ID3D11Buffer*>(a_resource)->GetDesc(&desc);
-			return (desc.BindFlags & a_binds) && desc.Usage == D3D11_USAGE_DEFAULT && !desc.CPUAccessFlags;
+			return Detail::WithDescription(a_resource, [&]<class Desc>(const Desc& a_desc, auto) {
+				if constexpr (std::is_same_v<Desc, D3D11_BUFFER_DESC>)
+					return (a_desc.BindFlags & a_binds) && a_desc.Usage == D3D11_USAGE_DEFAULT && !a_desc.CPUAccessFlags;
+				else
+					return false;
+			});
 		}
 
 		std::atomic<std::uint64_t> foreignVertexWrites{ 0 };

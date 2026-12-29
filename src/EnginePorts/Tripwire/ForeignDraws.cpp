@@ -843,37 +843,23 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws
 
 		bool OwnDynamic(ID3D11Resource* a_resource)
 		{
-			if (!a_resource || IsHandle(a_resource))
-				return false;
-			D3D11_RESOURCE_DIMENSION dimension{};
-			a_resource->GetType(&dimension);
-			if (dimension == D3D11_RESOURCE_DIMENSION_BUFFER) {
-				D3D11_BUFFER_DESC desc{};
-				static_cast<ID3D11Buffer*>(a_resource)->GetDesc(&desc);
-				return desc.Usage == D3D11_USAGE_DYNAMIC;
-			}
-			if (dimension == D3D11_RESOURCE_DIMENSION_TEXTURE2D) {
-				D3D11_TEXTURE2D_DESC desc{};
-				static_cast<ID3D11Texture2D*>(a_resource)->GetDesc(&desc);
-				return desc.Usage == D3D11_USAGE_DYNAMIC;
-			}
-			return false;
+			return a_resource && !IsHandle(a_resource) && Detail::WithDescription(a_resource, []<class Desc>(const Desc& a_desc, auto) {
+				return a_desc.Usage == D3D11_USAGE_DYNAMIC && (std::is_same_v<Desc, D3D11_BUFFER_DESC> || std::is_same_v<Desc, D3D11_TEXTURE2D_DESC>);
+			});
 		}
 
+		/** @brief The size of a map of an OwnDynamic resource. */
 		std::size_t MappedBytes(ID3D11Resource* a_resource, const D3D11_MAPPED_SUBRESOURCE* a_mapped)
 		{
-			D3D11_RESOURCE_DIMENSION dimension{};
-			a_resource->GetType(&dimension);
-			if (dimension == D3D11_RESOURCE_DIMENSION_BUFFER) {
-				D3D11_BUFFER_DESC desc{};
-				static_cast<ID3D11Buffer*>(a_resource)->GetDesc(&desc);
-				return desc.ByteWidth;
-			}
-			if (dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D || !a_mapped)
-				return 0;
-			D3D11_TEXTURE2D_DESC desc{};
-			static_cast<ID3D11Texture2D*>(a_resource)->GetDesc(&desc);
-			return std::size_t(a_mapped->RowPitch) * desc.Height;
+			std::size_t bytes = 0;
+			Detail::WithDescription(a_resource, [&]<class Desc>(const Desc& a_desc, auto) {
+				if constexpr (std::is_same_v<Desc, D3D11_BUFFER_DESC>)
+					bytes = a_desc.ByteWidth;
+				else if constexpr (std::is_same_v<Desc, D3D11_TEXTURE2D_DESC>)
+					bytes = a_mapped ? std::size_t(a_mapped->RowPitch) * a_desc.Height : 0;
+				return true;
+			});
+			return bytes;
 		}
 
 		bool EnsureComposer(Composer& a_composer)
@@ -1088,45 +1074,22 @@ float4 PSMain(float4 pos : SV_Position) : SV_Target
 	{
 		if (!recorded || !destination || !a_data)
 			return context->UpdateSubresource(destination, a_subresource, a_box, a_data, a_rowPitch, a_depthPitch);
-		D3D11_RESOURCE_DIMENSION dimension{};
-		destination->GetType(&dimension);
 		DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
 		std::size_t bytes = 0;
-		switch (dimension) {
-		case D3D11_RESOURCE_DIMENSION_BUFFER:
-			{
-				D3D11_BUFFER_DESC desc{};
-				static_cast<ID3D11Buffer*>(destination)->GetDesc(&desc);
-				bytes = desc.ByteWidth;
-				break;
+		Detail::WithDescription(destination, [&]<class Desc>(const Desc& a_desc, auto) {
+			if constexpr (std::is_same_v<Desc, D3D11_BUFFER_DESC>) {
+				bytes = a_desc.ByteWidth;
+			} else {
+				format = a_desc.Format;
+				if constexpr (std::is_same_v<Desc, D3D11_TEXTURE1D_DESC>)
+					bytes = a_rowPitch;
+				else if constexpr (std::is_same_v<Desc, D3D11_TEXTURE2D_DESC>)
+					bytes = std::size_t(a_rowPitch) * (a_box ? a_box->bottom - a_box->top : a_desc.Height);
+				else
+					bytes = std::size_t(a_depthPitch) * (a_box ? a_box->back - a_box->front : a_desc.Depth);
 			}
-		case D3D11_RESOURCE_DIMENSION_TEXTURE1D:
-			{
-				D3D11_TEXTURE1D_DESC desc{};
-				static_cast<ID3D11Texture1D*>(destination)->GetDesc(&desc);
-				format = desc.Format;
-				bytes = a_rowPitch;
-				break;
-			}
-		case D3D11_RESOURCE_DIMENSION_TEXTURE2D:
-			{
-				D3D11_TEXTURE2D_DESC desc{};
-				static_cast<ID3D11Texture2D*>(destination)->GetDesc(&desc);
-				format = desc.Format;
-				bytes = std::size_t(a_rowPitch) * (a_box ? a_box->bottom - a_box->top : desc.Height);
-				break;
-			}
-		case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
-			{
-				D3D11_TEXTURE3D_DESC desc{};
-				static_cast<ID3D11Texture3D*>(destination)->GetDesc(&desc);
-				format = desc.Format;
-				bytes = std::size_t(a_depthPitch) * (a_box ? a_box->back - a_box->front : desc.Depth);
-				break;
-			}
-		default:
-			break;
-		}
+			return true;
+		});
 		if (t_record)
 			t_record->bytes += bytes;
 		// Without driver command lists, D3D11's deferred contexts add the box's offset to the data's address (see UpdateSubresource's docs).

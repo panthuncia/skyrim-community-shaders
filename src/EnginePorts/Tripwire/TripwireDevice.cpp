@@ -53,46 +53,31 @@ namespace RenderGraph::Engine::Tripwire
 		{
 			D3D11_RESOURCE_DIMENSION dimension = D3D11_RESOURCE_DIMENSION_UNKNOWN;
 			DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
-			UINT mips = 1, arraySize = 1, depth = 1, samples = 1;
+			UINT mips = 1;  // -1 for a whole chain made with a count of 0
+			UINT arraySize = 1, depth = 1, samples = 1;
 			bool cube = false;
 		};
 
 		bool ViewSourceOf(ID3D11Resource* a_resource, ViewSource& a_out)
 		{
 			a_resource->GetType(&a_out.dimension);
-			switch (a_out.dimension) {
-			case D3D11_RESOURCE_DIMENSION_TEXTURE1D:
-				{
-					D3D11_TEXTURE1D_DESC desc{};
-					static_cast<ID3D11Texture1D*>(a_resource)->GetDesc(&desc);
-					a_out.format = desc.Format;
-					a_out.mips = desc.MipLevels ? desc.MipLevels : UINT(-1);  // 0 made the whole chain, -1 views all of it
-					a_out.arraySize = desc.ArraySize;
+			return Detail::WithDescription(a_resource, [&]<class Desc>(const Desc& a_desc, auto) {
+				if constexpr (std::is_same_v<Desc, D3D11_BUFFER_DESC>) {
+					return false;
+				} else {
+					a_out.format = a_desc.Format;
+					a_out.mips = a_desc.MipLevels ? a_desc.MipLevels : UINT(-1);
+					if constexpr (std::is_same_v<Desc, D3D11_TEXTURE3D_DESC>)
+						a_out.depth = a_desc.Depth;
+					else
+						a_out.arraySize = a_desc.ArraySize;
+					if constexpr (std::is_same_v<Desc, D3D11_TEXTURE2D_DESC>) {
+						a_out.samples = a_desc.SampleDesc.Count;
+						a_out.cube = (a_desc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE) != 0;
+					}
 					return true;
 				}
-			case D3D11_RESOURCE_DIMENSION_TEXTURE2D:
-				{
-					D3D11_TEXTURE2D_DESC desc{};
-					static_cast<ID3D11Texture2D*>(a_resource)->GetDesc(&desc);
-					a_out.format = desc.Format;
-					a_out.mips = desc.MipLevels ? desc.MipLevels : UINT(-1);  // 0 made the whole chain, -1 views all of it
-					a_out.arraySize = desc.ArraySize;
-					a_out.samples = desc.SampleDesc.Count;
-					a_out.cube = (desc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE) != 0;
-					return true;
-				}
-			case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
-				{
-					D3D11_TEXTURE3D_DESC desc{};
-					static_cast<ID3D11Texture3D*>(a_resource)->GetDesc(&desc);
-					a_out.format = desc.Format;
-					a_out.mips = desc.MipLevels ? desc.MipLevels : UINT(-1);  // 0 made the whole chain, -1 views all of it
-					a_out.depth = desc.Depth;
-					return true;
-				}
-			default:
-				return false;
-			}
+			});
 		}
 
 		/** @name As D3D11 does, a view with a null description covers the whole texture in its own format. */

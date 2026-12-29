@@ -194,6 +194,31 @@ namespace RenderGraph::Engine::Tripwire
 
 		HandleCore* CoreOf(const void* a_object);
 
+		/** @brief Calls a_use with the resource's description and the device's create function for its kind. False for an unknown kind. */
+		template <class Use>
+		bool WithDescription(ID3D11Resource* a_resource, Use&& a_use)
+		{
+			const auto describe = [&]<class Kind, class Desc>(HRESULT (STDMETHODCALLTYPE ID3D11Device::*a_create)(const Desc*, const D3D11_SUBRESOURCE_DATA*, Kind**)) -> bool {
+				Desc desc{};
+				static_cast<Kind*>(a_resource)->GetDesc(&desc);
+				return a_use(desc, a_create);
+			};
+			D3D11_RESOURCE_DIMENSION dimension{};
+			a_resource->GetType(&dimension);
+			switch (dimension) {
+			case D3D11_RESOURCE_DIMENSION_BUFFER:
+				return describe(&ID3D11Device::CreateBuffer);
+			case D3D11_RESOURCE_DIMENSION_TEXTURE1D:
+				return describe(&ID3D11Device::CreateTexture1D);
+			case D3D11_RESOURCE_DIMENSION_TEXTURE2D:
+				return describe(&ID3D11Device::CreateTexture2D);
+			case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
+				return describe(&ID3D11Device::CreateTexture3D);
+			default:
+				return false;
+			}
+		}
+
 		/** @brief For the self-test. */
 		std::uint64_t Calls(Kind a_kind, std::string_view a_method);
 		void ClearSites();

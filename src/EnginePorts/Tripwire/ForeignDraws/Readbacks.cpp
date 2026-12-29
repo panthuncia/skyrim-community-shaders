@@ -2,6 +2,7 @@
 
 #include "EnginePorts/Tripwire/ForeignDraws/SideDevice.h"
 #include "EnginePorts/Tripwire/PluginGaps.h"
+#include "EnginePorts/Tripwire/TripwireHandles.h"
 #include "Snapshot/Holders.h"
 #include "Utils/D3D.h"
 
@@ -67,37 +68,13 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 			.limit = "the staging resources plugins copy engine textures into: one only CS holds goes at the next present",
 			.holds = "a plugin's staging resource and CS's copies of it" });
 
-		/** @brief Gives a_use the resource's description and the device's create function for its kind. False for an unknown kind. */
-		template <class Use>
-		bool WithDescription(ID3D11Resource* a_resource, Use&& a_use)
-		{
-			const auto describe = [&]<class Kind, class Desc>(HRESULT (STDMETHODCALLTYPE ID3D11Device::*a_create)(const Desc*, const D3D11_SUBRESOURCE_DATA*, Kind**)) -> bool {
-				Desc desc{};
-				static_cast<Kind*>(a_resource)->GetDesc(&desc);
-				return a_use(desc, a_create);
-			};
-			D3D11_RESOURCE_DIMENSION dimension{};
-			a_resource->GetType(&dimension);
-			switch (dimension) {
-			case D3D11_RESOURCE_DIMENSION_BUFFER:
-				return describe(&ID3D11Device::CreateBuffer);
-			case D3D11_RESOURCE_DIMENSION_TEXTURE1D:
-				return describe(&ID3D11Device::CreateTexture1D);
-			case D3D11_RESOURCE_DIMENSION_TEXTURE2D:
-				return describe(&ID3D11Device::CreateTexture2D);
-			case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
-				return describe(&ID3D11Device::CreateTexture3D);
-			default:
-				return false;
-			}
-		}
-
 		/** @brief A staging resource like a_staging. Both side devices make it with zeros in it. Null on failure (logged once). */
 		winrt::com_ptr<ID3D11Resource> MakeLike(ID3D11Device* a_device, ID3D11Resource* a_staging)
 		{
 			winrt::com_ptr<ID3D11Resource> out;
 			HRESULT result = E_INVALIDARG;
-			WithDescription(a_staging, [&]<class Kind, class Desc>(Desc& a_desc, HRESULT (STDMETHODCALLTYPE ID3D11Device::*a_create)(const Desc*, const D3D11_SUBRESOURCE_DATA*, Kind**)) {
+			Detail::WithDescription(a_staging, [&]<class Kind, class Desc>(Desc& a_desc,
+												   HRESULT (STDMETHODCALLTYPE ID3D11Device::*a_create)(const Desc*, const D3D11_SUBRESOURCE_DATA*, Kind**)) {
 				a_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
 				winrt::com_ptr<Kind> made;
 				result = (a_device->*a_create)(&a_desc, nullptr, made.put());
@@ -119,7 +96,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::Readbacks
 		/** @brief Whether it is a staging resource the CPU reads. */
 		bool ReadByCpu(ID3D11Resource* a_resource)
 		{
-			return WithDescription(a_resource, [](const auto& a_desc, auto) { return a_desc.Usage == D3D11_USAGE_STAGING && (a_desc.CPUAccessFlags & D3D11_CPU_ACCESS_READ) != 0; });
+			return Detail::WithDescription(a_resource, [](const auto& a_desc, auto) {
+				return a_desc.Usage == D3D11_USAGE_STAGING && (a_desc.CPUAccessFlags & D3D11_CPU_ACCESS_READ) != 0;
+			});
 		}
 
 		/** @brief Under the lock. Once the GPU finished the copy it was writing, reads map that one. */
