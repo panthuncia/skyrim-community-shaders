@@ -620,7 +620,7 @@ namespace PostChain
 						pendingWave = inputs;
 					}
 					composite = inputs.sampling;
-					a_commit.Open(r.parts.diffractioneEntry, 1);
+					a_commit.Open(r.waveOneEntry, 1);
 					a_commit.Open(r.waveTilesEntry, ((rs.width + 15) / 16 + 7) / 8, ((rs.height + 15) / 16 + 7) / 8);
 					a_commit.Open(r.waveTailEntry, 1);
 				}
@@ -821,12 +821,12 @@ namespace PostChain
 				const auto lens = Bind::ConstantBuffer(lensBuffer);
 				const auto diffraction = Bind::Latch(r.diffraction);
 				const auto map = Bind::SrvArray(Image{ mapping->Graph() });
-				r.parts.diffractioneEntry = a_builder.Gate();
+				r.waveOneEntry = a_builder.Gate();
 				AddDispatch(a_builder, "wave-sources", kSourcesShader, L"BuildWaveSources", {}, WaveSource::kWords,
 					{ { WaveSource::kLens, lens }, { WaveSource::kAdaptation, a_adaptation }, { WaveSource::kExposure, a_exposure }, { WaveSource::kDiffraction, diffraction },
 						{ WaveSource::kKernel, Bind::Srv(waveKernel) }, { WaveSource::kSources, Bind::Srv(sources) }, { WaveSource::kMapping, map },
 						{ WaveSource::kOutSources, Bind::Uav(waveSources) } },
-					r.parts.diffractioneEntry);
+					r.waveOneEntry);
 				r.waveTilesEntry = a_builder.Gate();
 				AddDispatch(a_builder, "wave-tiles", kSourcesShader, L"BuildWaveTiles", {}, WaveSource::kWords,
 					{ { WaveSource::kLens, lens }, { WaveSource::kAdaptation, a_adaptation }, { WaveSource::kExposure, a_exposure }, { WaveSource::kDiffraction, diffraction },
