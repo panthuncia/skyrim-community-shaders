@@ -756,32 +756,55 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 			a_texture.desc.Format = a_format;
 			a_texture.desc.SampleDesc.Count = 1;
 		}
+
+		const Texture* PooledTexture(const RenderTarget* a_target) { return AsTexture(a_target->target); }
+		const Texture* PooledTexture(const Texture* a_stencil) { return a_stencil; }
+
+		/** @brief The first entry of at least this size that only its pool holds, or null. */
+		template <class T>
+		T* FindFree(const std::vector<T*>& a_pool, std::uint32_t a_width = 0, std::uint32_t a_height = 0)
+		{
+			for (auto* entry : a_pool) {
+				const auto* texture = PooledTexture(entry);
+				if (Ref(texture) < 2 && a_width <= texture->desc.Width && a_height <= texture->desc.Height)
+					return entry;
+			}
+			return nullptr;
+		}
+
+		/** @brief Drops a pool's free entries that go over a_budget pixels. */
+		template <class T>
+		void TrimPool(std::vector<T*>& a_pool, std::uint32_t a_budget)
+		{
+			std::vector<T*> kept;
+			for (auto* entry : a_pool) {
+				const auto* texture = PooledTexture(entry);
+				const std::uint32_t area = texture->desc.Width * texture->desc.Height;
+				if (Ref(texture) > 1 || area <= a_budget) {
+					kept.push_back(entry);
+					// The D3D1x renderer takes every kept entry's area off, in use or not, in unsigned arithmetic.
+					a_budget -= area;
+				} else {
+					Release(entry);
+				}
+			}
+			a_pool = std::move(kept);
+		}
 	}
 
 	RenderTarget* AcquireTempTarget(void* a_renderer, std::uint32_t a_width, std::uint32_t a_height, bool a_stencil)
 	{
 		auto& pools = Pool();
-		RenderTarget* target = nullptr;
-		bool fresh = false;
 		std::uint32_t width = 1, height = 1;
 		// A free target that is large enough keeps its size.
-		for (auto* candidate : pools.targets) {
-			const auto* texture = AsTexture(candidate->target);
-			if (Ref(texture) < 2 && a_width <= texture->desc.Width && a_height <= texture->desc.Height) {
-				target = candidate;
-				break;
-			}
-		}
-		if (!target) {
+		auto* target = FindFree(pools.targets, a_width, a_height);
+		const bool fresh = !target;
+		if (fresh) {
 			while (width < a_width)
 				width *= 2;
 			while (height < a_height)
 				height *= 2;
-			for (auto* candidate : pools.targets)
-				if (Ref(candidate->target) < 2) {
-					target = candidate;
-					break;
-				}
+			target = FindFree(pools.targets);
 			if (!target) {
 				auto* texture = CreateTexture(a_renderer);
 				target = CreateRenderTarget(a_renderer);
@@ -792,7 +815,6 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 				Release(target);
 				Release(texture);
 			}
-			fresh = true;
 		}
 		auto* texture = AsTexture(target->target);
 		width = (std::max)(width, texture->desc.Width);
@@ -800,17 +822,9 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 		Texture* stencil = nullptr;
 		const bool haveDepth = target->depth && Ref(target->depth) < 2;
 		if (a_stencil && !haveDepth) {
-			for (auto* candidate : pools.stencils)
-				if (Ref(candidate) < 2 && a_width <= candidate->desc.Width && a_height <= candidate->desc.Height) {
-					stencil = candidate;
-					break;
-				}
+			stencil = FindFree(pools.stencils, a_width, a_height);
 			if (!stencil) {
-				for (auto* candidate : pools.stencils)
-					if (Ref(candidate) < 2) {
-						stencil = candidate;
-						break;
-					}
+				stencil = FindFree(pools.stencils);
 				if (!stencil) {
 					stencil = AsTexture(CreateTexture(a_renderer));
 					AddRef(stencil);
@@ -835,33 +849,8 @@ namespace RenderGraph::Engine::Scaleform::UiResources
 
 	void ReleaseTempTargets(std::uint32_t a_keepPixels)
 	{
-		auto& pools = Pool();
-		// The D3D1x renderer takes every kept target's area off the budget, in use or not, in unsigned arithmetic.
-		std::uint32_t budget = a_keepPixels;
-		std::vector<RenderTarget*> targets;
-		for (auto* target : pools.targets) {
-			const auto* texture = AsTexture(target->target);
-			const std::uint32_t area = texture->desc.Width * texture->desc.Height;
-			if (Ref(texture) > 1 || area <= budget) {
-				targets.push_back(target);
-				budget -= area;
-			} else {
-				Release(target);
-			}
-		}
-		pools.targets = std::move(targets);
-		budget = a_keepPixels;
-		std::vector<Texture*> stencils;
-		for (auto* stencil : pools.stencils) {
-			const std::uint32_t area = stencil->desc.Width * stencil->desc.Height;
-			if (Ref(stencil) > 1 || area <= budget) {
-				stencils.push_back(stencil);
-				budget -= area;
-			} else {
-				Release(stencil);
-			}
-		}
-		pools.stencils = std::move(stencils);
+		TrimPool(Pool().targets, a_keepPixels);
+		TrimPool(Pool().stencils, a_keepPixels);
 	}
 
 	void OpenStream(std::uint64_t a_sequence)
