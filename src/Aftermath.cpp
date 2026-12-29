@@ -91,7 +91,7 @@ namespace
 		return out.good();
 	}
 
-	void OnCrashDump(const void* a_dump, uint32_t a_size)
+	void OnCrashDump(const void* a_dump, uint32_t a_size, void*)
 	{
 		std::lock_guard lock(g_mutex);
 		if (g_dumpDir.empty())
@@ -110,7 +110,7 @@ namespace
 		spdlog::default_logger()->flush();
 	}
 
-	void OnShaderDebugInfo(const void* a_info, uint32_t a_size)
+	void OnShaderDebugInfo(const void* a_info, uint32_t a_size, void*)
 	{
 		std::lock_guard lock(g_mutex);
 		if (g_dumpDir.empty())
@@ -129,13 +129,13 @@ namespace
 	}
 
 	// Shown by the decoder: which build the dump is of.
-	void OnDescription(PFN_GFSDK_Aftermath_AddGpuCrashDumpDescription a_add)
+	void OnDescription(PFN_GFSDK_Aftermath_AddGpuCrashDumpDescription a_add, void*)
 	{
 		a_add(GFSDK_Aftermath_GpuCrashDumpDescriptionKey_ApplicationName, Plugin::NAME.data());
 		a_add(GFSDK_Aftermath_GpuCrashDumpDescriptionKey_ApplicationVersion, Plugin::VERSION.string().c_str());
 	}
 
-	void OnResolveMarker(const void* a_marker, uint32_t a_markerSize, PFN_GFSDK_Aftermath_ResolveMarker a_resolve)
+	void OnResolveMarker(const void* a_marker, uint32_t a_markerSize, void*, PFN_GFSDK_Aftermath_ResolveMarker a_resolve)
 	{
 		// ORG's Vulkan checkpoints are tagged indexes, not string pointers.
 		if (a_markerSize || !a_resolve)
@@ -149,26 +149,6 @@ namespace
 			if (marker.published.load(std::memory_order_acquire))
 				a_resolve(marker.text.data(), static_cast<uint32_t>(std::strlen(marker.text.data()) + 1));
 		}
-	}
-
-	void GpuCrashDumpCallback(const void* a_dump, uint32_t a_size, void*)
-	{
-		OnCrashDump(a_dump, a_size);
-	}
-
-	void ShaderDebugInfoCallback(const void* a_info, uint32_t a_size, void*)
-	{
-		OnShaderDebugInfo(a_info, a_size);
-	}
-
-	void CrashDumpDescriptionCallback(PFN_GFSDK_Aftermath_AddGpuCrashDumpDescription a_add, void*)
-	{
-		OnDescription(a_add);
-	}
-
-	void ResolveMarkerCallback(const void* a_marker, uint32_t a_markerSize, void*, PFN_GFSDK_Aftermath_ResolveMarker a_resolve)
-	{
-		OnResolveMarker(a_marker, a_markerSize, a_resolve);
 	}
 }
 
@@ -191,10 +171,10 @@ bool Aftermath::Enable()
 		GFSDK_Aftermath_Version_API,
 		GFSDK_Aftermath_GpuCrashDumpWatchedApiFlags_Vulkan,
 		GFSDK_Aftermath_GpuCrashDumpFeatureFlags_DeferDebugInfoCallbacks,
-		GpuCrashDumpCallback,
-		ShaderDebugInfoCallback,
-		CrashDumpDescriptionCallback,
-		ResolveMarkerCallback,
+		&OnCrashDump,
+		&OnShaderDebugInfo,
+		&OnDescription,
+		&OnResolveMarker,
 		nullptr);
 
 	if (!GFSDK_Aftermath_SUCCEED(result)) {

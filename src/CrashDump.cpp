@@ -79,12 +79,9 @@ namespace CrashDump
 		 */
 		bool DumpsAtFirstChance(const void* a_address)
 		{
-			HMODULE module = nullptr;
-			if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(a_address), &module) ||
-				!module)
-				return false;
-			return module == GetModuleHandleA("dxvk_d3d11.dll") || module == GetModuleHandleA("dxvk_dxgi.dll") || module == GetModuleHandleA("ntdll.dll") ||
-			       module == GetModuleHandleA("EngineFixes.dll") || module == GetModuleHandleA("tbbmalloc.dll");
+			const HMODULE module = Util::ModuleAt(a_address);
+			return module && (module == GetModuleHandleA("dxvk_d3d11.dll") || module == GetModuleHandleA("dxvk_dxgi.dll") || module == GetModuleHandleA("ntdll.dll") ||
+								 module == GetModuleHandleA("EngineFixes.dll") || module == GetModuleHandleA("tbbmalloc.dll"));
 		}
 
 		/** @brief Whether the stack has functions of both NVIDIA's Vulkan driver and DXGI. Called in GuardedWalk. */
@@ -93,8 +90,6 @@ namespace CrashDump
 			CONTEXT walk = a_context;
 			bool driver = false, dxgi = false;
 			for (int frame = 0; frame < 96 && walk.Rip && !(driver && dxgi); ++frame) {
-				DWORD64 base = 0;
-				auto* function = RtlLookupFunctionEntry(walk.Rip, &base, nullptr);
 				// A hook's trampoline is in no module, and a wrapper's dxgi.dll counts like Windows' own.
 				HMODULE module = nullptr;
 				char path[MAX_PATH]{};
@@ -105,14 +100,7 @@ namespace CrashDump
 					driver = driver || _stricmp(file, "nvoglv64.dll") == 0;
 					dxgi = dxgi || _stricmp(file, "dxgi.dll") == 0;
 				}
-				if (function) {
-					void* handlerData = nullptr;
-					DWORD64 establisher = 0;
-					RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, walk.Rip, function, &walk, &handlerData, &establisher, nullptr);
-				} else {
-					walk.Rip = *reinterpret_cast<const volatile DWORD64*>(walk.Rsp);
-					walk.Rsp += sizeof(DWORD64);
-				}
+				StepOut(walk);
 			}
 			return driver && dxgi;
 		}
@@ -187,15 +175,7 @@ namespace CrashDump
 				++stack.count;
 				if (frame.base)
 					NameImage(frame.base, frame.module);
-				DWORD64 base = 0;
-				if (auto* function = RtlLookupFunctionEntry(walk.Rip, &base, nullptr)) {
-					void* handlerData = nullptr;
-					DWORD64 establisher = 0;
-					RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, walk.Rip, function, &walk, &handlerData, &establisher, nullptr);
-				} else {
-					walk.Rip = *reinterpret_cast<const volatile DWORD64*>(walk.Rsp);
-					walk.Rsp += sizeof(DWORD64);
-				}
+				StepOut(walk);
 			}
 		}
 
@@ -425,15 +405,9 @@ namespace CrashDump
 
 		void StartHelper()
 		{
-			HMODULE module = nullptr;
-			GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-				reinterpret_cast<LPCWSTR>(&StartHelper), &module);
-			wchar_t modulePath[MAX_PATH]{};
-			GetModuleFileNameW(module, modulePath, MAX_PATH);
-			const auto exe = std::filesystem::path{ modulePath }.parent_path() / L"CommunityShadersCrashDump.exe";
-			wchar_t gamePath[MAX_PATH]{};
-			GetModuleFileNameW(nullptr, gamePath, MAX_PATH);
-			const auto dump = std::filesystem::path{ gamePath }.parent_path() / L"CommunityShaders.dmp";
+			const auto beside = [](HMODULE a_module, const wchar_t* a_file) { return std::filesystem::path{ Util::ModulePath(a_module) }.parent_path() / a_file; };
+			const auto exe = beside(reinterpret_cast<HMODULE>(&__ImageBase), L"CommunityShadersCrashDump.exe");
+			const auto dump = beside(GetModuleHandleW(nullptr), L"CommunityShaders.dmp");
 			if (!std::filesystem::exists(exe)) {
 				logger::warn("[CRASH] {} is missing: crashes and hangs write no dump", Util::PathHelpers::ToUtf8(exe));
 				return;
@@ -546,6 +520,19 @@ namespace CrashDump
 			current ? Util::ModuleOffset(reinterpret_cast<const void*>(current)) : "something");
 	}
 
+	void StepOut(CONTEXT& a_context)
+	{
+		DWORD64 base = 0;
+		if (auto* function = RtlLookupFunctionEntry(a_context.Rip, &base, nullptr)) {
+			void* handlerData = nullptr;
+			DWORD64 establisher = 0;
+			RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, a_context.Rip, function, &a_context, &handlerData, &establisher, nullptr);
+		} else {
+			a_context.Rip = *reinterpret_cast<const volatile DWORD64*>(a_context.Rsp);
+			a_context.Rsp += sizeof(DWORD64);
+		}
+	}
+
 	__declspec(noinline) bool GuardedWalk(void (*a_walk)(void*), void* a_data)
 	{
 		bool whole = true;
@@ -587,10 +574,9 @@ namespace CrashDump
 		hangBusy.store(false);
 		if (!answered)
 			return HangDumpResult::NoAnswer;
-		if (!written) {
-			a_error = error;
-			return HangDumpResult::Failed;
-		}
-		return HangDumpResult::Written;
+		if (written)
+			return HangDumpResult::Written;
+		a_error = error;
+		return HangDumpResult::Failed;
 	}
 }

@@ -1,4 +1,5 @@
 #include "HangWatchdog.h"
+#include "Utils/Clocks.h"
 #include "Utils/Format.h"
 #include "Utils/MenuState.h"
 #include "Utils/Modules.h"
@@ -152,12 +153,11 @@ namespace HangWatchdog
 			const auto text = std::filesystem::path(base).concat(".txt"), dump = std::filesystem::path(base).concat(".dmp");
 			logger::critical("[HANG] {}; writing every thread's stack to {}", a_why, text.filename().string());
 			LogEngineLocks();
-			// The runs in flight and what each waits for, read racily.
-			if (auto* host = RenderGraphRuntime::Get().Host())
-				logger::critical("[HANG] render graph host state: {}", host->DescribeAsyncState());
-			// Each command list's last begun and finished marker (DXVK_DEBUG=hang, Vulkan only). A begun marker is written at the top of the pipe,
-			// so a list "in flight" at a pass's begin can still be draining the pass before it.
 			if (auto* host = RenderGraphRuntime::Get().Host()) {
+				// The runs in flight and what each waits for, read racily.
+				logger::critical("[HANG] render graph host state: {}", host->DescribeAsyncState());
+				// Each command list's last begun and finished marker (DXVK_DEBUG=hang, Vulkan only). A begun marker is written at the top of the
+				// pipe, so a list "in flight" at a pass's begin can still be draining the pass before it.
 				const auto lines = rhi::vulkan::DumpCrashDiagnostics(host->Device(), false);
 				logger::critical("[HANG] render graph crash markers: {} lines logged above", lines);
 				if (const auto timelines = rhi::dx12::DumpTimelineHistories(host->Device()))
@@ -230,15 +230,7 @@ namespace HangWatchdog
 				if (context.Rsp % 8 || context.Rsp < walk.low || context.Rsp + 8 > walk.low + walk.size)
 					break;
 				walk.frames[walk.count++] = context.Rip;
-				DWORD64 imageBase = 0;
-				if (auto* function = RtlLookupFunctionEntry(context.Rip, &imageBase, nullptr)) {
-					void* handlerData = nullptr;
-					DWORD64 establisher = 0;
-					RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, context.Rip, function, &context, &handlerData, &establisher, nullptr);
-				} else {
-					context.Rip = *reinterpret_cast<const DWORD64*>(context.Rsp);
-					context.Rsp += 8;
-				}
+				CrashDump::StepOut(context);
 			}
 		}
 
@@ -353,14 +345,13 @@ namespace HangWatchdog
 				const auto now = AwakeMs();
 				if (!update || now < update + kSlowUpdateMs || taken.rows.size() >= kMostSamples || IsDebuggerPresent())
 					return;
-				LARGE_INTEGER at;
-				QueryPerformanceCounter(&at);
+				const auto at = Util::ClockTicks();
 				std::string error;
 				const auto frames = SampleMainThread(error);
 				if (frames.empty())
 					return;
 				auto& row = taken.rows.emplace_back();
-				row.at = at.QuadPart;
+				row.at = at;
 				row.sinceBeatMs = now - update;
 				row.count = (std::min)(frames.size(), row.frames.size());
 				std::copy_n(frames.begin(), row.count, row.frames.begin());

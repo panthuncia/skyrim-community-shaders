@@ -25,6 +25,9 @@ namespace CrashDump
 	 */
 	bool GuardedWalk(void (*a_walk)(void*), void* a_data);
 
+	/** @brief One step of a walk: a_context becomes the calling function's. A broken stack can fault here. */
+	void StepOut(CONTEXT& a_context);
+
 	/** @brief Whether the helper runs. */
 	bool Available();
 
