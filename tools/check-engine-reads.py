@@ -24,21 +24,16 @@ Usage:
     python tools/check-engine-reads.py --list [path]  # print the raw reads, all or those whose path contains the text
 """
 
-import bisect
-import importlib.util
 import json
 import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = ROOT / "src"
-BASELINE = ROOT / "tools" / "engine-reads-baseline.json"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cpp_code import block_around, blocks_of, matching, sources, strip_code  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location("check_game_writes", ROOT / "tools" / "check-game-writes.py")
-_game_writes = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_game_writes)
-strip_code = _game_writes.strip_code
+ROOT = Path(__file__).resolve().parent.parent
+BASELINE = ROOT / "tools" / "engine-reads-baseline.json"
 
 # The files that define the ways in.
 SKIPPED = {"src/Globals.cpp", "src/Globals.h", "src/Snapshot/EngineReads.cpp", "src/Snapshot/EngineReads.h"}
@@ -57,34 +52,14 @@ COVERS_BLOCK = re.compile(r"\bCS_ENGINE_READ_MARK\s*\(|\bCaptureScope\s+\w+\s*[;
 MARKER = "// engine-read:"
 
 
-def blocks_of(masked: str):
-    """Every brace pair as (open, close), by its open brace."""
-    stack, pairs = [], []
-    for m in re.finditer(r"[{}]", masked):
-        if m.group() == "{":
-            stack.append(m.start())
-        elif stack:
-            pairs.append((stack.pop(), m.start()))
-    return sorted(pairs)
-
-
-def block_around(pairs, pos: int):
-    """The innermost brace pair around pos, or None."""
-    for i in range(bisect.bisect_left(pairs, (pos,)) - 1, -1, -1):
-        if pairs[i][1] > pos:
-            return pairs[i]
-    return None
-
-
-def raw_reads(path: Path):
+def raw_reads(text: str):
     """The raw reads of a file as (line number, line)."""
-    text = path.read_text(encoding="utf-8", errors="replace")
     if not (READS.search(text) or FIELDS.search(text)):
         return []
     masked = strip_code(text)
     lines = text.split("\n")
     pairs = blocks_of(masked)
-    counted = [(m.end() - 1, _game_writes.close_of(masked, m.end() - 1, "(", ")")) for m in READ_ARGS.finditer(masked)]
+    counted = [(m.end() - 1, matching(masked, m.end() - 1) - 1) for m in READ_ARGS.finditer(masked)]
     covered = [b for m in COVERS_BLOCK.finditer(masked) if (b := block_around(pairs, m.start()))]
     based = [b for a, _ in counted if (b := block_around(pairs, a))]
     found = set()
@@ -99,13 +74,7 @@ def raw_reads(path: Path):
 
 
 def main() -> int:
-    reads = {}
-    for path in sorted(SRC_DIR.rglob("*")):
-        if path.suffix not in {".cpp", ".h", ".hpp", ".inl"}:
-            continue
-        rel = path.relative_to(ROOT).as_posix()
-        if rel not in SKIPPED and (found := raw_reads(path)):
-            reads[rel] = found
+    reads = {rel: found for rel, text in sources(ROOT, "src") if rel not in SKIPPED and (found := raw_reads(text))}
     if "--list" in sys.argv:
         wanted = sys.argv[sys.argv.index("--list") + 1] if sys.argv[-1] != "--list" else ""
         for rel, found in reads.items():

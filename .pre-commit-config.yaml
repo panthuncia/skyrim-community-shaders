@@ -58,7 +58,7 @@ repos:
             entry: python tools/check-native-hooks.py
             language: python
             pass_filenames: false
-            files: ^(src/.*\.(cpp|h|hpp|inl)|tools/check-native-hooks\.py)$
+            files: ^(src/.*\.(cpp|h|hpp|inl)|tools/(check-native-hooks|cpp_code)\.py)$
 
     # A constant that C++ and a shader both write down has one value.
     - repo: local
@@ -98,7 +98,7 @@ repos:
             entry: python tools/check-engine-reads.py
             language: python
             pass_filenames: false
-            files: ^(src/.*\.(cpp|h|hpp|inl)|tools/(check-engine-reads\.py|check-game-writes\.py|cpp_code\.py|engine-reads-baseline\.json))$
+            files: ^(src/.*\.(cpp|h|hpp|inl)|tools/(check-engine-reads\.py|cpp_code\.py|engine-reads-baseline\.json))$
 
     # The scene renderer reads engine pointers it holds no reference to through Engine::Lifetime (docs/development/lifetimes.md).
     - repo: local

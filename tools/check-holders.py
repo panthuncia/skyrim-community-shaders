@@ -23,10 +23,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cpp_code import strip_code  # noqa: E402
+from cpp_code import sources, strip_code  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "src"
 BASELINE = ROOT / "tools" / "holders-baseline.json"
 
 HOLDING = re.compile(r"\b(?:NiPointer|BSTSmartPointer)\s*<")
@@ -68,11 +67,7 @@ def stored_lines(code: str):
 def scan():
     """Returns (unannotated {file: [(line, text)]}, marked [(file, line, row)], registered row names)."""
     unmarked, marked, names = {}, [], set()
-    for path in sorted(SRC.rglob("*")):
-        if path.suffix not in (".cpp", ".h", ".inl", ".hpp"):
-            continue
-        rel = path.relative_to(ROOT).as_posix()
-        raw = path.read_text(encoding="utf-8", errors="replace")
+    for rel, raw in sources(ROOT, "src"):
         names.update(ROW_NAME.findall(raw))
         raw_lines = raw.splitlines()
         for number, code in stored_lines(strip_code(raw)):

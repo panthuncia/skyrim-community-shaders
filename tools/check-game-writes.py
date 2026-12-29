@@ -18,10 +18,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cpp_code import strip_code  # noqa: E402
+from cpp_code import block_around, blocks_of, matching, sources, strip_code  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = ROOT / "src"
 
 # The files that implement the system itself.
 SKIPPED = {"src/Utils/GameThread.cpp", "src/Utils/GameThread.h", "src/Utils/GameWrites.h"}
@@ -41,69 +40,25 @@ EXPECT_RE = re.compile(r"\bGameThread::ExpectWritable\s*\(")
 MARKER = "// game-write:"
 
 
-def close_of(masked: str, start: int, open_ch: str, close_ch: str) -> int:
-    """The index of the bracket closing the one at start."""
-    depth = 0
-    for i in range(start, len(masked)):
-        if masked[i] == open_ch:
-            depth += 1
-        elif masked[i] == close_ch:
-            depth -= 1
-            if depth == 0:
-                return i
-    return len(masked)
-
-
-def open_brace_before(masked: str, pos: int) -> int:
-    """The index of the innermost '{' enclosing pos, or -1."""
-    depth = 0
-    for i in range(pos - 1, -1, -1):
-        if masked[i] == "}":
-            depth += 1
-        elif masked[i] == "{":
-            if depth == 0:
-                return i
-            depth -= 1
-    return -1
-
-
 def allowed_spans(masked: str):
-    spans = []
-    for m in WRITE_RE.finditer(masked):
-        spans.append((m.end() - 1, close_of(masked, m.end() - 1, "(", ")")))
-    for m in EXPECT_RE.finditer(masked):
-        brace = open_brace_before(masked, m.start())
-        if brace >= 0:
-            spans.append((brace, close_of(masked, brace, "{", "}")))
-    return spans
+    pairs = blocks_of(masked)
+    spans = [(m.end() - 1, matching(masked, m.end() - 1) - 1) for m in WRITE_RE.finditer(masked)]
+    return spans + [block for m in EXPECT_RE.finditer(masked) if (block := block_around(pairs, m.start()))]
 
 
-def check_file(path: Path, rel: str):
-    text = path.read_text(encoding="utf-8", errors="replace")
+def check_file(rel: str, text: str):
     masked = strip_code(text)
     lines = text.split("\n")
     spans = allowed_spans(masked)
-    problems = []
     for pattern, what in MUTATORS:
         for m in pattern.finditer(masked):
-            if any(a <= m.start() <= b for a, b in spans):
-                continue
             line_no = masked.count("\n", 0, m.start()) + 1
-            if MARKER in lines[line_no - 1]:
-                continue
-            problems.append(f"{rel}:{line_no}: {what} outside GameThread::Write: {lines[line_no - 1].strip()}")
-    return problems
+            if not any(a <= m.start() <= b for a, b in spans) and MARKER not in lines[line_no - 1]:
+                yield f"{rel}:{line_no}: {what} outside GameThread::Write: {lines[line_no - 1].strip()}"
 
 
 def main() -> int:
-    problems = []
-    for path in sorted(SRC_DIR.rglob("*")):
-        if path.suffix not in {".cpp", ".h", ".hpp", ".inl"}:
-            continue
-        rel = path.relative_to(ROOT).as_posix()
-        if rel in SKIPPED:
-            continue
-        problems.extend(check_file(path, rel))
+    problems = [problem for rel, text in sources(ROOT, "src") if rel not in SKIPPED for problem in check_file(rel, text)]
     if problems:
         print("Engine state written outside GameThread::Write (see src/Utils/GameThread.h):")
         for p in problems:
