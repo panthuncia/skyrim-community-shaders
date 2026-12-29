@@ -7,7 +7,6 @@
 #include "RenderGraph/Async/Retirement.h"
 #include "RenderGraph/BuildManager.h"
 #include "RenderGraph/Fatal.h"
-#include "RenderGraph/Frame/BoundaryCheck.h"
 #include "RenderGraph/Frame/DeclareLane.h"
 #include "RenderGraph/Frame/EpochRecordings.h"
 #include "RenderGraph/Frame/FrameDriver.h"
@@ -75,7 +74,6 @@ namespace RenderGraph::Frame::Revision
 			std::weak_ptr<const void> alive;
 			GraphResources::Resource* twin = nullptr;
 			Extent extent{};
-			std::uint64_t frame = 0;  // when the twin last stopped having the extent asked for
 			std::uint64_t renew = 0;  // nonzero: a new version even at the twin's extent
 		};
 
@@ -160,8 +158,7 @@ namespace RenderGraph::Frame::Revision
 			std::uint64_t pipelineGeneration = 0;
 			// The stage builds its clients' registrations need.
 			std::vector<FrameAnchors::StageBuildNeed> needs;
-			std::uint64_t firstInput = 0;
-			std::uint64_t planned = 0;  // the frame that started it
+			std::uint64_t started = 0;  // the frame
 			std::shared_ptr<org::runtime::IUploadService> uploads;
 			org::GraphHost* host = nullptr;
 			// For a size change where the driver needs the new versions in the old ones' descriptor slots (OpenRenderGraph/DriverWorkarounds.h).
@@ -192,7 +189,7 @@ namespace RenderGraph::Frame::Revision
 			// buildsAttached: every staged build attached, as one set with the layout.
 			std::shared_ptr<const org::FramePlacementVersion> layout;
 			bool buildsAttached = false;
-			// The step Advance stopped at last, and whether a long wait was logged.
+			// What Advance waited for last, and whether a long wait was logged.
 			std::string blocked;
 			bool stuckLogged = false;
 		};
@@ -216,7 +213,7 @@ namespace RenderGraph::Frame::Revision
 		{
 			std::uint64_t prepared = 0, adopted = 0, superseded = 0, askedAgain = 0, builds = 0, buffers = 0, variableRevisions = 0;
 			std::uint32_t maxMembers = 0, maxRecordings = 0, maxBuilds = 0;
-			ValueCounts inputFrames;
+			ValueCounts frames;  // from a revision's start to its adoption
 			// fragmentsDropped is indexed by FragmentDrop.
 			std::uint64_t fragmentsAlone = 0, fragmentsWithRevision = 0;
 			std::array<std::uint64_t, 4> fragmentsDropped{};
@@ -255,11 +252,9 @@ namespace RenderGraph::Frame::Revision
 			// From any thread.
 			std::mutex bufferMutex;
 			std::map<const void*, BufferRequest> bufferRequests;
-			std::uint64_t bufferFirstInput = 0;
 			// From any thread.
 			std::mutex textureMutex;
 			std::map<const void*, TextureRequest> textureRequests;
-			std::uint64_t textureFirstInput = 0;
 			// Registered before the first frame and read without a lock after. May be null.
 			std::unique_ptr<SourceState> source;
 			// Render thread from here.
@@ -272,7 +267,6 @@ namespace RenderGraph::Frame::Revision
 			// The newest snapshot taken at Begin, and the one the last started revision carries.
 			std::shared_ptr<const org::services::VariableSnapshot> variables;
 			std::shared_ptr<const org::services::VariableSnapshot> startedVariables;
-			std::uint64_t variablesFirstChange = 0;  // the frame of the first change no revision carries yet
 			std::shared_ptr<PreparedRevision> preparing;
 			std::shared_ptr<PreparedRevision> adopted;
 			// A superseded revision's, for the next one.
@@ -328,8 +322,7 @@ namespace RenderGraph::Frame::Revision
 		std::vector<const org::IVersionedResource*> ChangedSlots(const PreparedRevision& a_revision, std::vector<std::shared_ptr<org::VersionedBuffer>>& a_held);
 		void NoteNewInput(Coordinator& a_coordinator);
 		void OnExtent(GraphResources::Resource& a_twin, const Extent& a_extent, bool a_renew);
-		void OnBufferElements(Coordinator& a_coordinator, GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero,
-			std::uint64_t a_frame);
+		void OnBufferElements(Coordinator& a_coordinator, GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero);
 		void StartPreparation(Coordinator& a_coordinator, std::uint64_t a_frame);
 
 		// RevisionMemory.cpp

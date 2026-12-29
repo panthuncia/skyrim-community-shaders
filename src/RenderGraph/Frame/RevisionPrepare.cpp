@@ -222,25 +222,21 @@ namespace RenderGraph::Frame::Revision
 			// Another shape class is a declaration error.
 			if (const auto why = a_twin.WhyNotPreparable(a_extent))
 				RenderGraph::Fatal("frame revision", fmt::format("{} has no version at {}: {}", a_twin.Name(), ExtentText(a_extent), *why));
-			const auto frame = FrameClock::BeginFrame();
 			auto& input = coordinator.extents[&a_twin];
 			const bool standing = input.twin == &a_twin && !input.alive.expired();
 			// A renew that no revision served yet stands through a later extent.
 			const std::uint64_t renew = a_renew ? ++coordinator.renewSerial : (standing ? input.renew : 0);
-			input = { a_twin.Alive(), &a_twin, a_extent, standing ? input.frame : frame, renew };
+			input = { a_twin.Alive(), &a_twin, a_extent, renew };
 		}
 
 		/** @brief Latest wins. A buffer born Zero is uploaded as zeros, so its version is ready only once they are written. */
-		void OnBufferElements(Coordinator& a_coordinator, GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero,
-			std::uint64_t a_frame)
+		void OnBufferElements(Coordinator& a_coordinator, GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero)
 		{
 			const auto& slot = a_buffer.BufferVersions();
 			if (!slot)
 				RenderGraph::Fatal("frame revision", fmt::format("{} has a new element count but no versions", a_buffer.Name()));
 			auto zeros = a_zero ? std::make_shared<std::vector<std::byte>>(static_cast<std::size_t>(a_elements) * a_buffer.Stride()) : nullptr;
 			const std::lock_guard lock(a_coordinator.bufferMutex);
-			if (a_coordinator.bufferRequests.empty())
-				a_coordinator.bufferFirstInput = a_frame;
 			a_coordinator.bufferRequests[slot->Key()] = { slot, a_elements, std::move(zeros), nullptr, a_buffer.Alive(), &a_buffer };
 		}
 
@@ -281,7 +277,6 @@ namespace RenderGraph::Frame::Revision
 			// Most frames start nothing and keep the empty job for the next one.
 			static std::shared_ptr<PreparedRevision> s_spare;
 			auto job = s_spare ? std::move(s_spare) : std::make_shared<PreparedRevision>();
-			job->firstInput = UINT64_MAX;
 			job->keepsSlots = host && KeepsSlots(*host, a_coordinator.variables.get());
 			if (host && a_coordinator.variables) {
 				job->needs = std::exchange(a_coordinator.carriedNeeds, {});
@@ -290,8 +285,8 @@ namespace RenderGraph::Frame::Revision
 					[](GraphResources::Resource& a_twin, const std::array<unsigned int, 3>& a_extent, bool a_renew) {
 						OnExtent(a_twin, Extent{ a_extent[0], a_extent[1], a_extent[2] }, a_renew);
 					},
-					[&a_coordinator, a_frame](GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero) {
-						OnBufferElements(a_coordinator, a_buffer, a_elements, a_zero, a_frame);
+					[&a_coordinator](GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero) {
+						OnBufferElements(a_coordinator, a_buffer, a_elements, a_zero);
 					});
 				for (auto& need : needs)
 					job->needs.push_back(std::move(need));
@@ -318,25 +313,20 @@ namespace RenderGraph::Frame::Revision
 						RenderGraph::Fatal("frame revision", fmt::format("{} has no version at {}: {}", twin->Name(), ExtentText(input.extent),
 																 twin->WhyNotPreparable(input.extent).value_or("the plan could not be made")));
 					AddPlan(*job, std::move(plan), *twin, input.extent, input.renew);
-					job->firstInput = (std::min)(job->firstInput, input.frame);
 					++it;
 				}
 				a_coordinator.plannedSerial = a_coordinator.extentSerial;
 			}
 			if (host) {
-				const auto take = [&job](std::mutex& a_mutex, auto& a_waiting, auto& a_taken, const std::uint64_t& a_firstInput) {
+				const auto take = [](std::mutex& a_mutex, auto& a_waiting, auto& a_taken) {
 					const std::lock_guard lock(a_mutex);
 					for (auto& [key, input] : std::exchange(a_waiting, {}))
 						a_taken.push_back(std::move(input));
-					if (!a_taken.empty())
-						job->firstInput = (std::min)(job->firstInput, a_firstInput);
 				};
-				take(a_coordinator.bufferMutex, a_coordinator.bufferRequests, job->bufferRequests, a_coordinator.bufferFirstInput);
-				take(a_coordinator.textureMutex, a_coordinator.textureRequests, job->textureRequests, a_coordinator.textureFirstInput);
+				take(a_coordinator.bufferMutex, a_coordinator.bufferRequests, job->bufferRequests);
+				take(a_coordinator.textureMutex, a_coordinator.textureRequests, job->textureRequests);
 			}
 			const bool variablesChanged = a_coordinator.variables && a_coordinator.variables != a_coordinator.startedVariables;
-			if (variablesChanged)
-				job->firstInput = (std::min)(job->firstInput, a_coordinator.variablesFirstChange);
 			// A new frame placement is never urgent.
 			if (host && !variablesChanged && job->needs.empty() && job->plans.empty() && job->bufferRequests.empty() && job->textureRequests.empty())
 				if (auto layout = LayoutToAdopt(*host)) {
@@ -350,8 +340,6 @@ namespace RenderGraph::Frame::Revision
 				s_spare = std::move(job);
 				return;
 			}
-			if (job->firstInput == UINT64_MAX)
-				job->firstInput = a_frame;
 			if (variablesChanged)
 				job->changedVariables = Vars::Lane::ChangedNames(*a_coordinator.variables, a_coordinator.startedVariables.get());
 			job->serial = ++a_coordinator.serials;
@@ -359,7 +347,7 @@ namespace RenderGraph::Frame::Revision
 				ProduceInputs(a_coordinator, *job, *a_coordinator.variables, a_coordinator.startedVariables.get());
 			job->variables = a_coordinator.variables;
 			a_coordinator.startedVariables = a_coordinator.variables;
-			job->planned = a_frame;
+			job->started = a_frame;
 			job->host = host;
 			a_coordinator.preparing = job;
 			if (!versions) {
@@ -388,10 +376,7 @@ namespace RenderGraph::Frame::Revision
 		if (!a_buffer)
 			RenderGraph::Fatal("frame revision", "a buffer was published without its slot");
 		auto& coordinator = GetCoordinator();
-		const auto frame = FrameClock::BeginFrame();
 		const std::lock_guard lock(coordinator.bufferMutex);
-		if (coordinator.bufferRequests.empty())
-			coordinator.bufferFirstInput = frame;
 		coordinator.bufferRequests[a_buffer->Key()] = { a_buffer, a_elements, std::make_shared<std::vector<std::byte>>(std::move(a_bytes)), std::move(a_payload) };
 	}
 
@@ -401,10 +386,7 @@ namespace RenderGraph::Frame::Revision
 		if (!a_texture || !a_image)
 			RenderGraph::Fatal("frame revision", "a texture was published without its slot or its image");
 		auto& coordinator = GetCoordinator();
-		const auto frame = FrameClock::BeginFrame();
 		const std::lock_guard lock(coordinator.textureMutex);
-		if (coordinator.textureRequests.empty())
-			coordinator.textureFirstInput = frame;
 		coordinator.textureRequests[a_texture->Key()] = { a_texture, std::move(a_image), std::move(a_owner) };
 	}
 }

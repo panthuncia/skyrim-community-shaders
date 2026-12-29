@@ -70,15 +70,14 @@ namespace RenderGraph::Frame::Revision
 		const auto values = Vars::Lane::Take();
 		if (!values)
 			return;
-		const auto frame = FrameClock::BeginFrame();
 		Declarations::JoinProgramsAtSetup(*values);
 		const auto needs = Declarations::Evaluate(
 			*values,
 			[](GraphResources::Resource& a_twin, const std::array<unsigned int, 3>& a_extent, bool a_renew) {
 				OnExtent(a_twin, Extent{ a_extent[0], a_extent[1], a_extent[2] }, a_renew);
 			},
-			[&coordinator, frame](GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero) {
-				OnBufferElements(coordinator, a_buffer, a_elements, a_zero, frame);
+			[&coordinator](GraphResources::StructuredBuffer& a_buffer, std::uint32_t a_elements, bool a_zero) {
+				OnBufferElements(coordinator, a_buffer, a_elements, a_zero);
 			});
 		const auto adopted = Declarations::AdoptAtSetup();
 		logger::info("[ORG] frame revision: the declarations are evaluated at {}: {} client changes go into the setup build, {} clients adopted",
@@ -104,11 +103,8 @@ namespace RenderGraph::Frame::Revision
 		auto previous = std::exchange(coordinator.variables, Vars::Lane::Take());  // the same snapshot while no variable changed
 		if (coordinator.variables)
 			coordinator.markTakenVariables.store(coordinator.variables->Serial(), std::memory_order_release);
-		if (coordinator.variables != previous) {
-			if (previous == coordinator.startedVariables)
-				coordinator.variablesFirstChange = frame;  // no revision carries this change yet
-			NoteNewInput(coordinator);                     // drops asked again before it are not starvation
-		}
+		if (coordinator.variables != previous)
+			NoteNewInput(coordinator);  // drops asked again before it are not starvation
 		// A fragment recorded against the revision in preparation is held for its adoption. A source that skips this Begin keeps its fragment.
 		std::optional<Fragment> taken;
 		bool skipped = !coordinator.source;
@@ -162,11 +158,11 @@ namespace RenderGraph::Frame::Revision
 		const auto& s = coordinator.session;
 		logger::info(
 			"[ORG] frame revision: prepared {}, adopted {}, superseded {}, members per revision (max {}), recordings per revision (max {}), builds "
-			"per revision (max {}, {} in all), buffers {}, frames from first input to adoption (p50/p95/max) {}; recordings asked again {}; session: "
-			"prepared {}, adopted {}, superseded {}, members (max {}), recordings (max {}), builds (max {}, {} in all), buffers {}, input to "
+			"per revision (max {}, {} in all), buffers {}, frames from start to adoption (p50/p95/max) {}; recordings asked again {}; session: "
+			"prepared {}, adopted {}, superseded {}, members (max {}), recordings (max {}), builds (max {}, {} in all), buffers {}, start to "
 			"adoption {}, asked again {}; with variable changes {} (session {})",
-			w.prepared, w.adopted, w.superseded, w.maxMembers, w.maxRecordings, w.maxBuilds, w.builds, w.buffers, Percentiles(w.inputFrames), w.askedAgain,
-			s.prepared, s.adopted, s.superseded, s.maxMembers, s.maxRecordings, s.maxBuilds, s.builds, s.buffers, Percentiles(s.inputFrames),
+			w.prepared, w.adopted, w.superseded, w.maxMembers, w.maxRecordings, w.maxBuilds, w.builds, w.buffers, Percentiles(w.frames), w.askedAgain,
+			s.prepared, s.adopted, s.superseded, s.maxMembers, s.maxRecordings, s.maxBuilds, s.builds, s.buffers, Percentiles(s.frames),
 			s.askedAgain, w.variableRevisions, s.variableRevisions);
 		logger::info(
 			"[ORG] frame revision fragments: adopted alone {}, with a revision {}; dropped as stale {}, on a replaced build {}, refused {}, "

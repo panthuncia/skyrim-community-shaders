@@ -197,7 +197,6 @@ namespace RenderGraph::Frame::Revision
 					return false;
 				add(staged);
 			}
-			const Boundary::Caller caller("revision");
 			a_why = RequireBuilds("a frame placement's staged builds").AttachStaged(epochs);
 			a_revision.buildsAttached = a_why.empty();
 			return a_revision.buildsAttached;
@@ -215,7 +214,6 @@ namespace RenderGraph::Frame::Revision
 			}
 			if (staged.empty())
 				return true;
-			const Boundary::Caller caller("fragment source");
 			// The source stops the game then. Nothing of the revision was adopted yet.
 			if (const auto refused = RequireBuilds("a fragment's staged builds").AttachStaged(staged); !refused.empty()) {
 				DropFragment(a_coordinator, std::move(a_fragment), FragmentDrop::Refused, refused, staged);
@@ -227,7 +225,6 @@ namespace RenderGraph::Frame::Revision
 		/** @brief Its builds are attached. Inside the adoption point. */
 		void InstallFragment(const Coordinator& a_coordinator, const Fragment& a_fragment)
 		{
-			const Boundary::Caller caller("fragment source");
 			a_coordinator.source->source.adopt(a_fragment.value);
 		}
 
