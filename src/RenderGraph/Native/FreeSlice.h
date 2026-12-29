@@ -50,6 +50,4 @@ namespace RenderGraph::Engine::Native::FreeSlice
 
 	/** @brief The next window drains the queue. Any thread. */
 	void RequestDrain();
-	/** @brief The driver budget, of which Drain's size limit is a share. Any thread. */
-	void NoteBudget(std::uint64_t a_bytes);
 }
