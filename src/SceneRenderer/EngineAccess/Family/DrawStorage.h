@@ -1,8 +1,7 @@
 #pragma once
 
-// What an engine draw family's draws read when they are recorded: their constants and their draw counts.
-// The draws of a run are known when it is committed, and the passes record after that. So the commit takes storage that
-// holds the whole run, and a family has no draw limit.
+// What an engine draw family's draws read when they are recorded: their constants and their draw counts. The passes record after the
+// run's commit, which knows its draws, so the commit takes storage for the whole run and a family has no draw limit.
 
 #include "RenderGraph/FrameStaging.h"
 #include "RenderGraph/RunGate.h"
@@ -29,12 +28,12 @@ namespace SceneRenderer::Family
 		std::shared_ptr<::RenderGraph::RunGate> gate;  // an entry per draw, opened by the commit of the run that draws it
 	};
 
-	/** @brief Storage for at least a_draws draws with a_bytes bytes of constants. a_client names it, and the log line when a_previous was too small. */
+	/** @brief For at least a_draws draws. a_client names it, and the log line when a_previous was too small. */
 	std::shared_ptr<const DrawStorage> MakeDrawStorage(std::string_view a_client, std::size_t a_draws, std::size_t a_bytes, const DrawStorage* a_previous);
 
 	/**
-	 * @brief The runs a client's commits stored, each with the storage its draws are in. Commits run on the render thread. Find and Skips
-	 * are for the pass that records the run, on any thread.
+	 * @brief The runs a client's commits stored. Commits run on the render thread. Find and Skips are for the pass that records the run, on
+	 * any thread.
 	 */
 	template <class Run>
 	class RunDraws
@@ -82,7 +81,6 @@ namespace SceneRenderer::Family
 			}
 		}
 
-		/** @brief What was committed for a_at, or null. */
 		std::shared_ptr<const Entry> Find(const org::RunRef& a_at) const { return entries.Find(a_at); }
 
 		/** @brief Whether a_at's commit opened no draw. */

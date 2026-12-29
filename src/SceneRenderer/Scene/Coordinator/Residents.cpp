@@ -34,11 +34,8 @@ namespace SceneRenderer::Scene
 	{
 		if (!ResidencyTrace())
 			return;
-		if (traceDrops.size() <= a_slot)
-			traceDrops.resize(std::size_t(a_slot) + 1);
-		auto& drop = traceDrops[a_slot];
 		const auto* geometry = a_slot < tables.objectGeometry.size() ? tables.objectGeometry[a_slot] : nullptr;
-		drop = { TraceName(mirror, geometry), a_why, geometry, a_slot, sceneFrame, true };
+		GrownTo(traceDrops, a_slot) = { TraceName(mirror, geometry), a_why, geometry, a_slot, sceneFrame, true };
 	}
 
 	void Coordinator::HoldHiddenPipeline(const RE::BSGeometry* a_geometry, std::uint32_t a_slot)
@@ -51,9 +48,7 @@ namespace SceneRenderer::Scene
 		ReleaseHiddenHold(a_geometry);
 		auto& hold = hiddenHolds[a_geometry];
 		hold.Move(tables.pipelineSlots, SlotReference::To(tables.pipelineSlots, pipeline));
-		if (hiddenHoldCount.size() <= pipeline)
-			hiddenHoldCount.resize(std::size_t(pipeline) + 1, 0);
-		++hiddenHoldCount[pipeline];
+		++GrownTo(hiddenHoldCount, pipeline);
 		hiddenHoldTouched.push_back(pipeline);
 	}
 
@@ -170,11 +165,8 @@ namespace SceneRenderer::Scene
 		};
 		auto uncountIn = [&](SlotMembers& a_pipelines, ResidentCounted& a_was, std::uint32_t a_slot) {
 			if (a_was.pipeline != ResidentCounted::kNone) {
-				if (ResidencyTrace()) {
-					if (traceLastUncounted.size() <= a_was.pipeline)
-						traceLastUncounted.resize(std::size_t(a_was.pipeline) + 1, ~0u);
-					traceLastUncounted[a_was.pipeline] = a_slot;
-				}
+				if (ResidencyTrace())
+					GrownTo(traceLastUncounted, a_was.pipeline, ~0u) = a_slot;
 				a_pipelines.Remove(a_was.pipeline, a_slot);
 				pipelinesTouched.push_back(a_was.pipeline);
 			}
@@ -189,9 +181,7 @@ namespace SceneRenderer::Scene
 				return;
 			a_pipelines.Add(a_keys.pipeline, a_slot);
 			pipelinesTouched.push_back(a_keys.pipeline);
-			if (materialMembers.size() <= a_keys.material)
-				materialMembers.resize(std::size_t(a_keys.material) + 1, 0);
-			++materialMembers[a_keys.material];
+			++GrownTo(materialMembers, a_keys.material);
 			materialsTouched.push_back(a_keys.material);
 			a_counted = a_keys;
 		};
@@ -261,8 +251,7 @@ namespace SceneRenderer::Scene
 			residentMaintenanceDirty = false;
 		} else {
 			// Take all old keys out first, since a fade root can be freed and listed again for another node within the frame.
-			std::sort(residentsTouched.begin(), residentsTouched.end());
-			residentsTouched.erase(std::unique(residentsTouched.begin(), residentsTouched.end()), residentsTouched.end());
+			SortUnique(residentsTouched);
 			for (const std::uint32_t slot : residentsTouched)
 				if (slot < counted.size()) {
 					settleCompanion(slot, counted[slot]);

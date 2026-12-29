@@ -138,7 +138,7 @@ namespace SceneRenderer::Scene
 		// a unit with nothing under it moving.
 		for (; movedKeysQueued < movedKeys.size(); ++movedKeysQueued) {
 			const auto it = referenceRoot.find(movedKeys[movedKeysQueued]);
-			if (it == referenceRoot.end() || movingRoots.contains(it->second) || !rootDependents.contains(it->second))
+			if (it == referenceRoot.end() || movingRoots.contains(it->second) || !rootDependents.Find(it->second))
 				continue;
 			if (stillRoots.insert(it->second).second) {
 				++placementStats.stillRoots;
@@ -189,7 +189,7 @@ namespace SceneRenderer::Scene
 	{
 		if (!movingRoots.contains(a_root) && !stillRoots.contains(a_root))
 			return false;
-		if (rootDependents.contains(a_root) && rootOwners.contains(a_root))
+		if (rootDependents.Find(a_root) && rootOwners.contains(a_root))
 			return true;
 		stillRoots.erase(a_root);
 		return false;
@@ -315,7 +315,7 @@ namespace SceneRenderer::Scene
 			++d.rootsListed;
 			auto& entry = rootEntry(root);
 			auto& dependents = plannedRoots[root];
-			for (auto* geometry : rootDependents.find(root)->second)
+			for (auto* geometry : *rootDependents.Find(root))
 				if (const auto key = PlannedDependentNow(root, geometry)) {
 					entry.dependents.push_back(dependentItem(*key));
 					dependents.insert_or_assign(geometry, *key);

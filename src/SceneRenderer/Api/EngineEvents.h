@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include "SceneRenderer/Api/RegistrationId.h"
+
 namespace SceneRenderer::Api
 {
 	class OwnedRootsChange;
@@ -55,12 +57,7 @@ namespace SceneRenderer::Api
 		Pass,
 	};
 
-	struct EngineChannelId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-		bool operator==(const EngineChannelId&) const = default;
-	};
+	using EngineChannelId = RegistrationId<struct EngineChannelTag>;
 
 	/**
 	 * @brief A feature's own key queue, fed by its hooks and drained by every scene pass into the components' keys hooks.
@@ -100,12 +97,7 @@ namespace SceneRenderer::Api
 	};
 
 	/** @brief A feature's own engine writer whose hook pushes move events, counted under its name in the report. */
-	struct MoveWriterId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-		bool operator==(const MoveWriterId&) const = default;
-	};
+	using MoveWriterId = RegistrationId<struct MoveWriterTag>;
 
 	/** @brief Who receives a move event. Placements is for keys only FrameValues knows, such as a BSOrderedNode. */
 	enum class MoveReach : std::uint8_t

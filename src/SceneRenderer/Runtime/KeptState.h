@@ -17,4 +17,13 @@ namespace SceneRenderer
 	using org::async::LogCursor;
 	using org::async::MarkedList;
 	using org::async::SharedEventLog;
+
+	/** @brief a_values' entry a_at, after growing the vector to hold it. New entries are a_new, or default ones. */
+	template <class T, class... New>
+	T& GrownTo(std::vector<T>& a_values, std::size_t a_at, const New&... a_new)
+	{
+		if (a_values.size() <= a_at)
+			a_values.resize(a_at + 1, a_new...);
+		return a_values[a_at];
+	}
 }

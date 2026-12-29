@@ -35,12 +35,7 @@ namespace SceneRenderer::Api
 	};
 
 	/** @brief A schedule trigger's row in FrameSchedule::triggers. */
-	struct TriggerId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-		bool operator==(const TriggerId&) const = default;
-	};
+	using TriggerId = RegistrationId<struct TriggerTag>;
 
 	/** @brief An epoch and its pass keys in order. Its index in FrameSchedule::epochs is its index in the scene revisions. */
 	struct EpochDef

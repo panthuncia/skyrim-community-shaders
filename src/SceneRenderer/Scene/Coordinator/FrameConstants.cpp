@@ -150,8 +150,7 @@ namespace SceneRenderer::Scene
 		materialRewritesPending.clear();
 		if (materials.empty())
 			return;
-		std::sort(materials.begin(), materials.end());
-		materials.erase(std::unique(materials.begin(), materials.end()), materials.end());
+		SortUnique(materials);
 		r.captured += captured;
 		stats.materialWrites = static_cast<std::uint32_t>(captured);
 		auto& items = materialRewriteItems;
@@ -483,8 +482,7 @@ namespace SceneRenderer::Scene
 					NameShading(o, IsResidentSlot(o));
 					++shadingStats.resampled;
 				}
-		std::sort(lodFadeChanged.begin(), lodFadeChanged.end());
-		lodFadeChanged.erase(std::unique(lodFadeChanged.begin(), lodFadeChanged.end()), lodFadeChanged.end());
+		SortUnique(lodFadeChanged);
 		shadingStats.lodFadeEvents += lodFadeChanged.size();
 		NameShadingKeys(lodFadeChanged, a_slots);
 	}

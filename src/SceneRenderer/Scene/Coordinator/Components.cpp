@@ -77,19 +77,13 @@ namespace SceneRenderer::Api
 
 	void CoordinatorComponentContext::RequestSeed(FadeSeedItem&& a_seed) const
 	{
-		auto& requests = coordinator.componentSeedRequests;
-		if (requests.size() <= component)
-			requests.resize(std::size_t(component) + 1);
-		requests[component].push_back(std::move(a_seed));
+		GrownTo(coordinator.componentSeedRequests, component).push_back(std::move(a_seed));
 	}
 
 	void CoordinatorComponentContext::PublishDelta(std::shared_ptr<const void> a_delta) const
 	{
 		// DeltasPending counts them, so the next pass publishes.
-		auto& requests = coordinator.componentDeltaRequests;
-		if (requests.size() <= component)
-			requests.resize(std::size_t(component) + 1);
-		requests[component].push_back(std::move(a_delta));
+		GrownTo(coordinator.componentDeltaRequests, component).push_back(std::move(a_delta));
 	}
 
 	bool CoordinatorComponentContext::Counted(std::uint32_t a_slot) const
@@ -242,10 +236,7 @@ namespace SceneRenderer::Api
 
 	void CoordinatorComponentContext::SetCommitLive(bool a_live) const
 	{
-		auto& live = coordinator.componentCommitLive;
-		if (live.size() <= component)
-			live.resize(std::size_t(component) + 1, 0);
-		live[component] = a_live ? 1 : 0;
+		GrownTo(coordinator.componentCommitLive, component) = a_live ? 1 : 0;
 	}
 
 	TrackedState CoordinatorComponentContext::TrackedStateOf(const void* a_entry) const

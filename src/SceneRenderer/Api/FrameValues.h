@@ -10,6 +10,8 @@
 #include <memory>
 #include <string_view>
 
+#include "SceneRenderer/Api/RegistrationId.h"
+
 namespace SceneRenderer::Api
 {
 	class FrameRowSetFrameStart;
@@ -17,11 +19,7 @@ namespace SceneRenderer::Api
 	class FrameRowSetProducer;
 	class FrameRowSetRequirements;
 
-	struct FrameRowSetId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-	};
+	using FrameRowSetId = RegistrationId<struct FrameRowSetTag>;
 
 	struct FrameValueInput
 	{

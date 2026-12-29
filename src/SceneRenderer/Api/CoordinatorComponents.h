@@ -25,11 +25,7 @@ namespace SceneRenderer::Api
 	class WalkScheduling;
 	class EntryWrite;
 
-	struct CoordinatorComponentId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-	};
+	using CoordinatorComponentId = RegistrationId<struct CoordinatorComponentTag>;
 
 	/** @brief A component's mark on a scene root, for the entries under it. Erased when the root detaches. */
 	struct Mark

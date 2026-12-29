@@ -107,9 +107,7 @@ namespace SceneRenderer
 			for (const auto c : Extensions::PublishedEntryClasses()) {
 				auto& members = classMembers[static_cast<std::size_t>(c)];
 				const std::uint64_t group = c == a_class ? a_group : 0;
-				if (members.owners.size() <= a_slot)
-					members.owners.resize(std::size_t(a_slot) + 1);
-				members.owners[a_slot] = { group, a_identity };
+				GrownTo(members.owners, a_slot) = { group, a_identity };
 				members.changes.push_back({ a_slot, group, a_identity, false });
 			}
 		}
@@ -124,10 +122,7 @@ namespace SceneRenderer
 		}
 		bool ClassMemberChangesPending() const
 		{
-			for (const auto& members : classMembers)
-				if (!members.changes.empty())
-					return true;
-			return false;
+			return std::ranges::any_of(classMembers, [](const ClassMembers& a_members) { return !a_members.changes.empty(); });
 		}
 		// kRangeChain and kRangeLod bits, 0 for the whole mesh.
 		std::vector<std::uint16_t> drawnRanges;  // parallel to objects
@@ -218,15 +213,14 @@ namespace SceneRenderer
 		void NoteExtrasBlock(std::uint32_t a_offset) { extrasBlockLog.Push(a_offset); }
 		std::uint32_t AllocateExtras()
 		{
-			if (!extraFree.empty()) {
-				const std::uint32_t offset = extraFree.back();
+			auto offset = static_cast<std::uint32_t>(extraRows.size() / 4);
+			if (extraFree.empty()) {
+				extraRows.resize(extraRows.size() + std::size_t(kExtraRows) * 4, 0.0f);
+			} else {
+				offset = extraFree.back();
 				extraFree.pop_back();
 				std::fill_n(extraRows.begin() + std::ptrdiff_t(offset) * 4, std::size_t(kExtraRows) * 4, 0.0f);
-				NoteExtrasBlock(offset);
-				return offset;
 			}
-			const auto offset = static_cast<std::uint32_t>(extraRows.size() / 4);
-			extraRows.resize(extraRows.size() + std::size_t(kExtraRows) * 4, 0.0f);
 			NoteExtrasBlock(offset);
 			return offset;
 		}
@@ -238,6 +232,9 @@ namespace SceneRenderer
 				extraOffset[a_slot] = kNoExtraRows;
 			}
 		}
+		/** @brief Writes a walked slot's record. A kept member's flags outside kSceneKeptFlags, its material and its pipeline are the accumulate patch's. */
+		void WriteObject(std::uint32_t a_slot, ObjectRecord a_object, bool a_kept);
+
 		// The caster's Utility technique, or why the engine would not draw it into a shadow map. The scene phase decides it, because the shadow
 		// views are drawn before the accumulate phase.
 		std::vector<std::uint32_t> shadowTechnique;  // parallel to objects

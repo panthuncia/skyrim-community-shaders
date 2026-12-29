@@ -398,11 +398,7 @@ namespace SceneRenderer::Api
 		explicit operator bool() const { return index != ~0u; }
 	};
 
-	struct GeometryExtraId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-	};
+	using GeometryExtraId = RegistrationId<struct GeometryExtraTag>;
 
 	/**
 	 * @brief A per-reference engine fact a join rule reads, captured with the node's record in a copy group member: a bit (sample) or a

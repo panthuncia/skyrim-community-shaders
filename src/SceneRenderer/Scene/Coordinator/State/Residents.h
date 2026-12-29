@@ -27,12 +27,9 @@ namespace SceneRenderer::Scene
 			std::vector<std::uint32_t> position;
 			void Add(std::uint32_t a_key, std::uint32_t a_slot)
 			{
-				if (lists.size() <= a_key)
-					lists.resize(std::size_t(a_key) + 1);
-				if (position.size() <= a_slot)
-					position.resize(std::size_t(a_slot) + 1, ~0u);
-				position[a_slot] = static_cast<std::uint32_t>(lists[a_key].size());
-				lists[a_key].push_back(a_slot);
+				auto& list = GrownTo(lists, a_key);
+				GrownTo(position, a_slot, ~0u) = static_cast<std::uint32_t>(list.size());
+				list.push_back(a_slot);
 			}
 			void Remove(std::uint32_t a_key, std::uint32_t a_slot)
 			{

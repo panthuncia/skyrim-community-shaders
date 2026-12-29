@@ -52,44 +52,34 @@ namespace SceneRenderer
 		// The property records hold this view too.
 		constexpr std::size_t kDiffuseTextureField = offsetof(RE::BSLightingShaderMaterialBase, diffuseTexture);
 
-		template <class Map, class At, class Key>
-		void List(Map& a_map, At& a_at, Key a_key, RE::BSGeometry* a_geometry)
+		template <class T>
+		void SortUnique(std::vector<T>& a_values)
 		{
-			auto& list = a_map[a_key];
-			assert(!a_at.contains(std::pair<const void*, const RE::BSGeometry*>{ a_key, a_geometry }));
-			a_at.insert_or_assign(std::pair<const void*, const RE::BSGeometry*>{ a_key, a_geometry }, static_cast<std::uint32_t>(list.size()));
-			list.push_back(a_geometry);
+			std::sort(a_values.begin(), a_values.end());
+			a_values.erase(std::unique(a_values.begin(), a_values.end()), a_values.end());
 		}
 
-		/** @brief Swaps the last entry in. True when others remain under the key. */
-		template <class Map, class At, class Key>
-		bool Unlist(Map& a_map, At& a_at, Key a_key, RE::BSGeometry* a_geometry)
+		/** @brief Runs a_function on each slot set in a_used but not in a_seen, which becomes a_used. */
+		template <class F>
+		void ForEachAddedBit(std::vector<std::uint64_t>& a_seen, const std::vector<std::uint64_t>& a_used, F&& a_function)
 		{
-			const auto at = a_at.find(std::pair<const void*, const RE::BSGeometry*>{ a_key, a_geometry });
-			const auto it = a_map.find(a_key);
-			if (it == a_map.end()) {
-				if (at != a_at.end())
-					a_at.erase(at);
-				return false;
+			a_seen.resize(a_used.size(), 0);
+			for (std::size_t word = 0; word < a_used.size(); ++word) {
+				for (std::uint64_t added = a_used[word] & ~a_seen[word]; added; added &= added - 1)
+					a_function(static_cast<std::uint32_t>(word * 64 + std::countr_zero(added)));
+				a_seen[word] = a_used[word];
 			}
-			auto& list = it->second;
-			if (at != a_at.end()) {
-				const std::uint32_t index = at->second;
-				a_at.erase(at);
-				assert(index < list.size() && list[index] == a_geometry);
-				if (index < list.size()) {
-					if (index + 1 != list.size()) {
-						list[index] = list.back();
-						a_at.insert_or_assign(std::pair<const void*, const RE::BSGeometry*>{ a_key, list[index] }, index);
-					}
-					list.pop_back();
-				}
+		}
+
+		/** @brief Drops up to two entries of a_map that a_expired names, going on from a_at, so the clean-up is spread over the calls. */
+		template <class Map, class Expired>
+		void SweepExpired(Map& a_map, std::size_t& a_at, Expired&& a_expired)
+		{
+			for (std::uint32_t i = 0; i < 2 && !a_map.empty(); ++i) {
+				a_at = (a_at + 1) % a_map.size();
+				if (const auto swept = a_map.begin() + static_cast<std::ptrdiff_t>(a_at); a_expired(swept->second))
+					a_map.erase(swept);
 			}
-			if (list.empty()) {
-				a_map.erase(it);
-				return false;
-			}
-			return true;
 		}
 
 		inline ObjectRecord FreeObjectRecord()

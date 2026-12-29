@@ -9,6 +9,42 @@
 
 namespace SceneRenderer
 {
+	namespace
+	{
+		/** @brief Runs a_column(vector, value of a free slot...) for the vectors parallel to objects, but slotGeneration, setPhases and rangeOrdinal. */
+		template <class F>
+		void ForEachObjectColumn(SceneTables& a_tables, F&& a_column)
+		{
+			a_column(a_tables.objects, FreeObjectRecord());
+			a_column(a_tables.objectGeometry);
+			a_column(a_tables.objectIdentity);
+			a_column(a_tables.objectGroup);
+			a_column(a_tables.ancestorValue);
+			a_column(a_tables.drawnRanges);
+			a_column(a_tables.draws);
+			a_column(a_tables.boneOffset);
+			a_column(a_tables.boneRows);
+			a_column(a_tables.boneGeneration);
+			a_column(a_tables.extraOffset, kNoExtraRows);
+			a_column(a_tables.shadowTechnique);
+			a_column(a_tables.shadowReject);
+			for (auto& column : a_tables.occlusionTechnique)
+				a_column(column);
+			a_column(a_tables.listedRoot);
+			a_column(a_tables.hasFadeNode);
+			a_column(a_tables.fadeDistance);
+			a_column(a_tables.featureBits);
+			a_column(a_tables.residentSlot);
+			a_column(a_tables.streamRow, kNoStreamRow);
+			a_column(a_tables.shadowDiffuse);
+			a_column(a_tables.shadowMaterial);
+			a_column(a_tables.objectSeen);
+			a_column(a_tables.sceneFlags, FreeObjectRecord().flags);
+			a_column(a_tables.layerBase, kNoObjectSlot);
+			a_column(a_tables.layerOf, kNoObjectSlot);
+		}
+	}
+
 	void SceneTables::GrowObjects(std::size_t a_count)
 	{
 		if (a_count <= objects.size())
@@ -16,38 +52,10 @@ namespace SceneRenderer
 		// A draw's object word carries the index below its local shadow lights (kObjectIndexMask).
 		if (a_count > std::size_t(kObjectIndexMask) + 1)
 			::RenderGraph::Fatal("Drawcall Limit Fix", fmt::format("{} object slots do not fit a draw's object word ({} at most)", a_count, kObjectIndexMask + 1u));
-		const std::size_t first = objects.size();
-		objects.resize(a_count, FreeObjectRecord());
-		objectGeometry.resize(a_count, nullptr);
-		objectIdentity.resize(a_count, 0);
-		objectGroup.resize(a_count, 0);
-		ancestorValue.resize(a_count, ObjectAncestorValue{});
-		drawnRanges.resize(a_count, 0);
-		draws.resize(a_count, DrawSequence{});
-		boneOffset.resize(a_count, 0);
-		boneRows.resize(a_count, 0);
+		ForEachObjectColumn(*this, [&]<class T>(std::vector<T>& a_column, const std::type_identity_t<T>& a_free = {}) { a_column.resize(a_count, a_free); });
 		// A new slot's first occupant has a generation of its own.
-		slotGeneration.resize(a_count, 0);
-		for (std::size_t slot = first; slot < a_count; ++slot)
-			slotGeneration[slot] = ++ownerSerial;
-		boneGeneration.resize(a_count, 0);
-		extraOffset.resize(a_count, kNoExtraRows);
-		shadowTechnique.resize(a_count, 0);
-		shadowReject.resize(a_count, 0);
-		for (auto& column : occlusionTechnique)
-			column.resize(a_count, 0);
-		listedRoot.resize(a_count, nullptr);
-		hasFadeNode.resize(a_count, 0);
-		fadeDistance.resize(a_count, 0.0f);
-		featureBits.resize(a_count, 0);
-		residentSlot.resize(a_count, 0);
-		streamRow.resize(a_count, kNoStreamRow);
-		shadowDiffuse.resize(a_count, nullptr);
-		shadowMaterial.resize(a_count, nullptr);
-		objectSeen.resize(a_count, 0);
-		sceneFlags.resize(a_count, FreeObjectRecord().flags);
-		layerBase.resize(a_count, kNoObjectSlot);
-		layerOf.resize(a_count, kNoObjectSlot);
+		while (slotGeneration.size() < a_count)
+			slotGeneration.push_back(++ownerSerial);
 	}
 
 	SceneTables::Columns SceneTables::ColumnsOf(std::uint32_t a_slot) const
@@ -164,35 +172,15 @@ namespace SceneRenderer
 		const auto before = ColumnsOf(a_slot);
 		FreeExtras(a_slot);
 		FreeBones(a_slot);
-		objects[a_slot] = FreeObjectRecord();
-		objectGeometry[a_slot] = nullptr;
 		// The set is applied once a frame, so a slot freed after it must leave every phase now. The shadow builds read setPhases.
 		if (a_slot < setPhases.size() && setPhases[a_slot]) {
 			setPhases[a_slot] = 0;
 			NotePublished(a_slot);
 		}
-		objectIdentity[a_slot] = 0;
-		objectGroup[a_slot] = 0;
 		// The slot's next occupant is a new owner.
 		releasedSlots.push_back({ a_slot, 0, slotGeneration[a_slot] });
 		slotGeneration[a_slot] = ++ownerSerial;
-		ancestorValue[a_slot] = ObjectAncestorValue{};
-		drawnRanges[a_slot] = 0;
-		draws[a_slot] = DrawSequence{};
-		shadowTechnique[a_slot] = 0;
-		shadowReject[a_slot] = 0;
-		for (auto& column : occlusionTechnique)
-			column[a_slot] = 0;
-		listedRoot[a_slot] = nullptr;
-		hasFadeNode[a_slot] = 0;
-		fadeDistance[a_slot] = 0.0f;
-		featureBits[a_slot] = 0;
-		residentSlot[a_slot] = 0;
 		ClearStreamRow(a_slot);
-		shadowDiffuse[a_slot] = nullptr;
-		shadowMaterial[a_slot] = nullptr;
-		objectSeen[a_slot] = 0;
-		sceneFlags[a_slot] = FreeObjectRecord().flags;
 		// Both ends are noted for the publication, since the other end has no note of its own.
 		if (const auto base = layerBase[a_slot]; base < layerOf.size() && layerOf[base] == a_slot) {
 			layerOf[base] = kNoObjectSlot;
@@ -204,9 +192,25 @@ namespace SceneRenderer
 		}
 		if (layerBase[a_slot] != kNoObjectSlot || layerOf[a_slot] != kNoObjectSlot)
 			NotePublished(a_slot);
-		layerBase[a_slot] = kNoObjectSlot;
-		layerOf[a_slot] = kNoObjectSlot;
+		ForEachObjectColumn(*this, [&]<class T>(std::vector<T>& a_column, const std::type_identity_t<T>& a_free = {}) { a_column[a_slot] = a_free; });
 		NoteWrite(a_slot, before);
+	}
+
+	void SceneTables::WriteObject(std::uint32_t a_slot, ObjectRecord a_object, bool a_kept)
+	{
+		if (a_kept) {
+			const auto& kept = objects[a_slot];
+			a_object.flags = (a_object.flags & kSceneKeptFlags) | (kept.flags & ~kSceneKeptFlags);
+			a_object.materialIndex = kept.materialIndex;
+			a_object.pipelineIndex = kept.pipelineIndex;
+		} else {
+			// The accumulate phase allocates extras rows, since it derives the descriptors that need them.
+			FreeExtras(a_slot);
+			ancestorValue[a_slot] = ObjectAncestorValue{};
+			fadeDistance[a_slot] = 0.0f;
+			featureBits[a_slot] = 0;
+		}
+		objects[a_slot] = a_object;
 	}
 
 	void SceneTables::SetStreamRow(std::uint32_t a_slot, Api::VertexStreamRow a_row)
@@ -262,6 +266,7 @@ namespace SceneRenderer
 		}
 		ClearClassMembers();
 		auto clear = [](auto& a_column, auto&&...) { a_column.clear(); };
+		ForEachObjectColumn(*this, clear);
 		GeometryColumns(clear);
 		PipelineColumns(clear);
 		MaterialColumns(clear);
@@ -271,55 +276,28 @@ namespace SceneRenderer
 		usedMaterialBits.clear();
 		usedPipelineBits.clear();
 		shadowTextureChanges.clear();
-		objects.clear();
 		setPhases.clear();
-		objectGeometry.clear();
-		objectIdentity.clear();
-		objectGroup.clear();
 		geometryLog.Invalidate();
 		++geometryShapes;
-		ancestorValue.clear();
 		families.Clear();
 		ClearFrame();
-		drawnRanges.clear();
 		techniqueKeys.clear();
 		techniqueRow.clear();
 		techniqueConstants.clear();
 		NoteConstantsWrite();
 		NotePipelinesWrite();
-		draws.clear();
 		rangeOrdinal.clear();
 		rangeCount = {};
-		boneOffset.clear();
-		boneRows.clear();
 		slotGeneration.clear();
-		boneGeneration.clear();
 		boneFree.clear();
 		boneTop = 0;
 		boneCapacity = 0;
 		extraRows.clear();
-		extraOffset.clear();
 		extraFree.clear();
-		shadowTechnique.clear();
-		shadowReject.clear();
-		for (auto& column : occlusionTechnique)
-			column.clear();
-		listedRoot.clear();
-		hasFadeNode.clear();
-		fadeDistance.clear();
-		featureBits.clear();
-		residentSlot.clear();
 		InvalidateChangeLog();
 		streamRows.clear();
 		streamRowFree.clear();
 		streamRowsReleased.clear();
-		streamRow.clear();
-		shadowDiffuse.clear();
-		shadowMaterial.clear();
-		objectSeen.clear();
-		sceneFlags.clear();
-		layerBase.clear();
-		layerOf.clear();
 		objectFree.clear();
 		liveObjects = 0;
 		retiring.clear();

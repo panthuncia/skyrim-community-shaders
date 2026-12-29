@@ -11,7 +11,7 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		/** @brief Whether the game can map a_buffer, so the graph can't read it in place. */
+		/** @brief The game can map it, so the graph can't read it in place. */
 		bool Mappable(ID3D11Buffer* a_buffer, D3D11_BUFFER_DESC& a_desc)
 		{
 			a_buffer->GetDesc(&a_desc);

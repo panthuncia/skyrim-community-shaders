@@ -14,9 +14,9 @@
 namespace SceneRenderer
 {
 	/**
-	* @brief A count for each key. Every change is pushed onto a list, newest first, and is seen by whatever is asked after it. The owner folds the list into a table
-	* once in a while (Fold), so it stays short. No locks: the table is a version that doesn't change, and it names the last change it has.
-	*/
+	 * @brief A count for each key. Every change goes onto a list, newest first, which the owner folds into a table now and then (Fold). No
+	 * locks: the table is a version that doesn't change, and it names the last change it has.
+	 */
 	template <class Points = org::async::NoPinStops>
 	class KeyCounts
 	{
@@ -25,17 +25,11 @@ namespace SceneRenderer
 		KeyCounts(const KeyCounts&) = delete;
 		KeyCounts& operator=(const KeyCounts&) = delete;
 
-		/** @brief Any thread. One more of a_key: whether it is the first. */
+		/** @brief Any thread. Whether it is the first of a_key. */
 		bool Add(const void* a_key) { return Change(a_key, 1) == 0; }
-		/**
-		* @brief Any thread. One less of a_key: whether it was the last. One that isn't there stays so. Who takes one away added it before, so no other thread takes the
-		* same one.
-		*/
+		/** @brief Any thread. Whether it was the last of a_key. Who takes one away added it before, so no other thread takes the same one. */
 		bool Remove(const void* a_key) { return Has(a_key) && Change(a_key, -1) == 1; }
-		/**
-		* @brief Any thread, for keys that are listed once or not at all: a_key is listed, or isn't. Whether that changed it. Threads that set the same key at
-		* once don't add up, as those that ask Has first and then add would.
-		*/
+		/** @brief Any thread, for keys listed once or not at all. Whether it changed. Threads that set the same key at once don't add up. */
 		bool Set(const void* a_key, bool a_listed)
 		{
 			const auto version = table.Read();

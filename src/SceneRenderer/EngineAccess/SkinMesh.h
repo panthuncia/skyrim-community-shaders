@@ -27,7 +27,7 @@ namespace SceneRenderer
 	class SkinMesh
 	{
 	public:
-		/** @brief The mesh drawn with one set of shown partitions. It lives as long as its mesh. */
+		/** @brief For one set of shown partitions. It lives as long as its mesh. */
 		struct List
 		{
 			std::vector<std::uint8_t> shown;  // a flag per partition
@@ -50,7 +50,6 @@ namespace SceneRenderer
 		std::uint32_t VertexCount() const { return vertexCount; }
 		std::size_t Partitions() const { return parts.size(); }
 
-		/** @brief The index counts each LOD level draws with the partitions a_shown shows. */
 		SkinIndices::LevelEnds EndsOf(std::span<const std::uint8_t> a_shown) const;
 		/**
 		 * @brief The list that draws the partitions a_shown shows, made at its first use. With none shown it holds some partition's, so

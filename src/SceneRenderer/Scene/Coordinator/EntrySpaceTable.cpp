@@ -40,15 +40,17 @@ namespace SceneRenderer::Scene
 			auto& s = a_s;
 			const std::uint32_t capacity = static_cast<std::uint32_t>(a_rows.nodes.size());
 			const std::uint32_t geometryCapacity = static_cast<std::uint32_t>(a_rows.geometryNodes.size());
-			const std::uint32_t span = std::max(capacity, s.Capacity());
-			s.entryNodes.resize(span, nullptr);
-			s.entryVersion.resize(span, 0);
-			s.entryGeometries.resize(span);
-			s.entryPlans.resize(span);
-			s.geometryNodes.resize(std::max(geometryCapacity, s.GeometryCapacity()), nullptr);
-			s.geometryEntry.resize(s.geometryNodes.size(), EntrySpace::kNone);
-			s.geometrySlot.resize(s.geometryNodes.size(), -1);
-			s.geometryVerdicts.resize(s.geometryNodes.size(), 0);
+			auto resize = [&s](std::uint32_t a_entries, std::uint32_t a_geometries) {
+				s.entryNodes.resize(a_entries, nullptr);
+				s.entryVersion.resize(a_entries, 0);
+				s.entryGeometries.resize(a_entries);
+				s.entryPlans.resize(a_entries);
+				s.geometryNodes.resize(a_geometries, nullptr);
+				s.geometryEntry.resize(a_geometries, EntrySpace::kNone);
+				s.geometrySlot.resize(a_geometries, -1);
+				s.geometryVerdicts.resize(a_geometries, 0);
+			};
+			resize(std::max(capacity, s.Capacity()), std::max(geometryCapacity, s.GeometryCapacity()));
 			for (const std::uint32_t e : a_moved) {
 				const auto* root = e < capacity ? a_rows.nodes[e] : nullptr;
 				const bool same = root && s.entryNodes[e] == root;
@@ -91,14 +93,7 @@ namespace SceneRenderer::Scene
 						s.geometries.insert_or_assign(a_rows.geometryNodes[g], g);
 				}
 			}
-			s.entryNodes.resize(capacity);
-			s.entryVersion.resize(capacity);
-			s.entryGeometries.resize(capacity);
-			s.entryPlans.resize(capacity);
-			s.geometryNodes.resize(geometryCapacity);
-			s.geometryEntry.resize(geometryCapacity);
-			s.geometrySlot.resize(geometryCapacity);
-			s.geometryVerdicts.resize(geometryCapacity);
+			resize(capacity, geometryCapacity);
 		}
 
 		/**

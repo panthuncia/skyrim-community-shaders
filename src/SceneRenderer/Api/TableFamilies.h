@@ -6,13 +6,11 @@
 #include <memory>
 #include <string_view>
 
+#include "SceneRenderer/Api/RegistrationId.h"
+
 namespace SceneRenderer::Api
 {
-	struct TableFamilyId
-	{
-		std::uint32_t index = ~0u;
-		explicit operator bool() const { return index != ~0u; }
-	};
+	using TableFamilyId = RegistrationId<struct TableFamilyTag>;
 
 	/**
 	 * @brief A table family. The coordinator's live tables and every publication each hold one, copied only when it changed.

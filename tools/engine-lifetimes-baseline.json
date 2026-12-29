@@ -102,7 +102,7 @@
     "src/SceneRenderer/Render/DrawFamilies/FamilyDecisions.cpp": 1,
     "src/SceneRenderer/Render/Readback/Visibility.cpp": 2,
     "src/SceneRenderer/Scene/Coordinator/ApplyEvents.cpp": 5,
-    "src/SceneRenderer/Scene/Coordinator/Classification.cpp": 14,
+    "src/SceneRenderer/Scene/Coordinator/Classification.cpp": 11,
     "src/SceneRenderer/Scene/Coordinator/Components.cpp": 3,
     "src/SceneRenderer/Scene/Coordinator/Placements.cpp": 1,
     "src/SceneRenderer/Scene/Coordinator/Walk.cpp": 2,

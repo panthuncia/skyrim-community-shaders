@@ -82,7 +82,6 @@ namespace SceneRenderer
 		bool Reaches(std::uint64_t a_log, std::uint32_t a_generation) const { return a_log == log && a_generation >= floor && a_generation <= generation; }
 	};
 
-	/** @brief ChangedEntries, from the log's runs where they reach a_from, else index by index. Returns whether the log answered. */
+	/** @brief From the log's runs where they reach a_from, else index by index. Returns whether the log answered. */
 	bool ChangedEntriesByLog(const EntrySpace* a_from, const EntrySpace& a_to, std::vector<std::uint32_t>& a_out);
-	void ChangedEntriesByScan(const EntrySpace* a_from, const EntrySpace& a_to, std::vector<std::uint32_t>& a_out);
 }

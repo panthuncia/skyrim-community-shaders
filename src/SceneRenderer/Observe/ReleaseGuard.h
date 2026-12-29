@@ -24,9 +24,8 @@ namespace SceneRenderer
 			const char* first = nullptr;
 			const char* last = nullptr;
 		};
-		/** @brief Whether the release counts are kept (CS_DCLF_RELEASE_GUARD), not only the lifetime check's freed addresses. */
+		/** @brief The release counts are kept, not only the lifetime check's freed addresses. */
 		static bool Installed() { return installed && counting; }
-		/** @brief The counters since the last Take, then resets them. */
 		static Counters Take();
 
 	private:
