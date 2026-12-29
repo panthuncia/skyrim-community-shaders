@@ -16,17 +16,34 @@ namespace SceneRenderer::Eligibility
 {
 	namespace
 	{
-		/** @brief None when the buffers are drawable. */
-		Ineligible BufferVerdict(const SceneCapture::GeometryRecord& a_geometry)
+		bool IsDismember(const SceneCapture::GeometryRecord& a_geometry)
 		{
-			const auto& g = a_geometry;
+			static const REL::Relocation<const RE::NiRTTI*> dismemberSkinInstance{ RE::BSDismemberSkinInstance::Ni_RTTI };
+			return a_geometry.skinRtti == dismemberSkinInstance.get();
+		}
+
+		/** @brief The verdict of a Lighting property. a_out, when given, gets the descriptors, or of a refusal only the technique refused. */
+		Ineligible DeriveInto(LightingDescriptors* a_out, const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf,
+			const AccumulatedPass* a_accumulated, bool a_layer)
+		{
+			LightingDescriptors descriptors;
+			const Ineligible reason = DeriveLightingDescriptors(a_property, a_leaf, a_accumulated, descriptors, a_layer);
+			if (a_out && reason == Ineligible::None)
+				*a_out = descriptors;
+			else if (a_out)
+				a_out->rejectedTechnique = descriptors.rejectedTechnique;
+			return reason;
+		}
+
+		/** @brief None when the buffers are drawable. */
+		Ineligible BufferVerdict(const SceneCapture::GeometryRecord& g)
+		{
 			if (g.skin) {
 				if (!Extensions::ObjectClassOn(Api::ObjectClass::Skinned))
 					return Ineligible::Skinned;
 				// NiSkinInstance and BSDismemberSkinInstance are the engine's only two.
 				static const REL::Relocation<const RE::NiRTTI*> niSkinInstance{ RE::NiSkinInstance::Ni_RTTI };
-				static const REL::Relocation<const RE::NiRTTI*> dismemberSkinInstance{ RE::BSDismemberSkinInstance::Ni_RTTI };
-				const bool dismember = g.skinRtti == dismemberSkinInstance.get();
+				const bool dismember = IsDismember(g);
 				if (g.skinRtti != niSkinInstance.get() && !dismember)
 					return Ineligible::SkinShape;
 				if (!g.skinPartition || !g.skinData || !SkinPalettes::Fits(g.boneCount * SkinPalettes::kRowsPerBone))
@@ -55,11 +72,10 @@ namespace SceneRenderer::Eligibility
 				if (seen.size() >= kMax || !seen.insert(g.key).second)
 					return;
 			}
-			static const REL::Relocation<const RE::NiRTTI*> dismemberSkinInstance{ RE::BSDismemberSkinInstance::Ni_RTTI };
 			logger::info("[DCLF] skin shape not drawn: '{}' under '{}': {} bones (at most {}), {} partitions, {} instance, {} shown flags{}{}",
 				a_leaf.node->name.c_str(), a_leaf.parent ? a_leaf.parent->name.c_str() : "", g.boneCount,
 				SkinPalettes::kMaxRows / SkinPalettes::kRowsPerBone, g.mesh ? g.mesh->Partitions() : 0,
-				g.skinRtti == dismemberSkinInstance.get() ? "dismember" : "other", g.shown.size(), g.mesh && g.mesh->Refusal() ? ": " : "",
+				IsDismember(g) ? "dismember" : "other", g.shown.size(), g.mesh && g.mesh->Refusal() ? ": " : "",
 				g.mesh && g.mesh->Refusal() ? g.mesh->Refusal() : "");
 		}
 	}
@@ -92,10 +108,8 @@ namespace SceneRenderer::Eligibility
 		// type is drawn as it is.
 		if (const auto& flagged = Extensions::GeometryTypeContributionOf(g.type); flagged.propertyFlags) {
 			const auto* flaggedProperty = SceneCapture::LeafView::Lighting(a_leaf.property);
-			if (flaggedProperty && ((flaggedProperty->flags & flagged.propertyFlags) || a_rootAdmitted)) {
-				if (!flagged.ported)
-					return Ineligible::Lod;
-			}
+			if (!flagged.ported && flaggedProperty && ((flaggedProperty->flags & flagged.propertyFlags) || a_rootAdmitted))
+				return Ineligible::Lod;
 		}
 		if (!IndexedGeometryType(g.type)) {
 			// A particle geometry with a material port's property is that port's to classify. It has no renderer data, its vertices come from
@@ -130,16 +144,7 @@ namespace SceneRenderer::Eligibility
 		if (property->materialAlpha < 1.0f && !Extensions::ObjectClassOn(Api::ObjectClass::Forward))
 			return Ineligible::AlphaBlend;
 
-		LightingDescriptors descriptors;
-		const Ineligible reason = DeriveLightingDescriptors(*property, a_leaf, a_accumulated, descriptors);
-		if (a_descriptors) {
-			if (reason == Ineligible::None) {
-				*a_descriptors = descriptors;
-			} else {
-				// rejectedTechnique's default 0 is a supported technique, so it must be copied on rejection too.
-				a_descriptors->rejectedTechnique = descriptors.rejectedTechnique;
-			}
-		}
+		const Ineligible reason = DeriveInto(a_descriptors, *property, a_leaf, a_accumulated, false);
 		return reason == Ineligible::None && multiIndex ? layerVerdict() : reason;
 	}
 
@@ -149,15 +154,7 @@ namespace SceneRenderer::Eligibility
 		const auto* layer = SceneCapture::LeafView::Lighting(a_leaf.layer);
 		if (!layer)
 			return Ineligible::NotLightingShader;
-		LightingDescriptors descriptors;
-		const Ineligible reason = DeriveLightingDescriptors(*layer, a_leaf, a_accumulated, descriptors, true);
-		if (a_descriptors) {
-			if (reason == Ineligible::None)
-				*a_descriptors = descriptors;
-			else
-				a_descriptors->rejectedTechnique = descriptors.rejectedTechnique;
-		}
-		return reason;
+		return DeriveInto(a_descriptors, *layer, a_leaf, a_accumulated, true);
 	}
 
 	bool Owned(const EntryVerdict& a_entry, const SceneCapture::LeafView& a_leaf)
