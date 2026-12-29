@@ -53,14 +53,7 @@ VS_OUTPUT DCLFPulledVertex(uint index, uint a_instance)
 	DCLFObjectWord = DCLFSequenceObjectWord(sequence);
 	DCLFRowStatics(DCLFSequenceRows(sequence));  // the pipeline row's ref, the material row's
 	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
-	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));  // ref, size, stride
-	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));
-	DCLFStream first, second;
-	first.address = vertexBuffer.xy;
-	first.stride = vertexBuffer.w;
-	second.address = streamBuffer.xy;
-	second.stride = streamBuffer.w;
-	const VS_INPUT input = DCLFPulledInput(index, first, second);
+	const VS_INPUT input = DCLFPulledInput(index, DCLFSequenceStream(sequence, 0), DCLFSequenceStream(sequence, 1));
 
 	DCLFVertexObjectStatics();
 #	if defined(TREE_WIND_VS)
@@ -160,11 +153,7 @@ uint FoliagePackAxis(float3 a_axis)
 VS_OUTPUT main(uint index : SV_VertexID)
 {
 	DCLFDrawVertexLayout = DCLFPushedVertexLayout();
-	DCLFStream first, second;
-	first.address = DCLFVertexBuffer.xy;
-	first.stride = DCLFVertexStride;
-	second.address = DCLFStreamBuffer.xy;
-	second.stride = DCLFStreamStride;
+	const DCLFStream first = { DCLFVertexBuffer.xy, DCLFVertexStride }, second = { DCLFStreamBuffer.xy, DCLFStreamStride };
 #	if defined(TREE_WIND_VS)
 	DCLFVertexIndex = index;
 #	endif
@@ -175,9 +164,7 @@ VS_OUTPUT main(uint index : SV_VertexID)
 VS_OUTPUT main(uint a_vertexID : SV_VertexID)
 {
 	DCLFDrawVertexLayout = LightingDraw.VertexLayout;
-	const uint indexNumber = LightingDraw.FirstIndex + a_vertexID;
-	const uint indexWord = DeviceLoad(uint, DeviceRefAdd(LightingDraw.IndexAddress, (indexNumber * 2) & ~3u));
-	const uint index = (indexNumber & 1) ? (indexWord >> 16) : (indexWord & 0xFFFF);
+	const uint index = DCLFPullIndex16(LightingDraw.IndexAddress, LightingDraw.FirstIndex + a_vertexID);
 	DCLFStream first = { LightingDraw.VertexAddress, LightingDraw.VertexStride };
 	DCLFStream second = { DeviceRef(0, 0), 0u };
 	VS_INPUT input = DCLFPulledInput(index, first, second);

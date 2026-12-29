@@ -197,8 +197,7 @@ float3 FoliageWeights(float3 a_edges)
 	const DeviceRef sequence = DCLFDrawSequence(number);
 	DCLFSetRows(DCLFSequenceRows(sequence));
 	DCLFDrawVertexLayout = DCLFPipelineVertexLayout();
-	const uint4 vertexBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 24));  // ref, size, stride
-	const uint4 streamBuffer = DeviceLoad(uint4, DeviceRefAdd(sequence, 40));
+	const DCLFStream vertexBuffer = DCLFSequenceStream(sequence, 0), streamBuffer = DCLFSequenceStream(sequence, 1);
 	[unroll] for (uint v = 0; v < 3; ++v)
 	{
 		previous[v] = asfloat(posed.Load3(bases[v] + 12));
@@ -209,11 +208,7 @@ float3 FoliageWeights(float3 a_edges)
 		const uint3 surface = posed.Load3(bases[v] + 36);
 		uvs[v] = surface.xy;
 		colour[v] = float4(surface.z & 0xFFu, (surface.z >> 8) & 0xFFu, (surface.z >> 16) & 0xFFu, surface.z >> 24) / 255.0;
-		DCLFStream stream, second;
-		stream.address = vertexBuffer.xy;
-		stream.stride = vertexBuffer.w;
-		second.address = streamBuffer.xy;
-		second.stride = streamBuffer.w;
+		DCLFStream stream = vertexBuffer, second = streamBuffer;
 		DCLFStreamsAt(vertices[v], stream, second);
 		model[v] = DCLFPullPosition(stream, second).xyz;
 	}
