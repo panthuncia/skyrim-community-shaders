@@ -414,41 +414,35 @@ namespace RenderGraph::Engine::ImageSpace
 			}
 
 			/** @brief ImageSpaceEffectRefraction::UpdateParams, AE 107745: the manager's refraction tint. */
-			std::vector<NativeStep> RefractionSteps(const ImageSpaceFrame& a_f)
+			NativeStep RefractionStep(const ImageSpaceFrame& a_f)
 			{
-				std::vector<NativeStep> steps;
 				auto step = SlotStep(Slot::kRefraction, false, Effects::ISRefraction);
 				const auto& tint = a_f.refractionTint;
 				SetId(step.rows, 0, tint[0], tint[1], tint[2], tint[3]);
 				// Without the world map's slot before it, the scene is still in kMAIN.
 				if (!(a_f.slots >> Slot::kWorldMap & 1u))
 					step.key.variant = Variant::kRefractionDirect;
-				steps.push_back(std::move(step));
-				return steps;
+				return step;
 			}
 
 			/** @brief The engine fills four rows at construction, from the display size. The shader reads only the first: one texel of the image. */
-			std::vector<NativeStep> FxaaSteps()
+			NativeStep FxaaStep()
 			{
-				std::vector<NativeStep> steps;
 				auto step = SlotStep(Slot::kFxaa, false, Effects::ISFXAA);
 				const auto [w, h] = InputExtent(step.key, 0);
 				SetId(step.rows, 0, 1.0f / w, 1.0f / h);
 				SetLegacySelector(step, false);
-				steps.push_back(std::move(step));
-				return steps;
+				return step;
 			}
 
 			/** @brief ImageSpaceEffectRadialBlur::UpdateParams, AE 107752. */
-			std::vector<NativeStep> RadialSteps(const ImageSpaceFrame& a_f, bool a_ldr)
+			NativeStep RadialStep(const ImageSpaceFrame& a_f, bool a_ldr)
 			{
-				std::vector<NativeStep> steps;
 				auto step = SlotStep(Slot::kRadialBlur, a_ldr, kEffects[static_cast<std::size_t>(a_f.radialEffect)].id);
 				SetId(step.rows, 0, a_f.Mod(RE::ImageSpaceModData::kRadialBlurStrength), a_f.Mod(RE::ImageSpaceModData::kRadialBlurRampup), a_f.Mod(RE::ImageSpaceModData::kRadialBlurStart), a_f.Mod(RE::ImageSpaceModData::kRadialBlurRampdown));
 				SetId(step.rows, 1, a_f.Mod(RE::ImageSpaceModData::kRadialBlurCenterX), a_f.Mod(RE::ImageSpaceModData::kRadialBlurCenterY), a_f.Mod(RE::ImageSpaceModData::kRadialBlurDownStart), 0.0f);
 				SetLegacySelector(step, a_f.radialDynamic);
-				steps.push_back(std::move(step));
-				return steps;
+				return step;
 			}
 
 			NativeStep DofBlurStep(bool a_ldr, bool a_vertical)
@@ -623,9 +617,8 @@ namespace RenderGraph::Engine::ImageSpace
 			* @brief ImageSpaceEffectWorldMap::UpdateParams, AE 107802: the far blur from the camera's near and far, MapMenu's blur row, and half a
 			* texel of the destination.
 			*/
-			std::vector<NativeStep> WorldMapSteps(const ImageSpaceFrame& a_f)
+			NativeStep WorldMapStep(const ImageSpaceFrame& a_f)
 			{
-				std::vector<NativeStep> steps;
 				auto step = SlotStep(Slot::kWorldMap, false, kEffects[static_cast<std::size_t>(a_f.worldMapEffect)].id);
 				SetId(step.rows, 0, kDofNoRange, a_f.cameraNear, a_f.cameraFar - a_f.cameraNear, a_f.cameraFar * a_f.cameraNear);
 				const auto& dof = a_f.worldMapDof;
@@ -633,8 +626,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto [w, h] = OutputExtent(step.key);
 				SetId(step.rows, 2, kWorldMapTexel / w, kWorldMapTexel / h);
 				SetLegacySelector(step, a_f.worldMapDynamic);
-				steps.push_back(std::move(step));
-				return steps;
+				return step;
 			}
 
 			/** @brief Why CS has no steps for an active slot this frame, or null. */
@@ -670,15 +662,15 @@ namespace RenderGraph::Engine::ImageSpace
 			{
 				switch (a_slot) {
 				case Slot::kWorldMap:
-					return WorldMapSteps(a_f);
+					return { WorldMapStep(a_f) };
 				case Slot::kRefraction:
-					return RefractionSteps(a_f);
+					return { RefractionStep(a_f) };
 				case Slot::kFxaa:
-					return FxaaSteps();
+					return { FxaaStep() };
 				case Slot::kDepthOfField:
 					return DofSteps(a_f, a_ldr);
 				case Slot::kRadialBlur:
-					return RadialSteps(a_f, a_ldr);
+					return { RadialStep(a_f, a_ldr) };
 				case Slot::kFullScreenBlur:
 					return FullBlurSteps(a_f, a_ldr);
 				case Slot::kGetHit:
@@ -691,16 +683,9 @@ namespace RenderGraph::Engine::ImageSpace
 			/** @brief Whether a step is of WorldSteps.cpp, not the post chain. */
 			bool WorldStepKey(const StepKey& a_key)
 			{
-				switch (a_key.scope) {
-				case WorldScope::Reflections:
-				case WorldScope::Ssao:
-				case WorldScope::Snow:
-				case WorldScope::SsaoComposite:
-				case WorldScope::WaterBlend:
-					return true;
-				default:
-					return false;
-				}
+				using W = WorldScope;
+				const auto scope = a_key.scope;
+				return scope == W::Reflections || scope == W::Ssao || scope == W::Snow || scope == W::SsaoComposite || scope == W::WaterBlend;
 			}
 
 			/** @brief The luminance levels of the HDR build the frame holds, or 0. */
