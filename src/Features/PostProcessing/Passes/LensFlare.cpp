@@ -186,8 +186,7 @@ namespace PostChain
 					});
 					spectra[static_cast<std::size_t>(i)] = DeclareTexture2D(std::format("PostProcessing::LensFlare::BokehFFT{}", i), dependencies, [](const Inputs& a_in) {
 							const UINT size = LensFlare::NormaliseFFTResolution(a_in.Get(Live().settings.FFTResolution));
-							CD3D11_TEXTURE2D_DESC desc(kComplexFormat, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-							return desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, used);
+							return CD3D11_TEXTURE2D_DESC(kComplexFormat, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, used);
 				}
 			}
 

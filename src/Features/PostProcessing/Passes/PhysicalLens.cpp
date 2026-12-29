@@ -297,8 +297,7 @@ namespace PostChain
 		D3D11_TEXTURE2D_DESC TextureDesc(UINT a_width, UINT a_height, UINT a_slices, DXGI_FORMAT a_format, UINT a_mips = 1,
 			UINT a_bind = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS)
 		{
-			CD3D11_TEXTURE2D_DESC desc(a_format, a_width, a_height, a_slices, a_mips, a_bind);
-			return desc;
+			return CD3D11_TEXTURE2D_DESC(a_format, a_width, a_height, a_slices, a_mips, a_bind);
 		}
 
 		/** @brief The model fields of the flare constants, which the ghost paths were built for. */
@@ -323,17 +322,8 @@ namespace PostChain
 
 		using Defines = std::vector<std::pair<std::string, std::string>>;
 
-		const Defines& AreaDefines()
-		{
-			static const Defines s_defines{ { "PHYSICAL_LENS_AREA_LAYERS", "1" } };
-			return s_defines;
-		}
-
-		const Defines& PlanningDefines()
-		{
-			static const Defines s_defines{ { "PHYSICAL_LENS_PLANNING", "1" } };
-			return s_defines;
-		}
+		Defines AreaDefines() { return { { "PHYSICAL_LENS_AREA_LAYERS", "1" } }; }
+		Defines PlanningDefines() { return { { "PHYSICAL_LENS_PLANNING", "1" } }; }
 
 		/** @brief The beam raster programs: two bands, the packed blue and violet, and the area layers. */
 		struct BeamPrograms
@@ -400,13 +390,21 @@ namespace PostChain
 			std::array<std::unique_ptr<GraphResources::Texture2D>, 3> areaLayers;
 		};
 
+		/** @brief The key words: the image mapping, the starburst and the ghosts (Intensity above zero). */
+		struct LensParts
+		{
+			bool imageEffects = false, diffraction = false, ghosts = false;
+
+			bool Any() const { return imageEffects || diffraction || ghosts; }
+
+			static LensParts Of(std::span<const std::uint64_t> a_key) { return { a_key[0] != 0, a_key[1] != 0, a_key[2] != 0 }; }
+		};
+
 		/** @brief What one build's commits use: the parts it was built with, its regions and gate entries, and its sized resources. */
 		struct LensRun
 		{
 			std::shared_ptr<const LensSized> sized;
-			// The parts the build holds, from its key: the image mapping, the starburst and the ghosts.
-			bool imageEffects = false, waveOn = false, ghostsOn = false;
-			bool publishes = false;  // any part is on, so Composite draws the lens
+			LensParts parts;
 			bool hasExposure = false, ownFocus = true;
 			bool hasLocalExposure = false;  // Local Exposure is in the chain, so Composite exposes the scene with its setting
 			uint32_t focusReset = 0;
@@ -418,16 +416,6 @@ namespace PostChain
 			GateEntry focusGate, mappingGate, imagingEntry, lensEntry, extractEntry, extractOneEntry, waveOneEntry, waveTilesEntry, waveTailEntry;
 			GateEntry ghostEntry, jobsEntry, planClearEntry, resolveEntry, ghostMaterialEntry, ghostFieldEntry, ghostTransformEntry;
 			std::vector<std::pair<GateEntry, std::array<uint32_t, 3>>> cacheEntries;
-		};
-
-		/** @brief The key words: the image mapping, the starburst and the ghosts (Intensity above zero). */
-		struct LensParts
-		{
-			bool imageEffects = false, diffraction = false, ghosts = false;
-
-			bool Any() const { return imageEffects || diffraction || ghosts; }
-
-			static LensParts Of(std::span<const std::uint64_t> a_key) { return { a_key[0] != 0, a_key[1] != 0, a_key[2] != 0 }; }
 		};
 
 		/**
@@ -448,8 +436,7 @@ namespace PostChain
 				auto& settings = static_cast<PhysicalLens&>(a_feature).settings;
 				ghostsVariable = RF::DeriveFromSetting<float>("PostProcessing.PhysicalLens.ghosts", settings.Intensity,
 					[](const float& a_intensity) { return a_intensity > 0.f ? 1u : 0u; });
-				for (const auto& dependency : RF::DependsOn(settings.ImageEffects, settings.Diffraction, ghostsVariable))
-					a_dependencies.push_back(dependency);
+				std::ranges::copy(RF::DependsOn(settings.ImageEffects, settings.Diffraction, ghostsVariable), std::back_inserter(a_dependencies));
 				// The atlas's mip program has no inputs, so it is built once, before the first revision.
 				if (auto* host = RenderGraphRuntime::Get().Host())
 					generateMips = RF::DeclareProgram("PostProcessing::PhysicalLens::GenerateMips", RF::Dependencies{}, [](const RF::Inputs&) { return 0u; }, [device = org::host::Device(*host)](const unsigned&) { return ComputeProgram::Load(device, ComputeProgram::GenerateMips(false)); });
@@ -493,13 +480,9 @@ namespace PostChain
 
 			std::shared_ptr<Run> BuildRun(Builder& a_builder, const EffectInputs& a_inputs) override
 			{
-				const auto parts = LensParts::Of(a_inputs.key);
 				auto run = std::make_shared<LensRun>();
 				auto& r = *run;
-				r.imageEffects = parts.imageEffects;
-				r.waveOn = parts.diffraction;
-				r.ghostsOn = parts.ghosts;
-				r.publishes = parts.Any();
+				r.parts = LensParts::Of(a_inputs.key);
 				const auto& shape = a_builder.GetShape();
 				EnsureSession();
 				r.sized = SizedFor(shape.width, shape.height);
@@ -529,7 +512,7 @@ namespace PostChain
 				r.focusReset = kFocusResetCommits;
 
 				// With every part off the lens publishes nothing, so Composite draws without it.
-				if (r.publishes) {
+				if (r.parts.Any()) {
 					r.diffraction = a_builder.Latch<PhysicalLensImaging::DiffractionParameters>();
 					a_builder.PublishLatch(Published::kPhysicalLensDiffraction, r.diffraction);
 					const Image mappingImage{ mapping->Graph(), kMappingFormat };
@@ -546,7 +529,7 @@ namespace PostChain
 						r.mappingGate);
 				}
 
-				if (r.waveOn || r.ghostsOn)
+				if (r.parts.diffraction || r.parts.ghosts)
 					BuildFlare(a_builder, r);
 				return MakeRun([this, run](const CommitContext& a_commit, PostProcessFeature& a_feature) { CommitRun(*run, a_commit, static_cast<PhysicalLens&>(a_feature)); },
 					[this] { ExecutedRun(); });
@@ -588,7 +571,7 @@ namespace PostChain
 				pendingGhostWave.reset();
 				pendingPlan.reset();
 				// The build's parts, not the live settings: they switch in with the revision that adopts the build.
-				const bool mapped = configured && r.imageEffects;
+				const bool mapped = configured && r.parts.imageEffects;
 				if (mapped != lastMapped || configured != lastConfigured)
 					logger::info("[ORG] Physical Lens: the image mapping is {}{}", mapped ? "on" : "off",
 						configured ? "" : " (the lens cannot be configured for these settings)");
@@ -607,16 +590,16 @@ namespace PostChain
 					}
 				}
 
-				const bool wave = r.waveOn && configured;
-				const bool drawGhosts = r.ghostsOn && configured && GhostsReady();
-				const bool extract = wave || (r.ghostsOn && configured);
+				const bool wave = r.parts.diffraction && configured;
+				const bool drawGhosts = r.parts.ghosts && configured && GhostsReady();
+				const bool extract = wave || (r.parts.ghosts && configured);
 				PhysicalLensImaging::DiffractionParameters composite{};
 
 				float sensorWidth = 0.f, sensorHeight = 0.f;
 				if (extract) {
 					const auto* local = r.hasLocalExposure ? lens.owner->GetPipelineFeature<LocalExposure>(PostProcessing::FeaturePipelineIndex::LocalExposure) : nullptr;
 					auto data = lens.FlareParameters(rs.width, rs.height, rs.ghostSize[0], rs.ghostSize[1], r.hasExposure, local ? local->settings.Exposure : 1.f);
-					if (r.ghostsOn && configured)
+					if (r.parts.ghosts && configured)
 						StageGhostPaths(lens, data);
 					if (drawGhosts) {
 						// The ghosts use the model of the paths version the adopted revision holds. A new model starts the beams over, as PrepareOptics does.
@@ -637,7 +620,7 @@ namespace PostChain
 				}
 
 				if (wave) {
-					const auto inputs = lens.DiffractionFor(rs.width, rs.height, r.imageEffects);
+					const auto inputs = lens.DiffractionFor(rs.width, rs.height, r.parts.imageEffects);
 					if (!madeWave || !PhysicalLens::DiffractionCacheEqual(inputs, *madeWave)) {
 						if (!imaging) {
 							constants->WriteValue(run, kImagingOffset, inputs.optics);
@@ -649,13 +632,13 @@ namespace PostChain
 						pendingWave = inputs;
 					}
 					composite = inputs.sampling;
-					a_commit.Open(r.waveOneEntry, 1);
+					a_commit.Open(r.parts.diffractioneEntry, 1);
 					a_commit.Open(r.waveTilesEntry, ((rs.width + 15) / 16 + 7) / 8, ((rs.height + 15) / 16 + 7) / 8);
 					a_commit.Open(r.waveTailEntry, 1);
 				}
 				if (imaging)
 					a_commit.Open(r.imagingEntry, 1);
-				if (r.publishes)
+				if (r.parts.Any())
 					a_commit.Write(r.diffraction, composite);
 				constants->WriteValue(run, kWaveSeedOffset, wave ? kWaveSeed : std::array<uint32_t, 4>{});
 
@@ -683,9 +666,9 @@ namespace PostChain
 					a_commit.Open(r.ghostEntry, 1);
 					a_commit.Open(r.resolveEntry, (rs.ghostSize[0] + 7) / 8, (rs.ghostSize[1] + 7) / 8);
 					ghostHistory.Written();
-				} else if (!r.ghostsOn || !configured)
+				} else if (!r.parts.ghosts || !configured)
 					ghostHistory.Clear();
-				if (r.ghostsOn)
+				if (r.parts.ghosts)
 					a_commit.Write(r.mipGroups, mips);
 				constants->WriteValue(run, kGhostSeedOffset, drawGhosts ? kGhostSeed : std::array<uint32_t, 32>{});
 				constants->WriteValue(run, kPlanSeedOffset, drawGhosts ? kPlanSeed : std::array<uint32_t, 4>{});
@@ -797,9 +780,9 @@ namespace PostChain
 				front("extract-layers", L"ExtractLayers", scene, r.extractEntry);
 				front("select-sources", L"SelectSources", Placed{ Flare::kSelected, Bind::Uav(sources) }, r.extractOneEntry);
 
-				if (r.waveOn)
+				if (r.parts.diffraction)
 					BuildWave(a_builder, r, adapted, exposure);
-				if (r.ghostsOn)
+				if (r.parts.ghosts)
 					BuildGhosts(a_builder, r, adapted, exposure);
 
 				a_builder.Publish(Published::kPhysicalLensWaveKernel, Image{ waveKernel });
@@ -853,12 +836,12 @@ namespace PostChain
 				const auto lens = Bind::ConstantBuffer(lensBuffer);
 				const auto diffraction = Bind::Latch(r.diffraction);
 				const auto map = Bind::SrvArray(Image{ mapping->Graph() });
-				r.waveOneEntry = a_builder.Gate();
+				r.parts.diffractioneEntry = a_builder.Gate();
 				AddDispatch(a_builder, "wave-sources", kSourcesShader, L"BuildWaveSources", {}, WaveSource::kWords,
 					{ { WaveSource::kLens, lens }, { WaveSource::kAdaptation, a_adaptation }, { WaveSource::kExposure, a_exposure }, { WaveSource::kDiffraction, diffraction },
 						{ WaveSource::kKernel, Bind::Srv(waveKernel) }, { WaveSource::kSources, Bind::Srv(sources) }, { WaveSource::kMapping, map },
 						{ WaveSource::kOutSources, Bind::Uav(waveSources) } },
-					r.waveOneEntry);
+					r.parts.diffractioneEntry);
 				r.waveTilesEntry = a_builder.Gate();
 				AddDispatch(a_builder, "wave-tiles", kSourcesShader, L"BuildWaveTiles", {}, WaveSource::kWords,
 					{ { WaveSource::kLens, lens }, { WaveSource::kAdaptation, a_adaptation }, { WaveSource::kExposure, a_exposure }, { WaveSource::kDiffraction, diffraction },

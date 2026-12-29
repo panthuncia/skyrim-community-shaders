@@ -108,8 +108,7 @@ namespace PostChain
 			void Declare(PostProcessFeature& a_feature, RenderGraph::Frame::Dependencies& a_dependencies) override
 			{
 				const auto& settings = static_cast<DoF&>(a_feature).settings;
-				for (const auto& dependency : RenderGraph::Frame::DependsOn(settings.UseAdaptiveGather, settings.GatherQuality, settings.BokehMode, settings.HighlightShape))
-					a_dependencies.push_back(dependency);
+				std::ranges::copy(RenderGraph::Frame::DependsOn(settings.UseAdaptiveGather, settings.GatherQuality, settings.BokehMode, settings.HighlightShape), std::back_inserter(a_dependencies));
 			}
 
 			void Key(const RenderGraph::Frame::Inputs& a_values, const PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_key) override
@@ -139,9 +138,9 @@ namespace PostChain
 				}
 
 				// The settings come from the revision (Key). These are not frame variables.
-				for (const std::uint64_t word : { std::uint64_t(frame.cameraLens), std::uint64_t(frame.postSmoothing),
-						 std::uint64_t(reinterpret_cast<std::uintptr_t>(custom.get())) })
-					a_key.push_back(word);
+				a_key.push_back(frame.cameraLens);
+				a_key.push_back(frame.postSmoothing);
+				a_key.push_back(reinterpret_cast<std::uintptr_t>(custom.get()));
 				return nullptr;
 			}
 

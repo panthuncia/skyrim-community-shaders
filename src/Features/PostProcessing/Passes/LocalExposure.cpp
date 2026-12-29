@@ -37,12 +37,9 @@ namespace PostChain
 		/** @brief The sizes one build was made for: kMAIN's, and the blurred level's. */
 		struct Sizes
 		{
-			UINT width = 1, height = 1;
-			UINT blurMip = 0;
-			UINT blurWidth = 1, blurHeight = 1;
-			UINT gridWidth = 1, gridHeight = 1;
+			UINT width, height, blurMip, blurWidth, blurHeight, gridWidth, gridHeight;
 
-			explicit Sizes(UINT a_width, UINT a_height) :
+			Sizes(UINT a_width, UINT a_height) :
 				width((std::max)(1u, a_width)), height((std::max)(1u, a_height))
 			{
 				// Each level halves, rounded down, as mips do.
@@ -53,12 +50,6 @@ namespace PostChain
 				gridHeight = (height + LocalExposure::s_GridTileSize - 1) / LocalExposure::s_GridTileSize;
 			}
 		};
-
-		D3D11_TEXTURE3D_DESC GridDesc(UINT a_width, UINT a_height, UINT a_depth)
-		{
-			CD3D11_TEXTURE3D_DESC desc(kGridFormat, (std::max)(1u, a_width), (std::max)(1u, a_height), (std::max)(1u, a_depth), 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-			return desc;
-		}
 
 		/**
 		* @brief Each pyramid level is its own texture the size of that mip, so every pass reads
@@ -72,18 +63,11 @@ namespace PostChain
 			void Declare(PostProcessFeature& a_feature, RenderGraph::Frame::Dependencies&) override
 			{
 				using namespace RenderGraph::Frame;
-				const auto dependencies = DependsOn(Vars::DisplaySize());
-				// One texel while the effect is off (the existence rule).
-				const auto exists = [&a_feature] { return ExistsWhen(a_feature.enabled); };
-				const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Persistent };
-				// The chain's size is kMAIN's, which is the display size.
-				const auto sizesOf = [](const Inputs& a_in) {
-					const auto display = a_in.Get(Vars::DisplaySize());
-					return Sizes(display.width, display.height);
-				};
-				grid = DeclareTexture3D("PostProcessing::LocalExposure::LuminanceGrid", dependencies, [sizesOf](const Inputs& a_in) {
-						const auto sizes = sizesOf(a_in);
-						return GridDesc(sizes.gridWidth, sizes.gridHeight, LocalExposure::s_GridDepth); }, options, exists());
+				// One texel while the effect is off. The chain's size is the display's.
+				grid = DeclareTexture3D("PostProcessing::LocalExposure::LuminanceGrid", DependsOn(Vars::DisplaySize()), [](const Inputs& a_in) {
+						const auto display = a_in.Get(Vars::DisplaySize());
+						const Sizes sizes(display.width, display.height);
+						return CD3D11_TEXTURE3D_DESC(kGridFormat, sizes.gridWidth, sizes.gridHeight, LocalExposure::s_GridDepth, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, ExistsWhen(a_feature.enabled));
 			}
 
 			void Programs(ProgramSource& a_programs, const EffectInputs&) override

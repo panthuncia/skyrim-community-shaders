@@ -180,8 +180,7 @@ namespace PostChain
 				// N x N at the FFT size, and one texel while the effect is off (the existence rule), so it holds no memory then.
 				const auto desc = [](const Inputs& a_in) {
 					const uint size = PhysicalGlare::NormaliseFFTResolution(a_in.Get(Live().settings.FFTResolution));
-					CD3D11_TEXTURE2D_DESC result(kComplexFormat, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-					return result;
+					return CD3D11_TEXTURE2D_DESC(kComplexFormat, size, size, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 				};
 				const auto dependencies = DependsOn(glare.settings.FFTResolution);
 				const GraphResources::Options options{ .lifetime = GraphResources::Lifetime::Persistent };

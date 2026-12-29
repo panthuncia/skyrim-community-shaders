@@ -31,10 +31,9 @@ namespace PostChain
 			ShaderBindings::Latch blur;
 		};
 
-		D3D11_TEXTURE2D_DESC GridDesc(UINT a_height, UINT a_width = kGrid)
+		D3D11_TEXTURE2D_DESC GridDesc(UINT a_height)
 		{
-			CD3D11_TEXTURE2D_DESC desc(kGridFormat, a_width, a_height, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-			return desc;
+			return CD3D11_TEXTURE2D_DESC(kGridFormat, kGrid, a_height, 1, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
 		}
 
 		/**

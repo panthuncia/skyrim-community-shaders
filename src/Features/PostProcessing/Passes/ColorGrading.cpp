@@ -11,6 +11,7 @@
 #include <DirectXPackedVector.h>
 #include <rhi_helpers.h>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <format>
@@ -80,16 +81,7 @@ namespace PostChain
 		std::shared_ptr<GraphResources::Texture2D> MakeCurveRamp()
 		{
 			using DirectX::PackedVector::XMConvertFloatToHalf;
-			const D3D11_TEXTURE2D_DESC desc{
-				.Width = ColorGrading::CurveSamples,
-				.Height = 1,
-				.MipLevels = 1,
-				.ArraySize = 1,
-				.Format = kFormat,
-				.SampleDesc = { .Count = 1 },
-				.Usage = D3D11_USAGE_DEFAULT,
-				.BindFlags = D3D11_BIND_SHADER_RESOURCE
-			};
+			const CD3D11_TEXTURE2D_DESC desc(kFormat, ColorGrading::CurveSamples, 1, 1, 1);
 			std::array<DirectX::PackedVector::XMHALF4, ColorGrading::CurveSamples> texels;
 			for (int i = 0; i < ColorGrading::CurveSamples; ++i) {
 				const auto grey = XMConvertFloatToHalf(static_cast<float>(i) / static_cast<float>(ColorGrading::CurveSamples - 1) * ColorGrading::CurveMaxInput);
@@ -206,22 +198,19 @@ namespace PostChain
 		class ColorGradingEffect final : public Effect
 		{
 		public:
-			void Declare(PostProcessFeature& a_feature, RenderGraph::Frame::Dependencies& a_dependencies) override
+			void Declare(PostProcessFeature& a_feature, RenderGraph::Frame::Dependencies&) override
 			{
 				using namespace RenderGraph::Frame;
-				(void)a_dependencies;
 				lut = DeclareTexture3D("PostProcessing::ColorGrading::LUT", DependsOn(), [](const Inputs&) {
 						const UINT size = ColorGrading::LUTDim;
-						CD3D11_TEXTURE3D_DESC desc(kFormat, size, size, size, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS);
-						return desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, ExistsWhen(a_feature.enabled));
+						return CD3D11_TEXTURE3D_DESC(kFormat, size, size, size, 1, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS); }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent }, ExistsWhen(a_feature.enabled));
 			}
 
 			const char* Update(PostProcessFeature& a_feature, std::vector<std::uint64_t>& a_observed) override
 			{
 				auto& grading = static_cast<ColorGrading&>(a_feature);
 				UpdateExternalLuts(grading);
-				for (const std::uint64_t version : boundVersions)
-					a_observed.push_back(version);
+				std::ranges::copy(boundVersions, std::back_inserter(a_observed));
 				// The tonemapper is a define, so another one is another program. LoadPrograms reads it as the last word.
 				a_observed.push_back(grading.TonemapId());
 				return nullptr;
