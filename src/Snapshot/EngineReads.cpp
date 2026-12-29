@@ -177,6 +177,8 @@ namespace Snapshot::EngineReads
 
 	void LeaveUiFrame() noexcept { --t_uiDepth; }
 
+	bool InUiFrame() noexcept { return t_uiDepth != 0; }
+
 	void BeginFrame(std::uint8_t a_kind) noexcept
 	{
 		g_renderThread.store(::GetCurrentThreadId(), std::memory_order_relaxed);

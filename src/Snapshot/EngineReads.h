@@ -134,6 +134,7 @@ namespace Snapshot::EngineReads
 	/** @brief Around the ImGui frame on this thread (GameThread::UiFrameScope). Nests. */
 	void EnterUiFrame() noexcept;
 	void LeaveUiFrame() noexcept;
+	bool InUiFrame() noexcept;
 
 	/** @brief Renderer::Begin, before the frame's work, on the render thread. a_kind is RenderGraph::Frame::Kind. Then calls g_frameObserver. */
 	void BeginFrame(std::uint8_t a_kind) noexcept;
