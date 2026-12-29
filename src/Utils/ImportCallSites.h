@@ -6,21 +6,11 @@
 namespace Util
 {
 	/**
-	 * @brief Point every `call`/`jmp qword ptr [rip+X]` in a module's code that reads the IAT slot of
-	 * `a_dll!a_function` at a slot owned by CS instead, holding `a_replacement`.
+	 * @brief Points every `call`/`jmp qword ptr [rip+X]` of a module that reads the IAT slot of a_dll!a_function at a slot of ours that holds
+	 * a_replacement. Returns their number.
 	 *
-	 * An IAT patch is only as durable as the IAT. Capture tools that hook the same import rewrite it:
-	 * RenderDoc, loaded in-process by the RenderDoc feature, re-hooks every loaded module after each
-	 * LoadLibrary and overwrites any d3d11.dll/dxgi.dll slot that does not already point at its own hook.
-	 * The game then calls RenderDoc, RenderDoc calls the *system* runtime, and CS's device is never
-	 * made. Redirected call sites no longer read the IAT, so nothing that rewrites it can take them back.
-	 *
-	 * The slot is found from the module's import descriptors and its references by scanning executable
-	 * sections for rip-relative displacements that resolve to it, so no per-version address is needed.
-	 * Every reference that is not a call or jmp (a `mov reg, [slot]`, say) is left alone and counted in
-	 * the log, because it still reads whatever the IAT holds.
-	 *
-	 * @return the number of call sites redirected; 0 when the import or its call sites are missing.
+	 * An IAT patch does not last: after each LoadLibrary, RenderDoc overwrites every d3d11.dll and dxgi.dll slot with its own hook, which calls
+	 * the system's runtime, and CS's device would never be made. Other references to the slot (`mov reg, [slot]`) stay and are counted in the log.
 	 */
 	std::size_t RedirectImportCallSites(HMODULE a_module, const char* a_dll, const char* a_function, void* a_replacement);
 }

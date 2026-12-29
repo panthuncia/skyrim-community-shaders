@@ -12,16 +12,14 @@ namespace CS
 	inline constexpr std::size_t kAdoptedSettingCapacity = 32;
 
 	/**
-	 * @brief A bound setting's adopted value: the value of the frame revision adopted last. The registry owns it and never frees it.
-	 *
-	 * One writer at a time: the registry stores under its lock. Any thread reads without a lock. A value of 8 bytes or fewer is one
-	 * atomic word. For a larger one the reader checks a sequence number and copies again when a store came in between. Values are
-	 * stored where a revision is adopted, on the render thread, so its own reads never have to repeat.
+	 * @brief A bound setting's adopted value. The registry owns it and never frees it. One writer at a time, under the registry's lock; any
+	 * thread reads without one. A value above 8 bytes is read again when a store came in between, which the render thread, the usual
+	 * writer, never sees.
 	 */
 	class AdoptedSettingCell
 	{
 	public:
-		/** @brief The value's size in bytes, 0 before the first store. Under the registry's lock. */
+		/** @brief 0 before the first store. Under the registry's lock. */
 		std::size_t Size() const noexcept { return size; }
 
 		/** @brief Stores a_size bytes (kAdoptedSettingCapacity or fewer). Under the registry's lock. */

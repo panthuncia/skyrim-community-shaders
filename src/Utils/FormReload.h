@@ -4,11 +4,9 @@
 #include <shared_mutex>
 
 /**
-* @brief The game can free every form and load them again without a restart: Main::ResetGame with Main::fullReset set. The
-* Creations menu does it after the player changes the content, a save that needs inactive content does it, and so does the
-* console's ForceReset. The new forms are other objects, and their IDs can change with the load order. SKSE sends no message for it.
-*
-* A quit to the main menu calls Main::ResetGame too, without the flag, and frees no form.
+* @brief The game can free every form and load them again without a restart: Main::ResetGame with Main::fullReset set, from the
+* Creations menu, a save that needs inactive content or the console's ForceReset. The new forms are other objects, and their IDs can
+* change with the load order. SKSE sends no message for it.
 *
 * So a TESForm pointer is not good for the session. Best is to keep none: look the form up by ID where it is used. What must keep
 * pointers, or data built from forms, registers a Client. A worker that reads forms holds a Reading while it does.
@@ -39,9 +37,8 @@ namespace Util::FormReload
 	bool HoldsFreedForms(const RE::TESObjectREFR& a_reference);
 
 	/**
-	* @brief A worker's or the menu's hold on the game's forms: none is freed while it lives, and the main thread waits for it before it frees them.
-	* Keep it short. It never waits: it is false while the forms are being loaded again, and the worker then reads none. The menu
-	* takes one too where it reads forms: the loading screen draws it meanwhile, on a thread of its own.
+	* @brief A worker's or the menu's hold on the game's forms, which the main thread waits for before it frees them, so keep it short. It
+	* never waits: it is false while the forms are being loaded again. The loading screen draws the menu meanwhile, on a thread of its own.
 	*/
 	class Reading
 	{

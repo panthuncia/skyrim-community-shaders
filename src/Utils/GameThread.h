@@ -7,61 +7,39 @@
 #include <string_view>
 
 /**
-* @brief The one way CS writes engine and game state. Every write is a catalogued GameWrite (Utils/GameWrites.h) handed to
-* Write, which runs it on the main thread at a point where the engine itself writes game state.
+* @brief The one way CS writes engine and game state: a catalogued GameWrite handed to Write.
 *
-* The rule: the main thread writes inline only outside Main::Update's render half. From its call of Main::DrawFrame to the
-* frame-job wait the frame's jobs run beside the main thread (cell animations and Havok
-* among them), so a write there races them. The snapshot's DrawFrame hook and the Present hook open a
-* BesideJobsScope over that span. The ImGui frame and the render thread are never safe either. Where a write is
-* not safe, Write queues it, and the main tick (RenderGraph::Engine::MainTick, after the frame-job wait) runs it: a write from a
-* render half lands at the end of the same Main::Update, before the next sky and game update; one from the render thread lands at
-* the game thread's next main tick.
-*
-* Setters of engine state call ExpectWritable, which catches a write made from an unsafe place outside Write (fatal in test
-* runs). tools/check-game-writes.py flags engine mutators called outside a Write task or a marked setter.
+* The main thread may write directly only outside Main::Update's render half. From its call of Main::DrawFrame to the frame-job wait,
+* cell animations, Havok and other jobs run beside it, and a write would race them. The ImGui frame and the render thread are never safe.
+* Writes from there are queued for the main tick, which comes after the frame-job wait and before the next sky and game update.
 */
 namespace GameThread
 {
 	/** @brief Main thread, at plugin load. Hooks the main tick; fatal when it cannot. */
 	void Install();
 
-	/**
-	* @brief Any thread. Runs a_task as a_write's row says: queued for the next main tick (kMainTick), or at once where CanWriteNow
-	* holds and queued otherwise (kNowOrMainTick). Queued tasks run in queue order; a task that queues more leaves them for the next
-	* tick.
-	*/
+	/** @brief Any thread. Runs or queues a_task as a_write's row says. Queued tasks run in order; what a task queues waits for the next tick. */
 	void Write(GameWrite a_write, std::function<void()> a_task);
 
-	/**
-	* @brief Main thread, outside the render half: runs the tasks queued so far, in order. For the main tick, and before the game frees
-	* its forms (Util::FormReload), which the tasks may write to.
-	*/
+	/** @brief Main thread, outside the render half: runs the queued tasks. For the main tick, and before the game frees the forms they may write to. */
 	void RunQueued();
 
 	/** @brief Whether this thread is running a queued task now. */
 	bool InTask() noexcept;
 
-	/**
-	* @brief Whether game state may be written here and now: inside a queued task, or on the main thread outside the ImGui frame and
-	* outside a BesideJobsScope (so not in the render half, nor at Present).
-	*/
+	/** @brief Whether game state may be written here and now: in a queued task, or on the main thread outside the ImGui frame and a BesideJobsScope. */
 	bool CanWriteNow() noexcept;
 
 	/**
-	* @brief Called first by setters of engine or game state. A write from the ImGui frame, the render half or the render thread
-	* outside a queued task bypassed Write: it is logged once per a_what, counted in the test report (unsafe_engine_writes), and
-	* fatal in test runs. Job threads are not checked: the engine's own calls reach setters there through CS's hooks.
+	* @brief Called first by setters of engine or game state. An unsafe write outside a queued task is logged once per a_what, counted in the
+	* test report, and fatal in test runs. Job threads are not checked: the engine's own calls reach setters there through CS's hooks.
 	*/
 	void ExpectWritable(std::string_view a_what);
 
 	/** @brief How many writes ExpectWritable caught so far. */
 	std::uint64_t UnsafeWrites() noexcept;
 
-	/**
-	* @brief Marks the ImGui frame on this thread. While one is open, engine reads count as UI-frame reads in the live-read detector,
-	* and writes queue. Nests.
-	*/
+	/** @brief Marks the ImGui frame on this thread: writes queue, and the live-read detector counts engine reads as the UI's. Nests. */
 	class UiFrameScope
 	{
 	public:
@@ -72,9 +50,8 @@ namespace GameThread
 	};
 
 	/**
-	* @brief Marks main-thread code that runs while the frame's jobs may run beside it: Main::Update's render half (the snapshot's
-	* DrawFrame hook), every Present, and the test runner's steps, which also run at the main tick while the simulation lane's tail can
-	* still run. Writes queue there. Nests.
+	* @brief Marks main-thread code that the frame's jobs may run beside, so writes queue: Main::Update's render half, every Present, and the
+	* test runner's steps, which can run beside the simulation lane's tail. Nests.
 	*/
 	class BesideJobsScope
 	{
@@ -85,6 +62,5 @@ namespace GameThread
 		BesideJobsScope& operator=(const BesideJobsScope&) = delete;
 	};
 
-	/** @brief Whether this thread is inside a UiFrameScope. */
 	bool InUiFrame() noexcept;
 }

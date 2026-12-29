@@ -25,11 +25,8 @@ namespace DxvkLoader
 		}
 
 		/**
-		 * @brief An export's address from the module's own export table.
-		 *
-		 * Capture tools that hook D3D11 (RenderDoc) hook GetProcAddress too, and match the libraries by name substring, so `dxvk_d3d11.dll`
-		 * counts as `d3d11.dll`. GetProcAddress then returns the tool's own entry point, which forwards to the system's runtime. The log names
-		 * the module that answered.
+		 * @brief An export's address from the module's own export table. RenderDoc hooks GetProcAddress and takes `dxvk_d3d11.dll` for
+		 * `d3d11.dll`, so that would return its own entry point, which calls the system's runtime.
 		 */
 		FARPROC ResolveExport(HMODULE a_module, const char* a_name)
 		{

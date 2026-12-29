@@ -1,8 +1,7 @@
 #pragma once
 
-// A feature's GPU settings block, filled from its CPU settings through a field map.
-// A CS::Setting field is read at its adopted value, so the constants follow the same revision as the frame's shape.
-// A plain field is read as it is: it does not shape the frame, so its live value is the one the frame uses.
+// A feature's GPU settings block, filled from its CPU settings through a field map. A CS::Setting field is read at its adopted value, so
+// the constants follow the same revision as the frame's shape. A plain field does not shape the frame and is read as it is.
 // No ORG or feature includes here. Feature headers may include this file.
 
 #include "Utils/Setting.h"
@@ -62,10 +61,8 @@ namespace CS
 	}
 
 	/**
-	 * @brief The GPU block Gpu, built from a feature's settings by the map Fields (GpuField entries).
-	 *
-	 * Fields not in the map keep Gpu's default. A colour hook takes a float pointer to the colour's first channel and converts
-	 * its RGB in place (LinearLighting::SRGBToWorking). Any thread, as Setting::Adopted is.
+	 * @brief The GPU block Gpu, built from a feature's settings by the map Fields (GpuField entries). Members not in the map keep their
+	 * default. A colour hook converts the RGB at a float pointer in place (LinearLighting::SRGBToWorking). Any thread.
 	 */
 	template <class Gpu, class... Fields>
 	struct GpuBlock
@@ -73,7 +70,6 @@ namespace CS
 		/** @brief The size of the mapped GPU fields together. Compared with sizeof(Gpu) less its padding, it shows a field without an entry. */
 		static constexpr std::size_t kMappedBytes = (Detail::kTargetBytes<Fields> + ...);
 
-		/** @brief Fills a block from a_settings. a_colour converts each colour entry in place. */
 		template <class Settings, class ColourHook>
 		static Gpu Fill(const Settings& a_settings, ColourHook&& a_colour)
 		{
@@ -82,7 +78,7 @@ namespace CS
 			return block;
 		}
 
-		/** @brief Fills a block from a_settings, for a map with no colour entries. */
+		/** @brief For a map with no colour entries. */
 		template <class Settings>
 		static Gpu Fill(const Settings& a_settings)
 		{

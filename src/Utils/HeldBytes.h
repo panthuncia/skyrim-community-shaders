@@ -6,10 +6,7 @@
 
 namespace Util
 {
-	/**
-	 * @brief The system memory one of CS's own systems holds, counted by that system, for the memory owners in a capture. A static object
-	 * per system: it lists itself and is never removed. Add and Remove are one atomic add each, from any thread.
-	 */
+	/** @brief The system memory one of CS's systems holds, for the memory owners in a capture. A static object per system. Any thread. */
 	class HeldBytes
 	{
 	public:

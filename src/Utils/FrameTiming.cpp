@@ -8,7 +8,6 @@ namespace FrameTiming
 {
 	namespace
 	{
-		// A power of two. The reader drains it every render frame.
 		constexpr std::size_t kRing = 1024;
 		constexpr std::size_t kThreads = static_cast<std::size_t>(Thread::Count);
 
@@ -37,7 +36,6 @@ namespace FrameTiming
 					return 1000.0 / static_cast<double>(f.QuadPart);
 				}();
 				const auto end = written.load(std::memory_order_acquire);
-				// Keep the newest a_out.size() stamps of a longer burst.
 				const std::uint64_t keep = (std::min<std::uint64_t>)(kRing, a_out.size() + 1);
 				if (end - read > keep) {
 					read = end - keep;

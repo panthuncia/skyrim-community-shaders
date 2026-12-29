@@ -54,7 +54,6 @@ namespace GameThread
 			--t_taskDepth;
 		}
 
-		/** @brief Queues a_task for the next main tick. */
 		void Enqueue(std::string_view a_what, std::function<void()> a_task)
 		{
 			auto& queue = Get();

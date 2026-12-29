@@ -22,10 +22,8 @@ namespace CS
 	using SettingVariableId = std::uint32_t;
 
 	/**
-	 * @brief Setting ids, the address of each bound setting, and the hook that raises their events.
-	 *
-	 * Writes come from the render thread (the menu, an adoption) and the game thread, so every call here takes one lock. Code that runs
-	 * in a frame reads a setting with Setting::Adopted or AdoptedSetting, which take none.
+	 * @brief Setting ids, the address of each bound setting, and the hook that raises their events. Any thread, under one lock. Code that
+	 * runs in a frame reads a setting with Setting::Adopted or AdoptedSetting, which take none.
 	 */
 	class SettingRegistry
 	{
@@ -39,10 +37,7 @@ namespace CS
 		/** @brief The declared name of a_id, or empty for an unknown id. The view stays valid for the process. */
 		static std::string_view Name(SettingVariableId a_id);
 
-		/**
-		 * @brief Installs the hook every raise calls, or none with nullptr.
-		 * @return The hook it replaces, so a test can chain to it and restore it.
-		 */
+		/** @brief Installs the hook every raise calls, or none with nullptr. Returns the hook it replaces, for a test to restore. */
 		static RaiseHook SetRaiseHook(RaiseHook a_hook);
 
 		/**
@@ -59,45 +54,31 @@ namespace CS
 		static void Raise(SettingVariableId a_id);
 
 		/**
-		 * @brief Raises the setting bound at a_address if its bytes differ from the ones last raised.
-		 *
-		 * For code that wrote the value through a raw address, such as the scene widget interceptor. An address inside a
-		 * struct-valued setting raises that setting. An address with no binding does nothing.
+		 * @brief Raises the setting whose value holds a_address, if its bytes differ from the ones last raised. For code that wrote through a
+		 * raw address, such as the scene widget interceptor.
 		 */
 		static void RaiseAt(const void* a_address);
 
-		/**
-		 * @brief Copies the bytes a_id last raised (or had when bound) into a_out.
-		 * @return False when a_id is not bound or its size is not a_size.
-		 */
+		/** @brief Copies the bytes a_id last raised (or had when bound) into a_out. False when a_id is not bound at this size. */
 		static bool RaisedBytes(SettingVariableId a_id, void* a_out, std::size_t a_size);
 
 		/** @brief The bound ids whose bytes differ from the ones last raised. For the missed-writer check. */
 		static std::vector<SettingVariableId> Unraised();
 
-		/**
-		 * @brief Inside the adoption point. Stores a_bytes (a_size bytes) as a_id's adopted value and copies the value it replaces into
-		 * a_before. False, storing nothing, when a_id is not bound or is bound at another size.
-		 */
+		/** @brief At the adoption point: stores a_id's adopted value and copies the old one into a_before. False when a_id is not bound at this size. */
 		static bool PublishAdopted(SettingVariableId a_id, const void* a_bytes, std::size_t a_size, void* a_before);
 
 		/** @brief Any thread. a_id's adopted cell, which never moves, or null when a_id was never bound. */
 		static const AdoptedSettingCell* AdoptedCell(SettingVariableId a_id);
 
-		/**
-		 * @brief Any thread. Whether frame revisions adopt settings: a raise hook is installed. Without them Setting::Adopted reads
-		 * the value itself.
-		 */
+		/** @brief Any thread. Whether frame revisions adopt settings, so a raise hook is installed. */
 		static bool Adopting() noexcept { return adopting.load(std::memory_order_acquire); }
 
 	private:
 		static inline std::atomic<bool> adopting{ false };
 	};
 
-	/**
-	 * @brief Another thread's view of a setting: its adopted value, found by name. It holds no pointer to the setting's object, so
-	 * the object may be replaced meanwhile. Make it after the setting was bound once.
-	 */
+	/** @brief A setting's adopted value, found by name, so the setting's object may be replaced meanwhile. Make it after the first Bind. */
 	template <class T>
 	class AdoptedSetting
 	{
@@ -123,7 +104,7 @@ namespace CS
 		const AdoptedSettingCell* cell = nullptr;
 	};
 
-	/** @brief One element of an array setting. A write sets the whole value, so it raises the event. */
+	/** @brief A writable element of an array setting. A write sets the whole value, so it raises the event. */
 	template <class S, class E>
 	class SettingElement
 	{
@@ -148,10 +129,8 @@ namespace CS
 	};
 
 	/**
-	 * @brief A feature setting whose writes raise its frame variable's event.
-	 *
-	 * The value is the first member, so the address of a setting is the address of its value.
-	 * A copy is unbound. Assigning keeps the binding and raises when the value changes.
+	 * @brief A feature setting whose writes raise its frame variable's event. Its address is its value's. A copy is unbound; assigning keeps
+	 * the binding.
 	 */
 	template <class T>
 	class Setting
@@ -167,7 +146,6 @@ namespace CS
 				static_assert(std::is_standard_layout_v<Setting>, "the value must stay at the setting's address");
 		}
 
-		/** @brief Copies the value only. The copy is unbound. */
 		Setting(const Setting& a_other) :
 			value(a_other.value)
 		{}
@@ -178,7 +156,6 @@ namespace CS
 				SettingRegistry::Detach(&value);
 		}
 
-		/** @brief Takes the other's value and keeps this binding. */
 		Setting& operator=(const Setting& a_other)
 		{
 			Set(a_other.value);
@@ -195,14 +172,12 @@ namespace CS
 
 		const T& Get() const noexcept { return value; }
 
-		/** @brief An element of an array value, read only. A write sets the whole value, so it raises the event. */
 		template <class U = T>
 		auto operator[](std::size_t a_index) const noexcept -> decltype(std::declval<const U&>()[a_index])
 		{
 			return value[a_index];
 		}
 
-		/** @brief A writable element of an array value. A write sets the whole value, so it raises the event. */
 		template <class U = T>
 		auto operator[](std::size_t a_index) noexcept
 			-> SettingElement<Setting, std::remove_cvref_t<decltype(std::declval<const U&>()[a_index])>>
@@ -210,14 +185,12 @@ namespace CS
 			return { *this, a_index };
 		}
 
-		/** @brief The element count of an array value. */
 		template <class U = T>
 		constexpr auto size() const noexcept -> decltype(std::declval<const U&>().size())
 		{
 			return value.size();
 		}
 
-		/** @brief Stores a_value. When it differs and the setting is bound, raises the event. */
 		void Set(const T& a_value)
 		{
 			if (value == a_value)
@@ -227,10 +200,7 @@ namespace CS
 				SettingRegistry::Raise(id);
 		}
 
-		/**
-		 * @brief Any thread. The value of the frame revision adopted last, published at its adoption. Before the first adoption that
-		 * changed it, the value the setting had when frame revisions started. Without frame revisions, or unbound, the value itself.
-		 */
+		/** @brief Any thread. The value of the frame revision adopted last. Without frame revisions, or unbound, the value itself. */
 		T Adopted() const
 		{
 			static_assert(sizeof(T) <= kAdoptedSettingCapacity, "a frame variable carries settings of 32 bytes or fewer");

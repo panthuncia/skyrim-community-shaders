@@ -24,7 +24,6 @@ namespace Util
 			return !fired.exchange(true, std::memory_order_relaxed);
 		}
 
-		/** @brief Re-arms the flag. */
 		void Reset() noexcept
 		{
 			fired.store(false, std::memory_order_relaxed);
@@ -77,13 +76,8 @@ namespace Util
 	};
 
 	/**
-	 * @brief Logs each distinct reason once under one prefix, and counts every report of it.
-	 *
-	 * For a fallback that can happen every frame ("the engine draws this batch: <reason>"): the log gets the first time of each
-	 * reason, Count has the rest. Keep reasons a small fixed set of texts; put changing values (sizes, ids) in a_detail, which only
-	 * the first line shows. Thread-safe.
-	 *
-	 * Usage: `static Util::ReasonLog s_fallbacks("[ORG] Bink: the engine draws");` then `s_fallbacks.Report("no program yet");`.
+	 * @brief Logs each distinct reason once under one prefix, and counts every report of it, for a fallback that can happen every frame. Keep
+	 * reasons a small fixed set of texts, and put changing values in a_detail, which only the first line shows. Thread-safe.
 	 */
 	class ReasonLog
 	{
@@ -110,7 +104,6 @@ namespace Util
 			return true;
 		}
 
-		/** @brief How many times a_reason was reported. */
 		std::uint64_t Count(std::string_view a_reason) const
 		{
 			std::scoped_lock lock(mutex);

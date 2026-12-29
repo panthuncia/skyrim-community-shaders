@@ -85,7 +85,7 @@ namespace Switches
 			return std::nullopt;
 		}
 
-		/** @brief Sets a variable in both copies of the environment: Win32's and the C runtime's (std::getenv reads its own). */
+		/** @brief Sets a variable for Win32 and for the C runtime, whose std::getenv reads a copy of its own. */
 		void WriteEnvironment(const std::string& a_name, const std::string& a_value)
 		{
 			SetEnvironmentVariableA(a_name.c_str(), a_value.c_str());
@@ -122,7 +122,6 @@ namespace Switches
 				value = inFile->second;
 		}
 #if defined(CS_RELEASE_PROFILE)
-		// Release builds take no lab test hooks: a switch the table marks as a test reads as unset.
 		if (const auto* row = SwitchRegistry::Find(name); value && row && row->kind == SwitchRegistry::Kind::Test) {
 			logger::warn("[Switches] {} is a lab test switch, which Release builds ignore", name);
 			value = std::nullopt;
@@ -221,7 +220,6 @@ namespace Switches
 
 	std::filesystem::path Directory()
 	{
-		// CommonLib's log folder: My Games\Skyrim Special Edition\SKSE, or Skyrim Special Edition GOG for the GOG build.
 		return logger::log_directory().value_or(std::filesystem::path{});
 	}
 

@@ -5,10 +5,8 @@
 #include <string_view>
 
 /**
-* @brief Cheap checks for CS state that one side of the split frame owns. CS runs the
-* game update on the game thread and its render half on the render thread at the same time, so state one side writes and the
-* other reads without a hand-off races. Each check logs once per call site when it fails, and does nothing before the
-* render thread starts or while it is parked (then one thread runs both sides).
+* @brief Cheap checks for CS state that the game thread or the render thread owns. A failed check logs once per call site. They do nothing
+* before the render thread starts or while it is parked, when one thread runs both sides.
 */
 namespace ThreadSide
 {
@@ -22,10 +20,8 @@ namespace ThreadSide
 	bool GameSideOfRunningSplit();
 
 	/**
-	* @brief Called where a CPU wait on DCLF's frame jobs is about to block, never on the path that finds them done. On the thread
-	* that renders (native's render thread, or the main thread while there is none) such a wait delays the whole frame, so it is
-	* counted, and logged as an error once per call site. Other threads, such as the submission thread, may
-	* wait. a_what names what is waited for.
+	* @brief Called where a CPU wait on DCLF's frame jobs is about to block. On the thread that renders it delays the whole frame, so it is
+	* counted, and logged as an error once per call site. a_what names what is waited for.
 	*/
 	void ReportRenderWait(std::string_view a_what, std::source_location a_where = std::source_location::current());
 

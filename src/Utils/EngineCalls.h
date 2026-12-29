@@ -11,10 +11,7 @@ namespace Util
 	/** @brief Set by a diagnostic that puts its own stubs at engine call sites, so EngineCallTarget looks past them. */
 	inline constinit std::atomic<CallStubTarget> g_callStubTarget{ nullptr };
 
-	/**
-	* @brief The function the CALL at a_callSite leads to, past a diagnostic's counting stub: the hooks chained there, then the engine's
-	* function. For CS code that calls through an engine call site itself, to run what is hooked there. a_callSite must hold a rel32 CALL.
-	*/
+	/** @brief Where the rel32 CALL at a_callSite leads, past a diagnostic's counting stub, for CS code that runs what is hooked there. */
 	inline std::uintptr_t EngineCallTarget(std::uintptr_t a_callSite) noexcept
 	{
 		if (const auto stubTarget = g_callStubTarget.load(std::memory_order_acquire))

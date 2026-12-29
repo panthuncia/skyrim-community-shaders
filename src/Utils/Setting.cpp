@@ -107,8 +107,8 @@ namespace CS
 		auto& cell = table.cells[a_id];
 		if (!cell)
 			cell = std::make_unique<AdoptedSettingCell>();
-		// Until a revision adopts another value, the bound value is the adopted one. A cell that has a value while revisions run keeps
-		// it: storing a new instance's default would stay, since setting the old value again changes no revision.
+		// A cell that has a value while revisions run keeps it: a new instance's default would stay in it, since setting the old value
+		// again changes no revision.
 		const bool adopted = adopting.load(std::memory_order_acquire) && cell->Size() == a_size;
 		if (a_size <= kAdoptedSettingCapacity && !adopted)
 			cell->Store(binding.raised.data(), a_size);

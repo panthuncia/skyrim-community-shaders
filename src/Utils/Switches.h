@@ -18,8 +18,7 @@
  * 3. the switches file, `<Documents>\My Games\Skyrim Special Edition\SKSE\CommunityShaders-DCLF.ini` (`Skyrim Special Edition GOG` on the GOG build), a flat `NAME=value` file.
  *    Named after its first user, it holds every switch.
  *
- * The file exists because the game does not reliably inherit the environment of whatever started it: Mod Organizer 2 hands the
- * game its own environment block, so switches exported by a launcher script never arrive.
+ * The file exists because Mod Organizer 2 hands the game its own environment block, so switches exported by a launcher script never arrive.
  *
  * Release builds (CS_RELEASE_PROFILE) read a switch the table marks as a lab test (SwitchRegistry::Kind::Test) as unset.
  *
@@ -41,10 +40,8 @@ namespace Switches
 	/** @brief Whether the value is a_value, ignoring ASCII case. */
 	bool EqualsNoCase(std::string_view a_name, std::string_view a_value);
 
-	/** @brief Whether the switch is "1", an opt-in. */
 	inline bool On(std::string_view a_name) { return Equals(a_name, "1"); }
 
-	/** @brief Whether the switch is "0", an opt-out of a default. */
 	inline bool Off(std::string_view a_name) { return Equals(a_name, "0"); }
 
 	/** @brief a_default when unset or not a number. */
@@ -56,15 +53,10 @@ namespace Switches
 	/** @brief The value as a path (values are UTF-8). Empty when unset. */
 	std::filesystem::path Path(std::string_view a_name);
 
-	/**
-	 * @brief Sets a switch in the environment (Win32's copy and the C runtime's, so DXVK and the Vulkan loader see it too) and in
-	 * the cache, so later reads return a_value. The test configuration's [env] and the graphics API's boot choice use it.
-	 */
+	/** @brief Sets a switch for later reads and in the environment (Win32's copy and the C runtime's), so DXVK and the Vulkan loader see it too. */
 	void Set(std::string_view a_name, std::string_view a_value);
 
-	/**
-	 * @brief Sets a switch for CS's own readers only. The environment keeps what it had, so no other library in the process sees it.
-	 */
+	/** @brief Sets a switch for CS's own readers only. */
 	void SetForCS(std::string_view a_name, std::string_view a_value);
 
 	/** @brief Set, unless the real environment already has the variable (it wins): false then. */
@@ -74,16 +66,12 @@ namespace Switches
 	std::filesystem::path Directory();
 
 	/**
-	 * @brief SKSEPlugin_Load, first: CommunityShaders.env beside the log, one NAME=value per line, '#' for comments, written into the
-	 * environment. A variable the real environment already has wins. Unlike the switches file it reaches DXVK and the Vulkan loader,
-	 * which read only the environment.
+	 * @brief SKSEPlugin_Load, first: writes CommunityShaders.env (NAME=value lines, '#' for comments) into the environment, where DXVK and the
+	 * Vulkan loader see it too. A variable the real environment already has wins.
 	 */
 	void ApplyEnvironmentFile();
 
-	/**
-	 * @brief SKSEPlugin_Load, before any switch is read: a value served as though the switches file set it (the test configuration's
-	 * dclf_ini). It wins over the file; the environment still wins over it.
-	 */
+	/** @brief SKSEPlugin_Load, before any switch is read: a value of the test configuration's dclf_ini. It wins over the switches file only. */
 	void SetFileValue(std::string_view a_name, std::string_view a_value);
 
 	/** @brief Every name the switches file sets, and every SetFileValue name. */
