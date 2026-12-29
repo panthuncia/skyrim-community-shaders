@@ -37,7 +37,7 @@ namespace Snapshot
 
 		// The engine lane's time per game update. The main thread runs it, since engine destructors touch Havok and renderer state unlocked. The three limits
 		// only spread the work: an entry goes after its GPU work for any value of them.
-		constexpr std::int64_t kEngineBudgetUs = 2000;
+		constexpr double kEngineBudgetMs = 2.0;
 		// A done entry goes after this many drains whatever the budget.
 		constexpr std::uint64_t kMostCarries = 240;
 		// Each drain lets go of at least this share of what waits, so a backlog shrinks whatever the budget.
@@ -50,6 +50,8 @@ namespace Snapshot
 			{
 				std::uint32_t count = 0;
 				std::int64_t ticks = 0;
+
+				void Add(std::int64_t a_ticks) { ++count, ticks += a_ticks; }
 			};
 			std::unordered_map<const std::type_info*, Row> entries, engine;
 
@@ -130,7 +132,7 @@ namespace Snapshot
 		 * @brief Lets go of the entries whose GPU work is done, in push order. Past the budget (0: none) what is left waits for the next drain. a_timed:
 		 * the stall probe times each release.
 		 */
-		void Drain(LaneState& a_lane, std::int64_t a_budget, bool a_timed)
+		void Drain(LaneState& a_lane, double a_budgetMs, bool a_timed)
 		{
 			auto& waiting = a_lane.waiting;
 			a_lane.queue.Drain([&](Entry&& a_entry) { waiting.push_back(std::move(a_entry)); });
@@ -150,21 +152,16 @@ namespace Snapshot
 				if (!entry.doneSince)
 					entry.doneSince = drain;
 				const bool overdue = drain - entry.doneSince >= kMostCarries;
-				if (a_budget && released >= least && !overdue && Util::ClockTicks() - start >= a_budget)
+				if (a_budgetMs && released >= least && !overdue && Util::TicksToMs(Util::ClockTicks() - start) >= a_budgetMs)
 					break;
 				auto object = std::move(entry.object);
 				const auto* kind = entry.kind;
 				waiting.pop_front();
 				++released;
-				if (!a_timed) {
-					object.reset();
-					continue;
-				}
-				const auto at = Util::ClockTicks();
+				const auto at = a_timed ? Util::ClockTicks() : 0;
 				object.reset();
-				auto& row = times.entries[kind];
-				++row.count;
-				row.ticks += Util::ClockTicks() - at;
+				if (a_timed)
+					times.entries[kind].Add(Util::ClockTicks() - at);
 			}
 			const std::size_t left = waiting.size();
 			for (auto it = gpuBusy.rbegin(); it != gpuBusy.rend(); ++it)
@@ -244,7 +241,6 @@ namespace Snapshot
 				const auto push = [&] {
 					if (last)
 						Push(Lane::Engine, std::move(last), 0);
-					last = nullptr;
 				};
 				std::uint64_t handed = 0, lastOnes = 0;
 				for (auto& references : a_handover->references)
@@ -310,7 +306,7 @@ namespace Snapshot
 			}
 		}
 
-		void GatherKept(std::shared_ptr<const void> a_object)
+		void Gather(std::shared_ptr<const void> a_object)
 		{
 			if (a_object)
 				TheLoose().Push({ .object = std::move(a_object) });
@@ -388,9 +384,7 @@ namespace Snapshot
 			const auto* kind = &typeid(*a_object);
 			const auto start = Util::ClockTicks();
 			a_object->DecRefCount();
-			auto& row = Times().engine[kind];
-			++row.count;
-			row.ticks += Util::ClockTicks() - start;
+			Times().engine[kind].Add(Util::ClockTicks() - start);
 		}
 
 		void ReleaseEngine(RE::NiPointer<RE::NiRefObject>& a_reference)
@@ -422,14 +416,9 @@ namespace Snapshot
 			// The loading screen hides a long update, and a load leaves the most to let go.
 			auto* ui = RE::UI::GetSingleton();
 			const bool loading = ui && ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME);
-			static const std::int64_t budget = [] {
-				LARGE_INTEGER frequency{};
-				::QueryPerformanceFrequency(&frequency);
-				return frequency.QuadPart * kEngineBudgetUs / 1'000'000;
-			}();
 			PushGathered();
 			Drain(LaneOf(Lane::Frame), 0, StallProbe::On());
-			Drain(LaneOf(Lane::Engine), loading ? 0 : budget, StallProbe::On());
+			Drain(LaneOf(Lane::Engine), loading ? 0 : kEngineBudgetMs, StallProbe::On());
 			SendHandover();
 			Holders::Service(Holders::Side::Game);
 		}
@@ -481,8 +470,7 @@ namespace Snapshot
 	{
 		if (this != &a_other) {
 			Let();
-			object = a_other.object;
-			a_other.object = nullptr;
+			object = std::exchange(a_other.object, nullptr);
 		}
 		return *this;
 	}

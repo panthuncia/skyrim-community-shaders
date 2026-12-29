@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 #include <typeinfo>
+#include <utility>
 #include <vector>
 
 namespace RE
@@ -62,17 +63,11 @@ namespace Snapshot
 			PushKind(a_lane, std::move(a_object), NewestFrame(), typeid(T));
 		}
 
-		void GatherKept(std::shared_ptr<const void> a_object);
-
 		/**
 		 * @brief Any thread. AfterThisFrame on the engine lane, for small objects pushed by the thousand each second: up to 64 share a lane entry, since the
 		 * drain costs time per entry.
 		 */
-		template <class T>
-		void Gather(std::shared_ptr<T> a_object)
-		{
-			GatherKept(std::move(a_object));
-		}
+		void Gather(std::shared_ptr<const void> a_object);
 
 		/** @brief One engine reference, which the drain hands to the worker (ReleaseOnWorker). */
 		void Gather(RE::NiPointer<RE::NiRefObject>&& a_reference);
@@ -125,7 +120,7 @@ namespace Snapshot
 		explicit EngineRef(RE::NiRefObject* a_object);
 		EngineRef(const EngineRef& a_other);
 		EngineRef(EngineRef&& a_other) noexcept :
-			object(a_other.object) { a_other.object = nullptr; }
+			object(std::exchange(a_other.object, nullptr)) {}
 		EngineRef& operator=(const EngineRef& a_other);
 		EngineRef& operator=(EngineRef&& a_other) noexcept;
 		~EngineRef();
