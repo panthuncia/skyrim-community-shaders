@@ -1,4 +1,3 @@
-
 #include "ScreenSpaceShadowsPasses.h"
 #include "RenderGraph/Fatal.h"
 
@@ -22,12 +21,8 @@
 
 #include <OpenRenderGraph/Host/HostAccess.h>
 #include <Render/LatchBlock.h>
-#include <Render/PassBuilders.h>
-#include <RenderPasses/Base/TypedRenderGraphPass.h>
-#include <Resources/ExternalTextureResource.h>
-#include <Resources/VersionedTexture.h>
 
-#include <cstddef>
+#include <array>
 #include <optional>
 #include <string>
 #include <utility>
@@ -36,9 +31,6 @@
 namespace
 {
 	constexpr const char* kClientId = "cs.screen-space-shadows";
-	constexpr const char* kShader = "ScreenSpaceShadows/RaymarchCS.hlsl";
-	// Published under this name for DCLF's t45.
-	constexpr std::string_view kTextureName = ScreenSpaceShadowsPasses::kShadowTextureId;
 	constexpr std::uint32_t kMaxDispatches = ScreenSpaceShadows::Dispatches::kMax;
 	// After the dispatches' entries. Every commit opens it.
 	constexpr std::uint32_t kClearEntry = kMaxDispatches;
@@ -53,15 +45,12 @@ namespace
 		ShaderBindings::Handle depthTexture, outputTexture, pointBorderSampler, perFrame;
 	};
 
-	// Each dispatch's RaymarchConstants, at the alignment its constant buffer view needs. The group counts are in the run gate.
-	struct RaymarchLatchData
+	// A dispatch's RaymarchConstants, at the alignment its constant buffer view needs.
+	struct alignas(org::ConstantViews::kAlignment) RaymarchEntry
 	{
-		struct alignas(org::ConstantViews::kAlignment) Entry
-		{
-			ScreenSpaceShadows::RaymarchCB constants;
-		};
-		Entry dispatches[kMaxDispatches];
+		ScreenSpaceShadows::RaymarchCB constants;
 	};
+	using RaymarchLatchData = std::array<RaymarchEntry, kMaxDispatches>;
 
 	struct Program
 	{
@@ -97,7 +86,7 @@ namespace
 		auto program = std::make_shared<Program>();
 		program->sampleCount = a_sampleCount;
 		program->compute = ComputeProgram::Load(a_device,
-			{ .source = kShader, .constantWords = ShaderBindings::Words<RaymarchBlock>(), .defines = std::move(a_defines), .commonDefines = false });
+			{ .source = "ScreenSpaceShadows/RaymarchCS.hlsl", .constantWords = ShaderBindings::Words<RaymarchBlock>(), .defines = std::move(a_defines), .commonDefines = false });
 		return program->compute ? program : nullptr;
 	}
 
@@ -133,90 +122,22 @@ namespace
 		org::OwnedDescriptorBinding sampler;
 	};
 
-	// Every dispatch of the list's capacity, with constants from the latch and counts from the gate.
-	struct RaymarchBindings
-	{
-		org::DeclaredViewToken depth, output;
-	};
-
-	struct RaymarchFrame
-	{
-		std::shared_ptr<const Program> program;
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::shared_ptr<const RenderGraph::RunGate> gate;
-		std::uint32_t sampler = 0;
-	};
-
-	class RaymarchPass final : public org::TypedRenderGraphPass<RaymarchPass, RaymarchFrame, RaymarchBindings>
-	{
-	public:
-		RaymarchPass(const Fixed& a_fixed, const Shape& a_shape) :
-			program(a_shape.program), latch(a_fixed.latch), gate(a_fixed.gate), sampler(a_fixed.sampler.Index()), depth(a_shape.depth),
-			output(a_fixed.output->Versioned())
-		{}
-
-		RaymarchBindings Declare(org::PassBuilder& a_builder)
-		{
-			a_builder.PreferQueue(org::QueueKind::Graphics);
-			const auto in = depth.resource ? a_builder.ShaderResource(depth.resource).View() :
-			                                 a_builder.ShaderResource(org::ResourceIdentifier(depth.published)).View();
-			// A resize is a new version of the slot, written with no build.
-			return { in, a_builder.UnorderedAccess(org::ResourceResolverAndRange(*output)).View() };
-		}
-
-		void Revision(std::vector<std::uint64_t>& a_out) const
-		{
-			FrameAnchors::RevisionOf(a_out, program.get(), latch.get(), gate.get(), depth.resource.Key());
-			a_out.push_back(std::hash<std::string_view>{}(depth.published));
-			FrameAnchors::RevisionOf(a_out, output.get());
-		}
-
-		RaymarchFrame Prepare(const RaymarchBindings&, const org::PassPrepareContext&) const { return { program, latch, gate, sampler }; }
-
-		static void Record(const RaymarchBindings& a_bindings, const RaymarchFrame& a_frame, org::PassRecordContext& a_recording)
-		{
-			if (!a_frame.program)
-				return;
-			const org::RunRef run = a_recording.Run();
-			RaymarchBlock block{ a_recording.Index(a_bindings.depth), a_recording.Index(a_bindings.output), a_frame.sampler, {} };
-			// Bend's dispatches write separate pixels, so they need no barrier between them.
-			for (std::uint32_t i = 0; i < kMaxDispatches; ++i) {
-				block.perFrame = ShaderBindings::ConstantsOf(*a_frame.latch, run,
-					static_cast<std::uint32_t>(offsetof(RaymarchLatchData, dispatches) + i * sizeof(RaymarchLatchData::Entry)));
-				a_frame.gate->Dispatch(a_recording, *a_frame.program->compute, ShaderBindings::Data(block), i);
-			}
-		}
-
-	private:
-		std::shared_ptr<const Program> program;
-		std::shared_ptr<const org::LatchBlock> latch;
-		std::shared_ptr<const RenderGraph::RunGate> gate;
-		std::uint32_t sampler;
-		DepthSource depth;
-		std::shared_ptr<org::VersionedTexture> output;
-	};
-
 	/** @brief The registration for a new shape, when a revision starts. */
 	bool MakeClient(const std::shared_ptr<const Fixed>& a_fixed, const Shape& a_shape, FrameAnchors::ClientDesc& a_client)
 	{
+		using namespace RenderGraph::AnchorPasses;
 		a_client.id = kClientId;
-		a_client.passes.push_back({ .name = "cs.screen-space-shadows.clear",
-			.anchor = FrameAnchors::Anchor::Prepass,
-			.order = 100,
-			.kind = FrameAnchors::PassKind::Compute,
-			// Clear to white. Skips a run that left its entry closed.
-			.make =
-				[a_fixed] {
-					return RenderGraph::AnchorPasses::MakeClear(
-						RenderGraph::AnchorPasses::ClearOf("cs.screen-space-shadows.clear", *a_fixed->output, { 1.0f, 1.0f, 1.0f, 1.0f }, kClearEntry), a_fixed->gate);
-				},
-			.atExecution = true });
+		Builder builder(FrameAnchors::Anchor::Prepass, kClientId, 100, a_fixed->latch, a_fixed->gate);
+		builder.Add(ClearOf("clear", *a_fixed->output, { 1.0f, 1.0f, 1.0f, 1.0f }, kClearEntry));
+		// Bend's dispatches write separate pixels, so they need no barrier between them.
 		if (a_shape.program)
-			a_client.passes.push_back({ .name = "cs.screen-space-shadows.raymarch",
-				.anchor = FrameAnchors::Anchor::Prepass,
-				.order = 101,
-				.kind = FrameAnchors::PassKind::Compute,
-				.make = [a_fixed, a_shape]() -> std::shared_ptr<org::RenderPass> { return std::make_shared<RaymarchPass>(*a_fixed, a_shape); } });
+			builder.Add(Dispatch{ .name = "raymarch",
+				.program = a_shape.program->compute,
+				.bindings = { a_shape.depth.resource ? Bind::Srv(a_shape.depth.resource) : Bind::Published(a_shape.depth.published), Bind::Uav(*a_fixed->output),
+					Bind::Handle(a_fixed->sampler.Index()), Bind::Constants(0, sizeof(RaymarchEntry)) },
+				.gate = 0,
+				.steps = kMaxDispatches });
+		a_client.passes = builder.TakeOrFatal(ScreenSpaceShadowsPasses::kName);
 		a_client.registerResources = [a_fixed](org::RenderGraph& a_graph) { a_fixed->output->Register(a_graph); };
 		a_client.gates = { a_fixed->gate };
 		const bool raymarch = static_cast<bool>(a_shape.program);
@@ -228,7 +149,7 @@ namespace
 			const auto dispatches = globals::features::screenSpaceShadows.BuildDispatches();
 			RaymarchLatchData data{};
 			for (std::uint32_t i = 0; i < dispatches.count; ++i)
-				data.dispatches[i].constants = dispatches.constants[i];
+				data[i].constants = dispatches.constants[i];
 			a_fixed->latch->WriteValue(RenderGraph::RunGate::Current(), 0, data);
 			for (std::uint32_t i = 0; i < dispatches.count; ++i)
 				a_fixed->gate->OpenDispatch(i, dispatches.groups[i][0], dispatches.groups[i][1], dispatches.groups[i][2]);
@@ -257,7 +178,6 @@ namespace ScreenSpaceShadowsDetail
 
 struct ScreenSpaceShadowsPasses::Impl
 {
-	std::shared_ptr<const Fixed> fixed;
 	// Declared at Setup and kept. A new sample count is a program built off the render thread, a new shape a new client.
 	RenderGraph::Frame::DeclaredProgram<Program> program;
 	RenderGraph::Frame::DeclaredClient client;
@@ -268,58 +188,44 @@ ScreenSpaceShadowsPasses::~ScreenSpaceShadowsPasses() = default;
 
 void ScreenSpaceShadowsPasses::Setup(const D3D11_TEXTURE2D_DESC& a_desc)
 {
-	// Once a session. The texture is published, so it is never torn down.
 	auto* host = BeginSetup();
 	if (!host)
 		return;
-	try {
-		using namespace RenderGraph::Frame;
-		const auto& bend = globals::features::screenSpaceShadows.bendSettings;
-		const auto& terrainEnabled = globals::features::terrainBlending.settings.Enabled;
-		auto fixed = std::make_shared<Fixed>();
-		// Point, border white, since beyond the screen is far depth with no shadow.
-		fixed->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointBorderWhite);
-		// Published, so never aliased. Declared on the render size: readers Load it by pixel, and Bend's dispatches write only inside the render size. A new size is a new version, adopted with a frame
-		// revision, with no graph build.
-		fixed->output = DeclareTexture2D(std::string(kTextureName), RenderSized(a_desc),
-			GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
-		fixed->latch = RenderGraph::MakeLatch("cs.screen-space-shadows.latch", static_cast<std::uint32_t>(sizeof(RaymarchLatchData)));
-		// One entry per dispatch of Bend's list, plus the clear.
-		fixed->gate = RenderGraph::RunGate::Create("cs.screen-space-shadows.dispatches", kMaxDispatches + 1);
-		if (!fixed->sampler || !fixed->output)
-			Fatal("its sampler or its texture could not be made");
-		auto made = std::make_unique<Impl>();
-		if (!PrepassCopy())
-			Fatal("the z-prepass copy has no slot");
-		// The sample count follows the multiplier and the render size. Its programs are built on the programs lane, before the
-		// revision that needs them starts.
-		made->program = DeclareProgram("ScreenSpaceShadows::Raymarch", DependsOn(Vars::RenderSize(), bend.SampleCount), [](const Inputs& a_in) { return SampleCountFor(a_in); }, [device = org::host::Device(*host), defines = ResolveDefines()](const std::uint32_t& a_sampleCount) { return LoadProgram(device, a_sampleCount, defines); });
-		if (!made->program)
-			Fatal("its program could not be made");
-		const std::shared_ptr<const Fixed> shared = fixed;
-		auto* self = made.get();
-		made->client = DeclareClient<Shape>(
-			kClientId, DependsOn(bend.Enable, bend.SampleCount, Vars::RenderSize(), terrainEnabled, TerrainBlendingPasses::PagesVar()),
-			[self](const Inputs& a_in) -> std::optional<Shape> {
-				Shape shape;
-				if (a_in.Get(globals::features::screenSpaceShadows.bendSettings.Enable))
-					shape.program = self->program.For(a_in);
-				shape.depth = DepthFor(a_in);
-				if (!shape.depth)
-					return std::nullopt;
-				return shape;
-			},
-			[shared](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return MakeClient(shared, a_shape, a_client); });
-		// DCLF's colour passes read it by name, ordered after the raymarch. Published once: readers follow its versions.
-		PublishedResources::Publish(*fixed->output);
-		made->fixed = shared;
-		impl = std::move(made);
-		logger::info(
-			"[ORG] Screen Space Shadows runs on the render graph ({}x{}, {} samples, depth from {}); its texture, program and client follow "
-			"the frame revisions",
-			a_desc.Width, a_desc.Height, SampleCountFor(Inputs(nullptr)),
-			DepthLabel(DepthFor(Inputs(nullptr))));
-	} catch (const std::exception& e) {
-		Fatal(fmt::format("setup threw: {}", e.what()));
-	}
+	using namespace RenderGraph::Frame;
+	const auto& bend = globals::features::screenSpaceShadows.bendSettings;
+	const auto& terrainEnabled = globals::features::terrainBlending.settings.Enabled;
+	auto fixed = std::make_shared<Fixed>();
+	// Point, border white, since beyond the screen is far depth with no shadow.
+	fixed->sampler = ShaderBindings::Sampler(ShaderBindings::SamplerPreset::PointBorderWhite);
+	// Published, so never aliased. Declared on the render size: readers Load it by pixel, and Bend's dispatches write only inside the render size. A new size is a new version, adopted with a frame
+	// revision, with no graph build.
+	fixed->output = DeclareTexture2D(std::string(kShadowTextureId), RenderSized(a_desc),
+		GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
+	fixed->latch = RenderGraph::MakeLatch("cs.screen-space-shadows.latch", static_cast<std::uint32_t>(sizeof(RaymarchLatchData)));
+	// One entry per dispatch of Bend's list, plus the clear.
+	fixed->gate = RenderGraph::RunGate::Create("cs.screen-space-shadows.dispatches", kMaxDispatches + 1);
+	if (!PrepassCopy())
+		Fatal("the z-prepass copy has no slot");
+	auto made = std::make_unique<Impl>();
+	// The sample count follows the multiplier and the render size. Its programs are built on the programs lane, before the
+	// revision that needs them starts.
+	made->program = DeclareProgram("ScreenSpaceShadows::Raymarch", DependsOn(Vars::RenderSize(), bend.SampleCount), [](const Inputs& a_in) { return SampleCountFor(a_in); }, [device = org::host::Device(*host), defines = ResolveDefines()](const std::uint32_t& a_sampleCount) { return LoadProgram(device, a_sampleCount, defines); });
+	made->client = DeclareClient<Shape>(
+		kClientId, DependsOn(bend.Enable, bend.SampleCount, Vars::RenderSize(), terrainEnabled, TerrainBlendingPasses::PagesVar()),
+		[self = made.get()](const Inputs& a_in) -> std::optional<Shape> {
+			Shape shape;
+			if (a_in.Get(globals::features::screenSpaceShadows.bendSettings.Enable))
+				shape.program = self->program.For(a_in);
+			shape.depth = DepthFor(a_in);
+			return shape;
+		},
+		[fixed](const Shape& a_shape, FrameAnchors::ClientDesc& a_client) { return MakeClient(fixed, a_shape, a_client); });
+	// DCLF's colour passes read it by name, ordered after the raymarch. Published once: readers follow its versions.
+	PublishedResources::Publish(*fixed->output);
+	impl = std::move(made);
+	logger::info(
+		"[ORG] Screen Space Shadows runs on the render graph ({}x{}, {} samples, depth from {}); its texture, program and client follow "
+		"the frame revisions",
+		a_desc.Width, a_desc.Height, SampleCountFor(Inputs(nullptr)),
+		DepthLabel(DepthFor(Inputs(nullptr))));
 }
