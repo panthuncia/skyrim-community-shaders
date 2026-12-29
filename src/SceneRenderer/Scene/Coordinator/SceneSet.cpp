@@ -1,5 +1,4 @@
-// The DCLF set: who draws an object, decided by each scene pass's commit. Also the pass itself, its publication, and the lookups
-// and table snapshots it carries. Scene lane.
+// Who draws an object, decided by each pass's commit. Also the pass itself, its publication and the table snapshots. Scene lane.
 
 #include "Internal.h"
 #include "SceneRenderer/EngineAccess/SceneClock.h"
@@ -26,7 +25,6 @@ namespace SceneRenderer::Scene
 {
 	std::uint32_t Coordinator::SetCapability()
 	{
-		// Main always. Shadow and occlusion once set up. Each view's phase once it is drawable.
 		std::uint32_t phases = kSetMain | IndirectDraws::Get().ShadowCapability();
 		const auto& views = Extensions::Views();
 		for (std::size_t v = 0; v < views.views.size(); ++v)
@@ -40,8 +38,7 @@ namespace SceneRenderer::Scene
 		const auto flags = tables.objects[a_slot].flags;
 		if (flags & kObjectFree)
 			return 0;
-		// A first-person slot takes part in its view alone: the skeleton is in no world view. That view draws no decal groups (its decals
-		// are forward objects) and no shadow-only objects.
+		// The first-person skeleton is in no world view. Its view draws no decal groups, since its decals are forward objects.
 		if (const auto view = ViewRootOfSlot(a_slot); view != Api::kNoViewSet) {
 			const auto p = tables.objects[a_slot].pipelineIndex;
 			const bool forward = (flags & kObjectForward) && p < tables.pipelines.size() && RasterForward(tables.pipelines[p].rasterFlags);
@@ -94,12 +91,11 @@ namespace SceneRenderer::Scene
 
 	std::optional<WaitReason> Coordinator::MainWaitWith(std::uint32_t a_slot, std::uint32_t a_pipeline, std::uint32_t a_material) const
 	{
-		// What a main build's pair resolution needs from this pass's lookups. A member that fails the tables' own checks is a defect set parity reports.
+		// What a main build's pair resolution needs. A member that fails the tables' own checks is a defect set parity reports.
 		const auto& object = tables.objects[a_slot];
 		const std::uint32_t p = a_pipeline, m = a_material;
 		if ((object.flags & kObjectNoBindings) || !PipelineDrawableIn(tables, lookups, p))
 			return WaitReason::Pipeline;
-		// A refraction object is not drawn until the catalog has the refraction pipeline.
 		if (const std::uint32_t raster = tables.pipelines[p].rasterFlags; RasterRefraction(raster) && !(lookupsCatalog && lookupsCatalog->RefractionOf(raster).pipeline))
 			return WaitReason::RefractionPipeline;
 		if (m >= lookups.materials.size() || m >= tables.materialSlotKey.size() || !lookups.materials[m].resolved || lookups.materials[m].key != tables.materialSlotKey[m])
@@ -110,7 +106,6 @@ namespace SceneRenderer::Scene
 			return WaitReason::ShadowMask;
 		if (!lookups.samplersResolved || lookups.nullTexture == Lookups::kNone)
 			return WaitReason::SharedLookups;
-		// A ProjectedUV pipeline, except Hair, binds the projected textures.
 		const auto& family = Extensions::FamilyRules(tables.pipelines[p].rasterFlags);
 		if (const auto pass = tables.pipelines[p].passDescriptor; (pass & family.projectedPassBit) && (family.kind || LightingTechniqueOf(pass) != kLightingTechniqueHair))
 			for (const auto index : lookups.projectedTextures)
@@ -121,7 +116,7 @@ namespace SceneRenderer::Scene
 			return WaitReason::Geometry;
 		if (!IndirectDraws::Get().FitsScene(tables, a_slot, false))
 			return WaitReason::BufferGrowth;
-		// A decal needs its ordered slots in its group's range, one per range it draws.
+		// One ordered slot per range it draws.
 		if (const std::uint32_t group = ObjectDecalGroup(object.flags))
 			if (a_slot >= tables.rangeOrdinal.size() || tables.rangeOrdinal[a_slot] >= tables.rangeCount[group - 1])
 				return WaitReason::DecalSlot;
@@ -138,11 +133,10 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::LeaveSet(std::uint32_t a_slot, std::uint8_t a_lost, bool a_partner)
 	{
-		// A claim is the whole object, so losing any phase loses all of them.
 		if (a_slot < setPhasesNext.size() && (setPhasesNext[a_slot] & a_lost)) {
 			a_lost = setPhasesNext[a_slot];
 			setPhasesNext[a_slot] &= static_cast<std::uint8_t>(~a_lost);
-			// The set's phases are keyed by base geometry, and are this slot's only while it owns that geometry.
+			// The set's phases are this slot's only while it owns the geometry.
 			if (const auto* geometry = a_slot < setGeometry.size() ? setGeometry[a_slot] : nullptr; geometry && setBuilding) {
 				const auto owner = setMemberSlot.find(geometry);
 				const bool owns = owner != setMemberSlot.end() && owner->second == a_slot;
@@ -199,13 +193,12 @@ namespace SceneRenderer::Scene
 
 	std::size_t Coordinator::TakeClaimsEntry()
 	{
-		// The first free entry.
 		return claimsPool.Take([](const auto&) { return std::uint64_t{ 0 }; }).index;
 	}
 
 	void Coordinator::RefreshPending()
 	{
-		// The slots waiting to join, for the claims. Made whole only when a waiting slot was decided.
+		// Made whole only when a waiting slot was decided.
 		if (!streamWaiting.empty())
 			setPendingDirty = true;
 		if (!std::exchange(setPendingDirty, false))
@@ -263,7 +256,6 @@ namespace SceneRenderer::Scene
 		const std::size_t index = TakeClaimsEntry();
 		auto& entry = claimsPool[index];
 		auto& phases = entry.snapshot->phases;
-		// Caught up by the keys written since its last publication, or copied whole when the log no longer reaches it.
 		auto refresh = [&](const RE::BSGeometry* a_geometry) {
 			if (const auto it = setBuilding->phases.find(a_geometry); it != setBuilding->phases.end())
 				phases.insert_or_assign(a_geometry, it->second);
@@ -291,13 +283,12 @@ namespace SceneRenderer::Scene
 		claimsFresh = true;
 		setSnapshotDirty = false;
 		++setStats.publications;
-		// One behind the bound is copied whole.
 		setPhaseLog.Trim(1u << 16);
 	}
 
 	Coordinator::SlotDecision Coordinator::DecideSlot(std::uint32_t a_slot, bool a_live, std::uint32_t a_drawn) const
 	{
-		// Read-only. Claims are whole-object, so all participating phases if ready for all, else none.
+		// Claims are whole-object: all participating phases if ready for all, else none.
 		SlotDecision d;
 		if (!a_live || a_slot >= tables.objects.size())
 			return d;
@@ -312,7 +303,7 @@ namespace SceneRenderer::Scene
 			if (d.whyCount < d.whys.size())
 				d.whys[d.whyCount++] = a_why;
 		};
-		// The main phase needs its binding. Shadow and occlusion phases draw from the record alone.
+		// Shadow and occlusion phases draw from the record alone.
 		if (phases & kSetMain) {
 			bool main = IsResidentSlot(a_slot);
 			if (const auto why = main ? MainWait(a_slot) : std::nullopt) {
@@ -328,7 +319,7 @@ namespace SceneRenderer::Scene
 			if (!(phases & entry.phase))
 				continue;
 			if (entry.membership == Api::ViewMembership::CategoryRoot) {
-				// A first-person view draws with the main rows and bindings, plus its own pipelines in the catalog.
+				// A first-person view draws with the main rows and bindings, plus its own pipelines.
 				bool member = IsResidentSlot(a_slot);
 				if (const auto why = member ? MainWait(a_slot) : std::nullopt) {
 					waiting(*why);
@@ -341,7 +332,6 @@ namespace SceneRenderer::Scene
 				if (!member)
 					phases &= static_cast<std::uint8_t>(~entry.phase);
 			} else if (!IndirectDraws::Get().ViewSlotReady(view, tables, lookups, lookupsCatalog.get(), a_slot)) {
-				// The reflection's faces need the slot's forward pipeline in the catalog the revision resolves from.
 				waiting(WaitReason::ReflectionPipeline);
 				phases &= static_cast<std::uint8_t>(~entry.phase);
 			}
@@ -358,7 +348,6 @@ namespace SceneRenderer::Scene
 			d.phases = phases;
 			return d;
 		}
-		// Not ready for all: `d.phases` stays 0.
 		d.partial = phases != 0;
 		return d;
 	}
@@ -366,15 +355,15 @@ namespace SceneRenderer::Scene
 	struct Coordinator::SetCommit
 	{
 		std::size_t objects = 0;
-		bool live = false;          // the scene is built (else the set is empty)
-		std::uint32_t drawn = 0;    // the phases DCLF can draw (SetCapability)
+		bool live = false;          // the scene is built, else the set is empty
+		std::uint32_t drawn = 0;    // SetCapability
 		bool gatesLive = false;     // a component asks for veto work (CommitLive)
-		bool waitingMoved = false;  // a waiting mark moved (setWaiting gained or lost a slot): else the list stands as the last compaction left it
+		bool waitingMoved = false;  // setWaiting gained or lost a slot
 	};
 
 	void Coordinator::CommitMembershipEvents(const SetCommit& a_commit)
 	{
-		// New phases, new tables or a log the cursor cannot continue evaluate every slot.
+		// New phases, new tables or a log the cursor cannot continue.
 		auto& setPhases = setPhasesNext;
 		const std::size_t objects = a_commit.objects;
 		const bool live = a_commit.live;
@@ -382,7 +371,7 @@ namespace SceneRenderer::Scene
 		const bool everything = drawn != setPhaseMask || !setCursor.Continues(tables.changeLog, tablesGeneration) || setPhases.size() > objects;
 		if (everything) {
 			++setStats.resyncs;
-			// A load that never finishes can resync hundreds of times a scene frame, so the lines are capped per window.
+			// A load that never finishes can resync hundreds of times a scene frame.
 			constexpr std::uint32_t kLinesPerWindow = 8;
 			constexpr std::uint32_t kWindowFrames = 600;
 			static std::uint32_t logWindow = ~0u;
@@ -436,7 +425,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::CommitReadinessSources()
 	{
-		// A waiting slot is requeued when a source it waits on moved, or any did for kWaitOther.
 		const std::array<std::uint64_t, kWaitSources> readiness{ (std::uint64_t(lookups.versionCounter) << 32) ^ lookups.generation, lookups.shadowGeneration,
 			tables.constantsStamp, IndirectDraws::Get().SceneFitSerial() };
 		std::uint8_t moved = 0;
@@ -476,7 +464,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::CommitShadowModeRequeues(std::size_t a_objects)
 	{
-		// New shadow view modes or rasterizer states may need pipelines a caster lacks. Read from the lane's lookups, never the render thread's.
+		// They may need pipelines a caster lacks. Read from the lane's lookups, never the render thread's.
 		auto& setPhases = setPhasesNext;
 		if (const std::uint64_t modes = lookups.shadowInputsSerial; modes != setShadowModes) {
 			setShadowModes = modes;
@@ -527,7 +515,7 @@ namespace SceneRenderer::Scene
 			setWaitingMark[a_slot] = a_wait ? 1 : 0;
 			a_commit.waitingMoved = true;
 			if (a_wait)
-				setWaiting.push_back(a_slot);  // compacted below
+				setWaiting.push_back(a_slot);
 		}
 		if (a_wait || a_commit.waitingMoved)
 			setPendingDirty = true;
@@ -535,7 +523,7 @@ namespace SceneRenderer::Scene
 		if (before == a_phases)
 			return;
 		setPhases[a_slot] = a_phases;
-		MarkSetApply(a_slot);  // the record's kObjectMember and Tables::setPhases, at ApplySet
+		MarkSetApply(a_slot);
 		if (!before || !a_phases)
 			++(a_phases ? setStats.joined : setStats.left);
 		if (before && !a_phases) {
@@ -549,7 +537,6 @@ namespace SceneRenderer::Scene
 			if (cause == LeaveCause::Waiting && a_slot < setWaitWhy.size())
 				++setStats.leftWaiting[(std::min<std::size_t>)(setWaitWhy[a_slot], setStats.leftWaiting.size() - 1)];
 		}
-		// The set's phases are keyed by base geometry, so a layer is a member with its base.
 		if (tables.IsLayer(a_slot))
 			return;
 		if (const auto* old = setGeometry[a_slot]; old && !a_phases) {
@@ -579,7 +566,7 @@ namespace SceneRenderer::Scene
 			const std::uint32_t slot = setQueue[q];
 			if (slot >= objects)
 				continue;
-			// A layer drawn without its base, or a base without its layer, looks wrong, so they are members together.
+			// A layer drawn without its base, or a base without its layer, looks wrong.
 			const std::uint32_t partner = tables.IsLayer(slot) ? tables.layerBase[slot] : slot < tables.layerOf.size() ? tables.layerOf[slot] :
 			                                                                                                             kNoObjectSlot;
 			bool wait = false, partial = false;
@@ -697,7 +684,6 @@ namespace SceneRenderer::Scene
 				setLackingCount[v] += ((a_is & bit) ? 1u : 0u) - ((a_was & bit) ? 1u : 0u);
 			}
 		};
-		// The slots a smaller table no longer has lack nothing.
 		for (std::size_t slot = objects; slot < setLacking.size(); ++slot)
 			countLacking(setLacking[slot], 0);
 		setLacking.resize(objects, 0);
@@ -727,7 +713,7 @@ namespace SceneRenderer::Scene
 			}
 			if (applied[slot] == phases)
 				continue;
-			// kObjectMember is the main builds' GPU input. The shadow builds read the phases.
+			// The main builds' GPU input. The shadow builds read the phases.
 			applied[slot] = phases;
 			if (!(tables.objects[slot].flags & kObjectFree)) {
 				auto& object = tables.objects[slot];
@@ -772,8 +758,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::CheckClaimsDrawable()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.CheckClaimsDrawable");
-		// The commit judged every slot the log named, and nothing writes the tables before this publication. So any claimed phase the
-		// tables do not draw is a defect. It is reported and the claim stands.
+		// Nothing writes the tables between the commit and this publication, so a claimed phase they do not draw is a defect. The claim stands.
 		auto check = [&](std::uint32_t a_slot) {
 			if (a_slot >= setPhasesApplied.size() || a_slot >= setGeometryApplied.size())
 				return;
@@ -812,7 +797,7 @@ namespace SceneRenderer::Scene
 
 	namespace
 	{
-		/** @brief The newest publication's tables and lookups, for texture streaming. */
+		/** @brief For texture streaming. */
 		org::async::PublishedValue<const PublishedScene>& LatestScene()
 		{
 			static org::async::PublishedValue<const PublishedScene> scene;
@@ -823,7 +808,7 @@ namespace SceneRenderer::Scene
 	void Coordinator::PublishScene()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.PublishScene");
-		// A pass whose only changes are frame deltas publishes the last tables again. The snapshot builder then reposts the last snapshot.
+		// A pass whose only changes are frame deltas publishes the last tables again, and the snapshot builder reposts the last snapshot.
 		const auto& pace = paceStats;
 		bool deltasOnly = publishedKey && !publishForced && publishedTables && setApply.empty() && !setSnapshotDirty &&
 		                  publicationJoined.empty() &&
@@ -878,7 +863,6 @@ namespace SceneRenderer::Scene
 		publication->lookups = publishedLookups;
 		LatestScene().Publish(std::make_shared<const PublishedScene>(PublishedScene{ publication->tables, publication->lookups }));
 		publication->catalog = publishedCatalog;
-		// The frame reads candidates only from the publication, never the coordinator.
 		publication->entryCandidates = entryCandidates;
 		auto& revision = publication->revision;
 		revision.pipelines = static_cast<std::uint32_t>(tables.pipelines.size());
@@ -901,7 +885,6 @@ namespace SceneRenderer::Scene
 		deltas.eventFrame = publication->eventFrame;
 		deltas.stamp = passWorld;
 		channels.publicationLog.Append(std::move(deltas));
-		// A skipped publication loses nothing of the log.
 		IndirectDraws::Get().PostSnapshotWork(std::move(publication), passWorld);
 	}
 
@@ -934,7 +917,6 @@ namespace SceneRenderer::Scene
 	void Coordinator::TakeFrameInputs()
 	{
 		DCLF_ZONE("CS.DCLF.Scene.TakeFrameInputs");
-		// Once a pass at its start, so its globals and inputs are one frame's.
 		const bool taken = channels.frameInputs.TakeInto(sceneInputs);
 		// Never the live toggles, which the render thread may apply mid-pass.
 		if (!sceneInputs.frame)
@@ -966,7 +948,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::PublishIfDue()
 	{
-		// A publication the builder has not taken would only be replaced, so the pass defers and its changes ride the next one.
+		// The builder would only replace a publication it has not taken, so the changes ride the next one.
 		DCLF_SCENE_PART(Publish, "CS.DCLF.Scene.Publish");
 		auto& pace = paceStats;
 		++pace.passes;
@@ -1000,7 +982,6 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::RunSceneWork()
 	{
-		// A record bound in this pass is committed in it and published with it or the next publishing pass.
 		const auto workStart = std::chrono::steady_clock::now();
 		{
 			DCLF_ZONE("CS.DCLF.Scene.TakeAheadContext");
@@ -1026,7 +1007,7 @@ namespace SceneRenderer::Scene
 			TakeCategoryCapture();
 		}
 		{
-			// Gate outcomes are taken before the tracker's stack, since an outcome is posted after its gate's events. A load screen's batch carries them unapplied.
+			// Before the tracker's stack, since an outcome is posted after its gate's events. A load screen's batch carries them unapplied.
 			DCLF_ZONE("CS.DCLF.Scene.TakeGateOutcomes");
 			ComponentsTake();
 		}
@@ -1041,13 +1022,12 @@ namespace SceneRenderer::Scene
 			if (applied)
 				ComponentsChannelKeys(Api::ChannelApply::AfterBatch, nullptr);
 		}
-		// Out of the world no frame runs the walk that frees slots, and no publication takes the open batch. The first pass after the
-		// end resets the tables as at a load (EndWorldTables), and the batch is closed here. It goes once the publications made before are let go, which the frame side does when
-		// the world ends.
+		// Out of the world no frame runs the walk that frees slots, and no publication takes the open batch. The first pass after the end resets
+		// the tables as at a load and closes the batch, which goes once the frame side let go of the earlier publications.
 		if (LeftWorld()) {
 			::Snapshot::Holders::RunEnds(::Snapshot::Holders::Scope::World, ::Snapshot::Holders::Side::SceneLane);
-			// The frame side returns the publications it held as it lets go, after this lane first saw the world end, and wakes a pass
-			// once it did. Each batch returns as the last publication that may name it goes. Its leases go now, since no epoch runs.
+			// The frame side returns the publications it held and then wakes a pass. Each batch returns as the last publication that may name it
+			// goes. Its leases go now, since no epoch runs.
 			DropReturnedPublications();
 			CloseLeftWorldRetirement();
 			retiredImports.clear();
@@ -1067,7 +1047,6 @@ namespace SceneRenderer::Scene
 		}
 		RefreshMaterialRecords();
 		{
-			// The bindings are made once, after the joins, since nothing before the commit reads them.
 			DCLF_ZONE("CS.DCLF.Scene.Walk");
 			ClassifyObjects();
 		}
@@ -1083,11 +1062,11 @@ namespace SceneRenderer::Scene
 			}
 			UpdateMaterialBindings();
 			UpdateSharedBindings();
-			// One resolve a pass. The commit judges readiness by it and the publication carries it.
+			// One resolve a pass, which the commit judges by and the publication carries.
 			ResolveLookups();
 		}
 		{
-			// After the joins, since their leaves and writes are on the change log it reads.
+			// After the joins, whose leaves and writes are on the change log it reads.
 			DCLF_SCENE_PART(Commit, "CS.DCLF.Scene.Commit");
 			CommitSet();
 		}
@@ -1098,8 +1077,7 @@ namespace SceneRenderer::Scene
 			EndSceneFrame();
 		}
 		PublishEffectData();
-		// What the pass retired or planned after its start stays in the open batch or the plans, which out of the world would keep it
-		// through the menu.
+		// Out of the world the open batch and the plans would keep what the pass retired or planned through the menu.
 		if (LeftWorld()) {
 			DropLeftWorldPlans();
 			CloseLeftWorldRetirement();
@@ -1115,7 +1093,6 @@ namespace SceneRenderer::Scene
 		accumulatedPasses.clear();
 		ReleaseWorldTables();
 		DropLeftWorldPlans();
-		// The next world's evaluations list what is still tracked again.
 		for (auto& [key, shape] : effectDataShapes)
 			HandBack(std::move(shape));
 		effectDataShapes.clear();
@@ -1124,8 +1101,7 @@ namespace SceneRenderer::Scene
 
 	void Coordinator::DropLeftWorldPlans()
 	{
-		// No publication takes the placement plans out of the world, and their items hold the world's geometries and roots. The next
-		// world's first plan is a reset.
+		// No publication takes the plans now, and their items hold the world's geometries and roots. The next world's first plan is a reset.
 		for (auto* plan : { &placementPlan, &placementPlanReady })
 			if (*plan)
 				retirement.Open().owners.push_back(std::move(*plan));
@@ -1157,8 +1133,7 @@ namespace SceneRenderer::Scene
 	{
 		DCLF_ZONE("CS.DCLF.Scene.PublishLookups");
 		auto& publication = tablesPublication;
-		// This pass resolved the lookups against this catalog, so their indices name its set version. A set index can name another
-		// key in a later catalog, once its key was released.
+		// The lookups' indices name this catalog's set version. In a later one a set index can name another key, once its key was released.
 		publishedCatalog = lookupsCatalog;
 		const auto key = lookups.ChangeKey();
 		if (publishedLookups && key == publishedLookupsKey) {
@@ -1253,13 +1228,12 @@ namespace SceneRenderer::Scene
 					break;
 				}
 			}
-			// Imports go to the epochs. Engine references go to the retire queue's engine lane, let go on the main thread.
 			for (auto& owner : a_batch.imports)
 				retiredImports.push_back(std::move(owner));
 			referencesReleased += a_batch.references.size() + a_batch.owners.size();
 			EngineReleases::PushRetired(a_batch.lastPublication, std::move(a_batch.references), std::move(a_batch.owners), std::move(a_batch.plain));
 		});
-		// Past the last slot alive or retiring nothing names a pipeline slot, so the columns and every GPU table sized from them are cut there.
+		// Past the last slot alive or retiring nothing names a pipeline slot. Every GPU table sized from the columns is cut with them.
 		if (const auto top = tables.pipelineSlots.TrimTop(); top < tables.pipelines.size()) {
 			tables.PipelineColumns([top](auto& a_column, auto&&...) { a_column.erase(a_column.begin() + static_cast<std::ptrdiff_t>(top), a_column.end()); });
 			tables.TrimPipelineUsed(static_cast<std::uint32_t>(top));
@@ -1310,7 +1284,7 @@ namespace SceneRenderer::Scene
 			a_column(a_left.layerOf, a_right.layerOf, kNoObjectSlot);
 		}
 
-		// Not published. No reader of a publication reads these, so a publication's stay empty.
+		// No reader of a publication reads these, so its copies stay empty.
 		template <class Column>
 		void ForUnpublished(SceneTables& a_left, SceneTables& a_right, Column&& a_column)
 		{
@@ -1373,7 +1347,7 @@ namespace SceneRenderer::Scene
 			std::swap(a_left.publicationLog, a_right.publicationLog);
 		}
 
-		// The free pooled snapshot with the least to replay. Returns a_pool.size() when none is free.
+		// The one with the least to replay. a_pool.size() when none is free.
 		std::size_t NearestPooledTables(std::vector<std::shared_ptr<SceneTables>>& a_pool, const std::vector<std::uint8_t>& a_replayable,
 			const std::shared_ptr<SceneTables>& a_published, SceneTables& a_tables, CoordinatorPump::PaceStats& a_pace)
 		{
@@ -1395,7 +1369,7 @@ namespace SceneRenderer::Scene
 			if (index != first)
 				++a_pace.replayNearer;
 			if (index != a_pool.size())
-				std::atomic_thread_fence(std::memory_order_acquire);  // after the last holder's release (use_count reads relaxed)
+				std::atomic_thread_fence(std::memory_order_acquire);  // pairs with the last holder's release, since use_count reads relaxed
 			return index;
 		}
 
@@ -1425,13 +1399,12 @@ namespace SceneRenderer::Scene
 			              snapshot.objects.size() <= tables.objects.size();
 			plan.replayMaterials = a_replayable && tables.materialLog.Readable(plan.materialPosition) && snapshot.materialLog.base <= tables.materialLog.base &&
 			                       snapshot.materials.size() <= tables.materials.size();
-			// Read before the copy writes the snapshot's stamps.
 			plan.keepConstants = a_replayable && snapshot.constantsStamp == tables.constantsStamp;
 			plan.keepPipelines = a_replayable && snapshot.pipelinesStamp == tables.pipelinesStamp;
 			return plan;
 		}
 
-		// Swap the held-out members aside on both, then copy the rest whole.
+		// The held-out members are swapped aside on both sides.
 		void CopyRestWhole(SceneTables& a_snapshot, SceneTables& a_tables)
 		{
 			auto& snapshot = a_snapshot;
@@ -1449,7 +1422,7 @@ namespace SceneRenderer::Scene
 			SwapHeldOut(snapshot, snapshotHeld);
 		}
 
-		/** @brief Grows the snapshot's object columns to the tables' and lists the slots the logs name since the plan's positions. Returns the log entries read. */
+		/** @brief Also grows the object columns to the tables'. Returns the log entries read. */
 		std::size_t NameReplaySlots(SceneTables& a_snapshot, const SceneTables& a_tables, const TablesReplayPlan& a_plan, std::vector<std::uint32_t>& a_slots,
 			std::vector<std::uint32_t>& a_causes)
 		{
@@ -1488,7 +1461,7 @@ namespace SceneRenderer::Scene
 				a_causes[slot] = 0;
 		}
 
-		/** @brief Sizes the snapshot's material columns and lists the material slots the log names since the plan's position. Returns the log entries read. */
+		/** @brief Also sizes the material columns. Returns the log entries read. */
 		std::size_t NameReplayMaterials(SceneTables& a_snapshot, const SceneTables& a_tables, const TablesReplayPlan& a_plan, std::vector<std::uint32_t>& a_slots,
 			std::vector<std::uint8_t>& a_marks)
 		{
@@ -1512,7 +1485,7 @@ namespace SceneRenderer::Scene
 			for (const std::uint32_t offset : a_tables.extrasBlockLog.From(a_plan.extrasPosition))
 				if ((std::size_t(offset) + kExtraRows) * 4 <= a_tables.extraRows.size())
 					std::copy_n(a_tables.extraRows.begin() + std::ptrdiff_t(offset) * 4, std::size_t(kExtraRows) * 4, a_snapshot.extraRows.begin() + std::ptrdiff_t(offset) * 4);
-			a_snapshot.extrasBlockLog = a_tables.extrasBlockLog;  // the chunks shared
+			a_snapshot.extrasBlockLog = a_tables.extrasBlockLog;
 		}
 
 		// A snapshot the logs no longer reach takes the logged columns and logs whole.
@@ -1701,8 +1674,8 @@ namespace SceneRenderer::Scene
 	namespace
 	{
 		/**
-		 * @brief After each publication the free pooled snapshot nearest the logs is caught up on the preparation pool, so the next
-		 * publication replays only one publication's changes on the lane. Geometry columns stay the lane's, since a dropped lease must be let go there.
+		 * @brief After each publication the preparation pool catches up the free snapshot nearest the logs, so the lane replays only one
+		 * publication's changes. The geometry columns stay the lane's, since a dropped lease must be let go there.
 		 */
 		struct TablesSpare
 		{
@@ -1710,9 +1683,9 @@ namespace SceneRenderer::Scene
 			struct State
 			{
 				std::atomic<bool> claimed{ false };
-				std::atomic<bool> busy{ false };  // released once done: the snapshot's writes with it
+				std::atomic<bool> busy{ false };  // released once done, and the snapshot's writes with it
 			};
-			SceneTables* target = nullptr;                 // the pool's (which never lets go of its snapshots)
+			SceneTables* target = nullptr;                 // the pool's, which never lets go of its snapshots
 			HeldTables<"the spare tables' build"> source;  // the publication it is brought up to
 			std::shared_ptr<State> state;
 			std::vector<std::uint32_t> slots, causes;
@@ -1726,7 +1699,6 @@ namespace SceneRenderer::Scene
 			return *spare;
 		}
 
-		/** @brief Pure on a_spare and a_scratch. */
 		void CatchUpTables(SceneTables& a_spare, const SceneTables& a_source, TablesSpare& a_scratch)
 		{
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Spare");
@@ -1774,7 +1746,6 @@ namespace SceneRenderer::Scene
 			auto& spare = Spare();
 			if (spare.state && spare.state->busy.load(std::memory_order_acquire)) {
 				if (!spare.state->claimed.exchange(true, std::memory_order_acq_rel)) {
-					// Not started yet, so the lane runs it and the job finds it claimed.
 					CatchUpTables(*spare.target, *spare.source, spare);
 					spare.state->busy.store(false, std::memory_order_relaxed);
 				} else {
@@ -1805,7 +1776,7 @@ namespace SceneRenderer::Scene
 			}
 			if (index == a_pool.size())
 				return;
-			std::atomic_thread_fence(std::memory_order_acquire);  // after the last holder's release (use_count reads relaxed)
+			std::atomic_thread_fence(std::memory_order_acquire);  // as above
 			auto& spare = Spare();
 			spare.target = a_pool[index].get();
 			spare.source = a_published;
@@ -1828,7 +1799,6 @@ namespace SceneRenderer::Scene
 
 	namespace
 	{
-		/** @brief More free snapshots than the next publications need are memory for nothing. */
 		void TrimTablesPool(std::vector<std::shared_ptr<SceneTables>>& a_pool, std::vector<std::uint8_t>& a_replayable, const std::shared_ptr<SceneTables>& a_published,
 			std::uint64_t& a_trimmed)
 		{
@@ -1860,9 +1830,8 @@ namespace SceneRenderer::Scene
 	}
 
 	/**
-	 * @brief Brings the geometry columns of the free snapshots up to the published one. Each holds the import leases of its rows, and a
-	 * publication takes the snapshot that is the least behind, so another one would keep the places that meshes moved out of, and with
-	 * them whole pages, for as long as it isn't needed.
+	 * @brief Brings the geometry columns of the free snapshots up to the published one. They hold import leases, so a snapshot that is not
+	 * taken would keep the places meshes moved out of, and with them whole pages.
 	 */
 	void Coordinator::RefreshIdleTables()
 	{
@@ -1875,7 +1844,7 @@ namespace SceneRenderer::Scene
 			if (idle.use_count() != 1 || (catchingUp && idle.get() == spare.target) || idle->geometryLog.End() == publishedTables->geometryLog.End())
 				continue;
 			DCLF_ZONE("CS.DCLF.Scene.RefreshIdleTables");
-			std::atomic_thread_fence(std::memory_order_acquire);  // after the last holder's release (use_count reads relaxed)
+			std::atomic_thread_fence(std::memory_order_acquire);  // as above
 			TablesPublication uncounted;
 			ReplayGeometryColumns(*idle, *publishedTables, PlanTablesReplay(*idle, *publishedTables, tablesPoolReplayable[i]), replayGeometryMarks, uncounted);
 			idle->geometryLog = publishedTables->geometryLog;
@@ -1886,10 +1855,9 @@ namespace SceneRenderer::Scene
 	{
 		FinishTablesSpare();
 		publishedTables.reset();
-		// Its material owners hold the world's textures.
 		publishedLookups.reset();
 		publishedLookupsKey = {};
-		// Texture streaming reads the latest scene's tables and lookups, which would keep the world's leases and textures wanted.
+		// Texture streaming reads it, which would keep the world's leases and textures wanted.
 		LatestScene().Publish(nullptr);
 		tablesPool.clear();
 		tablesPoolReplayable.clear();
@@ -1919,8 +1887,7 @@ namespace SceneRenderer::Scene
 		const std::shared_ptr<Tables> target = tablesPool[index];
 		Tables& snapshot = *target;
 
-		// The snapshot equals the tables at its change log's end. Replay what the logs name since then, keep families whose stamps stood,
-		// and copy everything else whole.
+		// Replays what the logs name since the snapshot's change log end, keeps families whose stamps stood and copies the rest whole.
 		const TablesReplayPlan plan = PlanTablesReplay(snapshot, tables, tablesPoolReplayable[index]);
 		// No material version is trusted after a whole copy of the objects.
 		bool versionsKnown = tablesPoolReplayable[index] != 0;
@@ -1930,7 +1897,6 @@ namespace SceneRenderer::Scene
 		publication.restMs += restMs;
 		pace.restMs += restMs;
 
-		// The copies run as jobs over disjoint columns and record ranges.
 		publication.objectSlots += tables.objects.size();
 		CollectReplaySlots(snapshot, tables, plan, replaySlots, replaySlotCauses, publication, pace, versionsKnown);
 		ReplayMaterialRecords(snapshot, tables, plan, versionsKnown, replayMaterialSlots, replayMaterialMarks, publication, pace);
@@ -1967,7 +1933,6 @@ namespace SceneRenderer::Scene
 		}
 		tablesPoolReplayable[index] = 1;
 
-		// The snapshots are its only readers. One behind the bound is copied whole.
 		tables.publicationLog.Trim(1u << 16);
 		{
 			DCLF_ZONE("CS.DCLF.Scene.PublishTables.Retirement");
