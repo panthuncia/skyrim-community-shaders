@@ -73,15 +73,9 @@ namespace GraphResources
 	{
 		constexpr rhi::ContentLifetime ContentLifetimeOf(Lifetime a_lifetime) noexcept
 		{
-			switch (a_lifetime) {
-			case Lifetime::History:
+			if (a_lifetime == Lifetime::History)
 				return rhi::ContentLifetime::History;
-			case Lifetime::Persistent:
-				return rhi::ContentLifetime::Persistent;
-			case Lifetime::Transient:
-			default:
-				return rhi::ContentLifetime::Transient;
-			}
+			return a_lifetime == Lifetime::Persistent ? rhi::ContentLifetime::Persistent : rhi::ContentLifetime::Transient;
 		}
 
 		/** @brief Nothing can be drawn in place of a resource that could not be made, so it stops the game. */
@@ -270,10 +264,7 @@ namespace GraphResources
 			if (Has(a_export, Export::RTV))
 				Refuse(a_name, "graph buffers take no render target views");
 		}
-	}
 
-	namespace
-	{
 		/** @brief Hands a texture's first contents to the graph's upload service. */
 		void UploadTexture(const std::shared_ptr<org::Resource>& a_texture, const std::string& a_name, DXGI_FORMAT a_format, UINT a_width,
 			UINT a_height, UINT a_depth, UINT a_mips, UINT a_arraySize, std::span<const SubresourceData> a_subresources)
@@ -299,10 +290,7 @@ namespace GraphResources
 				refuse(e.what());
 			}
 		}
-	}
 
-	namespace
-	{
 		/** @brief An exported texture's image before D3D11 wraps it. graphDesc has no layout yet. */
 		struct TwinExportImage
 		{
@@ -486,20 +474,14 @@ namespace GraphResources
 			made.exported = std::move(exported);
 			return made;
 		}
-	}
 
-	namespace
-	{
 		/** @brief Held shared by Register, on the build thread too, while adoption replaces a twin's resource on the render thread. */
 		std::shared_mutex& RegisterMutex()
 		{
 			static std::shared_mutex s_mutex;
 			return s_mutex;
 		}
-	}
 
-	namespace
-	{
 		/** @brief The live transient twins' names, counted, since two twins may share one across a resize. */
 		struct TransientNames
 		{
@@ -686,19 +668,29 @@ namespace GraphResources
 		a_graph.RegisterResource(id, graph);
 	}
 
-	void Resource::Reset()
+	void Resource::ReleaseTexture()
 	{
 		// Nothing of D3D11 may outlive the memory it views.
-		srv = nullptr;
-		uav = nullptr;
-		rtv = nullptr;
-		dsv = nullptr;
 		const bool exported = d3d11 != nullptr;
-		d3d11 = nullptr;
+		TakeExport({});
 		RenderGraph::ImageRegistry::Retire(graph.get());
 		if (exported && graph)
 			RenderGraphRuntime::Get().ReleaseAfterGpu(std::move(graph));
 		graph.reset();
+	}
+
+	void Resource::TakeExport(const PreparedExport& a_export)
+	{
+		srv = a_export.srv;
+		uav = a_export.uav;
+		rtv = a_export.rtv;
+		dsv = a_export.dsv;
+		d3d11 = a_export.d3d11;
+	}
+
+	void Resource::Reset()
+	{
+		ReleaseTexture();
 		if (slot)
 			ForgetSlot(*this, slot->SlotID());
 		slot.reset();
@@ -731,9 +723,8 @@ namespace GraphResources
 	{
 		std::shared_lock lock(RegisterMutex());
 		TextureShape shape{};
-		if (const char* cause = NotPreparableCause(a_next, shape))
-			return std::string(cause);
-		return std::nullopt;
+		const char* cause = NotPreparableCause(a_next, shape);
+		return cause ? std::optional<std::string>(cause) : std::nullopt;
 	}
 
 	/** @brief What Prepare reads of a twin, copied on the render thread. */
@@ -762,12 +753,6 @@ namespace GraphResources
 		bool BirthWritable(const TextureShape& a_shape)
 		{
 			return !a_shape.IsDepth() && a_shape.samples <= 1;
-		}
-
-		/** @brief 0 when the format has no encoding. */
-		std::uint32_t TexelBytesOf(const TextureShape& a_shape)
-		{
-			return org::services::EncodedTexelBytes(rhi::helpers::ToRHI(a_shape.format));
 		}
 
 		/** @brief The writer of a Value or Fill birth. Null for another birth or a format with no encoding. */
@@ -820,7 +805,7 @@ namespace GraphResources
 			return std::string("a depth or multisampled texture is born Undefined; its first writer clears it");
 		if (kind == Kind::Zero)
 			return std::nullopt;
-		if (!TexelBytesOf(shape))
+		if (!org::services::EncodedTexelBytes(rhi::helpers::ToRHI(shape.format)))
 			return fmt::format("format {} has no texel encoding for a Value or Fill birth", static_cast<int>(shape.format));
 		if (kind == Kind::Fill && !options.birth.GetFill())
 			return std::string("its Fill birth has no function");
@@ -956,11 +941,6 @@ namespace GraphResources
 			fail("its slot has not adopted the version");
 		if (Exported() != (a_prepared.exported != nullptr))
 			fail("it was prepared with another export");
-		winrt::com_ptr<ID3D11Resource> nextD3D11;
-		winrt::com_ptr<ID3D11ShaderResourceView> nextSrv;
-		winrt::com_ptr<ID3D11UnorderedAccessView> nextUav;
-		winrt::com_ptr<ID3D11RenderTargetView> nextRtv;
-		winrt::com_ptr<ID3D11DepthStencilView> nextDsv;
 		if (a_prepared.exported) {
 			const auto& exported = *a_prepared.exported;
 			if (!exported.d3d11)
@@ -970,30 +950,14 @@ namespace GraphResources
 			TextureShape shape{};
 			if (!ShapeAt(extent, shape))
 				fail("its shape class changed");
-			nextD3D11 = exported.d3d11;
-			nextSrv = exported.srv;
-			nextUav = exported.uav;
-			nextRtv = exported.rtv;
-			nextDsv = exported.dsv;
 		}
 		// The slot's old version keeps its graph texture while frames hold it.
-		srv = nullptr;
-		uav = nullptr;
-		rtv = nullptr;
-		dsv = nullptr;
-		d3d11 = nullptr;
-		RenderGraph::ImageRegistry::Retire(graph.get());
-		if (a_prepared.exported && graph)
-			RenderGraphRuntime::Get().ReleaseAfterGpu(std::move(graph));
+		ReleaseTexture();
 		graph = a_prepared.resource;
-		d3d11 = std::move(nextD3D11);
-		srv = std::move(nextSrv);
-		uav = std::move(nextUav);
-		rtv = std::move(nextRtv);
-		dsv = std::move(nextDsv);
 		SetExtent(extent);
 		if (a_prepared.exported) {
 			const auto& exported = *a_prepared.exported;
+			TakeExport(exported);
 			// ORG's mover may have moved a native-owned version since the lane made it, so its handle follows first.
 			const std::uint64_t image = nativeOwned ? RenderGraph::Engine::Native::FollowGraphTexture(d3d11.get()) : exported.vkImage;
 			if (!image)
@@ -1077,11 +1041,7 @@ namespace GraphResources
 			auto made = MakeExport(a_shape, name, options.d3d11, recipe);
 			const auto& exported = *made.exported;
 			graph = std::move(made.graph);
-			d3d11 = exported.d3d11;
-			srv = exported.srv;
-			uav = exported.uav;
-			rtv = exported.rtv;
-			dsv = exported.dsv;
+			TakeExport(exported);
 			exportLayout = exported.layout;
 			// An import of the D3D11 texture finds this resource. AdoptSlot adds the slot.
 			RenderGraph::ImageRegistry::Register(exported.vkImage, { graph, nullptr, std::make_shared<const org::TextureDescription>(exported.views),

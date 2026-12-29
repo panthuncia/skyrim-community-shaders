@@ -262,6 +262,12 @@ namespace GraphResources
 
 		void NameViews() const;
 
+		/** @brief Takes an exported version's D3D11 side. An empty one lets go of it. */
+		void TakeExport(const PreparedExport& a_export);
+
+		/** @brief Lets go of the graph resource, after its last use when D3D11 had it. */
+		void ReleaseTexture();
+
 		/** @brief Sets up a versioned texture's slot, or joins a_join's as its next version. Fatal when the shape class or slice count differs. */
 		void AdoptSlot(std::shared_ptr<org::VersionedTexture> a_join);
 
