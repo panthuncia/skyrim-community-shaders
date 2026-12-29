@@ -129,24 +129,24 @@ namespace RenderGraph::Engine::ImageSpace
 	/** @brief The water blend (SE 100550, AE 107285). Render owner. */
 	void NativeWaterBlend();
 
-	/** @brief A face tint bake's ISAlphaBlend pixel rows (PS b2), as the generic SetupGeometry would write them from its param. */
-	struct TintRows
+	/** @brief PerGeometry (b2) as the engine's SetupGeometry writes it, and which rows it writes. */
+	struct StepRows
 	{
 		std::array<std::byte, 1024> bytes{};
-		std::uint32_t size = 0;
-		std::array<std::uint8_t, 64> offsets{};
+		std::uint32_t size = 0;                  // 0: no PerGeometry
+		std::array<std::uint8_t, 64> offsets{};  // each written row's offset in floats
 		std::uint32_t count = 0;
 	};
 
-	/** @brief Game thread, in a capture. a_out from a face tint job's ImageSpaceShaderParam. Returns why it cannot, or null. */
-	const char* BuildTintRows(const void* a_param, TintRows& a_out);
+	/** @brief A face tint bake's ISAlphaBlend pixel rows from its job's ImageSpaceShaderParam. Returns why not, or null. Game thread, in a capture. */
+	const char* BuildTintRows(const void* a_param, StepRows& a_out);
 
 	/**
 	* @brief Stages one face tint bake (ISAlphaBlend into kPLAYER_FACEGEN_TINT) from its sixteen mask views (null reads the null texture) and rows.
 	* False when the build has no pass for it yet or a mask is still loading: the caller tries again the next frame. Render owner, inside the
 	* pre-depth stage.
 	*/
-	bool StageFaceTint(const std::array<ID3D11ShaderResourceView*, 16>& a_masks, const TintRows& a_rows);
+	bool StageFaceTint(const std::array<ID3D11ShaderResourceView*, 16>& a_masks, const StepRows& a_rows);
 
 	/**
 	* @brief Stages the water work the game side planned: a_simulation's waiting steps and flow copies, then a_work's mask. What the frame's build

@@ -2,6 +2,7 @@
 
 #include "EnginePorts/Constants/EngineConstants.h"
 #include "EnginePorts/ImageSpace/Core.h"
+#include "EnginePorts/ImageSpace/ImageSpace.h"
 #include "Globals.h"
 #include "State.h"
 
@@ -17,14 +18,7 @@ namespace RenderGraph::Engine::ImageSpace
 		/** @brief What a step reads of PerFrame (FrameBuffer, c0-c44). */
 		inline constexpr std::uint32_t kFrameBytes = static_cast<std::uint32_t>(sizeof(globals::FrameBuffer));
 
-		/** @brief PerGeometry (PS b2) as the engine's SetupGeometry writes it, and which rows it writes. */
-		struct Rows
-		{
-			std::array<std::byte, 1024> bytes{};
-			std::uint32_t size = 0;                  // 0: no PerGeometry
-			std::array<std::uint8_t, 64> offsets{};  // each written row's offset in floats
-			std::uint32_t count = 0;
-		};
+		using Rows = StepRows;
 
 		struct State
 		{

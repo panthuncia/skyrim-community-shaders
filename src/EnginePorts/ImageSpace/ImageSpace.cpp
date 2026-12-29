@@ -256,24 +256,17 @@ namespace RenderGraph::Engine::ImageSpace
 		return IS().on && chain.group.Registered() && chain.inEndOfFrame;
 	}
 
-	const char* BuildTintRows(const void* a_param, TintRows& a_out)
+	const char* BuildTintRows(const void* a_param, StepRows& a_out)
 	{
 		a_out = {};
 		// Not ShaderOf: the render thread fills its cache.
 		const auto* shader = ManagerShader(Effects::ISAlphaBlend);
 		if (!shader)
 			return "the ImageSpace manager has no ISAlphaBlend effect yet";
-		NativeSteps::Rows rows;
-		if (const char* why = NativeSteps::BuildRows(*shader, a_param, rows))
-			return why;
-		std::memcpy(a_out.bytes.data(), rows.bytes.data(), sizeof(a_out.bytes));
-		a_out.size = rows.size;
-		std::memcpy(a_out.offsets.data(), rows.offsets.data(), sizeof(a_out.offsets));
-		a_out.count = rows.count;
-		return nullptr;
+		return NativeSteps::BuildRows(*shader, a_param, a_out);
 	}
 
-	bool StageFaceTint(const std::array<ID3D11ShaderResourceView*, 16>& a_masks, const TintRows& a_rows)
+	bool StageFaceTint(const std::array<ID3D11ShaderResourceView*, 16>& a_masks, const StepRows& a_rows)
 	{
 		if (!Usable())
 			return false;
@@ -283,12 +276,7 @@ namespace RenderGraph::Engine::ImageSpace
 		auto& state = IS();
 		const auto before = state.taken;
 		EnterScope();
-		NativeSteps::Rows rows;
-		std::memcpy(rows.bytes.data(), a_rows.bytes.data(), sizeof(a_rows.bytes));
-		rows.size = a_rows.size;
-		std::memcpy(rows.offsets.data(), a_rows.offsets.data(), sizeof(a_rows.offsets));
-		rows.count = a_rows.count;
-		StepSource::SetRows(rows);
+		StepSource::SetRows(a_rows);
 		{
 			const ArmedStep armed(static_cast<std::size_t>(effect), nullptr);
 			NativeSteps::Get().masks = &a_masks;
