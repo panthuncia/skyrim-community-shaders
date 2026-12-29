@@ -821,7 +821,7 @@ namespace RenderGraph::Engine::Native
 			return;
 		RenderGraphRuntime::Get().DrainSubmissions("the window closing", true);
 		std::lock_guard guard(g_device->presentLock);
-		g_device->WaitPresents();
+		(void)g_device->presenter->WaitPresents();
 		g_device->windowCloses.store(true, std::memory_order_release);
 		g_device->presenter->MarkLost();
 		logger::info("[ORG native] the window closes: presents stopped after {} frames", g_device->presenter->Presents());

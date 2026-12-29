@@ -81,8 +81,7 @@ namespace RenderGraph::Engine::Native::Scene
 			const auto* camera = RE::PlayerCamera::GetSingleton();
 			const bool freeCamera = camera && camera->currentState.get() == camera->GetRuntimeData().cameraStates[RE::CameraStates::kFree].get();
 			a_frame.firstPerson = firstPersonRoot && a_snapshot.firstPersonShown && !mainMenu && !freeCamera;
-			using GetController = void** (*)(RE::Actor*);
-			static REL::Relocation<GetController> getController{ REL::RelocationID(36776, 37792) };
+			static REL::Relocation<void** (*)(RE::Actor*)> getController{ REL::RelocationID(36776, 37792) };
 			if (void** controller = getController(&a_player); controller && *controller) {
 				using Driven = bool (*)(void*);
 				a_frame.controlDriven = (*reinterpret_cast<Driven**>(*controller))[0x78 / sizeof(void*)](*controller);
@@ -99,8 +98,7 @@ namespace RenderGraph::Engine::Native::Scene
 		{
 			const auto count = Global<std::uint32_t>(528071, 415016);
 			auto** processes = Global<std::byte**>(528077, 415022);
-			using SetFrustum = void (*)(void*, const void*);
-			static REL::Relocation<SetFrustum> setFrustum{ REL::RelocationID(69699, 71081) };
+			static REL::Relocation<void (*)(void*, const void*)> setFrustum{ REL::RelocationID(69699, 71081) };
 			for (std::uint32_t i = 0; processes && i < count; ++i) {
 				Field<RE::NiCamera*>(processes[i], 0x18) = a_camera;
 				setFrustum(processes[i], reinterpret_cast<const std::byte*>(a_camera) + kCameraFrustum);
@@ -111,8 +109,7 @@ namespace RenderGraph::Engine::Native::Scene
 		void ProcessQueuedLights(RE::NiAVObject* a_firstPersonRoot)
 		{
 			auto** processes = Global<void**>(528077, 415022);
-			using ProcessAll = void (*)(void*);
-			static REL::Relocation<ProcessAll> processAll{ REL::RelocationID(99703, 106337) };
+			static REL::Relocation<void (*)(void*)> processAll{ REL::RelocationID(99703, 106337) };
 			if (a_firstPersonRoot)
 				Flags(a_firstPersonRoot) &= ~kHidden;
 			processAll(processes ? processes[0] : nullptr);
@@ -131,12 +128,10 @@ namespace RenderGraph::Engine::Native::Scene
 				return;
 			const auto& at = Field<const RE::NiPoint3>(root, kWorldTranslate);
 			const RE::NiPoint3 negated{ -at.x, -at.y, -at.z };
-			using ShiftPlayer = void (*)(RE::PlayerCharacter*, const RE::NiPoint3*);
-			static REL::Relocation<ShiftPlayer> shiftPlayer{ REL::RelocationID(39494, 40573) };
+			static REL::Relocation<void (*)(RE::PlayerCharacter*, const RE::NiPoint3*)> shiftPlayer{ REL::RelocationID(39494, 40573) };
 			shiftPlayer(&a_player, &negated);
-			using Shift = void (*)();
-			static REL::Relocation<Shift> shift{ REL::RelocationID(100405, 107123) };
-			static REL::Relocation<Shift> shiftBack{ REL::RelocationID(100406, 107124) };
+			static REL::Relocation<void (*)()> shift{ REL::RelocationID(100405, 107123) };
+			static REL::Relocation<void (*)()> shiftBack{ REL::RelocationID(100406, 107124) };
 			(a_back ? shiftBack : shift)();
 		}
 
@@ -268,14 +263,10 @@ namespace RenderGraph::Engine::Native::Scene
 			}
 			// +0x2EC, after the first-person shift, as in the game. Only the plugins' detours run here, and the render half calls CS's hook alone.
 			// Improved Camera's moves the player's collision objects in Havok, which has no memory router beside the world's step on another thread.
-			{
-				using ShadowMaps = void (*)();
-				const auto chain = Point<ShadowMaps>(0x2EC, 0x2EC, 0x30A, "RenderShadowMaps");
-				if (chain != &Deferred::Hooks::Main_RenderShadowMaps::thunk) {
-					const StallProbe::SlowScope slow("scene prepare: plugins' shadow map hooks");
-					const Deferred::Hooks::Main_RenderShadowMaps::PluginsOnly pluginsOnly;
-					chain();
-				}
+			if (const auto chain = Point<void (*)()>(0x2EC, 0x2EC, 0x30A, "RenderShadowMaps"); chain != &Deferred::Hooks::Main_RenderShadowMaps::thunk) {
+				const StallProbe::SlowScope slow("scene prepare: plugins' shadow map hooks");
+				const Deferred::Hooks::Main_RenderShadowMaps::PluginsOnly pluginsOnly;
+				chain();
 			}
 			CopySkyColours();
 			// The first-person camera's port, when 411491 is set.
@@ -320,8 +311,7 @@ namespace RenderGraph::Engine::Native::Scene
 			}
 			// +0xA78, Main::Draw's tail: the sun's occlusion query flag, the engine's per-frame releases and the fade enable count. Nothing in a
 			// native world frame fills what it releases, so it ends the game half.
-			using Tail = void (*)();
-			static REL::Relocation<Tail> tail{ REL::RelocationID(100425, 107143) };
+			static REL::Relocation<void (*)()> tail{ REL::RelocationID(100425, 107143) };
 			tail();
 			return p;
 		}
@@ -336,13 +326,8 @@ namespace RenderGraph::Engine::Native::Scene
 			ZoneScopedN("CS.Native.RenderScene.Render");
 			NativeHooks::NoteWorldFrame();
 			const Snapshot::EngineReads::RenderHalfScope half(Snapshot::EngineReads::Half::Record);
-			struct Rendering
-			{
-				explicit Rendering(const Prepared& a_frame) { g_rendering = &a_frame; }
-				~Rendering() { g_rendering = nullptr; }
-				Rendering(const Rendering&) = delete;
-				Rendering& operator=(const Rendering&) = delete;
-			} rendering(a_frame);
+			g_rendering = &a_frame;
+			const SKSE::stl::scope_exit doneRendering([]() noexcept { g_rendering = nullptr; });
 			DCLF::Features::Shadows::Native::AdoptSet(a_frame.shadowLights);
 			sceneClient.adoptPlainLights(a_frame.plainLights);
 			// +0x2EC

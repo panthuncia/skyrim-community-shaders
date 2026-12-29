@@ -311,6 +311,15 @@ namespace RenderGraph::Frame::Revision
 			std::mutex statsMutex;
 			RevisionStats window;
 			RevisionStats session;
+
+			/** @brief a_add on both stats. */
+			template <class Add>
+			void Count(const Add& a_add)
+			{
+				const std::lock_guard lock(statsMutex);
+				a_add(window);
+				a_add(session);
+			}
 		};
 
 		/** @brief Never destroyed. */

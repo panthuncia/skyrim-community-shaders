@@ -260,16 +260,13 @@ namespace RenderGraph::Engine::Native
 
 			bool Init(rhi::Device a_device)
 			{
-				const auto heapOf = [&](rhi::DescriptorHeapType a_type, uint32_t a_capacity, bool a_shaderVisible, const char* a_name, rhi::DescriptorHeapPtr& a_out) {
+				const auto heap = [&](rhi::DescriptorHeapType a_type, uint32_t a_capacity, bool a_shaderVisible, const char* a_name, rhi::DescriptorHeapPtr& a_out) {
 					return a_device.CreateDescriptorHeap(rhi::DescriptorHeapDesc{ a_type, a_capacity, a_shaderVisible, a_name }, a_out) == rhi::Result::Ok && a_out;
 				};
-				const auto heap = [&](rhi::DescriptorHeapType a_type, bool a_shaderVisible, const char* a_name, rhi::DescriptorHeapPtr& a_out) {
-					return heapOf(a_type, kSlots, a_shaderVisible, a_name, a_out);
-				};
-				const bool ok = heap(rhi::DescriptorHeapType::RTV, false, "CS native immediate RTVs", rtvHeap) &&
-				                heap(rhi::DescriptorHeapType::DSV, false, "CS native immediate DSVs", dsvHeap) &&
-				                heapOf(rhi::DescriptorHeapType::CbvSrvUav, kSlots * kUavsPerSlot, true, "CS native immediate UAVs", uavHeap) &&
-				                heapOf(rhi::DescriptorHeapType::CbvSrvUav, kSlots * kUavsPerSlot, false, "CS native immediate UAVs (CPU)", uavCpuHeap);
+				const bool ok = heap(rhi::DescriptorHeapType::RTV, kSlots, false, "CS native immediate RTVs", rtvHeap) &&
+				                heap(rhi::DescriptorHeapType::DSV, kSlots, false, "CS native immediate DSVs", dsvHeap) &&
+				                heap(rhi::DescriptorHeapType::CbvSrvUav, kSlots * kUavsPerSlot, true, "CS native immediate UAVs", uavHeap) &&
+				                heap(rhi::DescriptorHeapType::CbvSrvUav, kSlots * kUavsPerSlot, false, "CS native immediate UAVs (CPU)", uavCpuHeap);
 				return ok && a_device.CreateTimeline(timeline, 0, "CS native immediate context") == rhi::Result::Ok && timeline;
 			}
 
@@ -295,7 +292,7 @@ namespace RenderGraph::Engine::Native
 							AnnotateUpload(a_list, a_label);
 						BeginLabel(a_list, a_label);
 						if (a_work.bindHeaps)
-							BindHeaps(a_list);
+							a_list.SetDescriptorHeaps(uavHeap->GetHandle(), std::nullopt);
 						LeaveShaderRead(a_list, a_work.untracked, false);
 						a_record(a_list, descriptors);
 						LeaveShaderRead(a_list, a_work.untracked, true);
@@ -316,10 +313,7 @@ namespace RenderGraph::Engine::Native
 			uint64_t RunUntracked(const std::string& a_label, const std::function<void(rhi::CommandList&, const Descriptors&)>& a_record,
 				std::vector<std::shared_ptr<const void>> a_keep, std::span<NativeResource* const> a_used)
 			{
-				Work work;
-				work.untracked = a_used;
-				work.used = a_used;
-				return Run(a_label, work, a_record, std::move(a_keep));
+				return Run(a_label, { .untracked = a_used, .used = a_used }, a_record, std::move(a_keep));
 			}
 
 			bool Done(uint64_t a_value) { return !a_value || timeline->GetCompletedValue() >= a_value; }
@@ -351,8 +345,6 @@ namespace RenderGraph::Engine::Native
 			/** @brief Call with the lock. */
 			void ReleaseDoneLocked()
 			{
-				if (!timeline)
-					return;
 				const uint64_t completed = timeline->GetCompletedValue();
 				std::vector<std::shared_ptr<const void>> done;
 				for (auto& slot : slots)
@@ -381,20 +373,10 @@ namespace RenderGraph::Engine::Native
 
 			Descriptors DescriptorsOf(uint32_t a_index) const
 			{
-				Descriptors descriptors{};
-				if (rtvHeap) {
-					descriptors.rtv = { rtvHeap->GetHandle(), a_index };
-					descriptors.dsv = { dsvHeap->GetHandle(), a_index };
-					descriptors.uavShaderVisible = { uavHeap->GetHandle(), a_index * kUavsPerSlot };
-					descriptors.uavCpu = { uavCpuHeap->GetHandle(), a_index * kUavsPerSlot };
-				}
-				return descriptors;
-			}
-
-			void BindHeaps(rhi::CommandList& a_list) const
-			{
-				if (uavHeap)
-					a_list.SetDescriptorHeaps(uavHeap->GetHandle(), std::nullopt);
+				return { .rtv = { rtvHeap->GetHandle(), a_index },
+					.dsv = { dsvHeap->GetHandle(), a_index },
+					.uavShaderVisible = { uavHeap->GetHandle(), a_index * kUavsPerSlot },
+					.uavCpu = { uavCpuHeap->GetHandle(), a_index * kUavsPerSlot } };
 			}
 
 			/** @brief Moves exempt images from shader-read to Common, or back. */
@@ -635,19 +617,18 @@ namespace RenderGraph::Engine::Native
 			/** @brief Exempt textures rest in shader-read, tracked ones are ORG textures once the graph is up, others are BasicRHI images in Common. */
 			HRESULT MakeTexture(const TextureRequest& a_request, std::shared_ptr<NativeResource>& a_out);
 
-			/** @brief Makes a tracked texture as a persistent PixelBuffer. False when ORG can't make it as asked; the caller falls back to BasicRHI. */
-			bool MakeGraphOwned(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format, rhi::Format a_viewFormat, const rhi::FormatSupport& a_support,
-				bool a_typelessDepth, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth, std::shared_ptr<NativeResource>& a_out);
+			/** @brief Makes a tracked texture as a persistent PixelBuffer. Null when ORG can't make it as asked; the caller falls back to BasicRHI. */
+			std::shared_ptr<NativeResource> MakeGraphOwned(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format, rhi::Format a_viewFormat,
+				const rhi::FormatSupport& a_support, bool a_typelessDepth);
 
-			/** @brief Finishes MakeGraphOwned once the PixelBuffer has memory. */
-			bool FinishGraphOwned(const std::shared_ptr<NativeResource>& a_record, const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
-				rhi::Format a_viewFormat, const rhi::FormatSupport& a_support, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth);
+			/** @brief A DYNAMIC texture's upload side. Nothing for the others. */
+			HRESULT MakeUploadSide(NativeResource& a_record, const TextureRequest& a_request);
 
-			/** @brief Fills the description that importers read. a_resting is the layout the image rests in. */
+			/** @brief Fills the shape and the description that importers read. a_resting is the layout the image rests in. */
 			static bool FillImage(NativeResource& a_record, const rhi::Resource& a_resource, const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format,
-				const rhi::FormatSupport& a_support, uint32_t mips, uint32_t layers, uint32_t depth, VkImageLayout a_resting);
+				const rhi::FormatSupport& a_support, VkImageLayout a_resting);
 
-			static Shape ShapeOf(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth);
+			static Shape ShapeOf(const TextureRequest& a_request, DXGI_FORMAT a_dxgiFormat, rhi::Format a_format);
 
 			/** @brief A STAGING texture or DYNAMIC upload side, as a buffer with 512-byte subresource offsets and 256-byte rows. */
 			HRESULT MakeStaging(const TextureRequest& a_request, bool a_upload, std::shared_ptr<NativeResource>& a_out);
@@ -678,29 +659,27 @@ namespace RenderGraph::Engine::Native
 			/** @brief An upload buffer for one operation. */
 			std::shared_ptr<NativeResource> MakeUpload(uint64_t a_size);
 
-			/** @brief One subresource of the initial data, in D3D11's mip-then-slice order. */
-			struct InitialCopy
+			struct InitialData
 			{
-				uint32_t mip, slice;
-				rhi::CopyableFootprint footprint;
+				rhi::TextureSubresourceRange all;
+				std::shared_ptr<rhi::ResourcePtr> upload;               // null without data
+				std::vector<rhi::BufferTextureCopyFootprint> copies{};  // one per subresource, in D3D11's mip-then-slice order
 			};
 
-			/** @brief a_upload stays null without data. False when the data cannot be staged. */
-			bool StageInitialData(rhi::ResourceHandle a_texture, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers,
-				uint32_t a_depth, std::shared_ptr<rhi::ResourcePtr>& a_upload, std::vector<InitialCopy>& a_copies, rhi::TextureSubresourceRange& a_all);
+			/** @brief Nothing when the data cannot be staged. */
+			std::optional<InitialData> StageInitialData(rhi::ResourceHandle a_texture, const Shape& a_shape, const D3D11_SUBRESOURCE_DATA* a_data);
 
-			static void RecordInitialize(rhi::CommandList& a_list, rhi::ResourceHandle a_texture, const rhi::TextureSubresourceRange& a_all,
-				const rhi::ResourcePtr& a_upload, const std::vector<InitialCopy>& a_copies, rhi::ResourceLayout a_layout, rhi::ResourceAccessType a_access);
+			static void RecordInitialize(rhi::CommandList& a_list, rhi::ResourceHandle a_texture, const InitialData& a_data, rhi::ResourceLayout a_layout,
+				rhi::ResourceAccessType a_access);
 
 			/** @brief Writes the initial data and moves the image into Common, where the graphs and the context expect it. Sets readyValue. */
-			bool Initialize(NativeResource& a_record, const rhi::Resource& a_texture, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips,
-				uint32_t a_layers, uint32_t a_depth);
+			bool Initialize(NativeResource& a_record, const rhi::Resource& a_texture, const TextureRequest& a_request);
 
 			/**
 			 * @brief A tracked texture's first contents. The render thread's data go through the graphs' upload service, ahead of the next
 			 * work that can use the texture. Other threads copy at once. Without data the texture is zeroed.
 			 */
-			bool InitializeTracked(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth);
+			bool InitializeTracked(NativeResource& a_record, const TextureRequest& a_request);
 
 			/** @brief A larger subresource is copied in bands of rows. */
 			static constexpr uint64_t kZeroBytes = uint64_t{ 4 } << 20;
@@ -714,14 +693,13 @@ namespace RenderGraph::Engine::Native
 			void NoteZeroed(const ZeroWork& a_work);
 
 			/** @brief Through the graphs' upload service. False when it cannot take them. */
-			bool UploadTracked(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth);
+			bool UploadTracked(NativeResource& a_record, const TextureRequest& a_request);
 
 			/** @brief In a submission of its own, so work the calling thread makes next follows it. */
-			bool CopyTracked(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers, uint32_t a_depth);
+			bool CopyTracked(NativeResource& a_record, const TextureRequest& a_request);
 
 			/** @brief Returns the Creations value it is ready at, or 0. ImmutableTextureOf waits for it before a graph gets the texture. */
-			uint64_t InitializeShaderRead(NativeResource& a_record, const TextureRequest& a_request, rhi::Format a_format, uint32_t a_mips, uint32_t a_layers,
-				uint32_t a_depth);
+			uint64_t InitializeShaderRead(NativeResource& a_record, const TextureRequest& a_request);
 
 			/** @brief Device-local without CPU access or contents, else in upload memory. */
 			HRESULT MakeBuffer(const D3D11_BUFFER_DESC& a_desc, const D3D11_SUBRESOURCE_DATA* a_data, std::shared_ptr<NativeResource>& a_out);
@@ -743,9 +721,6 @@ namespace RenderGraph::Engine::Native
 			/** @brief GetBuffer answers a_field from now on. Render thread, at Engine::Setup, before the first frame that draws into it. */
 			void AdoptBackBufferSlot(const std::shared_ptr<org::VersionedTexture>& a_slot, winrt::com_ptr<ID3D11Texture2D> a_field);
 
-			/** @brief Waits for every queued copy before the swap chain images change. A failed wait is a lost device. */
-			void WaitPresents();
-
 			struct ResizeRequest
 			{
 				uint32_t count = 0, width = 0, height = 0;
@@ -758,11 +733,11 @@ namespace RenderGraph::Engine::Native
 			 */
 			HRESULT Resize(uint32_t a_count, uint32_t a_width, uint32_t a_height, DXGI_FORMAT a_format, ResizeRequest& a_request);
 
-			/** @brief Render owner, outside presentLock. Resizes after the presents queued so far; a newer request supersedes it. */
+			/**
+			 * @brief Render owner, outside presentLock. Resizes after the presents queued so far; a newer request supersedes it. Put off while
+			 * the window is minimized; a failure is fatal.
+			 */
 			void QueueSwapchainResize(const ResizeRequest& a_request);
-
-			/** @brief Submission thread, under presentLock. Put off while the window is minimized; a failure is fatal. */
-			void ResizeSwapchain(uint32_t a_count, uint32_t a_width, uint32_t a_height);
 
 			/** @brief Submission thread, under presentLock, after a call of the presenter. */
 			void NotePresenterOutcome(org::services::Presenter::Outcome a_outcome);
@@ -803,7 +778,7 @@ namespace RenderGraph::Engine::Native
 			 * @brief Copies a_source into the swap chain image and presents. Under presentLock. A swap chain that has to be remade takes the
 			 * window's client size, which can be ahead of the engine's own resize.
 			 */
-			HRESULT PresentLocked(UINT a_syncInterval, const PresentSource& a_source);
+			void PresentLocked(UINT a_syncInterval, const PresentSource& a_source);
 
 			void FillDesc(DXGI_SWAP_CHAIN_DESC& a_out) const;
 		};

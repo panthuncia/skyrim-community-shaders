@@ -3,7 +3,6 @@
 #include "RenderGraph/Native/Native.h"
 #include "Utils/AtomicStats.h"
 #include "Utils/MenuState.h"
-#include "Utils/Switches.h"
 #include "Vram/Target.h"
 
 #include <rhi.h>
@@ -11,12 +10,12 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
 #include <memory>
-#include <string>
+#include <optional>
 
 namespace RenderGraph::Engine::Native::FreeSlice
 {
@@ -92,12 +91,8 @@ namespace RenderGraph::Engine::Native::FreeSlice
 
 			static std::size_t Bucket(std::uint64_t a_bytes)
 			{
-				const std::uint64_t mib = a_bytes >> 20;
-				return mib < 1 ? 0 : mib < 4 ? 1 :
-				                 mib < 16    ? 2 :
-				                 mib < 64    ? 3 :
-				                 mib < 256   ? 4 :
-				                               5;
+				const auto bits = static_cast<std::size_t>(std::bit_width(a_bytes >> 20));  // of the MiB; a bucket covers two
+				return (std::min)((bits + 1) / 2, kBuckets - 1);
 			}
 
 			void Learn(std::size_t a_bucket, double a_ms) { ms[a_bucket] += 0.2 * (a_ms - ms[a_bucket]); }
@@ -143,10 +138,8 @@ namespace RenderGraph::Engine::Native::FreeSlice
 			Clock::time_point begin{};
 			Clock::time_point runStart{};
 			Clock::time_point runEnd{};
-			Clock::time_point readyAt{};
+			std::optional<Clock::time_point> readyAt;
 			bool ran = false;
-			bool readySeen = false;
-			bool stopWhenReady = false;
 			std::uint32_t items = 0;
 			std::uint64_t bytes = 0;
 		};
@@ -270,8 +263,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		s.exactMs = a_exactMs;
 		s.begin = Clock::now();
 		s.ran = false;
-		s.readySeen = false;
-		s.stopWhenReady = false;
+		s.readyAt.reset();
 		s.items = 0;
 		s.bytes = 0;
 		ResetIfAsked(s);
@@ -302,49 +294,41 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		auto& device = s.device->Get();
 		const rhi::DeferredFreeStats stats = device.DeferredFrees();
 		s.empty = stats.count == 0;
-		const std::uint64_t age = Age(stats);
+		const std::uint64_t bytes = stats.bytes[0] + stats.bytes[1];
 		const bool drainRequested = g_drainRequested.exchange(false, std::memory_order_acq_rel);
-		if (s.empty) {
-			s.level = target > 0.0 ? Level::Slack : Level::Floor;
-			s.budgetMs = 0.0;
-		} else if (drainRequested || Vram::Target().Over() || DrainSize(stats) || Util::MenuState::Open(Util::MenuState::Menu::Loading)) {
+		s.level = target > 0.0 ? Level::Slack : Level::Floor;
+		s.budgetMs = 0.0;
+		if (s.empty)
+			return;
+		if (drainRequested || Vram::Target().Over() || DrainSize(stats) || Util::MenuState::Open(Util::MenuState::Menu::Loading)) {
 			s.level = Level::Drain;
-			s.budgetMs = 0.0;
 			ZoneScopedN("CS.FreeSlice");
-			ZoneValue(stats.bytes[0] + stats.bytes[1]);
+			ZoneValue(bytes);
 			[[maybe_unused]] char text[32];
 			[[maybe_unused]] const int length = std::snprintf(text, sizeof(text), "%s drain", kWindowNames[static_cast<std::size_t>(a_window)]);
 			ZoneText(text, length > 0 ? static_cast<std::size_t>(length) : 0);
 			s.ran = true;
 			s.runStart = Clock::now();
-			const std::uint32_t freed = device.FreeAllDeferred();
+			s.items = device.FreeAllDeferred();
 			s.runEnd = Clock::now();
-			s.items = freed;
-			s.bytes = stats.bytes[0] + stats.bytes[1];
+			s.bytes = bytes;
 			s.empty = true;
-		} else if (stats.bytes[0] + stats.bytes[1] >= kForceBytes || stats.count >= kForceCount || age >= kForcePresents) {
+		} else if (bytes >= kForceBytes || stats.count >= kForceCount || Age(stats) >= kForcePresents) {
 			s.level = Level::Force;
 			s.budgetMs = (std::max)(target, kFloorMs);
-		} else if (target > 0.0) {
-			s.level = Level::Slack;
-			s.budgetMs = target;
 		} else {
-			s.level = Level::Floor;
-			s.budgetMs = kFloorMs;
+			s.budgetMs = target > 0.0 ? target : kFloorMs;
 		}
 	}
 
-	void Run(bool (*a_ready)(void*), void* a_ctx, bool a_stopWhenReady)
+	void Run(const std::function<bool()>& a_ready, bool a_stopWhenReady)
 	{
 		auto& s = g_state;
 		if (!s.active)
 			return;
-		s.stopWhenReady = a_stopWhenReady;
 		if (s.empty) {  // the condition is still read, so a wait already over records as none
-			if (a_ready && a_ready(a_ctx)) {
-				s.readySeen = true;
+			if (a_ready && a_ready())
 				s.readyAt = Clock::now();
-			}
 			return;
 		}
 		ZoneScopedN("CS.FreeSlice");
@@ -357,15 +341,13 @@ namespace RenderGraph::Engine::Native::FreeSlice
 		auto& device = s.device->Get();
 		for (;;) {
 			const auto now = Clock::now();
-			if (a_ready && !s.readySeen && a_ready(a_ctx)) {
-				s.readySeen = true;
+			if (a_ready && !s.readyAt && a_ready())
 				s.readyAt = now;
-			}
 			// The wait is over. Floor and Force still spend their budget, so the queue moves without slack, but not where another thread waits.
-			if (s.readySeen && (s.level == Level::Slack || s.stopWhenReady))
+			if (s.readyAt && (s.level == Level::Slack || a_stopWhenReady))
 				break;
 			const double remaining = s.budgetMs - Ms(now - s.runStart);
-			const bool oldestAnyway = s.level == Level::Force && s.items == 0 && !(s.stopWhenReady && s.readySeen);
+			const bool oldestAnyway = s.level == Level::Force && s.items == 0;
 			if (remaining <= 0.0 && !oldestAnyway)
 				break;
 			ChooseContext context{ &s.cost, (std::max)(remaining, 0.0), s.window == Window::Unrouted, oldestAnyway };
@@ -400,19 +382,16 @@ namespace RenderGraph::Engine::Native::FreeSlice
 			return 0.0;
 		const auto now = Clock::now();
 		const double sliceMs = s.ran ? Ms(s.runEnd - s.runStart) : 0.0;
-		if (!s.readySeen && a_readyAtNs > 0) {
-			s.readySeen = true;
+		if (!s.readyAt && a_readyAtNs > 0)
 			s.readyAt = (std::max)(Clock::time_point(std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(a_readyAtNs))), s.begin);
-		}
 		double overrunMs = 0.0;
 		if (auto* history = HistoryOf(s, s.window)) {
 			// The wait without the slice. Reflex has no condition to read, but its wake time is absolute, so the slice and its sleep are the wait.
-			const double wouldBe = s.readySeen ? Ms(s.readyAt - s.begin) : Ms(now - s.begin);
 			// A drain runs before the condition is first read, so its own time would count as waiting.
 			if (s.level != Level::Drain)
-				history->Add(wouldBe);
-			if (s.readySeen && s.ran)
-				overrunMs = (std::max)(Ms(s.runEnd - s.readyAt), 0.0);
+				history->Add(Ms(s.readyAt.value_or(now) - s.begin));
+			if (s.readyAt && s.ran)
+				overrunMs = (std::max)(Ms(s.runEnd - *s.readyAt), 0.0);
 		} else if (s.window == Window::Limiter || s.window == Window::Inactive) {
 			overrunMs = (std::max)(sliceMs - s.exactMs, 0.0);
 		}

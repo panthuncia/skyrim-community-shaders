@@ -358,18 +358,15 @@ namespace RenderGraph::Frame::Revision
 				a_coordinator.plannedSerial = a_coordinator.extentSerial;
 			}
 			if (host) {
-				const std::lock_guard lock(a_coordinator.bufferMutex);
-				for (auto& [key, input] : std::exchange(a_coordinator.bufferRequests, {}))
-					job->bufferRequests.push_back(std::move(input));
-				if (!job->bufferRequests.empty())
-					job->firstInput = (std::min)(job->firstInput, a_coordinator.bufferFirstInput);
-			}
-			if (host) {
-				const std::lock_guard lock(a_coordinator.textureMutex);
-				for (auto& [key, input] : std::exchange(a_coordinator.textureRequests, {}))
-					job->textureRequests.push_back(std::move(input));
-				if (!job->textureRequests.empty())
-					job->firstInput = (std::min)(job->firstInput, a_coordinator.textureFirstInput);
+				const auto take = [&job](std::mutex& a_mutex, auto& a_waiting, auto& a_taken, const std::uint64_t& a_firstInput) {
+					const std::lock_guard lock(a_mutex);
+					for (auto& [key, input] : std::exchange(a_waiting, {}))
+						a_taken.push_back(std::move(input));
+					if (!a_taken.empty())
+						job->firstInput = (std::min)(job->firstInput, a_firstInput);
+				};
+				take(a_coordinator.bufferMutex, a_coordinator.bufferRequests, job->bufferRequests, a_coordinator.bufferFirstInput);
+				take(a_coordinator.textureMutex, a_coordinator.textureRequests, job->textureRequests, a_coordinator.textureFirstInput);
 			}
 			const bool variablesChanged = a_coordinator.variables && a_coordinator.variables != a_coordinator.startedVariables;
 			if (variablesChanged)

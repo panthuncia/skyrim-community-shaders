@@ -36,11 +36,13 @@ namespace RenderGraph::Engine::Native::WaterEffects
 
 		constexpr std::string_view kArea = "native water effects";
 
-		/** @brief a_site's call is replaced by CS's thunk: the engine's a_target, or another plugin's hook, which then does not run. Fatal
+		/** @brief Puts T's thunk in place of a_site's call: the engine's a_target, or another plugin's hook, which then does not run. Fatal
 		*  when it is no call. */
-		void RequireReplacedCall(const char* a_what, std::uintptr_t a_site, std::uintptr_t a_target)
+		template <class T>
+		void ReplaceCall(const char* a_what, std::uintptr_t a_site, REL::RelocationID a_target)
 		{
-			CodeCheck::RequireSkippingCall(kArea, a_what, a_site, a_target, "while CS draws the game");
+			CodeCheck::RequireSkippingCall(kArea, a_what, a_site, a_target.address(), "while CS draws the game");
+			stl::write_thunk_call<T>(a_site);
 		}
 
 		/** @brief Fatal unless a_site holds the engine's own code. */
@@ -53,9 +55,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 					RenderGraph::Fatal("native water effects", fmt::format("{} at {:#x} is not the engine's code; another plugin may have patched it", a_what, a_site));
 		}
 
-		REL::RelocationID SetupSunAndSkyId() { return REL::RelocationID(35562, 36561); }
 		REL::RelocationID WaterUpdateId() { return REL::RelocationID(31383, 32174); }
-		REL::RelocationID ReflectionUpdateId() { return REL::RelocationID(31373, 32160); }
 
 		bool installed = false;
 		std::uint64_t sunAndSky = 0;
@@ -154,23 +154,13 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			std::size_t most = 0;
 			std::uint32_t filled = 0;  // a bit per face drawn since the last clear
 		};
-
-		FaceQueue& Faces()
-		{
-			static FaceQueue queue;
-			return queue;
-		}
+		FaceQueue g_faces;
 
 		struct Stats
 		{
 			std::atomic<std::uint64_t> updates = 0, early = 0, faces = 0, steps = 0, ripples = 0, copies = 0, masks = 0, drawnFaces = 0, rendered = 0;
 		};
-
-		Stats& Counts()
-		{
-			static Stats stats;
-			return stats;
-		}
+		Stats g_counts;
 
 		/**
 		* @brief The water test inside TESWaterSystem::Update (SE 31398, AE 32189): a shape is visible when it is not hidden and its bound is
@@ -205,27 +195,28 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		{
 			if (!building)
 				RenderGraph::Fatal("native water effects", "TESWaterReflections::Update ran outside the capture's water update");
-			if (a_camera) {
-				auto& data = a_camera->GetRuntimeData2();
-				for (std::uint32_t f = 0; f < 6; ++f) {
-					if (!((a_faces >> f) & 1))
-						continue;
-					Face face{ .face = f,
-						.translate = a_camera->local.translate,
-						.scale = a_camera->local.scale,
-						.frustum = data.viewFrustum,
-						.plain = !a_silhouettes && !a_noSky,
-						.noSky = !a_silhouettes && a_noSky,
-						.lodRoots = DCLF::Features::Reflection::ReflectionFaces::UpdateLodRoots(),
-						.clear = DCLF::Features::Reflection::ReflectionFaces::FaceClearColour() };
-					std::memcpy(face.port.data(), &data.port, sizeof(face.port));
-					building->faces.push_back(face);
-					Counts().faces.fetch_add(1, std::memory_order_relaxed);
-				}
-				// As the face render does after an update's last face.
-				if (a_clearRoots)
-					DCLF::Features::Reflection::ReflectionFaces::ReleaseRoots(a_camera);
+			if (!a_camera)
+				return;
+			namespace ReflectionFaces = DCLF::Features::Reflection::ReflectionFaces;
+			auto& data = a_camera->GetRuntimeData2();
+			for (std::uint32_t f = 0; f < 6; ++f) {
+				if (!((a_faces >> f) & 1))
+					continue;
+				Face face{ .face = f,
+					.translate = a_camera->local.translate,
+					.scale = a_camera->local.scale,
+					.frustum = data.viewFrustum,
+					.plain = !a_silhouettes && !a_noSky,
+					.noSky = !a_silhouettes && a_noSky,
+					.lodRoots = ReflectionFaces::UpdateLodRoots(),
+					.clear = ReflectionFaces::FaceClearColour() };
+				std::memcpy(face.port.data(), &data.port, sizeof(face.port));
+				building->faces.push_back(face);
+				g_counts.faces.fetch_add(1, std::memory_order_relaxed);
 			}
+			// As the face render does after an update's last face.
+			if (a_clearRoots)
+				ReflectionFaces::ReleaseRoots(a_camera);
 		}
 
 		/** @brief Water Reflection Cubemap Fix's exterior reflection, when the water update recorded no face. */
@@ -241,16 +232,21 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		/** @brief The ripple queue's positions: TESWaterSystem::AddRipple appends, the effect drains. */
 		using RippleArray = RE::BSTArray<std::array<float, 2>>;
 
+		/** @brief The engine's CreateTriShape for a quad of four corners, with texture coordinates or null. */
+		RE::BSTriShape* MakeQuad(const std::uint16_t (&a_indices)[6], const float* a_corners, const float* a_coordinates)
+		{
+			using Create = RE::BSTriShape* (*)(std::uint32_t, const std::uint16_t*, std::uint32_t, const float*, const float*, void*, void*, void*, void*, void*, void*,
+				void*, void*, void*, void*);
+			static REL::Relocation<Create> create{ REL::RelocationID(75659, 77465) };
+			return create(2, a_indices, 4, a_corners, a_coordinates, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+		}
+
 		/** @brief The effect's quad for the ripples (+0x90), made on its first ripple as the effect makes it. */
 		const void* RippleGeometry(void* a_effect)
 		{
 			auto& geometry = Field<RE::NiPointer<RE::BSTriShape>>(a_effect, 0x90);
 			if (geometry)
 				return geometry.get();
-			using Create = RE::BSTriShape* (*)(std::uint32_t, const std::uint16_t*, std::uint32_t, const float*, const float*, void*, void*, void*, void*, void*, void*,
-				void*, void*, void*, void*);
-			static REL::Relocation<Create> create{ REL::RelocationID(75659, 77465) };
-			constexpr std::uint16_t kIndices[6]{ 0, 1, 2, 0, 2, 3 };
 			// Four positions of three floats and four texture coordinates, from the engine's constants.
 			float positions[12]{}, coordinates[8]{};
 			std::memcpy(positions, reinterpret_cast<const void*>(REL::RelocationID(305504, 255239).address()), 16);
@@ -258,7 +254,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			std::memcpy(positions + 8, reinterpret_cast<const void*>(REL::RelocationID(305505, 255240).address()), 16);
 			std::memcpy(coordinates, reinterpret_cast<const void*>(REL::RelocationID(229662, 186918).address()), 16);
 			std::memcpy(coordinates + 4, reinterpret_cast<const void*>(REL::RelocationID(234794, 190027).address()), 16);
-			auto* made = create(2, kIndices, 4, positions, coordinates, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+			auto* made = MakeQuad({ 0, 1, 2, 0, 2, 3 }, positions, coordinates);
 			if (!made)
 				RenderGraph::Fatal("native water effects", "the displacement effect's ripple quad could not be made");
 			geometry.reset(made);
@@ -353,7 +349,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 						ripple.ids[1] = { dy, ny, b[1], c74 };
 						a_out.steps.push_back(ripple);
 						++rippleCount;
-						Counts().ripples.fetch_add(1, std::memory_order_relaxed);
+						g_counts.ripples.fetch_add(1, std::memory_order_relaxed);
 					}
 					positions.clear();
 					previous.clear();
@@ -410,7 +406,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				else
 					idle = 0.0f;
 				PlanEffect(out);
-				Counts().steps.fetch_add(out.steps.size(), std::memory_order_relaxed);
+				g_counts.steps.fetch_add(out.steps.size(), std::memory_order_relaxed);
 				rendering = 0;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
@@ -457,21 +453,17 @@ namespace RenderGraph::Engine::Native::WaterEffects
 				std::array<float, 12> corners{};
 				for (std::uint32_t i = 0; i < 4; ++i)
 					std::memcpy(&corners[i * 3], rows + i * 4, sizeof(float) * 3);
-				static constexpr std::array<std::uint16_t, 6> kIndices{ 0, 1, 2, 2, 1, 3 };
-				auto* quad = createTriShape(2, kIndices.data(), 4, corners.data(), nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
-					nullptr, nullptr);
+				auto* quad = MakeQuad({ 0, 1, 2, 2, 1, 3 }, corners.data(), nullptr);
 				if (!quad)
 					RenderGraph::Fatal("native water effects", "the underwater mask's quad could not be made");
 				auto& held = *reinterpret_cast<RE::NiPointer<RE::NiAVObject>*>(a_effect + 2);
 				held.reset(quad);
 				quad->name = "Underwater Screen Splitter";
 				building->mask = UnderwaterMask{ HoldQuad(held) };
-				Counts().masks.fetch_add(1, std::memory_order_relaxed);
+				g_counts.masks.fetch_add(1, std::memory_order_relaxed);
 				return a_drawn;
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
-			static inline RE::NiAVObject* (*createTriShape)(std::uint32_t, const std::uint16_t*, std::uint32_t, const float*, void*, void*, void*, void*, void*, void*,
-				void*, void*, void*, void*, void*) = nullptr;
 		};
 
 		/** @brief The pop of BGSAutoWater's ring, as RenderWaterEffects inlines it: slots at +0, read index +0x800, tail +0x804, write index
@@ -549,7 +541,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 						copy.region = { Field<std::uint32_t>(entry, 0x14), Field<std::uint32_t>(entry, 0x8), Field<std::uint32_t>(entry, 0xc), Field<std::uint32_t>(entry, 0x10),
 							Field<std::uint32_t>(entry, 0x18), Field<std::uint32_t>(entry, 0x1c), 0, 0 };
 						a_work.copies.push_back(std::move(copy));
-						Counts().copies.fetch_add(1, std::memory_order_relaxed);
+						g_counts.copies.fetch_add(1, std::memory_order_relaxed);
 					}
 				}
 				push(water + 0x1818, entry);
@@ -563,47 +555,30 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		void SkipEngineCall()
-		{
-			const auto at = REL::RelocationID(35560, 36559).address() + 0x172;
-			RequireReplacedCall("Main::Draw's call of Main::RenderWaterEffects", at, REL::RelocationID(35561, 36560).address());
-			stl::write_thunk_call<SkipCall>(at);
-		}
-
 		/** @brief TESWaterReflections::Update records its faces and leaves the renderer's clear colour alone. */
 		void PatchReflectionUpdate()
 		{
-			const auto update = ReflectionUpdateId().address();
+			const auto update = REL::RelocationID(31373, 32160).address();
 			const auto face = update + REL::Relocate(0x484, 0x459);
 			RequireBytes("TESWaterReflections::Update's face render call", face, { 0xFF, 0x90, 0xA8, 0x01, 0x00, 0x00 });
 			SKSE::GetTrampoline().write_call<6>(face, reinterpret_cast<std::uintptr_t>(&RecordFace));
-			for (const auto& [offset, id] : { std::pair{ REL::Relocate(0x339, 0x32D), REL::RelocationID(75463, 77249) }, std::pair{ REL::Relocate(0x4D5, 0x493), REL::RelocationID(75464, 77250) } }) {
-				RequireReplacedCall("TESWaterReflections::Update's clear colour call", update + offset, id.address());
-				stl::write_thunk_call<SkipCall>(update + offset);
-			}
+			ReplaceCall<SkipCall>("TESWaterReflections::Update's clear colour call", update + REL::Relocate(0x339, 0x32D), REL::RelocationID(75463, 77249));
+			ReplaceCall<SkipCall>("TESWaterReflections::Update's clear colour call", update + REL::Relocate(0x4D5, 0x493), REL::RelocationID(75464, 77250));
 		}
 	}
 
 	void InstallHooks()
 	{
-		SkipEngineCall();
+		ReplaceCall<SkipCall>("Main::Draw's call of Main::RenderWaterEffects", REL::RelocationID(35560, 36559).address() + 0x172, REL::RelocationID(35561, 36560));
 		const auto update = WaterUpdateId().address();
-		const auto test = update + REL::Relocate(0x592, 0x8D3);
-		RequireReplacedCall("TESWaterSystem::Update's water test", test, REL::RelocationID(31398, 32189).address());
-		stl::write_thunk_call<WaterVisible>(test);
-		const auto displacement = update + REL::Relocate(0xA2D, 0xE04);
-		RequireReplacedCall("TESWaterSystem::Update's RenderDisplacement call", displacement, REL::RelocationID(31385, 32176).address());
-		stl::write_thunk_call<RenderDisplacement>(displacement);
-		{
-			// As the mask render makes it.
-			UnderwaterMaskRender::createTriShape = reinterpret_cast<decltype(UnderwaterMaskRender::createTriShape)>(REL::RelocationID(75659, 77465).address());
-			const auto render = REL::RelocationID(100555, 107290).address();
-			const auto mask = REL::RelocationID(31417, 32225).address() + REL::Relocate(0x5CB, 0x56E);
-			RequireReplacedCall("TESWaterSystem::RenderUnderwaterMask's mask render", mask, render);
-			// The render does not run, so neither does another plugin's hook on its own CreateTriShape call.
-			CodeCheck::NoteSkippedHook(kArea, "the underwater mask render's CreateTriShape call", render + REL::Relocate(0x22B, 0x22C), "while CS draws the game", "does not run then");
-			stl::write_thunk_call<UnderwaterMaskRender>(mask);
-		}
+		ReplaceCall<WaterVisible>("TESWaterSystem::Update's water test", update + REL::Relocate(0x592, 0x8D3), REL::RelocationID(31398, 32189));
+		ReplaceCall<RenderDisplacement>("TESWaterSystem::Update's RenderDisplacement call", update + REL::Relocate(0xA2D, 0xE04), REL::RelocationID(31385, 32176));
+		const REL::RelocationID maskRender(100555, 107290);
+		ReplaceCall<UnderwaterMaskRender>("TESWaterSystem::RenderUnderwaterMask's mask render",
+			REL::RelocationID(31417, 32225).address() + REL::Relocate(0x5CB, 0x56E), maskRender);
+		// The render does not run, so neither does another plugin's hook on its own CreateTriShape call.
+		CodeCheck::NoteSkippedHook(kArea, "the underwater mask render's CreateTriShape call", maskRender.address() + REL::Relocate(0x22B, 0x22C),
+			"while CS draws the game", "does not run then");
 		PatchReflectionUpdate();
 		installed = true;
 		logger::info(
@@ -645,7 +620,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		if (!installed)
 			return;
 		using Fn = std::uint64_t (*)(RE::Main*);
-		static REL::Relocation<Fn> setup{ SetupSunAndSkyId() };
+		static REL::Relocation<Fn> setup{ REL::RelocationID(35562, 36561) };
 		sunAndSky = setup(RE::Main::GetSingleton());
 	}
 
@@ -670,22 +645,17 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		Work work;
 		work.snapshot = a_snapshot.id;
 		work.clearCube = WaterReflectionCubemapFix::SceneChanged();
-		Counts().updates.fetch_add(1, std::memory_order_relaxed);
-		// The engine's early-out: the map menu is closed and the water is off (flag bit 11) or the interior has no water.
-		if (!Global<bool>(508354, 379982)) {
-			trace(Trace::Outcome::EffectsOff);
-			UpdateExterior(work, a_snapshot);
-			Pending().Push(std::move(work));
-			return;
-		}
+		g_counts.updates.fetch_add(1, std::memory_order_relaxed);
 		auto* ui = RE::UI::GetSingleton();
 		auto* strings = RE::InterfaceStrings::GetSingleton();
 		auto* tes = RE::TES::GetSingleton();
 		const bool map = ui && strings && ui->IsMenuOpen(strings->mapMenu);
 		const bool waterOff = (Global<std::uint32_t>(514793, 400942) >> 11) & 1;
 		const bool dry = tes && tes->interiorCell && !tes->interiorCell->cellFlags.all(RE::TESObjectCELL::Flag::kHasWater);
-		if (!map && (waterOff || dry)) {
-			// The engine's resets, with the water shapes hidden and the underwater effects off.
+		if (!Global<bool>(508354, 379982)) {
+			trace(Trace::Outcome::EffectsOff);
+		} else if (!map && (waterOff || dry)) {
+			// The engine's early-out: its resets, with the water shapes hidden and the underwater effects off.
 			Global<std::int32_t>(513267, 391008) = 0;
 			system->unk010 = 0;
 			system->playerUnderwater = false;
@@ -693,7 +663,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			static REL::Relocation<void (*)(RE::TESWaterSystem*)> underwaterOff{ REL::RelocationID(31408, 32215) };
 			hideShapes(system);
 			underwaterOff(system);
-			Counts().early.fetch_add(1, std::memory_order_relaxed);
+			g_counts.early.fetch_add(1, std::memory_order_relaxed);
 			trace(Trace::Outcome::WaterOff);
 		} else {
 			// The water test uses the game camera, as the engine's update does.
@@ -729,7 +699,7 @@ namespace RenderGraph::Engine::Native::WaterEffects
 		std::vector<Work> ready(std::make_move_iterator(s_arrived.begin()), std::make_move_iterator(newer));
 		s_arrived.erase(s_arrived.begin(), newer);
 		static Simulation s_simulation;
-		static auto& s_mask = *new std::shared_ptr<const Work>;  // never destroyed, as above
+		static auto& s_mask = *new Work;  // the newest update's mask alone; never destroyed, as above
 		const auto stage = [&](const Work& a_work) {
 			ImageSpace::StageNativeWater(a_work, s_simulation);
 			displacementTarget.store(s_simulation.newest, std::memory_order_release);
@@ -738,45 +708,42 @@ namespace RenderGraph::Engine::Native::WaterEffects
 			// A repeat draws the mask again, since the post chain cleared it. So does a menu's frozen background, which runs no water update.
 			static const Work s_nothing{};
 			const bool again = Snapshot::Render().repeat || snapshot->kind == Snapshot::FrameKind::MenuOverWorld;
-			stage(s_mask && again ? *s_mask : s_nothing);
+			stage(again ? s_mask : s_nothing);
 			return;
 		}
-		Counts().rendered.fetch_add(1, std::memory_order_relaxed);
+		g_counts.rendered.fetch_add(1, std::memory_order_relaxed);
 		// Several updates since the last render point: the faces FaceQueue picks, every displacement step in order, the newest flow copy of each
 		// tile, and the newest update's mask, which holds for its camera only.
-		auto merged = std::make_shared<Work>();
+		Work merged;
 		std::size_t mostFaces = 0;
 		for (auto& work : ready) {
 			if (work.clearCube) {
-				merged->clearCube = true;
-				Faces().Reset();
+				merged.clearCube = true;
+				g_faces.Reset();
 			}
-			Faces().Add(work.faces);
+			g_faces.Add(work.faces);
 			mostFaces = std::max(mostFaces, work.faces.size());
 			s_simulation.waiting.Append(std::move(work.displacement));
 			s_simulation.AddCopies(std::move(work.copies));
-			merged->mask = std::move(work.mask);
+			merged.mask = std::move(work.mask);
 		}
-		if (merged->clearCube)
+		if (merged.clearCube)
 			WaterReflectionCubemapFix::ClearCubemap();
-		merged->faces = Faces().Next(mostFaces);
-		if (!merged->faces.empty()) {
-			const auto result = DCLF::Features::Reflection::ReflectionFaces::DrawRecorded(merged->faces);
-			Faces().Settle(merged->faces, result.drawn, result.refused);
-			Counts().drawnFaces.fetch_add(std::popcount(result.drawn), std::memory_order_relaxed);
+		merged.faces = g_faces.Next(mostFaces);
+		if (!merged.faces.empty()) {
+			const auto result = DCLF::Features::Reflection::ReflectionFaces::DrawRecorded(merged.faces);
+			g_faces.Settle(merged.faces, result.drawn, result.refused);
+			g_counts.drawnFaces.fetch_add(std::popcount(result.drawn), std::memory_order_relaxed);
 		}
-		stage(*merged);
-		auto mask = merged->mask ? std::make_shared<Work>() : nullptr;
-		if (mask)
-			mask->mask = merged->mask;
-		s_mask = std::move(mask);
+		stage(merged);
+		s_mask.mask = std::move(merged.mask);
 	}
 
 	std::string TakeStatsLine()
 	{
 		if (!installed)
 			return {};
-		auto& c = Counts();
+		auto& c = g_counts;
 		return fmt::format(
 			"[ORG native] water effects: {} water updates on the game thread ({} early-outs), {} faces recorded, {} displacement steps ({} ripples), "
 			"{} flow copies, {} underwater masks; {} render points, {} faces drawn",

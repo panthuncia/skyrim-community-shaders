@@ -21,21 +21,17 @@ namespace RenderGraph::Frame::Revision
 			return "unknown";
 		}
 
-		/** @brief Whether every twin is still the one the revision was planned for. */
-		bool StillPlanned(const PreparedRevision& a_revision, std::string& a_why)
+		/** @brief Why a twin is no longer the one the revision was planned for, or empty. */
+		std::string WhyOutdated(const PreparedRevision& a_revision)
 		{
 			for (std::size_t i = 0; i < a_revision.twins.size(); ++i) {
+				if (a_revision.alive[i].expired())
+					return fmt::format("{} was destroyed", a_revision.names[i]);
 				auto* twin = a_revision.twins[i];
-				if (a_revision.alive[i].expired()) {
-					a_why = fmt::format("{} was destroyed", a_revision.names[i]);
-					return false;
-				}
-				if (twin->Versioned() != a_revision.versions[i].slot || twin->CurrentExtent() != a_revision.from[i]) {
-					a_why = fmt::format("{} was made again since", a_revision.names[i]);
-					return false;
-				}
+				if (twin->Versioned() != a_revision.versions[i].slot || twin->CurrentExtent() != a_revision.from[i])
+					return fmt::format("{} was made again since", a_revision.names[i]);
 			}
-			return true;
+			return {};
 		}
 
 		/** @brief Drops a revision that can never be adopted. Its inputs are prepared again. */
@@ -66,9 +62,7 @@ namespace RenderGraph::Frame::Revision
 					if (const auto texture = input.texture.lock(); texture && !a_coordinator.textureRequests.contains(texture->Key()))
 						a_coordinator.textureRequests[texture->Key()] = std::move(input);
 			}
-			const std::lock_guard lock(a_coordinator.statsMutex);
-			++a_coordinator.window.superseded;
-			++a_coordinator.session.superseded;
+			a_coordinator.Count([](RevisionStats& a_stats) { ++a_stats.superseded; });
 		}
 
 		/** @brief How many shader-visible views of the new version kept the old one's slot, and how many did not. */
@@ -222,20 +216,17 @@ namespace RenderGraph::Frame::Revision
 			const auto members = revision->recordings ? FrameAnchors::RevisionMembers(*revision->recordings) : std::vector<std::string>{};
 			const std::uint64_t inputFrames = a_frame > revision->firstInput ? a_frame - revision->firstInput : 0;
 			const std::uint32_t bufferCount = buffers ? static_cast<std::uint32_t>(buffers->buffers.size()) : 0;
-			{
-				const std::lock_guard lock(a_coordinator.statsMutex);
-				for (auto* stats : { &a_coordinator.window, &a_coordinator.session }) {
-					++stats->adopted;
-					stats->builds += stagedEpochs.size();
-					stats->buffers += bufferCount;
-					stats->variableRevisions += revision->changedVariables.empty() ? 0 : 1;
-					stats->maxMembers = (std::max)(stats->maxMembers, static_cast<std::uint32_t>(members.size()));
-					stats->maxRecordings = (std::max)(stats->maxRecordings, revision->recordingCount);
-					stats->maxBuilds = (std::max)(stats->maxBuilds, static_cast<std::uint32_t>(stagedEpochs.size()));
-					stats->inputFrames.Note(inputFrames);
-					stats->fragmentsWithRevision += a_fragment ? 1 : 0;
-				}
-			}
+			a_coordinator.Count([&](RevisionStats& a_stats) {
+				++a_stats.adopted;
+				a_stats.builds += stagedEpochs.size();
+				a_stats.buffers += bufferCount;
+				a_stats.variableRevisions += revision->changedVariables.empty() ? 0 : 1;
+				a_stats.maxMembers = (std::max)(a_stats.maxMembers, static_cast<std::uint32_t>(members.size()));
+				a_stats.maxRecordings = (std::max)(a_stats.maxRecordings, revision->recordingCount);
+				a_stats.maxBuilds = (std::max)(a_stats.maxBuilds, static_cast<std::uint32_t>(stagedEpochs.size()));
+				a_stats.inputFrames.Note(inputFrames);
+				a_stats.fragmentsWithRevision += a_fragment ? 1 : 0;
+			});
 			if (++a_coordinator.adoptedLines <= 64 || a_coordinator.adoptedLines % 100 == 0) {
 				std::string twins;
 				for (std::size_t i = 0; i < revision->twins.size(); ++i)
@@ -248,9 +239,6 @@ namespace RenderGraph::Frame::Revision
 				if (buffers)
 					for (const auto& entry : buffers->buffers)
 						bufferNames += fmt::format("{}{}", bufferNames.empty() ? "" : ", ", entry.name);
-				std::string stages;
-				for (const auto& member : members)
-					stages += fmt::format("{}{}", stages.empty() ? "" : ", ", member);
 				std::string others;
 				for (const auto epoch : revision->others)
 					others += fmt::format("{}{}", others.empty() ? "" : ", ", EpochText(epoch));
@@ -262,7 +250,7 @@ namespace RenderGraph::Frame::Revision
 					"on the lane); twins [{}]; buffers [{}]; variables [{}]; inputs [{}]; staged builds {}; member stages [{}] with {} recordings; not "
 					"members [{}]; fragment {}",
 					revision->serial, a_frame, inputFrames, revision->milliseconds, twins, bufferNames, revision->changedVariables, waits, stagedEpochs.size(),
-					stages.empty() ? "none" : stages, revision->recordingCount, others.empty() ? "none" : others,
+					members.empty() ? "none" : fmt::format("{}", fmt::join(members, ", ")), revision->recordingCount, others.empty() ? "none" : others,
 					a_fragment ? "recorded with it" : revision->sourceMember ? "none (the source's epochs did not run)" :
 																			   "kept");
 			}
@@ -367,17 +355,12 @@ namespace RenderGraph::Frame::Revision
 				if (input.ready)
 					continue;
 				std::string why;
-				switch (input.wait.poll(why)) {
-				case InputState::Ready:
-					input.ready = true;
-					break;
-				case InputState::Failed:
+				const auto state = input.wait.poll(why);
+				if (state == InputState::Failed)
 					RenderGraph::Fatal("frame revision",
 						fmt::format("revision {}'s input waits failed: {} for {}: {}", a_revision.serial, input.wait.what, input.variable, why));
-				case InputState::Pending:
-					ready = false;
-					break;
-				}
+				input.ready = state == InputState::Ready;
+				ready &= input.ready;
 			}
 			return ready;
 		}
@@ -390,8 +373,7 @@ namespace RenderGraph::Frame::Revision
 			auto& revision = *a_coordinator.preparing;
 			if (!revision.error.empty())
 				RenderGraph::Fatal("frame revision", fmt::format("revision {} could not be prepared: {}", revision.serial, revision.error));
-			std::string why;
-			if (!StillPlanned(revision, why)) {
+			if (const auto why = WhyOutdated(revision); !why.empty()) {
 				Supersede(a_coordinator, why);
 				return;
 			}
@@ -436,9 +418,7 @@ namespace RenderGraph::Frame::Revision
 					revision.sourceMember = true;
 				if (!revision.needs.empty())
 					FrameAnchors::RequireBuilds(*revision.recordings, revision.needs);
-				const std::lock_guard lock(a_coordinator.statsMutex);
-				++a_coordinator.window.prepared;
-				++a_coordinator.session.prepared;
+				a_coordinator.Count([](RevisionStats& a_stats) { ++a_stats.prepared; });
 			} else if (const auto slots = ChangedSlots(revision, held); !slots.empty()) {
 				// Builds may change which graphs declare the slots.
 				FrameAnchors::AddRevisionMembers(*revision.recordings, revision.host->EpochsDeclaring(slots), revision.others);
@@ -448,11 +428,8 @@ namespace RenderGraph::Frame::Revision
 			// A new input: drops before it are not starvation.
 			if (progress.newBuilds)
 				a_coordinator.revisionWatch.NoteInput();
-			if (progress.askedAgain) {
-				const std::lock_guard lock(a_coordinator.statsMutex);
-				a_coordinator.window.askedAgain += progress.askedAgain;
-				a_coordinator.session.askedAgain += progress.askedAgain;
-			}
+			if (progress.askedAgain)
+				a_coordinator.Count([&](RevisionStats& a_stats) { a_stats.askedAgain += progress.askedAgain; });
 			if (!progress.ready)
 				for (std::uint32_t i = 0; i < progress.askedAgain; ++i)
 					if (a_coordinator.revisionWatch.NoteMiss(fmt::format("revision {} (inputs from frame {}, {} staged builds) asked again for its recordings ({}); "
@@ -512,8 +489,7 @@ namespace RenderGraph::Frame::Revision
 			std::optional<Fragment> fragment;
 			if (revision.sourceMember && a_coordinator.source->held) {
 				auto& state = *a_coordinator.source;
-				fragment = std::move(state.held);
-				state.held.reset();
+				fragment = std::exchange(state.held, std::nullopt);
 				if (!AttachFragmentBuilds(a_coordinator, *fragment)) {
 					state.watch.NoteMiss(fmt::format("a fragment for revision {} was dropped for its builds", revision.serial));
 					revision.blocked = fmt::format("{}'s fragment, dropped for its builds", state.source.name);

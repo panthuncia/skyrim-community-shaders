@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 
 /**
  * @brief Runs driver memory frees in time the presenting thread would otherwise wait. On NVIDIA a free takes a driver lock that command
@@ -36,7 +37,7 @@ namespace RenderGraph::Engine::Native::FreeSlice
 	 * @brief Frees items while they fit the budget. a_ready tells whether the wait is over: Slack then stops, and Floor and Force only with
 	 * a_stopWhenReady, for a window whose end must not be delayed.
 	 */
-	void Run(bool (*a_ready)(void*) = nullptr, void* a_ctx = nullptr, bool a_stopWhenReady = false);
+	void Run(const std::function<bool()>& a_ready = {}, bool a_stopWhenReady = false);
 	/** @brief After the wait that followed. Returns the slice's ms. a_readyAtNs: when the wait's condition turned true (steady_clock), if known. */
 	double End(std::int64_t a_readyAtNs = 0);
 	/** @brief The window had nothing to wait for this frame. The consuming thread. */

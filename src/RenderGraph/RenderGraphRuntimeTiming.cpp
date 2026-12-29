@@ -136,13 +136,7 @@ void RenderGraphRuntime::Impl::ReadCompletedEpoch(std::uint64_t a_frameNumber, c
 			a_out.ranges.push_back(std::move(range));
 		}
 	}
-	struct Sample
-	{
-		std::string_view name;
-		std::uint64_t begin;
-		std::uint64_t end;
-	};
-	std::vector<Sample> samples;
+	std::vector<const org::runtime::CompletedTimestamp*> samples;
 	const bool capture = captureTiming.load(std::memory_order_relaxed);
 	for (const auto& timestamp : timestamps) {
 		if (capture && timestamp.queueKind == rhi::QueueKind::Graphics && timestamp.beginTick && timestamp.endTick >= timestamp.beginTick) {
@@ -154,24 +148,24 @@ void RenderGraphRuntime::Impl::ReadCompletedEpoch(std::uint64_t a_frameNumber, c
 		if (timestamp.kind != org::runtime::TimestampRangeKind::Pass || !timestamp.beginTick || timestamp.endTick < timestamp.beginTick)
 			continue;
 		if (timestamp.queueKind == rhi::QueueKind::Graphics)
-			samples.push_back({ timestamp.name, timestamp.beginTick, timestamp.endTick });
+			samples.push_back(&timestamp);
 		else
 			a_out.otherQueuePasses.push_back({ std::string(timestamp.name), timestamp.milliseconds, timestamp.milliseconds, double(timestamp.beginTick) * toMs });
 	}
 	if (samples.empty() || toMs <= 0.0)
 		return;
-	std::sort(samples.begin(), samples.end(), [](const Sample& a, const Sample& b) { return a.begin < b.begin; });
-	std::uint64_t previousEnd = samples.front().begin;
-	for (const auto& sample : samples) {
-		CompletedPass pass{ std::string(sample.name) };
-		pass.inclusiveMs = double(sample.end - sample.begin) * toMs;
-		pass.beginMs = double(sample.begin) * toMs;
-		const std::uint64_t from = (std::max)(previousEnd, sample.begin);
-		pass.exclusiveMs = sample.end > from ? double(sample.end - from) * toMs : 0.0;
-		previousEnd = (std::max)(previousEnd, sample.end);
+	std::sort(samples.begin(), samples.end(), [](const auto* a, const auto* b) { return a->beginTick < b->beginTick; });
+	std::uint64_t previousEnd = samples.front()->beginTick;
+	for (const auto* sample : samples) {
+		CompletedPass pass{ std::string(sample->name) };
+		pass.inclusiveMs = double(sample->endTick - sample->beginTick) * toMs;
+		pass.beginMs = double(sample->beginTick) * toMs;
+		const std::uint64_t from = (std::max)(previousEnd, sample->beginTick);
+		pass.exclusiveMs = sample->endTick > from ? double(sample->endTick - from) * toMs : 0.0;
+		previousEnd = (std::max)(previousEnd, sample->endTick);
 		a_out.passes.push_back(std::move(pass));
 	}
-	a_out.spanMs = double(previousEnd - samples.front().begin) * toMs;
+	a_out.spanMs = double(previousEnd - samples.front()->beginTick) * toMs;
 	a_out.timed = true;
 }
 

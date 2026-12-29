@@ -367,8 +367,7 @@ namespace GraphResources
 
 	private:
 		/** @brief False when D3D11 refuses the buffer or a view. */
-		bool Export(org::Resource& a_buffer, UINT a_count, winrt::com_ptr<ID3D11Resource>& a_d3d11, winrt::com_ptr<ID3D11ShaderResourceView>& a_srv,
-			winrt::com_ptr<ID3D11UnorderedAccessView>& a_uav) const;
+		bool Export(org::Resource& a_buffer, UINT a_count, PreparedExport& a_exported) const;
 
 		UINT count = 0;
 		UINT stride = 0;
