@@ -1,13 +1,8 @@
 #include "TextureStreaming/Report.h"
 
 #include "EnginePorts/Textures/EngineTextures.h"
-#include "RenderGraph/Native/Native.h"
 #include "TextureStreaming/GraphWindows.h"
 #include "Vram/GraphMemory.h"
-#include "Vram/OwnImages.h"
-
-#include <OpenRenderGraph/DeviceMemory.h>
-#include <Resources/MemoryGroup.h>
 
 #include <algorithm>
 #include <functional>
@@ -38,23 +33,14 @@ namespace TextureStreaming::Report
 
 		double MiB(std::uint64_t a_bytes) { return static_cast<double>(a_bytes) / (1024.0 * 1024.0); }
 
-		// Largest first, with a_limit entries at most and the rest as one.
-		std::string Text(const Sums& a_sums, std::size_t a_limit = SIZE_MAX)
+		// Largest first.
+		std::string Text(const Sums& a_sums)
 		{
 			std::vector<std::pair<std::string_view, Sum>> sorted(a_sums.begin(), a_sums.end());
 			std::ranges::sort(sorted, [](const auto& a_a, const auto& a_b) { return a_a.second.bytes > a_b.second.bytes; });
 			std::string text;
-			Sum rest;
-			for (std::size_t i = 0; i < sorted.size(); ++i) {
-				const auto& [name, sum] = sorted[i];
-				if (i >= a_limit) {
-					rest.Add(sum.bytes, sum.count);
-				} else {
-					fmt::format_to(std::back_inserter(text), "{}{}: {} ({:.0f} MiB)", text.empty() ? "" : "; ", name, sum.count, MiB(sum.bytes));
-				}
-			}
-			if (rest.count)
-				fmt::format_to(std::back_inserter(text), "; the rest: {} ({:.0f} MiB)", rest.count, MiB(rest.bytes));
+			for (const auto& [name, sum] : sorted)
+				fmt::format_to(std::back_inserter(text), "{}{}: {} ({:.0f} MiB)", text.empty() ? "" : "; ", name, sum.count, MiB(sum.bytes));
 			return text.empty() ? "none" : text;
 		}
 
@@ -168,7 +154,7 @@ namespace TextureStreaming::Report
 		if (leftBehind.count)
 			logger::info("[TextureReport] windows left behind, by holders: {}; largest: {}", Text(holders), Largest(largest));
 
-		Sums reasons, engineFiles, references;
+		Sums reasons, engineFiles;
 		Sum engine, wholeFiles;
 		largest.clear();
 		for (const auto& texture : RenderGraph::Engine::Textures::Live()) {
@@ -180,7 +166,6 @@ namespace TextureStreaming::Report
 			// Those made without a file share names.
 			if (texture.name.find('.') != std::string::npos)
 				engineFiles[texture.name].Add(texture.bytes);
-			references[fmt::format("{} and {}", texture.recordReferences, texture.graphReferences)].Add(texture.bytes);
 			largest.push_back({ fmt::format("{} {}x{} format {} ({}, {:.0f} s old)", texture.name, texture.desc.Width, texture.desc.Height,
 									static_cast<std::uint32_t>(texture.desc.Format), reason, texture.ageSeconds),
 				texture.bytes });
@@ -189,48 +174,20 @@ namespace TextureStreaming::Report
 		logger::info("[TextureReport] loaded whole: {} textures, {:.0f} MiB; {} are further copies of a file ({:.0f} MiB); {} loads left to the engine since the start, {} of them failed",
 			engine.count, MiB(engine.bytes), engineCopies.count, MiB(engineCopies.bytes), a_stats.passedThrough, a_stats.engineFailures);
 		logger::info("[TextureReport] loaded whole, why not streamed: {}", Text(reasons));
-		// Most share one pair of counts. The engine has let go of those with fewer than that, or something more holds those with more.
-		logger::info("[TextureReport] loaded whole, by holders of the record and of the image: {}", Text(references, kLargest));
 		logger::info("[TextureReport] loaded whole, largest: {}", Largest(largest));
 
-		// Made by the engine's other paths and by other plugins.
-		Sum own;
-		largest.clear();
-		for (auto& image : RenderGraph::Engine::Native::OwnImages()) {
-			own.Add(image.bytes);
-			largest.push_back({ fmt::format("{} {}", image.name.empty() ? "unnamed" : image.name, image.detail), image.bytes });
-		}
-		logger::info("[TextureReport] images with memory of their own: {} ({:.0f} MiB); largest: {}", own.count, MiB(own.bytes), Largest(largest));
-
-		// Windows and the files loaded whole carry an owner label under this path; whole textures also have a memory group.
-		Sums folders;
+		// Windows and the files loaded whole carry an owner label under this path.
 		Sum labelled;
 		std::uint64_t spilled = 0;
 		for (const auto& owner : Vram::GraphMemory::ReadOwners()) {
 			if (!owner.label.starts_with("Game/Textures"))
 				continue;
 			const auto bytes = owner.videoBytes + owner.systemBytes;
-			folders[owner.label].Add(bytes, owner.count);
 			labelled.Add(bytes, owner.count);
 			spilled += owner.spilledBytes;
 		}
 		const auto windows = shown.bytes + waiting.bytes + leaving.bytes + leftBehind.bytes + released.bytes;
 		logger::info("[TextureReport] the allocator holds {} windows and files loaded whole, {:.0f} MiB ({:.0f} in system memory), {:.0f} of it UNEXPLAINED by the lists above (let go, not yet freed)", labelled.count,
 			MiB(labelled.bytes), MiB(spilled), MiB(labelled.bytes) - MiB(windows) - MiB(wholeFiles.bytes));
-		logger::info("[TextureReport] windows and whole files by folder: {}", Text(folders, kLargest));
-
-		org::memory::GroupBlocks groups[org::memory::kMemoryGroups]{};
-		if (org::memory::MemoryGroupBlocks(groups)) {
-			std::string text;
-			for (std::size_t i = 0; i < std::size(groups); ++i) {
-				if (groups[i].blocks)
-					fmt::format_to(std::back_inserter(text), "{}{}: {} blocks, {:.0f} MiB, {:.0f} used", text.empty() ? "" : "; ", org::MemoryGroupName(static_cast<org::MemoryGroup>(i)),
-						groups[i].blocks, MiB(groups[i].blockBytes), MiB(groups[i].usedBytes));
-			}
-			logger::info("[TextureReport] memory blocks: {}", text.empty() ? "none" : text);
-			const auto held = groups[static_cast<std::size_t>(org::MemoryGroup::StaticTextures)].usedBytes;
-			logger::info("[TextureReport] the allocator holds {:.0f} MiB of textures loaded whole, {:.0f} of it UNEXPLAINED by the list above (let go, not yet freed)", MiB(held),
-				MiB(held) - MiB(engine.bytes));
-		}
 	}
 }
