@@ -55,8 +55,8 @@ namespace DCLF::Diagnostics::CullHistory
 		ring.rows.push_back(a_row);
 		if (!a_row.read)
 			return;
-		// The log marks where phase 1 starts and stops finding the member results unwritten for objects under a fade root, so a
-		// run shows the vanishing without a capture. Three rows in a row either way, so one late frame is not an episode.
+		// The log marks where phase 1 starts and stops finding the member results unwritten for objects under a fade root. It takes three
+		// rows in a row, so one late frame is not an episode.
 		static std::uint32_t streak = 0;
 		static bool open = false;
 		static std::uint32_t openedAt = 0;

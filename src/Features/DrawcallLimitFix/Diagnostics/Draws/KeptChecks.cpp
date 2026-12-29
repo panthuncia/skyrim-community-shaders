@@ -60,7 +60,7 @@ namespace DCLF::Diagnostics
 
 	void CheckExtras(const ExtrasSent& a_sent)
 	{
-		// Each version's predecessor rows plus its delta, against the rows it was built to. A delta that missed a change differs here.
+		// A delta that missed a change differs here.
 		auto& kept = DrawsState::Get().kept;
 		const auto it = kept.extrasMirrors.find(a_sent.version);
 		static const std::vector<float> none;
@@ -119,7 +119,6 @@ namespace DCLF::Diagnostics
 				same = false;
 				differs = p;
 			}
-		// And the casting draws per mode and key.
 		const auto& modeKeys = scan.modeKeys;
 		std::uint32_t modeDiffers = kShadowModeCount;
 		for (std::uint32_t m = 0; same && m < kShadowModeCount; ++m)
@@ -162,7 +161,6 @@ namespace DCLF::Diagnostics
 				++parity.checks;
 				const auto it = keptInputs.find(input.objectIndex);
 				if (it == keptInputs.end()) {
-					// Why the kept build lacks it. No record, waiting on a pipeline or texture, in the frame's face list, or held nowhere.
 					const std::uint32_t o = input.objectIndex;
 					const auto& mode = k.modes[m];
 					const std::uint32_t record = o < k.objectRecord.size() ? k.objectRecord[o] : ShadowKept::kNoRecord;
@@ -182,7 +180,6 @@ namespace DCLF::Diagnostics
 					return;
 				}
 				++matched;
-				// What the shadow views read of the two.
 				const DrawInput x = ShadowPartOf(it->second), y = ShadowPartOf(input);
 				const std::uint32_t xr = it->second.shadowRow, yr = input.shadowRow;
 				if (std::memcmp(&x, &y, sizeof(DrawInput)) != 0) {

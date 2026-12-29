@@ -1,5 +1,3 @@
-// The capture's object picture. See ObjectPicture.h.
-
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/ObjectPicture.h"
 #include "Diagnostics/Sections/Anchor.h"
 #include "SceneRenderer/Render/Main/Resources.h"
@@ -89,7 +87,6 @@ namespace DCLF::Diagnostics::ObjectPicture
 		State state = State::Idle;
 		std::string why;
 
-		/** @brief The frame's calls of both phases, as the Z-prepass recorded them. */
 		struct Call
 		{
 			std::uint32_t first = 0, capacity = 0, bucket = 0, phase = 0;

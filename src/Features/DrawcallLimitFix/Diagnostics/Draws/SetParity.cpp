@@ -112,10 +112,6 @@ namespace DCLF::Diagnostics
 		diagnostics.setParityTicket = SetParityCopies().TicketOf(run, a_written);
 	}
 
-	/**
-	 * @brief With CS_DCLF_PARITY only. In order: judge the frames whose copies came in, print the counts every so often, remember this
-	 * frame. It reads only, and never changes a draw.
-	 */
 	void CheckSetParity(const MainEpochDone& a_epoch)
 	{
 		if (a_epoch.depthOnly || !a_epoch.depth)
@@ -195,8 +191,7 @@ namespace DCLF::Diagnostics
 					const bool passedFrustum = (frustumWord & Draws::kFrustumStampMask) == stamp;
 					const bool fadeHidden = passedFrustum && (frustumWord & Draws::kFrustumFadeHidden);
 					if (verdict == Draws::kVisibilityRejectedFinal && frustum && !colourOnly && (fadeHidden || !passedFrustum) && o < snapshot.inView.size() && snapshot.inView[o]) {
-						// Rejected with its live bound in view. By the frustum means culling read a stale bound. By fade it is only
-						// counted.
+						// By the frustum, culling read a stale bound. By the fade it is only counted.
 						++(fadeHidden ? counts.fadeHiddenInView : counts.rejectedInView);
 						const auto* geometry = o < snapshot.geometry.size() ? snapshot.geometry[o] : nullptr;
 						const bool alive = geometry != nullptr;  // held by snapshot.tables
@@ -389,8 +384,7 @@ namespace DCLF::Diagnostics
 					counts.depthOnly || counts.colourOnly || counts.memberUndrawn || counts.outsideDrawn || counts.recordDisagrees ? " <- SET PARITY" :
 					!counts.judged                                                                                                 ? kNothingJudged :
 																																	 " <- OK");
-				// Counted only are fade rejections, frustum rejections the CPU also culls, and objects still without a place.
-				// Flagged are frustum rejections the CPU has in view, and objects that lost their place.
+				// Fade rejections, frustum rejections the CPU also culls, and objects still without a place are counted but not flagged.
 				logger::info(
 					"[DCLF] set parity over {} frames: members rejected with their live bound in view: {} by the frustum (the CPU on the GPU's queries: {} culled "
 					"too, {} in view{}, {} not placed yet, {} not judged), {} by the fade test (roots faded out), {} of all of them skinned; {} lost their place{}{}",
@@ -441,7 +435,6 @@ namespace DCLF::Diagnostics
 			++counts.skipped;
 		const auto& tables = *snapshot.tables;
 		const std::size_t objects = tables.objects.size();
-		// A member that GPU culling kept and neither segment drew is drawn by nobody.
 		snapshot.flags.assign(objects, 0);
 		snapshot.geometry.assign(objects, nullptr);
 		for (std::size_t o = 0; o < objects && o < tables.objectGeometry.size(); ++o) {

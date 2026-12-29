@@ -1,5 +1,3 @@
-// The capture's mesh/ folder: the anchor frame's picture and scene, and the steps of the check after it. See MeshCapture.h.
-
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshCheck.h"
 
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshCapture.h"
@@ -191,7 +189,7 @@ namespace DCLF::Diagnostics::MeshCapture
 			return ::Diagnostics::Capture::JsonText(j);
 		}
 
-		/** @brief The folder's files. A worker's. */
+		/** @brief A worker's. */
 		void WriteFolder(Run& a_run)
 		{
 			const auto* picture = a_run.picture ? &*a_run.picture : nullptr;
@@ -274,7 +272,6 @@ namespace DCLF::Diagnostics::MeshCapture
 			}
 		}
 
-		/** @brief The object picture and the scene of the anchor frame. */
 		class Frame final : public ::Diagnostics::Anchor::Client
 		{
 		public:

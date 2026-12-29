@@ -6,22 +6,18 @@
 
 /**
  * @brief The capture's poses/ section: enough to rebuild every nearby character's skinned geometry for each game update and each
- * render, from before the anchor frame to the window's end, offline (tools/dclf-capture-poses.py).
+ * render, offline (tools/dclf-capture-poses.py).
  *
- * Once per skin it keeps the skin's mesh (its bind transforms, triangles and the vertices as CS draws them, shared meshes once) and
- * the skeleton bones the skin names (name, parent). Then every time a bone pose is taken it keeps the bones' world transforms:
- * - each actor record WriterPublish publishes (its source names the stage: the actor's world pass job, the player's 3D update, the
- *   sync point's republish, another writer's root update);
- * - the snapshot's capture, after every writer of the update.
- * For each render it keeps, per palette block of those skins, which samples the presentation blend drew from and its blend factor,
- * and the uploaded rows themselves whenever they are neither those samples' blend nor a record's palette.
+ * It keeps each skin's mesh and named bones once. It keeps the bones' world transforms for each actor record that WriterPublish
+ * publishes, and at the snapshot's capture, which comes after every writer of the update. For each render and each of the skins'
+ * palette blocks it keeps the samples the presentation blend drew from and the blend factor. The uploaded rows are kept only when they
+ * are neither those samples' blend nor a record's palette.
  *
- * It listens to the renderer's pose events (SceneRenderer/Observe/PoseEvents.h) while it records. The format of what it keeps is in
- * docs/development/diagnostic-capture.md.
+ * It listens to the pose events (SceneRenderer/Observe/PoseEvents.h) while it records. docs/development/diagnostic-capture.md has the
+ * file format.
  */
 namespace PoseCapture
 {
-	/** @brief Install only: subscribes to the pose events and the snapshot's capture. */
 	void Install();
 
 	/** @brief Whether a capture is recording poses. Any thread. */

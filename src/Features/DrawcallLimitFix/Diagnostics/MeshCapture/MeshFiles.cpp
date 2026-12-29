@@ -1,5 +1,3 @@
-// The tables in the capture's mesh/ folder. See MeshCheck.h.
-
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshCheck.h"
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshHistory.h"
 
@@ -104,7 +102,6 @@ namespace DCLF::Diagnostics::MeshCapture
 			a_files.push_back(std::move(file));
 		}
 
-		/** @brief The objects whose shape has another mesh than they are drawn with. */
 		std::string StaleText(const FrameScene& a_scene)
 		{
 			std::string text = "object\tmesh\tdrawn\tname < parents\tx\ty\tz\tthe shape's mesh\n";
@@ -114,7 +111,6 @@ namespace DCLF::Diagnostics::MeshCapture
 			return text;
 		}
 
-		/** @brief What the scene learned of the drawn and the stale objects' shapes, and drew them with. */
 		std::string ShapesText(const FrameScene& a_scene)
 		{
 			using What = MeshHistory::ShapeEvent::What;

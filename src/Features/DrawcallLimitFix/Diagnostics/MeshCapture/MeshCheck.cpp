@@ -1,5 +1,3 @@
-// Which meshes a frame drew, and whether their bytes on the GPU are still the engine's. See MeshCheck.h.
-
 #include "Features/DrawcallLimitFix/Diagnostics/MeshCapture/MeshCheck.h"
 #include "SceneRenderer/Render/Main/Resources.h"
 
@@ -175,7 +173,6 @@ namespace DCLF::Diagnostics::MeshCapture
 			std::ranges::stable_sort(a_drawn.meshes, [](const Mesh& a_a, const Mesh& a_b) { return a_a.lod != a_b.lod ? a_a.lod : a_a.pixels > a_b.pixels; });
 		}
 
-		/** @brief A mesh's bytes. Empty for what there is none of. */
 		struct Bytes
 		{
 			ByteSpan vertices, indices, pool;

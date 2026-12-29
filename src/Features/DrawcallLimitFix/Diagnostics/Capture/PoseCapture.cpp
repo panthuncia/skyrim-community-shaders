@@ -55,7 +55,6 @@ namespace PoseCapture
 		constexpr std::uint32_t kPlayer = 0x14;
 		constexpr std::size_t kRecentHashes = 16;
 
-		/** @brief A palette block of a recorded skin. */
 		struct Block
 		{
 			std::uint32_t offset = 0;
@@ -63,7 +62,6 @@ namespace PoseCapture
 			std::uint32_t skin = 0;
 		};
 
-		// A render's block's flags in the file.
 		enum BlockFlags : std::uint8_t
 		{
 			kBlending = 1 << 0,       // a presentation blend entry drew it
@@ -172,7 +170,7 @@ namespace PoseCapture
 			}
 		};
 
-		// ---- Writing chunks. Under State::lock. ----
+		// Writing chunks: all under State::lock.
 
 		void Put(std::vector<std::byte>& a_out, const void* a_data, std::size_t a_size)
 		{
@@ -212,8 +210,8 @@ namespace PoseCapture
 		}
 
 		/**
-		 * @brief Writes a_words (whole 32-bit words) as 4 byte planes: every word's lowest byte, then the next. A transform's high bytes change
-		 * least, so after the XOR with the last sample they are mostly zero and the zip's deflate takes them.
+		 * @brief Writes a_words as 4 byte planes: every word's lowest byte, then the next. A transform's high bytes change least, so after the
+		 * XOR with the last sample they are mostly zero and compress well.
 		 */
 		void PutPlanes(std::vector<std::byte>& a_out, std::span<const std::uint32_t> a_words)
 		{
@@ -248,7 +246,7 @@ namespace PoseCapture
 			Put(out, bones);
 			for (std::uint32_t b = 0; b < bones; ++b)
 				Put(out, &data->GetBoneDataSkinToBone(b), kFloatsPerBone * sizeof(float));
-			// The vertices as CS draws them: the partitions share one vertex buffer, whose CPU copy every partition's renderer data holds.
+			// The partitions share one vertex buffer, whose CPU copy every partition's renderer data holds.
 			const RE::BSGraphics::TriShape* shape = partition && partition->numPartitions ? partition->partitions[0].buffData : nullptr;
 			const std::uint64_t desc = shape ? std::bit_cast<std::uint64_t>(shape->vertexDesc) : 0u;
 			const std::uint32_t stride = static_cast<std::uint32_t>(desc & 0xFu) * 4u;
@@ -260,8 +258,7 @@ namespace PoseCapture
 			Put(out, stride);
 			if (vertices)
 				Put(out, shape->rawVertexData, std::size_t(vertices) * stride);
-			// A dynamic shape (a face with its morphs) keeps its positions apart, a float4 each, and its vertices have none: they are taken
-			// as they are now, under the shape's lock as its writers hold it.
+			// A dynamic shape (a face with its morphs) keeps its positions apart from its vertices, a float4 each. Its writers hold its lock.
 			std::uint32_t dynamicCount = 0;
 			auto* dynamic = const_cast<RE::BSGeometry&>(a_geometry).AsDynamicTriShape();
 			std::optional<RE::BSSpinLockGuard> guard;
@@ -279,8 +276,7 @@ namespace PoseCapture
 			Put(out, partitions);
 			for (std::uint32_t p = 0; p < partitions; ++p) {
 				const auto& part = partition->partitions[p];
-				// The index list the partition draws (its renderer data's), into the shared vertices. Its triList counts in the
-				// partition's own vertex map.
+				// The renderer data's indices name the shared vertices. triList would name the partition's own vertex map.
 				const std::uint16_t* indices = part.buffData ? part.buffData->rawIndexData : nullptr;
 				const std::uint32_t triangles = indices ? part.triangles : 0u;
 				Put(out, triangles);
@@ -438,8 +434,6 @@ namespace PoseCapture
 			return &actor;
 		}
 
-		// ---- Bone names, at the capture, on the main thread. ----
-
 		struct Found
 		{
 			std::string name;
@@ -486,7 +480,7 @@ namespace PoseCapture
 				const auto it = a_found.find(a_actor.bones[id].world);
 				const Found none{ "", 0, 0 };
 				const auto& found = it != a_found.end() ? it->second : none;
-				// The parent joins the table: ancestors of a skin's bones are named and kept, whether or not a skin names them.
+				// Ancestors of a skin's bones are named and kept, whether or not a skin names them.
 				std::int32_t parent = -1;
 				if (found.parent && a_found.contains(found.parent))
 					parent = static_cast<std::int32_t>(BoneOf(a_s, a_actor, found.parent));
@@ -705,7 +699,6 @@ namespace PoseCapture
 				if (!a_event.read(offset, block.rows, drawn))
 					continue;
 				const auto uploaded = Hash(drawn.rows.data(), drawn.rows.size_bytes());
-				// The rows are kept when nothing else in the file gives them: neither the blend of its samples nor a record's palette.
 				const bool known = drawn.matchesBlend || drawn.matchesNewest || std::ranges::contains(s.skins[block.skin].recent, uploaded);
 				const bool stored = !known;
 				const std::uint8_t flags = (drawn.blending ? kBlending : 0) | (drawn.firstPerson ? kFirstPerson : 0) | (drawn.turned ? kTurned : 0) |
@@ -741,7 +734,6 @@ namespace PoseCapture
 			s.renderBlocksTotal += count;
 		}
 
-		/** @brief Turns the events on or off. */
 		void SetRecording(bool a_on)
 		{
 			g_recording.store(a_on, std::memory_order_release);

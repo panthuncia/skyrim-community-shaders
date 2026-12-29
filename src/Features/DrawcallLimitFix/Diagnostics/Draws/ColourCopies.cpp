@@ -1,5 +1,3 @@
-// The colour epoch's host copies: the readbacks by size, the pass that fills them and the reads.
-
 #include "ColourCopies.h"
 #include "DrawsView.h"
 #include "RenderGraph/Fatal.h"

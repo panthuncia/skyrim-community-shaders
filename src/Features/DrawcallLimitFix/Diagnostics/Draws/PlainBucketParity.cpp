@@ -40,8 +40,7 @@ namespace DCLF::Diagnostics
 			const std::uint32_t overflow = kCountBucketOverflowWord < countWords ? count[kCountBucketOverflowWord] : 0;
 			parity.Check(unplanned == 0, [&] { return fmt::format("{} colour draws had no bucket (kCountUnplannedWord)", unplanned); });
 			parity.Check(overflow == 0, [&] { return fmt::format("{} colour draws were past their bucket's capacity (kCountBucketOverflowWord)", overflow); });
-			// Plain buckets. Each count must be within capacity, each drawn sequence must carry a set index its object's inputs have,
-			// and its first instance must be its slot, since the plain draw finds it by instance.
+			// A drawn sequence's first instance must be its slot, since the plain draw finds it by instance.
 			const auto checkBuckets = [&](const char* a_kind, std::span<const PlainBucketPlan::PlainBucket> a_buckets, auto&& a_countWord, std::uint32_t a_halves,
 										  std::uint64_t& a_draws) {
 				for (std::size_t b = 0; b < a_buckets.size(); ++b) {
@@ -135,7 +134,7 @@ namespace DCLF::Diagnostics
 		armed.ticket = std::move(*ticket);
 		armed.plan = shape->plainPlan;
 		armed.armedEpoch = armedEpoch;
-		// Each object's set indices, from the payload's inputs. The checked buckets hold no refraction or deferred range draws.
+		// The checked buckets hold no refraction or deferred range draws.
 		const Draws::MainPayload& payload = a_epoch.payload;
 		auto note = [&](const Draws::DrawInput& a_input) {
 			if (a_input.view.mask & (Draws::kViewRefraction | Draws::kViewWater))
