@@ -1,5 +1,7 @@
-#include "Features/DrawcallLimitFix/Features/SwitchNodes/SwitchNodes.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
+// DCLF draws the leaves under an NiSwitchNode, such as trees' and harvestables', on frames when every switch on their path selects their
+// branch (dclf-architecture.md, "Switch nodes"). Core keeps the selections, since the entry ownership follows every switch below a root.
+
+#include "Features/DrawcallLimitFix/Features/FeatureList.h"
 
 namespace DCLF::Features::SwitchNodes
 {

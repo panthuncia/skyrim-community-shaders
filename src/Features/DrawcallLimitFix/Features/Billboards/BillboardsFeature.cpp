@@ -1,6 +1,6 @@
-#include "Features/DrawcallLimitFix/Features/Billboards/Billboards.h"
-#include "Features/DrawcallLimitFix/SceneRendererNames.h"
-#include "SceneRenderer/Settings/Switches.h"
+// Geometry under NiBillboardNodes (dclf-architecture.md, "Billboards and aligned particles").
+
+#include "Features/DrawcallLimitFix/Features/FeatureList.h"
 
 namespace DCLF::Features::Billboards
 {
