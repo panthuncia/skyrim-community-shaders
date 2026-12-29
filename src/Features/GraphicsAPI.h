@@ -14,8 +14,7 @@
  * The first of these decides:
  * 1. The switch CS_ORG_NATIVE_BACKEND, set by the user.
  * 2. A test run: Vulkan, so that the menu choice never changes what a test runs.
- * 3. The override in GraphicsAPI.ini ([Override] Mode).
- * 4. The menu choice in SettingsUser.json. Both files take vulkan, vk, d3d12 or dx12. The name of a mode that no longer exists counts
+ * 4. The menu choice in SettingsUser.json. Both files take vulkan, vk, d3d12 or dx12. The name of a removed mode counts
  *    as no choice, and the menu says so once.
  *
  * "Multithreaded engine" off is the compatibility mode: input, update and render run in order on the main thread
@@ -30,15 +29,12 @@ struct GraphicsAPI : Feature
 		Count
 	};
 
-	static GraphicsAPI* GetSingleton();
-
-	/** @brief In SKSEPlugin_Load, before the renderer reads its switches. Reads SettingsUser.json itself, since State has not loaded yet. */
+	/** @brief In SKSEPlugin_Load, before the renderer reads its switches and before State has loaded, so it reads SettingsUser.json itself. */
 	static void ApplyAtBoot();
 
 	/** @brief Logs ApplyAtBoot's choice again, since SKSE::Init starts the log file over. */
 	static void LogBoot();
 
-	/** @brief This session's mode. */
 	static Mode BootMode();
 
 	std::string GetName() override { return "Graphics API"; }
@@ -49,7 +45,6 @@ struct GraphicsAPI : Feature
 	bool IsAlwaysEnabled() const override { return true; }
 	std::pair<std::string, std::vector<std::string>> GetFeatureSummary() override;
 
-	/** @brief Shows the notice about a removed mode once. */
 	void DataLoaded() override;
 
 	void DrawSettings() override;
@@ -61,6 +56,6 @@ struct GraphicsAPI : Feature
 	Mode selected = Mode::NativeVulkan;
 	bool multithreaded = true;
 
-	/** @brief Saved, since the removed mode's line stays in GraphicsAPI.ini. */
+	// Saved, since the removed mode's line stays in GraphicsAPI.ini.
 	bool removedModeNoticeShown = false;
 };

@@ -7,11 +7,10 @@
 #include <numbers>
 
 /**
-* @brief Late look's angles, apart from the engine. Radians: yaw is the heading from north, positive to the right; elevation is positive up.
+* @brief Late look's angles in radians: yaw is the heading from north, positive to the right; elevation is positive up.
 *
-* The drawn camera is the look target's angles, plus the input read since, plus what the game added to the camera on top of the look: a
-* camera shake, first person's animated camera node, third person's animation camera. The snapshot camera is what the game
-* built it from (the base) plus the same addition, so turning it by target - base + input keeps the addition and removes the lag alone.
+* The snapshot camera is what the game built it from (the base) plus what it added on top: a camera shake or an animated camera. Turning it
+* by target - base + input keeps the addition and removes the lag alone.
 */
 namespace CameraLatency::LookMath
 {
@@ -20,7 +19,7 @@ namespace CameraLatency::LookMath
 		float yaw = 0.0f, elevation = 0.0f;
 	};
 
-	/** @brief An angle within half a turn. */
+	/** @brief a_angle within half a turn. */
 	inline float Wrap(float a_angle)
 	{
 		return std::remainder(a_angle, 2.0f * std::numbers::pi_v<float>);
@@ -44,7 +43,6 @@ namespace CameraLatency::LookMath
 		return { Wrap(a_camera.yaw - a_base.yaw), a_camera.elevation - a_base.elevation };
 	}
 
-	/** @brief A render's turn of the camera. */
 	struct Turn
 	{
 		Angles lag;    // the look target's angles less the base
@@ -53,9 +51,8 @@ namespace CameraLatency::LookMath
 	};
 
 	/**
-	* @brief The turn that takes the camera from a_base to a_target and on by a_input. a_placed is the elevation the presentation
-	* blend already turned the camera by. Input doesn't raise or lower the look past a_maxElevation, nor further out than it stands. The
-	* limit is on the look alone: a shake at the limit still shows.
+	* @brief The turn from a_base to a_target and on by a_input. a_placed is the elevation the presentation blend already turned the camera
+	* by. Input doesn't take the look past a_maxElevation, nor further out than it stands. A shake at the limit still shows.
 	*/
 	inline Turn TurnOf(const Angles& a_target, const Angles& a_base, const Angles& a_input, float a_placed, float a_maxElevation)
 	{
@@ -69,10 +66,7 @@ namespace CameraLatency::LookMath
 		return turn;
 	}
 
-	/**
-	* @brief a_out: the world-space turn by a_elevation about the right axis (third column) of a_rotation, a camera's, then by a_yaw about
-	* world up. Identity without a right axis.
-	*/
+	/** @brief The world-space turn by a_elevation about a_rotation's right axis (third column), then by a_yaw about world up. */
 	inline void TurnMatrix(const float (&a_rotation)[3][3], float a_yaw, float a_elevation, float (&a_out)[3][3])
 	{
 		float x = a_rotation[0][2], y = a_rotation[1][2], z = a_rotation[2][2];

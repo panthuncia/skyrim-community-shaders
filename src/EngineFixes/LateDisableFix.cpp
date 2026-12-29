@@ -14,7 +14,7 @@ namespace
 	{
 		static void thunk(RE::Actor* a_actor)
 		{
-			// Without a process Disable makes no controller, and runs through.
+			// Without a process Disable makes no controller.
 			if (a_actor->GetFormID() == 0 && a_actor->GetActorRuntimeData().currentProcess) {
 				g_dropped.fetch_add(1, std::memory_order_relaxed);
 				return;

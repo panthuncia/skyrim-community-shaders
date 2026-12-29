@@ -9,11 +9,11 @@ namespace
 {
 	constexpr std::uint32_t kEngineBuffer = 0x40000;
 
-	std::atomic<std::uint64_t> g_groups{ 0 };     // groups read from cache files
-	std::atomic<std::uint64_t> g_oversized{ 0 };  // of those, ones larger than the engine's buffer
+	std::atomic<std::uint64_t> g_groups{ 0 };
+	std::atomic<std::uint64_t> g_oversized{ 0 };  // groups larger than the engine's buffer
 	std::atomic<std::uint32_t> g_largest{ 0 };    // bytes
 
-	/** @brief The bytes of the group this thread is reading; 0 outside the constructor. */
+	/** @brief Of the group this thread is reading, 0 outside the constructor. */
 	thread_local std::uint32_t groupBytes = 0;
 
 	struct ReadGroup

@@ -23,7 +23,7 @@ struct ShadowmapRasterizerFix
 		{ 100, 0.015f, 3.8f }
 	};
 
-	/** @brief Gives a_desc, one of the engine's shadow states, the bias of cascade a_cascade. */
+	/** @brief a_desc is one of the engine's shadow states. */
 	static void CascadeRasterDesc(D3D11_RASTERIZER_DESC& a_desc, uint a_cascade)
 	{
 		const auto& bias = cascadeDescriptors[std::min(a_cascade, maxCascades - 1)];

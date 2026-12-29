@@ -71,22 +71,18 @@ public:
 
 	/** @brief Sets bUse64bitsHDRRenderTarget for float16 targets while HDR is on; call right before BSShaderRenderTargets::Create. */
 	void PreCreateRenderTargets();
-	/** @brief Declares the HDR, output and UI textures and the render graph's composite. */
+	/** @brief Declares the textures and the render graph's composite. */
 	virtual void SetupResources() override;
 	/** @brief Installs HDR pipeline hooks when the Upscaling feature is not loaded. */
 	virtual void PostPostLoad() override;
 
 	/** @brief Returns the HDR shared data (enable flag, paper white, peak nits, menu scene encoding). */
 	float4 GetSharedDataHDR() const;
-	/** @brief Applies the requested HDR mode and resets per-render UI state before rendering starts. */
+	/** @brief Adopts the HDR mode of the frame's revision, before rendering starts. */
 	void BeginRenderFrame();
-	/** @brief Returns the HDR mode latched for the current rendered frame. */
 	bool IsHDREnabledForFrame() const { return hdrEnabledForFrame; }
 
-	/**
-	 * @brief Before a Bink movie's tiles draw (BSMovie::DrawTiles) with HDR output on: asks the composite to clear the scene first, since
-	 * the movie draws into the UI texture. Nothing with HDR output off. Bink's detour of the tile draw calls it.
-	 */
+	/** @brief Before a Bink movie's tiles draw: with HDR on, asks the composite to clear the scene, since the movie draws into the UI texture. */
 	void PrepareMovieDraw();
 	/** @brief Clears the UI texture, unless the graph cleared it after this frame's composite. */
 	void ClearUIBuffer();
@@ -103,7 +99,7 @@ public:
 	 */
 	static void InstallSwapChainPresentHooks(IDXGISwapChain* swapChain, std::uintptr_t originalPresent);
 
-	/** @brief Calls what CS's Present hooks lie on: the hooks other plugins set before them, then the swap chain's own Present. */
+	/** @brief Calls the hooks other plugins set before CS's, then the swap chain's own Present. */
 	static HRESULT WINAPI PresentBelowHooks(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags);
 	/**
 	 * @brief Handles the swap chain Present call, drawing ImGui overlay and running HDR compositing.
@@ -111,8 +107,8 @@ public:
 	 * @param syncInterval VSync interval.
 	 * @param flags Present flags.
 	 * @param presentChain The original Present call chain to invoke.
-	 * @param frameEnd Ends the frame (the UI stage's commit) and then calls the present it is given. The deferred composite
-	 * runs it at its own present, after HDR output, so the output is a step of the UI stage.
+	 * @param frameEnd Ends the frame (the UI stage's commit), then calls the present it is given. With HDR on it runs after ApplyHDR, so the
+	 * composite is a step of the UI stage.
 	 * @return The HRESULT from the final Present call.
 	 */
 	HRESULT HandleSwapChainPresent(
@@ -145,9 +141,8 @@ public:
 
 	static_assert((sizeof(HDRDataCB) % 16) == 0, "CB size not padded correctly");
 
-	/** @brief The composite's constants from the current settings and game state. */
 	HDRDataCB BuildHDRData() const;
-	/** @brief BuildHDRData under the settings' lock. Render thread. */
+	/** @brief BuildHDRData under the settings' lock. */
 	HDRDataCB FrameHDRData();
 
 	uint movieDrawnFrame = UINT32_MAX;  // frameCount when a Bink movie was last drawn into the UI buffer
@@ -158,34 +153,31 @@ public:
 	static bool isHDRMonitor;         // Windows HDR is active (enabled in OS settings)
 	static bool isHDRCapableMonitor;  // Monitor supports HDR but Windows HDR may be off
 
-	/** @brief Under Wine, the part of the host that keeps HDR away, found by DetectHDR when no HDR display was detected. */
+	/** @brief Under Wine, the part of the host that keeps HDR away. */
 	enum class HostHdr
 	{
 		kNone,                 // not Wine, not a Linux host, or HDR was detected
 		kOutputTakesHdr10,     // the window presents HDR10, but Wine reports no HDR display
-		kGamescopeSdr,         // inside gamescope, which does not offer HDR10 (started without --hdr-enabled)
+		kGamescopeSdr,         // gamescope started without --hdr-enabled
 		kWaylandUnreachable,   // Proton's Wayland mode asked for, but Wine draws through X11: it could not reach the compositor
 		kX11OnWaylandDesktop,  // Wine draws through XWayland on a Wayland desktop
-		kX11Desktop,           // the desktop is an X11 session
+		kX11Desktop,
 		kWaylandNoHdr10,       // Wine draws through Wayland, but the Vulkan surface offers no HDR10
-		kUnknown,              // Wine's display server is unknown
+		kUnknown,
 	};
 	static HostHdr hostHdr;
 	static bool hostSnap;                  // Steam runs as a snap, whose sandbox has no link to the Wayland socket
 	static std::string hostWaylandSocket;  // the host's Wayland socket, for the snap's WAYLAND_DISPLAY
-	/** @brief Finds hostHdr from Wine's environment and the presenter's HDR10 support. Render thread. */
+	/** @brief Render thread. */
 	static void DiagnoseHostHdr();
-	/** @brief What to do about hostHdr, in the menu's language. Empty for kNone. */
+	/** @brief What to do about hostHdr. Empty for kNone. */
 	static std::string HostHdrMessage();
 	bool pendingAutoDetect = false;
 
-	/** @brief Re-reads the output's luminance and colour space. Cheap; call when the swap chain
-	 *         colour space changes, since the values are only meaningful in an HDR colour space. */
+	/** @brief Re-reads the output's luminance and colour space, when the frame's HDR state changes. */
 	void RefreshDisplayLuminance() const;
 	mutable float cachedDisplayMaxLuminance = 1000.0f;
-	/** @brief Whether the OS reported an HDR colour space for the output the swap chain is on. */
 	mutable bool cachedDisplayIsHDR = false;
-	/** @brief Whether the luminance query succeeded at all. */
 	mutable bool cachedDisplayLuminanceValid = false;
 
 private:

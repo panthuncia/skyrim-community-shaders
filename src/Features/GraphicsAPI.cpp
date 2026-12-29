@@ -1,5 +1,3 @@
-// The menu's choice of Vulkan or DirectX 12 and of a multithreaded engine, applied at the next start.
-
 #include "Features/GraphicsAPI.h"
 
 #include "Globals.h"
@@ -10,20 +8,18 @@
 #include "State.h"
 #include "Testing/Testing.h"
 #include "Utils/FileSystem.h"
+#include "Utils/Format.h"
 #include "Utils/Notifications.h"
 #include "Utils/Switches.h"
 #include "Utils/UI.h"
 #include "Utils/Wine.h"
 
-#include <array>
-#include <cstdlib>
 #include <imgui.h>
 
 #define I18N_KEY_PREFIX "feature.graphics_api."
 
 namespace
 {
-	/** @brief What decided the mode this session runs on. */
 	enum class Source : int
 	{
 		Default,
@@ -36,7 +32,7 @@ namespace
 	struct Boot
 	{
 		GraphicsAPI::Mode mode = GraphicsAPI::Mode::NativeVulkan;
-		GraphicsAPI::Mode asked = GraphicsAPI::Mode::NativeVulkan;  // what source names; mode differs when it cannot run here
+		GraphicsAPI::Mode asked = GraphicsAPI::Mode::NativeVulkan;  // differs from mode when it cannot run here
 		Source source = Source::Default;
 		bool multithreaded = true;
 		bool threadingSwitched = false;  // CS_ORG_NATIVE_LOCKSTEP was set by the user or a test configuration
@@ -63,24 +59,17 @@ namespace
 		return first == std::string_view::npos ? std::string_view{} : a_key.substr(first, a_key.find_last_not_of(kSpace) - first + 1);
 	}
 
-	bool SameKey(std::string_view a_left, std::string_view a_right)
-	{
-		return a_left.size() == a_right.size() && _strnicmp(a_left.data(), a_right.data(), a_left.size()) == 0;
-	}
-
-	/** @brief The spelling the menu saves. */
 	const char* KeyOf(GraphicsAPI::Mode a_mode)
 	{
 		return a_mode == GraphicsAPI::Mode::NativeD3D12 ? "d3d12" : "vulkan";
 	}
 
-	/** @brief The mode a key names, or Mode::Count. */
 	GraphicsAPI::Mode FromKey(std::string_view a_key)
 	{
 		a_key = Trimmed(a_key);
-		if (SameKey(a_key, "vulkan") || SameKey(a_key, "vk"))
+		if (Util::IEquals(a_key, "vulkan") || Util::IEquals(a_key, "vk"))
 			return GraphicsAPI::Mode::NativeVulkan;
-		if (SameKey(a_key, "d3d12") || SameKey(a_key, "dx12"))
+		if (Util::IEquals(a_key, "d3d12") || Util::IEquals(a_key, "dx12"))
 			return GraphicsAPI::Mode::NativeD3D12;
 		return GraphicsAPI::Mode::Count;
 	}
@@ -90,7 +79,7 @@ namespace
 	{
 		static constexpr std::string_view kRemoved[] = { "dxvk", "guest", "legacy-compat", "d3d11", "dx11" };
 		a_key = Trimmed(a_key);
-		return std::ranges::any_of(kRemoved, [&](std::string_view a_removed) { return SameKey(a_key, a_removed); });
+		return std::ranges::any_of(kRemoved, [&](std::string_view a_removed) { return Util::IEquals(a_key, a_removed); });
 	}
 
 	bool Available(GraphicsAPI::Mode a_mode)
@@ -132,34 +121,41 @@ namespace
 		bool removedModeNoticeShown = false;
 	};
 
-	Saved FromSettings()
+	/** @brief The feature's section of a settings file. */
+	Saved ReadSaved(const json& a_feature)
 	{
 		Saved saved;
-		const auto settings = Util::FileHelpers::ReadJsonObject(Util::PathHelpers::GetSettingsUserPath(), "user config (Graphics API)");
-		if (!settings)
-			return saved;
-		const auto feature = settings->find("Graphics API");
-		if (feature == settings->end() || !feature->is_object())
-			return saved;
-		if (const auto mode = feature->find("Mode"); mode != feature->end() && mode->is_string()) {
+		if (const auto mode = a_feature.find("Mode"); mode != a_feature.end() && mode->is_string()) {
 			const auto key = mode->get<std::string>();
 			saved.mode = FromKey(key);
-			if (IsRemovedKey(key)) {
+			if (IsRemovedKey(key))
 				saved.removed = Trimmed(key);
-				logger::warn("[Graphics API] the saved mode {} is a removed mode; ignored", saved.removed);
-			}
 		}
-		if (const auto shown = feature->find("RemovedModeNoticeShown"); shown != feature->end() && shown->is_boolean())
-			saved.removedModeNoticeShown = shown->get<bool>();
-		if (const auto threads = feature->find("Multithreaded"); threads != feature->end() && threads->is_boolean())
-			saved.multithreaded = threads->get<bool>();
+		const auto on = [&](const char* a_key, bool a_default) {
+			const auto found = a_feature.find(a_key);
+			return found != a_feature.end() && found->is_boolean() ? found->get<bool>() : a_default;
+		};
+		saved.multithreaded = on("Multithreaded", true);
+		saved.removedModeNoticeShown = on("RemovedModeNoticeShown", false);
 		return saved;
 	}
 
-	/**
-	 * @brief Writes the choice into SettingsUser.json now, leaving its other entries: a restart right after the choice must not lose it.
-	 * The default is written too, so changing it later does not move a user who chose it.
-	 */
+	Saved FromSettings()
+	{
+		const auto settings = Util::FileHelpers::ReadJsonObject(Util::PathHelpers::GetSettingsUserPath(), "user config (Graphics API)");
+		if (!settings)
+			return {};
+		const auto feature = settings->find("Graphics API");
+		if (feature == settings->end() || !feature->is_object())
+			return {};
+		const Saved saved = ReadSaved(*feature);
+		if (!saved.removed.empty())
+			logger::warn("[Graphics API] the saved mode {} is a removed mode; ignored", saved.removed);
+		return saved;
+	}
+
+	/** @brief Writes the choice into SettingsUser.json now, so a restart right after it can't lose it. The default is written too, so changing it
+	 * later does not move a user who chose it. */
 	bool SaveChoice(GraphicsAPI::Mode a_mode, bool a_multithreaded, bool a_removedModeNoticeShown)
 	{
 		const auto path = Util::PathHelpers::GetSettingsUserPath();
@@ -190,18 +186,9 @@ namespace
 
 	const char* SourceName(Source a_source)
 	{
-		switch (a_source) {
-		case Source::Menu:
-			return "the menu";
-		case Source::Ini:
-			return "GraphicsAPI.ini";
-		case Source::TestRun:
-			return "the test run";
-		case Source::Environment:
-			return "the switches";
-		default:
-			return "the default";
-		}
+		static constexpr const char* kNames[] = { "the default", "the menu", "GraphicsAPI.ini", "the test run", "the switches" };
+		static_assert(std::size(kNames) == static_cast<size_t>(Source::Environment) + 1);
+		return kNames[static_cast<size_t>(a_source)];
 	}
 
 	const char* ModeName(GraphicsAPI::Mode a_mode)
@@ -213,17 +200,8 @@ namespace
 	{
 		return a_mode == GraphicsAPI::Mode::NativeD3D12 ? T(TKEY("mode_d3d12"), "DirectX 12") : T(TKEY("mode_vulkan"), "Vulkan");
 	}
-}
 
-GraphicsAPI* GraphicsAPI::GetSingleton()
-{
-	return &globals::features::graphicsAPI;
-}
-
-namespace
-{
-	/** @brief CS_ORG_NATIVE_LOCKSTEP when set, else the saved choice. Lockstep sets the switch, and turns the simulation lane off unless
-	*  CS_SIM_LANE is set. */
+	/** @brief CS_ORG_NATIVE_LOCKSTEP when set, else the saved choice. Lockstep also turns the simulation lane off, unless CS_SIM_LANE is set. */
 	void ApplyThreading(Boot& a_boot, const Saved& a_saved)
 	{
 		a_boot.threadingSwitched = Switches::IsSet("CS_ORG_NATIVE_LOCKSTEP");
@@ -231,7 +209,6 @@ namespace
 		if (a_boot.multithreaded)
 			return;
 		Switches::Set("CS_ORG_NATIVE_LOCKSTEP", "1");
-		// The lane steps the world beside the main thread's updates.
 		if (!Switches::IsSet("CS_SIM_LANE"))
 			Switches::Set("CS_SIM_LANE", "off");
 		else
@@ -239,10 +216,8 @@ namespace
 		logger::info("[Graphics API] multithreaded engine off: input, update and render in order on the main thread");
 	}
 
-	/**
-	 * @brief Runs a DirectX 12 choice on Vulkan, which draws the same frames, on Linux and where no D3D12 runtime can make the device.
-	 * With CS_ORG_D3D12_SDK set, a test's, the device creation reports the failure instead. True when the mode changed.
-	 */
+	/** @brief Runs a DirectX 12 choice on Vulkan on Linux and where no D3D12 runtime can make the device. With CS_ORG_D3D12_SDK set (a
+	 * test's), device creation reports the failure instead. */
 	bool FallBackFromD3D12(GraphicsAPI::Mode& a_mode, Source a_source)
 	{
 		if (a_mode != GraphicsAPI::Mode::NativeD3D12)
@@ -274,7 +249,6 @@ void GraphicsAPI::ApplyAtBoot()
 	else if (!saved.removedModeNoticeShown)
 		g_removedMode = removed;
 	if (const auto mode = FromSwitches(); mode != Mode::Count) {
-		// Left as set, but for DirectX 12 where it cannot run.
 		boot.mode = boot.asked = mode;
 		boot.source = Source::Environment;
 		if (FallBackFromD3D12(boot.mode, boot.source))
@@ -351,7 +325,7 @@ void GraphicsAPI::DataLoaded()
 void GraphicsAPI::DrawSettings()
 {
 	const auto& theme = Menu::GetSingleton()->GetTheme();
-	const std::array<const char*, static_cast<size_t>(Mode::Count)> tooltips = {
+	const char* const tooltips[] = {
 		T(TKEY("mode_vulkan_tooltip"), "Community Shaders makes its own Vulkan device and draws the game through its render graph. The default."),
 		T(TKEY("mode_d3d12_tooltip"), "As Vulkan, on a DirectX 12 device. Some features are not available yet."),
 	};
@@ -386,7 +360,6 @@ void GraphicsAPI::DrawSettings()
 	ImGui::Spacing();
 	ImGui::TextUnformatted(T(TKEY("next_start"), "At the next start:"));
 	for (const auto mode : { Mode::NativeVulkan, Mode::NativeD3D12 }) {
-		const auto i = static_cast<size_t>(mode);
 		const bool notOnLinux = mode == Mode::NativeD3D12 && Util::Wine::OnLinux();
 		Util::DisableGuard disable(!Available(mode) || notOnLinux);
 		if (ImGui::RadioButton(ModeLabel(mode), selected == mode) && selected != mode) {
@@ -394,7 +367,7 @@ void GraphicsAPI::DrawSettings()
 			SaveChoice(selected, multithreaded, removedModeNoticeShown);
 		}
 		if (auto _tt = Util::HoverTooltipWrapper()) {
-			ImGui::TextUnformatted(tooltips[i]);
+			ImGui::TextUnformatted(tooltips[static_cast<size_t>(mode)]);
 			if (notOnLinux)
 				ImGui::TextUnformatted(T(TKEY("not_on_linux"), "Not available on Linux: DirectX 12 would be translated to Vulkan there. Use Vulkan."));
 			else if (!Available(mode))
@@ -429,17 +402,10 @@ void GraphicsAPI::DrawSettings()
 
 void GraphicsAPI::LoadSettings(json& o_json)
 {
-	selected = Mode::NativeVulkan;
-	multithreaded = true;
-	if (const auto found = o_json.find("Mode"); found != o_json.end() && found->is_string()) {
-		const auto mode = FromKey(found->get<std::string>());
-		if (mode != Mode::Count)
-			selected = mode;
-	}
-	if (const auto found = o_json.find("Multithreaded"); found != o_json.end() && found->is_boolean())
-		multithreaded = found->get<bool>();
-	if (const auto found = o_json.find("RemovedModeNoticeShown"); found != o_json.end() && found->is_boolean())
-		removedModeNoticeShown = found->get<bool>();
+	const Saved saved = ReadSaved(o_json);
+	selected = saved.mode == Mode::Count ? Mode::NativeVulkan : saved.mode;
+	multithreaded = saved.multithreaded;
+	removedModeNoticeShown |= saved.removedModeNoticeShown;
 }
 
 void GraphicsAPI::SaveSettings(json& o_json)

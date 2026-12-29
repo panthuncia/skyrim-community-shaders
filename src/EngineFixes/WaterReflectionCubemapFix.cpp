@@ -7,7 +7,7 @@
 
 namespace
 {
-	/** @brief Builds a dynamic cubemap reflection the way TESWaterReflections' constructor builds an exterior water's, with no water material. */
+	/** @brief As TESWaterReflections' constructor builds an exterior water's, with no water material. */
 	RE::TESWaterReflections* CreateDynamicReflections()
 	{
 		auto* reflections = RE::malloc<RE::TESWaterReflections>();
