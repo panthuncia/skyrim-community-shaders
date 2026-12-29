@@ -1,11 +1,11 @@
 #ifndef FLICKERSCOPE_COMMON_HLSLI
 #define FLICKERSCOPE_COMMON_HLSLI
 
-// FlickerScope's shared layout (src/FlickerScope/Analyzer.cpp). One instance keeps a ring of analysis frames: colour as
-// YCoCg in RGBA8 (Co and Cg offset by one half), NDC depth and motion vectors, one array slice per frame. Each frame the newest
-// slot is written and the hold starting at s = T - (maxHold + 1) is tested against its baselines b = s - 1 and a = s + h.
+// FlickerScope's shared layout (src/FlickerScope/Analyzer.cpp). The ring has one array slice per analysis frame: colour as YCoCg in
+// RGBA8 (Co and Cg offset by one half), NDC depth and motion vectors. Each frame T the newest slot is written, and the hold starting
+// at s = T - (maxHold + 1) is tested against its baselines b = s - 1 and a = s + h.
 // Frames are named by role: role 0 is b - 1, role 1 is b (the view every role is aligned to), role 2 is s, up to role
-// maxHold + 3 = T. A role's slot is (newest + 1 + role) % slots.
+// maxHold + 3 = T.
 
 #define FS_CELL 8            // analysis pixels a cell side: one detect group
 #define FS_HEADER_WORDS 192  // Core::kHeaderWords
@@ -39,9 +39,8 @@
 #define FS_INJECT_BLIP 4
 #define FS_INJECT_SHADOW 5
 
-// Crops (Analyzer.cpp CropConstants): the newest frames as RGB in a deeper ring, so the CPU can still ask for a window's frames once
-// a readback has flagged it. A request is a rect in analysis UV and up to FS_CROP_ROLES ring slots; each role becomes one
-// FS_TILE_W x FS_TILE_H tile of packed RGBA8 in the crop buffer, after FS_CROP_HEADER words.
+// Crops: the newest frames as RGB in a deeper ring, so that the CPU can still ask for a window once a readback has flagged it. Each
+// role of a request becomes one tile of packed RGBA8 in the crop buffer, after FS_CROP_HEADER words.
 #define FS_CROP_SLOTS 16
 #define FS_MAX_REQUESTS 4
 #define FS_CROP_ROLES 7
@@ -49,7 +48,7 @@
 #define FS_TILE_H 36
 #define FS_CROP_HEADER 16
 
-// The run's values (Analyzer.cpp FrameConstants). Every member is a whole 16-byte row.
+// Mirrors Analyzer.cpp, as do CropConstants and CameraConstants. Every member is a whole 16-byte row.
 struct FrameConstants
 {
 	uint4 Size;          // analysis width, height, cells x, cells y
@@ -57,14 +56,14 @@ struct FrameConstants
 	float4 Scale;        // 1 / analysis width, 1 / analysis height, depth and motion UV scale x, y (dynamic resolution)
 	float4 Gate;         // absolute floor, ratio over the noise floor, blink cap, minimum valid fraction
 	float4 Ema;          // noise EMA rate, blink EMA rate, depth tolerance (share of distance), dark luma
-	uint4 Run;           // readback stamp, test (1: run the detect pass's test and state update), injected kind, list capacity
+	uint4 Run;           // readback stamp, FS_RUN_* bits, injected kind, list capacity
 	float4 InjectRect;   // the injected rect in analysis UV: x0, y0, x1, y1
 	float4 InjectParam;  // the injected value
 	uint4 Crop;          // the newest frame's crop ring slot, crop requests this run, 0, 0
 };
 
-// Per crop request: its rect in analysis UV (x0, y0, x1, y1), the crop ring slots of its roles (Slots[r * 2] roles 0-3,
-// Slots[r * 2 + 1] roles 4-6), and its role count in Slots[r * 2 + 1].w.
+// Per request r: its rect in analysis UV (x0, y0, x1, y1), and its roles' crop ring slots: roles 0-3 in Slots[r * 2], 4-6 in
+// Slots[r * 2 + 1], whose w is the role count.
 struct CropConstants
 {
 	float4 Rect[FS_MAX_REQUESTS];
@@ -83,7 +82,6 @@ float3 ToYCoCg(float3 rgb)
 	return float3(dot(rgb, float3(0.25, 0.5, 0.25)), dot(rgb, float3(0.5, 0.0, -0.5)), dot(rgb, float3(-0.25, 0.5, -0.25)));
 }
 
-// The weighted YCoCg distance: luma plus half the chroma.
 float Distance(float3 a, float3 b)
 {
 	const float3 d = abs(a - b);

@@ -1,20 +1,20 @@
 // FlickerScope: the return-to-baseline test, one group per 8x8-pixel cell.
 //
-// Every role of the ring is aligned to role 1 (b, the frame before the hold): through the motion vectors (mode mv, chained
-// backward to role 0 and inverted forward by fixed-point iteration), through depth and the cameras (mode camera), or not at
-// all (mode none). Per pixel and hold h (frames s..s+h-1, a = s+h):
+// Every role of the ring is aligned to role 1 (b): through the motion vectors, chained backward to role 0 and inverted forward by
+// fixed-point iteration (mode mv), through depth and the cameras (mode camera), or not at all. Per pixel and hold h (frames
+// s..s+h-1, a = s+h):
 //
 //   spike(h) = min over the hold of min(D(x_i, x_b), D(x_i, x_a)) - D(x_b, x_a) - max(D(x_b, x_b-1), D(x_a+1, x_a))
 //
 // Monotonic change (a pan, a fade) leaves D(x_b, x_a) at least as large as the hold's distances, so only change that leaves and
-// comes back scores. A baseline pixel whose reprojected depth disagrees with role 1's is unknown (disoccluded), never changed;
-// the held frames are not depth-tested, since a flicker may change depth. A cell's score is its best quadrant's mean positive
-// spike. It flags when the score passes max(absolute floor, ratio x its noise floor) and the cell does not blink often; the
-// noise floor and blink rate are EMAs kept per cell (CellState). Flagged cells are appended to the readback list.
+// comes back scores. A baseline pixel whose reprojected depth disagrees with role 1's is disoccluded, so it is not tested; the held
+// frames are not depth-tested, since a flicker may change depth. A cell's score is its best quadrant's mean positive spike. It flags
+// when the score passes max(absolute floor, ratio x its noise floor) and the cell does not blink often. The noise floor and blink rate
+// are EMAs per cell (CellState).
 //
-// A cell is marked near when some of its pixels hold, in the first held frame, a surface within FS_NEAR_UNITS of the eye where
-// role 1 had one at least twice as far: geometry passing close to the camera (a branch in a flight), which moves across the screen
-// faster than the motion vectors follow. The mark is a label for the event; it does not gate the test.
+// A cell is marked near when, in the first held frame, some of its pixels show a surface within FS_NEAR_UNITS of the eye where role 1
+// had one at least twice as far: geometry that passes close to the camera, faster than the motion vectors follow. The mark only
+// labels the event.
 
 #include "Common/OrgResources.hlsli"
 #include "FlickerScope/Common.hlsli"
@@ -59,7 +59,7 @@ bool OnScreen(float2 a_uv)
 	return all(a_uv >= 0.0) && all(a_uv <= 1.0);
 }
 
-/** @brief Role a_role's NDC position (a_uv, its depth) as a position relative to role 1's eye; w = 0 for a point at infinity. */
+/** @brief A position of a_role relative to role 1's eye; w = 0 for a point at infinity. */
 float4 BackProject(uint a_role, float2 a_uv, float a_depth)
 {
 	const float4 p = Apply(a_role * 8 + 4, float4(NdcOf(a_uv), a_depth, 1.0));
@@ -184,7 +184,7 @@ groupshared uint gsNear;
 			InterlockedAdd(gsNoiseCount[quadrant], 1);
 		}
 		if (mode == FS_MODE_MV && consistent[1]) {
-			// The camera's alignment of role 0, as a check on the motion vectors.
+			// Role 0 aligned by the camera, to check the motion vectors.
 			const float4 clip = Apply(0, float4(ndcB, 1.0));
 			const float2 at = clip.w > 1e-7 ? float2(clip.x / clip.w * 0.5 + 0.5, 0.5 - clip.y / clip.w * 0.5) : float2(-1, -1);
 			if (OnScreen(at)) {

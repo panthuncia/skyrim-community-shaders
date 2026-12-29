@@ -17,7 +17,7 @@ namespace Diagnostics::Capture
 	{
 		constexpr auto kMenuClosedDelay = std::chrono::seconds(2);
 
-		// Written by the render thread. Other threads read it.
+		// Written by the render thread, read by others.
 		std::atomic<Phase> phase{ Phase::Idle };
 
 		Host host;
@@ -75,7 +75,6 @@ namespace Diagnostics::Capture
 			Log(std::format("[Capture] {}: {} could not be cancelled: {}", session->id, a_section.entry->section.name, why), Severity::Error);
 		}
 
-		/** @brief Ends a section that cannot go on: its note, and everything of it turned off. */
 		void Drop(Running& a_section, std::string a_state)
 		{
 			const auto& name = a_section.entry->section.name;
@@ -160,7 +159,7 @@ namespace Diagnostics::Capture
 			phase.store(Phase::Recording, std::memory_order_release);
 		}
 
-		/** @brief The stages before the window. Contents sections run one at a time: each may change what the next would see. */
+		/** @brief Contents sections run one at a time: each may change what the next would see. */
 		void Prime()
 		{
 			auto& sections = session->sections;
@@ -248,7 +247,6 @@ namespace Diagnostics::Capture
 				StartPackaging();
 		}
 
-		/** @brief Ends the capture whose packaging is done. */
 		void Close()
 		{
 			auto done = std::exchange(session, {});
@@ -272,7 +270,7 @@ namespace Diagnostics::Capture
 			phase.store(Phase::Idle, std::memory_order_release);
 		}
 
-		/** @brief A new session with its folder made, or null when it was refused. */
+		/** @brief Null when it was refused. */
 		std::shared_ptr<Session> Open()
 		{
 			const auto root = host.folder();
@@ -481,7 +479,7 @@ namespace Diagnostics::Capture
 			return;
 		Log(std::format("[Capture] {}: cancelled", session->id));
 		session->folder->cancelled.store(true, std::memory_order_release);
-		// The worker has it: it stops at the next section, and Close follows. Nothing of a section is on by now.
+		// The worker has it: it stops at the next section, and Close follows. No section has anything on by now.
 		if (now == Phase::Packaging)
 			return;
 		for (auto& section : session->sections)

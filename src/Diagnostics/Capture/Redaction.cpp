@@ -1,4 +1,4 @@
-// The user's name in the captures' texts: it is part of the paths of the profile and often of the Documents folder.
+// Hides the user's name, which is part of the profile's path and often of the Documents folder's.
 
 #include "Session.h"
 
@@ -23,7 +23,6 @@ namespace Diagnostics::Capture
 			return out;
 		}
 
-		/** @brief The bytes of UTF-16 text, as a file holds it. */
 		std::string Bytes(const std::wstring& a_text) { return { reinterpret_cast<const char*>(a_text.data()), a_text.size() * sizeof(wchar_t) }; }
 
 		/** @brief Everything but ASCII as JSON's \uXXXX. */
@@ -77,7 +76,7 @@ namespace Diagnostics::Capture
 		{
 			const auto profile = Profile(), documents = Documents();
 			std::vector<PrivatePath> paths;
-			// Documents inside the profile is covered by the profile, and says more that way.
+			// Inside the profile, Documents is covered by it.
 			const bool inside = !profile.empty() && documents.size() > profile.size() && _wcsnicmp(documents.c_str(), profile.c_str(), profile.size()) == 0 &&
 			                    documents[profile.size()] == L'\\';
 			if (!inside)

@@ -57,21 +57,20 @@ namespace FlickerScope::Graph
 {
 	using RenderGraph::AnchorPasses::Bind;
 
-	constexpr std::uint32_t kSlots = 4;        // the client ids the recipe names: cs.flickerscope.0 to .3
+	constexpr std::uint32_t kSlots = 4;        // the recipe names cs.flickerscope.0 to .3
 	constexpr std::uint32_t kCapacity = 2048;  // flagged cells a readback holds
 	constexpr std::uint32_t kListWords = Core::kHeaderWords + kCapacity * Core::kItemWords;
 	constexpr std::uint32_t kMaxRoles = Core::kMaxHold + 4;
 	constexpr auto kAnchor = FrameAnchors::Anchor::FrameGeneration;
 
-	// Crops (package/Shaders/FlickerScope/Common.hlsli): a ring of the newest frames as RGB, deep enough that a window a readback
-	// flagged is still there when the commit reads it, and the tiles a crop request copies out of it.
+	// Crops: a ring of the newest frames as RGB, deep enough to still hold a window when its readback arrives, and the tiles a request
+	// copies out of it. Mirrors Common.hlsli.
 	constexpr std::uint32_t kCropSlots = 16, kMaxRequests = 4, kCropRoles = 7, kTileW = 64, kTileH = 36, kCropHeader = 16;
 	constexpr std::uint32_t kCropWords = kCropHeader + kMaxRequests * kCropRoles * kTileW * kTileH;
 
-	// Gate entries.
 	constexpr std::uint32_t kCopyEntry = 0, kResetEntry = 1, kIngestEntry = 2, kDetectEntry = 3, kClearEntry = 4, kCropEntry = 5, kEntries = 6;
 
-	// The latch: FrameConstants, then CameraConstants (package/Shaders/FlickerScope/Common.hlsli).
+	// The latch's blocks. Mirrors package/Shaders/FlickerScope/Common.hlsli.
 	struct FrameConstants
 	{
 		std::uint32_t size[4];
@@ -82,7 +81,7 @@ namespace FlickerScope::Graph
 		std::uint32_t run[4];
 		float injectRect[4];
 		float injectParam[4];
-		std::uint32_t crop[4];  // the newest frame's crop ring slot, crop requests this run
+		std::uint32_t crop[4];
 	};
 	struct CameraConstants
 	{
@@ -90,13 +89,13 @@ namespace FlickerScope::Graph
 	};
 	struct CropConstants
 	{
-		float rect[kMaxRequests][4];               // analysis UV: x0, y0, x1, y1
-		std::uint32_t slots[kMaxRequests * 2][4];  // the roles' crop ring slots; the role count in slots[r * 2 + 1][3]
+		float rect[kMaxRequests][4];
+		std::uint32_t slots[kMaxRequests * 2][4];
 	};
 	constexpr std::uint32_t kFrameOffset = 0;
 	constexpr std::uint32_t kCameraOffset = sizeof(FrameConstants);
 	constexpr std::uint32_t kCropOffset = kCameraOffset + sizeof(CameraConstants);
-	// The readbacks' stamps, which their copies take with the data (RunReadback's part scheme).
+	// The readbacks' stamps, copied with the data.
 	constexpr std::uint32_t kStampOffset = kCropOffset + sizeof(CropConstants);
 	constexpr std::uint32_t kCropStampOffset = kStampOffset + sizeof(org::RunReadback::Stamp);
 	constexpr std::uint32_t kLatchBytes = kCropStampOffset + sizeof(org::RunReadback::Stamp);
@@ -143,7 +142,7 @@ namespace FlickerScope::Graph
 		return programs;
 	}
 
-	/** @brief One registration's GPU side: made at a revision start for an instance's serial, kept until the frames move past it. */
+	/** @brief The GPU side of an instance's serial: made at a revision start, kept until the frames move past it. */
 	struct Gpu
 	{
 		std::uint64_t serial = 0;
@@ -151,16 +150,16 @@ namespace FlickerScope::Graph
 		std::uint32_t slots = 0;  // ring slices: maxHold + 4
 		std::unique_ptr<GraphResources::Texture2D> current, colorRing, depthRing, motionRing, state;
 		std::unique_ptr<GraphResources::StructuredBuffer> list;
-		std::shared_ptr<org::RunReadback> readback;  // one part: the list whole, header and capacity
+		std::shared_ptr<org::RunReadback> readback;  // one part: the whole list
 		std::unique_ptr<GraphResources::Texture2D> cropRing;
 		std::unique_ptr<GraphResources::StructuredBuffer> crops;
-		std::shared_ptr<org::RunReadback> cropReadback;  // one part: the crop buffer, stamped only on runs that crop
+		std::shared_ptr<org::RunReadback> cropReadback;  // one part, stamped only on runs that crop
 		std::shared_ptr<org::LatchBlock> latch;
 		std::shared_ptr<RenderGraph::RunGate> gate;
 		org::OwnedDescriptorBinding linear;
 	};
 
-	/** @brief A frame's camera, kept per ring slot. Row-major view-projection (unjittered, camera-relative) and the eye. */
+	/** @brief A frame's camera: the view-projection (row-major, unjittered, camera-relative) and the eye. */
 	struct CameraSample
 	{
 		std::array<double, 16> viewProj{};
@@ -169,7 +168,7 @@ namespace FlickerScope::Graph
 		bool valid = false;
 	};
 
-	/** @brief One crop request: a window's roles in the crop ring, a rect of them, and what Output matches it to. */
+	/** @brief A window's roles in the crop ring, a rect of them, and what Output matches it to. */
 	struct CropRequest
 	{
 		Crop meta;
@@ -177,7 +176,6 @@ namespace FlickerScope::Graph
 		std::array<float, 4> rect{};  // analysis UV
 	};
 
-	/** @brief The injector's current artifact. */
 	struct Artifact
 	{
 		std::uint32_t kind = 0;  // FS_INJECT_*
@@ -197,12 +195,11 @@ namespace FlickerScope::Graph
 		std::shared_ptr<Output> output;
 		FrameAnchors::Texture source, depth, motion;
 		DXGI_FORMAT sourceFormat = DXGI_FORMAT_UNKNOWN;
-		// Per frame.
 		bool armed = false;
 		bool cleared = false;
 		std::uint64_t frames = 0;      // frames ingested: the next frame's serial
-		std::uint64_t contiguous = 0;  // frames ingested on consecutive Presents
-		std::uint64_t tested = 0;      // frames the detect pass ran for
+		std::uint64_t contiguous = 0;  // of them on consecutive Presents
+		std::uint64_t tested = 0;      // of them through the detect pass
 		std::uint32_t lastPresent = 0;
 		std::uint64_t startSnapshot = 0;
 		std::uint64_t lagged = 0;  // taps the registration was not drawn for yet
@@ -213,16 +210,15 @@ namespace FlickerScope::Graph
 		std::uint64_t nextArtifact = 0;
 		std::uint64_t injected = 0;
 		bool loggedSizes = false;
-		// Readback outcomes: commits the readback gave no stamp, reads of a stamp no frame has.
+		// Commits the readback gave no stamp, and reads of a stamp no frame has.
 		std::uint64_t unstamped = 0, unknownStamps = 0;
-		// Crops: what the newest readback asks for, frame-level windows waiting for their after frames, and the requests each crop
-		// stamp carries.
+		// Crops: what the newest readback asks for, whole-frame windows that wait for their after frames, and each stamp's requests.
 		std::vector<CropRequest> wanted;
 		std::vector<std::uint64_t> thumbsDue;
 		std::map<std::uint32_t, std::vector<CropRequest>> cropStamps;
 		float lastMeanLuma = -1.0f;
 		std::uint64_t cropRequests = 0;
-		std::atomic<bool> finished = false;  // its files are finished: on Stop, or at exit from another thread
+		std::atomic<bool> finished = false;  // its files are, on Stop or at exit from another thread
 	};
 
 	struct Slot
@@ -247,8 +243,8 @@ namespace FlickerScope::Graph
 	}
 
 	/**
-	* @brief Starts and stops asked for by steps, which run at Present on a thread that need not own rendering. The slots, their
-	* declarations and their Observed serials are render-thread state, so OnSceneReady applies the requests there.
+	* @brief Starts and stops from the steps, which may run off the render thread. The slots are render-thread state, so OnSceneReady
+	* applies the requests.
 	*/
 	struct Requests
 	{
@@ -260,7 +256,7 @@ namespace FlickerScope::Graph
 		};
 		std::mutex lock;
 		std::vector<Request> queue;
-		std::set<std::string> names;                  // queued or running, so a step sees a taken name at once
+		std::set<std::string> names;                  // queued or running
 		std::vector<std::shared_ptr<Instance>> live;  // running, for the exit report on another thread
 	};
 
@@ -314,8 +310,7 @@ namespace FlickerScope::Graph
 	{
 		CameraSample sample;
 		const auto& block = Snapshot::FrameCamera::Main();
-		// The detect pass applies a matrix to a column vector (clip = M p, dot with each row), as the shaders' row_major
-		// mul(M, p) does with the block's memory as stored. RowMajor gives the engine's row-vector form (clip = p M), its transpose.
+		// The detect pass computes clip = M p. RowMajor gives the engine's row-vector form (clip = p M), its transpose.
 		const auto engine = Snapshot::FrameCamera::RowMajor(&block.data.CameraViewProjUnjittered);
 		std::array<float, 16> viewProj;
 		for (int r = 0; r < 4; ++r)
@@ -332,7 +327,7 @@ namespace FlickerScope::Graph
 		return sample;
 	}
 
-	/** @brief The ring's cameras relative to role 1 (Detect.cs.hlsl: Forward and Back per role). */
+	/** @brief The ring's cameras relative to role 1 (Common.hlsli, CameraConstants). */
 	void WriteCameras(const Instance& a_instance, std::uint64_t a_newest, CameraConstants& a_out)
 	{
 		const std::uint32_t slots = a_instance.slots;
@@ -347,7 +342,7 @@ namespace FlickerScope::Graph
 		}
 	}
 
-	/** @brief Picks the artifact frame a_serial carries, logging a new one. */
+	/** @brief The artifact frame a_serial carries, or null. Logs a new one. */
 	const Artifact* Inject(Instance& a_instance, std::uint64_t a_serial)
 	{
 		auto& inj = a_instance.desc.injector;
@@ -408,7 +403,7 @@ namespace FlickerScope::Graph
 		return &a_instance.artifact;
 	}
 
-	/** @brief A window's roles: before2 and before, up to three held frames, after and after2. */
+	/** @brief A window's roles: two frames before, up to three held, two after. */
 	CropRequest WindowRequest(std::uint64_t a_start, std::uint32_t a_hold)
 	{
 		CropRequest request;
@@ -429,9 +424,8 @@ namespace FlickerScope::Graph
 	}
 
 	/**
-	* @brief What the readback of frame a_newest asks to see: its strongest flagged cells (local crops, spread out) and, for a
-	* widespread window or a frame that looks blank or jumps in mean luma, the whole frame. A frame-level outlier is tested as the
-	* first held frame maxHold + 1 frames later, so its thumbnail waits until its after frames are in the ring.
+	* @brief Picks the crops for the readback of frame a_newest: its strongest flagged cells, spread out, or the whole frame for a
+	* widespread window. A frame that looks blank or jumps in mean luma gets a thumbnail, once its after frames are in the ring.
 	*/
 	void PlanCrops(Instance& a_instance, std::uint64_t a_newest, std::span<const std::uint32_t> a_words)
 	{
@@ -478,7 +472,7 @@ namespace FlickerScope::Graph
 		}
 	}
 
-	/** @brief This run's crop requests (thumbnails first), written into the latch. Those whose frames left the ring are dropped. */
+	/** @brief This run's crop requests, thumbnails first. Those whose frames left the ring are dropped. */
 	std::vector<CropRequest> TakeRequests(Instance& a_instance, std::uint64_t a_serial, CropConstants& a_out)
 	{
 		std::vector<CropRequest> requests;
@@ -514,7 +508,6 @@ namespace FlickerScope::Graph
 		return requests;
 	}
 
-	/** @brief One readback: the list a run copied, read when that run's copy was taken again. */
 	void OnRead(Instance& a_instance, std::uint32_t a_stamp, const std::vector<std::byte>& a_bytes)
 	{
 		if (a_bytes.size() < Core::kHeaderWords * 4)
@@ -533,7 +526,6 @@ namespace FlickerScope::Graph
 		a_instance.output->Push(ids, std::move(list));
 	}
 
-	/** @brief The registration's commit, at the tap OnSceneReady armed. */
 	void Commit(Slot& a_slot)
 	{
 		const auto held = a_slot.client.Held(kAnchor);
@@ -545,7 +537,7 @@ namespace FlickerScope::Graph
 		auto* host = RenderGraphRuntime::Get().Host();
 		if (!host)
 			return;
-		// The newest list read since the last commit: the stage harvests a copy's last run when it takes the copy again.
+		// The newest list read since the last commit.
 		{
 			std::uint32_t readStamp = 0;
 			const auto bytes = gpu.readback->Take(0, &readStamp);
@@ -555,8 +547,8 @@ namespace FlickerScope::Graph
 		const std::uint32_t stamp = gpu.readback->Commit(org::host::CurrentRun(*host));
 		if (stamp == 0)
 			++inst.unstamped;
-		// Crops that came back, then this run's stamp: every run commits, and only a run that crops writes the stamp, so the harvest
-		// of a run without crops finds no match and copies nothing.
+		// Every run commits, but only a run that crops writes the stamp. So the harvest of a run without crops finds no match and copies
+		// nothing.
 		{
 			std::uint32_t cropStamp = 0;
 			const auto bytes = gpu.cropReadback->Take(0, &cropStamp);
@@ -680,7 +672,6 @@ namespace FlickerScope::Graph
 		}
 	}
 
-	/** @brief The registration for an instance's serial, made at a revision start. */
 	std::shared_ptr<const Gpu> MakeGpu(Slot& a_slot, std::uint64_t a_serial, FrameAnchors::ClientDesc& a_client)
 	{
 		auto instance = a_slot.instance;
@@ -789,7 +780,7 @@ namespace FlickerScope::Graph
 		Slot* slot = &a_slot;
 		a_client.active = [slot] { return slot->instance && slot->instance->armed; };
 		a_client.commit = [slot](const FrameAnchors::Point&) { Commit(*slot); };
-		// The readback harvests only runs that were submitted.
+		// The readbacks harvest only submitted runs.
 		a_client.executed = [weak = std::weak_ptr<const Gpu>(gpu)](const FrameAnchors::Point&) {
 			if (const auto g = weak.lock()) {
 				g->readback->Executed();
@@ -801,7 +792,7 @@ namespace FlickerScope::Graph
 		return gpu;
 	}
 
-	/** @brief Declares the slots' clients, once, on the render owner. */
+	/** @brief Once, on the render owner. */
 	bool DeclareSlots(std::string& a_error)
 	{
 		static bool declared = false;
@@ -867,7 +858,7 @@ namespace FlickerScope::Graph
 			a_desc.injector.kinds);
 	}
 
-	/** @brief The instance's numbers in the status file's report, under flicker_scope.<name>. */
+	/** @brief Puts the instance's numbers into the status file's report, under flicker_scope.<name>. */
 	void Report(const Instance& a_instance, const OutputStats& a_stats)
 	{
 		static nlohmann::json all = nlohmann::json::object();
@@ -911,7 +902,7 @@ namespace FlickerScope::Graph
 
 namespace FlickerScope::Graph
 {
-	/** @brief Render thread. Starts an instance in a free slot. */
+	/** @brief Render thread. */
 	bool StartOnRender(const Desc& a_desc, std::string& a_error)
 	{
 		if (!DeclareSlots(a_error))
@@ -969,7 +960,7 @@ namespace FlickerScope::Graph
 				DirectX::Image out{ a_width, a_height, DXGI_FORMAT_R8G8B8A8_UNORM, std::size_t(a_width) * 4, std::size_t(a_width) * 4 * a_height,
 					reinterpret_cast<std::uint8_t*>(const_cast<std::uint32_t*>(a_pixels)) };
 				return SUCCEEDED(DirectX::SaveToWICFile(out, DirectX::WIC_FLAGS_NONE, DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG), a_path.c_str())); },
-			// WIC writes the crop strips.
+			// For WIC, which writes the crop strips.
 			.workerScope = []() -> std::shared_ptr<void> {
 				if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)))
 					return nullptr;
@@ -1001,7 +992,7 @@ namespace FlickerScope::Graph
 				Finish(slot);
 	}
 
-	/** @brief Render thread. Applies the steps' requests in order. A start that fails frees its name and logs why. */
+	/** @brief Render thread. A start that fails frees its name and logs why. */
 	void ApplyRequests()
 	{
 		std::vector<Requests::Request> queue;
@@ -1070,7 +1061,7 @@ namespace FlickerScope
 			StopOnRender({});
 			return;
 		}
-		// Off the render thread the slots are not ours to touch: finish the files of what runs. The process ends next.
+		// Off the render thread the slots may not be touched, only the files finished. The process ends next.
 		std::vector<std::shared_ptr<Instance>> live;
 		{
 			auto& pending = Pending();

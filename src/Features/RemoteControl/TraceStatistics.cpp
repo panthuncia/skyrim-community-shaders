@@ -29,7 +29,7 @@ namespace GpuCounters::Trace::Statistics
 		const auto config = ClampConfig(a_config);
 		basic_telemetry::SamplingConfig sampling;
 		sampling.minimumSamples = config.minSamples;
-		// The series is the caller's to bound: every sample counts (the sampler would keep only the first maximumSamples).
+		// The caller bounds the series. The sampler would keep only the first maximumSamples.
 		sampling.maximumSamples = std::max<std::uint32_t>(config.minSamples, static_cast<std::uint32_t>(a_samples.size()));
 		sampling.confidenceLevel = config.confidence;
 		sampling.relativeHalfWidth = config.relativeHalfWidth;

@@ -9,7 +9,7 @@
 
 namespace FlickerScope::Steps
 {
-	/** @brief An engine colour target by name or RE::RENDER_TARGETS index, -1 for the clean scene, or nothing. */
+	/** @brief A colour target by name or RE::RENDER_TARGETS index, -1 for the clean scene. */
 	std::optional<std::int32_t> SourceOf(std::string_view a_text)
 	{
 		if (a_text == "clean")
@@ -36,8 +36,8 @@ namespace FlickerScope::Steps
 
 	/**
 	* @brief "flicker-scope": `<name>[:source=clean|<target>][:motion=mv|camera|none][:hold=<1-8>][:record][:inject[=<seed>]][:period=<frames>]
-	* [:kinds=<bits>][:floor=<f>][:ratio=<f>][:blink=<f>][:area=<n>][:strong=<f>][:minratio=<f>][:isolation=<n>][:warm=<n>][:scale=<f>]`. Starts an instance
-	* into <run>/flickerscope/<name>. `record` dumps every readback into features.bin for offline replay; `inject` turns the debug injector on.
+	* [:kinds=<bits>][:floor=<f>][:ratio=<f>][:blink=<f>][:area=<n>][:strong=<f>][:minratio=<f>][:isolation=<n>][:warm=<n>][:scale=<f>]`.
+	* The keys set Desc's fields: `record` is dumpFeatures.
 	*/
 	bool Start(const std::string& a_arg, std::string& a_error)
 	{
@@ -128,7 +128,7 @@ namespace FlickerScope
 	{
 		Testing::RegisterCommand("flicker-scope", Steps::Start);
 		Testing::RegisterCommand("flicker-scope-stop", [](const std::string& a_arg, std::string& a_error) { return Stop(a_arg, a_error); });
-		// The exit step ends the process: finish every instance's files and report first.
+		// The exit step ends the process.
 		Testing::RegisterExitReport([] { StopAtExit(); });
 	}
 }

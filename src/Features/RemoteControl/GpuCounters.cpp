@@ -32,8 +32,7 @@
 #	include <OpenRenderGraph/Host/HostOptions.h>
 #	include <Render/Runtime/IStatisticsService.h>
 
-// The hardware counter front end: requests, status, results, the CS_GPU_COUNTERS_* switches, and the choice of backend by API
-// and GPU vendor (GpuCountersBackend.h). Every profiler call is the backend's.
+// The front end: requests, status, results, the CS_GPU_COUNTERS_* switches and the choice of backend (GpuCountersBackend.h).
 namespace GpuCounters
 {
 	using namespace detail;
@@ -55,9 +54,8 @@ namespace GpuCounters
 			std::uint16_t submetric;
 		};
 
-		// A counter is summed; "active"/"elapsed" average it as a percentage of its sustained peak over the unit's active
-		// cycles (occupancy: sm__warps_active) or the elapsed ones (how much of the time a unit worked: sm__cycles_active),
-		// and "percycle" as the raw rate per active cycle.
+		// "active" and "elapsed" average a counter as a percentage of its sustained peak over the unit's active cycles (occupancy:
+		// sm__warps_active) or the elapsed ones (busy time: sm__cycles_active). "percycle" is the raw rate per active cycle.
 		constexpr std::array<MetricKind, 6> kMetricKinds{ {
 			{ "counter", kCounter, kRollupSum, kSubmetricNone },
 			{ "ratio", kRatio, kRollupAvg, kSubmetricRatio },
@@ -187,8 +185,7 @@ namespace GpuCounters
 
 	namespace
 	{
-		// Per filter, per frame; also keeps each filter's values per sample. Every sample measures the same frame shape,
-		// so occurrences and summed counters are divided by the sample count.
+		// Per filter and per frame, and each filter's values per sample.
 		std::vector<RangeSummary> Summarize(const CaptureResult& a_result)
 		{
 			const auto& metrics = a_result.metrics;
@@ -315,7 +312,7 @@ namespace GpuCounters
 				logger::warn("[GpuCounters] could not write {}", Util::PathHelpers::ToUtf8(a_result.csvPath));
 				return;
 			}
-			// Metric columns change between captures, so each capture repeats its header when it differs from a new file's.
+			// Metric columns change between captures, so each capture writes its header.
 			if (!header)
 				csv << '\n';
 			csv << "capture,sample,start_frame,range,occurrence";
@@ -331,7 +328,6 @@ namespace GpuCounters
 			}
 		}
 
-		// A switch by its suffix: CS_GPU_COUNTERS_<suffix>.
 		std::string Switch(std::string_view a_suffix)
 		{
 			return Switches::Value(("CS_GPU_COUNTERS_" + std::string(a_suffix)).c_str());
@@ -356,7 +352,7 @@ namespace GpuCounters
 
 		struct Profiler
 		{
-			std::mutex mutex;  // everything below up to `capture`
+			std::mutex mutex;  // everything up to `capture`
 			DeviceInfo device;
 			std::uint64_t nextCaptureId = 1;
 			std::optional<std::pair<std::uint64_t, CaptureConfiguration>> pending;
@@ -368,7 +364,7 @@ namespace GpuCounters
 			// Render thread only.
 			std::optional<Capture> capture;
 			std::uint64_t presents = 0;
-			bool environmentHandled = false;  // the CS_GPU_COUNTERS_RANGES capture was queued (or could not be)
+			bool environmentHandled = false;  // the CS_GPU_COUNTERS_RANGES capture
 		};
 
 		Profiler& Get()
@@ -377,10 +373,10 @@ namespace GpuCounters
 			return profiler;
 		}
 
-		// The backend of the device's GPU, from RegisterVulkanDevice. Never destroyed: its callbacks stay installed in the graph host.
+		// Never destroyed: its callbacks stay installed in the graph host.
 		std::atomic<Backend*> g_backend{ nullptr };
 
-		// Loads and initializes the backend's library and identifies the device. Caller holds the mutex.
+		// Caller holds the mutex.
 		bool ProbeLocked(Profiler& a_profiler)
 		{
 			auto& device = a_profiler.device;
@@ -448,7 +444,6 @@ namespace GpuCounters
 			a_profiler.status.error.clear();
 		}
 
-		// Ends the capture: the backend closes what it opened, then its result is published.
 		void Finish(Profiler& a_profiler, std::string a_error)
 		{
 			auto& capture = *a_profiler.capture;
@@ -490,7 +485,6 @@ namespace GpuCounters
 				onComplete(*published);
 		}
 
-		// A pending request becomes the capture in flight: the device and the backend's configuration.
 		void Start(Profiler& a_profiler, std::uint64_t a_id, CaptureConfiguration a_configuration)
 		{
 			auto& capture = a_profiler.capture.emplace();
@@ -526,7 +520,6 @@ namespace GpuCounters
 			SetStatus(a_profiler, capture, CaptureState::Waiting);
 		}
 
-		// Once per frame after Present: the delay, then the backend's next step.
 		void Advance(Profiler& a_profiler)
 		{
 			auto& capture = *a_profiler.capture;
@@ -541,10 +534,9 @@ namespace GpuCounters
 				SetStatus(a_profiler, capture, step.state);
 		}
 
-		// CS_GPU_COUNTERS_RANGES: a headless run's capture, queued as a RequestCapture once the backend is ready. Its result is
-		// logged per range filter like every capture's. CS_GPU_COUNTERS_START_FRAME (default 1200) is the present it starts at,
-		// CS_GPU_COUNTERS_SAMPLES (default 3) its samples, CS_GPU_COUNTERS_METRICS its metrics (ParseMetric's form,
-		// comma-separated; default DefaultMetrics()), CS_GPU_COUNTERS_CSV overrides CsvPath().
+		// CS_GPU_COUNTERS_RANGES: a headless run's capture, queued once the backend is ready. CS_GPU_COUNTERS_START_FRAME (default 1200) is
+		// the present it starts at. Also CS_GPU_COUNTERS_SAMPLES (default 3), _METRICS (ParseMetric's form, comma-separated) and _CSV
+		// (overrides CsvPath()).
 		void QueueEnvironmentCapture(Profiler& a_profiler)
 		{
 			static const bool requested = !Split(Switch("RANGES")).empty();
@@ -630,7 +622,6 @@ namespace GpuCounters
 
 	void RegisterVulkanDevice(const NativeVulkanDeviceInfo& a_info, org::GraphHost& a_host)
 	{
-		// Nsight Perf on NVIDIA, the driver's counters on Intel, by the physical device.
 		const std::uint32_t vendor = VulkanVendor(a_info);
 		auto backend = vendor == kVendorIntel  ? MakeIntelVulkanBackend(a_info, a_host) :
 		               vendor == kVendorNvidia ? MakeNvPerfVulkanBackend(a_info, a_host) :
@@ -646,7 +637,6 @@ namespace GpuCounters
 		}
 		profiler.device.backend = std::format("{} Vulkan", backend->Profiler());
 		profiler.device.error.clear();
-		// Its callbacks are installed in the graph host: it lives until the process ends.
 		g_backend.store(backend.release(), std::memory_order_release);
 	}
 
@@ -723,8 +713,7 @@ namespace GpuCounters
 
 	namespace
 	{
-		// The command buffer ranges pushed on this thread (a pass records on one thread), innermost last: whether each pushed the
-		// profiler's range and the recording's timestamp sub-range, so PopCommandBufferRange ends what its push began.
+		// The ranges open on this thread, innermost last (a pass records on one thread), and what each push began, for its pop.
 		struct PushedRange
 		{
 			bool profiler = false;
@@ -749,7 +738,7 @@ namespace GpuCounters
 		PushedRange pushed;
 		auto* backend = g_backend.load(std::memory_order_relaxed);
 		pushed.profiler = backend && a_nativeCommandBuffer && backend->PushCommandBufferRange(a_nativeCommandBuffer, a_name);
-		// A kept recording's own timestamps (a timestamp trace): the same range, nested in the pass's.
+		// For a timestamp trace: the same range, nested in the pass's.
 		pushed.timestamps = org::runtime::BeginRecordingSubRange(a_name);
 		if (!pushed.profiler && !pushed.timestamps)
 			return false;

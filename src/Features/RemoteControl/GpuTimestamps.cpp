@@ -9,7 +9,6 @@
 #include <map>
 #include <mutex>
 
-// The timestamp samples (GpuTimestamps.h): the frames RenderGraphRuntime's epochs make up, assembled as they come back.
 namespace GpuCounters::Timestamps
 {
 	namespace
@@ -24,7 +23,7 @@ namespace GpuCounters::Timestamps
 		{
 			std::atomic<bool> collecting{ false };
 			std::atomic<std::uint64_t> presents{ 0 };
-			std::mutex mutex;  // frames (all on the render thread today; the lock keeps it so if completions move)
+			std::mutex mutex;  // frames
 			std::map<std::uint64_t, Pending> frames;
 		};
 
@@ -121,10 +120,10 @@ namespace GpuCounters::Timestamps
 		std::vector<Frame> out;
 		const auto now = CurrentFrame();
 		std::lock_guard lock(state.mutex);
-		// In frame order: a frame waits for the ones before it (completions arrive in slot order, not submission order).
+		// A frame waits for the ones before it: completions arrive in slot order, not submission order.
 		for (auto it = state.frames.begin(); it != state.frames.end();) {
 			auto& [frame, pending] = *it;
-			const bool closed = frame <= now;  // its present has passed: no epoch submits into it any more
+			const bool closed = frame <= now;  // no epoch submits into it any more
 			if (closed && pending.completed >= pending.submitted) {
 				out.push_back({ frame, pending.timed, std::move(pending.ranges) });
 				it = state.frames.erase(it);

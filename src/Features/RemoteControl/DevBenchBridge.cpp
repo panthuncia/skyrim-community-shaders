@@ -806,10 +806,7 @@ namespace
 	}
 
 	/**
-	 * @brief The trace tool (GpuCountersTrace.h): a template's captures or timestamp samples run to one report. templates: their names
-	 * and descriptions. start: a template by name, or "templateJson" (an object in a template file's form, which may extend a known
-	 * one), with "label" and an optional "baseline" report label. status: the running trace's progress. result: the latest report
-	 * (or a saved one by "label") as its JSON, and its text. cancel.
+	 * @brief The trace tool (GpuCountersTrace.h): runs a template to one report. Its descriptor in Install lists the actions.
 	 */
 	json BuildTraceResult(const json& a_args)
 	{
@@ -864,10 +861,8 @@ namespace
 	}
 
 	/**
-	 * @brief The render graph's pipeline hot reload (docs/development/dclf-hot-reload.md). reload: every live pipeline built again
-	 * from the shader files as they are now ("file": only those built from it; "force": publish even unchanged ones). status: the
-	 * registry's generation (moves when a reload publishes new versions), the adopted generation (moves when the frame revision that
-	 * carries it adopts the rebuilt graphs) and the last finished reload's counts and first errors.
+	 * @brief The render graph's pipeline hot reload (docs/development/dclf-hot-reload.md). A reload publishes a new generation; the
+	 * adopted generation follows when a frame revision takes the rebuilt graphs.
 	 */
 	json BuildPipelinesResult(const json& a_args)
 	{
@@ -896,9 +891,8 @@ namespace
 	}
 
 	/**
-	 * @brief The render graph's persistent schedule (docs/development/render-graph-schedule.md). enable/disable: the graph traces its
-	 * schedule while this tool or the menu's schedule window wants it. json: the snapshot (ScheduleTraceToJson). text: one executable's
-	 * (label) or every executable's ScheduleTraceToText.
+	 * @brief The render graph's persistent schedule (docs/development/render-graph-schedule.md). The graph traces it only while this
+	 * tool or the menu's schedule window wants it.
 	 */
 	json BuildScheduleResult(const json& a_args)
 	{
