@@ -152,7 +152,7 @@ namespace HardwareCursor
 			return cursor;
 		}
 
-		/** @brief Windows' cursor for each ImGuiMouseCursor. The IDC_ names are char pointers here, so the ids are numbers. */
+		/** @brief Windows' cursor id for each ImGuiMouseCursor. The IDC_ names are pointers, so the ids are written as numbers. */
 		constexpr std::array<WORD, ImGuiMouseCursor_COUNT> kSystemCursors = {
 			32512,  // Arrow: IDC_ARROW
 			32513,  // TextInput: IDC_IBEAM
