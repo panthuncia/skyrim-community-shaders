@@ -883,12 +883,6 @@ namespace SceneRenderer::WriterPublish
 				};
 			}
 
-			void PublishTexcoords(const RE::BSShaderProperty* a_property)
-			{
-				if (const auto* material = a_property->material)
-					g_texcoords.Publish(material, TexcoordsOf(*material));
-			}
-
 			constexpr std::size_t kControllerTarget = 0x38, kControllerType = 0x50;
 
 			/** @brief NiTimeController slot 0x27, at POST. Types from FirstTransform on write one TexcoordOffset buffer of the target's material. */
@@ -898,30 +892,19 @@ namespace SceneRenderer::WriterPublish
 				const auto* controller = SceneWriter::Arg<const std::byte*>(a_event, 0);
 				if (!controller || *reinterpret_cast<const std::uint32_t*>(controller + kControllerType) < FirstTransform)
 					return;
-				if (const auto* target = *reinterpret_cast<const RE::BSShaderProperty* const*>(controller + kControllerTarget))
-					PublishTexcoords(target);
+				const auto* target = *reinterpret_cast<const RE::BSShaderProperty* const*>(controller + kControllerTarget);
+				if (const auto* material = target ? target->material : nullptr)
+					g_texcoords.Publish(material, TexcoordsOf(*material));
 			}
 
 			void SubscribeWriters()
 			{
-				struct Call
-				{
-					std::uint32_t hook;
-					SWF_EventFn handler;
-					std::uint32_t phases;
-				};
-				const Call calls[] = {
-					{ SWF_HOOK_FLOAT_CONTROLLER_UPDATE, &OnFloatController<0x14>, SWF_PHASE_POST },
-					{ SWF_HOOK_EFFECT_FLOAT_CONTROLLER_UPDATE, &OnFloatController<6>, SWF_PHASE_POST },
-					// SWF's detour of the job is installed after the lane's, so its POST runs outside the lane's writer span and doesn't hold the read window.
-					{ SWF_HOOK_ANIMATED_CELL_OBJECTS, &OnAnimatedCellObjects, SWF_PHASE_PRE | SWF_PHASE_POST },
-					{ SWF_HOOK_UPDATE_CELL_NODE, &OnUpdateCellNode, SWF_PHASE_PRE | SWF_PHASE_POST },
-				};
-				for (const auto& call : calls)
-					SceneWriter::FollowCall(call.hook, call.handler, call.phases);
+				SceneWriter::FollowCall(SWF_HOOK_FLOAT_CONTROLLER_UPDATE, &OnFloatController<0x14>, SWF_PHASE_POST);
+				SceneWriter::FollowCall(SWF_HOOK_EFFECT_FLOAT_CONTROLLER_UPDATE, &OnFloatController<6>, SWF_PHASE_POST);
+				// SWF's detour of the job is installed after the lane's, so its POST runs outside the lane's writer span and doesn't hold the read window.
+				SceneWriter::FollowCall(SWF_HOOK_ANIMATED_CELL_OBJECTS, &OnAnimatedCellObjects, SWF_PHASE_PRE | SWF_PHASE_POST);
+				SceneWriter::FollowCall(SWF_HOOK_UPDATE_CELL_NODE, &OnUpdateCellNode, SWF_PHASE_PRE | SWF_PHASE_POST);
 			}
-
-			void Cleared(std::uint64_t a_seq) { g_records.Clear(a_seq); }
 
 			std::shared_ptr<const void> Take(bool a_seal, std::uint64_t) { return g_records.Take(a_seal); }
 
@@ -1037,14 +1020,13 @@ namespace SceneRenderer::WriterPublish
 		}
 		// After the index: a hook that still finds a geometry there may stand on the records that go here.
 		Actors::Cleared(actorSeq);
-		Objects::Cleared(objectSeq);
+		Objects::g_records.Clear(objectSeq);
 	}
 
 	void OnMoved(const void* a_key, std::uint32_t a_swfWriter, std::uint32_t a_keyKind)
 	{
-		if (!a_key)
-			return;
-		Objects::OnMoved(a_key, a_swfWriter, a_keyKind);
+		if (a_key)
+			Objects::OnMoved(a_key, a_swfWriter, a_keyKind);
 	}
 
 	void OnReservedMove(const void* a_key)
@@ -1062,15 +1044,11 @@ namespace SceneRenderer::WriterPublish
 
 	void OnHavokNode(const RE::NiAVObject* a_node)
 	{
-		if (!a_node)
-			return;
-		Objects::OnHavokNode(a_node);
+		if (a_node)
+			Objects::OnHavokNode(a_node);
 	}
 
-	void SetTransformSampler(TransformFn a_sample)
-	{
-		Actors::g_transform = a_sample;
-	}
+	void SetTransformSampler(TransformFn a_sample) { Actors::g_transform = a_sample; }
 
 	const ActorGeometry* ActorRecord::Find(const RE::BSGeometry* a_geometry) const
 	{
@@ -1098,8 +1076,7 @@ namespace SceneRenderer::WriterPublish
 
 	void InstallActors()
 	{
-		using Simulation::Publication::Family;
-		Simulation::Publication::RegisterFamily(Family::Actors, { .take = &Actors::Take, .beforeSeal = &Actors::BeforeSeal, .stats = &Actors::Stats });
+		Simulation::Publication::RegisterFamily(ActorTable::kFamily, { .take = &Actors::Take, .beforeSeal = &Actors::BeforeSeal, .stats = &Actors::Stats });
 		stl::detour_thunk<Actors::ActorBody>(REL::RelocationID(40367, 41381));
 		Simulation::Lane::SetAfterWriter(&Actors::PublishAfterWriter);
 		Simulation::Publication::SetBeforeCapture(&Actors::PublishPhysicsActors);
@@ -1160,15 +1137,9 @@ namespace SceneRenderer::WriterPublish
 		a_visit(t_skins);
 	}
 
-	void SetBodiesSampler(BodiesFn a_sample)
-	{
-		Actors::g_bodies.store(a_sample, std::memory_order_release);
-	}
+	void SetBodiesSampler(BodiesFn a_sample) { Actors::g_bodies.store(a_sample, std::memory_order_release); }
 
-	void SetSurfaceSampler(SurfaceFn a_sample)
-	{
-		Actors::g_surface.store(a_sample, std::memory_order_release);
-	}
+	void SetSurfaceSampler(SurfaceFn a_sample) { Actors::g_surface.store(a_sample, std::memory_order_release); }
 
 	void NoteReader(ActorReader a_reader, ReaderCheck a_check, std::uint64_t a_count)
 	{
@@ -1178,8 +1149,7 @@ namespace SceneRenderer::WriterPublish
 
 	void InstallObjects()
 	{
-		using Simulation::Publication::Family;
-		Simulation::Publication::RegisterFamily(Family::Objects, { .take = &Objects::Take, .stats = &Objects::Stats });
+		Simulation::Publication::RegisterFamily(ObjectTable::kFamily, { .take = &Objects::Take, .stats = &Objects::Stats });
 		logger::info(
 			"[SimPub] objects: publishing at graph animation, the cells' world pass, reference moves and projectiles (SWF moved events), at "
 			"Animated cell object update's end; the float controllers publish their texture transforms (SWF call events)");
