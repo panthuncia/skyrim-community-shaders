@@ -1,4 +1,3 @@
-// ConstantEvaluator.h's layouts, and SetupTechnique's port: SampleTechniqueInputs at the frame's start, and the pure EvaluateTechnique.
 
 #include "SceneRenderer/Shading/ConstantEvaluator.h"
 #include "SceneRenderer/EngineAccess/Capture/MapScene.h"
@@ -21,8 +20,8 @@ namespace SceneRenderer
 {
 	namespace
 	{
-		// Lighting variables larger than 4 floats and the ones nothing reads. World, PreviousWorld, TextureProj and DirectionalAmbient are float3x4.
-		// Bones never needs real storage, and the point light arrays are unused with Light Limit Fix.
+		// Larger than 4 floats, or read by nothing. World, PreviousWorld, TextureProj and DirectionalAmbient are float3x4. Bones needs no real
+		// storage, and Light Limit Fix leaves the point light arrays unused.
 		constexpr std::pair<std::uint32_t, std::uint32_t> kLightingVSSized[] = { { 0, 12 }, { 1, 12 }, { 6, 12 } };
 		constexpr std::uint32_t kLightingVSScratch[] = { 16 };
 		constexpr std::pair<std::uint32_t, std::uint32_t> kLightingPSSized[] = { { 5, 12 }, { 1, 28 }, { 2, 28 } };
@@ -43,7 +42,7 @@ namespace SceneRenderer
 
 	const Api::MaterialPortContribution& Extensions::CoreLightingPort()
 	{
-		// Kind 0, BSLightingShader's space, and the rules Core's Lighting paths take.
+		// Kind 0, BSLightingShader's space.
 		static const Api::MaterialPortContribution lighting{
 			.shaderType = static_cast<std::uint8_t>(RE::BSShader::Type::Lighting),
 			.vs = { .variables = kLightingVSVariables, .sized = kLightingVSSized, .scratch = kLightingVSScratch, .groups = { kVSGroups[0], kVSGroups[1], kVSGroups[2] }, .first = { kVSFirstVariable[0], kVSFirstVariable[1], kVSFirstVariable[2] } },
@@ -61,17 +60,17 @@ namespace SceneRenderer
 	TechniqueInputs SampleTechniqueInputs()
 	{
 		TechniqueInputs in;
-		// The loaded grid's centre and half extents (AE 390958, written by AE 105650), less 15 units in z and w (AE 470029).
-		// SetupTechnique also subtracts posAdjust from the centre. DCLF's vertex shader subtracts its own eye, so this only changes with the grid.
+		// The loaded grid's centre and half extents (AE 390958, written by AE 105650), less 15 units in z and w (AE 470029). The engine also
+		// subtracts posAdjust from the centre; DCLF's vertex shader subtracts its own eye, so this changes only with the grid.
 		static const REL::Relocation<const float*> margin{ REL::Offset(Engine::Address::kHighDetailMargin) };
 		const auto range = MapScene::HighDetailRange();
 		in.highDetailRange = { range[0], range[1], range[2] - *margin.get(), range[3] - *margin.get() };
-		// The shadow mask in t14: its view, its filter, point unless iShadowMaskQuarter is 4, and its inverse size.
+		// The shadow mask in t14. Its filter is point unless iShadowMaskQuarter is 4.
 		if (auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, globals::game::renderer)) {
 			const auto& target = renderer->GetRuntimeData().renderTargets[RE::RENDER_TARGETS::kSHADOW_MASK];
 			in.shadowMask = reinterpret_cast<ID3D11ShaderResourceView*>(target.SRV);
 			if (target.texture) {
-				// The graph's mask is the adopted revision's, at the render size, which the engine's object does not follow.
+				// The graph's mask is at the render size, which the engine's object does not follow.
 				const auto shape = ::RenderGraph::Frame::Vars::Written(::RenderGraph::Frame::Vars::EngineTargetShapes()).colours[RE::RENDER_TARGETS::kSHADOW_MASK];
 				in.shadowMaskSized = shape.width && shape.height;
 				if (in.shadowMaskSized)
@@ -80,13 +79,12 @@ namespace SceneRenderer
 		}
 		static RE::Setting* quarter = CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("iShadowMaskQuarter:Display"));
 		in.shadowMaskFilter = (quarter && quarter->GetInteger() != 4) ? 1u : 0u;
-		// Fog from the current scene graph's fog property.
 		const auto& shaderState = CS_ENGINE_READ(ShaderManagerState, CapturePoint, RE::BSShaderManager::State::GetSingleton());
 		SampleFog(shaderState.shadowSceneNode[shaderState.sceneGraph], in);
 		in.invFrameBufferRange = shaderState.invFrameBufferRange;
 		static const REL::Relocation<const float*> filterX{ RELOCATION_ID(513745, 391710) }, filterY{ RELOCATION_ID(513747, 391713) };
 		in.effectFiltering = { *filterX.get(), *filterY.get() };
-		// ColourOutputClamp from the fLightingOutputColourClamp* settings, copied when the shader is created.
+		// Copied when the shader is created.
 		static RE::Setting* clampSettings[3] = {
 			CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("fLightingOutputColourClampPostLit:General")),
 			CS_ENGINE_READ(Ini, CapturePoint, RE::GetINISetting("fLightingOutputColourClampPostEnv:General")),
@@ -123,7 +121,6 @@ namespace SceneRenderer
 		a_out.ps.Reset();
 		a_out.filterModes.fill(kUnwrittenFilterMode);
 
-		// Sampler filter modes: diffuse and normal always, then per technique.
 		const std::uint32_t technique = (SetupTechniqueDescriptor(a_passDescriptor) >> 24) & 0x3f;
 		a_out.filterModes[0] = a_out.filterModes[1] = kAnisotropic;
 		a_out.filterModes[kTerrainVTSamplerSlot] = kAnisotropic;
@@ -144,7 +141,7 @@ namespace SceneRenderer
 		case 9:   // LODLand
 		case 18:  // LODLandNoise
 			{
-				// Bilinear diffuse and normal, and HighDetailRange with its centre absolute.
+				// HighDetailRange with its centre absolute.
 				constexpr auto kBilinear = static_cast<std::uint32_t>(RE::BSGraphics::TextureFilterMode::kBilinear);
 				a_out.filterModes[0] = a_out.filterModes[1] = kBilinear;
 				// The world map has no loaded land to make room for.
@@ -157,7 +154,7 @@ namespace SceneRenderer
 			break;
 		}
 
-		// Shadowed directional or shadow-casting point lights with DefShadow bind the clamped shadow mask in t14 and its inverse size in VPOSOffset.
+		// Shadowed directional or shadow-casting point lights with DefShadow. The mask's inverse size goes to VPOSOffset.
 		const bool shadowLights = (a_passDescriptor & (1u << 13)) || (a_passDescriptor & 0x1c0u);
 		a_out.shadowMask = shadowLights && (a_passDescriptor & (1u << 14));
 		a_out.shadowMaskTexture = nullptr;
@@ -174,7 +171,6 @@ namespace SceneRenderer
 			}
 		}
 
-		// Fog from the scene graph's fog property, as sampled.
 		if (a_inputs.fog) {
 			const auto& vsLayout = LightingVSLayout();
 			const auto& psLayout = LightingPSLayout();
@@ -201,7 +197,6 @@ namespace SceneRenderer
 			farColor[2] = a_inputs.fogFarColor[2];
 		}
 
-		// ColourOutputClamp from the settings, copied when the shader is created.
 		float* clamp = &a_out.ps.floats[LightingPSLayout().offset[kPSColourOutputClamp]];
 		for (std::uint32_t i = 0; i < 3; ++i)
 			clamp[i] = a_inputs.colourClamp[i];

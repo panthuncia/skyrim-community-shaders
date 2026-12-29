@@ -1,5 +1,3 @@
-// MaterialPort's snapshot capture, the capture queue's producer side, and Evaluate's dispatch to the vanilla port,
-// the material contributors' chain and the material ports.
 
 #include "SceneRenderer/Shading/MaterialPort.h"
 #include "SceneRenderer/Extensions/MaterialPorts.h"
@@ -25,7 +23,7 @@ namespace SceneRenderer::MaterialPort
 {
 	namespace
 	{
-		/** @brief Appends the textures the contributors keep beside a_material to the snapshot's bytes and to its texture fields. */
+		/** @brief Appends the contributors' own textures to the snapshot's bytes and texture fields. */
 		void AppendOwnTextures(const RE::BSShaderMaterial& a_material, MaterialSnapshot& a_out, std::array<std::uint16_t, kMaxTextureFields>& a_fields,
 			std::uint32_t& a_count, TextureOwners& a_owners)
 		{
@@ -55,12 +53,10 @@ namespace SceneRenderer::MaterialPort
 		Snapshot::CopyGroup::Touch("MaterialPort::Capture");
 		a_out.key = &a_material;
 		a_out.vtable = *reinterpret_cast<const void* const*>(&a_material);
-		// A material contributor's class counts as Lighting's, with the contributor's size and texture fields.
 		a_out.materialClass = Extensions::MaterialClassOf(a_out.vtable);
-		// A material port's class, with the port's size and texture fields.
 		a_out.port = a_out.materialClass ? std::uint8_t(0) : Extensions::PortOfVtable(a_out.vtable);
 		const auto& port = Extensions::MaterialPorts()[a_out.port];
-		// A port has no Lighting material feature. A property-snapshot port's object is a property, whose vtable has no GetFeature.
+		// Neither a port's material nor a property-snapshot port's property has GetFeature.
 		a_out.feature = a_out.port ? 0u : static_cast<std::uint32_t>(a_material.GetFeature());
 		a_out.size = a_out.materialClass ? Extensions::MaterialClassBytes(a_out.materialClass, a_material) : a_out.port ? port.materialBytes :
 		                                                                                                                  VanillaClassSize(a_material);
@@ -96,7 +92,7 @@ namespace SceneRenderer::MaterialPort
 	{
 		std::atomic<std::uint32_t> foreignVtables{ 0 };
 
-		/** @brief Whether a_vtable lies in a loaded module's image. A freed material's first word usually does not. */
+		/** @brief A freed material's first word usually lies in no module. */
 		bool VtableInImage(const void* a_vtable)
 		{
 			// The executable's vtables are in its .rdata, checked without a system call.
@@ -112,8 +108,8 @@ namespace SceneRenderer::MaterialPort
 		}
 
 		/**
-		 * @brief Whether a_material's vtable lies outside every module, which means it was freed. Checked before its count is touched, so
-		 * no count is ever written into freed memory. Each thread remembers its last good vtable, which skips the system call.
+		 * @brief Checked before a material's count is touched, so none is written into freed memory. Each thread remembers its last good vtable,
+		 * which skips the system call.
 		 */
 		bool Freed(const RE::BSShaderMaterial* a_material)
 		{
@@ -127,7 +123,7 @@ namespace SceneRenderer::MaterialPort
 			return false;
 		}
 
-		/** @brief Logs the first few freed materials. Outside the material database's lock. */
+		/** @brief The first few. Outside the material database's lock. */
 		void NoteFreed(const RE::BSShaderMaterial* a_material, const void* a_vtable)
 		{
 			if (foreignVtables.fetch_add(1, std::memory_order_relaxed) < 8)
@@ -137,7 +133,7 @@ namespace SceneRenderer::MaterialPort
 					static_cast<const void*>(a_material), a_vtable, ::GetCurrentThreadId());
 		}
 
-		/** @brief Takes one count at +0x8 unless it is zero, as for a material still being built. Call only on a material not Freed. */
+		/** @brief Unless it is zero, as for a material still being built. Call only on a material not Freed. */
 		bool TakeCount(RE::BSShaderMaterial* a_material)
 		{
 			auto* count = reinterpret_cast<volatile LONG*>(reinterpret_cast<std::byte*>(a_material) + 0x8);
@@ -161,15 +157,15 @@ namespace SceneRenderer::MaterialPort
 
 	std::unique_ptr<HeldSnapshot> HoldSnapshot(RE::BSShaderMaterial* a_referenced, std::uint64_t a_sequence)
 	{
-		// The reference was taken only after the vtable check (TakeMaterial, PushCapture), so the material is alive here.
+		// The reference was taken only after the vtable check (TakeMaterial, PushCapture).
 		auto held = std::make_unique<HeldSnapshot>();
 		held->reference = a_referenced;
 		held->sequence = a_sequence;
 		WriterPublish::NoteTexcoords(a_referenced);
-		Capture(*a_referenced, held->snapshot, &held->owners);  // uncovered, so the scene work leaves it undrawn, by its reason
+		Capture(*a_referenced, held->snapshot, &held->owners);  // uncovered, the scene work leaves it undrawn, by its reason
 		for (std::uint32_t i = 0; i < held->snapshot.textureCount; ++i) {
 			auto& field = held->snapshot.textures[i];
-			// A texture with no renderer texture yet: its load gives the held capture its view (MaterialWrites::textureLoads).
+			// Its load gives the held capture its view (MaterialWrites::textureLoads).
 			if (const auto* texture = held->snapshot.At<const void*>(field.offset); texture && !field.view) {
 				MaterialWrites::WatchTextureLoad(texture);
 				field.view = ViewOf(texture);
@@ -184,7 +180,7 @@ namespace SceneRenderer::MaterialPort
 		if (!a_material)
 			return;
 		LoadedCapture::NoteWrite(a_material);
-		// Take a count only on an owned material. One still being built has count 0 and is captured later by its attach or a request.
+		// One still being built has count 0 and is captured later by its attach or a request.
 		auto* material = const_cast<RE::BSShaderMaterial*>(a_material);
 		if (Freed(material)) {
 			NoteFreed(material, *reinterpret_cast<const void* const*>(material));
@@ -213,17 +209,16 @@ namespace SceneRenderer::MaterialPort
 
 	namespace
 	{
-		/** @brief TakeMaterial's read of a_property.material under the database's lock. */
+		/** @brief Under the material database's lock, which every thread that makes or frees a material takes. */
 		TakenMaterial TakeOwnMaterial(const RE::BSShaderProperty& a_property, const RE::BSShaderMaterial* a_expected)
 		{
 			static auto* lock = reinterpret_cast<RE::BSSpinLock*>(REL::Offset(Engine::Address::kMaterialDatabaseLock).address());  // lifetime-ok: the engine's global lock
 			TakenMaterial taken;
 			const void* vtable = nullptr;
-			// Every thread that makes or frees a material takes this lock.
 			Util::WhileHeld([] { return RE::BSSpinLockGuard(*lock); }, [&](const RE::BSSpinLockGuard&) {
 				taken.material = a_property.material;
 				if (taken.material && (!a_expected || taken.material == a_expected)) {
-					// A freed material is detected before its count is touched, never by writing to it.
+					// Before its count is touched, never by writing to it.
 					taken.freed = Freed(taken.material);
 					if (taken.freed)
 						vtable = *reinterpret_cast<const void* const*>(taken.material);
@@ -279,9 +274,8 @@ namespace SceneRenderer::MaterialPort
 		if (!a_referenced)
 			return;
 		WriterPublish::ReleaseTexcoords(a_referenced);
-		// A property-snapshot port's key is a property (MaterialPortRules::propertySnapshot): an NiRefObject, not a database material.
-		// Its last release runs the engine's destructor, so the count goes to the engine lane, which lets go of it on the main thread.
-		// The NiPointer takes its own count first, so dropping the held one here never reaches zero.
+		// A property-snapshot port's key is an NiRefObject, not a database material. Its last release runs the engine's destructor, so the count goes
+		// to the engine lane. The NiPointer takes its own count first, so dropping the held one here never reaches zero.
 		if (Extensions::PortSnapshotsProperty(Extensions::PortOfVtable(*reinterpret_cast<const void* const*>(a_referenced)))) {
 			RE::NiPointer<RE::NiRefObject> property(reinterpret_cast<RE::NiRefObject*>(a_referenced));  // lifetime-ok: the count taken on it holds it
 			property->DecRefCount();
@@ -302,7 +296,7 @@ namespace SceneRenderer::MaterialPort
 
 	SnapshotChange SnapshotChangeOf(const MaterialSnapshot& a_held, const MaterialSnapshot& a_new)
 	{
-		// The reference count at +0x8, then the fields, with the frame-owned bytes compared apart from the rest.
+		// The frame-owned bytes are compared apart from the rest.
 		constexpr std::size_t kCount = 0x8, kFields = 0xc;
 		if (a_held.key != a_new.key || a_held.vtable != a_new.vtable || a_held.feature != a_new.feature || a_held.materialClass != a_new.materialClass ||
 			a_held.port != a_new.port || a_held.size != a_new.size || a_held.textureCount != a_new.textureCount)
@@ -338,7 +332,7 @@ namespace SceneRenderer::MaterialPort
 			put(bits(c));
 		for (const float c : v.characterLight)
 			put(v.fullBright ? bits(c) : 0u);
-		// Which contributors run, then their own words. Advanced Skin's keys are its table's identity, shared between frames while unchanged.
+		// Advanced Skin's words are its table's identity, shared between frames while unchanged.
 		put(a_contributors.ActiveBits());
 		for (const std::uint32_t word : a_contributors.words)
 			put(word);
@@ -347,7 +341,7 @@ namespace SceneRenderer::MaterialPort
 
 	namespace
 	{
-		/** @brief Game thread, in the game half. References on the frame's views. Reuses the last hold while they are the same. */
+		/** @brief Game thread, in the game half. Reuses the last hold while the views are the same. */
 		std::shared_ptr<const FrameViewHold> HoldFrameViews(const MaterialFrame& a_frame)
 		{
 			static std::shared_ptr<const FrameViewHold> last;
@@ -383,11 +377,11 @@ namespace SceneRenderer::MaterialPort
 
 	bool Evaluate(const MaterialSnapshot& a_snapshot, std::uint32_t a_passDescriptor, const MaterialFrame& a_frame, MaterialRecord& a_out)
 	{
-		// A material port's material belongs to its shader, which no Community Shaders hook touches.
+		// Its material belongs to its shader, which no Community Shaders hook touches.
 		if (a_snapshot.port)
 			return Extensions::EvaluatePort(a_snapshot.port, a_snapshot, a_passDescriptor, a_frame, a_out);
-		// The hooks' chain: After contributors around the Replace around vanilla. A Replace hands back passes it does not draw.
-		// An After contributor whose input is not ready makes the material uncovered for now.
+		// After contributors around the Replace around vanilla. A Replace hands back passes it does not draw. An After contributor whose input is not
+		// ready makes the material uncovered for now.
 		const Extensions::MaterialContributorInputs inputs{ a_snapshot, a_snapshot.materialClass, a_passDescriptor, a_frame.vanilla, a_frame.contributors };
 		const auto outcome = Extensions::EvaluateReplace(inputs, a_out);
 		const bool covered = outcome == Api::MaterialOutcome::Made ||

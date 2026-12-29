@@ -1,4 +1,3 @@
-// FrameGlobals.h's capture at the frame's start, the first-person subtree's cull bits, and the scoped reads.
 
 #include "SceneRenderer/Shading/FrameGlobals.h"
 #include "SceneRenderer/EngineAccess/Walkers.h"
@@ -41,13 +40,12 @@ namespace SceneRenderer
 	{
 		using Engine::Global;
 
-		// Address Library ids. The readers' notes name each.
 		constexpr std::size_t kAccumulatorDeferredShadow = 0x178;
 		constexpr Engine::Offset kLodRadiusBase{ { 390882 }, { 513158 } };
 		constexpr Engine::Offset kLodExponentScale{ { 390887 }, { 513163 } };
 		constexpr Engine::Offset kLodPowBase{ { 390883 }, { 513159 } };
 
-		// A setting's value. The setting is looked up once, since GetINISetting walks the collection by name, and read every frame.
+		// Looked up once, since GetINISetting walks the collection by name, and read every frame.
 		struct CachedSetting
 		{
 			const char* name;
@@ -65,7 +63,7 @@ namespace SceneRenderer
 		CachedSetting iniSpecularEnd{ "fSpecularLODFadeEnd:LightingShader", 0.10f };
 		CachedSetting iniEnvmapStart{ "fEnvmapLODFadeStart:LightingShader", 0.09f };
 		CachedSetting iniEnvmapEnd{ "fEnvmapLODFadeEnd:LightingShader", 0.10f };
-		// GetRenderPasses' refraction LOD fade settings, AE 391090 and AE 391093.
+		// AE 391090 and AE 391093.
 		CachedSetting iniRefractionStart{ "fRefractionLODFadeStart:LightingShader", 0.025f };
 		CachedSetting iniRefractionEnd{ "fRefractionLODFadeEnd:LightingShader", 0.03f };
 		CachedSetting iniDecalStart{ "fDecalLODFadeStart:LightingShader", 0.05f };
@@ -73,13 +71,12 @@ namespace SceneRenderer
 
 		bool Hidden(const RE::NiAVObject* a_object) { return Engine::IsHidden(a_object); }
 
-		// The capture's listed hidden bits. The nodes are almost always last frame's in the same order, so the last sort order is tried first.
+		// The nodes are almost always last frame's in the same order, so the last sort order is tried first.
 		using HiddenList = std::vector<std::pair<const RE::NiAVObject*, bool>>;
-		std::vector<const RE::NiAVObject*> sortedNodes;  // the last sort's input, in collection order
-		std::vector<std::uint32_t> sortOrder;            // positions in it, sorted
+		std::vector<const RE::NiAVObject*> sortedNodes;  // the last sort's input
+		std::vector<std::uint32_t> sortOrder;  // positions in it, sorted
 		HiddenList sortScratch;
 
-		/** @brief Sorts a_list as std::sort would, reusing the last order when it lists the same nodes in the same order. */
 		void SortCullHidden(HiddenList& a_list)
 		{
 			const std::size_t n = a_list.size();
@@ -90,7 +87,7 @@ namespace SceneRenderer
 			if (same) {
 				for (std::size_t i = 0; i < n; ++i)
 					sortScratch[i] = a_list[sortOrder[i]];
-				// A node listed twice is ordered by its bits, so check them and sort afresh if they changed.
+				// A node listed twice is ordered by its bits.
 				if (std::is_sorted(sortScratch.begin(), sortScratch.end())) {
 					a_list.swap(sortScratch);
 					return;
@@ -111,29 +108,28 @@ namespace SceneRenderer
 		using SubtreeNode = RootSubtreeNode;
 
 		/**
-		 * @brief The first-person subtree's bits, kept up to date by its events and applied at the frame's start and the first-person culls.
-		 * The live tree is walked only when membership changed. A detached key leaves at once, so a freed and reused address is a new node.
-		 * Game thread only: both points run there in every mode (the game half takes the culls' point), so nothing locks it.
+		 * @brief The first-person subtree's bits, kept up to date by its events. The live tree is walked only when membership changed. A detached key
+		 * leaves at once, so a freed and reused address is a new node. Game thread only, so nothing locks it.
 		 */
 		struct Subtree
 		{
-			const RE::NiAVObject* root = nullptr;  // compared, and dereferenced only on the game thread inside the frame
-			std::vector<SubtreeNode> nodes;        // an entry's index is stable until the next walk
+			const RE::NiAVObject* root = nullptr;  // dereferenced only on the game thread inside the frame
+			std::vector<SubtreeNode> nodes;  // an entry's index is stable until the next walk
 			ankerl::unordered_dense::map<const RE::NiAVObject*, std::uint32_t> index;
 			std::shared_ptr<const std::vector<const RE::NiAVObject*>> geometry;  // sorted, a new list for each walk
-			std::vector<std::uint32_t> saved;                                    // entries whose culled bit was saved since the last culls
-			bool edited = false;                                                 // an attach or detached key since the last walk
-			bool culled = false;                                                 // the culls were seen for this root
-			std::uint64_t changes = 0;                                           // bits or membership changed
+			std::vector<std::uint32_t> saved;  // entries whose culled bit was saved since the last culls
+			bool edited = false;  // an attach or detached key since the last walk
+			bool culled = false;  // the culls were seen for this root
+			std::uint64_t changes = 0;  // of bits or membership
 			std::uint64_t walks = 0;
-			std::uint64_t capturedChanges = ~0ull;                             // changes as capturedBits was taken
-			std::vector<std::pair<const RE::NiAVObject*, bool>> capturedBits;  // the bits the last capture listed, in node order
+			std::uint64_t capturedChanges = ~0ull;  // changes as capturedBits was taken
+			std::vector<std::pair<const RE::NiAVObject*, bool>> capturedBits;  // as the last capture listed them, in node order
 		} subtree;
 		std::uint64_t rootBitsSerial = 0;  // FrameGlobals::viewRootBits, with subtree
 
 		bool CulledBit(const SubtreeNode& a_node) { return subtree.culled && a_node.saved ? a_node.culled : a_node.hidden; }
 
-		/** @brief Every node and geometry under a_root as it is now. Game thread, inside the frame. */
+		/** @brief Game thread, inside the frame. */
 		void LiveSubtree(const RE::NiAVObject* a_root, std::vector<SubtreeNode>& a_out)
 		{
 			a_out.clear();
@@ -146,12 +142,12 @@ namespace SceneRenderer
 			std::ranges::sort(a_out, {}, &SubtreeNode::key);
 		}
 
-		/** @brief Walks the membership again. Indexed keys keep their bits and new ones take the live bit. */
+		/** @brief Indexed keys keep their bits and new ones take the live bit. */
 		void WalkSubtree()
 		{
 			std::vector<SubtreeNode> next;
 			LiveSubtree(subtree.root, next);
-			std::vector<std::uint32_t> added;  // new keys. Their stores raise no event until the members are published.
+			std::vector<std::uint32_t> added;  // their stores raise no event until the members are published
 			for (std::uint32_t i = 0; i < next.size(); ++i) {
 				auto& node = next[i];
 				if (const auto it = subtree.index.find(node.key); it != subtree.index.end()) {
@@ -178,7 +174,7 @@ namespace SceneRenderer
 			subtree.edited = false;
 			++subtree.changes;
 			++subtree.walks;
-			// The members the hidden stores look up, since the hooks' threads do not read their objects' parents.
+			// For the hidden stores, since the hooks' threads do not read their objects' parents.
 			std::vector<const void*> members;
 			members.reserve(subtree.nodes.size());
 			for (const auto& node : subtree.nodes)
@@ -189,10 +185,7 @@ namespace SceneRenderer
 				subtree.nodes[i].hidden = Hidden(subtree.nodes[i].key);
 		}
 
-		/**
-		 * @brief Game thread, at an engine moment. Brings the subtree under a_root up to now, walking again if membership changed.
-		 * A new root, or none, starts over. Returns false, and touches nothing, on any other thread.
-		 */
+		/** @brief Game thread: brings the subtree under a_root up to now. A new root, or none, starts over. False on any other thread. */
 		bool SyncSubtree(const RE::NiAVObject* a_root)
 		{
 			if (!::FrameAnchors::IsMainThread()) {
@@ -203,7 +196,7 @@ namespace SceneRenderer
 			}
 			auto& events = SceneTracker::SubtreeEvents();
 			if (a_root != subtree.root) {
-				// Drop the old root's events, then watch the new root before walking it. A store after the watch raises an event, one before is in the walk.
+				// Watch the new root before walking it: a store after the watch raises an event, one before is in the walk.
 				events.Drain([](SceneTracker::SubtreeEvent&&) {});
 				SceneTracker::WatchSubtree(a_root);
 				SceneTracker::WatchSubtreeMembers({});
@@ -223,7 +216,7 @@ namespace SceneRenderer
 				}
 				const auto it = subtree.index.find(a_event.node);
 				if (it == subtree.index.end())
-					return;  // not walked yet, so the next walk reads its bit
+					return;  // the next walk reads its bit
 				auto& node = subtree.nodes[it->second];
 				if (a_event.kind == Kind::Removed) {
 					node.key = nullptr;
@@ -247,16 +240,15 @@ namespace SceneRenderer
 			return true;
 		}
 
-		/** @brief The subtree at an engine moment, for the root view's diagnostics. */
+		/** @brief For the root view's diagnostics. */
 		void NoteSubtreeSynced(const char* a_moment, bool a_frameStart)
 		{
 			DCLF::Diagnostics::Notify(DCLF::Diagnostics::RootSubtreeSynced{ a_moment, a_frameStart, subtree.root, subtree.nodes, subtree.culled, subtree.walks, subtree.changes });
 		}
 
-		// The render half's latest capture.
 		std::shared_ptr<const FrameGlobals> latest = std::make_shared<FrameGlobals>();
 		thread_local const FrameGlobals* scoped = nullptr;
-		// The driver's game half's capture (BeginGameHalf), on the game thread.
+		// On the game thread (BeginGameHalf).
 		thread_local std::shared_ptr<const FrameGlobals> gameHalf;
 		// The newest of them, kept after its game half (OfUpdate). The game thread's.
 		std::shared_ptr<const FrameGlobals> ofUpdate;
@@ -266,8 +258,7 @@ namespace SceneRenderer
 
 	void FrameGlobals::NoteFirstPersonCulled(const RE::NiAVObject* a_root)
 	{
-		// At the first-person cull's point. Apply events since the frame's start. The bits now are the culls'.
-		// From here a bit is saved only for nodes an event changes before the next culls.
+		// The bits now are the culls'. From here a bit is saved only for nodes an event changes before the next culls.
 		if (!SyncSubtree(a_root))
 			return;
 		if (!subtree.saved.empty() || subtree.culled != (a_root != nullptr))
@@ -333,7 +324,6 @@ namespace SceneRenderer
 		CaptureExtrasInputs(g->landBlend, g->projectedGlobals);
 		g->pipeline = std::make_shared<const GeometryPort::PipelineFrame>(GeometryPort::SamplePipelineFrame());
 		Extensions::CaptureFrameGlobals(g->features);
-		// Roots whose hidden bit the frame changes around the scene's views, as the views see it, at the frame's start.
 		if (!g->loading) {
 			// Numbered before the reads with a locked add, so a store whose event is numbered earlier is in them.
 			g->cullHiddenSequence = SceneCapture::NextSequence();
@@ -348,7 +338,7 @@ namespace SceneRenderer
 				if (graph->portalSharedNode)
 					g->cullHidden.emplace_back(graph->portalSharedNode.get(), Hidden(graph->portalSharedNode.get()));
 			}
-			// The features' nodes whose bit the engine changes around the views, such as Reflection's player 3D and FirstPerson's skeleton.
+			// Such as Reflection's player 3D and FirstPerson's skeleton.
 			Extensions::CollectCullHidden(g->cullHidden);
 			// The first CategoryRoot view's root while its toggle is on. The subtree machinery holds a single root.
 			const RE::NiAVObject* subtreeRoot = nullptr;
@@ -362,9 +352,8 @@ namespace SceneRenderer
 				subtreeRoot = root.root;
 			}
 			SortCullHidden(g->cullHidden);
-			// Every node under the first-person root, with the bit at last frame's first-person cull point (CullPoint), or as it is now.
-			// The frame start's bits are not the culls': the arms are hidden at the frame's start while the engine draws them.
-			// So the first-person members' chains read their bits from here.
+			// The first-person members' chains read their bits from here, as of last frame's first-person cull point: the arms are hidden at the frame's
+			// start while the engine draws them.
 			if (SyncSubtree(subtreeRoot) && subtreeRoot) {
 				const auto listed = static_cast<std::ptrdiff_t>(g->cullHidden.size());
 				g->cullHidden.reserve(g->cullHidden.size() + subtree.nodes.size());
@@ -380,14 +369,13 @@ namespace SceneRenderer
 				}
 				std::inplace_merge(g->cullHidden.begin(), g->cullHidden.begin() + listed, g->cullHidden.end());
 				g->firstPersonGeometry = subtree.geometry;
-				// The root view's diagnostics, with the membership just synced.
 				NoteSubtreeSynced("at the frame's start", true);
 			}
 		}
 		g->viewRootBits = rootBitsSerial;
 		g->mapSequence = SceneCapture::NextSequence();
 		g->mapHidesWorld = MapScene::HidesWorld();
-		// The snapshot's bit, taken before the water update hides the player's current root for its faces.
+		// Taken before the water update hides the player's current root for its faces.
 		if (auto* player = CS_ENGINE_READ(Player, CapturePoint, RE::PlayerCharacter::GetSingleton())) {
 			g->thirdPersonRoot = player->Get3D1(false);
 			g->thirdPersonOwner = g->thirdPersonRoot ? g->thirdPersonRoot->GetUserData() : nullptr;
@@ -430,8 +418,8 @@ namespace SceneRenderer
 			return *scoped;
 		if (gameHalf)
 			return *gameHalf;
-		// The thread that owns rendering reads the latest adopted capture: the one that adopted it, or a loading screen's serving thread
-		// (its menu scene) or the main menu's frames, which take ownership inside Renderer::Lock after it.
+		// The thread that adopted it, or a loading screen's serving thread (its menu scene) or the main menu's frames, which take ownership inside
+		// Renderer::Lock after it.
 		if (!::FrameAnchors::IsRenderOwner())
 			::RenderGraph::Fatal("the scene's frame globals", "a thread that has no frame's capture bound read them.");
 		return *latest;

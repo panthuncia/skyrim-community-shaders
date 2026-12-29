@@ -1,4 +1,3 @@
-// MaterialSources.h's rules: frame-sourced float positions, signatures and the copy and apply helpers.
 
 #include "SceneRenderer/Shading/MaterialSources.h"
 #include "SceneRenderer/EngineAccess/EngineAccess.h"
@@ -24,12 +23,12 @@ namespace SceneRenderer::MaterialSources
 {
 	namespace
 	{
-		// Pass descriptor flags that decide which frame-sourced groups SetupMaterial writes, plus the material contributors' own.
+		// Pass descriptor flags that decide which frame-sourced groups SetupMaterial writes.
 		constexpr std::uint32_t kSnow = 1u << 21;
 		constexpr std::uint32_t kCharacterLight = 1u << 22;
 
-		// PS PerMaterial variables whose values come from the shader object or engine globals, with the components that do.
-		// IBLParams is left out: no Lighting stage reads it, and its colour drifts almost every frame, which would re-version every record.
+		// PS PerMaterial variables whose values come from the shader object or engine globals. Without IBLParams: no Lighting stage reads it, and its
+		// colour drifts almost every frame, which would re-version every record.
 		struct FrameVariable
 		{
 			std::uint32_t variable;
@@ -63,7 +62,7 @@ namespace SceneRenderer::MaterialSources
 			return out;
 		}
 
-		// A port record's TexcoordOffset, its rules' frame VS variable.
+		// TexcoordOffset, the rules' frame VS variable.
 		const std::vector<std::uint32_t>& PortVSPositions(std::uint8_t a_kind)
 		{
 			return Extensions::MaterialSpaceOf(a_kind).frameVSFloats;
@@ -96,8 +95,7 @@ namespace SceneRenderer::MaterialSources
 	void CopyFrameComponents(const MaterialRecord& a_from, MaterialRecord& a_to, std::uint32_t a_passDescriptor)
 	{
 		if (a_to.kind != kMaterialKindLighting || a_from.kind != kMaterialKindLighting) {
-			// A port record's frame parts are TexcoordOffset and, while a feature patches them, its declared frame variables.
-			// Its pass descriptor bits are not Lighting's.
+			// TexcoordOffset and, while a feature patches them, its declared frame variables. The pass descriptor bits are not Lighting's.
 			if (a_to.kind == a_from.kind) {
 				const auto copy = [](const std::vector<std::uint32_t>& a_positions, const ConstantBlock& a_source, ConstantBlock& a_target) {
 					for (const auto position : a_positions)
@@ -119,8 +117,7 @@ namespace SceneRenderer::MaterialSources
 		for (const auto position : FrameVSFloats())
 			if (a_to.vs.Written(position) && a_from.vs.Written(position))
 				a_to.vs.floats[position] = a_from.vs.floats[position];
-		// Whether t11 is written at all is the frame's too. SetupMaterial binds it only while the character light has a render target,
-		// whose index at AE 391303 is -1 while a cell loads.
+		// SetupMaterial binds t11 only while the character light has a render target, whose index at AE 391303 is -1 while a cell loads.
 		if (a_passDescriptor & kCharacterLight) {
 			a_to.textures[kCharacterLightSlot] = a_from.textures[kCharacterLightSlot];
 			a_to.addressModes[kCharacterLightSlot] = a_from.addressModes[kCharacterLightSlot];
@@ -131,7 +128,6 @@ namespace SceneRenderer::MaterialSources
 
 	bool ApplyFrameComponents(const MaterialRecord& a_live, MaterialRecord& a_record, std::uint32_t a_passDescriptor, bool* a_floatsChanged)
 	{
-		// A port record without signature components has nothing to apply.
 		if (!Extensions::PortRules(a_live.kind).signatureComponents || !Extensions::PortRules(a_record.kind).signatureComponents)
 			return false;
 		for (const auto position : FramePSFloats())
@@ -142,7 +138,7 @@ namespace SceneRenderer::MaterialSources
 			}
 		if (!(a_passDescriptor & kCharacterLight) || !((a_live.textureWritten >> kCharacterLightSlot) & 1))
 			return false;
-		// The view is the frame's, and the record holds none, so the render target alternating every frame changes no record.
+		// The record holds no view, so the render target alternating every frame changes no record.
 		const bool changed = a_record.textures[kCharacterLightSlot] != nullptr || a_record.addressModes[kCharacterLightSlot] != a_live.addressModes[kCharacterLightSlot] ||
 		                     a_record.filterModes[kCharacterLightSlot] != a_live.filterModes[kCharacterLightSlot] ||
 		                     !((a_record.textureWritten >> kCharacterLightSlot) & 1);
