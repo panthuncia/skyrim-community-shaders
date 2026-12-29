@@ -30,21 +30,6 @@
 
 namespace RenderGraph::Engine::Buffers
 {
-	namespace detail
-	{
-		namespace
-		{
-			/** @brief Raw views load whole words. */
-			std::uint64_t WholeWords(std::uint64_t a_bytes) { return Util::AlignUp<std::uint64_t>(a_bytes, 4); }
-		}
-
-		winrt::com_ptr<ID3D11Buffer> GeometryView(const D3D11_BUFFER_DESC& a_desc, std::shared_ptr<org::RangeItem> a_item)
-		{
-			const std::string name = a_item->Current()->Resource()->GetName();
-			return Native::WrapGeometry(std::move(a_item), a_desc, name.c_str());
-		}
-	}
-
 	namespace
 	{
 		// The creator this thread runs, whose CreateBuffer calls are the engine's VB/IB.
@@ -144,12 +129,14 @@ namespace RenderGraph::Engine::Buffers
 			return item;
 		}
 
+		/** @brief A native handle that holds the pool's object. Null while the graph has no geometry pool. */
 		winrt::com_ptr<ID3D11Buffer> MakeStatic(detail::Creator a_creator, const D3D11_BUFFER_DESC& a_desc, const void* a_contents, std::uintptr_t a_maker)
 		{
 			auto item = MakeItem(a_creator, a_desc, a_contents, a_maker);
 			if (!item)
 				return nullptr;
-			return detail::GeometryView(a_desc, std::move(item));
+			const std::string name = item->Current()->Resource()->GetName();
+			return Native::WrapGeometry(std::move(item), a_desc, name.c_str());
 		}
 
 		/**
@@ -264,8 +251,8 @@ namespace RenderGraph::Engine::Buffers
 			return std::nullopt;
 		auto range = item->Current();
 		Direct direct;
-		// The range's can be more.
-		direct.size = detail::WholeWords(item->Bytes());
+		// Raw views load whole words. The range's size can be more.
+		direct.size = Util::AlignUp<std::uint64_t>(item->Bytes(), 4);
 		direct.address = range->Address();
 		direct.ref = ToBufferRef(range->Ref());
 		direct.contents = item->Contents();
