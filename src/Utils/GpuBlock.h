@@ -18,30 +18,13 @@ namespace CS
 		SRGBToWorking,  // a colour: the block's colour hook converts its RGB from sRGB to the working space
 	};
 
-	/** @brief One entry of a GpuBlock map: the settings member a_Source goes to the GPU member a_Target. */
-	template <auto a_Source, auto a_Target, GpuConvert a_Convert = GpuConvert::Copy>
-	struct GpuField
-	{};
-
-	/** @brief A colour entry: copied, then converted from sRGB to the working space by the block's colour hook. */
-	template <auto a_Source, auto a_Target>
-	using GpuColour = GpuField<a_Source, a_Target, GpuConvert::SRGBToWorking>;
-
 	namespace Detail
 	{
-		template <class T>
-		struct IsSetting : std::false_type
-		{};
-
-		template <class T>
-		struct IsSetting<Setting<T>> : std::true_type
-		{};
-
 		/** @brief A setting's adopted value, or a plain field's value. */
 		template <class T>
 		decltype(auto) GpuSource(const T& a_value)
 		{
-			if constexpr (IsSetting<T>::value)
+			if constexpr (requires { a_value.Adopted(); })
 				return a_value.Adopted();
 			else
 				return (a_value);
@@ -52,13 +35,19 @@ namespace CS
 		{
 			return sizeof(Member);
 		}
-
-		template <class Field>
-		inline constexpr std::size_t kTargetBytes = 0;
-
-		template <auto a_Source, auto a_Target, GpuConvert a_Convert>
-		inline constexpr std::size_t kTargetBytes<GpuField<a_Source, a_Target, a_Convert>> = MemberBytes(a_Target);
 	}
+
+	/** @brief One entry of a GpuBlock map: the settings member a_Source goes to the GPU member a_Target. */
+	template <auto a_Source, auto a_Target, GpuConvert a_Convert = GpuConvert::Copy>
+	struct GpuField
+	{
+		static constexpr std::size_t kTargetBytes = Detail::MemberBytes(a_Target);
+		static constexpr bool kColour = a_Convert == GpuConvert::SRGBToWorking;
+	};
+
+	/** @brief A colour entry: copied, then converted from sRGB to the working space by the block's colour hook. */
+	template <auto a_Source, auto a_Target>
+	using GpuColour = GpuField<a_Source, a_Target, GpuConvert::SRGBToWorking>;
 
 	/**
 	 * @brief The GPU block Gpu, built from a feature's settings by the map Fields (GpuField entries). Members not in the map keep their
@@ -68,7 +57,7 @@ namespace CS
 	struct GpuBlock
 	{
 		/** @brief The size of the mapped GPU fields together. Compared with sizeof(Gpu) less its padding, it shows a field without an entry. */
-		static constexpr std::size_t kMappedBytes = (Detail::kTargetBytes<Fields> + ...);
+		static constexpr std::size_t kMappedBytes = (Fields::kTargetBytes + ...);
 
 		template <class Settings, class ColourHook>
 		static Gpu Fill(const Settings& a_settings, ColourHook&& a_colour)
@@ -82,17 +71,11 @@ namespace CS
 		template <class Settings>
 		static Gpu Fill(const Settings& a_settings)
 		{
-			static_assert(!(IsColour(Fields{}) || ...), "a map with colour entries needs a colour hook");
+			static_assert(!(Fields::kColour || ...), "a map with colour entries needs a colour hook");
 			return Fill(a_settings, [](float*) {});
 		}
 
 	private:
-		template <auto a_Source, auto a_Target, GpuConvert a_Convert>
-		static constexpr bool IsColour(GpuField<a_Source, a_Target, a_Convert>)
-		{
-			return a_Convert == GpuConvert::SRGBToWorking;
-		}
-
 		template <auto a_Source, auto a_Target, GpuConvert a_Convert, class Settings, class ColourHook>
 		static void Apply(GpuField<a_Source, a_Target, a_Convert>, const Settings& a_settings, Gpu& a_block, ColourHook& a_colour)
 		{
