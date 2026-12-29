@@ -46,6 +46,24 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 			PFN_dxvkGetInteropResourceInfo resourceInfo = nullptr;
 			PFN_dxvkEnqueueQueueCallback enqueueQueueCallback = nullptr;
 
+			/** @brief A texture DXVK made, with a_info DXVK's description of its image. Null on failure (logged). */
+			std::shared_ptr<RingTexture> MakeTexture(const char* a_name, const D3D11_TEXTURE2D_DESC& a_desc, DxvkOrgInteropResourceInfo& a_info)
+			{
+				auto made = std::make_shared<RingTexture>();
+				if (const HRESULT result = device->CreateTexture2D(&a_desc, nullptr, made->texture.put()); FAILED(result)) {
+					logger::warn("[ORG] foreign draws: DXVK could not make {} ({}x{}, format {}, {:#x})", a_name, a_desc.Width, a_desc.Height,
+						static_cast<int>(a_desc.Format), static_cast<std::uint32_t>(result));
+					return nullptr;
+				}
+				Util::SetResourceName(made->texture.get(), a_name);
+				a_info.version = DXVK_ORG_INTEROP_VERSION;
+				if (const HRESULT result = resourceInfo(device.get(), made->texture.get(), &a_info); FAILED(result) || !a_info.image.image) {
+					logger::warn("[ORG] foreign draws: DXVK did not describe {} ({:#x})", a_name, static_cast<std::uint32_t>(result));
+					return nullptr;
+				}
+				return made;
+			}
+
 			std::shared_ptr<RingTexture> MakeRingTexture(const char* a_name, UINT a_width, UINT a_height) override
 			{
 				D3D11_TEXTURE2D_DESC desc{};
@@ -57,18 +75,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 				desc.SampleDesc.Count = 1;
 				desc.Usage = D3D11_USAGE_DEFAULT;
 				desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-				auto ring = std::make_shared<RingTexture>();
-				if (FAILED(device->CreateTexture2D(&desc, nullptr, ring->texture.put()))) {
-					logger::warn("[ORG] foreign draws: DXVK could not make {} ({}x{})", a_name, a_width, a_height);
-					return nullptr;
-				}
-				Util::SetResourceName(ring->texture.get(), a_name);
 				DxvkOrgInteropResourceInfo info{};
-				info.version = DXVK_ORG_INTEROP_VERSION;
-				if (const HRESULT result = resourceInfo(device.get(), ring->texture.get(), &info); FAILED(result) || !info.image.image) {
-					logger::warn("[ORG] foreign draws: DXVK did not describe {} ({:#x})", a_name, static_cast<std::uint32_t>(result));
+				const auto ring = MakeTexture(a_name, desc, info);
+				if (!ring)
 					return nullptr;
-				}
 				ring->image = ::RenderGraph::ImportRawImage(Native::Device()->Get(), ToNative(info.image), a_name);
 				if (!ring->image) {
 					logger::warn("[ORG] foreign draws: {} could not be imported (layout {})", a_name, static_cast<int>(info.image.layout));
@@ -96,19 +106,10 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 																  a_desc.BindFlags & D3D11_BIND_RENDER_TARGET ? D3D11_BIND_RENDER_TARGET :
 																												0u);
 				desc.MiscFlags = a_desc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE;
-				auto mirror = std::make_shared<RingTexture>();
-				if (const HRESULT result = device->CreateTexture2D(&desc, nullptr, mirror->texture.put()); FAILED(result)) {
-					logger::warn("[ORG] foreign draws: DXVK could not make {} ({}x{}, format {}, {:#x})", a_name, desc.Width, desc.Height,
-						static_cast<int>(desc.Format), static_cast<std::uint32_t>(result));
-					return nullptr;
-				}
-				Util::SetResourceName(mirror->texture.get(), a_name);
 				DxvkOrgInteropResourceInfo info{};
-				info.version = DXVK_ORG_INTEROP_VERSION;
-				if (const HRESULT result = resourceInfo(device.get(), mirror->texture.get(), &info); FAILED(result) || !info.image.image) {
-					logger::warn("[ORG] foreign draws: DXVK did not describe {} ({:#x})", a_name, static_cast<std::uint32_t>(result));
+				const auto mirror = MakeTexture(a_name, desc, info);
+				if (!mirror)
 					return nullptr;
-				}
 				// The copy moves bytes as they are, and DXVK gives a depth format it does not support another one.
 				if (static_cast<std::uint32_t>(info.image.format) != source.nativeFormat || info.image.extent.width != desc.Width ||
 					info.image.extent.height != desc.Height) {

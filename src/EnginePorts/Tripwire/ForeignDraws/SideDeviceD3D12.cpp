@@ -50,10 +50,35 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 			winrt::com_ptr<ID3D11On12Device> on12;
 			winrt::com_ptr<ID3D12Device> d3d12;
 
-			std::shared_ptr<RingTexture> MakeRingTexture(const char* a_name, UINT a_width, UINT a_height) override
+			/** @brief Makes a texture that rests in a_rest, wraps it for D3D11On12 and imports it. Null on failure (logged). */
+			std::shared_ptr<RingTexture> MakeTexture(const char* a_name, const D3D12_RESOURCE_DESC& a_desc, const D3D11_RESOURCE_FLAGS& a_flags, D3D12_RESOURCE_STATES a_rest)
 			{
 				D3D12_HEAP_PROPERTIES heap{};
 				heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+				auto made = std::make_shared<D3D12RingTexture>();
+				if (const HRESULT result = d3d12->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &a_desc, a_rest, nullptr, IID_PPV_ARGS(made->resource.put()));
+					FAILED(result)) {
+					logger::warn("[ORG] foreign draws: D3D12 could not make {} ({}x{}, format {}, {:#x})", a_name, a_desc.Width, a_desc.Height,
+						static_cast<int>(a_desc.Format), static_cast<std::uint32_t>(result));
+					return nullptr;
+				}
+				made->resource->SetName(std::wstring(a_name, a_name + std::strlen(a_name)).c_str());
+				if (const HRESULT result = on12->CreateWrappedResource(made->resource.get(), &a_flags, a_rest, a_rest, IID_PPV_ARGS(made->texture.put())); FAILED(result)) {
+					logger::warn("[ORG] foreign draws: D3D11On12 could not wrap {} ({:#x})", a_name, static_cast<std::uint32_t>(result));
+					return nullptr;
+				}
+				made->image = ::RenderGraph::ImportD3D12Resource(Native::Device()->Get(), made->resource.get(), a_name);
+				if (!made->image) {
+					logger::warn("[ORG] foreign draws: {} could not be imported", a_name);
+					return nullptr;
+				}
+				// A wrapped resource starts acquired. It is released until the side device uses it.
+				EndUse(*made);
+				return made;
+			}
+
+			std::shared_ptr<RingTexture> MakeRingTexture(const char* a_name, UINT a_width, UINT a_height) override
+			{
 				D3D12_RESOURCE_DESC desc{};
 				desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
 				desc.Width = a_width;
@@ -64,32 +89,9 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 				desc.SampleDesc.Count = 1;
 				desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
 				desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
-				auto ring = std::make_shared<D3D12RingTexture>();
-				if (const HRESULT result = d3d12->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr,
-						IID_PPV_ARGS(ring->resource.put()));
-					FAILED(result)) {
-					logger::warn("[ORG] foreign draws: D3D12 could not make {} ({}x{}, {:#x})", a_name, a_width, a_height, static_cast<std::uint32_t>(result));
-					return nullptr;
-				}
-				const std::wstring wideName(a_name, a_name + std::strlen(a_name));
-				ring->resource->SetName(wideName.c_str());
 				D3D11_RESOURCE_FLAGS flags{};
 				flags.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-				if (const HRESULT result = on12->CreateWrappedResource(ring->resource.get(), &flags, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COMMON,
-						IID_PPV_ARGS(ring->texture.put()));
-					FAILED(result)) {
-					logger::warn("[ORG] foreign draws: D3D11On12 could not wrap {} ({:#x})", a_name, static_cast<std::uint32_t>(result));
-					return nullptr;
-				}
-				ring->image = ::RenderGraph::ImportD3D12Resource(Native::Device()->Get(), ring->resource.get(), a_name);
-				if (!ring->image) {
-					logger::warn("[ORG] foreign draws: {} could not be imported", a_name);
-					return nullptr;
-				}
-				// A wrapped resource starts acquired; it is released until the side device writes it.
-				ID3D11Resource* wrapped[] = { ring->texture.get() };
-				on12->ReleaseWrappedResources(wrapped, 1);
-				return ring;
+				return MakeTexture(a_name, desc, flags, D3D12_RESOURCE_STATE_COMMON);
 			}
 
 			/**
@@ -118,37 +120,13 @@ namespace RenderGraph::Engine::Tripwire::ForeignDraws::SideDevice
 					desc.Height = a_desc.Height;
 				}
 				desc.Flags &= depth ? D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL : D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-				D3D12_HEAP_PROPERTIES heap{};
-				heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-				auto mirror = std::make_shared<D3D12RingTexture>();
-				if (const HRESULT result = d3d12->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
-						IID_PPV_ARGS(mirror->resource.put()));
-					FAILED(result)) {
-					logger::warn("[ORG] foreign draws: D3D12 could not make {} ({}x{}, format {}, {:#x})", a_name, desc.Width, desc.Height,
-						static_cast<int>(desc.Format), static_cast<std::uint32_t>(result));
-					return nullptr;
-				}
-				const std::wstring wideName(a_name, a_name + std::strlen(a_name));
-				mirror->resource->SetName(wideName.c_str());
 				D3D11_RESOURCE_FLAGS flags{};
 				flags.BindFlags = D3D11_BIND_SHADER_RESOURCE | (depth ? D3D11_BIND_DEPTH_STENCIL : 0u) |
 				                  (desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET ? D3D11_BIND_RENDER_TARGET : 0u);
 				flags.MiscFlags = a_desc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE;
-				if (const HRESULT result = on12->CreateWrappedResource(mirror->resource.get(), &flags, D3D12_RESOURCE_STATE_COPY_DEST,
-						D3D12_RESOURCE_STATE_COPY_DEST, IID_PPV_ARGS(mirror->texture.put()));
-					FAILED(result)) {
-					logger::warn("[ORG] foreign draws: D3D11On12 could not wrap {} ({:#x})", a_name, static_cast<std::uint32_t>(result));
-					return nullptr;
-				}
-				mirror->image = ::RenderGraph::ImportD3D12Resource(Native::Device()->Get(), mirror->resource.get(), a_name);
-				if (!mirror->image) {
-					logger::warn("[ORG] foreign draws: {} could not be imported", a_name);
-					return nullptr;
-				}
-				mirror->rest = rhi::ResourceLayout::CopyDest;
-				// A wrapped resource starts acquired; it is released until the side device reads it.
-				ID3D11Resource* wrapped[] = { mirror->texture.get() };
-				on12->ReleaseWrappedResources(wrapped, 1);
+				auto mirror = MakeTexture(a_name, desc, flags, D3D12_RESOURCE_STATE_COPY_DEST);
+				if (mirror)
+					mirror->rest = rhi::ResourceLayout::CopyDest;
 				return mirror;
 			}
 
