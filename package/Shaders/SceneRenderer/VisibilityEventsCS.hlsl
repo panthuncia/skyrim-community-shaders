@@ -137,9 +137,7 @@ void RootSlot(uint a_slot, FadeFrame a_frame)
 		const FadeNodeState state = states[a_slot];
 		const bool updated = state.Generation == root.Generation && state.Frame == SceneFrame;
 		const uint bits = updated ? (kBitVerdict | ((state.Verdict & kFadeVerdictInView) != 0 ? kBitVisible : 0u)) : 0u;
-		if (lastBits == bits)
-			last.y = bits;
-		else if (Append(a_slot, root.Generation, kKindRoot, bits))
+		if (lastBits != bits && Append(a_slot, root.Generation, kKindRoot, bits))
 			last.y = bits;
 	}
 	if (TrackLatchIndex != 0u)

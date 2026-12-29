@@ -199,7 +199,6 @@ void ReportMilestone(uint a_index, FadeRootStatic a_root, FadeNodeState a_state)
 		return;
 	}
 	const float3 centre = bound.xyz;
-	const float radius = bound.w;
 	state.Verdict = 0;
 	// The animation job's update since the last cull (FadeUpdate), for a reference its cull did not reach.
 	// The word holds the batch's update count in its low 4 bits, then the low 28 bits of its scene frame.
