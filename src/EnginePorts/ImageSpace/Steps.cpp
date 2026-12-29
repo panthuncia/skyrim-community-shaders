@@ -181,6 +181,10 @@ namespace RenderGraph::Engine::ImageSpace
 		const auto format = [&](const StepTexture& a_texture, const FrameAnchors::Texture& a_import) {
 			return a_texture.owned ? a_texture.owned->format : RtvFormatOf(a_texture.engine, a_import);
 		};
+		const auto fail = [&](std::string a_why) {
+			a_error = std::move(a_why);
+			return nullptr;
+		};
 		auto spec = std::make_shared<Spec>();
 		spec->entry = a_entry;
 		spec->name = a_desc.name;
@@ -191,43 +195,28 @@ namespace RenderGraph::Engine::ImageSpace
 		key.output1 = a_desc.output1 ? name(a_desc.output1) : -1;
 		key.output2 = a_desc.output2 ? name(a_desc.output2) : -1;
 		spec->output = texture(a_desc.output);
-		if (!spec->output) {
-			a_error = "its output could not be resolved";
-			return nullptr;
-		}
+		spec->output1 = texture(a_desc.output1);
+		spec->output2 = texture(a_desc.output2);
+		if (!spec->output)
+			return fail("its output could not be resolved");
+		if (a_desc.output1 && !spec->output1)
+			return fail("its second output could not be resolved");
+		if (a_desc.output2 && !spec->output2)
+			return fail("its third output could not be resolved");
 		// The output may still have its last version's extent.
 		std::tie(spec->width, spec->height) = StepOutputExtent(a_desc.output, spec->output);
-		if (a_desc.output1) {
-			spec->output1 = texture(a_desc.output1);
-			if (!spec->output1) {
-				a_error = "its second output could not be resolved";
-				return nullptr;
-			}
-		}
-		if (a_desc.output2) {
-			spec->output2 = texture(a_desc.output2);
-			if (!spec->output2) {
-				a_error = "its third output could not be resolved";
-				return nullptr;
-			}
-		}
 		for (std::uint32_t slot = 0; slot < kMaxSlots; ++slot) {
-			if (a_desc.latched & (1u << slot)) {
-				key.inputs[slot] = kLatchSourceInput;
-				key.address[slot] = a_desc.samplers[slot].address;
-				key.filter[slot] = a_desc.samplers[slot].filter;
+			const bool latched = a_desc.latched & (1u << slot);
+			if (!latched && !a_desc.inputs[slot])
 				continue;
-			}
-			if (!a_desc.inputs[slot])
-				continue;
-			key.inputs[slot] = name(a_desc.inputs[slot]);
 			key.address[slot] = a_desc.samplers[slot].address;
 			key.filter[slot] = a_desc.samplers[slot].filter;
+			key.inputs[slot] = latched ? kLatchSourceInput : name(a_desc.inputs[slot]);
+			if (latched)
+				continue;
 			spec->inputs[slot] = texture(a_desc.inputs[slot]);
-			if (!spec->inputs[slot]) {
-				a_error = fmt::format("its input t{} could not be resolved", slot);
-				return nullptr;
-			}
+			if (!spec->inputs[slot])
+				return fail(fmt::format("its input t{} could not be resolved", slot));
 		}
 		if (!info.compute) {
 			key.blend = a_desc.blend;

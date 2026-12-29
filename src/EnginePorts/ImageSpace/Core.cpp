@@ -98,24 +98,10 @@ namespace RenderGraph::Engine::ImageSpace
 			auto* state = CS_ENGINE_READ(GraphicsState, RecordTime, globals::game::graphicsState);
 			if (!state)
 				return nullptr;
-			auto& data = state->GetRuntimeData();
-			RE::NiSourceTexture* texture = nullptr;
-			switch (a_index) {
-			case 0:
-				texture = data.defaultTextureBlack.get();
-				break;
-			case 1:
-				texture = data.defaultTextureWhite.get();
-				break;
-			case 2:
-				texture = data.defaultTextureGrey.get();
-				break;
-			case 3:
-				texture = data.defaultTextureNormalMap.get();
-				break;
-			default:
-				break;
-			}
+			const auto& data = state->GetRuntimeData();
+			const std::array<const RE::NiPointer<RE::NiSourceTexture>*, kDefaultTextures> textures{ &data.defaultTextureBlack, &data.defaultTextureWhite,
+				&data.defaultTextureGrey, &data.defaultTextureNormalMap };
+			auto* texture = a_index < textures.size() ? textures[a_index]->get() : nullptr;
 			return texture ? texture->rendererTexture : nullptr;
 		}
 
