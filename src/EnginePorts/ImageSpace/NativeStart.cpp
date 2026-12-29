@@ -110,7 +110,7 @@ namespace RenderGraph::Engine::ImageSpace
 				if (waiting.clear) {
 					const auto effect = NativePost::EffectIndex(Effects::ISWaterDisplacementClearSimulation);
 					StepSource::SetRows(NativePost::RowsOf(effect));
-					const ArmedStep armed(effect, ShaderOf(effect));
+					const ArmedStep armed(ShaderOf(effect));
 					TakeStartStep(effect, {});
 					if (start.outcome != StartOutcome::Waits) {
 						waiting.clear = false;
@@ -137,7 +137,7 @@ namespace RenderGraph::Engine::ImageSpace
 					} else
 						StepSource::SetRows(RowsOf(step, effect));
 					start.quads = static_cast<std::uint32_t>(count);
-					const ArmedStep armed(effect, ShaderOf(effect));
+					const ArmedStep armed(ShaderOf(effect));
 					if (ripple) {
 						if (const char* why = NativeSteps::BuildShape(waiting.rippleGeometry, NativeSteps::Get().sprite)) {
 							Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::PreDepth, fmt::format("a native water ripple has no quad: {}", why));
@@ -172,7 +172,7 @@ namespace RenderGraph::Engine::ImageSpace
 					for (std::uint32_t i = 0; i < 8; ++i)
 						NativePost::SetBits(rows, i / 4, i % 4, copy.region[i]);
 					StepSource::SetRows(rows);
-					const ArmedStep armed(effect, ShaderOf(effect));
+					const ArmedStep armed(ShaderOf(effect));
 					NativeSteps::Get().flowSource = copy.source.get();
 					TakeStartStep(effect, { (copy.region[2] + 7) >> 3, (copy.region[3] + 7) >> 3, 1 });
 					return start.outcome != StartOutcome::Waits;
@@ -190,7 +190,7 @@ namespace RenderGraph::Engine::ImageSpace
 				const auto effect = NativePost::EffectIndex(Effects::ISUnderwaterMask);
 				StepSource::SetRows(NativePost::RowsOf(effect));
 				{
-					const ArmedStep armed(effect, ShaderOf(effect));
+					const ArmedStep armed(ShaderOf(effect));
 					if (const char* why = NativeSteps::BuildShape(a_mask.quad.get(), NativeSteps::Get().sprite))
 						Frame::Driver::NoteTapError(Frame::Driver::TapError::NoPass, Frame::SegmentId::PreDepth, fmt::format("the native underwater mask has no quad: {}", why));
 					else {

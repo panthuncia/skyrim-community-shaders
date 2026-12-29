@@ -7,11 +7,9 @@
 
 namespace RenderGraph::Engine::ImageSpace
 {
-	ArmedStep::ArmedStep(std::size_t a_effect, const RE::BSImagespaceShader* a_shader)
+	ArmedStep::ArmedStep(const RE::BSImagespaceShader* a_shader)
 	{
-		auto& native = NativeSteps::Get();
-		native.effect = a_effect;
-		native.shader = a_shader;
+		NativeSteps::Get().shader = a_shader;
 	}
 
 	ArmedStep::~ArmedStep()

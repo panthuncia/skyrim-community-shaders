@@ -278,7 +278,7 @@ namespace RenderGraph::Engine::ImageSpace
 		EnterScope();
 		StepSource::SetRows(a_rows);
 		{
-			const ArmedStep armed(static_cast<std::size_t>(effect), nullptr);
+			const ArmedStep armed(nullptr);
 			NativeSteps::Get().masks = &a_masks;
 			TakeMenuStep(static_cast<std::size_t>(effect));
 		}

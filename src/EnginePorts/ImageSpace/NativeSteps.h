@@ -36,7 +36,6 @@ namespace RenderGraph::Engine::ImageSpace
 			} sprite;
 			// The rows where the ripples' draw already put them in the ring. Null to upload rows.
 			Constants::Location rowsAt;
-			std::size_t effect = 0;
 			// Uploaded last, reused while they do not change.
 			std::array<std::byte, kFrameBytes> frame{};
 			Constants::Location frameAt;

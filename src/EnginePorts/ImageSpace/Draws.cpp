@@ -218,7 +218,7 @@ namespace RenderGraph::Engine::ImageSpace
 		auto* shader = const_cast<RE::BSImagespaceShader*>(a_shader);
 		shader->PreRender();
 		{
-			const ArmedStep armed(effect, a_shader);
+			const ArmedStep armed(a_shader);
 			TakeMenuStep(effect);
 		}
 		shader->PostRender();

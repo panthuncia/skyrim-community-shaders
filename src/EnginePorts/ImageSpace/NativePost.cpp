@@ -734,7 +734,7 @@ namespace RenderGraph::Engine::ImageSpace
 			void StageMenu(const NativeStep& a_step)
 			{
 				StepSource::SetRows(a_step.rows);
-				const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect));
+				const ArmedStep armed(ShaderOf(a_step.effect));
 				StageMenuKey(a_step.key, true, a_step.effect);
 			}
 
@@ -1073,7 +1073,7 @@ namespace RenderGraph::Engine::ImageSpace
 		{
 			ZoneScopedN("CS.PostNative.Stage");
 			StepSource::SetRows(a_step.rows);
-			const ArmedStep armed(a_step.effect, ShaderOf(a_step.effect));
+			const ArmedStep armed(ShaderOf(a_step.effect));
 			return WorldStepKey(a_step.key) ? StageWorldKey(a_step.key, a_step.effect, a_step.groups) :
 			                                  StageChainKey(a_step.key, a_step.group, a_step.effect, a_step.groups);
 		}

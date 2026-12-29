@@ -17,7 +17,7 @@ namespace RenderGraph::Engine::ImageSpace
 	class ArmedStep
 	{
 	public:
-		ArmedStep(std::size_t a_effect, const RE::BSImagespaceShader* a_shader);
+		explicit ArmedStep(const RE::BSImagespaceShader* a_shader);
 		~ArmedStep();
 		ArmedStep(const ArmedStep&) = delete;
 		ArmedStep& operator=(const ArmedStep&) = delete;

@@ -314,7 +314,7 @@ namespace RenderGraph::Engine::ImageSpace
 					state.current = EffectScope{ .effect = a_effect, .covered = true };
 					NativeSteps::Get().rowsAt = {};
 					{
-						const ArmedStep armed(a_effect, a_shader);
+						const ArmedStep armed(a_shader);
 						if (Chain().group.Registered())
 							TakeLensFlareStep(a_effect);
 						else
