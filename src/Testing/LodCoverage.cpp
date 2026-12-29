@@ -401,7 +401,7 @@ namespace Testing
 					row.terrainBlocks = static_cast<std::int32_t>(LandOver(x, y) >> 16);
 					row.terrainLevel = static_cast<std::int32_t>(LandOver(x, y) & 0xFFFFu);
 					Follow(*a_manager.rootNode, x, y, row);
-					now[(static_cast<std::uint64_t>(static_cast<std::uint32_t>(x)) << 32) | static_cast<std::uint32_t>(y)] = row;
+					now[SquareKey(x, y)] = row;
 				}
 			for (const auto& [key, row] : now)
 				if (const auto it = last.find(key); it == last.end() || it->second != row)

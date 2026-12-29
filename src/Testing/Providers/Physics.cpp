@@ -26,14 +26,12 @@ namespace Testing::Providers
 		{
 			if (!a_object || a_out.size() >= a_limit || a_depth > 32)
 				return;
-			if (auto* collision = a_object->GetCollisionObject()) {
+			if (auto* collision = a_object->GetCollisionObject())
 				if (auto* body = collision->body.get() ? skyrim_cast<RE::bhkRigidBody*>(collision->body.get()) : nullptr)
 					a_out.push_back(body);
-			}
-			if (auto* node = a_object->AsNode()) {
+			if (auto* node = a_object->AsNode())
 				for (auto& child : node->GetChildren())
 					CollectBodies(child.get(), a_out, a_limit, a_depth + 1);
-			}
 		}
 
 		/** @brief Every non-fixed body of the references within 4000 units. It reads the world under its lock and hooks nothing. */
@@ -47,9 +45,7 @@ namespace Testing::Providers
 				return Refuse(a_error, "no player, cell or Havok world");
 			struct Body
 			{
-				std::uint32_t form;
-				std::uint32_t index;
-				std::uint32_t type;
+				std::uint32_t form, index, type;
 				float x, y, z;
 			};
 			std::vector<Body> bodies;

@@ -14,7 +14,6 @@
 #	include "Testing/PresentHooks.h"
 #	include "Testing/ForeignScene.h"
 #	include "Testing/FrameWindow.h"
-#	include "Testing/Internal.h"
 #	include "Utils/GameThread.h"
 
 #	include "Features/ScreenshotFeature.h"
@@ -82,10 +81,22 @@ namespace Testing
 					return occurrence.frame;
 			return std::nullopt;
 		}
-	}
 
-	namespace
-	{
+		/** @brief Whether a wait that began at a_start (set here when below zero) lasts longer than a_limit seconds. */
+		bool TimedOut(double& a_start, double a_limit)
+		{
+			if (a_start < 0.0)
+				a_start = Now();
+			return Now() - a_start > a_limit;
+		}
+
+		bool InWorld()
+		{
+			auto& run = Run();
+			std::scoped_lock lock(run.mutex);
+			return run.phase == "world";
+		}
+
 		// The game setup before the steps (game.save, game.cell). Render thread only.
 		bool saveHandled = false;
 		bool cellHandled = false;
@@ -177,34 +188,24 @@ namespace Testing
 		for (;;) {
 			Step step;
 			std::size_t index = 0;
-			double stepWait = 0.0;
+			double limit = 0.0;  // seconds each of the step's waits may take
 			{
 				std::scoped_lock lock(run.mutex);
 				if (!run.configured || !run.outcome.empty() || run.stepIndex >= run.config.steps.size())
 					return;
 				index = run.stepIndex;
 				step = run.config.steps[index];
-				stepWait = run.config.stepWait;
+				limit = step.waitSeconds > 0.0 ? step.waitSeconds : run.config.stepWait;
 			}
 			const auto anchor = Anchor(step);
 			if (!anchor) {
 				// The phase timeouts time the wait through boot, compiling, a load or a menu. In a ready world nothing would: a step
 				// whose load never starts fails here.
-				bool world = false;
-				{
-					std::scoped_lock lock(run.mutex);
-					world = run.phase == "world";
-				}
-				if (!world) {
+				if (!InWorld()) {
 					anchorWaitStart = -1.0;
-				} else {
-					const double limit = step.waitSeconds > 0.0 ? step.waitSeconds : stepWait;
-					if (anchorWaitStart < 0.0)
-						anchorWaitStart = Now();
-					if (Now() - anchorWaitStart > limit) {
-						Finish("failed", fmt::format("step {}: waited {:.0f} s for {} after the previous step, and no load started", index, limit, step.at), 0u);
-						return;
-					}
+				} else if (TimedOut(anchorWaitStart, limit)) {
+					Finish("failed", fmt::format("step {}: waited {:.0f} s for {} after the previous step, and no load started", index, limit, step.at), 0u);
+					return;
 				}
 				SetStepState(fmt::format("waiting for {}", step.at));
 				return;
@@ -217,10 +218,7 @@ namespace Testing
 			// A shot is saved before the next step runs. A run's first shot waits for the revision that switches its copy in,
 			// so a coc right after it would otherwise capture the loading screen.
 			if (globals::features::screenshotFeature.ScriptedCapturesPending()) {
-				const double limit = step.waitSeconds > 0.0 ? step.waitSeconds : stepWait;
-				if (shotWaitStart < 0.0)
-					shotWaitStart = Now();
-				if (Now() - shotWaitStart > limit) {
+				if (TimedOut(shotWaitStart, limit)) {
 					Finish("failed", fmt::format("step {}: the previous shot was not saved after {:.0f} s", index, limit), 0u);
 					return;
 				}
@@ -229,9 +227,7 @@ namespace Testing
 			}
 			shotWaitStart = -1.0;
 			if (!step.awaitCondition.empty() && !awaitHeld) {
-				const double limit = step.waitSeconds > 0.0 ? step.waitSeconds : stepWait;
-				if (waitStart < 0.0)
-					waitStart = Now();
+				const bool late = TimedOut(waitStart, limit);
 				if (!awaitRead) {
 					if (presentFrame.load(std::memory_order_relaxed) < lastRunPresent + kAwaitReadFrames) {
 						SetStepState("waiting to read the previous step's variable serial");
@@ -243,7 +239,7 @@ namespace Testing
 				const auto mark = RenderGraph::Frame::Revision::Mark();
 				// Without the render graph no revision adopts anything: the write is in effect already.
 				if (mark.running && mark.adoptedVariables < awaitSerial) {
-					if (Now() - waitStart > limit) {
+					if (late) {
 						Finish("failed", fmt::format("step {}: await 'adopted' timed out after {:.0f} s (variables {} not adopted; the last adopted revision {} carried {})", index, limit, awaitSerial, mark.revision, mark.adoptedVariables),
 							0u);
 						return;
@@ -265,7 +261,6 @@ namespace Testing
 					Finish("failed", fmt::format("step {}: no wait condition '{}'", index, step.wait), 0u);
 					return;
 				}
-				const double limit = step.waitSeconds > 0.0 ? step.waitSeconds : stepWait;
 				const double waited = Now() - waitStart;
 				if (!holds) {
 					if (waited > limit) {
@@ -310,10 +305,13 @@ namespace Testing
 		auto& run = Run();
 		std::vector<std::string> failures;
 		bool configured = false;
+		bool noProgress = false;
 		{
 			std::scoped_lock lock(run.mutex);
 			configured = run.configured;
 			const auto& config = run.config;
+			// A perf window measured with the world drawn on the game thread: its numbers are not the render thread's.
+			noProgress = configured && std::ranges::any_of(config.steps, [](const Step& a_step) { return a_step.command == "mark"; }) && WorldNeverRouted();
 			if (!config.expectReach.empty() && !FindMilestone(config.expectReach))
 				failures.push_back(fmt::format("did not reach {}", config.expectReach));
 			for (const auto& shot : config.expectShots) {
@@ -324,13 +322,6 @@ namespace Testing
 		}
 		for (const auto& [substring, line] : NoLogHits())
 			failures.push_back(fmt::format("logged '{}': {}", substring, line));
-		// A perf window measured with the world drawn on the game thread: its numbers are not the render thread's.
-		bool noProgress = false;
-		{
-			std::scoped_lock lock(run.mutex);
-			const bool marked = std::ranges::any_of(run.config.steps, [](const Step& a_step) { return a_step.command == "mark"; });
-			noProgress = configured && marked && WorldNeverRouted();
-		}
 		logger::info("[TEST] exit at frame {}", run.frame);
 		{
 			std::scoped_lock lock(exitReportsMutex);
@@ -396,12 +387,10 @@ namespace Testing
 			auto& run = Run();
 			std::uint32_t frames = 0;
 			std::filesystem::path directory;
-			bool world = false;
 			{
 				std::scoped_lock lock(run.mutex);
 				frames = run.config.expectLiveFrames;
 				directory = run.config.runDir;
-				world = run.phase == "world";
 			}
 			if (!frames || directory.empty()) {
 				liveProbe = LiveProbe::Done;
@@ -409,7 +398,7 @@ namespace Testing
 			}
 			directory /= "shots";
 			if (liveProbe == LiveProbe::None) {
-				if (!world) {
+				if (!InWorld()) {
 					logger::info("[TEST] live image: skipped, the exit is not in the world phase");
 					liveProbe = LiveProbe::Done;
 					return true;
