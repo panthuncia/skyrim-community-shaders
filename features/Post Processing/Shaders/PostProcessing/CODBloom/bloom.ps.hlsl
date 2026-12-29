@@ -7,8 +7,7 @@
 /// fixed-function blending: the shader returns CurrentMipMult in alpha, and the
 /// blend multiplies the target by source alpha (alpha is not written).
 
-// The chain (Passes/CODBloom.cpp) gives heap handles in the push block and each pass's constants from its latch. The
-// thresholds read the scene pre-exposure from SharedData, so the push block comes before the headers that declare it.
+// The push block holds the shared constants' handles, so it comes before the headers that declare them.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 

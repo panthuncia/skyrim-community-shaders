@@ -1,5 +1,4 @@
-// The threshold reads the scene pre-exposure from SharedData, so the push block, which holds its handles, comes before
-// the headers that declare it.
+// The push block holds the shared constants' handles, so it comes before the headers that declare them.
 #define ORG_SHARED_CONSTANTS
 #include "Common/OrgResources.hlsli"
 
@@ -7,7 +6,6 @@ static const float PI = 3.14159265359;
 static const float EPSILON = 1e-6;
 static const int NUM_GHOSTS = 8;
 
-// Resources (Common/OrgResources.hlsli; the constants: lensflare_constants.hlsli)
 #define LENS_FLARE_RESOURCES(X)                \
 	X(SHARED, ConstantBuffer, Shared, 0)       \
 	X(SRV, Texture2D<float4>, InputTexture, 0) \

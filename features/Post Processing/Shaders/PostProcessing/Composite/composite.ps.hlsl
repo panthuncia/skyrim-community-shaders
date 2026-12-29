@@ -9,16 +9,13 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/fullscreen.hlsli"
 
-// The chain (Passes/Composite.cpp) gives heap handles in the push block; the exposure constants are the regions
-// those effects publish in the chain's latch, and the composite constants (Composite::CompositeCB) Composite's own
-// region. Each permutation reads only the entries its HAS_* defines name; the others are never read. The scene
-// pre-exposure is read from SharedData, so the push block, which holds its handles, comes before the headers that
-// declare it.
+// Each permutation reads only the entries its HAS_* defines name. The exposure constants are the regions those effects publish. The push
+// block holds the shared constants' handles, so it comes before the headers that declare them.
 
 #include "PostProcessing/HistogramAutoExposure/common.hlsli"
 #include "PostProcessing/LocalExposure/common.hlsli"
 
-// Composite::CompositeCB: the final bloom/flare sampling parameters.
+// Composite::CompositeCB.
 struct CompositeConstants
 {
 	float2 OutputSize;
@@ -35,12 +32,9 @@ struct CompositeConstants
 #endif
 };
 
-// TexBloom: the accumulated bloom mip 1. TexFlare: the half-resolution ghosts and halo. TexAdaptation: the adapted
-// luminance. TexLocalExposureLog: the original scene log luminance. TexLuminanceGrid: the edge-aware luminance grid.
-// TexBlurredLuminance: the broad base. LinearSampler: linear clamp (local exposure and flare). BloomSampler: linear
-// border (bloom). Physical Lens's entries come last, so the block without them is a prefix of the one with them.
-// diffraction_parameters.hlsli declares its Diffraction block.
-#define COMPOSITE_SHARED_RESOURCES(X)                           \
+// TexBloom: the accumulated bloom mip 1. TexFlare: the half-resolution ghosts and halo. TexBlurredLuminance: the broad base.
+// BloomSampler clamps to a border. Physical Lens's entries come last.
+#define COMPOSITE_SHARED_RESOURCES(X)                    \
 	X(SHARED, ConstantBuffer, Shared, 0)                 \
 	X(SRV, Texture2D<float4>, TexColor, 0)               \
 	X(SRV, Texture2D<float4>, TexBloom, 1)               \
@@ -69,8 +63,7 @@ struct CompositeConstants
 #else
 #	define COMPOSITE_RESOURCES(X) COMPOSITE_SHARED_RESOURCES(X)
 #endif
-// The fused outputs' entries come after the list (Passes/Composite.cpp): Color Grading's LUT and constants, or the output
-// conversion constants.
+// The fused outputs' entries come after the list (Passes/Composite.cpp).
 #if defined(COMPOSITE_APPLY_LUT)
 #	define COMPOSITE_FUSED_HANDLES ORG_HANDLE(SRV, Texture3D<float4>, TexLUT, 15) ORG_HANDLE(CBUFFER, ColorConstants, ColorGradingFrame, 0)
 #elif defined(COMPOSITE_CONVERT_OUTPUT)
@@ -88,7 +81,7 @@ ORG_PUSH_BLOCK(COMPOSITE_RESOURCES(ORG_HANDLE) COMPOSITE_FUSED_HANDLES)
 #	include "PostProcessing/ColorGrading/Apply.hlsli"
 #elif defined(COMPOSITE_CONVERT_OUTPUT)
 #	include "PostProcessing/ConvertColor.hlsli"
-// PostProcessing::CopyCB. The Conversion entry, read through statics of the same names.
+// PostProcessing::CopyCB, read through statics of the same names.
 #	define COMPOSITE_CONVERSION_FIELDS(M, A) M(uint, InputGamut) M(uint, OutputGamut) M(float, OutputGamma) M(float, OutputScale)
 struct ConversionConstants
 {

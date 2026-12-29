@@ -1,4 +1,4 @@
-// trace.cs.hlsl's push block takes these lists after its own. Every name is its own handle.
+// trace.cs.hlsl's push block takes these lists after its own.
 #include "Common/OrgResources.hlsli"
 #define PHYSICAL_LENS_WAVE_PUPIL_RESOURCES(X) X(EXTERN_LATCH, DiffractionConstants, Diffraction, 2) X(UAV, RWTexture2DArray<float4>, WavePupil, 2)
 #define PHYSICAL_LENS_WAVE_TRANSFORM_RESOURCES(X) X(SRV, Texture2DArray<float4>, WaveInput, 1) X(UAV, RWTexture2DArray<float4>, WaveTransform, 3) X(UAV, RWTexture2DArray<float4>, DiffractionPSF, 4)

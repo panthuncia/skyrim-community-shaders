@@ -12,10 +12,8 @@
 #define GRID_QUANTIZATION 4096
 #define MAX_BLUR_RADIUS 64
 
-// The chain (Passes/LocalExposure.cpp) gives heap handles in the push block and the constants
-// (LocalExposure::LocalExposureCB) from its latch. Each entry point reads only some of the resources: the others'
-// handles are never dereferenced. The scene pre-exposure is read from SharedData, so the push block, which holds its
-// handles, comes before the headers that declare it.
+// Each entry point reads only some of the resources, and the others' handles are never dereferenced. The push block holds the shared
+// constants' handles, so it comes before the headers that declare them.
 #include "PostProcessing/LocalExposure/common.hlsli"
 
 #define LOCAL_EXPOSURE_RESOURCES(X)                    \

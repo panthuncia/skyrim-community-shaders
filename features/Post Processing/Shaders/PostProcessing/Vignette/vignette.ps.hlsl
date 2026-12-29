@@ -4,8 +4,7 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/fullscreen.hlsli"
 
-// The chain (Passes/Vignette.cpp) gives heap handles in the push block and the constants (Vignette::VignetteCB) from
-// its latch.
+// Vignette::VignetteCB.
 struct VignetteConstants
 {
 	float4 Params0;  // focal, anamorphism (included in aspect ratio), power, aspect ratio

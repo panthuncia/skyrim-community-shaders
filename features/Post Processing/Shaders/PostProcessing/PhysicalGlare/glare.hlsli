@@ -1,13 +1,9 @@
 #ifndef __PHYSICAL_GLARE_DEPENDENCY_HLSL__
 #define __PHYSICAL_GLARE_DEPENDENCY_HLSL__
 
-// Physical Glare — the constants every pass reads
-//
-// The layout of PhysicalGlare::GlareCB. Each shader lists this struct as the LATCH entry Glare
-// (Common/OrgResources.hlsli), which Passes/PhysicalGlare.cpp fills.
-
 #include "Common/OrgResources.hlsli"
 
+// PhysicalGlare::GlareCB, which each shader lists as the LATCH entry Glare.
 struct GlareConstants
 {
 	// Row 0: core controls

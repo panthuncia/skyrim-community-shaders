@@ -20,8 +20,7 @@ struct GhostPath
 	float4 Constraints[120];
 };
 #	define PHYSICAL_LENS_FIELDS(M, A) M(uint, Width) M(uint, Height) M(uint, SurfaceCount) M(uint, PathCount) M(float, SensorWidth) M(float, SensorHeight) M(float, SensorZ) M(float, FocalLength) M(float, PupilRadius) M(float, Threshold) M(float, Intensity) M(float, Coating) M(uint, Blades) M(float, Rotation) M(float, OutputWidth) M(float, OutputHeight) A(Interface, Surfaces, 40) M(uint, MaxSources) M(float, ExposureDecode) M(float, ManualExposure) M(float, AutoExposureEnabled) M(float, BladeCurvature) M(float, GhostDiffraction) M(float, FNumber) M(float, BeamState) M(float, CutoffRelease) M(float, AlignmentVariation) M(float, LensSeed) M(float, Reserved)
-// The lens block is a constant buffer the effect copies from its latch block (Passes/PhysicalLens.cpp). Each value
-// field is a static copied from it, and Surfaces reads it in place, since it is indexed dynamically.
+// Each value field is a static copied from the lens block. Surfaces reads it in place, since it is indexed dynamically.
 struct LensConstants
 {
 	PHYSICAL_LENS_FIELDS(ORG_GLOBAL_MEMBER, ORG_GLOBAL_ARRAY)

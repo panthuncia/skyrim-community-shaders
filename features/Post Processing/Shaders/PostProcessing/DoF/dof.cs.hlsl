@@ -110,11 +110,8 @@
 //					http://fileadmin.cs.lth.se/cs/education/edan35/lectures/12dof.pdf
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-// The constants (DoF::DoFCB, filled by Passes/DoF.cpp) are the LATCH entry DoFFrame (struct DoFConstants, with one more word
-// after them), and each field is copied into a static of the same name (ORG_GLOBAL_LATCH_BEGIN). The fields are listed once,
-// in DOF_CB_FIELDS.
-// - BokehSamples is a region of the chain's latch (a raw buffer and a byte offset), which the chain fills each frame with the
-//   procedural or the custom shape's table. LoadBokehSample reads it.
+// DoF::DoFCB, with one more word after it. Each field is copied into a static of the same name.
+// - BokehSamples is a raw buffer and a byte offset: the procedural or the custom shape's table.
 // - CS_UpdateFocus updates the focus history in place: it reads the last focus from RWFocus, the history texture that
 //   CS_CalculateCoC then reads as TexPreviousFocus. OrgResetFocus makes it start from the new focus instead.
 #define ORG_SHARED_CONSTANTS
@@ -200,7 +197,7 @@ ORG_GLOBAL_LATCH_END(DoFConstants, DoFFrame, 1)
 DOF_CB_FIELDS(ORG_GLOBAL_STATIC)
 #undef ORG_GLOBAL_LATCH
 
-// The sample table, 16 bytes a sample, at the latch offset the push block gives.
+// 16 bytes a sample.
 static ByteAddressBuffer OrgBokehSamples = ResourceDescriptorHeap[OrgHandle_BokehSamples];
 float4 LoadBokehSample(uint a_index) { return OrgBokehSamples.Load<float4>(OrgOffset_BokehSamples + a_index * 16); }
 

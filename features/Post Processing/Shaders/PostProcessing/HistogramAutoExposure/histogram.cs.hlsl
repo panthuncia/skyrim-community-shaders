@@ -7,9 +7,7 @@
 #include "Common/OrgResources.hlsli"
 #include "PostProcessing/HistogramAutoExposure/common.hlsli"
 
-// The chain (Passes/HistogramAutoExposure.cpp) gives heap handles in the push block and the constants
-// (HistogramAutoExposure::AutoExposureCB) from its latch. The scene pre-exposure is read from SharedData, so the push
-// block, which holds its handles, comes before the headers that declare it.
+// The push block holds the shared constants' handles, so it comes before the headers that declare them.
 #define HISTOGRAM_RESOURCES(X)                               \
 	X(SHARED, ConstantBuffer, Shared, 0)                     \
 	X(SRV, Texture2D<float4>, TexColor, 0)                   \
@@ -155,8 +153,7 @@ float4 ComputeBoxBounds(float2 dims)
 	}
 }
 
-	// The history buffers' first contents: zeros. Passes/HistogramAutoExposure.cpp dispatches it after it makes them (zero groups
-	// on the other frames).
+	// The history buffers' first contents.
 	[numthreads(256, 1, 1)] void CS_Reset(uint gidx : SV_GroupIndex)
 {
 	RWBufferHistogram[gidx] = 0;

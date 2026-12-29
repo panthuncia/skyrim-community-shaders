@@ -1,21 +1,20 @@
 #ifndef PHYSICAL_LENS_FLARE_RESOURCE_LISTS
 #define PHYSICAL_LENS_FLARE_RESOURCE_LISTS
 #include "Common/OrgResources.hlsli"
-// The flare shaders' resource lists (Common/OrgResources.hlsli). Each file expands its own list where it reads its
-// resources. An entry file puts every list it includes into its push block before the first include, since each
-// resource is read through a handle declared there. Each name is its own handle.
+// The flare shaders' resource lists. An entry file puts every list it includes into its push block before the first include, and each
+// file expands its own list where it reads its resources.
 
-// optics.hlsli: the lens block, a constant buffer optics.hlsli declares, and the ghost paths.
+// optics.hlsli
 #define PHYSICAL_LENS_OPTICS_RESOURCES(X) \
 	X(EXTERN, LensConstants, Lens, 0)     \
 	X(SRV, StructuredBuffer<GhostPath>, Paths, 2)
 
-// exposure.hlsli: Auto Exposure's adaptation and its constants, the chain's latch region.
+// exposure.hlsli
 #define PHYSICAL_LENS_EXPOSURE_RESOURCES(X)                \
 	X(SRV, StructuredBuffer<float>, ExposureAdaptation, 5) \
 	X(EXTERN_LATCH, ExposureConstants, Exposure, 1)
 
-// flare.cs.hlsl, in its two places.
+// flare.cs.hlsl
 #define PHYSICAL_LENS_FLARE_RESOURCES(X)              \
 	X(SRV, Texture2D<float4>, Scene, 0)               \
 	X(SRV, StructuredBuffer<Source>, Sources, 1)      \
@@ -32,7 +31,7 @@
 	X(UAV, RWStructuredBuffer<float2>, OutPupilCoordinates, 4) \
 	X(SRV, StructuredBuffer<float4>, TracedRays, 0)
 
-// planning.cs.hlsl.
+// planning.cs.hlsl
 #define PHYSICAL_LENS_PLANNING_RESOURCES(X)           \
 	X(UAV, RWStructuredBuffer<float4>, PlanOutput, 5) \
 	X(SRV, StructuredBuffer<float4>, PlanTable, 6)    \
