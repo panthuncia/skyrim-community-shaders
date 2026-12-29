@@ -49,7 +49,7 @@ namespace RenderGraph::PipelineVersions
 				auto* host = RenderGraphRuntime::Get().Host();
 				if (!host)
 					return Revision::InputState::Ready;
-				if (EveryEpochAt(*host, generation, a_why))
+				if (Pins().EveryEpochAt(*host, generation, a_why))
 					return Revision::InputState::Ready;
 				static Util::ReasonLog s_pending("[ORG] shader reload: the revision waits for an epoch's rebuild");
 				s_pending.Report(a_why);
@@ -93,10 +93,5 @@ namespace RenderGraph::PipelineVersions
 	std::uint64_t BuildPin(org::GraphHost& a_host, std::uint32_t a_epoch, std::uint64_t a_build)
 	{
 		return Pins().BuildPin(a_host, a_epoch, a_build);
-	}
-
-	bool EveryEpochAt(org::GraphHost& a_host, std::uint64_t a_generation, std::string& a_why)
-	{
-		return Pins().EveryEpochAt(a_host, a_generation, a_why);
 	}
 }
