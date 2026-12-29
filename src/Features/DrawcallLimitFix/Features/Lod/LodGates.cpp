@@ -928,90 +928,36 @@ namespace DCLF::Features::Lod::LodGates
 		};
 
 		// Forced paths flush every gate before the engine runs.
-		struct Deactivate
+		template <Flush Reason, class Result, class... Args>
+		struct FlushBefore
 		{
-			static void thunk(std::uintptr_t a_manager, std::uint64_t a_unload, std::uint64_t a_bits)
+			static Result thunk(Args... a_args)
 			{
-				FlushAll(Flush::Deactivate);
-				func(a_manager, a_unload, a_bits);
+				FlushAll(Reason);
+				return func(a_args...);
 			}
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
-		struct MapHideAll
-		{
-			static void thunk(std::uintptr_t a_node, std::uint64_t a_show)
-			{
-				FlushAll(Flush::MapHideAll);
-				func(a_node, a_show);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-		struct MapEnter
-		{
-			static void thunk(std::uintptr_t a_node)
-			{
-				FlushAll(Flush::MapEnter);
-				func(a_node);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-		struct MapExit
-		{
-			static void thunk(std::uintptr_t a_node)
-			{
-				FlushAll(Flush::MapExit);
-				func(a_node);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-		struct TerrainCacheFlush
-		{
-			static void thunk(std::uint64_t a_all)
-			{
-				FlushAll(Flush::TerrainCache);
-				func(a_all);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-		struct ObjectCacheFlush
-		{
-			static void thunk(std::uint64_t a_all)
-			{
-				FlushAll(Flush::ObjectCache);
-				func(a_all);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
+		using Deactivate = FlushBefore<Flush::Deactivate, void, std::uintptr_t, std::uint64_t, std::uint64_t>;  // manager, unload, bits
+		using MapHideAll = FlushBefore<Flush::MapHideAll, void, std::uintptr_t, std::uint64_t>;                 // node, show
+		using MapEnter = FlushBefore<Flush::MapEnter, void, std::uintptr_t>;
+		using MapExit = FlushBefore<Flush::MapExit, void, std::uintptr_t>;
+		using TerrainCacheFlush = FlushBefore<Flush::TerrainCache, void, std::uint64_t>;
+		using ObjectCacheFlush = FlushBefore<Flush::ObjectCache, void, std::uint64_t>;
 		// AE 31802 returns early in an interior or with the roots hidden. The drain does not run, so we flush here.
-		struct RootsHidden
-		{
-			static std::uint64_t thunk(std::uint64_t a_arg)
-			{
-				FlushAll(Flush::RootsHidden);
-				return func(a_arg);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
+		using RootsHidden = FlushBefore<Flush::RootsHidden, std::uint64_t, std::uint64_t>;
 		// Hooks only the full rebuild call at AE 31802+0x37e. The round-robin update also passes 1 to AE 31828 near the player.
-		struct FullRebuild
+		// Its arguments: manager, root, cell, player, full.
+		using FullRebuild = FlushBefore<Flush::Rebuild, void, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint8_t>;
+		// SE inlines AE 31828, so we hook its first call (root, position, player, flags). The flush still runs before the rebuild's work.
+		using FullRebuildSE = FlushBefore<Flush::Rebuild, void, std::uintptr_t, std::uintptr_t, std::uintptr_t, std::uint32_t>;
+
+		template <class T>
+		void Detour(const Offset& a_function, const char* a_name)
 		{
-			static void thunk(std::uintptr_t a_manager, std::uintptr_t a_root, std::uintptr_t a_cell, std::uintptr_t a_player, std::uint8_t a_full)
-			{
-				FlushAll(Flush::Rebuild);
-				func(a_manager, a_root, a_cell, a_player, a_full);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
-		// SE inlines AE 31828, so we hook its first call instead. The flush still runs before the rebuild's work.
-		struct FullRebuildSE
-		{
-			static void thunk(std::uintptr_t a_root, std::uintptr_t a_position, std::uintptr_t a_player, std::uint32_t a_flags)
-			{
-				FlushAll(Flush::Rebuild);
-				func(a_root, a_position, a_player, a_flags);
-			}
-			static inline REL::Relocation<decltype(thunk)> func;
-		};
+			stl::detour_thunk<T>(Base() + a_function);
+			HookSites::NoteDetour(a_name, T::func.address());
+		}
 
 		bool BranchesTo(std::uintptr_t a_site, std::uint8_t a_opcode, std::uintptr_t a_target)
 		{
@@ -1055,10 +1001,8 @@ namespace DCLF::Features::Lod::LodGates
 			if (!BranchesTo(Base() + site.offset, site.opcode, Base() + site.target))
 				logger::info("[DCLF] LOD gates: the {} at {:#x} is hooked by {}; DCLF's thunk chains onto it", site.opcode == 0xE9 ? "jump" : "call", 0x140000000 + site.offset.Get(),
 					HookSites::BranchTargetModule(Base() + site.offset));
-		stl::detour_thunk<LodDrain>(Base() + kLodDrain);
-		stl::detour_thunk<LodRetire>(Base() + kRetire);
-		HookSites::NoteDetour("the LOD gates' drain detour", LodDrain::func.address());
-		HookSites::NoteDetour("the LOD gates' retirement detour", LodRetire::func.address());
+		Detour<LodDrain>(kLodDrain, "the LOD gates' drain detour");
+		Detour<LodRetire>(kRetire, "the LOD gates' retirement detour");
 		stl::write_thunk_call<ObjectUpgradeAttach>(Base() + kObjectUpgradeAttach);
 		stl::write_thunk_call<TerrainUpgradeAttach>(Base() + kTerrainUpgradeAttach);
 		stl::write_thunk_call<ObjectDowngradeAttach>(Base() + kObjectDowngradeAttach);
@@ -1074,18 +1018,12 @@ namespace DCLF::Features::Lod::LodGates
 			stl::write_thunk_call<FullRebuildSE>(Base() + kFullRebuild);
 		else
 			stl::write_thunk_call<FullRebuild>(Base() + kFullRebuild);
-		stl::detour_thunk<Deactivate>(Base() + kDeactivate);
-		stl::detour_thunk<MapHideAll>(Base() + kMapHideAll);
-		stl::detour_thunk<MapEnter>(Base() + kMapEnter);
-		stl::detour_thunk<MapExit>(Base() + kMapExit);
-		stl::detour_thunk<TerrainCacheFlush>(Base() + kTerrainCacheFlush);
-		stl::detour_thunk<ObjectCacheFlush>(Base() + kObjectCacheFlush);
-		HookSites::NoteDetour("the LOD gates' deactivation detour", Deactivate::func.address());
-		HookSites::NoteDetour("the LOD gates' map hide detour", MapHideAll::func.address());
-		HookSites::NoteDetour("the LOD gates' map enter detour", MapEnter::func.address());
-		HookSites::NoteDetour("the LOD gates' map exit detour", MapExit::func.address());
-		HookSites::NoteDetour("the LOD gates' terrain cache flush detour", TerrainCacheFlush::func.address());
-		HookSites::NoteDetour("the LOD gates' object cache flush detour", ObjectCacheFlush::func.address());
+		Detour<Deactivate>(kDeactivate, "the LOD gates' deactivation detour");
+		Detour<MapHideAll>(kMapHideAll, "the LOD gates' map hide detour");
+		Detour<MapEnter>(kMapEnter, "the LOD gates' map enter detour");
+		Detour<MapExit>(kMapExit, "the LOD gates' map exit detour");
+		Detour<TerrainCacheFlush>(kTerrainCacheFlush, "the LOD gates' terrain cache flush detour");
+		Detour<ObjectCacheFlush>(kObjectCacheFlush, "the LOD gates' object cache flush detour");
 		logger::info("[DCLF] LOD gates: {} call sites (the swaps', the initial loads', the early return's, the full rebuild's), the drain, the retirement and 6 forced paths' functions hooked", kCallSites.size());
 	}
 
