@@ -47,7 +47,6 @@ namespace RenderGraph::Engine::DrawCensus
 			return s_config;
 		}
 
-		/** @brief An engine function that flushes the shadow state and then draws or dispatches. */
 		struct DrawFunction
 		{
 			std::uint64_t se;
@@ -55,7 +54,7 @@ namespace RenderGraph::Engine::DrawCensus
 			const char* name;
 		};
 
-		// Each calls SetDirtyStates before drawing. SE 75488 only calls 75489, while AE 77275 inlines that call and draws itself.
+		// The engine functions that call SetDirtyStates and then draw or dispatch. SE 75488 only calls 75489, while AE 77275 draws itself.
 		constexpr std::array<DrawFunction, 11> kDrawFunctions{ {
 			{ 75477, 77263, "DrawTriShape" },
 			{ 75478, 77264, "DrawTriShape (alternate index buffer)" },
@@ -79,7 +78,7 @@ namespace RenderGraph::Engine::DrawCensus
 			return nullptr;
 		}
 
-		/** @brief Whether a_caller is inside one of kDrawFunctions. The last answer per thread is cached, since draws repeat their site. */
+		/** @brief Caches the last answer per thread, since draws repeat their site. */
 		bool InDrawFunction(void* a_caller)
 		{
 			thread_local void* lastCaller = nullptr;
@@ -102,7 +101,7 @@ namespace RenderGraph::Engine::DrawCensus
 
 		thread_local int t_dispatchScope = 0;
 
-		// Between the logged counts, in main-thread frames.
+		// In main-thread frames.
 		constexpr std::uint64_t kReportFrames = 600;
 
 		struct Counters
@@ -118,14 +117,14 @@ namespace RenderGraph::Engine::DrawCensus
 			return s_counters;
 		}
 
-		/** @brief Whether an engine draw the context drops is a tap error, and not only counted. */
+		/** @brief Whether a dropped engine draw is a tap error, and not only counted. */
 		bool EngineDrawTap()
 		{
 			static const bool on = Switches::On("CS_ORG_ENGINE_DRAW_TAP");
 			return on;
 		}
 
-		/** @brief One engine scene view (a Renderer::SubmitAccumulator call) in progress on this thread. A draw it drops fell through every port. */
+		/** @brief A Renderer::SubmitAccumulator call in progress on this thread. A draw it drops fell through every port. */
 		struct ViewScope
 		{
 			void* caller = nullptr;
@@ -157,7 +156,7 @@ namespace RenderGraph::Engine::DrawCensus
 		struct ViewCounts
 		{
 			std::uint64_t calls = 0;
-			std::uint64_t fellThrough = 0;  // calls with at least one dropped draw
+			std::uint64_t fellThrough = 0;  // calls with a dropped draw
 			std::uint64_t dropped = 0;
 			std::uint64_t windowCalls = 0, windowFellThrough = 0, windowDropped = 0;
 		};
@@ -174,7 +173,7 @@ namespace RenderGraph::Engine::DrawCensus
 			return s_views;
 		}
 
-		/** @brief Logs a view's caller the first time it is seen and the first time it fell through. */
+		/** @brief Logs a view the first time it is seen and the first time it fell through. */
 		void CloseView(const ViewScope& a_view)
 		{
 			const ViewThread thread = Native::RenderThread::OnRenderThread() ? ViewThread::Render :
@@ -208,7 +207,7 @@ namespace RenderGraph::Engine::DrawCensus
 			}
 		}
 
-		/** @brief Logs the last window's views, the ones that fell through first. Main thread. */
+		/** @brief The last window's views, the ones that fell through first. Main thread. */
 		void ReportViews(std::uint64_t a_frames)
 		{
 			std::string fell, claimed;
@@ -244,7 +243,7 @@ namespace RenderGraph::Engine::DrawCensus
 			std::int32_t depth = -1;   // RSS depthStencil
 		};
 
-		/** @brief Finds the game frames above the draw's site, and the first CS frame among them. */
+		/** @brief The game frames above the draw's site, and the first CS frame among them. */
 		void Walk(void* a_site, DrawKey& a_key)
 		{
 			std::array<void*, 32> frames{};
@@ -278,7 +277,6 @@ namespace RenderGraph::Engine::DrawCensus
 				a_key.pixel = (*pixel)->id;
 		}
 
-		/** @brief From the shadow state's render target and depth stencil. */
 		void View(DrawKey& a_key)
 		{
 			const auto* rss = reinterpret_cast<const std::uint8_t*>(CS_ENGINE_READ(ShadowState, RecordTime, globals::game::shadowState));
@@ -305,12 +303,12 @@ namespace RenderGraph::Engine::DrawCensus
 			return a_slot < kSlots && config.names[a_slot] ? config.names[a_slot] : "?";
 		}
 
-		/** @brief The dropped draws by draw site and the three game callers above it. */
+		/** @brief By draw site and the three game callers above it. */
 		struct DroppedCallers
 		{
 			struct Chain
 			{
-				std::string name;  // the site and its callers, as the first drop's log line names them
+				std::string name;  // as the first drop's log line names them
 				std::uint64_t window = 0;
 			};
 			std::mutex lock;
@@ -323,7 +321,7 @@ namespace RenderGraph::Engine::DrawCensus
 			return s_callers;
 		}
 
-		/** @brief The last window's dropped draws by caller chain, most first. Resets the window. */
+		/** @brief By caller chain, most first. Resets the window. */
 		std::string DroppedByCaller()
 		{
 			std::vector<std::pair<std::uint64_t, std::string>> rows;
@@ -359,7 +357,7 @@ namespace RenderGraph::Engine::DrawCensus
 			ReportViews(frames);
 		}
 
-		/** @brief Whether the draw is of grass or tree LOD groups. Their records are DCLF's and the engine's groups have no GPU buffer, so nobody draws it. */
+		/** @brief Grass or tree LOD groups. DCLF has their records and the engine's groups have no GPU buffer, so nobody draws it. */
 		bool GroupDraw(const void* a_site)
 		{
 			std::uint64_t id = 0, within = 0;
@@ -373,7 +371,7 @@ namespace RenderGraph::Engine::DrawCensus
 			return on;
 		}
 
-		/** @brief An engine draw no port took. The full caller chain is logged once per site and chain, since DrawTriShape serves many callers. */
+		/** @brief An engine draw no port took. Logged once per site and chain, since DrawTriShape serves many callers. */
 		void NoteDropped(std::uint16_t a_slot, void* a_caller)
 		{
 			GetCounters().dropped.fetch_add(1, std::memory_order_relaxed);
@@ -427,7 +425,7 @@ namespace RenderGraph::Engine::DrawCensus
 			tapError();
 		}
 
-		/** @brief A draw or dispatch outside every draw function. Another plugin's call is logged by the tripwire itself. */
+		/** @brief A draw or dispatch outside every draw function. The tripwire logs another plugin's call itself. */
 		void NoteOutside(std::uint16_t a_slot, void* a_caller)
 		{
 			GetCounters().outside.fetch_add(1, std::memory_order_relaxed);
@@ -472,7 +470,7 @@ namespace RenderGraph::Engine::DrawCensus
 
 		std::atomic<bool (*)(const void*, void*, void*)> g_foreignSubmit{ nullptr };
 
-		/** @brief Renderer::SubmitAccumulator, which every engine scene view goes through. */
+		/** @brief Every engine scene view goes through it. */
 		struct SubmitAccumulator
 		{
 			static void thunk(void* a_camera, void* a_accumulator, std::uint32_t a_flags)

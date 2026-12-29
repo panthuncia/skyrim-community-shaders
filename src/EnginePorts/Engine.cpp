@@ -46,10 +46,10 @@ namespace RenderGraph::Engine
 
 	void Setup()
 	{
-		// The shared constants, before any client that reads them registers. CS sized FeatureData in State::SetupResources.
+		// Before any client that reads them registers. CS sized FeatureData in State::SetupResources.
 		if (RenderGraphRuntime::Get().IsActive())
 			::SharedConstants::Make();
-		// Before any feature reads the targets: every engine target becomes a declared texture.
+		// Before any feature reads the targets.
 		Targets::DeclareSet();
 		// Before any client adds a depth copy. Built with the setup batch.
 		AnchorPasses::QueuePrograms();
@@ -63,16 +63,15 @@ namespace RenderGraph::Engine
 		Scaleform::Passes::Setup();
 		// So HDR's UI texture is in the client from the start, and the startup logo needs no refresh.
 		Bink::Graph::Setup();
-		// The features' SetupResources made Terrain and Cloud Shadows' inputs.
 
 		(void)VolumetricLightingPasses::Get().Setup();
 		if (RenderGraphRuntime::Get().IsActive()) {
-			// The setup batch: every program queued at setup is built before the setup graphs that read it.
+			// Before the setup graphs that read the programs.
 			Programs::JoinSetup("CS's setup");
-			// Every declaration is evaluated here, so its client is in the setup build and runs from the first frame.
+			// So every declared client is in the setup build and runs from the first frame.
 			Frame::Revision::EvaluateAtSetup("CS's setup");
 			(void)FrameAnchors::BuildPending("CS's setup");
-			// Record the UI stage's first schedule now so the startup logo's first frame draws it.
+			// So the startup logo's first frame draws the UI stage.
 			FrameAnchors::PrimeStages("CS's setup");
 		}
 	}

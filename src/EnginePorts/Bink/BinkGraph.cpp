@@ -39,7 +39,7 @@ namespace RenderGraph::Engine::Bink
 		layout.videoHeight = a_videoHeight;
 		if (!a_tileSize || !a_screenWidth || !a_screenHeight)
 			return layout;
-		// Follow BSMovie::CreateTileTextures's arithmetic in its order, so the quads land on the same pixels.
+		// BSMovie::CreateTileTextures's arithmetic in its order, so the quads land on the same pixels.
 		const float screenWidth = static_cast<float>(a_screenWidth);
 		const float screenHeight = static_cast<float>(a_screenHeight);
 		const float tile = static_cast<float>(a_tileSize);
@@ -95,10 +95,10 @@ namespace RenderGraph::Engine::Bink::Graph
 	{
 		constexpr const char* kShader = "Bink/BinkCopy.hlsl";
 		constexpr const char* kClientId = "cs.bink";
-		// D3D12's copy rules, which Vulkan's satisfy. Texture copy rows are 256-byte aligned and a copy starts at 512.
+		// D3D12's copy rules: rows are 256-byte aligned and a copy starts at 512.
 		constexpr std::uint32_t kRowAlignment = 256;
 		constexpr std::uint64_t kPlacementAlignment = 512;
-		// A 1920x1080 movie fits in one chunk. Larger movies are drawn in chunks of tile bands.
+		// A 1920x1080 movie fits. Larger ones are drawn in chunks of tile bands.
 		constexpr std::uint32_t kAtlasWidth = 2048;
 		constexpr std::uint32_t kAtlasHeight = 1152;
 
@@ -131,7 +131,7 @@ namespace RenderGraph::Engine::Bink::Graph
 		std::vector<std::vector<std::uint32_t>> chunks;  // each chunk fits the movie texture
 		std::uint64_t stagingBytes = 0;
 		// Render thread.
-		Staging decoding;  // this tick's staging region, from the first lock
+		Staging decoding;  // this tick's, from the first lock
 		Staging last;      // cleared once the engine's tiles hold a newer one
 	};
 
@@ -152,21 +152,18 @@ namespace RenderGraph::Engine::Bink::Graph
 		{
 			std::shared_ptr<Movie> movie;
 			Staging staging;
-			bool hdr = false;  // the frame's interface target is HDR's UI texture (Engine::UiTargets)
+			bool hdr = false;  // draws into HDR's UI texture
 		};
 
-		/** @brief The framebuffer, or HDR's UI texture while HDR output is on: its graph slot and its view's format. */
+		/** @brief A slot, and its view's format. */
 		struct DrawTarget
 		{
-			FrameAnchors::Texture resource;  // null when there is none
+			FrameAnchors::Texture resource;
 			rhi::Format format = rhi::Format::Unknown;
 			bool operator==(const DrawTarget&) const = default;
 		};
 
-		/**
-		* @brief What a registration is made for: both of the interface's targets (Engine::UiTargets). They are stable slots that
-		* follow the display size, so a resize changes nothing in the graph.
-		*/
+		/** @brief Both of the interface's targets (Engine::UiTargets). Their slots are stable, so a resize changes nothing in the graph. */
 		struct TargetsKey
 		{
 			DrawTarget framebuffer;
@@ -178,11 +175,11 @@ namespace RenderGraph::Engine::Bink::Graph
 		{
 			bool setUp = false;
 			std::unique_ptr<GraphResources::Texture2D> atlas;
-			// One slot set per target for the session, so every registration's passes read the same ones.
+			// One slot set per target for the session.
 			std::shared_ptr<const RunSlots<Frame>> framebufferSlots;
 			std::shared_ptr<const RunSlots<Frame>> hdrUiSlots;
 			::RenderGraph::Frame::DeclaredClient declared;
-			std::optional<TargetsKey> registered;  // the key of the newest registration
+			std::optional<TargetsKey> registered;  // the newest
 			org::OwnedDescriptorBinding sampler;
 			std::optional<Pending> pending;
 			std::uint64_t queued = 0;
@@ -197,14 +194,14 @@ namespace RenderGraph::Engine::Bink::Graph
 			return s_state;
 		}
 
-		/** @brief The tile program per target format, queued at setup with CS's setup batch. Render thread. */
+		/** @brief By target format. Render thread. */
 		std::map<rhi::Format, ::RenderGraph::Programs::Fixed<RasterProgram>>& TilePrograms()
 		{
 			static std::map<rhi::Format, ::RenderGraph::Programs::Fixed<RasterProgram>> programs;
 			return programs;
 		}
 
-		/** @brief Setup. Queues a_format's tile program once. */
+		/** @brief Setup. */
 		void QueueProgram(rhi::Format a_format)
 		{
 			if (TilePrograms().contains(a_format))
@@ -221,7 +218,7 @@ namespace RenderGraph::Engine::Bink::Graph
 				TilePrograms().emplace(a_format, std::move(program));
 		}
 
-		/** @brief a_format's tile program. Null when none was queued. Fatal before its build is done, which setup waits for. */
+		/** @brief Null when none was queued. Fatal before its build is done, which setup waits for. */
 		std::shared_ptr<const RasterProgram> TileProgram(rhi::Format a_format)
 		{
 			const auto found = TilePrograms().find(a_format);
@@ -245,7 +242,6 @@ namespace RenderGraph::Engine::Bink::Graph
 			std::shared_ptr<const RunSlots<Frame>> slots;
 		};
 
-		/** @brief Moves the movie texture between its declared shader-resource state and a copy destination. */
 		rhi::TextureBarrier AtlasBarrier(rhi::ResourceHandle a_texture, bool a_toCopy)
 		{
 			rhi::TextureBarrier barrier{};
@@ -258,24 +254,19 @@ namespace RenderGraph::Engine::Bink::Graph
 			barrier.afterAccess = a_toCopy ? copy : shader;
 			barrier.beforeLayout = a_toCopy ? rhi::ResourceLayout::ShaderResource : rhi::ResourceLayout::CopyDest;
 			barrier.afterLayout = a_toCopy ? rhi::ResourceLayout::CopyDest : rhi::ResourceLayout::ShaderResource;
-			// Each chunk overwrites the tiles it draws, and nothing else of the texture is read.
+			// Each chunk overwrites the tiles it draws.
 			barrier.discard = a_toCopy;
 			return barrier;
 		}
 
-		/**
-		 * @brief Draws the movie onto one target chunk by chunk, copying each chunk from staging and drawing from it.
-		 * The texture is a shader resource for each chunk's draws and ends as a copy destination, as declared. An empty slot records only
-		 * that transition.
-		 */
+		/** @brief Copies each chunk from staging, then draws from it. An empty slot records only the transition to the declared exit state. */
 		class DrawPass final : public org::TypedRenderGraphPass<DrawPass, PassFrame, DrawBindings>
 		{
 		public:
 			DrawPass(FrameAnchors::Texture a_target, std::shared_ptr<org::Resource> a_atlas, std::shared_ptr<const RunSlots<Frame>> a_slots) :
 				target(std::move(a_target)), atlas(std::move(a_atlas)), slots(std::move(a_slots)) {}
 
-			// The pass copies into the atlas between its draws, so it declares the atlas a shader resource on entry and leaves it as a copy
-			// destination. The copy-destination exit is the declared write.
+			// The atlas enters as a shader resource. Leaving it as a copy destination is the declared write.
 			DrawBindings Declare(org::PassBuilder& a_builder)
 			{
 				DrawBindings bindings{ a_builder.RenderTarget(target).View(), a_builder.ShaderResource(atlas).View() };
@@ -284,10 +275,10 @@ namespace RenderGraph::Engine::Bink::Graph
 				return bindings;
 			}
 
-			// Recorded late in the UI stage, the slot is read at record time so the kept recording stays current.
+			// The slot is read at record time, so the kept recording stays current.
 			void Revision(std::vector<std::uint64_t>&) const {}
 
-			// A late recording worker may record it: Record reads only its run's slot, which holds the movie's tiles and staging.
+			// Record reads only its run's slot.
 			static constexpr bool kRecordOnWorker = true;
 
 			PassFrame Prepare(const DrawBindings&, const org::PassPrepareContext&) const { return { slots }; }
@@ -305,10 +296,9 @@ namespace RenderGraph::Engine::Bink::Graph
 					toCopy();
 					return;
 				}
-				// The staging buffer stays until this recording's GPU work retires.
 				a_recording.Retain(frame);
 				const auto staging = frame->staging->buffer->GetAPIResource().GetHandle();
-				// The engine's tick cleared the target before this run, so the tiles draw over it.
+				// The engine's tick cleared the target before this run.
 				rhi::ColorAttachment colour{};
 				colour.rtv = a_recording.View(a_bindings.target);
 				colour.resource = a_recording.Resolve(a_bindings.target).GetHandle();
@@ -344,7 +334,7 @@ namespace RenderGraph::Engine::Bink::Graph
 					for (const auto index : chunk) {
 						const auto& tile = frame->movie->tiles[index];
 						std::memcpy(block.rect, tile.desc.rect, sizeof(block.rect));
-						// The pixel stage clamps to the tile's own texels, as the engine's separate textures clamp.
+						// The pixel stage clamps to the tile, as the engine's separate textures do.
 						block.uv[0] = static_cast<float>(tile.atlasX) / kAtlasWidth;
 						block.uv[1] = static_cast<float>(tile.atlasY) / kAtlasHeight;
 						block.uv[2] = static_cast<float>(tile.atlasX + tile.desc.width) / kAtlasWidth;
@@ -363,13 +353,13 @@ namespace RenderGraph::Engine::Bink::Graph
 			std::shared_ptr<const RunSlots<Frame>> slots;
 		};
 
-		/** @brief The registration for a_key: one pass per target it has. Each commit reads the targets of its own registration. */
+		/** @brief One pass per target. Each commit reads the targets of its own registration. */
 		FrameAnchors::ClientDesc MakeClient(const TargetsKey& a_key)
 		{
 			auto& state = Get();
 			FrameAnchors::ClientDesc client{};
 			client.id = kClientId;
-			// First in the Present anchor, since the other Present clients draw over the movie frame. Setup checked that a stage holds it.
+			// The other Present clients draw over the movie frame.
 			const auto add = [&](const DrawTarget& a_target, const std::shared_ptr<const RunSlots<Frame>>& a_slots, const char* a_name, std::int32_t a_order) {
 				if (!a_target.resource)
 					return;
@@ -391,7 +381,6 @@ namespace RenderGraph::Engine::Bink::Graph
 				if (!host)
 					return;
 				const org::RunRef run = org::host::CurrentRun(*host);
-				// Empty every target's entry for this run first, so nothing older is left there.
 				current.framebufferSlots->Store(run, nullptr);
 				current.hdrUiSlots->Store(run, nullptr);
 				if (!current.pending)
@@ -399,17 +388,16 @@ namespace RenderGraph::Engine::Bink::Graph
 				auto pending = std::move(*current.pending);
 				current.pending.reset();
 				const DrawTarget& target = pending.hdr ? hdrUi : framebuffer;
-				// Queue checked the newest registration, which Begin found in the schedule, so this one has the target.
+				// Begin found the newest registration in the schedule, and Queue checked it.
 				if (!target.resource)
 					return;
 				auto frame = std::make_shared<Frame>();
 				frame->movie = pending.movie;
 				frame->staging = std::move(pending.staging);
-				// Setup queued its target's program, and CS's setup waited for it.
 				frame->program = TileProgram(target.format);
 				frame->sampler = current.sampler.Index();
 				frame->samplerOwner = current.sampler.Owner();
-				// The bound version's size: a resize is a new version of the same slot.
+				// The bound version's size, as a resize is a new version.
 				frame->width = target.resource.Width();
 				frame->height = target.resource.Height();
 				(pending.hdr ? current.hdrUiSlots : current.framebufferSlots)->Store(run, std::move(frame));
@@ -423,10 +411,7 @@ namespace RenderGraph::Engine::Bink::Graph
 			return client;
 		}
 
-		/**
-		* @brief The key: the back buffer's and HDR's UI texture's slots and formats (Engine::UiTargets). Render thread, when a revision
-		* starts (and once at setup). A target with no slot has no resource, which the registration refuses.
-		*/
+		/** @brief Render thread, when a revision starts and at setup. */
 		TargetsKey CurrentTargets(const ::RenderGraph::Frame::Inputs& a_in)
 		{
 			const auto targets = UiTargets::Current(a_in);
@@ -438,7 +423,7 @@ namespace RenderGraph::Engine::Bink::Graph
 			return key;
 		}
 
-		/** @brief Why a target cannot be drawn onto, or null when it can. */
+		/** @brief Null when the target can be drawn onto. */
 		const char* Refusal(const DrawTarget& a_target, bool a_needsProgram = true)
 		{
 			if (!a_target.resource)
@@ -450,7 +435,7 @@ namespace RenderGraph::Engine::Bink::Graph
 			return nullptr;
 		}
 
-		/** @brief The registration for a_key. False, logged, when a target cannot be drawn onto, which the declaration makes fatal. */
+		/** @brief False, logged, when a target cannot be drawn onto. The declaration makes that fatal. */
 		bool MakeRegistration(const TargetsKey& a_key, FrameAnchors::ClientDesc& a_out)
 		{
 			if (const char* why = Refusal(a_key.framebuffer)) {
@@ -468,7 +453,7 @@ namespace RenderGraph::Engine::Bink::Graph
 			return true;
 		}
 
-		/** @brief Splits the tiles into chunks of whole column and row bands that each fit the movie texture. */
+		/** @brief Chunks of whole column and row bands that each fit the movie texture. */
 		void MakeChunks(Movie& a_movie, std::uint32_t a_tileSize)
 		{
 			std::uint32_t columns = 0, rows = 0;
@@ -543,7 +528,7 @@ namespace RenderGraph::Engine::Bink::Graph
 		state.atlas = std::make_unique<GraphResources::Texture2D>(atlas, "Bink::Movie", GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
 		state.framebufferSlots = std::make_shared<const RunSlots<Frame>>();
 		state.hdrUiSlots = std::make_shared<const RunSlots<Frame>>();
-		// The engine's PS sampler for this draw, from CreateSamplerStates (SE 75831), is trilinear and clamped.
+		// The engine's sampler for this draw, from CreateSamplerStates (SE 75831).
 		D3D11_SAMPLER_DESC sampler{};
 		sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
 		sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
@@ -559,13 +544,11 @@ namespace RenderGraph::Engine::Bink::Graph
 		                                                            nullptr;
 		if (missing)
 			RenderGraph::Fatal("Bink", missing);
-		// Both targets' tile programs join CS's setup batch, so the first revision registers the client. HDR's UI texture has
-		// another format than the framebuffer. The slots and formats are the session's, so no later key needs another program.
+		// Both programs join CS's setup batch, so no later key needs another. HDR's UI texture has another format than the framebuffer.
 		for (const auto* target : { &targets.framebuffer, &targets.hdrUi })
 			if (target->resource && target->format != rhi::Format::Unknown)
 				QueueProgram(target->format);
-		// One declaration for the session, so a movie never rebuilds the graph. Both targets are stable slots; UiTargets reads
-		// HdrEnabled, so the key depends on it.
+		// One declaration for the session, so a movie never rebuilds the graph. UiTargets reads HdrEnabled.
 		namespace RF = ::RenderGraph::Frame;
 		state.declared = RF::DeclareClient<TargetsKey>(
 			kClientId, RF::DependsOn(RF::Vars::HdrEnabled()),
@@ -577,12 +560,10 @@ namespace RenderGraph::Engine::Bink::Graph
 
 	bool Begin()
 	{
-		// The schedule does not hold the client's newest registration yet, so the tick lags.
 		const auto refuse = [](std::string_view a_reason) {
 			BinkTickLags().Report(a_reason);
 			return false;
 		};
-		// Setup makes the graph path for the session, so a tick without it is a tap error.
 		const auto fail = [](std::string_view a_reason) {
 			::RenderGraph::Frame::Driver::NoteTapError(::RenderGraph::Frame::Driver::TapError::EngineDraw, ::RenderGraph::Frame::SegmentId::Count,
 				fmt::format("a Bink movie tick: {}", a_reason));
@@ -593,7 +574,7 @@ namespace RenderGraph::Engine::Bink::Graph
 			return fail("the graph path is not set up");
 		if (!RenderGraphRuntime::Get().IsActive())
 			return fail("the render graph is not active");
-		// A queued frame that did not draw is an error, but not a reason to stop.
+		// Not a reason to stop.
 		if (state.executed < state.queued) {
 			state.lost += state.queued - state.executed;
 			logger::error("[ORG] Bink: a movie frame queued for its anchor did not draw ({} so far)", state.lost);
@@ -602,8 +583,8 @@ namespace RenderGraph::Engine::Bink::Graph
 		state.pending.reset();
 		if (!state.declared.Registered() || !state.registered)
 			return refuse("no frame revision has registered the Bink client yet");
-		// The UI stage's last schedule must hold the newest registration, since a tick can come before the frame's Begin.
-		// Until the revision that carries it is adopted, the tick lags. Setup checked that a stage holds the anchor.
+		// A tick can come before the frame's Begin, so the UI stage's last schedule must hold the newest registration. Until its revision is adopted,
+		// the tick lags.
 		if (!FrameAnchors::Place(kClientId, FrameAnchors::Anchor::Present).built)
 			return refuse("the UI stage's schedule does not hold the Bink client yet");
 		return true;
@@ -642,7 +623,7 @@ namespace RenderGraph::Engine::Bink::Graph
 			a_movie.decoding = AcquireStaging("Bink", a_movie.stagingBytes);
 		const auto& tile = a_movie.tiles[a_tile];
 		std::byte* const data = a_movie.decoding->mapped + tile.offset;
-		// The decoder writes only the video's part of an edge tile, and the rest must match the engine's zero-filled texels.
+		// The decoder writes only the video's part of an edge tile. The engine's texels there are zero.
 		if (tile.edge)
 			std::memset(data, 0, std::size_t(tile.rowPitch) * tile.desc.height);
 		a_rowPitch = tile.rowPitch;
@@ -654,7 +635,6 @@ namespace RenderGraph::Engine::Bink::Graph
 		auto& state = Get();
 		if (!state.setUp || !a_movie)
 			return false;
-		// The movie goes where the interface draws this frame: HDR's UI texture, which the composite reads, or the back buffer.
 		const bool hdr = UiTargets::DrawsIntoHdrUi();
 		if (hdr && !(state.registered && state.registered->hdrUi.resource))
 			return false;
@@ -664,7 +644,7 @@ namespace RenderGraph::Engine::Bink::Graph
 		} else if (!a_movie->last) {
 			return false;
 		}
-		// A tick that decoded nothing draws the last decoded frame again.
+		// Nothing decoded: draw the last frame again.
 		state.pending = Pending{ a_movie, a_movie->last, hdr };
 		++state.queued;
 		return true;
@@ -680,7 +660,7 @@ namespace RenderGraph::Engine::Bink::Graph
 		auto& state = Get();
 		state.pending.reset();
 		state.queued = state.committed = state.executed = 0;
-		// The stages' kept recordings retain the movie's last frames, so drop them to free those frames once the GPU is past them.
+		// The stages' kept recordings retain the movie's last frames.
 		FrameAnchors::DropKeptRecordings(FrameAnchors::Anchor::Present, "a Bink movie ended");
 	}
 }

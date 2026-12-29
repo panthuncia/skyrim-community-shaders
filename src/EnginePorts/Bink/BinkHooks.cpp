@@ -17,8 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
-// The movie player's hooks. A tick decodes and draws on the render
-// graph, lags and draws nothing, or is a tap error and draws nothing. The engine never draws the tiles there.
+// The movie player's hooks. A tick draws on the render graph, lags or is a tap error. The engine never draws the tiles.
 namespace RenderGraph::Engine::Bink
 {
 	namespace
@@ -27,8 +26,8 @@ namespace RenderGraph::Engine::Bink
 		// BSMoviePlayer is 0x30 bytes.
 		constexpr std::size_t kPlayerTiles = 0x08;
 		constexpr std::size_t kPlayerMode = 0x24;
-		// Mode 1 is the blocking play loop, whose ticks present themselves. Mode 2 is ticked only by MoviePlayer::TickInFrame
-		// (SE 87920, AE 90293), which nothing calls in SE 1.5.97 or AE 1.6.1170, so every tick is mode 1.
+		// Mode 1 is the blocking play loop, whose ticks present themselves. Mode 2 is ticked only by MoviePlayer::TickInFrame (SE 87920, AE 90293),
+		// which nothing calls.
 		constexpr std::uint32_t kModeBlocking = 1;
 
 		// The tile set BSMovie::CreateTileTextures returns is 0x70 bytes, followed by the texture pointers.
@@ -46,7 +45,7 @@ namespace RenderGraph::Engine::Bink
 			return *reinterpret_cast<const T*>(reinterpret_cast<const std::byte*>(a_base) + a_offset);
 		}
 
-		/** @brief Whether this thread owns Renderer::Lock, at Renderer +0x2790 SE or +0x27F0 AE. The startup logo holds it for the whole sequence. */
+		/** @brief Renderer::Lock, at Renderer +0x2790 SE or +0x27F0 AE. The startup logo's thread holds it for the whole sequence. */
 		bool HoldsRendererLock()
 		{
 			auto* renderer = CS_ENGINE_READ(Renderer, CapturePoint, RE::BSGraphics::Renderer::GetSingleton());
@@ -57,12 +56,10 @@ namespace RenderGraph::Engine::Bink
 		}
 
 		/**
-		 * @brief Claims rendering at the start of a blocking movie's first tick, since its thread only takes rendering at Renderer::Begin,
-		 * after Eligible ran. Once per ownership change. The tick has parked the render thread (MovieTickScope), and nothing else renders
-		 * until the movie ends in both cases it claims for:
-		 * - the main thread: the main menu's intro movie, and PlayBink from the console or Papyrus. The engine takes no lock for them, but
-		 *   the game's updates, which wake the render thread, wait for the movie;
-		 * - a thread that holds Renderer::Lock: the startup logo's, which holds it for the whole sequence.
+		 * @brief Claims rendering at the start of a blocking movie's first tick, since its thread only takes it at Renderer::Begin, after Eligible ran.
+		 * The tick has parked the render thread (MovieTickScope), and nothing else renders until the movie ends on the two threads it claims for:
+		 * - the main thread (the intro movie, and PlayBink from the console or Papyrus): the updates that wake the render thread wait for the movie;
+		 * - a thread that holds Renderer::Lock (the startup logo).
 		 * On any other thread the game would go on rendering beside the movie, so the tick stays a tap error.
 		 */
 		void ClaimForBlockingTick(std::uintptr_t a_player)
@@ -79,7 +76,7 @@ namespace RenderGraph::Engine::Bink
 				main ? "the main thread" : "under Renderer::Lock", FrameAnchors::IsRenderOwner() ? "" : " (the claim did not take: the tick is a tap error)");
 		}
 
-		/** @brief The engine's in-frame flag (SE 525009, set by Renderer::Begin), from the BGSMoviePlayer's vfunc +0x58 as the tick reads it. */
+		/** @brief The engine's in-frame flag (SE 525009, set by Renderer::Begin), read as the tick does, from the BGSMoviePlayer's vfunc +0x58. */
 		bool EngineInFrame()
 		{
 			static REL::Relocation<void**> player{ REL::RelocationID(525733, 412214) };
@@ -92,8 +89,8 @@ namespace RenderGraph::Engine::Bink
 		}
 
 		/**
-		 * @brief A blocking tick must start between frames, so its own Begin starts a Bink frame. One that starts inside an open frame
-		 * skips that Begin and would draw and present inside a frame described as another kind, so it is a tap error.
+		 * @brief A blocking tick must start between frames, so its own Begin starts a Bink frame. Inside an open frame it would skip that Begin and
+		 * present a frame described as another kind, so it is a tap error.
 		 */
 		void CheckFrameBoundary(std::uintptr_t a_player)
 		{
@@ -107,7 +104,6 @@ namespace RenderGraph::Engine::Bink
 					::GetCurrentThreadId(), frame.frame, Frame::KindName(frame.kind)));
 		}
 
-		/** @brief A tile set the engine made, with its layout, its tile textures and its graph side once made. */
 		struct Record
 		{
 			Layout layout;
@@ -120,7 +116,7 @@ namespace RenderGraph::Engine::Bink
 
 		struct Records
 		{
-			std::mutex mutex;  // tile sets are made and freed on the thread that plays them, which for the logo is not the main thread
+			std::mutex mutex;  // tile sets are made and freed on the playing thread, which for the logo is not the main thread
 			std::unordered_map<const void*, Record> sets;
 		};
 
@@ -130,7 +126,6 @@ namespace RenderGraph::Engine::Bink
 			return s_records;
 		}
 
-		/** @brief One tick of the player on this thread. */
 		struct Tick
 		{
 			std::uintptr_t player = 0;
@@ -148,13 +143,12 @@ namespace RenderGraph::Engine::Bink
 
 		thread_local Tick* t_tick = nullptr;
 
-		/** @brief A tick the graph has no place for. A tap error, and nothing draws its tiles. */
 		void RefuseBinkTick(std::string_view a_why, const std::source_location& a_where = std::source_location::current())
 		{
 			Frame::Driver::NoteTapError(Frame::Driver::TapError::EngineDraw, Frame::SegmentId::Count, fmt::format("a Bink movie tick: {}", a_why), a_where);
 		}
 
-		/** @brief Whether this tick may draw on the graph. Every case the port does not cover is a tap error. */
+		/** @brief Every case the port does not cover is a tap error. */
 		bool Eligible(std::uintptr_t a_player, const void* a_set)
 		{
 			if (!a_player || !a_set)
@@ -163,7 +157,7 @@ namespace RenderGraph::Engine::Bink
 				RefuseBinkTick("its player is not in mode 1 (no caller ticks another mode in SE or AE)");
 				return false;
 			}
-			// A blocking movie takes rendering at its tick's start (ClaimForBlockingTick), the startup logo too.
+			// Blocking movies have claimed rendering by now (ClaimForBlockingTick).
 			if (!FrameAnchors::IsRenderOwner()) {
 				RefuseBinkTick(fmt::format("it plays on thread {}, which does not own rendering", ::GetCurrentThreadId()));
 				return false;
@@ -171,7 +165,7 @@ namespace RenderGraph::Engine::Bink
 			return true;
 		}
 
-		/** @brief Makes a tile set's graph side the first time a tick of it draws on the graph. Render thread. */
+		/** @brief Makes the tile set's graph side once. Render thread. */
 		bool StartGraphTick(Tick& a_tick)
 		{
 			auto& records = GetRecords();
@@ -214,7 +208,7 @@ namespace RenderGraph::Engine::Bink
 				tick.set = a_player ? Read<const void*>(reinterpret_cast<const void*>(a_player), kPlayerTiles) : nullptr;
 				ClaimForBlockingTick(a_player);
 				CheckFrameBoundary(a_player);
-				// A lagging tick decodes into the graph's staging too, so the engine's tile textures are not mapped. It queues nothing.
+				// A lagging tick decodes into the graph's staging too, but queues nothing.
 				if (Eligible(a_player, tick.set)) {
 					tick.lags = !Graph::Begin();
 					StartGraphTick(tick);
@@ -229,7 +223,7 @@ namespace RenderGraph::Engine::Bink
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Renderer::LockTexture (SE 75514, AE 77306). A graph tick's tile gets its place in the staging buffer instead. */
+		/** @brief Renderer::LockTexture (SE 75514, AE 77306). A graph tick's tile goes to the staging buffer. */
 		struct LockTexture
 		{
 			static bool thunk(void* a_renderer, const void* a_block, std::uint32_t a_mapType, D3D11_MAPPED_SUBRESOURCE* a_mapped)
@@ -270,15 +264,13 @@ namespace RenderGraph::Engine::Bink
 			static void thunk(const void* a_set)
 			{
 				auto* tick = t_tick;
-				// The tiles go where the interface draws (Engine::UiTargets): with HDR on, the UI texture the composite reads. The scene
-				// below is cleared for a tick that lags too, so it does not show through.
+				// With HDR on the tiles go into the UI texture. The scene below is cleared for a tick that lags too, so it does not show through.
 				if (auto& hdr = globals::features::hdrDisplay; hdr.loaded)
 					hdr.PrepareMovieDraw();
 				if (tick && tick->movie && !tick->lags && a_set == tick->set && Graph::Queue(tick->movie)) {
 					GraphDrew(a_set);
 					return;
 				}
-				// The tick lagged or was a tap error where it left the graph, so nothing draws its tiles.
 				if (!tick)
 					RefuseBinkTick("a tile draw outside a movie tick");
 				else if (tick->movie && !tick->lags) {
@@ -289,7 +281,7 @@ namespace RenderGraph::Engine::Bink
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief BSMovie::CreateTileTextures (SE 87904, AE 90275), which makes the tile set's DYNAMIC textures and quads. */
+		/** @brief BSMovie::CreateTileTextures (SE 87904, AE 90275). */
 		struct CreateTileTextures
 		{
 			static void* thunk(std::uint32_t a_width, std::uint32_t a_height, std::int32_t a_bytesPerPixel, std::uint64_t a_tileSize, float a_scale, float a_x, float a_y)
@@ -318,7 +310,7 @@ namespace RenderGraph::Engine::Bink
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Drops a tile set's record before it is freed. */
+		/** @brief Before the tile set is freed. */
 		void Forget(const void* a_set)
 		{
 			if (!a_set)
@@ -337,12 +329,11 @@ namespace RenderGraph::Engine::Bink
 						record.graphFrames);
 				records.sets.erase(found);
 			}
-			// Frames in flight keep the graph's textures until their GPU work retires.
 			if (graphMovie && FrameAnchors::IsRenderOwner())
 				Graph::MovieEnded();
 		}
 
-		/** @brief BSMovie::FreeTiles (SE 87905, AE 90276). SE's play loop calls it directly, while on AE only Close frees tiles, with this inlined. */
+		/** @brief BSMovie::FreeTiles (SE 87905, AE 90276). SE's play loop calls it directly. */
 		struct FreeTiles
 		{
 			static void thunk(void* a_set)
@@ -353,7 +344,7 @@ namespace RenderGraph::Engine::Bink
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief BSMoviePlayer::Close (SE 87891, AE 90260), which frees tiles with FreeTiles inlined on AE. */
+		/** @brief BSMoviePlayer::Close (SE 87891, AE 90260), with FreeTiles inlined on AE. */
 		struct ClosePlayer
 		{
 			static void thunk(std::uintptr_t a_player)

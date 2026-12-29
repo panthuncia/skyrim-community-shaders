@@ -349,10 +349,10 @@ namespace RenderGraph::Engine::ImageSpace
 		LensFlareInputs ReadLensFlares()
 		{
 			LensFlareInputs in;
-			in.on = *At<const bool>(513349, 391128);                               // ToggleLensFlare's flag
+			in.on = *At<const bool>(513349, 391128);                                                          // ToggleLensFlare's flag
 			if (const auto* sun = *At<const RE::BSLensFlareRenderData* const>(527915, 414867); sun && in.on)  // the weather's sun lens flare
 				in.sun = ReadLensFlare(*sun);
-			const auto* direction = At<const float>(527924, 414871);               // Sun::Update's direction to the sun
+			const auto* direction = At<const float>(527924, 414871);  // Sun::Update's direction to the sun
 			in.sunDirection = { direction[0], direction[1], direction[2] };
 			in.sunVisibility = *At<const float>(527933, 414878);  // Sun::Update
 			const auto* tint = At<const float>(527934, 414879);   // the sky's sun flare colour
