@@ -6,7 +6,9 @@
 #include "Snapshot/Publication.h"
 #include "Snapshot/ShadowCameras.h"
 
+#include <algorithm>
 #include <cstring>
+#include <optional>
 
 namespace Snapshot::PrecipitationOcclusion
 {
@@ -50,28 +52,11 @@ namespace Snapshot::PrecipitationOcclusion
 		/** @brief NiCamera::SetViewFrustum (AE 70626): the near plane is at least far / ratio and the camera's minimum. */
 		void SetViewFrustum(const RE::NiFrustum& a_frustum, const MapCameraFixed& a_fixed, RE::NiFrustum& a_out)
 		{
-			float nearPlane = a_frustum.fNear;
-			const float limit = a_frustum.fFar / a_fixed.maxFarNearRatio;
-			if (nearPlane < limit)
-				nearPlane = limit;
-			if (nearPlane < a_fixed.minNear)
-				nearPlane = a_fixed.minNear;
 			a_out = a_frustum;
-			a_out.fNear = nearPlane;
+			a_out.fNear = (std::max)({ a_frustum.fNear, a_frustum.fFar / a_fixed.maxFarNearRatio, a_fixed.minNear });
 		}
 
 		bool SameBits(const void* a_a, const void* a_b, std::size_t a_size) { return std::memcmp(a_a, a_b, a_size) == 0; }
-
-		struct GameSide
-		{
-			RE::NiPoint3 previousForward{};
-			bool seeded = false;
-		};
-		GameSide& Game()
-		{
-			static GameSide game;
-			return game;
-		}
 
 		/** @brief Main::Precipitation::RenderOcclusion's test (AE 26175, SE 25634 + 0xC0). */
 		bool EngineMask(const RE::Sky& a_sky)
@@ -136,15 +121,8 @@ namespace Snapshot::PrecipitationOcclusion
 		camera.world.scale = a_inputs.fixed.scale;
 
 		const float half = cube * kHalf;
-		RE::NiFrustum frustum;
-		frustum.fLeft = -half;
-		frustum.fRight = half;
-		frustum.fTop = half;
-		frustum.fBottom = -half;
-		frustum.fNear = 1.0f;
 		const float farHalf = cube * kFarScale;
-		frustum.fFar = farHalf + farHalf;
-		frustum.bOrtho = true;
+		RE::NiFrustum frustum{ .fLeft = -half, .fRight = half, .fTop = half, .fBottom = -half, .fNear = 1.0f, .fFar = farHalf + farHalf, .bOrtho = true };
 		if (a_adjust)
 			a_adjust(frustum);
 		SetViewFrustum(frustum, a_inputs.fixed, camera.frustum);
@@ -158,12 +136,8 @@ namespace Snapshot::PrecipitationOcclusion
 		// translation, times the camera's view-projection. The engine stores that product transposed: its readers take mul(matrix, position).
 		DCLF::ShadowCameras::Camera matrices;
 		DCLF::ShadowCameras::CameraMatrices(a_camera.world, a_camera.frustum, a_camera.port, matrices);
-		std::array<float, 16> rows{ 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f };
 		const auto offset = a_eye - a_camera.world.translate;
-		rows[12] = offset.x;
-		rows[13] = offset.y;
-		rows[14] = offset.z;
-		rows[15] = 1.0f;
+		const std::array<float, 16> rows{ 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, offset.x, offset.y, offset.z, 1.0f };
 		const auto product = DCLF::ShadowCameras::Multiply(rows, matrices.viewProj);
 		std::array<float, 16> transposed;
 		FrameCamera::StoreTransposed(product, transposed.data());
@@ -213,12 +187,10 @@ namespace Snapshot::PrecipitationOcclusion
 			auto* rain = property ? reinterpret_cast<RE::BSParticleShaderRainEmitter*>(property->particleEmitter) : nullptr;
 			block.rainEmitter = rain != nullptr;
 			if (camera && main.valid) {
-				auto& game = Game();
+				static std::optional<RE::NiPoint3> previousForward;
 				const auto& r = camera->world.rotate.entry;
-				if (!game.seeded) {
-					game.previousForward = { r[0][0], r[1][0], r[2][0] };
-					game.seeded = true;
-				}
+				if (!previousForward)
+					previousForward.emplace(r[0][0], r[1][0], r[2][0]);
 				const auto& data = camera->GetRuntimeData2();
 				std::memcpy(block.fixed.port.data(), &data.port, sizeof(block.fixed.port));
 				block.fixed.scale = camera->local.scale;
@@ -227,14 +199,14 @@ namespace Snapshot::PrecipitationOcclusion
 				static const auto& direction = *reinterpret_cast<const RE::NiPoint3*>(REL::RelocationID(515509, 401648).address());
 				static const auto& cubeSize = *reinterpret_cast<const float*>(REL::RelocationID(515451, 401590).address());
 				// This one is what the engine's particle setup reads. The render side places its own box for its own camera (DrawnMask).
-				const ProjectionInputs inputs{ direction, cubeSize, game.previousForward, EyeOf(main), block.fixed };
+				const ProjectionInputs inputs{ direction, cubeSize, *previousForward, EyeOf(main), block.fixed };
 				block.direction = inputs.direction;
 				block.cubeSize = inputs.cubeSize;
 				block.previousForward = inputs.previousForward;
 				block.mask = Compute(inputs);
 				// The next update's call starts from this camera's forward, as the engine's camera kept it.
 				const auto& m = block.mask.world.rotate.entry;
-				game.previousForward = { m[0][0], m[1][0], m[2][0] };
+				previousForward.emplace(m[0][0], m[1][0], m[2][0]);
 				// RenderMask, which would write the rain emitter's projection, does not run.
 				if (rain) {
 					const auto projection = Projection(block.mask, inputs.eye.position);
