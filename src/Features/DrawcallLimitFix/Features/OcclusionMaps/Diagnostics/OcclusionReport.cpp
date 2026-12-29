@@ -1,5 +1,3 @@
-// The occlusion maps' report lines under CS_DCLF_STATS: each map DCLF drew or left empty, and the maps' render-thread time.
-
 #include "Features/DrawcallLimitFix/Features/OcclusionMaps/OcclusionMaps.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "SceneRenderer/Extensions/ShadowViews.h"
@@ -12,7 +10,7 @@ namespace DCLF::Features::OcclusionMaps
 	{
 		void Lines(std::uint32_t)
 		{
-			// The shadow counters are reset right after this point (Reports::Stats); the driver's frames are taken here.
+			// The shadow counters are reset right after this point (Reports::Stats).
 			const auto& shadow = IndirectDraws::Get().GetShadowStats();
 			const auto frames = FrameDriver::Get().TakeOcclusionFrames();
 			for (std::uint32_t v = 0; v < kOcclusionViews; ++v)

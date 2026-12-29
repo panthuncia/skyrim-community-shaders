@@ -45,7 +45,7 @@ namespace DCLF::PortalShapes
 	constexpr float kLightWalkMinFade = 0.05f;   // a dimmer light walks no rooms
 	constexpr std::uint32_t kMaxParentOps = 25;  // a child room starts without its parent's program when that holds more
 
-	// A light's room process camera, as the NiCamera constructor (AE 70624) and AE 70641 at identity leave it. Nothing updates it after.
+	// A light's room process camera as the NiCamera constructor (AE 70624) and AE 70641 at identity leave it. Nothing updates it after.
 	constexpr float kLightWorldToCam[16]{ 0.0f, 0.0f, 2.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f, 2.0f, 0.0f, 0.0f, -2.0f, 1.0f, 0.0f, 0.0f, 0.0f };
 	constexpr float kLightFrustum[6]{ -0.5f, 0.5f, 0.5f, -0.5f, 1.0f, 2.0f };
 	constexpr float kLightViewport[4]{ 0.0f, 1.0f, 1.0f, 0.0f };
@@ -62,7 +62,7 @@ namespace DCLF::PortalShapes
 	using PortalModel::kPortalTest;
 	using PortalModel::PlaneFromPoints;
 
-	/** @brief BSOcclusionShape vfunc 0x25: a plane (or portal), else a box. */
+	/** @brief vfunc 0x25: a plane (or portal), else a box. */
 	inline bool IsPlane(const void* a_shape) { return static_cast<const RE::BSOcclusionShape*>(a_shape)->IsOcclusionPlane(); }
 
 	inline float M(const void* a_shape, std::uint32_t a_row, std::uint32_t a_column) { return At<float>(a_shape, kShapeRotation + 4 * (3 * a_row + a_column)); }
@@ -76,7 +76,6 @@ namespace DCLF::PortalShapes
 
 	inline std::uint32_t ListCount(const void* a_owner, std::size_t a_head) { return At<std::uint32_t>(a_owner, a_head + kListCount); }
 
-	/** @brief AE 76165's and the shapes' camera: a world position. */
 	struct V
 	{
 		float x = 0.0f, y = 0.0f, z = 0.0f;

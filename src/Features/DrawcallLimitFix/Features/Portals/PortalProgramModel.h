@@ -1,7 +1,7 @@
 #pragma once
 
-// The engine-independent half of PortalViews: BSCompoundFrustum's token stream and builders, the programs' encoding
-// (PortalPrograms.h) and its CPU evaluation. The CPU tests use the same code as the oracle.
+// BSCompoundFrustum's token stream and builders, the programs' encoding (PortalPrograms.h) and its CPU evaluation. It needs nothing of
+// the engine, because the CPU tests build it.
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalBytecode.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
@@ -25,7 +25,6 @@ namespace DCLF::PortalModel
 	inline bool IsTest(std::uint32_t a_word) { return a_word == kPortalTest || a_word == kOccluderTest; }
 	inline bool IsOpen(std::uint32_t a_word) { return a_word == kAnd || a_word == kOr; }
 
-	/** @brief Every plane test's distance: ((n.y * p.y + n.x * p.x) + n.z * p.z) - d. */
 	inline float Dist(const std::array<float, 4>& a_plane, float a_x, float a_y, float a_z)
 	{
 		return ((a_plane[1] * a_y + a_plane[0] * a_x) + a_plane[2] * a_z) - a_plane[3];
@@ -61,7 +60,7 @@ namespace DCLF::PortalModel
 	};
 	static_assert(sizeof(PlaneSet) == 0x70 && sizeof(PlaneSet) == kPortalSetBytes);
 
-	/** @brief A BSCompoundFrustum operator record: token (4 AND, 5 OR, 6 close, 7/8 a test whose next record is its set), branches. */
+	/** @brief A BSCompoundFrustum operator record. A test's set index is the next record's word. */
 	struct Op
 	{
 		std::uint32_t word = 0, yes = 0, no = 0;
@@ -320,10 +319,7 @@ namespace DCLF::PortalModel
 		CompactEmptyGroups(t);
 	}
 
-	/**
-	 * @brief One side of a portal for SharedFrustum. A room side: its program in the visibility map, null when the walk did not
-	 * reach it. An unbound side (a null room): unbound space's program, never null, and whether the walk reached unbound space.
-	 */
+	/** @brief One side of a portal. A room side's program is null when the walk did not reach it. An unbound side always has unbound space's. */
 	struct SharedSide
 	{
 		const Program* program = nullptr;
@@ -332,10 +328,9 @@ namespace DCLF::PortalModel
 	};
 
 	/**
-	 * @brief BuildSharedCompoundFrustum (AE 106379): the frustum BSPortalSharedNode::OnVisible tests the shared node's children
-	 * against. It is the OR of the portal's two rooms' programs, each taken when its room is in the map and has operators. When a
-	 * side is in view with no operators (a room, or unbound space reached), the frustum is left empty and unfinalized: the view test
-	 * alone. An unbound side adds no operators: the engine takes it only when its program has none.
+	 * @brief BuildSharedCompoundFrustum (AE 106379): the OR of the portal's two rooms' programs, each taken when its room is reached and has
+	 * operators. When a side is in view with no operators, the frustum is left empty and unfinalized: the view test alone. An unbound
+	 * side adds no operators: the engine takes it only when its program has none.
 	 */
 	inline void SharedFrustum(Program& a_out, const SharedSide& a_entrance, const SharedSide& a_exit, const std::array<float, 3>& a_eye)
 	{
@@ -364,7 +359,7 @@ namespace DCLF::PortalModel
 		Finalize(a_out);
 	}
 
-	/** @brief One directory entry's source: a program (null when not reached), its room's cull mode, and whether it is a room's. */
+	/** @brief One directory entry's source. */
 	struct EncodeEntry
 	{
 		const Program* program = nullptr;
@@ -372,14 +367,13 @@ namespace DCLF::PortalModel
 		bool room = false;  // a room's program (1 + index); unbound space's (program 0) drops skipViewFrustum
 	};
 
-	/** @brief What lowering an entry did. A rejected stream is encoded as a single ACCEPT. */
 	struct EncodeError
 	{
 		std::uint32_t program = 0;
 		const char* what = nullptr;
 	};
 
-	/** @brief Writes PortalPrograms.h's words. a_onError, if given, hears of each stream the lowering rejected. */
+	/** @brief Writes PortalPrograms.h's words. A stream the lowering rejects is reported to a_onError and encoded as a single ACCEPT. */
 	template <class OnError>
 	void Encode(const PlaneSet& a_view, std::span<const EncodeEntry> a_entries, std::vector<std::uint32_t>& a_words, OnError&& a_onError)
 	{
@@ -404,7 +398,7 @@ namespace DCLF::PortalModel
 			entry[0] = kPortalReached | (source.room && program->skipView ? kPortalSkipView : 0u);
 			const std::uint32_t ops = program->freeOp && program->finalized ? std::min<std::uint32_t>(program->freeOp + 3, static_cast<std::uint32_t>(program->ops.size())) : 0u;
 			const std::uint32_t planes = ops ? std::min<std::uint32_t>(program->freePlane, static_cast<std::uint32_t>(program->sets.size())) : 0u;
-			// A rejected stream must not throw. It accepts the bound, and the view test still applies.
+			// It accepts the bound, and the view test still applies.
 			if (ops) {
 				try {
 					compiled[p] = PortalBytecode::Lower<Op>(std::span(program->ops).first(ops), program->firstOp, planes);
@@ -431,7 +425,6 @@ namespace DCLF::PortalModel
 		a_words.insert(a_words.end(), setWords.begin(), setWords.end());
 	}
 
-	/** @brief What decided a Visible verdict (PortalViews::Visible names it). */
 	enum class Reason : std::uint8_t
 	{
 		kNoProgram,

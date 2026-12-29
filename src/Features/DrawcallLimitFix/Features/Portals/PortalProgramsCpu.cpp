@@ -34,7 +34,7 @@ namespace DCLF::Portals
 			return ((a_w.Float(a_plane + 1) * a_c[1] + a_w.Float(a_plane) * a_c[0]) + a_c[2] * a_w.Float(a_plane + 2)) - a_w.Float(a_plane + 3);
 		}
 
-		/** @brief PortalViewTest: outside when the bound is wholly behind an active view plane. */
+		/** @brief PortalViewTest. */
 		bool ViewTest(const Words& a_w, std::size_t a_base, const float a_c[3], float a_r)
 		{
 			const std::uint32_t mask = a_w[a_base + kMaskWord];
@@ -44,10 +44,7 @@ namespace DCLF::Portals
 			return true;
 		}
 
-		/**
-		 * @brief PortalPlaneSetTest. The verdict is an OR over the active planes, so stopping at the first deciding plane gives the
-		 * same answer as the shader's fixed six-plane calculation.
-		 */
+		/** @brief PortalPlaneSetTest, which decides by an OR over the active planes, so stopping at the first deciding one gives the same answer. */
 		bool PlaneSetTest(const Words& a_w, std::size_t a_set, std::uint32_t a_kind, const float a_c[3], float a_r)
 		{
 			const std::uint32_t mask = a_w[a_set + kMaskWord];
@@ -100,7 +97,6 @@ namespace DCLF::Portals
 		const bool alwaysDraw = a_nodeFlags & kPortalNodeAlwaysDraw, preprocessed = a_nodeFlags & kPortalNodePreprocessed, hidden = a_nodeFlags & kPortalNodeNotVisible;
 		if (a_radius == 0.0f && !alwaysDraw)
 			return 0;
-		// A room the walk did not reach is not culled into.
 		if (a_program != 0u && !(flags & kPortalReached))
 			return 0;
 		if (cullMode == 2u)
@@ -119,13 +115,10 @@ namespace DCLF::Portals
 
 	namespace
 	{
-		// The most bounds PlaneGroupSse carries.
+		// The bounds PlaneGroupSse carries.
 		constexpr std::uint32_t kGroup = 32;
 
-		/**
-		 * @brief PortalPrograms' plane set test in SSE over up to 32 bounds, as a mask of a_lanes: eight vectors of four, a vector only
-		 * while a bound of a_lanes is in it. Stops once every bound is decided. Keeps PortalDistance's order.
-		 */
+		/** @brief PlaneSetTest in SSE over the bounds of a_lanes, as a mask. Stops once every bound is decided. */
 		std::uint32_t PlaneGroupSse(const std::uint32_t* a_set, std::uint32_t a_kind, const float* a_x, const float* a_y, const float* a_z, const float* a_r,
 			std::uint32_t a_lanes)
 		{
@@ -147,11 +140,11 @@ namespace DCLF::Portals
 				if (((a_kind == kPortal ? outside : notContained) & a_lanes) == a_lanes)
 					break;
 			}
-			// A portal passes the bounds not outside, an occluder those not contained (no active plane: none outside, none not contained).
+			// A portal passes the bounds not outside, an occluder those not contained.
 			return (a_kind == kPortal ? ~outside : notContained) & a_lanes;
 		}
 
-		/** @brief Simd::PlaneChunksFn in SSE: each chunk's PlaneGroupSse. */
+		/** @brief Simd::PlaneChunksFn in SSE. */
 		void PlaneChunksSse(const std::uint32_t* a_set, std::uint32_t a_kind, const float* a_x, const float* a_y, const float* a_z, const float* a_r,
 			const std::uint16_t* a_lanes, std::uint16_t* a_pass, std::uint32_t a_chunks)
 		{
@@ -166,7 +159,7 @@ namespace DCLF::Portals
 			                                                &PlaneChunksSse;
 		}
 
-		/** @brief The batch test walked once over all a_count bounds, each operator over the 16-bound chunks routed to it. */
+		/** @brief Each operator once, over the 16-bound chunks routed to it. */
 		void WalkOpMajor(const std::uint32_t* a_w, const std::uint32_t* a_records, const std::uint32_t* a_programSets, std::uint32_t a_sets, std::uint32_t a_ops,
 			std::uint32_t a_first, std::uint32_t a_flags, bool a_viewOnly, Direct::Simd::PlaneChunksFn a_chunksTest, const float* a_x, const float* a_y, const float* a_z,
 			const float* a_r, const std::uint16_t* a_lanes, std::uint32_t a_count, std::uint8_t* a_rejected)
@@ -186,7 +179,7 @@ namespace DCLF::Portals
 			if (a_viewOnly) {
 				inView.assign(pass.begin(), pass.end());
 			} else if (a_first < a_ops) {
-				// Zero between calls, because the walk clears each operator's masks as it takes them.
+				// Zero between calls: the walk clears each operator's masks as it takes them.
 				if (routes.size() < std::size_t(a_ops) * chunks)
 					routes.resize(std::size_t(a_ops) * chunks, 0u);
 				std::uint16_t* firstRoute = routes.data() + std::size_t(a_first) * chunks;

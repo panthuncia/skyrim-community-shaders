@@ -1,5 +1,3 @@
-// The portal-strict point lights' per-object gate (StrictGates.h): the chain, its verdict per context, and the programs reader.
-
 #include "Features/DrawcallLimitFix/Features/Portals/StrictGates.h"
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalContextAtlas.h"
@@ -74,7 +72,6 @@ namespace DCLF::Portals
 		const auto state = ScenePublish::GateFactsOf(a_object, a_out);
 		if (state != ChainState::Unknown)
 			return state != ChainState::Pending;
-		// The callers hold a_object (a listed fade root, or a table's geometry); only a logged or fatal miss names it.
 		Engine::LiveReads::NoteMiss(Engine::LiveReads::Miss::PortalChain, a_object, [&] {
 			return Engine::LiveReads::Describe(static_cast<const RE::NiAVObject*>(a_object), "portal chain");  // lifetime-ok: held by the caller, a diagnostic at a logged miss
 		});

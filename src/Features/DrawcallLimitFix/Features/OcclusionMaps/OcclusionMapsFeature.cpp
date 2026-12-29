@@ -1,5 +1,3 @@
-// OcclusionMaps: Skylighting's sky occlusion map and the precipitation mask, drawn by Core's shadow engine.
-
 #include "Features/DrawcallLimitFix/Features/OcclusionMaps/OcclusionMaps.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include "Features/Skylighting.h"
@@ -25,8 +23,8 @@ namespace DCLF::Features::OcclusionMaps
 		}
 
 		/**
-		 * @brief Skylighting's probe grid floor, latched before this frame's grid update. It takes the lower of the last update's bottom
-		 * and this frame's, so a camera that moved down draws no fewer occluders. -FLT_MAX after a reset.
+		 * @brief Skylighting's probe grid floor, latched before this frame's grid update: the lower of the last update's bottom and this frame's, so
+		 * a camera that moved down draws no fewer occluders. -FLT_MAX after a reset.
 		 */
 		float SkyFloorHeight()
 		{
@@ -41,10 +39,6 @@ namespace DCLF::Features::OcclusionMaps
 		}
 		constexpr bool kPrecipitationAvailable = true;
 
-		/**
-		 * @brief The maps' contributions. The sky map exists while Skylighting is loaded, the mask always.
-		 * The mask uses Skylighting's occluder rule when it is loaded.
-		 */
 		void Install(Api::InstallContext& a_context)
 		{
 			a_context.RegisterOcclusionMap({ .map = Api::OcclusionMap::Sky,

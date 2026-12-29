@@ -1,5 +1,3 @@
-// Portals: the walk's thunk, the main cull input and its programs buffer, and RoomVisibility's detours.
-
 #include "Features/DrawcallLimitFix/Features/Portals/PortalPrograms.h"
 #include "Features/DrawcallLimitFix/Features/Portals/PortalViews.h"
 #include "Features/DrawcallLimitFix/Features/Portals/Portals.h"
@@ -32,18 +30,18 @@ namespace DCLF::Features::Portals
 		constexpr std::uintptr_t kSetupBeforeWalk = 0x6E;
 
 		/**
-		 * The engine's main camera walk. Its products are covered: CS answers Main::IsRoomVisible from PortalViews and builds no scene
-		 * lists from the walk's map, the list processes take the camera in the game half, and WriteCameraRoom keeps the camera's room for the
-		 * sky. So the walk is skipped, and the world bound refreshes of the rooms (in the setup) and of the cells' multibound nodes (in the walk's function)
-		 * that race the overlapped tail's writers. The rest runs: the occluder resets, the planes' judgement (AE 106380),
-		 * the frustums, the multibound results the tree loop reads, the land fade ramp and the distant objects' cull.
+		 * @brief The engine's main camera walk is skipped, because DCLF covers its products: IsRoomVisible is answered from PortalViews, no scene
+		 * lists are built from its map, and WriteCameraRoom keeps the camera's room for the sky. The world bound refreshes of the rooms (in the
+		 * setup) and of the cells' multibound nodes go too, since they race the overlapped tail's writers. The rest runs: the occluder
+		 * resets, the planes' judgement (AE 106380), the frustums, the multibound results the tree loop reads, the land fade ramp and the
+		 * distant objects' cull.
 		 */
 		namespace EngineWalk
 		{
 			std::atomic<bool> skip{ false };
 			std::atomic<std::uint64_t> setupNs{ 0 }, setups{ 0 }, walkNs{ 0 }, walks{ 0 };
 
-			/** @brief AE 13409: occluder states reset and the rooms' world bounds refreshed. Skipped: the rooms' occluders reset here. */
+			/** @brief AE 13409: resets occluder states and refreshes the rooms' world bounds. Skipped, only the states are reset. */
 			struct Setup
 			{
 				static void thunk(void* a_tes, void* a_process, std::uint64_t a_arg, bool a_rooms)
@@ -75,7 +73,6 @@ namespace DCLF::Features::Portals
 			// jz rel32` (the jz at +0x84), and the multibound nodes' world bound refresh, `call [rax+0x178]` at +0x4A8.
 			constexpr std::size_t kGraphTestJump = 0x84, kMultiBoundRefresh = 0x4A8;
 
-			/** @brief Whether the walk's function is the engine's code at both sites. */
 			bool WalkSitesMatch(std::uintptr_t a_walk)
 			{
 				const auto* b = reinterpret_cast<const std::uint8_t*>(a_walk);
@@ -85,9 +82,7 @@ namespace DCLF::Features::Portals
 				       b[kGraphTestJump + 1] == 0x84 && std::memcmp(b + kMultiBoundRefresh, kRefresh, sizeof(kRefresh)) == 0;
 			}
 
-			/**
-			 * @brief Main thread, the walk's first call: the walk is skipped once DCLF's walk and its room visibility answers are in.
-			 */
+			/** @brief Whether to skip the walk. Main thread, at its first call. */
 			bool Decide(std::uintptr_t a_walk)
 			{
 				if (!Extensions::EntryOwnershipInstalled() || !RoomVisibility::Installed() || !Setup::func.address()) {
@@ -108,9 +103,9 @@ namespace DCLF::Features::Portals
 			}
 
 			/**
-			 * @brief The camera's room in the process's portal entry, which the skipped walk sets. Sky::Update reads it (AE 36616, SE 35606) for
-			 * the room's lighting template: an interior's ambient, directional and fog colours. Main thread, after PortalViews' walk, through
-			 * the engine's setter (AE 76116, SE 74392), which moves the references. Without a graph the engine leaves the room as it was.
+			 * @brief The camera's room in the process's portal entry, which the skipped walk sets. Sky::Update reads it (AE 36616, SE 35606) for the
+			 * room's lighting template. Main thread, after PortalViews' walk, through the engine's setter (AE 76116, SE 74392), which moves the
+			 * references. Without a graph the engine leaves the room as it was.
 			 */
 			void WriteCameraRoom(void* a_process)
 			{
@@ -136,10 +131,10 @@ namespace DCLF::Features::Portals
 			}
 		}
 
-		/** @brief The writers of a portal graph's lists that Build reads: its rooms' (a reference's 3D attached or released), and its always-render children's. */
+		/** @brief The writers of a portal graph's rooms and always-render children, which Build reads. */
 		namespace GraphLists
 		{
-			/** @brief BSPortalGraph::AddRoom and RemoveRoom, the only writers of the graph's rooms (+0x40) besides its destructor. */
+			/** @brief The only writers of the graph's rooms (+0x40) besides its destructor. */
 			template <int Writer>
 			struct RoomWrite
 			{
@@ -164,7 +159,7 @@ namespace DCLF::Features::Portals
 			}
 		}
 
-		/** @brief Main::Update's portal walk (AE 13408). DCLF's walk follows it with the same camera, before the list build. */
+		/** @brief Main::Update's portal walk (AE 13408). DCLF's follows with the same camera, before the list build. */
 		struct PortalWalk
 		{
 			static void thunk(void* a_tes, void* a_process)
@@ -188,7 +183,7 @@ namespace DCLF::Features::Portals
 			static inline REL::Relocation<decltype(thunk)> func;
 		};
 
-		/** @brief Writes the walk's thunk, which the entry ownership's install requires. Chained, since Preflight required a CALL. */
+		/** @brief Chained, since Preflight required a CALL. */
 		void EarlyHooks()
 		{
 			const auto base = REL::Module::get().base();
@@ -209,7 +204,6 @@ namespace DCLF::Features::Portals
 			RoomVisibility::Preflight();
 		}
 
-		/** @brief Each asked root's program: its room's (ProgramsOf, from the scene family's records), in Core's order. */
 		void Judge(Api::RootProgramsJudge& a_roots)
 		{
 			auto& portals = PortalViews::Get();

@@ -1,8 +1,7 @@
 #pragma once
 
-// The multibound shapes' tests the portal walk calls, as pure functions on the shape's bytes (AE 1.6.1170). The render-thread walk
-// runs on a copy of the graph (PortalGraph.h) on any thread, so it calls no engine function. Each function names the engine
-// function it ports and keeps its operand order, so that the results can match the engine's to the last bit on AE.
+// The multibound shapes' tests as pure functions on the shape's bytes (AE 1.6.1170), because the render-thread walk runs on a copy of
+// the graph and calls no engine function. Each keeps the engine's operand order, so that the results can match to the last bit on AE.
 
 #include "Features/DrawcallLimitFix/Features/Portals/PortalProgramModel.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -60,14 +59,14 @@ namespace DCLF::PortalShapes::Ports
 		});
 	}
 
-	/** @brief AE 75918, BSMultiBoundAABB vfunc 0x2C: the point within the box, past each face by at most the tolerance. */
+	/** @brief AE 75918, BSMultiBoundAABB vfunc 0x2C. */
 	inline bool AabbContains(const void* a_s, const float a_p[3])
 	{
 		return !((std::abs(a_p[0] - F(a_s, 0x1C)) - F(a_s, 0x2C)) > kContainsTolerance) && !((std::abs(a_p[1] - F(a_s, 0x20)) - F(a_s, 0x30)) > kContainsTolerance) &&
 		       !((std::abs(a_p[2] - F(a_s, 0x24)) - F(a_s, 0x34)) > kContainsTolerance);
 	}
 
-	/** @brief AE 75915, BSMultiBoundAABB vfunc 0x29: no active plane has every corner behind it. A flat box (no z extent) tests four. */
+	/** @brief AE 75915, BSMultiBoundAABB vfunc 0x29. */
 	inline bool AabbWithin(const void* a_s, const Set& a_set)
 	{
 		const float hz = F(a_s, 0x34);
@@ -79,7 +78,7 @@ namespace DCLF::PortalShapes::Ports
 		return CornersWithin(c, flat, a_set);
 	}
 
-	/** @brief AE 75916, BSMultiBoundAABB vfunc 0x2A: the box wholly in front of every active plane. */
+	/** @brief AE 75916, BSMultiBoundAABB vfunc 0x2A. */
 	inline bool AabbCompletelyWithin(const void* a_s, const Set& a_set)
 	{
 		return EveryPlane(a_set, [&](const std::array<float, 4>& n) {
@@ -113,7 +112,7 @@ namespace DCLF::PortalShapes::Ports
 		return out;
 	}
 
-	/** @brief AE 75936, BSMultiBoundOBB vfunc 0x2C: the point's projection on each axis within the half extent, by the tolerance. */
+	/** @brief AE 75936, BSMultiBoundOBB vfunc 0x2C. */
 	inline bool ObbContains(const void* a_s, const float a_p[3])
 	{
 		if (static_cast<const std::uint8_t*>(a_s)[0x64])
@@ -129,7 +128,7 @@ namespace DCLF::PortalShapes::Ports
 		return true;
 	}
 
-	/** @brief AE 75934, BSMultiBoundOBB vfunc 0x29: no active plane has every corner behind it. A flat box tests four corners. */
+	/** @brief AE 75934, BSMultiBoundOBB vfunc 0x29. */
 	inline bool ObbWithin(const void* a_s, const Set& a_set)
 	{
 		if (static_cast<const std::uint8_t*>(a_s)[0x64])
@@ -138,7 +137,7 @@ namespace DCLF::PortalShapes::Ports
 		return CornersWithin(ObbCorners(a_s), std::bit_cast<std::uint32_t>(F(a_s, 0x34)) == 0, a_set);
 	}
 
-	/** @brief AE 75935, BSMultiBoundOBB vfunc 0x2A: every corner in front of every active plane. */
+	/** @brief AE 75935, BSMultiBoundOBB vfunc 0x2A. */
 	inline bool ObbCompletelyWithin(const void* a_s, const Set& a_set)
 	{
 		if (static_cast<const std::uint8_t*>(a_s)[0x64])
@@ -152,7 +151,7 @@ namespace DCLF::PortalShapes::Ports
 		});
 	}
 
-	/** @brief AE 76399, BSMultiBoundSphere vfunc 0x2C: the point nearer the centre than the radius. */
+	/** @brief AE 76399, BSMultiBoundSphere vfunc 0x2C. */
 	inline bool SphereContains(const void* a_s, const float a_p[3])
 	{
 		const float dz = a_p[2] - F(a_s, 0x20), dx = a_p[0] - F(a_s, 0x18), dy = a_p[1] - F(a_s, 0x1C);
@@ -165,14 +164,14 @@ namespace DCLF::PortalShapes::Ports
 		return ((F(a_s, 0x1C) * a_n[1] + F(a_s, 0x18) * a_n[0]) + F(a_s, 0x20) * a_n[2]) - a_n[3];
 	}
 
-	/** @brief AE 76396, BSMultiBoundSphere vfunc 0x29: not wholly behind an active plane. */
+	/** @brief AE 76396, BSMultiBoundSphere vfunc 0x29. */
 	inline bool SphereWithin(const void* a_s, const Set& a_set)
 	{
 		const float r = F(a_s, 0x24);
 		return EveryPlane(a_set, [&](const std::array<float, 4>& n) { return SphereDistance(a_s, n) > -r; });
 	}
 
-	/** @brief AE 76397, BSMultiBoundSphere vfunc 0x2A: wholly in front of every active plane. */
+	/** @brief AE 76397, BSMultiBoundSphere vfunc 0x2A. */
 	inline bool SphereCompletelyWithin(const void* a_s, const Set& a_set)
 	{
 		const float r = F(a_s, 0x24);

@@ -1,4 +1,3 @@
-// Portal and occluder programs for the main camera and the shadow lights, built on the game thread.
 // Each function names the engine function it ports (AE 1.6.1170). The arithmetic keeps the engine's grouping wherever it decides
 // a comparison, so that the results can match the engine's to the last bit on AE.
 
@@ -41,7 +40,7 @@ namespace DCLF
 		using namespace Engine;
 		using namespace PortalShapes;
 
-		/** @brief The ceiling as the box silhouette takes it: cvttss2si, then up by one unless exact or negative (INT_MIN saturates). */
+		/** @brief The box silhouette's ceiling: cvttss2si, then up by one unless exact or negative (INT_MIN saturates). */
 		std::int32_t Ceil(float a_value)
 		{
 			std::int32_t t = std::isfinite(a_value) && std::abs(a_value) < 2147483520.0f ? static_cast<std::int32_t>(a_value) : std::numeric_limits<std::int32_t>::min();
@@ -51,8 +50,8 @@ namespace DCLF
 		}
 
 		/**
-		 * @brief Whether the edge from a to b shows in a_set. a_outsideA and a_outsideB are the planes each end is outside of. An edge with
-		 * ends outside different planes shows when it crosses one of them at a point no other plane rejects.
+		 * @brief Whether the edge from a to b shows in a_set, given the planes each end is outside of. With ends outside different planes, it shows
+		 * when it crosses one of them at a point no other plane rejects.
 		 */
 		bool EdgeVisible(const PortalModel::PlaneSet& a_set, const V& a, const V& b, std::uint32_t a_outsideA, std::uint32_t a_outsideB)
 		{
@@ -80,10 +79,7 @@ namespace DCLF
 			return visible;
 		}
 
-		/**
-		 * @brief Runs a program: a_test(token, set) answers each test. One that reaches no verdict, because it loops or jumps past its
-		 * end, counts as visible: the walk then opens the portal, which draws more and hides nothing.
-		 */
+		/** @brief Runs a program with a_test(token, set). One that reaches no verdict counts as visible, which draws more and hides nothing. */
 		template <class F>
 		bool RunProgram(const PortalModel::Program& a_program, F&& a_test)
 		{
@@ -203,7 +199,6 @@ namespace DCLF
 		/** @brief Whether no edge of a portal was clipped. */
 		bool Unclipped(const std::array<std::uint8_t, 4>& a_flags) { return a_flags == std::array<std::uint8_t, 4>{}; }
 
-		/** @brief Calls slot a_slot of a_object's engine vtable with a pointer argument. */
 		template <class R, class A>
 		R CallVirtual(const void* a_object, std::size_t a_slot, const A* a_argument)
 		{
@@ -242,9 +237,8 @@ namespace DCLF
 
 	void PortalViews::IndexGraph(const void* a_graph, bool a_roomsChanged, bool a_listsWritten)
 	{
-		// Each portal's shared node once: the graph's portals, then each room's in the graph's room order. Their programs follow the
-		// rooms', then one for the always-render children. The portals are listed at every walk: the engine edits their rooms' lists in
-		// code inlined into several functions, so no event names those edits.
+		// Each portal's shared node once: the graph's portals, then each room's in the graph's room order. They are listed at every walk,
+		// because the engine edits the rooms' lists in code inlined into several functions, so no event names those edits.
 		std::vector<SharedNode> nodes;
 		nodes.reserve(sharedNodes.size());
 		const auto add = [&](const void* a_portal) {
@@ -266,8 +260,7 @@ namespace DCLF
 			sharedPrograms = std::move(programs);
 			sharedNodes = std::move(nodes);
 		}
-		// The always-render list grows as the graph's pending list (+0x78) moves into it (AE 76141), when a reference touches two
-		// or more portals as it is placed.
+		// The always-render list grows as the pending list (+0x78) moves into it (AE 76141), when a placed reference touches two or more portals.
 		const auto* children = At<const void* const*>(a_graph, kGraphAlwaysRender);
 		const std::uint32_t count = children ? At<std::uint32_t>(a_graph, kGraphAlwaysRenderCount) : 0;
 		if (!alwaysRender || (a_listsWritten && (alwaysRenderList.size() != count || (count && !std::equal(alwaysRenderList.begin(), alwaysRenderList.end(), children))))) {
@@ -287,9 +280,8 @@ namespace DCLF
 	void PortalViews::BuildShared()
 	{
 		// DrawWorld_BuildSceneLists (AE 36643+0x7c0) and ShadowSceneNode::OnVisible (AE 106322+0x210) go through every portal of each popped
-		// room. The first time a shared node comes up, BuildSharedCompoundFrustum (AE 106379) puts its frustum in the visibility map, and
-		// BSPortalSharedNode::OnVisible (AE 76448) culls the node's children through it in the process's cull mode. A shared node that
-		// no popped room has a portal to is never culled into, so its children are not drawn.
+		// room and build a shared node's frustum the first time it comes up (AE 106379). BSPortalSharedNode::OnVisible (AE 76448) culls the
+		// node's children through it. Without a popped room's portal they are never culled into, so not drawn.
 		frame.shared.resize(sharedNodes.size());
 		frame.sharedReached.assign(sharedNodes.size(), 0);
 		if (!sharedPrograms)
@@ -364,7 +356,7 @@ namespace DCLF
 
 	void PortalViews::AddPortal(Program& a_program, const void* a_portal)
 	{
-		// AE 76829: a portal test against the portal's planes from the camera, all six on (off within 5 units of its plane).
+		// AE 76829: all six planes on, or none within 5 units of the portal's plane.
 		const auto c = Corners(a_portal);
 		const std::uint32_t s = a_program.freePlane;
 		EmitTest(a_program, kPortalTest, s);
@@ -461,8 +453,7 @@ namespace DCLF
 			Note("      start occluder {} plane: state 2, skipped", a_occluder);
 			return;
 		}
-		// An untested start-room plane is judged as Build judges graph planes, not by WithinFrustumDistFirst. That function has a rectangle
-		// bug that accepts planes wholly outside the view.
+		// Not by WithinFrustumDistFirst, whose rectangle bug accepts planes wholly outside the view.
 		if (state == 0 && !PlaneJudged(a_occluder)) {
 			Note("      start occluder {} plane: state 0, judged out", a_occluder);
 			return;
@@ -479,8 +470,7 @@ namespace DCLF
 
 	void PortalViews::AddOccluderRoom(Program& a_program, const void* a_occluder, const Program* a_parent)
 	{
-		// AE 76830: an occluder of a room reached through a portal. A plane counts only once accepted this frame, and nothing in
-		// the walk accepts one, so only graph planes accepted at Build take part.
+		// AE 76830: an occluder of a room reached through a portal. Nothing in the walk accepts a plane, so only those accepted before it count.
 		if (!Plane(a_occluder)) {
 			bool ok = false;
 			const std::uint32_t stateBefore = states[a_occluder];
@@ -646,8 +636,8 @@ namespace DCLF
 
 	bool PortalViews::PlaneJudged(const void* a_plane)
 	{
-		// AE 106433, HighActorCuller::Operate's occluder test, which judges every untested graph occluder before Main::Update's walk.
-		// It tests the eye-relative corners (AE 76433) and takes a one-sided plane only with the eye behind it (AE 76438).
+		// AE 106433, HighActorCuller::Operate's test, which judges every untested graph occluder before Main::Update's walk. It takes the
+		// eye-relative corners (AE 76433), and a one-sided plane only with the eye behind it (AE 76438).
 		const auto c = Corners(a_plane);
 		const auto& e = camera.eye;
 		Quad relative;
