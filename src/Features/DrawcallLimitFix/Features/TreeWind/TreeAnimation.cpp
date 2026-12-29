@@ -50,11 +50,6 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		std::atomic<std::uint32_t> held{ 0 };
 
 		ankerl::unordered_dense::map<const RE::NiAVObject*, RE::NiPointer<RE::NiAVObject>> ownedTrees;
-		void ReleaseTree(RE::NiPointer<RE::NiAVObject>& a_tree)
-		{
-			if (a_tree)
-				EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(a_tree)));
-		}
 		bool running = false;
 		struct WrittenResult
 		{
@@ -64,14 +59,9 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		};
 		std::vector<WrittenResult> written;
 
-		struct Stats
-		{
-			std::atomic<std::uint64_t> engineAdds{ 0 }, engineRemoves{ 0 }, clears{ 0 };
-			std::uint64_t syncs = 0, takenOff = 0, putBack = 0, takenOffAgain = 0;
-			std::uint64_t treeLoops = 0, treesIn = 0, treesOut = 0, noMultiBound = 0;
-			std::array<std::uint64_t, 3> replaced{};
-		};
-		Stats stats;
+		// The hooks count on any thread, the rest on the main thread.
+		std::atomic<std::uint64_t> engineAdds{ 0 }, engineRemoves{ 0 }, clears{ 0 };
+		Counters stats;
 
 		std::uint32_t TakeOff(List& a_list, const ankerl::unordered_dense::set<const RE::NiAVObject*>& a_take)
 		{
@@ -98,7 +88,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 				auto* node = SceneWriter::Arg<RE::NiAVObject*>(a_event, 1);
 				if (node) {
 					added.Push(node);
-					stats.engineAdds.fetch_add(1, std::memory_order_relaxed);
+					engineAdds.fetch_add(1, std::memory_order_relaxed);
 				}
 			}
 
@@ -120,7 +110,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 				}
 				if (!release)
 					return 0;
-				stats.engineRemoves.fetch_add(1, std::memory_order_relaxed);
+				engineRemoves.fetch_add(1, std::memory_order_relaxed);
 				release->DecRefCount();
 				return 1;
 			}
@@ -140,7 +130,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 				}
 				for (auto* node : release)
 					node->DecRefCount();
-				stats.clears.fetch_add(1, std::memory_order_relaxed);
+				clears.fetch_add(1, std::memory_order_relaxed);
 			}
 		};
 
@@ -183,7 +173,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		// It may be dead, so it is matched by key alone.
 		for (const auto* root : a_left)
 			if (const auto it = ownedTrees.find(root); it != ownedTrees.end()) {
-				ReleaseTree(it->second);
+				EngineReleases::Push(RE::NiPointer<RE::NiRefObject>(std::move(it->second)));
 				ownedTrees.erase(it);
 			}
 		// Alive because the cut's snapshot holds it.
@@ -231,24 +221,21 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 		// Alive while the lock is held, then by the reference taken here until AfterListLoop.
 		auto& lock = Lock(a_manager, kTreeLock);
 		lock.Lock();
-		const auto write = [&](RE::NiAVObject* a_tree) {
-			const bool visible = Extensions::OwnedRootVerdict(a_tree);
-			auto* multiBound = firstMultiBound(a_tree);
+		for (const auto& [tree, reference] : ownedTrees) {
+			const bool visible = Extensions::OwnedRootVerdict(reference.get());
+			auto* multiBound = firstMultiBound(reference.get());
 			auto* bound = multiBound ? At<std::byte*>(multiBound, kMultiBound) : nullptr;
 			auto* shape = bound ? At<std::byte*>(bound, kMultiBoundShape) : nullptr;
 			if (!shape) {
 				++stats.noMultiBound;
-				return;
+				continue;
 			}
 			auto* result = &At<std::int32_t>(shape, kShapeResult);
-			written.push_back({ RE::NiPointer<RE::NiAVObject>(a_tree), result, *result });
+			written.push_back({ reference, result, *result });
 			++stats.replaced[std::clamp<std::int32_t>(*result, 0, 2)];
 			++(visible ? stats.treesIn : stats.treesOut);
 			*result = visible ? 1 : 2;
-		};
-		for (const auto& [tree, reference] : ownedTrees)
-			if (reference)
-				write(reference.get());
+		}
 		lock.Unlock();
 		stats.treeLoops += written.empty() ? 0 : 1;
 	}
@@ -263,7 +250,7 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 
 	Counters Take()
 	{
-		Counters c;
+		auto c = std::exchange(stats, {});
 		auto* manager = Manager();
 		// Without the lock: only a count and a time, for the report.
 		if (manager) {
@@ -271,17 +258,11 @@ namespace DCLF::Features::TreeWind::TreeAnimation
 			c.listed = std::atomic_ref<std::uint32_t>(At<std::uint32_t>(manager, kAnimationList + 0x10)).load(std::memory_order_relaxed);
 		}
 		c.installed = installed;
-		if (!installed)
-			return c;
-		auto& s = stats;
 		c.held = held.load(std::memory_order_relaxed);
 		c.ownedTrees = ownedTrees.size();
-		c.engineAdds = s.engineAdds.exchange(0), c.engineRemoves = s.engineRemoves.exchange(0), c.clears = s.clears.exchange(0);
-		c.syncs = s.syncs, c.takenOff = s.takenOff, c.putBack = s.putBack, c.takenOffAgain = s.takenOffAgain;
-		c.treeLoops = s.treeLoops, c.treesIn = s.treesIn, c.treesOut = s.treesOut, c.noMultiBound = s.noMultiBound, c.replaced = s.replaced;
-		s.syncs = s.takenOff = s.putBack = s.takenOffAgain = 0;
-		s.treeLoops = s.treesIn = s.treesOut = s.noMultiBound = 0;
-		s.replaced = {};
+		c.engineAdds = engineAdds.exchange(0);
+		c.engineRemoves = engineRemoves.exchange(0);
+		c.clears = clears.exchange(0);
 		return c;
 	}
 }
@@ -292,10 +273,7 @@ namespace DCLF::Features::TreeWind
 	{
 		[[maybe_unused]] const bool g_treeAnimationHolders = Snapshot::Holders::Register({ .name = "DCLF.TreeAnimation.OwnedTrees", .bound = Snapshot::Holders::Bound::World, .side = Snapshot::Holders::Side::Game, .count = [] { return Snapshot::Holders::Count{ .items = TreeAnimation::OwnedCount() }; }, .holds = "a tree node DCLF animates, held while owned", .end = &SceneRenderer::EntryOwnership::EndWorld, .order = Snapshot::Holders::EndOrder::EntryOwnership });
 
-		void RootsChanged(const Api::OwnedRootsChange& a_change)
-		{
-			TreeAnimation::UpdateOwned(a_change.left, a_change.joined);
-		}
+		void RootsChanged(const Api::OwnedRootsChange& a_change) { TreeAnimation::UpdateOwned(a_change.left, a_change.joined); }
 	}
 
 	void RegisterAnimation(Api::InstallContext& a_context)
