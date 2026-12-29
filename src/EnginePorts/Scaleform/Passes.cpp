@@ -529,8 +529,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 			// A surface no display drew on this run skips, and its barriers fold into the next pass.
 			static bool SkipsAtExecution(const PassBindings&, const PassFrame& a_pass, const org::PassRecordContext& a_recording)
 			{
-				if (!a_pass.slots || !a_pass.gate)
-					return true;
 				return a_pass.slots->Test(a_recording.Run(), [](const Frame* a_frame) {
 					return !a_frame || !a_frame->staging || (a_frame->commands.empty() && !a_frame->clear);
 				});
@@ -538,8 +536,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 
 			static void Record(const PassBindings& a_bindings, const PassFrame& a_pass, org::PassRecordContext& a_recording)
 			{
-				if (!a_pass.slots || !a_pass.gate)
-					return;
 				const org::RunRef run = a_recording.Run();
 				const auto frame = a_pass.slots->Take(run);
 				if (!frame || !frame->staging || (frame->commands.empty() && !frame->clear))
@@ -1491,7 +1487,6 @@ namespace RenderGraph::Engine::Scaleform::Passes
 		if (!state.gate)
 			RenderGraph::Fatal("Scaleform", "the run gate could not be made");
 		state.instances = RunGate::Create("cs.scaleform.instances", kInstances);
-		state.instanceSkips.clear();
 		for (std::uint32_t i = 0; i < kInstances; ++i)
 			state.instanceSkips.push_back(std::make_shared<InstanceSkip>(state.instances, i));
 		state.programs = std::make_unique<::RenderGraph::Frame::ProgramSet<ProgramKey, RasterProgram>>("Scaleform.Programs",
