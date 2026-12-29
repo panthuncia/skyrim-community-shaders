@@ -74,7 +74,7 @@ namespace DCLF::Features::TextureTransforms
 		/** @brief The game half's read of one list, by its entries. A render of another list joins the two by key (Join). */
 		struct Values
 		{
-			std::shared_ptr<const TextureTransformList> list;
+			std::shared_ptr<const TextureTransformList> list;  // never null in one that is published
 			std::vector<std::array<float, 4>> values;
 			std::uint64_t read = 0;  // the frame start that filled it, since a Values is reused
 			double time = 0.0;       // PresentationClock::LaneTime of the values' write, 0 unknown
@@ -82,7 +82,7 @@ namespace DCLF::Features::TextureTransforms
 		ValueKey KeyOf(const TextureTransformList::Entry& a_entry) { return { a_entry.material, a_entry.components, a_entry.workingColour }; }
 
 		org::async::PublishedValue<const Values> published;
-		/** @brief The last three, newest last. The values step once a lane step, so a render lerps them to its presentation time, as the rows. */
+		/** @brief The last three. The newest is last and never null. The values step once a lane step, so a render lerps them, as the rows. */
 		struct Reads
 		{
 			std::array<std::shared_ptr<const Values>, 3> reads;
@@ -156,7 +156,7 @@ namespace DCLF::Features::TextureTransforms
 
 		LinedView LineUp(const Values* a_read, const std::shared_ptr<const TextureTransformList>& a_list)
 		{
-			if (!a_read || !a_read->list)
+			if (!a_read)
 				return {};
 			if (a_read->list == a_list)
 				return { a_read->values.data() };
@@ -293,7 +293,6 @@ namespace DCLF::Features::TextureTransforms
 		{
 			std::shared_ptr<const TextureTransformList> list;
 			Snapshot::PresentationClock::Frame present;
-			bool blend = false;
 			bool fits = false;
 		};
 
@@ -309,7 +308,6 @@ namespace DCLF::Features::TextureTransforms
 			if (Snapshot::PresentationClock::Available()) {
 				(void)Snapshot::FrameCamera::View();
 				input->present = Snapshot::PresentationClock::Current();
-				input->blend = input->present.active;
 			}
 			return { std::shared_ptr<const void>(std::move(input)) };
 		}
@@ -330,29 +328,18 @@ namespace DCLF::Features::TextureTransforms
 		};
 
 		// The pair whose start is at or before the presentation time. A read of another list is lined up with the render's (LineUp).
-		Pair PairAround(const Reads* a_ring, const std::shared_ptr<const Values>& a_values, const KickInput* a_input)
+		Pair PairAround(const Reads& a_ring, double a_present)
 		{
-			using Clock = Snapshot::PresentationClock::Clock;
-			if (!a_ring || !a_values || a_values->time <= 0.0 || a_ring->reads[2] != a_values)
+			const auto& r = a_ring.reads;
+			const auto before = [&](std::size_t a_read) { return r[a_read] && r[a_read]->time > 0.0 && r[a_read]->time < r[a_read + 1]->time; };
+			if (!before(1))
 				return {};
-			const auto& r = a_ring->reads;
-			const auto usable = [&](const std::shared_ptr<const Values>& a_read, const Values& a_next) {
-				return a_read && a_read->list && a_read->time > 0.0 && a_read->time < a_next.time;
-			};
-			if (!usable(r[1], *a_values))
-				return {};
-			std::array<const Values*, 3> samples{};
 			std::array<double, 3> times{};
-			std::size_t n = 0;
-			if (usable(r[0], *r[1]))
-				samples[n++] = r[0].get();
-			samples[n++] = r[1].get();
-			samples[n++] = a_values.get();
-			for (std::size_t k = 0; k < n; ++k)
-				times[k] = samples[k]->time;
-			const double present = a_input->present.present[static_cast<std::size_t>(Clock::Lane)];
-			const std::size_t first = Snapshot::PairStart(times.data(), n, present);
-			return { samples[first], samples[first + 1], Snapshot::PairAlpha(present, times[first], times[first + 1]) };
+			const std::size_t oldest = before(0) ? 0 : 1;
+			for (std::size_t k = oldest; k < times.size(); ++k)
+				times[k] = r[k]->time;
+			const std::size_t first = oldest + Snapshot::PairStart(times.data() + oldest, times.size() - oldest, a_present);
+			return { r[first].get(), r[first + 1].get(), Snapshot::PairAlpha(a_present, times[first], times[first + 1]) };
 		}
 
 		void Relist(const std::shared_ptr<const TextureTransformList>& a_list, const std::vector<TextureTransformRow>& a_rows)
@@ -427,9 +414,9 @@ namespace DCLF::Features::TextureTransforms
 				}
 			}
 			// The newest read is the ring's, so the pair and the newest are of one publish.
-			const auto ring = input && input->blend ? publishedReads.Load() : nullptr;
-			const auto values = ring && ring->reads[2] ? ring->reads[2] : published.Load();
-			const auto pair = PairAround(ring.get(), values, input);
+			const auto ring = input && input->present.active ? publishedReads.Load() : nullptr;
+			const auto values = ring ? ring->reads[2] : published.Load();
+			const auto pair = ring ? PairAround(*ring, input->present.present[static_cast<std::size_t>(Snapshot::PresentationClock::Clock::Lane)]) : Pair{};
 			if (relisted)
 				Relist(list, out);
 			std::uint64_t changed = 0, lerped = 0;
@@ -461,11 +448,6 @@ namespace DCLF::Features::TextureTransforms
 			CountPoolLine(count, changed, unread);
 			Snapshot::PresentationClock::NoteHeld(Snapshot::PresentationClock::Held::TextureTransforms, lerped);
 		}
-
-		void Send(Api::FrameRowSetProducer& a_producer)
-		{
-			a_producer.Send(transforms);
-		}
 	}
 
 	void RegisterPool(Api::InstallContext& a_context)
@@ -477,7 +459,7 @@ namespace DCLF::Features::TextureTransforms
 			.frameStart = &FrameStart,
 			.kick = &Kick,
 			.sample = &Sample,
-			.send = &Send,
+			.send = [](Api::FrameRowSetProducer& a_producer) { a_producer.Send(transforms); },
 			.require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t { return a_requirements.posted; },
 			.postRows = [] { return TransformRows(installed.get()); } });
 		copyPool = a_context.RegisterFrameRowSet({ .name = "animated-material-rows",
