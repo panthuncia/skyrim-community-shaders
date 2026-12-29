@@ -1,8 +1,7 @@
-// Drawcall Limit Fix. Tree wind on the GPU.
-// The engine's tree manager (AE 27095) advances each BSLeafAnimNode's and BSTreeNode's clock and gust, and SetupGeometry case 0xc turns the node into
-// TreeParams and WindTimers. This pass makes the same from the same inputs, so nothing reads tree nodes per frame.
-// One thread per wind entry. Entry 0 is the nodeless trees', entry s + 1 is tree slot s. A row with a new generation starts from the
-// node's values. The buffers alternate by frame and the next frame draws this one's, so nothing waits for this pass.
+// Tree wind on the GPU: the engine's tree manager's clocks and gusts (AE 27095), and the TreeParams and WindTimers that SetupGeometry case 0xc
+// makes of them, so nothing reads tree nodes per frame.
+// One thread per wind entry: entry 0 is the nodeless trees', entry s + 1 is tree slot s. A row with a new generation starts from the node's
+// values. The buffers alternate by frame and the next frame draws this one's, so nothing waits for this pass.
 
 #include "Common/LinearDispatch.hlsli"
 
@@ -17,7 +16,7 @@ cbuffer TreeWindConstants : register(b0)
 	uint2 Padding1;
 }
 
-// A buffer, not constants, because the pass is prepared before the commit that knows them. The counts end the dispatch.
+// A buffer, because the pass is prepared before the commit that knows them.
 struct TreeWindFrameRow
 {
 	uint TreeCount;  // tree slots
@@ -67,8 +66,7 @@ struct TreeClock
 
 static const uint kNodelessTree = 0xFFFFFFFEu;  // Mirrors kNodelessTree
 
-// A quarter of the sum of sin(k pi x) for k = 1, 3, 5, 7, using the engine's argument reduction and odd
-// polynomial, summed in its order (AE 27108, called with 3).
+// A quarter of the sum of sin(k pi x) for k = 1, 3, 5, 7, with the engine's argument reduction, polynomial and order (AE 27108, called with 3).
 float Gust(float a_x)
 {
 	precise float4 v = a_x * float4(3.14159274f, 9.42477798f, 15.7079639f, 21.9911499f);
@@ -81,7 +79,7 @@ float Gust(float a_x)
 	return (s.w + s.z) + (s.y + s.x);
 }
 
-// The engine's square root, 0x5f3759df and one Newton step, as LightingDescriptors.cpp's FastSqrt.
+// As TreeWindObjects.cpp's FastSqrt.
 float FastSqrt(float a_value)
 {
 	const int bits = asint(a_value);
@@ -102,7 +100,7 @@ float Distance2(float3 a_position)
 	W = frames[0];
 	if (entry > W.TreeCount)
 		return;
-	// SetupGeometry case 0xc with no node. Distance 0, amplitude 1, leaf frequency 1, no clock.
+	// SetupGeometry case 0xc with no node.
 	float distance2 = 0.0f, amplitude = 1.0f, leafFrequency = 1.0f, timer = 0.0f, previousTimer = 0.0f;
 	uint generation = kNodelessTree;
 	if (entry != 0) {
@@ -110,7 +108,7 @@ float Distance2(float3 a_position)
 		StructuredBuffer<TreeStatic> trees = ResourceDescriptorHeap[TreesIndex];
 		RWStructuredBuffer<TreeClock> clocks = ResourceDescriptorHeap[ClocksIndex];
 		TreeStatic tree = trees[slot];
-		// The node's values come from its seed (TreeWindSeeds.cpp). With no seed of this generation, no clock step and no entry.
+		// From its seed (TreeWindSeeds.cpp). With no seed of this generation, no clock step and no entry.
 		{
 			if (W.TreeSeedsIndex == 0)
 				return;
@@ -125,7 +123,7 @@ float Distance2(float3 a_position)
 			tree.SeedOdd = odd;
 		}
 		TreeClock clock = clocks[slot];
-		// A growth's clocks are undefined. Each tree's clock carries over from the clocks last stepped, as no frame lost it.
+		// A growth's clocks are undefined, so each tree's carries over from the clocks last stepped.
 		if (W.CarryIndex != 0u) {
 			StructuredBuffer<TreeClock> carry = ResourceDescriptorHeap[W.CarryIndex];
 			uint count, stride;
@@ -140,7 +138,7 @@ float Distance2(float3 a_position)
 			clock.Generation = tree.Generation;
 			clock.Frame = W.Frame;
 		} else if (clock.Frame != W.Frame) {
-			// SetupGeometry kept last frame's timer as the previous one. The manager advances a node it would list (Animated), and takes its gust only within range.
+			// The manager advances a node it would list (Animated), and takes its gust only within range.
 			clock.PreviousTimer = clock.Timer;
 			if (tree.Animated != 0) {
 				clock.Timer = clock.Timer + W.DeltaTime;

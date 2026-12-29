@@ -1,4 +1,3 @@
-// The render-thread grass mirror. See GrassMirror.h.
 
 #include "Features/DrawcallLimitFix/Features/Grass/GrassMirror.h"
 #include "Snapshot/Holders.h"
@@ -32,7 +31,7 @@ namespace DCLF::Features::Grass
 			return ankerl::unordered_dense::hash<std::uint64_t>{}((a_hash * 0x9E3779B97F4A7C15ull) ^ a_value);
 		}
 
-		// Only the fixed part. The commit fills mesh slots, visible bases, count and bindings.
+		// The commit fills the mesh slots, visible bases, count and bindings.
 		void FillBucketRow(BucketRow& a_row, const BucketKey& a_key, const BucketSource& a_source)
 		{
 			a_row.flags = (a_key.pbr ? GrassInstances::kBucketTruePbr : 0u) | (a_key.sphereNormal ? GrassInstances::kBucketSphereNormal : 0u) |
@@ -42,13 +41,13 @@ namespace DCLF::Features::Grass
 			std::copy_n(a_source.boundCenter, 3, a_row.boundCenter);
 			a_row.modelRadius = a_source.modelRadius;
 			a_row.wavePeriod = a_source.wavePeriod;
-			// Grass Optimizations' mesh cost. Heavier meshes draw over a shorter distance and need a larger screen size.
+			// Grass Optimizations' mesh cost: heavier meshes draw over a shorter distance and need a larger screen size.
 			const float weight = std::sqrt(std::max(1.0f, static_cast<float>(a_source.triangleCount) / 8.0f));
 			a_row.distScale = 1.0f / weight;
 			a_row.minPixelScale = weight;
 			a_row.pbrFlags = a_source.pbrFlags;
 			std::copy_n(a_key.windDirection.data(), 2, a_row.windDirection);
-			// As BSGrassShader::SetupGeometry sets ScaleMask. All axes with kUniformScale, else height only.
+			// As BSGrassShader::SetupGeometry sets ScaleMask: height only without kUniformScale.
 			const float uniform = a_key.uniformScale ? 1.0f : 0.0f;
 			a_row.scaleMask[0] = uniform;
 			a_row.scaleMask[1] = uniform;
@@ -73,7 +72,7 @@ namespace DCLF::Features::Grass
 				.displacement = a_source.displacement.get() };
 		}
 
-		// The textures of a tier with a LOD mesh: the mesh's own when it has a diffuse, since its UVs are made for that, else the full mesh's.
+		// A LOD mesh's own when it has a diffuse, since its UVs are made for that, else the full mesh's.
 		void SetLodTextures(Bucket& a_bucket, std::uint32_t a_tier, const ::GrassMeshLibrary::LODMaterial& a_material)
 		{
 			auto& tier = a_bucket.tiers[a_tier];
@@ -224,7 +223,6 @@ namespace DCLF::Features::Grass
 	{
 		if (!a_count)
 			return;
-		// The next commit sets its owners to ~0u so the cull skips it.
 		freedRanges.emplace_back(a_first, a_count);
 		org::buffers::ReturnRange(freeRanges, instanceSlots, a_first, a_count);
 	}
@@ -263,7 +261,6 @@ namespace DCLF::Features::Grass
 			bucket.meshes[0] = AddMeshUser(std::move(a_event.mesh));
 		}
 		auto& bucket = buckets[slot];
-		// A bucket made before LoadGrassType named its mesh picks it up from a later group.
 		if (!bucket.lodMesh && a_event.lodMesh)
 			AdoptLodMesh(bucket, a_event.lodMesh);
 		++bucket.shapes;
@@ -281,7 +278,6 @@ namespace DCLF::Features::Grass
 		MarkBucket(a_slot);
 		if (--bucket.shapes)
 			return;
-		// Sending the slot's row as zero releases its texture bindings.
 		for (const void* mesh : bucket.meshes)
 			RemoveMeshUser(mesh);
 		if (auto* record = static_cast<::GrassMeshLibrary::RegisteredMesh*>(bucket.lodMesh))
@@ -295,7 +291,7 @@ namespace DCLF::Features::Grass
 
 	void Mirror::AdoptLodMesh(Bucket& a_bucket, void* a_lodMesh)
 	{
-		// The shared library drops or evicts LOD meshes no bucket holds, so hold the record while the bucket lives.
+		// The shared library evicts LOD meshes that no bucket holds.
 		++static_cast<::GrassMeshLibrary::RegisteredMesh*>(a_lodMesh)->activeBuckets;
 		a_bucket.lodMesh = a_lodMesh;
 		a_bucket.lodPending = true;
@@ -304,7 +300,7 @@ namespace DCLF::Features::Grass
 
 	void Mirror::ResolveLods()
 	{
-		// LOD meshes load off the render thread. A bucket's tiers resolve once both loads settle, and the far tier falls back to the middle mesh.
+		// LOD meshes load off the render thread. The tiers resolve once both loads settle, and the far one falls back to the middle mesh.
 		if (!lodPending || !GrassShared::Settings().EnableMeshLOD)
 			return;
 		auto& library = GrassShared::MeshLibrary();
@@ -375,7 +371,7 @@ namespace DCLF::Features::Grass
 			if (*owner)
 				retired.push_back(std::move(*owner));
 		ReturnIndices(it->second);
-		// GrassIndicesCS copies from every row it covers, so the freed slot's row is cleared rather than left naming the retired lease.
+		// GrassIndicesCS copies from every row it covers, so the freed row must not keep naming the retired lease.
 		meshSlots[it->second.slot] = nullptr;
 		freeMeshSlots.push_back(it->second.slot);
 		changedMeshes.push_back(it->second.slot);
@@ -384,15 +380,14 @@ namespace DCLF::Features::Grass
 
 	void Mirror::LayOutVisible()
 	{
-		// Each bucket gets one range for tier 0 and one shared by tiers 1 and 2, each as long as its instance count.
-		// An instance is in only one tier per frame, so the shared range is enough.
+		// One range for tier 0 and one shared by tiers 1 and 2, each as long as the instance count: an instance is in one tier per frame.
 		std::uint32_t base = 0;
 		for (auto& bucket : buckets) {
 			if (!bucket.live)
 				continue;
 			auto& row = bucket.row.Plain();
 			row.flags &= ~(GrassInstances::kBucketTierOne | GrassInstances::kBucketTierTwo | GrassInstances::kBucketPinBaseMask);
-			// As Grass Optimizations: the bound about the canopy's middle, grown to cover every LOD mesh drawn.
+			// As Grass Optimizations: about the canopy's middle, grown to cover every LOD mesh drawn.
 			const auto& center = row.boundCenter;
 			row.occlusionRadius = row.modelRadius + std::hypot(center[0], center[1], center[2] - 0.5f * std::abs(row.canopyHeight[0]));
 			bool lodRange = false;
@@ -417,7 +412,7 @@ namespace DCLF::Features::Grass
 				}
 				if (tier > 0 && drawn ? it->second.source.pinBase : bucket.key.pinBase)
 					row.flags |= GrassInstances::kBucketPinBase << tier;
-				// sqrt(triangles / 8) as in Grass Optimizations. Falls back to tier 0's cost without a mesh.
+				// sqrt(triangles / 8), or tier 0's cost without a mesh.
 				if (tier > 0) {
 					row.lodMeshCost[tier - 1] = drawn ? std::sqrt(std::max(1.0f, static_cast<float>(it->second.source.indexCount) / 24.0f)) : row.minPixelScale;
 					row.canopyHeight[tier] = drawn ? it->second.source.canopyHeight : row.canopyHeight[0];
@@ -440,7 +435,7 @@ namespace DCLF::Features::Grass
 		arenaWaiting.clear();
 		for (std::uint32_t slot = 0; slot < meshSlots.size(); ++slot)
 			changedMeshes.push_back(slot);
-		// A new owners backing starts empty, so free ranges must be cleared to ~0u again.
+		// A new owners backing starts empty.
 		for (const auto& [first, count] : freeRanges)
 			freedRanges.emplace_back(first, count);
 	}
@@ -457,14 +452,12 @@ namespace DCLF::Features::Grass
 	{
 		if (std::exchange(arenaIndices, a_arenaIndices) < a_arenaIndices)
 			RetryArenaWaiting();
-		// Leases stay pinned while the mesh lives. A mesh that cannot be leased is drawn by no tier.
 		std::vector<std::uint32_t> pending;
 		bool settled = false;
 		for (const std::uint32_t slot : changedMeshes) {
 			const auto* key = slot < meshSlots.size() ? meshSlots[slot] : nullptr;
 			const auto it = key ? meshes.find(key) : meshes.end();
 			if (it == meshes.end()) {
-				// A free slot is sent too: its row becomes the empty one.
 				a_changes.meshes.push_back(slot);
 				continue;
 			}
@@ -490,8 +483,8 @@ namespace DCLF::Features::Grass
 		}
 		changedBuckets.clear();
 		a_changes.freedRanges = std::exchange(freedRanges, {});
-		// The slots end can have dropped below a range since it was freed. Rows past the end are not read, are written again before they are,
-		// and may lie outside a buffer that has not grown to them.
+		// The end can have dropped below a range since it was freed. Rows past the end are written before they are read, and may lie outside a buffer
+		// that has not grown to them.
 		std::erase_if(a_changes.freedRanges, [&](const auto& a_range) { return a_range.first >= instanceSlots; });
 		for (auto& [first, count] : a_changes.freedRanges)
 			count = std::min(count, instanceSlots - first);
@@ -521,7 +514,7 @@ namespace DCLF::Features::Grass
 		if (triangles + a_mesh.source.vertexCount > GrassInstances::kMaxMeshLeads)
 			return fail("it has more vertices and triangles than R16 indices can tell apart");
 		const std::uint32_t size = GrassInstances::MeshArenaIndices(a_mesh.source.indexCount, a_mesh.source.vertexCount);
-		// The render thread's registry. The scene work uses its own on its own thread.
+		// The scene work uses its own registry on its own thread.
 		GpuResources::MeshLease lease;
 		const Util::Outcome outcome = GpuResources::Frame().LeaseMesh(a_mesh.source.vertexBuffer.get(), a_mesh.source.indexBuffer.get()).Take(lease);
 		if (outcome.Waits()) {

@@ -2,10 +2,8 @@
 
 #include "RenderGraph/BufferRef.h"
 
-// Precipitation: the render graph draws the rain and snow (BSParticleShader's ENVCUBE techniques) with CS's Particle.hlsl.
-// A shader effect's particle shader geometry (the Particle techniques) is a DCLF scene object (Features/ParticleShader).
-// The game half takes the precipitation geometry into the frame ticket, and the render half computes each pass's constants and draws
-// them through the family's client after the forward epoch (PrecipitationNative.cpp).
+// The rain and snow (BSParticleShader's ENVCUBE techniques), drawn by the render graph with CS's Particle.hlsl. A shader effect's particle
+// shader geometry (the Particle techniques) is a DCLF scene object instead (Features/ParticleShader).
 
 #include "Features/DrawcallLimitFix/Integrations/PhysicalSky/PhysicalSky.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -28,23 +26,22 @@
 
 namespace DCLF::Features::Precipitation
 {
-	/** @brief Whether a particle technique is EnvCubeSnow or EnvCubeRain. */
+	/** @brief EnvCubeSnow or EnvCubeRain. */
 	inline constexpr bool PrecipitationTechnique(std::uint32_t a_descriptor) { return a_descriptor == 4 || a_descriptor == 5; }
-	/** @brief EnvCubeRain. */
 	inline constexpr std::uint32_t kRainTechnique = 5;
 
-	/** @brief The targets of Particle.hlsl's two outputs (SetupTechnique): the rain writes its normal into the temporal mask for the water's blend. */
+	/** @brief Particle.hlsl's outputs (SetupTechnique). The rain writes its normal into the temporal mask for the water's blend. */
 	inline constexpr std::array<std::uint32_t, 2> kTargets{ RE::RENDER_TARGETS::kMAIN, RE::RENDER_TARGETS::kTEMPORAL_AA_MASK };
 
-	/** @brief The material slots a draw samples: source, grayscale, occlusion map, underwater mask. */
+	/** @brief Source, grayscale, occlusion map, underwater mask. */
 	inline constexpr std::uint32_t kMaterialSlots = 4;
-	/** @brief Whether a draw samples slot a_slot. The ENVCUBE techniques read all but the grayscale (t1). */
+	/** @brief The ENVCUBE techniques read all but the grayscale. */
 	constexpr bool SlotRead(std::uint32_t a_slot) { return a_slot != 1; }
 
-	/** @brief The rows of each of Particle.hlsl's constant groups: VS b0 (ScaleAdjust), VS b2 (ENVCUBE's 23), PS b2 (2). */
+	/** @brief Particle.hlsl's VS b0, VS b2 (ENVCUBE's) and PS b2. */
 	inline constexpr std::uint32_t kVSTechniqueRows = 1, kVSGeometryRows = 23, kPSGeometryRows = 2;
 
-	/** @brief ParticleOrgRain in Particle.hlsl: Real Rain's values of a rain draw, zero for snow. */
+	/** @brief ParticleOrgRain in Particle.hlsl, zero for snow. */
 	struct RainConstants
 	{
 		float4 textureBounds, dropVelocity, gustPush, cameraVelocity;
@@ -54,33 +51,33 @@ namespace DCLF::Features::Precipitation
 		float fallPhase, motionStretch;
 		float rainVisibility, rainRate, storminess;
 		std::uint32_t enable;
-		std::uint32_t copyIndexCount;   // the volume's index count; the draw repeats it once per copy
-		std::uint32_t raindropNormals;  // the raindrop texture's heap index
-		float eyeHeight;                // the drawn camera's world height
+		std::uint32_t copyIndexCount;   // of the volume, which the draw repeats once per copy
+		std::uint32_t raindropNormals;  // a heap index
+		float eyeHeight;                // the drawn camera's, in the world
 		std::uint32_t padding;
 	};
 	static_assert(sizeof(RainConstants) == 128, "ParticleOrgRain's layout");
 
-	/** @brief ParticleOrgDraw in Particle.hlsl, 720 bytes. */
+	/** @brief ParticleOrgDraw in Particle.hlsl. */
 	struct DrawConstants
 	{
 		float vsTechnique[kVSTechniqueRows][4];
 		float vsGeometry[kVSGeometryRows][4];
 		float psGeometry[kPSGeometryRows][4];
-		std::uint32_t descriptors[4];  // CS's permutation block: vertex, pixel, extra, extra feature
+		std::uint32_t descriptors[4];  // CS's permutation block
 		std::uint32_t vertexStride;
 		std::uint32_t firstIndex;
 		std::uint32_t vertexLayout[2];  // the draw's VertexDesc
 		std::uint32_t textures[kMaterialSlots];
 		std::uint32_t samplers[kMaterialSlots];
-		RenderGraph::BufferRef vertexRef;                   // the vertex buffer view ref the vertex stage pulls through
-		RenderGraph::BufferRef indexRef;                    // the index buffer's
-		Integrations::PhysicalSky::LatchedHandles physSky;  // the same for every draw of a run
+		RenderGraph::BufferRef vertexRef;
+		RenderGraph::BufferRef indexRef;
+		Integrations::PhysicalSky::LatchedHandles physSky;
 		RainConstants rain;
 	};
 	static_assert(sizeof(DrawConstants) == 720, "ParticleOrgDraw's layout");
 
-	/** @brief One draw's latch region: values, Light Limit Fix's block, then the directional shadow record, as the water's. */
+	/** @brief One draw's latch region: Light Limit Fix's block and the directional shadow record follow the values, as the water's. */
 	struct DrawLatch
 	{
 		DrawConstants constants;
@@ -99,7 +96,6 @@ namespace DCLF::Features::Precipitation
 		DrawLatch latch{};
 	};
 
-	/** @brief A draw's run. Its headers are Family::LitHeaders'. */
 	struct Run
 	{
 		std::vector<Draw> draws;
@@ -107,36 +103,31 @@ namespace DCLF::Features::Precipitation
 		Family::Owners owners;
 	};
 
-	/** @brief Resolves a run's headers into a_run. False, reported, when one cannot be read. Render thread. */
+	/** @brief False, reported, when a header cannot be read. Render thread. */
 	bool ResolveRunHeaders(Run& a_run);
 
 	Api::Feature Feature();
 
-	/** @brief At install: has the family's client made once the render graph is up. */
 	void InstallSetup();
 
-	/** @brief Registers the game half's capture of the rain and snow geometry (TicketPart::Precipitation). At install. */
+	/** @brief TicketPart::Precipitation. At install. */
 	void RegisterNativeCapture();
 
-	/**
-	 * @brief Render owner, at the main pass's blended draw point after the forward epoch, where the engine's grouped alphas
-	 * draw the rain and snow: draws the frame ticket's precipitation through the client as BSParticleShader's ENVCUBE passes.
-	 */
+	/** @brief Draws the frame ticket's rain and snow, at the main pass's blended draw point after the forward epoch. Render owner. */
 	void NativePrecipitation();
 
 	namespace PrecipitationDraws
 	{
-		/** @brief Makes the client and queues its programs. Main thread, at CS's setup. */
+		/** @brief Main thread, at CS's setup. */
 		void Setup();
-		/** @brief Whether a draw is taken now. A tap error when not. */
+		/** @brief False is a tap error. */
 		bool CanTake();
-		/** @brief How the client reads the published id a bound header or slot exports. */
 		Family::InputResult ReadPublished(std::string_view a_id, std::uint32_t& a_index);
-		/** @brief The program for a key, or null. a_building is set true when null means it is still building on the program service. */
+		/** @brief Null with a_building set while the program is still building. */
 		std::shared_ptr<const void> Program(const Family::ProgramKey& a_key, bool* a_building);
 		/** @brief Keeps a refused draw's imports and leases as long as a run's. */
 		void Keep(Family::Owners&& a_owners);
-		/** @brief Runs the anchor with a_run's draws. False means they were not drawn, and that is logged. */
+		/** @brief False means the draws were not drawn. Logged. */
 		bool Submit(std::shared_ptr<Run> a_run);
 		std::string Status();
 	}

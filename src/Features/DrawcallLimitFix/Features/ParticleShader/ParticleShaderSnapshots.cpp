@@ -1,5 +1,3 @@
-// Particle shader snapshots: a thunk on the quad writer captures each followed geometry, and the palette rows producer takes the
-// snapshots on DCLF's pool.
 
 #include "Features/DrawcallLimitFix/Features/ParticleShader/ParticleShaderSnapshots.h"
 #include "Snapshot/Holders.h"
@@ -22,8 +20,8 @@ namespace DCLF::Features::ParticleShader
 {
 	namespace
 	{
-		// BSParticleShaderGeometry's UpdateDownwardPass: BSGeometry's, then the quad writer, which grows the dynamic data when the
-		// live particles outgrow it (AE 70953) and writes the quads under the geometry's lock. Slot 0x2D writes no quads.
+		// BSGeometry's update, then the quad writer, which grows the dynamic data when the live particles outgrow it (AE 70953) and writes the quads
+		// under the geometry's lock. Slot 0x2D writes no quads.
 		constexpr std::size_t kUpdateDownwardSlot = 0x2C;
 		constexpr Engine::Offset kUpdateDownward{ { 107058 }, { 100342 } };
 	}
@@ -38,13 +36,13 @@ namespace DCLF::Features::ParticleShader
 	{
 	public:
 		std::array<Slot, 3> slots;
-		::RenderGraph::Frame::TripleSlots handover;  // a snapshot's note is its quads
+		::RenderGraph::Frame::TripleSlots handover;  // a note is the snapshot's quads
 		std::atomic<bool> writing{ false };
-		std::uint64_t written = 0;  // the writer's sequence
-		// The block's quads, which the reader tells the writer, and the allocation the writer last asked a bigger block for.
+		std::uint64_t written = 0;
+		// The reader tells the writer the block's quads. The other is the allocation the writer last asked a bigger block for.
 		std::atomic<std::uint32_t> blockQuads{ 0 };
-		std::uint32_t askedQuads = 0;  // the writer's
-		// The property state the material record was derived from, as the writer last saw it.
+		std::uint32_t askedQuads = 0;
+		// What the material record was derived from, as the writer last saw it.
 		const void* seenProperty = nullptr;
 		std::uint32_t seenTechnique = 0;
 		std::array<const void*, 2> seenTextures{};
@@ -77,7 +75,6 @@ namespace DCLF::Features::ParticleShader
 	{
 		if (installed)
 			return;
-		// The thunk calls what the slot held first, so another plugin's hook there is chained.
 		REL::Relocation<std::uintptr_t> vtable{ RE::VTABLE_BSParticleShaderGeometry[0] };
 		const auto* slots = reinterpret_cast<const std::uintptr_t*>(vtable.address());
 		if (slots[kUpdateDownwardSlot] != REL::Offset(kUpdateDownward).address())
@@ -90,7 +87,7 @@ namespace DCLF::Features::ParticleShader
 
 	namespace
 	{
-		/** @brief The geometry's state now, under its lock: the quad writer has returned, so the count and allocation agree. */
+		/** @brief Under the geometry's lock. The quad writer has returned, so the count and allocation agree. */
 		void FillSlot(const RE::BSGeometry& a_geometry, Snapshots::Slot& a_slot)
 		{
 			auto& shape = const_cast<RE::BSDynamicTriShape&>(static_cast<const RE::BSDynamicTriShape&>(a_geometry));
@@ -127,11 +124,9 @@ namespace DCLF::Features::ParticleShader
 
 	void Snapshots::NoteProperty(const RE::BSGeometry& a_geometry, Record& a_record)
 	{
-		// Core captures a property at the attach or the property swap, before TESEffectShader's first update sets its textures,
-		// technique and alpha blend pair, and that update can switch them again later. The writer sees them here, after the update, so
-		// an alpha property it has not seen yet, or whose flags changed, recaptures the alpha record (the blend mode), and a property it
-		// has not seen yet, or one whose technique or textures changed, recaptures the property record (the technique) and the port's
-		// snapshot (the textures). The alpha goes first, so the derivation the property update asks for reads the new blend pair.
+		// Core captures a property before TESEffectShader's first update sets its textures, technique and blend pair, and a later update can switch
+		// them again. The writer sees them here, after the update, and recaptures the alpha record (the blend mode) or the property record (the
+		// technique) and the port's snapshot (the textures). The alpha goes first, so the derivation that follows reads the new blend pair.
 		const auto& data = a_geometry.GetGeometryRuntimeData();
 		if (const auto* alpha = data.alphaProperty.get()) {
 			const std::uint16_t alphaFlags = alpha->alphaFlags;
@@ -154,7 +149,7 @@ namespace DCLF::Features::ParticleShader
 		a_record.seenTextures = textures;
 		if (!changed)
 			return;
-		// Its port captures the property itself in place of a material.
+		// Its port captures the property in place of a material.
 		LoadedCapture::NoteWrite(property);
 		Scene::PushPropertyUpdate(property, SceneCapture::PropertyRecord::kMaterialOther);
 		MaterialPort::PushCaptureOf(*property);
@@ -163,10 +158,8 @@ namespace DCLF::Features::ParticleShader
 
 	void Snapshots::NoteUnfollowed(const RE::BSGeometry& a_geometry)
 	{
-		// The engine attaches an effect's particle shader geometry before it sets the geometry's shader property, and sets it with no
-		// event Core captures. Core's capture then holds no property, and the geometry stays ineligible, so no record follows it.
-		// The writer sees the property here and pushes the geometry again, as a property swap is pushed. Rain and snow (a property with
-		// an emitter) stay with the precipitation family.
+		// The engine attaches the geometry before it sets the shader property, with no event Core captures, so Core's capture holds none and no
+		// record follows it. The geometry is pushed again here, as a property swap is. Rain and snow (with an emitter) stay with precipitation.
 		const auto* property = a_geometry.GetGeometryRuntimeData().shaderProperty.get();
 		if (!property || *reinterpret_cast<const void* const*>(reinterpret_cast<const std::byte*>(property) + kEmitter))
 			return;
@@ -184,7 +177,7 @@ namespace DCLF::Features::ParticleShader
 
 	void Snapshots::NoteCaptured(const RE::BSGeometry& a_geometry)
 	{
-		// The pushed recapture itself holds the property, so it never ends its own entry.
+		// The pushed recapture holds the property, so it never ends its own entry.
 		if (a_geometry.GetGeometryRuntimeData().shaderProperty)
 			return;
 		std::scoped_lock lock(unfollowedLock);
@@ -197,7 +190,7 @@ namespace DCLF::Features::ParticleShader
 		const FollowedRecords<Record>::Lookup lookup(records, &a_geometry);
 		if (Record* record = lookup.record) {
 			if (record->writing.exchange(true, std::memory_order_acquire)) {
-				// Another thread is writing it because the engine updated it twice at once. That capture stands.
+				// The engine updated it twice at once. The other capture stands.
 				contended.fetch_add(1, std::memory_order_relaxed);
 			} else {
 				auto& slot = record->slots[record->handover.WriteSlot()];
@@ -205,7 +198,7 @@ namespace DCLF::Features::ParticleShader
 				slot.sequence = ++record->written;
 				const std::uint32_t quads = slot.quads;
 				record->handover.Publish(quads);
-				// The allocation outgrew the block: a re-capture sizes a new block from it. Asked once per allocation.
+				// A re-capture sizes a new block. Asked once per allocation.
 				const std::uint32_t block = record->blockQuads.load(std::memory_order_relaxed);
 				const std::uint32_t allocated = AllocatedQuads(a_geometry);
 				if (block && allocated > block && allocated > record->askedQuads) {
@@ -233,7 +226,7 @@ namespace DCLF::Features::ParticleShader
 		a_record.blockQuads.store(a_blockQuads, std::memory_order_relaxed);
 		if (a_record.handover.TakeIf([&](std::uint32_t a_quads) { return a_quads <= a_blockQuads; }) == ::RenderGraph::Frame::TripleSlots::Taken::Refused)
 			unfit.fetch_add(1, std::memory_order_relaxed);
-		// The taken snapshot can be from before the object got a smaller block.
+		// It can be from before the object got a smaller block.
 		const auto& slot = a_record.slots[a_record.handover.ReadSlot()];
 		if (!slot.sequence || slot.quads > a_blockQuads) {
 			withoutSnapshot.fetch_add(1, std::memory_order_relaxed);
@@ -246,7 +239,7 @@ namespace DCLF::Features::ParticleShader
 	void Snapshots::EndRun()
 	{
 		records.EndRun();
-		// A geometry the writer has not seen for as long as a record lasts unlisted was detached or is followed now.
+		// Not seen for as long as a record lasts unlisted: it was detached or is followed now.
 		const std::uint32_t run = records.Runs();
 		std::scoped_lock lock(unfollowedLock);
 		std::erase_if(unfollowed, [&](const auto& a_entry) { return run - a_entry.second.run > records.kPruneRuns; });

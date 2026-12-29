@@ -1,7 +1,5 @@
 #pragma once
 
-// Particle shader snapshots for Features/ParticleShader. Included by the feature's sources only.
-
 #include "Features/DrawcallLimitFix/Features/Particles/FollowedRecords.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <array>
@@ -25,35 +23,32 @@ namespace SceneRenderer::Api
 
 namespace DCLF::Features::ParticleShader
 {
-	/** @brief A particle shader vertex as the quad writer (AE 107051) lays it out: 0x30 bytes, four per quad. */
+	/** @brief As the quad writer (AE 107051) lays a vertex out, four per quad. */
 	inline constexpr std::uint32_t kVertexBytes = 0x30;
 	inline constexpr std::uint32_t kQuadBytes = 4 * kVertexBytes;
-	/** @brief The property bytes the draw's constants read: +0x30 (alpha) to +0x190 (the emitter). */
+	/** @brief The property bytes the draw's constants read: alpha to the emitter. */
 	inline constexpr std::size_t kPropertyStart = 0x30, kPropertyEnd = 0x190;
 
-	/** @brief The quads a geometry's dynamic data holds now (its allocation, not its vertex count). */
+	/** @brief By the dynamic data's allocation, not the vertex count. */
 	std::uint32_t AllocatedQuads(const RE::BSGeometry& a_geometry);
 
 	/**
-	 * @brief The particle shader geometries DCLF draws, so DCLF never reads their quads after the engine wrote them.
+	 * @brief The particle shader geometries' quads, so DCLF never reads them after the engine wrote them.
 	 *
-	 * The writer: a thunk after BSParticleShaderGeometry's UpdateDownwardPass (vtable slot 0x2C, AE 107058), which writes the
-	 * quads, copies them and the property's values into the geometry's record, a triple buffer. It runs on the job thread that
-	 * updates the particle shader root (AE 17341). The reader: the palette rows producer takes the newest snapshot that fits the
-	 * geometry's block. The engine grows the allocation in that same slot (AE 70953) and never shrinks it. A snapshot bigger than
-	 * the block is not taken: the writer pushes a re-capture, and the old snapshot draws until the bigger block is published.
+	 * A thunk after BSParticleShaderGeometry's UpdateDownwardPass (slot 0x2C, AE 107058), which writes the quads, copies them and the
+	 * property's values into the geometry's triple buffer, on the job thread that updates the particle shader root (AE 17341). The palette rows
+	 * producer takes the newest snapshot that fits the geometry's block. The engine may grow the allocation in that slot (AE 70953) and never
+	 * shrinks it: for a snapshot bigger than the block the writer pushes a re-capture, and the old one draws until the bigger block is published.
 	 */
 	class Snapshots
 	{
 	public:
 		static Snapshots& Get();
-		/** @brief Start-up: the snapshots' rows in the holder table (Snapshot/Holders.h). */
 		static bool RegisterHolders();
 
-		/** @brief Installs the writer's thunk after checking the slot. Main thread, at install. */
+		/** @brief Main thread, at install. */
 		void Install(Api::InstallContext& a_context);
 
-		/** @brief A geometry's state as the writer took it. */
 		struct Slot
 		{
 			std::vector<std::byte> vertices;  // quads * kQuadBytes
@@ -66,16 +61,13 @@ namespace DCLF::Features::ParticleShader
 		};
 
 		class Record;
-		/** @brief a_geometry's record, followed from now on. Producer only. */
+		/** @brief Producer only. */
 		Record* Follow(const void* a_geometry);
-		/**
-		 * @brief The record's newest snapshot that fits a block of a_blockQuads quads, or null before one was written. Tells the
-		 * writer the block's size. Producer, one thread per record.
-		 */
+		/** @brief The newest snapshot that fits a_blockQuads quads, or null. Tells the writer the block's size. Producer, one thread per record. */
 		const Slot* Take(Record& a_record, std::uint32_t a_blockQuads);
 		/** @brief Core captured a_geometry's record. Without a property in it, the writer has one to push again. Any thread. */
 		void NoteCaptured(const RE::BSGeometry& a_geometry);
-		/** @brief Prunes records, publishes a changed table and frees what no writer can hold. Producer, after its items. */
+		/** @brief Prunes records and frees what no writer can hold. Producer, after its items. */
 		void EndRun();
 
 		struct Counters
@@ -92,7 +84,7 @@ namespace DCLF::Features::ParticleShader
 		Snapshots();
 		struct UpdateHook;
 
-		/** @brief Captures a_geometry after the engine wrote its quads. Any thread. */
+		/** @brief After the engine wrote a_geometry's quads. Any thread. */
 		void Capture(const RE::BSGeometry& a_geometry);
 		/** @brief Pushes a property recapture when its technique or textures changed. The record's writer only. */
 		void NoteProperty(const RE::BSGeometry& a_geometry, Record& a_record);
@@ -102,10 +94,7 @@ namespace DCLF::Features::ParticleShader
 		bool installed = false;
 		FollowedRecords<Record> records;
 
-		/**
-		 * @brief A geometry no record follows: the property its last leaf recapture pushed, and the run the writer last saw it in.
-		 * Ends when Core captures the geometry without a property, as it does a new one at a reused address.
-		 */
+		/** @brief The property a geometry's last leaf recapture pushed, and the run the writer last saw it in. */
 		struct Unfollowed
 		{
 			const void* property = nullptr;

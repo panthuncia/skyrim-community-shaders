@@ -1,4 +1,3 @@
-// Decides whether an Effect shader pass can be drawn by DCLF, and builds its shader descriptors to match the engine's.
 // Pure functions of the records and the live toggles.
 
 #include "Features/DrawcallLimitFix/Features/Effects/EffectDescriptors.h"
@@ -27,7 +26,6 @@ namespace DCLF::Features::Effects
 			std::uint32_t blendMode = 0;
 		};
 
-		// Returns why the pass is not drawn, or None with a_draw filled in.
 		Ineligible EffectDrawOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, EffectDraw& a_draw)
 		{
 			const std::uint64_t f = a_property.flags;
@@ -35,33 +33,31 @@ namespace DCLF::Features::Effects
 			const std::uint32_t variants = EffectVariantsOf(a_property, a_leaf);
 			if (variants)
 				return Ineligible::EffectVariant;
-			// The engine uses hint 1 for blended passes, hint 0 for opaque, and hints 2 and 3 for opaque and blended decals.
-			// Decals land in DCLF's decal groups 1 and 2. Only the alpha property makes a decal a blended one: an opaque decal is drawn
-			// without the alpha setup, so its material's alpha does not blend it.
-			// Decal particles go to the forward epoch, since a decal group draws indexed shapes only: they face the camera, so no host's
-			// depth fights theirs, and only a decal drawn after them could show the difference.
+			// The engine uses hint 1 for blended passes, hint 0 for opaque, and hints 2 and 3 for opaque and blended decals, which land in DCLF's
+			// decal groups 1 and 2. Only the alpha property makes a decal a blended one: an opaque one is drawn without the alpha setup.
+			// Decal particles go to the forward epoch, since a decal group draws indexed shapes only. They face the camera, so no host's depth
+			// fights theirs.
 			a_draw.particles = ParticleGeometryType(a_leaf.Type());
 			a_draw.decal = !a_draw.particles && (f & (Bit(Flag::kDecal) | Bit(Flag::kDynamicDecal))) != 0;
 			a_draw.blending = a_leaf.AlphaBlending();
-			// A material alpha below one is blended whatever the alpha property says (GetRenderPasses, AE 106876), alpha over unless the
-			// property has a blend of its own (the alpha setup, AE 108321).
+			// A material alpha below one is blended whatever the alpha property says (GetRenderPasses, AE 106876), alpha over unless the property has
+			// a blend of its own (AE 108321).
 			const bool translucent = a_property.materialAlpha < 1.0f;
-			// Opaque effects such as forge coals draw through decal group 1. Only passes that are hint 0 every frame qualify.
-			// When a fade drops property alpha below one the engine blends it, but DCLF keeps it opaque (dclf-architecture.md, "Opaque effects").
+			// Opaque effects such as forge coals draw through decal group 1. When a fade drops their alpha below one the engine blends them, but DCLF
+			// keeps them opaque (dclf-architecture.md, "Opaque effects").
 			const bool opaqueEffects = Extensions::ObjectClassOn(Api::ObjectClass::OpaqueEffect);
 			a_draw.opaque = !a_draw.blending && !a_draw.decal && !translucent;
-			// GetRenderPasses (AE 106876) makes an unblended Falloff or particle pass hint 1, so it goes to the forward epoch drawn unblended.
-			// So does a sky object's pass outside the sky (hint 0x12, geometry group 13), which the engine draws with the clouds.
+			// GetRenderPasses makes an unblended Falloff or particle pass hint 1, and a sky object's pass outside the sky hint 0x12 (geometry group 13,
+			// with the clouds). Both go to the forward epoch, drawn unblended.
 			if (a_draw.opaque && ((f & (Bit(Flag::kFalloff) | Bit(Flag::kBillboard))) || a_draw.particles))
 				a_draw.opaque = false;
 			// A wireframe pass tests and writes depth whatever its flags say.
 			const bool depthTestAndWrite = (f & Bit(Flag::kWireframe)) || ((f & Bit(Flag::kZBufferTest)) && (f & Bit(Flag::kZBufferWrite)));
-			// The decal group tests and writes depth. A pass that leaves either out goes to the forward epoch, unblended, with its own depth state.
+			// The decal group tests and writes depth, so other passes go to the forward epoch, unblended, with their own depth state.
 			if (!depthTestAndWrite)
 				a_draw.opaque = false;
 			if (a_draw.opaque && (!opaqueEffects || !Extensions::ObjectClassOn(Api::ObjectClass::Decal)))
 				return Ineligible::EffectOpaque;
-			// Everything else needs the forward epoch, as blended Lighting passes do.
 			if (!a_draw.opaque && !a_draw.decal && !Extensions::ObjectClassOn(Api::ObjectClass::Forward))
 				return Ineligible::AlphaBlend;
 			a_draw.blendMode = a_draw.blending ? DrawnBlendModeOf(*alpha) : (translucent && !a_draw.decal) ? 1u :
@@ -69,12 +65,12 @@ namespace DCLF::Features::Effects
 			return Ineligible::None;
 		}
 
-		// Mirrors the pass descriptor of GetRenderPasses' descriptor build (AE 106881).
+		// GetRenderPasses' descriptor build (AE 106881).
 		std::uint32_t EffectPassOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, bool a_particles)
 		{
 			const std::uint64_t f = a_property.flags;
 			const auto* alpha = a_leaf.alpha;
-			// Read the geometry's own vertex description at +0x148. A skinned shape's renderer data has a different one or none.
+			// The geometry's own vertex description (+0x148). A skinned shape's renderer data has a different one or none.
 			const std::uint64_t vertexDesc = a_leaf.geometry ? a_leaf.geometry->shapeVertexDesc : 0;
 			using namespace EffectFlag;
 			std::uint32_t d = 0;
@@ -92,7 +88,7 @@ namespace DCLF::Features::Effects
 				if ((d & Texture) && a_leaf.geometry && a_leaf.geometry->particles.subtextures)
 					d |= TexCoordIndex | IndexedTexture;
 			}
-			// Alpha property bits 1-4 are the source blend function and bits 5-8 the destination. They apply even when not blending.
+			// Bits 1-4 are the source blend function, bits 5-8 the destination. They apply even when not blending.
 			const std::uint32_t source = alpha ? (alpha->flags >> 1) & 0xF : ~0u, dest = alpha ? (alpha->flags >> 5) & 0xF : ~0u;
 			if (dest == 0)
 				d |= AddBlend;
@@ -104,7 +100,7 @@ namespace DCLF::Features::Effects
 				d |= Soft;
 			if (f & Bit(Flag::kWeaponBlood))
 				d |= Blood;
-			// The engine also tests a global (AE 391119), which is 1 in the executable and which nothing in the game writes.
+			// The engine also tests a global (AE 391119), which is always 1.
 			if (f & Bit(Flag::kEffectLighting))
 				d |= Lighting;
 			if (a_property.feature & kEffectHasGreyscalePath) {
@@ -128,8 +124,8 @@ namespace DCLF::Features::Effects
 		{
 			using namespace EffectFlag;
 			const std::uint32_t d = a_pass;
-			// Split as SetupTechnique does (AE 108972, AE 108973), then cleared as State::ModifyShaderLookup does.
-			// Deferred is set on the pixel stage only for decals and opaque effects.
+			// Split as SetupTechnique does (AE 108972, AE 108973), then cleared as State::ModifyShaderLookup does. Deferred is for decals and opaque
+			// effects only.
 			constexpr std::uint32_t kPermutationBits = GrayscaleToColor | GrayscaleToAlpha | IgnoreTexAlpha;
 			a_out = {};
 			a_out.port = kMaterialKindEffect;
@@ -164,16 +160,16 @@ namespace DCLF::Features::Effects
 
 	bool EffectSkinned(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf)
 	{
-		// Use the geometry's own vertex description (+0x148), as the descriptor build (AE 106881) does. The renderer data's reads as unskinned for skinned shapes.
+		// The geometry's own vertex description, as in EffectPassOf.
 		constexpr std::uint64_t kVertexSkinned = 0x1004000000000000ull;
 		const std::uint64_t vertexDesc = a_leaf.geometry ? a_leaf.geometry->shapeVertexDesc : 0;
-		// A shape flagged without a skin instance has no bones: the engine draws it with the last skin's. Here it is a rigid shape.
+		// A shape flagged without a skin instance would be drawn with the last skin's bones. Here it is a rigid shape.
 		return a_leaf.Skinned() && (a_property.flags & Bit(Flag::kSkinned)) && (vertexDesc & kVertexSkinned);
 	}
 
 	std::uint32_t ParticleRejectionOf(const SceneCapture::LeafView& a_leaf)
 	{
-		// Particle passes are always hint 1. The engine's alpha setup gives an unblended one the blend mode 0, so it replaces what is behind it.
+		// Always hint 1. The engine gives an unblended one the blend mode 0, so it replaces what is behind it.
 		if (!Extensions::GeometryTypeOn(a_leaf.Type()))
 			return kEffectVariantParticle;
 		const auto* g = a_leaf.geometry;
@@ -184,7 +180,7 @@ namespace DCLF::Features::Effects
 
 	std::uint32_t EffectVariantsOf(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf)
 	{
-		// Variants are what BSEffectShaderProperty::GetRenderPasses (AE 106876) and BSEffectShader's setup do that the port does not.
+		// What GetRenderPasses (AE 106876) and BSEffectShader's setup do that the port does not.
 		const std::uint64_t f = a_property.flags;
 		std::uint32_t variants = 0;
 		if (ParticleGeometryType(a_leaf.Type())) {
@@ -195,7 +191,7 @@ namespace DCLF::Features::Effects
 		// A skin instance without the Skinned bit is a rigid skin, which the engine draws per partition with the unskinned shader.
 		if (a_leaf.Skinned() && !Extensions::ObjectClassOn(Api::ObjectClass::Skinned))
 			variants |= kEffectVariantSkinned;
-		// kTempRefraction with kDynamicDecal registers no pass in the engine, so it stays a variant.
+		// kTempRefraction with kDynamicDecal registers no pass in the engine.
 		if ((f & (Bit(Flag::kDecal) | Bit(Flag::kDynamicDecal))) &&
 			(!Extensions::ObjectClassOn(Api::ObjectClass::Decal) || ((f & Bit(Flag::kTempRefraction)) && (f & Bit(Flag::kDynamicDecal)))))
 			variants |= kEffectVariantDecal;
@@ -204,7 +200,6 @@ namespace DCLF::Features::Effects
 
 	Ineligible DeriveEffectDescriptors(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out)
 	{
-		// See dclf-architecture.md, "The Effect shader in the forward epoch".
 		EffectDraw draw;
 		if (const Ineligible reason = EffectDrawOf(a_property, a_leaf, draw); reason != Ineligible::None)
 			return reason;

@@ -1,5 +1,5 @@
-// Tree wind's seeds: a frame row set of the listed trees' nodes as the frame's start had them, two rows per tree slot.
-// Read on the game thread, in the game half, sent by FrameValues' producer, and read by TreeWindCS through the depth commit's frame row.
+// A frame row set of the listed trees' nodes as the frame's start had them, two rows per tree slot. TreeWindCS reads it through the depth
+// commit's frame row.
 
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWind.h"
 #include "Features/DrawcallLimitFix/Features/TreeWind/TreeWindScene.h"
@@ -26,7 +26,7 @@ namespace DCLF::Features::TreeWind
 {
 	namespace
 	{
-		/** @brief A BSLeafAnimNode's or BSTreeNode's static row into a_out. */
+		/** @brief a_node is a BSLeafAnimNode or a BSTreeNode. */
 		void TreeStaticOfNode(const void* a_node, TreeStatic& a_out)
 		{
 			a_out = {};
@@ -38,13 +38,11 @@ namespace DCLF::Features::TreeWind
 			// SetupGeometry writes it when the engine draws the tree itself.
 			a_out.previousTimer = Engine::At<const float>(node, 0x168);
 			a_out.amplitude = Engine::At<const float>(node, 0x15c);
-			// Only a tree form's reference (+0xF8, base form +0x40) loads through QueuedTree, which alone puts nodes on the tree manager's
-			// lists. Other forms can use the same models. The engine never advances those nodes, and their forms end before +0xB0, so a read
-			// there would return another allocation's bytes as the sway's size.
-			// The manager picks the list by exact class. A BSTreeNode goes on the tree list and is advanced only in the near loop, when
-			// its form has bones (+0xB8); the near list's count cap is not replicated. A BSLeafAnimNode goes on the animation list. The
-			// engine also wants either one seen by the last main cull, whose results nothing sets on a tree, so its clock runs while
-			// hidden too: that only shifts its phase. A node not advanced keeps its clock and amplitude.
+			// Only a tree form's reference (+0xF8, base form +0x40) loads through QueuedTree, which alone puts nodes on the tree manager's lists. Other
+			// forms can use the same models, are never advanced, and end before +0xB0, so a read there would return another allocation's bytes.
+			// The manager picks the list by exact class: a BSLeafAnimNode goes on the animation list, a BSTreeNode on the tree list, advanced only in the
+			// near loop, when its form has bones (+0xB8). The near list's count cap is not replicated. The engine also wants either one seen by the last
+			// main cull, which nothing sets here, so its clock runs while hidden too and only shifts its phase.
 			const auto* holder = *reinterpret_cast<const std::byte* const*>(bytes + 0xF8);
 			const auto* form = holder ? *reinterpret_cast<const RE::TESForm* const*>(holder + 0x40) : nullptr;
 			if (!form || form->GetFormType() != RE::FormType::Tree)
@@ -66,22 +64,18 @@ namespace DCLF::Features::TreeWind
 			std::uint32_t rows = 0;
 		};
 
-		// Game half: seeds no kick handed over yet, and the most rows named. The rows never shrink.
+		// Game half. The rows never shrink.
 		std::vector<std::pair<std::uint32_t, TreeStatic>> unsent;
 		std::uint32_t seedRows = 0;
 		std::shared_ptr<const SeedInput> idle;
 
-		// The producers run one at a time in frame order.
 		KeptWholeArray<TreeStatic> seeds;
-		// The producers' too, for StillListings.
+		// For StillListings.
 		std::vector<std::uint32_t> still;
 		bool stillChanged = false;
 		org::async::PublishedValue<const std::vector<std::uint32_t>> stillShared;
 
-		/**
-		 * Game half, every ticket's start: the seeds the installed publications asked for (the component's listings: FrameView). The
-		 * trees' write point: the main thread's tree manager and culls write these fields, and none runs now, so the held nodes are read.
-		 */
+		/** The main thread's tree manager and culls write these fields, and none runs at the ticket's start, so the held nodes are read here. */
 		void FrameStart(const Api::FrameRowSetFrameStart& a_start)
 		{
 			const Engine::LiveReads::HookScope hook;
@@ -98,7 +92,7 @@ namespace DCLF::Features::TreeWind
 			}
 		}
 
-		// Game half, at the sampling kick: every seed read since the last kick, for its sampling job.
+		// Game half.
 		Api::FrameValueInput Kick(const Api::FrameRowSetKick&)
 		{
 			DCLF_ZONE("CS.DCLF.FV.Kick.TreeSeeds");
@@ -147,7 +141,7 @@ namespace DCLF::Features::TreeWind
 
 	void RegisterSeeds(Api::InstallContext& a_context)
 	{
-		// Two seed rows per tree: a seed's row is 2 * tree + odd.
+		// A seed's row is 2 * tree + odd.
 		pool = a_context.RegisterFrameRowSet({ .name = "tree-seeds", .stride = sizeof(TreeStatic), .frameStart = &FrameStart, .kick = &Kick, .sample = &Sample, .send = &Send, .require = [](const Api::FrameRowSetRequirements& a_requirements) -> std::uint64_t {
 												  return 2ull * Extensions::TableFamilyRows(a_requirements.tables.families, TreeFamilyId());
 											  } });

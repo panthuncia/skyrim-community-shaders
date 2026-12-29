@@ -1,5 +1,4 @@
-// Master particle systems: the unheld-roots contribution over the particle manager's children, the removal hook, child-edit
-// counters and the observers' report lines.
+// The unheld-roots contribution over the particle manager's children, the removal hook, and the observers' report.
 
 #include "Features/DrawcallLimitFix/Features/Particles/MasterParticles.h"
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
@@ -25,8 +24,8 @@ namespace DCLF::Features::Particles::MasterParticles
 {
 	namespace
 	{
-		// The particle manager's global and its lock (BSReadWriteLock at the global + 8). The manager's update (AE 76601) clears an idle master's slot with
-		// SetAt when it has fewer than 3 references and no live particles. Install checks the call on every runtime.
+		// Its lock is a BSReadWriteLock at the global + 8. The manager's update (AE 76601) clears an idle master's slot with SetAt when it has fewer
+		// than 3 references and no live particles.
 		constexpr Engine::Offset kManager{ { 411270 }, { 524630 } };
 		constexpr Engine::Offset kRemovalCall{ { 76601, 0x69 }, { 74853, 0x69 } };
 		constexpr Engine::Offset kArraySetAt{ { 70322 }, { 68970 } };
@@ -35,10 +34,9 @@ namespace DCLF::Features::Particles::MasterParticles
 
 		constexpr std::size_t kChildrenArray = 0x110;    // NiNode::children (the NiTObjectArray SetAt is called on)
 		constexpr std::size_t kMasterRemovable = 0x166;  // byte: the master may be removed once idle
-		// The master's emitter count. With none, its particles die out. Read as a plain count, because the live count walks arrays that
-		// its update rebuilds on a job thread.
+		// With no emitters its particles die out. A plain count, because the live count walks arrays that its update rebuilds on a job thread.
 		constexpr std::size_t kMasterEmitters = 0x138;
-		constexpr std::uint32_t kHeldFrames = 600;  // an idle master kept only by DCLF's pins this long is flagged (<- MASTER REFS)
+		constexpr std::uint32_t kHeldFrames = 600;  // kept only by DCLF's pins for this long, it is flagged (<- MASTER REFS)
 
 		RE::NiNode* Manager()
 		{
@@ -50,18 +48,17 @@ namespace DCLF::Features::Particles::MasterParticles
 			return *reinterpret_cast<RE::BSReadWriteLock*>(REL::Module::get().base() + kManager.Get() + sizeof(void*));
 		}
 
-		/** @brief The render frame. gFrameCounter moves once per game update, so held frames count renders here. */
+		/** @brief gFrameCounter moves once per game update, so held frames count renders. */
 		std::uint32_t FrameCounter()
 		{
 			return static_cast<std::uint32_t>(::RenderGraph::FrameClock::BeginFrame());
 		}
 
-		// Shared by the game thread's category capture, exclusive for the removal hook, so no removal lands between a master's listing
-		// and its capture's pushes. Lock order is gate, then the manager's lock. The removal hook runs on a job thread holding no lock
-		// (UpdateParticleSystemManagerJob, AE 19206), so nothing holds the manager's lock while waiting for the gate.
+		// Shared by the game thread's category capture, exclusive for the removal hook, so no removal lands between a master's listing and its
+		// capture's pushes. Taken before the manager's lock. The removal hook runs on a job thread holding no lock (AE 19206).
 		std::shared_mutex gate;
 		bool installed = false;
-		bool observing = false;  // install: CS_DCLF_STATS, the observers' report (Lines) is read
+		bool observing = false;  // CS_DCLF_STATS, set at install
 
 		struct Counts
 		{
@@ -69,7 +66,7 @@ namespace DCLF::Features::Particles::MasterParticles
 		} counts;
 		RenderGraph::Frame::EventQueue<const void*> exits;
 
-		// A master read at a gather, and how many of its references are DCLF's capture pins.
+		// How many of its references are DCLF's capture pins.
 		struct MasterRead
 		{
 			RE::NiNode* master = nullptr;
@@ -87,7 +84,7 @@ namespace DCLF::Features::Particles::MasterParticles
 		} observed;
 		std::mutex observedLock;  // the game thread's gathers write, the report reads
 
-		/** @brief Flags masters that left with no event, and idle ones held only by DCLF's pins. CS_DCLF_STATS only. */
+		/** @brief Flags masters that left with no event, and idle ones held only by DCLF's pins. */
 		void Observe(const std::vector<MasterRead>& a_masters)
 		{
 			const std::scoped_lock lock(observedLock);
@@ -106,8 +103,7 @@ namespace DCLF::Features::Particles::MasterParticles
 			std::swap(o.listed, o.gathered);
 			o.lastListed = static_cast<std::uint32_t>(o.listed.size());
 			o.maxListed = std::max(o.maxListed, o.lastListed);
-			// An idle master with a third reference is normal while an emitter's BSValueNode names it (+0x130), as with TES's pooled impact
-			// clones. Only DCLF's pins count against it: one held only by them for kHeldFrames is flagged as a leaked pin.
+			// A third reference is normal while an emitter's BSValueNode names an idle master (+0x130), as with TES's pooled impact clones.
 			const std::uint32_t frame = FrameCounter();
 			std::vector<std::pair<const void*, std::uint32_t>> held;
 			o.idleEngine = o.idleDclf = 0;
@@ -128,7 +124,7 @@ namespace DCLF::Features::Particles::MasterParticles
 					if (o.flaggedHeld++ == 0)
 						o.firstHeld = fmt::format("'{}' {} ({} references, {} of them DCLF's capture pins)", read.master->name.c_str() ? read.master->name.c_str() : "",
 							static_cast<const void*>(read.master), read.references, read.pins);
-					since = ~0u;  // flagged once
+					since = ~0u;
 				}
 				held.emplace_back(read.master, since);
 			}
@@ -153,8 +149,7 @@ namespace DCLF::Features::Particles::MasterParticles
 			counts.gathers.fetch_add(1, std::memory_order_relaxed);
 			static std::vector<MasterRead> masters;
 			masters.clear();
-			// The manager's AttachChild grows the array under this lock. The removal hook waits for Leave, so no slot read here is cleared
-			// before the sink pins its master.
+			// AttachChild grows the array under this lock. The removal hook waits for Leave, so no slot read here is cleared before its master is pinned.
 			auto& lock = ManagerLock();
 			lock.LockForRead();
 			for (const auto& child : Engine::Children(*manager)) {
@@ -187,7 +182,7 @@ namespace DCLF::Features::Particles::MasterParticles
 			Observe(masters);
 		}
 
-		/** @brief The manager's update clearing an idle master's slot. Its detach is pushed first, as a child edit's would be. */
+		/** @brief Its detach is pushed first, as a child edit's would be. */
 		struct RemovalHook
 		{
 			static void thunk(void* a_array, std::uint32_t a_index, void* a_value)
@@ -246,8 +241,7 @@ namespace DCLF::Features::Particles::MasterParticles
 			NoteDropped("particles", "the particle manager's master removal has no address on this runtime", "master particle systems");
 			return;
 		}
-		// Chained, so another plugin's hook there is called through. A call to any other game function means the code moved, and the
-		// masters stay the engine's.
+		// A call to any other game function means the code moved, and the masters stay the engine's.
 		const auto removal = REL::Offset(kRemovalCall).address();
 		const auto setAt = REL::Offset(kArraySetAt).address();
 		if (!Util::VersionedRelocation::IsCallTo(removal, setAt)) {

@@ -1,6 +1,6 @@
 #pragma once
 
-// Effect shader pass descriptors and the variants DCLF cannot draw. Pure functions of the capture records, safe on any thread.
+// Pure functions of the capture records, safe on any thread.
 
 #include "Features/DrawcallLimitFix/SceneRendererNames.h"
 #include <array>
@@ -24,20 +24,15 @@ namespace SceneRenderer
 
 namespace DCLF::Features::Effects
 {
-	/**
-	 * @brief Builds the pass and shader descriptors as GetRenderPasses (AE 106876) and its descriptor build (AE 106881) would.
-	 * Returns why the pass is not drawn, or None.
-	 */
+	/** @brief As GetRenderPasses (AE 106876) and its descriptor build (AE 106881). Returns why the pass is not drawn, or None. */
 	Ineligible DeriveEffectDescriptors(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out);
 
 	/**
-	 * @brief The descriptors of a sky-object pass (property flag bit 45) under the sky root: GetRenderPasses gives it
-	 * accumulation hint 0x12, and the sky family draws it at the head of geometry group 13. EffectVariant for a pass that is not a sky
-	 * object or has another variant.
+	 * @brief A sky-object pass (property flag bit 45) under the sky root, which GetRenderPasses gives hint 0x12 and the sky family draws at the head
+	 * of geometry group 13. EffectVariant for a pass that is not one or has another variant.
 	 */
 	Ineligible DeriveSkyEffectDescriptors(const SceneCapture::PropertyRecord& a_property, const SceneCapture::LeafView& a_leaf, LightingDescriptors& a_out);
 
-	/** @brief Effect variants DCLF does not draw. */
 	enum EffectVariantBit : std::uint32_t
 	{
 		kEffectVariantShape = 1u << 0,    // a geometry type without a vertex and index buffer of its own

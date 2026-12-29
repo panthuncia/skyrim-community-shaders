@@ -1,6 +1,5 @@
-// The precipitation family's render graph side. One client at the EngineDraws anchor draws the frame's rain and snow as one run.
-// The client is the sun stage's first step, and the pass records its draws at execution.
-// The client is declared at setup and registered by the next frame revision.
+// One client at the EngineDraws anchor draws the frame's rain and snow as one run. It is the sun stage's first step, and its pass records
+// at execution.
 
 #include "EnginePorts/Textures/GpuTextures.h"
 #include "Features/DrawcallLimitFix/Features/Precipitation/Precipitation.h"
@@ -57,16 +56,15 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 		{
 			std::array<FrameAnchors::Texture, kTargets.size()> colours;
 			FrameAnchors::Texture depth;
-			// Fixed at setup, so a new Publish needs no new client.
 			Family::PublishedInputs inputs;
-			// Keyed by run, because the pass may record after the render thread published the next run.
+			// By run, because the pass may record after the render thread published the next one.
 			Family::RunDraws<Run> draws;
 		};
 
 		struct Bindings
 		{
 			SharedConstants::Bindings shared;
-			Extensions::DeclaredReads inputs;  // the published inputs (Client::inputs)
+			Extensions::DeclaredReads inputs;
 			std::array<org::DeclaredViewToken, kTargets.size()> colours{};
 			org::DeclaredViewToken depth{};
 		};
@@ -76,12 +74,11 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 			std::shared_ptr<const Client> client;
 		};
 
-		/** @brief Records a run's draws in engine order. */
+		/** @brief In engine order. */
 		class PrecipitationPass final : public org::TypedRenderGraphPass<PrecipitationPass, Frame, Bindings>
 		{
 		public:
-			// A late recording worker may record it: Record reads its run's committed draws (Find/Skips by Run()), latches by run,
-			// and fields the client fixed at setup, so it needs nothing of the frame that follows.
+			// Record needs nothing of the frame that follows: only its run's committed draws and latches, and fields fixed at setup.
 			static constexpr bool kRecordOnWorker = true;
 
 			explicit PrecipitationPass(std::shared_ptr<Client> a_client) :
@@ -99,7 +96,7 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 				return bindings;
 			}
 
-			// The pass reads its run at execution, so a kept recording stays current when the draws change.
+			// The pass reads its run at execution, so a kept recording stays current.
 			void Revision(std::vector<std::uint64_t>&) const {}
 
 			Frame Prepare(const Bindings& a_bindings, const org::PassPrepareContext& a_preparation) const
@@ -108,7 +105,6 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 				return { client };
 			}
 
-			/** @brief A run whose commit opened no draw records only the pass's barriers. */
 			static bool SkipsAtExecution(const Bindings&, const Frame& a_frame, const org::PassRecordContext& a_recording)
 			{
 				return !a_frame.client || a_frame.client->draws.Skips(a_recording.Run());
@@ -157,14 +153,13 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 			std::shared_ptr<Client> client;
 		};
 
-		/** @brief The ENVCUBE pixel descriptors are programs. Both stages take their defines. */
+		/** @brief The ENVCUBE pixel descriptors. Both stages take their defines. */
 		void StagesOf(bool a_pixel, std::uint32_t a_descriptor, std::vector<Family::StageRequest>& a_out)
 		{
 			if (a_pixel && PrecipitationTechnique(a_descriptor))
 				a_out.push_back({ .descriptor = a_descriptor, .stage = Family::DefineStage::Pixel });
 		}
 
-		/** @brief Render-thread state. */
 		struct DrawsState
 		{
 			Family::Client<Run, Client> clients{ "precipitation" };
@@ -181,7 +176,7 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 			return state;
 		}
 
-		/** @brief Every published id the draws can read, listed at setup. Exporting an unlisted id is refused and logged once. */
+		/** @brief Exporting an id that is not listed here is refused and logged once. */
 		void ListInputs(Family::PublishedInputs& a_inputs)
 		{
 			using Colour = RE::RENDER_TARGET;
@@ -196,7 +191,6 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 			a_inputs.AddEngine(Colour::kUNDERWATER_MASK);
 		}
 
-		/** @brief The registration of a_client. Its targets were imported at setup. */
 		bool MakeDesc(const std::shared_ptr<Client>& a_client, FrameAnchors::ClientDesc& a_desc)
 		{
 			a_desc.id = kClientId;
@@ -247,7 +241,6 @@ namespace DCLF::Features::Precipitation::PrecipitationDraws
 			::RenderGraph::Fatal("precipitation", "the main depth cannot be imported");
 		ListInputs(client->inputs);
 		namespace RF = ::RenderGraph::Frame;
-		// The targets are the engine's, made once with its other targets, and imported above.
 		state.clients.Declare<Family::NoKey>(
 			0, client, RF::DependsOn(), [](const RF::Inputs&) -> std::optional<Family::NoKey> { return Family::NoKey{}; },
 			[client](const Family::NoKey&, FrameAnchors::ClientDesc& a_desc) { return MakeDesc(client, a_desc); });
