@@ -86,16 +86,6 @@ namespace DCLF::Features::Fades
 			}
 		}
 
-		std::size_t DrainFadeSnaps(Api::KeySink& a_sink)
-		{
-			return fadeSnapEvents.Drain(a_sink);
-		}
-
-		std::size_t DrainFadeAmounts(Api::KeySink& a_sink)
-		{
-			return fadeAmountEvents.Drain(a_sink);
-		}
-
 		void PushFadeAmount(const void* a_key)
 		{
 			auto* root = static_cast<RE::NiAVObject*>(const_cast<void*>(a_key));
@@ -122,17 +112,11 @@ namespace DCLF::Features::Fades
 			NoteFadeType(SceneWriter::Arg<RE::NiAVObject*>(a_event, 0));
 		}
 
-		// Papyrus Disable and Enable, which store the type inline.
+		/** @brief Papyrus's and the console's Disable and Enable, which store the type inline. a_argument is the reference's place in the call. */
+		template <std::uint32_t a_argument>
 		void OnReferenceFade(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
 		{
-			if (auto* reference = SceneWriter::Arg<RE::TESObjectREFR*>(a_event, 0))
-				NoteFadeType(reference->Get3D());
-		}
-
-		// The console's.
-		void OnFadeCommand(const SWF_EventHeader* a_event, std::uintptr_t*, void*)
-		{
-			if (auto* reference = SceneWriter::Arg<RE::TESObjectREFR*>(a_event, 2))
+			if (auto* reference = SceneWriter::Arg<RE::TESObjectREFR*>(a_event, a_argument))
 				NoteFadeType(reference->Get3D());
 		}
 	}
@@ -193,11 +177,11 @@ namespace DCLF::Features::Fades
 		a_snaps = a_context.RegisterEngineChannel({ .name = "fade snaps",
 			.kind = Api::ChannelKind::Keys,
 			.apply = Api::ChannelApply::BeforeStructural,
-			.drain = &DrainFadeSnaps });
+			.drain = [](Api::KeySink& a_sink) -> std::size_t { return fadeSnapEvents.Drain(a_sink); } });
 		a_amounts = a_context.RegisterEngineChannel({ .name = "fade amounts",
 			.kind = Api::ChannelKind::Keys,
 			.apply = Api::ChannelApply::BeforeStructural,
-			.drain = &DrainFadeAmounts,
+			.drain = [](Api::KeySink& a_sink) -> std::size_t { return fadeAmountEvents.Drain(a_sink); },
 			.push = &PushFadeAmount });
 	}
 
@@ -207,10 +191,10 @@ namespace DCLF::Features::Fades
 		SceneWriter::FollowCall(SWF_HOOK_FADE_SNAP, &OnFadeSnap, SWF_PHASE_POST);
 		SceneWriter::Follow(SWF_EVENT_WRITTEN, &OnFadeWritten);
 		SceneWriter::FollowCall(SWF_HOOK_FADE_SET_LOD_TYPE, &OnFadeLodType, SWF_PHASE_POST);
-		SceneWriter::FollowCall(SWF_HOOK_REFERENCE_DISABLE, &OnReferenceFade, SWF_PHASE_POST);
-		SceneWriter::FollowCall(SWF_HOOK_REFERENCE_ENABLE, &OnReferenceFade, SWF_PHASE_POST);
-		SceneWriter::FollowCall(SWF_HOOK_DISABLE_COMMAND, &OnFadeCommand, SWF_PHASE_POST);
-		SceneWriter::FollowCall(SWF_HOOK_ENABLE_COMMAND, &OnFadeCommand, SWF_PHASE_POST);
+		SceneWriter::FollowCall(SWF_HOOK_REFERENCE_DISABLE, &OnReferenceFade<0>, SWF_PHASE_POST);
+		SceneWriter::FollowCall(SWF_HOOK_REFERENCE_ENABLE, &OnReferenceFade<0>, SWF_PHASE_POST);
+		SceneWriter::FollowCall(SWF_HOOK_DISABLE_COMMAND, &OnReferenceFade<2>, SWF_PHASE_POST);
+		SceneWriter::FollowCall(SWF_HOOK_ENABLE_COMMAND, &OnReferenceFade<2>, SWF_PHASE_POST);
 		Extensions::NoteRootStatesInstalled();
 	}
 }
