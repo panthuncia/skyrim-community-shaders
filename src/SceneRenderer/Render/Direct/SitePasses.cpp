@@ -137,17 +137,6 @@ namespace SceneRenderer::Direct
 			return std::make_shared<SitePass>(a_site, std::move(a_colours), std::move(a_depths), std::move(a_reads), a_part);
 		}
 
-		/** @brief The forward family's reads in a GPU-driven graph. */
-		void DeclareMainReads(org::PassBuilder& a_builder, const Draws::Resources& a_main)
-		{
-			const std::span<const org::SrvView> noViews{};
-			(void)a_builder.IndexBuffer(*a_main.pool->indices);
-			if (a_main.scene->vertexStream)
-				a_builder.ShaderResource(*a_main.scene->vertexStream, noViews);
-			Draws::DeclareFrameBuffers(a_builder, a_main);
-			a_builder.ShaderResource(a_main.frameConstants, noViews);
-		}
-
 		/** @brief What a main site's draws read by buffer view ref. The recording starts with a full barrier, so this is only for ordering. */
 		void DeclareFrameReads(org::PassBuilder& a_builder, const Draws::Resources& a_main)
 		{
@@ -162,6 +151,15 @@ namespace SceneRenderer::Direct
 		{
 			Draws::DeclareFrameBuffers(a_builder, a_main);
 			DeclareFrameReads(a_builder, a_main);
+		}
+
+		/** @brief The forward family's reads in a GPU-driven graph. */
+		void DeclareMainReads(org::PassBuilder& a_builder, const Draws::Resources& a_main)
+		{
+			(void)a_builder.IndexBuffer(*a_main.pool->indices);
+			if (a_main.scene->vertexStream)
+				a_builder.ShaderResource(*a_main.scene->vertexStream, std::span<const org::SrvView>{});
+			DeclareColourRecordReads(a_builder, a_main);
 		}
 
 		SitePass::Textures MainColours(const Draws::Resources& a_resources)

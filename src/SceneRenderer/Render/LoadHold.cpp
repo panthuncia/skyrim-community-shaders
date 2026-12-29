@@ -621,7 +621,7 @@ namespace SceneRenderer::LoadHold
 	namespace
 	{
 		/** @brief Render thread, while holding. a_waits is ~0u when the frame did not count or the tables were not fresh. */
-		void LogHoldStatus(bool a_compiling, std::uint32_t a_waits)
+		void LogHoldStatus(bool a_compiling, std::uint32_t a_waits = ~0u)
 		{
 			const auto now = std::chrono::steady_clock::now();
 			if (hold.lastStatus != std::chrono::steady_clock::time_point{} &&
@@ -642,8 +642,6 @@ namespace SceneRenderer::LoadHold
 				a_compiling ? ", compiling" : "", hold.waitedPublication, hold.waitedObjects, hold.waitedClaims, hold.waitedFamilies,
 				hold.waitedViews, hold.waitedMissing, hold.waitedPrecompile, hold.waitedWindowCasters, hold.waitedRevision, IndirectDraws::Get().DescribeBuilderWait());
 		}
-
-		void LogHoldStatus(bool a_compiling) { LogHoldStatus(a_compiling, ~0u); }
 	}
 
 	void OnFrameStart()
