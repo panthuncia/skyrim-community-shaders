@@ -120,10 +120,8 @@ namespace
 		ShaderBindings::Handle depth, requests, pageTable;
 	};
 
-	/** @brief The uploads of a run, in order. */
 	using UploadFrame = std::vector<std::shared_ptr<const TerrainVTPasses::Upload>>;
 
-	/** @brief A run's pool copies: the pages its encoder wrote. */
 	using PoolFrame = std::vector<TerrainVTPasses::Bake>;
 }
 
@@ -169,7 +167,6 @@ namespace
 {
 	using Impl = TerrainVTPasses::Impl;
 
-	/** @brief The holder row's count: the persistent textures and buffers, which live for the process once set up. */
 	std::atomic<std::uint64_t> g_graphBytes{ 0 };
 
 	Snapshot::Holders::Count GraphTextureCount()
@@ -196,7 +193,7 @@ namespace
 		std::shared_ptr<const RenderGraph::RunSlots<UploadFrame>> slots;
 	};
 
-	/** @brief Copies a run's staged writes: into the LOD data, the palette and the constants, or into the page table. An empty slot copies nothing. */
+	/** @brief Copies a run's staged writes. An empty slot copies nothing. */
 	class UploadPass final : public org::TypedRenderGraphPass<UploadPass, UploadPassFrame, UploadBindings>
 	{
 	public:
@@ -217,7 +214,7 @@ namespace
 
 		UploadPassFrame Prepare(const UploadBindings&, const org::PassPrepareContext&) const { return { slots }; }
 
-		// A late recording worker may record it: Record reads only its run's slot.
+		// Record reads only its run's slot, so a late recording worker may call it.
 		static constexpr bool kRecordOnWorker = true;
 
 		static void Record(const UploadBindings& a_bindings, const UploadPassFrame& a_pass, org::PassRecordContext& a_recording)
@@ -271,7 +268,7 @@ namespace
 		std::uint32_t slices = 0;
 	};
 
-	/** @brief Copies each encoded page from the block row into its pool tile, one copy per slice. An empty slot copies nothing. */
+	/** @brief Copies each encoded page from the block row into its pool tile. An empty slot copies nothing. */
 	class PoolCopyPass final : public org::TypedRenderGraphPass<PoolCopyPass, PoolPassFrame, PoolBindings>
 	{
 	public:
@@ -322,7 +319,6 @@ namespace
 		std::uint32_t slices;
 	};
 
-	/** @brief This run's uploads, its pages' latch regions and gate entries, and its pool copies. */
 	void CommitBakes(Impl& a_impl)
 	{
 		DCLF_ZONE("CS.TerrainVT.Commit");
@@ -428,7 +424,7 @@ namespace
 		return true;
 	}
 
-	/** @brief The pool's rows of tiles for a display. A view asks for about 1300 pages at 1920x1080, and for more with its pixels. The rest is room for pages the camera returns to. */
+	/** @brief The pool's rows of tiles. A view asks for about 1300 pages at 1920x1080, and for more with its pixels. The rest is room for pages the camera returns to. */
 	std::uint32_t PoolRows(const RenderGraph::Frame::Vars::Extent2D& a_display)
 	{
 		const double pixels = static_cast<double>(a_display.width) * a_display.height / (1920.0 * 1080.0);
@@ -446,7 +442,6 @@ namespace
 				return desc; }, GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent, .array = a_array });
 	}
 
-	/** @brief Notes the lasting textures' bytes for the holder row. */
 	std::uint64_t NoteGraphBytes(const Impl& a_impl)
 	{
 		std::uint64_t bytes = 0;
@@ -631,9 +626,7 @@ void TerrainVTPasses::Setup()
 	next->poolSlots = std::make_shared<const RenderGraph::RunSlots<PoolFrame>>();
 	next->readback = org::RunReadback::Create("ExtendedMaterials::TerrainVT::Feedback", { TerrainVT::kRequestUints * 4u }, RenderGraph::FatalHandler(kName));
 
-	// Drawcall Limit Fix's land reads them by id, after the bake wrote them.
 	PublishedResources::Publish(kPageTableId, *next->pageTable);
-	// The pool's readers follow its versions.
 	PublishedResources::Publish(kPoolId, *next->pool);
 	PublishedResources::Publish(kAlbedoId, *next->poolAlbedo);
 	PublishedResources::Publish(kHeightId, *next->poolHeight);
@@ -641,7 +634,6 @@ void TerrainVTPasses::Setup()
 	PublishedResources::Publish(kLodConstantsId, *next->lodConstants);
 
 	using namespace RenderGraph::Frame;
-	// The clients never change, so their keys are constant.
 	const auto declare = [weak = std::weak_ptr(next)](const char* a_id, bool (*a_make)(Impl&, FrameAnchors::ClientDesc&)) {
 		return DeclareClient<bool>(
 			a_id, {}, [](const Inputs&) -> std::optional<bool> { return true; },
@@ -734,7 +726,7 @@ RenderGraph::Staging TerrainVTPasses::Writes::TakeReserved(std::uint64_t a_bytes
 			continue;
 		busy->store(true, std::memory_order_relaxed);
 		// Its last holder is the recording that reads it. A submission may still be queued then, so the region is free only once the
-		// arena's GPU frontier has passed, as the arena's own regions are.
+		// arena's GPU frontier has passed.
 		return { region.get(), [busy](const org::FrameArena::Region*) {
 					std::shared_ptr<const void> done(busy.get(), [busy](const void*) { busy->store(false, std::memory_order_release); });
 					if (auto* runtime = org::Runtime::Current(); runtime && runtime->Arena())

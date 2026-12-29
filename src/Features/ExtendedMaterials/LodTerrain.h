@@ -45,8 +45,7 @@ public:
 	static constexpr int32_t kRecentreCells = 4;  // With kCells, bounds EM_LOD_TERRAIN_SNAP_CELLS + EM_LOD_TERRAIN_SNAP_FADE_CELLS in ExtendedMaterialsLodTerrain.hlsli
 
 	/**
-	 * @brief Starts the reading lane. The data and the palette go to a_writes and the constants to a_constants. a_wake runs on that
-	 * lane when a result is in.
+	 * @brief Starts the reading lane. a_wake runs on it when a result is in.
 	 */
 	void SetupGraph(TerrainVTPasses::Writes& a_writes, TerrainVTPasses::Writes& a_constants, std::function<void()> a_wake);
 
@@ -62,10 +61,10 @@ public:
 	/** @brief The render thread's view now. a_world is the caller's count of worldspace changes. */
 	static View CurrentView(uint64_t a_world);
 
-	/** @brief Moves the window with the camera, queues the cells it gains, uploads finished work. a_cells are the frame's TES grid. The owner, once a frame. */
+	/** @brief Once a frame: moves the window with the camera, queues the cells it gains, uploads finished work. a_cells are the frame's TES grid. */
 	void Update(const View& a_view, const std::vector<LandCell>& a_cells);
 
-	/** @brief Hands the reading lane its next cells and collects its results, without uploading them. The owner. */
+	/** @brief Hands the reading lane its next cells and collects its results, without uploading them. */
 	void Pump();
 
 	/** @brief The worldspace whose LAND the player's exterior cell uses (parents that share land data), or null indoors. */
@@ -74,7 +73,7 @@ public:
 	/** @brief The absolute cells whose LAND data finished uploading since the last call. */
 	std::vector<std::pair<int32_t, int32_t>> TakeUploadedCells();
 
-	/// The constants: the rows of LodTerrainConstants in ExtendedMaterialsLodTerrain.hlsli.
+	/// The rows of LodTerrainConstants in ExtendedMaterialsLodTerrain.hlsli.
 	struct alignas(16) WindowCB
 	{
 		float4 Window;  // xy: window corner (absolute world units), z: 1 when the window holds data, w: 1 to height-blend layers
@@ -169,7 +168,6 @@ private:
 		CellState state;
 	};
 
-	/** @brief The reading lane's work on one request. */
 	void Run(Request& a_request);
 	/** @brief The reading lane, with the forms held (Util::FormReload::Reading): drops what it made from forms the game has replaced. */
 	void ForgetOldForms();
@@ -190,11 +188,9 @@ private:
 	void ClearSlot(int32_t x, int32_t y);
 	/** @brief Writes a box of the data texture (the whole of it when a_box is null). */
 	void WriteData(const D3D11_BOX* a_box, const void* a_bytes, uint32_t a_rowPitch);
-	/** @brief Sends cbData to TerrainVTPasses. */
 	void WriteConstants();
 	static uint32_t Key(int32_t x, int32_t y) { return (static_cast<uint32_t>(x) & 0xFFFF) | (static_cast<uint32_t>(y) << 16); }
 
-	// TerrainVTPasses holds the GPU side.
 	TerrainVTPasses::Writes *writes = nullptr, *constantWrites = nullptr;
 	std::function<void()> wake;
 
@@ -218,7 +214,7 @@ private:
 	RE::FormID workerWorldSpace = 0;
 	uint32_t formGeneration = 0;  // Util::FormReload::Generation() of what follows
 	std::unordered_map<RE::TESFile*, RE::TESFile*> duplicates;
-	uint64_t duplicateBytes = 0;  // of their buffers, each as large as its file
+	uint64_t duplicateBytes = 0;  // each as large as its file
 	std::array<uint32_t, kPaletteSize> paletteRefs{};
 	std::array<LayerKey, kPaletteSize> paletteOwner{};
 	std::unordered_map<LayerKey, uint8_t> paletteSlots;
