@@ -68,10 +68,4 @@ namespace Scheduling::EngineJobs
 
 	/** @brief Test runner: a_fn runs once in the next engine job the barrier waits for. False when another is still waiting. Any thread. */
 	bool RunBeforeRenderSafe(std::function<void()> a_fn);
-
-	/**
-	* @brief Main thread, after Main::Update joined its frame jobs. Fatal unless every list 1 round had its barrier: a missed one would hold
-	* the copy group, and everything behind it, forever.
-	*/
-	void CheckBarriers();
 }

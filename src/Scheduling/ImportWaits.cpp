@@ -195,12 +195,8 @@ namespace Scheduling::ImportWaits
 		std::string HolderOf(const void* a_address)
 		{
 			const auto module = Util::ModuleAt(a_address);
-			if (!module)
-				return "code in no module";
-			const auto path = PathOf(module);
-			return Narrow(FileOf(path));
+			return module ? Narrow(FileOf(PathOf(module))) : "code in no module";
 		}
-
 	}
 
 	void Swap(bool (*a_go)())

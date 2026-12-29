@@ -215,6 +215,20 @@ namespace Scheduling::EngineJobs
 			logger::info("[EngineJobs] render-safe barrier: list 4 ('{}') after its {} entries before 'Wait For Shadow Culling'; frame rounds counted at list 1 ('{}')",
 				NameOf(*scene), wait, NameOf(*frame));
 		}
+
+		/**
+		 * @brief Main thread, after the frame-job wait. Fatal unless every list 1 round had its barrier: a missed one would hold the copy group, and
+		 * everything behind it, forever.
+		 */
+		void CheckBarriers()
+		{
+			if (!Installed() || !ServingIdle())
+				return;
+			const auto frames = g_frameRounds.load(std::memory_order_acquire), barriers = g_renderSafeRounds.load(std::memory_order_acquire);
+			if (frames != barriers)
+				Fail(fmt::format("{} frame-job rounds began and {} render-safe barriers fired: an update's list 4 ran without its barrier", frames, barriers));
+			++g_barrierChecks;
+		}
 	}
 
 	void Attach(const TSF_EngineJobsApi& a_api)
@@ -243,7 +257,7 @@ namespace Scheduling::EngineJobs
 		if (!Installed())
 			return;
 		ResolveServingLists();
-		if (!::RenderGraph::Engine::MainTick::Add("the render-safe barrier's check", [] { CheckBarriers(); }))
+		if (!::RenderGraph::Engine::MainTick::Add("the render-safe barrier's check", CheckBarriers))
 			Fail("the frame-job wait is not hooked, so a missed render-safe barrier would go unseen");
 	}
 
@@ -313,14 +327,4 @@ namespace Scheduling::EngineJobs
 	}
 
 	std::uint64_t RenderSafeRounds() noexcept { return g_renderSafeRounds.load(std::memory_order_acquire); }
-
-	void CheckBarriers()
-	{
-		if (!Installed() || !ServingIdle())
-			return;
-		const auto frames = g_frameRounds.load(std::memory_order_acquire), barriers = g_renderSafeRounds.load(std::memory_order_acquire);
-		if (frames != barriers)
-			Fail(fmt::format("{} frame-job rounds began and {} render-safe barriers fired: an update's list 4 ran without its barrier", frames, barriers));
-		++g_barrierChecks;
-	}
 }
