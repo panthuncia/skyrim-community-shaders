@@ -1,5 +1,6 @@
 #include "ExtendedMaterials.h"
 #include "../I18n/I18n.h"
+
 #include "EngineFixes/LandscapeSeamsFix.h"
 #include "EnginePorts/Textures/HeightBounds.h"
 #include "Features/DrawcallLimitFix.h"
@@ -166,26 +167,16 @@ void ExtendedMaterials::PostPostLoad()
 	Snapshot::RegisterCapture(&ExtendedMaterials::Capture);
 }
 
-RE::FormID ExtendedMaterials::LandWorldSpace()
-{
-	auto* player = RE::PlayerCharacter::GetSingleton();
-	auto* parentCell = player ? player->GetParentCell() : nullptr;
-	if (!parentCell || parentCell->IsInteriorCell())
-		return 0;
-	auto* tes = RE::TES::GetSingleton();
-	const auto* worldSpace = tes ? Util::GetLandDataWorldspace(tes->GetRuntimeData2().worldSpace) : nullptr;
-	return worldSpace ? worldSpace->GetFormID() : 0;
-}
-
 void ExtendedMaterials::Capture(Snapshot::Builder& a_builder)
 {
 	const auto& feature = globals::features::extendedMaterials;
 	if (!feature.loaded || !feature.terrainVT.Enabled())
 		return;
 	Block block{};
-	block.landWorldSpace = LandWorldSpace();
-	if (block.landWorldSpace)
+	if (const auto* worldSpace = LodTerrain::CurrentLandWorldSpace()) {
+		block.landWorldSpace = worldSpace->GetFormID();
 		block.landCells = TerrainVTBake::LandCells();
+	}
 	block.seams = LandscapeSeamsFix::GetInstance().GetDrawn();
 	a_builder.Set(std::move(block));
 }

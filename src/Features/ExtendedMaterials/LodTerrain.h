@@ -53,7 +53,7 @@ public:
 	/** @brief What the window follows. */
 	struct View
 	{
-		RE::FormID worldSpace = 0;  // CurrentLandWorldSpace()
+		RE::FormID worldSpace = 0;  // CurrentLandWorldSpace(), as the snapshot captured it
 		uint64_t world = 0;         // moves with every change of worldSpace, also when it comes back
 		float3 eye{};
 		bool heightBlending = false;
@@ -68,11 +68,8 @@ public:
 	/** @brief Hands the reading lane its next cells and collects its results, without uploading them. The owner. */
 	void Pump();
 
-	/**
-	 * @brief The worldspace whose LAND the player's exterior cell uses (parents that share land data), or 0 indoors,
-	 * as Extended Materials' snapshot block captured it.
-	 */
-	static RE::FormID CurrentLandWorldSpace();
+	/** @brief The worldspace whose LAND the player's exterior cell uses (parents that share land data), or null indoors. */
+	static RE::TESWorldSpace* CurrentLandWorldSpace();
 
 	/** @brief The absolute cells whose LAND data finished uploading since the last call. */
 	std::vector<std::pair<int32_t, int32_t>> TakeUploadedCells();
@@ -87,7 +84,7 @@ public:
 		uint32_t HiddenQuads[kCells][4];     // row: cell slot y; 4 bits per slot x, bit q set where the game hides quad q of a loaded cell
 	};
 	static constexpr uint32_t kHiddenCellsPerWord = 8;
-	static_assert(kCells == 4 * kHiddenCellsPerWord, "HiddenQuads packs a row of cells into one row of the buffer");
+	static_assert(kCells == 4 * kHiddenCellsPerWord, "HiddenQuads packs a row of cells into one uint4");
 	STATIC_ASSERT_ALIGNAS_16(WindowCB);
 	static_assert(offsetof(WindowCB, SpecPower) == 2 * 16, "EM_LOD_TERRAIN_SPEC_POWER_ROW");
 	static_assert(offsetof(WindowCB, Pbr) == 34 * 16, "EM_LOD_TERRAIN_PBR_ROW");
@@ -176,7 +173,6 @@ private:
 	void Run(Request& a_request);
 	/** @brief The reading lane, with the forms held (Util::FormReload::Reading): drops what it made from forms the game has replaced. */
 	void ForgetOldForms();
-	void StartLane();
 	void Finish(Job a_job);
 	bool ReadLand(RE::TESWorldSpace* worldSpace, int32_t x, int32_t y, LandRecord& out);
 	uint8_t AcquireLayer(RE::FormID landTextureID, std::vector<uint8_t>& acquired);

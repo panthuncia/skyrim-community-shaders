@@ -8,36 +8,16 @@
 std::vector<LandCell> TerrainVTBake::LandCells()
 {
 	std::vector<LandCell> cells;
-	const auto tes = globals::game::tes;
-	if (tes && tes->gridCells) {
-		const auto& gridCells = tes->gridCells;
-		const int32_t length = static_cast<int32_t>(gridCells->length);
-		const int32_t offsetX = tes->currentGridX - (length >> 1);
-		const int32_t offsetY = tes->currentGridY - (length >> 1);
-		for (int32_t y = 0; y < length; ++y) {
-			for (int32_t x = 0; x < length; ++x) {
-				RE::TESObjectCELL* cell = nullptr;
-				if (REL::Module::IsAE() && REL::Module::IsAtLeast(SKSE::RUNTIME_SSE_1_7_99)) {
-					// Skyrim 1.7 added a shared lock around the terrain-cell map lookup, as in UnifiedWater.
-					static REL::Relocation<RE::BSReadWriteLock*> terrainCellMapLock{ REL::ID(564236) };
-					const RE::BSReadLockGuard lock(*terrainCellMapLock);
-					cell = gridCells->GetCell(x, y);
-				} else {
-					cell = gridCells->GetCell(x, y);
-				}
-				if (!cell)
-					continue;
-				// From the cell, not the plugin files: a child worldspace that shares its parent's land still hides quads of its own.
-				const auto* exterior = cell->GetCoordinates();
-				const LandCell land{ .x = x + offsetX,
-					.y = y + offsetY,
-					.hiddenQuads = static_cast<std::uint8_t>(exterior ? exterior->landHideFlags.underlying() & 0xF : 0),
-					.loaded = cell->IsAttached() && cell->GetRuntimeData().cellLand };
-				if (land.loaded || land.hiddenQuads)
-					cells.push_back(land);
-			}
-		}
-	}
+	Util::ForEachGridCell([&](RE::TESObjectCELL& cell, int32_t x, int32_t y) {
+		// From the cell, not the plugin files: a child worldspace that shares its parent's land still hides quads of its own.
+		const auto* exterior = cell.GetCoordinates();
+		const LandCell land{ .x = x,
+			.y = y,
+			.hiddenQuads = static_cast<std::uint8_t>(exterior ? exterior->landHideFlags.underlying() & 0xF : 0),
+			.loaded = cell.IsAttached() && cell.GetRuntimeData().cellLand };
+		if (land.loaded || land.hiddenQuads)
+			cells.push_back(land);
+	});
 	return cells;
 }
 

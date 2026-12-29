@@ -108,12 +108,8 @@ public:
 	/** @brief True when `page` already shows from some tile, complete or not. */
 	bool Published(const Page& page);
 
-	/** @brief Sends the page-table changes to the writes of SetupGraph. */
-	void FlushPageTable()
-	{
-		if (dirtyMips)
-			UploadPageTable();
-	}
+	/** @brief Sends the dirty page-table mips to the writes of SetupGraph. */
+	void UploadPageTable();
 
 	/**
 	 * @brief Marks every resident page whose tile overlaps the world rectangle stale: it keeps showing and rebakes
@@ -185,9 +181,6 @@ private:
 	 * exchange ends, and the pages left over show coarser ones.
 	 */
 	int32_t AllocateTile(const Page& page);
-
-	/** @brief Writes the dirty page-table mips. */
-	void UploadPageTable();
 
 	bool enabled = false;
 	TerrainVTPasses::Writes* writes = nullptr;
