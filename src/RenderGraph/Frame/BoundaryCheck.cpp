@@ -1,7 +1,23 @@
 #include "RenderGraph/Frame/BoundaryCheck.h"
 
+#include "RenderGraph/Frame/FrameDriver.h"
+#include "RenderGraph/FrameAnchors.h"
+#include "RenderGraph/FrameClock.h"
+#include "Testing/Testing.h"
+
+#include <Resources/Resource.h>
+#include <Resources/VersionedResource.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
 #include <cstdint>
+#include <map>
+#include <mutex>
+#include <string>
+#include <thread>
 #include <utility>
+#include <vector>
 
 namespace RenderGraph::Frame::Boundary
 {
@@ -10,9 +26,135 @@ namespace RenderGraph::Frame::Boundary
 		thread_local bool t_inBoundaryScope = false;
 		thread_local std::string_view t_boundaryCaller;
 		thread_local std::uint32_t t_boundaryChanges = 0;
-	}
 
-	void NoteLateChange(std::string_view a_what, std::string_view a_caller, const std::source_location& a_where);
+		constexpr std::size_t kBoundaryKeys = 128;  // distinct keys kept per window; the rest are counted under one
+		constexpr std::size_t kBoundaryTop = 6;
+
+		struct BoundaryCounts
+		{
+			std::map<std::string, std::uint64_t, std::less<>> byKey;
+			std::uint64_t total = 0;
+
+			void Add(std::string_view a_key)
+			{
+				++total;
+				if (const auto it = byKey.find(a_key); it != byKey.end()) {
+					++it->second;
+					return;
+				}
+				if (byKey.size() < kBoundaryKeys)
+					byKey.emplace(std::string(a_key), 1);
+				else
+					++byKey["(other)"];
+			}
+
+			/** @brief Up to a_most keys, the most counted first. */
+			std::string Top(std::size_t a_most) const
+			{
+				std::vector<std::pair<std::string_view, std::uint64_t>> sorted(byKey.begin(), byKey.end());
+				std::ranges::sort(sorted, [](const auto& a, const auto& b) { return a.second > b.second; });
+				std::string line;
+				for (std::size_t i = 0; i < sorted.size() && i < a_most; ++i)
+					line += fmt::format("{}{} x {}", line.empty() ? "" : ", ", sorted[i].first, sorted[i].second);
+				if (sorted.size() > a_most)
+					line += fmt::format(", {} more", sorted.size() - a_most);
+				return line;
+			}
+		};
+
+		struct BoundaryState
+		{
+			std::mutex mutex;
+			BoundaryCounts versions;       // by resource name
+			BoundaryCounts firstVersions;  // a new resource's first version, by name
+			BoundaryCounts versionCallers;
+			BoundaryCounts changes;
+			BoundaryCounts attaches;
+			BoundaryCounts refusals;            // by site and reason, any thread
+			BoundaryCounts sessionChangeSites;  // late changes in the session, by site: the sources to move before they can be fatal
+			std::uint64_t atBegin = 0;
+			std::uint64_t sessionVersions = 0, sessionFirst = 0, sessionChanges = 0, sessionAttaches = 0, sessionRefusals = 0;
+		};
+
+		BoundaryState& GetBoundary()
+		{
+			static BoundaryState state;
+			return state;
+		}
+
+		/** @brief The render owner, once a frame has begun: setup registers before the first Begin. */
+		bool OnRenderThread()
+		{
+			return FrameClock::BeginFrame() > 0 && FrameAnchors::IsRenderOwner();
+		}
+
+		std::string_view CallerTag()
+		{
+			return t_boundaryCaller.empty() ? std::string_view("untagged") : t_boundaryCaller;
+		}
+
+		/** @brief Fatal in development builds. Call with no census lock held. */
+		void ReportOutsideAdoption(std::string_view a_what) noexcept
+		{
+			try {
+				Driver::NoteTapError(Driver::TapError::OutsideAdoption, SegmentId::Count, a_what);
+			} catch (...) {
+			}
+		}
+
+		void OnAdoption(const org::VersionedResource&, const org::ResourceVersion& a_version) noexcept
+		{
+			auto& state = GetBoundary();
+			if (!OnRenderThread())
+				return;
+			std::string error;
+			try {
+				const std::lock_guard lock(state.mutex);
+				if (t_inBoundaryScope) {
+					++state.atBegin;
+					return;
+				}
+				const auto& name = a_version.resource ? a_version.resource->GetName() : std::string();
+				const auto key = name.empty() ? std::string_view("(unnamed)") : std::string_view(name);
+				// A new resource's first version replaces nothing a recording bound.
+				if (a_version.number == 1) {
+					state.firstVersions.Add(key);
+					++state.sessionFirst;
+					return;
+				}
+				const auto caller = CallerTag();
+				state.versions.Add(key);
+				state.versionCallers.Add(caller);
+				++state.sessionVersions;
+				error = fmt::format("{} took version {} outside the frame's adoption point (caller {})", key, a_version.number, caller);
+			} catch (...) {
+				return;
+			}
+			ReportOutsideAdoption(error);
+		}
+
+		void NoteLateChange(std::string_view a_what, std::string_view a_caller, const std::source_location& a_where)
+		{
+			auto& state = GetBoundary();
+			if (t_inBoundaryScope || !OnRenderThread())
+				return;
+			std::string key;
+			try {
+				const std::lock_guard lock(state.mutex);
+				key = fmt::format("{} {} at {}", a_caller, a_what, Driver::SiteOf(a_where));
+				state.changes.Add(key);
+				state.sessionChangeSites.Add(key);
+				++state.sessionChanges;
+			} catch (...) {
+				return;
+			}
+			try {
+				Driver::NoteTapError(Driver::TapError::LateChange, SegmentId::Count,
+					fmt::format("{} came inside the frame, outside its adoption point; registrations and structural build requests are made only there", key), a_where);
+			} catch (...) {
+			}
+		}
+	}
 
 	bool InAdoptionPoint()
 	{
@@ -49,146 +191,6 @@ namespace RenderGraph::Frame::Boundary
 		--t_boundaryChanges;
 	}
 
-}
-
-#include "RenderGraph/Frame/FrameDriver.h"
-#include "RenderGraph/FrameAnchors.h"
-#include "RenderGraph/FrameClock.h"
-#include "Testing/Testing.h"
-
-#include <Resources/Resource.h>
-#include <Resources/VersionedResource.h>
-
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <cstdint>
-#include <map>
-#include <mutex>
-#include <string>
-#include <thread>
-#include <vector>
-
-namespace RenderGraph::Frame::Boundary
-{
-	namespace
-	{
-		constexpr std::size_t kBoundaryKeys = 128;  // distinct keys kept per window; the rest are counted under one
-		constexpr std::size_t kBoundaryTop = 6;
-
-		struct BoundaryCounts
-		{
-			std::map<std::string, std::uint64_t, std::less<>> byKey;
-			std::uint64_t total = 0;
-
-			void Add(std::string_view a_key)
-			{
-				++total;
-				if (const auto it = byKey.find(a_key); it != byKey.end()) {
-					++it->second;
-					return;
-				}
-				if (byKey.size() < kBoundaryKeys)
-					byKey.emplace(std::string(a_key), 1);
-				else
-					++byKey["(other)"];
-			}
-
-			std::string All() const
-			{
-				std::vector<std::pair<std::string_view, std::uint64_t>> sorted(byKey.begin(), byKey.end());
-				std::ranges::sort(sorted, [](const auto& a, const auto& b) { return a.second > b.second; });
-				std::string line;
-				for (const auto& [key, count] : sorted)
-					line += fmt::format("{}{} x {}", line.empty() ? "" : ", ", key, count);
-				return line.empty() ? std::string("none") : line;
-			}
-
-			std::string Top() const
-			{
-				std::vector<std::pair<std::string_view, std::uint64_t>> sorted(byKey.begin(), byKey.end());
-				std::ranges::sort(sorted, [](const auto& a, const auto& b) { return a.second > b.second; });
-				std::string line;
-				for (std::size_t i = 0; i < sorted.size() && i < kBoundaryTop; ++i)
-					line += fmt::format("{}{} x {}", line.empty() ? "" : ", ", sorted[i].first, sorted[i].second);
-				if (sorted.size() > kBoundaryTop)
-					line += fmt::format(", {} more", sorted.size() - kBoundaryTop);
-				return line;
-			}
-		};
-
-		struct BoundaryState
-		{
-			std::mutex mutex;
-			BoundaryCounts versions;       // by resource name
-			BoundaryCounts firstVersions;  // a new resource's first version, by name
-			BoundaryCounts versionCallers;
-			BoundaryCounts changes;
-			BoundaryCounts attaches;
-			BoundaryCounts refusals;            // by site and reason, any thread
-			BoundaryCounts sessionChangeSites;  // late changes in the session, by site: the sources to move before they can be fatal
-			std::uint64_t atBegin = 0;
-			std::uint64_t sessionVersions = 0, sessionFirst = 0, sessionChanges = 0, sessionAttaches = 0, sessionRefusals = 0;
-		};
-
-		BoundaryState& GetBoundary()
-		{
-			static BoundaryState state;
-			return state;
-		}
-
-		/** @brief The render owner, once a frame has begun: setup registers before the first Begin. */
-		bool OnRenderThread(const BoundaryState&)
-		{
-			return FrameClock::BeginFrame() > 0 && FrameAnchors::IsRenderOwner();
-		}
-
-		std::string_view CallerTag()
-		{
-			return t_boundaryCaller.empty() ? std::string_view("untagged") : t_boundaryCaller;
-		}
-
-		/** @brief Fatal in development builds. Call with no census lock held. */
-		void ReportOutsideAdoption(std::string_view a_what) noexcept
-		{
-			try {
-				Driver::NoteTapError(Driver::TapError::OutsideAdoption, SegmentId::Count, a_what);
-			} catch (...) {
-			}
-		}
-
-		void OnAdoption(const org::VersionedResource&, const org::ResourceVersion& a_version) noexcept
-		{
-			auto& state = GetBoundary();
-			if (!OnRenderThread(state))
-				return;
-			std::string error;
-			try {
-				const std::lock_guard lock(state.mutex);
-				if (t_inBoundaryScope) {
-					++state.atBegin;
-					return;
-				}
-				const auto& name = a_version.resource ? a_version.resource->GetName() : std::string();
-				const auto key = name.empty() ? std::string_view("(unnamed)") : std::string_view(name);
-				// A new resource's first version replaces nothing a recording bound.
-				if (a_version.number == 1) {
-					state.firstVersions.Add(key);
-					++state.sessionFirst;
-					return;
-				}
-				const auto caller = CallerTag();
-				state.versions.Add(key);
-				state.versionCallers.Add(caller);
-				++state.sessionVersions;
-				error = fmt::format("{} took version {} outside the frame's adoption point (caller {})", key, a_version.number, caller);
-			} catch (...) {
-				return;
-			}
-			ReportOutsideAdoption(error);
-		}
-	}
-
 	void Install()
 	{
 		org::VersionedResource::SetAdoptionObserver(&OnAdoption);
@@ -198,32 +200,10 @@ namespace RenderGraph::Frame::Boundary
 			"adoption point, are tap errors");
 	}
 
-	void NoteLateChange(std::string_view a_what, std::string_view a_caller, const std::source_location& a_where)
-	{
-		auto& state = GetBoundary();
-		if (t_inBoundaryScope || !OnRenderThread(state))
-			return;
-		std::string key;
-		try {
-			const std::lock_guard lock(state.mutex);
-			key = fmt::format("{} {} at {}", a_caller, a_what, Driver::SiteOf(a_where));
-			state.changes.Add(key);
-			state.sessionChangeSites.Add(key);
-			++state.sessionChanges;
-		} catch (...) {
-			return;
-		}
-		try {
-			Driver::NoteTapError(Driver::TapError::LateChange, SegmentId::Count,
-				fmt::format("{} came inside the frame, outside its adoption point; registrations and structural build requests are made only there", key), a_where);
-		} catch (...) {
-		}
-	}
-
 	void NoteAttach(std::string_view a_epoch)
 	{
 		auto& state = GetBoundary();
-		if (t_inBoundaryScope || !OnRenderThread(state))
+		if (t_inBoundaryScope || !OnRenderThread())
 			return;
 		const auto what = fmt::format("{} at {}", a_epoch, CallerTag());
 		{
@@ -247,17 +227,17 @@ namespace RenderGraph::Frame::Boundary
 		auto& state = GetBoundary();
 		const std::lock_guard lock(state.mutex);
 		const auto part = [](const BoundaryCounts& a_counts) {
-			return a_counts.total ? fmt::format("{} (top: {})", a_counts.total, a_counts.Top()) : std::string("0");
+			return a_counts.total ? fmt::format("{} (top: {})", a_counts.total, a_counts.Top(kBoundaryTop)) : std::string("0");
 		};
 		logger::info(
 			"[ORG] boundary: late versions {}{}, late changes {}, late attaches {}; new resources made late {}; "
 			"adoptions at Begin {}; build refusals {}; session: late versions {}, late changes {}, late attaches {}, "
 			"new resources made late {}; build refusals {}",
-			part(state.versions), state.versionCallers.total ? fmt::format(" (callers: {})", state.versionCallers.Top()) : std::string(), part(state.changes),
+			part(state.versions), state.versionCallers.total ? fmt::format(" (callers: {})", state.versionCallers.Top(kBoundaryTop)) : std::string(), part(state.changes),
 			part(state.attaches), part(state.firstVersions), state.atBegin, part(state.refusals),
 			state.sessionVersions, state.sessionChanges, state.sessionAttaches, state.sessionFirst, state.sessionRefusals);
 		if (state.sessionChangeSites.total)
-			logger::info("[ORG] boundary: session late changes by site: {}", state.sessionChangeSites.All());
+			logger::info("[ORG] boundary: session late changes by site: {}", state.sessionChangeSites.Top(kBoundaryKeys + 1));
 		state.versions = {};
 		state.firstVersions = {};
 		state.versionCallers = {};
