@@ -232,38 +232,18 @@ namespace RenderGraph::Frame::Recipes
 		}
 	}
 
-	namespace
-	{
-		const char* OwnerMark(Owner a_owner) { return a_owner == Owner::Fragment ? "*" : ""; }
-
-		bool SameStages(const Table::KindRecipe& a_left, const Table::KindRecipe& a_right)
-		{
-			if (a_left.count != a_right.count)
-				return false;
-			for (std::uint32_t i = 0; i < a_left.count; ++i)
-				if (a_left.stages[i] != a_right.stages[i])
-					return false;
-			return true;
-		}
-	}
-
 	bool KindHas(Kind a_kind, bool a_capture, SegmentId a_segment)
 	{
-		const auto& recipe = Table::KindOf(a_kind, a_capture);
-		for (std::uint32_t i = 0; i < recipe.count; ++i)
-			if (Table::StageOf(recipe.stages[i]).segment == a_segment)
-				return true;
-		return false;
+		return std::ranges::any_of(Table::KindOf(a_kind, a_capture).Stages(), [&](StageId a_stage) { return Table::StageOf(a_stage).segment == a_segment; });
 	}
 
 	/** @brief The kind's stages, the fragment sources' marked: "shadows* | pre-depth | depth* | ...". */
 	static std::string DescribeKind(Kind a_kind, bool a_capture)
 	{
-		const auto& recipe = Table::KindOf(a_kind, a_capture);
 		std::string line;
-		for (std::uint32_t i = 0; i < recipe.count; ++i) {
-			const auto& stage = Table::StageOf(recipe.stages[i]);
-			line += fmt::format("{}{}{}", i ? " | " : "", stage.name, OwnerMark(stage.owner));
+		for (const auto id : Table::KindOf(a_kind, a_capture).Stages()) {
+			const auto& stage = Table::StageOf(id);
+			line += fmt::format("{}{}{}", line.empty() ? "" : " | ", stage.name, stage.owner == Owner::Fragment ? "*" : "");
 		}
 		return line;
 	}
@@ -272,17 +252,13 @@ namespace RenderGraph::Frame::Recipes
 	{
 		const auto& from = Table::KindOf(a_from, a_fromCapture);
 		const auto& to = Table::KindOf(a_to, a_toCapture);
-		if (SameStages(from, to))
+		if (std::ranges::equal(from.Stages(), to.Stages()))
 			return {};
 		const auto names = [](const Table::KindRecipe& a_recipe, const Table::KindRecipe& a_other) {
 			std::string list;
-			for (std::uint32_t i = 0; i < a_recipe.count; ++i) {
-				bool shared = false;
-				for (std::uint32_t j = 0; j < a_other.count; ++j)
-					shared = shared || a_recipe.stages[i] == a_other.stages[j];
-				if (!shared)
-					list += fmt::format("{}{}", list.empty() ? "" : ", ", Table::StageOf(a_recipe.stages[i]).name);
-			}
+			for (const auto stage : a_recipe.Stages())
+				if (!std::ranges::contains(a_other.Stages(), stage))
+					list += fmt::format("{}{}", list.empty() ? "" : ", ", Table::StageOf(stage).name);
 			return list.empty() ? std::string("none") : list;
 		};
 		return fmt::format("recipe {} -> {}; stages added: {}; removed: {}", DescribeKind(a_from, a_fromCapture), DescribeKind(a_to, a_toCapture), names(to, from),

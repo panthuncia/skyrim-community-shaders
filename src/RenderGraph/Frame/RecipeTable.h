@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <initializer_list>
+#include <span>
 #include <string_view>
 
 /**
@@ -304,6 +305,8 @@ namespace RenderGraph::Frame::Recipes::Table
 		Capture capture = Capture::Any;
 		std::array<StageId, kStages> stages{};
 		std::uint32_t count = 0;
+
+		constexpr std::span<const StageId> Stages() const { return { stages.data(), count }; }
 	};
 
 	inline constexpr std::array<StageId, kStages> kWorldStages{ StageId::Shadows, StageId::PreDepth, StageId::Depth, StageId::PreMain, StageId::Opaque,
