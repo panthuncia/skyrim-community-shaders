@@ -28,7 +28,6 @@
 
 #	include <ORGModuleServices/FlickerScope/Core.h>
 #	include <ORGModuleServices/FlickerScope/Output.h>
-#	include <OpenRenderGraph/Host/HostAccess.h>
 #	include <Render/LatchBlock.h>
 #	include <Render/RenderGraph/RenderGraph.h>
 #	include <Render/RunReadback.h>
@@ -608,41 +607,22 @@ namespace FlickerScope::Graph
 		const bool flag = test && inst.tested >= inst.desc.warmFrames;
 		const Artifact* artifact = Inject(inst, serial);
 
-		FrameConstants frame{};
 		const auto& l = gpu.layout;
-		frame.size[0] = l.analysisWidth;
-		frame.size[1] = l.analysisHeight;
-		frame.size[2] = l.cellsX;
-		frame.size[3] = l.cellsY;
-		frame.ring[0] = newest;
-		frame.ring[1] = gpu.slots;
-		frame.ring[2] = l.maxHold;
-		frame.ring[3] = static_cast<std::uint32_t>(inst.desc.motion);
-		frame.scale[0] = 1.0f / static_cast<float>(l.analysisWidth);
-		frame.scale[1] = 1.0f / static_cast<float>(l.analysisHeight);
-		frame.scale[2] = 1.0f;
-		frame.scale[3] = 1.0f;
-		frame.gate[0] = inst.desc.absFloor;
-		frame.gate[1] = inst.desc.ratio;
-		frame.gate[2] = inst.desc.blinkCap;
-		frame.gate[3] = inst.desc.minValid;
-		frame.ema[0] = 1.0f / 16.0f;
-		frame.ema[1] = 1.0f / 32.0f;
-		frame.ema[2] = inst.desc.depthTolerance;
-		frame.ema[3] = 0.02f;
-		frame.run[0] = stamp;
-		frame.run[1] = (test ? 1u : 0u) | (flag ? 2u : 0u);
-		frame.run[2] = artifact ? artifact->kind : 0u;
-		frame.run[3] = kCapacity;
-		if (artifact) {
-			for (int i = 0; i < 4; ++i)
-				frame.injectRect[i] = artifact->rect[i];
-			frame.injectParam[0] = artifact->value;
-		}
 		CropConstants cropConstants{};
 		auto requests = TakeRequests(inst, serial, cropConstants);
-		frame.crop[0] = static_cast<std::uint32_t>(serial % kCropSlots);
-		frame.crop[1] = static_cast<std::uint32_t>(requests.size());
+		FrameConstants frame{
+			.size = { l.analysisWidth, l.analysisHeight, l.cellsX, l.cellsY },
+			.ring = { newest, gpu.slots, l.maxHold, static_cast<std::uint32_t>(inst.desc.motion) },
+			.scale = { 1.0f / static_cast<float>(l.analysisWidth), 1.0f / static_cast<float>(l.analysisHeight), 1.0f, 1.0f },
+			.gate = { inst.desc.absFloor, inst.desc.ratio, inst.desc.blinkCap, inst.desc.minValid },
+			.ema = { 1.0f / 16.0f, 1.0f / 32.0f, inst.desc.depthTolerance, 0.02f },
+			.run = { stamp, (test ? 1u : 0u) | (flag ? 2u : 0u), artifact ? artifact->kind : 0u, kCapacity },
+			.crop = { static_cast<std::uint32_t>(serial % kCropSlots), static_cast<std::uint32_t>(requests.size()) },
+		};
+		if (artifact) {
+			std::ranges::copy(artifact->rect, frame.injectRect);
+			frame.injectParam[0] = artifact->value;
+		}
 		const auto run = RenderGraph::RunGate::Current();
 		gpu.latch->WriteValue(run, kFrameOffset, frame);
 		gpu.latch->WriteValue(run, kStampOffset, org::RunReadback::Stamp{ .value = stamp });
@@ -685,31 +665,28 @@ namespace FlickerScope::Graph
 		const auto& l = inst.layout;
 		const auto name = [&](std::string_view a_what) { return std::format("FlickerScope::{}::{}", inst.desc.name, a_what); };
 		const GraphResources::Options history{ .lifetime = GraphResources::Lifetime::History, .remadeOnResize = true };
-		const GraphResources::Options ring{ .lifetime = GraphResources::Lifetime::History, .array = true, .remadeOnResize = true };
 		constexpr UINT kReadWrite = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+		const auto ring = [&](std::string_view a_name, DXGI_FORMAT a_format, std::uint32_t a_slices) {
+			return std::make_unique<GraphResources::Texture2D>(TextureDesc(l.analysisWidth, l.analysisHeight, a_format, a_slices, kReadWrite), name(a_name),
+				GraphResources::Options{ .lifetime = GraphResources::Lifetime::History, .array = true, .remadeOnResize = true });
+		};
+		const auto words = [&](std::string_view a_name, std::uint32_t a_count) {
+			const D3D11_BUFFER_DESC desc{ .ByteWidth = a_count * 4,
+				.Usage = D3D11_USAGE_DEFAULT,
+				.BindFlags = kReadWrite,
+				.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED,
+				.StructureByteStride = 4 };
+			return std::make_unique<GraphResources::StructuredBuffer>(desc, a_count, name(a_name), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
+		};
 		gpu->current = std::make_unique<GraphResources::Texture2D>(TextureDesc(l.displayWidth, l.displayHeight, inst.sourceFormat, 1, D3D11_BIND_SHADER_RESOURCE),
 			name("Current"), history);
-		gpu->colorRing = std::make_unique<GraphResources::Texture2D>(TextureDesc(l.analysisWidth, l.analysisHeight, DXGI_FORMAT_R8G8B8A8_UNORM, gpu->slots, kReadWrite),
-			name("ColorRing"), ring);
-		gpu->depthRing = std::make_unique<GraphResources::Texture2D>(TextureDesc(l.analysisWidth, l.analysisHeight, DXGI_FORMAT_R32_FLOAT, gpu->slots, kReadWrite),
-			name("DepthRing"), ring);
-		gpu->motionRing = std::make_unique<GraphResources::Texture2D>(TextureDesc(l.analysisWidth, l.analysisHeight, DXGI_FORMAT_R16G16_FLOAT, gpu->slots, kReadWrite),
-			name("MotionRing"), ring);
+		gpu->colorRing = ring("ColorRing", DXGI_FORMAT_R8G8B8A8_UNORM, gpu->slots);
+		gpu->depthRing = ring("DepthRing", DXGI_FORMAT_R32_FLOAT, gpu->slots);
+		gpu->motionRing = ring("MotionRing", DXGI_FORMAT_R16G16_FLOAT, gpu->slots);
 		gpu->state = std::make_unique<GraphResources::Texture2D>(TextureDesc(l.cellsX, l.cellsY, DXGI_FORMAT_R16G16_FLOAT, 1, kReadWrite), name("CellState"), history);
-		D3D11_BUFFER_DESC listDesc{ .ByteWidth = kListWords * 4,
-			.Usage = D3D11_USAGE_DEFAULT,
-			.BindFlags = kReadWrite,
-			.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED,
-			.StructureByteStride = 4 };
-		gpu->list = std::make_unique<GraphResources::StructuredBuffer>(listDesc, kListWords, name("List"), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
-		gpu->cropRing = std::make_unique<GraphResources::Texture2D>(TextureDesc(l.analysisWidth, l.analysisHeight, DXGI_FORMAT_R8G8B8A8_UNORM, kCropSlots, kReadWrite),
-			name("CropRing"), ring);
-		D3D11_BUFFER_DESC cropDesc{ .ByteWidth = kCropWords * 4,
-			.Usage = D3D11_USAGE_DEFAULT,
-			.BindFlags = kReadWrite,
-			.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED,
-			.StructureByteStride = 4 };
-		gpu->crops = std::make_unique<GraphResources::StructuredBuffer>(cropDesc, kCropWords, name("Crops"), GraphResources::Options{ .lifetime = GraphResources::Lifetime::Persistent });
+		gpu->list = words("List", kListWords);
+		gpu->cropRing = ring("CropRing", DXGI_FORMAT_R8G8B8A8_UNORM, kCropSlots);
+		gpu->crops = words("Crops", kCropWords);
 		if (!*gpu->current || !*gpu->colorRing || !*gpu->depthRing || !*gpu->motionRing || !*gpu->state || !*gpu->list || !*gpu->cropRing || !*gpu->crops)
 			RenderGraph::Fatal("FlickerScope", std::format("{}: its textures could not be made ({}x{} analysis, {} slots)", inst.desc.name, l.analysisWidth, l.analysisHeight, gpu->slots));
 		gpu->readback = org::RunReadback::Create(name("Readback"), { kListWords * 4 }, RenderGraph::FatalHandler("FlickerScope"));
@@ -767,14 +744,10 @@ namespace FlickerScope::Graph
 		a_client.repeats = true;
 		a_client.registerResources = [weak = std::weak_ptr<const Gpu>(gpu)](org::RenderGraph& a_graph) {
 			if (const auto g = weak.lock()) {
-				g->current->Register(a_graph);
-				g->colorRing->Register(a_graph);
-				g->depthRing->Register(a_graph);
-				g->motionRing->Register(a_graph);
-				g->state->Register(a_graph);
-				g->list->Register(a_graph);
-				g->cropRing->Register(a_graph);
-				g->crops->Register(a_graph);
+				const GraphResources::Resource* const resources[]{ g->current.get(), g->colorRing.get(), g->depthRing.get(), g->motionRing.get(),
+					g->state.get(), g->list.get(), g->cropRing.get(), g->crops.get() };
+				for (const auto* resource : resources)
+					resource->Register(a_graph);
 			}
 		};
 		Slot* slot = &a_slot;
@@ -898,10 +871,7 @@ namespace FlickerScope::Graph
 			instance->unknownStamps);
 		Report(*instance, stats);
 	}
-}
 
-namespace FlickerScope::Graph
-{
 	/** @brief Render thread. */
 	bool StartOnRender(const Desc& a_desc, std::string& a_error)
 	{

@@ -9,6 +9,13 @@
 
 namespace FlickerScope::Steps
 {
+	template <class T>
+	bool Number(std::string_view a_text, T& a_out)
+	{
+		const auto [end, parsed] = std::from_chars(a_text.data(), a_text.data() + a_text.size(), a_out);
+		return parsed == std::errc{} && end == a_text.data() + a_text.size();
+	}
+
 	/** @brief A colour target by name or RE::RENDER_TARGETS index, -1 for the clean scene. */
 	std::optional<std::int32_t> SourceOf(std::string_view a_text)
 	{
@@ -21,17 +28,9 @@ namespace FlickerScope::Steps
 			if (a_text == name)
 				return static_cast<std::int32_t>(target);
 		std::int32_t index = -1;
-		const auto [end, parsed] = std::from_chars(a_text.data(), a_text.data() + a_text.size(), index);
-		if (parsed != std::errc{} || end != a_text.data() + a_text.size() || index < 0 || index >= static_cast<std::int32_t>(T::kTOTAL))
+		if (!Number(a_text, index) || index < 0 || index >= static_cast<std::int32_t>(T::kTOTAL))
 			return std::nullopt;
 		return index;
-	}
-
-	template <class T>
-	bool Number(std::string_view a_text, T& a_out)
-	{
-		const auto [end, parsed] = std::from_chars(a_text.data(), a_text.data() + a_text.size(), a_out);
-		return parsed == std::errc{} && end == a_text.data() + a_text.size();
 	}
 
 	/**
@@ -111,9 +110,8 @@ namespace FlickerScope::Steps
 				return false;
 			}
 		}
-		auto directory = Testing::RunDirectory();
-		directory = (directory.empty() ? logger::log_directory().value_or(std::filesystem::path{}) / "dclf-shots" : directory) / "flickerscope" / desc.name;
-		desc.outDir = directory;
+		const auto directory = Testing::RunDirectory();
+		desc.outDir = (directory.empty() ? logger::log_directory().value_or(std::filesystem::path{}) / "dclf-shots" : directory) / "flickerscope" / desc.name;
 		if (!FlickerScope::Start(desc, a_error)) {
 			a_error = std::format("flicker-scope '{}': {}", a_arg, a_error);
 			return false;
